@@ -12,12 +12,58 @@
 //! cheap no-op until the OTLP pipeline is wired up.
 
 use std::collections::HashMap;
-use std::sync::LazyLock;
+use std::sync::{LazyLock, OnceLock};
 
-use opentelemetry::metrics::{Counter, Gauge, Histogram, Meter, UpDownCounter};
+use opentelemetry::metrics::{Counter, Gauge, Histogram, Meter, MeterProvider as _, UpDownCounter};
 use opentelemetry::{global, KeyValue};
+use opentelemetry_sdk::metrics::{Instrument, SdkMeterProvider, Stream};
+
+/// Instrumentation scope for per-org operational instruments exported with
+/// delta temporality and an explicit cardinality cap.
+pub const ORG_OPERATIONAL_METER_NAME: &str = "maple-ingest-org";
+
+/// Per-interval series ceiling for per-org operational counters on the delta
+/// provider. Past this limit the SDK folds excess series into an
+/// `otel.metric.overflow=true` bucket rather than growing unboundedly.
+pub const ORG_OPERATIONAL_CARDINALITY_LIMIT: usize = 4_096;
+
+/// Series ceiling for cumulative operational instruments on the global provider.
+pub const OPERATIONAL_CARDINALITY_LIMIT: usize = 2_048;
 
 static METER: LazyLock<Meter> = LazyLock::new(|| global::meter("maple-ingest"));
+
+static ORG_METER_PROVIDER: OnceLock<SdkMeterProvider> = OnceLock::new();
+
+/// Registers the delta meter provider used by per-org operational counters.
+/// Call once during startup before request handlers emit metrics.
+pub fn set_org_meter_provider(provider: SdkMeterProvider) {
+    drop(ORG_METER_PROVIDER.set(provider));
+}
+
+/// View bounding per-interval cardinality on the delta per-org operational
+/// meter provider.
+pub fn org_operational_cardinality_view(_instrument: &Instrument) -> Option<Stream> {
+    Stream::builder()
+        .with_cardinality_limit(ORG_OPERATIONAL_CARDINALITY_LIMIT)
+        .build()
+        .ok()
+}
+
+/// View bounding series cardinality on the cumulative operational meter
+/// provider.
+pub fn operational_cardinality_view(_instrument: &Instrument) -> Option<Stream> {
+    Stream::builder()
+        .with_cardinality_limit(OPERATIONAL_CARDINALITY_LIMIT)
+        .build()
+        .ok()
+}
+
+static ORG_METER: LazyLock<Meter> = LazyLock::new(|| {
+    ORG_METER_PROVIDER.get().map_or_else(
+        || global::meter(ORG_OPERATIONAL_METER_NAME),
+        |provider| provider.meter(ORG_OPERATIONAL_METER_NAME),
+    )
+});
 
 static REQUESTS_TOTAL: LazyLock<Counter<u64>> = LazyLock::new(|| {
     METER
@@ -34,14 +80,14 @@ static ITEMS_TOTAL: LazyLock<Counter<u64>> = LazyLock::new(|| {
 });
 
 static ORG_THROTTLED_TOTAL: LazyLock<Counter<u64>> = LazyLock::new(|| {
-    METER
+    ORG_METER
         .u64_counter("ingest_org_throttled_total")
         .with_description("Requests rejected by per-org limits")
         .build()
 });
 
 static ORG_DATA_LOSS_TOTAL: LazyLock<Counter<u64>> = LazyLock::new(|| {
-    METER
+    ORG_METER
         .u64_counter("ingest_org_data_loss_total")
         .with_description(
             "Requests rejected in a way that loses the sender's telemetry, by org and signal",
@@ -59,28 +105,28 @@ static PARTIAL_WRITE_TOTAL: LazyLock<Counter<u64>> = LazyLock::new(|| {
 });
 
 static BACKPRESSURE_SHED_TOTAL: LazyLock<Counter<u64>> = LazyLock::new(|| {
-    METER
+    ORG_METER
         .u64_counter("ingest_backpressure_shed_total")
         .with_description("Frames shed because a lane's bounded export channel was full")
         .build()
 });
 
 static REPLAY_SESSION_TRUNCATED_TOTAL: LazyLock<Counter<u64>> = LazyLock::new(|| {
-    METER
+    ORG_METER
         .u64_counter("ingest_replay_session_truncated_total")
         .with_description("Replay sessions that reached their maximum recorded byte size")
         .build()
 });
 
 static REPLAY_SESSION_CHUNK_DROPPED_TOTAL: LazyLock<Counter<u64>> = LazyLock::new(|| {
-    METER
+    ORG_METER
         .u64_counter("ingest_replay_session_chunk_dropped_total")
         .with_description("Replay chunks rejected because their session was already truncated")
         .build()
 });
 
 static REPLAY_BLOB_PUT_FAILED_TOTAL: LazyLock<Counter<u64>> = LazyLock::new(|| {
-    METER
+    ORG_METER
         .u64_counter("ingest_replay_blob_put_failed_total")
         .with_description("Replay chunks rejected because their payload could not be stored")
         .build()
@@ -180,28 +226,28 @@ static PROMETHEUS_SAMPLES_DROPPED_TOTAL: LazyLock<Counter<u64>> = LazyLock::new(
 });
 
 static SOURCE_PAUSED_DROPS_TOTAL: LazyLock<Counter<u64>> = LazyLock::new(|| {
-    METER
+    ORG_METER
         .u64_counter("ingest_source_paused_drops_total")
         .with_description("Requests from a paused source, answered with success and dropped")
         .build()
 });
 
 static INGEST_RULES_FETCH_FAILED_TOTAL: LazyLock<Counter<u64>> = LazyLock::new(|| {
-    METER
+    ORG_METER
         .u64_counter("ingest_rules_fetch_failed_total")
         .with_description("Ingest rule lookups that failed; the last-known rules were served")
         .build()
 });
 
 static INGEST_RULES_INVALID_TOTAL: LazyLock<Counter<u64>> = LazyLock::new(|| {
-    METER
+    ORG_METER
         .u64_counter("ingest_rules_invalid_total")
         .with_description("Stored ingest rules that failed to parse or compile and were skipped")
         .build()
 });
 
 static INGEST_RULES_DROPPED_BYTES_TOTAL: LazyLock<Counter<u64>> = LazyLock::new(|| {
-    METER
+    ORG_METER
         .u64_counter("ingest_rules_dropped_bytes_total")
         .with_description("Encoded bytes of records an ingest drop rule removed before storage")
         .build()
@@ -236,7 +282,7 @@ static REQUEST_TIMEOUTS_TOTAL: LazyLock<Counter<u64>> = LazyLock::new(|| {
 /// long enough that the gateway chose to cut the backlog rather than let the
 /// accept path keep queueing behind it.
 static QUEUE_AGE_SHED_TOTAL: LazyLock<Counter<u64>> = LazyLock::new(|| {
-    METER
+    ORG_METER
         .u64_counter("ingest_queue_age_shed_total")
         .with_description("Rows shed because their frame exceeded the lane's max queue age")
         .build()
@@ -284,6 +330,23 @@ static WAL_RECLAIMED_BYTES_TOTAL: LazyLock<Counter<u64>> = LazyLock::new(|| {
     METER
         .u64_counter("ingest_wal_reclaimed_bytes_total")
         .with_description("WAL bytes freed by deleting fully exported segments")
+        .build()
+});
+
+static WAL_DLQ_ROWS_TOTAL: LazyLock<Counter<u64>> = LazyLock::new(|| {
+    METER
+        .u64_counter("ingest_wal_dlq_rows_total")
+        .with_description(
+            "Exhausted export batch rows routed to the S3 dead-letter store, by outcome",
+        )
+        .build()
+});
+
+static EXPORT_QUEUE_PAYLOAD_BYTES: LazyLock<Gauge<u64>> = LazyLock::new(|| {
+    METER
+        .u64_gauge("ingest_export_queue_payload_bytes")
+        .with_unit("By")
+        .with_description("Inline frame payload bytes currently held in export lane channels")
         .build()
 });
 
@@ -712,9 +775,15 @@ pub fn decode_memory_reserved(bytes: u64) {
     DECODE_MEMORY_RESERVED_BYTES.record(bytes, &[]);
 }
 
-/// Current in-flight request count for an org.
+fn record_org_requests_in_flight(gauge: &Gauge<u64>, org_id: &str, value: u64) {
+    gauge.record(value, &[KeyValue::new("org_id", org_id.to_owned())]);
+}
+
+/// Current in-flight request count observed on an org limiter. Uses the
+/// cumulative operational meter (`operational_cardinality_view`) so sustained
+/// load stays visible across export intervals while bounding series cardinality.
 pub fn org_requests_in_flight(org_id: &str, value: u64) {
-    ORG_REQUESTS_IN_FLIGHT.record(value, &[KeyValue::new("org_id", org_id.to_owned())]);
+    record_org_requests_in_flight(&ORG_REQUESTS_IN_FLIGHT, org_id, value);
 }
 
 /// A paused source's request was accepted and its data dropped.
@@ -1034,9 +1103,33 @@ pub fn wal_segments_reclaimed(shard: usize, destination: &str, reclaimed_bytes: 
     );
 }
 
-/// Current bytes queued for export for an org.
+/// Exhausted export batch rows handled by the S3 dead-letter store
+/// (`outcome` is `quarantined`, `unconfigured`, `failed`, or `decompress_failed`).
+pub fn wal_dlq_outcome(signal: &str, destination: &str, outcome: &'static str, rows: u64) {
+    WAL_DLQ_ROWS_TOTAL.add(
+        rows,
+        &[
+            KeyValue::new("signal", signal.to_owned()),
+            KeyValue::new("destination", destination.to_owned()),
+            KeyValue::new("outcome", outcome),
+        ],
+    );
+}
+
+/// Inline frame payload bytes currently resident in RAM across all export lane channels.
+pub fn export_queue_payload_bytes(bytes: u64) {
+    EXPORT_QUEUE_PAYLOAD_BYTES.record(bytes, &[]);
+}
+
+fn record_org_queue_bytes(gauge: &Gauge<u64>, org_id: &str, bytes: u64) {
+    gauge.record(bytes, &[KeyValue::new("org_id", org_id.to_owned())]);
+}
+
+/// Current bytes queued for export observed on an org limiter. Uses the
+/// cumulative operational meter (`operational_cardinality_view`) so sustained
+/// backlog stays visible across export intervals while bounding series cardinality.
 pub fn org_queue_bytes(org_id: &str, bytes: u64) {
-    ORG_QUEUE_BYTES.record(bytes, &[KeyValue::new("org_id", org_id.to_owned())]);
+    record_org_queue_bytes(&ORG_QUEUE_BYTES, org_id, bytes);
 }
 
 /// Latency and exported-byte size of a completed WAL export batch.
@@ -1209,7 +1302,7 @@ pub fn metrics_summary_dropped() {
     METRICS_SUMMARY_DROPPED_TOTAL.add(1, &[]);
 }
 
-/// An Autumn usage-tracking flush cycle completed (`status` is `ok` or `error`).
+/// An Autumn usage-tracking flush cycle completed (`status` is `ok`, `dropped`, or `error`).
 pub fn autumn_flush(status: &'static str, duration_secs: f64) {
     AUTUMN_FLUSH_DURATION_SECONDS.record(duration_secs, &[]);
     AUTUMN_FLUSHES_TOTAL.add(1, &[KeyValue::new("status", status)]);
@@ -1234,4 +1327,211 @@ pub fn storage_ledger_unconfirmed_rows(rows: u64) {
 /// Unflushed Autumn usage currently held in memory, in GB.
 pub fn autumn_pending_gb(value: f64) {
     AUTUMN_PENDING_GB.record(value, &[]);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use opentelemetry_sdk::error::OTelSdkResult;
+    use opentelemetry_sdk::metrics::data::{AggregatedMetrics, MetricData, ResourceMetrics};
+    use opentelemetry_sdk::metrics::exporter::PushMetricExporter;
+    use opentelemetry_sdk::metrics::periodic_reader_with_async_runtime::PeriodicReader;
+    use opentelemetry_sdk::metrics::Temporality;
+    use opentelemetry_sdk::runtime::Tokio as OtelTokio;
+    use std::sync::{Arc, Mutex};
+    use std::time::Duration;
+
+    #[derive(Clone, Debug)]
+    struct ExportedPoint {
+        metric: String,
+        org_id: Option<String>,
+        value: u64,
+        overflow: bool,
+        temporality: Option<Temporality>,
+    }
+
+    #[derive(Clone)]
+    struct CaptureExporter {
+        points: Arc<Mutex<Vec<ExportedPoint>>>,
+        temporality: Temporality,
+    }
+
+    impl CaptureExporter {
+        fn new(temporality: Temporality) -> Self {
+            Self {
+                points: Arc::new(Mutex::new(Vec::new())),
+                temporality,
+            }
+        }
+
+        fn drain(&self) -> Vec<ExportedPoint> {
+            self.points
+                .lock()
+                .map(|mut guard| guard.drain(..).collect())
+                .unwrap_or_default()
+        }
+    }
+
+    impl PushMetricExporter for CaptureExporter {
+        async fn export(&self, metrics: &ResourceMetrics) -> OTelSdkResult {
+            if let Ok(mut points) = self.points.lock() {
+                for scope in metrics.scope_metrics() {
+                    for metric in scope.metrics() {
+                        match metric.data() {
+                            AggregatedMetrics::U64(MetricData::Sum(sum)) => {
+                                for point in sum.data_points() {
+                                    points.push(ExportedPoint {
+                                        metric: metric.name().to_owned(),
+                                        org_id: point
+                                            .attributes()
+                                            .find(|kv| kv.key.as_str() == "org_id")
+                                            .map(|kv| kv.value.as_str().into_owned()),
+                                        value: point.value(),
+                                        overflow: point
+                                            .attributes()
+                                            .any(|kv| kv.key.as_str() == "otel.metric.overflow"),
+                                        temporality: Some(sum.temporality()),
+                                    });
+                                }
+                            }
+                            AggregatedMetrics::U64(MetricData::Gauge(gauge)) => {
+                                for point in gauge.data_points() {
+                                    points.push(ExportedPoint {
+                                        metric: metric.name().to_owned(),
+                                        org_id: point
+                                            .attributes()
+                                            .find(|kv| kv.key.as_str() == "org_id")
+                                            .map(|kv| kv.value.as_str().into_owned()),
+                                        value: point.value(),
+                                        overflow: point
+                                            .attributes()
+                                            .any(|kv| kv.key.as_str() == "otel.metric.overflow"),
+                                        temporality: None,
+                                    });
+                                }
+                            }
+                            _ => {}
+                        }
+                    }
+                }
+            }
+            Ok(())
+        }
+
+        fn force_flush(&self) -> OTelSdkResult {
+            Ok(())
+        }
+
+        fn shutdown_with_timeout(&self, _timeout: Duration) -> OTelSdkResult {
+            Ok(())
+        }
+
+        fn temporality(&self) -> Temporality {
+            self.temporality
+        }
+    }
+
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn org_operational_cardinality_view_caps_series_and_uses_delta() {
+        let exporter = CaptureExporter::new(Temporality::Delta);
+        let reader = PeriodicReader::builder(exporter.clone(), OtelTokio)
+            .with_interval(Duration::from_hours(1))
+            .build();
+        let provider = SdkMeterProvider::builder()
+            .with_reader(reader)
+            .with_view(org_operational_cardinality_view)
+            .build();
+        let counter = provider
+            .meter(ORG_OPERATIONAL_METER_NAME)
+            .u64_counter("ingest_org_throttled_total")
+            .build();
+
+        for i in 0..(ORG_OPERATIONAL_CARDINALITY_LIMIT + 25) {
+            counter.add(
+                1,
+                &[
+                    KeyValue::new("org_id", format!("org_{i}")),
+                    KeyValue::new("reason", "in_flight"),
+                ],
+            );
+        }
+        provider.force_flush().expect("force_flush");
+
+        let points = exporter.drain();
+        assert!(
+            points
+                .iter()
+                .all(|point| point.temporality == Some(Temporality::Delta)),
+            "org operational counters must export delta"
+        );
+        assert!(
+            points.iter().any(|point| point.overflow),
+            "series past ORG_OPERATIONAL_CARDINALITY_LIMIT must fold into overflow"
+        );
+        assert!(
+            points.len() <= ORG_OPERATIONAL_CARDINALITY_LIMIT + 1,
+            "series count must stay bounded by ORG_OPERATIONAL_CARDINALITY_LIMIT"
+        );
+        drop(provider.shutdown());
+    }
+
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn org_gauges_preserve_org_id_label_and_bound_cardinality() {
+        let exporter = CaptureExporter::new(Temporality::Cumulative);
+        let reader = PeriodicReader::builder(exporter.clone(), OtelTokio)
+            .with_interval(Duration::from_hours(1))
+            .build();
+        let provider = SdkMeterProvider::builder()
+            .with_reader(reader)
+            .with_view(operational_cardinality_view)
+            .build();
+        let meter = provider.meter("maple-ingest-test");
+        let in_flight_gauge = meter.u64_gauge("ingest_org_requests_in_flight").build();
+        let queue_bytes_gauge = meter.u64_gauge("ingest_org_queue_bytes").build();
+
+        record_org_requests_in_flight(&in_flight_gauge, "org_a", 3);
+        record_org_requests_in_flight(&in_flight_gauge, "org_b", 5);
+        record_org_queue_bytes(&queue_bytes_gauge, "org_a", 1024);
+        record_org_queue_bytes(&queue_bytes_gauge, "org_b", 2048);
+
+        // Two consecutive flushes with no intervening writes must both export the
+        // held gauge values so sustained load never disappears from dashboards.
+        for _ in 0..2 {
+            provider.force_flush().expect("force_flush");
+            let points = exporter.drain();
+            let in_flight: HashMap<String, u64> = points
+                .iter()
+                .filter(|point| point.metric == "ingest_org_requests_in_flight")
+                .filter_map(|point| Some((point.org_id.clone()?, point.value)))
+                .collect();
+            let queue_bytes: HashMap<String, u64> = points
+                .iter()
+                .filter(|point| point.metric == "ingest_org_queue_bytes")
+                .filter_map(|point| Some((point.org_id.clone()?, point.value)))
+                .collect();
+            assert_eq!(in_flight.get("org_a"), Some(&3));
+            assert_eq!(in_flight.get("org_b"), Some(&5));
+            assert_eq!(queue_bytes.get("org_a"), Some(&1024));
+            assert_eq!(queue_bytes.get("org_b"), Some(&2048));
+        }
+
+        for i in 0..(OPERATIONAL_CARDINALITY_LIMIT + 15) {
+            record_org_requests_in_flight(&in_flight_gauge, &format!("org_{i}"), 1);
+        }
+        provider.force_flush().expect("force_flush");
+        let capped: Vec<_> = exporter
+            .drain()
+            .into_iter()
+            .filter(|point| point.metric == "ingest_org_requests_in_flight")
+            .collect();
+        assert!(
+            capped.iter().any(|point| point.overflow),
+            "per-org gauge series past OPERATIONAL_CARDINALITY_LIMIT must fold into overflow"
+        );
+        assert!(
+            capped.len() <= OPERATIONAL_CARDINALITY_LIMIT + 1,
+            "per-org gauge series count must stay bounded"
+        );
+        drop(provider.shutdown());
+    }
 }

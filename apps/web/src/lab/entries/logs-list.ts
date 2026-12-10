@@ -4,16 +4,16 @@ import { Component } from "effect/ui"
 import { Array as Arr, String as Str } from "effect"
 import { FIXTURE_FAILURE } from "@maple/views/logs/fixture-layers"
 import { FIXTURE_ERROR_LOG, fixtureLogs } from "@maple/views/logs/fixtures"
-import { defineNativePage } from "../../native/island"
-import { type LogsListFixture, logsListIslandLayers } from "../../native/pages/logs/fixtures"
-import { logsListPageSpec } from "../../native/pages/logs/list"
-import type { Search } from "../../native/pages/logs/list-search"
+import { defineNativePage } from "../../island"
+import { type LogsListFixture, logsListIslandLayers } from "../../pages/logs/fixtures"
+import { logsListPageSpec } from "../../pages/logs/list"
+import type { Search } from "../../pages/logs/list-search"
 import {
 	initialLogsListModel,
 	type LogsListModel,
 	LogsListPageNoDeps,
 	logsListProbe,
-} from "../../native/pages/logs/LogsListPage"
+} from "../../pages/logs/LogsListPage"
 import { AppRoute } from "../../route"
 import type { LabData } from "../lab-state"
 import { nativeShellLab } from "../native-shell-lab"

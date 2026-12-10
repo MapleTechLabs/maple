@@ -1,9 +1,9 @@
 // Effect UI is a public preview: every API is experimental by design here.
 // @effect-diagnostics experimentalApiUsage:off
 import { nonZeroOr } from "@maple/ui/lib/number"
-import { defineNativePage } from "../../../native/island"
-import { dashboardViewSpec } from "../../../native/pages/dashboards/view"
-import { VIEW_DASHBOARD_ID } from "../../../native/pages/dashboards/view/fixtures"
+import { defineNativePage } from "../../../island"
+import { dashboardViewSpec } from "../../../pages/dashboards/view"
+import { VIEW_DASHBOARD_ID } from "../../../pages/dashboards/view/fixtures"
 import { AppRoute } from "../../../route"
 import { makeBenchBoard } from "../../bench/dashboard-grid-board"
 import { installDashboardGridBench } from "../../bench/dashboard-grid-harness"

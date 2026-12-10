@@ -5,6 +5,7 @@
 	"sideEffects": false,
 	"exports": {
 		".": "./src/index.ts",
+		"./auth-mode": "./src/auth-mode.ts",
 		"./root-password": "./src/root-password.ts"
 	},
 	"scripts": {
@@ -12,10 +13,11 @@
 		"typecheck": "tsrs --noEmit"
 	},
 	"dependencies": {
-		"@clerk/backend": "^3.33.1",
+		"@clerk/backend": "^3.36.2",
 		"@distilled.cloud/clerk": "1.0.0-rc.23",
 		"@distilled.cloud/core": "1.0.0-rc.23",
 		"@maple/domain": "workspace:*",
+		"@maple/primitives": "workspace:*",
 		"effect": "catalog:effect"
 	},
 	"devDependencies": {

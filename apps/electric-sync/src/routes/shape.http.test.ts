@@ -3,7 +3,7 @@ import {
 	AuthorizationUnavailableError,
 	OrganizationAccessDeniedError,
 	UnauthorizedError,
-} from "@maple/domain/http"
+} from "@maple/domain/http/tenant"
 import * as Policy from "@maple/domain/policy"
 import { Array as Arr, Effect, Exit, Layer, Option, Tracer } from "effect"
 import { TenantResolver, type TenantResolverApi } from "../auth/TenantResolver"
@@ -238,9 +238,7 @@ describe("shape route: rejections", () => {
 		Effect.gen(function* () {
 			const { status } = yield* syncRequest(
 				routes({
-					ensureConfigured: Effect.fail(
-						new ElectricNotConfigured({ message: "no url", reason: "missing_url" }),
-					),
+					ensureConfigured: Effect.fail(new ElectricNotConfigured({ message: "no url" })),
 				}),
 				"/api/sync/shape?shape=users&offset=-1",
 			)
@@ -250,24 +248,12 @@ describe("shape route: rejections", () => {
 })
 
 describe("shape route: degradation", () => {
-	const notConfigured = (reason: "missing_url" | "incoherent_credentials") =>
-		Effect.fail(new ElectricNotConfigured({ message: reason, reason }))
+	const notConfigured = () => Effect.fail(new ElectricNotConfigured({ message: "no url" }))
 
 	it.effect("503s when ELECTRIC_URL is absent entirely (self-hosted without Electric)", () =>
 		Effect.gen(function* () {
 			const { status, body } = yield* syncRequest(
-				routes({ ensureConfigured: notConfigured("missing_url") }),
-				"/api/sync/shape?shape=dashboards&offset=-1",
-			)
-			assert.strictEqual(status, 503)
-			assert.strictEqual(body, "Electric sync is not configured")
-		}),
-	)
-
-	it.effect("503s when Cloud credentials are half-configured", () =>
-		Effect.gen(function* () {
-			const { status, body } = yield* syncRequest(
-				routes({ ensureConfigured: notConfigured("incoherent_credentials") }),
+				routes({ ensureConfigured: notConfigured() }),
 				"/api/sync/shape?shape=dashboards&offset=-1",
 			)
 			assert.strictEqual(status, 503)
@@ -284,7 +270,7 @@ describe("shape route: degradation", () => {
 	it.effect("503s before authenticating, so an unauthenticated client still sees degradation", () =>
 		Effect.gen(function* () {
 			const { status } = yield* syncRequest(
-				routes({ authenticated: false, ensureConfigured: notConfigured("missing_url") }),
+				routes({ authenticated: false, ensureConfigured: notConfigured() }),
 				"/api/sync/shape?shape=dashboards&offset=-1",
 			)
 			assert.strictEqual(status, 503)

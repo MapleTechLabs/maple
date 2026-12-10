@@ -114,7 +114,17 @@ export function registerSearchTracesTool(server: McpToolRegistrar) {
 						...(params.attribute_key && !resourceKey
 							? {
 									attributeFilters: [
-										{ key: params.attribute_key, value: params.attribute_value ?? "" },
+										params.attribute_value === undefined
+											? {
+													key: params.attribute_key,
+													value: "",
+													mode: "exists" as const,
+												}
+											: {
+													key: params.attribute_key,
+													value: params.attribute_value,
+													mode: "equals" as const,
+												},
 									],
 								}
 							: undefined),
@@ -142,7 +152,8 @@ export function registerSearchTracesTool(server: McpToolRegistrar) {
 				firstMatch === "exact" &&
 				params.span_name_match === undefined &&
 				params.offset === 0 &&
-				first.spans.length === 0
+				first.spans.length === 0 &&
+				!first.pagination.hasMore
 			const result = fallBack ? yield* search("contains") : first
 			const spanNameMatch = fallBack ? "contains" : firstMatch
 			yield* Effect.annotateCurrentSpan({
@@ -154,7 +165,7 @@ export function registerSearchTracesTool(server: McpToolRegistrar) {
 			yield* Effect.annotateCurrentSpan("result.rowCount", spans.length)
 			const hasMore = result.pagination.hasMore
 			const emptyHints =
-				spans.length === 0 && params.offset === 0
+				spans.length === 0 && !hasMore && params.offset === 0
 					? yield* emptyResultHints(
 							{
 								service: params.service,
@@ -173,7 +184,9 @@ export function registerSearchTracesTool(server: McpToolRegistrar) {
 					offset: params.offset,
 					limit: params.limit,
 					hasMore,
-					...(hasMore ? { nextOffset: params.offset + spans.length } : undefined),
+					...(hasMore
+						? { nextOffset: result.pagination.nextOffset ?? params.offset + spans.length }
+						: undefined),
 				},
 				// No spanCount: these rows read one span per trace and cannot count the rest.
 				traces: Arr.map(spans, (s) => ({
@@ -251,7 +264,47 @@ export function registerSearchTracesTool(server: McpToolRegistrar) {
 								`Only ${output.coveredFrom} to ${output.timeRange.end} was searched: the earlier part did not finish within the query limits. Set \`service\` or query the earlier part with its own end_time.`,
 							],
 						}
+			const nextOffset = pagination?.nextOffset
+			const nextPage =
+				nextOffset === undefined
+					? undefined
+					: doc.next(
+							"search_traces",
+							{
+								start_time: output.timeRange.start,
+								end_time: output.timeRange.end,
+								service: filters.service,
+								environment: filters.environment,
+								has_error: filters.hasError,
+								min_duration_ms: filters.minDurationMs,
+								max_duration_ms: filters.maxDurationMs,
+								http_method: filters.httpMethod,
+								span_name: filters.spanName,
+								span_name_match: filters.spanNameMatch,
+								trace_id: filters.traceId,
+								attribute_key: filters.attributeKey,
+								attribute_value: filters.attributeValue,
+								root_only: filters.rootOnly ? true : undefined,
+								limit: pagination?.limit,
+								offset: nextOffset,
+							},
+							"the next page",
+						)
 			if (output.traces.length === 0) {
+				if (pagination?.hasMore && nextPage !== undefined) {
+					return {
+						title,
+						scope,
+						blocks: [],
+						...partial,
+						truncation: {
+							shown: 0,
+							noun,
+							next: nextPage,
+						},
+						next: [nextPage],
+					}
+				}
 				return {
 					title,
 					scope,
@@ -267,7 +320,6 @@ export function registerSearchTracesTool(server: McpToolRegistrar) {
 					},
 				}
 			}
-			const nextOffset = pagination?.nextOffset
 			return {
 				title,
 				scope,
@@ -306,34 +358,13 @@ export function registerSearchTracesTool(server: McpToolRegistrar) {
 								]),
 							),
 				],
-				...(nextOffset === undefined
+				...(nextPage === undefined
 					? undefined
 					: {
 							truncation: {
 								shown: output.traces.length,
 								noun,
-								next: doc.next(
-									"search_traces",
-									{
-										start_time: output.timeRange.start,
-										end_time: output.timeRange.end,
-										service: filters.service,
-										environment: filters.environment,
-										has_error: filters.hasError,
-										min_duration_ms: filters.minDurationMs,
-										max_duration_ms: filters.maxDurationMs,
-										http_method: filters.httpMethod,
-										span_name: filters.spanName,
-										span_name_match: filters.spanNameMatch,
-										trace_id: filters.traceId,
-										attribute_key: filters.attributeKey,
-										attribute_value: filters.attributeValue,
-										root_only: filters.rootOnly ? true : undefined,
-										limit: pagination?.limit,
-										offset: nextOffset,
-									},
-									"the next page",
-								),
+								next: nextPage,
 							},
 						}),
 				next: [

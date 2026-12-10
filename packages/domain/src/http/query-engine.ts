@@ -38,7 +38,7 @@ import { AuditedRead } from "./audit-log"
 import { SessionAuthorization } from "./current-tenant"
 import { DependencyScanForbiddenError } from "./dependency-scan"
 import { HttpTaggedError } from "./error-policy"
-import { warehouseHttpErrors } from "./warehouse"
+import { RawSqlValidationError, warehouseHttpErrors } from "./warehouse"
 import {
 	FunnelBreakdownBy,
 	FunnelKeyBy,
@@ -60,12 +60,8 @@ import { EndpointAccess, requires, ScopedTelemetry } from "./endpoint-access"
  * of a 400. `packages/domain/src/query-engine.ts` already had this right; these
  * declarations did not.
  */
-export const BucketSeconds = Schema.Number.check(Schema.isInt(), Schema.isGreaterThan(0)).pipe(
-	Schema.annotate({
-		identifier: "BucketSeconds",
-		description: "Timeseries bucket width in whole seconds, greater than zero.",
-	}),
-)
+import { BucketSeconds } from "../query-engine"
+export { BucketSeconds }
 
 /**
  * A `LIMIT` a client may ask for. The builder INLINES it into the SQL text, so
@@ -1913,8 +1909,8 @@ export class ServiceRuntimesResponse extends Schema.Class<ServiceRuntimesRespons
 	},
 ) {}
 
-/** Span ids one profile read may name: the span panel cuts a deeper subtree off at the same count. */
-export const PROFILE_SPAN_IDS_MAX = 500
+import { PROFILE_SPAN_IDS_MAX } from "../profiles"
+export { PROFILE_SPAN_IDS_MAX }
 
 /** A span and the spans under it: a sample belongs to the innermost span that was running. */
 export const ProfileSpanIds = Schema.Array(SpanId).check(
@@ -2831,7 +2827,7 @@ export class ContainerInfraTimeseriesResponse extends Schema.Class<ContainerInfr
 			value: Schema.Number,
 		}),
 	),
-	unit: Schema.Literals(["percent", "bytes", "seconds"]),
+	unit: Schema.Literals(["percent", "bytes", "bytes_per_second", "seconds"]),
 }) {}
 
 // Web Analytics
@@ -4250,22 +4246,7 @@ export class PromqlDiscoverResponse extends Schema.Class<PromqlDiscoverResponse>
 	data: Schema.Array(Schema.String),
 }) {}
 
-export class RawSqlValidationError extends Schema.TaggedError<RawSqlValidationError>()(
-	"@maple/http/errors/RawSqlValidationError",
-	{
-		code: Schema.Literals([
-			"MissingOrgFilter",
-			"InvalidMacro",
-			"DisallowedStatement",
-			"DisallowedFunction",
-			"MultipleStatements",
-			"UnresolvedMacro",
-			"ResourceLimit",
-		]),
-		message: Schema.String,
-	},
-	{ httpApiStatus: 400 },
-) {}
+export { RawSqlValidationError }
 
 export class QueryEngineValidationError extends HttpTaggedError<QueryEngineValidationError>()(
 	"@maple/http/errors/QueryEngineValidationError",

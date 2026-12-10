@@ -3,6 +3,9 @@ import { Array as Arr, Order } from "effect"
 // Continuous profiling stacks and the per-function totals read off them, shared by the flame
 // graph and the MCP `profile_hotspots` tool.
 
+/** Span ids one profile read may name: the span panel cuts a deeper subtree off at the same count. */
+export const PROFILE_SPAN_IDS_MAX = 500
+
 /** One distinct stack and its summed value; `frames` runs root first, the others are parallel. */
 export interface ProfileStack {
 	readonly frames: ReadonlyArray<string>

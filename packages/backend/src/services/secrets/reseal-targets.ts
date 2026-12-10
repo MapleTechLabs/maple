@@ -299,6 +299,19 @@ export const RESEAL_TARGETS = {
 		context: { columns: ["chUrl"], schema: One },
 		ref: ([orgId], [chUrl]) => ({ orgId, chUrl }),
 	}),
+	clickHouseAccessSecretSlot: tripleTargetWithContext({
+		slot: slots.clickHouseAccessSecretSlot,
+		table: OrgClickHouseSettings,
+		columns: {
+			ciphertext: "accessClientSecretCiphertext",
+			iv: "accessClientSecretIv",
+			tag: "accessClientSecretTag",
+		},
+		identity: ["orgId"],
+		keys: One,
+		context: { columns: ["chUrl"], schema: One },
+		ref: ([orgId], [chUrl]) => ({ orgId, chUrl }),
+	}),
 	ingestPrivateKeySlot: tripleTarget({
 		slot: slots.ingestPrivateKeySlot,
 		table: OrgIngestKeys,

@@ -10,6 +10,7 @@
  */
 import { chatActionControlId, chatAlertAckControlId, type ChatActionToken } from "../../action-token"
 import type { ChatAlertAcknowledge, ChatAlertBlock, ChatBlock, ChatToolActivity } from "../../render/blocks"
+import { truncate as clamp } from "@maple/strings"
 import { Array as Arr, Option, String as Str } from "effect"
 
 /** https://discord.com/developers — Create/Edit Message JSON params, API v10. */
@@ -235,9 +236,6 @@ const alertEmbed = (block: ChatAlertBlock): DiscordEmbed => {
  * component, and the driver empties a message that a retraction shrank a turn past.
  */
 export const EMPTY_CONTENT = "—"
-
-const clamp = (text: string, max: number): string =>
-	text.length <= max ? text : `${Str.slice(0, max - 1)(text)}…`
 
 /** Code spans and fences, where Discord neither links nor previews a URL; an escaped backtick opens none. */
 const CODE = /((?<!\\)```[\s\S]*?```|(?<!\\)`[^`\n]*`)/

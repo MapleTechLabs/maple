@@ -14,8 +14,8 @@ import {
 	retentionLevel,
 	retentionMaxRate,
 	retentionPercent,
-} from "../ui/retention-grid.helpers"
-import { typographyClass } from "../ui/typography.helpers"
+} from "./retention-grid.helpers"
+import { typographyClass } from "./typography.helpers"
 import { HStack, VStack } from "./Stack"
 import { styleText } from "./style-text"
 import { tooltipTrigger } from "./TooltipTrigger"
@@ -24,7 +24,7 @@ import { Typography } from "./Typography"
 // `RetentionGrid` (Effect UI): cohorts down, periods across, each cell the share of the cohort
 // that came back, shaded on the amber heatmap ramp against the grid's best cell.
 
-export type { RetentionCell, RetentionRow } from "../ui/retention-grid.helpers"
+export type { RetentionCell, RetentionRow } from "./retention-grid.helpers"
 
 export type RetentionGridOptions = Readonly<{
 	ariaLabel: string

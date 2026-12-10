@@ -3,7 +3,7 @@ import { afterEach, describe, expect, it } from "@effect/vitest"
 import { EdgeCacheService } from "@maple/cache"
 import { OrganizationWrongRegionError, OrgId, RoleName, UserId } from "@maple/domain/http"
 import * as Policy from "@maple/domain/policy"
-import { MapleApiV2 } from "@maple/domain/http/v2"
+import { MapleApiV2, V2RateLimited } from "@maple/domain/http/v2"
 import {
 	ConfigProvider,
 	Context,
@@ -729,9 +729,13 @@ describe("device credential lifecycle", () => {
 			})
 			expect(revoked.status).toBe(200)
 			expect((await harness.token(key)).status).toBe(401)
+			const replaysBefore = (await harness.sql("select key from device_proof_replays", [])).rows.length
 			const response = await harness.call("GET", "/v2/widget_summary", key, accessToken)
 			expect(response.status).toBe(401)
 			expect(response.wwwAuthenticate).toContain('error="invalid_token"')
+			// A revoked credential must be rejected before recording the proof jti.
+			const replaysAfter = await harness.sql("select key from device_proof_replays", [])
+			expect(replaysAfter.rows).toHaveLength(replaysBefore)
 		}),
 	)
 
@@ -1029,4 +1033,83 @@ describe("device token rate limits", () => {
 			await harness.dispose()
 		}
 	})
+
+	it("rejects a rate-limited DPoP resource request before recording its proof jti", async () => {
+		let limitDevice = false
+		const harness = makeHarness(undefined, (key) => limitDevice && Str.startsWith("v2dev:")(key))
+		try {
+			const { key, accessToken } = await harness.enrolled()
+			const path = "/v2/widget_summary"
+			const dpop = await proof(key, { htm: "GET", htu: `${BASE}${path}`, accessToken })
+			const replaysBefore = (await harness.sql("select key from device_proof_replays", [])).rows.length
+
+			limitDevice = true
+			const limited = await harness.send("GET", path, {
+				authorization: `DPoP ${accessToken}`,
+				dpop,
+			})
+			expect(limited.status).toBe(429)
+			expect(limited.body.error.code).toBe("rate_limited")
+			const replaysWhileLimited = await harness.sql("select key from device_proof_replays", [])
+			expect(replaysWhileLimited.rows).toHaveLength(replaysBefore)
+
+			// Once the limit lifts, the same proof still succeeds because its jti was never spent.
+			limitDevice = false
+			const allowed = await harness.send("GET", path, {
+				authorization: `DPoP ${accessToken}`,
+				dpop,
+			})
+			expect(isAuthorized(allowed.status)).toBe(true)
+			const replaysAfter = await harness.sql("select key from device_proof_replays", [])
+			expect(replaysAfter.rows).toHaveLength(replaysBefore + 1)
+		} finally {
+			await harness.dispose()
+		}
+	})
+
+	it(
+		"does not record a proof replay or touch last_used_at when authenticate admit rejects",
+		withHarness(async (harness) => {
+			const { key, accessToken } = await harness.enrolled()
+			await harness.sql("update device_credentials set last_used_at = null", [])
+			const replaysBefore = (await harness.sql("select key from device_proof_replays", [])).rows.length
+			const path = "/v2/widget_summary"
+			const dpop = await proof(key, { htm: "GET", htu: `${BASE}${path}`, accessToken })
+
+			const rejected = await harness.runtime.runPromiseExit(
+				Effect.gen(function* () {
+					const devices = yield* DeviceCredentialsService
+					return yield* devices.authenticate(
+						accessToken,
+						{ proof: dpop, method: "GET", path },
+						() => Effect.fail(V2RateLimited.make(undefined, { retryAfterSeconds: 60 })),
+					)
+				}),
+			)
+			expect(Exit.isFailure(rejected)).toBe(true)
+			const replaysAfterReject = await harness.sql("select key from device_proof_replays", [])
+			expect(replaysAfterReject.rows).toHaveLength(replaysBefore)
+			const untouched = await harness.sql(
+				"select id from device_credentials where last_used_at is not null",
+				[],
+			)
+			expect(untouched.rows).toHaveLength(0)
+
+			// An admitted call with the same proof succeeds, spends the jti, and updates last_used_at.
+			const accepted = await harness.runtime.runPromiseExit(
+				Effect.gen(function* () {
+					const devices = yield* DeviceCredentialsService
+					return yield* devices.authenticate(accessToken, { proof: dpop, method: "GET", path })
+				}),
+			)
+			expect(Exit.isSuccess(accepted)).toBe(true)
+			const replaysAfterAccept = await harness.sql("select key from device_proof_replays", [])
+			expect(replaysAfterAccept.rows).toHaveLength(replaysBefore + 1)
+			const touched = await harness.sql(
+				"select id from device_credentials where last_used_at is not null",
+				[],
+			)
+			expect(touched.rows).toHaveLength(1)
+		}),
+	)
 })

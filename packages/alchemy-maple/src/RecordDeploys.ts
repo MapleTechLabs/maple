@@ -70,10 +70,16 @@ const DEPLOYING = new Set(["creating", "created", "updating", "updated", "replac
 const READ_TIMEOUT = "30 seconds"
 const POST_TIMEOUT = "15 seconds"
 
-/** The Maple API from `MAPLE_API_KEY` / `MAPLE_API_URL`; none when no key is set. */
+const nonEmptyRedactedEnv = (name: string) =>
+	Config.option(Config.Redacted(name)).pipe(
+		Config.map(Option.filter((v) => Str.trim(Redacted.value(v)) !== "")),
+	)
+
+/** The Maple API from `MAPLE_API_KEY` (or `MAPLE_API_TOKEN`) / `MAPLE_API_URL`; none when no key is set. */
 const apiFromEnv: Effect.Effect<Option.Option<MapleApiContract>> = Effect.gen(function* () {
-	const apiKey = yield* Config.option(Config.Redacted("MAPLE_API_KEY"))
-	if (Option.isNone(apiKey) || Redacted.value(apiKey.value) === "") {
+	const primary = yield* nonEmptyRedactedEnv("MAPLE_API_KEY")
+	const apiKey = Option.isSome(primary) ? primary : yield* nonEmptyRedactedEnv("MAPLE_API_TOKEN")
+	if (Option.isNone(apiKey)) {
 		yield* Effect.logWarning("Maple: MAPLE_API_KEY is not set, so this deploy was not recorded")
 		return Option.none()
 	}

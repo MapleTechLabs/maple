@@ -14,7 +14,7 @@ import { Clock, DateTime, Effect, Option, References, Schema, Array as Arr, Stri
 import { CH, computeBucketSecondsForRange } from "@maple/query-engine"
 import { type TracesMetric } from "@maple/domain/query-engine"
 import { MAX_RETENTION_DAYS } from "@maple/domain/retention"
-import { prepareRawSql } from "@maple/query-engine/runtime"
+import { prepareRawSql } from "@maple/query-engine/runtime/raw-sql"
 import {
 	type SqlQueryOptions,
 	WarehouseExecutor,
@@ -39,7 +39,7 @@ import {
 	type ServiceEdge,
 } from "@maple/query-engine/observability"
 import { MetricType, rawSqlIssue } from "@maple/domain"
-import { WarehouseInvalidSqlError } from "@maple/domain/http"
+import { WarehouseInvalidSqlError } from "@maple/domain/http/warehouse-errors"
 import type { WarehouseQueryName } from "@maple/domain/warehouse-queries"
 import type { ListMetricsRow as ListMetricsOutput } from "@maple/query-engine/ch"
 import { executeLocalQuery } from "@maple/query-engine/local"
@@ -203,7 +203,12 @@ export const localUiBase: Effect.Effect<Option.Option<string>, never, Mode> = Ef
 )
 
 /** Pipes whose compiled query filters on the `deployment_env` param. */
-const ENV_FILTERED_PIPES: ReadonlySet<string> = new Set(["list_traces", "list_logs", "logs_count"])
+const ENV_FILTERED_PIPES: ReadonlySet<string> = new Set([
+	"list_traces",
+	"list_logs",
+	"list_log_pattern_samples",
+	"logs_count",
+])
 
 /**
  * `searchTraces`, `searchLogs` and `mineLogPatterns` take no environment, but
@@ -217,12 +222,12 @@ const withEnvironment =
 			: Effect.flatMap(WarehouseExecutor, (executor) =>
 					Effect.provideService(effect, WarehouseExecutor, {
 						...executor,
-						query: <T>(
-							pipe: WarehouseQueryName,
+						query: <P extends WarehouseQueryName>(
+							pipe: P,
 							params: Record<string, unknown>,
 							options?: SqlQueryOptions,
 						) =>
-							executor.query<T>(
+							executor.query(
 								pipe,
 								ENV_FILTERED_PIPES.has(pipe)
 									? { ...params, deployment_env: environment }
@@ -253,10 +258,18 @@ export const searchTraces = (p: {
 	traceId?: string | undefined
 	rootOnly?: boolean | undefined
 	environment?: string | undefined
+	attributeFilters?:
+		| ReadonlyArray<{
+				readonly key: string
+				readonly value: string
+				readonly mode?: "equals" | "exists"
+		  }>
+		| undefined
 	limit?: number | undefined
 	offset?: number | undefined
 }) =>
 	Effect.gen(function* () {
+		const attrs = p.attributeFilters ?? []
 		// Span-level search has no environment filter in either mode.
 		if (p.environment !== undefined && p.spanName !== undefined && p.rootOnly !== true) {
 			return yield* new CliUsageError({
@@ -264,6 +277,13 @@ export const searchTraces = (p: {
 				hint: "drop one of them; --env filters root spans, --span-name searches every span",
 			})
 		}
+		if (p.environment !== undefined && attrs.length > 0) {
+			return yield* new CliUsageError({
+				message: "--env cannot be combined with --attr yet",
+				hint: "drop --env when filtering by span attributes with --attr",
+			})
+		}
+		const firstAttr = attrs[0]
 		return yield* dispatch(
 			obsSearchTraces({
 				timeRange: p.range,
@@ -276,17 +296,41 @@ export const searchTraces = (p: {
 				...(p.httpMethod === undefined ? undefined : { httpMethod: p.httpMethod }),
 				...(p.traceId === undefined ? undefined : { traceId: p.traceId }),
 				...(p.rootOnly === undefined ? undefined : { rootOnly: p.rootOnly }),
+				...(attrs.length === 0 ? undefined : { attributeFilters: attrs }),
 				...(p.limit === undefined ? undefined : { limit: p.limit }),
 				...(p.offset === undefined ? undefined : { offset: p.offset }),
 			}).pipe(withEnvironment(p.environment)),
 			// `/v2/traces/search` matches root spans on an exact name and pages by
-			// cursor. The MCP tool searches spans by substring and takes a numeric
-			// offset, but filters no environment, so `--env --offset` stays on v2,
-			// which refuses it.
-			({ v2, mcp }): Effect.Effect<SearchTracesOutput, EitherFailure<"searchTraces">> =>
-				p.environment === undefined && (p.spanName !== undefined || (p.offset ?? 0) > 0)
-					? RemoteMcp.searchTraces(mcp, p)
-					: Remote.searchTraces(v2, p),
+			// cursor. The MCP tool searches spans by substring, takes a numeric
+			// offset, and accepts an attribute filter, but filters no environment.
+			({
+				v2,
+				mcp,
+			}): Effect.Effect<SearchTracesOutput, EitherFailure<"searchTraces"> | CliUsageError> => {
+				if (attrs.length > 1) {
+					return Effect.fail(
+						new CliUsageError({
+							message: "remote mode supports at most one --attr filter",
+							hint: "pass a single --attr key=value (combine with --span-name to narrow further)",
+						}),
+					)
+				}
+				return p.environment === undefined &&
+					(p.spanName !== undefined || (p.offset ?? 0) > 0 || firstAttr !== undefined)
+					? RemoteMcp.searchTraces(mcp, {
+							...p,
+							...(firstAttr === undefined
+								? undefined
+								: {
+										attributeKey: firstAttr.key,
+										...(firstAttr.mode === "exists" ||
+										(firstAttr.mode === undefined && firstAttr.value === "")
+											? undefined
+											: { attributeValue: firstAttr.value }),
+									}),
+						})
+					: Remote.searchTraces(v2, p)
+			},
 			"list_traces",
 		)
 	})
@@ -642,7 +686,7 @@ export const listMetrics = (p: {
 	dispatch(
 		Effect.gen(function* () {
 			const executor = yield* WarehouseExecutor
-			const result = yield* executor.query<ListMetricsOutput>("list_metrics", {
+			const result = yield* executor.query("list_metrics", {
 				start_time: p.range.startTime,
 				end_time: p.range.endTime,
 				...(p.service ? { service: p.service } : undefined),
@@ -835,7 +879,7 @@ const localTracesTimeseries = (p: {
 			...(p.environment ? { environments: p.environment } : undefined),
 			...groupByParam(p.groupBy),
 		})
-		return result.data
+		return Arr.map(result.data, (row): Record<string, unknown> => ({ ...row }))
 	})
 
 export const tracesBreakdown = (p: {
@@ -869,7 +913,7 @@ const localTracesBreakdown = (p: {
 			...(p.environment ? { environments: p.environment } : undefined),
 			...groupByParam(p.groupBy ?? "service"),
 		})
-		return result.data
+		return Arr.map(result.data, (row): Record<string, unknown> => ({ ...row }))
 	})
 
 export const compareServiceOverview = (p: {
@@ -890,14 +934,15 @@ const localCompareServiceOverview = (p: {
 }) =>
 	Effect.gen(function* () {
 		const executor = yield* WarehouseExecutor
-		const result = yield* executor.query<CompareRow>("service_overview_compare", {
+		const result = yield* executor.query("service_overview_compare", {
 			current_start_time: p.current.startTime,
 			current_end_time: p.current.endTime,
 			previous_start_time: p.previous.startTime,
 			previous_end_time: p.previous.endTime,
 			...(p.environment ? { environments: p.environment } : undefined),
 		})
-		return result.data
+		const rows: ReadonlyArray<CompareRow> = result.data
+		return rows
 	})
 
 const localServiceHasTelemetry = (service: string, range: Range) =>
@@ -1172,4 +1217,18 @@ export const listProductEvents = (p: Parameters<typeof RemoteMcp.listProductEven
 		unsupportedInLocal("list_product_events"),
 		({ mcp }) => RemoteMcp.listProductEvents(mcp, p),
 		"list_product_events",
+	)
+
+export const listMcpServers = (p: Parameters<typeof RemoteMcp.listMcpServers>[1]) =>
+	dispatch(
+		unsupportedInLocal("list_mcp_servers"),
+		({ mcp }) => RemoteMcp.listMcpServers(mcp, p),
+		"list_mcp_servers",
+	)
+
+export const getMcpServerOverview = (p: Parameters<typeof RemoteMcp.getMcpServerOverview>[1]) =>
+	dispatch(
+		unsupportedInLocal("get_mcp_server_overview"),
+		({ mcp }) => RemoteMcp.getMcpServerOverview(mcp, p),
+		"get_mcp_server_overview",
 	)

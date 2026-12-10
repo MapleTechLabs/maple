@@ -6,7 +6,14 @@ import type { MapleDbResources } from "./stack.ts"
 import { type MapleDbConsumer, parseMapleStage, resolveHyperdriveRefId } from "./stage.ts"
 import { MAPLE_DB_BINDING } from "./worker-runtime.ts"
 
-const CONSUMERS: ReadonlyArray<MapleDbConsumer> = ["api", "ai", "alerting", "chat-bot"]
+const CONSUMERS: ReadonlyArray<MapleDbConsumer> = [
+	"api",
+	"ai",
+	"alerting",
+	"pollers",
+	"security-audit",
+	"chat-bot",
+]
 
 const login = { id: Output.literal("role"), url: Output.literal(Redacted.make("postgres://role")) }
 
@@ -25,11 +32,16 @@ describe("US prd MAPLE_DB", () => {
 		expect(binding?.LogicalId).toBe(resolveHyperdriveRefId(parseMapleStage("prd"), consumer))
 	})
 
-	it("gives alerting its own config and the rest api's", () => {
+	it("gives alerting and pollers the background config and the rest api's", () => {
 		const idOf = (consumer: MapleDbConsumer) =>
 			mapleDbEnv(usPrdDb(), consumer)?.[MAPLE_DB_BINDING]?.LogicalId
 		expect(idOf("alerting")).not.toBe(idOf("api"))
-		expect([idOf("ai"), idOf("chat-bot")]).toEqual([idOf("api"), idOf("api")])
+		expect(idOf("pollers")).toBe(idOf("alerting"))
+		expect([idOf("ai"), idOf("security-audit"), idOf("chat-bot")]).toEqual([
+			idOf("api"),
+			idOf("api"),
+			idOf("api"),
+		])
 	})
 
 	it("looks up nothing on stages without dashboard configs", () => {

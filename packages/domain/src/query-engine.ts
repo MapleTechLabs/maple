@@ -28,6 +28,14 @@ export const TinybirdDateTime = Schema.String.check(Schema.isPattern(dateTimePat
 	}),
 )
 
+/** Timeseries bucket width in whole seconds, greater than zero. */
+export const BucketSeconds = Schema.Number.check(Schema.isInt(), Schema.isGreaterThan(0)).pipe(
+	Schema.annotate({
+		identifier: "BucketSeconds",
+		description: "Timeseries bucket width in whole seconds, greater than zero.",
+	}),
+)
+
 export const TracesMetric = Schema.Literals([
 	"count",
 	"avg_duration",

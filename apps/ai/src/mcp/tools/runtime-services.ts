@@ -21,6 +21,7 @@ import { ErrorIssueReadModelsService } from "@maple/backend/services/errors/Erro
 import { UsersReadService } from "@maple/backend/services/users/UsersReadService"
 import { AiEvaluationReadService } from "@maple/backend/services/ai-evaluations/AiEvaluationReadService"
 import { AiSessionReadService } from "@maple/backend/services/ai-sessions/AiSessionReadService"
+import { McpReadService } from "@maple/backend/services/mcp/McpReadService"
 import { ErrorGroupingService } from "@maple/backend/services/errors/ErrorGroupingService"
 import { ErrorIssueMergeService } from "@maple/backend/services/errors/ErrorIssueMergeService"
 import { ErrorIssueWorkflowService } from "@maple/backend/services/errors/ErrorIssueWorkflowService"
@@ -114,6 +115,7 @@ export const McpRuntimeServicesLive = Layer.mergeAll(
 	UsersReadService.layer,
 	AiSessionReadService.layer,
 	AiEvaluationReadService.layer,
+	McpReadService.layer,
 	IngestRuleService.layer,
 	VcsCommitService.layer,
 	VcsSourceService.layer,

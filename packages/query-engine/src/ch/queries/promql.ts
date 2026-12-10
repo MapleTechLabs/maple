@@ -490,20 +490,17 @@ const VALUE_FIELDS: ReadonlySet<PromqlBucketField> = new Set([
 
 export type PromqlBucketField = (typeof BUCKET_FIELDS)[number]
 
-/** One row per series: its labels' sources, and each bucket statistic as an array in bucket order. */
+/** One row per series: its labels' sources, and each bucket statistic as parallel arrays (sorted by `end` in `bucketsOf`). */
 export function promqlSelectorQuery(opts: PromqlSelectorOpts) {
 	return fromQuery(bucketQuery(opts), "buckets")
 		.select(($) => {
-			// Every array in bucket order: sorted by the bucket ends gathered beside it.
-			const ends = sql`groupArray(${$.end})`
+			// Parallel arrays: every bucketQuery field is strictly non-Nullable, so
+			// `groupArray` never skips a NULL and keeps all columns index-aligned.
+			// `bucketsOf` in `promql/source.ts` sorts the zipped buckets by `end`.
 			const column = (field: PromqlBucketField) =>
 				VALUE_FIELDS.has(field)
-					? sql(
-							T.array(floatText),
-						)`arraySort((x, e) -> e, groupArray(toString(toFloat64(${$[field]}))), ${ends})`
-					: sql(
-							T.array(T.float64),
-						)`arraySort((x, e) -> e, groupArray(toFloat64(${$[field]})), ${ends})`
+					? sql(T.array(floatText))`groupArray(toString(toFloat64(${$[field]})))`
+					: sql(T.array(T.float64))`groupArray(toFloat64(${$[field]}))`
 			return {
 				series: sql(T.string)`toString(${$.sk})`,
 				metricName: CH.any_($.MetricName),
@@ -530,9 +527,7 @@ export function promqlSelectorQuery(opts: PromqlSelectorOpts) {
 				sumTT: column("sumTT"),
 				sumTV: column("sumTV"),
 				staleT: column("staleT"),
-				values: sql(
-					T.array(T.array(floatText)),
-				)`arraySort((x, e) -> e, groupArray(arrayMap(x -> toString(x), ${$.values})), ${ends})`,
+				values: sql(T.array(T.array(floatText)))`groupArray(arrayMap(x -> toString(x), ${$.values}))`,
 			}
 		})
 		.groupBy("series")

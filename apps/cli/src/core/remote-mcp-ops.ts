@@ -181,6 +181,8 @@ export const searchTraces = (
 		httpMethod?: string | undefined
 		traceId?: string | undefined
 		rootOnly?: boolean | undefined
+		attributeKey?: string | undefined
+		attributeValue?: string | undefined
 		limit?: number | undefined
 		offset?: number | undefined
 	},
@@ -197,6 +199,8 @@ export const searchTraces = (
 			max_duration_ms: p.maxDurationMs,
 			http_method: p.httpMethod,
 			trace_id: p.traceId,
+			attribute_key: p.attributeKey,
+			attribute_value: p.attributeValue,
 			root_only: p.rootOnly,
 			limit: p.limit,
 			offset: p.offset,
@@ -518,3 +522,26 @@ export const listProductEvents = (
 	mcp: MapleMcpClient,
 	p: { range: Range; kind?: string | undefined; search?: string | undefined; limit: number },
 ) => mcp.call("list_product_events", { ...window(p.range), kind: p.kind, search: p.search, limit: p.limit })
+
+export const listMcpServers = (mcp: MapleMcpClient, p: { range: Range }) =>
+	mcp.call("list_mcp_servers", { ...window(p.range) })
+
+export const getMcpServerOverview = (
+	mcp: MapleMcpClient,
+	p: {
+		range: Range
+		service: string
+		tool?: string | undefined
+		client?: string | undefined
+		kind?: string | undefined
+		failingOnly?: boolean | undefined
+	},
+) =>
+	mcp.call("get_mcp_server_overview", {
+		...window(p.range),
+		service: p.service,
+		tool: p.tool,
+		client: p.client,
+		kind: p.kind,
+		failing_only: p.failingOnly ? true : undefined,
+	})

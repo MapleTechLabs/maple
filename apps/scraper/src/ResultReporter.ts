@@ -1,5 +1,5 @@
 import { Array as Arr, Context, Duration, Effect, Layer, Metric, Queue, Ref, Schedule } from "effect"
-import type { ScrapeResultReport } from "@maple/domain/http"
+import type { ScrapeResultReport } from "@maple/domain/http/scraper-internal"
 import { type UptimeCheckReport, UPTIME_CHECK_REPORT_BATCH_MAX } from "@maple/domain/uptime"
 import { ApiClient, type ApiRequestError } from "./ApiClient"
 import { bufferedResults, bufferedUptimeResults } from "./Metrics"

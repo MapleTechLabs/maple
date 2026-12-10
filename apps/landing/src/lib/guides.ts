@@ -3,7 +3,7 @@
  * read this list, so a new guide only needs an entry here to show up in both.
  */
 
-import type { IconName } from "@maple/views/ui/icons.generated"
+import type { IconName } from "@maple/views/kit/icons.generated"
 import { alternativesPages, alternativesPath } from "./alternatives"
 import { Array as Arr } from "effect"
 

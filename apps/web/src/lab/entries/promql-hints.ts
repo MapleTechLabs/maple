@@ -5,8 +5,8 @@ import { Html as EffectHtml } from "effect/ui/html"
 import { ChartSkeleton } from "@maple/views/kit/ChartSkeleton"
 import { Typography } from "@maple/views/kit/Typography"
 import { Array as Arr, Schema } from "effect"
-import { widgetFrame } from "../../native/pages/dashboards/kit/tile-shell"
-import type { WidgetDataState } from "../../page/dashboards/kit/data-state"
+import { widgetFrame } from "../../pages/dashboards/kit/tile-shell"
+import type { WidgetDataState } from "../../pages/dashboards/model/kit/data-state"
 import { labMount, nativeLab } from "../native-lab"
 
 // `/lab/promql-hints`: PromQL warnings on dashboard tiles (Effect UI): an empty tile with the
@@ -71,7 +71,7 @@ const PromqlHints = EffectHtml.component({
 	update: { Noop: ($) => $.model },
 	view: (h) =>
 		h.div
-			.class("min-h-screen bg-background p-6")
+			.class("min-h-dvh bg-background p-6")
 			.children(
 				h.div
 					.class("grid max-w-5xl grid-cols-3 gap-4")

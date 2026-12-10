@@ -1,14 +1,14 @@
 // Effect UI is a public preview: every API is experimental by design here.
 // @effect-diagnostics experimentalApiUsage:off
 import { Array as Arr, Option } from "effect"
-import { defineNativePage } from "../../native/island"
-import { schedulePageSpec } from "../../native/pages/alerts/schedule"
-import { scheduleIslandFixturePage } from "../../native/pages/alerts/schedule/fixtures"
+import { defineNativePage } from "../../island"
+import { schedulePageSpec } from "../../pages/alerts/schedule"
+import { scheduleIslandFixturePage } from "../../pages/alerts/schedule/fixtures"
 import {
 	DEFAULT_RAW_ID,
 	type ScheduleAnswers,
 	SCHEDULE_STATES,
-} from "../../native/pages/alerts/schedule/states"
+} from "../../pages/alerts/schedule/states"
 import { AppRoute } from "../../route"
 import type { LabData } from "../lab-state"
 import { nativeShellLab } from "../native-shell-lab"

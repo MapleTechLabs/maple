@@ -15,6 +15,7 @@ import {
 	ScopedTelemetry,
 } from "./endpoint-access"
 import { MapleInternalApi } from "./internal-api"
+import { MapleSecurityAuditApi } from "./security-audit-api"
 import { MapleApiV2 } from "./v2/api"
 
 type Endpoint = CalledEndpoint["endpoint"] & {
@@ -28,7 +29,7 @@ type Group = CalledEndpoint["group"] & {
 
 const gated = TENANT_GATES
 
-const apis = [MapleApi, MapleInternalApi, MapleApiV2, MapleAiApi] as const
+const apis = [MapleApi, MapleInternalApi, MapleApiV2, MapleAiApi, MapleSecurityAuditApi] as const
 
 const allEndpoints = Arr.flatMap(apis, (api) =>
 	// @effect-diagnostics-next-line preferEffectRecord:off -- not a record type; Rec.values would need a cast
@@ -81,7 +82,6 @@ describe("EndpointAccess", () => {
 		for (const called of [
 			find(v2.alertRules, "list"),
 			find(v2.alertDestinations, "list"),
-			find(v2.apiKeys, "list"),
 			find(v2.slos, "list"),
 			find(v2.sources, "list"),
 			find(v2.ingestRules, "stats"),
@@ -93,6 +93,16 @@ describe("EndpointAccess", () => {
 			expect(decideEndpointAccess(ANALYST, called)._tag).toBe("Allowed")
 		}
 	})
+
+	it(
+		"delegates api_keys list and retrieve to the handler so key-creating roles without telemetry:read can read them",
+		() => {
+			for (const called of [find(v2.apiKeys, "list"), find(v2.apiKeys, "retrieve")]) {
+				expect(decideEndpointAccess(["api_keys:create_mcp"], called)._tag).toBe("Allowed")
+				expect(decideEndpointAccess(ANALYST, called)._tag).toBe("Allowed")
+			}
+		},
+	)
 
 	it("leaves a read marked personal open to a role without telemetry:read", () => {
 		const billingOnly: Policy.Grants = ["billing:manage"]

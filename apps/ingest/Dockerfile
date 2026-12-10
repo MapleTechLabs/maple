@@ -27,16 +27,19 @@ RUN --mount=type=cache,target=/usr/local/cargo/registry,sharing=locked \
 # ---
 FROM debian:bookworm-slim AS runner
 
-# The gateway runs as an unprivileged user; the entrypoint (root only until it has handed the WAL
-# directory over) drops to it. See docker/entrypoint.sh.
+# The gateway runs as an unprivileged user (uid 10001). See docker/entrypoint.sh.
 RUN apt-get update && \
     apt-get install -y --no-install-recommends ca-certificates && \
     rm -rf /var/lib/apt/lists/* && \
-    useradd --system --uid 10001 --no-create-home --shell /usr/sbin/nologin maple-ingest
+    useradd --system --uid 10001 --no-create-home --shell /usr/sbin/nologin maple-ingest && \
+    install -d -o 10001 -g 10001 /var/lib/maple-ingest/wal
 
 COPY docker/entrypoint.sh /usr/local/bin/maple-ingest-entrypoint
 COPY --from=build /usr/local/bin/maple-ingest /usr/local/bin/maple-ingest
+RUN chmod 0755 /usr/local/bin/maple-ingest-entrypoint
 
-EXPOSE 3474
+EXPOSE 3474 4317
+
+USER 10001:10001
 
 ENTRYPOINT ["/usr/local/bin/maple-ingest-entrypoint"]

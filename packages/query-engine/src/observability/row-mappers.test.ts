@@ -1,3 +1,4 @@
+import { Option } from "effect"
 import { describe, expect, it } from "vitest"
 import type { ListTracesRow } from "../ch/pipe-rows"
 import { toSpanResult } from "./row-mappers"
@@ -26,7 +27,7 @@ const row = (overrides: Partial<ListTracesRow> = {}): ListTracesRow => ({
 
 describe("toSpanResult", () => {
 	it("keeps the root span's id, status and projected attributes", () => {
-		const span = toSpanResult(row())
+		const span = Option.getOrThrow(toSpanResult(row()))
 		expect(span.spanId).toBe("b7ad6b7169203331")
 		// The stored status, not a hasError-derived "Ok": the other trace paths
 		// report `Unset` for the same span.
@@ -38,26 +39,41 @@ describe("toSpanResult", () => {
 
 	it("surfaces the root's environment and service.version, omitting empty ones", () => {
 		expect(
-			toSpanResult(row({ rootDeploymentEnv: "production", rootServiceVersion: "" })).resourceAttributes,
+			Option.getOrThrow(toSpanResult(row({ rootDeploymentEnv: "production", rootServiceVersion: "" })))
+				.resourceAttributes,
 		).toEqual({ "deployment.environment": "production" })
 	})
 
 	it("carries an errored root's status message", () => {
-		const span = toSpanResult(
-			row({ rootSpanStatusCode: "Error", rootSpanStatusMessage: "upstream timeout", hasError: 1 }),
+		const span = Option.getOrThrow(
+			toSpanResult(
+				row({ rootSpanStatusCode: "Error", rootSpanStatusMessage: "upstream timeout", hasError: 1 }),
+			),
 		)
 		expect(span.statusCode).toBe("Error")
 		expect(span.statusMessage).toBe("upstream timeout")
 	})
 
 	it("degrades a malformed attribute map or span id instead of failing the row", () => {
-		const span = toSpanResult(row({ rootSpanAttributes: "{not json", rootSpanId: "" }))
+		const span = Option.getOrThrow(toSpanResult(row({ rootSpanAttributes: "{not json", rootSpanId: "" })))
 		expect(span.attributes).toEqual({})
 		expect(span.spanId).toBeNull()
+
+		const whitespaceSpan = Option.getOrThrow(toSpanResult(row({ rootSpanId: "   " })))
+		expect(whitespaceSpan.spanId).toBeNull()
+	})
+
+	it("returns None for empty or whitespace-only traceId instead of throwing synchronously", () => {
+		expect(Option.isNone(toSpanResult(row({ traceId: "" })))).toBe(true)
+		expect(Option.isNone(toSpanResult(row({ traceId: "   " })))).toBe(true)
 	})
 
 	it("falls back to hasError when the status column is empty", () => {
-		expect(toSpanResult(row({ rootSpanStatusCode: "", hasError: 1 })).statusCode).toBe("Error")
-		expect(toSpanResult(row({ rootSpanStatusCode: "", hasError: 0 })).statusCode).toBe("Unset")
+		expect(Option.getOrThrow(toSpanResult(row({ rootSpanStatusCode: "", hasError: 1 }))).statusCode).toBe(
+			"Error",
+		)
+		expect(Option.getOrThrow(toSpanResult(row({ rootSpanStatusCode: "", hasError: 0 }))).statusCode).toBe(
+			"Unset",
+		)
 	})
 })

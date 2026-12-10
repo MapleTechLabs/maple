@@ -3,11 +3,12 @@
 // DSL-based query definitions for error aggregation and timeseries.
 
 import { finiteOrZero } from "./format"
+import { likeLiteral } from "../like"
 import { edgeCondition, hourGrain, utcInteriorConditions } from "./rollup-splice"
 import * as CH from "@maple-dev/effect-orm/expr"
 // From the root, not `/expr`: these overloads take a `CHQuery`, keeping the
 // subquery's params, table names and column types checked.
-import { exists, inSubquery } from "@maple-dev/effect-orm/clickhouse"
+import { inSubquery } from "@maple-dev/effect-orm/clickhouse"
 import { defineCondFn, param } from "@maple-dev/effect-orm/clickhouse"
 import {
 	from,
@@ -20,7 +21,7 @@ import type { ColumnDefs } from "@maple-dev/effect-orm/clickhouse"
 import * as T from "@maple-dev/effect-orm/clickhouse"
 import { unionAll, type CHUnionQuery } from "@maple-dev/effect-orm/clickhouse"
 import type { SpanId, TraceId } from "@maple/domain"
-import { Schema, type DateTime, Array as Arr, String as Str } from "effect"
+import { Schema, type DateTime, Array as Arr } from "effect"
 import * as Datasources from "@maple/domain/tinybird/datasources"
 import {
 	asDateTime64,
@@ -38,7 +39,9 @@ import {
 	type FacetOutput,
 } from "./query-helpers"
 import { deploymentEnvExpr } from "@maple/domain/tinybird/semconv-renames"
-import { httpDisplaySpanName } from "../../traces-shared"
+import type { AttributeFilter } from "@maple/domain/query-engine"
+import type { AttributeIndexMode } from "../../capabilities"
+import { buildAttrFilterCondition, httpDisplaySpanName } from "../../traces-shared"
 import { CHNumber } from "../schema"
 import { DateTimeUtcFromWarehouse } from "../../datetime"
 
@@ -234,9 +237,6 @@ export function errorsByTypeQuery(opts: ErrorsByTypeOpts) {
 		.limit(opts.limit ?? 50)
 		.format("JSON")
 }
-
-/** A namespace prefix is a literal, so its `%`/`_` must not act as LIKE wildcards. */
-const likeLiteral = (value: string): string => Str.replace(/[\\%_]/g, "\\$&")(value)
 
 export interface ErrorsTimeseriesOpts {
 	fingerprintHash: string
@@ -861,6 +861,7 @@ export interface TracesFacetsOpts extends TracesDurationStatsOpts {
 	resourceFilterKey?: string | undefined
 	resourceFilterValue?: string | undefined
 	resourceFilterValueMatchMode?: "contains" | undefined
+	attributeIndexMode?: AttributeIndexMode
 	/** When set, compile only this dimension's UNION branch (single-list consumers). */
 	facet?: TracesFacetDimension | undefined
 }
@@ -875,57 +876,57 @@ type StringColumn<Cols extends ColumnDefs> = {
 }[keyof Cols & string]
 
 export function tracesFacetsQuery(opts: TracesFacetsOpts): CHUnionQuery<TracesFacetsOutput> {
+	const attrTraceSubquery = (
+		mapName: "SpanAttributes" | "ResourceAttributes",
+		key: string,
+		value: string | undefined,
+		matchMode: "contains" | undefined,
+	) => {
+		const filter: AttributeFilter = {
+			key,
+			value: value ?? "",
+			mode: matchMode === "contains" ? "contains" : "equals",
+		}
+		// Do not apply the outer root service filter here: the matching attribute may live
+		// on a downstream span owned by another service within the same trace.
+		return from(Datasources.traces)
+			.select((t) => ({ traceId: t.TraceId }))
+			.where((t) => [
+				t.OrgId.eq(orgIdParam),
+				t.Timestamp.gte(param.dateTime("startTime")),
+				t.Timestamp.lte(param.dateTime("endTime")),
+				buildAttrFilterCondition(filter, mapName, opts.attributeIndexMode),
+			])
+	}
+
 	const rawWhere = (
 		$: ColumnAccessor<typeof Datasources.traceListMv.columns>,
 	): Array<CH.Condition | undefined> => {
 		const conditions: Array<CH.Condition | undefined> = traceListWindowConditions($, opts)
 
-		// Attribute filter EXISTS subqueries (correlated — references outer TraceId)
 		if (opts.attributeFilterKey) {
-			const attrCol = CH.mapGet(
-				CH.dynamicColumn<Record<string, string>>("t_attr.SpanAttributes"),
-				opts.attributeFilterKey,
-			)
-			const matchCond =
-				opts.attributeFilterValueMatchMode === "contains"
-					? CH.positionCaseInsensitive(attrCol, CH.lit(opts.attributeFilterValue ?? "")).gt(0)
-					: attrCol.eq(opts.attributeFilterValue ?? "")
 			conditions.push(
-				exists(
-					from(Datasources.traces, "t_attr")
-						.select(() => ({ _: CH.lit(1) }))
-						.where(($) => [
-							CH.dynamicColumn("t_attr.TraceId").eq(CH.outerRef("TraceId")),
-							// Typed so the compiler sees the subquery's tenant filter.
-							$.OrgId.eq(orgIdParam),
-							CH.dynamicColumn("t_attr.Timestamp").gte(param.dateTimeString("startTime")),
-							CH.dynamicColumn("t_attr.Timestamp").lte(param.dateTimeString("endTime")),
-							matchCond,
-						]),
+				inSubquery(
+					$.TraceId,
+					attrTraceSubquery(
+						"SpanAttributes",
+						opts.attributeFilterKey,
+						opts.attributeFilterValue,
+						opts.attributeFilterValueMatchMode,
+					),
 				),
 			)
 		}
 		if (opts.resourceFilterKey) {
-			const resCol = CH.mapGet(
-				CH.dynamicColumn<Record<string, string>>("t_res.ResourceAttributes"),
-				opts.resourceFilterKey,
-			)
-			const matchCond =
-				opts.resourceFilterValueMatchMode === "contains"
-					? CH.positionCaseInsensitive(resCol, CH.lit(opts.resourceFilterValue ?? "")).gt(0)
-					: resCol.eq(opts.resourceFilterValue ?? "")
 			conditions.push(
-				exists(
-					from(Datasources.traces, "t_res")
-						.select(() => ({ _: CH.lit(1) }))
-						.where(($) => [
-							CH.dynamicColumn("t_res.TraceId").eq(CH.outerRef("TraceId")),
-							// Typed so the compiler sees the subquery's tenant filter.
-							$.OrgId.eq(orgIdParam),
-							CH.dynamicColumn("t_res.Timestamp").gte(param.dateTimeString("startTime")),
-							CH.dynamicColumn("t_res.Timestamp").lte(param.dateTimeString("endTime")),
-							matchCond,
-						]),
+				inSubquery(
+					$.TraceId,
+					attrTraceSubquery(
+						"ResourceAttributes",
+						opts.resourceFilterKey,
+						opts.resourceFilterValue,
+						opts.resourceFilterValueMatchMode,
+					),
 				),
 			)
 		}

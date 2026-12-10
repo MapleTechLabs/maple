@@ -3,23 +3,23 @@
 import { Component } from "effect/ui"
 import { toLoadFailure } from "@maple/views/data/load-failure"
 import { Effect } from "effect"
-import { defineNativePage } from "../../native/island"
-import { userDetailPageSpec } from "../../native/pages/users"
-import type { Search } from "../../native/pages/users/detail-search"
+import { defineNativePage } from "../../island"
+import { userDetailPageSpec } from "../../pages/users"
+import type { Search } from "../../pages/users/detail-search"
 import {
 	fixtureGroups,
 	fixtureUser,
 	type FixtureUserAnswers,
 	MAYA_CALENDAR,
-} from "../../native/pages/users/fixture-api"
-import { SOLO_DETAIL, USER_DETAIL } from "../../native/pages/users/fixture-week"
+} from "../../pages/users/fixture-api"
+import { SOLO_DETAIL, USER_DETAIL } from "../../pages/users/fixture-week"
 import {
 	pending,
 	userAnswers,
 	type UserDetailAnswers,
 	userDetailIslandLayers,
-} from "../../native/pages/users/fixtures"
-import { UserDetailPageNoDeps } from "../../native/pages/users/UserDetailPage"
+} from "../../pages/users/fixtures"
+import { UserDetailPageNoDeps } from "../../pages/users/UserDetailPage"
 import { AppRoute } from "../../route"
 import type { LabData } from "../lab-state"
 import { nativeShellLab } from "../native-shell-lab"

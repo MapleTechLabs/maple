@@ -3,14 +3,14 @@
 The rules the dashboard (`apps/web`), Maple Local (`apps/local-ui`) and their kit (`packages/views`,
 `packages/ui`) follow. Tokens live in
 `packages/ui/src/styles/tokens.css`; the `maple/*` lint rules named below enforce them in CI
-(`scripts/oxlint-plugins/design-rules.mjs`, `ui-kit-rules.mjs` and `consistency-rules.mjs`, registered
-in `maple.mjs`). A rule you need to break gets a new token, not an
-exception at the call site.
+(`scripts/oxlint-plugins/design-rules.mjs`, `systomic-rules.mjs`, `ui-kit-rules.mjs` and
+`consistency-rules.mjs`, registered in `maple.mjs`). A rule you need to break gets a new token, not
+an exception at the call site.
 
 ## Build from the kit
 
-Pages compose the kit (`packages/views/src/ui`, each app's `src/page/kit`; index in
-`packages/views/src/ui/INDEX.md`). A control, heading or pattern a page needs and the kit lacks is built
+Pages compose the kit (`packages/views/src/kit`, each app's `src/kit`; index in
+`packages/views/src/kit/INDEX.md`). A control, heading or pattern a page needs and the kit lacks is built
 in the kit, and the pages that already hand-roll it move onto it. Outside the kit, lint bans raw
 controls, table parts, divided lists, chip-styled `code` and hand-drawn hairlines
 (`maple/no-raw-control`), links drawn as a link or a row (`maple/no-raw-link`), a `div` with a
@@ -96,6 +96,11 @@ things that move: a popup or sheet entering, a chevron turning, a height opening
 - Never `transition-all`; name what moves (`maple/no-transition-all`).
 - Every `hover:` has an `active:` twin in the same string, so a press on touch shows what a hover
   shows (`maple/hover-needs-active`).
+- UI entrances, exits and state transitions stay at or under 300ms (`maple/max-animation-duration`).
+- Anchored popups and menus that scale in set an `origin-*` utility (`origin-(--transform-origin)` or
+  an explicit corner) so they grow from their trigger rather than their center (`maple/origin-aware-scale`).
+- Blur and backdrop-blur radii stay at or under 20px (`blur-lg`, 16px); larger glows use a radial
+  gradient instead of a heavy blur pass (`maple/max-blur`).
 
 ## Shadows and corners
 
@@ -164,7 +169,19 @@ bordered box takes its parent's radius minus 1px: `before:rounded-lg-inset` insi
   (`maple/disabled-opacity`).
 - Focus draws one ring: solid `ring-ring` (`ring-1` inset on a row, `ring-2` on a control), or an
   input's soft halo `ring-[3px] ring-ring/24`, which needs `border-ring` to carry it (a
-  borderless control takes the solid ring). No other ring alpha (`maple/focus-ring`).
+  borderless control takes the solid ring). No other ring alpha (`maple/focus-ring`). Use
+  `focus-visible:` rather than `focus:` so mouse clicks do not draw keyboard focus styles
+  (`maple/focus-visible`).
+- Full-viewport heights use `dvh` (`h-dvh`, `min-h-dvh`, `100dvh`) rather than `h-screen` / `100vh`
+  so mobile browser toolbars do not clip the bottom (`maple/prefer-dvh`).
+- Text inputs stay at `text-base` (16px) on phones and step down at `sm:` (`text-base sm:text-ui` /
+  `text-base sm:text-xs`) so iOS Safari does not auto-zoom on focus (`maple/input-font-size`).
+- Interactive controls smaller than 24px (`size-4`–`size-5`) expand their hit target with a
+  pseudo-element (`relative after:absolute after:-inset-1` or `pointer-coarse:after:min-h-11
+  pointer-coarse:after:min-w-11`, `maple/hit-slop`).
+- Scrolling dropdowns, menus and listboxes with vertical padding set matching `scroll-py-*` so
+  keyboard navigation keeps the gap instead of scrolling items flush against the edge
+  (`maple/dropdown-scroll-padding`).
 - A tone's washes and edges use its alpha steps, never a `/NN` under 50
   (`maple/tone-alpha-steps`): `-a1` a faint wash, `-a2` a toned box's fill, `-a3` its edge, `-a4`
   a strong edge. The steps run lighter in dark (`--tone-a1`..`--tone-a3`), where a saturated
@@ -200,6 +217,6 @@ left while it loads. Every tooltip waits the one open delay, `Tooltip.OPEN_DELAY
   `errorState`, never a "Couldn't …" line in an `emptyMessage` (`maple/failure-not-empty`).
 - A picker with no hits says "No {noun} match" ("No matches" without a noun).
 - Apostrophes are straight (`'`).
-- A filtered empty says "No {noun} match these filters" (`filteredEmpty` in `packages/views/src/ui/signal-empty-state.ts`).
+- A filtered empty says "No {noun} match these filters" (`filteredEmpty` in `packages/views/src/kit/signal-empty-state.helpers.ts`).
 - Search placeholders end in "…": "Search services…".
 - A loading line ends in an ellipsis character: "Loading…", not "Loading...".

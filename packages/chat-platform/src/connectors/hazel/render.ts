@@ -7,6 +7,7 @@
  */
 import { chatActionControlId, type ChatActionToken } from "../../action-token"
 import type { ChatAlertBlock, ChatBlock, ChatToolActivity } from "../../render/blocks"
+import { truncate as clamp } from "@maple/strings"
 import { Array as Arr, Option, String as Str } from "effect"
 
 /** A button on an embed. Pressing it sends the bot an `interaction.create` carrying `id`. */
@@ -301,9 +302,6 @@ const alertEmbed = (block: ChatAlertBlock): HazelEmbed => {
 		...(block.sentAtMs === null ? undefined : { timestamp: new Date(block.sentAtMs).toISOString() }),
 	}
 }
-
-const clamp = (text: string, max: number): string =>
-	text.length <= max ? text : `${Str.slice(0, max - 1)(text)}…`
 
 const ENTITY_LABELS = {
 	trace: "Trace",

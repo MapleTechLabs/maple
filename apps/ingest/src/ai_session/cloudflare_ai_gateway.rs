@@ -30,6 +30,11 @@ const INPUT: &str = "gen_ai.input.messages";
 const OUTPUT: &str = "gen_ai.output.messages";
 const OPERATION: &str = "gen_ai.operation.name";
 
+/// Maximum byte length of a `gen_ai.input.messages` / `gen_ai.output.messages`
+/// string attribute parsed into a `serde_json::Value` tree. Larger bodies are
+/// left untouched so an oversized attribute cannot spike CPU or memory here.
+const MAX_JSON_TEXT_BYTES: usize = 2 * 1024 * 1024;
+
 /// Restate one `cf.aig.request` span's raw bodies as `gen_ai.*` keys.
 pub(super) fn normalize(span: &mut Span) {
     let request = json_text(&span.attributes, INPUT);
@@ -331,8 +336,11 @@ fn merge_tool_call(calls: &mut Vec<Map<String, Value>>, fragment: &Value) {
         target["name"] = name.clone();
     }
     if let Some(piece) = function.get("arguments").and_then(Value::as_str) {
-        let joined = format!("{}{piece}", target["arguments"].as_str().unwrap_or(""));
-        target["arguments"] = Value::String(joined);
+        if let Some(Value::String(existing)) = target.get_mut("arguments") {
+            existing.push_str(piece);
+        } else {
+            target["arguments"] = Value::String(piece.to_owned());
+        }
     }
 }
 
@@ -356,11 +364,22 @@ fn scalar_text(value: &Value) -> Option<String> {
     }
 }
 
-/// The string attribute under `key`, parsed as JSON.
+/// The string attribute under `key`, parsed as JSON if within the size cap.
 fn json_text(attrs: &[KeyValue], key: &str) -> Option<Value> {
     let attr = attrs.iter().find(|attr| attr.key == key)?;
     match attr.value.as_ref()?.value.as_ref()? {
-        any_value::Value::StringValue(text) => serde_json::from_str(text).ok(),
+        any_value::Value::StringValue(text) => {
+            if text.len() > MAX_JSON_TEXT_BYTES {
+                tracing::debug!(
+                    attribute = key,
+                    bytes = text.len(),
+                    limit = MAX_JSON_TEXT_BYTES,
+                    "Skipping oversized Cloudflare AI Gateway JSON attribute"
+                );
+                return None;
+            }
+            serde_json::from_str(text).ok()
+        }
         _ => None,
     }
 }
@@ -591,5 +610,82 @@ mod tests {
         assert_eq!(attrs["maple_ai.vendor.id"], "cloudflare_ai_gateway");
         // The vectors stay as sent; there is no reply to restate.
         assert!(attrs["gen_ai.output.messages"].starts_with(r#"{"data":[["#));
+    }
+
+    #[test]
+    fn multi_chunk_tool_call_arguments_merge_in_order() {
+        let mut choices = vec![serde_json::json!({
+            "index": 0,
+            "delta": {
+                "role": "assistant",
+                "tool_calls": [{
+                    "index": 0,
+                    "id": "call_1",
+                    "type": "function",
+                    "function": { "name": "search", "arguments": "{\"q\":\"" },
+                }],
+            },
+        })];
+        for i in 0..256 {
+            choices.push(serde_json::json!({
+                "index": 0,
+                "delta": {
+                    "tool_calls": [{
+                        "index": 0,
+                        "function": { "arguments": format!("{i},") },
+                    }],
+                },
+            }));
+        }
+        choices.push(serde_json::json!({
+            "index": 0,
+            "delta": {
+                "tool_calls": [{
+                    "index": 0,
+                    "function": { "arguments": "\"}" },
+                }],
+            },
+            "finish_reason": "tool_calls",
+        }));
+
+        let attrs = stamped(&span_with_output(serde_json::json!({ "choices": choices })));
+        let output = parsed(&attrs, "gen_ai.output.messages");
+        let call = &output[0]["tool_calls"][0];
+        assert_eq!(call["id"], "call_1");
+        assert_eq!(call["type"], "function");
+        assert_eq!(call["function"]["name"], "search");
+        let expected_body: String = (0..256).map(|i| format!("{i},")).collect();
+        assert_eq!(
+            call["function"]["arguments"],
+            format!("{{\"q\":\"{expected_body}\"}}")
+        );
+    }
+
+    #[test]
+    fn oversized_json_text_attribute_is_skipped() {
+        let padding = "a".repeat(super::MAX_JSON_TEXT_BYTES + 1);
+        let raw_input = format!(r#"{{"messages":[{{"role":"user","content":"{padding}"}}]}}"#);
+        let mut span = super::Span {
+            name: super::SPAN_NAME.to_owned(),
+            attributes: vec![
+                super::owned(super::OPERATION, "chat".to_owned()),
+                super::owned(super::INPUT, raw_input.clone()),
+            ],
+            ..Default::default()
+        };
+        assert!(super::json_text(&span.attributes, super::INPUT).is_none());
+        super::normalize(&mut span);
+        // Oversized body must be left untouched instead of being parsed and rewritten.
+        let kept = match span
+            .attributes
+            .iter()
+            .find(|attr| attr.key == super::INPUT)
+            .and_then(|attr| attr.value.as_ref())
+            .and_then(|value| value.value.as_ref())
+        {
+            Some(any_value::Value::StringValue(text)) => text.as_str(),
+            other => panic!("expected untouched StringValue, got {other:?}"),
+        };
+        assert_eq!(kept, raw_input);
     }
 }

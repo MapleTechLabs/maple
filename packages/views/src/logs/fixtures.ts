@@ -4,7 +4,7 @@
  */
 import { SpanId, TraceId } from "@maple/domain"
 import { Array as Arr, Schema, String as Str } from "effect"
-import type { LogRecord } from "../ui/logs/log-row-view"
+import type { LogRecord } from "../kit/logs/log-row-view"
 import type { LogAttributeKey, LogFacets, LogPatterns, LogVolumeBucket, TraceSpans } from "./log-source"
 
 /** The window every fixture read is for: twelve hours to noon UTC. */

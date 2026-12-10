@@ -7,9 +7,9 @@ import {
 	filterChipCountStyles,
 	filterChipPressedBorderStyles,
 	filterChipVariants,
-} from "../../ui/filter-chip.styles"
-import type { RangePreset } from "../../ui/filters/range-distribution"
-import { formatRange, type RangeUnit, UNIT_SUFFIX, UNIT_WORDS } from "../../ui/filters/range-format"
+} from "../filter-chip.styles"
+import type { RangePreset } from "./range-distribution"
+import { formatRange, type RangeUnit, UNIT_SUFFIX, UNIT_WORDS } from "./range-format"
 import { Button } from "../Button"
 import { Badge } from "../Display"
 import { Icon } from "../Icon"
@@ -23,7 +23,7 @@ import { RangeHistogram, type RangeBucket, type RangeHistogramEvent } from "./Ra
 // the Foldkit range filter section. The draft text lives in the caller's Model; it commits
 // on blur, Enter or the caller's debounce.
 
-export type { RangePreset } from "../../ui/filters/range-distribution"
+export type { RangePreset } from "./range-distribution"
 
 export type RangeFilterSectionConfig<M> = Readonly<{
 	title: string
@@ -53,7 +53,7 @@ export type RangeFilterSectionConfig<M> = Readonly<{
 }>
 
 const BoundInput = <M>(h: Html.H<M>, config: RangeFilterSectionConfig<M>, side: "min" | "max") =>
-	Input(h, { id: config.ids[side], size: "sm", className: "text-xs" })
+	Input(h, { id: config.ids[side], size: "sm", className: "text-base sm:text-xs" })
 		.attrs({
 			"aria-label": `${side === "min" ? "Minimum" : "Maximum"} ${Str.toLowerCase(config.title)} (${UNIT_WORDS[config.unit]})`,
 			inputmode: "decimal",

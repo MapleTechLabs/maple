@@ -1,12 +1,12 @@
 // Effect UI is a public preview: every API is experimental by design here.
 // @effect-diagnostics experimentalApiUsage:off
-import { defineNativePage } from "../../native/island"
-import { tabsPageSpec } from "../../native/pages/security/tabs"
+import { defineNativePage } from "../../island"
+import { tabsPageSpec } from "../../pages/security/tabs"
 import {
 	TABS_STATES,
 	tabsFixtureProps,
 	tabsIslandFixturePage,
-} from "../../native/pages/security/tabs/fixtures"
+} from "../../pages/security/tabs/fixtures"
 import { AppRoute } from "../../route"
 import { nativeShellLab } from "../native-shell-lab"
 import { securityLabEnvelope, stateNamed } from "../security-lab/native"

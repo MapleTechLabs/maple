@@ -30,7 +30,8 @@ import {
 } from "@maple/query-model"
 import { TOOL_METRICS, TOOL_PERCENTILES } from "@maple/web-data/lib/tool-analytics"
 import { VARIABLE_PARAM_PREFIX } from "./dashboard-controls"
-import { HUB_SORTS, HUB_VIEWS, LEGACY_HUB_VIEWS, SEVERITY_FILTERS } from "../native/pages/errors/hub-params"
+import { FRAMEWORK_IDS } from "../kit/sdk-snippets"
+import { HUB_SORTS, HUB_VIEWS, LEGACY_HUB_VIEWS, SEVERITY_FILTERS } from "../pages/errors/hub-params"
 
 /**
  * A string as a link wrote it. The search format reads an unquoted `404`, `true` or `null` as
@@ -302,6 +303,21 @@ export const ServiceMapSearch = Schema.Struct({
 	...TimeRangeSearchFields,
 })
 
+const optionalSupportedLiteral = <const Values extends ReadonlyArray<string>>(values: Values) =>
+	Schema.optional(
+		Schema.Union([
+			Schema.Literals(values),
+			LenientString.pipe(
+				Schema.decodeTo(Schema.Undefined, {
+					decode: SchemaGetter.transform(() => undefined),
+					encode: SchemaGetter.forbidden(() => "Only supported values can be encoded"),
+				}),
+			),
+		]),
+	)
+
+const INGESTION_SETUP_TABS = ["install", "instrument", "agent"] as const
+
 const settingsSearchFields = {
 	checkout: Schema.optional(Schema.Literal("complete")),
 	range: StringParam,
@@ -317,6 +333,9 @@ const settingsSearchFields = {
 	affected: StringParam,
 	request: StringParam,
 	entry: StringParam,
+	// Ingestion deep links from empty states: preselect a supported framework or setup tab.
+	framework: optionalSupportedLiteral(FRAMEWORK_IDS),
+	setupTab: optionalSupportedLiteral(INGESTION_SETUP_TABS),
 	// Data sources deep links from `/integrations`: one source, or the connect form of a kind.
 	source: StringParam,
 	connect: Schema.optional(Schema.Literals(DATA_SOURCE_KINDS)),
@@ -1038,6 +1057,9 @@ export const InfraGcpSearch = Schema.Struct({
 export const InfraHostsSearch = Schema.Struct({
 	q: StringParam,
 	scope: Schema.optional(Schema.Literals(["saturated", "elevated", "stale"])),
+	osTypes: OptionalStringArrayParam,
+	arches: OptionalStringArrayParam,
+	clouds: OptionalStringArrayParam,
 	...TimeRangeSearchFields,
 })
 

@@ -3,9 +3,9 @@
 import type { Html } from "effect/ui/html"
 import * as Policy from "@maple/domain/policy"
 import { Array as Arr, Option } from "effect"
-import type { NativePageEntry } from "../native/root/pages"
+import type { NativePageEntry } from "../root/pages"
 import type { AppRoute } from "../route"
-import type { ShellClerk } from "../native/root/shell/state"
+import type { ShellClerk } from "../root/shell/state"
 import type { LabEntry } from "./define"
 import { type LabData, type ShellLabState, shellLabHref } from "./lab-state"
 
@@ -93,7 +93,7 @@ export const nativeShellLab = <const Item extends string>(
 		)
 		const data: LabData = search.get("data") === "worst" ? "worst" : "demo"
 		const state: ShellLabState<Item> = { path: options.path, items: options.items, item, data }
-		void import("../native/root/Root").then(({ startNativeLab }) => {
+		void import("../root/Root").then(({ startNativeLab }) => {
 			startNativeLab(container, options.page(item, data).native, {
 				route: typeof options.route === "function" ? options.route(item) : options.route,
 				orgId: options.orgId,

@@ -76,10 +76,15 @@ import {
 	unionAll,
 	type CHUnionQuery,
 } from "@maple-dev/effect-orm/clickhouse"
-import { AI_TOOLS_BREAKDOWN_MAX, AI_TOOLS_OTHER_SERIES_KEY, type AiToolsPeriod } from "@maple/domain/http"
-import { Array as Arr, type DateTime, Option, Schema, Record as Rec, String as Str, Struct } from "effect"
+import {
+	AI_TOOLS_BREAKDOWN_MAX,
+	AI_TOOLS_OTHER_SERIES_KEY,
+	type AiToolsPeriod,
+} from "@maple/domain/http/ai-sessions"
+import { Array as Arr, type DateTime, Option, Schema, Record as Rec, Struct } from "effect"
 import { QueryBuilderDefect } from "@maple-dev/effect-orm/clickhouse"
 import * as Datasources from "@maple/domain/tinybird/datasources"
+import { likeContains } from "@maple/query-engine/ch"
 import { exactDateTime64, inTraces, orgIdParam, paramTraceWindow } from "@maple/query-engine/ch/tables"
 import { finiteOrZero, isoBucket } from "@maple/query-engine/ch/format"
 import { CHNumber } from "@maple/query-engine/ch/schema"
@@ -127,9 +132,6 @@ export interface AiToolsFilterOpts {
 	 */
 	readonly split?: AiToolsSeriesKind | undefined
 }
-
-/** A search needle is a literal, so its `%`/`_` must not act as LIKE wildcards. */
-const likeLiteral = (value: string): string => Str.replace(/[\\%_]/g, "\\$&")(value)
 
 /**
  * Which pair of params bounds a read: the caller's window, or the window of
@@ -335,7 +337,7 @@ const toolCalls = <W extends AiToolsWindow>(
 		CH.when(opts.service, (service) => $.ServiceName.eq(service)),
 		CH.when(opts.env, (env) => $.DeploymentEnv.eq(env)),
 		CH.when(opts.model, (selected) => model.eq(selected)),
-		CH.when(opts.search, (search) => $.ToolName.ilike(`%${likeLiteral(search)}%`)),
+		CH.when(opts.search, (search) => $.ToolName.ilike(likeContains(search))),
 		CH.whenTrue(opts.failingOnly, () => $.IsError.eq(1)),
 	]
 	if (!withParentModel) {

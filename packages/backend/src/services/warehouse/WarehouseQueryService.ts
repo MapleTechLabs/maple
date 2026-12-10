@@ -5,14 +5,17 @@ import {
 	Effect,
 	Layer,
 	Option,
+	Order,
 	Redacted,
 	Ref,
+	Result,
 	Schema,
 	Stream,
 	Array as Arr,
 	Record as Rec,
 	String as Str,
 } from "effect"
+import { Base64 } from "effect/encoding"
 import {
 	WarehouseConfigError,
 	WarehouseDataScopeError,
@@ -43,7 +46,10 @@ import {
 } from "@maple/query-engine/execution"
 import { WarehouseExecutor } from "@maple/query-engine/observability"
 import { Env, orgScopedReadsApply } from "@maple/backend/platform/Env"
-import { OrgClickHouseSettingsService } from "@maple/backend/services/org/OrgClickHouseSettingsService"
+import {
+	OrgClickHouseSettingsService,
+	resolveClickHouseAccessHeaders,
+} from "@maple/backend/services/org/OrgClickHouseSettingsService"
 import { TinybirdOrgTokenService } from "@maple/backend/services/integrations/TinybirdOrgTokenService"
 import { RetentionService } from "@maple/backend/services/retention/RetentionService"
 import { effectiveDataScope, rowFilterFor, SCOPED_DATASOURCES, type ScopedRead } from "./data-scope"
@@ -81,44 +87,105 @@ const responseLimitError = (kind: "rows" | "bytes" | "rowBytes", limit: number) 
 				: `Raw SQL results may contain at most ${limit} ${kind === "rows" ? "rows" : "encoded bytes"}`,
 	})
 
+const READONLY_PROFILE_SETTING_RE = /Cannot modify '([^']+)' setting in readonly mode/
+const READONLY_1_PROFILE_MESSAGE =
+	"This ClickHouse account's profile is readonly=1; use readonly=2 (see docs)"
+
+const MIN_REDACTED_SECRET_LENGTH = 4
+
+const makeClickHouseSecretRedactor = (
+	config: ClickHouseProtocolBackendConfig,
+): ((text: string) => string) => {
+	const rawSecrets: Array<string> = []
+	if (config.password.length > 0) {
+		rawSecrets.push(config.password)
+		rawSecrets.push(Base64.encode(`${config.username}:${config.password}`))
+	}
+	if (config.headers !== undefined) {
+		for (const value of Rec.values(config.headers)) {
+			if (value.length > 0) rawSecrets.push(value)
+		}
+	}
+	const secrets = Arr.sort(
+		Arr.dedupe(Arr.filter(rawSecrets, (secret) => secret.length >= MIN_REDACTED_SECRET_LENGTH)),
+		Order.mapInput(Order.Number, (secret: string) => -secret.length),
+	)
+	if (secrets.length === 0) return (text) => text
+	return (text) =>
+		Arr.reduce(secrets, text, (acc, secret) =>
+			Str.includes(secret)(acc) ? Arr.join(Str.split(secret)(acc), "[redacted]") : acc,
+		)
+}
+
 const clickHouseDriverError = (
 	error: ClickHouseHttp.ClickHouseError,
+	redact: (text: string) => string,
 ): WarehouseDriverError | WarehouseResponseLimitError => {
 	switch (error._tag) {
 		case "@effect-clickhouse-http/LimitError":
 			return responseLimitError(error.kind, error.limit)
-		case "@effect-clickhouse-http/ServerError":
+		case "@effect-clickhouse-http/ServerError": {
+			const settingMatch = error.code === "164" ? READONLY_PROFILE_SETTING_RE.exec(error.message) : null
+			if (settingMatch !== null && settingMatch[1] !== "readonly") {
+				const redactedMessage = redact(error.message)
+				return new WarehouseDriverError({
+					reason: "config",
+					status: error.status,
+					message: READONLY_1_PROFILE_MESSAGE,
+					code: "164",
+					...(error.type === undefined ? undefined : { type: error.type }),
+					cause: redactedMessage === error.message ? error : redactedMessage,
+				})
+			}
+			const message = redact(error.message)
 			return new WarehouseDriverError({
 				reason: "server",
 				status: error.status,
-				message: error.message,
+				message,
 				...(error.code === undefined ? undefined : { code: error.code }),
 				...(error.type === undefined ? undefined : { type: error.type }),
-				cause: error,
+				cause: message === error.message ? error : message,
 			})
-		case "@effect-clickhouse-http/TransportError":
-			return new WarehouseDriverError({ reason: "transport", message: error.message, cause: error })
-		case "@effect-clickhouse-http/ProtocolError":
+		}
+		case "@effect-clickhouse-http/TransportError": {
+			const message = redact(error.message)
+			return new WarehouseDriverError({
+				reason: "transport",
+				message,
+				cause: message === error.message ? error : message,
+			})
+		}
+		case "@effect-clickhouse-http/ProtocolError": {
+			const message = redact(error.message)
 			return new WarehouseDriverError({
 				reason: "protocol",
 				status: error.status,
-				message: error.message,
-				cause: error,
+				message,
+				cause: message === error.message ? error : message,
 			})
+		}
 		// A ClickHouse-protocol endpoint answering a query with a redirect is never
 		// legitimate, and a BYO cluster's URL is validated when saved, not when
 		// used — so a target that passed validation can still answer a query with
 		// a 307 into the internal network. The client refuses to follow it; here
 		// that is a configuration failure, and the `Location` stays on the cause.
-		case "@effect-clickhouse-http/RedirectError":
+		case "@effect-clickhouse-http/RedirectError": {
+			const message = redact(error.message)
 			return new WarehouseDriverError({
 				reason: "config",
 				status: error.status,
-				message: error.message,
-				cause: error,
+				message,
+				cause: message === error.message ? error : message,
 			})
-		case "@effect-clickhouse-http/ConfigError":
-			return new WarehouseDriverError({ reason: "config", message: error.message, cause: error })
+		}
+		case "@effect-clickhouse-http/ConfigError": {
+			const message = redact(error.message)
+			return new WarehouseDriverError({
+				reason: "config",
+				message,
+				cause: message === error.message ? error : message,
+			})
+		}
 	}
 }
 
@@ -130,9 +197,7 @@ const clickHouseSessionSettings = (kind: ClickHouseProtocolBackendConfig["kind"]
 		// Sent as an HTTP URL parameter so ClickHouse's HTTPHandler installs its
 		// disconnect callback before parsing SQL. Paired with `readonly=2` on compiled
 		// reads (or `readonly=1` on raw SQL) so inline `SETTINGS` remain allowed.
-		...(dialect.cancelOnClientClose
-			? { cancel_http_readonly_queries_on_client_close: 1 }
-			: undefined),
+		...(dialect.cancelOnClientClose ? { cancel_http_readonly_queries_on_client_close: 1 } : undefined),
 	}
 }
 
@@ -161,8 +226,9 @@ const profileForbidsWrites = (client: ClickHouseHttp.Client) =>
 
 const createClickHouseSqlClient = (
 	config: ClickHouseProtocolBackendConfig,
-): Effect.Effect<WarehouseSqlClient, WarehouseDriverError, HttpClient.HttpClient> =>
-	ClickHouseHttp.make({
+): Effect.Effect<WarehouseSqlClient, WarehouseDriverError, HttpClient.HttpClient> => {
+	const redact = makeClickHouseSecretRedactor(config)
+	return ClickHouseHttp.make({
 		url: config.url,
 		username: config.username,
 		password: Redacted.make(config.password),
@@ -172,9 +238,14 @@ const createClickHouseSqlClient = (
 		// is untouched. See `BackendDialect` for why each one is there.
 		settings: clickHouseSessionSettings(config.kind),
 	}).pipe(
-		Effect.mapError(
-			(error) => new WarehouseDriverError({ reason: "config", message: error.message, cause: error }),
-		),
+		Effect.mapError((error) => {
+			const message = redact(error.message)
+			return new WarehouseDriverError({
+				reason: "config",
+				message,
+				cause: message === error.message ? error : message,
+			})
+		}),
 		Effect.zipWith(Ref.make(false), (client, profileIsReadOnly): WarehouseSqlClient => ({
 			// `wireFormat: "out-of-band"` for every ClickHouse-protocol backend: the
 			// executor has already stripped any FORMAT clause and the client appends
@@ -219,8 +290,8 @@ const createClickHouseSqlClient = (
 							: run()
 				return query.pipe(
 					Effect.mapBoth({
-						onSuccess: ({ data }) => ({ data }),
-						onFailure: clickHouseDriverError,
+						onSuccess: ({ data, responseBytes }) => ({ data, responseBytes }),
+						onFailure: (error) => clickHouseDriverError(error, redact),
 					}),
 				)
 			},
@@ -238,15 +309,24 @@ const createClickHouseSqlClient = (
 				),
 		})),
 	)
+}
 
 // Tinybird's `/v0/sql` speaks plain HTTP: POST the SQL as text with a bearer
 // token, get `{ data: [...] }` back (this backend's dialect is `wireFormat:
 // "in-statement"`, so the executor has already put `FORMAT JSON` on the
 // statement). Errors come as `{ error: "..." }` with an HTTP status.
-const TinybirdSqlResponse = Schema.Struct({
-	data: Schema.Array(Schema.Record(Schema.String, Schema.Unknown)),
-})
-const decodeTinybirdSqlResponse = Schema.decodeUnknownEffect(Schema.fromJsonString(TinybirdSqlResponse))
+const parseJsonUnknown = Schema.decodeUnknownResult(Schema.fromJsonString(Schema.Unknown))
+// BOUNDARY: untrusted JSON wire rows from Tinybird; callers decode fields with Effect Schema.
+const isPlainRow = (value: unknown): value is Record<string, unknown> =>
+	typeof value === "object" && value !== null && !Arr.isArray(value)
+// BOUNDARY: validates `{ data: Row[] }` without walking or cloning every column of every row.
+const isPlainRowArray = (value: unknown): value is ReadonlyArray<Record<string, unknown>> => {
+	if (!Arr.isArray(value)) return false
+	for (let i = 0; i < value.length; i++) {
+		if (!isPlainRow(value[i])) return false
+	}
+	return true
+}
 const TinybirdErrorBody = Schema.Struct({ error: Schema.String })
 const decodeTinybirdErrorBody = Schema.decodeUnknownOption(Schema.fromJsonString(TinybirdErrorBody))
 const encodeEventRow = Schema.encodeSync(Schema.fromJsonString(Schema.Unknown))
@@ -262,35 +342,36 @@ const tinybirdTransportError = (error: HttpClientError.HttpClientError) =>
 	})
 
 /**
- * Buffer a response body, failing as soon as it exceeds `maxBytes`. Counts
- * network bytes before decoding, so an oversized result is refused without
- * being materialised.
+ * Decode a response body chunk-by-chunk, failing as soon as raw bytes exceed
+ * `maxBytes`. Counts network bytes before decoding and streams into string
+ * parts so we avoid both buffering oversized payloads and merging a full copy.
  */
 const readBody = <E, E2>(
 	body: Stream.Stream<Uint8Array, E>,
 	maxBytes: number | undefined,
 	onLimit: (maxBytes: number) => E2,
-): Effect.Effect<string, E | E2> =>
-	body.pipe(
-		Stream.runFoldEffect(
-			() => ({ chunks: [] as Array<Uint8Array>, total: 0 }),
-			(acc, chunk): Effect.Effect<{ chunks: Array<Uint8Array>; total: number }, E2> => {
-				const total = acc.total + chunk.byteLength
-				if (maxBytes !== undefined && total > maxBytes) return Effect.fail(onLimit(maxBytes))
-				acc.chunks.push(chunk)
-				return Effect.succeed({ chunks: acc.chunks, total })
-			},
-		),
-		Effect.map(({ chunks, total }) => {
-			const bytes = new Uint8Array(total)
-			let offset = 0
-			for (const chunk of chunks) {
-				bytes.set(chunk, offset)
-				offset += chunk.byteLength
-			}
-			return new TextDecoder().decode(bytes)
-		}),
-	)
+): Effect.Effect<{ readonly text: string; readonly bytes: number }, E | E2> =>
+	Effect.suspend(() => {
+		const decoder = new TextDecoder("utf-8")
+		return body.pipe(
+			Stream.runFoldEffect(
+				() => ({ parts: [] as Array<string>, total: 0 }),
+				(acc, chunk): Effect.Effect<{ parts: Array<string>; total: number }, E2> => {
+					const total = acc.total + chunk.byteLength
+					if (maxBytes !== undefined && total > maxBytes) return Effect.fail(onLimit(maxBytes))
+					if (chunk.byteLength > 0) {
+						acc.parts.push(decoder.decode(chunk, { stream: true }))
+					}
+					return Effect.succeed({ parts: acc.parts, total })
+				},
+			),
+			Effect.map(({ parts, total }) => {
+				const tail = decoder.decode()
+				if (tail.length > 0) parts.push(tail)
+				return { text: Arr.join(parts, ""), bytes: total }
+			}),
+		)
+	})
 
 /**
  * Buffer at most `maxBytes` of a body and stop pulling; closing the request
@@ -374,26 +455,33 @@ const createTinybirdSqlClient = (
 								HttpClientRequest.bodyText(statement.text, "text/plain"),
 							),
 						)
-						const body = yield* readBody(bodyOf(response), limits?.maxBytes, (maxBytes) =>
-							responseLimitError("bytes", maxBytes),
+						const { text: body, bytes: responseBytes } = yield* readBody(
+							bodyOf(response),
+							limits?.maxBytes,
+							(maxBytes) => responseLimitError("bytes", maxBytes),
 						)
 						// A 2xx with an empty body is how zero rows can come back; it is a
 						// result, not a decode failure.
-						if (Str.trim(body) === "") return { data: [] }
-						const decoded = yield* decodeTinybirdSqlResponse(body).pipe(
-							Effect.mapError(
-								(cause) =>
-									new WarehouseDriverError({
-										reason: "protocol",
-										status: response.status,
-										message: "Tinybird returned a response that is not a JSON result set",
-										cause,
-									}),
-							),
-						)
-						if (limits !== undefined && decoded.data.length > limits.maxRows)
+						if (Str.trim(body) === "") return { data: [], responseBytes }
+						const parsed = parseJsonUnknown(body)
+						if (
+							Result.isFailure(parsed) ||
+							!isPlainRow(parsed.success) ||
+							!isPlainRowArray(parsed.success.data)
+						) {
+							return yield* new WarehouseDriverError({
+								reason: "protocol",
+								status: response.status,
+								message: "Tinybird returned a response that is not a JSON result set",
+								cause: Result.isFailure(parsed)
+									? parsed.failure
+									: "Invalid Tinybird result envelope",
+							})
+						}
+						const data = parsed.success.data
+						if (limits !== undefined && data.length > limits.maxRows)
 							return yield* responseLimitError("rows", limits.maxRows)
-						return { data: decoded.data }
+						return { data, responseBytes }
 					}),
 				),
 			insert: (datasource, rows, options) =>
@@ -780,6 +868,11 @@ export class WarehouseQueryService extends Context.Service<WarehouseQueryService
 				if (Option.isSome(override)) {
 					yield* Effect.annotateCurrentSpan("clientSource", "org_override")
 					yield* Effect.annotateCurrentSpan("db.client", "clickhouse")
+					const accessHeaders = resolveClickHouseAccessHeaders(
+						override.value,
+						env,
+						override.value.url,
+					)
 					return {
 						source: "org-byo" as const,
 						config: {
@@ -788,6 +881,7 @@ export class WarehouseQueryService extends Context.Service<WarehouseQueryService
 							username: override.value.user,
 							password: override.value.password,
 							database: override.value.database,
+							...(accessHeaders !== undefined ? { headers: accessHeaders } : undefined),
 						},
 						clientCacheKey: purpose === "raw" ? `raw:${tenant.orgId}` : `read:${tenant.orgId}`,
 					}

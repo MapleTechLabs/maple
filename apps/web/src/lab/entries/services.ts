@@ -3,9 +3,9 @@
 import { Component } from "effect/ui"
 import { toLoadFailure } from "@maple/views/data/load-failure"
 import { Array as Arr, Effect, Option, Order, Record as Rec } from "effect"
-import { defineNativePage } from "../../native/island"
-import { servicesListPageSpec } from "../../native/pages/services"
-import type { CommitSummary, ServiceRow, ServicesFacets } from "../../native/pages/services/list-data"
+import { defineNativePage } from "../../island"
+import { servicesListPageSpec } from "../../pages/services"
+import type { CommitSummary, ServiceRow, ServicesFacets } from "../../pages/services/list-data"
 import {
 	ANOMALIES,
 	BASELINES,
@@ -16,9 +16,9 @@ import {
 	SERVICES_NOW,
 	serviceRow,
 	sparklinesFor,
-} from "../../native/pages/services/list-fixture-data"
-import { type ServicesListAnswers, servicesListIslandLayers } from "../../native/pages/services/list-fixtures"
-import { ServicesListPageNoDeps } from "../../native/pages/services/ServicesListPage"
+} from "../../pages/services/list-fixture-data"
+import { type ServicesListAnswers, servicesListIslandLayers } from "../../pages/services/list-fixtures"
+import { ServicesListPageNoDeps } from "../../pages/services/ServicesListPage"
 import { AppRoute } from "../../route"
 import type { ServicesSearch } from "../../route/search"
 import type { LabData } from "../lab-state"

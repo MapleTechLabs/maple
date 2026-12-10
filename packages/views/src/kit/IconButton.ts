@@ -3,7 +3,7 @@
 import type { View } from "effect/ui"
 import { cn } from "@maple/ui/lib/utils"
 import type { Html } from "effect/ui/html"
-import type { IconButtonBaseOptions } from "../ui/icon-button.helpers"
+import type { IconButtonBaseOptions } from "./icon-button.helpers"
 import { Button } from "./Button"
 import { tooltipTrigger } from "./TooltipTrigger"
 
@@ -35,7 +35,7 @@ export const IconButton = <M, const C extends View.Children<M>>(
 			className: cn(
 				options.className,
 				options.tone === undefined ? undefined : TONE_CLASS[options.tone],
-				options.opensPopup === true && "data-[popup-open]:bg-muted",
+				options.opensPopup === true && "data-[popup-open]:bg-surface-strong",
 			),
 			slot: "icon-button",
 		},

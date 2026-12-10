@@ -1,10 +1,10 @@
 // Effect UI is a public preview: every API is experimental by design here.
 // @effect-diagnostics experimentalApiUsage:off
 import { Array as Arr, Option } from "effect"
-import { defineNativePage } from "../../native/island"
-import { sloPageSpec } from "../../native/pages/alerts/slo"
-import { rawSloIdOf, sloIslandFixturePage } from "../../native/pages/alerts/slo/fixtures"
-import { type SloAnswers, SLO_STATES } from "../../native/pages/alerts/slo/states"
+import { defineNativePage } from "../../island"
+import { sloPageSpec } from "../../pages/alerts/slo"
+import { rawSloIdOf, sloIslandFixturePage } from "../../pages/alerts/slo/fixtures"
+import { type SloAnswers, SLO_STATES } from "../../pages/alerts/slo/states"
 import { AppRoute } from "../../route"
 import type { LabData } from "../lab-state"
 import { nativeShellLab } from "../native-shell-lab"

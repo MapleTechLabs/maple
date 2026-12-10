@@ -17,13 +17,13 @@ import {
 	panelStyles,
 	panelTitleStyles,
 	panelToneStyles,
-} from "../ui/panel.styles"
-import { typographyClass } from "../ui/typography.helpers"
+} from "./panel.styles"
+import { typographyClass } from "./typography.helpers"
 
 // The flat bordered section frame (Effect UI), as `../ui/panel` draws it. `Panel`, `PanelTitle`,
 // `PanelBody` and `PanelChartBody` return their builder: the caller adds the children.
 
-export type { PanelTone } from "../ui/panel.helpers"
+export type { PanelTone } from "./panel.helpers"
 
 export type PanelOptions = Readonly<{
 	padded?: boolean | "sm" | undefined
@@ -76,7 +76,7 @@ export const Panel = <M>(h: Html.H<M>, options: PanelOptions = {}) =>
 					? panelPaddingStyles.md
 					: null,
 			options.className,
-			options.isGroupHovered === true && "group-hover:bg-surface-sunken",
+			options.isGroupHovered === true && "group-hover:bg-surface-sunken group-active:bg-surface-sunken",
 			options.isHoverRaised === true && "hover:bg-surface-strong active:bg-surface-strong",
 			options.text === undefined ? null : TEXT_STYLES[options.text],
 			options.raised === true && "shadow-raised",

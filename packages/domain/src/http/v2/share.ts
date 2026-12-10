@@ -1,12 +1,13 @@
 /**
  * The viewer-facing share surface, on v2.
  *
- * **The one v2 group with no `AuthorizationV2` middleware**, and the only one
- * whose operations are not bearer-authenticated. That is not an oversight and
- * it is not a gap in the scope model — a share link is a credential in itself,
- * carried in the request body, and the whole proposition is that it resolves
- * for someone with no Maple account at all. Requiring a bearer here would mean
- * the link only worked for people who did not need it.
+ * **One of two v2 groups with no `AuthorizationV2` middleware** (the other is
+ * `deviceTokens`, where the signed DPoP proof is the credential), and the only
+ * viewer-facing group whose operations are not bearer-authenticated. That is
+ * not an oversight and it is not a gap in the scope model — a share link is a
+ * credential in itself, carried in the request body, and the whole proposition
+ * is that it resolves for someone with no Maple account at all. Requiring a
+ * bearer here would mean the link only worked for people who did not need it.
  *
  * Consequences worth knowing before adding to this group:
  *

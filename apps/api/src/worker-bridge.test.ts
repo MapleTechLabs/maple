@@ -26,12 +26,16 @@ import {
 } from "effect"
 import { HttpServerRequest, HttpServerResponse } from "effect/http"
 import { HttpApi, HttpApiBuilder, HttpApiEndpoint, HttpApiGroup } from "effect/http-api"
-import { AiWorkerFetcher, MapleDbConnection } from "@maple/backend/platform/bindings"
+import {
+	AiWorkerFetcher,
+	MapleDbConnection,
+	SecurityAuditWorkerFetcher,
+} from "@maple/backend/platform/bindings"
 import { workerEnvLayer } from "@maple/infra/worker-runtime"
 import { cachedRecoverable } from "@maple/infra/cached-recoverable"
 import { recordRenderedFailure } from "@maple/backend/http/rendered-failure"
 import { runAfterResponse } from "@maple/backend/platform/after-response"
-import { SHARE_BODY_MAX_BYTES, buildIsolateHandler, makeFetch } from "./worker/http"
+import { SHARE_BODY_MAX_BYTES, buildIsolateHandler, makeFetch, oversizedShareBody } from "./worker/http"
 import { apiTelemetryOptions } from "./telemetry-options"
 
 /**
@@ -170,6 +174,7 @@ const env = {
 const noPorts = Layer.mergeAll(
 	Layer.succeed(MapleDbConnection, Option.none()),
 	Layer.succeed(AiWorkerFetcher, Option.none()),
+	Layer.succeed(SecurityAuditWorkerFetcher, Option.none()),
 	workerEnvLayer(env),
 )
 
@@ -643,6 +648,35 @@ describe("the api Worker through alchemy's bridge", () => {
 				"content-length": String(SHARE_BODY_MAX_BYTES + 1),
 			})
 			assert.strictEqual(response.status, 413)
+		}),
+	)
+
+	it.effect("refuses share bodies with malformed content-length headers before the route graph", () =>
+		Effect.gen(function* () {
+			for (const bad of ["", " ", "-1", "NaN", "12.5", "1e2", " 512", "512 "]) {
+				assert.isTrue(
+					oversizedShareBody("POST", "/v2/share/widget-data", { "content-length": bad }),
+					`expected malformed content-length ${JSON.stringify(bad)} to be refused`,
+				)
+			}
+			assert.isTrue(oversizedShareBody("POST", "/v2/share/widget-data", {}))
+			assert.isTrue(
+				oversizedShareBody("POST", "/v2/share/widget-data", {
+					"content-length": String(SHARE_BODY_MAX_BYTES + 1),
+				}),
+			)
+			assert.isFalse(oversizedShareBody("POST", "/v2/share/widget-data", { "content-length": "0" }))
+			assert.isFalse(
+				oversizedShareBody("POST", "/v2/share/widget-data", {
+					"content-length": String(SHARE_BODY_MAX_BYTES),
+				}),
+			)
+			for (const bad of ["", "-1", "NaN"]) {
+				const { response } = yield* event("POST", "/v2/share/widget-data", Effect.die("not built"), {
+					"content-length": bad,
+				})
+				assert.strictEqual(response.status, 413)
+			}
 		}),
 	)
 })

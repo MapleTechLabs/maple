@@ -10,7 +10,7 @@ import {
 	cardPanelStyles,
 	cardStyles,
 	cardTitleStyles,
-} from "../ui/card.styles"
+} from "./card.styles"
 
 // `Card` (Effect UI): a bordered surface with header, title, description, panel, footer and
 // action slots, as `../ui/card`. Each part returns its builder for children.

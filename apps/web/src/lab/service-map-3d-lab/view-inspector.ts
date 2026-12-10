@@ -1,9 +1,14 @@
 // Effect UI is a public preview: every API is experimental by design here.
 // @effect-diagnostics experimentalApiUsage:off
 import { formatErrorRate } from "@maple/ui/lib/format"
-import { formatLatency, formatRate, health, HEALTH_LABEL } from "../../page/service-map/three/spatial-layout"
-import type { Node3D } from "../../page/service-map/three/types"
-import { machineBadge } from "../../page/service-map/badge"
+import {
+	formatLatency,
+	formatRate,
+	health,
+	HEALTH_LABEL,
+} from "../../pages/service-map/model/three/spatial-layout"
+import type { Node3D } from "../../pages/service-map/model/three/types"
+import { machineBadge } from "../../pages/service-map/model/badge"
 import { Lab3dMessage as Message } from "./model"
 import { healthDot, topology } from "./view-inventory"
 import { Array as Arr, String as Str } from "effect"

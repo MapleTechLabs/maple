@@ -38,7 +38,7 @@ import { Select, type SelectEntry, SelectView } from "@maple/views/kit/Select"
 import { Switch } from "@maple/views/kit/Switch"
 import { Textarea } from "@maple/views/kit/Textarea"
 import { Array as Arr, Option, Schema } from "effect"
-import { DEFAULT_THRESHOLD_COLOR } from "../../native/pages/dashboards/widget/update-edits"
+import { DEFAULT_THRESHOLD_COLOR } from "../../pages/dashboards/widget/update-edits"
 import { KitPage, KitRow, KitSection } from "./native-layout"
 
 const INPUT_SIZES = ["sm", "default", "lg"] as const

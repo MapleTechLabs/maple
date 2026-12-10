@@ -7,6 +7,7 @@ import {
 import {
 	runQueryDefinition,
 	runQueryDefinitionFirst,
+	withTimeout,
 	type QueryEngineDirectError,
 } from "@maple/query-engine/runtime"
 import { Clock, Effect, Option, Schema } from "effect"
@@ -44,8 +45,9 @@ export const makeQueryRunners = ({ warehouse, queryEngine }: QueryRunnerDeps) =>
 					}),
 				),
 			)
-			if (cache === undefined || isTimeBucketQueryCachePolicy(cache)) {
-				return yield* labelled
+			const directCache = isTimeBucketQueryCachePolicy(cache) ? cache.fallback : cache
+			if (directCache === undefined) {
+				return yield* withTimeout(labelled)
 			}
 			// Decoded rows hold values JSON cannot keep (a `DateTime.Utc` comes back as
 			// a string), so the cache stores them through the query's own row codec.
@@ -60,7 +62,7 @@ export const makeQueryRunners = ({ warehouse, queryEngine }: QueryRunnerDeps) =>
 				def.id,
 				queryDefinitionCacheIdentity(def, payload),
 				labelled,
-				cache,
+				directCache,
 				rowSchema === undefined ? undefined : cacheCodec(rowSchema),
 			)
 		})

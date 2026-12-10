@@ -1,10 +1,10 @@
 // Effect UI is a public preview: every API is experimental by design here.
 // @effect-diagnostics experimentalApiUsage:off
 import { Array as Arr, Option } from "effect"
-import { defineNativePage } from "../../native/island"
-import { budgetFormPageSpec } from "../../native/pages/cost/budget-form"
-import { budgetFormIslandFixturePage } from "../../native/pages/cost/budget-form/fixtures"
-import { type BudgetFormAnswers, BUDGET_FORM_STATES } from "../../native/pages/cost/budget-form/states"
+import { defineNativePage } from "../../island"
+import { budgetFormPageSpec } from "../../pages/cost/budget-form"
+import { budgetFormIslandFixturePage } from "../../pages/cost/budget-form/fixtures"
+import { type BudgetFormAnswers, BUDGET_FORM_STATES } from "../../pages/cost/budget-form/states"
 import { AppRoute } from "../../route"
 import { nativeShellLab } from "../native-shell-lab"
 

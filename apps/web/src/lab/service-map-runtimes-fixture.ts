@@ -5,7 +5,7 @@ import {
 } from "@maple/domain/service-identity"
 import { ServiceName } from "@maple/domain"
 import { Schema } from "effect"
-import type { MapBundle } from "../native/pages/service-map/data"
+import type { MapBundle } from "../pages/service-map/data"
 
 // `/lab/service-map-runtimes`: the fleet topology over one hour. `fleet-web` and `fleet-worker`
 // call `fleet-api` (Google Cloud Run), which reads Postgres. No Kubernetes anywhere.

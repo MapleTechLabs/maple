@@ -8,6 +8,7 @@ import {
 	SupportChannelService,
 	type SupportChannelView,
 } from "@maple/backend/services/support/SupportChannelService"
+import { requirePerson } from "./require-person"
 
 /** Slack resolves this to the channel in whichever workspace the viewer is signed into. */
 const slackUrl = (channelId: string) =>
@@ -49,6 +50,7 @@ export const HttpV2SupportChannelLive = HttpApiBuilder.group(MapleApiV2, "suppor
 			)
 			.handle("invite", () =>
 				Effect.gen(function* () {
+					yield* requirePerson
 					const tenant = yield* CurrentTenant.Context
 					const { channel, email, created } = yield* service.ensureForCaller(tenant)
 					// Audited before the invite: a creation stays on record even if the invite fails.

@@ -3,15 +3,15 @@
 import { Component } from "effect/ui"
 import { toLoadFailure } from "@maple/views/data/load-failure"
 import { Array as Arr, Effect } from "effect"
-import { defineNativePage } from "../../native/island"
-import { metricDetailPageSpec } from "../../native/pages/metrics"
+import { defineNativePage } from "../../island"
+import { metricDetailPageSpec } from "../../pages/metrics"
 import {
 	type MetricDetailAnswers,
 	metricDetailIslandLayers,
-} from "../../native/pages/metrics/detail-fixtures"
-import { MetricDetailPageNoDeps } from "../../native/pages/metrics/MetricDetailPage"
-import { bucketMs } from "../../native/pages/metrics/exemplars"
-import type { ExemplarArgs } from "../../native/queries/metric-detail"
+} from "../../pages/metrics/detail-fixtures"
+import { MetricDetailPageNoDeps } from "../../pages/metrics/MetricDetailPage"
+import { bucketMs } from "../../pages/metrics/exemplars"
+import type { ExemplarArgs } from "../../queries/metric-detail"
 import { AppRoute } from "../../route"
 import type { MetricSearch } from "../../route/search"
 import type { LabData } from "../lab-state"

@@ -2,12 +2,12 @@
 // @effect-diagnostics experimentalApiUsage:off
 import type { Html } from "effect/ui/html"
 import { cn } from "@maple/ui/lib/utils"
-import { HEADING_VARIANT, type HeadingVariant } from "../ui/heading.helpers"
+import { HEADING_VARIANT, type HeadingVariant } from "./heading.helpers"
 
 // `Heading` (Effect UI): an `h1`-`h4` on the dashboard's heading ramp, as `../ui/heading`.
 // `className` is for layout, not type.
 
-export type { HeadingVariant } from "../ui/heading.helpers"
+export type { HeadingVariant } from "./heading.helpers"
 
 export type HeadingOptions = Readonly<{
 	level: 1 | 2 | 3 | 4

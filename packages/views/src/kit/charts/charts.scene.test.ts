@@ -10,6 +10,7 @@ import { ChartTooltip } from "../../charts/chart-spec"
 import { histogramSampleData, pieSampleData } from "../../charts/series/sample-data"
 import { seriesDefinitionsOf } from "../../charts/timeseries"
 import { MeasureChartContainer, MirrorTooltipBody, MountChart } from "./ChartMounts"
+import { DivergingBarChart } from "./DivergingBarChart"
 import { HistogramChart } from "./HistogramChart"
 import { PieChart } from "./PieChart"
 import { TimeseriesLegend } from "./TimeseriesLegend"
@@ -201,6 +202,83 @@ describe("timeseries legend toggles", () => {
 					.click(entry("web"))
 					.expect(entry("web"))
 					.toHaveAttribute("class", /^(?!.*opacity-40)/)
+			}),
+		))
+})
+
+const DivergingPage = page("DivergingPage", (h, model) =>
+	h.div.children(
+		DivergingBarChart(h, {
+			model,
+			onMessage,
+			ariaLabel: "Users gained and lost per day",
+			columns: [
+				{
+					key: "2026-12-05",
+					label: "Sat, Dec 5",
+					axisLabel: "Dec 5",
+					up: [2, 1, 3],
+					down: [1, 0, 2],
+				},
+				{
+					key: "2026-12-06",
+					label: "Sun, Dec 6",
+					axisLabel: "Dec 6",
+					up: [3, 0, 1],
+					down: [0, 1, 0],
+				},
+			],
+			up: [
+				{ key: "retained", name: "Retained", color: "var(--heatmap-amber-2)" },
+				{ key: "reactivated", name: "Reactivated", color: "var(--heatmap-amber-3)" },
+				{ key: "new", name: "New", color: "var(--heatmap-amber-4)" },
+			],
+			down: [
+				{ key: "churned-retained", name: "Retained churned", color: "#444" },
+				{ key: "churned-reactivated", name: "Reactivated churned", color: "#666" },
+				{ key: "churned-new", name: "New churned", color: "#888" },
+			],
+		}),
+	),
+)
+
+describe("diverging bar chart", () => {
+	it("hovering a legend series spotlights it, clicking pins it, and hovering a column opens its tooltip", () =>
+		expectSteps(
+			Effect.gen(function* () {
+				const s = yield* HtmlScene.make(DivergingPage, {})
+				s.expectMount(MeasureChartContainer())
+					// 3 non-zero segments in 2026-12-05 up stack => 3*3 + 2*2 = 13px floor; 1 segment in 2026-12-06 down => 3px.
+					.expect(
+						Locator.inside(
+							Locator.attr("data-column", "2026-12-05"),
+							Locator.attr("style", /height: max\(13px,/),
+						),
+					)
+					.toHaveCount(1)
+					.expect(
+						Locator.inside(
+							Locator.attr("data-column", "2026-12-06"),
+							Locator.attr("style", /height: max\(3px,/),
+						),
+					)
+					.toHaveCount(1)
+					.expect(entry("New"))
+					.toHaveAttribute("aria-pressed", "false")
+					.click(entry("New"))
+					.expect(entry("New"))
+					.toHaveAttribute("aria-pressed", "true")
+					.expect(entry("Retained"))
+					.toHaveAttribute("class", /opacity-40/)
+					.click(entry("New"))
+					.expect(entry("New"))
+					.toHaveAttribute("aria-pressed", "false")
+					.fire(Locator.attr("data-column", "2026-12-05"), "pointerenter")
+					.expect(Locator.attr("data-slot", "diverging-tooltip"))
+					.toHaveText(/Sat, Dec 5/)
+					.fire(Locator.attr("data-slot", "diverging-bars"), "pointerleave")
+					.expect(Locator.attr("data-slot", "diverging-tooltip"))
+					.toHaveCount(0)
 			}),
 		))
 })

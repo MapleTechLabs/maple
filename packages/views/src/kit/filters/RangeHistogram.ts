@@ -5,15 +5,15 @@ import type { Html } from "effect/ui/html"
 import { formatNumber } from "@maple/ui/lib/format"
 import { cn } from "@maple/ui/lib/utils"
 import { Array as Arr, Effect, Queue, Schema, Stream } from "effect"
-import { formatValue, type RangeUnit } from "../../ui/filters/range-format"
-import type { RangeBucket } from "../../ui/filters/range-distribution"
+import { formatValue, type RangeUnit } from "./range-format"
+import type { RangeBucket } from "./range-distribution"
 import { styleText } from "../style-text"
 
 // `RangeHistogram` (Effect UI), as `../../ui/filters/range-histogram`: the distribution above a
 // range's inputs. A press on one bar sets "at least this"; a drag across bars sets both bounds;
 // hover names the bucket, and a drag in progress tints the range it would select.
 
-export type { RangeBucket } from "../../ui/filters/range-distribution"
+export type { RangeBucket } from "./range-distribution"
 
 /** What the bars report; the caller keeps `hoveredIndex` and `dragStart` and applies a selection. */
 export const RangeHistogramEvent = UiSchema.TaggedEnum({
@@ -193,7 +193,7 @@ export const RangeHistogram = <M>(h: Html.H<M>, options: RangeHistogramOptions<M
 				Arr.map(buckets, (bucket, index) =>
 					h.div.key(String(bucket.from)).attrs({
 						class: cn(
-							"min-w-px flex-1 rounded-t-2xs motion-safe:transition-[height,background-color] duration-150",
+							"min-w-px flex-1 rounded-t-2xs motion-safe:transition-[height] duration-150",
 							index === options.hoveredIndex
 								? "bg-foreground/60"
 								: isSelected(bucket, index)

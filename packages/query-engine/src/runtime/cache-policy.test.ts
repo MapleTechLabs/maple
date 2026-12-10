@@ -146,4 +146,17 @@ describe("timeRangeCache", () => {
 		// Unversioned policies stay on 1, matching `makeDirectRouteCachePolicy`.
 		assert.strictEqual(timeRangeCache(liveRange(24 * HOUR), NOW_MS).version, 1)
 	})
+
+	it("accepts fractional-second warehouse timestamps identically to whole seconds", () => {
+		const whole = timeRangeCache(liveRange(24 * HOUR), NOW_MS)
+		const fractional = timeRangeCache(
+			{
+				startTime: `${at(NOW_MS - 24 * HOUR)}.123`,
+				endTime: `${at(NOW_MS)}.987`,
+			},
+			NOW_MS,
+		)
+		assert.strictEqual(fractional.snapWindowSeconds, whole.snapWindowSeconds)
+		assert.strictEqual(fractional.ttlSeconds, whole.ttlSeconds)
+	})
 })

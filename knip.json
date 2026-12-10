@@ -7,13 +7,7 @@
 	"ignoreDependencies": ["@effect/language-service"],
 	"workspaces": {
 		".": {
-			"entry": [
-				"alchemy.run.ts",
-				"scripts/**/*.ts",
-				"scripts/oxlint-plugins/*.mjs",
-				// The bench harness injects probe.js into the page by path (scripts/bench/lib/browser.ts).
-				"scripts/bench/lib/probe.js"
-			],
+			"entry": ["alchemy.run.ts", "scripts/**/*.ts", "scripts/oxlint-plugins/*.mjs"],
 			"ignoreBinaries": ["tb", "pscale", "infisical"],
 			// pg: alchemy's optional peer, dynamic-imported when the deploy applies migrations.
 			// everystate: scripts/tla-check.ts runs its bin by path.
@@ -69,6 +63,12 @@
 		},
 		"apps/alerting": {
 			"entry": ["src/worker.ts"]
+		},
+		"apps/pollers": {
+			"entry": ["src/worker.ts"]
+		},
+		"apps/security-audit": {
+			"entry": ["src/worker.ts", "scripts/**/*.ts"]
 		},
 		"apps/chat-bot": {
 			"entry": ["src/worker.ts"]
@@ -152,8 +152,8 @@
 			// The dev-sidecar entry alchemy loads by URL, not by import.
 			"entry": ["src/Local.ts"]
 		},
-		"packages/query-engine": {
-			"entry": ["src/drain/index.ts"]
+		"packages/query-client": {
+			"entry": ["src/**/*.test-d.ts"]
 		},
 		"packages/browser": {
 			// The e2e suite's fixture pages are built by vite from HTML, which knip does not follow.

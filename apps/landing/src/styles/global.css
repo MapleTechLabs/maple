@@ -7,37 +7,22 @@
 @import "./fonts.generated.css";
 
 @source "../../../../packages/ui/src";
-/* The kit's styles and the chart, trace and service map helpers that moved out of @maple/ui. */
-@source "../../../../packages/views/src/ui/*.styles.ts";
+/* The kit's components, styles, and the chart, trace and service map helpers. */
+@source "../../../../packages/views/src/kit";
 @source "../../../../packages/views/src/charts/{plot,series}";
 @source "../../../../packages/views/src/service-map/graph";
-/* The @maple/views chart frame and tooltip the Foldkit logs volume island renders. */
 @source "../../../../packages/views/src/charts/plot-frame.ts";
 @source "../../../../packages/views/src/charts/bucket-tooltip.ts";
-@source "../../../../packages/views/src/ui/{layer,stack,typography}.ts";
-/* The kit's command dialog the docs search island renders. */
-@source "../../../../packages/views/src/ui/{command,dialog-view,autocomplete,combobox-view,scroll-area}.ts";
-/* The trace flow and flamegraph the trace explorer island renders. */
 @source "../../../../packages/views/src/service-map/{trace-flow,xyflow}";
 @source "../../../../packages/views/src/traces";
-@source "../../../../packages/views/src/ui/{tooltip,button,display,empty,middle-truncate,pressable,tone-box}.ts";
-/* The kit pieces and the bar chart the cost explorer islands render. */
 @source "../../../../packages/views/src/charts/{bar-chart,timeseries-legend}.ts";
-@source "../../../../packages/views/src/ui/{table,segmented-select,toggle,delta,swatch,stat-figure,panel,meter,truncated-text,icon-button,eyebrow,info-hint}.ts";
-@source "../../../../packages/views/src/ui/filters/active-filter-chips.ts";
-/* The logs stream island: its rows, chips, expanded body and attribute panel. */
-@source "../../../../packages/views/src/ui/{logs,attributes}";
-@source "../../../../packages/views/src/ui/{list-row,badge,copy-button,timestamp,collapsible,input-group}.styles.ts";
-@source "../../../../packages/views/src/ui/{timestamp,copy-button,row-focus,search-input,inline-code,input-group}.ts";
 @source "../../../../packages/views/src/lib/display-text.ts";
-/* The funnel and paths charts the product analytics islands render. */
 @source "../../../../packages/views/src/charts/{funnel-chart,funnel-dropoff-chart,paths-chart,paths-tooltip}.ts";
-@source "../../../../packages/views/src/ui/chart-frame.ts";
 
 /* Landing-only tokens — marketing surfaces, not part of the shared system. */
 :root {
-	--bg-elevated: oklch(0.224 0.009 75);
-	--bg-deep: oklch(0.165 0.007 67);
+	--bg-elevated: oklch(0.225 0.005 70);
+	--bg-deep: oklch(0.165 0.005 70);
 	--amber-deep: oklch(0.55 0.16 55);
 	--amber-soft: oklch(0.78 0.12 65);
 	/* The product's /infra dot texture, shared by the placeholder body and the hero veil. */

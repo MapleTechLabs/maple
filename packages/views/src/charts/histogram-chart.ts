@@ -4,6 +4,7 @@ import { Option, Array as Arr, Record as Rec } from "effect"
 import { type CategoricalBin, ChartSpec, ChartTooltip, type NumericBin } from "./chart-spec"
 import { formatBound } from "./histogram-format"
 import { resolveColor, type ThemeColors } from "./theme-colors"
+import { asFiniteNumber } from "./timeseries-rows"
 
 // The query-builder histogram's view. Definitions are in ./definitions/histogram.ts.
 
@@ -22,11 +23,6 @@ export interface HistogramChartInputs {
 
 const DEFAULT_BIN_COUNT = 30
 export const HISTOGRAM_BAR_TOKEN = "--chart-1"
-
-const asFiniteNumber = (value: unknown): number => {
-	const parsed = typeof value === "number" ? value : Number(value)
-	return Number.isFinite(parsed) ? parsed : 0
-}
 
 const isPrebucketed = (rows: ReadonlyArray<Record<string, unknown>>): boolean =>
 	rows.length > 0 &&

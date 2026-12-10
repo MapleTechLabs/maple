@@ -147,9 +147,26 @@ describe("NotFoundRouter", () => {
 			})
 			const { message } = decodeErrorMessage(body).error
 			expect(message).toContain(`${method} /v2/does-not-exist`)
-			expect(message).toContain("https://api.example.com/openapi.json")
-			expect(message).toContain("https://api.example.com/v2/docs")
+			expect(message).toContain(`${API_ORIGIN}/openapi.json`)
+			expect(message).toContain(`${API_ORIGIN}/v2/docs`)
 		}
+	})
+
+	it("ignores forged host and forwarded headers when building 404 doc links", async () => {
+		const response = await handler(
+			new Request("https://api.example.com/v2/does-not-exist", {
+				headers: {
+					host: "attacker.example",
+					"x-forwarded-host": "attacker.example",
+					"x-forwarded-proto": "http",
+				},
+			}),
+		)
+		expect(response.status).toBe(404)
+		const { message } = decodeErrorMessage(await response.json()).error
+		expect(message).not.toContain("attacker.example")
+		expect(message).toContain(`${API_ORIGIN}/openapi.json`)
+		expect(message).toContain(`${API_ORIGIN}/v2/docs`)
 	})
 
 	it("never shadows a registered static or parametric route", async () => {

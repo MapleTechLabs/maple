@@ -69,6 +69,9 @@ export const SessionAuthorizationLive = Layer.effect(
 						orgId: tenant.orgId,
 						actor: { type: "user", userId: tenant.userId },
 						source: auditActor.source,
+						...(tenant.impersonation !== undefined
+							? { impersonation: tenant.impersonation }
+							: undefined),
 					}
 					const recordDenied = recordAccessDenial(audit, request, caller)
 					yield* checkEndpointAccess(tenant.permissions, options, recordDenied)
@@ -111,6 +114,9 @@ export const RegionlessSessionAuthorizationLive = Layer.effect(
 						orgId: tenant.orgId,
 						actor: { type: "user", userId: tenant.userId },
 						source: auditActor.source,
+						...(tenant.impersonation !== undefined
+							? { impersonation: tenant.impersonation }
+							: undefined),
 					}
 					const recordDenied = recordAccessDenial(audit, request, caller)
 					yield* checkEndpointAccess(tenant.permissions, options, recordDenied)

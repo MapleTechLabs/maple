@@ -65,4 +65,20 @@ describe("auditLogEntriesQuery", () => {
 			expect(plain.sql).not.toContain("endsWith")
 		}),
 	)
+
+	it.effect("deduplicates ReplacingMergeTree rows in SQL and supports keyset cursors", () =>
+		Effect.gen(function* () {
+			const compiled = yield* compile(auditLogEntriesQuery({ before: true, limit: 21, offset: 0 }), {
+				orgId: OrgId.make("org_1"),
+				beforeOccurredAt: DateTime.makeUnsafe("2026-10-01T10:00:00.041Z"),
+				beforeId: "entry_1",
+			})
+			expect(compiled.sql).toContain("max(audit_log.RecordedAt) AS recordedAt")
+			expect(compiled.sql).toContain("argMax(audit_log.Action, audit_log.RecordedAt) AS action")
+			expect(compiled.sql).toMatch(/GROUP BY occurredAt, id\s+ORDER BY occurredAt DESC, id DESC/)
+			expect(compiled.sql).toContain(
+				"(audit_log.OccurredAt < '2026-10-01 10:00:00.041' OR (audit_log.OccurredAt = '2026-10-01 10:00:00.041' AND audit_log.Id < 'entry_1'))",
+			)
+		}),
+	)
 })

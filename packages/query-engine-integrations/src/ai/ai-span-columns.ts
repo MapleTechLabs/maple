@@ -28,7 +28,7 @@ import type { Expr } from "@maple-dev/effect-orm/expr"
 import * as CH from "@maple-dev/effect-orm/expr"
 import * as T from "@maple-dev/effect-orm/clickhouse"
 import { compile } from "@maple-dev/effect-orm/sql"
-import { AI_SESSION_SPANS_MAX_SPANS } from "@maple/domain/http"
+import { AI_SESSION_SPANS_MAX_SPANS } from "@maple/domain/http/ai-sessions"
 import { Array as Arr } from "effect"
 
 /**

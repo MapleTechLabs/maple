@@ -10,7 +10,7 @@ import { HStack, VStack } from "@maple/views/kit/Stack"
 import { StatusDot } from "@maple/views/kit/StatusDot"
 import { styleText } from "@maple/views/kit/style-text"
 import { Typography } from "@maple/views/kit/Typography"
-import { pageBodyStyles, pageContentStyles } from "@maple/views/ui/page-layout.styles"
+import { pageBodyStyles, pageContentStyles } from "@maple/views/kit/page-layout.styles"
 import { Array as Arr, Schema, String as Str } from "effect"
 import {
 	type Board,
@@ -21,12 +21,12 @@ import {
 	sortedLinks,
 	STATE_LABEL,
 	TilesView,
-} from "../native/pages/service-map/TilesView"
-import { formatLatency, formatRate } from "../page/service-map/three/spatial-layout"
-import type { Node3D } from "../page/service-map/three/types"
-import { biomeOf } from "../page/service-map/tiles/biome"
-import type { Link, LinkState, Placements } from "../page/service-map/tiles/board"
-import * as Tiles from "../page/service-map/tiles/update"
+} from "../pages/service-map/TilesView"
+import { formatLatency, formatRate } from "../pages/service-map/model/three/spatial-layout"
+import type { Node3D } from "../pages/service-map/model/three/types"
+import { biomeOf } from "../pages/service-map/model/tiles/biome"
+import type { Link, LinkState, Placements } from "../pages/service-map/model/tiles/board"
+import * as Tiles from "../pages/service-map/model/tiles/update"
 import { SERVICE_MAP_3D_TOPOLOGY } from "./service-map-3d/fixture"
 
 // `/lab/service-map-tiles`: the tile map (Effect UI) over the sample topology, with a side rail of

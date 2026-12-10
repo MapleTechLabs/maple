@@ -1,12 +1,12 @@
 import {
-	CH,
 	decodeLogsCursor,
 	decodeLogsQueryOptions,
 	logFacetsOf,
 	nextLogsCursor,
-	parseWarehouseDateTime,
 } from "@maple/query-engine"
-import { clusterLogPatterns } from "@maple/query-engine/observability"
+import * as CH from "@maple/query-engine/ch"
+import { parseWarehouseDateTime } from "@maple/query-client"
+import { clusterLogPatterns } from "@maple/query-client/log-patterns"
 import type {
 	LogAttributeKey,
 	LogFacets,
@@ -64,19 +64,23 @@ export const searchLogs = (request: LogsSearchRequest, apiBase: string): Read<Lo
 export const logFacets = (request: LogFiltersRequest, apiBase: string): Read<LogFacets> =>
 	Effect.gen(function* () {
 		const options = yield* optionsOf(request.filters)
-		const rows = yield* queryRows(CH.compileUnion(CH.logsFacetsQuery(options), localParams(request)), apiBase)
+		const rows = yield* queryRows(
+			CH.compileUnion(CH.logsFacetsQuery(options), localParams(request)),
+			apiBase,
+		)
 		return logFacetsOf(rows)
 	})
 
-export const logVolume = (
-	request: LogVolumeRequest,
-	apiBase: string,
-): Read<ReadonlyArray<LogVolumeBucket>> =>
+export const logVolume = (request: LogVolumeRequest, apiBase: string): Read<ReadonlyArray<LogVolumeBucket>> =>
 	Effect.gen(function* () {
 		const options = yield* optionsOf(request.filters)
 		const rows = yield* queryRows(
 			CH.compile(
-				CH.logsTimeseriesQuery({ ...options, groupBy: ["severity"], bucketSeconds: request.bucketSeconds }),
+				CH.logsTimeseriesQuery({
+					...options,
+					groupBy: ["severity"],
+					bucketSeconds: request.bucketSeconds,
+				}),
 				{ ...localParams(request), bucketSeconds: request.bucketSeconds },
 			),
 			apiBase,
@@ -102,7 +106,10 @@ export const logAttributeKeys = (
 	apiBase: string,
 ): Read<ReadonlyArray<LogAttributeKey>> =>
 	Effect.map(
-		queryRowsIfTableExists(CH.compile(CH.attributeKeysQuery({ scope: "log" }), localParams(request)), apiBase),
+		queryRowsIfTableExists(
+			CH.compile(CH.attributeKeysQuery({ scope: "log" }), localParams(request)),
+			apiBase,
+		),
 		(rows) => Arr.map(rows, (row) => ({ name: row.attributeKey, count: row.usageCount })),
 	)
 

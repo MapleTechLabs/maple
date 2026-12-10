@@ -1,8 +1,8 @@
 import { Effect, Fiber, Stream } from "effect"
 import { describe, expect, test } from "vitest"
 import { userEvent } from "vitest/browser"
-import { effectUiHtml } from "../parity/render"
-import { ColorPickerMessage, colorPickerInput, triggerIdOf } from "../ui/color-picker.helpers"
+import { effectUiHtml } from "../testing/render"
+import { ColorPickerMessage, colorPickerInput, triggerIdOf } from "./color-picker.helpers"
 import { ColorPicker } from "./ColorPicker"
 
 /** The port's markup in the page, its square and rail given a size (no stylesheet here). */

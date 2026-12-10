@@ -4,8 +4,8 @@ import { UiSchema } from "effect/ui"
 import { Html as EffectHtml } from "effect/ui/html"
 import { Eyebrow } from "@maple/views/kit/Eyebrow"
 import { Array as Arr, Schema } from "effect"
-import { DotLoader } from "../../native/pages/investigations/conversation/view-dot-loader"
-import { StatusMarker } from "../../native/pages/investigations/conversation/view-transcript"
+import { DotLoader } from "../../pages/investigations/conversation/view-dot-loader"
+import { StatusMarker } from "../../pages/investigations/conversation/view-transcript"
 import { labMount, nativeLab } from "../native-lab"
 
 // `/lab/loaders`: the chat's loader (Effect UI) on the lines it sits on.

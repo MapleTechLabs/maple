@@ -1,24 +1,15 @@
 import { HttpApiBuilder } from "effect/http-api"
 import {
 	CurrentTenant,
-	IntegrationsForbiddenError,
 	MapleInternalApi,
 	VercelCostSourceAdded,
 	VercelCostSourceRemoved,
 	VercelCostStatus,
 } from "@maple/domain/http"
 import { Effect } from "effect"
-import * as Policy from "@maple/domain/policy"
 import { recordHttpAudit } from "@maple/backend/services/audit/AuditLogService"
 import { VercelCostSourceService } from "@maple/backend/services/cost/VercelCostSourceService"
-
-// A cost source is a connection like any other: the role that manages integrations manages it.
-const requireIntegrationsManager = (permissions: CurrentTenant.TenantSchema["permissions"]) =>
-	Policy.check(
-		permissions,
-		"integrations:manage",
-		(denial) => new IntegrationsForbiddenError({ message: denial.message }),
-	)
+import { requireIntegrationsAccess as requireIntegrationsManager } from "./cost-connection-handlers"
 
 export const HttpVercelCostLive = HttpApiBuilder.group(MapleInternalApi, "vercelCost", (handlers) =>
 	Effect.gen(function* () {

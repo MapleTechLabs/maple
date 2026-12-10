@@ -1,4 +1,3 @@
-import { createHash } from "node:crypto"
 import { EdgeCacheService } from "@maple/cache"
 import { type PackageAdvisory, type PackageRef, packageKey } from "@maple/domain/package-advisories"
 import { Array as Arr, Context, Effect, Layer, Schedule, Schema, String as Str } from "effect"
@@ -48,23 +47,6 @@ export interface AdvisoryQuery {
 export interface ResolvedAdvisories {
 	readonly byPackage: ReadonlyMap<string, ReadonlyArray<PackageAdvisory>>
 	readonly unread: number
-}
-
-const encodeJson = Schema.encodeSync(Schema.fromJsonString(Schema.Unknown))
-
-/**
- * A SHA-256 over every queried package and its sorted `id@modified` list, plus `version`. A record
- * never changes for one `id@modified`, so the same fingerprint means the same matches.
- */
-export const fingerprintOf = (query: AdvisoryQuery, version: number): string => {
-	const entries = Arr.map(query.packages, (ref) => {
-		const key = packageKey(ref)
-		const vulns = Arr.map(query.found.get(key) ?? [], (vuln) => `${vuln.id}@${vuln.modified}`)
-		return [key, [...new Set(vulns)].sort()] as const
-	}).sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))
-	return createHash("sha256")
-		.update(encodeJson({ version, packages: entries }))
-		.digest("hex")
 }
 
 export class PackageAdvisoryCatalogError extends Schema.TaggedError<PackageAdvisoryCatalogError>()(

@@ -119,6 +119,21 @@ export const ApiAuthorizationV2Live = Layer.effect(
 
 					const dpopToken = getDpopToken(request.headers)
 					if (dpopToken !== undefined) {
+						const admitDevice = (credentialId: string) =>
+							rateLimiter.check(deviceRateLimitKey(credentialId)).pipe(
+								Effect.tap((outcome) =>
+									Effect.annotateCurrentSpan("maple.rate_limit.outcome", outcome),
+								),
+								Effect.flatMap((outcome) =>
+									outcome === "limited"
+										? Effect.fail(
+												V2RateLimited.make(undefined, {
+													retryAfterSeconds: API_V2_RATE_LIMIT_PERIOD_SECONDS,
+												}),
+											)
+										: Effect.void,
+								),
+							)
 						const resolved = yield* Option.match(devices, {
 							onNone: () =>
 								dpopChallenge("invalid_token").pipe(
@@ -130,11 +145,15 @@ export const ApiAuthorizationV2Live = Layer.effect(
 								),
 							onSome: (service) =>
 								service
-									.authenticate(dpopToken, {
-										proof: request.headers["dpop"],
-										method: request.method,
-										path: request.url,
-									})
+									.authenticate(
+										dpopToken,
+										{
+											proof: request.headers["dpop"],
+											method: request.method,
+											path: request.url,
+										},
+										admitDevice,
+									)
 									.pipe(
 										Effect.catchTags({
 											"@maple/backend/auth/device/DpopProofRejected": (error) =>
@@ -161,15 +180,6 @@ export const ApiAuthorizationV2Live = Layer.effect(
 						})
 						yield* annotateAuthSpan("dpop", { orgId: resolved.orgId, userId: resolved.userId })
 						yield* Effect.annotateCurrentSpan("maple.device.credential_id", resolved.credentialId)
-						const rateLimitOutcome = yield* rateLimiter.check(
-							deviceRateLimitKey(resolved.credentialId),
-						)
-						yield* Effect.annotateCurrentSpan("maple.rate_limit.outcome", rateLimitOutcome)
-						if (rateLimitOutcome === "limited") {
-							return yield* V2RateLimited.make(undefined, {
-								retryAfterSeconds: API_V2_RATE_LIMIT_PERIOD_SECONDS,
-							})
-						}
 						const label = "Device credential"
 						const caller: AuditedReadSubject = {
 							orgId: resolved.orgId,
@@ -380,6 +390,9 @@ export const ApiAuthorizationV2Live = Layer.effect(
 						orgId: tenant.orgId,
 						actor: { type: "user", userId: tenant.userId },
 						source: "dashboard",
+						...(tenant.impersonation !== undefined
+							? { impersonation: tenant.impersonation }
+							: undefined),
 					}
 					const recordDenied = recordAccessDenial(audit, request, caller)
 					yield* checkEndpointAccessV2(tenant.permissions, options, route.path, recordDenied)

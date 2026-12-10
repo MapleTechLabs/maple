@@ -23,7 +23,7 @@ import { Database } from "@maple/backend/platform/DatabaseLive"
 import { makeDbExecute } from "@maple/backend/platform/db-execute"
 import { timestampMs } from "@maple/backend/platform/time"
 import * as Policy from "@maple/domain/policy"
-import { makePersistenceError } from "./alert-persistence"
+import { makePersistenceError, validationError } from "./alert-persistence"
 import { AlertRuntime } from "./AlertRuntime"
 import { selectSilences, silenceRowToDocument, type StoredSilenceRow } from "./alert-silence-store"
 
@@ -81,8 +81,6 @@ export interface AlertSilencesServiceApi {
 		AlertForbiddenError | AlertValidationError | AlertPersistenceError | AlertSilenceNotFoundError
 	>
 }
-
-const validationError = (message: string) => new AlertValidationError({ message, details: [message] })
 
 export class AlertSilencesService extends Context.Service<AlertSilencesService, AlertSilencesServiceApi>()(
 	"@maple/backend/services/alerts/AlertSilencesService",

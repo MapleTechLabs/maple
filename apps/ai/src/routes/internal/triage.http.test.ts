@@ -7,7 +7,7 @@ import { FetchHttpClient, HttpRouter } from "effect/http"
 import { HttpApi, HttpApiBuilder } from "effect/http-api"
 import { Env } from "@maple/backend/platform/Env"
 import { ApiErrorBoundaryLive } from "@maple/backend/http/error-boundary"
-import { layerDecisionModel } from "../../platform/Llm"
+import { layerDecisionModel } from "@maple/ai-platform/llm"
 import { HttpTriageLive } from "./triage.http"
 
 const INTERNAL_TOKEN = "test-internal-token"

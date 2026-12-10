@@ -24,7 +24,8 @@ export const tokenProperty = (token: string): string | undefined => {
 	return Str.startsWith("--")(name) ? name : undefined
 }
 
-/** A plot colour token against a resolved snapshot. */
+/** A plot colour token against a resolved snapshot. Normalizes Tailwind's `--color-*` alias so
+ * `var(--color-severity-error)` and `var(--severity-error)` hit the same resolved entry. */
 export const resolveColor = (
 	colors: ThemeColors,
 	token: string,
@@ -32,8 +33,13 @@ export const resolveColor = (
 ): string => {
 	const property = tokenProperty(token)
 	if (property === undefined) return token
-	const value = colors[property]
-	return value === undefined || value === "" ? fallback : value
+	const direct = colors[property]
+	if (direct !== undefined && direct !== "") return direct
+	if (Str.startsWith("--color-")(property)) {
+		const base = colors[`--${Str.slice("--color-".length)(property)}`]
+		if (base !== undefined && base !== "") return base
+	}
+	return fallback
 }
 
 const readTokens = (element: Element, tokens: ReadonlyArray<string>): ThemeColors => {

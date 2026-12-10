@@ -131,6 +131,8 @@ import { registerGetAgentSessionTool } from "./get-agent-session"
 import { registerGetAgentSessionTranscriptTool } from "./get-agent-session-transcript"
 import { registerGetAgentToolsOverviewTool } from "./get-agent-tools-overview"
 import { registerGetAgentToolErrorTool } from "./get-agent-tool-error"
+import { registerListMcpServersTool } from "./list-mcp-servers"
+import { registerGetMcpServerOverviewTool } from "./get-mcp-server-overview"
 import { registerGetEvaluationScoresTool, registerListEvaluationsTool } from "./evaluations"
 import { registerServiceMapTool } from "./service-map"
 import { registerSourceCodeTools } from "./source-code"
@@ -177,6 +179,8 @@ const MAPLE_TOOL_REGISTERS: ReadonlyArray<McpToolRegister> = [
 	registerGetAgentSessionTranscriptTool,
 	registerGetAgentToolsOverviewTool,
 	registerGetAgentToolErrorTool,
+	registerListMcpServersTool,
+	registerGetMcpServerOverviewTool,
 	registerListEvaluationsTool,
 	registerGetEvaluationScoresTool,
 	registerDiagnoseServiceTool,

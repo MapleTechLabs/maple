@@ -1,0 +1,829 @@
+// Effect UI is a public preview: every API is experimental by design here.
+// @effect-diagnostics experimentalApiUsage:off
+/** `/` for an engineer: health, usage, the four charts and the services, under the setup card. */
+import { Component, Mount, Subscription } from "effect/ui"
+import { Html } from "effect/ui/html"
+import * as Chart from "@maple/views/charts/chart"
+import { ChartEnvFields, isChartRuntimeReady, ResolveThemeColors } from "@maple/views/kit/charts/ChartEnv"
+import { LinkedCursorMessage } from "@maple/views/kit/charts/LinkedCursor"
+import {
+	FAILURE_KEY_SEPARATOR,
+	failureKey,
+	isSameFailure,
+	type LoadFailure,
+} from "@maple/views/data/load-failure"
+import { presenceOf } from "@maple/views/data/signal-presence"
+import { ErrorState } from "@maple/views/kit/ErrorState"
+import { HStack } from "@maple/views/kit/Stack"
+import { rowsToAlertIncidentDocuments } from "@maple/web-data/collections/alerts"
+import { Array as Arr, Option, Record as Rec, Schema, Stream } from "effect"
+import { AsyncResult } from "effect/reactivity"
+import * as AsyncData from "@maple/views/data/async-data"
+import { resolveWindow, type TimeWindow } from "../../data/time-range"
+import { backoffPollTicks } from "../../data/poll"
+import { zoomSearchPatch } from "../../kit/chart-zoom"
+import { ENRICHMENT_LOAD_TIMEOUT_MS } from "../../kit/collection-load"
+import type { HealthIncident } from "../../kit/service-health"
+import { PRESET_VALUES } from "../../kit/time-controls"
+import { storageKeyOf } from "../onboarding/model/quick-start-state"
+import { AppRoute, hrefOf } from "../../route"
+import { HomeSearch } from "../../route/search"
+import { appRequestsLayer, Navigate, ShowToast } from "../../app-requests"
+import { onIslandEvents } from "../../chrome"
+import { nativePageProps } from "../../context"
+import { DashboardPage } from "../../kit/DashboardPage"
+import { EnvironmentSwitcher, pickedEnvironment } from "../../kit/EnvironmentSwitcher"
+import { SignalEmptyState } from "../../kit/SignalEmptyState"
+import { TimeControls } from "../../kit/TimeControls"
+import { TimeRangePicker, TimeRangePickerEvents } from "../../kit/TimeRangePicker"
+import {
+	AlertIncidentRows,
+	AlertRuleRows,
+	AlertRuleStateRows,
+	GetHealthSnapshot,
+	GetLogVolume,
+	GetOverviewFacets,
+	GetOverviewSeries,
+	GetOverviewUsage,
+	GetSetupServices,
+	GetThroughputRefinement,
+	ListOpenAnomalies,
+	type OverviewEntry,
+	type OverviewRead,
+	ReadOverviewEntry,
+	ReadOverviewPresence,
+	ReadQuickStart,
+	ReadSetupKeys,
+	ResolveOverviewClock,
+} from "../../queries/overview"
+import { FacetsHint as FacetsHintSchema } from "./data"
+import type { FacetsHint, OverviewFacets, SetupServiceRow } from "./data"
+import {
+	ALL_ENVIRONMENTS,
+	asData,
+	canFetch,
+	defaultPreset,
+	derivedHint,
+	environmentFilter,
+	environmentItems,
+	type FacetsState,
+	facetsReady,
+	facetsWindowAt,
+	isSameHint,
+	refinementArgs,
+	seriesSampling,
+	type Search,
+	selectedEnvironment,
+	timePresetOf,
+	usageWindow,
+	windowOf,
+} from "./derive"
+import { HealthList, HealthOverview, type HealthInputs, type SliceSearch } from "./Health"
+import {
+	CompleteOverviewReloadSpin,
+	LoadOverviewChartRuntime,
+	OverviewMessage,
+	RefreshOverview,
+	ResolveSetupPollWindow,
+	RetryOverviewReads,
+	SaveFacetsHint,
+	SaveSetupState,
+	SendOverviewTestTrace,
+} from "./messages"
+import { agentHandoffLayers } from "../onboarding/quick-start/AgentHandoff"
+import { CARD_IDS, MetricsGrid, type MetricsData, THEME_TOKENS } from "./Metrics"
+import {
+	exploreHref,
+	initSetup,
+	isMounted,
+	isPolling,
+	type SetupData,
+	setupFailure,
+	SetupChecklist,
+	SetupModel,
+	withStoredState,
+} from "./Setup"
+import { UsageCards } from "./Usage"
+
+export const OverviewProps = nativePageProps({ search: HomeSearch })
+export type OverviewProps = typeof OverviewProps.Type
+
+const OverviewModel = Schema.Struct({
+	/** Grows on each return to a parked page: the entry clock and hint are read again. */
+	visit: Schema.Number,
+	/** Reloads so far (non-zero stops snapping) and the 600 ms spinner. */
+	refreshVersion: Schema.Number,
+	isReloading: Schema.Boolean,
+	/** The hint this visit stored last; `null` until it stored one (the entry's is the stored one). */
+	savedHint: Schema.NullOr(FacetsHintSchema),
+	/** One chart Model per card (hover, tooltip), by card id. */
+	charts: Schema.Record(Schema.String, Chart.Model),
+	...ChartEnvFields,
+	/** The setup card, Clerk mode only (`null` self-hosted). */
+	setup: Schema.NullOr(SetupModel),
+})
+type Model = typeof OverviewModel.Type
+
+type QuickStart = NonNullable<SetupModel["state"]>
+
+type Entry = Readonly<{ nowMs: number; isSnapped: boolean; hint: FacetsHint }>
+
+/** The clock the window resolves at: Reload's when it answered (unsnapped), else the entry's. */
+const entryOf = (
+	entry: AsyncResult.AsyncResult<OverviewEntry>,
+	reload: AsyncResult.AsyncResult<number>,
+): Entry | null => {
+	if (!AsyncResult.isSuccess(entry)) return null
+	return AsyncResult.isSuccess(reload)
+		? { nowMs: reload.value, isSnapped: false, hint: entry.value.hint }
+		: { nowMs: entry.value.nowMs, isSnapped: true, hint: entry.value.hint }
+}
+
+const facetNames = (response: {
+	readonly data: {
+		readonly environments: ReadonlyArray<{ readonly name: string }>
+		readonly services: ReadonlyArray<{ readonly name: string }>
+	}
+}): OverviewFacets => ({
+	environments: Arr.map(response.data.environments, (facet) => facet.name),
+	services: Arr.map(response.data.services, (facet) => facet.name),
+})
+
+/** What every derivation reads: the URL, the clock, the hint and the facets. */
+type Resolved = Readonly<{
+	entry: Entry
+	facetsState: FacetsState
+	window: TimeWindow
+}>
+
+const searchOf = (props: OverviewProps): Search => props.search
+
+type QueryState = Readonly<{
+	props: OverviewProps
+	model: Model
+	queries: Readonly<{
+		entry: AsyncResult.AsyncResult<OverviewEntry>
+		reloadClock: AsyncResult.AsyncResult<number>
+		facets: AsyncResult.AsyncResult<Parameters<typeof facetNames>[0], LoadFailure>
+	}>
+}>
+
+const resolve = ({ props, queries }: QueryState): Resolved | null => {
+	const entry = entryOf(queries.entry, queries.reloadClock)
+	if (entry === null) return null
+	const facetsState: FacetsState = {
+		search: searchOf(props),
+		hint: entry.hint,
+		facets: AsyncData.map(asData(queries.facets), facetNames),
+	}
+	return {
+		entry,
+		facetsState,
+		window: windowOf(facetsState, props.context.timeZone, entry.nowMs, entry.isSnapped),
+	}
+}
+
+/** The window plus the environment filter, for the gated reads; `undefined` until they may start. */
+const scopedArgs = (state: QueryState) => {
+	const resolved = resolve(state)
+	if (resolved === null || !canFetch(resolved.facetsState)) return undefined
+	return {
+		orgId: state.props.context.orgId,
+		startTime: resolved.window.startTime,
+		endTime: resolved.window.endTime,
+		environments: environmentFilter(resolved.facetsState),
+	}
+}
+
+/** The setup card with its stored quick-start state; `null` self-hosted. */
+const setupOf = (model: Model, stored: AsyncResult.AsyncResult<QuickStart>): SetupModel | null =>
+	model.setup === null ? null : withStoredState(model.setup, stored)
+
+const isSetupMounted = (
+	model: Model,
+	queries: Readonly<{ quickStart: AsyncResult.AsyncResult<QuickStart> }>,
+) => {
+	const setup = setupOf(model, queries.quickStart)
+	return setup !== null && isMounted(setup)
+}
+
+/** The setup card's last hour: the latest poll's, else the entry's or Reload's. */
+const setupWindowOf = (setup: SetupModel, entry: Entry | null, timeZone: string): TimeWindow | null =>
+	setup.pollWindow ??
+	(entry === null ? null : resolveWindow({ preset: "1h", snap: entry.isSnapped, timeZone }, entry.nowMs))
+
+const OverviewDef = Html.component({
+	name: "OverviewPage",
+	props: OverviewProps,
+	model: OverviewModel,
+	message: OverviewMessage,
+	queries: {
+		entry: {
+			query: ReadOverviewEntry,
+			args: ({ props, model }) => ({ orgId: props.context.orgId, visit: model.visit }),
+		},
+		reloadClock: {
+			query: ResolveOverviewClock,
+			args: ({ model }) =>
+				model.refreshVersion === 0 ? undefined : { refreshVersion: model.refreshVersion },
+		},
+		facets: {
+			query: GetOverviewFacets,
+			args: ({ props, queries }) => {
+				if (!AsyncResult.isSuccess(queries.entry)) return undefined
+				const window = facetsWindowAt(queries.entry.value.nowMs)
+				return { orgId: props.context.orgId, startTime: window.startTime, endTime: window.endTime }
+			},
+			onChange: () => OverviewMessage.SettledFacets(),
+		},
+		anomalies: { query: ListOpenAnomalies, args: ({ props }) => ({ orgId: props.context.orgId }) },
+		usage: {
+			query: GetOverviewUsage,
+			args: (state) => {
+				const resolved = resolve(state)
+				return resolved === null
+					? undefined
+					: { orgId: state.props.context.orgId, ...usageWindow(resolved.window) }
+			},
+		},
+		snapshot: { query: GetHealthSnapshot, args: scopedArgs },
+		series: {
+			query: GetOverviewSeries,
+			args: scopedArgs,
+			// The hint keeps whether it sampled, so the next visit starts the refinement beside it.
+			onChange: () => OverviewMessage.SettledFacets(),
+		},
+		logs: {
+			query: GetLogVolume,
+			args: (state) => {
+				const scoped = scopedArgs(state)
+				const pin = state.props.context.pinnedNamespace
+				return scoped === undefined
+					? undefined
+					: { ...scoped, namespaces: pin === null ? undefined : [pin] }
+			},
+		},
+		// The exact pre-sampling volume, only while sampling is on over every environment.
+		refinement: {
+			query: GetThroughputRefinement,
+			args: (state) => {
+				const resolved = resolve(state)
+				return resolved === null
+					? undefined
+					: refinementArgs(
+							scopedArgs(state),
+							seriesSampling(state.queries.series),
+							resolved.entry.hint,
+						)
+			},
+		},
+		incidents: {
+			query: AlertIncidentRows,
+			args: ({ props }) => ({ orgId: props.context.orgId, loadTimeoutMs: ENRICHMENT_LOAD_TIMEOUT_MS }),
+		},
+		rules: {
+			query: AlertRuleRows,
+			args: ({ props }) => ({ orgId: props.context.orgId, loadTimeoutMs: ENRICHMENT_LOAD_TIMEOUT_MS }),
+		},
+		// Synced beside the rules for the alerts pages; the Overview reads neither field of it.
+		ruleStates: { query: AlertRuleStateRows, args: ({ props }) => ({ orgId: props.context.orgId }) },
+		presence: { query: ReadOverviewPresence, args: ({ props }) => ({ orgId: props.context.orgId }) },
+		quickStart: {
+			query: ReadQuickStart,
+			args: ({ model }) => (model.setup === null ? undefined : { storageKey: model.setup.storageKey }),
+		},
+		setupKeys: {
+			query: ReadSetupKeys,
+			args: ({ props, model, queries }) =>
+				isSetupMounted(model, queries) ? { orgId: props.context.orgId } : undefined,
+		},
+		setupServices: {
+			query: GetSetupServices,
+			onChange: (result: AsyncResult.AsyncResult<ReadonlyArray<SetupServiceRow>, LoadFailure>) =>
+				AsyncResult.isSuccess(result)
+					? OverviewMessage.FoundSetupServices({ services: result.value })
+					: undefined,
+			args: ({ props, model, queries }) => {
+				const setup = setupOf(model, queries.quickStart)
+				if (setup === null || !isMounted(setup)) return undefined
+				const window = setupWindowOf(
+					setup,
+					entryOf(queries.entry, queries.reloadClock),
+					props.context.timeZone,
+				)
+				return window === null
+					? undefined
+					: {
+							orgId: props.context.orgId,
+							...window,
+							pinnedNamespace: props.context.pinnedNamespace,
+						}
+			},
+		},
+	},
+})
+
+type Queries = Parameters<Parameters<typeof OverviewDef.view>[0]>[0]["queries"]
+
+/** The live incidents as health reads them; `Failure` once the sync failed or stalled. */
+const incidentsData = (
+	queries: Queries,
+): AsyncData.AsyncData<ReadonlyArray<HealthIncident>, "Unavailable"> => {
+	const live = AsyncResult.isSuccess(queries.incidents) ? queries.incidents.value : null
+	if (live === null) return AsyncData.Loading()
+	if (live._tag === "Unavailable") return AsyncData.Failure({ error: "Unavailable" })
+	return AsyncData.Success({
+		data: Arr.map(rowsToAlertIncidentDocuments(live.rows), (incident) => ({
+			ruleId: incident.ruleId,
+			ruleName: incident.ruleName,
+			status: incident.status,
+			groupKey: incident.groupKey,
+			severity: incident.severity,
+			signalType: incident.signalType,
+		})),
+	})
+}
+
+/** The enabled alert rules' ids; `Failure` once the sync failed or stalled (no banner). */
+const rulesData = (queries: Queries): AsyncData.AsyncData<ReadonlyArray<string>, "Unavailable"> => {
+	const live = AsyncResult.isSuccess(queries.rules) ? queries.rules.value : null
+	if (live === null) return AsyncData.Loading()
+	if (live._tag === "Unavailable") return AsyncData.Failure({ error: "Unavailable" })
+	return AsyncData.Success({
+		data: Arr.map(
+			Arr.filter(live.rows, (row) => row.enabled),
+			(row) => row.id,
+		),
+	})
+}
+
+const setupDataOf = (queries: Queries, setup: SetupModel | null): SetupData => ({
+	keys: queries.setupKeys,
+	services: servicesData(queries.setupServices, setup?.found ?? null),
+	// A failed presence read says nothing, so the card falls back to waiting.
+	hasTraces: AsyncResult.isInitial(queries.presence)
+		? null
+		: presenceOf(asData(queries.presence), "traces").status === "present",
+})
+
+/** A failed poll over services found before keeps them, as a failed refresh keeps its data. */
+const servicesData = (
+	result: Queries["setupServices"],
+	found: ReadonlyArray<SetupServiceRow> | null,
+): AsyncData.AsyncData<ReadonlyArray<SetupServiceRow>, LoadFailure> => {
+	const data = asData(result)
+	return AsyncData.isFailure(data) && found !== null
+		? AsyncData.Stale({ error: data.error, data: found })
+		: data
+}
+
+const healthInputsOf = (queries: Queries): HealthInputs => ({
+	snapshot: asData(queries.snapshot),
+	anomalies: asData(queries.anomalies),
+	incidents: incidentsData(queries),
+	rules: rulesData(queries),
+})
+
+const navigateTo = (search: Search) =>
+	Navigate.make({ url: hrefOf(AppRoute.Home({ search })), isReplace: false })
+
+type PageFailure = Readonly<{ failure: LoadFailure; title: string; onRetry: OverviewMessage }>
+
+/** The page-level reads that failed; one strip when both failed the same way. */
+const pageFailures = (queries: Queries, model: Model): ReadonlyArray<PageFailure> => {
+	const facets = Option.getOrUndefined(AsyncData.getError(asData(queries.facets)))
+	const current = setupOf(model, queries.quickStart)
+	const setup = current === null ? undefined : setupFailure(current, setupDataOf(queries, current))
+	// The strip stands for every quiet card under it, so its Try again retries all failed reads.
+	const stripRetry = OverviewMessage.ClickedRetryPage()
+	if (facets !== undefined && setup !== undefined && isSameFailure(facets, setup))
+		return [{ failure: facets, title: "Couldn't load the overview", onRetry: stripRetry }]
+	return [
+		...(facets === undefined
+			? []
+			: [{ failure: facets, title: "Couldn't load environments", onRetry: stripRetry }]),
+		...(setup === undefined
+			? []
+			: [
+					{
+						failure: setup,
+						title: "Couldn't check whether your app is sending data",
+						onRetry: OverviewMessage.TickedSetupPoll(),
+					},
+				]),
+	]
+}
+
+/** The reads that failed, which the page strip's Try again asks again. */
+const failedReads = (queries: Queries): ReadonlyArray<OverviewRead> => {
+	const reads: ReadonlyArray<readonly [OverviewRead, AsyncResult.AsyncResult<unknown, unknown>]> = [
+		["Snapshot", queries.snapshot],
+		["Anomalies", queries.anomalies],
+		["Usage", queries.usage],
+		["Overview", queries.series],
+		["LogVolume", queries.logs],
+		["Refinement", queries.refinement],
+	]
+	return Arr.flatMap(reads, ([read, result]) => (AsyncResult.isFailure(result) ? [read] : []))
+}
+
+/** Read again on a return to a parked page: the open-anomaly key never changes, and presence may have. */
+const REVIVE_READS: ReadonlyArray<OverviewRead> = ["Anomalies", "Presence"]
+
+const initCharts = () => Rec.fromEntries(Arr.map(CARD_IDS, (id) => [id, Chart.init()]))
+
+type H = Html.H<OverviewMessage>
+
+/** The header: the environment select, then the time range controls, in one row. */
+const HeaderActions = (
+	h: H,
+	props: OverviewProps,
+	resolved: Resolved | null,
+	isReloading: boolean,
+	facetsState: FacetsState,
+) => {
+	const search = searchOf(props)
+	const preset = defaultPreset(facetsState)
+	const controls = TimeControls(h, {
+		search,
+		defaultPreset: preset,
+		window: resolved?.window ?? null,
+		onReset: OverviewMessage.ClickedResetTimeRange(),
+		onReload: OverviewMessage.ClickedReload(),
+		isReloading,
+		trigger: (label) =>
+			TimeRangePicker(h, {
+				props: {
+					id: "overview-time-range",
+					label,
+					selectedPreset:
+						search.timePreset ?? (search.startTime === undefined ? preset : undefined),
+					presets: PRESET_VALUES,
+				},
+				onEmit: (event) =>
+					TimeRangePickerEvents.match(event, {
+						PickedRange: ({ patch }) => OverviewMessage.PickedTimeRange({ patch }),
+						RejectedRange: () => OverviewMessage.RejectedTimeRange(),
+					}),
+			}),
+	})
+	return EnvironmentSwitcher(h, {
+		id: "overview-environment",
+		value: selectedEnvironment(facetsState),
+		entries: environmentItems(facetsState),
+		onPick: (value) => OverviewMessage.PickedEnvironment({ value }),
+		toView: (parts) => HStack(h, { gap: "2" }).children(...parts, controls),
+	})
+}
+
+const NO_HINT: FacetsHint = { environment: null, preset: "24h", seen: false }
+
+export const OperatorOverviewNoDeps = OverviewDef.make({
+	init: ($) => {
+		const setup = $.props.context.requiresSession
+			? initSetup(storageKeyOf(Option.some($.props.context.orgId)))
+			: null
+		const next = $.set({
+			visit: 0,
+			refreshVersion: 0,
+			isReloading: false,
+			savedHint: null,
+			charts: initCharts(),
+			chartRuntime: { _tag: "Loading" },
+			themeColors: null,
+			setup,
+		}).run(LoadOverviewChartRuntime())
+		return next
+	},
+	update: {
+		CompletedLoadChartRuntime: ($) => $.evolve({ chartRuntime: { _tag: "Ready" } }),
+		FailedLoadChartRuntime: ($, { reason }) => $.evolve({ chartRuntime: { _tag: "Failed", reason } }),
+		ResolvedThemeColors: ($, { colors }) => $.evolve({ themeColors: colors }),
+		CompletedMountLinkedCursor: ($) => $.model,
+		SelectedChartRange: ($, range) =>
+			$.run(navigateTo({ ...searchOf($.props), ...zoomSearchPatch(range) })),
+		GotChartMessage: ($, { chartId, message }) => {
+			const chart = $.model.charts[chartId]
+			return chart === undefined
+				? $.model
+				: $.evolve({ charts: { ...$.model.charts, [chartId]: Chart.update(chart, message) } })
+		},
+		SettledFacets: ($) => {
+			const resolved = resolve($)
+			if (resolved === null || !facetsReady(resolved.facetsState)) return $.model
+			const stored = $.model.savedHint ?? resolved.entry.hint
+			const hasSampling = Option.getOrElse(
+				seriesSampling($.queries.series),
+				() => stored.hasSampling ?? false,
+			)
+			const hint = derivedHint(resolved.facetsState, hasSampling)
+			return isSameHint(hint, stored)
+				? $.model
+				: $.evolve({ savedHint: hint }).run(
+						SaveFacetsHint.make({ orgId: $.props.context.orgId, hint }),
+					)
+		},
+		CompletedSaveFacetsHint: ($) => $.model,
+		ClickedReload: ($) => {
+			const refreshVersion = $.model.refreshVersion + 1
+			return $.evolve({
+				refreshVersion,
+				isReloading: true,
+				setup: $.model.setup === null ? null : { ...$.model.setup, state: null, pollWindow: null },
+			})
+				.run(RefreshOverview.make({}))
+				.run(CompleteOverviewReloadSpin.make({ version: refreshVersion }))
+		},
+		CompletedReloadSpin: ($, { version }) =>
+			version === $.model.refreshVersion ? $.evolve({ isReloading: false }) : $.model,
+		ClickedRetry: ($, { target }) => $.run(RetryOverviewReads.make({ reads: [target], facets: false })),
+		ClickedRetryPage: ($) => {
+			const retried = $.run(
+				RetryOverviewReads.make({
+					reads: failedReads($.queries),
+					facets: AsyncResult.isFailure($.queries.facets),
+				}),
+			)
+			// One strip can stand for a setup failure too; its own poll is the setup card's retry.
+			const setup = setupOf($.model, $.queries.quickStart)
+			return setup !== null && setupFailure(setup, setupDataOf($.queries, setup)) !== undefined
+				? retried.run(ResolveSetupPollWindow.make({ timeZone: $.props.context.timeZone }))
+				: retried
+		},
+		ClickedResetTimeRange: ($) =>
+			$.run(
+				navigateTo({
+					...searchOf($.props),
+					startTime: undefined,
+					endTime: undefined,
+					timePreset: undefined,
+				}),
+			),
+		PickedTimeRange: ($, { patch }) => $.run(navigateTo({ ...searchOf($.props), ...patch })),
+		RejectedTimeRange: ($) => $.model,
+		PickedEnvironment: ($, { value }) =>
+			$.run(
+				navigateTo({
+					...searchOf($.props),
+					environment: pickedEnvironment(value, ALL_ENVIRONMENTS, false),
+				}),
+			),
+		Revived: ($) => {
+			const isRuntimeFailed = $.model.chartRuntime._tag === "Failed"
+			const revived = $.evolve({
+				visit: $.model.visit + 1,
+				refreshVersion: 0,
+				isReloading: false,
+				charts: initCharts(),
+				chartRuntime: isRuntimeFailed ? { _tag: "Loading" } : $.model.chartRuntime,
+				setup: $.model.setup === null ? null : { ...$.model.setup, state: null, pollWindow: null },
+			})
+				// The open-anomaly counts' key never changes, so entry alone would keep the parked counts.
+				.run(
+					RetryOverviewReads.make({
+						reads: Arr.dedupe([...failedReads($.queries), ...REVIVE_READS]),
+						facets: AsyncResult.isFailure($.queries.facets),
+					}),
+				)
+			return isRuntimeFailed ? revived.run(LoadOverviewChartRuntime()) : revived
+		},
+		CompletedSaveSetupState: ($) => $.model,
+		ClickedToggleSetup: ($) => {
+			const next = changedSetup(setupOf($.model, $.queries.quickStart), (state) => ({
+				...state,
+				checklistExpanded: !state.checklistExpanded,
+			}))
+			return next === null ? $.model : $.evolve({ setup: next.setup }).run(next.save)
+		},
+		ClickedDismissSetup: ($) => {
+			const next = changedSetup(setupOf($.model, $.queries.quickStart), (state) => ({
+				...state,
+				checklistDismissed: true,
+			}))
+			return next === null
+				? $.model
+				: $.evolve({ setup: next.setup })
+						.run(next.save)
+						.run(
+							ShowToast.make({
+								type: "success",
+								title: "Setup checklist hidden. You can reset it from settings later",
+								description: "",
+							}),
+						)
+		},
+		ClickedDismissCelebration: ($) => {
+			const next = changedSetup(setupOf($.model, $.queries.quickStart), (state) => ({
+				...state,
+				checklistDismissed: true,
+			}))
+			return next === null ? $.model : $.evolve({ setup: next.setup }).run(next.save)
+		},
+		ClickedExploreTraces: ($) => {
+			const next = changedSetup(setupOf($.model, $.queries.quickStart), (state) => ({
+				...state,
+				checklistDismissed: true,
+			}))
+			const explore = Navigate.make({
+				url: exploreHref(setupDataOf($.queries, $.model.setup)),
+				isReplace: false,
+			})
+			return next === null
+				? $.run(explore)
+				: $.evolve({ setup: next.setup }).run(next.save).run(explore)
+		},
+		ClickedFramework: ($, { framework }) => {
+			const next = changedSetup(setupOf($.model, $.queries.quickStart), (state) => ({
+				...state,
+				selectedFramework: framework,
+			}))
+			return next === null ? $.model : $.evolve({ setup: next.setup }).run(next.save)
+		},
+		ClickedRevealPrivateKey: ($) =>
+			$.model.setup === null
+				? $.model
+				: $.evolve({
+						setup: { ...$.model.setup, isPrivateKeyVisible: !$.model.setup.isPrivateKeyVisible },
+					}),
+		PickedSetupTab: ($, { value }) =>
+			$.model.setup === null ? $.model : $.evolve({ setup: { ...$.model.setup, setupTab: value } }),
+		PickedPackageTab: ($, { value }) =>
+			$.model.setup === null ? $.model : $.evolve({ setup: { ...$.model.setup, packageTab: value } }),
+		ClickedSendTestTrace: ($, { apiKey }) =>
+			$.model.setup === null || $.model.setup.testTrace._tag === "Sending"
+				? $.model
+				: $.evolve({ setup: { ...$.model.setup, testTrace: { _tag: "Sending" } } }).run(
+						SendOverviewTestTrace.make({ apiKey }),
+					),
+		SucceededSendTestTrace: ($) =>
+			$.model.setup === null
+				? $.model
+				: $.evolve({ setup: { ...$.model.setup, testTrace: { _tag: "Sent" } } }),
+		FailedSendTestTrace: ($, { message }) =>
+			$.model.setup === null
+				? $.model
+				: $.evolve({ setup: { ...$.model.setup, testTrace: { _tag: "Failed", message } } }),
+		// A tick during a slow read waits for it: a new window would drop its answer.
+		TickedSetupPoll: ($) =>
+			!isSetupMounted($.model, $.queries) || $.queries.setupServices.waiting
+				? $.model
+				: $.run(ResolveSetupPollWindow.make({ timeZone: $.props.context.timeZone })),
+		FoundSetupServices: ($, { services }) =>
+			$.model.setup === null ? $.model : $.evolve({ setup: { ...$.model.setup, found: services } }),
+		ResolvedSetupPollWindow: ($, { window }) =>
+			$.model.setup === null ? $.model : $.evolve({ setup: { ...$.model.setup, pollWindow: window } }),
+	},
+	subscriptions: ($) => {
+		const setup = setupOf($.model, $.queries.quickStart)
+		const polls = setup !== null && isPolling(setup, setupDataOf($.queries, setup))
+		return [
+			onIslandEvents<OverviewMessage>({ revived: () => OverviewMessage.Revived() }),
+			// Waits for the first real service: every 15 s for five minutes, then every minute.
+			Subscription.make("setup-poll", polls, (isOn) =>
+				isOn
+					? backoffPollTicks("15 seconds", SETUP_FAST_POLLS, "1 minute").pipe(
+							Stream.map(() => OverviewMessage.TickedSetupPoll()),
+						)
+					: Stream.empty,
+			),
+		]
+	},
+	view: (h, model) => {
+		const { props, queries } = h
+		const resolved = resolve({ props, model, queries })
+		const facetsState: FacetsState = resolved?.facetsState ?? {
+			search: searchOf(props),
+			hint: NO_HINT,
+			facets: AsyncData.Loading(),
+		}
+		const timeZone = props.context.timeZone
+		const nowMs = resolved?.entry.nowMs ?? 0
+		const environments = environmentFilter(facetsState)
+		const slice: SliceSearch = {
+			startTime: resolved?.window.startTime,
+			endTime: resolved?.window.endTime,
+			timePreset: timePresetOf(facetsState),
+			environments,
+		}
+		const failures = pageFailures(queries, model)
+		const pageFailureKeys = Arr.join(
+			Arr.map(failures, ({ failure }) => failureKey(failure)),
+			FAILURE_KEY_SEPARATOR,
+		)
+		const isExplained = (failure: LoadFailure) =>
+			Arr.some(failures, (page) => isSameFailure(page.failure, failure))
+		const health = healthInputsOf(queries)
+		const setup = setupOf(model, queries.quickStart)
+		const presence = asData(queries.presence)
+		const metrics: MetricsData = {
+			overviewSeries: asData(queries.series),
+			logSeries: asData(queries.logs),
+			refinement: asData(queries.refinement),
+			presence,
+		}
+		const emptyState = SignalEmptyState(h, {
+			signal: "traces",
+			noun: "services",
+			guideDocs: "services",
+			presence: presenceOf(presence, "traces"),
+			nowMs,
+			timeZone,
+			className: "py-8",
+		})
+		return h.div
+			.class("contents")
+			.onMount(
+				ResolveThemeColors({ tokens: THEME_TOKENS }).pipe(
+					Mount.map(({ colors }) => OverviewMessage.ResolvedThemeColors({ colors })),
+				),
+			)
+			.children(
+				DashboardPage(
+					h,
+					{
+						title: "Overview",
+						description:
+							"How your services are doing right now, and what changed in this window.",
+						actions: HeaderActions(h, props, resolved, model.isReloading, facetsState),
+					},
+					[
+						setup === null ? null : SetupChecklist(h, setup, setupDataOf(queries, setup)),
+						...Arr.map(failures, ({ failure, title, onRetry }) =>
+							ErrorState(h, { failure, title, variant: "row", onRetry, className: "mb-4" }),
+						),
+						HealthOverview(h, { inputs: health, slice, nowMs }),
+						UsageCards(h, asData(queries.usage), isExplained),
+						MetricsGrid(h, {
+							data: metrics,
+							charts: model.charts,
+							context: {
+								colors: model.themeColors ?? {},
+								isChartReady:
+									model.themeColors !== null && isChartRuntimeReady(model.chartRuntime),
+								timeZone,
+								nowMs,
+								useRefinement: environments === undefined,
+								pageFailureKeys,
+							},
+							handlers: {
+								onRetry: (target) => OverviewMessage.ClickedRetry({ target }),
+								onChart: (chartId, message) =>
+									OverviewMessage.GotChartMessage({ chartId, message }),
+								onLinkedCursor: (message) =>
+									LinkedCursorMessage.match(message, {
+										CompletedMountLinkedCursor: () =>
+											OverviewMessage.CompletedMountLinkedCursor(),
+										SelectedChartRange: (range) =>
+											OverviewMessage.SelectedChartRange(range),
+									}),
+							},
+						}),
+						HealthList(h, {
+							inputs: health,
+							slice,
+							nowMs,
+							emptyState,
+							isNeverReceived: presenceOf(presence, "traces").status === "absent",
+						}),
+					],
+				),
+			)
+	},
+})
+
+/** Five minutes of 15 s polls before the setup card slows to one a minute. */
+const SETUP_FAST_POLLS = 20
+
+/** The setup card after `change` to its quick-start state, and the write that stores it; `null` before the state was read. */
+const changedSetup = (setup: SetupModel | null, change: (state: QuickStart) => QuickStart) => {
+	if (setup === null || setup.state === null) return null
+	const state = change(setup.state)
+	return { setup: { ...setup, state }, save: SaveSetupState.make({ storageKey: setup.storageKey, state }) }
+}
+
+export const OperatorOverview = OperatorOverviewNoDeps.pipe(
+	Component.provide([
+		ReadOverviewEntry.layer,
+		ResolveOverviewClock.layer,
+		GetOverviewFacets.layer,
+		ListOpenAnomalies.layer,
+		GetOverviewUsage.layer,
+		GetHealthSnapshot.layer,
+		GetOverviewSeries.layer,
+		GetLogVolume.layer,
+		GetThroughputRefinement.layer,
+		AlertIncidentRows.layer,
+		AlertRuleRows.layer,
+		AlertRuleStateRows.layer,
+		ReadOverviewPresence.layer,
+		ReadQuickStart.layer,
+		ReadSetupKeys.layer,
+		GetSetupServices.layer,
+		RefreshOverview.layer,
+		RetryOverviewReads.layer,
+		SaveSetupState.layer,
+		SendOverviewTestTrace.layer,
+		...agentHandoffLayers,
+		...appRequestsLayer,
+	]),
+)

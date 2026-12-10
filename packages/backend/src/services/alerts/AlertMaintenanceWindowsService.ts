@@ -21,7 +21,7 @@ import { Array as Arr, Clock, Context, Effect, Layer, Option, Schema } from "eff
 import { Database } from "@maple/backend/platform/DatabaseLive"
 import { makeDbExecute } from "@maple/backend/platform/db-execute"
 import * as Policy from "@maple/domain/policy"
-import { lockOrgMaintenanceWindows, makePersistenceError } from "./alert-persistence"
+import { lockOrgMaintenanceWindows, makePersistenceError, validationError } from "./alert-persistence"
 import { AlertRuntime } from "./AlertRuntime"
 import { retireSilences, syncWindow } from "./alert-maintenance-window-sync"
 import {
@@ -130,8 +130,6 @@ export interface AlertMaintenanceWindowsServiceApi {
 		options?: { readonly pageSize?: number },
 	) => Effect.Effect<MaterializeResult, AlertPersistenceError>
 }
-
-const validationError = (message: string) => new AlertValidationError({ message, details: [message] })
 
 export class AlertMaintenanceWindowsService extends Context.Service<
 	AlertMaintenanceWindowsService,

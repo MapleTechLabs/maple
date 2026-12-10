@@ -929,7 +929,8 @@ export const STATUS_PAGE_OVERLAY_MAX_ENTRIES = 50
 /** The incident an overlay entry opens: keyed by the entry id so a later entry can update it. */
 export const overlayIncidentId = (entryId: string): string => `bg-${entryId}`
 
-const isResolvedStatus = (status: StatusPageIncidentStatus): boolean =>
+/** Whether a status-page incident or maintenance status closes the item. */
+export const isResolvedStatus = (status: StatusPageIncidentStatus): boolean =>
 	status === "resolved" || status === "completed"
 
 /** Break-glass entries already imported into the snapshot; the edge skips them. */

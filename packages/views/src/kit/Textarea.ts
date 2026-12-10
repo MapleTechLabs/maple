@@ -8,7 +8,7 @@ import {
 	textareaLgStyles,
 	textareaSmStyles,
 	textareaStyles,
-} from "../ui/textarea.styles"
+} from "./textarea.styles"
 
 // `Textarea` (Effect UI): a multi-line text input in the kit's input frame, as `../ui/textarea`.
 // As in the original, `className` styles the `textarea-control` wrapper and `controlClassName` the

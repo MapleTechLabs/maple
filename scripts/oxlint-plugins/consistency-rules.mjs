@@ -13,8 +13,8 @@ import { classStrings, splitToken } from "./design-rules.mjs"
 import { chainAfter, classArguments, classChunks, elementSites } from "./markup.mjs"
 import { ratcheted } from "./ratchet.mjs"
 
-/** Where kit components come from: the shared kit, its Effect UI port and each app's page kit. */
-const KIT_SOURCE = /(?:@maple\/views\/(?:ui|kit)\/|\/page\/kit\/|^\.\.?\/(?:\.\.\/)*kit\/)/
+/** Where kit components come from: the shared Effect UI kit and each app's kit. */
+const KIT_SOURCE = /(?:@maple\/views\/kit\/|^\.\.?\/(?:\.\.\/)*kit\/)/
 /**
  * Kit components that own their whole look, by name with a lowercase first letter (`Badge` is
  * `badge`). Wrappers that draw none (`Pressable`, `TruncatedText`, `HStack`, `Typography`) are not
@@ -210,21 +210,50 @@ const COPY = [
 ]
 
 /** Calls whose children are a control's label. */
-const LABEL_CALLS = new Set(["button", "linkButton", "menuItem", "textLink"])
+const LABEL_CALLS = new Set([
+	"button",
+	"Button",
+	"linkButton",
+	"LinkButton",
+	"menuItem",
+	"MenuItem",
+	"textLink",
+	"TextLink",
+])
 /** Option keys that hold a control's label. */
 const isLabelKey = (name) => name === "label" || name.endsWith("Label")
 
+const rootCallOf = (call) => {
+	let cur = call
+	while (
+		cur?.type === "CallExpression" &&
+		cur.callee.type === "MemberExpression" &&
+		!cur.callee.computed &&
+		cur.callee.object.type === "CallExpression"
+	)
+		cur = cur.callee.object
+	return cur
+}
+
 /** A string that is a control's label: a label call's child, or a `label`-style option. */
 const isControlLabel = (node) => {
-	const parent = node.parent
-	if (parent?.type === "Property" && parent.value === node && parent.key.type === "Identifier")
+	const expr = node.type === "TemplateElement" ? node.parent : node
+	const parent = expr?.parent
+	if (parent?.type === "Property" && parent.value === expr && parent.key.type === "Identifier")
 		return isLabelKey(parent.key.name)
-	const call = parent?.type === "ArrayExpression" ? parent.parent : undefined
-	return (
-		call?.type === "CallExpression" &&
-		call.callee.type === "Identifier" &&
-		LABEL_CALLS.has(call.callee.name)
-	)
+	const call = parent?.type === "ArrayExpression" ? parent.parent : parent
+	if (call?.type !== "CallExpression") return false
+	if (call.callee.type === "Identifier")
+		return parent?.type === "ArrayExpression" && LABEL_CALLS.has(call.callee.name)
+	if (
+		call.callee.type === "MemberExpression" &&
+		!call.callee.computed &&
+		call.callee.property.name === "children"
+	) {
+		const root = rootCallOf(call)
+		return root.callee.type === "Identifier" && LABEL_CALLS.has(root.callee.name)
+	}
+	return false
 }
 
 /** A control labelled with the word Retry ("Retry sync"); field names like "Retry policy" are text, not controls. */
@@ -269,7 +298,14 @@ const uiCopy = ratcheted("ui-copy", {
 })
 
 /** Kit calls and option keys that hold a one-line empty message. */
-const EMPTY_CALLS = new Set(["emptyTitle", "emptyMessage", "dataTableEmpty"])
+const EMPTY_CALLS = new Set([
+	"emptyTitle",
+	"EmptyTitle",
+	"emptyMessage",
+	"EmptyMessage",
+	"dataTableEmpty",
+	"DataTableEmpty",
+])
 const EMPTY_KEYS = new Set(["emptyText", "emptyMessage", "emptyTitle"])
 const isOneLineSentence = (text) => /[^.]\.$/.test(text.trim()) && !/[.?!]\s/.test(text.trim())
 
@@ -305,6 +341,19 @@ const emptyCopy = ratcheted("empty-copy", {
 						continue
 					report(node, strings(argument))
 				}
+				for (const { method, args } of chainAfter(node).calls) {
+					if (method !== "children") continue
+					if (
+						args.some(
+							(argument) =>
+								argument?.type === "CallExpression" ||
+								(argument?.type === "ArrayExpression" &&
+									argument.elements.some((element) => element?.type === "CallExpression")),
+						)
+					)
+						continue
+					report(node, args.flatMap(strings))
+				}
 			},
 			Property(node) {
 				if (node.key.type === "Identifier" && EMPTY_KEYS.has(node.key.name))
@@ -314,13 +363,14 @@ const emptyCopy = ratcheted("empty-copy", {
 	},
 })
 
-/** The text a call's children array starts with, when its first child is a string. */
-const leadingText = (node) => {
-	const first = node?.type === "ArrayExpression" ? node.elements[0] : undefined
-	if (first?.type === "Literal" && typeof first.value === "string") return first.value
-	if (first?.type === "TemplateLiteral") return first.quasis[0]?.value.cooked ?? ""
+const firstString = (node) => {
+	if (node?.type === "Literal" && typeof node.value === "string") return node.value
+	if (node?.type === "TemplateLiteral") return node.quasis[0]?.value.cooked ?? ""
 	return undefined
 }
+
+/** The text a call's children array starts with, when its first child is a string. */
+const leadingText = (node) => firstString(node?.type === "ArrayExpression" ? node.elements[0] : undefined)
 
 const failureNotEmpty = ratcheted("failure-not-empty", {
 	description: "A failed load is an error state, not an empty message.",
@@ -328,8 +378,19 @@ const failureNotEmpty = ratcheted("failure-not-empty", {
 		'"{{text}}" is a failure drawn as an empty message, with no Try again. Use `errorState` (ui/error-state), `variant: "quiet"` for one line, with the page\'s retry Message.',
 	collect: (_context, push) => ({
 		CallExpression(node) {
-			if (node.callee.type !== "Identifier" || node.callee.name !== "emptyMessage") return
-			const text = node.arguments.map(leadingText).find((value) => value !== undefined)
+			if (
+				node.callee.type !== "Identifier" ||
+				(node.callee.name !== "emptyMessage" && node.callee.name !== "EmptyMessage")
+			)
+				return
+			const chainedText = chainAfter(node)
+				.calls.filter(({ method }) => method === "children")
+				.flatMap(({ args }) => args)
+				.map((argument) =>
+					argument?.type === "ArrayExpression" ? leadingText(argument) : firstString(argument),
+				)
+				.find((value) => value !== undefined)
+			const text = node.arguments.map(leadingText).find((value) => value !== undefined) ?? chainedText
 			if (text !== undefined && /^Couldn['’]t\b/.test(text)) push(node, { text: text.slice(0, 60) })
 		},
 	}),
@@ -418,11 +479,15 @@ const oneStepTrail = {
 		docs: { description: "Step progress is drawn by the kit's answerTrail, never hand-rolled." },
 		messages: {
 			oneStepTrail:
-				"A hand-rolled step trail. Use `answerTrail` from `@maple/views/ui/answer-trail` so every wizard shows progress the same way: done steps as answer chips, the current one underlined.",
+				"A hand-rolled step trail. Use `AnswerTrail` from `@maple/views/kit/AnswerTrail` so every wizard shows progress the same way: done steps as answer chips, the current one underlined.",
 		},
 	},
 	create(context) {
-		if ((context.filename ?? context.getFilename()).endsWith("packages/views/src/ui/answer-trail.ts"))
+		const filename = (context.filename ?? context.getFilename()).replaceAll("\\", "/")
+		if (
+			filename.endsWith("packages/views/src/kit/AnswerTrail.ts") ||
+			filename.endsWith("packages/views/src/kit/answer-trail.helpers.ts")
+		)
 			return {}
 		const isStep = (node) => node?.type === "Literal" && node.value === "step"
 		return {

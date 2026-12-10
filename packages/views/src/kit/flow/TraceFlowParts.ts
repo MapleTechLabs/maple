@@ -17,8 +17,8 @@ import {
 	type SpanDescription,
 } from "../../service-map/trace-flow/span-category"
 import type { XY } from "../../service-map/xyflow/geometry"
-import { toneBoxClass } from "../../ui/tone-box"
-import { typographyClass } from "../../ui/typography.helpers"
+import { toneBoxClass } from "../tone-box"
+import { typographyClass } from "../typography.helpers"
 import { Badge } from "../Display"
 import { FlowIcon } from "../FlowIcon"
 import { ServiceLabel } from "../ServiceLabel"

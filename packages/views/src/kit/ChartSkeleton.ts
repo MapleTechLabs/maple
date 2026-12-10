@@ -3,7 +3,7 @@
 import type { Html } from "effect/ui/html"
 import { cn } from "@maple/ui/lib/utils"
 import { Array as Arr } from "effect"
-import type { ChartSkeletonVariant } from "../ui/chart-skeleton.helpers"
+import type { ChartSkeletonVariant } from "./chart-skeleton.helpers"
 import {
 	DropoffGhost,
 	FunnelGhost,
@@ -19,7 +19,7 @@ import { styleText } from "./style-text"
 // The chart loading skeleton (Effect UI), in every ghost shape, as `../ui/chart-skeleton` draws it.
 // `ChartLoading` is in `ChartState.ts`; the newer ghosts are in `ChartSkeletonShapes.ts`.
 
-export type { ChartSkeletonVariant } from "../ui/chart-skeleton.helpers"
+export type { ChartSkeletonVariant } from "./chart-skeleton.helpers"
 
 const STROKE = "var(--muted-foreground)"
 const TREND = "M 2 72 L 20 52 L 38 64 L 56 30 L 74 46 L 98 16"

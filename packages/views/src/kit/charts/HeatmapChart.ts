@@ -13,7 +13,7 @@ import {
 } from "../../charts/heatmap-chart"
 import { FOOTNOTE_BLOCK_H } from "../../charts/heatmap-layout"
 import { formatScalar } from "../../charts/heatmap-model"
-import { chartFrameClass } from "../../ui/chart-frame.helpers"
+import { chartFrameClass } from "../chart-frame.helpers"
 import { HStack, VStack } from "../Stack"
 import { styleText } from "../style-text"
 import { Swatch } from "../Swatch"
@@ -64,18 +64,23 @@ const SlotTooltipBody = <M>(
 	unit: string | undefined,
 ) =>
 	h.div
-		.class("contents")
+		.class("grid gap-1.5 text-2xs")
 		.children(
-			Typography(h, { tone: "muted", as: "div" }).children(
+			Typography(h, {
+				tone: "foreground",
+				weight: "medium",
+				as: "div",
+				className: "border-b border-border-subtle pb-1.5",
+			}).children(
 				h.span.children(labelX(slot.x)),
 				h.span.class("px-1 text-foreground-faint").children("·"),
 				h.span.children(label(slot.y)),
 			),
-			HStack(h, { gap: "1.5", align: "center", className: "mt-1" }).children(
+			HStack(h, { gap: "1.5", align: "center" }).children(
 				slot.value === null
 					? Typography(h, { tone: "muted", className: "italic" }).children("no data")
 					: [
-							Swatch(h, { color: colorAt(slot.value) }),
+							Swatch(h, { color: colorAt(slot.value), round: true, className: "size-1.5" }),
 							Typography(h, { tone: "foreground", weight: "medium", numeric: true }).children(
 								formatScalar(slot.value, unit),
 							),

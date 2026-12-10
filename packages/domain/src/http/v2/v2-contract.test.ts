@@ -1,5 +1,15 @@
 import { describe, expect, it } from "@effect/vitest"
-import { Effect, Predicate, Result, Schema, Array as Arr, Record as Rec, String as Str } from "effect"
+import {
+	Context,
+	Effect,
+	Predicate,
+	Result,
+	Schema,
+	Array as Arr,
+	Record as Rec,
+	String as Str,
+} from "effect"
+import { AuditedRead } from "../audit-log"
 import { MapleApiV2 } from "./api"
 import { V2AlertDestinationCreateParams } from "./alert-destinations"
 import { V2AlertIncident } from "./alert-incidents"
@@ -9,7 +19,16 @@ import { V2DashboardMutation } from "./dashboards"
 import { V2ErrorIssue } from "./error-issues"
 import { V2EscalationChain } from "./escalation-chains"
 import { V2OnCallOverride, V2OnCallSchedule, V2OnCallShift } from "./oncall-schedules"
-import { AuthorizationV2, isScopeExemptRoute, requiredScopeForRoute, scopeAllows, V2Scope } from "./auth"
+import {
+	AuthorizationV2,
+	decideEndpointAccessV2,
+	isScopeExemptRoute,
+	requiredScopeForRoute,
+	scopeAllows,
+	V2Scope,
+} from "./auth"
+import { ScopedTelemetry, type CalledEndpoint } from "../endpoint-access"
+import { SCOPED_READ } from "../../policy"
 import {
 	V2PlanetScaleIntegration,
 	V2PlanetScaleMetricsTokenRequest,
@@ -944,6 +963,15 @@ describe("scopes", () => {
 		})
 	})
 
+	it("marks alert preview and test as audited telemetry reads", () => {
+		expect(Context.get(MapleApiV2.groups.alertRules.endpoints.preview.annotations, AuditedRead)).toBe(
+			"telemetry.read",
+		)
+		expect(Context.get(MapleApiV2.groups.alertRules.endpoints.test.annotations, AuditedRead)).toBe(
+			"telemetry.read",
+		)
+	})
+
 	// Template preview builds the dashboard without saving it, so a read key
 	// must reach it; instantiate right next to it must not.
 	it("treats template preview as a read-only POST but instantiate as a write", () => {
@@ -1104,5 +1132,33 @@ describe("isScopeExemptRoute", () => {
 	it("exempts nothing for a device credential", () => {
 		expect(isScopeExemptRoute("POST", "/v2/agent_feedback", "device")).toBe(false)
 		expect(isScopeExemptRoute("GET", "/v2/agent_feedback", "device")).toBe(false)
+	})
+})
+
+describe("decideEndpointAccessV2", () => {
+	it("accepts telemetry:read_scoped on a registered POST read marked ScopedTelemetry, and refuses it when unmarked", () => {
+		const unmarked: CalledEndpoint = {
+			group: { annotations: Context.empty() },
+			endpoint: { method: "POST", annotations: Context.empty() },
+		}
+		const scoped: CalledEndpoint = {
+			group: { annotations: Context.empty() },
+			endpoint: { method: "POST", annotations: Context.make(ScopedTelemetry, true) },
+		}
+
+		expect(decideEndpointAccessV2([SCOPED_READ], scoped, "/v2/traces/search")).toEqual({
+			_tag: "Allowed",
+		})
+		expect(decideEndpointAccessV2(["telemetry:read"], scoped, "/v2/traces/search")).toEqual({
+			_tag: "Allowed",
+		})
+		expect(decideEndpointAccessV2([], scoped, "/v2/traces/search")).toEqual({
+			_tag: "Denied",
+			permission: "telemetry:read",
+		})
+		expect(decideEndpointAccessV2([SCOPED_READ], unmarked, "/v2/traces/search")).toEqual({
+			_tag: "Denied",
+			permission: "telemetry:read",
+		})
 	})
 })

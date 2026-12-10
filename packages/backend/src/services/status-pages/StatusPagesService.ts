@@ -67,6 +67,7 @@ import {
 	STATUS_PAGE_MAX_IMAGE_BYTES,
 	STATUS_PAGE_UPDATE_MAX_LENGTH,
 	isStatusPageImageDataUrl,
+	isResolvedStatus as isClosedStatus,
 } from "@maple/domain/status-page"
 import {
 	hashStatusPagePassword,
@@ -323,7 +324,6 @@ const MAINTENANCE_STATUSES: ReadonlySet<StatusPageIncidentStatus> = new Set([
 	"in_progress",
 	"completed",
 ])
-const isClosedStatus = (status: StatusPageIncidentStatus) => status === "resolved" || status === "completed"
 
 const toPersistenceError = (error: unknown) =>
 	new StatusPagePersistenceError({

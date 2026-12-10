@@ -2,7 +2,7 @@ import { TraceId } from "@maple/domain"
 import { LogsFilters } from "@maple/domain/query-engine"
 import { Context, type Effect, Schema } from "effect"
 import type { LoadFailure } from "../data/load-failure"
-import { type LogRecord, LogRecord as LogRecordSchema } from "../ui/logs/log-row-view"
+import { type LogRecord, LogRecord as LogRecordSchema } from "../kit/logs/log-row-view"
 
 // Where a log view's reads come from: the dashboard answers them from the API, Maple Local from
 // `/local/query`. Views ask through this service and never fetch on their own. An optional

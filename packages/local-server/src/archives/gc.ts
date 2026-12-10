@@ -40,7 +40,7 @@ import { withMaintenanceLock } from "../checkpoints"
 import { decodeJsonSync } from "../json"
 import { Effect, Order, Schema, Array as Arr } from "effect"
 import { describeError } from "../store-errors"
-import { ArchiveError } from "./errors"
+import { ArchiveError, refuse } from "./errors"
 
 // Garbage collection of superseded archive generations (Gate 3b).
 //
@@ -124,9 +124,6 @@ export interface GcFaults {
 	/** After the affected catalogs are rebuilt, before the journal is marked complete. */
 	readonly afterCatalogRebuilt?: () => void | Promise<void>
 }
-
-const refuse = (message: string): Effect.Effect<never, ArchiveError> =>
-	Effect.fail(new ArchiveError({ message }))
 
 const toArchiveError = (cause: unknown): ArchiveError =>
 	Schema.is(ArchiveError)(cause) ? cause : new ArchiveError({ message: describeError(cause) })

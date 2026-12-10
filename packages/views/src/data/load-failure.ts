@@ -1,4 +1,4 @@
-import { PublicHttpErrorBodySchema } from "@maple/domain/http"
+import { PublicHttpErrorBodySchema } from "@maple/domain/http/error-policy"
 import { displayError } from "@maple/web-data/lib/error-messages"
 import { Effect, type Result, String as Str } from "effect"
 

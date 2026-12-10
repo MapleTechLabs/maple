@@ -1,12 +1,12 @@
 // Effect UI is a public preview: every API is experimental by design here.
 // @effect-diagnostics experimentalApiUsage:off
-import { defineNativePage } from "../../native/island"
-import { integrationsHubPageSpec } from "../../native/pages/integrations"
+import { defineNativePage } from "../../island"
+import { integrationsHubPageSpec } from "../../pages/integrations"
 import {
 	DETAIL_LAB_ITEMS,
 	type DetailLabItemName,
 	detailIslandFixturePage,
-} from "../../native/pages/integrations/detail/detail-lab"
+} from "../../pages/integrations/detail/detail-lab"
 import { AppRoute } from "../../route"
 import { nativeShellLab } from "../native-shell-lab"
 

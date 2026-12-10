@@ -4,18 +4,12 @@ import type {
 	AuthorizationUnavailableError,
 	OrganizationAccessDeniedError,
 	UnauthorizedError,
-} from "@maple/domain/http"
+} from "@maple/domain/http/tenant"
 import { TenantResolver } from "../auth/TenantResolver"
 import { ElectricClient } from "../electric/ElectricClient"
 import { subscriptionPermission } from "@maple/domain/electric-shapes"
 import * as Policy from "@maple/domain/policy"
-import {
-	AuthorizationUnavailable,
-	errorResponse,
-	Forbidden,
-	type SyncError,
-	Unauthorized,
-} from "../errors"
+import { AuthorizationUnavailable, errorResponse, Forbidden, type SyncError, Unauthorized } from "../errors"
 import { decodeSyncRequest } from "../shapes/request"
 import { syncResponseHeaders } from "./headers"
 
@@ -133,7 +127,8 @@ export const ElectricSyncRouter = HttpRouter.use((router) =>
 				Effect.tapError(annotate),
 				Effect.withSpan("electric_sync.shape"),
 				Effect.catchTags({
-					"@maple/electric-sync/AuthorizationUnavailable": (error) => Effect.succeed(respond(error)),
+					"@maple/electric-sync/AuthorizationUnavailable": (error) =>
+						Effect.succeed(respond(error)),
 					"@maple/electric-sync/ElectricNotConfigured": (error) => Effect.succeed(respond(error)),
 					"@maple/electric-sync/ElectricUpstreamUnreachable": (error) =>
 						Effect.succeed(respond(error)),

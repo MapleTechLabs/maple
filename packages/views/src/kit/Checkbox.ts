@@ -2,8 +2,8 @@
 // @effect-diagnostics experimentalApiUsage:off
 import type { Html } from "effect/ui/html"
 import { cn } from "@maple/ui/lib/utils"
-import { indicatorPath } from "../ui/checkbox.helpers"
-import { checkboxIconStyles, checkboxIndicatorStyles, checkboxStyles } from "../ui/checkbox.styles"
+import { indicatorPath } from "./checkbox.helpers"
+import { checkboxIconStyles, checkboxIndicatorStyles, checkboxStyles } from "./checkbox.styles"
 import { HiddenInput, labelIdOf, spaceKey } from "./Choice"
 
 // `Checkbox` (Effect UI): a checked, unchecked or indeterminate box, as `../ui/checkbox` draws it.

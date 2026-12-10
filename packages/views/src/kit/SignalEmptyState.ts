@@ -3,7 +3,7 @@
 import type { View } from "effect/ui"
 import type { Html } from "effect/ui/html"
 import type { PresenceState, TelemetrySignalKind } from "../data/signal-presence"
-import { SIGNAL_COPY } from "../ui/signal-empty-state.helpers"
+import { SIGNAL_COPY } from "./signal-empty-state.helpers"
 import { Button } from "./Button"
 import { Empty, EmptyContent, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from "./Empty"
 import { Icon, type IconName } from "./Icon"
@@ -92,13 +92,14 @@ export const PresenceLoading = <M>(h: Html.H<M>, className?: string) =>
 		)
 
 /** What the never-sent state says and offers: where the signal comes from, and the way to send it. */
-export type SignalOnramp<M> = Readonly<{
+export type SignalOnramp<M, R = never> = Readonly<{
 	source: ReadonlyArray<Content<M> | string>
-	content: ReadonlyArray<Content<M>>
+	/** May hold a component that reads for itself (`R`): the app's setup prompt. */
+	content: ReadonlyArray<View.Content<M, R>>
 	contentClassName?: string | undefined
 }>
 
-export type SignalEmptyStateOptions<M> = Readonly<{
+export type SignalEmptyStateOptions<M, R = never> = Readonly<{
 	signal: TelemetrySignalKind
 	presence: PresenceState
 	nowMs: number
@@ -117,7 +118,7 @@ export type SignalEmptyStateOptions<M> = Readonly<{
 	/** Page detail under the description (Traces' excluded-values hint); `null` renders nothing. */
 	detail?: Content<M> | null | undefined
 	className?: string | undefined
-	onramp: SignalOnramp<M>
+	onramp: SignalOnramp<M, R>
 	/** The guide link under the quiet-window and unknown states. */
 	guide?: Content<M> | undefined
 }>
@@ -126,7 +127,7 @@ const ContentOf = <M>(h: Html.H<M>, detail: ReadonlyArray<Content<M>>, actions: 
 	detail.length === 0 && actions.length === 0 ? false : EmptyContent(h).children(detail, actions)
 
 /** Filtered, loading, absent (the on-ramp), present (quiet window), else unknown. */
-export const SignalEmptyState = <M>(h: Html.H<M>, options: SignalEmptyStateOptions<M>) => {
+export const SignalEmptyState = <M, R = never>(h: Html.H<M>, options: SignalEmptyStateOptions<M, R>) => {
 	const copy = SIGNAL_COPY[options.signal]
 	const subject = options.noun ?? copy.noun
 	const purpose = options.purpose ?? copy.purpose

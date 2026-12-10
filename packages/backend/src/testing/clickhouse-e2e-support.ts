@@ -11,7 +11,7 @@ import { existsSync } from "node:fs"
 import { dirname, join } from "node:path"
 import { fileURLToPath } from "node:url"
 import { MAPLE_AI_STAMP_ATTRS } from "@maple/domain/gen-ai"
-import { Array as Arr, Record as Rec, String as Str } from "effect"
+import { Array as Arr, Record as Rec, Schema, String as Str } from "effect"
 import * as SecureRandom from "effect/crypto/SecureRandom"
 
 export const clickhouseE2eEnabled = process.env.CLICKHOUSE_E2E === "1"
@@ -37,6 +37,73 @@ const findRepoRoot = (): string => {
 }
 
 const repoRoot = findRepoRoot()
+const clickhouseTemplateDb = process.env.CLICKHOUSE_E2E_TEMPLATE_DB
+
+const TemplateObjectSchema = Schema.Struct({
+	name: Schema.String,
+	engine: Schema.String,
+	create_table_query: Schema.String,
+})
+
+type TemplateObject = typeof TemplateObjectSchema.Type
+
+const decodeTemplateObject = Schema.decodeUnknownSync(Schema.fromJsonString(TemplateObjectSchema))
+
+let templateObjectsPromise: Promise<ReadonlyArray<TemplateObject>> | undefined
+
+const loadTemplateObjects = (templateDb: string): Promise<ReadonlyArray<TemplateObject>> => {
+	templateObjectsPromise ??= clickhouseExec(
+		`SELECT name, engine, create_table_query FROM system.tables WHERE database = '${templateDb}' FORMAT JSONEachRow`,
+		"default",
+	).then((body) =>
+		Arr.filter(
+			Arr.map(
+				Arr.filter(Str.split("\n")(body), (line) => Str.trim(line).length > 0),
+				(line) => decodeTemplateObject(Str.trim(line)),
+			),
+			(obj) => !Str.startsWith(".inner")(obj.name),
+		),
+	)
+	return templateObjectsPromise
+}
+
+const runBatched = async <T>(
+	items: ReadonlyArray<T>,
+	concurrency: number,
+	fn: (item: T) => Promise<void>,
+): Promise<void> => {
+	for (const batch of Arr.chunksOf(items, concurrency)) {
+		await Promise.all(Arr.map(batch, fn))
+	}
+}
+
+/**
+ * Clones the exact tables, views, materialized views, and migration bookkeeping tables
+ * produced by a single `clickhouse-cli apply` run into `database`. Cuts per-suite setup
+ * from ~42s (replaying ~99 sequential migrations) to ~1s while preserving the exact DDL.
+ */
+const cloneFromTemplate = async (templateDb: string, database: string): Promise<void> => {
+	const objects = await loadTemplateObjects(templateDb)
+	const tables = Arr.filter(objects, (o) => o.engine !== "View" && o.engine !== "MaterializedView")
+	const views = Arr.filter(objects, (o) => o.engine === "View")
+	const materializedViews = Arr.filter(objects, (o) => o.engine === "MaterializedView")
+	const applyObject = async (obj: TemplateObject): Promise<void> => {
+		const ddl = Str.replaceAll(templateDb, database)(obj.create_table_query)
+		await clickhouseExec(ddl, database)
+	}
+	await runBatched(tables, 8, applyObject)
+	await runBatched(views, 8, applyObject)
+	await runBatched(materializedViews, 8, applyObject)
+	const tableNames = new Set(Arr.map(tables, (t) => t.name))
+	for (const bookkeeping of ["_maple_schema_migrations", "_maple_schema_features"]) {
+		if (tableNames.has(bookkeeping)) {
+			await clickhouseExec(
+				`INSERT INTO \`${database}\`.\`${bookkeeping}\` SELECT * FROM \`${templateDb}\`.\`${bookkeeping}\``,
+				database,
+			)
+		}
+	}
+}
 
 /** Unique per suite so parallel test files never share (or drop) a database. */
 export const uniqueDatabase = (prefix: string): string =>
@@ -69,6 +136,14 @@ export const clickhouseExec = async (
  * DDL copy — the point is to validate against the schema customers get.
  */
 export const applyRealMigrations = async (database: string): Promise<void> => {
+	if (
+		clickhouseTemplateDb !== undefined &&
+		clickhouseTemplateDb !== "" &&
+		database !== clickhouseTemplateDb
+	) {
+		await cloneFromTemplate(clickhouseTemplateDb, database)
+		return
+	}
 	const child = spawn(
 		"bun",
 		[

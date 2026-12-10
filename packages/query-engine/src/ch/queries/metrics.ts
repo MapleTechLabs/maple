@@ -27,11 +27,12 @@ import {
 } from "@maple-dev/effect-orm/clickhouse"
 import { table } from "@maple-dev/effect-orm/clickhouse"
 import * as Datasources from "@maple/domain/tinybird/datasources"
+import { likeContains } from "../like"
 import { orgIdParam, utcSecondsParam } from "../tables"
 import { resolveMetricTable, metricsSelectExprs, timeseriesBucket, wholeRangeEnd } from "./query-helpers"
 import { deploymentEnvExpr } from "@maple/domain/tinybird/semconv-renames"
 import { buildAttrFilterCondition } from "../../traces-shared"
-import { MAX_SPARKLINES_POINTS, MAX_TIMESERIES_POINTS } from "../../limits"
+import { MAX_SPARKLINES_POINTS, MAX_TIMESERIES_POINTS } from "@maple/query-client"
 import { finalizeTimeseries } from "./series-cap"
 import { Array as Arr } from "effect"
 
@@ -1022,16 +1023,20 @@ export function metricExemplarsQuery(opts: MetricExemplarsOpts) {
 			serviceName: CH.any_($.serviceName),
 		}))
 		.groupBy("traceId", "spanId", "timestamp", "value")
+	const positiveInt = (value: number | undefined, fallback: number): number =>
+		value !== undefined && Number.isFinite(value) ? Math.max(1, Math.floor(value)) : fallback
 	const sampleBucketSeconds =
-		opts.sampleBucketSeconds !== undefined && opts.sampleBucketSeconds > 0
+		opts.sampleBucketSeconds !== undefined &&
+		Number.isFinite(opts.sampleBucketSeconds) &&
+		opts.sampleBucketSeconds >= 1
 			? Math.floor(opts.sampleBucketSeconds)
 			: undefined
 	const partitionExpr =
 		sampleBucketSeconds === undefined
 			? "bucket"
 			: `toStartOfInterval(bucket, INTERVAL ${sampleBucketSeconds} SECOND)`
-	const perBucketLimit = Math.max(1, Math.floor(opts.perBucket ?? METRIC_EXEMPLARS_PER_BUCKET))
-	const limit = Math.max(1, Math.floor(opts.limit ?? METRIC_EXEMPLARS_LIMIT))
+	const perBucketLimit = positiveInt(opts.perBucket, METRIC_EXEMPLARS_PER_BUCKET)
+	const limit = positiveInt(opts.limit, METRIC_EXEMPLARS_LIMIT)
 	// Hard ceiling for coverBuckets: a chart with at most MAX_TIMESERIES_POINTS sample partitions
 	// keeps every partition winner (`exemplarRank = 1`) while preventing unbounded result sets even
 	// if a direct caller passes a large limit or a tiny bucketSeconds over a wide range.
@@ -1725,7 +1730,7 @@ export function listMetricsQuery(opts: ListMetricsOpts) {
 			$.Hour.lte(utcSecondsParam("endTime")),
 			CH.when(opts.serviceName, (v: string) => $.ServiceName.eq(v)),
 			CH.when(opts.metricType, (v: string) => $.MetricType.eq(v)),
-			CH.when(opts.search, (v: string) => $.MetricName.ilike(`%${v}%`)),
+			CH.when(opts.search, (v: string) => $.MetricName.ilike(likeContains(v))),
 			CH.when(opts.exactName, (v: string) => $.MetricName.eq(v)),
 		])
 		.groupBy("metricName", "metricType", "serviceName")

@@ -4,7 +4,7 @@
  * pass can be screenshotted before and after on identical inputs.
  */
 import type { ListHostsResponse } from "@maple/domain/http"
-import type { Finding } from "../native/pages/infra/overview/summaries"
+import type { Finding } from "../pages/infra/overview/summaries"
 
 // Relative and domain-typed imports keep this fixture loadable from apps/web.
 type HostRow = ListHostsResponse["data"][number]

@@ -1,7 +1,7 @@
 import { Array as Arr, Record as Rec, Schema } from "effect"
 import { decodeLogAttributeFilter, logAttributeQueryFilters } from "../../lib/log-attribute-filters"
 import { attributeChipText, toQueryAttributeFilter } from "../../lib/where-clause-filters"
-import { facetChipsOf } from "../../ui/filters/facet-lists"
+import { facetChipsOf } from "../../kit/filters/facet-lists"
 import type { LogsFilterInput } from "../log-source"
 import { clauseParams } from "./advanced-filter-sync"
 

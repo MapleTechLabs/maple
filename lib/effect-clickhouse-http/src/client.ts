@@ -21,7 +21,7 @@ import {
 	serverError,
 	type ClickHouseError,
 } from "./errors"
-import { decodeRows, type Limits } from "./protocol"
+import { decodeRows, type DecodeStats, type Limits } from "./protocol"
 
 const secureRandom = SecureRandom.make(SecureRandom.randomBytesUnsafe)
 
@@ -51,6 +51,8 @@ export type Row = Record<string, unknown>
 export interface QueryResult {
 	readonly data: ReadonlyArray<Row>
 	readonly queryId: string
+	/** Total decompressed response body bytes consumed from the server. */
+	readonly responseBytes: number
 }
 export interface Client {
 	/** Emits rows as they arrive. A later failure invalidates the overall query. */
@@ -63,9 +65,11 @@ export interface Client {
 interface OpenQuery {
 	readonly queryId: string
 	readonly rows: Stream.Stream<Row, ClickHouseError>
+	readonly stats: DecodeStats
 }
 
 const reserved = new Set(["query", "query_id", "database", "user", "password", "default_format"])
+const reservedEndpointParams = new Set([...reserved, "session_id", "session_check", "session_timeout"])
 const validSettings = (settings: ClientConfig["settings"]) =>
 	Arr.every(
 		Rec.toEntries(settings ?? {}),
@@ -143,7 +147,7 @@ export const make = (
 			endpoint.username ||
 			endpoint.password ||
 			endpoint.hash ||
-			Arr.some([...endpoint.searchParams.keys()], (key) => reserved.has(key)) ||
+			Arr.some([...endpoint.searchParams.keys()], (key) => reservedEndpointParams.has(key)) ||
 			!validSettings(config.settings) ||
 			!validHeaders(config.headers) ||
 			Str.includes(":")(config.username ?? "default")
@@ -224,12 +228,15 @@ export const make = (
 					return yield* serverError(text, response.status, id, exceptionCode)
 				}
 				const exceptionTag = response.headers["x-clickhouse-exception-tag"]
+				const stats: DecodeStats = { bytes: 0 }
 				return {
 					queryId: id,
+					stats,
 					rows: decodeRows(
 						body,
 						{ ...info, ...(exceptionTag === undefined ? undefined : { exceptionTag }) },
 						options.limits ?? {},
+						stats,
 					),
 				}
 			})
@@ -248,6 +255,7 @@ export const make = (
 						Effect.map(Stream.runCollect(query.rows), (data) => ({
 							data,
 							queryId: query.queryId,
+							responseBytes: query.stats.bytes,
 						})),
 					),
 				),

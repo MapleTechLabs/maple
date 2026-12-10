@@ -29,9 +29,9 @@ import {
 import { Prompt, Toolkit } from "effect/ai"
 import type { McpToolExecutorApi } from "../mcp/dispatcher"
 import { ApprovalRequired, type ToolUiPayload } from "../mcp/tools/llm-tools"
-import { mapleToolPhrase } from "../mcp/tools/registry"
-import { agentSessionSpanAttributes, type ResolvedModel } from "../platform/Llm"
-import { withRunSessionAttributes } from "../platform/genai-spans"
+import { mcpToolPhrase } from "../mcp/tools/tool-lookup"
+import { agentSessionSpanAttributes, type ResolvedModel } from "@maple/ai-platform/llm"
+import { withRunSessionAttributes } from "@maple/ai-platform/genai-spans"
 import { summarizeCause } from "@maple/backend/platform/describe-cause"
 import { type AgentDefinition, agentForSession, chatAgent } from "./agents"
 import { profileForTenant, profileForTurn } from "./profiles"
@@ -46,7 +46,7 @@ import {
 import { buildReviewFanout } from "./review/fanout"
 import { buildCodeMode, CODE_MODE_GUIDANCE, CODE_MODE_TOOLS } from "./code-mode"
 import { buildChatToolkit, type SessionRepositoryScope } from "./maple-toolkit"
-import { reportedCost } from "../platform/reported-cost"
+import { reportedCost } from "@maple/ai-platform/reported-cost"
 import { accumulateUsage, type RunUsage } from "./usage"
 import type { MakeCompletion } from "./completion"
 import type { TenantContext } from "@maple/domain/http"
@@ -307,7 +307,7 @@ const runChatTurnFrom = (input: ChatRunInput, startedAt: number) => {
 	const context = {
 		messageId: input.messageId,
 		isProposed,
-		labelOf: mapleToolPhrase,
+		labelOf: mcpToolPhrase,
 		uiOf: (toolCallId: string) => {
 			const ui = uiByCall.get(toolCallId)
 			uiByCall.delete(toolCallId)

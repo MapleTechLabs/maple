@@ -1,12 +1,12 @@
 // Effect UI is a public preview: every API is experimental by design here.
 // @effect-diagnostics experimentalApiUsage:off
-import { defineNativePage } from "../../native/island"
-import { overviewPageSpec } from "../../native/pages/overview"
-import { ORG } from "../../page/kit/alert-test-rows"
-import { STATES } from "../../native/pages/overview/analyst-fixture-data"
-import { analystIslandFixturePage } from "../../native/pages/overview/analyst-fixtures"
-import { LOADED, overviewIslandFixturePage } from "../../native/pages/overview/fixtures"
-import { makeOverviewPage } from "../../native/pages/overview/OverviewPage"
+import { defineNativePage } from "../../island"
+import { overviewPageSpec } from "../../pages/overview"
+import { ORG } from "../../kit/alert-test-rows"
+import { STATES } from "../../pages/overview/analyst-fixture-data"
+import { analystIslandFixturePage } from "../../pages/overview/analyst-fixtures"
+import { LOADED, overviewIslandFixturePage } from "../../pages/overview/fixtures"
+import { makeOverviewPage } from "../../pages/overview/OverviewPage"
 import { AppRoute } from "../../route"
 import { ANALYST_CLERK, nativeShellLab } from "../native-shell-lab"
 

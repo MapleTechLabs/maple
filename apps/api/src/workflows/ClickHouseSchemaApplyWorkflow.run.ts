@@ -60,8 +60,11 @@ import { EdgeCacheService } from "@maple/cache"
 import { EdgeCacheServiceLive } from "@maple/backend/platform/CacheBackendLive"
 import { Database, type DatabaseApi, type DatabaseError } from "@maple/backend/platform/DatabaseLive"
 import {
+	CLICKHOUSE_MAX_RESPONSE_BYTES,
 	invalidateOrgRuntimeConfigMemo,
 	ORG_CH_CONFIG_CACHE_BUCKET,
+	resolveClickHouseAccessHeaders,
+	validateClickHouseCredentialTransport,
 } from "@maple/backend/services/org/OrgClickHouseSettingsService"
 import { durableStep, type DurableStepConfig } from "@maple/backend/platform/durable-step"
 import {
@@ -71,9 +74,9 @@ import {
 	PRIMARY_KEY_ENV,
 	type SecretKeyring,
 } from "@maple/backend/platform/SecretBox"
-import { clickHousePasswordSlot } from "@maple/backend/platform/secret-slots"
+import { clickHouseAccessSecretSlot, clickHousePasswordSlot } from "@maple/backend/platform/secret-slots"
 import { transitionRow } from "@maple/backend/platform/transition-row"
-import { validateExternalUrl } from "@maple/backend/services/auth/external-url"
+import { readTextPrefix, readTextWithin } from "@maple/backend/services/auth/external-url"
 
 /**
  * Bust the cached runtime config after the workflow writes to
@@ -184,6 +187,7 @@ interface ChConfig {
 	readonly user: string
 	readonly password: string
 	readonly database: string
+	readonly headers?: Readonly<Record<string, string>>
 }
 
 /** A ClickHouse HTTP call that did not return 2xx; `status` is absent when the request never completed. */
@@ -197,8 +201,10 @@ const toClickHouseExecError = (cause: unknown): ClickHouseExecError =>
 		? cause
 		: new ClickHouseExecError({ message: cause instanceof Error ? cause.message : String(cause) })
 
+const CLICKHOUSE_ERROR_PREFIX_BYTES = 16 * 1024
+
 /** The one ClickHouse HTTP implementation; redirects are refused, never followed. */
-const execClickHouse = (
+export const execClickHouse = (
 	cfg: ChConfig,
 	sql: string,
 	timeout: Duration.Input = CLICKHOUSE_REQUEST_TIMEOUT,
@@ -211,6 +217,7 @@ const execClickHouse = (
 				"Content-Type": "text/plain",
 				"X-ClickHouse-User": cfg.user,
 				"X-ClickHouse-Database": cfg.database,
+				...cfg.headers,
 			},
 		}).pipe(HttpClientRequest.bodyText(sql))
 		const request =
@@ -225,7 +232,6 @@ const execClickHouse = (
 				Effect.provideService(FetchHttpClient.RequestInit, { redirect: "manual" }),
 				Effect.timeout(timeout),
 			)
-		const text = yield* response.text.pipe(Effect.timeout(timeout))
 		if (response.status >= 300 && response.status < 400) {
 			return yield* new ClickHouseExecError({
 				status: response.status,
@@ -233,14 +239,24 @@ const execClickHouse = (
 			})
 		}
 		if (response.status < 200 || response.status >= 300) {
+			const { text } = yield* readTextPrefix(response, CLICKHOUSE_ERROR_PREFIX_BYTES).pipe(
+				Effect.catchReason("HttpClientError", "EmptyBodyError", () =>
+					Effect.succeed({ text: "", truncated: false }),
+				),
+				Effect.timeout(timeout),
+			)
 			return yield* new ClickHouseExecError({
 				status: response.status,
 				message: `ClickHouse ${response.status}: ${Str.slice(0, 500)(Str.split("\n")(text)[0])}`,
 			})
 		}
-		return text
+		return yield* readTextWithin(response, CLICKHOUSE_MAX_RESPONSE_BYTES).pipe(
+			Effect.catchReason("HttpClientError", "EmptyBodyError", () => Effect.succeed("")),
+			Effect.timeout(timeout),
+		)
 	}).pipe(
 		Effect.catchTags({
+			"@maple/safe-fetch/ResponseTooLargeError": (error) => Effect.fail(toClickHouseExecError(error)),
 			HttpClientError: (error) => Effect.fail(toClickHouseExecError(error)),
 			TimeoutError: (error) => Effect.fail(toClickHouseExecError(error)),
 		}),
@@ -370,25 +386,48 @@ const loadConfig = (
 							}),
 					)
 				: ""
-		const parsedUrl = yield* validateExternalUrl(row.chUrl).pipe(
+		const accessClientSecret =
+			row.accessClientSecretCiphertext && row.accessClientSecretIv && row.accessClientSecretTag
+				? yield* openSecret(
+						keyring,
+						clickHouseAccessSecretSlot,
+						{ orgId: row.orgId, chUrl: row.chUrl },
+						{
+							ciphertext: row.accessClientSecretCiphertext,
+							iv: row.accessClientSecretIv,
+							tag: row.accessClientSecretTag,
+						},
+						(message) =>
+							new SchemaApplyConfigError({
+								message: `Stored ClickHouse Access secret could not be decrypted: ${message}`,
+							}),
+					)
+				: ""
+		const hasAccessCredentials = (row.accessClientId ?? "").length > 0 && accessClientSecret.length > 0
+		yield* validateClickHouseCredentialTransport(row.chUrl, password, hasAccessCredentials).pipe(
 			Effect.mapError((error) => new SchemaApplyConfigError({ message: error.message })),
 		)
-		if (parsedUrl.username.length > 0 || parsedUrl.password.length > 0) {
-			return yield* new SchemaApplyConfigError({
-				message: "Stored ClickHouse credentials must not be embedded in the URL",
-			})
+		const envAccessClientId = yield* Config.option(Config.String("CLICKHOUSE_ACCESS_CLIENT_ID")).pipe(
+			Effect.orElseSucceed(() => Option.none<string>()),
+		)
+		const envAccessClientSecret = yield* Config.option(
+			Config.Redacted("CLICKHOUSE_ACCESS_CLIENT_SECRET"),
+		).pipe(Effect.orElseSucceed(() => Option.none<Redacted.Redacted>()))
+		const headers = resolveClickHouseAccessHeaders(
+			hasAccessCredentials ? { accessClientId: row.accessClientId, accessClientSecret } : {},
+			{
+				CLICKHOUSE_ACCESS_CLIENT_ID: envAccessClientId,
+				CLICKHOUSE_ACCESS_CLIENT_SECRET: envAccessClientSecret,
+			},
+			row.chUrl,
+		)
+		return {
+			url: row.chUrl,
+			user: row.chUser,
+			password,
+			database: row.chDatabase,
+			...(headers !== undefined ? { headers } : undefined),
 		}
-		if (parsedUrl.protocol !== "http:" && parsedUrl.protocol !== "https:") {
-			return yield* new SchemaApplyConfigError({
-				message: "Stored ClickHouse URL must use HTTP or HTTPS",
-			})
-		}
-		if (password.length > 0 && parsedUrl.protocol !== "https:") {
-			return yield* new SchemaApplyConfigError({
-				message: "Stored ClickHouse URL must use HTTPS when a password is configured",
-			})
-		}
-		return { url: row.chUrl, user: row.chUser, password, database: row.chDatabase }
 	})
 
 type RunPatch = Partial<{

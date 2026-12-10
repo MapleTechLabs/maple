@@ -1,40 +1,8 @@
 import { defineRule } from "@oxlint/plugins";
-import type { ESTree, SourceCode } from "@oxlint/plugins";
+import type { ESTree } from "@oxlint/plugins";
+import { hasSafetyComment } from "../shared/ast.ts";
 
 type TypeAssertionExpression = ESTree.TSAsExpression | ESTree.TSTypeAssertion;
-
-const commentOwnerKinds = new Set([
-  "ExpressionStatement",
-  "PropertyDefinition",
-  "ReturnStatement",
-  "ThrowStatement",
-  "VariableDeclaration",
-]);
-
-function hasSafetyComment(sourceCode: SourceCode, node: ESTree.Node): boolean {
-  let current = node;
-  while (true) {
-    if (
-      sourceCode
-        .getCommentsBefore(current)
-        .some((comment) => comment.end <= node.start && /\bSAFETY\s*:/u.test(comment.value))
-    ) {
-      return true;
-    }
-    const parent = current.parent;
-    if (commentOwnerKinds.has(current.type)) {
-      return (
-        parent !== null &&
-        parent.type === "ExportNamedDeclaration" &&
-        sourceCode
-          .getCommentsBefore(parent)
-          .some((comment) => comment.end <= node.start && /\bSAFETY\s*:/u.test(comment.value))
-      );
-    }
-    if (parent === null || parent.type === "Program") return false;
-    current = parent;
-  }
-}
 
 function isTypeAssertionExpression(node: ESTree.Node): node is TypeAssertionExpression {
   return node.type === "TSAsExpression" || node.type === "TSTypeAssertion";

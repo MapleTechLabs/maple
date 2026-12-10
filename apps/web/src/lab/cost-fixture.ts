@@ -11,8 +11,8 @@ import {
 } from "@maple/domain/http"
 import { CostServiceLinkId } from "@maple/primitives"
 import { Array as Arr, Number as Num, Option, Order, Record as Rec, Schema, String as Str } from "effect"
-import type { CostGroupBy } from "../native/pages/cost/shared/derive"
-import { CredentialProvider, isCredentialProvider } from "../native/pages/cost/shared/providers"
+import type { CostGroupBy } from "../pages/cost/shared/derive"
+import { CredentialProvider, isCredentialProvider } from "../pages/cost/shared/providers"
 
 // Synthetic cost for `/lab/cost`: invented services, regions and amounts on one made-up account.
 // Nothing here is read by the product.

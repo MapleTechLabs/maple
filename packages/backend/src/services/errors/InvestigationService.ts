@@ -28,8 +28,21 @@ import { decideManualStatusChange, INVESTIGATION_TRANSITIONS } from "@maple/doma
 import { productEventSpanAttributes } from "@maple/domain/tinybird/product-event-attributes"
 
 import * as PG from "@maple-dev/effect-orm/postgres"
-import { AnomalyIncidents, Investigations, type InvestigationRow } from "@maple/db/tables"
-import { DateTime, Array as Arr, Clock, Context, Effect, Layer, Option, Schema, String as Str } from "effect"
+import { AlertFlowRuns, AnomalyIncidents, Investigations, type InvestigationRow } from "@maple/db/tables"
+import {
+	DateTime,
+	Array as Arr,
+	Clock,
+	Context,
+	Effect,
+	Exit,
+	Layer,
+	Option,
+	Schema,
+	String as Str,
+} from "effect"
+import { diagnosisReadyDeferred } from "@maple/backend/services/alerts/alert-flow-workflow"
+import { completeDeferredForActiveRuns } from "@maple/backend/services/alerts/pg-workflow-engine"
 import {
 	applyDiagnosisWrites,
 	applyInconclusiveWrites,
@@ -831,6 +844,41 @@ export class InvestigationService extends Context.Service<InvestigationService, 
 						[row],
 						request.partial === true ? "inconclusive" : "diagnosed",
 						nowMs,
+					)
+					// Wake any active alert flow run waiting on this investigation without waiting for its poll,
+					// and record a durable deferred completion so an in-flight tick suspending right now
+					// detects the unseen wake instead of overwriting `nextWakeAt` with its poll ceiling.
+					yield* dbExecute((db) =>
+						Effect.gen(function* () {
+							const woken = yield* db.run(
+								PG.update(AlertFlowRuns)
+									.set({ nextWakeAt: nowMs, updatedAt: nowMs })
+									.where(($) => [
+										$.orgId.eq(orgId),
+										$.investigationId.eq(id),
+										$.status.in_("running", "incident_open"),
+									])
+									.returning("id"),
+							)
+							if (Arr.isReadonlyArrayNonEmpty(woken)) {
+								yield* completeDeferredForActiveRuns(db, {
+									orgId,
+									runIds: Arr.map(woken, (row) => row.id),
+									deferred: diagnosisReadyDeferred(id),
+									exit: Exit.succeed({ submittedAtMs: nowMs }),
+									nowMs,
+								})
+							}
+							return woken.length
+						}),
+					).pipe(
+						Effect.tap((wokenCount) =>
+							Effect.annotateCurrentSpan({ "maple.alert_flow.woken_runs": wokenCount }),
+						),
+						Effect.ignore({
+							log: "Warn",
+							message: "Failed to wake alert flow runs for diagnosis",
+						}),
 					)
 				}
 

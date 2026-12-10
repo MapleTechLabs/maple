@@ -8,7 +8,7 @@ import {
 	type CurrentMembership,
 	OrgMembershipService,
 } from "@maple/backend/services/auth/OrgMembershipService"
-import { RolesService } from "@maple/backend/services/roles/RolesService"
+import { RolesService, type SettledMembership } from "@maple/backend/services/roles/RolesService"
 import { OrganizationRegionService } from "@maple/backend/services/org/OrganizationRegionService"
 import {
 	CLERK_MEMBERSHIP_EVENTS,
@@ -225,7 +225,12 @@ const handler = Effect.gen(function* () {
 			if (Option.isSome(rejoined)) {
 				// Swept as a demotion to the new membership: a key pinned past its role still goes.
 				const demoted = yield* revoke(
-					revocation.demoteMembership(orgId.value, userId.value, rejoined.value.grants),
+					revocation.demoteMembership(
+						orgId.value,
+						userId.value,
+						rejoined.value.grants,
+						rejoined.value.namespaces,
+					),
 				)
 				if (demoted.status !== 200) return demoted
 				if (home === "unknown") return yield* regionUnknown
@@ -277,18 +282,20 @@ const handler = Effect.gen(function* () {
 			role.value === Policy.CUSTOM_ROLE_CLERK_KEY
 				? Policy.membershipRoleFromMetadata(payload.value.public_metadata)
 				: Option.none()
-		const custom = Option.isSome(held)
+		const settled = Option.isSome(held)
 			? yield* roles.settleMembership(orgId.value, userId.value, held.value).pipe(Effect.option)
-			: Option.some([])
-		if (Option.isNone(custom)) {
+			: Option.some<SettledMembership>({ permissions: [] })
+		if (Option.isNone(settled)) {
 			yield* Effect.annotateCurrentSpan({
 				"http.response.status_code": 500,
 				"maple.webhook.outcome": "custom_role_settle_failed",
 			})
 			return webhookText("Custom role check failed", 500)
 		}
-		const current = Policy.grantsOf([role.value], custom.value)
-		const demoted = yield* revoke(revocation.demoteMembership(orgId.value, userId.value, current))
+		const current = Policy.grantsOf([role.value], settled.value.permissions)
+		const demoted = yield* revoke(
+			revocation.demoteMembership(orgId.value, userId.value, current, settled.value.namespaces),
+		)
 		if (demoted.status !== 200) return demoted
 		if (home === "unknown") return yield* regionUnknown
 		return demoted

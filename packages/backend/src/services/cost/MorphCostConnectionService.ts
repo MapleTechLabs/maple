@@ -20,7 +20,7 @@ import {
 	String as Str,
 } from "effect"
 import { FetchHttpClient, HttpClient } from "effect/http"
-import { CostConnectionStore, type CostConnectionStoreError } from "./CostConnectionStore"
+import { CostConnectionStore, refused, toPersistenceError } from "./CostConnectionStore"
 import * as MorphUsage from "./providers/morph/morph-usage-api"
 import { addDays, utcToday } from "./sync-plan"
 
@@ -29,8 +29,6 @@ const VALIDATE_TIMEOUT = Duration.seconds(20)
 const FINGERPRINT_DAYS = 30
 /** Morph names no account, only its kind: a key's account is told apart by its usage. */
 const ACCOUNT_LABELS = { organization: "Organization", personal: "Personal account" } as const
-
-const refused = (message: string) => new CostConnectionValidationError({ message })
 
 const toKeyError = (
 	error: MorphUsage.MorphUsageError,
@@ -52,9 +50,6 @@ const fingerprint = (usage: MorphUsage.AccountUsage): string =>
 		Arr.map(usage.days, (day) => `${day.date}=${Math.round(day.spend * 1_000_000)}`),
 		",",
 	)
-
-const toPersistenceError = (error: CostConnectionStoreError) =>
-	new CostConnectionPersistenceError({ message: error.message })
 
 /** A Morph key: `sk-` and printable text, unbroken. Nothing else is ever sent as one. */
 const couldBeKey = (key: string): boolean =>

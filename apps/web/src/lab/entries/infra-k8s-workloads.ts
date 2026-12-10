@@ -2,16 +2,16 @@
 // @effect-diagnostics experimentalApiUsage:off
 import { Component } from "effect/ui"
 import { Array as Arr, Option } from "effect"
-import { defineNativePage } from "../../native/island"
-import { workloadsListPageSpec } from "../../native/pages/infra/workloads-list"
+import { defineNativePage } from "../../island"
+import { workloadsListPageSpec } from "../../pages/infra/workloads-list"
 import {
 	infraSurfacesOf,
 	workload,
 	WORKLOADS_STATES,
 	type WorkloadsAnswers,
-} from "../../native/pages/infra/workloads-list/fixture-data"
-import { workloadsIslandLayers } from "../../native/pages/infra/workloads-list/fixtures"
-import { WorkloadsListPageNoDeps } from "../../native/pages/infra/workloads-list/WorkloadsListPage"
+} from "../../pages/infra/workloads-list/fixture-data"
+import { workloadsIslandLayers } from "../../pages/infra/workloads-list/fixtures"
+import { WorkloadsListPageNoDeps } from "../../pages/infra/workloads-list/WorkloadsListPage"
 import { AppRoute } from "../../route"
 import { nativeShellLab } from "../native-shell-lab"
 import { LONG_SERVICE } from "../worst-case-fixture"

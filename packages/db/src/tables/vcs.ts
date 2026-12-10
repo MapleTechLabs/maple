@@ -6,8 +6,6 @@ import {
 	PrReviewId,
 	PrReviewMergeStepKind,
 	PrReviewMergeStepStatus,
-	PrReviewPostMerge,
-	PrReviewPostMergeStatus,
 	PrReviewReport,
 	PrReviewReplyCommand,
 	PrReviewReplyId,
@@ -16,8 +14,12 @@ import {
 	PrReviewSeverity,
 	PrReviewSkipReason,
 	PrReviewStatus,
+} from "@maple/domain/http/pr-review"
+import {
+	PrReviewPostMerge,
+	PrReviewPostMergeStatus,
 	PrReviewTelemetry,
-} from "@maple/domain/http"
+} from "@maple/domain/http/pr-review-telemetry"
 import {
 	GitCommitSha,
 	VcsAccountType,
@@ -151,6 +153,8 @@ export const VcsRepositories = PG.table("vcs_repositories", {
 	indexes: [
 		PG.uniqueIndex("vcs_repositories_org_repo_idx", ["orgId", "provider", "externalRepoId"]),
 		PG.index("vcs_repositories_org_idx", ["orgId"]),
+		// Source access checks look one repository up by its name, case-insensitively.
+		PG.index("vcs_repositories_org_full_name_idx", () => ["org_id", "lower(full_name)"]),
 		PG.index("vcs_repositories_installation_idx", ["installationId"]),
 	],
 	tenantColumn: "orgId",

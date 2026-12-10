@@ -1,10 +1,23 @@
 import { Context } from "effect"
-import type { TenantContext } from "@maple/domain/http"
+import { CurrentTenant, type TenantContext } from "@maple/domain/http"
 
 /** The tenant every MCP tool call runs under, provided per call by the executor. */
 export class CurrentMcpTenant extends Context.Service<CurrentMcpTenant, TenantContext>()(
 	"@maple/ai/mcp/CurrentMcpTenant",
 ) {}
+
+/** Project an MCP/chat `TenantContext` to the request `TenantSchema` expected by `provideRequestTenant`. */
+export const toRequestTenantSchema = (tenant: TenantContext): CurrentTenant.TenantSchema =>
+	new CurrentTenant.TenantSchema({
+		orgId: tenant.orgId,
+		userId: tenant.userId,
+		roles: tenant.roles,
+		permissions: tenant.permissions,
+		...(tenant.namespaces !== undefined ? { namespaces: tenant.namespaces } : undefined),
+		authMode: tenant.authMode,
+		...(tenant.scopes !== undefined ? { scopes: tenant.scopes } : undefined),
+		...(tenant.impersonation !== undefined ? { impersonation: tenant.impersonation } : undefined),
+	})
 
 /**
  * Adapter-local copy of the authenticated HTTP tenant.

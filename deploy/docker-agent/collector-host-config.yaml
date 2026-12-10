@@ -1,0 +1,196 @@
+# Maple Unified Docker + Host Agent config — collects BOTH container telemetry
+# (docker_stats + optional container logs) AND Linux host metrics (hostmetrics
+# via /hostfs read-only mount) in a single collector container.
+#
+# Mount the host root filesystem at /hostfs:ro in addition to the Docker socket,
+# and run with `--network host` (or `network_mode: host` in Compose) so the
+# network scraper reads host interface counters from the host network namespace:
+#   --network host
+#   -v /:/hostfs:ro
+#   -v /var/run/docker.sock:/var/run/docker.sock:ro
+#   -v /var/lib/docker/containers:/var/lib/docker/containers:ro
+#
+# Env contract: MAPLE_INGEST_KEY (required), MAPLE_ENDPOINT (self-hosted
+# override), MAPLE_ENVIRONMENT (deployment environment, default "production"),
+# MAPLE_OTLP_BIND (bind address for OTLP 4317/4318, default "127.0.0.1" so
+# `--network host` never exposes unauthenticated OTLP to external interfaces).
+
+extensions:
+  health_check:
+    endpoint: 127.0.0.1:13133
+  file_storage:
+    directory: /var/lib/otelcol
+    create_directory: true
+
+receivers:
+  otlp:
+    protocols:
+      grpc:
+        endpoint: ${env:MAPLE_OTLP_BIND:-127.0.0.1}:4317
+      http:
+        endpoint: ${env:MAPLE_OTLP_BIND:-127.0.0.1}:4318
+
+  hostmetrics:
+    collection_interval: 30s
+    root_path: /hostfs
+    scrapers:
+      cpu:
+        metrics:
+          system.cpu.utilization:
+            enabled: true
+      load: {}
+      memory:
+        metrics:
+          system.memory.utilization:
+            enabled: true
+      paging: {}
+      disk:
+        exclude:
+          devices:
+            - "^loop\\d+$"
+            - "^ram\\d+$"
+            - "^dm-\\d+$"
+          match_type: regexp
+      filesystem:
+        metrics:
+          system.filesystem.utilization:
+            enabled: true
+        exclude_fs_types:
+          fs_types:
+            - tmpfs
+            - devtmpfs
+            - squashfs
+            - overlay
+            - proc
+            - sysfs
+            - cgroup
+            - cgroup2
+            - nsfs
+          match_type: strict
+        exclude_mount_points:
+          mount_points:
+            - "/proc.*"
+            - "/sys.*"
+            - "/dev.*"
+            - "/run.*"
+            - "/var/lib/docker/.*"
+            - "/var/lib/containerd/.*"
+            - "/snap/.*"
+          match_type: regexp
+      network:
+        exclude:
+          interfaces:
+            - "^lo$"
+            - "^veth.*"
+            - "^docker.*"
+            - "^br-.*"
+          match_type: regexp
+      processes: {}
+
+  docker_stats:
+    endpoint: unix:///var/run/docker.sock
+    collection_interval: 30s
+    container_labels_to_metric_labels:
+      com.docker.compose.project: compose.project
+      com.docker.compose.service: compose.service
+    metrics:
+      container.uptime:
+        enabled: true
+      container.restarts:
+        enabled: true
+      container.cpu.limit:
+        enabled: true
+      container.pids.count:
+        enabled: true
+
+  filelog/docker:
+    include:
+      - /var/lib/docker/containers/*/*-json.log
+    start_at: end
+    storage: file_storage
+    include_file_path: true
+    operators:
+      - type: json_parser
+        timestamp:
+          parse_from: attributes.time
+          layout: "%Y-%m-%dT%H:%M:%S.%LZ"
+      - type: regex_parser
+        parse_from: attributes["log.file.path"]
+        regex: "/containers/(?P<container_id>[0-9a-f]{64})/"
+      - type: move
+        from: attributes.container_id
+        to: resource["container.id"]
+      - type: move
+        from: attributes.log
+        to: body
+      - type: remove
+        field: attributes.time
+
+processors:
+  memory_limiter:
+    check_interval: 1s
+    limit_mib: 512
+    spike_limit_mib: 128
+
+  # `docker` runs before cloud detectors and `system` so host.name keeps the
+  # Docker host's daemon identity (matching docker-config.yaml) while still
+  # enriching cloud.provider / cloud.region / host.id from cloud metadata.
+  resourcedetection:
+    detectors: [env, docker, ec2, gcp, azure, system]
+    timeout: 5s
+    override: false
+
+  resource/env:
+    attributes:
+      - key: deployment.environment.name
+        value: ${env:MAPLE_ENVIRONMENT:-production}
+        action: insert
+      - key: deployment.environment
+        value: ${env:MAPLE_ENVIRONMENT:-production}
+        action: insert
+
+  transform/compose:
+    error_mode: ignore
+    metric_statements:
+      - context: datapoint
+        statements:
+          - set(resource.attributes["compose.project"], attributes["compose.project"]) where attributes["compose.project"] != nil
+          - set(resource.attributes["compose.service"], attributes["compose.service"]) where attributes["compose.service"] != nil
+          - delete_key(attributes, "compose.project")
+          - delete_key(attributes, "compose.service")
+
+  batch:
+    send_batch_size: 2000
+    timeout: 10s
+
+exporters:
+  otlphttp/maple:
+    endpoint: ${env:MAPLE_ENDPOINT:-https://ingest.maple.dev}
+    compression: gzip
+    headers:
+      x-maple-ingest-key: ${env:MAPLE_INGEST_KEY}
+    retry_on_failure:
+      enabled: true
+      initial_interval: 1s
+      max_interval: 30s
+      max_elapsed_time: 300s
+    sending_queue:
+      enabled: true
+      num_consumers: 4
+      queue_size: 5000
+
+service:
+  extensions: [health_check, file_storage]
+  pipelines:
+    metrics:
+      receivers: [otlp, hostmetrics, docker_stats]
+      processors: [memory_limiter, resourcedetection, resource/env, transform/compose, batch]
+      exporters: [otlphttp/maple]
+    traces:
+      receivers: [otlp]
+      processors: [memory_limiter, resourcedetection, resource/env, batch]
+      exporters: [otlphttp/maple]
+    logs:
+      receivers: [otlp, filelog/docker]
+      processors: [memory_limiter, resourcedetection, resource/env, batch]
+      exporters: [otlphttp/maple]

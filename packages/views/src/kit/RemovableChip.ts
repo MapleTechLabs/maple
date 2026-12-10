@@ -2,7 +2,7 @@
 // @effect-diagnostics experimentalApiUsage:off
 import type { View } from "effect/ui"
 import type { Html } from "effect/ui/html"
-import { typographyClass } from "../ui/typography.helpers"
+import { typographyClass } from "./typography.helpers"
 import { Button } from "./Button"
 import { Icon } from "./Icon"
 import { HStack } from "./Stack"

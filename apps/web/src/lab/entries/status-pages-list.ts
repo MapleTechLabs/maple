@@ -1,11 +1,11 @@
 // Effect UI is a public preview: every API is experimental by design here.
 // @effect-diagnostics experimentalApiUsage:off
 import { Array as Arr, Option } from "effect"
-import { defineNativePage } from "../../native/island"
-import { statusPagesListSpec } from "../../native/pages/status-pages/list"
-import { listIslandFixturePage, pagesOf, seedOf } from "../../native/pages/status-pages/list/fixtures"
-import { ENGINEER, type ListCase, LIST_STATES } from "../../native/pages/status-pages/list-states"
-import { pageId } from "../../page/status-pages/shared/test-pages"
+import { defineNativePage } from "../../island"
+import { statusPagesListSpec } from "../../pages/status-pages/list"
+import { listIslandFixturePage, pagesOf, seedOf } from "../../pages/status-pages/list/fixtures"
+import { ENGINEER, type ListCase, LIST_STATES } from "../../pages/status-pages/list-states"
+import { pageId } from "../../pages/status-pages/model/shared/test-pages"
 import { AppRoute } from "../../route"
 import { nativeShellLab } from "../native-shell-lab"
 import { LAB_PAGES } from "../status-pages-fixture"

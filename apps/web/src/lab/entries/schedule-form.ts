@@ -3,19 +3,19 @@
 import * as Policy from "@maple/domain/policy"
 import { toLoadFailure } from "@maple/views/data/load-failure"
 import { Array as Arr, Effect } from "effect"
-import { defineNativePage } from "../../native/island"
-import { scheduleFormPageSpec } from "../../native/pages/alerts/schedule-form"
-import type { ScheduleFormModel } from "../../native/pages/alerts/schedule-form/def"
+import { defineNativePage } from "../../island"
+import { scheduleFormPageSpec } from "../../pages/alerts/schedule-form"
+import type { ScheduleFormModel } from "../../pages/alerts/schedule-form/def"
 import {
 	addParticipant,
 	addRestriction,
 	editLayer,
 	editRestriction,
-} from "../../native/pages/alerts/schedule-form/edit"
+} from "../../pages/alerts/schedule-form/edit"
 import {
 	type ScheduleFormAnswers,
 	scheduleFormIslandFixturePage,
-} from "../../native/pages/alerts/schedule-form/fixtures"
+} from "../../pages/alerts/schedule-form/fixtures"
 import {
 	checkoutOverrides,
 	checkoutSchedule,
@@ -23,8 +23,8 @@ import {
 	ONCALL_NOW,
 	oncallMembers,
 	schedulePublicId,
-} from "../../page/alerts/shared/oncall-test-fixtures"
-import { emptyForm, type Form, formFromSchedule } from "../../page/alerts/shared/schedule-draft"
+} from "../../pages/alerts/model/shared/oncall-test-fixtures"
+import { emptyForm, type Form, formFromSchedule } from "../../pages/alerts/model/shared/schedule-draft"
 import { AppRoute } from "../../route"
 import type { LabData } from "../lab-state"
 import { nativeShellLab } from "../native-shell-lab"

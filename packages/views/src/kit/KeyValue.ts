@@ -3,8 +3,8 @@
 import type { View } from "effect/ui"
 import type { Html } from "effect/ui/html"
 import { cn } from "@maple/ui/lib/utils"
-import type { CopyStatus } from "../ui/copy-button.helpers"
-import { KEY_VALUE_LIST_LAYOUT_STYLES, type KeyValueLayout } from "../ui/key-value.helpers"
+import type { CopyStatus } from "./copy-button.helpers"
+import { KEY_VALUE_LIST_LAYOUT_STYLES, type KeyValueLayout } from "./key-value.helpers"
 import {
 	keyValueCopyButtonStyles,
 	keyValueGridStyles,
@@ -21,13 +21,13 @@ import {
 	keyValueValueStyles,
 	keyValueValueTruncateStyles,
 	keyValueValueWrapStyles,
-} from "../ui/key-value.styles"
+} from "./key-value.styles"
 import { CopyButtonView } from "./CopyButton"
 
 // A list of label and value pairs in one of four layouts (Effect UI), as `../ui/key-value`.
 // The copy status lives in the caller's Model.
 
-export type { KeyValueLayout } from "../ui/key-value.helpers"
+export type { KeyValueLayout } from "./key-value.helpers"
 
 export type KeyValueListOptions = Readonly<{
 	layout?: KeyValueLayout | undefined

@@ -1,3 +1,4 @@
+import { createChartScene, type SceneNode } from "@tanstack/charts"
 import { Array as Arr, Option, String as Str } from "effect"
 import { describe, expect, test } from "vitest"
 import { buildSpendCumulative } from "./spend"
@@ -74,5 +75,63 @@ describe("spend chart tooltip", () => {
 			"$20.00",
 		])
 		expect(tooltip?.total).toBe("$30.00")
+	})
+})
+
+const flatten = (nodes: ReadonlyArray<SceneNode>): ReadonlyArray<SceneNode> =>
+	Arr.flatMap(nodes, (node) => (node.kind === "group" ? flatten(node.children) : [node]))
+
+describe("spend chart stacked band geometry", () => {
+	test("draws fill-only stacked areas with separate top-edge lines at cumulative bounds", () => {
+		const { tooltip: _tooltip, ...definition } = built.definition
+		const scene = "marks" in definition ? createChartScene(definition, { width: 600, height: 200 }) : null
+		expect(scene).not.toBeNull()
+		if (scene === null) return
+		const nodes = flatten(scene.nodes)
+		const areas = Arr.filter(nodes, (node) => node.kind === "area")
+		const polylines = Arr.filter(nodes, (node) => node.kind === "polyline")
+		expect(areas.length).toBe(2)
+		expect(
+			Arr.every(areas, (node) => node.style?.stroke === "none" || node.style?.stroke === undefined),
+		).toBe(true)
+
+		// Each band's closed polygon ring holds [top0, top1, bottom1, bottom0].
+		const baseArea = Arr.findFirst(areas, (node) => node.style?.fill === "#555")
+		const logsArea = Arr.findFirst(areas, (node) => node.style?.fill === "#0af")
+		const baseEdge = Arr.findFirst(polylines, (node) => node.style?.stroke === "#555")
+		const logsEdge = Arr.findFirst(polylines, (node) => node.style?.stroke === "#0af")
+		expect(Option.isSome(baseArea)).toBe(true)
+		expect(Option.isSome(logsArea)).toBe(true)
+		expect(Option.isSome(baseEdge)).toBe(true)
+		expect(Option.isSome(logsEdge)).toBe(true)
+		if (
+			Option.isNone(baseArea) ||
+			Option.isNone(logsArea) ||
+			Option.isNone(baseEdge) ||
+			Option.isNone(logsEdge)
+		)
+			return
+
+		expect(baseEdge.value.points.length).toBe(2)
+		expect(logsEdge.value.points.length).toBe(2)
+
+		// Day 1: `base` spans 0->10 and `logs` spans 10->30 on a 0..100 y-axis.
+		const day1X = baseEdge.value.points[1]?.[0]
+		expect(day1X).toBeDefined()
+		const yBoundsAt = (points: ReadonlyArray<readonly [number, number]>, x: number) => {
+			const ys = Arr.flatMap(points, ([px, py]) => (Math.abs(px - x) < 1e-3 ? [py] : []))
+			return { top: Math.min(...ys), bottom: Math.max(...ys) }
+		}
+		if (day1X === undefined) return
+		const baseDay1 = yBoundsAt(baseArea.value.points, day1X)
+		const logsDay1 = yBoundsAt(logsArea.value.points, day1X)
+		expect(baseDay1.bottom).toBeGreaterThan(baseDay1.top)
+		expect(logsDay1.bottom).toBeCloseTo(baseDay1.top, 3)
+		expect(logsDay1.top).toBeLessThan(logsDay1.bottom)
+		// `logs` (10->30, span 20) is twice as tall as `base` (0->10, span 10).
+		expect((logsDay1.bottom - logsDay1.top) / (baseDay1.bottom - baseDay1.top)).toBeCloseTo(2, 3)
+		// Each band's separate top-edge line sits on its area's upper boundary.
+		expect(baseEdge.value.points[1]?.[1]).toBeCloseTo(baseDay1.top, 3)
+		expect(logsEdge.value.points[1]?.[1]).toBeCloseTo(logsDay1.top, 3)
 	})
 })

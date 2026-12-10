@@ -1,5 +1,5 @@
 import { Clock, Effect, Option, Schema, Array as Arr, Record as Rec } from "effect"
-import { formatWarehouseDateTime, CH } from "@maple/query-engine"
+import { CHNumber, formatWarehouseDateTime, type SpanEvent } from "@maple/query-client"
 import {
 	MAX_TRACES_LIST_OFFSET,
 	QueryEngineExecuteRequest,
@@ -17,7 +17,6 @@ import {
 	SpanName,
 	TraceSpanEventsRequest,
 } from "@maple/domain/http"
-import type { SpanEvent } from "@maple/query-engine"
 import type { SpanEventsBySpanId } from "@maple/ui/lib/span-event-markers"
 import { MapleInternalHttp } from "./warehouse-services"
 import { computeTraceTimeWindow } from "../lib/trace-time-window"
@@ -41,6 +40,7 @@ import {
 	transformSpan,
 	type SpanHierarchyRow,
 } from "@maple/ui/lib/span-tree"
+import { default24hTimeRange as defaultTimeRange } from "./timeseries-utils"
 
 const toTraceId = Schema.decodeSync(TraceId)
 
@@ -259,7 +259,7 @@ const PROJECTED_ATTR_KEYS = [
 
 const StringRecord = Schema.Record(Schema.String, Schema.String)
 /** The engine ships a boolean; a raw `UInt8` flag still reads as one. */
-const HasError = Schema.Union([Schema.Boolean, CH.CHNumber])
+const HasError = Schema.Union([Schema.Boolean, CHNumber])
 
 /** A per-span row of the traces list, as the query engine ships it. */
 const SpanListRow = Schema.Struct({
@@ -269,7 +269,7 @@ const SpanListRow = Schema.Struct({
 	parentSpanId: Schema.optionalKey(Schema.String),
 	serviceName: Schema.String,
 	spanName: Schema.String,
-	durationMs: CH.CHNumber,
+	durationMs: CHNumber,
 	statusCode: Schema.String,
 	spanKind: Schema.String,
 	hasError: HasError,
@@ -282,8 +282,8 @@ const TraceListRow = Schema.Struct({
 	traceId: Schema.String,
 	startTime: Schema.String,
 	endTime: Schema.String,
-	durationMs: CH.CHNumber,
-	spanCount: CH.CHNumber,
+	durationMs: CHNumber,
+	spanCount: CHNumber,
 	services: Schema.Array(Schema.String),
 	rootSpanName: Schema.String,
 	rootSpanKind: Schema.String,
@@ -914,13 +914,6 @@ export type GetSpanAttributeKeysInput = typeof GetSpanAttributeKeysInputSchema.T
 
 export function getSpanAttributeKeys({ data }: { data: GetSpanAttributeKeysInput }) {
 	return getSpanAttributeKeysEffect({ data })
-}
-
-const defaultTimeRange = (nowMillis: number) => {
-	return {
-		startTime: formatWarehouseDateTime(nowMillis - 24 * 60 * 60 * 1000),
-		endTime: formatWarehouseDateTime(nowMillis),
-	}
 }
 
 const getSpanAttributeKeysEffect = Effect.fn("QueryEngine.getSpanAttributeKeys")(function* ({

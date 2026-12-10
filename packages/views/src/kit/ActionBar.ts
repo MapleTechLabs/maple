@@ -3,7 +3,12 @@
 import type { View } from "effect/ui"
 import type { Html } from "effect/ui/html"
 import { cn } from "@maple/ui/lib/utils"
-import { ACTION_BAR_CARD, ACTION_BAR_PILL } from "../ui/action-bar.helpers"
+import {
+	ACTION_BAR_CARD,
+	ACTION_BAR_CARD_STATIC,
+	ACTION_BAR_PILL,
+	ACTION_BAR_PILL_STATIC,
+} from "./action-bar.helpers"
 import { Separator } from "./Display"
 import { HStack, VStack } from "./Stack"
 
@@ -21,6 +26,8 @@ export type ActionBarOptions<M> = Readonly<{
 	/** A full-width line above the row, such as a save failure. Card only. */
 	notice?: ReadonlyArray<View.Content<M>> | undefined
 	shape?: "card" | "pill" | undefined
+	/** Set false when rendered inline (such as a gallery) instead of pinned to a scroll area. */
+	isSticky?: boolean | undefined
 	as?: "section" | "footer" | undefined
 	/** Layout only: margins and the sticky offset. */
 	className?: string | undefined
@@ -52,10 +59,18 @@ const PillRow = <M>(h: Html.H<M>, options: ActionBarOptions<M>) =>
 
 export const ActionBar = <M>(h: Html.H<M>, options: ActionBarOptions<M>) => {
 	const isPill = options.shape === "pill"
+	const isSticky = options.isSticky ?? true
 	const row = isPill ? PillRow(h, options) : CardRow(h, options)
+	const barStyles = isPill
+		? isSticky
+			? ACTION_BAR_PILL
+			: ACTION_BAR_PILL_STATIC
+		: isSticky
+			? ACTION_BAR_CARD
+			: ACTION_BAR_CARD_STATIC
 	return VStack(h, {
 		as: options.as ?? "section",
-		className: cn(isPill ? ACTION_BAR_PILL : ACTION_BAR_CARD, options.className),
+		className: cn(barStyles, options.className),
 	})
 		.attr("aria-label", options.label)
 		.children(

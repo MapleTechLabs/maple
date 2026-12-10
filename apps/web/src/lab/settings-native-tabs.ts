@@ -3,8 +3,8 @@
 import * as Policy from "@maple/domain/policy"
 import { toLoadFailure } from "@maple/views/data/load-failure"
 import { Effect } from "effect"
-import { defineNativePage } from "../native/island"
-import { settingsPageSpec } from "../native/pages/settings/page"
+import { defineNativePage } from "../island"
+import { settingsPageSpec } from "../pages/settings/page"
 import {
 	type BillingAnswers,
 	type SettingsAnswers,
@@ -12,15 +12,16 @@ import {
 	SETTINGS_NOW,
 	sessionOf,
 	settingsIslandFixturePage,
-} from "../native/pages/settings/page/fixtures"
-import type { SettingsTab } from "../native/pages/settings/page/nav"
-import * as audit from "../native/pages/settings/audit-log/fixture-audit"
-import * as automation from "../native/pages/settings/automation/fixture-automation"
-import * as billing from "../native/pages/settings/billing/fixture-billing"
-import * as ingestion from "../native/pages/settings/ingestion/fixture-ingestion"
-import { retentionPolicy, retentionSources } from "../native/pages/settings/retention/fixture-retention"
-import * as sso from "../native/pages/settings/sso/fixture-sso"
-import type { AuditPage } from "../native/queries/settings-audit"
+} from "../pages/settings/page/fixtures"
+import type { SettingsTab } from "../pages/settings/page/nav"
+import * as audit from "../pages/settings/audit-log/fixture-audit"
+import * as automation from "../pages/settings/automation/fixture-automation"
+import * as billing from "../pages/settings/billing/fixture-billing"
+import * as dataPlatform from "../pages/settings/data-platform/fixture-data-platform"
+import * as ingestion from "../pages/settings/ingestion/fixture-ingestion"
+import { retentionPolicy, retentionSources } from "../pages/settings/retention/fixture-retention"
+import * as sso from "../pages/settings/sso/fixture-sso"
+import type { AuditPage } from "../queries/settings-audit"
 import { AppRoute } from "../route"
 import { nativeShellLab } from "./native-shell-lab"
 
@@ -91,6 +92,15 @@ const INGESTION: SettingsAnswers = {
 	ingestRuleSuggestions: Effect.succeed(ingestion.ingestRuleSuggestions()),
 }
 
+const DATA_PLATFORM: SettingsAnswers = {
+	customer: Effect.succeed(dataPlatform.byocCustomer()),
+	clickHouseSettings: Effect.succeed(dataPlatform.clickHouseSettings()),
+	clickHouseDiff: Effect.succeed(dataPlatform.schemaDiff()),
+	clickHouseApplyStatus: Effect.succeed(dataPlatform.applyStatus()),
+	clickHouseCollectorConfig: Effect.succeed(dataPlatform.collectorConfig()),
+	warehouseTotals: Effect.succeed(dataPlatform.usageTotals()),
+}
+
 const STATES = {
 	"audit-log": [as(ADMIN, AUDIT), {}],
 	"audit-log-expanded": [as(ADMIN, AUDIT), { auditLog: { expanded: [audit.AUDIT_ENTRIES[0]?.id ?? ""] } }],
@@ -148,6 +158,14 @@ const STATES = {
 	"ingestion-member": [as(MEMBER, INGESTION), {}],
 	"ingestion-rules-empty": [as(ADMIN, { ...INGESTION, ingestRules: Effect.succeed([]) }), {}],
 	"ingestion-loading": [as(ADMIN, {}), {}],
+	"data-platform": [as(ADMIN, DATA_PLATFORM), {}],
+	"data-platform-empty": [
+		as(ADMIN, {
+			...DATA_PLATFORM,
+			clickHouseSettings: Effect.succeed(dataPlatform.clickHouseSettings({ configured: false })),
+		}),
+		{},
+	],
 } as const satisfies Record<string, State>
 
 type Item = keyof typeof STATES

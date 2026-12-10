@@ -2,7 +2,7 @@
 // @effect-diagnostics experimentalApiUsage:off
 import * as Policy from "@maple/domain/policy"
 import { DashboardDocument, RawSqlDisplayType } from "@maple/domain/http"
-import { parseWarehouseDateTime, promqlRowsForDisplay } from "@maple/query-engine"
+import { parseWarehouseDateTime, promqlRowsForDisplay } from "@maple/query-client"
 import { Component } from "effect/ui"
 import {
 	Array as Arr,
@@ -15,31 +15,31 @@ import {
 	Stream,
 	String as Str,
 } from "effect"
-import { appRequestsLayer } from "../native/app-requests"
-import { seededFrom } from "../native/pages/dashboards/widget/data"
-import { ENTRY_MODEL, type WidgetEditorModel } from "../native/pages/dashboards/widget/def"
+import { appRequestsLayer } from "../app-requests"
+import { seededFrom } from "../pages/dashboards/widget/data"
+import { ENTRY_MODEL, type WidgetEditorModel } from "../pages/dashboards/widget/def"
 import {
 	FetchPromqlDiscovery,
 	GenerateEditorId,
 	GenerateListQueryId,
 	SaveDashboardWidget,
 	WidgetEditorMessage,
-} from "../native/pages/dashboards/widget/messages"
-import { type PromqlState, promqlContextOf } from "../native/pages/dashboards/widget/promql"
-import { promqlParseError } from "../native/pages/dashboards/widget/promql-complete"
-import { discoveryKey, discoveryRequestsFor } from "../native/pages/dashboards/widget/promql-suggest"
-import { seededWidgetEditorPage } from "../native/pages/dashboards/widget/WidgetEditorPage"
-import { LoadChartRuntime, ReadThemeColors } from "../native/queries/chart-env"
+} from "../pages/dashboards/widget/messages"
+import { type PromqlState, promqlContextOf } from "../pages/dashboards/widget/promql"
+import { promqlParseError } from "../pages/dashboards/widget/promql-complete"
+import { discoveryKey, discoveryRequestsFor } from "../pages/dashboards/widget/promql-suggest"
+import { seededWidgetEditorPage } from "../pages/dashboards/widget/WidgetEditorPage"
+import { LoadChartRuntime, ReadThemeColors } from "../queries/chart-env"
 import {
 	LiveWidgetBoard,
 	ReadWidgetMetricKeys,
 	ReadWidgetPreview,
 	ReadWidgetSuggestions,
 	ReadWidgetVariableOptions,
-} from "../native/queries/dashboard-widget"
-import { ListMetricOptions, ReadAutocompleteLookups } from "../native/queries/rule-editor"
-import { ReadSessionGrants } from "../native/queries/session-grants"
-import { ReadWhereKeyValues } from "../native/queries/where-values"
+} from "../queries/dashboard-widget"
+import { ListMetricOptions, ReadAutocompleteLookups } from "../queries/rule-editor"
+import { ReadSessionGrants } from "../queries/session-grants"
+import { ReadWhereKeyValues } from "../queries/where-values"
 import { promqlLabDiscovery, promqlLabResult } from "./promql-widget-fixture"
 
 // The widget editor (Effect UI) over a PromQL line chart. Its preview and the autocomplete's reads are

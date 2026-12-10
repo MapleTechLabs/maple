@@ -2,7 +2,11 @@
 // whether a breakdown can finish inside its time limit, before running it.
 
 import type { AttributeFilter } from "@maple/domain/query-engine"
-import { MAX_RAW_BREAKDOWN_SPANS, MIN_SPAN_ESTIMATE_RANGE_SECONDS, formatRangeSeconds } from "../limits"
+import {
+	MAX_RAW_BREAKDOWN_SPANS,
+	MIN_SPAN_ESTIMATE_RANGE_SECONDS,
+	formatRangeSeconds,
+} from "@maple/query-client"
 import { inclusionValues, soleValue } from "../ch/queries/query-helpers"
 import { Array as Arr, String as Str } from "effect"
 

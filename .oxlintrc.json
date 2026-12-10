@@ -80,9 +80,9 @@
 		"require-yield": "off"
 	},
 	"overrides": [
-		// Effect AI toolkits live only in apps/ai; elsewhere `toLayer` is Effect UI's Query and Command services.
+		// Effect AI toolkits live in apps/ai, apps/security-audit, and packages/ai-platform; elsewhere `toLayer` is Effect UI's Query and Command services.
 		{
-			"files": ["apps/ai/**"],
+			"files": ["apps/ai/**", "apps/security-audit/**", "packages/ai-platform/**"],
 			"rules": { "maple/no-raw-tool-layer": "error" }
 		},
 		// The dashboard's design rules (docs/design-rules.md), on the apps and their kit.
@@ -117,10 +117,18 @@
 				"maple/no-raw-color": "error",
 				"maple/no-arbitrary-text-size": "error",
 				"maple/no-arbitrary-spacing": "error",
-				"maple/no-faded-text": "error"
+				"maple/no-faded-text": "error",
+				"maple/dropdown-scroll-padding": "error",
+				"maple/focus-visible": "error",
+				"maple/hit-slop": "error",
+				"maple/input-font-size": "error",
+				"maple/max-animation-duration": "error",
+				"maple/max-blur": "error",
+				"maple/origin-aware-scale": "error",
+				"maple/prefer-dvh": "error"
 			}
 		},
-		// Build from the kit (docs/design-rules.md): pages compose packages/views/src/ui and each app's page/kit.
+		// Build from the kit (docs/design-rules.md): pages compose packages/views/src/kit and each app's src/kit.
 		// Existing sites are ratcheted per file by scripts/oxlint-plugins/ui-kit-baseline.json.
 		{
 			"files": ["apps/web/src/**", "apps/local-ui/src/**", "packages/views/src/**"],
@@ -147,23 +155,25 @@
 		// The kit draws the controls, so it alone gives a control its `accent` hover; its style
 		// modules carry the raw surfaces (a sheet's popup) the wrappers compose.
 		{
-			"files": ["packages/ui/src/**", "packages/views/src/ui/*.styles.ts"],
+			"files": ["packages/ui/src/**", "packages/views/src/kit/**/*.styles.ts"],
 			"rules": { "maple/surface-washes": ["error", { "allowControlHover": true }] }
 		},
 		{
-			"files": ["packages/views/src/ui/*.styles.ts"],
+			"files": ["packages/views/src/kit/**/*.styles.ts"],
 			"rules": { "maple/popup-radius": "off" }
+		},
+		// Base UI moves DOM focus to hovered menu items when `isHighlighted` is unset, so `focus:` marks them.
+		{
+			"files": ["packages/views/src/kit/dropdown-menu.styles.ts"],
+			"rules": { "maple/focus-visible": "off" }
 		},
 		// The kit itself, the lab that showcases it, and tests render raw elements.
 		{
 			"files": [
-				"packages/views/src/ui/**",
 				"packages/views/src/kit/**",
-				"packages/views/src/parity/**",
-				"apps/web/src/page/kit/**",
-				"apps/web/src/native/kit/**",
-				"apps/local-ui/src/page/kit/**",
-				"apps/local-ui/src/native/kit/**",
+				"packages/views/src/testing/**",
+				"apps/web/src/kit/**",
+				"apps/local-ui/src/kit/**",
 				"apps/web/src/lab/**",
 				"**/*.test.ts"
 			],
@@ -179,10 +189,17 @@
 				"maple/no-handrolled-kit-look": "off"
 			}
 		},
-		// Test fixtures assert on rendered colour values.
+		// Test fixtures assert on rendered colour values, parity HTML strings, and kit primitives directly.
 		{
 			"files": ["**/*.test.ts"],
-			"rules": { "maple/no-raw-color": "off", "maple/ui-copy": "off", "maple/empty-copy": "off" }
+			"rules": {
+				"maple/no-raw-color": "off",
+				"maple/ui-copy": "off",
+				"maple/empty-copy": "off",
+				"maple/input-font-size": "off",
+				"maple/single-tooltip-delay": "off",
+				"maple/one-save-bar": "off"
+			}
 		},
 		// Lab fixtures hold sample telemetry (log bodies, error messages), not UI copy.
 		{
@@ -217,9 +234,9 @@
 				"apps/landing/src/lib/pricing-offer.ts",
 				"apps/web/src/og/chart-image.ts",
 				"apps/web/src/og/share-preview.ts",
-				"apps/web/src/native/model/alerts/shared/sql-format.ts",
-				"apps/web/src/native/model/analytics/labels.ts",
-				"apps/web/src/native/pages/settings/billing/countries.ts",
+				"apps/web/src/pages/alerts/model/shared/sql-format.ts",
+				"apps/web/src/pages/analytics/model/labels.ts",
+				"apps/web/src/pages/settings/billing/countries.ts",
 				"apps/web/src/platform/auth-headers.ts",
 				"apps/web/src/platform/clerk-cookie-guard.ts",
 				"apps/web/src/platform/retry-policy.ts",
@@ -272,20 +289,18 @@
 		// implementation of `parseWarehouseDateTime` itself is the one permanent entry.
 		{
 			"files": [
-				"apps/web/src/page/infra-integrations/gcp/list-model.ts",
-				"apps/web/src/native/model/infra-integrations/gcp/list-model.ts",
-				"apps/web/src/native/model/infra-integrations/gcp/connector-state.ts",
-				"apps/web/src/native/model/infra-integrations/gcp/usage.ts",
-				"apps/web/src/native/model/infra-integrations/planetscale/setup-steps.ts",
-				"apps/web/src/native/pages/settings/audit-log/audit-log-filters.ts",
-				"apps/web/src/native/pages/settings/keys/keys-table.ts",
+				"apps/web/src/pages/infra-integrations/model/gcp/list-model.ts",
+				"apps/web/src/pages/infra-integrations/model/gcp/connector-state.ts",
+				"apps/web/src/pages/infra-integrations/model/gcp/usage.ts",
+				"apps/web/src/pages/infra-integrations/model/planetscale/setup-steps.ts",
+				"apps/web/src/pages/settings/audit-log/audit-log-filters.ts",
+				"apps/web/src/pages/settings/keys/keys-table.ts",
 				"apps/web/src/lab/alerts-fixture.ts",
 				"apps/web/src/lab/cloudflare-fixture.ts",
 				"apps/web/src/lab/gcp-infra-fixture.ts",
 				"apps/web/src/lab/gcp-workload-fixture.ts",
-				"apps/web/src/native/pages/settings/billing/spend.ts",
-				"apps/web/src/page/errors/kit/error-signal.ts",
-				"apps/web/src/native/model/errors/kit/error-signal.ts",
+				"apps/web/src/pages/settings/billing/spend.ts",
+				"apps/web/src/pages/errors/model/kit/error-signal.ts",
 				"apps/cli/src/core/remote-ops.ts",
 				"apps/cli/src/core/update.ts",
 				"apps/cli/src/lib/output.ts",
@@ -305,6 +320,7 @@
 				"packages/ui/src/lib/replay-format.ts",
 				"packages/web-data/**",
 				"packages/db/scripts/**",
+				"packages/query-client/src/datetime.ts",
 				"packages/query-engine/src/datetime.ts",
 				"scripts/**",
 				"examples/**"
@@ -461,7 +477,7 @@
 		// `any` burndown: drop each file as its casts get real types.
 		{
 			"files": [
-				"apps/ai/src/security-audit/workflow.run.test.ts",
+				"apps/security-audit/src/security-audit/workflow.run.test.ts",
 				"apps/api/scripts/bench-startup-cpu.ts",
 				"apps/api/src/workflows/ClickHouseSchemaApplyWorkflow.run.test.ts",
 				"packages/backend/src/platform/durable-step.test.ts",
@@ -641,6 +657,35 @@
 				]
 			}
 		},
+		// Frontend packages must import CH/Observability from their dedicated subpaths rather than the
+		// root `@maple/query-engine` barrel so bundlers do not drag unrelated query builders and
+		// observability helpers into browser chunks. Later overrides repeat this entry.
+		{
+			"files": [
+				"apps/web/**/*.{ts,tsx}",
+				"packages/views/**/*.{ts,tsx}",
+				"packages/web-data/**/*.{ts,tsx}",
+				"apps/local-ui/**/*.{ts,tsx}"
+			],
+			"rules": {
+				"no-restricted-imports": [
+					"error",
+					{
+						"paths": [
+							{
+								"name": "zod",
+								"message": "Use Effect Schema."
+							},
+							{
+								"name": "@maple/query-engine",
+								"importNames": ["CH", "Observability"],
+								"message": "Import CH from @maple/query-engine/ch and Observability from @maple/query-engine/observability instead of the root @maple/query-engine barrel."
+							}
+						]
+					}
+				]
+			}
+		},
 		// Code views highlight through lib/highlight, whose output falls back to plain text past the
 		// display cap; a span per token of a megabyte log body froze the log sheet.
 		{
@@ -651,6 +696,15 @@
 					"error",
 					{
 						"paths": [
+							{
+								"name": "zod",
+								"message": "Use Effect Schema."
+							},
+							{
+								"name": "@maple/query-engine",
+								"importNames": ["CH", "Observability"],
+								"message": "Import CH from @maple/query-engine/ch and Observability from @maple/query-engine/observability instead of the root @maple/query-engine barrel."
+							},
 							{
 								"name": "@pierre/highlights",
 								"message": "Use highlightCode from lib/highlight (or cappedCode from ui/logs/log-message): they bound what a view renders."
@@ -736,25 +790,34 @@
 			}
 		},
 		// Every dashboard sign-out also clears the saved query answers (`signOutClearingSaved`).
-		// Overrides replace rule options, so this repeats the `@pierre/highlights` ban above.
+		// Overrides replace rule options, so this repeats the `@pierre/highlights` and `@maple/query-engine` bans above.
 		{
 			"files": ["apps/web/src/**/*.ts"],
-			"excludeFiles": ["apps/web/src/native/queries/persistence.ts", "**/*.test.ts"],
+			"excludeFiles": ["apps/web/src/queries/persistence.ts", "**/*.test.ts"],
 			"rules": {
 				"no-restricted-imports": [
 					"error",
 					{
 						"paths": [
 							{
+								"name": "zod",
+								"message": "Use Effect Schema."
+							},
+							{
+								"name": "@maple/query-engine",
+								"importNames": ["CH", "Observability"],
+								"message": "Import CH from @maple/query-engine/ch and Observability from @maple/query-engine/observability instead of the root @maple/query-engine barrel."
+							},
+							{
 								"name": "@pierre/highlights",
-								"message": "Use highlightCode from lib/highlight (or cappedCode from ui/logs/log-message): they bound what a view renders."
+								"message": "Use highlightCode from lib/highlight (or cappedCode from kit/logs/log-message.helpers): they bound what a view renders."
 							}
 						],
 						"patterns": [
 							{
 								"regex": "platform/clerk$",
 								"importNames": ["signOutOfClerk"],
-								"message": "Sign out with signOutClearingSaved (native/queries/persistence): it clears the saved query answers first."
+								"message": "Sign out with signOutClearingSaved (queries/persistence): it clears the saved query answers first."
 							}
 						]
 					}

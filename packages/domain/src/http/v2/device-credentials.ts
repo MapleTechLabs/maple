@@ -255,16 +255,14 @@ export class V2DeviceTokensApiGroup extends HttpApiGroup.make("deviceTokens")
 				V2RateLimited.schema,
 				publicError(DeviceCredentialPersistenceError),
 			],
-		})
-			.annotate(EndpointAccess, requires("devices:connect"))
-			.annotateMerge(
-				OpenApi.annotations({
-					identifier: "issueDeviceToken",
-					summary: "Issue a DPoP-bound access token",
-					description:
-						"Exchanges a `DPoP` proof (RFC 9449: `typ` `dpop+jwt`, `alg` `ES256`, the registered key as `jwk`, `htm` `POST`, `htu` this URL, a unique `jti` and an `iat` within 60 seconds) for a one-hour access token bound to that key. Takes no bearer credential: the proof is the credential. Fails with `invalid_device_credential` when the key is unknown, revoked or expired.",
-				}),
-			),
+		}).annotateMerge(
+			OpenApi.annotations({
+				identifier: "issueDeviceToken",
+				summary: "Issue a DPoP-bound access token",
+				description:
+					"Exchanges a `DPoP` proof (RFC 9449: `typ` `dpop+jwt`, `alg` `ES256`, the registered key as `jwk`, `htm` `POST`, `htu` this URL, a unique `jti` and an `iat` within 60 seconds) for a one-hour access token bound to that key. Takes no bearer credential: the proof is the credential. Fails with `invalid_device_credential` when the key is unknown, revoked or expired.",
+			}),
+		),
 	)
 	.prefix("/v2/device_tokens")
 	.annotateMerge(

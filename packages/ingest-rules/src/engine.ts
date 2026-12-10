@@ -16,7 +16,7 @@ import { Option, Order, Array as Arr, Record as Rec, String as Str } from "effec
 import { DETECTORS, findAll, type Span } from "./detectors"
 import { hmacSha256, sha256, toHex, utf8 } from "./sha256"
 import { codeUnitAt } from "@maple/strings"
-import { comparable } from "./values"
+import { comparable, printableUtf8 } from "./values"
 import { compileParseSteps, runParse, type CompiledParseStep } from "./parse"
 
 // The TS twin of `apps/ingest/src/ingest_rules.rs`; semantics in docs/ingest-rules.md.
@@ -418,6 +418,13 @@ const scanString = (text: string, ctx: RedactContext): string => {
 const scanValue = (value: AttrValue, ctx: RedactContext): AttrValue => {
 	if (typeof value === "string")
 		return ctx.detectors.length + ctx.rule.patterns.length === 0 ? value : scanString(value, ctx)
+	if (value instanceof Uint8Array) {
+		if (ctx.detectors.length + ctx.rule.patterns.length === 0) return value
+		const text = printableUtf8(value)
+		if (text === null) return value
+		const next = scanString(text, ctx)
+		return next === text ? value : utf8(next)
+	}
 	if (isAttrList(value)) return Arr.map(value, (item) => scanValue(item, ctx))
 	if (isMap(value)) return redactMap(value, ctx, false)
 	return value

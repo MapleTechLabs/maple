@@ -1,6 +1,6 @@
 ---
 title: "Maple Effect SDK for OpenTelemetry"
-description: "OpenTelemetry traces, logs, and metrics for Effect apps on Node.js, Bun, Deno, browsers, Cloudflare Workers, and Foldkit."
+description: "OpenTelemetry traces, logs, and metrics for Effect apps on Node.js, Bun, Deno, browsers, Cloudflare Workers, Effect UI, and Foldkit."
 group: "Instrumentation"
 order: 1
 navLabel: "Effect"
@@ -26,11 +26,12 @@ npm install @maple-dev/effect-sdk@effect-v3 effect @effect/platform \
 
 ## Pick your platform
 
-The SDK ships four entry points, each with its own page:
+The SDK ships five entry points, each with its own page:
 
 - [**Server**](/docs/sdks/effect-server): Node.js, Bun, Deno. Background export fiber, configuration from environment variables, graceful shutdown.
 - [**Browser**](/docs/sdks/effect-client): single-page apps. Configuration passed in code, browser metadata added to resource attributes, session replay.
 - [**Cloudflare Workers**](/docs/sdks/effect-cloudflare): short-lived isolates. In-isolate buffering, `flush()` in `ctx.waitUntil`, configuration read from the Worker `env` on first flush.
+- [**Effect UI**](/docs/sdks/effect-ui): Effect UI (`effect/ui`) apps. Navigation traces, Command and query interaction stories, scrubbed args, failure reports and slow-phase spans.
 - [**Foldkit**](/docs/sdks/effect-foldkit): Foldkit apps. Wraps the browser entry point and groups Command spans under page loads and navigations, with crash reports and slow-phase spans.
 
 ## Custom spans
@@ -77,7 +78,7 @@ Options for `Maple.layer()` on the server and browser entry points, and for `mak
 | `ingestKey`                   | `string`                          | all                | Ingest key, sent as `Authorization: Bearer`. Server and Cloudflare fall back to `MAPLE_INGEST_KEY`. Maple's hosted ingest rejects requests without one                                                            |
 | `serviceVersion`              | `string`                          | all                | Service version. Server and Cloudflare fall back to the commit SHA from the environment                                                                                                                           |
 | `serviceNamespace`            | `string`                          | all                | Logical group, emitted as the `service.namespace` resource attribute                                                                                                                                              |
-| `environment`                 | `string`                          | all                | Deployment environment. Server and Cloudflare fall back to `MAPLE_ENVIRONMENT`, `RAILWAY_ENVIRONMENT_NAME`, `DEPLOYMENT_ENV`, then `"development"`                                                                |
+| `environment`                 | `string`                          | all                | Deployment environment. Server and Cloudflare fall back to `MAPLE_ENVIRONMENT`, `RAILWAY_ENVIRONMENT_NAME`, `DEPLOYMENT_ENV`, `VERCEL_ENV`, `NODE_ENV`, then `"development"`                                       |
 | `repositoryUrl`               | `string`                          | server, Cloudflare | Repository URL, emitted as `vcs.repository.url.full`. Falls back to `MAPLE_REPOSITORY_URL`, then GitHub Actions or Vercel git metadata                                                                            |
 | `attributes`                  | `Record<string, unknown>`         | all                | Extra resource attributes. They take precedence over `OTEL_RESOURCE_ATTRIBUTES` entries with the same key                                                                                                         |
 | `privacy`                     | `PrivacyOptions`                  | browser            | Consent gating, visitor-id storage and email capture. See [Privacy](/docs/sdks/effect-client#privacy)                                                                                                             |

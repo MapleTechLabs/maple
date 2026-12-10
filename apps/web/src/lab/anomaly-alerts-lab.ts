@@ -1,12 +1,12 @@
 // Effect UI is a public preview: every API is experimental by design here.
 // @effect-diagnostics experimentalApiUsage:off
 import { Schema, Array as Arr, Record as Rec } from "effect"
-import type { HealthIncident as Incident } from "../page/kit/service-health"
+import type { HealthIncident as Incident } from "../kit/service-health"
 import { UiSchema } from "effect/ui"
 import { Html as EffectHtml } from "effect/ui/html"
 import { VStack } from "@maple/views/kit/Stack"
 import { Typography } from "@maple/views/kit/Typography"
-import { AlertFiringHero, heroSummaryOf } from "../native/pages/overview/Hero"
+import { AlertFiringHero, heroSummaryOf } from "../pages/overview/Hero"
 
 // `/lab/anomaly-alerts`: the Overview's alert banner with open anomalies. The Inbox's Anomalies view is
 // `/lab/alerts-hub?item=inbox-anomalies|inbox-anomalies-resolved|inbox-anomalies-service|rules-anomaly`,

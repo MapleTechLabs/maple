@@ -55,16 +55,16 @@ const CompactLegend = <M>(
 		.attrs({
 			style: maxHeightStyle(layout),
 			class: cn(
-				"h-full overflow-auto text-xs",
-				layout.isRight ? "flex flex-col gap-0.5 pl-3" : "flex flex-wrap gap-x-3 gap-y-0.5 pt-2",
+				"h-full overflow-auto text-2xs",
+				layout.isRight ? "flex flex-col gap-0.5 pl-3" : "flex flex-wrap gap-x-4 gap-y-1 pt-2.5",
 			),
 		})
 		.children(
 			Arr.map(series, (entry) =>
 				Pressable(h, {
 					className: cn(
-						// Labels sit one step under the card title, like the plot legend's; the hovered one reads full strength.
-						"text-muted-foreground hover:bg-surface-sunken hover:text-foreground active:bg-surface-sunken active:text-foreground flex min-w-0 max-w-full items-center gap-1.5 rounded-sm px-1 py-0.5 select-none",
+						// Labels sit one step under the card title, like the diverging chart's; hovered reads full strength.
+						"-mx-1 flex min-w-0 max-w-full cursor-pointer items-center gap-1.5 rounded-sm px-1 py-0.5 text-muted-foreground transition-opacity duration-150 hover:text-foreground active:text-foreground select-none",
 						hidden.includes(entry.label) && "opacity-40",
 					),
 				})
@@ -72,7 +72,7 @@ const CompactLegend = <M>(
 					.attr("title", entry.label)
 					.on("click", onMessage(Message.ToggledLegendSeries({ key: entry.label, keys })))
 					.children(
-						Swatch(h, { color: entry.color }),
+						Swatch(h, { color: entry.color, round: true, className: "size-1.5" }),
 						entry.mark !== undefined &&
 							Icon(h, entry.mark.icon, {
 								size: 12,
@@ -142,7 +142,7 @@ const StatsTable = <M>(
 							.children(
 								TableCell(h, "max-w-0 py-0.5 pl-0 pr-3 leading-4").children(
 									HStack(h, { gap: "1.5", shrink: true, as: "span" }).children(
-										Swatch(h, { color: entry.color }),
+										Swatch(h, { color: entry.color, round: true, className: "size-1.5" }),
 										h.span
 											.attrs({
 												class: cn("truncate", allZero && "text-muted-foreground"),

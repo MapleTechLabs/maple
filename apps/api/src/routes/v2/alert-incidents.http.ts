@@ -23,6 +23,7 @@ import {
 	type AlertIncidentNextStepPeople,
 } from "@maple/backend/services/alerts/AlertIncidentPagesService"
 import { OrgMembersService } from "@maple/backend/services/org/OrgMembersService"
+import { recordHttpAudit } from "@maple/backend/services/audit/AuditLogService"
 import { CurrentAuditActor, MOBILE_CLIENT_HEADER } from "@maple/backend/services/auth/audit-actor"
 import { loadIncidentEscalations } from "./incident-escalations"
 
@@ -245,6 +246,9 @@ export const HttpV2AlertIncidentsLive = HttpApiBuilder.group(MapleApiV2, "alertI
 				Effect.gen(function* () {
 					const { orgId, actor } = yield* callerActor
 					const result = yield* acks.acknowledge(orgId, params.id, actor)
+					if (result.changed) {
+						yield* recordHttpAudit("alert_incident.acknowledged", { resourceId: params.id })
+					}
 					return yield* withEscalation(orgId, result.incident)
 				}).pipe(Effect.withSpan("HttpV2AlertIncidents.acknowledge")),
 			)
@@ -252,6 +256,9 @@ export const HttpV2AlertIncidentsLive = HttpApiBuilder.group(MapleApiV2, "alertI
 				Effect.gen(function* () {
 					const { orgId, actor } = yield* callerActor
 					const result = yield* acks.unacknowledge(orgId, params.id, actor)
+					if (result.changed) {
+						yield* recordHttpAudit("alert_incident.unacknowledged", { resourceId: params.id })
+					}
 					return yield* withEscalation(orgId, result.incident)
 				}).pipe(Effect.withSpan("HttpV2AlertIncidents.unacknowledge")),
 			)
@@ -259,6 +266,7 @@ export const HttpV2AlertIncidentsLive = HttpApiBuilder.group(MapleApiV2, "alertI
 				Effect.gen(function* () {
 					const { orgId, actor } = yield* callerActor
 					const incident = yield* resolver.resolve(orgId, params.id, actor)
+					yield* recordHttpAudit("alert_incident.resolved", { resourceId: params.id })
 					return yield* withEscalation(orgId, incident)
 				}).pipe(Effect.withSpan("HttpV2AlertIncidents.resolve")),
 			)

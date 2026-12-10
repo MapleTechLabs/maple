@@ -16,15 +16,16 @@ export interface FunnelChartInputs {
 export const fmtValue = (value: number, unit?: string): string =>
 	unit !== undefined && unit !== "" ? formatValueByUnit(value, unit) : formatNumber(value)
 
-export const FUNNEL_ROW_GAP = 6
-export const FUNNEL_ROW_MIN_H = 22
-const ROW_FULL_H = FUNNEL_ROW_MIN_H + FUNNEL_ROW_GAP
+export const FUNNEL_ROW_GAP = 4
+const ROW_PAD_Y = 4
+const ROW_INNER_GAP = 4
+/** A row's label line, its vertical padding, and the gap above its bar. */
+const ROW_CHROME_H = 12 + ROW_PAD_Y + ROW_INNER_GAP
+const BAR_MIN_H = 8
+const BAR_MAX_H = 18
+export const FUNNEL_ROW_MIN_H = ROW_CHROME_H + BAR_MIN_H
 const MORE_ROW_H = 16
 const GROUP_BAR_H = 8
-const BAR_MIN_H = 10
-const BAR_MAX_H = 28
-/** A row's label line and the gap under it, above its bar. */
-const ROW_LABEL_H = 14
 export const PERCENT_FLOOR = { floor: 0.0005 }
 export const FUNNEL_LEGEND_H = 18
 
@@ -37,21 +38,26 @@ export type FunnelFlags = Readonly<{
 /** How many stages fit the measured height, and how thick their bars are. */
 export const funnelLayout = (stageCount: number, legendCount: number, height: number) => {
 	const isGrouped = legendCount > 0
-	const rowFullH = isGrouped ? FUNNEL_ROW_MIN_H + legendCount * GROUP_BAR_H + FUNNEL_ROW_GAP : ROW_FULL_H
-	const chromeH = MORE_ROW_H + (isGrouped ? FUNNEL_LEGEND_H : 0)
-	const maxRows = height > 0 ? Math.max(1, Math.floor((height - chromeH) / rowFullH)) : stageCount
-	const truncated = stageCount > maxRows
-	const visibleCount = truncated ? maxRows : stageCount
+	const rowMinH = isGrouped ? ROW_CHROME_H + legendCount * GROUP_BAR_H : FUNNEL_ROW_MIN_H
+	const legendH = isGrouped ? FUNNEL_LEGEND_H + FUNNEL_ROW_GAP : 0
+	const available = height - legendH
+	const allFit =
+		height <= 0 || stageCount * rowMinH + Math.max(0, stageCount - 1) * FUNNEL_ROW_GAP <= available
+	const truncated = !allFit
+	const rowsBudget = truncated ? available - MORE_ROW_H - FUNNEL_ROW_GAP : available
+	const maxRows =
+		height > 0
+			? Math.max(1, Math.floor((rowsBudget + FUNNEL_ROW_GAP) / (rowMinH + FUNNEL_ROW_GAP)))
+			: stageCount
+	const visibleCount = truncated ? Math.min(stageCount, maxRows) : stageCount
+	const outerGaps = Math.max(0, visibleCount - 1) * FUNNEL_ROW_GAP
 	// With room to spare the bars thicken, so a few steps fill a tall panel instead of floating in it.
 	const barH =
 		height > 0
-			? Math.round(
+			? Math.floor(
 					Math.min(
 						BAR_MAX_H,
-						Math.max(
-							BAR_MIN_H,
-							(height - chromeH) / visibleCount - FUNNEL_ROW_GAP - ROW_LABEL_H - 4,
-						),
+						Math.max(BAR_MIN_H, (rowsBudget - outerGaps) / visibleCount - ROW_CHROME_H),
 					),
 				)
 			: BAR_MIN_H

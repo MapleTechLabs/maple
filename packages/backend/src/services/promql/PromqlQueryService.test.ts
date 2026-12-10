@@ -2,10 +2,11 @@ import * as Policy from "@maple/domain/policy"
 import { describe, expect, it } from "@effect/vitest"
 import { Effect, Layer, Option, Schema, Array as Arr, Record as Rec, String as Str } from "effect"
 import { DEFAULT_LIMITS } from "@maple/promql"
+import { formatWarehouseDateTime, MAX_QUERY_RANGE_SECONDS } from "@maple/query-engine"
 import { METRIC_UNIT_SEPARATOR } from "@maple/query-engine/ch"
 import { compiledQueryOf, type CompiledQueryInput } from "@maple/query-engine/execution"
 import type { TenantContext } from "@maple/domain/http"
-import { OrgId, UserId } from "@maple/primitives"
+import { MAX_PROMQL_QUERY_LENGTH, OrgId, UserId } from "@maple/primitives"
 import { WarehouseQueryService } from "@maple/backend/services/warehouse/WarehouseQueryService"
 import {
 	compiledQueryAnswering,
@@ -13,7 +14,7 @@ import {
 	makeWarehouseServiceStub,
 } from "@maple/backend/testing/warehouse-test-support"
 import { WarehouseResponseLimitError } from "@maple/query-engine/execution"
-import { PromqlQueryService } from "./PromqlQueryService"
+import { PromqlBadQueryError, PromqlQueryService } from "./PromqlQueryService"
 
 const tenant: TenantContext = {
 	orgId: Schema.decodeSync(OrgId)("org_promql"),
@@ -780,6 +781,46 @@ describe("PromqlQueryService warnings", () => {
 			expect(jobs).toEqual({ data: ["api"], warnings: ["results truncated due to limit"] })
 			const names = yield* service.labelNames(tenant, { ...window, matches: [], limit: 2 })
 			expect(names.warnings).toEqual(["results truncated due to limit"])
+		}).pipe(Effect.provide(layer))
+	})
+
+	it.effect("clamps discovery windows wider than MAX_QUERY_RANGE_SECONDS instead of rejecting", () => {
+		const { statements, layer } = recordingWarehouse()
+		return Effect.gen(function* () {
+			const service = yield* PromqlQueryService
+			const endMs = Date.UTC(2026, 6, 1, 0, 0, 0)
+			const oneYearMs = 365 * 86_400_000
+			const startMs = endMs - oneYearMs
+			yield* service.labelNames(tenant, { startMs, endMs, matches: [] })
+			const expectedClampedStart = formatWarehouseDateTime(endMs - MAX_QUERY_RANGE_SECONDS * 1000)
+			expect(Arr.some(statements, (sql) => Str.includes(expectedClampedStart)(sql))).toBe(true)
+			expect(Arr.some(statements, (sql) => Str.includes("2025-07-01")(sql))).toBe(false)
+		}).pipe(Effect.provide(layer))
+	})
+
+	it.effect("rejects oversized queries and match[] selectors with PromqlBadQueryError", () => {
+		const { statements, layer } = recordingWarehouse()
+		return Effect.gen(function* () {
+			const service = yield* PromqlQueryService
+			const oversized = Str.repeat(MAX_PROMQL_QUERY_LENGTH + 1)("a")
+
+			const queryErr = yield* Effect.flip(
+				service.query(tenant, { query: oversized, startMs: T0, endMs: T0, stepMs: 0 }),
+			)
+			expect(queryErr).toBeInstanceOf(PromqlBadQueryError)
+
+			const widgetErr = yield* Effect.flip(
+				service.widget(tenant, {
+					query: oversized,
+					startTime: formatWarehouseDateTime(T0 - 60_000),
+					endTime: formatWarehouseDateTime(T0),
+				}),
+			)
+			expect(widgetErr).toBeInstanceOf(PromqlBadQueryError)
+
+			const matchErr = yield* Effect.flip(service.series(tenant, { ...window, matches: [oversized] }))
+			expect(matchErr).toBeInstanceOf(PromqlBadQueryError)
+			expect(statements).toHaveLength(0)
 		}).pipe(Effect.provide(layer))
 	})
 })

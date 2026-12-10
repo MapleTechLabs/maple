@@ -6,13 +6,13 @@ import { getSeverityInk } from "@maple/ui/lib/severity"
 import { cn } from "@maple/ui/lib/utils"
 import { Array as Arr } from "effect"
 import { ROW_LINE_CHARS, ROW_WRAPPED_CHARS, textWindow } from "../../lib/display-text"
-import { badgeVariants } from "../../ui/badge.styles"
-import { buttonVariants } from "../../ui/button.styles"
-import type { CopyStatus } from "../../ui/copy-button.helpers"
-import { rowSelectedClass } from "../../ui/list-row.styles"
-import type { LogChip, LogRowView, PinnedCell } from "../../ui/logs/log-row-view"
-import { CHIP_CLASS, CHIP_KEY_TONE_CLASSES, CHIP_TONE_CLASSES } from "../../ui/logs/styles.helpers"
-import type { Density } from "../../ui/logs/viewer"
+import { badgeVariants } from "../badge.styles"
+import { buttonVariants } from "../button.styles"
+import type { CopyStatus } from "../copy-button.helpers"
+import { rowSelectedClass } from "../list-row.styles"
+import type { LogChip, LogRowView, PinnedCell } from "./log-row-view"
+import { CHIP_CLASS, CHIP_KEY_TONE_CLASSES, CHIP_TONE_CLASSES } from "./styles.helpers"
+import type { Density } from "./viewer"
 import type { AttributesPanelEvents } from "../attributes/AttributesPanel"
 import { Icon } from "../Icon"
 import { styleText } from "../style-text"
@@ -24,7 +24,7 @@ import { LogRowExpanded } from "./LogRowExpanded"
 // at its offset. Effect UI gives an event to the innermost element with a handler for it, so the
 // row's own controls take `keydown` (and ignore it) to keep Enter and Space on the row itself.
 
-export { COMPACT_ROW_HEIGHT } from "../../ui/logs/log-row.helpers"
+export { COMPACT_ROW_HEIGHT } from "./log-row.helpers"
 
 /** The handlers a row raises, so the row view stays independent of the stream's messages. */
 export interface RowEvents<M> {
@@ -75,9 +75,9 @@ const ROW_CHIP_LIMIT = 2
 const ROW_CLASS =
 	"hover:bg-surface-sunken active:bg-surface-sunken data-[expanded]:bg-surface-sunken data-[focused]:bg-surface-strong data-[focused]:ring-1 data-[focused]:ring-ring data-[focused]:ring-inset focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring focus-visible:ring-inset"
 const EXPAND_BUTTON_CLASS =
-	"-mr-1.5 shrink-0 flex h-4 items-center justify-center w-4 text-foreground-faint group-hover/row:text-muted-foreground hover:text-foreground active:text-foreground cursor-pointer focus-visible:outline-none focus-visible:text-foreground"
+	"relative -mr-1.5 pointer-coarse:mr-1.5 shrink-0 flex h-4 items-center justify-center w-4 text-foreground-faint after:absolute after:-inset-1.5 pointer-coarse:after:inset-auto pointer-coarse:after:top-1/2 pointer-coarse:after:-left-3 pointer-coarse:after:-translate-y-1/2 pointer-coarse:after:min-h-11 pointer-coarse:after:min-w-11 group-hover/row:text-muted-foreground hover:text-foreground active:text-foreground cursor-pointer focus-visible:outline-none focus-visible:text-foreground"
 const ROW_ACTION_CLASS =
-	"inline-flex size-5 items-center justify-center rounded-sm text-3xs text-muted-foreground hover:bg-surface-strong active:bg-surface-strong hover:text-foreground active:text-foreground cursor-pointer focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring"
+	"relative inline-flex size-5 items-center justify-center rounded-sm text-3xs text-muted-foreground after:absolute after:-inset-1 pointer-coarse:after:min-h-11 pointer-coarse:after:min-w-11 hover:bg-surface-strong active:bg-surface-strong hover:text-foreground active:text-foreground cursor-pointer focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring"
 const ACTIONS_CLASS =
 	"absolute right-0 hidden items-center gap-0.5 rounded-md border border-border bg-background p-0.5 group-hover/row:flex group-data-[focused]/row:flex group-focus-within/row:flex"
 const ICON_BUTTON_CLASS = cn(

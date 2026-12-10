@@ -154,17 +154,21 @@ describe("inspect_infra", () => {
 		expect(output.details?.["disk /var/lib/docker"]).toContain("93.00% full at most")
 	})
 
-	it("compares a node with its peers", async () => {
+	it("compares a node with its peers and reports real allocatable capacity", async () => {
 		const result = await call("inspect_infra", { kind: "nodes", name: INFRA_WORLD.hotNode })
 		const output = decode(InspectInfraOutput, result)
 		expect(output.kind).toBe("node")
 		expect(output.details?.["other nodes (CPU cores, avg)"]).toContain("ip-10-0-3-21")
+		expect(output.details?.["CPU allocatable"]).toContain("3.92 cores")
+		expect(output.details?.["memory allocatable"]).toContain("14.6 GiB")
+		expect(output.details?.["capacity"]).toBeUndefined()
 	})
 
-	it("calls out a drop after a memory peak", async () => {
+	it("calls out a drop after a memory peak with the actual termination reason", async () => {
 		const text = markdown(await call("inspect_infra", { kind: "pod", name: INFRA_WORLD.oomPod }))
 		expect(text).toContain("then fell to")
-		expect(text).toContain("OOM kill")
+		expect(text).toContain("OOMKilled")
+		expect(text).not.toContain("the termination reason is not collected")
 	})
 
 	it("points at list_infra when the name does not exist", async () => {

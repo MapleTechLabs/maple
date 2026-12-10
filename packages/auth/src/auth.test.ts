@@ -1,17 +1,32 @@
 import { assert, describe, it } from "@effect/vitest"
 import { createHmac, hkdfSync } from "node:crypto"
-import { Effect, Exit, Option, Redacted, Schema, Array as Arr, Record as Rec, String as Str } from "effect"
+import {
+	Cause,
+	Effect,
+	Exit,
+	Option,
+	Redacted,
+	Result,
+	Schema,
+	Array as Arr,
+	Record as Rec,
+	String as Str,
+} from "effect"
 import { TestClock } from "effect/testing"
-import { AuthorizationUnavailableError, OrgId, RoleName, UserId } from "@maple/domain/http"
+import { AuthorizationUnavailableError } from "@maple/domain/http/tenant"
+import { OrgId, RoleName, UserId } from "@maple/primitives"
 import * as Policy from "@maple/domain/policy"
 import {
+	clerkModeApi,
 	extractVerifiedPrimaryEmail,
+	InvalidAuthModeError,
 	makeLoginSelfHosted,
 	makeRefreshSelfHostedSession,
 	makeResolveClerkUser,
 	makeResolveMcpTenant,
 	makeResolveTenant,
 	ORG_SELECTION_HEADER,
+	parseAuthMode,
 	rootPasswordProblem,
 	SELF_HOSTED_SESSION_MAX_LIFETIME_SECONDS,
 	SELF_HOSTED_SESSION_TTL_SECONDS,
@@ -1741,6 +1756,84 @@ describe("custom role sessions", () => {
 			assert.strictEqual(
 				(getFailure(exit) as { _tag?: string } | undefined)?._tag,
 				"@maple/http/errors/AuthorizationUnavailableError",
+			)
+		}),
+	)
+})
+
+describe("MAPLE_AUTH_MODE validation", () => {
+	it("trims and lowercases known modes, defaults blank to self_hosted, and rejects unknown values", () => {
+		assert.deepStrictEqual(parseAuthMode("clerk"), Result.succeed("clerk"))
+		assert.deepStrictEqual(parseAuthMode("  CLERK \n"), Result.succeed("clerk"))
+		assert.deepStrictEqual(parseAuthMode("self_hosted"), Result.succeed("self_hosted"))
+		assert.deepStrictEqual(parseAuthMode(" SELF_HOSTED "), Result.succeed("self_hosted"))
+		assert.deepStrictEqual(parseAuthMode(""), Result.succeed("self_hosted"))
+		assert.deepStrictEqual(parseAuthMode("   "), Result.succeed("self_hosted"))
+
+		const typo = parseAuthMode("clerks")
+		assert.isTrue(Result.isFailure(typo))
+		if (Result.isFailure(typo)) {
+			assert.include(typo.failure, "clerks")
+		}
+
+		const hyphenated = parseAuthMode("self-hosted")
+		assert.isTrue(Result.isFailure(hyphenated))
+	})
+
+	it.effect("honours trimmed clerk mode instead of silently falling back to self_hosted", () =>
+		Effect.gen(function* () {
+			const resolveTenant = makeResolveTenant(
+				{
+					...baseEnv,
+					MAPLE_AUTH_MODE: "  clerk  ",
+					CLERK_SECRET_KEY: Option.some(Redacted.make("sk_test_123")),
+				},
+				{
+					authenticateClerkRequest: async () => ({
+						isAuthenticated: true,
+						message: null,
+						toAuth: () => ({
+							isAuthenticated: true,
+							tokenType: "session_token",
+							userId: "user_123",
+							orgId: "org_123",
+							orgRole: "org:admin",
+						}),
+					}),
+				},
+			)
+
+			const tenant = yield* resolveTenant({ authorization: "Bearer test-token" })
+			assert.strictEqual(tenant.authMode, "clerk")
+			assert.strictEqual(tenant.orgId, "org_123")
+		}),
+	)
+
+	it.effect("dies with InvalidAuthModeError on unknown non-empty MAPLE_AUTH_MODE", () =>
+		Effect.gen(function* () {
+			const badEnv = { ...baseEnv, MAPLE_AUTH_MODE: "clrek" }
+			const assertInvalidModeDefect = <A, E>(exit: Exit.Exit<A, E>) => {
+				assert.isTrue(Exit.isFailure(exit))
+				if (Exit.isFailure(exit)) {
+					const defect = Result.getOrUndefined(Cause.findDefect(exit.cause))
+					assert.instanceOf(defect, InvalidAuthModeError)
+				}
+			}
+
+			assertInvalidModeDefect(
+				yield* Effect.exit(makeResolveTenant(badEnv)({ authorization: "Bearer test-token" })),
+			)
+			assertInvalidModeDefect(
+				yield* Effect.exit(makeResolveClerkUser(badEnv)({ authorization: "Bearer test-token" })),
+			)
+			assertInvalidModeDefect(
+				yield* Effect.exit(makeLoginSelfHosted(badEnv)("test-root-password-0123")),
+			)
+			assertInvalidModeDefect(yield* Effect.exit(makeRefreshSelfHostedSession(badEnv)("token")))
+
+			assert.throws(
+				() => clerkModeApi({ MAPLE_AUTH_MODE: "clrek", CLERK_SECRET_KEY: Option.none() }),
+				InvalidAuthModeError,
 			)
 		}),
 	)

@@ -35,7 +35,7 @@ export const V2OnboardingChecklistStep = Schema.Struct({
 	}),
 	href: Schema.String.annotate({
 		description: "App-relative path of the page where the step is done.",
-		examples: ["/integrations?integration=github"],
+		examples: ["/sources/new?integration=github"],
 	}),
 	optional: Schema.Boolean.annotate({
 		description:
@@ -118,7 +118,7 @@ export const V2OnboardingChecklist = Schema.Struct({
 					id: "connect_github",
 					title: "Connect GitHub",
 					completed: true,
-					href: "/integrations?integration=github",
+					href: "/sources/new?integration=github",
 					optional: false,
 				},
 				{

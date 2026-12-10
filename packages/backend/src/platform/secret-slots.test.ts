@@ -1,8 +1,8 @@
 import { describe, expect, it } from "@effect/vitest"
 import { Effect, Option } from "effect"
-import { openSecret, parseSecretKeyring } from "./SecretBox"
+import { openSecret, parseSecretKeyring, sealSecret } from "./SecretBox"
 import type { UptimeMonitorConfig, UptimeStep } from "@maple/domain/uptime"
-import { clickHousePasswordSlot, uptimeMonitorHeadersSlot } from "./secret-slots"
+import { clickHouseAccessSecretSlot, clickHousePasswordSlot, uptimeMonitorHeadersSlot } from "./secret-slots"
 
 // The ingest gateway opens this column in Rust. The same triples are pinned in
 // apps/ingest/src/main.rs, so a change to either envelope breaks one of the two tests.
@@ -42,6 +42,44 @@ describe("clickHousePasswordSlot", () => {
 			expect(yield* open("https://ch.example.com:8443", v3Fixture)).toBe("ch-secret-123")
 			const moved = yield* open("https://attacker.example:8443", v3Fixture).pipe(Effect.flip)
 			expect(moved).toBe("Decryption failed")
+		}),
+	)
+})
+
+describe("clickHouseAccessSecretSlot", () => {
+	it.effect("round-trips an Access client secret and binds it to orgId and chUrl", () =>
+		Effect.gen(function* () {
+			const keyring = yield* fixtureKeyring
+			const ref = { orgId: "org_fixture", chUrl: "https://ch.example.com:8443" }
+			const sealed = yield* sealSecret(
+				keyring,
+				clickHouseAccessSecretSlot,
+				ref,
+				"access-secret-value",
+				(m) => m,
+			)
+			expect(sealed.ciphertext).not.toContain("access-secret-value")
+			expect(yield* openSecret(keyring, clickHouseAccessSecretSlot, ref, sealed, (m) => m)).toBe(
+				"access-secret-value",
+			)
+
+			const wrongHost = yield* openSecret(
+				keyring,
+				clickHouseAccessSecretSlot,
+				{ orgId: "org_fixture", chUrl: "https://other.example.com:8443" },
+				sealed,
+				(m) => m,
+			).pipe(Effect.flip)
+			expect(wrongHost).toBe("Decryption failed")
+
+			const wrongOrg = yield* openSecret(
+				keyring,
+				clickHouseAccessSecretSlot,
+				{ orgId: "org_other", chUrl: ref.chUrl },
+				sealed,
+				(m) => m,
+			).pipe(Effect.flip)
+			expect(wrongOrg).toBe("Decryption failed")
 		}),
 	)
 })

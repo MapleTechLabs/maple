@@ -2,11 +2,11 @@
 // @effect-diagnostics experimentalApiUsage:off
 import type { Html } from "effect/ui/html"
 import { cn } from "@maple/ui/lib/utils"
-import { stripClass, type StripKind } from "../ui/rule.helpers"
+import { stripClass, type StripKind } from "./rule.helpers"
 
 // Hairline rules (Effect UI), as `../ui/rule`.
 
-export type { StripKind } from "../ui/rule.helpers"
+export type { StripKind } from "./rule.helpers"
 
 /** A band inside a panel or list, ruled off from its neighbours, as a `div`. The caller adds the children. */
 export const Strip = <M>(

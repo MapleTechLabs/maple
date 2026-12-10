@@ -34,9 +34,11 @@ import { unionAll, type CHUnionQuery } from "@maple-dev/effect-orm/clickhouse"
 import { SESSION_LIVE_WINDOW_SECONDS, type SessionTag } from "@maple/domain/query-engine"
 import { DEFAULT_RETENTION_DAYS } from "@maple/domain/retention"
 import * as Datasources from "@maple/domain/tinybird/datasources"
+import { likeContains } from "../like"
 import { inTraces, orgIdParam, utcSecondsParam, utcTraceWindow } from "../tables"
 import { sessionActivityAggregateQuery, sessionEventMatchQuery } from "./session-events"
 import { sessionQualityExpr, sessionTagFacet, taggedSessionIds } from "./session-tags"
+import { finiteOrZero } from "./format"
 import { ROOT_SPAN_ATTR_KEYS, type FacetOutput } from "./query-helpers"
 
 // argMax(value, ordering) — finalize a ReplacingMergeTree column to its latest
@@ -83,12 +85,6 @@ function assumeNotNull<T>(value: CH.Expr<T | null>): CH.Expr<T> {
 	// already accepts every non-null the column can produce, and narrowing it
 	// would mean rebuilding a schema this function cannot see inside.
 	return CH.compileTypedFnCall("assumeNotNull", CH.schemaOf<T>(value), value)
-}
-
-// ifNotFinite(x, fallback) — quantile() over an empty set yields nan, and
-// casting that to an integer is a hard error.
-function ifNotFinite(value: CH.Expr<number | null>, fallback: number): CH.Expr<number> {
-	return CH.ifNull(CH.ifNotFinite(value, fallback), CH.lit(fallback))
 }
 
 // Sessions that navigated to one page path inside the window.
@@ -329,12 +325,12 @@ function sessionReplaysListBase(opts: SessionReplaysListOpts) {
 			// safe. One ILIKE spanning both name and email: the reader has a single box
 			// and doesn't know which column their input lives in.
 			CH.when(opts.userSearch, (v: string) =>
-				$.UserName.ilike(`%${v}%`).or($.UserEmail.ilike(`%${v}%`)),
+				$.UserName.ilike(likeContains(v)).or($.UserEmail.ilike(likeContains(v))),
 			),
 			CH.when(opts.groupName, (v: string) => $.GroupName.eq(v)),
 			CH.when(opts.groupId, (v: string) => $.GroupId.eq(v)),
 			CH.whenTrue(opts.hasErrors, () => $.ErrorCount.gt(0)),
-			CH.when(opts.search, (v: string) => $.UrlInitial.ilike(`%${v}%`)),
+			CH.when(opts.search, (v: string) => $.UrlInitial.ilike(likeContains(v))),
 			// SessionId is version-invariant, so this is row-level like the rest.
 			CH.when(opts.pagePath, (v: string) => inSubquery($.SessionId, pageVisitSessions(v))),
 			tagFilter(opts.tags, $),
@@ -559,13 +555,15 @@ export function sessionReplaysFacetsQuery(
 		exclude === "group" ? undefined : CH.when(opts.groupName, (v: string) => $.GroupName.eq(v)),
 		CH.when(opts.groupId, (v: string) => $.GroupId.eq(v)),
 		// Like UserId below: no facet branch of its own, so it narrows every dimension.
-		CH.when(opts.userSearch, (v: string) => $.UserName.ilike(`%${v}%`).or($.UserEmail.ilike(`%${v}%`))),
+		CH.when(opts.userSearch, (v: string) =>
+			$.UserName.ilike(likeContains(v)).or($.UserEmail.ilike(likeContains(v))),
+		),
 		// UserId has no facet branch (high cardinality), so it's never excluded — it
 		// narrows every dimension's counts to the selected user.
 		CH.when(opts.userId, (v: string) => $.UserId.eq(v)),
 		CH.when(opts.visitorId, (v: string) => $.VisitorId.eq(v)),
 		CH.whenTrue(opts.hasErrors, () => $.ErrorCount.gt(0)),
-		CH.when(opts.search, (v: string) => $.UrlInitial.ilike(`%${v}%`)),
+		CH.when(opts.search, (v: string) => $.UrlInitial.ilike(likeContains(v))),
 		exclude === "page"
 			? undefined
 			: CH.when(opts.pagePath, (v: string) => inSubquery($.SessionId, pageVisitSessions(v))),
@@ -656,7 +654,7 @@ export function sessionReplaysFacetsQuery(
 		from(Datasources.sessionReplays)
 			.select(($) => ({
 				name: CH.lit(label),
-				count: CH.toUInt64(ifNotFinite(CH.round_(CH.quantile(q)(assumeNotNull($.DurationMs))), 0)),
+				count: CH.toUInt64(finiteOrZero(CH.round_(CH.quantile(q)(assumeNotNull($.DurationMs))))),
 				facetType: CH.lit("durationStat"),
 			}))
 			.where(($) => [...baseWhere($), $.DurationMs.gt(0)])
@@ -739,9 +737,9 @@ export function sessionReplaysFacetsQuery(
 				CH.when(opts.groupName, (v: string) => $.GroupName.eq(v)),
 				CH.when(opts.groupId, (v: string) => $.GroupId.eq(v)),
 				CH.when(opts.userSearch, (v: string) =>
-					$.UserName.ilike(`%${v}%`).or($.UserEmail.ilike(`%${v}%`)),
+					$.UserName.ilike(likeContains(v)).or($.UserEmail.ilike(likeContains(v))),
 				),
-				CH.when(opts.search, (v: string) => $.UrlInitial.ilike(`%${v}%`)),
+				CH.when(opts.search, (v: string) => $.UrlInitial.ilike(likeContains(v))),
 				CH.when(opts.pagePath, (v: string) => inSubquery($.SessionId, pageVisitSessions(v))),
 				tagFilter(opts.tags, $),
 				$.ErrorCount.gt(0),

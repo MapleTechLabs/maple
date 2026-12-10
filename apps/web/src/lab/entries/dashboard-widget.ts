@@ -2,10 +2,10 @@
 // @effect-diagnostics experimentalApiUsage:off
 import { DashboardId } from "@maple/domain/http"
 import { Array as Arr, Option } from "effect"
-import { defineNativePage } from "../../native/island"
-import { dashboardWidgetSpec } from "../../native/pages/dashboards/widget"
-import { widgetIslandFixturePage } from "../../native/pages/dashboards/widget/fixtures"
-import { type WidgetCase, WIDGET_STATES } from "../../native/pages/dashboards/widget-states"
+import { defineNativePage } from "../../island"
+import { dashboardWidgetSpec } from "../../pages/dashboards/widget"
+import { widgetIslandFixturePage } from "../../pages/dashboards/widget/fixtures"
+import { type WidgetCase, WIDGET_STATES } from "../../pages/dashboards/widget-states"
 import { AppRoute } from "../../route"
 import { nativeShellLab } from "../native-shell-lab"
 

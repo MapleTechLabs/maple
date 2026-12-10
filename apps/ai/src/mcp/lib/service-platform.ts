@@ -15,7 +15,7 @@ import { listProviderKind } from "./infra-providers"
 const FLEET_LIMIT = 1_000
 
 const fleet = (
-	kind: "railway_services" | "cloudflare_workers" | "planetscale_databases",
+	kind: "railway_services" | "cloudflare_workers" | "planetscale_databases" | "vercel_projects",
 	window: InfraWindow,
 ) =>
 	listProviderKind(kind, { window, filters: {}, sort: "name", limit: FLEET_LIMIT }).pipe(
@@ -51,11 +51,12 @@ export const servicePlatform = (
 	environment?: string,
 ) =>
 	Effect.gen(function* () {
-		const [railway, workers, databases, namespaces] = yield* Effect.all(
+		const [railway, workers, databases, vercel, namespaces] = yield* Effect.all(
 			[
 				connected.has("railway") ? fleet("railway_services", window) : Effect.succeed(NONE),
 				connected.has("cloudflare") ? fleet("cloudflare_workers", window) : Effect.succeed(NONE),
 				connected.has("planetscale") ? fleet("planetscale_databases", window) : Effect.succeed(NONE),
+				connected.has("vercel") ? fleet("vercel_projects", window) : Effect.succeed(NONE),
 				connected.has("planetscale")
 					? calledDatabases(service, window)
 					: Effect.succeed(new Set<string>()),
@@ -75,6 +76,13 @@ export const servicePlatform = (
 				kind: "cloudflare_workers",
 				rows: Arr.filter(workers.rows, (row) => row.name === service),
 				truncated: workers.truncated,
+			},
+			{
+				kind: "vercel_projects",
+				// Vercel project request rollups do not carry an environment column (same as Cloudflare Workers),
+				// and the upstream SQL caps at FLEET_LIMIT rows.
+				rows: Arr.filter(vercel.rows, (row) => row.name === service),
+				truncated: vercel.truncated || vercel.rows.length >= FLEET_LIMIT,
 			},
 			{
 				kind: "planetscale_databases",

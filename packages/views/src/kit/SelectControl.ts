@@ -8,7 +8,7 @@
 import type { View } from "effect/ui"
 import type { Html } from "effect/ui/html"
 import { Array as Arr, Option } from "effect"
-import { triggerId } from "../ui/overlay/popup-state.helpers"
+import { triggerId } from "./overlay/popup-state.helpers"
 import { HStack } from "./Stack"
 import { Typography } from "./Typography"
 import { optionsOf, Select, type SelectEntry, type SelectOption, SelectView } from "./Select"
