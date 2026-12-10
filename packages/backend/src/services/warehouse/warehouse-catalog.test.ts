@@ -1,4 +1,4 @@
-import { Array as Arr, Option } from "effect"
+import { Array as Arr, Option, String as Str } from "effect"
 import { describe, expect, it } from "vitest"
 import { describeWarehouseTable, listWarehouseTables, suggestWarehouseTables } from "./warehouse-catalog"
 
@@ -54,7 +54,7 @@ describe("OTel table notes", () => {
 	const columnsOf = (table: string) => Arr.map(describeWarehouseTable(table)?.columns ?? [], (c) => c.name)
 	/** Every `Identifier` a note names in its own code span. */
 	const namedColumns = (notes: string) =>
-		Arr.dedupe(Arr.map([...notes.matchAll(/`([A-Z][A-Za-z0-9]*)`/g)], (match) => match[1] ?? ""))
+		Arr.dedupe(Arr.map([...Str.matchAll(/`([A-Z][A-Za-z0-9]*)`/g)(notes)], (match) => match[1] ?? ""))
 
 	it.each(["metrics_histogram", "metrics_exponential_histogram", "metric_catalog", "profiles"])(
 		"names only columns %s has",
@@ -72,7 +72,7 @@ describe("OTel table notes", () => {
 			),
 		)
 		expect(explained).toHaveLength(12)
-		expect(Arr.filter(explained, (name) => !notesOf("traces").includes(`\`${name}\``))).toEqual([])
+		expect(Arr.filter(explained, (name) => !Str.includes(`\`${name}\``)(notesOf("traces")))).toEqual([])
 	})
 
 	it("explains the exemplar arrays on every table that has them, with that table in the example", () => {
@@ -86,8 +86,8 @@ describe("OTel table notes", () => {
 			"metrics_sum",
 		])
 		for (const { name } of tables) {
-			const exemplarColumns = Arr.filter(columnsOf(name), (column) => column.startsWith("Exemplars"))
-			expect(Arr.filter(exemplarColumns, (column) => !notesOf(name).includes(column))).toEqual([])
+			const exemplarColumns = Arr.filter(columnsOf(name), Str.startsWith("Exemplars"))
+			expect(Arr.filter(exemplarColumns, (column) => !Str.includes(column)(notesOf(name)))).toEqual([])
 			expect(notesOf(name)).toContain(`FROM ${name} ARRAY JOIN ExemplarsTraceId`)
 		}
 	})

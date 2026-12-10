@@ -121,9 +121,9 @@ describe("telemetry text in tool output", () => {
  * Windowed reads allowed to go unmarked, each with why. Keep it short: a new tool belongs here
  * only when its result holds no text the monitored systems wrote.
  */
-const UNMARKED_WINDOWED_READS: Readonly<Record<string, string>> = {
-	list_metrics: "marked by the change that reworks list_metrics; drop this entry once it sets the flag",
-}
+const UNMARKED_WINDOWED_READS: ReadonlyMap<string, string> = new Map([
+	["list_metrics", "marked by the change that reworks list_metrics; drop this entry once it sets the flag"],
+])
 
 describe("untrustedOutput coverage", () => {
 	const takesWindow = (entry: (typeof mapleCallEntries)[number]): boolean => {
@@ -140,13 +140,13 @@ describe("untrustedOutput coverage", () => {
 		expect(windowedReads.length).toBeGreaterThan(40)
 		const unmarked = Arr.filter(
 			windowedReads,
-			(entry) => entry.untrustedOutput !== true && !(entry.name in UNMARKED_WINDOWED_READS),
+			(entry) => entry.untrustedOutput !== true && !UNMARKED_WINDOWED_READS.has(entry.name),
 		)
 		expect(Arr.map(unmarked, (entry) => entry.name)).toEqual([])
 	})
 
 	it("exempts only tools that exist", () => {
 		const names = new Set(Arr.map(mapleCallEntries, (entry) => entry.name))
-		expect(Arr.filter(Rec.keys(UNMARKED_WINDOWED_READS), (name) => !names.has(name))).toEqual([])
+		expect(Arr.filter([...UNMARKED_WINDOWED_READS.keys()], (name) => !names.has(name))).toEqual([])
 	})
 })
