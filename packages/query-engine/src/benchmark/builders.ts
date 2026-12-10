@@ -4289,6 +4289,26 @@ export const builderFixtures: ReadonlyArray<BuilderFixture> = [
 	},
 	{
 		module: "promql",
+		name: "promqlSelectorQuery",
+		label: "target_info",
+		compile: () =>
+			CH.compileUnsafe(
+				CH.promqlSelectorQuery({
+					table: "target_info",
+					component: "value",
+					targets: [],
+					widthMs: 60_000,
+					needsValues: false,
+					accumulateDeltas: false,
+					limit: 1001,
+					conditions: () => [],
+					boundConditions: () => [],
+				}),
+				PROMQL_SELECTOR_PARAMS,
+			),
+	},
+	{
+		module: "promql",
 		name: "promqlCatalogQuery",
 		label: "default",
 		compile: () => CH.compileUnsafe(CH.promqlCatalogQuery({ limit: 50_000 }), window),

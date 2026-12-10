@@ -721,6 +721,31 @@ describe("PromqlQueryService warnings", () => {
 		}).pipe(Effect.provide(layer))
 	})
 
+	it.effect("reads target_info from every metric table, one tenant's, and does not call it unknown", () => {
+		const { statements, layer } = recordingWarehouse()
+		return Effect.gen(function* () {
+			const service = yield* PromqlQueryService
+			// The catalog has no such metric: the series is synthesized from the resources reporting.
+			const answer = yield* service.query(tenant, {
+				query: 'sum(target_info{k8s_cluster_name="prod"})',
+				...at,
+			})
+			expect(answer.warnings).toEqual([])
+			const reads = Arr.filter(statements, Str.includes("AS reports"))
+			expect(reads).toHaveLength(1)
+			const [read = ""] = reads
+			for (const table of [
+				"metrics_sum",
+				"metrics_gauge",
+				"metrics_histogram",
+				"metrics_exponential_histogram",
+			]) {
+				expect(read).toContain(`FROM ${table}\n`)
+				expect(read).toContain(`${table}.OrgId = 'org_promql'`)
+			}
+		}).pipe(Effect.provide(layer))
+	})
+
 	it.effect("names the nearest labels when a label matcher can match no series", () => {
 		const { contexts, layer } = emptySelectorWarehouse()
 		return Effect.gen(function* () {
