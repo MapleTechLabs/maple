@@ -288,6 +288,8 @@ const MODEL_LIMITS: Record<string, { readonly context: number; readonly output: 
 	"anthropic/claude-haiku-5.5": { context: 950_000, output: 128_000 },
 	// OpenRouter's catalogue (US and EU): context_length 1_000_000, max_completion_tokens 128_000.
 	"anthropic/claude-opus-5.5": { context: 950_000, output: 128_000 },
+	// OpenRouter's US catalogue: context_length 1_048_576, max_completion_tokens 943_718. Not in the EU one.
+	"meta/muse-ember-1.1:free": { context: 1_000_000, output: 128_000 },
 	// Bare ids, as a direct endpoint spells them: OpenAI's own API, or Claude through Anthropic's
 	// compatibility endpoint. Same windows as their OpenRouter twins.
 	"gpt-5.6-luna": { context: 1_000_000, output: 128_000 },
@@ -354,6 +356,8 @@ export interface ResolvedModel {
 	readonly tags?: LlmCallTags
 	/** Whether this run's model and tool spans carry the conversation; see `GenAiContent`. */
 	readonly content: GenAiContent
+	/** Sent as OpenRouter's `models` list after `name`, tried when `name` errors or is rate limited. */
+	readonly fallback?: string | undefined
 }
 
 const limitsFor = (name: string): { readonly context: number; readonly output: number } =>
@@ -494,6 +498,7 @@ const REVIEW_REASONING_EFFORTS = {
 	"openai/gpt-6.1-sol": "medium",
 	"openai/gpt-6.2-sol": "medium",
 	"anthropic/claude-sonnet-5.5": "medium",
+	"meta/muse-ember-1.1:free": "high",
 	"anthropic/claude-haiku-5.5": "high",
 } as const satisfies { readonly [M in PrReviewModel]: ReasoningEffort }
 
@@ -560,6 +565,7 @@ interface OpenRouterModelOptions {
 	/** How long an unattended call streams before its low-effort retry; {@link MODEL_ATTEMPT_CAP} by default. */
 	readonly attemptCap?: Duration.Duration
 	readonly content: GenAiContent
+	readonly fallback?: string | undefined
 }
 
 const openRouterModel = (
@@ -567,8 +573,15 @@ const openRouterModel = (
 	tags: LlmCallTags | undefined,
 	options: OpenRouterModelOptions,
 ): ResolvedModel => {
-	const { effort, unattended, attemptCap = MODEL_ATTEMPT_CAP, providerOrder, content } = options
-	const limits = limitsFor(name)
+	const { effort, unattended, attemptCap = MODEL_ATTEMPT_CAP, providerOrder, content, fallback } = options
+	// Either model may serve any call, so the run plans for the smaller of the two.
+	const limits =
+		fallback === undefined
+			? limitsFor(name)
+			: {
+					context: Math.min(limitsFor(name).context, limitsFor(fallback).context),
+					output: Math.min(limitsFor(name).output, limitsFor(fallback).output),
+				}
 	const maxTokens = Math.min(limits.output, MODEL_CALL_OUTPUT_TOKENS)
 	return {
 		provider: "openrouter",
@@ -581,6 +594,7 @@ const openRouterModel = (
 					...openRouterConfig(effort, tags),
 					max_tokens: maxTokens,
 					provider: openRouterDataPolicy(providerOrder),
+					...(fallback === undefined ? undefined : { models: [name, fallback] }),
 				},
 			}),
 			{
@@ -596,8 +610,46 @@ const openRouterModel = (
 		limits,
 		...(tags === undefined ? undefined : { tags }),
 		content,
+		...(fallback === undefined ? undefined : { fallback }),
 	}
 }
+
+/**
+ * The model OpenRouter retries a review call on when the pick errors, is rate limited or is down.
+ * Keyed by the pickable ids, so a new model does not compile without one. An EU-served model falls
+ * back to another EU-served one: the EU endpoint has no other.
+ */
+const REVIEW_MODEL_FALLBACKS = {
+	"deepseek/deepseek-v4.1-flash-1017:nitro": "z-ai/glm-5.3-flash:nitro",
+	"z-ai/glm-5.3-flash:nitro": "deepseek/deepseek-v4.1-flash-1017:nitro",
+	"xiaomi/mimo-v2.6-pro": "deepseek/deepseek-v4.1-flash-1017:nitro",
+	"openai/gpt-5.6-luna": "deepseek/deepseek-v4.1-flash-1017:nitro",
+	"openai/gpt-6-luna": "anthropic/claude-haiku-5.5",
+	"openai/gpt-6.1-sol": "anthropic/claude-sonnet-5.5",
+	"openai/gpt-6.2-sol": "anthropic/claude-sonnet-5.5",
+	"anthropic/claude-sonnet-5.5": "openai/gpt-6.2-sol",
+	"anthropic/claude-haiku-5.5": "openai/gpt-6-luna",
+	// The free route rate-limits under a few concurrent reviews (benchmark, 2026-12-09).
+	"meta/muse-ember-1.1:free": "deepseek/deepseek-v4.1-flash-1017:nitro",
+} as const satisfies { readonly [M in PrReviewModel]: Exclude<PrReviewModel, M> }
+
+/** The fallback for a pickable review model; none for a deployment override outside the list. */
+export const reviewModelFallback = (model: string): PrReviewModel | undefined =>
+	Option.getOrUndefined(
+		Option.map(
+			Arr.findFirst(PR_REVIEW_MODELS, (pickable) => pickable.id === model),
+			(pickable) => REVIEW_MODEL_FALLBACKS[pickable.id],
+		),
+	)
+
+/** A deployment override outside the pickable list reasons at medium. */
+const servedReviewFallback = (settings: LlmSettings, model: string): string | undefined => {
+	const fallback = reviewModelFallback(model)
+	return fallback === undefined || Option.isNone(servedReviewModel(settings, Option.some(fallback)))
+		? undefined
+		: fallback
+}
+
 
 const openAiCompatModel = (
 	provider: "workers-ai" | "openai",
@@ -737,6 +789,7 @@ export const resolveReviewModel = (
 			(openRouterRegion(settings) === "eu" ? EU_DEFAULT_REVIEW_MODEL : DEFAULT_REVIEW_MODEL),
 	)
 	return openRouterModel(name, tags, {
+		fallback: servedReviewFallback(settings, name),
 		...(reasoning ? { effort: reviewReasoningEffort(name), attemptCap: REVIEW_ATTEMPT_CAP } : undefined),
 		unattended: true,
 		providerOrder: openRouterProviderOrder(settings),
