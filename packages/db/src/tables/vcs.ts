@@ -482,15 +482,8 @@ export const PrReviewSettings = PG.table("pr_review_settings", {
 	tenantColumn: "orgId",
 })
 
-/**
- * Short-TTL replay guard for verified VCS webhook deliveries.
- *
- * GitHub signs only the raw request body (`X-Hub-Signature-256`) and carries no signed timestamp,
- * so each verified delivery that produces queue work claims both its delivery header digest
- * (`delivery:<sha256>`) and its signed body digest (`body:<sha256>`) atomically before enqueueing.
- * Claims are released if queue enqueue fails so provider redeliveries of failed deliveries succeed;
- * expired rows are swept by the API worker's hourly retention cron.
- */
+// Short-TTL replay guard for verified VCS webhooks: body and delivery-header digests are
+// claimed before enqueueing; expired rows are swept by the hourly retention cron.
 export const VcsWebhookDeliveries = PG.table("vcs_webhook_deliveries", {
 	columns: {
 		provider: PG.brand(PG.text, VcsProviderId),

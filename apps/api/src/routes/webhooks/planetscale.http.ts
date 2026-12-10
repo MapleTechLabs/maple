@@ -133,9 +133,7 @@ export const PlanetScaleWebhookRouter = HttpRouter.use((router) =>
 			}
 			const payload = payloadResult.value
 			const now = yield* Clock.currentTimeMillis
-			// Reject missing or stale timestamps with 400 (permanent client error, never 5xx)
-			// so captured deliveries cannot be replayed past the 90-day receipt window or without
-			// a signed timestamp (which would bypass receipt dedupe via a fresh `receivedAt`).
+			// Missing or stale signed timestamps are replays: 400 (permanent), never 5xx.
 			const timestampCheck = checkPlanetScaleWebhookTimestamp(payload, now)
 			if (timestampCheck._tag === "missing") {
 				return yield* reject(400, "missing_timestamp", "Missing or invalid webhook timestamp")

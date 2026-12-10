@@ -5,15 +5,8 @@ import { VcsWebhookDeliveries } from "@maple/db/tables"
 import { Array as Arr, Clock, Context, Effect, Layer, Schema, String as Str } from "effect"
 import { Database, type DatabaseError } from "@maple/backend/platform/DatabaseLive"
 
-/**
- * Short-TTL replay window for verified VCS webhooks (24 hours).
- *
- * GitHub signs only the raw HTTP body (`X-Hub-Signature-256`) and carries no signed
- * timestamp, so replay protection relies on remembering deliveries already accepted for
- * queueing. Claims are taken atomically before enqueueing and released if enqueue fails so
- * GitHub's "Redeliver" of a failed delivery succeeds; once enqueued, replays are dropped as
- * duplicates for this window and pruned afterwards by `runVcsWebhookDeliveryRetention`.
- */
+// GitHub signs only the body and has no signed timestamp, so replays are stopped by
+// remembering enqueued deliveries for 24h. Claims are released if enqueue fails.
 export const VCS_WEBHOOK_DEDUPE_TTL_MS = 24 * 60 * 60 * 1_000
 
 /** Bounded delete batch size for the hourly sweep, mirroring `runPlanetScaleEventRetention`. */
@@ -21,16 +14,8 @@ const RETENTION_BATCH_LIMIT = 5_000
 
 const sha256Hex = (value: string): string => createHash("sha256").update(value, "utf8").digest("hex")
 
-/**
- * Build deterministic, fixed-length dedupe keys for one verified delivery.
- *
- * Includes both:
- * - `body:<sha256(rawBody)>` — stops replays that swap or omit the unsigned `x-github-delivery` header
- * - `delivery:<sha256(trimmed deliveryId)>` — stops verbatim replays and hashes arbitrary header length
- *
- * Order is fixed (`body:` before `delivery:`) so concurrent transactions lock index entries in
- * the same order and cannot deadlock.
- */
+// `body:<sha256>` stops replays that swap the unsigned delivery header; `delivery:<sha256>`
+// stops verbatim replays. Fixed order (body first) keeps concurrent lock order deadlock-free.
 export const vcsWebhookDeliveryKeys = (input: {
 	readonly deliveryId: string | undefined
 	readonly rawBody: string
@@ -138,10 +123,7 @@ export class VcsWebhookDedupeService extends Context.Service<
 	static readonly layer = Layer.effect(this, this.make)
 }
 
-/**
- * Bounded sweep of expired `vcs_webhook_deliveries` rows.
- * Rides the API worker's existing hourly retention cron alongside `runPlanetScaleEventRetention`.
- */
+// Bounded sweep of expired rows, run by the API worker's hourly retention cron.
 export const runVcsWebhookDeliveryRetention = Effect.gen(function* () {
 	const now = yield* Clock.currentTimeMillis
 	const database = yield* Database
