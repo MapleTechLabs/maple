@@ -28,6 +28,13 @@ export const aiConfiguredEnv = (input: {
 		// Providers OpenRouter tries first, e.g. `morph` to use an org-wide BYOK key.
 		optionalPlain("MAPLE_OPENROUTER_PROVIDER_ORDER"),
 		Secrets.OpenRouterApiKey.optional,
+		// The org's own endpoint: an OpenAI- or Anthropic-shaped URL and its key or federation token.
+		optionalPlain("OPENAI_BASE_URL"),
+		optionalPlain("MAPLE_TRIAGE_MODEL_OPENAI"),
+		Secrets.OpenAiApiKey.optional,
+		optionalPlain("ANTHROPIC_BASE_URL"),
+		optionalPlain("MAPLE_TRIAGE_MODEL_ANTHROPIC"),
+		Secrets.AnthropicApiKey.optional,
 		// The setup audit tool stamps an org's first data (`first_data_received`); unset falls back to MAPLE_INGEST_KEY.
 		Secrets.ProductEventsIngestKey.optional,
 		// Decision model, on Workers AI via the gateway binding (`layerDecisionModel`).

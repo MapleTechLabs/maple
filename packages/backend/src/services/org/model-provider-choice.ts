@@ -1,24 +1,28 @@
+import { Effect, Option, Redacted } from "effect"
+import { Clock } from "effect"
 import { MODEL_OIDC_AUDIENCE, modelOidcIssuer } from "@maple/domain/model-oidc"
-import { type ResolvedModelProvider } from "@maple/backend/services/org/OrgModelProviderService"
-import {
-	MODEL_TOKEN_SECONDS,
-	makeOidcSigner,
-} from "@maple/backend/services/integrations/aws/oidc"
-import { Clock, Effect, Option, Redacted } from "effect"
-import type { OrgModelProviderChoice } from "@maple/ai-platform/llm"
+import { MODEL_TOKEN_SECONDS, makeOidcSigner } from "../integrations/aws/oidc"
+import type { ResolvedModelProvider } from "./OrgModelProviderService"
 
 /**
- * The two env values federation needs, read off the Worker's raw env record.
- *
- * The turn's runtime input carries the raw record, not the decoded `Env` service — yielding `Env`
- * inside the turn's program collapses its requirement to `unknown`, which the ManagedRuntime refuses.
+ * What a run needs to reach the org's endpoint, stated structurally so a provider package can take
+ * it without this one depending on that package: a stored key or a token minted for the turn.
  */
-export const oidcEnvFrom = (
-	env: Record<string, unknown>,
-): {
+export interface OrgModelCredential {
+	readonly provider: Exclude<ResolvedModelProvider["provider"], "maple">
+	readonly protocol: ResolvedModelProvider["protocol"]
+	readonly baseUrl?: string
+	readonly model?: string
+	readonly credential: Redacted.Redacted
+}
+
+/** The two env values federation needs, read off a raw env record. */
+export interface ModelOidcEnv {
 	readonly MAPLE_AWS_OIDC_SIGNING_KEY: Option.Option<Redacted.Redacted>
 	readonly MAPLE_API_BASE_URL: string
-} => {
+}
+
+export const oidcEnvFrom = (env: Record<string, unknown>): ModelOidcEnv => {
 	const key = env.MAPLE_AWS_OIDC_SIGNING_KEY
 	const apiBaseUrl = env.MAPLE_API_BASE_URL
 	return {
@@ -33,19 +37,16 @@ export const oidcEnvFrom = (
 }
 
 /**
- * The org's provider as the model stack takes it, with the credential in hand.
+ * The org's provider as a model stack takes it, with the credential in hand.
  *
- * A federated row stores nothing, so the token is minted here, per turn, from this deployment's
- * issuer — the endpoint verifies it against `{api}/oidc/models/jwks.json`. A deployment with no
- * signing key yields `undefined`: the turn falls back to Maple's account rather than failing.
+ * A federated row stores nothing, so the token is minted here, per run, from this deployment's
+ * issuer; the endpoint verifies it against `{api}/oidc/models/jwks.json`. A deployment with no
+ * signing key yields `undefined`, so the run falls back to Maple's account rather than failing.
  */
 export const choiceForRun = (
 	resolved: ResolvedModelProvider,
-	env: {
-		readonly MAPLE_AWS_OIDC_SIGNING_KEY: Option.Option<Redacted.Redacted>
-		readonly MAPLE_API_BASE_URL: string
-	},
-): Effect.Effect<OrgModelProviderChoice | undefined> =>
+	env: ModelOidcEnv,
+): Effect.Effect<OrgModelCredential | undefined> =>
 	Effect.gen(function* () {
 		const credential: Option.Option<Redacted.Redacted> =
 			resolved.credential === "workload_identity"

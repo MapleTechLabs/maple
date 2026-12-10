@@ -6,7 +6,7 @@
  * Heavy graphs stay behind dynamic imports (startup CPU limit, error 10021).
  */
 import { aiZoneRoutes } from "@maple/infra/ai-routes"
-import { mapleDbEnv, MapleStack, mapleWorkerProps, SandboxWorker } from "@maple/infra/cloudflare"
+import { createMapleAwsOidcKey, mapleDbEnv, MapleStack, mapleWorkerProps, SandboxWorker } from "@maple/infra/cloudflare"
 import { cachedRecoverable } from "@maple/infra/cached-recoverable"
 import { resolveWorkerEnv } from "@maple/infra/secret-guard"
 import { IsolateAge } from "@maple/infra/isolate-age"
@@ -55,6 +55,8 @@ const props = Effect.gen(function* () {
 			...(Option.isSome(sandbox) ? { SANDBOX: sandbox.value } : undefined),
 			// Runs the agents' `run_code` programs, each in a fresh Dynamic Worker with no network.
 			CODE_LOADER: Cloudflare.WorkerLoader(),
+			// Same key api serves at `/oidc/models`: a federated org's endpoint verifies our tokens.
+			...(yield* createMapleAwsOidcKey),
 			...env,
 			...devEnv,
 		},

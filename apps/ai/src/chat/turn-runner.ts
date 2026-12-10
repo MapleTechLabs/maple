@@ -299,7 +299,7 @@ export const runChatSessionTurn = (
 				import("@maple/ai-platform/llm"),
 				import("../mcp/dispatcher"),
 				import("./sandbox-breaker"),
-				import("../platform/model-provider-choice"),
+				import("@maple/backend/services/org/model-provider-choice"),
 			]),
 		)
 		const [
@@ -406,7 +406,7 @@ export const runChatSessionTurn = (
 
 		const turnBody = (
 			orgKey: Option.Option<Redacted.Redacted>,
-			providerChoice: import("@maple/ai-platform/llm").OrgModelProviderChoice | undefined,
+			providerChoice: import("@maple/backend/services/org/model-provider-choice").OrgModelCredential | undefined,
 		) =>
 			Effect.gen(function* () {
 				// Either credential means the org pays its own way, never Maple's credits.
@@ -993,7 +993,7 @@ export const runChatSessionTurn = (
 					const key = yield* (yield* OrgOpenRouterKeyService).resolveForRun(tenant.orgId)
 					const row = yield* (yield* OrgModelProviderService).resolveForRun(tenant.orgId)
 					const choice = yield* Option.match(row, {
-						onNone: () => Effect.succeed<import("@maple/ai-platform/llm").OrgModelProviderChoice | undefined>(undefined),
+						onNone: () => Effect.succeed<import("@maple/backend/services/org/model-provider-choice").OrgModelCredential | undefined>(undefined),
 						onSome: (resolved) => choiceForRun(resolved, oidcEnvFrom(input.env)),
 					})
 					// Either credential means the org pays its own way, never Maple's credits.
