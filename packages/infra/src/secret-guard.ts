@@ -159,36 +159,20 @@ export const withSecretGuard = <A, E, R>(effect: Effect.Effect<A, E, R>) =>
 	Effect.gen(function* () {
 		const loaded = yield* loadedEnvironment
 		const rawStage = yield* Effect.serviceOption(Stage)
-		let stageCheck:
-			| {
-					readonly rawStage: string
-					readonly deployment: MapleDeployment
-					readonly target: Option.Option<SecretEnvironment>
-			  }
-			| undefined
 		if (Option.isSome(rawStage)) {
 			const deployment = yield* parseMapleDeploymentEffect(rawStage.value).pipe(
 				Effect.mapError((error) => new Config.ConfigError(refusal(error.message))),
 			)
-			stageCheck = {
-				rawStage: rawStage.value,
-				deployment,
-				target: stageEnvironment(deployment),
+			if (Option.isSome(loaded)) {
+				yield* refuseEnvironmentMismatch(rawStage.value, deployment, loaded.value)
+				yield* refuseMisplaced(loaded.value)
 			}
-		}
-		if (stageCheck !== undefined && Option.isSome(loaded)) {
-			yield* refuseEnvironmentMismatch(stageCheck.rawStage, stageCheck.deployment, loaded.value)
-		}
-		if (Option.isSome(loaded)) yield* refuseMisplaced(loaded.value)
-		if (
-			stageCheck !== undefined &&
-			Option.isSome(stageCheck.target) &&
-			!Option.contains(loaded, stageCheck.target.value)
-		) {
-			yield* refuseMisplaced(stageCheck.target.value, {
-				rawStage: stageCheck.rawStage,
-				loaded,
-			})
+			const target = stageEnvironment(deployment)
+			if (Option.isSome(target) && !Option.contains(loaded, target.value)) {
+				yield* refuseMisplaced(target.value, { rawStage: rawStage.value, loaded })
+			}
+		} else if (Option.isSome(loaded)) {
+			yield* refuseMisplaced(loaded.value)
 		}
 		return yield* effect.pipe(Effect.updateService(ConfigProvider.ConfigProvider, guard))
 	})
