@@ -27,6 +27,7 @@ import {
 	UptimeMonitors,
 	VercelConnections,
 } from "@maple/db/tables"
+import { OrgModelProviders } from "@maple/db/tables"
 import { DataSourceConfig } from "@maple/domain/data-sources"
 import { StoredUptimeMonitorConfig } from "@maple/domain/uptime"
 import { Array as Arr, Effect, Schema } from "effect"
@@ -398,6 +399,14 @@ export const RESEAL_TARGETS = {
 		keys: Two,
 		context: { columns: ["configJson"], schema: Schema.Tuple([StoredUptimeMonitorConfig]) },
 		ref: ([orgId, id], [config]) => ({ orgId, id, config }),
+	}),
+	modelProviderKeySlot: tripleTarget({
+		slot: slots.modelProviderKeySlot,
+		table: OrgModelProviders,
+		columns: { ciphertext: "keyCiphertext", iv: "keyIv", tag: "keyTag" },
+		identity: ["orgId"],
+		keys: One,
+		ref: org,
 	}),
 	vercelTokenSlot: tripleTarget({
 		slot: slots.vercelTokenSlot,

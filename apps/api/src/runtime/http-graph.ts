@@ -22,6 +22,7 @@ import { HttpOpenRouterCostLive } from "@/routes/internal/openrouter-cost.http"
 import { HttpCostBudgetsLive } from "@/routes/internal/cost-budgets.http"
 import { HttpCostServiceLinksLive } from "@/routes/internal/cost-service-links.http"
 import { HttpOpenRouterKeyLive } from "@/routes/internal/openrouter-key.http"
+import { HttpModelProviderLive } from "@/routes/internal/model-provider.http"
 import { HttpEnterpriseSsoLive } from "@/routes/internal/enterprise-sso.http"
 import { HttpPlanetScaleCostLive } from "@/routes/internal/planetscale-cost.http"
 import { HttpServiceMapWorldLive } from "@/routes/internal/service-map-world.http"
@@ -226,6 +227,7 @@ const ApiInternalRoutes = HttpApiBuilder.layer(MapleInternalApi).pipe(
 			HttpCostBudgetsLive,
 			HttpCostServiceLinksLive,
 			HttpOpenRouterKeyLive,
+			HttpModelProviderLive,
 			HttpEnterpriseSsoLive,
 			HttpServiceMapWorldLive,
 			HttpVercelCostLive,

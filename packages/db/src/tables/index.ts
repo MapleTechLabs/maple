@@ -1,6 +1,8 @@
 import type { ColumnDefs, PgSchemaTable } from "@maple-dev/effect-orm/postgres"
 import { AgentFeedback } from "./agent-feedback"
 import { AiTriageSettings } from "./ai-triage"
+import { OrgModelProviders } from "./org-model-providers"
+export { OrgModelProviders, type OrgModelProviderRow } from "./org-model-providers"
 import {
 	AlertDestinations,
 	AlertRules,
@@ -236,6 +238,7 @@ export * from "./vercel"
 export const allTables: ReadonlyArray<PgSchemaTable<string, ColumnDefs>> = [
 	AgentFeedback,
 	AiTriageSettings,
+	OrgModelProviders,
 	AlertDestinations,
 	AlertRules,
 	AlertRuleClaims,

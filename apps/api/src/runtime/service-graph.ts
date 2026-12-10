@@ -114,6 +114,7 @@ import { PlanetScaleCostSourceService } from "@maple/backend/services/cost/Plane
 import { VercelCostSourceService } from "@maple/backend/services/cost/VercelCostSourceService"
 import { GcpCostSourceService } from "@maple/backend/services/cost/GcpCostSourceService"
 import { OrgOpenRouterKeyService } from "@maple/backend/services/org/OrgOpenRouterKeyService"
+import { OrgModelProviderService } from "@maple/backend/services/org/OrgModelProviderService"
 import { EnterpriseSsoService } from "@maple/backend/services/org/enterprise-sso/EnterpriseSsoService"
 import { ServiceMapWorldService } from "@maple/backend/services/service-map/ServiceMapWorldService"
 import { ScrapeTargetsService } from "@maple/backend/services/integrations/ScrapeTargetsService"
@@ -287,6 +288,7 @@ export const HttpServicesLive = Layer.mergeAll(
 	AwsConnectionService.layer,
 	AwsIngestService.layer,
 	OrgOpenRouterKeyService.layer,
+	OrgModelProviderService.layer,
 	EnterpriseSsoService.layer,
 	OpenRouterCostConnectionService.layer,
 	CloudflareCostConnectionService.layer,

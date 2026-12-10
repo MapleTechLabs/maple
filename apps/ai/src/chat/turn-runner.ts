@@ -283,10 +283,12 @@ export const runChatSessionTurn = (
 				loadLlmSettings,
 				resolveReviewModel,
 				resolveTriageModel,
+				withOrgModelProvider,
 				withOrgOpenRouterKey,
 			},
 			{ McpToolExecutor },
 			{ withSandboxBreaker },
+			{ choiceForRun, oidcEnvFrom },
 		] = yield* loadModules(() =>
 			Promise.all([
 				import("../runtime/mcp-service-graph"),
@@ -297,6 +299,7 @@ export const runChatSessionTurn = (
 				import("@maple/ai-platform/llm"),
 				import("../mcp/dispatcher"),
 				import("./sandbox-breaker"),
+				import("../platform/model-provider-choice"),
 			]),
 		)
 		const [
@@ -304,6 +307,7 @@ export const runChatSessionTurn = (
 			{ PrReviewService },
 			{ PrReviewConversationService },
 			{ OrgOpenRouterKeyService },
+			{ OrgModelProviderService },
 			{ BillingCustomerResolver },
 		] = yield* loadModules(() =>
 			Promise.all([
@@ -311,6 +315,7 @@ export const runChatSessionTurn = (
 				import("@maple/backend/services/pr-review/PrReviewService"),
 				import("@maple/backend/services/pr-review/PrReviewConversationService"),
 				import("@maple/backend/services/org/OrgOpenRouterKeyService"),
+				import("@maple/backend/services/org/OrgModelProviderService"),
 				import("@maple/backend/services/billing/BillingCustomerResolver"),
 			]),
 		)
@@ -399,8 +404,13 @@ export const runChatSessionTurn = (
 				})
 			})
 
-		const turnBody = (orgKey: Option.Option<Redacted.Redacted>) =>
+		const turnBody = (
+			orgKey: Option.Option<Redacted.Redacted>,
+			providerChoice: import("@maple/ai-platform/llm").OrgModelProviderChoice | undefined,
+		) =>
 			Effect.gen(function* () {
+				// Either credential means the org pays its own way, never Maple's credits.
+				const ownAccount = providerChoice !== undefined || Option.isSome(orgKey)
 				const dbConnection = yield* MapleDbConnection
 				// Each discrete DB burst (preflight, a tool call, progress write, settlement) opens at most
 				// one Postgres connection lazily and closes it before LLM streaming resumes.
@@ -425,11 +435,16 @@ export const runChatSessionTurn = (
 					turnId: input.messageId,
 				}
 				const deploySettings = yield* loadLlmSettings
-				// An org on its own OpenRouter key runs every model call of the turn on it.
-				const settings = Option.match(orgKey, {
-					onNone: () => deploySettings,
-					onSome: (apiKey) => withOrgOpenRouterKey(deploySettings, apiKey),
-				})
+				const orgSettings = withOrgModelProvider(deploySettings, providerChoice)
+				// A row with no usable credential (an OpenRouter key has its own table) keeps the
+				// deployment's settings, and the add-on key below still applies.
+				const settings =
+					providerChoice === undefined
+						? Option.match(orgKey, {
+								onNone: () => orgSettings,
+								onSome: (apiKey) => withOrgOpenRouterKey(orgSettings, apiKey),
+							})
+						: orgSettings
 				// Every phase's ending, recorded as it settles: the PR's reason and the final turn-end
 				// are read from all of them.
 				const outcome = makeAutonomousOutcome()
@@ -591,7 +606,7 @@ export const runChatSessionTurn = (
 						// A resumed turn was admitted before it was evicted: it finishes rather than lose its work.
 						const refusal =
 							input.resume === undefined
-								? yield* turnCreditRefusal(tenant.orgId, Option.isSome(orgKey))
+								? yield* turnCreditRefusal(tenant.orgId, ownAccount)
 								: Option.none<AiCreditsExhausted>()
 						if (Option.isSome(refusal)) {
 							observability.outcome = "error"
@@ -940,7 +955,7 @@ export const runChatSessionTurn = (
 					holdsTurn,
 					transcript: () => input.session.history(),
 					run,
-					ownKey: Option.isSome(orgKey),
+					ownKey: ownAccount,
 					onCompactions: (compactions) => {
 						observability.compactions = (observability.compactions ?? 0) + compactions
 					},
@@ -973,10 +988,17 @@ export const runChatSessionTurn = (
 
 		const program = Effect.gen(function* () {
 			const reviews = yield* PrReviewService
-			const { orgKey, customerId } = yield* withPgConnectionScope(
+			const { orgKey, providerChoice, customerId } = yield* withPgConnectionScope(
 				Effect.gen(function* () {
 					const key = yield* (yield* OrgOpenRouterKeyService).resolveForRun(tenant.orgId)
-					yield* Effect.annotateCurrentSpan("maple.llm.byok", Option.isSome(key))
+					const row = yield* (yield* OrgModelProviderService).resolveForRun(tenant.orgId)
+					const choice = yield* Option.match(row, {
+						onNone: () => Effect.succeed<import("@maple/ai-platform/llm").OrgModelProviderChoice | undefined>(undefined),
+						onSome: (resolved) => choiceForRun(resolved, oidcEnvFrom(input.env)),
+					})
+					// Either credential means the org pays its own way, never Maple's credits.
+					const ownAccount = choice !== undefined || Option.isSome(key)
+					yield* Effect.annotateCurrentSpan("maple.llm.byok", ownAccount)
 					// Resolved before the turn so the finalizer has nothing left to look up. A failed lookup
 					// meters nothing rather than a guess: the org's own customer may be the wrong card.
 					const customer = yield* (yield* BillingCustomerResolver).customerFor(tenant.orgId).pipe(
@@ -995,10 +1017,12 @@ export const runChatSessionTurn = (
 							),
 						),
 					)
-					return { orgKey: key, customerId: customer }
+					return { orgKey: key, providerChoice: choice, customerId: customer }
 				}),
 			)
-			return yield* turnBody(orgKey).pipe(
+			// Either credential means the org pays its own way, never Maple's credits.
+			const ownAccount = providerChoice !== undefined || Option.isSome(orgKey)
+			return yield* turnBody(orgKey, providerChoice).pipe(
 				interruptOnAbort(input.signal, observability),
 				// `ensuring`, not a trailing statement: a turn that failed, was aborted, or ran out of steps
 				// still burned the tokens it burned, and the pre-`ensuring` shape billed none of them.
@@ -1008,7 +1032,7 @@ export const runChatSessionTurn = (
 							Option.match(customerId, {
 								onNone: () => Effect.void,
 								onSome: (payer) =>
-									meterTurn(input, payer, origin, usage, { ownKey: Option.isSome(orgKey) }),
+									meterTurn(input, payer, origin, usage, { ownKey: ownAccount }),
 							}),
 							withPgConnectionScope(
 								recordReviewCost(
@@ -1016,7 +1040,7 @@ export const runChatSessionTurn = (
 									tenant.orgId,
 									prReviewId,
 									usage,
-									Option.isSome(orgKey),
+									ownAccount,
 								),
 							),
 						),

@@ -1,3 +1,4 @@
+import { AnthropicClient } from "@effect/ai-anthropic"
 import { OpenAiClient } from "@effect/ai-openai-compat"
 import { OpenRouterClient } from "@effect/ai-openrouter"
 import { Config, Effect, Layer, Option, Redacted } from "effect"
@@ -39,6 +40,9 @@ export const evalModel = () => {
 	const clients = Layer.mergeAll(
 		OpenRouterClient.layer({ apiKey, apiUrl }),
 		OpenAiClient.layer({ apiKey, apiUrl }),
+		AnthropicClient.layer({ apiKey, apiUrl }),
+		// The native Messages client asks for the HTTP client itself, so the eval layer hands it over.
+		FetchHttpClient.layer,
 	).pipe(Layer.provide(FetchHttpClient.layer))
 	return { model: resolveTriageModel(settings), clients }
 }
