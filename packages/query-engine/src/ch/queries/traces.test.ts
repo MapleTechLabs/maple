@@ -701,6 +701,21 @@ describe("resource-attribute group-by", () => {
 		expect(sql).toContain("ResourceAttributes['k8s.pod.name']")
 	})
 
+	it("joins the resource key and the span attribute keys into one group name", () => {
+		const { sql } = compileUnsafe(
+			tracesTimeseriesQuery({
+				metric: "count",
+				needsSampling: false,
+				groupBy: ["attribute"],
+				groupByResourceAttributeKey: "k8s.pod.name",
+				groupByAttributeKeys: ["http.route"],
+			}),
+			baseParams,
+		)
+		expect(sql).toContain("ResourceAttributes['k8s.pod.name']")
+		expect(sql).toContain("SpanAttributes['http.route']")
+	})
+
 	it("span search filters by deployment environment", () => {
 		const { sql } = compileUnsafe(
 			spanSearchQuery({ spanName: "x", environments: ["production"] }),

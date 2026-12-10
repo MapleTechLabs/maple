@@ -234,13 +234,15 @@ function buildGroupNameExpr(
 			case "http_method":
 				parts.push(CH.toString_(httpRequestMethodExpr($.SpanAttributes)))
 				break
-			case "attribute":
-				if (groupByResourceAttributeKey) {
-					parts.push(CH.toString_($.ResourceAttributes.get(groupByResourceAttributeKey)))
-				} else if (groupByAttributeKeys !== undefined && groupByAttributeKeys.length > 0) {
-					const keys: CH.Expr<string>[] = Arr.map(groupByAttributeKeys, (k) =>
-						CH.toString_($.SpanAttributes.get(k)),
-					)
+			case "attribute": {
+				// The resource key leads; with span attribute keys beside it the name joins them all.
+				const keys: CH.Expr<string>[] = [
+					...(groupByResourceAttributeKey
+						? [CH.toString_($.ResourceAttributes.get(groupByResourceAttributeKey))]
+						: []),
+					...Arr.map(groupByAttributeKeys ?? [], (k) => CH.toString_($.SpanAttributes.get(k))),
+				]
+				if (keys.length > 0) {
 					const soleKey = soleValue(keys)
 					if (soleKey !== undefined) {
 						parts.push(soleKey)
@@ -249,6 +251,7 @@ function buildGroupNameExpr(
 					}
 				}
 				break
+			}
 			case "none":
 				break
 		}

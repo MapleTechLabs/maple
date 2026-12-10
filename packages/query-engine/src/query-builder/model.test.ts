@@ -596,9 +596,9 @@ describe("GROUP_BY_TOKENS catalog matches the resolvers", () => {
 		}
 	}
 
-	it("logs does not support attr.* — the catalog lists no prefixes for it", () => {
-		const result = buildTimeseriesQuerySpec(draftFor("logs", ["attr.anything"]))
-		expect(Arr.join(result.warnings, " ")).toContain("logs source does not support attr.*")
+	it("a prefix the source has no group column for is named, not reported as an unknown token", () => {
+		const result = buildTimeseriesQuerySpec(draftFor("logs", ["person.plan"]))
+		expect(Arr.join(result.warnings, " ")).toContain("logs source does not support person.*")
 	})
 
 	// The catalogue is the documented vocabulary (MCP schema doc renders it) and
@@ -1029,5 +1029,186 @@ describe("traces group by attr.<key>", () => {
 		)
 		expect(query).toMatchObject({ filters: { groupByAttributeKeys: ["userId"] } })
 		expect(resolveGroupBy("metrics", ["ATTR.tenantId"]).attributeKeys).toEqual(["tenantId"])
+	})
+})
+
+// The builder is the only way a dashboard widget, a `builder_query` alert rule or an MCP tool reaches
+// the engine, so each option below was missing from all three while the engine already had it.
+describe("query builder parity with the query engine", () => {
+	const groupByOn = { groupBy: true, having: false, orderBy: false, limit: false, legend: false }
+	const range = { startTime: "2026-11-19 00:00:00", endTime: "2026-11-19 01:00:00" }
+	const decodes = (query: unknown) =>
+		Exit.isSuccess(Schema.decodeUnknownExit(QueryEngineExecuteRequest)({ ...range, query }))
+	const logsDraft = (overrides: Partial<QueryBuilderQueryDraftPayload> = {}) =>
+		tracesDraft({ dataSource: "logs", addOns: groupByOn, ...overrides })
+
+	describe("traces group by resource.<key>", () => {
+		it("lowers resource.<key> to the engine's resource attribute group", () => {
+			const result = buildTimeseriesQuerySpec(
+				tracesDraft({ addOns: groupByOn, groupBy: ["resource.k8s.pod.name"] }),
+			)
+			expect(result.error).toBeNull()
+			expect(result.warnings).toEqual([])
+			expect(result.query).toMatchObject({
+				groupBy: ["attribute"],
+				filters: { groupByResourceAttributeKey: "k8s.pod.name" },
+			})
+			expect(decodes(result.query)).toBe(true)
+		})
+
+		it("keeps span attribute keys beside the resource key", () => {
+			const result = buildTimeseriesQuerySpec(
+				tracesDraft({ addOns: groupByOn, groupBy: ["attr.http.route", "resource.host.name"] }),
+			)
+			expect(result.warnings).toEqual([])
+			expect(result.query).toMatchObject({
+				groupBy: ["attribute"],
+				filters: { groupByAttributeKeys: ["http.route"], groupByResourceAttributeKey: "host.name" },
+			})
+		})
+
+		it("keeps the first resource key and says which one it dropped", () => {
+			const result = buildTimeseriesQuerySpec(
+				tracesDraft({ addOns: groupByOn, groupBy: ["resource.host.name", "resource.k8s.pod.name"] }),
+			)
+			expect(result.query).toMatchObject({ filters: { groupByResourceAttributeKey: "host.name" } })
+			expect(Arr.join(result.warnings, " ")).toContain("resource.k8s.pod.name")
+		})
+
+		it("builds a breakdown on the resource key", () => {
+			const result = buildBreakdownQuerySpec(
+				tracesDraft({ addOns: groupByOn, groupBy: ["resource.deployment.environment"] }),
+			)
+			expect(result.query).toMatchObject({
+				kind: "breakdown",
+				groupBy: "attribute",
+				filters: { groupByResourceAttributeKey: "deployment.environment" },
+			})
+			expect(decodes(result.query)).toBe(true)
+		})
+
+		it("resolves for a traces alert rule too", () => {
+			const resolved = resolveGroupBy("traces", ["resource.k8s.pod.name"])
+			expect(resolved).toMatchObject({
+				tokens: ["attribute"],
+				resourceAttributeKeys: ["k8s.pod.name"],
+				warnings: [],
+			})
+		})
+	})
+
+	describe("metrics series limit", () => {
+		const metricsDraft = (overrides: Partial<QueryBuilderQueryDraftPayload>) =>
+			tracesDraft({
+				dataSource: "metrics",
+				aggregation: "avg",
+				metricName: "system.cpu.utilization",
+				metricType: "gauge",
+				addOns: groupByOn,
+				groupBy: ["resource.host.name"],
+				...overrides,
+			})
+
+		it("passes the top-N series cap to the metrics spec", () => {
+			const result = buildTimeseriesQuerySpec(metricsDraft({ seriesLimit: "5" }))
+			expect(result.warnings).toEqual([])
+			expect(result.query).toMatchObject({ source: "metrics", seriesLimit: 5 })
+			expect(decodes(result.query)).toBe(true)
+		})
+
+		it("leaves the cap off when the draft sets none", () => {
+			const { query } = buildTimeseriesQuerySpec(metricsDraft({}))
+			expect(query && "seriesLimit" in query ? query.seriesLimit : undefined).toBeUndefined()
+		})
+	})
+
+	describe("traces apdex", () => {
+		it("is offered and lowers to the apdex metric", () => {
+			expect(Arr.map(AGGREGATIONS_BY_SOURCE.traces, (option) => option.value)).toContain("apdex")
+			const result = buildTimeseriesQuerySpec(tracesDraft({ aggregation: "apdex" }))
+			expect(result.error).toBeNull()
+			expect(result.query).toMatchObject({ source: "traces", metric: "apdex" })
+			expect(decodes(result.query)).toBe(true)
+		})
+
+		it("builds an apdex breakdown", () => {
+			const result = buildBreakdownQuerySpec(
+				tracesDraft({ aggregation: "apdex", addOns: groupByOn, groupBy: ["service.name"] }),
+			)
+			expect(result.query).toMatchObject({ kind: "breakdown", metric: "apdex", groupBy: "service" })
+		})
+
+		it("is not a numeric attribute aggregation", () => {
+			const result = buildTimeseriesQuerySpec(
+				tracesDraft({ aggregation: "apdex", valueField: "attr.result.rowCount" }),
+			)
+			expect(result.error).toContain("Numeric-attribute aggregation")
+		})
+	})
+
+	describe("logs group by attr.<key> and resource.<key>", () => {
+		it("lowers attr.<key> to the log attribute group on a timeseries", () => {
+			const result = buildTimeseriesQuerySpec(logsDraft({ groupBy: ["attr.http.route"] }))
+			expect(result.error).toBeNull()
+			expect(result.warnings).toEqual([])
+			expect(result.query).toMatchObject({
+				source: "logs",
+				groupBy: ["attribute"],
+				filters: { groupByAttributeKey: "http.route" },
+			})
+			expect(decodes(result.query)).toBe(true)
+		})
+
+		it("lowers resource.<key> to the resource attribute group on a timeseries", () => {
+			const result = buildTimeseriesQuerySpec(logsDraft({ groupBy: ["resource.k8s.pod.name"] }))
+			expect(result.warnings).toEqual([])
+			expect(result.query).toMatchObject({
+				groupBy: ["resource_attribute"],
+				filters: { groupByResourceAttributeKey: "k8s.pod.name" },
+			})
+			expect(decodes(result.query)).toBe(true)
+		})
+
+		it("groups by a built-in dimension and both kinds of attribute together", () => {
+			const result = buildTimeseriesQuerySpec(
+				logsDraft({ groupBy: ["severity", "attr.tenantId", "resource.host.name"] }),
+			)
+			expect(result.warnings).toEqual([])
+			expect(result.query).toMatchObject({
+				groupBy: ["severity", "attribute", "resource_attribute"],
+				filters: { groupByAttributeKey: "tenantId", groupByResourceAttributeKey: "host.name" },
+			})
+		})
+
+		it("keeps the first key of a kind and says which one it dropped", () => {
+			const result = buildTimeseriesQuerySpec(logsDraft({ groupBy: ["attr.a", "attr.b"] }))
+			expect(result.query).toMatchObject({ groupBy: ["attribute"], filters: { groupByAttributeKey: "a" } })
+			expect(Arr.join(result.warnings, " ")).toContain("attr.b")
+		})
+
+		it("sets the attribute key on a breakdown", () => {
+			const attribute = buildBreakdownQuerySpec(logsDraft({ groupBy: ["attr.http.route"] }))
+			expect(attribute.query).toMatchObject({
+				kind: "breakdown",
+				groupBy: "attribute",
+				filters: { groupByAttributeKey: "http.route" },
+			})
+			expect(decodes(attribute.query)).toBe(true)
+			const resource = buildBreakdownQuerySpec(logsDraft({ groupBy: ["resource.host.name"] }))
+			expect(resource.query).toMatchObject({
+				groupBy: "resource_attribute",
+				filters: { groupByResourceAttributeKey: "host.name" },
+			})
+			expect(decodes(resource.query)).toBe(true)
+		})
+
+		it("keeps the where clause filters beside the group key", () => {
+			const result = buildTimeseriesQuerySpec(
+				logsDraft({ whereClause: 'severity = "ERROR"', groupBy: ["attr.http.route"] }),
+			)
+			expect(result.query).toMatchObject({
+				filters: { severity: "ERROR", groupByAttributeKey: "http.route" },
+			})
+		})
 	})
 })

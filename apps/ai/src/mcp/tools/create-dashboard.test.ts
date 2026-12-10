@@ -30,11 +30,21 @@ describe("buildSimpleWidgets", () => {
 	}
 	const { where: _where, ...withoutWhere } = cpu
 
-	it("accepts a resource.<key> group_by for metrics", () => {
+	it("accepts a resource.<key> group_by where the query builder has one", () => {
 		expect(typeof buildSimpleWidgets([cpu])).not.toBe("string")
-		expect(buildSimpleWidgets([{ ...cpu, source: "logs" }])).toContain(
+		for (const source of ["logs", "traces"] as const) {
+			const { metric_name: _name, metric_type: _type, where: _clause, ...spec } = cpu
+			expect(typeof buildSimpleWidgets([{ ...spec, source }]), source).not.toBe("string")
+		}
+		expect(buildSimpleWidgets([{ ...cpu, source: "product_events" }])).toContain(
 			'invalid group_by "resource.host.name"',
 		)
+	})
+
+	it("accepts an attr.<key> group_by for logs", () => {
+		const widgets = buildSimpleWidgets([{ title: "Errors by tenant", source: "logs", group_by: "attr.tenantId" }])
+		const draft = typeof widgets === "string" ? undefined : dataSourceQuerySet(widgets[0]?.dataSource)
+		expect(draft?.queries[0]?.groupBy).toEqual(["attr.tenantId"])
 	})
 
 	it("AND-s a where clause with service into the query draft", () => {

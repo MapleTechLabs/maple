@@ -473,6 +473,7 @@ export const compileRulePlan = Effect.fn("AlertRuleModel.compileRulePlan")(funct
 		{
 			readonly tokens: ReadonlyArray<string>
 			readonly attributeKeys: ReadonlyArray<string>
+			readonly resourceAttributeKey: string | undefined
 		} | null,
 		AlertValidationError
 	> => {
@@ -488,7 +489,17 @@ export const compileRulePlan = Effect.fn("AlertRuleModel.compileRulePlan")(funct
 				makeAlertValidationError("groupBy did not resolve to any usable dimension for traces"),
 			)
 		}
-		return Effect.succeed({ tokens: resolved.tokens, attributeKeys: resolved.attributeKeys })
+		// The traces spec groups by one resource key.
+		if (resolved.resourceAttributeKeys.length > 1) {
+			return Effect.fail(
+				makeAlertValidationError("groupBy supports a single resource.* key for traces alerts"),
+			)
+		}
+		return Effect.succeed({
+			tokens: resolved.tokens,
+			attributeKeys: resolved.attributeKeys,
+			resourceAttributeKey: resolved.resourceAttributeKeys[0],
+		})
 	}
 
 	let query: QuerySpec
@@ -502,6 +513,9 @@ export const compileRulePlan = Effect.fn("AlertRuleModel.compileRulePlan")(funct
 		} satisfies Record<string, unknown>
 		if (groupResolved && groupResolved.attributeKeys.length > 0) {
 			filters.groupByAttributeKeys = [...groupResolved.attributeKeys]
+		}
+		if (groupResolved?.resourceAttributeKey !== undefined) {
+			filters.groupByResourceAttributeKey = groupResolved.resourceAttributeKey
 		}
 		query = decodeQuerySpecSync({
 			kind: "timeseries",

@@ -25432,6 +25432,22 @@ ORDER BY count DESC
 LIMIT 500
 FORMAT JSON
 
+-- spec:logs-timeseries-by-attribute:baseline  [8fbd34aa]
+SELECT
+          toStartOfInterval(logs.Timestamp, INTERVAL 3600 SECOND) AS bucket,
+          coalesce(nullIf(arrayStringConcat(arrayFilter(x -> x != '', [toString(logs.SeverityText), toString(logs.LogAttributes['http.route']), toString(logs.ResourceAttributes['k8s.pod.name'])]), ' · '), ''), 'all') AS groupName,
+          count() AS count
+        FROM logs
+        WHERE logs.OrgId = 'org_sql_catalog'
+          AND logs.TimestampTime >= '2026-01-01 10:30:00'
+          AND logs.TimestampTime <= '2026-01-03 14:15:00'
+          AND logs.Timestamp >= '2026-01-01 10:30:00'
+          AND logs.Timestamp <= '2026-01-03 14:15:00'
+          AND logs.ServiceName = 'api'
+        GROUP BY bucket, groupName
+        ORDER BY bucket ASC, groupName ASC
+        FORMAT JSON
+
 -- spec:logs-timeseries-grouped:baseline  [c7d52935]
 SELECT
           bucket AS bucket,
