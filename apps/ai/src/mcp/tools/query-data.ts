@@ -3,16 +3,24 @@ import { describeInvalidQuerySpec, resolveTokenAliases, tokensFor } from "../lib
 import { Clock, Effect, Option, Result, Schema, Array as Arr, Record as Rec, String as Str } from "effect"
 import { CurrentMcpTenant } from "../tenant"
 import { QueryEngineService } from "@maple/backend/services/warehouse/QueryEngineService"
-import { productEventsTotal } from "@maple/query-engine/observability"
+import { metricDeclaredUnit, productEventsTotal } from "@maple/query-engine/observability"
 import { withTenantExecutor } from "../lib/query-warehouse"
 import { orFallback } from "../lib/fallback"
 import { sessionRetentionNote } from "../lib/product-identity"
 import { readHorizonDays } from "../lib/read-horizon"
 import { maxBreakdownRangeSeconds, parseWarehouseDateTime, warehouseDateTime } from "@maple/query-engine"
-import { MetricType, QueryEngineExecuteRequest, QuerySpec } from "@maple/domain/query-engine"
+import {
+	defaultSpaceAggregation,
+	MetricsMetric,
+	MetricsSpaceAggregation,
+	MetricType,
+	QueryEngineExecuteRequest,
+	QuerySpec,
+} from "@maple/domain/query-engine"
 import { describeQuerySpecDecodeError } from "@maple/domain/query-engine"
 import { PRODUCT_EVENTS_NUMERIC_METRICS, ProductEventKind } from "@maple/domain/query-engine"
 import { QueryDataOutput } from "@maple/domain/mcp-outputs"
+import type { QueryDataUnit } from "@maple/domain"
 import {
 	bucketLabels,
 	formatMetricValue,
@@ -99,9 +107,17 @@ const queryDataSchema = Schema.Struct({
 		"Traces: count, avg_duration, p50_duration, p95_duration, p99_duration, error_rate (0-1 ratio; for a count of errors use count with status Error, which error_count is read as), " +
 			"apdex (needs apdex_threshold_ms). Logs: count. Product events: count, sessions, persons, users, visitors, groups (distinct accounts), " +
 			"or over a numeric property named by value_attribute: sum, avg, min, max, p50, p95, p99. " +
-			"Metrics: avg, sum, min, max, count, rate, increase. For counters (sum metrics, Prometheus *_total " +
+			"Metrics: avg, sum, min, max, count, latest (each series' last value in the bucket; not on a histogram), rate, increase, " +
+			"and the percentiles p50, p75, p90, p95, p99 (of a histogram's observations; on a sum or gauge, of each series' samples). " +
+			"For counters (sum metrics, Prometheus *_total " +
 			"gauges) use increase (total over the window) or rate (per second); both are per-series and " +
 			"reset-aware. sum adds raw samples. Default: count, or avg for metrics.",
+	),
+	space_aggregation: P.optionalOneOf(
+		MetricsSpaceAggregation.literals,
+		"How the series of one group combine, after `metric` has reduced each series in the bucket (source=metrics, metric_type sum or gauge). " +
+			"Default: the same as `metric` for avg, min and max; avg for percentiles; sum for the rest. " +
+			"E.g. metric=latest space_aggregation=max is the highest current value across pods. A histogram merges its series' buckets instead",
 	),
 	group_by: P.optionalText(
 		"Traces: service, span_name, status_code, http_method, attribute, resource_attribute. " +
@@ -196,7 +212,7 @@ const DEFAULT_METRIC = {
 		"count",
 		"count, sessions, persons, users, visitors, groups, and sum, avg, min, max, p50, p95, p99 with value_attribute",
 	],
-	metrics: ["avg", "avg, sum, min, max, count, rate, increase"],
+	metrics: ["avg", "avg, sum, min, max, count, latest, rate, increase, p50, p75, p90, p95, p99"],
 } as const
 
 const DEFAULT_GROUP_BY = {
@@ -392,6 +408,7 @@ export const buildRawSpec = (params: Params, resolved: ResolvedQuery): Record<st
 		case "metrics":
 			return {
 				...queryFields,
+				...(params.space_aggregation !== undefined && { spaceAggregation: params.space_aggregation }),
 				filters: {
 					metricName: params.metric_name,
 					metricType: params.metric_type,
@@ -406,6 +423,12 @@ export const buildRawSpec = (params: Params, resolved: ResolvedQuery): Record<st
 			}
 	}
 }
+
+const isMetricsMetric = Schema.is(MetricsMetric)
+
+/** A histogram merges its series' buckets; only sum and gauge series are combined one by one. */
+const isHistogramType = (metricType: Params["metric_type"]): boolean =>
+	metricType === "histogram" || metricType === "exponential_histogram"
 
 // Counter names that arrive as gauges from Prometheus-style exporters.
 const COUNTER_NAME = /(_total|_count|_sum|_bucket)$/
@@ -434,7 +457,15 @@ const metricsWarningsFor = (params: Params, metric: string): Array<string> => {
 				"window or metric=rate for per-second throughput. sum is right only for delta-temporality counters.",
 		)
 	}
-	const additive = metric === "sum" || metric === "rate" || metric === "increase"
+	if (params.space_aggregation !== undefined && isHistogramType(params.metric_type)) {
+		warnings.push(
+			"space_aggregation does not apply to a histogram: its series' buckets are merged first, and " +
+				"`metric` is read from the merged distribution.",
+		)
+	}
+	const additive =
+		(metric === "sum" || metric === "rate" || metric === "increase") &&
+		(params.space_aggregation ?? "sum") === "sum"
 	const splitsByEnv =
 		(params.environments !== undefined && params.environments.length > 0) ||
 		params.group_by === "resource_attribute"
@@ -553,6 +584,35 @@ const attributeConditionText = (
 	return filter.negated === true ? `NOT ${body}` : body
 }
 
+const UNIT_WORDS: Readonly<Record<QueryDataUnit, string | undefined>> = {
+	duration_s: "seconds",
+	duration_ms: "milliseconds",
+	duration_us: "microseconds",
+	duration_ns: "nanoseconds",
+	bytes: "bytes",
+	percent: "ratio (0 to 1)",
+	percent_100: "percent (0 to 100)",
+	requests_per_sec: "per second",
+	number: undefined,
+}
+
+/** What a metric's values are in: metric values print as bare numbers, so the unit is named once. */
+const metricUnitText = (output: Output): string | undefined => {
+	if (output.queryContext.source !== "metrics" || output.metric === "count") return undefined
+	const declared = output.queryContext.metricUnit
+	const word = UNIT_WORDS[output.unit]
+	if (output.unit === "requests_per_sec") return word
+	const perSecond = output.metric === "rate" ? " per second" : ""
+	if (declared === undefined) {
+		return word === undefined
+			? undefined
+			: `${word}${perSecond} (guessed from the metric name; it declares no unit)`
+	}
+	// A unit with no word here (`KiBy`, `{message}`) is shown as the metric sent it.
+	if (word === undefined) return declared === "1" ? undefined : `${untrustedName(declared, 40)}${perSecond}`
+	return `${word}${perSecond}`
+}
+
 export const renderQueryData = (output: Output): ToolDoc => {
 	const capitalize = (s: string) => Str.toUpperCase(s.charAt(0)) + Str.slice(1)(s)
 	const valueAttribute = output.queryContext.valueAttribute
@@ -566,6 +626,8 @@ export const renderQueryData = (output: Output): ToolDoc => {
 	const scope: ToolDoc["scope"] = [
 		["Time range", `${output.timeRange.start} to ${output.timeRange.end}`],
 		["Grouped by", output.groupBy],
+		["Unit", metricUnitText(output)],
+		["Across series", output.queryContext.spaceAggregation],
 		...(conditions.length > 0 ? [["Attributes", Arr.join(conditions, " AND ")] as const] : []),
 		...(sessions.length > 0 ? [["Sessions", Arr.join(sessions, " AND ")] as const] : []),
 	]
@@ -735,6 +797,12 @@ export function registerQueryDataTool(server: McpToolRegistrar) {
 					parameter: eventsOnly.value,
 				})
 			}
+			if (params.space_aggregation !== undefined && params.source !== "metrics") {
+				return yield* new McpInvalidInputError({
+					message: `\`space_aggregation\` applies to source=metrics only: it combines a metric's series. source=${params.source} has one value per group.`,
+					parameter: "space_aggregation",
+				})
+			}
 			if (params.source === "product_events") {
 				const numeric = isNumericMetric(params.metric)
 				if (numeric && params.value_attribute === undefined) {
@@ -796,8 +864,7 @@ export function registerQueryDataTool(server: McpToolRegistrar) {
 				})
 			}
 
-			const isHistogram =
-				params.metric_type === "histogram" || params.metric_type === "exponential_histogram"
+			const isHistogram = isHistogramType(params.metric_type)
 			if (
 				params.source === "metrics" &&
 				isHistogram &&
@@ -838,6 +905,16 @@ export function registerQueryDataTool(server: McpToolRegistrar) {
 			}
 			if (params.group_by === undefined && defaultGroupBy !== "none") {
 				decisions.push(`group_by: defaulted to "${defaultGroupBy}" (available: ${availableGroupBys})`)
+			}
+			const spaceAggregation =
+				params.source !== "metrics" || isHistogram
+					? undefined
+					: (params.space_aggregation ??
+						(isMetricsMetric(metric) ? defaultSpaceAggregation(metric) : undefined))
+			if (spaceAggregation !== undefined && params.space_aggregation === undefined) {
+				decisions.push(
+					`space_aggregation: defaulted to "${spaceAggregation}", how the series of a group combine (available: ${Arr.join(MetricsSpaceAggregation.literals, ", ")})`,
+				)
 			}
 
 			const { userPropertyFilters, groupPropertyFilters } = yield* propertyFiltersOf(params)
@@ -1022,7 +1099,24 @@ export function registerQueryDataTool(server: McpToolRegistrar) {
 				...(userPropertyFilters === undefined ? undefined : { userPropertyFilters }),
 				...(groupPropertyFilters === undefined ? undefined : { groupPropertyFilters }),
 			}
-			let resolved = yield* run(resolvedQuery)
+			// The unit the metric declares, read beside the query: its name is only a guess.
+			const declaredUnitOf =
+				params.source === "metrics" &&
+				params.metric_name !== undefined &&
+				params.metric_type !== undefined
+					? withTenantExecutor(
+							metricDeclaredUnit({
+								metricName: params.metric_name,
+								metricType: params.metric_type,
+								...(params.service === undefined ? undefined : { service: params.service }),
+								timeRange: { startTime: st, endTime: et },
+							}),
+						).pipe(orFallback("metric declared unit", () => ""))
+					: Effect.succeed("")
+			const [firstRead, declaredUnit] = yield* Effect.all([run(resolvedQuery), declaredUnitOf], {
+				concurrency: 2,
+			})
+			let resolved = firstRead
 			// Exact span names are easy to miss (`resetAudienceAssignments` vs the real
 			// `CampaignsV2Handler.resetAudienceAssignments`): retry as a substring, like search_traces.
 			// Not with errorsOnly: an empty count of errors is an answer, not a missed name.
@@ -1061,7 +1155,11 @@ export function registerQueryDataTool(server: McpToolRegistrar) {
 						]
 					: signalHints
 
-			const queryContext = queryContextOf(params, resolvedQuery)
+			const queryContext: Output["queryContext"] = {
+				...queryContextOf(params, resolvedQuery),
+				...(declaredUnit === "" ? undefined : { metricUnit: declaredUnit }),
+				...(spaceAggregation === undefined ? undefined : { spaceAggregation }),
+			}
 			const readsSessions =
 				params.source === "product_events" &&
 				(Rec.keys(sessionFiltersOf(params)).length > 0 ||
@@ -1086,7 +1184,7 @@ export function registerQueryDataTool(server: McpToolRegistrar) {
 				...(decisions.length > 0 ? { decisions } : undefined),
 				...(warnings.length > 0 ? { warnings } : undefined),
 				queryContext,
-				unit: inferQueryDataUnit(params.source, metric, queryContext.metricName),
+				unit: inferQueryDataUnit(params.source, metric, queryContext.metricName, declaredUnit),
 				...(total === undefined ? undefined : { total }),
 				result: resolved,
 				...(emptyHints.length > 0 ? { emptyHints } : undefined),

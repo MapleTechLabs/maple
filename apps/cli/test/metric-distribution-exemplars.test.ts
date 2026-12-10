@@ -291,6 +291,16 @@ const insertBucketless = (db: Chdb) => {
 	)
 }
 
+const FILTERED_ORG = "org_exemplars_filtered"
+
+/** One datapoint, three exemplars; the SDK's view dropped attributes from the first two only. */
+const insertFilteredAttributeExemplars = (db: Chdb) => {
+	const ts = quote(chTimestamp(10 * SECOND_MS))
+	db.exec(
+		`INSERT INTO metrics_histogram (OrgId, ServiceName, MetricName, StartTimeUnix, TimeUnix, Count, Sum, BucketCounts, ExplicitBounds, ExemplarsTraceId, ExemplarsSpanId, ExemplarsTimestamp, ExemplarsValue, ExemplarsFilteredAttributes, AggregationTemporality) VALUES (${quote(FILTERED_ORG)}, 'api', ${quote(METRIC)}, ${ts}, ${ts}, 3, 6, [3], [], ['t-a', 't-b', 't-c'], ['s-a', 's-b', 's-c'], [${ts}, ${ts}, ${ts}], [3, 2, 1], [map('http.route', '/checkout', 'user.tier', 'pro'), map('http.route', '/cart')], 1)`,
+	)
+}
+
 const ExemplarRow = Schema.Struct({
 	bucket: Schema.String,
 	timestamp: Schema.String,
@@ -298,6 +308,7 @@ const ExemplarRow = Schema.Struct({
 	traceId: Schema.String,
 	spanId: Schema.String,
 	serviceName: Schema.String,
+	filteredAttributes: Schema.Record(Schema.String, Schema.String),
 })
 const decodeExemplars = decodeJsonEachRow(ExemplarRow)
 
@@ -314,6 +325,7 @@ describeWithChdb("histogram distribution and exemplars", () => {
 		insertRecordedRows(db)
 		insertSignedExemplar(db)
 		insertBucketless(db)
+		insertFilteredAttributeExemplars(db)
 	})
 
 	afterAll(() => {
@@ -506,6 +518,16 @@ describeWithChdb("histogram distribution and exemplars", () => {
 		expect(cell(null, 0.1)).toEqual(["t-lowest"])
 		expect(cell(0.1, 1)).toEqual(["t-low", "t-lower"])
 		expect(cell(1, null)).toEqual(["t-late"])
+	})
+
+	test("an exemplar carries the attributes the SDK's view dropped from its datapoint", () => {
+		const rows = exemplars({}, 60, FILTERED_ORG)
+		expect(Arr.map(rows, (e) => [e.traceId, e.filteredAttributes])).toEqual([
+			["t-a", { "http.route": "/checkout", "user.tier": "pro" }],
+			["t-b", { "http.route": "/cart" }],
+			// The array is shorter than the exemplar list: this one has none.
+			["t-c", {}],
+		])
 	})
 
 	test("a point with no buckets has no cell; its neighbours keep theirs", () => {

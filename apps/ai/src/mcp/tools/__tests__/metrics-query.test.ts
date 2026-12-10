@@ -1,0 +1,135 @@
+import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest"
+import { Schema, Array as Arr, String as Str } from "effect"
+import { QueryDataOutput } from "@maple/domain/mcp-outputs"
+import type { McpToolResult } from "../types"
+import { installFakeWarehouse, restoreWarehouse, type FixtureRule } from "../../__evals__/fake-warehouse"
+import { makeEvalRuntime, markdown, runToolDirect, type EvalRuntime } from "../../__evals__/eval-runtime"
+
+// query_data on a custom metric, through the registry as a client reaches it. The fake
+// warehouse records each SQL statement, so a test can read what was asked.
+const issued: Array<string> = []
+const isCatalogRead = (sql: string): boolean => /\bmetric_catalog\b/i.test(sql)
+const valueReads = (): ReadonlyArray<string> => Arr.filter(issued, (sql) => /\bFROM metrics_/.test(sql))
+
+const catalogRow = (metricName: string, metricType: string, metricUnit: string) => ({
+	metricName,
+	metricType,
+	serviceName: "checkout",
+	metricDescription: "",
+	metricUnit,
+	dataPointCount: 120,
+	firstSeen: "2026-11-20 09:00:00",
+	lastSeen: "2026-11-20 10:00:00",
+	isMonotonic: 0,
+})
+
+const fixtures: FixtureRule[] = [
+	{
+		match: (sql) => {
+			issued.push(sql)
+			return false
+		},
+		rows: [],
+	},
+	{
+		match: (sql) => isCatalogRead(sql) && Str.includes("http.server.request.duration")(sql),
+		rows: [catalogRow("http.server.request.duration", "histogram", "s")],
+	},
+	{
+		match: (sql) => isCatalogRead(sql) && Str.includes("queue.depth")(sql),
+		rows: [catalogRow("queue.depth", "gauge", "{message}")],
+	},
+	{ match: isCatalogRead, rows: [] },
+	{
+		match: (sql) => /\bFROM metrics_/.test(sql) && Str.includes("AS bucket")(sql),
+		rows: [{ bucket: "2026-11-20 10:00:00", groupName: "", value: 0.42, dataPointCount: 9, seriesCount: 3 }],
+	},
+	{ match: () => true, rows: [] },
+]
+
+let rt: EvalRuntime
+
+beforeAll(() => {
+	installFakeWarehouse(fixtures)
+	rt = makeEvalRuntime()
+})
+
+beforeEach(() => {
+	issued.length = 0
+})
+
+afterAll(async () => {
+	restoreWarehouse()
+	await rt.dispose()
+})
+
+const window = { start_time: "2026-11-20 10:00:00", end_time: "2026-11-20 11:00:00" }
+const call = (params: Record<string, unknown>) =>
+	runToolDirect(rt, "query_data", {
+		source: "metrics",
+		kind: "timeseries",
+		...window,
+		...params,
+	}) as Promise<McpToolResult>
+const decode = (result: McpToolResult) => Schema.decodeUnknownSync(QueryDataOutput)(result.structuredContent)
+
+const duration = { metric_name: "http.server.request.duration", metric_type: "histogram" }
+const gauge = { metric_name: "queue.depth", metric_type: "gauge" }
+
+describe("query_data units on a metric", () => {
+	it("reads a metric in the unit it declares, not the one its name suggests", async () => {
+		const result = await call({ ...duration, metric: "p95" })
+		expect(result.isError).toBeUndefined()
+		const output = decode(result)
+		expect(output.unit).toBe("duration_s")
+		expect(output.queryContext.metricUnit).toBe("s")
+		expect(markdown(result)).toContain("Unit: seconds")
+	})
+
+	it("names a declared unit it has no word for, as the metric sent it", async () => {
+		const result = await call({ ...gauge, metric: "avg" })
+		expect(decode(result).unit).toBe("number")
+		expect(markdown(result)).toContain('Unit: "{message}"')
+	})
+
+	it("guesses from the name when the catalog holds no unit", async () => {
+		const result = await call({ metric_name: "app.checkout.latency", metric_type: "gauge" })
+		const output = decode(result)
+		expect(output.unit).toBe("duration_ms")
+		expect(output.queryContext.metricUnit).toBeUndefined()
+		expect(markdown(result)).toContain("Unit: milliseconds (guessed from the metric name")
+	})
+
+	it("gives a count no unit", async () => {
+		const result = await call({ ...duration, metric: "count" })
+		expect(decode(result).unit).toBe("number")
+		expect(markdown(result)).not.toContain("Unit:")
+	})
+})
+
+describe("query_data space_aggregation", () => {
+	it("combines the series of a group the way it was asked", async () => {
+		const result = await call({ ...gauge, metric: "avg", space_aggregation: "max" })
+		expect(result.isError).toBeUndefined()
+		expect(valueReads()[0]).toContain("max(per_series.seriesValue) AS value")
+		expect(markdown(result)).toContain("Across series: max")
+	})
+
+	it("says which combination a metric defaulted to", async () => {
+		const result = await call({ ...gauge, metric: "latest" })
+		expect(valueReads()[0]).toContain("sum(per_series.seriesValue) AS value")
+		expect(markdown(result)).toContain('space_aggregation: defaulted to "sum"')
+	})
+
+	it("warns that a histogram merges its series whatever was asked", async () => {
+		const result = await call({ ...duration, metric: "p95", space_aggregation: "max" })
+		expect(result.isError).toBeUndefined()
+		expect(markdown(result)).toContain("space_aggregation does not apply to a histogram")
+	})
+
+	it("refuses it on a source that has no series to combine", async () => {
+		const result = await call({ source: "traces", space_aggregation: "max" })
+		expect(result.isError).toBe(true)
+		expect(markdown(result)).toContain("space_aggregation")
+	})
+})

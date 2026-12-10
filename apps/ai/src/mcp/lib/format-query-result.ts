@@ -65,21 +65,50 @@ export function formatMetricValue(metric: string, value: number): string {
 	return formatNumber(value)
 }
 
-export function inferQueryDataUnit(source: string, metric: string, metricName?: string): QueryDataUnit {
+// OTel metric units are UCUM codes. A unit outside this table (`KiBy`, `{request}`, `Cel`)
+// reads as a plain number: guessing a scale for it would be off by that scale.
+const DECLARED_UNITS: ReadonlyMap<string, QueryDataUnit> = new Map([
+	["s", "duration_s"],
+	["ms", "duration_ms"],
+	["us", "duration_us"],
+	["ns", "duration_ns"],
+	["By", "bytes"],
+	["%", "percent_100"],
+	["1", "number"],
+])
+
+/** The unit a metric's name suggests, for a metric that declares none. */
+const unitFromMetricName = (metricName: string): QueryDataUnit => {
+	const lower = Str.toLowerCase(metricName)
+	if (/\b(error[._-]?rate|percentage|percent)\b/.test(lower)) return "percent"
+	if (/[._](seconds|s)$/.test(lower) || /\b(duration[._]seconds)\b/.test(lower)) return "duration_s"
+	if (/\b(duration|latency|response[._]time)\b/.test(lower)) return "duration_ms"
+	if (/\b(bytes|memory|size)\b/.test(lower)) return "bytes"
+	return "number"
+}
+
+/**
+ * The unit of a query_data value. A metric reads in the unit it declares (`declaredUnit`, the
+ * stored `MetricUnit`); its name is a guess, used only when it declares none.
+ */
+export function inferQueryDataUnit(
+	source: string,
+	metric: string,
+	metricName?: string,
+	declaredUnit?: string,
+): QueryDataUnit {
 	if (source === "traces") {
 		if (metric === "error_rate") return "percent"
 		if (Str.includes("duration")(metric)) return "duration_ms"
 		return "number"
 	}
-	if (source === "logs") return "number"
-	// metrics
-	if (metricName) {
-		const lower = Str.toLowerCase(metricName)
-		if (/\b(error[._-]?rate|percentage|percent)\b/.test(lower)) return "percent"
-		if (/[._](seconds|s)$/.test(lower) || /\b(duration[._]seconds)\b/.test(lower)) return "duration_s"
-		if (/\b(duration|latency|response[._]time)\b/.test(lower)) return "duration_ms"
-		if (/\b(bytes|memory|size)\b/.test(lower)) return "bytes"
-	}
-	if (metric === "rate") return "requests_per_sec"
-	return "number"
+	if (source !== "metrics") return "number"
+	// A count of datapoints or observations is a number, whatever they measure.
+	if (metric === "count") return "number"
+	const declared = Str.trim(declaredUnit ?? "")
+	const unit =
+		declared === ""
+			? unitFromMetricName(metricName ?? "")
+			: (DECLARED_UNITS.get(declared) ?? "number")
+	return unit === "number" && metric === "rate" ? "requests_per_sec" : unit
 }

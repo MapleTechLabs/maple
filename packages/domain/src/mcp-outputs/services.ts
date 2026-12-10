@@ -116,6 +116,8 @@ export const ListMetricsMetricRow = Schema.Struct({
 	metricType: Schema.String,
 	serviceName: Schema.String,
 	metricUnit: Schema.String,
+	/** What the metric measures, as its instrumentation declared it. Absent when it declared nothing. */
+	metricDescription: Schema.optionalKey(Schema.String),
 	isMonotonic: Schema.Boolean,
 	dataPointCount: Schema.Number,
 	/** The names query_promql reads it by, one per component (`_bucket`, `_count`, `_sum` for a histogram). */
@@ -244,7 +246,10 @@ export const QueryDataUnitSchema = Schema.Literals([
 	"duration_us",
 	"duration_s",
 	"duration_ns",
+	/** A 0 to 1 ratio. */
 	"percent",
+	/** Already a percentage, 0 to 100 (a metric declared in `%`). */
+	"percent_100",
 	"number",
 	"bytes",
 	"requests_per_sec",
@@ -268,6 +273,10 @@ export const QueryDataQueryContextSchema = Schema.Struct({
 	severity: Schema.optionalKey(Schema.String),
 	metricName: Schema.optionalKey(Schema.String),
 	metricType: Schema.optionalKey(Schema.String),
+	/** The unit the metric declares (UCUM: `s`, `By`, `{request}`), as the monitored system sent it. */
+	metricUnit: Schema.optionalKey(Schema.String),
+	/** metrics on a sum or gauge: how the series of one group were combined. */
+	spaceAggregation: Schema.optionalKey(Schema.String),
 	attributeFilters: Schema.optionalKey(
 		Schema.Array(
 			Schema.Struct({

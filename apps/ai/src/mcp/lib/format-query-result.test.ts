@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest"
 import { renderQueryData } from "../tools/query-data"
-import { bucketLabels } from "./format-query-result"
+import { bucketLabels, inferQueryDataUnit } from "./format-query-result"
 import { renderToolDoc } from "./tool-doc"
 import { Array as Arr, String as Str } from "effect"
 
@@ -54,5 +54,48 @@ describe("query_data timeseries rendering", () => {
 		expect(text).not.toContain("| 0.00% |")
 		expect(text).toContain("no rows in that bucket")
 		expect(text).toContain("10:10:00 (partial)")
+	})
+})
+
+describe("inferQueryDataUnit", () => {
+	const metricUnit = (declaredUnit: string | undefined, metric = "avg", name = "http.server.request.duration") =>
+		inferQueryDataUnit("metrics", metric, name, declaredUnit)
+
+	it("reads the metric's declared unit before its name", () => {
+		// The OTel HTTP duration is in seconds; the name alone reads as milliseconds.
+		expect(metricUnit("s")).toBe("duration_s")
+		expect(metricUnit("ms")).toBe("duration_ms")
+		expect(metricUnit("us")).toBe("duration_us")
+		expect(metricUnit("ns")).toBe("duration_ns")
+		expect(metricUnit("By", "avg", "process.runtime.heap")).toBe("bytes")
+		expect(metricUnit("%", "avg", "system.cpu.load")).toBe("percent_100")
+		expect(metricUnit("1", "avg", "queue.memory.size")).toBe("number")
+	})
+
+	it("reads a unit it has no name for as a plain number, not as the name's guess", () => {
+		expect(metricUnit("KiBy", "avg", "jvm.memory.used")).toBe("number")
+		expect(metricUnit("{request}", "avg", "http.server.duration")).toBe("number")
+	})
+
+	it("guesses from the name only when no unit was declared", () => {
+		expect(metricUnit(undefined)).toBe("duration_ms")
+		expect(metricUnit("")).toBe("duration_ms")
+		expect(metricUnit(" ", "avg", "process.memory.usage")).toBe("bytes")
+	})
+
+	it("counts datapoints as a number whatever the metric measures", () => {
+		expect(metricUnit("s", "count")).toBe("number")
+		expect(metricUnit(undefined, "count")).toBe("number")
+	})
+
+	it("reads a rate of a dimensionless counter as per second", () => {
+		expect(metricUnit("1", "rate", "http.server.requests")).toBe("requests_per_sec")
+		expect(metricUnit("{request}", "rate", "http.server.requests")).toBe("requests_per_sec")
+		expect(metricUnit("By", "rate", "network.io")).toBe("bytes")
+	})
+
+	it("leaves traces and logs on their own vocabulary", () => {
+		expect(inferQueryDataUnit("traces", "p95_duration", undefined, "s")).toBe("duration_ms")
+		expect(inferQueryDataUnit("logs", "count")).toBe("number")
 	})
 })
