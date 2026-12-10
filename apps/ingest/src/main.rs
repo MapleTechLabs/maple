@@ -21634,12 +21634,12 @@ mod tests {
             );
             let resolver = make_resolver_with_ttls(
                 Arc::clone(&store),
-                Duration::from_millis(15),
-                Duration::from_millis(120),
-                Duration::from_millis(60),
+                Duration::from_millis(50),
+                Duration::from_secs(2),
+                Duration::from_secs(1),
             );
 
-            // Warm key.
+            // Warm key. Wide TTL margins keep slow runners inside each phase.
             let first = resolver
                 .resolve_ingest_key(raw_key)
                 .await
@@ -21659,7 +21659,7 @@ mod tests {
             );
 
             // Wait for positive cache to expire while still inside stale grace.
-            tokio::time::sleep(Duration::from_millis(30)).await;
+            tokio::time::sleep(Duration::from_millis(100)).await;
             let fetches_before = store.ingest_key_fetches.load(Ordering::Relaxed);
 
             // First refresh hits the store, fails transiently, sets backoff, and serves stale.
@@ -21690,7 +21690,7 @@ mod tests {
             );
 
             // Once stale grace expires (not extended by stale reads), fail closed.
-            tokio::time::sleep(Duration::from_millis(130)).await;
+            tokio::time::sleep(Duration::from_millis(2_200)).await;
             assert!(
                 resolver.resolve_ingest_key(raw_key).await.is_err(),
                 "stale fallback must expire after the bounded grace window"

@@ -790,14 +790,15 @@ impl IngestKeyResolver {
         // If this key was previously valid and its last refresh just failed with a
         // transient store error, serve the bounded stale identity during the short
         // backoff instead of immediately stalling another refresh slot.
-        let is_refresh = if let Some(stale) = self.last_known.get(&key_hash).await {
-            if self.refresh_backoff.get(&key_hash).await.is_some() {
-                let routing = self.routing.resolve_org_routing(&stale.org_id).await?;
-                return Ok(Some(stale.into_resolved(&routing)));
+        let is_refresh = match self.last_known.get(&key_hash).await {
+            Some(stale) if self.refresh_backoff.get(&key_hash).await.is_some() => {
+                if let Some(resolved) = self.resolve_stale(&key_hash, stale).await? {
+                    return Ok(Some(resolved));
+                }
+                false
             }
-            true
-        } else {
-            false
+            Some(_) => true,
+            None => false,
         };
 
         // Singleflight concurrent cache misses for the same key hash, using dedicated
@@ -821,16 +822,29 @@ impl IngestKeyResolver {
             }
             Err(error) => match error.as_ref() {
                 KeyLookupError::NotFound => Ok(None),
-                KeyLookupError::Store(message) => {
-                    if let Some(stale) = self.last_known.get(&key_hash).await {
-                        let routing = self.routing.resolve_org_routing(&stale.org_id).await?;
-                        Ok(Some(stale.into_resolved(&routing)))
-                    } else {
-                        Err(message.clone())
-                    }
-                }
+                KeyLookupError::Store(message) => match self.last_known.get(&key_hash).await {
+                    Some(stale) => match self.resolve_stale(&key_hash, stale).await? {
+                        Some(resolved) => Ok(Some(resolved)),
+                        None => Err(message.clone()),
+                    },
+                    None => Err(message.clone()),
+                },
             },
         }
+    }
+
+    /// Resolves a stale identity's routing, then serves it only if it is still in
+    /// `last_known`, so the grace deadline or a revocation during the await wins.
+    async fn resolve_stale(
+        &self,
+        key_hash: &str,
+        stale: IngestKeyIdentity,
+    ) -> Result<Option<ResolvedIngestKey>, String> {
+        let routing = self.routing.resolve_org_routing(&stale.org_id).await?;
+        if !self.last_known.contains_key(key_hash) {
+            return Ok(None);
+        }
+        Ok(Some(stale.into_resolved(&routing)))
     }
 }
 
