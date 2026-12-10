@@ -67,6 +67,21 @@ export function formatBytes(bytes: number): string {
 	return `${byteDigits(value)} ${BINARY_UNITS[unit]}`
 }
 
+/** Whole or fractional cores as PlanetScale publishes them ("2", "1/2", "1/8"); else trimmed decimal. */
+export function formatCpuCores(cores: number): string {
+	if (!Number.isFinite(cores) || cores <= 0) return "0"
+	const eighths = Math.round(cores * 8)
+	if (eighths > 0 && Math.abs(cores * 8 - eighths) < 1e-9 && eighths % 8 !== 0) {
+		const whole = Math.floor(eighths / 8)
+		const rest = eighths % 8
+		const gcd = (a: number, b: number): number => (b === 0 ? a : gcd(b, a % b))
+		const d = gcd(rest, 8)
+		const frac = `${rest / d}/${8 / d}`
+		return whole > 0 ? `${whole} ${frac}` : frac
+	}
+	return String(Number(cores.toFixed(2)))
+}
+
 /** Decimal (1000-based) byte size — warehouse storage and anything billed. */
 export function formatStorageBytes(bytes: number): string {
 	if (!Number.isFinite(bytes) || bytes <= 0) return "0 B"

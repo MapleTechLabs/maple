@@ -40,6 +40,8 @@ type Inner = ReturnType<typeof timeseriesInner>
 
 const WORKLOAD_METRIC_NAMES = Rec.values(API_WORKLOAD_METRIC)
 const POD_METRIC_NAMES = Rec.values(API_POD_METRIC)
+/** The branch's cluster capacity, emitted by the poller from PlanetScale's SKU table. */
+const CLUSTER_METRIC_NAMES = ["planetscale_cluster_cpu_cores", "planetscale_cluster_ram_bytes"] as const
 
 const ALL_METRIC_NAMES = [
 	...CONNECTION_METRIC_NAMES,
@@ -50,6 +52,7 @@ const ALL_METRIC_NAMES = [
 	...WAL_METRIC_NAMES,
 	...WORKLOAD_METRIC_NAMES,
 	...POD_METRIC_NAMES,
+	...CLUSTER_METRIC_NAMES,
 ]
 
 export interface PlanetScaleInfraTimeseriesOutput {
@@ -86,6 +89,11 @@ export interface PlanetScaleInfraTimeseriesOutput {
 	readonly iops: number
 	readonly memRssBytes: number
 	readonly memCacheBytes: number
+	/** The branch's cluster capacity from PlanetScale's SKU table; 0 samples = unknown. */
+	readonly clusterSamples: number
+	readonly clusterCpuCores: number
+	readonly clusterRamBytes: number
+	readonly clusterName: string | null
 }
 
 /**
@@ -143,6 +151,13 @@ const timeseriesInner = () =>
 			memCache: CH.sumIf($.Value, $.MetricName.eq(API_POD_METRIC.memCache)),
 			rssN: CH.countIf($.MetricName.eq(API_POD_METRIC.memRss)),
 			cacheN: CH.countIf($.MetricName.eq(API_POD_METRIC.memCache)),
+			clusterCpuAt: CH.maxIf($.Value, $.MetricName.eq("planetscale_cluster_cpu_cores")),
+			clusterCpuN: CH.countIf($.MetricName.eq("planetscale_cluster_cpu_cores")),
+			clusterRamAt: CH.maxIf($.Value, $.MetricName.eq("planetscale_cluster_ram_bytes")),
+			clusterSkuAt: CH.anyIf(
+				$.Attributes.get("planetscale_cluster_name"),
+				$.MetricName.eq("planetscale_cluster_cpu_cores"),
+			),
 		}))
 		// One row per (branch, instant): the series of one instant collapse here, and
 		// level 2 buckets per branch so branches sampled apart are never summed raw.
@@ -195,6 +210,11 @@ const branchBucketOuter = (inner: Inner) =>
 				memCacheAvg: finiteOrZero(CH.avgIf($.memCache, $.cacheN.gt(0))),
 				rssPts: CH.countIf($.rssN.gt(0)),
 				cachePts: CH.countIf($.cacheN.gt(0)),
+				// The cluster size is constant per branch: its reported values ride along.
+				clusterCpu: CH.maxIf($.clusterCpuAt, $.clusterCpuN.gt(0)),
+				clusterRam: CH.maxIf($.clusterRamAt, $.clusterCpuN.gt(0)),
+				clusterSku: CH.anyIf($.clusterSkuAt, $.clusterCpuN.gt(0)),
+				clusterPts: CH.countIf($.clusterCpuN.gt(0)),
 			}
 		})
 		.groupBy("branch", "bucket")
@@ -234,6 +254,10 @@ const bucketOuter = (branchBuckets: ReturnType<typeof branchBucketOuter>) =>
 			iops: finiteOrZero(CH.sum($.iopsAvg)),
 			memRssBytes: finiteOrZero(CH.sum($.memRssAvg)),
 			memCacheBytes: finiteOrZero(CH.sum($.memCacheAvg)),
+			clusterSamples: CH.sum($.clusterPts),
+			clusterCpuCores: CH.max_($.clusterCpu),
+			clusterRamBytes: CH.max_($.clusterRam),
+			clusterName: CH.any_($.clusterSku),
 		}))
 		.groupBy("bucket")
 		.orderBy(["bucket", "asc"])

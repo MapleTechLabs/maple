@@ -9,9 +9,13 @@ describe("formatWithAbsolute", () => {
 		expect(formatWithAbsolute(72, 100e9, "storageUsedPercent")).toBe("72% · 100 GB")
 	})
 
-	it("leaves CPU percent-only and a missing figure alone", () => {
-		expect(formatWithAbsolute(41, 2, "cpuMaxPercent")).toBe("41%")
+	it("names the instance's cores beside the CPU percent", () => {
+		expect(formatWithAbsolute(41, 0.5, "cpuMaxPercent")).toBe("41% · 1/2 vCPU")
+		expect(formatWithAbsolute(41, 2, "cpuMaxPercent")).toBe("41% · 2 vCPU")
+		expect(formatWithAbsolute(41, null, "cpuMaxPercent")).toBe("41%")
+	})
+
+	it("leaves a missing figure alone", () => {
 		expect(formatWithAbsolute(72, null, "storageUsedPercent")).toBe("72%")
-		expect(formatWithAbsolute(120, 5, "replicaLagMaxSeconds")).toBe("2m")
 	})
 })

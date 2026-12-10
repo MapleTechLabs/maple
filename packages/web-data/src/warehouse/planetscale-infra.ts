@@ -47,6 +47,11 @@ export interface PlanetScaleInfraTimeseriesRow {
 	cacheSamples: number
 	memRssBytes: number | null
 	memCacheBytes: number | null
+	/** The branch's cluster size from PlanetScale's SKU table; null when unknown. */
+	clusterSamples: number
+	clusterName: string | null
+	clusterCpuCores: number | null
+	clusterRamBytes: number | null
 }
 
 /** A bucket's value when its series sampled there, else null: a gap, never a zero. */
@@ -270,6 +275,10 @@ export const getPlanetScaleInfraTimeseries = Effect.fn("QueryEngine.getPlanetSca
 					cacheSamples: Number(row.cacheSamples ?? 0),
 					memRssBytes: sampled(row, "rssSamples", "memRssBytes"),
 					memCacheBytes: sampled(row, "cacheSamples", "memCacheBytes"),
+					clusterSamples: Number(row.clusterSamples ?? 0),
+					clusterName: row.clusterName == null ? null : wireString(row.clusterName),
+					clusterCpuCores: sampled(row, "clusterSamples", "clusterCpuCores"),
+					clusterRamBytes: sampled(row, "clusterSamples", "clusterRamBytes"),
 				}
 			}),
 		}

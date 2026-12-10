@@ -220,6 +220,7 @@ const BranchSchema = Schema.Struct({
 	name: Schema.String,
 	production: Schema.optionalKey(Schema.NullOr(Schema.Boolean)),
 	ready: Schema.optionalKey(Schema.NullOr(Schema.Boolean)),
+	cluster_name: Schema.optionalKey(Schema.NullOr(Schema.String)),
 })
 
 /**
@@ -515,12 +516,17 @@ export class PlanetScaleService extends Context.Service<PlanetScaleService, Plan
 									)(items),
 								),
 							)
-							const branchInfos: PlanetScaleBranchInfo[] = Arr.map(branches, (branch) => ({
-								id: branch.id,
-								name: branch.name,
-								production: branch.production ?? false,
-								ready: branch.ready ?? true,
-							}))
+							const branchInfos: PlanetScaleBranchInfo[] = Arr.map(branches, (branch) => {
+								const cluster =
+									branch.cluster_name != null ? { clusterName: branch.cluster_name } : null
+								return {
+									id: branch.id,
+									name: branch.name,
+									production: branch.production ?? false,
+									ready: branch.ready ?? true,
+									...(cluster !== null ? cluster : null),
+								}
+							})
 							return { db, branches: branchInfos }
 						}),
 					{ concurrency: 4 },

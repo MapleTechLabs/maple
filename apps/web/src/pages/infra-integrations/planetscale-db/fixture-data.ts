@@ -80,6 +80,10 @@ export const SERIES: ReadonlyArray<TimeseriesRow> = Arr.makeBy(12, (index) => ({
 	cacheSamples: 12,
 	memRssBytes: 1.4e9,
 	memCacheBytes: 2.1e9,
+	clusterSamples: 12,
+	clusterName: "PS-40",
+	clusterCpuCores: 0.5,
+	clusterRamBytes: 4e9,
 }))
 
 const event = (

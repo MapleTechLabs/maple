@@ -54,6 +54,10 @@ export const TimeseriesRow = Schema.Struct({
 	cacheSamples: Schema.Number,
 	memRssBytes: Schema.NullOr(Schema.Number),
 	memCacheBytes: Schema.NullOr(Schema.Number),
+	clusterSamples: Schema.Number,
+	clusterName: Schema.NullOr(Schema.String),
+	clusterCpuCores: Schema.NullOr(Schema.Number),
+	clusterRamBytes: Schema.NullOr(Schema.Number),
 })
 
 export type TimeseriesRow = typeof TimeseriesRow.Type

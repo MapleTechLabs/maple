@@ -3,6 +3,8 @@ import {
 	BASE_METRICS_BY_KIND,
 	apiMetricRows,
 	apiMetricsFor,
+	clusterMetricRows,
+	parseCpuCores,
 	type ApiMetricBranch,
 	type ApiMetricSeries,
 } from "./api-metrics"
@@ -122,6 +124,49 @@ describe("apiMetricRows", () => {
 			expect(valuesOf(rows, "planetscale_api_latency_p99_ms")).toEqual([18.2])
 			expect(valuesOf(rows, "queries")).toEqual([])
 		}
+	})
+})
+
+describe("clusterMetricRows", () => {
+	it("emits the SKU's vCPU and RAM with the cluster name as an attribute", () => {
+		const rows = clusterMetricRows(postgres, window, { name: "PS-40", cpuCores: 0.5, ramBytes: 4e9 })
+		expect(Arr.map(rows, (row) => row.metric_name)).toEqual([
+			"planetscale_cluster_cpu_cores",
+			"planetscale_cluster_ram_bytes",
+		])
+		expect(rows[0]?.value).toBe(0.5)
+		expect(rows[0]?.metric_attributes["planetscale_cluster_name"]).toBe("PS-40")
+		expect(rows[1]?.value).toBe(4e9)
+		expect(rows[1]?.metric_unit).toBe("By")
+	})
+
+	it("covers every minute of a backfill window", () => {
+		const rows = clusterMetricRows(
+			postgres,
+			{ fromSeconds: T0, untilSeconds: T0 + 180 },
+			{
+				name: "PS-40",
+				cpuCores: 0.5,
+				ramBytes: 4e9,
+			},
+		)
+		expect(Arr.filter(rows, (row) => row.metric_name === "planetscale_cluster_cpu_cores")).toHaveLength(3)
+	})
+
+	it("reads nothing without a SKU or with an unusable one", () => {
+		expect(clusterMetricRows(postgres, window, null)).toEqual([])
+		expect(clusterMetricRows(postgres, window, { name: "?", cpuCores: null, ramBytes: null })).toEqual([])
+	})
+})
+
+describe("parseCpuCores", () => {
+	it("reads fractions and whole numbers, junk as null", () => {
+		expect(parseCpuCores("1/8")).toBe(0.125)
+		expect(parseCpuCores("1/2")).toBe(0.5)
+		expect(parseCpuCores("2")).toBe(2)
+		expect(parseCpuCores("")).toBe(null)
+		expect(parseCpuCores("fast")).toBe(null)
+		expect(parseCpuCores("0")).toBe(null)
 	})
 })
 

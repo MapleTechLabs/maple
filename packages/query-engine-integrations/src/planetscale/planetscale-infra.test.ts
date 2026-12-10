@@ -70,6 +70,10 @@ describe("planetscaleInfraTimeseriesSQL", () => {
 						cacheSamples: "6",
 						memRssBytes: "1400000000",
 						memCacheBytes: "2100000000",
+						clusterSamples: "6",
+						clusterCpuCores: "0.5",
+						clusterRamBytes: "4000000000",
+						clusterName: "PS-40",
 					},
 				]),
 			),
@@ -102,6 +106,10 @@ describe("planetscaleInfraTimeseriesSQL", () => {
 				cacheSamples: 6,
 				memRssBytes: 1400000000,
 				memCacheBytes: 2100000000,
+				clusterSamples: 6,
+				clusterCpuCores: 0.5,
+				clusterRamBytes: 4000000000,
+				clusterName: "PS-40",
 			},
 		])
 	})

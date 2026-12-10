@@ -112,6 +112,8 @@ const UNITS = new Map([
 	["planetscale_postgres_wal_size_bytes", "By"],
 	["planetscale_volume_capacity_bytes", "By"],
 	["planetscale_volume_available_bytes", "By"],
+	["planetscale_cluster_cpu_cores", "{cpu}"],
+	["planetscale_cluster_ram_bytes", "By"],
 	["planetscale_api_connections", "{connection}"],
 	["planetscale_api_queries", "{query}/s"],
 	["planetscale_api_query_errors", "{error}/s"],
@@ -145,6 +147,8 @@ export interface ApiMetricBranch {
 	readonly branchId: string
 	/** The `service.name` Prometheus scraping uses for the organization, `PlanetScale (<org>)`. */
 	readonly serviceName: string
+	/** The SKU naming the branch's cluster size ("PS-40"), when discovery saw it. */
+	readonly clusterName?: string
 }
 
 const row = (
@@ -219,6 +223,58 @@ export const apiMetricRows = (
 		rows.push(
 			row(branch, "planetscale_volume_available_bytes", timestamp, Math.max(capacity - used, 0), {}),
 		)
+	}
+	return rows
+}
+
+/** The branch's cluster size ("PS-40") resolved to honest vCPU and RAM figures. */
+export interface ClusterSku {
+	readonly name: string
+	readonly cpuCores: number | null
+	readonly ramBytes: number | null
+}
+
+/** PlanetScale's `cpu` string is a fraction ("1/8") or a whole number ("2"); junk reads as null. */
+export const parseCpuCores = (cpu: string): number | null => {
+	const fraction = /^\s*(\d+)\s*\/\s*(\d+)\s*$/.exec(cpu)
+	if (fraction !== null) {
+		const divisor = Number(fraction[2])
+		return divisor > 0 ? Number(fraction[1]) / divisor : null
+	}
+	const value = Number(cpu)
+	return Number.isFinite(value) && value > 0 ? value : null
+}
+
+/**
+ * The cluster's capacity as plain gauges, one pair per minute of the window, so the timeseries
+ * query can carry vCPU/RAM beside the utilization percentages. An unknown SKU reads nothing:
+ * the charts fall back to percent-only rather than invent a size.
+ */
+export const clusterMetricRows = (
+	branch: ApiMetricBranch,
+	window: { readonly fromSeconds: number; readonly untilSeconds: number },
+	sku: ClusterSku | null,
+): Array<MetricGaugeRow> => {
+	if (sku === null) return []
+	const cpuCores = sku.cpuCores
+	const ramBytes = sku.ramBytes
+	if (cpuCores === null && ramBytes === null) return []
+	const rows: Array<MetricGaugeRow> = []
+	for (let ts = window.fromSeconds; ts < window.untilSeconds; ts += 60) {
+		if (cpuCores !== null) {
+			rows.push(
+				row(branch, "planetscale_cluster_cpu_cores", ts, cpuCores, {
+					planetscale_cluster_name: sku.name,
+				}),
+			)
+		}
+		if (ramBytes !== null) {
+			rows.push(
+				row(branch, "planetscale_cluster_ram_bytes", ts, ramBytes, {
+					planetscale_cluster_name: sku.name,
+				}),
+			)
+		}
 	}
 	return rows
 }
