@@ -21887,7 +21887,7 @@ mod tests {
                 client: Client::new().into(),
                 url: "http://169.254.170.2/v2/credentials/test".to_owned(),
                 authorization: Some(ecs_auth.to_owned()),
-                cached: std::sync::Mutex::new(None),
+                cached: tokio::sync::Mutex::new(None),
             };
             let provider_debug = format!("{provider:?}");
             assert!(!provider_debug.contains(ecs_auth));
