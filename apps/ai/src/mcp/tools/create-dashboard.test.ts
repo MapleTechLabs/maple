@@ -42,7 +42,9 @@ describe("buildSimpleWidgets", () => {
 	})
 
 	it("accepts an attr.<key> group_by for logs", () => {
-		const widgets = buildSimpleWidgets([{ title: "Errors by tenant", source: "logs", group_by: "attr.tenantId" }])
+		const widgets = buildSimpleWidgets([
+			{ title: "Errors by tenant", source: "logs", group_by: "attr.tenantId" },
+		])
 		const draft = typeof widgets === "string" ? undefined : dataSourceQuerySet(widgets[0]?.dataSource)
 		expect(draft?.queries[0]?.groupBy).toEqual(["attr.tenantId"])
 	})

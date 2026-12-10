@@ -1182,7 +1182,10 @@ describe("query builder parity with the query engine", () => {
 
 		it("keeps the first key of a kind and says which one it dropped", () => {
 			const result = buildTimeseriesQuerySpec(logsDraft({ groupBy: ["attr.a", "attr.b"] }))
-			expect(result.query).toMatchObject({ groupBy: ["attribute"], filters: { groupByAttributeKey: "a" } })
+			expect(result.query).toMatchObject({
+				groupBy: ["attribute"],
+				filters: { groupByAttributeKey: "a" },
+			})
 			expect(Arr.join(result.warnings, " ")).toContain("attr.b")
 		})
 

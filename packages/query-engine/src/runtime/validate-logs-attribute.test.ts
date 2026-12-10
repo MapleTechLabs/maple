@@ -77,7 +77,9 @@ describe("logs attribute grouping", () => {
 			).pipe(Effect.flip)
 			assert.strictEqual(error._tag, "@maple/http/errors/QueryEngineValidationError")
 			if (error._tag === "@maple/http/errors/QueryEngineValidationError") {
-				assert.deepStrictEqual(error.details, ["groupBy=attribute requires filters.groupByAttributeKey"])
+				assert.deepStrictEqual(error.details, [
+					"groupBy=attribute requires filters.groupByAttributeKey",
+				])
 			}
 		}),
 	)

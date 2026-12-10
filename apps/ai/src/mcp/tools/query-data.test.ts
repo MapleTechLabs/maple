@@ -95,7 +95,12 @@ describe("buildRawSpec", () => {
 
 	it("groups a logs timeseries by a log attribute or a resource attribute", () => {
 		const attribute = buildRawSpec(
-			params({ source: "logs", kind: "timeseries", group_by: "attribute", attribute_key: "http.route" }),
+			params({
+				source: "logs",
+				kind: "timeseries",
+				group_by: "attribute",
+				attribute_key: "http.route",
+			}),
 			resolved(),
 		)
 		expect(attribute).toMatchObject({
@@ -105,7 +110,12 @@ describe("buildRawSpec", () => {
 		})
 		expect(() => decode(attribute)).not.toThrow()
 		const resource = buildRawSpec(
-			params({ source: "logs", kind: "timeseries", group_by: "attribute", attribute_key: "k8s.pod.name" }),
+			params({
+				source: "logs",
+				kind: "timeseries",
+				group_by: "attribute",
+				attribute_key: "k8s.pod.name",
+			}),
 			resolved({ groupBy: "resource_attribute", attributeScope: "resource" }),
 		)
 		expect(resource).toMatchObject({

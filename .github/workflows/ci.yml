@@ -662,7 +662,7 @@ jobs:
                     ingest-rule-preview service-identity cost-service-links
                     span-metrics-rate-rollup local-log-explorer trace-facets-rollup-retention
                     local-store-trace-index-retention self-managed-retention-sorting-key
-                    infra-metrics-hourly
+                    infra-metrics-hourly logs-attribute-group-by
                   )
                   log_dir="$RUNNER_TEMP/chdb-cli-logs"
                   mkdir -p "$log_dir"

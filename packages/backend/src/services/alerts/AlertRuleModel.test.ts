@@ -61,9 +61,9 @@ describe("compileRulePlan", () => {
 
 	it.effect("a trace signal alert refuses a second resource key", () =>
 		Effect.gen(function* () {
-			const error = yield* compileRulePlan(traceRule(["resource.host.name", "resource.k8s.pod.name"])).pipe(
-				Effect.flip,
-			)
+			const error = yield* compileRulePlan(
+				traceRule(["resource.host.name", "resource.k8s.pod.name"]),
+			).pipe(Effect.flip)
 			expect(error.message).toContain("single resource.* key")
 		}),
 	)
