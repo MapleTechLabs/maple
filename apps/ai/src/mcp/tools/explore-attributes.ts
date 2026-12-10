@@ -47,25 +47,27 @@ const LOG_RESOURCE_NOTE =
 const LOG_SERVICE_NOTE =
 	"`service` was not applied: log attribute keys and values come from an org-wide hourly rollup that holds no service."
 
-// Metric labels are their own scope; span/resource scoping only applies to traces.
+const logSourceLabel = (output: Output): string =>
+	output.scope === "resource" ? "logs (resource attributes)" : "logs (log record attributes)"
+
 const sourceLabelOf = (output: Output): string =>
-	output.source === "logs"
-		? output.scope === "resource"
-			? "logs (resource attributes)"
-			: "logs (log record attributes)"
-		: output.source === "metrics"
-			? output.metricName === undefined
-				? "metrics (all sum metrics)"
-				: `metrics (${output.metricName})`
-			: output.source === "product_events"
-				? output.eventName === undefined
-					? "product events (every event)"
-					: `product events (${output.eventName})`
-				: output.source === "user_properties" || output.source === "group_properties"
-					? output.source === "user_properties"
-						? "user properties (current values, by users holding them)"
-						: "account properties (current values, by accounts holding them)"
-					: `${output.source} (${output.scope ?? "span"})`
+	output.source === "logs" ? logSourceLabel(output) : otherSourceLabel(output)
+
+// Metric labels are their own scope; span/resource scoping only applies to traces.
+const otherSourceLabel = (output: Output): string =>
+	output.source === "metrics"
+		? output.metricName === undefined
+			? "metrics (all sum metrics)"
+			: `metrics (${output.metricName})`
+		: output.source === "product_events"
+			? output.eventName === undefined
+				? "product events (every event)"
+				: `product events (${output.eventName})`
+			: output.source === "user_properties" || output.source === "group_properties"
+				? output.source === "user_properties"
+					? "user properties (current values, by users holding them)"
+					: "account properties (current values, by accounts holding them)"
+				: `${output.source} (${output.scope ?? "span"})`
 
 /** What narrows a product-event read: its event, the service that sent it, and the window. */
 const eventScope = (output: Output) => ({
@@ -117,61 +119,58 @@ const renderValues = (output: Output, key: string): ToolDoc => {
 	const values = output.values ?? []
 	const sourceLabel = sourceLabelOf(output)
 	const next: NextCall =
-		output.source === "logs"
-			? logValueNext(output, key)
-			: output.source === "user_properties" || output.source === "group_properties"
+		output.source === "user_properties" || output.source === "group_properties"
+			? doc.next(
+					"query_data",
+					{
+						source: "product_events",
+						kind: "breakdown",
+						metric: output.source === "user_properties" ? "users" : "groups",
+						group_by: output.source === "user_properties" ? "user_property" : "group_property",
+						property_key: key,
+					},
+					"count active users or accounts per value of this property",
+				)
+			: output.source === "product_events"
 				? doc.next(
 						"query_data",
 						{
 							source: "product_events",
 							kind: "breakdown",
-							metric: output.source === "user_properties" ? "users" : "groups",
-							group_by:
-								output.source === "user_properties" ? "user_property" : "group_property",
-							property_key: key,
+							group_by: "attribute",
+							attribute_key: key,
+							...eventScope(output),
 						},
-						"count active users or accounts per value of this property",
+						"count events per value of this property",
 					)
-				: output.source === "product_events"
+				: output.source === "metrics"
 					? doc.next(
 							"query_data",
 							{
-								source: "product_events",
+								source: "metrics",
 								kind: "breakdown",
 								group_by: "attribute",
 								attribute_key: key,
-								...eventScope(output),
+								metric_name: output.metricName,
+								metric_type: output.metricType,
+								service: output.service,
 							},
-							"count events per value of this property",
+							output.metricName === undefined
+								? "break a metric down by this label (add metric_name and metric_type)"
+								: "break this metric down by this label",
 						)
-					: output.source === "metrics"
-						? doc.next(
-								"query_data",
-								{
-									source: "metrics",
-									kind: "breakdown",
-									group_by: "attribute",
-									attribute_key: key,
-									metric_name: output.metricName,
-									metric_type: output.metricType,
-									service: output.service,
-								},
-								output.metricName === undefined
-									? "break a metric down by this label (add metric_name and metric_type)"
-									: "break this metric down by this label",
-							)
-						: doc.next(
-								"query_data",
-								{
-									source: "traces",
-									kind: "timeseries",
-									attribute_key: key,
-									...(values[0] === undefined
-										? undefined
-										: { attribute_value: values[0].value }),
-								},
-								"chart traces filtered by this attribute",
-							)
+					: doc.next(
+							"query_data",
+							{
+								source: "traces",
+								kind: "timeseries",
+								attribute_key: key,
+								...(values[0] === undefined
+									? undefined
+									: { attribute_value: values[0].value }),
+							},
+							"chart traces filtered by this attribute",
+						)
 	return {
 		title: `Attribute Values: ${key}`,
 		scope: [["Source", sourceLabel], ...(timeScope(output) ?? [])],
@@ -186,7 +185,7 @@ const renderValues = (output: Output, key: string): ToolDoc => {
 							Arr.map(values, (v) => [v.value, formatNumber(v.count)]),
 						),
 					],
-		next: [next],
+		next: [output.source === "logs" ? logValueNext(output, key) : next],
 	}
 }
 

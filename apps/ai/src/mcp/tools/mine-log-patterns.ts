@@ -116,8 +116,8 @@ export function registerMineLogPatternsTool(server: McpToolRegistrar) {
 									{
 										// The filters it was mined under, narrowed to its service and to errors.
 										...logFilterArgs(output.filters),
-										min_severity:
-											output.filters?.minSeverity === "FATAL" ? "FATAL" : "ERROR",
+										severity: "ERROR",
+										min_severity: undefined,
 										service: topKey(errorPattern.serviceCounts),
 										start_time: output.timeRange.start,
 										end_time: output.timeRange.end,
