@@ -34,10 +34,13 @@ On a split rule the setting watches each group. Once a check has seen a group, a
 
 - A group the rule has never seen opens nothing, so a query that matches nothing stays quiet. Use a rule with no split to catch that.
 - Resolving a group's incident by hand retires the group only if that incident was open for no data. After a threshold incident is resolved by hand, the group going silent still fires.
-- Changing what the rule measures (its query, filters, environments or split), or switching the rule off and on, makes it forget every group and start over.
-- A rule checks at most 50 missing groups on each check, those not yet firing first. The groups past that limit are not checked and do not fire; one that already has an incident keeps it open. A missing group left unchecked for 24 hours is forgotten.
+- While a live alert flow handles the rule, its incidents belong to the flow, and resolving one by hand does not retire the group. Switch the rule off and on to make it forget its groups.
+- Changing what the rule measures (its query, filters, environments or split), changing this setting, or switching the rule off and on, makes it forget every group and start over. A group has to report again after that before its absence can fire.
+- A rule checks at most 50 missing groups on each check, those not yet firing first. The groups past that limit are not checked and do not fire; one that already has an incident keeps it open. A missing group left unchecked for 24 hours is forgotten. If it still has an incident then, that incident is closed the way the next paragraph describes for the setting off.
 
-With the setting off, a missing group is skipped. If it has an open incident, Maple checks whether its services still send telemetry. If they do, the incident resolves. If their telemetry has stopped, the incident stays open for up to 6 hours and then resolves. When Maple cannot run that check at all, the incident stays open until it can.
+With the setting off, a missing group is skipped. If it has an open incident, Maple checks whether its services still send telemetry, and resolves the incident when they do. When their telemetry has stopped, the incident stays open for up to 6 hours and then resolves. When Maple cannot run that check at all, the incident stays open until it can.
+
+That check covers the group's own service on a rule split by service, and the rule's services otherwise. A rule with no service filter that is split by something else, such as HTTP status, is checked against the whole organization, so telemetry from any service resolves the incident.
 
 On an **SQL** rule that returns a `group` column, the setting counts a breach only when the query returns no rows at all.
 

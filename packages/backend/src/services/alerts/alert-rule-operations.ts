@@ -63,7 +63,6 @@ import {
 	decodeAlertRuleIdSync,
 	decodeIsoDateTimeStringSync,
 	EMPTY_OBSERVATION,
-	ruleStructureChanged,
 	type EvaluatedRule,
 } from "./alert-service-shared"
 
@@ -156,11 +155,9 @@ export const makeAlertRuleOperations = (options: {
 		}
 		const oldNormalized = yield* normalizeRuleRow(oldRow)
 		const newNormalized = yield* normalizeRule(orgId, request)
-		const result = yield* upsertRuleRow(orgId, userId, ruleId, request)
+		// The write decides a fresh start under the rule lock and forgets the rule's groups with it.
+		const { document: result, startsFresh } = yield* upsertRuleRow(orgId, userId, ruleId, request)
 
-		const startsFresh =
-			(oldNormalized.enabled && !newNormalized.enabled) ||
-			ruleStructureChanged(oldNormalized, newNormalized)
 		if (startsFresh) {
 			// Switched off, or the evaluation mode changed: resolve all and let the scheduler
 			// re-evaluate fresh, which also ends a quiet a resolve by hand left behind.

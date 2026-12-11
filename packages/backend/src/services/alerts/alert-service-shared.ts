@@ -496,6 +496,10 @@ export const ruleStructureChanged = (oldRule: NormalizedRule, newRule: Normalize
 	return mode(oldRule) !== mode(newRule)
 }
 
+/** An edit after which the rule forgets its groups and incidents: switched off, or judged another way. */
+export const ruleStartsFresh = (oldRule: NormalizedRule, newRule: NormalizedRule): boolean =>
+	(oldRule.enabled && !newRule.enabled) || ruleStructureChanged(oldRule, newRule)
+
 // Unchanged-state ticks skip the alert_rule_states upsert so the Electric
 // shape stays quiet; lastEvaluatedAt is refreshed at most this often. Under
 // 5 minutes, so claim jitter cannot skip a refresh on a 5-minute rule.

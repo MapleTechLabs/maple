@@ -352,18 +352,7 @@ export const makeAlertIncidentResolution = (options: {
 		const closedAt = yield* now
 		yield* dbExecute((db) => closeSignalEpisodes(db, orgId, ruleId, staleKeys, closedAt))
 
-		if (toResolve.length === 0) {
-			// A fresh start forgets the rule's groups even when none had an incident: a rule
-			// that alerts on absent groups would otherwise still expect the old ones.
-			if (opts.resolveAll) {
-				yield* dbExecute((db) =>
-					db.run(
-						PG.deleteFrom(AlertRuleStates).where(($) => [$.orgId.eq(orgId), $.ruleId.eq(ruleId)]),
-					),
-				)
-			}
-			return
-		}
+		if (toResolve.length === 0) return
 
 		const timestamp = yield* now
 		const syntheticEvaluation = makeSyntheticResolveEvaluation(

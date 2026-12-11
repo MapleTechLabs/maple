@@ -1,8 +1,14 @@
 import { AlertRuleUpsertRequest, type OrgId } from "@maple/domain/http"
 import { afterEach, assert, describe, it } from "@effect/vitest"
-import { Array as Arr, Duration, Effect, String as Str } from "effect"
+import { Array as Arr, Duration, Effect, Exit, String as Str } from "effect"
 import { TestClock } from "effect/testing"
-import { cleanupTestDbs, createTestDb, queryFirstRow, type TestDb } from "@maple/backend/testing/test-pglite"
+import {
+	cleanupTestDbs,
+	createTestDb,
+	executeSql,
+	queryFirstRow,
+	type TestDb,
+} from "@maple/backend/testing/test-pglite"
 import { MAX_ABSENT_GROUPS_PER_CHECK } from "./absent-groups"
 import type { AlertIncidentActor } from "./AlertIncidentAckService"
 import {
@@ -85,6 +91,11 @@ const rememberedGroups = (testDb: TestDb, ruleId: string) =>
 			[ruleId],
 		),
 	).pipe(Effect.map((row) => row?.groups ?? []))
+
+const REFUSE_STATE_DELETE_FUNCTION = `create function refuse_state_delete() returns trigger
+	language plpgsql as $$ begin raise exception 'state rows cannot be deleted'; end $$`
+const REFUSE_STATE_DELETE_TRIGGER = `create trigger refuse_state_delete before delete on alert_rule_states
+	for each statement execute function refuse_state_delete()`
 
 describe("a grouped rule that alerts on no data", () => {
 	it.effect("fires for a group that stops reporting, and resolves when it reports again", () => {
@@ -296,6 +307,45 @@ describe("a grouped rule that alerts on no data", () => {
 			yield* ticks(alerts, 3)
 			assert.deepStrictEqual(yield* incidentsOf(alerts, orgId), [])
 			assert.deepStrictEqual(yield* rememberedGroups(testDb, rule.id), ["checkout"])
+		}).pipe(Effect.provide(makeLayer(testDb, makeWarehouseStub(state), { fetch: okFetch })))
+	})
+
+	it.effect("forgets every group on the retry of an edit whose first attempt could not forget them", () => {
+		const testDb = createTestDb(trackedDbs)
+		const state = { tracesAggregateRows: [healthy("checkout"), healthy("payments")] }
+		const storedEnvironments = Effect.promise(() =>
+			queryFirstRow<{ environments: ReadonlyArray<string> | null }>(
+				testDb,
+				`select environments_json as "environments" from alert_rules where org_id = $1`,
+				["org_absent_edit_retry"],
+			),
+		).pipe(Effect.map((row) => row?.environments ?? null))
+		return Effect.gen(function* () {
+			yield* TestClock.setTime(DEFAULT_CLOCK_EPOCH_MS)
+			const alerts = yield* alertServices
+			const orgId = asOrgId("org_absent_edit_retry")
+			const rule = yield* createGroupedRule(alerts, orgId, true)
+			yield* alerts.runSchedulerTick()
+
+			// The database refuses the delete that forgets the groups.
+			yield* Effect.promise(() => executeSql(testDb, REFUSE_STATE_DELETE_FUNCTION))
+			yield* Effect.promise(() => executeSql(testDb, REFUSE_STATE_DELETE_TRIGGER))
+			const refused = yield* Effect.exit(rule.edit({ environments: ["production"] }))
+			assert.isTrue(Exit.isFailure(refused))
+			// The edit did not land without it, so the same request is still a change.
+			assert.isNull(yield* storedEnvironments)
+			assert.deepStrictEqual(yield* rememberedGroups(testDb, rule.id), ["checkout", "payments"])
+
+			yield* Effect.promise(() =>
+				executeSql(testDb, "drop trigger refuse_state_delete on alert_rule_states"),
+			)
+			yield* rule.edit({ environments: ["production"] })
+			assert.deepStrictEqual(yield* storedEnvironments, ["production"])
+			assert.deepStrictEqual(yield* rememberedGroups(testDb, rule.id), [])
+
+			state.tracesAggregateRows = [healthy("checkout")]
+			yield* ticks(alerts, 3)
+			assert.deepStrictEqual(yield* incidentsOf(alerts, orgId), [])
 		}).pipe(Effect.provide(makeLayer(testDb, makeWarehouseStub(state), { fetch: okFetch })))
 	})
 

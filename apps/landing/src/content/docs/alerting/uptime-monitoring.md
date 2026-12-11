@@ -8,13 +8,13 @@ navLabel: "Uptime monitoring"
 
 Maple watches availability in five ways. Each catches failures the others miss, and most services combine two of them:
 
-| Monitor                                                               | What it does                                                                                                                     | Use it for                                                                 |
-| --------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------- |
+| Monitor                                                               | What it does                                                                                                                    | Use it for                                                                 |
+| --------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------- |
 | [Uptime checks](/docs/alerting/uptime-checks)                         | Maple sends HTTP, multi-step API, TCP, or DNS checks every 30 s to 1 h, warns 14 days before TLS expiry, and feeds status pages | Public sites, APIs, databases, and DNS records—even when idle              |
-| [Heartbeat monitors](/docs/alerting/heartbeat-monitors)               | Your job pings a URL when it finishes; Maple alerts when a ping is late or reports a failure                                     | Cron jobs, nightly exports, and scheduled workers                          |
-| [Alerts on traces](#alert-on-real-traffic)                            | Alert rules on the requests your services already handle: traffic stops, errors rise, or latency spikes                          | Services with steady traffic; partial outages affecting specific routes     |
-| [Collector HTTP checks](#check-private-endpoints-from-your-collector) | Your OpenTelemetry Collector probes URLs and exports results as metrics                                                          | Endpoints inside a private network that Maple's hosted probes cannot reach |
-| [SLOs](/docs/alerting/slos)                                           | Rolling availability or latency targets over 7–30 days that page on fast error-budget burn                                       | Long-term reliability targets without paging on brief blips                |
+| [Heartbeat monitors](/docs/alerting/heartbeat-monitors)               | Your job pings a URL when it finishes; Maple alerts when a ping is late or reports a failure                                    | Cron jobs, nightly exports, and scheduled workers                          |
+| [Alerts on traces](#alert-on-real-traffic)                            | Alert rules on the requests your services already handle: traffic stops, errors rise, or latency spikes                         | Services with steady traffic; partial outages affecting specific routes    |
+| [Collector HTTP checks](#check-private-endpoints-from-your-collector) | Your OpenTelemetry Collector probes URLs and exports results as metrics                                                         | Endpoints inside a private network that Maple's hosted probes cannot reach |
+| [SLOs](/docs/alerting/slos)                                           | Rolling availability or latency targets over 7–30 days that page on fast error-budget burn                                      | Long-term reliability targets without paging on brief blips                |
 
 A probe tells you the endpoint answers from outside; traces tell you what real users experience (and failed hosted HTTP checks open as traces too). Hosted checks and heartbeats live under **Alerts → Uptime** and have their own setup pages. This page covers **alerts on traces** and **Collector checks**.
 
@@ -116,7 +116,7 @@ Every data point carries the checked address in `http.url`.
 
 1. Open **Metrics** and open `httpcheck.status`.
 2. Set **Aggregate** to `max`, **Where** to `attr.http.status_class = "2xx"`, and **Group by** to `attr.http.url`.
-   > **Important:** Keep the `attr.` prefix on the **Where** filter, or the filter will be dropped when the chart is converted into an alert rule.
+    > **Important:** Keep the `attr.` prefix on the **Where** filter, or the filter will be dropped when the chart is converted into an alert rule.
 3. Click **Create alert**.
 4. Under **Alert when**, set the condition to **is below** and **Threshold** to `1`.
 5. Under **How it is checked**, set **Window** to 2 and **Minimum samples** to 1. A two-minute window holds two data points per URL, so the default of 50 would skip every check.
@@ -142,7 +142,7 @@ The rule reads: no check of this URL returned a 2xx in the last two minutes. It 
 
 ### Alert when the checks stop arriving
 
-A grouped rule skips a group with no data, so a stopped Collector would go unnoticed. Switch **Alert when there is no data** on in the grouped rule to get an incident for each endpoint whose checks stop. To detect a stop across all endpoints at once, create a second rule on `httpcheck.status` with no group-by. It fires only when every endpoint stops reporting:
+A grouped rule skips a group with no data, so a stopped Collector would go unnoticed. Switch **Alert when there is no data** on in the grouped rule to get an incident for each endpoint whose checks stop. Turning it on makes the rule start over, so each endpoint has to report once after that before its absence can be detected. To detect a stop across all endpoints at once, create a second rule on `httpcheck.status` with no group-by. It fires only when every endpoint stops reporting:
 
 - **Aggregate** `count`, condition **is below**, **Threshold** `1`
 - **Minimum samples** 1
