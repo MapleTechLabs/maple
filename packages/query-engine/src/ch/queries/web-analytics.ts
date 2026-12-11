@@ -523,6 +523,11 @@ function asFlag(cond: CH.Condition): CH.Expr<number> {
 	return compileFnCall<number>("toUInt8", cond)
 }
 
+/** Whether any of a session's rows met `cond`; 1 when there is no condition. */
+function matchFlag(cond: CH.Condition | undefined): CH.Expr<number> {
+	return cond === undefined ? CH.lit(1) : CH.max_(asFlag(cond))
+}
+
 /**
  * `filters` as a facet branch reads them: without the facet's own filter, so the alternatives stay
  * listed. The same reading `replaysWhere` gives `exclude`, as a value, so facets whose
@@ -554,10 +559,7 @@ function cookielessSessionsQuery(filters: WebAnalyticsFilters, sessionsFrom?: CH
 	// crosses UTC midnight or changes IP carries two, and it joins the visitor it ended as.
 	const sessions = from(Datasources.sessionReplays)
 		.select(($) => {
-			const match = Arr.filter(
-				sessionMatchConditions($.SessionId, filters),
-				(c): c is CH.Condition => c !== undefined,
-			)
+			const [pageMatch, eventMatch] = sessionMatchConditions($.SessionId, filters)
 			const startMs = CH.min_(epochMs($.StartTime))
 			// An ended row knows its duration; an open one its last heartbeat, else only its start.
 			const endMs = CH.max_(
@@ -587,7 +589,9 @@ function cookielessSessionsQuery(filters: WebAnalyticsFilters, sessionsFrom?: CH
 				),
 				lastActivityAt: CH.max_(CH.coalesce($.LastActivityAt, $.StartTime)),
 				pageViews: CH.max_($.PageViews),
-				matched: match.length === 0 ? CH.lit(1) : CH.max_(asFlag(CH.and(...match))),
+				// Apart, since a visit can view the page in one page load and fire the event in another.
+				pageMatched: matchFlag(pageMatch),
+				eventMatched: matchFlag(eventMatch),
 				userAgent: CH.any_($.UserAgent),
 				host: CH.any_($.Host),
 				entryPath: CH.any_($.EntryPath),
@@ -634,7 +638,8 @@ function cookielessSessionsQuery(filters: WebAnalyticsFilters, sessionsFrom?: CH
 		endMs: $.endMs,
 		lastActivityAt: $.lastActivityAt,
 		pageViews: $.pageViews,
-		matched: $.matched,
+		pageMatched: $.pageMatched,
+		eventMatched: $.eventMatched,
 		userAgent: $.userAgent,
 		host: $.host,
 		entryPath: $.entryPath,
@@ -707,13 +712,15 @@ function cookielessVisitSessionsQuery(filters: WebAnalyticsFilters) {
 
 interface NumberedSessionColumns extends AcquisitionColumns {
 	readonly startMs: CH.Expr<number>
-	readonly matched: CH.Expr<number>
+	readonly pageMatched: CH.Expr<number>
+	readonly eventMatched: CH.Expr<number>
 }
 
 /** The visit-level filters: a page or event matched on one of its pages, referrer and UTM of its first. */
 function visitConditions($: NumberedSessionColumns, filters: WebAnalyticsFilters) {
 	return [
-		CH.max_($.matched).eq(1),
+		CH.max_($.pageMatched).eq(1),
+		CH.max_($.eventMatched).eq(1),
 		...acquisitionConditions(
 			{
 				referrerHost: CH.argMin($.referrerHost, $.startMs),
@@ -777,6 +784,26 @@ function cookieSessionsQuery(
 		])
 }
 
+/**
+ * The `eventName` filter on the page-view queries: the sessions that fired the event, plus every
+ * page load of a cookieless visit that fired it in one of them, as the session-level queries count.
+ */
+function visitEventSemiJoin(
+	sessionId: CH.Expr<string>,
+	filters: WebAnalyticsFilters,
+): CH.Condition | undefined {
+	const fired = eventSemiJoin(sessionId, filters)
+	return fired === undefined
+		? undefined
+		: CH.or(
+				fired,
+				inSubquery(
+					sessionId,
+					cookielessVisitSessionsQuery({ ...filters, host: undefined, pagePath: undefined }),
+				),
+			)
+}
+
 /** WHERE conditions for the page-view queries over raw `session_events`. */
 function navigationWhereRaw(
 	$: EventsAccessor,
@@ -785,7 +812,7 @@ function navigationWhereRaw(
 	return [
 		...navigationConditionsRaw($, filters),
 		replaysSemiJoin($.SessionId, filters),
-		eventSemiJoin($.SessionId, filters),
+		visitEventSemiJoin($.SessionId, filters),
 	]
 }
 
@@ -797,7 +824,7 @@ function navigationWhereRollup(
 	return [
 		...navigationConditionsRollup($, filters),
 		replaysSemiJoin($.SessionId, filters),
-		eventSemiJoin($.SessionId, filters),
+		visitEventSemiJoin($.SessionId, filters),
 	]
 }
 

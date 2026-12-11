@@ -17927,7 +17927,7 @@ SELECT
         ORDER BY bucket ASC
         FORMAT JSON
 
--- builder:web-analytics:webAnalyticsBreakdownsQuery:all-dimensions-filtered  [eb4e60b5]
+-- builder:web-analytics:webAnalyticsBreakdownsQuery:all-dimensions-filtered  [e04044f3]
 SELECT
           facet_ranked.name AS name,
           facet_ranked.count AS count,
@@ -18478,7 +18478,8 @@ SELECT
           cookieless_sessions.endMs AS endMs,
           cookieless_sessions.lastActivityAt AS lastActivityAt,
           cookieless_sessions.pageViews AS pageViews,
-          cookieless_sessions.matched AS matched,
+          cookieless_sessions.pageMatched AS pageMatched,
+          cookieless_sessions.eventMatched AS eventMatched,
           cookieless_sessions.userAgent AS userAgent,
           cookieless_sessions.host AS host,
           cookieless_sessions.entryPath AS entryPath,
@@ -18502,7 +18503,7 @@ SELECT
           max(max(if(session_replays.DurationMs IS NOT NULL, toUInt64(toUnixTimestamp64Milli(session_replays.StartTime)) + assumeNotNull(session_replays.DurationMs), toUInt64(toUnixTimestamp64Milli(coalesce(session_replays.LastActivityAt, session_replays.StartTime)))))) OVER (PARTITION BY argMax(session_replays.VisitorId, session_replays.Version) ORDER BY min(toUInt64(toUnixTimestamp64Milli(session_replays.StartTime))) ASC, session_replays.SessionId ASC ROWS BETWEEN UNBOUNDED PRECEDING AND 1 PRECEDING) AS priorEndMs,
           max(coalesce(session_replays.LastActivityAt, session_replays.StartTime)) AS lastActivityAt,
           max(session_replays.PageViews) AS pageViews,
-          max(toUInt8((session_replays.SessionId IN (SELECT
+          max(toUInt8(session_replays.SessionId IN (SELECT
           session_events.SessionId AS sessionId
         FROM session_events
         WHERE session_events.OrgId = 'org_sql_catalog'
@@ -18511,7 +18512,8 @@ SELECT
           AND session_events.Type = 'navigation'
           AND domain(session_events.Url) = 'maple.dev'
           AND path(session_events.Url) = '/pricing'
-        GROUP BY sessionId) AND session_replays.SessionId IN (SELECT
+        GROUP BY sessionId))) AS pageMatched,
+          max(toUInt8(session_replays.SessionId IN (SELECT
           session_events.SessionId AS sessionId
         FROM session_events
         WHERE session_events.OrgId = 'org_sql_catalog'
@@ -18519,7 +18521,7 @@ SELECT
           AND session_events.Timestamp <= '2026-01-03 14:15:00'
           AND session_events.Type = 'custom'
           AND session_events.Message = 'signup_started'
-        GROUP BY sessionId)))) AS matched,
+        GROUP BY sessionId))) AS eventMatched,
           any(session_replays.UserAgent) AS userAgent,
           any(session_replays.Host) AS host,
           any(session_replays.EntryPath) AS entryPath,
@@ -18547,7 +18549,8 @@ SELECT
           AND session_replays.VisitorId != ''
         GROUP BY sessionId) AS cookieless_sessions) AS cookieless_numbered
         GROUP BY key
-        HAVING max(cookieless_numbered.matched) = 1
+        HAVING max(cookieless_numbered.pageMatched) = 1
+          AND max(cookieless_numbered.eventMatched) = 1
           AND argMin(cookieless_numbered.utmSource, cookieless_numbered.startMs) = 'twitter'
           AND argMin(cookieless_numbered.utmMedium, cookieless_numbered.startMs) = 'social'
           AND argMin(cookieless_numbered.utmCampaign, cookieless_numbered.startMs) = 'launch') AS cookieless_visits) AS cookieless_facets
@@ -18590,7 +18593,8 @@ SELECT
           cookieless_sessions.endMs AS endMs,
           cookieless_sessions.lastActivityAt AS lastActivityAt,
           cookieless_sessions.pageViews AS pageViews,
-          cookieless_sessions.matched AS matched,
+          cookieless_sessions.pageMatched AS pageMatched,
+          cookieless_sessions.eventMatched AS eventMatched,
           cookieless_sessions.userAgent AS userAgent,
           cookieless_sessions.host AS host,
           cookieless_sessions.entryPath AS entryPath,
@@ -18614,7 +18618,7 @@ SELECT
           max(max(if(session_replays.DurationMs IS NOT NULL, toUInt64(toUnixTimestamp64Milli(session_replays.StartTime)) + assumeNotNull(session_replays.DurationMs), toUInt64(toUnixTimestamp64Milli(coalesce(session_replays.LastActivityAt, session_replays.StartTime)))))) OVER (PARTITION BY argMax(session_replays.VisitorId, session_replays.Version) ORDER BY min(toUInt64(toUnixTimestamp64Milli(session_replays.StartTime))) ASC, session_replays.SessionId ASC ROWS BETWEEN UNBOUNDED PRECEDING AND 1 PRECEDING) AS priorEndMs,
           max(coalesce(session_replays.LastActivityAt, session_replays.StartTime)) AS lastActivityAt,
           max(session_replays.PageViews) AS pageViews,
-          max(toUInt8((session_replays.SessionId IN (SELECT
+          max(toUInt8(session_replays.SessionId IN (SELECT
           session_events.SessionId AS sessionId
         FROM session_events
         WHERE session_events.OrgId = 'org_sql_catalog'
@@ -18623,7 +18627,8 @@ SELECT
           AND session_events.Type = 'navigation'
           AND domain(session_events.Url) = 'maple.dev'
           AND path(session_events.Url) = '/pricing'
-        GROUP BY sessionId) AND session_replays.SessionId IN (SELECT
+        GROUP BY sessionId))) AS pageMatched,
+          max(toUInt8(session_replays.SessionId IN (SELECT
           session_events.SessionId AS sessionId
         FROM session_events
         WHERE session_events.OrgId = 'org_sql_catalog'
@@ -18631,7 +18636,7 @@ SELECT
           AND session_events.Timestamp <= '2026-01-03 14:15:00'
           AND session_events.Type = 'custom'
           AND session_events.Message = 'signup_started'
-        GROUP BY sessionId)))) AS matched,
+        GROUP BY sessionId))) AS eventMatched,
           any(session_replays.UserAgent) AS userAgent,
           any(session_replays.Host) AS host,
           any(session_replays.EntryPath) AS entryPath,
@@ -18658,7 +18663,8 @@ SELECT
           AND session_replays.VisitorId != ''
         GROUP BY sessionId) AS cookieless_sessions) AS cookieless_numbered
         GROUP BY key
-        HAVING max(cookieless_numbered.matched) = 1
+        HAVING max(cookieless_numbered.pageMatched) = 1
+          AND max(cookieless_numbered.eventMatched) = 1
           AND argMin(cookieless_numbered.referrerHost, cookieless_numbered.startMs) = 't.co'
           AND argMin(cookieless_numbered.utmSource, cookieless_numbered.startMs) = 'twitter'
           AND argMin(cookieless_numbered.utmMedium, cookieless_numbered.startMs) = 'social'
@@ -18702,7 +18708,8 @@ SELECT
           cookieless_sessions.endMs AS endMs,
           cookieless_sessions.lastActivityAt AS lastActivityAt,
           cookieless_sessions.pageViews AS pageViews,
-          cookieless_sessions.matched AS matched,
+          cookieless_sessions.pageMatched AS pageMatched,
+          cookieless_sessions.eventMatched AS eventMatched,
           cookieless_sessions.userAgent AS userAgent,
           cookieless_sessions.host AS host,
           cookieless_sessions.entryPath AS entryPath,
@@ -18726,7 +18733,7 @@ SELECT
           max(max(if(session_replays.DurationMs IS NOT NULL, toUInt64(toUnixTimestamp64Milli(session_replays.StartTime)) + assumeNotNull(session_replays.DurationMs), toUInt64(toUnixTimestamp64Milli(coalesce(session_replays.LastActivityAt, session_replays.StartTime)))))) OVER (PARTITION BY argMax(session_replays.VisitorId, session_replays.Version) ORDER BY min(toUInt64(toUnixTimestamp64Milli(session_replays.StartTime))) ASC, session_replays.SessionId ASC ROWS BETWEEN UNBOUNDED PRECEDING AND 1 PRECEDING) AS priorEndMs,
           max(coalesce(session_replays.LastActivityAt, session_replays.StartTime)) AS lastActivityAt,
           max(session_replays.PageViews) AS pageViews,
-          max(toUInt8((session_replays.SessionId IN (SELECT
+          max(toUInt8(session_replays.SessionId IN (SELECT
           session_events.SessionId AS sessionId
         FROM session_events
         WHERE session_events.OrgId = 'org_sql_catalog'
@@ -18735,7 +18742,8 @@ SELECT
           AND session_events.Type = 'navigation'
           AND domain(session_events.Url) = 'maple.dev'
           AND path(session_events.Url) = '/pricing'
-        GROUP BY sessionId) AND session_replays.SessionId IN (SELECT
+        GROUP BY sessionId))) AS pageMatched,
+          max(toUInt8(session_replays.SessionId IN (SELECT
           session_events.SessionId AS sessionId
         FROM session_events
         WHERE session_events.OrgId = 'org_sql_catalog'
@@ -18743,7 +18751,7 @@ SELECT
           AND session_events.Timestamp <= '2026-01-03 14:15:00'
           AND session_events.Type = 'custom'
           AND session_events.Message = 'signup_started'
-        GROUP BY sessionId)))) AS matched,
+        GROUP BY sessionId))) AS eventMatched,
           any(session_replays.UserAgent) AS userAgent,
           any(session_replays.Host) AS host,
           any(session_replays.EntryPath) AS entryPath,
@@ -18770,7 +18778,8 @@ SELECT
           AND session_replays.VisitorId != ''
         GROUP BY sessionId) AS cookieless_sessions) AS cookieless_numbered
         GROUP BY key
-        HAVING max(cookieless_numbered.matched) = 1
+        HAVING max(cookieless_numbered.pageMatched) = 1
+          AND max(cookieless_numbered.eventMatched) = 1
           AND argMin(cookieless_numbered.referrerHost, cookieless_numbered.startMs) = 't.co'
           AND argMin(cookieless_numbered.utmSource, cookieless_numbered.startMs) = 'twitter'
           AND argMin(cookieless_numbered.utmMedium, cookieless_numbered.startMs) = 'social'
@@ -18814,7 +18823,8 @@ SELECT
           cookieless_sessions.endMs AS endMs,
           cookieless_sessions.lastActivityAt AS lastActivityAt,
           cookieless_sessions.pageViews AS pageViews,
-          cookieless_sessions.matched AS matched,
+          cookieless_sessions.pageMatched AS pageMatched,
+          cookieless_sessions.eventMatched AS eventMatched,
           cookieless_sessions.userAgent AS userAgent,
           cookieless_sessions.host AS host,
           cookieless_sessions.entryPath AS entryPath,
@@ -18838,7 +18848,7 @@ SELECT
           max(max(if(session_replays.DurationMs IS NOT NULL, toUInt64(toUnixTimestamp64Milli(session_replays.StartTime)) + assumeNotNull(session_replays.DurationMs), toUInt64(toUnixTimestamp64Milli(coalesce(session_replays.LastActivityAt, session_replays.StartTime)))))) OVER (PARTITION BY argMax(session_replays.VisitorId, session_replays.Version) ORDER BY min(toUInt64(toUnixTimestamp64Milli(session_replays.StartTime))) ASC, session_replays.SessionId ASC ROWS BETWEEN UNBOUNDED PRECEDING AND 1 PRECEDING) AS priorEndMs,
           max(coalesce(session_replays.LastActivityAt, session_replays.StartTime)) AS lastActivityAt,
           max(session_replays.PageViews) AS pageViews,
-          max(toUInt8((session_replays.SessionId IN (SELECT
+          max(toUInt8(session_replays.SessionId IN (SELECT
           session_events.SessionId AS sessionId
         FROM session_events
         WHERE session_events.OrgId = 'org_sql_catalog'
@@ -18847,7 +18857,8 @@ SELECT
           AND session_events.Type = 'navigation'
           AND domain(session_events.Url) = 'maple.dev'
           AND path(session_events.Url) = '/pricing'
-        GROUP BY sessionId) AND session_replays.SessionId IN (SELECT
+        GROUP BY sessionId))) AS pageMatched,
+          max(toUInt8(session_replays.SessionId IN (SELECT
           session_events.SessionId AS sessionId
         FROM session_events
         WHERE session_events.OrgId = 'org_sql_catalog'
@@ -18855,7 +18866,7 @@ SELECT
           AND session_events.Timestamp <= '2026-01-03 14:15:00'
           AND session_events.Type = 'custom'
           AND session_events.Message = 'signup_started'
-        GROUP BY sessionId)))) AS matched,
+        GROUP BY sessionId))) AS eventMatched,
           any(session_replays.UserAgent) AS userAgent,
           any(session_replays.Host) AS host,
           any(session_replays.EntryPath) AS entryPath,
@@ -18882,7 +18893,8 @@ SELECT
           AND session_replays.VisitorId != ''
         GROUP BY sessionId) AS cookieless_sessions) AS cookieless_numbered
         GROUP BY key
-        HAVING max(cookieless_numbered.matched) = 1
+        HAVING max(cookieless_numbered.pageMatched) = 1
+          AND max(cookieless_numbered.eventMatched) = 1
           AND argMin(cookieless_numbered.referrerHost, cookieless_numbered.startMs) = 't.co'
           AND argMin(cookieless_numbered.utmSource, cookieless_numbered.startMs) = 'twitter'
           AND argMin(cookieless_numbered.utmMedium, cookieless_numbered.startMs) = 'social'
@@ -18926,7 +18938,8 @@ SELECT
           cookieless_sessions.endMs AS endMs,
           cookieless_sessions.lastActivityAt AS lastActivityAt,
           cookieless_sessions.pageViews AS pageViews,
-          cookieless_sessions.matched AS matched,
+          cookieless_sessions.pageMatched AS pageMatched,
+          cookieless_sessions.eventMatched AS eventMatched,
           cookieless_sessions.userAgent AS userAgent,
           cookieless_sessions.host AS host,
           cookieless_sessions.entryPath AS entryPath,
@@ -18950,7 +18963,7 @@ SELECT
           max(max(if(session_replays.DurationMs IS NOT NULL, toUInt64(toUnixTimestamp64Milli(session_replays.StartTime)) + assumeNotNull(session_replays.DurationMs), toUInt64(toUnixTimestamp64Milli(coalesce(session_replays.LastActivityAt, session_replays.StartTime)))))) OVER (PARTITION BY argMax(session_replays.VisitorId, session_replays.Version) ORDER BY min(toUInt64(toUnixTimestamp64Milli(session_replays.StartTime))) ASC, session_replays.SessionId ASC ROWS BETWEEN UNBOUNDED PRECEDING AND 1 PRECEDING) AS priorEndMs,
           max(coalesce(session_replays.LastActivityAt, session_replays.StartTime)) AS lastActivityAt,
           max(session_replays.PageViews) AS pageViews,
-          max(toUInt8((session_replays.SessionId IN (SELECT
+          max(toUInt8(session_replays.SessionId IN (SELECT
           session_events.SessionId AS sessionId
         FROM session_events
         WHERE session_events.OrgId = 'org_sql_catalog'
@@ -18959,7 +18972,8 @@ SELECT
           AND session_events.Type = 'navigation'
           AND domain(session_events.Url) = 'maple.dev'
           AND path(session_events.Url) = '/pricing'
-        GROUP BY sessionId) AND session_replays.SessionId IN (SELECT
+        GROUP BY sessionId))) AS pageMatched,
+          max(toUInt8(session_replays.SessionId IN (SELECT
           session_events.SessionId AS sessionId
         FROM session_events
         WHERE session_events.OrgId = 'org_sql_catalog'
@@ -18967,7 +18981,7 @@ SELECT
           AND session_events.Timestamp <= '2026-01-03 14:15:00'
           AND session_events.Type = 'custom'
           AND session_events.Message = 'signup_started'
-        GROUP BY sessionId)))) AS matched,
+        GROUP BY sessionId))) AS eventMatched,
           any(session_replays.UserAgent) AS userAgent,
           any(session_replays.Host) AS host,
           any(session_replays.EntryPath) AS entryPath,
@@ -18994,7 +19008,8 @@ SELECT
           AND session_replays.VisitorId != ''
         GROUP BY sessionId) AS cookieless_sessions) AS cookieless_numbered
         GROUP BY key
-        HAVING max(cookieless_numbered.matched) = 1
+        HAVING max(cookieless_numbered.pageMatched) = 1
+          AND max(cookieless_numbered.eventMatched) = 1
           AND argMin(cookieless_numbered.referrerHost, cookieless_numbered.startMs) = 't.co'
           AND argMin(cookieless_numbered.utmSource, cookieless_numbered.startMs) = 'twitter'
           AND argMin(cookieless_numbered.utmMedium, cookieless_numbered.startMs) = 'social'
@@ -19038,7 +19053,8 @@ SELECT
           cookieless_sessions.endMs AS endMs,
           cookieless_sessions.lastActivityAt AS lastActivityAt,
           cookieless_sessions.pageViews AS pageViews,
-          cookieless_sessions.matched AS matched,
+          cookieless_sessions.pageMatched AS pageMatched,
+          cookieless_sessions.eventMatched AS eventMatched,
           cookieless_sessions.userAgent AS userAgent,
           cookieless_sessions.host AS host,
           cookieless_sessions.entryPath AS entryPath,
@@ -19062,7 +19078,7 @@ SELECT
           max(max(if(session_replays.DurationMs IS NOT NULL, toUInt64(toUnixTimestamp64Milli(session_replays.StartTime)) + assumeNotNull(session_replays.DurationMs), toUInt64(toUnixTimestamp64Milli(coalesce(session_replays.LastActivityAt, session_replays.StartTime)))))) OVER (PARTITION BY argMax(session_replays.VisitorId, session_replays.Version) ORDER BY min(toUInt64(toUnixTimestamp64Milli(session_replays.StartTime))) ASC, session_replays.SessionId ASC ROWS BETWEEN UNBOUNDED PRECEDING AND 1 PRECEDING) AS priorEndMs,
           max(coalesce(session_replays.LastActivityAt, session_replays.StartTime)) AS lastActivityAt,
           max(session_replays.PageViews) AS pageViews,
-          max(toUInt8((session_replays.SessionId IN (SELECT
+          max(toUInt8(session_replays.SessionId IN (SELECT
           session_events.SessionId AS sessionId
         FROM session_events
         WHERE session_events.OrgId = 'org_sql_catalog'
@@ -19071,7 +19087,8 @@ SELECT
           AND session_events.Type = 'navigation'
           AND domain(session_events.Url) = 'maple.dev'
           AND path(session_events.Url) = '/pricing'
-        GROUP BY sessionId) AND session_replays.SessionId IN (SELECT
+        GROUP BY sessionId))) AS pageMatched,
+          max(toUInt8(session_replays.SessionId IN (SELECT
           session_events.SessionId AS sessionId
         FROM session_events
         WHERE session_events.OrgId = 'org_sql_catalog'
@@ -19079,7 +19096,7 @@ SELECT
           AND session_events.Timestamp <= '2026-01-03 14:15:00'
           AND session_events.Type = 'custom'
           AND session_events.Message = 'signup_started'
-        GROUP BY sessionId)))) AS matched,
+        GROUP BY sessionId))) AS eventMatched,
           any(session_replays.UserAgent) AS userAgent,
           any(session_replays.Host) AS host,
           any(session_replays.EntryPath) AS entryPath,
@@ -19106,7 +19123,8 @@ SELECT
           AND session_replays.VisitorId != ''
         GROUP BY sessionId) AS cookieless_sessions) AS cookieless_numbered
         GROUP BY key
-        HAVING max(cookieless_numbered.matched) = 1
+        HAVING max(cookieless_numbered.pageMatched) = 1
+          AND max(cookieless_numbered.eventMatched) = 1
           AND argMin(cookieless_numbered.referrerHost, cookieless_numbered.startMs) = 't.co'
           AND argMin(cookieless_numbered.utmSource, cookieless_numbered.startMs) = 'twitter'
           AND argMin(cookieless_numbered.utmMedium, cookieless_numbered.startMs) = 'social'
@@ -19150,7 +19168,8 @@ SELECT
           cookieless_sessions.endMs AS endMs,
           cookieless_sessions.lastActivityAt AS lastActivityAt,
           cookieless_sessions.pageViews AS pageViews,
-          cookieless_sessions.matched AS matched,
+          cookieless_sessions.pageMatched AS pageMatched,
+          cookieless_sessions.eventMatched AS eventMatched,
           cookieless_sessions.userAgent AS userAgent,
           cookieless_sessions.host AS host,
           cookieless_sessions.entryPath AS entryPath,
@@ -19174,7 +19193,7 @@ SELECT
           max(max(if(session_replays.DurationMs IS NOT NULL, toUInt64(toUnixTimestamp64Milli(session_replays.StartTime)) + assumeNotNull(session_replays.DurationMs), toUInt64(toUnixTimestamp64Milli(coalesce(session_replays.LastActivityAt, session_replays.StartTime)))))) OVER (PARTITION BY argMax(session_replays.VisitorId, session_replays.Version) ORDER BY min(toUInt64(toUnixTimestamp64Milli(session_replays.StartTime))) ASC, session_replays.SessionId ASC ROWS BETWEEN UNBOUNDED PRECEDING AND 1 PRECEDING) AS priorEndMs,
           max(coalesce(session_replays.LastActivityAt, session_replays.StartTime)) AS lastActivityAt,
           max(session_replays.PageViews) AS pageViews,
-          max(toUInt8((session_replays.SessionId IN (SELECT
+          max(toUInt8(session_replays.SessionId IN (SELECT
           session_events.SessionId AS sessionId
         FROM session_events
         WHERE session_events.OrgId = 'org_sql_catalog'
@@ -19183,7 +19202,8 @@ SELECT
           AND session_events.Type = 'navigation'
           AND domain(session_events.Url) = 'maple.dev'
           AND path(session_events.Url) = '/pricing'
-        GROUP BY sessionId) AND session_replays.SessionId IN (SELECT
+        GROUP BY sessionId))) AS pageMatched,
+          max(toUInt8(session_replays.SessionId IN (SELECT
           session_events.SessionId AS sessionId
         FROM session_events
         WHERE session_events.OrgId = 'org_sql_catalog'
@@ -19191,7 +19211,7 @@ SELECT
           AND session_events.Timestamp <= '2026-01-03 14:15:00'
           AND session_events.Type = 'custom'
           AND session_events.Message = 'signup_started'
-        GROUP BY sessionId)))) AS matched,
+        GROUP BY sessionId))) AS eventMatched,
           any(session_replays.UserAgent) AS userAgent,
           any(session_replays.Host) AS host,
           any(session_replays.EntryPath) AS entryPath,
@@ -19219,7 +19239,8 @@ SELECT
           AND session_replays.VisitorId != ''
         GROUP BY sessionId) AS cookieless_sessions) AS cookieless_numbered
         GROUP BY key
-        HAVING max(cookieless_numbered.matched) = 1
+        HAVING max(cookieless_numbered.pageMatched) = 1
+          AND max(cookieless_numbered.eventMatched) = 1
           AND argMin(cookieless_numbered.referrerHost, cookieless_numbered.startMs) = 't.co'
           AND argMin(cookieless_numbered.utmMedium, cookieless_numbered.startMs) = 'social'
           AND argMin(cookieless_numbered.utmCampaign, cookieless_numbered.startMs) = 'launch') AS cookieless_visits) AS cookieless_facets
@@ -19262,7 +19283,8 @@ SELECT
           cookieless_sessions.endMs AS endMs,
           cookieless_sessions.lastActivityAt AS lastActivityAt,
           cookieless_sessions.pageViews AS pageViews,
-          cookieless_sessions.matched AS matched,
+          cookieless_sessions.pageMatched AS pageMatched,
+          cookieless_sessions.eventMatched AS eventMatched,
           cookieless_sessions.userAgent AS userAgent,
           cookieless_sessions.host AS host,
           cookieless_sessions.entryPath AS entryPath,
@@ -19286,7 +19308,7 @@ SELECT
           max(max(if(session_replays.DurationMs IS NOT NULL, toUInt64(toUnixTimestamp64Milli(session_replays.StartTime)) + assumeNotNull(session_replays.DurationMs), toUInt64(toUnixTimestamp64Milli(coalesce(session_replays.LastActivityAt, session_replays.StartTime)))))) OVER (PARTITION BY argMax(session_replays.VisitorId, session_replays.Version) ORDER BY min(toUInt64(toUnixTimestamp64Milli(session_replays.StartTime))) ASC, session_replays.SessionId ASC ROWS BETWEEN UNBOUNDED PRECEDING AND 1 PRECEDING) AS priorEndMs,
           max(coalesce(session_replays.LastActivityAt, session_replays.StartTime)) AS lastActivityAt,
           max(session_replays.PageViews) AS pageViews,
-          max(toUInt8((session_replays.SessionId IN (SELECT
+          max(toUInt8(session_replays.SessionId IN (SELECT
           session_events.SessionId AS sessionId
         FROM session_events
         WHERE session_events.OrgId = 'org_sql_catalog'
@@ -19295,7 +19317,8 @@ SELECT
           AND session_events.Type = 'navigation'
           AND domain(session_events.Url) = 'maple.dev'
           AND path(session_events.Url) = '/pricing'
-        GROUP BY sessionId) AND session_replays.SessionId IN (SELECT
+        GROUP BY sessionId))) AS pageMatched,
+          max(toUInt8(session_replays.SessionId IN (SELECT
           session_events.SessionId AS sessionId
         FROM session_events
         WHERE session_events.OrgId = 'org_sql_catalog'
@@ -19303,7 +19326,7 @@ SELECT
           AND session_events.Timestamp <= '2026-01-03 14:15:00'
           AND session_events.Type = 'custom'
           AND session_events.Message = 'signup_started'
-        GROUP BY sessionId)))) AS matched,
+        GROUP BY sessionId))) AS eventMatched,
           any(session_replays.UserAgent) AS userAgent,
           any(session_replays.Host) AS host,
           any(session_replays.EntryPath) AS entryPath,
@@ -19331,7 +19354,8 @@ SELECT
           AND session_replays.VisitorId != ''
         GROUP BY sessionId) AS cookieless_sessions) AS cookieless_numbered
         GROUP BY key
-        HAVING max(cookieless_numbered.matched) = 1
+        HAVING max(cookieless_numbered.pageMatched) = 1
+          AND max(cookieless_numbered.eventMatched) = 1
           AND argMin(cookieless_numbered.referrerHost, cookieless_numbered.startMs) = 't.co'
           AND argMin(cookieless_numbered.utmSource, cookieless_numbered.startMs) = 'twitter'
           AND argMin(cookieless_numbered.utmCampaign, cookieless_numbered.startMs) = 'launch') AS cookieless_visits) AS cookieless_facets
@@ -19374,7 +19398,8 @@ SELECT
           cookieless_sessions.endMs AS endMs,
           cookieless_sessions.lastActivityAt AS lastActivityAt,
           cookieless_sessions.pageViews AS pageViews,
-          cookieless_sessions.matched AS matched,
+          cookieless_sessions.pageMatched AS pageMatched,
+          cookieless_sessions.eventMatched AS eventMatched,
           cookieless_sessions.userAgent AS userAgent,
           cookieless_sessions.host AS host,
           cookieless_sessions.entryPath AS entryPath,
@@ -19398,7 +19423,7 @@ SELECT
           max(max(if(session_replays.DurationMs IS NOT NULL, toUInt64(toUnixTimestamp64Milli(session_replays.StartTime)) + assumeNotNull(session_replays.DurationMs), toUInt64(toUnixTimestamp64Milli(coalesce(session_replays.LastActivityAt, session_replays.StartTime)))))) OVER (PARTITION BY argMax(session_replays.VisitorId, session_replays.Version) ORDER BY min(toUInt64(toUnixTimestamp64Milli(session_replays.StartTime))) ASC, session_replays.SessionId ASC ROWS BETWEEN UNBOUNDED PRECEDING AND 1 PRECEDING) AS priorEndMs,
           max(coalesce(session_replays.LastActivityAt, session_replays.StartTime)) AS lastActivityAt,
           max(session_replays.PageViews) AS pageViews,
-          max(toUInt8((session_replays.SessionId IN (SELECT
+          max(toUInt8(session_replays.SessionId IN (SELECT
           session_events.SessionId AS sessionId
         FROM session_events
         WHERE session_events.OrgId = 'org_sql_catalog'
@@ -19407,7 +19432,8 @@ SELECT
           AND session_events.Type = 'navigation'
           AND domain(session_events.Url) = 'maple.dev'
           AND path(session_events.Url) = '/pricing'
-        GROUP BY sessionId) AND session_replays.SessionId IN (SELECT
+        GROUP BY sessionId))) AS pageMatched,
+          max(toUInt8(session_replays.SessionId IN (SELECT
           session_events.SessionId AS sessionId
         FROM session_events
         WHERE session_events.OrgId = 'org_sql_catalog'
@@ -19415,7 +19441,7 @@ SELECT
           AND session_events.Timestamp <= '2026-01-03 14:15:00'
           AND session_events.Type = 'custom'
           AND session_events.Message = 'signup_started'
-        GROUP BY sessionId)))) AS matched,
+        GROUP BY sessionId))) AS eventMatched,
           any(session_replays.UserAgent) AS userAgent,
           any(session_replays.Host) AS host,
           any(session_replays.EntryPath) AS entryPath,
@@ -19443,7 +19469,8 @@ SELECT
           AND session_replays.VisitorId != ''
         GROUP BY sessionId) AS cookieless_sessions) AS cookieless_numbered
         GROUP BY key
-        HAVING max(cookieless_numbered.matched) = 1
+        HAVING max(cookieless_numbered.pageMatched) = 1
+          AND max(cookieless_numbered.eventMatched) = 1
           AND argMin(cookieless_numbered.referrerHost, cookieless_numbered.startMs) = 't.co'
           AND argMin(cookieless_numbered.utmSource, cookieless_numbered.startMs) = 'twitter'
           AND argMin(cookieless_numbered.utmMedium, cookieless_numbered.startMs) = 'social') AS cookieless_visits) AS cookieless_facets
@@ -19486,7 +19513,8 @@ SELECT
           cookieless_sessions.endMs AS endMs,
           cookieless_sessions.lastActivityAt AS lastActivityAt,
           cookieless_sessions.pageViews AS pageViews,
-          cookieless_sessions.matched AS matched,
+          cookieless_sessions.pageMatched AS pageMatched,
+          cookieless_sessions.eventMatched AS eventMatched,
           cookieless_sessions.userAgent AS userAgent,
           cookieless_sessions.host AS host,
           cookieless_sessions.entryPath AS entryPath,
@@ -19510,7 +19538,7 @@ SELECT
           max(max(if(session_replays.DurationMs IS NOT NULL, toUInt64(toUnixTimestamp64Milli(session_replays.StartTime)) + assumeNotNull(session_replays.DurationMs), toUInt64(toUnixTimestamp64Milli(coalesce(session_replays.LastActivityAt, session_replays.StartTime)))))) OVER (PARTITION BY argMax(session_replays.VisitorId, session_replays.Version) ORDER BY min(toUInt64(toUnixTimestamp64Milli(session_replays.StartTime))) ASC, session_replays.SessionId ASC ROWS BETWEEN UNBOUNDED PRECEDING AND 1 PRECEDING) AS priorEndMs,
           max(coalesce(session_replays.LastActivityAt, session_replays.StartTime)) AS lastActivityAt,
           max(session_replays.PageViews) AS pageViews,
-          max(toUInt8((session_replays.SessionId IN (SELECT
+          max(toUInt8(session_replays.SessionId IN (SELECT
           session_events.SessionId AS sessionId
         FROM session_events
         WHERE session_events.OrgId = 'org_sql_catalog'
@@ -19518,7 +19546,8 @@ SELECT
           AND session_events.Timestamp <= '2026-01-03 14:15:00'
           AND session_events.Type = 'navigation'
           AND domain(session_events.Url) = 'maple.dev'
-        GROUP BY sessionId) AND session_replays.SessionId IN (SELECT
+        GROUP BY sessionId))) AS pageMatched,
+          max(toUInt8(session_replays.SessionId IN (SELECT
           session_events.SessionId AS sessionId
         FROM session_events
         WHERE session_events.OrgId = 'org_sql_catalog'
@@ -19526,7 +19555,7 @@ SELECT
           AND session_events.Timestamp <= '2026-01-03 14:15:00'
           AND session_events.Type = 'custom'
           AND session_events.Message = 'signup_started'
-        GROUP BY sessionId)))) AS matched,
+        GROUP BY sessionId))) AS eventMatched,
           any(session_replays.UserAgent) AS userAgent,
           any(session_replays.Host) AS host,
           any(session_replays.EntryPath) AS entryPath,
@@ -19554,7 +19583,8 @@ SELECT
           AND session_replays.VisitorId != ''
         GROUP BY sessionId) AS cookieless_sessions) AS cookieless_numbered
         GROUP BY key
-        HAVING max(cookieless_numbered.matched) = 1
+        HAVING max(cookieless_numbered.pageMatched) = 1
+          AND max(cookieless_numbered.eventMatched) = 1
           AND argMin(cookieless_numbered.referrerHost, cookieless_numbered.startMs) = 't.co'
           AND argMin(cookieless_numbered.utmSource, cookieless_numbered.startMs) = 'twitter'
           AND argMin(cookieless_numbered.utmMedium, cookieless_numbered.startMs) = 'social'
@@ -19598,7 +19628,8 @@ SELECT
           cookieless_sessions.endMs AS endMs,
           cookieless_sessions.lastActivityAt AS lastActivityAt,
           cookieless_sessions.pageViews AS pageViews,
-          cookieless_sessions.matched AS matched,
+          cookieless_sessions.pageMatched AS pageMatched,
+          cookieless_sessions.eventMatched AS eventMatched,
           cookieless_sessions.userAgent AS userAgent,
           cookieless_sessions.host AS host,
           cookieless_sessions.entryPath AS entryPath,
@@ -19622,7 +19653,7 @@ SELECT
           max(max(if(session_replays.DurationMs IS NOT NULL, toUInt64(toUnixTimestamp64Milli(session_replays.StartTime)) + assumeNotNull(session_replays.DurationMs), toUInt64(toUnixTimestamp64Milli(coalesce(session_replays.LastActivityAt, session_replays.StartTime)))))) OVER (PARTITION BY argMax(session_replays.VisitorId, session_replays.Version) ORDER BY min(toUInt64(toUnixTimestamp64Milli(session_replays.StartTime))) ASC, session_replays.SessionId ASC ROWS BETWEEN UNBOUNDED PRECEDING AND 1 PRECEDING) AS priorEndMs,
           max(coalesce(session_replays.LastActivityAt, session_replays.StartTime)) AS lastActivityAt,
           max(session_replays.PageViews) AS pageViews,
-          max(toUInt8((session_replays.SessionId IN (SELECT
+          max(toUInt8(session_replays.SessionId IN (SELECT
           session_events.SessionId AS sessionId
         FROM session_events
         WHERE session_events.OrgId = 'org_sql_catalog'
@@ -19630,7 +19661,8 @@ SELECT
           AND session_events.Timestamp <= '2026-01-03 14:15:00'
           AND session_events.Type = 'navigation'
           AND path(session_events.Url) = '/pricing'
-        GROUP BY sessionId) AND session_replays.SessionId IN (SELECT
+        GROUP BY sessionId))) AS pageMatched,
+          max(toUInt8(session_replays.SessionId IN (SELECT
           session_events.SessionId AS sessionId
         FROM session_events
         WHERE session_events.OrgId = 'org_sql_catalog'
@@ -19638,7 +19670,7 @@ SELECT
           AND session_events.Timestamp <= '2026-01-03 14:15:00'
           AND session_events.Type = 'custom'
           AND session_events.Message = 'signup_started'
-        GROUP BY sessionId)))) AS matched,
+        GROUP BY sessionId))) AS eventMatched,
           any(session_replays.UserAgent) AS userAgent,
           any(session_replays.Host) AS host,
           any(session_replays.EntryPath) AS entryPath,
@@ -19666,7 +19698,8 @@ SELECT
           AND session_replays.VisitorId != ''
         GROUP BY sessionId) AS cookieless_sessions) AS cookieless_numbered
         GROUP BY key
-        HAVING max(cookieless_numbered.matched) = 1
+        HAVING max(cookieless_numbered.pageMatched) = 1
+          AND max(cookieless_numbered.eventMatched) = 1
           AND argMin(cookieless_numbered.referrerHost, cookieless_numbered.startMs) = 't.co'
           AND argMin(cookieless_numbered.utmSource, cookieless_numbered.startMs) = 'twitter'
           AND argMin(cookieless_numbered.utmMedium, cookieless_numbered.startMs) = 'social'
@@ -19679,7 +19712,7 @@ SELECT
         ORDER BY facetType ASC, count DESC
         FORMAT JSON
 
--- builder:web-analytics:webAnalyticsBreakdownsQuery:all-dimensions-filtered-rollup  [2c8d34e7]
+-- builder:web-analytics:webAnalyticsBreakdownsQuery:all-dimensions-filtered-rollup  [64db0f9f]
 SELECT
           facet_ranked.name AS name,
           facet_ranked.count AS count,
@@ -20230,7 +20263,8 @@ SELECT
           cookieless_sessions.endMs AS endMs,
           cookieless_sessions.lastActivityAt AS lastActivityAt,
           cookieless_sessions.pageViews AS pageViews,
-          cookieless_sessions.matched AS matched,
+          cookieless_sessions.pageMatched AS pageMatched,
+          cookieless_sessions.eventMatched AS eventMatched,
           cookieless_sessions.userAgent AS userAgent,
           cookieless_sessions.host AS host,
           cookieless_sessions.entryPath AS entryPath,
@@ -20254,7 +20288,7 @@ SELECT
           max(max(if(session_replays.DurationMs IS NOT NULL, toUInt64(toUnixTimestamp64Milli(session_replays.StartTime)) + assumeNotNull(session_replays.DurationMs), toUInt64(toUnixTimestamp64Milli(coalesce(session_replays.LastActivityAt, session_replays.StartTime)))))) OVER (PARTITION BY argMax(session_replays.VisitorId, session_replays.Version) ORDER BY min(toUInt64(toUnixTimestamp64Milli(session_replays.StartTime))) ASC, session_replays.SessionId ASC ROWS BETWEEN UNBOUNDED PRECEDING AND 1 PRECEDING) AS priorEndMs,
           max(coalesce(session_replays.LastActivityAt, session_replays.StartTime)) AS lastActivityAt,
           max(session_replays.PageViews) AS pageViews,
-          max(toUInt8((session_replays.SessionId IN (SELECT
+          max(toUInt8(session_replays.SessionId IN (SELECT
           product_events.SessionId AS sessionId
         FROM product_events
         WHERE product_events.OrgId = 'org_sql_catalog'
@@ -20263,7 +20297,8 @@ SELECT
           AND product_events.Kind = 'navigation'
           AND product_events.Host = 'maple.dev'
           AND product_events.PagePath = '/pricing'
-        GROUP BY sessionId) AND session_replays.SessionId IN (SELECT
+        GROUP BY sessionId))) AS pageMatched,
+          max(toUInt8(session_replays.SessionId IN (SELECT
           product_events.SessionId AS sessionId
         FROM product_events
         WHERE product_events.OrgId = 'org_sql_catalog'
@@ -20271,7 +20306,7 @@ SELECT
           AND product_events.Timestamp <= '2026-01-03 14:15:00'
           AND product_events.Kind = 'custom'
           AND product_events.EventName = 'signup_started'
-        GROUP BY sessionId)))) AS matched,
+        GROUP BY sessionId))) AS eventMatched,
           any(session_replays.UserAgent) AS userAgent,
           any(session_replays.Host) AS host,
           any(session_replays.EntryPath) AS entryPath,
@@ -20299,7 +20334,8 @@ SELECT
           AND session_replays.VisitorId != ''
         GROUP BY sessionId) AS cookieless_sessions) AS cookieless_numbered
         GROUP BY key
-        HAVING max(cookieless_numbered.matched) = 1
+        HAVING max(cookieless_numbered.pageMatched) = 1
+          AND max(cookieless_numbered.eventMatched) = 1
           AND argMin(cookieless_numbered.utmSource, cookieless_numbered.startMs) = 'twitter'
           AND argMin(cookieless_numbered.utmMedium, cookieless_numbered.startMs) = 'social'
           AND argMin(cookieless_numbered.utmCampaign, cookieless_numbered.startMs) = 'launch') AS cookieless_visits) AS cookieless_facets
@@ -20342,7 +20378,8 @@ SELECT
           cookieless_sessions.endMs AS endMs,
           cookieless_sessions.lastActivityAt AS lastActivityAt,
           cookieless_sessions.pageViews AS pageViews,
-          cookieless_sessions.matched AS matched,
+          cookieless_sessions.pageMatched AS pageMatched,
+          cookieless_sessions.eventMatched AS eventMatched,
           cookieless_sessions.userAgent AS userAgent,
           cookieless_sessions.host AS host,
           cookieless_sessions.entryPath AS entryPath,
@@ -20366,7 +20403,7 @@ SELECT
           max(max(if(session_replays.DurationMs IS NOT NULL, toUInt64(toUnixTimestamp64Milli(session_replays.StartTime)) + assumeNotNull(session_replays.DurationMs), toUInt64(toUnixTimestamp64Milli(coalesce(session_replays.LastActivityAt, session_replays.StartTime)))))) OVER (PARTITION BY argMax(session_replays.VisitorId, session_replays.Version) ORDER BY min(toUInt64(toUnixTimestamp64Milli(session_replays.StartTime))) ASC, session_replays.SessionId ASC ROWS BETWEEN UNBOUNDED PRECEDING AND 1 PRECEDING) AS priorEndMs,
           max(coalesce(session_replays.LastActivityAt, session_replays.StartTime)) AS lastActivityAt,
           max(session_replays.PageViews) AS pageViews,
-          max(toUInt8((session_replays.SessionId IN (SELECT
+          max(toUInt8(session_replays.SessionId IN (SELECT
           product_events.SessionId AS sessionId
         FROM product_events
         WHERE product_events.OrgId = 'org_sql_catalog'
@@ -20375,7 +20412,8 @@ SELECT
           AND product_events.Kind = 'navigation'
           AND product_events.Host = 'maple.dev'
           AND product_events.PagePath = '/pricing'
-        GROUP BY sessionId) AND session_replays.SessionId IN (SELECT
+        GROUP BY sessionId))) AS pageMatched,
+          max(toUInt8(session_replays.SessionId IN (SELECT
           product_events.SessionId AS sessionId
         FROM product_events
         WHERE product_events.OrgId = 'org_sql_catalog'
@@ -20383,7 +20421,7 @@ SELECT
           AND product_events.Timestamp <= '2026-01-03 14:15:00'
           AND product_events.Kind = 'custom'
           AND product_events.EventName = 'signup_started'
-        GROUP BY sessionId)))) AS matched,
+        GROUP BY sessionId))) AS eventMatched,
           any(session_replays.UserAgent) AS userAgent,
           any(session_replays.Host) AS host,
           any(session_replays.EntryPath) AS entryPath,
@@ -20410,7 +20448,8 @@ SELECT
           AND session_replays.VisitorId != ''
         GROUP BY sessionId) AS cookieless_sessions) AS cookieless_numbered
         GROUP BY key
-        HAVING max(cookieless_numbered.matched) = 1
+        HAVING max(cookieless_numbered.pageMatched) = 1
+          AND max(cookieless_numbered.eventMatched) = 1
           AND argMin(cookieless_numbered.referrerHost, cookieless_numbered.startMs) = 't.co'
           AND argMin(cookieless_numbered.utmSource, cookieless_numbered.startMs) = 'twitter'
           AND argMin(cookieless_numbered.utmMedium, cookieless_numbered.startMs) = 'social'
@@ -20454,7 +20493,8 @@ SELECT
           cookieless_sessions.endMs AS endMs,
           cookieless_sessions.lastActivityAt AS lastActivityAt,
           cookieless_sessions.pageViews AS pageViews,
-          cookieless_sessions.matched AS matched,
+          cookieless_sessions.pageMatched AS pageMatched,
+          cookieless_sessions.eventMatched AS eventMatched,
           cookieless_sessions.userAgent AS userAgent,
           cookieless_sessions.host AS host,
           cookieless_sessions.entryPath AS entryPath,
@@ -20478,7 +20518,7 @@ SELECT
           max(max(if(session_replays.DurationMs IS NOT NULL, toUInt64(toUnixTimestamp64Milli(session_replays.StartTime)) + assumeNotNull(session_replays.DurationMs), toUInt64(toUnixTimestamp64Milli(coalesce(session_replays.LastActivityAt, session_replays.StartTime)))))) OVER (PARTITION BY argMax(session_replays.VisitorId, session_replays.Version) ORDER BY min(toUInt64(toUnixTimestamp64Milli(session_replays.StartTime))) ASC, session_replays.SessionId ASC ROWS BETWEEN UNBOUNDED PRECEDING AND 1 PRECEDING) AS priorEndMs,
           max(coalesce(session_replays.LastActivityAt, session_replays.StartTime)) AS lastActivityAt,
           max(session_replays.PageViews) AS pageViews,
-          max(toUInt8((session_replays.SessionId IN (SELECT
+          max(toUInt8(session_replays.SessionId IN (SELECT
           product_events.SessionId AS sessionId
         FROM product_events
         WHERE product_events.OrgId = 'org_sql_catalog'
@@ -20487,7 +20527,8 @@ SELECT
           AND product_events.Kind = 'navigation'
           AND product_events.Host = 'maple.dev'
           AND product_events.PagePath = '/pricing'
-        GROUP BY sessionId) AND session_replays.SessionId IN (SELECT
+        GROUP BY sessionId))) AS pageMatched,
+          max(toUInt8(session_replays.SessionId IN (SELECT
           product_events.SessionId AS sessionId
         FROM product_events
         WHERE product_events.OrgId = 'org_sql_catalog'
@@ -20495,7 +20536,7 @@ SELECT
           AND product_events.Timestamp <= '2026-01-03 14:15:00'
           AND product_events.Kind = 'custom'
           AND product_events.EventName = 'signup_started'
-        GROUP BY sessionId)))) AS matched,
+        GROUP BY sessionId))) AS eventMatched,
           any(session_replays.UserAgent) AS userAgent,
           any(session_replays.Host) AS host,
           any(session_replays.EntryPath) AS entryPath,
@@ -20522,7 +20563,8 @@ SELECT
           AND session_replays.VisitorId != ''
         GROUP BY sessionId) AS cookieless_sessions) AS cookieless_numbered
         GROUP BY key
-        HAVING max(cookieless_numbered.matched) = 1
+        HAVING max(cookieless_numbered.pageMatched) = 1
+          AND max(cookieless_numbered.eventMatched) = 1
           AND argMin(cookieless_numbered.referrerHost, cookieless_numbered.startMs) = 't.co'
           AND argMin(cookieless_numbered.utmSource, cookieless_numbered.startMs) = 'twitter'
           AND argMin(cookieless_numbered.utmMedium, cookieless_numbered.startMs) = 'social'
@@ -20566,7 +20608,8 @@ SELECT
           cookieless_sessions.endMs AS endMs,
           cookieless_sessions.lastActivityAt AS lastActivityAt,
           cookieless_sessions.pageViews AS pageViews,
-          cookieless_sessions.matched AS matched,
+          cookieless_sessions.pageMatched AS pageMatched,
+          cookieless_sessions.eventMatched AS eventMatched,
           cookieless_sessions.userAgent AS userAgent,
           cookieless_sessions.host AS host,
           cookieless_sessions.entryPath AS entryPath,
@@ -20590,7 +20633,7 @@ SELECT
           max(max(if(session_replays.DurationMs IS NOT NULL, toUInt64(toUnixTimestamp64Milli(session_replays.StartTime)) + assumeNotNull(session_replays.DurationMs), toUInt64(toUnixTimestamp64Milli(coalesce(session_replays.LastActivityAt, session_replays.StartTime)))))) OVER (PARTITION BY argMax(session_replays.VisitorId, session_replays.Version) ORDER BY min(toUInt64(toUnixTimestamp64Milli(session_replays.StartTime))) ASC, session_replays.SessionId ASC ROWS BETWEEN UNBOUNDED PRECEDING AND 1 PRECEDING) AS priorEndMs,
           max(coalesce(session_replays.LastActivityAt, session_replays.StartTime)) AS lastActivityAt,
           max(session_replays.PageViews) AS pageViews,
-          max(toUInt8((session_replays.SessionId IN (SELECT
+          max(toUInt8(session_replays.SessionId IN (SELECT
           product_events.SessionId AS sessionId
         FROM product_events
         WHERE product_events.OrgId = 'org_sql_catalog'
@@ -20599,7 +20642,8 @@ SELECT
           AND product_events.Kind = 'navigation'
           AND product_events.Host = 'maple.dev'
           AND product_events.PagePath = '/pricing'
-        GROUP BY sessionId) AND session_replays.SessionId IN (SELECT
+        GROUP BY sessionId))) AS pageMatched,
+          max(toUInt8(session_replays.SessionId IN (SELECT
           product_events.SessionId AS sessionId
         FROM product_events
         WHERE product_events.OrgId = 'org_sql_catalog'
@@ -20607,7 +20651,7 @@ SELECT
           AND product_events.Timestamp <= '2026-01-03 14:15:00'
           AND product_events.Kind = 'custom'
           AND product_events.EventName = 'signup_started'
-        GROUP BY sessionId)))) AS matched,
+        GROUP BY sessionId))) AS eventMatched,
           any(session_replays.UserAgent) AS userAgent,
           any(session_replays.Host) AS host,
           any(session_replays.EntryPath) AS entryPath,
@@ -20634,7 +20678,8 @@ SELECT
           AND session_replays.VisitorId != ''
         GROUP BY sessionId) AS cookieless_sessions) AS cookieless_numbered
         GROUP BY key
-        HAVING max(cookieless_numbered.matched) = 1
+        HAVING max(cookieless_numbered.pageMatched) = 1
+          AND max(cookieless_numbered.eventMatched) = 1
           AND argMin(cookieless_numbered.referrerHost, cookieless_numbered.startMs) = 't.co'
           AND argMin(cookieless_numbered.utmSource, cookieless_numbered.startMs) = 'twitter'
           AND argMin(cookieless_numbered.utmMedium, cookieless_numbered.startMs) = 'social'
@@ -20678,7 +20723,8 @@ SELECT
           cookieless_sessions.endMs AS endMs,
           cookieless_sessions.lastActivityAt AS lastActivityAt,
           cookieless_sessions.pageViews AS pageViews,
-          cookieless_sessions.matched AS matched,
+          cookieless_sessions.pageMatched AS pageMatched,
+          cookieless_sessions.eventMatched AS eventMatched,
           cookieless_sessions.userAgent AS userAgent,
           cookieless_sessions.host AS host,
           cookieless_sessions.entryPath AS entryPath,
@@ -20702,7 +20748,7 @@ SELECT
           max(max(if(session_replays.DurationMs IS NOT NULL, toUInt64(toUnixTimestamp64Milli(session_replays.StartTime)) + assumeNotNull(session_replays.DurationMs), toUInt64(toUnixTimestamp64Milli(coalesce(session_replays.LastActivityAt, session_replays.StartTime)))))) OVER (PARTITION BY argMax(session_replays.VisitorId, session_replays.Version) ORDER BY min(toUInt64(toUnixTimestamp64Milli(session_replays.StartTime))) ASC, session_replays.SessionId ASC ROWS BETWEEN UNBOUNDED PRECEDING AND 1 PRECEDING) AS priorEndMs,
           max(coalesce(session_replays.LastActivityAt, session_replays.StartTime)) AS lastActivityAt,
           max(session_replays.PageViews) AS pageViews,
-          max(toUInt8((session_replays.SessionId IN (SELECT
+          max(toUInt8(session_replays.SessionId IN (SELECT
           product_events.SessionId AS sessionId
         FROM product_events
         WHERE product_events.OrgId = 'org_sql_catalog'
@@ -20711,7 +20757,8 @@ SELECT
           AND product_events.Kind = 'navigation'
           AND product_events.Host = 'maple.dev'
           AND product_events.PagePath = '/pricing'
-        GROUP BY sessionId) AND session_replays.SessionId IN (SELECT
+        GROUP BY sessionId))) AS pageMatched,
+          max(toUInt8(session_replays.SessionId IN (SELECT
           product_events.SessionId AS sessionId
         FROM product_events
         WHERE product_events.OrgId = 'org_sql_catalog'
@@ -20719,7 +20766,7 @@ SELECT
           AND product_events.Timestamp <= '2026-01-03 14:15:00'
           AND product_events.Kind = 'custom'
           AND product_events.EventName = 'signup_started'
-        GROUP BY sessionId)))) AS matched,
+        GROUP BY sessionId))) AS eventMatched,
           any(session_replays.UserAgent) AS userAgent,
           any(session_replays.Host) AS host,
           any(session_replays.EntryPath) AS entryPath,
@@ -20746,7 +20793,8 @@ SELECT
           AND session_replays.VisitorId != ''
         GROUP BY sessionId) AS cookieless_sessions) AS cookieless_numbered
         GROUP BY key
-        HAVING max(cookieless_numbered.matched) = 1
+        HAVING max(cookieless_numbered.pageMatched) = 1
+          AND max(cookieless_numbered.eventMatched) = 1
           AND argMin(cookieless_numbered.referrerHost, cookieless_numbered.startMs) = 't.co'
           AND argMin(cookieless_numbered.utmSource, cookieless_numbered.startMs) = 'twitter'
           AND argMin(cookieless_numbered.utmMedium, cookieless_numbered.startMs) = 'social'
@@ -20790,7 +20838,8 @@ SELECT
           cookieless_sessions.endMs AS endMs,
           cookieless_sessions.lastActivityAt AS lastActivityAt,
           cookieless_sessions.pageViews AS pageViews,
-          cookieless_sessions.matched AS matched,
+          cookieless_sessions.pageMatched AS pageMatched,
+          cookieless_sessions.eventMatched AS eventMatched,
           cookieless_sessions.userAgent AS userAgent,
           cookieless_sessions.host AS host,
           cookieless_sessions.entryPath AS entryPath,
@@ -20814,7 +20863,7 @@ SELECT
           max(max(if(session_replays.DurationMs IS NOT NULL, toUInt64(toUnixTimestamp64Milli(session_replays.StartTime)) + assumeNotNull(session_replays.DurationMs), toUInt64(toUnixTimestamp64Milli(coalesce(session_replays.LastActivityAt, session_replays.StartTime)))))) OVER (PARTITION BY argMax(session_replays.VisitorId, session_replays.Version) ORDER BY min(toUInt64(toUnixTimestamp64Milli(session_replays.StartTime))) ASC, session_replays.SessionId ASC ROWS BETWEEN UNBOUNDED PRECEDING AND 1 PRECEDING) AS priorEndMs,
           max(coalesce(session_replays.LastActivityAt, session_replays.StartTime)) AS lastActivityAt,
           max(session_replays.PageViews) AS pageViews,
-          max(toUInt8((session_replays.SessionId IN (SELECT
+          max(toUInt8(session_replays.SessionId IN (SELECT
           product_events.SessionId AS sessionId
         FROM product_events
         WHERE product_events.OrgId = 'org_sql_catalog'
@@ -20823,7 +20872,8 @@ SELECT
           AND product_events.Kind = 'navigation'
           AND product_events.Host = 'maple.dev'
           AND product_events.PagePath = '/pricing'
-        GROUP BY sessionId) AND session_replays.SessionId IN (SELECT
+        GROUP BY sessionId))) AS pageMatched,
+          max(toUInt8(session_replays.SessionId IN (SELECT
           product_events.SessionId AS sessionId
         FROM product_events
         WHERE product_events.OrgId = 'org_sql_catalog'
@@ -20831,7 +20881,7 @@ SELECT
           AND product_events.Timestamp <= '2026-01-03 14:15:00'
           AND product_events.Kind = 'custom'
           AND product_events.EventName = 'signup_started'
-        GROUP BY sessionId)))) AS matched,
+        GROUP BY sessionId))) AS eventMatched,
           any(session_replays.UserAgent) AS userAgent,
           any(session_replays.Host) AS host,
           any(session_replays.EntryPath) AS entryPath,
@@ -20858,7 +20908,8 @@ SELECT
           AND session_replays.VisitorId != ''
         GROUP BY sessionId) AS cookieless_sessions) AS cookieless_numbered
         GROUP BY key
-        HAVING max(cookieless_numbered.matched) = 1
+        HAVING max(cookieless_numbered.pageMatched) = 1
+          AND max(cookieless_numbered.eventMatched) = 1
           AND argMin(cookieless_numbered.referrerHost, cookieless_numbered.startMs) = 't.co'
           AND argMin(cookieless_numbered.utmSource, cookieless_numbered.startMs) = 'twitter'
           AND argMin(cookieless_numbered.utmMedium, cookieless_numbered.startMs) = 'social'
@@ -20902,7 +20953,8 @@ SELECT
           cookieless_sessions.endMs AS endMs,
           cookieless_sessions.lastActivityAt AS lastActivityAt,
           cookieless_sessions.pageViews AS pageViews,
-          cookieless_sessions.matched AS matched,
+          cookieless_sessions.pageMatched AS pageMatched,
+          cookieless_sessions.eventMatched AS eventMatched,
           cookieless_sessions.userAgent AS userAgent,
           cookieless_sessions.host AS host,
           cookieless_sessions.entryPath AS entryPath,
@@ -20926,7 +20978,7 @@ SELECT
           max(max(if(session_replays.DurationMs IS NOT NULL, toUInt64(toUnixTimestamp64Milli(session_replays.StartTime)) + assumeNotNull(session_replays.DurationMs), toUInt64(toUnixTimestamp64Milli(coalesce(session_replays.LastActivityAt, session_replays.StartTime)))))) OVER (PARTITION BY argMax(session_replays.VisitorId, session_replays.Version) ORDER BY min(toUInt64(toUnixTimestamp64Milli(session_replays.StartTime))) ASC, session_replays.SessionId ASC ROWS BETWEEN UNBOUNDED PRECEDING AND 1 PRECEDING) AS priorEndMs,
           max(coalesce(session_replays.LastActivityAt, session_replays.StartTime)) AS lastActivityAt,
           max(session_replays.PageViews) AS pageViews,
-          max(toUInt8((session_replays.SessionId IN (SELECT
+          max(toUInt8(session_replays.SessionId IN (SELECT
           product_events.SessionId AS sessionId
         FROM product_events
         WHERE product_events.OrgId = 'org_sql_catalog'
@@ -20935,7 +20987,8 @@ SELECT
           AND product_events.Kind = 'navigation'
           AND product_events.Host = 'maple.dev'
           AND product_events.PagePath = '/pricing'
-        GROUP BY sessionId) AND session_replays.SessionId IN (SELECT
+        GROUP BY sessionId))) AS pageMatched,
+          max(toUInt8(session_replays.SessionId IN (SELECT
           product_events.SessionId AS sessionId
         FROM product_events
         WHERE product_events.OrgId = 'org_sql_catalog'
@@ -20943,7 +20996,7 @@ SELECT
           AND product_events.Timestamp <= '2026-01-03 14:15:00'
           AND product_events.Kind = 'custom'
           AND product_events.EventName = 'signup_started'
-        GROUP BY sessionId)))) AS matched,
+        GROUP BY sessionId))) AS eventMatched,
           any(session_replays.UserAgent) AS userAgent,
           any(session_replays.Host) AS host,
           any(session_replays.EntryPath) AS entryPath,
@@ -20971,7 +21024,8 @@ SELECT
           AND session_replays.VisitorId != ''
         GROUP BY sessionId) AS cookieless_sessions) AS cookieless_numbered
         GROUP BY key
-        HAVING max(cookieless_numbered.matched) = 1
+        HAVING max(cookieless_numbered.pageMatched) = 1
+          AND max(cookieless_numbered.eventMatched) = 1
           AND argMin(cookieless_numbered.referrerHost, cookieless_numbered.startMs) = 't.co'
           AND argMin(cookieless_numbered.utmMedium, cookieless_numbered.startMs) = 'social'
           AND argMin(cookieless_numbered.utmCampaign, cookieless_numbered.startMs) = 'launch') AS cookieless_visits) AS cookieless_facets
@@ -21014,7 +21068,8 @@ SELECT
           cookieless_sessions.endMs AS endMs,
           cookieless_sessions.lastActivityAt AS lastActivityAt,
           cookieless_sessions.pageViews AS pageViews,
-          cookieless_sessions.matched AS matched,
+          cookieless_sessions.pageMatched AS pageMatched,
+          cookieless_sessions.eventMatched AS eventMatched,
           cookieless_sessions.userAgent AS userAgent,
           cookieless_sessions.host AS host,
           cookieless_sessions.entryPath AS entryPath,
@@ -21038,7 +21093,7 @@ SELECT
           max(max(if(session_replays.DurationMs IS NOT NULL, toUInt64(toUnixTimestamp64Milli(session_replays.StartTime)) + assumeNotNull(session_replays.DurationMs), toUInt64(toUnixTimestamp64Milli(coalesce(session_replays.LastActivityAt, session_replays.StartTime)))))) OVER (PARTITION BY argMax(session_replays.VisitorId, session_replays.Version) ORDER BY min(toUInt64(toUnixTimestamp64Milli(session_replays.StartTime))) ASC, session_replays.SessionId ASC ROWS BETWEEN UNBOUNDED PRECEDING AND 1 PRECEDING) AS priorEndMs,
           max(coalesce(session_replays.LastActivityAt, session_replays.StartTime)) AS lastActivityAt,
           max(session_replays.PageViews) AS pageViews,
-          max(toUInt8((session_replays.SessionId IN (SELECT
+          max(toUInt8(session_replays.SessionId IN (SELECT
           product_events.SessionId AS sessionId
         FROM product_events
         WHERE product_events.OrgId = 'org_sql_catalog'
@@ -21047,7 +21102,8 @@ SELECT
           AND product_events.Kind = 'navigation'
           AND product_events.Host = 'maple.dev'
           AND product_events.PagePath = '/pricing'
-        GROUP BY sessionId) AND session_replays.SessionId IN (SELECT
+        GROUP BY sessionId))) AS pageMatched,
+          max(toUInt8(session_replays.SessionId IN (SELECT
           product_events.SessionId AS sessionId
         FROM product_events
         WHERE product_events.OrgId = 'org_sql_catalog'
@@ -21055,7 +21111,7 @@ SELECT
           AND product_events.Timestamp <= '2026-01-03 14:15:00'
           AND product_events.Kind = 'custom'
           AND product_events.EventName = 'signup_started'
-        GROUP BY sessionId)))) AS matched,
+        GROUP BY sessionId))) AS eventMatched,
           any(session_replays.UserAgent) AS userAgent,
           any(session_replays.Host) AS host,
           any(session_replays.EntryPath) AS entryPath,
@@ -21083,7 +21139,8 @@ SELECT
           AND session_replays.VisitorId != ''
         GROUP BY sessionId) AS cookieless_sessions) AS cookieless_numbered
         GROUP BY key
-        HAVING max(cookieless_numbered.matched) = 1
+        HAVING max(cookieless_numbered.pageMatched) = 1
+          AND max(cookieless_numbered.eventMatched) = 1
           AND argMin(cookieless_numbered.referrerHost, cookieless_numbered.startMs) = 't.co'
           AND argMin(cookieless_numbered.utmSource, cookieless_numbered.startMs) = 'twitter'
           AND argMin(cookieless_numbered.utmCampaign, cookieless_numbered.startMs) = 'launch') AS cookieless_visits) AS cookieless_facets
@@ -21126,7 +21183,8 @@ SELECT
           cookieless_sessions.endMs AS endMs,
           cookieless_sessions.lastActivityAt AS lastActivityAt,
           cookieless_sessions.pageViews AS pageViews,
-          cookieless_sessions.matched AS matched,
+          cookieless_sessions.pageMatched AS pageMatched,
+          cookieless_sessions.eventMatched AS eventMatched,
           cookieless_sessions.userAgent AS userAgent,
           cookieless_sessions.host AS host,
           cookieless_sessions.entryPath AS entryPath,
@@ -21150,7 +21208,7 @@ SELECT
           max(max(if(session_replays.DurationMs IS NOT NULL, toUInt64(toUnixTimestamp64Milli(session_replays.StartTime)) + assumeNotNull(session_replays.DurationMs), toUInt64(toUnixTimestamp64Milli(coalesce(session_replays.LastActivityAt, session_replays.StartTime)))))) OVER (PARTITION BY argMax(session_replays.VisitorId, session_replays.Version) ORDER BY min(toUInt64(toUnixTimestamp64Milli(session_replays.StartTime))) ASC, session_replays.SessionId ASC ROWS BETWEEN UNBOUNDED PRECEDING AND 1 PRECEDING) AS priorEndMs,
           max(coalesce(session_replays.LastActivityAt, session_replays.StartTime)) AS lastActivityAt,
           max(session_replays.PageViews) AS pageViews,
-          max(toUInt8((session_replays.SessionId IN (SELECT
+          max(toUInt8(session_replays.SessionId IN (SELECT
           product_events.SessionId AS sessionId
         FROM product_events
         WHERE product_events.OrgId = 'org_sql_catalog'
@@ -21159,7 +21217,8 @@ SELECT
           AND product_events.Kind = 'navigation'
           AND product_events.Host = 'maple.dev'
           AND product_events.PagePath = '/pricing'
-        GROUP BY sessionId) AND session_replays.SessionId IN (SELECT
+        GROUP BY sessionId))) AS pageMatched,
+          max(toUInt8(session_replays.SessionId IN (SELECT
           product_events.SessionId AS sessionId
         FROM product_events
         WHERE product_events.OrgId = 'org_sql_catalog'
@@ -21167,7 +21226,7 @@ SELECT
           AND product_events.Timestamp <= '2026-01-03 14:15:00'
           AND product_events.Kind = 'custom'
           AND product_events.EventName = 'signup_started'
-        GROUP BY sessionId)))) AS matched,
+        GROUP BY sessionId))) AS eventMatched,
           any(session_replays.UserAgent) AS userAgent,
           any(session_replays.Host) AS host,
           any(session_replays.EntryPath) AS entryPath,
@@ -21195,7 +21254,8 @@ SELECT
           AND session_replays.VisitorId != ''
         GROUP BY sessionId) AS cookieless_sessions) AS cookieless_numbered
         GROUP BY key
-        HAVING max(cookieless_numbered.matched) = 1
+        HAVING max(cookieless_numbered.pageMatched) = 1
+          AND max(cookieless_numbered.eventMatched) = 1
           AND argMin(cookieless_numbered.referrerHost, cookieless_numbered.startMs) = 't.co'
           AND argMin(cookieless_numbered.utmSource, cookieless_numbered.startMs) = 'twitter'
           AND argMin(cookieless_numbered.utmMedium, cookieless_numbered.startMs) = 'social') AS cookieless_visits) AS cookieless_facets
@@ -21238,7 +21298,8 @@ SELECT
           cookieless_sessions.endMs AS endMs,
           cookieless_sessions.lastActivityAt AS lastActivityAt,
           cookieless_sessions.pageViews AS pageViews,
-          cookieless_sessions.matched AS matched,
+          cookieless_sessions.pageMatched AS pageMatched,
+          cookieless_sessions.eventMatched AS eventMatched,
           cookieless_sessions.userAgent AS userAgent,
           cookieless_sessions.host AS host,
           cookieless_sessions.entryPath AS entryPath,
@@ -21262,7 +21323,7 @@ SELECT
           max(max(if(session_replays.DurationMs IS NOT NULL, toUInt64(toUnixTimestamp64Milli(session_replays.StartTime)) + assumeNotNull(session_replays.DurationMs), toUInt64(toUnixTimestamp64Milli(coalesce(session_replays.LastActivityAt, session_replays.StartTime)))))) OVER (PARTITION BY argMax(session_replays.VisitorId, session_replays.Version) ORDER BY min(toUInt64(toUnixTimestamp64Milli(session_replays.StartTime))) ASC, session_replays.SessionId ASC ROWS BETWEEN UNBOUNDED PRECEDING AND 1 PRECEDING) AS priorEndMs,
           max(coalesce(session_replays.LastActivityAt, session_replays.StartTime)) AS lastActivityAt,
           max(session_replays.PageViews) AS pageViews,
-          max(toUInt8((session_replays.SessionId IN (SELECT
+          max(toUInt8(session_replays.SessionId IN (SELECT
           product_events.SessionId AS sessionId
         FROM product_events
         WHERE product_events.OrgId = 'org_sql_catalog'
@@ -21270,7 +21331,8 @@ SELECT
           AND product_events.Timestamp <= '2026-01-03 14:15:00'
           AND product_events.Kind = 'navigation'
           AND product_events.Host = 'maple.dev'
-        GROUP BY sessionId) AND session_replays.SessionId IN (SELECT
+        GROUP BY sessionId))) AS pageMatched,
+          max(toUInt8(session_replays.SessionId IN (SELECT
           product_events.SessionId AS sessionId
         FROM product_events
         WHERE product_events.OrgId = 'org_sql_catalog'
@@ -21278,7 +21340,7 @@ SELECT
           AND product_events.Timestamp <= '2026-01-03 14:15:00'
           AND product_events.Kind = 'custom'
           AND product_events.EventName = 'signup_started'
-        GROUP BY sessionId)))) AS matched,
+        GROUP BY sessionId))) AS eventMatched,
           any(session_replays.UserAgent) AS userAgent,
           any(session_replays.Host) AS host,
           any(session_replays.EntryPath) AS entryPath,
@@ -21306,7 +21368,8 @@ SELECT
           AND session_replays.VisitorId != ''
         GROUP BY sessionId) AS cookieless_sessions) AS cookieless_numbered
         GROUP BY key
-        HAVING max(cookieless_numbered.matched) = 1
+        HAVING max(cookieless_numbered.pageMatched) = 1
+          AND max(cookieless_numbered.eventMatched) = 1
           AND argMin(cookieless_numbered.referrerHost, cookieless_numbered.startMs) = 't.co'
           AND argMin(cookieless_numbered.utmSource, cookieless_numbered.startMs) = 'twitter'
           AND argMin(cookieless_numbered.utmMedium, cookieless_numbered.startMs) = 'social'
@@ -21350,7 +21413,8 @@ SELECT
           cookieless_sessions.endMs AS endMs,
           cookieless_sessions.lastActivityAt AS lastActivityAt,
           cookieless_sessions.pageViews AS pageViews,
-          cookieless_sessions.matched AS matched,
+          cookieless_sessions.pageMatched AS pageMatched,
+          cookieless_sessions.eventMatched AS eventMatched,
           cookieless_sessions.userAgent AS userAgent,
           cookieless_sessions.host AS host,
           cookieless_sessions.entryPath AS entryPath,
@@ -21374,7 +21438,7 @@ SELECT
           max(max(if(session_replays.DurationMs IS NOT NULL, toUInt64(toUnixTimestamp64Milli(session_replays.StartTime)) + assumeNotNull(session_replays.DurationMs), toUInt64(toUnixTimestamp64Milli(coalesce(session_replays.LastActivityAt, session_replays.StartTime)))))) OVER (PARTITION BY argMax(session_replays.VisitorId, session_replays.Version) ORDER BY min(toUInt64(toUnixTimestamp64Milli(session_replays.StartTime))) ASC, session_replays.SessionId ASC ROWS BETWEEN UNBOUNDED PRECEDING AND 1 PRECEDING) AS priorEndMs,
           max(coalesce(session_replays.LastActivityAt, session_replays.StartTime)) AS lastActivityAt,
           max(session_replays.PageViews) AS pageViews,
-          max(toUInt8((session_replays.SessionId IN (SELECT
+          max(toUInt8(session_replays.SessionId IN (SELECT
           product_events.SessionId AS sessionId
         FROM product_events
         WHERE product_events.OrgId = 'org_sql_catalog'
@@ -21382,7 +21446,8 @@ SELECT
           AND product_events.Timestamp <= '2026-01-03 14:15:00'
           AND product_events.Kind = 'navigation'
           AND product_events.PagePath = '/pricing'
-        GROUP BY sessionId) AND session_replays.SessionId IN (SELECT
+        GROUP BY sessionId))) AS pageMatched,
+          max(toUInt8(session_replays.SessionId IN (SELECT
           product_events.SessionId AS sessionId
         FROM product_events
         WHERE product_events.OrgId = 'org_sql_catalog'
@@ -21390,7 +21455,7 @@ SELECT
           AND product_events.Timestamp <= '2026-01-03 14:15:00'
           AND product_events.Kind = 'custom'
           AND product_events.EventName = 'signup_started'
-        GROUP BY sessionId)))) AS matched,
+        GROUP BY sessionId))) AS eventMatched,
           any(session_replays.UserAgent) AS userAgent,
           any(session_replays.Host) AS host,
           any(session_replays.EntryPath) AS entryPath,
@@ -21418,7 +21483,8 @@ SELECT
           AND session_replays.VisitorId != ''
         GROUP BY sessionId) AS cookieless_sessions) AS cookieless_numbered
         GROUP BY key
-        HAVING max(cookieless_numbered.matched) = 1
+        HAVING max(cookieless_numbered.pageMatched) = 1
+          AND max(cookieless_numbered.eventMatched) = 1
           AND argMin(cookieless_numbered.referrerHost, cookieless_numbered.startMs) = 't.co'
           AND argMin(cookieless_numbered.utmSource, cookieless_numbered.startMs) = 'twitter'
           AND argMin(cookieless_numbered.utmMedium, cookieless_numbered.startMs) = 'social'
@@ -21431,7 +21497,7 @@ SELECT
         ORDER BY facetType ASC, count DESC
         FORMAT JSON
 
--- builder:web-analytics:webAnalyticsBreakdownsQuery:default  [c9b98087]
+-- builder:web-analytics:webAnalyticsBreakdownsQuery:default  [cd2f4763]
 SELECT
           facet_ranked.name AS name,
           facet_ranked.count AS count,
@@ -21646,7 +21712,8 @@ SELECT
           cookieless_sessions.endMs AS endMs,
           cookieless_sessions.lastActivityAt AS lastActivityAt,
           cookieless_sessions.pageViews AS pageViews,
-          cookieless_sessions.matched AS matched,
+          cookieless_sessions.pageMatched AS pageMatched,
+          cookieless_sessions.eventMatched AS eventMatched,
           cookieless_sessions.userAgent AS userAgent,
           cookieless_sessions.host AS host,
           cookieless_sessions.entryPath AS entryPath,
@@ -21670,7 +21737,8 @@ SELECT
           max(max(if(session_replays.DurationMs IS NOT NULL, toUInt64(toUnixTimestamp64Milli(session_replays.StartTime)) + assumeNotNull(session_replays.DurationMs), toUInt64(toUnixTimestamp64Milli(coalesce(session_replays.LastActivityAt, session_replays.StartTime)))))) OVER (PARTITION BY argMax(session_replays.VisitorId, session_replays.Version) ORDER BY min(toUInt64(toUnixTimestamp64Milli(session_replays.StartTime))) ASC, session_replays.SessionId ASC ROWS BETWEEN UNBOUNDED PRECEDING AND 1 PRECEDING) AS priorEndMs,
           max(coalesce(session_replays.LastActivityAt, session_replays.StartTime)) AS lastActivityAt,
           max(session_replays.PageViews) AS pageViews,
-          1 AS matched,
+          1 AS pageMatched,
+          1 AS eventMatched,
           any(session_replays.UserAgent) AS userAgent,
           any(session_replays.Host) AS host,
           any(session_replays.EntryPath) AS entryPath,
@@ -21692,7 +21760,8 @@ SELECT
           AND session_replays.VisitorId != ''
         GROUP BY sessionId) AS cookieless_sessions) AS cookieless_numbered
         GROUP BY key
-        HAVING max(cookieless_numbered.matched) = 1) AS cookieless_visits) AS cookieless_facets
+        HAVING max(cookieless_numbered.pageMatched) = 1
+          AND max(cookieless_numbered.eventMatched) = 1) AS cookieless_visits) AS cookieless_facets
         WHERE tupleElement(cookieless_facets.facet, 2) != ''
         GROUP BY name, facetType
 ) AS facet_counts
@@ -21701,7 +21770,7 @@ SELECT
         ORDER BY facetType ASC, count DESC
         FORMAT JSON
 
--- builder:web-analytics:webAnalyticsBreakdownsQuery:default-rollup  [c9b98087]
+-- builder:web-analytics:webAnalyticsBreakdownsQuery:default-rollup  [cd2f4763]
 SELECT
           facet_ranked.name AS name,
           facet_ranked.count AS count,
@@ -21916,7 +21985,8 @@ SELECT
           cookieless_sessions.endMs AS endMs,
           cookieless_sessions.lastActivityAt AS lastActivityAt,
           cookieless_sessions.pageViews AS pageViews,
-          cookieless_sessions.matched AS matched,
+          cookieless_sessions.pageMatched AS pageMatched,
+          cookieless_sessions.eventMatched AS eventMatched,
           cookieless_sessions.userAgent AS userAgent,
           cookieless_sessions.host AS host,
           cookieless_sessions.entryPath AS entryPath,
@@ -21940,7 +22010,8 @@ SELECT
           max(max(if(session_replays.DurationMs IS NOT NULL, toUInt64(toUnixTimestamp64Milli(session_replays.StartTime)) + assumeNotNull(session_replays.DurationMs), toUInt64(toUnixTimestamp64Milli(coalesce(session_replays.LastActivityAt, session_replays.StartTime)))))) OVER (PARTITION BY argMax(session_replays.VisitorId, session_replays.Version) ORDER BY min(toUInt64(toUnixTimestamp64Milli(session_replays.StartTime))) ASC, session_replays.SessionId ASC ROWS BETWEEN UNBOUNDED PRECEDING AND 1 PRECEDING) AS priorEndMs,
           max(coalesce(session_replays.LastActivityAt, session_replays.StartTime)) AS lastActivityAt,
           max(session_replays.PageViews) AS pageViews,
-          1 AS matched,
+          1 AS pageMatched,
+          1 AS eventMatched,
           any(session_replays.UserAgent) AS userAgent,
           any(session_replays.Host) AS host,
           any(session_replays.EntryPath) AS entryPath,
@@ -21962,7 +22033,8 @@ SELECT
           AND session_replays.VisitorId != ''
         GROUP BY sessionId) AS cookieless_sessions) AS cookieless_numbered
         GROUP BY key
-        HAVING max(cookieless_numbered.matched) = 1) AS cookieless_visits) AS cookieless_facets
+        HAVING max(cookieless_numbered.pageMatched) = 1
+          AND max(cookieless_numbered.eventMatched) = 1) AS cookieless_visits) AS cookieless_facets
         WHERE tupleElement(cookieless_facets.facet, 2) != ''
         GROUP BY name, facetType
 ) AS facet_counts
@@ -21971,7 +22043,7 @@ SELECT
         ORDER BY facetType ASC, count DESC
         FORMAT JSON
 
--- builder:web-analytics:webAnalyticsEntryPagesQuery:landing-paths  [8fdf651f]
+-- builder:web-analytics:webAnalyticsEntryPagesQuery:landing-paths  [fdea05e7]
 SELECT
           visits.host AS host,
           visits.entryPath AS entryPath,
@@ -22036,7 +22108,8 @@ SELECT
           cookieless_sessions.endMs AS endMs,
           cookieless_sessions.lastActivityAt AS lastActivityAt,
           cookieless_sessions.pageViews AS pageViews,
-          cookieless_sessions.matched AS matched,
+          cookieless_sessions.pageMatched AS pageMatched,
+          cookieless_sessions.eventMatched AS eventMatched,
           cookieless_sessions.userAgent AS userAgent,
           cookieless_sessions.host AS host,
           cookieless_sessions.entryPath AS entryPath,
@@ -22060,7 +22133,8 @@ SELECT
           max(max(if(session_replays.DurationMs IS NOT NULL, toUInt64(toUnixTimestamp64Milli(session_replays.StartTime)) + assumeNotNull(session_replays.DurationMs), toUInt64(toUnixTimestamp64Milli(coalesce(session_replays.LastActivityAt, session_replays.StartTime)))))) OVER (PARTITION BY argMax(session_replays.VisitorId, session_replays.Version) ORDER BY min(toUInt64(toUnixTimestamp64Milli(session_replays.StartTime))) ASC, session_replays.SessionId ASC ROWS BETWEEN UNBOUNDED PRECEDING AND 1 PRECEDING) AS priorEndMs,
           max(coalesce(session_replays.LastActivityAt, session_replays.StartTime)) AS lastActivityAt,
           max(session_replays.PageViews) AS pageViews,
-          1 AS matched,
+          1 AS pageMatched,
+          1 AS eventMatched,
           any(session_replays.UserAgent) AS userAgent,
           any(session_replays.Host) AS host,
           any(session_replays.EntryPath) AS entryPath,
@@ -22083,7 +22157,8 @@ SELECT
           AND session_replays.VisitorId != ''
         GROUP BY sessionId) AS cookieless_sessions) AS cookieless_numbered
         GROUP BY key
-        HAVING max(cookieless_numbered.matched) = 1
+        HAVING max(cookieless_numbered.pageMatched) = 1
+          AND max(cookieless_numbered.eventMatched) = 1
 ) AS visits
         WHERE visits.entryPath != ''
           AND replaceRegexpAll(visits.entryPath, '/{2,}', '/') IN ('/', '/pricing')
@@ -22206,7 +22281,7 @@ SELECT
         LIMIT 100
         FORMAT JSON
 
--- builder:web-analytics:webAnalyticsLiveQuery:default  [f2b77301]
+-- builder:web-analytics:webAnalyticsLiveQuery:default  [908f87a7]
 SELECT
           uniqIf(visits.visitorId, visits.visitorId != '') AS visitors,
           uniq(visits.key) AS sessions
@@ -22267,7 +22342,8 @@ SELECT
           cookieless_sessions.endMs AS endMs,
           cookieless_sessions.lastActivityAt AS lastActivityAt,
           cookieless_sessions.pageViews AS pageViews,
-          cookieless_sessions.matched AS matched,
+          cookieless_sessions.pageMatched AS pageMatched,
+          cookieless_sessions.eventMatched AS eventMatched,
           cookieless_sessions.userAgent AS userAgent,
           cookieless_sessions.host AS host,
           cookieless_sessions.entryPath AS entryPath,
@@ -22291,7 +22367,8 @@ SELECT
           max(max(if(session_replays.DurationMs IS NOT NULL, toUInt64(toUnixTimestamp64Milli(session_replays.StartTime)) + assumeNotNull(session_replays.DurationMs), toUInt64(toUnixTimestamp64Milli(coalesce(session_replays.LastActivityAt, session_replays.StartTime)))))) OVER (PARTITION BY argMax(session_replays.VisitorId, session_replays.Version) ORDER BY min(toUInt64(toUnixTimestamp64Milli(session_replays.StartTime))) ASC, session_replays.SessionId ASC ROWS BETWEEN UNBOUNDED PRECEDING AND 1 PRECEDING) AS priorEndMs,
           max(coalesce(session_replays.LastActivityAt, session_replays.StartTime)) AS lastActivityAt,
           max(session_replays.PageViews) AS pageViews,
-          1 AS matched,
+          1 AS pageMatched,
+          1 AS eventMatched,
           any(session_replays.UserAgent) AS userAgent,
           any(session_replays.Host) AS host,
           any(session_replays.EntryPath) AS entryPath,
@@ -22313,12 +22390,13 @@ SELECT
           AND session_replays.VisitorId != ''
         GROUP BY sessionId) AS cookieless_sessions) AS cookieless_numbered
         GROUP BY key
-        HAVING max(cookieless_numbered.matched) = 1
+        HAVING max(cookieless_numbered.pageMatched) = 1
+          AND max(cookieless_numbered.eventMatched) = 1
 ) AS visits
         WHERE visits.lastActivityAt >= toDateTime('2026-01-03 14:15:00') - INTERVAL 300 SECOND
         FORMAT JSON
 
--- builder:web-analytics:webAnalyticsLiveQuery:default-rollup  [f2b77301]
+-- builder:web-analytics:webAnalyticsLiveQuery:default-rollup  [908f87a7]
 SELECT
           uniqIf(visits.visitorId, visits.visitorId != '') AS visitors,
           uniq(visits.key) AS sessions
@@ -22379,7 +22457,8 @@ SELECT
           cookieless_sessions.endMs AS endMs,
           cookieless_sessions.lastActivityAt AS lastActivityAt,
           cookieless_sessions.pageViews AS pageViews,
-          cookieless_sessions.matched AS matched,
+          cookieless_sessions.pageMatched AS pageMatched,
+          cookieless_sessions.eventMatched AS eventMatched,
           cookieless_sessions.userAgent AS userAgent,
           cookieless_sessions.host AS host,
           cookieless_sessions.entryPath AS entryPath,
@@ -22403,7 +22482,8 @@ SELECT
           max(max(if(session_replays.DurationMs IS NOT NULL, toUInt64(toUnixTimestamp64Milli(session_replays.StartTime)) + assumeNotNull(session_replays.DurationMs), toUInt64(toUnixTimestamp64Milli(coalesce(session_replays.LastActivityAt, session_replays.StartTime)))))) OVER (PARTITION BY argMax(session_replays.VisitorId, session_replays.Version) ORDER BY min(toUInt64(toUnixTimestamp64Milli(session_replays.StartTime))) ASC, session_replays.SessionId ASC ROWS BETWEEN UNBOUNDED PRECEDING AND 1 PRECEDING) AS priorEndMs,
           max(coalesce(session_replays.LastActivityAt, session_replays.StartTime)) AS lastActivityAt,
           max(session_replays.PageViews) AS pageViews,
-          1 AS matched,
+          1 AS pageMatched,
+          1 AS eventMatched,
           any(session_replays.UserAgent) AS userAgent,
           any(session_replays.Host) AS host,
           any(session_replays.EntryPath) AS entryPath,
@@ -22425,12 +22505,13 @@ SELECT
           AND session_replays.VisitorId != ''
         GROUP BY sessionId) AS cookieless_sessions) AS cookieless_numbered
         GROUP BY key
-        HAVING max(cookieless_numbered.matched) = 1
+        HAVING max(cookieless_numbered.pageMatched) = 1
+          AND max(cookieless_numbered.eventMatched) = 1
 ) AS visits
         WHERE visits.lastActivityAt >= toDateTime('2026-01-03 14:15:00') - INTERVAL 300 SECOND
         FORMAT JSON
 
--- builder:web-analytics:webAnalyticsLiveQuery:filtered  [4eb0a877]
+-- builder:web-analytics:webAnalyticsLiveQuery:filtered  [70581c3b]
 SELECT
           uniqIf(visits.visitorId, visits.visitorId != '') AS visitors,
           uniq(visits.key) AS sessions
@@ -22520,7 +22601,8 @@ SELECT
           cookieless_sessions.endMs AS endMs,
           cookieless_sessions.lastActivityAt AS lastActivityAt,
           cookieless_sessions.pageViews AS pageViews,
-          cookieless_sessions.matched AS matched,
+          cookieless_sessions.pageMatched AS pageMatched,
+          cookieless_sessions.eventMatched AS eventMatched,
           cookieless_sessions.userAgent AS userAgent,
           cookieless_sessions.host AS host,
           cookieless_sessions.entryPath AS entryPath,
@@ -22544,7 +22626,7 @@ SELECT
           max(max(if(session_replays.DurationMs IS NOT NULL, toUInt64(toUnixTimestamp64Milli(session_replays.StartTime)) + assumeNotNull(session_replays.DurationMs), toUInt64(toUnixTimestamp64Milli(coalesce(session_replays.LastActivityAt, session_replays.StartTime)))))) OVER (PARTITION BY argMax(session_replays.VisitorId, session_replays.Version) ORDER BY min(toUInt64(toUnixTimestamp64Milli(session_replays.StartTime))) ASC, session_replays.SessionId ASC ROWS BETWEEN UNBOUNDED PRECEDING AND 1 PRECEDING) AS priorEndMs,
           max(coalesce(session_replays.LastActivityAt, session_replays.StartTime)) AS lastActivityAt,
           max(session_replays.PageViews) AS pageViews,
-          max(toUInt8((session_replays.SessionId IN (SELECT
+          max(toUInt8(session_replays.SessionId IN (SELECT
           session_events.SessionId AS sessionId
         FROM session_events
         WHERE session_events.OrgId = 'org_sql_catalog'
@@ -22553,7 +22635,8 @@ SELECT
           AND session_events.Type = 'navigation'
           AND domain(session_events.Url) = 'maple.dev'
           AND path(session_events.Url) = '/pricing'
-        GROUP BY sessionId) AND session_replays.SessionId IN (SELECT
+        GROUP BY sessionId))) AS pageMatched,
+          max(toUInt8(session_replays.SessionId IN (SELECT
           session_events.SessionId AS sessionId
         FROM session_events
         WHERE session_events.OrgId = 'org_sql_catalog'
@@ -22561,7 +22644,7 @@ SELECT
           AND session_events.Timestamp <= '2026-01-03 14:15:00'
           AND session_events.Type = 'custom'
           AND session_events.Message = 'signup_started'
-        GROUP BY sessionId)))) AS matched,
+        GROUP BY sessionId))) AS eventMatched,
           any(session_replays.UserAgent) AS userAgent,
           any(session_replays.Host) AS host,
           any(session_replays.EntryPath) AS entryPath,
@@ -22589,7 +22672,8 @@ SELECT
           AND session_replays.VisitorId != ''
         GROUP BY sessionId) AS cookieless_sessions) AS cookieless_numbered
         GROUP BY key
-        HAVING max(cookieless_numbered.matched) = 1
+        HAVING max(cookieless_numbered.pageMatched) = 1
+          AND max(cookieless_numbered.eventMatched) = 1
           AND argMin(cookieless_numbered.referrerHost, cookieless_numbered.startMs) = 't.co'
           AND argMin(cookieless_numbered.utmSource, cookieless_numbered.startMs) = 'twitter'
           AND argMin(cookieless_numbered.utmMedium, cookieless_numbered.startMs) = 'social'
@@ -22598,7 +22682,7 @@ SELECT
         WHERE visits.lastActivityAt >= toDateTime('2026-01-03 14:15:00') - INTERVAL 300 SECOND
         FORMAT JSON
 
--- builder:web-analytics:webAnalyticsLiveQuery:filtered-rollup  [0303edc9]
+-- builder:web-analytics:webAnalyticsLiveQuery:filtered-rollup  [91b31e41]
 SELECT
           uniqIf(visits.visitorId, visits.visitorId != '') AS visitors,
           uniq(visits.key) AS sessions
@@ -22688,7 +22772,8 @@ SELECT
           cookieless_sessions.endMs AS endMs,
           cookieless_sessions.lastActivityAt AS lastActivityAt,
           cookieless_sessions.pageViews AS pageViews,
-          cookieless_sessions.matched AS matched,
+          cookieless_sessions.pageMatched AS pageMatched,
+          cookieless_sessions.eventMatched AS eventMatched,
           cookieless_sessions.userAgent AS userAgent,
           cookieless_sessions.host AS host,
           cookieless_sessions.entryPath AS entryPath,
@@ -22712,7 +22797,7 @@ SELECT
           max(max(if(session_replays.DurationMs IS NOT NULL, toUInt64(toUnixTimestamp64Milli(session_replays.StartTime)) + assumeNotNull(session_replays.DurationMs), toUInt64(toUnixTimestamp64Milli(coalesce(session_replays.LastActivityAt, session_replays.StartTime)))))) OVER (PARTITION BY argMax(session_replays.VisitorId, session_replays.Version) ORDER BY min(toUInt64(toUnixTimestamp64Milli(session_replays.StartTime))) ASC, session_replays.SessionId ASC ROWS BETWEEN UNBOUNDED PRECEDING AND 1 PRECEDING) AS priorEndMs,
           max(coalesce(session_replays.LastActivityAt, session_replays.StartTime)) AS lastActivityAt,
           max(session_replays.PageViews) AS pageViews,
-          max(toUInt8((session_replays.SessionId IN (SELECT
+          max(toUInt8(session_replays.SessionId IN (SELECT
           product_events.SessionId AS sessionId
         FROM product_events
         WHERE product_events.OrgId = 'org_sql_catalog'
@@ -22721,7 +22806,8 @@ SELECT
           AND product_events.Kind = 'navigation'
           AND product_events.Host = 'maple.dev'
           AND product_events.PagePath = '/pricing'
-        GROUP BY sessionId) AND session_replays.SessionId IN (SELECT
+        GROUP BY sessionId))) AS pageMatched,
+          max(toUInt8(session_replays.SessionId IN (SELECT
           product_events.SessionId AS sessionId
         FROM product_events
         WHERE product_events.OrgId = 'org_sql_catalog'
@@ -22729,7 +22815,7 @@ SELECT
           AND product_events.Timestamp <= '2026-01-03 14:15:00'
           AND product_events.Kind = 'custom'
           AND product_events.EventName = 'signup_started'
-        GROUP BY sessionId)))) AS matched,
+        GROUP BY sessionId))) AS eventMatched,
           any(session_replays.UserAgent) AS userAgent,
           any(session_replays.Host) AS host,
           any(session_replays.EntryPath) AS entryPath,
@@ -22757,7 +22843,8 @@ SELECT
           AND session_replays.VisitorId != ''
         GROUP BY sessionId) AS cookieless_sessions) AS cookieless_numbered
         GROUP BY key
-        HAVING max(cookieless_numbered.matched) = 1
+        HAVING max(cookieless_numbered.pageMatched) = 1
+          AND max(cookieless_numbered.eventMatched) = 1
           AND argMin(cookieless_numbered.referrerHost, cookieless_numbered.startMs) = 't.co'
           AND argMin(cookieless_numbered.utmSource, cookieless_numbered.startMs) = 'twitter'
           AND argMin(cookieless_numbered.utmMedium, cookieless_numbered.startMs) = 'social'
@@ -22914,7 +23001,7 @@ SELECT
         ORDER BY bucket ASC
         FORMAT JSON
 
--- builder:web-analytics:webAnalyticsPageviewsTimeseriesQuery:semi-joined  [2afa783c]
+-- builder:web-analytics:webAnalyticsPageviewsTimeseriesQuery:semi-joined  [12dde772]
 SELECT
           toStartOfInterval(session_events.Timestamp, INTERVAL 3600 SECOND) AS bucket,
           count() AS pageViews,
@@ -22951,7 +23038,8 @@ SELECT
           cookieless_sessions.endMs AS endMs,
           cookieless_sessions.lastActivityAt AS lastActivityAt,
           cookieless_sessions.pageViews AS pageViews,
-          cookieless_sessions.matched AS matched,
+          cookieless_sessions.pageMatched AS pageMatched,
+          cookieless_sessions.eventMatched AS eventMatched,
           cookieless_sessions.userAgent AS userAgent,
           cookieless_sessions.host AS host,
           cookieless_sessions.entryPath AS entryPath,
@@ -22975,7 +23063,8 @@ SELECT
           max(max(if(session_replays.DurationMs IS NOT NULL, toUInt64(toUnixTimestamp64Milli(session_replays.StartTime)) + assumeNotNull(session_replays.DurationMs), toUInt64(toUnixTimestamp64Milli(coalesce(session_replays.LastActivityAt, session_replays.StartTime)))))) OVER (PARTITION BY argMax(session_replays.VisitorId, session_replays.Version) ORDER BY min(toUInt64(toUnixTimestamp64Milli(session_replays.StartTime))) ASC, session_replays.SessionId ASC ROWS BETWEEN UNBOUNDED PRECEDING AND 1 PRECEDING) AS priorEndMs,
           max(coalesce(session_replays.LastActivityAt, session_replays.StartTime)) AS lastActivityAt,
           max(session_replays.PageViews) AS pageViews,
-          1 AS matched,
+          1 AS pageMatched,
+          1 AS eventMatched,
           any(session_replays.UserAgent) AS userAgent,
           any(session_replays.Host) AS host,
           any(session_replays.EntryPath) AS entryPath,
@@ -22998,14 +23087,15 @@ SELECT
           AND session_replays.VisitorId != ''
         GROUP BY sessionId) AS cookieless_sessions) AS cookieless_numbered
         GROUP BY key
-        HAVING max(cookieless_numbered.matched) = 1
+        HAVING max(cookieless_numbered.pageMatched) = 1
+          AND max(cookieless_numbered.eventMatched) = 1
           AND argMin(cookieless_numbered.referrerHost, cookieless_numbered.startMs) = 't.co') AS cookieless_visit_sessions
 ) AS matching_sessions)
         GROUP BY bucket
         ORDER BY bucket ASC
         FORMAT JSON
 
--- builder:web-analytics:webAnalyticsPageviewsTimeseriesQuery:semi-joined-rollup  [379d35da]
+-- builder:web-analytics:webAnalyticsPageviewsTimeseriesQuery:semi-joined-rollup  [7b204e90]
 SELECT
           toStartOfInterval(product_events.Timestamp, INTERVAL 3600 SECOND) AS bucket,
           count() AS pageViews,
@@ -23042,7 +23132,8 @@ SELECT
           cookieless_sessions.endMs AS endMs,
           cookieless_sessions.lastActivityAt AS lastActivityAt,
           cookieless_sessions.pageViews AS pageViews,
-          cookieless_sessions.matched AS matched,
+          cookieless_sessions.pageMatched AS pageMatched,
+          cookieless_sessions.eventMatched AS eventMatched,
           cookieless_sessions.userAgent AS userAgent,
           cookieless_sessions.host AS host,
           cookieless_sessions.entryPath AS entryPath,
@@ -23066,7 +23157,8 @@ SELECT
           max(max(if(session_replays.DurationMs IS NOT NULL, toUInt64(toUnixTimestamp64Milli(session_replays.StartTime)) + assumeNotNull(session_replays.DurationMs), toUInt64(toUnixTimestamp64Milli(coalesce(session_replays.LastActivityAt, session_replays.StartTime)))))) OVER (PARTITION BY argMax(session_replays.VisitorId, session_replays.Version) ORDER BY min(toUInt64(toUnixTimestamp64Milli(session_replays.StartTime))) ASC, session_replays.SessionId ASC ROWS BETWEEN UNBOUNDED PRECEDING AND 1 PRECEDING) AS priorEndMs,
           max(coalesce(session_replays.LastActivityAt, session_replays.StartTime)) AS lastActivityAt,
           max(session_replays.PageViews) AS pageViews,
-          1 AS matched,
+          1 AS pageMatched,
+          1 AS eventMatched,
           any(session_replays.UserAgent) AS userAgent,
           any(session_replays.Host) AS host,
           any(session_replays.EntryPath) AS entryPath,
@@ -23089,14 +23181,15 @@ SELECT
           AND session_replays.VisitorId != ''
         GROUP BY sessionId) AS cookieless_sessions) AS cookieless_numbered
         GROUP BY key
-        HAVING max(cookieless_numbered.matched) = 1
+        HAVING max(cookieless_numbered.pageMatched) = 1
+          AND max(cookieless_numbered.eventMatched) = 1
           AND argMin(cookieless_numbered.referrerHost, cookieless_numbered.startMs) = 't.co') AS cookieless_visit_sessions
 ) AS matching_sessions)
         GROUP BY bucket
         ORDER BY bucket ASC
         FORMAT JSON
 
--- builder:web-analytics:webAnalyticsSummaryQuery:default  [970aa638]
+-- builder:web-analytics:webAnalyticsSummaryQuery:default  [e1d908a6]
 SELECT
           uniqIf(visits.visitorId, visits.visitorId != '') AS visitors,
           uniq(visits.key) AS sessions,
@@ -23163,7 +23256,8 @@ SELECT
           cookieless_sessions.endMs AS endMs,
           cookieless_sessions.lastActivityAt AS lastActivityAt,
           cookieless_sessions.pageViews AS pageViews,
-          cookieless_sessions.matched AS matched,
+          cookieless_sessions.pageMatched AS pageMatched,
+          cookieless_sessions.eventMatched AS eventMatched,
           cookieless_sessions.userAgent AS userAgent,
           cookieless_sessions.host AS host,
           cookieless_sessions.entryPath AS entryPath,
@@ -23187,7 +23281,8 @@ SELECT
           max(max(if(session_replays.DurationMs IS NOT NULL, toUInt64(toUnixTimestamp64Milli(session_replays.StartTime)) + assumeNotNull(session_replays.DurationMs), toUInt64(toUnixTimestamp64Milli(coalesce(session_replays.LastActivityAt, session_replays.StartTime)))))) OVER (PARTITION BY argMax(session_replays.VisitorId, session_replays.Version) ORDER BY min(toUInt64(toUnixTimestamp64Milli(session_replays.StartTime))) ASC, session_replays.SessionId ASC ROWS BETWEEN UNBOUNDED PRECEDING AND 1 PRECEDING) AS priorEndMs,
           max(coalesce(session_replays.LastActivityAt, session_replays.StartTime)) AS lastActivityAt,
           max(session_replays.PageViews) AS pageViews,
-          1 AS matched,
+          1 AS pageMatched,
+          1 AS eventMatched,
           any(session_replays.UserAgent) AS userAgent,
           any(session_replays.Host) AS host,
           any(session_replays.EntryPath) AS entryPath,
@@ -23209,11 +23304,12 @@ SELECT
           AND session_replays.VisitorId != ''
         GROUP BY sessionId) AS cookieless_sessions) AS cookieless_numbered
         GROUP BY key
-        HAVING max(cookieless_numbered.matched) = 1
+        HAVING max(cookieless_numbered.pageMatched) = 1
+          AND max(cookieless_numbered.eventMatched) = 1
 ) AS visits
         FORMAT JSON
 
--- builder:web-analytics:webAnalyticsSummaryQuery:default-rollup  [970aa638]
+-- builder:web-analytics:webAnalyticsSummaryQuery:default-rollup  [e1d908a6]
 SELECT
           uniqIf(visits.visitorId, visits.visitorId != '') AS visitors,
           uniq(visits.key) AS sessions,
@@ -23280,7 +23376,8 @@ SELECT
           cookieless_sessions.endMs AS endMs,
           cookieless_sessions.lastActivityAt AS lastActivityAt,
           cookieless_sessions.pageViews AS pageViews,
-          cookieless_sessions.matched AS matched,
+          cookieless_sessions.pageMatched AS pageMatched,
+          cookieless_sessions.eventMatched AS eventMatched,
           cookieless_sessions.userAgent AS userAgent,
           cookieless_sessions.host AS host,
           cookieless_sessions.entryPath AS entryPath,
@@ -23304,7 +23401,8 @@ SELECT
           max(max(if(session_replays.DurationMs IS NOT NULL, toUInt64(toUnixTimestamp64Milli(session_replays.StartTime)) + assumeNotNull(session_replays.DurationMs), toUInt64(toUnixTimestamp64Milli(coalesce(session_replays.LastActivityAt, session_replays.StartTime)))))) OVER (PARTITION BY argMax(session_replays.VisitorId, session_replays.Version) ORDER BY min(toUInt64(toUnixTimestamp64Milli(session_replays.StartTime))) ASC, session_replays.SessionId ASC ROWS BETWEEN UNBOUNDED PRECEDING AND 1 PRECEDING) AS priorEndMs,
           max(coalesce(session_replays.LastActivityAt, session_replays.StartTime)) AS lastActivityAt,
           max(session_replays.PageViews) AS pageViews,
-          1 AS matched,
+          1 AS pageMatched,
+          1 AS eventMatched,
           any(session_replays.UserAgent) AS userAgent,
           any(session_replays.Host) AS host,
           any(session_replays.EntryPath) AS entryPath,
@@ -23326,11 +23424,12 @@ SELECT
           AND session_replays.VisitorId != ''
         GROUP BY sessionId) AS cookieless_sessions) AS cookieless_numbered
         GROUP BY key
-        HAVING max(cookieless_numbered.matched) = 1
+        HAVING max(cookieless_numbered.pageMatched) = 1
+          AND max(cookieless_numbered.eventMatched) = 1
 ) AS visits
         FORMAT JSON
 
--- builder:web-analytics:webAnalyticsSummaryQuery:filtered  [2c9ccff6]
+-- builder:web-analytics:webAnalyticsSummaryQuery:filtered  [85a104d2]
 SELECT
           uniqIf(visits.visitorId, visits.visitorId != '') AS visitors,
           uniq(visits.key) AS sessions,
@@ -23426,7 +23525,8 @@ SELECT
           cookieless_sessions.endMs AS endMs,
           cookieless_sessions.lastActivityAt AS lastActivityAt,
           cookieless_sessions.pageViews AS pageViews,
-          cookieless_sessions.matched AS matched,
+          cookieless_sessions.pageMatched AS pageMatched,
+          cookieless_sessions.eventMatched AS eventMatched,
           cookieless_sessions.userAgent AS userAgent,
           cookieless_sessions.host AS host,
           cookieless_sessions.entryPath AS entryPath,
@@ -23450,7 +23550,7 @@ SELECT
           max(max(if(session_replays.DurationMs IS NOT NULL, toUInt64(toUnixTimestamp64Milli(session_replays.StartTime)) + assumeNotNull(session_replays.DurationMs), toUInt64(toUnixTimestamp64Milli(coalesce(session_replays.LastActivityAt, session_replays.StartTime)))))) OVER (PARTITION BY argMax(session_replays.VisitorId, session_replays.Version) ORDER BY min(toUInt64(toUnixTimestamp64Milli(session_replays.StartTime))) ASC, session_replays.SessionId ASC ROWS BETWEEN UNBOUNDED PRECEDING AND 1 PRECEDING) AS priorEndMs,
           max(coalesce(session_replays.LastActivityAt, session_replays.StartTime)) AS lastActivityAt,
           max(session_replays.PageViews) AS pageViews,
-          max(toUInt8((session_replays.SessionId IN (SELECT
+          max(toUInt8(session_replays.SessionId IN (SELECT
           session_events.SessionId AS sessionId
         FROM session_events
         WHERE session_events.OrgId = 'org_sql_catalog'
@@ -23459,7 +23559,8 @@ SELECT
           AND session_events.Type = 'navigation'
           AND domain(session_events.Url) = 'maple.dev'
           AND path(session_events.Url) = '/pricing'
-        GROUP BY sessionId) AND session_replays.SessionId IN (SELECT
+        GROUP BY sessionId))) AS pageMatched,
+          max(toUInt8(session_replays.SessionId IN (SELECT
           session_events.SessionId AS sessionId
         FROM session_events
         WHERE session_events.OrgId = 'org_sql_catalog'
@@ -23467,7 +23568,7 @@ SELECT
           AND session_events.Timestamp <= '2026-01-03 14:15:00'
           AND session_events.Type = 'custom'
           AND session_events.Message = 'signup_started'
-        GROUP BY sessionId)))) AS matched,
+        GROUP BY sessionId))) AS eventMatched,
           any(session_replays.UserAgent) AS userAgent,
           any(session_replays.Host) AS host,
           any(session_replays.EntryPath) AS entryPath,
@@ -23495,7 +23596,8 @@ SELECT
           AND session_replays.VisitorId != ''
         GROUP BY sessionId) AS cookieless_sessions) AS cookieless_numbered
         GROUP BY key
-        HAVING max(cookieless_numbered.matched) = 1
+        HAVING max(cookieless_numbered.pageMatched) = 1
+          AND max(cookieless_numbered.eventMatched) = 1
           AND argMin(cookieless_numbered.referrerHost, cookieless_numbered.startMs) = 't.co'
           AND argMin(cookieless_numbered.utmSource, cookieless_numbered.startMs) = 'twitter'
           AND argMin(cookieless_numbered.utmMedium, cookieless_numbered.startMs) = 'social'
@@ -23503,7 +23605,7 @@ SELECT
 ) AS visits
         FORMAT JSON
 
--- builder:web-analytics:webAnalyticsSummaryQuery:filtered-rollup  [7807b838]
+-- builder:web-analytics:webAnalyticsSummaryQuery:filtered-rollup  [cc855af0]
 SELECT
           uniqIf(visits.visitorId, visits.visitorId != '') AS visitors,
           uniq(visits.key) AS sessions,
@@ -23599,7 +23701,8 @@ SELECT
           cookieless_sessions.endMs AS endMs,
           cookieless_sessions.lastActivityAt AS lastActivityAt,
           cookieless_sessions.pageViews AS pageViews,
-          cookieless_sessions.matched AS matched,
+          cookieless_sessions.pageMatched AS pageMatched,
+          cookieless_sessions.eventMatched AS eventMatched,
           cookieless_sessions.userAgent AS userAgent,
           cookieless_sessions.host AS host,
           cookieless_sessions.entryPath AS entryPath,
@@ -23623,7 +23726,7 @@ SELECT
           max(max(if(session_replays.DurationMs IS NOT NULL, toUInt64(toUnixTimestamp64Milli(session_replays.StartTime)) + assumeNotNull(session_replays.DurationMs), toUInt64(toUnixTimestamp64Milli(coalesce(session_replays.LastActivityAt, session_replays.StartTime)))))) OVER (PARTITION BY argMax(session_replays.VisitorId, session_replays.Version) ORDER BY min(toUInt64(toUnixTimestamp64Milli(session_replays.StartTime))) ASC, session_replays.SessionId ASC ROWS BETWEEN UNBOUNDED PRECEDING AND 1 PRECEDING) AS priorEndMs,
           max(coalesce(session_replays.LastActivityAt, session_replays.StartTime)) AS lastActivityAt,
           max(session_replays.PageViews) AS pageViews,
-          max(toUInt8((session_replays.SessionId IN (SELECT
+          max(toUInt8(session_replays.SessionId IN (SELECT
           product_events.SessionId AS sessionId
         FROM product_events
         WHERE product_events.OrgId = 'org_sql_catalog'
@@ -23632,7 +23735,8 @@ SELECT
           AND product_events.Kind = 'navigation'
           AND product_events.Host = 'maple.dev'
           AND product_events.PagePath = '/pricing'
-        GROUP BY sessionId) AND session_replays.SessionId IN (SELECT
+        GROUP BY sessionId))) AS pageMatched,
+          max(toUInt8(session_replays.SessionId IN (SELECT
           product_events.SessionId AS sessionId
         FROM product_events
         WHERE product_events.OrgId = 'org_sql_catalog'
@@ -23640,7 +23744,7 @@ SELECT
           AND product_events.Timestamp <= '2026-01-03 14:15:00'
           AND product_events.Kind = 'custom'
           AND product_events.EventName = 'signup_started'
-        GROUP BY sessionId)))) AS matched,
+        GROUP BY sessionId))) AS eventMatched,
           any(session_replays.UserAgent) AS userAgent,
           any(session_replays.Host) AS host,
           any(session_replays.EntryPath) AS entryPath,
@@ -23668,7 +23772,8 @@ SELECT
           AND session_replays.VisitorId != ''
         GROUP BY sessionId) AS cookieless_sessions) AS cookieless_numbered
         GROUP BY key
-        HAVING max(cookieless_numbered.matched) = 1
+        HAVING max(cookieless_numbered.pageMatched) = 1
+          AND max(cookieless_numbered.eventMatched) = 1
           AND argMin(cookieless_numbered.referrerHost, cookieless_numbered.startMs) = 't.co'
           AND argMin(cookieless_numbered.utmSource, cookieless_numbered.startMs) = 'twitter'
           AND argMin(cookieless_numbered.utmMedium, cookieless_numbered.startMs) = 'social'
@@ -23676,7 +23781,7 @@ SELECT
 ) AS visits
         FORMAT JSON
 
--- builder:web-analytics:webAnalyticsTimeseriesQuery:default  [eec1239e]
+-- builder:web-analytics:webAnalyticsTimeseriesQuery:default  [6aa873bc]
 SELECT
           toStartOfInterval(visits.startTime, INTERVAL 3600 SECOND) AS bucket,
           uniqIf(visits.visitorId, visits.visitorId != '') AS visitors,
@@ -23743,7 +23848,8 @@ SELECT
           cookieless_sessions.endMs AS endMs,
           cookieless_sessions.lastActivityAt AS lastActivityAt,
           cookieless_sessions.pageViews AS pageViews,
-          cookieless_sessions.matched AS matched,
+          cookieless_sessions.pageMatched AS pageMatched,
+          cookieless_sessions.eventMatched AS eventMatched,
           cookieless_sessions.userAgent AS userAgent,
           cookieless_sessions.host AS host,
           cookieless_sessions.entryPath AS entryPath,
@@ -23767,7 +23873,8 @@ SELECT
           max(max(if(session_replays.DurationMs IS NOT NULL, toUInt64(toUnixTimestamp64Milli(session_replays.StartTime)) + assumeNotNull(session_replays.DurationMs), toUInt64(toUnixTimestamp64Milli(coalesce(session_replays.LastActivityAt, session_replays.StartTime)))))) OVER (PARTITION BY argMax(session_replays.VisitorId, session_replays.Version) ORDER BY min(toUInt64(toUnixTimestamp64Milli(session_replays.StartTime))) ASC, session_replays.SessionId ASC ROWS BETWEEN UNBOUNDED PRECEDING AND 1 PRECEDING) AS priorEndMs,
           max(coalesce(session_replays.LastActivityAt, session_replays.StartTime)) AS lastActivityAt,
           max(session_replays.PageViews) AS pageViews,
-          1 AS matched,
+          1 AS pageMatched,
+          1 AS eventMatched,
           any(session_replays.UserAgent) AS userAgent,
           any(session_replays.Host) AS host,
           any(session_replays.EntryPath) AS entryPath,
@@ -23789,13 +23896,14 @@ SELECT
           AND session_replays.VisitorId != ''
         GROUP BY sessionId) AS cookieless_sessions) AS cookieless_numbered
         GROUP BY key
-        HAVING max(cookieless_numbered.matched) = 1
+        HAVING max(cookieless_numbered.pageMatched) = 1
+          AND max(cookieless_numbered.eventMatched) = 1
 ) AS visits
         GROUP BY bucket
         ORDER BY bucket ASC
         FORMAT JSON
 
--- builder:web-analytics:webAnalyticsTimeseriesQuery:default-rollup  [eec1239e]
+-- builder:web-analytics:webAnalyticsTimeseriesQuery:default-rollup  [6aa873bc]
 SELECT
           toStartOfInterval(visits.startTime, INTERVAL 3600 SECOND) AS bucket,
           uniqIf(visits.visitorId, visits.visitorId != '') AS visitors,
@@ -23862,7 +23970,8 @@ SELECT
           cookieless_sessions.endMs AS endMs,
           cookieless_sessions.lastActivityAt AS lastActivityAt,
           cookieless_sessions.pageViews AS pageViews,
-          cookieless_sessions.matched AS matched,
+          cookieless_sessions.pageMatched AS pageMatched,
+          cookieless_sessions.eventMatched AS eventMatched,
           cookieless_sessions.userAgent AS userAgent,
           cookieless_sessions.host AS host,
           cookieless_sessions.entryPath AS entryPath,
@@ -23886,7 +23995,8 @@ SELECT
           max(max(if(session_replays.DurationMs IS NOT NULL, toUInt64(toUnixTimestamp64Milli(session_replays.StartTime)) + assumeNotNull(session_replays.DurationMs), toUInt64(toUnixTimestamp64Milli(coalesce(session_replays.LastActivityAt, session_replays.StartTime)))))) OVER (PARTITION BY argMax(session_replays.VisitorId, session_replays.Version) ORDER BY min(toUInt64(toUnixTimestamp64Milli(session_replays.StartTime))) ASC, session_replays.SessionId ASC ROWS BETWEEN UNBOUNDED PRECEDING AND 1 PRECEDING) AS priorEndMs,
           max(coalesce(session_replays.LastActivityAt, session_replays.StartTime)) AS lastActivityAt,
           max(session_replays.PageViews) AS pageViews,
-          1 AS matched,
+          1 AS pageMatched,
+          1 AS eventMatched,
           any(session_replays.UserAgent) AS userAgent,
           any(session_replays.Host) AS host,
           any(session_replays.EntryPath) AS entryPath,
@@ -23908,7 +24018,8 @@ SELECT
           AND session_replays.VisitorId != ''
         GROUP BY sessionId) AS cookieless_sessions) AS cookieless_numbered
         GROUP BY key
-        HAVING max(cookieless_numbered.matched) = 1
+        HAVING max(cookieless_numbered.pageMatched) = 1
+          AND max(cookieless_numbered.eventMatched) = 1
 ) AS visits
         GROUP BY bucket
         ORDER BY bucket ASC

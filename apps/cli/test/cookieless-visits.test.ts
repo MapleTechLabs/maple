@@ -127,7 +127,8 @@ const SESSIONS: ReadonlyArray<SessionRow> = [
 		entryPath: "/",
 		exitPath: "/",
 	},
-	// cl-3: a long session, a second tab opened inside it, and a page 25 minutes after the first ended.
+	// cl-3: a long session, a short second tab inside it, then a page 29 minutes after the first ended
+	// (32 after the second tab): the visit runs from its latest end, not its previous session's.
 	{
 		id: "l-3a",
 		visitorId: "cl-3",
@@ -143,7 +144,7 @@ const SESSIONS: ReadonlyArray<SessionRow> = [
 		visitorId: "cl-3",
 		cookieless: true,
 		start: [14, 35],
-		minutes: 10,
+		minutes: 2,
 		pageViews: 1,
 		entryPath: "/b",
 		exitPath: "/b",
@@ -152,7 +153,7 @@ const SESSIONS: ReadonlyArray<SessionRow> = [
 		id: "l-3c",
 		visitorId: "cl-3",
 		cookieless: true,
-		start: [15, 5],
+		start: [15, 9],
 		minutes: 1,
 		pageViews: 1,
 		entryPath: "/c",
@@ -250,8 +251,8 @@ describeWithChdb("cookieless visits", () => {
 			bouncedSessions: 2,
 			identifiedSessions: 6,
 			unknownHistorySessions: 5,
-			// c-1 2 min, cl-1 3.5 min then 0.5 min, cl-3 66 min, cl-4 3 min; cl-2 has not ended.
-			avgDurationMs: (120_000 + 210_000 + 30_000 + 3_960_000 + 180_000) / 5,
+			// c-1 2 min, cl-1 3.5 min then 0.5 min, cl-3 70 min, cl-4 3 min; cl-2 has not ended.
+			avgDurationMs: (120_000 + 210_000 + 30_000 + 4_200_000 + 180_000) / 5,
 		})
 
 		// Acquisition filters read the visit's first page: cl-1's later loads came from google too.
@@ -265,6 +266,12 @@ describeWithChdb("cookieless visits", () => {
 		// A page or event filter keeps the whole visit it happened in.
 		expect(summary(db, { pagePath: "/docs" })).toMatchObject({ sessions: 1, bouncedSessions: 0 })
 		expect(summary(db, { eventName: "signup" })).toMatchObject({ sessions: 1, bouncedSessions: 0 })
+		// cl-1 viewed /docs in one page load and signed up in another.
+		expect(summary(db, { pagePath: "/docs", eventName: "signup" })?.sessions).toBe(1)
+		const signupPages = decodePages(
+			run(db, CH.compileUnsafe(CH.webAnalyticsPagesQuery({ eventName: "signup" }), PARAMS).sql),
+		)
+		expect(Arr.map(signupPages, (p) => `${p.pagePath}=${p.sessions}`)).toEqual(["/docs=1"])
 
 		// Breakdowns count visits, with and without filters.
 		expect(facetCounts({}, "referrerHost")).toEqual([`${WEB_ANALYTICS_UNSET}=4`, "google.com=2"])
