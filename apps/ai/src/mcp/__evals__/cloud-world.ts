@@ -13,6 +13,8 @@ export const CLOUD_WORLD = {
 	hotDatabaseRegion: "eu-west-1",
 	idleDatabase: "reports-db",
 	failingFunction: "resize-images",
+	ecsService: "api",
+	ecsCluster: "shop-cluster",
 	account: "111122223333",
 	cloudRunService: "checkout",
 	gcpProject: "acme-prod",
@@ -72,6 +74,12 @@ const RDS_ROWS = [
 	...rds(CLOUD_WORLD.idleDatabase, CLOUD_WORLD.hotDatabaseRegion, 1, 2),
 ]
 
+const ECS_KEYS = [CLOUD_WORLD.ecsService, CLOUD_WORLD.ecsCluster, "eu-west-1", CLOUD_WORLD.account]
+const ECS_ROWS = [
+	awsPoint(ECS_KEYS, "aws.ecs.cpu_utilization", 50, 62),
+	awsPoint(ECS_KEYS, "aws.ecs.memory_utilization", 55, 60),
+]
+
 const LAMBDA_KEYS = [CLOUD_WORLD.failingFunction, "eu-west-1", CLOUD_WORLD.account]
 const LAMBDA_ROWS = [
 	awsSum(LAMBDA_KEYS, "aws.lambda.invocations.sum", 10_000),
@@ -103,7 +111,11 @@ const isCatalog = (sql: string) => has(sql, "FROM metric_catalog")
 export const awsFixtureRules = (): FixtureRule[] => [
 	{
 		match: (sql) => isCatalog(sql) && has(sql, "'aws.rds.cpu_utilization'"),
-		rows: [{ metric: "aws.rds.cpu_utilization" }, { metric: "aws.lambda.invocations.sum" }],
+		rows: [
+			{ metric: "aws.rds.cpu_utilization" },
+			{ metric: "aws.lambda.invocations.sum" },
+			{ metric: "aws.ecs.cpu_utilization" },
+		],
 	},
 	{
 		match: (sql) => has(sql, " AS peak") && has(sql, "aws.dimension.db_instance_identifier"),
@@ -114,8 +126,15 @@ export const awsFixtureRules = (): FixtureRule[] => [
 		rows: LAMBDA_ROWS,
 	},
 	{
-		// One database's series: CPU climbs to its peak at the end of the window.
-		match: (sql) => has(sql, " AS bucket") && has(sql, "aws.dimension.db_instance_identifier"),
+		match: (sql) => has(sql, " AS peak") && has(sql, "aws.dimension.cluster_name"),
+		rows: ECS_ROWS,
+	},
+	{
+		// The hot database's series, only when the read names it, its region and its account.
+		match: (sql) =>
+			has(sql, " AS bucket") &&
+			has(sql, `['aws.dimension.db_instance_identifier'] = '${CLOUD_WORLD.hotDatabase}'`) &&
+			has(sql, `['cloud.account.id'] = '${CLOUD_WORLD.account}'`),
 		rows: (sql) =>
 			Arr.map(buckets(sql), ({ bucket, t }) => ({
 				bucket,
@@ -136,7 +155,13 @@ export const gcpFixtureRules = (): FixtureRule[] => [
 		rows: CLOUD_RUN_ROWS,
 	},
 	{
-		match: (sql) => has(sql, " AS bucket") && has(sql, "'gcp.cloud_run.requests'"),
+		// One workload's series, only when the read names its service, project and region.
+		match: (sql) =>
+			has(sql, " AS bucket") &&
+			has(sql, "'gcp.cloud_run.requests'") &&
+			has(sql, `['service.name'] = '${CLOUD_WORLD.cloudRunService}'`) &&
+			has(sql, `['cloud.account.id'] = '${CLOUD_WORLD.gcpProject}'`) &&
+			has(sql, `['cloud.region'] = '${CLOUD_WORLD.gcpRegion}'`),
 		rows: (sql) =>
 			Arr.flatMap(buckets(sql), ({ bucket, t }) => [
 				{ bucket, metric: "gcp.cloud_run.requests", label: "2xx", total: 7_500, samples: 30 },
@@ -197,7 +222,10 @@ export const supabaseFixtureRules = (): FixtureRule[] => [
 		],
 	},
 	{
-		match: (sql) => has(sql, "points.t, INTERVAL") && has(sql, " AS memoryAvg"),
+		match: (sql) =>
+			has(sql, "points.t, INTERVAL") &&
+			has(sql, " AS memoryAvg") &&
+			has(sql, `'${CLOUD_WORLD.supabaseProject}'`),
 		rows: (sql) =>
 			Arr.map(buckets(sql), ({ bucket, t }) => ({
 				bucket,
@@ -219,7 +247,7 @@ export const supabaseFixtureRules = (): FixtureRule[] => [
 			})),
 	},
 	{
-		match: (sql) => has(sql, " AS cacheHitRatio"),
+		match: (sql) => has(sql, " AS cacheHitRatio") && has(sql, `'${CLOUD_WORLD.supabaseProject}'`),
 		rows: (sql) =>
 			Arr.map(buckets(sql), ({ bucket, t }) => ({
 				bucket,

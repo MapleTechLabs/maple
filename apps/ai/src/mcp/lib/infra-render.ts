@@ -4,7 +4,7 @@ import { formatDurationFromMs, formatNumber, formatPercent, tableCell } from "./
 import { doc, type DocBlock } from "./tool-doc"
 import { HOT_THRESHOLD, LIMIT_THRESHOLD, pressure } from "./infra"
 import { parseWarehouseDateTime } from "@maple/query-engine"
-import { Array as Arr } from "effect"
+import { Array as Arr, String as Str } from "effect"
 
 /** "21:54 to 22:54 UTC (1 hour)": the window with its length, so a default is visible. */
 export const windowText = (range: { readonly start: string; readonly end: string }): string => {
@@ -514,6 +514,9 @@ export const summaryLine = (section: InfraKindSection, status?: string): string 
 		s?.unbounded === undefined || s.unbounded === 0
 			? undefined
 			: `${formatNumber(s.unbounded)} running with no limits set (status="no_limits" lists them)`,
+		s?.flagged === undefined || s.flagged === 0
+			? undefined
+			: `${formatNumber(s.flagged)} flagged crit or warn (status="hot" lists them)`,
 		s?.stale === undefined || s.stale === 0
 			? undefined
 			: `${formatNumber(s.stale)} stale (no recent scrape)`,
@@ -522,8 +525,12 @@ export const summaryLine = (section: InfraKindSection, status?: string): string 
 			: `${formatNumber(s.ended)} ended in the window (include_ended=true lists them)`,
 	]
 	// A cut list must say whether it cut anything that matters.
-	const flagged = (s?.saturated ?? 0) + (s?.elevated ?? 0) + (s?.unbounded ?? 0)
-	const flaggedShown = Arr.filter(section.rows, (row) => statusOf(row, section.kind) !== "").length
+	const flagged = (s?.saturated ?? 0) + (s?.elevated ?? 0) + (s?.unbounded ?? 0) + (s?.flagged ?? 0)
+	// An AWS row marked idle has a status and is not one the page flags.
+	const flaggedShown = Arr.filter(
+		section.rows,
+		(row) => statusOf(row, section.kind) !== "" && !Str.startsWith("idle")(row.attention ?? ""),
+	).length
 	const coverage =
 		status === undefined && total !== undefined && showing < total && flagged > 0
 			? flaggedShown >= flagged

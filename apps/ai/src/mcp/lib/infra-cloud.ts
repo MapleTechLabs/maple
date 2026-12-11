@@ -49,10 +49,6 @@ export const isCloudEntityKind = (kind: string): kind is CloudEntityKind =>
 export const RESOURCE_TYPES = [...AWS_INFRA_KIND_IDS, ...GCP_INFRA_SERVICE_IDS] as const
 export type ResourceType = (typeof RESOURCE_TYPES)[number]
 
-const isAwsType = (type: string): type is AwsInfraKindId => Arr.some(AWS_INFRA_KIND_IDS, (id) => id === type)
-const isGcpType = (type: string): type is GcpInfraServiceId =>
-	Arr.some(GCP_INFRA_SERVICE_IDS, (id) => id === type)
-
 /** A row and the identity values its page keys it by, which the per-resource reads take back. */
 interface CloudRow {
 	readonly row: InfraEntityRow
@@ -230,23 +226,24 @@ const windowParams = (orgId: OrgId, window: InfraWindow) => ({
 	endTime: window.endTime,
 })
 
+/** A kind's rows, and whether the integration wrote anything at all, whatever `resource_type` kept. */
+interface CloudFetch {
+	readonly rows: ReadonlyArray<CloudRow>
+	readonly reported: boolean
+}
+
 /** The tabs with a metric in the window: one cheap read of the hourly metric catalog. */
 const reportingTypes = <Type extends ResourceType>(
 	types: ReadonlyArray<Type>,
 	metricsOf: (type: Type) => ReadonlyArray<string>,
 	reported: ReadonlyArray<{ readonly metric: string }>,
-	only: ResourceType | undefined,
 ): ReadonlyArray<Type> =>
-	Arr.filter(
-		types,
-		(type) =>
-			(only === undefined || only === type) &&
-			Arr.some(metricsOf(type), (metric) => Arr.some(reported, (row) => row.metric === metric)),
+	Arr.filter(types, (type) =>
+		Arr.some(metricsOf(type), (metric) => Arr.some(reported, (row) => row.metric === metric)),
 	)
 
 const fetchAws = (window: InfraWindow, only: ResourceType | undefined) =>
 	Effect.gen(function* () {
-		if (only !== undefined && !isAwsType(only)) return []
 		const executor = yield* WarehouseExecutor
 		const params = windowParams(executor.orgId, window)
 		const reported = yield* executor.compiledQuery(
@@ -256,12 +253,12 @@ const fetchAws = (window: InfraWindow, only: ResourceType | undefined) =>
 				context: "mcpAwsInfraPresence",
 			},
 		)
-		const kinds = reportingTypes(
+		const reporting = reportingTypes(
 			AWS_INFRA_KIND_IDS,
 			(kind) => Arr.map(AWS_INFRA_KINDS[kind].metrics, (metric) => metric.name),
 			reported,
-			only,
 		)
+		const kinds = Arr.filter(reporting, (kind) => only === undefined || only === kind)
 		// A cluster without the hourly rollup (migration 0066) reads raw points, as the page does.
 		const read = (kind: AwsInfraKindId, tier: "hourly" | "raw") =>
 			executor.compiledQuery(CH.compile(Integrations.awsInfraMetricsSQL(kind, tier), params), {
@@ -277,7 +274,7 @@ const fetchAws = (window: InfraWindow, only: ResourceType | undefined) =>
 				),
 			{ concurrency: 3 },
 		)
-		return Arr.flatten(perKind)
+		return { rows: Arr.flatten(perKind), reported: reporting.length > 0 } satisfies CloudFetch
 	})
 
 interface GcpPoint {
@@ -363,7 +360,6 @@ const gcpRows = (service: GcpInfraServiceId, points: ReadonlyArray<GcpPoint>): R
 
 const fetchGcp = (window: InfraWindow, only: ResourceType | undefined) =>
 	Effect.gen(function* () {
-		if (only !== undefined && !isGcpType(only)) return []
 		const executor = yield* WarehouseExecutor
 		const params = windowParams(executor.orgId, window)
 		const reported = yield* executor.compiledQuery(
@@ -373,12 +369,12 @@ const fetchGcp = (window: InfraWindow, only: ResourceType | undefined) =>
 				context: "mcpGcpInfraPresence",
 			},
 		)
-		const services = reportingTypes(
+		const reporting = reportingTypes(
 			GCP_INFRA_SERVICE_IDS,
 			(service) => Arr.map(gcpInfraMetrics(service), (metric) => metric.name),
 			reported,
-			only,
 		)
+		const services = Arr.filter(reporting, (service) => only === undefined || only === service)
 		const perService = yield* Effect.forEach(
 			services,
 			(service) =>
@@ -390,7 +386,7 @@ const fetchGcp = (window: InfraWindow, only: ResourceType | undefined) =>
 					.pipe(Effect.map((points) => gcpRows(service, points))),
 			{ concurrency: 3 },
 		)
-		return Arr.flatten(perService)
+		return { rows: Arr.flatten(perService), reported: reporting.length > 0 } satisfies CloudFetch
 	})
 
 const ratio = (part: number, whole: number): number | undefined => (whole > 0 ? part / whole : undefined)
@@ -422,9 +418,10 @@ const supabaseRow = (
 			...Option.match(gauges, {
 				onNone: () => undefined,
 				onSome: (row) => ({
-					memory: row.memoryAvg,
-					memoryPeak: row.memoryMax,
-					// No data volume sample means unknown, never an empty disk.
+					// No memory or data volume sample means unknown, never 0% in use.
+					...(row.memoryTotal > 0
+						? { memory: row.memoryAvg, memoryPeak: row.memoryMax }
+						: undefined),
 					...(row.diskSize > 0 ? { disk: row.diskUsedMax } : undefined),
 					connections: row.connectionsAvg,
 					connectionsPeak: row.connectionsMax,
@@ -463,7 +460,7 @@ const fetchSupabase = (window: InfraWindow) =>
 			...Arr.map(cpu, (row) => row.projectRef),
 			...Arr.map(logs, (row) => row.projectRef),
 		])
-		return Arr.map(
+		const rows = Arr.map(
 			Arr.filter(refs, (ref) => ref !== ""),
 			(ref) =>
 				supabaseRow(
@@ -473,6 +470,7 @@ const fetchSupabase = (window: InfraWindow) =>
 					Arr.findFirst(logs, (row) => row.projectRef === ref),
 				),
 		)
+		return { rows, reported: rows.length > 0 } satisfies CloudFetch
 	})
 
 const fetchCloud = (kind: CloudKind, window: InfraWindow, only: ResourceType | undefined) => {
@@ -544,8 +542,8 @@ const resourceTypeOf = (value: string | undefined): ResourceType | undefined =>
 	Option.getOrUndefined(Arr.findFirst(RESOURCE_TYPES, (type) => type === value))
 
 /**
- * One page of a cloud kind, and whether the kind reported at all before filtering. An org without
- * the integration reads nothing and gets an empty section.
+ * One page of a cloud kind, and whether the integration wrote anything at all, whatever the filters
+ * kept. An org without the integration reads nothing and gets an empty section.
  */
 export const listCloudKind = (kind: CloudKind, options: ListProviderOptions) =>
 	Effect.gen(function* () {
@@ -555,7 +553,7 @@ export const listCloudKind = (kind: CloudKind, options: ListProviderOptions) =>
 		const scoped = Arr.filter(
 			Arr.map(
 				Arr.filter(
-					fetched,
+					fetched.rows,
 					inScope({
 						resourceType: only,
 						region: filters.region,
@@ -577,11 +575,17 @@ export const listCloudKind = (kind: CloudKind, options: ListProviderOptions) =>
 		const section = {
 			kind,
 			// Before the status filter, so "1 of 3 match status" reads against the fleet.
-			summary: { total: scoped.length },
+			summary: {
+				total: scoped.length,
+				// So a cut AWS list says how many of the rows its page flags were left out.
+				...(kind === "aws_resources"
+					? { flagged: Arr.filter(scoped, (row) => attentionRank(row) <= 1).length }
+					: undefined),
+			},
 			rows: sorted.slice(0, options.limit),
 			truncated: sorted.length > options.limit,
 		} satisfies InfraKindSection
-		return { section, reported: fetched.length > 0 }
+		return { section, reported: fetched.reported }
 	})
 
 export interface CloudInspectTarget extends CloudScope {
@@ -697,7 +701,7 @@ export const inspectCloud = (target: CloudInspectTarget, window: InfraWindow) =>
 			executor.compiledQuery(query, { profile: "aggregation", context })
 		const fetched = yield* fetchCloud(LIST_KIND[target.kind], window, target.resourceType)
 		const matches = Arr.filter(
-			fetched,
+			fetched.rows,
 			(found) => found.row.name === target.name && inScope(target)(found),
 		)
 		const first = Arr.head(matches)

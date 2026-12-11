@@ -143,6 +143,8 @@ export const InfraFleetSummary = Schema.Struct({
 	saturated: Schema.optionalKey(Schema.Number),
 	elevated: Schema.optionalKey(Schema.Number),
 	unbounded: Schema.optionalKey(Schema.Number),
+	/** AWS resources: how many the page flags crit or warn, before the list was cut. */
+	flagged: Schema.optionalKey(Schema.Number),
 	stale: Schema.optionalKey(Schema.Number),
 	ended: Schema.optionalKey(Schema.Number),
 })

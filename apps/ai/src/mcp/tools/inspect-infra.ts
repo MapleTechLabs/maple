@@ -139,7 +139,7 @@ export function registerInspectInfraTool(server: McpToolRegistrar) {
 		title: "Inspect Infrastructure",
 		description:
 			"One infrastructure entity in depth (host, Kubernetes pod/node/workload, container, Cloudflare zone or Worker, Railway service, PlanetScale database, Vercel project, AWS resource, Google Cloud workload, Supabase project): " +
-			"identity, then CPU and memory (or the provider's traffic and resources) as min/avg/max/last with the peak time, its busiest children, and the calls that read its traces, logs and services. " +
+			"identity, then CPU and memory (or the provider's traffic and resources) as min/avg/max/last with the peak time, and its busiest children. A host, pod, node, container or workload ends with the calls that read its traces, services and logs. " +
 			"Use after list_infra, or to check whether a slow service was starved: compare the peak time with the incident. " +
 			"Same default window as list_infra (1 hour); pass start_time to look further back.",
 		parameters: Schema.Struct({
@@ -512,6 +512,9 @@ export function registerInspectInfraTool(server: McpToolRegistrar) {
 				kind: output.kind,
 				name: output.name,
 				workloadKind: entity.workloadKind,
+				namespace: entity.namespace,
+				cluster: entity.cluster,
+				host: entity.host,
 				details: output.details,
 			})
 			const peak = (cloud ? [] : output.series).reduce<InfraSeriesStats | undefined>(

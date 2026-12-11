@@ -5,7 +5,16 @@
  */
 import type { InfraEntityKind } from "@maple/domain/mcp-outputs"
 import { Option, Record as Rec } from "effect"
+import { stringifyJson } from "./json"
 import { doc, type NextCall } from "./tool-doc"
+
+/** A second resource attribute that tells same-named entities apart (a pod's namespace). */
+export interface Qualifier {
+	readonly key: string
+	readonly value: string
+	/** What it is, for the reason of a call that cannot apply it. */
+	readonly noun: string
+}
 
 /** The resource attribute that names an entity on its spans and logs, and the value to match. */
 export interface ResourceFilter {
@@ -13,42 +22,47 @@ export interface ResourceFilter {
 	readonly value: string
 	/** Whether the entity's own code is traced. A provider's polled logs come with no spans. */
 	readonly traced: boolean
+	/** Set when the name alone can match another entity: the same pod name in two namespaces. */
+	readonly within?: Qualifier | undefined
 }
 
 export interface PivotTarget {
 	readonly kind: InfraEntityKind
 	readonly name: string
 	readonly workloadKind?: string | undefined
+	readonly namespace?: string | undefined
+	readonly cluster?: string | undefined
+	readonly host?: string | undefined
 	/** Identity facts the read found (a container's id, a Vercel project's id). */
 	readonly details?: Readonly<Record<string, string>> | undefined
 }
 
-const traced = (key: string, value: string): Option.Option<ResourceFilter> =>
-	Option.some({ key, value, traced: true })
+const qualifier = (key: string, noun: string, value: string | undefined): Qualifier | undefined =>
+	value === undefined || value === "" ? undefined : { key, value, noun }
+
+const traced = (key: string, value: string, within?: Qualifier): Option.Option<ResourceFilter> =>
+	Option.some({ key, value, traced: true, within })
 
 /** None for a kind whose telemetry carries no resource attribute naming it. */
 export const resourceFilterOf = (target: PivotTarget): Option.Option<ResourceFilter> => {
 	const detail = (key: string) => Option.filter(Rec.get(target.details ?? {}, key), (value) => value !== "")
+	const namespace = qualifier("k8s.namespace.name", "namespace", target.namespace)
 	switch (target.kind) {
 		case "host":
 			return traced("host.name", target.name)
 		case "pod":
-			return traced("k8s.pod.name", target.name)
+			return traced("k8s.pod.name", target.name, namespace)
 		case "node":
-			return traced("k8s.node.name", target.name)
+			return traced("k8s.node.name", target.name, qualifier("k8s.cluster.name", "cluster", target.cluster))
 		case "container":
 			// The name repeats across hosts; the id, when the collector reports it, does not.
 			return Option.orElse(
-				Option.map(detail("container id"), (id) => ({
-					key: "container.id",
-					value: id,
-					traced: true,
-				})),
-				() => traced("container.name", target.name),
+				Option.flatMap(detail("container id"), (id) => traced("container.id", id)),
+				() => traced("container.name", target.name, qualifier("host.name", "host", target.host)),
 			)
 		case "workload":
 			return Option.flatMap(Option.fromNullishOr(target.workloadKind), (kind) =>
-				traced(`k8s.${kind}.name`, target.name),
+				traced(`k8s.${kind}.name`, target.name, namespace),
 			)
 		case "vercel_project":
 			// The name can be a fallback (service name or id); the id is on every drain log.
@@ -74,9 +88,24 @@ export interface PivotWindow {
 	readonly end_time: string
 }
 
-/** The traces of spans that ran on the entity. */
+/**
+ * The traces of spans that ran on the entity. search_traces takes one attribute, so a qualifier is
+ * not applied and the reason says so.
+ */
 export const tracesCall = (filter: ResourceFilter, window: PivotWindow, why: string): NextCall =>
-	doc.next("search_traces", { attribute_key: filter.key, attribute_value: filter.value, ...window }, why)
+	doc.next(
+		"search_traces",
+		{ attribute_key: filter.key, attribute_value: filter.value, ...window },
+		filter.within === undefined
+			? why
+			: `${why} (matches this name in every ${filter.within.noun}; the two calls below add ${filter.within.key})`,
+	)
+
+/** The qualifier as query_data's extra condition, which that tool takes as JSON. */
+const withinArg = (filter: ResourceFilter) =>
+	filter.within === undefined
+		? undefined
+		: stringifyJson([{ key: filter.within.key, value: filter.within.value, scope: "resource" }])
 
 /** The services whose spans carry the entity's resource attribute, busiest first. */
 export const servicesCall = (filter: ResourceFilter, window: PivotWindow, why: string): NextCall =>
@@ -89,6 +118,7 @@ export const servicesCall = (filter: ResourceFilter, window: PivotWindow, why: s
 			attribute_key: filter.key,
 			attribute_value: filter.value,
 			attribute_scope: "resource",
+			attribute_filters: withinArg(filter),
 			...window,
 		},
 		why,
@@ -105,6 +135,7 @@ export const logsCall = (filter: ResourceFilter, window: PivotWindow, why: strin
 			attribute_key: filter.key,
 			attribute_value: filter.value,
 			attribute_scope: "resource",
+			attribute_filters: withinArg(filter),
 			...window,
 		},
 		why,

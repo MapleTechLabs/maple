@@ -21,7 +21,7 @@ export function registerListServicesTool(server: McpToolRegistrar) {
 			...WINDOW.fields,
 			environment: P.environment(),
 			namespace: P.optionalText(
-				"Only services reporting this service.namespace (exact, as the Namespace column shows it)",
+				"Only spans whose resource carries this service.namespace (exact). The Namespace column shows the main namespace of each of a service's environments, so a minor one can match here without being listed",
 			),
 		}),
 		untrustedOutput: true,

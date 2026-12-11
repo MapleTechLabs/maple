@@ -55,6 +55,7 @@ describe("list_infra cloud kinds", () => {
 			[CLOUD_WORLD.failingFunction, "lambda", "eu-west-1"],
 			[CLOUD_WORLD.hotDatabase, "rds", CLOUD_WORLD.hotDatabaseRegion],
 			[CLOUD_WORLD.idleDatabase, "rds", CLOUD_WORLD.hotDatabaseRegion],
+			[CLOUD_WORLD.ecsService, "ecs", "eu-west-1"],
 			[CLOUD_WORLD.hotDatabase, "rds", "us-east-1"],
 		])
 		expect(rows[0]?.attention).toBe("crit: errors at 1% of invocations or more")
@@ -86,7 +87,35 @@ describe("list_infra cloud kinds", () => {
 			CLOUD_WORLD.failingFunction,
 			CLOUD_WORLD.hotDatabase,
 		])
-		expect(section?.summary?.total).toBe(4)
+		expect(section?.summary?.total).toBe(5)
+	})
+
+	it("says how many flagged AWS resources a cut list left out", async () => {
+		const result = await call("list_infra", { kind: "aws_resources", limit: 1 })
+		expect(decode(ListInfraOutput, result).sections[0]?.summary?.flagged).toBe(2)
+		const text = markdown(result)
+		expect(text).toContain('2 flagged crit or warn (status="hot" lists them)')
+		expect(text).toContain("1 flagged not shown")
+	})
+
+	it("carries an ECS service's cluster into the inspect call", async () => {
+		const result = await call("list_infra", { kind: "aws_resources", search: CLOUD_WORLD.ecsService })
+		expect(markdown(result)).toContain(
+			`inspect_infra kind="aws_resource" name="${CLOUD_WORLD.ecsService}" resource_type="ecs" cluster="${CLOUD_WORLD.ecsCluster}" region="eu-west-1" project="${CLOUD_WORLD.account}"`,
+		)
+	})
+
+	it("reads a tab with no resources as no match, not as a missing integration", async () => {
+		const result = await call("list_infra", { kind: "aws_resources", resource_type: "sqs" })
+		expect(decode(ListInfraOutput, result).reporting).toEqual(["aws_resources"])
+		const text = markdown(result)
+		expect(text).toContain("Nothing matched these filters.")
+		expect(text).not.toContain("No AWS resources reported")
+	})
+
+	it("says Google Cloud workloads are not judged when status is passed", async () => {
+		const text = markdown(await call("list_infra", { kind: "gcp_workloads", status: "hot" }))
+		expect(text).toContain("Note: Google Cloud workloads are not judged against a threshold")
 	})
 
 	it("lists Google Cloud workloads with one reading per curated metric", async () => {

@@ -19,7 +19,7 @@ export interface ServiceSummary {
 
 /** A row of `listServices`: the summary and the namespaces the warehouse read holds for it. */
 export interface ListedService extends ServiceSummary {
-	/** `service.namespace` values the service reported, busiest first; empty when it sets none. */
+	/** The main `service.namespace` of each of the service's environments, busiest first; empty when it sets none. */
 	readonly namespaces: ReadonlyArray<string>
 }
 

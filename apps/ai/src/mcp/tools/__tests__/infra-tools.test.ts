@@ -177,6 +177,11 @@ describe("inspect_infra", () => {
 		expect(text).toContain(`search_traces ${filter} start_time="${WINDOW.start_time}"`)
 		expect(text).toContain(`query_data source="traces" kind="breakdown" group_by="service" ${filter}`)
 		expect(text).toContain(`query_data source="logs" kind="timeseries" group_by="severity" ${filter}`)
+		// The same pod name can exist in another namespace: the two query_data calls add it.
+		expect(text).toContain(
+			String.raw`attribute_filters="[{\"key\":\"k8s.namespace.name\",\"value\":\"shop\",\"scope\":\"resource\"}]"`,
+		)
+		expect(text).toContain("matches this name in every namespace")
 		// The reason names the peak, so the agent knows which part of the window to read.
 		expect(text).toContain("traces of spans that ran on this pod around the memory % of limit peak")
 	})
@@ -203,6 +208,8 @@ describe("inspect_infra", () => {
 			`search_traces attribute_key="k8s.pod.name" attribute_value="${INFRA_WORLD.oomPod}"`,
 		)
 		expect(markdown(await call("list_infra", { limit: 4 }))).not.toContain("search_traces")
+		// A container row has a name that repeats across hosts and no id: no traces call from the list.
+		expect(markdown(await call("list_infra", { kind: "containers" }))).not.toContain("search_traces")
 	})
 
 	it("points at list_infra when the name does not exist", async () => {

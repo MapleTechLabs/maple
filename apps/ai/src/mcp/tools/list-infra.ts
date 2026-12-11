@@ -143,7 +143,7 @@ export function registerListInfraTool(server: McpToolRegistrar) {
 			project: P.optionalText("Only this AWS account id or Google Cloud project"),
 			status: P.optionalOneOf(
 				STATUSES,
-				"hot: peak at 60% or more of a limit (hosts: average CPU/memory or fullest disk); at_limit: 90% or more; no_limits: pods and workloads with no CPU or memory limit. Cloudflare kinds: hot is a 1% error rate, at_limit 5%. AWS resources: hot is what the page flags warn or crit, at_limit crit",
+				"hot: peak at 60% or more of a limit (hosts: average CPU/memory or fullest disk); at_limit: 90% or more; no_limits: pods and workloads with no CPU or memory limit. Cloudflare kinds: hot is a 1% error rate, at_limit 5%. AWS resources: hot is what the page flags warn or crit, at_limit crit. Google Cloud workloads are not judged: status matches none",
 			),
 			include_ended: P.optionalFlag(
 				"Pods only: also list pods that stopped reporting during the window (rollouts, OOM kills)",
@@ -258,6 +258,12 @@ export function registerListInfraTool(server: McpToolRegistrar) {
 						: `No ${KIND_NOUN[output.kind]} report metrics in this window. Reporting: ${Arr.join(output.reporting, ", ")}.`,
 				)
 			}
+			// Without this, "nothing matched status" would read as "nothing is hot".
+			if (output.kind === "gcp_workloads" && output.status !== undefined) {
+				notices.push(
+					"Google Cloud workloads are not judged against a threshold, so `status` matches none of them. Drop it and read the metrics, or inspect_infra one workload over time.",
+				)
+			}
 			const nonEmpty = Arr.filter(output.sections, (section) => section.rows.length > 0)
 			const window = { start_time: output.timeRange.start, end_time: output.timeRange.end }
 			const blocks: Array<DocBlock> = Arr.flatMap(nonEmpty, (section) => {
@@ -345,8 +351,11 @@ export function registerListInfraTool(server: McpToolRegistrar) {
 								kind: ENTITY_KIND[section.kind],
 								name: row.name,
 								workloadKind: row.workloadKind,
+								namespace: row.namespace,
+								cluster: row.cluster,
 							}),
-							(filter) => filter.traced,
+							// A container row has no id, and its name repeats across hosts: inspect_infra first.
+							(filter) => filter.traced && section.kind !== "containers",
 						),
 					),
 					(filter) => tracesCall(filter, window, `traces of spans that ran on ${row.name}`),

@@ -11,7 +11,7 @@ export const ListServicesOutput = Schema.Struct({
 			throughput: Schema.Number,
 			errorRate: Schema.Number,
 			p95Ms: Schema.Number,
-			/** `service.namespace` values the service reported, busiest first. Absent when it sets none. */
+			/** The main `service.namespace` of each of the service's environments, busiest first. Absent when it sets none. */
 			namespaces: Schema.optionalKey(Schema.Array(Schema.String)),
 		}),
 	),
