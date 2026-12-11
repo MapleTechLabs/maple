@@ -153,8 +153,19 @@ describe("no-manual-undefined-map: what it reports", () => {
 				`export const g = rows[i] === undefined ? undefined : [0].map((i) => rows[i])`,
 				// A direct `eval` reads the names around it, which a callback would change.
 				`export const h = x === undefined ? undefined : eval(x)`,
+				`export const viaParens = x === undefined ? undefined : (eval)(x)`,
 			]),
 		).toEqual([])
+	})
+
+	test("a member named eval is a map like any other, however it is spaced", () => {
+		expect(
+			flagged([
+				`declare const tools: { eval: (value: string) => number }`,
+				`export const a = x === undefined ? undefined : tools . eval(x)`,
+				`export const b = x === undefined ? undefined : tools.eval(x)`,
+			]),
+		).toEqual([2, 3])
 	})
 
 	test("a method call or a write on the checked value passes", () => {
@@ -178,6 +189,9 @@ describe("no-manual-undefined-map: what it reports", () => {
 				`export const p = api.list === undefined ? undefined : ([...api.list] = [1])`,
 				`export const q = y === undefined ? undefined : [1, 2].map(() => { for (y of [3]) {} return y })`,
 				`export const r = y === undefined ? undefined : [1, 2].map(() => { for (y in {}) {} return y })`,
+				// Type arguments on the callee leave it a method call on `gen`.
+				`declare const gen: { make?: <T>(value: T) => T }`,
+				`export const s = gen.make === undefined ? undefined : (gen.make<number>)(1)`,
 			]),
 		).toEqual([])
 	})
@@ -409,6 +423,14 @@ describe("no-manual-undefined-map: the fix", () => {
 		)
 		expect(moduleJs.reports).toEqual([])
 		expect(moduleJs.output.split("\n")[0]).toBe(`import { Option } from "effect"`)
+		// A `.ts` file with no module syntax is a script: an import would hide its names from other files.
+		const lines = [`const s = "abc"`, `const size = s === undefined ? undefined : s.length`]
+		const tsScript = fixed(lines, { allowance: 0 })
+		expect(tsScript.reports).toHaveLength(1)
+		expect(tsScript.output).not.toContain(`import {`)
+		const moduleTs = fixed(lines, { name: "program.mts", allowance: 0 })
+		expect(moduleTs.reports).toEqual([])
+		expect(moduleTs.output.split("\n")[0]).toBe(`import { Option } from "effect"`)
 	})
 
 	test("a use left without its import gets the import back", () => {

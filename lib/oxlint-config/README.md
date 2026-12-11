@@ -105,8 +105,9 @@ above it.
 
 `oxlint --fix` rewrites the sites it reports and adds the import; run it until nothing changes,
 since nested sites and the import take a pass each. A site keeps its report without a fix when a
-comment would be lost, `Option` already names something else in the file, or the file may be
-CommonJS (`.cjs`, `.cts`, or a `.js` with no `import` or `export`); its message then says why and
+comment would be lost, `Option` already names something else in the file, or the file may not be a
+module (`.cjs`, `.cts`, or any file but `.mjs` and `.mts` with no `import` or `export`: CommonJS
+cannot take the import, and a script would stop sharing its top-level names); its message then says why and
 asks for a rewrite by hand. It reports only
 what it can rewrite, so these pass:
 
@@ -147,6 +148,20 @@ import { noManualUndefinedMap } from "@maple-dev/oxlint-config/plugins/undefined
 export default {
 	meta: { name: "local" },
 	rules: { "no-manual-undefined-map": noManualUndefinedMap({ allowanceFor: (filename) => 0 }) },
+}
+```
+
+The preset's own copy of the rule has no allowances, so turn it off where the local one runs:
+
+```jsonc
+// .oxlintrc.json
+{
+	"extends": ["./node_modules/@maple-dev/oxlint-config/effect.json"],
+	"jsPlugins": ["./lint/local.mjs"],
+	"rules": {
+		"effect-strict/no-manual-undefined-map": "off",
+		"local/no-manual-undefined-map": "error",
+	},
 }
 ```
 
