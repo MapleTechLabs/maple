@@ -5179,6 +5179,10 @@ async fn handle_signal_inner(
     Span::current().record("maple.ingest.decoded_bytes", decoded_bytes);
     debug!(decoded_bytes, "Payload decoded");
     metrics::decoded_body_bytes(signal.path(), decoded_bytes as u64);
+    if undecodable > 0 {
+        // The sender is told in the reply; this is what the org's data-loss count sees.
+        metrics::org_data_loss(&resolved_key.org_id, signal.path(), "decode_items");
+    }
 
     apply_header_source_claim(&mut decoded, headers, &resolved_key);
     let mut claims = verify_claims_and_enrich(
@@ -7289,6 +7293,7 @@ async fn decode_otlp_body(
         }
         .map_err(|error| refuse(&parse_span, error, "enrich"))?;
         parse_span.record("maple.ingest.item_count", decoded.item_count());
+        parse_span.record("maple.ingest.undecodable_items", undecodable.items);
         // A remote write is metered as the OTLP it becomes. On the wire a series carries
         // its labels once and every stored point carries them, so the wire size would
         // let a series with many samples store far more than it is billed for.
@@ -23324,6 +23329,7 @@ mod tests {
                 serde_json::json!({"timeUnixNano": "1"}),
                 serde_json::json!({"timeUnixNano": "soon"}),
             );
+            let counted = metrics::data_loss_count("decode_items");
 
             let logs = |records: serde_json::Value| {
                 serde_json::json!({"resourceLogs": [{"scopeLogs": [{"logRecords": records}]}]})
@@ -23356,6 +23362,8 @@ mod tests {
                 send(Signal::Metrics, metrics(serde_json::json!([kept, lost]))).await;
             assert_eq!(status, StatusCode::OK, "{reply}");
             assert_eq!(reply["partialSuccess"]["rejectedDataPoints"], "3");
+            // Each of the three is on the org's data-loss count, not only in the reply.
+            assert!(metrics::data_loss_count("decode_items") >= counted + 3);
 
             // Nothing left to take, or a fault outside the items: the export is refused.
             let mut outside = logs(serde_json::json!([good]));
