@@ -17,9 +17,17 @@ export interface ServiceSummary {
 	readonly p99Ms: number
 }
 
+/** A row of `listServices`: the summary and the namespaces the warehouse read holds for it. */
+export interface ListedService extends ServiceSummary {
+	/** `service.namespace` values the service reported, busiest first; empty when it sets none. */
+	readonly namespaces: ReadonlyArray<string>
+}
+
 export interface ListServicesInput {
 	readonly timeRange: TimeRange
 	readonly environment?: string
+	/** Only spans whose resource carries this `service.namespace`. */
+	readonly namespace?: string
 }
 
 export interface SpanResult {

@@ -11,9 +11,13 @@ export const ListServicesOutput = Schema.Struct({
 			throughput: Schema.Number,
 			errorRate: Schema.Number,
 			p95Ms: Schema.Number,
+			/** `service.namespace` values the service reported, busiest first. Absent when it sets none. */
+			namespaces: Schema.optionalKey(Schema.Array(Schema.String)),
 		}),
 	),
 	environment: Schema.optionalKey(Schema.String),
+	/** The `service.namespace` the list was limited to. */
+	namespace: Schema.optionalKey(Schema.String),
 })
 
 export const DiagnoseServiceTraceRow = Schema.Struct({

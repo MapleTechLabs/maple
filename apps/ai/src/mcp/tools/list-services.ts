@@ -16,10 +16,13 @@ export function registerListServicesTool(server: McpToolRegistrar) {
 		name: "list_services",
 		title: "List Services",
 		description:
-			"List all active services, busiest first, with request count and rate, error rate and P95 latency. Use as an entry point to discover services before drilling down with diagnose_service or get_service_top_operations. Services are what your code reports in traces; Cloudflare zones and Workers, Railway services and PlanetScale databases from connected integrations are in list_infra.",
+			"List all active services, busiest first, with their service.namespace, request count and rate, error rate and P95 latency. `namespace` keeps one namespace. Use as an entry point to discover services before drilling down with diagnose_service or get_service_top_operations. Services are what your code reports in traces; Cloudflare zones and Workers, Railway services and PlanetScale databases from connected integrations are in list_infra.",
 		parameters: Schema.Struct({
 			...WINDOW.fields,
 			environment: P.environment(),
+			namespace: P.optionalText(
+				"Only services reporting this service.namespace (exact, as the Namespace column shows it)",
+			),
 		}),
 		untrustedOutput: true,
 		hints: { readOnly: true },
@@ -31,11 +34,13 @@ export function registerListServicesTool(server: McpToolRegistrar) {
 			yield* Effect.annotateCurrentSpan({
 				orgId: tenant.orgId,
 				"maple.ai.environment": params.environment ?? "all",
+				"maple.ai.namespace": params.namespace ?? "all",
 			})
 
 			const services = yield* listServices({
 				timeRange: { startTime: st, endTime: et },
 				...(params.environment === undefined ? undefined : { environment: params.environment }),
+				...(params.namespace === undefined ? undefined : { namespace: params.namespace }),
 			}).pipe(
 				provideWarehouseExecutorFromTenant(tenant),
 				Effect.mapError(toMcpQueryError("service_overview")),
@@ -54,9 +59,11 @@ export function registerListServicesTool(server: McpToolRegistrar) {
 						throughput: s.throughput,
 						errorRate: s.errorRate,
 						p95Ms: s.p95Ms,
+						...(s.namespaces.length === 0 ? undefined : { namespaces: s.namespaces }),
 					}),
 				),
 				...(params.environment === undefined ? undefined : { environment: params.environment }),
+				...(params.namespace === undefined ? undefined : { namespace: params.namespace }),
 			}
 		}),
 		render: (output) => {
@@ -69,13 +76,16 @@ export function registerListServicesTool(server: McpToolRegistrar) {
 				scope: [
 					["Time range", `${output.timeRange.start} to ${output.timeRange.end}`],
 					["Environment", output.environment],
+					["Namespace", output.namespace],
 				],
 				...(output.services.length === 0
 					? {
 							empty: {
 								message: "No active services found in this time range.",
 								hints: [
-									"Widen start_time/end_time, or drop the environment filter.",
+									output.namespace === undefined
+										? "Widen start_time/end_time, or drop the environment filter."
+										: "Namespaces are exact: call list_services without `namespace` and read the Namespace column.",
 									"Services are what your code reports in traces. Railway services, Cloudflare zones and Workers, and PlanetScale databases from connected integrations are in list_infra.",
 								],
 							},
@@ -87,9 +97,17 @@ export function registerListServicesTool(server: McpToolRegistrar) {
 						: [
 								doc.text(`Total: ${output.total} service${output.total !== 1 ? "s" : ""}`),
 								doc.table(
-									["Service", "Requests", "Req/min", "Error Rate", "P95 Latency"],
+									[
+										"Service",
+										"Namespace",
+										"Requests",
+										"Req/min",
+										"Error Rate",
+										"P95 Latency",
+									],
 									Arr.map(output.services, (s) => [
 										s.name,
+										Arr.join(s.namespaces ?? [], ", "),
 										formatNumber(s.throughput),
 										minutes > 0 ? formatRate(s.throughput / minutes) : "-",
 										formatPercent(s.errorRate),
