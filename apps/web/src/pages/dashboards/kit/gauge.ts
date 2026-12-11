@@ -1,5 +1,6 @@
 import { EMPTY_VALUE, formatValueByUnit } from "@maple/ui/lib/format"
-import { Array as Arr, String as Str, Option } from "effect"
+import { validateCssColor } from "@maple/ui/lib/sanitizers"
+import { Array as Arr, Order, String as Str, Option } from "effect"
 
 // A 270 degree segmented dial whose viewBox is fitted to what is drawn.
 
@@ -71,7 +72,7 @@ const scaleLabel = (value: number, unit: string | undefined): string =>
 
 const textWidth = (text: string, fontSize: number) => text.length * fontSize * MONO_ADVANCE
 
-type Threshold = Readonly<{ value: number }>
+type Threshold = Readonly<{ value: number; color?: string | undefined }>
 
 export type GaugeLabel = Readonly<{ value: number; text: string; x: number; y: number }>
 
@@ -84,8 +85,47 @@ export type GaugeOptions = Readonly<{
 	thresholds?: ReadonlyArray<Threshold> | undefined
 }>
 
+/** Colored thresholds ordered highest-first; empty when none declare a valid color. */
+const coloredThresholdsOf = (
+	thresholds: ReadonlyArray<Threshold> | undefined,
+): ReadonlyArray<Readonly<{ value: number; color: string }>> => {
+	if (thresholds === undefined || thresholds.length === 0) return []
+	const valid = Arr.flatMap(thresholds, (threshold) => {
+		const color = validateCssColor(threshold.color)
+		return color === null || color === undefined ? [] : [{ value: threshold.value, color }]
+	})
+	return Arr.sort(
+		valid,
+		Order.flip(Order.mapInput(Order.Number, (entry: { readonly value: number }) => entry.value)),
+	)
+}
+
+/** Resolve the color for a position on the arc: configured threshold band when present, else the default ramp. */
+const bandColor = (
+	fraction: number,
+	min: number,
+	span: number,
+	thresholds: ReadonlyArray<Readonly<{ value: number; color: string }>>,
+): string => {
+	if (thresholds.length === 0) return rampColor(fraction)
+	const at = min + fraction * span
+	return Option.match(
+		Arr.findFirst(thresholds, (threshold) => at >= threshold.value),
+		{
+			onSome: (threshold) => threshold.color,
+			onNone: () => "var(--severity-info)",
+		},
+	)
+}
+
 /** The blades and the rim line, lit up to the value's fraction of the range. */
-const arcs = (value: number | null, fraction: number) => {
+const arcs = (
+	value: number | null,
+	fraction: number,
+	min: number,
+	span: number,
+	thresholds: ReadonlyArray<Readonly<{ value: number; color: string }>>,
+) => {
 	const slotAngle = SWEEP / SEGMENT_COUNT
 	const gapAngle = slotAngle * GAP_RATIO
 	const segments = Array.from({ length: SEGMENT_COUNT }, (_, index) => {
@@ -94,7 +134,7 @@ const arcs = (value: number | null, fraction: number) => {
 		return {
 			points: bladePoints(slotStart + gapAngle / 2, slotStart + slotAngle - gapAngle / 2),
 			filled: value !== null && mid <= fraction,
-			color: rampColor(mid),
+			color: bandColor(mid, min, span, thresholds),
 		}
 	})
 	const rim = Array.from({ length: RIM_SEGMENT_COUNT }, (_, index) => {
@@ -103,7 +143,7 @@ const arcs = (value: number | null, fraction: number) => {
 		return {
 			a: polar(R_RIM, START_ANGLE + from * SWEEP),
 			b: polar(R_RIM, START_ANGLE + to * SWEEP),
-			color: rampColor((from + to) / 2),
+			color: bandColor((from + to) / 2, min, span, thresholds),
 		}
 	})
 	return { segments, rim }
@@ -163,7 +203,8 @@ export const gaugeGeometry = (rawValue: unknown, options: GaugeOptions) => {
 			? `${options.prefix ?? ""}${formatValueByUnit(value, options.unit)}${options.suffix ?? ""}`
 			: EMPTY_VALUE
 	const valueFontSize = Math.min(VALUE_FONT_SIZE, VALUE_MAX_WIDTH / (formattedValue.length * MONO_ADVANCE))
-	const { segments, rim } = arcs(value, fraction)
+	const coloredThresholds = coloredThresholdsOf(options.thresholds)
+	const { segments, rim } = arcs(value, fraction, min, span, coloredThresholds)
 	const { ticks, boundLabels, labels } = scale(min, max, span, options)
 	const widestLabel = Arr.reduce(labels, 0, (width, label) =>
 		Math.max(width, textWidth(label.text, LABEL_FONT_SIZE)),

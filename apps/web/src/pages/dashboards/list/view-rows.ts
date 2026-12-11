@@ -5,6 +5,7 @@ import type { MenuEntry } from "@maple/views/kit/MenuView"
 import { Html } from "effect/ui/html"
 import { pluralize } from "@maple/ui/lib/format"
 import { cn } from "@maple/ui/lib/utils"
+import { Badge } from "@maple/views/kit/Display"
 import { Icon } from "@maple/views/kit/Icon"
 import { IconButton } from "@maple/views/kit/IconButton"
 import { ROW_FOCUSED_CLASS, rowFocusAttributes } from "@maple/views/kit/RowFocus"
@@ -36,7 +37,28 @@ export type RowContext = Readonly<{
 const dashboardHref = (id: string) =>
 	hrefOf(AppRoute.Dashboard({ dashboardId: AppRoute.Dashboard.fields.dashboardId.make(id), search: {} }))
 
-/** The name, the reads line on narrow screens and the description. */
+const MAX_ROW_TAGS = 3
+
+const RowTags = (h: H, tags: ReadonlyArray<string>) => {
+	if (tags.length === 0) return null
+	const shown = tags.slice(0, MAX_ROW_TAGS)
+	const overflow = tags.length - shown.length
+	return HStack(h, {
+		gap: "1",
+		align: "center",
+		wrap: true,
+		as: "span",
+		className: "hidden pt-0.5 sm:flex",
+	}).children(
+		...Arr.map(shown, (tag) => Badge(h, { variant: "muted", size: "xs" }).children(tag)),
+		overflow > 0 &&
+			Badge(h, { variant: "muted", size: "xs" })
+				.attr("title", Arr.join(tags, ", "))
+				.children(`+${overflow}`),
+	)
+}
+
+/** The name, the reads line on narrow screens, description and optional tags. */
 const RowText = (h: H, dashboard: ListDashboard, widgets: string) => {
 	const isEmpty = dashboard.widgetCount === 0
 	const name = displayName(dashboard.name)
@@ -61,6 +83,7 @@ const RowText = (h: H, dashboard: ListDashboard, widgets: string) => {
 			h.span
 				.class("text-muted-foreground hidden truncate text-2xs sm:block")
 				.children(dashboard.description),
+		RowTags(h, dashboard.tags),
 	)
 }
 
@@ -99,7 +122,7 @@ export const DashboardRow = (h: H, context: RowContext, dashboard: ListDashboard
 	return (isFocused ? row.ref(DashboardsFocusedRow) : row).children(
 		h.span.attrs({
 			"aria-hidden": "true",
-			class: cn("h-13 w-0.5 shrink-0", isFavorite ? "bg-primary" : "bg-transparent"),
+			class: cn("w-0.5 shrink-0 self-stretch", isFavorite ? "bg-primary" : "bg-transparent"),
 		}),
 		h.a
 			.attrs({
