@@ -603,7 +603,7 @@ export const ExemplarsPanel = (
 	)
 }
 
-const BreakdownBars = (h: H, state: DetailState, filterKey: string) =>
+const BreakdownBars = (h: H, state: DetailState, filterKey: string, format: (value: number) => string) =>
 	matchRead(state.breakdown, {
 		onEmpty: () => SkeletonList(h, { rows: 5, rowClassName: "h-6", gap: "2" }),
 		onFailure: (failure) =>
@@ -640,7 +640,7 @@ const BreakdownBars = (h: H, state: DetailState, filterKey: string) =>
 							}),
 							h.span
 								.class("relative z-10 shrink-0 font-mono text-xs text-muted-foreground")
-								.children(formatNumber(row.value)),
+								.children(format(row.value)),
 						),
 				),
 			)
@@ -648,12 +648,17 @@ const BreakdownBars = (h: H, state: DetailState, filterKey: string) =>
 	})
 
 /** Top values of one attribute; each bar narrows the where clause. */
-export const MetricBreakdown = (h: H, state: DetailState, draft: MetricsQueryDraft) => {
+export const MetricBreakdown = (h: H, state: DetailState, draft: MetricsQueryDraft, declaredUnit: string) => {
 	const filterKey = breakdownGroupBy(state.breakdownKey)
+	const aggregation = breakdownAggregation(draft.aggregation)
+	// A count or rate of a seconds metric is not a duration.
+	const format = valueFormat(
+		keepsMetricUnit(aggregation) ? chartUnitFromOtel(declaredUnit, draft.metricName) : undefined,
+	)
 	const items = [SERVICE_KEY, ...scopedKeys(state)]
 	return Panel(h).children(
 		PanelHeader(h, {
-			title: `Top values · ${breakdownAggregation(draft.aggregation)} per value`,
+			title: `Top values · ${aggregation} per value`,
 			action: Combobox(h, {
 				key: `metric-breakdown-key-${state.breakdownKey}`,
 				props: { id: "metric-breakdown-key", mode: "single", items, selected: [state.breakdownKey] },
@@ -672,7 +677,7 @@ export const MetricBreakdown = (h: H, state: DetailState, draft: MetricsQueryDra
 				},
 			}),
 		}),
-		h.div.class("p-3").children(BreakdownBars(h, state, filterKey)),
+		h.div.class("p-3").children(BreakdownBars(h, state, filterKey, format)),
 	)
 }
 

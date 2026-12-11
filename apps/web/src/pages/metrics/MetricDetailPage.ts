@@ -411,7 +411,7 @@ const Content = (
 						chartUnitFromOtel(summary.unit, summary.metricName),
 						showsDistribution(props.search, summary),
 					),
-					MetricBreakdown(h, state, draft),
+					MetricBreakdown(h, state, draft, summary.unit),
 				),
 				MetadataPanel(h, state, summary),
 			),

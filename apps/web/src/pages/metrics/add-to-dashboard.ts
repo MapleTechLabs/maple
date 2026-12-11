@@ -4,7 +4,7 @@ import { TimeRangeSchema } from "@maple/domain/http"
 import { resolveRelativeRangeToWarehouse } from "@maple/query-client"
 import type { MetricsQueryDraftSchema } from "@maple/query-model"
 import { LoadFailure } from "@maple/views/data/load-failure"
-import { chartUnitFromOtel } from "@maple/views/lib/otel-units"
+import { widgetUnitFromOtel } from "@maple/views/lib/otel-units"
 import { makeQueryDataSource } from "@maple/widgets/dashboard"
 import { Option, Schema } from "effect"
 import { inferDisplayUnitForQuery } from "../dashboards/widget/drafts"
@@ -55,9 +55,9 @@ export const explorerTimeRangeOf = (
 		() => ({ type: "relative", value: readablePreset(search.timePreset) ?? defaultPreset }),
 	)
 
-/** The declared OTel unit when the aggregation keeps it and the chart can read it, else the inferred one. */
+/** The declared OTel unit when the aggregation keeps it and the widget catalogue has it, else the inferred one. */
 const displayUnitOf = (draft: typeof MetricsQueryDraftSchema.Type, declaredUnit: string) =>
-	(keepsMetricUnit(draft.aggregation) ? chartUnitFromOtel(declaredUnit, draft.metricName) : undefined) ??
+	(keepsMetricUnit(draft.aggregation) ? widgetUnitFromOtel(declaredUnit, draft.metricName) : undefined) ??
 	inferDisplayUnitForQuery(draft)
 
 /** The chart widget with a fresh query id, never the explorer's own. */

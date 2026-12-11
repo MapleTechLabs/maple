@@ -62,6 +62,13 @@ describe("add to dashboard helpers", () => {
 		expect(widgetOf({ ...lag, aggregation: "max" }, "By", "q").display).toMatchObject({ unit: "bytes" })
 	})
 
+	test("a unit the widget catalogue lacks is not saved: the widget falls back to the inferred unit", () => {
+		const heap = { ...cpu, metricName: "jvm.memory.used" }
+		expect(widgetOf(heap, "By", "q").display).toMatchObject({ unit: "bytes" })
+		expect(widgetOf(heap, "MiBy", "q").display.unit).toBe(widgetOf(heap, "", "q").display.unit)
+		expect(widgetOf(heap, "By/s", "q").display.unit).toBe(widgetOf(heap, "", "q").display.unit)
+	})
+
 	test("a percentile is in the metric's declared unit; a count falls back to the inferred unit", () => {
 		const latency = { ...cpu, metricName: "http.server.duration", aggregation: "p95" }
 		expect(widgetOf(latency, "s", "q").display).toMatchObject({ unit: "duration_s" })
