@@ -91,6 +91,11 @@ limit === undefined ? undefined : clamp(limit)                       // reported
 Option.getOrUndefined(Option.map(Option.fromUndefinedOr(limit), clamp)) // the fix
 ```
 
+The fix is for a value that arrives optional. One that starts as an `Option` (a CLI flag, a decoded
+field) stays one: type the parameter that receives it `Option.Option<T>` and pass it through.
+Unwrapping it with `getOrUndefined` only to wrap it again at the next function is the same hand-rolled
+mapping, moved.
+
 A branch that is one call to a plain function (`clamp(limit)`, `Str.trim(name)`) passes the function
 itself. A member is passed bare only from a module of `effect` (`Str`, or `import * as Str from
 "effect/String"`) or a global like `Math`; a member of anything else keeps its arrow, since it may
