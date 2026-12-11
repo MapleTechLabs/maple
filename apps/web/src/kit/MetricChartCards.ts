@@ -36,6 +36,8 @@ export type MetricChartCardsOptions<Row, M> = Readonly<{
 	theme: ThemeColors
 	timeZone: string
 	isWaiting: boolean
+	/** Keep missing buckets as gaps instead of joining the readings around them. */
+	gaps?: boolean | undefined
 }>
 
 /** One card per chart over the same buckets. */
@@ -53,6 +55,7 @@ export const MetricChartCards = <Row extends { readonly bucket: string }, M>(
 				theme: options.theme,
 				timeZone: options.timeZone,
 				gradientPrefix: `${options.idPrefix}-${index}`,
+				gaps: options.gaps,
 			})
 			// A lone series is named by the card title; two or more need their swatches.
 			const legend =

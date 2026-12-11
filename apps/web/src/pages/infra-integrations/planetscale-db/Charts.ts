@@ -14,7 +14,7 @@ import { Typography } from "@maple/views/kit/Typography"
 import { METRIC_LABELS, type PlanetScaleMetric } from "@maple/views/charts/planetscale-metric-series"
 import { resolveColor, type ThemeColors } from "@maple/views/charts/theme-colors"
 import { type LoadFailure, toLoadFailure } from "@maple/views/data/load-failure"
-import { formatCpuCores, formatStorageBytes } from "@maple/ui/lib/format"
+import { formatBytes, formatCpuCores } from "@maple/ui/lib/format"
 import { ChartLoading } from "@maple/views/kit/ChartState"
 import { PlotBoxChart } from "@maple/views/kit/charts/PlotBoxChart"
 import { ErrorState } from "@maple/views/kit/ErrorState"
@@ -198,7 +198,7 @@ const instanceLine = <M>(h: Html.H<M>, buckets: ReadonlyArray<TimeseriesRow>) =>
 		parts.push(`${formatCpuCores(latest.value.clusterCpuCores)} vCPU`)
 	}
 	if (latest.value.clusterRamBytes !== null) {
-		parts.push(`${formatStorageBytes(latest.value.clusterRamBytes)} RAM`)
+		parts.push(`${formatBytes(latest.value.clusterRamBytes)} RAM`)
 	}
 	return [
 		Typography(h, { size: "2xs", tone: "faint", mono: true }).children(

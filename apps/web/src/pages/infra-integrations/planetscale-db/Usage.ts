@@ -71,22 +71,29 @@ export const StorageRail = <M>(h: Html.H<M>, rows: ReadonlyArray<TimeseriesRow>)
 	const capacity = latest(rows, (row) => row.storageCapacityBytes)
 	const used = latest(rows, (row) => row.storageUsedBytes)
 	const wal = latest(rows, (row) => row.walBytes)
-	if (capacity === null || used === null) return null
+	if (capacity === null && used === null && wal === null) return null
 	return StatRail(h, { columns: 4 }).children(
 		StatRailItem(h, {
 			compact: true,
 			eyebrow: "Storage used",
-			value: formatStorageBytes(used),
+			value: used === null ? EMPTY_VALUE : formatStorageBytes(used),
 			subline:
-				capacity > 0
+				used !== null && capacity !== null && capacity > 0
 					? `${formatPercent(used / capacity)} of ${formatStorageBytes(capacity)}`
 					: undefined,
 		}),
-		StatRailItem(h, { compact: true, eyebrow: "Volume size", value: formatStorageBytes(capacity) }),
+		StatRailItem(h, {
+			compact: true,
+			eyebrow: "Volume size",
+			value: capacity === null ? EMPTY_VALUE : formatStorageBytes(capacity),
+		}),
 		StatRailItem(h, {
 			compact: true,
 			eyebrow: "Free",
-			value: formatStorageBytes(Math.max(capacity - used, 0)),
+			value:
+				used === null || capacity === null
+					? EMPTY_VALUE
+					: formatStorageBytes(Math.max(capacity - used, 0)),
 		}),
 		StatRailItem(h, {
 			compact: true,
@@ -126,6 +133,7 @@ export const UsageSection = <M>(h: Html.H<M>, options: UsageOptions<M>) => {
 						theme,
 						timeZone: options.timeZone,
 						isWaiting,
+						gaps: true,
 					}),
 		)
 	return AsyncResult.matchWithError(options.timeseries, {
