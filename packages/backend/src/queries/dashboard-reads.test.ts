@@ -85,8 +85,8 @@ const traceWarehouse = (options: {
 	readonly totalSpans?: number
 	/** What a hierarchy read past the caller's window (the widened one) answers instead. */
 	readonly wide?: number | WarehouseConfigError
-	/** A read that never answers: the count, or the widened hierarchy read. */
-	readonly stalled?: "count" | "wide"
+	/** A read that never answers: the count, the widened hierarchy read, or the window check. */
+	readonly stalled?: "count" | "wide" | "check"
 }) =>
 	makeWarehouse((sql) => {
 		if (Str.includes("AS relationship")(sql)) {
@@ -104,7 +104,8 @@ const traceWarehouse = (options: {
 			if (options.stalled === "count") return Effect.never
 			return Effect.succeed([{ spanCount: options.totalSpans ?? options.spans }])
 		}
-		if (Str.includes("MinTimestamp <")(sql)) return Effect.succeed(options.nearProbe ?? [])
+		if (Str.includes("MinTimestamp <")(sql))
+			return options.stalled === "check" ? Effect.never : Effect.succeed(options.nearProbe ?? [])
 		return Effect.succeed(Str.includes("MaxTimestamp >=")(sql) ? options.recentProbe : options.fullProbe)
 	})
 
@@ -384,6 +385,27 @@ describe("makeDashboardReads.spanHierarchy", () => {
 			expect(result.rows).toHaveLength(3)
 			expect(result.rows[0]?.spanId).toBe("0000000000000000")
 			expect(logs.messages).toEqual(["widened trace read hit its deadline"])
+		}),
+	)
+
+	it.effect("reads the hinted window, with a warning, when the window check is slow", () =>
+		Effect.gen(function* () {
+			const { warehouse, statements } = traceWarehouse({
+				recentProbe: [],
+				fullProbe: [],
+				nearProbe: LONG_TRACE,
+				spans: 3,
+				stalled: "check",
+			})
+			const logs = captureLogs()
+			const fiber = yield* makeDashboardReads({ warehouse, queryEngine: makeQueryEngine([]) })
+				.spanHierarchy(tenant, { traceId: TRACE_ID, startTime: HINT_START, endTime: HINT_END })
+				.pipe(Effect.provide(logs.layer), Effect.forkChild)
+			yield* TestClock.adjust("3 seconds")
+			const result = yield* Fiber.join(fiber)
+			expect(result.rows).toHaveLength(3)
+			expect(hierarchyStatements(statements)).toHaveLength(1)
+			expect(logs.messages).toEqual(["trace window check hit its budget"])
 		}),
 	)
 

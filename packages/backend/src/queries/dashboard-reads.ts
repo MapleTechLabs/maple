@@ -416,6 +416,9 @@ export const makeDashboardReads = (deps: QueryRunnerDeps) => {
 			endTime: formatWarehouseDateTime(endMs + WINDOW_CHECK_REACH_MS),
 		}).pipe(
 			Effect.timeoutOption(WINDOW_CHECK_BUDGET),
+			Effect.tap((answer) =>
+				Option.isNone(answer) ? Effect.logWarning("trace window check hit its budget") : Effect.void,
+			),
 			Effect.map((answer) =>
 				Option.flatMap(Option.flatMap(answer, Option.fromNullishOr), (bounds) =>
 					grown(
