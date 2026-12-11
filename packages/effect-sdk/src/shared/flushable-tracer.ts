@@ -9,6 +9,7 @@ import * as ErrorReporter from "effect/ErrorReporter"
 import * as OtlpResource from "effect/observability/OtlpResource"
 import type { ExtractTag } from "effect/Types"
 import { type CaptureEvent, type CaptureState, holdsItems, nextCapture } from "./capture-state.js"
+import type { HeadSampler } from "./head-sampler.js"
 import { resolveSpanFilter, type SpanFilter, type SpanFilterInput } from "./span-options.js"
 
 export interface CaptureExceptionOptions {
@@ -113,6 +114,30 @@ export const makeSpanEncoder = (filter: SpanFilter) => {
 	}
 }
 
+interface TraceHead {
+	readonly traceId: string
+	readonly sampled: boolean
+	readonly traceState: string | undefined
+}
+
+// A local parent hands its `tracestate` down. A remote parent's never arrives: Effect
+// propagates `traceparent` only, so a joined trace keeps its decision but claims no weight.
+const inheritedTraceState = (parent: Tracer.AnySpan): string | undefined =>
+	Predicate.hasProperty(parent, "traceState") && typeof parent.traceState === "string"
+		? parent.traceState
+		: undefined
+
+/** The head sampler decides for a new trace only; a child follows its parent. */
+const traceHead = (sampler: HeadSampler | undefined, parent: Option.Option<Tracer.AnySpan>): TraceHead => {
+	if (Option.isSome(parent)) {
+		const span = parent.value
+		return { traceId: span.traceId, sampled: true, traceState: inheritedTraceState(span) }
+	}
+	const traceId = generateId(32)
+	if (sampler === undefined) return { traceId, sampled: true, traceState: undefined }
+	return { traceId, ...sampler.decide(traceId) }
+}
+
 /**
  * A Tracer whose finished spans go to `exportFn`. A span matching
  * `dropSpanSubtrees` starts unsampled, which its descendants inherit (Effect
@@ -125,12 +150,19 @@ export const makeMapleTracer = (
 	watchConnection?: SpanBufferOptions["watchConnection"],
 ): Tracer.Tracer => {
 	const dropSubtree = filter.dropSubtree
+	const sampler = filter.sampler
 	return Tracer.make({
 		span(spanOptions) {
 			const connectionLost = watchConnection?.()
+			const head = traceHead(sampler, spanOptions.parent)
 			return makeSpan({
 				...spanOptions,
-				sampled: spanOptions.sampled && (dropSubtree === undefined || !dropSubtree(spanOptions.name)),
+				traceId: head.traceId,
+				traceState: head.traceState,
+				sampled:
+					spanOptions.sampled &&
+					head.sampled &&
+					(dropSubtree === undefined || !dropSubtree(spanOptions.name)),
 				status: { _tag: "Started", startTime: spanOptions.startTime },
 				attributes: new Map(),
 				export: (span) => exportFn(span, connectionLost),
@@ -236,6 +268,8 @@ export interface SpanImpl extends Tracer.Span {
 	readonly attributes: Map<string, unknown>
 	readonly links: Array<Tracer.SpanLink>
 	readonly events: Array<[name: string, startTime: bigint, attributes: Record<string, unknown> | undefined]>
+	/** W3C `tracestate` of the trace: the head sampler's threshold, handed down to children. */
+	readonly traceState?: string | undefined
 	status: Tracer.SpanStatus
 }
 
@@ -266,10 +300,13 @@ const makeSpan = (options: {
 	readonly sampled: boolean
 	readonly kind: Tracer.SpanKind
 	readonly export: (span: SpanImpl) => void
+	/** Set when the tracer already drew the id to sample on; else the parent's, or a new one. */
+	readonly traceId?: string | undefined
+	readonly traceState?: string | undefined
 }): SpanImpl => {
 	const self = Object.assign(Object.create(SpanProto), options) as SpanImpl
 	;(self as { traceId: string }).traceId =
-		self.parent._tag === "Some" ? self.parent.value.traceId : generateId(32)
+		options.traceId ?? (self.parent._tag === "Some" ? self.parent.value.traceId : generateId(32))
 	;(self as { spanId: string }).spanId = generateId(16)
 	;(self as { events: unknown[] }).events = []
 	return self
@@ -473,6 +510,7 @@ const makeOtlpSpan = (
 		traceId: self.traceId,
 		spanId: self.spanId,
 		parentSpanId: self.parent._tag === "Some" ? self.parent.value.spanId : undefined,
+		traceState: self.traceState,
 		name: self.name,
 		kind: SpanKind[self.kind],
 		startTimeUnixNano: String(status.startTime),
@@ -498,6 +536,8 @@ export interface OtlpSpan {
 	readonly traceId: string
 	readonly spanId: string
 	readonly parentSpanId: string | undefined
+	/** Omitted from the JSON body when unset. */
+	readonly traceState: string | undefined
 	readonly name: string
 	readonly kind: number
 	readonly startTimeUnixNano: string

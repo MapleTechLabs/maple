@@ -6,6 +6,7 @@
 // and `failureIdentifier` narrows it.
 import { Predicate, Array as Arr, String as Str } from "effect"
 import type { Exit, Tracer } from "effect"
+import type { HeadSampler } from "./head-sampler.js"
 
 /** A finished span, as handed to the `dropSpan` predicate. */
 export interface FinishedSpan {
@@ -72,6 +73,8 @@ export interface SpanFilterInput {
 	 * preset keeps whatever it shipped with to avoid re-splitting error groups.
 	 */
 	readonly includeCauseInStack?: boolean | undefined
+	/** Decides which root traces export. Server presets build it from `traceSampleRate`. */
+	readonly sampler?: HeadSampler | undefined
 }
 
 export interface SpanFilter {
@@ -79,6 +82,7 @@ export interface SpanFilter {
 	readonly drop: ((span: FinishedSpan) => boolean) | undefined
 	readonly isAnticipated: ((error: unknown) => boolean) | undefined
 	readonly includeCauseInStack: boolean
+	readonly sampler: HeadSampler | undefined
 }
 
 const prefixMatcher = (prefixes: Iterable<string> | undefined): ((name: string) => boolean) | undefined => {
@@ -130,5 +134,6 @@ export const resolveSpanFilter = (input: SpanFilterInput = {}): SpanFilter => {
 		drop,
 		isAnticipated,
 		includeCauseInStack: input.includeCauseInStack ?? false,
+		sampler: input.sampler,
 	}
 }
