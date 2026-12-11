@@ -1,5 +1,5 @@
 // The filters the log tools share: their parameters, their engine shape, and how a result echoes them.
-import { Effect, Result, Schema, Array as Arr } from "effect"
+import { Effect, Option, Record as Rec, Result, Schema, Array as Arr } from "effect"
 import type { LogAttributeFilter, LogSearchFilters } from "@maple/domain/mcp-outputs"
 import type { LogFilterInput } from "@maple/query-engine/observability"
 import { McpInvalidInputError } from "../tools/types"
@@ -179,13 +179,13 @@ export const resolveLogFilters = Effect.fn("McpTool.resolveLogFilters")(function
 	return { input, filters, decisions, emptyHints }
 })
 
-const MODE_OPERATORS: ReadonlyMap<string, string> = new Map([
-	["equals", "="],
-	["gt", ">"],
-	["gte", ">="],
-	["lt", "<"],
-	["lte", "<="],
-])
+const MODE_OPERATORS: Rec.ReadonlyRecord<string, string> = {
+	equals: "=",
+	gt: ">",
+	gte: ">=",
+	lt: "<",
+	lte: "<=",
+}
 
 /** `event.name = cart.checkout`, `resource k8s.pod.name = api-7d9`, `NOT user.id exists`. */
 const conditionText = (filter: typeof LogAttributeFilter.Type): string => {
@@ -195,7 +195,7 @@ const conditionText = (filter: typeof LogAttributeFilter.Type): string => {
 			? `${key} exists`
 			: filter.mode === "in"
 				? `${key} in (${Arr.join(filter.values ?? [], ", ")})`
-				: `${key} ${MODE_OPERATORS.get(filter.mode) ?? filter.mode} ${filter.value ?? ""}`
+				: `${key} ${Option.getOrElse(Rec.get(MODE_OPERATORS, filter.mode), () => filter.mode)} ${filter.value ?? ""}`
 	return filter.negated === true ? `NOT ${body}` : body
 }
 
