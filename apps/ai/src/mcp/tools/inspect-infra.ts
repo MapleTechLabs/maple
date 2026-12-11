@@ -10,7 +10,7 @@ import { doc, type DocBlock, type NextCall } from "../lib/tool-doc"
 import { WORKLOAD_KINDS, bucketSecondsFor } from "../lib/infra"
 import { entityKind } from "../lib/infra-params"
 import { RESOURCE_TYPES, isCloudEntityKind } from "../lib/infra-cloud"
-import { logsCall, resourceFilterOf, servicesCall, tracesCall } from "../lib/infra-pivots"
+import { logVolumeCall, logsCall, resourceFilterOf, servicesCall, tracesCall } from "../lib/infra-pivots"
 import { inspectInfra } from "../lib/infra-inspect"
 import { ZONE_DIMENSIONS, ZONE_SECTIONS, inspectProvider, isProviderEntityKind } from "../lib/infra-providers"
 import { formatDurationFromMs, formatNumber, formatPercent } from "../lib/format"
@@ -139,7 +139,7 @@ export function registerInspectInfraTool(server: McpToolRegistrar) {
 		title: "Inspect Infrastructure",
 		description:
 			"One infrastructure entity in depth (host, Kubernetes pod/node/workload, container, Cloudflare zone or Worker, Railway service, PlanetScale database, Vercel project, AWS resource, Google Cloud workload, Supabase project): " +
-			"identity, then CPU and memory (or the provider's traffic and resources) as min/avg/max/last with the peak time, and its busiest children. A host, pod, node, container or workload ends with the calls that read its traces, services and logs. " +
+			"identity, then CPU and memory (or the provider's traffic and resources) as min/avg/max/last with the peak time, and its busiest children. A host, pod, node, container or workload ends with the search_traces, search_logs and query_data calls that read its traces, logs and services, resource filter filled in. " +
 			"Use after list_infra, or to check whether a slow service was starved: compare the peak time with the incident. " +
 			"Same default window as list_infra (1 hour); pass start_time to look further back.",
 		parameters: Schema.Struct({
@@ -580,7 +580,8 @@ export function registerInspectInfraTool(server: McpToolRegistrar) {
 									),
 								]
 							: []),
-						logsCall(
+						logsCall(filter, window, `log entries from this ${output.kind}, newest first`),
+						logVolumeCall(
 							filter,
 							window,
 							`log volume by severity ${atPeak === undefined ? `from this ${output.kind}` : Str.trim(atPeak)}`,

@@ -177,7 +177,11 @@ describe("inspect_infra", () => {
 		expect(text).toContain(`search_traces ${filter} start_time="${WINDOW.start_time}"`)
 		expect(text).toContain(`query_data source="traces" kind="breakdown" group_by="service" ${filter}`)
 		expect(text).toContain(`query_data source="logs" kind="timeseries" group_by="severity" ${filter}`)
-		// The same pod name can exist in another namespace: the two query_data calls add it.
+		// The log entries themselves, on the pod and its namespace.
+		expect(text).toContain(
+			String.raw`search_logs attribute_filters="[{\"key\":\"k8s.pod.name\",\"value\":\"${INFRA_WORLD.oomPod}\",\"scope\":\"resource\"},{\"key\":\"k8s.namespace.name\",\"value\":\"shop\",\"scope\":\"resource\"}]" start_time="${WINDOW.start_time}"`,
+		)
+		// The same pod name can exist in another namespace: the query_data calls add it too.
 		expect(text).toContain(
 			String.raw`attribute_filters="[{\"key\":\"k8s.namespace.name\",\"value\":\"shop\",\"scope\":\"resource\"}]"`,
 		)

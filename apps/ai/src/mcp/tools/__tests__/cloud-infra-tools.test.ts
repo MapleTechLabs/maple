@@ -239,6 +239,9 @@ describe("inspect_infra cloud kinds", () => {
 		expect(text).toContain(
 			`query_data source="logs" kind="timeseries" group_by="severity" attribute_key="supabase.project.ref" attribute_value="${CLOUD_WORLD.supabaseProject}"`,
 		)
+		expect(text).toContain(
+			String.raw`search_logs attribute_filters="[{\"key\":\"supabase.project.ref\",\"value\":\"${CLOUD_WORLD.supabaseProject}\",\"scope\":\"resource\"}]"`,
+		)
 		// Polled logs come with no spans of the project's own.
 		expect(text).not.toContain("search_traces")
 	})

@@ -53,7 +53,11 @@ export const resourceFilterOf = (target: PivotTarget): Option.Option<ResourceFil
 		case "pod":
 			return traced("k8s.pod.name", target.name, namespace)
 		case "node":
-			return traced("k8s.node.name", target.name, qualifier("k8s.cluster.name", "cluster", target.cluster))
+			return traced(
+				"k8s.node.name",
+				target.name,
+				qualifier("k8s.cluster.name", "cluster", target.cluster),
+			)
 		case "container":
 			// The name repeats across hosts; the id, when the collector reports it, does not.
 			return Option.orElse(
@@ -98,7 +102,7 @@ export const tracesCall = (filter: ResourceFilter, window: PivotWindow, why: str
 		{ attribute_key: filter.key, attribute_value: filter.value, ...window },
 		filter.within === undefined
 			? why
-			: `${why} (matches this name in every ${filter.within.noun}; the two calls below add ${filter.within.key})`,
+			: `${why} (matches this name in every ${filter.within.noun}; the calls below add ${filter.within.key})`,
 	)
 
 /** The qualifier as query_data's extra condition, which that tool takes as JSON. */
@@ -124,8 +128,24 @@ export const servicesCall = (filter: ResourceFilter, window: PivotWindow, why: s
 		why,
 	)
 
-/** Log volume by severity from the entity: the log read that takes a resource filter. */
+/** The entity's log entries, newest first: its resource attribute, and the qualifier when it has one. */
 export const logsCall = (filter: ResourceFilter, window: PivotWindow, why: string): NextCall =>
+	doc.next(
+		"search_logs",
+		{
+			attribute_filters: stringifyJson([
+				{ key: filter.key, value: filter.value, scope: "resource" },
+				...(filter.within === undefined
+					? []
+					: [{ key: filter.within.key, value: filter.within.value, scope: "resource" }]),
+			]),
+			...window,
+		},
+		why,
+	)
+
+/** Log volume by severity from the entity, to see when it got loud before reading entries. */
+export const logVolumeCall = (filter: ResourceFilter, window: PivotWindow, why: string): NextCall =>
 	doc.next(
 		"query_data",
 		{
