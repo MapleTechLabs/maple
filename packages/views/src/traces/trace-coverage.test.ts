@@ -24,7 +24,7 @@ describe("truncationLabel", () => {
 	})
 
 	it("names only the shown spans when the count is unknown or not above them", () => {
-		const unknown = Option.some("Showing the first 5,000 spans")
+		const unknown = Option.some("Showing 5,000 spans of a larger trace")
 		expect(truncationLabel({ ...CAPPED, truncated: true })).toEqual(unknown)
 		expect(truncationLabel({ ...CAPPED, truncated: true, totalSpanCount: 5_000 })).toEqual(unknown)
 	})
