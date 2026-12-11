@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest"
 import { EMPTY_VALUE, formatValueByUnit } from "@maple/ui/lib/format"
+import { gaugeGeometry } from "./gauge"
 import { formatCell, listCellText } from "./tiles"
 
 describe("listCellText", () => {
@@ -41,5 +42,27 @@ describe("formatCell", () => {
 
 	it("still formats a cell that has a unit by its unit", () => {
 		expect(formatCell(0.25, "percent")).toBe(formatValueByUnit(0.25, "percent"))
+	})
+})
+
+describe("gaugeGeometry threshold colors", () => {
+	it("colors gauge segments by configured threshold bands when threshold colors are set", () => {
+		const g = gaugeGeometry(85, {
+			min: 0,
+			max: 100,
+			thresholds: [
+				{ value: 0, color: "var(--severity-error)" },
+				{ value: 50, color: "var(--severity-warn)" },
+				{ value: 80, color: "var(--severity-info)" },
+			],
+		})
+		expect(g.segments[0]?.color).toBe("var(--severity-error)")
+		expect(g.segments[Math.floor(g.segments.length * 0.6)]?.color).toBe("var(--severity-warn)")
+		expect(g.segments.at(-1)?.color).toBe("var(--severity-info)")
+	})
+
+	it("falls back to the default ramp when thresholds omit colors", () => {
+		const g = gaugeGeometry(50, { min: 0, max: 100, thresholds: [{ value: 75 }] })
+		expect(g.segments[0]?.color).toMatch(/^rgb\(/)
 	})
 })
