@@ -471,6 +471,10 @@ const effectiveGroupByKeys = (rule: NormalizedRule): ReadonlyArray<string> | nul
 
 const encodePlanQuery = Schema.encodeSync(Schema.fromJsonString(Schema.Unknown))
 
+/** A plan's query as its groups see it: the bucket width follows the window and moves no group. */
+const groupingQueryKey = (query: NormalizedRule["compiledPlan"]["query"]): string =>
+	encodePlanQuery({ ...query, bucketSeconds: 0 })
+
 export const ruleStructureChanged = (oldRule: NormalizedRule, newRule: NormalizedRule): boolean => {
 	if (!groupByEqual(effectiveGroupByKeys(oldRule), effectiveGroupByKeys(newRule))) return true
 	if (oldRule.signalType !== newRule.signalType) return true
@@ -480,7 +484,7 @@ export const ruleStructureChanged = (oldRule: NormalizedRule, newRule: Normalize
 	// query (a filter, an environment, a metric) answers with other groups.
 	if (
 		tracksAbsentGroups(newRule.compiledPlan) &&
-		encodePlanQuery(oldRule.compiledPlan.query) !== encodePlanQuery(newRule.compiledPlan.query)
+		groupingQueryKey(oldRule.compiledPlan.query) !== groupingQueryKey(newRule.compiledPlan.query)
 	) {
 		return true
 	}

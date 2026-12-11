@@ -409,6 +409,27 @@ describe("a grouped rule that alerts on no data", () => {
 		}).pipe(Effect.provide(makeLayer(testDb, makeWarehouseStub(state), { fetch: okFetch })))
 	})
 
+	it.effect("keeps its groups and a silent group's incident through a window edit", () => {
+		const testDb = createTestDb(trackedDbs)
+		const state = { tracesAggregateRows: [healthy("checkout"), healthy("payments")] }
+		return Effect.gen(function* () {
+			yield* TestClock.setTime(DEFAULT_CLOCK_EPOCH_MS)
+			const alerts = yield* alertServices
+			const orgId = asOrgId("org_absent_group_window_edit")
+			const rule = yield* createGroupedRule(alerts, orgId, true)
+
+			yield* alerts.runSchedulerTick()
+			state.tracesAggregateRows = [healthy("checkout")]
+			yield* ticks(alerts, 2)
+			assert.deepStrictEqual(yield* incidentsOf(alerts, orgId), [["payments", "open", null]])
+
+			// The window sets the query's bucket width and changes no group.
+			yield* rule.edit({ windowMinutes: 10 })
+			assert.deepStrictEqual(yield* rememberedGroups(testDb, rule.id), ["checkout", "payments"])
+			assert.deepStrictEqual(yield* incidentsOf(alerts, orgId), [["payments", "open", null]])
+		}).pipe(Effect.provide(makeLayer(testDb, makeWarehouseStub(state), { fetch: okFetch })))
+	})
+
 	it.effect("keeps its groups through an edit that leaves the query alone", () => {
 		const testDb = createTestDb(trackedDbs)
 		const state = { tracesAggregateRows: [healthy("checkout"), healthy("payments")] }
