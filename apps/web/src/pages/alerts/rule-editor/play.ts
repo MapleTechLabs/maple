@@ -264,11 +264,12 @@ const patched = (rule: V2AlertRule, patch: V2AlertRuleUpdateParams): V2AlertRule
 		threshold: legacy.threshold,
 		threshold_upper: legacy.thresholdUpper,
 		destination_ids: legacy.destinationIds,
+		// As the API compiles it (`AlertRuleModel`): never kept from the old rule.
 		no_data_behavior: next.alert_on_no_data
 			? "alert"
-			: next.no_data_behavior === "alert"
-				? "skip"
-				: next.no_data_behavior,
+			: next.signal_type === "throughput" && (next.comparator === "lt" || next.comparator === "lte")
+				? "zero"
+				: "skip",
 	}
 }
 
