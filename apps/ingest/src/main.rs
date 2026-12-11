@@ -1499,6 +1499,10 @@ fn ingest_routes() -> Router<Arc<AppState>> {
         .route("/v1/traces", post(handle_traces))
         .route("/v1/logs", post(handle_logs))
         .route("/v1/metrics", post(handle_metrics))
+        // An endpoint configured with a trailing slash: a 404 here is not retried.
+        .route("/v1/traces/", post(handle_traces))
+        .route("/v1/logs/", post(handle_logs))
+        .route("/v1/metrics/", post(handle_metrics))
         .route(
             prometheus_remote_write::ROUTE,
             post(handle_prometheus_write),
@@ -3292,7 +3296,9 @@ const PROFILES_ROUTES: [&str; 2] = ["/v1development/profiles", "/v1/profiles"];
 
 fn with_profiles_routes(router: Router<Arc<AppState>>) -> Router<Arc<AppState>> {
     PROFILES_ROUTES.into_iter().fold(router, |router, path| {
-        router.route(path, post(handle_profiles))
+        router
+            .route(path, post(handle_profiles))
+            .route(&format!("{path}/"), post(handle_profiles))
     })
 }
 
@@ -3305,7 +3311,8 @@ async fn handle_profiles(
     let start = Instant::now();
     metrics::request_started();
     let _guard = InFlightGuard;
-    let route = matched_path.as_str();
+    // One route name with or without the trailing slash.
+    let route = matched_path.as_str().trim_end_matches('/');
     let otel_name = format!("POST {route}");
     let span = tracing::info_span!(
         "ingest_profiles",
@@ -21775,6 +21782,58 @@ mod tests {
                 .await
                 .unwrap();
             (status, content_type, body)
+        }
+
+        /// The gateway's HTTP app on a local port: its base URL.
+        async fn serve_http(state: AppState) -> String {
+            let listener = tokio::net::TcpListener::bind(("127.0.0.1", 0))
+                .await
+                .unwrap();
+            let base = format!("http://{}", listener.local_addr().unwrap());
+            let app = build_http_app(Arc::new(state));
+            tokio::spawn(async move {
+                drop(axum::serve(listener, app).await);
+            });
+            base
+        }
+
+        /// An exporter whose endpoint ends in a slash posts to `/v1/traces/`. A 404 is
+        /// permanent to it, so every batch would be dropped.
+        #[tokio::test]
+        async fn otlp_paths_accept_a_trailing_slash() {
+            let queue_dir = unique_main_test_dir("trailing-slash");
+            let state = test_app_state(
+                Arc::new(FakeKeyStore::default()),
+                queue_dir.clone(),
+                "http://127.0.0.1:1".to_owned(),
+                Duration::from_secs(5),
+            )
+            .await;
+            let base = serve_http(state).await;
+            let post = |path: &'static str| {
+                let request = Client::new()
+                    .post(format!("{base}{path}"))
+                    .header(AUTHORIZATION, "Bearer MAPLE_TEST")
+                    .header(CONTENT_TYPE, "application/json")
+                    .body("{}");
+                async move { request.send().await.unwrap().status() }
+            };
+
+            for path in [
+                "/v1/traces/",
+                "/v1/logs/",
+                "/v1/metrics/",
+                "/v1/profiles/",
+                "/v1development/profiles/",
+            ] {
+                assert_eq!(post(path).await, StatusCode::OK, "{path}");
+            }
+            // The slash only: no prefix is guessed, and no other route gains one.
+            for path in ["/v1/traces//", "/otlp/v1/traces", "/v1/sessionEvents/"] {
+                assert_eq!(post(path).await, StatusCode::NOT_FOUND, "{path}");
+            }
+
+            drop(std::fs::remove_dir_all(&queue_dir));
         }
 
         /// A success is the signal's `Export*ServiceResponse` in the encoding the request
