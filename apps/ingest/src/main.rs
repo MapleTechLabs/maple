@@ -109,11 +109,14 @@ use opentelemetry_proto::tonic::resource::v1::Resource;
 use prost::Message;
 use reqwest::Client;
 use resolvers::{
-    key_lookup_semaphore, org_routing_last_known_cache, recent_key_rejections_cache,
+    ingest_key_last_known_cache, ingest_key_refresh_backoff_cache, key_lookup_semaphore,
+    key_refresh_semaphore, org_routing_last_known_cache, org_routing_refresh_backoff_cache,
+    recent_key_rejections_cache,
     recent_key_uses_cache, source_claims_cache, AttributeMappingResolver, AwsConnectionResolver,
     ClickHouseTargetResolver, CloudflareConnectorResolver, GcpConnectorResolver,
     IngestKeyResolver, NamedSource, OrgRoutingResolver, SamplingPolicyResolver,
-    VercelProjectNameResolver, VerifiedClaims, MAX_SOURCE_CLAIMS, VERCEL_PROJECT_NAMES_TTL,
+    VercelProjectNameResolver, VerifiedClaims, INGEST_KEY_REFRESH_BACKOFF, INGEST_KEY_STALE_GRACE,
+    MAX_SOURCE_CLAIMS, ORG_ROUTING_READ_TIMEOUT, VERCEL_PROJECT_NAMES_TTL,
 };
 use rules_gateway::{IngestRuleResolver, IngestRuleStatsSink};
 use self_telemetry::{
@@ -960,10 +963,14 @@ async fn main() {
         )
     });
 
+    let ingest_key_cache_ttl = Duration::from_secs(config.ingest_key_cache_ttl_secs);
     let ingest_key_cache = Cache::builder()
-        .time_to_live(Duration::from_secs(config.ingest_key_cache_ttl_secs))
+        .time_to_live(ingest_key_cache_ttl)
         .max_capacity(10_000)
         .build();
+    let ingest_key_last_known =
+        ingest_key_last_known_cache(ingest_key_cache_ttl.saturating_add(INGEST_KEY_STALE_GRACE));
+    let ingest_key_refresh_backoff = ingest_key_refresh_backoff_cache(INGEST_KEY_REFRESH_BACKOFF);
     // Short TTL so a freshly created key starts working within seconds even
     // after the SDK raced ahead of provisioning.
     let ingest_key_negative_cache = Cache::builder()
@@ -988,6 +995,8 @@ async fn main() {
         store: Arc::clone(&store),
         cache: org_routing_cache,
         last_known: org_routing_last_known_cache(),
+        refresh_backoff: org_routing_refresh_backoff_cache(),
+        read_timeout: ORG_ROUTING_READ_TIMEOUT,
     });
 
     // Rule stats go to Postgres every minute; the static store's write is a no-op.
@@ -1033,6 +1042,8 @@ async fn main() {
             store: Arc::clone(&store),
             lookup_hmac_key: config.lookup_hmac_key.clone(),
             cache: ingest_key_cache,
+            last_known: ingest_key_last_known,
+            refresh_backoff: ingest_key_refresh_backoff,
             negative_cache: ingest_key_negative_cache,
             routing: Arc::clone(&org_routing_resolver),
             recent_key_uses: recent_key_uses_cache(),
@@ -1040,6 +1051,7 @@ async fn main() {
             in_flight_key_uses: Arc::new(DashMap::new()),
             in_flight_key_rejections: Arc::new(DashMap::new()),
             lookup_semaphore: key_lookup_semaphore(),
+            refresh_lookup_semaphore: key_refresh_semaphore(),
             source_claims: source_claims_cache(Duration::from_secs(
                 config.ingest_key_cache_ttl_secs,
             )),
@@ -6739,7 +6751,7 @@ fn json_value_to_attribute(key: &str, value: &JsonValue) -> Option<KeyValue> {
 
 /// Longer than any key Maple issues. A longer value is not a key, and is
 /// refused here so it is never hashed, looked up or held in the unknown-key cache.
-const MAX_INGEST_KEY_LEN: usize = 256;
+pub(crate) const MAX_INGEST_KEY_LEN: usize = 256;
 
 fn extract_ingest_key(headers: &HeaderMap) -> Option<String> {
     if let Some(value) = headers
@@ -9674,6 +9686,8 @@ mod tests {
         routing_fetches: AtomicU64,
         target_fetches: AtomicU64,
         routing_errors: AtomicBool,
+        /// Makes `fetch_org_routing` never answer, like a connection that stopped replying.
+        routing_hangs: AtomicBool,
         /// Stored ingest rules by org, as `fetch_ingest_rules` returns them.
         ingest_rules: std::sync::Mutex<std::collections::HashMap<String, IngestRuleRows>>,
         ingest_rule_fetches: AtomicU64,
@@ -9694,6 +9708,7 @@ mod tests {
             std::sync::Mutex<std::collections::HashMap<String, Vec<AttributeMappingRow>>>,
         attribute_mapping_fetches: AtomicU64,
         attribute_mapping_errors: AtomicBool,
+        ingest_key_errors: AtomicBool,
         ingest_key_lookup_delay_ms: AtomicU64,
     }
 
@@ -9711,6 +9726,14 @@ mod tests {
                 .lock()
                 .unwrap()
                 .insert((hash, "private_key_hash"), row);
+        }
+
+        fn remove_private(&self, raw_key: &str) {
+            let hash = hash_ingest_key(raw_key, "test-hmac-key").unwrap();
+            self.keys
+                .lock()
+                .unwrap()
+                .remove(&(hash, "private_key_hash"));
         }
 
         fn insert_public(&self, raw_key: &str, row: KeyRow) {
@@ -9821,6 +9844,9 @@ mod tests {
             if delay_ms > 0 {
                 tokio::time::sleep(Duration::from_millis(delay_ms)).await;
             }
+            if self.ingest_key_errors.load(Ordering::Relaxed) {
+                return Err("simulated key store outage".to_owned());
+            }
             let key = self
                 .keys
                 .lock()
@@ -9847,6 +9873,9 @@ mod tests {
             key_hash: &str,
         ) -> Result<Option<SourceRow>, String> {
             self.ingest_key_fetches.fetch_add(1, Ordering::Relaxed);
+            if self.ingest_key_errors.load(Ordering::Relaxed) {
+                return Err("simulated key store outage".to_owned());
+            }
             let row = self.sources.lock().unwrap().get(key_hash).cloned();
             Ok(row.map(|row| {
                 let source_id = row.config.as_ref().map(|config| config.id.as_str());
@@ -10011,6 +10040,9 @@ mod tests {
         }
         async fn fetch_org_routing(&self, org_id: &str) -> Result<Option<OrgRouting>, String> {
             self.routing_fetches.fetch_add(1, Ordering::Relaxed);
+            if self.routing_hangs.load(Ordering::Relaxed) {
+                std::future::pending::<()>().await;
+            }
             if self.routing_errors.load(Ordering::Relaxed) {
                 return Err("simulated routing store outage".to_owned());
             }
@@ -10091,6 +10123,8 @@ mod tests {
             store,
             cache: Cache::builder().time_to_live(ttl).max_capacity(16).build(),
             last_known: org_routing_last_known_cache(),
+            refresh_backoff: org_routing_refresh_backoff_cache(),
+            read_timeout: ORG_ROUTING_READ_TIMEOUT,
         })
     }
 
@@ -10111,6 +10145,10 @@ mod tests {
                 .time_to_live(Duration::from_mins(1))
                 .max_capacity(16)
                 .build(),
+            last_known: ingest_key_last_known_cache(
+                Duration::from_mins(1).saturating_add(INGEST_KEY_STALE_GRACE),
+            ),
+            refresh_backoff: ingest_key_refresh_backoff_cache(INGEST_KEY_REFRESH_BACKOFF),
             negative_cache: Cache::builder()
                 .time_to_live(Duration::from_secs(30))
                 .max_capacity(16)
@@ -10121,6 +10159,7 @@ mod tests {
             in_flight_key_uses: Arc::new(DashMap::new()),
             in_flight_key_rejections: Arc::new(DashMap::new()),
             lookup_semaphore: key_lookup_semaphore(),
+            refresh_lookup_semaphore: key_refresh_semaphore(),
             source_claims: source_claims_cache(Duration::from_mins(1)),
             blocked_keys: Arc::default(),
         }
@@ -10373,6 +10412,10 @@ mod tests {
                     .time_to_live(Duration::from_mins(1))
                     .max_capacity(16)
                     .build(),
+                last_known: ingest_key_last_known_cache(
+                    Duration::from_mins(1).saturating_add(INGEST_KEY_STALE_GRACE),
+                ),
+                refresh_backoff: ingest_key_refresh_backoff_cache(INGEST_KEY_REFRESH_BACKOFF),
                 negative_cache: Cache::builder()
                     .time_to_live(Duration::from_secs(30))
                     .max_capacity(16)
@@ -10383,6 +10426,7 @@ mod tests {
                 in_flight_key_uses: Arc::new(DashMap::new()),
                 in_flight_key_rejections: Arc::new(DashMap::new()),
                 lookup_semaphore: key_lookup_semaphore(),
+                refresh_lookup_semaphore: key_refresh_semaphore(),
                 source_claims: source_claims_cache(Duration::from_mins(1)),
                 blocked_keys: Arc::default(),
             },
@@ -17484,17 +17528,22 @@ mod tests {
             store: Arc::clone(&store),
             lookup_hmac_key: "test-hmac-key".to_owned(),
             cache: Cache::builder().max_capacity(16).build(),
+            last_known: ingest_key_last_known_cache(INGEST_KEY_STALE_GRACE),
+            refresh_backoff: ingest_key_refresh_backoff_cache(INGEST_KEY_REFRESH_BACKOFF),
             negative_cache: Cache::builder().max_capacity(16).build(),
             routing: Arc::new(OrgRoutingResolver {
                 store,
                 cache: Cache::builder().max_capacity(16).build(),
                 last_known: org_routing_last_known_cache(),
+                refresh_backoff: org_routing_refresh_backoff_cache(),
+                read_timeout: ORG_ROUTING_READ_TIMEOUT,
             }),
             recent_key_uses: recent_key_uses_cache(),
             recent_key_rejections: recent_key_rejections_cache(),
             in_flight_key_uses: Arc::new(DashMap::new()),
             in_flight_key_rejections: Arc::new(DashMap::new()),
             lookup_semaphore: key_lookup_semaphore(),
+            refresh_lookup_semaphore: key_refresh_semaphore(),
             source_claims: source_claims_cache(Duration::from_mins(1)),
             blocked_keys: Arc::default(),
         };
@@ -21555,6 +21604,649 @@ mod tests {
                 0,
                 "dropping the final permit must prune the idle org entry"
             );
+        }
+
+        fn make_resolver_with_ttls(
+            store: Arc<FakeKeyStore>,
+            cache_ttl: Duration,
+            stale_grace: Duration,
+            refresh_backoff: Duration,
+        ) -> IngestKeyResolver {
+            let routing = make_routing_resolver(Arc::clone(&store), Duration::from_mins(1));
+            let store: Arc<dyn KeyStore> = store;
+            IngestKeyResolver {
+                store,
+                lookup_hmac_key: "test-hmac-key".to_owned(),
+                cache: Cache::builder()
+                    .time_to_live(cache_ttl)
+                    .max_capacity(16)
+                    .build(),
+                last_known: ingest_key_last_known_cache(cache_ttl.saturating_add(stale_grace)),
+                refresh_backoff: ingest_key_refresh_backoff_cache(refresh_backoff),
+                negative_cache: Cache::builder()
+                    .time_to_live(Duration::from_secs(30))
+                    .max_capacity(16)
+                    .build(),
+                routing,
+                recent_key_uses: recent_key_uses_cache(),
+                recent_key_rejections: recent_key_rejections_cache(),
+                in_flight_key_uses: Arc::new(DashMap::new()),
+                in_flight_key_rejections: Arc::new(DashMap::new()),
+                lookup_semaphore: key_lookup_semaphore(),
+                refresh_lookup_semaphore: key_refresh_semaphore(),
+                source_claims: source_claims_cache(Duration::from_mins(1)),
+                blocked_keys: Arc::default(),
+            }
+        }
+
+        #[tokio::test]
+        async fn refresh_uses_dedicated_slots_while_cold_slots_are_flooded() {
+            let store = Arc::new(FakeKeyStore::default());
+            let raw_key = "maple_sk_legit_refresh_under_flood_000001";
+            store.insert_private(
+                raw_key,
+                KeyRow {
+                    org_id: "org_legit".to_owned(),
+                    self_managed: false,
+                    clickhouse_ready: false,
+                },
+            );
+            let resolver = make_resolver_with_ttls(
+                Arc::clone(&store),
+                Duration::from_millis(15),
+                Duration::from_secs(60),
+                Duration::from_secs(5),
+            );
+
+            // Warm the legitimate key into `cache` and `last_known`.
+            let first = resolver
+                .resolve_ingest_key(raw_key)
+                .await
+                .expect("initial resolve should succeed")
+                .expect("legit key should resolve");
+            assert_eq!(first.org_id, "org_legit");
+            assert_eq!(store.ingest_key_fetches.load(Ordering::Relaxed), 1);
+
+            // Let positive cache TTL expire so the next request must refresh.
+            tokio::time::sleep(Duration::from_millis(30)).await;
+
+            // Saturate every cold lookup slot to simulate an unknown-key flood.
+            let _held_cold_permits = resolver
+                .lookup_semaphore
+                .acquire_many(
+                    u32::try_from(resolvers::MAX_CONCURRENT_COLD_KEY_LOOKUPS).unwrap(),
+                )
+                .await
+                .expect("acquire all cold permits");
+            assert_eq!(resolver.lookup_semaphore.available_permits(), 0);
+
+            // Previously-valid key must refresh immediately via the dedicated refresh
+            // semaphore rather than blocking on the flooded cold semaphore.
+            let refreshed = tokio::time::timeout(
+                Duration::from_millis(250),
+                resolver.resolve_ingest_key(raw_key),
+            )
+            .await
+            .expect("refresh must not wait behind flooded cold lookup slots")
+            .expect("refresh should succeed")
+            .expect("legit key should still resolve");
+            assert_eq!(refreshed.org_id, "org_legit");
+            assert_eq!(store.ingest_key_fetches.load(Ordering::Relaxed), 2);
+        }
+
+        #[tokio::test]
+        async fn org_routing_read_deadline_serves_last_known_and_fails_closed_without_it() {
+            let store = Arc::new(FakeKeyStore::default());
+            store.routing_hangs.store(true, Ordering::Relaxed);
+            let store: Arc<dyn KeyStore> = store;
+            let resolver = OrgRoutingResolver {
+                store,
+                cache: Cache::builder().max_capacity(16).build(),
+                last_known: org_routing_last_known_cache(),
+                refresh_backoff: org_routing_refresh_backoff_cache(),
+                read_timeout: Duration::from_millis(20),
+            };
+            let known = OrgRouting {
+                self_managed: true,
+                clickhouse_ready: true,
+            };
+            resolver
+                .last_known
+                .insert("org_known".to_owned(), known)
+                .await;
+
+            let served = tokio::time::timeout(
+                Duration::from_secs(2),
+                resolver.resolve_org_routing("org_known"),
+            )
+            .await
+            .expect("a hung routing read must hit its deadline")
+            .expect("last-known routing is served after the deadline");
+            assert!(served.self_managed && served.clickhouse_ready);
+
+            let error = tokio::time::timeout(
+                Duration::from_secs(2),
+                resolver.resolve_org_routing("org_unknown"),
+            )
+            .await
+            .expect("a hung routing read must hit its deadline")
+            .expect_err("no last-known routing fails closed, never shared routing");
+            assert!(error.contains("timed out"), "{error}");
+        }
+
+        #[tokio::test]
+        async fn stale_routing_failure_after_a_recorded_miss_is_a_rejection() {
+            let store = Arc::new(FakeKeyStore::default());
+            let raw_key = "maple_sk_recorded_miss_during_routing_0001";
+            store.insert_private(
+                raw_key,
+                KeyRow {
+                    org_id: "org_recorded_miss".to_owned(),
+                    self_managed: false,
+                    clickhouse_ready: false,
+                },
+            );
+            let resolver = make_resolver_with_ttls(
+                Arc::clone(&store),
+                Duration::from_mins(1),
+                Duration::from_mins(1),
+                Duration::from_mins(1),
+            );
+            resolver
+                .resolve_ingest_key(raw_key)
+                .await
+                .expect("initial resolve should succeed")
+                .expect("key should resolve");
+            let key_hash = hash_ingest_key(raw_key, "test-hmac-key").unwrap();
+            let stale = resolver
+                .last_known
+                .get(&key_hash)
+                .await
+                .expect("resolve records last-known identity");
+
+            // No routing to fall back on, and the routing read fails.
+            resolver.routing.cache.invalidate_all();
+            resolver.routing.last_known.invalidate_all();
+            store.routing_errors.store(true, Ordering::Relaxed);
+            assert!(
+                resolver.resolve_stale(&key_hash, stale.clone()).await.is_err(),
+                "without a confirmed miss the routing error stays retryable"
+            );
+
+            // An authoritative miss recorded while routing was pending.
+            resolver.last_known.invalidate(&key_hash).await;
+            resolver.negative_cache.insert(key_hash.clone(), ()).await;
+            assert!(
+                resolver
+                    .resolve_stale(&key_hash, stale)
+                    .await
+                    .expect("a recorded miss is a rejection, not a retryable error")
+                    .is_none()
+            );
+        }
+
+        /// Collects the names of span fields recorded as `true` on this thread.
+        #[derive(Clone, Default)]
+        struct TrueFieldCapture(Arc<std::sync::Mutex<Vec<String>>>);
+
+        impl TrueFieldCapture {
+            fn take(&self) -> Vec<String> {
+                std::mem::take(&mut *self.0.lock().unwrap())
+            }
+        }
+
+        impl tracing::field::Visit for TrueFieldCapture {
+            fn record_bool(&mut self, field: &tracing::field::Field, value: bool) {
+                if value {
+                    self.0.lock().unwrap().push(field.name().to_owned());
+                }
+            }
+            fn record_debug(&mut self, _: &tracing::field::Field, _: &dyn std::fmt::Debug) {}
+        }
+
+        impl<S: tracing::Subscriber> tracing_subscriber::Layer<S> for TrueFieldCapture {
+            fn on_record(
+                &self,
+                _: &tracing::Id,
+                values: &tracing::span::Record<'_>,
+                _: tracing_subscriber::layer::Context<'_, S>,
+            ) {
+                values.record(&mut self.clone());
+            }
+        }
+
+        #[tokio::test]
+        async fn serving_last_known_identity_or_routing_marks_the_auth_span() {
+            use tracing::Instrument;
+            let capture = TrueFieldCapture::default();
+            let _guard = tracing::subscriber::set_default(
+                tracing_subscriber::registry().with(capture.clone()),
+            );
+            let stale_marks = |capture: &TrueFieldCapture| {
+                capture
+                    .take()
+                    .iter()
+                    .filter(|name| *name == "maple.ingest.auth.stale")
+                    .count()
+            };
+
+            let store = Arc::new(FakeKeyStore::default());
+            let raw_key = "maple_sk_stale_span_marker_00000000000001";
+            store.insert_private(
+                raw_key,
+                KeyRow {
+                    org_id: "org_stale_span".to_owned(),
+                    self_managed: false,
+                    clickhouse_ready: false,
+                },
+            );
+            let resolver = make_resolver_with_ttls(
+                Arc::clone(&store),
+                Duration::from_millis(50),
+                Duration::from_secs(5),
+                Duration::from_secs(1),
+            );
+            resolver
+                .resolve_ingest_key(raw_key)
+                .instrument(auth_internal_span())
+                .await
+                .expect("initial resolve")
+                .expect("found");
+            assert_eq!(stale_marks(&capture), 0, "a fresh read is not stale");
+
+            tokio::time::sleep(Duration::from_millis(100)).await;
+            store.ingest_key_errors.store(true, Ordering::Relaxed);
+            resolver
+                .resolve_ingest_key(raw_key)
+                .instrument(auth_internal_span())
+                .await
+                .expect("stale identity serves")
+                .expect("key present");
+            assert!(
+                stale_marks(&capture) > 0,
+                "stale identity must mark the span"
+            );
+
+            let routing = make_routing_resolver(Arc::clone(&store), Duration::from_millis(15));
+            routing
+                .resolve_org_routing("org_span")
+                .await
+                .expect("warm routing");
+            tokio::time::sleep(Duration::from_millis(30)).await;
+            store.routing_errors.store(true, Ordering::Relaxed);
+            routing
+                .resolve_org_routing("org_span")
+                .instrument(auth_internal_span())
+                .await
+                .expect("last-known routing serves");
+            assert_eq!(stale_marks(&capture), 1, "stale routing must mark the span");
+        }
+
+        #[tokio::test]
+        async fn resolve_ingest_key_serves_bounded_stale_on_store_error_and_backs_off() {
+            let store = Arc::new(FakeKeyStore::default());
+            let raw_key = "maple_sk_stale_grace_test_00000000000001";
+            store.insert_private(
+                raw_key,
+                KeyRow {
+                    org_id: "org_stale".to_owned(),
+                    self_managed: false,
+                    clickhouse_ready: false,
+                },
+            );
+            let resolver = make_resolver_with_ttls(
+                Arc::clone(&store),
+                Duration::from_millis(50),
+                Duration::from_secs(2),
+                Duration::from_secs(1),
+            );
+
+            // Warm key. Wide TTL margins keep slow runners inside each phase.
+            let warmed = Instant::now();
+            let first = resolver
+                .resolve_ingest_key(raw_key)
+                .await
+                .expect("initial resolve")
+                .expect("found");
+            assert_eq!(first.org_id, "org_stale");
+            assert_eq!(store.ingest_key_fetches.load(Ordering::Relaxed), 1);
+
+            // Cold key must still fail closed on store error.
+            store.ingest_key_errors.store(true, Ordering::Relaxed);
+            assert!(
+                resolver
+                    .resolve_ingest_key("maple_sk_never_seen_cold_00000000000001")
+                    .await
+                    .is_err(),
+                "cold key with no last_known must fail closed on store error"
+            );
+
+            // Wait for positive cache to expire while still inside stale grace.
+            tokio::time::sleep(Duration::from_millis(100)).await;
+            let fetches_before = store.ingest_key_fetches.load(Ordering::Relaxed);
+
+            // First refresh hits the store, fails transiently, sets backoff, and serves stale.
+            let stale = resolver
+                .resolve_ingest_key(raw_key)
+                .await
+                .expect("warm key must serve bounded stale on transient store error")
+                .expect("stale key should be returned");
+            assert_eq!(stale.org_id, "org_stale");
+            assert_eq!(
+                store.ingest_key_fetches.load(Ordering::Relaxed),
+                fetches_before + 1
+            );
+
+            // Subsequent calls inside refresh backoff serve stale without hitting the store.
+            for _ in 0..5 {
+                let during_backoff = resolver
+                    .resolve_ingest_key(raw_key)
+                    .await
+                    .expect("stale during backoff")
+                    .expect("key present");
+                assert_eq!(during_backoff.org_id, "org_stale");
+            }
+            assert_eq!(
+                store.ingest_key_fetches.load(Ordering::Relaxed),
+                fetches_before + 1,
+                "refresh backoff must prevent hammering the store on every request"
+            );
+
+            // A late stale read at ~1.7s: a renewing deadline would now run to ~3.75s.
+            tokio::time::sleep(Duration::from_millis(1_700).saturating_sub(warmed.elapsed())).await;
+            let late = resolver
+                .resolve_ingest_key(raw_key)
+                .await
+                .expect("late stale read inside grace")
+                .expect("key present");
+            assert_eq!(late.org_id, "org_stale");
+
+            // Between the fixed (~2.05s) and renewed deadlines, the fixed one must win.
+            tokio::time::sleep(Duration::from_millis(2_400).saturating_sub(warmed.elapsed())).await;
+            assert!(
+                resolver.resolve_ingest_key(raw_key).await.is_err(),
+                "stale reads must not extend the grace deadline"
+            );
+        }
+
+        #[tokio::test]
+        async fn failed_routing_read_backs_off_while_last_known_routing_serves() {
+            let store = Arc::new(FakeKeyStore::default());
+            let routing = make_routing_resolver(Arc::clone(&store), Duration::from_millis(15));
+            routing.resolve_org_routing("org_backoff").await.expect("warm routing");
+            assert_eq!(store.routing_fetches.load(Ordering::Relaxed), 1);
+
+            tokio::time::sleep(Duration::from_millis(30)).await;
+            store.routing_errors.store(true, Ordering::Relaxed);
+            for _ in 0..3 {
+                routing
+                    .resolve_org_routing("org_backoff")
+                    .await
+                    .expect("last-known routing serves during the outage");
+            }
+            assert_eq!(
+                store.routing_fetches.load(Ordering::Relaxed),
+                2,
+                "a failed routing read must back off instead of re-reading per request"
+            );
+        }
+
+        #[tokio::test]
+        async fn key_in_backoff_refreshes_when_stale_routing_cannot_resolve() {
+            let store = Arc::new(FakeKeyStore::default());
+            let raw_key = "maple_sk_backoff_routing_fallthrough_0001";
+            store.insert_private(
+                raw_key,
+                KeyRow {
+                    org_id: "org_fallthrough".to_owned(),
+                    self_managed: false,
+                    clickhouse_ready: false,
+                },
+            );
+            let resolver = make_resolver_with_ttls(
+                Arc::clone(&store),
+                Duration::from_millis(15),
+                Duration::from_secs(60),
+                Duration::from_secs(5),
+            );
+            resolver.resolve_ingest_key(raw_key).await.expect("warm").expect("found");
+
+            // Key refresh fails once, putting the key in backoff.
+            tokio::time::sleep(Duration::from_millis(30)).await;
+            store.ingest_key_errors.store(true, Ordering::Relaxed);
+            resolver.resolve_ingest_key(raw_key).await.expect("stale").expect("found");
+
+            // Routing is gone and unreadable, but the store answers the joined key read.
+            resolver.routing.cache.invalidate("org_fallthrough").await;
+            resolver.routing.last_known.invalidate("org_fallthrough").await;
+            store.routing_errors.store(true, Ordering::Relaxed);
+            store.ingest_key_errors.store(false, Ordering::Relaxed);
+            let fetches_before = store.ingest_key_fetches.load(Ordering::Relaxed);
+            let resolved = resolver
+                .resolve_ingest_key(raw_key)
+                .await
+                .expect("the key read must supply routing")
+                .expect("found");
+            assert_eq!(resolved.org_id, "org_fallthrough");
+            assert_eq!(store.ingest_key_fetches.load(Ordering::Relaxed), fetches_before + 1);
+        }
+
+        #[tokio::test]
+        async fn resolve_ingest_key_never_serves_stale_after_authoritative_revocation() {
+            let store = Arc::new(FakeKeyStore::default());
+            let raw_key = "maple_sk_revoked_key_test_00000000000001";
+            store.insert_private(
+                raw_key,
+                KeyRow {
+                    org_id: "org_revoked".to_owned(),
+                    self_managed: false,
+                    clickhouse_ready: false,
+                },
+            );
+            let resolver = make_resolver_with_ttls(
+                Arc::clone(&store),
+                Duration::from_millis(15),
+                Duration::from_secs(60),
+                Duration::from_secs(5),
+            );
+
+            let first = resolver
+                .resolve_ingest_key(raw_key)
+                .await
+                .expect("initial resolve")
+                .expect("found");
+            assert_eq!(first.org_id, "org_revoked");
+
+            // Revoke key in store and let positive cache expire.
+            store.remove_private(raw_key);
+            tokio::time::sleep(Duration::from_millis(30)).await;
+
+            // Authoritative NotFound must reject immediately and clear last_known.
+            let after_revoke = resolver
+                .resolve_ingest_key(raw_key)
+                .await
+                .expect("authoritative not-found is Ok(None), not 503");
+            assert!(
+                after_revoke.is_none(),
+                "revoked key must never be served stale after an authoritative miss"
+            );
+
+            let key_hash = hash_ingest_key(raw_key, "test-hmac-key").unwrap();
+            assert!(
+                resolver.last_known.get(&key_hash).await.is_none(),
+                "authoritative miss must invalidate last_known"
+            );
+
+            // Even if the store later suffers an outage and negative cache is cleared,
+            // the revoked key must not resurrect from last_known.
+            resolver.negative_cache.invalidate(&key_hash).await;
+            store.ingest_key_errors.store(true, Ordering::Relaxed);
+            assert!(
+                resolver.resolve_ingest_key(raw_key).await.is_err(),
+                "revoked key must fail closed rather than resurrecting stale identity"
+            );
+        }
+
+        #[tokio::test]
+        async fn malformed_ingest_keys_are_rejected_before_taking_a_store_slot() {
+            let store = Arc::new(FakeKeyStore::default());
+            let resolver = make_resolver(Arc::clone(&store));
+            // Any path that tries to take a lookup slot now errors instead of Ok(None).
+            resolver.lookup_semaphore.close();
+            resolver.refresh_lookup_semaphore.close();
+
+            let malformed = [
+                "",
+                "not_a_maple_key",
+                "maple_pk_",
+                "maple_sk_",
+                "maple_src_",
+                "maple_src_pk_",
+                "maple_pk_has space",
+                "maple_sk_bad/char",
+                "maple_src_bad+char",
+                "maple_sk_bad=pad",
+                "maple_pk_unicode_\u{00e9}",
+            ];
+            for key in malformed {
+                assert!(
+                    infer_ingest_key_type(key).is_none(),
+                    "malformed key {key:?} must be rejected by infer_ingest_key_type"
+                );
+                let resolved = resolver
+                    .resolve_ingest_key(key)
+                    .await
+                    .expect("malformed key should return Ok(None)");
+                assert!(resolved.is_none());
+            }
+
+            let oversized = format!("maple_pk_{}", "a".repeat(MAX_INGEST_KEY_LEN));
+            assert!(infer_ingest_key_type(&oversized).is_none());
+            assert!(resolver
+                .resolve_ingest_key(&oversized)
+                .await
+                .expect("oversized key should return Ok(None)")
+                .is_none());
+
+            assert_eq!(
+                store.ingest_key_fetches.load(Ordering::Relaxed),
+                0,
+                "malformed keys must never reach the store or take a lookup slot"
+            );
+
+            assert!(matches!(
+                infer_ingest_key_type("maple_pk_AbCd0123_-xyz"),
+                Some(IngestKeyType::Public)
+            ));
+            assert!(matches!(
+                infer_ingest_key_type("maple_sk_AbCd0123_-xyz"),
+                Some(IngestKeyType::Private)
+            ));
+            assert!(matches!(
+                infer_ingest_key_type("maple_src_AbCd0123_-xyz"),
+                Some(IngestKeyType::Source)
+            ));
+            assert!(matches!(
+                infer_ingest_key_type("maple_src_pk_AbCd0123_-xyz"),
+                Some(IngestKeyType::Source)
+            ));
+        }
+
+        #[test]
+        fn secret_bearing_configs_redact_credentials_in_debug() {
+            let wal_secret = "wJalrXUtnFEMI/SECRET_WAL_KEY";
+            let wal_settings = config::WalStoreSettings {
+                store: maple_ingest::wal_store::WalStoreConfig {
+                    endpoint: "https://s3.us-east-1.amazonaws.com".to_owned(),
+                    bucket: "maple-wal".to_owned(),
+                    region: "us-east-1".to_owned(),
+                    prefix: "wal".to_owned(),
+                    timeout: Duration::from_secs(10),
+                    orphan_after: Duration::from_secs(600),
+                    heartbeat_interval: Duration::from_secs(60),
+                    ship_grace: Duration::from_secs(5),
+                },
+                access_key_id: Some("AKIAIOSFODNN7EXAMPLE".to_owned()),
+                secret_access_key: Some(wal_secret.to_owned()),
+            };
+            let wal_debug = format!("{wal_settings:?}");
+            assert!(!wal_debug.contains(wal_secret));
+            assert!(wal_debug.contains("[REDACTED]"));
+
+            let tb_secret = "p.eyJ0b2tlbiI6InNlY3JldF90aW55YmlyZCJ9";
+            let tb_cfg = TinybirdConfig {
+                endpoint: "https://api.tinybird.co".to_owned(),
+                token: tb_secret.to_owned(),
+                queue_dir: PathBuf::from("/tmp/wal"),
+                queue_max_bytes: 1024,
+                org_queue_max_bytes: 512,
+                queue_channel_capacity: 16,
+                wal_shards: 2,
+                wal_segment_max_bytes: 1024,
+                wal_store_heartbeat_interval: Duration::from_secs(60),
+                queue_max_age: Duration::from_secs(300),
+                batch_max_rows: 100,
+                batch_max_bytes: 1024,
+                batch_max_wait: Duration::from_millis(100),
+                export_max_attempts: 3,
+                clickhouse_export_timeout: Duration::from_secs(3),
+                clickhouse_breaker: ClickHouseBreakerConfig::default(),
+                clickhouse_allow_private_endpoints: false,
+                datasources: DatasourceNames::defaults(),
+                datasource_session_replays: "session_replays".to_owned(),
+                datasource_session_replay_events: "session_replay_events".to_owned(),
+                datasource_session_events: "session_events".to_owned(),
+                datasource_product_events: "product_events".to_owned(),
+                datasource_profiles: "profiles".to_owned(),
+            };
+            let tb_debug = format!("{tb_cfg:?}");
+            assert!(!tb_debug.contains(tb_secret));
+            assert!(tb_debug.contains("[REDACTED]"));
+
+            let ch_secret = "ch_super_secret_password_99";
+            let ch_target = maple_ingest::telemetry::ClickHouseTarget {
+                endpoint: "https://ch.example.com".to_owned(),
+                user: "maple".to_owned(),
+                password: ch_secret.to_owned(),
+                database: "default".to_owned(),
+            };
+            let ch_debug = format!("{ch_target:?}");
+            assert!(!ch_debug.contains(ch_secret));
+            assert!(ch_debug.contains("[REDACTED]"));
+
+            let ecs_auth = "ecs_container_auth_token_secret";
+            let provider = AwsCredentialsProvider::Container {
+                #[expect(
+                    clippy::useless_conversion,
+                    reason = "identity in normal builds; under `--features hotpath` this wraps \
+                              the client in the instrumented type"
+                )]
+                client: Client::new().into(),
+                url: "http://169.254.170.2/v2/credentials/test".to_owned(),
+                authorization: Some(ecs_auth.to_owned()),
+                cached: tokio::sync::Mutex::new(None),
+            };
+            let provider_debug = format!("{provider:?}");
+            assert!(!provider_debug.contains(ecs_auth));
+            assert!(provider_debug.contains("[REDACTED]"));
+
+            let rule_salt = "org_pii_hash_salt_secret";
+            let rows = IngestRuleRows {
+                rules: Vec::new(),
+                hash_salt: rule_salt.to_owned(),
+            };
+            let rows_debug = format!("{rows:?}");
+            assert!(!rows_debug.contains(rule_salt));
+            assert!(rows_debug.contains("[REDACTED]"));
+
+            let (compiled, _invalid) = ingest_rules::CompiledRules::compile(
+                Vec::new(),
+                rule_salt.to_owned(),
+            )
+            .expect("empty ruleset compiles");
+            let compiled_debug = format!("{compiled:?}");
+            assert!(!compiled_debug.contains(rule_salt));
+            assert!(compiled_debug.contains("[REDACTED]"));
         }
 
         #[test]

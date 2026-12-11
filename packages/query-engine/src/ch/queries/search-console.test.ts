@@ -181,7 +181,7 @@ describe("webAnalyticsEntryPagesQuery", () => {
 		expect(tenantScope).toBe("single-tenant")
 		expect(flat).toContain("FROM session_replays")
 		// Repeated slashes collapse before matching, so `/docs//` is found as `/docs/`.
-		expect(flat).toContain("replaceRegexpAll(session_replays.EntryPath, '/{2,}', '/') IN ('/', '/docs')")
+		expect(flat).toContain("replaceRegexpAll(visits.entryPath, '/{2,}', '/') IN ('/', '/docs')")
 		expect(flat).toContain("GROUP BY host, entryPath")
 		expect(flat).toContain("NOT (multiSearchAnyCaseInsensitive(session_replays.UserAgent")
 	})

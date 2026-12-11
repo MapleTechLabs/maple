@@ -59,6 +59,7 @@ import {
 import { VcsProviderRegistry } from "./VcsProviderRegistry"
 import { ANY_REPO_SYNC_STATUS, VcsRepository } from "./VcsRepository"
 import { VcsSyncQueue } from "./VcsSyncQueue"
+import { VcsWebhookDedupeService } from "./VcsWebhookDedupeService"
 
 type KnownHead = NonNullable<DependencyScanJob["knownHead"]>
 const decodeCommitSha = Schema.decodeUnknownOption(GitCommitSha)
@@ -150,6 +151,7 @@ export class VcsSyncService extends Context.Service<VcsSyncService, VcsSyncServi
 			const repo = yield* VcsRepository
 			const registry = yield* VcsProviderRegistry
 			const queue = yield* VcsSyncQueue
+			const webhookDedupe = yield* VcsWebhookDedupeService
 			const sink = yield* PullRequestEventSink
 			const commentSink = yield* Effect.serviceOption(PullRequestCommentSink).pipe(
 				Effect.map(Option.getOrUndefined),
@@ -1718,6 +1720,11 @@ export class VcsSyncService extends Context.Service<VcsSyncService, VcsSyncServi
 								deliveryId: jobOpt.value.event.providerEventId,
 							}),
 						)
+						// Without this the replay guard would answer a redelivery with `duplicate`.
+						const replayKeys = jobOpt.value.replayKeys
+						if (replayKeys !== undefined) {
+							yield* webhookDedupe.release(jobOpt.value.provider, replayKeys)
+						}
 						return
 					}
 					if (
@@ -1820,6 +1827,13 @@ export class VcsSyncService extends Context.Service<VcsSyncService, VcsSyncServi
 	},
 ) {
 	static readonly layer = Layer.effect(this, this.make).pipe(
-		Layer.provide(Layer.mergeAll(VcsSyncQueue.layer, VcsProviderRegistry.layer, VcsRepository.layer)),
+		Layer.provide(
+			Layer.mergeAll(
+				VcsSyncQueue.layer,
+				VcsProviderRegistry.layer,
+				VcsRepository.layer,
+				VcsWebhookDedupeService.layer,
+			),
+		),
 	)
 }

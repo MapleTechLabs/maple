@@ -7,6 +7,7 @@ import { CurrentAuditActor } from "@maple/backend/services/auth/audit-actor"
 import { McpAuthInvalidError, McpInvalidInputError, McpNotReadyError, type McpToolRegistrar } from "./types"
 import { CurrentMcpTenant } from "../tenant"
 import * as P from "../lib/params"
+import { untrustedText } from "../lib/format"
 import { doc } from "../lib/tool-doc"
 
 const TOOL = "list_maple_feedback"
@@ -37,6 +38,7 @@ export function registerListMapleFeedbackTool(server: McpToolRegistrar) {
 			limit: P.limit({ default: 50, max: 200, noun: "reports" }),
 		}),
 		aliases: { since: "start_time" },
+		untrustedOutput: true,
 		hints: { readOnly: true },
 		permission: "agent_feedback:triage",
 		phrases: ["Reading agent feedback"],
@@ -116,10 +118,10 @@ export function registerListMapleFeedbackTool(server: McpToolRegistrar) {
 		}),
 		render: (output) => ({
 			title: `Maple feedback: ${output.reports.length} report${output.reports.length === 1 ? "" : "s"}`,
-			blocks:
-				output.reports.length === 0
-					? [doc.text("No feedback matches these filters.")]
-					: [
+			...(output.reports.length === 0
+				? { empty: { message: "No feedback matches these filters." }, blocks: [] }
+				: {
+						blocks: [
 							doc.table(
 								["Sent", "Kind", "Impact", "Related to", "Org", "Agent", "Summary"],
 								output.reports.map((report) => [
@@ -134,9 +136,9 @@ export function registerListMapleFeedbackTool(server: McpToolRegistrar) {
 								]),
 							),
 							...output.reports.flatMap((report) => [
-								doc.heading(`${report.id}: ${report.summary}`),
-								doc.text(report.reason),
-								...(report.details === null ? [] : [doc.code("text", report.details)]),
+								doc.heading(`${report.id}: ${untrustedText(report.summary)}`),
+								doc.untrusted(report.reason),
+								...(report.details === null ? [] : [doc.untrusted(report.details)]),
 							]),
 							...(output.reports.length === output.limit
 								? [
@@ -146,6 +148,7 @@ export function registerListMapleFeedbackTool(server: McpToolRegistrar) {
 									]
 								: []),
 						],
+					}),
 		}),
 	})
 }
