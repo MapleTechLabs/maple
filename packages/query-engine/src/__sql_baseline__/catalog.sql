@@ -5767,7 +5767,7 @@ SELECT
           AND service_operations_minutely.DeploymentEnv = 'production'
         FORMAT JSON
 
--- builder:logs:getLogByKeyQuery:byRecordIdentity  [08558874]
+-- builder:logs:getLogByKeyQuery:byRecordIdentity  [e7f4f22c]
 SELECT
           logs.Timestamp AS timestamp,
           toString(logs.Timestamp) AS exactTimestamp,
@@ -5777,6 +5777,8 @@ SELECT
           logs.Body AS body,
           logs.TraceId AS traceId,
           logs.SpanId AS spanId,
+          logs.ScopeName AS scopeName,
+          logs.ScopeVersion AS scopeVersion,
           hex(MD5(toJSONString(tuple(logs.Timestamp, logs.TraceId, logs.SpanId, logs.TraceFlags, logs.SeverityText, logs.SeverityNumber, logs.ServiceName, logs.Body, logs.ResourceSchemaUrl, logs.ResourceAttributes, logs.ScopeSchemaUrl, logs.ScopeName, logs.ScopeVersion, logs.ScopeAttributes, logs.LogAttributes)))) AS recordIdentity,
           toJSONString(logs.LogAttributes) AS logAttributes,
           toJSONString(logs.ResourceAttributes) AS resourceAttributes
@@ -5789,7 +5791,7 @@ SELECT
         LIMIT 1
         FORMAT JSON
 
--- builder:logs:getLogByKeyQuery:bySpan  [8c492059]
+-- builder:logs:getLogByKeyQuery:bySpan  [f5ef3ca1]
 SELECT
           logs.Timestamp AS timestamp,
           toString(logs.Timestamp) AS exactTimestamp,
@@ -5799,6 +5801,8 @@ SELECT
           logs.Body AS body,
           logs.TraceId AS traceId,
           logs.SpanId AS spanId,
+          logs.ScopeName AS scopeName,
+          logs.ScopeVersion AS scopeVersion,
           hex(MD5(toJSONString(tuple(logs.Timestamp, logs.TraceId, logs.SpanId, logs.TraceFlags, logs.SeverityText, logs.SeverityNumber, logs.ServiceName, logs.Body, logs.ResourceSchemaUrl, logs.ResourceAttributes, logs.ScopeSchemaUrl, logs.ScopeName, logs.ScopeVersion, logs.ScopeAttributes, logs.LogAttributes)))) AS recordIdentity,
           toJSONString(logs.LogAttributes) AS logAttributes,
           toJSONString(logs.ResourceAttributes) AS resourceAttributes
@@ -21000,7 +21004,7 @@ SELECT
         LIMIT 1000
         FORMAT JSON
 
--- pipe:list_logs:default:baseline  [874573ce]
+-- pipe:list_logs:default:baseline  [5fe1ebb6]
 SELECT
           logs.Timestamp AS timestamp,
           toString(logs.Timestamp) AS exactTimestamp,
@@ -21010,6 +21014,8 @@ SELECT
           logs.Body AS body,
           logs.TraceId AS traceId,
           logs.SpanId AS spanId,
+          logs.ScopeName AS scopeName,
+          logs.ScopeVersion AS scopeVersion,
           hex(MD5(toJSONString(tuple(logs.Timestamp, logs.TraceId, logs.SpanId, logs.TraceFlags, logs.SeverityText, logs.SeverityNumber, logs.ServiceName, logs.Body, logs.ResourceSchemaUrl, logs.ResourceAttributes, logs.ScopeSchemaUrl, logs.ScopeName, logs.ScopeVersion, logs.ScopeAttributes, logs.LogAttributes)))) AS recordIdentity,
           toJSONString(logs.LogAttributes) AS logAttributes,
           toJSONString(logs.ResourceAttributes) AS resourceAttributes
@@ -21033,7 +21039,7 @@ SELECT
         LIMIT 50
         FORMAT JSON
 
--- pipe:list_logs:default:bloom  [874573ce]
+-- pipe:list_logs:default:bloom  [5fe1ebb6]
 SELECT
           logs.Timestamp AS timestamp,
           toString(logs.Timestamp) AS exactTimestamp,
@@ -21043,6 +21049,8 @@ SELECT
           logs.Body AS body,
           logs.TraceId AS traceId,
           logs.SpanId AS spanId,
+          logs.ScopeName AS scopeName,
+          logs.ScopeVersion AS scopeVersion,
           hex(MD5(toJSONString(tuple(logs.Timestamp, logs.TraceId, logs.SpanId, logs.TraceFlags, logs.SeverityText, logs.SeverityNumber, logs.ServiceName, logs.Body, logs.ResourceSchemaUrl, logs.ResourceAttributes, logs.ScopeSchemaUrl, logs.ScopeName, logs.ScopeVersion, logs.ScopeAttributes, logs.LogAttributes)))) AS recordIdentity,
           toJSONString(logs.LogAttributes) AS logAttributes,
           toJSONString(logs.ResourceAttributes) AS resourceAttributes
@@ -21066,7 +21074,7 @@ SELECT
         LIMIT 50
         FORMAT JSON
 
--- pipe:list_logs:default:text  [874573ce]
+-- pipe:list_logs:default:text  [5fe1ebb6]
 SELECT
           logs.Timestamp AS timestamp,
           toString(logs.Timestamp) AS exactTimestamp,
@@ -21076,6 +21084,8 @@ SELECT
           logs.Body AS body,
           logs.TraceId AS traceId,
           logs.SpanId AS spanId,
+          logs.ScopeName AS scopeName,
+          logs.ScopeVersion AS scopeVersion,
           hex(MD5(toJSONString(tuple(logs.Timestamp, logs.TraceId, logs.SpanId, logs.TraceFlags, logs.SeverityText, logs.SeverityNumber, logs.ServiceName, logs.Body, logs.ResourceSchemaUrl, logs.ResourceAttributes, logs.ScopeSchemaUrl, logs.ScopeName, logs.ScopeVersion, logs.ScopeAttributes, logs.LogAttributes)))) AS recordIdentity,
           toJSONString(logs.LogAttributes) AS logAttributes,
           toJSONString(logs.ResourceAttributes) AS resourceAttributes
@@ -21099,7 +21109,7 @@ SELECT
         LIMIT 50
         FORMAT JSON
 
--- pipe:list_logs:searched:baseline  [c13e7b4c]
+-- pipe:list_logs:searched:baseline  [2fd4fc94]
 SELECT
           logs.Timestamp AS timestamp,
           toString(logs.Timestamp) AS exactTimestamp,
@@ -21109,6 +21119,8 @@ SELECT
           logs.Body AS body,
           logs.TraceId AS traceId,
           logs.SpanId AS spanId,
+          logs.ScopeName AS scopeName,
+          logs.ScopeVersion AS scopeVersion,
           hex(MD5(toJSONString(tuple(logs.Timestamp, logs.TraceId, logs.SpanId, logs.TraceFlags, logs.SeverityText, logs.SeverityNumber, logs.ServiceName, logs.Body, logs.ResourceSchemaUrl, logs.ResourceAttributes, logs.ScopeSchemaUrl, logs.ScopeName, logs.ScopeVersion, logs.ScopeAttributes, logs.LogAttributes)))) AS recordIdentity,
           toJSONString(logs.LogAttributes) AS logAttributes,
           toJSONString(logs.ResourceAttributes) AS resourceAttributes
@@ -21140,7 +21152,7 @@ SELECT
         LIMIT 50
         FORMAT JSON
 
--- pipe:list_logs:searched:bloom  [6f15929c]
+-- pipe:list_logs:searched:bloom  [b490d9a4]
 SELECT
           logs.Timestamp AS timestamp,
           toString(logs.Timestamp) AS exactTimestamp,
@@ -21150,6 +21162,8 @@ SELECT
           logs.Body AS body,
           logs.TraceId AS traceId,
           logs.SpanId AS spanId,
+          logs.ScopeName AS scopeName,
+          logs.ScopeVersion AS scopeVersion,
           hex(MD5(toJSONString(tuple(logs.Timestamp, logs.TraceId, logs.SpanId, logs.TraceFlags, logs.SeverityText, logs.SeverityNumber, logs.ServiceName, logs.Body, logs.ResourceSchemaUrl, logs.ResourceAttributes, logs.ScopeSchemaUrl, logs.ScopeName, logs.ScopeVersion, logs.ScopeAttributes, logs.LogAttributes)))) AS recordIdentity,
           toJSONString(logs.LogAttributes) AS logAttributes,
           toJSONString(logs.ResourceAttributes) AS resourceAttributes
@@ -21181,7 +21195,7 @@ SELECT
         LIMIT 50
         FORMAT JSON
 
--- pipe:list_logs:searched:text  [1062ed9c]
+-- pipe:list_logs:searched:text  [00076a44]
 SELECT
           logs.Timestamp AS timestamp,
           toString(logs.Timestamp) AS exactTimestamp,
@@ -21191,6 +21205,8 @@ SELECT
           logs.Body AS body,
           logs.TraceId AS traceId,
           logs.SpanId AS spanId,
+          logs.ScopeName AS scopeName,
+          logs.ScopeVersion AS scopeVersion,
           hex(MD5(toJSONString(tuple(logs.Timestamp, logs.TraceId, logs.SpanId, logs.TraceFlags, logs.SeverityText, logs.SeverityNumber, logs.ServiceName, logs.Body, logs.ResourceSchemaUrl, logs.ResourceAttributes, logs.ScopeSchemaUrl, logs.ScopeName, logs.ScopeVersion, logs.ScopeAttributes, logs.LogAttributes)))) AS recordIdentity,
           toJSONString(logs.LogAttributes) AS logAttributes,
           toJSONString(logs.ResourceAttributes) AS resourceAttributes

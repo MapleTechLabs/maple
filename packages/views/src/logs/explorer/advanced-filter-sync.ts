@@ -1,4 +1,4 @@
-import { Match, Array as Arr, Option, String as Str } from "effect"
+import { Match, Array as Arr, Option, Record as Rec, String as Str } from "effect"
 import {
 	type AttributeFilterEntry,
 	type AttributeMaps,
@@ -57,6 +57,11 @@ const emptyClause = (): ParsedLogsClause => ({
 // `ListLogsRequest` has a substring mode for these two only.
 const CONTAINS_FIELD_KEYS = new Set(["deployment.environment", "service.namespace"])
 const EQUALITY_FIELD_KEYS = new Set(["service.name", "severity"])
+/** The instrumentation scope, filtered under the attribute keys OpenTelemetry gives it. */
+const SCOPE_ATTRIBUTE_KEYS = {
+	"scope.name": "otel.scope.name",
+	"scope.version": "otel.scope.version",
+} satisfies Record<string, string>
 const SEVERITY_LEVELS = "TRACE, DEBUG, INFO, WARN, ERROR, FATAL"
 
 export function parseLogsWhereClause(whereClause: string | undefined): {
@@ -70,6 +75,11 @@ export function parseLogsWhereClause(whereClause: string | undefined): {
 		(parsed, { clause, key, warnings, pushAttribute, unsupported }) => {
 			const isNegated = clause.operator === "!="
 			const isEquality = clause.operator === "=" || isNegated
+			const scopeKey = Rec.get<string, string>(SCOPE_ATTRIBUTE_KEYS, key)
+			if (Option.isSome(scopeKey)) {
+				pushAttribute(scopeKey.value)
+				return parsed
+			}
 			// `severity >= "WARN"` (or `>`) is a floor on the severity number, not a text match.
 			if (key === "severity" && (clause.operator === ">=" || clause.operator === ">"))
 				return Option.match(severityFloorOf(clause.value, clause.operator === ">"), {

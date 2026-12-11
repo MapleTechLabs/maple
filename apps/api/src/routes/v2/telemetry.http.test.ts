@@ -92,6 +92,8 @@ const logRow = {
 	body: "checkout failed",
 	traceId: TRACE_ID,
 	spanId: SPAN_ID,
+	scopeName: "",
+	scopeVersion: "",
 	recordIdentity: "00112233445566778899AABBCCDDEEFF",
 	logAttributes: JSON.stringify({ "error.type": "Timeout" }),
 	resourceAttributes: JSON.stringify({ "service.namespace": "checkout" }),

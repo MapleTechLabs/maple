@@ -297,6 +297,8 @@ export const makeTraceLogs = (): ListLogsOutput[] => [
 		spanId: FIXTURES.spanId,
 		// The list-logs cursor identity — a real selected column, so a row without
 		// it no longer decodes.
+		scopeName: "",
+		scopeVersion: "",
 		recordIdentity: "0123456789ABCDEF0123456789ABCDEF",
 		logAttributes: JSON.stringify({ "log.error": "ECONNRESET at pool.acquire", "http.method": "POST" }),
 		resourceAttributes: "{}",

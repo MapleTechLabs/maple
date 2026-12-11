@@ -141,8 +141,8 @@ export interface NamedClause {
 	/** The normalized key (`service.name`, `severity`, ...). */
 	readonly key: string
 	readonly warnings: string[]
-	/** The clause as an attribute predicate on its key as typed (the fallback for unknown keys). */
-	readonly pushAttribute: () => void
+	/** The clause as an attribute predicate: on its key as typed (the fallback for unknown keys), or on `key`. */
+	readonly pushAttribute: (key?: string) => void
 	/** Reports the operators a named field takes and drops the clause. */
 	readonly unsupported: (supported: string) => void
 }
@@ -197,7 +197,7 @@ export function parseFilterClauses<F extends AttributeMaps>(
 			clause,
 			key,
 			warnings,
-			pushAttribute: () => push(parsed.attributeFilters, typedKey),
+			pushAttribute: (attributeKey) => push(parsed.attributeFilters, attributeKey ?? typedKey),
 			unsupported: (supported) =>
 				warnings.push(`${clause.key} supports only ${supported}; ignoring ${clause.operator}`),
 		})
