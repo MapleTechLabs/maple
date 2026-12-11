@@ -107,6 +107,15 @@ describe("parseWhereClause", () => {
 		expect(result.warnings).toEqual([])
 	})
 
+	it("keeps the spaces inside a quoted comparison value and ignores the ones around it", () => {
+		const padded = parseWhereClause('status.message  =  " timeout "')
+		expect(padded.clauses).toEqual([
+			{ key: "status.message", rawKey: "status.message", operator: "=", value: " timeout " },
+		])
+		const plain = parseWhereClause('status.message = "timeout"')
+		expect(Arr.getUnsafe(plain.clauses, 0).value).toBe("timeout")
+	})
+
 	it("parses single-quoted values", () => {
 		const result = parseWhereClause("service.name = 'api'")
 		expect(result.clauses).toEqual([
