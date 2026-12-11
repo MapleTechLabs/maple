@@ -97,7 +97,7 @@ first occurrences ──> (candidate) ──> issue in \`triage\`
 - For custom metrics: specify both metric_name and metric_type
 - From a metric spike to its cause: get_metric_exemplars lists the traces behind its highest values (where the SDK records exemplars); inspect_trace them
 - Counters (sum metrics, Prometheus \`*_total\` gauges): use metric=increase or metric=rate, computed per series and reset-aware. metric=sum adds raw cumulative samples and is not a real total
-- Histogram percentiles (p50/p95/p99) are not available for metrics in query_data; use avg, or source=traces p95_duration for request latency
+- Metric percentiles: query_data takes p50/p75/p90/p95/p99 for a histogram or exponential_histogram metric (estimated from its buckets); for request latency source=traces p95_duration also works
 
 ## Pagination
 - Most list and search tools page by \`offset\`: when more rows remain the response says so and gives the \`offset\` of the next page (\`nextOffset\`)
