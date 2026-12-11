@@ -224,6 +224,7 @@ pub fn rejection_loses_data(error_type: &str) -> bool {
             | "rules_scan_budget"
             | "row_expansion"
             | "rows_exceed_queue"
+            | "encode"
     )
 }
 
