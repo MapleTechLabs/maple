@@ -126,23 +126,41 @@ export function grain([x, y, z]: Vec3, normal: "x" | "z", radius: number) {
 /** Smoke that reads request volume: one lazy wisp near idle, a thick fast column when busy,
  * sooty when the service is degraded, none at all when idle. Frozen when paused. */
 export function mapleSmoke(scope: Scope, { position, finish }: { position: Vec3; finish: MapleFinish }) {
-	const elapsed = { value: 0 }
-	const faces = shadeFaces(new THREE.IcosahedronGeometry(0.13, 0))
-	const lines = new THREE.EdgesGeometry(faces, 20)
-	const count = finish.activity <= 0 ? 0 : 1 + Math.round(finish.activity * 4)
-	const speed = 0.16 + finish.activity * 0.4
-	const size = 0.55 + finish.activity * 0.7
+	if (finish.activity <= 0) return null
+	const count = 3 + Math.round(finish.activity * 5)
+	const speed = 0.16 + finish.activity * 0.24
 	const color = finish.trouble === "degraded" ? finish.iron : finish.tape
-	const puffs = Arr.map(range(count), () =>
-		group({}, [mesh(faces, paperMaterial(color)), inkOutline(lines, finish.ink)]),
+	const puffs = new THREE.InstancedMesh(
+		shadeFaces(new THREE.IcosahedronGeometry(0.15, 0)),
+		new THREE.MeshBasicMaterial({
+			color,
+			vertexColors: true,
+			transparent: true,
+			opacity: 0.6,
+			depthWrite: false,
+		}),
+		count,
 	)
-	scope.frames.push((delta) => {
-		if (finish.running()) elapsed.value += Math.min(delta, 0.05)
-		Arr.forEach(puffs, (puff, i) => {
-			const t = (elapsed.value * speed + i / count) % 1
-			puff.position.set(t * 0.3, t * (0.7 + finish.activity * 0.6), -t * 0.1)
-			puff.scale.setScalar(Math.max(0.001, Math.sin(Math.PI * t) * (0.7 + t * 0.6) * size))
-		})
+	puffs.position.set(...position)
+	puffs.frustumCulled = false
+	puffs.raycast = () => {}
+	const pose = new THREE.Object3D()
+	const phase = variant(finish.seed, 32, 100) / 100
+	breeze(scope, finish, (seconds) => {
+		for (let i = 0; i < count; i++) {
+			const t = (seconds * speed + i / count + phase) % 1
+			const size = (0.5 + finish.activity * 0.58) * Math.sin(Math.PI * t) * (0.68 + t)
+			pose.position.set(
+				t * t * 0.64 + 0.045 * Math.sin(10 * t),
+				t * (0.86 + finish.activity * 0.64),
+				-0.14 * t,
+			)
+			pose.scale.set(size * 1.25, size, size)
+			pose.rotation.z = t * 4 + i
+			pose.updateMatrix()
+			puffs.setMatrixAt(i, pose.matrix)
+		}
+		puffs.instanceMatrix.needsUpdate = true
 	})
-	return group({ position }, puffs)
+	return puffs
 }

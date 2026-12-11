@@ -1,0 +1,251 @@
+[data-scene-root] {
+	container-type: size;
+	--air-ink: #23253e;
+	--air-cream: #fff3d4;
+	--air-red: #de4935;
+	--air-gold: #ffbf46;
+}
+.air-deck {
+	position: absolute;
+	inset: 0;
+	pointer-events: none;
+	user-select: none;
+	color: var(--air-cream);
+	font-weight: 650;
+	display: grid;
+	place-items: center;
+}
+.air-deck button {
+	pointer-events: auto;
+	display: inline-flex;
+	align-items: center;
+	justify-content: center;
+	gap: 7px;
+	border: 2px solid var(--air-ink);
+	border-radius: 10px;
+	cursor: pointer;
+	font-size: 13px;
+	font-weight: 750;
+	padding: 7px 12px;
+	box-shadow:
+		0 3px 0 var(--air-ink),
+		inset 0 2px #ffffff57;
+}
+.air-primary {
+	background: var(--air-gold);
+	color: var(--air-ink);
+}
+/* The canvas handles taps so a pan can start on any landmark. Keyboard
+   focus outlines the same object without adding permanent map chrome. */
+.island-spot {
+	position: absolute;
+	left: 0;
+	top: 0;
+	pointer-events: none;
+	visibility: hidden;
+	background: transparent;
+	border-radius: 50%;
+}
+.island-spot:focus-visible {
+	outline: 2px solid var(--air-gold);
+	outline-offset: 3px;
+}
+.island-spot:focus-visible::after {
+	content: attr(aria-label);
+	position: absolute;
+	top: 100%;
+	left: 50%;
+	transform: translate(-50%, 8px);
+	white-space: nowrap;
+	background: var(--air-ink);
+	color: var(--air-cream);
+	font-size: 12px;
+	padding: 4px 8px;
+	border-radius: 5px;
+}
+.air-deck .air-primary {
+	font-size: 16px;
+	width: 100%;
+	padding: 11px;
+}
+.air-controls,
+.air-hud,
+.air-stop {
+	position: absolute;
+	display: flex;
+	align-items: center;
+	gap: 8px;
+}
+.air-controls {
+	top: 15px;
+	right: 15px;
+	z-index: 1;
+}
+.air-key {
+	color: var(--air-ink);
+	background: var(--air-cream);
+}
+.air-hud,
+.air-stop {
+	border: 2px solid var(--air-ink);
+	background: #22243ef5;
+	padding: 8px 14px;
+	border-radius: 12px;
+	box-shadow:
+		0 3px 0 #11132b85,
+		inset 0 1px #ffffff30;
+}
+.air-hud {
+	top: 14px;
+	left: 14px;
+	gap: 18px;
+}
+.air-stop {
+	bottom: 16px;
+	max-width: 80%;
+	font-size: 13px;
+}
+.air-stop span {
+	overflow: hidden;
+	white-space: nowrap;
+	text-overflow: ellipsis;
+}
+.air-stop svg,
+.air-hud .air-stat:last-child {
+	color: var(--air-gold);
+}
+.air-stat {
+	display: grid;
+	text-align: center;
+	font: bold 18px/1.2 var(--font-mono);
+	font-variant-numeric: tabular-nums;
+}
+.air-stat span:first-child {
+	font: 700 10px/1.4 var(--font-sans);
+	letter-spacing: 0.08em;
+	text-transform: uppercase;
+	opacity: 0.8;
+}
+.air-results {
+	display: flex;
+	justify-content: space-evenly;
+	gap: 10px;
+	margin-bottom: 18px;
+}
+.air-card {
+	position: relative;
+	top: min(6cqh, 46px);
+	width: min(334px, 92cqw);
+	padding: 28px 22px 18px;
+	border: 3px solid var(--air-ink);
+	border-radius: 18px;
+	background: var(--air-cream);
+	color: var(--air-ink);
+	text-align: center;
+	box-shadow:
+		inset 0 0 0 4px #fff9e9,
+		0 6px var(--air-ink),
+		0 18px 36px #10132b55;
+}
+.air-stripe {
+	height: 7px;
+	margin: -18px -10px 12px;
+	border-radius: 4px;
+	background: repeating-linear-gradient(
+		-55deg,
+		var(--air-red) 0 12px,
+		transparent 12px 21px,
+		#3686a1 21px 33px,
+		transparent 33px 42px
+	);
+}
+.air-card h2 {
+	font: italic 950 clamp(28px, 6cqw, 38px)/1 var(--font-display, var(--font-sans));
+	letter-spacing: -0.05em;
+	margin: 0 0 14px;
+}
+.air-card p {
+	margin: 0 auto 18px;
+	max-width: 29ch;
+	font-size: 14px;
+	line-height: 1.45;
+	font-weight: 550;
+}
+.air-help {
+	font-size: 12px;
+	margin-top: 14px;
+}
+@media (hover: hover) and (pointer: fine) {
+	.air-deck button:hover {
+		filter: brightness(1.07);
+	}
+}
+@media (prefers-reduced-motion: no-preference) {
+	.air-deck button {
+		transition: transform 130ms ease-out;
+	}
+	.air-deck button:active {
+		transform: translateY(2px);
+	}
+}
+@container (width < 440px) {
+	.air-hud {
+		gap: 9px;
+		left: 6px;
+		padding: 7px 9px;
+	}
+	.air-stat {
+		font-size: 15px;
+	}
+	.air-controls {
+		right: 6px;
+		gap: 4px;
+	}
+	.air-deck .air-key {
+		padding: 7px;
+	}
+}
+@container (height < 440px) {
+	.air-card {
+		padding: 24px 16px 10px;
+	}
+	.air-card h2 {
+		font-size: 26px;
+		margin-bottom: 8px;
+	}
+	.air-card p {
+		font-size: 12px;
+		margin-bottom: 10px;
+	}
+	.air-help {
+		margin-top: 8px;
+	}
+}
+.air-next,
+.air-points {
+	position: absolute;
+	top: 0;
+	left: 0;
+}
+.air-next::after {
+	content: "";
+	position: absolute;
+	bottom: 34px;
+	left: -9px;
+	border: solid transparent;
+	border-width: 11px 9px 0;
+	border-top-color: var(--air-gold);
+	filter: drop-shadow(0 2px 0 var(--air-ink));
+}
+.air-points:not(:empty) {
+	background: var(--air-ink);
+	color: var(--air-gold);
+	padding: 3px 8px;
+	border-radius: 7px;
+	white-space: nowrap;
+	font-weight: 800;
+	font-size: 14px;
+}
+[data-scene-root] [data-labels="hidden"] [data-scene-label] {
+	visibility: hidden !important;
+}

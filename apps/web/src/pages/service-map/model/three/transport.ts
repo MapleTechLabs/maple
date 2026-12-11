@@ -1,29 +1,11 @@
-import { errorRateLevel } from "@maple/ui/lib/error-rate"
+import { beltDeck, transferTable, type TransportProps } from "./belt-deck"
 import { beltInk, dim, fade, type InkPalette } from "./appearance"
-import { beltGeometry, type FactoryLink } from "./factory-routing"
+import type { BeltStyle, FactoryLink } from "./factory-routing"
 import * as THREE from "three"
-import {
-	type Child,
-	group,
-	inkBox,
-	inkLines,
-	inkSolid,
-	mesh,
-	type Running,
-	type Scope,
-	shadeFaces,
-} from "./kit"
+import { type Child, group, inkBox, inkLines, inkSolid, type Scope, shadeFaces } from "./kit"
 import { factoryMotion } from "./motion"
 import { Array as Arr } from "effect"
 import { codeUnitAt } from "@maple/strings"
-
-interface TransportProps {
-	readonly link: FactoryLink
-	readonly running: Running
-	readonly active: boolean
-	readonly dimmed: boolean
-	readonly palette: InkPalette
-}
 
 /** A canvas texture built once per scope under `key`. */
 function cachedTexture(scope: Scope, key: string, build: () => THREE.Texture) {
@@ -46,74 +28,39 @@ function paintTexture(width: number, height: number, draw: (context: CanvasRende
 }
 
 /** A slatted wooden crate face with an ink border, shared by every crate. */
-function parcelTexture(scope: Scope, palette: InkPalette) {
-	return cachedTexture(scope, `parcel:${palette.kraft}:${palette.ink}`, () => {
+function parcelTexture(scope: Scope, palette: InkPalette, mail: boolean) {
+	return cachedTexture(scope, `parcel:${mail}:${palette.kraft}:${palette.ink}`, () => {
 		const texture = paintTexture(64, 64, (context) => {
-			context.fillStyle = palette.kraft
+			context.fillStyle = mail ? palette.birch : palette.kraft
 			context.fillRect(0, 0, 64, 64)
-			context.strokeStyle = palette.ink
-			context.lineWidth = 2.5
-			for (const y of [21, 43]) {
-				context.beginPath()
-				context.moveTo(0, y)
-				context.lineTo(64, y)
-				context.stroke()
+			const timber = fade(palette.kraft, palette.trunk, 0.42)
+			context.fillStyle = mail ? palette.tape : timber
+			context.fillRect(0, 21, 64, 22)
+			context.fillStyle = palette.ink
+			for (const y of [20, 42]) context.fillRect(0, y, 64, 2)
+			for (const x of [5, 51]) {
+				context.fillStyle = mail ? (palette.gifts[0] ?? palette.trunk) : palette.trunk
+				context.fillRect(x, 0, 8, 64)
+				context.fillStyle = palette.kraft
+				context.fillRect(x + 1, 0, 2, 64)
+				context.fillStyle = palette.tape
+				for (const y of [7, 53]) context.fillRect(x + 3, y, 3, 3)
 			}
+			// Paper waybill and red seal on every crate.
+			context.fillStyle = palette.tape
+			context.fillRect(18, 16, 28, 21)
+			context.fillStyle = palette.trunk
+			context.fillRect(21, 20, 19, 3)
+			context.fillRect(21, 26, 10, 3)
+			context.fillStyle = palette.gifts[0] ?? palette.soil
+			context.fillRect(34, 26, 9, 9)
 			context.strokeStyle = palette.ink
-			context.lineWidth = 5
-			context.strokeRect(2.5, 2.5, 59, 59)
+			context.lineWidth = 4
+			context.strokeRect(2, 2, 60, 60)
 		})
 		texture.anisotropy = 4
 		return texture
 	})
-}
-
-/** Belts are timber boardwalks: plank seams across the deck, stringers along it and
- * posts every so often. Flumes also get a raised side wall. One line draw; each
- * vertex carries a weight (1 timber, 0 plank seam) that becomes its colour. */
-function boardwalkLines(curve: THREE.Curve<THREE.Vector3>, width: number, flume: boolean, broken: boolean) {
-	const points: number[] = [],
-		weights: number[] = []
-	const length = curve.getLength()
-	const at = (raw: number, offset: number, lift = 0) => {
-		// Crack strokes reach past a seam; three throws on samples outside [0, 1].
-		const t = THREE.MathUtils.clamp(raw, 0, 1)
-		const point = curve.getPointAt(t)
-		const tangent = curve.getTangentAt(t)
-		const side = new THREE.Vector3(tangent.z, 0, -tangent.x).normalize()
-		return point.setY(point.y + 0.004 + lift).addScaledVector(side, offset)
-	}
-	const stroke = (a: THREE.Vector3, b: THREE.Vector3, weight: number) => {
-		points.push(...a.toArray(), ...b.toArray())
-		weights.push(weight, weight)
-	}
-	const wall = 0.075
-	const half = width / 2
-	const rails = flume ? [-half, half] : [-half, -half + 0.05, half - 0.05, half]
-	const samples = Math.max(24, Math.ceil(length / 0.12))
-	for (const offset of rails)
-		for (let i = 0; i < samples; i++) {
-			stroke(at(i / samples, offset), at((i + 1) / samples, offset), 1)
-			if (flume && Math.abs(offset) === half)
-				stroke(at(i / samples, offset, wall), at((i + 1) / samples, offset, wall), 1)
-		}
-	const planks = Math.floor(length / 0.12)
-	// A failing belt shows split planks: every eighth seam becomes a rail-tinted crack.
-	for (let i = 1; i < planks; i++) {
-		if (!broken || i % 8 !== 4) {
-			stroke(at(i / planks, -half), at(i / planks, half), 0)
-			continue
-		}
-		const step = 0.35 / length
-		const crack = [at(i / planks - step, -half), at(i / planks + step, -half / 3)]
-		crack.push(at(i / planks - step, half / 3), at(i / planks + step, half))
-		Arr.forEach(crack.slice(1), (point, k) => stroke(crack[k] ?? point, point, 1))
-	}
-	const posts = Math.max(2, Math.round(length / 0.9))
-	for (let i = 0; i <= posts; i++)
-		for (const offset of [-half, half])
-			stroke(at(i / posts, offset), at(i / posts, offset, flume ? wall : 0.05), 1)
-	return { points, weights }
 }
 
 function parcelGeometry(size: readonly [number, number, number], phases: Float32Array) {
@@ -200,12 +147,7 @@ function logGeometry(size: number, lift: number, phases: Float32Array) {
  * working line rather than a few boxes. */
 export function cargoCount(length: number, callsPerSecond: number) {
 	const busy = THREE.MathUtils.clamp(Math.log10(callsPerSecond + 1) / 3, 0, 1)
-	return Math.round(THREE.MathUtils.clamp(length * (0.55 + busy * 0.9), 3, 44))
-}
-
-/** Which cargo rides in each slot: crates, with logs and sap buckets mixed in. */
-function cargoKind(index: number) {
-	return index % 5 === 1 || index % 5 === 3 ? "log" : index % 5 === 4 ? "bucket" : "crate"
+	return Math.round(THREE.MathUtils.clamp(length * (0.31 + busy * 0.54), 1, 38))
 }
 
 function instanced(
@@ -218,61 +160,74 @@ function instanced(
 	return cargo
 }
 
+/** Allocate a single sequence of slots across the incoming cargo types.
+ * Give spare slots to the stream furthest behind its share of the flow. */
+export function cargoSlots(cargo: TransportProps["cargo"], phases: Float32Array) {
+	const streams = Arr.map(cargo, ([style, rate]) => ({ style, rate, credit: 0, slots: [] as number[] }))
+	const total = Arr.reduce(streams, 0, (n, stream) => n + stream.rate)
+	for (const phase of phases) {
+		let next = streams[0]
+		if (!next) break
+		for (const stream of streams) {
+			stream.credit += stream.rate
+			if (stream.credit > next.credit) next = stream
+		}
+		next.slots.push(phase)
+		next.credit -= total
+	}
+	return Arr.filter(streams, (stream) => stream.slots.length > 0)
+}
+
 function parcels(
 	scope: Scope,
-	{
-		link,
-		running,
-		size,
-		palette,
-	}: { link: FactoryLink; running: Running; size: number; palette: InkPalette },
-): THREE.Group {
-	const count = cargoCount(link.curve.getLength(), link.edge.callsPerSecond)
-	// Busy belts run faster as well as fuller; latency still slows the trip.
-	const busy = THREE.MathUtils.clamp(Math.log10(link.edge.callsPerSecond + 1) / 3, 0, 1)
-	const period = Math.max(2, link.curve.getLength() / (1.1 + busy * 1.1)) + link.edge.avgLatencyMs / 400
-	const motion = factoryMotion(scope, link, running, count, period, size / 2, true)
-	// Each slot on the shared timetable carries one kind of cargo.
-	const all = [...motion.phases]
-	const of = (kind: ReturnType<typeof cargoKind>) =>
-		Float32Array.from(Arr.filter(all, (_, i) => cargoKind(i) === kind))
-	const crates = of("crate"),
-		logs = of("log"),
-		buckets = of("bucket")
-	const box = parcelGeometry([size, size, size], crates)
-	const bucket = bucketGeometry(size, buckets)
-	const log = logGeometry(size, size / 2, logs)
-	const [bark, grain] = logTextures(scope, palette)
-	const { onBeforeCompile, customProgramCacheKey } = motion.material
-	// Staves, a sap surface (toned down so it never reads as a health signal), and the base; all ride the shared motion shader.
-	const bucketPaint = Arr.map(
-		[
-			{ map: bucketTexture(scope, palette) },
-			{ color: new THREE.Color(fade(palette.glow, palette.kraft, 0.45)) },
-			{ color: new THREE.Color(palette.stone) },
-		],
-		(paint) =>
-			Object.assign(new THREE.MeshBasicMaterial({ ...paint, vertexColors: true }), {
-				onBeforeCompile,
-				customProgramCacheKey,
-			}),
+	{ link, span, palette, cargo }: TransportProps,
+	size: number,
+	distance: THREE.IUniform<number>,
+	seed: number,
+) {
+	const length = link.curve.getLength()
+	const capacity = Math.max(1, Math.floor(length / (size * 1.95)))
+	const count = Math.min(capacity, cargoCount(length, link.edge.callsPerSecond))
+	const motion = factoryMotion(scope, link, count, distance, size / 2, span, seed)
+	return Arr.map(cargoSlots(cargo, motion.phases), ({ style, slots }) =>
+		cargoMesh(scope, palette, style, size, new Float32Array(slots), motion.material),
 	)
-	// Cylinder groups: 0 is the bark side, 1 and 2 the cut ends.
-	const logPaint = Arr.map([{ map: bark }, { map: grain }, { map: grain }], (paint) =>
-		Object.assign(new THREE.MeshBasicMaterial({ ...paint, vertexColors: true }), {
-			onBeforeCompile,
-			customProgramCacheKey,
-		}),
-	)
-	const crate = Object.assign(
-		new THREE.MeshBasicMaterial({ map: parcelTexture(scope, palette), vertexColors: true }),
-		{ onBeforeCompile, customProgramCacheKey },
-	)
-	return group({}, [
-		instanced(box, crate, crates.length),
-		buckets.length > 0 && instanced(bucket, bucketPaint, buckets.length),
-		logs.length > 0 && instanced(log, logPaint, logs.length),
-	])
+}
+
+function cargoMesh(
+	scope: Scope,
+	palette: InkPalette,
+	style: BeltStyle,
+	size: number,
+	phases: Float32Array,
+	material: ReturnType<typeof factoryMotion>["material"],
+) {
+	const count = phases.length
+	const paint = (params: THREE.MeshBasicMaterialParameters) =>
+		Object.assign(new THREE.MeshBasicMaterial({ ...params, vertexColors: true }), material)
+	if (style === "freight") {
+		const [bark, grain] = logTextures(scope, palette)
+		return instanced(
+			logGeometry(size, size / 2, phases),
+			[paint({ map: bark }), paint({ map: grain }), paint({ map: grain })],
+			count,
+		)
+	}
+	if (style === "sap") {
+		return instanced(
+			bucketGeometry(size, phases),
+			[
+				paint({ map: bucketTexture(scope, palette) }),
+				paint({ color: fade(palette.glow, palette.kraft, 0.45) }),
+				paint({ color: palette.stone }),
+			],
+			count,
+		)
+	}
+	const mail = style === "post"
+	const box = parcelGeometry([size, mail ? size * 0.54 : size, size], phases)
+	if (mail) box.translate(0, -size * 0.23, 0)
+	return instanced(box, paint({ map: parcelTexture(scope, palette, mail) }), count)
 }
 
 /** A level, straight 1.2 unit stretch of belt, if the route has one. */
@@ -298,11 +253,11 @@ function coveredSpan(
 	}: { curve: THREE.Curve<THREE.Vector3>; width: number; ink: string; roof: string },
 ): Child {
 	const stretch = straightStretch(curve)
+	if (!stretch) return null
 	const r = (width + 0.24) / Math.sqrt(3)
 	const prism = new THREE.CylinderGeometry(r, r, 1.2, 3, 1, false, Math.PI / 2)
 		.rotateZ(Math.PI / 2)
 		.scale(1, 0.6, 1)
-	if (!stretch) return null
 	const { point, tangent } = stretch
 	const eave = 0.55
 	const base = -0.3 * r,
@@ -347,9 +302,16 @@ function lanternPost(
 		recede: (color: string) => string
 	},
 ): Child {
-	const elbows = Arr.filter(link.curve.curves, (curve) => curve instanceof THREE.QuadraticBezierCurve3)
+	const elbows = Arr.filter(
+		link.curve.curves,
+		(curve) =>
+			curve instanceof THREE.QuadraticBezierCurve3 &&
+			Math.abs(curve.v0.y - curve.v2.y) < 0.001 &&
+			Math.abs(curve.v0.x - curve.v2.x) > 0.06 &&
+			Math.abs(curve.v0.z - curve.v2.z) > 0.06,
+	)
 	const elbow = elbows[seed % Math.max(1, elbows.length)]
-	if (elbow === undefined) return null
+	if (!(elbow instanceof THREE.QuadraticBezierCurve3)) return null
 	const inside = elbow.v0.clone().add(elbow.v2).multiplyScalar(0.5)
 	const out = elbow.v1.clone().sub(inside).setY(0).normalize()
 	const foot = elbow.v1.clone().addScaledVector(out, width / 2 + 0.14)
@@ -387,61 +349,23 @@ export function linkSeed(id: string) {
 	return seed
 }
 
-/** Plank seams sit halfway between ink and deck so the timber reads first. */
-function paintBoardwalk(
-	geometry: THREE.BufferGeometry,
-	weights: ReadonlyArray<number>,
-	rail: string,
-	deck: string,
-) {
-	const colors = geometry.getAttribute("color")
-	const railTone = new THREE.Color(rail)
-	const seam = railTone.clone().lerp(new THREE.Color(deck), 0.55)
-	Arr.forEach(weights, (weight, i) => {
-		const tone = weight === 1 ? railTone : seam
-		colors.setXYZ(i, tone.r, tone.g, tone.b)
-	})
-	colors.needsUpdate = true
-}
-
-export function factoryTransport(
-	scope: Scope,
-	{ link, running, active, dimmed, palette }: TransportProps,
-): THREE.Group {
+export function factoryTransport(scope: Scope, props: TransportProps): THREE.Group {
+	const { link, palette, dimmed, stations } = props
 	const width = beltWidth(link)
-	// Rare seeded dressing keeps long boardwalks from repeating.
+	const size = link.kind === "conveyor" ? 0.394 : Math.max(0.22, width * 0.59)
 	const seed = linkSeed(link.id)
-	const deck = beltGeometry(link.curve, width)
-	const broken = errorRateLevel(link.edge.errorRate) !== "neutral"
-	const lines = new THREE.BufferGeometry()
-	const { points, weights } = boardwalkLines(link.curve, width, link.kind === "pipe", broken)
-	lines.setAttribute("position", new THREE.Float32BufferAttribute(points, 3))
-	lines.setAttribute("color", new THREE.Float32BufferAttribute(weights.length * 3, 3))
 	const ink = beltInk(link.edge.errorRate, palette)
 	const recede = (color: string) => (dimmed ? dim(color, palette.paper, 0.82) : color)
-	// A selected service's boardwalks light up in warm timber with amber rails;
-	// error tints still win over the amber.
-	const deckColor = recede(active ? palette.kraft : palette.belt)
-	const railColor = active && ink === palette.ink ? palette.selected : ink
-	const deckMesh = mesh(
-		deck,
-		new THREE.MeshBasicMaterial({
-			color: deckColor,
-			side: THREE.DoubleSide,
-			polygonOffset: true,
-			polygonOffsetFactor: 1,
-			polygonOffsetUnits: 1,
-		}),
-	)
-	const boardwalk = new THREE.LineSegments(
-		lines,
-		// A white base multiplies to the vertex colours unchanged.
-		new THREE.LineBasicMaterial({ color: 0xffffff, vertexColors: true }),
-	)
-	paintBoardwalk(lines, weights, recede(railColor), deckColor)
+	const busy = THREE.MathUtils.clamp(Math.log10(link.edge.callsPerSecond + 1) / 3, 0, 1)
+	const speed = (0.8 + busy * 0.86) / (1 + link.edge.avgLatencyMs / 1300)
+	// One odometer drives both the slats and every piece of cargo on this run.
+	const distance = { value: 0 }
+	scope.frames.push((delta) => {
+		if (props.running()) distance.value += Math.min(0.05, delta) * speed
+	})
 	return group({}, [
-		deckMesh,
-		boardwalk,
+		beltDeck(props, width, distance),
+		Arr.map(stations, (end) => transferTable(scope, props, end)),
 		seed % 6 === 0 &&
 			link.curve.getLength() > 7 &&
 			coveredSpan(scope, {
@@ -451,13 +375,6 @@ export function factoryTransport(
 				roof: recede(palette.gifts[0] ?? palette.trunk),
 			}),
 		seed % 5 === 2 && lanternPost(scope, { link, width, seed, palette, recede }),
-		link.edge.callsPerSecond > 0 &&
-			!dimmed &&
-			parcels(scope, {
-				link,
-				running,
-				size: link.kind === "conveyor" ? 0.42 : Math.max(0.22, width * 0.62),
-				palette,
-			}),
+		link.edge.callsPerSecond > 0 && !dimmed && parcels(scope, props, size, distance, seed),
 	])
 }
