@@ -1,5 +1,6 @@
 // SAFETY-FILE: JSON rows here come from fixed internal formats and are validated before domain use.
 import { createHash } from "node:crypto"
+import { quoteClickHouseString } from "@maple/domain/clickhouse"
 import { Effect, Option, Schema, Array as Arr, Record as Rec, String as Str, Struct } from "effect"
 import { decodeJsonEachRow, decodeJsonObjectRows } from "../chdb-rows"
 import { LEGACY_LOCAL_SCHEMA } from "../schema-identity"
@@ -302,7 +303,7 @@ const columnList = (columns: ReadonlyArray<LocalSchemaColumn>) =>
 		(names) => Arr.join(names, ", "),
 	)
 
-const sqlString = (value: string): string => `'${Str.replace(/'/g, "''")(value)}'`
+const sqlString = quoteClickHouseString
 const timestampLiteral = (value: string): string => `parseDateTime64BestEffort(${sqlString(value)}, 9, 'UTC')`
 
 /** Nanoseconds-since-epoch for a raw time column, exact for both DateTime and
