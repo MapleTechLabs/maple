@@ -74,9 +74,27 @@ export interface SearchTracesOutput {
 	readonly coveredFrom?: string
 }
 
+/** The span events one span recorded, summarised for the trace tree. */
+export interface SpanEventsSummary {
+	/** Every event the span stores. */
+	readonly count: number
+	/** The first few event names, in stored order; `count` can be larger. */
+	readonly names: ReadonlyArray<string>
+	readonly exceptionCount: number
+	/** `exception.type` and `exception.message` of the first exception event, clipped. */
+	readonly exception?: { readonly type: string; readonly message: string }
+}
+
 export interface SpanNode {
 	readonly spanId: SpanId
+	/** The stored parent id. With `orphan`, it names a span that was not read. */
 	readonly parentSpanId: string
+	/** True when the span names a parent that is not among the spans read: it is listed as a root. */
+	readonly orphan?: boolean
+	/** Present when the span recorded events and the signals read succeeded. */
+	readonly events?: SpanEventsSummary
+	/** Population spans this stored row stands for, when it was sampled (above 1). */
+	readonly sampleRate?: number
 	readonly spanName: string
 	/** The stored SpanName when `spanName` is a display rewrite of it. */
 	readonly rawSpanName?: string
@@ -111,6 +129,11 @@ export interface InspectTraceOutput {
 	readonly totalSpanCount?: number
 	readonly rootDurationMs: number
 	readonly spans: ReadonlyArray<SpanNode>
+	/**
+	 * False when the read of span events and sample rates failed: no span carries `events` or
+	 * `sampleRate` then, and their absence means unknown. Absent on reads that have no such step.
+	 */
+	readonly signalsRead?: boolean
 	/**
 	 * The window the final read covered; `widened` when the hinted read found nothing or the
 	 * trace ran past the hint's window.

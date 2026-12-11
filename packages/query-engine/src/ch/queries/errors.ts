@@ -629,6 +629,65 @@ export function spanEventsByTraceQuery(opts: { traceId: string; limit?: number }
 	)
 }
 
+/** Event names kept per span by {@link traceSpanSignalsQuery}; `eventCount` still counts all. */
+export const TRACE_SIGNALS_EVENT_NAMES = 8
+/** Characters kept of an exception event's type and message. */
+export const TRACE_SIGNALS_EXCEPTION_CHARS = 300
+
+export interface TraceSpanSignalsOutput {
+	readonly spanId: string
+	/** The span's own start; only orders the rows like `spanHierarchyQuery`. */
+	readonly spanStart: string
+	/** How many population spans the stored row stands for; 1 when unsampled. */
+	readonly sampleRate: number
+	readonly eventCount: number
+	/** JSON array of the first {@link TRACE_SIGNALS_EVENT_NAMES} event names, in stored order. */
+	readonly eventNames: string
+	readonly exceptionCount: number
+	/** `exception.type` and `exception.message` of the first exception event, clipped; empty when none. */
+	readonly exceptionType: string
+	readonly exceptionMessage: string
+}
+
+const firstExceptionAttribute = (key: string) =>
+	CH.rawExpr<string>(
+		`substring(arrayFirst((a, n) -> n = 'exception', EventsAttributes, EventsName)['${key}'], 1, ${TRACE_SIGNALS_EXCEPTION_CHARS})`,
+		T.string,
+	)
+
+/**
+ * What the trimmed `spanHierarchyQuery` leaves out and an agent needs per span: how many
+ * events it recorded, its first exception, and its sampling weight. One row per span that
+ * has events or was sampled, seeked, ordered and capped like the hierarchy.
+ */
+export function traceSpanSignalsQuery(opts: Pick<SpanHierarchyOpts, "traceId" | "narrowByTime">) {
+	return from(Datasources.traces)
+		.select(($) => ({
+			spanId: $.SpanId,
+			spanStart: CH.toString_($.Timestamp),
+			sampleRate: $.SampleRate,
+			eventCount: CH.rawExpr<number>("toUInt32(length(EventsName))", T.uint32),
+			eventNames: CH.rawExpr<string>(
+				`toJSONString(arraySlice(EventsName, 1, ${TRACE_SIGNALS_EVENT_NAMES}))`,
+				T.string,
+			),
+			exceptionCount: CH.rawExpr<number>("toUInt32(countEqual(EventsName, 'exception'))", T.uint32),
+			exceptionType: firstExceptionAttribute("exception.type"),
+			exceptionMessage: firstExceptionAttribute("exception.message"),
+		}))
+		.where(($) => [
+			$.TraceId.eq(opts.traceId),
+			$.OrgId.eq(orgIdParam),
+			inTraces((id) => id.eq(opts.traceId), opts.narrowByTime ? paramTraceWindow() : undefined),
+			CH.whenTrue(!!opts.narrowByTime, () => $.Timestamp.gte(param.dateTime("startTime"))),
+			CH.whenTrue(!!opts.narrowByTime, () => $.Timestamp.lte(param.dateTime("endTime"))),
+			CH.or(notEmpty($.EventsName), $.SampleRate.gt(1)),
+		])
+		.orderBy(["spanStart", "asc"])
+		.limit(SPAN_HIERARCHY_MAX_SPANS + 1)
+		.format("JSON")
+}
+
 export interface TraceTimeProbeOutput {
 	readonly traceId: string
 	/** The trace's first span start. */

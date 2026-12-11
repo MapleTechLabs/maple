@@ -29,6 +29,9 @@ function span(
 		statusMessage: opts.statusMessage ?? "",
 		attributes: opts.attributes ?? {},
 		resourceAttributes: opts.resourceAttributes ?? {},
+		...(opts.orphan === undefined ? undefined : { orphan: opts.orphan }),
+		...(opts.events === undefined ? undefined : { events: opts.events }),
+		...(opts.sampleRate === undefined ? undefined : { sampleRate: opts.sampleRate }),
 		children: opts.children ?? [],
 	}
 }
@@ -170,5 +173,160 @@ describe("renderTraceOverview errorsOnly", () => {
 		expect(text).toContain("error spans and their ancestors only")
 		expect(text).toContain("bad")
 		expect(text).not.toContain("ok —")
+	})
+
+	describe("the span cap", () => {
+		const spans = [span("root", { children: [span("child")] })]
+
+		it("states spans read and spans stored, and keeps the cap out of the title's span count", () => {
+			const { text, overview } = render({
+				...base,
+				spanCount: 5000,
+				spans,
+				budget: 100,
+				capped: true,
+				storedSpanCount: 81234,
+			})
+			expect(overview.spanCap).toEqual({ readSpanCount: 5000, maxSpans: 5000, storedSpanCount: 81234 })
+			expect(text).toContain("5000 of 81234 spans read")
+			expect(text).toContain(
+				"Note: This trace stores 81234 spans, more than the 5000 one read carries: its earliest 5000 were read.",
+			)
+			expect(text).toContain("cover only the spans read, not the whole trace")
+			expect(text).not.toContain("5000 spans,")
+		})
+
+		it("says the total is unknown when the count did not finish", () => {
+			const { text, overview } = render({ ...base, spanCount: 5000, spans, budget: 100, capped: true })
+			expect(overview.spanCap).toEqual({ readSpanCount: 5000, maxSpans: 5000 })
+			expect(text).toContain("5000 spans read, more stored")
+			expect(text).toContain(
+				"This trace stores more spans than the 5000 one read carries, and the total could not be counted in time: its earliest 5000 were read.",
+			)
+		})
+
+		it("says the spans around the hint were kept when the read holds fewer than the cap", () => {
+			const { text } = render({
+				...base,
+				spanCount: 300,
+				spans,
+				budget: 100,
+				capped: true,
+				storedSpanCount: 9000,
+			})
+			expect(text).toContain("300 of 9000 spans read")
+			expect(text).toContain("the 300 spans within an hour of `timestamp` were read, not its earliest")
+		})
+
+		it("adds nothing for a trace that fits one read", () => {
+			const { text, overview } = render({ ...base, spanCount: 2, spans, budget: 100, capped: false })
+			expect(overview).not.toHaveProperty("spanCap")
+			expect(text).toContain("2 spans, ")
+			expect(text).not.toContain("Note:")
+		})
+	})
+
+	describe("sampling", () => {
+		it("states one rate for a trace sampled as a whole", () => {
+			const spans = [span("root", { sampleRate: 10, children: [span("child", { sampleRate: 10 })] })]
+			const { text, overview } = render({ ...base, spanCount: 2, spans, budget: 100 })
+			expect(overview.sampling).toEqual({ sampledSpanCount: 2, minSampleRate: 10, maxSampleRate: 10 })
+			expect(text).toContain(
+				"Note: Sampled 1 in 10: this trace was kept by sampling and stands for about 10 like it.",
+			)
+			expect(text).toContain("Span counts here are stored spans, not weighted estimates.")
+			// One rate for all: no per-span mark.
+			expect(text).not.toContain("sampled 1 in")
+		})
+
+		it("marks each sampled span when the weights differ", () => {
+			const spans = [span("root", { children: [span("kept", { sampleRate: 4.0000001 })] })]
+			const { text } = render({ ...base, spanCount: 2, spans, budget: 100 })
+			expect(text).toContain(
+				"Note: Sampled: 1 span of those read carries a sampling weight, from 1 in 4 to 1 in 4",
+			)
+			expect(text).toContain("sampled 1 in 4")
+		})
+	})
+
+	describe("span events", () => {
+		const events = {
+			count: 12,
+			names: ["retry", "retry", "exception", "cache.miss", "a", "b", "c", "d"],
+			exceptionCount: 2,
+			exception: { type: "TimeoutError", message: "upstream\ntimed out" },
+		}
+
+		it("shows the count, the first names and the first exception under the span", () => {
+			const spans = [span("root", { children: [span("thrower", { events })] })]
+			const { text, overview } = render({ ...base, spanCount: 2, spans, budget: 100 })
+			expect(overview.events).toEqual({ spanCount: 1, eventCount: 12, exceptionCount: 2 })
+			expect(text).toContain('events: 12 ["retry", "exception", "cache.miss", "a", …]')
+			// Telemetry text stays on one quoted line.
+			expect(text).toContain('exception (first of 2): "TimeoutError": "upstream timed out"')
+			expect(text).toContain("Span events: 1 span of those read recorded 12 events (2 exceptions)")
+			expect(text).toContain('inspect_span trace_id="trace-abc" span_id="thrower"')
+		})
+
+		it("counts the events of spans the overview collapsed", () => {
+			const children = Array.from({ length: 30 }, (_, i) =>
+				span(`quiet-${i}`, { events: { count: 1, names: ["tick"], exceptionCount: 0 } }),
+			)
+			const { overview } = render({
+				...base,
+				spanCount: 31,
+				spans: [span("root", { children })],
+				budget: 5,
+			})
+			expect(overview.truncated).toBe(true)
+			expect(overview.events).toEqual({ spanCount: 30, eventCount: 30, exceptionCount: 0 })
+		})
+
+		it("says the marks are unknown when the read failed", () => {
+			const { text } = render({
+				...base,
+				spanCount: 1,
+				spans: [span("root")],
+				budget: 100,
+				signalsRead: false,
+			})
+			expect(text).toContain("Note: Span events and sampling could not be read for this trace")
+		})
+	})
+
+	describe("a missing root", () => {
+		it("marks the orphans and says the trace has no root", () => {
+			const spans = [
+				span("left", { orphan: true, parentSpanId: "gone", children: [span("leaf")] }),
+				span("right", { orphan: true, parentSpanId: "gone" }),
+			]
+			const { text, overview } = render({ ...base, spanCount: 3, spans, budget: 100 })
+			expect(overview).toMatchObject({ rootMissing: true, orphanSpanCount: 2 })
+			expect(text).toContain("(1 services, 3 spans, root span missing)")
+			expect(text).toContain(
+				"Note: The root span is missing: no span read is a trace root. The 2 top-level spans shown are orphans",
+			)
+			expect(text).toContain("every attribute of the first top-level span")
+			expect(
+				Arr.filter(Str.split("\n")(text), (line) => Str.includes("orphan: parent span=")(line)),
+			).toHaveLength(2)
+		})
+
+		it("keeps the root's duration when only a subtree lost its parent", () => {
+			const spans = [span("root"), span("stray", { orphan: true, parentSpanId: "gone" })]
+			const { text, overview } = render({ ...base, spanCount: 2, spans, budget: 100 })
+			expect(overview).not.toHaveProperty("rootMissing")
+			expect(overview.orphanSpanCount).toBe(1)
+			expect(text).toContain(
+				"Note: 1 span names a parent that was not found among the spans read. It is shown as an extra root and marked `orphan`.",
+			)
+			expect(text).not.toContain("root span missing")
+		})
+
+		it("says the parent may be past the cap on a capped trace", () => {
+			const spans = [span("stray", { orphan: true, parentSpanId: "gone" })]
+			const { text } = render({ ...base, spanCount: 5000, spans, budget: 100, capped: true })
+			expect(text).toContain("The parent may be among the spans that were not read.")
+		})
 	})
 })

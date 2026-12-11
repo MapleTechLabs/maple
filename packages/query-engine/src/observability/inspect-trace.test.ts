@@ -685,4 +685,114 @@ describe("inspectTrace", () => {
 			)
 		}),
 	)
+
+	/** Reads `rows` as the hierarchy and `signals` as the per-span signals of one explicit window. */
+	const signalExecutor = (
+		rows: ReadonlyArray<Record<string, unknown>>,
+		signals: ReadonlyArray<Record<string, unknown>> | "fail",
+	): WarehouseExecutorApi => ({
+		orgId: OrgId.make("org_test"),
+		compiledQuery: (compiled) =>
+			signals === "fail"
+				? Effect.fail(
+						new WarehouseQuotaExceededError({
+							message: "the signals read ran past its time limit",
+							pipeName: "traceSpanSignals",
+							setting: "max_execution_time",
+						}),
+					)
+				: compiledQueryOf(compiled).decodeRows(signals).pipe(Effect.orDie),
+		compiledQueryFirst: (compiled) => compiledQueryOf(compiled).decodeFirstRow([]).pipe(Effect.orDie),
+		query: (pipe) =>
+			Effect.succeed({ data: (pipe === "span_hierarchy" ? rows : []) as ReadonlyArray<never> }),
+	})
+	const WINDOW = { timeRange: { startTime: "2026-04-09 11:00:00", endTime: "2026-04-09 13:00:00" } }
+	const CHILD_ID = "c0ffee0000000001"
+	const signalRow = {
+		spanId: spanRow.spanId,
+		spanStart: "2026-03-20 08:00:00.000000000",
+		sampleRate: 1,
+		eventCount: 0,
+		eventNames: "[]",
+		exceptionCount: 0,
+		exceptionType: "",
+		exceptionMessage: "",
+	}
+
+	it.effect("marks the spans that recorded events, with the first exception summarised", () =>
+		Effect.gen(function* () {
+			const result = yield* run(
+				signalExecutor(
+					[spanRow, { ...spanRow, spanId: CHILD_ID, parentSpanId: spanRow.spanId }],
+					[
+						{
+							...signalRow,
+							spanId: CHILD_ID,
+							eventCount: 3,
+							eventNames: JSON.stringify(["retry", "exception", "retry"]),
+							exceptionCount: 1,
+							exceptionType: "TimeoutError",
+							exceptionMessage: "upstream timed out",
+						},
+					],
+				),
+				WINDOW,
+			)
+			assert.strictEqual(result.signalsRead, true)
+			assert.isUndefined(result.spans[0]?.events)
+			assert.isUndefined(result.spans[0]?.sampleRate)
+			assert.deepStrictEqual(result.spans[0]?.children[0]?.events, {
+				count: 3,
+				names: ["retry", "exception", "retry"],
+				exceptionCount: 1,
+				exception: { type: "TimeoutError", message: "upstream timed out" },
+			})
+		}),
+	)
+
+	it.effect("carries a sampled span's weight and leaves an unsampled one bare", () =>
+		Effect.gen(function* () {
+			const result = yield* run(signalExecutor([spanRow], [{ ...signalRow, sampleRate: 10 }]), WINDOW)
+			assert.strictEqual(result.spans[0]?.sampleRate, 10)
+			// Sampled, no events: the row exists for its weight only.
+			assert.isUndefined(result.spans[0]?.events)
+		}),
+	)
+
+	it.effect("keeps the tree when the signals read fails, and says the marks are unknown", () =>
+		Effect.gen(function* () {
+			const result = yield* run(signalExecutor([spanRow], "fail"), WINDOW)
+			assert.strictEqual(result.spanCount, 1)
+			assert.strictEqual(result.signalsRead, false)
+			assert.isUndefined(result.spans[0]?.events)
+		}),
+	)
+
+	it.effect("marks a span whose parent was not stored as an orphan root", () =>
+		Effect.gen(function* () {
+			const MISSING_PARENT = "feedfacefeedface"
+			const result = yield* run(
+				signalExecutor(
+					[
+						{ ...spanRow, spanId: CHILD_ID, parentSpanId: MISSING_PARENT },
+						{ ...spanRow, spanId: "c0ffee0000000002", parentSpanId: CHILD_ID },
+					],
+					[],
+				),
+				WINDOW,
+			)
+			assert.lengthOf(result.spans, 1)
+			assert.strictEqual(result.spans[0]?.orphan, true)
+			assert.strictEqual(result.spans[0]?.parentSpanId, MISSING_PARENT)
+			// Its own child has a stored parent, so it is not one.
+			assert.isUndefined(result.spans[0]?.children[0]?.orphan)
+		}),
+	)
+
+	it.effect("does not mark a stored root as an orphan", () =>
+		Effect.gen(function* () {
+			const result = yield* run(signalExecutor([spanRow], []), WINDOW)
+			assert.isUndefined(result.spans[0]?.orphan)
+		}),
+	)
 })

@@ -2598,6 +2598,60 @@ SELECT
           AND traces.Timestamp <= '2026-01-03 14:15:00'
         FORMAT JSON
 
+-- builder:errors:traceSpanSignalsQuery:default  [d380f2fb]
+SELECT
+          traces.SpanId AS spanId,
+          toString(traces.Timestamp) AS spanStart,
+          traces.SampleRate AS sampleRate,
+          toUInt32(length(EventsName)) AS eventCount,
+          toJSONString(arraySlice(EventsName, 1, 8)) AS eventNames,
+          toUInt32(countEqual(EventsName, 'exception')) AS exceptionCount,
+          substring(arrayFirst((a, n) -> n = 'exception', EventsAttributes, EventsName)['exception.type'], 1, 300) AS exceptionType,
+          substring(arrayFirst((a, n) -> n = 'exception', EventsAttributes, EventsName)['exception.message'], 1, 300) AS exceptionMessage
+        FROM traces
+        WHERE traces.TraceId = '0af7651916cd43dd8448eb211c80319c'
+          AND traces.OrgId = 'org_sql_catalog'
+          AND (traces.ServiceName, toStartOfFiveMinutes(traces.Timestamp), traces.TraceId) IN (SELECT
+          trace_index.ServiceName AS ServiceName,
+          trace_index.Bucket AS Bucket,
+          trace_index.TraceId AS TraceId
+        FROM trace_index
+        WHERE trace_index.OrgId = 'org_sql_catalog'
+          AND trace_index.TraceId = '0af7651916cd43dd8448eb211c80319c')
+          AND (notEmpty(traces.EventsName) OR traces.SampleRate > 1)
+        ORDER BY spanStart ASC
+        LIMIT 5001
+        FORMAT JSON
+
+-- builder:errors:traceSpanSignalsQuery:narrowByTime  [76103947]
+SELECT
+          traces.SpanId AS spanId,
+          toString(traces.Timestamp) AS spanStart,
+          traces.SampleRate AS sampleRate,
+          toUInt32(length(EventsName)) AS eventCount,
+          toJSONString(arraySlice(EventsName, 1, 8)) AS eventNames,
+          toUInt32(countEqual(EventsName, 'exception')) AS exceptionCount,
+          substring(arrayFirst((a, n) -> n = 'exception', EventsAttributes, EventsName)['exception.type'], 1, 300) AS exceptionType,
+          substring(arrayFirst((a, n) -> n = 'exception', EventsAttributes, EventsName)['exception.message'], 1, 300) AS exceptionMessage
+        FROM traces
+        WHERE traces.TraceId = '0af7651916cd43dd8448eb211c80319c'
+          AND traces.OrgId = 'org_sql_catalog'
+          AND (traces.ServiceName, toStartOfFiveMinutes(traces.Timestamp), traces.TraceId) IN (SELECT
+          trace_index.ServiceName AS ServiceName,
+          trace_index.Bucket AS Bucket,
+          trace_index.TraceId AS TraceId
+        FROM trace_index
+        WHERE trace_index.OrgId = 'org_sql_catalog'
+          AND trace_index.TraceId = '0af7651916cd43dd8448eb211c80319c'
+          AND trace_index.Bucket >= toStartOfFiveMinutes(toDateTime64('2026-01-01 10:30:00', 9))
+          AND trace_index.Bucket <= toDateTime64('2026-01-03 14:15:00', 9))
+          AND traces.Timestamp >= '2026-01-01 10:30:00'
+          AND traces.Timestamp <= '2026-01-03 14:15:00'
+          AND (notEmpty(traces.EventsName) OR traces.SampleRate > 1)
+        ORDER BY spanStart ASC
+        LIMIT 5001
+        FORMAT JSON
+
 -- builder:errors:traceTimeProbeQuery:default  [12f190a8]
 SELECT
           trace_index.TraceId AS traceId,

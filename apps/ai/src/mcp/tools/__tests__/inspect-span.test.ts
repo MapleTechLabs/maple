@@ -172,4 +172,168 @@ describe("inspect_span", () => {
 		expect(text).toContain(`Span ${SPAN_ID} not found in trace ${TRACE_ID}`)
 		expect(text).not.toContain("Status:")
 	})
+
+	describe("events, links, scope and sampling", () => {
+		const event = (name: string, offsetMs: number, attributes: Record<string, string> = {}) => ({
+			name,
+			timestamp: "2026-10-27T07:48:56.123Z",
+			offsetMs,
+			attributes,
+		})
+
+		it("lists each event with its offset and attributes", () => {
+			const { output, text } = inspect(
+				found({
+					events: [
+						event("cache.miss", 1.5, { "cache.key": "orders:42" }),
+						event("exception", 8, {
+							"exception.type": "TypeError",
+							"exception.message": "x is not a function",
+						}),
+					],
+				}),
+			)
+			expect(output.eventCount).toBe(2)
+			expect(text).toContain("### Events (2)")
+			expect(text).toContain('+1.5ms "cache.miss"')
+			expect(text).toContain('    "cache.key": "orders:42"')
+			expect(text).toContain('    "exception.type": "TypeError"')
+		})
+
+		it("caps the events, keeps the exception and says how many were left out", () => {
+			const { output, text } = inspect(
+				found({
+					events: [
+						...Array.from({ length: 30 }, (_, index) => event("retry", index)),
+						event("exception", 99, { "exception.type": "TimeoutError" }),
+					],
+				}),
+			)
+			expect(output.eventCount).toBe(31)
+			expect(output.events).toHaveLength(20)
+			// The exception is the last event in time and the first one kept.
+			expect(output.events?.at(-1)?.name).toBe("exception")
+			expect(output.events?.at(0)?.offsetMs).toBe(0)
+			expect(text).toContain(
+				"### Events (20 of 31 shown, 11 later or non-exception events left out; exception events are kept first)",
+			)
+		})
+
+		it("clips long attribute text and counts the attributes it drops", () => {
+			const stack = "at frame\n".repeat(400)
+			const { output, text } = inspect(
+				found({
+					events: [
+						event("exception", 3, {
+							"exception.stacktrace": stack,
+							...Object.fromEntries(
+								Array.from({ length: 12 }, (_, index) => [`k${index}`, "v"]),
+							),
+						}),
+					],
+				}),
+			)
+			const kept = output.events?.[0]
+			expect(Object.keys(kept?.attributes ?? {})).toHaveLength(10)
+			expect(kept?.omittedAttributes).toBe(3)
+			expect(kept?.attributes["exception.stacktrace"]).toHaveLength(
+				500 + `… (+${stack.length - 500} chars)`.length,
+			)
+			expect(text).toContain(`(+${stack.length - 500} chars)`)
+			expect(text).toContain("(+3 more attributes)")
+		})
+
+		it("shows links, the scope and the sampling weight", () => {
+			const { output, text } = inspect(
+				found({
+					links: [
+						{ traceId: TRACE_ID, spanId: "a1a1a1a1a1a1a1a1", traceState: "", attributes: {} },
+						{
+							traceId: "11111111111111111111111111111111",
+							spanId: "b2b2b2b2b2b2b2b2",
+							traceState: "vendor=1",
+							attributes: { "messaging.message.id": "m-1" },
+						},
+					],
+					scope: { name: "@acme/queue", version: "", schemaUrl: "", attributes: {} },
+					sampleRate: 10.000000000000002,
+				}),
+			)
+			expect(output.linkCount).toBe(2)
+			expect(output.scope).toEqual({ name: "@acme/queue", version: "" })
+			expect(text).toContain("### Links (2)")
+			expect(text).toContain(`trace="${TRACE_ID}" span="a1a1a1a1a1a1a1a1" (same trace)`)
+			expect(text).toContain('    "messaging.message.id": "m-1"')
+			expect(text).toContain('Scope: "@acme/queue"')
+			expect(text).toContain("Sampled: 1 in 10: this stored span stands for about 10 spans")
+			expect(text).toContain(
+				`inspect_span trace_id="${TRACE_ID}" span_id="a1a1a1a1a1a1a1a1"\`: the span this one links to, in the same trace`,
+			)
+		})
+
+		it("adds nothing for a span with no events, links, scope or sampling", () => {
+			const { output, text } = inspect(
+				found({
+					events: [],
+					links: [],
+					scope: { name: "", version: "", schemaUrl: "", attributes: {} },
+					sampleRate: 1,
+				}),
+			)
+			expect(output).toMatchObject({ events: [], eventCount: 0, links: [], linkCount: 0 })
+			expect(output).not.toHaveProperty("scope")
+			expect(output).not.toHaveProperty("sampleRate")
+			expect(text).not.toContain("Events")
+			expect(text).not.toContain("Links")
+			expect(text).not.toContain("Sampled")
+		})
+	})
+
+	describe("where the span ran", () => {
+		it.each([
+			[
+				"a pod with its namespace and node",
+				{ "k8s.pod.name": "api-1", "k8s.namespace.name": "prod", "k8s.node.name": "node-a" },
+				[
+					{ kind: "pod", name: "api-1", namespace: "prod" },
+					{ kind: "node", name: "node-a" },
+				],
+			],
+			[
+				"a container on its host, then the host",
+				{ "container.name": "api", "host.name": "vm-7" },
+				[
+					{ kind: "container", name: "api", host: "vm-7" },
+					{ kind: "host", name: "vm-7" },
+				],
+			],
+			["a bare host", { "host.name": "vm-7" }, [{ kind: "host", name: "vm-7" }]],
+			[
+				"a pod only, when host.name is the pod's hostname and the container is its own",
+				{ "k8s.pod.name": "api-1", "host.name": "api-1", "container.name": "app" },
+				[{ kind: "pod", name: "api-1" }],
+			],
+		])("offers %s", (_label, resourceAttributes, infra) => {
+			const { output } = inspect(found({ resourceAttributes }))
+			expect(output.infra).toEqual(infra)
+		})
+
+		it("suggests inspect_infra with the entity and the minutes around the span", () => {
+			const { text } = inspect(
+				found({ resourceAttributes: { "container.name": "api", "host.name": "vm-7" } }),
+			)
+			expect(text).toContain(
+				'inspect_infra kind="container" name="api" host="vm-7" start_time="2026-10-27 07:33:56" end_time="2026-10-27 08:03:56"',
+			)
+			expect(text).toContain('inspect_infra kind="host" name="vm-7"')
+		})
+
+		it("suggests nothing when the resource names no entity, or names it with an empty value", () => {
+			const { output, text } = inspect(
+				found({ resourceAttributes: { "service.name": "api", "host.name": "" } }),
+			)
+			expect(output).not.toHaveProperty("infra")
+			expect(text).not.toContain("inspect_infra")
+		})
+	})
 })

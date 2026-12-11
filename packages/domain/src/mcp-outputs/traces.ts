@@ -66,6 +66,17 @@ export const FindSlowTracesOutput = Schema.Struct({
 	environment: Schema.optionalKey(Schema.String),
 })
 
+/** The span events one span recorded, summarised; `inspect_span` lists them with attributes. */
+export const TraceSpanEvents = Schema.Struct({
+	/** Every event the span stores. */
+	count: Schema.Number,
+	/** The first few event names, in stored order; `count` can be larger. */
+	names: Schema.Array(Schema.String),
+	exceptionCount: Schema.Number,
+	/** Type and message of the first exception event, clipped. */
+	exception: Schema.optionalKey(Schema.Struct({ type: Schema.String, message: Schema.String })),
+})
+
 /**
  * One span of the overview. Spans are flat and in pre-order (the rendered tree's order), so the
  * output nests the same at any trace depth. A span's parent is the nearest earlier span one
@@ -74,6 +85,8 @@ export const FindSlowTracesOutput = Schema.Struct({
 export const TraceSpanOutput = Schema.Struct({
 	spanId: Schema.String,
 	parentSpanId: Schema.String,
+	/** True when `parentSpanId` names a span that was not read: the span is listed as a root. */
+	orphan: Schema.optionalKey(Schema.Boolean),
 	depth: Schema.Number,
 	spanName: Schema.String,
 	/** The stored SpanName when `spanName` is a rewritten display name; filters match this one. */
@@ -87,6 +100,10 @@ export const TraceSpanOutput = Schema.Struct({
 	statusMessage: Schema.String,
 	attributes: StringMap,
 	resourceAttributes: StringMap,
+	/** Present when the span recorded span events. */
+	events: Schema.optionalKey(TraceSpanEvents),
+	/** Spans this stored span stands for, when it was sampled (above 1). */
+	sampleRate: Schema.optionalKey(Schema.Number),
 }).annotate({ identifier: "TraceSpan" })
 export type TraceSpanOutput = typeof TraceSpanOutput.Type
 
@@ -113,10 +130,43 @@ export const InspectTraceOutput = Schema.Struct({
 	rootDurationMs: Schema.Number,
 	/** Spans actually included in `spans` (the bounded overview). */
 	renderedSpanCount: Schema.optionalKey(Schema.Number),
-	/** Total spans in the trace before the overview cap. */
+	/** Spans read before the overview budget cut them; never more than the read cap (see `spanCap`). */
 	totalSpanCount: Schema.optionalKey(Schema.Number),
-	/** True when `spans` is a bounded subset of the full trace. */
+	/** True when `spans` is a bounded subset of the spans read. */
 	truncated: Schema.optionalKey(Schema.Boolean),
+	/** Set when the trace stores more spans than one read carries: `spanCount` is not its size. */
+	spanCap: Schema.optionalKey(
+		Schema.Struct({
+			/** Spans read: the trace's earliest, or those around `timestamp` when fewer than `maxSpans`. */
+			readSpanCount: Schema.Number,
+			/** The most spans one read carries. */
+			maxSpans: Schema.Number,
+			/** Spans the trace stores in the window read; absent when the count did not finish. */
+			storedSpanCount: Schema.optionalKey(Schema.Number),
+		}),
+	),
+	/** Set when spans read were sampled: a span with rate N stands for N spans. Rates are 1 in N. */
+	sampling: Schema.optionalKey(
+		Schema.Struct({
+			sampledSpanCount: Schema.Number,
+			minSampleRate: Schema.Number,
+			maxSampleRate: Schema.Number,
+		}),
+	),
+	/** Span events over every span read, not only the spans in `spans`. Absent when there are none. */
+	events: Schema.optionalKey(
+		Schema.Struct({
+			spanCount: Schema.Number,
+			eventCount: Schema.Number,
+			exceptionCount: Schema.Number,
+		}),
+	),
+	/** False when event counts and sample rates could not be read: their absence then means unknown. */
+	signalsRead: Schema.optionalKey(Schema.Boolean),
+	/** Roots shown whose stored parent is not among the spans read. */
+	orphanSpanCount: Schema.optionalKey(Schema.Number),
+	/** True when no span read is a trace root: every root shown is an orphan and `rootDurationMs` is the first one's. */
+	rootMissing: Schema.optionalKey(Schema.Boolean),
 	spans: Schema.Array(TraceSpanOutput),
 	logs: Schema.Array(
 		Schema.Struct({
@@ -153,6 +203,34 @@ export const AiSpanDecode = Schema.Union([
 	Schema.TaggedStruct("undecoded", { reason: Schema.String }),
 ])
 
+/** One span event, with its attribute text clipped. */
+export const SpanEventOutput = Schema.Struct({
+	name: Schema.String,
+	/** ISO-8601 UTC. */
+	timestamp: Schema.String,
+	/** Event time minus the span's start, in ms. */
+	offsetMs: Schema.Number,
+	attributes: StringMap,
+	/** Attributes of this event left out of `attributes`. */
+	omittedAttributes: Schema.optionalKey(Schema.Number),
+})
+
+/** One span link: the span context it points at. */
+export const SpanLinkOutput = Schema.Struct({
+	traceId: Schema.String,
+	spanId: Schema.String,
+	attributes: StringMap,
+	omittedAttributes: Schema.optionalKey(Schema.Number),
+})
+
+/** An infrastructure entity the span's resource names, as `inspect_infra` arguments. */
+export const SpanInfraTarget = Schema.Struct({
+	kind: Schema.Literals(["pod", "container", "node", "host"]),
+	name: Schema.String,
+	namespace: Schema.optionalKey(Schema.String),
+	host: Schema.optionalKey(Schema.String),
+})
+
 export const InspectSpanOutput = Schema.Struct({
 	traceId: Schema.String,
 	spanId: Schema.String,
@@ -172,6 +250,20 @@ export const InspectSpanOutput = Schema.Struct({
 	platform: Schema.optionalKey(PlatformSummary),
 	attributes: StringMap,
 	resourceAttributes: StringMap,
+	/** The span's events in time order, exceptions kept first when capped; absent when not found. */
+	events: Schema.optionalKey(Schema.Array(SpanEventOutput)),
+	/** Every event the span stores; more than `events` holds when the cap cut them. */
+	eventCount: Schema.optionalKey(Schema.Number),
+	/** The span's links, in stored order. */
+	links: Schema.optionalKey(Schema.Array(SpanLinkOutput)),
+	/** Every link the span stores. */
+	linkCount: Schema.optionalKey(Schema.Number),
+	/** The instrumentation scope (library) that produced the span, when it named one. */
+	scope: Schema.optionalKey(Schema.Struct({ name: Schema.String, version: Schema.String })),
+	/** Spans this stored span stands for, when it was sampled (above 1). */
+	sampleRate: Schema.optionalKey(Schema.Number),
+	/** Where the span ran, when its resource names a pod, container, node or host. */
+	infra: Schema.optionalKey(Schema.Array(SpanInfraTarget)),
 	/** Present for AI agent spans. */
 	ai: Schema.optionalKey(AiSpanDecode),
 	/** The `timestamp` hint the scan was narrowed around, if one was given. */

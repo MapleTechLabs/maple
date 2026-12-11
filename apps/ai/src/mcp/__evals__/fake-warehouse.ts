@@ -18,15 +18,20 @@ export type FixtureRule = {
 	  }
 )
 
+/** The per-span events and sampling read beside `inspect_trace`'s tree (`traceSpanSignalsQuery`). */
+export const readsTraceSignals = (sql: string): boolean => Str.includes(" AS exceptionCount")(sql)
+
 /** A read of known traces' spans: `traces` seeked through the `trace_index` subquery. */
 export const readsTraceSpans = (sql: string): boolean =>
-	/\bFROM traces\b/.test(sql) && Str.includes("FROM trace_index")(sql)
+	/\bFROM traces\b/.test(sql) && Str.includes("FROM trace_index")(sql) && !readsTraceSignals(sql)
 
 /** The one-span point read (`spanDetailQuery`): it seeks `trace_index` too, with a wider row. */
 export const readsSpanDetail = (sql: string): boolean => Str.includes(" AS linksTraceId")(sql)
 
 /** Default fixtures for the large-trace `inspect_trace` scenario, routed by table and trace id. */
 export const defaultTraceFixtures = (): FixtureRule[] => [
+	// No span of the fixture traces recorded events or was sampled.
+	{ match: readsTraceSignals, rows: [] },
 	// The fixture trace has no detail rows, so a point read of one of its spans finds nothing.
 	{ match: (sql) => readsSpanDetail(sql) && Str.includes(FIXTURES.traceId)(sql), rows: [] },
 	{

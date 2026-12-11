@@ -12,10 +12,10 @@ import {
 } from "effect"
 import { TraceId, SpanId } from "@maple/primitives"
 import { WarehouseExecutor, type WarehouseExecutorApi } from "./WarehouseExecutor"
-import type { InspectTraceOutput, SpanNode, TimeRange } from "./types"
+import type { InspectTraceOutput, SpanEventsSummary, SpanNode, TimeRange } from "./types"
 import { toLogEntry } from "./row-mappers"
 import { withKeyLogAttributes } from "./search-logs"
-import { parseProjectedAttributes } from "@maple/query-client"
+import { parseJsonStrings, parseProjectedAttributes } from "@maple/query-client"
 import { TRACE_LOOKUP_MAX_HOURS, locateTrace, traceBoundsWithin } from "./locate-trace"
 import * as CH from "../ch"
 
@@ -43,7 +43,7 @@ const treeAttributes = (raw: string | undefined, keepAll: boolean): Record<strin
 	return keepAll ? parsed : Rec.filter(parsed, (_, key) => !isRedundantTreeAttribute(key))
 }
 
-type MutableSpanNode = SpanNode & { children: MutableSpanNode[] }
+type MutableSpanNode = SpanNode & { children: MutableSpanNode[]; orphan?: boolean }
 
 export interface InspectTraceOptions {
 	/**
@@ -91,18 +91,51 @@ const windowAround = (centerMs: number, halfWidthHours: number): QueryRange => (
 
 const queryRangeToScan = (range: QueryRange) => ({ startTime: range.start_time, endTime: range.end_time })
 
+type SpanSignals = ReadonlyArray<CH.TraceSpanSignalsOutput>
+
+// Event counts and sample rates are an add-on to the tree: a failed read leaves them unknown.
+const readSignals = (executor: WarehouseExecutorApi, traceId: string, range: QueryRange) =>
+	executor
+		.compiledQuery(
+			CH.compile(CH.traceSpanSignalsQuery({ traceId, narrowByTime: true }), {
+				orgId: executor.orgId,
+				startTime: range.start_time,
+				endTime: range.end_time,
+			}),
+			{ profile: "list", context: "traceSpanSignals" },
+		)
+		.pipe(
+			Effect.asSome,
+			Effect.tapError((error) => Effect.logWarning("trace span signals read failed", error)),
+			Effect.orElseSucceed((): Option.Option<SpanSignals> => Option.none()),
+		)
+
 const readTrace = (executor: WarehouseExecutorApi, traceId: string, range: QueryRange) =>
 	Effect.all(
 		[
 			executor.query("span_hierarchy", { trace_id: traceId, ...range }, { profile: "list" }),
 			executor.query("list_logs", { trace_id: traceId, limit: 50, ...range }, { profile: "list" }),
+			readSignals(executor, traceId, range),
 		],
 		{ concurrency: "unbounded" },
 	)
 
 type TraceRows = Effect.Success<ReturnType<typeof readTrace>>
 
-const NO_TRACE: TraceRows = [{ data: [] }, { data: [] }]
+const NO_TRACE: TraceRows = [{ data: [] }, { data: [] }, Option.some([])]
+
+/** A signals row as the span's event summary; none when the span recorded no events. */
+const eventsSummary = (row: CH.TraceSpanSignalsOutput): Option.Option<SpanEventsSummary> =>
+	row.eventCount === 0
+		? Option.none()
+		: Option.some({
+				count: row.eventCount,
+				names: parseJsonStrings(row.eventNames),
+				exceptionCount: row.exceptionCount,
+				...(row.exceptionCount > 0
+					? { exception: { type: row.exceptionType, message: row.exceptionMessage } }
+					: undefined),
+			})
 
 interface TraceWindowRead {
 	readonly result: TraceRows
@@ -219,10 +252,16 @@ export const inspectTrace = Effect.fn("Observability.inspectTrace")(function* (
 		return overCap(wide.value) ? { ...first, cappedIn: wider.value } : wide.value
 	})
 	const {
-		result: [spansResult, logsResult],
+		result: [spansResult, logsResult, signals],
 		scanned,
 		cappedIn,
 	} = yield* readWindow
+	const signalsBySpanId = HashMap.fromIterable(
+		Arr.map(
+			Option.getOrElse(signals, (): SpanSignals => []),
+			(row) => [Str.trim(row.spanId), row] as const,
+		),
+	)
 
 	// The pipe reads one sentinel row past the cap: more rows than the cap means a truncated trace.
 	const truncated = spansResult.data.length > CH.SPAN_HIERARCHY_MAX_SPANS || cappedIn !== undefined
@@ -241,6 +280,12 @@ export const inspectTrace = Effect.fn("Observability.inspectTrace")(function* (
 		}
 		const attributes = treeAttributes(span.spanAttributes, options?.includeAttributes === true)
 		const resourceAttributes = parseProjectedAttributes(span.resourceAttributes)
+		const signal = HashMap.get(signalsBySpanId, decoded.value)
+		const events = Option.flatMap(signal, eventsSummary)
+		const sampleRate = Option.filter(
+			Option.map(signal, (row) => row.sampleRate),
+			(rate) => rate > 1,
+		)
 		return Option.some({
 			spanId: decoded.value,
 			parentSpanId:
@@ -257,6 +302,8 @@ export const inspectTrace = Effect.fn("Observability.inspectTrace")(function* (
 			statusMessage: span.statusMessage,
 			attributes,
 			resourceAttributes,
+			...(Option.isSome(events) ? { events: events.value } : undefined),
+			...(Option.isSome(sampleRate) ? { sampleRate: sampleRate.value } : undefined),
 			children: [],
 		})
 	}
@@ -303,16 +350,17 @@ export const inspectTrace = Effect.fn("Observability.inspectTrace")(function* (
 	const roots = pipe(
 		nodes,
 		Arr.filter((node) => {
-			if (node.parentSpanId) {
-				const parent = findParent(node.parentSpanId)
-				if (Option.isSome(parent) && !createsCycle(node, parent.value)) {
-					parent.value.children.push(node)
-					parentOf.set(node, parent.value)
-					return false
-				}
+			if (!node.parentSpanId) return true
+			const parent = findParent(node.parentSpanId)
+			if (Option.isNone(parent)) {
+				// The stored parent is not among the spans read: a root here, and marked as one.
+				node.orphan = true
 				return true
 			}
-			return true
+			if (createsCycle(node, parent.value)) return true
+			parent.value.children.push(node)
+			parentOf.set(node, parent.value)
+			return false
 		}),
 	)
 
@@ -354,6 +402,7 @@ export const inspectTrace = Effect.fn("Observability.inspectTrace")(function* (
 		...(Option.isSome(totalSpanCount) ? { totalSpanCount: totalSpanCount.value } : undefined),
 		rootDurationMs: roots[0]?.durationMs ?? 0,
 		spans: roots,
+		signalsRead: Option.isSome(signals),
 		scanned,
 		logs: pipe(
 			logsResult.data,

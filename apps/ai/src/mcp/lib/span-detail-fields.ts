@@ -1,0 +1,213 @@
+/**
+ * What `inspect_span` shows beyond the attribute maps: the span's events and links, bounded so
+ * a span with hundreds of events or a long stack trace stays readable, and the infrastructure
+ * its resource names, as `inspect_infra` arguments.
+ */
+import type { InspectSpanOutput } from "@maple/domain/mcp-outputs"
+import { formatWarehouseDateTime, parseWarehouseDateTime } from "@maple/query-engine"
+import type { SpanDetailResult } from "@maple/query-engine/observability"
+import { Array as Arr, Option, Order, Record as Rec, String as Str } from "effect"
+import { formatDurationFromMs, untrustedText } from "./format"
+import { doc, type DocBlock, type NextCall } from "./tool-doc"
+
+type Output = typeof InspectSpanOutput.Type
+type EventOutput = NonNullable<Output["events"]>[number]
+type LinkOutput = NonNullable<Output["links"]>[number]
+type InfraTarget = NonNullable<Output["infra"]>[number]
+type Attributes = Readonly<Record<string, string>>
+
+export const MAX_SPAN_EVENTS = 20
+export const MAX_EVENT_ATTRIBUTES = 10
+/** Enough for the top frames of a stack trace; the whole one can run to tens of kilobytes. */
+export const MAX_EVENT_ATTRIBUTE_CHARS = 500
+export const MAX_SPAN_LINKS = 20
+export const MAX_LINK_ATTRIBUTES = 8
+export const MAX_LINK_ATTRIBUTE_CHARS = 200
+
+const EXCEPTION_EVENT = "exception"
+/** How far either side of the span the suggested infrastructure read looks. */
+const INFRA_WINDOW_PAD_MS = 15 * 60_000
+
+/** A sampling weight as "1 in N", to two decimals: a threshold rarely lands on a whole number. */
+export const oneIn = (sampleRate: number): string => `1 in ${Number(sampleRate.toFixed(2))}`
+
+/** The text cut to `max` characters, saying how many it lost. */
+export const clipText = (value: string, max: number): string =>
+	value.length <= max ? value : `${Str.slice(0, max)(value)}… (+${value.length - max} chars)`
+
+/** At most `maxKeys` attributes in key order, each value clipped, with the count left out. */
+const boundAttributes = (attributes: Attributes, maxKeys: number, maxChars: number) => {
+	const entries = Arr.sort(
+		Rec.toEntries(attributes),
+		Order.mapInput(Str.Order, ([key]: readonly [string, string]) => key),
+	)
+	const omitted = entries.length - Math.min(entries.length, maxKeys)
+	return {
+		attributes: Rec.fromEntries(
+			Arr.map(Arr.take(entries, maxKeys), ([key, value]) => [key, clipText(value, maxChars)] as const),
+		),
+		...(omitted > 0 ? { omittedAttributes: omitted } : undefined),
+	}
+}
+
+const byOffset = Order.mapInput(Order.Number, (event: { readonly offsetMs: number }) => event.offsetMs)
+
+/**
+ * The span's events in time order, capped. Past the cap exception events are kept first: they
+ * are what a reader came for, and a retry loop can bury one under hundreds of others.
+ */
+export const boundSpanEvents = (
+	events: NonNullable<SpanDetailResult["events"]>,
+): { readonly events: ReadonlyArray<EventOutput>; readonly eventCount: number } => {
+	const kept =
+		events.length <= MAX_SPAN_EVENTS
+			? events
+			: Arr.sort(
+					Arr.take(
+						[
+							...Arr.filter(events, (event) => event.name === EXCEPTION_EVENT),
+							...Arr.filter(events, (event) => event.name !== EXCEPTION_EVENT),
+						],
+						MAX_SPAN_EVENTS,
+					),
+					byOffset,
+				)
+	return {
+		eventCount: events.length,
+		events: Arr.map(kept, (event) => ({
+			name: event.name,
+			timestamp: event.timestamp,
+			offsetMs: event.offsetMs,
+			...boundAttributes(event.attributes, MAX_EVENT_ATTRIBUTES, MAX_EVENT_ATTRIBUTE_CHARS),
+		})),
+	}
+}
+
+/** The span's links in stored order, capped. */
+export const boundSpanLinks = (
+	links: NonNullable<SpanDetailResult["links"]>,
+): { readonly links: ReadonlyArray<LinkOutput>; readonly linkCount: number } => ({
+	linkCount: links.length,
+	links: Arr.map(Arr.take(links, MAX_SPAN_LINKS), (link) => ({
+		traceId: link.traceId,
+		spanId: link.spanId,
+		...boundAttributes(link.attributes, MAX_LINK_ATTRIBUTES, MAX_LINK_ATTRIBUTE_CHARS),
+	})),
+})
+
+const named = (resource: Attributes, key: string): Option.Option<string> =>
+	Option.filter(Rec.get(resource, key), Str.isNonEmpty)
+
+/**
+ * The entities `inspect_infra` can open for this span, most specific first. A Kubernetes pod
+ * hides its container (that kind is a Docker container on a host) and a `host.name` equal to
+ * the pod's name (the pod's own hostname, which no host entity carries).
+ */
+export const spanInfraTargets = (resource: Attributes): ReadonlyArray<InfraTarget> => {
+	const pod = named(resource, "k8s.pod.name")
+	const host = named(resource, "host.name")
+	const container = Option.isSome(pod) ? Option.none<string>() : named(resource, "container.name")
+	const targets: ReadonlyArray<Option.Option<InfraTarget>> = [
+		Option.map(pod, (name) => ({
+			kind: "pod",
+			name,
+			...Option.match(named(resource, "k8s.namespace.name"), {
+				onNone: () => undefined,
+				onSome: (namespace) => ({ namespace }),
+			}),
+		})),
+		Option.map(container, (name) => ({
+			kind: "container",
+			name,
+			...Option.match(host, { onNone: () => undefined, onSome: (value) => ({ host: value }) }),
+		})),
+		Option.map(named(resource, "k8s.node.name"), (name) => ({ kind: "node", name })),
+		Option.map(
+			Option.filter(host, (name) => !Option.contains(pod, name)),
+			(name) => ({ kind: "host", name }),
+		),
+	]
+	return Arr.getSomes(targets)
+}
+
+/** `inspect_infra` over the minutes around the span, one call per entity its resource names. */
+export const infraNextCalls = (output: Output): ReadonlyArray<NextCall> => {
+	const startMs = output.startTime === undefined ? Number.NaN : parseWarehouseDateTime(output.startTime)
+	const window = Number.isNaN(startMs)
+		? undefined
+		: {
+				start_time: formatWarehouseDateTime(startMs - INFRA_WINDOW_PAD_MS),
+				end_time: formatWarehouseDateTime(
+					startMs + Math.ceil(output.durationMs ?? 0) + INFRA_WINDOW_PAD_MS,
+				),
+			}
+	return Arr.map(output.infra ?? [], (target) =>
+		doc.next(
+			"inspect_infra",
+			{
+				kind: target.kind,
+				name: target.name,
+				namespace: target.namespace,
+				host: target.host,
+				...window,
+			},
+			`CPU and memory of the ${target.kind} this span ran on, around the span`,
+		),
+	)
+}
+
+const attributeLines = (attributes: Attributes, omitted: number | undefined, indent: string) => [
+	...Arr.map(
+		Rec.toEntries(attributes),
+		([key, value]) =>
+			`${indent}${untrustedText(key, 200)}: ${untrustedText(value, MAX_EVENT_ATTRIBUTE_CHARS + 40)}`,
+	),
+	...(omitted === undefined
+		? []
+		: [`${indent}(+${omitted} more ${omitted === 1 ? "attribute" : "attributes"})`]),
+]
+
+const leftOut = (shown: number, total: number, noun: string): string =>
+	shown < total ? `${shown} of ${total} shown, ${total - shown} ${noun} left out` : String(total)
+
+/** The events as one telemetry block: offset from the span start, name, then the attributes. */
+export const eventBlocks = (output: Output): Array<DocBlock> => {
+	const events = output.events ?? []
+	if (events.length === 0) return []
+	const total = output.eventCount ?? events.length
+	const cut = events.length < total ? "; exception events are kept first" : ""
+	return [
+		doc.heading(`Events (${leftOut(events.length, total, "later or non-exception events")}${cut})`),
+		doc.untrusted(
+			Arr.join(
+				Arr.flatMap(events, (event) => [
+					`+${formatDurationFromMs(event.offsetMs)} ${untrustedText(event.name, 200)}`,
+					...attributeLines(event.attributes, event.omittedAttributes, "    "),
+				]),
+				"\n",
+			),
+		),
+	]
+}
+
+/** The links as one telemetry block: the linked span context, then the link's attributes. */
+export const linkBlocks = (output: Output): Array<DocBlock> => {
+	const links = output.links ?? []
+	if (links.length === 0) return []
+	const total = output.linkCount ?? links.length
+	return [
+		doc.heading(`Links (${leftOut(links.length, total, "links")})`),
+		doc.untrusted(
+			Arr.join(
+				Arr.flatMap(links, (link) => [
+					`trace=${untrustedText(link.traceId, 64)} span=${untrustedText(link.spanId, 32)}${link.traceId === output.traceId ? " (same trace)" : ""}`,
+					...attributeLines(link.attributes, link.omittedAttributes, "    "),
+				]),
+				"\n",
+			),
+		),
+		doc.text(
+			"A link points at a span that caused or relates to this one without being its parent (a queued message's producer, a batch's members).",
+		),
+	]
+}

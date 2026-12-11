@@ -8,6 +8,15 @@ import { readHorizonDays } from "../lib/read-horizon"
 import { doc, type DocBlock } from "../lib/tool-doc"
 import { DateTime, Effect, Option, Schema, Array as Arr, Record as Rec, String as Str } from "effect"
 import { hasAiSignal, renderAiSpan } from "../lib/render-ai-span"
+import {
+	boundSpanEvents,
+	boundSpanLinks,
+	eventBlocks,
+	infraNextCalls,
+	linkBlocks,
+	oneIn,
+	spanInfraTargets,
+} from "../lib/span-detail-fields"
 import { InspectSpanOutput } from "@maple/domain/mcp-outputs"
 import { detectPlatform, type PlatformSummary } from "@maple/domain/cloud-platform"
 import { parseWarehouseDateTime } from "@maple/query-engine"
@@ -38,6 +47,12 @@ export const spanDetailOutput = (result: SpanDetailResult) => {
 	const platform = result.found
 		? detectPlatform(result.spanAttributes, result.resourceAttributes)
 		: undefined
+	const scope = Option.filter(
+		Option.fromNullishOr(result.scope),
+		(value) => value.name !== "" || value.version !== "",
+	)
+	const sampleRate = Option.filter(Option.fromNullishOr(result.sampleRate), (rate) => rate > 1)
+	const infra = result.found ? spanInfraTargets(result.resourceAttributes) : []
 	return {
 		traceId: result.traceId,
 		spanId: result.spanId,
@@ -46,6 +61,14 @@ export const spanDetailOutput = (result: SpanDetailResult) => {
 		...(platform === undefined ? undefined : { platform }),
 		attributes: result.spanAttributes,
 		resourceAttributes: result.resourceAttributes,
+		...(result.events === undefined ? undefined : boundSpanEvents(result.events)),
+		...(result.links === undefined ? undefined : boundSpanLinks(result.links)),
+		...Option.match(scope, {
+			onNone: () => undefined,
+			onSome: ({ name, version }) => ({ scope: { name, version } }),
+		}),
+		...(Option.isSome(sampleRate) ? { sampleRate: sampleRate.value } : undefined),
+		...(infra.length === 0 ? undefined : { infra }),
 	}
 }
 
@@ -67,6 +90,18 @@ const spanBlocks = (output: Output): Array<DocBlock> => {
 			],
 			["Started", output.startTime],
 			["Status", status],
+			[
+				"Scope",
+				output.scope === undefined
+					? undefined
+					: untrustedText(Str.trim(`${output.scope.name} ${output.scope.version}`), 200),
+			],
+			[
+				"Sampled",
+				output.sampleRate === undefined
+					? undefined
+					: `${oneIn(output.sampleRate)}: this stored span stands for about ${Number(output.sampleRate.toFixed(2))} spans`,
+			],
 		]),
 	]
 }
@@ -138,6 +173,20 @@ const attributeBlocks = (label: string, attrs: Output["attributes"]): Array<DocB
 	]
 }
 
+/** How many linked spans get their own next step. */
+const MAX_LINK_NEXT = 2
+
+const linkNextCalls = (output: Output) =>
+	Arr.map(Arr.take(output.links ?? [], MAX_LINK_NEXT), (link) =>
+		doc.next(
+			"inspect_span",
+			{ trace_id: link.traceId, span_id: link.spanId },
+			link.traceId === output.traceId
+				? "the span this one links to, in the same trace"
+				: "the span this one links to, in another trace",
+		),
+	)
+
 const aiBlocks = (output: Output): Array<DocBlock> => {
 	const ai = output.ai
 	if (ai === undefined) return []
@@ -162,7 +211,7 @@ export function registerInspectSpanTool(server: McpToolRegistrar) {
 		name: "inspect_span",
 		title: "Inspect Span",
 		description:
-			"Full attribute set for one span, with its stored name, status and duration; `inspect_trace` shows only a trimmed set per span. For a span that ran on a cloud platform (a Cloudflare Worker, a Lambda or other `cloud.*`/`faas.*` producer) it summarizes the platform fields. For an AI agent span (an LLM call, a tool execution, an agent invocation) it also decodes the captured messages and the tool calls it made or executed, with each call's result resolved from the rest of the trace.",
+			"Full attribute set for one span, with its stored name, status and duration, its span events (name, offset from the span start, attributes; exceptions included), its links to other spans, its instrumentation scope and its sampling rate; `inspect_trace` shows only a trimmed set per span. Events and links are capped and their attribute text clipped, with the count left out stated. When the span's resource names a pod, container, node or host, the next steps include the matching `inspect_infra` call. For a span that ran on a cloud platform (a Cloudflare Worker, a Lambda or other `cloud.*`/`faas.*` producer) it summarizes the platform fields. For an AI agent span (an LLM call, a tool execution, an agent invocation) it also decodes the captured messages and the tool calls it made or executed, with each call's result resolved from the rest of the trace.",
 		parameters: Schema.Struct({
 			trace_id: P.traceId("The trace ID the span belongs to"),
 			span_id: P.spanId("The span ID to inspect (from `inspect_trace` output)"),
@@ -273,6 +322,8 @@ export function registerInspectSpanTool(server: McpToolRegistrar) {
 					...spanBlocks(output),
 					...platformBlocks(output.platform),
 					...aiBlocks(output),
+					...eventBlocks(output),
+					...linkBlocks(output),
 					...attributeBlocks("Span attributes", output.attributes),
 					...attributeBlocks("Resource attributes", output.resourceAttributes),
 					...(noAttributes ? [doc.text("This span has no attributes recorded.")] : []),
@@ -297,6 +348,8 @@ export function registerInspectSpanTool(server: McpToolRegistrar) {
 						{ trace_id: output.traceId, span_id: output.spanId },
 						"logs for this span",
 					),
+					...infraNextCalls(output),
+					...linkNextCalls(output),
 					// A vendor that exposed no session key still has a session: the
 					// trace itself, under the id the session model synthesises for it.
 					...(ai?._tag === "decoded"

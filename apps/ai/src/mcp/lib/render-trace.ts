@@ -1,6 +1,8 @@
+import { CH } from "@maple/query-engine"
 import { isRedundantTreeAttribute, type SpanNode } from "@maple/query-engine/observability"
 import type { InspectTraceOutput, TraceSpanOutput } from "@maple/domain/mcp-outputs"
 import { formatDurationFromMs, logAttributeLines, toSecondTimestamp, untrustedText } from "./format"
+import { oneIn } from "./span-detail-fields"
 import { selectOverviewSpans, type OverviewOptions } from "./span-tree"
 import { doc, type DocBlock, type ToolDoc } from "./tool-doc"
 import { Array as Arr, Option, Record as Rec, String as Str } from "effect"
@@ -28,6 +30,12 @@ export interface TraceOverviewInput {
 	/** The `timestamp` hint the scan was narrowed around, echoed for follow-up calls. */
 	readonly timestamp?: string
 	readonly scanned?: Output["scanned"]
+	/** True when the trace stores more spans than the read carried (`spanCount` is the cap). */
+	readonly capped?: boolean
+	/** Spans the trace stores, when `capped` and the count finished. */
+	readonly storedSpanCount?: number
+	/** False when event counts and sample rates could not be read. */
+	readonly signalsRead?: boolean
 }
 
 type Output = typeof InspectTraceOutput.Type
@@ -53,6 +61,46 @@ export function rollupSpanNames(roots: ReadonlyArray<SpanNode>): Array<Rollup> {
 		})
 	}
 	return [...byKey.values()].sort((a, b) => b.totalDurationMs - a.totalDurationMs).slice(0, ROLLUP_ROWS)
+}
+
+interface TraceMarks {
+	readonly spans: number
+	readonly eventSpans: number
+	readonly events: number
+	readonly exceptions: number
+	readonly sampled: number
+	readonly minRate: number
+	readonly maxRate: number
+}
+
+const NO_MARKS: TraceMarks = {
+	spans: 0,
+	eventSpans: 0,
+	events: 0,
+	exceptions: 0,
+	sampled: 0,
+	minRate: Number.POSITIVE_INFINITY,
+	maxRate: 0,
+}
+
+/** Event and sampling totals over every span read, collapsed ones included. */
+export function traceMarks(roots: ReadonlyArray<SpanNode>): TraceMarks {
+	let marks = NO_MARKS
+	const stack = [...roots]
+	for (let node = stack.pop(); node !== undefined; node = stack.pop()) {
+		stack.push(...node.children)
+		const rate = node.sampleRate
+		marks = {
+			spans: marks.spans + 1,
+			eventSpans: marks.eventSpans + (node.events === undefined ? 0 : 1),
+			events: marks.events + (node.events?.count ?? 0),
+			exceptions: marks.exceptions + (node.events?.exceptionCount ?? 0),
+			sampled: marks.sampled + (rate === undefined ? 0 : 1),
+			minRate: rate === undefined ? marks.minRate : Math.min(marks.minRate, rate),
+			maxRate: rate === undefined ? marks.maxRate : Math.max(marks.maxRate, rate),
+		}
+	}
+	return marks
 }
 
 /** The tree as a flat pre-order list with depths, so the output's JSON nesting is constant. */
@@ -94,6 +142,8 @@ export function spanTreeOf(spans: ReadonlyArray<TraceSpanOutput>): Array<TreeNod
  */
 export function buildTraceOverview(input: TraceOverviewInput): Output {
 	const overview = selectOverviewSpans(input.spans, input.budget, input.options)
+	const marks = traceMarks(input.spans)
+	const orphans = Arr.filter(input.spans, (root) => root.orphan === true).length
 	return {
 		traceId: input.traceId,
 		serviceCount: input.serviceCount,
@@ -112,11 +162,71 @@ export function buildTraceOverview(input: TraceOverviewInput): Output {
 		...(input.timestamp === undefined ? undefined : { timestamp: input.timestamp }),
 		...(input.scanned === undefined ? undefined : { scanned: input.scanned }),
 		...(overview.truncated ? { rollup: rollupSpanNames(input.spans) } : undefined),
+		...(input.capped === true
+			? {
+					spanCap: {
+						readSpanCount: input.spanCount,
+						maxSpans: CH.SPAN_HIERARCHY_MAX_SPANS,
+						...(input.storedSpanCount === undefined
+							? undefined
+							: { storedSpanCount: input.storedSpanCount }),
+					},
+				}
+			: undefined),
+		...(marks.sampled > 0
+			? {
+					sampling: {
+						sampledSpanCount: marks.sampled,
+						minSampleRate: marks.minRate,
+						maxSampleRate: marks.maxRate,
+					},
+				}
+			: undefined),
+		...(marks.eventSpans > 0
+			? {
+					events: {
+						spanCount: marks.eventSpans,
+						eventCount: marks.events,
+						exceptionCount: marks.exceptions,
+					},
+				}
+			: undefined),
+		...(input.signalsRead === undefined ? undefined : { signalsRead: input.signalsRead }),
+		...(orphans > 0 ? { orphanSpanCount: orphans } : undefined),
+		// Every root shown names a parent that was not read: the trace's real root is not among them.
+		...(orphans > 0 && orphans === input.spans.length ? { rootMissing: true } : undefined),
 	}
 }
 
+/** How many of a span's event names the tree prints. */
+const TREE_EVENT_NAMES = 4
+
+/** A span's `events:` line and, when it recorded one, its first exception. */
+const eventLines = (events: NonNullable<TraceSpanOutput["events"]>, indent: string): Array<string> => {
+	const names = Arr.take(Arr.dedupe(events.names), TREE_EVENT_NAMES)
+	const exception = events.exception
+	return [
+		`${indent}events: ${events.count} [${Arr.join(
+			Arr.map(names, (name) => untrustedText(name, 40)),
+			", ",
+		)}${Arr.dedupe(events.names).length > names.length || events.count > events.names.length ? ", …" : ""}]`,
+		...(exception === undefined
+			? []
+			: [
+					`${indent}exception${events.exceptionCount > 1 ? ` (first of ${events.exceptionCount})` : ""}: ${untrustedText(exception.type || "unknown type", 80)}: ${untrustedText(exception.message, 160)}`,
+				]),
+	]
+}
+
+/** Not every span read carries the same weight, so the tree says which ones do. */
+const hasMixedSampling = (output: Output): boolean =>
+	output.sampling !== undefined &&
+	(output.sampling.minSampleRate !== output.sampling.maxSampleRate ||
+		output.sampling.sampledSpanCount < (output.totalSpanCount ?? output.spanCount))
+
 const renderTree = (output: Output): string => {
 	const omittedByParent = new Map(Arr.map(output.omitted, (entry) => [entry.parentSpanId, entry]))
+	const mixedSampling = hasMixedSampling(output)
 	const lines: Array<string> = []
 	// Resource attributes are per service; print them once, on its first span.
 	const servicesWithResource = new Set<string>()
@@ -132,13 +242,18 @@ const renderTree = (output: Output): string => {
 		// Filters match the stored name, not the display rewrite. A 0 duration on a
 		// parent is what the SDK reported (e.g. a frozen clock), not a render bug.
 		const notes = [
+			...(node.orphan === true
+				? [`orphan: parent span=${untrustedText(node.parentSpanId, 32)} not found`]
+				: []),
 			...(node.rawSpanName === undefined ? [] : [`span_name="${node.rawSpanName}"`]),
 			...(node.durationMs === 0 && children.length > 0 ? ["duration not recorded"] : []),
+			...(mixedSampling && node.sampleRate !== undefined ? [`sampled ${oneIn(node.sampleRate)}`] : []),
 		]
 		if (notes.length > 0) lines.push(`${detailPrefix}    ${Arr.join(notes, ", ")}`)
 		if (node.statusCode === "Error" && node.statusMessage) {
 			lines.push(`${detailPrefix}    Status: ${untrustedText(node.statusMessage, 100)}`)
 		}
+		if (node.events !== undefined) lines.push(...eventLines(node.events, `${detailPrefix}    `))
 		const attrs = Arr.filter(Rec.toEntries(node.attributes), ([k]) => !isRedundantTreeAttribute(k)).slice(
 			0,
 			5,
@@ -196,6 +311,62 @@ const renderLogs = (logs: Output["logs"]): string =>
 
 const isErrorSpan = (span: TraceSpanOutput): boolean => span.statusCode === "Error"
 
+const plural = (count: number, noun: string): string => `${count} ${noun}${count === 1 ? "" : "s"}`
+
+/** "5000 of 81234 spans read", or how the title counts a trace that fits one read. */
+const spanCountText = (output: Output): string => {
+	const cap = output.spanCap
+	if (cap === undefined) return `${output.spanCount} spans`
+	return cap.storedSpanCount === undefined
+		? `${cap.readSpanCount} spans read, more stored`
+		: `${cap.readSpanCount} of ${cap.storedSpanCount} spans read`
+}
+
+const capNotice = (cap: NonNullable<Output["spanCap"]>): string => {
+	const stored =
+		cap.storedSpanCount === undefined
+			? `This trace stores more spans than the ${cap.maxSpans} one read carries, and the total could not be counted in time`
+			: `This trace stores ${cap.storedSpanCount} spans, more than the ${cap.maxSpans} one read carries`
+	// Fewer than the cap: the read kept the spans around the hint rather than the trace's first.
+	const read =
+		cap.readSpanCount < cap.maxSpans
+			? `the ${cap.readSpanCount} spans within an hour of \`timestamp\` were read, not its earliest`
+			: `its earliest ${cap.readSpanCount} were read`
+	return `${stored}: ${read}. The tree, the rollup and every count below cover only the spans read, not the whole trace.`
+}
+
+/** What a reader must know before the tree: what it does not cover, and how to weigh it. */
+const traceNotices = (output: Output): Array<string> => {
+	const cap = output.spanCap
+	const sampling = output.sampling
+	const orphans = output.orphanSpanCount ?? 0
+	const beyond = cap === undefined ? "" : " The parent may be among the spans that were not read."
+	return [
+		...(cap === undefined ? [] : [capNotice(cap)]),
+		...(sampling === undefined
+			? []
+			: [
+					hasMixedSampling(output)
+						? `Sampled: ${plural(sampling.sampledSpanCount, "span")} of those read ${sampling.sampledSpanCount === 1 ? "carries" : "carry"} a sampling weight, from ${oneIn(sampling.minSampleRate)} to ${oneIn(sampling.maxSampleRate)} (marked per span). Span counts here are stored spans, not weighted estimates.`
+						: `Sampled ${oneIn(sampling.maxSampleRate)}: this trace was kept by sampling and stands for about ${Number(sampling.maxSampleRate.toFixed(2))} like it. Span counts here are stored spans, not weighted estimates.`,
+				]),
+		...(output.rootMissing === true
+			? [
+					`The root span is missing: no span read is a trace root. The ${plural(orphans, "top-level span")} shown ${orphans === 1 ? "is an orphan" : "are orphans"}, each marked with the parent span id that was not found, and the trace has no root duration.${beyond}`,
+				]
+			: orphans > 0
+				? [
+						`${plural(orphans, "span")} ${orphans === 1 ? "names" : "name"} a parent that was not found among the spans read. ${orphans === 1 ? "It is shown as an extra root" : "They are shown as extra roots"} and marked \`orphan\`.${beyond}`,
+					]
+				: []),
+		...(output.signalsRead === false
+			? [
+					"Span events and sampling could not be read for this trace, so no span is marked with them: their absence here means unknown. `inspect_span` still lists one span's events.",
+				]
+			: []),
+	]
+}
+
 /**
  * The trace as a bounded span tree (+ related logs). Pure, from the output alone, so the exact
  * text (span-id suffixes, the "Showing N of M" note, `… +K more` markers) is unit-testable.
@@ -233,7 +404,11 @@ export function renderTraceOverview(output: Output): ToolDoc {
 	)
 	if (output.rollup !== undefined && output.rollup.length > 0) {
 		blocks.push(
-			doc.heading(`Span names across all ${output.spanCount} spans (by total time)`),
+			doc.heading(
+				output.spanCap === undefined
+					? `Span names across all ${output.spanCount} spans (by total time)`
+					: `Span names across the ${output.spanCount} spans read (by total time)`,
+			),
 			doc.table(
 				["Span Name", "Service", "Count", "Total", "Max", "Errors"],
 				Arr.map(output.rollup, (r) => [
@@ -247,11 +422,26 @@ export function renderTraceOverview(output: Output): ToolDoc {
 			),
 		)
 	}
+	const events = output.events
+	if (events !== undefined) {
+		blocks.push(
+			doc.text(
+				`Span events: ${plural(events.spanCount, "span")} of those read recorded ${plural(events.eventCount, "event")} (${plural(events.exceptionCount, "exception")}), collapsed spans included. A span with events shows an \`events:\` line; \`inspect_span\` lists each event with its attributes.`,
+			),
+		)
+	}
 	if (output.logs.length > 0) blocks.push(doc.untrusted(renderLogs(output.logs)))
 	const services = [...new Set(Arr.map(output.spans, (span) => span.serviceName))]
 	const focus = Option.getOrElse(Arr.findFirst(output.spans, isErrorSpan), () => output.spans[0])
+	// An exception recorded on a span the first step does not already open.
+	const thrower = Arr.findFirst(
+		output.spans,
+		(span) => (span.events?.exceptionCount ?? 0) > 0 && span.spanId !== focus?.spanId,
+	)
+	const notices = traceNotices(output)
 	return {
-		title: `Trace ${output.traceId} (${output.serviceCount} services, ${output.spanCount} spans, ${formatDurationFromMs(output.rootDurationMs)})`,
+		title: `Trace ${output.traceId} (${output.serviceCount} services, ${spanCountText(output)}, ${output.rootMissing === true ? "root span missing" : formatDurationFromMs(output.rootDurationMs)})`,
+		...(notices.length > 0 ? { notices } : undefined),
 		scope: [
 			["Around", output.timestamp],
 			[
@@ -287,9 +477,26 @@ export function renderTraceOverview(output: Output): ToolDoc {
 							},
 							focus.statusCode === "Error"
 								? "every attribute of the first error span"
-								: "every attribute of the root span",
+								: focus.orphan === true
+									? "every attribute of the first top-level span"
+									: "every attribute of the root span",
 						),
 					]),
+			...Option.match(thrower, {
+				onNone: () => [],
+				onSome: (span) => [
+					doc.next(
+						"inspect_span",
+						{
+							trace_id: output.traceId,
+							span_id: span.spanId,
+							timestamp:
+								span.startTime === undefined ? undefined : toSecondTimestamp(span.startTime),
+						},
+						"the exception event this span recorded, with its attributes",
+					),
+				],
+			}),
 			...(Arr.some(output.spans, isErrorSpan)
 				? [doc.next("search_logs", { trace_id: output.traceId }, "see all logs for this trace")]
 				: []),

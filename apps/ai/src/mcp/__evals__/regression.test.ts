@@ -1,7 +1,13 @@
 import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest"
 import { Option, Schema, Array as Arr, String as Str } from "effect"
 import { InspectSpanOutput, InspectTraceOutput, SearchLogsOutput } from "@maple/domain/mcp-outputs"
-import { installFakeWarehouse, readsTraceSpans, restoreWarehouse, type FixtureRule } from "./fake-warehouse"
+import {
+	installFakeWarehouse,
+	readsTraceSignals,
+	readsTraceSpans,
+	restoreWarehouse,
+	type FixtureRule,
+} from "./fake-warehouse"
 import { makeEvalRuntime, markdown, runToolDirect, type EvalRuntime } from "./eval-runtime"
 import {
 	AI_SPAN_SPAN_ID,
@@ -15,6 +21,9 @@ import {
 	makeAiTraceWindowRows,
 	makeLargeTraceSpans,
 	makePartialAiTraceSpanRows,
+	makeSignalRows,
+	makeSignalSpanDetailRows,
+	makeSignalTraceSpans,
 	makeSmallTraceSpans,
 	makeSpanDetailRows,
 	makeTraceLogs,
@@ -23,6 +32,9 @@ import {
 	PARTIAL_AI_SPAN_ID,
 	PARTIAL_AI_TRACE_ID,
 	PARTIAL_AI_TRACE_SPANS,
+	SIGNAL_MISSING_ROOT_ID,
+	SIGNAL_SPAN_ID,
+	SIGNAL_TRACE_ID,
 	SMALL_TRACE_ID,
 	SPAN_DETAIL_SPAN_ID,
 	SPAN_DETAIL_TRACE_ID,
@@ -37,6 +49,13 @@ const LAGGED_AI_SPAN_ID = "e2e2e2e2e2e2e2e2"
 const NON_HEX_TRACE_ID = "trace-2026-08-19-checkout"
 const NON_HEX_AI_SPAN_ID = "d1d1d1d1d1d1d1d1"
 
+/** Traces past the 5,000 span read cap: one the count read answers for, one it fails on. */
+const CAPPED_TRACE_ID = "cab0000000000000000000000000ca11"
+const UNCOUNTED_TRACE_ID = "cab0000000000000000000000000ca12"
+const CAPPED_STORED_SPANS = 81_234
+const READ_CAP = 5_000
+const isCapped = (sql: string) => Str.includes(CAPPED_TRACE_ID)(sql) || Str.includes(UNCOUNTED_TRACE_ID)(sql)
+
 // Deterministic full-execution regression guards. These run the REAL tool handlers + renderer
 // against a fake warehouse (no LLM: tool SELECTION is covered by the prediction evals; here we lock
 // in the rendered OUTPUT). Fixtures route by the trace/span id literal baked into the compiled
@@ -47,6 +66,27 @@ let traceWindowReads = 0
 
 // Order matters — first match wins. Specific ids before the table fallbacks.
 const regressionFixtures: FixtureRule[] = [
+	// inspect_trace's per-span events and sampling: one trace has some, the rest have none.
+	{
+		match: readsTraceSignals,
+		rows: (sql: string) => (Str.includes(SIGNAL_TRACE_ID)(sql) ? makeSignalRows() : []),
+	},
+	{ match: (sql) => Str.includes(SIGNAL_SPAN_ID)(sql), rows: makeSignalSpanDetailRows() },
+	// A trace past the read cap: the count read answers for one and runs out of time on the other.
+	{
+		match: (sql) => Str.includes(" AS spanCount")(sql) && Str.includes(CAPPED_TRACE_ID)(sql),
+		rows: [{ spanCount: CAPPED_STORED_SPANS }],
+	},
+	{
+		match: (sql) => Str.includes(" AS spanCount")(sql) && Str.includes(UNCOUNTED_TRACE_ID)(sql),
+		failure: { message: "Timeout exceeded: elapsed 5.1 seconds", type: "TIMEOUT_EXCEEDED" },
+	},
+	// One sentinel row past the cap, as the hierarchy read returns for such a trace.
+	{ match: (sql) => isCapped(sql) && readsTraceSpans(sql), rows: makeLargeTraceSpans(READ_CAP + 1) },
+	{
+		match: (sql) => Str.includes(SIGNAL_TRACE_ID)(sql) && readsTraceSpans(sql),
+		rows: makeSignalTraceSpans(),
+	},
 	// inspect_span without a timestamp first reads the trace's bounds off `trace_index` alone.
 	{
 		match: (sql) => /\bfrom\s+trace_index\b/i.test(sql) && !/\bfrom\s+traces\b/i.test(sql),
@@ -205,6 +245,73 @@ describe("inspect_trace bounded-overview rendering", () => {
 	})
 })
 
+describe("inspect_trace events, sampling and a missing root", () => {
+	it("marks the spans with events, the orphans and the sampling weight", async () => {
+		const result = await runToolDirect(rt, "inspect_trace", { trace_id: SIGNAL_TRACE_ID })
+		const text = markdown(result)
+		const output = Schema.decodeUnknownSync(InspectTraceOutput)(result.structuredContent)
+		expect(text).toContain("3 spans, root span missing")
+		expect(text).toContain("Note: Sampled 1 in 4")
+		expect(text).toContain("Note: The root span is missing: no span read is a trace root.")
+		expect(text).toContain(`orphan: parent span="${SIGNAL_MISSING_ROOT_ID}" not found`)
+		expect(text).toContain('events: 3 ["batch.received", "retry", "exception"]')
+		expect(text).toContain('exception: "TimeoutError": "queue visibility timeout"')
+		expect(text).toContain("Span events: 1 span of those read recorded 3 events (1 exception)")
+		// The span that threw is not the first step's root, so it gets its own.
+		expect(text).toContain(`inspect_span trace_id="${SIGNAL_TRACE_ID}" span_id="${SIGNAL_SPAN_ID}"`)
+		expect(output).toMatchObject({
+			rootMissing: true,
+			orphanSpanCount: 2,
+			signalsRead: true,
+			sampling: { sampledSpanCount: 3, minSampleRate: 4, maxSampleRate: 4 },
+			events: { spanCount: 1, eventCount: 3, exceptionCount: 1 },
+		})
+		expect(output).not.toHaveProperty("spanCap")
+		expect(Arr.map(output.spans, (span) => span.orphan)).toEqual([true, true, undefined])
+	})
+
+	it("states spans read and spans stored for a trace past the read cap", async () => {
+		const result = await runToolDirect(rt, "inspect_trace", { trace_id: CAPPED_TRACE_ID })
+		const text = markdown(result)
+		const output = Schema.decodeUnknownSync(InspectTraceOutput)(result.structuredContent)
+		expect(output.spanCount).toBe(READ_CAP)
+		expect(output.spanCap).toEqual({
+			readSpanCount: READ_CAP,
+			maxSpans: READ_CAP,
+			storedSpanCount: CAPPED_STORED_SPANS,
+		})
+		expect(text).toContain(`${READ_CAP} of ${CAPPED_STORED_SPANS} spans read`)
+		expect(text).toContain(
+			`Note: This trace stores ${CAPPED_STORED_SPANS} spans, more than the ${READ_CAP} one read carries: its earliest ${READ_CAP} were read.`,
+		)
+		expect(text).toContain(`Span names across the ${READ_CAP} spans read`)
+		// The overview's own cut is still stated, against the spans read.
+		expect(text).toContain(`of ${READ_CAP} spans (errors and longest first)`)
+	})
+
+	it("says the total is unknown when the count of a capped trace does not finish", async () => {
+		const result = await runToolDirect(rt, "inspect_trace", { trace_id: UNCOUNTED_TRACE_ID })
+		const text = markdown(result)
+		const output = Schema.decodeUnknownSync(InspectTraceOutput)(result.structuredContent)
+		expect(output.spanCap).toEqual({ readSpanCount: READ_CAP, maxSpans: READ_CAP })
+		expect(text).toContain(`${READ_CAP} spans read, more stored`)
+		expect(text).toContain("the total could not be counted in time")
+	})
+
+	it("says nothing about events, sampling or orphans for a plain trace", async () => {
+		const result = await runToolDirect(rt, "inspect_trace", { trace_id: SMALL_TRACE_ID })
+		const text = markdown(result)
+		expect(text).not.toContain("Note:")
+		expect(text).not.toContain("events:")
+		expect(text).not.toContain("orphan")
+		const output = Schema.decodeUnknownSync(InspectTraceOutput)(result.structuredContent)
+		expect(output.signalsRead).toBe(true)
+		expect(output).not.toHaveProperty("sampling")
+		expect(output).not.toHaveProperty("events")
+		expect(output).not.toHaveProperty("rootMissing")
+	})
+})
+
 /** Runs inspect_span and returns the rendered text beside the structured output. */
 const inspectSpan = async (params: Record<string, unknown>) => {
 	const result = await runToolDirect(rt, "inspect_span", params)
@@ -226,6 +333,44 @@ describe("inspect_span drill-down", () => {
 		expect(text).toContain("POST")
 		expect(text).toContain("/api/checkout")
 		expect(text).not.toContain("AI agent span")
+	})
+
+	it("lists the span's events, links, scope and sampling, and points at its pod", async () => {
+		const { text, output } = await inspectSpan({ trace_id: SIGNAL_TRACE_ID, span_id: SIGNAL_SPAN_ID })
+		expect(output.eventCount).toBe(3)
+		expect(Arr.map(output.events ?? [], (event) => [event.name, event.offsetMs])).toEqual([
+			["batch.received", 5],
+			["retry", 12],
+			["exception", 30],
+		])
+		expect(output.links).toEqual([
+			{
+				traceId: SPAN_DETAIL_TRACE_ID,
+				spanId: SPAN_DETAIL_SPAN_ID,
+				attributes: { "messaging.message.id": "m-1" },
+			},
+		])
+		expect(output.scope).toEqual({ name: "@acme/queue", version: "1.2.0" })
+		expect(output.sampleRate).toBe(4)
+		// `host.name` is the pod's own hostname here, so only the pod and its node are offered.
+		expect(output.infra).toEqual([
+			{ kind: "pod", name: "worker-7c9f-x2x", namespace: "jobs" },
+			{ kind: "node", name: "node-a" },
+		])
+		expect(text).toContain("### Events (3)")
+		expect(text).toContain('+30.0ms "exception"')
+		expect(text).toContain('"exception.message": "queue visibility timeout"')
+		expect(text).toContain("### Links (1)")
+		expect(text).toContain('Scope: "@acme/queue 1.2.0"')
+		expect(text).toContain("Sampled: 1 in 4")
+		// The registry drops a next call its target tool's schema rejects: these survived it.
+		expect(text).toContain(
+			'inspect_infra kind="pod" name="worker-7c9f-x2x" namespace="jobs" start_time="2026-06-02 09:45:00" end_time="2026-06-02 10:15:00"',
+		)
+		expect(text).toContain('inspect_infra kind="node" name="node-a"')
+		expect(text).toContain(
+			`inspect_span trace_id="${SPAN_DETAIL_TRACE_ID}" span_id="${SPAN_DETAIL_SPAN_ID}"`,
+		)
 	})
 
 	it("reports a friendly message for an unknown span (no crash)", async () => {

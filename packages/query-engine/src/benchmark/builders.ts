@@ -2264,6 +2264,20 @@ export const builderFixtures: ReadonlyArray<BuilderFixture> = [
 		compile: () => CH.compileUnsafe(CH.spanEventsByTraceQuery({ traceId: TRACE_ID }), window),
 	},
 	{
+		// inspect-trace: per-span event counts, first exception and sampling weight
+		module: "errors",
+		name: "traceSpanSignalsQuery",
+		label: "default",
+		compile: () => CH.compileUnsafe(CH.traceSpanSignalsQuery({ traceId: TRACE_ID }), { orgId: ORG_ID }),
+	},
+	{
+		module: "errors",
+		name: "traceSpanSignalsQuery",
+		label: "narrowByTime",
+		compile: () =>
+			CH.compileUnsafe(CH.traceSpanSignalsQuery({ traceId: TRACE_ID, narrowByTime: true }), window),
+	},
+	{
 		// ErrorsService errorIssuesScan (the scheduled sweep)
 		module: "errors",
 		name: "errorIssuesQuery",

@@ -619,7 +619,7 @@ jobs:
               env:
                   MAPLE_REQUIRE_LIBCHDB: "1"
                   MAPLE_TELEMETRY: off
-              run: bunx vitest run src/evals/product/golden.test.ts
+              run: bunx vitest run src/evals/product/golden.test.ts src/evals/product/trace-inspect.test.ts
 
     local-checkpoint-native:
         name: Local checkpoint native
@@ -665,6 +665,7 @@ jobs:
                     span-metrics-rate-rollup local-log-explorer trace-facets-rollup-retention
                     local-store-trace-index-retention self-managed-retention-sorting-key
                     infra-metrics-hourly logs-attribute-group-by span-detail-fields
+                    trace-span-signals
                   )
                   log_dir="$RUNNER_TEMP/chdb-cli-logs"
                   mkdir -p "$log_dir"
