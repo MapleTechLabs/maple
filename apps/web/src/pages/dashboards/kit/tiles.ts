@@ -16,7 +16,7 @@ import type { WidgetDataState } from "../model/kit/data-state"
 import { renderMarkdown } from "./markdown"
 import { widgetEmptyState, widgetFrame, widgetShell } from "./tile-shell"
 import { chartWidgetTile, CHART_WIDGETS } from "./tiles-chart"
-import { frame, timeRangeLabelOf, titleOf } from "./tiles-frame"
+import { descriptionOf, frame, timeRangeLabelOf, titleOf } from "./tiles-frame"
 import { gaugeDial } from "./gauge-view"
 import { statTile, thresholdColor } from "./tiles-stat"
 import { isNumericString, SortState, sortRowsByField } from "../../../kit/table-sort"
@@ -33,8 +33,10 @@ import {
 	TableHead,
 	TableHeader,
 	TableRow,
+	TruncatedTableCell,
 } from "@maple/views/kit/Table"
 import { TextLink } from "@maple/views/kit/TextLink"
+import { TruncatedText } from "@maple/views/kit/TruncatedText"
 import { Typography } from "@maple/views/kit/Typography"
 
 export { formatStatValue } from "./tiles-stat"
@@ -79,6 +81,10 @@ export type TileContext<M> = Readonly<{
 	reloadPage?: M | null
 	/** The "Details" popover under a failed tile's message, when the surface renders one. */
 	errorDetails?: ((message: string) => View.Content<M>) | null
+	/** A background refresh is in flight while the tile keeps showing its previous data. */
+	isRefreshing?: boolean | undefined
+	/** Join the board's linked hover crosshair and drag-to-zoom group. */
+	isLinkedCursor?: boolean | undefined
 }>
 
 /** A cell as text: primitives as themselves, objects and arrays as JSON-like text. */
@@ -155,22 +161,28 @@ const columnsOf = (
 	return Arr.filter(base, (column) => column.hidden !== true)
 }
 
-const sortableHeader = <M>(h: Html.H<M>, ctx: TileContext<M>, column: Column, isText: boolean) =>
-	SortButton(
+const sortableHeader = <M>(h: Html.H<M>, ctx: TileContext<M>, column: Column, isText: boolean) => {
+	const align = column.align ?? (isText ? "left" : "right")
+	return SortButton(
 		h,
 		{
 			isActive: ctx.tableSort.key === column.field,
 			direction: ctx.tableSort.dir,
-			align: column.align === "right" ? "right" : "left",
+			align: align === "right" ? "right" : "left",
 		},
 		[Typography(h, { truncate: true }).children(column.header)],
 	).on("click", ctx.onSort(column.field, isText))
+}
 
 /** A column's alignment and fixed width, as each of its cells' inline style. */
-const cellStyle = (column: Column, extra: Readonly<Record<string, string>> = {}) =>
+const cellStyle = (
+	column: Column,
+	defaultAlign: "left" | "right" = "left",
+	extra: Readonly<Record<string, string>> = {},
+) =>
 	column.width === undefined
-		? { textAlign: column.align ?? "left", ...extra }
-		: { textAlign: column.align ?? "left", width: `${column.width}px`, ...extra }
+		? { textAlign: column.align ?? defaultAlign, ...extra }
+		: { textAlign: column.align ?? defaultAlign, width: `${column.width}px`, ...extra }
 
 /** Sortable headers, unit-formatted cells, progressive column reveal. */
 const tableTile = <M>(h: Html.H<M>, ctx: TileContext<M>, widget: Widget) => {
@@ -188,13 +200,14 @@ const tableTile = <M>(h: Html.H<M>, ctx: TileContext<M>, widget: Widget) => {
 		const textFields = Arr.filter(Rec.keys(rows[0] ?? {}), (field) => !isNumericCell(rows[0]?.[field]))
 		const sorted = sortRowsByField(rows, sort)
 		return [
-			Table(h).children(
-				TableHeader(h).children(
+			Table(h, { scroll: false }).children(
+				TableHeader(h, { sticky: true }).children(
 					TableRow(h).children(
-						Arr.map(columns, (column, index) =>
-							TableHead(
+						Arr.map(columns, (column, index) => {
+							const isText = textFields.includes(column.field)
+							return TableHead(
 								h,
-								[sortableHeader(h, ctx, column, textFields.includes(column.field))],
+								[sortableHeader(h, ctx, column, isText)],
 								cn("text-xs", columnVisibilityClass(index)),
 							)
 								.attr(
@@ -205,8 +218,8 @@ const tableTile = <M>(h: Html.H<M>, ctx: TileContext<M>, widget: Widget) => {
 											: "descending"
 										: "none",
 								)
-								.attr("style", styleText(cellStyle(column))),
-						),
+								.attr("style", styleText(cellStyle(column, isText ? "left" : "right")))
+						}),
 					),
 				),
 				TableBody(h).children(
@@ -214,13 +227,18 @@ const tableTile = <M>(h: Html.H<M>, ctx: TileContext<M>, widget: Widget) => {
 						TableRow(h).children(
 							Arr.map(columns, (column, index) => {
 								const value = row[column.field]
+								const isNumeric = !textFields.includes(column.field)
 								const color = thresholdColor(value, column.thresholds)
-								return TableCell(h, cn("text-xs", columnVisibilityClass(index)))
+								return TableCell(
+									h,
+									cn("text-xs", isNumeric && "tabular-nums", columnVisibilityClass(index)),
+								)
 									.attr(
 										"style",
 										styleText(
 											cellStyle(
 												column,
+												isNumeric ? "right" : "left",
 												color === undefined ? {} : { color, fontWeight: "500" },
 											),
 										),
@@ -301,12 +319,20 @@ const listCell = <M>(h: Html.H<M>, column: Column, index: number, row: Row) => {
 						.attr("target", "_blank")
 						.children(display)
 				: display
-	return TableCell(h, className)
-		.attr("style", styleText(cellStyle(column)))
-		.children(content)
+	const isLink =
+		(column.field === "traceId" || column.field === "spanName") &&
+		typeof value === "string" &&
+		value !== ""
+	return isLink
+		? TableCell(h, className)
+				.attr("style", styleText(cellStyle(column)))
+				.children(content)
+		: TruncatedTableCell(h, cn(className, "max-w-72"))
+				.attr("style", styleText(cellStyle(column)))
+				.children(TruncatedText(h, { text: display }))
 }
 
-/** Raw rows, trace ids and span names as links. TODO(list): truncated cell bodies. */
+/** Raw rows, trace ids and span names as links, with truncated cell bodies and sticky headers. */
 const listTile = <M>(h: Html.H<M>, ctx: TileContext<M>, widget: Widget) => {
 	const options = frame(ctx, widget, {
 		contentClassName: "flex-1 min-h-0 overflow-auto p-0",
@@ -322,8 +348,8 @@ const listTile = <M>(h: Html.H<M>, ctx: TileContext<M>, widget: Widget) => {
 				value === null || value === undefined || typeof value !== "object" || Arr.isArray(value),
 		)
 		return [
-			Table(h).children(
-				TableHeader(h).children(
+			Table(h, { scroll: false }).children(
+				TableHeader(h, { sticky: true }).children(
 					TableRow(h).children(
 						Arr.map(columns, (column, index) =>
 							TableHead(h, [column.header], cn("text-xs", columnVisibilityClass(index))).attr(
@@ -353,12 +379,13 @@ const markdownTile = <M>(h: Html.H<M>, ctx: TileContext<M>, widget: Widget) => {
 		{
 			widgetId: widget.id,
 			title: titleOf(ctx, widget.display.title, "Note"),
+			description: descriptionOf(ctx, widget.display.description),
 			isEdit: ctx.isEdit,
 			hasGrip: ctx.hasGrip,
 			menu: ctx.menu,
 			isMenuOpen: ctx.isMenuOpen,
 			timeRangeLabel: timeRangeLabelOf(ctx, widget),
-			contentClassName: "flex-1 min-h-0 overflow-auto p-2 @min-[220px]/widget:p-3",
+			contentClassName: "flex-1 min-h-0 overflow-auto px-3 pb-3",
 		},
 		[
 			Str.trim(content) === ""

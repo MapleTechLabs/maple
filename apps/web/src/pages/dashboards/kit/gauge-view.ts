@@ -93,7 +93,10 @@ export const gaugeDial = <M>(h: Html.H<M>, glowId: string, value: unknown, optio
 			Arr.map(g.labels, (label) =>
 				h.svgText
 					.class("fill-muted-foreground")
-					.attr("style", styleText({ fontSize: `${LABEL_FONT_SIZE}px` }))
+					.attr(
+						"style",
+						styleText({ fontSize: `${LABEL_FONT_SIZE}px`, fontVariantNumeric: "tabular-nums" }),
+					)
 					.attrs({ x: String(label.x), y: String(label.y), ...centered })
 					.children(label.text),
 			),
@@ -105,6 +108,7 @@ export const gaugeDial = <M>(h: Html.H<M>, glowId: string, value: unknown, optio
 						fontSize: `${g.valueFontSize}px`,
 						fontWeight: "600",
 						letterSpacing: "-0.02em",
+						fontVariantNumeric: "tabular-nums",
 					}),
 				)
 				.attrs({ x: String(cx), y: String(VALUE_Y), ...centered })

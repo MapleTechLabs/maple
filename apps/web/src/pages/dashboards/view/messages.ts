@@ -4,6 +4,7 @@
 import { DashboardVariableSchema } from "@maple/domain/http"
 import { Command, Mount, UiSchema } from "effect/ui"
 import * as Chart from "@maple/views/charts/chart"
+import { LinkedCursorMessage } from "@maple/views/kit/charts/LinkedCursor"
 import { Array as Arr, Clock, Duration, Effect, Queue, Schema, Stream } from "effect"
 import { WriteSync } from "../model/kit/store"
 import { WidgetFailure } from "../model/kit/widget-data"
@@ -88,6 +89,8 @@ export const ViewMessage = UiSchema.TaggedEnum({
 	ClosedEmbedDialog: {},
 	PickedEmbedTab: { value: Schema.String },
 	ClickedMakePublic: {},
+	ClosedExpandedWidget: {},
+	GotLinkedCursor: { message: LinkedCursorMessage },
 	ClosedPicker: {},
 	PickedPickerTab: { value: Schema.String },
 	ClickedWidgetPreset: { presetId: Schema.String },
