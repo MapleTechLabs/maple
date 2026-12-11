@@ -2,6 +2,7 @@ import type { Duration } from "effect"
 import { Effect, Layer, Redacted } from "effect"
 import { FetchHttpClient } from "effect/http"
 import { type MapleRegion, warnIfKeylessMapleIngest } from "@maple/browser-session/region"
+import { hasCredentialHeader } from "../shared/flush-core.js"
 import { headSamplerAt, type MapleSamplingOptions } from "../shared/head-sampler.js"
 import { type ExportDrop, makeOtlpLayer } from "../shared/otlp-layer.js"
 import type { MapleSpanOptions } from "../shared/span-options.js"
@@ -22,7 +23,7 @@ const warnIfDoomed = (resolved: ResolvedResource): void =>
 	warnIfKeylessMapleIngest({
 		logPrefix: "[MapleServerSDK]",
 		endpoint: resolved.endpoint,
-		hasIngestKey: resolved.ingestKey !== undefined || resolved.headers.authorization !== undefined,
+		hasIngestKey: resolved.ingestKey !== undefined || hasCredentialHeader(resolved.headers),
 		hint: "Set MAPLE_INGEST_KEY, or point MAPLE_ENDPOINT at your own collector.",
 	})
 

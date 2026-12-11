@@ -78,8 +78,9 @@ export interface ResolvedResource {
 	readonly endpoint: string
 	readonly ingestKey: Redacted.Redacted | undefined
 	/**
-	 * Extra export request headers from `OTEL_EXPORTER_OTLP_HEADERS`, names lower-cased.
-	 * They may hold a credential: never log them or copy them into an attribute.
+	 * Extra export request headers from `OTEL_EXPORTER_OTLP_HEADERS`, names lower-cased; empty
+	 * unless `OTEL_EXPORTER_OTLP_ENDPOINT` is the endpoint in use. They may hold a credential:
+	 * never log them or copy them into an attribute.
 	 */
 	readonly headers: Record<string, string>
 	readonly resource: {
@@ -119,7 +120,9 @@ export const resolveResource = Effect.fn("resolveResource")(function* (config: R
 
 	const envIngestKey = yield* EnvConfig.ingestKey
 	const ingestKey = config.ingestKey ? Redacted.make(config.ingestKey) : Option.getOrUndefined(envIngestKey)
-	const headers = yield* EnvConfig.otlpHeaders
+	// An endpoint set in code is not the OTel-configured exporter, so its headers stay out.
+	const envHeaders = yield* EnvConfig.otlpHeaders
+	const headers = config.endpoint ? {} : envHeaders
 
 	// Only OTEL_SERVICE_NAME may override `service.name` from OTEL_RESOURCE_ATTRIBUTES (OTel spec).
 	const envResourceAttributes = yield* EnvConfig.otelResourceAttributes
@@ -212,10 +215,9 @@ export const resolveResourceFromEnv = (
 			? Redacted.make(rawIngestKey)
 			: undefined
 
-	const headers = Option.match(Option.fromNullishOr(stringOrUndefined(env.OTEL_EXPORTER_OTLP_HEADERS)), {
-		onSome: EnvConfig.parseOtlpHeaders,
-		onNone: (): Record<string, string> => ({}),
-	})
+	const headers = config.endpoint
+		? {}
+		: EnvConfig.resolveOtlpHeaders((key) => stringOrUndefined(env[key]))
 
 	const envCommitSha =
 		stringOrUndefined(env.COMMIT_SHA) ??

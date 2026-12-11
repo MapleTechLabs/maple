@@ -104,4 +104,39 @@ describe("parseOtlpHeaders", () => {
 	it("keeps an equals sign inside a value and skips malformed pairs", () => {
 		expect(EnvConfig.parseOtlpHeaders("a=b=c,broken,=x")).toEqual({ a: "b=c" })
 	})
+
+	it("skips a header fetch would refuse, warning without quoting it", () => {
+		const warnings: Array<string> = []
+		const warn = (message: string) => void warnings.push(message)
+		// A newline in a value, a space in a name, an empty value.
+		const input = "x-api-key=s3cret%0Aline,bad name=v,authorization=,ok=1"
+		expect(EnvConfig.parseOtlpHeaders(input, warn)).toEqual({ ok: "1" })
+		expect(warnings).toHaveLength(1)
+		expect(warnings[0]).toContain("skipped 3")
+		expect(warnings[0]).not.toContain("s3cret")
+	})
+})
+
+describe("resolveOtlpHeaders", () => {
+	const headers = (env: Record<string, string>) => EnvConfig.resolveOtlpHeaders((key) => env[key])
+	const OTEL_EXPORTER_OTLP_HEADERS = "x-vendor-key=abc"
+
+	it("applies the headers when OTEL_EXPORTER_OTLP_ENDPOINT is the endpoint in use", () => {
+		expect(headers({ OTEL_EXPORTER_OTLP_HEADERS, OTEL_EXPORTER_OTLP_ENDPOINT: "http://agent:4318" })).toEqual({
+			"x-vendor-key": "abc",
+		})
+	})
+
+	it("keeps them from any other endpoint, so another backend's credential does not leak", () => {
+		// No OTel endpoint: the export goes to Maple's ingest.
+		expect(headers({ OTEL_EXPORTER_OTLP_HEADERS })).toEqual({})
+		// MAPLE_ENDPOINT wins over the OTel endpoint.
+		expect(
+			headers({
+				OTEL_EXPORTER_OTLP_HEADERS,
+				OTEL_EXPORTER_OTLP_ENDPOINT: "http://agent:4318",
+				MAPLE_ENDPOINT: "https://ingest.maple.dev",
+			}),
+		).toEqual({})
+	})
 })

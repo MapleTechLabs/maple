@@ -436,9 +436,35 @@ describe("MapleCloudflareSDK.make head sampling and export headers", () => {
 	})
 
 	it("adds OTEL_EXPORTER_OTLP_HEADERS from bindings, with the ingest key winning", async () => {
-		const bindings = { ...env, OTEL_EXPORTER_OTLP_HEADERS: "X-Scope-OrgID=team-a,Authorization=nope" }
+		const bindings = {
+			MAPLE_INGEST_KEY: "secret",
+			OTEL_EXPORTER_OTLP_ENDPOINT: "https://collector.test",
+			OTEL_EXPORTER_OTLP_HEADERS: "X-Scope-OrgID=team-a,Authorization=nope",
+		}
 		const [call] = await flushed({ serviceName: "unit-test" }, bindings)
 		expect(call?.headers["x-scope-orgid"]).toBe("team-a")
 		expect(call?.headers.authorization).toBe("Bearer secret")
+	})
+
+	it("keeps OTEL_EXPORTER_OTLP_HEADERS away from MAPLE_ENDPOINT", async () => {
+		const bindings = { ...env, OTEL_EXPORTER_OTLP_HEADERS: "X-Scope-OrgID=team-a" }
+		const [call] = await flushed({ serviceName: "unit-test" }, bindings)
+		expect(call?.url).toBe("https://collector.test/v1/traces")
+		expect(call?.headers).not.toHaveProperty("x-scope-orgid")
+	})
+
+	it("stays a no-op keyless against the hosted ingest, whatever headers the environment holds", async () => {
+		const bindings = { OTEL_EXPORTER_OTLP_HEADERS: "Authorization=Basic%20Zm9v,x-vendor-key=zzz" }
+		expect(await flushed({ serviceName: "unit-test" }, bindings)).toEqual([])
+	})
+
+	it("exports keyless to the hosted ingest when the OTel variables carry the credential", async () => {
+		const bindings = {
+			OTEL_EXPORTER_OTLP_ENDPOINT: "https://ingest.maple.dev",
+			OTEL_EXPORTER_OTLP_HEADERS: "x-maple-ingest-key=from-env",
+		}
+		const [call] = await flushed({ serviceName: "unit-test" }, bindings)
+		expect(call?.url).toBe("https://ingest.maple.dev/v1/traces")
+		expect(call?.headers["x-maple-ingest-key"]).toBe("from-env")
 	})
 })

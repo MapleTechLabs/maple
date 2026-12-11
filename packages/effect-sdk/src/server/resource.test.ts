@@ -98,23 +98,41 @@ describe("vcs.ref.head.revision from serviceVersion", () => {
 })
 
 describe("OTEL_EXPORTER_OTLP_HEADERS", () => {
-	const headersFor = (env: Record<string, string>) =>
+	const headersFor = (env: Record<string, string>, config: Parameters<typeof resolveResource>[0] = {}) =>
 		Effect.runPromise(
-			resolveResource({}).pipe(
+			resolveResource(config).pipe(
 				Effect.provideService(ConfigProvider.ConfigProvider, ConfigProvider.fromEnv({ env })),
 				Effect.map((resolved) => resolved.headers),
 			),
 		)
+	const OTEL_EXPORTER_OTLP_ENDPOINT = "http://agent:4318"
+	const OTEL_EXPORTER_OTLP_HEADERS = "X-Scope-OrgID=team-a,x-api-key=k%3D1"
+	const expected = { "x-scope-orgid": "team-a", "x-api-key": "k=1" }
 
 	it("is empty when unset", async () => {
-		expect(await headersFor({})).toEqual({})
-		expect(resolveResourceFromEnv({}, {}).headers).toEqual({})
+		expect(await headersFor({ OTEL_EXPORTER_OTLP_ENDPOINT })).toEqual({})
+		expect(resolveResourceFromEnv({ OTEL_EXPORTER_OTLP_ENDPOINT }, {}).headers).toEqual({})
 	})
 
 	it("resolves the same headers from a ConfigProvider and from Worker bindings", async () => {
-		const env = { OTEL_EXPORTER_OTLP_HEADERS: "X-Scope-OrgID=team-a,x-api-key=k%3D1" }
-		const expected = { "x-scope-orgid": "team-a", "x-api-key": "k=1" }
+		const env = { OTEL_EXPORTER_OTLP_ENDPOINT, OTEL_EXPORTER_OTLP_HEADERS }
 		expect(await headersFor(env)).toEqual(expected)
 		expect(resolveResourceFromEnv(env, {}).headers).toEqual(expected)
+	})
+
+	it("drops them when the export goes anywhere but OTEL_EXPORTER_OTLP_ENDPOINT", async () => {
+		const toDefaultIngest = { OTEL_EXPORTER_OTLP_HEADERS }
+		const toMapleEndpoint = {
+			OTEL_EXPORTER_OTLP_ENDPOINT,
+			OTEL_EXPORTER_OTLP_HEADERS,
+			MAPLE_ENDPOINT: "https://proxy.test",
+		}
+		const toCodeEndpoint = { OTEL_EXPORTER_OTLP_ENDPOINT, OTEL_EXPORTER_OTLP_HEADERS }
+		expect(await headersFor(toDefaultIngest)).toEqual({})
+		expect(resolveResourceFromEnv(toDefaultIngest, {}).headers).toEqual({})
+		expect(await headersFor(toMapleEndpoint)).toEqual({})
+		expect(resolveResourceFromEnv(toMapleEndpoint, {}).headers).toEqual({})
+		expect(await headersFor(toCodeEndpoint, { endpoint: "https://code.test" })).toEqual({})
+		expect(resolveResourceFromEnv(toCodeEndpoint, { endpoint: "https://code.test" }).headers).toEqual({})
 	})
 })

@@ -204,19 +204,59 @@ export const traceSampleRate = Effect.gen(function* () {
 	// An unreadable provider means no sampler was asked for: every trace is kept.
 }).pipe(Effect.orElseSucceed(() => undefined))
 
-/**
- * Parse the OTel-standard `OTEL_EXPORTER_OTLP_HEADERS`: comma-separated
- * `name=value` pairs, values optionally URL-encoded. Names are lower-cased so a
- * header the SDK sets itself replaces one from the environment, whatever its case.
- */
-export const parseOtlpHeaders = (input: string): Record<string, string> =>
-	Rec.mapKeys(parseOtelResourceAttributes(input), (name) => Str.toLowerCase(name))
+const HEADER_NAME = /^[!#$%&'*+.^_`|~0-9A-Za-z-]+$/
+// A value `fetch` refuses fails every export, and some runtimes quote it in the error they throw.
+const HEADER_VALUE = /^[\x20-\x7e\x80-\xff]+$/
 
-/** Resolve and parse `OTEL_EXPORTER_OTLP_HEADERS`. Redacted: it usually carries a credential. */
-export const otlpHeaders = Effect.gen(function* () {
-	const raw = yield* Config.option(Config.Redacted("OTEL_EXPORTER_OTLP_HEADERS"))
-	return Option.match(raw, {
-		onSome: (value) => parseOtlpHeaders(Redacted.value(value)),
-		onNone: (): Record<string, string> => ({}),
+/**
+ * Parse the OTel-standard `OTEL_EXPORTER_OTLP_HEADERS`: comma-separated `name=value` pairs,
+ * values optionally URL-encoded. Names are lower-cased so a header the SDK sets itself
+ * replaces one from here. A pair `fetch` would refuse is skipped, and only counted in the warning.
+ */
+export const parseOtlpHeaders = (
+	input: string,
+	warn: (message: string) => void = defaultWarn,
+): Record<string, string> => {
+	const parsed = Rec.mapKeys(parseOtelResourceAttributes(input), (name) => Str.toLowerCase(name))
+	const valid = Rec.filter(parsed, (value, name) => HEADER_NAME.test(name) && HEADER_VALUE.test(value))
+	const skipped = Rec.size(parsed) - Rec.size(valid)
+	if (skipped > 0) {
+		warn(
+			`[MapleServerSDK] OTEL_EXPORTER_OTLP_HEADERS: skipped ${skipped} header(s) with an invalid name or value.`,
+		)
+	}
+	return valid
+}
+
+/**
+ * The export headers from the environment, through a generic string lookup. They belong to
+ * the OTel-configured exporter, so they apply only when `OTEL_EXPORTER_OTLP_ENDPOINT` is the
+ * endpoint in use: a credential meant for another backend never reaches Maple's ingest.
+ */
+export const resolveOtlpHeaders = (
+	get: (key: string) => string | undefined,
+	warn: (message: string) => void = defaultWarn,
+): Record<string, string> => {
+	const usesOtlpEndpoint =
+		Option.isNone(nonEmpty(get("MAPLE_ENDPOINT"))) &&
+		Option.isSome(nonEmpty(get("OTEL_EXPORTER_OTLP_ENDPOINT")))
+	return Option.match(Option.filter(nonEmpty(get("OTEL_EXPORTER_OTLP_HEADERS")), () => usesOtlpEndpoint), {
+		onSome: (raw) => parseOtlpHeaders(raw, warn),
+		onNone: () => ({}),
 	})
+}
+
+/** Resolve the export headers via the ConfigProvider. Redacted: they usually carry a credential. */
+export const otlpHeaders = Effect.gen(function* () {
+	const maple = yield* Config.option(Config.String("MAPLE_ENDPOINT"))
+	const otlp = yield* Config.option(Config.String("OTEL_EXPORTER_OTLP_ENDPOINT"))
+	const raw = yield* Config.option(Config.Redacted("OTEL_EXPORTER_OTLP_HEADERS"))
+	const values = {
+		MAPLE_ENDPOINT: maple,
+		OTEL_EXPORTER_OTLP_ENDPOINT: otlp,
+		OTEL_EXPORTER_OTLP_HEADERS: Option.map(raw, Redacted.value),
+	}
+	return resolveOtlpHeaders((key) =>
+		Option.getOrUndefined(Option.flatten(Rec.get<string, Option.Option<string>>(values, key))),
+	)
 })

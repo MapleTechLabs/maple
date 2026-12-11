@@ -92,6 +92,10 @@ export interface FlushTransport {
 	readonly post: (url: string, headers: Record<string, string>, body: unknown) => Promise<void>
 }
 
+/** Whether extra headers carry a credential Maple's ingest accepts, so the export is not keyless. */
+export const hasCredentialHeader = (headers: Record<string, string> | undefined): boolean =>
+	Boolean(headers?.authorization || headers?.["x-maple-ingest-key"])
+
 /**
  * Turn a resolved resource into ready-to-POST URLs + headers. Shared by all
  * presets. `keyless` is each preset's answer to "no ingest key": the env-driven
@@ -134,9 +138,9 @@ export const buildResolved = (
 		resource: makeOtlpResource(r.resource),
 		scope: { name: r.resource.serviceName },
 		headers,
-		// An `authorization` header from the environment is a credential too.
 		noOp:
-			headers.authorization === undefined &&
+			r.ingestKey === undefined &&
+			!hasCredentialHeader(r.headers) &&
 			opts.keyless === "disable-at-maple-ingest" &&
 			isMapleIngestEndpoint(baseUrl),
 	}

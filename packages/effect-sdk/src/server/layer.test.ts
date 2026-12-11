@@ -330,23 +330,51 @@ describe("Maple.layer head sampling and OTEL_* environment", () => {
 		expect(exportedSpans()).toEqual([])
 	})
 
+	// Export headers follow the OTel endpoint, so these configs name no endpoint in code.
+	const keyed = { serviceName: "unit-test", ingestKey: "secret", environment: "test" }
+	const tracesCall = () =>
+		Option.getOrThrow(Arr.findFirst(calls, (call) => Str.endsWith("/v1/traces")(call.url)))
+
 	it("adds OTEL_EXPORTER_OTLP_HEADERS, with the ingest key and the SDK's own headers winning", async () => {
-		await run(config, {
+		await run(keyed, {
+			OTEL_EXPORTER_OTLP_ENDPOINT: "https://collector.test",
 			OTEL_EXPORTER_OTLP_HEADERS: "X-Scope-OrgID=team-a,Authorization=Bearer%20env,x-maple-sdk=spoof",
 		})
 
-		const traces = Option.getOrThrow(Arr.findFirst(calls, (call) => Str.endsWith("/v1/traces")(call.url)))
+		const traces = tracesCall()
+		expect(traces.url).toBe("https://collector.test/v1/traces")
 		expect(traces.orgScope).toBe("team-a")
 		expect(traces.authorization).toBe("Bearer secret")
 		expect(traces.sdk).toMatch(/^maple-effect-sdk-server\//)
 	})
 
+	it("keeps OTEL_EXPORTER_OTLP_HEADERS away from an endpoint that is not the OTel one", async () => {
+		const env = {
+			OTEL_EXPORTER_OTLP_ENDPOINT: "https://other-vendor.test",
+			OTEL_EXPORTER_OTLP_HEADERS: "X-Scope-OrgID=team-a",
+		}
+		// An endpoint in code, then MAPLE_ENDPOINT: neither is the exporter the headers were set for.
+		await run(config, env)
+		expect(tracesCall().url).toBe("https://collector.test/v1/traces")
+		expect(tracesCall().orgScope).toBeNull()
+
+		calls.length = 0
+		await run(keyed, { ...env, MAPLE_ENDPOINT: "https://maple-proxy.test" })
+		expect(tracesCall().url).toBe("https://maple-proxy.test/v1/traces")
+		expect(tracesCall().orgScope).toBeNull()
+	})
+
 	it("authenticates with an Authorization header from the environment when there is no key", async () => {
 		const warnSpy = vi.spyOn(console, "warn").mockImplementation(() => {})
-		await run({ serviceName: "unit-test" }, { OTEL_EXPORTER_OTLP_HEADERS: "Authorization=Bearer%20env" })
+		await run(
+			{ serviceName: "unit-test" },
+			{
+				OTEL_EXPORTER_OTLP_ENDPOINT: "https://ingest.maple.dev",
+				OTEL_EXPORTER_OTLP_HEADERS: "Authorization=Bearer%20env",
+			},
+		)
 
-		const traces = Option.getOrThrow(Arr.findFirst(calls, (call) => Str.endsWith("/v1/traces")(call.url)))
-		expect(traces.authorization).toBe("Bearer env")
+		expect(tracesCall().authorization).toBe("Bearer env")
 		// Not keyless, so no "set MAPLE_INGEST_KEY" warning against the public ingest.
 		expect(warnSpy).not.toHaveBeenCalled()
 	})

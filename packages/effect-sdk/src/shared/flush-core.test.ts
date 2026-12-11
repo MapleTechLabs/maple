@@ -69,6 +69,11 @@ describe("buildResolved", () => {
 			policy,
 		)
 		expect(keyed.headers.authorization).toBe("Bearer test-key")
+		// The gateway's own key header counts too; a header that is no credential does not.
+		const keyHeader = { ...keylessTo("https://ingest.maple.dev"), headers: { "x-maple-ingest-key": "k" } }
+		expect(buildResolved(keyHeader, policy).noOp).toBe(false)
+		const noCredential = { ...keylessTo("https://ingest.maple.dev"), headers: { "x-scope-orgid": "a" } }
+		expect(buildResolved(noCredential, policy).noOp).toBe(true)
 	})
 
 	vitestIt("sends keyless writes without Authorization under the send policy", () => {
