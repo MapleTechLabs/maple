@@ -204,8 +204,8 @@ export const inspectTrace = Effect.fn("Observability.inspectTrace")(function* (
 		})
 
 	// The hinted range grown to the trace's index bounds (a day either side is checked), when the
-	// trace runs past it. None when it fits or the check failed: it never fails the read. Spans
-	// farther than that day from the hint are not seen: a read with no hint locates the whole trace.
+	// trace runs past it. None when it fits or the check gave no answer (failed or past its budget:
+	// `checked` is then false). Spans farther than that day from the hint are not seen.
 	const widerRange = (range: QueryRange) => {
 		const startMs = parseWarehouseDateTime(range.start_time)
 		const endMs = parseWarehouseDateTime(range.end_time)
@@ -213,8 +213,8 @@ export const inspectTrace = Effect.fn("Observability.inspectTrace")(function* (
 			startMs: startMs - HINT_CHECK_REACH_MS,
 			endMs: endMs + HINT_CHECK_REACH_MS,
 		}).pipe(
-			Effect.map(
-				Option.flatMap((bounds): Option.Option<QueryRange> =>
+			Effect.map(({ bounds: found, checked }) => ({
+				range: Option.flatMap(found, (bounds): Option.Option<QueryRange> =>
 					bounds.startMs >= startMs && bounds.endMs <= endMs
 						? Option.none()
 						: Option.some({
@@ -226,8 +226,8 @@ export const inspectTrace = Effect.fn("Observability.inspectTrace")(function* (
 								),
 							}),
 				),
-			),
-			Effect.map((range) => ({ range, checked: true })),
+				checked,
+			})),
 			Effect.tapError((error) => Effect.logWarning("trace window check failed", error)),
 			Effect.orElseSucceed(() => ({ range: Option.none<QueryRange>(), checked: false })),
 		)

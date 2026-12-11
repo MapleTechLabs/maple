@@ -68,6 +68,8 @@ const makeExecutor = (
 		wide?: number | "fail" | "hang"
 		/** The count read never answers. */
 		countHangs?: boolean
+		/** Every index probe runs past its budget. */
+		probeOverBudget?: boolean
 		/** Run by a read that never answers, once it is waiting. */
 		onHang?: Effect.Effect<unknown>
 	},
@@ -82,6 +84,14 @@ const makeExecutor = (
 			return query.decodeFirstRow([{ spanCount: opts.totalSpans ?? 0 }]).pipe(Effect.orDie)
 		}
 		captured.probes.push(query.sql)
+		if (opts.probeOverBudget === true)
+			return Effect.fail(
+				new WarehouseQuotaExceededError({
+					message: "the index probe ran past its time limit",
+					pipeName: "traceLocateProbe",
+					setting: "max_execution_time",
+				}),
+			)
 		const lower = probeBound(query.sql, ">=")
 		const upper = probeBound(query.sql, "<")
 		const rows = opts.indexRows ?? (opts.probeTimestamp === undefined ? [] : [opts.probeTimestamp])
@@ -932,6 +942,19 @@ describe("inspectTrace", () => {
 			const captured: Captured = { pipeCalls: [], probes: [], counts: [] }
 			const result = yield* run(
 				makeExecutor(captured, { anyWindow: true, indexRows: LONG_TRACE_ROWS, wide: "fail" }),
+				LONG_TRACE_HINT,
+			)
+			assert.strictEqual(result.spanCount, 1)
+			assert.strictEqual(result.boundsUnchecked, true)
+			assert.isUndefined(result.keptHintWindow)
+		}),
+	)
+
+	it.effect("says the trace's bounds were not checked when the index probe runs past its budget", () =>
+		Effect.gen(function* () {
+			const captured: Captured = { pipeCalls: [], probes: [], counts: [] }
+			const result = yield* run(
+				makeExecutor(captured, { anyWindow: true, probeOverBudget: true }),
 				LONG_TRACE_HINT,
 			)
 			assert.strictEqual(result.spanCount, 1)
