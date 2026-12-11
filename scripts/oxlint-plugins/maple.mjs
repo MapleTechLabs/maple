@@ -725,7 +725,10 @@ export default {
 		"no-effect-die": noEffectDie,
 		"no-effect-or-die": noEffectOrDie,
 		// Shared with the published preset (lib/oxlint-config); here with a per-file burndown.
-		"no-manual-undefined-map": noManualUndefinedMap({ allowanceFor: undefinedMapAllowance }),
+		"no-manual-undefined-map": noManualUndefinedMap({
+			allowanceFor: undefinedMapAllowance,
+			staleHint: "Run `bun run lint:undefined-map-baseline`.",
+		}),
 		"no-ordie-compiled-query": noOrDieCompiledQuery,
 		"no-raw-tool-layer": noRawToolLayer,
 		"no-react-use-effect": noReactUseEffect,

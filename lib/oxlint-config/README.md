@@ -112,9 +112,11 @@ TypeScript inferred widens to `string` through a generic call (annotate the call
 parameter. Keep the ternary there with an `oxlint-disable-next-line` and the reason.
 
 To adopt it in a codebase with existing sites, build the rule from its factory and give each file
-an allowance; a file over its allowance has every site reported, and sites under an
-`oxlint-disable` comment are not counted (set `respectEslintDisableDirectives: false`, as
-`base.json` does, so the `eslint-disable` spelling does not hide a counted site):
+an allowance: the count it has, or `[least, most]` while other branches still change it. A file
+over its allowance has every site reported; a file under it is reported once, so the allowance is
+lowered and only shrinks (`staleHint` is appended to that report). Sites under an `oxlint-disable`
+comment are not counted (set `respectEslintDisableDirectives: false`, as `base.json` does, so the
+`eslint-disable` spelling does not hide a counted site):
 
 ```js
 import { noManualUndefinedMap } from "@maple-dev/oxlint-config/plugins/undefined-map.mjs"
