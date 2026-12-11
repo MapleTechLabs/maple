@@ -97,7 +97,9 @@ rewrite, so these pass:
   callback would lose that;
 - a branch that calls the checked member as a method (it would lose its `this`; `value.method?.()`
   is the fix there) or writes to it;
-- a computed index (`rows[i]`) and `null` checks.
+- a branch that reads the checked member from a function it creates: the function would read it
+  when it runs, and a callback parameter holds the value from the check;
+- an index that is not a literal (`rows[i]`) and `null` checks.
 
 A value that is already an `Option` takes `Option.map` and `Option.getOrUndefined`.
 
@@ -107,8 +109,8 @@ TypeScript inferred widens to `string` through a generic call (annotate the call
 parameter. Keep the ternary there with an `oxlint-disable-next-line` and the reason.
 
 To adopt it in a codebase with existing sites, build the rule from its factory and give each file
-an allowance; a file over its allowance has every site reported, and sites under a disable
-directive are not counted:
+an allowance; a file over its allowance has every site reported, and sites oxlint's disable
+comments cover are not counted:
 
 ```js
 import { noManualUndefinedMap } from "@maple-dev/oxlint-config/plugins/undefined-map.mjs"

@@ -35,7 +35,7 @@ export default { meta: { name: "local" }, rules: { "no-manual-undefined-map": no
 			plugins: [],
 			jsPlugins: [plugin],
 			categories: { correctness: "off" },
-			options: { reportUnusedDisableDirectives: "deny" },
+			options: { reportUnusedDisableDirectives: "deny", respectEslintDisableDirectives: false },
 			rules: { "local/no-manual-undefined-map": "error" },
 		}),
 	)
@@ -137,7 +137,7 @@ describe("no-manual-undefined-map: what it reports", () => {
 	test("a method call or a write on the checked value passes", () => {
 		expect(
 			flagged([
-				`declare const api: { load?: (id: string) => number; count?: number; tag?: (s: TemplateStringsArray) => string }`,
+				`declare const api: { load?: (id: string) => number; count?: number; list?: Array<number>; tag?: (s: TemplateStringsArray) => string }`,
 				`declare let y: number | undefined`,
 				`export const a = api.load === undefined ? undefined : api.load("a")`,
 				`export const b = api.load === undefined ? undefined : (api.load as (id: string) => number)("a")`,
@@ -149,8 +149,30 @@ describe("no-manual-undefined-map: what it reports", () => {
 				`export const j = api.count === undefined ? undefined : ([api.count] = [2])`,
 				`export const k = api.count === undefined ? undefined : ({ n: api.count } = { n: 2 })`,
 				`export const l = y === undefined ? undefined : (y = y + 1)`,
+				`export const m = api.load === undefined ? undefined : (api.load satisfies (id: string) => number)("a")`,
+				`export const n = api.load === undefined ? undefined : (<(id: string) => number>api.load)("a")`,
+				`export const o = api.count === undefined ? undefined : ([api.count = 1] = [])`,
+				`export const p = api.list === undefined ? undefined : ([...api.list] = [1])`,
+				`export const q = y === undefined ? undefined : [1, 2].map(() => { for (y of [3]) {} return y })`,
+				`export const r = y === undefined ? undefined : [1, 2].map(() => { for (y in {}) {} return y })`,
 			]),
 		).toEqual([])
+	})
+
+	test("a member read later, or under another `this`, passes; a variable read later is reported", () => {
+		expect(
+			flagged([
+				// The callback would hold the value from now; the closure reads it when it runs.
+				`export const a = params.env === undefined ? undefined : () => f(params.env!)`,
+				`export class Box {`,
+				`	value?: string`,
+				`	later() { return this.value === undefined ? undefined : () => f(this.value!) }`,
+				`	other() { return this.value === undefined ? undefined : { size(this: { value: string }) { return f(this.value) } } }`,
+				`	now() { return this.value === undefined ? undefined : f(this.value) }`,
+				`}`,
+				`export const b = x === undefined ? undefined : () => f(x)`,
+			]),
+		).toEqual([6, 8])
 	})
 
 	test("a component of the checked object rendered in the branch passes", () => {
@@ -234,11 +256,32 @@ describe("no-manual-undefined-map: the fix", () => {
 		expect(bare.match(/UndefinedOr \}/g)).toHaveLength(1)
 	})
 
+	test("a new import keeps the lines around it whole", () => {
+		const site = `export const a = x === undefined ? undefined : f(x)`
+		const top = (lines: ReadonlyArray<string>) =>
+			fixed([...lines, PRELUDE, site])
+				.output.split("\n")
+				.slice(0, lines.length + 1)
+		const added = `import { UndefinedOr } from "effect"`
+		for (const lines of [
+			[`import { join } from "node:path" // the comment stays on this import`],
+			[`import { join } from "node:path"; export const joined = join("a")`],
+			[`// @ts-nocheck`],
+			[`#!/usr/bin/env bun`],
+			[`#!/usr/bin/env bun`, `/// <reference types="node" />`, `"use strict"`],
+		])
+			expect(top(lines)).toEqual([...lines, added])
+		// A comment that only describes the file is not a pragma: the import goes above it.
+		expect(top([`// Helpers for the page.`])).toEqual([added, `// Helpers for the page.`])
+	})
+
 	test("a file where UndefinedOr already means something else is reported, not rewritten", () => {
 		for (const taken of [
 			`import type { UndefinedOr } from "effect"`,
 			`import { UndefinedOr } from "./helpers"`,
 			`const UndefinedOr = { map: () => 1 }`,
+			`declare const lib: { UndefinedOr: number }\nconst { UndefinedOr } = lib`,
+			`export const g = (UndefinedOr: number) => UndefinedOr`,
 		]) {
 			const { output, reports } = fixed([
 				taken,
@@ -254,6 +297,15 @@ describe("no-manual-undefined-map: the fix", () => {
 			`export const a = x === undefined ? undefined : f(x)`,
 		])
 		expect(namespace.output.match(/^import /gm)).toHaveLength(1)
+		// A property of that name on something else is not the binding.
+		const property = fixed([
+			`import { Schema } from "effect"`,
+			PRELUDE,
+			`export const S = Schema.UndefinedOr(Schema.String)`,
+			`export const a = x === undefined ? undefined : f(x)`,
+		])
+		expect(property.reports).toEqual([])
+		expect(property.output.split("\n")[0]).toBe(`import { Schema, UndefinedOr } from "effect"`)
 		expect(namespace.output).toContain(`export const a = UndefinedOr.map(x, (x) => f(x))`)
 	})
 
@@ -298,6 +350,17 @@ describe("no-manual-undefined-map: the fix", () => {
 		expect(output).toContain(`UndefinedOr.map(x, (x) => ({ kind: "a", x } as const))`)
 		expect(output).toContain(`UndefinedOr.map(x, (x) => (f(x), x.length))`)
 		expect(output).toContain(`UndefinedOr.map(x, (x) => ({ x }.x))`)
+	})
+
+	test("a `__proto__` key keeps its long form", () => {
+		const { output, reports } = fixed([
+			`declare const bag: { __proto__?: object; id?: string }`,
+			`export const a = { ...(bag.__proto__ === undefined ? undefined : { __proto__: bag.__proto__ }) }`,
+			`export const b = { ...(bag.id === undefined ? undefined : { id: bag.id }) }`,
+		])
+		expect(reports).toEqual([])
+		expect(output).toContain(`UndefinedOr.map(bag.__proto__, (__proto__) => ({ __proto__: __proto__ }))`)
+		expect(output).toContain(`UndefinedOr.map(bag.id, (id) => ({ id }))`)
 	})
 
 	test("nested sites convert level by level", () => {
@@ -381,6 +444,65 @@ describe("no-manual-undefined-map: allowances", () => {
 		)
 		expect(unused.reports).toHaveLength(1)
 		expect(unused.reports[0]).toContain("Unused")
+	})
+})
+
+describe("no-manual-undefined-map: disable comments", () => {
+	const RULE = "local/no-manual-undefined-map"
+	const site = (name: string) => `export const ${name} = x === undefined ? undefined : f(x)`
+	// One site is always live. A second live site takes the file over its allowance of one, so
+	// both are reported with the count; a site only one side calls disabled gives another result.
+	const live = (lines: ReadonlyArray<string>) => {
+		const reports = run([PRELUDE, site("first"), ...lines].join("\n"), { allowance: 1 }).reports.filter(
+			(report) => !report.includes("Unused"),
+		)
+		for (const report of reports) expect(report).toContain(`now has ${reports.length}`)
+		return reports.length
+	}
+
+	test("the rule calls a site disabled exactly when oxlint drops its report", () => {
+		const disabled: ReadonlyArray<ReadonlyArray<string>> = [
+			[`// oxlint-disable-next-line ${RULE} -- the literal union widens`, site("s")],
+			[`// oxlint-disable-next-line`, site("s")],
+			[`// oxlint-disable-next-line other/rule, ${RULE}`, site("s")],
+			[`/* oxlint-disable-next-line ${RULE}`, `*/`, site("s")],
+			[`${site("s")} // oxlint-disable-line ${RULE}`],
+			// A region for all rules and a region for one rule close only on their own kind.
+			[`/* oxlint-disable */`, site("s"), `/* oxlint-enable ${RULE} */`, site("t")],
+			[`/* oxlint-disable ${RULE} */`, site("s"), `/* oxlint-enable */`, site("t")],
+			[`/* oxlint-disable ${RULE} */`, site("s"), `/* oxlint-enable other/rule */`, site("t")],
+		]
+		for (const lines of disabled) expect([lines, live(lines)]).toEqual([lines, 0])
+		const one: ReadonlyArray<ReadonlyArray<string>> = [
+			[`/* oxlint-disable */`, site("s"), `/* oxlint-enable */`, site("t")],
+			[`/* oxlint-disable ${RULE} */`, site("s"), `/* oxlint-enable ${RULE} */`, site("t")],
+			// A region covers a site it starts inside of.
+			[
+				`export const s = x === undefined ? undefined : /* oxlint-disable ${RULE} */ f(x)`,
+				`/* oxlint-enable ${RULE} */`,
+				site("t"),
+			],
+			[`// oxlint-disable-next-line no-manual-undefined-map`, site("s")],
+			[`// oxlint-disable-next-line other/no-manual-undefined-map`, site("s")],
+			[`// eslint-disable-next-line ${RULE}`, site("s")],
+			[`/** oxlint-disable-next-line ${RULE} */`, site("s")],
+			[`// oxlint-disable-next-line ${RULE}`, ``, site("s")],
+			[`/* oxlint-disable-line ${RULE} */ ${site("s")}`],
+			[`${site("s")} /* oxlint-disable ${RULE} */`, `/* oxlint-enable ${RULE} */`],
+			// A `-line` comment covers a site that starts in its line, not one that runs through it.
+			[
+				`export const s = x === undefined // oxlint-disable-next-line ${RULE}`,
+				`	? undefined : f(x)`,
+			],
+			[`export const s = x === undefined`, `	? undefined : f(x) // oxlint-disable-line ${RULE}`],
+			[
+				`export const s = x === undefined ? undefined : {`,
+				`	// oxlint-disable-next-line ${RULE}`,
+				`	inner: x === undefined ? undefined : f(x),`,
+				`	x }`,
+			],
+		]
+		for (const lines of one) expect([lines, live(lines)]).toEqual([lines, 2])
 	})
 })
 

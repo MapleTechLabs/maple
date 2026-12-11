@@ -64,10 +64,9 @@ const fail = (message: string): never => {
 
 // Pull requests are merged with HEAD, so a conversion still in the working tree would be counted twice.
 const BASELINE_PATH = "scripts/oxlint-plugins/undefined-map-baseline.json"
-const dirty = Arr.filter(
-	run(["git", "status", "--porcelain", "--untracked-files=no"]).out.split("\n"),
-	(line) => line !== "" && !line.endsWith(BASELINE_PATH),
-)
+const status = run(["git", "status", "--porcelain", "--untracked-files=no"])
+if (!status.ok) fail(`Could not read the state of the working tree:\n${status.err}`)
+const dirty = Arr.filter(status.out.split("\n"), (line) => line !== "" && !line.endsWith(BASELINE_PATH))
 if (dirty.length > 0)
 	fail(
 		`Commit your changes first: open pull requests are merged with HEAD, not the working tree.\n${dirty.slice(0, 10).join("\n")}`,
@@ -144,10 +143,10 @@ const openPullCounts = (): ReadonlyArray<{
 		if (merged.code === 1) return { pull: pull.number, counts: {} }
 		const tree = Str.trim(merged.out.split("\n")[0] ?? "")
 		if (!merged.ok || tree === "") fail(`Could not merge #${pull.number} with HEAD:\n${merged.err}`)
+		const diff = run(["git", "diff", "--name-only", "--no-renames", "--diff-filter=AM", "HEAD", tree])
+		if (!diff.ok) fail(`Could not list what #${pull.number} changes:\n${diff.err}`)
 		const changed = Arr.filter(
-			run(["git", "diff", "--name-only", "--no-renames", "--diff-filter=AM", "HEAD", tree]).out.split(
-				"\n",
-			),
+			diff.out.split("\n"),
 			(file) =>
 				SOURCE.test(file) &&
 				Arr.some(TARGETS, (target) => file === target || file.startsWith(`${target}/`)),
