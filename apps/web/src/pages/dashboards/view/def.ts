@@ -123,6 +123,8 @@ export const ViewModel = Schema.Struct({
 	embedWidgetId: Schema.NullOr(Schema.String),
 	embedTab: Schema.Literals(["html", "react"]),
 	embedNowMs: Schema.Number,
+	/** A single tile opened full-width for closer inspection. */
+	expandedWidgetId: Schema.NullOr(Schema.String),
 	/** The history panel; each opening reads the version list again. */
 	isHistoryOpen: Schema.Boolean,
 	versionsGeneration: Schema.Number,
@@ -187,6 +189,7 @@ export const entryModel: ViewModel = {
 	embedWidgetId: null,
 	embedTab: "html",
 	embedNowMs: 0,
+	expandedWidgetId: null,
 	isHistoryOpen: false,
 	versionsGeneration: 0,
 	previewedVersionId: null,

@@ -6,6 +6,7 @@ import type { DashboardDocument } from "@maple/domain/http"
 import type * as Policy from "@maple/domain/policy"
 import { Component } from "effect/ui"
 import { Story } from "effect/ui/testing"
+import { LinkedCursorMessage } from "@maple/views/kit/charts/LinkedCursor"
 import { Array as Arr, Effect, Option, Result, type Scope } from "effect"
 import { assert, describe, it } from "vitest"
 import { Navigate, ReconnectOrgCollections, ShowToast } from "../../../app-requests"
@@ -246,6 +247,45 @@ describe("dashboard view: off-screen tiles", () => {
 				const s = yield* entered()
 				s.send(ViewMessage.HidTile({ widgetId: "total-errors" }))
 				assert.strictEqual(s.model.tiles["total-errors"], undefined)
+			}),
+		))
+})
+
+describe("dashboard view: expand tile and linked zoom", () => {
+	it("expands a tile from its menu and closes cleanly", () =>
+		run(
+			Effect.gen(function* () {
+				const s = yield* entered()
+				s.send(ViewMessage.PickedWidgetAction({ widgetId: "services", value: "expand" }))
+				assert.strictEqual(s.model.expandedWidgetId, "services")
+				s.send(ViewMessage.ClosedExpandedWidget())
+				assert.strictEqual(s.model.expandedWidgetId, null)
+			}),
+		))
+
+	it("zooming a chart updates the viewer time range in view mode, but stays ignored in edit mode", () =>
+		run(
+			Effect.gen(function* () {
+				const view = yield* entered()
+				const startMs = Date.parse("2026-10-01T10:00:00.000Z")
+				const endMs = Date.parse("2026-10-01T11:30:00.000Z")
+				view.send(
+					ViewMessage.GotLinkedCursor({
+						message: LinkedCursorMessage.SelectedChartRange({ startMs, endMs }),
+					}),
+				).expectExact(Navigate, ReadViewClock)
+				assert.deepStrictEqual(navigated(view), {
+					url: "/dashboards/dash_platform?from=2026-10-01T10%3A00%3A00.000Z&to=2026-10-01T11%3A30%3A00.000Z",
+					isReplace: true,
+				})
+				view.resolve(ReadViewClock, ViewMessage.ReadClock({ nowMs: VIEW_NOW }))
+
+				const edit = yield* entered({ search: { mode: "edit" } })
+				edit.send(
+					ViewMessage.GotLinkedCursor({
+						message: LinkedCursorMessage.SelectedChartRange({ startMs, endMs }),
+					}),
+				).expectNone()
 			}),
 		))
 })

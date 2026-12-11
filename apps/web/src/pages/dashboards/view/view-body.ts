@@ -9,7 +9,9 @@ import type { Html } from "effect/ui/html"
 import { TONE_TEXT } from "@maple/ui/lib/tone"
 import { Alert, AlertAction, AlertDescription, AlertTitle } from "@maple/views/kit/Alert"
 import { Button, LinkButton } from "@maple/views/kit/Button"
-import { ChartSkeleton } from "@maple/views/kit/ChartSkeleton"
+import { Card } from "@maple/views/kit/Card"
+import { ChartSkeleton, type ChartSkeletonVariant } from "@maple/views/kit/ChartSkeleton"
+import { Badge } from "@maple/views/kit/Display"
 import {
 	Empty,
 	EmptyContent,
@@ -34,28 +36,28 @@ import { PageDocsLink } from "../../../kit/SignalEmptyState"
 
 /** The ghost tiles: four stats, two charts, one wide chart. */
 export const ViewSkeleton = <M>(h: Html.H<M>) => {
-	const ghost = (index: number, className: string) =>
-		h.div
-			.attrs({
-				class: `flex flex-col overflow-hidden rounded-md ring-1 ring-border bg-card animate-tile-in motion-reduce:animate-none ${className}`,
-				style: `animation-delay: ${index * 40}ms`,
-			})
+	const ghost = (index: number, className: string, variant: ChartSkeletonVariant) =>
+		Card(h, `overflow-hidden animate-tile-in motion-reduce:animate-none ${className}`)
+			.attr("style", `animation-delay: ${index * 40}ms`)
 			.children(
-				HStack(h, { align: "center", className: "px-3 pt-3 pb-2" }).children(
+				HStack(h, { align: "center", className: "px-3 pt-2.5 pb-1.5" }).children(
 					Skeleton(h, { className: "h-3 w-24" }),
 				),
-				h.div.class("min-h-0 flex-1 p-2 pt-0").children(ChartSkeleton(h, "line")),
+				h.div.class("min-h-0 flex-1 px-3 pb-2.5").children(ChartSkeleton(h, variant)),
 			)
 	return h.div.attrs({ role: "status", "aria-label": "Loading dashboard" }).children(
 		h.span.class("sr-only").children("Loading dashboard"),
-		VStack(h, { gap: "4" })
+		VStack(h, { gap: "3" })
 			.attr("aria-hidden", "true")
 			.children(
 				h.div
-					.class("grid grid-cols-2 gap-4 lg:grid-cols-4")
-					.children(...Arr.map([0, 1, 2, 3], (index) => ghost(index, "h-28"))),
-				Grid(h, { cols: 1, lg: 2, gap: "4" }).children(ghost(4, "h-64"), ghost(5, "h-64")),
-				ghost(6, "h-64"),
+					.class("grid grid-cols-2 gap-3 lg:grid-cols-4")
+					.children(...Arr.map([0, 1, 2, 3], (index) => ghost(index, "h-28", "stat"))),
+				Grid(h, { cols: 1, lg: 2, gap: "3" }).children(
+					ghost(4, "h-64", "area"),
+					ghost(5, "h-64", "bar"),
+				),
+				ghost(6, "h-64", "line"),
 			),
 	)
 }
@@ -151,11 +153,15 @@ export type TitleMessages<M> = Readonly<{
 	onCancel: M
 }>
 
-/** The heading, or its input while renaming. */
+const MAX_VISIBLE_TAGS = 5
+
+/** The heading, or its input while renaming, with optional description and tags. */
 export const BoardTitle = <M>(
 	h: Html.H<M>,
 	options: Readonly<{
 		name: string
+		description?: string | undefined
+		tags?: ReadonlyArray<string> | undefined
 		draft: string | null
 		isReadOnly: boolean
 		messages: TitleMessages<M>
@@ -176,9 +182,28 @@ export const BoardTitle = <M>(
 			),
 		)
 	const isBlank = Str.trim(options.name) === ""
+	const description = Str.trim(options.description ?? "")
+	const tags = options.tags ?? []
+	const shownTags = tags.slice(0, MAX_VISIBLE_TAGS)
+	const overflowTags = tags.length - shownTags.length
+	const meta =
+		tags.length === 0
+			? undefined
+			: [
+					...Arr.map(shownTags, (tag) => Badge(h, { variant: "muted", size: "xs" }).children(tag)),
+					...(overflowTags > 0
+						? [
+								Badge(h, { variant: "muted", size: "xs" })
+									.attr("title", Arr.join(tags, ", "))
+									.children(`+${overflowTags}`),
+							]
+						: []),
+				]
 	return DetailTitle(h, {
 		kind: ["Dashboard"],
 		title: [isBlank ? "Untitled dashboard" : options.name],
+		description: description === "" ? undefined : [description],
+		meta,
 		renamable: !options.isReadOnly,
 		placeholder: isBlank,
 		titleAttributes: {

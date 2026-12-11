@@ -104,6 +104,13 @@ const DELIVERY_DRAIN_BUDGET_MS = 20_000
 // Destinations drained at once. Small: each in-flight delivery holds one of the
 // invocation's outbound connections, which the Postgres pool also draws on.
 const DELIVERY_DESTINATION_CONCURRENCY = 3
+// Rows sent at once for one email destination; one incident's rows still go in queue order.
+// Email goes through the platform binding, so it holds no outbound connection and has no
+// per-destination limit. Other providers stay one at a time: several document per-channel
+// or per-integration rate limits, and a dead webhook must not hold several timeouts.
+const DELIVERY_ROW_CONCURRENCY = 5
+const rowConcurrencyFor = (destination: AlertDestinationRow | undefined) =>
+	destination?.type === "email" ? DELIVERY_ROW_CONCURRENCY : 1
 
 const toDeliveryAttemptFailure = (
 	error:
@@ -1398,18 +1405,40 @@ export const makeAlertDeliveryWorker = (options: {
 			)
 		}
 
-		// Serial within a destination (its failure streak and ordering), parallel
-		// across them, so one dead webhook costs its own rows and not every org's.
-		// The budget is checked per row: a row past it is left unclaimed for the
-		// next tick rather than started.
+		// The budget is checked per row: a row past it is left unclaimed for the next tick.
+		const deliverInTime = (row: AlertDeliveryEventRow) =>
+			Effect.flatMap(now, (time) => (time < deadline ? deliverRow(row) : Effect.void))
+
+		// Parallel across destinations, so one dead webhook costs its own rows and not every
+		// org's. Within one, an incident's rows go in queue order (an open never lands after its
+		// resolve), and different incidents run up to the destination's row concurrency.
 		yield* Effect.forEach(
 			Record.values(Arr.groupBy(rows, (row) => row.destinationId)),
-			(destinationRows) =>
-				Effect.forEach(
-					destinationRows,
-					(row) => Effect.flatMap(now, (time) => (time < deadline ? deliverRow(row) : Effect.void)),
-					{ discard: true },
-				),
+			(destinationRows) => {
+				const destinationRow = destinationFor(destinationRows[0])
+				const concurrency = rowConcurrencyFor(destinationRow)
+				// One at a time keeps the exact queue order; incident lanes only when rows run in parallel.
+				const delivered =
+					concurrency === 1
+						? Effect.forEach(destinationRows, deliverInTime, { discard: true })
+						: Effect.forEach(
+								Record.values(
+									Arr.groupBy(destinationRows, (row) => row.incidentId ?? row.id),
+								),
+								(lane) => Effect.forEach(lane, deliverInTime, { discard: true }),
+								{ concurrency, discard: true },
+							)
+				return delivered.pipe(
+					Effect.withSpan("AlertsService.deliverToDestination", {
+						attributes: {
+							"maple.delivery.destination_id": destinationRows[0].destinationId,
+							"maple.delivery.destination_type": destinationRow?.type ?? "unknown",
+							"maple.alerting.delivery_concurrency": concurrency,
+							"maple.alerting.delivery_rows": destinationRows.length,
+						},
+					}),
+				)
+			},
 			{ concurrency: DELIVERY_DESTINATION_CONCURRENCY, discard: true },
 		)
 

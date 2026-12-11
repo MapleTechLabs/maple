@@ -145,4 +145,23 @@ describe("dashboards list view", () => {
 				}),
 			),
 		).resolves.toBeUndefined())
+
+	it("renders up to three full tags per row with an overflow badge for additional tags", () =>
+		expect(
+			run(
+				Effect.gen(function* () {
+					const tagged = dashboard({
+						id: "dash_tagged",
+						name: "Checkout telemetry",
+						tags: ["payments-production-primary", "slo", "on-call", "tier-1", "checkout"],
+					})
+					const s = yield* over([tagged])
+					s.expect(text("payments-production-primary")).toExist()
+					s.expect(text("slo")).toExist()
+					s.expect(text("on-call")).toExist()
+					s.expect(text("+2")).toExist()
+					s.expect(text("tier-1")).toBeAbsent()
+				}),
+			),
+		).resolves.toBeUndefined())
 })
