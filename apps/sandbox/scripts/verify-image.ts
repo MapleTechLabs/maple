@@ -406,6 +406,65 @@ console.log("\nthe command wrapper")
 		egress,
 	)
 
+	const procs = one("PROCS", wrapped("sh", ["-c", "ls /proc | grep -cE '^[0-9]+$'"]))
+	const procsTrailer = parseTrailer(procs)
+	check(
+		"the command sees only its own processes in /proc",
+		ISOLATION_EXPECTED === "unavailable" ||
+			(procsTrailer._tag === "Some" &&
+				procsTrailer.value.trailer.exitCode === 0 &&
+				procsTrailer.value.trailer.isolation === "isolated" &&
+				Str.isNonEmpty(Str.trim(procsTrailer.value.body)) &&
+				Number(Str.trim(procsTrailer.value.body)) <= 5),
+		procs,
+	)
+
+	const detached = withCheckout([
+		"echo ===DETACHED===",
+		wrapped("node", [
+			"-e",
+			'require("node:child_process").spawn("sleep", ["300"], { detached: true, stdio: "ignore" }).unref(); console.log("spawned")',
+		]),
+		"echo ===DETACHED-END===",
+		// The image has no procps, so count from /proc; ROOTS > 0 proves the scan itself worked.
+		`owners() { for p in /proc/[0-9]*; do stat -c %U "$p" 2>/dev/null; done; }`,
+		`echo "SURVIVORS=$(owners | grep -cx ${SANDBOX_RUN_AS_USER}) ROOTS=$(owners | grep -cx root)"`,
+	])
+	const detachedBody = /===DETACHED===\n([\s\S]*?)\n===DETACHED-END===/.exec(detached.stdout)?.[1] ?? ""
+	const detachedTrailer = parseTrailer(detachedBody)
+	const survivors = /^SURVIVORS=(\S*)/m.exec(detached.stdout)?.[1] ?? "<missing>"
+	const roots = Number(/ROOTS=(\d+)/.exec(detached.stdout)?.[1] ?? "0")
+	check(
+		"a detached child process cannot outlive the command",
+		ISOLATION_EXPECTED === "unavailable" ||
+			(detachedTrailer._tag === "Some" &&
+				detachedTrailer.value.trailer.exitCode === 0 &&
+				detachedTrailer.value.trailer.isolation === "isolated" &&
+				Str.includes("spawned")(detachedTrailer.value.body) &&
+				survivors === "0" &&
+				roots > 0),
+		`${survivors}\n${detached.stdout}\n${detached.stderr}`,
+	)
+
+	const tmpLeak = withCheckout([
+		"echo ===TMP===",
+		wrapped("sh", ["-c", "touch /tmp/maple-sandbox-tmp-leak && test -f /tmp/maple-sandbox-tmp-leak"]),
+		"echo ===TMP-END===",
+		`echo "TMP_LEAK=$(test -e /tmp/maple-sandbox-tmp-leak && echo yes || echo no)"`,
+	])
+	const tmpBody = /===TMP===\n([\s\S]*?)\n===TMP-END===/.exec(tmpLeak.stdout)?.[1] ?? ""
+	const tmpTrailer = parseTrailer(tmpBody)
+	const leaked = /^TMP_LEAK=(.*)$/m.exec(tmpLeak.stdout)?.[1]?.trim() ?? "<missing>"
+	check(
+		"writes to /tmp stay inside the command's private tmpfs and vanish afterwards",
+		ISOLATION_EXPECTED === "unavailable" ||
+			(tmpTrailer._tag === "Some" &&
+				tmpTrailer.value.trailer.exitCode === 0 &&
+				tmpTrailer.value.trailer.isolation === "isolated" &&
+				leaked === "no"),
+		`${leaked}\n${tmpLeak.stdout}\n${tmpLeak.stderr}`,
+	)
+
 	// 4 KiB of output against a 512-byte bound: the trailer must still carry the
 	// true size, because that is what tells a caller its answer was cut.
 	const big = one("BOUND", wrapped("sh", ["-c", "head -c 4096 /dev/zero | tr '\\0' 'x'"], 512))

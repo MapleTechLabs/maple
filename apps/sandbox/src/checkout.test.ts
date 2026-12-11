@@ -1,5 +1,7 @@
 import { spawnSync } from "node:child_process"
-import { existsSync } from "node:fs"
+import { existsSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs"
+import { tmpdir } from "node:os"
+import { join } from "node:path"
 import { assert, describe, it } from "@effect/vitest"
 import {
 	SANDBOX_CHECKOUT_GRACE_MINUTES,
@@ -58,7 +60,7 @@ const trailer = (
 	exitCode: number,
 	outBytes: number,
 	errBytes: number,
-	isolation: "isolated" | "unavailable" = "isolated",
+	isolation: "isolated" | "unavailable" | "failed" = "isolated",
 ) => `\n${SANDBOX_TRAILER} ${exitCode} ${outBytes} ${errBytes} ${isolation}\n`
 
 interface FakeOptions {
@@ -112,14 +114,34 @@ describe("shell quoting", () => {
 })
 
 describe("wrapCommand", () => {
-	it("drops privileges and runs only inside its own network namespace", () => {
+	it("drops privileges and runs only inside isolated network, mount, PID, IPC and UTS namespaces", () => {
 		const wrapped = wrapCommand(request())
-		assert.include(wrapped, "unshare -n")
+		const flags = "--net --mount --pid --ipc --uts --fork --kill-child --mount-proc"
+		assert.include(wrapped, `unshare ${flags}`)
 		assert.include(wrapped, "runuser -u maple-agent --")
 		// The probe decides `ns` first, and the command runs only when it is `isolated`,
 		// so a container that cannot isolate never runs it with egress.
-		assert.isTrue(appearsBefore(wrapped, "unshare -n true", 'if [ "$ns" = isolated ]'))
+		assert.isTrue(appearsBefore(wrapped, `unshare ${flags}`, 'if [ "$ns" = isolated ]'))
 		assert.include(wrapped, "ns=unavailable")
+	})
+
+	it("mounts private bounded tmpfs over the shared temporary directories and, separately, HOME", () => {
+		const wrapped = wrapCommand(request())
+		assert.include(wrapped, "mount -t tmpfs -o size=1g,mode=1777 tmpfs /tmp")
+		assert.include(wrapped, "for d in /var/tmp /dev/shm /run/lock; do")
+		assert.include(wrapped, 'mount --bind /tmp "$d"')
+		assert.include(wrapped, 'mount -t tmpfs -o size=1g,mode=700 tmpfs "$1"')
+	})
+
+	it("runs the command in a per-command cgroup v2 leaf and reaps it on exit or timeout", () => {
+		const wrapped = wrapCommand(request())
+		assert.include(wrapped, "/sys/fs/cgroup/maple-cmds/cmd-$$")
+		assert.include(wrapped, 'echo 256 > "$cg/pids.max"')
+		assert.include(wrapped, 'echo "$BASHPID" > "$cg/cgroup.procs"')
+		assert.include(wrapped, 'echo 1 > "$cg/cgroup.kill"')
+		assert.include(wrapped, 'rmdir "$cg"')
+		assert.include(wrapped, "trap 'trap - EXIT; cleanup; exit 143' TERM INT")
+		assert.isTrue(appearsBefore(wrapped, 'echo "$BASHPID" > "$cg/cgroup.procs"', 'sh "$h"'))
 	})
 
 	it("never uses `exec`, which would replace the shell running the wrapper", () => {
@@ -137,21 +159,46 @@ describe("wrapCommand", () => {
 })
 
 describe("wrapCommand's environment", () => {
-	// Stand-ins for the container's privilege and namespace tools, so the program's own
-	// environment handling runs as written on any host.
-	const stubs = Arr.join(
-		[
-			'unshare() { if [ "$1" = -n ]; then shift; fi; "$@"; }',
-			'runuser() { shift 3; "$@"; }',
-			"chown() { :; }",
-		],
-		"\n",
-	)
-	const run = (command: string, args: ReadonlyArray<string> = []) => {
-		const wrapped = wrapCommand(request({ command, args }))
-		const result = spawnSync("bash", ["-c", `${stubs}\n${wrapped}`], { encoding: "utf8" })
-		return Option.getOrThrow(parseTrailer(result.stdout)).body
+	// Stand-ins for the container's privilege, mount and namespace tools on PATH, so the
+	// program's own environment handling and nested namespace shell run as written on any host.
+	const runWrapped = (
+		command: string,
+		args: ReadonlyArray<string> = [],
+		options?: {
+			readonly unshareFails?: boolean
+			readonly mountFails?: boolean
+			readonly cgroup?: { readonly root: string; readonly runDir: string }
+		},
+	) => {
+		// Without a cgroup fixture, a root that does not exist, so a root run never touches the host's.
+		const wrapped = wrapCommand(
+			request({ command, args }),
+			options?.cgroup
+				? { cgroupRoot: options.cgroup.root, runDir: options.cgroup.runDir }
+				: { cgroupRoot: "/nonexistent/maple-cgroup", runDir: "/nonexistent/maple-run" },
+		)
+		const harness = Arr.join(
+			[
+				"stubdir=$(mktemp -d)",
+				"trap 'rm -rf \"$stubdir\"' EXIT",
+				options?.unshareFails
+					? `printf '#!/bin/sh\\nexit 1\\n' > "$stubdir/unshare"`
+					: `printf '#!/bin/sh\\nwhile [ "$#" -gt 0 ]; do if [ "$1" = "--" ]; then shift; break; fi; shift; done\\nexec "$@"\\n' > "$stubdir/unshare"`,
+				`printf '#!/bin/sh\\nshift 3\\nexec "$@"\\n' > "$stubdir/runuser"`,
+				`printf '#!/bin/sh\\nexit 0\\n' > "$stubdir/chown"`,
+				// A failing mount still lets the 1m probe through, so setup fails after the probe passed.
+				options?.mountFails
+					? `printf '#!/bin/sh\\ncase "$*" in *size=1m,*) exit 0;; esac\\nexit 1\\n' > "$stubdir/mount"`
+					: `printf '#!/bin/sh\\nexit 0\\n' > "$stubdir/mount"`,
+				'chmod +x "$stubdir/unshare" "$stubdir/runuser" "$stubdir/chown" "$stubdir/mount"',
+				`PATH="$stubdir:$PATH" bash -c ${shellQuote(wrapped)}`,
+			],
+			"\n",
+		)
+		const result = spawnSync("bash", ["-c", harness], { encoding: "utf8" })
+		return Option.getOrThrow(parseTrailer(result.stdout))
 	}
+	const run = (command: string, args: ReadonlyArray<string> = []) => runWrapped(command, args).body
 	const envOf = (body: string) =>
 		new Map(
 			Arr.flatMap(Str.split("\n")(body), (line): ReadonlyArray<readonly [string, string]> =>
@@ -177,6 +224,60 @@ describe("wrapCommand's environment", () => {
 	it("starts each HOME empty, whatever the previous command left in its own", () => {
 		run("sh", ["-c", 'echo "[user] name = left" > "$HOME/.gitconfig"'])
 		assert.strictEqual(Str.trim(run("sh", ["-c", 'ls -A "$HOME" | wc -l | tr -d " "'])), "0")
+	})
+
+	it("preserves quotes, spaces and shell metacharacters across the nested namespace shell", () => {
+		const payload = `it's "$HOME" $(echo nope) \`nope\``
+		const ran = runWrapped("printf", ["%s", payload])
+		assert.strictEqual(ran.trailer.exitCode, 0)
+		assert.strictEqual(ran.trailer.isolation, "isolated")
+		assert.strictEqual(ran.body, payload)
+	})
+
+	it("reports a failed jail setup as such, never as the command's own exit", () => {
+		const ran = runWrapped("echo", ["should-not-run"], { mountFails: true })
+		assert.strictEqual(ran.trailer.isolation, "failed")
+		assert.strictEqual(ran.body, "")
+	})
+
+	it("puts the command in its own capped cgroup leaf and kills it afterwards", () => {
+		// A directory shaped like a cgroup v2 root; plain files stand in for the control files.
+		const fixture = mkdtempSync(join(tmpdir(), "maple-cgroup-"))
+		const root = join(fixture, "cgroup")
+		const runDir = join(fixture, "run")
+		spawnSync("mkdir", ["-p", root, runDir])
+		writeFileSync(join(root, "cgroup.procs"), "")
+		const ran = runWrapped("echo", ["ran"], { cgroup: { root, runDir } })
+		const cmds = join(root, "maple-cmds")
+		const leaves = Arr.filter(readdirSync(cmds), Str.startsWith("cmd-"))
+		const read = (name: string) => Str.trim(readFileSync(join(cmds, leaves[0] ?? "", name), "utf8"))
+		const result = {
+			ran: [ran.trailer.isolation, ran.trailer.exitCode, Str.trim(ran.body)],
+			ready: existsSync(join(runDir, "maple-sandbox-cgroup-ready")),
+			subtree: Str.trim(readFileSync(join(cmds, "cgroup.subtree_control"), "utf8")),
+			leaves: leaves.length,
+			limits: [read("pids.max"), read("memory.max"), read("memory.oom.group")],
+			joined: /^\d+$/.test(read("cgroup.procs")),
+			killed: read("cgroup.kill"),
+		}
+		rmSync(fixture, { recursive: true, force: true })
+		assert.deepStrictEqual(result, {
+			ran: ["isolated", 0, "ran"],
+			ready: true,
+			subtree: "+memory",
+			leaves: 1,
+			limits: ["256", String(2 * 1024 * 1024 * 1024), "1"],
+			// macOS ships bash 3.2, which has no $BASHPID; the image and CI run bash 5.
+			joined: spawnSync("bash", ["-c", '[ -n "$BASHPID" ]']).status === 0,
+			killed: "1",
+		})
+	})
+
+	it("refuses to run the command when namespaces cannot be opened", () => {
+		const ran = runWrapped("echo", ["should-not-run"], { unshareFails: true })
+		assert.strictEqual(ran.trailer.isolation, "unavailable")
+		assert.strictEqual(ran.trailer.exitCode, 0)
+		assert.strictEqual(ran.body, "")
 	})
 })
 
@@ -499,6 +600,22 @@ describe("runExec", () => {
 				request(),
 			)
 			assert.strictEqual(response._tag, "SandboxRunIsolationUnavailable")
+		}),
+	)
+
+	it.effect("answers a failed jail setup as a command that never started", () =>
+		Effect.gen(function* () {
+			const response = yield* runExec(
+				fakeContainer({
+					execs: [
+						status("ready"),
+						{ stdout: trailer(1, 0, 30, "failed"), stderr: "could not mount a private /tmp" },
+					],
+				}),
+				request(),
+			)
+			assert.strictEqual(response._tag, "SandboxRunUnavailable")
+			if (response._tag === "SandboxRunUnavailable") assert.include(response.message, "private /tmp")
 		}),
 	)
 
