@@ -180,6 +180,16 @@ describe("no-manual-undefined-map: what it reports", () => {
 		).toEqual([])
 	})
 
+	test("an enum member under a direct `as const` passes; inside an object it is rewritten", () => {
+		expect(
+			flagged([
+				`enum E { A = "a" }`,
+				`export const a = E.A === undefined ? undefined : (E.A as const)`,
+				`export const b = E.A === undefined ? undefined : ({ k: E.A } as const)`,
+			]),
+		).toEqual([3])
+	})
+
 	test("a variable assigned again, or a local named `undefined`, passes", () => {
 		expect(
 			flagged([
@@ -384,6 +394,19 @@ describe("no-manual-undefined-map: the fix", () => {
 		expect(commonJs.reports[0]).toContain("cannot be imported from `effect` in this file")
 		expect(commonJs.reports[0]).not.toContain("rewrites it")
 		expect(run([PRELUDE, site].join("\n")).reports[0]).toContain("`oxlint --fix` rewrites it")
+		// A `.js` file with no module syntax may be CommonJS, where an import does not parse.
+		const script = fixed([`const s = "abc"`, `module.exports = s === undefined ? undefined : s.length`], {
+			name: "program.js",
+			allowance: 0,
+		})
+		expect(script.reports).toHaveLength(1)
+		expect(script.output).not.toContain(`import {`)
+		const moduleJs = fixed(
+			[`export const s = "abc"`, `export const size = s === undefined ? undefined : s.length`],
+			{ name: "program.js", allowance: 0 },
+		)
+		expect(moduleJs.reports).toEqual([])
+		expect(moduleJs.output.split("\n")[0]).toBe(`import { Option } from "effect"`)
 	})
 
 	test("a use left without its import gets the import back", () => {
@@ -451,6 +474,8 @@ describe("no-manual-undefined-map: the fix", () => {
 	test("a branch that is one call becomes the function itself, when nothing is lost", () => {
 		const { output, reports } = fixed([
 			`import { String as Str } from "effect"`,
+			`import { service } from "./service"`,
+			`import * as helpers from "./helpers"`,
 			PRELUDE,
 			`declare const api: { size: (value: string) => number }`,
 			`declare const n: number | undefined`,
@@ -465,6 +490,14 @@ describe("no-manual-undefined-map: the fix", () => {
 			`export const h = x === undefined ? undefined : f(/* trimmed upstream */ x)`,
 			`export const i = x === undefined ? undefined : f(x, 1)`,
 			`export const j = x === undefined ? undefined : maybe?.(x)`,
+			// An imported object's method may read `this`; a namespace's function cannot.
+			`export const k = x === undefined ? undefined : service.convert(x)`,
+			`export const l = x === undefined ? undefined : helpers.clean(x)`,
+			// Read only when the value is present, so a `const` further down is not read too early.
+			`export const m = x === undefined ? undefined : later(x)`,
+			`export const o = x === undefined ? undefined : hoisted(x)`,
+			`const later = (value: string) => value`,
+			`function hoisted(value: string) { return value }`,
 		])
 		expect(reports).toEqual([])
 		expect(output).toContain(`a = ${mapped("x", "Str.trim")}`)
@@ -475,6 +508,10 @@ describe("no-manual-undefined-map: the fix", () => {
 		expect(output).toContain(`h = ${mapped("x", "(x) => f(/* trimmed upstream */ x)")}`)
 		expect(output).toContain(`i = ${mapped("x", "(x) => f(x, 1)")}`)
 		expect(output).toContain(`j = ${mapped("x", "(x) => maybe?.(x)")}`)
+		expect(output).toContain(`k = ${mapped("x", "(x) => service.convert(x)")}`)
+		expect(output).toContain(`l = ${mapped("x", "helpers.clean")}`)
+		expect(output).toContain(`m = ${mapped("x", "(x) => later(x)")}`)
+		expect(output).toContain(`o = ${mapped("x", "hoisted")}`)
 	})
 
 	test("the parameter never captures a name the branch already reads", () => {
@@ -613,6 +650,17 @@ describe("no-manual-undefined-map: allowances", () => {
 		const none = run([PRELUDE, `export const a = 1`].join("\n"), { allowance: 1 }).reports
 		expect(none).toHaveLength(1)
 		expect(none[0]).toContain("now has 0")
+		// A directive that leads the file covers every statement, and still the entry must be lowered.
+		const covered = run(
+			[
+				`/* oxlint-disable local/no-manual-undefined-map */`,
+				PRELUDE,
+				`export const a = x === undefined ? undefined : f(x)`,
+			].join("\n"),
+			{ allowance: 1 },
+		).reports
+		expect(covered).toHaveLength(1)
+		expect(covered[0]).toContain("now has 0")
 	})
 
 	test("a window holds while other branches change the count, and no further", () => {

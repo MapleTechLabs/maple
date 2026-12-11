@@ -92,12 +92,15 @@ Option.getOrUndefined(Option.map(Option.fromUndefinedOr(limit), clamp)) // the f
 ```
 
 A branch that is one call to a plain function (`clamp(limit)`, `Str.trim(name)`) passes the function
-itself; a method call keeps its arrow, since the method may read `this`.
+itself. A member is passed bare only from a module namespace (`import * as`, or a module of
+`effect` such as `Str`) or a global like `Math`; a method of any other object keeps its arrow, since
+it may read `this`, and so does a `const` declared further down, which must not be read early.
 
 `oxlint --fix` rewrites the sites it reports and adds the import; run it until nothing changes,
 since nested sites and the import take a pass each. A site keeps its report without a fix when a
-comment would be lost or `Option` already names something else in the file; its message then says
-why and asks for a rewrite by hand. It reports only
+comment would be lost, `Option` already names something else in the file, or the file may be
+CommonJS (`.cjs`, `.cts`, or a `.js` with no `import` or `export`); its message then says why and
+asks for a rewrite by hand. It reports only
 what it can rewrite, so these pass:
 
 - a branch that never reads the checked value: that is a condition, not a map;
@@ -109,12 +112,14 @@ what it can rewrite, so these pass:
 - a variable that is assigned again after its declaration: the branch may change it before it
   reads it, and a callback parameter holds the value from the check;
 - a branch that reads the checked member from a function or class it creates, for the same reason;
+- an enum member under a direct `as const`, which a parameter cannot carry;
 - an index that is not a literal (`rows[i]`) and `null` checks.
 
 A value that is already an `Option` needs no `Option.fromUndefinedOr`.
 
-A member is read once by the rewrite and once per mention before it, which differs only for a
-getter with side effects.
+A member is read once by the rewrite, at the check, and once per mention before it. That differs
+for a getter with side effects, and for a branch that changes the member through another name
+before it reads it.
 
 The rule has no type information, so a rewrite can stop typechecking in three cases: a literal union
 TypeScript inferred widens to `string` through a generic call (annotate the callback or add
