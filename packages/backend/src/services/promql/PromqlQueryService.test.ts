@@ -381,9 +381,23 @@ const labelsRow = (metricName: string, attributes: Record<string, string>) => ({
 })
 
 /** Answers each warehouse read by the table it reads, recording the SQL that ran. */
+/** One histogram series' exemplars as the warehouse returns them: newest first here, on purpose. */
+const EXEMPLARS_ROW = {
+	metricName: `http.duration${METRIC_UNIT_SEPARATOR}s`,
+	labelKey: "1",
+	serviceName: "api",
+	attributes: { "http.route": "/checkout" },
+	resourceAttributes: { "service.name": "api" },
+	timestamps: [1_750_000_000_000, 1_749_999_990_000],
+	values: [0.9, 0.2],
+	traceIds: ["b".repeat(32), "a".repeat(32)],
+	spanIds: ["b".repeat(16), ""],
+}
+
 const recordingWarehouse = (catalog?: ReadonlyArray<Record<string, unknown>>) => {
 	const statements: Array<string> = []
 	const rowsFor = (sql: string): ReadonlyArray<Record<string, unknown>> => {
+		if (Str.includes("ExemplarsTraceId")(sql)) return [EXEMPLARS_ROW]
 		if (Str.includes("AS labelKey")(sql)) {
 			if (!Str.includes("FROM metrics_sum")(sql) && !Str.includes("FROM metrics_gauge")(sql)) return []
 			return catalog === undefined
@@ -745,6 +759,69 @@ describe("PromqlQueryService warnings", () => {
 			}
 		}).pipe(Effect.provide(layer))
 	})
+
+	it.effect("reads the exemplars of the series a query's selectors select, one tenant's", () => {
+		const { statements, layer } = recordingWarehouse([
+			{ metricName: "http.duration", metricType: "histogram", unit: "s", isMonotonic: 0 },
+			{ metricName: "http.requests", metricType: "sum", unit: "", isMonotonic: 1 },
+		])
+		return Effect.gen(function* () {
+			const service = yield* PromqlQueryService
+			const answer = yield* service.exemplars(tenant, {
+				query: 'histogram_quantile(0.9, sum by (le) (rate(http_duration_seconds_bucket{job="api"}[5m])))',
+				...window,
+			})
+			expect(answer).toEqual({
+				data: [
+					{
+						labels: {
+							__name__: "http_duration_seconds_bucket",
+							job: "api",
+							http_route: "/checkout",
+						},
+						exemplars: [
+							{
+								timestampMs: 1_749_999_990_000,
+								value: 0.2,
+								traceId: "a".repeat(32),
+								spanId: "",
+							},
+							{
+								timestampMs: 1_750_000_000_000,
+								value: 0.9,
+								traceId: "b".repeat(32),
+								spanId: "b".repeat(16),
+							},
+						],
+					},
+				],
+				warnings: [],
+			})
+			const reads = Arr.filter(statements, Str.includes("ExemplarsTraceId"))
+			expect(reads).toHaveLength(1)
+			const [read = ""] = reads
+			expect(read).toContain("FROM metrics_histogram")
+			expect(read).toMatch(ORG_FILTER)
+			// A selector no series of which matches reports nothing: the matchers are checked on the labels.
+			const other = yield* service.exemplars(tenant, {
+				query: 'http_duration_seconds_bucket{job="worker"}',
+				...window,
+			})
+			expect(other.data).toEqual([])
+		}).pipe(Effect.provide(layer))
+	})
+
+	it.effect("exemplars: refuses bad PromQL and reads nothing for a query without a selector", () =>
+		Effect.gen(function* () {
+			const service = yield* PromqlQueryService
+			const error = yield* Effect.flip(service.exemplars(tenant, { query: "sum(", ...window }))
+			expect(error).toBeInstanceOf(PromqlBadQueryError)
+			expect(yield* service.exemplars(tenant, { query: "vector(1)", ...window })).toEqual({
+				data: [],
+				warnings: [],
+			})
+		}).pipe(Effect.provide(TestLayer)),
+	)
 
 	it.effect("names the nearest labels when a label matcher can match no series", () => {
 		const { contexts, layer } = emptySelectorWarehouse()
