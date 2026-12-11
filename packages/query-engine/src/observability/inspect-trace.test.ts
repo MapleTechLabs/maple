@@ -844,6 +844,12 @@ describe("inspectTrace", () => {
 			)
 			assert.lengthOf(result.spans, 1)
 			assert.isUndefined(result.spans[0]?.orphan)
+			// Any non-blank id decodes, so a parent id that names no stored span is a missing parent.
+			const missing = yield* run(
+				signalExecutor([{ ...spanRow, spanId: CHILD_ID, parentSpanId: " not-stored " }], []),
+				WINDOW,
+			)
+			assert.strictEqual(missing.spans[0]?.orphan, true)
 		}),
 	)
 

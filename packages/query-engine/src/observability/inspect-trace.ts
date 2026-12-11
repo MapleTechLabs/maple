@@ -276,13 +276,9 @@ export const inspectTrace = Effect.fn("Observability.inspectTrace")(function* (
 	const spans = Arr.take(spansResult.data, CH.SPAN_HIERARCHY_MAX_SPANS)
 
 	const droppedParentByRawId = new Map<string, string>()
-	// Stored spans whose id did not decode: their children have a stored parent, not a missing one.
-	const droppedIds = new Set<string>()
-
 	const toSpanNode = (span: (typeof spans)[number]): Option.Option<MutableSpanNode> => {
 		const decoded = decodeSpanId(Str.trim(span.spanId))
 		if (Option.isNone(decoded)) {
-			droppedIds.add(span.spanId)
 			if (span.spanId !== "" && span.parentSpanId !== "") {
 				droppedParentByRawId.set(span.spanId, span.parentSpanId)
 			}
@@ -364,9 +360,9 @@ export const inspectTrace = Effect.fn("Observability.inspectTrace")(function* (
 			const parent = findParent(node.parentSpanId)
 			if (Option.isNone(parent)) {
 				// A root here, and marked as an orphan when its parent is not among the spans read.
-				// A blank parent id names no span, and a span dropped for its id was read.
-				const named = Str.trim(node.parentSpanId) !== "" && !droppedIds.has(node.parentSpanId)
-				if (named) node.orphan = true
+				// A blank parent id names no span. That also covers a parent dropped for its id: only
+				// a blank id fails to decode, so its children carry a blank parent id.
+				if (Str.trim(node.parentSpanId) !== "") node.orphan = true
 				return true
 			}
 			if (createsCycle(node, parent.value)) return true
