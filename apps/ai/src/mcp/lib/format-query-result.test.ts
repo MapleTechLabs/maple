@@ -97,6 +97,20 @@ describe("inferQueryDataUnit", () => {
 		expect(metricUnit("By", "rate", "network.io")).toBe("bytes")
 	})
 
+	it("reads a rate of seconds as a plain number: seconds per second is a ratio, not a duration", () => {
+		expect(metricUnit("s", "rate", "process.cpu.time")).toBe("number")
+	})
+
+	it("reads a name that says percent as 0 to 100, and an error rate as a 0 to 1 ratio", () => {
+		expect(metricUnit(undefined, "avg", "disk.used_percent")).toBe("percent_100")
+		expect(metricUnit(undefined, "avg", "http.error_rate")).toBe("percent")
+	})
+
+	it("counts series as a number when that is how they are combined", () => {
+		expect(inferQueryDataUnit("metrics", "avg", "process.memory.usage", "By", "count")).toBe("number")
+		expect(inferQueryDataUnit("metrics", "rate", "http.server.requests", "1", "count")).toBe("number")
+	})
+
 	it("leaves traces and logs on their own vocabulary", () => {
 		expect(inferQueryDataUnit("traces", "p95_duration", undefined, "s")).toBe("duration_ms")
 		expect(inferQueryDataUnit("logs", "count")).toBe("number")

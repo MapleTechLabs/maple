@@ -25,6 +25,7 @@ import {
 	bucketLabels,
 	formatMetricValue,
 	inferQueryDataUnit,
+	metricValueUnit,
 	PARTIAL_BUCKET_NOTE,
 } from "../lib/format-query-result"
 import { warehouseReadToMcpHandlers } from "../lib/map-warehouse-error"
@@ -598,19 +599,23 @@ const UNIT_WORDS = {
 
 /** What a metric's values are in: metric values print as bare numbers, so the unit is named once. */
 const metricUnitText = (output: Output): string | undefined => {
-	if (output.queryContext.source !== "metrics" || output.metric === "count") return undefined
-	const declared = output.queryContext.metricUnit
-	const word = UNIT_WORDS[output.unit]
-	if (output.unit === "requests_per_sec") return word
-	const perSecond = output.metric === "rate" ? " per second" : ""
-	if (declared === undefined) {
-		return word === undefined
-			? undefined
-			: `${word}${perSecond} (guessed from the metric name; it declares no unit)`
+	const ctx = output.queryContext
+	const countsThings = output.metric === "count" || ctx.spaceAggregation === "count"
+	if (ctx.source !== "metrics" || countsThings) return undefined
+	const declared = ctx.metricUnit
+	const word = UNIT_WORDS[metricValueUnit(ctx.metricName, declared)]
+	const isRate = output.metric === "rate"
+	const perSecond = isRate ? " per second" : ""
+	if (word !== undefined) {
+		const guessed = declared === undefined ? " (guessed from the metric name; it declares no unit)" : ""
+		return `${word}${perSecond}${guessed}`
 	}
 	// A unit with no word here (`KiBy`, `{message}`) is shown as the metric sent it.
-	if (word === undefined) return declared === "1" ? undefined : `${untrustedName(declared, 40)}${perSecond}`
-	return `${word}${perSecond}`
+	return declared === undefined || declared === "1"
+		? isRate
+			? UNIT_WORDS.requests_per_sec
+			: undefined
+		: `${untrustedName(declared, 40)}${perSecond}`
 }
 
 export const renderQueryData = (output: Output): ToolDoc => {
@@ -851,7 +856,7 @@ export function registerQueryDataTool(server: McpToolRegistrar) {
 			if (badToken !== undefined) {
 				const percentileNote =
 					params.source === "metrics" && /^p\d+/.test(params.metric ?? "")
-						? " Metric percentiles are p50, p75, p90, p95 and p99, on a histogram metric; for request latency use source=traces metric=p95_duration."
+						? " Metric percentiles are p50, p75, p90, p95 and p99; for request latency use source=traces metric=p95_duration."
 						: ""
 				return yield* new McpInvalidInputError({
 					message: badToken.message + percentileNote,
@@ -874,6 +879,14 @@ export function registerQueryDataTool(server: McpToolRegistrar) {
 					message: `metric=${params.metric} needs a counter (metric_type sum or gauge). For a histogram use count (observations per bucket) or avg.`,
 					parameter: "metric",
 					example: `source="metrics" metric_name="${params.metric_name ?? "http.server.duration"}" metric_type="histogram" metric="count"`,
+				})
+			}
+			if (params.source === "metrics" && isHistogram && params.metric === "latest") {
+				return yield* new McpInvalidInputError({
+					message:
+						"metric=latest reads a series' last value, which a histogram does not have. Use avg, a percentile (p50 to p99), or count.",
+					parameter: "metric",
+					example: `source="metrics" metric_name="${params.metric_name ?? "http.server.duration"}" metric_type="histogram" metric="p95"`,
 				})
 			}
 
@@ -1184,7 +1197,13 @@ export function registerQueryDataTool(server: McpToolRegistrar) {
 				...(decisions.length > 0 ? { decisions } : undefined),
 				...(warnings.length > 0 ? { warnings } : undefined),
 				queryContext,
-				unit: inferQueryDataUnit(params.source, metric, queryContext.metricName, declaredUnit),
+				unit: inferQueryDataUnit(
+					params.source,
+					metric,
+					queryContext.metricName,
+					declaredUnit,
+					spaceAggregation,
+				),
 				...(total === undefined ? undefined : { total }),
 				result: resolved,
 				...(emptyHints.length > 0 ? { emptyHints } : undefined),

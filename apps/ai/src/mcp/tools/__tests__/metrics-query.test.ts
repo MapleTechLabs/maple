@@ -102,6 +102,23 @@ describe("query_data units on a metric", () => {
 		expect(markdown(result)).toContain("Unit: milliseconds (guessed from the metric name")
 	})
 
+	it("keeps a declared unit it has no word for on a rate", async () => {
+		const result = await call({ ...gauge, metric: "rate" })
+		expect(markdown(result)).toContain('Unit: "{message}" per second')
+	})
+
+	it("gives a count of series no unit", async () => {
+		const result = await call({ ...duration, metric_type: "gauge", space_aggregation: "count" })
+		expect(decode(result).unit).toBe("number")
+		expect(markdown(result)).not.toContain("Unit:")
+	})
+
+	it("refuses latest on a histogram, which has no last value", async () => {
+		const result = await call({ ...duration, metric: "latest" })
+		expect(result.isError).toBe(true)
+		expect(markdown(result)).toContain("metric=latest reads a series' last value")
+	})
+
 	it("gives a count no unit", async () => {
 		const result = await call({ ...duration, metric: "count" })
 		expect(decode(result).unit).toBe("number")
@@ -132,6 +149,6 @@ describe("query_data space_aggregation", () => {
 	it("refuses it on a source that has no series to combine", async () => {
 		const result = await call({ source: "traces", space_aggregation: "max" })
 		expect(result.isError).toBe(true)
-		expect(markdown(result)).toContain("space_aggregation")
+		expect(markdown(result)).toContain("applies to source=metrics only")
 	})
 })

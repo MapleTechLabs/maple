@@ -80,7 +80,9 @@ const DECLARED_UNITS: ReadonlyMap<string, QueryDataUnit> = new Map([
 /** The unit a metric's name suggests, for a metric that declares none. */
 const unitFromMetricName = (metricName: string): QueryDataUnit => {
 	const lower = Str.toLowerCase(metricName)
-	if (/\b(error[._-]?rate|percentage|percent)\b/.test(lower)) return "percent"
+	if (/\berror[._-]?rate\b/.test(lower)) return "percent"
+	// A name that says percent is almost always 0 to 100 (`disk.used_percent`).
+	if (/(^|[^a-z0-9])(percentage|percent)([^a-z0-9]|$)/.test(lower)) return "percent_100"
 	if (/[._](seconds|s)$/.test(lower) || /\b(duration[._]seconds)\b/.test(lower)) return "duration_s"
 	if (/\b(duration|latency|response[._]time)\b/.test(lower)) return "duration_ms"
 	if (/\b(bytes|memory|size)\b/.test(lower)) return "bytes"
@@ -88,14 +90,21 @@ const unitFromMetricName = (metricName: string): QueryDataUnit => {
 }
 
 /**
- * The unit of a query_data value. A metric reads in the unit it declares (`declaredUnit`, the
- * stored `MetricUnit`); its name is a guess, used only when it declares none.
+ * The unit a metric's own values are in: the one it declares (the stored `MetricUnit`), or the
+ * guess its name gives when it declares none.
  */
+export const metricValueUnit = (metricName?: string, declaredUnit?: string): QueryDataUnit => {
+	const declared = Str.trim(declaredUnit ?? "")
+	return declared === "" ? unitFromMetricName(metricName ?? "") : (DECLARED_UNITS.get(declared) ?? "number")
+}
+
+/** The unit of a query_data value: the metric's own unit, as the aggregation leaves it. */
 export function inferQueryDataUnit(
 	source: string,
 	metric: string,
 	metricName?: string,
 	declaredUnit?: string,
+	spaceAggregation?: string,
 ): QueryDataUnit {
 	if (source === "traces") {
 		if (metric === "error_rate") return "percent"
@@ -103,10 +112,11 @@ export function inferQueryDataUnit(
 		return "number"
 	}
 	if (source !== "metrics") return "number"
-	// A count of datapoints or observations is a number, whatever they measure.
-	if (metric === "count") return "number"
-	const declared = Str.trim(declaredUnit ?? "")
-	const unit =
-		declared === "" ? unitFromMetricName(metricName ?? "") : (DECLARED_UNITS.get(declared) ?? "number")
-	return unit === "number" && metric === "rate" ? "requests_per_sec" : unit
+	// A count of datapoints, observations or series is a number, whatever they measure.
+	if (metric === "count" || spaceAggregation === "count") return "number"
+	const unit = metricValueUnit(metricName, declaredUnit)
+	if (metric !== "rate") return unit
+	if (unit === "number") return "requests_per_sec"
+	// Seconds per second is a ratio (CPU time becomes cores), not a duration.
+	return Str.startsWith("duration_")(unit) ? "number" : unit
 }
