@@ -25,6 +25,7 @@ describe("the logs hash", () => {
 			attrs: ["!res:host.name=web-1"],
 			attributeFilters: [{ key: "http.route", value: "/pay", matchMode: "contains" }],
 			columns: ["http.route"],
+			minSeverity: 13,
 			search: "timeout",
 			traceId: "4bf92f3577b34da6a3ce929d0e0e4736",
 			mode: "patterns",
@@ -35,5 +36,11 @@ describe("the logs hash", () => {
 			else if (Arr.isArray(value)) Arr.forEach(value, (entry) => params.append(key, String(entry)))
 		})
 		expect(logsQueryOf(params)).toMatchObject(query)
+	})
+
+	test("reads a severity floor by number or level, and drops what is neither", () => {
+		expect(logsQueryOf(new URLSearchParams("minSeverity=17")).minSeverity).toBe(17)
+		expect(logsQueryOf(new URLSearchParams("minSeverity=warn")).minSeverity).toBe(13)
+		expect(logsQueryOf(new URLSearchParams("minSeverity=loud")).minSeverity).toBeUndefined()
 	})
 })

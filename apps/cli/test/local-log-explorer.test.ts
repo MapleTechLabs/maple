@@ -5,7 +5,7 @@ import { afterAll, beforeAll, expect, test } from "bun:test"
 import { mkdtempSync, rmSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
-import { Array as Arr, Effect, Record as Rec, Result, Schema, String as Str } from "effect"
+import { Array as Arr, Effect, Option, Record as Rec, Result, Schema, String as Str } from "effect"
 import schemaSql from "@maple/local-server/schema/local-schema.sql" with { type: "text" }
 import { Chdb } from "@maple/local-server/chdb"
 import { prepareLocalQuery } from "@maple/local-server/query-guard"
@@ -50,6 +50,11 @@ interface Log {
 	readonly attributes?: Readonly<Record<string, string>>
 	readonly resource?: Readonly<Record<string, string>>
 }
+
+/** The first severity number of each level in the fixture, as an SDK sets it. */
+const SEVERITY_NUMBERS = { INFO: 9, WARN: 13, ERROR: 17 } satisfies Record<string, number>
+const severityNumber = (severity: string): number =>
+	Option.getOrElse(Rec.get<string, number>(SEVERITY_NUMBERS, Str.toUpperCase(severity)), () => 0)
 
 const prod = { "deployment.environment": "prod", "service.namespace": "shop" }
 const staging = { "deployment.environment": "staging", "service.namespace": "shop" }
@@ -114,7 +119,7 @@ describeWithChdb("logs explorer reads on chDB", () => {
 				Arr.map(
 					LOGS,
 					(log) =>
-						`(${quote(log.org ?? LOCAL_ORG_ID)}, ${quote(log.at)}, ${quote(Str.slice(0, 19)(log.at))}, ${quote(log.traceId ?? "")}, ${quote(log.service)}, ${quote(log.severity)}, 9, ${quote(log.body)}, ${mapLiteral(log.attributes ?? {})}, ${mapLiteral(log.resource ?? {})})`,
+						`(${quote(log.org ?? LOCAL_ORG_ID)}, ${quote(log.at)}, ${quote(Str.slice(0, 19)(log.at))}, ${quote(log.traceId ?? "")}, ${quote(log.service)}, ${quote(log.severity)}, ${severityNumber(log.severity)}, ${quote(log.body)}, ${mapLiteral(log.attributes ?? {})}, ${mapLiteral(log.resource ?? {})})`,
 				),
 				", ",
 			)}`,
@@ -199,6 +204,42 @@ describeWithChdb("logs explorer reads on chDB", () => {
 		}
 		expect(await totals(300)).toEqual({ INFO: 3, ERROR: 2 })
 		expect(await totals(3600)).toEqual({ INFO: 3, ERROR: 2 })
+	})
+
+	// The explorer's histogram takes the stream's filters: its bars must count the searched set.
+	test("volume counts only the logs a body search or a severity floor keeps", async () => {
+		const totals = async (filters: typeof LogsFilters.Encoded, bucketSeconds: number) => {
+			const options = await optionsOf(filters)
+			const rows = await run(
+				CH.compile(CH.logsTimeseriesQuery({ ...options, groupBy: ["severity"], bucketSeconds }), {
+					...params,
+					bucketSeconds,
+				}),
+			)
+			const sums = new Map<string, number>()
+			Arr.forEach(rows, (row) => {
+				const key = Str.toUpperCase(row.groupName)
+				sums.set(key, (sums.get(key) ?? 0) + row.count)
+			})
+			return Rec.fromEntries(sums)
+		}
+		expect(await totals({ search: "orders" }, 300)).toEqual({ INFO: 2 })
+		// An hour-aligned bucket would read the rollup, which has no bodies: a search keeps it on raw logs.
+		expect(await totals({ search: "orders" }, 3600)).toEqual({ INFO: 2 })
+		expect(await totals({ search: "DECLINED" }, 300)).toEqual({ ERROR: 1 })
+		expect(await totals({ minSeverity: 13 }, 300)).toEqual({ WARN: 1, ERROR: 2 })
+		expect(await totals({ minSeverity: 13 }, 3600)).toEqual({ WARN: 1, ERROR: 2 })
+		expect(await totals({ minSeverity: 17, search: "failed" }, 300)).toEqual({ ERROR: 1 })
+	})
+
+	test("a severity floor lists that level and above, by severity number", async () => {
+		expect(await bodies({ minSeverity: 13 })).toEqual([
+			"payment declined",
+			"retrying job",
+			"checkout failed",
+		])
+		expect(await bodies({ minSeverity: 17 })).toEqual(["payment declined", "checkout failed"])
+		expect(await bodies({ minSeverity: 21 })).toEqual([])
 	})
 
 	test("attribute keys come from the window's logs", async () => {

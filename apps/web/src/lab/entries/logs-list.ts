@@ -27,6 +27,7 @@ const ITEMS = [
 	"never-received",
 	"failed",
 	"filtered",
+	"severity-floor",
 	"sheet",
 	"sheet-trace",
 	"advanced",
@@ -92,6 +93,8 @@ const stateOf = (item: Item, data: LabData): State => {
 				},
 				fixture: loaded,
 			}
+		case "severity-floor":
+			return { search: { minSeverity: 13, services: ["checkout"] }, fixture: loaded }
 		case "sheet":
 			return { search: {}, fixture: SHEET_LIST, model: sheetOpen }
 		case "sheet-trace":

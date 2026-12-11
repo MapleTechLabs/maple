@@ -1,5 +1,6 @@
 import { severitySpellings } from "@maple/query-engine"
 import { LogsQuery } from "@maple/views/logs/explorer/query"
+import { severityFloorOf } from "@maple/views/logs/explorer/severity-floor"
 import { Array as Arr, Option, Record as Rec, Schema } from "effect"
 import type { ParamUpdates } from "../../lib/page-contract"
 
@@ -48,6 +49,12 @@ export const logsQueryOf = (query: URLSearchParams): LogsQuery => ({
 		...(query.getAll("severities") ?? []),
 		...Arr.flatMap(query.getAll("severity"), severitySpellings),
 	]),
+	// A severity number, or a level by name in a hand-written link.
+	minSeverity: Option.getOrUndefined(
+		Option.flatMap(Option.fromNullishOr(query.get("minSeverity")), (text) =>
+			severityFloorOf(text, false),
+		),
+	),
 	search: scalarOf(query, "search") ?? scalarOf(query, "q"),
 	traceId: scalarOf(query, "traceId"),
 	whereClause: scalarOf(query, "whereClause"),
@@ -67,6 +74,7 @@ const jsonParam = (value: LogsQuery["attributeFilters"]) =>
 export const paramsOf = (query: LogsQuery): ParamUpdates => ({
 	...Rec.fromEntries(Arr.map(LIST_KEYS, (key) => [key, query[key] ?? null] as const)),
 	...Rec.fromEntries(Arr.map(LEGACY_KEYS, (key) => [key, null] as const)),
+	minSeverity: Option.getOrNull(Option.map(Option.fromNullishOr(query.minSeverity), String)),
 	search: query.search ?? null,
 	traceId: query.traceId ?? null,
 	whereClause: query.whereClause ?? null,
