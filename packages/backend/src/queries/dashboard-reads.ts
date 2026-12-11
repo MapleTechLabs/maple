@@ -432,6 +432,24 @@ export const makeDashboardReads = (deps: QueryRunnerDeps) => {
 		)
 	}
 
+	/** The stored span count of a trace inside `window`. None when the count fails or is still running at `deadlineMs`. */
+	const countSpans = (
+		tenant: TenantContext,
+		scoped: Partial<TraceWindow> & { readonly traceId: string },
+		deadlineMs: number,
+	) =>
+		untilDeadline(
+			runQueryFirst(Queries.spanHierarchyCount, tenant, scoped),
+			deadlineMs,
+			"trace span count",
+		).pipe(
+			Effect.map((answer) =>
+				Option.map(Option.flatMap(answer, Option.fromNullishOr), (row) => row.spanCount),
+			),
+			Effect.tapError((error) => Effect.logWarning("trace span count failed", error)),
+			Effect.orElseSucceed((): Option.Option<number> => Option.none()),
+		)
+
 	/**
 	 * The spans inside `window` (every partition without one), up to the cap, and the stored
 	 * span count there. A failed or slow count on a capped read leaves the count unknown, not
@@ -448,17 +466,7 @@ export const makeDashboardReads = (deps: QueryRunnerDeps) => {
 			const read = yield* runQuery(Queries.spanHierarchy, tenant, { ...scoped, spanId: payload.spanId })
 			if (read.length <= CH.SPAN_HIERARCHY_MAX_SPANS)
 				return { rows: read, truncated: false, totalSpanCount: read.length }
-			const counted = yield* untilDeadline(
-				runQueryFirst(Queries.spanHierarchyCount, tenant, scoped),
-				startedMs + SPAN_COUNT_DEADLINE_MS,
-				"trace span count",
-			).pipe(
-				Effect.map((answer) =>
-					Option.map(Option.flatMap(answer, Option.fromNullishOr), (row) => row.spanCount),
-				),
-				Effect.tapError((error) => Effect.logWarning("trace span count failed", error)),
-				Effect.orElseSucceed((): Option.Option<number> => Option.none()),
-			)
+			const counted = yield* countSpans(tenant, scoped, startedMs + SPAN_COUNT_DEADLINE_MS)
 			return {
 				rows: read.slice(0, CH.SPAN_HIERARCHY_MAX_SPANS),
 				truncated: true,
@@ -501,6 +509,18 @@ export const makeDashboardReads = (deps: QueryRunnerDeps) => {
 						{ concurrency: 2 },
 					)
 					if (Option.isNone(wider)) return hinted
+					// Past the cap already: a wider read could only be past it too, so it is only counted.
+					if (hinted.truncated) {
+						const counted = yield* countSpans(
+							tenant,
+							{ traceId: payload.traceId, ...wider.value },
+							nowMs + WIDE_READ_DEADLINE_MS,
+						)
+						return {
+							...hinted,
+							totalSpanCount: Option.getOrElse(counted, () => hinted.totalSpanCount),
+						}
+					}
 					// The hinted spans are already in hand: a failed or slow wide read must not lose them.
 					const wide = yield* untilDeadline(
 						readSpans(tenant, payload, wider.value, nowMs),
@@ -511,7 +531,8 @@ export const makeDashboardReads = (deps: QueryRunnerDeps) => {
 						Effect.option,
 						Effect.map(Option.flatten),
 					)
-					if (Option.isNone(wide)) return hinted
+					// They are part of a longer trace, so their number is not the trace's.
+					if (Option.isNone(wide)) return { ...hinted, totalSpanCount: null }
 					// Past the cap the wide read holds only the trace's earliest spans, which may
 					// leave out the ones around the hint: keep those, and report the wider count.
 					return wide.value.truncated
@@ -535,12 +556,12 @@ export const makeDashboardReads = (deps: QueryRunnerDeps) => {
 							totalSpanCount: Schema.NullOr(Schema.Number),
 						}),
 				// Settled by the trace's own last span, not the caller's window; empty may be ingesting.
-				// A capped read holds only part of the trace, so its last span is unknown.
+				// A capped or uncounted read holds only part of the trace, so its last span is unknown.
 				(read) =>
 					read.rows.length === 0
 						? EMPTY_TRACE_TTL_SECONDS
 						: traceCacheTtlSeconds(
-								read.truncated
+								read.truncated || read.totalSpanCount === null
 									? undefined
 									: formatWarehouseDateTime(lastSpanEndMs(read.rows)),
 								nowMs,
