@@ -78,6 +78,9 @@ describe("inferQueryDataUnit", () => {
 	it("reads a unit it has no name for as a plain number, not as the name's guess", () => {
 		expect(metricUnit("KiBy", "avg", "jvm.memory.used")).toBe("number")
 		expect(metricUnit("{request}", "avg", "http.server.duration")).toBe("number")
+		// A sender's unit text is never read off the table's prototype.
+		expect(metricUnit("constructor", "avg", "jvm.memory.used")).toBe("number")
+		expect(metricUnit("__proto__", "avg", "jvm.memory.used")).toBe("number")
 	})
 
 	it("guesses from the name only when no unit was declared", () => {

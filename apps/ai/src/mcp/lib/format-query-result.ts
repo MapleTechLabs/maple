@@ -1,7 +1,7 @@
 import { formatDurationFromMs, formatNumber, formatPercent } from "./format"
 import type { QueryDataUnit } from "@maple/domain"
 import { parseWarehouseDateTime } from "@maple/query-engine"
-import { Array as Arr, Option, String as Str } from "effect"
+import { Array as Arr, Option, Record as Rec, String as Str } from "effect"
 
 /** The `HH:mm:ss` of a bucket timestamp, which is all a single-day table row needs. */
 export function formatBucket(bucket: string): string {
@@ -67,15 +67,15 @@ export function formatMetricValue(metric: string, value: number): string {
 
 // OTel metric units are UCUM codes. A unit outside this table (`KiBy`, `{request}`, `Cel`)
 // reads as a plain number: guessing a scale for it would be off by that scale.
-const DECLARED_UNITS: ReadonlyMap<string, QueryDataUnit> = new Map([
-	["s", "duration_s"],
-	["ms", "duration_ms"],
-	["us", "duration_us"],
-	["ns", "duration_ns"],
-	["By", "bytes"],
-	["%", "percent_100"],
-	["1", "number"],
-])
+const DECLARED_UNITS: Rec.ReadonlyRecord<string, QueryDataUnit> = {
+	s: "duration_s",
+	ms: "duration_ms",
+	us: "duration_us",
+	ns: "duration_ns",
+	By: "bytes",
+	"%": "percent_100",
+	"1": "number",
+}
 
 /** The unit a metric's name suggests, for a metric that declares none. */
 const unitFromMetricName = (metricName: string): QueryDataUnit => {
@@ -95,7 +95,9 @@ const unitFromMetricName = (metricName: string): QueryDataUnit => {
  */
 export const metricValueUnit = (metricName?: string, declaredUnit?: string): QueryDataUnit => {
 	const declared = Str.trim(declaredUnit ?? "")
-	return declared === "" ? unitFromMetricName(metricName ?? "") : (DECLARED_UNITS.get(declared) ?? "number")
+	return declared === ""
+		? unitFromMetricName(metricName ?? "")
+		: Option.getOrElse(Rec.get(DECLARED_UNITS, declared), (): QueryDataUnit => "number")
 }
 
 /** The unit of a query_data value: the metric's own unit, as the aggregation leaves it. */
