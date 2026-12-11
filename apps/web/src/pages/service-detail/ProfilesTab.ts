@@ -269,7 +269,14 @@ const loaded = (h: H, model: Detail, profile: Profile, isWaiting: boolean) => {
 					Heading(h, { level: 2, variant: "subsection" }).children("Profile"),
 					typePicker(h, profile),
 				),
-				Typography(h, { size: "xs", tone: "muted", numeric: true }).children(profileSummary(profile)),
+				// No samples means no totals worth a line: the state below says what happened.
+				profile.stacks.length === 0
+					? []
+					: [
+							Typography(h, { size: "xs", tone: "muted", numeric: true }).children(
+								profileSummary(profile),
+							),
+						],
 			),
 			filterBar(h, model, profile),
 			// Only a filter empties a profile the window has: the controls above stay to undo it.

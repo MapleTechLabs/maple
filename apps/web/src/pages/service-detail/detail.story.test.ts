@@ -1189,6 +1189,7 @@ describe("service detail, Profiles tab", () => {
 				const s = yield* drawn(search, { profile: none }, CHECKOUT)
 				s.expect(Locator.text("No samples match these filters")).toExist()
 				s.expect(HtmlLocator.label("Thread")).toExist()
+				s.expect(Locator.text("0 distinct stacks", { exact: false })).toBeAbsent()
 				s.expect(HtmlLocator.role("table", { name: "Top functions" })).toBeAbsent()
 				s.expect(Locator.text("profiling: true")).toBeAbsent()
 				s.expect(HtmlLocator.role("button", { name: "Clear filters" })).toExist()
