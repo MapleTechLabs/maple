@@ -1396,6 +1396,7 @@ const make: Effect.Effect<
 					fingerprintHash: r.fingerprintHash,
 					deploymentEnv: r.deploymentEnv,
 					totalCount: r.totalCount,
+					firstHourMs: DateTime.toEpochMillis(r.firstHour),
 				}))
 			}),
 		)

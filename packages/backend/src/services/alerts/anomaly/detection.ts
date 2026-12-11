@@ -313,6 +313,8 @@ export interface ErrorSpikeObservation {
 
 export interface ErrorSpikeBaseline {
 	readonly totalCount: number
+	/** Epoch-ms start of the earliest hour `totalCount` covers; absent reads as the whole week. */
+	readonly firstHourMs?: number
 }
 
 /** One warehouse baseline row: a raw fingerprint hash's 7 day count in one environment. */
@@ -350,14 +352,17 @@ export const rekeyedErrorSpikeBaselines = (
 				const row = rows.get(errorSpikeBaselineKey(hash, deploymentEnv))
 				return row === undefined ? [] : [row]
 			})
-			return history.length === 0
-				? []
-				: [
-						[
-							errorSpikeBaselineKey(fingerprintHash, deploymentEnv),
-							{ totalCount: Arr.reduce(history, 0, (sum, row) => sum + row.totalCount) },
-						] as const,
-					]
+			if (history.length === 0) return []
+			const totalCount = Arr.reduce(history, 0, (sum, row) => sum + row.totalCount)
+			// The earliest predecessor's start; a row without one (an old cache blob) reads as the week.
+			const starts = Arr.flatMap(history, (row) =>
+				row.firstHourMs === undefined ? [] : [row.firstHourMs],
+			)
+			const baseline: ErrorSpikeBaseline =
+				starts.length === history.length
+					? { totalCount, firstHourMs: Math.min(...starts) }
+					: { totalCount }
+			return [[errorSpikeBaselineKey(fingerprintHash, deploymentEnv), baseline] as const]
 		}),
 	)
 }
@@ -640,13 +645,13 @@ const SPIKE_MIN_ISSUE_AGE_MS = 24 * 60 * 60 * 1000
 const HALF_HOUR_MS = 30 * 60 * 1000
 
 /**
- * Half hours of the 7-day baseline the fingerprint existed for. A 2-day-old error spread over a
- * whole week reads 3.5x quieter than it is, so steady new errors spiked until about 42 hours old.
+ * Half hours `totalCount` actually spans, from its own earliest hour. A 2-day-old error spread over
+ * a whole week reads 3.5x quieter than it is, so steady new errors spiked until about 42 hours old.
  */
-const observedHalfHours = (firstSeenAt: number | undefined, nowMs: number): number => {
-	if (firstSeenAt === undefined) return HALF_HOURS_PER_WEEK
+const observedHalfHours = (firstHourMs: number | undefined, nowMs: number): number => {
+	if (firstHourMs === undefined) return HALF_HOURS_PER_WEEK
 	const baselineEndMs = Math.floor(nowMs / HOUR_MS) * HOUR_MS
-	const observed = Math.floor((baselineEndMs - firstSeenAt) / HALF_HOUR_MS)
+	const observed = Math.floor((baselineEndMs - firstHourMs) / HALF_HOUR_MS)
 	return Math.min(HALF_HOURS_PER_WEEK, Math.max(SPIKE_MIN_ISSUE_AGE_MS / HALF_HOUR_MS, observed))
 }
 
@@ -673,7 +678,7 @@ export function evaluateErrorSpike(
 
 	// Spike ratio guard scales with sensitivity: 4× at normal (ratio 2.0).
 	const ratioGuard = config.sensitivity.ratio * 2
-	const lambda = baseline.totalCount / observedHalfHours(firstSeenAt, config.nowMs)
+	const lambda = baseline.totalCount / observedHalfHours(baseline.firstHourMs, config.nowMs)
 	const threshold = Math.max(
 		lambda + Math.max(3 * Math.sqrt(lambda), ERROR_SPIKE_MIN_COUNT),
 		lambda * ratioGuard,

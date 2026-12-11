@@ -371,20 +371,28 @@ describe("evaluateErrorSpike", () => {
 		expect(e.status).toBe("breached")
 	})
 
-	it("averages a young fingerprint over the hours it existed, not the whole week", () => {
-		// 60 per half hour for the 48 half hours since it first appeared: steady, not a spike.
-		const twoDaysOld = new Map([["fp1", nowMs - 48 * 30 * 60 * 1000]])
-		const e = evaluateErrorSpike(
-			observation(60),
-			{ totalCount: 60 * 48 },
-			{ ...spikeConfig, issueFirstSeenAt: twoDaysOld },
-		)
+	it("averages a young fingerprint over the hours its baseline covers, not the whole week", () => {
+		// 60 per half hour for the 48 half hours since its first event: steady, not a spike.
+		const firstHourMs = nowMs - 48 * 30 * 60 * 1000
+		const e = evaluateErrorSpike(observation(60), { totalCount: 60 * 48, firstHourMs }, spikeConfig)
 		expect(e.baselineMedian).toBe(60)
 		expect(e.status).toBe("healthy")
 		// The same history read over a whole week would have breached.
 		expect(evaluateErrorSpike(observation(60), { totalCount: 60 * 48 }, spikeConfig).status).toBe(
 			"breached",
 		)
+	})
+
+	it("spans the warehouse history even when the issue is younger than it", () => {
+		// A week of 100 per half hour under an issue a 1-day bootstrap created: still a 100 baseline.
+		const dayOldIssue = new Map([["fp1", nowMs - 25 * 60 * 60 * 1000]])
+		const e = evaluateErrorSpike(
+			observation(500),
+			{ totalCount: 33_600, firstHourMs: nowMs - 7 * 24 * 60 * 60 * 1000 },
+			{ ...spikeConfig, issueFirstSeenAt: dayOldIssue },
+		)
+		expect(e.baselineMedian).toBe(100)
+		expect(e.status).toBe("breached")
 	})
 
 	it("needs 20 occurrences in the window before it can open", () => {
@@ -468,6 +476,16 @@ describe("rekeyedErrorSpikeBaselines", () => {
 		]),
 		nowMs,
 	}
+	it("starts a re-keyed baseline at its earliest predecessor's first hour", () => {
+		const weekAgo = nowMs - 7 * 24 * 60 * 60 * 1000
+		const rows = [
+			{ ...row("old", 33_400), firstHourMs: weekAgo },
+			{ ...row("new", 200), firstHourMs: nowMs - 60 * 60 * 1000 },
+		]
+		const baselines = rekeyedErrorSpikeBaselines([observed("new", 100)], rows, previousByHash)
+		expect(baselineOf(baselines, "new")).toEqual({ totalCount: 33_600, firstHourMs: weekAgo })
+	})
+
 	const evaluate = (count: number) => {
 		const observation = observed("new", count)
 		const baselines = rekeyedErrorSpikeBaselines([observation], rekeyedRows, previousByHash)
