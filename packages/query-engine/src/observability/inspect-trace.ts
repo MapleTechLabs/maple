@@ -79,7 +79,7 @@ const HOUR_MS = 60 * 60 * 1000
 /** How far either side of a hinted window the index is checked for more of the trace. */
 const HINT_CHECK_REACH_MS = 24 * HOUR_MS
 /** Below this a weight reads as "1 in 1": the span counts as unsampled. */
-const MIN_SAMPLED_RATE = 1.005
+export const MIN_SAMPLED_RATE = 1.005
 // The wider read and the span count are extras: they share what is left of this budget, so a
 // slow warehouse answers with the spans in hand, not past the caller's deadline (MCP: 120 s).
 const EXTRAS_DEADLINE_MS = 100_000

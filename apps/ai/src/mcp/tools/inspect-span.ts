@@ -22,7 +22,7 @@ import {
 import { InspectSpanOutput } from "@maple/domain/mcp-outputs"
 import { detectPlatform, type PlatformSummary } from "@maple/domain/cloud-platform"
 import { parseWarehouseDateTime } from "@maple/query-engine"
-import { spanDetail, type SpanDetailResult } from "@maple/query-engine/observability"
+import { MIN_SAMPLED_RATE, spanDetail, type SpanDetailResult } from "@maple/query-engine/observability"
 import { AI_SESSION_SPANS_MAX_SPANS, GetAiSessionSpansRequest, TraceIdHex } from "@maple/domain/http"
 import { AiSessionReadService } from "@maple/backend/services/ai-sessions/AiSessionReadService"
 import { padSessionWindow } from "@maple/agent-sessions"
@@ -53,8 +53,10 @@ export const spanDetailOutput = (result: SpanDetailResult) => {
 		Option.fromNullishOr(result.scope),
 		(value) => value.name !== "" || value.version !== "",
 	)
-	// Below this a weight reads as "1 in 1": the span counts as unsampled.
-	const sampleRate = Option.filter(Option.fromNullishOr(result.sampleRate), (rate) => rate >= 1.005)
+	const sampleRate = Option.filter(
+		Option.fromNullishOr(result.sampleRate),
+		(rate) => rate >= MIN_SAMPLED_RATE,
+	)
 	const infra = result.found ? spanInfraTargets(result.resourceAttributes) : []
 	return {
 		traceId: result.traceId,
