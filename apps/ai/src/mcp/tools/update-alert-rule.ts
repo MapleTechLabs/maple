@@ -287,11 +287,12 @@ const mergeThresholds = (
 			}),
 		)
 	}
-	// Each tier has its own recovery value, and the parameter cannot say which tier.
-	if (params.recovery_value !== undefined) {
+	// Each tier has its own recovery value, and a number cannot say which tier. "none" clears both.
+	const clearsRecovery = params.recovery_value === null
+	if (params.recovery_value !== undefined && !clearsRecovery) {
 		return Effect.fail(
 			new McpInvalidInputError({
-				message: `"${current.name}" has warning and critical thresholds; recovery_value cannot say which one it sets. Edit the tiers in the rule editor.`,
+				message: `"${current.name}" has warning and critical thresholds; recovery_value cannot say which one it sets. Edit the tiers in the rule editor, or pass "none" to clear both.`,
 				parameter: "recovery_value",
 			}),
 		)
@@ -310,7 +311,7 @@ const mergeThresholds = (
 	return Effect.succeed(
 		Arr.map(current.thresholds, (tier, index) => ({
 			...fitBound(tier),
-			recoveryValue: recoveryValueFits(comparator, tier) ? tier.recoveryValue : null,
+			recoveryValue: !clearsRecovery && recoveryValueFits(comparator, tier) ? tier.recoveryValue : null,
 			destinationIds: mergeDestinations(
 				tier.destinationIds,
 				index === 0 ? params : { remove_destination_ids: params.remove_destination_ids },

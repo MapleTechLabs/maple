@@ -1107,6 +1107,13 @@ describe("alert tools", () => {
 
 		const collapsing = Effect.runSync(Effect.flip(buildUpdatedRequest(tiered, { threshold: 0.1 })))
 		expect(collapsing.parameter).toBe("threshold")
+
+		// A number cannot name its tier; "none" names none and clears both.
+		const ambiguous = Effect.runSync(Effect.flip(buildUpdatedRequest(tiered, { recovery_value: 0.005 })))
+		expect(ambiguous.parameter).toBe("recovery_value")
+		const cleared = Effect.runSync(buildUpdatedRequest(tiered, { recovery_value: null }))
+		expect(Arr.map(cleared.thresholds, (tier) => tier.recoveryValue)).toEqual([null, null])
+		expect(Arr.map(cleared.thresholds, (tier) => tier.value)).toEqual([0.02, 0.05])
 	})
 
 	it("names each invalid-rule detail once, though the domain message already carries them", () => {
