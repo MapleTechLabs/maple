@@ -104,8 +104,9 @@ export const PROFILES_EMPTY_COPY = {
 		action: "View plans",
 	},
 	used_up: {
-		title: "This month's profile allowance is used up",
-		body: "Maple refuses new profile uploads until the allowance resets or the plan changes. Profiles received earlier are still here: pick a time range before the allowance ran out.",
+		// A trial's allowance is granted once and a plan's each month: the copy fits both.
+		title: "The profile allowance is used up",
+		body: "Maple refuses new profile uploads until the plan changes or a new allowance starts. Profiles received earlier are still here: pick a time range before the allowance ran out.",
 		action: "Manage plan",
 	},
 } as const satisfies Record<ProfilesAccess, Readonly<{ title: string; body: string; action?: string }>>

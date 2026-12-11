@@ -72,7 +72,7 @@ import {
 } from "./messages"
 import { operationsTab } from "./OperationsTab"
 import { overviewTab, THEME_TOKENS } from "./Overview"
-import { parseProfileAttribute, withoutProfileFilters, withProfileDimension } from "./profile-filters"
+import { withoutProfileFilters, withProfileDimension } from "./profile-filters"
 import { profilesTab } from "./ProfilesTab"
 import {
 	apiOverviewInput,
@@ -721,17 +721,16 @@ export const ServiceDetailPageNoDeps = ServiceDetailDef.make({
 			),
 		PickedProfileFilter: ($, { dimension, value }) =>
 			$.run(navigateTo($.props, withProfileDimension($.props.search, dimension, value), true)),
-		// A half-typed pair filters nothing yet: the URL keeps what it had until both sides are there.
+		// The URL holds the box's text as typed, so the two never disagree: a half-typed pair is in
+		// the URL and filters nothing until both sides are there.
 		ChangedProfileAttribute: ($, { value }) =>
-			value !== "" && Option.isNone(parseProfileAttribute(value))
-				? $.model
-				: $.run(
-						navigateTo(
-							$.props,
-							{ ...$.props.search, profileAttr: value === "" ? undefined : value },
-							true,
-						),
-					),
+			$.run(
+				navigateTo(
+					$.props,
+					{ ...$.props.search, profileAttr: value === "" ? undefined : value },
+					true,
+				),
+			),
 		ClickedClearProfileFilters: ($) =>
 			$.evolve({ profileFilterResets: $.model.profileFilterResets + 1 }).run(
 				navigateTo($.props, withoutProfileFilters($.props.search), true),

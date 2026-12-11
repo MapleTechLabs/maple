@@ -279,6 +279,8 @@ describe("malformed / error-shaped customer payloads", () => {
 		expect(() => hasLapsedPlan(errorPayload)).not.toThrow()
 		expect(hasLapsedPlan(errorPayload)).toBe(false)
 		expect(hasBringYourOwnCloudAddOn(errorPayload)).toBe(false)
+		// Not a verdict on the plan either: the Profiles tab keeps its neutral copy.
+		expect(getProfilesAccess(errorPayload)).toBe("unknown")
 		expect(getQuotaStatus(errorPayload)).toBe("ok")
 		expect(getFeatureQuotas(errorPayload)).toEqual([])
 	})
@@ -344,7 +346,7 @@ describe("getProfilesAccess", () => {
 	const withProfiles = (partial: Partial<Balance>) =>
 		buildCustomer([], { balances: { profiles: buildBalance("profiles", partial) } })
 
-	it("is unknown before billing answers, and for a payload that is not a customer", () => {
+	it("is unknown before billing answers", () => {
 		expect(getProfilesAccess(null)).toBe("unknown")
 		expect(getProfilesAccess(undefined)).toBe("unknown")
 	})

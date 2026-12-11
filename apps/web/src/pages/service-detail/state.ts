@@ -65,7 +65,7 @@ import type { EndpointGroup } from "./endpoint-grouping"
 import { groupsOf, visibleEndpoints } from "./endpoint-rows"
 import { ENDPOINTS_LIMIT } from "./service-endpoints"
 import type { ServiceRuntime } from "../../kit/service-runtimes"
-import { profileAttributesOf, withoutProfileSearch } from "./profile-filters"
+import { profileAttributesOf, profileInstanceOf, withoutProfileSearch } from "./profile-filters"
 
 export type Search = typeof ServiceSearch.Type
 
@@ -156,7 +156,7 @@ export const profileInput = (serviceName: string, search: Search, window: TimeWi
 		...(deploymentEnv !== undefined && { deploymentEnv }),
 		...whenSet(search.profileType, (sampleType) => ({ sampleType })),
 		...whenSet(search.profileUnit, (sampleUnit) => ({ sampleUnit })),
-		...whenSet(search.profileInstance, (serviceInstanceId) => ({ serviceInstanceId })),
+		...whenSet(profileInstanceOf(search), (serviceInstanceId) => ({ serviceInstanceId })),
 		...Option.getOrUndefined(Option.map(attributes, (pairs) => ({ attributes: pairs }))),
 	}
 }

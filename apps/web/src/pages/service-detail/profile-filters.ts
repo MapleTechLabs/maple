@@ -1,5 +1,9 @@
 // The Profiles tab's sample type and filters: how the URL holds them and how the read takes them.
-import { PROFILE_POD_ATTRIBUTE, PROFILE_THREAD_ATTRIBUTE } from "@maple/domain/profiles"
+import {
+	PROFILE_FILTER_TEXT_MAX,
+	PROFILE_POD_ATTRIBUTE,
+	PROFILE_THREAD_ATTRIBUTE,
+} from "@maple/domain/profiles"
 import { Array as Arr, Option, String as Str } from "effect"
 import type { ServiceSearch } from "../../route/search"
 
@@ -10,15 +14,28 @@ export interface ProfileAttribute {
 	readonly value: string
 }
 
+/** A URL value a read can take: one it would refuse (empty, too long) filters nothing instead. */
+const filterText = (value: string | undefined): Option.Option<string> =>
+	Option.filter(
+		Option.fromUndefinedOr(value),
+		(text) => text !== "" && text.length <= PROFILE_FILTER_TEXT_MAX,
+	)
+
 /** `key=value` as the attribute box holds it; none until both sides are typed. */
 export const parseProfileAttribute = (text: string | undefined): Option.Option<ProfileAttribute> => {
 	const [key, ...rest] = Str.split("=")(text ?? "")
-	const attribute = { key: Str.trim(key), value: Str.trim(Arr.join(rest, "=")) }
-	return attribute.key === "" || attribute.value === "" ? Option.none() : Option.some(attribute)
+	return Option.all({
+		key: filterText(Str.trim(key)),
+		value: filterText(Str.trim(Arr.join(rest, "="))),
+	})
 }
 
 const pairOf = (key: string, value: string | undefined) =>
-	Option.map(Option.fromUndefinedOr(value), (found) => ({ key, value: found }))
+	Option.map(filterText(value), (found) => ({ key, value: found }))
+
+/** The one process the read is narrowed to, when the URL names one. */
+export const profileInstanceOf = (search: Search): string | undefined =>
+	Option.getOrUndefined(filterText(search.profileInstance))
 
 /** Pod, thread and the typed attribute as the pairs a profile row must carry. */
 export const profileAttributesOf = (search: Search): ReadonlyArray<ProfileAttribute> =>
@@ -28,9 +45,15 @@ export const profileAttributesOf = (search: Search): ReadonlyArray<ProfileAttrib
 		parseProfileAttribute(search.profileAttr),
 	])
 
-/** A filter narrows the stacks; the sample type picks which profile, so it is not one. */
+/**
+ * Whether the URL holds a filter, one still being typed included: that is what "Clear filters"
+ * clears. The sample type picks which profile, so it is not one.
+ */
 export const hasProfileFilters = (search: Search): boolean =>
-	search.profileInstance !== undefined || profileAttributesOf(search).length > 0
+	search.profileInstance !== undefined ||
+	search.profilePod !== undefined ||
+	search.profileThread !== undefined ||
+	search.profileAttr !== undefined
 
 /** The URL without the Profiles filters. */
 export const withoutProfileFilters = (search: Search): Search => ({

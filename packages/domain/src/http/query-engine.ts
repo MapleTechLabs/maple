@@ -8,6 +8,7 @@ import { ADVISORY_SEVERITIES } from "../runtime-advisories"
 import { ATTACK_STAGES } from "../security-telemetry"
 import { SERVICE_RUNTIME_KIND_IDS } from "../service-runtimes"
 import { MAX_RAW_SQL_LENGTH } from "../raw-sql"
+import { PROFILE_FILTER_TEXT_MAX } from "../profiles"
 import { MAX_PROMQL_LEGEND_LENGTH, MAX_PROMQL_QUERY_LENGTH } from "../promql"
 import { RawSqlDisplayType } from "@maple/widgets"
 import {
@@ -1928,7 +1929,10 @@ export const ProfileFunctionName = Schema.String.check(Schema.isMinLength(1), Sc
 export const ProfileSampleUnit = Schema.String.check(Schema.isMaxLength(128))
 
 /** A value a profile read is narrowed by: an instance id, a version, an attribute's key or value. */
-export const ProfileFilterText = Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(512))
+export const ProfileFilterText = Schema.String.check(
+	Schema.isMinLength(1),
+	Schema.isMaxLength(PROFILE_FILTER_TEXT_MAX),
+)
 
 export const PROFILE_ATTRIBUTE_FILTERS_MAX = 8
 

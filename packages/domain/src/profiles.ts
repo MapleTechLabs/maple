@@ -7,6 +7,9 @@ import { Array as Arr, Order, Result } from "effect"
 export const PROFILE_SPAN_IDS_MAX = 500
 
 /** Where a pod's and a thread's name are stored: the conventions' keys. */
+/** The longest filter text (a version, an instance, an attribute key or value) a profile read takes. */
+export const PROFILE_FILTER_TEXT_MAX = 512
+
 export const PROFILE_POD_ATTRIBUTE = "k8s.pod.name"
 export const PROFILE_THREAD_ATTRIBUTE = "thread.name"
 

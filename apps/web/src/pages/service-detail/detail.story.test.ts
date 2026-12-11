@@ -1164,7 +1164,7 @@ describe("service detail, Profiles tab", () => {
 			}),
 		))
 
-	it("each filter pick goes to the URL; a half-typed attribute does not", () =>
+	it("each filter pick goes to the URL, the attribute box as typed", () =>
 		ok(
 			Effect.gen(function* () {
 				const s = yield* story({ tab: "profiles" }, { profile: PROFILE }, CHECKOUT)
@@ -1173,11 +1173,33 @@ describe("service detail, Profiles tab", () => {
 					{ url: `${PROFILES_URL}&profileThread=worker-1`, isReplace: true },
 				])
 				s.send(Msg.ChangedProfileAttribute({ value: "host.name" }))
-				expect(navigated(s)).toEqual([])
+				expect(navigated(s)).toEqual([
+					{ url: `${PROFILES_URL}&profileAttr=host.name`, isReplace: true },
+				])
 				s.send(Msg.ChangedProfileAttribute({ value: "host.name=node-3" }))
 				expect(navigated(s)).toEqual([
 					{ url: `${PROFILES_URL}&profileAttr=host.name=node-3`, isReplace: true },
 				])
+			}),
+		))
+
+	it("a half-typed or over-long filter in the URL narrows nothing, and can still be cleared", () =>
+		ok(
+			Effect.gen(function* () {
+				const search = {
+					tab: "profiles",
+					profileAttr: "host.name=",
+					profileInstance: Str.repeat(600)("i"),
+				}
+				const s = yield* story(search, { profile: PROFILE }, CHECKOUT)
+				assert.deepStrictEqual(argsOf(s, "profile", WithInput)?.input, {
+					serviceName: "checkout-api",
+					startTime: WINDOW.startTime,
+					endTime: WINDOW.endTime,
+				})
+				const view = yield* drawn(search, { profile: PROFILE }, CHECKOUT)
+				view.expect(HtmlLocator.role("button", { name: "Clear filters" })).toExist()
+				view.expect(HtmlLocator.role("table", { name: "Top functions" })).toExist()
 			}),
 		))
 
@@ -1223,7 +1245,7 @@ describe("service detail, Profiles tab", () => {
 
 	it.each([
 		["not_on_plan", "Continuous profiling is not on your plan", "View plans"],
-		["used_up", "This month's profile allowance is used up", "Manage plan"],
+		["used_up", "The profile allowance is used up", "Manage plan"],
 	] as const)(
 		"a plan that refuses profiles (%s) says so and links to billing, not to setup",
 		(access, title, action) =>
