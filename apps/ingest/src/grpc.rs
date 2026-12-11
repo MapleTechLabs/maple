@@ -14,15 +14,9 @@ use maple_ingest::metrics;
 use maple_ingest::otel::grpc_server_span;
 use maple_ingest::retention::{RetentionOverrides, RetentionStamps};
 use maple_ingest::rpc_status::Status as RpcStatus;
-use opentelemetry_proto::tonic::collector::logs::v1::{
-    ExportLogsPartialSuccess, ExportLogsServiceRequest,
-};
-use opentelemetry_proto::tonic::collector::metrics::v1::{
-    ExportMetricsPartialSuccess, ExportMetricsServiceRequest,
-};
-use opentelemetry_proto::tonic::collector::trace::v1::{
-    ExportTracePartialSuccess, ExportTraceServiceRequest,
-};
+use opentelemetry_proto::tonic::collector::logs::v1::ExportLogsServiceRequest;
+use opentelemetry_proto::tonic::collector::metrics::v1::ExportMetricsServiceRequest;
+use opentelemetry_proto::tonic::collector::trace::v1::ExportTraceServiceRequest;
 use prost::Message as _;
 use tracing::{debug, warn, Instrument, Span};
 
@@ -34,9 +28,8 @@ use crate::config::batch_was_stored;
 use crate::{
     decode_busy, decode_otlp_body, extract_ingest_key, is_sentinel_token, native_destination_for,
     process_decoded_payload, record_stored_bytes, request_stamp_shares, verify_claims_and_enrich,
-    AppState, BodyEncoding, ClaimOutcome, DecodeRefusal, DecodedBody, DecodedPayload, ExportKind,
-    IngestKeyType, Ingress, PayloadFormat, Processed, Received, Rejected, ResolvedIngestKey,
-    Signal, SENTINEL_ORG_ID,
+    AppState, BodyEncoding, ClaimOutcome, DecodeRefusal, DecodedBody, DecodedPayload,
+    IngestKeyType, Ingress, PayloadFormat, Received, ResolvedIngestKey, Signal, SENTINEL_ORG_ID,
 };
 
 /// gRPC counterpart of `otel_status_for_rejection`, applying the same rule: a
@@ -614,17 +607,10 @@ impl opentelemetry_proto::tonic::collector::trace::v1::trace_service_server::Tra
         >,
         tonic::Status,
     > {
-        let rejected =
-            serve_grpc_export(&self.state, Signal::Traces, request, DecodedPayload::Traces).await?;
-        let partial_success = rejected.partial_success(ExportKind::Traces).map(|partial| {
-            ExportTracePartialSuccess {
-                rejected_spans: partial.count(),
-                error_message: partial.message,
-            }
-        });
+        serve_grpc_export(&self.state, Signal::Traces, request, DecodedPayload::Traces).await?;
         Ok(tonic::Response::new(
             opentelemetry_proto::tonic::collector::trace::v1::ExportTraceServiceResponse {
-                partial_success,
+                partial_success: None,
             },
         ))
     }
@@ -641,17 +627,10 @@ impl opentelemetry_proto::tonic::collector::logs::v1::logs_service_server::LogsS
         tonic::Response<opentelemetry_proto::tonic::collector::logs::v1::ExportLogsServiceResponse>,
         tonic::Status,
     > {
-        let rejected =
-            serve_grpc_export(&self.state, Signal::Logs, request, DecodedPayload::Logs).await?;
-        let partial_success = rejected.partial_success(ExportKind::Logs).map(|partial| {
-            ExportLogsPartialSuccess {
-                rejected_log_records: partial.count(),
-                error_message: partial.message,
-            }
-        });
+        serve_grpc_export(&self.state, Signal::Logs, request, DecodedPayload::Logs).await?;
         Ok(tonic::Response::new(
             opentelemetry_proto::tonic::collector::logs::v1::ExportLogsServiceResponse {
-                partial_success,
+                partial_success: None,
             },
         ))
     }
@@ -670,18 +649,10 @@ impl opentelemetry_proto::tonic::collector::metrics::v1::metrics_service_server:
         >,
         tonic::Status,
     > {
-        let rejected =
-            serve_grpc_export(&self.state, Signal::Metrics, request, DecodedPayload::Metrics)
-                .await?;
-        let partial_success = rejected.partial_success(ExportKind::Metrics).map(|partial| {
-            ExportMetricsPartialSuccess {
-                rejected_data_points: partial.count(),
-                error_message: partial.message,
-            }
-        });
+        serve_grpc_export(&self.state, Signal::Metrics, request, DecodedPayload::Metrics).await?;
         Ok(tonic::Response::new(
             opentelemetry_proto::tonic::collector::metrics::v1::ExportMetricsServiceResponse {
-                partial_success,
+                partial_success: None,
             },
         ))
     }
@@ -694,7 +665,7 @@ pub(crate) async fn serve_grpc_export<T>(
     signal: Signal,
     mut request: tonic::Request<T>,
     empty: fn(T) -> DecodedPayload,
-) -> Result<Rejected, tonic::Status> {
+) -> Result<(), tonic::Status> {
     let (resolved, admission) = grpc_admitted_key(&mut request)?;
     let export = request
         .extensions_mut()
@@ -766,7 +737,7 @@ pub(crate) async fn accept_grpc_decoded(
     received: Received,
     claims: &ClaimOutcome,
     decode_memory: Option<&mut DecodeReservation>,
-) -> Result<Rejected, tonic::Status> {
+) -> Result<(), tonic::Status> {
     // The sentinel token is a PUBLIC constant, so anything it carries is never
     // stored. `grpc_admission` already swapped its upload for an empty message;
     // this answers it like `handle_signal_inner`'s HTTP short-circuit.
@@ -774,11 +745,11 @@ pub(crate) async fn accept_grpc_decoded(
         metrics::sentinel(signal.path());
         Span::current().record("maple.ingest.key_type", "sentinel");
         debug!("Sentinel token; skipping forward");
-        return Ok(Rejected::default());
+        return Ok(());
     }
     // A paused key, decided at admission so a pause ending mid-upload cannot bill it.
     if admission == KeyAdmission::Drop {
-        return Ok(Rejected::default());
+        return Ok(());
     }
 
     // The org's in-flight slot is held by `grpc_admission`.
@@ -811,12 +782,7 @@ pub(crate) async fn accept_grpc_decoded(
         {
             Err(grpc_status_for_collector_rejection(response.status()))
         }
-        Ok(processed) => {
-            // A collector's own answer is not the gateway's to add to.
-            let unstored = match processed {
-                Processed::Stored { unstored } => unstored,
-                Processed::Relayed(_) => 0,
-            };
+        Ok(_) => {
             state.resolver.note_source_use(resolved, claims.kept_claim);
             state
                 .resolver
@@ -833,10 +799,7 @@ pub(crate) async fn accept_grpc_decoded(
                 let shares = request_stamp_shares(resolved, &claims.named_sources, &decoded);
                 record_stored_bytes(state, resolved, signal.path(), &shares, decoded_bytes as u64);
             }
-            Ok(Rejected {
-                undecodable: 0,
-                unstored,
-            })
+            Ok(())
         }
         Err(error) => Err(grpc_status_for_refusal(error)),
     }

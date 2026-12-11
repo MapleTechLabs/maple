@@ -397,8 +397,6 @@ pub fn accept_internal_span(signal_path: &'static str, destination: &'static str
         "maple.ingest.destination" = destination,
         "maple.ingest.native_rows" = Empty,
         "maple.ingest.sampled_dropped" = Empty,
-        // Items taken and not stored, reported to the sender as a partial success.
-        "maple.ingest.unstored_items" = Empty,
         // Pieces the rows were built and written in, one after another.
         "maple.ingest.row_pieces" = Empty,
         // Set only when the request stopped after some pieces were durable.

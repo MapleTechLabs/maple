@@ -604,15 +604,6 @@ impl DecodedPayload {
         }
     }
 
-    /// Its items as a `partial_success` counts them: spans, log records, data points.
-    fn countable_items(&self) -> usize {
-        match self {
-            Self::Traces(request) => count_trace_items(request),
-            Self::Logs(request) => count_log_items(request),
-            Self::Metrics(request) => count_metric_points(request),
-        }
-    }
-
     /// The rows this payload would be stored as, unsampled: what a collector it is
     /// forwarded to writes.
     fn rows(&self, org_id: &str) -> RowEstimate {
@@ -3546,37 +3537,21 @@ impl PartialSuccess {
     }
 }
 
-/// Items of an accepted export that were not stored, counted as OTLP counts them:
-/// spans, log records, data points. Never what the org's own sampling or rules dropped.
+/// Items of an accepted OTLP/JSON export left out because they did not decode, counted
+/// as OTLP counts them: spans, log records, data points. Never what was stored, or what
+/// the org's own sampling or rules dropped.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 struct Rejected {
-    /// Items the decoder refused. OTLP/JSON only: one bad item does not fail the batch.
     undecodable: usize,
-    /// Items the gateway took and does not store, such as summary data points.
-    unstored: usize,
 }
 
 impl Rejected {
     /// The `partial_success` an export response reports these as, when there are any.
     fn partial_success(self, kind: ExportKind) -> Option<PartialSuccess> {
-        let rejected = self.undecodable + self.unstored;
-        if rejected == 0 {
-            return None;
-        }
-        let mut reasons = Vec::new();
-        if self.undecodable > 0 {
-            reasons.push(format!("{} could not be decoded", self.undecodable));
-        }
-        if self.unstored > 0 && kind == ExportKind::Metrics {
-            let unstored = self.unstored;
-            reasons.push(format!("{unstored} are summary data points, which are not stored"));
-        } else if self.unstored > 0 {
-            reasons.push(format!("{} could not be stored", self.unstored));
-        }
-        let items = kind.items();
-        Some(PartialSuccess {
+        let (rejected, items) = (self.undecodable, kind.items());
+        (rejected > 0).then(|| PartialSuccess {
             rejected,
-            message: format!("{rejected} {items} were not stored: {}", reasons.join("; ")),
+            message: format!("{rejected} {items} could not be decoded and were not stored"),
         })
     }
 }
@@ -5291,20 +5266,10 @@ async fn handle_signal_inner(
     }
 
     let response = match processed {
-        Processed::Stored { unstored } => {
-            let rejected = Rejected {
-                undecodable,
-                unstored,
-            };
-            accepted_response(ingress, headers, rejected)
-        }
+        Processed::Stored => accepted_response(ingress, headers, Rejected { undecodable }),
         // The collector was not sent the items left out here, so its reply cannot say so.
         Processed::Relayed(response) if undecodable > 0 && response.status().is_success() => {
-            let rejected = Rejected {
-                undecodable,
-                unstored: 0,
-            };
-            accepted_response(ingress, headers, rejected)
+            accepted_response(ingress, headers, Rejected { undecodable })
         }
         Processed::Relayed(response) => response,
     };
@@ -8569,9 +8534,8 @@ fn process_error_kind(error: &ApiError) -> &'static str {
 
 /// How a payload `process_decoded_payload` took is answered.
 enum Processed {
-    /// Stored by the gateway, or dropped whole by the org's own rules: the gateway's
-    /// reply, with the items it took and did not store.
-    Stored { unstored: usize },
+    /// Stored by the gateway, or dropped whole by the org's own rules: the gateway's reply.
+    Stored,
     /// The collector's answer, relayed as it came.
     Relayed(Response),
 }
@@ -8579,7 +8543,7 @@ enum Processed {
 impl Processed {
     fn status(&self) -> StatusCode {
         match self {
-            Self::Stored { .. } => StatusCode::OK,
+            Self::Stored => StatusCode::OK,
             Self::Relayed(response) => response.status(),
         }
     }
@@ -8589,7 +8553,7 @@ impl Processed {
 impl IntoResponse for Processed {
     fn into_response(self) -> Response {
         match self {
-            Self::Stored { .. } => StatusCode::OK.into_response(),
+            Self::Stored => StatusCode::OK.into_response(),
             Self::Relayed(response) => response,
         }
     }
@@ -8636,7 +8600,7 @@ async fn process_decoded_payload(
     if applied.is_some() && decoded.resource_count() == 0 {
         // Every record was dropped by a rule: success to the sender, nothing written.
         record_rule_stats(state, signal, applied.as_ref());
-        return Ok(Processed::Stored { unstored: 0 });
+        return Ok(Processed::Stored);
     }
     let destination = native_destination_for(resolved_key);
     Span::current().record("maple.ingest.destination", destination.as_str());
@@ -8666,7 +8630,6 @@ async fn process_decoded_payload(
     };
     // Held until the rows are in the WAL and the forward body is sent.
     let mut memory = state.decode_memory.reservation();
-    let mut unstored = 0;
 
     if native {
         let named = named_source_stamps(resolved_key, named_sources, decoded.retention_signal());
@@ -8684,7 +8647,7 @@ async fn process_decoded_payload(
             DecodedPayload::Traces(_) => events_stamps(resolved_key, named_sources),
             DecodedPayload::Logs(_) | DecodedPayload::Metrics(_) => EventsStamps::default(),
         };
-        unstored = accept_native_decoded_payload(
+        accept_native_decoded_payload(
             state,
             signal,
             decoded,
@@ -8701,7 +8664,7 @@ async fn process_decoded_payload(
         .await?;
         if destination == ExportDestination::ClickHouse {
             record_rule_stats(state, signal, applied.as_ref());
-            return Ok(Processed::Stored { unstored });
+            return Ok(Processed::Stored);
         }
     } else if forward {
         // The collector builds the same rows, so the same ceiling applies.
@@ -8744,7 +8707,7 @@ async fn process_decoded_payload(
     }
 
     record_rule_stats(state, signal, applied.as_ref());
-    Ok(Processed::Stored { unstored })
+    Ok(Processed::Stored)
 }
 
 /// What each resource a request names is stamped with for `signal`: that source's
@@ -8836,7 +8799,7 @@ async fn accept_native_decoded_payload(
     target: NativeTarget<'_>,
     stage: RowStage,
     memory: &mut DecodeReservation,
-) -> Result<usize, ApiError> {
+) -> Result<(), ApiError> {
     let native_start = Instant::now();
     let org_id = target.org_id;
     let stats = match decoded {
@@ -8884,12 +8847,7 @@ async fn accept_native_decoded_payload(
     }
     Span::current().record("maple.ingest.native_rows", stats.rows as u64);
     Span::current().record("maple.ingest.sampled_dropped", stats.dropped as u64);
-    // What the encoder was given and neither stored nor dropped for the org's sampling.
-    let unstored = decoded
-        .countable_items()
-        .saturating_sub(stats.rows + stats.dropped);
-    Span::current().record("maple.ingest.unstored_items", unstored as u64);
-    Ok(unstored)
+    Ok(())
 }
 
 /// Plans a request's rows in pieces, admits it on its largest piece, then builds and
@@ -23232,7 +23190,7 @@ mod tests {
             drop(std::fs::remove_dir_all(&queue_dir));
         }
 
-        /// Two gauge points, which are stored, and three summary points, which are not.
+        /// Two gauge points and three summary points.
         fn metrics_with_a_summary() -> ExportMetricsServiceRequest {
             let point = |value: f64| serde_json::json!({"timeUnixNano": "1", "asDouble": value});
             let summary = serde_json::json!({"timeUnixNano": "1", "count": "4", "sum": 2.5});
@@ -23264,9 +23222,9 @@ mod tests {
             frame.slice(5..)
         }
 
-        /// Data the gateway takes but does not store is reported, not hidden behind a 200.
+        /// Summary points are valid data, not a rejection: an export of them is plainly taken.
         #[tokio::test]
-        async fn unsupported_data_points_are_a_partial_success() {
+        async fn summary_points_are_not_a_partial_success() {
             let queue_dir = unique_main_test_dir("partial-summary");
             let raw_key = "maple_sk_test_partial_summary";
             let (state, _imports) =
@@ -23278,31 +23236,15 @@ mod tests {
             let (status, _, body) =
                 export(&state, raw_key, protobuf, Signal::Metrics, metrics.encode_to_vec()).await;
             assert_eq!(status, StatusCode::OK);
-            let partial = ExportMetricsServiceResponse::decode(body)
-                .unwrap()
-                .partial_success
-                .expect("three points were left out");
-            assert_eq!(partial.rejected_data_points, 3);
-            assert!(partial.error_message.contains("summary"), "{}", partial.error_message);
+            assert_eq!(ExportMetricsServiceResponse::decode(body).unwrap().partial_success, None);
 
             let as_json = serde_json::to_vec(&metrics).unwrap();
             let (status, _, body) = export(&state, raw_key, json, Signal::Metrics, as_json).await;
-            assert_eq!(status, StatusCode::OK);
-            let reply: serde_json::Value = serde_json::from_slice(&body).unwrap();
-            assert_eq!(reply["partialSuccess"]["rejectedDataPoints"], "3");
-            assert_eq!(reply["partialSuccess"]["errorMessage"], partial.error_message);
+            assert_eq!((status, body.as_ref()), (StatusCode::OK, b"{}".as_ref()));
 
             let reply =
                 grpc_export(&state, grpc::GRPC_METRICS_SERVICE, raw_key, &metrics.encode_to_vec()).await;
-            let over_grpc = ExportMetricsServiceResponse::decode(reply).unwrap();
-            assert_eq!(over_grpc.partial_success, Some(partial));
-
-            // Nothing left out: no partial success.
-            let mut stored = metrics;
-            stored.resource_metrics[0].scope_metrics[0].metrics.truncate(1);
-            let (_, _, body) =
-                export(&state, raw_key, protobuf, Signal::Metrics, stored.encode_to_vec()).await;
-            assert_eq!(ExportMetricsServiceResponse::decode(body).unwrap().partial_success, None);
+            assert_eq!(ExportMetricsServiceResponse::decode(reply).unwrap().partial_success, None);
 
             drop(std::fs::remove_dir_all(&queue_dir));
         }
