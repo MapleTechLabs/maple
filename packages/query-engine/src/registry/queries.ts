@@ -223,6 +223,8 @@ export const serviceDbEdgesForServiceRaw = defineQuery(serviceDbEdgesForServiceD
 /** Capability-aware so dashboard search uses the same bloom/tokenbf plan as the CLI. */
 export const listLogs = defineQuery({
 	id: "listLogs",
+	// 2: rows carry the scope name and version; a page cached before that would show none.
+	revision: 2,
 	profile: "list",
 	// TS resolves this before inferring Payload from the three-argument compile.
 	settings: (payload: ListLogsRequest) => (payload.search ? LOGS_BODY_SEARCH_SETTINGS : undefined),

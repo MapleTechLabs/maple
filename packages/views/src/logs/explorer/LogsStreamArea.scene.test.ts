@@ -2,14 +2,17 @@
 // @effect-diagnostics experimentalApiUsage:off
 // The logs stream area under a Reload: the host's window moves on, the list keeps its answer while
 // the new one is read, and the shown rows are not built again until it lands.
+import { Component } from "effect/ui"
 import { Html } from "effect/ui/html"
 import { HtmlScene } from "effect/ui/html/testing"
 import { Locator } from "effect/ui/testing"
 import { Array as Arr, Effect, Option, type Scope } from "effect"
 import { assert, describe, expect, it } from "vitest"
 import { ReadRememberedFilterSections } from "../../kit/filters/FilterSections"
+import { Menu, MenuEvents } from "../../kit/Menu"
 import { FIXTURE_WINDOW, fixtureLog } from "../fixtures"
 import {
+	DownloadLogs,
 	LogsStreamArea,
 	LogsStreamAreaEvents,
 	LogsStreamAreaMessage,
@@ -79,6 +82,47 @@ describe("logs stream area reload", () => {
 						.emitted(LogsStreamAreaEvents.SettledMainRead({ isEmpty: false }))
 						.keepPending("attributeKeys")
 					assert.isAbove(builtRows.count, before)
+				}),
+			),
+		).resolves.toBeUndefined())
+})
+
+describe("logs stream area export", () => {
+	it("a pick in the Export menu saves the loaded rows in that format, and nothing else does", () =>
+		expect(
+			run(
+				Effect.gen(function* () {
+					const s = yield* HtmlScene.make(LogsStreamArea, props, {
+						elements: Html,
+						slots: () => ({}),
+					})
+					s.resolve(
+						ReadLogsPreferences,
+						LogsStreamAreaMessage.CompletedReadPreferences({
+							wrap: false,
+							density: "compact",
+							locale: "en-US",
+						}),
+					)
+					s.resolve(
+						ReadRememberedFilterSections,
+						LogsStreamAreaMessage.CompletedReadRememberedSections({ remembered: {} }),
+					)
+					s.loaded("features", { hasPatterns: false }).keepPending("attributeKeys")
+					s.loaded("list", [{ logs: LOGS, cursor: null }]).emitted(
+						LogsStreamAreaEvents.SettledMainRead({ isEmpty: false }),
+					)
+					const saves = () =>
+						Arr.filter(s.pending, (entry) => entry.command.name === DownloadLogs.name)
+					// A format the menu does not offer saves nothing.
+					s.childEmit(Menu, "logs-export-menu", MenuEvents.SelectedItem({ value: "xml" }))
+					assert.lengthOf(saves(), 0)
+					s.childEmit(Menu, "logs-export-menu", MenuEvents.SelectedItem({ value: "json" }))
+					assert.deepStrictEqual(
+						Arr.map(saves(), (entry) => entry.command.args),
+						[{ format: "json", logs: LOGS }],
+					)
+					s.resolve(DownloadLogs, Component.noop)
 				}),
 			),
 		).resolves.toBeUndefined())

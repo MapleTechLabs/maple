@@ -11,7 +11,7 @@ import { Html } from "effect/ui/html"
 import { shortId } from "@maple/ui/lib/ids"
 import { refreshingClass } from "@maple/ui/lib/refreshing"
 import { cn } from "@maple/ui/lib/utils"
-import { Array as Arr, Effect, Option, Schema } from "effect"
+import { Array as Arr, DateTime, Effect, Option, Schema } from "effect"
 import { AsyncResult } from "effect/reactivity"
 import type { LoadFailure } from "../../data/load-failure"
 import { encodeJson } from "../../data/request-key"
@@ -28,6 +28,8 @@ import {
 import { ListFooter } from "../../kit/ListFooter"
 import { LogsStream } from "../../kit/logs/LogsStream"
 import { LogsStreamToolbar } from "../../kit/logs/LogsStreamToolbar"
+import { saveFile } from "../../lib/save-file"
+import { decodeLogExportFormat, LogExportFormat, logExportFile } from "./log-export"
 import { Skeleton, SkeletonList } from "../../kit/Skeleton"
 import { HStack, VStack } from "../../kit/Stack"
 import { focusToggleGroupItem, ToggleGroup } from "../../kit/ToggleGroup"
@@ -98,6 +100,7 @@ export const LogsStreamAreaMessage = UiSchema.TaggedEnum({
 	CompletedReadRememberedSections: { remembered: Schema.Record(Schema.String, Schema.Boolean) },
 	ClickedWrap: {},
 	ClickedDensity: {},
+	ChoseExport: { format: Schema.String },
 	RequestedOpenColumns: {},
 	RequestedCloseColumns: {},
 	ToggledColumn: { key: Schema.String },
@@ -138,6 +141,19 @@ export const SaveLogsPreferences = Command.make(
 	"SaveLogsPreferences",
 	{ args: { wrap: Schema.Boolean, density: Density } },
 	(preferences) => Effect.as(saveLogsViewPreferences(preferences), Component.noop),
+)
+
+/** Hands the reader the loaded rows as a file, named by the moment of the export. */
+export const DownloadLogs = Command.make(
+	"logs/DownloadLogs",
+	{ args: { format: LogExportFormat, logs: Schema.Array(LogRecord) } },
+	({ format, logs }) =>
+		Effect.gen(function* () {
+			const now = yield* DateTime.now
+			const file = logExportFile(format, logs, DateTime.formatIso(now))
+			yield* saveFile(file.name, file.contents, file.type)
+			return Component.noop
+		}),
 )
 
 /** Try again on a failed patterns read. */
@@ -304,6 +320,8 @@ export const Toolbar = (
 				onToggleWrap: LogsStreamAreaMessage.ClickedWrap(),
 				density: model.density,
 				onToggleDensity: LogsStreamAreaMessage.ClickedDensity(),
+				exportCount: logsOf(queries.list).length,
+				onExport: (format) => LogsStreamAreaMessage.ChoseExport({ format }),
 			})
 	if (!hasPatternsOf(queries.features))
 		return controls === false
@@ -512,6 +530,13 @@ export const LogsStreamArea = Html.component({
 			const density = $.model.density === "compact" ? "comfortable" : "compact"
 			return $.evolve({ density }).run(SaveLogsPreferences.make({ wrap: $.model.wrap, density }))
 		},
+		// The rows the stream holds, not a new read: an export never differs from what is on screen.
+		ChoseExport: ($, { format }) =>
+			Option.match(decodeLogExportFormat(format), {
+				onNone: () => $.model,
+				onSome: (picked) =>
+					$.run(DownloadLogs.make({ format: picked, logs: logsOf($.queries.list) })),
+			}),
 		RequestedOpenColumns: ($) => $.evolve({ isColumnsOpen: true }),
 		RequestedCloseColumns: ($) => $.evolve({ isColumnsOpen: false }),
 		// The picked keys go in `columns`; none leaves the URL.

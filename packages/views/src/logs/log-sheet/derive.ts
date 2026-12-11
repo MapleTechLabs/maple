@@ -1,23 +1,27 @@
 import { Schema } from "effect"
 import type { LogRecord } from "../../kit/logs/log-row-view"
 
-const encodePrettyJson = Schema.encodeSync(Schema.fromJsonString(Schema.Unknown, { space: 2 }))
+export const encodePrettyJson = Schema.encodeSync(Schema.fromJsonString(Schema.Unknown, { space: 2 }))
 
 // Pure readings of a log for the sheet: its JSON payload and its tabs.
 
-const encodePayload = (log: LogRecord): string =>
-	encodePrettyJson({
-		// The stored value, nanoseconds kept.
-		timestamp: log.exactTimestamp,
-		severityText: log.severityText,
-		severityNumber: log.severityNumber,
-		serviceName: log.serviceName,
-		body: log.body,
-		traceId: log.traceId || undefined,
-		spanId: log.spanId || undefined,
-		logAttributes: log.logAttributes,
-		resourceAttributes: log.resourceAttributes,
-	})
+/** A log as its JSON reads, in the Raw tab and in an export. */
+export const logPayload = (log: LogRecord) => ({
+	// The stored value, nanoseconds kept.
+	timestamp: log.exactTimestamp,
+	severityText: log.severityText,
+	severityNumber: log.severityNumber,
+	serviceName: log.serviceName,
+	body: log.body,
+	traceId: log.traceId || undefined,
+	spanId: log.spanId || undefined,
+	scopeName: log.scopeName || undefined,
+	scopeVersion: log.scopeVersion || undefined,
+	logAttributes: log.logAttributes,
+	resourceAttributes: log.resourceAttributes,
+})
+
+const encodePayload = (log: LogRecord): string => encodePrettyJson(logPayload(log))
 
 const payloads = new WeakMap<LogRecord, string>()
 

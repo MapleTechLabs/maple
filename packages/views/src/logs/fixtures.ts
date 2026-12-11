@@ -52,6 +52,8 @@ export const FIXTURE_ERROR_LOG: LogRecord = {
 	body: "PaymentError: card declined\n    at charge (payments.ts:42)\n    at checkout (cart.ts:118)",
 	traceId: FIXTURE_TRACE_ID,
 	spanId: FIXTURE_SPAN_ID,
+	scopeName: "checkout.payments",
+	scopeVersion: "2.3.1",
 	logAttributes: {
 		"exception.type": "PaymentError",
 		"exception.message": "card declined",

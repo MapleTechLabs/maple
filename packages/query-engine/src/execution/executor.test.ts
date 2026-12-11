@@ -2043,6 +2043,8 @@ describe("makeWarehouseExecutor pipe rows", () => {
 					body: "hello",
 					traceId: "",
 					spanId: "",
+					scopeName: "",
+					scopeVersion: "",
 					recordIdentity: "00112233445566778899AABBCCDDEEFF",
 					logAttributes: "{}",
 					resourceAttributes: "{}",

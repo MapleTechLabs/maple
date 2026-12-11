@@ -315,6 +315,9 @@ export interface LogRow {
 	body: string
 	traceId: TraceId | undefined
 	spanId: SpanId | undefined
+	/** The instrumentation scope that emitted the record; absent on rows built outside the list query. */
+	scopeName?: string | undefined
+	scopeVersion?: string | undefined
 	logAttributes: Record<string, string>
 	resourceAttributes: Record<string, string>
 }
@@ -352,6 +355,8 @@ export function coerceLogRow(raw: Record<string, unknown>): LogRow {
 		body: rowText(raw.body),
 		traceId: raw.traceId ? Option.getOrUndefined(decodeTraceId(rowText(raw.traceId))) : undefined,
 		spanId: raw.spanId ? Option.getOrUndefined(decodeSpanId(rowText(raw.spanId))) : undefined,
+		scopeName: typeof raw.scopeName === "string" ? raw.scopeName : undefined,
+		scopeVersion: typeof raw.scopeVersion === "string" ? raw.scopeVersion : undefined,
 		logAttributes: parseAttributes(raw.logAttributes),
 		resourceAttributes: parseAttributes(raw.resourceAttributes),
 	}
