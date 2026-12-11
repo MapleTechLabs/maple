@@ -68,13 +68,43 @@ configs and plain `.js`.
 
 ## `effect-strict` plugin
 
-| Rule                   | Why                                                                     |
-| ---------------------- | ----------------------------------------------------------------------- |
-| `no-try-catch`         | Failures go through the typed error channel (`Effect.try`, `catchTag`). |
-| `no-effect-die`        | And not through defects; a real defect gets a disable line with reason. |
-| `no-date-parse`        | A zone-less timestamp is read in the host timezone.                     |
-| `no-record-string-any` | The worst `any`; generic constraints are allowed.                       |
-| `no-react-use-effect`  | Option `allowFiles` names your mount hook.                              |
+| Rule                      | Why                                                                             |
+| ------------------------- | ------------------------------------------------------------------------------- |
+| `no-try-catch`            | Failures go through the typed error channel (`Effect.try`, `catchTag`).         |
+| `no-effect-die`           | And not through defects; a real defect gets a disable line with reason.         |
+| `no-date-parse`           | A zone-less timestamp is read in the host timezone.                             |
+| `no-record-string-any`    | The worst `any`; generic constraints are allowed.                               |
+| `no-react-use-effect`     | Option `allowFiles` names your mount hook.                                      |
+| `no-manual-undefined-map` | `UndefinedOr.map(x, f)`, not `x === undefined ? undefined : f(x)`. Autofixable. |
+
+### `no-manual-undefined-map`
+
+```ts
+...(params.service === undefined ? undefined : { service: params.service }) // reported
+...(params.service !== undefined && { service: params.service })           // reported
+...UndefinedOr.map(params.service, (service) => ({ service }))             // the fix
+
+limit === undefined ? undefined : clamp(limit) // reported
+UndefinedOr.map(limit, (limit) => clamp(limit)) // the fix
+```
+
+`oxlint --fix` rewrites every site it reports and adds the import. It reports only what it can
+rewrite, so these pass: a branch that never reads the checked value (that is a condition, not a
+map), a branch that awaits or yields, a branch that reads other parts of the checked object (the
+check may be narrowing it, and a callback would lose that), and `null` checks. A value that is
+already an `Option` takes `Option.map` and `Option.getOrUndefined`.
+
+To adopt it in a codebase with existing sites, build the rule from its factory and give each file
+an allowance; a file over its allowance has every site reported:
+
+```js
+import { noManualUndefinedMap } from "@maple-dev/oxlint-config/plugins/undefined-map.mjs"
+
+export default {
+	meta: { name: "local" },
+	rules: { "no-manual-undefined-map": noManualUndefinedMap({ allowanceFor: (filename) => 0 }) },
+}
+```
 
 ## Maintaining
 

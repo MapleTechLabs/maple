@@ -18,6 +18,9 @@ upstream project recommends. Maple-specific differences from that snapshot are:
   explicit `satisfies` contracts.
 - necessary platform declaration bridges may use a nearby, specific `SAFETY:`
   comment instead of laundering the same assertion through another helper.
+- `no-conditional-empty-object-spread` no longer tells people to build the object in
+  separate statements: it names the spread forms that pass, and for an optional value
+  the one `effect-strict/no-manual-undefined-map` asks for.
 
 The upstream test files are not vendored; Maple validates the plugin by running
 Oxlint across the whole owned TypeScript/JavaScript tree.

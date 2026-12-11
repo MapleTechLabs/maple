@@ -306,10 +306,11 @@ jobs:
                     if: ${{ matrix.shard == 'quality' }}
                     run: bun test scripts/oxlint-plugins/state-copy-rules.test.ts
 
-                  # The maple/* Effect convention rules (orDie, yield in loops, throw in Effect code) on planted files.
+                  # The maple/* Effect convention rules (orDie, yield in loops, throw in Effect code, hand-written
+                  # undefined maps and their autofix) on planted files.
                   - name: Test Effect convention lint rules
                     if: ${{ matrix.shard == 'quality' }}
-                    run: bun test scripts/oxlint-plugins/effect-rules.test.ts
+                    run: bun test scripts/oxlint-plugins/effect-rules.test.ts scripts/oxlint-plugins/undefined-map.test.ts
 
                   # Former instruction prose: paired deployment-env reads, Title Case span status, no weakened oracles.
                   - name: Test convention lint rules
