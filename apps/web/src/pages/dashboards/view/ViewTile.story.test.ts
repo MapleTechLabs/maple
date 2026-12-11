@@ -319,11 +319,38 @@ describe("dashboard view tile: plot overlays", () => {
 				s.expect(label).toHaveText("3b7d1f9")
 				s.loaded("data", rows(12))
 				running(s)
+				// Another filter changed and the service did not: the deploys are not read again, and a
+				// later Reload keeps them while it reads.
+				const region = 'service.name = "checkout" AND region = "eu"'
+				const narrowed = {
+					...chartTile({ whereClause: region }, {}),
+					gate: {
+						_tag: "Request" as const,
+						request: {
+							key: "eu",
+							shape: "eu",
+							endpoint: "custom_query_builder_timeseries",
+							params: {
+								...WINDOW,
+								queries: [query({ whereClause: region })],
+								maxDataPoints: 600,
+							},
+						},
+					},
+				}
+				s.props({ ...narrowed, generation: 1 })
+				s.loaded("data", rows(12))
+				s.mounted(MountChart, rendered)
+				s.expect(label).toHaveText("3b7d1f9")
+				s.props({ ...narrowed, generation: 2 })
+				s.expect(label).toHaveText("3b7d1f9")
+				s.loaded("data", rows(12))
+				running(s)
 				// The service variable changed: the chart answers first, and checkout's deploys are not cart's.
 				const cart = chartTile({ whereClause: 'service.name = "cart"' }, {})
 				s.props({
 					...cart,
-					generation: 1,
+					generation: 2,
 					gate: {
 						_tag: "Request",
 						request: {

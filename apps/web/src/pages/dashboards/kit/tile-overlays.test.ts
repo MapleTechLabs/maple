@@ -82,6 +82,22 @@ describe("a tile's deploy scope", () => {
 		})
 	})
 
+	it("reads a clause the way its source does", () => {
+		const logs = (whereClause: string) =>
+			Option.getOrNull(deployScopeOf(request([traces(whereClause, { dataSource: "logs" })])))
+		const events = (whereClause: string) =>
+			Option.getOrNull(deployScopeOf(request([traces(whereClause, { dataSource: "product_events" })])))
+		// Logs ignore a bare environment: the lines cover every environment, so nothing is marked.
+		expect(logs('service.name = "checkout" AND env = "production"')).toBeNull()
+		expect(
+			logs('service.name = "checkout" AND resource.deployment.environment = "production"'),
+		).toMatchObject({ environments: ["production"] })
+		// Product events filter the bare service, and read a resource. key as a track() prop.
+		expect(events('service.name = "checkout"')).toMatchObject({ serviceName: "checkout" })
+		expect(events('resource.service.name = "checkout"')).toBeNull()
+		expect(events('service.name = "checkout" AND env = "production"')).toBeNull()
+	})
+
 	it("holds for metrics and logs queries as for traces", () => {
 		const scoped = { whereClause: 'service.name = "checkout"' }
 		expect(

@@ -30,7 +30,7 @@ import { ReadTemplateTile } from "../../../queries/dashboard-templates"
 import { ErrorDetails } from "../kit/ErrorDetails"
 import { TableSort, widgetTile } from "../kit/tiles"
 import { CHART_WIDGETS } from "../kit/tiles-chart"
-import { deployScopeOf, exemplarScopeOf } from "../kit/tile-overlays"
+import { deployIdentityOf, deployScopeOf, exemplarIdentityOf, exemplarScopeOf } from "../kit/tile-overlays"
 import { tileMarkers } from "../kit/tile-overlay-view"
 import { GetCommitDetail } from "../../../kit/CommitCard"
 import { markerShas } from "../../../kit/service-metrics/markers"
@@ -190,17 +190,24 @@ const deploysOf = (deploys: AsyncResult.AsyncResult<ReadonlyArray<TileDeploy>, u
 	AsyncResult.isSuccess(deploys) ? deploys.value : []
 
 /**
- * An overlay read's rows for the request on the chart. An answer kept while another query loads
- * (a changed variable) draws nothing; one kept across a moved window stays, as the chart's does.
+ * An overlay read's rows for the request on the chart. An answer kept while a read for something
+ * else loads (another service, another query) draws nothing; one kept for the same thing stays, as
+ * the chart's does across a moved window or a Reload. `identityOf` says what a request reads.
  */
 const overlayRowsOf = <A>(
 	result: AsyncResult.AsyncResult<ReadonlyArray<A>, unknown>,
 	answered: Answered[keyof Answered],
 	gate: ViewTileProps["gate"],
+	identityOf: (request: PlannedRequest) => Option.Option<string>,
 ): ReadonlyArray<A> => {
 	if (!AsyncResult.isSuccess(result)) return []
-	const isSameQuery = answered !== null && gate?._tag === "Request" && answered.shape === gate.request.shape
-	return !result.waiting || isSameQuery ? result.value : []
+	if (!result.waiting) return result.value
+	const isSameRead =
+		answered !== null &&
+		gate?._tag === "Request" &&
+		Option.isSome(identityOf(answered)) &&
+		Option.getOrNull(identityOf(answered)) === Option.getOrNull(identityOf(gate.request))
+	return isSameRead ? result.value : []
 }
 
 const ViewTileDef = Html.component({
@@ -481,7 +488,12 @@ export const ViewTile = ViewTileDef.make({
 				overlays: !readsOverlays({ props, model })
 					? undefined
 					: {
-							deploys: overlayRowsOf(h.queries.deploys, model.answered.deploys, props.gate),
+							deploys: overlayRowsOf(
+								h.queries.deploys,
+								model.answered.deploys,
+								props.gate,
+								deployIdentityOf,
+							),
 							commits: Rec.fromEntries(
 								Arr.map(h.queries.commits, (entry) => [
 									entry.args.sha,
@@ -492,6 +504,8 @@ export const ViewTile = ViewTileDef.make({
 								h.queries.exemplars,
 								model.answered.exemplars,
 								props.gate,
+								(request) =>
+									exemplarIdentityOf(props.widget, categoryOf(props.widget), request),
 							),
 							onExemplar: (exemplar): Msg => ViewTileMessage.ClickedExemplar(exemplar),
 						},

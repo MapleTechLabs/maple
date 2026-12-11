@@ -20,6 +20,7 @@ const TimeseriesParams = Schema.Struct({
 type TimeseriesParams = typeof TimeseriesParams.Type
 
 const decodeTimeseries = Schema.decodeUnknownOption(TimeseriesParams)
+const encodeJson = Schema.encodeOption(Schema.fromJsonString(Schema.Unknown))
 
 /** The request's params when it is a query-builder timeseries; the variables are already resolved. */
 const timeseriesOf = (request: Request): Option.Option<TimeseriesParams> =>
@@ -32,7 +33,7 @@ const ENVIRONMENT_KEY = "deployment.environment"
 
 const RESOURCE_PREFIX = "resource."
 
-type KeyReading = Readonly<{ key: string; isExact: boolean }>
+type KeyReading = Readonly<{ key: string; isExact: boolean; isResource: boolean }>
 
 /**
  * The key a clause filters. The builder reads `resource.<key>` as that exact attribute, so an alias
@@ -40,19 +41,32 @@ type KeyReading = Readonly<{ key: string; isExact: boolean }>
  */
 const readingOf = (raw: string): KeyReading => {
 	const key = Str.toLowerCase(Str.trim(raw))
-	if (!Str.startsWith(RESOURCE_PREFIX)(key)) return { key: normalizeKey(key), isExact: true }
+	if (!Str.startsWith(RESOURCE_PREFIX)(key)) {
+		return { key: normalizeKey(key), isExact: true, isResource: false }
+	}
 	const attribute = Str.slice(RESOURCE_PREFIX.length)(key)
-	return { key: normalizeKey(attribute), isExact: normalizeKey(attribute) === attribute }
+	return { key: normalizeKey(attribute), isExact: normalizeKey(attribute) === attribute, isResource: true }
 }
 
 const clauseReading = (clause: ParsedClause): KeyReading => readingOf(clause.rawKey ?? clause.key)
 
 const names = (key: string) => (clause: ParsedClause) => clauseReading(clause).key === key
 
-/** A `resource.` alias of the key: it narrows the lines by an attribute the markers cannot follow. */
-const blurs = (key: string) => (clause: ParsedClause) => {
+/**
+ * Whether a source's read narrows by the key written this way. Logs ignore a bare environment, and
+ * product events read `resource.<key>` as a `track()` prop and have no environment at all.
+ */
+const sourceReads = (source: string, key: string, isResource: boolean): boolean =>
+	source === "traces" || source === "metrics"
+		? true
+		: source === "logs"
+			? key === SERVICE_KEY || isResource
+			: key === SERVICE_KEY && !isResource
+
+/** A clause that names the key in a way the markers cannot follow: a `resource.` alias, or one the source does not read. */
+const blurs = (key: string, source: string) => (clause: ParsedClause) => {
 	const reading = clauseReading(clause)
-	return reading.key === key && !reading.isExact
+	return reading.key === key && (!reading.isExact || !sourceReads(source, key, reading.isResource))
 }
 
 const equals = (clause: ParsedClause): boolean => clause.operator === "=" && clause.value !== ""
@@ -64,9 +78,9 @@ type Narrowing = Readonly<{ _tag: "Open" } | { _tag: "Value"; value: string } | 
  * One `key = value` clause pins the key. An OR group that names it reads as `Other`: the engine
  * lowers groups for some keys only, so the lines may not be narrowed the way the group reads.
  */
-const narrowingOf = (whereClause: string, key: string): Narrowing => {
-	const { clauses, groups } = parseWhereClause(whereClause, { orGroups: true })
-	if (Arr.some([...clauses, ...Arr.flatten(groups)], blurs(key))) return { _tag: "Other" }
+const narrowingOf = (query: Query, key: string): Narrowing => {
+	const { clauses, groups } = parseWhereClause(query.whereClause ?? "", { orGroups: true })
+	if (Arr.some([...clauses, ...Arr.flatten(groups)], blurs(key, query.dataSource))) return { _tag: "Other" }
 	const direct = Arr.filter(clauses, names(key))
 	const isGrouped = Arr.some(groups, (group) => Arr.some(group, names(key)))
 	if (direct.length === 0 && !isGrouped) return { _tag: "Open" }
@@ -106,9 +120,8 @@ export type DeployScope = Readonly<{
 export const deployScopeOf = (request: Request): Option.Option<DeployScope> =>
 	Option.flatMap(timeseriesOf(request), (params) => {
 		const running = Arr.filter(params.queries, (query) => query.enabled !== false)
-		const where = (query: Query) => query.whereClause ?? ""
-		const service = agreed(Arr.map(running, (query) => narrowingOf(where(query), SERVICE_KEY)))
-		const environment = agreed(Arr.map(running, (query) => narrowingOf(where(query), ENVIRONMENT_KEY)))
+		const service = agreed(Arr.map(running, (query) => narrowingOf(query, SERVICE_KEY)))
+		const environment = agreed(Arr.map(running, (query) => narrowingOf(query, ENVIRONMENT_KEY)))
 		return service._tag !== "Value" || environment._tag === "Other"
 			? Option.none()
 			: Option.some({
@@ -118,6 +131,10 @@ export const deployScopeOf = (request: Request): Option.Option<DeployScope> =>
 					endTime: params.endTime,
 				})
 	})
+
+/** What a kept deploy answer is for: the same service and environment read the same markers. */
+export const deployIdentityOf = (request: Request): Option.Option<string> =>
+	Option.flatMap(deployScopeOf(request), (scope) => encodeJson([scope.serviceName, scope.environments]))
 
 type DraftLike = Readonly<{
 	enabled?: boolean | undefined
@@ -207,6 +224,16 @@ export const exemplarScopeOf = (
 								}),
 				),
 			)
+
+/** What a kept exemplar answer is for: the same query at the same width reads the same dots. */
+export const exemplarIdentityOf = (
+	widget: ExemplarWidget,
+	category: string | undefined,
+	request: Request,
+): Option.Option<string> =>
+	Option.flatMap(exemplarScopeOf(widget, category, request), (scope) =>
+		encodeJson([scope.query, scope.maxDataPoints ?? null]),
+	)
 
 type Deploy = Readonly<{ commitSha: string; firstSeen: string; spanCount: number; errorCount: number }>
 
