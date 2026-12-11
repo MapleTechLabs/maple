@@ -304,6 +304,7 @@ pub fn grpc_server_span(rpc_service: &'static str, signal_path: &'static str) ->
         "maple.signal" = signal_path,
         "maple.org_id" = Empty,
         "maple.ingest.key_type" = Empty,
+        "maple.ingest.auth.stale" = Empty,
         "maple.source.id" = Empty,
         "maple.ingest.destination" = Empty,
         "maple.ingest.rules.count" = Empty,
@@ -325,6 +326,7 @@ pub fn auth_internal_span() -> Span {
         "maple.ingest.reject_reason" = Empty,
         "error.type" = Empty,
         "maple.ingest.cache_hit" = Empty,
+        "maple.ingest.auth.stale" = Empty,
         "maple.ingest.key_type" = Empty,
         "maple.ingest.key_id" = Empty,
         "maple.source.id" = Empty,
@@ -598,6 +600,7 @@ mod tests {
             &auth_internal_span(),
             &[
                 "maple.ingest.cache_hit",
+                "maple.ingest.auth.stale",
                 "maple.ingest.key_type",
                 "maple.ingest.key_id",
                 "maple.org_id",
@@ -741,6 +744,7 @@ mod tests {
             &[
                 "maple.org_id",
                 "maple.ingest.key_type",
+                "maple.ingest.auth.stale",
                 "maple.ingest.destination",
                 "rpc.grpc.status_code",
                 "error.type",

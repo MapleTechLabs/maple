@@ -405,6 +405,12 @@ impl ClickHouseTargetResolver {
     }
 }
 
+/// Marks the current auth span (HTTP `ingest.authenticate` or `ingest.grpc`) as served
+/// from a last-known key identity or org routing during a key-store outage.
+fn record_stale_auth() {
+    Span::current().record("maple.ingest.auth.stale", true);
+}
+
 impl OrgRoutingResolver {
     pub(crate) async fn resolve_org_routing(&self, org_id: &str) -> Result<OrgRouting, String> {
         if let Some(routing) = self.cache.get(org_id).await {
@@ -412,6 +418,7 @@ impl OrgRoutingResolver {
         }
         if self.refresh_backoff.contains_key(org_id) {
             if let Some(stale) = self.last_known.get(org_id).await {
+                record_stale_auth();
                 return Ok(stale);
             }
         }
@@ -442,6 +449,7 @@ impl OrgRoutingResolver {
                         error = %error,
                         "Org routing refresh failed; serving last-known routing"
                     );
+                    record_stale_auth();
                     Ok(stale)
                 } else {
                     warn!(
@@ -919,7 +927,10 @@ impl IngestKeyResolver {
         let current = match self.cache.get(key_hash).await {
             Some(fresh) => fresh,
             None => match self.last_known.get(key_hash).await {
-                Some(known) => known,
+                Some(known) => {
+                    record_stale_auth();
+                    known
+                }
                 None => return Ok(None),
             },
         };

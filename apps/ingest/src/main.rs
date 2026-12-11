@@ -21785,6 +21785,103 @@ mod tests {
             );
         }
 
+        /// Collects the names of span fields recorded as `true` on this thread.
+        #[derive(Clone, Default)]
+        struct TrueFieldCapture(Arc<std::sync::Mutex<Vec<String>>>);
+
+        impl TrueFieldCapture {
+            fn take(&self) -> Vec<String> {
+                std::mem::take(&mut *self.0.lock().unwrap())
+            }
+        }
+
+        impl tracing::field::Visit for TrueFieldCapture {
+            fn record_bool(&mut self, field: &tracing::field::Field, value: bool) {
+                if value {
+                    self.0.lock().unwrap().push(field.name().to_owned());
+                }
+            }
+            fn record_debug(&mut self, _: &tracing::field::Field, _: &dyn std::fmt::Debug) {}
+        }
+
+        impl<S: tracing::Subscriber> tracing_subscriber::Layer<S> for TrueFieldCapture {
+            fn on_record(
+                &self,
+                _: &tracing::Id,
+                values: &tracing::span::Record<'_>,
+                _: tracing_subscriber::layer::Context<'_, S>,
+            ) {
+                values.record(&mut self.clone());
+            }
+        }
+
+        #[tokio::test]
+        async fn serving_last_known_identity_or_routing_marks_the_auth_span() {
+            use tracing::Instrument;
+            let capture = TrueFieldCapture::default();
+            let _guard = tracing::subscriber::set_default(
+                tracing_subscriber::registry().with(capture.clone()),
+            );
+            let stale_marks = |capture: &TrueFieldCapture| {
+                capture
+                    .take()
+                    .iter()
+                    .filter(|name| *name == "maple.ingest.auth.stale")
+                    .count()
+            };
+
+            let store = Arc::new(FakeKeyStore::default());
+            let raw_key = "maple_sk_stale_span_marker_00000000000001";
+            store.insert_private(
+                raw_key,
+                KeyRow {
+                    org_id: "org_stale_span".to_owned(),
+                    self_managed: false,
+                    clickhouse_ready: false,
+                },
+            );
+            let resolver = make_resolver_with_ttls(
+                Arc::clone(&store),
+                Duration::from_millis(50),
+                Duration::from_secs(5),
+                Duration::from_secs(1),
+            );
+            resolver
+                .resolve_ingest_key(raw_key)
+                .instrument(auth_internal_span())
+                .await
+                .expect("initial resolve")
+                .expect("found");
+            assert_eq!(stale_marks(&capture), 0, "a fresh read is not stale");
+
+            tokio::time::sleep(Duration::from_millis(100)).await;
+            store.ingest_key_errors.store(true, Ordering::Relaxed);
+            resolver
+                .resolve_ingest_key(raw_key)
+                .instrument(auth_internal_span())
+                .await
+                .expect("stale identity serves")
+                .expect("key present");
+            assert!(
+                stale_marks(&capture) > 0,
+                "stale identity must mark the span"
+            );
+
+            let routing = make_routing_resolver(Arc::clone(&store), Duration::from_millis(15));
+            routing
+                .resolve_org_routing("org_span")
+                .await
+                .expect("warm routing");
+            tokio::time::sleep(Duration::from_millis(30)).await;
+            store.routing_errors.store(true, Ordering::Relaxed);
+            routing
+                .resolve_org_routing("org_span")
+                .instrument(auth_internal_span())
+                .await
+                .expect("last-known routing serves");
+            assert_eq!(stale_marks(&capture), 1, "stale routing must mark the span");
+        }
+
         #[tokio::test]
         async fn resolve_ingest_key_serves_bounded_stale_on_store_error_and_backs_off() {
             let store = Arc::new(FakeKeyStore::default());
