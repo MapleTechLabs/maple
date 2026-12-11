@@ -390,20 +390,23 @@ const SAME_TIME_MIN_SAMPLES = 4
 /** An error-rate breach needs this many errors in the window, not only a rate: 2 of 50 is 4%. */
 const ERROR_RATE_MIN_ERRORS = 5
 /** A p95 rise smaller than this is not a health problem, however large the ratio. */
-const LATENCY_MIN_RISE_MS = 100
+const LATENCY_MIN_RISE_MS = 250
+/** A p95 must beat the slowest baseline window by this factor: heavy-tailed latency outruns a MAD band. */
+const LATENCY_WEEK_MAX_FACTOR = 1.2
 /** A latency anomaly is critical only when p95 is 4x the baseline and this much slower. */
 const LATENCY_CRITICAL_RISE_MS = 500
 /** Minimum baseline requests per minute before a drop is evaluable: below it an empty hour looks quiet. */
 const THROUGHPUT_MIN_BASELINE_RPM = 1
 /**
  * A missing hourly aggregate means the service had no traffic in that hour;
- * it is not emitted as a zero-valued row. Require coverage across at least
- * two-thirds of the 21 matched baseline hours before treating a service as
- * continuously active and therefore eligible for outage detection.
+ * it is not emitted as a zero-valued row. Only a service with traffic in all
+ * 21 matched baseline windows is continuously active enough for outage detection.
  */
-const THROUGHPUT_MIN_BASELINE_SAMPLES = 14
+const THROUGHPUT_MIN_BASELINE_SAMPLES = 21
 /** Only a near-total loss of an established traffic stream is a health issue. */
 const THROUGHPUT_OUTAGE_FRACTION = 0.05
+/** The rate must also fall below this share of the quietest baseline window, so usage-driven lulls stay quiet. */
+const THROUGHPUT_WEEK_MIN_FACTOR = 0.5
 
 interface Band {
 	readonly median: number
@@ -533,7 +536,12 @@ export function evaluateGoldenSignals(
 					sigmaFloorAbs: 5,
 					sigmaFloorRel: 0.1,
 					thresholdOf: (mx, sx) =>
-						Math.max(mx + k * sx, mx * (1 + (ratio - 1) / 2), mx + LATENCY_MIN_RISE_MS),
+						Math.max(
+							mx + k * sx,
+							mx * ratio,
+							mx + LATENCY_MIN_RISE_MS,
+							LATENCY_WEEK_MAX_FACTOR * Math.max(...p95s),
+						),
 				})
 				const breached = value > threshold
 				const severity: AnomalyIncidentSeverity =
@@ -551,7 +559,10 @@ export function evaluateGoldenSignals(
 		const rates = Arr.map(baseline, (b) => b.requestCount / 60)
 		const m = median(rates)
 		const sigma = robustSigma(rates, m, 0.5, 0.1)
-		const threshold = m * THROUGHPUT_OUTAGE_FRACTION
+		const threshold = Math.min(
+			m * THROUGHPUT_OUTAGE_FRACTION,
+			THROUGHPUT_WEEK_MIN_FACTOR * Math.min(...rates),
+		)
 		const hasContinuousBaseline = baseline.length >= THROUGHPUT_MIN_BASELINE_SAMPLES
 		const hasEnoughExpectedTraffic = m >= THROUGHPUT_MIN_BASELINE_RPM
 		const breached = hasContinuousBaseline && hasEnoughExpectedTraffic && ratePerMin < threshold

@@ -142,9 +142,9 @@ describe("evaluateGoldenSignals — p95 latency", () => {
 		expect(byKey(evals, "latency_p95").status).toBe("healthy")
 	})
 
-	it("breaches on a sustained 2x p95 regression", () => {
+	it("breaches on a sustained 3x p95 regression", () => {
 		const evals = evaluateGoldenSignals(
-			goldenSeries({ requestCount: 3000, errorCount: 30, p95Ms: 450 }),
+			goldenSeries({ requestCount: 3000, errorCount: 30, p95Ms: 600 }),
 			normalConfig,
 		)
 		const e = byKey(evals, "latency_p95")
@@ -160,9 +160,30 @@ describe("evaluateGoldenSignals — p95 latency", () => {
 		expect(byKey(evals, "latency_p95").severity).toBe("critical")
 	})
 
-	it("ignores a rise under 100ms however large the ratio", () => {
+	it("ignores a rise under 250ms however large the ratio", () => {
 		const evals = evaluateGoldenSignals(
-			goldenSeries({ requestCount: 3000, errorCount: 30, p95Ms: 110 }, goldenBaseline({ p95Ms: 20 })),
+			goldenSeries({ requestCount: 3000, errorCount: 30, p95Ms: 260 }, goldenBaseline({ p95Ms: 20 })),
+			normalConfig,
+		)
+		expect(byKey(evals, "latency_p95").status).toBe("healthy")
+	})
+
+	it("ignores a 2x rise at normal sensitivity", () => {
+		const evals = evaluateGoldenSignals(
+			goldenSeries({ requestCount: 3000, errorCount: 30, p95Ms: 1000 }, goldenBaseline({ p95Ms: 500 })),
+			normalConfig,
+		)
+		expect(byKey(evals, "latency_p95").status).toBe("healthy")
+	})
+
+	it("does not flag a p95 a baseline window already came close to", () => {
+		// Heavy tails: one slow window in the week makes 800 ms ordinary, though the median is 200 ms.
+		const baseline = [
+			...goldenBaseline().slice(0, 20),
+			{ requestCount: 6000, errorCount: 60, p95Ms: 900 },
+		]
+		const evals = evaluateGoldenSignals(
+			goldenSeries({ requestCount: 3000, errorCount: 30, p95Ms: 800 }, baseline),
 			normalConfig,
 		)
 		expect(byKey(evals, "latency_p95").status).toBe("healthy")
@@ -172,7 +193,7 @@ describe("evaluateGoldenSignals — p95 latency", () => {
 		const e = byKey(
 			evaluateGoldenSignals(
 				goldenSeries(
-					{ requestCount: 3000, errorCount: 30, p95Ms: 300 },
+					{ requestCount: 3000, errorCount: 30, p95Ms: 350 },
 					goldenBaseline({ p95Ms: 50 }),
 				),
 				normalConfig,
@@ -224,6 +245,24 @@ describe("evaluateGoldenSignals — throughput", () => {
 			)
 			expect(byKey(evals, "throughput").status).toBe("healthy")
 		}
+	})
+
+	it("needs traffic in every baseline window", () => {
+		const evals = evaluateGoldenSignals(
+			goldenSeries({ requestCount: 0, errorCount: 0, p95Ms: 0 }, goldenBaseline().slice(0, 20)),
+			normalConfig,
+		)
+		expect(byKey(evals, "throughput").status).toBe("healthy")
+	})
+
+	it("stays healthy above half the quietest baseline window", () => {
+		// A usage-driven lull: one window this week ran at 1/min, so 0.67/min is not an outage.
+		const baseline = [...goldenBaseline().slice(0, 20), { requestCount: 60, errorCount: 0, p95Ms: 200 }]
+		const evals = evaluateGoldenSignals(
+			goldenSeries({ requestCount: 40, errorCount: 0, p95Ms: 200 }, baseline),
+			normalConfig,
+		)
+		expect(byKey(evals, "throughput").status).toBe("healthy")
 	})
 
 	it("does not treat an intermittent baseline as an always-on service", () => {
@@ -625,7 +664,7 @@ describe("windowBaseline", () => {
 })
 
 describe("latency baseline across hours with different distributions", () => {
-	it("keeps each window's p95 a real hourly p95, so a 2x regression still breaches", () => {
+	it("keeps each window's p95 a real hourly p95, so a clear regression still breaches", () => {
 		// Every previous day: 100 ms at 08:00 and 09:00, 1,000 ms at 10:00 and 11:00. At 10:30 the
 		// windows' true p95s are about 100, 1,000 and 1,000 ms; averaging would invent 550 ms samples.
 		const now = Date.parse("2026-11-10T10:30:00Z")
@@ -652,7 +691,7 @@ describe("latency baseline across hours with different distributions", () => {
 				{
 					serviceName: "api",
 					deploymentEnv: "production",
-					current: { requestCount: 6000, errorCount: 0, p95Ms: 2000 },
+					current: { requestCount: 6000, errorCount: 0, p95Ms: 2500 },
 					baseline: all,
 					sameTime,
 				},
