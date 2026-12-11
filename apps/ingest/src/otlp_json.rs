@@ -134,7 +134,11 @@ pub fn normalize(value: &mut Value, root_field: &str) {
 /// ignore such keys, so it would decode as an empty request and be acknowledged.
 pub fn snake_case_root(value: &Value, root_field: &str) -> Option<String> {
     let map = value.as_object()?;
-    if map.contains_key(root_field) {
+    let holds_items = |key: &str| {
+        let items = map.get(key).and_then(Value::as_array);
+        items.is_some_and(|items| !items.is_empty())
+    };
+    if holds_items(root_field) {
         return None;
     }
     let mut snake = String::with_capacity(root_field.len() + 1);
@@ -144,7 +148,13 @@ pub fn snake_case_root(value: &Value, root_field: &str) -> Option<String> {
         }
         snake.push(letter.to_ascii_lowercase());
     }
-    map.contains_key(&snake).then_some(snake)
+    // A null or empty right root beside a snake_case one that holds data would lose that data too.
+    let named = if map.contains_key(root_field) {
+        holds_items(&snake)
+    } else {
+        map.contains_key(&snake)
+    };
+    named.then_some(snake)
 }
 
 fn normalize_value(value: &mut Value) {
@@ -399,6 +409,13 @@ mod tests {
         assert_eq!(snake_case_root(&parse(r"{}"), "resourceLogs"), None);
         assert_eq!(snake_case_root(&parse(r#"{"other":1}"#), "resourceLogs"), None);
         assert_eq!(snake_case_root(&parse(r"[]"), "resourceLogs"), None);
+        // A null or empty right root does not hide records sent under the snake_case one.
+        for right in ["null", "[]"] {
+            let mixed = parse(&format!(r#"{{"resourceLogs":{right},"resource_logs":[{{}}]}}"#));
+            assert_eq!(snake_case_root(&mixed, "resourceLogs").as_deref(), Some("resource_logs"));
+        }
+        let stored = parse(r#"{"resourceLogs":[{}],"resource_logs":[{}]}"#);
+        assert_eq!(snake_case_root(&stored, "resourceLogs"), None);
     }
 
     #[test]

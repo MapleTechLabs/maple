@@ -22276,6 +22276,15 @@ mod tests {
                 let (status, _, _) = export(&state, raw_key, json, Signal::Logs, body.into()).await;
                 assert_eq!(status, StatusCode::OK, "{body}");
             }
+            // Records under the snake_case root are not acknowledged behind an empty right one.
+            for right in ["null", "[]"] {
+                let record = r#"[{"scope_logs":[{"log_records":[{"body":{"stringValue":"x"}}]}]}]"#;
+                let body = format!(r#"{{"resourceLogs":{right},"resource_logs":{record}}}"#);
+                let (status, _, reply) =
+                    export(&state, raw_key, json, Signal::Logs, body.clone().into()).await;
+                assert_eq!(status, StatusCode::BAD_REQUEST, "{body}");
+                assert!(String::from_utf8_lossy(&reply).contains("resource_logs"), "{body}");
+            }
 
             drop(std::fs::remove_dir_all(&queue_dir));
         }
