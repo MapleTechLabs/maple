@@ -140,5 +140,13 @@ describe("resolveOtlpHeaders", () => {
 				MAPLE_ENDPOINT: "https://ingest.maple.dev",
 			}),
 		).toEqual({})
+		// Set but blank still outranks the OTel endpoint where the endpoint is resolved.
+		expect(
+			headers({
+				OTEL_EXPORTER_OTLP_HEADERS,
+				OTEL_EXPORTER_OTLP_ENDPOINT: "http://agent:4318",
+				MAPLE_ENDPOINT: "",
+			}),
+		).toEqual({})
 	})
 })

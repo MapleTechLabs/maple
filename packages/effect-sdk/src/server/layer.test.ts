@@ -364,6 +364,16 @@ describe("Maple.layer head sampling and OTEL_* environment", () => {
 		expect(tracesCall().orgScope).toBeNull()
 	})
 
+	it("reads a blank MAPLE_ENDPOINT in the environment as unset, so the headers follow the OTel endpoint", async () => {
+		await run(keyed, {
+			MAPLE_ENDPOINT: "",
+			OTEL_EXPORTER_OTLP_ENDPOINT: "https://collector.test",
+			OTEL_EXPORTER_OTLP_HEADERS: "X-Scope-OrgID=team-a",
+		})
+		expect(tracesCall().url).toBe("https://collector.test/v1/traces")
+		expect(tracesCall().orgScope).toBe("team-a")
+	})
+
 	it("authenticates with an Authorization header from the environment when there is no key", async () => {
 		const warnSpy = vi.spyOn(console, "warn").mockImplementation(() => {})
 		await run(

@@ -237,8 +237,9 @@ export const resolveOtlpHeaders = (
 	get: (key: string) => string | undefined,
 	warn: (message: string) => void = defaultWarn,
 ): Record<string, string> => {
+	// Any MAPLE_ENDPOINT the lookup returns, a blank one included, outranks the OTel endpoint.
 	const usesOtlpEndpoint =
-		Option.isNone(nonEmpty(get("MAPLE_ENDPOINT"))) &&
+		Option.isNone(Option.fromNullishOr(get("MAPLE_ENDPOINT"))) &&
 		Option.isSome(nonEmpty(get("OTEL_EXPORTER_OTLP_ENDPOINT")))
 	return Option.match(
 		Option.filter(nonEmpty(get("OTEL_EXPORTER_OTLP_HEADERS")), () => usesOtlpEndpoint),
