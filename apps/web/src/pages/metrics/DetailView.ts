@@ -255,20 +255,6 @@ export const QueryControls = (h: H, state: DetailState, summary: CatalogSummary,
 				return HStack(h, { gap: "2" }).children(Label(h, "Group by"), parts.field, parts.rest)
 			},
 		}),
-		Select(h, {
-			key: COMPARISON_SELECT_ID,
-			props: { id: COMPARISON_SELECT_ID, value: state.comparison, entries: COMPARISON_ENTRIES },
-			onEmit: { ChangedValue: ({ value }) => MetricDetailMessage.PickedComparison({ value }) },
-			view: (select) =>
-				HStack(h, { gap: "2" }).children(
-					Label(h, "Compare"),
-					SelectView(h, select, {
-						entries: COMPARISON_ENTRIES,
-						size: "sm",
-						className: "w-36 text-xs",
-					}),
-				),
-		}),
 		HStack(h, { gap: "2" }).children(
 			Label(h, "Every"),
 			Input(h, { id: "metric-step-interval", className: "h-8 w-20 text-base sm:text-xs" })
@@ -287,6 +273,19 @@ export const QueryControls = (h: H, state: DetailState, summary: CatalogSummary,
 		),
 	)
 }
+
+/** The chart's second series: the same query over the window just before this one. */
+const CompareSelect = (h: H, state: DetailState) =>
+	Select(h, {
+		key: COMPARISON_SELECT_ID,
+		props: { id: COMPARISON_SELECT_ID, value: state.comparison, entries: COMPARISON_ENTRIES },
+		onEmit: { ChangedValue: ({ value }) => MetricDetailMessage.PickedComparison({ value }) },
+		view: (select) =>
+			HStack(h, { gap: "2" }).children(
+				Label(h, "Compare"),
+				SelectView(h, select, { entries: COMPARISON_ENTRIES, size: "sm", className: "w-36 text-xs" }),
+			),
+	})
 
 /** A histogram's chart choice: its aggregation's line, or the bucket heatmap. */
 const DisplayToggle = (h: H, state: DetailState) =>
@@ -500,9 +499,12 @@ export const MetricChart = (h: H, state: DetailState, draft: MetricsQueryDraft, 
 	return Panel(h).children(
 		PanelHeader(h, {
 			title: Typography(h, { mono: true }).attr("title", label).children(label),
-			action: isHistogram
-				? HStack(h, { gap: "3", align: "center" }).children(notes ?? null, DisplayToggle(h, state))
-				: notes,
+			action: HStack(h, { gap: "3", align: "center" }).children(
+				notes ?? null,
+				// The heatmap has no series to set a second window beside.
+				!showsDistribution && CompareSelect(h, state),
+				isHistogram && DisplayToggle(h, state),
+			),
 			divided: false,
 			className: "px-3 pt-2.5",
 		}),
