@@ -191,6 +191,7 @@ describe("dashboard view tile: plot overlays", () => {
 		queryFields: Readonly<Record<string, unknown>>,
 		display: Readonly<Record<string, unknown>>,
 		isEdit = false,
+		maxDataPoints = 600,
 	): ViewTileProps => ({
 		...tileProps({
 			_tag: "Request",
@@ -198,7 +199,7 @@ describe("dashboard view tile: plot overlays", () => {
 				key: "chart",
 				shape: "chart",
 				endpoint: "custom_query_builder_timeseries",
-				params: { ...WINDOW, queries: [query(queryFields)], maxDataPoints: 600 },
+				params: { ...WINDOW, queries: [query(queryFields)], maxDataPoints },
 			},
 		}),
 		widget: Schema.decodeUnknownSync(DashboardWidgetSchema)({
@@ -227,6 +228,7 @@ describe("dashboard view tile: plot overlays", () => {
 		startTime: Schema.String,
 		endTime: Schema.String,
 		maxDataPoints: Schema.optional(Schema.Number),
+		generation: Schema.Number,
 	})
 
 	const PLOT = {
@@ -263,6 +265,7 @@ describe("dashboard view tile: plot overlays", () => {
 					orgId: "org_view",
 					serviceName: "checkout",
 					environments: [],
+					generation: 0,
 					...WINDOW,
 				})
 				assert.isUndefined(argsOf(s, "exemplars", ExemplarArgs))
@@ -340,6 +343,41 @@ describe("dashboard view tile: plot overlays", () => {
 				running(s)
 				s.click(HtmlLocator.role("button", { name: /Open the trace behind/ }))
 				s.emitted(ViewTileEvents.OpenedTrace({ traceId: "trace-1", spanId: "span-1" }))
+			}),
+		))
+
+	it("a width that keeps the tile's buckets re-reads no exemplars", () =>
+		run(
+			Effect.gen(function* () {
+				const asked = { chartPresentation: { exemplars: true }, unit: "duration_s" }
+				const s = yield* Story.make(ViewTile, chartTile(LATENCY, asked))
+				s.loaded("data", rows(0.2))
+				// Same key, a wider tile: the data stays on the answered request, and so do the dots.
+				s.props(chartTile(LATENCY, asked, false, 640))
+				assert.deepInclude(argsOf(s, "exemplars", ExemplarArgs), { maxDataPoints: 600 })
+				s.keepPending("exemplars")
+			}),
+		))
+
+	it("a Reload reads the overlays again, as it does the tile's series", () =>
+		run(
+			Effect.gen(function* () {
+				const asked = { chartPresentation: { exemplars: true }, unit: "duration_s" }
+				const scoped = { ...LATENCY, whereClause: 'service.name = "checkout"' }
+				const s = yield* Story.make(ViewTile, chartTile(scoped, asked))
+				s.props({ ...chartTile(scoped, asked), generation: 1 })
+				assert.deepInclude(argsOf(s, "deploys", TileDeploysArgs), { generation: 1 })
+				assert.deepInclude(argsOf(s, "exemplars", ExemplarArgs), { generation: 1 })
+				s.keepPending("data").keepPending("deploys").keepPending("exemplars")
+			}),
+		))
+
+	it("a bar tile on one service reads its deploys too", () =>
+		run(
+			Effect.gen(function* () {
+				const s = yield* Story.make(ViewTile, chartTile({}, { chartId: "query-builder-bar" }))
+				assert.deepInclude(argsOf(s, "deploys", TileDeploysArgs), { serviceName: "checkout" })
+				s.keepPending("data").keepPending("deploys")
 			}),
 		))
 

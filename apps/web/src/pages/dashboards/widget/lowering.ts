@@ -187,9 +187,13 @@ type QueryCapabilities = Readonly<{ comparison: boolean; formulas: boolean }>
 
 const NO_QUERY_CAPABILITIES: QueryCapabilities = { comparison: false, formulas: false }
 
-/** Whether the chart can carry exemplar dots: the rail offers them, and Apply keeps them, only then. */
+/**
+ * Whether the chart can carry exemplar dots: the rail offers them, and Apply keeps them, only then.
+ * `logScale` is the stored widget's y axis, which the editor keeps and the dots cannot sit on.
+ */
 export const offersExemplars = (
 	state: Pick<EditorState, "visualization" | "chartId" | "stacked" | "queries" | "formulas" | "queryFixed">,
+	logScale: boolean,
 ): boolean =>
 	state.visualization === "chart" &&
 	!state.queryFixed &&
@@ -197,10 +201,13 @@ export const offersExemplars = (
 		exemplarQueryOf(state.queries, {
 			category: chartCategoryOf(state.chartId),
 			stacked: state.stacked,
-			logScale: false,
+			logScale,
 			formulaCount: state.formulas.length,
 		}),
 	)
+
+/** The stored widget draws its y axis on a log scale. */
+export const hasLogAxis = (widget: Widget): boolean => widget.display.yAxis?.logScale === true
 
 /** What a panel's query set keeps when lowered: the rail offers comparison and formulas only here. */
 export const queryCapabilitiesOf = (
@@ -563,7 +570,9 @@ const displayOf = (widget: Widget, state: EditorState, isSql: boolean): Display 
 			legend,
 			seriesStats: state.seriesStatsEnabled,
 			showPoints,
-			...(state.exemplarsEnabled && offersExemplars(state) ? { exemplars: true } : undefined),
+			...(state.exemplarsEnabled && offersExemplars(state, hasLogAxis(widget))
+				? { exemplars: true }
+				: undefined),
 		},
 		...(chartId === undefined ? undefined : { chartId }),
 		...ownDisplayOf(widget, state, isSql),

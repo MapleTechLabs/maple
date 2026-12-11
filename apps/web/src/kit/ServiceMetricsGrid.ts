@@ -455,6 +455,16 @@ export const MarkerLayer = <M>(h: Html.H<M>, options: MarkerLayerOptions) => {
 			})
 }
 
+/**
+ * A chart and the layers drawn over its plot (deploy markers, exemplar dots): the box the chart
+ * fills, so a layer placed by the chart's plot geometry lines up as is.
+ */
+export const PlotLayers = <M>(
+	h: Html.H<M>,
+	chart: View.Content<M>,
+	layers: ReadonlyArray<View.Content<M> | null>,
+) => h.div.class("relative h-full min-h-0 w-full").children(chart, layers)
+
 // GRID
 
 export type GridState = Readonly<{
@@ -487,7 +497,8 @@ const ChartBody = <M>(h: Html.H<M>, input: GridInput<M>, chart: ChartConfig, con
 		card: input.markerCard,
 		toneOf: input.markerTone,
 	})
-	return h.div.class("relative h-full min-h-0 w-full").children(
+	return PlotLayers(
+		h,
 		FixedMetricChart(h, {
 			model: chartModel,
 			onMessage: (message) => input.onChart(chart.id, message),
@@ -498,8 +509,7 @@ const ChartBody = <M>(h: Html.H<M>, input: GridInput<M>, chart: ChartConfig, con
 			reportPlot: true,
 		}),
 		// Beside the chart, not its `overlay`: the plot box fills this wrapper, so the geometry lines up.
-		overlay,
-		LinkedCursorOverlay(h, chart.id),
+		[overlay, LinkedCursorOverlay(h, chart.id)],
 	)
 }
 

@@ -22,10 +22,11 @@ import { type ChartSkeletonVariant } from "@maple/views/kit/chart-skeleton.helpe
 import { type ChartCategory, chartCategoryOf } from "../model/kit/chart-registry"
 import { chartRuntimeFailedState, widgetEmptyState, widgetFrame } from "./tile-shell"
 import type { TileContext, TileWidget } from "./tiles"
+import { PlotLayers } from "../../../kit/ServiceMetricsGrid"
 import { type PlottedOverlays, plottedOverlays } from "./tile-overlay-view"
 import { frame } from "./tiles-frame"
 import { isServiceChart, serviceChart, serviceLegend } from "./tiles-service"
-import { Array as Arr, Predicate, Record as Rec } from "effect"
+import { Array as Arr, Option, Predicate, Record as Rec } from "effect"
 import { dataSourceEndpoint, PRODUCT_EVENTS_FUNNEL_ENDPOINT } from "@maple/widgets/dashboard"
 import type { View } from "effect/ui"
 import type { Html } from "effect/ui/html"
@@ -146,40 +147,49 @@ const axisSpecOf = (widget: Widget, theme: ThemeColors): TimeseriesAxisSpec => (
 	fitYAxisToData: widget.display.yAxis?.fitYAxisToData === true,
 })
 
-/** What the surface's overlays reserve and draw on this tile's plot, or null with none to draw. */
-const plottedOf = <M>(h: Html.H<M>, ctx: TileContext<M>, widget: Widget, data: Rows, nowMs: number) =>
-	ctx.overlays === undefined
-		? null
-		: plottedOverlays(h, {
-				overlays: ctx.overlays,
-				rows: primitiveRows(data),
-				scope: widget.id,
-				unit: widget.display.unit,
-				timeZone: ctx.timeZone,
-				nowMs,
-			})
+/** What the surface's overlays reserve and draw on this tile's plot; none on a tile that carries none. */
+const plottedOf = <M>(
+	h: Html.H<M>,
+	ctx: TileContext<M>,
+	widget: Widget,
+	data: Rows,
+	nowMs: number,
+): Option.Option<PlottedOverlays<M>> =>
+	Option.map(Option.fromUndefinedOr(ctx.overlays), (overlays) =>
+		plottedOverlays(h, {
+			overlays,
+			rows: primitiveRows(data),
+			scope: widget.id,
+			unit: widget.display.unit,
+			timeZone: ctx.timeZone,
+			nowMs,
+		}),
+	)
 
 /** Exemplars stretch the y axis's soft top; a soft top the widget set itself is never lowered. */
-const stretchedAxis = <M>(axis: TimeseriesAxisSpec, plotted: PlottedOverlays<M> | null): TimeseriesAxisSpec =>
-	plotted?.softMax === undefined
-		? axis
-		: { ...axis, softMax: Math.max(plotted.softMax, axis.softMax ?? plotted.softMax) }
+export const stretchedAxis = (axis: TimeseriesAxisSpec, softMax: number | undefined): TimeseriesAxisSpec =>
+	softMax === undefined ? axis : { ...axis, softMax: Math.max(softMax, axis.softMax ?? softMax) }
+
+const softMaxOf = <M>(plotted: Option.Option<PlottedOverlays<M>>): number | undefined =>
+	Option.getOrUndefined(Option.flatMapNullishOr(plotted, (drawn) => drawn.softMax))
+
+const marginTopOf = <M>(plotted: Option.Option<PlottedOverlays<M>>): number | undefined =>
+	Option.getOrUndefined(Option.flatMapNullishOr(plotted, (drawn) => drawn.marginTop))
 
 /**
  * The layers sit beside the chart, in a box the chart fills, so the plot geometry lines up as is.
- * A tile that may get overlays has the box from its first render: a late answer never remounts the chart.
+ * A tile that reads overlays has the box from its first render: a late answer never remounts the chart.
  */
 const withOverlays = <M>(
 	h: Html.H<M>,
 	ctx: TileContext<M>,
-	plotted: PlottedOverlays<M> | null,
+	plotted: Option.Option<PlottedOverlays<M>>,
 	chart: View.Content<M>,
 ): View.Content<M> =>
-	ctx.overlays === undefined
-		? chart
-		: h.div
-				.class("relative h-full min-h-0 w-full")
-				.children(chart, plotted === null ? [] : plotted.layers(ctx.chart))
+	Option.match(plotted, {
+		onNone: () => chart,
+		onSome: (drawn) => PlotLayers(h, chart, drawn.layers(ctx.chart)),
+	})
 
 const chartView = <M>(h: Html.H<M>, ctx: TileContext<M>, widget: Widget, render: Render) => {
 	const display = widget.display
@@ -220,9 +230,9 @@ const chartView = <M>(h: Html.H<M>, ctx: TileContext<M>, widget: Widget, render:
 						? undefined
 						: { showPoints: presentation.showPoints }),
 					seriesStats: presentation?.seriesStats === true,
-					axis: stretchedAxis(axisSpecOf(widget, theme), plotted),
+					axis: stretchedAxis(axisSpecOf(widget, theme), softMaxOf(plotted)),
 					reportPlot: ctx.overlays !== undefined,
-					marginTop: plotted?.marginTop,
+					marginTop: marginTopOf(plotted),
 				}),
 			)
 		}
@@ -247,9 +257,9 @@ const chartView = <M>(h: Html.H<M>, ctx: TileContext<M>, widget: Widget, render:
 					showTooltip: tooltip !== "hidden",
 					legend: render.legend ?? "hidden",
 					seriesStats: presentation?.seriesStats === true,
-					axis: stretchedAxis(axisSpecOf(widget, theme), plotted),
+					axis: stretchedAxis(axisSpecOf(widget, theme), softMaxOf(plotted)),
 					reportPlot: ctx.overlays !== undefined,
-					marginTop: plotted?.marginTop,
+					marginTop: marginTopOf(plotted),
 				}),
 			)
 		}

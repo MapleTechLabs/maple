@@ -201,6 +201,22 @@ describe("dashboard view: entry and tiles", () => {
 const spanMsOf = (params: Readonly<Record<string, unknown>>) =>
 	Date.parse(`${String(params["endTime"])}Z`) - Date.parse(`${String(params["startTime"])}Z`)
 
+describe("dashboard view: a tile's exemplar", () => {
+	it("opens the trace at the sampled span", () =>
+		run(
+			Effect.gen(function* () {
+				const scene = yield* entered()
+				scene.s
+					.send(ViewMessage.ClickedExemplar({ traceId: "trace-1", spanId: "span-1" }))
+					.expectExact(Navigate)
+				assert.deepStrictEqual(navigated(scene), {
+					url: "/traces/trace-1?spanId=span-1",
+					isReplace: false,
+				})
+			}),
+		))
+})
+
 describe("dashboard view: time range and refresh picks", () => {
 	it("a viewer's pick goes to their URL, not the board, and plans on a fresh clock", () =>
 		run(

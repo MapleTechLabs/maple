@@ -78,12 +78,11 @@ export type PlottedOverlays<M> = Readonly<{
 	layers: (chart: Chart.Model) => ReadonlyArray<View.Content<M> | null>
 }>
 
-/** What the tile's chart reserves and draws for its overlays, or null when there is nothing to draw. */
-export const plottedOverlays = <M>(h: Html.H<M>, input: Input<M>): PlottedOverlays<M> | null => {
+/** What the tile's chart reserves and draws for its overlays; nothing of either with none to draw. */
+export const plottedOverlays = <M>(h: Html.H<M>, input: Input<M>): PlottedOverlays<M> => {
 	const { overlays, rows } = input
 	const markers = tileMarkers(overlays.deploys, rows, overlays.commits)
 	const exemplars = chartExemplars(overlays.exemplars)
-	if (markers.length === 0 && exemplars.length === 0) return null
 	return {
 		marginTop: markers.length === 0 ? undefined : MARKER_GUTTER,
 		softMax: exemplars.length === 0 ? undefined : exemplarSoftMax(exemplars, lineTop(rows)),
@@ -109,7 +108,7 @@ export const plottedOverlays = <M>(h: Html.H<M>, input: Input<M>): PlottedOverla
 									lineValuesByMs(rows),
 								),
 								activeMs: Option.getOrUndefined(Option.map(chart.activeKey, bucketMs)),
-								// A key always names one of the dots drawn from these rows.
+								// A key always names one of the dots drawn from these rows; the tile ignores an empty id.
 								onSelect: (key) =>
 									overlays.onExemplar(
 										Option.getOrElse(

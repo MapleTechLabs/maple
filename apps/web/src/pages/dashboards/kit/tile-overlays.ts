@@ -4,7 +4,7 @@ import { normalizeKey, type ParsedClause, parseWhereClause } from "@maple/domain
 import { parseWarehouseDateTime } from "@maple/query-client"
 import { QueryBuilderQueryDraftSchema } from "@maple/query-model"
 import { QUERY_RESULT_ENDPOINTS } from "@maple/widgets/dashboard"
-import { Array as Arr, DateTime, Option, Order, Schema } from "effect"
+import { Array as Arr, DateTime, Option, Order, Schema, String as Str } from "effect"
 import type { Release } from "../../../kit/service-metrics/points"
 import { exemplarsFitChart } from "../../metrics/exemplars"
 
@@ -30,35 +30,35 @@ type Query = TimeseriesParams["queries"][number]
 const SERVICE_KEY = "service.name"
 const ENVIRONMENT_KEY = "deployment.environment"
 
-const names = (key: string) => (clause: ParsedClause) => normalizeKey(clause.rawKey ?? clause.key) === key
+const RESOURCE_PREFIX = "resource."
+
+/** A key as the engine reads it: `resource.<key>` filters the same resource attribute as `<key>`. */
+const canonicalKey = (raw: string): string => {
+	const key = Str.toLowerCase(Str.trim(raw))
+	return normalizeKey(Str.startsWith(RESOURCE_PREFIX)(key) ? Str.slice(RESOURCE_PREFIX.length)(key) : key)
+}
+
+const names = (key: string) => (clause: ParsedClause) => canonicalKey(clause.rawKey ?? clause.key) === key
 
 const equals = (clause: ParsedClause): boolean => clause.operator === "=" && clause.value !== ""
 
 /** What a where clause says about one key: nothing, the values it narrows to, or something else. */
-type Narrowing = Readonly<
-	{ _tag: "Open" } | { _tag: "Values"; values: ReadonlyArray<string> } | { _tag: "Other" }
->
+type Narrowing = Readonly<{ _tag: "Open" } | { _tag: "Value"; value: string } | { _tag: "Other" }>
 
+/**
+ * One `key = value` clause pins the key. An OR group that names it reads as `Other`: the engine
+ * lowers groups for some keys only, so the lines may not be narrowed the way the group reads.
+ */
 const narrowingOf = (whereClause: string, key: string): Narrowing => {
 	const { clauses, groups } = parseWhereClause(whereClause, { orGroups: true })
 	const direct = Arr.filter(clauses, names(key))
-	const grouped = Arr.filter(groups, (group) => Arr.some(group, names(key)))
-	if (direct.length === 0 && grouped.length === 0) return { _tag: "Open" }
+	const isGrouped = Arr.some(groups, (group) => Arr.some(group, names(key)))
+	if (direct.length === 0 && !isGrouped) return { _tag: "Open" }
 	const [only] = direct
-	if (direct.length === 1 && grouped.length === 0 && only !== undefined && equals(only))
-		return { _tag: "Values", values: [only.value] }
-	const [group] = grouped
-	// `(env = a OR env = b)`: every member names the key with `=`.
-	return direct.length === 0 &&
-		grouped.length === 1 &&
-		group !== undefined &&
-		Arr.every(group, (clause) => names(key)(clause) && equals(clause))
-		? { _tag: "Values", values: Arr.dedupe(Arr.map(group, (clause) => clause.value)) }
+	return direct.length === 1 && !isGrouped && only !== undefined && equals(only)
+		? { _tag: "Value", value: only.value }
 		: { _tag: "Other" }
 }
-
-const sameValues = (a: ReadonlyArray<string>, b: ReadonlyArray<string>): boolean =>
-	a.length === b.length && Arr.every(a, (value) => Arr.contains(b, value))
 
 /** The one narrowing every query agrees on, else `Other`. */
 const agreed = (narrowings: ReadonlyArray<Narrowing>): Narrowing => {
@@ -68,7 +68,7 @@ const agreed = (narrowings: ReadonlyArray<Narrowing>): Narrowing => {
 		narrowings,
 		(other) =>
 			other._tag === first._tag &&
-			(other._tag !== "Values" || first._tag !== "Values" || sameValues(other.values, first.values)),
+			(other._tag !== "Value" || first._tag !== "Value" || other.value === first.value),
 	)
 		? first
 		: { _tag: "Other" }
@@ -76,7 +76,7 @@ const agreed = (narrowings: ReadonlyArray<Narrowing>): Narrowing => {
 
 export type DeployScope = Readonly<{
 	serviceName: string
-	/** The environments every query pins; empty when none does. */
+	/** The environment every query pins; empty when none does. */
 	environments: ReadonlyArray<string>
 	startTime: string
 	endTime: string
@@ -93,15 +93,11 @@ export const deployScopeOf = (request: Request): Option.Option<DeployScope> =>
 		const where = (query: Query) => query.whereClause ?? ""
 		const service = agreed(Arr.map(running, (query) => narrowingOf(where(query), SERVICE_KEY)))
 		const environment = agreed(Arr.map(running, (query) => narrowingOf(where(query), ENVIRONMENT_KEY)))
-		const [serviceName] = service._tag === "Values" ? service.values : []
-		return service._tag !== "Values" ||
-			service.values.length !== 1 ||
-			serviceName === undefined ||
-			environment._tag === "Other"
+		return service._tag !== "Value" || environment._tag === "Other"
 			? Option.none()
 			: Option.some({
-					serviceName,
-					environments: environment._tag === "Values" ? environment.values : [],
+					serviceName: service.value,
+					environments: environment._tag === "Value" ? [environment.value] : [],
 					startTime: params.startTime,
 					endTime: params.endTime,
 				})
@@ -126,7 +122,8 @@ type ExemplarChart = Readonly<{
 
 /**
  * The query whose exemplars fit the chart: the only one drawn, a metric whose line reads as one
- * observation does (`exemplarsFitChart`), on a linear, unstacked line or area with no formula.
+ * observation does (`exemplarsFitChart`), on a linear line or unstacked area with no formula. A
+ * grouped query keeps its dots, as on the metric page: they are the samples behind all its lines.
  */
 export const exemplarQueryOf = <Q extends DraftLike>(
 	queries: ReadonlyArray<Q>,
@@ -135,7 +132,8 @@ export const exemplarQueryOf = <Q extends DraftLike>(
 	const drawn = Arr.filter(queries, (query) => query.enabled !== false && query.hidden !== true)
 	const [only] = drawn
 	return (chart.category === "line" || chart.category === "area") &&
-		!chart.stacked &&
+		// Only an area stacks (`tiles-chart`); a line ignores the flag.
+		!(chart.category === "area" && chart.stacked) &&
 		!chart.logScale &&
 		chart.formulaCount === 0 &&
 		drawn.length === 1 &&

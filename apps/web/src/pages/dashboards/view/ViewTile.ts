@@ -112,20 +112,28 @@ type Answered = typeof ViewTileModel.Type.answered
  * The gate's request at this generation; one under the key already answered reads as answered, so a
  * width that keeps the key reads nothing new. While it reads, the query keeps the last answer.
  */
-const argsOf = (gate: ViewTileProps["gate"], answered: Answered[keyof Answered], generation: number) => {
-	if (gate?._tag !== "Request") return undefined
-	const request = answered !== null && answered.key === gate.request.key ? answered : gate.request
-	return { ...request, generation }
-}
+const pinnedRequestOf = (gate: ViewTileProps["gate"], answered: Answered[keyof Answered]) =>
+	gate?._tag !== "Request"
+		? Option.none()
+		: Option.some(answered !== null && answered.key === gate.request.key ? answered : gate.request)
+
+const argsOf = (gate: ViewTileProps["gate"], answered: Answered[keyof Answered], generation: number) =>
+	Option.getOrUndefined(
+		Option.map(pinnedRequestOf(gate, answered), (request) => ({ ...request, generation })),
+	)
 
 const settledOn = (query: "data" | "spark") => (result: AsyncResult.AsyncResult<unknown, unknown>) =>
 	AsyncResult.isSuccess(result) && !result.waiting ? ViewTileMessage.SettledQuery({ query }) : undefined
 
 type QueryArgs = { readonly props: ViewTileProps; readonly model: typeof ViewTileModel.Type }
 
-/** The request the tile's plot overlays read off: the one the tile planned, on a board being viewed. */
-const overlayRequestOf = (props: ViewTileProps) =>
-	props.isEdit || props.gate?._tag !== "Request" ? Option.none() : Option.some(props.gate.request)
+/**
+ * The request the tile's plot overlays read off: the one its data reads, so a width that keeps the
+ * key re-reads no overlay either and the exemplars sit on the buckets the chart draws. None on a
+ * board being edited: the markers' hover cards would sit under the drag.
+ */
+const overlayRequestOf = ({ props, model }: QueryArgs) =>
+	props.isEdit ? Option.none() : pinnedRequestOf(props.gate, model.answered.data)
 
 const categoryOf = (widget: ViewTileProps["widget"]) =>
 	widget.visualization === "chart"
@@ -138,31 +146,31 @@ const isTimeseries = (widget: ViewTileProps["widget"]): boolean => {
 }
 
 /** The deploys of the one service a timeseries tile is scoped to (`deployScopeOf`). */
-const deployArgsOf = (props: ViewTileProps) =>
+const deployArgsOf = (args: QueryArgs) =>
 	Option.getOrUndefined(
 		Option.map(
 			Option.flatMap(
-				Option.filter(overlayRequestOf(props), () => isTimeseries(props.widget)),
+				Option.filter(overlayRequestOf(args), () => isTimeseries(args.props.widget)),
 				deployScopeOf,
 			),
-			(scope) => ({ orgId: props.orgId, ...scope }),
+			(scope) => ({ orgId: args.props.orgId, generation: args.props.generation, ...scope }),
 		),
 	)
 
 /** The exemplars a metric tile asked for (`exemplarScopeOf`). */
-const exemplarArgsOf = (props: ViewTileProps) =>
+const exemplarArgsOf = (args: QueryArgs) =>
 	Option.getOrUndefined(
 		Option.map(
-			Option.flatMap(overlayRequestOf(props), (request) =>
-				exemplarScopeOf(props.widget, categoryOf(props.widget), request),
+			Option.flatMap(overlayRequestOf(args), (request) =>
+				exemplarScopeOf(args.props.widget, categoryOf(args.props.widget), request),
 			),
-			(scope) => ({ orgId: props.orgId, ...scope }),
+			(scope) => ({ orgId: args.props.orgId, generation: args.props.generation, ...scope }),
 		),
 	)
 
 /** The tile's plot may get overlays: its chart reports its plot from the first render. */
-const readsOverlays = (props: ViewTileProps): boolean =>
-	deployArgsOf(props) !== undefined || exemplarArgsOf(props) !== undefined
+const readsOverlays = (args: QueryArgs): boolean =>
+	deployArgsOf(args) !== undefined || exemplarArgsOf(args) !== undefined
 
 const EMPTY_ROWS: ReadonlyArray<Readonly<Record<string, unknown>>> = []
 
@@ -194,7 +202,7 @@ const ViewTileDef = Html.component({
 				argsOf(props.sparkGate, model.answered.spark, props.generation),
 			onChange: settledOn("spark"),
 		},
-		deploys: { query: ReadTileDeploys, args: ({ props }: QueryArgs) => deployArgsOf(props) },
+		deploys: { query: ReadTileDeploys, args: deployArgsOf },
 		// Every sha a marker's label or its hover card names.
 		commits: {
 			queryMany: GetCommitDetail,
@@ -204,7 +212,7 @@ const ViewTileDef = Html.component({
 					(sha) => ({ orgId: props.orgId, sha }),
 				),
 		},
-		exemplars: { query: ReadTileExemplars, args: ({ props }: QueryArgs) => exemplarArgsOf(props) },
+		exemplars: { query: ReadTileExemplars, args: exemplarArgsOf },
 	},
 })
 
@@ -403,7 +411,9 @@ export const ViewTile = ViewTileDef.make({
 		PickedAction: ($, { value }) => $.emit(ViewTileEvents.PickedAction({ value })),
 		ClickedNarrowRange: ($) => $.emit(ViewTileEvents.NarrowedRange()),
 		ClickedReloadPage: ($) => $.emit(ViewTileEvents.RequestedReloadPage()),
-		ClickedExemplar: ($, exemplar) => $.emit(ViewTileEvents.OpenedTrace(exemplar)),
+		// A dot always names a sampled trace; an empty id has no trace to open.
+		ClickedExemplar: ($, exemplar) =>
+			exemplar.traceId === "" ? $.model : $.emit(ViewTileEvents.OpenedTrace(exemplar)),
 	},
 	view: (h, model) => {
 		const props = h.props
@@ -449,7 +459,7 @@ export const ViewTile = ViewTileDef.make({
 				variables: props.variables,
 				sparklineChart: model.sparklineChart,
 				onSparklineChart: (message): Msg => ViewTileMessage.GotSparklineChartMessage({ message }),
-				overlays: !readsOverlays(props)
+				overlays: !readsOverlays({ props, model })
 					? undefined
 					: {
 							deploys: deploysOf(h.queries.deploys),

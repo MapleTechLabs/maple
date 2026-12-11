@@ -1,7 +1,9 @@
 import { buildCommitMarkers } from "../../../kit/service-metrics/marker-layout"
 import { Array as Arr, Option } from "effect"
 import { describe, expect, it } from "vitest"
+import { exemplarSoftMax } from "../../metrics/exemplars"
 import { deployScopeOf, exemplarQueryOf, exemplarScopeOf, releasePoints } from "./tile-overlays"
+import { stretchedAxis } from "./tiles-chart"
 
 const WINDOW = { startTime: "2026-09-30 12:00:00", endTime: "2026-10-01 12:00:00" }
 
@@ -44,13 +46,36 @@ describe("a tile's deploy scope", () => {
 		})
 	})
 
-	it("keeps the environments the queries agree on", () => {
+	it("keeps the environment the queries agree on", () => {
 		expect(scopeOf('service.name = "checkout" AND deployment.environment = "production"')).toMatchObject({
 			environments: ["production"],
 		})
+		expect(scopeOf('service.name = "checkout" AND env = "staging"')).toMatchObject({
+			environments: ["staging"],
+		})
+	})
+
+	it("reads a resource-prefixed key as the key it filters", () => {
 		expect(
-			scopeOf('service.name = "checkout" AND (env = "production" OR env = "staging")'),
-		).toMatchObject({ environments: ["production", "staging"] })
+			scopeOf('resource.service.name = "checkout" AND resource.deployment.environment = "staging"'),
+		).toEqual({ serviceName: "checkout", environments: ["staging"], ...WINDOW })
+		// The staging-only lines never get production's deploys.
+		expect(
+			scopeOf(
+				'service.name = "checkout" AND resource.deployment.environment.name = "staging"',
+				'service.name = "checkout"',
+			),
+		).toBeNull()
+	})
+
+	it("holds for metrics and logs queries as for traces", () => {
+		const scoped = { whereClause: 'service.name = "checkout"' }
+		expect(
+			Option.getOrNull(
+				deployScopeOf(request([metric(scoped), traces(scoped.whereClause, { dataSource: "logs" })])),
+			),
+		).toMatchObject({ serviceName: "checkout" })
+		expect(Option.isNone(deployScopeOf(request([metric(scoped), metric()])))).toBe(true)
 	})
 
 	it("is nothing unless one service is pinned by every query that runs", () => {
@@ -64,6 +89,8 @@ describe("a tile's deploy scope", () => {
 			scopeOf('service.name = "checkout" AND env = "production"', 'service.name = "checkout"'),
 		).toBeNull()
 		expect(scopeOf('service.name = "checkout" AND env != "staging"')).toBeNull()
+		// The engine lowers OR groups for some keys only: the lines may not be narrowed as the group reads.
+		expect(scopeOf('service.name = "checkout" AND (env = "production" OR env = "staging")')).toBeNull()
 	})
 
 	it("ignores a disabled query and reads no other endpoint", () => {
@@ -88,9 +115,12 @@ describe("the query whose exemplars fit a chart", () => {
 			Option.isSome(exemplarQueryOf([metric({ metricType: "gauge", aggregation: "avg" })], LINE)),
 		).toBe(true)
 		expect(Option.isSome(exemplarQueryOf([metric(), metric({ hidden: true })], LINE))).toBe(true)
+		// Only an area stacks: a line with a leftover flag still draws one line per series.
+		expect(Option.isSome(exemplarQueryOf([metric()], { ...LINE, stacked: true }))).toBe(true)
+		expect(Option.isSome(exemplarQueryOf([metric()], { ...LINE, category: "area" }))).toBe(true)
 	})
 
-	it("is none for a count, a sum, a second line, a formula, bars, a stack or a log axis", () => {
+	it("is none for a count, a sum, a second query, a formula, bars, a stacked area or a log axis", () => {
 		const none = (
 			queries: ReadonlyArray<ReturnType<typeof metric> | ReturnType<typeof traces>>,
 			chart = LINE,
@@ -102,7 +132,7 @@ describe("the query whose exemplars fit a chart", () => {
 		expect(none([traces("")])).toBe(true)
 		expect(none([metric()], { ...LINE, formulaCount: 1 })).toBe(true)
 		expect(none([metric()], { ...LINE, category: "bar" })).toBe(true)
-		expect(none([metric()], { ...LINE, stacked: true })).toBe(true)
+		expect(none([metric()], { ...LINE, category: "area", stacked: true })).toBe(true)
 		expect(none([metric()], { ...LINE, logScale: true })).toBe(true)
 	})
 })
@@ -128,6 +158,32 @@ describe("a tile's exemplar scope", () => {
 				),
 			),
 		).toBe(true)
+	})
+})
+
+describe("the y axis under exemplars", () => {
+	const dot = (value: number) => ({
+		bucket: "2026-09-30T12:30:00.000Z",
+		timestamp: "2026-09-30T12:37:00.000Z",
+		value,
+		traceId: "t",
+		spanId: "s",
+		serviceName: "checkout",
+	})
+	const AXIS = { thresholds: [], logScale: false, softMin: null, softMax: null, fitYAxisToData: false }
+
+	it("reaches the highest exemplar, but at most four times the line's own top", () => {
+		expect(exemplarSoftMax([dot(0.8), dot(0.5)], 0.3)).toBe(0.8)
+		expect(exemplarSoftMax([dot(9)], 0.3)).toBeCloseTo(1.2)
+		// A flat zero line has no top to measure against.
+		expect(exemplarSoftMax([dot(9)], 0)).toBe(9)
+	})
+
+	it("never lowers a soft top the widget set, and leaves the axis alone with no dots", () => {
+		expect(stretchedAxis(AXIS, undefined)).toBe(AXIS)
+		expect(stretchedAxis(AXIS, 0.8).softMax).toBe(0.8)
+		expect(stretchedAxis({ ...AXIS, softMax: 2 }, 0.8).softMax).toBe(2)
+		expect(stretchedAxis({ ...AXIS, softMax: 0.5 }, 0.8).softMax).toBe(0.8)
 	})
 })
 

@@ -28,6 +28,8 @@ export const TileDeploysArgs = Schema.Struct({
 	environments: Schema.Array(Schema.String),
 	startTime: Schema.String,
 	endTime: Schema.String,
+	/** The board's reload count: an explicit Reload reads the same window again. */
+	generation: Schema.Number,
 })
 export type TileDeploysArgs = typeof TileDeploysArgs.Type
 
@@ -68,6 +70,8 @@ export const TileExemplarsArgs = Schema.Struct({
 	query: MetricsQueryDraftSchema,
 	/** The tile's width in points: the exemplars fall in the buckets the tile draws. */
 	maxDataPoints: Schema.optionalKey(Schema.Number),
+	/** The board's reload count, as on the deploys. */
+	generation: Schema.Number,
 })
 export type TileExemplarsArgs = typeof TileExemplarsArgs.Type
 
@@ -78,7 +82,7 @@ export class ReadTileExemplars extends Query.Service<ReadTileExemplars>()("maple
 	error: LoadFailure,
 	staleTime: "1 minute",
 }) {
-	static readonly layer = this.toLayer(({ orgId: _orgId, ...data }) =>
+	static readonly layer = this.toLayer(({ orgId: _orgId, generation: _generation, ...data }) =>
 		warehouseRead(getMetricExemplars({ data })),
 	)
 }

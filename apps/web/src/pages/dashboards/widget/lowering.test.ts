@@ -14,6 +14,7 @@ import {
 	buildDisplay,
 	buildSqlDisplay,
 	builderDataSourceOf,
+	hasLogAxis,
 	offersExemplars,
 	queryCapabilitiesOf,
 	statValueFieldOf,
@@ -270,10 +271,26 @@ describe("exemplars on a chart", () => {
 		)
 
 	test("the rail offers them on one metric line that reads as an observation does", () => {
-		expect(offersExemplars(toInitialState(chart("p95", {})))).toBe(true)
-		expect(offersExemplars(toInitialState(chart("count", {})))).toBe(false)
-		expect(offersExemplars(toInitialState(chart("p95", { chartId: "query-builder-bar" })))).toBe(false)
-		expect(offersExemplars({ ...toInitialState(chart("p95", {})), stacked: true })).toBe(false)
+		expect(offersExemplars(toInitialState(chart("p95", {})), false)).toBe(true)
+		expect(offersExemplars(toInitialState(chart("count", {})), false)).toBe(false)
+		expect(offersExemplars(toInitialState(chart("p95", { chartId: "query-builder-bar" })), false)).toBe(
+			false,
+		)
+		// A line never stacks; an area does, and its bands are not the observations.
+		expect(offersExemplars({ ...toInitialState(chart("p95", {})), stacked: true }, false)).toBe(true)
+		const area = toInitialState(chart("p95", { chartId: "query-builder-area" }))
+		expect(offersExemplars({ ...area, stacked: false }, false)).toBe(true)
+		expect(offersExemplars({ ...area, stacked: true }, false)).toBe(false)
+	})
+
+	test("a widget kept on a log axis is offered none, and Apply drops a stored flag", () => {
+		const widget = chart("p95", { chartPresentation: { exemplars: true }, yAxis: { logScale: true } })
+		const state = toInitialState(widget)
+		expect(hasLogAxis(widget)).toBe(true)
+		expect(offersExemplars(state, hasLogAxis(widget))).toBe(false)
+		const display = buildDisplay(widget, state)
+		expect(display.yAxis?.logScale).toBe(true)
+		expect("exemplars" in (display.chartPresentation ?? {})).toBe(false)
 	})
 
 	test("the setting is written when on, and never written for a chart that cannot carry them", () => {
