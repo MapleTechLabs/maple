@@ -396,56 +396,75 @@ describe("AlertsService evaluation error persistence", () => {
 		}).pipe(Effect.provide(makeLayer(testDb, failingWarehouseStub(state), { fetch: okFetch })))
 	})
 
-	it.effect("keeps alertOnNoData on a low-throughput rule and rejects it on a grouped one", () => {
-		const testDb = createTestDb(trackedDbs)
-		const state = { failing: false, rows: [], ingested: [] as Array<Record<string, unknown>> }
+	it.effect(
+		"keeps alertOnNoData on a low-throughput rule and on a grouped one, not on both scopes at once",
+		() => {
+			const testDb = createTestDb(trackedDbs)
+			const state = { failing: false, rows: [], ingested: [] as Array<Record<string, unknown>> }
 
-		return Effect.gen(function* () {
-			yield* TestClock.setTime(DEFAULT_CLOCK_EPOCH_MS)
-			const alerts = yield* alertServices
-			const orgId = asOrgId("org_alert_on_no_data_shapes")
-			const userId = asUserId("user_alert_on_no_data_shapes")
-			const destination = yield* createWebhookDestination(alerts, orgId, userId)
-			const request = (fields: Partial<ConstructorParameters<typeof AlertRuleUpsertRequest>[0]>) =>
-				new AlertRuleUpsertRequest({
-					name: "No data shapes",
-					severity: "critical",
-					signalType: "throughput",
-					comparator: "lt",
-					threshold: 10,
-					windowMinutes: 5,
-					minimumSampleCount: 50,
-					consecutiveBreachesRequired: 1,
-					alertOnNoData: true,
-					destinationIds: [destination.id],
-					...fields,
-				})
+			return Effect.gen(function* () {
+				yield* TestClock.setTime(DEFAULT_CLOCK_EPOCH_MS)
+				const alerts = yield* alertServices
+				const orgId = asOrgId("org_alert_on_no_data_shapes")
+				const userId = asUserId("user_alert_on_no_data_shapes")
+				const destination = yield* createWebhookDestination(alerts, orgId, userId)
+				const request = (fields: Partial<ConstructorParameters<typeof AlertRuleUpsertRequest>[0]>) =>
+					new AlertRuleUpsertRequest({
+						name: "No data shapes",
+						severity: "critical",
+						signalType: "throughput",
+						comparator: "lt",
+						threshold: 10,
+						windowMinutes: 5,
+						minimumSampleCount: 50,
+						consecutiveBreachesRequired: 1,
+						alertOnNoData: true,
+						destinationIds: [destination.id],
+						...fields,
+					})
 
-			// Read as zero, an empty window would be skipped under the minimum; alert wins.
-			const throughput = yield* alerts.createRule(
-				orgId,
-				userId,
-				adminGrants,
-				request({ serviceNames: ["checkout"] }),
-			)
-			assert.strictEqual(throughput.noDataBehavior, "alert")
-			yield* alerts.runSchedulerTick()
-			assert.lengthOf(
-				Arr.filter(state.ingested, (row) => row.Status === "breached" && row.ObservedValue === null),
-				1,
-			)
+				// Read as zero, an empty window would be skipped under the minimum; alert wins.
+				const throughput = yield* alerts.createRule(
+					orgId,
+					userId,
+					adminGrants,
+					request({ serviceNames: ["checkout"] }),
+				)
+				assert.strictEqual(throughput.noDataBehavior, "alert")
+				yield* alerts.runSchedulerTick()
+				assert.lengthOf(
+					Arr.filter(
+						state.ingested,
+						(row) => row.Status === "breached" && row.ObservedValue === null,
+					),
+					1,
+				)
 
-			const grouped = yield* alerts
-				.createRule(
+				const grouped = yield* alerts.createRule(
 					orgId,
 					userId,
 					adminGrants,
 					request({ name: "Grouped", groupBy: ["service.name"] }),
 				)
-				.pipe(Effect.flip)
-			assert.instanceOf(grouped, AlertValidationError)
-		}).pipe(Effect.provide(makeLayer(testDb, failingWarehouseStub(state), { fetch: okFetch })))
-	})
+				assert.strictEqual(grouped.noDataBehavior, "alert")
+
+				// Several services are each checked for their own empty window already.
+				const both = yield* alerts
+					.createRule(
+						orgId,
+						userId,
+						adminGrants,
+						request({
+							name: "Grouped, two services",
+							serviceNames: ["checkout", "payments"],
+							groupBy: ["attr.http.route"],
+						}),
+					)
+					.pipe(Effect.flip)
+				assert.instanceOf(both, AlertValidationError)
+			}).pipe(Effect.provide(makeLayer(testDb, failingWarehouseStub(state), { fetch: okFetch })))
+		},
+	)
 
 	it.effect("records why a check skipped when the window has no data", () => {
 		const testDb = createTestDb(trackedDbs)
@@ -1019,6 +1038,78 @@ describe("AlertsService.previewRule", () => {
 				["healthy", "healthy", "breached", "breached", "breached", "breached"],
 			)
 			assert.isTrue(Arr.every(preview.wouldFire, (span) => span.groupKey === "all"))
+		}).pipe(Effect.provide(makeLayer(testDb, makeWarehouseStub(state), { fetch: okFetch })))
+	})
+
+	it.effect("previews a rule with a group-by that alerts on no data: a seen group's gaps breach", () => {
+		const testDb = createTestDb(trackedDbs)
+		const at = (minute: string, groupName: string) =>
+			tracesRow({
+				bucket: `2026-01-01 00:${minute}:00`,
+				groupName,
+				count: 200,
+				errorRate: 0.5,
+				estimatedSpanCount: 200,
+			})
+		// Checkout reports throughout. Payments first reports in the third window, then stops.
+		const state = {
+			tracesAggregateRows: [
+				...Arr.map(["00", "05", "10", "15", "20", "25"], (minute) => at(minute, "checkout")),
+				at("10", "payments"),
+			],
+		}
+
+		return Effect.gen(function* () {
+			const alerts = yield* alertServices
+			const request = decodePreviewRequest({
+				rule: {
+					name: "Grouped absent preview",
+					severity: "warning",
+					signalType: "error_rate",
+					groupBy: ["service.name"],
+					comparator: "gt",
+					threshold: 5,
+					windowMinutes: 5,
+					consecutiveBreachesRequired: 2,
+					alertOnNoData: true,
+					destinationIds: [],
+				},
+				startTime: "2026-01-01T00:00:00.000Z",
+				endTime: "2026-01-01T00:30:00.000Z",
+			})
+
+			const preview = yield* alerts.previewRule(
+				asOrgId("org_preview_grouped_absent"),
+				adminGrants,
+				request,
+			)
+			const statuses = (groupKey: string) =>
+				Arr.map(
+					Arr.flatMap(
+						Arr.filter(preview.series, (series) => series.groupKey === groupKey),
+						(series) => series.points,
+					),
+					(point) => point.status,
+				)
+			assert.deepStrictEqual(statuses("checkout"), Arr.replicate("healthy", 6))
+			// Not a group until its first data, then every window without it is a breach.
+			assert.deepStrictEqual(statuses("payments"), [
+				"skipped",
+				"skipped",
+				"healthy",
+				"breached",
+				"breached",
+				"breached",
+			])
+			// No series for the empty result: every window had a group reporting.
+			assert.sameMembers(
+				Arr.map(preview.series, (series) => series.groupKey),
+				["checkout", "payments"],
+			)
+			assert.deepStrictEqual(
+				Arr.map(preview.wouldFire, (span) => span.groupKey),
+				["payments"],
+			)
 		}).pipe(Effect.provide(makeLayer(testDb, makeWarehouseStub(state), { fetch: okFetch })))
 	})
 

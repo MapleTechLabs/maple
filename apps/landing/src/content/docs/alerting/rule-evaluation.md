@@ -30,7 +30,15 @@ A check is skipped when its window has no data, or fewer samples than **Minimum 
 
 Turn **Alert when there is no data** on for **SQL** rules, where a query that stops matching otherwise goes quiet instead of firing.
 
-The setting is not available on split rules. When a group stops reporting, Maple checks whether its services still send telemetry. If they do, the group's incident resolves. If their telemetry has stopped, the incident stays open for up to 6 hours and then resolves. On an **SQL** rule that returns a `group` column, the setting counts a breach only when the query returns no rows at all.
+On a split rule the setting watches each group. Once a check has seen a group, a later check without it counts as a breach for that group. Its incident stays open until the group reports again or someone resolves it. Resolving it by hand makes the rule stop expecting that group, which is how you retire a host or a queue that is gone for good.
+
+- A group the rule has never seen opens nothing, so a query that matches nothing stays quiet. Use a rule with no split to catch that.
+- A rule checks at most 50 missing groups at a time, and forgets a group it has not checked for 24 hours.
+- The setting is not available on a split rule that names more than one service.
+
+With the setting off, a missing group is skipped. If it has an open incident, Maple checks whether its services still send telemetry. If they do, the incident resolves. If their telemetry has stopped, the incident stays open for up to 6 hours and then resolves.
+
+On an **SQL** rule that returns a `group` column, the setting counts a breach only when the query returns no rows at all.
 
 ## Minimum samples
 

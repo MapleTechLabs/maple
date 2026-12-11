@@ -142,7 +142,7 @@ The rule reads: no check of this URL returned a 2xx in the last two minutes. It 
 
 ### Alert when the checks stop arriving
 
-A grouped rule skips a window with no data, so a stopped Collector would go unnoticed. Create a second rule on `httpcheck.status` with no group-by:
+A grouped rule skips a group with no data, so a stopped Collector would go unnoticed. Switch **Alert when there is no data** on in the grouped rule to get an incident for each endpoint whose checks stop. For one incident however many endpoints went quiet, create a second rule on `httpcheck.status` with no group-by:
 
 - **Aggregate** `count`, condition **is below**, **Threshold** `1`
 - **Minimum samples** 1

@@ -469,7 +469,7 @@ const createParamsFields = {
 	alert_on_no_data: Schema.optionalKey(
 		Schema.Boolean.annotate({
 			description:
-				"Count a window with no data (e.g. a raw query returning no rows) as a breach, so a rule that goes blind opens an incident. Default `false`: such windows are skipped. Not supported on grouped rules, where a group that stops reporting keeps its incident open until telemetry returns.",
+				"Count a window with no data (e.g. a raw query returning no rows) as a breach, so a rule that goes blind opens an incident. Default `false`: such windows are skipped. On a rule with `group_by` it applies to each group: a group the rule has seen that stops reporting counts as a breach until it reports again or its incident is resolved by hand. Not supported on a rule with `group_by` and more than one service.",
 		}),
 	),
 	destination_ids: Schema.optionalKey(

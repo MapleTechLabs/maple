@@ -3,10 +3,7 @@ import type { AlertRulePreviewResponse, DashboardDocument } from "@maple/domain/
 import type { V2AlertFlow, V2ChatConnector, V2EscalationChain } from "@maple/domain/http/v2"
 import * as Policy from "@maple/domain/policy"
 import type { AlertDestinationRow, AlertIncidentRow, AlertRuleRow } from "@maple/web-data/collections/alerts"
-import {
-	defaultAnomalyRuleRow,
-	scopedAnomalyRuleRow,
-} from "../model/shared/anomaly-test-fixtures"
+import { defaultAnomalyRuleRow, scopedAnomalyRuleRow } from "../model/shared/anomaly-test-fixtures"
 import { chainDestinations, populatedChains } from "../model/shared/escalation-test-fixtures"
 import type { RuleCard } from "./form"
 import type { SignalKind, TextField } from "./form"
@@ -110,6 +107,16 @@ const RAW_SQL = ruleRow(3, {
 	destination_ids_json: [],
 })
 
+/** Split by service and alerting on no data: it fires for a service that stops reporting. */
+const SPLIT_NO_DATA: AlertRuleRow = {
+	...ERROR_RATE_RULE,
+	id: ruleId(4),
+	name: "Error rate by service",
+	service_names_json: [],
+	group_by: '["service.name"]',
+	no_data_behavior: "alert",
+}
+
 export const EDITOR_STATES: ReadonlyArray<readonly [string, EditorAnswers]> = [
 	["loading", { search: { ruleId: ruleId(2) } }],
 	["load-failed", { search: { ruleId: ruleId(2) }, isRulesLoadFailed: true }],
@@ -173,6 +180,24 @@ export const EDITOR_STATES: ReadonlyArray<readonly [string, EditorAnswers]> = [
 			rules: [RAW_SQL],
 			preview: ok(timedPreview(900)),
 			ui: [{ _tag: "Expand", card: "watch" }, { _tag: "ToggleSql" }],
+		},
+	],
+	[
+		"split-no-data",
+		{
+			...SAVED,
+			search: { ruleId: ruleId(4) },
+			rules: [SPLIT_NO_DATA],
+			ui: [{ _tag: "Expand", card: "condition" }],
+		},
+	],
+	[
+		"split-no-data-services",
+		{
+			...SAVED,
+			search: { ruleId: ruleId(4) },
+			rules: [{ ...SPLIT_NO_DATA, service_names_json: ["checkout-api", "payment-svc"] }],
+			ui: [{ _tag: "Expand", card: "condition" }],
 		},
 	],
 	["builtin-kind", { ...NEW, ui: [{ _tag: "StartBlank" }, { _tag: "Kind", kind: "builtin" }] }],

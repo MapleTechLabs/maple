@@ -57,6 +57,7 @@ import {
 	SLOWDOWN_AFTER_LIMIT_FAILURES,
 } from "./alert-evaluation-errors"
 import { closeSignalEpisode } from "./alert-flow-routing"
+import { planAbsentGroups, type AbsentGroupPlan } from "./absent-groups"
 import { makePersistenceError } from "./alert-persistence"
 import { makeIncidentPushBudget } from "./alert-push-budget"
 import {
@@ -64,6 +65,7 @@ import {
 	isGroupedPlan,
 	perServiceRules,
 	selectStoredAlertRules,
+	tracksAbsentGroups,
 	type AlertSchedulerLane,
 	type NormalizedRule,
 	type StoredAlertRuleRow,
@@ -76,6 +78,7 @@ import type { AlertRuleEvaluator } from "./alert-rule-evaluator"
 import type { AlertSchedulerPrefetch } from "./alert-scheduler-prefetch"
 import {
 	applyEvaluationLogic,
+	EMPTY_OBSERVATION,
 	emptyRuleStateBuffer,
 	interleaveAlertRulesByOrg,
 	isolate,
@@ -84,6 +87,8 @@ import {
 	type EvaluatedRule,
 	type RuleStateWrites,
 } from "./alert-service-shared"
+
+const NO_ABSENT_GROUPS: AbsentGroupPlan = { check: [], forget: [], overCap: 0 }
 
 // Storm fuse: cap issue-hub upserts per scheduler tick so a pathological
 // group-by rule opening hundreds of incidents can't stall the per-minute tick.
@@ -694,9 +699,58 @@ export const makeAlertScheduler = (options: {
 								)
 							: isGroupedPlan(normalized.compiledPlan)
 				const excludeSet = HashSet.fromIterable(normalized.excludeServiceNames)
-				const eligible = grouped
+				const included = grouped
 					? Arr.filter(results, (r) => !HashSet.has(excludeSet, r.groupKey))
 					: results
+				// A rule that expects its groups to keep reporting checks the remembered ones
+				// missing here as an empty window. An empty result names no group, so its
+				// no-data row is dropped unless that key is one the rule has seen.
+				const tracked = tracksAbsentGroups(normalized.compiledPlan)
+				const reported = tracked
+					? Arr.filter(
+							included,
+							(r) =>
+								!r.evaluation.derivedFromNoData ||
+								prefetch.stateFor(row.orgId, row.id, r.groupKey) !== null,
+						)
+					: included
+				const absent = tracked
+					? planAbsentGroups({
+							remembered: Arr.map(prefetch.stateKeysForRule(row.orgId, row.id), (groupKey) => {
+								const known = prefetch.stateFor(row.orgId, row.id, groupKey)
+								const open = prefetch.openIncidentFor(row.orgId, row.id, groupKey) !== null
+								return {
+									groupKey,
+									lastEvaluatedAt: known === null ? null : known.lastEvaluatedAt,
+									firing: open || (known !== null && known.signalSince !== null),
+									resolvedByHand:
+										!open &&
+										Arr.isReadonlyArrayNonEmpty(
+											prefetch.quietFor(row.orgId, row.id, groupKey),
+										),
+								}
+							}),
+							reported: HashSet.fromIterable(Arr.map(reported, (r) => r.groupKey)),
+							excluded: excludeSet,
+							nowMs: timestamp,
+						})
+					: NO_ABSENT_GROUPS
+				if (absent.overCap > 0) {
+					yield* Effect.logWarning("Absent groups over the per-check cap were not checked").pipe(
+						Effect.annotateLogs({
+							ruleId: row.id,
+							checked: absent.check.length,
+							overCap: absent.overCap,
+						}),
+					)
+				}
+				const eligible = Arr.appendAll(
+					reported,
+					Arr.map(absent.check, (groupKey) => ({
+						groupKey,
+						evaluation: applyEvaluationLogic(normalized, EMPTY_OBSERVATION),
+					})),
+				)
 
 				yield* Effect.forEach(eligible, ({ evaluation: observed, groupKey }) =>
 					Effect.gen(function* () {
@@ -728,6 +782,20 @@ export const makeAlertScheduler = (options: {
 						)
 					}),
 				).pipe(flushingStates)
+
+				if (Arr.isReadonlyArrayNonEmpty(absent.forget)) {
+					yield* writeUnderClaim(
+						{ ruleId: row.id, claimedAt: timestamp, ruleUpdatedAt: row.updatedAt },
+						(db) =>
+							db.run(
+								PG.deleteFrom(AlertRuleStates).where(($) => [
+									$.orgId.eq(row.orgId),
+									$.ruleId.eq(row.id),
+									$.groupKey.in_(...absent.forget),
+								]),
+							),
+					)
+				}
 
 				const evaluatedGroups = HashSet.fromIterable(Arr.map(eligible, (r) => r.groupKey))
 				// A group resolved by hand that left the results has nothing left to measure,

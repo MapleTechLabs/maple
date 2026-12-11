@@ -44,6 +44,7 @@ import { makePersistenceError } from "./alert-persistence"
 import { resolveSignalDisplay } from "./alert-signal-display"
 import {
 	isGroupedPlan,
+	tracksAbsentGroups,
 	makeAlertValidationError as makeValidationError,
 	managedRuleMessage,
 	perServiceRules,
@@ -85,6 +86,12 @@ const MAX_PREVIEW_BUCKETS = 1500
 // Previews of raw SQL run under the longest interval's limit: they read many windows at
 // once, and say whether one check fits the rule's own limit through `queryTiming`.
 const PREVIEW_RAW_INTERVAL_MINUTES = 60
+
+/** The rule as it would judge an empty window with alert-on-no-data off: a skipped check. */
+const skippingNoData = (rule: NormalizedRule): NormalizedRule => ({
+	...rule,
+	compiledPlan: new CompiledAlertQueryPlan({ ...rule.compiledPlan, noDataBehavior: "skip" }),
+})
 
 /**
  * Rule operations that cross persistence, evaluation, and notification dispatch: `updateRule`,
@@ -237,16 +244,22 @@ export const makeAlertRuleOperations = (options: {
 			// wins so the test reflects what the scheduler would fire on.
 			const allResults = yield* evaluateRule(orgId, normalized)
 			const excludeSet = HashSet.fromIterable(normalized.excludeServiceNames)
-			const results = isGroupedPlan(normalized.compiledPlan)
-				? Arr.filter(allResults, (r) => !HashSet.has(excludeSet, r.groupKey))
-				: allResults
+			// A rule that watches its groups fires for one it has seen. A test has seen none,
+			// so an empty result reads as no data, not as a breach under no group.
+			const tracked = tracksAbsentGroups(normalized.compiledPlan)
+			const results = Arr.filter(
+				allResults,
+				(r) =>
+					!(isGroupedPlan(normalized.compiledPlan) && HashSet.has(excludeSet, r.groupKey)) &&
+					!(tracked && r.evaluation.derivedFromNoData),
+			)
 			const breached = Option.getOrUndefined(
 				Arr.findFirst(results, (r) => r.evaluation.status === "breached"),
 			)
 			evaluation =
 				breached?.evaluation ??
 				results[0]?.evaluation ??
-				applyEvaluationLogic(normalized, EMPTY_OBSERVATION)
+				applyEvaluationLogic(tracked ? skippingNoData(normalized) : normalized, EMPTY_OBSERVATION)
 		}
 
 		if (sendNotification) {
@@ -593,14 +606,14 @@ export const makeAlertRuleOperations = (options: {
 		}
 		const iso = (ms: number) => decodeIsoDateTimeStringSync(new Date(ms).toISOString())
 
-		// The scheduler never evaluates a group that is missing from a tick; with
+		// A rule with a group-by that alerts on no data checks a group it has seen as an
+		// empty window once it goes missing; before its first data it is not a group yet.
+		const tracked = tracksAbsentGroups(plan)
+		// Any other grouped rule never evaluates a group that is missing from a tick; with
 		// alert-on-no-data it breaches only when the whole result is empty, under the
 		// engine's ungrouped key. Model both so per-group gaps do not read as breaches.
-		const groupedAlert = isGroupedPlan(plan) && plan.noDataBehavior === "alert"
-		const skipGapsRule: NormalizedRule = {
-			...normalized,
-			compiledPlan: new CompiledAlertQueryPlan({ ...plan, noDataBehavior: "skip" }),
-		}
+		const groupedAlert = isGroupedPlan(plan) && plan.noDataBehavior === "alert" && !tracked
+		const skipGapsRule = skippingNoData(normalized)
 		const emptyKey = toStorageGroupKey(plan, ENGINE_UNGROUPED_GROUP_KEY)
 		if (groupedAlert && !obsByGroup.has(emptyKey)) {
 			const emptyTicks = Arr.filter(
@@ -616,6 +629,16 @@ export const makeAlertRuleOperations = (options: {
 				const isEmptyResultSeries = groupedAlert && groupKey === emptyKey && buckets.size === 0
 				const tickHasData = (bucketMs: number) =>
 					Arr.some([...obsByGroup.values()], (other) => other.get(bucketMs)?.hasData === true)
+				const firstReported = Arr.findFirst(
+					pointBuckets,
+					(bucketMs) => buckets.get(bucketMs)?.hasData === true,
+				)
+				const notYetSeen = (bucketMs: number) =>
+					tracked &&
+					Option.match(firstReported, {
+						onNone: () => true,
+						onSome: (first) => bucketMs < first,
+					})
 				// Every window in the grid, judged by the same `applyEvaluationLogic`
 				// the scheduler runs per tick — no-data windows included, filled from
 				// `NO_DATA` so a gap is an evaluated skip rather than a missing point.
@@ -631,7 +654,7 @@ export const makeAlertRuleOperations = (options: {
 									status: "healthy",
 								}
 							: applyEvaluationLogic(normalized, NO_DATA)
-						: groupedAlert && !buckets.has(bucketMs)
+						: (groupedAlert && !buckets.has(bucketMs)) || notYetSeen(bucketMs)
 							? applyEvaluationLogic(skipGapsRule, NO_DATA)
 							: applyEvaluationLogic(normalized, obs)
 					return {
