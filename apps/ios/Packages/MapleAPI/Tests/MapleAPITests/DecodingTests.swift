@@ -65,6 +65,25 @@ struct DecodingTests {
 		#expect(list.nextCursor == nil)
 	}
 
+	/// A field the server adds after a build ships must not fail the whole response:
+	/// 1.0.0 (1584) lost Home to `first_acknowledged_at` on alert incidents.
+	@Test("Ignores fields the server added after this build")
+	func ignoresNewFields() throws {
+		let json = Data(
+			"""
+			{"object":"list","has_more":false,"next_cursor":null,"added_later":{"x":1},"data":[
+			  {"object":"service","name":"maple-api","service_namespaces":[],
+			   "deployment_environments":["production"],"throughput":12.5,"traced_throughput":12.5,
+			   "span_count":45000,"error_count":12,"error_rate":0.00027,"p50_latency_ms":18.4,
+			   "p95_latency_ms":142.9,"p99_latency_ms":890.1,"has_sampling":false,"sampling_weight":1,
+			   "first_acknowledged_at":null}]}
+			""".utf8
+		)
+
+		let list = try decoder.decode(Components.Schemas.ServiceList.self, from: json)
+		#expect(list.data.first?.name == "maple-api")
+	}
+
 	/// Every nullable field explicitly `null` — `Schema.NullOr` always emits the
 	/// key, so this is the shape the API really sends, not a hypothetical.
 	@Test("Decodes an issue with every nullable field null")
