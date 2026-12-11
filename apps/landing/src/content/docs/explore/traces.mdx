@@ -115,6 +115,7 @@ The span panel shows the duration, the self time (time not spent in child spans)
 
 - **Details**: **Start time**, **Span ID** and **Parent span ID**. Then **Events**: the span's events in time order, with a **Stack trace** for each exception. Then **Span attributes** and **Resource attributes**. Each attribute row has **Filter** and **Exclude** actions that open the trace list with that attribute filter applied.
 - **Logs**: logs emitted inside this span. Click one to open its detail.
+- **Profile**: a flame graph and top functions for [continuous profiling](/docs/explore/profiles) samples linked to this span and its descendants, shown when samples exist.
 - **Infrastructure**: host, container or Kubernetes details, shown when the span carries those resource attributes.
 
 ## Jump to logs and replays

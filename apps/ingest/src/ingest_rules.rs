@@ -429,7 +429,6 @@ impl CompiledRule {
 }
 
 /// One org's rules, compiled once and applied to every request.
-#[derive(Debug)]
 pub struct CompiledRules {
     ids: Vec<RuleId>,
     rules: Vec<CompiledRule>,
@@ -445,6 +444,23 @@ pub struct CompiledRules {
     scan_time: Duration,
     /// All parse rules' bytes per payload; `parse::PAYLOAD_SCAN_BYTES` outside tests.
     parse_payload_bytes: u64,
+}
+
+/// Hand-written so `hash_salt` is not one `{:?}` away from a log line.
+impl std::fmt::Debug for CompiledRules {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("CompiledRules")
+            .field("ids", &self.ids)
+            .field("rules", &self.rules)
+            .field("signals", &self.signals)
+            .field("blocked_signals", &self.blocked_signals)
+            .field("parses", &self.parses)
+            .field("hash_salt", &"[REDACTED]")
+            .field("scan_bytes", &self.scan_bytes)
+            .field("scan_time", &self.scan_time)
+            .field("parse_payload_bytes", &self.parse_payload_bytes)
+            .finish()
+    }
 }
 
 impl Default for CompiledRules {

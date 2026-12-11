@@ -31,6 +31,8 @@ const FLUSH_LINK_TIMEOUT_MS = 15_000
 export interface ResourceInput {
 	readonly endpoint: string | undefined
 	readonly ingestKey: Redacted.Redacted | undefined
+	/** Extra request headers (`OTEL_EXPORTER_OTLP_HEADERS`), names lower-cased. The SDK's own win. */
+	readonly headers?: Record<string, string> | undefined
 	readonly resource: {
 		readonly serviceName: string
 		readonly serviceVersion: string | undefined
@@ -90,6 +92,10 @@ export interface FlushTransport {
 	readonly post: (url: string, headers: Record<string, string>, body: unknown) => Promise<void>
 }
 
+/** Whether extra headers carry a credential Maple's ingest accepts, so the export is not keyless. */
+export const hasCredentialHeader = (headers: Record<string, string> | undefined): boolean =>
+	Boolean(headers?.authorization || headers?.["x-maple-ingest-key"])
+
 /**
  * Turn a resolved resource into ready-to-POST URLs + headers. Shared by all
  * presets. `keyless` is each preset's answer to "no ingest key": the env-driven
@@ -116,6 +122,7 @@ export const buildResolved = (
 	const logsUrl = `${baseUrl}${opts.logsPath ?? "/v1/logs"}`
 	const metricsUrl = `${baseUrl}${opts.metricsPath ?? "/v1/metrics"}`
 	const headers: Record<string, string> = {
+		...r.headers,
 		"content-type": "application/json",
 		"user-agent": opts.userAgent,
 		// Browsers refuse to let a page set `user-agent`, so the same
@@ -133,6 +140,7 @@ export const buildResolved = (
 		headers,
 		noOp:
 			r.ingestKey === undefined &&
+			!hasCredentialHeader(r.headers) &&
 			opts.keyless === "disable-at-maple-ingest" &&
 			isMapleIngestEndpoint(baseUrl),
 	}
