@@ -13,6 +13,7 @@ import {
 	mapToObject,
 	type ClusterableLogRow,
 } from "./mine-log-patterns"
+import { logFilterParams } from "./search-logs"
 import { rowText } from "@maple/query-client"
 
 const DEFAULT_SAMPLE_SIZE = 5_000
@@ -190,12 +191,7 @@ export const compareLogPatterns = Effect.fn("Observability.compareLogPatterns")(
 ) {
 	const executor = yield* WarehouseExecutor
 	const sampleSize = input.sampleSize ?? DEFAULT_SAMPLE_SIZE
-	const filters = {
-		...(input.service && { service: input.service }),
-		...(input.severity && { severity: input.severity }),
-		...(input.search && { search: input.search }),
-		...(input.environment && { deployment_env: input.environment }),
-	}
+	const filters = logFilterParams(input)
 	const window = (range: CompareLogPatternsInput["before"]) => ({
 		start_time: range.startTime,
 		end_time: range.endTime,
