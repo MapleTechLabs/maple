@@ -165,6 +165,8 @@ export const ExploreAttributesOutput = Schema.Struct({
 	metricType: Schema.optionalKey(Schema.String),
 	/** source=product_events: the event the props were read from, when one was named. */
 	eventName: Schema.optionalKey(Schema.String),
+	/** What the listing leaves out or could not apply, one line each (source=logs). */
+	notes: Schema.optionalKey(Schema.Array(Schema.String)),
 })
 
 const PeriodServiceStats = Schema.Struct({

@@ -6,7 +6,7 @@
  * body, then how much was left out, and typed calls to make next. Next calls are data, so the
  * registry checks each one against its target tool's schema before it reaches a model.
  */
-import { fencedBlock, formatTable, tableCell } from "./format"
+import { codeSpan, fencedBlock, formatTable, tableCell } from "./format"
 import { stringifyJson } from "./json"
 import { Array as Arr, Record as Rec, String as Str } from "effect"
 
@@ -104,7 +104,7 @@ const formatArg = (value: ToolArgValue): string =>
 
 export const formatNextCall = (call: NextCall): string => {
 	const args = Arr.map(Rec.toEntries(call.args), ([key, value]) => `${key}=${formatArg(value)}`)
-	return `\`${Arr.join([call.tool, ...args], " ")}\`: ${call.why}`
+	return `${codeSpan(Arr.join([call.tool, ...args], " "))}: ${call.why}`
 }
 
 const renderBlock = (block: DocBlock): string => {
