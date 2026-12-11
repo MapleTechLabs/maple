@@ -22,7 +22,7 @@ use tracing::{debug, warn, Instrument, Span};
 
 use crate::admission::{
     authorize_source, entitlement_rejection, record_accepted_usage, ApiError, InFlightGuard,
-    KeyAdmission, INGEST_RULES_SCAN_BUDGET,
+    KeyAdmission, INGEST_ENCODE_FAILED, INGEST_RULES_SCAN_BUDGET,
 };
 use crate::config::batch_was_stored;
 use crate::{
@@ -806,8 +806,10 @@ pub(crate) async fn accept_grpc_decoded(
 /// gRPC code for a `process_decoded_payload` refusal.
 pub(crate) fn grpc_status_for_refusal(error: ApiError) -> tonic::Status {
     // OTLP exporters retry neither `INTERNAL` nor `INVALID_ARGUMENT`; resending would be refused
-    // again. A scan-budget refusal drops a healthy sender's data, so it must read as an error.
-    if error.error_kind() == INGEST_RULES_SCAN_BUDGET.error_kind {
+    // again. A scan-budget refusal or a permanent encode failure drops a healthy sender's
+    // data, so it must read as an error.
+    let kind = error.error_kind();
+    if kind == INGEST_RULES_SCAN_BUDGET.error_kind || kind == INGEST_ENCODE_FAILED.error_kind {
         return tonic::Status::internal(error.message);
     }
     match error.status {

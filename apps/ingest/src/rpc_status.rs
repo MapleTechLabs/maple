@@ -1,7 +1,6 @@
-//! `google.rpc.Status` and the one detail the gateway attaches to it, `RetryInfo`.
-//! OTLP names both: `Status` is the body of an OTLP/HTTP error and gRPC's
-//! `grpc-status-details-bin`, and `RetryInfo` is what makes a throttle retryable.
-//! Declared by hand, since four small messages do not earn a generated crate.
+//! `google.rpc.Status` and the one detail the gateway attaches to it, `RetryInfo`:
+//! the body of an OTLP/HTTP error and gRPC's `grpc-status-details-bin`, and what makes
+//! a throttle retryable. Declared by hand: four small messages earn no generated crate.
 
 /// `google.rpc.Status`.
 #[derive(Clone, PartialEq, Eq, prost::Message)]

@@ -3831,10 +3831,8 @@ async fn decode_profiles(
             if !reservation.try_add(declared as u64) {
                 return Err(decode_busy());
             }
-            let inflated = gunzip_declared(&body, declared).map_err(|error| match error {
-                GunzipError::Invalid(_) => invalid(),
-                GunzipError::TooLarge => too_large_decoded(),
-            })?;
+            let inflated = gunzip_otlp_body(&body, declared, max_decoded, &mut reservation)
+                .map_err(|(error, _)| error)?;
             drop(body);
             Bytes::from(inflated)
         } else {
@@ -5389,7 +5387,8 @@ async fn handle_cloudflare_logpush_inner(
                         .cloudflare_resolver
                         .record_failure(&resolved.connector_id, &error.message)
                         .await;
-                    return Err((error, "forward"));
+                    let kind = delivery_error_kind(&error);
+                    return Err((error, kind));
                 }
             };
 
@@ -5921,7 +5920,8 @@ async fn handle_gcp_logpush_inner(
                 .gcp_resolver
                 .record_health(connector_id, Some(gcp_logging::ENTRY_NOT_STORED))
                 .await;
-            return Err((error, "forward"));
+            let kind = delivery_error_kind(&error);
+            return Err((error, kind));
         }
     };
     if !batch_was_stored(
@@ -6423,7 +6423,8 @@ async fn store_delivery(
                     .aws_resolver
                     .record_health(connection_id, Some(aws_metric_stream::DELIVERY_NOT_STORED))
                     .await;
-                return Err((error, "forward"));
+                let kind = delivery_error_kind(&error);
+                return Err((error, kind));
             }
         };
         if !batch_was_stored(
@@ -8234,6 +8235,16 @@ fn admit_rows(
 
 /// The `error.type` of a `process_decoded_payload` refusal: its own kind where the
 /// refusal has one, `forward` for the rest.
+/// The `error.type` of a connector delivery `process_decoded_payload` refused. A
+/// permanent encode failure keeps its kind, so its 400 still reads as a gateway error.
+fn delivery_error_kind(error: &ApiError) -> &'static str {
+    if error.error_kind() == INGEST_ENCODE_FAILED.error_kind {
+        INGEST_ENCODE_FAILED.error_kind
+    } else {
+        "forward"
+    }
+}
+
 fn process_error_kind(error: &ApiError) -> &'static str {
     let kind = error.error_kind();
     let own = [
@@ -21768,11 +21779,14 @@ mod tests {
             assert!(encode().into_response().headers().get(RETRY_AFTER).is_none());
             assert_eq!(
                 grpc::grpc_status_for_refusal(encode()).code(),
-                tonic::Code::InvalidArgument
+                tonic::Code::Internal
             );
             // Still the gateway's failure on its own span, whatever the reply says.
             assert_eq!(process_error_kind(&encode()), "encode");
             assert_eq!(otel_status_for_rejection(400, "encode"), "Error");
+            // Lost data is the gateway's error on every path that can lose it.
+            assert_eq!(delivery_error_kind(&encode()), "encode");
+            assert_eq!(grpc_otel_status_for_rejection(tonic::Code::Internal), "Error");
 
             // A queue failure is transient and stays retryable on both transports.
             let queue =
@@ -21970,6 +21984,14 @@ mod tests {
             assert_eq!(error.status, StatusCode::PAYLOAD_TOO_LARGE);
             assert_eq!(kind, "payload_too_large");
             assert_eq!(state.decode_memory.reserved_bytes(), 0);
+
+            // The profiles paths read a body of several members too: here, two empty exports.
+            let empty = gzip_bytes(b"");
+            let members = [empty.as_ref(), empty.as_ref()].concat();
+            let base = serve_http(state).await;
+            let profiles = Client::new().post(format!("{base}/v1/profiles")).bearer_auth(raw_key);
+            let profiles = profiles.header(CONTENT_ENCODING, "gzip").body(members);
+            assert_eq!(profiles.send().await.unwrap().status(), StatusCode::OK);
 
             drop(std::fs::remove_dir_all(&queue_dir));
         }

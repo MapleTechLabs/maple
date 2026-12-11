@@ -80,10 +80,9 @@ pub fn gunzip_len_bounded(body: &[u8], max_decoded: usize) -> Result<u64, Gunzip
     gunzip_single_member(body, max_decoded, std::io::sink())
 }
 
-/// Decompressed length of every member of `body` together, without keeping the
-/// bytes, under the ceiling. A gzip stream may hold several members (RFC 1952), and
-/// its trailer declares the last one only, so a body of several is measured first.
-/// Bytes after the last member are `Invalid`.
+/// Decompressed length of every member of `body` together, under the ceiling. A gzip
+/// stream may hold several members (RFC 1952) and its trailer declares the last one
+/// only, so a body of several is measured first. Bytes after the last are `Invalid`.
 #[expect(
     clippy::disallowed_types,
     reason = "the bounded wrapper around the multi-member decoder"
