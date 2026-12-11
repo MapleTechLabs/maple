@@ -12,6 +12,7 @@
 import { Option, Schema, SchemaIssue, Array as Arr, Record as Rec, String as Str } from "effect"
 import { parseWarehouseDateTime, warehouseDateTime } from "@maple/query-engine"
 import { stringifyJson } from "./json"
+import { MAX_LOOKBACK_MS, RELATIVE_UNIT_PATTERN, RELATIVE_UNITS_MS, relativeTimeMs } from "./time"
 
 export interface NormalizedArguments {
 	readonly args: unknown
@@ -184,6 +185,14 @@ export const normalizeArguments = (
 		}
 		unknown.push({ key, suggestions: suggestParameters(key, known) })
 	}
+	// A bound relative to the server clock (`-15m`, `now`) becomes the timestamp the tool reports.
+	if (nowMs !== undefined) {
+		for (const bound of WINDOW_BOUNDS) {
+			const value = args[bound]
+			const ms = typeof value === "string" ? relativeTimeMs(value, nowMs) : undefined
+			if (ms !== undefined) args[bound] = warehouseDateTime(ms)
+		}
+	}
 	// After every alias, so an explicit start wins and the lookback ends at the resolved end_time.
 	for (const [key, value, ms] of lookbacks) {
 		if (nowMs === undefined || args.start_time !== undefined) {
@@ -226,13 +235,6 @@ const aliasTarget = (
 	)
 }
 
-const RELATIVE_UNITS_MS = new Map([
-	["m", 60_000],
-	["h", 3_600_000],
-	["d", 86_400_000],
-	["w", 604_800_000],
-])
-
 /** Keys that name a whole lookback. Not `window` or `duration`: `window_minutes`, `min_duration_ms`. */
 const LOOKBACK_KEYS: ReadonlySet<string> = new Set([
 	"time_range",
@@ -254,12 +256,14 @@ const warehouseTimeMs = (value: string): number | undefined => {
 	return Number.isNaN(ms) ? undefined : ms
 }
 
-/** `6h`, `30m`, `7 days`, `last 24 hours`: a lookback ending at end_time, else now. */
-const RELATIVE_DURATION =
-	/^(?:last\s+|past\s+)?(\d{1,4})\s*(m|min|mins|minutes?|h|hr|hrs|hours?|d|days?|w|weeks?)(?:\s+ago)?$/i
-
-/** Longest lookback read from a duration: past it the window is a typo, not a request. */
-const MAX_LOOKBACK_MS = 400 * 86_400_000
+/**
+ * `6h`, `-6h`, `30m`, `7 days`, `last 24 hours`: a lookback ending at end_time, else now. No two
+ * whitespace runs touch, so a long run of spaces is read once and cannot stall the match.
+ */
+const RELATIVE_DURATION = new RegExp(
+	`^(?:(?:last|past)\\s+)?(?:-\\s*)?(\\d{1,6})\\s*(${RELATIVE_UNIT_PATTERN})(?:\\s+ago)?$`,
+	"i",
+)
 
 /** A lookback key holding a relative duration (`6h`, `last 2 days`), in ms. */
 const lookbackDurationMs = (key: string, value: unknown, known: ReadonlySet<string>): number | undefined => {
@@ -267,8 +271,8 @@ const lookbackDurationMs = (key: string, value: unknown, known: ReadonlySet<stri
 		return undefined
 	const match = RELATIVE_DURATION.exec(Str.trim(value))
 	if (match === null) return undefined
-	const unit = RELATIVE_UNITS_MS.get(Str.slice(0, 1)(Str.toLowerCase(match[2] ?? "")))
-	const ms = unit === undefined ? 0 : Number(match[1]) * unit
+	const unit = Rec.get(RELATIVE_UNITS_MS, Str.slice(0, 1)(Str.toLowerCase(match[2] ?? "")))
+	const ms = Number(match[1]) * Option.getOrElse(unit, () => 0)
 	return ms > 0 && ms <= MAX_LOOKBACK_MS ? ms : undefined
 }
 

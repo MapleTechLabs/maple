@@ -498,9 +498,9 @@ impl PipelineError {
 
     /// Whether this is the gateway's fault rather than the caller's.
     ///
-    /// Must stay in lockstep with `api_error_from_pipeline` in main.rs, which
-    /// maps the same split to 503 vs 429 — the two are asserted to agree in
-    /// `pipeline_error_fault_split_matches_http_status`.
+    /// In lockstep with `api_error_from_pipeline` in main.rs, whose reply gives the server
+    /// span the same status. `TooLarge` is the exception: the caller's, and an error span,
+    /// as its data is lost. Asserted in `pipeline_error_fault_split_matches_the_server_span`.
     pub fn is_server_fault(&self) -> bool {
         match self {
             Self::Backpressure(_) | Self::Throttled(_) | Self::TooLarge(_) => false,

@@ -53,6 +53,7 @@ export function registerInspectSecurityFindingTool(server: McpToolRegistrar) {
 			),
 			...WINDOW.fields,
 		}),
+		untrustedOutput: true,
 		hints: { readOnly: true },
 		permission: "security:manage",
 		phrases: ["Inspecting a security finding"],

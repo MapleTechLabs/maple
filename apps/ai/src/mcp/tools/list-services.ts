@@ -21,6 +21,7 @@ export function registerListServicesTool(server: McpToolRegistrar) {
 			...WINDOW.fields,
 			environment: P.environment(),
 		}),
+		untrustedOutput: true,
 		hints: { readOnly: true },
 		permission: "telemetry:read",
 		phrases: ["Listing services", "Checking which services are reporting"],

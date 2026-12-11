@@ -199,7 +199,8 @@ export const inspectTrace = Effect.fn("Observability.inspectTrace")(function* (
 		})
 
 	// The hinted range grown to the trace's index bounds (a day either side is checked), when the
-	// trace runs past it. None when it fits or the check failed: it never fails the read.
+	// trace runs past it. None when it fits or the check failed: it never fails the read. Spans
+	// farther than that day from the hint are not seen: a read with no hint locates the whole trace.
 	const widerRange = (range: QueryRange) => {
 		const startMs = parseWarehouseDateTime(range.start_time)
 		const endMs = parseWarehouseDateTime(range.end_time)
@@ -247,6 +248,8 @@ export const inspectTrace = Effect.fn("Observability.inspectTrace")(function* (
 			return yield* locateThenRead(true, { ...first, scanned: { ...probed, widened: true } })
 		// An unchecked window may hold only part of the trace: the result says so.
 		if (Option.isNone(wider.range)) return wider.checked ? first : { ...first, boundsUnchecked: true }
+		// Past the cap already: a wider read could only be past it too, so only the count is needed.
+		if (overCap(first)) return { ...first, cappedIn: wider.range.value }
 		// The hinted spans are already in hand: a failed wide read must not lose them.
 		const wide = yield* read(wider.range.value, true).pipe(
 			Effect.tapError((error) => Effect.logWarning("widened trace read failed", error)),
