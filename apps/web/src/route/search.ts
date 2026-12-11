@@ -769,6 +769,8 @@ export const LogsSearch = Schema.Struct({
 	excludedSeverities: OptionalStringArrayParam,
 	excludedDeploymentEnvs: OptionalStringArrayParam,
 	excludedNamespaces: OptionalStringArrayParam,
+	/** A severity floor: only logs whose severity number is this or above. */
+	minSeverity: NumberParam,
 	attrs: OptionalStringArrayParam,
 	/** The advanced filter's clause; the facet params it sets are synced into their own params. */
 	whereClause: StringParam,

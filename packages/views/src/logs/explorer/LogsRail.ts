@@ -9,13 +9,14 @@ import { Command, UiSchema } from "effect/ui"
 import { Html } from "effect/ui/html"
 import { getServiceColor } from "@maple/ui/lib/colors"
 import { cn } from "@maple/ui/lib/utils"
-import { SEVERITY_COLORS } from "@maple/ui/lib/severity"
-import { Array as Arr, Effect, Schema } from "effect"
+import { getSeverityColor, SEVERITY_COLORS } from "@maple/ui/lib/severity"
+import { Array as Arr, Effect, Option, Schema } from "effect"
 import { AsyncResult } from "effect/reactivity"
 import { isSameFailure, LoadFailure } from "../../data/load-failure"
 import { SEARCH_DEBOUNCE } from "../../data/timing.helpers"
 import { Badge, Kbd } from "../../kit/Display"
 import { ErrorState } from "../../kit/ErrorState"
+import { ChoiceFilterSection } from "../../kit/filters/ChoiceFilterSection"
 import { FilterSection, type FilterOption } from "../../kit/filters/FilterSection"
 import {
 	FilterSectionsMessage,
@@ -54,6 +55,7 @@ import {
 	withoutMatchMode,
 } from "./query"
 import { parseLogSearch } from "./search-query"
+import { SEVERITY_FLOOR_OPTIONS, validSeverityFloor } from "./severity-floor"
 import { SEARCH_HELP_NOTE_CLASS } from "../classes"
 
 export const LogsRailProps = Schema.Struct({
@@ -80,6 +82,8 @@ export const LogsRailMessage = UiSchema.TaggedEnum({
 	ToggledFacetOption: { facet: Facet, name: Schema.String },
 	ClickedOnlyFacetOption: { facet: Facet, name: Schema.String },
 	ClickedExcludeFacetOption: { facet: Facet, name: Schema.String },
+	/** A minimum severity chip: the floor it names, or none when it was the one pressed. */
+	ClickedSeverityFloor: { floor: Schema.Number },
 	ClickedClearAllFilters: {},
 	ClickedClearNamespacePin: {},
 	ClickedRetryFacets: {},
@@ -275,6 +279,28 @@ const FacetSection = (
 		...extra,
 	})
 
+const FLOOR_HELP =
+	"Only logs at this level or above, compared on the severity number. A log that carries only a severity text has no number and is left out."
+
+const FLOOR_CHOICES = Arr.map(SEVERITY_FLOOR_OPTIONS, (option) => ({
+	value: String(option.floor),
+	label: `${option.level}+`,
+	ariaLabel: `${option.level} and above`,
+	color: getSeverityColor(option.level),
+}))
+
+/** The severity floor: one level and everything above it, where the facet below picks exact values. */
+const SeverityFloorSection = (h: H, model: LogsRailModel, query: LogsQuery) =>
+	ChoiceFilterSection(h, {
+		title: "Minimum severity",
+		description: FLOOR_HELP,
+		options: FLOOR_CHOICES,
+		selected: Option.getOrUndefined(Option.map(validSeverityFloor(query.minSeverity), String)),
+		sections: model.sections,
+		toSectionsMessage: (message) => LogsRailMessage.ChangedSection({ message }),
+		onPick: (value) => LogsRailMessage.ClickedSeverityFloor({ floor: Number(value) }),
+	})
+
 /**
  * The facets failed: the search stays, so the page keeps its shape and a query can still be typed.
  * The main panel explains a shared failure, so the rail only notes it.
@@ -321,6 +347,7 @@ const LoadedRail = (
 		FilterSidebarHeader(h, isFiltered ? { onClear: LogsRailMessage.ClickedClearAllFilters() } : {}),
 		...FilterSidebarBody(h, "logs-filters", [
 			LogSearchInput(h, searchTextOf(model, query), model.isSearchHelpOpen),
+			SeverityFloorSection(h, model, query),
 			FacetSection(h, model, query, "Severity", "severities", facets.severities, {
 				colorOf: (name) => SEVERITY_COLORS[name],
 			}),
@@ -404,6 +431,14 @@ export const LogsRail = Html.component({
 			$.emit(changed(editedFacet($.props.query, facet, () => onlyValue(name), true))),
 		ClickedExcludeFacetOption: ($, { facet, name }) =>
 			$.emit(changed(editedFacet($.props.query, facet, (lists) => excludedValue(lists, name), false))),
+		// The pressed floor clicked again lifts it.
+		ClickedSeverityFloor: ($, { floor }) =>
+			$.emit(
+				changed({
+					...$.props.query,
+					minSeverity: $.props.query.minSeverity === floor ? undefined : floor,
+				}),
+			),
 		ClickedClearAllFilters: ($) =>
 			$.evolve({ draft: "", draftFor: "" }).emit(changed(withoutFilters($.props.query))),
 		ClickedClearNamespacePin: ($) => $.emit(LogsRailEvents.RequestedClearNamespacePin()),

@@ -233,6 +233,11 @@ const SharedFiltersSchema = Schema.Struct({
 	excludedNamespaces: Schema.optional(Schema.Array(ServiceNamespace)),
 	// Logs-source only: the /logs volume chart scoped to one trace, and its substring env/namespace.
 	traceId: Schema.optional(TraceId),
+	// Logs-source only: the /logs volume chart counts the stream's own search and severity floor.
+	search: Schema.optional(Schema.String),
+	minSeverity: Schema.optional(
+		Schema.Int.check(Schema.isGreaterThanOrEqualTo(0), Schema.isLessThanOrEqualTo(255)),
+	),
 	deploymentEnvMatchMode: Schema.optional(Schema.Literal("contains")),
 	namespaceMatchMode: Schema.optional(Schema.Literal("contains")),
 	metricName: Schema.optional(MetricName),
@@ -368,6 +373,8 @@ function buildTimeseriesQuerySpec(data: CustomChartTimeSeriesDecoded): QuerySpec
 				namespaces: data.filters?.namespaces,
 				namespaceMatchMode: data.filters?.namespaceMatchMode,
 				traceId: data.filters?.traceId,
+				search: data.filters?.search,
+				minSeverity: data.filters?.minSeverity,
 				attributeFilters: data.filters?.attributeFilters,
 				resourceAttributeFilters: data.filters?.resourceAttributeFilters,
 			},

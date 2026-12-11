@@ -1,9 +1,10 @@
-import { Match, Array as Arr, String as Str } from "effect"
+import { Match, Array as Arr, Option, String as Str } from "effect"
 import {
 	type AttributeFilterEntry,
 	type AttributeMaps,
 	parseFilterClauses,
 } from "@maple/views/lib/where-clause-filters"
+import { severityFloorOf } from "./severity-floor"
 
 // The `/logs` advanced filter: a where clause mapped onto the logs URL params (the traces
 // counterpart is page/traces/advanced-filter-sync.ts).
@@ -20,6 +21,7 @@ export interface LogsClauseFields {
 	excludedSeverities?: ReadonlyArray<string> | undefined
 	excludedDeploymentEnvs?: ReadonlyArray<string> | undefined
 	excludedNamespaces?: ReadonlyArray<string> | undefined
+	minSeverity?: number | undefined
 	search?: string | undefined
 	attributeFilters?: ReadonlyArray<AttributeFilterEntry> | undefined
 	resourceAttributeFilters?: ReadonlyArray<AttributeFilterEntry> | undefined
@@ -32,6 +34,8 @@ interface ParsedLogsClause extends AttributeMaps {
 	severity?: string | undefined
 	deploymentEnv?: string | undefined
 	namespace?: string | undefined
+	/** `severity >= "WARN"`: the severity number the clause floors at. */
+	minSeverity?: number | undefined
 	body?: string | undefined
 	deploymentEnvMatchMode?: "contains" | undefined
 	namespaceMatchMode?: "contains" | undefined
@@ -53,6 +57,7 @@ const emptyClause = (): ParsedLogsClause => ({
 // `ListLogsRequest` has a substring mode for these two only.
 const CONTAINS_FIELD_KEYS = new Set(["deployment.environment", "service.namespace"])
 const EQUALITY_FIELD_KEYS = new Set(["service.name", "severity"])
+const SEVERITY_LEVELS = "TRACE, DEBUG, INFO, WARN, ERROR, FATAL"
 
 export function parseLogsWhereClause(whereClause: string | undefined): {
 	filters: ParsedLogsClause
@@ -62,9 +67,24 @@ export function parseLogsWhereClause(whereClause: string | undefined): {
 	const { filters, warnings } = parseFilterClauses(
 		whereClause,
 		emptyClause,
-		(parsed, { clause, key, pushAttribute, unsupported }) => {
+		(parsed, { clause, key, warnings, pushAttribute, unsupported }) => {
 			const isNegated = clause.operator === "!="
 			const isEquality = clause.operator === "=" || isNegated
+			// `severity >= "WARN"` (or `>`) is a floor on the severity number, not a text match.
+			if (key === "severity" && (clause.operator === ">=" || clause.operator === ">"))
+				return Option.match(severityFloorOf(clause.value, clause.operator === ">"), {
+					onNone: () => {
+						warnings.push(
+							`severity ${clause.operator} takes a level (${SEVERITY_LEVELS}) or a severity number; ignoring ${clause.value}`,
+						)
+						return parsed
+					},
+					onSome: (minSeverity) => ({ ...parsed, minSeverity }),
+				})
+			if (key === "severity" && !isEquality) {
+				unsupported("=, !=, >= and >")
+				return parsed
+			}
 			if (EQUALITY_FIELD_KEYS.has(key) && !isEquality) {
 				unsupported("= and !=")
 				return parsed
@@ -133,6 +153,7 @@ function clauseFields(filters: ParsedLogsClause): LogsClauseFields {
 		fields.namespaces = [filters.namespace]
 		fields.namespaceMatchMode = filters.namespaceMatchMode
 	}
+	if (filters.minSeverity !== undefined) fields.minSeverity = filters.minSeverity
 	if (filters.body !== undefined) fields.search = filters.body
 	const lists = {
 		excludedServices: nonEmpty(filters.excludedServices),
@@ -173,6 +194,7 @@ export const CLEARED_CLAUSE_FIELDS = {
 	excludedSeverities: undefined,
 	excludedDeploymentEnvs: undefined,
 	excludedNamespaces: undefined,
+	minSeverity: undefined,
 	search: undefined,
 	attributeFilters: undefined,
 	resourceAttributeFilters: undefined,
