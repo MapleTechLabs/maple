@@ -998,11 +998,11 @@ export const webAnalyticsEventsRaw = defineQuery(webAnalyticsEventsDef(false))
 const webAnalyticsBreakdownsDef = (useProductEvents: boolean) => ({
 	id: "webAnalyticsBreakdowns" as const,
 	profile: "aggregation" as const,
-	// Bound memory across the UNION fan-out.
+	// Bound memory across the per-facet fan-out.
 	settings: { maxThreads: 4 },
 	cache: timeRangeCache,
 	compile: (payload: WebAnalyticsBreakdownsRequest, orgId: OrgId) =>
-		CH.compileUnion(
+		CH.compile(
 			CH.webAnalyticsBreakdownsQuery({
 				...webAnalyticsFilters(payload, useProductEvents),
 				limitPerDimension: payload.limitPerDimension,
