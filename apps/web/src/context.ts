@@ -9,6 +9,7 @@ import { OrgId } from "@maple/domain"
 import { InfraSurfaceLiteral } from "@maple/domain/http"
 import { Schema } from "effect"
 import { INTEGRATION_IDS } from "./data/infra-surfaces"
+import { PROFILES_ACCESS, type ProfilesAccess } from "./kit/billing/plan-gating"
 import { isClerkAuthEnabled } from "./platform/auth-mode"
 import type { PageContext } from "./page-context"
 import { NavAudience, NavSurface } from "./root/shell/nav"
@@ -37,6 +38,8 @@ export const NativePageContext = Schema.Struct({
 	/** The org is in the `alertFlows` rollout: rule pages show the flow that routes a rule. */
 	hasAlertFlows: Schema.Boolean,
 	aiCardGate: Schema.NullOr(Schema.Literals(["trial", "no_plan"])),
+	/** Whether ingest takes the org's profiles: the Profiles tab's empty state says which case applies. */
+	profilesAccess: Schema.Literals(PROFILES_ACCESS),
 	/** Permissions come from the session (Clerk); self-hosted mode has none and holds every permission. */
 	requiresSession: Schema.Boolean,
 })
@@ -95,6 +98,7 @@ export const toNativeContext = (context: PageContext): NativePageContext => ({
 	hasSecurityAudit: context.hasSecurityAudit ?? false,
 	hasAlertFlows: context.hasAlertFlows ?? false,
 	aiCardGate: context.aiCardGate ?? null,
+	profilesAccess: context.profilesAccess ?? "unknown",
 	requiresSession: isClerkAuthEnabled,
 })
 
@@ -109,6 +113,7 @@ export const fixtureNativeContext = (fields: {
 	readonly hasSecurityPosture?: boolean
 	readonly hasSecurityAudit?: boolean
 	readonly hasAlertFlows?: boolean
+	readonly profilesAccess?: ProfilesAccess
 }): NativePageContext => ({
 	orgId: OrgId.make(fields.orgId),
 	pinnedNamespace: null,
@@ -120,5 +125,6 @@ export const fixtureNativeContext = (fields: {
 	hasSecurityAudit: fields.hasSecurityAudit ?? false,
 	hasAlertFlows: fields.hasAlertFlows ?? false,
 	aiCardGate: null,
+	profilesAccess: fields.profilesAccess ?? "unknown",
 	requiresSession: fields.requiresSession ?? false,
 })
