@@ -256,9 +256,12 @@ const warehouseTimeMs = (value: string): number | undefined => {
 	return Number.isNaN(ms) ? undefined : ms
 }
 
-/** `6h`, `-6h`, `30m`, `7 days`, `last 24 hours`: a lookback ending at end_time, else now. */
+/**
+ * `6h`, `-6h`, `30m`, `7 days`, `last 24 hours`: a lookback ending at end_time, else now. No two
+ * whitespace runs touch, so a long run of spaces is read once and cannot stall the match.
+ */
 const RELATIVE_DURATION = new RegExp(
-	`^(?:last\\s+|past\\s+)?-?\\s*(\\d{1,6})\\s*(${RELATIVE_UNIT_PATTERN})(?:\\s+ago)?$`,
+	`^(?:(?:last|past)\\s+)?(?:-\\s*)?(\\d{1,6})\\s*(${RELATIVE_UNIT_PATTERN})(?:\\s+ago)?$`,
 	"i",
 )
 

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest"
-import { Exit, Schema, Array as Arr, Record as Rec } from "effect"
+import { Exit, Schema, Array as Arr, Record as Rec, String as Str } from "effect"
 import { toInputSchema } from "../tools/registry"
 import { argumentWarnings, formatDecodeFailure, normalizeArguments, suggestParameter } from "./decode-issues"
 import * as P from "./params"
@@ -191,6 +191,22 @@ describe("argument normalization", () => {
 			const normalized = normalizeArguments({ [key]: "5m" }, known, {}, new Map(), nowMs)
 			expect(normalized.args).toEqual({})
 			expect(Arr.map(normalized.unknown, (entry) => entry.key)).toEqual([key])
+		}
+	})
+
+	it("rejects a lookback padded with a long run of spaces without stalling", () => {
+		const nowMs = Date.parse("2026-08-20T17:04:05Z")
+		const padded = `last${Str.repeat(80_000)(" ")}x`
+		const startedMs = performance.now()
+		const normalized = normalizeArguments({ time_range: padded }, ["start_time"], {}, new Map(), nowMs)
+		// Quadratic backtracking took seconds here; one pass takes well under a millisecond.
+		expect(performance.now() - startedMs).toBeLessThan(500)
+		expect(normalized.args).toEqual({})
+		// The spellings with a dash and spaces still read.
+		for (const value of ["last - 6 hours", "- 6h", "past  6h", "6 hours ago"]) {
+			expect(
+				normalizeArguments({ time_range: value }, ["start_time"], {}, new Map(), nowMs).args,
+			).toEqual({ start_time: "2026-08-20 11:04:05" })
 		}
 	})
 
