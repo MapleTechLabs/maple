@@ -442,8 +442,9 @@ export const toolDocOf = <O>(
 	output: O,
 ): ToolDoc => {
 	const doc = spec.render(output)
-	// An empty result's hints can name values read from the warehouse ("did you mean"), so they count too.
-	const carries = doc.empty === undefined || (doc.empty.hints?.length ?? 0) > 0
+	// An empty result's hints and the tool's own warnings can quote stored values ("did you mean"), so they count too.
+	const carries =
+		doc.empty === undefined || (doc.empty.hints?.length ?? 0) > 0 || (doc.warnings?.length ?? 0) > 0
 	return spec.untrustedOutput === true && carries ? { ...doc, untrusted: true } : doc
 }
 
