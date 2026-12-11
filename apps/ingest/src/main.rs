@@ -5088,6 +5088,7 @@ async fn handle_signal_inner(
         decoded_bytes,
         memory: mut decode_memory,
         prometheus,
+        undecodable,
     } = decode_otlp_body(
         state,
         body,
@@ -5227,8 +5228,16 @@ async fn handle_signal_inner(
     let response = match processed {
         Processed::Stored { unstored } => {
             let rejected = Rejected {
-                undecodable: 0,
+                undecodable,
                 unstored,
+            };
+            accepted_response(ingress, headers, rejected)
+        }
+        // The collector was not sent the items left out here, so its reply cannot say so.
+        Processed::Relayed(response) if undecodable > 0 && response.status().is_success() => {
+            let rejected = Rejected {
+                undecodable,
+                unstored: 0,
             };
             accepted_response(ingress, headers, rejected)
         }
@@ -7066,6 +7075,8 @@ struct DecodedBody {
     memory: DecodeReservation,
     /// What a Prometheus remote write body held, for that ingress only.
     prometheus: Option<prometheus_remote_write::Stats>,
+    /// Items an OTLP/JSON body carried that did not decode and were left out.
+    undecodable: usize,
 }
 
 /// How a request body is compressed.
@@ -7197,8 +7208,14 @@ async fn decode_otlp_body(
             return Err(refuse(&parse_span, decode_busy(), "decode_busy"));
         }
         let mut prometheus = None;
+        let mut undecodable = Undecodable::default();
         let decoded = match ingress {
-            Ingress::Otlp(_) => decode_otlp_payload(signal, payload_format, &payload),
+            Ingress::Otlp(_) => {
+                decode_otlp_payload(signal, payload_format, &payload).map(|(decoded, lost)| {
+                    undecodable = lost;
+                    decoded
+                })
+            }
             Ingress::VercelLogDrain => decode_vercel_logs(&payload),
             Ingress::VercelAiGatewayDrain => decode_vercel_ai_gateway(&payload),
             Ingress::VercelEventDrain(drain) => decode_vercel_event_drain(drain, &payload),
@@ -7218,7 +7235,8 @@ async fn decode_otlp_body(
             (DecodedPayload::Metrics(request), Ingress::PrometheusRemoteWrite) => {
                 request.encoded_len()
             }
-            _ => payload.len(),
+            // Items left out as undecodable are not metered.
+            _ => payload.len().saturating_sub(undecodable.bytes),
         };
         // Everything after decoding is sized for a body of at most `max_decoded` bytes,
         // so a write may not fan out into more OTLP than an OTLP request may carry.
@@ -7233,6 +7251,7 @@ async fn decode_otlp_body(
             decoded_bytes,
             memory: reservation,
             prometheus,
+            undecodable: undecodable.items,
         })
     })
     .await
@@ -7285,37 +7304,55 @@ fn decode_otlp_payload(
     signal: Signal,
     payload_format: PayloadFormat,
     payload: &[u8],
-) -> Result<DecodedPayload, ApiError> {
+) -> Result<(DecodedPayload, Undecodable), ApiError> {
+    use opentelemetry_proto::tonic::logs::v1::LogRecord;
+    use opentelemetry_proto::tonic::metrics::v1::Metric;
+    use opentelemetry_proto::tonic::trace::v1::Span as OtlpSpan;
+
+    // Protobuf decodes whole or not at all.
+    let whole = |decoded| Ok((decoded, Undecodable::default()));
     match (signal, payload_format) {
         (Signal::Traces, PayloadFormat::Protobuf) => {
             let request = ExportTraceServiceRequest::decode(payload)
                 .map_err(|e| invalid_payload("traces", "protobuf", e))?;
-            Ok(DecodedPayload::Traces(request))
+            whole(DecodedPayload::Traces(request))
         }
         (Signal::Logs, PayloadFormat::Protobuf) => {
             let request = ExportLogsServiceRequest::decode(payload)
                 .map_err(|e| invalid_payload("logs", "protobuf", e))?;
-            Ok(DecodedPayload::Logs(request))
+            whole(DecodedPayload::Logs(request))
         }
         (Signal::Metrics, PayloadFormat::Protobuf) => {
             let request = ExportMetricsServiceRequest::decode(payload)
                 .map_err(|e| invalid_payload("metrics", "protobuf", e))?;
-            Ok(DecodedPayload::Metrics(request))
+            whole(DecodedPayload::Metrics(request))
         }
         (Signal::Traces, PayloadFormat::Json) => {
-            let request: ExportTraceServiceRequest =
-                decode_otlp_json(payload, "traces", "resourceSpans")?;
-            Ok(DecodedPayload::Traces(request))
+            let (request, lost) = decode_otlp_json::<_, OtlpSpan>(
+                payload,
+                "traces",
+                &otlp_json::SPANS,
+                count_trace_items,
+            )?;
+            Ok((DecodedPayload::Traces(request), lost))
         }
         (Signal::Logs, PayloadFormat::Json) => {
-            let request: ExportLogsServiceRequest =
-                decode_otlp_json(payload, "logs", "resourceLogs")?;
-            Ok(DecodedPayload::Logs(request))
+            let (request, lost) = decode_otlp_json::<_, LogRecord>(
+                payload,
+                "logs",
+                &otlp_json::LOG_RECORDS,
+                count_log_items,
+            )?;
+            Ok((DecodedPayload::Logs(request), lost))
         }
         (Signal::Metrics, PayloadFormat::Json) => {
-            let request: ExportMetricsServiceRequest =
-                decode_otlp_json(payload, "metrics", "resourceMetrics")?;
-            Ok(DecodedPayload::Metrics(request))
+            let (request, lost) = decode_otlp_json::<_, Metric>(
+                payload,
+                "metrics",
+                &otlp_json::METRICS,
+                count_metric_points,
+            )?;
+            Ok((DecodedPayload::Metrics(request), lost))
         }
     }
 }
@@ -7651,11 +7688,20 @@ fn enrich_decoded_payload(
 /// for metrics, silently discards the data points instead of failing. So the
 /// payload goes through `serde_json::Value` first and is normalized onto the
 /// encoding the derives handle. See `otlp_json` for the full list.
-fn decode_otlp_json<T: serde::de::DeserializeOwned>(
+///
+/// One item that does not decode is left out and counted, and the rest is taken.
+/// `Item` is the type at `path`, and `count` what the decoded request holds of it.
+fn decode_otlp_json<T, Item>(
     payload: &[u8],
     signal: &str,
-    root_field: &str,
-) -> Result<T, ApiError> {
+    path: &otlp_json::ItemPath,
+    count: fn(&T) -> usize,
+) -> Result<(T, Undecodable), ApiError>
+where
+    T: serde::de::DeserializeOwned,
+    Item: serde::de::DeserializeOwned,
+{
+    let root_field = path.root;
     let mut json: serde_json::Value =
         serde_json::from_slice(payload).map_err(|e| invalid_payload(signal, "JSON", e))?;
     if let Some(found) = otlp_json::snake_case_root(&json, root_field) {
@@ -7665,7 +7711,47 @@ fn decode_otlp_json<T: serde::de::DeserializeOwned>(
         )));
     }
     otlp_json::normalize(&mut json, root_field);
-    serde_json::from_value(json).map_err(|e| invalid_payload(signal, "JSON", e))
+    let sent = path.count(&json);
+    let (request, sent, dropped) = match serde_json::from_value::<T>(json) {
+        Ok(request) => (request, sent, otlp_json::Dropped::default()),
+        Err(error) => {
+            let refused = || invalid_payload(signal, "JSON", &error);
+            // The tree went into the failed decode: read it again and leave out the
+            // items that do not decode on their own.
+            let mut json: serde_json::Value =
+                serde_json::from_slice(payload).map_err(|_| refused())?;
+            otlp_json::normalize(&mut json, root_field);
+            let dropped =
+                path.drop_undecodable(&mut json, |item| Item::deserialize(item).is_ok());
+            let sent = path.count(&json);
+            if dropped.count == 0 || sent == 0 {
+                return Err(refused());
+            }
+            let request = serde_json::from_value::<T>(json).map_err(|_| refused())?;
+            (request, sent, dropped)
+        }
+    };
+    // A metric whose data does not decode still decodes, as a metric with no data.
+    let decoded = count(&request);
+    if decoded == 0 && sent > 0 {
+        return Err(ApiError::bad_request(format!(
+            "Invalid OTLP {signal} JSON payload: none of its {sent} {} could be decoded",
+            if path.in_points { "data points" } else { "items" },
+        )));
+    }
+    let undecodable = Undecodable {
+        items: dropped.count + sent.saturating_sub(decoded),
+        bytes: dropped.bytes,
+    };
+    Ok((request, undecodable))
+}
+
+/// What an OTLP/JSON body carried that did not decode: the items, counted as a
+/// partial success counts them, and the bytes of those left out of the request.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+struct Undecodable {
+    items: usize,
+    bytes: usize,
 }
 
 /// The parser's own complaint is the only thing that says *which* field a
@@ -9509,7 +9595,7 @@ mod tests {
     }
 
     fn decode_json(signal: Signal, payload: &str) -> Result<DecodedPayload, ApiError> {
-        decode_otlp_payload(signal, PayloadFormat::Json, payload.as_bytes()).map(|mut decoded| {
+        decode_otlp_payload(signal, PayloadFormat::Json, payload.as_bytes()).map(|(mut decoded, _)| {
             enrich_decoded_payload(&mut decoded, &test_key(), &[]);
             decoded
         })
@@ -23151,6 +23237,76 @@ mod tests {
             let (_, _, body) =
                 export(&state, raw_key, protobuf, Signal::Metrics, stored.encode_to_vec()).await;
             assert_eq!(ExportMetricsServiceResponse::decode(body).unwrap().partial_success, None);
+
+            drop(std::fs::remove_dir_all(&queue_dir));
+        }
+
+        /// One item that does not decode costs that item, not the export around it.
+        #[tokio::test]
+        async fn malformed_json_items_are_a_partial_success() {
+            let queue_dir = unique_main_test_dir("partial-malformed");
+            let raw_key = "maple_sk_test_partial_malformed";
+            let (state, _imports) =
+                native_test_state(raw_key, "org_partial_malformed", &queue_dir).await;
+            let state = Arc::new(state);
+            let send = |signal: Signal, body: serde_json::Value| {
+                let state = Arc::clone(&state);
+                async move {
+                    let body = serde_json::to_vec(&body).unwrap();
+                    let (status, _, reply) =
+                        export(&state, raw_key, "application/json", signal, body).await;
+                    let reply: serde_json::Value = serde_json::from_slice(&reply).unwrap();
+                    (status, reply)
+                }
+            };
+            let (good, bad) = (
+                serde_json::json!({"timeUnixNano": "1"}),
+                serde_json::json!({"timeUnixNano": "soon"}),
+            );
+
+            let logs = |records: serde_json::Value| {
+                serde_json::json!({"resourceLogs": [{"scopeLogs": [{"logRecords": records}]}]})
+            };
+            let (status, reply) =
+                send(Signal::Logs, logs(serde_json::json!([good, bad, good]))).await;
+            assert_eq!(status, StatusCode::OK, "{reply}");
+            assert_eq!(reply["partialSuccess"]["rejectedLogRecords"], "1");
+            let message = reply["partialSuccess"]["errorMessage"].as_str().unwrap();
+            assert!(message.contains("could not be decoded"), "{message}");
+
+            let id = serde_json::json!({"traceId": "01".repeat(16), "spanId": "ab".repeat(8)});
+            let mut late = id.clone();
+            late["startTimeUnixNano"] = "soon".into();
+            let spans = serde_json::json!({
+                "resourceSpans": [{"scopeSpans": [{"spans": [id, late]}]}],
+            });
+            let (status, reply) = send(Signal::Traces, spans).await;
+            assert_eq!(status, StatusCode::OK, "{reply}");
+            assert_eq!(reply["partialSuccess"]["rejectedSpans"], "1");
+
+            // A metric whose data does not decode loses every point it carried.
+            let point = serde_json::json!({"timeUnixNano": "1", "asDouble": 1.0});
+            let metrics = |metrics: serde_json::Value| {
+                serde_json::json!({"resourceMetrics": [{"scopeMetrics": [{"metrics": metrics}]}]})
+            };
+            let lost = serde_json::json!({"name": "b", "sum": {"dataPoints": [bad, bad, bad]}});
+            let kept = serde_json::json!({"name": "a", "gauge": {"dataPoints": [point, point]}});
+            let (status, reply) =
+                send(Signal::Metrics, metrics(serde_json::json!([kept, lost]))).await;
+            assert_eq!(status, StatusCode::OK, "{reply}");
+            assert_eq!(reply["partialSuccess"]["rejectedDataPoints"], "3");
+
+            // Nothing left to take, or a fault outside the items: the export is refused.
+            let mut outside = logs(serde_json::json!([good]));
+            outside["resourceLogs"][0]["resource"] = serde_json::json!({"attributes": "none"});
+            for (signal, body) in [
+                (Signal::Logs, logs(serde_json::json!([bad, bad]))),
+                (Signal::Logs, outside),
+                (Signal::Metrics, metrics(serde_json::json!([lost]))),
+            ] {
+                let (status, reply) = send(signal, body.clone()).await;
+                assert_eq!(status, StatusCode::BAD_REQUEST, "{body} -> {reply}");
+            }
 
             drop(std::fs::remove_dir_all(&queue_dir));
         }
