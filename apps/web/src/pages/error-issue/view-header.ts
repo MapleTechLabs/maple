@@ -13,6 +13,7 @@ import { Menu } from "@maple/views/kit/Menu"
 import { type MenuEntry, MenuView } from "@maple/views/kit/MenuView"
 import { HStack } from "@maple/views/kit/Stack"
 import { Typography } from "@maple/views/kit/Typography"
+import { ERROR_SEVERITY_FLOOR } from "@maple/views/logs/explorer/severity-floor"
 import { Array as Arr, Option, Schema } from "effect"
 import { liveInvestigationSummary, resolveSignalState } from "../errors/model/kit/error-signal"
 import { underlineTabClass } from "../../kit/underline-tabs"
@@ -107,6 +108,21 @@ const WindowControls = (h: H, view: IssueView) =>
 const decodeRuleId = Schema.decodeUnknownOption(AlertRuleId)
 export const ruleIdOf = (issue: ErrorIssueDocument) => Option.getOrNull(decodeRuleId(issue.sourceRef?.ruleId))
 
+/** The issue's service on /logs at ERROR and above, over the window the page shows. */
+export const issueLogsHref = (serviceName: string, search: Search): string =>
+	hrefOf(
+		AppRoute.Logs({
+			search: {
+				services: [serviceName],
+				minSeverity: ERROR_SEVERITY_FLOOR,
+				startTime: search.startTime,
+				endTime: search.endTime,
+				timePreset:
+					search.timePreset ?? (search.startTime === undefined ? DEFAULT_PRESET : undefined),
+			},
+		}),
+	)
+
 export const overflowEntries = (issue: ErrorIssueDocument): ReadonlyArray<MenuEntry<IssueMessage>> => [
 	...(issue.kind === "error"
 		? [{ _tag: "Item" as const, value: "prompt", label: "Copy agent prompt", icon: "CopyIcon" as const }]
@@ -122,6 +138,9 @@ export const overflowEntries = (issue: ErrorIssueDocument): ReadonlyArray<MenuEn
 			]
 		: []),
 	{ _tag: "Item", value: "link", label: "Copy link to issue", icon: "LinkIcon" },
+	...(issue.serviceName === ""
+		? []
+		: [{ _tag: "Item" as const, value: "logs", label: "View logs", icon: "FileIcon" as const }]),
 	...(ruleIdOf(issue) === null
 		? []
 		: [{ _tag: "Item" as const, value: "rule", label: "View alert rule", icon: "PulseIcon" as const }]),

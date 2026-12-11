@@ -1,9 +1,8 @@
-﻿import type { SpanId, TraceId } from "@maple/domain"
-import { hrefFor } from "../route"
+﻿import { hrefFor } from "../route"
 
-/** The trace page with the log's span selected. */
-export const traceHash = (traceId: TraceId, spanId: SpanId | undefined): string =>
+/** The trace page with the log's span selected when the log names one. */
+export const traceHash = (traceId: string, spanId: string | undefined): string =>
 	hrefFor(
 		`/traces/${encodeURIComponent(traceId)}`,
-		new URLSearchParams(spanId === undefined ? {} : { spanId }),
+		new URLSearchParams(spanId === undefined || spanId === "" ? {} : { spanId }),
 	)

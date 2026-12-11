@@ -41,6 +41,7 @@ import { issueFixtureProps } from "./fixtures"
 import { detailQueryOf } from "./issue-data"
 import { ErrorIssuePageNoDeps } from "./issue-impl"
 import { IssueMessage } from "./messages"
+import { issueLogsHref } from "./view-header"
 
 type Search = typeof ErrorIssueSearch.Type
 const ORG = "org_story"
@@ -494,6 +495,44 @@ describe("attach and comment", () => {
 				expect(toasted(s)).toMatchObject({ title: "Comment added" })
 				s.resolve(RefreshErrorIssue, Component.noop)
 				expect(s.model.commentDraft).toBe("")
+			}),
+		))
+	it("View logs opens the issue's service on /logs at ERROR and above, over the page's window", () =>
+		run(
+			Effect.gen(function* () {
+				const s = yield* entered({ timePreset: "24h" })
+				s.send(IssueMessage.PickedOverflowItem({ value: "logs" })).expectExact(Navigate)
+				expect(navigated(s)).toEqual({
+					url: hrefOf(
+						AppRoute.Logs({
+							search: { services: ["subscriptions-api"], minSeverity: 17, timePreset: "24h" },
+						}),
+					),
+					isReplace: false,
+				})
+				// With no preset in the URL the link names the page's default, not the logs page's own.
+				expect(issueLogsHref("api", {})).toBe(
+					hrefOf(
+						AppRoute.Logs({ search: { services: ["api"], minSeverity: 17, timePreset: "12h" } }),
+					),
+				)
+				expect(
+					issueLogsHref("api", {
+						startTime: "2026-10-01 00:00:00",
+						endTime: "2026-10-01 06:00:00",
+					}),
+				).toBe(
+					hrefOf(
+						AppRoute.Logs({
+							search: {
+								services: ["api"],
+								minSeverity: 17,
+								startTime: "2026-10-01 00:00:00",
+								endTime: "2026-10-01 06:00:00",
+							},
+						}),
+					),
+				)
 			}),
 		))
 })

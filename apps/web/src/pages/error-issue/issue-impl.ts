@@ -59,7 +59,7 @@ import {
 } from "./issue-writes"
 import { IssueMessage, type IssueModel, type IssueWrite } from "./messages"
 import { IssueLoaded } from "./view"
-import { ruleIdOf } from "./view-header"
+import { issueLogsHref, ruleIdOf } from "./view-header"
 import { stackIdentityOf } from "./view-overview"
 import { IssueNotFound, IssueSkeleton } from "./view-skeleton"
 import { ErrorState } from "@maple/views/kit/ErrorState"
@@ -424,6 +424,8 @@ export const issuePageImpl: Impl = {
 									isPath: true,
 								}),
 							)
+						case "logs":
+							return $.run(navigateTo(issueLogsHref(issue.serviceName, $.props.search)))
 						case "rule": {
 							const ruleId = ruleIdOf(issue)
 							return ruleId === null

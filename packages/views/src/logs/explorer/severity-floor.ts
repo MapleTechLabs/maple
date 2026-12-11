@@ -14,6 +14,9 @@ const SEVERITY_LEVELS = [
 	{ level: "FATAL", floor: 21 },
 ] as const
 
+/** The floor a link from an error uses: ERROR and above. */
+export const ERROR_SEVERITY_FLOOR = 17
+
 /** Spellings that name a level by another word. */
 const LEVEL_ALIASES = { WARNING: "WARN", CRITICAL: "FATAL" } satisfies Record<string, string>
 
