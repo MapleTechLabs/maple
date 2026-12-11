@@ -2814,7 +2814,7 @@ mod tests {
     /// A span of a trace the shared fixtures show a 10% rule keeps.
     fn kept_span() -> Span {
         Span {
-            trace_id: conformance::decode_hex("a3ce929d0e0e47364bf92f3577b34da6"),
+            trace_id: decode_hex("a3ce929d0e0e47364bf92f3577b34da6"),
             ..named_span("kept")
         }
     }

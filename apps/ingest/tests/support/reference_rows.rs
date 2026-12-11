@@ -234,7 +234,7 @@ fn encode_log_row(
     scope_attrs: &Map<String, Value>,
 ) -> Result<Vec<u8>, String> {
     // The first time the timestamp column can hold: the record's, the observer's, the gateway's.
-    let storable = |time: u64| time != 0 && time <= i64::MAX as u64;
+    let storable = |time: u64| time != 0 && i64::try_from(time).is_ok();
     let time = if storable(log.time_unix_nano) {
         log.time_unix_nano
     } else if storable(log.observed_time_unix_nano) {

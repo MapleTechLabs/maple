@@ -3922,7 +3922,7 @@ fn a_summary_is_stored_whole_however_its_rows_fall_into_pieces() {
     let whole = encode_frames("org_1", source, u64::MAX).unwrap();
     let count = |frames: &[(String, Bytes)], datasource: &str| -> usize {
         let of = frames.iter().filter(|(name, _)| name == datasource);
-        of.map(|(_, payload)| payload.iter().filter(|byte| **byte == b'\n').count())
+        of.map(|(_, payload)| std::str::from_utf8(payload).unwrap().lines().count())
             .sum()
     };
     // Two sums a point, and 0 + 1 + 2 + 3 + 4 + 5 quantile gauges.
