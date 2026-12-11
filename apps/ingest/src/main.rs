@@ -40,7 +40,9 @@ use admission::{
 use autumn::{AutumnEntitlements, AutumnTracker, BillingOrgResolver};
 use axum::body::Bytes;
 use axum::extract::{DefaultBodyLimit, MatchedPath, Path, Query, Request, State};
-use axum::http::header::{HeaderName, AUTHORIZATION, CONTENT_ENCODING, CONTENT_TYPE, RETRY_AFTER};
+use axum::http::header::{
+    HeaderName, AUTHORIZATION, CONTENT_ENCODING, CONTENT_LENGTH, CONTENT_TYPE, RETRY_AFTER,
+};
 use axum::http::{HeaderMap, HeaderValue, Method, StatusCode};
 use axum::middleware::Next;
 use axum::response::{IntoResponse, Response};
@@ -80,6 +82,7 @@ use maple_ingest::otlp_json;
 use maple_ingest::profiles;
 use maple_ingest::prometheus_remote_write;
 use maple_ingest::r2::{replay_object_key, ReplayBlobStore};
+use maple_ingest::rpc_status::Status as RpcStatus;
 use maple_ingest::retention::{self, RetentionOverrides, RetentionSignal, RetentionStamps};
 use maple_ingest::row_budget::{self, ForwardBody, RowEstimate};
 use maple_ingest::session_analytics::{
@@ -1544,7 +1547,63 @@ fn build_http_app(state: Arc<AppState>) -> Router {
         http_concurrency,
         concurrency_limit_middleware,
     ))
+    // Outside the timeout and the concurrency cap, whose 503s it rewrites too.
+    .layer(axum::middleware::from_fn(otlp_error_status_middleware))
     .layer(cors_layer())
+}
+
+/// Whether a request to an OTLP export path is answered in protobuf. `None` for
+/// every other path, whose errors keep the gateway's envelope as it is.
+fn otlp_error_is_protobuf(request: &Request) -> Option<bool> {
+    let path = request.uri().path();
+    let path = path.strip_suffix('/').unwrap_or(path);
+    if !matches!(path, "/v1/traces" | "/v1/logs" | "/v1/metrics") && !PROFILES_ROUTES.contains(&path) {
+        return None;
+    }
+    let content_type = request.headers().get(CONTENT_TYPE);
+    let content_type = content_type.and_then(|value| value.to_str().ok()).unwrap_or("");
+    let format = detect_payload_format(&content_type.to_ascii_lowercase());
+    Some(matches!(format, Ok(PayloadFormat::Protobuf)))
+}
+
+/// A gateway error body is small; a relayed collector's is not read here at all.
+const MAX_ERROR_ENVELOPE_BYTES: usize = 64 * 1024;
+
+/// Answers the gateway's own errors on the OTLP export paths with the
+/// `google.rpc.Status` OTLP/HTTP asks for, in the request's encoding. A JSON
+/// request, or one of no known encoding, keeps the gateway's envelope beside it.
+async fn otlp_error_status_middleware(request: Request, next: Next) -> Response {
+    let Some(protobuf) = otlp_error_is_protobuf(&request) else {
+        return next.run(request).await;
+    };
+    let mut response = next.run(request).await;
+    let Some(status) = response.extensions_mut().remove::<RpcStatus>() else {
+        return response;
+    };
+    let (mut parts, body) = response.into_parts();
+    parts.headers.remove(CONTENT_LENGTH);
+    let body = if protobuf {
+        let protobuf = HeaderValue::from_static("application/x-protobuf");
+        parts.headers.insert(CONTENT_TYPE, protobuf);
+        status.encode_to_vec()
+    } else {
+        let envelope = axum::body::to_bytes(body, MAX_ERROR_ENVELOPE_BYTES).await;
+        rpc_status_json(&status, &envelope.unwrap_or_default())
+    };
+    Response::from_parts(parts, axum::body::Body::from(body))
+}
+
+/// `status` as OTLP/JSON, with the fields of the gateway's `envelope` kept beside it.
+fn rpc_status_json(status: &RpcStatus, envelope: &[u8]) -> Vec<u8> {
+    let mut body: serde_json::Map<String, serde_json::Value> =
+        serde_json::from_slice(envelope).unwrap_or_default();
+    body.insert("code".to_owned(), status.code.into());
+    body.insert("message".to_owned(), status.message.clone().into());
+    let details = status.details_json();
+    if !details.is_empty() {
+        body.insert("details".to_owned(), details.into());
+    }
+    serde_json::Value::Object(body).to_string().into_bytes()
 }
 
 /// Every HTTP route the gateway serves, before its layers and state.
@@ -23351,6 +23410,73 @@ mod tests {
             assert_eq!(ExportLogsServiceResponse::decode(body).unwrap().partial_success, None);
 
             drop(std::fs::remove_dir_all(&queue_dir));
+        }
+
+        /// The gateway's own errors on the OTLP paths are a `google.rpc.Status` in the
+        /// request's encoding; the JSON one keeps the gateway's envelope beside it.
+        #[tokio::test]
+        async fn otlp_errors_are_an_rpc_status() {
+            use maple_ingest::rpc_status::{Status as RpcStatus, RETRY_INFO_TYPE_URL};
+
+            let queue_dir = unique_main_test_dir("rpc-status");
+            let raw_key = "maple_sk_test_rpc_status";
+            let (state, _imports) = native_test_state(raw_key, "org_rpc_status", &queue_dir).await;
+            let (protobuf, json) = ("application/x-protobuf", "application/json");
+            let client = Client::new();
+            let post = |base: &str, path: &str, content_type: &'static str, key: &str| {
+                let request = client.post(format!("{base}{path}")).bearer_auth(key);
+                request.header(CONTENT_TYPE, content_type).body("not an export").send()
+            };
+
+            let base = serve_http(state).await;
+            for path in ["/v1/traces", "/v1/logs/", "/v1/profiles"] {
+                let refused = post(&base, path, protobuf, raw_key).await.unwrap();
+                assert_eq!(refused.status(), StatusCode::BAD_REQUEST, "{path}");
+                assert_eq!(refused.headers()[CONTENT_TYPE], protobuf, "{path}");
+                let status = RpcStatus::decode(refused.bytes().await.unwrap()).unwrap();
+                assert_eq!(status.code, 3, "INVALID_ARGUMENT on {path}");
+                assert!(status.message.contains("Invalid"), "{}", status.message);
+            }
+            let unknown = post(&base, "/v1/metrics", protobuf, "maple_sk_nobody").await.unwrap();
+            assert_eq!(unknown.status(), StatusCode::UNAUTHORIZED);
+            let status = RpcStatus::decode(unknown.bytes().await.unwrap()).unwrap();
+            assert_eq!(status.code, 16, "UNAUTHENTICATED");
+
+            let refused = post(&base, "/v1/logs", json, raw_key).await.unwrap();
+            assert_eq!(refused.status(), StatusCode::BAD_REQUEST);
+            assert_eq!(refused.headers()[CONTENT_TYPE], json);
+            let body: serde_json::Value = refused.json().await.unwrap();
+            assert_eq!(body["code"], 3);
+            assert_eq!(body["message"], body["error"]["message"]);
+            assert_eq!(body["error"]["_tag"], "@maple/ingest/BadRequest");
+            assert_eq!(body.get("details"), None);
+
+            // Not OTLP: a remote write keeps the envelope alone, whatever it sends.
+            let write = post(&base, "/v1/prometheus/write", protobuf, "maple_sk_nobody");
+            let write = write.await.unwrap();
+            assert_eq!(write.headers()[CONTENT_TYPE], json);
+            let body: serde_json::Value = write.json().await.unwrap();
+            assert!(body.get("code").is_none() && body["error"]["_tag"].is_string(), "{body}");
+
+            // A retryable refusal says when to retry, as `RetryInfo`.
+            let shed_dir = unique_main_test_dir("rpc-status-shed");
+            let (mut state, _imports) = native_test_state(raw_key, "org_rpc_shed", &shed_dir).await;
+            state.config.max_concurrent_requests = 0;
+            let base = serve_http(state).await;
+            let shed = post(&base, "/v1/traces", protobuf, raw_key).await.unwrap();
+            assert_eq!(shed.status(), StatusCode::SERVICE_UNAVAILABLE);
+            let after: i64 = shed.headers()[RETRY_AFTER].to_str().unwrap().parse().unwrap();
+            let status = RpcStatus::decode(shed.bytes().await.unwrap()).unwrap();
+            assert_eq!((status.code, status.retry_delay_seconds()), (14, Some(after)));
+            let shed = post(&base, "/v1/traces", json, raw_key).await.unwrap();
+            let body: serde_json::Value = shed.json().await.unwrap();
+            assert_eq!(body["code"], 14);
+            assert_eq!(body["details"][0]["@type"], RETRY_INFO_TYPE_URL);
+            assert_eq!(body["details"][0]["retryDelay"], format!("{after}s"));
+            assert_eq!(body["error"]["retry_after_seconds"], after);
+
+            drop(std::fs::remove_dir_all(&queue_dir));
+            drop(std::fs::remove_dir_all(&shed_dir));
         }
 
         /// A browser SDK reads only the response headers CORS exposes.

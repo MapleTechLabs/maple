@@ -11,6 +11,7 @@ use dashmap::DashMap;
 use maple_ingest::decode_budget::{DecodeMemory, DecodeReservation};
 use maple_ingest::metrics;
 use maple_ingest::otel::entitlement_internal_span;
+use maple_ingest::rpc_status::Status as RpcStatus;
 use maple_ingest::usage_metrics::billable_gb;
 use serde::Serialize;
 use tracing::{debug, warn, Instrument, Span};
@@ -642,6 +643,29 @@ impl ApiError {
         }
     }
 
+    /// This error as the `google.rpc.Status` an OTLP/HTTP client reads, with the
+    /// delay of a retryable refusal as `RetryInfo`.
+    pub(crate) fn rpc_status(&self) -> RpcStatus {
+        // google.rpc.Code, as the gRPC services answer the same refusals.
+        let code = match self.status {
+            StatusCode::BAD_REQUEST | StatusCode::PAYLOAD_TOO_LARGE => 3,
+            StatusCode::UNAUTHORIZED => 16,
+            StatusCode::FORBIDDEN => 7,
+            StatusCode::NOT_FOUND => 5,
+            StatusCode::REQUEST_TIMEOUT => 4,
+            StatusCode::PAYMENT_REQUIRED | StatusCode::TOO_MANY_REQUESTS => 8,
+            StatusCode::METHOD_NOT_ALLOWED | StatusCode::UNSUPPORTED_MEDIA_TYPE => 12,
+            StatusCode::SERVICE_UNAVAILABLE | StatusCode::GATEWAY_TIMEOUT => 14,
+            status if status.is_server_error() => 13,
+            _ => 2,
+        };
+        let status = RpcStatus::new(code, self.message.clone());
+        match self.kind.retry_after_seconds {
+            Some(seconds) => status.with_retry_delay(seconds),
+            None => status,
+        }
+    }
+
     /// v2 error `type`, the closed status-family vocabulary from
     /// `docs/api-v2.md#errors`.
     pub(crate) fn error_type(&self) -> &'static str {
@@ -661,6 +685,7 @@ impl ApiError {
 impl IntoResponse for ApiError {
     fn into_response(self) -> Response {
         let retry_after = self.kind.retry_after_seconds;
+        let rpc_status = self.rpc_status();
         let body = ErrorBody {
             error: PublicError {
                 tag: self.kind.tag,
@@ -674,6 +699,8 @@ impl IntoResponse for ApiError {
             },
         };
         let mut response = (self.status, axum::Json(body)).into_response();
+        // Read by the OTLP paths, which answer with it in place of this envelope.
+        response.extensions_mut().insert(rpc_status);
         if let Some(seconds) = retry_after {
             if let Ok(value) = HeaderValue::from_str(&seconds.to_string()) {
                 response.headers_mut().insert(RETRY_AFTER, value);
