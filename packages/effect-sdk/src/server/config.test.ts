@@ -122,7 +122,9 @@ describe("resolveOtlpHeaders", () => {
 	const OTEL_EXPORTER_OTLP_HEADERS = "x-vendor-key=abc"
 
 	it("applies the headers when OTEL_EXPORTER_OTLP_ENDPOINT is the endpoint in use", () => {
-		expect(headers({ OTEL_EXPORTER_OTLP_HEADERS, OTEL_EXPORTER_OTLP_ENDPOINT: "http://agent:4318" })).toEqual({
+		expect(
+			headers({ OTEL_EXPORTER_OTLP_HEADERS, OTEL_EXPORTER_OTLP_ENDPOINT: "http://agent:4318" }),
+		).toEqual({
 			"x-vendor-key": "abc",
 		})
 	})

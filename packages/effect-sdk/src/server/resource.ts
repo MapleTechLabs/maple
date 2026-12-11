@@ -215,9 +215,7 @@ export const resolveResourceFromEnv = (
 			? Redacted.make(rawIngestKey)
 			: undefined
 
-	const headers = config.endpoint
-		? {}
-		: EnvConfig.resolveOtlpHeaders((key) => stringOrUndefined(env[key]))
+	const headers = config.endpoint ? {} : EnvConfig.resolveOtlpHeaders((key) => stringOrUndefined(env[key]))
 
 	const envCommitSha =
 		stringOrUndefined(env.COMMIT_SHA) ??

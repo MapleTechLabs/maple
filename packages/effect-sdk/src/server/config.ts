@@ -240,10 +240,13 @@ export const resolveOtlpHeaders = (
 	const usesOtlpEndpoint =
 		Option.isNone(nonEmpty(get("MAPLE_ENDPOINT"))) &&
 		Option.isSome(nonEmpty(get("OTEL_EXPORTER_OTLP_ENDPOINT")))
-	return Option.match(Option.filter(nonEmpty(get("OTEL_EXPORTER_OTLP_HEADERS")), () => usesOtlpEndpoint), {
-		onSome: (raw) => parseOtlpHeaders(raw, warn),
-		onNone: () => ({}),
-	})
+	return Option.match(
+		Option.filter(nonEmpty(get("OTEL_EXPORTER_OTLP_HEADERS")), () => usesOtlpEndpoint),
+		{
+			onSome: (raw) => parseOtlpHeaders(raw, warn),
+			onNone: () => ({}),
+		},
+	)
 }
 
 /** Resolve the export headers via the ConfigProvider. Redacted: they usually carry a credential. */
