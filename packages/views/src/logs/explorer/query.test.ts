@@ -8,6 +8,7 @@ import {
 	logFilterChips,
 	volumeFiltersOf,
 	withoutChips,
+	withSeverityFloor,
 } from "@maple/views/logs/explorer/query"
 
 describe("volumeFiltersOf", () => {
@@ -59,5 +60,13 @@ describe("the severity floor", () => {
 	it("removing the chip a clause set takes the clause with it", () => {
 		const query = { minSeverity: 13, whereClause: 'severity >= "WARN"' }
 		expect(withoutChips(query, logFilterChips(query)).whereClause).toBeUndefined()
+	})
+
+	it("picked in the rail, a floor the clause set takes the clause with it; another clause stays", () => {
+		const owned = { minSeverity: 13, whereClause: 'severity >= "WARN"' }
+		expect(withSeverityFloor(owned, 13)).toEqual({ minSeverity: undefined, whereClause: undefined })
+		expect(withSeverityFloor(owned, 17)).toEqual({ minSeverity: 17, whereClause: undefined })
+		const other = { services: ["api"], whereClause: 'service.name = "api"' }
+		expect(withSeverityFloor(other, 13)).toEqual({ ...other, minSeverity: 13 })
 	})
 })

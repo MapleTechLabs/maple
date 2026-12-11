@@ -53,6 +53,7 @@ import {
 	paramsOf,
 	withoutFilters,
 	withoutMatchMode,
+	withSeverityFloor,
 } from "./query"
 import { parseLogSearch } from "./search-query"
 import { SEVERITY_FLOOR_OPTIONS, validSeverityFloor } from "./severity-floor"
@@ -431,14 +432,7 @@ export const LogsRail = Html.component({
 			$.emit(changed(editedFacet($.props.query, facet, () => onlyValue(name), true))),
 		ClickedExcludeFacetOption: ($, { facet, name }) =>
 			$.emit(changed(editedFacet($.props.query, facet, (lists) => excludedValue(lists, name), false))),
-		// The pressed floor clicked again lifts it.
-		ClickedSeverityFloor: ($, { floor }) =>
-			$.emit(
-				changed({
-					...$.props.query,
-					minSeverity: $.props.query.minSeverity === floor ? undefined : floor,
-				}),
-			),
+		ClickedSeverityFloor: ($, { floor }) => $.emit(changed(withSeverityFloor($.props.query, floor))),
 		ClickedClearAllFilters: ($) =>
 			$.evolve({ draft: "", draftFor: "" }).emit(changed(withoutFilters($.props.query))),
 		ClickedClearNamespacePin: ($) => $.emit(LogsRailEvents.RequestedClearNamespacePin()),

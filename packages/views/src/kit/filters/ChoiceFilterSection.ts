@@ -1,7 +1,7 @@
 // Effect UI is a public preview: every API is experimental by design here.
 // @effect-diagnostics experimentalApiUsage:off
 import type { Html } from "effect/ui/html"
-import { Array as Arr } from "effect"
+import { Array as Arr, String as Str } from "effect"
 import { Badge } from "../Display"
 import { FilterChip } from "../FilterChip"
 import { HStack } from "../Stack"
@@ -43,7 +43,8 @@ const Dot = <M>(h: Html.H<M>, color: string) =>
 /** A collapsible row of pick-one chips; collapsed, the trigger carries the pick as a badge. */
 export const ChoiceFilterSection = <M>(h: Html.H<M>, config: ChoiceFilterSectionConfig<M>) => {
 	const { isOpen } = sectionOf(config.sections, config.title, true)
-	const panelId = `filter-section-${config.title}-panel`
+	// `aria-controls` reads a space as a separator between ids, so a title of two words gets a dash.
+	const panelId = `filter-section-${Str.replace(/\s+/g, "-")(config.title)}-panel`
 	const picked = Arr.findFirst(config.options, (option) => option.value === config.selected)
 	return SectionRoot(h, isOpen).children(
 		SectionTrigger(h, isOpen, panelId)

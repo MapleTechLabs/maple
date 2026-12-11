@@ -322,6 +322,17 @@ export const withoutChips = (query: LogsQuery, chips: ReadonlyArray<LogFilterChi
 	}
 }
 
+/**
+ * The rail's floor pick: the pressed floor picked again lifts it. A floor the advanced filter set
+ * takes the clause with it, as a removed chip does, so the panel never describes another list.
+ */
+export const withSeverityFloor = (query: LogsQuery, floor: number): LogsQuery => {
+	const next = { ...query, minSeverity: query.minSeverity === floor ? undefined : floor }
+	return clauseParams(query.whereClause).includes("minSeverity")
+		? { ...next, whereClause: undefined }
+		: next
+}
+
 /** The chip's id: its param, `attrs:<entry>` or `<param>:<index>`. */
 export const chipId = (chip: LogFilterChip): string =>
 	chip.attr !== undefined
