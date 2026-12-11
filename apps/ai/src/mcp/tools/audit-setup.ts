@@ -357,6 +357,7 @@ export function registerAuditSetupTool(server: McpToolRegistrar) {
 				"Also list passing and skipped checks (default false: findings only)",
 			),
 		}),
+		untrustedOutput: true,
 		hints: { readOnly: true },
 		permission: "telemetry:read",
 		phrases: ["Auditing the setup", "Checking the telemetry setup"],

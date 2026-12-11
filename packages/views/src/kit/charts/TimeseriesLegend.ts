@@ -69,7 +69,7 @@ const CompactLegend = <M>(
 					),
 				})
 					.key(entry.key)
-					.attr("title", entry.label)
+					.attr("title", entry.name ?? entry.label)
 					.on("click", onMessage(Message.ToggledLegendSeries({ key: entry.label, keys })))
 					.children(
 						Swatch(h, { color: entry.color, round: true, className: "size-1.5" }),
@@ -78,7 +78,7 @@ const CompactLegend = <M>(
 								size: 12,
 								className: cn("shrink-0", entry.mark.className),
 							}),
-						Typography(h, { truncate: true }).children(entry.label),
+						Typography(h, { truncate: true }).children(entry.name ?? entry.label),
 					),
 			),
 		)
@@ -146,9 +146,9 @@ const StatsTable = <M>(
 										h.span
 											.attrs({
 												class: cn("truncate", allZero && "text-muted-foreground"),
-												title: entry.label,
+												title: entry.name ?? entry.label,
 											})
-											.children(entry.label),
+											.children(entry.name ?? entry.label),
 									),
 								),
 								Arr.map(STAT_COLUMNS, (column) =>

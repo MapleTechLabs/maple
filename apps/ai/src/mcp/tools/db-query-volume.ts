@@ -27,6 +27,7 @@ export function registerDbQueryVolumeTool(server: McpToolRegistrar) {
 			limit: P.limit({ default: 30, max: 500, noun: "query shapes" }),
 		}),
 		aliases: P.SERVICE_ALIASES,
+		untrustedOutput: true,
 		hints: { readOnly: true },
 		permission: "telemetry:read",
 		phrases: ["Ranking database queries"],

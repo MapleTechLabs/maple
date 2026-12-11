@@ -31042,6 +31042,21 @@ SELECT
         ORDER BY bucket ASC, groupName ASC
         FORMAT JSON
 
+-- spec:metric-scopes:baseline  [8de4581e]
+SELECT
+          metrics_sum.ScopeName AS scopeName,
+          metrics_sum.ScopeVersion AS scopeVersion,
+          count() AS usageCount
+        FROM metrics_sum
+        WHERE metrics_sum.OrgId = 'org_sql_catalog'
+          AND metrics_sum.MetricName = 'http.server.requests'
+          AND metrics_sum.TimeUnix >= '2026-01-01 10:30:00'
+          AND metrics_sum.TimeUnix <= '2026-01-03 14:15:00'
+        GROUP BY scopeName, scopeVersion
+        ORDER BY usageCount DESC
+        LIMIT 20
+        FORMAT JSON
+
 -- spec:metrics-breakdown:baseline  [21c151b6]
 SELECT
           bucket AS bucket,
