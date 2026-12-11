@@ -249,3 +249,70 @@ describe("a Requests/sec chart tile", () => {
 			}),
 		))
 })
+
+describe("tile header description hint", () => {
+	it("surfaces widget display description behind an InfoHint", () =>
+		expectSteps(
+			Effect.gen(function* () {
+				const described: TileWidget = {
+					...LINE,
+					id: "described-stat",
+					visualization: "stat",
+					display: {
+						title: "Error budget",
+						description: "Remaining 30-day SLO burn budget.",
+					},
+				}
+				const s = yield* scene({
+					state: { _tag: "Ready", data: { _tag: "Value", value: 99.4 } },
+					widget: described,
+				})
+				s.expect(HtmlLocator.role("img", { name: "Remaining 30-day SLO burn budget." })).toExist()
+			}),
+		))
+})
+
+describe("list and table tile rendering", () => {
+	it("truncates non-link list cell bodies with TruncatedText instead of spilling", () =>
+		expectSteps(
+			Effect.gen(function* () {
+				const body = "POST /api/v2/checkout failed after upstream timeout while charging card"
+				const s = yield* scene({
+					state: rows([{ body }]),
+					widget: {
+						...LIST,
+						display: {
+							title: "Recent logs",
+							columns: [{ field: "body", header: "Message" }],
+						},
+					},
+				})
+				s.expect(Locator.text(body)).toHaveAttribute("title", body)
+				s.expect(Locator.text(body)).toHaveAttribute("class", /\btruncate\b/)
+			}),
+		))
+
+	it("right-aligns numeric table columns with tabular-nums", () =>
+		expectSteps(
+			Effect.gen(function* () {
+				const s = yield* scene({
+					state: rows([{ serviceName: "checkout", requests: 420 }]),
+					widget: {
+						...LINE,
+						id: "svc-table",
+						visualization: "table",
+						display: {
+							title: "Services",
+							columns: [
+								{ field: "serviceName", header: "Service" },
+								{ field: "requests", header: "Requests", unit: "number" },
+							],
+						},
+					},
+				})
+				const numericCell = Locator.text("420")
+				s.expect(numericCell).toHaveAttribute("class", /\btabular-nums\b/)
+				s.expect(numericCell).toHaveAttribute("style", /text-align:\s*right/)
+			}),
+		))
+})
