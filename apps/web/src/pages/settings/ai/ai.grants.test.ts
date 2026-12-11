@@ -76,4 +76,26 @@ describe("/settings AI grants", () => {
 			),
 		).resolves.toBeUndefined()
 	})
+it("picks a provider by clicking its card", async () => {
+	await expect(
+		run(
+			Effect.gen(function* () {
+				const s = yield* HtmlScene.make(seededAiTab({ picked: null }), {
+					orgId: "org_parity",
+					grants: BOTH,
+					isTriageAvailable: true,
+				})
+				s.loaded("key", keyDocument(false, false))
+				s.loaded("triage", triageDocument())
+				s.loaded("provider", providerDocument())
+				const identity = HtmlLocator.role("button", { name: "Workload identity" })
+				s.expect(identity).toBeAbsent()
+				s.click(HtmlLocator.role("radio", { name: /Your Anthropic key/ }))
+				// The pick opens that card's own form, which is what a click that only moved the
+				// highlight would never do.
+				s.expect(identity).toExist()
+			}),
+		),
+	).resolves.toBeUndefined()
+})
 })

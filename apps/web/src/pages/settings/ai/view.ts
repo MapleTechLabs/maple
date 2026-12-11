@@ -76,9 +76,14 @@ const fieldIds = (name: string): FieldIds => ({
 const RADIO_ITEMS = [
 	{ value: "managed", id: "ai-provider-managed", inputId: "ai-provider-managed-input" },
 	{ value: "openrouter", id: "ai-provider-openrouter", inputId: "ai-provider-openrouter-input" },
+	{ value: "openai", id: "ai-provider-openai", inputId: "ai-provider-openai-input" },
+	{ value: "anthropic", id: "ai-provider-anthropic", inputId: "ai-provider-anthropic-input" },
+	{ value: "custom", id: "ai-provider-custom", inputId: "ai-provider-custom-input" },
 ] as const
 
-const asProvider = (value: string): Provider => (value === "openrouter" ? "openrouter" : "managed")
+/** A card's radio only exists for a listed item, so an unlisted provider is one you cannot pick. */
+const asProvider = (value: string): Provider =>
+	RADIO_ITEMS.find((item) => item.value === value)?.value ?? "managed"
 
 const radioConfig = (selected: Provider): RadioGroupConfig<Msg> => ({
 	value: Option.some(selected),
