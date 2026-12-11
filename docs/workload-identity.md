@@ -54,6 +54,26 @@ curl -s "$ISSUER/jwks.json" | jq '.keys[] | {kid, alg, kty}'
 A `404` means the deployment has no `MAPLE_AWS_OIDC_SIGNING_KEY`; the settings page refuses to save
 workload identity in that case rather than falling back to a key.
 
+## Where Maple serves OIDC
+
+Four separate surfaces, easy to confuse. Only the last two are issuers — the first two are Maple as a
+*client* and as an *OAuth server* for MCP:
+
+| Surface | Paths | What it is |
+|---|---|---|
+| Self-hosted sign-in | `GET /api/auth/oidc/start`, `GET /api/auth/oidc/callback` | Maple as an **OIDC client**: authorization code + PKCE + nonce against `MAPLE_OIDC_ISSUER` (Zitadel, Authentik, Keycloak). Configured by `MAPLE_OIDC_ISSUER`, `_CLIENT_ID`, `_CLIENT_SECRET`, `_SCOPES`, `_ROLES_CLAIM`, `_ADMIN_ROLE`, `_VIEWER_ROLE`. Source: `apps/selfhost/src/oidc.ts` |
+| OAuth server for MCP | `/.well-known/oauth-authorization-server`, `/oauth/authorize`, `/oauth/token`, `/register`, `/revocation` | Maple as an **OAuth 2.1 authorization server** for MCP clients: dynamic client registration, PKCE `S256`, public clients (`token_endpoint_auth_methods_supported: ["none"]`) |
+| AWS federation issuer | `GET /oidc/aws/.well-known/openid-configuration`, `/oidc/aws/jwks.json` | `aud = sts.amazonaws.com`, 300 s. See `docs/integrations/aws.md` |
+| Model federation issuer | `GET /oidc/models/.well-known/openid-configuration`, `/oidc/models/jwks.json` | `aud = maple-models`, 900 s — the one the provider cards use |
+
+Both issuers are **404 until the deployment sets `MAPLE_AWS_OIDC_SIGNING_KEY`** (a PKCS#8 RSA private
+key): the routes are compiled in, they refuse to serve a key they do not have. A 404 on
+`/oidc/models/...` therefore means "this deployment cannot federate", not "this build lacks the
+feature" — check the variable before assuming a version problem.
+
+Maple is not a general-purpose identity provider: it signs **machine** tokens (a fixed `sub`, no
+`userinfo`, no user claims). Human identity is delegated to the IdP you configure above.
+
 ## Registering — pick your endpoint
 
 ### A gateway you run
