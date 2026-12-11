@@ -25,6 +25,7 @@ import {
 	GetMetricTimeseries,
 	type MetricDistribution,
 	type MetricScopeRow,
+	type TimeseriesArgs,
 	ReadDashboardChoices,
 	type TimeseriesRows,
 } from "../../queries/metric-detail"
@@ -49,7 +50,7 @@ export type MetricDetailAnswers = Readonly<{
 	attributeKeys?: Answer<AttributeKeysArgs, ReadonlyArray<AttributeKeyRow>> | undefined
 	resourceKeys?: Answer<AttributeKeysArgs, ReadonlyArray<AttributeKeyRow>> | undefined
 	scopes?: Answer<AttributeKeysArgs, ReadonlyArray<MetricScopeRow>> | undefined
-	timeseries?: Answer<DraftArgs, TimeseriesRows> | undefined
+	timeseries?: Answer<TimeseriesArgs, TimeseriesRows> | undefined
 	breakdown?: Answer<DraftArgs, ReadonlyArray<BreakdownRow>> | undefined
 	exemplars?: Answer<ExemplarArgs, ReadonlyArray<MetricExemplarRow>> | undefined
 	distribution?: Answer<DraftArgs, MetricDistribution> | undefined

@@ -941,6 +941,14 @@ export const LAB_ENTRIES: ReadonlyArray<LabEntry> = [
 		session: "none",
 	},
 	{
+		path: "/lab/metric-units",
+		title: "Metric units",
+		description:
+			"The metric page (Effect UI) for units beyond seconds and bytes, each with its instrumentation scopes and resource keys: a `{message}` counter whose top values rank by rate (`?item=counter`), a `MiBy` gauge grouped by a resource attribute (`?item=memory`), a `By/s` gauge beside its previous period (`?item=compare`).",
+		kind: "lab",
+		session: "none",
+	},
+	{
 		path: "/lab/service-map-runtimes",
 		title: "Service map runtimes",
 		description:
