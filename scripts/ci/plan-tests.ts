@@ -23,10 +23,16 @@ const ROOT = path.resolve(import.meta.dir, "../..")
 //   gives shard 2 comfortable headroom under the 240s budget.
 // - Small lanes at 4 workers: 3 lanes took 10s, 54s, 5s warm (155s cold); tighter defaults
 //   pack them into 2 lanes.
+//
+// Re-measured on run 48774281317 (2026-12-11, cold) as lane seconds per tracked test file:
+// - API at 2 shards: 135s and 241s, 376s over 91 files = 4.1s/file, so 3 shards. Shard 2 held
+//   alerts (82s), dashboards (74s) and device-credentials (65s) and failed the budget on three PRs.
+// - Backend at 10 shards: 78-244s, 1625s over 510 files = 3.2s/file, so 12 shards. Shard 2 held
+//   ErrorsService.test.ts (197s, since split by describe block); shard 4 was already at 220s.
 const SECONDS_PER_FILE = new Map([
 	["@maple/web", 0.6],
-	["@maple/api", 2.4],
-	["@maple/backend", 2.7],
+	["@maple/api", 4.1],
+	["@maple/backend", 3.2],
 	["@maple/ai", 1.1],
 	["@maple/views", 0.2],
 	["@maple/query-engine", 0.16],
