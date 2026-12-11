@@ -536,6 +536,7 @@ export const toSeriesLabels = (
 	)
 
 export interface ExemplarsPlan {
+	readonly table: MetricTable
 	/** Stored identity (name and unit) to the Prometheus name its exemplars are reported under. */
 	readonly promNames: ReadonlyMap<string, string>
 	readonly compiled: ReturnType<typeof compileExemplars>
@@ -590,6 +591,7 @@ export const buildExemplarQueries = (
 	return Arr.map(Arr.dedupe(Arr.map(targets, (t) => t.table)), (table) => {
 		const inTable = Arr.filter(targets, (t) => t.table === table)
 		return {
+			table,
 			promNames: new Map(Arr.map(inTable, (t) => [targetKey(t), t.promName] as const)),
 			compiled: compileExemplars(table, inTable, matchers, window, options),
 		}
@@ -605,10 +607,16 @@ export interface PromqlExemplar {
 }
 
 export interface PromqlExemplarSeries {
+	/** The stored series the exemplars were recorded for; a histogram's names share one. */
+	readonly source: string
 	readonly labels: Readonly<Record<string, string>>
 	/** In time order. */
 	readonly exemplars: ReadonlyArray<PromqlExemplar>
 }
+
+/** Tables whose bucket bound is a column: `le` is not a label of their exemplar series. */
+const hasBucketBounds = (table: MetricTable) =>
+	table === "metrics_histogram" || table === "metrics_exponential_histogram"
 
 /** The exemplar rows of a selector as series; every matcher is checked again on the labels. */
 export const toExemplarSeries = (
@@ -618,8 +626,10 @@ export const toExemplarSeries = (
 		readonly rows: ReadonlyArray<PromqlExemplarsRow>
 	}>,
 ): ReadonlyArray<PromqlExemplarSeries> =>
-	Arr.flatMap(results, ({ plan, rows }) =>
-		Arr.flatMap(rows, (row): ReadonlyArray<PromqlExemplarSeries> => {
+	Arr.flatMap(results, ({ plan, rows }) => {
+		// An exemplar belongs to the whole datapoint, so a bucket bound selects none away.
+		const checked = hasBucketBounds(plan.table) ? Arr.filter(matchers, (m) => m.name !== "le") : matchers
+		return Arr.flatMap(rows, (row): ReadonlyArray<PromqlExemplarSeries> => {
 			const promName = plan.promNames.get(row.metricName)
 			if (promName === undefined) return []
 			const labels = seriesLabels({
@@ -629,7 +639,7 @@ export const toExemplarSeries = (
 				resourceAttributes: row.resourceAttributes,
 				le: undefined,
 			})
-			if (!seriesMatchesAll(row, labels, matchers)) return []
+			if (!seriesMatchesAll(row, labels, checked)) return []
 			const exemplars = Arr.map(row.timestamps, (timestampMs, i): PromqlExemplar => ({
 				timestampMs,
 				value: row.values[i] ?? 0,
@@ -638,6 +648,7 @@ export const toExemplarSeries = (
 			}))
 			return [
 				{
+					source: Arr.join([plan.table, row.metricName, row.labelKey], "\u0000"),
 					labels,
 					exemplars: Arr.sort(
 						exemplars,
@@ -645,5 +656,5 @@ export const toExemplarSeries = (
 					),
 				},
 			]
-		}),
-	)
+		})
+	})

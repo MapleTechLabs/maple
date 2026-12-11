@@ -189,7 +189,11 @@ const parseExemplar = (text: string): PromExemplar | null => {
 	const rest = text.slice(parsed.end).trim()
 	if (rest.length === 0) return null
 	const valued = parseValueAndTimestamp(rest)
-	return valued === null ? null : { labels: parsed.labels, ...valued }
+	if (valued === null) return null
+	// A time no clock gives (negative, infinite) has no nanosecond form to export.
+	const { timestampMs } = valued
+	if (timestampMs !== null && !(Number.isFinite(timestampMs) && timestampMs >= 0)) return null
+	return { labels: parsed.labels, ...valued }
 }
 
 const parseSampleLine = (line: string): ParsedSample | null => {

@@ -214,14 +214,18 @@ describe("parsePrometheusText", () => {
 			'jobs_total{queue="d"} 8 # {trace_id="abc"} 0.5 soon',
 			'jobs_total{queue="e"} 9 # trace_id="abc" 0.5',
 			'jobs_total{queue="f"} 10 # {trace_id="abc"} 0.5 1520879607.789 extra',
+			'jobs_total{queue="h"} 12 # {trace_id="abc"} 0.5 Infinity',
+			'jobs_total{queue="i"} 13 # {trace_id="abc"} 0.5 -5',
 			'jobs_total{queue="g"} 11 # {trace_id="ok"} 0.5',
 		].join("\n")
 
 		const result = parsePrometheusText(body)
 		expect(result.skippedLineCount).toBe(0)
 		const samples = familyByName(result.families, "jobs").samples
-		expect(samples.map((sample) => sample.value)).toEqual([5, 6, 7, 8, 9, 10, 11])
+		expect(samples.map((sample) => sample.value)).toEqual([5, 6, 7, 8, 9, 10, 12, 13, 11])
 		expect(samples.map((sample) => sample.exemplar?.labels.trace_id)).toEqual([
+			undefined,
+			undefined,
 			undefined,
 			undefined,
 			undefined,

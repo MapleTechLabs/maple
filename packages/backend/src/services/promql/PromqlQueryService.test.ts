@@ -777,6 +777,7 @@ describe("PromqlQueryService warnings", () => {
 			expect(answer).toEqual({
 				data: [
 					{
+						source: expect.any(String),
 						labels: {
 							__name__: "http_duration_seconds_bucket",
 							job: "api",
@@ -805,6 +806,14 @@ describe("PromqlQueryService warnings", () => {
 			const [read = ""] = reads
 			expect(read).toContain("FROM metrics_histogram")
 			expect(read).toMatch(ORG_FILTER)
+			// Two names of one histogram read one stored series: reported once, and `le` selects none away.
+			const twice = yield* service.exemplars(tenant, {
+				query: 'http_duration_seconds_sum / http_duration_seconds_bucket{le="0.5"}',
+				...window,
+			})
+			expect(Arr.map(twice.data, (found) => found.labels.__name__)).toEqual([
+				"http_duration_seconds_sum",
+			])
 			// A selector no series of which matches reports nothing: the matchers are checked on the labels.
 			const other = yield* service.exemplars(tenant, {
 				query: 'http_duration_seconds_bucket{job="worker"}',

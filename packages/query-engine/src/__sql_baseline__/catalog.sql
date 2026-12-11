@@ -8656,7 +8656,7 @@ SELECT
         WHERE metrics_histogram.OrgId = 'org_sql_catalog'
           AND (metrics_histogram.MetricName IN ('http.server.duration') AND ((metrics_histogram.MetricName, metrics_histogram.MetricUnit) IN ((('http.server.duration', 's')))))
           AND (metrics_histogram.TimeUnix >= fromUnixTimestamp64Milli(toInt64((1767263400000))))
-          AND (metrics_histogram.TimeUnix <= fromUnixTimestamp64Milli(toInt64((1767449700000) + 60000)))
+          AND (metrics_histogram.TimeUnix <= fromUnixTimestamp64Milli(toInt64((1767449700000) + 300000)))
           AND (notEmpty(ExemplarsTraceId) AND traceId != '' AND isFinite(value))
           AND (at >= (1767263400000) AND at <= (1767449700000))) AS exemplars
         GROUP BY metricName, labelKey, slot) AS slotted

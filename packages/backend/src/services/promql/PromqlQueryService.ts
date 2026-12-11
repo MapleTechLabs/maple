@@ -702,22 +702,24 @@ const make = Effect.gen(function* () {
 						profile: "discovery",
 						context: "promqlExemplars",
 					}),
-					(rows) => toExemplarSeries(selector.matchers, [{ plan, rows }]),
+					(rows) => ({
+						found: toExemplarSeries(selector.matchers, [{ plan, rows }]),
+						cut: rows.length > EXEMPLAR_SERIES_LIMIT,
+					}),
 				),
 			{ concurrency: WAREHOUSE_CONCURRENCY },
 		)
-		// Two selectors can select one series; it is reported once.
-		const unique = new Map(
-			Arr.map(Arr.flatten(read), (found) => [seriesKey(found.labels), found] as const),
-		)
+		// Two selectors can read one stored series (`_sum` over `_count`); the first to name it reports it.
+		const found = Arr.flatMap(read, (result) => result.found)
+		const unique = Arr.dedupeWith(found, (a, b) => a.source === b.source)
 		yield* Effect.annotateCurrentSpan({
 			"maple.promql.query_length": input.query.length,
 			"maple.promql.range_ms": window.endMs - window.startMs,
-			"maple.promql.series": unique.size,
+			"maple.promql.series": unique.length,
 		})
 		return discovered(
-			Arr.take([...unique.values()], EXEMPLAR_SERIES_LIMIT),
-			unique.size > EXEMPLAR_SERIES_LIMIT,
+			Arr.take(unique, EXEMPLAR_SERIES_LIMIT),
+			unique.length > EXEMPLAR_SERIES_LIMIT || Arr.some(read, ({ cut }) => cut),
 		)
 	})
 

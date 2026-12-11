@@ -94,7 +94,9 @@ rate(http_server_requests_total[5m])
   * on (job, instance) group_left (k8s_cluster_name, service_version) target_info
 ```
 
-Select it by its exact name: a regex or a selector without a name does not include it. A resource has a `target_info` series only when it carries attributes beyond `service.name`, `service.namespace` and `service.instance.id`. It reads every metric the organization reported in the range, so keep matchers on it (`target_info{job="checkout"}`) when the range is long. `series`, `labels` and `metadata` do not list it.
+Select it by its exact name: a regex or a selector without a name does not include it. A resource has a `target_info` series only when it carries attributes beyond `service.name`, `service.namespace` and `service.instance.id`. It reads every metric the organization reported in the range, so keep matchers on it (`target_info{job="checkout"}`) when the range is long. `series`, `labels`, `label/__name__/values` and `metadata` do not list it.
+
+When a resource changes an attribute and keeps its `job` and `instance` (a deploy that bumps `service.version`), both label sets answer for the five minute lookback and the join reports duplicate series for that long. Resources that share a `job`, set no `service.instance.id` and differ in another attribute collide the same way: give each one an instance id.
 
 To find a metric's name, open Grafana's **Metrics browser**, or list them all with `label/__name__/values`. The [metrics explorer](/docs/explore/metrics) shows the stored OpenTelemetry names and their types.
 
@@ -149,7 +151,7 @@ curl -H "Authorization: Bearer $MAPLE_API_KEY" \
 
 - Only exemplars that name a trace are returned.
 - A series returns at most 100 exemplars, spread over the range (the highest value of each slice of it), and a call at most 200 series.
-- An exemplar belongs to a datapoint, so a histogram's exemplars are reported under one of its names and its `_bucket` series carry no `le`.
+- An exemplar belongs to a datapoint, so a histogram's exemplars are reported once, under the first of its names the query uses. Its `_bucket` series carry no `le`, and an `le` matcher does not narrow them.
 - `offset` and `@` do not move the range, as in Prometheus.
 
 Exemplars reach Maple with OTLP metrics and from [scraped targets](/docs/integrations/prometheus) that expose OpenMetrics exemplars.

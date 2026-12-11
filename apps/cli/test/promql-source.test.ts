@@ -1142,6 +1142,7 @@ describeWithChdb("PromQL selector source", () => {
 		// Two names of one histogram, one report: an exemplar belongs to the datapoint.
 		expect(exemplarsOf(routeAOnly, 300)).toEqual([
 			{
+				source: expect.any(String),
 				labels: {
 					__name__: "rpc_duration_seconds_bucket",
 					job: "checkout",
@@ -1155,6 +1156,19 @@ describeWithChdb("PromQL selector source", () => {
 					{ timestampMs: BASE_MS + 180_000, value: 0.7, traceId: TRACE.d, spanId: hexId("d", 16) },
 				],
 			},
+		])
+		// A counter's exemplars read the same way, from its own table.
+		insertWithExemplars(db, {
+			table: "metrics_sum",
+			metric: "rpc.calls",
+			unit: "1",
+			attributes: { route: "/a" },
+			atMs: MINUTE_MS,
+			exemplars: [[45 * SECOND_MS, 1, TRACE.c, hexId("c", 16)]],
+		})
+		const counted = exemplarsOf([{ name: "__name__", op: "=", value: "rpc_calls_total" }], 300)
+		expect(Arr.map(counted, (s) => [s.labels.__name__, Arr.map(s.exemplars, (e) => e.traceId)])).toEqual([
+			["rpc_calls_total", [TRACE.c]],
 		])
 		// One slot over the range keeps each series' highest value.
 		const top = exemplarsOf([{ name: "__name__", op: "=", value: "rpc_duration_seconds_bucket" }], 1)
