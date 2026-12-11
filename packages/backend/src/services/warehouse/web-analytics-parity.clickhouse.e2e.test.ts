@@ -363,10 +363,8 @@ const QUERIES: ReadonlyArray<{
 	{
 		name: "webAnalyticsBreakdowns",
 		compile: (filters) =>
-			CH.compileUnionUnsafe(
-				CH.webAnalyticsBreakdownsQuery({ ...filters, limitPerDimension: 50 }),
-				window,
-			).sql,
+			CH.compileUnsafe(CH.webAnalyticsBreakdownsQuery({ ...filters, limitPerDimension: 50 }), window)
+				.sql,
 	},
 ]
 

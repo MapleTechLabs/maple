@@ -39,7 +39,7 @@ Click a row to open the service, scoped to that row's environment.
 
 ## Service detail
 
-The header has an environment switcher (**All environments** or one environment) and a **Create alert** button. The page has four tabs: **Overview**, **API**, **Operations** and **Dependencies**. A role limited to namespaces sees only **Overview**.
+The header has an environment switcher (**All environments** or one environment) and a **Create alert** button. The page has five tabs: **Overview**, **API**, **Operations**, **Dependencies** and **Profiles**. A role limited to namespaces sees only **Overview**.
 
 ### Overview
 
@@ -91,6 +91,10 @@ Every span name the service handles, with **Calls /s**, **Errors**, **p50** and 
 Everything this service calls, with **Calls /s**, **Errors** and **p95**. Each row has a type badge: **Service**, **Database**, **HTTP**, **Queue** or **RPC**. The header highlights the **Busiest**, **Most errors** and **Slowest p95** dependency. Click a row to open the traces for those calls.
 
 Dependencies come from spans with kind `Client` or `Producer`. See [Service map](/docs/explore/service-map) for how Maple identifies the target of a call.
+
+### Profiles
+
+A flame graph and **Top functions** table for the service's continuous profiling samples over the selected time range and environment. See [Continuous profiling](/docs/explore/profiles) to set it up.
 
 ## Deploys
 
@@ -147,4 +151,5 @@ The [MCP server](/docs/reference/mcp) exposes the same data:
 
 - [Service map](/docs/explore/service-map): how services and databases connect.
 - [Traces](/docs/explore/traces): the requests behind each number.
+- [Profiles](/docs/explore/profiles): flame graphs and top functions from continuous profiling.
 - [Apdex alerts](/docs/alerting/apdex-alerts): alert when user-facing latency degrades.

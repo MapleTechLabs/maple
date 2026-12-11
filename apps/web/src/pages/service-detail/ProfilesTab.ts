@@ -8,12 +8,14 @@ import * as AsyncData from "@maple/views/data/async-data"
 import { BILLING_HREF } from "../../kit/billing/ai-card-gate"
 import type { ProfilesAccess } from "../../kit/billing/plan-gating"
 import { CodeBlock } from "../../kit/CodeBlock"
+import { docsUrl } from "../../kit/docs"
 import { ServiceDetailMessage as Message } from "./messages"
 import { hasProfileFilters, type ProfileDimension } from "./profile-filters"
 import { type Detail, profileInput } from "./state"
 import type { ServiceProfile } from "./data"
 import type { Html } from "effect/ui/html"
 import { Array as Arr, Option, String as Str } from "effect"
+import { DocsLink } from "@maple/views/kit/DocsLink"
 import {
 	Empty,
 	EmptyContent,
@@ -145,6 +147,7 @@ const setupState = (h: H, access: "unknown" | "allowed") =>
 				className: "w-full text-left",
 				copyKey: "profiling-snippet",
 			}),
+			DocsLink(h, docsUrl("profiles"), "Profiling setup guide"),
 		),
 	)
 

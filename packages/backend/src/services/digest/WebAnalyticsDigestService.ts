@@ -207,7 +207,7 @@ export class WebAnalyticsDigestService extends Context.Service<WebAnalyticsDiges
 							),
 						),
 						run(
-							CH.compileUnion(
+							CH.compile(
 								CH.webAnalyticsBreakdownsQuery({ ...HUMANS, limitPerDimension: TOP_ROWS }),
 								current,
 							),

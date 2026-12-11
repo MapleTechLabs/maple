@@ -482,6 +482,18 @@ export const PrReviewSettings = PG.table("pr_review_settings", {
 	tenantColumn: "orgId",
 })
 
+// Replay guard for verified VCS webhooks: body and delivery-header digests are claimed on a
+// short lease before enqueueing and extended to 24h after; the hourly cron sweeps expired rows.
+export const VcsWebhookDeliveries = PG.table("vcs_webhook_deliveries", {
+	columns: {
+		provider: PG.brand(PG.text, VcsProviderId),
+		deliveryKey: PG.column(PG.text, { name: "delivery_key" }),
+		expiresAt: PG.column(PG.timestamptzMillis, { name: "expires_at" }),
+	},
+	primaryKey: { columns: ["provider", "deliveryKey"], name: "vcs_webhook_deliveries_provider_key_pk" },
+	indexes: [PG.index("vcs_webhook_deliveries_expires_idx", ["expiresAt"])],
+})
+
 export type VcsInstallationRow = PG.SelectRowOf<typeof VcsInstallations>
 export type VcsRepositoryRow = PG.SelectRowOf<typeof VcsRepositories>
 export type VcsCommitRow = PG.SelectRowOf<typeof VcsCommits>
@@ -489,3 +501,4 @@ export type VcsRepositoryBranchRow = PG.SelectRowOf<typeof VcsRepositoryBranches
 export type PrReviewRow = PG.SelectRowOf<typeof PrReviews>
 export type PrReviewFindingRow = PG.SelectRowOf<typeof PrReviewFindings>
 export type PrReviewReplyRow = PG.SelectRowOf<typeof PrReviewReplies>
+export type VcsWebhookDeliveryRow = PG.SelectRowOf<typeof VcsWebhookDeliveries>

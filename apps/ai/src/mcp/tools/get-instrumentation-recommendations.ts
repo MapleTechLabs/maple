@@ -102,6 +102,7 @@ export function registerGetInstrumentationRecommendationsTool(server: McpToolReg
 				"Include the resource attribute coverage section (default true)",
 			),
 		}),
+		untrustedOutput: true,
 		hints: { readOnly: true },
 		permission: "telemetry:read",
 		phrases: ["Checking instrumentation"],

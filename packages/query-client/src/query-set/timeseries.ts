@@ -32,9 +32,19 @@ export interface TimeseriesQuerySetDiagnostics {
 		readonly shiftedByMs: number
 		readonly previousStartTime: string | null
 		readonly previousEndTime: string | null
+		/** Each previous-window series as the rows key it, with the current series it shadows. */
+		readonly previousSeries: ReadonlyArray<PreviousSeries>
+		/** A plotted previous-window query's failure; `null` when that window ran, data or not. */
+		readonly previousError: string | null
 	}
 	readonly queries: ReadonlyArray<QuerySetQueryDiagnostics>
 	readonly previousQueries: ReadonlyArray<QuerySetQueryDiagnostics>
+}
+
+export interface PreviousSeries {
+	readonly name: string
+	/** `null`: this window has no series for the same group. */
+	readonly current: string | null
 }
 
 export interface TimeseriesQuerySetResult {
@@ -177,6 +187,7 @@ export const runTimeseriesQuerySet = Effect.fnUntraced(function* <E>(
 	let previousEndTime: string | null = null
 	let mergedPrevious: ReturnType<typeof mergeQueryRunResults> | null = null
 	let previousDiagnostics: ReadonlyArray<QuerySetQueryDiagnostics> = []
+	let previousError: string | null = null
 
 	if (comparison.mode === "previous_period" && shiftMs > 0) {
 		previousStartTime = formatWarehouseDateTime(startMs - shiftMs)
@@ -196,10 +207,15 @@ export const runTimeseriesQuerySet = Effect.fnUntraced(function* <E>(
 		})
 		previousDiagnostics = previousWindow.diagnostics
 
-		const shiftedPreviousResults = shiftRunResults(
-			Arr.filter(previousWindow.allResults, isPlotted),
-			shiftMs,
+		const plottedPrevious = Arr.filter(previousWindow.allResults, isPlotted)
+		previousError = Option.getOrNull(
+			Arr.findFirst(plottedPrevious, (result) =>
+				result.status === "error"
+					? Option.some(result.error ?? "The previous period failed to load")
+					: Option.none(),
+			),
 		)
+		const shiftedPreviousResults = shiftRunResults(plottedPrevious, shiftMs)
 		mergedPrevious = mergeQueryRunResults(shiftedPreviousResults, displayNameById, {
 			seriesSuffix: " (prev)",
 			usedSeriesNames,
@@ -226,6 +242,14 @@ export const runTimeseriesQuerySet = Effect.fnUntraced(function* <E>(
 				shiftedByMs: shiftMs > 0 ? shiftMs : 0,
 				previousStartTime,
 				previousEndTime,
+				previousSeries: Arr.map(
+					[...(mergedPrevious?.seriesNameByStableKey ?? [])],
+					([stableKey, name]) => ({
+						name,
+						current: mergedCurrent.seriesNameByStableKey.get(stableKey) ?? null,
+					}),
+				),
+				previousError,
 			},
 			queries: currentWindow.diagnostics,
 			previousQueries: previousDiagnostics,

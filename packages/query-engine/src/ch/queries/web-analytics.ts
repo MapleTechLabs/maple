@@ -8,10 +8,19 @@
 // use `uniq[If](SessionId)`. Page views come from append-only navigation events.
 // WHERE clauses use only columns written identically to both session versions.
 
-import { Array as Arr, String as Str, type DateTime } from "effect"
+import { Array as Arr, Record as Rec, String as Str, type DateTime } from "effect"
 import * as CH from "@maple-dev/effect-orm/expr"
-import { param, from, inSubquery, unionAll, compileFnCall } from "@maple-dev/effect-orm/clickhouse"
-import type { ColumnAccessor, CHQuery, ColumnDefs, CHUnionQuery } from "@maple-dev/effect-orm/clickhouse"
+import {
+	param,
+	from,
+	fromQuery,
+	fromUnion,
+	inSubquery,
+	unionAll,
+	compileFnCall,
+} from "@maple-dev/effect-orm/clickhouse"
+import type { ColumnAccessor, CHQuery, ColumnDefs } from "@maple-dev/effect-orm/clickhouse"
+import * as T from "@maple-dev/effect-orm/clickhouse"
 import * as Datasources from "@maple/domain/tinybird/datasources"
 import { orgIdParam, utcSecondsParam } from "../tables"
 import { isBotCond } from "../user-agent"
@@ -225,16 +234,30 @@ function eventConditionsRollup(
 function navigationSessionsSubquery(
 	filters: WebAnalyticsFilters,
 	only?: "host" | "pagePath",
-): CHQuery<ColumnDefs, { readonly sessionId: string }> {
+	within?: SessionIdsQuery,
+): SessionIdsQuery {
 	return filters.useProductEvents
 		? from(Datasources.productEvents)
 				.select(($) => ({ sessionId: $.SessionId }))
-				.where(($) => navigationConditionsRollup($, filters, only))
+				.where(($) => [
+					...navigationConditionsRollup($, filters, only),
+					withinSessions($.SessionId, within),
+				])
 				.groupBy("sessionId")
 		: from(Datasources.sessionEvents)
 				.select(($) => ({ sessionId: $.SessionId }))
-				.where(($) => navigationConditionsRaw($, filters, only))
+				.where(($) => [
+					...navigationConditionsRaw($, filters, only),
+					withinSessions($.SessionId, within),
+				])
 				.groupBy("sessionId")
+}
+
+type SessionIdsQuery = CHQuery<ColumnDefs, { readonly sessionId: string }>
+
+/** Narrows a semi-join's own scan to `within`, when given, so its set stays as small as its use. */
+function withinSessions(sessionId: CH.Expr<string>, within?: SessionIdsQuery): CH.Condition | undefined {
+	return within === undefined ? undefined : inSubquery(sessionId, within)
 }
 
 /**
@@ -250,15 +273,24 @@ function navigationSessionsSubquery(
 function eventSessionsSubquery(
 	filters: WebAnalyticsFilters,
 	eventName: string,
-): CHQuery<ColumnDefs, { readonly sessionId: string }> {
+	within?: SessionIdsQuery,
+): SessionIdsQuery {
 	return filters.useProductEvents
 		? from(Datasources.productEvents)
 				.select(($) => ({ sessionId: $.SessionId }))
-				.where(($) => [...eventConditionsRollup($, {}, CUSTOM), $.EventName.eq(eventName)])
+				.where(($) => [
+					...eventConditionsRollup($, {}, CUSTOM),
+					$.EventName.eq(eventName),
+					withinSessions($.SessionId, within),
+				])
 				.groupBy("sessionId")
 		: from(Datasources.sessionEvents)
 				.select(($) => ({ sessionId: $.SessionId }))
-				.where(($) => [...eventConditionsRaw($, {}, CUSTOM), $.Message.eq(eventName)])
+				.where(($) => [
+					...eventConditionsRaw($, {}, CUSTOM),
+					$.Message.eq(eventName),
+					withinSessions($.SessionId, within),
+				])
 				.groupBy("sessionId")
 }
 
@@ -271,9 +303,10 @@ function eventSemiJoin(
 	sessionId: CH.Expr<string>,
 	filters: WebAnalyticsFilters,
 	exclude?: WebAnalyticsFacetKey,
+	within?: SessionIdsQuery,
 ): CH.Condition | undefined {
 	return exclude !== "eventName" && filters.eventName !== undefined
-		? inSubquery(sessionId, eventSessionsSubquery(filters, filters.eventName))
+		? inSubquery(sessionId, eventSessionsSubquery(filters, filters.eventName, within))
 		: undefined
 }
 
@@ -314,32 +347,26 @@ export function replaysWhere(
 	/** Read sessions that started from here on instead of from `startTime`. */
 	sessionsFrom?: CH.Expr<DateTime.Utc>,
 ): Array<CH.Condition | undefined> {
-	// `host` and `pagePath` both narrow through one navigation semi-join rather
-	// than two, so a page filter and a site filter compose into "sessions that
-	// viewed this path on this host" instead of two independent session sets.
-	// A facet branch drops its own dimension from the subquery; when that leaves
+	// A facet branch drops its own dimension from the semi-joins; when that leaves
 	// nothing to match on, the subquery isn't built at all.
-	const wantsHost = filters.host !== undefined && exclude !== "host"
-	const wantsPath = filters.pagePath !== undefined && exclude !== "entryPath" && exclude !== "exitPath"
-	const navigationFilter =
-		wantsHost || wantsPath
-			? inSubquery(
-					$.SessionId,
-					navigationSessionsSubquery(
-						filters,
-						wantsHost && wantsPath ? undefined : wantsHost ? "host" : "pagePath",
-					),
-				)
-			: undefined
+	const [navigationFilter, eventFilter] = sessionMatchConditions($.SessionId, filters, exclude)
+	const [referrerFilter, utmSourceFilter, utmMediumFilter, utmCampaignFilter] = acquisitionConditions(
+		{
+			referrerHost: $.ReferrerHost,
+			utmSource: $.UtmSource,
+			utmMedium: $.UtmMedium,
+			utmCampaign: $.UtmCampaign,
+		},
+		filters,
+		exclude,
+	)
 
 	return [
 		$.OrgId.eq(orgIdParam),
 		$.StartTime.gte(sessionsFrom ?? param.dateTime("startTime")),
 		$.StartTime.lte(param.dateTime("endTime")),
 		navigationFilter,
-		exclude === "referrerHost"
-			? undefined
-			: CH.when(filters.referrerHost, (v: string) => acquisitionEq($.ReferrerHost, v)),
+		referrerFilter,
 		exclude === "country" ? undefined : CH.when(filters.country, (v: string) => $.Country.eq(v)),
 		exclude === "deviceType" ? undefined : CH.when(filters.deviceType, (v: string) => $.DeviceType.eq(v)),
 		exclude === "browserName"
@@ -347,20 +374,89 @@ export function replaysWhere(
 			: CH.when(filters.browserName, (v: string) => $.BrowserName.eq(v)),
 		exclude === "osName" ? undefined : CH.when(filters.osName, (v: string) => $.OsName.eq(v)),
 		exclude === "language" ? undefined : CH.when(filters.language, (v: string) => $.Language.eq(v)),
-		exclude === "utmSource"
-			? undefined
-			: CH.when(filters.utmSource, (v: string) => acquisitionEq($.UtmSource, v)),
-		exclude === "utmMedium"
-			? undefined
-			: CH.when(filters.utmMedium, (v: string) => acquisitionEq($.UtmMedium, v)),
-		exclude === "utmCampaign"
-			? undefined
-			: CH.when(filters.utmCampaign, (v: string) => acquisitionEq($.UtmCampaign, v)),
+		utmSourceFilter,
+		utmMediumFilter,
+		utmCampaignFilter,
 		CH.when(filters.visitorType, (v: "new" | "returning") =>
 			v === "new" ? $.VisitorIsNew.eq(1) : $.VisitorIsNew.eq(0),
 		),
 		trafficCondition($, filters),
-		eventSemiJoin($.SessionId, filters, exclude),
+		eventFilter,
+	]
+}
+
+/**
+ * The two filters that match a session by what happened in it, as semi-joins on `SessionId`:
+ * the `host` / `pagePath` navigation filter, then the `eventName` filter.
+ */
+function sessionMatchConditions(
+	sessionId: CH.Expr<string>,
+	filters: WebAnalyticsFilters,
+	exclude?: WebAnalyticsFacetKey,
+	within?: SessionIdsQuery,
+): readonly [CH.Condition | undefined, CH.Condition | undefined] {
+	// `host` and `pagePath` both narrow through one navigation semi-join rather
+	// than two, so a page filter and a site filter compose into "sessions that
+	// viewed this path on this host" instead of two independent session sets.
+	const wantsHost = filters.host !== undefined && exclude !== "host"
+	const wantsPath = filters.pagePath !== undefined && exclude !== "entryPath" && exclude !== "exitPath"
+	const navigationFilter =
+		wantsHost || wantsPath
+			? inSubquery(
+					sessionId,
+					navigationSessionsSubquery(
+						filters,
+						wantsHost && wantsPath ? undefined : wantsHost ? "host" : "pagePath",
+						within,
+					),
+				)
+			: undefined
+	return [navigationFilter, eventSemiJoin(sessionId, filters, exclude, within)]
+}
+
+interface AcquisitionColumns {
+	readonly referrerHost: CH.Expr<string>
+	readonly utmSource: CH.Expr<string>
+	readonly utmMedium: CH.Expr<string>
+	readonly utmCampaign: CH.Expr<string>
+}
+
+/** The dimension columns of a {@link visitsSource} row a breakdown groups by. */
+interface VisitColumns extends AcquisitionColumns {
+	readonly host: CH.Expr<string>
+	readonly entryPath: CH.Expr<string>
+	readonly exitPath: CH.Expr<string>
+	readonly country: CH.Expr<string>
+	readonly deviceType: CH.Expr<string>
+	readonly browserName: CH.Expr<string>
+	readonly osName: CH.Expr<string>
+	readonly language: CH.Expr<string>
+}
+
+/** The referrer and UTM filters, in that order, each dropped when it is the excluded facet. */
+function acquisitionConditions(
+	columns: AcquisitionColumns,
+	filters: WebAnalyticsFilters,
+	exclude?: WebAnalyticsFacetKey,
+): readonly [
+	CH.Condition | undefined,
+	CH.Condition | undefined,
+	CH.Condition | undefined,
+	CH.Condition | undefined,
+] {
+	return [
+		exclude === "referrerHost"
+			? undefined
+			: CH.when(filters.referrerHost, (v: string) => acquisitionEq(columns.referrerHost, v)),
+		exclude === "utmSource"
+			? undefined
+			: CH.when(filters.utmSource, (v: string) => acquisitionEq(columns.utmSource, v)),
+		exclude === "utmMedium"
+			? undefined
+			: CH.when(filters.utmMedium, (v: string) => acquisitionEq(columns.utmMedium, v)),
+		exclude === "utmCampaign"
+			? undefined
+			: CH.when(filters.utmCampaign, (v: string) => acquisitionEq(columns.utmCampaign, v)),
 	]
 }
 
@@ -399,12 +495,34 @@ export function needsSessionSemiJoin(filters: WebAnalyticsFilters): boolean {
  * nest the same semi-join twice.
  */
 function matchingSessionsSubquery(filters: WebAnalyticsFilters) {
-	return from(Datasources.sessionReplays)
+	const sessionFilters = { ...filters, host: undefined, pagePath: undefined, eventName: undefined }
+	const readsVisit =
+		filters.country !== undefined ||
+		filters.language !== undefined ||
+		Arr.some(acquisitionConditions(ACQUISITION_PROBE, sessionFilters), (c) => c !== undefined)
+	const sessions = from(Datasources.sessionReplays)
 		.select(($) => ({ sessionId: $.SessionId }))
-		.where(($) =>
-			replaysWhere($, { ...filters, host: undefined, pagePath: undefined, eventName: undefined }),
-		)
+		.where(($) => [
+			...replaysWhere($, sessionFilters),
+			readsVisit ? $.VisitorIsNew.neq(VISITOR_IS_NEW_UNKNOWN) : undefined,
+		])
 		.groupBy("sessionId")
+	// Referrer, UTM, country and language belong to a cookieless visit's first page: its later
+	// loads match too.
+	return readsVisit
+		? fromUnion(
+				unionAll(sessions, cookielessVisitSessionsQuery(sessionFilters)),
+				"matching_sessions",
+			).select(($) => ({ sessionId: $.sessionId }))
+		: sessions
+}
+
+/** Column stand-ins for asking {@link acquisitionConditions} whether any acquisition filter is set. */
+const ACQUISITION_PROBE: AcquisitionColumns = {
+	referrerHost: CH.lit(""),
+	utmSource: CH.lit(""),
+	utmMedium: CH.lit(""),
+	utmCampaign: CH.lit(""),
 }
 
 /**
@@ -418,6 +536,360 @@ function replaysSemiJoin(sessionId: CH.Expr<string>, filters: WebAnalyticsFilter
 		: undefined
 }
 
+/**
+ * A cookieless visitor's next page load joins the same visit when it starts within this long of
+ * the visit's latest end: the SDK's own session idle timeout.
+ */
+const COOKIELESS_VISIT_GAP_MS = 30 * 60_000
+
+function epochMs(ts: CH.Expr<DateTime.Utc>): CH.Expr<number> {
+	return CH.toUInt64(compileFnCall<number>("toUnixTimestamp64Milli", ts))
+}
+
+function asFlag(cond: CH.Condition): CH.Expr<number> {
+	return compileFnCall<number>("toUInt8", cond)
+}
+
+/** Whether any of a session's rows met `cond`; 1 when there is no condition. */
+function matchFlag(cond: CH.Condition | undefined): CH.Expr<number> {
+	return cond === undefined ? CH.lit(1) : CH.max_(asFlag(cond))
+}
+
+/**
+ * `filters` as a facet branch reads them: without the facet's own filter, so the alternatives stay
+ * listed. The same reading `replaysWhere` gives `exclude`, as a value, so facets whose
+ * remaining filters agree can share one cookieless-visit pipeline.
+ */
+function withoutFacet(filters: WebAnalyticsFilters, exclude?: WebAnalyticsFacetKey): WebAnalyticsFilters {
+	return exclude === undefined ? filters : { ...filters, [ownFilter(exclude)]: undefined }
+}
+
+/** The filter a facet branch leaves out: its own, or `pagePath` for the entry and exit pages. */
+const ownFilter = (facet: WebAnalyticsFacetKey): keyof WebAnalyticsFilters =>
+	facet === "entryPath" || facet === "exitPath" ? "pagePath" : facet
+
+/**
+ * Cookieless sessions as visits, one row each, in the shape of {@link visitsSource}. The cookieless
+ * SDK keeps nothing on the device, so on a site that reloads per page every page load is its own
+ * `SessionId`; the gateway's daily visitor id (a hash of IP and user agent) ties them together.
+ * A visitor's session that starts within {@link COOKIELESS_VISIT_GAP_MS} of the latest end so far
+ * continues the visit.
+ *
+ * Device, browser, OS and traffic come from the user agent the visitor id hashes, so they narrow
+ * sessions. Country and language are read per request and can change within a visit, so like
+ * referrer and UTM they are the visit's first page's; the page and event filters match any of its
+ * pages. Those narrow visits.
+ */
+function cookielessSessionsQuery(filters: WebAnalyticsFilters, sessionsFrom?: CH.Expr<DateTime.Utc>) {
+	// One row per session (its start, heartbeat and end rows folded), with the latest end among the
+	// visitor's earlier sessions: 0 for the first, and an overlapping second tab stays in its visit.
+	// The visitor id is the newest row's: the gateway derives it per request, so a session that
+	// crosses UTC midnight or changes IP carries two, and it joins the visitor it ended as.
+	const sessions = from(Datasources.sessionReplays)
+		.select(($) => {
+			const [pageMatch, eventMatch] = sessionMatchConditions(
+				$.SessionId,
+				filters,
+				undefined,
+				cookielessSessionIds(sessionsFrom),
+			)
+			const startMs = CH.min_(epochMs($.StartTime))
+			// An ended row knows its duration; an open one its last heartbeat, else only its start.
+			const endMs = CH.max_(
+				CH.if_(
+					$.DurationMs.isNotNull(),
+					epochMs($.StartTime).add(assumeNotNull($.DurationMs)),
+					epochMs(CH.coalesce($.LastActivityAt, $.StartTime)),
+				),
+			)
+			const visitorId = CH.argMax($.VisitorId, $.Version)
+			return {
+				sessionId: $.SessionId,
+				visitorId,
+				startTime: CH.min_($.StartTime),
+				startMs,
+				endMs,
+				priorEndMs: CH.over(
+					CH.max_(endMs),
+					CH.windowSpec({
+						partitionBy: [visitorId],
+						orderBy: [
+							[startMs, "asc"],
+							[$.SessionId, "asc"],
+						],
+						frame: CH.rowsBetween(CH.unboundedPreceding, CH.preceding(1)),
+					}),
+				),
+				lastActivityAt: CH.max_(CH.coalesce($.LastActivityAt, $.StartTime)),
+				pageViews: CH.max_($.PageViews),
+				// Apart, since a visit can view the page in one page load and fire the event in another.
+				pageMatched: matchFlag(pageMatch),
+				eventMatched: matchFlag(eventMatch),
+				userAgent: CH.any_($.UserAgent),
+				host: CH.any_($.Host),
+				entryPath: CH.any_($.EntryPath),
+				exitPath: CH.argMax($.ExitPath, $.Version),
+				referrerHost: CH.any_($.ReferrerHost),
+				utmSource: CH.any_($.UtmSource),
+				utmMedium: CH.any_($.UtmMedium),
+				utmCampaign: CH.any_($.UtmCampaign),
+				// Derived per request from the client IP, so the newest row's, as for the visitor id.
+				country: CH.argMax($.Country, $.Version),
+				language: CH.argMax($.Language, $.Version),
+				ended: CH.argMax(asFlag($.DurationMs.isNotNull()), $.Version),
+				deviceType: CH.any_($.DeviceType),
+				browserName: CH.any_($.BrowserName),
+				osName: CH.any_($.OsName),
+			}
+		})
+		.where(($) => [
+			...replaysWhere(
+				$,
+				{
+					...filters,
+					host: undefined,
+					pagePath: undefined,
+					eventName: undefined,
+					referrerHost: undefined,
+					utmSource: undefined,
+					utmMedium: undefined,
+					utmCampaign: undefined,
+					country: undefined,
+					language: undefined,
+				},
+				undefined,
+				sessionsFrom,
+			),
+			$.VisitorIsNew.eq(VISITOR_IS_NEW_UNKNOWN),
+			$.VisitorId.neq(""),
+		])
+		.groupBy("sessionId")
+
+	// Each session numbered by the visits that started up to it: a visit starts where the gap since
+	// the latest earlier end exceeds the idle timeout.
+	return fromQuery(sessions, "cookieless_sessions").select(($) => ({
+		sessionId: $.sessionId,
+		visitorId: $.visitorId,
+		startTime: $.startTime,
+		startMs: $.startMs,
+		endMs: $.endMs,
+		lastActivityAt: $.lastActivityAt,
+		pageViews: $.pageViews,
+		pageMatched: $.pageMatched,
+		eventMatched: $.eventMatched,
+		userAgent: $.userAgent,
+		host: $.host,
+		entryPath: $.entryPath,
+		exitPath: $.exitPath,
+		referrerHost: $.referrerHost,
+		utmSource: $.utmSource,
+		utmMedium: $.utmMedium,
+		utmCampaign: $.utmCampaign,
+		country: $.country,
+		ended: $.ended,
+		deviceType: $.deviceType,
+		browserName: $.browserName,
+		osName: $.osName,
+		language: $.language,
+		visitIndex: CH.over(
+			CH.sum(asFlag($.startMs.gt($.priorEndMs.add(COOKIELESS_VISIT_GAP_MS)))),
+			CH.windowSpec({
+				partitionBy: [$.visitorId],
+				orderBy: [
+					[$.startMs, "asc"],
+					[$.sessionId, "asc"],
+				],
+				frame: CH.rowsBetween(CH.unboundedPreceding, CH.currentRow),
+			}),
+		),
+	}))
+}
+
+/**
+ * Every cookieless session in range. The page and event sets the cookieless pipeline matches
+ * against are narrowed to these, so an org without cookieless traffic doesn't build them in full.
+ */
+function cookielessSessionIds(sessionsFrom?: CH.Expr<DateTime.Utc>): SessionIdsQuery {
+	return from(Datasources.sessionReplays)
+		.select(($) => ({ sessionId: $.SessionId }))
+		.where(($) => [
+			$.OrgId.eq(orgIdParam),
+			$.StartTime.gte(sessionsFrom ?? param.dateTime("startTime")),
+			$.StartTime.lte(param.dateTime("endTime")),
+			$.VisitorIsNew.eq(VISITOR_IS_NEW_UNKNOWN),
+		])
+}
+
+/** The cookieless visits that pass `filters`, one row each, in the shape of {@link visitsSource}. */
+function cookielessVisitsQuery(filters: WebAnalyticsFilters, sessionsFrom?: CH.Expr<DateTime.Utc>) {
+	return fromQuery(cookielessSessionsQuery(filters, sessionsFrom), "cookieless_numbered")
+		.select(($) => ({
+			key: CH.concat($.visitorId, CH.lit("#"), CH.toString_($.visitIndex)),
+			visitorId: CH.any_($.visitorId),
+			visitorIsNew: CH.lit(VISITOR_IS_NEW_UNKNOWN),
+			startTime: CH.min_($.startTime),
+			lastActivityAt: CH.max_($.lastActivityAt),
+			// An open single page load's end is only its last heartbeat: 0, as an open cookie session.
+			durationMs: CH.if_(
+				CH.max_($.ended).eq(1).or(CH.count().gt(1)),
+				CH.max_($.endMs).sub(CH.min_($.startMs)),
+				CH.lit(0),
+			),
+			pageViews: CH.sum($.pageViews),
+			userAgent: CH.any_($.userAgent),
+			host: CH.argMin($.host, $.startMs),
+			entryPath: CH.argMin($.entryPath, $.startMs),
+			exitPath: CH.argMax($.exitPath, $.endMs),
+			referrerHost: CH.argMin($.referrerHost, $.startMs),
+			utmSource: CH.argMin($.utmSource, $.startMs),
+			utmMedium: CH.argMin($.utmMedium, $.startMs),
+			utmCampaign: CH.argMin($.utmCampaign, $.startMs),
+			country: CH.argMin($.country, $.startMs),
+			deviceType: CH.any_($.deviceType),
+			browserName: CH.any_($.browserName),
+			osName: CH.any_($.osName),
+			language: CH.argMin($.language, $.startMs),
+		}))
+		.groupBy("key")
+		.having(($) => visitConditions($, filters))
+}
+
+/** The `SessionId`s of the cookieless visits that pass `filters`, read as {@link cookielessVisitsQuery} reads them. */
+function cookielessVisitSessionsQuery(filters: WebAnalyticsFilters) {
+	const visits = fromQuery(cookielessSessionsQuery(filters), "cookieless_numbered")
+		.select(($) => ({
+			key: CH.concat($.visitorId, CH.lit("#"), CH.toString_($.visitIndex)),
+			sessionIds: CH.groupUniqArray($.sessionId),
+		}))
+		.groupBy("key")
+		.having(($) => visitConditions($, filters))
+	return fromQuery(visits, "cookieless_visit_sessions").select(($) => ({
+		sessionId: CH.arrayJoin($.sessionIds),
+	}))
+}
+
+const VISIT_ALIAS = "visit"
+
+/** Each cookieless session's visit key, numbered as {@link cookielessVisitsQuery} numbers them. */
+function cookielessVisitKeysQuery(filters: WebAnalyticsFilters) {
+	// Page and event filters narrow the page views themselves, not which page loads form a visit.
+	const numbering = { ...filters, pagePath: undefined, eventName: undefined }
+	return fromQuery(cookielessSessionsQuery(numbering), "cookieless_numbered").select(($) => ({
+		sessionId: $.sessionId,
+		visitKey: CH.concat($.visitorId, CH.lit("#"), CH.toString_($.visitIndex)),
+	}))
+}
+
+/**
+ * Page views' sessions: a cookieless visit counts once rather than once per page load. Rows with no
+ * visit key (cookie sessions, read through a LEFT JOIN) count by their own `SessionId`.
+ */
+function visitCount(sessionId: CH.Expr<string>, visit: { readonly visitKey: CH.Expr<string | null> }) {
+	const visitKey = CH.coalesce(visit.visitKey, CH.lit(""))
+	return CH.uniq(CH.if_(visitKey.neq(""), visitKey, sessionId))
+}
+
+interface NumberedSessionColumns extends AcquisitionColumns {
+	readonly startMs: CH.Expr<number>
+	readonly country: CH.Expr<string>
+	readonly language: CH.Expr<string>
+	readonly pageMatched: CH.Expr<number>
+	readonly eventMatched: CH.Expr<number>
+}
+
+/**
+ * The visit-level filters: a page or event matched on one of its pages, referrer, UTM, country and
+ * language of its first.
+ */
+function visitConditions($: NumberedSessionColumns, filters: WebAnalyticsFilters) {
+	return [
+		CH.max_($.pageMatched).eq(1),
+		CH.max_($.eventMatched).eq(1),
+		...acquisitionConditions(
+			{
+				referrerHost: CH.argMin($.referrerHost, $.startMs),
+				utmSource: CH.argMin($.utmSource, $.startMs),
+				utmMedium: CH.argMin($.utmMedium, $.startMs),
+				utmCampaign: CH.argMin($.utmCampaign, $.startMs),
+			},
+			filters,
+		),
+		CH.when(filters.country, (v: string) => CH.argMin($.country, $.startMs).eq(v)),
+		CH.when(filters.language, (v: string) => CH.argMin($.language, $.startMs).eq(v)),
+	]
+}
+
+/**
+ * The rows every session-level query on the page aggregates: each session's raw
+ * `session_replays` rows as before (still one per version until a merge, hence `uniq(key)`),
+ * plus one row per cookieless visit from {@link cookielessVisitsQuery}. `key` is the `SessionId`
+ * or the visit.
+ */
+function visitsSource(filters: WebAnalyticsFilters, sessionsFrom?: CH.Expr<DateTime.Utc>) {
+	return fromUnion(
+		unionAll(
+			cookieSessionsQuery(filters, undefined, sessionsFrom),
+			cookielessVisitsQuery(filters, sessionsFrom),
+		),
+		"visits",
+	)
+}
+
+/** The non-cookieless `session_replays` rows, in the shape of {@link visitsSource}. */
+function cookieSessionsQuery(
+	filters: WebAnalyticsFilters,
+	exclude?: WebAnalyticsFacetKey,
+	sessionsFrom?: CH.Expr<DateTime.Utc>,
+) {
+	return from(Datasources.sessionReplays)
+		.select(($) => ({
+			key: $.SessionId,
+			visitorId: $.VisitorId,
+			visitorIsNew: $.VisitorIsNew,
+			startTime: $.StartTime,
+			lastActivityAt: CH.coalesce($.LastActivityAt, $.StartTime),
+			durationMs: CH.ifNull($.DurationMs, CH.lit(0)),
+			pageViews: $.PageViews,
+			userAgent: $.UserAgent,
+			host: $.Host,
+			entryPath: $.EntryPath,
+			exitPath: $.ExitPath,
+			referrerHost: $.ReferrerHost,
+			utmSource: $.UtmSource,
+			utmMedium: $.UtmMedium,
+			utmCampaign: $.UtmCampaign,
+			country: $.Country,
+			deviceType: $.DeviceType,
+			browserName: $.BrowserName,
+			osName: $.OsName,
+			language: $.Language,
+		}))
+		.where(($) => [
+			...replaysWhere($, filters, exclude, sessionsFrom),
+			$.VisitorIsNew.neq(VISITOR_IS_NEW_UNKNOWN),
+		])
+}
+
+/**
+ * The `eventName` filter on the page-view queries: the sessions that fired the event, plus every
+ * page load of a cookieless visit that fired it in one of them, as the session-level queries count.
+ */
+function visitEventSemiJoin(
+	sessionId: CH.Expr<string>,
+	filters: WebAnalyticsFilters,
+): CH.Condition | undefined {
+	const fired = eventSemiJoin(sessionId, filters)
+	return fired === undefined
+		? undefined
+		: CH.or(
+				fired,
+				inSubquery(
+					sessionId,
+					cookielessVisitSessionsQuery({ ...filters, host: undefined, pagePath: undefined }),
+				),
+			)
+}
+
 /** WHERE conditions for the page-view queries over raw `session_events`. */
 function navigationWhereRaw(
 	$: EventsAccessor,
@@ -426,7 +898,7 @@ function navigationWhereRaw(
 	return [
 		...navigationConditionsRaw($, filters),
 		replaysSemiJoin($.SessionId, filters),
-		eventSemiJoin($.SessionId, filters),
+		visitEventSemiJoin($.SessionId, filters),
 	]
 }
 
@@ -438,7 +910,7 @@ function navigationWhereRollup(
 	return [
 		...navigationConditionsRollup($, filters),
 		replaysSemiJoin($.SessionId, filters),
-		eventSemiJoin($.SessionId, filters),
+		visitEventSemiJoin($.SessionId, filters),
 	]
 }
 
@@ -507,25 +979,23 @@ export const VISITOR_IS_NEW_UNKNOWN = 2
 export function webAnalyticsSummaryQuery(
 	filters: WebAnalyticsFilters = {},
 ): CHQuery<ColumnDefs, WebAnalyticsSummaryOutput> {
-	return from(Datasources.sessionReplays)
+	return visitsSource(filters)
 		.select(($) => ({
-			visitors: CH.uniqIf($.VisitorId, $.VisitorId.neq("")),
-			sessions: CH.uniq($.SessionId),
-			newSessions: CH.uniqIf($.SessionId, $.VisitorIsNew.eq(1)),
-			bouncedSessions: CH.uniqIf($.SessionId, $.VisitorId.neq("")).sub(
-				CH.uniqIf($.SessionId, $.PageViews.gt(1).and($.VisitorId.neq(""))),
+			visitors: CH.uniqIf($.visitorId, $.visitorId.neq("")),
+			sessions: CH.uniq($.key),
+			newSessions: CH.uniqIf($.key, $.visitorIsNew.eq(1)),
+			bouncedSessions: CH.uniqIf($.key, $.visitorId.neq("")).sub(
+				CH.uniqIf($.key, $.pageViews.gt(1).and($.visitorId.neq(""))),
 			),
-			identifiedSessions: CH.uniqIf($.SessionId, $.VisitorId.neq("")),
+			identifiedSessions: CH.uniqIf($.key, $.visitorId.neq("")),
 			unknownHistorySessions: CH.uniqIf(
-				$.SessionId,
-				$.VisitorIsNew.eq(VISITOR_IS_NEW_UNKNOWN).and($.VisitorId.neq("")),
+				$.key,
+				$.visitorIsNew.eq(VISITOR_IS_NEW_UNKNOWN).and($.visitorId.neq("")),
 			),
-			botSessions: CH.uniqIf($.SessionId, isBotCond($.UserAgent)),
-			// avgIf over the ended rows only: the v1 row's DurationMs is NULL, and
-			// including it would average NULLs into the result.
-			avgDurationMs: CH.round_(finiteOrZero(CH.avgIf(assumeNotNull($.DurationMs), $.DurationMs.gt(0)))),
+			botSessions: CH.uniqIf($.key, isBotCond($.userAgent)),
+			// avgIf over ended rows only: an open session (the v1 row) reads 0.
+			avgDurationMs: CH.round_(finiteOrZero(CH.avgIf($.durationMs, $.durationMs.gt(0)))),
 		}))
-		.where(($) => replaysWhere($, filters))
 		.format("JSON")
 }
 
@@ -561,16 +1031,13 @@ export function webAnalyticsLiveQuery(
 	opts: WebAnalyticsLiveOpts = {},
 ): CHQuery<ColumnDefs, WebAnalyticsLiveOutput> {
 	const windowSeconds = opts.windowSeconds ?? SESSION_LIVE_WINDOW_SECONDS
-	return from(Datasources.sessionReplays)
+	return visitsSource(opts)
 		.select(($) => ({
-			visitors: CH.uniqIf($.VisitorId, $.VisitorId.neq("")),
-			sessions: CH.uniq($.SessionId),
+			visitors: CH.uniqIf($.visitorId, $.visitorId.neq("")),
+			sessions: CH.uniq($.key),
 		}))
 		.where(($) => [
-			...replaysWhere($, opts),
-			CH.coalesce($.LastActivityAt, $.StartTime).gte(
-				CH.intervalSub(CH.toDateTime(utcSecondsParam("endTime")), windowSeconds),
-			),
+			$.lastActivityAt.gte(CH.intervalSub(CH.toDateTime(utcSecondsParam("endTime")), windowSeconds)),
 		])
 		.format("JSON")
 }
@@ -617,25 +1084,23 @@ export function webAnalyticsTimeseriesQuery(
 	opts: WebAnalyticsTimeseriesOpts = {},
 ): CHQuery<ColumnDefs, WebAnalyticsTimeseriesOutput> {
 	const bucketSeconds = opts.bucketSeconds ?? 3600
-	return from(Datasources.sessionReplays)
+	return visitsSource(opts)
 		.select(($) => ({
-			bucket: CH.toStartOfInterval($.StartTime, bucketSeconds),
-			visitors: CH.uniqIf($.VisitorId, $.VisitorId.neq("")),
-			sessions: CH.uniq($.SessionId),
-			newSessions: CH.uniqIf($.SessionId, $.VisitorIsNew.eq(1)),
-			bouncedSessions: CH.uniqIf($.SessionId, $.VisitorId.neq("")).sub(
-				CH.uniqIf($.SessionId, $.PageViews.gt(1).and($.VisitorId.neq(""))),
+			bucket: CH.toStartOfInterval($.startTime, bucketSeconds),
+			visitors: CH.uniqIf($.visitorId, $.visitorId.neq("")),
+			sessions: CH.uniq($.key),
+			newSessions: CH.uniqIf($.key, $.visitorIsNew.eq(1)),
+			bouncedSessions: CH.uniqIf($.key, $.visitorId.neq("")).sub(
+				CH.uniqIf($.key, $.pageViews.gt(1).and($.visitorId.neq(""))),
 			),
-			identifiedSessions: CH.uniqIf($.SessionId, $.VisitorId.neq("")),
+			identifiedSessions: CH.uniqIf($.key, $.visitorId.neq("")),
 			unknownHistorySessions: CH.uniqIf(
-				$.SessionId,
-				$.VisitorIsNew.eq(VISITOR_IS_NEW_UNKNOWN).and($.VisitorId.neq("")),
+				$.key,
+				$.visitorIsNew.eq(VISITOR_IS_NEW_UNKNOWN).and($.visitorId.neq("")),
 			),
-			// avgIf over the ended rows only — same as the summary: the v1 row's
-			// DurationMs is NULL and would average in as a NULL.
-			avgDurationMs: CH.round_(finiteOrZero(CH.avgIf(assumeNotNull($.DurationMs), $.DurationMs.gt(0)))),
+			// Same as the summary: ended rows only.
+			avgDurationMs: CH.round_(finiteOrZero(CH.avgIf($.durationMs, $.durationMs.gt(0)))),
 		}))
-		.where(($) => replaysWhere($, opts))
 		.groupBy("bucket")
 		.orderBy(["bucket", "asc"])
 		.format("JSON")
@@ -664,21 +1129,27 @@ export function webAnalyticsPageviewsTimeseriesQuery(
 ): CHQuery<ColumnDefs, WebAnalyticsPageviewsTimeseriesOutput> {
 	const bucketSeconds = opts.bucketSeconds ?? 3600
 	return opts.useProductEvents
-		? from(Datasources.productEvents)
+		? from(Datasources.productEvents, "e")
+				.leftJoinQuery(cookielessVisitKeysQuery(opts), VISIT_ALIAS, (e, v) =>
+					e.SessionId.eq(v.sessionId),
+				)
 				.select(($) => ({
 					bucket: CH.toStartOfInterval($.Timestamp, bucketSeconds),
 					pageViews: CH.count(),
-					sessions: CH.uniq($.SessionId),
+					sessions: visitCount($.SessionId, $[VISIT_ALIAS]),
 				}))
 				.where(($) => navigationWhereRollup($, opts))
 				.groupBy("bucket")
 				.orderBy(["bucket", "asc"])
 				.format("JSON")
-		: from(Datasources.sessionEvents)
+		: from(Datasources.sessionEvents, "e")
+				.leftJoinQuery(cookielessVisitKeysQuery(opts), VISIT_ALIAS, (e, v) =>
+					e.SessionId.eq(v.sessionId),
+				)
 				.select(($) => ({
 					bucket: CH.toStartOfInterval($.Timestamp, bucketSeconds),
 					pageViews: CH.count(),
-					sessions: CH.uniq($.SessionId),
+					sessions: visitCount($.SessionId, $[VISIT_ALIAS]),
 				}))
 				.where(($) => navigationWhereRaw($, opts))
 				.groupBy("bucket")
@@ -714,24 +1185,30 @@ export function webAnalyticsPagesQuery(
 ): CHQuery<ColumnDefs, WebAnalyticsPagesOutput> {
 	const limit = opts.limit ?? 100
 	return opts.useProductEvents
-		? from(Datasources.productEvents)
+		? from(Datasources.productEvents, "e")
+				.leftJoinQuery(cookielessVisitKeysQuery(opts), VISIT_ALIAS, (e, v) =>
+					e.SessionId.eq(v.sessionId),
+				)
 				.select(($) => ({
 					host: $.Host,
 					pagePath: $.PagePath,
 					pageViews: CH.count(),
-					sessions: CH.uniq($.SessionId),
+					sessions: visitCount($.SessionId, $[VISIT_ALIAS]),
 				}))
 				.where(($) => [...navigationWhereRollup($, opts), $.Host.neq("")])
 				.groupBy("host", "pagePath")
 				.orderBy(["pageViews", "desc"])
 				.limit(limit)
 				.format("JSON")
-		: from(Datasources.sessionEvents)
+		: from(Datasources.sessionEvents, "e")
+				.leftJoinQuery(cookielessVisitKeysQuery(opts), VISIT_ALIAS, (e, v) =>
+					e.SessionId.eq(v.sessionId),
+				)
 				.select(($) => ({
 					host: CH.domain_($.Url),
 					pagePath: CH.path_($.Url),
 					pageViews: CH.count(),
-					sessions: CH.uniq($.SessionId),
+					sessions: visitCount($.SessionId, $[VISIT_ALIAS]),
 				}))
 				.where(($) => [...navigationWhereRaw($, opts), CH.domain_($.Url).neq("")])
 				.groupBy("host", "pagePath")
@@ -765,23 +1242,22 @@ export interface WebAnalyticsEntryPagesOutput {
 export function webAnalyticsEntryPagesQuery(
 	opts: WebAnalyticsEntryPagesOpts = {},
 ): CHQuery<ColumnDefs, WebAnalyticsEntryPagesOutput> {
-	return from(Datasources.sessionReplays)
+	return visitsSource(opts)
 		.select(($) => ({
-			host: $.Host,
-			entryPath: $.EntryPath,
-			sessions: CH.uniq($.SessionId),
-			bouncedSessions: CH.uniqIf($.SessionId, $.VisitorId.neq("")).sub(
-				CH.uniqIf($.SessionId, $.PageViews.gt(1).and($.VisitorId.neq(""))),
+			host: $.host,
+			entryPath: $.entryPath,
+			sessions: CH.uniq($.key),
+			bouncedSessions: CH.uniqIf($.key, $.visitorId.neq("")).sub(
+				CH.uniqIf($.key, $.pageViews.gt(1).and($.visitorId.neq(""))),
 			),
-			identifiedSessions: CH.uniqIf($.SessionId, $.VisitorId.neq("")),
+			identifiedSessions: CH.uniqIf($.key, $.visitorId.neq("")),
 		}))
 		.where(($) => [
-			...replaysWhere($, opts),
-			$.EntryPath.neq(""),
+			$.entryPath.neq(""),
 			opts.entryPaths === undefined
 				? undefined
 				: CH.inList(
-						compileFnCall<string>("replaceRegexpAll", $.EntryPath, "/{2,}", "/"),
+						compileFnCall<string>("replaceRegexpAll", $.entryPath, "/{2,}", "/"),
 						Arr.map(opts.entryPaths, Str.replace(/\/{2,}/g, "/")),
 					),
 		])
@@ -879,47 +1355,136 @@ export type WebAnalyticsBreakdownsOutput = FacetOutput
  * suppression; the UI still labels it "Direct", the way every analytics
  * product does.)
  */
+interface BreakdownFacet {
+	readonly facetType: WebAnalyticsFacetKey
+	readonly column: keyof VisitColumns
+	/** `keep` reports the empty group as `WEB_ANALYTICS_UNSET`, `drop` leaves it out. */
+	readonly empty: "drop" | "keep"
+}
+
+const BREAKDOWN_FACETS: Arr.NonEmptyReadonlyArray<BreakdownFacet> = [
+	{ facetType: "referrerHost", column: "referrerHost", empty: "keep" },
+	{ facetType: "country", column: "country", empty: "drop" },
+	{ facetType: "deviceType", column: "deviceType", empty: "drop" },
+	{ facetType: "browserName", column: "browserName", empty: "drop" },
+	{ facetType: "osName", column: "osName", empty: "drop" },
+	{ facetType: "language", column: "language", empty: "drop" },
+	{ facetType: "utmSource", column: "utmSource", empty: "keep" },
+	{ facetType: "utmMedium", column: "utmMedium", empty: "keep" },
+	{ facetType: "utmCampaign", column: "utmCampaign", empty: "keep" },
+	{ facetType: "entryPath", column: "entryPath", empty: "drop" },
+	{ facetType: "exitPath", column: "exitPath", empty: "drop" },
+	{ facetType: "host", column: "host", empty: "drop" },
+]
+
+const replaysVisitColumns = ($: ReplaysAccessor): VisitColumns => ({
+	referrerHost: $.ReferrerHost,
+	utmSource: $.UtmSource,
+	utmMedium: $.UtmMedium,
+	utmCampaign: $.UtmCampaign,
+	host: $.Host,
+	entryPath: $.EntryPath,
+	exitPath: $.ExitPath,
+	country: $.Country,
+	deviceType: $.DeviceType,
+	browserName: $.BrowserName,
+	osName: $.OsName,
+	language: $.Language,
+})
+
+const facetName = (facet: BreakdownFacet, $: VisitColumns): CH.Expr<string> =>
+	facet.empty === "keep"
+		? CH.if_($[facet.column].eq(""), CH.lit(WEB_ANALYTICS_UNSET), $[facet.column])
+		: $[facet.column]
+
+const sqlString = (value: string) => `'${Str.replaceAll("'", "\\'")(Str.replaceAll("\\", "\\\\")(value))}'`
+
+/** {@link facetName} as SQL over the cookieless visit columns read under `alias`. */
+const facetNameSql = (facet: BreakdownFacet, alias: string): string => {
+	const column = `${alias}.${facet.column}`
+	return facet.empty === "keep"
+		? `if(${column} = '', ${sqlString(WEB_ANALYTICS_UNSET)}, ${column})`
+		: column
+}
+
 export function webAnalyticsBreakdownsQuery(
 	opts: WebAnalyticsBreakdownsOpts = {},
-): CHUnionQuery<WebAnalyticsBreakdownsOutput> {
+): CHQuery<ColumnDefs, WebAnalyticsBreakdownsOutput> {
 	const limit = opts.limitPerDimension ?? 50
 
-	const makeFacet = (
-		facetType: WebAnalyticsFacetKey,
-		column: ($: ReplaysAccessor) => CH.Expr<string>,
-		empty: "drop" | "keep" = "drop",
-	) =>
+	// Non-cookieless sessions: one branch per facet over `session_replays`, as before. Uncut, so a
+	// value's cookie and cookieless counts add up before the ranking below takes the top `limit`.
+	// uniq(SessionId), not count(): the v1/v2 rows of an un-merged session would weight it twice.
+	const sessionBranches = Arr.map(BREAKDOWN_FACETS, (facet) =>
 		from(Datasources.sessionReplays)
 			.select(($) => ({
-				name:
-					empty === "keep"
-						? CH.if_(column($).eq(""), CH.lit(WEB_ANALYTICS_UNSET), column($))
-						: column($),
-				// uniq(SessionId), not count(): the v1/v2 rows of an un-merged session
-				// would otherwise weight it twice in every dimension.
+				name: facetName(facet, replaysVisitColumns($)),
 				count: CH.uniq($.SessionId),
-				facetType: CH.lit(facetType),
+				facetType: CH.rawExpr<string>(`'${facet.facetType}'`, T.string),
 			}))
 			.where(($) => [
-				...replaysWhere($, opts, facetType),
-				...(empty === "keep" ? [] : [column($).neq("")]),
+				...replaysWhere($, opts, facet.facetType),
+				$.VisitorIsNew.neq(VISITOR_IS_NEW_UNKNOWN),
+				facet.empty === "keep" ? undefined : replaysVisitColumns($)[facet.column].neq(""),
 			])
-			.groupBy("name")
-			.orderBy(["count", "desc"])
-			.limit(limit)
+			.groupBy("name"),
+	)
 
-	return unionAll(
-		makeFacet("referrerHost", ($) => $.ReferrerHost, "keep"),
-		makeFacet("country", ($) => $.Country),
-		makeFacet("deviceType", ($) => $.DeviceType),
-		makeFacet("browserName", ($) => $.BrowserName),
-		makeFacet("osName", ($) => $.OsName),
-		makeFacet("language", ($) => $.Language),
-		makeFacet("utmSource", ($) => $.UtmSource, "keep"),
-		makeFacet("utmMedium", ($) => $.UtmMedium, "keep"),
-		makeFacet("utmCampaign", ($) => $.UtmCampaign, "keep"),
-		makeFacet("entryPath", ($) => $.EntryPath),
-		makeFacet("exitPath", ($) => $.ExitPath),
-		makeFacet("host", ($) => $.Host),
-	).format("JSON")
+	// Cookieless visits: one pipeline per distinct set of filters the facets read (one in total
+	// without filters), its facets fanned out with arrayJoin.
+	const facetGroups = Arr.groupBy(BREAKDOWN_FACETS, (facet): string => {
+		const own = ownFilter(facet.facetType)
+		return opts[own] === undefined ? "" : own
+	})
+	const visitBranches = Arr.map(Rec.values(facetGroups), (facets) => {
+		const fanned = fromQuery(
+			cookielessVisitsQuery(withoutFacet(opts, Arr.headNonEmpty(facets).facetType)),
+			"cookieless_visits",
+		).select(($) => ({
+			key: $.key,
+			facet: CH.untypedExpr(
+				`arrayJoin([${Arr.join(
+					Arr.map(
+						facets,
+						(facet) => `tuple('${facet.facetType}', ${facetNameSql(facet, "cookieless_visits")})`,
+					),
+					", ",
+				)}])`,
+			),
+		}))
+		return fromQuery(fanned, "cookieless_facets")
+			.select(($) => ({
+				name: CH.rawExpr<string>("tupleElement(cookieless_facets.facet, 2)", T.string),
+				count: CH.uniq($.key),
+				facetType: CH.rawExpr<string>("tupleElement(cookieless_facets.facet, 1)", T.string),
+			}))
+			.where(() => [CH.rawCond("tupleElement(cookieless_facets.facet, 2) != ''")])
+			.groupBy("name", "facetType")
+	})
+
+	const totals = fromUnion(unionAll(...Arr.appendAll(sessionBranches, visitBranches)), "facet_counts")
+		.select(($) => ({ name: $.name, facetType: $.facetType, count: CH.sum($.count) }))
+		.groupBy("facetType", "name")
+
+	const ranked = fromQuery(totals, "facet_totals").select(($) => ({
+		name: $.name,
+		count: $.count,
+		facetType: $.facetType,
+		rank: CH.over(
+			CH.rawExpr<number>("row_number()", T.uint64),
+			CH.windowSpec({
+				partitionBy: [$.facetType],
+				orderBy: [
+					[$.count, "desc"],
+					[$.name, "asc"],
+				],
+			}),
+		),
+	}))
+
+	return fromQuery(ranked, "facet_ranked")
+		.select(($) => ({ name: $.name, count: $.count, facetType: $.facetType }))
+		.where(($) => [$.rank.lte(limit)])
+		.orderBy(["facetType", "asc"], ["count", "desc"])
+		.format("JSON")
 }

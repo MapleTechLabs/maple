@@ -785,6 +785,8 @@
         "@maple/widgets": "workspace:*",
         "alchemy": "catalog:alchemy",
         "effect": "catalog:effect",
+        "entities": "4.5.0",
+        "micromark-util-decode-string": "2.0.1",
       },
       "devDependencies": {
         "@clerk/backend": "^3.36.2",

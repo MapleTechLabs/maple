@@ -127,6 +127,7 @@ export const checklistLocally = (argv: ReadonlyArray<string>) => {
 		checklist.steps,
 		(path, line) =>
 			`https://github.com/${owner}/${repo}/blob/${pr.head.sha}/${path}${line === undefined ? "" : `#L${line}`}`,
+		`https://github.com/${owner}/${repo}`,
 	)
 	console.log(`\n${section.length === 0 ? "Nothing before merge." : Arr.join(section, "\n")}`)
 	const privacy = privacyFindings(files)

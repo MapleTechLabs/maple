@@ -5,12 +5,24 @@ use std::time::{Duration, Instant};
 use crate::outbound;
 use dashmap::DashMap;
 
-#[derive(Clone, Debug, Eq, PartialEq)]
+#[derive(Clone, Eq, PartialEq)]
 pub struct ClickHouseTarget {
     pub endpoint: String,
     pub user: String,
     pub password: String,
     pub database: String,
+}
+
+/// Hand-written so `password` is not one `{:?}` away from a log line.
+impl std::fmt::Debug for ClickHouseTarget {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("ClickHouseTarget")
+            .field("endpoint", &self.endpoint)
+            .field("user", &self.user)
+            .field("password", &"[REDACTED]")
+            .field("database", &self.database)
+            .finish()
+    }
 }
 
 #[async_trait::async_trait]

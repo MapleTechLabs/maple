@@ -6,6 +6,7 @@
 // and `failureIdentifier` narrows it.
 import { Predicate, Array as Arr, String as Str } from "effect"
 import type { Exit, Tracer } from "effect"
+import type { HeadSampler } from "./head-sampler.js"
 
 /** A finished span, as handed to the `dropSpan` predicate. */
 export interface FinishedSpan {
@@ -56,6 +57,15 @@ export interface MapleSpanOptions {
 	 * Either matching makes the failure anticipated.
 	 */
 	readonly isAnticipatedError?: ((error: unknown) => boolean) | undefined
+	/**
+	 * W3C Baggage keys to copy onto every span as attributes, under the same name. Off by
+	 * default, and an allowlist because baggage can carry user data: only the keys named
+	 * here are stored. An attribute a span sets itself wins over the copy.
+	 *
+	 * Read from the `baggage` header of the request being served, or from Effect's
+	 * `HttpTraceContext.CurrentBaggage` (effect 4.1.8 or later) when the app set it.
+	 */
+	readonly baggageAttributes?: ReadonlyArray<string> | undefined
 }
 
 /** Internal input: sets are accepted wherever the public options take arrays. */
@@ -66,12 +76,15 @@ export interface SpanFilterInput {
 	readonly anticipatedErrorIdentifiers?: Iterable<string> | undefined
 	readonly anticipatedErrorTags?: Iterable<string> | undefined
 	readonly isAnticipatedError?: ((error: unknown) => boolean) | undefined
+	readonly baggageAttributes?: Iterable<string> | undefined
 	/**
 	 * Append each error's `[cause]` chain to `exception.stacktrace`, as Effect's
 	 * stock `OtlpTracer` does. Fingerprints hash the top stack frames, so a
 	 * preset keeps whatever it shipped with to avoid re-splitting error groups.
 	 */
 	readonly includeCauseInStack?: boolean | undefined
+	/** Decides which root traces export. Server presets build it from `traceSampleRate`. */
+	readonly sampler?: HeadSampler | undefined
 }
 
 export interface SpanFilter {
@@ -79,6 +92,9 @@ export interface SpanFilter {
 	readonly drop: ((span: FinishedSpan) => boolean) | undefined
 	readonly isAnticipated: ((error: unknown) => boolean) | undefined
 	readonly includeCauseInStack: boolean
+	readonly sampler: HeadSampler | undefined
+	/** The baggage allowlist, or `undefined` when nothing is copied. */
+	readonly baggageKeys: ReadonlyArray<string> | undefined
 }
 
 const prefixMatcher = (prefixes: Iterable<string> | undefined): ((name: string) => boolean) | undefined => {
@@ -125,10 +141,14 @@ export const resolveSpanFilter = (input: SpanFilterInput = {}): SpanFilter => {
 			? (error: unknown) => byIdentifier(error) || byPredicate(error)
 			: (byIdentifier ?? byPredicate)
 
+	const baggageKeys = [...(input.baggageAttributes ?? [])]
+
 	return {
 		dropSubtree: prefixMatcher(input.dropSpanSubtrees),
 		drop,
 		isAnticipated,
 		includeCauseInStack: input.includeCauseInStack ?? false,
+		sampler: input.sampler,
+		baggageKeys: baggageKeys.length > 0 ? baggageKeys : undefined,
 	}
 }
