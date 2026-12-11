@@ -94,7 +94,8 @@ Option.getOrUndefined(Option.map(Option.fromUndefinedOr(limit), clamp)) // the f
 A branch that is one call to a plain function (`clamp(limit)`, `Str.trim(name)`) passes the function
 itself. A member is passed bare only from a module namespace (`import * as`, or a module of
 `effect` such as `Str`) or a global like `Math`; a method of any other object keeps its arrow, since
-it may read `this`, and so does a `const` declared further down, which must not be read early.
+it may read `this`. A `const` keeps its arrow too when it could be read before it is set: declared
+further down, or called from a function declaration, which can run before the lines above it.
 
 `oxlint --fix` rewrites the sites it reports and adds the import; run it until nothing changes,
 since nested sites and the import take a pass each. A site keeps its report without a fix when a

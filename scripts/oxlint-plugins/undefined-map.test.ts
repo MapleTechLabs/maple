@@ -474,6 +474,7 @@ describe("no-manual-undefined-map: the fix", () => {
 	test("a branch that is one call becomes the function itself, when nothing is lost", () => {
 		const { output, reports } = fixed([
 			`import { String as Str } from "effect"`,
+			`import { pipe } from "effect"`,
 			`import { service } from "./service"`,
 			`import * as helpers from "./helpers"`,
 			PRELUDE,
@@ -496,6 +497,15 @@ describe("no-manual-undefined-map: the fix", () => {
 			// Read only when the value is present, so a `const` further down is not read too early.
 			`export const m = x === undefined ? undefined : later(x)`,
 			`export const o = x === undefined ? undefined : hoisted(x)`,
+			// A function from `effect` is not a module: `bind` needs it as the receiver.
+			`export const p = x === undefined ? undefined : pipe.bind(x)`,
+			`export const q = x === undefined ? undefined : String.call(x)`,
+			`export const r = x === undefined ? undefined : pipe.toString(x)`,
+			// A function declaration can be called before the `const` above it has run; an arrow cannot.
+			`export function early(value: string | undefined) {`,
+			`	return value === undefined ? undefined : f(value)`,
+			`}`,
+			`export const arrow = (value: string | undefined) => (value === undefined ? undefined : f(value))`,
 			`const later = (value: string) => value`,
 			`function hoisted(value: string) { return value }`,
 		])
@@ -512,6 +522,11 @@ describe("no-manual-undefined-map: the fix", () => {
 		expect(output).toContain(`l = ${mapped("x", "helpers.clean")}`)
 		expect(output).toContain(`m = ${mapped("x", "(x) => later(x)")}`)
 		expect(output).toContain(`o = ${mapped("x", "hoisted")}`)
+		expect(output).toContain(`p = ${mapped("x", "(x) => pipe.bind(x)")}`)
+		expect(output).toContain(`q = ${mapped("x", "(x) => String.call(x)")}`)
+		expect(output).toContain(`r = ${mapped("x", "(x) => pipe.toString(x)")}`)
+		expect(output).toContain(`return ${mapped("value", "(value) => f(value)")}`)
+		expect(output).toContain(`=> (${mapped("value", "f")})`)
 	})
 
 	test("the parameter never captures a name the branch already reads", () => {
