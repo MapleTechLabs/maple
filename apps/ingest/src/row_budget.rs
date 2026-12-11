@@ -278,14 +278,13 @@ fn resource_cost(resource: Option<&Resource>, schema_url: &str) -> Attributes {
         let value = last.and_then(|attribute| attribute.value.as_ref());
         value.map(value_cost).unwrap_or_default()
     };
-    let mut service_name = named("service.name").json;
-    if service_name == 0 {
-        // None or an empty one: `unknown_service`, a colon and the executable's name.
-        let fallback = telemetry::UNKNOWN_SERVICE.len() as u64 + 1;
-        let executable = named("process.executable.name");
-        service_name = fallback + executable.json;
-        cost.work += fallback + executable.work;
-    }
+    // A resource whose service name reads as empty is stored as `unknown_service`, a colon and
+    // its executable's name. Whether it reads as empty is the encoder's call (zeroed bytes do),
+    // so the longer of the two covers both.
+    let fallback = telemetry::UNKNOWN_SERVICE.len() as u64 + 1;
+    let executable = named("process.executable.name");
+    let service_name = named("service.name").json.max(fallback + executable.json);
+    cost.work += fallback + executable.work;
     cost.json += service_name + text_json(schema_url);
     cost
 }
