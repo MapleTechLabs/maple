@@ -15605,6 +15605,11 @@ mod tests {
                 error.kind()
             );
         }
+        // The exception: more than the queue holds is the caller's, and its data is lost.
+        let too_large = PipelineError::TooLarge("more than the queue holds".to_owned());
+        let reply = api_error_from_pipeline(&too_large);
+        let on_span = otel_status_for_rejection(reply.status.as_u16(), process_error_kind(&reply));
+        assert_eq!((on_span, too_large.is_server_fault()), ("Error", false));
     }
 
     /// `MAPLE_TEST` is a PUBLIC constant, so a sentinel export is
