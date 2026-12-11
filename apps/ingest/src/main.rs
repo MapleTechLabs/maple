@@ -97,12 +97,18 @@ use maple_ingest::vercel_logs;
 use maple_ingest::vercel_traces;
 use maple_ingest::wal_store::WalSegmentStore;
 use moka::future::Cache;
-use opentelemetry_proto::tonic::collector::logs::v1::ExportLogsServiceRequest;
-use opentelemetry_proto::tonic::collector::metrics::v1::ExportMetricsServiceRequest;
+use opentelemetry_proto::tonic::collector::logs::v1::{
+    ExportLogsPartialSuccess, ExportLogsServiceRequest, ExportLogsServiceResponse,
+};
+use opentelemetry_proto::tonic::collector::metrics::v1::{
+    ExportMetricsPartialSuccess, ExportMetricsServiceRequest, ExportMetricsServiceResponse,
+};
 use opentelemetry_proto::tonic::collector::profiles::v1development::{
     ExportProfilesPartialSuccess, ExportProfilesServiceRequest, ExportProfilesServiceResponse,
 };
-use opentelemetry_proto::tonic::collector::trace::v1::ExportTraceServiceRequest;
+use opentelemetry_proto::tonic::collector::trace::v1::{
+    ExportTracePartialSuccess, ExportTraceServiceRequest, ExportTraceServiceResponse,
+};
 use opentelemetry_proto::tonic::common::v1::{any_value, AnyValue, InstrumentationScope, KeyValue};
 use opentelemetry_proto::tonic::logs::v1::{LogRecord, ResourceLogs, ScopeLogs};
 use opentelemetry_proto::tonic::resource::v1::Resource;
@@ -407,6 +413,14 @@ impl Signal {
             Self::Traces => IngestSignal::Traces,
             Self::Logs => IngestSignal::Logs,
             Self::Metrics => IngestSignal::Metrics,
+        }
+    }
+
+    fn export_kind(self) -> ExportKind {
+        match self {
+            Self::Traces => ExportKind::Traces,
+            Self::Logs => ExportKind::Logs,
+            Self::Metrics => ExportKind::Metrics,
         }
     }
 
@@ -3360,42 +3374,119 @@ struct ProfilesAccepted {
     rejected_profiles: usize,
 }
 
-/// The `ExportProfilesServiceResponse`, in the encoding the request used: empty for
-/// a full success, a partial success when rows were left out.
+/// The `ExportProfilesServiceResponse`: empty for a full success, a partial success
+/// when rows were left out.
 fn profiles_export_response(headers: &HeaderMap, accepted: ProfilesAccepted) -> Response {
-    let json = headers
-        .get(CONTENT_TYPE)
-        .and_then(|value| value.to_str().ok())
-        .is_some_and(|value| value.to_ascii_lowercase().contains("json"));
-    let partial_success = (accepted.rejected_profiles > 0).then(|| ExportProfilesPartialSuccess {
-        rejected_profiles: i64::try_from(accepted.rejected_profiles).unwrap_or(i64::MAX),
-        error_message: format!(
+    let partial = (accepted.rejected_profiles > 0).then(|| PartialSuccess {
+        rejected: accepted.rejected_profiles,
+        message: format!(
             "{} profile rows were larger than one export batch and were not stored",
             accepted.dropped_rows
         ),
     });
-    if json {
-        let body = partial_success.map_or_else(
-            || "{}".to_owned(),
-            |partial| {
-                serde_json::json!({
-                    "partialSuccess": {
-                        "rejectedProfiles": partial.rejected_profiles,
-                        "errorMessage": partial.error_message,
+    otlp_export_response(ExportKind::Profiles, request_is_json(headers), partial)
+}
+
+/// The signal an OTLP export response answers.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum ExportKind {
+    Traces,
+    Logs,
+    Metrics,
+    Profiles,
+}
+
+/// What an accepted export left out, as its response's `partial_success` reports it.
+#[derive(Clone, Debug, PartialEq, Eq)]
+struct PartialSuccess {
+    rejected: usize,
+    message: String,
+}
+
+/// Whether a request is OTLP/JSON, read as `detect_payload_format` reads it.
+fn request_is_json(headers: &HeaderMap) -> bool {
+    headers
+        .get(CONTENT_TYPE)
+        .and_then(|value| value.to_str().ok())
+        .is_some_and(|value| value.to_ascii_lowercase().contains("json"))
+}
+
+impl ExportKind {
+    /// The `partial_success` field counting this signal's rejected items, in OTLP/JSON.
+    const fn rejected_field(self) -> &'static str {
+        match self {
+            Self::Traces => "rejectedSpans",
+            Self::Logs => "rejectedLogRecords",
+            Self::Metrics => "rejectedDataPoints",
+            Self::Profiles => "rejectedProfiles",
+        }
+    }
+
+    /// The signal's export response as protobuf.
+    fn encode_response(self, rejected: Option<(i64, String)>) -> Vec<u8> {
+        match self {
+            Self::Traces => ExportTraceServiceResponse {
+                partial_success: rejected.map(|(rejected_spans, error_message)| {
+                    ExportTracePartialSuccess {
+                        rejected_spans,
+                        error_message,
                     }
-                })
-                .to_string()
+                }),
+            }
+            .encode_to_vec(),
+            Self::Logs => ExportLogsServiceResponse {
+                partial_success: rejected.map(|(rejected_log_records, error_message)| {
+                    ExportLogsPartialSuccess {
+                        rejected_log_records,
+                        error_message,
+                    }
+                }),
+            }
+            .encode_to_vec(),
+            Self::Metrics => ExportMetricsServiceResponse {
+                partial_success: rejected.map(|(rejected_data_points, error_message)| {
+                    ExportMetricsPartialSuccess {
+                        rejected_data_points,
+                        error_message,
+                    }
+                }),
+            }
+            .encode_to_vec(),
+            Self::Profiles => ExportProfilesServiceResponse {
+                partial_success: rejected.map(|(rejected_profiles, error_message)| {
+                    ExportProfilesPartialSuccess {
+                        rejected_profiles,
+                        error_message,
+                    }
+                }),
+            }
+            .encode_to_vec(),
+        }
+    }
+}
+
+/// An accepted export's `Export*ServiceResponse`, in the encoding the request used:
+/// empty for a full success, a `partial_success` when items were left out.
+fn otlp_export_response(kind: ExportKind, json: bool, partial: Option<PartialSuccess>) -> Response {
+    let rejected = partial.map(|partial| {
+        let count = i64::try_from(partial.rejected).unwrap_or(i64::MAX);
+        (count, partial.message)
+    });
+    if json {
+        // OTLP/JSON writes a 64-bit integer as a decimal string.
+        let body = rejected.map_or_else(
+            || "{}".to_owned(),
+            |(count, message)| {
+                let mut partial_success = JsonMap::new();
+                partial_success.insert(kind.rejected_field().to_owned(), count.to_string().into());
+                partial_success.insert("errorMessage".to_owned(), message.into());
+                serde_json::json!({ "partialSuccess": partial_success }).to_string()
             },
         );
         (StatusCode::OK, [(CONTENT_TYPE, "application/json")], body).into_response()
     } else {
-        let body = ExportProfilesServiceResponse { partial_success }.encode_to_vec();
-        (
-            StatusCode::OK,
-            [(CONTENT_TYPE, "application/x-protobuf")],
-            body,
-        )
-            .into_response()
+        let body = kind.encode_response(rejected);
+        (StatusCode::OK, [(CONTENT_TYPE, "application/x-protobuf")], body).into_response()
     }
 }
 
@@ -4684,7 +4775,7 @@ async fn handle_signal_inner(
         Span::current().record("maple.ingest.clickhouse_ready", false);
         debug!("Sentinel token; skipping resolve and forward");
         return Ok((
-            StatusCode::OK.into_response(),
+            accepted_response(ingress, headers, None),
             0,
             SENTINEL_ORG_ID.to_owned(),
             0,
@@ -4754,7 +4845,7 @@ async fn handle_signal_inner(
         })?;
     if admission == KeyAdmission::Drop {
         return Ok((
-            StatusCode::OK.into_response(),
+            accepted_response(ingress, headers, None),
             0,
             resolved_key.org_id.clone(),
             0,
@@ -4903,7 +4994,7 @@ async fn handle_signal_inner(
     if claims.all_paused {
         // Like a paused token source: success to the sender, nothing written or billed.
         return Ok((
-            StatusCode::OK.into_response(),
+            accepted_response(ingress, headers, None),
             0,
             resolved_key.org_id.clone(),
             0,
@@ -4943,7 +5034,7 @@ async fn handle_signal_inner(
         if item_count == 0 {
             // Metadata only, or every sample dropped: success, nothing written or billed.
             return Ok((
-                StatusCode::OK.into_response(),
+                accepted_response(ingress, headers, None),
                 0,
                 resolved_key.org_id.clone(),
                 0,
@@ -4977,13 +5068,13 @@ async fn handle_signal_inner(
     let item_count = claims.retained.metered_items(item_count);
 
     // A refusal before anything was written keeps its own kind, unlike a forward failure.
-    let response = response_result.map_err(|error| {
+    let processed = response_result.map_err(|error| {
         let kind = process_error_kind(&error);
         (error, kind)
     })?;
     // A collector refusal that left nothing stored is not key use, and 0 bytes to meter.
     let stored = batch_was_stored(
-        response.status().is_success(),
+        processed.status().is_success(),
         state.config.write_mode,
         native_destination_for(&resolved_key),
     );
@@ -4997,6 +5088,10 @@ async fn handle_signal_inner(
         record_stored_bytes(state, &resolved_key, signal.path(), &shares, decoded_bytes as u64);
     }
 
+    let response = match processed {
+        Processed::Stored => accepted_response(ingress, headers, None),
+        Processed::Relayed(response) => response,
+    };
     Ok((
         response,
         item_count,
@@ -5302,7 +5397,7 @@ async fn handle_cloudflare_logpush_inner(
                     .record_failure(&resolved.connector_id, &detail)
                     .await;
                 return Ok((
-                    response,
+                    response.into_response(),
                     0,
                     resolved.org_id.clone(),
                     LogpushOutcome::Rejected,
@@ -5336,7 +5431,7 @@ async fn handle_cloudflare_logpush_inner(
             }
 
             Ok((
-                response,
+                response.into_response(),
                 item_count,
                 resolved.org_id.clone(),
                 LogpushOutcome::Accepted,
@@ -5855,7 +5950,7 @@ async fn handle_gcp_logpush_inner(
         record_stored_bytes(state, &resolved.key, Signal::Logs.path(), &shares, metered_bytes as u64);
     }
 
-    Ok((response, GcpPushOutcome::Accepted))
+    Ok((response.into_response(), GcpPushOutcome::Accepted))
 }
 
 /// Connector ids are generated by the API; anything outside this alphabet is
@@ -8119,6 +8214,51 @@ fn process_error_kind(error: &ApiError) -> &'static str {
     }
 }
 
+/// How a payload `process_decoded_payload` took is answered.
+enum Processed {
+    /// Stored by the gateway, or dropped whole by the org's own rules: the gateway's reply.
+    Stored,
+    /// The collector's answer, relayed as it came.
+    Relayed(Response),
+}
+
+impl Processed {
+    fn status(&self) -> StatusCode {
+        match self {
+            Self::Stored => StatusCode::OK,
+            Self::Relayed(response) => response.status(),
+        }
+    }
+}
+
+/// The reply to a sender with its own format, which reads the status only.
+impl IntoResponse for Processed {
+    fn into_response(self) -> Response {
+        match self {
+            Self::Stored => StatusCode::OK.into_response(),
+            Self::Relayed(response) => response,
+        }
+    }
+}
+
+/// The reply to a request the gateway took: an OTLP export gets its export response,
+/// a sender with its own format a bare 200.
+fn accepted_response(
+    ingress: Ingress,
+    headers: &HeaderMap,
+    partial: Option<PartialSuccess>,
+) -> Response {
+    match ingress {
+        Ingress::Otlp(signal) => {
+            otlp_export_response(signal.export_kind(), request_is_json(headers), partial)
+        }
+        Ingress::VercelLogDrain
+        | Ingress::VercelAiGatewayDrain
+        | Ingress::VercelEventDrain(_)
+        | Ingress::PrometheusRemoteWrite => StatusCode::OK.into_response(),
+    }
+}
+
 #[hotpath::measure]
 #[expect(
     clippy::too_many_arguments,
@@ -8137,14 +8277,14 @@ async fn process_decoded_payload(
     retained: &mut Retained,
     received: Received,
     decode_memory: Option<&mut DecodeReservation>,
-) -> Result<Response, ApiError> {
+) -> Result<Processed, ApiError> {
     // Before the native/forward split: the WAL, S3 shipping and the collector never see raw values.
     let applied =
         apply_ingest_rules(state, decoded, &resolved_key.org_id, retained, decode_memory).await?;
     if applied.is_some() && decoded.resource_count() == 0 {
         // Every record was dropped by a rule: success to the sender, nothing written.
         record_rule_stats(state, signal, applied.as_ref());
-        return Ok(StatusCode::OK.into_response());
+        return Ok(Processed::Stored);
     }
     let destination = native_destination_for(resolved_key);
     Span::current().record("maple.ingest.destination", destination.as_str());
@@ -8208,7 +8348,7 @@ async fn process_decoded_payload(
         .await?;
         if destination == ExportDestination::ClickHouse {
             record_rule_stats(state, signal, applied.as_ref());
-            return Ok(StatusCode::OK.into_response());
+            return Ok(Processed::Stored);
         }
     } else if forward {
         // The collector builds the same rows, so the same ceiling applies.
@@ -8247,11 +8387,11 @@ async fn process_decoded_payload(
         ) {
             record_rule_stats(state, signal, applied.as_ref());
         }
-        return Ok(response);
+        return Ok(Processed::Relayed(response));
     }
 
     record_rule_stats(state, signal, applied.as_ref());
-    Ok(StatusCode::OK.into_response())
+    Ok(Processed::Stored)
 }
 
 /// What each resource a request names is stamped with for `signal`: that source's
@@ -12024,7 +12164,7 @@ mod tests {
 
         let json: serde_json::Value =
             serde_json::from_slice(&body("application/json", accepted).await).unwrap();
-        assert_eq!(json["partialSuccess"]["rejectedProfiles"], 2);
+        assert_eq!(json["partialSuccess"]["rejectedProfiles"], "2");
         assert!(json["partialSuccess"]["errorMessage"]
             .as_str()
             .unwrap()
@@ -21610,6 +21750,77 @@ mod tests {
                 grpc::grpc_status_for_refusal(queue()).code(),
                 tonic::Code::Unavailable
             );
+        }
+
+        /// One OTLP/HTTP export: its status, content type and body.
+        async fn export(
+            state: &Arc<AppState>,
+            raw_key: &str,
+            content_type: &'static str,
+            signal: Signal,
+            body: Vec<u8>,
+        ) -> (StatusCode, String, Bytes) {
+            let mut headers = test_headers(raw_key);
+            headers.insert(CONTENT_TYPE, HeaderValue::from_static(content_type));
+            let ingress = Ingress::Otlp(signal);
+            let response = handle_signal(Arc::clone(state), headers, body.into(), ingress).await;
+            let status = response.status();
+            let content_type = response
+                .headers()
+                .get(CONTENT_TYPE)
+                .and_then(|value| value.to_str().ok())
+                .unwrap_or_default()
+                .to_owned();
+            let body = axum::body::to_bytes(response.into_body(), usize::MAX)
+                .await
+                .unwrap();
+            (status, content_type, body)
+        }
+
+        /// A success is the signal's `Export*ServiceResponse` in the encoding the request
+        /// used. A JSON exporter parses the body, so an empty one is an error to it.
+        #[tokio::test]
+        async fn accepted_exports_answer_with_an_export_response() {
+            let queue_dir = unique_main_test_dir("export-response");
+            let raw_key = "maple_sk_test_export_response";
+            let (state, _imports) =
+                native_test_state(raw_key, "org_export_response", &queue_dir).await;
+            let state = Arc::new(state);
+            let logs = test_log_request("answered");
+            let (json, protobuf) = ("application/json", "application/x-protobuf");
+
+            let (status, content_type, body) =
+                export(&state, raw_key, protobuf, Signal::Logs, logs.encode_to_vec()).await;
+            assert_eq!((status, content_type.as_str()), (StatusCode::OK, protobuf));
+            let reply = ExportLogsServiceResponse::decode(body).unwrap();
+            assert_eq!(reply.partial_success, None);
+
+            let as_json = serde_json::to_vec(&logs).unwrap();
+            let (status, content_type, body) =
+                export(&state, raw_key, json, Signal::Logs, as_json).await;
+            assert_eq!((status, content_type.as_str()), (StatusCode::OK, json));
+            assert_eq!(body.as_ref(), b"{}");
+
+            // Every signal, and a request the gateway answers before storing anything.
+            let empty_traces = br#"{"resourceSpans":[]}"#.to_vec();
+            let (status, content_type, body) =
+                export(&state, raw_key, json, Signal::Traces, empty_traces.clone()).await;
+            assert_eq!((status, content_type.as_str()), (StatusCode::OK, json));
+            assert_eq!(body.as_ref(), b"{}");
+            let (_, content_type, body) =
+                export(&state, raw_key, protobuf, Signal::Traces, Vec::new()).await;
+            assert_eq!(content_type, protobuf);
+            assert!(ExportTraceServiceResponse::decode(body).is_ok());
+            let (_, content_type, body) =
+                export(&state, raw_key, protobuf, Signal::Metrics, Vec::new()).await;
+            assert_eq!(content_type, protobuf);
+            assert!(ExportMetricsServiceResponse::decode(body).is_ok());
+            let (status, content_type, body) =
+                export(&state, "MAPLE_TEST", json, Signal::Traces, empty_traces).await;
+            assert_eq!((status, content_type.as_str()), (StatusCode::OK, json));
+            assert_eq!(body.as_ref(), b"{}");
+
+            drop(std::fs::remove_dir_all(&queue_dir));
         }
     }
 }
