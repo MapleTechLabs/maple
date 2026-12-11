@@ -215,11 +215,12 @@ const ENV_FILTERED_PIPES: ReadonlySet<string> = new Set([
  * the pipes under them filter on `deployment_env`; this adds it to their calls.
  */
 const withEnvironment =
-	(environment: string | undefined) =>
+	(environment: Option.Option<string>) =>
 	<A, E, R>(effect: Effect.Effect<A, E, R>): Effect.Effect<A, E, R | WarehouseExecutor> =>
-		environment === undefined
-			? effect
-			: Effect.flatMap(WarehouseExecutor, (executor) =>
+		Option.match(environment, {
+			onNone: () => effect,
+			onSome: (deployment_env) =>
+				Effect.flatMap(WarehouseExecutor, (executor) =>
 					Effect.provideService(effect, WarehouseExecutor, {
 						...executor,
 						query: <P extends WarehouseQueryName>(
@@ -229,19 +230,18 @@ const withEnvironment =
 						) =>
 							executor.query(
 								pipe,
-								ENV_FILTERED_PIPES.has(pipe)
-									? { ...params, deployment_env: environment }
-									: params,
+								ENV_FILTERED_PIPES.has(pipe) ? { ...params, deployment_env } : params,
 								options,
 							),
 					}),
-				)
+				),
+		})
 
-export const listServices = (p: { range: Range; environment?: string | undefined }) =>
+export const listServices = (p: { range: Range; environment: Option.Option<string> }) =>
 	dispatch(
 		obsListServices({
 			timeRange: p.range,
-			...Option.match(Option.fromUndefinedOr(p.environment), {
+			...Option.match(p.environment, {
 				onNone: () => undefined,
 				onSome: (environment) => ({ environment }),
 			}),
@@ -252,86 +252,66 @@ export const listServices = (p: { range: Range; environment?: string | undefined
 
 export const searchTraces = (p: {
 	range: Range
-	service?: string | undefined
-	spanName?: string | undefined
-	hasError?: boolean | undefined
-	minDurationMs?: number | undefined
-	maxDurationMs?: number | undefined
-	httpMethod?: string | undefined
-	traceId?: string | undefined
-	rootOnly?: boolean | undefined
-	environment?: string | undefined
-	attributeFilters?:
-		| ReadonlyArray<{
-				readonly key: string
-				readonly value: string
-				readonly mode?: "equals" | "exists"
-		  }>
-		| undefined
-	limit?: number | undefined
-	offset?: number | undefined
+	service: Option.Option<string>
+	spanName: Option.Option<string>
+	hasError: boolean
+	minDurationMs: Option.Option<number>
+	maxDurationMs: Option.Option<number>
+	httpMethod: Option.Option<string>
+	environment: Option.Option<string>
+	attributeFilters: ReadonlyArray<{
+		readonly key: string
+		readonly value: string
+		readonly mode?: "equals" | "exists"
+	}>
+	limit: number
+	offset: number
 }) =>
 	Effect.gen(function* () {
-		const attrs = p.attributeFilters ?? []
+		const attrs = p.attributeFilters
 		// Span-level search has no environment filter in either mode.
-		if (p.environment !== undefined && p.spanName !== undefined && p.rootOnly !== true) {
+		if (Option.isSome(p.environment) && Option.isSome(p.spanName)) {
 			return yield* new CliUsageError({
 				message: "--env cannot be combined with --span-name yet",
 				hint: "drop one of them; --env filters root spans, --span-name searches every span",
 			})
 		}
-		if (p.environment !== undefined && attrs.length > 0) {
+		if (Option.isSome(p.environment) && attrs.length > 0) {
 			return yield* new CliUsageError({
 				message: "--env cannot be combined with --attr yet",
 				hint: "drop --env when filtering by span attributes with --attr",
 			})
 		}
-		const firstAttr = attrs[0]
+		const firstAttr = Arr.head(attrs)
 		return yield* dispatch(
 			obsSearchTraces({
 				timeRange: p.range,
-				...Option.match(Option.fromUndefinedOr(p.service), {
+				...Option.match(p.service, {
 					onNone: () => undefined,
 					onSome: (service) => ({ service }),
 				}),
-				...Option.match(Option.fromUndefinedOr(p.spanName), {
+				...Option.match(p.spanName, {
 					onNone: () => undefined,
 					onSome: (spanName) => ({ spanName }),
 				}),
-				...(p.spanName ? { spanNameMatchMode: "contains" as const } : undefined),
-				...Option.match(Option.fromUndefinedOr(p.hasError), {
-					onNone: () => undefined,
-					onSome: (hasError) => ({ hasError }),
-				}),
-				...Option.match(Option.fromUndefinedOr(p.minDurationMs), {
+				...(Option.isSome(p.spanName) ? { spanNameMatchMode: "contains" as const } : undefined),
+				// Only ever `true`: without --errors there is no status filter at all.
+				...(p.hasError ? { hasError: true } : undefined),
+				...Option.match(p.minDurationMs, {
 					onNone: () => undefined,
 					onSome: (minDurationMs) => ({ minDurationMs }),
 				}),
-				...Option.match(Option.fromUndefinedOr(p.maxDurationMs), {
+				...Option.match(p.maxDurationMs, {
 					onNone: () => undefined,
 					onSome: (maxDurationMs) => ({ maxDurationMs }),
 				}),
-				...Option.match(Option.fromUndefinedOr(p.httpMethod), {
+				...Option.match(p.httpMethod, {
 					onNone: () => undefined,
 					onSome: (httpMethod) => ({ httpMethod }),
 				}),
-				...Option.match(Option.fromUndefinedOr(p.traceId), {
-					onNone: () => undefined,
-					onSome: (traceId) => ({ traceId }),
-				}),
-				...Option.match(Option.fromUndefinedOr(p.rootOnly), {
-					onNone: () => undefined,
-					onSome: (rootOnly) => ({ rootOnly }),
-				}),
 				...(attrs.length === 0 ? undefined : { attributeFilters: attrs }),
-				...Option.match(Option.fromUndefinedOr(p.limit), {
-					onNone: () => undefined,
-					onSome: (limit) => ({ limit }),
-				}),
-				...Option.match(Option.fromUndefinedOr(p.offset), {
-					onNone: () => undefined,
-					onSome: (offset) => ({ offset }),
-				}),
+				limit: p.limit,
+				offset: p.offset,
 			}).pipe(withEnvironment(p.environment)),
 			// `/v2/traces/search` matches root spans on an exact name and pages by
 			// cursor. The MCP tool searches spans by substring, takes a numeric
@@ -348,20 +328,21 @@ export const searchTraces = (p: {
 						}),
 					)
 				}
-				return p.environment === undefined &&
-					(p.spanName !== undefined || (p.offset ?? 0) > 0 || firstAttr !== undefined)
+				return Option.isNone(p.environment) &&
+					(Option.isSome(p.spanName) || p.offset > 0 || Option.isSome(firstAttr))
 					? RemoteMcp.searchTraces(mcp, {
 							...p,
-							...Option.match(Option.fromUndefinedOr(firstAttr), {
-								onNone: () => undefined,
-								onSome: (firstAttr) => ({
-									attributeKey: firstAttr.key,
-									...(firstAttr.mode === "exists" ||
-									(firstAttr.mode === undefined && firstAttr.value === "")
-										? undefined
-										: { attributeValue: firstAttr.value }),
-								}),
-							}),
+							attributeKey: Option.map(firstAttr, (attr) => attr.key),
+							// An existence filter, or a bare key, sends no value.
+							attributeValue: Option.map(
+								Option.filter(
+									firstAttr,
+									(attr) =>
+										attr.mode !== "exists" &&
+										(attr.mode !== undefined || attr.value !== ""),
+								),
+								(attr) => attr.value,
+							),
 						})
 					: Remote.searchTraces(v2, p)
 			},
@@ -375,13 +356,14 @@ export const searchTraces = (p: {
  */
 export const TRACE_LOOKBACK_DAYS = MAX_RETENTION_DAYS
 
-export const inspectTrace = (p: { traceId: string; range?: Range | undefined }) =>
+export const inspectTrace = (p: { traceId: string; range: Option.Option<Range> }) =>
 	dispatch(
 		obsInspectTrace(p.traceId, {
 			includeAttributes: true,
-			...(p.range === undefined
-				? { widenedLookbackHours: TRACE_LOOKBACK_DAYS * 24 }
-				: { timeRange: { startTime: p.range.startTime, endTime: p.range.endTime } }),
+			...Option.match(p.range, {
+				onNone: () => ({ widenedLookbackHours: TRACE_LOOKBACK_DAYS * 24 }),
+				onSome: (range) => ({ timeRange: { startTime: range.startTime, endTime: range.endTime } }),
+			}),
 		}),
 		({ v2 }) => Remote.inspectTrace(v2, p),
 		"span_hierarchy",
@@ -394,25 +376,22 @@ export const inspectTrace = (p: { traceId: string; range?: Range | undefined }) 
  */
 const localFindErrors = (p: {
 	range: Range
-	service?: string | undefined
-	environment?: string | undefined
-	limit?: number | undefined
+	service: Option.Option<string>
+	environment: Option.Option<string>
+	limit: number
 }) =>
 	Effect.gen(function* () {
 		const rows = yield* obsFindErrors({
 			timeRange: p.range,
-			...Option.match(Option.fromUndefinedOr(p.service), {
+			...Option.match(p.service, {
 				onNone: () => undefined,
 				onSome: (service) => ({ service }),
 			}),
-			...Option.match(Option.fromUndefinedOr(p.environment), {
+			...Option.match(p.environment, {
 				onNone: () => undefined,
 				onSome: (environment) => ({ environment }),
 			}),
-			...Option.match(Option.fromUndefinedOr(p.limit), {
-				onNone: () => undefined,
-				onSome: (limit) => ({ limit }),
-			}),
+			limit: p.limit,
 		})
 		const serviceOf = new Map<string, string>()
 		if (rows.length > 0) {
@@ -421,8 +400,14 @@ const localFindErrors = (p: {
 				CH.compile(
 					CH.errorIssuesQuery({
 						fingerprintHashes: Arr.map(rows, (r) => r.fingerprintHash),
-						...(p.service ? { services: [p.service] } : undefined),
-						...(p.environment ? { deploymentEnvs: [p.environment] } : undefined),
+						...Option.match(p.service, {
+							onNone: () => undefined,
+							onSome: (service) => ({ services: [service] }),
+						}),
+						...Option.match(p.environment, {
+							onNone: () => undefined,
+							onSome: (environment) => ({ deploymentEnvs: [environment] }),
+						}),
 						limit: rows.length,
 					}),
 					{ orgId: LOCAL_ORG_ID, startTime: p.range.startTime, endTime: p.range.endTime },
@@ -436,41 +421,42 @@ const localFindErrors = (p: {
 
 export const findErrors = (p: {
 	range: Range
-	service?: string | undefined
-	environment?: string | undefined
-	limit?: number | undefined
+	service: Option.Option<string>
+	environment: Option.Option<string>
+	limit: number
 }) => dispatch(localFindErrors(p), ({ mcp }) => RemoteMcp.findErrors(mcp, p), "errors_by_type")
 
 export const errorDetail = (p: {
 	fingerprintHash: string
 	range: Range
-	service?: string | undefined
-	limit?: number | undefined
+	service: Option.Option<string>
+	limit: number
 }) =>
 	dispatch(
 		obsErrorDetail({
 			fingerprintHash: p.fingerprintHash,
 			timeRange: p.range,
-			...Option.match(Option.fromUndefinedOr(p.service), {
+			...Option.match(p.service, {
 				onNone: () => undefined,
 				onSome: (service) => ({ service }),
 			}),
 			includeTimeseries: true,
-			...Option.match(Option.fromUndefinedOr(p.limit), {
-				onNone: () => undefined,
-				onSome: (limit) => ({ limit }),
-			}),
+			limit: p.limit,
 		}),
 		({ mcp }) => RemoteMcp.errorDetail(mcp, p),
 		"error_detail_traces",
 	)
 
-export const diagnoseService = (p: { serviceName: string; range: Range; environment?: string | undefined }) =>
+export const diagnoseService = (p: {
+	serviceName: string
+	range: Range
+	environment: Option.Option<string>
+}) =>
 	dispatch(
 		obsDiagnoseService({
 			serviceName: p.serviceName,
 			timeRange: p.range,
-			...Option.match(Option.fromUndefinedOr(p.environment), {
+			...Option.match(p.environment, {
 				onNone: () => undefined,
 				onSome: (environment) => ({ environment }),
 			}),
@@ -481,51 +467,42 @@ export const diagnoseService = (p: { serviceName: string; range: Range; environm
 
 export const searchLogs = (p: {
 	range: Range
-	service?: string | undefined
-	severity?: string | undefined
-	search?: string | undefined
-	traceId?: string | undefined
-	environment?: string | undefined
-	limit?: number | undefined
-	offset?: number | undefined
-	includeAttributes?: boolean | undefined
+	service: Option.Option<string>
+	severity: Option.Option<string>
+	search: Option.Option<string>
+	traceId: Option.Option<string>
+	environment: Option.Option<string>
+	limit: number
+	offset: number
+	includeAttributes: boolean
 }) =>
 	dispatch(
 		obsSearchLogs({
 			timeRange: p.range,
-			...Option.match(Option.fromUndefinedOr(p.service), {
+			...Option.match(p.service, {
 				onNone: () => undefined,
 				onSome: (service) => ({ service }),
 			}),
-			...Option.match(Option.fromUndefinedOr(p.severity), {
+			...Option.match(p.severity, {
 				onNone: () => undefined,
 				onSome: (severity) => ({ severity }),
 			}),
-			...Option.match(Option.fromUndefinedOr(p.search), {
+			...Option.match(p.search, {
 				onNone: () => undefined,
 				onSome: (search) => ({ search }),
 			}),
-			...Option.match(Option.fromUndefinedOr(p.traceId), {
+			...Option.match(p.traceId, {
 				onNone: () => undefined,
 				onSome: (traceId) => ({ traceId }),
 			}),
-			...Option.match(Option.fromUndefinedOr(p.limit), {
-				onNone: () => undefined,
-				onSome: (limit) => ({ limit }),
-			}),
-			...Option.match(Option.fromUndefinedOr(p.offset), {
-				onNone: () => undefined,
-				onSome: (offset) => ({ offset }),
-			}),
-			...Option.match(Option.fromUndefinedOr(p.includeAttributes), {
-				onNone: () => undefined,
-				onSome: (includeAttributes) => ({ includeAttributes }),
-			}),
+			limit: p.limit,
+			offset: p.offset,
+			includeAttributes: p.includeAttributes,
 		}).pipe(withEnvironment(p.environment)),
 		// A numeric offset needs the MCP tool, which has no environment filter
 		// and no attributes; v2 then explains why --offset is unavailable.
 		({ v2, mcp }): Effect.Effect<SearchLogsOutput, EitherFailure<"searchLogs">> =>
-			(p.offset ?? 0) > 0 && p.environment === undefined && p.includeAttributes !== true
+			p.offset > 0 && Option.isNone(p.environment) && !p.includeAttributes
 				? RemoteMcp.searchLogs(mcp, p)
 				: Remote.searchLogs(v2, p),
 		"list_logs",
@@ -533,72 +510,66 @@ export const searchLogs = (p: {
 
 export const mineLogPatterns = (p: {
 	range: Range
-	service?: string | undefined
-	severity?: string | undefined
-	search?: string | undefined
-	environment?: string | undefined
-	limit?: number | undefined
+	service: Option.Option<string>
+	severity: Option.Option<string>
+	search: Option.Option<string>
+	environment: Option.Option<string>
+	limit: number
 }) =>
 	dispatch(
 		obsMineLogPatterns({
 			timeRange: p.range,
-			...Option.match(Option.fromUndefinedOr(p.service), {
+			...Option.match(p.service, {
 				onNone: () => undefined,
 				onSome: (service) => ({ service }),
 			}),
-			...Option.match(Option.fromUndefinedOr(p.severity), {
+			...Option.match(p.severity, {
 				onNone: () => undefined,
 				onSome: (severity) => ({ severity }),
 			}),
-			...Option.match(Option.fromUndefinedOr(p.search), {
+			...Option.match(p.search, {
 				onNone: () => undefined,
 				onSome: (search) => ({ search }),
 			}),
-			...Option.match(Option.fromUndefinedOr(p.limit), {
-				onNone: () => undefined,
-				onSome: (limit) => ({ limit }),
-			}),
+			limit: p.limit,
 		}).pipe(withEnvironment(p.environment)),
 		// The MCP tool clusters a 10k-log sample server-side, as local mode does;
 		// it has no environment filter, so --env falls back to v2's 100-log page.
 		({ v2, mcp }): Effect.Effect<MineLogPatternsOutput, EitherFailure<"mineLogPatterns">> =>
-			p.environment === undefined ? RemoteMcp.mineLogPatterns(mcp, p) : Remote.mineLogPatterns(v2, p),
+			Option.isNone(p.environment) ? RemoteMcp.mineLogPatterns(mcp, p) : Remote.mineLogPatterns(v2, p),
 		"list_logs",
 	)
 
 export const compareLogPatterns = (p: {
 	before: Range
 	after: Range
-	service?: string | undefined
-	severity?: string | undefined
-	search?: string | undefined
-	environment?: string | undefined
-	limit?: number | undefined
+	service: Option.Option<string>
+	severity: Option.Option<string>
+	search: Option.Option<string>
+	environment: Option.Option<string>
+	limit: number
 }) =>
 	dispatch(
 		obsCompareLogPatterns({
 			before: p.before,
 			after: p.after,
-			...Option.match(Option.fromUndefinedOr(p.service), {
+			...Option.match(p.service, {
 				onNone: () => undefined,
 				onSome: (service) => ({ service }),
 			}),
-			...Option.match(Option.fromUndefinedOr(p.severity), {
+			...Option.match(p.severity, {
 				onNone: () => undefined,
 				onSome: (severity) => ({ severity }),
 			}),
-			...Option.match(Option.fromUndefinedOr(p.search), {
+			...Option.match(p.search, {
 				onNone: () => undefined,
 				onSome: (search) => ({ search }),
 			}),
-			...Option.match(Option.fromUndefinedOr(p.environment), {
+			...Option.match(p.environment, {
 				onNone: () => undefined,
 				onSome: (environment) => ({ environment }),
 			}),
-			...Option.match(Option.fromUndefinedOr(p.limit), {
-				onNone: () => undefined,
-				onSome: (limit) => ({ limit }),
-			}),
+			limit: p.limit,
 		}),
 		({ mcp }) => RemoteMcp.compareLogPatterns(mcp, p),
 		"list_logs",
@@ -606,25 +577,22 @@ export const compareLogPatterns = (p: {
 
 export const findSlowTraces = (p: {
 	range: Range
-	service?: string | undefined
-	environment?: string | undefined
-	limit?: number | undefined
+	service: Option.Option<string>
+	environment: Option.Option<string>
+	limit: number
 }) =>
 	dispatch(
 		obsFindSlowTraces({
 			timeRange: p.range,
-			...Option.match(Option.fromUndefinedOr(p.service), {
+			...Option.match(p.service, {
 				onNone: () => undefined,
 				onSome: (service) => ({ service }),
 			}),
-			...Option.match(Option.fromUndefinedOr(p.environment), {
+			...Option.match(p.environment, {
 				onNone: () => undefined,
 				onSome: (environment) => ({ environment }),
 			}),
-			...Option.match(Option.fromUndefinedOr(p.limit), {
-				onNone: () => undefined,
-				onSome: (limit) => ({ limit }),
-			}),
+			limit: p.limit,
 		}),
 		({ mcp }) => RemoteMcp.findSlowTraces(mcp, p),
 		"slow_traces",
@@ -632,76 +600,57 @@ export const findSlowTraces = (p: {
 
 const localServiceMap = (p: {
 	range: Range
-	service?: string | undefined
-	environment?: string | undefined
+	service: Option.Option<string>
+	environment: Option.Option<string>
 }) =>
 	Effect.gen(function* () {
 		const executor = yield* WarehouseExecutor
 		const params = { orgId: LOCAL_ORG_ID, startTime: p.range.startTime, endTime: p.range.endTime }
 		// With -s, filter inside the query: the org-wide one keeps its top 200 edges first.
-		const edges =
-			p.service === undefined
-				? yield* obsServiceMap({
-						timeRange: p.range,
-						...Option.match(Option.fromUndefinedOr(p.environment), {
-							onNone: () => undefined,
-							onSome: (environment) => ({ environment }),
-						}),
-					})
-				: yield* Effect.map(
-						executor.compiledQuery(
-							CH.compile(
-								CH.serviceDependenciesInvolvingServiceQuery({
-									serviceName: p.service,
-									...Option.match(Option.fromUndefinedOr(p.environment), {
-										onNone: () => undefined,
-										onSome: (environment) => ({ deploymentEnv: environment }),
-									}),
-								}),
-								params,
-							),
-							{ profile: "aggregation", context: "cli.serviceMapEdges" },
+		const env = Option.match(p.environment, {
+			onNone: () => ({}),
+			onSome: (deploymentEnv) => ({ deploymentEnv }),
+		})
+		const edges = yield* Option.match(p.service, {
+			onNone: () =>
+				obsServiceMap({
+					timeRange: p.range,
+					...Option.match(p.environment, {
+						onNone: () => undefined,
+						onSome: (environment) => ({ environment }),
+					}),
+				}),
+			onSome: (serviceName) =>
+				Effect.map(
+					executor.compiledQuery(
+						CH.compile(
+							CH.serviceDependenciesInvolvingServiceQuery({ serviceName, ...env }),
+							params,
 						),
-						(rows) =>
-							Arr.map(rows, (e): ServiceEdge => ({
-								sourceService: e.sourceService,
-								targetService: e.targetService,
-								callCount: e.callCount,
-								errorCount: e.errorCount,
-								avgDurationMs: e.avgDurationMs,
-								maxDurationMs: e.maxDurationMs,
-							})),
-					)
-		const databases = yield* executor.compiledQuery(
-			p.service === undefined
-				? CH.serviceDbEdgesSQL(
-						p.environment === undefined ? {} : { deploymentEnv: p.environment },
-						params,
-					)
-				: CH.compile(
-						CH.serviceDbEdgesForServiceQuery({
-							serviceName: p.service,
-							...Option.match(Option.fromUndefinedOr(p.environment), {
-								onNone: () => undefined,
-								onSome: (environment) => ({ deploymentEnv: environment }),
-							}),
-						}),
-						params,
+						{ profile: "aggregation", context: "cli.serviceMapEdges" },
 					),
+					(rows) =>
+						Arr.map(rows, (e): ServiceEdge => ({
+							sourceService: e.sourceService,
+							targetService: e.targetService,
+							callCount: e.callCount,
+							errorCount: e.errorCount,
+							avgDurationMs: e.avgDurationMs,
+							maxDurationMs: e.maxDurationMs,
+						})),
+				),
+		})
+		const databases = yield* executor.compiledQuery(
+			Option.match(p.service, {
+				onNone: () => CH.serviceDbEdgesSQL(env, params),
+				onSome: (serviceName) =>
+					CH.compile(CH.serviceDbEdgesForServiceQuery({ serviceName, ...env }), params),
+			}),
 			{ profile: "aggregation", context: "cli.serviceMapDatabases" },
 		)
-		if (p.service === undefined) return { edges, databases } satisfies ServiceMapResult
+		if (Option.isNone(p.service)) return { edges, databases } satisfies ServiceMapResult
 		const external = yield* executor.compiledQuery(
-			CH.serviceExternalEdgesSQL(
-				{
-					serviceName: p.service,
-					...Option.match(Option.fromUndefinedOr(p.environment), {
-						onNone: () => undefined,
-						onSome: (environment) => ({ deploymentEnv: environment }),
-					}),
-				},
-				params,
-			),
+			CH.serviceExternalEdgesSQL({ serviceName: p.service.value, ...env }, params),
 			{ profile: "aggregation", context: "cli.serviceMapExternal" },
 		)
 		return { edges, databases, external } satisfies ServiceMapResult
@@ -709,8 +658,8 @@ const localServiceMap = (p: {
 
 export const serviceMap = (p: {
 	range: Range
-	service?: string | undefined
-	environment?: string | undefined
+	service: Option.Option<string>
+	environment: Option.Option<string>
 }) =>
 	dispatch(
 		localServiceMap(p),
@@ -720,27 +669,24 @@ export const serviceMap = (p: {
 
 export const attributeKeys = (p: {
 	source: AttrSource
-	scope?: AttrScope | undefined
-	service?: string | undefined
+	scope: Option.Option<AttrScope>
+	service: Option.Option<string>
 	range: Range
-	limit?: number | undefined
+	limit: number
 }) =>
 	dispatch(
 		obsAttributeKeys({
 			source: p.source,
-			...Option.match(Option.fromUndefinedOr(p.scope), {
+			...Option.match(p.scope, {
 				onNone: () => undefined,
 				onSome: (scope) => ({ scope }),
 			}),
-			...Option.match(Option.fromUndefinedOr(p.service), {
+			...Option.match(p.service, {
 				onNone: () => undefined,
 				onSome: (service) => ({ service }),
 			}),
 			timeRange: p.range,
-			...Option.match(Option.fromUndefinedOr(p.limit), {
-				onNone: () => undefined,
-				onSome: (limit) => ({ limit }),
-			}),
+			limit: p.limit,
 		}),
 		({ mcp }) => RemoteMcp.attributeKeys(mcp, p),
 		"attribute_keys",
@@ -749,28 +695,25 @@ export const attributeKeys = (p: {
 export const attributeValues = (p: {
 	key: string
 	source: AttrSource
-	scope?: AttrScope | undefined
-	service?: string | undefined
+	scope: Option.Option<AttrScope>
+	service: Option.Option<string>
 	range: Range
-	limit?: number | undefined
+	limit: number
 }) =>
 	dispatch(
 		obsAttributeValues({
 			source: p.source,
-			...Option.match(Option.fromUndefinedOr(p.scope), {
+			...Option.match(p.scope, {
 				onNone: () => undefined,
 				onSome: (scope) => ({ scope }),
 			}),
 			key: p.key,
-			...Option.match(Option.fromUndefinedOr(p.service), {
+			...Option.match(p.service, {
 				onNone: () => undefined,
 				onSome: (service) => ({ service }),
 			}),
 			timeRange: p.range,
-			...Option.match(Option.fromUndefinedOr(p.limit), {
-				onNone: () => undefined,
-				onSome: (limit) => ({ limit }),
-			}),
+			limit: p.limit,
 		}),
 		({ mcp }) => RemoteMcp.attributeValues(mcp, p),
 		"attribute_values",
@@ -783,7 +726,7 @@ export const topOperations = (p: {
 	serviceName: string
 	metric: TracesMetric
 	range: Range
-	limit?: number | undefined
+	limit: number
 }) =>
 	dispatch(
 		Effect.map(
@@ -791,10 +734,7 @@ export const topOperations = (p: {
 				serviceName: p.serviceName,
 				metric: p.metric,
 				timeRange: p.range,
-				...Option.match(Option.fromUndefinedOr(p.limit), {
-					onNone: () => undefined,
-					onSome: (limit) => ({ limit }),
-				}),
+				limit: p.limit,
 			}),
 			(rows) =>
 				Arr.map(rows, (r): TopOperationRow => ({
@@ -819,9 +759,9 @@ const asBoolean = (value: unknown): boolean =>
 
 export const listMetrics = (p: {
 	range: Range
-	service?: string | undefined
-	search?: string | undefined
-	limit?: number | undefined
+	service: Option.Option<string>
+	search: Option.Option<string>
+	limit: number
 }) =>
 	dispatch(
 		Effect.gen(function* () {
@@ -829,9 +769,9 @@ export const listMetrics = (p: {
 			const result = yield* executor.query("list_metrics", {
 				start_time: p.range.startTime,
 				end_time: p.range.endTime,
-				...(p.service ? { service: p.service } : undefined),
-				...(p.search ? { search: p.search } : undefined),
-				limit: p.limit ?? 100,
+				...Option.match(p.service, { onNone: () => undefined, onSome: (service) => ({ service }) }),
+				...Option.match(p.search, { onNone: () => undefined, onSome: (search) => ({ search }) }),
+				limit: p.limit,
 			})
 			// chDB returns the flag as 0/1; remote mode already returns a boolean.
 			return Arr.map(result.data, (m): ListMetricsOutput => ({
@@ -970,7 +910,7 @@ export const rawQuery = (p: { sql: string; range: Range }) =>
 
 // Custom traces analytics share the `group_by_*` presence-flag convention the
 // pipe dispatcher expects (see `pipeParamsToTraces*Opts`).
-const groupByParam = (groupBy?: string): Record<string, string> => {
+const groupByParam = (groupBy: string): Record<string, string> => {
 	switch (groupBy) {
 		case "service":
 			return { group_by_service: "1" }
@@ -987,36 +927,46 @@ const groupByParam = (groupBy?: string): Record<string, string> => {
 
 export const tracesTimeseries = (p: {
 	range: Range
-	service?: string | undefined
-	spanName?: string | undefined
-	groupBy?: string | undefined
-	errorsOnly?: boolean | undefined
-	environment?: string | undefined
-	bucketSeconds?: number | undefined
+	service: Option.Option<string>
+	spanName: Option.Option<string>
+	groupBy: string
+	errorsOnly: boolean
+	environment: Option.Option<string>
+	bucketSeconds: Option.Option<number>
 }) =>
 	dispatch(localTracesTimeseries(p), ({ v2 }) => Remote.tracesTimeseries(v2, p), "custom_traces_timeseries")
 
 const localTracesTimeseries = (p: {
 	range: Range
-	service?: string | undefined
-	spanName?: string | undefined
-	groupBy?: string | undefined
-	errorsOnly?: boolean | undefined
-	environment?: string | undefined
-	bucketSeconds?: number | undefined
+	service: Option.Option<string>
+	spanName: Option.Option<string>
+	groupBy: string
+	errorsOnly: boolean
+	environment: Option.Option<string>
+	bucketSeconds: Option.Option<number>
 }) =>
 	Effect.gen(function* () {
 		const executor = yield* WarehouseExecutor
 		const result = yield* executor.query("custom_traces_timeseries", {
 			start_time: p.range.startTime,
 			end_time: p.range.endTime,
-			...(p.bucketSeconds !== undefined && p.bucketSeconds > 0
-				? { bucket_seconds: p.bucketSeconds }
-				: undefined),
-			...(p.service ? { service_name: p.service } : undefined),
-			...(p.spanName ? { span_name: p.spanName } : undefined),
+			...Option.match(
+				Option.filter(p.bucketSeconds, (seconds) => seconds > 0),
+				{
+					onNone: () => undefined,
+					onSome: (bucket_seconds) => ({ bucket_seconds }),
+				},
+			),
+			...Option.match(p.service, {
+				onNone: () => undefined,
+				onSome: (service_name) => ({ service_name }),
+			}),
+			...Option.match(p.spanName, { onNone: () => undefined, onSome: (span_name) => ({ span_name }) }),
 			...(p.errorsOnly ? { errors_only: "1" } : undefined),
-			...(p.environment ? { environments: p.environment } : undefined),
+			...Option.match(p.environment, {
+				onNone: () => undefined,
+				onSome: (environments) => ({ environments }),
+			}),
 			...groupByParam(p.groupBy),
 		})
 		return Arr.map(result.data, (row): Record<string, unknown> => ({ ...row }))
@@ -1024,34 +974,40 @@ const localTracesTimeseries = (p: {
 
 export const tracesBreakdown = (p: {
 	range: Range
-	service?: string | undefined
-	spanName?: string | undefined
-	groupBy?: string | undefined
-	limit?: number | undefined
-	errorsOnly?: boolean | undefined
-	environment?: string | undefined
+	service: Option.Option<string>
+	spanName: Option.Option<string>
+	groupBy: string
+	limit: number
+	errorsOnly: boolean
+	environment: Option.Option<string>
 }) => dispatch(localTracesBreakdown(p), ({ v2 }) => Remote.tracesBreakdown(v2, p), "custom_traces_breakdown")
 
 const localTracesBreakdown = (p: {
 	range: Range
-	service?: string | undefined
-	spanName?: string | undefined
-	groupBy?: string | undefined
-	limit?: number | undefined
-	errorsOnly?: boolean | undefined
-	environment?: string | undefined
+	service: Option.Option<string>
+	spanName: Option.Option<string>
+	groupBy: string
+	limit: number
+	errorsOnly: boolean
+	environment: Option.Option<string>
 }) =>
 	Effect.gen(function* () {
 		const executor = yield* WarehouseExecutor
 		const result = yield* executor.query("custom_traces_breakdown", {
 			start_time: p.range.startTime,
 			end_time: p.range.endTime,
-			limit: p.limit ?? 10,
-			...(p.service ? { service_name: p.service } : undefined),
-			...(p.spanName ? { span_name: p.spanName } : undefined),
+			limit: p.limit,
+			...Option.match(p.service, {
+				onNone: () => undefined,
+				onSome: (service_name) => ({ service_name }),
+			}),
+			...Option.match(p.spanName, { onNone: () => undefined, onSome: (span_name) => ({ span_name }) }),
 			...(p.errorsOnly ? { errors_only: "1" } : undefined),
-			...(p.environment ? { environments: p.environment } : undefined),
-			...groupByParam(p.groupBy ?? "service"),
+			...Option.match(p.environment, {
+				onNone: () => undefined,
+				onSome: (environments) => ({ environments }),
+			}),
+			...groupByParam(p.groupBy),
 		})
 		return Arr.map(result.data, (row): Record<string, unknown> => ({ ...row }))
 	})
@@ -1059,7 +1015,7 @@ const localTracesBreakdown = (p: {
 export const compareServiceOverview = (p: {
 	current: Range
 	previous: Range
-	environment?: string | undefined
+	environment: Option.Option<string>
 }) =>
 	dispatch(
 		localCompareServiceOverview(p),
@@ -1070,7 +1026,7 @@ export const compareServiceOverview = (p: {
 const localCompareServiceOverview = (p: {
 	current: Range
 	previous: Range
-	environment?: string | undefined
+	environment: Option.Option<string>
 }) =>
 	Effect.gen(function* () {
 		const executor = yield* WarehouseExecutor
@@ -1079,7 +1035,10 @@ const localCompareServiceOverview = (p: {
 			current_end_time: p.current.endTime,
 			previous_start_time: p.previous.startTime,
 			previous_end_time: p.previous.endTime,
-			...(p.environment ? { environments: p.environment } : undefined),
+			...Option.match(p.environment, {
+				onNone: () => undefined,
+				onSome: (environments) => ({ environments }),
+			}),
 		})
 		const rows: ReadonlyArray<CompareRow> = result.data
 		return rows
@@ -1114,7 +1073,7 @@ export const serviceHasTelemetry = (service: string, range: Range) =>
 
 /** Service names with trace telemetry in the window, busiest first. */
 export const knownServices = (range: Range) =>
-	Effect.map(listServices({ range }), (services) =>
+	Effect.map(listServices({ range, environment: Option.none() }), (services) =>
 		Arr.map(
 			[...services].sort((a, b) => b.throughput - a.throughput),
 			(s) => s.name,
@@ -1138,8 +1097,8 @@ export interface MetricSeriesInput {
 	readonly name: string
 	readonly range: Range
 	readonly bucketSeconds: number
-	readonly service?: string | undefined
-	readonly environment?: string | undefined
+	readonly service: Option.Option<string>
+	readonly environment: Option.Option<string>
 }
 
 /** A found metric's series, or the catalog names that matched the search when it was not found. */
@@ -1160,7 +1119,10 @@ const localMetricSeries = (p: MetricSeriesInput) =>
 			CH.compile(
 				CH.listMetricsQuery({
 					search: p.name,
-					...(p.service ? { serviceName: p.service } : undefined),
+					...Option.match(p.service, {
+						onNone: () => undefined,
+						onSome: (serviceName) => ({ serviceName }),
+					}),
 					limit: 50,
 				}),
 				window,
@@ -1183,8 +1145,14 @@ const localMetricSeries = (p: MetricSeriesInput) =>
 		const series = {
 			groupBy: ["service"],
 			seriesLimit: 20,
-			...(p.service ? { serviceName: p.service } : undefined),
-			...(p.environment ? { environments: [p.environment] } : undefined),
+			...Option.match(p.service, {
+				onNone: () => undefined,
+				onSome: (serviceName) => ({ serviceName }),
+			}),
+			...Option.match(p.environment, {
+				onNone: () => undefined,
+				onSome: (environment) => ({ environments: [environment] }),
+			}),
 		}
 		const params = { ...window, bucketSeconds: p.bucketSeconds, metricName: p.name }
 		const options = { profile: "aggregation", context: "cli.metricSeries" } as const
@@ -1240,7 +1208,7 @@ const localMetricSeries = (p: MetricSeriesInput) =>
 
 const remoteMetricSeries = (client: MapleV2Client, p: MetricSeriesInput) =>
 	Effect.gen(function* () {
-		if (p.environment) {
+		if (Option.isSome(p.environment)) {
 			return yield* unsupportedInRemote(
 				"metrics_timeseries",
 				"/v2/metrics/timeseries has no deployment-environment filter.",
@@ -1248,11 +1216,8 @@ const remoteMetricSeries = (client: MapleV2Client, p: MetricSeriesInput) =>
 		}
 		const list = yield* Remote.listMetrics(client, {
 			range: p.range,
-			search: p.name,
-			...Option.match(Option.fromUndefinedOr(p.service), {
-				onNone: () => undefined,
-				onSome: (service) => ({ service }),
-			}),
+			search: Option.some(p.name),
+			service: p.service,
 			limit: 100,
 		})
 		const found = Arr.findFirst(list, (m) => m.metricName === p.name)
@@ -1273,10 +1238,7 @@ const remoteMetricSeries = (client: MapleV2Client, p: MetricSeriesInput) =>
 			metricType,
 			aggregation: rate ? "rate" : "avg",
 			bucketSeconds: p.bucketSeconds,
-			...Option.match(Option.fromUndefinedOr(p.service), {
-				onNone: () => undefined,
-				onSome: (service) => ({ service }),
-			}),
+			service: p.service,
 		})
 		return {
 			_tag: "found",
@@ -1299,10 +1261,10 @@ export interface MetricExemplarsInput {
 	readonly name: string
 	readonly range: Range
 	readonly bucketSeconds: number
-	readonly service?: string | undefined
-	readonly environment?: string | undefined
-	readonly perBucket?: number | undefined
-	readonly limit?: number | undefined
+	readonly service: Option.Option<string>
+	readonly environment: Option.Option<string>
+	readonly perBucket: number
+	readonly limit: number
 }
 
 /** The traces behind a metric's highest values: its exemplars, a few per time bucket. */
@@ -1312,16 +1274,13 @@ export const metricExemplars = (p: MetricExemplarsInput) =>
 			metricName: p.name,
 			timeRange: p.range,
 			bucketSeconds: p.bucketSeconds,
-			...(p.service ? { service: p.service } : undefined),
-			...(p.environment ? { environment: p.environment } : undefined),
-			...Option.match(Option.fromUndefinedOr(p.perBucket), {
+			...Option.match(p.service, { onNone: () => undefined, onSome: (service) => ({ service }) }),
+			...Option.match(p.environment, {
 				onNone: () => undefined,
-				onSome: (perBucket) => ({ perBucket }),
+				onSome: (environment) => ({ environment }),
 			}),
-			...Option.match(Option.fromUndefinedOr(p.limit), {
-				onNone: () => undefined,
-				onSome: (limit) => ({ limit }),
-			}),
+			perBucket: p.perBucket,
+			limit: p.limit,
 		}),
 		({ mcp }) => RemoteMcp.metricExemplars(mcp, p),
 		"metric_exemplars",
@@ -1332,7 +1291,7 @@ export const promqlQuery = (p: {
 	query: string
 	expr: Expr
 	window: PromqlWindow
-	step?: string | undefined
+	step: Option.Option<string>
 }) =>
 	dispatch(
 		Effect.map(runLocalPromql(p.expr, p.window), (result) => toPromqlOutput(p.query, p.window, result)),
@@ -1340,10 +1299,7 @@ export const promqlQuery = (p: {
 			RemoteMcp.queryPromql(mcp, {
 				query: p.query,
 				range: p.window.range,
-				...Option.match(Option.fromUndefinedOr(p.step), {
-					onNone: () => undefined,
-					onSome: (step) => ({ step }),
-				}),
+				step: p.step,
 				instant: p.window.stepMs === 0,
 			}),
 		"query_promql",

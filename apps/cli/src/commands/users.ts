@@ -1,7 +1,7 @@
 import * as Command from "effect/cli/Command"
 import * as Argument from "effect/cli/Argument"
 import * as Flag from "effect/cli/Flag"
-import { Effect, Option, Array as Arr } from "effect"
+import { Effect, Array as Arr } from "effect"
 import * as f from "../lib/flags"
 import { formatCount, formatTimestamp, printResult, renderFields, renderTable } from "../lib/output"
 import { describeWindow, resolveRangeChecked } from "../core/time"
@@ -57,12 +57,12 @@ export const users = Command.make("users", {
 			const range = yield* resolveRangeChecked(a)
 			const result = yield* Ops.listUsers({
 				range,
-				search: Option.getOrUndefined(a.search),
+				search: a.search,
 				errorsOnly: a.errors,
 				groups: a.group,
 				properties: a.property,
 				limit: a.limit,
-				cursor: Option.getOrUndefined(a.cursor),
+				cursor: a.cursor,
 			})
 			yield* printResult(result, {
 				empty: `No identified users in ${describeWindow(a, range)}`,
@@ -239,8 +239,8 @@ export const events = Command.make("events", {
 			const range = yield* resolveRangeChecked(a)
 			const result = yield* Ops.listProductEvents({
 				range,
-				kind: Option.getOrUndefined(a.kind),
-				search: Option.getOrUndefined(a.search),
+				kind: a.kind,
+				search: a.search,
 				limit: a.limit,
 			})
 			yield* printResult(result, {

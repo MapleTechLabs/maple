@@ -145,7 +145,7 @@ export interface PromqlWindow extends QueryParams {
 /** The evaluation grid: once at the window's end with --instant, else every step across it. */
 export const evaluationWindow = (p: {
 	readonly range: Range
-	readonly step?: string
+	readonly step: Option.Option<string>
 	readonly instant: boolean
 }): Effect.Effect<PromqlWindow, CliUsageError> => {
 	const endMs = parseTimestampMs(p.range.endTime) ?? Number.NaN
@@ -161,20 +161,20 @@ export const evaluationWindow = (p: {
 			}),
 		)
 	}
-	const requested = Option.getOrUndefined(Option.map(Option.fromUndefinedOr(p.step), parseStepMs))
-	if (p.step !== undefined && requested === undefined) {
+	const requested = Option.flatMapNullishOr(p.step, parseStepMs)
+	if (Option.isSome(p.step) && Option.isNone(requested)) {
 		return Effect.fail(
 			new CliUsageError({
-				message: `--step "${p.step}" is not a Prometheus duration or a number of seconds`,
+				message: `--step "${p.step.value}" is not a Prometheus duration or a number of seconds`,
 				hint: "e.g. --step 30s, --step 1m, --step 1h",
 			}),
 		)
 	}
-	const stepMs = requested ?? defaultStepSeconds(rangeSeconds) * 1000
+	const stepMs = Option.getOrElse(requested, () => defaultStepSeconds(rangeSeconds) * 1000)
 	if (Math.floor((endMs - startMs) / stepMs) > MAX_POINTS_PER_SERIES) {
 		return Effect.fail(
 			new CliUsageError({
-				message: `--step ${p.step ?? `${stepMs / 1000}s`} gives more than ${MAX_POINTS_PER_SERIES} steps over this window`,
+				message: `--step ${Option.getOrElse(p.step, () => `${stepMs / 1000}s`)} gives more than ${MAX_POINTS_PER_SERIES} steps over this window`,
 				hint: `use at least --step ${Math.ceil(rangeSeconds / MAX_POINTS_PER_SERIES)}s, or a shorter window`,
 			}),
 		)

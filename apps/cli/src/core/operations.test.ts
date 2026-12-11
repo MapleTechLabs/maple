@@ -16,6 +16,20 @@ import { WarehouseExecutorFromMode } from "./warehouse"
 
 const RANGE = { startTime: "2026-08-15 12:00:00", endTime: "2026-08-15 13:00:00" }
 
+// A trace search with no filter flag given.
+const NO_TRACE_FILTERS = {
+	range: RANGE,
+	service: Option.none(),
+	spanName: Option.none(),
+	hasError: false,
+	minDurationMs: Option.none(),
+	maxDurationMs: Option.none(),
+	httpMethod: Option.none(),
+	environment: Option.none(),
+	limit: 20,
+	offset: 0,
+}
+
 const makeRecordingTracer = () => {
 	const spans: Array<Tracer.NativeSpan> = []
 	const tracer = Tracer.make({
@@ -309,7 +323,7 @@ describe("serviceMap in local mode", () => {
 	const STATS = { ...EDGE, p95DurationMs: 15 }
 
 	/** Answers each query by the rollup it reads; records every SQL the server receives. */
-	const run = (service?: string) =>
+	const run = (service: Option.Option<string>) =>
 		Effect.gen(function* () {
 			const sqls: Array<string> = []
 			// SAFETY: this focused fetch stub returns the only response shape the queries read.
@@ -345,7 +359,7 @@ describe("serviceMap in local mode", () => {
 			const httpLayer = FetchHttpClient.layer.pipe(
 				Layer.provide(Layer.succeed(FetchHttpClient.Fetch, request)),
 			)
-			const result = yield* serviceMap({ range: RANGE, service }).pipe(
+			const result = yield* serviceMap({ range: RANGE, service, environment: Option.none() }).pipe(
 				Effect.provide(
 					WarehouseExecutorFromMode.pipe(Layer.provideMerge(Layer.merge(modeLayer, httpLayer))),
 				),
@@ -355,7 +369,7 @@ describe("serviceMap in local mode", () => {
 
 	it.effect("lists databases org-wide and skips the per-service external query", () =>
 		Effect.gen(function* () {
-			const { result, sqls } = yield* run()
+			const { result, sqls } = yield* run(Option.none())
 			assert.strictEqual(result.edges.length, 2)
 			assert.deepStrictEqual(
 				Option.getOrUndefined(
@@ -372,7 +386,7 @@ describe("serviceMap in local mode", () => {
 
 	it.effect("scopes -s inside the query, both directions, with its databases and external calls", () =>
 		Effect.gen(function* () {
-			const { result, sqls } = yield* run("api")
+			const { result, sqls } = yield* run(Option.some("api"))
 			// Filtering a capped org-wide list would drop a quiet service's inbound edges.
 			const foundSql = Arr.findFirst(sqls, (sql) => Str.includes("service_map_edges_hourly")(sql))
 			assert.ok(Option.isSome(foundSql))
@@ -417,7 +431,14 @@ describe("serviceMap in local mode", () => {
 				const httpLayer = FetchHttpClient.layer.pipe(
 					Layer.provide(Layer.succeed(FetchHttpClient.Fetch, request)),
 				)
-				yield* mineLogPatterns({ range: RANGE, environment: "production" }).pipe(
+				yield* mineLogPatterns({
+					range: RANGE,
+					service: Option.none(),
+					severity: Option.none(),
+					search: Option.none(),
+					environment: Option.some("production"),
+					limit: 20,
+				}).pipe(
 					Effect.provide(
 						WarehouseExecutorFromMode.pipe(Layer.provideMerge(Layer.merge(modeLayer, httpLayer))),
 					),
@@ -486,7 +507,7 @@ describe("searchTraces --attr routing", () => {
 		Effect.gen(function* () {
 			const { calls, layer } = makeMcpCapture()
 			yield* searchTraces({
-				range: RANGE,
+				...NO_TRACE_FILTERS,
 				attributeFilters: [{ key: "error.type", value: "rate_limited", mode: "equals" }],
 			}).pipe(Effect.provide(layer))
 
@@ -501,6 +522,8 @@ describe("searchTraces --attr routing", () => {
 					end_time: RANGE.endTime,
 					attribute_key: "error.type",
 					attribute_value: "rate_limited",
+					limit: 20,
+					offset: 0,
 				},
 			})
 		}),
@@ -510,7 +533,7 @@ describe("searchTraces --attr routing", () => {
 		Effect.gen(function* () {
 			const { calls, layer } = makeMcpCapture()
 			yield* searchTraces({
-				range: RANGE,
+				...NO_TRACE_FILTERS,
 				attributeFilters: [{ key: "error.type", value: "", mode: "exists" }],
 			}).pipe(Effect.provide(layer))
 
@@ -524,6 +547,8 @@ describe("searchTraces --attr routing", () => {
 					start_time: RANGE.startTime,
 					end_time: RANGE.endTime,
 					attribute_key: "error.type",
+					limit: 20,
+					offset: 0,
 				},
 			})
 		}),
@@ -534,7 +559,7 @@ describe("searchTraces --attr routing", () => {
 			const { calls, layer } = makeMcpCapture()
 			const error = yield* Effect.flip(
 				searchTraces({
-					range: RANGE,
+					...NO_TRACE_FILTERS,
 					attributeFilters: [
 						{ key: "error.type", value: "rate_limited", mode: "equals" },
 						{ key: "gen_ai.tool.name", value: "run_sql", mode: "equals" },

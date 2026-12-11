@@ -1,6 +1,6 @@
 import { describe, it } from "@effect/vitest"
 import { strict as assert } from "node:assert"
-import { Cause, Array as Arr, String as Str } from "effect"
+import { Cause, Array as Arr, Option, String as Str } from "effect"
 import { renderUnexpected } from "../src/core/outcomes"
 import { ModeError } from "../src/core/mode"
 import { TimeRangeError } from "../src/core/time"
@@ -120,9 +120,9 @@ describe("local UI links", () => {
 			base,
 			{
 				startTime: "2026-10-13 11:45:00",
-				service: "api",
-				severity: "error",
-				search: "Missing required",
+				service: Option.some("api"),
+				severity: Option.some("error"),
+				search: Option.some("Missing required"),
 			},
 			now,
 		)
@@ -131,7 +131,16 @@ describe("local UI links", () => {
 			"http://127.0.0.1:4318/#/logs?range=1h&service=api&severity=error&q=Missing+required",
 		)
 		assert.equal(
-			logsLink(base, { startTime: "2026-10-13 11:45:00" }, now),
+			logsLink(
+				base,
+				{
+					startTime: "2026-10-13 11:45:00",
+					service: Option.none(),
+					severity: Option.none(),
+					search: Option.none(),
+				},
+				now,
+			),
 			"http://127.0.0.1:4318/#/logs?range=1h",
 		)
 	})

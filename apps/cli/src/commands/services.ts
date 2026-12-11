@@ -55,11 +55,13 @@ export const services = Command.make("services", {
 	Command.withHandler(
 		Effect.fnUntraced(function* (a) {
 			const range = yield* resolveRangeChecked(a)
-			const needle = Option.getOrUndefined(Option.map(a.service, Str.toLowerCase))
-			const all = yield* Ops.listServices({ range, environment: Option.getOrUndefined(a.environment) })
-			const matching = Arr.filter(
-				[...all],
-				(s) => needle === undefined || Str.includes(needle)(Str.toLowerCase(s.name)),
+			const needle = Option.map(a.service, Str.toLowerCase)
+			const all = yield* Ops.listServices({ range, environment: a.environment })
+			const matching = Arr.filter([...all], (s) =>
+				Option.match(needle, {
+					onNone: () => true,
+					onSome: (text) => Str.includes(text)(Str.toLowerCase(s.name)),
+				}),
 			).sort((x, y) => y.throughput - x.throughput)
 			const shown = matching.slice(0, a.limit)
 			yield* printResult(shown, {
@@ -96,7 +98,7 @@ export const diagnose = Command.make("diagnose", {
 			const result = yield* Ops.diagnoseService({
 				serviceName: a.serviceName,
 				range,
-				environment: Option.getOrUndefined(a.environment),
+				environment: a.environment,
 			})
 			const silent =
 				result.health.throughput === 0 &&
@@ -174,18 +176,14 @@ export const serviceMap = Command.make("service-map", {
 	Command.withHandler(
 		Effect.fnUntraced(function* (a) {
 			const range = yield* resolveRangeChecked(a)
-			const service = Option.getOrUndefined(a.service)
 			const window = describeWindow(a, range)
 			const result = yield* Ops.serviceMap({
 				range,
-				...Option.match(Option.fromUndefinedOr(service), {
-					onNone: () => undefined,
-					onSome: (service) => ({ service }),
-				}),
-				environment: Option.getOrUndefined(a.environment),
+				service: a.service,
+				environment: a.environment,
 			})
-			if (service !== undefined && isEmptyResult(result))
-				yield* assertKnownService(service, range, window)
+			if (Option.isSome(a.service) && isEmptyResult(result))
+				yield* assertKnownService(a.service.value, range, window)
 			// Remote mode never queried databases or external calls, so an empty map must say so.
 			const empty =
 				result.databases === undefined

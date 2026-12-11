@@ -42,27 +42,13 @@ export const logs = Command.make("logs", {
 	Command.withHandler(
 		Effect.fnUntraced(function* (a) {
 			const range = yield* resolveRangeChecked(a)
-			const filters = {
-				...Option.match(a.service, { onNone: () => undefined, onSome: (service) => ({ service }) }),
-				...Option.match(a.severity, {
-					onNone: () => undefined,
-					onSome: (severity) => ({ severity }),
-				}),
-				...Option.match(a.search, { onNone: () => undefined, onSome: (search) => ({ search }) }),
-			}
-			const traceId = Option.getOrUndefined(a.traceId)
-			const environment = Option.getOrUndefined(a.environment)
 			const result = yield* Ops.searchLogs({
 				range,
-				...filters,
-				...Option.match(Option.fromUndefinedOr(environment), {
-					onNone: () => undefined,
-					onSome: (environment) => ({ environment }),
-				}),
-				...Option.match(Option.fromUndefinedOr(traceId), {
-					onNone: () => undefined,
-					onSome: (traceId) => ({ traceId }),
-				}),
+				service: a.service,
+				severity: a.severity,
+				search: a.search,
+				environment: a.environment,
+				traceId: a.traceId,
 				limit: a.limit,
 				offset: a.offset,
 				includeAttributes: a.attributes,
@@ -73,11 +59,20 @@ export const logs = Command.make("logs", {
 				onSome: (base) => ({
 					// The logs page filters neither by trace nor environment: a trace id
 					// links its trace (which lists its logs), an environment gets no link.
-					...(traceId !== undefined
-						? { url: traceLink(base, traceId) }
-						: environment === undefined
-							? { url: logsLink(base, { startTime: range.startTime, ...filters }) }
-							: {}),
+					...Option.match(a.traceId, {
+						onSome: (traceId) => ({ url: traceLink(base, traceId) }),
+						onNone: () =>
+							Option.isSome(a.environment)
+								? {}
+								: {
+										url: logsLink(base, {
+											startTime: range.startTime,
+											service: a.service,
+											severity: a.severity,
+											search: a.search,
+										}),
+									},
+					}),
 					...result,
 					logs: withLogTraceLinks(base, result.logs),
 				}),
@@ -110,10 +105,10 @@ export const logPatterns = Command.make("log-patterns", {
 			const range = yield* resolveRangeChecked(a)
 			const result = yield* Ops.mineLogPatterns({
 				range,
-				service: Option.getOrUndefined(a.service),
-				environment: Option.getOrUndefined(a.environment),
-				severity: Option.getOrUndefined(a.severity),
-				search: Option.getOrUndefined(a.search),
+				service: a.service,
+				environment: a.environment,
+				severity: a.severity,
+				search: a.search,
 				limit: a.limit,
 			})
 			yield* printResult(result, logPatternsView(`No logs to cluster in ${describeWindow(a, range)}`))

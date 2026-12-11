@@ -46,8 +46,8 @@ const show = Command.make("show", {
 				name: a.name,
 				range,
 				bucketSeconds: Option.getOrElse(a.bucket, () => Ops.bucketSecondsFor(range)),
-				service: Option.getOrUndefined(a.service),
-				environment: Option.getOrUndefined(a.environment),
+				service: a.service,
+				environment: a.environment,
 			})
 			if (result._tag === "missing") {
 				const similar = result.similar.slice(0, 5)
@@ -117,8 +117,8 @@ const exemplars = Command.make("exemplars", {
 				name: a.name,
 				range,
 				bucketSeconds,
-				service: Option.getOrUndefined(a.service),
-				environment: Option.getOrUndefined(a.environment),
+				service: a.service,
+				environment: a.environment,
 				perBucket: a.perBucket,
 				limit: a.limit,
 			})
@@ -166,8 +166,8 @@ export const metrics = Command.make("metrics", {
 			const range = yield* resolveRangeChecked(a)
 			const result = yield* Ops.listMetrics({
 				range,
-				service: Option.getOrUndefined(a.service),
-				search: Option.getOrUndefined(a.search),
+				service: a.service,
+				search: a.search,
 				limit: a.limit,
 			})
 			yield* printResult(result, { empty: `No metrics in ${describeWindow(a, range)}` })

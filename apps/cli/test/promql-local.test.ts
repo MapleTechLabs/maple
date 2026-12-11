@@ -57,7 +57,7 @@ const chdbExecutor = () =>
 const runLocal = async (query: string, instant = false) => {
 	const effect = Effect.gen(function* () {
 		const expr = yield* parseQuery(query, instant)
-		const window = yield* evaluationWindow({ range: RANGE, instant, step: "1m" })
+		const window = yield* evaluationWindow({ range: RANGE, instant, step: Option.some("1m") })
 		return toPromqlOutput(query, window, yield* runLocalPromql(expr, window))
 	})
 	return Effect.runPromiseExit(Effect.provideService(effect, WarehouseExecutor, chdbExecutor()))

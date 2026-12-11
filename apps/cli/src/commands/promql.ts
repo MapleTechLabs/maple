@@ -99,23 +99,16 @@ export const promql = Command.make("promql", {
 		Effect.fnUntraced(function* (a) {
 			const expr = yield* parseQuery(a.query, a.instant)
 			const range = yield* resolveRangeChecked(a)
-			const step = Option.getOrUndefined(a.step)
 			const window = yield* evaluationWindow({
 				range,
 				instant: a.instant,
-				...Option.match(Option.fromUndefinedOr(step), {
-					onNone: () => undefined,
-					onSome: (step) => ({ step }),
-				}),
+				step: a.step,
 			})
 			const output = yield* Ops.promqlQuery({
 				query: a.query,
 				expr,
 				window,
-				...Option.match(Option.fromUndefinedOr(step), {
-					onNone: () => undefined,
-					onSome: (step) => ({ step }),
-				}),
+				step: a.step,
 			})
 			yield* printResult(output, promqlView(`No series matched in ${describeWindow(a, range)}`))
 		}),
