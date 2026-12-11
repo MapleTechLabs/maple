@@ -23,7 +23,7 @@ const PROBE_FIXED = `export const probed = UndefinedOr.map(probe, (probe) => f(p
 
 type Options = {
 	readonly fix?: boolean
-	readonly allowance?: number
+	readonly allowance?: number | readonly [least: number, most: number]
 	readonly tsx?: boolean
 	readonly name?: string
 }
@@ -34,7 +34,7 @@ const run = (source: string, options: Options = {}) => {
 	writeFileSync(
 		plugin,
 		`import { noManualUndefinedMap } from ${JSON.stringify(FACTORY)}
-export default { meta: { name: "local" }, rules: { "no-manual-undefined-map": noManualUndefinedMap({ allowanceFor: () => ${options.allowance ?? 0} }) } }`,
+export default { meta: { name: "local" }, rules: { "no-manual-undefined-map": noManualUndefinedMap({ allowanceFor: () => ${JSON.stringify(options.allowance ?? 0)}, staleHint: "Run the baseline script." }) } }`,
 	)
 	const config = join(dir, "oxlintrc.json")
 	writeFileSync(
@@ -508,15 +508,36 @@ describe("no-manual-undefined-map: allowances", () => {
 		`export const b = { ...(x !== undefined && { x }) }`,
 	]
 
-	test("a file at or under its allowance passes; over it, every site is reported with the count", () => {
+	test("a file at its allowance passes; over it, every site is reported with the count", () => {
 		expect(run(two.join("\n"), { allowance: 2 }).reports).toEqual([])
-		expect(run(two.join("\n"), { allowance: 3 }).reports).toEqual([])
 		const { reports } = run([...two, `export const c = x === undefined ? undefined : f(x)`].join("\n"), {
 			allowance: 2,
 		})
 		expect(reports).toHaveLength(3)
 		expect(reports[0]).toContain("may keep 2 of these")
 		expect(reports[0]).toContain("now has 3")
+	})
+
+	test("a file under its allowance is reported once, so the allowance is lowered", () => {
+		const under = run(two.join("\n"), { allowance: 3 }).reports
+		expect(under).toHaveLength(1)
+		expect(under[0]).toContain("listed with 3")
+		expect(under[0]).toContain("now has 2")
+		expect(under[0]).toContain("Run the baseline script.")
+		// The last site is gone, and so is every visitor's reason to look at the file.
+		const none = run([PRELUDE, `export const a = 1`].join("\n"), { allowance: 1 }).reports
+		expect(none).toHaveLength(1)
+		expect(none[0]).toContain("now has 0")
+	})
+
+	test("a window holds while other branches change the count, and no further", () => {
+		const three = [...two, `export const c = x === undefined ? undefined : f(x)`].join("\n")
+		expect(run(two.join("\n"), { allowance: [2, 3] }).reports).toEqual([])
+		expect(run(three, { allowance: [2, 3] }).reports).toEqual([])
+		expect(run(three, { allowance: [1, 2] }).reports).toHaveLength(3)
+		const under = run(two.join("\n"), { allowance: [3, 4] }).reports
+		expect(under).toHaveLength(1)
+		expect(under[0]).toContain("listed with 3")
 	})
 
 	test("a disabled site is not counted, and its directive still counts as used", () => {

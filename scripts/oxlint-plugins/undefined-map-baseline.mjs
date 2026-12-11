@@ -1,6 +1,7 @@
 /**
  * How many hand-written `undefined` maps each file may keep while existing code is converted to
- * `UndefinedOr.map` (`maple/no-manual-undefined-map`). A file not listed may keep none.
+ * `UndefinedOr.map` (`maple/no-manual-undefined-map`). A file not listed may keep none. A file
+ * listed with `[least, most]` is one an open pull request changes the count of.
  * `bun run lint:undefined-map-baseline` rewrites the list; `MAPLE_UNDEFINED_MAP_BASELINE=off`
  * reports every site, which is how that script counts and how `oxlint --fix` converts a folder.
  */

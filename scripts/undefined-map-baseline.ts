@@ -7,10 +7,11 @@
  * rules' disable comments as unused), oxfmt the changed files, commit, then this. Delete it, the
  * JSON and the allowance in maple.mjs once the list is empty.
  *
- * A file's count may only fall, with one exception: an open pull request whose merge with this
- * tree has more sites keeps that many. Its checks may have passed before the rule or a conversion
- * landed, and CI lints the merge, so without the room it would turn main red. `--allow-increase`
- * is for a rule change that finds more, never for new code.
+ * A file is listed with its count, which lint holds it to exactly, so the count only falls. The
+ * exception is a file an open pull request changes the count of: it is listed as `[least, most]`
+ * over this tree and each merge with it. That pull request's checks may have passed before the
+ * rule or a conversion landed, and CI lints the merge, so without the room it would turn main red.
+ * `--allow-increase` is for a rule change that finds more, never for new code.
  */
 import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
@@ -24,7 +25,10 @@ const allowIncrease = process.argv.includes("--allow-increase")
 const TARGETS = ["alchemy.run.ts", "scripts", "test", "apps", "packages", "lib", "examples"]
 const SOURCE = /\.(ts|tsx|mts|cts)$/
 
-const Counts = Schema.Record(Schema.String, Schema.Number)
+const Baseline = Schema.Record(
+	Schema.String,
+	Schema.Union([Schema.Number, Schema.Tuple([Schema.Number, Schema.Number])]),
+)
 const Report = Schema.Struct({
 	diagnostics: Schema.Array(
 		Schema.Struct({ code: Schema.optional(Schema.String), filename: Schema.String }),
@@ -109,7 +113,7 @@ const countsIn = (cwd: string, targets: ReadonlyArray<string>): Record<string, n
 	return counts
 }
 
-/** Sites per changed file in each open pull request, merged with this tree. Conflicts are skipped: they need a rebase, which lints again. */
+/** Sites per changed file (none is a count too) in each open pull request, merged with this tree. Conflicts are skipped: they need a rebase, which lints again. */
 const openPullCounts = (): ReadonlyArray<{
 	readonly pull: number
 	readonly counts: Record<string, number>
@@ -161,7 +165,11 @@ const openPullCounts = (): ReadonlyArray<{
 			if (!blob.ok) fail(`Could not read ${file} from #${pull.number}:\n${blob.err}`)
 			writeFileSync(join(copy, file), blob.out)
 		}
-		return { pull: pull.number, counts: countsIn(copy, ["."]) }
+		const linted = countsIn(copy, ["."])
+		return {
+			pull: pull.number,
+			counts: Rec.fromEntries(Arr.map(changed, (file) => [file, linted[file] ?? 0] as const)),
+		}
 	})
 	rmSync(scratch, { recursive: true, force: true })
 	return results
@@ -169,7 +177,10 @@ const openPullCounts = (): ReadonlyArray<{
 
 const current = countsIn(root, TARGETS)
 const baselineFile = join(root, BASELINE_PATH)
-const previous = Schema.decodeSync(Schema.fromJsonString(Counts))(readFileSync(baselineFile, "utf8"))
+const previous = Rec.map(
+	Schema.decodeSync(Schema.fromJsonString(Baseline))(readFileSync(baselineFile, "utf8")),
+	(allowance) => (typeof allowance === "number" ? allowance : allowance[1]),
+)
 
 const grew = Arr.filter(Rec.toEntries(current), ([file, count]) => count > (previous[file] ?? 0))
 if (grew.length > 0 && !allowIncrease) {
@@ -182,22 +193,33 @@ if (grew.length > 0 && !allowIncrease) {
 	process.exit(1)
 }
 
-const next = { ...current }
+const windows: Record<string, readonly [least: number, most: number]> = Rec.map(
+	current,
+	(count) => [count, count] as const,
+)
 const held: Array<string> = []
 for (const { pull, counts } of openPullCounts()) {
 	for (const [file, count] of Rec.toEntries(counts)) {
-		if (count <= (current[file] ?? 0)) continue
-		held.push(`  #${pull}  ${file}: ${current[file] ?? 0} → ${count}`)
-		next[file] = Math.max(next[file] ?? 0, count)
+		const own = current[file] ?? 0
+		if (count === own) continue
+		held.push(`  #${pull}  ${file}: ${own} → ${count}`)
+		const [least, most] = windows[file] ?? [own, own]
+		windows[file] = [Math.min(least, count), Math.max(most, count)]
 	}
 }
 
-const sorted = Rec.fromEntries(Rec.toEntries(next).sort(([a], [b]) => Str.localeCompare(b)(a)))
+const sorted = Rec.fromEntries(
+	Arr.map(
+		Rec.toEntries(windows).sort(([a], [b]) => Str.localeCompare(b)(a)),
+		([file, [least, most]]) => [file, least === most ? least : [least, most]] as const,
+	),
+)
 writeFileSync(baselineFile, `${encodeJsonTabbed(sorted)}\n`)
 
 const total = (counts: Record<string, number>) =>
 	Arr.reduce(Rec.values(counts), 0, (sum, count) => sum + count)
+const mostOf = Rec.map(windows, ([, most]) => most)
 console.log(
-	`undefined-map baseline: ${total(previous)} → ${total(sorted)} tolerated sites in ${Rec.keys(sorted).length} files (${total(current)} in this tree)`,
+	`undefined-map baseline: ${total(previous)} → ${total(mostOf)} tolerated sites in ${Rec.keys(sorted).length} files (${total(current)} in this tree)`,
 )
 if (held.length > 0) console.log(`Room kept for open pull requests:\n${held.join("\n")}`)
