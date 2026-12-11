@@ -32,19 +32,22 @@ import {
 import { type LogBuffer, makeLogBuffer } from "../shared/flushable-logger.js"
 import { makeMetricBuffer } from "../shared/flushable-metrics.js"
 import { makeSpanBuffer, type SpanBuffer } from "../shared/flushable-tracer.js"
+import { makeHeadSampler, type MapleSamplingOptions } from "../shared/head-sampler.js"
 import type { MapleSpanOptions } from "../shared/span-options.js"
 import { closeWithin } from "../shared/close-within.js"
 import { makeNoOpNotice } from "../shared/no-op-notice.js"
 import { makeSpanTimeline, type SpanTimeline } from "../shared/span-timeline.js"
 import { SDK_VERSION } from "../version.js"
 import { profilerLayer, type ProfilingOptions } from "./profiling.js"
+import { resolveTraceSampleRate } from "./config.js"
 import { resolveResource } from "./resource.js"
+import { readProcessEnv } from "./runtime-detect.js"
 import type { MapleRegion } from "@maple/browser-session/region"
 
 /** Default auto-flush cadence (ms), matching `Otlp.layerJson`'s 5s export interval. */
 const DEFAULT_AUTO_FLUSH_MS = 5_000
 
-export interface MapleFlushableConfig extends MapleSpanOptions {
+export interface MapleFlushableConfig extends MapleSpanOptions, MapleSamplingOptions {
 	/**
 	 * Service name reported in traces, logs, and metrics. Falls back to `OTEL_SERVICE_NAME`,
 	 * then `"unknown"`.
@@ -225,7 +228,11 @@ const makeProfiler = (
 }
 
 export const make = (config: MapleFlushableConfig = {}): FlushableTelemetry => {
-	const spans: SpanBuffer = makeSpanBuffer(config)
+	// `make` may run at module scope, so the environment is read at the first root span.
+	const sampler = makeHeadSampler(
+		() => config.traceSampleRate ?? resolveTraceSampleRate(readProcessEnv(globalThis)),
+	)
+	const spans: SpanBuffer = makeSpanBuffer({ ...config, sampler })
 	const logs: LogBuffer = makeLogBuffer({ excludeLogSpans: config.excludeLogSpans })
 	const metrics = makeMetricBuffer()
 	const profiling =
