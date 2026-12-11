@@ -12,7 +12,7 @@ Each recipe below is a receiver and a pipeline that you add to one shared base c
 
 ## Prerequisites
 
-- The [OpenTelemetry Collector Contrib](https://github.com/open-telemetry/opentelemetry-collector-releases/releases) distribution (`otelcol-contrib`), v0.153.0 or later. The core distribution lacks most of these receivers. Older releases name some components differently, see [Older Collectors](#older-collectors).
+- The [OpenTelemetry Collector Contrib](https://github.com/open-telemetry/opentelemetry-collector-releases/releases) distribution (`otelcol-contrib`), v0.153.0 or later, the oldest release these configs were tested on. The core distribution lacks most of these receivers. Older releases name some components differently, see [Older Collectors](#older-collectors).
 - An ingest key from **Settings → Ingestion**, or a [source token](/docs/reference/authentication#source-tokens).
 
 ## Base config
@@ -207,7 +207,7 @@ The event's `message` or `log` field becomes the log body, its tag the `fluent.t
 
 ## Datadog
 
-`datadog.yaml` accepts what Datadog tracing libraries and the Datadog Agent send. The receiver is alpha upstream, and its metrics and logs endpoints are marked as in development, so test it with your own senders before you rely on it:
+`datadog.yaml` accepts traces from Datadog tracing libraries, in place of the Datadog Agent. The receiver is alpha upstream, so test it with your own services before you rely on it:
 
 ```yaml
 receivers:
@@ -221,17 +221,15 @@ service:
             receivers: [datadog]
             processors: [memory_limiter]
             exporters: [otlp_http/maple]
-        metrics/datadog:
-            receivers: [datadog]
-            processors: [memory_limiter]
-            exporters: [otlp_http/maple]
 ```
 
 A Datadog tracing library sends to `localhost:8126` by default; `DD_TRACE_AGENT_URL=http://localhost:8126` sets it explicitly. Stop the Datadog Agent on that machine first, or give the receiver another port, since the Agent listens on `8126` too.
 
+The receiver also has metrics and logs endpoints for data forwarded by a Datadog Agent, which upstream marks as in development. This recipe does not use them. Metrics that an app sends as DogStatsD go through the [StatsD](#statsd) recipe.
+
 ## Older Collectors
 
-The names above need `otelcol-contrib` v0.153.0 or later. On an older release, use `otlphttp` for `otlp_http` and `fluentforward` for `fluent_forward`. Newer releases still accept the old names as deprecated aliases.
+Some components had other names in earlier releases: `otlphttp` for `otlp_http` and `fluentforward` for `fluent_forward`. If an older Collector reports an unknown component type, use the earlier name. Newer releases still accept the earlier names as deprecated aliases. The recipes were tested on v0.153.0 and v0.167.0 only.
 
 ## Verify
 
