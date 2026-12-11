@@ -1174,6 +1174,8 @@ export const Queries = {
 	 */
 	spanDetail: defineQuery({
 		id: "spanDetail",
+		// 2: the row gained the span's events, links, scope and sampling columns.
+		revision: 2,
 		profile: "discovery",
 		cache: (payload: SpanDetailRequest, nowMs: number) => traceCacheTtlSeconds(payload.endTime, nowMs),
 		compile: (payload: SpanDetailRequest, orgId: OrgId) => {

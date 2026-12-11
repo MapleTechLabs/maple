@@ -152,15 +152,17 @@ export const inspectTrace = Effect.fn("Observability.inspectTrace")(function* (
 		})
 
 	// Whether the index holds rows of the trace outside `range`, within a day either side of it.
+	// A failed check reads as "fits": it must never fail a read that found the trace.
 	const runsPast = (range: QueryRange) => {
 		const startMs = parseWarehouseDateTime(range.start_time)
 		const endMs = parseWarehouseDateTime(range.end_time)
-		return Effect.map(
-			traceBoundsWithin(traceId, {
-				startMs: startMs - HINT_CHECK_REACH_MS,
-				endMs: endMs + HINT_CHECK_REACH_MS,
-			}),
-			Option.exists((bounds) => bounds.startMs < startMs || bounds.endMs > endMs),
+		return traceBoundsWithin(traceId, {
+			startMs: startMs - HINT_CHECK_REACH_MS,
+			endMs: endMs + HINT_CHECK_REACH_MS,
+		}).pipe(
+			Effect.map(Option.exists((bounds) => bounds.startMs < startMs || bounds.endMs > endMs)),
+			Effect.tapError((error) => Effect.logWarning("trace window check failed", error)),
+			Effect.orElseSucceed(() => false),
 		)
 	}
 
