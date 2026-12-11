@@ -7500,6 +7500,12 @@ fn decode_otlp_json<T: serde::de::DeserializeOwned>(
 ) -> Result<T, ApiError> {
     let mut json: serde_json::Value =
         serde_json::from_slice(payload).map_err(|e| invalid_payload(signal, "JSON", e))?;
+    if let Some(found) = otlp_json::snake_case_root(&json, root_field) {
+        return Err(ApiError::bad_request(format!(
+            "Invalid OTLP {signal} JSON payload: found the key `{found}`, but OTLP/JSON keys are \
+             lowerCamelCase (`{root_field}`). Send lowerCamelCase keys, or protobuf."
+        )));
+    }
     otlp_json::normalize(&mut json, root_field);
     serde_json::from_value(json).map_err(|e| invalid_payload(signal, "JSON", e))
 }
@@ -21831,6 +21837,41 @@ mod tests {
             // The slash only: no prefix is guessed, and no other route gains one.
             for path in ["/v1/traces//", "/otlp/v1/traces", "/v1/sessionEvents/"] {
                 assert_eq!(post(path).await, StatusCode::NOT_FOUND, "{path}");
+            }
+
+            drop(std::fs::remove_dir_all(&queue_dir));
+        }
+
+        /// OTLP/JSON keys are lowerCamelCase. A payload written with the protobuf field
+        /// names decoded as an empty request: 200, nothing stored.
+        #[tokio::test]
+        async fn snake_case_json_is_refused_by_name() {
+            let queue_dir = unique_main_test_dir("snake-case-json");
+            let raw_key = "maple_sk_test_snake_case";
+            let (state, _imports) = native_test_state(raw_key, "org_snake_case", &queue_dir).await;
+            let state = Arc::new(state);
+            let json = "application/json";
+
+            for (signal, body) in [
+                (Signal::Traces, r#"{"resource_spans":[{"scope_spans":[{"spans":[{}]}]}]}"#),
+                (Signal::Logs, r#"{"resource_logs":[{"scope_logs":[{"log_records":[{}]}]}]}"#),
+                (Signal::Metrics, r#"{"resource_metrics":[{"scope_metrics":[]}]}"#),
+            ] {
+                let (status, _, reply) = export(&state, raw_key, json, signal, body.into()).await;
+                assert_eq!(status, StatusCode::BAD_REQUEST, "{body}");
+                let reply = String::from_utf8_lossy(&reply).into_owned();
+                let (found, expected) = match signal {
+                    Signal::Traces => ("resource_spans", "resourceSpans"),
+                    Signal::Logs => ("resource_logs", "resourceLogs"),
+                    Signal::Metrics => ("resource_metrics", "resourceMetrics"),
+                };
+                assert!(reply.contains(found) && reply.contains(expected), "{reply}");
+            }
+
+            // An empty export, and one with the right root, are still taken.
+            for body in [r"{}", r#"{"resourceLogs":[],"resource_logs":[]}"#] {
+                let (status, _, _) = export(&state, raw_key, json, Signal::Logs, body.into()).await;
+                assert_eq!(status, StatusCode::OK, "{body}");
             }
 
             drop(std::fs::remove_dir_all(&queue_dir));
