@@ -812,7 +812,9 @@ pub(crate) fn grpc_status_for_refusal(error: ApiError) -> tonic::Status {
     }
     match error.status {
         StatusCode::TOO_MANY_REQUESTS => grpc_status_for_throttle(&error),
-        StatusCode::PAYLOAD_TOO_LARGE => tonic::Status::invalid_argument(error.message),
+        StatusCode::PAYLOAD_TOO_LARGE | StatusCode::BAD_REQUEST => {
+            tonic::Status::invalid_argument(error.message)
+        }
         _ => tonic::Status::unavailable(error.message),
     }
 }

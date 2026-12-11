@@ -681,9 +681,9 @@ fn record_rejection_reason(span: &Span, status: u16, error_kind: &str, reason: &
 /// lane channel full) are retryable and surface as **429** — via
 /// `otel_status_for_rejection` these become `Ok` spans, so a customer's slow
 /// BYO-ClickHouse target (which backs the lane up) does not flood our error
-/// dashboards as "Unknown Error" 503s. Genuine backend failures
-/// (`QueueUnavailable` = WAL I/O, `Encode`) stay **503** and are labeled via
-/// `otel.status_description` on the handler span.
+/// dashboards as "Unknown Error" 503s. A backend failure worth resending
+/// (`QueueUnavailable` = WAL I/O) stays **503**. `Encode` is permanent, so it is a
+/// **400** an exporter does not retry, and still an `Error` span.
 ///
 /// Single source of truth for both the OTLP signal path and the session-replay
 /// handlers, which previously diverged (the replay paths blanket-mapped every
@@ -708,10 +708,11 @@ fn api_error_from_pipeline(error: &PipelineError) -> ApiError {
             "Maple could not durably queue this batch. No data was written; resend it after the suggested delay.",
         )
         .with_detail(detail.clone()),
+        // 400, not 503: an exporter resends a 503, and the part already written is stored again.
         PipelineError::Encode(detail) => ApiError::tagged(
-            StatusCode::SERVICE_UNAVAILABLE,
+            StatusCode::BAD_REQUEST,
             &INGEST_ENCODE_FAILED,
-            "Maple could not encode this batch for storage. Resending the same payload will fail again — contact support with this request's trace id.",
+            "Maple could not encode this batch for storage. Resending the same payload will fail again. Contact support with this request's trace id.",
         )
         .with_detail(detail.clone()),
         PipelineError::TooLarge(detail) => ApiError::tagged(
@@ -3994,7 +3995,7 @@ fn flatten_profiles(
             invalid_payload("profiles", payload_format.label(), error)
         }
         profiles::FlattenError::Encode(detail) => ApiError::tagged(
-            StatusCode::SERVICE_UNAVAILABLE,
+            StatusCode::BAD_REQUEST,
             &INGEST_ENCODE_FAILED,
             "Maple could not encode these profiles for storage.",
         )
@@ -8109,6 +8110,7 @@ fn process_error_kind(error: &ApiError) -> &'static str {
         &INGEST_PAYLOAD_TOO_LARGE,
         &INGEST_DECODE_BUSY,
         &INGEST_ROWS_EXCEED_QUEUE,
+        &INGEST_ENCODE_FAILED,
     ];
     if own.iter().any(|failure| failure.error_kind == kind) {
         kind
@@ -8893,9 +8895,10 @@ mod tests {
         let queue = api_error_from_pipeline(&PipelineError::QueueUnavailable("wal closed".into()));
         let encode = api_error_from_pipeline(&PipelineError::Encode("bad row".into()));
 
-        // Both are 503, but one is worth retrying and the other never is — the
+        // One is worth retrying and the other never is: the statuses say so, where the
         // single "Telemetry backend unavailable" string said neither.
-        assert_eq!(queue.status, encode.status);
+        assert_eq!(queue.status, StatusCode::SERVICE_UNAVAILABLE);
+        assert_eq!(encode.status, StatusCode::BAD_REQUEST);
         assert_ne!(queue.kind.tag, encode.kind.tag);
         assert!(queue.kind.retryable);
         assert!(!encode.kind.retryable);
@@ -8930,16 +8933,18 @@ mod tests {
             api_error_from_pipeline(&PipelineError::Backpressure("x")).status,
             StatusCode::TOO_MANY_REQUESTS
         );
-        // Genuine backend failures stay 503 (Error), now labeled via the span's
+        // A backend failure worth resending stays 503 (Error), labeled via the span's
         // otel.status_description rather than surfacing as "Unknown Error".
         assert_eq!(
             api_error_from_pipeline(&PipelineError::QueueUnavailable("x".into())).status,
             StatusCode::SERVICE_UNAVAILABLE
         );
+        // Permanent, so a 400 an exporter does not resend; its span is still an Error.
         assert_eq!(
             api_error_from_pipeline(&PipelineError::Encode("x".into())).status,
-            StatusCode::SERVICE_UNAVAILABLE
+            StatusCode::BAD_REQUEST
         );
+        assert_eq!(otel_status_for_rejection(400, "encode"), "Error");
         assert_eq!(otel_status_for_rejection(429, "forward"), "Ok");
         assert_eq!(otel_status_for_rejection(503, "forward"), "Error");
     }
@@ -15326,34 +15331,31 @@ mod tests {
     /// stage was slow. Without this the trace collapses to one server span and the
     /// per-stage histograms are the only signal, which cannot attribute an
     /// individual request.
-    /// `PipelineError::is_server_fault` decides the span status and
-    /// `api_error_from_pipeline` decides the HTTP status. They encode the same
-    /// judgement in two places, so a new variant that gets one right and the
-    /// other wrong would mislabel error dashboards.
+    /// `PipelineError::is_server_fault` decides the stage span's status and
+    /// `api_error_from_pipeline` the reply, which decides the server span's. A new
+    /// variant that gets one right and the other wrong would mislabel error dashboards.
     #[test]
-    fn pipeline_error_fault_split_matches_http_status() {
+    fn pipeline_error_fault_split_matches_the_server_span() {
         for error in [
             PipelineError::Backpressure("lane full"),
             PipelineError::Throttled("org cap"),
             PipelineError::QueueUnavailable("wal io".to_owned()),
             PipelineError::Encode("bad row".to_owned()),
         ] {
-            let status = api_error_from_pipeline(&error).status.as_u16();
+            let reply = api_error_from_pipeline(&error);
+            let status = reply.status.as_u16();
+            let on_span = otel_status_for_rejection(status, process_error_kind(&reply));
             assert_eq!(
+                on_span == "Error",
                 error.is_server_fault(),
-                status >= 500,
-                "{} maps to HTTP {status} but reports is_server_fault()={}",
-                error.kind(),
-                error.is_server_fault()
+                "{} answers HTTP {status} with a span that is {on_span}",
+                error.kind()
             );
+            // Only a failure worth resending is a 5xx, which an exporter retries.
             assert_eq!(
-                otel_status_for_rejection(status, "forward"),
-                if error.is_server_fault() {
-                    "Error"
-                } else {
-                    "Ok"
-                },
-                "span status for {} disagrees with the HTTP rule",
+                status >= 500,
+                matches!(error, PipelineError::QueueUnavailable(_)),
+                "{}",
                 error.kind()
             );
         }
@@ -21582,6 +21584,32 @@ mod tests {
             );
 
             drop(std::fs::remove_dir_all(&queue_dir));
+        }
+
+        /// A batch that cannot be encoded fails the same way when resent, and the part
+        /// of it already written is stored again: the reply must not invite a retry.
+        #[test]
+        fn a_permanent_encode_failure_is_not_retryable() {
+            let encode = || api_error_from_pipeline(&PipelineError::Encode("bad row".into()));
+            assert_eq!(encode().status, StatusCode::BAD_REQUEST);
+            assert!(encode().into_response().headers().get(RETRY_AFTER).is_none());
+            assert_eq!(
+                grpc::grpc_status_for_refusal(encode()).code(),
+                tonic::Code::InvalidArgument
+            );
+            // Still the gateway's failure on its own span, whatever the reply says.
+            assert_eq!(process_error_kind(&encode()), "encode");
+            assert_eq!(otel_status_for_rejection(400, "encode"), "Error");
+
+            // A queue failure is transient and stays retryable on both transports.
+            let queue =
+                || api_error_from_pipeline(&PipelineError::QueueUnavailable("wal io".into()));
+            assert_eq!(queue().status, StatusCode::SERVICE_UNAVAILABLE);
+            assert!(queue().into_response().headers().get(RETRY_AFTER).is_some());
+            assert_eq!(
+                grpc::grpc_status_for_refusal(queue()).code(),
+                tonic::Code::Unavailable
+            );
         }
     }
 }
