@@ -463,6 +463,13 @@ describe("makeDashboardReads.spanHierarchy", () => {
 			)
 			// The found trace ended a day before "now", so it can no longer change.
 			expect(Arr.map(calls, (call) => call.ttlSeconds)).toEqual([1, 600])
+			// A capped read shows the earliest spans only: when the trace last grew is unknown.
+			const capped: CacheCall[] = []
+			yield* makeDashboardReads({
+				warehouse: traceWarehouse({ recentProbe: [], fullProbe: [], spans: 5001 }).warehouse,
+				queryEngine: makeQueryEngine(capped),
+			}).spanHierarchy(tenant, { traceId: TRACE_ID })
+			expect(Arr.map(capped, (call) => call.ttlSeconds)).toEqual([60])
 		}),
 	)
 })

@@ -338,7 +338,7 @@ export const inspectTrace = Effect.fn("Observability.inspectTrace")(function* (
 					Effect.tapError((error) => Effect.logWarning("trace span count failed", error)),
 					Effect.orElseSucceed(() => Option.none<number>()),
 				)
-		: Option.some(nodes.length)
+		: Option.some(spans.length)
 
 	yield* Effect.annotateCurrentSpan({
 		"result.spanCount": nodes.length,

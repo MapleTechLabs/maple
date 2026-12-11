@@ -535,10 +535,16 @@ export const makeDashboardReads = (deps: QueryRunnerDeps) => {
 							totalSpanCount: Schema.NullOr(Schema.Number),
 						}),
 				// Settled by the trace's own last span, not the caller's window; empty may be ingesting.
+				// A capped read holds only part of the trace, so its last span is unknown.
 				(read) =>
 					read.rows.length === 0
 						? EMPTY_TRACE_TTL_SECONDS
-						: traceCacheTtlSeconds(formatWarehouseDateTime(lastSpanEndMs(read.rows)), nowMs),
+						: traceCacheTtlSeconds(
+								read.truncated
+									? undefined
+									: formatWarehouseDateTime(lastSpanEndMs(read.rows)),
+								nowMs,
+							),
 			)
 			return { ...found, totalSpanCount: found.totalSpanCount ?? undefined }
 		})
