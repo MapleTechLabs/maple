@@ -176,7 +176,9 @@ const METRIC_DATA: &[&str] = &["gauge", "sum", "histogram", "exponentialHistogra
 /// What `drop_undecodable` took out of an export.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Dropped {
-    /// Items, or data points for metrics.
+    /// Objects taken out of the export.
+    pub removed: usize,
+    /// Items, or data points for metrics; a metric with no points adds none.
     pub count: usize,
     /// Their size as compact JSON.
     pub bytes: usize,
@@ -228,8 +230,8 @@ impl ItemPath {
             items.retain(|item| {
                 let keep = decodes(item);
                 if !keep {
-                    // An item with no points is still one refusal.
-                    dropped.count += self.weight(item).max(1);
+                    dropped.removed += 1;
+                    dropped.count += self.weight(item);
                     dropped.bytes += item.to_string().len();
                 }
                 keep
@@ -508,10 +510,13 @@ mod tests {
         .unwrap();
         assert_eq!(LOG_RECORDS.count(&logs), 3);
         let dropped = LOG_RECORDS.drop_undecodable(&mut logs, |item| item.get("bad").is_none());
-        assert_eq!((dropped.count, dropped.bytes), (1, r#"{"bad":true}"#.len()));
+        assert_eq!(
+            (dropped.removed, dropped.count, dropped.bytes),
+            (1, 1, r#"{"bad":true}"#.len())
+        );
         assert_eq!(LOG_RECORDS.count(&logs), 2);
 
-        // A metric counts for its data points, and for one refusal when it has none.
+        // A metric counts for its data points; one with none is removed but adds no count.
         let mut metrics: Value = serde_json::from_str(
             r#"{"resourceMetrics":[{"scopeMetrics":[{"metrics":[
                 {"sum":{"dataPoints":[{},{},{}]}},{"gauge":{"dataPoints":[{}]}},{"name":"empty"}
@@ -520,7 +525,7 @@ mod tests {
         .unwrap();
         assert_eq!(METRICS.count(&metrics), 4);
         let dropped = METRICS.drop_undecodable(&mut metrics, |item| item.get("gauge").is_some());
-        assert_eq!(dropped.count, 4);
+        assert_eq!((dropped.removed, dropped.count), (2, 3));
         assert_eq!(METRICS.count(&metrics), 1);
     }
 

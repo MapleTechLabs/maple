@@ -5158,7 +5158,12 @@ async fn handle_signal_inner(
     metrics::decoded_body_bytes(signal.path(), decoded_bytes as u64);
     if undecodable > 0 {
         // The sender is told in the reply; this is what the org's data-loss count sees.
-        metrics::org_data_loss(&resolved_key.org_id, signal.path(), "decode_items");
+        metrics::org_data_loss_count(
+            &resolved_key.org_id,
+            signal.path(),
+            "decode_items",
+            undecodable as u64,
+        );
     }
 
     apply_header_source_claim(&mut decoded, headers, &resolved_key);
@@ -5171,9 +5176,9 @@ async fn handle_signal_inner(
     .await
     .map_err(|error| (error, "enrich"))?;
     if claims.all_paused {
-        // Like a paused token source: success to the sender, nothing written or billed.
+        // Like a paused token source: nothing written or billed; decoder losses still reported.
         return Ok((
-            accepted_response(ingress, headers, Rejected::default()),
+            accepted_response(ingress, headers, Rejected { undecodable }),
             0,
             resolved_key.org_id.clone(),
             0,
@@ -7269,7 +7274,10 @@ async fn decode_otlp_body(
                 request.encoded_len()
             }
             // Items taken out of the request as undecodable are not metered.
-            _ => payload.len().saturating_sub(undecodable.bytes),
+            _ => payload
+                .len()
+                .saturating_sub(undecodable.bytes)
+                .max(undecodable.kept_bytes),
         };
         // Everything after decoding is sized for a body of at most `max_decoded` bytes,
         // so a write may not fan out into more OTLP than an OTLP request may carry.
@@ -7745,8 +7753,8 @@ where
     }
     otlp_json::normalize(&mut json, root_field);
     let sent = path.count(&json);
-    let (request, sent, dropped) = match serde_json::from_value::<T>(json) {
-        Ok(request) => (request, sent, otlp_json::Dropped::default()),
+    let (request, sent, dropped, kept_bytes) = match serde_json::from_value::<T>(json) {
+        Ok(request) => (request, sent, otlp_json::Dropped::default(), 0),
         Err(error) => {
             let refused = || invalid_payload(signal, "JSON", &error);
             // The tree went into the failed decode: read it again and leave out the
@@ -7757,11 +7765,12 @@ where
             let dropped =
                 path.drop_undecodable(&mut json, |item| Item::deserialize(item).is_ok());
             let sent = path.count(&json);
-            if dropped.count == 0 || sent == 0 {
+            if dropped.removed == 0 || sent == 0 {
                 return Err(refused());
             }
+            let kept_bytes = json.to_string().len();
             let request = serde_json::from_value::<T>(json).map_err(|_| refused())?;
-            (request, sent, dropped)
+            (request, sent, dropped, kept_bytes)
         }
     };
     // A metric whose data does not decode still decodes, as a metric with no data.
@@ -7775,6 +7784,7 @@ where
     let undecodable = Undecodable {
         items: dropped.count + sent.saturating_sub(decoded),
         bytes: dropped.bytes,
+        kept_bytes,
     };
     Ok((request, undecodable))
 }
@@ -7785,6 +7795,8 @@ where
 struct Undecodable {
     items: usize,
     bytes: usize,
+    /// Compact size of what was kept: compact refused items can outgrow their raw text.
+    kept_bytes: usize,
 }
 
 /// The parser's own complaint is the only thing that says *which* field a
