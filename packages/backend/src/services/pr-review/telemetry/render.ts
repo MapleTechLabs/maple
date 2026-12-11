@@ -285,6 +285,8 @@ export const renderTelemetryMarkdown = (
 	const withText = options.isPrivate
 	// Paths and names come from the pull request itself, so they are sanitized like any other text.
 	const clean = (value: string) => sanitizePrInline(value, { repositoryUrl: options.repositoryUrl })
+	// Names render literally in one code span: nothing inside it is markup, so `www.config.ts` stays a name.
+	const code = (value: string) => `\`${Str.replace(/\r?\n/g, " ")(Str.replace(/`/g, "'")(value))}\``
 	const open = openContractBreaks(telemetry)
 	const dismissed = Arr.filter(telemetry.contractBreaks, (item) => item.dismissed !== undefined)
 	const sections: Array<string> = []
@@ -295,7 +297,7 @@ export const renderTelemetryMarkdown = (
 			...Arr.map(
 				open,
 				(item) =>
-					`> - \`${clean(item.name)}\` (${KIND_LABEL[item.kind]}, ~${formatCount(item.perDay ?? 0)}/day): ${withText ? referenceList(item) : readerCount(item)}`,
+					`> - ${code(item.name)} (${KIND_LABEL[item.kind]}, ~${formatCount(item.perDay ?? 0)}/day): ${withText ? referenceList(item) : readerCount(item)}`,
 			),
 			"",
 		)
@@ -317,7 +319,7 @@ export const renderTelemetryMarkdown = (
 			...Arr.map(
 				issues,
 				(issue) =>
-					`| ${escapeCell(clean(issue.title))}${issue.count > 1 ? ` (${issue.count} issues)` : ""} | ${escapeCell(clean(issue.service))} | ${formatCount(issue.occurrences)} | \`${escapeCell(clean(issue.path))}\` |`,
+					`| ${escapeCell(clean(issue.title))}${issue.count > 1 ? ` (${issue.count} issues)` : ""} | ${escapeCell(clean(issue.service))} | ${formatCount(issue.occurrences)} | ${escapeCell(code(issue.path))} |`,
 			),
 			"",
 			"After this merges, Maple checks whether they stop.",
@@ -336,12 +338,12 @@ export const renderTelemetryMarkdown = (
 				: ["| File | Calls/day |", "| --- | ---: |"]),
 			...Arr.map(telemetry.hotFiles, (file) =>
 				!withText
-					? `| \`${escapeCell(clean(file.path))}\` | ${formatCount(file.perDay)} |`
-					: `| \`${escapeCell(clean(file.path))}\` | ${formatCount(file.perDay)} | ${Arr.join(
+					? `| ${escapeCell(code(file.path))} | ${formatCount(file.perDay)} |`
+					: `| ${escapeCell(code(file.path))} | ${formatCount(file.perDay)} | ${Arr.join(
 							Arr.map(
 								file.operations.slice(0, 3),
 								(operation) =>
-									`\`${escapeCell(clean(operation.spanName))}\` ${formatCount(operation.perDay)}/day, ${(operation.errorRate * 100).toFixed(1)}% err`,
+									`${escapeCell(code(operation.spanName))} ${formatCount(operation.perDay)}/day, ${(operation.errorRate * 100).toFixed(1)}% err`,
 							),
 							"<br>",
 						)} |`,
@@ -355,12 +357,12 @@ export const renderTelemetryMarkdown = (
 		...Arr.map(
 			telemetry.removed,
 			(item) =>
-				`- ➖ ${KIND_LABEL[item.kind]} \`${clean(item.name)}\`${item.perDay === undefined ? "" : ` (~${formatCount(item.perDay)}/day today)`} · \`${clean(item.path)}:${item.line}\``,
+				`- ➖ ${KIND_LABEL[item.kind]} ${code(item.name)}${item.perDay === undefined ? "" : ` (~${formatCount(item.perDay)}/day today)`} · ${code(`${item.path}:${item.line}`)}`,
 		),
 		...Arr.map(
 			telemetry.added,
 			(item) =>
-				`- ➕ ${KIND_LABEL[item.kind]} \`${clean(item.name)}\` · \`${clean(item.path)}:${item.line}\``,
+				`- ➕ ${KIND_LABEL[item.kind]} ${code(item.name)} · ${code(`${item.path}:${item.line}`)}`,
 		),
 	]
 	if (changes.length > 0) {
@@ -375,7 +377,7 @@ export const renderTelemetryMarkdown = (
 						...Arr.map(
 							dismissed,
 							(item) =>
-								`- \`${clean(item.name)}\` · \`${clean(item.dismissed?.path ?? "")}:${item.dismissed?.line}\``,
+								`- ${code(item.name)} · ${code(`${item.dismissed?.path ?? ""}:${item.dismissed?.line}`)}`,
 						),
 					]
 				: []),
@@ -389,7 +391,7 @@ export const renderTelemetryMarkdown = (
 		sections.push(
 			"<details><summary>Ingest cost of new log lines</summary>",
 			"",
-			...Arr.map(costs, (note) => `- \`${clean(note.path)}:${note.line}\`: ${clean(note.note)}`),
+			...Arr.map(costs, (note) => `- ${code(`${note.path}:${note.line}`)}: ${clean(note.note)}`),
 			"",
 			"</details>",
 			"",

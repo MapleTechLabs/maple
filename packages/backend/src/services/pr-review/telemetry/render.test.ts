@@ -530,7 +530,16 @@ describe("repository links in telemetry text", () => {
 		assert.notInclude(text, "evil.example")
 	})
 
-	it("strips images from file paths and span names in the posted tables", () => {
+	it("keeps file names that look like domains literal in the traffic table", () => {
+		const facts = telemetry({
+			hotFiles: [new PrReviewHotFile({ path: "src/www.config.ts", perDay: 10, operations: [] })],
+		})
+		const text = Arr.join(renderTelemetryMarkdown(facts, { blocking: false, isPrivate: true }), "\n")
+		assert.include(text, "| `src/www.config.ts` | 10 |")
+		assert.notInclude(text, "link removed")
+	})
+
+	it("keeps file paths and span names in one inert code span in the posted tables", () => {
 		const evil = "a`![x](https://evil.example/p.png)`.ts"
 		const facts = telemetry({
 			hotFiles: [
@@ -563,7 +572,9 @@ describe("repository links in telemetry text", () => {
 		})
 		const text = Arr.join(renderTelemetryMarkdown(facts, { blocking: false, isPrivate: true }), "\n")
 		assert.include(text, "Boom")
-		assert.notInclude(text, "evil.example")
+		// Backticks become quotes, so the markup cannot close the span and stays literal text.
+		assert.include(text, "| `a'![x](https://evil.example/p.png)'.ts` |")
+		assert.notMatch(text, /`!\[x\]/)
 	})
 
 	it("keeps same-repository links in the post-merge follow-up", () => {
