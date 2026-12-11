@@ -88,8 +88,10 @@ limit === undefined ? undefined : clamp(limit) // reported
 UndefinedOr.map(limit, (limit) => clamp(limit)) // the fix
 ```
 
-`oxlint --fix` rewrites every site it reports and adds the import. It reports only what it can
-rewrite, so these pass:
+`oxlint --fix` rewrites the sites it reports and adds the import; run it until nothing changes,
+since nested sites and the import take a pass each. A site keeps its report without a fix when a
+comment would be lost or `UndefinedOr` already names something else in the file. It reports only
+what it can rewrite, so these pass:
 
 - a branch that never reads the checked value: that is a condition, not a map;
 - a branch that awaits or yields;
@@ -97,8 +99,9 @@ rewrite, so these pass:
   callback would lose that;
 - a branch that calls the checked member as a method (it would lose its `this`; `value.method?.()`
   is the fix there) or writes to it;
-- a branch that reads the checked member from a function it creates: the function would read it
-  when it runs, and a callback parameter holds the value from the check;
+- a branch that reads the checked value from a function or class it creates, unless the value is
+  a variable never assigned again: the function reads it when it runs, and a callback parameter
+  holds the value from the check;
 - an index that is not a literal (`rows[i]`) and `null` checks.
 
 A value that is already an `Option` takes `Option.map` and `Option.getOrUndefined`.
@@ -109,8 +112,9 @@ TypeScript inferred widens to `string` through a generic call (annotate the call
 parameter. Keep the ternary there with an `oxlint-disable-next-line` and the reason.
 
 To adopt it in a codebase with existing sites, build the rule from its factory and give each file
-an allowance; a file over its allowance has every site reported, and sites oxlint's disable
-comments cover are not counted:
+an allowance; a file over its allowance has every site reported, and sites under an
+`oxlint-disable` comment are not counted (set `respectEslintDisableDirectives: false`, as
+`base.json` does, so the `eslint-disable` spelling does not hide a counted site):
 
 ```js
 import { noManualUndefinedMap } from "@maple-dev/oxlint-config/plugins/undefined-map.mjs"

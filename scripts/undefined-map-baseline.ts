@@ -80,6 +80,8 @@ const ruleConfig = encodeJsonTabbed({
 	plugins: [],
 	jsPlugins: [join(root, "scripts/oxlint-plugins/maple.mjs")],
 	categories: { correctness: "off" },
+	// As CI reads disable comments: the real config inherits this through `extends`.
+	options: { respectEslintDisableDirectives: false },
 	rules: { [RULE]: "error" },
 	ignorePatterns: realConfig.ignorePatterns,
 	overrides: Arr.map(

@@ -18,7 +18,12 @@ const PRELUDE = [
 const PROBE = `export const probed = probe === undefined ? undefined : f(probe)`
 const PROBE_FIXED = `export const probed = UndefinedOr.map(probe, (probe) => f(probe))`
 
-type Options = { readonly fix?: boolean; readonly allowance?: number; readonly tsx?: boolean }
+type Options = {
+	readonly fix?: boolean
+	readonly allowance?: number
+	readonly tsx?: boolean
+	readonly name?: string
+}
 
 const run = (source: string, options: Options = {}) => {
 	const dir = realpathSync(mkdtempSync(join(tmpdir(), "maple-undefined-map-")))
@@ -39,7 +44,7 @@ export default { meta: { name: "local" }, rules: { "no-manual-undefined-map": no
 			rules: { "local/no-manual-undefined-map": "error" },
 		}),
 	)
-	const file = join(dir, options.tsx === true ? "program.tsx" : "program.ts")
+	const file = join(dir, options.name ?? (options.tsx === true ? "program.tsx" : "program.ts"))
 	const probed = options.allowance === undefined
 	const program = probed ? `${source}\n${PROBE}\n` : source
 	writeFileSync(file, program)
@@ -52,9 +57,9 @@ export default { meta: { name: "local" }, rules: { "no-manual-undefined-map": no
 	const probeLine = program.split("\n").length - 1
 	if (probed && !before.some((report) => lineOf(report) === probeLine))
 		throw new Error(`the rule did not reach the end of the program:\n${before.join("\n")}`)
-	// Nested sites overlap, so a fix takes one pass per level.
+	// Nested sites overlap, so a fix takes one pass per level, and one more to bring the import in.
 	if (options.fix === true)
-		for (const _ of [1, 2, 3]) spawnSync(OXLINT, ["-c", config, "--fix", file], { encoding: "utf8" })
+		for (const _ of [1, 2, 3, 4]) spawnSync(OXLINT, ["-c", config, "--fix", file], { encoding: "utf8" })
 	const output = readFileSync(file, "utf8")
 	const reports = (options.fix === true ? lint() : before).filter(
 		(report) => !probed || lineOf(report) !== output.split("\n").indexOf(PROBE) + 1,
@@ -159,20 +164,41 @@ describe("no-manual-undefined-map: what it reports", () => {
 		).toEqual([])
 	})
 
-	test("a member read later, or under another `this`, passes; a variable read later is reported", () => {
+	test("a read that runs later is reported only for a variable never assigned again", () => {
 		expect(
 			flagged([
 				// The callback would hold the value from now; the closure reads it when it runs.
 				`export const a = params.env === undefined ? undefined : () => f(params.env!)`,
+				`export const b = params.env === undefined ? undefined : class { size = f(params.env!) }`,
+				`export const c = params.env === undefined ? undefined : class { static { f(params.env!) } }`,
+				`declare let later: string | undefined`,
+				`export const set = () => { later = "now" }`,
+				`export const d = later === undefined ? undefined : () => f(later!)`,
+				`export const e = (given?: string) => { given ??= "x"; return given === undefined ? undefined : () => f(given!) }`,
+				`export const g = x === undefined ? undefined : () => f(x)`,
+				`export const h = (given?: string) => (given === undefined ? undefined : () => f(given))`,
+				`export const i = (given = "x" as string | undefined) => (given === undefined ? undefined : () => f(given))`,
+				`export const j = x === undefined ? undefined : class { size = f(x) }`,
+				`export function* k() { for (const item of [x]) yield item === undefined ? undefined : () => f(item) }`,
+			]),
+		).toEqual([8, 9, 10, 11, 12])
+	})
+
+	test("`this` is a root like any other", () => {
+		expect(
+			flagged([
 				`export class Box {`,
 				`	value?: string`,
+				`	pre?: { on?: string; other: string }`,
+				`	now() { return this.value === undefined ? undefined : f(this.value) }`,
 				`	later() { return this.value === undefined ? undefined : () => f(this.value!) }`,
 				`	other() { return this.value === undefined ? undefined : { size(this: { value: string }) { return f(this.value) } } }`,
-				`	now() { return this.value === undefined ? undefined : f(this.value) }`,
+				`	field() { return this.value === undefined ? undefined : class { value = "inner"; size = f(this.value) } }`,
+				// Reads another part of `this`: the check may be narrowing it.
+				`	narrowed() { return this.pre?.on === undefined ? undefined : f(this.pre.on + this.pre.other) }`,
 				`}`,
-				`export const b = x === undefined ? undefined : () => f(x)`,
 			]),
-		).toEqual([6, 8])
+		).toEqual([4])
 	})
 
 	test("a component of the checked object rendered in the branch passes", () => {
@@ -258,21 +284,78 @@ describe("no-manual-undefined-map: the fix", () => {
 
 	test("a new import keeps the lines around it whole", () => {
 		const site = `export const a = x === undefined ? undefined : f(x)`
-		const top = (lines: ReadonlyArray<string>) =>
-			fixed([...lines, PRELUDE, site])
-				.output.split("\n")
-				.slice(0, lines.length + 1)
 		const added = `import { UndefinedOr } from "effect"`
+		const top = (lines: ReadonlyArray<string>, eol = "\n") => {
+			const { output, reports } = run([...lines, ...PRELUDE.split("\n"), site].join(eol), { fix: true })
+			expect([lines, reports]).toEqual([lines, []])
+			return output.split(eol).slice(0, output.split(eol).indexOf(PRELUDE.split("\n")[0] ?? ""))
+		}
 		for (const lines of [
 			[`import { join } from "node:path" // the comment stays on this import`],
-			[`import { join } from "node:path"; export const joined = join("a")`],
 			[`// @ts-nocheck`],
+			[`// @ts-check`],
+			[`/// <reference types="node" />`],
+			[`/* @jsx h */`],
+			[`/**`, ` * The page.`, ` * @jsxImportSource hono/jsx`, ` */`],
 			[`#!/usr/bin/env bun`],
-			[`#!/usr/bin/env bun`, `/// <reference types="node" />`, `"use strict"`],
+			[`#!/usr/bin/env bun`, `// @ts-nocheck`, `"use strict"`],
 		])
 			expect(top(lines)).toEqual([...lines, added])
 		// A comment that only describes the file is not a pragma: the import goes above it.
 		expect(top([`// Helpers for the page.`])).toEqual([added, `// Helpers for the page.`])
+		// Code or a comment that runs on past the line moves down whole.
+		expect(
+			top([`import { join } from "node:path"; export const joined = {`, `	path: join("a"),`, `}`]),
+		).toEqual([
+			`import { join } from "node:path";`,
+			added,
+			` export const joined = {`,
+			`	path: join("a"),`,
+			`}`,
+		])
+		expect(top([`"use strict"; export const list = [`, `	1,`, `]`])).toEqual([
+			`"use strict";`,
+			added,
+			` export const list = [`,
+			`	1,`,
+			`]`,
+		])
+		expect(top([`import { join } from "node:path" /* joins`, ` paths */`])).toEqual([
+			`import { join } from "node:path"`,
+			added,
+			` /* joins`,
+			` paths */`,
+		])
+		expect(top([`import { join } from "node:path"`], "\r\n")).toEqual([
+			`import { join } from "node:path"`,
+			added,
+		])
+	})
+
+	test("a file the import cannot go into is reported, not rewritten", () => {
+		const site = `export const a = x === undefined ? undefined : f(x)`
+		// The comment speaks about the line after it, which the import would become.
+		const targeted = fixed([
+			`import { join } from "node:path" // @ts-expect-error the next line`,
+			PRELUDE,
+			site,
+		])
+		expect(targeted.reports).toHaveLength(1)
+		expect(targeted.output).toContain(site)
+		const commonJs = fixed([PRELUDE, site], { name: "program.cts" })
+		expect(commonJs.reports).toHaveLength(1)
+		expect(commonJs.output).not.toContain(`import {`)
+	})
+
+	test("a use left without its import gets the import back", () => {
+		const { output, reports } = fixed([
+			PRELUDE,
+			`export const earlier = UndefinedOr.map(x, (x) => f(x))`,
+			`export const a = x === undefined ? undefined : f(x)`,
+		])
+		expect(reports).toEqual([])
+		expect(output.split("\n")[0]).toBe(`import { UndefinedOr } from "effect"`)
+		expect(output).toContain(`export const a = UndefinedOr.map(x, (x) => f(x))`)
 	})
 
 	test("a file where UndefinedOr already means something else is reported, not rewritten", () => {
@@ -467,6 +550,9 @@ describe("no-manual-undefined-map: disable comments", () => {
 			[`// oxlint-disable-next-line other/rule, ${RULE}`, site("s")],
 			[`/* oxlint-disable-next-line ${RULE}`, `*/`, site("s")],
 			[`${site("s")} // oxlint-disable-line ${RULE}`],
+			// The reason starts at the first `--`, spaced or not.
+			[`// oxlint-disable-next-line -- every rule, with a reason`, site("s")],
+			[`// oxlint-disable-next-line ${RULE}--the literal union widens`, site("s")],
 			// A region for all rules and a region for one rule close only on their own kind.
 			[`/* oxlint-disable */`, site("s"), `/* oxlint-enable ${RULE} */`, site("t")],
 			[`/* oxlint-disable ${RULE} */`, site("s"), `/* oxlint-enable */`, site("t")],
@@ -485,6 +571,8 @@ describe("no-manual-undefined-map: disable comments", () => {
 			[`// oxlint-disable-next-line no-manual-undefined-map`, site("s")],
 			[`// oxlint-disable-next-line other/no-manual-undefined-map`, site("s")],
 			[`// eslint-disable-next-line ${RULE}`, site("s")],
+			[`// oxlint-disable-next-line: ${RULE}`, site("s")],
+			[`// oxlint-disable-next-line other/rule-- ${RULE}`, site("s")],
 			[`/** oxlint-disable-next-line ${RULE} */`, site("s")],
 			[`// oxlint-disable-next-line ${RULE}`, ``, site("s")],
 			[`/* oxlint-disable-line ${RULE} */ ${site("s")}`],
