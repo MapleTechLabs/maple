@@ -669,6 +669,7 @@
 	"packages/backend/src/services/errors/ErrorGroupingService.ts": 1,
 	"packages/backend/src/services/errors/ErrorIssueReadModelsService.ts": 7,
 	"packages/backend/src/services/errors/ErrorIssueWorkflowService.ts": 3,
+	"packages/backend/src/services/errors/ErrorsService.idle-cursors.test.ts": 1,
 	"packages/backend/src/services/errors/ErrorsService.test.ts": 1,
 	"packages/backend/src/services/errors/ErrorsService.ts": 3,
 	"packages/backend/src/services/errors/investigation-quota.test.ts": 1,
