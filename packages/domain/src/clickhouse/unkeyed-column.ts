@@ -1,6 +1,6 @@
-import { Array as Arr, Predicate, String as Str } from "effect"
+import { Array as Arr, Predicate } from "effect"
 
-import { quoteClickHouseIdentifier } from "./bookkeeping"
+import { quoteClickHouseIdentifier, quoteClickHouseString } from "./bookkeeping"
 
 /**
  * A column a migration is about to add to an existing sorting key, which ClickHouse allows only in
@@ -19,19 +19,17 @@ export interface DropUnkeyedColumnSpec {
 export const isDropUnkeyedColumn = (stmt: unknown): stmt is DropUnkeyedColumnSpec =>
 	Predicate.hasProperty(stmt, "kind") && stmt.kind === "drop-unkeyed-column"
 
-const literal = Str.replace(/'/g, "''")
-
 const target = (table: string, database: string): string =>
 	database.length === 0
 		? table
 		: `${quoteClickHouseIdentifier(database)}.${quoteClickHouseIdentifier(table)}`
 
 const databaseLiteral = (database: string): string =>
-	database.length === 0 ? "currentDatabase()" : `'${literal(database)}'`
+	database.length === 0 ? "currentDatabase()" : quoteClickHouseString(database)
 
 /** One JSONEachRow row per matching column: the column exists and is not part of the sorting key. */
 export const unkeyedColumnProbeSql = (spec: DropUnkeyedColumnSpec, database: string): string =>
-	`SELECT name FROM system.columns WHERE database = ${databaseLiteral(database)} AND table = '${literal(spec.table)}' AND name = '${literal(spec.column)}' AND is_in_sorting_key = 0 FORMAT JSONEachRow`
+	`SELECT name FROM system.columns WHERE database = ${databaseLiteral(database)} AND table = ${quoteClickHouseString(spec.table)} AND name = ${quoteClickHouseString(spec.column)} AND is_in_sorting_key = 0 FORMAT JSONEachRow`
 
 /** Waits for the mutation, so the key ALTER that follows never races a pending drop. */
 export const dropUnkeyedColumnSql = (spec: DropUnkeyedColumnSpec, database: string): string =>
@@ -74,7 +72,7 @@ const readyTable = (spec: RepairZeroKeyColumnSpec): string => `${spec.table}_ret
 
 /** One row when the column is in the table's sorting key, so its 0 rows can be read. */
 export const keyColumnProbeSql = (spec: RepairZeroKeyColumnSpec, database: string): string =>
-	`SELECT name FROM system.columns WHERE database = ${databaseLiteral(database)} AND table = '${literal(spec.table)}' AND name = '${literal(spec.column)}' AND is_in_sorting_key = 1 FORMAT JSONEachRow`
+	`SELECT name FROM system.columns WHERE database = ${databaseLiteral(database)} AND table = ${quoteClickHouseString(spec.table)} AND name = ${quoteClickHouseString(spec.column)} AND is_in_sorting_key = 1 FORMAT JSONEachRow`
 
 /** One row when the table holds a 0 row. */
 export const zeroKeyRowsProbeSql = (spec: RepairZeroKeyColumnSpec, database: string): string =>
@@ -82,11 +80,11 @@ export const zeroKeyRowsProbeSql = (spec: RepairZeroKeyColumnSpec, database: str
 
 /** One row when the ready table, a checked complete copy, exists. */
 export const readyTableProbeSql = (spec: RepairZeroKeyColumnSpec, database: string): string =>
-	`SELECT name FROM system.tables WHERE database = ${databaseLiteral(database)} AND name = '${literal(readyTable(spec))}' FORMAT JSONEachRow`
+	`SELECT name FROM system.tables WHERE database = ${databaseLiteral(database)} AND name = ${quoteClickHouseString(readyTable(spec))} FORMAT JSONEachRow`
 
 /** The ready table's partitions that still hold rows; a moved partition leaves an empty part behind. */
 const readyRowsSql = (spec: RepairZeroKeyColumnSpec, database: string): string =>
-	`SELECT DISTINCT partition_id AS p FROM system.parts WHERE database = ${databaseLiteral(database)} AND table = '${literal(readyTable(spec))}' AND active AND rows > 0`
+	`SELECT DISTINCT partition_id AS p FROM system.parts WHERE database = ${databaseLiteral(database)} AND table = ${quoteClickHouseString(readyTable(spec))} AND active AND rows > 0`
 
 /** One `{"p": ...}` row per partition the ready table holds rows in; none when it does not exist. */
 export const stagedPartitionsSql = (spec: RepairZeroKeyColumnSpec, database: string): string =>
@@ -123,7 +121,7 @@ export const zeroKeyRepairStatements = (
 			`CREATE TABLE ${staging} AS ${table}`,
 			`SYSTEM STOP MERGES ${staging}`,
 			`INSERT INTO ${staging} SELECT * REPLACE (toUInt16(${spec.value}) AS ${spec.column}) FROM (SELECT * FROM ${table} WHERE ${spec.column} = 0)`,
-			`SELECT throwIf((SELECT count() FROM ${staging}) != (SELECT count() FROM ${table} WHERE ${spec.column} = 0), '${literal(`${stagingTable(spec)} does not hold every 0 row of ${spec.table}; rerun the apply`)}') FORMAT Null`,
+			`SELECT throwIf((SELECT count() FROM ${staging}) != (SELECT count() FROM ${table} WHERE ${spec.column} = 0), ${quoteClickHouseString(`${stagingTable(spec)} does not hold every 0 row of ${spec.table}; rerun the apply`)}) FORMAT Null`,
 			`RENAME TABLE ${staging} TO ${target(readyTable(spec), database)}`,
 			remove,
 		],
@@ -142,9 +140,9 @@ export const finishZeroKeyRepairSql = (
 		...Arr.map(
 			partitionIds,
 			(partitionId) =>
-				`ALTER TABLE ${ready} MOVE PARTITION ID '${literal(partitionId)}' TO TABLE ${target(spec.table, database)}`,
+				`ALTER TABLE ${ready} MOVE PARTITION ID ${quoteClickHouseString(partitionId)} TO TABLE ${target(spec.table, database)}`,
 		),
-		`SELECT throwIf((SELECT count() FROM (${readyRowsSql(spec, database)})) > 0, '${literal(`${readyTable(spec)} still holds rows not moved back to ${spec.table}; rerun the apply`)}') FORMAT Null`,
+		`SELECT throwIf((SELECT count() FROM (${readyRowsSql(spec, database)})) > 0, ${quoteClickHouseString(`${readyTable(spec)} still holds rows not moved back to ${spec.table}; rerun the apply`)}) FORMAT Null`,
 		`DROP TABLE IF EXISTS ${ready}`,
 	]
 }
