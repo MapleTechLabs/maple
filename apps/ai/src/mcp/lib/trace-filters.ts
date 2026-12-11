@@ -41,9 +41,9 @@ const isSpanField = (key: string) => Option.isSome(spanFieldOf(key))
 /** Why a kind or status filter can match nothing: a value the field never holds. */
 const spanFieldValueRefusal = (filter: EngineAttributeFilter): Option.Option<string> =>
 	Option.flatMap(spanFieldOf(filter.key), (field) => {
-		if (field.values.length === 0 || (filter.mode !== "equals" && filter.mode !== "in")) {
-			return Option.none()
-		}
+		// `has` on a span field is an equality too: the field holds one value.
+		const exact = filter.mode === "equals" || filter.mode === "in" || filter.mode === "has"
+		if (field.values.length === 0 || !exact) return Option.none()
 		const given = filter.mode === "in" ? (filter.values ?? []) : [filter.value ?? ""]
 		return Option.map(
 			Arr.findFirst(given, (value) => !Arr.contains(field.values, storedSpanFieldValue(field, value))),

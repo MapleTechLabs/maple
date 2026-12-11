@@ -215,6 +215,11 @@ describe("search_traces attribute_filters", () => {
 		const text = markdown(result)
 		expect(text).toContain('"span.kind" has no value "gateway"')
 		expect(text).toContain("Internal, Server, Client, Producer, Consumer, Unspecified")
+		const membership = await search({
+			service: "bad-filter-has",
+			attribute_filters: [{ key: "status.code", mode: "has", value: "failed" }],
+		})
+		expect(markdown(membership)).toContain("Valid values: Ok, Error, Unset")
 		expect(Arr.filter(seen, isRootList)).toHaveLength(0)
 	})
 })
