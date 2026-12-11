@@ -11,6 +11,8 @@
  * are sanitized like prose, since GitHub does not always parse them as code.
  */
 import { Array as Arr, Option, Schema, String as Str } from "effect"
+import { decodeHTMLAttribute } from "entities"
+import { decodeString } from "micromark-util-decode-string"
 
 export interface SanitizePrMarkdownOptions {
 	/** Repository web URL (e.g. `https://github.com/acme/web`); links under this repo stay clickable. */
@@ -23,9 +25,7 @@ interface RepoAllowlist {
 	readonly path: string
 }
 
-interface Allowlist {
-	readonly repo: RepoAllowlist | undefined
-}
+type Allowlist = Option.Option<RepoAllowlist>
 
 const LINK_REMOVED = "(link removed)"
 const CONTENT_REMOVED = "(content removed)"
@@ -33,113 +33,53 @@ const MAX_PASSES = 8
 
 const decodeUrl = Schema.decodeUnknownOption(Schema.URLFromString)
 
-const parseAllowlist = (repositoryUrl: string | undefined): Allowlist => {
-	if (repositoryUrl === undefined) return { repo: undefined }
-	const parsed = decodeUrl(Str.trim(repositoryUrl))
-	if (Option.isNone(parsed)) return { repo: undefined }
-	const url = parsed.value
-	if (url.protocol !== "https:" || url.username !== "" || url.password !== "") {
-		return { repo: undefined }
-	}
-	const cleanPath = Str.toLowerCase(Str.replace(/\/+$/, "")(url.pathname))
-	// Require at least `/owner/repo` so a bare host like `https://github.com` never allowlists all of GitHub.
-	const segments = Arr.filter(Str.split("/")(cleanPath), Str.isNonEmpty)
-	if (segments.length < 2) return { repo: undefined }
-	return {
-		repo: {
+const isPlainHttps = (url: URL): boolean =>
+	url.protocol === "https:" && url.username === "" && url.password === ""
+
+const parseAllowlist = (repositoryUrl: string | undefined): Allowlist =>
+	Option.fromNullishOr(repositoryUrl).pipe(
+		Option.flatMap((raw) => decodeUrl(Str.trim(raw))),
+		Option.filter(isPlainHttps),
+		Option.map((url) => ({
 			origin: Str.toLowerCase(url.origin),
-			path: cleanPath,
-		},
-	}
-}
+			path: Str.toLowerCase(Str.replace(/\/+$/, "")(url.pathname)),
+		})),
+		// Require at least `/owner/repo` so a bare host like `https://github.com` never allowlists all of GitHub.
+		Option.filter((repo) => Arr.filter(Str.split("/")(repo.path), Str.isNonEmpty).length >= 2),
+	)
 
-const NAMED_ENTITIES: ReadonlyMap<string, string> = new Map([
-	["amp", "&"],
-	["apos", "'"],
-	["bsol", "\\"],
-	["colon", ":"],
-	["commat", "@"],
-	["gt", ">"],
-	["lt", "<"],
-	["nbsp", " "],
-	["newline", "\n"],
-	["num", "#"],
-	["percnt", "%"],
-	["period", "."],
-	["quest", "?"],
-	["quot", '"'],
-	["sol", "/"],
-	["tab", "\t"],
-])
-
-const ENTITY_PATTERN = /&(?:#x([0-9a-fA-F]{1,6});?|#([0-9]{1,7});?|([a-zA-Z]{2,12});)/g
-
-/** Decodes numeric and URL-relevant named HTML character references before URL/attribute checks. */
-const decodeHtmlEntities = (value: string): string => {
-	let out = ""
-	let last = 0
-	ENTITY_PATTERN.lastIndex = 0
-	let match = ENTITY_PATTERN.exec(value)
-	while (match !== null) {
-		const [full, hex, dec, named] = match
-		let replacement: string | undefined
-		if (hex !== undefined) {
-			const code = Number.parseInt(hex, 16)
-			replacement = code > 0 && code <= 0x10ffff ? String.fromCodePoint(code) : ""
-		} else if (dec !== undefined) {
-			const code = Number.parseInt(dec, 10)
-			replacement = code > 0 && code <= 0x10ffff ? String.fromCodePoint(code) : ""
-		} else if (named !== undefined) {
-			replacement = NAMED_ENTITIES.get(Str.toLowerCase(named))
-		}
-		if (replacement !== undefined) {
-			out += Str.slice(last, match.index)(value)
-			out += replacement
-			last = match.index + full.length
-		}
-		match = ENTITY_PATTERN.exec(value)
-	}
-	return last === 0 ? value : `${out}${Str.slice(last)(value)}`
-}
-
-const unescapeCommonMark = Str.replace(/\\([!"#$%&'()*+,\-./:;<=>?@[\\\]^_`{|}~])/g, "$1")
-
-const hasUnsafeUrlChar = (value: string): boolean => {
-	for (let i = 0; i < value.length; i++) {
-		const ch = value[i]
-		if (ch === undefined) continue
-		const code = Option.getOrElse(Str.charCodeAt(0)(ch), () => 0)
-		if (code <= 0x20 || code === 0x7f || ch === "\\" || /\s/.test(ch)) return true
-	}
-	return false
-}
-
-/** Returns the safe URL to emit when `raw` is allowlisted, or `undefined` when it must be blocked. */
-const resolveAllowedUrl = (raw: string, allowlist: Allowlist): string | undefined => {
-	const trimmedRaw = Str.trim(raw)
-	if (trimmedRaw === "") return undefined
-	const decoded = Str.trim(decodeHtmlEntities(unescapeCommonMark(trimmedRaw)))
-	if (decoded === "" || hasUnsafeUrlChar(decoded)) return undefined
-	const parsed = decodeUrl(decoded)
-	if (Option.isNone(parsed)) return undefined
-	const url = parsed.value
-	if (url.protocol !== "https:" || url.username !== "" || url.password !== "") return undefined
-	// Reject dot-segments or encoded path separators/dots in the raw path (not the query) that could
-	// escape the repository prefix; checked before URL parsing normalizes them away.
-	const rawPath = Str.replace(/[?#].*$/s, "")(decoded)
-	if (/(?:^|\/)\.\.(?:\/|$)|%2e%2e|%2f|%5c/i.test(rawPath)) return undefined
-
+const isMapleHost = (url: URL): boolean => {
 	const host = Str.toLowerCase(url.hostname)
-	const isMaple = (host === "maple.dev" || Str.endsWith(".maple.dev")(host)) && url.port === ""
-	const isSameRepo =
-		allowlist.repo !== undefined &&
-		Str.toLowerCase(url.origin) === allowlist.repo.origin &&
-		(Str.toLowerCase(url.pathname) === allowlist.repo.path ||
-			Str.startsWith(`${allowlist.repo.path}/`)(Str.toLowerCase(url.pathname)))
+	return (host === "maple.dev" || Str.endsWith(".maple.dev")(host)) && url.port === ""
+}
 
-	if (!isMaple && !isSameRepo) return undefined
-	// Emit the canonical parsed URL whenever raw text carried entities or escapes, avoiding parser differentials.
-	return /[\\]|&(?:#|[a-zA-Z]+;)/i.test(trimmedRaw) ? url.href : trimmedRaw
+const isSameRepo = (url: URL, allowlist: Allowlist): boolean =>
+	Option.exists(allowlist, ({ origin, path }) => {
+		const urlPath = Str.toLowerCase(url.pathname)
+		return (
+			Str.toLowerCase(url.origin) === origin &&
+			(urlPath === path || Str.startsWith(`${path}/`)(urlPath))
+		)
+	})
+
+const UNSAFE_URL_CHAR = /[\s\\\p{Cc}]/u
+// Dot-segments or encoded separators in the raw path could escape the repository prefix once parsed.
+const PATH_ESCAPE = /(?:^|\/)\.\.(?:\/|$)|%2e%2e|%2f|%5c/i
+
+/**
+ * The URL to emit when `raw` is allowlisted. Escapes and character references are decoded the way
+ * GitHub decodes a link destination; a decoded URL is emitted in canonical form to avoid parser differentials.
+ */
+const resolveAllowedUrl = (raw: string, allowlist: Allowlist): string | undefined => {
+	const trimmed = Str.trim(raw)
+	const decoded = Str.trim(decodeString(trimmed))
+	return decodeUrl(decoded).pipe(
+		Option.filter((url) => !UNSAFE_URL_CHAR.test(decoded) && isPlainHttps(url)),
+		Option.filter(() => !PATH_ESCAPE.test(Str.replace(/[?#].*$/s, "")(decoded))),
+		Option.filter((url) => isMapleHost(url) || isSameRepo(url, allowlist)),
+		Option.map((url) => (decoded === trimmed ? trimmed : url.href)),
+		Option.getOrUndefined,
+	)
 }
 
 /** Serializes a validated URL as a bare GFM destination: spaces, parens and angle brackets are encoded. */
@@ -881,7 +821,7 @@ const sanitizeInlinePass = (
 				} else if (tagName === "a") {
 					shouldStrip = isClosing || hasAttrs || !scanned.closed || !precededByIdent
 				} else if (hasAttrs) {
-					const decodedAttrs = decodeHtmlEntities(attrRegion)
+					const decodedAttrs = decodeHTMLAttribute(attrRegion)
 					shouldStrip =
 						DANGEROUS_ATTR_PATTERN.test(attrRegion) ||
 						DANGEROUS_ATTR_PATTERN.test(decodedAttrs) ||
