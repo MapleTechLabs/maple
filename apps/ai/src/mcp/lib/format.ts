@@ -124,12 +124,24 @@ export function tableCell(text: string, max?: number): string {
  * the tool rendered after it reads as prose.
  */
 export function fencedBlock(text: string): string {
-	const runs = Option.match(Str.match(/`+/g)(text), {
-		onNone: () => [],
-		onSome: (matched) => Arr.map(matched, (run) => run.length),
-	})
-	const fence = Str.repeat(Math.max(3, ...Arr.map(runs, (length) => length + 1)))("`")
+	const fence = Str.repeat(Math.max(3, longestBacktickRun(text) + 1))("`")
 	return `${fence}\n${text}\n${fence}`
+}
+
+const longestBacktickRun = (text: string): number =>
+	Option.match(Str.match(/`+/g)(text), {
+		onNone: () => 0,
+		onSome: (matched) => Math.max(0, ...Arr.map(matched, (run) => run.length)),
+	})
+
+/**
+ * One line as an inline code span. Text holding backticks (a function name in a next call's
+ * arguments) gets a longer delimiter, so it cannot close the span and read as the tool's own text.
+ */
+export function codeSpan(text: string): string {
+	const run = longestBacktickRun(text)
+	const fence = Str.repeat(run + 1)("`")
+	return run === 0 ? `${fence}${text}${fence}` : `${fence} ${text} ${fence}`
 }
 
 /** A UTC timestamp cut to whole seconds (`YYYY-MM-DD HH:mm:ss`), for `timestamp` hints and Start columns. */

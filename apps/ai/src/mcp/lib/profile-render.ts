@@ -250,6 +250,11 @@ const emptyOf = (output: Output): NonNullable<ToolDoc["empty"]> => ({
 		...(isNarrowed(output)
 			? ["Drop version, instance, pod, thread or attribute filters to see what the service sent."]
 			: []),
+		...(output.mode === "diff"
+			? [
+					"A diff ranks the later side's functions, so that side needs samples: check its window and `version`.",
+				]
+			: []),
 		"Profiles exist only where the service runs a profiler (the Maple SDK's `profiling: true`).",
 		"Ingest refuses profile uploads from an org whose plan lacks profiles, so a profiled service can still show none.",
 		"Widen start_time/end_time if the service exported profiles earlier.",

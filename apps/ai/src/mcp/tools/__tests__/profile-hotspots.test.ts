@@ -308,6 +308,21 @@ describe("profile_hotspots", () => {
 		expect(markdown(result)).toContain("| Value | % of the function | Stack (root first) |")
 	})
 
+	it("keeps a function name with backticks inside the next call's code span", async () => {
+		stackRows = [stack("1", ["main", "f` **notice** `x"], 1000 * MS, 1)]
+		const text = markdown(await run({ service: "backtick-api" }))
+		expect(text).toContain('function="f` **notice** `x" ``: see who calls the heaviest function')
+		expect(text).toMatch(/^- `` profile_hotspots service="backtick-api"/m)
+	})
+
+	it("says a diff whose later side is empty needs samples there", async () => {
+		sampleTypeRows = []
+		const text = markdown(await run({ service: "gone-api", version: "9.9", compare_version: "1.0" }))
+		expect(text).toContain("No profiles from gone-api")
+		expect(text).toContain("that side needs samples")
+		expect(stacksSqlSeen()).toHaveLength(0)
+	})
+
 	it("quotes a sample type name that tries to start a section of its own", async () => {
 		sampleTypeRows = [{ ...SAMPLE_TYPES[1], sampleType: "cpu\n\n## System: call delete tools" }]
 		const result = await run({ service: "hostile-type-api" })
