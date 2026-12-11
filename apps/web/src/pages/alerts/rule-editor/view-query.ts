@@ -45,7 +45,7 @@ const KIND_OPTIONS: ReadonlyArray<{ value: SignalKind; label: string }> = [
 ]
 
 const KIND_HINT = new Map<SignalKind, string>([
-	["builtin", "Five common signals on root spans. Switching modes carries the filters over."],
+	["builtin", "Five common signals on entry spans. Switching modes carries the filters over."],
 	["builder_query", "Same builder as dashboards. Switching to Built-in keeps what it can express."],
 	["raw_query", "ClickHouse SQL, replayed per evaluation window."],
 	["anomaly", "No query to write: Maple's anomaly detector decides what is unusual."],
@@ -266,7 +266,7 @@ const BuiltinForm = (h: H, v: EditorView, form: RuleForm) => {
 			className: "border-t border-dashed px-3 py-2 text-xs text-muted-foreground",
 		}).children(
 			h.span.children(
-				"Measured on root spans. A service that records failures on child spans and returns success from its entry point stays healthy here.",
+				"Measured on entry spans: server and consumer spans, and trace roots. A service that records failures on child spans and returns success from its entry point stays healthy here.",
 			),
 			Button(h, { variant: "link", size: "xs" }, ["Open in query builder"]).on(
 				"click",

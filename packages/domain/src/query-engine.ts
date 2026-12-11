@@ -166,6 +166,10 @@ export const TracesFilters = Schema.Struct({
 	serviceNames: Schema.optional(Schema.Array(ServiceName)),
 	spanNames: Schema.optional(Schema.Array(SpanName)),
 	statusCode: Schema.optional(Schema.Literals(StatusCode.literals)),
+	/**
+	 * Entry spans only: `SpanKind IN ('Server', 'Consumer') OR ParentSpanId = ''`, the
+	 * `IsEntryPoint` set the rollups store. Not trace roots only; the name is historical.
+	 */
 	rootSpansOnly: Schema.optional(Schema.Boolean),
 	environments: Schema.optional(Schema.Array(DeploymentEnvironment)),
 	namespaces: Schema.optional(Schema.Array(ServiceNamespace)),

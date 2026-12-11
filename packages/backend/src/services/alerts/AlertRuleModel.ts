@@ -509,6 +509,8 @@ export const compileRulePlan = Effect.fn("AlertRuleModel.compileRulePlan")(funct
 		const groupResolved = yield* resolveRuleGroupBy()
 		const filters: Record<string, unknown> = {
 			...baseTraceFilters,
+			// Despite its name this selects entry spans (Server and Consumer kinds, plus
+			// parentless spans), so a worker or cron service with no Server span is measured.
 			rootSpansOnly: true,
 		} satisfies Record<string, unknown>
 		if (groupResolved && groupResolved.attributeKeys.length > 0) {

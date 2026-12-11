@@ -16,7 +16,7 @@ export const ALERT_TEMPLATES: ReadonlyArray<AlertTemplate> = [
 	{
 		id: "high_error_rate",
 		title: "High error rate",
-		description: "Catch error-rate spikes on root spans before users do.",
+		description: "Catch error-rate spikes on entry spans before users do.",
 		summary: "error rate > 5% / 5min",
 		icon: "FireIcon",
 		apply: (base) => ({
@@ -33,7 +33,7 @@ export const ALERT_TEMPLATES: ReadonlyArray<AlertTemplate> = [
 	{
 		id: "slow_p95",
 		title: "Slow P95 latency",
-		description: "Page on tail-latency regressions for root spans.",
+		description: "Page on tail-latency regressions on entry spans.",
 		summary: "P95 > 1000ms / 5min",
 		icon: "ClockIcon",
 		apply: (base) => ({

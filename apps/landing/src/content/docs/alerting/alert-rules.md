@@ -53,7 +53,9 @@ The **Query mode** is **Built-in**, **Query builder**, **SQL**, or **Anomaly**. 
 
 ### Built-in
 
-Built-in signals read the entry-point spans of each service: server and consumer spans, and trace roots. That is the same set of requests the service pages chart.
+Built-in signals read the entry-point spans of each service: server and consumer spans, and trace roots. That is the same set of requests the service pages chart. A queue worker's consumer spans and a cron job's root span count, in a service with no server span too.
+
+A job that continues another service's trace with a span of kind `INTERNAL` is not an entry point, because Maple cannot tell it from in-process work. Give that span kind `CONSUMER`.
 
 | Signal     | API value     | Value compared against the threshold                                                                    |
 | ---------- | ------------- | ------------------------------------------------------------------------------------------------------- |
