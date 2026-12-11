@@ -9,8 +9,10 @@ import { defineNativePage } from "../../island"
 import {
 	FIXTURE_DB,
 	FIXTURE_FAILURE,
+	FIXTURE_OTEL_DETAIL,
 	FIXTURE_TRACE,
 	FIXTURE_TRACE_DATA,
+	FIXTURE_TRUNCATED_TRACE,
 	type TraceFixture,
 	traceIslandLayers,
 } from "../../pages/traces/fixtures"
@@ -29,6 +31,9 @@ const ITEMS = [
 	"waterfall",
 	"flow",
 	"span-selected",
+	"span-otel",
+	"truncated",
+	"truncated-uncounted",
 	"effect-ui",
 	"effect-ui-navigation",
 	"effect-ui-command",
@@ -388,6 +393,33 @@ const stateOf = (item: Item, _data: LabData): State => {
 				search: { view: "waterfall", spanId: FIXTURE_DB.spanId },
 				id: FIXTURE_TRACE,
 				fixture: LINKED,
+			}
+		case "span-otel":
+			return {
+				search: { view: "waterfall", spanId: FIXTURE_DB.spanId },
+				id: FIXTURE_TRACE,
+				fixture: {
+					...LINKED,
+					spanDetail: (request) =>
+						request.spanId === FIXTURE_DB.spanId
+							? Option.some(FIXTURE_OTEL_DETAIL)
+							: Option.none(),
+				},
+			}
+		case "truncated":
+			return {
+				search: { view: "waterfall" },
+				id: FIXTURE_TRACE,
+				fixture: { ...LINKED, hierarchy: { ok: FIXTURE_TRUNCATED_TRACE } },
+			}
+		case "truncated-uncounted":
+			return {
+				search: { view: "waterfall" },
+				id: FIXTURE_TRACE,
+				fixture: {
+					...LINKED,
+					hierarchy: { ok: { ...FIXTURE_TRUNCATED_TRACE, totalSpanCount: undefined } },
+				},
 			}
 		case "effect-ui":
 			return { search: { view: "waterfall" }, id: UI_TRACE, fixture: UI_FIXTURE }

@@ -281,6 +281,113 @@ describe("span panel", () => {
 		))
 })
 
+describe("span panel links, scope and sampling", () => {
+	const OTHER_TRACE = "4bf92f3577b34da6a3ce929d0e0e4736"
+	const FULL: SpanDetail = {
+		...DETAIL,
+		links: [
+			{
+				traceId: OTHER_TRACE,
+				spanId: "00f067aa0ba902b7",
+				traceState: "vendor=a",
+				attributes: { "messaging.operation.type": "process" },
+			},
+			{ traceId: SPAN.traceId, spanId: spanIdOf("child"), traceState: "", attributes: {} },
+		],
+		scope: {
+			name: "@opentelemetry/instrumentation-http",
+			version: "0.57.2",
+			schemaUrl: "",
+			attributes: { "scope.kind": "library" },
+		},
+		traceState: "ot=th:8;rv=4f",
+		sampleRate: 10,
+	}
+
+	it("lists the span's links with their attributes; a link asks the page to open that span", () =>
+		expectSteps(
+			Effect.gen(function* () {
+				const s = yield* pending()
+				s.expect(text("Links (")).toBeAbsent()
+				s.loaded("detail", Option.some(FULL))
+					.expect(text("Links (2)"))
+					.toExist()
+					.expect(text("messaging.operation.type"))
+					.toExist()
+					.expect(text("vendor=a"))
+					.toExist()
+					.click(
+						role("button", {
+							name: `Open linked span 00f067aa0ba902b7 in trace ${OTHER_TRACE}`,
+						}),
+					)
+					.emitted(
+						SpanPanelEvents.RequestedLinkedSpan({
+							traceId: OTHER_TRACE,
+							spanId: "00f067aa0ba902b7",
+						}),
+					)
+					.click(text(SPAN.traceId))
+					.emitted(
+						SpanPanelEvents.RequestedLinkedSpan({
+							traceId: SPAN.traceId,
+							spanId: spanIdOf("child"),
+						}),
+					)
+			}),
+		))
+
+	it("shows the instrumentation scope, the raw trace state and the sampling the span stands for", () =>
+		expectSteps(
+			Effect.gen(function* () {
+				const s = yield* pending()
+				s.loaded("detail", Option.some(FULL))
+					.expect(text("Instrumentation scope"))
+					.toExist()
+					.expect(text("@opentelemetry/instrumentation-http"))
+					.toExist()
+					.expect(text("0.57.2"))
+					.toExist()
+					.expect(text("scope.kind"))
+					.toExist()
+					// An unset scope field is left out, not shown empty.
+					.expect(text("Schema URL"))
+					.toBeAbsent()
+					.expect(text("ot=th:8;rv=4f"))
+					.toExist()
+					.expect(text("sampled 1 in 10"))
+					.toExist()
+			}),
+		))
+
+	it("a span with no links, scope, trace state or sampling shows none of those sections", () =>
+		expectSteps(
+			Effect.gen(function* () {
+				const s = yield* pending()
+				s.loaded(
+					"detail",
+					Option.some({
+						...DETAIL,
+						links: [],
+						scope: { name: "", version: "", schemaUrl: "", attributes: {} },
+						traceState: "",
+						sampleRate: 1,
+					}),
+				)
+					.expect(text("db.statement"))
+					.toExist()
+					.expect(text("Links ("))
+					.toBeAbsent()
+					.expect(text("Instrumentation scope"))
+					.toBeAbsent()
+					.expect(text("Trace state"))
+					.toBeAbsent()
+					.expect(text("sampled 1 in"))
+					.toBeAbsent()
+			}),
+		))
+})
+
 describe("span reads", () => {
 	const collect = <A>(stream: Stream.Stream<A>) => Effect.runPromise(Stream.runCollect(stream))
 

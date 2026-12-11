@@ -15,6 +15,8 @@ import { type VirtualRow } from "./model"
 /** The scroller carries the visible rows' span ids and the selection, so the Mount sees each change. */
 export const KEYS_ATTRIBUTE = "waterfall-keys"
 export const SELECTED_ATTRIBUTE = "waterfall-selected"
+/** The search match stepped to: scrolled into view like the selection, each time it changes. */
+export const FOCUS_ATTRIBUTE = "waterfall-focus"
 
 /** Estimated row height; measured rows replace it. */
 export const ROW_HEIGHT = 28
@@ -98,7 +100,7 @@ const attach = (scroller: HTMLElement, parts: Parts): (() => void) => {
 	})
 	attributeObserver.observe(scroller, {
 		attributes: true,
-		attributeFilter: [`data-${KEYS_ATTRIBUTE}`, `data-${SELECTED_ATTRIBUTE}`],
+		attributeFilter: [`data-${KEYS_ATTRIBUTE}`, `data-${SELECTED_ATTRIBUTE}`, `data-${FOCUS_ATTRIBUTE}`],
 	})
 	observeBody()
 	Arr.forEach(rowsOf(scroller), parts.measure)
@@ -121,6 +123,7 @@ type VirtualizerState = {
 	totalSize: number
 	isMeasuring: boolean
 	scrolledTo: string
+	focusedTo: string
 	handle: number
 }
 
@@ -133,6 +136,7 @@ export const virtualize = <A>(scroller: HTMLElement, report: WindowReport<A>): S
 			totalSize: -1,
 			isMeasuring: false,
 			scrolledTo: "",
+			focusedTo: "",
 			handle: 0,
 		}
 		const emitWindow = (instance: Instance): void => {
@@ -158,24 +162,28 @@ export const virtualize = <A>(scroller: HTMLElement, report: WindowReport<A>): S
 		})
 		const virtualizer: Instance = new Virtualizer<HTMLElement, HTMLElement>(options())
 		const measure = measureRow(state, virtualizer)
-		// The effect's deps are the selection and the visible rows: re-run on either, unless latched.
+		const scrollTo = (id: string, onLatch: () => void): void => {
+			const index = state.keys.indexOf(id)
+			if (index === -1) return
+			scrollToSelected(scroller, virtualizer, index, onLatch, (handle) => {
+				state.handle = handle
+			})
+		}
+		// The effect's deps are the search focus, the selection and the visible rows: re-run on
+		// any, unless latched. A focus that is set wins; clearing it leaves the scroll where it is.
 		const runScrollEffect = (): void => {
 			cancelAnimationFrame(state.handle)
+			const focus = scroller.getAttribute(`data-${FOCUS_ATTRIBUTE}`) ?? ""
+			if (focus === "") state.focusedTo = ""
+			else if (focus !== state.focusedTo)
+				return scrollTo(focus, () => {
+					state.focusedTo = focus
+				})
 			const selected = scroller.getAttribute(`data-${SELECTED_ATTRIBUTE}`) ?? ""
 			if (selected === "" || selected === state.scrolledTo) return
-			const index = state.keys.indexOf(selected)
-			if (index === -1) return
-			scrollToSelected(
-				scroller,
-				virtualizer,
-				index,
-				() => {
-					state.scrolledTo = selected
-				},
-				(handle) => {
-					state.handle = handle
-				},
-			)
+			scrollTo(selected, () => {
+				state.scrolledTo = selected
+			})
 		}
 		return attach(scroller, { state, virtualizer, emitWindow, options, measure, runScrollEffect })
 	})

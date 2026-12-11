@@ -8,11 +8,13 @@ import { SpanId } from "@maple/domain"
 import { Story } from "effect/ui/testing"
 import { FIXTURE_TRACE_ID, SMALL_TRACE, spanIdOf } from "@maple/views/fixtures/trace-fixture"
 import type { LogRecord } from "@maple/views/kit/logs/log-row-view"
+import { componentHtml } from "@maple/views/testing/render"
+import type { TraceData } from "@maple/views/traces/trace-data"
 import { Effect, Option, Schema, type Scope } from "effect"
 import { assert, describe, it } from "vitest"
 import { Navigate } from "../../requests"
 import { hashOf, LocalTraceDetailMessage, ReadSpanLog } from "./def"
-import { detailProps } from "./fixtures"
+import { detailProps, localTraceDetailFixtureLayer } from "./fixtures"
 import { LocalTraceDetailPageNoDeps } from "./LocalTraceDetailPage"
 
 const story = <E>(steps: Effect.Effect<void, E, Scope.Scope>) => Effect.runPromise(Effect.scoped(steps))
@@ -80,6 +82,53 @@ describe("local trace detail", () => {
 				s.send(LocalTraceDetailMessage.SelectedTab({ value: "timeline" })).expectNone()
 			}),
 		))
+
+	it("a span link inside this trace selects its span; one to another trace opens it at that span", () =>
+		story(
+			Effect.gen(function* () {
+				const s = yield* opened()
+				s.send(
+					LocalTraceDetailMessage.RequestedLinkedSpan({
+						traceId: FIXTURE_TRACE_ID,
+						spanId: spanIdOf("b"),
+					}),
+				).expectExact(Navigate)
+				assert.deepStrictEqual(navigatedTo(s), {
+					hash: `#/traces/${FIXTURE_TRACE_ID}?view=waterfall&spanId=${spanIdOf("b")}`,
+					isReplace: true,
+				})
+				s.resolve(Navigate, Component.noop)
+				const other = "4bf92f3577b34da6a3ce929d0e0e4736"
+				s.send(
+					LocalTraceDetailMessage.RequestedLinkedSpan({
+						traceId: other,
+						spanId: "00f067aa0ba902b7",
+					}),
+				).expectExact(Navigate)
+				assert.deepStrictEqual(navigatedTo(s), {
+					hash: `#/traces/${other}?spanId=00f067aa0ba902b7&view=waterfall`,
+					isReplace: false,
+				})
+				s.resolve(Navigate, Component.noop)
+			}),
+		))
+
+	it("a trace cut at the span cap says how many of its spans it shows, a whole one nothing", async () => {
+		const page = (trace: TraceData) =>
+			componentHtml(
+				LocalTraceDetailPageNoDeps,
+				detailProps(),
+				localTraceDetailFixtureLayer({ value: Option.some(trace) }),
+			)
+		const [whole, counted, uncounted] = await Promise.all([
+			page(SMALL_TRACE),
+			page({ ...SMALL_TRACE, truncated: true, totalSpanCount: 12_431 }),
+			page({ ...SMALL_TRACE, truncated: true }),
+		])
+		assert.notInclude(whole, "Showing")
+		assert.include(counted, "Showing 4 of 12,431 spans")
+		assert.include(uncounted, "Showing the first 4 spans")
+	})
 
 	it("a row of the span's Logs tab opens the log sheet on that log", () =>
 		story(

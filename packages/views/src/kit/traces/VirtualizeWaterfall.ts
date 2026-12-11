@@ -7,9 +7,15 @@ import { virtualize } from "../../traces/waterfall/virtualize"
 
 // The waterfall's virtualizer (Effect UI): the one `../../traces/waterfall/virtualize` runs, keyed
 // by span id, measuring every mounted row and scrolling the selected row into view. The scroller
-// carries the visible rows' ids and the selection as attributes, so the Mount sees each change.
+// carries the visible rows' ids, the selection and the search focus as attributes, so the Mount
+// sees each change.
 
-export { KEYS_ATTRIBUTE, ROW_HEIGHT, SELECTED_ATTRIBUTE } from "../../traces/waterfall/virtualize"
+export {
+	FOCUS_ATTRIBUTE,
+	KEYS_ATTRIBUTE,
+	ROW_HEIGHT,
+	SELECTED_ATTRIBUTE,
+} from "../../traces/waterfall/virtualize"
 
 /** The window the virtualizer computed: rows by index into the visible rows, and the list height. */
 export const WaterfallWindow = Schema.Struct({ rows: Schema.Array(VirtualRow), totalSize: Schema.Number })

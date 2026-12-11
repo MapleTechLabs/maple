@@ -200,6 +200,83 @@ describe("waterfall", () => {
 		))
 })
 
+describe("waterfall span search", () => {
+	// r → a → b → c, where only `c` carries the attribute searched for.
+	const tagged = traceOf(
+		[
+			spanNode("r", 0, [
+				spanNode("a", 1, [
+					spanNode("b", 2, [
+						spanNode("c", 3, [], { spanAttributes: { "db.system.name": "postgresql" } }),
+					]),
+				]),
+			]),
+		],
+		10,
+	)
+	const searchable = (trace: TraceData) => ({ ...propsOf(trace), hasSearch: true })
+	const row = (id: string) => Locator.inside(rows, role("button", { name: `span ${id}` }))
+
+	it("shows no search box unless the page asks for one", () =>
+		expectSteps(
+			Effect.gen(function* () {
+				const s = yield* waterfallAt(propsOf(SMALL_TRACE), 4)
+				s.expect(role("textbox")).toBeAbsent()
+				const withSearch = yield* waterfallAt(searchable(SMALL_TRACE), 4)
+				withSearch.expect(role("textbox", { name: "Search spans" })).toExist()
+			}),
+		))
+
+	it("dims the misses, rings the matches and counts them over the whole trace", () =>
+		expectSteps(
+			Effect.gen(function* () {
+				const s = yield* waterfallAt(searchable(SMALL_TRACE), 4)
+				s.type(role("textbox"), "span b")
+					.expect(text("1 of 4"))
+					.toExist()
+					.expect(Locator.attr("class", /ring-primary-a4/))
+					.toHaveCount(1)
+					.expect(Locator.attr("class", /opacity-40/))
+					.toHaveCount(3)
+					.click(role("button", { name: "Clear search" }))
+					.expect(Locator.attr("class", /opacity-40/))
+					.toHaveCount(0)
+					.expect(row("b"))
+					.toExist()
+			}),
+		))
+
+	it("Enter steps to a match on an attribute, opening its folded parents and scrolling to it", () =>
+		expectSteps(
+			Effect.gen(function* () {
+				const s = yield* waterfallAt(searchable(tagged), 4)
+				s.click(role("button", { name: "Collapse all" }))
+					.expect(text("span c"))
+					.toBeAbsent()
+					.type(role("textbox"), "postgresql")
+					.expect(text("1 of 4"))
+					.toHaveCount(2)
+					.keydown(role("textbox"), "Enter")
+					.expect(text("1/1"))
+					.toExist()
+					.expect(text("span c"))
+					.toExist()
+					.expect(Locator.attr("data-waterfall-focus", spanIdOf("c")))
+					.toExist()
+					.expect(Locator.attr("class", /ring-primary\/60/))
+					.toHaveCount(1)
+					// Escape clears the search and leaves the rows it opened.
+					.keydown(role("textbox"), "Escape")
+					.expect(role("button", { name: "Clear search" }))
+					.toBeAbsent()
+					.expect(Locator.attr("data-waterfall-focus", ""))
+					.toExist()
+					.expect(text("span c"))
+					.toExist()
+			}),
+		))
+})
+
 describe("waterfall Effect UI spans", () => {
 	it("a navigation reads as its route, and a Command as the message that issued it", () =>
 		expectSteps(

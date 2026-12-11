@@ -17,7 +17,7 @@ import { Typography } from "@maple/views/kit/Typography"
 import { stripClass } from "@maple/views/kit/rule.helpers"
 import { Array as Arr, Option, Schema } from "effect"
 import { AsyncResult } from "effect/reactivity"
-import { queryOf } from "../../route"
+import { hrefFor, queryOf } from "../../route"
 import { hasNewDataSince, type NativePageProps } from "../../context"
 import { RefreshButton } from "../../kit/Toolbar"
 import { GoBack, localRequestsLayer, Navigate, onRefreshRequested, RefetchedInPlace } from "../../requests"
@@ -122,6 +122,15 @@ const backFallbackHash = (props: NativePageProps): string => {
 	return `#/traces${search ? `?${search}` : ""}`
 }
 
+/** Another trace's page at one span, in the view this page is on. */
+const linkedSpanHash = (props: NativePageProps, traceId: string, spanId: string): string => {
+	const view = viewOf(props)
+	return hrefFor(
+		`/traces/${encodeURIComponent(traceId)}`,
+		new URLSearchParams(view === "timeline" ? { spanId } : { spanId, view }),
+	)
+}
+
 export const initialLocalTraceDetailModel: LocalTraceDetailModel = {
 	refreshVersion: 0,
 	isReloading: false,
@@ -163,6 +172,11 @@ export const LocalTraceDetailPageNoDeps = LocalTraceDetailDef.make({
 				? $.model
 				: $.run(replace($.props, { spanId })),
 		ChangedColorBy: ($, { colorBy }) => $.evolve({ colorBy }),
+		// A link inside this trace selects its span; any other opens that trace at the span.
+		RequestedLinkedSpan: ($, { traceId, spanId }) =>
+			traceId === traceIdOf($.props)
+				? $.run(replace($.props, { spanId }))
+				: $.run(Navigate.make({ hash: linkedSpanHash($.props, traceId, spanId), isReplace: false })),
 		RequestedLog: ($, { key }) => {
 			const trace = Option.getOrUndefined(loadedTrace($.queries.trace))
 			const span = trace === undefined ? undefined : selectedSpanOf($.props, trace)

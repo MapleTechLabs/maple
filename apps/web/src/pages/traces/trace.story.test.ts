@@ -184,6 +184,31 @@ describe("trace", () => {
 				])
 			}),
 		))
+
+	it("a span link inside this trace selects its span; one to another trace opens it at that span", () =>
+		story(
+			Effect.gen(function* () {
+				const s = yield* entered({ spanId: FIXTURE_DB.spanId, view: "waterfall" })
+				loaded(s)
+				s.send(
+					TraceViewMessage.RequestedLinkedSpan({
+						traceId: FIXTURE_TRACE,
+						spanId: "1a2b3c4d5e6f7081",
+					}),
+				).emitted(TraceViewEvents.SelectedSpan({ spanId: "1a2b3c4d5e6f7081" }))
+				const other = "4bf92f3577b34da6a3ce929d0e0e4736"
+				s.send(TraceViewMessage.RequestedLinkedSpan({ traceId: other, spanId: "00f067aa0ba902b7" }))
+				const args = Option.getOrUndefined(
+					Arr.findFirst(s.pending, (run) => run.command.name === Navigate.key),
+				)?.command.args
+				s.resolve(Navigate, Component.noop)
+				const url = typeof args === "object" && args !== null && "url" in args ? String(args.url) : ""
+				const parsed = new URL(url, "https://app.test")
+				assert.strictEqual(parsed.pathname, `/traces/${other}`)
+				assert.strictEqual(parsed.searchParams.get("spanId"), "00f067aa0ba902b7")
+				assert.strictEqual(parsed.searchParams.get("view"), "waterfall")
+			}),
+		))
 })
 
 describe("trace page", () => {
@@ -226,6 +251,25 @@ describe("trace page", () => {
 				label: shortId(FIXTURE_TRACE, "trace"),
 			},
 		)
+	})
+
+	it("a trace cut at the span cap says how many of its spans it shows, a whole one nothing", async () => {
+		const cut = (totalSpanCount: number | undefined) =>
+			componentHtml(
+				TracePageNoDeps,
+				traceFixtureProps(),
+				traceFixtureLayer({
+					hierarchy: { ok: { ...FIXTURE_TRACE_DATA, truncated: true, totalSpanCount } },
+				}),
+			)
+		const [whole, counted, uncounted] = await Promise.all([
+			componentHtml(TracePageNoDeps, traceFixtureProps(), traceFixtureLayer()),
+			cut(12_431),
+			cut(undefined),
+		])
+		assert.notInclude(whole, "Showing")
+		assert.include(counted, "Showing 4 of 12,431 spans")
+		assert.include(uncounted, "Showing the first 4 spans")
 	})
 
 	it("below md the selected span opens in a bottom sheet instead of the split", async () => {

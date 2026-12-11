@@ -11,7 +11,7 @@ import {
 import { getValueHue } from "@maple/ui/lib/colors"
 import { spanStartMs } from "@maple/ui/lib/span-tree"
 import type { SpanNodeData } from "@maple/views/traces/trace-data"
-import { Array as Arr, String as Str, Option } from "effect"
+import { Array as Arr, Option } from "effect"
 
 // The timeline layout over the Model's readonly tree.
 
@@ -178,35 +178,6 @@ export const computeTimeAxisTicks = (
 		},
 	).list
 	return { ticks, intervalMs }
-}
-
-const NO_MATCHES: ReadonlySet<string> = new Set()
-const lastMatches: Array<{ bars: ReadonlyArray<Bar>; query: string; matches: ReadonlySet<string> }> = []
-
-/** The span ids matching `query`, reused while the bars and query are the same. */
-export const computeSearchMatches = (bars: ReadonlyArray<Bar>, query: string): ReadonlySet<string> => {
-	if (Str.trim(query) === "") return NO_MATCHES
-	const last = lastMatches[0]
-	if (last !== undefined && last.bars === bars && last.query === query) return last.matches
-	const matches = searchMatches(bars, query)
-	lastMatches[0] = { bars, query, matches }
-	return matches
-}
-
-const searchMatches = (bars: ReadonlyArray<Bar>, query: string): ReadonlySet<string> => {
-	const q = Str.toLowerCase(query)
-	return new Set(
-		Arr.map(
-			Arr.filter(
-				bars,
-				(bar) =>
-					Str.includes(q)(Str.toLowerCase(bar.span.spanName)) ||
-					Str.includes(q)(Str.toLowerCase(bar.span.serviceName)) ||
-					Str.includes(q)(Str.toLowerCase(bar.span.spanId)),
-			),
-			(bar) => bar.span.spanId,
-		),
-	)
 }
 
 /** `Virtualizer.getVirtualItems()` for fixed `ROW_PITCH` rows (virtual-core's range + overscan). */

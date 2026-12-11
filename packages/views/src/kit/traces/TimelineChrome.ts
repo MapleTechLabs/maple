@@ -9,26 +9,20 @@ import { colorByOf, tickLeft } from "../../traces/timeline/derive"
 import { collectMinimapSpans } from "../../traces/timeline/layout"
 import type { SpanNodeData } from "../../traces/trace-data"
 import { MINIMAP_HEIGHT, TIME_AXIS_HEIGHT, type ViewportState } from "../../traces/trace-timeline-types"
-import { typographyClass } from "../typography.helpers"
-import { BareInput } from "../BareInput"
 import { Button } from "../Button"
 import { Icon } from "../Icon"
-import { IconButton } from "../IconButton"
 import { Layer } from "../Layer"
 import { HStack } from "../Stack"
 import { styleText } from "../style-text"
 import { Typography } from "../Typography"
 import { DepthControls } from "./DepthControls"
 
-// The Timeline's chrome (Effect UI), as `../../traces/timeline/view-chrome`: the search, the
+// The Timeline's chrome (Effect UI), as `../../traces/timeline/view-chrome`: the
 // toolbar with the depth controls, the fit button and the color-by picker, the minimap and the
 // time axis.
 
-/** What the chrome reads: the search, the trace's bounds and the viewport on them. */
+/** What the chrome reads: the trace's bounds and the viewport on them. */
 export type TimelineChromeState = Readonly<{
-	searchQuery: string
-	/** 1-based current search match; 0 = none active. */
-	matchCursor: number
 	rootSpans: ReadonlyArray<SpanNodeData>
 	traceStartMs: number
 	traceEndMs: number
@@ -37,63 +31,6 @@ export type TimelineChromeState = Readonly<{
 	totalSpanCount: number
 	hasSkew: boolean
 }>
-
-export type SearchBarEvents<M> = Readonly<{
-	changedSearch: (query: string) => M
-	pressedSearchKey: (key: string, isShift: boolean) => M
-	clickedClearSearch: M
-}>
-
-export const TimelineSearchBar = <M>(
-	h: Html.H<M>,
-	state: TimelineChromeState,
-	matchCount: number,
-	totalCount: number,
-	events: SearchBarEvents<M>,
-) =>
-	HStack(h, {
-		gap: "2",
-		align: "center",
-		className: "border-b border-border bg-surface-faint px-3 py-1.5",
-	}).children(
-		Icon(h, "MagnifierIcon", { size: 14, className: "text-muted-foreground shrink-0" }),
-		BareInput(h, {
-			className:
-				"flex-1 font-mono text-xs text-foreground placeholder:text-foreground-subtle pointer-coarse:text-base",
-		})
-			.attrs({ placeholder: "Search spans…", type: "text" })
-			.value(state.searchQuery)
-			.on("input", ({ value }) => events.changedSearch(value))
-			.on(
-				"keydown",
-				({ key, shift }) =>
-					(key === "Enter" && matchCount > 0) || key === "Escape"
-						? events.pressedSearchKey(key, shift)
-						: undefined,
-				{ preventDefault: true },
-			),
-		state.searchQuery !== "" &&
-			Typography(h, { size: "3xs", tone: "muted", numeric: true, className: "shrink-0" }).children(
-				state.matchCursor > 0
-					? `${state.matchCursor}/${matchCount}`
-					: `${matchCount} of ${totalCount}`,
-			),
-		state.searchQuery !== "" &&
-			IconButton(
-				h,
-				{
-					label: "Clear search",
-					size: "icon-2xs",
-					hasTooltip: false,
-					className: typographyClass({
-						tone: "muted",
-						hoverTone: "foreground",
-						className: "shrink-0",
-					}),
-				},
-				[Icon(h, "XmarkIcon", { size: 12 })],
-			).on("click", events.clickedClearSearch),
-	)
 
 export type ToolbarIds = Readonly<{
 	depth: readonly [string, string, string, string]

@@ -34,6 +34,7 @@ import { TabsView } from "@maple/views/kit/Tabs"
 import { TraceIdBadge } from "@maple/views/kit/TraceBadges"
 import { SpanPanel, SpanPanelEvents } from "@maple/views/kit/traces/SpanPanel"
 import { Timeline, TimelineEvents } from "@maple/views/kit/traces/Timeline"
+import { TraceTruncationNotice } from "@maple/views/kit/traces/TraceTruncationNotice"
 import { Waterfall, WaterfallEvents } from "@maple/views/kit/traces/Waterfall"
 import { findSpanById } from "@maple/views/service-map/trace-flow/flow-graph"
 import type { SpanEvents, SpanNodeData, TraceData } from "@maple/views/traces/trace-data"
@@ -46,6 +47,7 @@ import { docsUrl } from "../../kit/docs"
 import { getActiveInfraCorrelations } from "../../kit/infra-correlation/correlations"
 import { Navigate, ShowToast } from "../../app-requests"
 import { DashboardPage } from "../../kit/DashboardPage"
+import { AppRoute, hrefOf } from "../../route"
 import { InfraCorrelationPanelNoDeps } from "../../kit/InfraCorrelationPanel"
 import { SheetDetailHeader } from "../../kit/SheetDetailHeader"
 import {
@@ -122,6 +124,8 @@ export const TraceViewMessage = UiSchema.TaggedEnum({
 	/** A span picked anywhere on the page; `null` closes the panel. */
 	PickedSpan: { spanId: Schema.NullOr(Schema.String) },
 	ChangedColorBy: { colorBy: Schema.String },
+	/** A span link was opened; a span of another trace opens that trace's page. */
+	RequestedLinkedSpan: { traceId: Schema.String, spanId: Schema.String },
 	RequestedAttributeFilter: {
 		scope: AttributeScope,
 		key: Schema.String,
@@ -353,6 +357,7 @@ const TabPanel = (
 					totalDurationMs: trace.data.totalDurationMs,
 					traceStartTime: trace.traceStartTime,
 					selectedSpanId,
+					hasSearch: true,
 				},
 				onEmit: (event) =>
 					WaterfallEvents.match(event, { SelectedSpan: ({ spanId }) => picked(spanId) }),
@@ -415,6 +420,7 @@ const SpanPanelOf = (h: H, props: TraceViewProps, trace: LoadedTrace, span: Span
 				RequestedSpan: ({ spanId }) => picked(spanId),
 				// The log sheet is not wired on the trace page yet, as on the Foldkit page.
 				RequestedLog: () => undefined,
+				RequestedLinkedSpan: (link) => TraceViewMessage.RequestedLinkedSpan(link),
 				RequestedAttributeFilter: (filter) => TraceViewMessage.RequestedAttributeFilter(filter),
 			}),
 		slots: {
@@ -508,6 +514,7 @@ const Body = (h: H, model: TraceViewModel, props: TraceViewProps, queries: Queri
 				nowMs: valueOf(queries.clock) ?? 0,
 				onCopyTraceId: TraceViewMessage.ClickedCopyTraceId(),
 			}),
+			TraceTruncationNotice(h, trace.data, "shrink-0"),
 			ErrorCallout(h, errors, selected?.spanId, picked),
 			ProductEvents(h, valueOf(queries.productEvents) ?? [], picked),
 			props.isMobile
@@ -695,6 +702,7 @@ const PeekLoaded = (
 						nowMs: valueOf(queries.clock) ?? 0,
 						onCopyTraceId: TraceViewMessage.ClickedCopyTraceId(),
 					}),
+					TraceTruncationNotice(h, trace.data, "shrink-0"),
 					ErrorCallout(h, errors, selected?.spanId, picked),
 					SplitView(
 						h,
@@ -781,6 +789,18 @@ export const TraceViewComponent = TraceViewDef.make({
 				? $.model
 				: $.emit(TraceViewEvents.SelectedSpan({ spanId })),
 		ChangedColorBy: ($, { colorBy }) => $.evolve({ colorBy }),
+		// A link inside this trace selects its span; any other opens that trace at the span.
+		RequestedLinkedSpan: ($, { traceId, spanId }) =>
+			traceId === $.props.traceId
+				? spanId === $.props.spanId
+					? $.model
+					: $.emit(TraceViewEvents.SelectedSpan({ spanId }))
+				: $.run(
+						Navigate.make({
+							url: hrefOf(AppRoute.Trace({ traceId, search: { spanId, view: $.props.view } })),
+							isReplace: false,
+						}),
+					),
 		RequestedAttributeFilter: ($, { scope, key, value, isExclude }) =>
 			$.run(Navigate.make({ url: attributeFilterUrl(scope, key, value, isExclude), isReplace: false })),
 	},

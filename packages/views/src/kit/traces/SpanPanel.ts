@@ -19,6 +19,7 @@ import { AttributeScope } from "../../traces/span-panel/message"
 import { CopyState } from "../../traces/span-panel/model"
 import { getCloudPlatform, outcomeBadgeStyle, type PlatformInfo } from "../../traces/span-panel/platform"
 import { PROFILE_SPAN_CAP, subtreeIsCut, subtreeSpanIds, TAB_VALUES } from "../../traces/span-panel/update"
+import { sampledLabel } from "../../traces/trace-coverage"
 import { SpanNodeData, toSpanNode } from "../../traces/trace-data"
 import type { LogEntry, SpanDetail, SpanProfile } from "../../traces/trace-source"
 import { afterCopyStatusHold } from "../copy-button.helpers"
@@ -53,13 +54,16 @@ import {
 	SelectableValue,
 	SpanErrorSection,
 	SpanEventsSection,
+	SpanLinksSection,
 	type SpanPanelViewEvents,
 	type SpanPanelViewState,
+	SpanScopeSection,
 } from "./SpanPanelParts"
 import { dataOf, LOG_LIMIT, matchRead, SpanDetailQuery, SpanLogsQuery, SpanProfileQuery } from "./SpanQueries"
 
 // The span detail panel (Effect UI), as `../../traces/span-panel`: the span's header, stats,
-// platform and error blocks, then Details / Logs / Infrastructure / Profile tabs. Its reads are
+// platform and error blocks, then Details (events, links, attributes, scope) / Logs /
+// Infrastructure / Profile tabs. Its reads are
 // queries over `TraceSource`. The page mounts it per span (key it by span id), owns the selection
 // and hears what the reader asks for; a new `refreshKey` reads everything again.
 
@@ -97,6 +101,7 @@ export const SpanPanelMessage = UiSchema.TaggedEnum({
 	ClickedClose: {},
 	ClickedParentSpan: { spanId: Schema.String },
 	ClickedLog: { key: Schema.String },
+	ClickedLink: { traceId: Schema.String, spanId: Schema.String },
 	ClickedCopy: { id: Schema.String, text: Schema.String },
 	SucceededWriteSpanClipboard: { id: Schema.String, generation: Schema.Number },
 	FailedWriteSpanClipboard: { id: Schema.String, generation: Schema.Number },
@@ -114,11 +119,13 @@ export const SpanPanelMessage = UiSchema.TaggedEnum({
 })
 export type SpanPanelMessage = typeof SpanPanelMessage.Type
 
-/** What the panel asks of the page: close it, select another span, open a log, or filter the list. */
+/** What the panel asks of the page: close it, select or open another span, open a log, or filter the list. */
 export const SpanPanelEvents = UiSchema.TaggedEnum({
 	RequestedClose: {},
 	RequestedSpan: { spanId: Schema.String },
 	RequestedLog: { key: Schema.String },
+	/** A span link was opened: the linked span, in this trace or another. */
+	RequestedLinkedSpan: { traceId: Schema.String, spanId: Schema.String },
 	RequestedAttributeFilter: {
 		scope: AttributeScope,
 		key: Schema.String,
@@ -279,8 +286,13 @@ const PanelHeader = (h: H, span: SpanNodeData, state: SpanPanelViewState) => {
 	)
 }
 
-/** Duration, self time, share of trace, status and cache result. */
-const SummaryStats = (h: H, props: SpanPanelProps, state: SpanPanelViewState) => {
+/** Duration, self time, share of trace, status, cache result and the sampling the span stands for. */
+const SummaryStats = (
+	h: H,
+	props: SpanPanelProps,
+	state: SpanPanelViewState,
+	sampled: Option.Option<string>,
+) => {
 	const { span } = props
 	const node = toSpanNode(span)
 	const duration = formatDuration(span.durationMs)
@@ -290,7 +302,8 @@ const SummaryStats = (h: H, props: SpanPanelProps, state: SpanPanelViewState) =>
 	return HStack(h, {
 		gap: "4",
 		align: "center",
-		className: "border-b px-3 py-1.5 text-xs shrink-0",
+		wrap: true,
+		className: "gap-y-1 border-b px-3 py-1.5 text-xs shrink-0",
 	}).children(
 		HStack(h, { gap: "1.5" }).children(
 			Icon(h, "ClockIcon", { size: 12, className: "text-muted-foreground" }),
@@ -323,6 +336,13 @@ const SummaryStats = (h: H, props: SpanPanelProps, state: SpanPanelViewState) =>
 				size: "xs",
 				className: cacheResultStyles[cacheInfo.result],
 			}).children(cacheInfo.result === "hit" ? "HIT" : "MISS"),
+		Option.match(sampled, {
+			onNone: () => null,
+			onSome: (label) =>
+				Typography(h, { tone: "muted", mono: true })
+					.attr("title", "This span was kept by sampling and stands for that many spans")
+					.children(label),
+		}),
 	)
 }
 
@@ -432,7 +452,13 @@ const PositionBar = (h: H, props: SpanPanelProps, color: string) => {
 	)
 }
 
-const SpanCard = (h: H, props: SpanPanelProps, state: SpanPanelViewState, color: string) => {
+const SpanCard = (
+	h: H,
+	props: SpanPanelProps,
+	state: SpanPanelViewState,
+	color: string,
+	traceState: string,
+) => {
 	const { span } = props
 	return h.div.class("space-y-1").children(
 		Heading(h, { level: 4, variant: "label" }).children("Span"),
@@ -474,6 +500,16 @@ const SpanCard = (h: H, props: SpanPanelProps, state: SpanPanelViewState, color:
 									)
 									.children(span.parentSpanId),
 							],
+						),
+					]),
+				traceState !== "" &&
+					KeyValue(h, { label: "Trace state", mono: true, wrap: true }, [
+						CopyableValue(
+							h,
+							state,
+							VIEW_EVENTS,
+							{ id: "trace-state", value: traceState, label: "trace state" },
+							[traceState],
 						),
 					]),
 			),
@@ -529,8 +565,12 @@ const AttributesBody = (
 						VIEW_EVENTS,
 						isStory ? Arr.filter(full.events, (event) => !isStoryEvent(event)) : full.events,
 					),
+					SpanLinksSection(h, state, VIEW_EVENTS, full.links ?? [], (link) =>
+						SpanPanelMessage.ClickedLink({ traceId: link.traceId, spanId: link.spanId }),
+					),
 					section("span", full.spanAttributes, "Span attributes"),
 					section("resource", full.resourceAttributes, "Resource attributes"),
+					SpanScopeSection(h, state, VIEW_EVENTS, full.scope),
 				]
 			},
 		},
@@ -661,6 +701,7 @@ export const SpanPanel = SpanPanelDef.make({
 		ClickedClose: ($) => $.emit(SpanPanelEvents.RequestedClose()),
 		ClickedParentSpan: ($, { spanId }) => $.emit(SpanPanelEvents.RequestedSpan({ spanId })),
 		ClickedLog: ($, { key }) => $.emit(SpanPanelEvents.RequestedLog({ key })),
+		ClickedLink: ($, link) => $.emit(SpanPanelEvents.RequestedLinkedSpan(link)),
 		ClickedCopy: ($, { id, text }) => {
 			const generation = ($.model.copies[id]?.generation ?? 0) + 1
 			const status = $.model.copies[id]?.status ?? "idle"
@@ -703,6 +744,13 @@ export const SpanPanel = SpanPanelDef.make({
 			onNone: () => span.spanAttributes,
 			onSome: (found) => detailOr(span, found).spanAttributes,
 		})
+		// The span's own row, once read: its trace state and sampling ride on it.
+		const row = Option.flatten(dataOf(detail))
+		const traceState = Option.getOrElse(
+			Option.flatMapNullishOr(row, (found) => found.traceState),
+			() => "",
+		)
+		const sampled = Option.flatMap(row, (found) => sampledLabel(found.sampleRate))
 		const platform = getCloudPlatform(spanAttrs, span.spanName)
 		const ui = effectUiSpan(span.spanName, spanAttrs)
 		// Shown when the span has samples, and when the read failed: a failure is not "no samples".
@@ -728,7 +776,7 @@ export const SpanPanel = SpanPanelDef.make({
 					h.div
 						.class("p-3 space-y-3")
 						.children(
-							SpanCard(h, props, state, serviceColor),
+							SpanCard(h, props, state, serviceColor, traceState),
 							...AttributesBody(h, span, detail, state, props.canFilterAttributes),
 						),
 				]
@@ -762,7 +810,7 @@ export const SpanPanel = SpanPanelDef.make({
 		return SidePanelFrame(h).children(
 			PanelHeader(h, span, state),
 			ScrollArea(h, { className: "min-h-0 flex-1", idPrefix: "span-panel-scroll" }).children(
-				SummaryStats(h, props, state),
+				SummaryStats(h, props, state, sampled),
 				CacheSummary(h, span),
 				platform !== null &&
 					PlatformSummary(

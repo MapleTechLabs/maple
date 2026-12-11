@@ -205,6 +205,34 @@ describe("trace timeline", () => {
 			}),
 		))
 
+	it("search covers folded spans and their attributes: Enter opens the match's parents", () =>
+		expectSteps(
+			Effect.gen(function* () {
+				const query = spanNode("c1", 2, [], { spanAttributes: { "db.system.name": "postgresql" } })
+				const trace = traceOf(
+					[spanNode("a1", 0, [spanNode("b2", 1), spanNode("b1", 1, [query])])],
+					100,
+				)
+				const s = yield* timelineAt({ ...PROPS, trace })
+				s.click(role("button", { name: "Collapse all" }))
+					.expect(rowOf("c1"))
+					.toBeAbsent()
+					.type(role("textbox"), "db.system.name=postgres")
+					// One match in the trace, though no row shows it yet.
+					.expect(Locator.attr("data-row-id"))
+					.toHaveCount(1)
+					.keydown(role("textbox"), "Enter")
+				assert.deepStrictEqual(s.pending[0]?.command.args, { index: 3 })
+				s.resolve(ScrollTimelineToRow, Component.noop)
+					.expect(text("1/1"))
+					.toExist()
+					.expect(rowOf("c1"))
+					.toHaveAttribute("class", /ring-primary\/60/)
+					.expect(rowOf("b2"))
+					.toHaveAttribute("class", /opacity-40/)
+			}),
+		))
+
 	it("the timeline's keys move the focus, select, toggle the shortcuts and Escape backs out", () =>
 		expectSteps(
 			Effect.gen(function* () {

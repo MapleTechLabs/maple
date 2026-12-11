@@ -2,7 +2,7 @@
 // @effect-diagnostics experimentalApiUsage:off
 import { Mount, Subscription, UiSchema } from "effect/ui"
 import { Html } from "effect/ui/html"
-import { Array as Arr, Schema, Stream } from "effect"
+import { Array as Arr, Option, Schema, Stream, String as Str } from "effect"
 import {
 	collectAllCollapsibleIds,
 	collectAncestorIds,
@@ -10,9 +10,10 @@ import {
 	computeDefaultExpandedSpanIds,
 	computeExpandOneLevel,
 } from "../../traces/auto-collapse"
+import { matchAt, searchSpans, stepMatchCursor } from "../../traces/span-search"
 import { SpanNodeData, toSpanNodes } from "../../traces/trace-data"
 import { VirtualRow } from "../../traces/waterfall/model"
-import type { RowContext } from "../../traces/waterfall/row"
+import type { RowContext, RowSearch } from "../../traces/waterfall/row"
 import { collectParentIdsByLevel, countSpans, flatTreeOf, type TreeRow } from "../../traces/waterfall/tree"
 import { EmptyMessage } from "../Empty"
 import { Eyebrow } from "../Eyebrow"
@@ -20,11 +21,17 @@ import { HStack, VStack } from "../Stack"
 import { styleText } from "../style-text"
 import { Typography } from "../Typography"
 import { DepthControls } from "./DepthControls"
-import { KEYS_ATTRIBUTE, SELECTED_ATTRIBUTE, VirtualizeWaterfall } from "./VirtualizeWaterfall"
+import { SpanSearchBar } from "./SpanSearchBar"
+import {
+	FOCUS_ATTRIBUTE,
+	KEYS_ATTRIBUTE,
+	SELECTED_ATTRIBUTE,
+	VirtualizeWaterfall,
+} from "./VirtualizeWaterfall"
 import { WaterfallRow, type WaterfallRowEvents } from "./WaterfallRow"
 
 // The Waterfall tab of the trace detail page (Effect UI), as `../../traces/waterfall`: the span
-// tree as virtualized rows with depth controls. The page owns the selection: a click asks for it
+// tree as virtualized rows with depth controls and the span search. The page owns the selection: a click asks for it
 // (`SelectedSpan`), and a new `selectedSpanId` opens that span's ancestors without undoing the
 // user's own toggles.
 
@@ -35,6 +42,8 @@ export const WaterfallProps = Schema.Struct({
 	selectedSpanId: Schema.NullOr(Schema.String),
 	/** Lays every shown row out at this height before the browser measures, so a small trace server-renders whole. */
 	initialRowHeight: Schema.optional(Schema.Number),
+	/** Shows the span search over the rows, as the timeline does. */
+	hasSearch: Schema.optional(Schema.Boolean),
 })
 export type WaterfallProps = typeof WaterfallProps.Type
 
@@ -45,6 +54,9 @@ export const WaterfallModel = Schema.Struct({
 	selectedSpanId: Schema.NullOr(Schema.String),
 	virtualRows: Schema.Array(VirtualRow),
 	totalSize: Schema.Number,
+	searchQuery: Schema.String,
+	/** 1-based current search match; 0 = none active. */
+	matchCursor: Schema.Number,
 })
 export type WaterfallModel = typeof WaterfallModel.Type
 
@@ -57,6 +69,9 @@ export const WaterfallMessage = UiSchema.TaggedEnum({
 	ClickedExpandAll: {},
 	ChangedVirtualWindow: { rows: Schema.Array(VirtualRow), totalSize: Schema.Number },
 	ChangedSelection: { spanId: Schema.NullOr(Schema.String) },
+	ChangedSearch: { query: Schema.String },
+	ClickedClearSearch: {},
+	PressedSearchKey: { key: Schema.String, isShift: Schema.Boolean },
 })
 export type WaterfallMessage = typeof WaterfallMessage.Type
 
@@ -145,8 +160,9 @@ const PlacedRow = (
 	traceStartTime: string,
 	isExpanded: boolean,
 	isSelected: boolean,
+	search: RowSearch,
 ) => {
-	const ctx: RowContext = { totalDurationMs, traceStartTime, isExpanded, isSelected }
+	const ctx: RowContext = { totalDurationMs, traceStartTime, isExpanded, isSelected, search }
 	return h.div
 		.key(row.node.spanId)
 		.attrs({
@@ -164,6 +180,23 @@ const PlacedRow = (
 
 const withExpanded = (next: ReadonlySet<string>) => [...next]
 
+/** `expanded` plus the folded ancestors of `spanId`, so its row shows. */
+const revealed = (
+	rootSpans: ReadonlyArray<SpanNodeData>,
+	expanded: ReadonlyArray<string>,
+	spanId: string,
+): ReadonlyArray<string> => {
+	const current = new Set(expanded)
+	const missing = Arr.filter(
+		[...collectAncestorIds(toSpanNodes(rootSpans), spanId)],
+		(id) => !current.has(id),
+	)
+	return missing.length === 0 ? expanded : [...expanded, ...missing]
+}
+
+const rowSearchOf = (isSearching: boolean, isMatched: boolean, isCurrent: boolean): RowSearch =>
+	!isSearching ? "none" : isCurrent ? "current" : isMatched ? "matched" : "dimmed"
+
 /** The waterfall: `Waterfall(h, { props, onEmit: { SelectedSpan } })`. */
 export const Waterfall = WaterfallDef.make({
 	init: ({ props }) => {
@@ -180,6 +213,8 @@ export const Waterfall = WaterfallDef.make({
 			selectedSpanId: props.selectedSpanId,
 			virtualRows: Arr.map(rows, (_, index) => ({ index, start: index * height })),
 			totalSize: rows.length * height,
+			searchQuery: "",
+			matchCursor: 0,
 		}
 	},
 	update: {
@@ -216,14 +251,27 @@ export const Waterfall = WaterfallDef.make({
 		ChangedSelection: ($, { spanId }) => {
 			if (spanId === $.model.selectedSpanId) return $.model
 			if (spanId === null) return $.evolve({ selectedSpanId: null })
-			const current = new Set($.model.expanded)
-			const missing = Arr.filter(
-				[...collectAncestorIds(toSpanNodes($.props.rootSpans), spanId)],
-				(id) => !current.has(id),
-			)
 			return $.evolve({
 				selectedSpanId: spanId,
-				expanded: (expanded) => (missing.length === 0 ? expanded : [...expanded, ...missing]),
+				expanded: (expanded) => revealed($.props.rootSpans, expanded, spanId),
+			})
+		},
+		// A new query starts the stepping over.
+		ChangedSearch: ($, { query }) => $.evolve({ searchQuery: query, matchCursor: 0 }),
+		ClickedClearSearch: ($) => $.evolve({ searchQuery: "", matchCursor: 0 }),
+		PressedSearchKey: ($, { key, isShift }) => {
+			if (key === "Escape") return $.evolve({ searchQuery: "", matchCursor: 0 })
+			if (key !== "Enter") return $.model
+			// Enter / Shift+Enter: step through the trace's matches, opening a folded one's parents.
+			const matches = searchSpans($.props.rootSpans, $.model.searchQuery)
+			const next = stepMatchCursor($.model.matchCursor, matches.ids.length, isShift)
+			return Option.match(matchAt(matches, next), {
+				onNone: () => $.model,
+				onSome: (spanId) =>
+					$.evolve({
+						matchCursor: next,
+						expanded: (expanded) => revealed($.props.rootSpans, expanded, spanId),
+					}),
 			})
 		},
 	},
@@ -239,13 +287,35 @@ export const Waterfall = WaterfallDef.make({
 				"No spans found for this trace",
 			)
 		const { rows: flat, expanded, keys } = flatTreeOf(props.rootSpans, model.expanded)
+		const total = totalSpans(props.rootSpans)
+		const hasSearch = props.hasSearch === true
+		const isSearching = hasSearch && Str.trim(model.searchQuery) !== ""
+		const matches = searchSpans(props.rootSpans, isSearching ? model.searchQuery : "")
+		const current = Option.getOrElse(matchAt(matches, model.matchCursor), () => "")
 		return VStack(h, { className: "h-full overflow-hidden rounded-md border" }).children(
-			Header(h, flat.length, totalSpans(props.rootSpans)),
+			hasSearch &&
+				SpanSearchBar(
+					h,
+					{
+						searchQuery: model.searchQuery,
+						matchCursor: model.matchCursor,
+						matchCount: matches.ids.length,
+						totalCount: total,
+					},
+					{
+						changedSearch: (query) => WaterfallMessage.ChangedSearch({ query }),
+						pressedSearchKey: (key, isShift) =>
+							WaterfallMessage.PressedSearchKey({ key, isShift }),
+						clickedClearSearch: WaterfallMessage.ClickedClearSearch(),
+					},
+				),
+			Header(h, flat.length, total),
 			h.div
 				.attrs({
 					class: "flex-1 min-h-0 overflow-auto",
 					[`data-${KEYS_ATTRIBUTE}`]: keys,
 					[`data-${SELECTED_ATTRIBUTE}`]: props.selectedSpanId ?? "",
+					[`data-${FOCUS_ATTRIBUTE}`]: current,
 				})
 				.onMount(
 					VirtualizeWaterfall().pipe(
@@ -279,6 +349,11 @@ export const Waterfall = WaterfallDef.make({
 												props.traceStartTime,
 												expanded.has(row.node.spanId),
 												props.selectedSpanId === row.node.spanId,
+												rowSearchOf(
+													isSearching,
+													matches.set.has(row.node.spanId),
+													current === row.node.spanId,
+												),
 											),
 										]
 							}),

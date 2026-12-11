@@ -20,7 +20,7 @@ import {
 } from "../../traces/effect-ui"
 import type { SpanNodeData } from "../../traces/trace-data"
 import { rowPlatform } from "../../traces/waterfall/platform"
-import type { RowContext } from "../../traces/waterfall/row"
+import type { RowContext, RowSearch } from "../../traces/waterfall/row"
 import { type Mark, serviceRuntime, spanTech } from "../../traces/waterfall/tech"
 import { countDescendants, type TreeRow, treeLevel } from "../../traces/waterfall/tree"
 import { typographyClass } from "../typography.helpers"
@@ -185,6 +185,14 @@ const TechIcon = <M>(h: Html.H<M>, span: SpanNodeData) => {
 	return tech === null ? [] : [MarkIcon(h, tech)]
 }
 
+// As on the timeline: a miss fades, a match is ringed, the one stepped to more strongly.
+const SEARCH_CLASS = {
+	none: "",
+	dimmed: "opacity-40",
+	matched: "ring-1 ring-inset ring-primary-a4",
+	current: "ring-1 ring-inset ring-primary/60",
+} as const satisfies Record<RowSearch, string>
+
 const MissingRow = <M>(h: Html.H<M>, row: TreeRow, ctx: RowContext, events: WaterfallRowEvents<M>) => {
 	const span = row.node
 	return h.div
@@ -192,6 +200,7 @@ const MissingRow = <M>(h: Html.H<M>, row: TreeRow, ctx: RowContext, events: Wate
 			cn(
 				"@container/row group flex h-7 items-stretch px-2 bg-surface-sunken",
 				ctx.isSelected && "bg-primary-a1 shadow-accent-start",
+				SEARCH_CLASS[ctx.search],
 			),
 		)
 		.children(
@@ -513,6 +522,7 @@ export const WaterfallRow = <M>(
 			"@container/row group relative flex h-7 items-stretch hover:bg-surface-sunken active:bg-surface-sunken px-2",
 			span.statusCode === "Error" && "bg-severity-error-a1",
 			ctx.isSelected && "bg-primary-a1 shadow-accent-start",
+			SEARCH_CLASS[ctx.search],
 		),
 	})
 		.on("click", events.clickedRow(span.spanId))

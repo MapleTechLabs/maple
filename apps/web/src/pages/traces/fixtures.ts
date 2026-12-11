@@ -109,6 +109,116 @@ export const FIXTURE_TRACE_DATA: TraceData = {
 	traceStartTime: "2026-10-01 11:43:32.411",
 }
 
+/** A span id from its index, sixteen hex characters. */
+const indexedSpanId = (index: number): string => Str.padStart(16, "0")(index.toString(16))
+
+const BATCHES = 50
+const WRITES_PER_BATCH = 99
+
+/** One batch of an import: its writes run one after another, 2 ms each. */
+const batchSpan = (batch: number, writes: number): SpanNodeData => {
+	const first = 1 + batch * (WRITES_PER_BATCH + 1)
+	const startMs = 411 + batch * 200
+	const at = (offsetMs: number) =>
+		`2026-10-01 11:43:${Str.padStart(2, "0")(String(32 + Math.floor(offsetMs / 1000)))}.${Str.padStart(3, "0")(String(offsetMs % 1000))}`
+	return span(
+		indexedSpanId(first),
+		`import batch ${batch + 1}`,
+		"importer",
+		at(startMs),
+		198,
+		Arr.makeBy(writes, (write) =>
+			span(
+				indexedSpanId(first + 1 + write),
+				"INSERT shop.events",
+				"importer",
+				at(startMs + write * 2),
+				2,
+				[],
+				2,
+			),
+		),
+		1,
+	)
+}
+
+const IMPORT_ROOT = span(
+	indexedSpanId(0),
+	"POST /api/import",
+	"storefront",
+	"2026-10-01 11:43:32.411",
+	10_000,
+	// The read stops at 5,000 spans, mid-way through the last batch it reached.
+	Arr.makeBy(BATCHES, (batch) =>
+		batchSpan(batch, batch === BATCHES - 1 ? WRITES_PER_BATCH - 1 : WRITES_PER_BATCH),
+	),
+	0,
+)
+
+const flatSpans = (nodes: ReadonlyArray<SpanNodeData>): ReadonlyArray<SpanNodeData> =>
+	Arr.flatMap(nodes, (node) => [node, ...flatSpans(node.children)])
+
+const parented = (node: SpanNodeData, parentSpanId: string): SpanNodeData => ({
+	...node,
+	parentSpanId,
+	children: Arr.map(node.children, (child) => parented(child, node.spanId)),
+})
+
+const IMPORT_TREE = parented(IMPORT_ROOT, "")
+
+/** An import whose trace stores 12,431 spans: the read returns the first 5,000 and says so. */
+export const FIXTURE_TRUNCATED_TRACE: TraceData = {
+	traceId,
+	spans: flatSpans([IMPORT_TREE]),
+	rootSpans: [IMPORT_TREE],
+	totalDurationMs: 10_000,
+	traceStartTime: "2026-10-01 11:43:32.411",
+	truncated: true,
+	totalSpanCount: 12_431,
+}
+
+/**
+ * The failed database call read in full: the job that enqueued it (another trace) and the cart
+ * read beside it as links, its instrumentation scope, a `tracestate` and a 1 in 10 sample rate.
+ */
+export const FIXTURE_OTEL_DETAIL: SpanDetail = {
+	spanAttributes: {
+		"db.system.name": "postgresql",
+		"db.namespace": "shop",
+		"db.operation.name": "SELECT",
+		"db.query.text": "SELECT id, amount FROM payments WHERE order_id = $1",
+		"server.address": "pg-primary.internal",
+	},
+	resourceAttributes: {
+		"service.name": "checkout",
+		"service.namespace": "shop",
+		"deployment.environment.name": "production",
+		"telemetry.sdk.language": "nodejs",
+	},
+	events: [],
+	links: [
+		{
+			traceId: "4bf92f3577b34da6a3ce929d0e0e4736",
+			spanId: "00f067aa0ba902b7",
+			traceState: "",
+			attributes: {
+				"messaging.operation.type": "process",
+				"messaging.destination.name": "payments.retry",
+			},
+		},
+		{ traceId: FIXTURE_TRACE, spanId: "2b3c4d5e6f708192", traceState: "", attributes: {} },
+	],
+	scope: {
+		name: "@opentelemetry/instrumentation-pg",
+		version: "0.51.1",
+		schemaUrl: "https://opentelemetry.io/schemas/1.30.0",
+		attributes: { "db.client.pool": "primary" },
+	},
+	traceState: "ot=th:e666;rv:8c2a11f0b3d4e5",
+	sampleRate: 10,
+	resourceSchemaUrl: "",
+}
+
 /** What a read answers: a value, a failure, or never (still loading). */
 export type Answer<A> = Readonly<{ ok: A }> | Readonly<{ fail: LoadFailure }> | "never"
 
