@@ -79,6 +79,39 @@ Notes on the config:
 
 If you already run a Collector on the host for application telemetry, add the `host_metrics` receiver and a `metrics` pipeline to it instead of running a second one.
 
+## Receive telemetry from apps on the host
+
+The same Collector can take OTLP from apps on the host and forward it, so the apps need no ingest key. Add an `otlp` receiver and a pipeline per signal to the config above:
+
+```yaml
+receivers:
+    otlp:
+        protocols:
+            grpc:
+                endpoint: localhost:4317
+            http:
+                endpoint: localhost:4318
+
+service:
+    pipelines:
+        traces:
+            receivers: [otlp]
+            processors: [resource_detection, batch]
+            exporters: [otlp_http/maple]
+        logs:
+            receivers: [otlp]
+            processors: [resource_detection, batch]
+            exporters: [otlp_http/maple]
+        metrics:
+            receivers: [host_metrics, otlp]
+            processors: [resource_detection, batch]
+            exporters: [otlp_http/maple]
+```
+
+Point each app at `http://127.0.0.1:4318` (`OTEL_EXPORTER_OTLP_ENDPOINT`) and set `OTEL_EXPORTER_OTLP_PROTOCOL=http/protobuf`. An app whose exporter speaks gRPC uses `http://127.0.0.1:4317` instead. The receiver listens on IPv4 loopback only. OTLP has no authentication, so do not bind it to a public address.
+
+The host agent installer in [`deploy/host-agent`](https://github.com/MapleTechLabs/maple/tree/main/deploy/host-agent) writes this setup for you, with host log files and per-process metrics as two pipelines you can uncomment. Both add ingest volume, so they are off until you turn them on.
+
 ## What the Hosts page shows
 
 | Metric                        | Where it appears                                                    |
