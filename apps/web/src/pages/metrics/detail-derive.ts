@@ -137,9 +137,24 @@ export const isPreviousSeries = (key: string): boolean => Str.endsWith(PREVIOUS_
 
 type SeriesRow = Readonly<Record<string, string | number | boolean>>
 
-/** The rows with this window's series only. */
-export const currentSeriesRows = (rows: ReadonlyArray<SeriesRow>): ReadonlyArray<SeriesRow> =>
-	Arr.map(rows, (row) => Rec.filter(row, (_, key) => !isPreviousSeries(key)))
+/** The rows with this window's series only. With no comparison every series is this window's. */
+export const currentSeriesRows = (
+	rows: ReadonlyArray<SeriesRow>,
+	comparing: boolean,
+): ReadonlyArray<SeriesRow> =>
+	comparing ? Arr.map(rows, (row) => Rec.filter(row, (_, key) => !isPreviousSeries(key))) : rows
+
+/**
+ * A compared result without the previous series that have no current one: each window keeps its
+ * own top series, so the two sets differ and an unpaired line compares with nothing.
+ */
+export const pairedSeriesRows = (rows: ReadonlyArray<SeriesRow>): ReadonlyArray<SeriesRow> =>
+	Arr.map(rows, (row) =>
+		Rec.filter(
+			row,
+			(_, key) => !isPreviousSeries(key) || Rec.has(row, Str.slice(0, -PREVIOUS_SUFFIX.length)(key)),
+		),
+	)
 
 /** With no breakdown a series is keyed by its query ("A"); its tooltip names the aggregation instead. */
 export const seriesLabels = (

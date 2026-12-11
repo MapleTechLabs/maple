@@ -323,7 +323,12 @@ const ExemplarDots = (
 					rows,
 					valueFormat(unit),
 					state.timeZone,
-					lineValuesByMs(currentSeriesRows(Option.getOrElse(dataOf(state.timeseries), () => []))),
+					lineValuesByMs(
+						currentSeriesRows(
+							Option.getOrElse(dataOf(state.timeseries), () => []),
+							state.comparison !== "none",
+						),
+					),
 				),
 				activeMs: Option.getOrUndefined(Option.map(state.chart.activeKey, bucketMs)),
 				onSelect: (key) =>
@@ -473,7 +478,10 @@ const isCapped = (state: DetailState, draft: MetricsQueryDraft): boolean =>
 		onSome: (rows) =>
 			new Set(
 				Arr.flatMap(rows, (row) =>
-					Arr.filter(Rec.keys(row), (key) => key !== "bucket" && !isPreviousSeries(key)),
+					Arr.filter(
+						Rec.keys(row),
+						(key) => key !== "bucket" && !(state.comparison !== "none" && isPreviousSeries(key)),
+					),
 				),
 			).size >= GROUP_BY_SERIES_LIMIT,
 	})

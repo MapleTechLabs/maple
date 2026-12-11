@@ -616,6 +616,7 @@ export const metricDetailImpl = {
 							dashboardId,
 							draft: buildMetricExplorerDraft(summary, $.props.search),
 							declaredUnit: summary.unit,
+							comparison: chartComparison($.props.search.compare),
 						}),
 					)
 		},
@@ -632,6 +633,7 @@ export const metricDetailImpl = {
 							name,
 							draft: buildMetricExplorerDraft(summary, $.props.search),
 							declaredUnit: summary.unit,
+							comparison: chartComparison($.props.search.compare),
 							timeRange: explorerTimeRangeOf($.props.search, DETAIL_DEFAULT_PRESET),
 						}),
 					)

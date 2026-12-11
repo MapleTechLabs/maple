@@ -1,10 +1,9 @@
 // Effect UI is a public preview: every API is experimental by design here.
 // @effect-diagnostics experimentalApiUsage:off
 /**
- * A metric's page reads beside its catalog rows: the scoped attribute and resource keys, the
- * instrumentation scopes, the chart's series, the breakdown bars, the exemplars (all, or one
- * heatmap cell's), a histogram's bucket counts, and the org's dashboards for the add-to-dashboard
- * dialog (live).
+ * A metric's page reads beside its catalog rows: the scoped attribute and resource keys, the scopes,
+ * the chart's series, the breakdown bars, the exemplars (all, or one heatmap cell's), a histogram's
+ * bucket counts, and the org's dashboards for the add-to-dashboard dialog (live).
  */
 import { Query } from "effect/ui"
 import { MetricDistributionRow, MetricExemplarRow } from "@maple/domain/http"
@@ -20,6 +19,7 @@ import { getQueryBuilderBreakdown } from "@maple/web-data/warehouse/query-builde
 import { getQueryBuilderTimeseries } from "@maple/web-data/warehouse/query-builder-timeseries"
 import { Array as Arr, Effect, Option, Schema, Stream } from "effect"
 import { rowToDocument } from "../data/collections/dashboards"
+import { pairedSeriesRows } from "../pages/metrics/detail-derive"
 import { liveRows, orgLiveQuery } from "./live"
 import { MetricsTag } from "./metrics"
 import { warehouseRead } from "./warehouse"
@@ -149,7 +149,7 @@ export class GetMetricTimeseries extends Query.Service<GetMetricTimeseries>()("m
 				getQueryBuilderTimeseries({
 					data: { startTime, endTime, queries: [{ ...query }], comparison },
 				}),
-				(response) => response.data,
+				(response) => (comparison === undefined ? response.data : pairedSeriesRows(response.data)),
 			),
 		),
 	)

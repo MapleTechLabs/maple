@@ -11,10 +11,9 @@ import { AppRoute } from "../../route"
 import type { MetricSearch } from "../../route/search"
 import { nativeShellLab } from "../native-shell-lab"
 
-// `/lab/metric-units?item=<state>`: the metric page (Effect UI) in the real shell for metrics whose
-// unit is not seconds or bytes. A counter of `{message}` whose top values rank by rate (`counter`),
-// a `MiBy` gauge grouped by a resource attribute (`memory`), and a `By/s` gauge beside its previous
-// period (`compare`). Every state lists the instrumentation scopes and the resource keys.
+// `/lab/metric-units?item=<state>`: the metric page in the real shell. A `{message}` counter whose
+// top values rank by rate (`counter`), a `MiBy` gauge grouped by a resource attribute (`memory`),
+// and a `By/s` gauge beside its previous period (`compare`).
 
 const ITEMS = ["counter", "memory", "compare"] as const
 type Item = (typeof ITEMS)[number]

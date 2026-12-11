@@ -15,6 +15,7 @@ import {
 	chartComparison,
 	chartQuery,
 	currentSeriesRows,
+	pairedSeriesRows,
 	groupByFields,
 	isPreviousSeries,
 	seriesLabels,
@@ -75,6 +76,12 @@ describe("add to dashboard helpers", () => {
 		expect(widgetOf(heap, "By", "q").display).toMatchObject({ unit: "bytes" })
 		expect(widgetOf(heap, "MiBy", "q").display.unit).toBe(widgetOf(heap, "", "q").display.unit)
 		expect(widgetOf(heap, "By/s", "q").display.unit).toBe(widgetOf(heap, "", "q").display.unit)
+	})
+
+	test("a compared chart is saved compared, an uncompared one with no comparison key", () => {
+		const comparison = chartComparison("previous_period")
+		expect(widgetOf(cpu, "", "q", comparison).dataSource.comparison).toEqual(comparison)
+		expect(widgetOf(cpu, "", "q").dataSource).not.toHaveProperty("comparison")
 	})
 
 	test("a percentile is in the metric's declared unit; a count falls back to the inferred unit", () => {
@@ -237,10 +244,20 @@ describe("previous period compare", () => {
 	})
 
 	test("an exemplar is measured against this window's line, never the previous one's", () => {
-		expect(currentSeriesRows(rows)).toEqual([
+		expect(currentSeriesRows(rows, true)).toEqual([
 			{ bucket: MINUTE_A, A: 4 },
 			{ bucket: MINUTE_B, A: 6 },
 		])
-		expect([...lineValuesByMs(currentSeriesRows(rows)).values()]).toEqual([4, 6])
+		expect([...lineValuesByMs(currentSeriesRows(rows, true)).values()]).toEqual([4, 6])
+	})
+
+	test("with no comparison, a value that ends like a previous series is still this window's", () => {
+		const named = [{ bucket: MINUTE_A, "canary (prev)": 4 }]
+		expect(currentSeriesRows(named, false)).toEqual(named)
+	})
+
+	test("a previous series whose current one fell outside the series cap is dropped", () => {
+		const capped = [{ bucket: MINUTE_A, "web-1": 4, "web-1 (prev)": 3, "web-9 (prev)": 8 }]
+		expect(pairedSeriesRows(capped)).toEqual([{ bucket: MINUTE_A, "web-1": 4, "web-1 (prev)": 3 }])
 	})
 })
