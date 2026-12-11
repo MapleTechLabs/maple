@@ -40,9 +40,13 @@ const timeScope = (output: Output): NonNullable<ToolDoc["scope"]> => [
 
 /** A log's resource attributes have no key catalogue: the rollup's `resource` scope is fed by spans. */
 const LOG_RESOURCE_NOTE =
-	"Resource attributes of logs (k8s.pod.name, host.name, service.version) are not catalogued, so they are not listed here. " +
-	"A service puts the same resource on its spans and its logs: explore_attributes source=traces scope=resource lists those keys, " +
-	'and search_logs matches them on logs with attribute_filters=[{"key":"...","value":"...","scope":"resource"}].'
+	"Log resource attributes (k8s.pod.name, host.name, service.version) have no key catalogue, so they are not listed here. " +
+	"Read them off real entries with search_logs include_attributes=true limit=5. Services that also send traces usually carry the same resource: explore_attributes source=traces scope=resource. " +
+	'Filter logs on one with search_logs attribute_filters=[{"key":"...","value":"...","scope":"resource"}].'
+
+/** The value rollup leaves some keys out, so an empty listing does not mean the key is unused. */
+const LOG_VALUES_HINT =
+	"Values of id-like keys, header keys and long numbers are not catalogued. search_logs with attribute_filters on the key (mode exists) and include_attributes shows real values."
 
 const LOG_SERVICE_NOTE =
 	"`service` was not applied: log attribute keys and values come from an org-wide hourly rollup that holds no service."
@@ -175,7 +179,14 @@ const renderValues = (output: Output, key: string): ToolDoc => {
 		title: `Attribute Values: ${key}`,
 		scope: [["Source", sourceLabel], ...(timeScope(output) ?? [])],
 		notices: output.notes ?? [],
-		...(values.length === 0 ? { empty: { message: "No values found for this key." } } : undefined),
+		...(values.length === 0
+			? {
+					empty: {
+						message: "No values found for this key.",
+						...(output.source === "logs" ? { hints: [LOG_VALUES_HINT] } : undefined),
+					},
+				}
+			: undefined),
 		blocks:
 			values.length === 0
 				? []
@@ -287,8 +298,8 @@ const renderKeys = (output: Output): ToolDoc => {
 					...(output.metricType === undefined ? undefined : { metric_type: output.metricType }),
 					...(output.service === undefined ? undefined : { service: output.service }),
 					...(output.eventName === undefined ? undefined : { event_name: output.eventName }),
-					// A product question names its dates: the values have to come from the same ones.
-					...(source === "product_events"
+					// A product question names its dates, and log keys are sparse: values come from the same window.
+					...(source === "product_events" || source === "logs"
 						? { start_time: output.timeRange.start, end_time: output.timeRange.end }
 						: undefined),
 				},
@@ -370,7 +381,10 @@ export function registerExploreAttributesTool(server: McpToolRegistrar) {
 
 			if (params.source !== "product_events" && params.event_name !== undefined) {
 				return yield* new McpInvalidInputError({
-					message: `\`event_name\` applies to source=product_events only; source=${params.source} has no events to narrow to.`,
+					message:
+						params.source === "logs"
+							? '`event_name` applies to source=product_events only; for log event names use source=logs key="event.name".'
+							: `\`event_name\` applies to source=product_events only; source=${params.source} has no events to narrow to.`,
 					parameter: "event_name",
 				})
 			}
@@ -450,7 +464,7 @@ export function registerExploreAttributesTool(server: McpToolRegistrar) {
 					timeRange: { startTime: st, endTime: et },
 					limit: params.limit,
 				} satisfies ExploreAttributesInput
-				const notes = [LOG_RESOURCE_NOTE, ...(params.service === undefined ? [] : [LOG_SERVICE_NOTE])]
+				const serviceNote = params.service === undefined ? [] : [LOG_SERVICE_NOTE]
 				if (params.key !== undefined) {
 					const values = yield* exploreAttributeValues({ ...logs, key: params.key }).pipe(
 						provideExecutor,
@@ -461,7 +475,7 @@ export function registerExploreAttributesTool(server: McpToolRegistrar) {
 						key: params.key,
 						timeRange,
 						values: Arr.map(values, (v) => ({ value: v.value, count: v.count })),
-						notes,
+						...(serviceNote.length > 0 ? { notes: serviceNote } : undefined),
 					}
 				}
 				const keys = yield* exploreAttributeKeys(logs).pipe(
@@ -472,7 +486,7 @@ export function registerExploreAttributesTool(server: McpToolRegistrar) {
 					source: "logs",
 					timeRange,
 					keys: Arr.map(keys, (k) => ({ key: k.key, count: k.count })),
-					notes,
+					notes: [LOG_RESOURCE_NOTE, ...serviceNote],
 				}
 			}
 

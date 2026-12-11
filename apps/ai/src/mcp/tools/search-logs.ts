@@ -25,8 +25,8 @@ const TRACE_WINDOW = P.timeWindow({ defaultHours: MCP_SEARCH_MAX_HOURS, maxHours
 // query_data reads the levels from here.
 export { LOG_SEVERITIES }
 
-/** The most entries one page returns with `include_attributes`: each carries two whole maps. */
-const FULL_RECORD_LIMIT = 50
+/** The most entries one page returns with `include_attributes`: more would not fit the text budget. */
+const FULL_RECORD_LIMIT = 10
 /** A body's rendered length with `include_attributes`; the structured output keeps all of it. */
 const FULL_BODY_CHARS = 2000
 
@@ -50,7 +50,7 @@ export function registerSearchLogsTool(server: McpToolRegistrar) {
 			span_id: P.optionalText("Only logs under this span"),
 			...LOG_ATTRIBUTE_FIELDS,
 			include_attributes: P.optionalFlag(
-				`Show each entry's full body and every log and resource attribute, not only the cause-bearing ones. Large: returns at most ${FULL_RECORD_LIMIT} entries a page, so pair it with a trace_id, tight filters or a small limit`,
+				`Show every log and resource attribute of each entry (values cut at 300 characters) and its body up to ${FULL_BODY_CHARS} characters, not only the cause-bearing attributes. Large: limit is capped at ${FULL_RECORD_LIMIT} entries a page, so use it with a trace_id or tight filters and page with offset`,
 			),
 			offset: P.offset({ max: 10_000 }),
 			limit: P.limit({ default: 30, max: 200, noun: "logs" }),
@@ -78,7 +78,8 @@ export function registerSearchLogsTool(server: McpToolRegistrar) {
 			yield* Effect.annotateCurrentSpan({
 				orgId: tenant.orgId,
 				"maple.ai.service": params.service ?? "all",
-				"maple.ai.severity": params.severity ?? params.min_severity ?? "all",
+				"maple.ai.severity": params.severity ?? "all",
+				"maple.ai.min_severity": params.min_severity ?? "none",
 				"maple.ai.attribute_filters": resolved.filters.attributeFilters?.length ?? 0,
 				"maple.ai.include_attributes": fullRecords,
 				"maple.ai.limit": limit,
@@ -100,7 +101,18 @@ export function registerSearchLogsTool(server: McpToolRegistrar) {
 			const hasMore = result.pagination.hasMore
 			const emptyHints =
 				result.logs.length === 0 && params.offset === 0
-					? yield* emptyResultHints({ service: params.service }, { startTime: st, endTime: et })
+					? [
+							...(yield* emptyResultHints(
+								{
+									service: params.service,
+									...(params.environment === undefined
+										? undefined
+										: { environments: [params.environment] }),
+								},
+								{ startTime: st, endTime: et },
+							)),
+							...resolved.emptyHints,
+						]
 					: []
 
 			return {

@@ -1,5 +1,5 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest"
-import { Array as Arr, Schema, String as Str } from "effect"
+import { Array as Arr, Option, Schema, String as Str } from "effect"
 import { ExploreAttributesOutput, MineLogPatternsOutput, SearchLogsOutput } from "@maple/domain/mcp-outputs"
 import { installFakeWarehouse, restoreWarehouse } from "../../__evals__/fake-warehouse"
 import { makeEvalRuntime, markdown, runToolDirect, type EvalRuntime } from "../../__evals__/eval-runtime"
@@ -23,6 +23,8 @@ const logRow = {
 
 /** The log record keys the rollup holds: any other key is read as a resource attribute. */
 let recordKeys: ReadonlyArray<string> = ["event.name", "order.id"]
+/** What the log page read returns; emptied to exercise the empty result. */
+let logRows: ReadonlyArray<unknown> = [logRow]
 const logSql: string[] = []
 const rollupSql: string[] = []
 
@@ -43,13 +45,14 @@ beforeAll(() => {
 				/\bfrom\s+logs/i.test(sql) && Str.includes(" AS total")(sql) && (logSql.push(sql), true),
 			rows: () => [{ total: 1 }],
 		},
-		{ match: (sql) => /\bfrom\s+logs\b/i.test(sql) && (logSql.push(sql), true), rows: () => [logRow] },
+		{ match: (sql) => /\bfrom\s+logs\b/i.test(sql) && (logSql.push(sql), true), rows: () => logRows },
 	])
 	rt = makeEvalRuntime()
 })
 
 beforeEach(() => {
 	recordKeys = ["event.name", "order.id"]
+	logRows = [logRow]
 	logSql.length = 0
 	rollupSql.length = 0
 })
@@ -91,12 +94,14 @@ describe("search_logs filters", () => {
 	})
 
 	it("takes a stated scope without reading the key catalogue", async () => {
-		await call("search_logs", {
+		const result = await call("search_logs", {
 			attribute_filters: JSON.stringify([
 				{ key: "host.name", value: "ip-10-0-0-1", scope: "resource" },
 			]),
 		})
+		expect(result.isError).not.toBe(true)
 		expect(rollupSql).toHaveLength(0)
+		expect(logSql).toHaveLength(2)
 		expect(everyLogRead("ResourceAttributes['host.name'] = 'ip-10-0-0-1'")).toBe(true)
 	})
 
@@ -110,8 +115,13 @@ describe("search_logs filters", () => {
 		expect(everyLogRead("'production'")).toBe(true)
 		expect(everyLogRead("SeverityNumber >= 13")).toBe(true)
 		expect(everyLogRead("LogAttributes['event.name'] = 'payment.failed'")).toBe(true)
-		expect(decode(result).filters).toMatchObject({ environment: "production", minSeverity: "WARN" })
+		expect(decode(result).filters).toEqual({
+			environment: "production",
+			minSeverity: "WARN",
+			eventName: "payment.failed",
+		})
 		expect(markdown(result)).toContain("WARN and above")
+		expect(markdown(result)).toContain("Event: payment.failed")
 	})
 
 	it("returns only cause-bearing attributes by default, and the whole record when asked", async () => {
@@ -124,8 +134,8 @@ describe("search_logs filters", () => {
 		expect(output.logs[0]?.attributes).toEqual({ "event.name": "payment.failed", "order.id": "7" })
 		expect(output.logs[0]?.resourceAttributes).toEqual({ "k8s.pod.name": "checkout-7d9" })
 		// Whole records are large: the page is capped, and says so.
-		expect(output.pagination?.limit).toBe(50)
-		expect(output.decisions).toEqual(["limit: capped at 50 entries a page with include_attributes"])
+		expect(output.pagination?.limit).toBe(10)
+		expect(output.decisions).toEqual(["limit: capped at 10 entries a page with include_attributes"])
 		const text = markdown(result)
 		expect(text).toContain('"order.id": "7"')
 		expect(text).toContain('resource:\n      "k8s.pod.name": "checkout-7d9"')
@@ -135,6 +145,47 @@ describe("search_logs filters", () => {
 		const result = await call("search_logs", { attribute_filters: [{ key: "order.id", mode: "gt" }] })
 		expect(result.isError).toBe(true)
 		expect(markdown(result)).toContain("attribute_filters")
+	})
+
+	it("refuses severity together with min_severity instead of returning their overlap", async () => {
+		const result = await call("search_logs", { severity: "INFO", min_severity: "ERROR" })
+		expect(result.isError).toBe(true)
+		expect(markdown(result)).toContain("not both")
+		expect(logSql).toHaveLength(0)
+	})
+
+	// A full list of filters plus event_name must page: the name goes back as itself, not as a ninth filter.
+	it("suggests a next page that keeps every filter it ran under", async () => {
+		const keys = ["a", "b", "c", "d", "e", "f", "g"]
+		const result = await call("search_logs", {
+			attribute_filters: [
+				...Arr.map(keys, (key) => ({ key, mode: "exists", scope: "span" })),
+				{ key: "k8s.pod.name", value: "checkout-7d9" },
+			],
+			event_name: "payment.failed",
+			include_attributes: true,
+			limit: 1,
+		})
+		const output = decode(result)
+		expect(output.pagination?.nextOffset).toBe(1)
+		expect(output.filters?.attributeFilters).toHaveLength(8)
+		const next = Arr.findFirst(Str.split("\n")(markdown(result)), (line) =>
+			Str.includes("offset=1")(line),
+		)
+		const line = Option.getOrThrow(next)
+		expect(line).toContain('event_name="payment.failed"')
+		expect(line).toContain("include_attributes=true")
+		expect(line).toContain("k8s.pod.name")
+		expect(line).toContain("resource")
+	})
+
+	it("hints at the resource scope when a key picked on the log record matches nothing", async () => {
+		logRows = []
+		const text = markdown(
+			await call("search_logs", { attribute_filters: [{ key: "order.id", value: "9" }] }),
+		)
+		expect(text).toContain('"order.id" matched on log record attributes; add "scope":"resource"')
+		expect(text).toContain("explore_attributes source=logs")
 	})
 })
 
@@ -170,7 +221,7 @@ describe("explore_attributes source=logs", () => {
 		expect(Arr.map(decode(result).keys ?? [], (k) => k.key)).toEqual(["event.name", "order.id"])
 		const text = markdown(result)
 		expect(text).toContain("logs (log record attributes)")
-		expect(text).toContain("are not catalogued")
+		expect(text).toContain("have no key catalogue")
 		expect(text).toContain('explore_attributes source="logs" key="event.name"')
 	})
 
@@ -180,6 +231,12 @@ describe("explore_attributes source=logs", () => {
 		expect(rollupSql[0]).toContain("AttributeScope = 'log'")
 		expect(decode(result).values).toEqual([{ value: "payment.failed", count: 4 }])
 		expect(markdown(result)).toContain("search_logs attribute_filters=")
+	})
+
+	it("says when `service` could not be applied, and keeps the window on the values call", async () => {
+		const text = markdown(await call("explore_attributes", { source: "logs", service: "checkout" }))
+		expect(text).toContain("`service` was not applied")
+		expect(text).toContain(`key="event.name" start_time="${WINDOW.start_time}"`)
 	})
 
 	it("answers scope=resource with where the keys are, never with trace keys", async () => {

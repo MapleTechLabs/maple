@@ -32,11 +32,11 @@ export const SEVERITY_FLOOR = {
 export const LOG_LEVEL_FIELDS = {
 	severity: P.optionalOneOf(
 		LOG_SEVERITIES,
-		"Only logs at exactly this severity level (matches every SDK spelling of it). For a level and everything above it, use min_severity",
+		"Only logs whose severity text is this level, in upper, lower or title case (WARN, warn, Warn; not WARNING). For a level and everything above it use min_severity; pass one or the other, not both",
 	),
 	min_severity: P.optionalOneOf(
 		LOG_SEVERITIES,
-		"Only logs at this level or above: WARN also returns ERROR and FATAL. Read from the OTel severity number, so logs sent with a severity text but no number are left out",
+		"Only logs at this level or above (WARN returns WARN, ERROR and FATAL). Compares the OTel severity number, so a log that carries only a severity text is never returned; if results look short, use severity. Not together with severity",
 	),
 }
 
@@ -46,16 +46,17 @@ export const LOG_ATTRIBUTE_FIELDS = {
 		Schema.Array(AttributeFilterParam),
 		`Attribute conditions, AND-ed: a JSON array of up to ${MAX_ATTRIBUTE_FILTERS} {key, value}, on the log record's own attributes or on the resource that emitted it (k8s.pod.name, host.name, service.version). ` +
 			"`mode` is equals (the default), contains, exists (no value), gt, gte, lt, lte (a numeric value), or in (with `values`, an array of strings, in place of `value`); `negated: true` inverts it. " +
-			"`scope` is span (the log record's attributes) or resource; when omitted, a key that no log record carries in the window is matched on the resource. " +
-			'Example: [{"key":"k8s.pod.name","value":"api-7d9"},{"key":"http.response.status_code","mode":"gte","value":"500"}]. Keys from explore_attributes source=logs',
+			"`scope` picks the map: span is the log record's own attributes (the value is shared with the trace tools), resource is the resource that emitted the log. When omitted, a key seen on any log record in the window is matched on the record and any other key on the resource; a note says when resource was picked. Set it when a key can be on both. " +
+			'Example: [{"key":"k8s.pod.name","value":"api-7d9","scope":"resource"},{"key":"http.response.status_code","mode":"gte","value":"500"}]. ' +
+			"Log record keys: explore_attributes source=logs. Resource keys are not listed there: read them off one entry with include_attributes, or use explore_attributes source=traces scope=resource",
 	),
 	event_name: P.optionalText(
-		"Only log events with exactly this name: the OTLP EventName, stored as the `event.name` log attribute",
+		'Only log events with exactly this name: the OTLP EventName, stored as the `event.name` log attribute. Shorthand for attribute_filters [{"key":"event.name","value":"..."}]; names from explore_attributes source=logs key=event.name',
 	),
 }
 
 /** The filter parameters of a log tool; each tool takes the ones it declares. */
-export interface LogFilterParams {
+export interface LogToolFilters {
 	readonly service?: string | undefined
 	readonly environment?: string | undefined
 	readonly severity?: LogSeverity | undefined
@@ -74,9 +75,9 @@ interface ScopedFilter {
 	readonly filter: EngineAttributeFilter
 }
 
-/** `attribute_filters` and `event_name`, each on the map it reads; `inferred` lists the resource guesses. */
-const scopedAttributeFilters = Effect.fn("McpTool.logAttributeFilters")(function* (
-	params: LogFilterParams,
+/** `attribute_filters`, each on the map it reads, and the entries whose map had to be picked. */
+const scopedAttributeFilters = Effect.fnUntraced(function* (
+	params: LogToolFilters,
 	window: { readonly startTime: string; readonly endTime: string },
 ) {
 	const requested = engineAttributeFilters(params.attribute_filters ?? [])
@@ -97,68 +98,85 @@ const scopedAttributeFilters = Effect.fn("McpTool.logAttributeFilters")(function
 			(keys === undefined ? "span" : pickAttributeScope(entry.filter.key, keys.primary, keys.resource)),
 		filter: entry.filter,
 	}))
-	const inferred = Arr.filter(
-		filters,
-		(entry, index) => entry.scope === "resource" && requested.success[index]?.scope === undefined,
-	)
-	const event: ReadonlyArray<ScopedFilter> =
-		params.event_name === undefined
-			? []
-			: [{ scope: "span", filter: { key: "event.name", mode: "equals", value: params.event_name } }]
-	return { filters: [...event, ...filters], inferred }
+	const picked = (scope: AttributeScope) =>
+		Arr.filter(
+			filters,
+			(entry, index) => entry.scope === scope && requested.success[index]?.scope === undefined,
+		)
+	return { filters, pickedResource: picked("resource"), pickedRecord: picked("span") }
 })
 
 /**
- * A log tool's filters: `input` for the engine, `filters` to echo in the result, and `decisions`
- * for each scope it had to pick. A malformed `attribute_filters` is a caller error.
+ * A log tool's filters: `input` for the engine, `filters` to echo in the result, `decisions` for
+ * each scope it picked, and `emptyHints` for an empty result. A malformed filter is a caller error.
  */
 export const resolveLogFilters = Effect.fn("McpTool.resolveLogFilters")(function* (
-	params: LogFilterParams,
+	params: LogToolFilters,
 	window: { readonly startTime: string; readonly endTime: string },
 ) {
-	const { filters: scoped, inferred } = yield* scopedAttributeFilters(params, window)
+	if (params.severity !== undefined && params.min_severity !== undefined) {
+		return yield* new McpInvalidInputError({
+			message:
+				"Pass `severity` (exactly that level) or `min_severity` (that level and above), not both: together they match only where the two overlap.",
+			parameter: "min_severity",
+		})
+	}
+	const { filters: scoped, pickedResource, pickedRecord } = yield* scopedAttributeFilters(params, window)
 	const on = (scope: AttributeScope) =>
 		Arr.map(
 			Arr.filter(scoped, (entry) => entry.scope === scope),
 			(entry) => entry.filter,
 		)
-	const record = on("span")
+	const event: ReadonlyArray<EngineAttributeFilter> =
+		params.event_name === undefined
+			? []
+			: [{ key: "event.name", mode: "equals", value: params.event_name }]
+	const record = [...event, ...on("span")]
 	const resource = on("resource")
-	const input: LogFilterInput = {
+	// The fields the engine and the echo spell the same way.
+	const shared = {
 		...(params.service === undefined ? undefined : { service: params.service }),
 		...(params.environment === undefined ? undefined : { environment: params.environment }),
 		...(params.severity === undefined ? undefined : { severity: params.severity }),
-		...(params.min_severity === undefined
-			? undefined
-			: { minSeverity: SEVERITY_FLOOR[params.min_severity] }),
 		...(params.search === undefined ? undefined : { search: params.search }),
 		...(params.trace_id === undefined ? undefined : { traceId: params.trace_id }),
 		...(params.span_id === undefined ? undefined : { spanId: params.span_id }),
+	}
+	const input: LogFilterInput = {
+		...shared,
+		...(params.min_severity === undefined
+			? undefined
+			: { minSeverity: SEVERITY_FLOOR[params.min_severity] }),
 		...(record.length > 0 ? { attributeFilters: record } : undefined),
 		...(resource.length > 0 ? { resourceAttributeFilters: resource } : undefined),
 	}
 	const filters: Filters = {
-		...(params.service === undefined ? undefined : { service: params.service }),
-		...(params.environment === undefined ? undefined : { environment: params.environment }),
-		...(params.severity === undefined ? undefined : { severity: params.severity }),
+		...shared,
 		...(params.min_severity === undefined ? undefined : { minSeverity: params.min_severity }),
-		...(params.search === undefined ? undefined : { search: params.search }),
-		...(params.trace_id === undefined ? undefined : { traceId: params.trace_id }),
-		...(params.span_id === undefined ? undefined : { spanId: params.span_id }),
+		...(params.event_name === undefined ? undefined : { eventName: params.event_name }),
 		...(scoped.length > 0
 			? { attributeFilters: Arr.map(scoped, (entry) => ({ ...entry.filter, scope: entry.scope })) }
 			: undefined),
 	}
+	const names = (entries: ReadonlyArray<ScopedFilter>) =>
+		Arr.join(
+			Arr.map(entries, (entry) => `"${entry.filter.key}"`),
+			", ",
+		)
 	const decisions =
-		inferred.length === 0
+		pickedResource.length === 0
 			? []
 			: [
-					`attribute_filters: ${Arr.join(
-						Arr.map(inferred, (entry) => `"${entry.filter.key}"`),
-						", ",
-					)} matched on resource attributes, as no log record in the window carries that key (\`scope\` overrides)`,
+					`attribute_filters: ${names(pickedResource)} matched on resource attributes: not among the log record keys read for the window (set \`scope\` to "span" to match the log record)`,
 				]
-	return { input, filters, decisions }
+	// The key catalogue is org-wide: a key some other service logs may be this one's resource key.
+	const emptyHints =
+		pickedRecord.length === 0
+			? []
+			: [
+					`attribute_filters: ${names(pickedRecord)} matched on log record attributes; add "scope":"resource" to match the resource that emitted the log instead.`,
+				]
+	return { input, filters, decisions, emptyHints }
 })
 
 const MODE_OPERATORS: ReadonlyMap<string, string> = new Map([
@@ -192,6 +210,7 @@ export const logFilterScope = (
 	["Search", filters?.search === undefined ? undefined : `"${filters.search}"`],
 	["Trace", filters?.traceId],
 	["Span", filters?.spanId],
+	["Event", filters?.eventName],
 	[
 		"Attributes",
 		filters?.attributeFilters === undefined
@@ -209,6 +228,7 @@ export const logFilterArgs = (filters: Filters | undefined) => ({
 	search: filters?.search,
 	trace_id: filters?.traceId,
 	span_id: filters?.spanId,
+	event_name: filters?.eventName,
 	attribute_filters:
 		filters?.attributeFilters === undefined ? undefined : stringifyJson(filters.attributeFilters),
 })

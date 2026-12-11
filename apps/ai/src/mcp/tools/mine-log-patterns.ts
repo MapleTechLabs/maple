@@ -43,7 +43,8 @@ export function registerMineLogPatternsTool(server: McpToolRegistrar) {
 			yield* Effect.annotateCurrentSpan({
 				orgId: tenant.orgId,
 				"maple.ai.service": params.service ?? "all",
-				"maple.ai.severity": params.severity ?? params.min_severity ?? "all",
+				"maple.ai.severity": params.severity ?? "all",
+				"maple.ai.min_severity": params.min_severity ?? "none",
 				"maple.ai.environment": params.environment ?? "all",
 				"maple.ai.sample_size": params.sample_size,
 				"maple.ai.limit": params.limit,

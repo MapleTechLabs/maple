@@ -214,7 +214,9 @@ export const LogSearchFilters = Schema.Struct({
 	search: Schema.optionalKey(Schema.String),
 	traceId: Schema.optionalKey(Schema.String),
 	spanId: Schema.optionalKey(Schema.String),
-	/** `attribute_filters`, with `event_name` as its `event.name` condition. */
+	/** `event_name`: the `event.name` log attribute the logs had to equal. */
+	eventName: Schema.optionalKey(Schema.String),
+	/** `attribute_filters`, each on the map it was matched on. */
 	attributeFilters: Schema.optionalKey(Schema.Array(LogAttributeFilter)),
 })
 
