@@ -724,15 +724,23 @@ export const ServiceDetailPageNoDeps = ServiceDetailDef.make({
 		// The URL holds the box's text as typed, so the two never disagree: a half-typed pair is in
 		// the URL and filters nothing until both sides are there.
 		ChangedProfileAttribute: ($, { value }) =>
-			$.run(
+			$.evolve({ profileAttrSent: value }).run(
 				navigateTo(
 					$.props,
 					{ ...$.props.search, profileAttr: value === "" ? undefined : value },
 					true,
 				),
 			),
+		// The box's own echo leaves it alone; any other text (Back, a link) re-keys it to show that.
+		ReadProfileAttribute: ($, { value }) =>
+			value === $.model.profileAttrSent
+				? $.model
+				: $.evolve({
+						profileAttrSent: value,
+						profileFilterResets: $.model.profileFilterResets + 1,
+					}),
 		ClickedClearProfileFilters: ($) =>
-			$.evolve({ profileFilterResets: $.model.profileFilterResets + 1 }).run(
+			$.evolve({ profileAttrSent: "", profileFilterResets: $.model.profileFilterResets + 1 }).run(
 				navigateTo($.props, withoutProfileFilters($.props.search), true),
 			),
 	},
@@ -756,6 +764,9 @@ export const ServiceDetailPageNoDeps = ServiceDetailDef.make({
 							),
 			),
 			// A `?deploy=` the window no longer holds leaves the URL, so it cannot reopen on its own later.
+			Subscription.make("service-profile-attribute", $.props.search.profileAttr ?? "", (value) =>
+				Stream.make(Msg.ReadProfileAttribute({ value })),
+			),
 			Subscription.make("service-deploy-stale", isStale, (stale) =>
 				stale ? Stream.make(Msg.ClearedStaleDrawer({ param: "deploy" })) : Stream.empty,
 			),

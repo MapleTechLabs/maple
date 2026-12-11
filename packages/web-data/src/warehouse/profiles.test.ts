@@ -73,10 +73,14 @@ const STACKS = {
 	truncated: false,
 }
 
-const DIMENSIONS = { instances: ["i-1", "i-2"], pods: ["pod-a"], threads: [] }
+const DIMENSIONS: Readonly<Record<"instances" | "pods" | "threads", ReadonlyArray<string>>> = {
+	instances: ["i-1", "i-2"],
+	pods: ["pod-a"],
+	threads: [],
+}
 
 /** The API as the reads see it: sample types first, then the stacks of the row they ask for. */
-const answerWith = (types: ReadonlyArray<ReturnType<typeof sampleType>>) =>
+const answerWith = (types: ReadonlyArray<ReturnType<typeof sampleType>>, dimensions = DIMENSIONS) =>
 	mocks.fetch.mockImplementation((input) => {
 		const url = requestUrl(input)
 		return Promise.resolve(
@@ -84,7 +88,7 @@ const answerWith = (types: ReadonlyArray<ReturnType<typeof sampleType>>) =>
 				Str.endsWith("/profile-sample-types")(url)
 					? { data: types }
 					: Str.endsWith("/profile-dimensions")(url)
-						? DIMENSIONS
+						? dimensions
 						: STACKS,
 			),
 		)
@@ -124,6 +128,13 @@ describe("getServiceProfile", () => {
 			"/internal/query-engine/profile-sample-types",
 			"/internal/query-engine/profile-stacks",
 		])
+	})
+
+	test("offers no dimension value longer than a read takes as a filter", async () => {
+		const longest = Str.repeat(512)("t")
+		answerWith(TYPES, { instances: ["i-1"], pods: [], threads: [longest, `${longest}t`] })
+		const profile = Option.getOrThrow(await run(getServiceProfile({ data: SERVICE })))
+		expect(profile.dimensions).toEqual({ instances: ["i-1"], pods: [], threads: [longest] })
 	})
 
 	test("reads the sample type that was picked, and falls back when the window lacks it", async () => {

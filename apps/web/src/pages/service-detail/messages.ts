@@ -72,6 +72,8 @@ export const ServiceDetailMessage = UiSchema.TaggedEnum({
 	PickedProfileFilter: { dimension: Schema.Literals(PROFILE_DIMENSIONS), value: Schema.String },
 	/** The attribute box once typing pauses: `key=value`, or empty for none. */
 	ChangedProfileAttribute: { value: Schema.String },
+	/** The URL's attribute text, each time it changes: Back or a shared link can change it. */
+	ReadProfileAttribute: { value: Schema.String },
 	ClickedClearProfileFilters: {},
 })
 export type ServiceDetailMessage = typeof ServiceDetailMessage.Type

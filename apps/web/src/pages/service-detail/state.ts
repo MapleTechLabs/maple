@@ -88,8 +88,10 @@ export const ServiceDetailModel = Schema.Struct({
 	charts: Schema.Record(Schema.String, Chart.Model),
 	/** The Profiles tab's frames: all of them, or the service's own code. */
 	profileScope: FrameScope,
-	/** Clear filters so far: the attribute box is re-keyed, so it drops what was typed. */
+	/** Times the attribute box was re-keyed: a clear, or the URL changing its text from outside. */
 	profileFilterResets: Schema.Number,
+	/** The text the attribute box last reported, to tell its own echo from an outside change. */
+	profileAttrSent: Schema.String,
 })
 export type ServiceDetailModel = typeof ServiceDetailModel.Type
 
@@ -108,6 +110,7 @@ export const initialModel: ServiceDetailModel = {
 	charts: {},
 	profileScope: "all",
 	profileFilterResets: 0,
+	profileAttrSent: "",
 }
 
 export const DEPLOYS_RAIL = 8

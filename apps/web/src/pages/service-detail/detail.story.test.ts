@@ -1183,6 +1183,24 @@ describe("service detail, Profiles tab", () => {
 			}),
 		))
 
+	it("the attribute box is re-keyed by a URL change it did not make, never by its own echo", () =>
+		ok(
+			Effect.gen(function* () {
+				const s = yield* story({ tab: "profiles" }, { profile: PROFILE }, CHECKOUT)
+				s.send(Msg.ChangedProfileAttribute({ value: "host.name=node-3" }))
+				expect(navigated(s)).toHaveLength(1)
+				s.send(Msg.ReadProfileAttribute({ value: "host.name=node-3" }))
+				assert.strictEqual(s.model.profileFilterResets, 0)
+				// Back to an earlier entry: the URL holds a text the box did not send.
+				s.send(Msg.ReadProfileAttribute({ value: "host.name=node-1" }))
+				assert.strictEqual(s.model.profileFilterResets, 1)
+				s.send(Msg.ClickedClearProfileFilters())
+				expect(navigated(s)).toHaveLength(1)
+				s.send(Msg.ReadProfileAttribute({ value: "" }))
+				assert.strictEqual(s.model.profileFilterResets, 2)
+			}),
+		))
+
 	it("a half-typed or over-long filter in the URL narrows nothing, and can still be cleared", () =>
 		ok(
 			Effect.gen(function* () {

@@ -1,4 +1,5 @@
 import {
+	ProfileFilterText,
 	ProfileSampleType,
 	ProfileSampleTypesRequest,
 	ProfileSampleUnit,
@@ -81,6 +82,9 @@ export const getProfileDimensions = Effect.fn("QueryEngine.getProfileDimensions"
 		}),
 	)
 })
+
+/** A value a read takes as a filter: a longer one a producer sent is not offered as a choice. */
+const isFilterText = Schema.is(ProfileFilterText)
 
 /** The sample type a profile opens on: CPU when the scope sent it, else its heaviest type. */
 const PREFERRED_SAMPLE_TYPE = "cpu"
@@ -200,9 +204,9 @@ export const getServiceProfile = Effect.fn("QueryEngine.getServiceProfile")(func
 			value: row.value,
 		})),
 		dimensions: {
-			instances: dimensions.instances,
-			pods: dimensions.pods,
-			threads: dimensions.threads,
+			instances: Arr.filter(dimensions.instances, isFilterText),
+			pods: Arr.filter(dimensions.pods, isFilterText),
+			threads: Arr.filter(dimensions.threads, isFilterText),
 		},
 	})
 })
