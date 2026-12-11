@@ -96,7 +96,8 @@ itself; a method call keeps its arrow, since the method may read `this`.
 
 `oxlint --fix` rewrites the sites it reports and adds the import; run it until nothing changes,
 since nested sites and the import take a pass each. A site keeps its report without a fix when a
-comment would be lost or `Option` already names something else in the file. It reports only
+comment would be lost or `Option` already names something else in the file; its message then says
+why and asks for a rewrite by hand. It reports only
 what it can rewrite, so these pass:
 
 - a branch that never reads the checked value: that is a condition, not a map;
