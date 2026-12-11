@@ -97,6 +97,8 @@ export function registerInspectTraceTool(server: McpToolRegistrar) {
 					? undefined
 					: { storedSpanCount: result.totalSpanCount }),
 				...(result.signalsRead === undefined ? undefined : { signalsRead: result.signalsRead }),
+				...(result.keptHintWindow === true ? { keptHintWindow: true } : undefined),
+				...(result.boundsUnchecked === true ? { boundsUnchecked: true } : undefined),
 			})
 
 			yield* Effect.annotateCurrentSpan({

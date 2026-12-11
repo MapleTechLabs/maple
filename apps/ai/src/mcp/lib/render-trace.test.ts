@@ -177,6 +177,7 @@ describe("renderTraceOverview errorsOnly", () => {
 
 	describe("the span cap", () => {
 		const spans = [span("root", { children: [span("child")] })]
+		const scanned = { startTime: "2026-01-01 00:00:00", endTime: "2026-01-01 02:00:00", widened: false }
 
 		it("states spans read and spans stored, and keeps the cap out of the title's span count", () => {
 			const { text, overview } = render({
@@ -186,11 +187,17 @@ describe("renderTraceOverview errorsOnly", () => {
 				budget: 100,
 				capped: true,
 				storedSpanCount: 81234,
+				scanned,
 			})
-			expect(overview.spanCap).toEqual({ readSpanCount: 5000, maxSpans: 5000, storedSpanCount: 81234 })
+			expect(overview.spanCap).toEqual({
+				readSpanCount: 5000,
+				kept: "earliest",
+				maxSpans: 5000,
+				storedSpanCount: 81234,
+			})
 			expect(text).toContain("5000 of 81234 spans read")
 			expect(text).toContain(
-				"Note: This trace stores 81234 spans, more than the 5000 one read carries: its earliest 5000 were read.",
+				"Note: This trace stores 81234 spans, more than the 5000 one read carries: the earliest 5000 spans from 2026-01-01 00:00:00 on were read.",
 			)
 			expect(text).toContain("cover only the spans read, not the whole trace")
 			expect(text).not.toContain("5000 spans,")
@@ -198,24 +205,29 @@ describe("renderTraceOverview errorsOnly", () => {
 
 		it("says the total is unknown when the count did not finish", () => {
 			const { text, overview } = render({ ...base, spanCount: 5000, spans, budget: 100, capped: true })
-			expect(overview.spanCap).toEqual({ readSpanCount: 5000, maxSpans: 5000 })
+			expect(overview.spanCap).toEqual({ readSpanCount: 5000, kept: "earliest", maxSpans: 5000 })
 			expect(text).toContain("5000 spans read, more stored")
 			expect(text).toContain(
-				"This trace stores more spans than the 5000 one read carries, and the total could not be counted in time: its earliest 5000 were read.",
+				"This trace stores more spans than the 5000 one read carries, and the total could not be counted: the earliest 5000 spans were read.",
 			)
 		})
 
-		it("says the spans around the hint were kept when the read holds fewer than the cap", () => {
-			const { text } = render({
+		it("says the spans around the hint were kept only when the read says so", () => {
+			const hinted = render({
 				...base,
-				spanCount: 300,
+				spanCount: 5000,
 				spans,
 				budget: 100,
 				capped: true,
 				storedSpanCount: 9000,
+				keptHintWindow: true,
 			})
-			expect(text).toContain("300 of 9000 spans read")
-			expect(text).toContain("the 300 spans within an hour of `timestamp` were read, not its earliest")
+			expect(hinted.overview.spanCap?.kept).toBe("hinted_window")
+			expect(hinted.text).toContain("only the 5000 spans within an hour of `timestamp` were read")
+			// Fewer spans than the cap without the flag (a dropped row) is still the earliest.
+			const short = render({ ...base, spanCount: 4999, spans, budget: 100, capped: true })
+			expect(short.text).toContain("the earliest 4999 spans were read")
+			expect(short.text).not.toContain("`timestamp`")
 		})
 
 		it("adds nothing for a trace that fits one read", () => {
@@ -239,7 +251,18 @@ describe("renderTraceOverview errorsOnly", () => {
 			expect(text).not.toContain("sampled 1 in")
 		})
 
-		it("marks each sampled span when the weights differ", () => {
+		it("states the range and marks each span when the weights differ", () => {
+			const spans = [span("root", { sampleRate: 2, children: [span("rare", { sampleRate: 16 })] })]
+			const { text, overview } = render({ ...base, spanCount: 2, spans, budget: 100 })
+			expect(overview.sampling).toEqual({ sampledSpanCount: 2, minSampleRate: 2, maxSampleRate: 16 })
+			expect(text).toContain(
+				"Note: Sampled: 2 spans of those read carry a sampling weight, from 1 in 2 to 1 in 16",
+			)
+			expect(text).toContain("sampled 1 in 2")
+			expect(text).toContain("sampled 1 in 16")
+		})
+
+		it("marks the one sampled span among unsampled ones", () => {
 			const spans = [span("root", { children: [span("kept", { sampleRate: 4.0000001 })] })]
 			const { text } = render({ ...base, spanCount: 2, spans, budget: 100 })
 			expect(text).toContain(
@@ -280,6 +303,22 @@ describe("renderTraceOverview errorsOnly", () => {
 			})
 			expect(overview.truncated).toBe(true)
 			expect(overview.events).toEqual({ spanCount: 30, eventCount: 30, exceptionCount: 0 })
+		})
+
+		it("prints a count without names, and an exception without a type, as such", () => {
+			const spans = [
+				span("root", {
+					events: {
+						count: 3,
+						names: [],
+						exceptionCount: 1,
+						exception: { type: "", message: "boom" },
+					},
+				}),
+			]
+			const { text } = render({ ...base, spanCount: 1, spans, budget: 100 })
+			expect(Str.split("\n")(text)).toContain("    events: 3")
+			expect(text).toContain('exception: (no type): "boom"')
 		})
 
 		it("says the marks are unknown when the read failed", () => {
@@ -323,10 +362,31 @@ describe("renderTraceOverview errorsOnly", () => {
 			expect(text).not.toContain("root span missing")
 		})
 
-		it("says the parent may be past the cap on a capped trace", () => {
+		it("does not call the root missing on a capped trace: it may be past the cap", () => {
 			const spans = [span("stray", { orphan: true, parentSpanId: "gone" })]
 			const { text } = render({ ...base, spanCount: 5000, spans, budget: 100, capped: true })
+			expect(text).toContain("root span not read")
+			expect(text).toContain("Note: No span read is a trace root.")
 			expect(text).toContain("The parent may be among the spans that were not read.")
+			expect(text).not.toContain("root span is missing")
+		})
+
+		it("does not call the root missing when the trace's bounds could not be checked", () => {
+			const spans = [span("stray", { orphan: true, parentSpanId: "gone" })]
+			const { text, overview } = render({
+				...base,
+				spanCount: 1,
+				spans,
+				budget: 100,
+				boundsUnchecked: true,
+				timestamp: "2026-01-01 01:00:00",
+				scanned: { startTime: "2026-01-01 00:00:00", endTime: "2026-01-01 02:00:00", widened: false },
+			})
+			expect(overview.boundsUnchecked).toBe(true)
+			expect(text).toContain("root span not read")
+			expect(text).toContain(
+				"Only 2026-01-01 00:00:00 to 2026-01-01 02:00:00 was read and the trace's own bounds could not be checked, so the parent may be stored outside that window: call again without `timestamp` to read the whole trace.",
+			)
 		})
 	})
 })

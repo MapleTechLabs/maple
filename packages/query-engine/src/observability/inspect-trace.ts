@@ -78,6 +78,8 @@ const HINT_LOOKBACK_SLACK_HOURS = 24
 const HOUR_MS = 60 * 60 * 1000
 /** How far either side of a hinted window the index is checked for more of the trace. */
 const HINT_CHECK_REACH_MS = 24 * HOUR_MS
+/** Below this a weight reads as "1 in 1": the span counts as unsampled. */
+const MIN_SAMPLED_RATE = 1.005
 
 interface QueryRange {
 	readonly start_time: string
@@ -142,6 +144,8 @@ interface TraceWindowRead {
 	readonly scanned: { readonly startTime: string; readonly endTime: string; readonly widened: boolean }
 	/** The wider window whose read hit the span cap, when the hinted spans were kept instead. */
 	readonly cappedIn?: QueryRange
+	/** True when the hinted window could not be checked against the trace's bounds, or widened. */
+	readonly boundsUnchecked?: boolean
 }
 
 const overCap = (read: TraceWindowRead) => read.result[0].data.length > CH.SPAN_HIERARCHY_MAX_SPANS
@@ -217,8 +221,9 @@ export const inspectTrace = Effect.fn("Observability.inspectTrace")(function* (
 							}),
 				),
 			),
+			Effect.map((range) => ({ range, checked: true })),
 			Effect.tapError((error) => Effect.logWarning("trace window check failed", error)),
-			Effect.orElseSucceed((): Option.Option<QueryRange> => Option.none()),
+			Effect.orElseSucceed(() => ({ range: Option.none<QueryRange>(), checked: false })),
 		)
 	}
 
@@ -240,21 +245,23 @@ export const inspectTrace = Effect.fn("Observability.inspectTrace")(function* (
 		})
 		if (first.result[0].data.length === 0)
 			return yield* locateThenRead(true, { ...first, scanned: { ...probed, widened: true } })
-		if (Option.isNone(wider)) return first
+		// An unchecked window may hold only part of the trace: the result says so.
+		if (Option.isNone(wider.range)) return wider.checked ? first : { ...first, boundsUnchecked: true }
 		// The hinted spans are already in hand: a failed wide read must not lose them.
-		const wide = yield* read(wider.value, true).pipe(
+		const wide = yield* read(wider.range.value, true).pipe(
 			Effect.tapError((error) => Effect.logWarning("widened trace read failed", error)),
 			Effect.option,
 		)
-		if (Option.isNone(wide)) return first
+		if (Option.isNone(wide)) return { ...first, boundsUnchecked: true }
 		// Past the cap the wide read holds only the trace's earliest spans, which may leave out
 		// the ones around the hint: keep those, and count the trace over the wider window.
-		return overCap(wide.value) ? { ...first, cappedIn: wider.value } : wide.value
+		return overCap(wide.value) ? { ...first, cappedIn: wider.range.value } : wide.value
 	})
 	const {
 		result: [spansResult, logsResult, signals],
 		scanned,
 		cappedIn,
+		boundsUnchecked,
 	} = yield* readWindow
 	const signalsBySpanId = HashMap.fromIterable(
 		Arr.map(
@@ -269,10 +276,13 @@ export const inspectTrace = Effect.fn("Observability.inspectTrace")(function* (
 	const spans = Arr.take(spansResult.data, CH.SPAN_HIERARCHY_MAX_SPANS)
 
 	const droppedParentByRawId = new Map<string, string>()
+	// Stored spans whose id did not decode: their children have a stored parent, not a missing one.
+	const droppedIds = new Set<string>()
 
 	const toSpanNode = (span: (typeof spans)[number]): Option.Option<MutableSpanNode> => {
 		const decoded = decodeSpanId(Str.trim(span.spanId))
 		if (Option.isNone(decoded)) {
+			droppedIds.add(span.spanId)
 			if (span.spanId !== "" && span.parentSpanId !== "") {
 				droppedParentByRawId.set(span.spanId, span.parentSpanId)
 			}
@@ -284,7 +294,7 @@ export const inspectTrace = Effect.fn("Observability.inspectTrace")(function* (
 		const events = Option.flatMap(signal, eventsSummary)
 		const sampleRate = Option.filter(
 			Option.map(signal, (row) => row.sampleRate),
-			(rate) => rate > 1,
+			(rate) => rate >= MIN_SAMPLED_RATE,
 		)
 		return Option.some({
 			spanId: decoded.value,
@@ -353,8 +363,10 @@ export const inspectTrace = Effect.fn("Observability.inspectTrace")(function* (
 			if (!node.parentSpanId) return true
 			const parent = findParent(node.parentSpanId)
 			if (Option.isNone(parent)) {
-				// The stored parent is not among the spans read: a root here, and marked as one.
-				node.orphan = true
+				// A root here, and marked as an orphan when its parent is not among the spans read.
+				// A blank parent id names no span, and a span dropped for its id was read.
+				const named = Str.trim(node.parentSpanId) !== "" && !droppedIds.has(node.parentSpanId)
+				if (named) node.orphan = true
 				return true
 			}
 			if (createsCycle(node, parent.value)) return true
@@ -403,6 +415,8 @@ export const inspectTrace = Effect.fn("Observability.inspectTrace")(function* (
 		rootDurationMs: roots[0]?.durationMs ?? 0,
 		spans: roots,
 		signalsRead: Option.isSome(signals),
+		...(cappedIn === undefined ? undefined : { keptHintWindow: true }),
+		...(boundsUnchecked === true ? { boundsUnchecked: true } : undefined),
 		scanned,
 		logs: pipe(
 			logsResult.data,

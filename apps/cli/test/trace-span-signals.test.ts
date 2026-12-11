@@ -77,6 +77,7 @@ const row = (span: SeedSpan) => {
 }
 
 const LONG_MESSAGE = Str.repeat(40)("visibility timeout ")
+const LONG_NAME = Str.repeat(50)("long.")
 const SAMPLED = { SampleRate: "4" }
 
 const SPANS: ReadonlyArray<SeedSpan> = [
@@ -142,6 +143,16 @@ const SPANS: ReadonlyArray<SeedSpan> = [
 		name: "render",
 		service: "api",
 		offsetMs: 8,
+		events: [{ name: LONG_NAME }],
+	},
+	// Neither events nor a weight: the signals read has no row for it.
+	{
+		traceId: ROOTED_TRACE,
+		spanId: "51b9b10000000004",
+		parentSpanId: "51b9b10000000001",
+		name: "flush",
+		service: "api",
+		offsetMs: 9,
 	},
 	// Another tenant's span in the same trace id: never counted.
 	{
@@ -233,11 +244,16 @@ describeWithChdb("trace span signals on chDB", () => {
 		expect(rows[0]?.exceptionType).toBe("")
 	})
 
-	test("a span with neither events nor a weight has no row, and a threshold weighs 1 in 2", () => {
-		expect(Arr.map(signals(ROOTED_TRACE), (r) => [r.spanId, r.sampleRate, r.eventCount])).toEqual([
+	test("no row for a quiet span, a threshold weighs 1 in 2, a long event name is cut in the engine", () => {
+		const rows = signals(ROOTED_TRACE)
+		expect(Arr.map(rows, (r) => [r.spanId, r.sampleRate, r.eventCount])).toEqual([
 			["51b9b10000000001", 1, 1],
 			["51b9b10000000002", 2, 0],
+			["51b9b10000000003", 1, 1],
 		])
+		expect(rows[2]?.eventNames).toBe(
+			JSON.stringify([Str.slice(0, CH.TRACE_SIGNALS_EVENT_NAME_CHARS)(LONG_NAME)]),
+		)
 	})
 
 	test("another tenant reads only its own span of the trace id", () => {
@@ -278,10 +294,11 @@ describeWithChdb("trace span signals on chDB", () => {
 		expect(result.spans).toHaveLength(1)
 		expect(Arr.some(flat(result.spans), (s) => s.orphan === true)).toBe(false)
 		expect(result.spans[0]?.events).toEqual({ count: 1, names: ["cache.miss"], exceptionCount: 0 })
-		expect(Arr.map(flat(result.spans), (s) => [s.spanName, s.sampleRate])).toEqual([
-			["GET /orders", undefined],
-			["select orders", 2],
-			["render", undefined],
+		expect(Arr.map(flat(result.spans), (s) => [s.spanName, s.sampleRate, s.events?.count])).toEqual([
+			["GET /orders", undefined, 1],
+			["select orders", 2, undefined],
+			["render", undefined, 1],
+			["flush", undefined, undefined],
 		])
 	})
 })

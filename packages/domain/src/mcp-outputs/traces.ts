@@ -137,8 +137,9 @@ export const InspectTraceOutput = Schema.Struct({
 	/** Set when the trace stores more spans than one read carries: `spanCount` is not its size. */
 	spanCap: Schema.optionalKey(
 		Schema.Struct({
-			/** Spans read: the trace's earliest, or those around `timestamp` when fewer than `maxSpans`. */
 			readSpanCount: Schema.Number,
+			/** Which spans were read: the earliest in the window read, or those around `timestamp`. */
+			kept: Schema.Literals(["earliest", "hinted_window"]),
 			/** The most spans one read carries. */
 			maxSpans: Schema.Number,
 			/** Spans the trace stores in the window read; absent when the count did not finish. */
@@ -167,6 +168,8 @@ export const InspectTraceOutput = Schema.Struct({
 	orphanSpanCount: Schema.optionalKey(Schema.Number),
 	/** True when no span read is a trace root: every root shown is an orphan and `rootDurationMs` is the first one's. */
 	rootMissing: Schema.optionalKey(Schema.Boolean),
+	/** True when a read around `timestamp` could not confirm the trace fits it: spans outside `scanned` may be stored. */
+	boundsUnchecked: Schema.optionalKey(Schema.Boolean),
 	spans: Schema.Array(TraceSpanOutput),
 	logs: Schema.Array(
 		Schema.Struct({
@@ -228,7 +231,6 @@ export const SpanInfraTarget = Schema.Struct({
 	kind: Schema.Literals(["pod", "container", "node", "host"]),
 	name: Schema.String,
 	namespace: Schema.optionalKey(Schema.String),
-	host: Schema.optionalKey(Schema.String),
 })
 
 export const InspectSpanOutput = Schema.Struct({

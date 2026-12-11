@@ -134,6 +134,13 @@ export interface InspectTraceOutput {
 	 * `sampleRate` then, and their absence means unknown. Absent on reads that have no such step.
 	 */
 	readonly signalsRead?: boolean
+	/** True when `truncated` and `spans` holds the spans around the hint, not the trace's earliest. */
+	readonly keptHintWindow?: boolean
+	/**
+	 * True when a hinted read could not confirm the trace fits the window read (the bounds check
+	 * or the widened read failed): spans outside `scanned`, the root included, may be stored.
+	 */
+	readonly boundsUnchecked?: boolean
 	/**
 	 * The window the final read covered; `widened` when the hinted read found nothing or the
 	 * trace ran past the hint's window.

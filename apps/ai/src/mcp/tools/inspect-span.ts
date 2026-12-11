@@ -9,8 +9,10 @@ import { doc, type DocBlock } from "../lib/tool-doc"
 import { DateTime, Effect, Option, Schema, Array as Arr, Record as Rec, String as Str } from "effect"
 import { hasAiSignal, renderAiSpan } from "../lib/render-ai-span"
 import {
+	MAX_NAME_CHARS,
 	boundSpanEvents,
 	boundSpanLinks,
+	clipText,
 	eventBlocks,
 	infraNextCalls,
 	linkBlocks,
@@ -51,7 +53,8 @@ export const spanDetailOutput = (result: SpanDetailResult) => {
 		Option.fromNullishOr(result.scope),
 		(value) => value.name !== "" || value.version !== "",
 	)
-	const sampleRate = Option.filter(Option.fromNullishOr(result.sampleRate), (rate) => rate > 1)
+	// Below this a weight reads as "1 in 1": the span counts as unsampled.
+	const sampleRate = Option.filter(Option.fromNullishOr(result.sampleRate), (rate) => rate >= 1.005)
 	const infra = result.found ? spanInfraTargets(result.resourceAttributes) : []
 	return {
 		traceId: result.traceId,
@@ -65,7 +68,9 @@ export const spanDetailOutput = (result: SpanDetailResult) => {
 		...(result.links === undefined ? undefined : boundSpanLinks(result.links)),
 		...Option.match(scope, {
 			onNone: () => undefined,
-			onSome: ({ name, version }) => ({ scope: { name, version } }),
+			onSome: ({ name, version }) => ({
+				scope: { name: clipText(name, MAX_NAME_CHARS), version: clipText(version, MAX_NAME_CHARS) },
+			}),
 		}),
 		...(Option.isSome(sampleRate) ? { sampleRate: sampleRate.value } : undefined),
 		...(infra.length === 0 ? undefined : { infra }),

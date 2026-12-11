@@ -277,12 +277,13 @@ describe("inspect_trace events, sampling and a missing root", () => {
 		expect(output.spanCount).toBe(READ_CAP)
 		expect(output.spanCap).toEqual({
 			readSpanCount: READ_CAP,
+			kept: "earliest",
 			maxSpans: READ_CAP,
 			storedSpanCount: CAPPED_STORED_SPANS,
 		})
 		expect(text).toContain(`${READ_CAP} of ${CAPPED_STORED_SPANS} spans read`)
 		expect(text).toContain(
-			`Note: This trace stores ${CAPPED_STORED_SPANS} spans, more than the ${READ_CAP} one read carries: its earliest ${READ_CAP} were read.`,
+			`Note: This trace stores ${CAPPED_STORED_SPANS} spans, more than the ${READ_CAP} one read carries: the earliest ${READ_CAP} spans from `,
 		)
 		expect(text).toContain(`Span names across the ${READ_CAP} spans read`)
 		// The overview's own cut is still stated, against the spans read.
@@ -293,9 +294,9 @@ describe("inspect_trace events, sampling and a missing root", () => {
 		const result = await runToolDirect(rt, "inspect_trace", { trace_id: UNCOUNTED_TRACE_ID })
 		const text = markdown(result)
 		const output = Schema.decodeUnknownSync(InspectTraceOutput)(result.structuredContent)
-		expect(output.spanCap).toEqual({ readSpanCount: READ_CAP, maxSpans: READ_CAP })
+		expect(output.spanCap).toEqual({ readSpanCount: READ_CAP, kept: "earliest", maxSpans: READ_CAP })
 		expect(text).toContain(`${READ_CAP} spans read, more stored`)
-		expect(text).toContain("the total could not be counted in time")
+		expect(text).toContain("the total could not be counted")
 	})
 
 	it("says nothing about events, sampling or orphans for a plain trace", async () => {

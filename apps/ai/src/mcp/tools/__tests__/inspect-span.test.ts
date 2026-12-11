@@ -243,6 +243,42 @@ describe("inspect_span", () => {
 			expect(text).toContain("(+3 more attributes)")
 		})
 
+		it("keeps an exception's type and message when the attribute cut drops others", () => {
+			const { output } = inspect(
+				found({
+					events: [
+						event("exception", 3, {
+							...Object.fromEntries(
+								Array.from({ length: 12 }, (_, index) => [`app.k${index}`, "v"]),
+							),
+							"exception.type": "TypeError",
+							"exception.message": "x is not a function",
+						}),
+					],
+				}),
+			)
+			const kept = Object.keys(output.events?.[0]?.attributes ?? {})
+			expect(kept.slice(0, 2)).toEqual(["exception.message", "exception.type"])
+			expect(output.events?.[0]?.omittedAttributes).toBe(4)
+		})
+
+		it("bounds event names and attribute keys, and signs an event stamped before the span", () => {
+			const { output, text } = inspect(
+				found({ events: [event("n".repeat(900), -5, { ["k".repeat(900)]: "v" })] }),
+			)
+			const kept = output.events?.[0]
+			expect(kept?.name).toHaveLength(200 + "… (+700 chars)".length)
+			expect(Object.keys(kept?.attributes ?? {})[0]).toHaveLength(200 + "… (+700 chars)".length)
+			expect(text).toContain('-5.0ms "nnn')
+			expect(text).not.toContain("+-")
+		})
+
+		it("reads a weight that rounds to 1 in 1 as unsampled", () => {
+			const { output, text } = inspect(found({ sampleRate: 1.0000001 }))
+			expect(output).not.toHaveProperty("sampleRate")
+			expect(text).not.toContain("Sampled")
+		})
+
 		it("shows links, the scope and the sampling weight", () => {
 			const { output, text } = inspect(
 				found({
@@ -300,10 +336,10 @@ describe("inspect_span", () => {
 				],
 			],
 			[
-				"a container on its host, then the host",
+				"a container without its host, then the host",
 				{ "container.name": "api", "host.name": "vm-7" },
 				[
-					{ kind: "container", name: "api", host: "vm-7" },
+					{ kind: "container", name: "api" },
 					{ kind: "host", name: "vm-7" },
 				],
 			],
@@ -323,14 +359,20 @@ describe("inspect_span", () => {
 				found({ resourceAttributes: { "container.name": "api", "host.name": "vm-7" } }),
 			)
 			expect(text).toContain(
-				'inspect_infra kind="container" name="api" host="vm-7" start_time="2026-10-27 07:33:56" end_time="2026-10-27 08:03:56"',
+				'inspect_infra kind="container" name="api" start_time="2026-10-27 07:33:56" end_time="2026-10-27 08:03:56"',
 			)
 			expect(text).toContain('inspect_infra kind="host" name="vm-7"')
 		})
 
-		it("suggests nothing when the resource names no entity, or names it with an empty value", () => {
+		it("suggests nothing when the resource names no entity, or a value that is no entity name", () => {
 			const { output, text } = inspect(
-				found({ resourceAttributes: { "service.name": "api", "host.name": "" } }),
+				found({
+					resourceAttributes: {
+						"service.name": "api",
+						"host.name": "",
+						"k8s.pod.name": "x".repeat(300),
+					},
+				}),
 			)
 			expect(output).not.toHaveProperty("infra")
 			expect(text).not.toContain("inspect_infra")

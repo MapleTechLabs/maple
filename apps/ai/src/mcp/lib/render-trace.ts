@@ -32,6 +32,10 @@ export interface TraceOverviewInput {
 	readonly scanned?: Output["scanned"]
 	/** True when the trace stores more spans than the read carried (`spanCount` is the cap). */
 	readonly capped?: boolean
+	/** True when a capped read kept the spans around the hint rather than the earliest. */
+	readonly keptHintWindow?: boolean
+	/** True when a hinted read could not confirm the trace fits the window read. */
+	readonly boundsUnchecked?: boolean
 	/** Spans the trace stores, when `capped` and the count finished. */
 	readonly storedSpanCount?: number
 	/** False when event counts and sample rates could not be read. */
@@ -166,6 +170,7 @@ export function buildTraceOverview(input: TraceOverviewInput): Output {
 			? {
 					spanCap: {
 						readSpanCount: input.spanCount,
+						kept: input.keptHintWindow === true ? "hinted_window" : "earliest",
 						maxSpans: CH.SPAN_HIERARCHY_MAX_SPANS,
 						...(input.storedSpanCount === undefined
 							? undefined
@@ -195,6 +200,7 @@ export function buildTraceOverview(input: TraceOverviewInput): Output {
 		...(orphans > 0 ? { orphanSpanCount: orphans } : undefined),
 		// Every root shown names a parent that was not read: the trace's real root is not among them.
 		...(orphans > 0 && orphans === input.spans.length ? { rootMissing: true } : undefined),
+		...(input.boundsUnchecked === true ? { boundsUnchecked: true } : undefined),
 	}
 }
 
@@ -203,17 +209,24 @@ const TREE_EVENT_NAMES = 4
 
 /** A span's `events:` line and, when it recorded one, its first exception. */
 const eventLines = (events: NonNullable<TraceSpanOutput["events"]>, indent: string): Array<string> => {
-	const names = Arr.take(Arr.dedupe(events.names), TREE_EVENT_NAMES)
+	const distinct = Arr.dedupe(events.names)
+	const names = Arr.take(distinct, TREE_EVENT_NAMES)
+	const more = distinct.length > names.length || events.count > events.names.length
 	const exception = events.exception
+	// The names can be missing (an undecodable column): the count still stands.
+	const list =
+		names.length === 0
+			? ""
+			: ` [${Arr.join(
+					Arr.map(names, (name) => untrustedText(name, 40)),
+					", ",
+				)}${more ? ", …" : ""}]`
 	return [
-		`${indent}events: ${events.count} [${Arr.join(
-			Arr.map(names, (name) => untrustedText(name, 40)),
-			", ",
-		)}${Arr.dedupe(events.names).length > names.length || events.count > events.names.length ? ", …" : ""}]`,
+		`${indent}events: ${events.count}${list}`,
 		...(exception === undefined
 			? []
 			: [
-					`${indent}exception${events.exceptionCount > 1 ? ` (first of ${events.exceptionCount})` : ""}: ${untrustedText(exception.type || "unknown type", 80)}: ${untrustedText(exception.message, 160)}`,
+					`${indent}exception${events.exceptionCount > 1 ? ` (first of ${events.exceptionCount})` : ""}: ${exception.type === "" ? "(no type)" : untrustedText(exception.type, 80)}: ${untrustedText(exception.message, 160)}`,
 				]),
 	]
 }
@@ -322,27 +335,35 @@ const spanCountText = (output: Output): string => {
 		: `${cap.readSpanCount} of ${cap.storedSpanCount} spans read`
 }
 
-const capNotice = (cap: NonNullable<Output["spanCap"]>): string => {
+const capNotice = (output: Output, cap: NonNullable<Output["spanCap"]>): string => {
 	const stored =
 		cap.storedSpanCount === undefined
-			? `This trace stores more spans than the ${cap.maxSpans} one read carries, and the total could not be counted in time`
+			? `This trace stores more spans than the ${cap.maxSpans} one read carries, and the total could not be counted`
 			: `This trace stores ${cap.storedSpanCount} spans, more than the ${cap.maxSpans} one read carries`
-	// Fewer than the cap: the read kept the spans around the hint rather than the trace's first.
+	const from = output.scanned === undefined ? "" : ` from ${output.scanned.startTime} on`
 	const read =
-		cap.readSpanCount < cap.maxSpans
-			? `the ${cap.readSpanCount} spans within an hour of \`timestamp\` were read, not its earliest`
-			: `its earliest ${cap.readSpanCount} were read`
+		cap.kept === "hinted_window"
+			? `only the ${cap.readSpanCount} spans within an hour of \`timestamp\` were read`
+			: `the earliest ${cap.readSpanCount} spans${from} were read`
 	return `${stored}: ${read}. The tree, the rollup and every count below cover only the spans read, not the whole trace.`
 }
+
+/** The read may not hold the whole trace, so a root it lacks may still be stored. */
+const rootNotRead = (output: Output): boolean =>
+	output.spanCap !== undefined || output.boundsUnchecked === true
 
 /** What a reader must know before the tree: what it does not cover, and how to weigh it. */
 const traceNotices = (output: Output): Array<string> => {
 	const cap = output.spanCap
 	const sampling = output.sampling
 	const orphans = output.orphanSpanCount ?? 0
-	const beyond = cap === undefined ? "" : " The parent may be among the spans that were not read."
+	const unchecked =
+		output.boundsUnchecked === true && output.scanned !== undefined
+			? ` Only ${output.scanned.startTime} to ${output.scanned.endTime} was read and the trace's own bounds could not be checked, so the parent may be stored outside that window: call again without \`timestamp\` to read the whole trace.`
+			: ""
+	const beyond = cap === undefined ? unchecked : " The parent may be among the spans that were not read."
 	return [
-		...(cap === undefined ? [] : [capNotice(cap)]),
+		...(cap === undefined ? [] : [capNotice(output, cap)]),
 		...(sampling === undefined
 			? []
 			: [
@@ -352,7 +373,7 @@ const traceNotices = (output: Output): Array<string> => {
 				]),
 		...(output.rootMissing === true
 			? [
-					`The root span is missing: no span read is a trace root. The ${plural(orphans, "top-level span")} shown ${orphans === 1 ? "is an orphan" : "are orphans"}, each marked with the parent span id that was not found, and the trace has no root duration.${beyond}`,
+					`${rootNotRead(output) ? "No span read is a trace root" : "The root span is missing: no span read is a trace root"}. The ${plural(orphans, "top-level span")} shown ${orphans === 1 ? "is an orphan" : "are orphans"}, each marked with the parent span id that was not found, and the trace has no root duration.${beyond}`,
 				]
 			: orphans > 0
 				? [
@@ -440,7 +461,7 @@ export function renderTraceOverview(output: Output): ToolDoc {
 	)
 	const notices = traceNotices(output)
 	return {
-		title: `Trace ${output.traceId} (${output.serviceCount} services, ${spanCountText(output)}, ${output.rootMissing === true ? "root span missing" : formatDurationFromMs(output.rootDurationMs)})`,
+		title: `Trace ${output.traceId} (${output.serviceCount} services, ${spanCountText(output)}, ${output.rootMissing !== true ? formatDurationFromMs(output.rootDurationMs) : rootNotRead(output) ? "root span not read" : "root span missing"})`,
 		...(notices.length > 0 ? { notices } : undefined),
 		scope: [
 			["Around", output.timestamp],

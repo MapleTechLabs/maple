@@ -23,6 +23,10 @@ export const MAX_EVENT_ATTRIBUTE_CHARS = 500
 export const MAX_SPAN_LINKS = 20
 export const MAX_LINK_ATTRIBUTES = 8
 export const MAX_LINK_ATTRIBUTE_CHARS = 200
+/** Event names, attribute keys, scope fields and link ids: short by nature, bounded anyway. */
+export const MAX_NAME_CHARS = 200
+/** The longest name Kubernetes gives an object; a longer value is not an entity name. */
+const MAX_ENTITY_NAME_CHARS = 253
 
 const EXCEPTION_EVENT = "exception"
 /** How far either side of the span the suggested infrastructure read looks. */
@@ -35,16 +39,24 @@ export const oneIn = (sampleRate: number): string => `1 in ${Number(sampleRate.t
 export const clipText = (value: string, max: number): string =>
 	value.length <= max ? value : `${Str.slice(0, max)(value)}… (+${value.length - max} chars)`
 
-/** At most `maxKeys` attributes in key order, each value clipped, with the count left out. */
+const isExceptionKey = Str.startsWith("exception.")
+
+// `exception.*` first, then key order: the cut must not drop an exception's type or message.
+const byAttributeKey = Order.combine(
+	Order.mapInput(Order.Boolean, ([key]: readonly [string, string]) => !isExceptionKey(key)),
+	Order.mapInput(Str.Order, ([key]: readonly [string, string]) => key),
+)
+
+/** At most `maxKeys` attributes, keys and values clipped, with the count left out. */
 const boundAttributes = (attributes: Attributes, maxKeys: number, maxChars: number) => {
-	const entries = Arr.sort(
-		Rec.toEntries(attributes),
-		Order.mapInput(Str.Order, ([key]: readonly [string, string]) => key),
-	)
+	const entries = Arr.sort(Rec.toEntries(attributes), byAttributeKey)
 	const omitted = entries.length - Math.min(entries.length, maxKeys)
 	return {
 		attributes: Rec.fromEntries(
-			Arr.map(Arr.take(entries, maxKeys), ([key, value]) => [key, clipText(value, maxChars)] as const),
+			Arr.map(
+				Arr.take(entries, maxKeys),
+				([key, value]) => [clipText(key, MAX_NAME_CHARS), clipText(value, maxChars)] as const,
+			),
 		),
 		...(omitted > 0 ? { omittedAttributes: omitted } : undefined),
 	}
@@ -75,7 +87,7 @@ export const boundSpanEvents = (
 	return {
 		eventCount: events.length,
 		events: Arr.map(kept, (event) => ({
-			name: event.name,
+			name: clipText(event.name, MAX_NAME_CHARS),
 			timestamp: event.timestamp,
 			offsetMs: event.offsetMs,
 			...boundAttributes(event.attributes, MAX_EVENT_ATTRIBUTES, MAX_EVENT_ATTRIBUTE_CHARS),
@@ -89,19 +101,21 @@ export const boundSpanLinks = (
 ): { readonly links: ReadonlyArray<LinkOutput>; readonly linkCount: number } => ({
 	linkCount: links.length,
 	links: Arr.map(Arr.take(links, MAX_SPAN_LINKS), (link) => ({
-		traceId: link.traceId,
-		spanId: link.spanId,
+		traceId: clipText(link.traceId, MAX_NAME_CHARS),
+		spanId: clipText(link.spanId, MAX_NAME_CHARS),
 		...boundAttributes(link.attributes, MAX_LINK_ATTRIBUTES, MAX_LINK_ATTRIBUTE_CHARS),
 	})),
 })
 
 const named = (resource: Attributes, key: string): Option.Option<string> =>
-	Option.filter(Rec.get(resource, key), Str.isNonEmpty)
+	Option.filter(Rec.get(resource, key), (name) => name !== "" && name.length <= MAX_ENTITY_NAME_CHARS)
 
 /**
  * The entities `inspect_infra` can open for this span, most specific first. A Kubernetes pod
  * hides its container (that kind is a Docker container on a host) and a `host.name` equal to
- * the pod's name (the pod's own hostname, which no host entity carries).
+ * the pod's name (the pod's own hostname, which no host entity carries). A container is named
+ * without its host: a span's `host.name` is often the container's own hostname, and
+ * `inspect_infra` would then match nothing.
  */
 export const spanInfraTargets = (resource: Attributes): ReadonlyArray<InfraTarget> => {
 	const pod = named(resource, "k8s.pod.name")
@@ -116,11 +130,7 @@ export const spanInfraTargets = (resource: Attributes): ReadonlyArray<InfraTarge
 				onSome: (namespace) => ({ namespace }),
 			}),
 		})),
-		Option.map(container, (name) => ({
-			kind: "container",
-			name,
-			...Option.match(host, { onNone: () => undefined, onSome: (value) => ({ host: value }) }),
-		})),
+		Option.map(container, (name) => ({ kind: "container", name })),
 		Option.map(named(resource, "k8s.node.name"), (name) => ({ kind: "node", name })),
 		Option.map(
 			Option.filter(host, (name) => !Option.contains(pod, name)),
@@ -148,7 +158,6 @@ export const infraNextCalls = (output: Output): ReadonlyArray<NextCall> => {
 				kind: target.kind,
 				name: target.name,
 				namespace: target.namespace,
-				host: target.host,
 				...window,
 			},
 			`CPU and memory of the ${target.kind} this span ran on, around the span`,
@@ -160,12 +169,16 @@ const attributeLines = (attributes: Attributes, omitted: number | undefined, ind
 	...Arr.map(
 		Rec.toEntries(attributes),
 		([key, value]) =>
-			`${indent}${untrustedText(key, 200)}: ${untrustedText(value, MAX_EVENT_ATTRIBUTE_CHARS + 40)}`,
+			`${indent}${untrustedText(key, MAX_NAME_CHARS + 40)}: ${untrustedText(value, MAX_EVENT_ATTRIBUTE_CHARS + 40)}`,
 	),
 	...(omitted === undefined
 		? []
 		: [`${indent}(+${omitted} more ${omitted === 1 ? "attribute" : "attributes"})`]),
 ]
+
+/** "+12.0ms" after the span start, "-5.0ms" for an event stamped before it (clock skew). */
+const offsetText = (offsetMs: number): string =>
+	`${offsetMs < 0 ? "-" : "+"}${formatDurationFromMs(Math.abs(offsetMs))}`
 
 const leftOut = (shown: number, total: number, noun: string): string =>
 	shown < total ? `${shown} of ${total} shown, ${total - shown} ${noun} left out` : String(total)
@@ -181,7 +194,7 @@ export const eventBlocks = (output: Output): Array<DocBlock> => {
 		doc.untrusted(
 			Arr.join(
 				Arr.flatMap(events, (event) => [
-					`+${formatDurationFromMs(event.offsetMs)} ${untrustedText(event.name, 200)}`,
+					`${offsetText(event.offsetMs)} ${untrustedText(event.name, MAX_NAME_CHARS + 40)}`,
 					...attributeLines(event.attributes, event.omittedAttributes, "    "),
 				]),
 				"\n",

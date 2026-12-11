@@ -2598,13 +2598,13 @@ SELECT
           AND traces.Timestamp <= '2026-01-03 14:15:00'
         FORMAT JSON
 
--- builder:errors:traceSpanSignalsQuery:default  [d380f2fb]
+-- builder:errors:traceSpanSignalsQuery:default  [0721685e]
 SELECT
           traces.SpanId AS spanId,
           toString(traces.Timestamp) AS spanStart,
           traces.SampleRate AS sampleRate,
           toUInt32(length(EventsName)) AS eventCount,
-          toJSONString(arraySlice(EventsName, 1, 8)) AS eventNames,
+          toJSONString(arrayMap(n -> substring(n, 1, 120), arraySlice(EventsName, 1, 8))) AS eventNames,
           toUInt32(countEqual(EventsName, 'exception')) AS exceptionCount,
           substring(arrayFirst((a, n) -> n = 'exception', EventsAttributes, EventsName)['exception.type'], 1, 300) AS exceptionType,
           substring(arrayFirst((a, n) -> n = 'exception', EventsAttributes, EventsName)['exception.message'], 1, 300) AS exceptionMessage
@@ -2623,13 +2623,13 @@ SELECT
         LIMIT 5001
         FORMAT JSON
 
--- builder:errors:traceSpanSignalsQuery:narrowByTime  [76103947]
+-- builder:errors:traceSpanSignalsQuery:narrowByTime  [261eacbe]
 SELECT
           traces.SpanId AS spanId,
           toString(traces.Timestamp) AS spanStart,
           traces.SampleRate AS sampleRate,
           toUInt32(length(EventsName)) AS eventCount,
-          toJSONString(arraySlice(EventsName, 1, 8)) AS eventNames,
+          toJSONString(arrayMap(n -> substring(n, 1, 120), arraySlice(EventsName, 1, 8))) AS eventNames,
           toUInt32(countEqual(EventsName, 'exception')) AS exceptionCount,
           substring(arrayFirst((a, n) -> n = 'exception', EventsAttributes, EventsName)['exception.type'], 1, 300) AS exceptionType,
           substring(arrayFirst((a, n) -> n = 'exception', EventsAttributes, EventsName)['exception.message'], 1, 300) AS exceptionMessage

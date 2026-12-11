@@ -631,6 +631,8 @@ export function spanEventsByTraceQuery(opts: { traceId: string; limit?: number }
 
 /** Event names kept per span by {@link traceSpanSignalsQuery}; `eventCount` still counts all. */
 export const TRACE_SIGNALS_EVENT_NAMES = 8
+/** Characters kept of each of those names. */
+export const TRACE_SIGNALS_EVENT_NAME_CHARS = 120
 /** Characters kept of an exception event's type and message. */
 export const TRACE_SIGNALS_EXCEPTION_CHARS = 300
 
@@ -668,7 +670,7 @@ export function traceSpanSignalsQuery(opts: Pick<SpanHierarchyOpts, "traceId" | 
 			sampleRate: $.SampleRate,
 			eventCount: CH.rawExpr<number>("toUInt32(length(EventsName))", T.uint32),
 			eventNames: CH.rawExpr<string>(
-				`toJSONString(arraySlice(EventsName, 1, ${TRACE_SIGNALS_EVENT_NAMES}))`,
+				`toJSONString(arrayMap(n -> substring(n, 1, ${TRACE_SIGNALS_EVENT_NAME_CHARS}), arraySlice(EventsName, 1, ${TRACE_SIGNALS_EVENT_NAMES})))`,
 				T.string,
 			),
 			exceptionCount: CH.rawExpr<number>("toUInt32(countEqual(EventsName, 'exception'))", T.uint32),
