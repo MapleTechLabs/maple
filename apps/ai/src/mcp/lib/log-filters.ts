@@ -70,6 +70,10 @@ export interface LogToolFilters {
 
 type Filters = typeof LogSearchFilters.Type
 
+/** `onSome(value)` for a value that is present; `undefined`, which spreads as nothing, for one that is not. */
+const whenPresent = <A, B>(value: A, onSome: (value: NonNullable<A>) => B): B | undefined =>
+	Option.getOrUndefined(Option.map(Option.fromNullishOr(value), onSome))
+
 interface ScopedFilter {
 	readonly scope: AttributeScope
 	readonly filter: EngineAttributeFilter
@@ -127,33 +131,34 @@ export const resolveLogFilters = Effect.fn("McpTool.resolveLogFilters")(function
 			Arr.filter(scoped, (entry) => entry.scope === scope),
 			(entry) => entry.filter,
 		)
-	const event: ReadonlyArray<EngineAttributeFilter> =
-		params.event_name === undefined
-			? []
-			: [{ key: "event.name", mode: "equals", value: params.event_name }]
+	const event = Option.toArray(
+		Option.map(Option.fromNullishOr(params.event_name), (value): EngineAttributeFilter => ({
+			key: "event.name",
+			mode: "equals",
+			value,
+		})),
+	)
 	const record = [...event, ...on("span")]
 	const resource = on("resource")
 	// The fields the engine and the echo spell the same way.
 	const shared = {
-		...(params.service === undefined ? undefined : { service: params.service }),
-		...(params.environment === undefined ? undefined : { environment: params.environment }),
-		...(params.severity === undefined ? undefined : { severity: params.severity }),
-		...(params.search === undefined ? undefined : { search: params.search }),
-		...(params.trace_id === undefined ? undefined : { traceId: params.trace_id }),
-		...(params.span_id === undefined ? undefined : { spanId: params.span_id }),
+		...whenPresent(params.service, (service) => ({ service })),
+		...whenPresent(params.environment, (environment) => ({ environment })),
+		...whenPresent(params.severity, (severity) => ({ severity })),
+		...whenPresent(params.search, (search) => ({ search })),
+		...whenPresent(params.trace_id, (traceId) => ({ traceId })),
+		...whenPresent(params.span_id, (spanId) => ({ spanId })),
 	}
 	const input: LogFilterInput = {
 		...shared,
-		...(params.min_severity === undefined
-			? undefined
-			: { minSeverity: SEVERITY_FLOOR[params.min_severity] }),
+		...whenPresent(params.min_severity, (level) => ({ minSeverity: SEVERITY_FLOOR[level] })),
 		...(record.length > 0 ? { attributeFilters: record } : undefined),
 		...(resource.length > 0 ? { resourceAttributeFilters: resource } : undefined),
 	}
 	const filters: Filters = {
 		...shared,
-		...(params.min_severity === undefined ? undefined : { minSeverity: params.min_severity }),
-		...(params.event_name === undefined ? undefined : { eventName: params.event_name }),
+		...whenPresent(params.min_severity, (minSeverity) => ({ minSeverity })),
+		...whenPresent(params.event_name, (eventName) => ({ eventName })),
 		...(scoped.length > 0
 			? { attributeFilters: Arr.map(scoped, (entry) => ({ ...entry.filter, scope: entry.scope })) }
 			: undefined),
@@ -206,16 +211,16 @@ export const logFilterScope = (
 	["Service", filters?.service],
 	["Environment", filters?.environment],
 	["Severity", filters?.severity],
-	["Min severity", filters?.minSeverity === undefined ? undefined : `${filters.minSeverity} and above`],
-	["Search", filters?.search === undefined ? undefined : `"${filters.search}"`],
+	["Min severity", whenPresent(filters?.minSeverity, (level) => `${level} and above`)],
+	["Search", whenPresent(filters?.search, (search) => `"${search}"`)],
 	["Trace", filters?.traceId],
 	["Span", filters?.spanId],
 	["Event", filters?.eventName],
 	[
 		"Attributes",
-		filters?.attributeFilters === undefined
-			? undefined
-			: Arr.join(Arr.map(filters.attributeFilters, conditionText), " AND "),
+		whenPresent(filters?.attributeFilters, (conditions) =>
+			Arr.join(Arr.map(conditions, conditionText), " AND "),
+		),
 	],
 ]
 
@@ -229,6 +234,5 @@ export const logFilterArgs = (filters: Filters | undefined) => ({
 	trace_id: filters?.traceId,
 	span_id: filters?.spanId,
 	event_name: filters?.eventName,
-	attribute_filters:
-		filters?.attributeFilters === undefined ? undefined : stringifyJson(filters.attributeFilters),
+	attribute_filters: whenPresent(filters?.attributeFilters, stringifyJson),
 })
