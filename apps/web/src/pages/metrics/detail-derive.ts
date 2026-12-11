@@ -5,7 +5,7 @@ import {
 } from "@maple/query-client/query-builder"
 import { type MetricsQueryDraftSchema, toQueryBuilderMetricType } from "@maple/query-model"
 import type { MetricRow } from "./shared"
-import { METRICS_PERCENTILES } from "@maple/domain/query-engine"
+import { METRICS_PERCENTILES, MetricsMetric } from "@maple/domain/query-engine"
 import { Array as Arr, Record as Rec, String as Str, Option, Schema } from "effect"
 
 export interface QueryState {
@@ -143,11 +143,13 @@ const UNIT_PRESERVING = new Set<string>([
 /** Whether a value under this aggregation still reads in the metric's declared unit. */
 export const keepsMetricUnit = (aggregation: string): boolean => UNIT_PRESERVING.has(aggregation)
 
-const BreakdownAggregation = Schema.Literals(["avg", "sum", "count", ...Rec.keys(METRICS_PERCENTILES)])
-const isBreakdownAggregation = Schema.is(BreakdownAggregation)
+const isBreakdownAggregation = Schema.is(MetricsMetric)
 
-/** The breakdown ranks by the chart's aggregation where one value per group makes sense, else by count. */
-export const breakdownAggregation = (aggregation: string): typeof BreakdownAggregation.Type =>
+/**
+ * The breakdown ranks by the chart's aggregation: the engine reads it as the chart's query over
+ * one bucket spanning the window, so a counter's bars are its rate, not its datapoint count.
+ */
+export const breakdownAggregation = (aggregation: string): MetricsMetric =>
 	isBreakdownAggregation(aggregation) ? aggregation : "count"
 
 /** The breakdown's group-by column for the chosen key. */

@@ -5,6 +5,12 @@ import type { MetricExemplarRow } from "@maple/domain/http"
 import { Array as Arr } from "effect"
 import { describe, expect, test } from "vitest"
 import { explorerTimeRangeOf, widgetOf } from "./add-to-dashboard"
+import {
+	breakdownAggregation,
+	buildBreakdownDraft,
+	buildMetricExplorerDraft,
+	type CatalogSummary,
+} from "./detail-derive"
 import { distributionCells, exemplarDots, lineValuesByMs, timeGrid, valueFormat } from "./exemplars"
 import { DISTRIBUTION, EXEMPLARS } from "./fixture-data"
 
@@ -118,5 +124,41 @@ describe("heatmap and exemplar helpers", () => {
 				line,
 			)[0]?.baseline,
 		).toBeUndefined()
+	})
+})
+
+const summaryOf = (metricType: "sum" | "gauge" | "histogram", isMonotonic: boolean): CatalogSummary => ({
+	metricName: "http.server.request.count",
+	metricType,
+	services: ["checkout-api"],
+	description: "",
+	unit: "{request}",
+	dataPointCount: 10,
+	firstSeen: MINUTE_A,
+	lastSeen: MINUTE_B,
+	isMonotonic,
+})
+
+describe("top values", () => {
+	test("a counter's top values rank by its rate, not by its datapoint count", () => {
+		const draft = buildMetricExplorerDraft(summaryOf("sum", true), {})
+		expect(draft.aggregation).toBe("rate")
+		expect(buildBreakdownDraft(draft, "service.name").aggregation).toBe("rate")
+	})
+
+	test.each([
+		["sum", true, "increase"],
+		["gauge", false, "latest"],
+		["gauge", false, "min"],
+		["gauge", false, "max"],
+		["histogram", false, "p95"],
+		["gauge", false, "count"],
+	] as const)("a %s (monotonic %j) charted as %s breaks down by it too", (type, monotonic, agg) => {
+		const draft = buildMetricExplorerDraft(summaryOf(type, monotonic), { agg })
+		expect(buildBreakdownDraft(draft, "attr.http.route").aggregation).toBe(agg)
+	})
+
+	test("an aggregation the engine cannot break down by falls back to count", () => {
+		expect(breakdownAggregation("bogus")).toBe("count")
 	})
 })
