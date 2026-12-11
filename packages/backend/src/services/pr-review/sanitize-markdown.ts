@@ -123,8 +123,10 @@ const resolveAllowedUrl = (raw: string, allowlist: Allowlist): string | undefine
 	if (Option.isNone(parsed)) return undefined
 	const url = parsed.value
 	if (url.protocol !== "https:" || url.username !== "" || url.password !== "") return undefined
-	// Reject dot-segments or encoded path separators/dots that could escape the repository prefix.
-	if (/(?:^|\/)\.\.(?:\/|$)|%2e%2e|%2f|%5c/i.test(decoded)) return undefined
+	// Reject dot-segments or encoded path separators/dots in the raw path (not the query) that could
+	// escape the repository prefix; checked before URL parsing normalizes them away.
+	const rawPath = Str.replace(/[?#].*$/s, "")(decoded)
+	if (/(?:^|\/)\.\.(?:\/|$)|%2e%2e|%2f|%5c/i.test(rawPath)) return undefined
 
 	const host = Str.toLowerCase(url.hostname)
 	const isMaple = (host === "maple.dev" || Str.endsWith(".maple.dev")(host)) && url.port === ""
@@ -138,6 +140,21 @@ const resolveAllowedUrl = (raw: string, allowlist: Allowlist): string | undefine
 	// Emit the canonical parsed URL whenever raw text carried entities or escapes, avoiding parser differentials.
 	return /[\\]|&(?:#|[a-zA-Z]+;)/i.test(trimmedRaw) ? url.href : trimmedRaw
 }
+
+/** Serializes a validated URL as a bare GFM destination: spaces, parens and angle brackets are encoded. */
+const serializeDest = (url: string): string =>
+	Str.replace(
+		/>/g,
+		"%3E",
+	)(
+		Str.replace(
+			/</g,
+			"%3C",
+		)(Str.replace(/\)/g, "%29")(Str.replace(/\(/g, "%28")(Str.replace(/ /g, "%20")(url)))),
+	)
+
+/** An angle-bracket destination may hold literal spaces, which GitHub encodes; encode them before checks. */
+const encodeAngleSpaces = Str.replace(/ /g, "%20")
 
 const normalizeLabel = (label: string): string => Str.toLowerCase(Str.replace(/\s+/g, " ")(Str.trim(label)))
 
@@ -239,10 +256,19 @@ const extractRefDestination = (rest: string): string | undefined => {
 	if (trimmed === "") return undefined
 	if (Str.startsWith("<")(trimmed)) {
 		const end = Str.indexOf(">", 1)(trimmed)
-		return Option.isNone(end) ? undefined : Str.slice(1, end.value)(trimmed)
+		return Option.isNone(end) ? undefined : encodeAngleSpaces(Str.slice(1, end.value)(trimmed))
 	}
 	const match = /^[^\s]+/.exec(trimmed)
 	return match?.[0]
+}
+
+/** Whether a next-line destination can complete a definition: only a title or nothing may follow it. */
+const continuesRefDefinition = (line: string): boolean => {
+	const trimmed = Str.trimStart(line)
+	const destEnd = Str.startsWith("<")(trimmed)
+		? Option.getOrElse(Str.indexOf(">")(trimmed), () => -2) + 1
+		: (/^[^\s]+/.exec(trimmed)?.[0].length ?? 0)
+	return destEnd > 0 && /^(?:\s*$|\s+["'(])/.test(Str.slice(destEnd)(trimmed))
 }
 
 /**
@@ -266,7 +292,7 @@ const filterRefDefinitions = (text: string, allowlist: Allowlist, definedLabels:
 					if (allowed !== undefined) {
 						definedLabels.add(normalizeLabel(label))
 						// Emit clean `[label]: url` without unvalidated titles or entities.
-						kept.push(`[${label}]: ${allowed}`)
+						kept.push(`[${label}]: ${serializeDest(allowed)}`)
 					}
 					i += 1
 					continue
@@ -276,11 +302,11 @@ const filterRefDefinitions = (text: string, allowlist: Allowlist, definedLabels:
 				if (nextLine !== undefined) {
 					const strippedNext = Str.replace(/^(?:[ \t]*>[ \t]?)*/, "")(nextLine)
 					const nextDest = extractRefDestination(strippedNext)
-					if (nextDest !== undefined) {
+					if (nextDest !== undefined && continuesRefDefinition(strippedNext)) {
 						const allowed = resolveAllowedUrl(nextDest, allowlist)
 						if (allowed !== undefined) {
 							definedLabels.add(normalizeLabel(label))
-							kept.push(`[${label}]: ${allowed}`)
+							kept.push(`[${label}]: ${serializeDest(allowed)}`)
 						}
 						i += 2
 						continue
@@ -331,16 +357,30 @@ const isBlankLineAt = (text: string, pos: number): boolean => {
 	return text[next] === "\n"
 }
 
-/** Parses a balanced `[...]` label starting at `openIndex`, respecting escapes and inline code spans. */
+/**
+ * Parses a balanced `[...]` label starting at `openIndex`, respecting escapes and inline code spans.
+ * `memo` records the outcome for every opener the scan passes, so unmatched openers stay linear.
+ */
 const parseBracketed = (
 	text: string,
 	openIndex: number,
+	memo: Map<number, number>,
 ): { readonly content: string; readonly closeIndex: number } | undefined => {
-	let depth = 1
+	const cached = memo.get(openIndex)
+	if (cached !== undefined) {
+		return cached === -1
+			? undefined
+			: { content: Str.slice(openIndex + 1, cached)(text), closeIndex: cached }
+	}
+	const open: Array<number> = [openIndex]
+	const fail = () => {
+		Arr.forEach(open, (index) => memo.set(index, -1))
+		return undefined
+	}
 	let pos = openIndex + 1
 	while (pos < text.length) {
 		const ch = text[pos]
-		if (isBlankLineAt(text, pos)) return undefined
+		if (isBlankLineAt(text, pos)) return fail()
 		if (ch === "\\" && pos + 1 < text.length) {
 			pos += 2
 			continue
@@ -353,13 +393,14 @@ const parseBracketed = (
 			continue
 		}
 		if (ch === "[") {
-			depth += 1
+			open.push(pos)
 			pos += 1
 			continue
 		}
 		if (ch === "]") {
-			depth -= 1
-			if (depth === 0) {
+			const opener = open.pop()
+			if (opener !== undefined) memo.set(opener, pos)
+			if (open.length === 0) {
 				return { content: Str.slice(openIndex + 1, pos)(text), closeIndex: pos }
 			}
 			pos += 1
@@ -367,7 +408,7 @@ const parseBracketed = (
 		}
 		pos += 1
 	}
-	return undefined
+	return fail()
 }
 
 const skipInlineWs = (text: string, start: number): number | undefined => {
@@ -413,7 +454,7 @@ const parseLinkDestination = (
 				continue
 			}
 			if (ch === ">") {
-				rawDest = Str.slice(destStart, pos)(text)
+				rawDest = encodeAngleSpaces(Str.slice(destStart, pos)(text))
 				pos += 1
 				closed = true
 				break
@@ -593,6 +634,10 @@ const scanHtmlTagEnd = (
 
 /** Trims trailing GFM punctuation and unbalanced closing parens/brackets from a bare URL match. */
 const trimBareUrl = (raw: string): string => {
+	// Delimiter balances are counted once and updated as the suffix shrinks, keeping this linear.
+	const count = (c: string) => Str.split(c)(raw).length - 1
+	let parens = count(")") - count("(")
+	let brackets = count("]") - count("[")
 	let end = raw.length
 	while (end > 0) {
 		const ch = raw[end - 1]
@@ -601,19 +646,11 @@ const trimBareUrl = (raw: string): string => {
 			end -= 1
 			continue
 		}
-		if (ch === ")" || ch === "]") {
-			const open = ch === ")" ? "(" : "["
-			const slice = Str.slice(0, end)(raw)
-			let opens = 0
-			let closes = 0
-			for (let k = 0; k < slice.length; k++) {
-				if (slice[k] === open) opens += 1
-				else if (slice[k] === ch) closes += 1
-			}
-			if (closes > opens) {
-				end -= 1
-				continue
-			}
+		if ((ch === ")" && parens > 0) || (ch === "]" && brackets > 0)) {
+			if (ch === ")") parens -= 1
+			else brackets -= 1
+			end -= 1
+			continue
 		}
 		break
 	}
@@ -627,6 +664,7 @@ const sanitizeInlinePass = (
 ): string => {
 	let out = ""
 	let i = 0
+	const brackets = new Map<number, number>()
 	while (i < text.length) {
 		const ch = text[i]
 
@@ -659,7 +697,7 @@ const sanitizeInlinePass = (
 
 		// 3. Markdown images: inline `![alt](dest)`, reference `![alt][ref]` / `![alt][]`, shortcut `![alt]`.
 		if (ch === "!" && text[i + 1] === "[") {
-			const label = parseBracketed(text, i + 1)
+			const label = parseBracketed(text, i + 1, brackets)
 			if (label !== undefined) {
 				const afterLabel = label.closeIndex + 1
 				if (text[afterLabel] === "(") {
@@ -669,7 +707,7 @@ const sanitizeInlinePass = (
 						continue
 					}
 				} else if (text[afterLabel] === "[") {
-					const ref = parseBracketed(text, afterLabel)
+					const ref = parseBracketed(text, afterLabel, brackets)
 					if (ref !== undefined) {
 						i = ref.closeIndex + 1
 						continue
@@ -687,7 +725,7 @@ const sanitizeInlinePass = (
 
 		// 4. Markdown links: `[label](dest)`.
 		if (ch === "[") {
-			const label = parseBracketed(text, i)
+			const label = parseBracketed(text, i, brackets)
 			if (label !== undefined && text[label.closeIndex + 1] === "(") {
 				const dest = parseLinkDestination(text, label.closeIndex + 1)
 				if (dest !== undefined) {
@@ -696,7 +734,7 @@ const sanitizeInlinePass = (
 					if (allowed !== undefined) {
 						// Drop links whose sole visible content was a stripped image (`[![img](evil)](safe)`).
 						if (Str.trim(cleanLabel) !== "" || Str.trim(label.content) === "") {
-							out += `[${cleanLabel}](${allowed})`
+							out += `[${cleanLabel}](${serializeDest(allowed)})`
 						}
 					} else {
 						out += cleanLabel
@@ -843,5 +881,5 @@ export const sanitizePrMarkdown = (markdown: string, options: SanitizePrMarkdown
  */
 export const sanitizePrInline = (value: string, options: SanitizePrMarkdownOptions = {}): string =>
 	Str.trim(
-		Str.replace(/\s*\n\s*/g, " ")(sanitizePrMarkdown(Str.replace(/\s*\r?\n\s*/g, " ")(value), options)),
+		Str.replace(/\s*\n\s*/g, " ")(sanitizePrMarkdown(Str.replace(/\s*[\r\n]\s*/g, " ")(value), options)),
 	)

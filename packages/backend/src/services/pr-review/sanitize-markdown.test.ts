@@ -13,6 +13,7 @@ import {
 	renderMergeReminder,
 	renderSummaryComment,
 } from "./PrReviewService"
+import type { TrackedFinding } from "./findings"
 import { sanitizePrInline, sanitizePrMarkdown } from "./sanitize-markdown"
 
 const REPO_URL = "https://github.com/acme/web"
@@ -501,19 +502,29 @@ describe("sanitizePrMarkdown", () => {
 				carried: {
 					open: [
 						{
+							id: "f0",
 							handle: "F0",
 							path: "src/old.ts",
 							line: 3,
 							severity: "warn",
 							category: "correctness",
 							title: "Old ![x](https://evil.example/?d=open)",
-						},
+							status: "open",
+							commentId: null,
+						} satisfies TrackedFinding,
 					],
 					resolved: [
 						{
+							id: "f9",
 							handle: "F9",
+							path: "src/fixed.ts",
+							line: 7,
+							severity: "warn",
+							category: "correctness",
 							title: "Fixed <img src='https://evil.example/?d=res'>",
-						},
+							status: "resolved",
+							commentId: null,
+						} satisfies TrackedFinding,
 					],
 				},
 			})
@@ -554,5 +565,52 @@ describe("sanitizePrMarkdown", () => {
 			)
 			expect(reminder).not.toContain("evil.example")
 		})
+	})
+})
+
+describe("sanitizer review follow-ups", () => {
+	it("folds a lone carriage return before a one-line field keeps a fence", () => {
+		const out = sanitizePrInline("~~~\r![](https://evil.example/?d=cr)\r~~~")
+		expect(out).not.toContain("evil.example")
+		expect(out).not.toContain("![](")
+	})
+
+	it("checks encoded separators in the path only, not the query", () => {
+		expect(
+			sanitizePrMarkdown("[s](https://github.com/acme/web/search?q=src%2Fapp.ts)", {
+				repositoryUrl: REPO_URL,
+			}),
+		).toBe("[s](https://github.com/acme/web/search?q=src%2Fapp.ts)")
+		expect(
+			sanitizePrMarkdown("[s](https://github.com/acme/web/..%2Fother)", { repositoryUrl: REPO_URL }),
+		).toBe("s")
+	})
+
+	it("serializes allowed destinations so spaces and unbalanced parens still link", () => {
+		expect(
+			sanitizePrMarkdown("[d](<https://github.com/acme/web/blob/main/draft(.md>)", {
+				repositoryUrl: REPO_URL,
+			}),
+		).toBe("[d](https://github.com/acme/web/blob/main/draft%28.md)")
+		expect(
+			sanitizePrMarkdown("[d](<https://github.com/acme/web/blob/main/my file.md>)", {
+				repositoryUrl: REPO_URL,
+			}),
+		).toBe("[d](https://github.com/acme/web/blob/main/my%20file.md)")
+		expect(sanitizePrMarkdown("[d](<https://evil.example/a b>)", { repositoryUrl: REPO_URL })).toBe("d")
+	})
+
+	it("keeps a heading that follows a bare reference label", () => {
+		const out = sanitizePrMarkdown("[runbook]:\n## Recovery\nText")
+		expect(out).toBe("## Recovery\nText")
+		expect(sanitizePrMarkdown("[x]:\nhttps://evil.example/a.png\n![x]")).not.toContain("evil.example")
+	})
+
+	it("stays linear on unmatched brackets and excess closing parens", () => {
+		const start = performance.now()
+		sanitizePrMarkdown(Str.repeat(60_000)("["))
+		sanitizePrMarkdown(`https://evil.example/${Str.repeat(60_000)(")")}`)
+		expect(performance.now() - start).toBeLessThan(500)
+		expect(sanitizePrMarkdown("[[a](https://evil.example)")).toBe("[a")
 	})
 })
