@@ -327,7 +327,6 @@
 	"apps/security-audit/src/security-audit/source.ts": 2,
 	"apps/security-audit/src/security-audit/workflow.run.ts": 3,
 	"apps/status/src/worker.ts": 2,
-	"apps/web/e2e/tests/auth.setup.e2e.ts": 1,
 	"apps/web/src/data/analytics.ts": 1,
 	"apps/web/src/data/electric/collection.ts": 3,
 	"apps/web/src/data/integration-statuses.ts": 1,
