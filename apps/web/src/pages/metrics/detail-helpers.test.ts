@@ -2,14 +2,18 @@
 // rows and columns, and the exemplar dots (the Foldkit `add-to-dashboard.scene` and
 // `exemplars.scene` tests' helper cases).
 import type { MetricExemplarRow } from "@maple/domain/http"
+import { buildBreakdownQuerySpec, buildTimeseriesQuerySpec } from "@maple/query-client/query-builder"
 import { Array as Arr } from "effect"
 import { describe, expect, test } from "vitest"
 import { explorerTimeRangeOf, widgetOf } from "./add-to-dashboard"
 import {
 	breakdownAggregation,
+	breakdownGroupBy,
 	buildBreakdownDraft,
 	buildMetricExplorerDraft,
 	type CatalogSummary,
+	chartQuery,
+	groupByFields,
 } from "./detail-derive"
 import { distributionCells, exemplarDots, lineValuesByMs, timeGrid, valueFormat } from "./exemplars"
 import { DISTRIBUTION, EXEMPLARS } from "./fixture-data"
@@ -167,5 +171,40 @@ describe("top values", () => {
 
 	test("an aggregation the engine cannot break down by falls back to count", () => {
 		expect(breakdownAggregation("bogus")).toBe("count")
+	})
+})
+
+describe("resource group-by", () => {
+	const gauge = summaryOf("gauge", false)
+
+	test("the chart groups by the metric's resource keys after its datapoint keys, the service once", () => {
+		expect(groupByFields(["http.route"], ["service.name", "host.name", "k8s.pod.name"])).toEqual([
+			"service.name",
+			"attr.http.route",
+			"resource.host.name",
+			"resource.k8s.pod.name",
+		])
+	})
+
+	test("a resource field lowers to the engine's resource attribute group-by", () => {
+		const draft = buildMetricExplorerDraft(gauge, { groupBy: "resource.host.name" })
+		const spec = buildTimeseriesQuerySpec(chartQuery(draft)).query
+		expect(spec).toMatchObject({
+			source: "metrics",
+			groupBy: ["resource_attribute"],
+			filters: { groupByResourceAttributeKey: "host.name" },
+		})
+	})
+
+	test("top values break down by a resource field as it is, and by a bare key as a datapoint attribute", () => {
+		expect(breakdownGroupBy("resource.host.name")).toBe("resource.host.name")
+		expect(breakdownGroupBy("http.route")).toBe("attr.http.route")
+		expect(breakdownGroupBy("service.name")).toBe("service.name")
+		const draft = buildBreakdownDraft(buildMetricExplorerDraft(gauge, {}), "resource.host.name")
+		expect(buildBreakdownQuerySpec(draft).query).toMatchObject({
+			kind: "breakdown",
+			groupBy: "resource_attribute",
+			filters: { groupByResourceAttributeKey: "host.name" },
+		})
 	})
 })

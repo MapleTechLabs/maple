@@ -152,8 +152,28 @@ const isBreakdownAggregation = Schema.is(MetricsMetric)
 export const breakdownAggregation = (aggregation: string): MetricsMetric =>
 	isBreakdownAggregation(aggregation) ? aggregation : "count"
 
-/** The breakdown's group-by column for the chosen key. */
-export const breakdownGroupBy = (key: string): string => (key === SERVICE_KEY ? SERVICE_KEY : `attr.${key}`)
+export const RESOURCE_PREFIX = "resource."
+
+/** Resource keys as group-by fields; `service.name` is the service field already. */
+export const resourceFields = (keys: ReadonlyArray<string>): ReadonlyArray<string> =>
+	Arr.map(
+		Arr.filter(keys, (key) => key !== SERVICE_KEY),
+		(key) => `${RESOURCE_PREFIX}${key}`,
+	)
+
+/** The fields the chart groups by: the service, the metric's datapoint attributes, then its resources'. */
+export const groupByFields = (
+	attributeKeys: ReadonlyArray<string>,
+	resourceKeys: ReadonlyArray<string>,
+): ReadonlyArray<string> => [
+	SERVICE_KEY,
+	...Arr.map(attributeKeys, (key) => `attr.${key}`),
+	...resourceFields(resourceKeys),
+]
+
+/** The breakdown's group-by column: the service, a `resource.<key>` field, else a datapoint attribute. */
+export const breakdownGroupBy = (key: string): string =>
+	key === SERVICE_KEY || Str.startsWith(RESOURCE_PREFIX)(key) ? key : `attr.${key}`
 
 export const buildBreakdownDraft = (draft: MetricsQueryDraft, groupBy: string): MetricsQueryDraft => ({
 	...draft,

@@ -33,8 +33,8 @@ type Steps = Story.Steps<typeof MetricDetailPageNoDeps>
 const story = <E>(steps: Effect.Effect<void, E, Scope.Scope>) => Effect.runPromise(Effect.scoped(steps))
 
 /** The content reads a line chart waits on. */
-const LINE = ["attributeKeys", "timeseries", "breakdown", "exemplars"] as const
-type Read = "attributeKeys" | "timeseries" | "breakdown" | "exemplars" | "distribution" | "cellExemplars"
+const LINE = ["attributeKeys", "resourceKeys", "scopes", "timeseries", "breakdown", "exemplars"] as const
+type Read = (typeof LINE)[number] | "distribution" | "cellExemplars"
 
 /** The page on `search`, its window resolved; the catalog answered with `rows` unless `null`. */
 const page = (
@@ -104,6 +104,10 @@ describe("metric page reads", () => {
 						metricName: DETAIL_NAME,
 						metricType: "histogram",
 					})
+					// The resource keys and the scopes are the metric's over the window, like its keys.
+					const keys = argsOf(s, "attributeKeys", AttributeKeysArgs)
+					assert.deepStrictEqual(argsOf(s, "resourceKeys", AttributeKeysArgs), keys)
+					assert.deepStrictEqual(argsOf(s, "scopes", AttributeKeysArgs), keys)
 					assert.isDefined(argsOf(s, "timeseries", DraftArgs))
 					assert.isDefined(argsOf(s, "breakdown", DraftArgs))
 					assert.isDefined(argsOf(s, "exemplars", ExemplarArgs))

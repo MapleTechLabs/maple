@@ -1,15 +1,16 @@
 // Effect UI is a public preview: every API is experimental by design here.
 // @effect-diagnostics experimentalApiUsage:off
 /**
- * A metric's page reads beside its catalog rows: the scoped attribute keys, the chart's series, the
- * breakdown bars, the exemplars (all, or one heatmap cell's), a histogram's bucket counts, and the
- * org's dashboards for the add-to-dashboard dialog (live).
+ * A metric's page reads beside its catalog rows: the scoped attribute and resource keys, the
+ * instrumentation scopes, the chart's series, the breakdown bars, the exemplars (all, or one
+ * heatmap cell's), a histogram's bucket counts, and the org's dashboards for the add-to-dashboard
+ * dialog (live).
  */
 import { Query } from "effect/ui"
 import { MetricDistributionRow, MetricExemplarRow } from "@maple/domain/http"
 import { MetricsQueryDraftSchema, QUERY_BUILDER_METRIC_TYPES } from "@maple/query-model"
 import { LoadFailure } from "@maple/views/data/load-failure"
-import { getMetricAttributeKeys } from "@maple/web-data/warehouse/metrics"
+import { getMetricAttributeKeys, getMetricScopes } from "@maple/web-data/warehouse/metrics"
 import { getMetricDistribution, getMetricExemplars } from "@maple/web-data/warehouse/metric-detail"
 import { getQueryBuilderBreakdown } from "@maple/web-data/warehouse/query-builder-breakdown"
 import { getQueryBuilderTimeseries } from "@maple/web-data/warehouse/query-builder-timeseries"
@@ -21,6 +22,13 @@ import { warehouseRead } from "./warehouse"
 
 export const AttributeKeyRow = Schema.Struct({ attributeKey: Schema.String, usageCount: Schema.Number })
 export type AttributeKeyRow = typeof AttributeKeyRow.Type
+
+export const MetricScopeRow = Schema.Struct({
+	name: Schema.String,
+	version: Schema.String,
+	count: Schema.Number,
+})
+export type MetricScopeRow = typeof MetricScopeRow.Type
 
 export const TimeseriesRows = Schema.Array(
 	Schema.Record(Schema.String, Schema.Union([Schema.String, Schema.Number, Schema.Boolean])),
@@ -82,6 +90,38 @@ export class GetMetricAttributeKeys extends Query.Service<GetMetricAttributeKeys
 			Effect.map(getMetricAttributeKeys({ data: dataOf(args) }), (response) => response.data),
 		),
 	)
+}
+
+/** The keys of the resources that emit the metric (`host.name`, `k8s.pod.name`): more group-by keys. */
+export class GetMetricResourceKeys extends Query.Service<GetMetricResourceKeys>()(
+	"maple/GetMetricResourceKeys",
+	{
+		args: AttributeKeysArgs,
+		success: Schema.Array(AttributeKeyRow),
+		error: LoadFailure,
+		staleTime: "30 seconds",
+		tags: [MetricsTag],
+	},
+) {
+	static readonly layer = this.toLayer((args) =>
+		warehouseRead(
+			Effect.map(
+				getMetricAttributeKeys({ data: { ...dataOf(args), scope: "resource" } }),
+				(response) => response.data,
+			),
+		),
+	)
+}
+
+/** The instrumentation scopes that emit the metric: each library's name and version. */
+export class GetMetricScopes extends Query.Service<GetMetricScopes>()("maple/GetMetricScopes", {
+	args: AttributeKeysArgs,
+	success: Schema.Array(MetricScopeRow),
+	error: LoadFailure,
+	staleTime: "30 seconds",
+	tags: [MetricsTag],
+}) {
+	static readonly layer = this.toLayer((args) => warehouseRead(getMetricScopes({ data: dataOf(args) })))
 }
 
 /** The chart's series for the draft. */

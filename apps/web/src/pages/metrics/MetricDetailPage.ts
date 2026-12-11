@@ -35,11 +35,14 @@ import { TimeRangePicker, TimeRangePickerEvents } from "../../kit/TimeRangePicke
 import { ReadWhereKeyValues } from "../../queries/where-values"
 import { LoadChartRuntime, ReadThemeColors } from "../../queries/chart-env"
 import {
+	type AttributeKeysArgs,
 	type DraftArgs,
 	GetMetricAttributeKeys,
 	GetMetricBreakdown,
 	GetMetricDistribution,
 	GetMetricExemplars,
+	GetMetricResourceKeys,
+	GetMetricScopes,
 	GetMetricTimeseries,
 	ReadDashboardChoices,
 } from "../../queries/metric-detail"
@@ -190,6 +193,24 @@ export const pickedCellSeed = (
 			}
 }
 
+/** The metric over the window, for the reads the filters do not narrow: its keys and its scopes. */
+const catalogArgs = (
+	props: MetricDetailProps,
+	windowRead: AsyncResult.AsyncResult<{ readonly window: ResolvedWindow }, unknown>,
+	catalog: AsyncResult.AsyncResult<ReadonlyArray<MetricRow>, unknown>,
+): AttributeKeysArgs | undefined => {
+	const window = windowOf(windowRead)
+	const summary = summaryFrom(catalog, props)
+	return window === null || summary === null
+		? undefined
+		: {
+				orgId: props.context.orgId,
+				...window,
+				metricName: summary.metricName,
+				metricType: summary.metricType,
+			}
+}
+
 /** The page's reads; each one's args come from the URL, the window and the catalog summary. */
 const MetricDetailDef = Html.component({
 	name: "MetricDetailPage",
@@ -224,18 +245,15 @@ const MetricDetailDef = Html.component({
 		},
 		attributeKeys: {
 			query: GetMetricAttributeKeys,
-			args: ({ props, queries }) => {
-				const window = windowOf(queries.window)
-				const summary = summaryFrom(queries.catalog, props)
-				return window === null || summary === null
-					? undefined
-					: {
-							orgId: props.context.orgId,
-							...window,
-							metricName: summary.metricName,
-							metricType: summary.metricType,
-						}
-			},
+			args: ({ props, queries }) => catalogArgs(props, queries.window, queries.catalog),
+		},
+		resourceKeys: {
+			query: GetMetricResourceKeys,
+			args: ({ props, queries }) => catalogArgs(props, queries.window, queries.catalog),
+		},
+		scopes: {
+			query: GetMetricScopes,
+			args: ({ props, queries }) => catalogArgs(props, queries.window, queries.catalog),
 		},
 		timeseries: {
 			query: GetMetricTimeseries,
@@ -349,6 +367,8 @@ const stateOf = (props: MetricDetailProps, model: MetricDetailModel, queries: Qu
 	selectedCell: liveSelectedCell(props, model, queries),
 	copyLinkStatus: model.copyLink.status,
 	attributeKeys: queries.attributeKeys,
+	resourceKeys: queries.resourceKeys,
+	scopes: queries.scopes,
 	timeseries: queries.timeseries,
 	breakdown: queries.breakdown,
 	exemplars: queries.exemplars,
@@ -784,6 +804,8 @@ export const metricDetailLayers = [
 	ResolveMetricsWindow.layer,
 	ListMetrics.layer,
 	GetMetricAttributeKeys.layer,
+	GetMetricResourceKeys.layer,
+	GetMetricScopes.layer,
 	GetMetricTimeseries.layer,
 	GetMetricBreakdown.layer,
 	GetMetricExemplars.layer,

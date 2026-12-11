@@ -60,6 +60,7 @@ import type {
 	AttributeKeyRow,
 	BreakdownRow,
 	MetricDistribution,
+	MetricScopeRow,
 	TimeseriesRows,
 } from "../../queries/metric-detail"
 import {
@@ -67,8 +68,10 @@ import {
 	breakdownGroupBy,
 	type CatalogSummary,
 	GROUP_BY_SERIES_LIMIT,
+	groupByFields,
 	keepsMetricUnit,
 	queryLabel,
+	resourceFields,
 	SERVICE_KEY,
 } from "./detail-derive"
 import { MetricDetailMessage } from "./detail-messages"
@@ -111,6 +114,9 @@ export type DetailState = Readonly<{
 	selectedCell: string | null
 	copyLinkStatus: CopyStatus
 	attributeKeys: Read<ReadonlyArray<AttributeKeyRow>>
+	/** The keys of the resources emitting the metric; a failed read only leaves them out. */
+	resourceKeys: Read<ReadonlyArray<AttributeKeyRow>>
+	scopes: Read<ReadonlyArray<MetricScopeRow>>
 	timeseries: Read<TimeseriesRows>
 	breakdown: Read<ReadonlyArray<BreakdownRow>>
 	exemplars: Read<ReadonlyArray<MetricExemplarRow>>
@@ -161,11 +167,13 @@ export const GraduationActions = (h: H, state: DetailState) =>
 		),
 	)
 
-const scopedKeys = (state: DetailState): ReadonlyArray<string> =>
-	Option.match(dataOf(state.attributeKeys), {
+const keysOf = (read: Read<ReadonlyArray<AttributeKeyRow>>): ReadonlyArray<string> =>
+	Option.match(dataOf(read), {
 		onNone: () => [],
 		onSome: (rows) => Arr.map(rows, (row) => row.attributeKey),
 	})
+
+const scopedKeys = (state: DetailState): ReadonlyArray<string> => keysOf(state.attributeKeys)
 
 const TEXTAREA_CLASS = "min-h-8 resize-y text-base sm:text-xs"
 
@@ -202,8 +210,7 @@ export const QueryControls = (h: H, state: DetailState, summary: CatalogSummary,
 	}))
 	const groupByItems = [
 		GROUP_BY_NONE_LABEL,
-		SERVICE_KEY,
-		...Arr.map(scopedKeys(state), (key) => `attr.${key}`),
+		...groupByFields(scopedKeys(state), keysOf(state.resourceKeys)),
 	]
 	return Panel(h, { className: "flex-row flex-wrap items-start gap-x-4 gap-y-2 p-3" }).children(
 		Select(h, {
@@ -655,7 +662,7 @@ export const MetricBreakdown = (h: H, state: DetailState, draft: MetricsQueryDra
 	const format = valueFormat(
 		keepsMetricUnit(aggregation) ? chartUnitFromOtel(declaredUnit, draft.metricName) : undefined,
 	)
-	const items = [SERVICE_KEY, ...scopedKeys(state)]
+	const items = [SERVICE_KEY, ...scopedKeys(state), ...resourceFields(keysOf(state.resourceKeys))]
 	return Panel(h).children(
 		PanelHeader(h, {
 			title: `Top values · ${aggregation} per value`,
@@ -681,42 +688,72 @@ export const MetricBreakdown = (h: H, state: DetailState, draft: MetricsQueryDra
 	)
 }
 
-const AttributesList = (h: H, state: DetailState) =>
-	matchRead(state.attributeKeys, {
+/** One line of a metadata list: a name, and what is known about it. */
+const MetadataRow = (h: H, name: string, detail: string) =>
+	HStack(h, { gap: "2", align: "center", justify: "between", as: "li", className: "text-xs" })
+		.key(`${name}\u0000${detail}`)
+		.children(
+			Typography(h, { mono: true, truncate: true }).attr("title", name).children(name),
+			detail !== "" &&
+				Typography(h, { tone: "muted", mono: true, className: "shrink-0" }).children(detail),
+		)
+
+const KeysList = (
+	h: H,
+	read: Read<ReadonlyArray<AttributeKeyRow>>,
+	text: Readonly<{ failure: string; empty: string }>,
+) =>
+	matchRead(read, {
 		onEmpty: () => Skeleton(h, { className: "h-12 w-full" }),
+		onFailure: (failure) =>
+			ErrorState(h, { failure, title: text.failure, variant: "inline", className: "py-1" }),
+		onData: (rows) =>
+			rows.length === 0
+				? Typography(h, { size: "xs", tone: "muted", as: "p" }).children(text.empty)
+				: h.ul
+						.class("space-y-1")
+						.children(
+							Arr.map(rows, (row) =>
+								MetadataRow(h, row.attributeKey, formatNumber(row.usageCount)),
+							),
+						),
+	})
+
+/** Scopes the panel lists; a metric rarely has more than one or two. */
+const SCOPE_ROWS = 5
+
+/** The libraries that record the metric, each with its version; a datapoint sent without one is left out. */
+const ScopesList = (h: H, state: DetailState) =>
+	matchRead(state.scopes, {
+		onEmpty: () => Skeleton(h, { className: "h-5 w-full" }),
 		onFailure: (failure) =>
 			ErrorState(h, {
 				failure,
-				title: "Couldn't load attribute keys",
+				title: "Couldn't load the instrumentation scope",
 				variant: "inline",
 				className: "py-1",
 			}),
-		onData: (rows) =>
-			rows.length === 0
-				? Typography(h, { size: "xs", tone: "muted", as: "p" }).children(
-						"This metric has no datapoint attributes.",
-					)
-				: h.ul.class("space-y-1").children(
-						Arr.map(rows, (row) =>
-							HStack(h, {
-								gap: "2",
-								align: "center",
-								justify: "between",
-								as: "li",
-								className: "text-xs",
-							})
-								.key(row.attributeKey)
-								.children(
-									Typography(h, { mono: true, truncate: true }).children(row.attributeKey),
-									Typography(h, {
-										tone: "muted",
-										mono: true,
-										className: "shrink-0",
-									}).children(formatNumber(row.usageCount)),
-								),
-						),
+		onData: (rows) => {
+			const named = Arr.filter(rows, (row) => row.name !== "")
+			if (named.length === 0)
+				return Typography(h, { size: "xs", tone: "muted", as: "p" }).children(
+					"No instrumentation scope was recorded with this metric.",
+				)
+			const shown = Arr.take(named, SCOPE_ROWS)
+			return VStack(h, { gap: "1" }).children(
+				h.ul
+					.class("space-y-1")
+					.children(Arr.map(shown, (row) => MetadataRow(h, row.name, row.version))),
+				named.length > shown.length &&
+					Typography(h, { size: "xs", tone: "muted", as: "p" }).children(
+						`and ${countLabel(named.length - shown.length, "more scope")}`,
 					),
+			)
+		},
 	})
+
+const SectionTitle = (h: H, text: string) =>
+	Typography(h, { size: "xs", tone: "muted", as: "p" }).children(text)
 
 const OutlineBadge = (h: H, text: string) =>
 	Badge(h, { variant: "outline", size: "xs", mono: true, className: "max-w-full" })
@@ -747,7 +784,7 @@ const PromqlSection = (h: H, summary: CatalogSummary) => {
 	)
 }
 
-/** The metric's type, unit, PromQL names, counts, services and attribute keys. */
+/** The metric's type, unit, PromQL names, counts, services, instrumentation scope and attribute keys. */
 export const MetadataPanel = (h: H, state: DetailState, summary: CatalogSummary) =>
 	Panel(h, { className: "gap-4 p-3" }).children(
 		h.div
@@ -797,10 +834,19 @@ export const MetadataPanel = (h: H, state: DetailState, summary: CatalogSummary)
 						Arr.map(summary.services, (service) => OutlineBadge(h, service)),
 					),
 				),
-		h.div
-			.class("space-y-1.5")
-			.children(
-				Typography(h, { size: "xs", tone: "muted", as: "p" }).children("Attributes"),
-				AttributesList(h, state),
-			),
+		h.div.class("space-y-1.5").children(SectionTitle(h, "Instrumentation scope"), ScopesList(h, state)),
+		h.div.class("space-y-1.5").children(
+			SectionTitle(h, "Attributes"),
+			KeysList(h, state.attributeKeys, {
+				failure: "Couldn't load attribute keys",
+				empty: "This metric has no datapoint attributes.",
+			}),
+		),
+		h.div.class("space-y-1.5").children(
+			SectionTitle(h, "Resource attributes"),
+			KeysList(h, state.resourceKeys, {
+				failure: "Couldn't load resource attribute keys",
+				empty: "No resource attributes were recorded with this metric.",
+			}),
+		),
 	)

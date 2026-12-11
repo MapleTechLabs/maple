@@ -27,7 +27,7 @@ const PLAIN = reading("number")
 
 // The UCUM codes OTel semantic conventions and the common SDKs declare. `by`, `bytes` and `KBy`
 // are not UCUM, but instrumentations write them.
-const UCUM_UNITS: Record<string, UnitReading> = {
+const UCUM_UNITS = {
 	ns: reading("duration_ns"),
 	us: reading("duration_us"),
 	ms: reading("duration_ms"),
@@ -66,21 +66,21 @@ const UCUM_UNITS: Record<string, UnitReading> = {
 	V: suffixed(" V"),
 	A: suffixed(" A"),
 	m: suffixed(" m"),
-}
+} satisfies Record<string, UnitReading>
 
 /** The time a compound unit may be per (`By/s`, `{operation}/min`), as its suffix. */
-const PER_TIME: Record<string, string> = { ms: "/ms", s: "/s", min: "/min", h: "/h", d: "/d" }
+const PER_TIME = { ms: "/ms", s: "/s", min: "/min", h: "/h", d: "/d" } satisfies Record<string, string>
 
 const isAnnotation = (unit: string): boolean => /^\{[^{}]*\}$/u.test(unit)
 
 const readSimple = (unit: string): Option.Option<UnitReading> =>
-	unit === "1" || isAnnotation(unit) ? Option.some(PLAIN) : Rec.get(UCUM_UNITS, unit)
+	unit === "1" || isAnnotation(unit) ? Option.some(PLAIN) : Rec.get<string, UnitReading>(UCUM_UNITS, unit)
 
 const readPerTime = (unit: string): Option.Option<UnitReading> =>
 	Option.flatMap(Str.lastIndexOf("/")(unit), (slash) =>
 		Option.zipWith(
 			readSimple(Str.slice(0, slash)(unit)),
-			Rec.get(PER_TIME, Str.slice(slash + 1)(unit)),
+			Rec.get<string, string>(PER_TIME, Str.slice(slash + 1)(unit)),
 			(numerator, per) => ({ ...numerator, suffix: `${numerator.suffix}${per}` }),
 		),
 	)

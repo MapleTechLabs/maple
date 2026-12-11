@@ -20,8 +20,11 @@ import {
 	GetMetricBreakdown,
 	GetMetricDistribution,
 	GetMetricExemplars,
+	GetMetricResourceKeys,
+	GetMetricScopes,
 	GetMetricTimeseries,
 	type MetricDistribution,
+	type MetricScopeRow,
 	ReadDashboardChoices,
 	type TimeseriesRows,
 } from "../../queries/metric-detail"
@@ -44,6 +47,8 @@ const pending = () => Effect.never
 export type MetricDetailAnswers = Readonly<{
 	catalog: Answer<ListMetricsArgs, MetricsCatalog>
 	attributeKeys?: Answer<AttributeKeysArgs, ReadonlyArray<AttributeKeyRow>> | undefined
+	resourceKeys?: Answer<AttributeKeysArgs, ReadonlyArray<AttributeKeyRow>> | undefined
+	scopes?: Answer<AttributeKeysArgs, ReadonlyArray<MetricScopeRow>> | undefined
 	timeseries?: Answer<DraftArgs, TimeseriesRows> | undefined
 	breakdown?: Answer<DraftArgs, ReadonlyArray<BreakdownRow>> | undefined
 	exemplars?: Answer<ExemplarArgs, ReadonlyArray<MetricExemplarRow>> | undefined
@@ -62,6 +67,8 @@ const detailData = ({ window, ...answers }: MetricDetailAnswers) =>
 		window === undefined ? fixtureWindow : ResolveMetricsWindow.toLayer(() => Effect.succeed(window)),
 		ListMetrics.toLayer(answers.catalog),
 		GetMetricAttributeKeys.toLayer(answers.attributeKeys ?? pending),
+		GetMetricResourceKeys.toLayer(answers.resourceKeys ?? pending),
+		GetMetricScopes.toLayer(answers.scopes ?? pending),
 		GetMetricTimeseries.toLayer(answers.timeseries ?? pending),
 		GetMetricBreakdown.toLayer(answers.breakdown ?? pending),
 		GetMetricExemplars.toLayer(answers.exemplars ?? pending),
