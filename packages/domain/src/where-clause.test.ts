@@ -116,6 +116,11 @@ describe("parseWhereClause", () => {
 		expect(Arr.getUnsafe(plain.clauses, 0).value).toBe("timeout")
 	})
 
+	it("keeps the spaces inside a quoted contains value, as a comparison does", () => {
+		const result = parseWhereClause('status.message contains " timeout " AND span.name !contains " x"')
+		expect(Arr.map(result.clauses, (clause) => clause.value)).toEqual([" timeout ", " x"])
+	})
+
 	it("parses single-quoted values", () => {
 		const result = parseWhereClause("service.name = 'api'")
 		expect(result.clauses).toEqual([
