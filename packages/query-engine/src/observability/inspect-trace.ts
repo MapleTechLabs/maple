@@ -80,6 +80,9 @@ const HOUR_MS = 60 * 60 * 1000
 const HINT_CHECK_REACH_MS = 24 * HOUR_MS
 /** Below this a weight reads as "1 in 1": the span counts as unsampled. */
 const MIN_SAMPLED_RATE = 1.005
+// The wider read and the span count are extras: they share what is left of this budget, so a
+// slow warehouse answers with the spans in hand, not past the caller's deadline (MCP: 120 s).
+const EXTRAS_DEADLINE_MS = 100_000
 
 interface QueryRange {
 	readonly start_time: string
@@ -228,6 +231,18 @@ export const inspectTrace = Effect.fn("Observability.inspectTrace")(function* (
 		)
 	}
 
+	// `extra` until the shared budget runs out: None then, and the caller keeps what it has.
+	const withinBudget = <A, E, R>(extra: Effect.Effect<Option.Option<A>, E, R>, step: string) =>
+		Effect.flatMap(Clock.currentTimeMillis, (currentMs) =>
+			extra.pipe(
+				Effect.timeoutOption(Math.max(0, nowMs + EXTRAS_DEADLINE_MS - currentMs)),
+				Effect.tap((answer) =>
+					Option.isNone(answer) ? Effect.logWarning(`${step} ran out of time`) : Effect.void,
+				),
+				Effect.map(Option.flatten),
+			),
+		)
+
 	// An explicit window is read as given. A hint reads the hour around it, locating the trace
 	// in `trace_index` only on a miss. Without either, the trace is located first: reading a
 	// default day of spans and logs to find it cost seconds on a busy org.
@@ -251,9 +266,12 @@ export const inspectTrace = Effect.fn("Observability.inspectTrace")(function* (
 		// Past the cap already: a wider read could only be past it too, so only the count is needed.
 		if (overCap(first)) return { ...first, cappedIn: wider.range.value }
 		// The hinted spans are already in hand: a failed wide read must not lose them.
-		const wide = yield* read(wider.range.value, true).pipe(
-			Effect.tapError((error) => Effect.logWarning("widened trace read failed", error)),
-			Effect.option,
+		const wide = yield* withinBudget(
+			read(wider.range.value, true).pipe(
+				Effect.tapError((error) => Effect.logWarning("widened trace read failed", error)),
+				Effect.option,
+			),
+			"widened trace read",
 		)
 		if (Option.isNone(wide)) return { ...first, boundsUnchecked: true }
 		// Past the cap the wide read holds only the trace's earliest spans, which may leave out
@@ -381,22 +399,25 @@ export const inspectTrace = Effect.fn("Observability.inspectTrace")(function* (
 		Arr.dedupe,
 	).length
 
-	// Counted over the window the spans were read from; a failed count leaves it unknown.
+	// Counted over the window the spans were read from; a failed or late count leaves it unknown.
 	const totalSpanCount = truncated
-		? yield* executor
-				.compiledQueryFirst(
-					CH.compile(CH.traceSpanCountQuery({ traceId, narrowByTime: true }), {
-						orgId: executor.orgId,
-						startTime: countedWindow.startTime,
-						endTime: countedWindow.endTime,
-					}),
-					{ profile: "list", context: "traceSpanCount" },
-				)
-				.pipe(
-					Effect.map(Option.map((row) => row.spanCount)),
-					Effect.tapError((error) => Effect.logWarning("trace span count failed", error)),
-					Effect.orElseSucceed(() => Option.none<number>()),
-				)
+		? yield* withinBudget(
+				executor
+					.compiledQueryFirst(
+						CH.compile(CH.traceSpanCountQuery({ traceId, narrowByTime: true }), {
+							orgId: executor.orgId,
+							startTime: countedWindow.startTime,
+							endTime: countedWindow.endTime,
+						}),
+						{ profile: "list", context: "traceSpanCount" },
+					)
+					.pipe(
+						Effect.map(Option.map((row) => row.spanCount)),
+						Effect.tapError((error) => Effect.logWarning("trace span count failed", error)),
+						Effect.orElseSucceed(() => Option.none<number>()),
+					),
+				"trace span count",
+			)
 		: Option.some(spans.length)
 
 	yield* Effect.annotateCurrentSpan({
