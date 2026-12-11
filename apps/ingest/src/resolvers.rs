@@ -36,6 +36,9 @@ pub(crate) const MAX_CONCURRENT_COLD_KEY_LOOKUPS: usize = 4;
 /// unknown-key flood. `4 + 2 = 6`, preserving at least 2 `read_pool` connections.
 pub(crate) const MAX_CONCURRENT_REFRESH_KEY_LOOKUPS: usize = 2;
 pub(crate) const KEY_LOOKUP_SEMAPHORE_TIMEOUT: Duration = Duration::from_secs(2);
+/// Bounds a refresh read itself, so a stalled connection still leaves time to serve
+/// the stale fallback well inside the request deadline.
+pub(crate) const KEY_REFRESH_READ_TIMEOUT: Duration = Duration::from_secs(5);
 /// Maximum grace window past the positive cache TTL during which a previously-valid
 /// ingest key may be served stale when its refresh fails with a transient store or
 /// timeout error. Bounded by `time_to_live` from the last verified DB read, never
@@ -307,6 +310,16 @@ pub(crate) struct AwsConnectionResolver {
 pub(crate) const ORG_ROUTING_LAST_KNOWN_TTI: Duration = Duration::from_secs(24 * 60 * 60);
 pub(crate) const ORG_ROUTING_LAST_KNOWN_MAX_CAPACITY: u64 = 10_000;
 
+/// Cooldown after a failed routing read before the store is probed again.
+pub(crate) const ORG_ROUTING_REFRESH_BACKOFF: Duration = Duration::from_secs(5);
+
+pub(crate) fn org_routing_refresh_backoff_cache() -> Cache<String, ()> {
+    Cache::builder()
+        .time_to_live(ORG_ROUTING_REFRESH_BACKOFF)
+        .max_capacity(ORG_ROUTING_LAST_KNOWN_MAX_CAPACITY)
+        .build()
+}
+
 pub(crate) fn org_routing_last_known_cache() -> Cache<String, OrgRouting> {
     Cache::builder()
         .time_to_idle(ORG_ROUTING_LAST_KNOWN_TTI)
@@ -318,6 +331,9 @@ pub(crate) struct OrgRoutingResolver {
     pub(crate) store: Arc<dyn KeyStore>,
     pub(crate) cache: Cache<String, OrgRouting>,
     pub(crate) last_known: Cache<String, OrgRouting>,
+    /// Orgs whose routing read just failed while last-known routing was served, so
+    /// an outage does not cost a Postgres read on every request.
+    pub(crate) refresh_backoff: Cache<String, ()>,
 }
 
 pub(crate) struct SamplingPolicyResolver {
@@ -364,7 +380,11 @@ pub(crate) const CLICKHOUSE_TARGET_TTL: Duration = Duration::from_mins(1);
 pub(crate) const CLICKHOUSE_TARGET_NEGATIVE_TTL: Duration = Duration::from_secs(30);
 
 impl ClickHouseTargetResolver {
-    pub(crate) fn new(store: Arc<dyn KeyStore>, keyring: Option<SecretKeyring>, capacity: u64) -> Self {
+    pub(crate) fn new(
+        store: Arc<dyn KeyStore>,
+        keyring: Option<SecretKeyring>,
+        capacity: u64,
+    ) -> Self {
         Self {
             store,
             keyring,
@@ -382,11 +402,20 @@ impl ClickHouseTargetResolver {
 
 impl OrgRoutingResolver {
     pub(crate) async fn resolve_org_routing(&self, org_id: &str) -> Result<OrgRouting, String> {
+        if let Some(routing) = self.cache.get(org_id).await {
+            return Ok(routing);
+        }
+        if self.refresh_backoff.contains_key(org_id) {
+            if let Some(stale) = self.last_known.get(org_id).await {
+                return Ok(stale);
+            }
+        }
         match self
             .cache
             .try_get_with_by_ref(org_id, async {
                 let row = self.store.fetch_org_routing(org_id).await?;
                 let routing = row.unwrap_or_default();
+                self.refresh_backoff.invalidate(org_id).await;
                 self.last_known
                     .insert(org_id.to_owned(), routing.clone())
                     .await;
@@ -397,6 +426,7 @@ impl OrgRoutingResolver {
             Ok(routing) => Ok(routing),
             Err(error) => {
                 if let Some(stale) = self.last_known.get(org_id).await {
+                    self.refresh_backoff.insert(org_id.to_owned(), ()).await;
                     warn!(
                         org_id,
                         error = %error,
@@ -416,6 +446,7 @@ impl OrgRoutingResolver {
     }
 
     pub(crate) async fn remember_org_routing(&self, org_id: &str, routing: OrgRouting) {
+        self.refresh_backoff.invalidate(org_id).await;
         self.last_known
             .insert(org_id.to_owned(), routing.clone())
             .await;
@@ -428,7 +459,11 @@ impl IngestKeyResolver {
     /// first `MAX_SOURCE_CLAIMS` distinct claims count; uncached ones are checked in
     /// one query. Answers are cached; a store error leaves the rest unverified.
     /// Pause is judged against the current clock, not when the answer was cached.
-    pub(crate) async fn verify_source_claims(&self, org_id: &str, claims: Vec<String>) -> VerifiedClaims {
+    pub(crate) async fn verify_source_claims(
+        &self,
+        org_id: &str,
+        claims: Vec<String>,
+    ) -> VerifiedClaims {
         let now_ms = current_time_millis();
         let mut verified = VerifiedClaims::default();
         let mut keep = |claim: String, pause: PauseWindow, retention: RetentionOverrides| {
@@ -500,13 +535,16 @@ impl IngestKeyResolver {
 
     /// The `claims` the cache already knows as paused pull sources of the org. No
     /// store lookup, so claims past the cap stay bounded yet cannot bypass a pause.
-    pub(crate) async fn cached_paused_claims(&self, org_id: &str, claims: Vec<String>) -> Vec<String> {
+    pub(crate) async fn cached_paused_claims(
+        &self,
+        org_id: &str,
+        claims: Vec<String>,
+    ) -> Vec<String> {
         let now_ms = current_time_millis();
         let mut paused = Vec::new();
         for claim in claims {
             let cache_key = (org_id.to_owned(), claim);
-            if let Some(SourceClaim::Claimable(pause, _)) =
-                self.source_claims.get(&cache_key).await
+            if let Some(SourceClaim::Claimable(pause, _)) = self.source_claims.get(&cache_key).await
             {
                 if pause.is_paused(now_ms) {
                     paused.push(cache_key.1);
@@ -694,6 +732,12 @@ impl IngestKeyResolver {
         if self.negative_cache.get(key_hash).await.is_some() {
             return Err(KeyLookupError::NotFound);
         }
+        // A refresh that failed while this request was deciding sets backoff; honor it.
+        if is_refresh && self.refresh_backoff.contains_key(key_hash) {
+            return Err(KeyLookupError::Store(
+                "ingest key refresh is in backoff".to_owned(),
+            ));
+        }
         let semaphore = if is_refresh {
             &self.refresh_lookup_semaphore
         } else {
@@ -711,7 +755,15 @@ impl IngestKeyResolver {
                     KeyLookupError::Store("ingest key lookup semaphore closed".to_owned())
                 })?;
 
-            self.fetch_key_identity(key_type, key_hash).await
+            if !is_refresh {
+                return self.fetch_key_identity(key_type, key_hash).await;
+            }
+            tokio::time::timeout(
+                KEY_REFRESH_READ_TIMEOUT,
+                self.fetch_key_identity(key_type, key_hash),
+            )
+            .await
+            .map_err(|_| KeyLookupError::Store("ingest key refresh read timed out".to_owned()))?
         }
         .await;
 
@@ -792,10 +844,16 @@ impl IngestKeyResolver {
         // backoff instead of immediately stalling another refresh slot.
         let is_refresh = match self.last_known.get(&key_hash).await {
             Some(stale) if self.refresh_backoff.get(&key_hash).await.is_some() => {
-                if let Some(resolved) = self.resolve_stale(&key_hash, stale).await? {
-                    return Ok(Some(resolved));
+                match self.resolve_stale(&key_hash, stale).await {
+                    Ok(Some(resolved)) => return Ok(Some(resolved)),
+                    // Routing failed: the joined key read can still supply it, so lift
+                    // the backoff that would otherwise short-circuit this refresh.
+                    Err(_) => {
+                        self.refresh_backoff.invalidate(&key_hash).await;
+                        self.last_known.contains_key(&key_hash)
+                    }
+                    Ok(None) => false,
                 }
-                false
             }
             Some(_) => true,
             None => false,
@@ -825,6 +883,8 @@ impl IngestKeyResolver {
                 KeyLookupError::Store(message) => match self.last_known.get(&key_hash).await {
                     Some(stale) => match self.resolve_stale(&key_hash, stale).await? {
                         Some(resolved) => Ok(Some(resolved)),
+                        // A revocation recorded during the routing await is a rejection.
+                        None if self.negative_cache.contains_key(&key_hash) => Ok(None),
                         None => Err(message.clone()),
                     },
                     None => Err(message.clone()),
@@ -833,18 +893,25 @@ impl IngestKeyResolver {
         }
     }
 
-    /// Resolves a stale identity's routing, then serves it only if it is still in
-    /// `last_known`, so the grace deadline or a revocation during the await wins.
+    /// Resolves a stale identity's routing, then serves the identity current after the
+    /// await: a refresh during it wins, and so do the grace deadline and a revocation.
     async fn resolve_stale(
         &self,
         key_hash: &str,
         stale: IngestKeyIdentity,
     ) -> Result<Option<ResolvedIngestKey>, String> {
-        let routing = self.routing.resolve_org_routing(&stale.org_id).await?;
-        if !self.last_known.contains_key(key_hash) {
-            return Ok(None);
+        let mut routing = self.routing.resolve_org_routing(&stale.org_id).await?;
+        let current = match self.cache.get(key_hash).await {
+            Some(fresh) => fresh,
+            None => match self.last_known.get(key_hash).await {
+                Some(known) => known,
+                None => return Ok(None),
+            },
+        };
+        if current.org_id != stale.org_id {
+            routing = self.routing.resolve_org_routing(&current.org_id).await?;
         }
-        Ok(Some(stale.into_resolved(&routing)))
+        Ok(Some(current.into_resolved(&routing)))
     }
 }
 
@@ -1489,7 +1556,9 @@ impl SamplingPolicyResolver {
 
 /// Translates a stored mapping row into a usable rule, dropping rows whose
 /// `source_context` / `operation` strings fall outside the known enums.
-pub(crate) fn parse_attribute_mapping_row(row: AttributeMappingRow) -> Option<AttributeMappingRule> {
+pub(crate) fn parse_attribute_mapping_row(
+    row: AttributeMappingRow,
+) -> Option<AttributeMappingRule> {
     let source_context = match row.source_context.as_str() {
         "span" => MappingSourceContext::Span,
         "resource" => MappingSourceContext::Resource,

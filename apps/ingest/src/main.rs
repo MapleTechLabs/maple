@@ -110,7 +110,8 @@ use prost::Message;
 use reqwest::Client;
 use resolvers::{
     ingest_key_last_known_cache, ingest_key_refresh_backoff_cache, key_lookup_semaphore,
-    key_refresh_semaphore, org_routing_last_known_cache, recent_key_rejections_cache,
+    key_refresh_semaphore, org_routing_last_known_cache, org_routing_refresh_backoff_cache,
+    recent_key_rejections_cache,
     recent_key_uses_cache, source_claims_cache, AttributeMappingResolver, AwsConnectionResolver,
     ClickHouseTargetResolver, CloudflareConnectorResolver, GcpConnectorResolver,
     IngestKeyResolver, NamedSource, OrgRoutingResolver, SamplingPolicyResolver,
@@ -960,6 +961,7 @@ async fn main() {
         store: Arc::clone(&store),
         cache: org_routing_cache,
         last_known: org_routing_last_known_cache(),
+        refresh_backoff: org_routing_refresh_backoff_cache(),
     });
 
     // Rule stats go to Postgres every minute; the static store's write is a no-op.
@@ -10054,6 +10056,7 @@ mod tests {
             store,
             cache: Cache::builder().time_to_live(ttl).max_capacity(16).build(),
             last_known: org_routing_last_known_cache(),
+            refresh_backoff: org_routing_refresh_backoff_cache(),
         })
     }
 
@@ -17463,6 +17466,7 @@ mod tests {
                 store,
                 cache: Cache::builder().max_capacity(16).build(),
                 last_known: org_routing_last_known_cache(),
+                refresh_backoff: org_routing_refresh_backoff_cache(),
             }),
             recent_key_uses: recent_key_uses_cache(),
             recent_key_rejections: recent_key_rejections_cache(),
@@ -21640,6 +21644,7 @@ mod tests {
             );
 
             // Warm key. Wide TTL margins keep slow runners inside each phase.
+            let warmed = Instant::now();
             let first = resolver
                 .resolve_ingest_key(raw_key)
                 .await
@@ -21689,12 +21694,83 @@ mod tests {
                 "refresh backoff must prevent hammering the store on every request"
             );
 
-            // Once stale grace expires (not extended by stale reads), fail closed.
-            tokio::time::sleep(Duration::from_millis(2_200)).await;
+            // A late stale read at ~1.7s: a renewing deadline would now run to ~3.75s.
+            tokio::time::sleep(Duration::from_millis(1_700).saturating_sub(warmed.elapsed())).await;
+            let late = resolver
+                .resolve_ingest_key(raw_key)
+                .await
+                .expect("late stale read inside grace")
+                .expect("key present");
+            assert_eq!(late.org_id, "org_stale");
+
+            // Between the fixed (~2.05s) and renewed deadlines, the fixed one must win.
+            tokio::time::sleep(Duration::from_millis(2_400).saturating_sub(warmed.elapsed())).await;
             assert!(
                 resolver.resolve_ingest_key(raw_key).await.is_err(),
-                "stale fallback must expire after the bounded grace window"
+                "stale reads must not extend the grace deadline"
             );
+        }
+
+        #[tokio::test]
+        async fn failed_routing_read_backs_off_while_last_known_routing_serves() {
+            let store = Arc::new(FakeKeyStore::default());
+            let routing = make_routing_resolver(Arc::clone(&store), Duration::from_millis(15));
+            routing.resolve_org_routing("org_backoff").await.expect("warm routing");
+            assert_eq!(store.routing_fetches.load(Ordering::Relaxed), 1);
+
+            tokio::time::sleep(Duration::from_millis(30)).await;
+            store.routing_errors.store(true, Ordering::Relaxed);
+            for _ in 0..3 {
+                routing
+                    .resolve_org_routing("org_backoff")
+                    .await
+                    .expect("last-known routing serves during the outage");
+            }
+            assert_eq!(
+                store.routing_fetches.load(Ordering::Relaxed),
+                2,
+                "a failed routing read must back off instead of re-reading per request"
+            );
+        }
+
+        #[tokio::test]
+        async fn key_in_backoff_refreshes_when_stale_routing_cannot_resolve() {
+            let store = Arc::new(FakeKeyStore::default());
+            let raw_key = "maple_sk_backoff_routing_fallthrough_0001";
+            store.insert_private(
+                raw_key,
+                KeyRow {
+                    org_id: "org_fallthrough".to_owned(),
+                    self_managed: false,
+                    clickhouse_ready: false,
+                },
+            );
+            let resolver = make_resolver_with_ttls(
+                Arc::clone(&store),
+                Duration::from_millis(15),
+                Duration::from_secs(60),
+                Duration::from_secs(5),
+            );
+            resolver.resolve_ingest_key(raw_key).await.expect("warm").expect("found");
+
+            // Key refresh fails once, putting the key in backoff.
+            tokio::time::sleep(Duration::from_millis(30)).await;
+            store.ingest_key_errors.store(true, Ordering::Relaxed);
+            resolver.resolve_ingest_key(raw_key).await.expect("stale").expect("found");
+
+            // Routing is gone and unreadable, but the store answers the joined key read.
+            resolver.routing.cache.invalidate("org_fallthrough").await;
+            resolver.routing.last_known.invalidate("org_fallthrough").await;
+            store.routing_errors.store(true, Ordering::Relaxed);
+            store.ingest_key_errors.store(false, Ordering::Relaxed);
+            let fetches_before = store.ingest_key_fetches.load(Ordering::Relaxed);
+            let resolved = resolver
+                .resolve_ingest_key(raw_key)
+                .await
+                .expect("the key read must supply routing")
+                .expect("found");
+            assert_eq!(resolved.org_id, "org_fallthrough");
+            assert_eq!(store.ingest_key_fetches.load(Ordering::Relaxed), fetches_before + 1);
         }
 
         #[tokio::test]
