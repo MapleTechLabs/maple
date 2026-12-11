@@ -161,19 +161,17 @@ describe("metricInstrumentationScopesQuery", () => {
 		expect(sql).not.toMatch(/__PARAM_\w+__/)
 	})
 
-	it("reads each metric type's own table and takes a limit", () => {
-		for (const [metricType, tableName] of [
-			["sum", "metrics_sum"],
-			["gauge", "metrics_gauge"],
-			["exponential_histogram", "metrics_exponential_histogram"],
-		] as const) {
-			const { sql } = compileUnsafe(
-				metricInstrumentationScopesQuery({ metricType, limit: 5 }),
-				scopedParams,
-			)
-			expect(sql).toContain(`FROM ${tableName}`)
-			expect(sql).toContain("LIMIT 5")
-		}
+	it.each([
+		["sum", "metrics_sum"],
+		["gauge", "metrics_gauge"],
+		["exponential_histogram", "metrics_exponential_histogram"],
+	] as const)("reads a %s metric from %s and takes a limit", (metricType, tableName) => {
+		const { sql } = compileUnsafe(
+			metricInstrumentationScopesQuery({ metricType, limit: 5 }),
+			scopedParams,
+		)
+		expect(sql).toContain(`FROM ${tableName}`)
+		expect(sql).toContain("LIMIT 5")
 	})
 })
 
