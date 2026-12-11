@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto"
-import { assert, describe, it } from "@effect/vitest"
+import { afterEach, assert, describe, it } from "@effect/vitest"
 import { Effect } from "effect"
 import { TestClock } from "effect/testing"
 import * as PG from "@maple-dev/effect-orm/postgres"
@@ -26,7 +26,15 @@ import {
 	scanRow,
 	loadIssueById,
 	loadIssuesByFingerprint,
+	createdDbs,
 } from "./errors-service-test-support"
+import { cleanupTestDbs } from "@maple/backend/testing/test-pglite"
+
+afterEach(() => cleanupTestDbs(createdDbs))
+afterEach(() => {
+	grouping.samples = []
+	grouping.spans = []
+})
 
 describe("ErrorsService.runTick grouping keys", () => {
 	const H1 = "5000000000000000001"

@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto"
-import { assert, describe, it } from "@effect/vitest"
+import { afterEach, assert, describe, it } from "@effect/vitest"
 import { Cause, Clock, Effect, Exit, Array as Arr, String as Str, DateTime } from "effect"
 import { TestClock } from "effect/testing"
 import { OrgId, WarehouseAuthError, WarehouseQueryError } from "@maple/domain/http"
@@ -14,7 +14,7 @@ import {
 } from "@maple/db/tables"
 import { makeEdgeCacheService, makeMemoryBackend } from "@maple/cache"
 import { Database } from "@maple/backend/platform/DatabaseLive"
-import { createTestDb } from "@maple/backend/testing/test-pglite"
+import { cleanupTestDbs, createTestDb } from "@maple/backend/testing/test-pglite"
 import type { WarehouseQueryServiceApi } from "@maple/backend/services/warehouse/WarehouseQueryService"
 import { quarantineOrgWarehouse } from "@maple/backend/services/warehouse/warehouse-org-quarantine"
 import { ErrorsService } from "./ErrorsService"
@@ -39,6 +39,8 @@ import {
 	SCAN_FINGERPRINT,
 	scanRow,
 } from "./errors-service-test-support"
+
+afterEach(() => cleanupTestDbs(createdDbs))
 
 // The stubs above answer discovery from the rows the scan returns and give the
 // recovery lookup one fixed answer. Here the warehouse holds error events and

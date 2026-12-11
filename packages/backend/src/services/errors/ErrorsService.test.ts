@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto"
-import { assert, describe, expect, it } from "@effect/vitest"
+import { afterEach, assert, describe, expect, it } from "@effect/vitest"
 import { Clock, Effect, Schema, Array as Arr, String as Str } from "effect"
 import { TestClock } from "effect/testing"
 import {
@@ -13,7 +13,7 @@ import { ErrorIssueId } from "@maple/primitives"
 import * as PG from "@maple-dev/effect-orm/postgres"
 import { AlertDestinations, ErrorIssues, ErrorIssueEvents, IssueEscalations } from "@maple/db/tables"
 import { Database } from "@maple/backend/platform/DatabaseLive"
-import { createTestDb } from "@maple/backend/testing/test-pglite"
+import { cleanupTestDbs, createTestDb } from "@maple/backend/testing/test-pglite"
 import { configResolvingWarehouse, makeOrgConfigProbe } from "@maple/backend/testing/org-config-probe"
 import { ErrorActorsService } from "./ErrorActorsService"
 import { ErrorIssueReadModelsService } from "./ErrorIssueReadModelsService"
@@ -40,6 +40,8 @@ import {
 	loadIssueById,
 	loadEventsForIssue,
 } from "./errors-service-test-support"
+
+afterEach(() => cleanupTestDbs(createdDbs))
 
 describe("makePersistenceError", () => {
 	it("omits the cause key when the source has no cause", () => {

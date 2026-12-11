@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto"
-import { assert, describe, expect, it } from "@effect/vitest"
+import { afterEach, assert, describe, expect, it } from "@effect/vitest"
 import { Clock, Effect, Latch, Ref, Array as Arr, String as Str, Option } from "effect"
 import { TestClock } from "effect/testing"
 import { AlertDestinationId, ErrorIssueId } from "@maple/primitives"
@@ -55,7 +55,11 @@ import {
 	loadIncidentsForIssue,
 	loadEventsForIssue,
 	runTicksUntilCaughtUp,
+	createdDbs,
 } from "./errors-service-test-support"
+import { cleanupTestDbs } from "@maple/backend/testing/test-pglite"
+
+afterEach(() => cleanupTestDbs(createdDbs))
 
 describe("ErrorsService.runTick", () => {
 	it.effect("with no known orgs the tick scans nothing and writes nothing", () =>

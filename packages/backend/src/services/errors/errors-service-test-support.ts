@@ -1,6 +1,6 @@
 // Shared fixtures for the ErrorsService suites, split across files so CI can shard them.
-// Importing this registers the `afterEach` hooks below in the importing test file.
-import { afterEach, assert } from "@effect/vitest"
+// Each importing test file registers its own `afterEach` cleanup for `createdDbs`.
+import { assert } from "@effect/vitest"
 import { Clock, ConfigProvider, Effect, Layer, Schema, Array as Arr, Option } from "effect"
 import {
 	ErrorIssuePullRequestId,
@@ -33,7 +33,7 @@ import {
 } from "@maple/cache"
 import { Database } from "@maple/backend/platform/DatabaseLive"
 import { Env } from "@maple/backend/platform/Env"
-import { cleanupTestDbs, createTestDb, type TestDb } from "@maple/backend/testing/test-pglite"
+import { createTestDb, type TestDb } from "@maple/backend/testing/test-pglite"
 import { AuditLogService } from "@maple/backend/services/audit/AuditLogService"
 import type { WarehouseQueryServiceApi } from "@maple/backend/services/warehouse/WarehouseQueryService"
 import { WarehouseQueryService } from "@maple/backend/services/warehouse/WarehouseQueryService"
@@ -65,8 +65,6 @@ const fixVerificationStub = Layer.mock(IssueFixVerificationService)({
 
 export const createdDbs: TestDb[] = []
 
-afterEach(() => cleanupTestDbs(createdDbs))
-
 const testConfig = () =>
 	ConfigProvider.layer(
 		ConfigProvider.fromUnknown({
@@ -85,17 +83,13 @@ const testConfig = () =>
 
 /**
  * What the grouping-key reads return (`grouping-keys.ts`): a test that groups sets these
- * and the `afterEach` below clears them.
+ * and the `afterEach` in that test file clears them.
  */
 interface GroupingFixture {
 	samples: ReadonlyArray<Record<string, unknown>>
 	spans: ReadonlyArray<Record<string, unknown>>
 }
 export const grouping: GroupingFixture = { samples: [], spans: [] }
-afterEach(() => {
-	grouping.samples = []
-	grouping.spans = []
-})
 
 /**
  * Typed warehouse stub. The scheduled tick is the only consumer that reaches
