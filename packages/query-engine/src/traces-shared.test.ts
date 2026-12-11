@@ -74,6 +74,29 @@ describe("semconv aliases on attribute filters", () => {
 			"if(SpanAttributes['http.method'] != '', SpanAttributes['http.method'], SpanAttributes['http.request.method']) = 'x'"
 		expect(spanSql(equals("http.method"))).toContain(legacyFirst)
 		expect(spanSql(equals("http.request.method"))).toContain(legacyFirst)
+		const legacyStatusFirst =
+			"if(SpanAttributes['http.status_code'] != '', SpanAttributes['http.status_code'], SpanAttributes['http.response.status_code']) = 'x'"
+		expect(spanSql(equals("http.status_code"))).toContain(legacyStatusFirst)
+		expect(spanSql(equals("http.response.status_code"))).toContain(legacyStatusFirst)
+	})
+
+	it("matches any old key folded into one current key when the typed key is absent", () => {
+		const sql = spanSql(equals("server.port"))
+		expect(sql).toContain("SpanAttributes['server.port'] = ''")
+		expect(sql).toContain(
+			"SpanAttributes['net.host.port'] != '' AND SpanAttributes['net.host.port'] = 'x'",
+		)
+		const numeric = spanSql({ key: "server.port", value: "1024", mode: "gt" })
+		expect(numeric).toContain("toFloat64OrZero(SpanAttributes['net.host.port']) > 1024")
+		// The service map's last fallback for an HTTP target stays reachable behind the older keys.
+		expect(spanSql(equals("server.address"))).toContain(
+			"SpanAttributes['url.authority'] != '' AND SpanAttributes['url.authority'] = 'x'",
+		)
+	})
+
+	it("a key with one other spelling keeps the plain first-non-empty compare", () => {
+		expect(spanSql(equals("url.full"))).not.toContain("SpanAttributes['url.full'] = ''")
+		expect(spanSql(equals("net.host.port"))).not.toContain("SpanAttributes['net.peer.port']")
 	})
 
 	it("does not alias a camelCase mistake or an unrelated key", () => {

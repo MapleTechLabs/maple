@@ -7,8 +7,9 @@ import {
 	MIN_SPAN_ESTIMATE_RANGE_SECONDS,
 	formatRangeSeconds,
 } from "@maple/query-client"
+import { spanFieldOf } from "@maple/domain/where-clause"
 import { inclusionValues, soleValue } from "../ch/queries/query-helpers"
-import { Array as Arr, String as Str } from "effect"
+import { Array as Arr, Option, String as Str } from "effect"
 
 export interface SpanBudgetFilter {
 	readonly serviceName?: string | undefined
@@ -35,16 +36,20 @@ const SECONDS_PER_HOUR = 3600
 /**
  * Whether a per-service span count can size this breakdown. A positive span or resource
  * attribute `equals` (non-empty, outside an `or` group) is the one prefiltered by the attribute index.
+ * A span field (`span.kind`, `status.code`) is a column compare with no such prefilter.
  */
 export function spanBudgetApplies(filter: SpanBudgetFilter, rangeSeconds: number): boolean {
 	if (rangeSeconds <= MIN_SPAN_ESTIMATE_RANGE_SECONDS) return false
-	return !Arr.some(
-		[...(filter.attributeFilters ?? []), ...(filter.resourceAttributeFilters ?? [])],
-		(f) =>
-			(f.or === undefined || f.or.length === 0) &&
-			!f.negated &&
-			f.mode === "equals" &&
-			(f.value ?? "") !== "",
+	const indexPrefiltered = (f: AttributeFilter) =>
+		(f.or === undefined || f.or.length === 0) &&
+		!f.negated &&
+		f.mode === "equals" &&
+		(f.value ?? "") !== ""
+	return !(
+		Arr.some(
+			filter.attributeFilters ?? [],
+			(f) => indexPrefiltered(f) && Option.isNone(spanFieldOf(f.key)),
+		) || Arr.some(filter.resourceAttributeFilters ?? [], indexPrefiltered)
 	)
 }
 

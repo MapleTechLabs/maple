@@ -43,7 +43,7 @@ export function tokenizeWhereClause(expression: string): WhereClauseToken[] {
 	// operator highlight as values rather than keys.
 	let lastSignificant: WhereClauseTokenType | null = null
 
-	const push = (text: string, type: WhereClauseTokenType) => {
+	const push = (text: string, type: WhereClauseTokenType, readAs: WhereClauseTokenType = type) => {
 		const last = tokens[tokens.length - 1]
 		if (last !== undefined && last.type === type) {
 			last.text += text
@@ -51,7 +51,7 @@ export function tokenizeWhereClause(expression: string): WhereClauseToken[] {
 			tokens.push({ text, type })
 		}
 		if (type !== "plain" || Str.trim(text).length > 0) {
-			lastSignificant = type
+			lastSignificant = readAs
 		}
 	}
 
@@ -87,6 +87,9 @@ export function tokenizeWhereClause(expression: string): WhereClauseToken[] {
 			} else {
 				tokens.push({ text, type: "plain" })
 			}
+		} else if (text === "!" && lastSignificant === "key") {
+			// A detached `!` (`key ! has x`) negates the operator after it; the key stays the last word.
+			push(text, "operator", "key")
 		} else {
 			push(text, "plain")
 		}

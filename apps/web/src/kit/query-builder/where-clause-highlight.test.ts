@@ -39,6 +39,13 @@ describe("tokenizeWhereClause", () => {
 			["=", "operator"],
 			["true", "boolean"],
 		])
+		// The grammar reads a detached `!` as part of the operator, so the colours do too.
+		expect(types("attr.tags ! has 'a'")).toEqual([
+			["attr.tags", "key"],
+			["!", "operator"],
+			["has", "operator"],
+			["'a'", "string"],
+		])
 	})
 
 	it("classifies keys, operators, strings, and AND", () => {

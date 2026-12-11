@@ -14,8 +14,8 @@ import { makeQueryEngineExecute, type QueryEngineWarehouse } from "@maple/query-
 import schemaSql from "@maple/local-server/schema/local-schema.sql" with { type: "text" }
 import { Chdb } from "@maple/local-server/chdb"
 import { OrgId } from "@maple/domain"
-import { QueryEngineExecuteRequest } from "@maple/domain/query-engine"
-import { Array as Arr, Effect, Record as Rec, Schema, String as Str } from "effect"
+import { QueryEngineExecuteRequest, type TracesFilters } from "@maple/domain/query-engine"
+import { Array as Arr, Effect, Option, Record as Rec, Schema, String as Str } from "effect"
 import { describeWithChdb } from "./libchdb-test-support"
 
 const ORG = "org_trace_filters"
@@ -39,6 +39,8 @@ interface Seed {
 	readonly org?: string
 	/** Unique per row: the span name of a span, the service of a log. */
 	readonly name: string
+	/** The seed whose trace this span joins as a child; a seed without one is a root span. */
+	readonly childOf?: string
 	readonly kind?: string
 	readonly status?: string
 	readonly statusMessage?: string
@@ -66,6 +68,15 @@ const seeds: ReadonlyArray<Seed> = [
 	{ name: "runtime-old", resource: { "container.runtime": "containerd" } },
 	{ name: "server-ok", kind: "Server", status: "Ok" },
 	{ name: "consumer-unset", kind: "Consumer", status: "Unset" },
+	// A child whose kind and status differ from its root's: the trace list reads the root only.
+	{ name: "server-ok-child", childOf: "server-ok", kind: "Producer", status: "Error" },
+	// Old instrumentation: two keys that both renamed to `server.port`, on one server span.
+	{ name: "port-legacy", attributes: { "net.host.port": "8080", "net.peer.port": "54321" } },
+	{ name: "port-typed", attributes: { "server.port": "443", "net.host.port": "8080" } },
+	{
+		name: "authority-legacy",
+		attributes: { "url.authority": "api.pay.test:443", "net.peer.name": "api.pay.test" },
+	},
 	// An attribute that happens to be called `span.kind` is not the span's kind.
 	{ name: "kind-attribute", kind: "Internal", attributes: { "span.kind": "Client" } },
 	{ name: "tags-strings", attributes: { tags: '["blue","green"]' } },
@@ -94,8 +105,16 @@ const names = (...suffixes: string[]) => [...suffixes].sort()
 const at = (index: number) => chDateTime(START_MS + 60_000 * (index + 1))
 const hex = (index: number, width: number) => Str.padStart(width, "0")((index + 1).toString(16))
 
+/** The index of the seed that roots this seed's trace: its own, unless it is a child. */
+const rootIndex = (seed: Seed, index: number) =>
+	Option.getOrElse(
+		Arr.findFirstIndex(seeds, (other) => other.name === seed.childOf),
+		() => index,
+	)
+const rootSeeds = Arr.filter(seeds, (seed) => seed.org === undefined && seed.childOf === undefined)
+
 const spanRow = (seed: Seed, index: number) =>
-	`(${quote(seed.org ?? ORG)}, ${quote(at(index))}, ${quote(hex(index, 32))}, ${quote(hex(index, 16))}, '', ${quote(seed.name)}, ${quote(seed.kind ?? "Internal")}, 'svc', 1000000, ${quote(seed.status ?? "Unset")}, ${quote(seed.statusMessage ?? "")}, 1, '', ${mapLiteral(seed.attributes)}, ${mapLiteral(seed.resource)})`
+	`(${quote(seed.org ?? ORG)}, ${quote(at(index))}, ${quote(hex(rootIndex(seed, index), 32))}, ${quote(hex(index, 16))}, ${quote(seed.childOf === undefined ? "" : hex(rootIndex(seed, index), 16))}, ${quote(seed.name)}, ${quote(seed.kind ?? "Internal")}, 'svc', 1000000, ${quote(seed.status ?? "Unset")}, ${quote(seed.statusMessage ?? "")}, 1, '', ${mapLiteral(seed.attributes)}, ${mapLiteral(seed.resource)})`
 
 const logRow = (seed: Seed, index: number) =>
 	`(${quote(seed.org ?? ORG)}, ${quote(at(index))}, ${quote(at(index))}, ${quote(seed.name)}, 'INFO', 9, 'log', ${mapLiteral(seed.attributes)}, ${mapLiteral(seed.resource)})`
@@ -176,7 +195,9 @@ describeWithChdb("trace and log filters on chDB", () => {
 		})
 		const rows = await Effect.runPromise(runRows(sql))
 		const byTraceId = Rec.fromEntries(
-			Arr.map(seeds, (seed, index) => [hex(index, 32), seed.name] as const),
+			Arr.flatMap(seeds, (seed, index) =>
+				seed.childOf === undefined ? [[hex(index, 32), seed.name] as const] : [],
+			),
 		)
 		return Arr.map(rows, (row) => byTraceId[decodeTraceId(row).traceId] ?? "unknown").sort()
 	}
@@ -227,6 +248,22 @@ describeWithChdb("trace and log filters on chDB", () => {
 		expect(await spans('db.system.name = "mssql"')).toEqual([])
 	})
 
+	test("a current key that several old keys renamed to matches any of them when it is absent", async () => {
+		// `net.peer.port` comes first in the table, but the server's own port is `net.host.port`.
+		expect(await spans("attr.server.port = 8080")).toEqual(["port-legacy"])
+		expect(await spans("attr.server.port = 54321")).toEqual(["port-legacy"])
+		expect(await spans("attr.server.port < 9000")).toEqual(names("port-legacy", "port-typed"))
+		// The typed key wins where the row carries it.
+		expect(await spans("attr.server.port = 443")).toEqual(["port-typed"])
+		expect(await spans("attr.server.port != 8080 AND attr.server.port exists")).toEqual(["port-typed"])
+		expect(await spans("attr.net.host.port = 8080")).toEqual(names("port-legacy", "port-typed"))
+		// The service map names this target by `url.authority`; its drill filters on `server.address`.
+		expect(await spans('attr.server.address = "api.pay.test:443"')).toEqual(["authority-legacy"])
+		expect(await spans('attr.server.address = "api.pay.test"')).toEqual(["authority-legacy"])
+		expect(await spans('attr.server.address = ""')).not.toContain("authority-legacy")
+		expect(await logs("attr.server.port = 8080")).toEqual(["port-legacy"])
+	})
+
 	test("span.kind reads the span's kind in any casing, not an attribute of that name", async () => {
 		expect(await spans("span.kind = Client")).toEqual(names("url-new", "url-old"))
 		expect(await spans("span.kind = client")).toEqual(names("url-new", "url-old"))
@@ -235,16 +272,16 @@ describeWithChdb("trace and log filters on chDB", () => {
 			names("consumer-unset", "server-ok"),
 		)
 		expect(await spans("span.kind != internal")).toEqual(
-			names("consumer-unset", "server-ok", "url-new", "url-old"),
+			names("consumer-unset", "server-ok", "server-ok-child", "url-new", "url-old"),
 		)
 		expect(await spans("span.kind contains sum")).toEqual(["consumer-unset"])
 	})
 
 	test("status.code and status.message read the span's status", async () => {
-		expect(await spans("status.code = error")).toEqual(["url-old"])
-		expect(await spans("status.code = ERROR")).toEqual(["url-old"])
+		expect(await spans("status.code = error")).toEqual(names("server-ok-child", "url-old"))
+		expect(await spans("status.code = ERROR")).toEqual(names("server-ok-child", "url-old"))
 		expect(await spans("status.code = STATUS_CODE_OK")).toEqual(["server-ok"])
-		expect(await spans("status.code != unset")).toEqual(names("server-ok", "url-old"))
+		expect(await spans("status.code != unset")).toEqual(names("server-ok", "server-ok-child", "url-old"))
 		expect(await spans("status.message contains TIMEOUT")).toEqual(["url-old"])
 		expect(await spans('status.message = "upstream timeout"')).toEqual(["url-old"])
 		expect(await spans("status.message exists")).toEqual(["url-old"])
@@ -292,6 +329,8 @@ describeWithChdb("trace and log filters on chDB", () => {
 		).toEqual([])
 		expect(await spans('attr.missing has "blue"')).toEqual([])
 		expect(await spans('status.message has "upstream"')).toEqual([])
+		expect(await spans('span.kind has "Client"')).toEqual([])
+		expect(await spans('status.code has "Error"')).toEqual([])
 	})
 
 	test("!has keeps every row without the element, absent attribute included", async () => {
@@ -314,6 +353,26 @@ describeWithChdb("trace and log filters on chDB", () => {
 		expect(await spans('resource.container.runtime has "containerd"')).toEqual([])
 	})
 
+	test("trace facets ignore a has filter, which they cannot express, instead of reading it as equals", async () => {
+		const facets = async (filters: TracesFilters) => {
+			const request = decodeRequest(
+				JSON.stringify({ ...window, query: { kind: "facets", source: "traces", filters } }),
+			)
+			const { result } = await Effect.runPromise(execute(tenant, request))
+			expect(result.kind).toBe("facets")
+			// One line per facet value, sorted: the union returns them in no fixed order.
+			return result.kind === "facets"
+				? Arr.map(result.data, (item) => `${item.facetType} ${item.name} ${item.count}`).sort()
+				: []
+		}
+		const unfiltered = await facets({})
+		expect(unfiltered.length).toBeGreaterThan(0)
+		// Read as `tags = 'blue'` it would count the one trace whose attribute is that plain text.
+		expect(await facets({ attributeFilters: [{ key: "tags", mode: "has", value: "blue" }] })).toEqual(
+			unfiltered,
+		)
+	})
+
 	test("the trace list serves kind and status code from the root span, in any casing", async () => {
 		const clients = names("url-new", "url-old")
 		expect(
@@ -331,7 +390,12 @@ describeWithChdb("trace and log filters on chDB", () => {
 			await traceList({
 				attributeFilters: [{ key: "status.code", mode: "equals", value: "ok", negated: true }],
 			}),
-		).toHaveLength(seeds.length - 2)
+		).toHaveLength(rootSeeds.length - 1)
+		// The child of `server-ok` is a Producer in error: neither makes its trace one.
+		expect(
+			await traceList({ attributeFilters: [{ key: "span.kind", mode: "equals", value: "producer" }] }),
+		).toEqual([])
+		expect(await spans("span.kind = producer")).toEqual(["server-ok-child"])
 		// Off the root-span MV: the status message, a renamed key and an array element.
 		expect(
 			await traceList({

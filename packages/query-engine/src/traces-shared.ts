@@ -194,6 +194,26 @@ export function buildAttrFilterCondition(
 	)
 	const colExpr: CH.Expr<string> = coalescedMapGet(mapExpr, keys)
 	const value = af.value ?? ""
+	// Several old keys fold into one current key and can sit on one row (`net.host.port` and
+	// `net.peer.port` into `server.port`). With the typed key absent, any non-empty one may match.
+	const laterSpellings = Arr.drop(keys, 2)
+	const matching = (test: (stored: CH.Expr<string>) => CH.Condition): CH.Condition =>
+		Arr.match(laterSpellings, {
+			onEmpty: () => test(colExpr),
+			onNonEmpty: (later) =>
+				test(colExpr).or(
+					CH.mapGet(mapExpr, Arr.headNonEmpty(keys))
+						.eq("")
+						.and(
+							CH.or(
+								...Arr.map(later, (key) => {
+									const stored = CH.mapGet(mapExpr, key)
+									return stored.neq("").and(test(stored))
+								}),
+							),
+						),
+				),
+		})
 
 	/**
 	 * OR one index prefilter per aliased key. `undefined` when there are no keys
@@ -223,9 +243,10 @@ export function buildAttrFilterCondition(
 			return behindKeyCandidate(anyMapContains(mapExpr, keys).and(colExpr.neq("")))
 		}
 		// Array membership needs the key present; no value index can hold one element of the JSON text.
-		if (af.mode === "has") return behindKeyCandidate(valueCondition(colExpr, af))
-		if (af.mode !== "equals") return valueCondition(colExpr, af)
-		const exact = colExpr.eq(value)
+		const exactValue = matching((stored) => valueCondition(stored, af))
+		if (af.mode === "has") return behindKeyCandidate(exactValue)
+		if (af.mode !== "equals") return exactValue
+		const exact = matching((stored) => stored.eq(value))
 		// Empty values intentionally share ClickHouse Map's "missing key returns
 		// default empty string" behavior. A KV-items prefilter would exclude
 		// missing keys and change that contract, so keep the baseline predicate.

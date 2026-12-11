@@ -11,6 +11,7 @@ import * as CH from "../ch"
 import * as Datasources from "@maple/domain/tinybird/datasources"
 import {
 	QueryEngineExecuteResponse,
+	type AttributeFilter,
 	type QueryEngineAlertObservation,
 	type QueryEngineAlertReducer,
 	type QueryEngineEvaluateRequest,
@@ -1311,16 +1312,12 @@ const tracesChartField = (
  * TracesFilters stores http filters as attributeFilters entries; facets opts want them as top-level fields.
  */
 function extractTracesFacetsOpts(filters: TracesFilters | undefined): CH.TracesFacetsOpts {
-	// Facet opts take single filters; an `(a OR b)` group has no such shape, so
-	// facet counts ignore it rather than read one member as the whole filter.
-	const attrFilters = Arr.filter(
-		filters?.attributeFilters ?? [],
-		(f) => f.or === undefined || f.or.length === 0,
-	)
-	const resFilters = Arr.filter(
-		filters?.resourceAttributeFilters ?? [],
-		(f) => f.or === undefined || f.or.length === 0,
-	)
+	// Facet opts take single equals or contains filters; an `(a OR b)` group or a `has` has no such
+	// shape, so facet counts ignore it rather than read it as a filter it is not.
+	const facetCanExpress = (f: AttributeFilter) =>
+		(f.or === undefined || f.or.length === 0) && f.mode !== "has"
+	const attrFilters = Arr.filter(filters?.attributeFilters ?? [], facetCanExpress)
+	const resFilters = Arr.filter(filters?.resourceAttributeFilters ?? [], facetCanExpress)
 
 	// Positive http filters arrive either as a single `equals` or, when the user
 	// ticks several facet values, as one `in` carrying the whole set. Negated
