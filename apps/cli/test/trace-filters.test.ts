@@ -364,18 +364,33 @@ describeWithChdb("trace and log filters on chDB", () => {
 		expect(await spans('resource.container.runtime has "containerd"')).toEqual([])
 	})
 
+	/** One line per facet value, sorted: the union returns them in no fixed order. */
+	const facets = async (filters: TracesFilters) => {
+		const request = decodeRequest(
+			JSON.stringify({ ...window, query: { kind: "facets", source: "traces", filters } }),
+		)
+		const { result } = await Effect.runPromise(execute(tenant, request))
+		expect(result.kind).toBe("facets")
+		return result.kind === "facets"
+			? Arr.map(result.data, (item) => `${item.facetType} ${item.name} ${item.count}`).sort()
+			: []
+	}
+
+	test("trace facets count a kind or status filter by the root span, like the list under them", async () => {
+		// Only a child span is a Producer, and the list shows no trace for it: neither do the counts.
+		expect(
+			await facets({ attributeFilters: [{ key: "span.kind", mode: "equals", value: "producer" }] }),
+		).toEqual(["errorCount error 0"])
+		// One root is in error; the errored child of `server-ok` does not add its trace.
+		const errored = await facets({
+			attributeFilters: [{ key: "status.code", mode: "equals", value: "error" }],
+		})
+		expect(errored.length).toBeGreaterThan(0)
+		expect(Arr.filter(errored, (line) => !Str.endsWith(" 1")(line))).toEqual([])
+		expect(Arr.filter(errored, (line) => Str.includes("server-ok")(line))).toEqual([])
+	})
+
 	test("trace facets ignore a has filter, which they cannot express, instead of reading it as equals", async () => {
-		const facets = async (filters: TracesFilters) => {
-			const request = decodeRequest(
-				JSON.stringify({ ...window, query: { kind: "facets", source: "traces", filters } }),
-			)
-			const { result } = await Effect.runPromise(execute(tenant, request))
-			expect(result.kind).toBe("facets")
-			// One line per facet value, sorted: the union returns them in no fixed order.
-			return result.kind === "facets"
-				? Arr.map(result.data, (item) => `${item.facetType} ${item.name} ${item.count}`).sort()
-				: []
-		}
 		const unfiltered = await facets({})
 		expect(unfiltered.length).toBeGreaterThan(0)
 		// Read as `tags = 'blue'` it would count the one trace whose attribute is that plain text.

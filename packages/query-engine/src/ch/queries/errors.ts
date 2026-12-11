@@ -21,7 +21,7 @@ import type { ColumnDefs } from "@maple-dev/effect-orm/clickhouse"
 import * as T from "@maple-dev/effect-orm/clickhouse"
 import { unionAll, type CHUnionQuery } from "@maple-dev/effect-orm/clickhouse"
 import type { SpanId, TraceId } from "@maple/domain"
-import { Schema, type DateTime, Array as Arr } from "effect"
+import { Option, Schema, type DateTime, Array as Arr } from "effect"
 import * as Datasources from "@maple/domain/tinybird/datasources"
 import {
 	asDateTime64,
@@ -40,6 +40,7 @@ import {
 } from "./query-helpers"
 import { deploymentEnvExpr } from "@maple/domain/tinybird/semconv-renames"
 import type { AttributeFilter } from "@maple/domain/query-engine"
+import { spanFieldOf } from "@maple/domain/where-clause"
 import type { AttributeIndexMode } from "../../capabilities"
 import { buildAttrFilterCondition, httpDisplaySpanName } from "../../traces-shared"
 import { CHNumber } from "../schema"
@@ -887,6 +888,8 @@ export function tracesFacetsQuery(opts: TracesFacetsOpts): CHUnionQuery<TracesFa
 			value: value ?? "",
 			mode: matchMode === "contains" ? "contains" : "equals",
 		}
+		// A span field (kind, status) is the root's, as in the trace list the counts sit above.
+		const rootField = mapName === "SpanAttributes" && Option.isSome(spanFieldOf(key))
 		// Do not apply the outer root service filter here: the matching attribute may live
 		// on a downstream span owned by another service within the same trace.
 		return from(Datasources.traces)
@@ -896,6 +899,7 @@ export function tracesFacetsQuery(opts: TracesFacetsOpts): CHUnionQuery<TracesFa
 				t.Timestamp.gte(param.dateTime("startTime")),
 				t.Timestamp.lte(param.dateTime("endTime")),
 				buildAttrFilterCondition(filter, mapName, opts.attributeIndexMode),
+				rootField ? t.ParentSpanId.eq("") : undefined,
 			])
 	}
 
