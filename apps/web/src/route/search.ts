@@ -526,6 +526,8 @@ export const MetricSearch = Schema.Struct({
 	bd: StringParam,
 	/** A histogram's chart: absent is the aggregation's line, `distribution` the bucket heatmap. */
 	display: Schema.optional(Schema.Literals(["distribution"])),
+	/** The line chart also draws the window before this one. */
+	compare: Schema.optional(Schema.Literals(["previous_period"])),
 	...TimeRangeSearchFields,
 })
 

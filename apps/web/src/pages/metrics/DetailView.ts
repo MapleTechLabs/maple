@@ -60,16 +60,19 @@ import type {
 	AttributeKeyRow,
 	BreakdownRow,
 	MetricDistribution,
-	TimeseriesRows,
+	MetricScopeRow,
+	MetricTimeseries,
 } from "../../queries/metric-detail"
 import {
 	breakdownAggregation,
 	breakdownGroupBy,
 	type CatalogSummary,
+	currentSeriesRows,
 	GROUP_BY_SERIES_LIMIT,
+	groupByFields,
 	keepsMetricUnit,
 	queryLabel,
-	SERVICE_KEY,
+	seriesLabels,
 } from "./detail-derive"
 import { MetricDetailMessage } from "./detail-messages"
 import {
@@ -92,7 +95,13 @@ type Read<A> = AsyncResult.AsyncResult<A, LoadFailure>
 /** The "no breakdown" item, shown as its label. */
 export const GROUP_BY_NONE_LABEL = "Everything (no breakdown)"
 export const AGGREGATION_SELECT_ID = "metric-aggregation"
+export const COMPARISON_SELECT_ID = "metric-comparison"
 export const WHERE_TEXTAREA_ID = "metric-where-clause"
+
+const COMPARISON_ENTRIES = [
+	{ _tag: "Item" as const, item: { value: "none", label: "None" } },
+	{ _tag: "Item" as const, item: { value: "previous_period", label: "Previous period" } },
+]
 
 /** What the body draws from: the URL's choices, the reads, the charts and the drafts. */
 export type DetailState = Readonly<{
@@ -100,6 +109,8 @@ export type DetailState = Readonly<{
 	display: "line" | "distribution"
 	groupBy: string
 	breakdownKey: string
+	/** Whether the line chart also draws the window before this one. */
+	comparison: "none" | "previous_period"
 	window: Readonly<{ startTime: string; endTime: string }> | null
 	nowMs: number
 	timeZone: string
@@ -111,7 +122,10 @@ export type DetailState = Readonly<{
 	selectedCell: string | null
 	copyLinkStatus: CopyStatus
 	attributeKeys: Read<ReadonlyArray<AttributeKeyRow>>
-	timeseries: Read<TimeseriesRows>
+	/** The keys of the resources emitting the metric; a failed read only leaves them out. */
+	resourceKeys: Read<ReadonlyArray<AttributeKeyRow>>
+	scopes: Read<ReadonlyArray<MetricScopeRow>>
+	timeseries: Read<MetricTimeseries>
 	breakdown: Read<ReadonlyArray<BreakdownRow>>
 	exemplars: Read<ReadonlyArray<MetricExemplarRow>>
 	cellExemplars: Read<ReadonlyArray<MetricExemplarRow>>
@@ -161,11 +175,13 @@ export const GraduationActions = (h: H, state: DetailState) =>
 		),
 	)
 
-const scopedKeys = (state: DetailState): ReadonlyArray<string> =>
-	Option.match(dataOf(state.attributeKeys), {
+const keysOf = (read: Read<ReadonlyArray<AttributeKeyRow>>): ReadonlyArray<string> =>
+	Option.match(dataOf(read), {
 		onNone: () => [],
 		onSome: (rows) => Arr.map(rows, (row) => row.attributeKey),
 	})
+
+const scopedKeys = (state: DetailState): ReadonlyArray<string> => keysOf(state.attributeKeys)
 
 const TEXTAREA_CLASS = "min-h-8 resize-y text-base sm:text-xs"
 
@@ -202,11 +218,11 @@ export const QueryControls = (h: H, state: DetailState, summary: CatalogSummary,
 	}))
 	const groupByItems = [
 		GROUP_BY_NONE_LABEL,
-		SERVICE_KEY,
-		...Arr.map(scopedKeys(state), (key) => `attr.${key}`),
+		...groupByFields(scopedKeys(state), keysOf(state.resourceKeys)),
 	]
 	return Panel(h, { className: "flex-row flex-wrap items-start gap-x-4 gap-y-2 p-3" }).children(
 		Select(h, {
+			key: AGGREGATION_SELECT_ID,
 			props: { id: AGGREGATION_SELECT_ID, value: aggregation, entries },
 			onEmit: { ChangedValue: ({ value }) => MetricDetailMessage.PickedAggregation({ value }) },
 			view: (select) =>
@@ -255,6 +271,19 @@ export const QueryControls = (h: H, state: DetailState, summary: CatalogSummary,
 	)
 }
 
+/** The chart's second series: the same query over the window just before this one. */
+const CompareSelect = (h: H, state: DetailState) =>
+	Select(h, {
+		key: COMPARISON_SELECT_ID,
+		props: { id: COMPARISON_SELECT_ID, value: state.comparison, entries: COMPARISON_ENTRIES },
+		onEmit: { ChangedValue: ({ value }) => MetricDetailMessage.PickedComparison({ value }) },
+		view: (select) =>
+			HStack(h, { gap: "2" }).children(
+				Label(h, "Compare"),
+				SelectView(h, select, { entries: COMPARISON_ENTRIES, size: "sm", className: "w-36 text-xs" }),
+			),
+	})
+
 /** A histogram's chart choice: its aggregation's line, or the bucket heatmap. */
 const DisplayToggle = (h: H, state: DetailState) =>
 	SegmentedSelect<"line" | "distribution", MetricDetailMessage>(h, {
@@ -291,7 +320,12 @@ const ExemplarDots = (
 					rows,
 					valueFormat(unit),
 					state.timeZone,
-					lineValuesByMs(Option.getOrElse(dataOf(state.timeseries), () => [])),
+					lineValuesByMs(
+						Option.match(dataOf(state.timeseries), {
+							onNone: () => [],
+							onSome: (series) => currentSeriesRows(series.rows, series.previousSeries),
+						}),
+					),
 				),
 				activeMs: Option.getOrUndefined(Option.map(state.chart.activeKey, bucketMs)),
 				onSelect: (key) =>
@@ -314,7 +348,7 @@ const ExemplarDots = (
 const lineMax = (state: DetailState): number =>
 	Option.match(dataOf(state.timeseries), {
 		onNone: () => 0,
-		onSome: (rows) =>
+		onSome: ({ rows }) =>
 			Math.max(
 				0,
 				...Arr.flatMap(rows, (row) =>
@@ -348,17 +382,6 @@ const exemplarAxis = (
 	}
 }
 
-/** With no breakdown the one series is keyed by its query ("A"); its tooltip names the aggregation. */
-const seriesLabelsOf = (rows: TimeseriesRows, draft: MetricsQueryDraft): Record<string, string> | undefined =>
-	draft.groupBy.length > 0
-		? undefined
-		: Rec.fromEntries(
-				Arr.map(
-					Arr.filter(Rec.keys(rows[0] ?? {}), (key) => key !== "bucket"),
-					(key) => [key, draft.aggregation],
-				),
-			)
-
 const LineBody = (h: H, state: DetailState, draft: MetricsQueryDraft, unit: string) =>
 	matchRead(state.timeseries, {
 		onEmpty: () => ChartSkeleton(h, "area"),
@@ -368,7 +391,7 @@ const LineBody = (h: H, state: DetailState, draft: MetricsQueryDraft, unit: stri
 				title: "Couldn't load metric data",
 				onRetry: MetricDetailMessage.ClickedRetryChart(),
 			}),
-		onData: (rows) =>
+		onData: ({ rows, previousSeries }) =>
 			rows.length === 0
 				? EmptyMessage(h, {
 						className: hstackClass({ justify: "center", className: "h-full" }),
@@ -387,9 +410,13 @@ const LineBody = (h: H, state: DetailState, draft: MetricsQueryDraft, unit: stri
 								nowMs: state.nowMs,
 								className: chartFrameClass("fill"),
 								showTooltip: true,
-								legend: draft.groupBy.length > 0 ? "visible" : "hidden",
+								// Two windows of one series need naming as much as a breakdown does.
+								legend:
+									draft.groupBy.length > 0 || state.comparison !== "none"
+										? "visible"
+										: "hidden",
 								reportPlot: true,
-								seriesLabels: seriesLabelsOf(rows, draft),
+								seriesLabels: seriesLabels(rows, draft, previousSeries),
 								axis: exemplarAxis(state, draft.aggregation, draft.metricType),
 							}),
 							// Beside the chart, not in its inputs: the dots' clicks bind to this page,
@@ -445,9 +472,22 @@ const isCapped = (state: DetailState, draft: MetricsQueryDraft): boolean =>
 	draft.groupBy.length > 0 &&
 	Option.match(dataOf(state.timeseries), {
 		onNone: () => false,
-		onSome: (rows) =>
-			new Set(Arr.flatMap(rows, (row) => Arr.filter(Rec.keys(row), (key) => key !== "bucket"))).size >=
-			GROUP_BY_SERIES_LIMIT,
+		onSome: ({ rows, previousSeries }) =>
+			new Set(
+				Arr.flatMap(rows, (row) =>
+					Arr.filter(
+						Rec.keys(row),
+						(key) => key !== "bucket" && !Arr.contains(previousSeries, key),
+					),
+				),
+			).size >= GROUP_BY_SERIES_LIMIT,
+	})
+
+/** Why the compared window is missing beside a chart that loaded; null when it is there. */
+const comparisonErrorOf = (state: DetailState): string | null =>
+	Option.match(dataOf(state.timeseries), {
+		onNone: () => null,
+		onSome: (series) => series.comparisonError,
 	})
 
 export const MetricChart = (h: H, state: DetailState, draft: MetricsQueryDraft, declaredUnit: string) => {
@@ -457,13 +497,19 @@ export const MetricChart = (h: H, state: DetailState, draft: MetricsQueryDraft, 
 	const showsDistribution = isHistogram && state.display === "distribution"
 	const label = showsDistribution ? `distribution(${draft.metricName})` : queryLabel(draft)
 	const capped = !showsDistribution && isCapped(state, draft)
+	const comparisonError = showsDistribution ? null : comparisonErrorOf(state)
 	const notes =
-		capped || unit !== ""
+		capped || unit !== "" || comparisonError !== null
 			? HStack(h, {
 					gap: "3",
 					as: "span",
 					className: typographyClass({ size: "xs", tone: "muted" }),
 				}).children(
+					// The chart still shows this window; only the line beside it is missing.
+					comparisonError !== null &&
+						Typography(h, { tone: "warning" })
+							.attr("title", comparisonError)
+							.children("Previous period failed to load"),
 					capped && h.span.children(`Top ${GROUP_BY_SERIES_LIMIT} series`),
 					unit !== "" && h.span.children("unit: ", unit),
 				)
@@ -471,9 +517,12 @@ export const MetricChart = (h: H, state: DetailState, draft: MetricsQueryDraft, 
 	return Panel(h).children(
 		PanelHeader(h, {
 			title: Typography(h, { mono: true }).attr("title", label).children(label),
-			action: isHistogram
-				? HStack(h, { gap: "3", align: "center" }).children(notes ?? null, DisplayToggle(h, state))
-				: notes,
+			action: HStack(h, { gap: "3", align: "center" }).children(
+				notes ?? null,
+				// The heatmap has no series to set a second window beside.
+				!showsDistribution && CompareSelect(h, state),
+				isHistogram && DisplayToggle(h, state),
+			),
 			divided: false,
 			className: "px-3 pt-2.5",
 		}),
@@ -603,7 +652,7 @@ export const ExemplarsPanel = (
 	)
 }
 
-const BreakdownBars = (h: H, state: DetailState, filterKey: string) =>
+const BreakdownBars = (h: H, state: DetailState, filterKey: string, format: (value: number) => string) =>
 	matchRead(state.breakdown, {
 		onEmpty: () => SkeletonList(h, { rows: 5, rowClassName: "h-6", gap: "2" }),
 		onFailure: (failure) =>
@@ -640,7 +689,7 @@ const BreakdownBars = (h: H, state: DetailState, filterKey: string) =>
 							}),
 							h.span
 								.class("relative z-10 shrink-0 font-mono text-xs text-muted-foreground")
-								.children(formatNumber(row.value)),
+								.children(format(row.value)),
 						),
 				),
 			)
@@ -648,15 +697,21 @@ const BreakdownBars = (h: H, state: DetailState, filterKey: string) =>
 	})
 
 /** Top values of one attribute; each bar narrows the where clause. */
-export const MetricBreakdown = (h: H, state: DetailState, draft: MetricsQueryDraft) => {
+export const MetricBreakdown = (h: H, state: DetailState, draft: MetricsQueryDraft, declaredUnit: string) => {
 	const filterKey = breakdownGroupBy(state.breakdownKey)
-	const items = [SERVICE_KEY, ...scopedKeys(state)]
+	const aggregation = breakdownAggregation(draft.aggregation)
+	// A count or rate of a seconds metric is not a duration.
+	const format = valueFormat(
+		keepsMetricUnit(aggregation) ? chartUnitFromOtel(declaredUnit, draft.metricName) : undefined,
+	)
+	// The chart's group-by fields: qualified, so a datapoint key cannot pass for a resource's.
+	const items = groupByFields(scopedKeys(state), keysOf(state.resourceKeys))
 	return Panel(h).children(
 		PanelHeader(h, {
-			title: `Top values · ${breakdownAggregation(draft.aggregation)} per value`,
+			title: `Top values · ${aggregation} per value`,
 			action: Combobox(h, {
 				key: `metric-breakdown-key-${state.breakdownKey}`,
-				props: { id: "metric-breakdown-key", mode: "single", items, selected: [state.breakdownKey] },
+				props: { id: "metric-breakdown-key", mode: "single", items, selected: [filterKey] },
 				onEmit: (event) =>
 					event._tag === "ChangedValue" && event.value !== ""
 						? MetricDetailMessage.PickedBreakdownKey({ value: event.value })
@@ -672,46 +727,76 @@ export const MetricBreakdown = (h: H, state: DetailState, draft: MetricsQueryDra
 				},
 			}),
 		}),
-		h.div.class("p-3").children(BreakdownBars(h, state, filterKey)),
+		h.div.class("p-3").children(BreakdownBars(h, state, filterKey, format)),
 	)
 }
 
-const AttributesList = (h: H, state: DetailState) =>
-	matchRead(state.attributeKeys, {
+/** One line of a metadata list: a name, and what is known about it. */
+const MetadataRow = (h: H, name: string, detail: string) =>
+	HStack(h, { gap: "2", align: "center", justify: "between", as: "li", className: "text-xs" })
+		.key(`${name}\u0000${detail}`)
+		.children(
+			Typography(h, { mono: true, truncate: true }).attr("title", name).children(name),
+			detail !== "" &&
+				Typography(h, { tone: "muted", mono: true, className: "shrink-0" }).children(detail),
+		)
+
+const KeysList = (
+	h: H,
+	read: Read<ReadonlyArray<AttributeKeyRow>>,
+	text: Readonly<{ failure: string; empty: string }>,
+) =>
+	matchRead(read, {
 		onEmpty: () => Skeleton(h, { className: "h-12 w-full" }),
+		onFailure: (failure) =>
+			ErrorState(h, { failure, title: text.failure, variant: "inline", className: "py-1" }),
+		onData: (rows) =>
+			rows.length === 0
+				? Typography(h, { size: "xs", tone: "muted", as: "p" }).children(text.empty)
+				: h.ul
+						.class("space-y-1")
+						.children(
+							Arr.map(rows, (row) =>
+								MetadataRow(h, row.attributeKey, formatNumber(row.usageCount)),
+							),
+						),
+	})
+
+/** Scopes the panel lists; a metric rarely has more than one or two. */
+const SCOPE_ROWS = 5
+
+/** The libraries that record the metric, each with its version; a datapoint sent without one is left out. */
+const ScopesList = (h: H, state: DetailState) =>
+	matchRead(state.scopes, {
+		onEmpty: () => Skeleton(h, { className: "h-5 w-full" }),
 		onFailure: (failure) =>
 			ErrorState(h, {
 				failure,
-				title: "Couldn't load attribute keys",
+				title: "Couldn't load the instrumentation scope",
 				variant: "inline",
 				className: "py-1",
 			}),
-		onData: (rows) =>
-			rows.length === 0
-				? Typography(h, { size: "xs", tone: "muted", as: "p" }).children(
-						"This metric has no datapoint attributes.",
-					)
-				: h.ul.class("space-y-1").children(
-						Arr.map(rows, (row) =>
-							HStack(h, {
-								gap: "2",
-								align: "center",
-								justify: "between",
-								as: "li",
-								className: "text-xs",
-							})
-								.key(row.attributeKey)
-								.children(
-									Typography(h, { mono: true, truncate: true }).children(row.attributeKey),
-									Typography(h, {
-										tone: "muted",
-										mono: true,
-										className: "shrink-0",
-									}).children(formatNumber(row.usageCount)),
-								),
-						),
+		onData: (rows) => {
+			const named = Arr.filter(rows, (row) => row.name !== "")
+			if (named.length === 0)
+				return Typography(h, { size: "xs", tone: "muted", as: "p" }).children(
+					"No instrumentation scope was recorded with this metric.",
+				)
+			const shown = Arr.take(named, SCOPE_ROWS)
+			return VStack(h, { gap: "1" }).children(
+				h.ul
+					.class("space-y-1")
+					.children(Arr.map(shown, (row) => MetadataRow(h, row.name, row.version))),
+				named.length > shown.length &&
+					Typography(h, { size: "xs", tone: "muted", as: "p" }).children(
+						`and ${countLabel(named.length - shown.length, "more scope")}`,
 					),
+			)
+		},
 	})
+
+const SectionTitle = (h: H, text: string) =>
+	Typography(h, { size: "xs", tone: "muted", as: "p" }).children(text)
 
 const OutlineBadge = (h: H, text: string) =>
 	Badge(h, { variant: "outline", size: "xs", mono: true, className: "max-w-full" })
@@ -742,7 +827,7 @@ const PromqlSection = (h: H, summary: CatalogSummary) => {
 	)
 }
 
-/** The metric's type, unit, PromQL names, counts, services and attribute keys. */
+/** The metric's type, unit, PromQL names, counts, services, instrumentation scope and attribute keys. */
 export const MetadataPanel = (h: H, state: DetailState, summary: CatalogSummary) =>
 	Panel(h, { className: "gap-4 p-3" }).children(
 		h.div
@@ -792,10 +877,19 @@ export const MetadataPanel = (h: H, state: DetailState, summary: CatalogSummary)
 						Arr.map(summary.services, (service) => OutlineBadge(h, service)),
 					),
 				),
-		h.div
-			.class("space-y-1.5")
-			.children(
-				Typography(h, { size: "xs", tone: "muted", as: "p" }).children("Attributes"),
-				AttributesList(h, state),
-			),
+		h.div.class("space-y-1.5").children(SectionTitle(h, "Instrumentation scope"), ScopesList(h, state)),
+		h.div.class("space-y-1.5").children(
+			SectionTitle(h, "Attributes"),
+			KeysList(h, state.attributeKeys, {
+				failure: "Couldn't load attribute keys",
+				empty: "This metric has no datapoint attributes.",
+			}),
+		),
+		h.div.class("space-y-1.5").children(
+			SectionTitle(h, "Resource attributes"),
+			KeysList(h, state.resourceKeys, {
+				failure: "Couldn't load resource attribute keys",
+				empty: "No resource attributes were recorded with this metric.",
+			}),
+		),
 	)

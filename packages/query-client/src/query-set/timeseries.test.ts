@@ -401,6 +401,79 @@ describe("runTimeseriesQuerySet", () => {
 			}),
 		)
 
+		// A group value can end in " (prev)" itself, so the suffix cannot tell the windows apart.
+		it.effect("names each previous series and the current one it shadows", () =>
+			Effect.gen(function* () {
+				const { executor } = makeExecutor((request) =>
+					request.startTime === WINDOW.startTime
+						? ok([point("2026-01-02T00:00:00.000Z", { web: 4, "web (prev)": 7 })])
+						: ok([point("2026-01-01T23:00:00.000Z", { web: 3, gone: 1 })]),
+				)
+
+				const result = yield* runTimeseriesQuerySet(executor, {
+					querySet: set({
+						queries: [draft({ groupBy: ["service.name"] })],
+						comparison: { mode: "previous_period", includePercentChange: false },
+					}),
+					...WINDOW,
+				})
+
+				assert.deepStrictEqual(result.rows, [
+					{
+						bucket: "2026-01-02T00:00:00.000Z",
+						web: 4,
+						"web (prev)": 7,
+						"web (prev) (2)": 3,
+						"gone (prev)": 1,
+					},
+				])
+				assert.deepStrictEqual(result.diagnostics.comparison.previousSeries, [
+					{ name: "web (prev) (2)", current: "web" },
+					{ name: "gone (prev)", current: null },
+				])
+				assert.isNull(result.diagnostics.comparison.previousError)
+			}),
+		)
+
+		it.effect("keeps this window's rows and reports a previous window that failed", () =>
+			Effect.gen(function* () {
+				const { executor } = makeExecutor((request) =>
+					request.startTime === WINDOW.startTime
+						? ok([point("2026-01-02T00:00:00.000Z", { all: 20 })])
+						: fail("warehouse timed out"),
+				)
+
+				const result = yield* runTimeseriesQuerySet(executor, {
+					querySet: set({
+						queries: [draft({ id: "q-1", name: "Requests" })],
+						comparison: { mode: "previous_period", includePercentChange: false },
+					}),
+					...WINDOW,
+				})
+
+				assert.deepStrictEqual(result.rows, [{ bucket: "2026-01-02T00:00:00.000Z", Requests: 20 }])
+				assert.deepStrictEqual(result.diagnostics.comparison.previousSeries, [])
+				assert.strictEqual(result.diagnostics.comparison.previousError, "warehouse timed out")
+			}),
+		)
+
+		it.effect("reports no failure for a previous window that ran and held nothing", () =>
+			Effect.gen(function* () {
+				const { executor } = makeExecutor((request) =>
+					request.startTime === WINDOW.startTime
+						? ok([point("2026-01-02T00:00:00.000Z", { all: 20 })])
+						: ok([]),
+				)
+
+				const result = yield* runTimeseriesQuerySet(executor, {
+					querySet: set({ comparison: { mode: "previous_period", includePercentChange: false } }),
+					...WINDOW,
+				})
+
+				assert.isNull(result.diagnostics.comparison.previousError)
+			}),
+		)
+
 		it.effect("does not query the previous window when the current window has no data", () =>
 			Effect.gen(function* () {
 				const windows: Array<string> = []
