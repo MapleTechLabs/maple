@@ -53,6 +53,7 @@ import { headSamplerAt, type MapleSamplingOptions } from "../shared/head-sampler
 import type { MapleSpanOptions } from "../shared/span-options.js"
 
 export type { FinishedSpan, MapleSpanOptions } from "../shared/span-options.js"
+export type { MapleSamplingOptions } from "../shared/head-sampler.js"
 import { makeNoOpNotice } from "../shared/no-op-notice.js"
 import { resolveResourceFromEnv } from "../server/resource.js"
 import { SDK_VERSION } from "../version.js"
