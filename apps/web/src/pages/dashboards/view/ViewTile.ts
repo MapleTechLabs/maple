@@ -55,6 +55,8 @@ export const ViewTileProps = Schema.Struct({
 	variables: Schema.Record(Schema.String, Schema.UndefinedOr(ResolvedVariable)),
 	/** The menu starts open (a lab or parity state). */
 	isMenuInitiallyOpen: Schema.Boolean,
+	/** Drawn inside the full-width inspect dialog: hides the Expand menu item and linked cursor. */
+	isExpanded: Schema.optionalKey(Schema.Boolean),
 })
 export type ViewTileProps = typeof ViewTileProps.Type
 
@@ -216,6 +218,9 @@ const moveToEntry = (sections: ViewTileProps["sections"], widget: Widget): MenuE
 export const menuEntriesOf = (props: ViewTileProps): ReadonlyArray<MenuEntry<Msg>> => {
 	const { isEdit, widget, sections } = props
 	return [
+		...(props.isExpanded === true
+			? []
+			: [{ _tag: "Item", value: "expand", label: "Expand", icon: "MaximizeIcon" } as const]),
 		...(isEdit
 			? [
 					{ _tag: "Item", value: "edit", label: "Edit", icon: "PencilIcon" } as const,
@@ -249,14 +254,18 @@ const menuEventOf = (event: MenuEvents): Msg | undefined =>
 			? ViewTileMessage.ChangedMenuOpen({ open: event.open })
 			: undefined
 
+const domIdOf = (props: ViewTileProps): string =>
+	props.isExpanded === true ? `${props.widget.id}-expanded` : props.widget.id
+
 /** The tile's "Widget actions" kebab. */
 const WidgetMenu = (h: H, props: ViewTileProps) => {
 	const entries = menuEntriesOf(props)
 	if (entries.length === 0) return null
+	const domId = domIdOf(props)
 	return Menu(h, {
-		key: `widget-menu-${props.widget.id}`,
+		key: `widget-menu-${domId}`,
 		props: {
-			id: `dashboard-widget-menu-${props.widget.id}`,
+			id: `dashboard-widget-menu-${domId}`,
 			align: "end",
 			initialOpen: props.isMenuInitiallyOpen,
 			reportsOpen: true,
@@ -313,6 +322,8 @@ export const ViewTile = ViewTileDef.make({
 	view: (h, model) => {
 		const props = h.props
 		const widget = props.widget
+		const domId = domIdOf(props)
+		const renderWidget = props.isExpanded === true ? { ...widget, id: domId } : widget
 		const sparkSource = widget.display.sparkline?.dataSource
 		const sparkline =
 			props.sparkGate === null || sparkSource === undefined
@@ -334,7 +345,9 @@ export const ViewTile = ViewTileDef.make({
 				isEdit: props.isEdit,
 				menu: WidgetMenu(h, props),
 				isMenuOpen: model.isMenuOpen,
-				hasGrip: true,
+				hasGrip: props.isExpanded !== true,
+				isRefreshing: AsyncResult.isSuccess(h.queries.data) && h.queries.data.waiting,
+				isLinkedCursor: !props.isEdit && props.isExpanded !== true,
 				configure: props.isEdit ? ViewTileMessage.PickedAction({ value: "edit" }) : null,
 				chart: model.chart,
 				themeColors: props.themeColors,
@@ -352,13 +365,13 @@ export const ViewTile = ViewTileDef.make({
 				onSparklineChart: (message): Msg => ViewTileMessage.GotSparklineChartMessage({ message }),
 				errorDetails: (message) =>
 					ErrorDetails(h, {
-						id: `dashboard-error-details-${widget.id}`,
+						id: `dashboard-error-details-${domId}`,
 						message,
 						open: model.isDetailsOpen,
 						onOpenChange: (open) => ViewTileMessage.ChangedDetailsOpen({ open }),
 					}),
 			},
-			widget,
+			renderWidget,
 		)
 	},
 })
