@@ -1,5 +1,7 @@
 import { spawnSync } from "node:child_process"
-import { existsSync } from "node:fs"
+import { existsSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs"
+import { tmpdir } from "node:os"
+import { join } from "node:path"
 import { assert, describe, it } from "@effect/vitest"
 import {
 	SANDBOX_CHECKOUT_GRACE_MINUTES,
@@ -58,7 +60,7 @@ const trailer = (
 	exitCode: number,
 	outBytes: number,
 	errBytes: number,
-	isolation: "isolated" | "unavailable" = "isolated",
+	isolation: "isolated" | "unavailable" | "failed" = "isolated",
 ) => `\n${SANDBOX_TRAILER} ${exitCode} ${outBytes} ${errBytes} ${isolation}\n`
 
 interface FakeOptions {
@@ -162,10 +164,19 @@ describe("wrapCommand's environment", () => {
 	const runWrapped = (
 		command: string,
 		args: ReadonlyArray<string> = [],
-		options?: { readonly unshareFails?: boolean },
+		options?: {
+			readonly unshareFails?: boolean
+			readonly mountFails?: boolean
+			readonly cgroup?: { readonly root: string; readonly runDir: string }
+		},
 	) => {
-		// A cgroup root that does not exist, so a run as root never touches the host's hierarchy.
-		const wrapped = wrapCommand(request({ command, args }), { cgroupRoot: "/nonexistent/maple-cgroup" })
+		// Without a cgroup fixture, a root that does not exist, so a root run never touches the host's.
+		const wrapped = wrapCommand(
+			request({ command, args }),
+			options?.cgroup
+				? { cgroupRoot: options.cgroup.root, runDir: options.cgroup.runDir }
+				: { cgroupRoot: "/nonexistent/maple-cgroup", runDir: "/nonexistent/maple-run" },
+		)
 		const harness = Arr.join(
 			[
 				"stubdir=$(mktemp -d)",
@@ -175,7 +186,10 @@ describe("wrapCommand's environment", () => {
 					: `printf '#!/bin/sh\\nwhile [ "$#" -gt 0 ]; do if [ "$1" = "--" ]; then shift; break; fi; shift; done\\nexec "$@"\\n' > "$stubdir/unshare"`,
 				`printf '#!/bin/sh\\nshift 3\\nexec "$@"\\n' > "$stubdir/runuser"`,
 				`printf '#!/bin/sh\\nexit 0\\n' > "$stubdir/chown"`,
-				`printf '#!/bin/sh\\nexit 0\\n' > "$stubdir/mount"`,
+				// A failing mount still lets the 1m probe through, so setup fails after the probe passed.
+				options?.mountFails
+					? `printf '#!/bin/sh\\ncase "$*" in *size=1m,*) exit 0;; esac\\nexit 1\\n' > "$stubdir/mount"`
+					: `printf '#!/bin/sh\\nexit 0\\n' > "$stubdir/mount"`,
 				'chmod +x "$stubdir/unshare" "$stubdir/runuser" "$stubdir/chown" "$stubdir/mount"',
 				`PATH="$stubdir:$PATH" bash -c ${shellQuote(wrapped)}`,
 			],
@@ -218,6 +232,45 @@ describe("wrapCommand's environment", () => {
 		assert.strictEqual(ran.trailer.exitCode, 0)
 		assert.strictEqual(ran.trailer.isolation, "isolated")
 		assert.strictEqual(ran.body, payload)
+	})
+
+	it("reports a failed jail setup as such, never as the command's own exit", () => {
+		const ran = runWrapped("echo", ["should-not-run"], { mountFails: true })
+		assert.strictEqual(ran.trailer.isolation, "failed")
+		assert.strictEqual(ran.body, "")
+	})
+
+	it("puts the command in its own capped cgroup leaf and kills it afterwards", () => {
+		// A directory shaped like a cgroup v2 root; plain files stand in for the control files.
+		const fixture = mkdtempSync(join(tmpdir(), "maple-cgroup-"))
+		const root = join(fixture, "cgroup")
+		const runDir = join(fixture, "run")
+		spawnSync("mkdir", ["-p", root, runDir])
+		writeFileSync(join(root, "cgroup.procs"), "")
+		const ran = runWrapped("echo", ["ran"], { cgroup: { root, runDir } })
+		const cmds = join(root, "maple-cmds")
+		const leaves = Arr.filter(readdirSync(cmds), Str.startsWith("cmd-"))
+		const read = (name: string) => Str.trim(readFileSync(join(cmds, leaves[0] ?? "", name), "utf8"))
+		const result = {
+			ran: [ran.trailer.isolation, ran.trailer.exitCode, Str.trim(ran.body)],
+			ready: existsSync(join(runDir, "maple-sandbox-cgroup-ready")),
+			subtree: Str.trim(readFileSync(join(cmds, "cgroup.subtree_control"), "utf8")),
+			leaves: leaves.length,
+			limits: [read("pids.max"), read("memory.max"), read("memory.oom.group")],
+			joined: /^\d+$/.test(read("cgroup.procs")),
+			killed: read("cgroup.kill"),
+		}
+		rmSync(fixture, { recursive: true, force: true })
+		assert.deepStrictEqual(result, {
+			ran: ["isolated", 0, "ran"],
+			ready: true,
+			subtree: "+memory",
+			leaves: 1,
+			limits: ["256", String(2 * 1024 * 1024 * 1024), "1"],
+			// macOS ships bash 3.2, which has no $BASHPID; the image and CI run bash 5.
+			joined: spawnSync("bash", ["-c", '[ -n "$BASHPID" ]']).status === 0,
+			killed: "1",
+		})
 	})
 
 	it("refuses to run the command when namespaces cannot be opened", () => {
@@ -547,6 +600,22 @@ describe("runExec", () => {
 				request(),
 			)
 			assert.strictEqual(response._tag, "SandboxRunIsolationUnavailable")
+		}),
+	)
+
+	it.effect("answers a failed jail setup as a command that never started", () =>
+		Effect.gen(function* () {
+			const response = yield* runExec(
+				fakeContainer({
+					execs: [
+						status("ready"),
+						{ stdout: trailer(1, 0, 30, "failed"), stderr: "could not mount a private /tmp" },
+					],
+				}),
+				request(),
+			)
+			assert.strictEqual(response._tag, "SandboxRunUnavailable")
+			if (response._tag === "SandboxRunUnavailable") assert.include(response.message, "private /tmp")
 		}),
 	)
 
