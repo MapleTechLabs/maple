@@ -15,6 +15,7 @@ import { AuditLogService } from "@maple/backend/services/audit/AuditLogService"
 import { ApiKeysService } from "@maple/backend/services/org/ApiKeysService"
 import { AuthService } from "@maple/backend/services/auth/AuthService"
 import { PromqlQueryService } from "@maple/backend/services/promql/PromqlQueryService"
+import { METRIC_UNIT_SEPARATOR } from "@maple/query-engine/ch"
 import { compiledQueryOf } from "@maple/query-engine/execution"
 import { V2TransportErrorBoundaryLive } from "./error-envelope"
 import { ApiV2RateLimiterAllowAllLayer, makeWarehouseServiceStub } from "./v2-test-support"
@@ -81,6 +82,34 @@ const catalogWarehouse = makeWarehouseServiceStub({
 					: [],
 			)
 			.pipe(Effect.orDie)
+	},
+})
+
+/** A trace or span id of one repeated hex digit. */
+const hexId = (digit: string, length: 16 | 32): string => Str.repeat(length)(digit)
+
+/** One histogram whose `/checkout` series holds two exemplars; the second names no span. */
+const exemplarWarehouse = makeWarehouseServiceStub({
+	compiledQuery: (_tenant, compiled) => {
+		const query = compiledQueryOf(compiled)
+		const rows = Str.includes("FROM metric_catalog")(query.sql)
+			? [{ metricName: "http.duration", metricType: "histogram", unit: "s", isMonotonic: 0 }]
+			: Str.includes("ExemplarsTraceId")(query.sql)
+				? [
+						{
+							metricName: `http.duration${METRIC_UNIT_SEPARATOR}s`,
+							labelKey: "1",
+							serviceName: "api",
+							attributes: { "http.route": "/checkout" },
+							resourceAttributes: { "service.name": "api", "service.instance.id": "pod-1" },
+							timestamps: [(T - 60) * 1000 + 479, (T - 30) * 1000],
+							values: [0.25, 1e-7],
+							traceIds: [hexId("a", 32), hexId("b", 32)],
+							spanIds: [hexId("c", 16), ""],
+						},
+					]
+				: []
+		return query.decodeRows(rows).pipe(Effect.orDie)
 	},
 })
 
@@ -424,6 +453,59 @@ describe("v2 Prometheus discovery API", () => {
 			status: "success",
 			data: [],
 		})
+		await harness.dispose()
+	})
+
+	it("answers query_exemplars in Prometheus' shape for the series the query selects", async () => {
+		const harness = makeHarness(exemplarWarehouse)
+		const key = await harness.bootstrapKey(["metrics:read"])
+		const query = "histogram_quantile(0.9, sum by (le) (rate(http_duration_seconds_bucket[5m])))"
+		const expected = {
+			status: "success",
+			data: [
+				{
+					seriesLabels: {
+						__name__: "http_duration_seconds_bucket",
+						job: "api",
+						instance: "pod-1",
+						http_route: "/checkout",
+					},
+					exemplars: [
+						{
+							labels: { trace_id: hexId("a", 32), span_id: hexId("c", 16) },
+							value: "0.25",
+							timestamp: T - 60 + 0.479,
+						},
+						{ labels: { trace_id: hexId("b", 32) }, value: "0.0000001", timestamp: T - 30 },
+					],
+				},
+			],
+		}
+		const range = { start: String(T - 3600), end: String(T) }
+		const get = await harness.send(
+			key.secret,
+			`/query_exemplars?${new URLSearchParams({ query, ...range }).toString()}`,
+		)
+		expect(get.status).toBe(200)
+		expect(get.body).toEqual(expected)
+		// Grafana POSTs the same parameters as a form; start and end are optional, as in Prometheus.
+		const post = await harness.send(key.secret, "/query_exemplars", new URLSearchParams({ query }))
+		expect(post.body).toEqual(expected)
+		// A matcher the series fails selects nothing, and bad PromQL is bad_data.
+		const other = await harness.send(
+			key.secret,
+			"/query_exemplars",
+			new URLSearchParams({ query: 'http_duration_seconds_bucket{job="worker"}', ...range }),
+		)
+		expect(other.body).toEqual({ status: "success", data: [] })
+		const bad = await harness.send(key.secret, "/query_exemplars", new URLSearchParams({ query: "sum(" }))
+		expect(bad.status).toBe(400)
+		expect(bad.body).toMatchObject({ status: "error", errorType: "bad_data" })
+		const denied = await harness.send(
+			(await harness.bootstrapKey(["traces:read"])).secret,
+			`/query_exemplars?${new URLSearchParams({ query }).toString()}`,
+		)
+		expect(denied.status).toBe(403)
 		await harness.dispose()
 	})
 

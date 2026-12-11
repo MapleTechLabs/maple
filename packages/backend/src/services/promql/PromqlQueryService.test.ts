@@ -380,7 +380,9 @@ const labelsRow = (metricName: string, attributes: Record<string, string>) => ({
 	bounds: [],
 })
 
-/** Answers each warehouse read by the table it reads, recording the SQL that ran. */
+/** A trace or span id of one repeated hex digit. */
+const hexId = (digit: string, length: 16 | 32): string => Str.repeat(length)(digit)
+
 /** One histogram series' exemplars as the warehouse returns them: newest first here, on purpose. */
 const EXEMPLARS_ROW = {
 	metricName: `http.duration${METRIC_UNIT_SEPARATOR}s`,
@@ -390,10 +392,11 @@ const EXEMPLARS_ROW = {
 	resourceAttributes: { "service.name": "api" },
 	timestamps: [1_750_000_000_000, 1_749_999_990_000],
 	values: [0.9, 0.2],
-	traceIds: ["b".repeat(32), "a".repeat(32)],
-	spanIds: ["b".repeat(16), ""],
+	traceIds: [hexId("b", 32), hexId("a", 32)],
+	spanIds: [hexId("b", 16), ""],
 }
 
+/** Answers each warehouse read by the table it reads, recording the SQL that ran. */
 const recordingWarehouse = (catalog?: ReadonlyArray<Record<string, unknown>>) => {
 	const statements: Array<string> = []
 	const rowsFor = (sql: string): ReadonlyArray<Record<string, unknown>> => {
@@ -783,14 +786,14 @@ describe("PromqlQueryService warnings", () => {
 							{
 								timestampMs: 1_749_999_990_000,
 								value: 0.2,
-								traceId: "a".repeat(32),
+								traceId: hexId("a", 32),
 								spanId: "",
 							},
 							{
 								timestampMs: 1_750_000_000_000,
 								value: 0.9,
-								traceId: "b".repeat(32),
-								spanId: "b".repeat(16),
+								traceId: hexId("b", 32),
+								spanId: hexId("b", 16),
 							},
 						],
 					},

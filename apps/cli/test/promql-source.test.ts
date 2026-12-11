@@ -527,6 +527,9 @@ const targetInfoSeries: ReadonlyArray<ExpectedSeries> = [
 	},
 ]
 
+/** A trace or span id of one repeated hex digit. */
+const hexId = (digit: string, length: 16 | 32): string => Str.repeat(length)(digit)
+
 // Exemplars: a histogram whose cumulative reservoir repeats two observations on its next export.
 const ORG_E = "org_promql_exemplars"
 type StoredExemplar = readonly [atMs: number | "none", value: number, traceId: string, spanId: string]
@@ -556,9 +559,9 @@ const insertWithExemplars = (
 }
 
 const EXEMPLAR_RESOURCE = { "service.name": "checkout", "service.instance.id": "pod-1" }
-const TRACE = { a: "a".repeat(32), b: "b".repeat(32), c: "c".repeat(32), d: "d".repeat(32) }
-const SLOW: StoredExemplar = [55 * SECOND_MS, 0.9, TRACE.b, "b".repeat(16)]
-const FAST: StoredExemplar = [50 * SECOND_MS, 0.2, TRACE.a, "a".repeat(16)]
+const TRACE = { a: hexId("a", 32), b: hexId("b", 32), c: hexId("c", 32), d: hexId("d", 32) }
+const SLOW: StoredExemplar = [55 * SECOND_MS, 0.9, TRACE.b, hexId("b", 16)]
+const FAST: StoredExemplar = [50 * SECOND_MS, 0.2, TRACE.a, hexId("a", 16)]
 
 describeWithChdb("PromQL selector source", () => {
 	let root = ""
@@ -1105,15 +1108,15 @@ describeWithChdb("PromQL selector source", () => {
 			...routeA,
 			atMs: 3 * MINUTE_MS,
 			exemplars: [
-				["none", 0.7, TRACE.d, "d".repeat(16)],
-				[-MINUTE_MS, 9, TRACE.d, "d".repeat(16)],
+				["none", 0.7, TRACE.d, hexId("d", 16)],
+				[-MINUTE_MS, 9, TRACE.d, hexId("d", 16)],
 			],
 		})
 		insertWithExemplars(db, {
 			...histogram,
 			attributes: { route: "/b" },
 			atMs: MINUTE_MS,
-			exemplars: [[40 * SECOND_MS, 3, TRACE.c, "c".repeat(16)]],
+			exemplars: [[40 * SECOND_MS, 3, TRACE.c, hexId("c", 16)]],
 		})
 		const exemplarsOf = (matchers: ReadonlyArray<Matcher>, perSeries: number) => {
 			const window = { startMs: BASE_MS, endMs: BASE_MS + 5 * MINUTE_MS }
@@ -1146,10 +1149,10 @@ describeWithChdb("PromQL selector source", () => {
 					route: "/a",
 				},
 				exemplars: [
-					{ timestampMs: BASE_MS + 50_000, value: 0.2, traceId: TRACE.a, spanId: "a".repeat(16) },
-					{ timestampMs: BASE_MS + 55_000, value: 0.9, traceId: TRACE.b, spanId: "b".repeat(16) },
+					{ timestampMs: BASE_MS + 50_000, value: 0.2, traceId: TRACE.a, spanId: hexId("a", 16) },
+					{ timestampMs: BASE_MS + 55_000, value: 0.9, traceId: TRACE.b, spanId: hexId("b", 16) },
 					{ timestampMs: BASE_MS + 110_000, value: 0.4, traceId: TRACE.c, spanId: "" },
-					{ timestampMs: BASE_MS + 180_000, value: 0.7, traceId: TRACE.d, spanId: "d".repeat(16) },
+					{ timestampMs: BASE_MS + 180_000, value: 0.7, traceId: TRACE.d, spanId: hexId("d", 16) },
 				],
 			},
 		])
