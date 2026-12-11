@@ -6,10 +6,9 @@ import { Component } from "effect/ui"
 import { HtmlLocator, HtmlScene } from "effect/ui/html/testing"
 import { Locator, Scene } from "effect/ui/testing"
 import { componentHtml } from "@maple/views/testing/render"
-import { Array as Arr, Effect, Option, type Scope, String as Str } from "effect"
+import { Array as Arr, Effect, Option, Schema, type Scope, String as Str } from "effect"
 import { describe, expect, it } from "vitest"
 import type { MetricSearch } from "../../route/search"
-import { Combobox } from "@maple/views/kit/Combobox"
 import { WhereFieldEvents, WhereFieldNoDeps } from "../../kit/WhereField"
 import { metricDetailFixtureLayer, metricDetailFixtureProps } from "./detail-fixtures"
 import { Navigate } from "../../app-requests"
@@ -78,6 +77,16 @@ const shown = (
 		)
 		return s
 	})
+
+/** A picker's props as the query row and the breakdown panel hand them to the kit. */
+const decodeControl = Schema.decodeUnknownOption(
+	Schema.Struct({
+		id: Schema.String,
+		items: Schema.optional(Schema.Array(Schema.String)),
+		selected: Schema.optional(Schema.Array(Schema.String)),
+		value: Schema.optional(Schema.String),
+	}),
+)
 
 describe("metric page view", () => {
 	it("shows the query, the breakdown and the catalog summary", () =>
@@ -179,8 +188,14 @@ describe("metric page view", () => {
 			run(
 				Effect.gen(function* () {
 					const s = yield* shown({ groupBy: "resource.host.name", bd: "resource.host.name" })
-					const [groupBy, breakdown] = Scene.children(s.view, Combobox)
-					expect(groupBy?.props).toMatchObject({
+					const propsOf = (id: string) =>
+						Arr.findFirst(
+							Arr.getSomes(
+								Arr.map(Scene.children(s.view), (child) => decodeControl(child.props)),
+							),
+							(props) => props.id === id,
+						).pipe(Option.getOrUndefined)
+					expect(propsOf("metric-group-by")).toMatchObject({
 						selected: ["resource.host.name"],
 						items: [
 							"Everything (no breakdown)",
@@ -191,7 +206,7 @@ describe("metric page view", () => {
 							"resource.k8s.pod.name",
 						],
 					})
-					expect(breakdown?.props).toMatchObject({
+					expect(propsOf("metric-breakdown-key")).toMatchObject({
 						selected: ["resource.host.name"],
 						items: [
 							"service.name",
@@ -201,6 +216,7 @@ describe("metric page view", () => {
 							"resource.k8s.pod.name",
 						],
 					})
+					expect(propsOf("metric-comparison")).toMatchObject({ value: "none" })
 					s.expect(text(`avg(${DETAIL_NAME}) by resource.host.name`)).toExist()
 					s.expect(
 						role("button", { name: /^Filter to resource\.host\.name = payment-svc/ }),

@@ -8,7 +8,11 @@
  */
 import { Query } from "effect/ui"
 import { MetricDistributionRow, MetricExemplarRow } from "@maple/domain/http"
-import { MetricsQueryDraftSchema, QUERY_BUILDER_METRIC_TYPES } from "@maple/query-model"
+import {
+	MetricsQueryDraftSchema,
+	QUERY_BUILDER_METRIC_TYPES,
+	QueryComparisonSchema,
+} from "@maple/query-model"
 import { LoadFailure } from "@maple/views/data/load-failure"
 import { getMetricAttributeKeys, getMetricScopes } from "@maple/web-data/warehouse/metrics"
 import { getMetricDistribution, getMetricExemplars } from "@maple/web-data/warehouse/metric-detail"
@@ -58,6 +62,13 @@ export type AttributeKeysArgs = typeof AttributeKeysArgs.Type
 /** One query draft over the window. */
 export const DraftArgs = Schema.Struct({ orgId: Schema.String, ...window, query: MetricsQueryDraftSchema })
 export type DraftArgs = typeof DraftArgs.Type
+
+/** The chart's draft, with the window before it when the page compares. */
+export const TimeseriesArgs = Schema.Struct({
+	...DraftArgs.fields,
+	comparison: Schema.optional(QueryComparisonSchema),
+})
+export type TimeseriesArgs = typeof TimeseriesArgs.Type
 
 /** The exemplars of the draft's scope, or of one heatmap cell when `cell` is set. */
 export const ExemplarArgs = Schema.Struct({
@@ -124,18 +135,20 @@ export class GetMetricScopes extends Query.Service<GetMetricScopes>()("maple/Get
 	static readonly layer = this.toLayer((args) => warehouseRead(getMetricScopes({ data: dataOf(args) })))
 }
 
-/** The chart's series for the draft. */
+/** The chart's series for the draft, the previous window's beside them when compared. */
 export class GetMetricTimeseries extends Query.Service<GetMetricTimeseries>()("maple/GetMetricTimeseries", {
-	args: DraftArgs,
+	args: TimeseriesArgs,
 	success: TimeseriesRows,
 	error: LoadFailure,
 	staleTime: "30 seconds",
 	tags: [MetricsTag],
 }) {
-	static readonly layer = this.toLayer(({ startTime, endTime, query }) =>
+	static readonly layer = this.toLayer(({ startTime, endTime, query, comparison }) =>
 		warehouseRead(
 			Effect.map(
-				getQueryBuilderTimeseries({ data: { startTime, endTime, queries: [{ ...query }] } }),
+				getQueryBuilderTimeseries({
+					data: { startTime, endTime, queries: [{ ...query }], comparison },
+				}),
 				(response) => response.data,
 			),
 		),

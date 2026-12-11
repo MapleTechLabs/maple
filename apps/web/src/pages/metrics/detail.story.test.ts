@@ -11,7 +11,7 @@ import { assert, describe, expect, it } from "vitest"
 import { behindToastContent } from "../dashboards/model/kit/store"
 import type { MetricSearch } from "../../route/search"
 import { Navigate } from "../../app-requests"
-import { AttributeKeysArgs, DraftArgs, ExemplarArgs } from "../../queries/metric-detail"
+import { AttributeKeysArgs, DraftArgs, ExemplarArgs, TimeseriesArgs } from "../../queries/metric-detail"
 import { ListMetricsArgs } from "../../queries/metrics"
 import { RefreshMetrics } from "./browse-messages"
 import { appendWhereFilter } from "./detail-derive"
@@ -217,6 +217,31 @@ describe("metric page steps", () => {
 					expect(appendWhereFilter('service.name = "a" AND x = "1"', "service.name", "b")).toBe(
 						'service.name = "b" AND x = "1"',
 					)
+				}),
+			),
+		).resolves.toBeUndefined())
+
+	it("picking the previous period puts it in the URL, and the chart alone reads the window before", () =>
+		expect(
+			story(
+				Effect.gen(function* () {
+					const s = yield* page({})
+					assert.isUndefined(argsOf(s, "timeseries", TimeseriesArgs)?.comparison)
+					s.send(MetricDetailMessage.PickedComparison({ value: "previous_period" }))
+					assert.deepStrictEqual(navigated(s), {
+						url: `/metrics/${DETAIL_NAME}?compare=previous_period`,
+						isReplace: true,
+					})
+					const compared = yield* page({ compare: "previous_period" })
+					assert.deepStrictEqual(argsOf(compared, "timeseries", TimeseriesArgs)?.comparison, {
+						mode: "previous_period",
+						includePercentChange: false,
+					})
+					compared.send(MetricDetailMessage.PickedComparison({ value: "none" }))
+					assert.deepStrictEqual(navigated(compared), {
+						url: `/metrics/${DETAIL_NAME}`,
+						isReplace: true,
+					})
 				}),
 			),
 		).resolves.toBeUndefined())

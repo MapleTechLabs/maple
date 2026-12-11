@@ -30,6 +30,8 @@ export const MetricDetailMessage = UiSchema.TaggedEnum({
 	ReadRoute: { href: Schema.String, where: Schema.String, step: Schema.String },
 	PickedAggregation: { value: Schema.String },
 	PickedGroupBy: { value: Schema.String },
+	/** The chart's comparison: `previous_period`, or anything else for none. */
+	PickedComparison: { value: Schema.String },
 	PickedBreakdownKey: { value: Schema.String },
 	/** The where field asks for new text: typed, or a suggestion applied. */
 	RequestedWhere: { expression: Schema.String },

@@ -67,11 +67,14 @@ import {
 	breakdownAggregation,
 	breakdownGroupBy,
 	type CatalogSummary,
+	currentSeriesRows,
 	GROUP_BY_SERIES_LIMIT,
 	groupByFields,
+	isPreviousSeries,
 	keepsMetricUnit,
 	queryLabel,
 	resourceFields,
+	seriesLabels,
 	SERVICE_KEY,
 } from "./detail-derive"
 import { MetricDetailMessage } from "./detail-messages"
@@ -95,7 +98,13 @@ type Read<A> = AsyncResult.AsyncResult<A, LoadFailure>
 /** The "no breakdown" item, shown as its label. */
 export const GROUP_BY_NONE_LABEL = "Everything (no breakdown)"
 export const AGGREGATION_SELECT_ID = "metric-aggregation"
+export const COMPARISON_SELECT_ID = "metric-comparison"
 export const WHERE_TEXTAREA_ID = "metric-where-clause"
+
+const COMPARISON_ENTRIES = [
+	{ _tag: "Item" as const, item: { value: "none", label: "None" } },
+	{ _tag: "Item" as const, item: { value: "previous_period", label: "Previous period" } },
+]
 
 /** What the body draws from: the URL's choices, the reads, the charts and the drafts. */
 export type DetailState = Readonly<{
@@ -103,6 +112,8 @@ export type DetailState = Readonly<{
 	display: "line" | "distribution"
 	groupBy: string
 	breakdownKey: string
+	/** Whether the line chart also draws the window before this one. */
+	comparison: "none" | "previous_period"
 	window: Readonly<{ startTime: string; endTime: string }> | null
 	nowMs: number
 	timeZone: string
@@ -214,6 +225,7 @@ export const QueryControls = (h: H, state: DetailState, summary: CatalogSummary,
 	]
 	return Panel(h, { className: "flex-row flex-wrap items-start gap-x-4 gap-y-2 p-3" }).children(
 		Select(h, {
+			key: AGGREGATION_SELECT_ID,
 			props: { id: AGGREGATION_SELECT_ID, value: aggregation, entries },
 			onEmit: { ChangedValue: ({ value }) => MetricDetailMessage.PickedAggregation({ value }) },
 			view: (select) =>
@@ -242,6 +254,20 @@ export const QueryControls = (h: H, state: DetailState, summary: CatalogSummary,
 				})
 				return HStack(h, { gap: "2" }).children(Label(h, "Group by"), parts.field, parts.rest)
 			},
+		}),
+		Select(h, {
+			key: COMPARISON_SELECT_ID,
+			props: { id: COMPARISON_SELECT_ID, value: state.comparison, entries: COMPARISON_ENTRIES },
+			onEmit: { ChangedValue: ({ value }) => MetricDetailMessage.PickedComparison({ value }) },
+			view: (select) =>
+				HStack(h, { gap: "2" }).children(
+					Label(h, "Compare"),
+					SelectView(h, select, {
+						entries: COMPARISON_ENTRIES,
+						size: "sm",
+						className: "w-36 text-xs",
+					}),
+				),
 		}),
 		HStack(h, { gap: "2" }).children(
 			Label(h, "Every"),
@@ -298,7 +324,7 @@ const ExemplarDots = (
 					rows,
 					valueFormat(unit),
 					state.timeZone,
-					lineValuesByMs(Option.getOrElse(dataOf(state.timeseries), () => [])),
+					lineValuesByMs(currentSeriesRows(Option.getOrElse(dataOf(state.timeseries), () => []))),
 				),
 				activeMs: Option.getOrUndefined(Option.map(state.chart.activeKey, bucketMs)),
 				onSelect: (key) =>
@@ -355,17 +381,6 @@ const exemplarAxis = (
 	}
 }
 
-/** With no breakdown the one series is keyed by its query ("A"); its tooltip names the aggregation. */
-const seriesLabelsOf = (rows: TimeseriesRows, draft: MetricsQueryDraft): Record<string, string> | undefined =>
-	draft.groupBy.length > 0
-		? undefined
-		: Rec.fromEntries(
-				Arr.map(
-					Arr.filter(Rec.keys(rows[0] ?? {}), (key) => key !== "bucket"),
-					(key) => [key, draft.aggregation],
-				),
-			)
-
 const LineBody = (h: H, state: DetailState, draft: MetricsQueryDraft, unit: string) =>
 	matchRead(state.timeseries, {
 		onEmpty: () => ChartSkeleton(h, "area"),
@@ -394,9 +409,13 @@ const LineBody = (h: H, state: DetailState, draft: MetricsQueryDraft, unit: stri
 								nowMs: state.nowMs,
 								className: chartFrameClass("fill"),
 								showTooltip: true,
-								legend: draft.groupBy.length > 0 ? "visible" : "hidden",
+								// Two windows of one series need naming as much as a breakdown does.
+								legend:
+									draft.groupBy.length > 0 || state.comparison !== "none"
+										? "visible"
+										: "hidden",
 								reportPlot: true,
-								seriesLabels: seriesLabelsOf(rows, draft),
+								seriesLabels: seriesLabels(rows, draft),
 								axis: exemplarAxis(state, draft.aggregation, draft.metricType),
 							}),
 							// Beside the chart, not in its inputs: the dots' clicks bind to this page,
@@ -453,8 +472,11 @@ const isCapped = (state: DetailState, draft: MetricsQueryDraft): boolean =>
 	Option.match(dataOf(state.timeseries), {
 		onNone: () => false,
 		onSome: (rows) =>
-			new Set(Arr.flatMap(rows, (row) => Arr.filter(Rec.keys(row), (key) => key !== "bucket"))).size >=
-			GROUP_BY_SERIES_LIMIT,
+			new Set(
+				Arr.flatMap(rows, (row) =>
+					Arr.filter(Rec.keys(row), (key) => key !== "bucket" && !isPreviousSeries(key)),
+				),
+			).size >= GROUP_BY_SERIES_LIMIT,
 	})
 
 export const MetricChart = (h: H, state: DetailState, draft: MetricsQueryDraft, declaredUnit: string) => {

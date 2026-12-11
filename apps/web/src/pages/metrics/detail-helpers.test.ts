@@ -12,8 +12,12 @@ import {
 	buildBreakdownDraft,
 	buildMetricExplorerDraft,
 	type CatalogSummary,
+	chartComparison,
 	chartQuery,
+	currentSeriesRows,
 	groupByFields,
+	isPreviousSeries,
+	seriesLabels,
 } from "./detail-derive"
 import { distributionCells, exemplarDots, lineValuesByMs, timeGrid, valueFormat } from "./exemplars"
 import { DISTRIBUTION, EXEMPLARS } from "./fixture-data"
@@ -206,5 +210,37 @@ describe("resource group-by", () => {
 			groupBy: "resource_attribute",
 			filters: { groupByResourceAttributeKey: "host.name" },
 		})
+	})
+})
+
+describe("previous period compare", () => {
+	const rows = [
+		{ bucket: MINUTE_A, A: 4, "A (prev)": 9 },
+		{ bucket: MINUTE_B, A: 6, "A (prev)": 2 },
+	]
+
+	test("the URL's compare asks the chart for the window before, with no percent series", () => {
+		expect(chartComparison("previous_period")).toEqual({
+			mode: "previous_period",
+			includePercentChange: false,
+		})
+		expect(chartComparison(undefined)).toBeUndefined()
+	})
+
+	test("the previous window's series are told apart, and named after the aggregation", () => {
+		expect(isPreviousSeries("A (prev)")).toBe(true)
+		expect(isPreviousSeries("A")).toBe(false)
+		const ungrouped = buildMetricExplorerDraft(summaryOf("gauge", false), {})
+		expect(seriesLabels(rows, ungrouped)).toEqual({ A: "avg", "A (prev)": "avg, previous period" })
+		const grouped = buildMetricExplorerDraft(summaryOf("gauge", false), { groupBy: "service.name" })
+		expect(seriesLabels(rows, grouped)).toBeUndefined()
+	})
+
+	test("an exemplar is measured against this window's line, never the previous one's", () => {
+		expect(currentSeriesRows(rows)).toEqual([
+			{ bucket: MINUTE_A, A: 4 },
+			{ bucket: MINUTE_B, A: 6 },
+		])
+		expect([...lineValuesByMs(currentSeriesRows(rows)).values()]).toEqual([4, 6])
 	})
 })

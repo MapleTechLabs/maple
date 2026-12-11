@@ -15,6 +15,7 @@ export interface QueryState {
 	readonly groupBy?: string | undefined
 	readonly step?: string | undefined
 	readonly bd?: string | undefined
+	readonly compare?: "previous_period" | undefined
 }
 
 /** The union of the catalog rows for one metric name. */
@@ -122,6 +123,40 @@ export const GROUP_BY_SERIES_LIMIT = 20
 /** The chart's query: a group-by caps the series in SQL. */
 export const chartQuery = (draft: MetricsQueryDraft): typeof MetricsQueryDraftSchema.Type =>
 	draft.groupBy.length > 0 ? { ...draft, seriesLimit: String(GROUP_BY_SERIES_LIMIT) } : draft
+
+/** The chart's comparison for the URL's `compare`: the window before, with no percent series. */
+export const chartComparison = (compare: QueryState["compare"]) =>
+	Option.getOrUndefined(
+		Option.map(Option.fromNullishOr(compare), (mode) => ({ mode, includePercentChange: false })),
+	)
+
+// The query set names a previous-window series after its own, with this suffix.
+const PREVIOUS_SUFFIX = " (prev)"
+
+export const isPreviousSeries = (key: string): boolean => Str.endsWith(PREVIOUS_SUFFIX)(key)
+
+type SeriesRow = Readonly<Record<string, string | number | boolean>>
+
+/** The rows with this window's series only. */
+export const currentSeriesRows = (rows: ReadonlyArray<SeriesRow>): ReadonlyArray<SeriesRow> =>
+	Arr.map(rows, (row) => Rec.filter(row, (_, key) => !isPreviousSeries(key)))
+
+/** With no breakdown a series is keyed by its query ("A"); its tooltip names the aggregation instead. */
+export const seriesLabels = (
+	rows: ReadonlyArray<SeriesRow>,
+	draft: MetricsQueryDraft,
+): Record<string, string> | undefined =>
+	draft.groupBy.length > 0
+		? undefined
+		: Rec.fromEntries(
+				Arr.map(
+					Arr.filter(Rec.keys(rows[0] ?? {}), (key) => key !== "bucket"),
+					(key) => [
+						key,
+						isPreviousSeries(key) ? `${draft.aggregation}, previous period` : draft.aggregation,
+					],
+				),
+			)
 
 export const queryLabel = (draft: MetricsQueryDraft): string =>
 	`${draft.aggregation}(${draft.metricName})${draft.groupBy[0] === undefined ? "" : ` by ${draft.groupBy[0]}`}`

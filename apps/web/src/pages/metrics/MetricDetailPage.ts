@@ -57,6 +57,7 @@ import {
 	buildBreakdownDraft,
 	buildMetricExplorerDraft,
 	type CatalogSummary,
+	chartComparison,
 	chartQuery,
 	SERVICE_KEY,
 	summarizeCatalogRows,
@@ -266,6 +267,7 @@ const MetricDetailDef = Html.component({
 							orgId: props.context.orgId,
 							...window,
 							query: chartQuery(buildMetricExplorerDraft(summary, props.search)),
+							comparison: chartComparison(props.search.compare),
 						}
 			},
 		},
@@ -357,6 +359,7 @@ const stateOf = (props: MetricDetailProps, model: MetricDetailModel, queries: Qu
 			? GROUP_BY_NONE_LABEL
 			: props.search.groupBy,
 	breakdownKey: breakdownKeyOf(props.search),
+	comparison: props.search.compare ?? "none",
 	window: windowOf(queries.window),
 	nowMs: AsyncResult.isSuccess(queries.window) ? queries.window.value.nowMs : 0,
 	timeZone: props.context.timeZone,
@@ -484,6 +487,13 @@ export const metricDetailImpl = {
 				navigateTo($.props, {
 					...$.props.search,
 					groupBy: value === GROUP_BY_NONE_LABEL ? undefined : value,
+				}),
+			),
+		PickedComparison: ($, { value }) =>
+			$.run(
+				navigateTo($.props, {
+					...$.props.search,
+					compare: value === "previous_period" ? value : undefined,
 				}),
 			),
 		PickedBreakdownKey: ($, { value }) => $.run(navigateTo($.props, { ...$.props.search, bd: value })),
