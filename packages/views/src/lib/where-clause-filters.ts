@@ -6,7 +6,7 @@ import {
 	type Operator,
 	type ParsedClause,
 } from "@maple/domain/where-clause"
-import { Array as Arr, String as Str, UndefinedOr } from "effect"
+import { Array as Arr, String as Str } from "effect"
 
 // The signal-agnostic half of a where clause: operators, `attr.*` / `resource.*` predicates and
 // `(a OR b)` groups. Each signal (traces, logs) maps its own named fields on top.
@@ -112,20 +112,20 @@ export interface ExactAttributeFilterEntry extends ExactAttributeFilterLeaf {
 const toExactLeaf = (entry: AttributeFilterEntryLeaf): ExactAttributeFilterLeaf => ({
 	key: entry.key,
 	value: entry.value,
-	...UndefinedOr.map(entry.matchMode, (matchMode) => ({ matchMode })),
-	...UndefinedOr.map(entry.negated, (negated) => ({ negated })),
+	...(entry.matchMode !== undefined && { matchMode: entry.matchMode }),
+	...(entry.negated !== undefined && { negated: entry.negated }),
 })
 
 /** Entries for the URL search: drops the `undefined` keys a parsed clause may carry. */
 export const toExactAttributeFilters = (
 	entries: ReadonlyArray<AttributeFilterEntry> | undefined,
 ): ReadonlyArray<ExactAttributeFilterEntry> | undefined =>
-	UndefinedOr.map(entries, (entries) =>
-		Arr.map(entries, (entry) => ({
-			...toExactLeaf(entry),
-			...UndefinedOr.map(entry.or, (or) => ({ or: Arr.map(or, toExactLeaf) })),
-		})),
-	)
+	entries === undefined
+		? undefined
+		: Arr.map(entries, (entry) => ({
+				...toExactLeaf(entry),
+				...(entry.or !== undefined && { or: Arr.map(entry.or, toExactLeaf) }),
+			}))
 
 /** What every signal's parsed clause carries: the two attribute maps. */
 export interface AttributeMaps {
@@ -233,7 +233,6 @@ export function parseFilterClauses<F extends AttributeMaps>(
 					: alone.resourceAttributeFilters.length === 1 && alone.attributeFilters.length === 0
 						? "resourceAttributeFilters"
 						: undefined
-			// oxlint-disable-next-line maple/no-manual-undefined-map -- a generic call widens `map`'s literal union to `string`
 			const entry = map === undefined ? undefined : alone[map][0]
 			if (memberWarnings.length > 0 || setsOtherField || map === undefined || entry === undefined) {
 				members.length = 0

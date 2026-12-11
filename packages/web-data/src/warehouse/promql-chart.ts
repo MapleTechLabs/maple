@@ -1,4 +1,4 @@
-import { Effect, Schema, UndefinedOr } from "effect"
+import { Effect, Schema } from "effect"
 import { PromqlDiscoverRequest, PromqlExecuteRequest, RawSqlDisplayType } from "@maple/domain/http"
 import { MAX_PROMQL_LEGEND_LENGTH, MAX_PROMQL_QUERY_LENGTH } from "@maple/primitives"
 import { MapleInternalHttp } from "./warehouse-services"
@@ -39,10 +39,14 @@ export const getPromqlChart = Effect.fn("QueryEngine.getPromqlChart")(function* 
 					query: input.promql,
 					startTime: input.startTime,
 					endTime: input.endTime,
-					...UndefinedOr.map(input.legendFormat, (legendFormat) => ({ legendFormat })),
-					...UndefinedOr.map(input.minStepSeconds, (minStepSeconds) => ({ minStepSeconds })),
-					...UndefinedOr.map(input.maxDataPoints, (maxDataPoints) => ({ maxDataPoints })),
-					...UndefinedOr.map(displayType, (displayType) => ({ displayType })),
+					...(input.legendFormat === undefined ? undefined : { legendFormat: input.legendFormat }),
+					...(input.minStepSeconds === undefined
+						? undefined
+						: { minStepSeconds: input.minStepSeconds }),
+					...(input.maxDataPoints === undefined
+						? undefined
+						: { maxDataPoints: input.maxDataPoints }),
+					...(displayType === undefined ? undefined : { displayType }),
 				}),
 			})
 		}),
@@ -70,9 +74,9 @@ export const discoverPromql = Effect.fn("QueryEngine.discoverPromql")(function* 
 				payload: new PromqlDiscoverRequest({
 					startTime: input.startTime,
 					endTime: input.endTime,
-					...UndefinedOr.map(input.label, (label) => ({ label })),
-					...UndefinedOr.map(input.match, (match) => ({ match })),
-					...UndefinedOr.map(input.limit, (limit) => ({ limit })),
+					...(input.label === undefined ? undefined : { label: input.label }),
+					...(input.match === undefined ? undefined : { match: input.match }),
+					...(input.limit === undefined ? undefined : { limit: input.limit }),
 				}),
 			})
 		}),

@@ -1,6 +1,6 @@
 // The warehouse reads behind the users pages (`/users`, `/users/$userId`). The API returns epoch-ms times.
 
-import { Effect, Schema, UndefinedOr } from "effect"
+import { Effect, Schema } from "effect"
 import {
 	EndUserId,
 	ServiceNamespace,
@@ -56,11 +56,11 @@ export const listUsers = Effect.fn("Users.list")(function* ({ data }: { data: Us
 			return yield* client.usersInternal.list({
 				payload: new UsersListRequest({
 					...windowOf(input),
-					...UndefinedOr.map(input.search, (search) => ({ search })),
+					...(input.search !== undefined && { search: input.search }),
 					...(input.hasErrors === true && { hasErrors: true }),
 					...(input.hasReplay === true && { hasReplay: true }),
 					...(input.groups !== undefined && input.groups.length > 0 && { groups: input.groups }),
-					...UndefinedOr.map(input.limit, (limit) => ({ limit })),
+					...(input.limit !== undefined && { limit: input.limit }),
 				}),
 			})
 		}),
@@ -85,7 +85,7 @@ export const listUserGroups = Effect.fn("Users.groups")(function* ({ data }: { d
 			return yield* client.usersInternal.groups({
 				payload: new UsersGroupsRequest({
 					...windowOf(input),
-					...UndefinedOr.map(input.search, (search) => ({ search })),
+					...(input.search !== undefined && { search: input.search }),
 					...(input.hasErrors === true && { hasErrors: true }),
 					...(input.hasReplay === true && { hasReplay: true }),
 					...(input.groups !== undefined && input.groups.length > 0 && { groups: input.groups }),

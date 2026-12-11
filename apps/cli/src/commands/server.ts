@@ -1,4 +1,4 @@
-import { Clock, DateTime, Duration, Effect, Option, Array as Arr, String as Str, UndefinedOr } from "effect"
+import { Clock, DateTime, Duration, Effect, Option, Array as Arr, String as Str } from "effect"
 import { FileSystem } from "effect/FileSystem"
 import * as Command from "effect/cli/Command"
 import * as Flag from "effect/cli/Flag"
@@ -1339,19 +1339,17 @@ export const start = Command.make("start", {
 							),
 						),
 						// None when offline: only the same-origin bundled UI is trusted.
-						...UndefinedOr.map(hostedUiUrl, (hostedUiUrl) => ({
-							corsOrigin: hostedUiOrigin(hostedUiUrl),
-						})),
+						...(hostedUiUrl === undefined
+							? undefined
+							: { corsOrigin: hostedUiOrigin(hostedUiUrl) }),
 						advertiseHost,
 						port: targetPort,
 						dataDir,
-						...UndefinedOr.map(chdbConfigFile, (chdbConfigFile) => ({
-							configFile: chdbConfigFile,
-						})),
-						...UndefinedOr.map(requestedRetentionDays, (requestedRetentionDays) => ({
-							minimumRawTelemetryRetentionDays: requestedRetentionDays,
-						})),
-						...UndefinedOr.map(assets, (assets) => ({ assets })),
+						...(chdbConfigFile === undefined ? undefined : { configFile: chdbConfigFile }),
+						...(requestedRetentionDays === undefined
+							? undefined
+							: { minimumRawTelemetryRetentionDays: requestedRetentionDays }),
+						...(assets === undefined ? undefined : { assets }),
 						auth,
 						projectors,
 						telemetryLayer: TelemetryLayer,

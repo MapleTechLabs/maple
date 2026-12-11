@@ -3,7 +3,7 @@
 import { Mount, type View } from "effect/ui"
 import type { Html } from "effect/ui/html"
 import { cn } from "@maple/ui/lib/utils"
-import { Option, UndefinedOr } from "effect"
+import { Option } from "effect"
 import type { Message } from "../../charts/chart"
 import { type ChartHostName, type ChartRenderer, PLOT_BOX_ATTRIBUTE } from "../../charts/chart-mounts"
 import {
@@ -65,7 +65,7 @@ const PlotBox = <M>(h: Html.H<M>, inputs: PlotFrameInputs<M>, renderer: ChartRen
 				ariaLabel: inputs.ariaLabel,
 				renderer,
 				reportPlot: inputs.reportPlot ?? false,
-				...UndefinedOr.map(inputs.host, (host) => ({ host })),
+				...(inputs.host === undefined ? undefined : { host: inputs.host }),
 			}).pipe(Mount.map(inputs.onMessage)),
 		)
 		.children(

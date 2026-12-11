@@ -9,7 +9,7 @@ import * as CH from "@maple/query-engine/ch"
 import { normalizeSqlForClickHouseClient } from "@maple/query-engine/execution"
 import { compileUnsafe } from "@maple-dev/effect-orm/clickhouse"
 import { topFunctions } from "@maple/domain/profiles"
-import { Schema, Array as Arr, String as Str, UndefinedOr } from "effect"
+import { Schema, Array as Arr, String as Str } from "effect"
 import schemaSql from "@maple/local-server/schema/local-schema.sql" with { type: "text" }
 import { Chdb } from "@maple/local-server/chdb"
 import { decodeJsonEachRow } from "@maple/local-server/chdb-rows"
@@ -73,7 +73,7 @@ describeWithChdb("profile hotspots", () => {
 				sampleUnit: "nanoseconds",
 				startTime: seconds(AT_MS - 60_000),
 				endTime: seconds(AT_MS + 60_000),
-				...UndefinedOr.map(scope.traceId, (traceId) => ({ traceId })),
+				...(scope.traceId === undefined ? undefined : { traceId: scope.traceId }),
 			},
 		)
 		const rows = decodeJsonEachRow(StackRow)(db.query(normalizeSqlForClickHouseClient(sql)))

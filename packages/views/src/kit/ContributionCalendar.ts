@@ -3,7 +3,7 @@
 import type { View } from "effect/ui"
 import type { Html } from "effect/ui/html"
 import { cn } from "@maple/ui/lib/utils"
-import { Array as Arr, UndefinedOr } from "effect"
+import { Array as Arr } from "effect"
 import {
 	type BaseContributionDay,
 	contributionCellClass,
@@ -99,9 +99,7 @@ export const ContributionCalendar = <M>(h: Html.H<M>, options: ContributionCalen
 					"aria-label": options.ariaLabel,
 					style: styleText({
 						"grid-template-columns": `auto repeat(${weeks}, ${size === undefined ? "minmax(0, 1fr)" : `${size}px`})`,
-						...UndefinedOr.map(size, (size) => ({
-							"grid-template-rows": `auto repeat(7, ${size}px)`,
-						})),
+						...(size !== undefined && { "grid-template-rows": `auto repeat(7, ${size}px)` }),
 						gap: `${GAP_PX}px`,
 					}),
 				})

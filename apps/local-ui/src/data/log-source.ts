@@ -1,6 +1,6 @@
 import * as CH from "@maple/query-engine/ch"
 import { LogSource, type LogsRequest, type TraceSpans } from "@maple/views/logs/log-source"
-import { Effect, Layer, Option, Array as Arr, UndefinedOr } from "effect"
+import { Effect, Layer, Option, Array as Arr } from "effect"
 import { HttpClient } from "effect/http"
 import { fetchTrace } from "./trace-fetch"
 import { readLocalEnv } from "../env"
@@ -16,13 +16,13 @@ const fetchLogs = (request: LogsRequest, apiBase: string) => {
 	const widest = boundsForRange(WIDEST_RANGE)
 	const query = CH.logsListQuery({
 		limit: request.limit,
-		...UndefinedOr.map(request.services, (services) => ({ serviceNames: services })),
-		...UndefinedOr.map(request.namespaces, (namespaces) => ({ namespaces })),
-		...UndefinedOr.map(request.traceId, (traceId) => ({ traceId })),
-		...UndefinedOr.map(request.order, (order) => ({ order })),
-		...UndefinedOr.map(request.resourceAttributeFilters, (resourceAttributeFilters) => ({
-			resourceAttributeFilters,
-		})),
+		...(request.services !== undefined && { serviceNames: request.services }),
+		...(request.namespaces !== undefined && { namespaces: request.namespaces }),
+		...(request.traceId !== undefined && { traceId: request.traceId }),
+		...(request.order !== undefined && { order: request.order }),
+		...(request.resourceAttributeFilters !== undefined && {
+			resourceAttributeFilters: request.resourceAttributeFilters,
+		}),
 	})
 	const bounds = {
 		startTime: request.startTime ?? widest.startTime,

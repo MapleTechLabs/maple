@@ -3,7 +3,6 @@
 import { formatTimestampInTimezone } from "@maple/ui/lib/timezone-format"
 import type { PersonCardPerson } from "./person-avatar.helpers"
 import { encodeTooltipRows, type TriggerOptions } from "./tooltip-host.helpers"
-import { UndefinedOr } from "effect"
 
 // The app tooltip's trigger attributes (`../ui/tooltip-host`) as a record for `.attrs(...)`:
 // `h.span.attrs(tooltipTrigger("Copy"))`. An `undefined` value draws no attribute.
@@ -37,7 +36,7 @@ export const timestampTrigger = (
 	}),
 	"data-tooltip-instant": String(options.epochMs),
 	"data-tooltip-zone": options.timeZone,
-	"data-tooltip-now": UndefinedOr.map(options.nowMs, (nowMs) => String(nowMs)),
+	"data-tooltip-now": options.nowMs === undefined ? undefined : String(options.nowMs),
 })
 
 /** A trigger that opens the person card; `data-tooltip` keeps the name as the text fallback. */

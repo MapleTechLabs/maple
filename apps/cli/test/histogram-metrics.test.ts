@@ -11,7 +11,7 @@ import { tmpdir } from "node:os"
 import { join } from "node:path"
 import schemaSql from "@maple/local-server/schema/local-schema.sql" with { type: "text" }
 import { Chdb } from "@maple/local-server/chdb"
-import { Array as Arr, Option, Order, UndefinedOr } from "effect"
+import { Array as Arr, Option, Order } from "effect"
 import { describeWithChdb } from "./libchdb-test-support"
 import { seeded } from "./funnel-scenarios-support"
 import {
@@ -607,7 +607,7 @@ describeWithChdb("histogram metrics", () => {
 				metricType: "histogram",
 				fromMs: 0,
 				toMs: 5 * MINUTE_MS,
-				...UndefinedOr.map(options, (options) => ({ options })),
+				...(options === undefined ? undefined : { options }),
 			})
 		expect(breakdown("org_grouped", { groupByAttributeKey: "route", rankBy: "sum" })).toEqual([
 			["/b", 35, 70, 2],

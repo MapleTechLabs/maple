@@ -9,7 +9,7 @@ import {
 	isAuditAccessAction,
 } from "./audit-actions"
 import { internalAgentLabel } from "./system-agents"
-import { Record as Rec, String as Str, UndefinedOr } from "effect"
+import { Record as Rec, String as Str } from "effect"
 
 describe("audit action labels", () => {
 	it("labels every action in the catalog with a readable sentence, not the raw action", () => {
@@ -21,7 +21,7 @@ describe("audit action labels", () => {
 			expect(label, action).not.toContain("_")
 			expect(label, action).not.toContain(".")
 			const first = label?.[0]
-			expect(first, action).toBe(UndefinedOr.map(first, (first) => Str.toUpperCase(first)))
+			expect(first, action).toBe(first === undefined ? undefined : Str.toUpperCase(first))
 		}
 	})
 

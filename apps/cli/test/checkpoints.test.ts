@@ -2,17 +2,7 @@
 import { describe, it } from "@effect/vitest"
 import { createHash } from "node:crypto"
 import { sha256File } from "@maple/local-server/checkpoint-digest"
-import {
-	Clock,
-	Duration,
-	Effect,
-	Exit,
-	Option,
-	Tracer,
-	Array as Arr,
-	String as Str,
-	UndefinedOr,
-} from "effect"
+import { Clock, Duration, Effect, Exit, Option, Tracer, Array as Arr, String as Str } from "effect"
 import { HttpClient, HttpClientResponse } from "effect/http"
 import { deepStrictEqual, match, ok, rejects, strictEqual, throws } from "node:assert"
 import {
@@ -1306,7 +1296,7 @@ describe("maintenance operations", () => {
 				operation: "test",
 				try: () => Promise.reject(new Error("no registered migration")),
 				catch: () => "refused",
-				...UndefinedOr.map(expected, (expected) => ({ expected })),
+				...(expected === undefined ? undefined : { expected }),
 			}).pipe(Effect.withTracer(tracer)),
 		)
 		const status = spans[0]?.status

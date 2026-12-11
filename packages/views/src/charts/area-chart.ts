@@ -1,4 +1,4 @@
-import { Array as Arr, Record as Rec, UndefinedOr } from "effect"
+import { Array as Arr, Record as Rec } from "effect"
 import { type Model } from "./chart"
 import { ChartSpec, specCache, type TimeseriesAxisSpec } from "./chart-spec"
 import { resolveColor, type ThemeColors } from "./theme-colors"
@@ -97,18 +97,18 @@ export const areaChartParts = (model: Model, inputs: AreaChartInputs) => {
 			background: resolveColor(inputs.theme, "--background"),
 		},
 		unit: inputs.unit ?? null,
-		...UndefinedOr.map(inputs.rateBasis, (rateBasis) => ({ rateBasis })),
+		...(inputs.rateBasis === undefined ? undefined : { rateBasis: inputs.rateBasis }),
 		timeZone: inputs.timeZone ?? null,
 		nowMs: inputs.nowMs,
 		containerWidth: model.containerWidth,
 		gradientPrefix: `qbArea-${inputs.chartId}`,
 		showTooltip: inputs.showTooltip ?? true,
-		...UndefinedOr.map(inputs.mark, (mark) => ({ mark })),
-		...UndefinedOr.map(inputs.stacked, (stacked) => ({ stacked })),
-		...UndefinedOr.map(inputs.curveType, (curveType) => ({ curve: curveType })),
-		...UndefinedOr.map(inputs.showPoints, (showPoints) => ({ showPoints })),
-		...UndefinedOr.map(inputs.axis, (axis) => ({ axis })),
-		...UndefinedOr.map(inputs.seriesLabels, (seriesLabels) => ({ seriesLabels })),
+		...(inputs.mark === undefined ? undefined : { mark: inputs.mark }),
+		...(inputs.stacked === undefined ? undefined : { stacked: inputs.stacked }),
+		...(inputs.curveType === undefined ? undefined : { curve: inputs.curveType }),
+		...(inputs.showPoints === undefined ? undefined : { showPoints: inputs.showPoints }),
+		...(inputs.axis === undefined ? undefined : { axis: inputs.axis }),
+		...(inputs.seriesLabels === undefined ? undefined : { seriesLabels: inputs.seriesLabels }),
 	})
 	return { legend, spec }
 }

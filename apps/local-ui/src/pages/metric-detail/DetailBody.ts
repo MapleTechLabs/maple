@@ -27,7 +27,7 @@ import { Timestamp } from "@maple/views/kit/Timestamp"
 import { TruncatedText } from "@maple/views/kit/TruncatedText"
 import { Typography } from "@maple/views/kit/Typography"
 import { chartUnitFromOtel } from "@maple/views/lib/otel-units"
-import { Array as Arr, Option, UndefinedOr } from "effect"
+import { Array as Arr, Option } from "effect"
 import { AsyncResult } from "effect/reactivity"
 import { parseClickHouseDateTime } from "../../lib/time"
 import { humanizeUnit, isCounter } from "../../lib/units"
@@ -139,7 +139,7 @@ const ChartSection = (h: H, model: LocalMetricDetailModel, inputs: BodyInputs) =
 					fill: counter ? "zero" : "sparse",
 					isPending: awaitingFirst(inputs.timeseries),
 					heightClassName: "h-64",
-					...UndefinedOr.map(chartUnit, (chartUnit) => ({ unit: chartUnit })),
+					...(chartUnit !== undefined && { unit: chartUnit }),
 					fitYAxisToData: !counter,
 					chart: model.chart,
 					onChartMessage: (message) => LocalMetricDetailMessage.GotChartMessage({ message }),

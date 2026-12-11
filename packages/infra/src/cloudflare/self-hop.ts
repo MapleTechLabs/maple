@@ -17,7 +17,6 @@ import {
 	Schema,
 	Stream,
 	String as Str,
-	UndefinedOr,
 } from "effect"
 import {
 	HttpClient,
@@ -267,8 +266,8 @@ export const authorizeWebSelfHop = (
 		authorization: request.headers.get("authorization"),
 		method: request.method,
 		pathname: new URL(request.url).pathname,
-		...UndefinedOr.map(options.expectedMethod, (expectedMethod) => ({ expectedMethod })),
-		...UndefinedOr.map(options.expectedPath, (expectedPath) => ({ expectedPath })),
+		...(options.expectedMethod === undefined ? undefined : { expectedMethod: options.expectedMethod }),
+		...(options.expectedPath === undefined ? undefined : { expectedPath: options.expectedPath }),
 	})
 
 /** {@link authorizeSelfHop} for an Effect `HttpServerRequest` (Workers using `HttpServerRequest`). */
@@ -290,8 +289,8 @@ export const authorizeServerSelfHop = (
 		cfConnectingIp: request.headers["cf-connecting-ip"],
 		authorization: request.headers["authorization"],
 		method: request.method,
-		...UndefinedOr.map(pathname, (pathname) => ({ pathname })),
-		...UndefinedOr.map(options.expectedMethod, (expectedMethod) => ({ expectedMethod })),
-		...UndefinedOr.map(options.expectedPath, (expectedPath) => ({ expectedPath })),
+		...(pathname === undefined ? undefined : { pathname }),
+		...(options.expectedMethod === undefined ? undefined : { expectedMethod: options.expectedMethod }),
+		...(options.expectedPath === undefined ? undefined : { expectedPath: options.expectedPath }),
 	})
 }

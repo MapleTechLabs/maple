@@ -23,7 +23,7 @@ import {
 	type HyperdriveConfigInput,
 	type HyperdriveNodeInfo,
 } from "./service-map-hyperdrive"
-import { Array as Arr, Option, String as Str, UndefinedOr } from "effect"
+import { Array as Arr, Option, String as Str } from "effect"
 
 interface ServiceNodeInfra {
 	podCount: number
@@ -652,7 +652,7 @@ function assignDbNamespaces(
 		const target = nodeById.get(edge.target)
 		if (target?.data.kind !== "database") continue
 		const source = nodeById.get(edge.source)
-		const ns = UndefinedOr.map(source, (source) => nodeNamespace(source))
+		const ns = source === undefined ? undefined : nodeNamespace(source)
 		const prior = shared.get(edge.target)
 		shared.set(edge.target, ns === undefined || (prior !== undefined && prior !== ns) ? null : ns)
 	}
@@ -828,7 +828,7 @@ function computeLayers(
 		// Left-to-right: order by neighbors in previous layer
 		for (let li = 1; li < layerIndices.length; li++) {
 			const layerIndex = layerIndices[li]
-			const group = UndefinedOr.map(layerIndex, (layerIndex) => layerGroups.get(layerIndex))
+			const group = layerIndex === undefined ? undefined : layerGroups.get(layerIndex)
 			if (!group) continue
 			barySort(group, (id) => reverseAdj.get(id) ?? [])
 			updatePositions()
@@ -836,7 +836,7 @@ function computeLayers(
 		// Right-to-left: order by neighbors in next layer
 		for (let li = layerIndices.length - 2; li >= 0; li--) {
 			const layerIndex = layerIndices[li]
-			const group = UndefinedOr.map(layerIndex, (layerIndex) => layerGroups.get(layerIndex))
+			const group = layerIndex === undefined ? undefined : layerGroups.get(layerIndex)
 			if (!group) continue
 			barySort(group, (id) => adjacency.get(id) ?? [])
 			updatePositions()

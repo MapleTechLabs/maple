@@ -1,4 +1,4 @@
-import { Array as Arr, String as Str, UndefinedOr } from "effect"
+import { Array as Arr, String as Str } from "effect"
 /** Every app `bun dev` can run. */
 export const DEV_APPS = [
 	"api",
@@ -36,7 +36,7 @@ export const DEV_APPS_ENV_KEY = "MAPLE_DEV_APPS"
 export const selectedDevApps = (): ReadonlySet<DevApp> => {
 	// @effect-diagnostics-next-line processEnv:off -- sync config code read at alchemy plan time
 	const value = process.env[DEV_APPS_ENV_KEY]
-	const raw = UndefinedOr.map(value, (value) => Str.trim(value))
+	const raw = value === undefined ? undefined : Str.trim(value)
 	if (!raw) return new Set(DEV_APPS)
 	const selected = Arr.filter(
 		Arr.map(Str.split(",")(raw), (name) => Str.trim(name)),

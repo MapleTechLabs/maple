@@ -2,7 +2,7 @@
  * Phase 1: the strict budget gate, reconnaissance, synthesis into `architecture.md` and the seeded
  * ledger, and the prior-run rules that turn earlier ledgers and findings into current work.
  */
-import { Effect, Option, Ref, Array as Arr, Record as Rec, UndefinedOr } from "effect"
+import { Effect, Option, Ref, Array as Arr, Record as Rec } from "effect"
 import { focusedReconPrompt, RECON_AGENTS, reconPrompt, synthesisPrompt } from "../prompts"
 import { SynthesisResult } from "../results"
 import type { CoverageUnit, Finding, Profile } from "../schema"
@@ -254,7 +254,7 @@ export const runReconnaissance = Effect.fn("SecurityAudit.reconnaissance")(funct
 					seedUnit(review.unit, {
 						scope: input.scopePaths,
 						priorStatus,
-						...UndefinedOr.map(seed.priority, (priority) => ({ priority })),
+						...(seed.priority === undefined ? undefined : { priority: seed.priority }),
 					}),
 				]
 			: [],

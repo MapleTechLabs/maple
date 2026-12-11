@@ -18,7 +18,7 @@
 // components cannot be windowed and a thousand-block session has to stay
 // scrollable.
 
-import { Option, Schema, Array as Arr, Record as Rec, String as Str, UndefinedOr } from "effect"
+import { Option, Schema, Array as Arr, Record as Rec, String as Str } from "effect"
 
 import type { AiSessionSpan } from "@maple/domain/http/ai-sessions"
 
@@ -778,7 +778,7 @@ function openedLane(
 				agentName,
 				parentAgentName: scope.agentName,
 				spanCount: walk.counts.spans,
-				args: payload(UndefinedOr.map(delegating, (delegating) => toolArgsText(delegating))),
+				args: payload(delegating === undefined ? undefined : toolArgsText(delegating)),
 			},
 			...walk.rows,
 			{
@@ -792,7 +792,7 @@ function openedLane(
 				llmCalls: walk.counts.llmCalls,
 				toolCalls: walk.counts.toolCalls,
 				result: payload(
-					UndefinedOr.map(delegating, (delegating) => toolResultText(delegating, scope.context)),
+					delegating === undefined ? undefined : toolResultText(delegating, scope.context),
 				),
 			},
 		],
@@ -1184,9 +1184,9 @@ function outputRows(
 					callId: part.id,
 					args: payload(part.argumentsText),
 					result: payload(
-						UndefinedOr.map(part.id, (id) =>
-							toolResultFor(scope.context.input.toolResults, span.traceId, id),
-						),
+						part.id === undefined
+							? undefined
+							: toolResultFor(scope.context.input.toolResults, span.traceId, part.id),
 					),
 					failed: false,
 					fromMessageOnly: true,
@@ -1339,7 +1339,7 @@ function toolRow(span: AiSessionSpan, scope: LaneScope): TranscriptRow {
  */
 function toolArgsText(span: AiSessionSpan): string | undefined {
 	const args = span.genAi.toolCallArguments ?? undefined
-	return UndefinedOr.map(args, (args) => jsonText(args))
+	return args === undefined ? undefined : jsonText(args)
 }
 
 /** A tool span's captured result. The session-wide index only fills an absence:
@@ -1350,7 +1350,7 @@ function toolResultText(span: AiSessionSpan, context: TurnContext): string | und
 	const own = span.genAi.toolCallResult ?? undefined
 	if (own !== undefined) return jsonText(own)
 	const id = span.genAi.toolCallId
-	const echoed = UndefinedOr.map(id, (id) => toolResultFor(context.input.toolResults, span.traceId, id))
+	const echoed = id === undefined ? undefined : toolResultFor(context.input.toolResults, span.traceId, id)
 	return echoed ?? (spanFailed(span) ? rawFailureText(span) : undefined)
 }
 

@@ -4,7 +4,7 @@
 // which backend answered. Where the tool reports less than local mode, the
 // missing field is left empty rather than invented.
 
-import { Effect, Option, Schema, Array as Arr, String as Str, UndefinedOr } from "effect"
+import { Effect, Option, Schema, Array as Arr, String as Str } from "effect"
 import { TraceId } from "@maple/domain"
 import type { TracesMetric } from "@maple/domain/query-engine"
 import type {
@@ -91,12 +91,12 @@ export const errorDetail = (
 			service: p.service,
 			include_timeseries: true,
 			// The tool caps sample traces at 20.
-			limit: UndefinedOr.map(p.limit, (limit) => Math.min(limit, 20)),
+			limit: p.limit === undefined ? undefined : Math.min(p.limit, 20),
 		}),
 		(out): ErrorDetailOutput => ({
 			fingerprintHash: out.fingerprintHash,
 			timeRange: toTimeRange(out.timeRange),
-			...UndefinedOr.map(out.error, (error) => ({ error })),
+			...(out.error === undefined ? undefined : { error: out.error }),
 			traces: Arr.map(out.traces, (t) => ({
 				traceId: t.traceId,
 				rootSpanName: t.rootSpanName,
@@ -108,7 +108,7 @@ export const errorDetail = (
 				errorSpan: t.errorSpan,
 				logs: t.logs,
 			})),
-			...UndefinedOr.map(out.timeseries, (timeseries) => ({ timeseries })),
+			...(out.timeseries === undefined ? undefined : { timeseries: out.timeseries }),
 		}),
 	)
 
@@ -132,7 +132,7 @@ export const diagnoseService = (
 				rootSpanName: t.rootSpanName,
 				durationMs: t.durationMs,
 				hasError: t.hasError,
-				...UndefinedOr.map(t.startTime, (startTime) => ({ startTime })),
+				...(t.startTime === undefined ? undefined : { startTime: t.startTime }),
 			})),
 			recentLogs: Arr.map(out.recentLogs, (l) => ({
 				timestamp: l.timestamp,
@@ -306,9 +306,9 @@ export const compareLogPatterns = (
 				timeRange: toTimeRange(w.timeRange),
 				totalLogs: w.totalLogs,
 				sampled: w.sampled,
-				...UndefinedOr.map(w.sampleCoverage, (sampleCoverage) => ({
-					sampleCoverage: toTimeRange(sampleCoverage),
-				})),
+				...(w.sampleCoverage === undefined
+					? undefined
+					: { sampleCoverage: toTimeRange(w.sampleCoverage) }),
 			})
 			return {
 				before: side(out.before),
@@ -421,7 +421,7 @@ export const compareServiceOverview = (
 						{
 							period,
 							serviceName: s.name,
-							...UndefinedOr.map(p.environment, (environment) => ({ environment })),
+							...(p.environment === undefined ? undefined : { environment: p.environment }),
 							throughput: stats.throughput,
 							errorCount: Math.round(stats.errorRate * stats.throughput),
 							p95LatencyMs: stats.p95Ms,

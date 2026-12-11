@@ -1,4 +1,4 @@
-import { Clock, Effect, Schema, UndefinedOr } from "effect"
+import { Clock, Effect, Schema } from "effect"
 import {
 	AI_SESSION_DETAILS_MAX_SESSIONS,
 	AiEvaluationFilter,
@@ -226,10 +226,10 @@ export const getAiSessionSpans = Effect.fn("AiSessions.aiSessionSpans")(function
 					...(input.startTime !== undefined && input.endTime !== undefined
 						? { startTime: input.startTime, endTime: input.endTime }
 						: undefined),
-					...UndefinedOr.map(input.scope, (scope) => ({ scope })),
-					...UndefinedOr.map(input.after, (after) => ({ after })),
-					...UndefinedOr.map(input.traceIds, (traceIds) => ({ traceIds })),
-					...UndefinedOr.map(input.limit, (limit) => ({ limit })),
+					...(input.scope !== undefined && { scope: input.scope }),
+					...(input.after !== undefined && { after: input.after }),
+					...(input.traceIds !== undefined && { traceIds: input.traceIds }),
+					...(input.limit !== undefined && { limit: input.limit }),
 				}),
 			})
 		}),

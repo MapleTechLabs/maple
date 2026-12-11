@@ -1,13 +1,4 @@
-import {
-	Clock,
-	Effect,
-	Option,
-	Schema,
-	Array as Arr,
-	Record as Rec,
-	String as Str,
-	UndefinedOr,
-} from "effect"
+import { Clock, Effect, Option, Schema, Array as Arr, Record as Rec, String as Str } from "effect"
 import * as Command from "effect/cli/Command"
 import * as Flag from "effect/cli/Flag"
 import { HttpClient, HttpClientRequest, HttpClientResponse } from "effect/http"
@@ -66,10 +57,11 @@ export const buildDeleteRequest = (flags: {
 	Effect.gen(function* () {
 		const present = Arr.filter(
 			Rec.toEntries({
-				service: UndefinedOr.map(flags.service, (service) => Str.trim(service)) || undefined,
-				namespace: UndefinedOr.map(flags.namespace, (namespace) => Str.trim(namespace)) || undefined,
+				service: (flags.service === undefined ? undefined : Str.trim(flags.service)) || undefined,
+				namespace:
+					(flags.namespace === undefined ? undefined : Str.trim(flags.namespace)) || undefined,
 				env: flags.env,
-				beforeMs: UndefinedOr.map(flags.beforeMs, (beforeMs) => Math.floor(beforeMs)),
+				beforeMs: flags.beforeMs === undefined ? undefined : Math.floor(flags.beforeMs),
 			}),
 			([, value]) => value !== undefined,
 		)

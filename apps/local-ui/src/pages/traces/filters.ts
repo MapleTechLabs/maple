@@ -1,4 +1,4 @@
-import { Array as Arr, Record as Rec, UndefinedOr } from "effect"
+import { Array as Arr, Record as Rec } from "effect"
 // The traces list's filters from the hash query.
 
 export interface TraceFilters {
@@ -25,8 +25,8 @@ export const spanMatchOf = (filters: TraceFilters) =>
 
 /** The duration bounds that are set. */
 export const durationBoundsOf = (filters: TraceFilters) => ({
-	...UndefinedOr.map(filters.minDurationMs, (minDurationMs) => ({ minDurationMs })),
-	...UndefinedOr.map(filters.maxDurationMs, (maxDurationMs) => ({ maxDurationMs })),
+	...(filters.minDurationMs !== undefined && { minDurationMs: filters.minDurationMs }),
+	...(filters.maxDurationMs !== undefined && { maxDurationMs: filters.maxDurationMs }),
 })
 
 /** Parse a URL param as a non-negative integer; anything else means "unset". */

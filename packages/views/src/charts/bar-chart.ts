@@ -1,4 +1,4 @@
-import { Array as Arr, Record as Rec, UndefinedOr } from "effect"
+import { Array as Arr, Record as Rec } from "effect"
 import type { Model } from "./chart"
 import { type ChartHostName } from "./chart-mounts"
 import { hiddenChartKeys, type SeriesMark, type TimeseriesLegendInputs } from "./timeseries-legend"
@@ -104,13 +104,13 @@ export const barChartParts = (model: Model, inputs: BarChartInputs) => {
 		colors,
 		fallbackColor: SERIES_FALLBACK_COLOR,
 		unit: inputs.unit ?? null,
-		...UndefinedOr.map(inputs.rateBasis, (rateBasis) => ({ rateBasis })),
+		...(inputs.rateBasis === undefined ? undefined : { rateBasis: inputs.rateBasis }),
 		timeZone: inputs.timeZone ?? null,
 		nowMs: inputs.nowMs,
 		stacked: inputs.stacked ?? false,
 		showTooltip: inputs.showTooltip ?? true,
 		...(hidden.length === 0 ? undefined : { hidden }),
-		...UndefinedOr.map(inputs.axis, (axis) => ({ axis })),
+		...(inputs.axis === undefined ? undefined : { axis: inputs.axis }),
 	})
 	const legend: TimeseriesLegendInputs = {
 		series,

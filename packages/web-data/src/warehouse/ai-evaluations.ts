@@ -2,7 +2,7 @@
 // and a session's scores. Timestamps stay warehouse literals; views read them
 // with `toEpochMs`.
 
-import { Effect, Schema, UndefinedOr } from "effect"
+import { Effect, Schema } from "effect"
 import {
 	AI_EVALUATION_SESSION_MAX_TRACES,
 	AI_EVALUATOR_NAME_MAX_UNITS,
@@ -72,7 +72,7 @@ export const getAiEvaluator = Effect.fn("AiEvaluations.evaluator")(function* ({
 					endTime: input.endTime,
 					name: input.name,
 					bucketSeconds: input.bucketSeconds,
-					...UndefinedOr.map(input.verdict, (verdict) => ({ verdict })),
+					...(input.verdict !== undefined && { verdict: input.verdict }),
 				}),
 			})
 		}),

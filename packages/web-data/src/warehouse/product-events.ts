@@ -4,7 +4,7 @@
 // packages/query-engine/src/ch/queries/product-events.ts for the semantics of
 // `keyBy`, the session step, and the breakdown grouping.
 
-import { Effect, Schema, Array as Arr, String as Str, UndefinedOr } from "effect"
+import { Effect, Schema, Array as Arr, String as Str } from "effect"
 import { TraceId } from "@maple/domain"
 import {
 	ProductEventNamesRequest,
@@ -353,7 +353,7 @@ const getProductEventAttributeKeysEffect = Effect.fn("QueryEngine.getProductEven
 				kind: "attributeKeys",
 				source: "product_events",
 				limit: input.limit,
-				...UndefinedOr.map(input.scope, (scope) => ({ scope })),
+				...(input.scope === undefined ? undefined : { scope: input.scope }),
 			},
 		}),
 	)

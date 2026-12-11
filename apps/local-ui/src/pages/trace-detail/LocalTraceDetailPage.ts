@@ -15,7 +15,7 @@ import { HStack, VStack } from "@maple/views/kit/Stack"
 import { LOG_LIMIT } from "@maple/views/kit/traces/SpanQueries"
 import { Typography } from "@maple/views/kit/Typography"
 import { stripClass } from "@maple/views/kit/rule.helpers"
-import { Array as Arr, Option, Schema, UndefinedOr } from "effect"
+import { Array as Arr, Option, Schema } from "effect"
 import { AsyncResult } from "effect/reactivity"
 import { queryOf } from "../../route"
 import { hasNewDataSince, type NativePageProps } from "../../context"
@@ -165,7 +165,7 @@ export const LocalTraceDetailPageNoDeps = LocalTraceDetailDef.make({
 		ChangedColorBy: ($, { colorBy }) => $.evolve({ colorBy }),
 		RequestedLog: ($, { key }) => {
 			const trace = Option.getOrUndefined(loadedTrace($.queries.trace))
-			const span = UndefinedOr.map(trace, (trace) => selectedSpanOf($.props, trace))
+			const span = trace === undefined ? undefined : selectedSpanOf($.props, trace)
 			const traceId = span === undefined ? Option.none() : decodeTraceId(span.traceId)
 			const spanId = span === undefined ? Option.none() : decodeSpanId(span.spanId)
 			if (span === undefined || Option.isNone(traceId) || Option.isNone(spanId)) return $.model

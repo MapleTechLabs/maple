@@ -11,7 +11,7 @@
 import { chatActionControlId, chatAlertAckControlId, type ChatActionToken } from "../../action-token"
 import type { ChatAlertAcknowledge, ChatAlertBlock, ChatBlock, ChatToolActivity } from "../../render/blocks"
 import { truncate as clamp } from "@maple/strings"
-import { Array as Arr, Option, String as Str, UndefinedOr } from "effect"
+import { Array as Arr, Option, String as Str } from "effect"
 
 /** https://discord.com/developers — Create/Edit Message JSON params, API v10. */
 export interface DiscordEmbed {
@@ -219,7 +219,7 @@ const alertEmbed = (block: ChatAlertBlock): DiscordEmbed => {
 	)
 	return {
 		title: clamp(block.title, MAX_EMBED_TITLE_CHARS),
-		...UndefinedOr.map(primary, (primary) => ({ url: primary.url })),
+		...(primary === undefined ? undefined : { url: primary.url }),
 		color: Number.parseInt(Str.slice(1)(block.color), 16),
 		...(block.summary === ""
 			? undefined

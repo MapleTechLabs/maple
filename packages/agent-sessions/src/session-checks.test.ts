@@ -5,7 +5,7 @@ import { buildSessionChecks, type SessionCheck } from "./session-checks"
 import { buildSessionSummary } from "./session-summary"
 import { buildSessionTurns } from "./session-turns"
 import { agentSpan, llmSpan, makeSpan, toolSpan } from "./span-test-support"
-import { Array as Arr, Option, UndefinedOr } from "effect"
+import { Array as Arr, Option } from "effect"
 
 const SECOND = 1000
 const MINUTE = 60 * SECOND
@@ -395,7 +395,7 @@ describe("buildSessionChecks", () => {
 					providerName: "openai",
 					mapleInputTokens: 2_000,
 					usageCacheReadInputTokens: 0,
-					...UndefinedOr.map(write, (write) => ({ usageCacheCreationInputTokens: write })),
+					...(write === undefined ? undefined : { usageCacheCreationInputTokens: write }),
 				})),
 				"prompt-cache",
 			)

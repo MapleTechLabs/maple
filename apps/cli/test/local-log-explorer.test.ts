@@ -5,7 +5,7 @@ import { afterAll, beforeAll, expect, test } from "bun:test"
 import { mkdtempSync, rmSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
-import { Array as Arr, Effect, Record as Rec, Result, Schema, String as Str, UndefinedOr } from "effect"
+import { Array as Arr, Effect, Record as Rec, Result, Schema, String as Str } from "effect"
 import schemaSql from "@maple/local-server/schema/local-schema.sql" with { type: "text" }
 import { Chdb } from "@maple/local-server/chdb"
 import { prepareLocalQuery } from "@maple/local-server/query-guard"
@@ -95,7 +95,7 @@ const page = async (filters: typeof LogsFilters.Encoded, limit: number, cursor: 
 			CH.logsListQuery({
 				...options,
 				limit,
-				...UndefinedOr.map(cursorIdentity, (cursorIdentity) => ({ cursorIdentity })),
+				...(cursorIdentity === undefined ? undefined : { cursorIdentity }),
 			}),
 			params,
 		),

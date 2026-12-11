@@ -12,7 +12,7 @@ import {
 import { DEFAULT_MAPLE_REGION, type MapleRegion } from "./region.ts"
 import type { SecretBinding } from "./secret.ts"
 import * as Secrets from "./secrets.ts"
-import { Array as Arr, String as Str, UndefinedOr } from "effect"
+import { Array as Arr, String as Str } from "effect"
 
 /**
  * Deploy-time Worker env, as effect `Config`s: never read `process.env`, which misses alchemy's
@@ -48,7 +48,7 @@ export const optionalPlain = (key: string, fallback?: string): Config.Config<Pla
 	trimmedOption(key).pipe(
 		Config.map((value) => {
 			const resolved =
-				Option.getOrUndefined(value) ?? UndefinedOr.map(fallback, (fallback) => Str.trim(fallback))
+				Option.getOrUndefined(value) ?? (fallback === undefined ? undefined : Str.trim(fallback))
 			return resolved ? { [key]: resolved } : {}
 		}),
 	)

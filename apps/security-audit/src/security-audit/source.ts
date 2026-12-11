@@ -4,16 +4,7 @@
  * commit the run is pinned to, and every answer is bounded so a single call cannot fill a context.
  */
 import { SKILL_REFERENCE_FILES } from "@maple/security-audit"
-import {
-	Context,
-	Effect,
-	MutableHashMap,
-	Option,
-	Schema,
-	Array as Arr,
-	String as Str,
-	UndefinedOr,
-} from "effect"
+import { Context, Effect, MutableHashMap, Option, Schema, Array as Arr, String as Str } from "effect"
 import { Tool, Toolkit } from "effect/ai"
 import { type GenAiContent, toolHandlersWithContent } from "@maple/ai-platform/genai-spans"
 
@@ -146,11 +137,15 @@ export const normalizePath = (raw: string): string | undefined => {
 		),
 		[],
 		(parts, part) =>
-			UndefinedOr.map(parts, (parts) =>
-				part !== ".." ? [...parts, part] : parts.length === 0 ? undefined : parts.slice(0, -1),
-			),
+			parts === undefined
+				? undefined
+				: part !== ".."
+					? [...parts, part]
+					: parts.length === 0
+						? undefined
+						: parts.slice(0, -1),
 	)
-	return UndefinedOr.map(resolved, (resolved) => Arr.join(resolved, "/"))
+	return resolved === undefined ? undefined : Arr.join(resolved, "/")
 }
 
 const resolvePath = (raw: string): Effect.Effect<string, ToolFailure> => {

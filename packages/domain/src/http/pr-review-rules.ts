@@ -2,7 +2,7 @@
  * How Maple reviews a pull request, as rules over the wire types in `./pr-review`: normalizing a
  * submission, scoring and confidence, merge-step keys and ticks, reviewer mentions and commands.
  */
-import { Array as Arr, Option, Schema, String as Str, Struct, UndefinedOr } from "effect"
+import { Array as Arr, Option, Schema, String as Str, Struct } from "effect"
 import {
 	PrReviewCategory,
 	PrReviewChildDismissalSubmission,
@@ -324,9 +324,9 @@ export const normalizePrReviewFinding = (raw: PrReviewFindingSubmission): PrRevi
 	return new PrReviewFinding({
 		path,
 		line: startLine,
-		...UndefinedOr.map(endLine, (endLine) => ({ endLine })),
+		...(endLine === undefined ? undefined : { endLine }),
 		category,
-		...UndefinedOr.map(keptCheckId, (keptCheckId) => ({ checkId: keptCheckId })),
+		...(keptCheckId === undefined ? undefined : { checkId: keptCheckId }),
 		severity: isSeverity(raw.severity) ? raw.severity : "warn",
 		title: clip(trimmed(raw.title) || "Review finding", 200),
 		body: clip(trimmed(raw.body) || ""),
@@ -463,9 +463,10 @@ export const normalizePrReviewSubmission = (submission: PrReviewSubmission): Nor
 		typeof submission.tests === "string" ? Str.toLowerCase(Str.trim(submission.tests)) : undefined
 	const risk = typeof submission.risk === "string" ? Str.toLowerCase(Str.trim(submission.risk)) : undefined
 	const rawConfidence = toNumber(submission.confidence)
-	const confidence = UndefinedOr.map(rawConfidence, (rawConfidence) =>
-		Math.min(PR_REVIEW_CONFIDENCE_MAX, Math.max(1, Math.round(rawConfidence))),
-	)
+	const confidence =
+		rawConfidence === undefined
+			? undefined
+			: Math.min(PR_REVIEW_CONFIDENCE_MAX, Math.max(1, Math.round(rawConfidence)))
 	const confidenceReason = trimmed(submission.confidenceReason)
 	const telemetryDismissals = Arr.flatMap(
 		listOf(submission.telemetryDismissals, decodeDismissals),
@@ -495,7 +496,7 @@ export const normalizePrReviewSubmission = (submission: PrReviewSubmission): Nor
 			...(beforeMerge.length > 0 ? { beforeMerge } : undefined),
 			...(isTestSignal(tests) ? { tests } : undefined),
 			...(isRisk(risk) ? { risk } : undefined),
-			...UndefinedOr.map(confidence, (confidence) => ({ confidence })),
+			...(confidence === undefined ? undefined : { confidence }),
 			...(confidenceReason ? { confidenceReason: clip(confidenceReason, MAX_BULLET) } : undefined),
 			coverage,
 			findings,
@@ -822,7 +823,7 @@ const escapeRegExp = (value: string) => Str.replace(/[.*+?^${}()|[\]\\]/g, "\\$&
  */
 const mentionPattern = (mention: string | undefined): RegExp => {
 	const handles = ["maple", "maplelabsapp"]
-	const own = UndefinedOr.map(mention, (mention) => Str.replace(/^@/, "")(mention))
+	const own = mention === undefined ? undefined : Str.replace(/^@/, "")(mention)
 	if (own !== undefined && own !== "" && !handles.includes(Str.toLowerCase(own)))
 		handles.push(escapeRegExp(own))
 	return new RegExp(`(^|[^\\w@./-])@(?:${Arr.join(handles, "|")})(?![\\w-])`, "i")
@@ -853,7 +854,7 @@ export const parseReplyCommand = (
 		match === null
 			? undefined
 			: /^\s*([a-z]+)\b/i.exec(Str.slice(match.index + match[0].length)(cleaned))?.[1]
-	const lowerWord = UndefinedOr.map(word, (word) => Str.toLowerCase(word))
+	const lowerWord = word === undefined ? undefined : Str.toLowerCase(word)
 	const command: PrReviewReplyCommand =
 		lowerWord === "review" ? "review" : lowerWord === "fix" ? "fix" : "ask"
 	return { command, text: Str.trim(body) }

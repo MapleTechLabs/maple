@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest"
 import { tinybirdProjectManifest } from "../generated/tinybird-project-manifest"
-import { Array as Arr, Option, Record as Rec, UndefinedOr } from "effect"
+import { Array as Arr, Option, Record as Rec } from "effect"
 
 const RETENTION_DAYS = {
 	alert_checks: 365,
@@ -121,7 +121,7 @@ const keptDays = (content: string): number | undefined => {
 		? /\bRetentionDays UInt16 [^\n]*DEFAULT (\d+)/.exec(content)
 		: null
 	const days = fixed?.[1] ?? perRow?.[1]
-	return UndefinedOr.map(days, (days) => Number(days))
+	return days === undefined ? undefined : Number(days)
 }
 
 describe("Tinybird retention matrix", () => {

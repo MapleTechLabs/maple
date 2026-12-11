@@ -1,4 +1,4 @@
-import { Effect, Option, Array as Arr, Record as Rec, String as Str, UndefinedOr } from "effect"
+import { Effect, Option, Array as Arr, Record as Rec, String as Str } from "effect"
 import { isRecord, isRegistryVersion, pkg, splitNameAt } from "../internal/collect.ts"
 import { parseYamlText } from "../internal/decode.ts"
 import { readPackageJsons, type ManifestDeps } from "../internal/manifests.ts"
@@ -83,7 +83,7 @@ const relationOf = (manifest: ManifestDeps, specs: ReadonlyArray<Specifier>): Re
 const parseYarnV1 = (blocks: ReadonlyArray<Block>, manifest: ManifestDeps) => {
 	const packages = Arr.flatMap(blocks, (block): ReadonlyArray<LockedPackage> => {
 		const first = block.specifiers[0]
-		const name = UndefinedOr.map(first, (first) => registryName(first))
+		const name = first === undefined ? undefined : registryName(first)
 		if (name === undefined || block.version === undefined || !isRegistryVersion(block.version)) return []
 		return [pkg("npm", name, block.version, relationOf(manifest, block.specifiers))]
 	})

@@ -6,7 +6,7 @@
  * `runBreakdownQuerySet`.
  */
 
-import { Effect, Result, Array as Arr, UndefinedOr } from "effect"
+import { Effect, Result, Array as Arr } from "effect"
 import type { QuerySet } from "@maple/query-model"
 import { buildBreakdownQuerySpec } from "../query-builder/model"
 import { type BreakdownQueryResult, mergeBreakdownResults } from "./breakdown-merge"
@@ -66,7 +66,7 @@ export const runBreakdownQuerySet = Effect.fnUntraced(function* <E>(
 			Effect.gen(function* () {
 				const built = buildBreakdownQuerySpec(
 					query,
-					UndefinedOr.map(input.defaultLimit, (defaultLimit) => ({ defaultLimit })),
+					input.defaultLimit === undefined ? undefined : { defaultLimit: input.defaultLimit },
 				)
 
 				if (!built.query) {

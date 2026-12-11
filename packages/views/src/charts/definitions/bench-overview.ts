@@ -13,7 +13,7 @@ import {
 import { areaY, type ChartValue, defineChart, lineY } from "@tanstack/charts"
 import { scaleLinear } from "@tanstack/charts-scales/linear"
 import { scalePoint } from "@tanstack/charts-scales/point"
-import { Option, Array as Arr, UndefinedOr } from "effect"
+import { Option, Array as Arr } from "effect"
 import { ChartTooltip, type ChartSpec } from "../chart-spec"
 import type { BuiltChart } from "./built-chart"
 import { verticalGradient } from "./fixed-metric-axes"
@@ -202,7 +202,7 @@ export const buildBenchOverview = (spec: BenchSpec): BuiltChart<Row, ChartValue,
 					: [],
 			marks,
 			scales: { x: xScale(axisContext), y: yOf(spec, rows, rateLabel) },
-			...UndefinedOr.map(spec.marginLeft, (marginLeft) => ({ margin: { left: marginLeft } })),
+			...(spec.marginLeft === undefined ? undefined : { margin: { left: spec.marginLeft } }),
 			focus: "group-x",
 			focusRing: false,
 			// TODO(tooltip-anchor): anchor the card on the focus store; it follows the pointer.

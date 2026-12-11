@@ -3,7 +3,7 @@
 import type { View } from "effect/ui"
 import type { Html } from "effect/ui/html"
 import { cn } from "@maple/ui/lib/utils"
-import { Array as Arr, Option, UndefinedOr } from "effect"
+import { Array as Arr, Option } from "effect"
 import {
 	dropdownMenuContentStyles,
 	dropdownMenuPositionerStyles,
@@ -254,7 +254,8 @@ const renderEntry = <M>(ctx: Ctx<M>, entry: MenuEntry<M>, index: number): Conten
 		}
 		case "Group": {
 			const labelId = `${id}-group-${index}`
-			const labelChildren = entry.labelContent ?? UndefinedOr.map(entry.label, (label) => [label])
+			const labelChildren =
+				entry.labelContent ?? (entry.label === undefined ? undefined : [entry.label])
 			return MenuGroup(h, labelChildren === undefined ? undefined : labelId, [
 				labelChildren !== undefined && MenuLabel(h, { id: labelId }, labelChildren),
 				...renderEntries(ctx, entry.entries, index),

@@ -4,7 +4,7 @@ import type { View } from "effect/ui"
 import { UiSchema } from "effect/ui"
 import { Html, HtmlCommand } from "effect/ui/html"
 import { cn } from "@maple/ui/lib/utils"
-import { Array as Arr, Option, Schema, String as Str, UndefinedOr } from "effect"
+import { Array as Arr, Option, Schema, String as Str } from "effect"
 import {
 	activeIndex,
 	INPUT_MODE,
@@ -104,9 +104,8 @@ export const OtpField = <M, const C extends View.Children<M>>(
 		h.div
 			.attrs({
 				"aria-label": config.label,
-				"aria-invalid": UndefinedOr.map(config.isInvalid, (isInvalid) =>
-					isInvalid ? "true" : "false",
-				),
+				"aria-invalid":
+					config.isInvalid === undefined ? undefined : config.isInvalid ? "true" : "false",
 				"aria-labelledby": config.labelledBy,
 				class: cn(otpFieldStyles, config.className),
 				...fillAttributes(

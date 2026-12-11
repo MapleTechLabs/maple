@@ -4,7 +4,7 @@ import type { View } from "effect/ui"
 import type { Html } from "effect/ui/html"
 import { refreshingClass } from "@maple/ui/lib/refreshing"
 import { cn } from "@maple/ui/lib/utils"
-import { Option, UndefinedOr } from "effect"
+import { Option } from "effect"
 import { asChartUnit } from "../../charts/definitions/infra-metric"
 import {
 	CHART_EMPTY_MESSAGE,
@@ -109,7 +109,7 @@ export const MetricChart = <M>(h: Html.H<M>, options: MetricChartOptions<M>) => 
 		unit: asChartUnit(options.unit),
 		gradientPrefix: `infra-${options.chartId}`,
 	})
-	return InfraMetricChart(h, { ...rest, spec, header: UndefinedOr.map(header, (header) => header(info)) })
+	return InfraMetricChart(h, { ...rest, spec, header: header === undefined ? undefined : header(info) })
 }
 
 /** A chart-card header: the eyebrow title on the left, the series legend on the right. */

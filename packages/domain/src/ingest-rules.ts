@@ -1,4 +1,4 @@
-import { Array as Arr, Option, Order, Record as Rec, Schema, String as Str, UndefinedOr } from "effect"
+import { Array as Arr, Option, Order, Record as Rec, Schema, String as Str } from "effect"
 import { IngestRuleId } from "@maple/primitives"
 import { RE2JS } from "re2js"
 import { expandGrok, type ExpandedGrok } from "./ingest-grok"
@@ -983,7 +983,9 @@ const PARSE_STEP_WORDS = {
 const describeCondition = (condition: IngestRuleCondition): string => {
 	const subject = condition.key === undefined ? Str.replace("_", " ")(condition.field) : condition.key
 	const operand =
-		UndefinedOr.map(condition.values, (values) => Arr.join(values, ", ")) ?? condition.value ?? ""
+		(condition.values === undefined ? undefined : Arr.join(condition.values, ", ")) ??
+		condition.value ??
+		""
 	return `${subject} ${OP_WORDS[condition.op]}${operand === "" ? "" : ` ${operand}`}`
 }
 

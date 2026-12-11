@@ -14,7 +14,7 @@
  * to the host, which relays them afterwards — Slack drops an event that is not acknowledged within
  * three seconds and retries it, and an agent turn is not a three-second operation.
  */
-import { Clock, Effect, Option, String as Str, UndefinedOr } from "effect"
+import { Clock, Effect, Option, String as Str } from "effect"
 import { HttpServerResponse, type HttpServerRequest } from "effect/http"
 import {
 	ConnectorIngressError,
@@ -50,7 +50,7 @@ const rejected = (reason: string, cause?: unknown) =>
 	new ConnectorIngressError({
 		connector: SLACK_CONNECTOR_ID,
 		message: reason,
-		...UndefinedOr.map(cause, (cause) => ({ cause })),
+		...(cause === undefined ? undefined : { cause }),
 	})
 
 /**

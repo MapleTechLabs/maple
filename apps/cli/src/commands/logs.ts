@@ -1,6 +1,6 @@
 import * as Command from "effect/cli/Command"
 import * as Flag from "effect/cli/Flag"
-import { Effect, Option, UndefinedOr } from "effect"
+import { Effect, Option } from "effect"
 import * as f from "../lib/flags"
 import { logsLink, traceLink, withLogTraceLinks } from "../lib/local-links"
 import { printResult } from "../lib/output"
@@ -55,8 +55,8 @@ export const logs = Command.make("logs", {
 			const result = yield* Ops.searchLogs({
 				range,
 				...filters,
-				...UndefinedOr.map(environment, (environment) => ({ environment })),
-				...UndefinedOr.map(traceId, (traceId) => ({ traceId })),
+				...(environment === undefined ? undefined : { environment }),
+				...(traceId === undefined ? undefined : { traceId }),
 				limit: a.limit,
 				offset: a.offset,
 				includeAttributes: a.attributes,

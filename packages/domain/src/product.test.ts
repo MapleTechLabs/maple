@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest"
-import { Option, Result, Schema, UndefinedOr } from "effect"
+import { Option, Result, Schema } from "effect"
 import { organizationFeatureFlagsFrom } from "./organization-feature-flags"
 import { organizationHomeRegion } from "./organization-regions"
 import {
@@ -171,7 +171,7 @@ describe("publicProductOf", () => {
 		const [acmeConfig] = Result.getOrThrow(
 			parseProducts(JSON.stringify([{ ...ACME, emailMarkUrl: "https://cdn.acme.test/mark.png" }])),
 		)
-		expect(UndefinedOr.map(acmeConfig, (acmeConfig) => publicProductOf(acmeConfig))).toEqual({
+		expect(acmeConfig === undefined ? undefined : publicProductOf(acmeConfig)).toEqual({
 			id: "acme",
 			name: "Acme",
 			appUrl: "https://app.acme.test/",

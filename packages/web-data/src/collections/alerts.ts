@@ -24,7 +24,7 @@ import {
 	type V2AlertRule,
 } from "@maple/domain/http/v2"
 import { QueryEngineNoDataBehavior } from "@maple/domain/query-engine"
-import { Array as Arr, Option, Schema, UndefinedOr } from "effect"
+import { Array as Arr, Option, Schema } from "effect"
 import { liveRowDecoder, liveValueDecoder } from "./live-row"
 
 // Each mapper hands its row to one whole-document decode (`live-row.ts`): a value this build
@@ -460,9 +460,15 @@ const destinationDocument = (
 		summary: publicConfig.summary,
 		channelLabel: publicConfig.channelLabel,
 		memberUserIds: publicConfig.memberUserIds != null ? [...publicConfig.memberUserIds] : null,
-		...UndefinedOr.map(publicConfig.chatConnector, (chatConnector) => ({ chatConnector })),
-		...UndefinedOr.map(publicConfig.chatWorkspaceId, (chatWorkspaceId) => ({ chatWorkspaceId })),
-		...UndefinedOr.map(publicConfig.linearTeamId, (linearTeamId) => ({ linearTeamId })),
+		...(publicConfig.chatConnector === undefined
+			? undefined
+			: { chatConnector: publicConfig.chatConnector }),
+		...(publicConfig.chatWorkspaceId === undefined
+			? undefined
+			: { chatWorkspaceId: publicConfig.chatWorkspaceId }),
+		...(publicConfig.linearTeamId === undefined
+			? undefined
+			: { linearTeamId: publicConfig.linearTeamId }),
 		lastTestedAt: row.last_tested_at,
 		lastTestError: row.last_test_error,
 		disabledAt: row.disabled_at,
@@ -599,15 +605,15 @@ export const v2AlertDestinationToRow = (
 		...(destination.member_user_ids !== null
 			? { memberUserIds: destination.member_user_ids }
 			: undefined),
-		...UndefinedOr.map(destination.chat_connector, (chat_connector) => ({
-			chatConnector: chat_connector,
-		})),
-		...UndefinedOr.map(destination.chat_workspace_id, (chat_workspace_id) => ({
-			chatWorkspaceId: chat_workspace_id,
-		})),
-		...UndefinedOr.map(destination.linear_team_id, (linear_team_id) => ({
-			linearTeamId: linear_team_id,
-		})),
+		...(destination.chat_connector !== undefined
+			? { chatConnector: destination.chat_connector }
+			: undefined),
+		...(destination.chat_workspace_id !== undefined
+			? { chatWorkspaceId: destination.chat_workspace_id }
+			: undefined),
+		...(destination.linear_team_id !== undefined
+			? { linearTeamId: destination.linear_team_id }
+			: undefined),
 	},
 	last_tested_at: destination.last_tested_at,
 	last_test_error: destination.last_test_error,

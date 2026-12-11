@@ -1,7 +1,7 @@
 import * as Command from "effect/cli/Command"
 import * as Argument from "effect/cli/Argument"
 import * as Flag from "effect/cli/Flag"
-import { Effect, Option, Array as Arr, String as Str, UndefinedOr } from "effect"
+import { Effect, Option, Array as Arr, String as Str } from "effect"
 import type { TracesMetric } from "@maple/domain/query-engine"
 import * as f from "../lib/flags"
 import { CliNotFoundError } from "../lib/errors"
@@ -178,7 +178,7 @@ export const serviceMap = Command.make("service-map", {
 			const window = describeWindow(a, range)
 			const result = yield* Ops.serviceMap({
 				range,
-				...UndefinedOr.map(service, (service) => ({ service })),
+				...(service === undefined ? undefined : { service }),
 				environment: Option.getOrUndefined(a.environment),
 			})
 			if (service !== undefined && isEmptyResult(result))

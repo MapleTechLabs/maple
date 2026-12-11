@@ -22,17 +22,7 @@
  * live socket.
  */
 import { ChatConversationKey } from "@maple/primitives"
-import {
-	Array as Arr,
-	Clock,
-	Duration,
-	Effect,
-	Option,
-	Redacted,
-	Schema,
-	String as Str,
-	UndefinedOr,
-} from "effect"
+import { Array as Arr, Clock, Duration, Effect, Option, Redacted, Schema, String as Str } from "effect"
 import { HttpClient, HttpClientRequest, type HttpClientResponse } from "effect/http"
 import type { ConnectorConfig, InboundAction, InboundMessage } from "../../ingress"
 import {
@@ -251,7 +241,7 @@ export const hazelOutbound: ChatOutbound<HttpClient.HttpClient | ConnectorCreden
 				const reason = reasonForStatus(response.status)
 				return yield* failed(operation, `Hazel answered ${response.status}`, {
 					status: response.status,
-					...UndefinedOr.map(reason, (reason) => ({ reason })),
+					...(reason === undefined ? undefined : { reason }),
 				})
 			}
 			return response

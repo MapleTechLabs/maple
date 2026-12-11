@@ -20,7 +20,7 @@
  * up to 1000 per page.
  */
 import { ChatConversationKey } from "@maple/primitives"
-import { Array as Arr, Duration, Effect, Option, Order, Redacted, Schema, Stream, UndefinedOr } from "effect"
+import { Array as Arr, Duration, Effect, Option, Order, Redacted, Schema, Stream } from "effect"
 import { HttpClient, HttpClientRequest, type HttpClientResponse } from "effect/http"
 import type { ConnectorConfig, InboundAction, InboundMessage } from "../../ingress"
 import {
@@ -303,7 +303,7 @@ export const slackOutbound: ChatOutbound<HttpClient.HttpClient | ConnectorCreden
 				const reason = FAILURE_REASONS.get(error)
 				return yield* failed(operation, `Slack refused the call: ${error}`, {
 					status: response.status,
-					...UndefinedOr.map(reason, (reason) => ({ reason })),
+					...(reason === undefined ? undefined : { reason }),
 				})
 			}
 			return result
@@ -338,7 +338,7 @@ export const slackOutbound: ChatOutbound<HttpClient.HttpClient | ConnectorCreden
 		): SlackMessageRequest => ({
 			channel: channelId,
 			...renderSlackMessage(blocks),
-			...UndefinedOr.map(threadId, (threadId) => ({ thread_ts: threadId })),
+			...(threadId === undefined ? undefined : { thread_ts: threadId }),
 		})
 
 		return {
@@ -411,7 +411,7 @@ export const slackOutbound: ChatOutbound<HttpClient.HttpClient | ConnectorCreden
 						limit: thread === undefined ? limit : MAX_HISTORY_LIMIT,
 						latest: options.before,
 						inclusive: false,
-						...UndefinedOr.map(thread, (thread) => ({ ts: thread })),
+						...(thread === undefined ? undefined : { ts: thread }),
 					}),
 				)
 				const page = Arr.getSomes(Arr.map(result.messages ?? [], historyEntry))

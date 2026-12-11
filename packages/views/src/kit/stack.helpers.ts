@@ -1,5 +1,4 @@
 import { cn } from "@maple/ui/lib/utils"
-import { UndefinedOr } from "effect"
 
 // Framework-free state, ids and helpers the Effect UI kit reads.
 
@@ -63,8 +62,8 @@ export const stackClass = (direction: "row" | "col", options: Omit<StackBaseOpti
 		direction === "col" && "flex-col",
 		direction === "row" && ALIGN[options.align ?? "center"],
 		direction === "col" && options.align !== undefined && ALIGN[options.align],
-		UndefinedOr.map(options.justify, (justify) => JUSTIFY[justify]),
-		UndefinedOr.map(options.gap, (gap) => GAP[gap]),
+		options.justify === undefined ? undefined : JUSTIFY[options.justify],
+		options.gap === undefined ? undefined : GAP[options.gap],
 		(options.wrap ?? false) && "flex-wrap",
 		(options.shrink ?? false) && "min-w-0",
 		(options.grow ?? false) && "flex-1",

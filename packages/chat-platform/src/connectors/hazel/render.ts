@@ -8,7 +8,7 @@
 import { chatActionControlId, type ChatActionToken } from "../../action-token"
 import type { ChatAlertBlock, ChatBlock, ChatToolActivity } from "../../render/blocks"
 import { truncate as clamp } from "@maple/strings"
-import { Array as Arr, Option, String as Str, UndefinedOr } from "effect"
+import { Array as Arr, Option, String as Str } from "effect"
 
 /** A button on an embed. Pressing it sends the bot an `interaction.create` carrying `id`. */
 export interface HazelEmbedAction {
@@ -243,16 +243,18 @@ const renderParts = (
 
 const defuseEmbed = (embed: HazelEmbed): HazelEmbed => ({
 	...embed,
-	...UndefinedOr.map(embed.title, (title) => ({ title: defuseMentions(title) })),
-	...UndefinedOr.map(embed.description, (description) => ({ description: defuseMentions(description) })),
-	...UndefinedOr.map(embed.fields, (fields) => ({
-		fields: Arr.map(fields, (field) => ({
-			...field,
-			name: defuseMentions(field.name),
-			value: defuseMentions(field.value),
-		})),
-	})),
-	...UndefinedOr.map(embed.footer, (footer) => ({ footer: { text: defuseMentions(footer.text) } })),
+	...(embed.title === undefined ? undefined : { title: defuseMentions(embed.title) }),
+	...(embed.description === undefined ? undefined : { description: defuseMentions(embed.description) }),
+	...(embed.fields === undefined
+		? undefined
+		: {
+				fields: Arr.map(embed.fields, (field) => ({
+					...field,
+					name: defuseMentions(field.name),
+					value: defuseMentions(field.value),
+				})),
+			}),
+	...(embed.footer === undefined ? undefined : { footer: { text: defuseMentions(embed.footer.text) } }),
 })
 
 /** An alert as a card: the title linking into Maple, the summary, the facts, the chart, a footer. */
@@ -289,7 +291,7 @@ const alertEmbed = (block: ChatAlertBlock): HazelEmbed => {
 	)
 	return {
 		title: clamp(block.title, MAX_EMBED_TITLE_CHARS),
-		...UndefinedOr.map(primary, (primary) => ({ url: primary.url })),
+		...(primary === undefined ? undefined : { url: primary.url }),
 		color: Number.parseInt(Str.slice(1)(block.color), 16),
 		...(block.summary === ""
 			? undefined

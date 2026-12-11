@@ -18,7 +18,6 @@ import {
 	emptyStyles,
 	emptyTitleStyles,
 } from "./empty.styles"
-import { UndefinedOr } from "effect"
 
 // The Empty state (Effect UI): a centred media, title, description and content stack, as
 // `../ui/empty`. Each part returns its builder: the caller adds the children.
@@ -82,8 +81,8 @@ export const EmptyMessage = <M>(h: Html.H<M>, options: EmptyMessageOptions = {})
 			options.dashed === true && emptyMessageDashedStyles,
 			options.bordered === true && emptyMessageBorderedStyles,
 			options.edge === "subtle" && "border-border-subtle",
-			UndefinedOr.map(options.fill, (fill) => emptyMessageFillStyles[fill]),
-			UndefinedOr.map(options.size, (size) => emptyMessageSizeStyles[size]),
+			options.fill === undefined ? undefined : emptyMessageFillStyles[options.fill],
+			options.size === undefined ? undefined : emptyMessageSizeStyles[options.size],
 			options.mono === true && "font-mono",
 			options.prose === true && "leading-relaxed",
 			options.className,

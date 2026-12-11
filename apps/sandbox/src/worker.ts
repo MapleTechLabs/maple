@@ -7,7 +7,7 @@
 import { DirectoryBackup, SandboxBackupError } from "@cloudflare/sandbox"
 import { SandboxExecRequest, SandboxExecResponse, SandboxRunUnavailable } from "@maple/domain/sandbox"
 import { DurableObject } from "cloudflare:workers"
-import { Duration, Effect, Option, Schema, UndefinedOr } from "effect"
+import { Duration, Effect, Option, Schema } from "effect"
 import { SandboxCallError, type SandboxContainer, commandArgv, execute, isTimedOut } from "./checkout"
 import type { ExecutorEnv } from "./executor"
 import { handle } from "./handle"
@@ -129,7 +129,7 @@ export class Sandbox extends DurableObject<SandboxWorkerEnv> {
 					attempt(`run ${argv[0]}`, () =>
 						container.exec(argv, {
 							env: EXEC_ENV,
-							...UndefinedOr.map(options?.cwd, (cwd) => ({ cwd })),
+							...(options?.cwd === undefined ? undefined : { cwd: options.cwd }),
 						}),
 					).pipe(Effect.flatMap((process) => attempt(`run ${argv[0]}`, () => process.output()))),
 				)

@@ -3,7 +3,7 @@
 import type { View } from "effect/ui"
 import type { Html } from "effect/ui/html"
 import { cn } from "@maple/ui/lib/utils"
-import { Array as Arr, UndefinedOr } from "effect"
+import { Array as Arr } from "effect"
 import { EYEBROW_HINT, type EyebrowBaseOptions } from "./eyebrow.helpers"
 import { eyebrowSizeStyles, eyebrowToneStyles, eyebrowVariants } from "./eyebrow.styles"
 import { Icon } from "./Icon"
@@ -56,7 +56,7 @@ export const Eyebrow = <M>(
 		.attrs({
 			class: cn(
 				eyebrowVariants({ variant: options.variant }),
-				UndefinedOr.map(options.tone, (tone) => eyebrowToneStyles[tone]),
+				options.tone === undefined ? undefined : eyebrowToneStyles[options.tone],
 				eyebrowSizeStyles[options.size ?? "default"],
 				options.icon !== undefined && (isInline ? "inline-flex" : "flex"),
 				options.icon !== undefined && "items-center gap-1.5",

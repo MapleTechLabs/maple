@@ -38,7 +38,6 @@ import {
 	Array as Arr,
 	Record as Rec,
 	String as Str,
-	UndefinedOr,
 } from "effect"
 import { parseAuthMode } from "./auth-mode"
 import { type ClerkApi, clerkApiFor } from "./clerk-api"
@@ -516,8 +515,8 @@ const clerkVerifierFor = (env: ClerkEnv): ClerkClient | undefined => {
 	const jwtKey = getOptionalSecret(env.CLERK_JWT_KEY)
 	const client = createClerkClient({
 		secretKey: Redacted.value(env.CLERK_SECRET_KEY.value),
-		...UndefinedOr.map(publishableKey, (publishableKey) => ({ publishableKey })),
-		...UndefinedOr.map(jwtKey, (jwtKey) => ({ jwtKey })),
+		...(publishableKey === undefined ? undefined : { publishableKey }),
+		...(jwtKey === undefined ? undefined : { jwtKey }),
 	})
 	clerkClients.set(env, client)
 	return client
@@ -534,7 +533,7 @@ const makeClerkAuthenticateRequest = (env: ClerkEnv): ClerkAuthenticateRequest |
 
 	return (request, options) =>
 		clerkClient.authenticateRequest(request, {
-			...UndefinedOr.map(options.jwtKey, (jwtKey) => ({ jwtKey })),
+			...(options.jwtKey === undefined ? undefined : { jwtKey: options.jwtKey }),
 			acceptsToken:
 				typeof options.acceptsToken === "string" ? options.acceptsToken : [...options.acceptsToken],
 		})
@@ -872,7 +871,7 @@ const authenticateClerkUser = Effect.fnUntraced(function* (
 		try: () =>
 			authenticateClerkRequest(toRequest(headers), {
 				acceptsToken,
-				...UndefinedOr.map(jwtKey, (jwtKey) => ({ jwtKey })),
+				...(jwtKey === undefined ? undefined : { jwtKey }),
 			}),
 		catch: (error) =>
 			unauthorized(

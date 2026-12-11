@@ -1,7 +1,7 @@
 // PromQL in the CLI, shared by both backends: the query is parsed here first, so a syntax error
 // points at its position without a round trip, and every answer takes `query_promql`'s output shape.
 
-import { Array as Arr, Effect, Option, Order, Result, String as Str, UndefinedOr } from "effect"
+import { Array as Arr, Effect, Option, Order, Result, String as Str } from "effect"
 import {
 	type Expr,
 	MAX_POINTS_PER_SERIES,
@@ -161,7 +161,7 @@ export const evaluationWindow = (p: {
 			}),
 		)
 	}
-	const requested = UndefinedOr.map(p.step, (step) => parseStepMs(step))
+	const requested = p.step === undefined ? undefined : parseStepMs(p.step)
 	if (p.step !== undefined && requested === undefined) {
 		return Effect.fail(
 			new CliUsageError({
@@ -253,7 +253,7 @@ const capSeries = (all: ReadonlyArray<RawSeries>): ReadonlyArray<typeof PromqlSe
 				v: encodeSample(p.v),
 			})),
 			totalPoints: series.points.length,
-			...UndefinedOr.map(stats, (stats) => ({ stats })),
+			...(stats === undefined ? undefined : { stats }),
 		}
 	})
 }

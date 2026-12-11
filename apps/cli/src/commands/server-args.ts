@@ -1,4 +1,4 @@
-import { Option, Schema, Array as Arr, Record as Rec, String as Str, UndefinedOr } from "effect"
+import { Option, Schema, Array as Arr, Record as Rec, String as Str } from "effect"
 import { homedir } from "node:os"
 import { join, resolve, sep } from "node:path"
 import { DEFAULT_LOCAL_PORT, defaultBindHost, normalizeHost } from "@maple/local-server/local-address"
@@ -55,7 +55,7 @@ export const commandScope = (options: {
 	const scope: CommandScopeDraft = {}
 	if (resolve(options.dataDir) !== resolve(defaultDataDir())) scope.dataDir = resolve(options.dataDir)
 	if (options.port !== undefined && options.port !== DEFAULT_LOCAL_PORT) scope.port = options.port
-	const host = UndefinedOr.map(options.host, (host) => normalizeHost(host))
+	const host = options.host === undefined ? undefined : normalizeHost(options.host)
 	if (host !== undefined && host !== defaultBindHost()) scope.host = host
 	return scope
 }

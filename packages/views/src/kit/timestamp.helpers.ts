@@ -1,4 +1,4 @@
-import { Array as Arr, Option, String as Str, UndefinedOr } from "effect"
+import { Array as Arr, Option, String as Str } from "effect"
 import {
 	formatRelativeFrom,
 	formatRelativeShortFrom,
@@ -110,8 +110,10 @@ export const timestampText = (epochMs: number, options: TimestampBaseOptions): s
 	if (options.format === undefined || options.format === "absolute")
 		return formatTimestampInTimezone(epochMs, {
 			timeZone: options.timeZone,
-			...UndefinedOr.map(options.withYear, (withYear) => ({ withYear })),
-			...UndefinedOr.map(options.withMilliseconds, (withMilliseconds) => ({ withMilliseconds })),
+			...(options.withYear === undefined ? undefined : { withYear: options.withYear }),
+			...(options.withMilliseconds === undefined
+				? undefined
+				: { withMilliseconds: options.withMilliseconds }),
 		})
 	switch (options.format) {
 		case "relative":

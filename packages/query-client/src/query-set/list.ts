@@ -6,7 +6,7 @@
  * reflects that by only ever offering one query for a list panel.
  */
 
-import { Effect, Array as Arr, UndefinedOr } from "effect"
+import { Effect, Array as Arr } from "effect"
 import type { QuerySet } from "@maple/query-model"
 import { buildListQuerySpec } from "../query-builder/model"
 import { QuerySetInputError } from "./errors"
@@ -42,7 +42,7 @@ export const runListQuerySet = Effect.fnUntraced(function* <E>(
 	const built = buildListQuerySpec(
 		query,
 		input.limit,
-		UndefinedOr.map(input.columns, (columns) => [...columns]),
+		input.columns === undefined ? undefined : [...input.columns],
 	)
 
 	if (!built.query) {

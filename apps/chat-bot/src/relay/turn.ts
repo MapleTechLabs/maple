@@ -39,17 +39,7 @@ import {
 } from "@maple/domain/chat-session"
 import type { ChatSessionClient } from "@maple/domain/chat-session-stub"
 import { ChatConnectorId, ExternalUserId, type OrgId, type UserId } from "@maple/primitives"
-import {
-	Clock,
-	Duration,
-	Effect,
-	Exit,
-	Option,
-	Schema,
-	Array as Arr,
-	String as Str,
-	UndefinedOr,
-} from "effect"
+import { Clock, Duration, Effect, Exit, Option, Schema, Array as Arr, String as Str } from "effect"
 import * as SecureRandom from "effect/crypto/SecureRandom"
 import { summarizeCause } from "@maple/backend/platform/describe-cause"
 import { settledMessageBlocks } from "./approval.ts"
@@ -454,7 +444,7 @@ const relayMessage = Effect.fn("ChatBotRelay.relayTurn")(function* <R>(
 				displayName: message.author.displayName,
 				// Only ever the user the HOST resolved from its own database: this is who the turn
 				// runs as.
-				...UndefinedOr.map(linkedUserId, (linkedUserId) => ({ actingUserId: linkedUserId })),
+				...(linkedUserId === undefined ? undefined : { actingUserId: linkedUserId }),
 			},
 		})
 		.pipe(

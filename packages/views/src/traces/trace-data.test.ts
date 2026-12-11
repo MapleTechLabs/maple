@@ -1,7 +1,6 @@
 import { describe, expect, it } from "vitest"
 import { spanIdOf, spanNode } from "../fixtures/trace-fixture"
 import { toSpanNode, toSpanNodes } from "./trace-data"
-import { UndefinedOr } from "effect"
 
 const tree = [spanNode("root", 0, [spanNode("child", 1, [])], { spanAttributes: { "http.method": "GET" } })]
 
@@ -17,7 +16,7 @@ describe("toSpanNodes", () => {
 		expect(toSpanNodes(tree)).toBe(toSpanNodes(tree))
 		const [root] = toSpanNodes(tree)
 		const [child] = tree[0]?.children ?? []
-		expect(UndefinedOr.map(child, (child) => toSpanNode(child))).toBe(root?.children[0])
+		expect(child === undefined ? undefined : toSpanNode(child)).toBe(root?.children[0])
 	})
 
 	it("copies another tree with equal content on its own", () => {

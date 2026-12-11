@@ -49,7 +49,7 @@ import { summarizeCause } from "@maple/backend/platform/describe-cause"
 import { withPgConnectionScope } from "@maple/backend/platform/pg-connection-scope"
 import { EmailSender, type EmailSenderClient, type MapleDbConnection } from "@maple/backend/platform/bindings"
 import { envPorts } from "@maple/backend/platform/env-ports"
-import { Cause, Duration, Effect, Layer, Option, Array as Arr, Record as Rec, UndefinedOr } from "effect"
+import { Cause, Duration, Effect, Layer, Option, Array as Arr, Record as Rec } from "effect"
 import { FetchHttpClient } from "effect/http"
 import { clampDeadlineMs, isLaneOf, scheduleFor, type PollerTickLane } from "./schedule.ts"
 import type { PollersWorkerEnv } from "./worker.ts"
@@ -213,11 +213,15 @@ const makeTick = <A, E, R>(
 	run.pipe(
 		Effect.tap((result) => {
 			const annotations = annotationsFor(result)
-			const namespacedAnnotations = UndefinedOr.map(annotations, (annotations) =>
-				Rec.fromEntries(
-					Arr.map(Rec.toEntries(annotations), ([key, value]) => [`maple.pollers.${key}`, value]),
-				),
-			)
+			const namespacedAnnotations =
+				annotations === undefined
+					? undefined
+					: Rec.fromEntries(
+							Arr.map(Rec.toEntries(annotations), ([key, value]) => [
+								`maple.pollers.${key}`,
+								value,
+							]),
+						)
 			return namespacedAnnotations === undefined
 				? Effect.void
 				: Effect.logInfo("Poller tick completed").pipe(

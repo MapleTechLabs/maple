@@ -4,7 +4,7 @@ import { findFirstPartialIndex, splitAtFirstPartial, trimEmptyTrailingBuckets } 
 import { focusCrosshair, focusDot } from "../plot/plot-focus"
 import { areaY, d3Curve, defineChart, dot, lineY, type ChartValue } from "@tanstack/charts"
 import { curveMonotoneX } from "d3-shape"
-import { Option, Array as Arr, Record as Rec, UndefinedOr } from "effect"
+import { Option, Array as Arr, Record as Rec } from "effect"
 import { thresholdMarks } from "./threshold-marks"
 import { ChartTooltip, type ChartSpec } from "../chart-spec"
 import {
@@ -102,15 +102,17 @@ export const buildQueryBuilderArea = (spec: AreaSpec): BuiltChart<TimeseriesRow,
 		visibleKeys,
 		unit,
 		stacked: isStacked,
-		...UndefinedOr.map(axis, (axis) => ({
-			logScale: axis.logScale,
-			fitYAxisToData: axis.fitYAxisToData,
-			...(axis.softMin === null ? undefined : { softMin: axis.softMin }),
-			...(axis.softMax === null ? undefined : { softMax: axis.softMax }),
-			...UndefinedOr.map(axis.max, (max) => ({ max })),
-			...UndefinedOr.map(axis.zeroLabel, (zeroLabel) => ({ zeroLabel })),
-			thresholds: axis.thresholds,
-		})),
+		...(axis === undefined
+			? undefined
+			: {
+					logScale: axis.logScale,
+					fitYAxisToData: axis.fitYAxisToData,
+					...(axis.softMin === null ? undefined : { softMin: axis.softMin }),
+					...(axis.softMax === null ? undefined : { softMax: axis.softMax }),
+					...(axis.max === undefined ? undefined : { max: axis.max }),
+					...(axis.zeroLabel === undefined ? undefined : { zeroLabel: axis.zeroLabel }),
+					thresholds: axis.thresholds,
+				}),
 	})
 	const yDomainFloor = yAxis.domain[0]
 	const bases = isStacked ? stackBases(plotRows, visible) : null
@@ -144,7 +146,7 @@ export const buildQueryBuilderArea = (spec: AreaSpec): BuiltChart<TimeseriesRow,
 			fill: isStacked ? entry.color : gradientUrl(gradientIdFor(entry.key, partial)),
 			fillOpacity: fillOpacityFor(partial),
 			stroke: "none",
-			...UndefinedOr.map(curve, (curve) => ({ curve })),
+			...(curve === undefined ? undefined : { curve }),
 		})
 
 	const edge = (rowSlice: ReadonlyArray<TimeseriesRow>, entry: Series, partial: boolean) =>
@@ -154,7 +156,7 @@ export const buildQueryBuilderArea = (spec: AreaSpec): BuiltChart<TimeseriesRow,
 			y: (row: TimeseriesRow) => topOf(row, entry.key),
 			stroke: entry.color,
 			strokeWidth: isStacked ? STACKED_STROKE_WIDTH : STROKE_WIDTH,
-			...UndefinedOr.map(curve, (curve) => ({ curve })),
+			...(curve === undefined ? undefined : { curve }),
 			...(partial ? { strokeDasharray: partialDash } : undefined),
 		})
 

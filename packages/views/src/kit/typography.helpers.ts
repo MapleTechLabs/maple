@@ -1,5 +1,4 @@
 import { cn } from "@maple/ui/lib/utils"
-import { UndefinedOr } from "effect"
 
 // Framework-free state, ids and helpers the Effect UI kit reads.
 
@@ -80,14 +79,14 @@ const HOVER_TONE = {
 
 export const typographyClass = (options: Omit<TypographyBaseOptions, "as">): string =>
 	cn(
-		UndefinedOr.map(options.size, (size) => SIZE[size]),
-		UndefinedOr.map(options.tone, (tone) => TONE[tone]),
-		UndefinedOr.map(options.weight, (weight) => WEIGHT[weight]),
+		options.size === undefined ? undefined : SIZE[options.size],
+		options.tone === undefined ? undefined : TONE[options.tone],
+		options.weight === undefined ? undefined : WEIGHT[options.weight],
 		(options.mono ?? false) && "font-mono",
 		(options.numeric ?? false) && "tabular-nums",
 		(options.truncate ?? false) && "truncate",
 		options.align === "right" && "text-right",
-		UndefinedOr.map(options.hoverTone, (hoverTone) => HOVER_TONE[hoverTone]),
+		options.hoverTone === undefined ? undefined : HOVER_TONE[options.hoverTone],
 		(options.hoverUnderline ?? false) && "underline-offset-4 hover:underline active:underline",
 		options.className,
 	)

@@ -16,7 +16,7 @@ import { resolveWorkerEnv } from "@maple/infra/secret-guard"
 import { dischargeRuntimeContext } from "@maple/infra/worker-runtime"
 import { WorkerTelemetry } from "@maple/infra/worker-telemetry"
 import * as Cloudflare from "@alchemy.run/cloudflare"
-import { Effect, Stream, Array as Arr, UndefinedOr } from "effect"
+import { Effect, Stream, Array as Arr } from "effect"
 import * as SecureRandom from "effect/crypto/SecureRandom"
 import {
 	AuditArchiveForwardError,
@@ -77,7 +77,7 @@ export default class AuditArchiveWorker extends Cloudflare.Worker<AuditArchiveWo
 			queue,
 			{
 				...AUDIT_ARCHIVE_CONSUMER,
-				...UndefinedOr.map(dlq.Props.name, (name) => ({ deadLetterQueue: name })),
+				...(dlq.Props.name === undefined ? undefined : { deadLetterQueue: dlq.Props.name }),
 			},
 			(stream) =>
 				Effect.flatMap(Stream.runCollect(stream), (messages) =>

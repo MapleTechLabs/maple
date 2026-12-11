@@ -1,5 +1,4 @@
 import { cn } from "@maple/ui/lib/utils"
-import { UndefinedOr } from "effect"
 
 // Framework-free state, ids and helpers the Effect UI kit reads.
 
@@ -37,8 +36,8 @@ export const gridClass = (options: GridBaseOptions): string =>
 		options.cols === 2 && "grid-cols-2",
 		options.sm === 2 && "sm:grid-cols-2",
 		options.lg === 2 && "lg:grid-cols-2",
-		UndefinedOr.map(options.gap, (gap) => GAP[gap]),
-		UndefinedOr.map(options.gapX, (gapX) => GAP_X[gapX]),
-		UndefinedOr.map(options.gapY, (gapY) => GAP_Y[gapY]),
+		options.gap === undefined ? undefined : GAP[options.gap],
+		options.gapX === undefined ? undefined : GAP_X[options.gapX],
+		options.gapY === undefined ? undefined : GAP_Y[options.gapY],
 		options.className,
 	)
