@@ -216,7 +216,7 @@ export const inspectTrace = Effect.fn("Observability.inspectTrace")(function* (
 		if (Option.isNone(wide)) return first
 		// Past the cap the wide read holds only the trace's earliest spans, which may leave out
 		// the ones around the hint: keep those, and count the trace over the wider window.
-		return overCap(wide.value) && !overCap(first) ? { ...first, cappedIn: wider.value } : wide.value
+		return overCap(wide.value) ? { ...first, cappedIn: wider.value } : wide.value
 	})
 	const {
 		result: [spansResult, logsResult],

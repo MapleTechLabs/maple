@@ -474,7 +474,7 @@ export const makeDashboardReads = (deps: QueryRunnerDeps) => {
 					if (Option.isNone(wide)) return hinted
 					// Past the cap the wide read holds only the trace's earliest spans, which may
 					// leave out the ones around the hint: keep those, and report the wider count.
-					return wide.value.truncated && !hinted.truncated
+					return wide.value.truncated
 						? { ...hinted, truncated: true, totalSpanCount: wide.value.totalSpanCount }
 						: wide.value
 				})

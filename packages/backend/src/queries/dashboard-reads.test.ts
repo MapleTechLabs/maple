@@ -91,8 +91,9 @@ const traceWarehouse = (options: {
 			const wide = Str.includes(HINT_END)(sql) ? undefined : options.wide
 			if (wide !== undefined && typeof wide !== "number") return Effect.fail(wide)
 			return Effect.succeed(
+				// A widened read's span ids are padded with `f`, so a test can tell whose rows came back.
 				Array.from({ length: wide ?? options.spans }, (_, index) =>
-					spanRow(Str.padStart(16, "0")(index.toString(16))),
+					spanRow(Str.padStart(16, wide === undefined ? "0" : "f")(index.toString(16))),
 				),
 			)
 		}
@@ -268,6 +269,27 @@ describe("makeDashboardReads.spanHierarchy", () => {
 			}).spanHierarchy(tenant, { traceId: TRACE_ID, startTime: HINT_START, endTime: HINT_END })
 			// The wide read would hold the trace's earliest 5,000 spans, not the hinted ones.
 			expect(result.rows).toHaveLength(3)
+			expect(result.truncated).toBe(true)
+			expect(result.totalSpanCount).toBe(182_340)
+		}),
+	)
+
+	it.effect("keeps the spans around the hint when the hinted read is past the cap too", () =>
+		Effect.gen(function* () {
+			const { warehouse } = traceWarehouse({
+				recentProbe: [],
+				fullProbe: [],
+				nearProbe: LONG_TRACE,
+				spans: 5001,
+				wide: 6000,
+				totalSpans: 182_340,
+			})
+			const result = yield* makeDashboardReads({
+				warehouse,
+				queryEngine: makeQueryEngine([]),
+			}).spanHierarchy(tenant, { traceId: TRACE_ID, startTime: HINT_START, endTime: HINT_END })
+			expect(result.rows).toHaveLength(5000)
+			expect(result.rows[0]?.spanId).toBe("0000000000000000")
 			expect(result.truncated).toBe(true)
 			expect(result.totalSpanCount).toBe(182_340)
 		}),

@@ -415,6 +415,27 @@ describe("inspectTrace", () => {
 		}),
 	)
 
+	it.effect("keeps the spans around the hint when the hinted read is past the cap too", () =>
+		Effect.gen(function* () {
+			const captured: Captured = { pipeCalls: [], probes: [], counts: [] }
+			const result = yield* run(
+				makeExecutor(captured, {
+					anyWindow: true,
+					indexRows: LONG_TRACE_ROWS,
+					spans: 5001,
+					wide: 6000,
+					totalSpans: 182_340,
+				}),
+				LONG_TRACE_HINT,
+			)
+			assert.strictEqual(result.truncated, true)
+			assert.strictEqual(result.totalSpanCount, 182_340)
+			// The hinted read's rows are kept, and the trace is counted over the wider window.
+			assert.strictEqual(result.scanned?.endTime, HINTED_END)
+			assert.include(captured.counts[0], "Timestamp <= '2026-04-09 16:30:00'")
+		}),
+	)
+
 	it.effect("flags a trace past the span cap and reports its real span count", () =>
 		Effect.gen(function* () {
 			const located = {
