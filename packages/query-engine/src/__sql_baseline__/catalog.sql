@@ -21243,6 +21243,201 @@ SELECT
         OFFSET 0
         FORMAT JSON
 
+-- pipe:list_traces:any-span:baseline  [6a71ad80]
+SELECT
+          traces.TraceId AS traceId,
+          traces.Timestamp AS startTime,
+          traces.Timestamp AS endTime,
+          intDiv(traces.Duration, 1000) AS durationMicros,
+          toUInt64(1) AS spanCount,
+          [traces.ServiceName] AS services,
+          traces.SpanId AS rootSpanId,
+          traces.SpanName AS rootSpanName,
+          traces.SpanKind AS rootSpanKind,
+          traces.StatusCode AS rootSpanStatusCode,
+          traces.StatusMessage AS rootSpanStatusMessage,
+          if(traces.SpanAttributes['http.method'] != '', traces.SpanAttributes['http.method'], traces.SpanAttributes['http.request.method']) AS rootHttpMethod,
+          traces.SpanAttributes['http.route'] AS rootHttpRoute,
+          if(traces.SpanAttributes['http.status_code'] != '', traces.SpanAttributes['http.status_code'], traces.SpanAttributes['http.response.status_code']) AS rootHttpStatusCode,
+          toJSONString(map('http.method', SpanAttributes['http.method'], 'http.request.method', SpanAttributes['http.request.method'], 'http.route', SpanAttributes['http.route'], 'http.target', SpanAttributes['http.target'], 'http.status_code', SpanAttributes['http.status_code'], 'http.response.status_code', SpanAttributes['http.response.status_code'], 'http.url', SpanAttributes['http.url'], 'url.full', SpanAttributes['url.full'], 'url.path', SpanAttributes['url.path'], 'url.template', SpanAttributes['url.template'], 'maple.redacted.keys', SpanAttributes['maple.redacted.keys'], 'server.address', SpanAttributes['server.address'], 'net.peer.name', SpanAttributes['net.peer.name'], 'screen.name', SpanAttributes['screen.name'])) AS rootSpanAttributes,
+          coalesce(nullIf(traces.ResourceAttributes['deployment.environment.name'], ''), traces.ResourceAttributes['deployment.environment']) AS rootDeploymentEnv,
+          traces.ResourceAttributes['service.version'] AS rootServiceVersion,
+          if(traces.StatusCode = 'Error', 1, 0) AS hasError
+        FROM traces
+        WHERE traces.OrgId = 'org_sql_catalog'
+          AND traces.Timestamp >= '2026-01-01 10:30:00'
+          AND traces.Timestamp <= '2026-01-03 14:15:00'
+          AND (traces.ServiceName, toStartOfFiveMinutes(traces.Timestamp), traces.TraceId, traces.SpanId) IN (SELECT service, bucket, traceId, spanId FROM (SELECT
+          traces.ServiceName AS service,
+          toStartOfFiveMinutes(traces.Timestamp) AS bucket,
+          traces.TraceId AS traceId,
+          traces.SpanId AS spanId,
+          traces.Timestamp AS ts
+        FROM traces
+        WHERE traces.OrgId = 'org_sql_catalog'
+          AND traces.Timestamp >= '2026-01-01 10:30:00'
+          AND traces.Timestamp <= '2026-01-03 14:15:00'
+          AND traces.ServiceName = 'api'
+          AND (traces.SpanKind IN ('Server', 'Consumer') OR traces.ParentSpanId = '')
+          AND SpanKind = 'Server'
+          AND TraceId IN (SELECT
+          traces.TraceId AS traceId
+        FROM traces
+        WHERE traces.OrgId = 'org_sql_catalog'
+          AND traces.Timestamp >= subtractHours(toDateTime('2026-01-01 10:30:00'), 1)
+          AND traces.Timestamp <= addHours(toDateTime('2026-01-03 14:15:00'), 1)
+          AND if(SpanAttributes['db.system'] != '', SpanAttributes['db.system'], SpanAttributes['db.system.name']) = 'postgresql')
+          AND TraceId NOT IN (SELECT
+          traces.TraceId AS traceId
+        FROM traces
+        WHERE traces.OrgId = 'org_sql_catalog'
+          AND traces.Timestamp >= subtractHours(toDateTime('2026-01-01 10:30:00'), 1)
+          AND traces.Timestamp <= addHours(toDateTime('2026-01-03 14:15:00'), 1)
+          AND (mapContains(SpanAttributes, 'cache.hit') AND SpanAttributes['cache.hit'] != ''))
+          AND TraceId IN (SELECT
+          traces.TraceId AS traceId
+        FROM traces
+        WHERE traces.OrgId = 'org_sql_catalog'
+          AND traces.Timestamp >= subtractHours(toDateTime('2026-01-01 10:30:00'), 1)
+          AND traces.Timestamp <= addHours(toDateTime('2026-01-03 14:15:00'), 1)
+          AND ResourceAttributes['k8s.pod.name'] = 'pay-1')
+        ORDER BY ts DESC
+        LIMIT 20
+        OFFSET 20))
+        ORDER BY startTime DESC
+        LIMIT 20
+        FORMAT JSON
+
+-- pipe:list_traces:any-span:bloom  [c1581280]
+SELECT
+          traces.TraceId AS traceId,
+          traces.Timestamp AS startTime,
+          traces.Timestamp AS endTime,
+          intDiv(traces.Duration, 1000) AS durationMicros,
+          toUInt64(1) AS spanCount,
+          [traces.ServiceName] AS services,
+          traces.SpanId AS rootSpanId,
+          traces.SpanName AS rootSpanName,
+          traces.SpanKind AS rootSpanKind,
+          traces.StatusCode AS rootSpanStatusCode,
+          traces.StatusMessage AS rootSpanStatusMessage,
+          if(traces.SpanAttributes['http.method'] != '', traces.SpanAttributes['http.method'], traces.SpanAttributes['http.request.method']) AS rootHttpMethod,
+          traces.SpanAttributes['http.route'] AS rootHttpRoute,
+          if(traces.SpanAttributes['http.status_code'] != '', traces.SpanAttributes['http.status_code'], traces.SpanAttributes['http.response.status_code']) AS rootHttpStatusCode,
+          toJSONString(map('http.method', SpanAttributes['http.method'], 'http.request.method', SpanAttributes['http.request.method'], 'http.route', SpanAttributes['http.route'], 'http.target', SpanAttributes['http.target'], 'http.status_code', SpanAttributes['http.status_code'], 'http.response.status_code', SpanAttributes['http.response.status_code'], 'http.url', SpanAttributes['http.url'], 'url.full', SpanAttributes['url.full'], 'url.path', SpanAttributes['url.path'], 'url.template', SpanAttributes['url.template'], 'maple.redacted.keys', SpanAttributes['maple.redacted.keys'], 'server.address', SpanAttributes['server.address'], 'net.peer.name', SpanAttributes['net.peer.name'], 'screen.name', SpanAttributes['screen.name'])) AS rootSpanAttributes,
+          coalesce(nullIf(traces.ResourceAttributes['deployment.environment.name'], ''), traces.ResourceAttributes['deployment.environment']) AS rootDeploymentEnv,
+          traces.ResourceAttributes['service.version'] AS rootServiceVersion,
+          if(traces.StatusCode = 'Error', 1, 0) AS hasError
+        FROM traces
+        WHERE traces.OrgId = 'org_sql_catalog'
+          AND traces.Timestamp >= '2026-01-01 10:30:00'
+          AND traces.Timestamp <= '2026-01-03 14:15:00'
+          AND (traces.ServiceName, toStartOfFiveMinutes(traces.Timestamp), traces.TraceId, traces.SpanId) IN (SELECT service, bucket, traceId, spanId FROM (SELECT
+          traces.ServiceName AS service,
+          toStartOfFiveMinutes(traces.Timestamp) AS bucket,
+          traces.TraceId AS traceId,
+          traces.SpanId AS spanId,
+          traces.Timestamp AS ts
+        FROM traces
+        WHERE traces.OrgId = 'org_sql_catalog'
+          AND traces.Timestamp >= '2026-01-01 10:30:00'
+          AND traces.Timestamp <= '2026-01-03 14:15:00'
+          AND traces.ServiceName = 'api'
+          AND (traces.SpanKind IN ('Server', 'Consumer') OR traces.ParentSpanId = '')
+          AND SpanKind = 'Server'
+          AND TraceId IN (SELECT
+          traces.TraceId AS traceId
+        FROM traces
+        WHERE traces.OrgId = 'org_sql_catalog'
+          AND traces.Timestamp >= subtractHours(toDateTime('2026-01-01 10:30:00'), 1)
+          AND traces.Timestamp <= addHours(toDateTime('2026-01-03 14:15:00'), 1)
+          AND (((has(mapKeys(SpanAttributes), 'db.system') OR has(mapKeys(SpanAttributes), 'db.system.name')) AND has(mapValues(SpanAttributes), 'postgresql')) AND if(SpanAttributes['db.system'] != '', SpanAttributes['db.system'], SpanAttributes['db.system.name']) = 'postgresql'))
+          AND TraceId NOT IN (SELECT
+          traces.TraceId AS traceId
+        FROM traces
+        WHERE traces.OrgId = 'org_sql_catalog'
+          AND traces.Timestamp >= subtractHours(toDateTime('2026-01-01 10:30:00'), 1)
+          AND traces.Timestamp <= addHours(toDateTime('2026-01-03 14:15:00'), 1)
+          AND (has(mapKeys(SpanAttributes), 'cache.hit') AND (mapContains(SpanAttributes, 'cache.hit') AND SpanAttributes['cache.hit'] != '')))
+          AND TraceId IN (SELECT
+          traces.TraceId AS traceId
+        FROM traces
+        WHERE traces.OrgId = 'org_sql_catalog'
+          AND traces.Timestamp >= subtractHours(toDateTime('2026-01-01 10:30:00'), 1)
+          AND traces.Timestamp <= addHours(toDateTime('2026-01-03 14:15:00'), 1)
+          AND ((has(mapKeys(ResourceAttributes), 'k8s.pod.name') AND has(mapValues(ResourceAttributes), 'pay-1')) AND ResourceAttributes['k8s.pod.name'] = 'pay-1'))
+        ORDER BY ts DESC
+        LIMIT 20
+        OFFSET 20))
+        ORDER BY startTime DESC
+        LIMIT 20
+        FORMAT JSON
+
+-- pipe:list_traces:any-span:text  [041ad0a4]
+SELECT
+          traces.TraceId AS traceId,
+          traces.Timestamp AS startTime,
+          traces.Timestamp AS endTime,
+          intDiv(traces.Duration, 1000) AS durationMicros,
+          toUInt64(1) AS spanCount,
+          [traces.ServiceName] AS services,
+          traces.SpanId AS rootSpanId,
+          traces.SpanName AS rootSpanName,
+          traces.SpanKind AS rootSpanKind,
+          traces.StatusCode AS rootSpanStatusCode,
+          traces.StatusMessage AS rootSpanStatusMessage,
+          if(traces.SpanAttributes['http.method'] != '', traces.SpanAttributes['http.method'], traces.SpanAttributes['http.request.method']) AS rootHttpMethod,
+          traces.SpanAttributes['http.route'] AS rootHttpRoute,
+          if(traces.SpanAttributes['http.status_code'] != '', traces.SpanAttributes['http.status_code'], traces.SpanAttributes['http.response.status_code']) AS rootHttpStatusCode,
+          toJSONString(map('http.method', SpanAttributes['http.method'], 'http.request.method', SpanAttributes['http.request.method'], 'http.route', SpanAttributes['http.route'], 'http.target', SpanAttributes['http.target'], 'http.status_code', SpanAttributes['http.status_code'], 'http.response.status_code', SpanAttributes['http.response.status_code'], 'http.url', SpanAttributes['http.url'], 'url.full', SpanAttributes['url.full'], 'url.path', SpanAttributes['url.path'], 'url.template', SpanAttributes['url.template'], 'maple.redacted.keys', SpanAttributes['maple.redacted.keys'], 'server.address', SpanAttributes['server.address'], 'net.peer.name', SpanAttributes['net.peer.name'], 'screen.name', SpanAttributes['screen.name'])) AS rootSpanAttributes,
+          coalesce(nullIf(traces.ResourceAttributes['deployment.environment.name'], ''), traces.ResourceAttributes['deployment.environment']) AS rootDeploymentEnv,
+          traces.ResourceAttributes['service.version'] AS rootServiceVersion,
+          if(traces.StatusCode = 'Error', 1, 0) AS hasError
+        FROM traces
+        WHERE traces.OrgId = 'org_sql_catalog'
+          AND traces.Timestamp >= '2026-01-01 10:30:00'
+          AND traces.Timestamp <= '2026-01-03 14:15:00'
+          AND (traces.ServiceName, toStartOfFiveMinutes(traces.Timestamp), traces.TraceId, traces.SpanId) IN (SELECT service, bucket, traceId, spanId FROM (SELECT
+          traces.ServiceName AS service,
+          toStartOfFiveMinutes(traces.Timestamp) AS bucket,
+          traces.TraceId AS traceId,
+          traces.SpanId AS spanId,
+          traces.Timestamp AS ts
+        FROM traces
+        WHERE traces.OrgId = 'org_sql_catalog'
+          AND traces.Timestamp >= '2026-01-01 10:30:00'
+          AND traces.Timestamp <= '2026-01-03 14:15:00'
+          AND traces.ServiceName = 'api'
+          AND (traces.SpanKind IN ('Server', 'Consumer') OR traces.ParentSpanId = '')
+          AND SpanKind = 'Server'
+          AND TraceId IN (SELECT
+          traces.TraceId AS traceId
+        FROM traces
+        WHERE traces.OrgId = 'org_sql_catalog'
+          AND traces.Timestamp >= subtractHours(toDateTime('2026-01-01 10:30:00'), 1)
+          AND traces.Timestamp <= addHours(toDateTime('2026-01-03 14:15:00'), 1)
+          AND ((has(SpanAttributeItems, concat('db.system', char(31), 'postgresql')) OR has(SpanAttributeItems, concat('db.system.name', char(31), 'postgresql'))) AND if(SpanAttributes['db.system'] != '', SpanAttributes['db.system'], SpanAttributes['db.system.name']) = 'postgresql'))
+          AND TraceId NOT IN (SELECT
+          traces.TraceId AS traceId
+        FROM traces
+        WHERE traces.OrgId = 'org_sql_catalog'
+          AND traces.Timestamp >= subtractHours(toDateTime('2026-01-01 10:30:00'), 1)
+          AND traces.Timestamp <= addHours(toDateTime('2026-01-03 14:15:00'), 1)
+          AND (has(mapKeys(SpanAttributes), 'cache.hit') AND (mapContains(SpanAttributes, 'cache.hit') AND SpanAttributes['cache.hit'] != '')))
+          AND TraceId IN (SELECT
+          traces.TraceId AS traceId
+        FROM traces
+        WHERE traces.OrgId = 'org_sql_catalog'
+          AND traces.Timestamp >= subtractHours(toDateTime('2026-01-01 10:30:00'), 1)
+          AND traces.Timestamp <= addHours(toDateTime('2026-01-03 14:15:00'), 1)
+          AND (has(ResourceAttributeItems, concat('k8s.pod.name', char(31), 'pay-1')) AND ResourceAttributes['k8s.pod.name'] = 'pay-1'))
+        ORDER BY ts DESC
+        LIMIT 20
+        OFFSET 20))
+        ORDER BY startTime DESC
+        LIMIT 20
+        FORMAT JSON
+
 -- pipe:list_traces:contains-match:baseline  [746c8cd3]
 SELECT
           traces.TraceId AS traceId,
@@ -23410,6 +23605,25 @@ SELECT
         LIMIT 10
         FORMAT JSON
 
+-- pipe:slow_traces:kind-status:baseline  [89986220]
+SELECT
+          trace_list_mv.TraceId AS traceId,
+          trace_list_mv.SpanName AS spanName,
+          trace_list_mv.ServiceName AS serviceName,
+          trace_list_mv.Duration / 1000000 AS durationMs,
+          trace_list_mv.StatusCode AS statusCode,
+          trace_list_mv.Timestamp AS timestamp
+        FROM trace_list_mv
+        WHERE trace_list_mv.OrgId = 'org_sql_catalog'
+          AND trace_list_mv.Timestamp >= '2026-01-01 10:30:00'
+          AND trace_list_mv.Timestamp <= '2026-01-03 14:15:00'
+          AND trace_list_mv.ServiceName = 'api'
+          AND trace_list_mv.SpanKind = 'Server'
+          AND trace_list_mv.StatusCode = 'Error'
+        ORDER BY durationMs DESC
+        LIMIT 10
+        FORMAT JSON
+
 -- pipe:span_attribute_keys:default:baseline  [6cac4985]
 SELECT
           attribute_keys_hourly.AttributeKey AS attributeKey,
@@ -23781,6 +23995,28 @@ SELECT
         WHERE trace_list_mv.OrgId = 'org_sql_catalog'
           AND trace_list_mv.Timestamp >= '2026-01-01 10:30:00'
           AND trace_list_mv.Timestamp <= '2026-01-03 14:15:00'
+) AS duration_tiers
+        FORMAT JSON
+
+-- pipe:traces_duration_stats:kind-status:baseline  [c97b2c91]
+SELECT
+          minIf(durationMin, traceCount > 0) / 1000000 AS minDurationMs,
+          maxIf(durationMax, traceCount > 0) / 1000000 AS maxDurationMs,
+          ifNull(ifNotFinite(arrayElement(quantilesTDigestMerge(0.5, 0.95)(durationQuantiles), 1) / 1000000, 0), 0) AS p50DurationMs,
+          ifNull(ifNotFinite(arrayElement(quantilesTDigestMerge(0.5, 0.95)(durationQuantiles), 2) / 1000000, 0), 0) AS p95DurationMs
+        FROM (
+SELECT
+          count() AS traceCount,
+          min(trace_list_mv.Duration) AS durationMin,
+          max(trace_list_mv.Duration) AS durationMax,
+          quantilesTDigestState(0.5, 0.95)(Duration) AS durationQuantiles
+        FROM trace_list_mv
+        WHERE trace_list_mv.OrgId = 'org_sql_catalog'
+          AND trace_list_mv.Timestamp >= '2026-01-01 10:30:00'
+          AND trace_list_mv.Timestamp <= '2026-01-03 14:15:00'
+          AND trace_list_mv.ServiceName = 'api'
+          AND trace_list_mv.SpanKind = 'Server'
+          AND trace_list_mv.StatusCode = 'Error'
 ) AS duration_tiers
         FORMAT JSON
 

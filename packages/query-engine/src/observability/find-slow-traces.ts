@@ -26,6 +26,13 @@ export const findSlowTraces = Effect.fn("Observability.findSlowTraces")(function
 
 	yield* Effect.annotateCurrentSpan("maple.query.service", input.service ?? "all")
 
+	// The list and its percentiles read the same traces.
+	const shared = {
+		...(input.service && { service: input.service }),
+		...(input.environment && { deployment_env: input.environment }),
+		...(input.spanKind && { span_kind: input.spanKind }),
+		...(input.statusCode && { status_code: input.statusCode }),
+	}
 	const [slowResult, statsResult] = yield* Effect.all(
 		[
 			executor.query(
@@ -33,8 +40,7 @@ export const findSlowTraces = Effect.fn("Observability.findSlowTraces")(function
 				{
 					start_time: input.timeRange.startTime,
 					end_time: input.timeRange.endTime,
-					...(input.service && { service: input.service }),
-					...(input.environment && { deployment_env: input.environment }),
+					...shared,
 					limit,
 				},
 				{ profile: "list" },
@@ -44,8 +50,7 @@ export const findSlowTraces = Effect.fn("Observability.findSlowTraces")(function
 				{
 					start_time: input.timeRange.startTime,
 					end_time: input.timeRange.endTime,
-					...(input.service && { service: input.service }),
-					...(input.environment && { deployment_env: input.environment }),
+					...shared,
 				},
 				{ profile: "aggregation" },
 			),

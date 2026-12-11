@@ -21,6 +21,17 @@ export const TraceSummaryRow = Schema.Struct({
 	resourceAttributes: Schema.optionalKey(StringMap),
 })
 
+/** One attribute predicate a trace search applied, on the map it was resolved to. */
+export const TraceAttributeFilterOutput = Schema.Struct({
+	key: Schema.String,
+	/** equals, contains, has, exists, gt, gte, lt, lte or in. */
+	mode: Schema.String,
+	value: Schema.optionalKey(Schema.String),
+	values: Schema.optionalKey(Schema.Array(Schema.String)),
+	negated: Schema.optionalKey(Schema.Boolean),
+	scope: Schema.Literals(["span", "resource"]),
+}).annotate({ identifier: "TraceAttributeFilter" })
+
 /** The filters a search_traces call applied, echoed so a next page repeats them. */
 export const SearchTracesFilters = Schema.Struct({
 	service: Schema.optionalKey(Schema.String),
@@ -34,6 +45,15 @@ export const SearchTracesFilters = Schema.Struct({
 	traceId: Schema.optionalKey(Schema.String),
 	attributeKey: Schema.optionalKey(Schema.String),
 	attributeValue: Schema.optionalKey(Schema.String),
+	/** The row span's kind and status code, in the stored spelling (`Client`, `Error`). */
+	spanKind: Schema.optionalKey(Schema.String),
+	statusCode: Schema.optionalKey(Schema.String),
+	/** A case-insensitive substring of the row span's status message. */
+	statusMessage: Schema.optionalKey(Schema.String),
+	/** Predicates on the row's span: the entry span, or the matched span of a span-level search. */
+	attributeFilters: Schema.optionalKey(Schema.Array(TraceAttributeFilterOutput)),
+	/** Predicates any span of the trace may satisfy, each on its own. */
+	anySpanFilters: Schema.optionalKey(Schema.Array(TraceAttributeFilterOutput)),
 	environment: Schema.optionalKey(Schema.String),
 	rootOnly: Schema.Boolean,
 })
@@ -64,6 +84,9 @@ export const FindSlowTracesOutput = Schema.Struct({
 	traces: Schema.Array(TraceSummaryRow),
 	service: Schema.optionalKey(Schema.String),
 	environment: Schema.optionalKey(Schema.String),
+	/** The root span's kind and status code the list and the percentiles were narrowed to. */
+	spanKind: Schema.optionalKey(Schema.String),
+	statusCode: Schema.optionalKey(Schema.String),
 })
 
 /**

@@ -6,10 +6,32 @@ import { MCP_SEARCH_MAX_HOURS } from "../lib/time"
 import { formatDurationFromMs, toSecondTimestamp, truncate } from "../lib/format"
 import * as P from "../lib/params"
 import { doc } from "../lib/tool-doc"
-import { Effect, Schema, Array as Arr } from "effect"
-import { searchTraces } from "@maple/query-engine/observability"
-import { resolveAttributeScope } from "../lib/attribute-scope"
+import { Effect, Option, Schema, Array as Arr, String as Str } from "effect"
+import {
+	MAX_ANY_SPAN_FILTERS,
+	MAX_ANY_SPAN_WINDOW_HOURS,
+	searchTraces,
+} from "@maple/query-engine/observability"
+import { knownAttributeKeys } from "../lib/attribute-scope"
 import { emptyResultHints } from "../lib/empty-result-hints"
+import {
+	AttributeFilterParam,
+	MAX_ATTRIBUTE_FILTERS,
+	type EngineAttributeFilter,
+} from "../lib/attribute-filters"
+import { stringifyJson } from "../lib/json"
+import {
+	anySpanFilterRefusal,
+	describeFilter,
+	echoedFilter,
+	filtersOn,
+	scopedTraceFilters,
+	spanFieldFilter,
+	spanKindParam,
+	SPAN_KINDS,
+	statusCodeParam,
+	STATUS_CODES,
+} from "../lib/trace-filters"
 
 const hintOf = (startTime: string | undefined) =>
 	startTime === undefined ? undefined : toSecondTimestamp(startTime)
@@ -19,13 +41,22 @@ const SPAN_NAME_MATCHES = ["exact", "contains"] as const
 type SpanNameMatch = (typeof SPAN_NAME_MATCHES)[number]
 
 const WINDOW = P.timeWindow({ defaultHours: 6, maxHours: MCP_SEARCH_MAX_HOURS })
+// An any-span condition reads every span in the window, so those searches get a shorter one.
+const ANY_SPAN_WINDOW = P.timeWindow({ defaultHours: 6, maxHours: MAX_ANY_SPAN_WINDOW_HOURS })
+
+const FILTER_ENTRY =
+	"{key, value}; `mode` is equals (the default), contains, has (the attribute holds a JSON array and `value` is one of its elements), exists (no value), gt, gte, lt, lte (a numeric value), or in (with `values`, an array of strings); `negated: true` inverts it; `scope` is span or resource, resolved from the known keys when omitted"
+
+/** A filter list as the next page's argument. */
+const filterListArg = (filters: ReadonlyArray<unknown> | undefined) =>
+	filters === undefined || filters.length === 0 ? undefined : stringifyJson(filters)
 
 export function registerSearchTracesTool(server: McpToolRegistrar) {
 	server.define({
 		name: "search_traces",
 		title: "Search Traces",
 		description:
-			"Find traces, newest first, by service, duration, error status, HTTP method, span name, or one span attribute. Without `span_name` the filters apply to each trace's entry span and one row per trace comes back; with `span_name` every span is searched and each row is a matching span. Each row has the full trace id, span id and start time; pass the start as inspect_trace `timestamp`. There is no free-text search: log text is search_logs. For the slowest traces ranked by duration with percentiles, use find_slow_traces. explore_attributes lists attribute keys and values.",
+			"Find traces, newest first, by service, duration, error status, span kind, status, HTTP method, span name, or attributes. Without `span_name` one row per trace comes back and every filter but `any_span_filters` applies to the trace's entry span (its root, or a Server or Consumer span): service, environment, duration, has_error, span_kind, status_code, status_message, http_method, attribute_key and attribute_filters. `any_span_filters` matches on any span of the trace, each condition on its own, so two conditions may hold on different spans. With `span_name` every span is searched, each row is a matching span, and those filters apply to that span; `any_span_filters` is not available there. Each row has the full trace id, span id and start time; pass the start as inspect_trace `timestamp`. There is no free-text search: log text is search_logs. For the slowest traces ranked by duration with percentiles, use find_slow_traces. explore_attributes lists attribute keys and values.",
 		parameters: Schema.Struct({
 			...WINDOW.fields,
 			service: P.service(
@@ -37,6 +68,15 @@ export function registerSearchTracesTool(server: McpToolRegistrar) {
 			),
 			min_duration_ms: P.optionalNumber("Minimum duration in milliseconds"),
 			max_duration_ms: P.optionalNumber("Maximum duration in milliseconds"),
+			span_kind: spanKindParam(
+				`Only spans of this kind: ${Arr.join(SPAN_KINDS, ", ")}. On the entry span, or the matched span with \`span_name\``,
+			),
+			status_code: statusCodeParam(
+				`Only spans with this status code: ${Arr.join(STATUS_CODES, ", ")}. has_error=true is status_code=error`,
+			),
+			status_message: P.optionalText(
+				"Only spans whose status message contains this text (case-insensitive)",
+			),
 			http_method: P.optionalText("Only spans with this HTTP method"),
 			span_name: P.optionalText(
 				"Span name. Matched exactly first (fast, index-backed); when nothing has that exact name it is matched as a case-insensitive substring. Switches the search to span level; set `service` too, or a substring across every service can run out of time",
@@ -50,6 +90,16 @@ export function registerSearchTracesTool(server: McpToolRegistrar) {
 				"Span attribute to filter on (e.g. user.id). Alone, requires the attribute to exist. With a value, a resource attribute (k8s.pod.name) also works",
 			),
 			attribute_value: P.optionalText("Exact value for `attribute_key`"),
+			attribute_filters: P.optionalJson(
+				Schema.Array(AttributeFilterParam),
+				`More attribute conditions on the same span as the other filters (the entry span, or the matched span with \`span_name\`), AND-ed: a JSON array of up to ${MAX_ATTRIBUTE_FILTERS} ${FILTER_ENTRY}. ` +
+					'Example: [{"key":"feature.flags","mode":"has","value":"new-checkout"},{"key":"http.response.status_code","mode":"gte","value":"500"}]',
+			),
+			any_span_filters: P.optionalJson(
+				Schema.Array(AttributeFilterParam),
+				`Conditions any span of the trace may satisfy, AND-ed, each on its own span: a JSON array of up to ${MAX_ANY_SPAN_FILTERS} entries shaped like those of attribute_filters. A negated one keeps the traces where no span matches. Keys may also be span.kind, status.code and status.message. Not with \`span_name\` (unless root_only). Each condition reads every span in the window, so these searches cover at most ${MAX_ANY_SPAN_WINDOW_HOURS} hours: a wider window is narrowed to the ${MAX_ANY_SPAN_WINDOW_HOURS} hours before end_time. ` +
+					'Example: [{"key":"db.system","value":"postgresql"},{"key":"status.code","value":"error"}]',
+			),
 			root_only: P.optionalFlag("With `span_name`, still match entry spans only instead of every span"),
 			offset: P.offset({ max: 10_000 }),
 			limit: P.limit({ default: 20, max: 200, noun: "traces" }),
@@ -60,7 +110,11 @@ export function registerSearchTracesTool(server: McpToolRegistrar) {
 		permission: "telemetry:read",
 		phrases: ["Searching traces", "Looking through traces"],
 		handler: Effect.fn("McpTool.searchTraces")(function* (params) {
-			const { st, et } = yield* WINDOW.resolve(params, "search_traces")
+			const anySpanSearch = (params.any_span_filters ?? []).length > 0
+			const { st, et } = yield* (anySpanSearch ? ANY_SPAN_WINDOW : WINDOW).resolve(
+				params,
+				"search_traces",
+			)
 
 			const tenant = yield* CurrentMcpTenant
 			yield* Effect.annotateCurrentSpan({
@@ -81,15 +135,75 @@ export function registerSearchTracesTool(server: McpToolRegistrar) {
 			}
 
 			const rootOnly = params.root_only ?? false
+			const spanLevel = params.span_name !== undefined && !rootOnly
 			const window = { startTime: st, endTime: et }
-			// Resource keys are matched only with a value; an exists-check stays on span attributes.
-			const resourceKey =
-				params.attribute_key !== undefined && params.attribute_value !== undefined
-					? (yield* resolveAttributeScope(
-							{ source: "traces", attribute_key: params.attribute_key },
-							window,
-						)).scope === "resource"
-					: false
+			const contradiction =
+				params.has_error === undefined || params.status_code === undefined
+					? false
+					: params.has_error !== (params.status_code === "error")
+			if (contradiction) {
+				return yield* new McpInvalidInputError({
+					message: `has_error=${params.has_error} and status_code=${params.status_code} cannot both hold. Pass one of them.`,
+					parameter: "status_code",
+				})
+			}
+
+			// One read of the window's keys answers every filter that names no scope.
+			const known = yield* Effect.cached(knownAttributeKeys({ source: "traces" }, window))
+			// `attribute_key` alone is an exists-check, and that stays on span attributes.
+			const ownFilter = yield* scopedTraceFilters(
+				"attribute_key",
+				params.attribute_key
+					? [
+							params.attribute_value === undefined
+								? { key: params.attribute_key, scope: "span" }
+								: { key: params.attribute_key, value: params.attribute_value },
+						]
+					: [],
+				known,
+			)
+			const rowFilters = yield* scopedTraceFilters("attribute_filters", params.attribute_filters, known)
+			const anySpanFilters = yield* scopedTraceFilters(
+				"any_span_filters",
+				params.any_span_filters,
+				known,
+			)
+			if (spanLevel && anySpanFilters.length > 0) {
+				return yield* new McpInvalidInputError({
+					message:
+						"any_span_filters finds traces, and `span_name` makes each row a matching span. Drop span_name (or set root_only=true), or move the conditions to attribute_filters to match them on the named span.",
+					parameter: "any_span_filters",
+				})
+			}
+			const anySpanRefusal = anySpanFilterRefusal(anySpanFilters, MAX_ANY_SPAN_FILTERS)
+			if (Option.isSome(anySpanRefusal)) {
+				return yield* new McpInvalidInputError({
+					message: anySpanRefusal.value,
+					parameter: "any_span_filters",
+					example: 'any_span_filters=[{"key":"db.system","value":"postgresql"}]',
+				})
+			}
+
+			const spanKind =
+				params.span_kind === undefined ? undefined : spanFieldFilter("span.kind", params.span_kind)
+			const statusCode =
+				params.status_code === undefined
+					? undefined
+					: spanFieldFilter("status.code", params.status_code)
+			const spanFieldFilters: ReadonlyArray<EngineAttributeFilter> = [
+				...(spanKind === undefined ? [] : [spanKind]),
+				...(statusCode === undefined ? [] : [statusCode]),
+				...(params.status_message === undefined || params.status_message === ""
+					? []
+					: [{ key: "status.message", mode: "contains" as const, value: params.status_message }]),
+			]
+			const allRowFilters = [...ownFilter, ...rowFilters]
+			const spanFilters = [...filtersOn(allRowFilters, "span"), ...spanFieldFilters]
+			const resourceFilters = filtersOn(allRowFilters, "resource")
+			yield* Effect.annotateCurrentSpan({
+				"maple.ai.attribute_filters": allRowFilters.length + spanFieldFilters.length,
+				"maple.ai.any_span_filters": anySpanFilters.length,
+			})
 			const search = (spanNameMatch: SpanNameMatch | undefined) =>
 				withTenantExecutor(
 					searchTraces({
@@ -111,30 +225,12 @@ export function registerSearchTracesTool(server: McpToolRegistrar) {
 							? undefined
 							: { httpMethod: params.http_method }),
 						...(params.trace_id === undefined ? undefined : { traceId: params.trace_id }),
-						...(params.attribute_key && !resourceKey
-							? {
-									attributeFilters: [
-										params.attribute_value === undefined
-											? {
-													key: params.attribute_key,
-													value: "",
-													mode: "exists" as const,
-												}
-											: {
-													key: params.attribute_key,
-													value: params.attribute_value,
-													mode: "equals" as const,
-												},
-									],
-								}
+						...(spanFilters.length > 0 ? { attributeFilters: spanFilters } : undefined),
+						...(resourceFilters.length > 0
+							? { resourceAttributeFilters: resourceFilters }
 							: undefined),
-						...(params.attribute_key && params.attribute_value !== undefined && resourceKey
-							? {
-									resourceAttributeFilter: {
-										key: params.attribute_key,
-										value: params.attribute_value,
-									},
-								}
+						...(anySpanFilters.length > 0
+							? { anySpanFilters: Arr.map(anySpanFilters, echoedFilter) }
 							: undefined),
 						rootOnly,
 						limit: params.limit,
@@ -218,10 +314,21 @@ export function registerSearchTracesTool(server: McpToolRegistrar) {
 					...(params.attribute_value === undefined
 						? undefined
 						: { attributeValue: params.attribute_value }),
+					...(spanKind?.value === undefined ? undefined : { spanKind: spanKind.value }),
+					...(statusCode?.value === undefined ? undefined : { statusCode: statusCode.value }),
+					...(params.status_message === undefined || params.status_message === ""
+						? undefined
+						: { statusMessage: params.status_message }),
+					...(rowFilters.length > 0
+						? { attributeFilters: Arr.map(rowFilters, echoedFilter) }
+						: undefined),
+					...(anySpanFilters.length > 0
+						? { anySpanFilters: Arr.map(anySpanFilters, echoedFilter) }
+						: undefined),
 					...(params.environment === undefined ? undefined : { environment: params.environment }),
 					rootOnly,
 				},
-				spanLevel: params.span_name !== undefined && !rootOnly,
+				spanLevel,
 				...(emptyHints.length > 0 ? { emptyHints } : undefined),
 			}
 		}),
@@ -247,6 +354,24 @@ export function registerSearchTracesTool(server: McpToolRegistrar) {
 						: filters.spanNameMatch === "contains"
 							? `contains "${filters.spanName}" (case-insensitive)`
 							: filters.spanName,
+				],
+				["Span kind", filters.spanKind],
+				["Status code", filters.statusCode],
+				[
+					"Status message",
+					filters.statusMessage === undefined ? undefined : `contains "${filters.statusMessage}"`,
+				],
+				[
+					output.spanLevel ? "On the matched span" : "On the entry span",
+					filters.attributeFilters === undefined
+						? undefined
+						: Arr.join(Arr.map(filters.attributeFilters, describeFilter), "; "),
+				],
+				[
+					"On any span",
+					filters.anySpanFilters === undefined
+						? undefined
+						: Arr.join(Arr.map(filters.anySpanFilters, describeFilter), "; "),
 				],
 				[
 					"Offset",
@@ -284,6 +409,17 @@ export function registerSearchTracesTool(server: McpToolRegistrar) {
 								trace_id: filters.traceId,
 								attribute_key: filters.attributeKey,
 								attribute_value: filters.attributeValue,
+								span_kind:
+									filters.spanKind === undefined
+										? undefined
+										: Str.toLowerCase(filters.spanKind),
+								status_code:
+									filters.statusCode === undefined
+										? undefined
+										: Str.toLowerCase(filters.statusCode),
+								status_message: filters.statusMessage,
+								attribute_filters: filterListArg(filters.attributeFilters),
+								any_span_filters: filterListArg(filters.anySpanFilters),
 								root_only: filters.rootOnly ? true : undefined,
 								limit: pagination?.limit,
 								offset: nextOffset,

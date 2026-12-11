@@ -266,17 +266,20 @@ describe("attribute_filters", () => {
 			{ key: "http.response.status_code", value: 500, mode: "gte", negated: true },
 			{ key: "plan", values: ["pro", "team"] },
 			{ key: " user.id ", scope: "resource" },
+			{ key: "feature.flags", value: "new-checkout", mode: "has" },
 		])
 		expect(Result.getOrThrow(filters)).toEqual([
 			{ filter: { key: "http.route", mode: "equals", value: "/checkout" } },
 			{ filter: { key: "http.response.status_code", mode: "gte", value: "500", negated: true } },
 			{ filter: { key: "plan", mode: "in", values: ["pro", "team"] } },
 			{ scope: "resource", filter: { key: "user.id", mode: "exists" } },
+			{ filter: { key: "feature.flags", mode: "has", value: "new-checkout" } },
 		])
 	})
 
 	it.each([
 		[[{ key: "http.route", mode: "contains" as const }], "mode=contains needs a `value`"],
+		[[{ key: "tags", mode: "has" as const }], "mode=has needs a `value`"],
 		[[{ key: "plan", mode: "in" as const }], "mode=in needs a non-empty `values` array"],
 		[[{ key: "plan", values: [] }], "mode=in needs a non-empty `values` array"],
 		[[{ key: "plan", value: "pro", values: ["team"] }], "not both"],

@@ -7,6 +7,13 @@ import * as P from "../lib/params"
 import { doc } from "../lib/tool-doc"
 import { Effect, Schema, Array as Arr } from "effect"
 import { findSlowTraces } from "@maple/query-engine/observability"
+import {
+	spanFieldFilter,
+	spanKindParam,
+	SPAN_KINDS,
+	statusCodeParam,
+	STATUS_CODES,
+} from "../lib/trace-filters"
 
 const WINDOW = P.timeWindow({ defaultHours: 6, maxHours: MCP_SEARCH_MAX_HOURS })
 
@@ -15,11 +22,17 @@ export function registerFindSlowTracesTool(server: McpToolRegistrar) {
 		name: "find_slow_traces",
 		title: "Find Slow Traces",
 		description:
-			"Find the slowest traces with percentile context (p50, p95, min, max). Use inspect_trace on slow trace_ids, with the row's Start as `timestamp`, to find bottleneck spans.",
+			"Find the slowest traces with percentile context (p50, p95, min, max). Every filter (service, environment, span_kind, status_code) matches the trace's root span only, and narrows the percentiles with the list. Use inspect_trace on slow trace_ids, with the row's Start as `timestamp`, to find bottleneck spans.",
 		parameters: Schema.Struct({
 			...WINDOW.fields,
 			service: P.service(),
 			environment: P.environment(),
+			span_kind: spanKindParam(
+				`Only traces whose root span is of this kind: ${Arr.join(SPAN_KINDS, ", ")}`,
+			),
+			status_code: statusCodeParam(
+				`Only traces whose root span has this status code: ${Arr.join(STATUS_CODES, ", ")}`,
+			),
 			limit: P.limit({ default: 10, max: 100, noun: "traces" }),
 		}),
 		aliases: P.SERVICE_ALIASES,
@@ -30,11 +43,22 @@ export function registerFindSlowTracesTool(server: McpToolRegistrar) {
 		handler: Effect.fn("McpTool.findSlowTraces")(function* (params) {
 			const { st, et } = yield* WINDOW.resolve(params, "find_slow_traces")
 
+			// The stored spelling (`Client`, `Error`): what the root-span columns hold.
+			const spanKind =
+				params.span_kind === undefined
+					? undefined
+					: spanFieldFilter("span.kind", params.span_kind).value
+			const statusCode =
+				params.status_code === undefined
+					? undefined
+					: spanFieldFilter("status.code", params.status_code).value
 			const result = yield* withTenantExecutor(
 				findSlowTraces({
 					timeRange: { startTime: st, endTime: et },
 					...(params.service === undefined ? undefined : { service: params.service }),
 					...(params.environment === undefined ? undefined : { environment: params.environment }),
+					...(spanKind === undefined ? undefined : { spanKind }),
+					...(statusCode === undefined ? undefined : { statusCode }),
 					limit: params.limit,
 				}),
 			).pipe(Effect.catchTags(warehouseToMcpHandlers("find_slow_traces")))
@@ -53,6 +77,8 @@ export function registerFindSlowTracesTool(server: McpToolRegistrar) {
 				})),
 				...(params.service === undefined ? undefined : { service: params.service }),
 				...(params.environment === undefined ? undefined : { environment: params.environment }),
+				...(spanKind === undefined ? undefined : { spanKind }),
+				...(statusCode === undefined ? undefined : { statusCode }),
 			}
 		}),
 		render: (output) => {
@@ -60,6 +86,8 @@ export function registerFindSlowTracesTool(server: McpToolRegistrar) {
 				["Time range", `${output.timeRange.start} to ${output.timeRange.end}`],
 				["Service", output.service],
 				["Environment", output.environment],
+				["Root span kind", output.spanKind],
+				["Root status code", output.statusCode],
 			]
 			if (output.traces.length === 0) {
 				return {
@@ -68,7 +96,9 @@ export function registerFindSlowTracesTool(server: McpToolRegistrar) {
 					blocks: [],
 					empty: {
 						message: "No traces found in this window.",
-						hints: ["Widen start_time/end_time, or drop the service and environment filters."],
+						hints: [
+							"Widen start_time/end_time, or drop the service, environment, kind and status filters.",
+						],
 					},
 				}
 			}

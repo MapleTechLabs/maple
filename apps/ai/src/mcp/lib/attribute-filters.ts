@@ -8,7 +8,18 @@ import * as P from "./params"
 export const ATTRIBUTE_SCOPES = ["span", "resource"] as const
 export type AttributeScope = (typeof ATTRIBUTE_SCOPES)[number]
 
-const ATTRIBUTE_FILTER_MODES = ["equals", "contains", "exists", "gt", "gte", "lt", "lte", "in"] as const
+// `has`: the attribute holds a JSON array, and `value` is one of its elements.
+const ATTRIBUTE_FILTER_MODES = [
+	"equals",
+	"contains",
+	"has",
+	"exists",
+	"gt",
+	"gte",
+	"lt",
+	"lte",
+	"in",
+] as const
 export const MAX_ATTRIBUTE_FILTERS = 8
 
 /** One more attribute condition, as a model writes it: the engine's filter, with its scope beside it. */

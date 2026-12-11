@@ -167,7 +167,7 @@ const queryDataSchema = Schema.Struct({
 	attribute_filters: P.optionalJson(
 		Schema.Array(AttributeFilterParam),
 		`More attribute conditions, AND-ed with each other and with attribute_key/attribute_value: a JSON array of up to ${MAX_ATTRIBUTE_FILTERS} {key, value}. ` +
-			"`mode` is equals (the default), contains, exists (no value), gt, gte, lt, lte (a numeric value), or in (with `values`, an array of strings, in place of `value`); `negated: true` inverts it; `scope` is span or resource, resolved from the known keys when omitted. " +
+			"`mode` is equals (the default), contains, has (the attribute holds a JSON array and `value` is one of its elements), exists (no value), gt, gte, lt, lte (a numeric value), or in (with `values`, an array of strings, in place of `value`); `negated: true` inverts it; `scope` is span or resource, resolved from the known keys when omitted. " +
 			'Example: [{"key":"http.route","value":"/checkout"},{"key":"http.response.status_code","mode":"gte","value":"500"}]',
 	),
 	...PROPERTY_FILTER_FIELDS,

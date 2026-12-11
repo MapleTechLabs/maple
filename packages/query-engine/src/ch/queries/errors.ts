@@ -696,6 +696,9 @@ export interface TracesDurationStatsOpts {
 		| undefined
 	/** Read only `trace_list_mv`: for clusters that have not applied migration 0034. */
 	rawOnly?: boolean
+	/** The root span's kind and status code, in the stored spelling (`Client`, `Error`). */
+	rootSpanKind?: string | undefined
+	rootStatusCode?: string | undefined
 }
 
 /** The facet dimensions, spelled the same on `trace_list_mv` and `trace_facets_hourly`. */
@@ -753,6 +756,9 @@ export function canUseTraceFacetsRollup(
 ): boolean {
 	return (
 		!opts.rawOnly &&
+		// The rollup keeps neither the root's kind nor its status code.
+		opts.rootSpanKind === undefined &&
+		opts.rootStatusCode === undefined &&
 		opts.minDurationMs == null &&
 		opts.maxDurationMs == null &&
 		!opts.attributeFilterKey &&
@@ -782,6 +788,8 @@ function traceListWindowConditions(
 		...traceFacetDimensionConditions($, opts),
 		CH.when(opts.minDurationMs, (v: number) => $.Duration.gte(v * 1000000)),
 		CH.when(opts.maxDurationMs, (v: number) => $.Duration.lte(v * 1000000)),
+		CH.when(opts.rootSpanKind, (v: string) => $.SpanKind.eq(v)),
+		CH.when(opts.rootStatusCode, (v: string) => $.StatusCode.eq(v)),
 		CH.whenTrue(canUseTraceFacetsRollup(opts), traceFacetsRawEdgeCondition),
 	]
 }

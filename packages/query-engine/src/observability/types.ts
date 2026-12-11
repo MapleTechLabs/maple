@@ -35,6 +35,20 @@ export interface SpanResult {
 	readonly timestamp: string
 }
 
+/** An attribute predicate of a trace search. `mode` defaults to `equals`. */
+export interface SearchAttributeFilter {
+	readonly key: string
+	readonly value?: string
+	/** The candidates of `mode: "in"`. */
+	readonly values?: ReadonlyArray<string>
+	readonly mode?: string
+	readonly negated?: boolean
+}
+
+export interface AnySpanSearchFilter extends SearchAttributeFilter {
+	readonly scope: "span" | "resource"
+}
+
 export interface SearchTracesInput {
 	readonly timeRange: TimeRange
 	readonly service?: string
@@ -47,14 +61,17 @@ export interface SearchTracesInput {
 	readonly maxDurationMs?: number
 	readonly httpMethod?: string
 	readonly traceId?: string
-	readonly attributeFilters?: ReadonlyArray<{
-		key: string
-		value: string
-		mode?: string
-		negated?: boolean
-	}>
-	/** Equality filter on a ResourceAttributes key (at most one at root level). */
+	/** On the row's span: the entry span at root level, the matched span at span level. */
+	readonly attributeFilters?: ReadonlyArray<SearchAttributeFilter>
+	/** Equality filter on a ResourceAttributes key of the row's span. */
 	readonly resourceAttributeFilter?: { readonly key: string; readonly value: string }
+	/** More ResourceAttributes filters of the row's span, in any mode. */
+	readonly resourceAttributeFilters?: ReadonlyArray<SearchAttributeFilter>
+	/**
+	 * Predicates any span of the trace may satisfy, each on its own; a negated one keeps the
+	 * traces no span of which matches. Root-level search only, at most `MAX_ANY_SPAN_FILTERS`.
+	 */
+	readonly anySpanFilters?: ReadonlyArray<AnySpanSearchFilter>
 	readonly rootOnly?: boolean
 	readonly limit?: number
 	readonly offset?: number
@@ -280,6 +297,9 @@ export interface FindSlowTracesInput {
 	readonly timeRange: TimeRange
 	readonly service?: string
 	readonly environment?: string
+	/** The root span's kind and status code, in the stored spelling (`Client`, `Error`). */
+	readonly spanKind?: string
+	readonly statusCode?: string
 	readonly limit?: number
 }
 

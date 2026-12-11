@@ -131,6 +131,22 @@ export const pipeFixtures: ReadonlyArray<PipeFixture> = [
 		params: { service: "ap", service_match_mode: "contains", span_name_match_mode: "contains" },
 		allCapabilities: true,
 	},
+	{
+		pipe: "list_traces",
+		label: "any-span",
+		params: {
+			service: "api",
+			attribute_filters: [{ key: "span.kind", value: "Server", mode: "equals" }],
+			any_span_attribute_filters: [
+				{ key: "db.system", value: "postgresql", mode: "equals" },
+				{ key: "cache.hit", mode: "exists", negated: true },
+			],
+			any_span_resource_filters: [{ key: "k8s.pod.name", value: "pay-1", mode: "equals" }],
+			limit: 20,
+			offset: 20,
+		},
+		allCapabilities: true,
+	},
 	{ pipe: "list_traces", label: "trace-id", params: { trace_id: TRACE_ID } },
 	{ pipe: "list_traces", label: "ok-only", params: { has_error: false } },
 	{ pipe: "span_search", label: "ok-only", params: { span_name: "GET /v1/x", has_error: false } },
@@ -160,6 +176,16 @@ export const pipeFixtures: ReadonlyArray<PipeFixture> = [
 		allCapabilities: true,
 	},
 	{ pipe: "slow_traces", label: "default", params: { service: "api", deployment_env: "production" } },
+	{
+		pipe: "slow_traces",
+		label: "kind-status",
+		params: { service: "api", span_kind: "Server", status_code: "Error" },
+	},
+	{
+		pipe: "traces_duration_stats",
+		label: "kind-status",
+		params: { service: "api", span_kind: "Server", status_code: "Error" },
+	},
 	{ pipe: "span_search", label: "default", params: { search: "timeout" }, allCapabilities: true },
 	{
 		pipe: "top_operations",

@@ -4,6 +4,7 @@ import { OrgId } from "@maple/primitives"
 import { WarehouseQuotaExceededError } from "@maple/domain/http/warehouse-errors"
 import { searchTraces } from "./search-traces"
 import { WarehouseExecutor, type WarehouseExecutorApi } from "./WarehouseExecutor"
+import type { SearchTracesInput } from "./types"
 import { compiledQueryOf } from "../execution/compiled-input"
 
 const TRACE_ID = "0af7651916cd43dd8448eb211c80319c"
@@ -186,7 +187,17 @@ describe("searchTraces by span name", () => {
 			}).pipe(Effect.provideService(WarehouseExecutor, executor))
 			yield* searchTraces({
 				timeRange: window,
-				attributeFilters: [{ key: "error.type", value: "", mode: "exists" }],
+				attributeFilters: [
+					{ key: "error.type", value: "", mode: "exists" },
+					{ key: "span.kind", value: "client" },
+				],
+				resourceAttributeFilter: { key: "k8s.pod.name", value: "api-1" },
+				resourceAttributeFilters: [{ key: "cloud.region", mode: "exists" }],
+				anySpanFilters: [
+					{ scope: "span", key: "db.system", value: "postgres" },
+					{ scope: "resource", key: "k8s.pod.name", value: "pay-1", negated: true },
+					{ scope: "span", key: "tags", value: "blue", mode: "has" },
+				],
 			}).pipe(Effect.provideService(WarehouseExecutor, executor))
 
 			assert.strictEqual(recorded[0]?.pipe, "span_search")
@@ -195,9 +206,49 @@ describe("searchTraces by span name", () => {
 				{ key: "mcp.session.id", value: "", mode: "exists" },
 			])
 			assert.strictEqual(recorded[1]?.pipe, "list_traces")
-			assert.strictEqual(recorded[1]?.params.attribute_filter_key, "error.type")
-			assert.strictEqual(recorded[1]?.params.attribute_filter_exists, true)
-			assert.strictEqual(recorded[1]?.params.attribute_filter_value, undefined)
+			// Root level carries every filter too: the single-filter params took one and dropped the rest.
+			assert.deepStrictEqual(recorded[1]?.params.attribute_filters, [
+				{ key: "error.type", value: "", mode: "exists" },
+				{ key: "span.kind", value: "client", mode: "equals" },
+			])
+			assert.deepStrictEqual(recorded[1]?.params.resource_attribute_filters, [
+				{ key: "k8s.pod.name", value: "api-1", mode: "equals" },
+				{ key: "cloud.region", mode: "exists" },
+			])
+			assert.deepStrictEqual(recorded[1]?.params.any_span_attribute_filters, [
+				{ key: "db.system", value: "postgres", mode: "equals" },
+				{ key: "tags", value: "blue", mode: "has" },
+			])
+			assert.deepStrictEqual(recorded[1]?.params.any_span_resource_filters, [
+				{ key: "k8s.pod.name", value: "pay-1", negated: true, mode: "equals" },
+			])
+		}),
+	)
+
+	it.effect("refuses any-span filters it cannot serve before any query runs", () =>
+		Effect.gen(function* () {
+			const calls: Array<Call> = []
+			const executor = makeExecutor(calls, { recent: [], older: [] })
+			const postgres = { scope: "span" as const, key: "db.system", value: "postgres" }
+			const refusal = (input: Partial<SearchTracesInput>) =>
+				searchTraces({ timeRange: sixHours, anySpanFilters: [postgres], ...input }).pipe(
+					Effect.provideService(WarehouseExecutor, executor),
+					Effect.flip,
+					Effect.map((error) => error.message),
+				)
+			assert.include(yield* refusal({ spanName: "checkout" }), "root-level")
+			assert.include(
+				yield* refusal({
+					timeRange: { startTime: "2026-04-01 00:00:00", endTime: "2026-04-02 00:00:01" },
+				}),
+				"at most 24 hours",
+			)
+			assert.include(yield* refusal({ anySpanFilters: Arr.replicate(postgres, 5) }), "At most 4")
+			assert.include(
+				yield* refusal({ anySpanFilters: [{ ...postgres, value: "" }] }),
+				"non-empty value",
+			)
+			assert.lengthOf(calls, 0)
 		}),
 	)
 

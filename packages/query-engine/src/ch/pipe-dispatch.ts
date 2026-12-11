@@ -323,7 +323,11 @@ export function compilePipeQuery(
 		validatedInt("apdex_threshold_ms", { min: 1, max: MAX_PIPE_APDEX_MS, allowFloat: true }, def)
 
 	const attributeFilterArrayParam = (
-		key: "attribute_filters" | "resource_attribute_filters",
+		key:
+			| "attribute_filters"
+			| "resource_attribute_filters"
+			| "any_span_attribute_filters"
+			| "any_span_resource_filters",
 	): Effect.Effect<ReadonlyArray<AttributeFilter> | undefined, QueryBuilderError> => {
 		const raw = params[key]
 		if (raw == null) return Effect.undefined
@@ -381,6 +385,13 @@ export function compilePipeQuery(
 		return [{ key, value: str(valueParam), mode: "equals" as const }]
 	}
 
+	/** The single-filter params and the array param of one map, as one list. */
+	const both = (
+		single: ReadonlyArray<AttributeFilter> | undefined,
+		passed: ReadonlyArray<AttributeFilter> | undefined,
+	): ReadonlyArray<AttributeFilter> | undefined =>
+		single === undefined && passed === undefined ? undefined : [...(single ?? []), ...(passed ?? [])]
+
 	// `http_method` is an equality filter on the `http.method` span attribute.
 	const withHttpMethod = (filters: ReadonlyArray<AttributeFilter> | undefined) => {
 		const httpMethod = str("http_method")
@@ -401,6 +412,12 @@ export function compilePipeQuery(
 						const minDurationMs = yield* minDurationParam()
 						const maxDurationMs = yield* maxDurationParam()
 						const cursor = yield* pipeCursor(str("cursor"))
+						const passedFilters = yield* attributeFilterArrayParam("attribute_filters")
+						const passedResourceFilters = yield* attributeFilterArrayParam(
+							"resource_attribute_filters",
+						)
+						const anySpan = yield* attributeFilterArrayParam("any_span_attribute_filters")
+						const anyResource = yield* attributeFilterArrayParam("any_span_resource_filters")
 						return yield* compile(
 							tracesRootListQuery({
 								attributeIndexMode: attributeIndexMode(capabilities, "traces"),
@@ -425,16 +442,26 @@ export function compilePipeQuery(
 											: undefined,
 								},
 								attributeFilters: withHttpMethod(
-									singleAttributeFilter(
-										"attribute_filter_key",
-										"attribute_filter_value",
-										"attribute_filter_exists",
+									both(
+										singleAttributeFilter(
+											"attribute_filter_key",
+											"attribute_filter_value",
+											"attribute_filter_exists",
+										),
+										passedFilters,
 									),
 								),
-								resourceAttributeFilters: equalsFilter(
-									"resource_filter_key",
-									"resource_filter_value",
+								resourceAttributeFilters: both(
+									equalsFilter("resource_filter_key", "resource_filter_value"),
+									passedResourceFilters,
 								),
+								anySpanFilters: [
+									...A.map(anySpan ?? [], (filter) => ({ scope: "span" as const, filter })),
+									...A.map(anyResource ?? [], (filter) => ({
+										scope: "resource" as const,
+										filter,
+									})),
+								],
 							}),
 							{ orgId, startTime, endTime },
 						)
@@ -481,6 +508,8 @@ export function compilePipeQuery(
 								httpMethod: str("http_method"),
 								httpStatusCode: str("http_status_code"),
 								deploymentEnv: str("deployment_env"),
+								rootSpanKind: str("span_kind"),
+								rootStatusCode: str("status_code"),
 								matchModes: {
 									serviceName:
 										str("service_match_mode") === "contains" ? "contains" : undefined,
@@ -1238,6 +1267,8 @@ export function compilePipeQuery(
 							slowTracesQuery({
 								service: str("service"),
 								environment: str("deployment_env") ?? str("environment"),
+								spanKind: str("span_kind"),
+								statusCode: str("status_code"),
 								limit,
 							}),
 							{ orgId, startTime, endTime },

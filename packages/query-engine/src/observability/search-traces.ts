@@ -1,4 +1,4 @@
-import { Array as Arr, Effect, Option, Schema, String as Str, pipe } from "effect"
+import { Array as Arr, Effect, Option, Schema, String as Str, Struct, pipe } from "effect"
 import { TraceId, SpanId } from "@maple/primitives"
 import { WarehouseValidationError } from "@maple/domain/http/warehouse-errors"
 import {
@@ -6,7 +6,13 @@ import {
 	type WarehouseExecutorError,
 	type WarehouseExecutorApi,
 } from "./WarehouseExecutor"
-import type { SearchTracesInput, SearchTracesOutput, SpanResult } from "./types"
+import type {
+	AnySpanSearchFilter,
+	SearchAttributeFilter,
+	SearchTracesInput,
+	SearchTracesOutput,
+	SpanResult,
+} from "./types"
 import { toSpanResult } from "./row-mappers"
 import { safeUInt } from "./sql-utils"
 import { formatWarehouseDateTime, parseWarehouseDateTime } from "../datetime"
@@ -43,17 +49,17 @@ export const searchTraces = Effect.fn("Observability.searchTraces")(function* (i
 	if (input.service) yield* Effect.annotateCurrentSpan("maple.query.service", input.service)
 	if (input.spanName) yield* Effect.annotateCurrentSpan("maple.query.span_name", input.spanName)
 
-	// Root-level search is backed by the `list_traces` pipe, which only takes a
-	// single attribute filter. Reject N>1 filters so callers know to switch to
-	// span-level mode rather than silently drop everything past the first one.
 	const rootMode = !(input.spanName && !input.rootOnly)
-	if (rootMode && (input.attributeFilters?.length ?? 0) > 1) {
-		return yield* new WarehouseValidationError({
-			pipeName: "search_traces",
-			message:
-				"Root-level trace search supports at most one attribute filter. Provide spanName for span-level search to use multiple filters.",
-		})
+	const anySpanFilters = input.anySpanFilters ?? []
+	const refused = anySpanRefusal(
+		anySpanFilters,
+		rootMode,
+		parseWarehouseDateTime(input.timeRange.endTime) - parseWarehouseDateTime(input.timeRange.startTime),
+	)
+	if (Option.isSome(refused)) {
+		return yield* new WarehouseValidationError({ pipeName: "search_traces", message: refused.value })
 	}
+	yield* Effect.annotateCurrentSpan("maple.query.any_span_filters", anySpanFilters.length)
 
 	if (!rootMode && input.traceId === undefined)
 		return yield* newestFirstSpanSearch(executor, input, limit, offset)
@@ -74,6 +80,48 @@ export const searchTraces = Effect.fn("Observability.searchTraces")(function* (i
 		},
 	} satisfies SearchTracesOutput
 })
+
+/** Each any-span predicate is one more pass over the window's spans, so they are few. */
+export const MAX_ANY_SPAN_FILTERS = 4
+/** The widest window an any-span search reads: a predicate's trace set grows with the window. */
+export const MAX_ANY_SPAN_WINDOW_HOURS = 24
+
+const withMode = (filter: SearchAttributeFilter) => ({ ...filter, mode: filter.mode ?? "equals" })
+
+/** Why the any-span predicates cannot run, if they cannot. */
+const anySpanRefusal = (
+	filters: ReadonlyArray<AnySpanSearchFilter>,
+	rootMode: boolean,
+	windowMs: number,
+): Option.Option<string> => {
+	if (filters.length === 0) return Option.none()
+	if (windowMs > MAX_ANY_SPAN_WINDOW_HOURS * 3_600_000) {
+		return Option.some(
+			`Any-span filters search at most ${MAX_ANY_SPAN_WINDOW_HOURS} hours at a time. Narrow the time range.`,
+		)
+	}
+	if (!rootMode) {
+		return Option.some(
+			"Any-span filters apply to root-level trace search. Drop spanName, or set rootOnly, to use them.",
+		)
+	}
+	if (filters.length > MAX_ANY_SPAN_FILTERS) {
+		return Option.some(
+			`At most ${MAX_ANY_SPAN_FILTERS} any-span filters per search; got ${filters.length}.`,
+		)
+	}
+	// An empty value also matches every span that lacks the key: nearly every trace, and no index.
+	return Option.map(
+		Arr.findFirst(filters, (filter) => {
+			const mode = filter.mode ?? "equals"
+			return mode === "in"
+				? Arr.some(filter.values ?? [""], (value) => value === "")
+				: mode !== "exists" && (filter.value ?? "") === ""
+		}),
+		(filter) =>
+			`Any-span filter "${filter.key}" needs a non-empty value. To match traces without the attribute, negate an exists filter.`,
+	)
+}
 
 const RECENT_SLICE_MS = 3_600_000
 const NO_RAW_SPANS: ReadonlyArray<RawSpanSearchRow> = []
@@ -187,6 +235,27 @@ const newestFirstSpanSearch = Effect.fnUntraced(function* (
 	return result(decodeSpanRows(pageRows), pageRows.length, older.cutOff ? splitAt : undefined)
 })
 
+/** `resource_attribute_filters`: the single equality filter, then the list. */
+const resourceFilterParams = (input: SearchTracesInput) => {
+	const filters = [
+		...(input.resourceAttributeFilter === undefined ? [] : [input.resourceAttributeFilter]),
+		...(input.resourceAttributeFilters ?? []),
+	]
+	return filters.length > 0 ? { resource_attribute_filters: Arr.map(filters, withMode) } : undefined
+}
+
+/** The any-span predicates of one scope under their pipe param, without the scope. */
+const anySpanParams = (
+	filters: ReadonlyArray<AnySpanSearchFilter>,
+	scope: AnySpanSearchFilter["scope"],
+	param: "any_span_attribute_filters" | "any_span_resource_filters",
+) => {
+	const scoped = Arr.filter(filters, (filter) => filter.scope === scope)
+	return scoped.length > 0
+		? { [param]: Arr.map(scoped, (filter) => withMode(Struct.omit(filter, ["scope"]))) }
+		: undefined
+}
+
 /**
  * Span-level filtering via the `span_search` pipe. Returns matched span data,
  * not root span summaries. The pipe applies span name exact/contains, service,
@@ -215,14 +284,9 @@ const spanLevelSearchRaw = (
 		...(input.traceId && { trace_id: input.traceId }),
 		...(input.attributeFilters !== undefined &&
 			input.attributeFilters.length > 0 && {
-				attribute_filters: Arr.map(input.attributeFilters, (filter) => ({
-					...filter,
-					mode: filter.mode ?? "equals",
-				})),
+				attribute_filters: Arr.map(input.attributeFilters, withMode),
 			}),
-		...(input.resourceAttributeFilter && {
-			resource_attribute_filters: [{ ...input.resourceAttributeFilter, mode: "equals" }],
-		}),
+		...resourceFilterParams(input),
 	} satisfies Record<string, unknown>
 
 	return Effect.map(executor.query("span_search", params, { profile: "list" }), (result) => result.data)
@@ -265,18 +329,13 @@ const rootLevelSearch = (
 		...(input.maxDurationMs != null && { max_duration_ms: input.maxDurationMs }),
 		...(input.httpMethod && { http_method: input.httpMethod }),
 		...(input.traceId && { trace_id: input.traceId }),
-		...(input.attributeFilters?.[0]?.key && {
-			attribute_filter_key: input.attributeFilters[0].key,
-			...(input.attributeFilters[0].mode === "exists"
-				? { attribute_filter_exists: true }
-				: input.attributeFilters[0].value !== ""
-					? { attribute_filter_value: input.attributeFilters[0].value }
-					: undefined),
-		}),
-		...(input.resourceAttributeFilter && {
-			resource_filter_key: input.resourceAttributeFilter.key,
-			resource_filter_value: input.resourceAttributeFilter.value,
-		}),
+		...(input.attributeFilters !== undefined &&
+			input.attributeFilters.length > 0 && {
+				attribute_filters: Arr.map(input.attributeFilters, withMode),
+			}),
+		...resourceFilterParams(input),
+		...anySpanParams(input.anySpanFilters ?? [], "span", "any_span_attribute_filters"),
+		...anySpanParams(input.anySpanFilters ?? [], "resource", "any_span_resource_filters"),
 	} satisfies Record<string, unknown>
 
 	const params = {
