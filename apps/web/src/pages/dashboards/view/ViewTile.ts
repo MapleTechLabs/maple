@@ -190,23 +190,22 @@ const deploysOf = (deploys: AsyncResult.AsyncResult<ReadonlyArray<TileDeploy>, u
 	AsyncResult.isSuccess(deploys) ? deploys.value : []
 
 /**
- * An overlay read's rows for the request on the chart. An answer kept while a read for something
- * else loads (another service, another query) draws nothing; one kept for the same thing stays, as
- * the chart's does across a moved window or a Reload. `identityOf` says what a request reads.
+ * An overlay read's rows for the request it reads off (`overlayRequestOf`). An answer kept while a
+ * read for something else loads (another service, another query) draws nothing; one kept for the
+ * same thing stays, as the chart's does across a moved window or a Reload.
  */
 const overlayRowsOf = <A>(
 	result: AsyncResult.AsyncResult<ReadonlyArray<A>, unknown>,
 	answered: Answered[keyof Answered],
-	gate: ViewTileProps["gate"],
+	current: Option.Option<PlannedRequest>,
 	identityOf: (request: PlannedRequest) => Option.Option<string>,
 ): ReadonlyArray<A> => {
 	if (!AsyncResult.isSuccess(result)) return []
 	if (!result.waiting) return result.value
+	const kept = Option.flatMap(Option.fromNullishOr(answered), identityOf)
 	const isSameRead =
-		answered !== null &&
-		gate?._tag === "Request" &&
-		Option.isSome(identityOf(answered)) &&
-		Option.getOrNull(identityOf(answered)) === Option.getOrNull(identityOf(gate.request))
+		Option.isSome(kept) &&
+		Option.getOrNull(kept) === Option.getOrNull(Option.flatMap(current, identityOf))
 	return isSameRead ? result.value : []
 }
 
@@ -429,10 +428,21 @@ export const ViewTile = ViewTileDef.make({
 		ChangedDetailsOpen: ($, { open }) => $.evolve({ isDetailsOpen: open }),
 		ChangedMenuOpen: ($, { open }) => $.evolve({ isMenuOpen: open }),
 		SettledQuery: ($, { query }) => {
-			const gate = query === "spark" ? $.props.sparkGate : $.props.gate
-			return gate?._tag === "Request"
-				? $.evolve({ answered: { ...$.model.answered, [query]: gate.request } })
-				: $.model
+			// An overlay settles on the request it read off, which a resize under the same key keeps.
+			const settled =
+				query === "deploys" || query === "exemplars"
+					? overlayRequestOf({ props: $.props, model: $.model })
+					: Option.map(
+							Option.filter(
+								Option.fromNullishOr(query === "spark" ? $.props.sparkGate : $.props.gate),
+								(gate) => gate._tag === "Request",
+							),
+							(gate) => gate.request,
+						)
+			return Option.match(settled, {
+				onNone: () => $.model,
+				onSome: (request) => $.evolve({ answered: { ...$.model.answered, [query]: request } }),
+			})
 		},
 		PickedAction: ($, { value }) => $.emit(ViewTileEvents.PickedAction({ value })),
 		ClickedNarrowRange: ($) => $.emit(ViewTileEvents.NarrowedRange()),
@@ -491,7 +501,7 @@ export const ViewTile = ViewTileDef.make({
 							deploys: overlayRowsOf(
 								h.queries.deploys,
 								model.answered.deploys,
-								props.gate,
+								overlayRequestOf({ props, model }),
 								deployIdentityOf,
 							),
 							commits: Rec.fromEntries(
@@ -503,7 +513,7 @@ export const ViewTile = ViewTileDef.make({
 							exemplars: overlayRowsOf(
 								h.queries.exemplars,
 								model.answered.exemplars,
-								props.gate,
+								overlayRequestOf({ props, model }),
 								(request) =>
 									exemplarIdentityOf(props.widget, categoryOf(props.widget), request),
 							),

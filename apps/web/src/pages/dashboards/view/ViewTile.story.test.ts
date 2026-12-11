@@ -424,6 +424,38 @@ describe("dashboard view tile: plot overlays", () => {
 			}),
 		))
 
+	it("a Reload, then a resize under the same key, keeps the dots while they are read again", () =>
+		expectSteps(
+			Effect.gen(function* () {
+				const asked = { chartPresentation: { exemplars: true }, unit: "duration_s" }
+				const dot = HtmlLocator.role("button", { name: /Open the trace behind/ })
+				const s = yield* HtmlScene.make(ViewTile, chartTile(LATENCY, asked))
+				s.loaded("data", rows(0.2))
+				s.loaded("exemplars", [
+					{
+						bucket: SECOND_BUCKET,
+						timestamp: "2026-09-30T12:37:00.000Z",
+						value: 0.8,
+						traceId: "trace-1",
+						spanId: "span-1",
+						serviceName: "checkout",
+					},
+				])
+				s.mounted(MountChart, rendered)
+				s.expect(dot).toExist()
+				s.props({ ...chartTile(LATENCY, asked), generation: 1 })
+				// The wider tile keeps the key, so the overlay still reads the 600-point request.
+				s.props({ ...chartTile(LATENCY, asked, false, 640), generation: 1 })
+				assert.deepInclude(argsOf(s, "exemplars", ExemplarArgs), {
+					maxDataPoints: 600,
+					generation: 1,
+				})
+				s.expect(dot).toExist()
+				s.keepPending("data").keepPending("exemplars")
+				running(s)
+			}),
+		))
+
 	it("a width that keeps the tile's buckets re-reads no exemplars", () =>
 		run(
 			Effect.gen(function* () {
