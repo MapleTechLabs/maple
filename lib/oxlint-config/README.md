@@ -68,29 +68,35 @@ configs and plain `.js`.
 
 ## `effect-strict` plugin
 
-| Rule                      | Why                                                                             |
-| ------------------------- | ------------------------------------------------------------------------------- |
-| `no-try-catch`            | Failures go through the typed error channel (`Effect.try`, `catchTag`).         |
-| `no-effect-die`           | And not through defects; a real defect gets a disable line with reason.         |
-| `no-date-parse`           | A zone-less timestamp is read in the host timezone.                             |
-| `no-record-string-any`    | The worst `any`; generic constraints are allowed.                               |
-| `no-react-use-effect`     | Option `allowFiles` names your mount hook.                                      |
-| `no-manual-undefined-map` | `UndefinedOr.map(x, f)`, not `x === undefined ? undefined : f(x)`. Autofixable. |
+| Rule                      | Why                                                                     |
+| ------------------------- | ----------------------------------------------------------------------- |
+| `no-try-catch`            | Failures go through the typed error channel (`Effect.try`, `catchTag`). |
+| `no-effect-die`           | And not through defects; a real defect gets a disable line with reason. |
+| `no-date-parse`           | A zone-less timestamp is read in the host timezone.                     |
+| `no-record-string-any`    | The worst `any`; generic constraints are allowed.                       |
+| `no-react-use-effect`     | Option `allowFiles` names your mount hook.                              |
+| `no-manual-undefined-map` | `Option`, not `x === undefined ? undefined : f(x)`. Autofixable.        |
 
 ### `no-manual-undefined-map`
 
 ```ts
 ...(params.service === undefined ? undefined : { service: params.service }) // reported
 ...(params.service !== undefined && { service: params.service })           // reported
-...UndefinedOr.map(params.service, (service) => ({ service }))             // the fix
+...Option.match(Option.fromUndefinedOr(params.service), {                  // the fix
+	onNone: () => undefined,
+	onSome: (service) => ({ service }),
+})
 
-limit === undefined ? undefined : clamp(limit) // reported
-UndefinedOr.map(limit, (limit) => clamp(limit)) // the fix
+limit === undefined ? undefined : clamp(limit)                       // reported
+Option.getOrUndefined(Option.map(Option.fromUndefinedOr(limit), clamp)) // the fix
 ```
+
+A branch that is one call to a plain function (`clamp(limit)`, `Str.trim(name)`) passes the function
+itself; a method call keeps its arrow, since the method may read `this`.
 
 `oxlint --fix` rewrites the sites it reports and adds the import; run it until nothing changes,
 since nested sites and the import take a pass each. A site keeps its report without a fix when a
-comment would be lost or `UndefinedOr` already names something else in the file. It reports only
+comment would be lost or `Option` already names something else in the file. It reports only
 what it can rewrite, so these pass:
 
 - a branch that never reads the checked value: that is a condition, not a map;
@@ -104,7 +110,7 @@ what it can rewrite, so these pass:
 - a branch that reads the checked member from a function or class it creates, for the same reason;
 - an index that is not a literal (`rows[i]`) and `null` checks.
 
-A value that is already an `Option` takes `Option.map` and `Option.getOrUndefined`.
+A value that is already an `Option` needs no `Option.fromUndefinedOr`.
 
 A member is read once by the rewrite and once per mention before it, which differs only for a
 getter with side effects.

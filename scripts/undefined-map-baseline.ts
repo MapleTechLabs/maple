@@ -1,7 +1,7 @@
 #!/usr/bin/env bun
 /**
  * Rewrites scripts/oxlint-plugins/undefined-map-baseline.json: how many hand-written `undefined`
- * maps each file may keep while the repo moves to `UndefinedOr.map` (`maple/no-manual-undefined-map`).
+ * maps each file may keep while the repo moves to `Option` (`maple/no-manual-undefined-map`).
  * Run it in a PR that converts a folder: `MAPLE_UNDEFINED_MAP_BASELINE=off bunx oxlint -c
  * .oxlintrc.effect.json --fix <folder>` (the whole config: `-A all` makes the fix delete other
  * rules' disable comments as unused), oxfmt the changed files, commit, then this. Delete it, the
