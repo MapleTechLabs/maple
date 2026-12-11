@@ -6,6 +6,7 @@ import { AlertRulesService } from "@maple/backend/services/alerts/AlertRulesServ
 import { AlertDestinationsService } from "@maple/backend/services/alerts/AlertDestinationsService"
 import { EscalationChainsService } from "@maple/backend/services/alerts/EscalationChainsService"
 import {
+	formatBreachWindow,
 	formatEscalationChains,
 	ruleConditionFields,
 	ruleConfigWarnings,
@@ -107,6 +108,16 @@ export function registerGetAlertRuleTool(server: McpToolRegistrar) {
 					rawQuerySql: rule.rawQuerySql,
 					rawQueryReducer: rule.rawQueryReducer,
 					thresholdUpper: rule.thresholdUpper,
+					breachesOutOf: rule.breachesOutOf,
+					...(rule.thresholds.length < 2
+						? undefined
+						: {
+								thresholds: Arr.map(rule.thresholds, (tier) => ({
+									severity: tier.severity,
+									value: tier.value,
+									recoveryValue: tier.recoveryValue,
+								})),
+							}),
 					notificationTitle: rule.notificationTemplate?.title ?? null,
 					notificationBody: rule.notificationTemplate?.body ?? null,
 					lastEvaluationError: rule.lastEvaluationError,
@@ -131,6 +142,12 @@ export function registerGetAlertRuleTool(server: McpToolRegistrar) {
 					["Severity", rule.severity],
 					["Signal", rule.signalType],
 					...ruleConditionFields(rule),
+					// A two-tier rule lists each tier's recovery value in its own table below.
+					[
+						"Recovers past",
+						rule.thresholds === undefined ? (rule.recoveryValue ?? undefined) : undefined,
+					],
+					["Tags", rule.tags === undefined ? undefined : Arr.join(rule.tags, ", ")],
 					["Slowed down at", rule.slowedAt ?? undefined],
 					["Last evaluated", rule.lastEvaluatedAt ?? undefined],
 					["Escalation", formatEscalationChains(rule.escalationChains)],
@@ -178,11 +195,29 @@ export function registerGetAlertRuleTool(server: McpToolRegistrar) {
 				doc.fields([
 					["Minimum Sample Count", rule.minimumSampleCount],
 					["When No Data", noDataLabel(rule.noDataBehavior)],
-					["Consecutive Breaches Required", rule.consecutiveBreachesRequired],
+					// N of M replaces "in a row" when the rule has a breach window.
+					[
+						rule.breachesOutOf == null ? "Consecutive Breaches Required" : "Breaches Required",
+						formatBreachWindow(rule) ?? rule.consecutiveBreachesRequired,
+					],
 					["Consecutive Healthy Required", rule.consecutiveHealthyRequired],
 					["Renotify Interval", `${rule.renotifyIntervalMinutes}m`],
 				]),
 			]
+
+			if (rule.thresholds !== undefined) {
+				blocks.push(
+					doc.heading("Thresholds"),
+					doc.table(
+						["Severity", "Value", "Recovers past"],
+						Arr.map(rule.thresholds, (tier) => [
+							tier.severity,
+							String(tier.value),
+							tier.recoveryValue === null ? "-" : String(tier.recoveryValue),
+						]),
+					),
+				)
+			}
 
 			if ((rule.apdexThresholdMs ?? 0) > 0) {
 				blocks.push(

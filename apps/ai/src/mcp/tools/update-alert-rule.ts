@@ -24,14 +24,21 @@ import {
 	ALERT_SIGNAL_TYPES,
 	ANOMALY_SIGNAL_TYPES,
 	ANOMALY_SIGNALS_DESCRIPTION,
+	BREACHES_OUT_OF_DESCRIPTION,
+	checkBreachWindow,
+	checkRuleCondition,
+	COMPARATOR_DESCRIPTION,
 	defaultAnomalyRuleRefused,
 	isDefaultAnomalyRule,
+	RECOVERY_VALUE_DESCRIPTION,
 	renderBulkRuleWrite,
 	renderRuleWrite,
 	ruleConfigWarnings,
 	ruleNotFound,
 	ruleNotFoundFromError,
 	ruleWriteInputErrors,
+	TAGS_DESCRIPTION,
+	THRESHOLD_UPPER_DESCRIPTION,
 	toAlertRuleRow,
 } from "../lib/alert-rules"
 import { firstEvaluation } from "../lib/alert-rule-evaluation"
@@ -48,6 +55,10 @@ export const UpdateAlertRuleParameters = Schema.Struct({
 	name: P.optionalText("New rule name"),
 	severity: P.optionalOneOf(ALERT_SEVERITIES, "Alert severity"),
 	threshold: P.optionalNumber("Threshold value. E.g. 0.05 for 5% error rate, 1000 for 1s latency"),
+	threshold_upper: P.optionalNumber(THRESHOLD_UPPER_DESCRIPTION),
+	recovery_value: P.optionalNullableNumber(
+		`${RECOVERY_VALUE_DESCRIPTION} Pass "none" to clear it. One the new threshold or comparator no longer fits is cleared, with a warning.`,
+	),
 	window_minutes: P.optionalNumber(`Evaluation window in minutes, at most ${MAX_ALERT_WINDOW_MINUTES}`),
 	evaluation_interval_minutes: P.optionalNullableNumberOneOf(
 		ALERT_EVALUATION_INTERVALS,
@@ -57,6 +68,7 @@ export const UpdateAlertRuleParameters = Schema.Struct({
 	environments: P.optionalList(
 		"Deployment environments to scope the alert to (replaces the current scope; pass an empty list for all environments). Ignored for builder_query / raw_query.",
 	),
+	tags: P.optionalList(`${TAGS_DESCRIPTION} Replaces the current tags; an empty list removes them.`),
 	enabled: P.optionalFlag("Whether the rule is enabled"),
 	destination_ids: P.optionalResourceIdList(
 		"alertDestination",
@@ -78,7 +90,10 @@ export const UpdateAlertRuleParameters = Schema.Struct({
 		ANOMALY_SIGNAL_TYPES,
 		`${ANOMALY_SIGNALS_DESCRIPTION} Replaces the current list; an empty list means every signal.`,
 	),
-	comparator: P.optionalOneOf(ALERT_COMPARATORS, "How the observed value is compared with threshold"),
+	comparator: P.optionalOneOf(
+		ALERT_COMPARATORS,
+		`How the observed value is compared with threshold. ${COMPARATOR_DESCRIPTION}`,
+	),
 	group_by: P.optionalList(
 		"Dimensions to evaluate the alert per-group (replaces the current grouping; an empty list removes it). " +
 			"Built-in tokens: service.name, span.name, status.code, http.method, severity. Attribute keys: attr.<key>. One resource attribute key: resource.<key>.",
@@ -90,6 +105,9 @@ export const UpdateAlertRuleParameters = Schema.Struct({
 		"Count a window with no data as a breach instead of skipping it. Not supported with group_by.",
 	),
 	consecutive_breaches: P.optionalNumber("Consecutive breaches before alerting"),
+	breaches_out_of: P.optionalNullableNumber(
+		`${BREACHES_OUT_OF_DESCRIPTION} Pass "none" to go back to breaches in a row.`,
+	),
 	consecutive_healthy: P.optionalNumber("Consecutive healthy evaluations before resolving"),
 	renotify_interval_minutes: P.optionalNumber("Re-notification interval in minutes"),
 	apdex_threshold_ms: P.optionalNumber("Apdex threshold in milliseconds (for signal_type=apdex)"),
@@ -155,6 +173,11 @@ export const buildUpdatedRequest = Effect.fnUntraced(function* (
 					)(params.escalation_chain_id)
 	const merged = yield* mergeThresholds(current, params, comparator)
 	const thresholds = yield* withEscalationChain(current.name, merged, chain, params.escalation_chain_tier)
+	const consecutiveBreachesRequired = params.consecutive_breaches ?? current.consecutiveBreachesRequired
+	// Omitted keeps the stored window; null ("none") goes back to breaches in a row.
+	const breachesOutOf =
+		params.breaches_out_of === undefined ? current.breachesOutOf : params.breaches_out_of
+	yield* checkBreachWindow({ breachesRequired: consecutiveBreachesRequired, breachesOutOf })
 
 	return {
 		name: params.name ?? current.name,
@@ -170,7 +193,7 @@ export const buildUpdatedRequest = Effect.fnUntraced(function* (
 			: params.anomaly_signals === undefined
 				? undefined
 				: { anomalySignals: [...params.anomaly_signals] }),
-		tags: [...current.tags],
+		tags: [...(params.tags ?? current.tags)],
 		groupBy:
 			params.group_by !== undefined
 				? params.group_by.length > 0
@@ -182,7 +205,7 @@ export const buildUpdatedRequest = Effect.fnUntraced(function* (
 		signalType,
 		comparator,
 		thresholds,
-		breachesOutOf: current.breachesOutOf,
+		breachesOutOf,
 		windowMinutes: params.window_minutes ?? current.windowMinutes,
 		// Omitted keeps the picked interval, unless the window shrinks below it: then the window's own.
 		evaluationIntervalMinutes:
@@ -193,7 +216,7 @@ export const buildUpdatedRequest = Effect.fnUntraced(function* (
 					? null
 					: current.evaluationIntervalMinutes,
 		minimumSampleCount: params.minimum_sample_count ?? current.minimumSampleCount,
-		consecutiveBreachesRequired: params.consecutive_breaches ?? current.consecutiveBreachesRequired,
+		consecutiveBreachesRequired,
 		consecutiveHealthyRequired: params.consecutive_healthy ?? current.consecutiveHealthyRequired,
 		renotifyIntervalMinutes: params.renotify_interval_minutes ?? current.renotifyIntervalMinutes,
 		apdexThresholdMs: params.apdex_threshold_ms ?? current.apdexThresholdMs,
@@ -219,17 +242,39 @@ const mergeThresholds = (
 	const [only, ...rest] = current.thresholds
 	if (rest.length === 0) {
 		const value = params.threshold ?? only.value
-		// MCP cannot set a recovery value yet, so one the edit invalidates is dropped, not a dead end.
-		const recoveryValue = recoveryValueFits(comparator, { value, recoveryValue: only.recoveryValue })
-			? only.recoveryValue
-			: null
-		return Effect.succeed(
-			Arr.of({
-				...fitBound(only),
-				severity: params.severity ?? only.severity,
-				value,
-				recoveryValue,
-				destinationIds: mergeDestinations(only.destinationIds, params),
+		const upper = params.threshold_upper ?? fitBound(only).upper
+		// A stored recovery value the edit invalidates is dropped, not a dead end; one passed here is checked.
+		const recoveryValue =
+			params.recovery_value !== undefined
+				? params.recovery_value
+				: recoveryValueFits(comparator, { value, recoveryValue: only.recoveryValue })
+					? only.recoveryValue
+					: null
+		return checkRuleCondition({
+			comparator,
+			threshold: value,
+			thresholdUpper: upper,
+			recoveryValue,
+		}).pipe(
+			Effect.as(
+				Arr.of({
+					...only,
+					upper,
+					severity: params.severity ?? only.severity,
+					value,
+					recoveryValue,
+					destinationIds: mergeDestinations(only.destinationIds, params),
+				}),
+			),
+		)
+	}
+	// Each tier has its own bound and recovery value, and these params cannot say which tier.
+	const perTier = (["recovery_value", "threshold_upper"] as const).find((key) => params[key] !== undefined)
+	if (perTier !== undefined) {
+		return Effect.fail(
+			new McpInvalidInputError({
+				message: `"${current.name}" has warning and critical thresholds; ${perTier} cannot say which one it sets. Edit the tiers in the rule editor.`,
+				parameter: perTier,
 			}),
 		)
 	}
@@ -313,6 +358,25 @@ const mergeDestinations = (
 		(id) => !removed.has(id),
 	)
 }
+
+/** A stored recovery value the edit no longer fits is cleared; say so, as hysteresis is gone. */
+const clearedRecoveryWarning = (
+	before: Option.Option<AlertRuleDocument>,
+	after: AlertRuleDocument,
+	params: Pick<typeof UpdateAlertRuleParameters.Type, "recovery_value">,
+): ReadonlyArray<string> =>
+	params.recovery_value !== undefined
+		? []
+		: Arr.flatMap(Option.toArray(before), (rule) =>
+				// An update keeps the tier count and order, so tiers pair up by position.
+				Arr.flatMap(Arr.zip(rule.thresholds, after.thresholds), ([tier, saved]) =>
+					tier.recoveryValue !== null && saved.recoveryValue === null
+						? [
+								`The ${saved.severity} recovery value (${tier.recoveryValue}) no longer fits the new condition and was cleared. Pass recovery_value to set one.`,
+							]
+						: [],
+				),
+			)
 
 const noTargets = new McpInvalidInputError({
 	message: "Pass rule_id, or rule_ids for several rules (list_alert_rules has the IDs).",
@@ -418,7 +482,17 @@ export function registerUpdateAlertRuleTool(server: McpToolRegistrar) {
 			if (head === undefined) return yield* noTargets
 			const bulk = saved.length > 1
 			const configWarnings = Arr.flatMap(saved, ({ rule }) =>
-				Arr.map(ruleConfigWarnings(rule), (w) => (bulk ? `${rule.name}: ${w}` : w)),
+				Arr.map(
+					[
+						...ruleConfigWarnings(rule),
+						...clearedRecoveryWarning(
+							Arr.findFirst(targets, (target) => target.id === rule.id),
+							rule,
+							params,
+						),
+					],
+					(w) => (bulk ? `${rule.name}: ${w}` : w),
+				),
 			)
 			// One rule gets a first-evaluation preview; a bulk change would run one per rule.
 			const evaluated = bulk ? undefined : yield* firstEvaluation(head.request, head.rule.enabled)

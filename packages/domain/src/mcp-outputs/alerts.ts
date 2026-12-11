@@ -19,6 +19,16 @@ export const AlertRuleRow = Schema.Struct({
 	signalType: Schema.String,
 	comparator: Schema.String,
 	threshold: Schema.Number,
+	/** Upper bound for the `between` / `not_between` comparators. */
+	thresholdUpper: Schema.optionalKey(NullableNumber),
+	/** Value the lowest tier must cross back before it resolves; absent recovers at the threshold. */
+	recoveryValue: Schema.optionalKey(NullableNumber),
+	/** With `breachesOutOf`, the N of "N of the last M checks". */
+	consecutiveBreachesRequired: Schema.optionalKey(Schema.Number),
+	/** The M of "N of the last M checks"; absent means N breaches in a row. */
+	breachesOutOf: Schema.optionalKey(NullableNumber),
+	/** Free-form tags, when the rule has any. */
+	tags: Schema.optionalKey(Schema.Array(Schema.String)),
 	windowMinutes: Schema.Number,
 	/** Minutes between checks as picked; null checks every fifth of the window, 1 to 5. */
 	evaluationIntervalMinutes: Schema.NullOr(Schema.Number),
@@ -49,6 +59,7 @@ export const ListAlertRulesOutput = Schema.Struct({
 	signalType: Schema.optionalKey(Schema.String),
 	severity: Schema.optionalKey(Schema.String),
 	enabledOnly: Schema.optionalKey(Schema.Boolean),
+	tags: Schema.optionalKey(Schema.Array(Schema.String)),
 })
 
 export const AlertDestinationRow = Schema.Struct({
@@ -152,8 +163,16 @@ export const AlertRuleDetailRow = Schema.Struct({
 	queryBuilderDraft: Schema.NullOr(QueryBuilderQueryDraftSchema),
 	rawQuerySql: NullableString,
 	rawQueryReducer: NullableString,
-	/** Upper bound for the `between` / `not_between` comparators. */
-	thresholdUpper: Schema.optionalKey(NullableNumber),
+	/** Every severity tier, lowest first, when the rule has more than one. */
+	thresholds: Schema.optionalKey(
+		Schema.Array(
+			Schema.Struct({
+				severity: Schema.String,
+				value: Schema.Number,
+				recoveryValue: NullableNumber,
+			}),
+		),
+	),
 	notificationTitle: Schema.optionalKey(NullableString),
 	notificationBody: Schema.optionalKey(NullableString),
 	/** Most recent evaluation failure, if the rule's last check errored. */

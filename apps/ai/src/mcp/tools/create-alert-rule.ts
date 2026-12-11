@@ -1,5 +1,5 @@
 import { McpInvalidInputError, type McpToolRegistrar } from "./types"
-import { Effect, Schema, String as Str } from "effect"
+import { Effect, Option, Schema, String as Str } from "effect"
 import { MAX_RAW_SQL_ALERT_GROUPS } from "@maple/domain/raw-sql"
 import { toMcpHttpError } from "../lib/map-http-error"
 import { CurrentMcpTenant } from "../tenant"
@@ -19,9 +19,16 @@ import {
 	ALERT_SIGNAL_TYPES,
 	ANOMALY_SIGNAL_TYPES,
 	ANOMALY_SIGNALS_DESCRIPTION,
+	BREACHES_OUT_OF_DESCRIPTION,
+	checkBreachWindow,
+	checkRuleCondition,
+	COMPARATOR_DESCRIPTION,
+	RECOVERY_VALUE_DESCRIPTION,
 	renderRuleWrite,
 	ruleConfigWarnings,
 	ruleWriteInputErrors,
+	TAGS_DESCRIPTION,
+	THRESHOLD_UPPER_DESCRIPTION,
 	toAlertRuleRow,
 } from "../lib/alert-rules"
 import { firstEvaluation } from "../lib/alert-rule-evaluation"
@@ -53,7 +60,7 @@ const ALERT_TEMPLATES = {
 		comparator: "gt",
 		defaultThreshold: 0.05,
 		// Group per service by default. Ungrouped, the rule evaluates one org-wide
-		// ratio whose denominator is every root span in the org — a service can be
+		// ratio whose denominator is every entry span in the org, so a service can be
 		// failing outright and still not move a 5% threshold.
 		groupBy: ["service.name"],
 	},
@@ -81,6 +88,8 @@ export const CreateAlertRuleParameters = Schema.Struct({
 	threshold: P.optionalNumber(
 		"The value compared against. Units: error_rate and apdex are 0-1 ratios, latency is milliseconds, throughput is requests per minute. Overrides the template's.",
 	),
+	threshold_upper: P.optionalNumber(THRESHOLD_UPPER_DESCRIPTION),
+	recovery_value: P.optionalNumber(RECOVERY_VALUE_DESCRIPTION),
 	window_minutes: P.optionalNumber(
 		`Evaluation window in minutes, at most ${MAX_ALERT_WINDOW_MINUTES} (default: 5)`,
 	),
@@ -89,6 +98,7 @@ export const CreateAlertRuleParameters = Schema.Struct({
 		'Minutes between checks, at most window_minutes. A raw_query rule checked less often gets a longer query time limit: 5s under 5 min, 15s at 5, 25s at 10 or more. Omit (or pass "auto") to derive it: a fifth of the window, 1 to 5.',
 	),
 	services: P.optionalList("Service names to scope the alert to"),
+	tags: P.optionalList(TAGS_DESCRIPTION),
 	environments: P.optionalList(
 		"Deployment environments to scope the alert to (e.g. 'production'). Omit for all environments. Ignored for builder_query / raw_query, which filter inside their own query.",
 	),
@@ -99,12 +109,12 @@ export const CreateAlertRuleParameters = Schema.Struct({
 		"What the rule measures. builder_query takes query_builder_draft, raw_query takes raw_query_sql, anomaly pages on the anomaly detector's incidents (see anomaly_signals). " +
 			// Load-bearing caveat, not filler: without it an agent will happily create a
 			// rule that can never fire. Compressed, not dropped.
-			"All other signals are computed over ROOT spans only: a service that fails on child spans but returns success from its entry point " +
-			"(cron jobs, workers; audit_setup STAT-04 lists them) reads healthy at any threshold. Use raw_query there or rely on error-issue notifications.",
+			"All other signals are computed over each service's ENTRY spans (Server and Consumer kinds, plus trace roots), so queue workers and cron jobs are measured. " +
+			"A service that fails on child spans but returns success from its entry span (audit_setup STAT-04 lists them) reads healthy at any threshold. Use raw_query there or rely on error-issue notifications.",
 	),
 	comparator: P.optionalOneOf(
 		ALERT_COMPARATORS,
-		"How the observed value is compared with threshold (breach when `value <comparator> threshold`). Ignored when a template is set.",
+		`How the observed value is compared with threshold. ${COMPARATOR_DESCRIPTION} Ignored when a template is set.`,
 	),
 	anomaly_signals: P.optionalOneOfList(ANOMALY_SIGNAL_TYPES, ANOMALY_SIGNALS_DESCRIPTION),
 	group_by: P.optionalList(
@@ -117,6 +127,7 @@ export const CreateAlertRuleParameters = Schema.Struct({
 		"Count a window with no data as a breach, so a rule whose query stops matching opens an incident instead of going quiet (default false: such windows are skipped). Not supported with group_by.",
 	),
 	consecutive_breaches: P.optionalNumber("Consecutive breaches before alerting (default: 2)"),
+	breaches_out_of: P.optionalNumber(BREACHES_OUT_OF_DESCRIPTION),
 	consecutive_healthy: P.optionalNumber("Consecutive healthy evaluations before resolving (default: 2)"),
 	renotify_interval_minutes: P.optionalNumber("Re-notification interval in minutes (default: 30)"),
 	apdex_threshold_ms: P.optionalNumber(
@@ -180,7 +191,7 @@ export const buildAlertRuleRequest = Effect.fnUntraced(function* (
 	}
 	if (comparator === undefined) {
 		return yield* invalid(
-			"comparator is required (or use a template). Values: gt (>), gte (>=), lt (<), lte (<=).",
+			"comparator is required (or use a template). Values: gt (>), gte (>=), lt (<), lte (<=), eq, neq, between and not_between (with threshold_upper).",
 			"comparator",
 			'comparator="gt" threshold=0.05',
 		)
@@ -191,6 +202,17 @@ export const buildAlertRuleRequest = Effect.fnUntraced(function* (
 			"threshold",
 			"threshold=0.05 (for 5% error rate)",
 		)
+	}
+
+	const thresholdUpper = Option.getOrNull(Option.fromUndefinedOr(params.threshold_upper))
+	const recoveryValue = Option.getOrNull(Option.fromUndefinedOr(params.recovery_value))
+	// An anomaly rule's condition is pinned by the server, which rejects any of these on one.
+	if (!anomaly) {
+		yield* checkRuleCondition({ comparator, threshold, thresholdUpper, recoveryValue })
+		yield* checkBreachWindow({
+			breachesRequired: Option.getOrElse(Option.fromUndefinedOr(params.consecutive_breaches), () => 2),
+			breachesOutOf: Option.getOrNull(Option.fromUndefinedOr(params.breaches_out_of)),
+		})
 	}
 
 	const apdexThresholdMs = params.apdex_threshold_ms ?? template?.apdexThresholdMs
@@ -236,7 +258,7 @@ export const buildAlertRuleRequest = Effect.fnUntraced(function* (
 	// for a caller-supplied service; an explicit group_by is left to be rejected on its own terms.
 	const effectiveGroupBy = groupBy ?? (services === undefined ? template?.groupBy : undefined)
 	const severity = params.severity ?? "warning"
-	// A chain lives on a tier, so a rule with one is sent as its single tier.
+	// A chain and a recovery value live on a tier, so a rule with either is sent as its single tier.
 	const escalationChainId =
 		params.escalation_chain_id === undefined
 			? undefined
@@ -253,20 +275,23 @@ export const buildAlertRuleRequest = Effect.fnUntraced(function* (
 			? undefined
 			: { evaluationIntervalMinutes: params.evaluation_interval_minutes }),
 		destinationIds: params.destination_ids,
-		...(escalationChainId === undefined
+		...(thresholdUpper === null ? undefined : { thresholdUpper }),
+		...(escalationChainId === undefined && recoveryValue === null
 			? undefined
 			: {
 					thresholds: [
 						{
 							severity,
 							value: threshold,
-							upper: null,
-							recoveryValue: null,
+							upper: thresholdUpper,
+							recoveryValue,
 							destinationIds: params.destination_ids,
-							escalationChainId,
+							...(escalationChainId === undefined ? undefined : { escalationChainId }),
 						},
 					],
 				}),
+		...(params.tags === undefined || params.tags.length === 0 ? undefined : { tags: params.tags }),
+		...(params.breaches_out_of === undefined ? undefined : { breachesOutOf: params.breaches_out_of }),
 		...(params.enabled === undefined ? undefined : { enabled: params.enabled }),
 		...(services === undefined ? undefined : { serviceNames: services }),
 		...(params.environments === undefined || params.environments.length === 0
@@ -319,6 +344,7 @@ export function registerCreateAlertRuleTool(server: McpToolRegistrar) {
 		// repeating them here cost tokens twice for one fact.
 		description:
 			"Create an alert rule. Pick a `template` for the common cases; otherwise pass signal_type, comparator and threshold yourself. " +
+			"Optional: threshold_upper for a between range, recovery_value for hysteresis, breaches_out_of for N of M checks, tags. " +
 			"destination_ids is required (at least one, from list_alert_destinations). escalation_chain_id adds step-by-step paging on top.",
 		parameters: CreateAlertRuleParameters,
 		aliases: { service_names: "services" },

@@ -46,6 +46,7 @@ const CREATE_ONLY_PARAMETERS = [
 	"enabled",
 	"notification_title",
 	"notification_body",
+	"tags",
 ] as const
 
 const Parameters = Schema.Struct({

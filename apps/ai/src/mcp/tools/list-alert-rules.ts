@@ -1,6 +1,6 @@
 import type { McpToolRegistrar } from "./types"
 import { toMcpHttpError } from "../lib/map-http-error"
-import { Effect, Schema, Array as Arr } from "effect"
+import { Effect, Schema, Array as Arr, String as Str } from "effect"
 import { CurrentMcpTenant } from "../tenant"
 import { AlertRulesService } from "@maple/backend/services/alerts/AlertRulesService"
 import {
@@ -30,12 +30,15 @@ const listNotices = (output: typeof ListAlertRulesOutput.Type) => {
 	return notices.length === 0 ? undefined : { notices }
 }
 
+const hasTags = (output: typeof ListAlertRulesOutput.Type) =>
+	Arr.some(output.rules, (r) => r.tags !== undefined)
+
 export function registerListAlertRulesTool(server: McpToolRegistrar) {
 	server.define({
 		name: "list_alert_rules",
 		title: "List Alert Rules",
 		description:
-			"List configured alert rules with severity, signal type and condition. Use list_alert_incidents for what has fired.",
+			"List configured alert rules with severity, signal type, condition and tags. Use list_alert_incidents for what has fired.",
 		parameters: Schema.Struct({
 			services: P.optionalList(
 				"Only rules covering any of these services: scoped to them, scoped to every service, or raw_query rules whose SQL or name mentions them",
@@ -43,6 +46,7 @@ export function registerListAlertRulesTool(server: McpToolRegistrar) {
 			signal_type: P.optionalOneOf(ALERT_SIGNAL_TYPES, "Only rules on this signal type"),
 			severity: P.optionalOneOf(ALERT_SEVERITIES, "Only rules with this severity"),
 			enabled_only: P.optionalFlag("Only enabled rules"),
+			tags: P.optionalList("Only rules carrying any of these tags"),
 		}),
 		aliases: { service_names: "services" },
 		hints: { readOnly: true },
@@ -58,9 +62,14 @@ export function registerListAlertRulesTool(server: McpToolRegistrar) {
 
 			const services =
 				params.services !== undefined && params.services.length > 0 ? params.services : undefined
+			const tags =
+				params.tags !== undefined && params.tags.length > 0
+					? Arr.map(params.tags, Str.toLowerCase)
+					: undefined
 			const rules = Arr.filter(
 				result.rules,
 				(r) =>
+					(tags === undefined || Arr.some(tags, (tag) => r.tags.includes(tag))) &&
 					(services === undefined ||
 						Arr.some(services, (service) => ruleServiceMatch(r, service) !== undefined)) &&
 					(params.signal_type === undefined || r.signalType === params.signal_type) &&
@@ -82,6 +91,7 @@ export function registerListAlertRulesTool(server: McpToolRegistrar) {
 				...(params.signal_type === undefined ? undefined : { signalType: params.signal_type }),
 				...(params.severity === undefined ? undefined : { severity: params.severity }),
 				...(params.enabled_only === undefined ? undefined : { enabledOnly: params.enabled_only }),
+				...(tags === undefined ? undefined : { tags }),
 			}
 		}),
 		render: (output) => ({
@@ -91,6 +101,7 @@ export function registerListAlertRulesTool(server: McpToolRegistrar) {
 				["Signal", output.signalType],
 				["Severity", output.severity],
 				["Enabled only", output.enabledOnly === true ? "yes" : undefined],
+				["Tags", output.tags?.join(", ")],
 			],
 			...listNotices(output),
 			...(output.rules.length === 0
@@ -118,6 +129,8 @@ export function registerListAlertRulesTool(server: McpToolRegistrar) {
 									"Condition",
 									"Enabled",
 									"Destinations",
+									// The column costs every row, so it shows only when a listed rule is tagged.
+									...(hasTags(output) ? ["Tags"] : []),
 								],
 								Arr.map(output.rules, (r) => [
 									r.id,
@@ -132,6 +145,7 @@ export function registerListAlertRulesTool(server: McpToolRegistrar) {
 									formatCondition(r),
 									r.enabled ? "Yes" : "No",
 									String(r.destinationIds.length),
+									...(hasTags(output) ? [Arr.join(r.tags ?? [], ", ")] : []),
 								]),
 							),
 						],
