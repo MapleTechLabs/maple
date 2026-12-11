@@ -383,6 +383,14 @@ describe("no-manual-undefined-map: the fix", () => {
 			`export const a = x === undefined ? undefined : f(x)`,
 		])
 		expect(namespace.output.match(/^import /gm)).toHaveLength(1)
+		// Prose that says the name binds nothing.
+		const prose = fixed([
+			`// Schema.optional(X) is optionalKey(UndefinedOr(X)).`,
+			PRELUDE,
+			`export const a = x === undefined ? undefined : f(x)`,
+		])
+		expect(prose.reports).toEqual([])
+		expect(prose.output).toContain(`export const a = UndefinedOr.map(x, (x) => f(x))`)
 		// A property of that name on something else is not the binding.
 		const property = fixed([
 			`import { Schema } from "effect"`,
