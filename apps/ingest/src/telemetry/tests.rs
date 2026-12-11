@@ -648,6 +648,56 @@ fn only_ratio_sampled_spans_carry_the_sampling_weight() {
 }
 
 #[test]
+fn the_ratio_multiplies_into_the_weight_a_span_already_carries() {
+    let policy = SamplingPolicy {
+        trace_sample_ratio: 0.5,
+        always_keep_error_spans: false,
+        always_keep_slow_spans_ms: None,
+    };
+    // An ingest rule that kept one span in four has already written its weight.
+    let rule_sampled = Span {
+        name: "rule".to_owned(),
+        attributes: vec![string_kv("SampleRate", "4")],
+        ..ratio_kept_span("org_1", &policy)
+    };
+    let head_sampled = Span {
+        name: "head".to_owned(),
+        trace_state: "ot=th:c".to_owned(),
+        ..ratio_kept_span("org_1", &policy)
+    };
+    let request = spans_request(vec![rule_sampled, head_sampled]);
+
+    let (frames, _) =
+        encode_traces(&test_cfg().datasources, "org_1", &request, &policy, &[]).unwrap();
+    let rows = span_rows(&frames);
+
+    assert_eq!(rows["rule"]["span_attributes"]["SampleRate"], "8");
+    // `th:c` rejects three in four, so the span stood for four before the ratio halved it.
+    assert_eq!(rows["head"]["span_attributes"]["SampleRate"], "8");
+}
+
+#[test]
+fn a_carried_weight_is_read_as_the_warehouse_reads_it() {
+    let scaled = |sample_rate: Option<&str>, trace_state: &str| {
+        scaled_sample_rate(sample_rate, trace_state, 1.0)
+    };
+    assert_eq!(scaled(None, ""), "1");
+    assert_eq!(scaled(Some("10"), "th:8"), "10");
+    // Below one, empty or not a number: the attribute is no weight.
+    assert_eq!(scaled(Some("0.5"), "th:8"), "2");
+    assert_eq!(scaled(Some(""), ""), "1");
+    assert_eq!(scaled(Some("many"), ""), "1");
+    assert_eq!(scaled(Some("inf"), ""), "1");
+    // The threshold is a fraction of 2^64, its digits padded on the right.
+    assert_eq!(scaled(None, "vendor=x,ot=th:8"), "2");
+    assert_eq!(scaled(None, "ot=th:e"), "8");
+    assert_eq!(scaled(None, "ot=th:ffffffffffffffffff"), "10000");
+    assert_eq!(scaled(None, "th:;th:8"), "2");
+    assert_eq!(scaled(None, "ot=th:"), "1");
+    assert_eq!(scaled_sample_rate(Some("1.5"), "", 100.0 / 90.0), "1.666667");
+}
+
+#[test]
 fn wal_round_trips_frame() {
     let frame = EncodedFrame {
         routing_key: 1,

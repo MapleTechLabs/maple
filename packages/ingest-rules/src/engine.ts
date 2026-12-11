@@ -495,6 +495,42 @@ const redactRecord = (
 	return { record: next, count: ctx.count }
 }
 
+const SAMPLE_RATE = "SampleRate"
+const FLOAT_TEXT = /^[+-]?(?:\d+\.?\d*|\.\d+)(?:[eE][+-]?\d+)?$/
+const WEIGHT_CAP = 1e18
+
+/** The weight a span's `SampleRate` attribute already gives it: 1 unless it reads as 1 or more. */
+const carriedWeight = (value: AttrValue | undefined): number => {
+	const text = value === undefined ? null : comparable(value)
+	const weight = text !== null && FLOAT_TEXT.test(text) ? Number(text) : 1
+	return Number.isFinite(weight) && weight >= 1 ? weight : 1
+}
+
+/** A weight as the gateway writes it: whole numbers plain, the rest to six decimals, trimmed. */
+const formatWeight = (weight: number): string =>
+	Number.isInteger(weight) ? String(BigInt(weight)) : Str.replace(/\.?0+$/, "")(weight.toFixed(6))
+
+/**
+ * A span that sampling rules kept one in `100 / keptPercent` of, with that multiplied into its
+ * `SampleRate`, so weighted counts still cover the spans the rules dropped. The gateway also
+ * reads a tracestate `th:` threshold as a carried weight; a rule record has no tracestate.
+ */
+const weighSampledSpan = (record: RuleRecord, keptPercent: number): RuleRecord =>
+	record.signal !== "traces" || keptPercent >= 100
+		? record
+		: {
+				...record,
+				attributes: {
+					...record.attributes,
+					[SAMPLE_RATE]: formatWeight(
+						Math.min(
+							carriedWeight(record.attributes[SAMPLE_RATE]) * (100 / Math.max(keptPercent, 1)),
+							WEIGHT_CAP,
+						),
+					),
+				},
+			}
+
 /** The one random draw a record without a trace id gets, taken on first use. */
 interface RecordDraw {
 	value?: number
@@ -575,9 +611,13 @@ export const applyRules = (
 						return { ...current, attributes }
 					},
 				)
+	// Every sampling rule that matched kept the record from one draw, so the strictest decided.
+	const keptPercent = Arr.reduce(matching, 100, (lowest, rule) =>
+		rule.spec.action._tag === "drop" ? Math.min(lowest, rule.spec.action.keepPercent) : lowest,
+	)
 	return {
 		_tag: "kept",
-		record: final,
+		record: weighSampledSpan(final, keptPercent),
 		matched: Arr.sort([...matched, ...parsedMatched], Order.Number),
 		redactions,
 		parseFailures,

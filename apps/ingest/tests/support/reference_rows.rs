@@ -99,14 +99,11 @@ pub(crate) fn encode_traces(
                 }
 
                 let mut span_attrs = attr_map(&span.attributes);
-                if sample_ratio < 1.0
-                    && !always_kept(span, policy)
-                    && !span_attrs.contains_key("SampleRate")
-                    && !span.trace_state.contains("th:")
-                {
+                if sample_ratio < 1.0 && !always_kept(span, policy) {
+                    let weight = carried_weight(&span_attrs, &span.trace_state) * sample_rate;
                     span_attrs.insert(
                         "SampleRate".to_owned(),
-                        json!(format_sample_rate(sample_rate)),
+                        json!(format_sample_rate(weight.min(1e18))),
                     );
                 }
                 apply_attribute_mappings(attribute_mappings, &resource_attrs, &mut span_attrs);
@@ -613,6 +610,36 @@ fn always_kept(span: &Span, policy: &SamplingPolicy) -> bool {
         || policy
             .always_keep_slow_spans_ms
             .is_some_and(|ms| duration_ms >= ms)
+}
+
+/// The weight a span arrives with: its own `SampleRate` of one or more, else its tracestate
+/// `th:` threshold as a rejected fraction of 2^64, else one.
+fn carried_weight(span_attrs: &Map<String, Value>, trace_state: &str) -> f64 {
+    let own = span_attrs
+        .get("SampleRate")
+        .and_then(Value::as_str)
+        .and_then(|text| text.parse::<f64>().ok())
+        .filter(|weight| weight.is_finite() && *weight >= 1.0);
+    own.or_else(|| threshold_weight(trace_state)).unwrap_or(1.0)
+}
+
+fn threshold_weight(trace_state: &str) -> Option<f64> {
+    let mut rest = trace_state;
+    loop {
+        rest = &rest[rest.find("th:")? + 3..];
+        let digits: String = rest
+            .chars()
+            .take_while(|c| matches!(c, '0'..='9' | 'a'..='f'))
+            .take(16)
+            .collect();
+        if digits.is_empty() {
+            continue;
+        }
+        let threshold = u64::from_str_radix(&format!("{digits:0<16}"), 16).ok()?;
+        #[expect(clippy::cast_precision_loss, reason = "a fraction of 2^64, as the warehouse reads it")]
+        let rejected = threshold as f64 / 18_446_744_073_709_551_616.0;
+        return Some(1.0 / (1.0 - rejected).max(0.0001));
+    }
 }
 
 fn format_sample_rate(sample_rate: f64) -> String {

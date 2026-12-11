@@ -79,6 +79,14 @@ Values are compared as strings. An attribute value becomes a string as follows:
   % 100 < keepPercent`. Every span and log of a trace therefore gets the same answer.
 - A record without a trace id is kept at random. The fixtures do not exercise that case.
 - Metric drops are always 0.
+- A span that sampling rules kept is stored with a weight, so throughput, error rate and SLO
+  counts still cover the spans the rules dropped. The weight is `100 / keepPercent` of the
+  strictest sampling rule that matched (they all draw from one bucket), multiplied into the weight
+  the span already carried, and written as the span attribute `SampleRate` after redaction. A
+  carried weight is the span's own `SampleRate` when it reads as 1 or more; the gateway otherwise
+  also reads a tracestate `th:` threshold, which a preview record does not have. Whole weights are
+  written plain (`4`), others to six decimals with trailing zeros trimmed (`1.111111`). Logs carry
+  no weight. The weight's bytes are not billed.
 
 ### Redaction
 

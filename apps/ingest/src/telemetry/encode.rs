@@ -571,15 +571,12 @@ pub(super) fn encode_traces(
                 }
 
                 let mut span_attrs = attr_map(&span.attributes);
-                // Only a span the ratio kept stands for the ones it dropped.
-                if kept == Sampling::ByRatio
-                    && !span_attrs.contains_key("SampleRate")
-                    && !span.trace_state.contains("th:")
-                {
-                    span_attrs.insert(
-                        "SampleRate".to_owned(),
-                        json!(format_sample_rate(sample_rate)),
-                    );
+                // Only a span the ratio kept stands for the ones it dropped, on top of
+                // whatever an upstream sampler or an ingest rule already made it stand for.
+                if kept == Sampling::ByRatio {
+                    let carried = span_attrs.get(SAMPLE_RATE_ATTR).and_then(Value::as_str);
+                    let weight = scaled_sample_rate(carried, &span.trace_state, sample_rate);
+                    span_attrs.insert(SAMPLE_RATE_ATTR.to_owned(), Value::String(weight));
                 }
                 apply_attribute_mappings(attribute_mappings, &resource_attrs, &mut span_attrs);
 
@@ -1277,6 +1274,50 @@ fn format_sample_rate(sample_rate: f64) -> String {
             .trim_end_matches('.')
             .to_owned()
     }
+}
+
+/// The span attribute the warehouse reads a span's sampling weight from.
+pub(crate) const SAMPLE_RATE_ATTR: &str = "SampleRate";
+
+/// The weight a tracestate `th:` rejection threshold gives a span.
+fn threshold_weight(trace_state: &str) -> Option<f64> {
+    let is_hex = |byte: &u8| matches!(byte, b'0'..=b'9' | b'a'..=b'f');
+    let digits = trace_state
+        .match_indices("th:")
+        .map(|(at, tag)| &trace_state.as_bytes()[at + tag.len()..])
+        .find(|rest| rest.first().is_some_and(is_hex))?;
+    // The first sixteen digits, zero-padded on the right: a fraction of 2^64.
+    let threshold = digits
+        .iter()
+        .take_while(|byte| is_hex(byte))
+        .chain(std::iter::repeat(&b'0'))
+        .take(16)
+        .filter_map(|byte| char::from(*byte).to_digit(16))
+        .fold(0_u64, |value, digit| value << 4 | u64::from(digit));
+    #[expect(
+        clippy::cast_precision_loss,
+        reason = "the warehouse divides the same integer as a float"
+    )]
+    let rejected = threshold as f64 / 2f64.powi(64);
+    Some(1.0 / (1.0 - rejected).max(0.0001))
+}
+
+/// The weight a span already carries, as the warehouse works it out (`SAMPLE_RATE_EXPR` in
+/// `packages/domain/src/tinybird/datasources.ts`): its `SampleRate` attribute when that is at
+/// least 1, else its tracestate threshold, else 1.
+fn carried_sample_weight(sample_rate: Option<&str>, trace_state: &str) -> f64 {
+    sample_rate
+        .and_then(|text| text.parse::<f64>().ok())
+        .filter(|weight| weight.is_finite() && *weight >= 1.0)
+        .or_else(|| threshold_weight(trace_state))
+        .unwrap_or(1.0)
+}
+
+/// The `SampleRate` of a span one more sampler kept one in `factor` of: the weight it carried
+/// times `factor`. Written as the attribute, it is what the warehouse reads first.
+pub(crate) fn scaled_sample_rate(sample_rate: Option<&str>, trace_state: &str, factor: f64) -> String {
+    let weight = carried_sample_weight(sample_rate, trace_state) * factor;
+    format_sample_rate(weight.min(1e18))
 }
 
 fn attr_map(attributes: &[KeyValue]) -> Map<String, Value> {

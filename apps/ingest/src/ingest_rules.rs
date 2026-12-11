@@ -269,8 +269,8 @@ pub struct RuleStats {
     pub per_rule: Vec<RuleCounters>,
     pub total: RuleCounters,
     /// Net encoded bytes parse rules (and the redaction of the keys they wrote) changed kept logs
-    /// by, plus the `maple.redacted.keys` notes on spans and logs; metering takes it back out, so
-    /// neither ever moves the bill.
+    /// by, plus the `maple.redacted.keys` notes on spans and logs and the `SampleRate` weight on
+    /// sampled spans; metering takes it back out, so none of them ever moves the bill.
     pub parse_size_change: i64,
     /// Estimated heap the attributes parse rules wrote hold; row admission reserves it on top
     /// of the decoded payload's.
@@ -1375,6 +1375,40 @@ struct RecordTargets<'a> {
     notes_removed: bool,
 }
 
+/// What the rules decided for one record.
+struct Verdict {
+    keep: bool,
+    /// Whether any redact rule matched.
+    redact: bool,
+    /// The lowest `keepPercent` of the drop rules that matched and kept it; 100 when none sampled.
+    kept_percent: u8,
+}
+
+/// Multiplies a sampling rule's 100/`kept_percent` into the span's `SampleRate`, so the counts
+/// the warehouse sums still cover the spans the rule dropped. Returns the encoded bytes added.
+fn weigh_sampled_span(span: &mut Span, kept_percent: u8) -> i64 {
+    let before = attributes_len(&span.attributes);
+    // The last one wins, as it does when the row's attribute map is built.
+    let carried = span
+        .attributes
+        .iter()
+        .rposition(|kv| kv.key == crate::telemetry::SAMPLE_RATE_ATTR);
+    let text = carried
+        .and_then(|at| span.attributes[at].value.as_ref())
+        .map(crate::telemetry::any_value_string);
+    let factor = 100.0 / f64::from(kept_percent.max(1));
+    let weight = crate::telemetry::scaled_sample_rate(text.as_deref(), &span.trace_state, factor);
+    match carried {
+        Some(at) => span.attributes[at].value = string_value(weight),
+        None => span.attributes.push(KeyValue {
+            key: crate::telemetry::SAMPLE_RATE_ATTR.to_owned(),
+            value: string_value(weight),
+            ..Default::default()
+        }),
+    }
+    attributes_len(&span.attributes) - before
+}
+
 /// One `apply_*` call: scratch space reused across records plus the stats sink.
 struct Pass<'a> {
     rules: &'a CompiledRules,
@@ -1480,11 +1514,12 @@ impl<'a> Pass<'a> {
         }
     }
 
-    /// Records which rules match and decides the drop; returns (keep, any redact rule matched).
-    fn evaluate(&mut self, view: &RecordView<'_>, encoded_len: impl FnOnce() -> usize) -> (bool, bool) {
+    /// Records which rules match and decides the drop.
+    fn evaluate(&mut self, view: &RecordView<'_>, encoded_len: impl FnOnce() -> usize) -> Verdict {
         let mut any_redact = false;
         let mut dropped_by = None;
         let mut bucket = None;
+        let mut kept_percent = 100;
         for (index, rule) in self.rules.rules.iter().enumerate() {
             if matches!(rule.action, CompiledAction::Parse(_)) {
                 self.matched[index] = false;
@@ -1507,6 +1542,8 @@ impl<'a> Pass<'a> {
                     if !keeps {
                         dropped_by = Some(index);
                     }
+                    // Every sampling rule draws from one bucket, so the strictest decides.
+                    kept_percent = kept_percent.min(keep_percent);
                 }
                 CompiledAction::Drop { .. } | CompiledAction::Parse(_) => {}
             }
@@ -1515,9 +1552,9 @@ impl<'a> Pass<'a> {
             let counters = &mut self.stats.per_rule[index];
             counters.dropped += 1;
             counters.dropped_bytes += u64::try_from(encoded_len()).unwrap_or(u64::MAX);
-            return (false, false);
+            return Verdict { keep: false, redact: false, kept_percent: 100 };
         }
-        (true, any_redact)
+        Verdict { keep: true, redact: any_redact, kept_percent }
     }
 
     /// Applies the matched redact rules in order to a surviving record.
@@ -1731,7 +1768,7 @@ impl Pass<'_> {
             span_status: span_status_name(span),
             trace_id: &span.trace_id,
         };
-        let (keep, redact) = self.evaluate(&view, || span.encoded_len());
+        let Verdict { keep, redact, kept_percent } = self.evaluate(&view, || span.encoded_len());
         if redact {
             self.redact_record(RecordTargets {
                 attributes: &mut span.attributes,
@@ -1742,6 +1779,12 @@ impl Pass<'_> {
                 status_message: span.status.as_mut().map(|status| &mut status.message),
                 notes_removed: true,
             });
+        }
+        // After redaction, so no rule can mask the weight the gateway writes.
+        if keep && kept_percent < 100 {
+            let added = weigh_sampled_span(span, kept_percent);
+            // The weight is Maple's, not the sender's: metering takes its bytes back out.
+            self.stats.parse_size_change = self.stats.parse_size_change.saturating_add(added);
         }
         keep
     }
@@ -1764,7 +1807,7 @@ impl Pass<'_> {
             span_status: None,
             trace_id: &record.trace_id,
         };
-        let (keep, redact) = self.evaluate(&view, || record.encoded_len());
+        let Verdict { keep, redact, .. } = self.evaluate(&view, || record.encoded_len());
         // Redaction runs before parsing, so a parse step only ever reads redacted text; then the
         // same rules cover the keys parsing wrote, so key and detector rules reach them too.
         if redact {
@@ -1833,7 +1876,7 @@ impl Pass<'_> {
             span_status: None,
             trace_id: &[],
         };
-        let (keep, redact) = self.evaluate(&view, || point.encoded_len());
+        let Verdict { keep, redact, .. } = self.evaluate(&view, || point.encoded_len());
         if redact {
             let (attributes, exemplars) = point.parts_mut();
             self.redact_record(RecordTargets {
@@ -2753,6 +2796,85 @@ mod tests {
             "conditions": [{ "field": "name", "op": "eq", "value": name }],
             "action": { "_tag": "drop", "keepPercent": 0 }
         }))
+    }
+
+    fn sample_spans(keep_percent: u8) -> IngestRuleSpec {
+        spec(json!({
+            "signals": ["traces", "logs"],
+            "conditions": [],
+            "action": { "_tag": "drop", "keepPercent": keep_percent }
+        }))
+    }
+
+    /// A span of a trace the shared fixtures show a 10% rule keeps.
+    fn kept_span() -> Span {
+        Span {
+            trace_id: conformance::decode_hex("a3ce929d0e0e47364bf92f3577b34da6"),
+            ..named_span("kept")
+        }
+    }
+
+    fn sample_rate(span: &Span) -> Option<String> {
+        let found = span.attributes.iter().rev().find(|kv| kv.key == "SampleRate")?;
+        found.value.as_ref().map(crate::telemetry::any_value_string)
+    }
+
+    fn sampled(rules: Vec<IngestRuleSpec>, span: Span) -> Option<String> {
+        let specs = rules.into_iter().enumerate();
+        let (rules, _) = compile(specs.map(|(index, rule)| (format!("r{index}"), rule)).collect());
+        let mut request = traces_request(vec![("api", vec![span])]);
+        apply_traces(&rules, &mut request, &mut RuleStats::default()).expect("within budget");
+        let span = &request.resource_spans[0].scope_spans[0].spans[0];
+        sample_rate(span)
+    }
+
+    #[test]
+    fn a_sampling_rule_weighs_the_spans_it_keeps_so_counts_stay_whole() {
+        const SENT: u32 = 2_000;
+        let spans = (0..SENT).map(|index| Span {
+            trace_id: [index.to_be_bytes(), [7; 4], [7; 4], [7; 4]].concat(),
+            ..named_span("op")
+        });
+        let (rules, _) = compile(vec![("sample".to_owned(), sample_spans(25))]);
+        let mut request = traces_request(vec![("api", spans.collect())]);
+        let mut stats = RuleStats::default();
+        apply_traces(&rules, &mut request, &mut stats).expect("within budget");
+
+        let kept = &request.resource_spans[0].scope_spans[0].spans;
+        assert!(kept.len() < 600, "a quarter is kept, not {}", kept.len());
+        for span in kept {
+            assert_eq!(sample_rate(span).as_deref(), Some("4"));
+        }
+        // What the read side sums: within a tenth of the spans that were sent.
+        let estimated = 4 * u32::try_from(kept.len()).expect("few spans");
+        assert!(estimated.abs_diff(SENT) < SENT / 10, "{estimated} of {SENT}");
+
+        // The weight is Maple's, not the sender's: metering takes its bytes back out.
+        let mut unweighted = request.clone();
+        for span in &mut unweighted.resource_spans[0].scope_spans[0].spans {
+            span.attributes.retain(|kv| kv.key != "SampleRate");
+        }
+        let billed = i64::try_from(request.encoded_len()).expect("small") - stats.parse_size_change;
+        assert_eq!(billed, i64::try_from(unweighted.encoded_len()).expect("small"));
+    }
+
+    #[test]
+    fn a_sampling_rule_multiplies_into_the_weight_a_span_already_carries() {
+        let own = Span {
+            attributes: vec![string_kv("SampleRate", "10")],
+            ..kept_span()
+        };
+        assert_eq!(sampled(vec![sample_spans(50)], own).as_deref(), Some("20"));
+        // A head sampler's threshold of one half, read as the warehouse reads it.
+        let head_sampled = Span {
+            trace_state: "ot=th:8".to_owned(),
+            ..kept_span()
+        };
+        assert_eq!(sampled(vec![sample_spans(50)], head_sampled).as_deref(), Some("4"));
+        // Every matching rule drew from one bucket, so the strictest decided.
+        let rules = vec![sample_spans(50), sample_spans(10)];
+        assert_eq!(sampled(rules, kept_span()).as_deref(), Some("10"));
+        assert_eq!(sampled(vec![sample_spans(100)], kept_span()), None);
     }
 
     #[test]
