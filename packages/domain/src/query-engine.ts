@@ -214,8 +214,8 @@ export const LogsFilters = Schema.Struct({
 	excludedSeverities: Schema.optional(Schema.Array(Schema.String)),
 	excludedEnvironments: Schema.optional(Schema.Array(DeploymentEnvironment)),
 	excludedNamespaces: Schema.optional(Schema.Array(ServiceNamespace)),
-	// Breakdown groupBy "attribute" groups by this LogAttributes key; "resource_attribute"
-	// by the ResourceAttributes key. Same field names as MetricsFilters.
+	// groupBy "attribute" groups by this LogAttributes key; "resource_attribute" by the
+	// ResourceAttributes key, on timeseries and breakdowns. Same field names as MetricsFilters.
 	groupByAttributeKey: Schema.optional(Schema.String),
 	groupByResourceAttributeKey: Schema.optional(Schema.String),
 })
@@ -392,7 +392,10 @@ export const LogsTimeseriesQuery = Schema.Struct({
 	kind: Schema.Literal("timeseries"),
 	source: Schema.Literal("logs"),
 	metric: Schema.Literal("count"),
-	groupBy: Schema.optional(Schema.Array(Schema.Literals(["service", "severity", "none"]))),
+	// "attribute" and "resource_attribute" read the key from `filters`, as the breakdown does.
+	groupBy: Schema.optional(
+		Schema.Array(Schema.Literals(["service", "severity", "attribute", "resource_attribute", "none"])),
+	),
 	filters: Schema.optional(LogsFilters),
 	bucketSeconds: Schema.optional(Schema.Number.check(Schema.isInt(), Schema.isGreaterThan(0))),
 	// Opt-in top-N series cap: keep only the N largest groups (by total count

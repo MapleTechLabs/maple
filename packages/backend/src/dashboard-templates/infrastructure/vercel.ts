@@ -20,7 +20,7 @@ import type { TemplateDefinition, WidgetDef } from "@maple/backend/dashboard-tem
 // `cloud.provider=vercel` and `service.name` = the project name; a request is a record with
 // `http.request.method` set. The trace drain carries AI Gateway requests as server spans of service
 // `ai-gateway` in namespace `vercel`. Log counts use the query builder; status classes, ratios, top-N
-// tables and every AI Gateway widget are SQL, which the logs builder (no attribute group-by) and the
+// tables and every AI Gateway widget are SQL, which the logs builder (no attribute sums) and the
 // traces builder (no span-kind filter, no attribute sums) cannot express.
 
 /** Zero-fills empty buckets so a burst draws as a spike rather than a lone, invisible point. */

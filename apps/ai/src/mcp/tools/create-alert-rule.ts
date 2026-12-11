@@ -108,7 +108,7 @@ export const CreateAlertRuleParameters = Schema.Struct({
 	),
 	anomaly_signals: P.optionalOneOfList(ANOMALY_SIGNAL_TYPES, ANOMALY_SIGNALS_DESCRIPTION),
 	group_by: P.optionalList(
-		"Evaluate one value per group. Built-in tokens: service.name, span.name, status.code, http.method, severity; attribute keys as attr.<key> (e.g. attr.http.route).",
+		"Evaluate one value per group. Built-in tokens: service.name, span.name, status.code, http.method, severity; attribute keys as attr.<key> (e.g. attr.http.route); one resource attribute key as resource.<key> (e.g. resource.k8s.pod.name).",
 	),
 	minimum_sample_count: P.optionalNumber(
 		"Skip evaluation below this many samples in the window (default: 0). For raw_query it sums the `samples` column; without one each returned row counts as 1, so it gates on buckets, not events.",

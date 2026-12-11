@@ -93,6 +93,38 @@ describe("buildRawSpec", () => {
 		expect(() => decode(spec)).not.toThrow()
 	})
 
+	it("groups a logs timeseries by a log attribute or a resource attribute", () => {
+		const attribute = buildRawSpec(
+			params({
+				source: "logs",
+				kind: "timeseries",
+				group_by: "attribute",
+				attribute_key: "http.route",
+			}),
+			resolved(),
+		)
+		expect(attribute).toMatchObject({
+			kind: "timeseries",
+			groupBy: ["attribute"],
+			filters: { groupByAttributeKey: "http.route" },
+		})
+		expect(() => decode(attribute)).not.toThrow()
+		const resource = buildRawSpec(
+			params({
+				source: "logs",
+				kind: "timeseries",
+				group_by: "attribute",
+				attribute_key: "k8s.pod.name",
+			}),
+			resolved({ groupBy: "resource_attribute", attributeScope: "resource" }),
+		)
+		expect(resource).toMatchObject({
+			groupBy: ["resource_attribute"],
+			filters: { groupByResourceAttributeKey: "k8s.pod.name" },
+		})
+		expect(() => decode(resource)).not.toThrow()
+	})
+
 	it("adds no exists filter when grouping without a value", () => {
 		const spec = buildRawSpec(params({ group_by: "attribute", attribute_key: "http.route" }), resolved())
 		expect(spec).toMatchObject({ filters: { groupByAttributeKeys: ["http.route"] } })
