@@ -45,6 +45,7 @@ export const registerCrons = (ports: ApiPortsLayer) =>
 					{ vcsSyncTelemetry },
 					{ runScrapeCheckRetention },
 					{ runPlanetScaleEventRetention },
+					{ runVcsWebhookDeliveryRetention },
 					{ runSourceMapRetention },
 					{ runStorageMetering },
 				] = yield* Effect.all([
@@ -54,6 +55,9 @@ export const registerCrons = (ports: ApiPortsLayer) =>
 					),
 					Effect.promise(
 						() => import("@maple/backend/services/integrations/planetscale-event-retention"),
+					),
+					Effect.promise(
+						() => import("@maple/backend/services/integrations/vcs/VcsWebhookDedupeService"),
 					),
 					Effect.promise(() => import("@maple/backend/services/sourcemaps/SourceMapService")),
 					Effect.promise(() => import("@maple/backend/services/billing/storage-metering")),
@@ -67,6 +71,7 @@ export const registerCrons = (ports: ApiPortsLayer) =>
 						[
 							runScrapeCheckRetention,
 							runPlanetScaleEventRetention,
+							runVcsWebhookDeliveryRetention,
 							runSourceMapRetention,
 							runStorageMetering,
 						],

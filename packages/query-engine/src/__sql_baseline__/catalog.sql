@@ -8550,6 +8550,18 @@ SELECT
         LIMIT 20
         FORMAT JSON
 
+-- builder:profiles:profileDimensionsQuery:default  [738190af]
+SELECT
+          topKIf(50)(ServiceInstanceId, ServiceInstanceId != '') AS instances,
+          topKIf(50)(ResourceAttributes['k8s.pod.name'], ResourceAttributes['k8s.pod.name'] != '') AS pods,
+          topKIf(50)(SampleAttributes['thread.name'], SampleAttributes['thread.name'] != '') AS threads
+        FROM profiles
+        WHERE profiles.OrgId = 'org_sql_catalog'
+          AND profiles.ServiceName = 'api'
+          AND profiles.Timestamp >= '2026-01-01 10:30:00'
+          AND profiles.Timestamp <= '2026-01-03 14:15:00'
+        FORMAT JSON
+
 -- builder:profiles:profileSampleTypesQuery:default  [6ea80a87]
 SELECT
           profiles.SampleType AS sampleType,
@@ -8584,6 +8596,31 @@ SELECT
           AND profiles.Timestamp <= '2026-01-03 14:15:00'
           AND profiles.SampleType = 'cpu'
           AND profiles.SampleUnit = 'nanoseconds'
+        GROUP BY stackHash
+        ORDER BY value DESC, stackHash ASC
+        LIMIT 2000
+        FORMAT JSON
+
+-- builder:profiles:profileStacksQuery:filtered  [80fce530]
+SELECT
+          toString(profiles.StackHash) AS stackHash,
+          any(Frames) AS frames,
+          any(FrameFiles) AS files,
+          any(FrameLines) AS lines,
+          sum(profiles.Value) AS value,
+          sum(profiles.Samples) AS samples,
+          sum(sum(Value)) OVER () AS totalValue,
+          count() OVER () AS totalStacks
+        FROM profiles
+        WHERE profiles.OrgId = 'org_sql_catalog'
+          AND profiles.ServiceName = 'api'
+          AND profiles.Timestamp >= '2026-01-01 10:30:00'
+          AND profiles.Timestamp <= '2026-01-03 14:15:00'
+          AND profiles.ServiceInstanceId = 'api-1'
+          AND (profiles.ResourceAttributes['k8s.pod.name'] = 'api-7d9f' OR profiles.SampleAttributes['k8s.pod.name'] = 'api-7d9f')
+          AND profiles.SampleType = 'cpu'
+          AND profiles.SampleUnit = 'nanoseconds'
+          AND has(Frames, 'handleRequest')
         GROUP BY stackHash
         ORDER BY value DESC, stackHash ASC
         LIMIT 2000

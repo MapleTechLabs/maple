@@ -74,7 +74,13 @@ import {
 	tracesDurationStatsQuery,
 	tracesFacetsQuery,
 } from "./queries/errors"
-import { errorRateByServiceQuery, logsCountQuery, logsFacetsQuery, logsListQuery } from "./queries/logs"
+import {
+	errorRateByServiceQuery,
+	logsCountQuery,
+	logsFacetsQuery,
+	logsListQuery,
+	type LogsListOpts,
+} from "./queries/logs"
 import { listMetricsQuery, metricsSummaryQuery } from "./queries/metrics"
 import { serviceDependenciesSQL } from "./queries/service-map"
 import {
@@ -372,6 +378,31 @@ export function compilePipeQuery(
 		return value === undefined ? undefined : [value]
 	}
 
+	/** The filters every log pipe takes: one set, so a page and its count read the same rows. */
+	const logFilterOpts = (): Effect.Effect<LogsListOpts, QueryBuilderError> =>
+		Effect.gen(function* () {
+			const minSeverity = yield* minSeverityParam()
+			const attributeFilters = yield* attributeFilterArrayParam("attribute_filters")
+			const resourceAttributeFilters = yield* attributeFilterArrayParam("resource_attribute_filters")
+			return {
+				attributeIndexMode: attributeIndexMode(capabilities, "logs"),
+				bodySearchMode: logBodySearchMode(capabilities),
+				serviceName: str("service"),
+				severity: str("severity"),
+				minSeverity,
+				traceId: str("trace_id"),
+				spanId: str("span_id"),
+				search: str("search"),
+				environments: strList("deployment_env"),
+				matchModes:
+					str("deployment_env_match_mode") === "contains"
+						? { deploymentEnv: "contains" }
+						: undefined,
+				attributeFilters,
+				resourceAttributeFilters,
+			}
+		})
+
 	/** An `equals` attribute filter, present only when its key param is. */
 	const equalsFilter = (keyParam: string, valueParam: string) => {
 		const key = str(keyParam)
@@ -586,28 +617,16 @@ export function compilePipeQuery(
 			() =>
 				({ startTime, endTime }: PipeTimeWindow) =>
 					Effect.gen(function* () {
-						const minSeverity = yield* minSeverityParam()
+						const filters = yield* logFilterOpts()
 						const limit = yield* limitParam(50)
 						const offset = yield* offsetParam(0)
 						return yield* compile(
 							logsListQuery({
-								attributeIndexMode: attributeIndexMode(capabilities, "logs"),
-								bodySearchMode: logBodySearchMode(capabilities),
-								serviceName: str("service"),
-								severity: str("severity"),
-								minSeverity,
-								traceId: str("trace_id"),
-								spanId: str("span_id"),
+								...filters,
 								cursor: str("cursor"),
-								search: str("search"),
 								limit,
 								offset,
 								order: str("order") === "asc" ? "asc" : undefined,
-								environments: strList("deployment_env"),
-								matchModes:
-									str("deployment_env_match_mode") === "contains"
-										? { deploymentEnv: "contains" }
-										: undefined,
 							}),
 							{ orgId, startTime, endTime },
 						)
@@ -618,29 +637,17 @@ export function compilePipeQuery(
 			() =>
 				({ startTime, endTime }: PipeTimeWindow) =>
 					Effect.gen(function* () {
-						const minSeverity = yield* minSeverityParam()
+						const filters = yield* logFilterOpts()
 						const limit = yield* limitParam(5000)
 						const offset = yield* offsetParam(0)
 						return yield* compile(
 							logsListQuery({
+								...filters,
 								projection: "patternSample",
-								attributeIndexMode: attributeIndexMode(capabilities, "logs"),
-								bodySearchMode: logBodySearchMode(capabilities),
-								serviceName: str("service"),
-								severity: str("severity"),
-								minSeverity,
-								traceId: str("trace_id"),
-								spanId: str("span_id"),
 								cursor: str("cursor"),
-								search: str("search"),
 								limit,
 								offset,
 								order: str("order") === "asc" ? "asc" : undefined,
-								environments: strList("deployment_env"),
-								matchModes:
-									str("deployment_env_match_mode") === "contains"
-										? { deploymentEnv: "contains" }
-										: undefined,
 							}),
 							{ orgId, startTime, endTime },
 						)
@@ -650,25 +657,10 @@ export function compilePipeQuery(
 			"logs_count",
 			() =>
 				({ startTime, endTime }: PipeTimeWindow) =>
-					eraseType(
-						compile(
-							logsCountQuery({
-								attributeIndexMode: attributeIndexMode(capabilities, "logs"),
-								bodySearchMode: logBodySearchMode(capabilities),
-								serviceName: str("service"),
-								severity: str("severity"),
-								traceId: str("trace_id"),
-								spanId: str("span_id"),
-								search: str("search"),
-								environments: strList("deployment_env"),
-								matchModes:
-									str("deployment_env_match_mode") === "contains"
-										? { deploymentEnv: "contains" }
-										: undefined,
-							}),
-							{ orgId, startTime, endTime },
-						),
-					),
+					Effect.gen(function* () {
+						const filters = yield* logFilterOpts()
+						return yield* compile(logsCountQuery(filters), { orgId, startTime, endTime })
+					}),
 		),
 		Match.when(
 			"logs_facets",

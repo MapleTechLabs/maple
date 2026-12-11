@@ -1,18 +1,25 @@
 import { HttpRouter, type HttpServerRequest } from "effect/http"
-import { Effect, Result, Schema } from "effect"
+import { Array as Arr, Effect, Result, Schema } from "effect"
+import type { DatabaseError } from "@maple/backend/platform/DatabaseLive"
 import { readBoundedText } from "@maple/backend/http/bounded-body"
 import type { VcsProviderClient } from "@maple/backend/services/integrations/vcs/VcsProviderClient"
 import { VcsProviderRegistry } from "@maple/backend/services/integrations/vcs/VcsProviderRegistry"
 import { VcsSyncQueue } from "@maple/backend/services/integrations/vcs/VcsSyncQueue"
+import { VcsWebhookDedupeService } from "@maple/backend/services/integrations/vcs/VcsWebhookDedupeService"
 import { textResponse } from "./responses"
 
 /**
- * In-memory sentinel: lets the span exit Error while the HTTP layer returns a
- * 500. Failed immediately after the span annotation, then caught outside the
+ * In-memory sentinels: let the span exit Error while the HTTP layer returns a
+ * 5xx. Failed immediately after the span annotation, then caught outside the
  * span (never serialized).
  */
 class EnqueueFailure extends Schema.TaggedError<EnqueueFailure>()(
 	"@maple/api/routes/VcsWebhookEnqueueFailure",
+	{ message: Schema.String },
+) {}
+
+class DedupeUnavailable extends Schema.TaggedError<DedupeUnavailable>()(
+	"@maple/api/routes/VcsWebhookDedupeUnavailable",
 	{ message: Schema.String },
 ) {}
 
@@ -29,6 +36,7 @@ export const VcsWebhookRouter = HttpRouter.use((router) =>
 	Effect.gen(function* () {
 		const registry = yield* VcsProviderRegistry
 		const queue = yield* VcsSyncQueue
+		const dedupe = yield* VcsWebhookDedupeService
 
 		const makeHandler =
 			(provider: VcsProviderClient, route: string) => (req: HttpServerRequest.HttpServerRequest) => {
@@ -66,18 +74,76 @@ export const VcsWebhookRouter = HttpRouter.use((router) =>
 					}
 
 					return yield* provider.webhookToJobs({ headers, rawBody: read.success }).pipe(
-						Effect.flatMap((jobs) =>
-							queue.sendBatch(jobs).pipe(
-								Effect.flatMap(() =>
-									Effect.annotateCurrentSpan({
-										"http.response.status_code": 202,
-										"vcs.webhook.outcome": "handled",
-										"vcs.webhook.jobs_enqueued": jobs.length,
-									}),
-								),
-								Effect.as(textResponse("accepted", 202)),
-							),
-						),
+						Effect.flatMap((jobs) => {
+							if (jobs.length === 0) {
+								return Effect.annotateCurrentSpan({
+									"http.response.status_code": 202,
+									"vcs.webhook.outcome": "handled",
+									"vcs.webhook.jobs_enqueued": 0,
+								}).pipe(Effect.as(textResponse("accepted", 202)))
+							}
+							// Fails closed: with the receipt store down the route answers 503 and enqueues
+							// nothing, so GitHub marks the delivery failed and it can be redelivered later.
+							return dedupe.claim(provider.id, { deliveryId, rawBody: read.success }).pipe(
+								Effect.flatMap((claimed) => {
+									if (claimed._tag === "duplicate") {
+										return Effect.annotateCurrentSpan({
+											"http.response.status_code": 200,
+											"vcs.webhook.outcome": "duplicate",
+											"vcs.webhook.jobs_enqueued": 0,
+										}).pipe(Effect.as(textResponse("duplicate", 200)))
+									}
+									const keyed = Arr.map(jobs, (job) =>
+										job.kind === "audit-event"
+											? { ...job, replayKeys: claimed.keys }
+											: job,
+									)
+									const logClaimError = (message: string) => (error: DatabaseError) =>
+										Effect.logWarning(message).pipe(
+											Effect.annotateLogs({
+												provider: provider.id,
+												error: error.message,
+											}),
+										)
+									return queue.sendBatch(keyed).pipe(
+										// A failed enqueue gives the claim back so the sender's retry goes through.
+										Effect.tapError(() =>
+											dedupe
+												.release(provider.id, claimed.keys)
+												.pipe(
+													Effect.tapError(
+														logClaimError(
+															"[VCS] failed to release webhook claim after enqueue error",
+														),
+													),
+													Effect.ignore,
+												),
+										),
+										// An unconfirmed claim still blocks replays until its lease runs out.
+										Effect.tap(() =>
+											dedupe
+												.confirm(provider.id, claimed.keys)
+												.pipe(
+													Effect.tapError(
+														logClaimError(
+															"[VCS] failed to confirm webhook delivery after enqueue",
+														),
+													),
+													Effect.ignore,
+												),
+										),
+										Effect.flatMap(() =>
+											Effect.annotateCurrentSpan({
+												"http.response.status_code": 202,
+												"vcs.webhook.outcome": "handled",
+												"vcs.webhook.jobs_enqueued": jobs.length,
+											}),
+										),
+										Effect.as(textResponse("accepted", 202)),
+									)
+								}),
+							)
+						}),
 						Effect.catchTags({
 							"@maple/http/errors/VcsWebhookSignatureError": (error) =>
 								Effect.annotateCurrentSpan({
@@ -93,6 +159,22 @@ export const VcsWebhookRouter = HttpRouter.use((router) =>
 									"vcs.webhook.outcome": "rejected",
 									"vcs.webhook.reason": "parse_rejected",
 								}).pipe(Effect.as(textResponse(error.message, 400))),
+							"@maple/backend/lib/DatabaseError": (error) =>
+								Effect.annotateCurrentSpan({
+									"http.response.status_code": 503,
+									"error.type": error._tag,
+									"vcs.webhook.outcome": "failed",
+									"vcs.webhook.reason": "dedupe_unavailable",
+								}).pipe(
+									Effect.flatMap(() =>
+										Effect.logError("[VCS] webhook dedupe persistence failed").pipe(
+											Effect.annotateLogs({ error: error.message }),
+										),
+									),
+									Effect.flatMap(() =>
+										Effect.fail(new DedupeUnavailable({ message: error.message })),
+									),
+								),
 							// Annotate + fail so the span exits Error; caught below for the 500 body.
 							"@maple/http/errors/VcsQueueError": (error) =>
 								Effect.annotateCurrentSpan({
@@ -122,10 +204,13 @@ export const VcsWebhookRouter = HttpRouter.use((router) =>
 					Effect.withSpan("VcsWebhook.receive", {
 						attributes: { "vcs.provider": provider.id },
 					}),
-					// Catch OUTSIDE the span so the span exits Error but HTTP gets a 500.
-					Effect.catchTag("@maple/api/routes/VcsWebhookEnqueueFailure", () =>
-						Effect.succeed(textResponse("enqueue failed", 500)),
-					),
+					// Catch OUTSIDE the span so the span exits Error but HTTP gets a 5xx.
+					Effect.catchTags({
+						"@maple/api/routes/VcsWebhookEnqueueFailure": () =>
+							Effect.succeed(textResponse("enqueue failed", 500)),
+						"@maple/api/routes/VcsWebhookDedupeUnavailable": () =>
+							Effect.succeed(textResponse("Webhook service unavailable", 503)),
+					}),
 				)
 			}
 
