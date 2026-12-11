@@ -45,12 +45,6 @@ impl SourceSignal {
         }
     }
 
-    /// Whether an org's default public ingest key (`maple_pk_`) may send this signal.
-    /// Profiles are strictly server-side; browser and mobile SDKs never emit them.
-    pub(crate) fn allows_public_key(self) -> bool {
-        !matches!(self, Self::Profiles)
-    }
-
     fn parse(raw: &str) -> Option<Self> {
         match raw {
             "traces" => Some(Self::Traces),

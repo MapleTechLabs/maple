@@ -788,7 +788,7 @@ pub(crate) async fn authorize_source(
         if matches!(resolved_key.key_type, IngestKeyType::Public)
             && resolved_key.org_id != SENTINEL_ORG_ID
         {
-            authorize_public_key(state, resolved_key, signals).await?;
+            authorize_public_key(state, resolved_key).await?;
         }
         return Ok(KeyAdmission::Ingest);
     };
@@ -854,33 +854,12 @@ pub(crate) async fn authorize_source(
     Ok(KeyAdmission::Ingest)
 }
 
-/// Signal allow-list and per-key RPS guard for an org's default public ingest key (`maple_pk_`).
-/// Signal checks run before the token bucket so refused server-only requests never spend quota.
+/// Per-key RPS guard for an org's default public ingest key (`maple_pk_`). Every signal stays
+/// allowed: setup snippets hand `maple_pk_` to servers when the viewer cannot read `maple_sk_`.
 async fn authorize_public_key(
     state: &AppState,
     resolved_key: &ResolvedIngestKey,
-    signals: &[SourceSignal],
 ) -> Result<(), ApiError> {
-    if !signals.iter().any(|signal| signal.allows_public_key()) {
-        let names = signals
-            .iter()
-            .map(|signal| signal.as_str())
-            .collect::<Vec<_>>()
-            .join(" or ");
-        warn!(
-            org_id = %resolved_key.org_id,
-            key_id = %resolved_key.key_id,
-            signal = names.as_str(),
-            "Public ingest key denied for signal"
-        );
-        return Err(ApiError::tagged(
-            StatusCode::FORBIDDEN,
-            &INGEST_SIGNAL_NOT_ALLOWED,
-            format!(
-                "Public ingest keys are not allowed to send {names}; use a private ingest key or source token"
-            ),
-        ));
-    }
     let Some(rps) = state.config.public_key_rate_limit_rps else {
         return Ok(());
     };

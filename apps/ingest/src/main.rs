@@ -21658,11 +21658,12 @@ mod tests {
         }
 
         #[tokio::test]
-        async fn public_key_is_refused_on_profiles_without_burning_quota() {
+        async fn public_key_is_admitted_on_profiles() {
+            // Server setup snippets carry `maple_pk_` when the viewer cannot read the private key.
             let (forward_url, _forward_rx) = spawn_forward_collector().await;
             let queue_dir = unique_main_test_dir("pk-profiles");
             let store = Arc::new(FakeKeyStore::default());
-            let pk = "maple_pk_test_profiles_denied";
+            let pk = "maple_pk_test_profiles_admitted";
             store.insert_public(
                 pk,
                 KeyRow {
@@ -21671,31 +21672,20 @@ mod tests {
                     clickhouse_ready: false,
                 },
             );
-            let mut state = test_app_state(
+            let state = test_app_state(
                 store,
                 queue_dir.clone(),
                 forward_url,
                 Duration::from_secs(30),
             )
             .await;
-            state.config.public_key_rate_limit_rps = Some(1);
 
-            let error = handle_profiles_inner(&state, &bearer_headers(pk), Bytes::from_static(b"{}"))
-                .await
-                .expect_err("public key must be refused on profiles");
-            assert_eq!(error.status, StatusCode::FORBIDDEN);
-            assert_eq!(error.kind.code, INGEST_SIGNAL_NOT_ALLOWED.code);
-
-            // Public key's rate-limit bucket is untouched by the 403 refusal.
-            let (response, ..) = handle_signal_inner(
-                &state,
-                &test_headers(pk),
-                Bytes::from(test_log_request("after refused profiles").encode_to_vec()),
-                Ingress::Otlp(Signal::Logs),
-            )
-            .await
-            .expect("rejected profiles request must not consume public key rate limit");
-            assert_eq!(response.status(), StatusCode::OK);
+            let result =
+                handle_profiles_inner(&state, &bearer_headers(pk), Bytes::from_static(b"{}")).await;
+            if let Err(error) = &result {
+                assert_ne!(error.status, StatusCode::FORBIDDEN, "{}", error.message);
+                assert_ne!(error.kind.code, INGEST_SIGNAL_NOT_ALLOWED.code);
+            }
 
             drop(std::fs::remove_dir_all(&queue_dir));
         }
