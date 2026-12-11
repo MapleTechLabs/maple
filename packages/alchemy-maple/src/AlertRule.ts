@@ -67,31 +67,20 @@ type Comparison =
  * Which services a signal other than `builder_query` and `raw_query` reads:
  * the named ones; all of them, grouped (each group its own incident); all of
  * them grouped by `service.name` minus some; or all of them, ungrouped
- * (`group_by` `[]` and `["none"]` group nothing). A grouped rule cannot alert
- * on no data. Leaving a field out clears it, as
- * `null` and `[]` do.
+ * (`group_by` `[]` and `["none"]` group nothing). A grouped rule that alerts
+ * on no data fires for a group that stops reporting. Leaving a field out clears
+ * it, as `null` and `[]` do.
  */
 type Scope =
 	| { service_names: string[]; group_by?: null; exclude_service_names?: [] }
 	| { group_by: [] | ["none"]; service_names?: []; exclude_service_names?: [] }
-	| {
-			group_by: string[]
-			service_names?: []
-			exclude_service_names?: []
-			alert_on_no_data?: false
-	  }
-	| {
-			group_by: ["service.name"]
-			exclude_service_names: string[]
-			service_names?: []
-			alert_on_no_data?: false
-	  }
+	| { group_by: string[]; service_names?: []; exclude_service_names?: [] }
+	| { group_by: ["service.name"]; exclude_service_names: string[]; service_names?: [] }
 	| { service_names?: []; group_by?: null; exclude_service_names?: [] }
 
 /**
  * What the rule measures. `builder_query` takes its draft, which carries its
- * own scope, so the API drops `service_names` and `exclude_service_names`;
- * grouped, it cannot alert on no data either.
+ * own scope, so the API drops `service_names` and `exclude_service_names`.
  * `raw_query` takes its SQL, which returns its own groups, so it reads no
  * services and groups by none. Every other signal takes neither.
  */
@@ -102,13 +91,14 @@ type Measure =
 			raw_query_sql?: null
 			raw_query_reducer?: null
 	  } & Scope)
-	| ({
+	| {
 			signal_type: "builder_query"
 			/** Opaque query-builder draft (verbatim passthrough). */
 			query_builder_draft: Record<string, unknown>
 			raw_query_sql?: null
 			raw_query_reducer?: null
-	  } & ({ group_by: string[]; alert_on_no_data?: false } | { group_by?: null }))
+			group_by?: string[] | null
+	  }
 	| {
 			signal_type: "raw_query"
 			raw_query_sql: string

@@ -74,8 +74,7 @@ export const NoiseSection = (h: H, v: EditorView, form: RuleForm) => {
 						...SwitchControl(h, {
 							id: "rule-no-data",
 							inputId: NO_DATA_IDS.control,
-							isChecked: form.alertOnNoData && !isGrouped,
-							isDisabled: isGrouped,
+							isChecked: form.alertOnNoData,
 							labelledBy: NO_DATA_IDS.label,
 							describedBy: NO_DATA_IDS.description,
 							onToggle: Msg.ToggledAlertOnNoData(),
@@ -88,7 +87,7 @@ export const NoiseSection = (h: H, v: EditorView, form: RuleForm) => {
 					.attr("id", NO_DATA_IDS.description)
 					.children(
 						isGrouped
-							? "Not available on split rules: a quiet group keeps its incident open until data returns."
+							? "Count a group that stops reporting as a breach, once the rule has seen it. Resolve its incident to stop expecting it, unless an alert flow handles this rule."
 							: "Count an empty window as a breach. Off, those windows are skipped.",
 					),
 			],

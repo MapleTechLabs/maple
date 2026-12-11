@@ -57,6 +57,7 @@ import {
 	SLOWDOWN_AFTER_LIMIT_FAILURES,
 } from "./alert-evaluation-errors"
 import { closeSignalEpisode } from "./alert-flow-routing"
+import { planAbsentGroups, type AbsentGroupPlan } from "./absent-groups"
 import { makePersistenceError } from "./alert-persistence"
 import { makeIncidentPushBudget } from "./alert-push-budget"
 import {
@@ -64,6 +65,7 @@ import {
 	isGroupedPlan,
 	perServiceRules,
 	selectStoredAlertRules,
+	tracksAbsentGroups,
 	type AlertSchedulerLane,
 	type NormalizedRule,
 	type StoredAlertRuleRow,
@@ -76,6 +78,7 @@ import type { AlertRuleEvaluator } from "./alert-rule-evaluator"
 import type { AlertSchedulerPrefetch } from "./alert-scheduler-prefetch"
 import {
 	applyEvaluationLogic,
+	EMPTY_OBSERVATION,
 	emptyRuleStateBuffer,
 	interleaveAlertRulesByOrg,
 	isolate,
@@ -84,6 +87,8 @@ import {
 	type EvaluatedRule,
 	type RuleStateWrites,
 } from "./alert-service-shared"
+
+const NO_ABSENT_GROUPS: AbsentGroupPlan = { check: [], forget: [], deferred: [] }
 
 // Storm fuse: cap issue-hub upserts per scheduler tick so a pathological
 // group-by rule opening hundreds of incidents can't stall the per-minute tick.
@@ -694,9 +699,64 @@ export const makeAlertScheduler = (options: {
 								)
 							: isGroupedPlan(normalized.compiledPlan)
 				const excludeSet = HashSet.fromIterable(normalized.excludeServiceNames)
-				const eligible = grouped
+				const included = grouped
 					? Arr.filter(results, (r) => !HashSet.has(excludeSet, r.groupKey))
 					: results
+				// A rule that expects its groups to keep reporting checks the remembered ones
+				// missing here as an empty window. An empty result names no group, so its
+				// no-data row is dropped unless that key is one the rule has seen.
+				const tracked = tracksAbsentGroups(normalized.compiledPlan)
+				const reported = tracked
+					? Arr.filter(
+							included,
+							(r) =>
+								!r.evaluation.derivedFromNoData ||
+								prefetch.stateFor(row.orgId, row.id, r.groupKey) !== null,
+						)
+					: included
+				const reportedGroups = HashSet.fromIterable(Arr.map(reported, (r) => r.groupKey))
+				const quietGroups = prefetch.quietGroupsForRule(row.orgId, row.id)
+				// Resolving an absence incident by hand retires its group. A threshold incident
+				// resolved by hand does not: its group going silent afterwards is news.
+				const retiredGroups = HashSet.fromIterable(
+					Arr.map(
+						Arr.filter(quietGroups, (quiet) => quiet.readNoData),
+						(quiet) => quiet.groupKey,
+					),
+				)
+				const absent = tracked
+					? planAbsentGroups({
+							remembered: Arr.map(prefetch.stateKeysForRule(row.orgId, row.id), (groupKey) => {
+								const known = prefetch.stateFor(row.orgId, row.id, groupKey)
+								const open = prefetch.openIncidentFor(row.orgId, row.id, groupKey) !== null
+								return {
+									groupKey,
+									lastEvaluatedAt: known === null ? null : known.lastEvaluatedAt,
+									firing: open || (known !== null && known.signalSince !== null),
+									retired: !open && HashSet.has(retiredGroups, groupKey),
+								}
+							}),
+							reported: reportedGroups,
+							excluded: excludeSet,
+							nowMs: timestamp,
+						})
+					: NO_ABSENT_GROUPS
+				if (Arr.isReadonlyArrayNonEmpty(absent.deferred)) {
+					yield* Effect.logWarning("Absent groups over the per-check cap were not checked").pipe(
+						Effect.annotateLogs({
+							ruleId: row.id,
+							checked: absent.check.length,
+							overCap: absent.deferred.length,
+						}),
+					)
+				}
+				const eligible = Arr.appendAll(
+					reported,
+					Arr.map(absent.check, (groupKey) => ({
+						groupKey,
+						evaluation: applyEvaluationLogic(normalized, EMPTY_OBSERVATION),
+					})),
+				)
 
 				yield* Effect.forEach(eligible, ({ evaluation: observed, groupKey }) =>
 					Effect.gen(function* () {
@@ -729,15 +789,43 @@ export const makeAlertScheduler = (options: {
 					}),
 				).pipe(flushingStates)
 
-				const evaluatedGroups = HashSet.fromIterable(Arr.map(eligible, (r) => r.groupKey))
+				if (Arr.isReadonlyArrayNonEmpty(absent.forget)) {
+					yield* writeUnderClaim(
+						{ ruleId: row.id, claimedAt: timestamp, ruleUpdatedAt: row.updatedAt },
+						(db) =>
+							db.run(
+								PG.deleteFrom(AlertRuleStates).where(($) => [
+									$.orgId.eq(row.orgId),
+									$.ruleId.eq(row.id),
+									$.groupKey.in_(...absent.forget),
+								]),
+							),
+					)
+				}
+
+				// A group past the cap was not checked, but it has not left either: counted here so
+				// the passes below neither resolve its incident nor end its flow episode.
+				const evaluatedGroups = HashSet.fromIterable(
+					Arr.appendAll(
+						Arr.map(eligible, (r) => r.groupKey),
+						absent.deferred,
+					),
+				)
 				// A group resolved by hand that left the results has nothing left to measure,
 				// which ends its quiet as a check that read no data does. Back, it opens again.
-				const departedQuietIds = Arr.filterMap(
-					prefetch.quietGroupsForRule(row.orgId, row.id),
-					(quiet) =>
-						HashSet.has(evaluatedGroups, quiet.groupKey)
-							? Result.failVoid
-							: Result.succeed(quiet.id),
+				// Judged on what the query reported: a group checked as absent has left too.
+				// A retired group still remembered (its flow episode runs) keeps its quiet, or
+				// the next tick would expect it again.
+				const forgotten = HashSet.fromIterable(absent.forget)
+				const staysRetired = (groupKey: string) =>
+					tracked &&
+					HashSet.has(retiredGroups, groupKey) &&
+					!HashSet.has(forgotten, groupKey) &&
+					prefetch.stateFor(row.orgId, row.id, groupKey) !== null
+				const departedQuietIds = Arr.filterMap(quietGroups, (quiet) =>
+					HashSet.has(reportedGroups, quiet.groupKey) || staysRetired(quiet.groupKey)
+						? Result.failVoid
+						: Result.succeed(quiet.id),
 				)
 				if (Arr.isReadonlyArrayNonEmpty(departedQuietIds)) {
 					yield* writeUnderClaim(

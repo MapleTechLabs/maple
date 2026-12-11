@@ -353,6 +353,14 @@ export const isGroupedPlan = (plan: CompiledAlertQueryPlan): boolean =>
 	plan.kind === "raw_sql" || planGroupingTokens(plan) != null
 
 /**
+ * A rule with a group-by that alerts on no data expects each group it has seen to keep
+ * reporting. Raw SQL is not one: its rows are whatever the query returns, so it alerts
+ * only when the whole result is empty.
+ */
+export const tracksAbsentGroups = (plan: CompiledAlertQueryPlan): boolean =>
+	plan.noDataBehavior === "alert" && planGroupingTokens(plan) != null
+
+/**
  * Translate a group key from the query engine's vocabulary into storage's.
  *
  * The engine emits a generic `"all"` for an ungrouped result; storage, the wire
@@ -1147,13 +1155,6 @@ export const makeAlertRuleNormalizer = (runtime: AlertRuntimeApi) => {
 			updatedAt: nowMs,
 		}
 		const compiledPlan = yield* compileRulePlan(normalizedBase)
-		// A grouped rule's missing group is already held open by its incident's
-		// liveness check; an empty result would breach under no real group.
-		if (normalizedBase.alertOnNoData && planGroupingTokens(compiledPlan) != null) {
-			return yield* invalidRuleError([
-				"alertOnNoData is not supported on grouped rules: a group that stops reporting is already held open by its incident's telemetry check",
-			])
-		}
 		return { ...normalizedBase, compiledPlan }
 	})
 
