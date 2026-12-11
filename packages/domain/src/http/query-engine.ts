@@ -2322,6 +2322,8 @@ export class ListMetricsRequest extends Schema.Class<ListMetricsRequest>("ListMe
 	service: Schema.optional(ServiceName),
 	metricType: Schema.optional(Schema.String),
 	search: Schema.optional(Schema.String),
+	/** One metric by its exact name; `search` matches any name that contains it. */
+	exactName: Schema.optional(Schema.String),
 	limit: Schema.optional(RowLimit),
 	offset: Schema.optional(RowOffset),
 }) {}

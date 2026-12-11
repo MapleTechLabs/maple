@@ -27,10 +27,12 @@ const boardOn = (metricName: string, display: Readonly<Record<string, unknown>>)
 	)
 
 const DURATION = "http.server.request.duration"
+// Reports no unit; its name guesses milliseconds.
+const WAIT = "queue.wait.duration"
 const OPTIONS = [
 	{ value: `${DURATION}::histogram`, label: `${DURATION} (histogram)`, isMonotonic: false, unit: "s" },
 	{ value: "jvm.gc.pause::histogram", label: "jvm.gc.pause (histogram)", isMonotonic: false, unit: "ms" },
-	{ value: "queue.items::gauge", label: "queue.items (gauge)", isMonotonic: false, unit: "" },
+	{ value: `${WAIT}::histogram`, label: `${WAIT} (histogram)`, isMonotonic: false, unit: "" },
 ]
 
 /** The editor on the board's widget; the picker and the keys stay unanswered unless a test answers them. */
@@ -108,9 +110,58 @@ describe("widget editor's unit", () => {
 			Effect.gen(function* () {
 				const s = yield* opened(boardOn(DURATION, { unit: "duration_s" }), "answered")
 				s.keepPending("metricUnits")
-				s.send(Msg.PickedMetric({ queryId: "q-a", value: "queue.items::gauge" }))
+				s.send(Msg.PickedMetric({ queryId: "q-a", value: `${WAIT}::histogram` }))
 				s.keepPending("metricKeys").keepPending("metricUnits")
-				expect(s.model.state?.unit).toBe("number")
+				expect(s.model.state?.unit).toBe("duration_ms")
+			}),
+		))
+
+	it("the picker's page names the unit when the metric's own read found none", () =>
+		run(
+			Effect.gen(function* () {
+				const s = yield* opened(boardOn(DURATION, {}))
+				s.loaded("metricUnits", {})
+				expect(s.model.state?.unit).toBe("duration_ms")
+				s.loaded("metricOptions", { options: OPTIONS, services: [] })
+				expect(s.model.metricUnits).toEqual({
+					[`${DURATION}::histogram`]: "s",
+					"jvm.gc.pause::histogram": "ms",
+				})
+				expect(s.model.state?.unit).toBe("duration_s")
+				assert.isFalse(isDirty(s.model))
+			}),
+		))
+
+	it("a metric picked before its unit is known takes the unit when its read answers", () =>
+		run(
+			Effect.gen(function* () {
+				const s = yield* opened(boardOn(DURATION, { unit: "duration_s" }), "answered")
+				s.keepPending("metricUnits")
+				s.send(Msg.PickedMetric({ queryId: "q-a", value: `${WAIT}::histogram` }))
+				s.keepPending("metricKeys")
+				expect(s.model.state?.unit).toBe("duration_ms")
+				// Another service of the metric declares seconds: the page's rows did not hold it.
+				s.loaded("metricUnits", { [`${WAIT}::histogram`]: "s" })
+				expect(s.model.state?.unit).toBe("duration_s")
+				assert.isTrue(isDirty(s.model))
+			}),
+		))
+
+	it("the default metric brings its unit, unless the widget was saved with one", () =>
+		run(
+			Effect.gen(function* () {
+				const filled = (display: Readonly<Record<string, unknown>>) =>
+					Effect.map(openedStory({ board: boardOn("", display), widgetId: "w" }), (s) => {
+						s.loaded("metricOptions", { options: OPTIONS, services: [] })
+						s.keepPending("metricKeys").keepPending("metricUnits")
+						return s.model.state
+					})
+				const fresh = yield* filled({})
+				expect(fresh?.queries[0]).toMatchObject({ metricName: DURATION })
+				expect(fresh?.unit).toBe("duration_s")
+				const saved = yield* filled({ unit: "bytes" })
+				expect(saved?.queries[0]).toMatchObject({ metricName: DURATION })
+				expect(saved?.unit).toBe("bytes")
 			}),
 		))
 })

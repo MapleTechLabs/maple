@@ -114,24 +114,30 @@ export const shellUpdate = {
 		}).run(LeavePage.make({ url: $.model.pendingLeaveUrl ?? backHref($.props), isReplace: false })),
 }
 
+const unitsAfter = ($: $, units: Readonly<Record<string, string>>) => ({
+	before: $.model.metricUnits,
+	after: { ...$.model.metricUnits, ...units },
+})
+
+/** The unit the stored widget names; a widget that has not arrived is treated as naming none yet. */
+const storedUnitOf = ($: $): string | undefined => widgetOf($.props, $.queries)?.display.unit
+
 export const update: Impl["update"] = {
 	...shellUpdate,
 	...editUpdate,
 	...sourceUpdate,
+	// The picker's page can name a picked metric's unit before or after the metric's own read does.
 	ReceivedMetricOptions: ($, { options }) => {
-		const metricUnits = { ...$.model.metricUnits, ...metricUnitsOf(options) }
-		return $.evolve({
-			metricUnits,
-			state: $.model.state === null ? null : withDefaultMetric($.model.state, options, metricUnits),
+		const known = unitsAfter($, metricUnitsOf(options))
+		const stored = storedUnitOf($)
+		const model = withDeclaredUnits({ ...$.model, metricUnits: known.after }, stored, known)
+		return $.set({
+			...model,
+			state: model.state === null ? null : withDefaultMetric(model.state, options, known.after, stored),
 		})
 	},
 	ReceivedMetricUnits: ($, { units }) => {
-		const metricUnits = { ...$.model.metricUnits, ...units }
-		const widget = widgetOf($.props, $.queries)
-		return $.set(
-			widget === null
-				? { ...$.model, metricUnits }
-				: withDeclaredUnits({ ...$.model, metricUnits }, widget.display.unit, metricUnits),
-		)
+		const known = unitsAfter($, units)
+		return $.set(withDeclaredUnits({ ...$.model, metricUnits: known.after }, storedUnitOf($), known))
 	},
 }
