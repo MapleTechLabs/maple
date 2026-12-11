@@ -14,6 +14,7 @@ import {
 } from "@maple/domain/tinybird/product-event-attributes"
 import { CHNumber } from "../schema"
 import { orgIdParam } from "../tables"
+import { jsonArrayElements } from "../../traces-shared"
 
 /** `user` reads a user id's properties, `group` a group (account) id's. */
 export type PersonPropertyKind = "user" | "group"
@@ -96,6 +97,8 @@ function valueCondition(value: CH.Expr<string>, filter: AttributeFilterLeaf): CH
 			return value.neq("")
 		case "contains":
 			return CH.positionCaseInsensitive(value, CH.lit(target)).gt(0)
+		case "has":
+			return CH.has(jsonArrayElements(value), CH.lit(target))
 		case "in":
 			return filter.values === undefined || filter.values.length === 0
 				? CH.rawCond("0")

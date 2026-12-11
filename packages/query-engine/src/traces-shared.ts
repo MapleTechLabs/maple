@@ -1,6 +1,7 @@
 // Shared constants and helpers used by the CH DSL queries.
 
 import type { AttributeFilter } from "@maple/domain/query-engine"
+import { type SpanField, spanFieldOf, storedSpanFieldValue } from "@maple/domain/where-clause"
 import type { AttributeIndexMode } from "./capabilities"
 
 export {
@@ -12,50 +13,76 @@ export {
 
 import * as CH from "@maple-dev/effect-orm/expr"
 import { normalizedSpanNameExpr } from "@maple/domain/tinybird/span-display-name"
+import { currentThenDeprecated, deprecatedThenCurrent, semconvSpellings } from "@maple/domain/semconv"
 import * as T from "@maple-dev/effect-orm/clickhouse"
-import { Array as Arr, Record as Rec } from "effect"
+import { sql } from "@maple-dev/effect-orm/clickhouse"
+import { Array as Arr, Option, Record as Rec } from "effect"
 
-// OpenTelemetry renamed several span attributes:
-//   http.method           → http.request.method
-//   http.status_code      → http.response.status_code
-//   db.system             → db.system.name
-//   messaging.destination → messaging.destination.name
-//   rpc.system            → rpc.system.name
-//   http.host             → server.address (and url.authority, the service map's last fallback)
-// A filter on either spelling matches spans that carry either key. The key the
-// user typed is read first, so a saved filter on a legacy key keeps matching a
-// span that dual-emits a different value under the new key (`db.system=mssql`
-// next to `db.system.name=microsoft.sql_server`). HTTP method and status are
-// legacy-first under both spellings because that is how `trace_list_mv`
-// pre-extracts them, and the facet counts must agree with the filter.
+type AttributeMapName = "SpanAttributes" | "LogAttributes" | "ResourceAttributes" | "Attributes"
+type Spellings = Readonly<Record<string, Arr.NonEmptyReadonlyArray<string>>>
 
-const SPAN_SEMCONV_ALIASES: Record<string, Arr.NonEmptyReadonlyArray<string>> = {
-	"http.method": ["http.method", "http.request.method"],
-	"http.request.method": ["http.method", "http.request.method"],
-	"http.status_code": ["http.status_code", "http.response.status_code"],
-	"http.response.status_code": ["http.status_code", "http.response.status_code"],
-	"db.system": ["db.system", "db.system.name"],
-	"db.system.name": ["db.system.name", "db.system"],
-	"messaging.destination": ["messaging.destination", "messaging.destination.name"],
-	"messaging.destination.name": ["messaging.destination.name", "messaging.destination"],
+const SPAN_SPELLINGS = semconvSpellings("span")
+const HTTP_METHOD_KEYS = deprecatedThenCurrent("http.method")
+const HTTP_STATUS_KEYS = deprecatedThenCurrent("http.status_code")
+const withUrlAuthority = (key: string): Arr.NonEmptyReadonlyArray<string> =>
+	Arr.append(
+		Option.getOrElse(Rec.get(SPAN_SPELLINGS, key), () => Arr.of(key)),
+		"url.authority",
+	)
+
+// Keys renamed across semconv versions, from `SEMCONV_RENAMES`: a filter on either spelling matches
+// rows that carry either key. The typed spelling is read first, so a saved filter keeps its meaning
+// on a row that dual-emits another value (`db.system=mssql`, `db.system.name=microsoft.sql_server`).
+const SPAN_SEMCONV_ALIASES = {
+	...SPAN_SPELLINGS,
+	// Legacy first under both spellings, as `trace_list_mv` extracts them: facet counts must agree.
+	"http.method": HTTP_METHOD_KEYS,
+	"http.request.method": HTTP_METHOD_KEYS,
+	"http.status_code": HTTP_STATUS_KEYS,
+	"http.response.status_code": HTTP_STATUS_KEYS,
+	// `url.authority` is the service map's last fallback for an HTTP target.
+	"server.address": withUrlAuthority("server.address"),
+	"http.host": withUrlAuthority("http.host"),
+	// Kept here, not in the rename table: a row there is also proposed to users as an ingest rename.
 	"rpc.system": ["rpc.system", "rpc.system.name"],
 	"rpc.system.name": ["rpc.system.name", "rpc.system"],
-	"server.address": ["server.address", "http.host", "url.authority"],
-	"http.host": ["http.host", "server.address", "url.authority"],
-} satisfies Record<string, Arr.NonEmptyReadonlyArray<string>>
+} satisfies Spellings
 
-/**
- * The same treatment for the one renamed *resource* attribute: the registry
- * marks `deployment.environment` deprecated, "Replaced by
- * `deployment.environment.name`". Both spellings are in the wild — our own SDKs
- * dual-emit, a current OTel SDK sends only `.name`, an older one only the legacy
- * key — so either filter spelling has to match either stored key. Canonical
- * first, matching `DEPLOYMENT_ENV_SQL`'s coalesce order.
- */
-const RESOURCE_SEMCONV_ALIASES: Record<string, Arr.NonEmptyReadonlyArray<string>> = {
-	"deployment.environment": ["deployment.environment.name", "deployment.environment"],
-	"deployment.environment.name": ["deployment.environment.name", "deployment.environment"],
-} satisfies Record<string, Arr.NonEmptyReadonlyArray<string>>
+const DEPLOYMENT_ENV_KEYS = currentThenDeprecated("deployment.environment")
+
+// Resource renames. The environment is canonical first, matching `DEPLOYMENT_ENV_SQL`'s coalesce order.
+const RESOURCE_SEMCONV_ALIASES = {
+	...semconvSpellings("resource"),
+	"deployment.environment": DEPLOYMENT_ENV_KEYS,
+	"deployment.environment.name": DEPLOYMENT_ENV_KEYS,
+} satisfies Spellings
+
+// Log attributes carry the span keys (`http.*`, `db.*`, `url.*`); datapoint labels and event props do not.
+const SEMCONV_ALIASES_BY_MAP = {
+	SpanAttributes: SPAN_SEMCONV_ALIASES,
+	LogAttributes: SPAN_SEMCONV_ALIASES,
+	ResourceAttributes: RESOURCE_SEMCONV_ALIASES,
+	Attributes: {},
+} satisfies Record<AttributeMapName, Spellings>
+
+/** A span field filter with its values in the stored spelling. Substring matches keep the text as typed. */
+const storedSpanFieldFilter = (field: SpanField, af: AttributeFilter): AttributeFilter =>
+	af.mode === "equals" || af.mode === "in"
+		? {
+				...af,
+				...(af.value === undefined ? undefined : { value: storedSpanFieldValue(field, af.value) }),
+				...(af.values === undefined
+					? undefined
+					: { values: Arr.map(af.values, (value) => storedSpanFieldValue(field, value)) }),
+			}
+		: af
+
+/** A span attribute filter as a column compare reads it: kind and status in their stored spelling. */
+export const storedSpanFilter = (af: AttributeFilter): AttributeFilter =>
+	Option.match(spanFieldOf(af.key), {
+		onNone: () => af,
+		onSome: (field) => storedSpanFieldFilter(field, af),
+	})
 
 /** `if(map[k0] != '', map[k0], if(map[k1] != '', …))` — first non-empty alias. */
 function coalescedMapGet(
@@ -96,9 +123,50 @@ export function httpDisplaySpanName(
 	return normalizedSpanNameExpr(spanName, route, urlPath)
 }
 
+// Attribute arrays are stored as JSON text. Each element is read back as its value (a string
+// unquoted, a number or boolean as written), so the match does not depend on how the writer
+// escaped it. Text that is not a JSON array yields no elements.
+export const jsonArrayElements = (value: CH.Expr<string>): CH.Expr<ReadonlyArray<string>> =>
+	sql(
+		T.array(T.string),
+	)`arrayMap(x -> if(startsWith(x, '"'), JSONExtractString(x), x), JSONExtractArrayRaw(${value}))`
+
+/** The predicate a filter puts on one string value. `exists` depends on where the value lives. */
+function valueCondition(colExpr: CH.Expr<string>, af: AttributeFilter): CH.Condition {
+	const value = af.value ?? ""
+	if (af.mode === "contains") return CH.positionCaseInsensitive(colExpr, CH.lit(value)).gt(0)
+	if (af.mode === "has") return CH.has(jsonArrayElements(colExpr), CH.lit(value))
+	if (af.mode === "in") {
+		// No index prefilter: bloom/text candidates are per-value, so an OR of N
+		// of them plus the exact IN reads more granules than the IN alone once N
+		// grows. The IN over the coalesced alias expression is already exact.
+		const values = af.values ?? []
+		// `x IN ()` is a ClickHouse syntax error, and an empty candidate set
+		// matches nothing by definition: emit a constant-false predicate so a
+		// `negated` empty filter still correctly excludes nothing.
+		return values.length === 0 ? CH.rawCond("0") : CH.inList(colExpr, values)
+	}
+	// A missing key reads as "" and would coerce to 0, so `attr.x < 5` must not
+	// match rows that lack `x`.
+	const numeric = CH.toFloat64OrZero(colExpr)
+	const present = colExpr.neq("")
+	if (af.mode === "gt") return present.and(numeric.gt(Number(value)))
+	if (af.mode === "gte") return present.and(numeric.gte(Number(value)))
+	if (af.mode === "lt") return present.and(numeric.lt(Number(value)))
+	if (af.mode === "lte") return present.and(numeric.lte(Number(value)))
+	return colExpr.eq(value)
+}
+
+function spanFieldCondition(field: SpanField, af: AttributeFilter): CH.Condition {
+	const column = CH.dynamicColumn(field.column)
+	const positive =
+		af.mode === "exists" ? column.neq("") : valueCondition(column, storedSpanFieldFilter(field, af))
+	return af.negated ? CH.not(positive) : positive
+}
+
 export function buildAttrFilterCondition(
 	af: AttributeFilter,
-	mapName: "SpanAttributes" | "LogAttributes" | "ResourceAttributes" | "Attributes",
+	mapName: AttributeMapName,
 	requestedIndexMode: AttributeIndexMode = "none",
 ): CH.Condition {
 	// An `(a OR b)` group. Each member keeps its own exact predicate; the index
@@ -111,20 +179,19 @@ export function buildAttrFilterCondition(
 			...Arr.map([first, ...or], (member) => buildAttrFilterCondition(member, mapName, "none")),
 		)
 	}
+	const spanField = mapName === "SpanAttributes" ? spanFieldOf(af.key) : Option.none()
+	if (Option.isSome(spanField)) return spanFieldCondition(spanField.value, af)
+
 	// `Attributes` (product events, metric datapoints) carries no skip index, so the exact predicate stands alone.
 	const indexMode: AttributeIndexMode = mapName === "Attributes" ? "none" : requestedIndexMode
 	const mapExpr = CH.dynamicColumn<Record<string, string>>(mapName)
 	// Attributes renamed across OTel semconv versions match either spelling,
 	// mirroring trace_list_mv (span attributes) and the MVs' pre-extracted
 	// `DeploymentEnv` (resource attributes).
-	const aliasTable =
-		mapName === "SpanAttributes"
-			? SPAN_SEMCONV_ALIASES
-			: mapName === "ResourceAttributes"
-				? RESOURCE_SEMCONV_ALIASES
-				: undefined
-	const aliased = aliasTable !== undefined && Rec.has(aliasTable, af.key) ? aliasTable[af.key] : undefined
-	const keys: Arr.NonEmptyReadonlyArray<string> = aliased ?? [af.key]
+	const keys: Arr.NonEmptyReadonlyArray<string> = Option.getOrElse(
+		Rec.get<string, Arr.NonEmptyReadonlyArray<string>>(SEMCONV_ALIASES_BY_MAP[mapName], af.key),
+		() => Arr.of(af.key),
+	)
 	const colExpr: CH.Expr<string> = coalescedMapGet(mapExpr, keys)
 	const value = af.value ?? ""
 
@@ -138,6 +205,12 @@ export function buildAttrFilterCondition(
 		Arr.reduce<string, CH.Condition | undefined>(keys, undefined, (acc, key) =>
 			acc === undefined ? make(key) : acc.or(make(key)),
 		)
+	/** `exact`, behind a "one of the keys is present" index candidate when the index can serve one. */
+	const behindKeyCandidate = (exact: CH.Condition): CH.Condition => {
+		if (af.negated || indexMode === "none") return exact
+		const candidate = orOverKeys((key) => CH.has(CH.mapKeys(mapExpr), CH.lit(key)))
+		return candidate === undefined ? exact : candidate.and(exact)
+	}
 
 	const positive = ((): CH.Condition => {
 		if (af.mode === "exists") {
@@ -147,33 +220,11 @@ export function buildAttrFilterCondition(
 			// filter still produced a "(no value)" bucket in breakdowns — exactly
 			// what the user was filtering out. Require a non-empty value too, which
 			// makes `!exists` (the `NOT (...)` wrapper below) mean "absent or empty".
-			const exact = anyMapContains(mapExpr, keys).and(colExpr.neq(""))
-			if (af.negated || indexMode === "none") return exact
-			const candidate = orOverKeys((key) => CH.has(CH.mapKeys(mapExpr), CH.lit(key)))
-			return candidate === undefined ? exact : candidate.and(exact)
+			return behindKeyCandidate(anyMapContains(mapExpr, keys).and(colExpr.neq("")))
 		}
-		if (af.mode === "contains") {
-			return CH.positionCaseInsensitive(colExpr, CH.lit(value)).gt(0)
-		}
-		if (af.mode === "in") {
-			// No index prefilter: bloom/text candidates are per-value, so an OR of N
-			// of them plus the exact IN reads more granules than the IN alone once N
-			// grows. The IN over the coalesced alias expression is already exact.
-			const values = af.values ?? []
-			// `x IN ()` is a ClickHouse syntax error, and an empty candidate set
-			// matches nothing by definition — emit a constant-false predicate so a
-			// `negated` empty filter still correctly excludes nothing.
-			if (values.length === 0) return CH.rawCond("0")
-			return CH.inList(colExpr, values)
-		}
-		// A missing key reads as "" and would coerce to 0, so `attr.x < 5` must not
-		// match rows that lack `x`.
-		const numeric = CH.toFloat64OrZero(colExpr)
-		const present = colExpr.neq("")
-		if (af.mode === "gt") return present.and(numeric.gt(Number(value)))
-		if (af.mode === "gte") return present.and(numeric.gte(Number(value)))
-		if (af.mode === "lt") return present.and(numeric.lt(Number(value)))
-		if (af.mode === "lte") return present.and(numeric.lte(Number(value)))
+		// Array membership needs the key present; no value index can hold one element of the JSON text.
+		if (af.mode === "has") return behindKeyCandidate(valueCondition(colExpr, af))
+		if (af.mode !== "equals") return valueCondition(colExpr, af)
 		const exact = colExpr.eq(value)
 		// Empty values intentionally share ClickHouse Map's "missing key returns
 		// default empty string" behavior. A KV-items prefilter would exclude

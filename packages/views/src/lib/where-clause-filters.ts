@@ -15,7 +15,7 @@ import { Array as Arr, String as Str } from "effect"
  * How an attribute filter compares. Absent means equality; `exists` carries an
  * empty value. `!=`, `!contains` and `!exists` are the same modes with `negated`.
  */
-export type AttributeMatchMode = "contains" | "exists" | "gt" | "gte" | "lt" | "lte"
+export type AttributeMatchMode = "contains" | "has" | "exists" | "gt" | "gte" | "lt" | "lte"
 
 // URL search carries these, so a key may be present and undefined.
 export interface AttributeFilterEntryLeaf {
@@ -40,6 +40,8 @@ const ATTRIBUTE_OPERATORS = {
 	"!=": { negated: true },
 	contains: { matchMode: "contains" },
 	"!contains": { matchMode: "contains", negated: true },
+	has: { matchMode: "has" },
+	"!has": { matchMode: "has", negated: true },
 	exists: { matchMode: "exists" },
 	"!exists": { matchMode: "exists", negated: true },
 	">": { matchMode: "gt" },
@@ -50,6 +52,7 @@ const ATTRIBUTE_OPERATORS = {
 
 const MATCH_MODE_OPERATORS = {
 	contains: ["contains", "!contains"],
+	has: ["has", "!has"],
 	exists: ["exists", "!exists"],
 	gt: [">", ">"],
 	gte: [">=", ">="],
@@ -141,8 +144,8 @@ export interface NamedClause {
 	/** The normalized key (`service.name`, `severity`, ...). */
 	readonly key: string
 	readonly warnings: string[]
-	/** The clause as an attribute predicate on its key as typed (the fallback for unknown keys). */
-	readonly pushAttribute: () => void
+	/** The clause as an attribute predicate on `key`, by default its key as typed (the fallback for unknown keys). */
+	readonly pushAttribute: (key?: string) => void
 	/** Reports the operators a named field takes and drops the clause. */
 	readonly unsupported: (supported: string) => void
 }
@@ -197,7 +200,7 @@ export function parseFilterClauses<F extends AttributeMaps>(
 			clause,
 			key,
 			warnings,
-			pushAttribute: () => push(parsed.attributeFilters, typedKey),
+			pushAttribute: (attributeKey = typedKey) => push(parsed.attributeFilters, attributeKey),
 			unsupported: (supported) =>
 				warnings.push(`${clause.key} supports only ${supported}; ignoring ${clause.operator}`),
 		})
@@ -277,6 +280,8 @@ export function attributeChipText(
 			return { label, value: entry.value }
 		case "contains":
 			return { label, value: entry.value, operator: negated ? "does not contain" : "contains" }
+		case "has":
+			return { label, value: entry.value, operator: negated ? "does not have" : "has" }
 		case "exists":
 			return { label, value: "", operator: negated ? "is not set" : "is set" }
 		default:

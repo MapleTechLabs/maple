@@ -59,7 +59,7 @@ Maple stores span status codes as title-case strings. Maple's ingest converts th
 
 Set status through your SDK's status API. You don't need to convert anything yourself.
 
-Title case matters when you filter or write queries. `StatusCode = 'Error'` matches. Uppercase (`ERROR`) or lowercase (`error`) variants match zero rows.
+Title case matters when you write SQL. `StatusCode = 'Error'` matches. Uppercase (`ERROR`) or lowercase (`error`) variants match zero rows. The **Advanced filter** keys `status.code` and `span.kind` accept any casing: `status.code = error` matches.
 
 Only spans with status `Error` appear in error analytics.
 

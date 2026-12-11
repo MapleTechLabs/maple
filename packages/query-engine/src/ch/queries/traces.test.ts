@@ -468,7 +468,9 @@ describe("traceListQuery", () => {
 		// NOT the entry-point predicate tracesRootListQuery uses — that matches
 		// one span per service and would re-introduce duplicate rows per trace.
 		expect(inner).not.toContain("SpanKind IN ('Server', 'Consumer')")
-		expect(inner).toContain("SpanAttributes['user.id'] = 'u1'")
+		expect(inner).toContain(
+			"if(SpanAttributes['user.id'] != '', SpanAttributes['user.id'], SpanAttributes['enduser.id']) = 'u1'",
+		)
 	})
 
 	it("maps HTTP method/status attribute filters onto the MV's pre-extracted columns", () => {

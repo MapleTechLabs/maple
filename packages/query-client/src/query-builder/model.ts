@@ -16,6 +16,7 @@ import {
 	parseNumber,
 	parseWhereClause,
 	quoteWhereValue,
+	spanFieldOf,
 	splitCsv,
 } from "@maple/domain/where-clause"
 import { Match, Array as Arr, Record as Rec, String as Str, Option, Result } from "effect"
@@ -412,7 +413,7 @@ function parseBucketSeconds(raw: string): number | undefined {
 interface AccumulatedAttributeFilterLeaf {
 	key: string
 	value?: string | undefined
-	mode: "equals" | "exists" | "gt" | "gte" | "lt" | "lte" | "contains"
+	mode: "equals" | "exists" | "gt" | "gte" | "lt" | "lte" | "contains" | "has"
 	negated?: boolean | undefined
 }
 
@@ -541,6 +542,8 @@ function operatorToAttrFilter(operator: string): {
 		Match.when("<=", () => ({ mode: "lte" as const, negated: false })),
 		Match.when("contains", () => ({ mode: "contains" as const, negated: false })),
 		Match.when("!contains", () => ({ mode: "contains" as const, negated: true })),
+		Match.when("has", () => ({ mode: "has" as const, negated: false })),
+		Match.when("!has", () => ({ mode: "has" as const, negated: true })),
 		Match.when("!=", () => ({ mode: "equals" as const, negated: true })),
 		Match.orElse(() => ({ mode: "equals" as const, negated: false })),
 	)
@@ -742,11 +745,13 @@ function applyTracesClause(
 				warnings.push(`Maximum of 5 attr.* filters supported; ignoring ${clause.key}`)
 				return filters
 			}
+			// Kind and status are fields of the span: the engine reads them by this exact key.
+			const attributeKey = Option.isSome(spanFieldOf(key)) ? key : typedKey(clause)
 			return {
 				...filters,
 				attributeFilters: [
 					...filters.attributeFilters,
-					makeAttrFilter(typedKey(clause), clause.operator, clause.value),
+					makeAttrFilter(attributeKey, clause.operator, clause.value),
 				],
 			}
 		}),
@@ -2013,6 +2018,9 @@ function formatAttrFilterClause(prefix: string, af: FormattableAttrFilter): stri
 	}
 	if (af.mode === "contains") {
 		return `${prefix}.${af.key} ${af.negated ? "!contains" : "contains"} ${quoteWhereValue(af.value ?? "")}`
+	}
+	if (af.mode === "has") {
+		return `${prefix}.${af.key} ${af.negated ? "!has" : "has"} ${quoteWhereValue(af.value ?? "")}`
 	}
 	// `negated` only ever pairs with `equals` here (operatorToAttrFilter never
 	// negates the numeric comparators), so render it as `!=`.

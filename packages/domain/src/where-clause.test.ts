@@ -214,6 +214,10 @@ describe("parseWhereClause operator coverage", () => {
 		["attr.userId <= 1", "<=", "1"],
 		['attr.userId contains "a"', "contains", "a"],
 		['attr.userId !contains "a"', "!contains", "a"],
+		['attr.userId has "a"', "has", "a"],
+		["attr.userId HAS a", "has", "a"],
+		['attr.userId !has "a b"', "!has", "a b"],
+		["attr.userId ! has 'a'", "!has", "a"],
 		["attr.userId exists", "exists", ""],
 		["attr.userId !exists", "!exists", ""],
 	])("%s", (expression, operator, value) => {

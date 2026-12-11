@@ -68,6 +68,9 @@ export function tokenizeWhereClause(expression: string): WhereClauseToken[] {
 				push(text, "keyword")
 			} else if (/^!?(contains|exists)$/i.test(word)) {
 				push(text, "operator")
+			} else if (/^!?has$/i.test(word) && lastSignificant === "key") {
+				// Only after a key: `has` is also an ordinary word a bare value can be.
+				push(text, "operator")
 			} else if (/^(true|false)$/i.test(word)) {
 				push(text, "boolean")
 			} else if (lastSignificant === "operator") {

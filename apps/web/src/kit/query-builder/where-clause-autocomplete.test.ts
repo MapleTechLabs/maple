@@ -54,9 +54,87 @@ describe("where clause autocomplete", () => {
 			"<=",
 			"contains",
 			"!contains",
+			"has",
+			"!has",
 			"exists",
 			"!exists",
 		])
+	})
+
+	it("offers the span's kind and status as keys on the traces page and in a traces widget", () => {
+		const keys = (scope: "trace_search" | "default") =>
+			Arr.map(
+				getWhereClauseAutocomplete({
+					expression: "",
+					cursor: 0,
+					dataSource: "traces",
+					scope,
+					maxSuggestions: 50,
+				}).suggestions,
+				(item) => item.insertText,
+			)
+		expect(keys("trace_search")).toEqual(
+			expect.arrayContaining(["span.kind", "status.code", "status.message"]),
+		)
+		expect(keys("default")).toEqual(
+			expect.arrayContaining(["span.kind", "status.code", "status.message"]),
+		)
+		// Within the eight a fresh editor shows.
+		expect(Arr.take(keys("trace_search"), 8)).toEqual(
+			expect.arrayContaining(["span.kind", "status.code"]),
+		)
+	})
+
+	it("suggests the stored kinds and status codes as values, whatever the key's casing", () => {
+		const valuesFor = (expression: string, dataSource: "traces" | "logs" = "traces") =>
+			Arr.map(
+				getWhereClauseAutocomplete({ expression, cursor: expression.length, dataSource }).suggestions,
+				(item) => item.label,
+			)
+		expect(valuesFor("span.kind = ")).toEqual([
+			"Internal",
+			"Server",
+			"Client",
+			"Producer",
+			"Consumer",
+			"Unspecified",
+		])
+		expect(valuesFor("Status.Code != ")).toEqual(["Ok", "Error", "Unset"])
+		expect(valuesFor("status.message = ")).toEqual([])
+		// Logs have no such fields: the key is an attribute there.
+		expect(valuesFor("span.kind = ", "logs")).toEqual([])
+	})
+
+	it("reads has and !has as operators that take a value", () => {
+		const at = (expression: string) =>
+			getWhereClauseAutocomplete({
+				expression,
+				cursor: expression.length,
+				dataSource: "traces",
+				values: { attributeValues: ["blue", "green"] },
+			})
+		const has = at("attr.tags has bl")
+		expect(has.context).toBe("value")
+		expect(has.key).toBe("attr.tags")
+		expect(Arr.map(has.suggestions, (item) => item.label)).toEqual(["blue"])
+		expect(at("attr.tags !has ").context).toBe("value")
+		expect(at('attr.tags has "blue" ').context).toBe("conjunction")
+		expect(Arr.map(at("attr.tags h").suggestions, (item) => item.insertText)).toEqual(["has", "!has"])
+	})
+
+	it("still completes the has_error key when a clause starts with has", () => {
+		const suggest = (expression: string) =>
+			getWhereClauseAutocomplete({
+				expression,
+				cursor: expression.length,
+				dataSource: "traces",
+				scope: "trace_search",
+			})
+		expect(suggest("has").context).toBe("key")
+		expect(Arr.map(suggest("has").suggestions, (item) => item.insertText)).toContain("has_error")
+		const second = suggest('service.name = "api" AND has')
+		expect(second.context).toBe("key")
+		expect(Arr.map(second.suggestions, (item) => item.insertText)).toContain("has_error")
 	})
 
 	it("treats != as an operator and parses value context after it", () => {

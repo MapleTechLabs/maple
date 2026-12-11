@@ -1,4 +1,4 @@
-import { Match, Option, Schema, Array as Arr, String as Str } from "effect"
+import { Match, Option, Record as Rec, Schema, Array as Arr, String as Str } from "effect"
 
 export const Operator = Schema.Literals([
 	"=",
@@ -9,6 +9,8 @@ export const Operator = Schema.Literals([
 	"<=",
 	"contains",
 	"!contains",
+	"has",
+	"!has",
 	"exists",
 	"!exists",
 ])
@@ -45,6 +47,46 @@ export const normalizeKey = (raw: string): string =>
 		Match.when("errors_only", () => "has_error"),
 		Match.orElse((k) => k),
 	)
+
+export interface SpanField {
+	readonly column: "SpanKind" | "StatusCode" | "StatusMessage"
+	/** The stored spellings; a value is matched to one of them whatever its casing. */
+	readonly values: ReadonlyArray<string>
+	/** The OTLP enum prefix a value may carry (`SPAN_KIND_CLIENT`), lower case. */
+	readonly enumPrefix: string
+}
+
+/**
+ * Traces filter keys that name a field of the span, not an attribute: kind and status live in
+ * their own columns, so reading them from the attribute map matched nothing.
+ */
+export const SPAN_FIELD_FILTERS = {
+	"span.kind": {
+		column: "SpanKind",
+		values: ["Internal", "Server", "Client", "Producer", "Consumer", "Unspecified"],
+		enumPrefix: "span_kind_",
+	},
+	"status.code": { column: "StatusCode", values: ["Ok", "Error", "Unset"], enumPrefix: "status_code_" },
+	"status.message": { column: "StatusMessage", values: [], enumPrefix: "" },
+} satisfies Record<string, SpanField>
+
+export type SpanFieldKey = keyof typeof SPAN_FIELD_FILTERS
+
+export const spanFieldOf = (key: string): Option.Option<SpanField> =>
+	Rec.get<string, SpanField>(SPAN_FIELD_FILTERS, key)
+
+/** A kind or status as it is stored (`Client`, `Error`), from any casing or the OTLP enum name. */
+export const storedSpanFieldValue = (field: SpanField, value: string): string => {
+	const lower = Str.toLowerCase(Str.trim(value))
+	const bare =
+		field.enumPrefix !== "" && Str.startsWith(field.enumPrefix)(lower)
+			? Str.slice(field.enumPrefix.length)(lower)
+			: lower
+	return Option.getOrElse(
+		Arr.findFirst(field.values, (stored) => Str.toLowerCase(stored) === bare),
+		() => value,
+	)
+}
 
 const TRUE_VALUES = new Set(["1", "true", "yes", "y"])
 const FALSE_VALUES = new Set(["0", "false", "no", "n"])
@@ -204,6 +246,27 @@ function parseSimpleClause(part: string): ParsedClause | WhereClauseParseWarning
 			rawKey: containsMatch.key,
 			operator: "contains",
 			value: Str.trim(containsMatch[2] ?? containsMatch[3] ?? containsMatch[4] ?? ""),
+		}
+	}
+
+	// Array membership: the attribute holds a JSON array and `value` is one of its elements.
+	const notHasMatch = matchOrNull(part, /^([a-zA-Z0-9_.-]+)\s+!\s*has\s+(?:"([^"]*)"|'([^']*)'|([^\s]+))$/i)
+	if (notHasMatch) {
+		return {
+			key: Str.toLowerCase(notHasMatch.key),
+			rawKey: notHasMatch.key,
+			operator: "!has",
+			value: Str.trim(notHasMatch[2] ?? notHasMatch[3] ?? notHasMatch[4] ?? ""),
+		}
+	}
+
+	const hasMatch = matchOrNull(part, /^([a-zA-Z0-9_.-]+)\s+has\s+(?:"([^"]*)"|'([^']*)'|([^\s]+))$/i)
+	if (hasMatch) {
+		return {
+			key: Str.toLowerCase(hasMatch.key),
+			rawKey: hasMatch.key,
+			operator: "has",
+			value: Str.trim(hasMatch[2] ?? hasMatch[3] ?? hasMatch[4] ?? ""),
 		}
 	}
 

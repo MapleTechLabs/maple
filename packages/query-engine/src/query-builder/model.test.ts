@@ -902,6 +902,40 @@ describe("product_events clause edge cases", () => {
 	})
 })
 
+describe("buildTimeseriesQuerySpec span fields and array membership", () => {
+	it("keys a span's kind and status under their exact spelling, with every attribute operator", () => {
+		const { warnings, attributeFilters } = attrFilters(
+			'Span.Kind = client AND status.code != Ok AND status.message contains "timeout"',
+		)
+		expect(warnings).toEqual([])
+		expect(attributeFilters).toEqual([
+			{ key: "span.kind", mode: "equals", value: "client" },
+			{ key: "status.code", mode: "equals", value: "Ok", negated: true },
+			{ key: "status.message", mode: "contains", value: "timeout" },
+		])
+	})
+
+	it("lowers has and !has on span and resource attributes", () => {
+		const { warnings, attributeFilters, filters } = attrFilters(
+			'attr.tags has "blue" AND feature.flags !has beta AND resource.host.ip has "10.0.0.1"',
+		)
+		expect(warnings).toEqual([])
+		expect(attributeFilters).toEqual([
+			{ key: "tags", mode: "has", value: "blue" },
+			{ key: "feature.flags", mode: "has", value: "beta", negated: true },
+		])
+		expect(filters).toMatchObject({
+			resourceAttributeFilters: [{ key: "host.ip", mode: "has", value: "10.0.0.1" }],
+		})
+	})
+
+	it("rejects has on a column-backed dimension", () => {
+		const { warnings, attributeFilters } = attrFilters('service.name has "api"')
+		expect(attributeFilters).toEqual([])
+		expect(Arr.join(warnings, " ")).toContain("supports only =, != and contains; ignoring has")
+	})
+})
+
 describe("buildTimeseriesQuerySpec where-clause OR groups", () => {
 	it("lowers a span-attribute group onto one filter with or alternatives", () => {
 		const { warnings, attributeFilters } = attrFilters(

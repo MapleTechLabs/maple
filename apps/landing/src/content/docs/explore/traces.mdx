@@ -69,14 +69,21 @@ service.name = "checkout" AND attr.http.route != "/health"
 
 Join clauses with `AND`. Supported keys and operators:
 
-| Key                                                                        | Operators                                                                     |
-| -------------------------------------------------------------------------- | ----------------------------------------------------------------------------- |
-| `service.name`, `span.name`, `deployment.environment`, `service.namespace` | `=`, `!=`, `contains`                                                         |
-| `http.method`, `http.status_code`                                          | `=`, `!=`                                                                     |
-| `has_error`, `root_only`, `min_duration_ms`, `max_duration_ms`             | `=`                                                                           |
-| `attr.<key>` (span attribute), `resource.<key>` (resource attribute)       | `=`, `!=`, `contains`, `!contains`, `exists`, `!exists`, `>`, `>=`, `<`, `<=` |
+| Key                                                                        | Operators                                                                                    |
+| -------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------- |
+| `service.name`, `span.name`, `deployment.environment`, `service.namespace` | `=`, `!=`, `contains`                                                                        |
+| `http.method`, `http.status_code`                                          | `=`, `!=`                                                                                    |
+| `has_error`, `root_only`, `min_duration_ms`, `max_duration_ms`             | `=`                                                                                          |
+| `span.kind`, `status.code`, `status.message`                               | `=`, `!=`, `contains`, `!contains`, `exists`, `!exists`                                      |
+| `attr.<key>` (span attribute), `resource.<key>` (resource attribute)       | `=`, `!=`, `contains`, `!contains`, `has`, `!has`, `exists`, `!exists`, `>`, `>=`, `<`, `<=` |
 
-You can use up to 5 filters per attribute map (span or resource). The dialog shows a warning for any clause the list cannot apply.
+`span.kind` is `Internal`, `Server`, `Client`, `Producer` or `Consumer`, and `status.code` is `Ok`, `Error` or `Unset`, in any casing (`span.kind = client`). In the trace list they apply to the root span.
+
+`has` matches one element of an array attribute: `attr.feature.flags has "new-checkout"`.
+
+A filter on a key that OpenTelemetry renamed matches both spellings, so `attr.url.full` also finds spans that send `http.url`.
+
+You can use up to 5 filters per attribute map (span or resource), and the three span keys above count as span attributes. The dialog shows a warning for any clause the list cannot apply.
 
 ### Saved views
 

@@ -49,7 +49,7 @@ const ContainsMatchMode = Schema.optional(Schema.Literals(["contains"]))
 const attributeFilterInputFields = {
 	key: Schema.String,
 	value: Schema.String,
-	matchMode: Schema.optional(Schema.Literals(["contains", "exists", "gt", "gte", "lt", "lte"])),
+	matchMode: Schema.optional(Schema.Literals(["contains", "has", "exists", "gt", "gte", "lt", "lte"])),
 	negated: Schema.optional(Schema.Boolean),
 }
 const AttributeFilterLeafInput = Schema.Struct(attributeFilterInputFields)

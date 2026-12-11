@@ -92,6 +92,49 @@ describe("parseWhereClause", () => {
 		expect(warnings).toEqual([])
 	})
 
+	it("reads span.kind, status.code and status.message as span fields under their exact key", () => {
+		const { filters, warnings } = parseWhereClause(
+			'Span.Kind = Client AND STATUS.CODE != error AND status.message contains "timeout"',
+		)
+		expect(warnings).toEqual([])
+		expect(filters.attributeFilters).toEqual([
+			{ key: "span.kind", value: "Client" },
+			{ key: "status.code", value: "error", negated: true },
+			{ key: "status.message", value: "timeout", matchMode: "contains" },
+		])
+	})
+
+	it("ORs span kinds, and a kind with an attribute", () => {
+		const { filters, warnings } = parseWhereClause(
+			'(span.kind = Server OR span.kind = Consumer) AND (status.code = Error OR attr.retry = "true")',
+		)
+		expect(warnings).toEqual([])
+		expect(filters.attributeFilters).toEqual([
+			{ key: "span.kind", value: "Server", or: [{ key: "span.kind", value: "Consumer" }] },
+			{ key: "status.code", value: "Error", or: [{ key: "retry", value: "true" }] },
+		])
+	})
+
+	it("lowers has and !has to an array membership filter", () => {
+		const { filters, warnings } = parseWhereClause(
+			'attr.tags has "blue" AND feature.flags !has beta AND resource.host.ip has "10.0.0.1"',
+		)
+		expect(warnings).toEqual([])
+		expect(filters.attributeFilters).toEqual([
+			{ key: "tags", value: "blue", matchMode: "has" },
+			{ key: "feature.flags", value: "beta", matchMode: "has", negated: true },
+		])
+		expect(filters.resourceAttributeFilters).toEqual([
+			{ key: "host.ip", value: "10.0.0.1", matchMode: "has" },
+		])
+	})
+
+	it("rejects has on a named field instead of matching the value exactly", () => {
+		const { filters, warnings } = parseWhereClause('service.name has "api"')
+		expect(filters.service).toBeUndefined()
+		expect(warnings).toEqual(["service.name supports only =, != and contains; ignoring has"])
+	})
+
 	it("keeps attribute key case as typed", () => {
 		const { filters } = parseWhereClause('attr.userId = "u1" AND tenantId != "t1"')
 		expect(Arr.map(filters.attributeFilters, (f) => f.key)).toEqual(["userId", "tenantId"])
@@ -263,6 +306,19 @@ describe("formatAttributeClause", () => {
 				negated: true,
 			}),
 		).toBe("resource.k8s.pod.name !exists")
+	})
+
+	it("emits has and !has so the clause parses back to the same entry", () => {
+		const entries = [
+			{ key: "tags", value: "blue", matchMode: "has" as const },
+			{ key: "tags", value: "two words", matchMode: "has" as const, negated: true },
+		]
+		const clause = Arr.join(
+			Arr.map(entries, (entry) => formatAttributeClause("attr.", entry)),
+			" AND ",
+		)
+		expect(clause).toBe('attr.tags has "blue" AND attr.tags !has "two words"')
+		expect(parseWhereClause(clause).filters.attributeFilters).toEqual(entries)
 	})
 
 	it("quotes values with the grammar's quotes, not backslash escapes", () => {
