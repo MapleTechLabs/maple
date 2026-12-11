@@ -52,6 +52,30 @@ describe("buildResolved", () => {
 		expect(local.headers).not.toHaveProperty("authorization")
 	})
 
+	vitestIt("merges extra headers under the SDK's own, and counts their Authorization as a key", () => {
+		const policy = { userAgent: "test", keyless: "disable-at-maple-ingest" } as const
+		const extra = { "x-scope-orgid": "team-a", "content-type": "text/plain", authorization: "Bearer env" }
+		const keyless = buildResolved({ ...keylessTo("https://ingest.maple.dev"), headers: extra }, policy)
+		expect(keyless.noOp).toBe(false)
+		expect(keyless.headers.authorization).toBe("Bearer env")
+		expect(keyless.headers["x-scope-orgid"]).toBe("team-a")
+		expect(keyless.headers["content-type"]).toBe("application/json")
+		const keyed = buildResolved(
+			{
+				...keylessTo("https://ingest.maple.dev"),
+				ingestKey: Redacted.make("test-key"),
+				headers: extra,
+			},
+			policy,
+		)
+		expect(keyed.headers.authorization).toBe("Bearer test-key")
+		// The gateway's own key header counts too; a header that is no credential does not.
+		const keyHeader = { ...keylessTo("https://ingest.maple.dev"), headers: { "x-maple-ingest-key": "k" } }
+		expect(buildResolved(keyHeader, policy).noOp).toBe(false)
+		const noCredential = { ...keylessTo("https://ingest.maple.dev"), headers: { "x-scope-orgid": "a" } }
+		expect(buildResolved(noCredential, policy).noOp).toBe(true)
+	})
+
 	vitestIt("sends keyless writes without Authorization under the send policy", () => {
 		const sent = buildResolved(keylessTo("https://ingest.maple.dev"), {
 			userAgent: "test",

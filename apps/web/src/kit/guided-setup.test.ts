@@ -68,6 +68,29 @@ describe("setup snippets", () => {
 			expect(codeOf(framework)).toContain('OTEL_EXPORTER_OTLP_PROTOCOL="http/protobuf"')
 	})
 
+	test("every setup names an environment, so the service does not arrive without one", () => {
+		const attributes = "deployment.environment.name=production,service.version=1.0.0"
+		for (const framework of [
+			"nodejs",
+			"nextjs",
+			"python",
+			"go",
+			"java",
+			"dotnet",
+			"ruby",
+			"rust",
+			"deno",
+			"otel",
+		] as const)
+			expect(codeOf(framework)).toContain(`export OTEL_RESOURCE_ATTRIBUTES="${attributes}"`)
+		// Laravel reads .env, which takes no `export`.
+		expect(codeOf("laravel")).toContain(`\nOTEL_RESOURCE_ATTRIBUTES="${attributes}"\n`)
+		// The SDKs with their own option take it there.
+		expect(codeOf("effect")).toContain('export MAPLE_ENVIRONMENT="production"')
+		expect(codeOf("browser")).toContain('environment: "production"')
+		for (const snippet of sdkSnippets) expect(codeOf(snippet.language)).toMatch(/environment/i)
+	})
+
 	test("the Rust crates are pinned to versions built for each other and include TLS", () => {
 		expect(installOf("rust")).toContain("opentelemetry@0.31")
 		expect(installOf("rust")).toContain("tracing-opentelemetry@0.32")

@@ -126,6 +126,7 @@ export function registerSearchConsoleQueriesTool(server: McpToolRegistrar) {
 			device: P.optionalOneOf(SearchConsoleDevice.literals, "Only searches from this device type"),
 			limit: P.limit({ default: 25, max: MAX_LIMIT, noun: "queries" }),
 		}),
+		untrustedOutput: true,
 		hints: { readOnly: true },
 		permission: "telemetry:read",
 		phrases: ["Reading Search Console queries", "Checking search queries"],

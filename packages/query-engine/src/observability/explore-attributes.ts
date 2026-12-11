@@ -1,5 +1,6 @@
 import { Array as Arr, Effect, Order, pipe, Option } from "effect"
-import { WarehouseExecutor } from "./WarehouseExecutor"
+import * as CH from "../ch"
+import { WarehouseExecutor, type WarehouseExecutorApi } from "./WarehouseExecutor"
 import type { ExploreAttributesInput, AttributeKeyResult, AttributeValueResult } from "./types"
 
 const byCountDesc = Order.mapInput(Order.flip(Order.Number), (r: AttributeKeyResult) => r.count)
@@ -37,10 +38,30 @@ const metricScopeParams = Effect.fnUntraced(function* (input: ExploreAttributesI
 	return metricType === undefined ? undefined : { metric_name: input.metricName, metric_type: metricType }
 })
 
+/** The window as compile params for the hourly log rollups, which hold no service or resource. */
+const logRollupParams = (executor: WarehouseExecutorApi, input: ExploreAttributesInput) => ({
+	orgId: executor.orgId,
+	startTime: input.timeRange.startTime,
+	endTime: input.timeRange.endTime,
+})
+
 export const exploreAttributeKeys = Effect.fn("Observability.exploreAttributeKeys")(function* (
 	input: ExploreAttributesInput,
 ) {
 	const executor = yield* WarehouseExecutor
+
+	if (input.source === "logs") {
+		// The rollup's `log` scope: its `resource` scope is fed by traces, never by logs.
+		yield* Effect.annotateCurrentSpan({ "query.source": "logs", "maple.query.attribute_scope": "log" })
+		const rows = yield* executor.compiledQuery(
+			CH.compile(
+				CH.attributeKeysQuery({ scope: "log", limit: input.limit ?? 50 }),
+				logRollupParams(executor, input),
+			),
+			{ profile: "discovery" },
+		)
+		return Arr.map(rows, (d): AttributeKeyResult => ({ key: d.attributeKey, count: d.usageCount }))
+	}
 
 	const pipeName =
 		input.source === "traces"
@@ -107,6 +128,22 @@ export const exploreAttributeValues = Effect.fn("Observability.exploreAttributeV
 	input: ExploreAttributesInput & { key: string },
 ) {
 	const executor = yield* WarehouseExecutor
+
+	if (input.source === "logs") {
+		yield* Effect.annotateCurrentSpan({
+			"query.source": "logs",
+			"maple.query.attribute_scope": "log",
+			"maple.query.attribute_key": input.key,
+		})
+		const rows = yield* executor.compiledQuery(
+			CH.compile(
+				CH.logAttributeValuesQuery({ attributeKey: input.key, limit: input.limit ?? 50 }),
+				logRollupParams(executor, input),
+			),
+			{ profile: "discovery" },
+		)
+		return Arr.map(rows, (d): AttributeValueResult => ({ value: d.attributeValue, count: d.usageCount }))
+	}
 
 	const pipeName =
 		input.source === "metrics"

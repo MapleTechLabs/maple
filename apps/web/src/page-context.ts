@@ -11,6 +11,7 @@ import { DashboardWidgetSchema, type InfraSurfaceLiteral } from "@maple/domain/h
 import { ToastType } from "@maple/views/kit/toast.helpers"
 import { Schema } from "effect"
 import type { IntegrationFlags } from "./data/infra-surfaces"
+import type { ProfilesAccess } from "./kit/billing/plan-gating"
 import type { NavAudience, NavSurface } from "./root/shell/nav"
 
 /** Root-owned state every page reads; never copied into a page Model. */
@@ -33,6 +34,8 @@ export interface PageContext {
 	readonly hasAlertFlows?: boolean
 	/** Maple AI waits on billing (`getAiCardGate`): its entry points ask for a card; absent means it runs. */
 	readonly aiCardGate?: AiCardGate
+	/** Whether ingest takes the org's profiles (`getProfilesAccess`); absent means unknown. */
+	readonly profilesAccess?: ProfilesAccess
 }
 
 /** The sidebar's last-hour presence probe (`null` until it answers) and the integration statuses. */

@@ -72,6 +72,7 @@ import {
 } from "./messages"
 import { operationsTab } from "./OperationsTab"
 import { overviewTab, THEME_TOKENS } from "./Overview"
+import { withoutProfileFilters, withProfileDimension } from "./profile-filters"
 import { profilesTab } from "./ProfilesTab"
 import {
 	apiOverviewInput,
@@ -710,6 +711,39 @@ export const ServiceDetailPageNoDeps = ServiceDetailDef.make({
 					$.run(navigateTo($.props, { ...$.props.search, ...zoomSearchPatch(range) }, false)),
 			}),
 		PickedProfileScope: ($, { scope }) => $.evolve({ profileScope: scope }),
+		PickedProfileType: ($, { sampleType, sampleUnit }) =>
+			$.run(
+				navigateTo(
+					$.props,
+					{ ...$.props.search, profileType: sampleType, profileUnit: sampleUnit },
+					true,
+				),
+			),
+		PickedProfileFilter: ($, { dimension, value }) =>
+			$.run(navigateTo($.props, withProfileDimension($.props.search, dimension, value), true)),
+		// The URL holds the box's text as typed, less the outer spaces the input trims, so the two
+		// never disagree on the filter: a half-typed pair is in the URL and filters nothing until
+		// both sides are there.
+		ChangedProfileAttribute: ($, { value }) =>
+			$.evolve({ profileAttrSent: value }).run(
+				navigateTo(
+					$.props,
+					{ ...$.props.search, profileAttr: value === "" ? undefined : value },
+					true,
+				),
+			),
+		// The box's own echo leaves it alone; any other text (Back, a link) re-keys it to show that.
+		ReadProfileAttribute: ($, { value }) =>
+			value === $.model.profileAttrSent
+				? $.model
+				: $.evolve({
+						profileAttrSent: value,
+						profileFilterResets: $.model.profileFilterResets + 1,
+					}),
+		ClickedClearProfileFilters: ($) =>
+			$.evolve({ profileAttrSent: "", profileFilterResets: $.model.profileFilterResets + 1 }).run(
+				navigateTo($.props, withoutProfileFilters($.props.search), true),
+			),
 	},
 	subscriptions: ($) => {
 		const detail = detailOf($.props, $.model, $.queries)
@@ -731,6 +765,9 @@ export const ServiceDetailPageNoDeps = ServiceDetailDef.make({
 							),
 			),
 			// A `?deploy=` the window no longer holds leaves the URL, so it cannot reopen on its own later.
+			Subscription.make("service-profile-attribute", $.props.search.profileAttr ?? "", (value) =>
+				Stream.make(Msg.ReadProfileAttribute({ value })),
+			),
 			Subscription.make("service-deploy-stale", isStale, (stale) =>
 				stale ? Stream.make(Msg.ClearedStaleDrawer({ param: "deploy" })) : Stream.empty,
 			),

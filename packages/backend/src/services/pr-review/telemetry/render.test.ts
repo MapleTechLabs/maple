@@ -6,6 +6,7 @@ import {
 	PrReviewLinkedIssue,
 	PrReviewOperationTraffic,
 	PrReviewPostMerge,
+	PrReviewPostMergeIssue,
 	PrReviewTelemetry,
 	PrReviewTelemetryChange,
 	PrReviewTelemetryReference,
@@ -212,7 +213,10 @@ describe("lineStillEmits", () => {
 	})
 
 	it("escapes table cells so a backslash cannot unescape a pipe", () => {
-		assert.strictEqual(escapeCell("a\\|b\nc"), "a\\\\\\|b c")
+		assert.strictEqual(escapeCell("a\\|b\nc"), "a\\|b c")
+		assert.strictEqual(escapeCell("a\\\\|b|c"), "a\\\\\\|b\\|c")
+		// A kept `\!` stays single, so `\![x](y)` cannot become `\\![x](y)`, a live image.
+		assert.strictEqual(escapeCell("\\![x](https://maple.dev/x.png)"), "\\![x](https://maple.dev/x.png)")
 	})
 })
 
@@ -492,5 +496,131 @@ describe("post-merge", () => {
 		assert.include(body, "Shipped clean")
 		assert.notInclude(body, "`api`")
 		assert.notInclude(body, "production")
+	})
+})
+
+describe("repository links in telemetry text", () => {
+	const SAME = "https://github.com/acme/web/blob/main/src/checkout.ts"
+	const title = `Boom in [checkout](${SAME}) via [x](https://evil.example/a)`
+
+	it("keeps same-repository links in the kickoff issue table", () => {
+		const facts = telemetry({
+			linkedIssues: [
+				new PrReviewLinkedIssue({
+					issueId: "i-1",
+					fingerprintHash: "fp-1",
+					title,
+					service: "billing",
+					path: "src/checkout.ts",
+					topFrame: "src/checkout.ts:9",
+					occurrences: 40,
+					lastSeenAt: 0,
+				}),
+			],
+		})
+		const text = Arr.join(
+			renderTelemetryMarkdown(facts, {
+				blocking: false,
+				isPrivate: true,
+				repositoryUrl: "https://github.com/acme/web",
+			}),
+			"\n",
+		)
+		assert.include(text, `[checkout](${SAME})`)
+		assert.notInclude(text, "evil.example")
+	})
+
+	it("keeps file names that look like domains literal in the traffic table", () => {
+		const facts = telemetry({
+			hotFiles: [new PrReviewHotFile({ path: "src/www.config.ts", perDay: 10, operations: [] })],
+		})
+		const text = Arr.join(renderTelemetryMarkdown(facts, { blocking: false, isPrivate: true }), "\n")
+		assert.include(text, "| `src/www.config.ts` | 10 |")
+		assert.notInclude(text, "link removed")
+	})
+
+	it("folds lone carriage returns so a name cannot break out of its code span", () => {
+		const facts = telemetry({
+			added: [
+				new PrReviewTelemetryChange({
+					kind: "span",
+					name: "x\r\r![x](https://evil.example/a)\r\r",
+					path: "src/a.ts",
+					line: 1,
+				}),
+			],
+		})
+		const text = Arr.join(renderTelemetryMarkdown(facts, { blocking: false, isPrivate: true }), "\n")
+		assert.notInclude(text, "\r")
+	})
+
+	it("keeps file paths and span names in one inert code span in the posted tables", () => {
+		const evil = "a`![x](https://evil.example/p.png)`.ts"
+		const facts = telemetry({
+			hotFiles: [
+				new PrReviewHotFile({
+					path: evil,
+					perDay: 10,
+					operations: [
+						new PrReviewOperationTraffic({
+							service: "api",
+							spanName: evil,
+							perDay: 10,
+							errorRate: 0,
+							p95Ms: 1,
+						}),
+					],
+				}),
+			],
+			linkedIssues: [
+				new PrReviewLinkedIssue({
+					issueId: "i-1",
+					fingerprintHash: "fp-1",
+					title: "Boom",
+					service: "api",
+					path: evil,
+					topFrame: "x:1",
+					occurrences: 1,
+					lastSeenAt: 0,
+				}),
+			],
+		})
+		const text = Arr.join(renderTelemetryMarkdown(facts, { blocking: false, isPrivate: true }), "\n")
+		assert.include(text, "Boom")
+		// Backticks become quotes, so the markup cannot close the span and stays literal text.
+		assert.include(text, "| `a'![x](https://evil.example/p.png)'.ts` |")
+		assert.notMatch(text, /`!\[x\]/)
+	})
+
+	it("keeps same-repository links in the post-merge follow-up", () => {
+		const body = renderPostMergeComment(
+			"r-1",
+			new PrReviewPostMerge({
+				deploy: {
+					service: "api",
+					environment: "production",
+					commitSha: "abcdef123",
+					firstSeen: DateTime.makeUnsafe(0),
+					exact: true,
+				},
+				windowMinutes: 60,
+				operations: [],
+				newIssues: [
+					new PrReviewPostMergeIssue({
+						issueId: "i-1",
+						title,
+						service: "api",
+						beforePerHour: 0,
+						afterPerHour: 3,
+					}),
+				],
+				linkedIssues: [],
+				missing: [],
+				verdict: "regressed",
+			}),
+			{ isPrivate: true, htmlUrl: "https://github.com/acme/web" },
+		)
+		assert.include(body, `[checkout](${SAME})`)
+		assert.notInclude(body, "evil.example")
 	})
 })
