@@ -1,4 +1,5 @@
 import type { TraceId, SpanId } from "@maple/domain"
+import type { AttributeFilter } from "@maple/domain/query-engine"
 import type { LogPattern } from "@maple/query-client/log-patterns"
 export type { LogPattern }
 
@@ -158,18 +159,31 @@ export interface LogEntry {
 	readonly spanId: string
 	/** Every non-empty log attribute; only when the search asked for them. */
 	readonly attributes?: Readonly<Record<string, string>>
+	/** Every non-empty resource attribute, alongside `attributes`. */
+	readonly resourceAttributes?: Readonly<Record<string, string>>
 }
 
-export interface SearchLogsInput {
-	readonly timeRange: TimeRange
+/** The filters every log read takes. Each one reaches every query of the read, counts included. */
+export interface LogFilterInput {
 	readonly service?: string
 	readonly severity?: string
+	/** At or above this OTel severity number (INFO 9, WARN 13, ERROR 17, FATAL 21). */
+	readonly minSeverity?: number
 	readonly search?: string
 	readonly traceId?: string
 	readonly spanId?: string
+	readonly environment?: string
+	/** Matched on the log record's own attributes. */
+	readonly attributeFilters?: ReadonlyArray<AttributeFilter>
+	/** Matched on the resource that emitted the log (`k8s.pod.name`, `host.name`). */
+	readonly resourceAttributeFilters?: ReadonlyArray<AttributeFilter>
+}
+
+export interface SearchLogsInput extends LogFilterInput {
+	readonly timeRange: TimeRange
 	readonly limit?: number
 	readonly offset?: number
-	/** Return each entry's full attribute map, not just the error-carrying keys. */
+	/** Return each entry's full log and resource attribute maps, not just the error-carrying keys. */
 	readonly includeAttributes?: boolean
 }
 
@@ -184,12 +198,8 @@ export interface SearchLogsOutput {
 	}
 }
 
-export interface MineLogPatternsInput {
+export interface MineLogPatternsInput extends LogFilterInput {
 	readonly timeRange: TimeRange
-	readonly service?: string
-	readonly severity?: string
-	readonly search?: string
-	readonly traceId?: string
 	/** Maximum number of logs to sample for clustering. Defaults to 10000. */
 	readonly sampleSize?: number
 	/** How many top patterns to return. Defaults to 50. */
@@ -203,13 +213,9 @@ export interface MineLogPatternsOutput {
 	readonly patterns: ReadonlyArray<LogPattern>
 }
 
-export interface CompareLogPatternsInput {
+export interface CompareLogPatternsInput extends LogFilterInput {
 	readonly before: TimeRange
 	readonly after: TimeRange
-	readonly service?: string
-	readonly severity?: string
-	readonly search?: string
-	readonly environment?: string
 	/** Recent logs sampled per window. Defaults to 5000. */
 	readonly sampleSize?: number
 	/** How many changed patterns to return. Defaults to 30. */
@@ -309,7 +315,8 @@ export interface FindSlowTracesOutput {
 }
 
 export interface ExploreAttributesInput {
-	readonly source: "traces" | "metrics" | "services"
+	/** `logs` reads the log record attributes; a log's resource attributes are not catalogued. */
+	readonly source: "traces" | "logs" | "metrics" | "services"
 	readonly scope?: "span" | "resource"
 	readonly key?: string
 	readonly service?: string
