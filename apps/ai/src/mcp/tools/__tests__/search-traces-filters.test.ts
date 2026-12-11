@@ -39,6 +39,11 @@ beforeAll(() => {
 				},
 				rows: [],
 			},
+			// The warehouse gives up on the searches of these two services.
+			{
+				match: (sql) => isRootList(sql) && Str.includes("'over-budget")(sql),
+				failure: { message: "Timeout exceeded", type: "TIMEOUT_EXCEEDED" },
+			},
 			{
 				match: isRootList,
 				rows: [
@@ -237,8 +242,10 @@ describe("search_traces any_span_filters", () => {
 		})
 		expect(result.isError).not.toBe(true)
 		const sql = rootList()
-		expect(occurrences(sql, "TraceId IN (SELECT")).toBe(2)
+		// Two positive sets, and the exact one again inside the status set and inside the negation.
+		expect(occurrences(sql, "TraceId IN (SELECT")).toBe(4)
 		expect(occurrences(sql, "TraceId NOT IN (SELECT")).toBe(1)
+		expect(occurrences(sql, " = 'postgresql'")).toBe(3)
 		// The service filters the entry span; a matching span may be any service's.
 		expect(occurrences(sql, "ServiceName = 'any-span'")).toBe(1)
 		expect(sql).toContain("StatusCode = 'Error'")
@@ -280,6 +287,12 @@ describe("search_traces any_span_filters", () => {
 		})
 		expect(tooMany.isError).toBe(true)
 		expect(markdown(tooMany)).toContain("at most 4")
+		// Past the shared filter cap too, the message names the cap that applies here.
+		const farTooMany = await search({
+			service: "any-span-cap-9",
+			any_span_filters: Arr.makeBy(9, (index) => ({ key: `k${index}`, value: "v" })),
+		})
+		expect(markdown(farTooMany)).toContain("any_span_filters takes at most 4 conditions; got 9")
 		const empty = await search({
 			service: "any-span-empty",
 			any_span_filters: [{ key: "db.system", value: "" }],
@@ -310,6 +323,35 @@ describe("search_traces any_span_filters", () => {
 			end_time: end,
 		})
 		expect(rootList()).toContain(`traces.Timestamp >= '${chTime(TRACE_MS - 72 * 3_600_000)}'`)
+	})
+
+	it("refuses exists on kind or status code, which every span has", async () => {
+		const result = await search({
+			service: "any-span-always",
+			any_span_filters: [{ key: "Span.Kind", mode: "exists", negated: true }],
+		})
+		expect(result.isError).toBe(true)
+		expect(markdown(result)).toContain("true of every span")
+		expect(Arr.filter(seen, isRootList)).toHaveLength(0)
+		// A status message is not always set, so its exists check stays.
+		const message = await search({
+			service: "any-span-message",
+			any_span_filters: [{ key: "status.message", mode: "exists" }],
+		})
+		expect(message.isError).not.toBe(true)
+	})
+
+	it("explains a budget failure by the any-span read, not by a missing service filter", async () => {
+		const anySpan = await search({
+			service: "over-budget-any-span",
+			any_span_filters: [{ key: "status.code", value: "error" }],
+		})
+		expect(anySpan.isError).toBe(true)
+		expect(markdown(anySpan)).toContain("`service` does not make it cheaper")
+		expect(markdown(anySpan)).not.toContain("filter by service")
+		const plain = await search({ service: "over-budget-plain" })
+		expect(plain.isError).toBe(true)
+		expect(markdown(plain)).toContain("filter by service")
 	})
 
 	it("rejects a status code no span holds", async () => {

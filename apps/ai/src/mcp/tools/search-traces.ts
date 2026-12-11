@@ -1,4 +1,4 @@
-import { McpInvalidInputError, type McpToolRegistrar } from "./types"
+import { McpInvalidInputError, McpQueryBudgetError, type McpToolRegistrar } from "./types"
 import { warehouseToMcpHandlers } from "../lib/map-warehouse-error"
 import { withTenantExecutor } from "../lib/query-warehouse"
 import { CurrentMcpTenant } from "../tenant"
@@ -39,6 +39,10 @@ const startCell = (startTime: string | undefined) => hintOf(startTime) ?? ""
 
 const SPAN_NAME_MATCHES = ["exact", "contains"] as const
 type SpanNameMatch = (typeof SPAN_NAME_MATCHES)[number]
+
+const ANY_SPAN_BUDGET_GUIDANCE =
+	"The search ran past its limits: each any_span_filters condition reads the spans of every service in the window, so `service` does not make it cheaper. " +
+	"Narrow start_time/end_time, drop a condition, or add an attribute condition with an exact value that few spans carry: kind, status and negated conditions are then matched among its traces only."
 
 const WINDOW = P.timeWindow({ defaultHours: 6, maxHours: MCP_SEARCH_MAX_HOURS })
 // An any-span condition reads every span in the window, so those searches get a shorter one.
@@ -97,7 +101,7 @@ export function registerSearchTracesTool(server: McpToolRegistrar) {
 			),
 			any_span_filters: P.optionalJson(
 				Schema.Array(AttributeFilterParam),
-				`Conditions any span of the trace may satisfy, AND-ed, each on its own span: a JSON array of up to ${MAX_ANY_SPAN_FILTERS} entries shaped like those of attribute_filters. A negated one keeps the traces where no span matches. Keys may also be span.kind, status.code and status.message. Not with \`span_name\` (unless root_only). Each condition reads every span in the window, so these searches cover at most ${MAX_ANY_SPAN_WINDOW_HOURS} hours: a wider window is narrowed to the ${MAX_ANY_SPAN_WINDOW_HOURS} hours before end_time. ` +
+				`Conditions any span of the trace may satisfy, AND-ed, each on its own span: a JSON array of up to ${MAX_ANY_SPAN_FILTERS} entries shaped like those of attribute_filters. A negated one keeps the traces where no span matches. Keys may also be span.kind, status.code and status.message. Not with \`span_name\` (unless root_only). Kind, status and negated conditions are cheapest next to an exact-value attribute condition, which narrows them. Each condition reads every span in the window, so these searches cover at most ${MAX_ANY_SPAN_WINDOW_HOURS} hours: a wider window is narrowed to the ${MAX_ANY_SPAN_WINDOW_HOURS} hours before end_time. ` +
 					'Example: [{"key":"db.system","value":"postgresql"},{"key":"status.code","value":"error"}]',
 			),
 			root_only: P.optionalFlag("With `span_name`, still match entry spans only instead of every span"),
@@ -167,6 +171,7 @@ export function registerSearchTracesTool(server: McpToolRegistrar) {
 				"any_span_filters",
 				params.any_span_filters,
 				known,
+				MAX_ANY_SPAN_FILTERS,
 			)
 			if (spanLevel && anySpanFilters.length > 0) {
 				return yield* new McpInvalidInputError({
@@ -175,7 +180,7 @@ export function registerSearchTracesTool(server: McpToolRegistrar) {
 					parameter: "any_span_filters",
 				})
 			}
-			const anySpanRefusal = anySpanFilterRefusal(anySpanFilters, MAX_ANY_SPAN_FILTERS)
+			const anySpanRefusal = anySpanFilterRefusal(anySpanFilters)
 			if (Option.isSome(anySpanRefusal)) {
 				return yield* new McpInvalidInputError({
 					message: anySpanRefusal.value,
@@ -236,7 +241,21 @@ export function registerSearchTracesTool(server: McpToolRegistrar) {
 						limit: params.limit,
 						offset: params.offset,
 					}),
-				).pipe(Effect.catchTags(warehouseToMcpHandlers("search_traces")))
+				).pipe(
+					Effect.catchTags(warehouseToMcpHandlers("search_traces")),
+					// A service filter does not shrink an any-span read: it scans every service's spans.
+					Effect.catchTag("@maple/mcp/errors/McpQueryBudgetError", (error) =>
+						Effect.fail(
+							anySpanFilters.length > 0 && error.setting !== "max_threads"
+								? new McpQueryBudgetError({
+										message: ANY_SPAN_BUDGET_GUIDANCE,
+										pipeName: error.pipeName,
+										setting: error.setting,
+									})
+								: error,
+						),
+					),
+				)
 
 			// An exact name prunes on idx_span_name and a miss costs almost nothing; a substring
 			// reads every SpanName in the window, so it only runs when the exact name matched nothing.

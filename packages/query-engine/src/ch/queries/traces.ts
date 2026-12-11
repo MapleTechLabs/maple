@@ -1664,10 +1664,7 @@ export function tracesRootListQuery(opts: TracesRootListOpts) {
 			spanId: $.SpanId,
 			ts: $.Timestamp,
 		}))
-		.where(($) => [
-			...baseWhere($),
-			...Arr.map(anySpanFilters, (entry) => anySpanCondition(entry, opts.attributeIndexMode)),
-		])
+		.where(($) => [...baseWhere($), ...anySpanConditions(anySpanFilters, opts.attributeIndexMode)])
 		.orderBy(["ts", "desc"])
 		.limit(limit)
 	const page = anySpanFilters.length > 0 ? (offset > 0 ? pageKeys.offset(offset) : pageKeys) : undefined
@@ -1731,41 +1728,77 @@ export function tracesRootListQuery(opts: TracesRootListOpts) {
 	return q
 }
 
+/** Each any-span predicate is one more pass over the window's spans, so they are few. */
+export const MAX_ANY_SPAN_FILTERS = 4
+
 // Modes whose predicate has no index prefilter of its own.
 const UNINDEXED_MODES: ReadonlyArray<AttributeFilter["mode"]> = ["contains", "in", "gt", "gte", "lt", "lte"]
+
+const mapOf = (entry: AnySpanFilter) => (entry.scope === "resource" ? "ResourceAttributes" : "SpanAttributes")
+
+/** Kind and status are column compares: no attribute index can find their spans. */
+const readsSpanField = (entry: AnySpanFilter) =>
+	entry.scope === "span" && Option.isSome(spanFieldOf(entry.filter.key))
 
 /**
  * The spans one any-span predicate matches, in its positive form. A mode without an index
  * prefilter is AND-ed with `exists`, whose key candidate prunes granules for it.
  */
 function anySpanMatch(entry: AnySpanFilter, indexMode: AttributeIndexMode | undefined): CH.Condition {
-	const mapName = entry.scope === "resource" ? "ResourceAttributes" : "SpanAttributes"
 	const positive = Struct.omit(entry.filter, ["negated"])
-	const exact = buildAttrFilterCondition(positive, mapName, indexMode)
-	const keyed =
-		positive.or === undefined &&
-		Arr.contains(UNINDEXED_MODES, positive.mode) &&
-		!(mapName === "SpanAttributes" && Option.isSome(spanFieldOf(positive.key)))
-	return keyed
-		? buildAttrFilterCondition({ key: positive.key, mode: "exists" }, mapName, indexMode).and(exact)
+	const exact = buildAttrFilterCondition(positive, mapOf(entry), indexMode)
+	return positive.or === undefined && Arr.contains(UNINDEXED_MODES, positive.mode) && !readsSpanField(entry)
+		? buildAttrFilterCondition({ key: positive.key, mode: "exists" }, mapOf(entry), indexMode).and(exact)
 		: exact
 }
 
 /**
- * `TraceId [NOT] IN` the traces with a span the predicate matches. Spans are read over the
- * window padded by an hour each side, as a trace's spans can start before or after its entry span.
+ * The traces with a span the predicate matches, among `within`'s traces when given. Spans are
+ * read over the window padded by an hour each side, as they can start before or after the entry span.
  */
-function anySpanCondition(entry: AnySpanFilter, indexMode: AttributeIndexMode | undefined): CH.Condition {
-	const matching = from(Datasources.traces)
+function anySpanTraces(
+	entry: AnySpanFilter,
+	indexMode: AttributeIndexMode | undefined,
+	within?: AnySpanFilter,
+): CHQuery<ColumnDefs, { readonly traceId: string }> {
+	return from(Datasources.traces)
 		.select(($) => ({ traceId: $.TraceId }))
 		.where(($) => [
 			$.OrgId.eq(orgIdParam),
 			$.Timestamp.gte(paddedTraceWindow.start),
 			$.Timestamp.lte(paddedTraceWindow.end),
 			anySpanMatch(entry, indexMode),
+			within === undefined
+				? undefined
+				: subqueryCond(anySpanTraces(within, indexMode), (sql) => `TraceId IN (${sql})`),
 		])
-	const operator = entry.filter.negated === true ? "NOT IN" : "IN"
-	return subqueryCond(matching, (sql) => `TraceId ${operator} (${sql})`)
+}
+
+/**
+ * One `TraceId [NOT] IN` per predicate. A kind or status compare has no index and a negated
+ * predicate's set can hold most traces, so both are matched only among the traces of a positive
+ * attribute predicate, an exact one first, when there is one: same result, a set no larger.
+ */
+function anySpanConditions(
+	filters: ReadonlyArray<AnySpanFilter>,
+	indexMode: AttributeIndexMode | undefined,
+): ReadonlyArray<CH.Condition> {
+	const selective = Arr.filter(
+		filters,
+		(entry) => entry.filter.negated !== true && entry.filter.or === undefined && !readsSpanField(entry),
+	)
+	const narrowing = Option.orElse(
+		Arr.findFirst(selective, (entry) => entry.filter.mode === "equals" || entry.filter.mode === "has"),
+		() => Arr.head(selective),
+	)
+	return Arr.map(filters, (entry) => {
+		const negated = entry.filter.negated === true
+		const within = negated || readsSpanField(entry) ? Option.getOrUndefined(narrowing) : undefined
+		return subqueryCond(
+			anySpanTraces(entry, indexMode, within),
+			(sql) => `TraceId ${negated ? "NOT IN" : "IN"} (${sql})`,
+		)
+	})
 }
 
 export interface TraceListOpts extends TracesQueryOpts {

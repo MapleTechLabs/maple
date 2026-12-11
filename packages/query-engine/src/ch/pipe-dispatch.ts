@@ -92,6 +92,7 @@ import {
 	topOperationsRollupQuery,
 } from "./queries/top-operations"
 import {
+	MAX_ANY_SPAN_FILTERS,
 	slowTracesQuery,
 	spanSearchQuery,
 	tracesBreakdownQuery,
@@ -418,6 +419,20 @@ export function compilePipeQuery(
 						)
 						const anySpan = yield* attributeFilterArrayParam("any_span_attribute_filters")
 						const anyResource = yield* attributeFilterArrayParam("any_span_resource_filters")
+						const anySpanFilters = [
+							...A.map(anySpan ?? [], (filter) => ({ scope: "span" as const, filter })),
+							...A.map(anyResource ?? [], (filter) => ({ scope: "resource" as const, filter })),
+						]
+						// Each one is a pass over the window's spans, and an OR group has no single trace set.
+						if (
+							anySpanFilters.length > MAX_ANY_SPAN_FILTERS ||
+							A.some(anySpanFilters, (entry) => entry.filter.or !== undefined)
+						) {
+							return yield* new QueryBuilderError({
+								code: "InvalidLiteral",
+								message: `pipe \`${pipe}\` takes at most ${MAX_ANY_SPAN_FILTERS} any-span filters, without OR groups`,
+							})
+						}
 						return yield* compile(
 							tracesRootListQuery({
 								attributeIndexMode: attributeIndexMode(capabilities, "traces"),
@@ -455,13 +470,7 @@ export function compilePipeQuery(
 									equalsFilter("resource_filter_key", "resource_filter_value"),
 									passedResourceFilters,
 								),
-								anySpanFilters: [
-									...A.map(anySpan ?? [], (filter) => ({ scope: "span" as const, filter })),
-									...A.map(anyResource ?? [], (filter) => ({
-										scope: "resource" as const,
-										filter,
-									})),
-								],
+								anySpanFilters,
 							}),
 							{ orgId, startTime, endTime },
 						)

@@ -14,6 +14,7 @@ import type {
 	SpanResult,
 } from "./types"
 import { toSpanResult } from "./row-mappers"
+import { MAX_ANY_SPAN_FILTERS } from "../ch/queries/traces"
 import { safeUInt } from "./sql-utils"
 import { formatWarehouseDateTime, parseWarehouseDateTime } from "../datetime"
 
@@ -81,8 +82,6 @@ export const searchTraces = Effect.fn("Observability.searchTraces")(function* (i
 	} satisfies SearchTracesOutput
 })
 
-/** Each any-span predicate is one more pass over the window's spans, so they are few. */
-export const MAX_ANY_SPAN_FILTERS = 4
 /** The widest window an any-span search reads: a predicate's trace set grows with the window. */
 export const MAX_ANY_SPAN_WINDOW_HOURS = 24
 

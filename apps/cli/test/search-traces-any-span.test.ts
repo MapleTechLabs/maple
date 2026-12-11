@@ -6,7 +6,7 @@ import { afterAll, beforeAll, expect, test } from "bun:test"
 import { mkdtempSync, rmSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
-import { Array as Arr, Effect, Record as Rec, Schema, String as Str } from "effect"
+import { Array as Arr, Effect, Option, Record as Rec, Schema, String as Str } from "effect"
 import schemaSql from "@maple/local-server/schema/local-schema.sql" with { type: "text" }
 import { OrgId, UserId } from "@maple/primitives"
 import { Chdb } from "@maple/local-server/chdb"
@@ -50,6 +50,8 @@ interface SeedSpan {
 interface SeedTrace {
 	readonly org?: string
 	readonly name: string
+	/** Carries the trace id of the trace with this name: ids are unique per org only. */
+	readonly sameIdAs?: string
 	/** The first span is the root; each later span is a child of the one before it. */
 	readonly spans: ReadonlyArray<SeedSpan>
 }
@@ -100,10 +102,21 @@ const traces: ReadonlyArray<SeedTrace> = [
 		name: "other-org",
 		spans: [{ kind: "Server", attributes: { tenant: "acme", ...POSTGRES, tags: '["blue"]' } }],
 	},
+	// Another org's span under `plain`'s trace id: only the org filter keeps it out of `plain`.
+	{
+		org: OTHER_ORG_ID,
+		name: "other-org-same-id",
+		sameIdAs: "plain",
+		spans: [{ kind: "Client", attributes: { tenant: "acme", ...POSTGRES, tags: '["blue"]' } }],
+	},
 ]
 
 const hex = (value: number, width: number) => Str.padStart(width, "0")(value.toString(16))
-const traceIdOf = (index: number) => hex(index + 1, 32)
+const traceIdOf = (index: number) => {
+	const shared = traces[index]?.sameIdAs
+	const owner = Arr.findFirstIndex(traces, (trace) => trace.name === shared)
+	return hex(Option.getOrElse(owner, () => index) + 1, 32)
+}
 const spanIdOf = (trace: number, span: number) => hex((trace + 1) * 16 + span, 16)
 /** `late-child` roots at hour 23, half an hour before the window ends; the rest an hour apart. */
 const rootHour = (trace: SeedTrace, index: number) => (trace.name === "late-child" ? 23 : index + 1)
@@ -116,7 +129,12 @@ const rows = Arr.flatMap(traces, (trace, index) =>
 	),
 )
 
-const nameByTraceId = Rec.fromEntries(Arr.map(traces, (trace, index) => [traceIdOf(index), trace.name]))
+// This org's traces only: another org's span may carry one of their ids.
+const nameByTraceId = Rec.fromEntries(
+	Arr.flatMap(traces, (trace, index): ReadonlyArray<readonly [string, string]> =>
+		trace.org === undefined ? [[traceIdOf(index), trace.name]] : [],
+	),
+)
 const decodeRows = decodeJsonEachRow(Schema.Record(Schema.String, Schema.Unknown))
 const ExplainLine = Schema.Struct({ explain: Schema.String })
 const decodeExplain = decodeJsonEachRow(ExplainLine)
@@ -323,8 +341,53 @@ describeWithChdb("search_traces any-span filters on chDB", () => {
 	})
 
 	test("another org's spans never match, and never bring their trace in", async () => {
-		expect(await search({ anySpanFilters: [span("tags", { mode: "has", value: "blue" })] })).toEqual([
+		const blue = span("tags", { mode: "has", value: "blue" })
+		// `plain` shares its trace id with a blue span of another org.
+		expect(await search({ anySpanFilters: [blue] })).toEqual(["child-only"])
+		expect(await search({ anySpanFilters: [{ ...blue, negated: true }] })).toContain("plain")
+		// The narrowing set is org-bound too: that span is also the other org's tenant=acme client.
+		expect(
+			await search({
+				anySpanFilters: [span("tenant", { value: "acme" }), span("span.kind", { value: "internal" })],
+			}),
+		).toEqual(["different-spans", "root-only"])
+		expect(
+			await search({
+				anySpanFilters: [
+					span("span.kind", { value: "client" }),
+					span("db.system", { value: "postgres" }),
+				],
+			}),
+		).not.toContain("plain")
+	})
+
+	test("kind, status and negated conditions give the same traces beside a narrowing condition", async () => {
+		const acme = span("tenant", { value: "acme" })
+		const postgres = span("db.system", { value: "postgres" })
+		const client = span("span.kind", { value: "client" })
+		const failed = span("status.code", { value: "error" })
+		// Narrowed by the exact condition, whichever position it has.
+		expect(await search({ anySpanFilters: [client, postgres] })).toEqual([
+			"late-child",
+			"different-spans",
 			"child-only",
+		])
+		expect(await search({ anySpanFilters: [failed, acme] })).toEqual(["root-only"])
+		expect(await search({ anySpanFilters: [acme, failed] })).toEqual(["root-only"])
+		expect(await search({ anySpanFilters: [{ ...client, negated: true }, acme] })).toEqual(["root-only"])
+		expect(await search({ anySpanFilters: [{ ...failed, negated: true }, postgres, client] })).toEqual([
+			"late-child",
+			"different-spans",
+		])
+		// Narrowed by a substring condition when no exact one is given.
+		expect(
+			await search({
+				anySpanFilters: [failed, span("db.system", { mode: "contains", value: "POSTGR" })],
+			}),
+		).toEqual(["child-only"])
+		// Nothing to narrow by: the sets are read over the whole window.
+		expect(await search({ anySpanFilters: [failed, { ...client, negated: true }] })).toEqual([
+			"root-only",
 		])
 	})
 
@@ -352,12 +415,13 @@ describeWithChdb("search_traces any-span filters on chDB", () => {
 		const reads = Arr.filter(statements, Str.includes("FROM traces"))
 		expect(reads).toHaveLength(1)
 		const sql = Arr.join(reads, "")
-		// One page read behind the semi-joins, then a seek of its keys: each trace set is built once.
-		expect(occurrences(sql, "TraceId IN (SELECT")).toBe(1)
+		// One page read behind the semi-joins, then a seek of its keys. The negated set is matched
+		// among the exact condition's traces, so that set appears a second time inside it.
+		expect(occurrences(sql, "TraceId IN (SELECT")).toBe(2)
 		expect(occurrences(sql, "TraceId NOT IN (SELECT")).toBe(1)
 		expect(sql).toContain("(traces.ServiceName, toStartOfFiveMinutes(traces.Timestamp), traces.TraceId")
-		expect(occurrences(sql, "subtractHours(")).toBe(2)
-		expect(occurrences(sql, "addHours(")).toBe(2)
+		expect(occurrences(sql, "subtractHours(")).toBe(3)
+		expect(occurrences(sql, "addHours(")).toBe(3)
 
 		const explain = (statement: string) =>
 			Arr.join(
@@ -376,5 +440,16 @@ describeWithChdb("search_traces any-span filters on chDB", () => {
 		expect(set).toContain("PrimaryKey")
 		expect(set).toContain("idx_span_attr_keys")
 		expect(set).toContain("idx_span_attr_vals")
+
+		// The negated set, narrowed: still on the key and the attribute index.
+		const negated = Str.replace(
+			/\)\s*ORDER BY ts DESC[\s\S]*$/,
+			"",
+		)(Str.split("TraceId NOT IN (")(sql)[1] ?? "")
+		const narrowed = explain(negated)
+		// The narrowing set's ids reach the sort key, which holds TraceId, and the trace id index.
+		expect(narrowed).toMatch(/TraceId in \d+-element set/)
+		expect(narrowed).toContain("idx_trace_id")
+		expect(narrowed).toContain("idx_span_attr_keys")
 	})
 })

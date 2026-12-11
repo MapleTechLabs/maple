@@ -21243,7 +21243,7 @@ SELECT
         OFFSET 0
         FORMAT JSON
 
--- pipe:list_traces:any-span:baseline  [6a71ad80]
+-- pipe:list_traces:any-span:baseline  [da7b80d2]
 SELECT
           traces.TraceId AS traceId,
           traces.Timestamp AS startTime,
@@ -21293,7 +21293,14 @@ SELECT
         WHERE traces.OrgId = 'org_sql_catalog'
           AND traces.Timestamp >= subtractHours(toDateTime('2026-01-01 10:30:00'), 1)
           AND traces.Timestamp <= addHours(toDateTime('2026-01-03 14:15:00'), 1)
-          AND (mapContains(SpanAttributes, 'cache.hit') AND SpanAttributes['cache.hit'] != ''))
+          AND (mapContains(SpanAttributes, 'cache.hit') AND SpanAttributes['cache.hit'] != '')
+          AND TraceId IN (SELECT
+          traces.TraceId AS traceId
+        FROM traces
+        WHERE traces.OrgId = 'org_sql_catalog'
+          AND traces.Timestamp >= subtractHours(toDateTime('2026-01-01 10:30:00'), 1)
+          AND traces.Timestamp <= addHours(toDateTime('2026-01-03 14:15:00'), 1)
+          AND if(SpanAttributes['db.system'] != '', SpanAttributes['db.system'], SpanAttributes['db.system.name']) = 'postgresql'))
           AND TraceId IN (SELECT
           traces.TraceId AS traceId
         FROM traces
@@ -21308,7 +21315,7 @@ SELECT
         LIMIT 20
         FORMAT JSON
 
--- pipe:list_traces:any-span:bloom  [c1581280]
+-- pipe:list_traces:any-span:bloom  [db1ecaea]
 SELECT
           traces.TraceId AS traceId,
           traces.Timestamp AS startTime,
@@ -21358,7 +21365,14 @@ SELECT
         WHERE traces.OrgId = 'org_sql_catalog'
           AND traces.Timestamp >= subtractHours(toDateTime('2026-01-01 10:30:00'), 1)
           AND traces.Timestamp <= addHours(toDateTime('2026-01-03 14:15:00'), 1)
-          AND (has(mapKeys(SpanAttributes), 'cache.hit') AND (mapContains(SpanAttributes, 'cache.hit') AND SpanAttributes['cache.hit'] != '')))
+          AND (has(mapKeys(SpanAttributes), 'cache.hit') AND (mapContains(SpanAttributes, 'cache.hit') AND SpanAttributes['cache.hit'] != ''))
+          AND TraceId IN (SELECT
+          traces.TraceId AS traceId
+        FROM traces
+        WHERE traces.OrgId = 'org_sql_catalog'
+          AND traces.Timestamp >= subtractHours(toDateTime('2026-01-01 10:30:00'), 1)
+          AND traces.Timestamp <= addHours(toDateTime('2026-01-03 14:15:00'), 1)
+          AND (((has(mapKeys(SpanAttributes), 'db.system') OR has(mapKeys(SpanAttributes), 'db.system.name')) AND has(mapValues(SpanAttributes), 'postgresql')) AND if(SpanAttributes['db.system'] != '', SpanAttributes['db.system'], SpanAttributes['db.system.name']) = 'postgresql')))
           AND TraceId IN (SELECT
           traces.TraceId AS traceId
         FROM traces
@@ -21373,7 +21387,7 @@ SELECT
         LIMIT 20
         FORMAT JSON
 
--- pipe:list_traces:any-span:text  [041ad0a4]
+-- pipe:list_traces:any-span:text  [c7d5d38e]
 SELECT
           traces.TraceId AS traceId,
           traces.Timestamp AS startTime,
@@ -21423,7 +21437,14 @@ SELECT
         WHERE traces.OrgId = 'org_sql_catalog'
           AND traces.Timestamp >= subtractHours(toDateTime('2026-01-01 10:30:00'), 1)
           AND traces.Timestamp <= addHours(toDateTime('2026-01-03 14:15:00'), 1)
-          AND (has(mapKeys(SpanAttributes), 'cache.hit') AND (mapContains(SpanAttributes, 'cache.hit') AND SpanAttributes['cache.hit'] != '')))
+          AND (has(mapKeys(SpanAttributes), 'cache.hit') AND (mapContains(SpanAttributes, 'cache.hit') AND SpanAttributes['cache.hit'] != ''))
+          AND TraceId IN (SELECT
+          traces.TraceId AS traceId
+        FROM traces
+        WHERE traces.OrgId = 'org_sql_catalog'
+          AND traces.Timestamp >= subtractHours(toDateTime('2026-01-01 10:30:00'), 1)
+          AND traces.Timestamp <= addHours(toDateTime('2026-01-03 14:15:00'), 1)
+          AND ((has(SpanAttributeItems, concat('db.system', char(31), 'postgresql')) OR has(SpanAttributeItems, concat('db.system.name', char(31), 'postgresql'))) AND if(SpanAttributes['db.system'] != '', SpanAttributes['db.system'], SpanAttributes['db.system.name']) = 'postgresql')))
           AND TraceId IN (SELECT
           traces.TraceId AS traceId
         FROM traces

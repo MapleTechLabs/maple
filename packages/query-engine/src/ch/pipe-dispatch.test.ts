@@ -118,7 +118,8 @@ describe("compilePipeQuery", () => {
 				},
 				bloom,
 			)!.sql
-			expect(occurrences(sql, "TraceId IN (SELECT")).toBe(1)
+			// The negated set is matched among the exact condition's traces, hence the second IN.
+			expect(occurrences(sql, "TraceId IN (SELECT")).toBe(2)
 			expect(occurrences(sql, "TraceId NOT IN (SELECT")).toBe(1)
 			expect(sql).not.toContain("minOrNull(ts)")
 			expect(sql).toContain(
@@ -132,7 +133,38 @@ describe("compilePipeQuery", () => {
 			expect(occurrences(sql, "ServiceName = 'api'")).toBe(1)
 			// The offset pages the keys; the seek returns exactly that page.
 			expect(occurrences(sql, "OFFSET 40")).toBe(1)
-			expect(occurrences(sql, "subtractHours(")).toBe(2)
+			expect(occurrences(sql, "subtractHours(")).toBe(3)
+		})
+
+		it("matches kind, status and negated conditions among an exact condition's traces", () => {
+			const anySpan = (filters: ReadonlyArray<Record<string, unknown>>) =>
+				compilePipeQuery(
+					"list_traces",
+					{ ...baseParams(), any_span_attribute_filters: filters },
+					bloom,
+				)!.sql
+			const kind = { key: "span.kind", value: "client", mode: "equals" }
+			const noRetry = { key: "retry.count", mode: "exists", negated: true }
+			const route = { key: "http.route", value: "/checkout", mode: "contains" }
+			const user = { key: "tenant", value: "u1", mode: "equals" }
+			const sets = (sql: string) => occurrences(sql, "TraceId IN (SELECT")
+
+			// Nothing to narrow by: each set is read over the whole padded window.
+			const alone = anySpan([kind, noRetry])
+			expect(sets(alone)).toBe(1)
+			expect(occurrences(alone, "subtractHours(")).toBe(2)
+
+			// The exact condition narrows both, though a substring condition comes first:
+			// three sets of their own, and the exact one again inside kind and inside the negation.
+			const withExact = anySpan([kind, noRetry, route, user])
+			expect(sets(withExact)).toBe(5)
+			expect(occurrences(withExact, "has(mapValues(SpanAttributes), 'u1')")).toBe(3)
+			expect(occurrences(withExact, "positionCaseInsensitive(SpanAttributes['http.route']")).toBe(1)
+
+			// With no exact condition, the first positive attribute condition does.
+			const withSubstring = anySpan([kind, route])
+			expect(sets(withSubstring)).toBe(3)
+			expect(occurrences(withSubstring, "positionCaseInsensitive(SpanAttributes['http.route']")).toBe(2)
 		})
 
 		it("gives a mode without an index prefilter the key candidate of exists", () => {
@@ -163,6 +195,38 @@ describe("compilePipeQuery", () => {
 			expect(lowered).toBeDefined()
 			const error = Effect.runSync(Effect.flip(lowered ?? Effect.void))
 			expect(String(error)).toContain("any_span_attribute_filters")
+		})
+
+		it("holds the any-span cap at the pipe, and takes no OR group there", () => {
+			const refusal = (params: Record<string, unknown>) =>
+				String(
+					Effect.runSync(
+						Effect.flip(
+							lowerPipeQuery("list_traces", { ...baseParams(), ...params }) ?? Effect.void,
+						),
+					),
+				)
+			const five = Arr.makeBy(5, (i) => ({ key: `k${i}`, value: "v", mode: "equals" }))
+			expect(refusal({ any_span_attribute_filters: five })).toContain("at most 4 any-span filters")
+			// The cap counts both scopes together.
+			expect(
+				refusal({
+					any_span_attribute_filters: Arr.take(five, 3),
+					any_span_resource_filters: Arr.take(five, 2),
+				}),
+			).toContain("at most 4 any-span filters")
+			expect(
+				refusal({
+					any_span_attribute_filters: [
+						{
+							key: "a",
+							value: "1",
+							mode: "equals",
+							or: [{ key: "b", value: "2", mode: "equals" }],
+						},
+					],
+				}),
+			).toContain("without OR groups")
 		})
 	})
 

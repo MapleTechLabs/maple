@@ -61,6 +61,8 @@ export const scopedTraceFilters = Effect.fn("McpTool.scopedTraceFilters")(functi
 	name: "attribute_filters" | "any_span_filters" | "attribute_key",
 	entries: ReadonlyArray<AttributeFilterParam> | undefined,
 	known: Effect.Effect<KnownAttributeKeys, E, R>,
+	/** A cap below the shared one, checked first so the message names the cap that applies. */
+	max?: number,
 ) {
 	const refuse = (message: string) =>
 		new McpInvalidInputError({
@@ -71,6 +73,9 @@ export const scopedTraceFilters = Effect.fn("McpTool.scopedTraceFilters")(functi
 					? 'attribute_key="user.id" attribute_value="abc123"'
 					: `${name}=[{"key":"http.route","value":"/checkout"}]`,
 		})
+	if (max !== undefined && (entries ?? []).length > max) {
+		return yield* refuse(`${name} takes at most ${max} conditions; got ${(entries ?? []).length}.`)
+	}
 	const parsed = engineAttributeFilters(entries ?? [])
 	if (Result.isFailure(parsed)) {
 		return yield* refuse(Str.replace("attribute_filters", name)(parsed.failure))
@@ -124,13 +129,23 @@ export const describeFilter = (filter: {
 	return `${filter.negated === true ? "not " : ""}${text}${filter.scope === "resource" ? " (resource)" : ""}`
 }
 
-/** Why an any-span filter list cannot run: too many, or a value that also matches a missing key. */
-export const anySpanFilterRefusal = (
-	filters: ReadonlyArray<ScopedTraceFilter>,
-	max: number,
-): Option.Option<string> => {
-	if (filters.length > max) {
-		return Option.some(`any_span_filters takes at most ${max} conditions; got ${filters.length}.`)
+/** Kind and status code are set on every span, so `exists` on them says nothing about a trace. */
+const alwaysPresent = ({ scope, filter }: ScopedTraceFilter) =>
+	scope === "span" &&
+	filter.mode === "exists" &&
+	Option.exists(spanFieldOf(filter.key), (field) => field.values.length > 0)
+
+/**
+ * Why an any-span filter list cannot run: a condition every span meets, or a value that also
+ * matches a missing key.
+ */
+export const anySpanFilterRefusal = (filters: ReadonlyArray<ScopedTraceFilter>): Option.Option<string> => {
+	const everySpan = Arr.findFirst(filters, alwaysPresent)
+	if (Option.isSome(everySpan)) {
+		const { key } = everySpan.value.filter
+		return Option.some(
+			`any_span_filters "${key}" with mode exists is true of every span, so it selects every trace or none. Give it a value: {"key":"${key}","value":"..."}.`,
+		)
 	}
 	return Option.map(
 		Arr.findFirst(filters, ({ filter }) =>
