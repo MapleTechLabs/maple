@@ -834,7 +834,7 @@
 	"packages/effect-sdk/src/server/events.ts": 6,
 	"packages/effect-sdk/src/server/flushable.ts": 1,
 	"packages/effect-sdk/src/server/platform.ts": 1,
-	"packages/effect-sdk/src/shared/baggage-attributes.ts": [0, 1],
+	"packages/effect-sdk/src/shared/baggage-attributes.ts": 1,
 	"packages/effect-sdk/src/shared/flushable-logger.ts": 3,
 	"packages/effect-sdk/src/shared/flushable-tracer.test.ts": 1,
 	"packages/effect-sdk/src/shared/span-timeline.test.ts": 1,
