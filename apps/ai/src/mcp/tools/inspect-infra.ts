@@ -185,6 +185,7 @@ export function registerInspectInfraTool(server: McpToolRegistrar) {
 			),
 			...WINDOW.fields,
 		}),
+		untrustedOutput: true,
 		hints: { readOnly: true },
 		permission: "telemetry:read",
 		phrases: ["Inspecting infrastructure", "Checking resource usage"],

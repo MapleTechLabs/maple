@@ -82,6 +82,7 @@ export function registerIngestUsageTool(server: McpToolRegistrar) {
 			service: P.service(),
 		}),
 		aliases: P.SERVICE_ALIASES,
+		untrustedOutput: true,
 		hints: { readOnly: true },
 		permission: "telemetry:read",
 		phrases: ["Measuring ingest volume"],
