@@ -266,7 +266,7 @@ const BuiltinForm = (h: H, v: EditorView, form: RuleForm) => {
 			className: "border-t border-dashed px-3 py-2 text-xs text-muted-foreground",
 		}).children(
 			h.span.children(
-				"Measured on entry spans: server and consumer spans, and trace roots. A service that records failures on child spans and returns success from its entry point stays healthy here.",
+				"Measured on entry spans: server and consumer spans, and trace roots. A service that records failures on internal child spans and returns success from its entry point stays healthy here.",
 			),
 			Button(h, { variant: "link", size: "xs" }, ["Open in query builder"]).on(
 				"click",
