@@ -1,6 +1,7 @@
 // Continuous profiling reads for the dashboard: the sample types in a scope, and the heaviest
 // stacks of one. A scope is a service's window or the spans of one trace, never the whole org.
 import {
+	ProfileDimensionsResponse,
 	type ProfileSampleTypesRequest,
 	type ProfileStacksRequest,
 	QueryEngineValidationError,
@@ -9,7 +10,7 @@ import {
 import { baselineWarehouseCapabilities, CH } from "@maple/query-engine"
 import { Queries, queryDefinitionCacheIdentity } from "@maple/query-engine/registry"
 import { timeRangeCache } from "@maple/query-engine/runtime"
-import { Clock, Effect, Array as Arr } from "effect"
+import { Clock, Effect, Option, Array as Arr } from "effect"
 import { makeQueryRunners, type QueryRunnerDeps } from "@maple/backend/queries/query-runner"
 import { isMissingProfiles } from "@maple/backend/services/warehouse/missing-table"
 
@@ -25,6 +26,8 @@ export const PROFILE_STACKS_FALLBACK_CAP = 250
 const RESPONSE_LIMIT = "@maple/query-engine/execution/WarehouseResponseLimitError"
 
 const EMPTY_STACKS = { stacks: [], totalValue: 0, totalStacks: 0, truncated: false }
+
+const EMPTY_DIMENSIONS = new ProfileDimensionsResponse({ instances: [], pods: [], threads: [] })
 
 /** A read names a service, or a trace with its spans: nothing reads every stack of an org. */
 const requireScope = (payload: ProfileSampleTypesRequest) =>
@@ -49,6 +52,21 @@ export const makeProfileReads = (deps: QueryRunnerDeps) => {
 		yield* requireScope(payload)
 		return yield* runQuery(Queries.profileSampleTypes, tenant, payload).pipe(
 			Effect.catchIf(isMissingProfiles, () => Effect.succeed([])),
+		)
+	})
+
+	/** One row of value lists; empty lists for a scope without profiles or a cluster without the table. */
+	const dimensions = Effect.fn("ProfileReads.dimensions")(function* (
+		tenant: TenantContext,
+		payload: ProfileSampleTypesRequest,
+	) {
+		yield* requireScope(payload)
+		const rows = yield* runQuery(Queries.profileDimensions, tenant, payload).pipe(
+			Effect.catchIf(isMissingProfiles, () => Effect.succeed([])),
+		)
+		return Arr.head(rows).pipe(
+			Option.map((row) => new ProfileDimensionsResponse(row)),
+			Option.getOrElse(() => EMPTY_DIMENSIONS),
 		)
 	})
 
@@ -122,5 +140,5 @@ export const makeProfileReads = (deps: QueryRunnerDeps) => {
 		return read
 	})
 
-	return { sampleTypes, stacks } as const
+	return { sampleTypes, dimensions, stacks } as const
 }
