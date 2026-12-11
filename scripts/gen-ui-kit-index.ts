@@ -64,7 +64,7 @@ for (const kitRoot of KIT_ROOTS) {
 	for (const file of walk(join(root, kitRoot))) {
 		const source = readFileSync(file, "utf8").replaceAll("\r\n", "\n")
 		const relPath = relative(root, file).replaceAll("\\", "/")
-		const exports = [...source.matchAll(/^export (?:const|function) ([A-Za-z][A-Za-z0-9]*)/gm)].flatMap(
+		const exports = [...source.matchAll(/^export (?:const|function) ([A-Za-z_$][\w$]*)/gm)].flatMap(
 			([, name]) => (name === undefined ? [] : [name]),
 		)
 		const stateful = exports.includes("update")
