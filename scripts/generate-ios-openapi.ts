@@ -179,6 +179,7 @@ function render(): { text: string; doc: JsonObject } {
 	dropPropertyNames(doc)
 	collapseNullableUnions(doc)
 	collapseErrorResponses(doc)
+	openClosedObjects(doc)
 	mergeDuplicateComponents(doc)
 	renameEncodedComponents(doc)
 	sweepUnreachableSchemas(doc)
@@ -232,7 +233,7 @@ function prunePaths(doc: JsonObject): void {
 /**
  * Pass 1b: drop `propertyNames`. Effect emits it beside `additionalProperties: false` for a
  * struct that rejects extra members (`DevicePublicJwk`); it restates the declared keys as a
- * union Swift cannot use, and `additionalProperties: false` already says the same thing.
+ * union Swift cannot use (and `openClosedObjects` drops the `additionalProperties: false` beside it).
  */
 function dropPropertyNames(node: JsonValue | undefined): void {
 	const array = asArray(node)
@@ -241,6 +242,20 @@ function dropPropertyNames(node: JsonValue | undefined): void {
 	if (object === undefined) return
 	delete object.propertyNames
 	Object.values(object).forEach(dropPropertyNames)
+}
+
+/**
+ * Pass 3a: drop `additionalProperties: false`. The generator turns it into a decode that throws
+ * on any unknown key, so a field the server adds later breaks every shipped build (#3018's
+ * `first_acknowledged_at` broke Home on 1.0.0 (1584)). Left out, extra keys are ignored.
+ */
+function openClosedObjects(node: JsonValue | undefined): void {
+	const array = asArray(node)
+	if (array !== undefined) return array.forEach(openClosedObjects)
+	const object = asObject(node)
+	if (object === undefined) return
+	if (object.additionalProperties === false) delete object.additionalProperties
+	Object.values(object).forEach(openClosedObjects)
 }
 
 /**
@@ -597,12 +612,10 @@ function errorEnvelopeSchema(): JsonObject {
 		title: "Error",
 		description: "Every Maple API failure returns this envelope. Branch on `error._tag`.",
 		required: ["error"],
-		additionalProperties: false,
 		properties: {
 			error: {
 				type: "object",
 				required: ["_tag", "type", "code", "title", "message", "retryable", "recovery"],
-				additionalProperties: false,
 				properties: {
 					_tag: string("Stable semantic error tag. Branch on this exact value."),
 					type: string("Coarse error class, e.g. `authentication_error`."),

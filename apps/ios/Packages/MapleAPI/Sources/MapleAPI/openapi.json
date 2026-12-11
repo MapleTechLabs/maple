@@ -2,7 +2,6 @@
   "components": {
     "schemas": {
       "AlertCheck": {
-        "additionalProperties": false,
         "description": "One recorded evaluation of an alert rule: the observed value, the verdict, and how it moved the incident state machine. Checks form the rule's audit trail.",
         "examples": [
           {
@@ -135,7 +134,6 @@
         "type": "object"
       },
       "AlertCheckList": {
-        "additionalProperties": false,
         "description": "A cursor-paginated page of alert checks, newest first.",
         "properties": {
           "data": {
@@ -179,7 +177,6 @@
         "type": "object"
       },
       "AlertDelivery": {
-        "additionalProperties": false,
         "description": "One notification delivery attempt produced by an alert rule. This is the canonical delivery-history resource used by both the dashboard and API clients.",
         "properties": {
           "attempt_number": {
@@ -256,7 +253,6 @@
         "type": "object"
       },
       "AlertDeliveryList": {
-        "additionalProperties": false,
         "description": "Cursor-paginated list envelope wrapping a page of objects.",
         "properties": {
           "data": {
@@ -300,7 +296,6 @@
         "type": "object"
       },
       "AlertIncident": {
-        "additionalProperties": false,
         "description": "A period during which an alert rule's condition held: opened after enough consecutive breaches, resolved by the scheduler after enough consecutive healthy checks. An open incident can be acknowledged to pause reminders; resolution is scheduler-driven.",
         "examples": [
           {
@@ -412,7 +407,6 @@
             "$ref": "#/components/schemas/_maple_AlertIncidentId"
           },
           "labels": {
-            "additionalProperties": false,
             "description": "The service and environment the incident is about, for rules whose `group_key` does not say (today `anomaly` rules). Alert silences match `services` and `environments` against these first. Absent when not recorded.",
             "properties": {
               "environment": {
@@ -527,7 +521,6 @@
         "type": "object"
       },
       "AlertIncidentActor": {
-        "additionalProperties": false,
         "properties": {
           "name": {
             "description": "Display name as the source reported it, or `null` when none was available.",
@@ -545,7 +538,6 @@
         "type": "object"
       },
       "AlertIncidentEscalation": {
-        "additionalProperties": false,
         "description": "How far the incident's latest escalation chain run has got.",
         "properties": {
           "chain_id": {
@@ -632,7 +624,6 @@
         "type": "object"
       },
       "AlertIncidentEvent": {
-        "additionalProperties": false,
         "description": "One entry in an alert incident's activity log, oldest first.",
         "properties": {
           "actor": {
@@ -666,7 +657,6 @@
             "type": "string"
           },
           "page": {
-            "additionalProperties": false,
             "description": "Set on a `paged` event. Never carries the address.",
             "properties": {
               "channel": {
@@ -717,7 +707,6 @@
         "type": "object"
       },
       "AlertIncidentEventList": {
-        "additionalProperties": false,
         "description": "An incident's activity, oldest first.",
         "properties": {
           "data": {
@@ -741,7 +730,6 @@
         "type": "object"
       },
       "AlertIncidentList": {
-        "additionalProperties": false,
         "description": "A cursor-paginated page of alert incidents.",
         "properties": {
           "data": {
@@ -790,7 +778,6 @@
         "type": "object"
       },
       "AlertQueryTiming": {
-        "additionalProperties": false,
         "description": "Raw SQL rules only: one check timed against the time limit of the rule's interval.",
         "properties": {
           "elapsed_ms": {
@@ -840,7 +827,6 @@
         "type": "object"
       },
       "AlertRule": {
-        "additionalProperties": false,
         "description": "A monitor that evaluates a built-in signal, query-builder query, or raw SQL over a rolling window and opens incidents when the threshold condition holds for enough consecutive checks. Metrics use the same query-builder path as metric charts. Notifications are delivered to the referenced alert destinations.",
         "examples": [
           {
@@ -1223,7 +1209,6 @@
         "type": "object"
       },
       "AlertRuleCreateParams": {
-        "additionalProperties": false,
         "description": "Request body for creating an alert rule. Signal-specific fields (`apdex_threshold_ms`, `query_builder_draft`, `raw_query_*`) are required by their respective `signal_type` and validated server-side.",
         "examples": [
           {
@@ -1422,7 +1407,6 @@
         "type": "object"
       },
       "AlertRuleList": {
-        "additionalProperties": false,
         "description": "A cursor-paginated page of alert rules.",
         "properties": {
           "data": {
@@ -1466,7 +1450,6 @@
         "type": "object"
       },
       "AlertRulePreviewFiringSpan": {
-        "additionalProperties": false,
         "description": "A span during which the rule's state machine would have held an open incident.",
         "properties": {
           "end": {
@@ -1492,7 +1475,6 @@
         "type": "object"
       },
       "AlertRulePreviewParams": {
-        "additionalProperties": false,
         "description": "Request body for previewing what a rule definition would have observed over a historical range.",
         "properties": {
           "end_time": {
@@ -1514,7 +1496,6 @@
         "type": "object"
       },
       "AlertRulePreviewPoint": {
-        "additionalProperties": false,
         "properties": {
           "bucket": {
             "type": "string"
@@ -1548,7 +1529,6 @@
         "type": "object"
       },
       "AlertRulePreviewResult": {
-        "additionalProperties": false,
         "description": "Evaluator-faithful preview of a rule over a historical range: the per-window observations the scheduler would have computed, and when incidents would have fired.",
         "examples": [
           {
@@ -1669,7 +1649,6 @@
         "type": "object"
       },
       "AlertRulePreviewSeries": {
-        "additionalProperties": false,
         "properties": {
           "group_key": {
             "description": "The group this series describes, or `\"__total__\"` for ungrouped rules.",
@@ -1690,7 +1669,6 @@
         "type": "object"
       },
       "AlertThreshold": {
-        "additionalProperties": false,
         "description": "One severity tier of an alert rule.",
         "properties": {
           "destination_ids": {
@@ -1731,7 +1709,6 @@
         "type": "object"
       },
       "AnomalyIncident": {
-        "additionalProperties": false,
         "description": "A detected anomaly on a monitored signal (error rate, latency, throughput, error spike, or log volume) for a service and environment, opened by Maple's baseline detector.",
         "examples": [
           {
@@ -1879,7 +1856,6 @@
         "type": "object"
       },
       "AnomalyIncidentFingerprint": {
-        "additionalProperties": false,
         "description": "One error fingerprint participating in a consolidated error-spike incident.",
         "properties": {
           "attached_at": {
@@ -1918,7 +1894,6 @@
         "type": "object"
       },
       "AnomalyIncidentList": {
-        "additionalProperties": false,
         "description": "A cursor-paginated page of anomaly incidents, newest first.",
         "properties": {
           "data": {
@@ -1962,7 +1937,6 @@
         "type": "object"
       },
       "AnomalyIncidentTimeseries": {
-        "additionalProperties": false,
         "description": "The monitored signal's timeseries around an incident, with the baseline and threshold.",
         "examples": [
           {
@@ -2025,7 +1999,6 @@
         "type": "object"
       },
       "AnomalyTimeseriesBucket": {
-        "additionalProperties": false,
         "properties": {
           "bucket": {
             "type": "string"
@@ -2046,7 +2019,6 @@
         "type": "object"
       },
       "AttestationChallenge": {
-        "additionalProperties": false,
         "description": "A server challenge that binds an App Attest attestation to this server, user and installation.",
         "properties": {
           "challenge": {
@@ -2074,7 +2046,6 @@
       "AttributeFilter": {
         "anyOf": [
           {
-            "additionalProperties": false,
             "properties": {
               "key": {
                 "minLength": 1,
@@ -2101,7 +2072,6 @@
             "type": "object"
           },
           {
-            "additionalProperties": false,
             "properties": {
               "key": {
                 "minLength": 1,
@@ -2130,7 +2100,6 @@
             "type": "object"
           },
           {
-            "additionalProperties": false,
             "properties": {
               "key": {
                 "minLength": 1,
@@ -2165,7 +2134,6 @@
         "title": "Attribute filter"
       },
       "BreakdownItem": {
-        "additionalProperties": false,
         "properties": {
           "name": {
             "type": "string"
@@ -2182,7 +2150,6 @@
         "type": "object"
       },
       "Dashboard": {
-        "additionalProperties": false,
         "properties": {
           "created_at": {
             "type": "string"
@@ -2194,7 +2161,6 @@
             "$ref": "#/components/schemas/_maple_DashboardId"
           },
           "import_report": {
-            "additionalProperties": false,
             "properties": {
               "items": {
                 "items": {
@@ -2250,7 +2216,6 @@
             "items": {
               "anyOf": [
                 {
-                  "additionalProperties": false,
                   "properties": {
                     "default_value": {
                       "type": "string"
@@ -2267,7 +2232,6 @@
                     "source": {
                       "anyOf": [
                         {
-                          "additionalProperties": false,
                           "properties": {
                             "facet": {
                               "enum": [
@@ -2294,7 +2258,6 @@
                           "type": "object"
                         },
                         {
-                          "additionalProperties": false,
                           "properties": {
                             "attribute_key": {
                               "type": "string"
@@ -2321,7 +2284,6 @@
                           "type": "object"
                         },
                         {
-                          "additionalProperties": false,
                           "properties": {
                             "attribute_key": {
                               "type": "string"
@@ -2367,7 +2329,6 @@
                           "type": "object"
                         },
                         {
-                          "additionalProperties": false,
                           "properties": {
                             "kind": {
                               "enum": [
@@ -2408,7 +2369,6 @@
                   "type": "object"
                 },
                 {
-                  "additionalProperties": false,
                   "properties": {
                     "default_value": {
                       "type": "string"
@@ -2424,7 +2384,6 @@
                     },
                     "options": {
                       "items": {
-                        "additionalProperties": false,
                         "properties": {
                           "label": {
                             "type": "string"
@@ -2455,7 +2414,6 @@
                   "type": "object"
                 },
                 {
-                  "additionalProperties": false,
                   "properties": {
                     "default_value": {
                       "type": "string"
@@ -2494,19 +2452,16 @@
           },
           "widgets": {
             "items": {
-              "additionalProperties": false,
               "properties": {
                 "data_source": {
                   "$ref": "#/components/schemas/DashboardWidgetDataSource"
                 },
                 "display": {
-                  "additionalProperties": false,
                   "properties": {
                     "chart_id": {
                       "type": "string"
                     },
                     "chart_presentation": {
-                      "additionalProperties": false,
                       "properties": {
                         "compare_to_previous_period": {
                           "type": "boolean"
@@ -2556,7 +2511,6 @@
                     },
                     "columns": {
                       "items": {
-                        "additionalProperties": false,
                         "properties": {
                           "align": {
                             "enum": [
@@ -2577,7 +2531,6 @@
                           },
                           "thresholds": {
                             "items": {
-                              "additionalProperties": false,
                               "properties": {
                                 "color": {
                                   "type": "string"
@@ -2620,13 +2573,11 @@
                       "type": "string"
                     },
                     "funnel": {
-                      "additionalProperties": false,
                       "properties": {
                         "breakdown_by": {
                           "type": "string"
                         },
                         "filters": {
-                          "additionalProperties": false,
                           "properties": {
                             "browser_name": {
                               "type": "string"
@@ -2688,7 +2639,6 @@
                           "items": {
                             "anyOf": [
                               {
-                                "additionalProperties": false,
                                 "properties": {
                                   "attributeEquals": {
                                     "additionalProperties": {
@@ -2713,7 +2663,6 @@
                                 "type": "object"
                               },
                               {
-                                "additionalProperties": false,
                                 "properties": {
                                   "host": {
                                     "type": "string"
@@ -2735,7 +2684,6 @@
                                 "type": "object"
                               },
                               {
-                                "additionalProperties": false,
                                 "properties": {
                                   "dimension": {
                                     "enum": [
@@ -2783,7 +2731,6 @@
                       "type": "object"
                     },
                     "gauge": {
-                      "additionalProperties": false,
                       "properties": {
                         "max": {
                           "type": "number"
@@ -2802,7 +2749,6 @@
                       "type": "object"
                     },
                     "heatmap": {
-                      "additionalProperties": false,
                       "properties": {
                         "color_scale": {
                           "enum": [
@@ -2826,7 +2772,6 @@
                       "type": "object"
                     },
                     "histogram": {
-                      "additionalProperties": false,
                       "properties": {
                         "bucket_count": {
                           "type": "number"
@@ -2853,7 +2798,6 @@
                       "type": "string"
                     },
                     "markdown": {
-                      "additionalProperties": false,
                       "properties": {
                         "content": {
                           "type": "string"
@@ -2865,12 +2809,10 @@
                       "type": "object"
                     },
                     "paths": {
-                      "additionalProperties": false,
                       "properties": {
                         "anchor": {
                           "anyOf": [
                             {
-                              "additionalProperties": false,
                               "properties": {
                                 "attributeEquals": {
                                   "additionalProperties": {
@@ -2895,7 +2837,6 @@
                               "type": "object"
                             },
                             {
-                              "additionalProperties": false,
                               "properties": {
                                 "host": {
                                   "type": "string"
@@ -2938,7 +2879,6 @@
                           "type": "array"
                         },
                         "filters": {
-                          "additionalProperties": false,
                           "properties": {
                             "browser_name": {
                               "type": "string"
@@ -3011,7 +2951,6 @@
                       "type": "object"
                     },
                     "pie": {
-                      "additionalProperties": false,
                       "properties": {
                         "donut": {
                           "type": "boolean"
@@ -3038,7 +2977,6 @@
                       "type": "object"
                     },
                     "sparkline": {
-                      "additionalProperties": false,
                       "properties": {
                         "data_source": {
                           "$ref": "#/components/schemas/DashboardWidgetDataSource"
@@ -3060,7 +2998,6 @@
                     },
                     "thresholds": {
                       "items": {
-                        "additionalProperties": false,
                         "properties": {
                           "color": {
                             "type": "string"
@@ -3087,7 +3024,6 @@
                       "type": "string"
                     },
                     "x_axis": {
-                      "additionalProperties": false,
                       "properties": {
                         "label": {
                           "type": "string"
@@ -3102,7 +3038,6 @@
                       "type": "object"
                     },
                     "y_axis": {
-                      "additionalProperties": false,
                       "properties": {
                         "fit_y_axis_to_data": {
                           "type": "boolean"
@@ -3141,7 +3076,6 @@
                   "type": "string"
                 },
                 "layout": {
-                  "additionalProperties": false,
                   "properties": {
                     "h": {
                       "type": "number"
@@ -3231,7 +3165,6 @@
         "type": "object"
       },
       "DashboardList": {
-        "additionalProperties": false,
         "description": "Cursor-paginated list envelope wrapping a page of objects.",
         "properties": {
           "data": {
@@ -3275,7 +3208,6 @@
         "type": "object"
       },
       "DashboardSection": {
-        "additionalProperties": false,
         "description": "A collapsible group of widgets. A section with one tab renders as a plain header; two or more render a tab bar. Widgets join a section by setting `section_id` and `tab_id`.",
         "properties": {
           "collapsed": {
@@ -3289,7 +3221,6 @@
           },
           "tabs": {
             "items": {
-              "additionalProperties": false,
               "properties": {
                 "id": {
                   "type": "string"
@@ -3321,7 +3252,6 @@
       "DashboardTimeRange": {
         "anyOf": [
           {
-            "additionalProperties": false,
             "properties": {
               "type": {
                 "enum": [
@@ -3340,7 +3270,6 @@
             "type": "object"
           },
           {
-            "additionalProperties": false,
             "properties": {
               "end_time": {
                 "type": "string"
@@ -3366,7 +3295,6 @@
         "title": "Dashboard time range"
       },
       "DashboardWidgetData": {
-        "additionalProperties": false,
         "description": "Per-widget data for one batch, in request order, plus the resolved variable values.",
         "properties": {
           "object": {
@@ -3397,7 +3325,6 @@
         "type": "object"
       },
       "DashboardWidgetDataOutcome": {
-        "additionalProperties": false,
         "description": "One widget's result. A widget that cannot be served fails inside the 200 so its neighbours still render.",
         "properties": {
           "data": {},
@@ -3430,7 +3357,6 @@
         "type": "object"
       },
       "DashboardWidgetDataParams": {
-        "additionalProperties": false,
         "properties": {
           "requests": {
             "items": {
@@ -3458,7 +3384,6 @@
         "type": "object"
       },
       "DashboardWidgetDataRequest": {
-        "additionalProperties": false,
         "properties": {
           "max_data_points": {
             "exclusiveMinimum": 0,
@@ -3485,7 +3410,6 @@
       "DashboardWidgetDataSource": {
         "anyOf": [
           {
-            "additionalProperties": false,
             "properties": {
               "columns": {
                 "items": {
@@ -3529,10 +3453,8 @@
                 "type": "string"
               },
               "transform": {
-                "additionalProperties": false,
                 "properties": {
                   "compute_ratio": {
-                    "additionalProperties": false,
                     "properties": {
                       "denominator_names": {
                         "items": {
@@ -3557,7 +3479,6 @@
                     "type": "object"
                   },
                   "flatten_series": {
-                    "additionalProperties": false,
                     "properties": {
                       "value_field": {
                         "type": "string"
@@ -3569,7 +3490,6 @@
                     "type": "object"
                   },
                   "hide_series": {
-                    "additionalProperties": false,
                     "properties": {
                       "base_names": {
                         "items": {
@@ -3587,7 +3507,6 @@
                     "type": "number"
                   },
                   "reduce_to_value": {
-                    "additionalProperties": false,
                     "properties": {
                       "aggregate": {
                         "enum": [
@@ -3610,7 +3529,6 @@
                     "type": "object"
                   },
                   "sort_by": {
-                    "additionalProperties": false,
                     "properties": {
                       "direction": {
                         "enum": [
@@ -3641,7 +3559,6 @@
             "type": "object"
           },
           {
-            "additionalProperties": false,
             "properties": {
               "display_type": {
                 "type": "string"
@@ -3659,10 +3576,8 @@
                 "type": "string"
               },
               "transform": {
-                "additionalProperties": false,
                 "properties": {
                   "compute_ratio": {
-                    "additionalProperties": false,
                     "properties": {
                       "denominator_names": {
                         "items": {
@@ -3687,7 +3602,6 @@
                     "type": "object"
                   },
                   "flatten_series": {
-                    "additionalProperties": false,
                     "properties": {
                       "value_field": {
                         "type": "string"
@@ -3699,7 +3613,6 @@
                     "type": "object"
                   },
                   "hide_series": {
-                    "additionalProperties": false,
                     "properties": {
                       "base_names": {
                         "items": {
@@ -3717,7 +3630,6 @@
                     "type": "number"
                   },
                   "reduce_to_value": {
-                    "additionalProperties": false,
                     "properties": {
                       "aggregate": {
                         "enum": [
@@ -3740,7 +3652,6 @@
                     "type": "object"
                   },
                   "sort_by": {
-                    "additionalProperties": false,
                     "properties": {
                       "direction": {
                         "enum": [
@@ -3770,7 +3681,6 @@
             "type": "object"
           },
           {
-            "additionalProperties": false,
             "properties": {
               "display_type": {
                 "type": "string"
@@ -3794,10 +3704,8 @@
                 "type": "string"
               },
               "transform": {
-                "additionalProperties": false,
                 "properties": {
                   "compute_ratio": {
-                    "additionalProperties": false,
                     "properties": {
                       "denominator_names": {
                         "items": {
@@ -3822,7 +3730,6 @@
                     "type": "object"
                   },
                   "flatten_series": {
-                    "additionalProperties": false,
                     "properties": {
                       "value_field": {
                         "type": "string"
@@ -3834,7 +3741,6 @@
                     "type": "object"
                   },
                   "hide_series": {
-                    "additionalProperties": false,
                     "properties": {
                       "base_names": {
                         "items": {
@@ -3852,7 +3758,6 @@
                     "type": "number"
                   },
                   "reduce_to_value": {
-                    "additionalProperties": false,
                     "properties": {
                       "aggregate": {
                         "enum": [
@@ -3875,7 +3780,6 @@
                     "type": "object"
                   },
                   "sort_by": {
-                    "additionalProperties": false,
                     "properties": {
                       "direction": {
                         "enum": [
@@ -3905,7 +3809,6 @@
             "type": "object"
           },
           {
-            "additionalProperties": false,
             "properties": {
               "endpoint": {
                 "type": "string"
@@ -3920,10 +3823,8 @@
                 "type": "object"
               },
               "transform": {
-                "additionalProperties": false,
                 "properties": {
                   "compute_ratio": {
-                    "additionalProperties": false,
                     "properties": {
                       "denominator_names": {
                         "items": {
@@ -3948,7 +3849,6 @@
                     "type": "object"
                   },
                   "flatten_series": {
-                    "additionalProperties": false,
                     "properties": {
                       "value_field": {
                         "type": "string"
@@ -3960,7 +3860,6 @@
                     "type": "object"
                   },
                   "hide_series": {
-                    "additionalProperties": false,
                     "properties": {
                       "base_names": {
                         "items": {
@@ -3978,7 +3877,6 @@
                     "type": "number"
                   },
                   "reduce_to_value": {
-                    "additionalProperties": false,
                     "properties": {
                       "aggregate": {
                         "enum": [
@@ -4001,7 +3899,6 @@
                     "type": "object"
                   },
                   "sort_by": {
-                    "additionalProperties": false,
                     "properties": {
                       "direction": {
                         "enum": [
@@ -4031,7 +3928,6 @@
             "type": "object"
           },
           {
-            "additionalProperties": false,
             "properties": {
               "kind": {
                 "enum": [
@@ -4040,10 +3936,8 @@
                 "type": "string"
               },
               "transform": {
-                "additionalProperties": false,
                 "properties": {
                   "compute_ratio": {
-                    "additionalProperties": false,
                     "properties": {
                       "denominator_names": {
                         "items": {
@@ -4068,7 +3962,6 @@
                     "type": "object"
                   },
                   "flatten_series": {
-                    "additionalProperties": false,
                     "properties": {
                       "value_field": {
                         "type": "string"
@@ -4080,7 +3973,6 @@
                     "type": "object"
                   },
                   "hide_series": {
-                    "additionalProperties": false,
                     "properties": {
                       "base_names": {
                         "items": {
@@ -4098,7 +3990,6 @@
                     "type": "number"
                   },
                   "reduce_to_value": {
-                    "additionalProperties": false,
                     "properties": {
                       "aggregate": {
                         "enum": [
@@ -4121,7 +4012,6 @@
                     "type": "object"
                   },
                   "sort_by": {
-                    "additionalProperties": false,
                     "properties": {
                       "direction": {
                         "enum": [
@@ -4153,7 +4043,6 @@
         "title": "Dashboard widget data source"
       },
       "DeviceAttestation": {
-        "additionalProperties": false,
         "description": "Optional proof that the key was registered by a genuine instance of the Maple app. Verified against Apple's App Attest root; a failure rejects the registration.",
         "properties": {
           "attestation_object": {
@@ -4184,7 +4073,6 @@
         "type": "object"
       },
       "DeviceCredential": {
-        "additionalProperties": false,
         "description": "A public key registered for one installation and organization. Tokens are issued only to requests signed by its private key.",
         "examples": [
           {
@@ -4269,7 +4157,6 @@
         "type": "object"
       },
       "DeviceCredentialDeleteResponse": {
-        "additionalProperties": false,
         "properties": {
           "deleted": {
             "enum": [
@@ -4292,7 +4179,6 @@
         "type": "object"
       },
       "DeviceCredentialRegisterParams": {
-        "additionalProperties": false,
         "properties": {
           "attestation": {
             "$ref": "#/components/schemas/DeviceAttestation"
@@ -4308,7 +4194,6 @@
         "type": "object"
       },
       "DevicePublicJwk": {
-        "additionalProperties": false,
         "description": "The public half of the installation's signing key as an RFC 7517 JWK. EC P-256 only; members other than `kty`, `crv`, `x` and `y` are rejected rather than stored.",
         "properties": {
           "crv": {
@@ -4344,7 +4229,6 @@
         "type": "object"
       },
       "DeviceToken": {
-        "additionalProperties": false,
         "description": "An RFC 9449 DPoP-bound access token response.",
         "properties": {
           "access_token": {
@@ -4385,7 +4269,6 @@
         "type": "object"
       },
       "Environment": {
-        "additionalProperties": false,
         "description": "One deployment environment telemetry has been observed in.",
         "examples": [
           {
@@ -4412,7 +4295,6 @@
         "type": "object"
       },
       "EnvironmentList": {
-        "additionalProperties": false,
         "description": "Cursor-paginated list envelope wrapping a page of objects.",
         "properties": {
           "data": {
@@ -4456,7 +4338,6 @@
         "type": "object"
       },
       "ErrorIncident": {
-        "additionalProperties": false,
         "properties": {
           "first_triggered_at": {
             "type": "string"
@@ -4512,7 +4393,6 @@
         "type": "object"
       },
       "ErrorIssue": {
-        "additionalProperties": false,
         "description": "A deduplicated error, alert, or integration issue tracked through Maple's workflow.",
         "properties": {
           "archived_at": {
@@ -4658,7 +4538,6 @@
         "type": "object"
       },
       "ErrorIssueActor": {
-        "additionalProperties": false,
         "description": "A user or agent assigned to, or currently holding the lease for, an error issue.",
         "properties": {
           "agent_name": {
@@ -4695,7 +4574,6 @@
         "type": "object"
       },
       "ErrorIssueClaimParams": {
-        "additionalProperties": false,
         "properties": {
           "lease_duration_seconds": {
             "maximum": 7200,
@@ -4707,7 +4585,6 @@
         "type": "object"
       },
       "ErrorIssueDetail": {
-        "additionalProperties": false,
         "description": "The issue resource with its requested timeseries window, sample traces, incidents, the environments it was seen in, and its newest stack trace.",
         "properties": {
           "archived_at": {
@@ -4887,7 +4764,6 @@
         "type": "object"
       },
       "ErrorIssueEnvironment": {
-        "additionalProperties": false,
         "description": "A deployment environment the issue was observed in over the requested window, with its occurrence count.",
         "properties": {
           "count": {
@@ -4904,7 +4780,6 @@
         "type": "object"
       },
       "ErrorIssueList": {
-        "additionalProperties": false,
         "description": "Cursor-paginated list envelope wrapping a page of objects.",
         "properties": {
           "data": {
@@ -4948,7 +4823,6 @@
         "type": "object"
       },
       "ErrorIssueReleaseParams": {
-        "additionalProperties": false,
         "properties": {
           "note": {
             "type": "string"
@@ -4961,7 +4835,6 @@
         "type": "object"
       },
       "ErrorIssueSampleTrace": {
-        "additionalProperties": false,
         "properties": {
           "deployment_environment": {
             "type": "string"
@@ -5002,7 +4875,6 @@
         "type": "object"
       },
       "ErrorIssueServiceCount": {
-        "additionalProperties": false,
         "description": "Number of open (actionable-state) error issues for one service.",
         "properties": {
           "open_count": {
@@ -5020,7 +4892,6 @@
         "type": "object"
       },
       "ErrorIssueServiceCountList": {
-        "additionalProperties": false,
         "description": "Cursor-paginated list envelope wrapping a page of objects.",
         "properties": {
           "data": {
@@ -5064,7 +4935,6 @@
         "type": "object"
       },
       "ErrorIssueSeverityParams": {
-        "additionalProperties": false,
         "properties": {
           "note": {
             "maxLength": 2000,
@@ -5078,7 +4948,6 @@
         "type": "object"
       },
       "ErrorIssueTimeseriesPoint": {
-        "additionalProperties": false,
         "properties": {
           "bucket": {
             "type": "string"
@@ -5094,7 +4963,6 @@
         "type": "object"
       },
       "ErrorIssueTransitionParams": {
-        "additionalProperties": false,
         "properties": {
           "expected_state": {
             "$ref": "#/components/schemas/_maple_WorkflowState"
@@ -5116,7 +4984,6 @@
         "type": "object"
       },
       "LiveActivity": {
-        "additionalProperties": false,
         "description": "A Lock Screen Live Activity running on one device for one alert incident. Maple pushes updates to it as the incident renotifies, and ends it when the incident resolves.",
         "examples": [
           {
@@ -5159,7 +5026,6 @@
         "type": "object"
       },
       "LiveActivityDeleteResponse": {
-        "additionalProperties": false,
         "properties": {
           "deleted": {
             "enum": [
@@ -5186,7 +5052,6 @@
         "type": "object"
       },
       "LiveActivityRegisterParams": {
-        "additionalProperties": false,
         "description": "Hands Maple the update token for an activity the device just started. Idempotent on `(device, incident)`.",
         "properties": {
           "activity_id": {
@@ -5210,7 +5075,6 @@
         "type": "object"
       },
       "Log": {
-        "additionalProperties": false,
         "description": "An OpenTelemetry log record.",
         "properties": {
           "body": {
@@ -5271,7 +5135,6 @@
         "type": "object"
       },
       "LogFilters": {
-        "additionalProperties": false,
         "properties": {
           "attributes": {
             "items": {
@@ -5335,7 +5198,6 @@
         "type": "string"
       },
       "LogList": {
-        "additionalProperties": false,
         "description": "Cursor-paginated list envelope wrapping a page of objects.",
         "properties": {
           "data": {
@@ -5379,7 +5241,6 @@
         "type": "object"
       },
       "LogSearchParams": {
-        "additionalProperties": false,
         "examples": [
           {
             "end_time": "2026-07-15T13:00:00.000Z",
@@ -5419,7 +5280,6 @@
         "type": "object"
       },
       "LogTimeseriesParams": {
-        "additionalProperties": false,
         "examples": [
           {
             "aggregation": "count",
@@ -5474,7 +5334,6 @@
         "type": "object"
       },
       "LogTimeseriesResult": {
-        "additionalProperties": false,
         "examples": [
           {
             "aggregation": "count",
@@ -5542,11 +5401,9 @@
         "type": "object"
       },
       "MapleErrorEnvelope": {
-        "additionalProperties": false,
         "description": "Every Maple API failure returns this envelope. Branch on `error._tag`.",
         "properties": {
           "error": {
-            "additionalProperties": false,
             "properties": {
               "_tag": {
                 "description": "Stable semantic error tag. Branch on this exact value.",
@@ -5625,7 +5482,6 @@
         "type": "object"
       },
       "MobileDevice": {
-        "additionalProperties": false,
         "description": "A phone registered for push notifications by the current user in the current organization. Alert incidents fan out to every enabled device whose preferences include the event.",
         "examples": [
           {
@@ -5695,7 +5551,6 @@
             "type": "string"
           },
           "preferences": {
-            "additionalProperties": false,
             "properties": {
               "anomalies": {
                 "type": "boolean"
@@ -5750,7 +5605,6 @@
         "type": "object"
       },
       "MobileDeviceDeleteResponse": {
-        "additionalProperties": false,
         "properties": {
           "deleted": {
             "enum": [
@@ -5777,7 +5631,6 @@
         "type": "object"
       },
       "MobileDeviceList": {
-        "additionalProperties": false,
         "description": "Cursor-paginated list envelope wrapping a page of objects.",
         "properties": {
           "data": {
@@ -5821,7 +5674,6 @@
         "type": "object"
       },
       "MobileDeviceRegisterParams": {
-        "additionalProperties": false,
         "description": "Registers or refreshes a device. Idempotent on `(platform, token)` within the organization: the app calls this on every launch and whenever the token or preferences change.",
         "properties": {
           "app_version": {
@@ -5867,7 +5719,6 @@
         "type": "object"
       },
       "MobileTestPage": {
-        "additionalProperties": false,
         "description": "What a test page came to. All counts zero with `configured` true means no phone of the caller's is registered and enabled here.",
         "examples": [
           {
@@ -5920,7 +5771,6 @@
         "type": "object"
       },
       "OnCallGap": {
-        "additionalProperties": false,
         "description": "A stretch when nobody is on call.",
         "properties": {
           "ends_at": {
@@ -5938,7 +5788,6 @@
         "type": "object"
       },
       "OnCallMyShift": {
-        "additionalProperties": false,
         "description": "One of the calling user's own shifts.",
         "properties": {
           "continues": {
@@ -5974,7 +5823,6 @@
         "type": "object"
       },
       "OnCallOverview": {
-        "additionalProperties": false,
         "description": "Who is on call across the organization, and when the calling user is.",
         "examples": [
           {
@@ -6089,7 +5937,6 @@
         "type": "object"
       },
       "OnCallOverviewSchedule": {
-        "additionalProperties": false,
         "description": "One schedule as a phone draws it.",
         "properties": {
           "coverage_gaps": {
@@ -6153,7 +6000,6 @@
         "type": "object"
       },
       "OnCallOverviewShift": {
-        "additionalProperties": false,
         "description": "One person on call over a time range.",
         "properties": {
           "continues": {
@@ -6185,7 +6031,6 @@
         "type": "object"
       },
       "OnCallPerson": {
-        "additionalProperties": false,
         "description": "A display name for a user id the overview mentions.",
         "properties": {
           "name": {
@@ -6203,7 +6048,6 @@
         "type": "object"
       },
       "Service": {
-        "additionalProperties": false,
         "description": "An observed service aggregated by service name.",
         "properties": {
           "baseline_p95_latency_ms": {
@@ -6284,7 +6128,6 @@
         "type": "object"
       },
       "ServiceHealth": {
-        "additionalProperties": false,
         "description": "Per-service golden signals for a window, and optionally for a comparison window, read from the same hourly aggregate as the dashboard overview.",
         "examples": [
           {
@@ -6340,7 +6183,6 @@
         "type": "object"
       },
       "ServiceHealthEntry": {
-        "additionalProperties": false,
         "description": "One service in one deployment environment, with its request volume, errors and p95 latency.",
         "properties": {
           "baseline_p95_latency_ms": {
@@ -6390,7 +6232,6 @@
         "type": "object"
       },
       "ServiceHealthParams": {
-        "additionalProperties": false,
         "properties": {
           "deployment_environment": {
             "type": "string"
@@ -6415,7 +6256,6 @@
         "type": "object"
       },
       "ServiceHealthWindow": {
-        "additionalProperties": false,
         "properties": {
           "end_time": {
             "type": "string"
@@ -6439,7 +6279,6 @@
         "type": "object"
       },
       "ServiceList": {
-        "additionalProperties": false,
         "description": "Cursor-paginated list envelope wrapping a page of objects.",
         "properties": {
           "data": {
@@ -6483,7 +6322,6 @@
         "type": "object"
       },
       "ServiceOperation": {
-        "additionalProperties": false,
         "description": "One span name inside a service, with its volume, errors and latency over the window.",
         "properties": {
           "error_count": {
@@ -6525,7 +6363,6 @@
         "type": "object"
       },
       "ServiceOverview": {
-        "additionalProperties": false,
         "description": "Everything a service detail screen paints from, in one response: the window summary, a per-bucket series of every golden signal, and the busiest operations.",
         "examples": [
           {
@@ -6626,7 +6463,6 @@
         "type": "object"
       },
       "ServiceOverviewPoint": {
-        "additionalProperties": false,
         "description": "One time bucket of a service's throughput, error rate and latency percentiles.",
         "properties": {
           "error_rate": {
@@ -6664,7 +6500,6 @@
         "type": "object"
       },
       "Span": {
-        "additionalProperties": false,
         "description": "An OpenTelemetry span.",
         "properties": {
           "attributes": {
@@ -6733,18 +6568,15 @@
         "type": "object"
       },
       "SymbolicatedStack": {
-        "additionalProperties": false,
         "description": "A JavaScript stack trace mapped through uploaded source maps, top of stack first. `status` is `resolved` when every frame with a file mapped, `partial` when some did, `missing_map` when none did (`missing` lists the files with no map) and `not_applicable` when the trace has no JavaScript frames.",
         "properties": {
           "frames": {
             "items": {
-              "additionalProperties": false,
               "properties": {
                 "column": {
                   "type": "number"
                 },
                 "context": {
-                  "additionalProperties": false,
                   "properties": {
                     "line": {
                       "type": "string"
@@ -6825,7 +6657,6 @@
         "type": "object"
       },
       "TimeseriesSeries": {
-        "additionalProperties": false,
         "properties": {
           "group": {
             "type": "string"
@@ -6844,7 +6675,6 @@
         "type": "object"
       },
       "TimeseriesValuePoint": {
-        "additionalProperties": false,
         "properties": {
           "timestamp": {
             "type": "string"
@@ -6861,7 +6691,6 @@
         "type": "object"
       },
       "Trace": {
-        "additionalProperties": false,
         "description": "A trace and its spans.",
         "properties": {
           "duration_ms": {
@@ -6913,7 +6742,6 @@
         "type": "object"
       },
       "TraceBreakdownParams": {
-        "additionalProperties": false,
         "properties": {
           "aggregation": {
             "enum": [
@@ -6970,7 +6798,6 @@
         "type": "object"
       },
       "TraceBreakdownResult": {
-        "additionalProperties": false,
         "examples": [
           {
             "aggregation": "error_rate",
@@ -7033,7 +6860,6 @@
         "type": "object"
       },
       "TraceFilters": {
-        "additionalProperties": false,
         "properties": {
           "attributes": {
             "items": {
@@ -7113,7 +6939,6 @@
         "type": "object"
       },
       "TraceList": {
-        "additionalProperties": false,
         "description": "Cursor-paginated list envelope wrapping a page of objects.",
         "properties": {
           "data": {
@@ -7157,7 +6982,6 @@
         "type": "object"
       },
       "TraceSearchParams": {
-        "additionalProperties": false,
         "examples": [
           {
             "end_time": "2026-07-15T13:00:00.000Z",
@@ -7203,7 +7027,6 @@
         "type": "object"
       },
       "TraceSummary": {
-        "additionalProperties": false,
         "description": "A root-based summary returned by trace search.",
         "examples": [
           {
@@ -7285,7 +7108,6 @@
         "type": "object"
       },
       "TraceTimeseriesParams": {
-        "additionalProperties": false,
         "properties": {
           "aggregation": {
             "enum": [
@@ -7346,7 +7168,6 @@
         "type": "object"
       },
       "TraceTimeseriesResult": {
-        "additionalProperties": false,
         "examples": [
           {
             "aggregation": "count",
@@ -7420,7 +7241,6 @@
         "type": "object"
       },
       "WidgetCredential": {
-        "additionalProperties": false,
         "description": "A read-only, expiring credential for one app installation's Home Screen widgets. Minting is idempotent per installation: the previous credential is revoked in the same transaction.",
         "examples": [
           {
@@ -7475,7 +7295,6 @@
         "type": "object"
       },
       "WidgetCredentialDeleteResponse": {
-        "additionalProperties": false,
         "properties": {
           "deleted": {
             "enum": [
@@ -7498,7 +7317,6 @@
         "type": "object"
       },
       "WidgetSummary": {
-        "additionalProperties": false,
         "description": "Everything the Maple iOS Home Screen widgets draw, in one response: ongoing error issues over the last day, and per-service traffic over the last hour.",
         "examples": [
           {
@@ -7588,7 +7406,6 @@
         "type": "object"
       },
       "WidgetSummaryIssue": {
-        "additionalProperties": false,
         "description": "One ongoing error issue, reduced to what a Home Screen row can render.",
         "properties": {
           "error_label": {
@@ -7637,7 +7454,6 @@
         "type": "object"
       },
       "WidgetSummaryIssues": {
-        "additionalProperties": false,
         "properties": {
           "data": {
             "items": {
@@ -7661,7 +7477,6 @@
         "type": "object"
       },
       "WidgetSummaryService": {
-        "additionalProperties": false,
         "description": "One service's traffic over the throughput window.",
         "properties": {
           "error_rate": {
@@ -7694,7 +7509,6 @@
         "type": "object"
       },
       "WidgetSummaryThroughput": {
-        "additionalProperties": false,
         "properties": {
           "bucket_seconds": {
             "type": "number"
@@ -7947,7 +7761,6 @@
         "type": "string"
       },
       "_maple_AlertNotificationTemplate": {
-        "additionalProperties": false,
         "properties": {
           "body": {
             "maxLength": 4000,
@@ -7967,7 +7780,6 @@
         "type": "object"
       },
       "_maple_AlertNotificationTemplateOverride": {
-        "additionalProperties": false,
         "properties": {
           "body": {
             "maxLength": 4000,
@@ -8215,7 +8027,6 @@
         "type": "string"
       },
       "_maple_MobileDevicePreferences": {
-        "additionalProperties": false,
         "description": "Which events this device is pushed. Omitted keys keep their default: `critical_incidents` defaults to `true`, and every other key to `false`.",
         "examples": [
           {
