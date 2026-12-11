@@ -75,17 +75,26 @@ export type SpanFieldKey = keyof typeof SPAN_FIELD_FILTERS
 export const spanFieldOf = (key: string): Option.Option<SpanField> =>
 	Rec.get<string, SpanField>(SPAN_FIELD_FILTERS, key)
 
+const ATTRIBUTE_PREFIX = "attr."
+
+/** A span field's name under any number of `attr.` prefixes: the keys the escape below owns. */
+const namesSpanField = (key: string): boolean =>
+	Str.startsWith(ATTRIBUTE_PREFIX)(key)
+		? namesSpanField(Str.slice(ATTRIBUTE_PREFIX.length)(key))
+		: Option.isSome(spanFieldOf(key))
+
 /**
- * The filter key of a span attribute written `attr.<key>`. One named like a span field keeps its
- * prefix (`attr.span.kind`), so the bare key always means the field and the attribute stays reachable.
+ * The filter key of a span attribute written `attr.<key>`. One named like a span field gains a
+ * prefix (`attr.span.kind`), so the bare key always means the field and the attribute stays
+ * reachable. An attribute already stored under such a name gains one too, so the two never meet.
  */
 export const spanAttributeFilterKey = (attributeKey: string): string =>
-	Option.isSome(spanFieldOf(attributeKey)) ? `attr.${attributeKey}` : attributeKey
+	namesSpanField(attributeKey) ? `${ATTRIBUTE_PREFIX}${attributeKey}` : attributeKey
 
-/** The attribute a filter key names: `attr.span.kind` is the attribute `span.kind`. */
+/** The span attribute a filter key names: `attr.span.kind` is the attribute `span.kind`. */
 export const attributeOfFilterKey = (key: string): string => {
-	const unprefixed = Str.startsWith("attr.")(key) ? Str.slice(5)(key) : key
-	return Option.isSome(spanFieldOf(unprefixed)) ? unprefixed : key
+	const unprefixed = Str.startsWith(ATTRIBUTE_PREFIX)(key) ? Str.slice(ATTRIBUTE_PREFIX.length)(key) : key
+	return unprefixed !== key && namesSpanField(unprefixed) ? unprefixed : key
 }
 
 /** A kind or status as it is stored (`Client`, `Error`), from any casing or the OTLP enum name. */
@@ -207,6 +216,13 @@ const unsupported = (part: string) =>
 	new WhereClauseParseWarning({ message: `Unsupported clause syntax ignored: ${part}`, clause: part })
 
 /** A clause match with its leading key group trimmed, or `null` when the regex does not match. */
+/** An unquoted capture that starts with a quote: the closing one is missing. */
+const opensQuote = (token: string | undefined): boolean =>
+	Option.exists(
+		Option.fromNullishOr(token),
+		(text) => Str.startsWith('"')(text) || Str.startsWith("'")(text),
+	)
+
 const matchOrNull = (text: string, regex: RegExp): (RegExpMatchArray & { readonly key: string }) | null => {
 	const match = Option.getOrNull(Str.match(regex)(text))
 	const key = match?.[1]
@@ -265,21 +281,28 @@ function parseSimpleClause(part: string): ParsedClause | WhereClauseParseWarning
 	// Array membership: the attribute holds a JSON array and `value` is one of its elements.
 	const notHasMatch = matchOrNull(part, /^([a-zA-Z0-9_.-]+)\s+!\s*has\s+(?:"([^"]*)"|'([^']*)'|([^\s]+))$/i)
 	if (notHasMatch) {
+		if (opensQuote(notHasMatch[4])) {
+			return new WhereClauseParseWarning({ message: `Unclosed quote in clause: ${part}`, clause: part })
+		}
 		return {
 			key: Str.toLowerCase(notHasMatch.key),
 			rawKey: notHasMatch.key,
 			operator: "!has",
-			value: Str.trim(notHasMatch[2] ?? notHasMatch[3] ?? notHasMatch[4] ?? ""),
+			// An element is compared whole, so the spaces inside a quoted value are part of it.
+			value: notHasMatch[2] ?? notHasMatch[3] ?? notHasMatch[4] ?? "",
 		}
 	}
 
 	const hasMatch = matchOrNull(part, /^([a-zA-Z0-9_.-]+)\s+has\s+(?:"([^"]*)"|'([^']*)'|([^\s]+))$/i)
 	if (hasMatch) {
+		if (opensQuote(hasMatch[4])) {
+			return new WhereClauseParseWarning({ message: `Unclosed quote in clause: ${part}`, clause: part })
+		}
 		return {
 			key: Str.toLowerCase(hasMatch.key),
 			rawKey: hasMatch.key,
 			operator: "has",
-			value: Str.trim(hasMatch[2] ?? hasMatch[3] ?? hasMatch[4] ?? ""),
+			value: hasMatch[2] ?? hasMatch[3] ?? hasMatch[4] ?? "",
 		}
 	}
 
@@ -288,8 +311,7 @@ function parseSimpleClause(part: string): ParsedClause | WhereClauseParseWarning
 		/^([a-zA-Z0-9_.-]+)\s*(!=|<=|>=|<|>|=)\s*(?:"([^"]*)"|'([^']*)'|([^\s]+))$/,
 	)
 	if (compMatch) {
-		const unquotedToken = compMatch[5]
-		if (unquotedToken && (Str.startsWith('"')(unquotedToken) || Str.startsWith("'")(unquotedToken))) {
+		if (opensQuote(compMatch[5])) {
 			return new WhereClauseParseWarning({ message: `Unclosed quote in clause: ${part}`, clause: part })
 		}
 		return {

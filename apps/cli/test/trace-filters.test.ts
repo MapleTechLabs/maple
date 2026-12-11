@@ -390,6 +390,21 @@ describeWithChdb("trace and log filters on chDB", () => {
 		expect(Arr.filter(errored, (line) => Str.includes("server-ok")(line))).toEqual([])
 	})
 
+	test("trace facets leave out a set or an exclusion on a custom key instead of reversing it", async () => {
+		const unfiltered = await facets({})
+		// Read through the single equals slot, the set became `SpanKind = ''` and the exclusion an inclusion.
+		expect(
+			await facets({
+				attributeFilters: [{ key: "span.kind", mode: "in", values: ["Client", "Server"] }],
+			}),
+		).toEqual(unfiltered)
+		expect(
+			await facets({
+				attributeFilters: [{ key: "status.code", mode: "equals", value: "error", negated: true }],
+			}),
+		).toEqual(unfiltered)
+	})
+
 	test("trace facets ignore a has filter, which they cannot express, instead of reading it as equals", async () => {
 		const unfiltered = await facets({})
 		expect(unfiltered.length).toBeGreaterThan(0)

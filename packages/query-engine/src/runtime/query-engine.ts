@@ -1329,10 +1329,17 @@ function extractTracesFacetsOpts(filters: TracesFilters | undefined): CH.TracesF
 	const httpStatusFilter = Option.getOrUndefined(
 		Arr.findFirst(attrFilters, (f) => isPositiveHttp(f, "http.status_code")),
 	)
+	// The single custom slot is one positive equals or contains. A set or an exclusion read
+	// through it became `= ''` or its own opposite, so the counts leave those out instead.
+	const fitsCustomSlot = (f: AttributeFilter) =>
+		f.negated !== true && (f.mode === "equals" || f.mode === "contains")
 	const customAttr = Option.getOrUndefined(
-		Arr.findFirst(attrFilters, (f) => f.key !== "http.method" && f.key !== "http.status_code"),
+		Arr.findFirst(
+			attrFilters,
+			(f) => f.key !== "http.method" && f.key !== "http.status_code" && fitsCustomSlot(f),
+		),
 	)
-	const customRes = resFilters[0]
+	const customRes = Option.getOrUndefined(Arr.findFirst(resFilters, fitsCustomSlot))
 
 	return {
 		serviceName: filters?.serviceName,

@@ -322,11 +322,37 @@ describe("OR groups", () => {
 	})
 })
 
+describe("array membership values", () => {
+	it("keeps the spaces inside a quoted element, which is compared whole", () => {
+		const result = parseWhereClause(`attr.tags has " blue " AND attr.tags !has ' red'`)
+		expect(result.warnings).toEqual([])
+		expect(Arr.map(result.clauses, (clause) => clause.value)).toEqual([" blue ", " red"])
+	})
+
+	it.each(['attr.tags has "blue', "attr.tags !has 'blue"])("warns on the unclosed quote in %s", (text) => {
+		const result = parseWhereClause(text)
+		expect(result.clauses).toEqual([])
+		expect(Arr.map(result.warnings, (warning) => warning.message)).toEqual([
+			`Unclosed quote in clause: ${text}`,
+		])
+	})
+})
+
 describe("a span attribute named like a span field", () => {
 	it("keeps its attr. prefix as a filter key, and reads back as the attribute", () => {
 		expect(spanAttributeFilterKey("span.kind")).toBe("attr.span.kind")
 		expect(attributeOfFilterKey("attr.span.kind")).toBe("span.kind")
 		expect(attributeOfFilterKey("attr.status.message")).toBe("status.message")
+	})
+
+	it("keeps an attribute already stored under such a name apart from both", () => {
+		// Three different things: the span's kind, the attribute `span.kind`, the attribute `attr.span.kind`.
+		const literal = spanAttributeFilterKey("attr.span.kind")
+		expect(literal).toBe("attr.attr.span.kind")
+		expect(attributeOfFilterKey(literal)).toBe("attr.span.kind")
+		expect(attributeOfFilterKey(spanAttributeFilterKey("attr.attr.status.code"))).toBe(
+			"attr.attr.status.code",
+		)
 	})
 
 	it("leaves every other key alone, attr. prefix included", () => {

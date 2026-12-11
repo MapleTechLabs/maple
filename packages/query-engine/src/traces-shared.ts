@@ -193,8 +193,9 @@ export function buildAttrFilterCondition(
 	// Attributes renamed across OTel semconv versions match either spelling,
 	// mirroring trace_list_mv (span attributes) and the MVs' pre-extracted
 	// `DeploymentEnv` (resource attributes).
-	// `attr.span.kind` is how a filter names the attribute that shares a span field's name.
-	const attributeKey = attributeOfFilterKey(af.key)
+	// `attr.span.kind` is how a span filter names the attribute that shares a span field's name.
+	// Other maps have no span fields, so their keys are read as written.
+	const attributeKey = mapName === "SpanAttributes" ? attributeOfFilterKey(af.key) : af.key
 	const keys: Arr.NonEmptyReadonlyArray<string> = Option.getOrElse(
 		Rec.get<string, Arr.NonEmptyReadonlyArray<string>>(SEMCONV_ALIASES_BY_MAP[mapName], attributeKey),
 		() => Arr.of(attributeKey),
