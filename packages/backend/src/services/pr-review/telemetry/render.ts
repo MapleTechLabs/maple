@@ -283,6 +283,8 @@ export const renderTelemetryMarkdown = (
 ): ReadonlyArray<string> => {
 	if (telemetry === undefined) return []
 	const withText = options.isPrivate
+	// Paths and names come from the pull request itself, so they are sanitized like any other text.
+	const clean = (value: string) => sanitizePrInline(value, { repositoryUrl: options.repositoryUrl })
 	const open = openContractBreaks(telemetry)
 	const dismissed = Arr.filter(telemetry.contractBreaks, (item) => item.dismissed !== undefined)
 	const sections: Array<string> = []
@@ -293,7 +295,7 @@ export const renderTelemetryMarkdown = (
 			...Arr.map(
 				open,
 				(item) =>
-					`> - \`${item.name}\` (${KIND_LABEL[item.kind]}, ~${formatCount(item.perDay ?? 0)}/day): ${withText ? referenceList(item) : readerCount(item)}`,
+					`> - \`${clean(item.name)}\` (${KIND_LABEL[item.kind]}, ~${formatCount(item.perDay ?? 0)}/day): ${withText ? referenceList(item) : readerCount(item)}`,
 			),
 			"",
 		)
@@ -315,7 +317,7 @@ export const renderTelemetryMarkdown = (
 			...Arr.map(
 				issues,
 				(issue) =>
-					`| ${escapeCell(sanitizePrInline(issue.title, { repositoryUrl: options.repositoryUrl }))}${issue.count > 1 ? ` (${issue.count} issues)` : ""} | ${escapeCell(sanitizePrInline(issue.service, { repositoryUrl: options.repositoryUrl }))} | ${formatCount(issue.occurrences)} | \`${escapeCell(issue.path)}\` |`,
+					`| ${escapeCell(clean(issue.title))}${issue.count > 1 ? ` (${issue.count} issues)` : ""} | ${escapeCell(clean(issue.service))} | ${formatCount(issue.occurrences)} | \`${escapeCell(clean(issue.path))}\` |`,
 			),
 			"",
 			"After this merges, Maple checks whether they stop.",
@@ -334,12 +336,12 @@ export const renderTelemetryMarkdown = (
 				: ["| File | Calls/day |", "| --- | ---: |"]),
 			...Arr.map(telemetry.hotFiles, (file) =>
 				!withText
-					? `| \`${escapeCell(file.path)}\` | ${formatCount(file.perDay)} |`
-					: `| \`${escapeCell(file.path)}\` | ${formatCount(file.perDay)} | ${Arr.join(
+					? `| \`${escapeCell(clean(file.path))}\` | ${formatCount(file.perDay)} |`
+					: `| \`${escapeCell(clean(file.path))}\` | ${formatCount(file.perDay)} | ${Arr.join(
 							Arr.map(
 								file.operations.slice(0, 3),
 								(operation) =>
-									`\`${escapeCell(operation.spanName)}\` ${formatCount(operation.perDay)}/day, ${(operation.errorRate * 100).toFixed(1)}% err`,
+									`\`${escapeCell(clean(operation.spanName))}\` ${formatCount(operation.perDay)}/day, ${(operation.errorRate * 100).toFixed(1)}% err`,
 							),
 							"<br>",
 						)} |`,
@@ -353,11 +355,12 @@ export const renderTelemetryMarkdown = (
 		...Arr.map(
 			telemetry.removed,
 			(item) =>
-				`- ➖ ${KIND_LABEL[item.kind]} \`${item.name}\`${item.perDay === undefined ? "" : ` (~${formatCount(item.perDay)}/day today)`} · \`${item.path}:${item.line}\``,
+				`- ➖ ${KIND_LABEL[item.kind]} \`${clean(item.name)}\`${item.perDay === undefined ? "" : ` (~${formatCount(item.perDay)}/day today)`} · \`${clean(item.path)}:${item.line}\``,
 		),
 		...Arr.map(
 			telemetry.added,
-			(item) => `- ➕ ${KIND_LABEL[item.kind]} \`${item.name}\` · \`${item.path}:${item.line}\``,
+			(item) =>
+				`- ➕ ${KIND_LABEL[item.kind]} \`${clean(item.name)}\` · \`${clean(item.path)}:${item.line}\``,
 		),
 	]
 	if (changes.length > 0) {
@@ -372,7 +375,7 @@ export const renderTelemetryMarkdown = (
 						...Arr.map(
 							dismissed,
 							(item) =>
-								`- \`${item.name}\` · \`${item.dismissed?.path}:${item.dismissed?.line}\``,
+								`- \`${clean(item.name)}\` · \`${clean(item.dismissed?.path ?? "")}:${item.dismissed?.line}\``,
 						),
 					]
 				: []),
@@ -386,7 +389,7 @@ export const renderTelemetryMarkdown = (
 		sections.push(
 			"<details><summary>Ingest cost of new log lines</summary>",
 			"",
-			...Arr.map(costs, (note) => `- \`${note.path}:${note.line}\`: ${note.note}`),
+			...Arr.map(costs, (note) => `- \`${clean(note.path)}:${note.line}\`: ${clean(note.note)}`),
 			"",
 			"</details>",
 			"",

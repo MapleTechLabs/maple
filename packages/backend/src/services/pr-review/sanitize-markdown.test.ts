@@ -214,7 +214,7 @@ describe("sanitizePrMarkdown", () => {
 
 		it("emits no tag when nesting runs deeper than the pass bound", () => {
 			for (const depth of [8, 12]) {
-				const payload = `<im${"<sc".repeat(depth)}${"ript>".repeat(depth)}g src=//evil.example/x>`
+				const payload = `<im${Str.repeat(depth)("<sc")}${Str.repeat(depth)("ript>")}g src=//evil.example/x>`
 				const out = sanitizePrMarkdown(payload, { repositoryUrl: REPO_URL })
 				expect(out).not.toContain("<")
 			}

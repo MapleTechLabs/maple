@@ -530,6 +530,42 @@ describe("repository links in telemetry text", () => {
 		assert.notInclude(text, "evil.example")
 	})
 
+	it("strips images from file paths and span names in the posted tables", () => {
+		const evil = "a`![x](https://evil.example/p.png)`.ts"
+		const facts = telemetry({
+			hotFiles: [
+				new PrReviewHotFile({
+					path: evil,
+					perDay: 10,
+					operations: [
+						new PrReviewOperationTraffic({
+							service: "api",
+							spanName: evil,
+							perDay: 10,
+							errorRate: 0,
+							p95Ms: 1,
+						}),
+					],
+				}),
+			],
+			linkedIssues: [
+				new PrReviewLinkedIssue({
+					issueId: "i-1",
+					fingerprintHash: "fp-1",
+					title: "Boom",
+					service: "api",
+					path: evil,
+					topFrame: "x:1",
+					occurrences: 1,
+					lastSeenAt: 0,
+				}),
+			],
+		})
+		const text = Arr.join(renderTelemetryMarkdown(facts, { blocking: false, isPrivate: true }), "\n")
+		assert.include(text, "Boom")
+		assert.notInclude(text, "evil.example")
+	})
+
 	it("keeps same-repository links in the post-merge follow-up", () => {
 		const body = renderPostMergeComment(
 			"r-1",
