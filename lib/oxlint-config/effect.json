@@ -212,7 +212,7 @@
 		"effect-strict/no-effect-or-die": "error",
 		"effect-strict/no-date-parse": "error",
 		"effect-strict/no-record-string-any": "error",
-		// `UndefinedOr.map` over a hand-written `x === undefined ? undefined : f(x)` (autofixable).
+		// `Option` over a hand-written `x === undefined ? undefined : f(x)` (autofixable).
 		"effect-strict/no-manual-undefined-map": "error"
 	},
 	"overrides": [

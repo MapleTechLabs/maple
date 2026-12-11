@@ -80,7 +80,7 @@
 		// Collections go through effect/Array, String and Record. The few native sites left carry a
 		// directive with the reason (function replacers, per-character loops, non-record types).
 		"effecttsgo/prefer-effect-array": "error",
-		// `UndefinedOr.map`, not `x === undefined ? undefined : f(x)`. Autofixable; files being converted
+		// `Option`, not `x === undefined ? undefined : f(x)`. Autofixable; files being converted
 		// are listed in scripts/oxlint-plugins/undefined-map-baseline.json.
 		"maple/no-manual-undefined-map": "error",
 		"effecttsgo/prefer-effect-record": "error",

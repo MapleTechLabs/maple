@@ -32,7 +32,7 @@ export const noConditionalEmptyObjectSpreadRule = defineRule({
     },
     messages: {
       avoid:
-        "This conditional spread hides property omission behind an empty object. Spread a value that is `undefined` when the property is absent. For an optional value, map it: with Effect, `...UndefinedOr.map(value, (value) => ({ key: value }))`, not a hand-written `value === undefined ? undefined : { key: value }`. For a plain condition, `...(condition ? { key } : undefined)`.",
+        "This conditional spread hides property omission behind an empty object. Spread a value that is `undefined` when the property is absent. For an optional value, map it: with Effect, `...Option.match(Option.fromUndefinedOr(value), { onNone: () => undefined, onSome: (value) => ({ key: value }) })`, not a hand-written `value === undefined ? undefined : { key: value }`. For a plain condition, `...(condition ? { key } : undefined)`.",
     },
   },
   createOnce(context) {
