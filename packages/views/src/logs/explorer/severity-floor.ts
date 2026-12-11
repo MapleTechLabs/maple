@@ -20,9 +20,6 @@ export const ERROR_SEVERITY_FLOOR = 17
 /** Spellings that name a level by another word. */
 const LEVEL_ALIASES = { WARNING: "WARN", CRITICAL: "FATAL" } satisfies Record<string, string>
 
-/** The floors the rail offers. TRACE is left out: it keeps every numbered log. */
-export const SEVERITY_FLOOR_OPTIONS = Arr.filter(SEVERITY_LEVELS, (entry) => entry.level !== "TRACE")
-
 const MAX_SEVERITY_NUMBER = 24
 const NUMBERS_PER_LEVEL = 4
 
@@ -34,6 +31,17 @@ const levelFloor = (text: string): Option.Option<number> => {
 		(entry) => entry.floor,
 	)
 }
+
+/** The floor a severity row offers. TRACE offers none: it keeps every numbered log. */
+export const offeredSeverityFloor = (level: string): Option.Option<number> =>
+	Option.filter(levelFloor(level), (floor) => floor > 1)
+
+/** A level's rank, least severe first; a text that names no level ranks under all of them. */
+export const severityRank = (level: string): number => Option.getOrElse(levelFloor(level), () => 0)
+
+/** Whether a floor leaves a whole level out: its last number is under the floor. */
+export const isLevelBelowFloor = (level: string, floor: number): boolean =>
+	Option.exists(levelFloor(level), (first) => first + NUMBERS_PER_LEVEL - 1 < floor)
 
 const isSeverityNumber = (value: number): boolean =>
 	Number.isInteger(value) && value >= 1 && value <= MAX_SEVERITY_NUMBER
