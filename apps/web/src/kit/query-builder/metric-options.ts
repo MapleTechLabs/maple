@@ -36,32 +36,55 @@ export type MetricRef = Readonly<{ metricName: string; metricType: QueryBuilderM
 /** A metric's picker value and the key its fetched keys are kept under. */
 export const metricValueOf = (metric: MetricRef): string => `${metric.metricName}::${metric.metricType}`
 
+type CatalogRow = Readonly<{ metricName: string; metricType: string; metricUnit: string }>
+
+/**
+ * The unit each metric declares, by `name::type`. The catalog holds one row per service and a
+ * service may report none, so the first row that names a unit speaks for the metric.
+ */
+export const declaredUnits = (rows: ReadonlyArray<CatalogRow>): Readonly<Record<string, string>> =>
+	Arr.reduce(rows, Rec.empty<string, string>(), (units, row) => {
+		const value = `${row.metricName}::${row.metricType}`
+		return Str.isEmpty(Str.trim(row.metricUnit)) || Rec.has(units, value)
+			? units
+			: Rec.set(units, value, row.metricUnit)
+	})
+
 /** One page of 100 metrics for the search, reduced to picker options. */
 export const listMetricOptions = (search: string) =>
 	listMetrics({ data: { limit: 100, ...(search === "" ? undefined : { search }) } }).pipe(
 		Effect.mapBoth({
-			onSuccess: (response): MetricPage => ({
-				options: Arr.dedupeWith(
-					Arr.map(
-						Arr.filter(response.data, (row) => toQueryBuilderMetricType(row.metricType) !== null),
-						(row) => ({
-							value: `${row.metricName}::${row.metricType}`,
-							label: `${row.metricName} (${row.metricType})`,
-							isMonotonic: row.isMonotonic,
-							unit: row.metricUnit,
-						}),
+			onSuccess: (response): MetricPage => {
+				const units = declaredUnits(response.data)
+				return {
+					options: Arr.dedupeWith(
+						Arr.map(
+							Arr.filter(
+								response.data,
+								(row) => toQueryBuilderMetricType(row.metricType) !== null,
+							),
+							(row) => {
+								const value = `${row.metricName}::${row.metricType}`
+								return {
+									value,
+									label: `${row.metricName} (${row.metricType})`,
+									isMonotonic: row.isMonotonic,
+									unit: Option.getOrElse(Rec.get(units, value), () => ""),
+								}
+							},
+						),
+						(option: MetricOption, other: MetricOption) => option.value === other.value,
 					),
-					(option: MetricOption, other: MetricOption) => option.value === other.value,
-				),
-				// Trimmed, non-empty, each once.
-				services: Arr.dedupeWith(
-					Arr.filter(
-						Arr.map(response.data, (row) => Str.trim(row.serviceName)),
-						(name) => name !== "",
+					// Trimmed, non-empty, each once.
+					services: Arr.dedupeWith(
+						Arr.filter(
+							Arr.map(response.data, (row) => Str.trim(row.serviceName)),
+							(name) => name !== "",
+						),
+						(name, other) => name === other,
 					),
-					(name, other) => name === other,
-				),
-			}),
+				}
+			},
 			onFailure: toLoadFailure,
 		}),
 	)
@@ -96,16 +119,16 @@ export const metricUnitsOf = (options: ReadonlyArray<MetricOption>): Readonly<Re
 		),
 	)
 
-/** The unit the metric's catalog rows declare, or none: the picker's page may not hold a saved widget's metric. */
-export const readMetricUnit = ({ metricName, metricType }: MetricRef) =>
-	listMetrics({ data: { limit: 1000, search: metricName, metricType } }).pipe(
+/**
+ * The unit the metric's catalog rows declare, or none: the picker's page may not hold a saved
+ * widget's metric. Read by exact name, so a short name is not crowded out by the names containing it.
+ */
+export const readMetricUnit = (metric: MetricRef) =>
+	listMetrics({
+		data: { limit: 1000, exactName: metric.metricName, metricType: metric.metricType },
+	}).pipe(
 		Effect.mapBoth({
-			onSuccess: (response) =>
-				Arr.findFirst(response.data, (row) =>
-					row.metricName === metricName && Str.isNonEmpty(Str.trim(row.metricUnit))
-						? Option.some(row.metricUnit)
-						: Option.none(),
-				),
+			onSuccess: (response) => Rec.get(declaredUnits(response.data), metricValueOf(metric)),
 			onFailure: toLoadFailure,
 		}),
 	)

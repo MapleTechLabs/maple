@@ -1,7 +1,7 @@
 import { createQueryDraft, resetQueryForDataSource } from "@maple/query-client/query-builder"
 import { describe, expect, test } from "vitest"
 import { applyQueryChange } from "./change"
-import { pickedMetric } from "./metric-options"
+import { declaredUnits, pickedMetric } from "./metric-options"
 
 const OPTIONS = [
 	{ value: "shop.orders.created::sum", label: "shop.orders.created (sum)", isMonotonic: true, unit: "" },
@@ -26,6 +26,24 @@ describe("metric picker", () => {
 		const picked = change === null ? query : applyQueryChange({ ...query, aggregation: "avg" }, change)
 		expect(picked.dataSource === "metrics" ? picked.metricName : null).toBe("shop.orders.created")
 		expect(picked.aggregation).not.toBe("avg")
+	})
+
+	test("a metric's unit is the first one any of its services declares", () => {
+		const row = (metricName: string, metricType: string, metricUnit: string) => ({
+			metricName,
+			metricType,
+			metricUnit,
+		})
+		// One catalog row per service: the newest service reports no unit, an older one does.
+		expect(
+			declaredUnits([
+				row("http.server.request.duration", "histogram", ""),
+				row("http.server.request.duration", "histogram", "s"),
+				row("http.server.request.duration", "histogram", "ms"),
+				row("http.server.request.duration", "gauge", " "),
+				row("queue.items", "gauge", ""),
+			]),
+		).toEqual({ "http.server.request.duration::histogram": "s" })
 	})
 
 	test("a value that is not name::type picks nothing", () => {

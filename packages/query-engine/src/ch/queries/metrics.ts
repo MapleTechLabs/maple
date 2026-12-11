@@ -1692,7 +1692,7 @@ export interface ListMetricsOpts {
 	metricType?: string | undefined
 	search?: string | undefined
 	/** One metric by its exact name, whatever else shares its spelling. */
-	exactName?: string
+	exactName?: string | undefined
 	limit?: number | undefined
 	offset?: number | undefined
 }

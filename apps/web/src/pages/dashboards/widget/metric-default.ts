@@ -1,32 +1,34 @@
 import { Array as Arr } from "effect"
 import { applyQueryChange } from "../../../kit/query-builder/change"
 import { type MetricOption, pickedMetric } from "../../../kit/query-builder/metric-options"
-import type { MetricUnits } from "./drafts"
+import { inferDefaultUnitForQueries, type MetricUnits } from "./drafts"
 import type { EditorState } from "./editor-state"
 import { withInferredUnit } from "./edits"
 
 const lacksMetric = (query: EditorState["queries"][number]): boolean =>
 	query.dataSource === "metrics" && query.metricName === ""
 
-/** The first page's first metric fills any metrics query that has none yet (once), and brings its unit. */
+/**
+ * The first page's first metric fills any metrics query that has none yet (once). Its unit comes
+ * with it unless the stored widget already names one.
+ */
 export const withDefaultMetric = (
 	state: EditorState,
 	options: ReadonlyArray<MetricOption>,
 	units: MetricUnits,
+	storedUnit: string | undefined,
 ): EditorState => {
 	const first = options[0]
 	if (first === undefined || !Arr.some(state.queries, lacksMetric)) return state
 	const change = pickedMetric(first.value, options)
 	if (change === null || change._tag !== "SetMetric") return state
-	return withInferredUnit(
-		{
-			...state,
-			queries: Arr.map(state.queries, (query) =>
-				lacksMetric(query) ? applyQueryChange(query, change) : query,
-			),
-		},
-		units,
-	)
+	const filled = {
+		...state,
+		queries: Arr.map(state.queries, (query) =>
+			lacksMetric(query) ? applyQueryChange(query, change) : query,
+		),
+	}
+	return storedUnit === undefined ? withInferredUnit(filled, units) : filled
 }
 
 type Seeded = Readonly<{
@@ -35,22 +37,35 @@ type Seeded = Readonly<{
 	staged: EditorState | null
 }>
 
+type Known = Readonly<{ before: MetricUnits; after: MetricUnits }>
+
+/** A unit that is still what the queries inferred before the answer follows the answer. */
+const followed = (state: EditorState, { before, after }: Known): EditorState =>
+	state.unit === inferDefaultUnitForQueries(state.queries, before) ? withInferredUnit(state, after) : state
+
 /**
- * Units that answer after the editor was seeded move a unit nobody chose: the stored widget has
- * none and the editor's is still the seeded guess. A stored or picked unit is never replaced.
+ * Units that answer late move a unit nobody chose. Untouched since the editor was seeded, it moves
+ * only when the stored widget has none; moved by an edit made before the answer, it moves while it
+ * is still that edit's inference. A stored or hand-picked unit is never replaced.
  */
 export const withDeclaredUnits = <M extends Seeded>(
 	model: M,
 	storedUnit: string | undefined,
-	units: MetricUnits,
+	known: Known,
 ): M => {
 	const { state, initial, staged } = model
-	if (storedUnit !== undefined || state === null || initial === null || state.unit !== initial.unit)
-		return model
+	if (state === null || initial === null) return model
+	if (state.unit !== initial.unit)
+		return {
+			...model,
+			state: followed(state, known),
+			staged: staged === null ? null : followed(staged, known),
+		}
+	if (storedUnit !== undefined) return model
 	return {
 		...model,
-		state: withInferredUnit(state, units),
-		initial: withInferredUnit(initial, units),
-		staged: staged === null ? null : withInferredUnit(staged, units),
+		state: withInferredUnit(state, known.after),
+		initial: withInferredUnit(initial, known.after),
+		staged: staged === null ? null : withInferredUnit(staged, known.after),
 	}
 }
