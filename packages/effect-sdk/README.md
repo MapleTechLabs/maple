@@ -29,19 +29,19 @@ Effect.runPromise(program.pipe(Effect.provide(TracerLive)))
 
 ### Environment Variables
 
-| Variable                      | Description                                                                             |
-| ----------------------------- | --------------------------------------------------------------------------------------- |
-| `MAPLE_INGEST_KEY`            | Maple ingest key. Required by the public ingest                                         |
-| `MAPLE_REGION`                | `us` (default) or `eu`. Used only when no endpoint is set                               |
-| `MAPLE_ENDPOINT`              | Ingest endpoint URL. Defaults to the region's public ingest                             |
-| `OTEL_EXPORTER_OTLP_ENDPOINT` | Endpoint fallback, honored when `MAPLE_ENDPOINT` is unset                               |
-| `MAPLE_ENVIRONMENT`           | Deployment environment override                                                         |
-| `MAPLE_REPOSITORY_URL`        | Repository URL, emitted as `vcs.repository.url.full`                                    |
-| `OTEL_SERVICE_NAME`           | Service name fallback when `serviceName` is omitted                                     |
-| `OTEL_RESOURCE_ATTRIBUTES`    | Extra resource attributes, `key=value` pairs (later writers win)                        |
-| `OTEL_TRACES_SAMPLER`         | Head sampler, used when `traceSampleRate` is omitted. See [Sampling](#sampling)         |
-| `OTEL_TRACES_SAMPLER_ARG`     | Ratio for the `traceidratio` samplers, `0` to `1`                                       |
-| `OTEL_EXPORTER_OTLP_HEADERS`  | Extra export request headers, `name=value` pairs. See [Export headers](#export-headers) |
+| Variable                      | Description                                                                                                         |
+| ----------------------------- | ------------------------------------------------------------------------------------------------------------------- |
+| `MAPLE_INGEST_KEY`            | Maple ingest key. Required by the public ingest                                                                     |
+| `MAPLE_REGION`                | `us` (default) or `eu`. Used only when no endpoint is set                                                           |
+| `MAPLE_ENDPOINT`              | Ingest endpoint URL. Defaults to the region's public ingest                                                         |
+| `OTEL_EXPORTER_OTLP_ENDPOINT` | Endpoint fallback, honored when `MAPLE_ENDPOINT` is unset                                                           |
+| `MAPLE_ENVIRONMENT`           | Deployment environment override                                                                                     |
+| `MAPLE_REPOSITORY_URL`        | Repository URL, emitted as `vcs.repository.url.full`                                                                |
+| `OTEL_SERVICE_NAME`           | Service name fallback when `serviceName` is omitted                                                                 |
+| `OTEL_RESOURCE_ATTRIBUTES`    | Extra resource attributes, `key=value` pairs (later writers win)                                                    |
+| `OTEL_TRACES_SAMPLER`         | Head sampler, used when `traceSampleRate` is omitted. See [Sampling](#sampling)                                     |
+| `OTEL_TRACES_SAMPLER_ARG`     | Ratio for the `traceidratio` samplers, `0` to `1`                                                                   |
+| `OTEL_EXPORTER_OTLP_HEADERS`  | Export request headers for `OTEL_EXPORTER_OTLP_ENDPOINT`, `name=value` pairs. See [Export headers](#export-headers) |
 
 Commit SHA is auto-detected from `COMMIT_SHA`, `RAILWAY_GIT_COMMIT_SHA`, `VERCEL_GIT_COMMIT_SHA`, `CF_PAGES_COMMIT_SHA`, or `RENDER_GIT_COMMIT`.
 
@@ -84,26 +84,37 @@ Things to know:
   `traceparent` is propagated between Effect services, so its request counts
   are not scaled up. Sample at the edge and read rates there, or keep
   downstream services unsampled.
-- Errors captured outside a span and server-side `track()` events are never
-  sampled.
+- A dropped trace exports none of its spans, failed ones included, so error
+  tracking sees the kept share of errors. Logs and server-side `track()`
+  events are not sampled; a log line can name a trace that was dropped.
+- The weight Maple stores is capped at 10000, so a rate below `0.0001`
+  undercounts.
 - The Cloudflare `make` takes the option only. It does not read
   `OTEL_TRACES_SAMPLER`, because a Worker's `env` arrives after its first span
   has started.
 
 ### Export headers
 
-`OTEL_EXPORTER_OTLP_HEADERS` adds headers to every export request, for a
-collector or proxy that needs its own:
+`OTEL_EXPORTER_OTLP_HEADERS` adds headers to the trace, log, metric and profile
+export requests, for a collector or proxy that needs its own:
 
 ```bash
+OTEL_EXPORTER_OTLP_ENDPOINT="https://collector.internal:4318"
 OTEL_EXPORTER_OTLP_HEADERS="X-Scope-OrgID=team-a,x-api-key=abc%20123"
 ```
 
-Values may be URL-encoded. The headers the SDK sets itself win: an ingest key
-(`ingestKey` or `MAPLE_INGEST_KEY`) replaces an `Authorization` entry, and
-`content-type`, `user-agent` and `x-maple-sdk` cannot be overridden. Without an
-ingest key, an `Authorization` entry authenticates the export. The Cloudflare
-`make` reads the variable from `env`.
+The headers belong to that exporter: they are sent only when
+`OTEL_EXPORTER_OTLP_ENDPOINT` is the endpoint in use. With `MAPLE_ENDPOINT`, an
+`endpoint` option or the default Maple ingest they are ignored, so a credential
+set for another backend is never sent to Maple.
+
+Values may be URL-encoded. A pair with an invalid name or value is skipped with
+one warning. The headers the SDK sets itself win: an ingest key (`ingestKey` or
+`MAPLE_INGEST_KEY`) replaces an `Authorization` entry, and `content-type`,
+`user-agent` and `x-maple-sdk` cannot be overridden. Without an ingest key, an
+`Authorization` or `x-maple-ingest-key` entry authenticates the export. The
+Cloudflare `make` reads the variables from `env`. Server-side `track()` events
+do not use these headers.
 
 ## Cloudflare Workers
 
@@ -504,6 +515,16 @@ Effect's span levels do the same without any Maple option:
 `Tracer.MinimumTraceLevel` set to `"Info"` leaves that span and its subtree
 unsampled.
 
+Client-only options:
+
+| Option                 | Default | Description                                                                       |
+| ---------------------- | ------- | --------------------------------------------------------------------------------- |
+| `replay.enabled`       | `true`  | Record rrweb session replays (lazy code-split chunk)                              |
+| `replay.sampleRate`    | `1`     | Fraction of sessions to record, 0–1                                               |
+| `replay.maskAllInputs` | `true`  | Mask all `<input>` values in the recording                                        |
+| `replay.maskAllText`   | `false` | Mask all text in the recording                                                    |
+| `emitSessionMeta`      | `true`  | Post session metadata rows so unrecorded sessions still appear in the Sessions UI |
+
 ### Baggage
 
 W3C Baggage travels with a request but is not stored anywhere by default.
@@ -520,20 +541,11 @@ const TracerLive = Maple.layer({
 It is opt-in and an allowlist because baggage can carry user data: a key you did
 not name is never stored. An attribute a span sets itself wins over the copy.
 
-The SDK reads Effect's `HttpTraceContext.CurrentBaggage`, which needs
-effect 4.1.8 or later (on older versions the option does nothing). On a server,
-add `HttpMiddleware.baggage` so the request's `baggage` header fills it; apply
-it outside the tracer middleware if the server span itself should carry the keys.
-
-Client-only options:
-
-| Option                 | Default | Description                                                                       |
-| ---------------------- | ------- | --------------------------------------------------------------------------------- |
-| `replay.enabled`       | `true`  | Record rrweb session replays (lazy code-split chunk)                              |
-| `replay.sampleRate`    | `1`     | Fraction of sessions to record, 0–1                                               |
-| `replay.maskAllInputs` | `true`  | Mask all `<input>` values in the recording                                        |
-| `replay.maskAllText`   | `false` | Mask all text in the recording                                                    |
-| `emitSessionMeta`      | `true`  | Post session metadata rows so unrecorded sessions still appear in the Sessions UI |
+On a server the SDK reads the `baggage` header of the request being served, so
+the HTTP server span and every span under it carry the keys, with no middleware
+to add. Baggage you put in scope yourself through Effect's
+`HttpTraceContext.CurrentBaggage` (effect 4.1.8 or later) wins over the header,
+and is the only source outside a request, for example in the browser.
 
 ## License
 

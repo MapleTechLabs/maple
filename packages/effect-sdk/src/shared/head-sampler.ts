@@ -1,9 +1,6 @@
-// Head sampling for root traces: a trace-id-ratio decision, made once where the
-// trace starts. Children follow their parent, which Effect already enforces.
-//
-// A kept trace carries the W3C consistent-probability threshold (`ot=th:<hex>`)
-// in `tracestate`, which Maple's warehouse reads back as the span's weight
-// (`SampleRate`), so request counts stay realistic.
+// Head sampling: a trace-id-ratio decision made once, where a trace starts. A kept trace
+// carries the W3C threshold (`tracestate: ot=th:<hex>`), which Maple's warehouse reads
+// back as the span's weight (`SampleRate`).
 import { rejectionThreshold, resolveSampleRate } from "@maple/sdk-core"
 import { Option, String as Str } from "effect"
 
@@ -17,7 +14,8 @@ export interface MapleSamplingOptions {
 	 * a `traceparent` header. A kept trace carries the W3C threshold (`tracestate: ot=th:...`),
 	 * so Maple weights it by the inverse of the rate and request counts stay realistic.
 	 *
-	 * Errors recorded outside a span and server-side `track()` events are not sampled.
+	 * A dropped trace exports none of its spans, failed ones included. Logs and server-side
+	 * `track()` events are not sampled.
 	 */
 	readonly traceSampleRate?: number | undefined
 }

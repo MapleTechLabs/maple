@@ -135,7 +135,7 @@ const TracerLive = Maple.layer({
 
 It is opt-in and an allowlist because baggage can carry user data: a key you did not name is never stored. An attribute a span sets itself wins over the copy.
 
-The SDK reads Effect's `HttpTraceContext.CurrentBaggage`, which needs effect 4.1.8 or later. On older versions the option does nothing. On a server, add `HttpMiddleware.baggage` so the request's `baggage` header fills it. Apply it outside the tracer middleware if the server span itself should carry the keys.
+On a server the SDK reads the `baggage` header of the request being served, so the HTTP server span and every span under it carry the keys, with no middleware to add. Baggage you put in scope yourself through Effect's `HttpTraceContext.CurrentBaggage` (effect 4.1.8 or later) wins over the header, and is the only source outside a request, for example in the browser.
 
 > In Effect 3, duration fields use the `Duration.DurationInput` type instead of `Duration.Input`.
 

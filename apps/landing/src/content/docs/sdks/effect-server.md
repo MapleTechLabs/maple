@@ -42,19 +42,19 @@ A keyless app cannot send to Maple Cloud ingest: every request is rejected with 
 
 The server layer reads these variables when the matching config option is not set:
 
-| Variable                      | Used for                                                                                  |
-| ----------------------------- | ----------------------------------------------------------------------------------------- |
-| `MAPLE_INGEST_KEY`            | Ingest key, sent as a bearer token. Omitted from requests when unset                      |
-| `MAPLE_REGION`                | `us` (default) or `eu`. Only used when no endpoint is set anywhere                        |
-| `MAPLE_ENDPOINT`              | Ingest base URL, for a proxy, collector or Maple Local. Overrides the region              |
-| `OTEL_EXPORTER_OTLP_ENDPOINT` | Endpoint fallback when `MAPLE_ENDPOINT` is unset                                          |
-| `OTEL_SERVICE_NAME`           | Service name when `serviceName` is not passed. Without either, the name is `unknown`      |
-| `MAPLE_ENVIRONMENT`           | Deployment environment                                                                    |
-| `MAPLE_REPOSITORY_URL`        | Repository URL, emitted as `vcs.repository.url.full`                                      |
-| `OTEL_RESOURCE_ATTRIBUTES`    | Extra resource attributes as `key=value` pairs                                            |
-| `OTEL_TRACES_SAMPLER`         | Head sampler when `traceSampleRate` is not passed. See [Sampling](#sampling)              |
-| `OTEL_TRACES_SAMPLER_ARG`     | Ratio for the `traceidratio` samplers, `0` to `1`                                         |
-| `OTEL_EXPORTER_OTLP_HEADERS`  | Extra export request headers as `name=value` pairs. See [Export headers](#export-headers) |
+| Variable                      | Used for                                                                                                               |
+| ----------------------------- | ---------------------------------------------------------------------------------------------------------------------- |
+| `MAPLE_INGEST_KEY`            | Ingest key, sent as a bearer token. Omitted from requests when unset                                                   |
+| `MAPLE_REGION`                | `us` (default) or `eu`. Only used when no endpoint is set anywhere                                                     |
+| `MAPLE_ENDPOINT`              | Ingest base URL, for a proxy, collector or Maple Local. Overrides the region                                           |
+| `OTEL_EXPORTER_OTLP_ENDPOINT` | Endpoint fallback when `MAPLE_ENDPOINT` is unset                                                                       |
+| `OTEL_SERVICE_NAME`           | Service name when `serviceName` is not passed. Without either, the name is `unknown`                                   |
+| `MAPLE_ENVIRONMENT`           | Deployment environment                                                                                                 |
+| `MAPLE_REPOSITORY_URL`        | Repository URL, emitted as `vcs.repository.url.full`                                                                   |
+| `OTEL_RESOURCE_ATTRIBUTES`    | Extra resource attributes as `key=value` pairs                                                                         |
+| `OTEL_TRACES_SAMPLER`         | Head sampler when `traceSampleRate` is not passed. See [Sampling](#sampling)                                           |
+| `OTEL_TRACES_SAMPLER_ARG`     | Ratio for the `traceidratio` samplers, `0` to `1`                                                                      |
+| `OTEL_EXPORTER_OTLP_HEADERS`  | Export request headers for `OTEL_EXPORTER_OTLP_ENDPOINT`, as `name=value` pairs. See [Export headers](#export-headers) |
 
 **Ingest endpoint:** `endpoint` option, then `MAPLE_ENDPOINT`, then `OTEL_EXPORTER_OTLP_ENDPOINT`, then the ingest for `region` or `MAPLE_REGION`, then `https://ingest.maple.dev`. Any explicit endpoint beats any region setting.
 
@@ -106,17 +106,21 @@ Without the option, `Maple.layer` and `MapleFlush.make` read the OpenTelemetry v
 A name and its `parentbased_` form behave the same, because a child always follows its parent here. Any other sampler name logs one warning and samples everything.
 
 - The weight is recorded by the service that starts the trace. A downstream service that joins it keeps the decision but not the weight, because only `traceparent` is propagated between Effect services, so its request counts are not scaled up. Sample at the edge and read rates there, or keep downstream services unsampled.
-- Errors captured outside a span and server-side `track()` events are never sampled.
+- A dropped trace exports none of its spans, failed ones included, so error tracking sees the kept share of errors. Logs and server-side `track()` events are not sampled; a log line can name a trace that was dropped.
+- The weight Maple stores is capped at 10000, so a rate below `0.0001` undercounts.
 
 ## Export headers
 
-`OTEL_EXPORTER_OTLP_HEADERS` adds headers to every export request, for a collector or proxy that needs its own:
+`OTEL_EXPORTER_OTLP_HEADERS` adds headers to the trace, log, metric and profile export requests, for a collector or proxy that needs its own:
 
 ```bash
+OTEL_EXPORTER_OTLP_ENDPOINT="https://collector.internal:4318"
 OTEL_EXPORTER_OTLP_HEADERS="X-Scope-OrgID=team-a,x-api-key=abc%20123"
 ```
 
-Values may be URL-encoded. The headers the SDK sets itself win: an ingest key replaces an `Authorization` entry, and `content-type`, `user-agent` and `x-maple-sdk` cannot be overridden. Without an ingest key, an `Authorization` entry authenticates the export.
+The headers belong to that exporter: they are sent only when `OTEL_EXPORTER_OTLP_ENDPOINT` is the endpoint in use. With `MAPLE_ENDPOINT`, an `endpoint` option or the default Maple ingest they are ignored, so a credential set for another backend is never sent to Maple.
+
+Values may be URL-encoded. A pair with an invalid name or value is skipped with one warning. The headers the SDK sets itself win: an ingest key replaces an `Authorization` entry, and `content-type`, `user-agent` and `x-maple-sdk` cannot be overridden. Without an ingest key, an `Authorization` or `x-maple-ingest-key` entry authenticates the export. Server-side `track()` events do not use these headers.
 
 ## Deployment platform notes
 

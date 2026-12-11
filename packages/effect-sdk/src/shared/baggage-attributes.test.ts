@@ -88,7 +88,14 @@ describe("baggageAttributes", () => {
 				spanId: Str.repeat(16)("b"),
 				sampled: false,
 			})
-			yield* record(buffer, Effect.void.pipe(Effect.withSpan("op", { parent })))
+			const attributes = yield* record(
+				buffer,
+				Effect.map(Effect.orDie(Effect.currentSpan), (span) => span.attributes.size).pipe(
+					Effect.withSpan("op", { parent }),
+				),
+			)
+			// Nothing to export, so nothing is read or copied.
+			assert.strictEqual(attributes, 0)
 			assert.strictEqual(buffer.size(), 0)
 		}),
 	)
@@ -123,26 +130,60 @@ describe("baggageAttributes on a server request", () => {
 			"tenant.id",
 		)
 
+	// `HttpEffect.toHandled` builds `tracer(middleware(app))`: the server span starts first.
 	it.effect("stores the request's baggage on the server span and the spans under it", () =>
 		Effect.gen(function* () {
 			const buffer = makeSpanBuffer({ baggageAttributes: ["tenant.id"] })
-			// Baggage outside the tracer, so the server span starts with it in scope.
-			yield* serve(buffer, HttpMiddleware.baggage(HttpMiddleware.tracer(handler)))
+			yield* serve(buffer, HttpMiddleware.tracer(handler))
 			const spans = buffer.drain()
 			assert.strictEqual(spans.length, 2)
-			assert.strictEqual(tenantOf(spans, "handler"), "acme")
 			assert.strictEqual(tenantOf(spans, "GET"), "acme")
+			assert.strictEqual(tenantOf(spans, "handler"), "acme")
 			assert.isFalse(Arr.some(spans, (span) => Arr.some(span.attributes, (a) => a.key === "secret")))
 		}),
 	)
 
-	it.effect("reaches only the spans under the baggage middleware", () =>
+	it.effect("gives the same result with Effect's baggage middleware installed", () =>
 		Effect.gen(function* () {
 			const buffer = makeSpanBuffer({ baggageAttributes: ["tenant.id"] })
 			yield* serve(buffer, HttpMiddleware.tracer(HttpMiddleware.baggage(handler)))
 			const spans = buffer.drain()
+			assert.strictEqual(tenantOf(spans, "GET"), "acme")
 			assert.strictEqual(tenantOf(spans, "handler"), "acme")
-			assert.isUndefined(tenantOf(spans, "GET"))
+		}),
+	)
+
+	it.effect("prefers baggage the app put in scope over the request header", () =>
+		Effect.gen(function* () {
+			const buffer = makeSpanBuffer({ baggageAttributes: ["tenant.id"] })
+			const scoped = handler.pipe(
+				Effect.provideService(
+					HttpTraceContext.CurrentBaggage,
+					HttpTraceContext.baggageFromHeader("tenant.id=override"),
+				),
+			)
+			yield* serve(buffer, HttpMiddleware.tracer(scoped))
+			const spans = buffer.drain()
+			assert.strictEqual(tenantOf(spans, "GET"), "acme")
+			assert.strictEqual(tenantOf(spans, "handler"), "override")
+		}),
+	)
+
+	it.effect("decodes values and drops member properties when reading the header", () =>
+		Effect.gen(function* () {
+			const buffer = makeSpanBuffer({ baggageAttributes: ["tenant.id", "plan"] })
+			const request = HttpServerRequest.fromWeb(
+				new Request("http://localhost/orders", {
+					headers: { baggage: "tenant.id=acme%20corp;ttl=5 , plan = pro,broken" },
+				}),
+			)
+			yield* handler.pipe(
+				Effect.provideService(HttpServerRequest.HttpServerRequest, request),
+				Effect.provide(buffer.tracerLayer),
+			)
+			const [span] = buffer.drain()
+			assert.strictEqual(stringAttribute(span, "tenant.id"), "acme corp")
+			assert.strictEqual(stringAttribute(span, "plan"), "pro")
 		}),
 	)
 })

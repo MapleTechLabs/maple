@@ -62,8 +62,8 @@ export interface MapleSpanOptions {
 	 * default, and an allowlist because baggage can carry user data: only the keys named
 	 * here are stored. An attribute a span sets itself wins over the copy.
 	 *
-	 * Reads Effect's `HttpTraceContext.CurrentBaggage` (effect 4.1.8 or later), which
-	 * `HttpMiddleware.baggage` fills from a request's `baggage` header.
+	 * Read from the `baggage` header of the request being served, or from Effect's
+	 * `HttpTraceContext.CurrentBaggage` (effect 4.1.8 or later) when the app set it.
 	 */
 	readonly baggageAttributes?: ReadonlyArray<string> | undefined
 }
