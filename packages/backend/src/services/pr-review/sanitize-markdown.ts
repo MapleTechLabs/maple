@@ -248,8 +248,9 @@ const splitFences = (
 	return { segments, unclosedFence }
 }
 
+// Any indentation: inside list items (`10. `, nested lists) GitHub still reads a 4+ space line as a definition.
 const REF_DEF_PREFIX =
-	/^(?:[ \t]*>[ \t]?)*(?:[ \t]{0,3}(?:[-+*]|\d{1,9}[.)])[ \t]+)?[ \t]{0,3}\[((?:\\.|[^\]\n])+)\]:[ \t]*(.*)$/
+	/^(?:[ \t]*(?:>|(?:[-+*]|\d{1,9}[.)])(?=[ \t])))*[ \t]*\[((?:\\.|[^\]\n])+)\]:[ \t]*(.*)$/
 
 const extractRefDestination = (rest: string): string | undefined => {
 	const trimmed = Str.trim(rest)
@@ -657,10 +658,14 @@ const trimBareUrl = (raw: string): string => {
 	return Str.slice(0, end)(raw)
 }
 
+/** Link labels nested deeper than this are dropped whole instead of recursed into (stack safety). */
+const MAX_LABEL_DEPTH = 32
+
 const sanitizeInlinePass = (
 	text: string,
 	allowlist: Allowlist,
 	definedLabels: ReadonlySet<string>,
+	depth = 0,
 ): string => {
 	let out = ""
 	let i = 0
@@ -677,7 +682,7 @@ const sanitizeInlinePass = (
 			if (close !== -1) {
 				const fence = Str.slice(i, i + ticks)(text)
 				const content = Str.slice(i + ticks, close)(text)
-				const clean = sanitizeInlinePass(content, allowlist, definedLabels)
+				const clean = sanitizeInlinePass(content, allowlist, definedLabels, depth + 1)
 				// An emptied span is dropped: a bare run of backticks at a line start would open a fence.
 				if (clean !== "" || content === "") out += `${fence}${clean}${fence}`
 				i = close + ticks
@@ -729,7 +734,12 @@ const sanitizeInlinePass = (
 			if (label !== undefined && text[label.closeIndex + 1] === "(") {
 				const dest = parseLinkDestination(text, label.closeIndex + 1)
 				if (dest !== undefined) {
-					const cleanLabel = sanitizeInlinePass(label.content, allowlist, definedLabels)
+					if (depth >= MAX_LABEL_DEPTH) {
+						out += LINK_REMOVED
+						i = dest.closeIndex + 1
+						continue
+					}
+					const cleanLabel = sanitizeInlinePass(label.content, allowlist, definedLabels, depth + 1)
 					const allowed = resolveAllowedUrl(dest.rawDest, allowlist)
 					if (allowed !== undefined) {
 						// Drop links whose sole visible content was a stripped image (`[![img](evil)](safe)`).

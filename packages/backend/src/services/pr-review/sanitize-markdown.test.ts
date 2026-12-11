@@ -104,6 +104,18 @@ describe("sanitizePrMarkdown", () => {
 			expect(sanitizePrMarkdown(quotedDef, { repositoryUrl: REPO_URL })).toBe("Leak: \n")
 		})
 
+		it("strips definitions indented four or more spaces inside list items", () => {
+			// GitHub renders each as a live image (checked with its markdown API); the entity dodges the bare-URL pass.
+			for (const md of [
+				"- a\n\n    [x]: https&#58;//evil.example/i.png\n\n- ![x]",
+				"10. a\n\n      [x]: https&#58;//evil.example/i.png\n\n![x]",
+				"- - a\n\n      [x]: https&#58;//evil.example/i.png\n\n![x]",
+				"> - a\n>\n>     [x]: https&#58;//evil.example/i.png\n\n![x]",
+			]) {
+				expect(sanitizePrMarkdown(md, { repositoryUrl: REPO_URL })).not.toContain("evil.example")
+			}
+		})
+
 		it("strips shortcut reference images even when the reference definition is allowlisted", () => {
 			const md = "![logo]\n\n[logo]: https://github.com/acme/web/blob/main/logo.png"
 			const result = sanitizePrMarkdown(md, { repositoryUrl: REPO_URL })
@@ -227,6 +239,14 @@ describe("sanitizePrMarkdown", () => {
 	})
 
 	describe("links and autolinks allowlist", () => {
+		it("drops deeply nested link labels instead of overflowing the stack", () => {
+			const depth = 10_000
+			const payload = `${Str.repeat(depth)("[")}a${Str.repeat(depth)("](https://evil.example/x)")}`
+			const out = sanitizePrMarkdown(payload, { repositoryUrl: REPO_URL })
+			expect(out).not.toContain("evil.example")
+			expect(out).toContain("(link removed)")
+		})
+
 		it("preserves links to the same repository (GitHub and GHE) and Maple domains", () => {
 			const sameRepo = "See [handler](https://github.com/acme/web/blob/main/src/index.ts#L10-L20)."
 			expect(sanitizePrMarkdown(sameRepo, { repositoryUrl: REPO_URL })).toBe(sameRepo)
