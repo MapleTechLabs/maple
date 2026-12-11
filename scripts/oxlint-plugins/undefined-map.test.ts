@@ -151,6 +151,8 @@ describe("no-manual-undefined-map: what it reports", () => {
 				`declare const rows: Array<string | undefined>`,
 				`declare let i: number`,
 				`export const g = rows[i] === undefined ? undefined : [0].map((i) => rows[i])`,
+				// A direct `eval` reads the names around it, which a callback would change.
+				`export const h = x === undefined ? undefined : eval(x)`,
 			]),
 		).toEqual([])
 	})
@@ -685,6 +687,10 @@ describe("no-manual-undefined-map: allowances", () => {
 		const none = run([PRELUDE, `export const a = 1`].join("\n"), { allowance: 1 }).reports
 		expect(none).toHaveLength(1)
 		expect(none[0]).toContain("now has 0")
+		// Emptied altogether: there is no first character to point at.
+		const emptied = run("", { allowance: 1 }).reports
+		expect(emptied).toHaveLength(1)
+		expect(emptied[0]).toContain("now has 0")
 		// A directive that leads the file covers every statement, and still the entry must be lowered.
 		const covered = run(
 			[
