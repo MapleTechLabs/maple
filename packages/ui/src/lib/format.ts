@@ -458,7 +458,11 @@ const isUnitToken = (unit: string): unit is keyof typeof UNIT_FORMATS =>
  */
 export const formatValueByUnit = (num: number, unit?: string): string => {
 	const scaled = scaledOfUnit(unit)
-	if (scaled !== undefined) return `${formatValueByUnit(num * scaled.scale, scaled.base)}${scaled.suffix}`
+	// No suffix after the placeholder: a missing value reads as missing, not as "°C".
+	if (scaled !== undefined)
+		return Number.isFinite(num)
+			? `${formatValueByUnit(num * scaled.scale, scaled.base)}${scaled.suffix}`
+			: EMPTY_VALUE
 	const currency = currencyOfUnit(unit)
 	return currency !== undefined
 		? formatCurrencyAmount(num, currency)

@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest"
+import { EMPTY_VALUE } from "@maple/ui/lib/empty-value"
 import { formatValueByUnit, scaledUnit } from "@maple/ui/lib/format"
 import { chartUnitFromOtel, widgetUnitFromOtel } from "./otel-units"
 
@@ -68,6 +69,9 @@ describe("chartUnitFromOtel", () => {
 		[2048, "By/s", "2.0 KB/s"],
 		[21.5, "Cel", "21.5°C"],
 		[50, "Hz", "50 Hz"],
+		[2.4, "GHz", "2.4 GHz"],
+		[100, "Mbit/s", "100 Mbit/s"],
+		[Number.NaN, "Cel", EMPTY_VALUE],
 		[7, "furlong", "7"],
 	])("formats %j %s as %j", (value, unit, expected) => {
 		expect(formatValueByUnit(value, chartUnitFromOtel(unit))).toBe(expected)

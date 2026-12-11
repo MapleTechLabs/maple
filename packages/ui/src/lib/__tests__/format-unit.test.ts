@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest"
+import { EMPTY_VALUE } from "../empty-value"
 import { axisTickFormatter, currencyUnit, formatValueByUnit, scaledUnit } from "../format"
 
 describe("formatValueByUnit", () => {
@@ -73,7 +74,7 @@ describe("scaled units", () => {
 		expect(mebibytes(0)).toBe("0")
 		expect(axisTickFormatter(scaledUnit("duration_s", 60), [0, 4])(1)).toBe("1.0m")
 		expect(axisTickFormatter(scaledUnit("number", 1, "/s"), [0, 40])(10)).toBe("10/s")
-		expect(axisTickFormatter(scaledUnit("number", 1, "/s"), [0, 40])(Number.NaN)).toBe("—")
+		expect(axisTickFormatter(scaledUnit("number", 1, "/s"), [0, 40])(Number.NaN)).toBe(EMPTY_VALUE)
 	})
 
 	it("a malformed scaled unit is a plain number", () => {

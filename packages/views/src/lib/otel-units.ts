@@ -20,7 +20,8 @@ interface UnitReading {
 const reading = (base: string, scale = 1, suffix = ""): UnitReading => ({ base, scale, suffix })
 const bytes = (scale: number) => reading("bytes", scale)
 const seconds = (scale: number) => reading("duration_s", scale)
-const suffixed = (suffix: string, scale = 1) => reading("number", scale, suffix)
+// A prefixed one keeps its prefix (`GHz`): scaled to the base it would read "2.4B Hz".
+const suffixed = (suffix: string) => reading("number", 1, suffix)
 
 /** A count: `1`, or an annotation such as `{request}`. */
 const PLAIN = reading("number")
@@ -50,17 +51,17 @@ const UCUM_UNITS = {
 	TiBy: bytes(2 ** 40),
 	PiBy: bytes(2 ** 50),
 	bit: suffixed(" bit"),
-	kbit: suffixed(" bit", 1e3),
-	Mbit: suffixed(" bit", 1e6),
-	Gbit: suffixed(" bit", 1e9),
+	kbit: suffixed(" kbit"),
+	Mbit: suffixed(" Mbit"),
+	Gbit: suffixed(" Gbit"),
 	"%": reading("percent_100"),
 	Cel: suffixed("°C"),
 	"[degF]": suffixed("°F"),
 	K: suffixed(" K"),
 	Hz: suffixed(" Hz"),
-	kHz: suffixed(" Hz", 1e3),
-	MHz: suffixed(" Hz", 1e6),
-	GHz: suffixed(" Hz", 1e9),
+	kHz: suffixed(" kHz"),
+	MHz: suffixed(" MHz"),
+	GHz: suffixed(" GHz"),
 	W: suffixed(" W"),
 	J: suffixed(" J"),
 	V: suffixed(" V"),
@@ -105,10 +106,9 @@ const isPlain = (unit: UnitReading): boolean => isUnscaled(unit) && unit.base ==
 const isCatalogued = (unit: UnitReading): boolean => isUnscaled(unit) && unit.base !== "number"
 
 /**
- * The chart formatter's unit for an OTel unit, or `undefined` for a plain number. A unit the
- * formatter has no token for is a scaled one: `MiBy` reads as bytes times 2^20, `By/s` as bytes
- * with a `/s` suffix. Never `requests_per_sec`: charts divide that by the bucket width, which
- * would shrink a value already per second.
+ * The chart formatter's unit for an OTel unit, `undefined` for a plain number; a unit with no token
+ * is a scaled one (`MiBy`: bytes times 2^20). Never `requests_per_sec`: charts divide that by the
+ * bucket width, which would shrink a value already per second.
  */
 export const chartUnitFromOtel = (unit: string, metricName = ""): string | undefined =>
 	Option.getOrUndefined(
