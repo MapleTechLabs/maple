@@ -83,6 +83,8 @@ already serves `/oidc/aws` needs no new secret. If the deployment has no
 `MAPLE_AWS_OIDC_SIGNING_KEY`, saving workload identity fails loudly rather than quietly falling
 back to a key — paste an API key instead.
 
+The full contract — every claim, the three URLs, and recipes for a gateway, Vault, AWS, GCP and Azure — is in [`workload-identity.md`](workload-identity.md).
+
 ### Trusting the token at your endpoint
 
 Anything that validates a JWT can accept it. Fetch the discovery document, cache the JWKS, and check:
