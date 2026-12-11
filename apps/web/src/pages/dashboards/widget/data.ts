@@ -13,18 +13,11 @@ import {
 } from "@maple/query-client"
 import * as AsyncData from "@maple/views/data/async-data"
 import { Array as Arr, Option, Record as Rec, Result, Schema, Struct } from "effect"
-import {
-	DEFAULT_WIDGET_WIDTH_PX,
-	maxDataPointsForWidth,
-	toPanelType,
-} from "../model/kit/chart-registry"
-import {
-	type OptionsSlots,
-	planOptionRequests,
-	planVariablesOf,
-} from "../model/kit/variables"
+import { DEFAULT_WIDGET_WIDTH_PX, maxDataPointsForWidth, toPanelType } from "../model/kit/chart-registry"
+import { type OptionsSlots, planOptionRequests, planVariablesOf } from "../model/kit/variables"
 import { planWidget, type WidgetFailure, type WidgetGate } from "../model/kit/widget-data"
 import { variableValuesFromSearch } from "../../../route/dashboard-controls"
+import type { MetricUnits } from "./drafts"
 import type { EditorState } from "./editor-state"
 import {
 	buildDisplay,
@@ -140,13 +133,18 @@ export const editedSourceOf = (model: Model, copy: "draft" | "staged"): EditedSo
 }
 
 /** The widget Apply writes; with a `source`, the Raw SQL or PromQL source built for the picked type. */
-export const editedWidget = (widget: Widget, state: EditorState, source: EditedSource | null): Widget => {
+export const editedWidget = (
+	widget: Widget,
+	state: EditorState,
+	source: EditedSource | null,
+	units: MetricUnits = {},
+): Widget => {
 	const edited: Widget = {
 		...widget,
 		visualization: state.visualization,
 		dataSource:
 			source === null ? builderDataSourceOf(widget, state) : sourceDataSourceOf(widget, source, state),
-		display: source === null ? buildDisplay(widget, state) : buildSqlDisplay(widget, state),
+		display: source === null ? buildDisplay(widget, state, units) : buildSqlDisplay(widget, state),
 	}
 	if (state.timeRange !== null) return { ...edited, timeRange: state.timeRange }
 	// No override: the key goes, so the widget follows the dashboard again.
@@ -218,7 +216,10 @@ export const previewWidgetOf = (model: Model, widget: Widget | null): Widget | n
 			source === null
 				? builderDataSourceOf(widget, preview)
 				: sourceDataSourceOf(widget, source, state),
-		display: source === null ? buildDisplay(widget, preview) : buildSqlDisplay(widget, state),
+		display:
+			source === null
+				? buildDisplay(widget, preview, model.metricUnits)
+				: buildSqlDisplay(widget, state),
 	}
 }
 

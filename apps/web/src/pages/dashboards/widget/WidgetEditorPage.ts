@@ -8,6 +8,7 @@ import { LoadChartRuntime, ReadThemeColors } from "../../../queries/chart-env"
 import {
 	LiveWidgetBoard,
 	ReadWidgetMetricKeys,
+	ReadWidgetMetricUnits,
 	ReadWidgetPreview,
 	ReadWidgetSuggestions,
 	ReadWidgetVariableOptions,
@@ -112,6 +113,7 @@ export const widgetEditorPageLayers = [
 	LiveWidgetBoard.layer,
 	ReadWidgetPreview.layer,
 	ReadWidgetMetricKeys.layer,
+	ReadWidgetMetricUnits.layer,
 	ReadWidgetSuggestions.layer,
 	ReadWidgetVariableOptions.layer,
 	ListMetricOptions.layer,

@@ -12,6 +12,7 @@ import { LoadChartRuntime, ReadThemeColors } from "../../../queries/chart-env"
 import {
 	LiveWidgetBoard,
 	ReadWidgetMetricKeys,
+	ReadWidgetMetricUnits,
 	ReadWidgetPreview,
 	ReadWidgetSuggestions,
 	ReadWidgetVariableOptions,
@@ -44,6 +45,7 @@ const fixtureData = (c: WidgetCase) =>
 		ReadSessionGrants.toLayer(() => Effect.succeed<ReadonlyArray<Policy.Permission>>(c.grants ?? EDITOR)),
 		// The lookups never answer: the baselines draw before any arrived.
 		ReadWidgetMetricKeys.toLayer(() => Effect.never),
+		ReadWidgetMetricUnits.toLayer(() => Effect.never),
 		ReadWidgetVariableOptions.toLayer(() => Effect.never),
 		ReadWidgetSuggestions.toLayer(() => Effect.never),
 		ListMetricOptions.toLayer(() => Effect.never),

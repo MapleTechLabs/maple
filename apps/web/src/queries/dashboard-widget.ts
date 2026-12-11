@@ -10,7 +10,7 @@ import { Array as Arr, Effect, Option, Record as Rec, Schema } from "effect"
 import { documentStream } from "../data/collections/document-stream"
 import { fetchVariableOptions } from "../pages/dashboards/model/kit/variables"
 import { fetchWidgetData, toWidgetFailure, WidgetFailure } from "../pages/dashboards/model/kit/widget-data"
-import { metricValueOf, readMetricKeys } from "../kit/query-builder/metric-options"
+import { metricValueOf, readMetricKeys, readMetricUnit } from "../kit/query-builder/metric-options"
 import { MetricKeysSchema } from "../kit/query-builder/metrics-body"
 import { fetchSuggestions, Suggestion, SUGGESTION_LOOKUPS } from "../pages/dashboards/widget/suggestions"
 import { warehouseRead } from "./warehouse"
@@ -72,6 +72,33 @@ export class ReadWidgetMetricKeys extends Query.Service<ReadWidgetMetricKeys>()(
 						Effect.map(
 							warehouseRead(readMetricKeys(metric)),
 							(keys) => [metricValueOf(metric), keys] as const,
+						),
+					),
+				{ concurrency: "unbounded" },
+			),
+			(entries) => Rec.fromEntries(Arr.getSomes(entries)),
+		),
+	)
+}
+
+/** Each picked metric's declared OTel unit (`name::type`); one that reports none, or a failed read, is left out. */
+export class ReadWidgetMetricUnits extends Query.Service<ReadWidgetMetricUnits>()(
+	"maple/ReadWidgetMetricUnits",
+	{
+		args: { orgId: Schema.String, metrics: Schema.Array(MetricRef) },
+		success: Schema.Record(Schema.String, Schema.String),
+		staleTime: "5 minutes",
+	},
+) {
+	static readonly layer = this.toLayer(({ metrics }) =>
+		Effect.map(
+			Effect.forEach(
+				metrics,
+				(metric) =>
+					Effect.map(Effect.option(warehouseRead(readMetricUnit(metric))), (unit) =>
+						Option.map(
+							Option.flatten(unit),
+							(declared) => [metricValueOf(metric), declared] as const,
 						),
 					),
 				{ concurrency: "unbounded" },

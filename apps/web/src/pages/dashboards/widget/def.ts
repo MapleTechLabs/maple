@@ -17,6 +17,7 @@ import { LoadChartRuntime, ReadThemeColors } from "../../../queries/chart-env"
 import {
 	LiveWidgetBoard,
 	ReadWidgetMetricKeys,
+	ReadWidgetMetricUnits,
 	ReadWidgetSuggestions,
 	ReadWidgetVariableOptions,
 } from "../../../queries/dashboard-widget"
@@ -62,6 +63,8 @@ export const WidgetEditorModel = Schema.Struct({
 	variables: Schema.Array(DashboardVariableSchema),
 	/** What the metric picker searched for. */
 	metricSearch: Schema.String,
+	/** Each metric's declared OTel unit by `name::type`, from the picker's pages and the picked metrics' own read. */
+	metricUnits: Schema.Record(Schema.String, Schema.String),
 	/** The where editor's lookups start once the query editor takes focus. */
 	isAutocompleteActive: Schema.Boolean,
 	/** The list column whose field input shows its suggestions. */
@@ -92,6 +95,7 @@ export const ENTRY_MODEL: WidgetEditorModel = {
 	previewWidth: null,
 	variables: [],
 	metricSearch: "",
+	metricUnits: {},
 	isAutocompleteActive: false,
 	listFieldFocus: null,
 	isProductPanelCollapsed: false,
@@ -136,6 +140,18 @@ export const WidgetEditorDef = Html.component({
 				const metrics = pickedMetricsOf(model.state)
 				return metrics.length === 0 ? undefined : { orgId: props.context.orgId, metrics }
 			},
+		},
+		// A saved widget's metric may not be on the picker's page: its unit is read by name.
+		metricUnits: {
+			query: ReadWidgetMetricUnits,
+			args: ({ props, model }: Args) => {
+				const metrics = pickedMetricsOf(model.state)
+				return metrics.length === 0 ? undefined : { orgId: props.context.orgId, metrics }
+			},
+			onChange: (result) =>
+				AsyncResult.isSuccess(result)
+					? WidgetEditorMessage.ReceivedMetricUnits({ units: result.value })
+					: undefined,
 		},
 		autocomplete: {
 			query: ReadAutocompleteLookups,

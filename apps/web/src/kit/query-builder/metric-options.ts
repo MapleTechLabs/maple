@@ -4,7 +4,7 @@ import {
 	toQueryBuilderMetricType,
 } from "@maple/query-model"
 import { getMetricAttributeKeys, listMetrics } from "@maple/web-data/warehouse/metrics"
-import { Effect, Schema, Array as Arr, String as Str, Option } from "effect"
+import { Effect, Schema, Array as Arr, Record as Rec, String as Str, Option } from "effect"
 import { toLoadFailure } from "@maple/views/data/load-failure"
 import { QueryChange } from "./change"
 import type { MetricKeys } from "./metrics-body"
@@ -12,11 +12,13 @@ import type { MetricKeys } from "./metrics-body"
 // The metric picker's reads, shared by every host of a metrics `QueryPanel`: one page of the
 // org's metrics for what was searched, and each picked metric's own keys.
 
-/** One metric picker entry: `name::type`, its label, and whether a sum is monotonic. */
-const MetricOptionSchema = Schema.Struct({
+/** One metric picker entry: `name::type`, its label, whether a sum is monotonic, and its declared unit. */
+export const MetricOptionSchema = Schema.Struct({
 	value: Schema.String,
 	label: Schema.String,
 	isMonotonic: Schema.Boolean,
+	/** The OTel unit the metric reports (`By`, `s`, `{request}`); empty when it reports none. */
+	unit: Schema.String,
 })
 
 export type MetricOption = typeof MetricOptionSchema.Type
@@ -46,6 +48,7 @@ export const listMetricOptions = (search: string) =>
 							value: `${row.metricName}::${row.metricType}`,
 							label: `${row.metricName} (${row.metricType})`,
 							isMonotonic: row.isMonotonic,
+							unit: row.metricUnit,
 						}),
 					),
 					(option: MetricOption, other: MetricOption) => option.value === other.value,
@@ -80,6 +83,29 @@ export const readMetricKeys = ({ metricName, metricType }: MetricRef) =>
 				attributes: Arr.map(attributes.data, (row) => row.attributeKey),
 				resources: Arr.map(resources.data, (row) => row.attributeKey),
 			}),
+			onFailure: toLoadFailure,
+		}),
+	)
+
+/** Each metric's declared OTel unit by picker value (`name::type`); a metric that reports none is left out. */
+export const metricUnitsOf = (options: ReadonlyArray<MetricOption>): Readonly<Record<string, string>> =>
+	Rec.fromEntries(
+		Arr.map(
+			Arr.filter(options, (option) => Str.isNonEmpty(Str.trim(option.unit))),
+			(option) => [option.value, option.unit] as const,
+		),
+	)
+
+/** The unit the metric's catalog rows declare, or none: the picker's page may not hold a saved widget's metric. */
+export const readMetricUnit = ({ metricName, metricType }: MetricRef) =>
+	listMetrics({ data: { limit: 1000, search: metricName, metricType } }).pipe(
+		Effect.mapBoth({
+			onSuccess: (response) =>
+				Arr.findFirst(response.data, (row) =>
+					row.metricName === metricName && Str.isNonEmpty(Str.trim(row.metricUnit))
+						? Option.some(row.metricUnit)
+						: Option.none(),
+				),
 			onFailure: toLoadFailure,
 		}),
 	)
