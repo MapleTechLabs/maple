@@ -1560,8 +1560,10 @@ fn otlp_error_is_protobuf(request: &Request) -> Option<bool> {
     if !matches!(path, "/v1/traces" | "/v1/logs" | "/v1/metrics") && !PROFILES_ROUTES.contains(&path) {
         return None;
     }
+    // No content type is read as protobuf, as the handlers read it.
     let content_type = request.headers().get(CONTENT_TYPE);
-    let content_type = content_type.and_then(|value| value.to_str().ok()).unwrap_or("");
+    let content_type = content_type.and_then(|value| value.to_str().ok());
+    let content_type = content_type.unwrap_or("application/x-protobuf");
     let format = detect_payload_format(&content_type.to_ascii_lowercase());
     Some(matches!(format, Ok(PayloadFormat::Protobuf)))
 }
@@ -1571,7 +1573,7 @@ const MAX_ERROR_ENVELOPE_BYTES: usize = 64 * 1024;
 
 /// Answers the gateway's own errors on the OTLP export paths with the
 /// `google.rpc.Status` OTLP/HTTP asks for, in the request's encoding. A JSON
-/// request, or one of no known encoding, keeps the gateway's envelope beside it.
+/// request, or one of an encoding it does not take, keeps the envelope beside it.
 async fn otlp_error_status_middleware(request: Request, next: Next) -> Response {
     let Some(protobuf) = otlp_error_is_protobuf(&request) else {
         return next.run(request).await;
@@ -7294,7 +7296,7 @@ async fn decode_otlp_body(
             (DecodedPayload::Metrics(request), Ingress::PrometheusRemoteWrite) => {
                 request.encoded_len()
             }
-            // Items left out as undecodable are not metered.
+            // Items taken out of the request as undecodable are not metered.
             _ => payload.len().saturating_sub(undecodable.bytes),
         };
         // Everything after decoding is sized for a body of at most `max_decoded` bytes,
@@ -23389,7 +23391,8 @@ mod tests {
             };
             store.sampling_policies.lock().unwrap().insert(org.to_owned(), never);
             store.set_ingest_rules(org, &[drop_debug_logs_rule()]);
-            let (state, _imports) = native_test_state_on(Arc::clone(&store), &queue_dir, 1 << 30).await;
+            let (state, mut imports) =
+                native_test_state_on(Arc::clone(&store), &queue_dir, 1 << 30).await;
             let state = Arc::new(with_ingest_rules(state, &store));
             let protobuf = "application/x-protobuf";
 
@@ -23408,6 +23411,14 @@ mod tests {
                 export(&state, raw_key, protobuf, Signal::Logs, logs.encode_to_vec()).await;
             assert_eq!(status, StatusCode::OK);
             assert_eq!(ExportLogsServiceResponse::decode(body).unwrap().partial_success, None);
+
+            // They were dropped, not stored: a kept record is all the warehouse is sent.
+            let kept = log_request_at("kept info line", 9).encode_to_vec();
+            export(&state, raw_key, protobuf, Signal::Logs, kept).await;
+            let rows = exported_rows(&mut imports, 1).await;
+            assert_eq!(rows.len(), 1, "{rows:?}");
+            assert!(rows[0].1.to_string().contains("kept info line"), "{rows:?}");
+            assert!(nothing_is_exported(&mut imports).await);
 
             drop(std::fs::remove_dir_all(&queue_dir));
         }
@@ -23441,6 +23452,11 @@ mod tests {
             assert_eq!(unknown.status(), StatusCode::UNAUTHORIZED);
             let status = RpcStatus::decode(unknown.bytes().await.unwrap()).unwrap();
             assert_eq!(status.code, 16, "UNAUTHENTICATED");
+            // No content type is decoded as protobuf, so it is answered in protobuf.
+            let bare = client.post(format!("{base}/v1/logs")).bearer_auth(raw_key);
+            let bare = bare.body("not an export").send().await.unwrap();
+            assert_eq!(bare.headers()[CONTENT_TYPE], protobuf);
+            assert_eq!(RpcStatus::decode(bare.bytes().await.unwrap()).unwrap().code, 3);
 
             let refused = post(&base, "/v1/logs", json, raw_key).await.unwrap();
             assert_eq!(refused.status(), StatusCode::BAD_REQUEST);

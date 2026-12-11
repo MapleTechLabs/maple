@@ -646,16 +646,18 @@ impl ApiError {
     /// This error as the `google.rpc.Status` an OTLP/HTTP client reads, with the
     /// delay of a retryable refusal as `RetryInfo`.
     pub(crate) fn rpc_status(&self) -> RpcStatus {
-        // google.rpc.Code, as the gRPC services answer the same refusals.
+        // The google.rpc.Code nearest each HTTP status. A client acts on the status.
         let code = match self.status {
-            StatusCode::BAD_REQUEST | StatusCode::PAYLOAD_TOO_LARGE => 3,
+            StatusCode::BAD_REQUEST => 3,
             StatusCode::UNAUTHORIZED => 16,
             StatusCode::FORBIDDEN => 7,
             StatusCode::NOT_FOUND => 5,
-            StatusCode::REQUEST_TIMEOUT => 4,
-            StatusCode::PAYMENT_REQUIRED | StatusCode::TOO_MANY_REQUESTS => 8,
+            StatusCode::REQUEST_TIMEOUT | StatusCode::GATEWAY_TIMEOUT => 4,
+            StatusCode::PAYMENT_REQUIRED
+            | StatusCode::PAYLOAD_TOO_LARGE
+            | StatusCode::TOO_MANY_REQUESTS => 8,
             StatusCode::METHOD_NOT_ALLOWED | StatusCode::UNSUPPORTED_MEDIA_TYPE => 12,
-            StatusCode::SERVICE_UNAVAILABLE | StatusCode::GATEWAY_TIMEOUT => 14,
+            StatusCode::SERVICE_UNAVAILABLE => 14,
             status if status.is_server_error() => 13,
             _ => 2,
         };
