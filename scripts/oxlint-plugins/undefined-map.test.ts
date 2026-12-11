@@ -184,6 +184,10 @@ describe("no-manual-undefined-map: what it reports", () => {
 				`export const a = later === undefined ? undefined : (set(), f(later!))`,
 				`export const b = later === undefined ? undefined : f(later)`,
 				`export const c = (value: string | undefined, undefined: string) => (value === undefined ? undefined : f(value))`,
+				// Its module may assign an imported binding, and a loop declares a `var` again each turn.
+				`import { live } from "./live"`,
+				`export const e = live === undefined ? undefined : f(live)`,
+				`export function g() { for (var item of [x]) return item === undefined ? undefined : f(item) }`,
 				// The key runs in the async function, where the callback could not await.
 				`export async function d() { return x === undefined ? undefined : class { [await Promise.resolve("size")] = f(x) } }`,
 			]),
@@ -556,6 +560,17 @@ describe("no-manual-undefined-map: allowances", () => {
 		expect(under[0]).toContain("listed with 3")
 		expect(under[0]).toContain("now has 2")
 		expect(under[0]).toContain("Run the baseline script.")
+		// A disabled region elsewhere in the file must not swallow the report.
+		const beside = run(
+			[
+				...two,
+				`/* oxlint-disable local/no-manual-undefined-map */`,
+				`export const c = x === undefined ? undefined : f(x)`,
+			].join("\n"),
+			{ allowance: 3 },
+		).reports
+		expect(beside).toHaveLength(1)
+		expect(beside[0]).toContain("listed with 3")
 		// The last site is gone, and so is every visitor's reason to look at the file.
 		const none = run([PRELUDE, `export const a = 1`].join("\n"), { allowance: 1 }).reports
 		expect(none).toHaveLength(1)
