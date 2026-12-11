@@ -4385,6 +4385,22 @@ export const builderFixtures: ReadonlyArray<BuilderFixture> = [
 	},
 	{
 		module: "promql",
+		name: "promqlExemplarsQuery",
+		label: "default",
+		compile: () =>
+			CH.compileUnsafe(
+				CH.promqlExemplarsQuery({
+					table: "metrics_histogram",
+					metrics: [{ metricName: "http.server.duration", unit: "s" }],
+					conditions: () => [],
+					slotMs: 12_000,
+					limit: 101,
+				}),
+				PROMQL_RANGE_PARAMS,
+			),
+	},
+	{
+		module: "promql",
 		name: "promqlIdentityValuesQuery",
 		label: "default",
 		compile: () =>
