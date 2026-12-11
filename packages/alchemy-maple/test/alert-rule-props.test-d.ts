@@ -60,6 +60,17 @@ export const accepts = Effect.gen(function* () {
 	yield* AlertRule("raw", { ...raw, raw_query_reducer: "max" })
 	yield* AlertRule("builder", { ...builder, group_by: ["service.name"] })
 	yield* AlertRule("builder-no-data", { ...builder, alert_on_no_data: true })
+	// Grouped and alerting on no data: fires for a group that stops reporting.
+	yield* AlertRule("grouped-no-data", {
+		...errorRate,
+		group_by: ["service.name"],
+		alert_on_no_data: true,
+	})
+	yield* AlertRule("builder-grouped-no-data", {
+		...builder,
+		group_by: ["service.name"],
+		alert_on_no_data: true,
+	})
 })
 
 // …and only with its own fields.
@@ -88,8 +99,4 @@ export const rejects = Effect.gen(function* () {
 	yield* AlertRule("k", { ...errorRate, comparator: "between" })
 	// @ts-expect-error threshold_upper belongs to between and not_between
 	yield* AlertRule("l", { ...errorRate, threshold_upper: 1 })
-	// @ts-expect-error a grouped rule cannot alert on no data
-	yield* AlertRule("m", { ...errorRate, group_by: ["service.name"], alert_on_no_data: true })
-	// @ts-expect-error nor can a grouped builder_query
-	yield* AlertRule("n", { ...builder, group_by: ["service.name"], alert_on_no_data: true })
 })

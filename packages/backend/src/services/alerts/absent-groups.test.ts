@@ -35,7 +35,7 @@ describe("planAbsentGroups", () => {
 		assert.deepStrictEqual(plan([group("checkout"), group("payments")], ["checkout"]), {
 			check: ["payments"],
 			forget: [],
-			overCap: 0,
+			deferred: [],
 		})
 	})
 
@@ -43,7 +43,7 @@ describe("planAbsentGroups", () => {
 		assert.deepStrictEqual(plan([group("internal"), group(UNGROUPED_GROUP_KEY)], [], ["internal"]), {
 			check: [],
 			forget: [],
-			overCap: 0,
+			deferred: [],
 		})
 	})
 
@@ -51,7 +51,7 @@ describe("planAbsentGroups", () => {
 		assert.deepStrictEqual(plan([group("payments", { retired: true })]), {
 			check: [],
 			forget: ["payments"],
-			overCap: 0,
+			deferred: [],
 		})
 	})
 
@@ -59,7 +59,7 @@ describe("planAbsentGroups", () => {
 		assert.deepStrictEqual(plan([group("payments", { retired: true, firing: true })]), {
 			check: [],
 			forget: [],
-			overCap: 0,
+			deferred: [],
 		})
 	})
 
@@ -70,7 +70,7 @@ describe("planAbsentGroups", () => {
 		assert.deepStrictEqual(plan([atTheEdge, pastIt, neverChecked]), {
 			check: ["edge"],
 			forget: ["gone", "errored"],
-			overCap: 0,
+			deferred: [],
 		})
 	})
 
@@ -79,7 +79,7 @@ describe("planAbsentGroups", () => {
 			lastEvaluatedAt: NOW_MS - ABSENT_GROUP_MEMORY_MS - 1,
 			firing: true,
 		})
-		assert.deepStrictEqual(plan([stale]), { check: [], forget: [], overCap: 0 })
+		assert.deepStrictEqual(plan([stale]), { check: [], forget: [], deferred: [] })
 	})
 
 	it("checks the same groups under the cap on every tick and counts the rest", () => {
@@ -89,7 +89,7 @@ describe("planAbsentGroups", () => {
 		)
 		const result = plan(Arr.map(Arr.reverse(keys), (key) => group(key)))
 		assert.deepStrictEqual(result.check, Arr.take(keys, MAX_ABSENT_GROUPS_PER_CHECK))
-		assert.strictEqual(result.overCap, 3)
+		assert.deepStrictEqual(result.deferred, Arr.drop(keys, MAX_ABSENT_GROUPS_PER_CHECK))
 		assert.deepStrictEqual(result.forget, [])
 	})
 
@@ -100,8 +100,10 @@ describe("planAbsentGroups", () => {
 		const result = plan([...firing, group("zz-new")])
 		assert.strictEqual(result.check[0], "zz-new")
 		assert.lengthOf(result.check, MAX_ABSENT_GROUPS_PER_CHECK)
-		assert.strictEqual(result.overCap, 1)
-		// The firing group that lost its slot is left to the orphaned-incident pass.
-		assert.notInclude(result.check, `gone-${Str.padStart(3, "0")(String(MAX_ABSENT_GROUPS_PER_CHECK))}`)
+		// The firing group that lost its slot is deferred, not forgotten: its incident stays open.
+		assert.deepStrictEqual(result.deferred, [
+			`gone-${Str.padStart(3, "0")(String(MAX_ABSENT_GROUPS_PER_CHECK))}`,
+		])
+		assert.deepStrictEqual(result.forget, [])
 	})
 })

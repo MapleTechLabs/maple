@@ -88,7 +88,7 @@ import {
 	type RuleStateWrites,
 } from "./alert-service-shared"
 
-const NO_ABSENT_GROUPS: AbsentGroupPlan = { check: [], forget: [], overCap: 0 }
+const NO_ABSENT_GROUPS: AbsentGroupPlan = { check: [], forget: [], deferred: [] }
 
 // Storm fuse: cap issue-hub upserts per scheduler tick so a pathological
 // group-by rule opening hundreds of incidents can't stall the per-minute tick.
@@ -741,12 +741,12 @@ export const makeAlertScheduler = (options: {
 							nowMs: timestamp,
 						})
 					: NO_ABSENT_GROUPS
-				if (absent.overCap > 0) {
+				if (Arr.isReadonlyArrayNonEmpty(absent.deferred)) {
 					yield* Effect.logWarning("Absent groups over the per-check cap were not checked").pipe(
 						Effect.annotateLogs({
 							ruleId: row.id,
 							checked: absent.check.length,
-							overCap: absent.overCap,
+							overCap: absent.deferred.length,
 						}),
 					)
 				}
@@ -803,7 +803,14 @@ export const makeAlertScheduler = (options: {
 					)
 				}
 
-				const evaluatedGroups = HashSet.fromIterable(Arr.map(eligible, (r) => r.groupKey))
+				// A group past the cap was not checked, but it has not left either: counted here so
+				// the passes below neither resolve its incident nor end its flow episode.
+				const evaluatedGroups = HashSet.fromIterable(
+					Arr.appendAll(
+						Arr.map(eligible, (r) => r.groupKey),
+						absent.deferred,
+					),
+				)
 				// A group resolved by hand that left the results has nothing left to measure,
 				// which ends its quiet as a check that read no data does. Back, it opens again.
 				// Judged on what the query reported: a group checked as absent has left too.

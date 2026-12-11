@@ -26,8 +26,8 @@ export interface AbsentGroupPlan {
 	readonly check: ReadonlyArray<string>
 	/** Groups the rule stops expecting: their state row is dropped. */
 	readonly forget: ReadonlyArray<string>
-	/** Absent groups left unchecked this tick because the rule is over its cap. */
-	readonly overCap: number
+	/** Groups still expected but past the cap: left unchecked this tick, their incidents untouched. */
+	readonly deferred: ReadonlyArray<string>
 }
 
 // A group not yet firing comes first, so groups that are gone for good cannot hold every
@@ -60,14 +60,15 @@ export const planAbsentGroups = (input: {
 		Arr.filter(absent, (group) => !isDropped(group)),
 		checkOrder,
 	)
+	const [checked, deferred] = Arr.splitAt(expected, MAX_ABSENT_GROUPS_PER_CHECK)
 	return {
-		check: Arr.map(Arr.take(expected, MAX_ABSENT_GROUPS_PER_CHECK), (group) => group.groupKey),
+		check: Arr.map(checked, (group) => group.groupKey),
 		// A dropped group that still fires keeps its row: the orphaned-incident pass closes its
 		// incident, and the routed pass its flow episode, each with the row it reads.
 		forget: Arr.map(
 			Arr.filter(absent, (group) => isDropped(group) && !group.firing),
 			(group) => group.groupKey,
 		),
-		overCap: Math.max(0, expected.length - MAX_ABSENT_GROUPS_PER_CHECK),
+		deferred: Arr.map(deferred, (group) => group.groupKey),
 	}
 }

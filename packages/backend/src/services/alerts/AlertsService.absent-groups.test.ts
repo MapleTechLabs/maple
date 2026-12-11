@@ -1,8 +1,9 @@
 import { AlertRuleUpsertRequest, type OrgId } from "@maple/domain/http"
 import { afterEach, assert, describe, it } from "@effect/vitest"
-import { Array as Arr, Duration, Effect } from "effect"
+import { Array as Arr, Duration, Effect, String as Str } from "effect"
 import { TestClock } from "effect/testing"
 import { cleanupTestDbs, createTestDb, queryFirstRow, type TestDb } from "@maple/backend/testing/test-pglite"
+import { MAX_ABSENT_GROUPS_PER_CHECK } from "./absent-groups"
 import type { AlertIncidentActor } from "./AlertIncidentAckService"
 import {
 	type AlertServices,
@@ -315,6 +316,46 @@ describe("a grouped rule that alerts on no data", () => {
 			yield* rule.edit({ enabled: true })
 			yield* ticks(alerts, 3)
 			assert.deepStrictEqual(yield* incidentsOf(alerts, orgId), [])
+		}).pipe(Effect.provide(makeLayer(testDb, makeWarehouseStub(state), { fetch: okFetch })))
+	})
+
+	it.effect("keeps the incident of a silent group that is past the cap", () => {
+		const testDb = createTestDb(trackedDbs)
+		// Two more silent groups than one check takes.
+		const services = Arr.map(
+			Arr.range(1, MAX_ABSENT_GROUPS_PER_CHECK + 2),
+			(n) => `svc-${Str.padStart(3, "0")(String(n))}`,
+		)
+		const state = { tracesAggregateRows: [healthy("alive"), ...Arr.map(services, healthy)] }
+		return Effect.gen(function* () {
+			yield* TestClock.setTime(DEFAULT_CLOCK_EPOCH_MS)
+			const alerts = yield* alertServices
+			const orgId = asOrgId("org_absent_group_cap")
+			yield* createGroupedRule(alerts, orgId, true)
+
+			yield* alerts.runSchedulerTick()
+			state.tracesAggregateRows = [healthy("alive")]
+			const statuses = Effect.map(alerts.listIncidents(orgId), (list) =>
+				Arr.map(list.incidents, (row) => row.status),
+			)
+
+			// The first fifty fire. The two left over are checked next, ahead of those already firing.
+			yield* ticks(alerts, 2)
+			assert.deepStrictEqual(yield* statuses, Arr.replicate("open", MAX_ABSENT_GROUPS_PER_CHECK))
+			yield* ticks(alerts, 3)
+			// Each tick now leaves two firing groups unchecked. They never reach the orphaned-incident
+			// pass, which would probe their telemetry and hold or close an incident that is still right.
+			assert.deepStrictEqual(yield* statuses, Arr.replicate("open", services.length))
+			const untouched = yield* Effect.promise(() =>
+				queryFirstRow<{ held: number; probed: number }>(
+					testDb,
+					`select (select count(*)::int from alert_incidents where hold_reason is not null) as "held",
+					        (select count(*)::int from alert_rule_states where last_error is not null) as "probed"`,
+					[],
+				),
+			)
+			// The stub warehouse cannot answer a telemetry probe: one would leave an error on the rule.
+			assert.deepStrictEqual(untouched, { held: 0, probed: 0 })
 		}).pipe(Effect.provide(makeLayer(testDb, makeWarehouseStub(state), { fetch: okFetch })))
 	})
 

@@ -146,7 +146,6 @@ The props type refuses the combinations the API rejects, so they fail to type-ch
 - `query_builder_draft` is allowed on `builder_query` rules only, and they require it.
 - `raw_query_sql` and `raw_query_reducer` are allowed on `raw_query` rules only. A `raw_query` rule requires the SQL and reads no named services and no `group_by`.
 - `threshold_upper` is allowed with `between` and `not_between` only, and they require it.
-- `alert_on_no_data` is not allowed on a grouped rule.
 
 Every deploy sends `service_names`, `exclude_service_names`, `group_by` and `alert_on_no_data`, so removing one from props clears it.
 
