@@ -24,6 +24,7 @@ const at = (hour: number, minute: number) =>
 	`2026-12-01 ${Str.padStart(2, "0")(String(hour))}:${Str.padStart(2, "0")(String(minute))}:00.000`
 
 interface SessionRow {
+	readonly org?: string
 	readonly id: string
 	readonly visitorId: string
 	/** The visitor id on the end row, when the gateway derived another one by then (new UTC day, new IP). */
@@ -31,6 +32,9 @@ interface SessionRow {
 	/** Derived per request from the client IP, like the visitor id. */
 	readonly country?: string
 	readonly endCountry?: string
+	/** Read per request from the browser, outside the visitor id. */
+	readonly language?: string
+	readonly endLanguage?: string
 	readonly cookieless: boolean
 	readonly start: readonly [number, number]
 	/** Minutes the session lasted; absent while it is still open (start row only). */
@@ -46,17 +50,18 @@ interface SessionRow {
 const insertSession = (db: Chdb, s: SessionRow) => {
 	const visitorIsNew = s.cookieless ? 2 : 1
 	const country = s.country ?? "US"
+	const language = s.language ?? "en-US"
 	const row = (version: number, ended: boolean) => {
 		const end = ended
 			? `${quote(at(...s.start))} + INTERVAL ${s.minutes} MINUTE`
 			: `${quote(at(...s.start))} + INTERVAL 20 MILLISECOND`
-		return `(${quote(ORG)}, ${quote(s.id)}, ${quote(at(...s.start))}, ${ended ? end : "NULL"}, ${ended ? (s.minutes ?? 0) * 60_000 : "NULL"}, ${ended ? "'ended'" : "'active'"}, '', '', 'Mozilla/5.0', '', '', '', ${quote(ended ? (s.endCountry ?? country) : country)}, 'web', ${s.pageViews}, map(), ${version}, ${quote(ended ? (s.endVisitorId ?? s.visitorId) : s.visitorId)}, ${visitorIsNew}, ${quote(s.referrerHost ?? "")}, 'site.example', ${quote(s.entryPath)}, ${quote(ended ? s.exitPath : s.entryPath)}, ${end})`
+		return `(${quote(s.org ?? ORG)}, ${quote(s.id)}, ${quote(at(...s.start))}, ${ended ? end : "NULL"}, ${ended ? (s.minutes ?? 0) * 60_000 : "NULL"}, ${ended ? "'ended'" : "'active'"}, '', '', 'Mozilla/5.0', '', '', '', ${quote(ended ? (s.endCountry ?? country) : country)}, 'web', ${s.pageViews}, map(), ${version}, ${quote(ended ? (s.endVisitorId ?? s.visitorId) : s.visitorId)}, ${visitorIsNew}, ${quote(s.referrerHost ?? "")}, 'site.example', ${quote(s.entryPath)}, ${quote(ended ? s.exitPath : s.entryPath)}, ${end}, ${quote(ended ? (s.endLanguage ?? language) : language)})`
 	}
 	// One insert per row, as the gateway sends them: rows of one inserted block are deduplicated on write.
 	const rows = s.minutes === undefined ? [row(1, false)] : [row(1, false), row(2, true)]
 	for (const values of rows)
 		db.exec(
-			`INSERT INTO session_replays (OrgId, SessionId, StartTime, EndTime, DurationMs, Status, UserId, UrlInitial, UserAgent, BrowserName, OsName, DeviceType, Country, ServiceName, PageViews, ResourceAttributes, Version, VisitorId, VisitorIsNew, ReferrerHost, Host, EntryPath, ExitPath, LastActivityAt) VALUES ${values}`,
+			`INSERT INTO session_replays (OrgId, SessionId, StartTime, EndTime, DurationMs, Status, UserId, UrlInitial, UserAgent, BrowserName, OsName, DeviceType, Country, ServiceName, PageViews, ResourceAttributes, Version, VisitorId, VisitorIsNew, ReferrerHost, Host, EntryPath, ExitPath, LastActivityAt, Language) VALUES ${values}`,
 		)
 }
 
@@ -69,6 +74,31 @@ const insertEvent = (db: Chdb, sessionId: string, time: readonly [number, number
 	db.exec(
 		`INSERT INTO session_events (OrgId, SessionId, Timestamp, Seq, Type, Url, Message) VALUES (${quote(ORG)}, ${quote(sessionId)}, ${quote(at(...time))}, 1, 'custom', 'https://site.example/docs/a', ${quote(name)})`,
 	)
+
+// A second site with both kinds of session: two cookie sessions from US and one from DE, plus two
+// cookieless visits from DE, so DE leads only once both kinds are counted.
+const MIXED_ORG = "org_cookieless_mixed"
+const MIXED: ReadonlyArray<SessionRow> = Arr.map(
+	[
+		["m-c1", "mc-1", false, "US"],
+		["m-c2", "mc-2", false, "US"],
+		["m-c3", "mc-3", false, "DE"],
+		["m-l1", "ml-1", true, "DE"],
+		["m-l2", "ml-2", true, "DE"],
+	] as const,
+	([id, visitorId, cookieless, country]) => ({
+		org: MIXED_ORG,
+		id,
+		visitorId,
+		cookieless,
+		country,
+		start: [9, 0] as const,
+		minutes: 1,
+		pageViews: 1,
+		entryPath: "/",
+		exitPath: "/",
+	}),
+)
 
 const SESSIONS: ReadonlyArray<SessionRow> = [
 	// A cookie session: one session, three pages, from google.
@@ -169,7 +199,7 @@ const SESSIONS: ReadonlyArray<SessionRow> = [
 		exitPath: "/c",
 	},
 	// cl-4: the first page load's IP changed before it ended (new id and country); the second
-	// carries the new ones.
+	// carries the new ones, and the browser language changed in between.
 	{
 		id: "l-4a",
 		visitorId: "cl-4-before",
@@ -187,6 +217,7 @@ const SESSIONS: ReadonlyArray<SessionRow> = [
 		id: "l-4b",
 		visitorId: "cl-4",
 		country: "DE",
+		language: "de-DE",
 		cookieless: true,
 		start: [16, 2],
 		minutes: 1,
@@ -234,7 +265,7 @@ describeWithChdb("cookieless visits", () => {
 		db = Chdb.open({ dataDir: join(root, "data"), schemaSql })
 		// Background merges would fold each session's rows before the first check reads them.
 		db.exec("SYSTEM STOP MERGES session_replays")
-		for (const s of SESSIONS) insertSession(db, s)
+		for (const s of [...SESSIONS, ...MIXED]) insertSession(db, s)
 		insertNavigation(db, "l-1b", [10, 1], "/docs")
 		insertEvent(db, "l-1c", [10, 3], "signup")
 		insertNavigation(db, "l-1d", [11, 0], "/blog")
@@ -287,6 +318,10 @@ describeWithChdb("cookieless visits", () => {
 		expect(summary(db, { ...source, country: "DE" })?.sessions).toBe(1)
 		expect(summary(db, { ...source, country: "US" })?.sessions).toBe(5)
 		expect(facetCounts(source, "country")).toEqual(["DE=1", "US=5"])
+		// So is its language, though cl-4's second page load reported another.
+		expect(summary(db, { ...source, language: "de-DE" })?.sessions).toBe(0)
+		expect(summary(db, { ...source, language: "en-US" })?.sessions).toBe(6)
+		expect(facetCounts(source, "language")).toEqual(["en-US=6"])
 
 		// A page or event filter keeps the whole visit it happened in.
 		expect(summary(db, { ...source, pagePath: "/docs" })).toMatchObject({
@@ -319,6 +354,20 @@ describeWithChdb("cookieless visits", () => {
 			"google.com=2",
 		])
 		expect(facetCounts({ ...source, pagePath: "/docs" }, "referrerHost")).toEqual(["google.com=1"])
+
+		// The top values rank on cookie and cookieless counts together.
+		const topCountry = decodeFacets(
+			run(
+				db,
+				CH.compileUnsafe(CH.webAnalyticsBreakdownsQuery({ ...source, limitPerDimension: 1 }), {
+					...PARAMS,
+					orgId: MIXED_ORG,
+				}).sql,
+			),
+		)
+		expect(Arr.filter(topCountry, (f) => f.facetType === "country")).toMatchObject([
+			{ name: "DE", count: 3 },
+		])
 
 		// Entry pages and the timeseries count visits.
 		const entries = decodeEntries(

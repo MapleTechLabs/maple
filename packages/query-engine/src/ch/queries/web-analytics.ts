@@ -498,6 +498,7 @@ function matchingSessionsSubquery(filters: WebAnalyticsFilters) {
 	const sessionFilters = { ...filters, host: undefined, pagePath: undefined, eventName: undefined }
 	const readsVisit =
 		filters.country !== undefined ||
+		filters.language !== undefined ||
 		Arr.some(acquisitionConditions(ACQUISITION_PROBE, sessionFilters), (c) => c !== undefined)
 	const sessions = from(Datasources.sessionReplays)
 		.select(($) => ({ sessionId: $.SessionId }))
@@ -506,7 +507,8 @@ function matchingSessionsSubquery(filters: WebAnalyticsFilters) {
 			readsVisit ? $.VisitorIsNew.neq(VISITOR_IS_NEW_UNKNOWN) : undefined,
 		])
 		.groupBy("sessionId")
-	// Referrer, UTM and country belong to a cookieless visit's first page: its later loads match too.
+	// Referrer, UTM, country and language belong to a cookieless visit's first page: its later
+	// loads match too.
 	return readsVisit
 		? fromUnion(
 				unionAll(sessions, cookielessVisitSessionsQuery(sessionFilters)),
@@ -632,11 +634,11 @@ function cookielessSessionsQuery(filters: WebAnalyticsFilters, sessionsFrom?: CH
 				utmCampaign: CH.any_($.UtmCampaign),
 				// Derived per request from the client IP, so the newest row's, as for the visitor id.
 				country: CH.argMax($.Country, $.Version),
+				language: CH.argMax($.Language, $.Version),
 				ended: CH.argMax(asFlag($.DurationMs.isNotNull()), $.Version),
 				deviceType: CH.any_($.DeviceType),
 				browserName: CH.any_($.BrowserName),
 				osName: CH.any_($.OsName),
-				language: CH.any_($.Language),
 			}
 		})
 		.where(($) => [
@@ -652,6 +654,7 @@ function cookielessSessionsQuery(filters: WebAnalyticsFilters, sessionsFrom?: CH
 					utmMedium: undefined,
 					utmCampaign: undefined,
 					country: undefined,
+					language: undefined,
 				},
 				undefined,
 				sessionsFrom,
@@ -744,7 +747,7 @@ function cookielessVisitsQuery(filters: WebAnalyticsFilters, sessionsFrom?: CH.E
 			deviceType: CH.any_($.deviceType),
 			browserName: CH.any_($.browserName),
 			osName: CH.any_($.osName),
-			language: CH.any_($.language),
+			language: CH.argMin($.language, $.startMs),
 		}))
 		.groupBy("key")
 		.having(($) => visitConditions($, filters))
@@ -767,13 +770,14 @@ function cookielessVisitSessionsQuery(filters: WebAnalyticsFilters) {
 interface NumberedSessionColumns extends AcquisitionColumns {
 	readonly startMs: CH.Expr<number>
 	readonly country: CH.Expr<string>
+	readonly language: CH.Expr<string>
 	readonly pageMatched: CH.Expr<number>
 	readonly eventMatched: CH.Expr<number>
 }
 
 /**
- * The visit-level filters: a page or event matched on one of its pages, referrer, UTM and
- * country of its first.
+ * The visit-level filters: a page or event matched on one of its pages, referrer, UTM, country and
+ * language of its first.
  */
 function visitConditions($: NumberedSessionColumns, filters: WebAnalyticsFilters) {
 	return [
@@ -789,6 +793,7 @@ function visitConditions($: NumberedSessionColumns, filters: WebAnalyticsFilters
 			filters,
 		),
 		CH.when(filters.country, (v: string) => CH.argMin($.country, $.startMs).eq(v)),
+		CH.when(filters.language, (v: string) => CH.argMin($.language, $.startMs).eq(v)),
 	]
 }
 
@@ -1373,9 +1378,8 @@ export function webAnalyticsBreakdownsQuery(
 ): CHQuery<ColumnDefs, WebAnalyticsBreakdownsOutput> {
 	const limit = opts.limitPerDimension ?? 50
 
-	// Non-cookieless sessions: one branch per facet over `session_replays`, as before, each cut to
-	// its top `limit` so the merge below stays small. Exact unless a site sends both kinds of
-	// session in one range: a value past this cut then shows only its cookieless count.
+	// Non-cookieless sessions: one branch per facet over `session_replays`, as before. Uncut, so a
+	// value's cookie and cookieless counts add up before the ranking below takes the top `limit`.
 	// uniq(SessionId), not count(): the v1/v2 rows of an un-merged session would weight it twice.
 	const sessionBranches = Arr.map(BREAKDOWN_FACETS, (facet) =>
 		from(Datasources.sessionReplays)
@@ -1389,9 +1393,7 @@ export function webAnalyticsBreakdownsQuery(
 				$.VisitorIsNew.neq(VISITOR_IS_NEW_UNKNOWN),
 				facet.empty === "keep" ? undefined : replaysVisitColumns($)[facet.column].neq(""),
 			])
-			.groupBy("name")
-			.orderBy(["count", "desc"])
-			.limit(limit),
+			.groupBy("name"),
 	)
 
 	// Cookieless visits: one pipeline per distinct set of filters the facets read (one in total
