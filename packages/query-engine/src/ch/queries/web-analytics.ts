@@ -768,6 +768,27 @@ function cookielessVisitSessionsQuery(filters: WebAnalyticsFilters) {
 	}))
 }
 
+const VISIT_ALIAS = "visit"
+
+/** Each cookieless session's visit key, numbered as {@link cookielessVisitsQuery} numbers them. */
+function cookielessVisitKeysQuery(filters: WebAnalyticsFilters) {
+	// Page and event filters narrow the page views themselves, not which page loads form a visit.
+	const numbering = { ...filters, pagePath: undefined, eventName: undefined }
+	return fromQuery(cookielessSessionsQuery(numbering), "cookieless_numbered").select(($) => ({
+		sessionId: $.sessionId,
+		visitKey: CH.concat($.visitorId, CH.lit("#"), CH.toString_($.visitIndex)),
+	}))
+}
+
+/**
+ * Page views' sessions: a cookieless visit counts once rather than once per page load. Rows with no
+ * visit key (cookie sessions, read through a LEFT JOIN) count by their own `SessionId`.
+ */
+function visitCount(sessionId: CH.Expr<string>, visit: { readonly visitKey: CH.Expr<string | null> }) {
+	const visitKey = CH.coalesce(visit.visitKey, CH.lit(""))
+	return CH.uniq(CH.if_(visitKey.neq(""), visitKey, sessionId))
+}
+
 interface NumberedSessionColumns extends AcquisitionColumns {
 	readonly startMs: CH.Expr<number>
 	readonly country: CH.Expr<string>
@@ -1108,21 +1129,27 @@ export function webAnalyticsPageviewsTimeseriesQuery(
 ): CHQuery<ColumnDefs, WebAnalyticsPageviewsTimeseriesOutput> {
 	const bucketSeconds = opts.bucketSeconds ?? 3600
 	return opts.useProductEvents
-		? from(Datasources.productEvents)
+		? from(Datasources.productEvents, "e")
+				.leftJoinQuery(cookielessVisitKeysQuery(opts), VISIT_ALIAS, (e, v) =>
+					e.SessionId.eq(v.sessionId),
+				)
 				.select(($) => ({
 					bucket: CH.toStartOfInterval($.Timestamp, bucketSeconds),
 					pageViews: CH.count(),
-					sessions: CH.uniq($.SessionId),
+					sessions: visitCount($.SessionId, $[VISIT_ALIAS]),
 				}))
 				.where(($) => navigationWhereRollup($, opts))
 				.groupBy("bucket")
 				.orderBy(["bucket", "asc"])
 				.format("JSON")
-		: from(Datasources.sessionEvents)
+		: from(Datasources.sessionEvents, "e")
+				.leftJoinQuery(cookielessVisitKeysQuery(opts), VISIT_ALIAS, (e, v) =>
+					e.SessionId.eq(v.sessionId),
+				)
 				.select(($) => ({
 					bucket: CH.toStartOfInterval($.Timestamp, bucketSeconds),
 					pageViews: CH.count(),
-					sessions: CH.uniq($.SessionId),
+					sessions: visitCount($.SessionId, $[VISIT_ALIAS]),
 				}))
 				.where(($) => navigationWhereRaw($, opts))
 				.groupBy("bucket")
@@ -1158,24 +1185,30 @@ export function webAnalyticsPagesQuery(
 ): CHQuery<ColumnDefs, WebAnalyticsPagesOutput> {
 	const limit = opts.limit ?? 100
 	return opts.useProductEvents
-		? from(Datasources.productEvents)
+		? from(Datasources.productEvents, "e")
+				.leftJoinQuery(cookielessVisitKeysQuery(opts), VISIT_ALIAS, (e, v) =>
+					e.SessionId.eq(v.sessionId),
+				)
 				.select(($) => ({
 					host: $.Host,
 					pagePath: $.PagePath,
 					pageViews: CH.count(),
-					sessions: CH.uniq($.SessionId),
+					sessions: visitCount($.SessionId, $[VISIT_ALIAS]),
 				}))
 				.where(($) => [...navigationWhereRollup($, opts), $.Host.neq("")])
 				.groupBy("host", "pagePath")
 				.orderBy(["pageViews", "desc"])
 				.limit(limit)
 				.format("JSON")
-		: from(Datasources.sessionEvents)
+		: from(Datasources.sessionEvents, "e")
+				.leftJoinQuery(cookielessVisitKeysQuery(opts), VISIT_ALIAS, (e, v) =>
+					e.SessionId.eq(v.sessionId),
+				)
 				.select(($) => ({
 					host: CH.domain_($.Url),
 					pagePath: CH.path_($.Url),
 					pageViews: CH.count(),
-					sessions: CH.uniq($.SessionId),
+					sessions: visitCount($.SessionId, $[VISIT_ALIAS]),
 				}))
 				.where(($) => [...navigationWhereRaw($, opts), CH.domain_($.Url).neq("")])
 				.groupBy("host", "pagePath")

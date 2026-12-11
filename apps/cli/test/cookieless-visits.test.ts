@@ -246,9 +246,15 @@ const EntryRow = Schema.Struct({
 })
 const decodeEntries = decodeJsonEachRow(EntryRow)
 const BucketRow = Schema.Struct({ bucket: Schema.String, sessions: Schema.Number })
+const PageviewBucketRow = Schema.Struct({
+	bucket: Schema.String,
+	pageViews: Schema.Number,
+	sessions: Schema.Number,
+})
+const decodePageviewBuckets = decodeJsonEachRow(PageviewBucketRow)
 const decodeBuckets = decodeJsonEachRow(BucketRow)
 
-const PageRow = Schema.Struct({ pagePath: Schema.String, sessions: Schema.Number })
+const PageRow = Schema.Struct({ pagePath: Schema.String, pageViews: Schema.Number, sessions: Schema.Number })
 const decodePages = decodeJsonEachRow(PageRow)
 
 const summary = (db: Chdb, filters: CH.WebAnalyticsFilters = {}) => {
@@ -267,6 +273,8 @@ describeWithChdb("cookieless visits", () => {
 		db.exec("SYSTEM STOP MERGES session_replays")
 		for (const s of [...SESSIONS, ...MIXED]) insertSession(db, s)
 		insertNavigation(db, "l-1b", [10, 1], "/docs")
+		// The same page again from the visit's next page load: two page views, one visit.
+		insertNavigation(db, "l-1c", [10, 3], "/docs")
 		insertEvent(db, "l-1c", [10, 3], "signup")
 		insertNavigation(db, "l-1d", [11, 0], "/blog")
 	})
@@ -343,6 +351,25 @@ describeWithChdb("cookieless visits", () => {
 			),
 		)
 		expect(Arr.map(signupPages, (p) => `${p.pagePath}=${p.sessions}`)).toEqual(["/docs=1"])
+
+		// Page views count the visit once however many of its page loads viewed the page.
+		const pages = decodePages(run(db, CH.compileUnsafe(CH.webAnalyticsPagesQuery(source), PARAMS).sql))
+		expect(Arr.map(pages, (p) => `${p.pagePath}=${p.pageViews}/${p.sessions}`)).toEqual([
+			"/docs=2/1",
+			"/blog=1/1",
+		])
+		const pageviewBuckets = decodePageviewBuckets(
+			run(
+				db,
+				CH.compileUnsafe(
+					CH.webAnalyticsPageviewsTimeseriesQuery({ ...source, bucketSeconds: 3600 }),
+					PARAMS,
+				).sql,
+			),
+		)
+		expect(
+			Arr.map(pageviewBuckets, (b) => `${Str.slice(11, 13)(b.bucket)}=${b.pageViews}/${b.sessions}`),
+		).toEqual(["10=2/1", "11=1/1"])
 
 		// Breakdowns count visits, with and without filters.
 		expect(facetCounts(source, "referrerHost")).toEqual([`${WEB_ANALYTICS_UNSET}=4`, "google.com=2"])
