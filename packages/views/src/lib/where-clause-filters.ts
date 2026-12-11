@@ -6,7 +6,7 @@ import {
 	type Operator,
 	type ParsedClause,
 } from "@maple/domain/where-clause"
-import { Array as Arr, String as Str } from "effect"
+import { Array as Arr, String as Str, identity } from "effect"
 
 // The signal-agnostic half of a where clause: operators, `attr.*` / `resource.*` predicates and
 // `(a OR b)` groups. Each signal (traces, logs) maps its own named fields on top.
@@ -158,6 +158,8 @@ export function parseFilterClauses<F extends AttributeMaps>(
 	whereClause: string | undefined,
 	empty: () => F,
 	applyNamed: (parsed: F, named: NamedClause) => F,
+	/** The filter key of an `attr.<key>` clause, where a signal reads some bare keys as its own fields. */
+	attributeFilterKey: (attributeKey: string) => string = identity,
 ): { filters: F; warnings: string[] } {
 	if (!whereClause || !Str.trim(whereClause)) return { filters: empty(), warnings: [] }
 
@@ -189,7 +191,7 @@ export function parseFilterClauses<F extends AttributeMaps>(
 			})
 		}
 		if (Str.startsWith("attr.")(key)) {
-			push(parsed.attributeFilters, Str.trim(Str.slice(5)(typedKey)))
+			push(parsed.attributeFilters, attributeFilterKey(Str.trim(Str.slice(5)(typedKey))))
 			return parsed
 		}
 		if (Str.startsWith("resource.")(key)) {

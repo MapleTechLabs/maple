@@ -75,6 +75,19 @@ export type SpanFieldKey = keyof typeof SPAN_FIELD_FILTERS
 export const spanFieldOf = (key: string): Option.Option<SpanField> =>
 	Rec.get<string, SpanField>(SPAN_FIELD_FILTERS, key)
 
+/**
+ * The filter key of a span attribute written `attr.<key>`. One named like a span field keeps its
+ * prefix (`attr.span.kind`), so the bare key always means the field and the attribute stays reachable.
+ */
+export const spanAttributeFilterKey = (attributeKey: string): string =>
+	Option.isSome(spanFieldOf(attributeKey)) ? `attr.${attributeKey}` : attributeKey
+
+/** The attribute a filter key names: `attr.span.kind` is the attribute `span.kind`. */
+export const attributeOfFilterKey = (key: string): string => {
+	const unprefixed = Str.startsWith("attr.")(key) ? Str.slice(5)(key) : key
+	return Option.isSome(spanFieldOf(unprefixed)) ? unprefixed : key
+}
+
 /** A kind or status as it is stored (`Client`, `Error`), from any casing or the OTLP enum name. */
 export const storedSpanFieldValue = (field: SpanField, value: string): string => {
 	const lower = Str.toLowerCase(Str.trim(value))

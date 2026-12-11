@@ -1,4 +1,4 @@
-import { parseBoolean, parseNumber } from "@maple/domain/where-clause"
+import { parseBoolean, parseNumber, spanAttributeFilterKey } from "@maple/domain/where-clause"
 import { Match, String as Str } from "effect"
 import {
 	type AttributeFilterEntry,
@@ -197,6 +197,8 @@ export function parseWhereClause(whereClause: string | undefined): {
 				}),
 			)
 		},
+		// `attr.span.kind` stays the attribute of that name; the bare key is the span's kind.
+		spanAttributeFilterKey,
 	)
 }
 

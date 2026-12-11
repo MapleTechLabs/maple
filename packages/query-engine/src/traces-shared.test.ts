@@ -111,6 +111,24 @@ describe("semconv aliases on attribute filters", () => {
 	})
 })
 
+describe("an attribute named like a span field", () => {
+	it("is read from the attribute map under its `attr.` key, on spans and logs", () => {
+		const attribute = spanSql({ key: "attr.span.kind", value: "Client", mode: "equals" })
+		expect(attribute).toContain("SpanAttributes['span.kind'] = 'Client'")
+		expect(attribute).not.toContain("SpanKind = 'Client'")
+		expect(spanSql({ key: "attr.status.code", mode: "exists" })).toContain(
+			"mapContains(SpanAttributes, 'status.code')",
+		)
+		expect(logSql({ key: "attr.status.message", value: "x", mode: "equals" })).toContain(
+			"LogAttributes['status.message'] = 'x'",
+		)
+	})
+
+	it("leaves any other `attr.`-prefixed key as the attribute it literally names", () => {
+		expect(spanSql(equals("attr.custom"))).toContain("SpanAttributes['attr.custom'] = 'x'")
+	})
+})
+
 describe("span fields as filter keys", () => {
 	it("reads kind and status from their columns, not the attribute map", () => {
 		const kind = spanSql({ key: "span.kind", value: "Client", mode: "equals" })

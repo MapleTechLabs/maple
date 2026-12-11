@@ -77,7 +77,7 @@ Join clauses with `AND`. Supported keys and operators:
 | `span.kind`, `status.code`, `status.message`                               | `=`, `!=`, `contains`, `!contains`, `exists`, `!exists`                                      |
 | `attr.<key>` (span attribute), `resource.<key>` (resource attribute)       | `=`, `!=`, `contains`, `!contains`, `has`, `!has`, `exists`, `!exists`, `>`, `>=`, `<`, `<=` |
 
-`span.kind` is `Internal`, `Server`, `Client`, `Producer` or `Consumer`, and `status.code` is `Ok`, `Error` or `Unset`, in any casing (`span.kind = client`). In the trace list they apply to the root span.
+`span.kind` is `Internal`, `Server`, `Client`, `Producer` or `Consumer`, and `status.code` is `Ok`, `Error` or `Unset`, in any casing (`span.kind = client`). In the trace list they apply to the root span. A span attribute that carries one of these names is reached with the prefix: `attr.status.code` is the attribute, `status.code` the span's status.
 
 `has` matches one element of an array attribute: `attr.feature.flags has "new-checkout"`.
 

@@ -16,6 +16,7 @@ import {
 	parseNumber,
 	parseWhereClause,
 	quoteWhereValue,
+	spanAttributeFilterKey,
 	spanFieldOf,
 	splitCsv,
 } from "@maple/domain/where-clause"
@@ -644,7 +645,8 @@ function applyTracesClause(
 			...filters,
 			attributeFilters: [
 				...filters.attributeFilters,
-				makeAttrFilter(attributeKey, clause.operator, clause.value),
+				// `attr.span.kind` is the attribute of that name, not the span's kind.
+				makeAttrFilter(spanAttributeFilterKey(attributeKey), clause.operator, clause.value),
 			],
 		}
 	}

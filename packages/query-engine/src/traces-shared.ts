@@ -1,7 +1,12 @@
 // Shared constants and helpers used by the CH DSL queries.
 
 import type { AttributeFilter } from "@maple/domain/query-engine"
-import { type SpanField, spanFieldOf, storedSpanFieldValue } from "@maple/domain/where-clause"
+import {
+	type SpanField,
+	attributeOfFilterKey,
+	spanFieldOf,
+	storedSpanFieldValue,
+} from "@maple/domain/where-clause"
 import type { AttributeIndexMode } from "./capabilities"
 
 export {
@@ -188,9 +193,11 @@ export function buildAttrFilterCondition(
 	// Attributes renamed across OTel semconv versions match either spelling,
 	// mirroring trace_list_mv (span attributes) and the MVs' pre-extracted
 	// `DeploymentEnv` (resource attributes).
+	// `attr.span.kind` is how a filter names the attribute that shares a span field's name.
+	const attributeKey = attributeOfFilterKey(af.key)
 	const keys: Arr.NonEmptyReadonlyArray<string> = Option.getOrElse(
-		Rec.get<string, Arr.NonEmptyReadonlyArray<string>>(SEMCONV_ALIASES_BY_MAP[mapName], af.key),
-		() => Arr.of(af.key),
+		Rec.get<string, Arr.NonEmptyReadonlyArray<string>>(SEMCONV_ALIASES_BY_MAP[mapName], attributeKey),
+		() => Arr.of(attributeKey),
 	)
 	const colExpr: CH.Expr<string> = coalescedMapGet(mapExpr, keys)
 	const value = af.value ?? ""

@@ -915,6 +915,18 @@ describe("buildTimeseriesQuerySpec span fields and array membership", () => {
 		])
 	})
 
+	it("keeps an attribute named like a span field under its attr. key, and an upper-case one as typed", () => {
+		const { warnings, attributeFilters } = attrFilters(
+			'attr.span.kind = "Client" AND attr.Status.Code = "E42" AND attr.user.id = "u1"',
+		)
+		expect(warnings).toEqual([])
+		expect(attributeFilters).toEqual([
+			{ key: "attr.span.kind", mode: "equals", value: "Client" },
+			{ key: "Status.Code", mode: "equals", value: "E42" },
+			{ key: "user.id", mode: "equals", value: "u1" },
+		])
+	})
+
 	it("lowers has and !has on span and resource attributes", () => {
 		const { warnings, attributeFilters, filters } = attrFilters(
 			'attr.tags has "blue" AND feature.flags !has beta AND resource.host.ip has "10.0.0.1"',

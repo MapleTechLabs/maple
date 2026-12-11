@@ -104,6 +104,17 @@ describe("parseWhereClause", () => {
 		])
 	})
 
+	it("keeps an attribute named like a span field apart from the field", () => {
+		const { filters, warnings } = parseWhereClause(
+			'attr.span.kind = "Client" AND (status.code = Error OR attr.status.code = "E42")',
+		)
+		expect(warnings).toEqual([])
+		expect(filters.attributeFilters).toEqual([
+			{ key: "attr.span.kind", value: "Client" },
+			{ key: "status.code", value: "Error", or: [{ key: "attr.status.code", value: "E42" }] },
+		])
+	})
+
 	it("ORs span kinds, and a kind with an attribute", () => {
 		const { filters, warnings } = parseWhereClause(
 			'(span.kind = Server OR span.kind = Consumer) AND (status.code = Error OR attr.retry = "true")',

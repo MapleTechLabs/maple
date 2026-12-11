@@ -1,5 +1,7 @@
 import { describe, expect, it } from "vitest"
 import {
+	attributeOfFilterKey,
+	spanAttributeFilterKey,
 	normalizeKey,
 	parseBoolean,
 	parseNumber,
@@ -317,5 +319,21 @@ describe("OR groups", () => {
 		const result = parseWhereClause("(a = 1) AND (b = 2)", orGroups)
 		expect(result.warnings).toEqual([])
 		expect(Arr.map(result.clauses, (c) => c.key)).toEqual(["a", "b"])
+	})
+})
+
+describe("a span attribute named like a span field", () => {
+	it("keeps its attr. prefix as a filter key, and reads back as the attribute", () => {
+		expect(spanAttributeFilterKey("span.kind")).toBe("attr.span.kind")
+		expect(attributeOfFilterKey("attr.span.kind")).toBe("span.kind")
+		expect(attributeOfFilterKey("attr.status.message")).toBe("status.message")
+	})
+
+	it("leaves every other key alone, attr. prefix included", () => {
+		expect(spanAttributeFilterKey("user.id")).toBe("user.id")
+		expect(spanAttributeFilterKey("Span.Kind")).toBe("Span.Kind")
+		expect(attributeOfFilterKey("user.id")).toBe("user.id")
+		expect(attributeOfFilterKey("attr.user.id")).toBe("attr.user.id")
+		expect(attributeOfFilterKey("span.kind")).toBe("span.kind")
 	})
 })

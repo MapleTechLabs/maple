@@ -275,6 +275,17 @@ describeWithChdb("trace and log filters on chDB", () => {
 			names("consumer-unset", "server-ok", "server-ok-child", "url-new", "url-old"),
 		)
 		expect(await spans("span.kind contains sum")).toEqual(["consumer-unset"])
+		// Under `attr.` the same name is the attribute, alone or in a group with the field.
+		expect(await spans('attr.span.kind = "Client"')).toEqual(["kind-attribute"])
+		expect(await spans('(span.kind = consumer OR attr.span.kind = "Client")')).toEqual(
+			names("consumer-unset", "kind-attribute"),
+		)
+		expect(await spans("attr.span.kind exists")).toEqual(["kind-attribute"])
+		expect(
+			await traceList({
+				attributeFilters: [{ key: "attr.span.kind", mode: "equals", value: "Client" }],
+			}),
+		).toEqual(["kind-attribute"])
 	})
 
 	test("status.code and status.message read the span's status", async () => {
