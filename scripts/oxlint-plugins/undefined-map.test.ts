@@ -53,7 +53,15 @@ export default { meta: { name: "local" }, rules: { "no-manual-undefined-map": no
 	writeFileSync(file, program)
 	const lint = () => {
 		const result = spawnSync(OXLINT, ["-c", config, "--format", "unix", file], { encoding: "utf8" })
-		return result.stdout.split("\n").filter((line) => line.startsWith(file))
+		const reports = result.stdout.split("\n").filter((line) => line.startsWith(file))
+		// No reports must mean a clean file, never a linter that did not run.
+		if (
+			result.error !== undefined ||
+			result.signal !== null ||
+			(result.status !== 0 && reports.length === 0)
+		)
+			throw new Error(`oxlint did not lint the program:\n${result.stderr}\n${result.stdout}`)
+		return reports
 	}
 	const lineOf = (report: string) => Number(report.slice(file.length + 1).split(":")[0])
 	const before = lint()
@@ -163,6 +171,21 @@ describe("no-manual-undefined-map: what it reports", () => {
 				`export const p = api.list === undefined ? undefined : ([...api.list] = [1])`,
 				`export const q = y === undefined ? undefined : [1, 2].map(() => { for (y of [3]) {} return y })`,
 				`export const r = y === undefined ? undefined : [1, 2].map(() => { for (y in {}) {} return y })`,
+			]),
+		).toEqual([])
+	})
+
+	test("a variable assigned again, or a local named `undefined`, passes", () => {
+		expect(
+			flagged([
+				`declare let later: string | undefined`,
+				`export const set = () => { later = "now" }`,
+				// The branch may assign it before the read; a parameter would hold the old value.
+				`export const a = later === undefined ? undefined : (set(), f(later!))`,
+				`export const b = later === undefined ? undefined : f(later)`,
+				`export const c = (value: string | undefined, undefined: string) => (value === undefined ? undefined : f(value))`,
+				// The key runs in the async function, where the callback could not await.
+				`export async function d() { return x === undefined ? undefined : class { [await Promise.resolve("size")] = f(x) } }`,
 			]),
 		).toEqual([])
 	})
@@ -383,6 +406,14 @@ describe("no-manual-undefined-map: the fix", () => {
 			`export const a = x === undefined ? undefined : f(x)`,
 		])
 		expect(namespace.output.match(/^import /gm)).toHaveLength(1)
+		// The import is there, but at this site the name is the parameter.
+		const shadowed = fixed([
+			`import { UndefinedOr } from "effect"`,
+			PRELUDE,
+			`export const a = (value: string | undefined, UndefinedOr: number) => (value === undefined ? undefined : f(value) + UndefinedOr)`,
+		])
+		expect(shadowed.reports).toHaveLength(1)
+		expect(shadowed.output).toContain(`value === undefined ? undefined : f(value) + UndefinedOr`)
 		// Prose that says the name binds nothing.
 		const prose = fixed([
 			`// Schema.optional(X) is optionalKey(UndefinedOr(X)).`,
@@ -448,6 +479,7 @@ describe("no-manual-undefined-map: the fix", () => {
 
 	test("a `__proto__` key keeps its long form", () => {
 		const { output, reports } = fixed([
+			PRELUDE,
 			`declare const bag: { __proto__?: object; id?: string }`,
 			`export const a = { ...(bag.__proto__ === undefined ? undefined : { __proto__: bag.__proto__ }) }`,
 			`export const b = { ...(bag.id === undefined ? undefined : { id: bag.id }) }`,

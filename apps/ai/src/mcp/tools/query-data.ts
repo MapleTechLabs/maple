@@ -105,7 +105,7 @@ const queryDataSchema = Schema.Struct({
 	),
 	group_by: P.optionalText(
 		"Traces: service, span_name, status_code, http_method, attribute, resource_attribute. " +
-			"Logs: service, severity; breakdowns also attribute, resource_attribute. " +
+			"Logs: service, severity, attribute, resource_attribute. " +
 			"Metrics: service, attribute, resource_attribute. " +
 			"Product events: event_name, kind, source, host, page_path, service, group, attribute, user_property and group_property (with property_key), and the event's session: " +
 			"country, referrer_host, utm_source, utm_medium, utm_campaign, device_type, browser, os. " +
@@ -205,7 +205,7 @@ const DEFAULT_GROUP_BY = {
 		breakdown: ["service", "service, span_name, status_code, http_method, attribute"],
 	},
 	logs: {
-		timeseries: ["none", "service, severity, none"],
+		timeseries: ["none", "service, severity, attribute, resource_attribute, none"],
 		breakdown: ["service", "service, severity, attribute, resource_attribute"],
 	},
 	product_events: {

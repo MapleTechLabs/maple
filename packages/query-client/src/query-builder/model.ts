@@ -7,6 +7,7 @@ import {
 	type QuerySpec,
 	TRACES_NUMERIC_AGGREGATION_FNS,
 	TRACES_NUMERIC_ATTRIBUTE_KEY_MAX_LENGTH,
+	type TracesMetric,
 	type TracesNumericAggregationFn,
 } from "@maple/domain/query-engine"
 import {
@@ -115,6 +116,8 @@ export const AGGREGATIONS_BY_SOURCE: Record<
 		{ label: "p95(duration)", value: "p95_duration" },
 		{ label: "p99(duration)", value: "p99_duration" },
 		{ label: "error_rate", value: "error_rate" },
+		// Scored against the engine's default 500 ms threshold: a draft has no threshold field.
+		{ label: "apdex", value: "apdex" },
 	],
 	logs: [{ label: "count", value: "count" }],
 	metrics: [
@@ -504,6 +507,7 @@ interface TracesFilterAccumulator {
 	excludedCommitShas?: string[]
 	attributeFilters: AccumulatedAttributeFilter[]
 	groupByAttributeKeys?: string[]
+	groupByResourceAttributeKey?: string
 	resourceAttributeFilters: AccumulatedAttributeFilter[]
 }
 
@@ -756,6 +760,8 @@ interface LogsFilterAccumulator {
 	search?: string
 	excludedServiceNames?: string[]
 	excludedSeverities?: string[]
+	groupByAttributeKey?: string
+	groupByResourceAttributeKey?: string
 	attributeFilters: AccumulatedAttributeFilter[]
 	resourceAttributeFilters: AccumulatedAttributeFilter[]
 }
@@ -1002,6 +1008,10 @@ function applyProductEventsClause(
 	}
 }
 
+/** The warning for a second key where the spec holds one group column of that kind. */
+const singleGroupKeyWarning = (source: string, prefix: string, key: string): string =>
+	`${source} queries support a single ${prefix}* group by; ignoring ${prefix}${key}`
+
 function resolveProductEventsGroupByToken(
 	raw: string,
 	filters: ProductEventsFilterAccumulator,
@@ -1027,9 +1037,7 @@ function resolveProductEventsGroupByToken(
 						: (["groupByAttributeKey", ATTRIBUTE_PREFIX.prefix] as const)
 			const current = filters[field]
 			if (current !== undefined && current !== key) {
-				warnings.push(
-					`Product events queries support a single ${prefix}* group by; ignoring ${prefix}${key}`,
-				)
+				warnings.push(singleGroupKeyWarning("Product events", prefix, key))
 				return null
 			}
 			filters[field] = key
@@ -1152,7 +1160,7 @@ function applyMetricsClause(
 // warning or a hard error stay with the consumer.
 
 type TracesGroupByKey = "service" | "span_name" | "status_code" | "http_method" | "attribute" | "none"
-type LogsGroupByKey = "service" | "severity" | "none"
+type LogsGroupByKey = "service" | "severity" | "attribute" | "resource_attribute" | "none"
 type ProductEventsGroupByKey =
 	| "event_name"
 	| "kind"
@@ -1194,6 +1202,13 @@ const RESOURCE_PREFIX = {
 	bucket: "resourceAttributeKeys",
 } as const satisfies GroupByPrefixSpec<"resource_attribute">
 
+/** Traces have one `attribute` group dimension; a resource key fills it from `ResourceAttributes`. */
+const TRACES_RESOURCE_PREFIX = {
+	prefix: "resource.",
+	token: "attribute",
+	bucket: "resourceAttributeKeys",
+} as const satisfies GroupByPrefixSpec<"attribute">
+
 /** A user property (`person.plan`): identify() traits and set writes, at their current value. */
 const USER_PROPERTY_PREFIX = {
 	prefix: "person.",
@@ -1218,9 +1233,6 @@ const ALL_GROUP_BY_PREFIXES = [
 	GROUP_PROPERTY_PREFIX,
 ] as const
 
-/** A source with no prefixed group-by forms at all. */
-const NO_GROUP_BY_PREFIXES: ReadonlyArray<GroupByPrefixSpec<never>> = []
-
 const GROUP_BY_ALIASES = {
 	traces: {
 		// snake_case aliases match the warehouse column spellings — dashboard
@@ -1240,7 +1252,7 @@ const GROUP_BY_ALIASES = {
 			none: "none",
 			all: "none",
 		},
-		prefixes: [ATTRIBUTE_PREFIX],
+		prefixes: [ATTRIBUTE_PREFIX, TRACES_RESOURCE_PREFIX],
 	},
 	logs: {
 		aliases: {
@@ -1252,8 +1264,7 @@ const GROUP_BY_ALIASES = {
 			none: "none",
 			all: "none",
 		},
-		// The logs QuerySpec has no attribute group dimension.
-		prefixes: NO_GROUP_BY_PREFIXES,
+		prefixes: [ATTRIBUTE_PREFIX, RESOURCE_PREFIX],
 	},
 	metrics: {
 		aliases: {
@@ -1383,15 +1394,27 @@ function resolveTracesGroupByToken(
 		case "Literal":
 			return resolution.token
 		case "Prefixed":
-			// Traces carry an array of attribute group columns, so every distinct
-			// key is kept.
+			// The spec holds one resource key and an array of span attribute keys.
+			if (resolution.bucket === "resourceAttributeKeys") {
+				const current = filters.groupByResourceAttributeKey
+				if (current !== undefined && current !== resolution.key) {
+					warnings.push(singleGroupKeyWarning("Traces", RESOURCE_PREFIX.prefix, resolution.key))
+					return null
+				}
+				filters.groupByResourceAttributeKey = resolution.key
+				return resolution.token
+			}
 			if (!filters.groupByAttributeKeys) filters.groupByAttributeKeys = []
 			filters.groupByAttributeKeys.push(resolution.key)
 			return resolution.token
 	}
 }
 
-function resolveLogsGroupByToken(raw: string, warnings: string[]): LogsGroupByKey | null {
+function resolveLogsGroupByToken(
+	raw: string,
+	filters: LogsFilterAccumulator,
+	warnings: string[],
+): LogsGroupByKey | null {
 	const resolution = resolveGroupByToken("logs", GROUP_BY_ALIASES.logs, raw)
 	switch (resolution._tag) {
 		case "Empty":
@@ -1401,9 +1424,20 @@ function resolveLogsGroupByToken(raw: string, warnings: string[]): LogsGroupByKe
 			return null
 		case "Literal":
 			return resolution.token
-		case "Prefixed":
-			// Unreachable: the logs spec declares no prefixes.
-			return null
+		case "Prefixed": {
+			// The logs spec holds one key per kind.
+			const [field, prefix] =
+				resolution.token === "resource_attribute"
+					? (["groupByResourceAttributeKey", RESOURCE_PREFIX.prefix] as const)
+					: (["groupByAttributeKey", ATTRIBUTE_PREFIX.prefix] as const)
+			const current = filters[field]
+			if (current !== undefined && current !== resolution.key) {
+				warnings.push(singleGroupKeyWarning("Logs", prefix, resolution.key))
+				return null
+			}
+			filters[field] = resolution.key
+			return resolution.token
+		}
 	}
 }
 
@@ -1416,7 +1450,7 @@ export interface ResolvedGroupBy {
 	readonly tokens: ReadonlyArray<string>
 	/** Span/metric attribute keys referenced via `attr.<key>` group-by tokens. */
 	readonly attributeKeys: ReadonlyArray<string>
-	/** Resource attribute keys referenced via `resource.<key>` group-by tokens (metrics only). */
+	/** Resource attribute keys referenced via `resource.<key>` group-by tokens. */
 	readonly resourceAttributeKeys: ReadonlyArray<string>
 	/** Warnings emitted while resolving (unsupported tokens, malformed input). */
 	readonly warnings: ReadonlyArray<string>
@@ -1487,6 +1521,7 @@ function buildTracesSpecFilters(acc: TracesFilterAccumulator): Record<string, un
 		filters.excludedCommitShas = acc.excludedCommitShas
 	if (acc.groupByAttributeKeys !== undefined && acc.groupByAttributeKeys.length > 0)
 		filters.groupByAttributeKeys = acc.groupByAttributeKeys
+	if (acc.groupByResourceAttributeKey) filters.groupByResourceAttributeKey = acc.groupByResourceAttributeKey
 	if (acc.attributeFilters.length > 0) filters.attributeFilters = acc.attributeFilters
 	if (acc.resourceAttributeFilters.length > 0)
 		filters.resourceAttributeFilters = acc.resourceAttributeFilters
@@ -1601,12 +1636,13 @@ export function buildTimeseriesQuerySpec(query: QueryBuilderQueryDraftPayload): 
 
 		if (
 			groupByKeys.includes("attribute") &&
-			(filters.groupByAttributeKeys === undefined || filters.groupByAttributeKeys.length === 0)
+			(filters.groupByAttributeKeys === undefined || filters.groupByAttributeKeys.length === 0) &&
+			!filters.groupByResourceAttributeKey
 		) {
 			return {
 				query: null,
 				warnings,
-				error: "groupBy=attribute requires attr.<key> in Group By or Where clause",
+				error: "groupBy=attribute requires attr.<key> or resource.<key> in Group By",
 			}
 		}
 
@@ -1627,15 +1663,7 @@ export function buildTimeseriesQuerySpec(query: QueryBuilderQueryDraftPayload): 
 				source: "traces",
 				// Numeric-attribute aggregations carry `metric: "count"` (still a useful
 				// sample count); the charted value comes from `filters.numericAggregation`.
-				metric: isNumericAggregation
-					? "count"
-					: (query.aggregation as
-							| "count"
-							| "avg_duration"
-							| "p50_duration"
-							| "p95_duration"
-							| "p99_duration"
-							| "error_rate"),
+				metric: isNumericAggregation ? "count" : (query.aggregation as TracesMetric),
 				groupBy,
 				filters: finalFilters,
 				bucketSeconds,
@@ -1665,7 +1693,7 @@ export function buildTimeseriesQuerySpec(query: QueryBuilderQueryDraftPayload): 
 		const logsGroupByKeys: LogsGroupByKey[] = []
 		if (query.addOns?.groupBy && query.groupBy !== undefined && query.groupBy.length > 0) {
 			for (const raw of query.groupBy ?? []) {
-				const resolved = resolveLogsGroupByToken(raw, warnings)
+				const resolved = resolveLogsGroupByToken(raw, filters, warnings)
 				if (resolved) logsGroupByKeys.push(resolved)
 			}
 		}
@@ -1840,6 +1868,7 @@ export function buildTimeseriesQuerySpec(query: QueryBuilderQueryDraftPayload): 
 			groupBy,
 			filters: specFilters,
 			bucketSeconds,
+			seriesLimit,
 		} as QuerySpec,
 		warnings,
 		error: null,
@@ -1886,6 +1915,23 @@ export function buildBreakdownQuerySpec(
 		}
 	}
 
+	// A logs breakdown reads one key, so the second of an attr. and resource. pair is named.
+	const droppedLogsKey =
+		spec.source === "logs" &&
+		Arr.contains(groupByArray, "attribute") &&
+		Arr.contains(groupByArray, "resource_attribute")
+			? breakdownGroupBy === "attribute"
+				? `resource.${spec.filters?.groupByResourceAttributeKey ?? ""}`
+				: `attr.${spec.filters?.groupByAttributeKey ?? ""}`
+			: undefined
+	const warnings =
+		droppedLogsKey === undefined
+			? timeseriesResult.warnings
+			: [
+					...timeseriesResult.warnings,
+					`A logs breakdown groups by one attribute key; ignoring ${droppedLogsKey}`,
+				]
+
 	const limitRaw = query.addOns?.limit ? Str.trim(query.limit ?? "") : ""
 	const parsedLimit = limitRaw ? Number.parseInt(limitRaw, 10) : undefined
 	const limit =
@@ -1906,7 +1952,7 @@ export function buildBreakdownQuerySpec(
 			filters: (spec as { filters?: unknown }).filters,
 			limit,
 		} as QuerySpec,
-		warnings: timeseriesResult.warnings,
+		warnings,
 		error: null,
 	}
 }

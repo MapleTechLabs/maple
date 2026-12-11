@@ -266,7 +266,15 @@ function canUseLogsAggregateInterior(opts: LogsQueryOpts): boolean {
 	return true
 }
 
-export interface LogsTimeseriesOpts extends LogsQueryOpts {
+/** The map keys behind the "attribute" and "resource_attribute" group dimensions. */
+interface LogsAttributeGroupKeys {
+	/** LogAttributes key for groupBy "attribute". */
+	groupByAttributeKey?: string | undefined
+	/** ResourceAttributes key for groupBy "resource_attribute". */
+	groupByResourceAttributeKey?: string | undefined
+}
+
+export interface LogsTimeseriesOpts extends LogsQueryOpts, LogsAttributeGroupKeys {
 	groupBy?: readonly string[] | undefined
 	/**
 	 * Bucket size in seconds, supplied here so the query builder can route to
@@ -315,6 +323,8 @@ export function canUseLogsAggregatesHourly(
 	}
 	// The MV path drops partial hours, which a sliding alert window almost always has.
 	if (opts.wholeRange) return false
+	// The rollup carries no attribute maps.
+	if (opts.groupBy?.includes("attribute") || opts.groupBy?.includes("resource_attribute")) return false
 	if (opts.traceId) return false
 	if (opts.spanId) return false
 	if (opts.search) return false
@@ -379,7 +389,12 @@ export function logsTimeseriesQuery(opts: LogsTimeseriesOpts): CHQuery<ColumnDef
 	const raw = from(Datasources.logs)
 		.select(($) => ({
 			bucket: timeseriesBucket($.Timestamp, opts.wholeRange),
-			groupName: buildLogsGroupNameExpr($, groupByService, groupBySeverity),
+			groupName: buildLogsGroupNameExpr(
+				$,
+				groupByService,
+				groupBySeverity,
+				logsAttributeGroupParts($, opts),
+			),
 			count: CH.count(),
 		}))
 		.where(($) => [
@@ -408,14 +423,13 @@ function buildLogsGroupNameExpr(
 	$: { ServiceName: CH.Expr<string>; SeverityText: CH.Expr<string> },
 	groupByService?: boolean,
 	groupBySeverity?: boolean,
+	attributeParts: ReadonlyArray<CH.Expr<string>> = [],
 ): CH.Expr<string> {
-	if (!groupByService && !groupBySeverity) {
-		return CH.lit("all")
-	}
-
 	const parts: CH.Expr<string>[] = []
 	if (groupByService) parts.push(CH.toString_($.ServiceName))
 	if (groupBySeverity) parts.push(CH.toString_($.SeverityText))
+	parts.push(...attributeParts)
+	if (parts.length === 0) return CH.lit("all")
 
 	const onlyPart = soleValue(parts)
 	if (onlyPart !== undefined) return CH.coalesce(CH.nullIf(onlyPart, ""), CH.lit("all"))
@@ -425,12 +439,21 @@ function buildLogsGroupNameExpr(
 	return CH.coalesce(CH.nullIf(CH.arrayStringConcat(filtered, " \u00b7 "), ""), CH.lit("all"))
 }
 
-export interface LogsBreakdownOpts extends LogsQueryOpts {
+/** The raw-map group parts of a timeseries. A row without the key joins the other parts, or 'all'. */
+function logsAttributeGroupParts(
+	$: ColumnAccessor<typeof Datasources.logs.columns>,
+	opts: LogsTimeseriesOpts,
+): CH.Expr<string>[] {
+	const parts: CH.Expr<string>[] = []
+	if (opts.groupBy?.includes("attribute") && opts.groupByAttributeKey)
+		parts.push(CH.toString_($.LogAttributes.get(opts.groupByAttributeKey)))
+	if (opts.groupBy?.includes("resource_attribute") && opts.groupByResourceAttributeKey)
+		parts.push(CH.toString_($.ResourceAttributes.get(opts.groupByResourceAttributeKey)))
+	return parts
+}
+
+export interface LogsBreakdownOpts extends LogsQueryOpts, LogsAttributeGroupKeys {
 	groupBy: "service" | "severity" | "attribute" | "resource_attribute"
-	/** LogAttributes key for groupBy "attribute". */
-	groupByAttributeKey?: string | undefined
-	/** ResourceAttributes key for groupBy "resource_attribute". */
-	groupByResourceAttributeKey?: string | undefined
 	/** Maximum groups to return. Pass `null` when complete membership is required. */
 	limit?: number | null | undefined
 	/** Force an exact raw-log scan when aggregate retention is not semantically equivalent. */
