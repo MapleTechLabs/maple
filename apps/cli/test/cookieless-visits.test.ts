@@ -224,6 +224,7 @@ describeWithChdb("cookieless visits", () => {
 		for (const s of SESSIONS) insertSession(db, s)
 		insertNavigation(db, "l-1b", [10, 1], "/docs")
 		insertEvent(db, "l-1c", [10, 3], "signup")
+		insertNavigation(db, "l-1d", [11, 0], "/blog")
 	})
 
 	afterAll(() => {
@@ -268,6 +269,8 @@ describeWithChdb("cookieless visits", () => {
 		expect(summary(db, { eventName: "signup" })).toMatchObject({ sessions: 1, bouncedSessions: 0 })
 		// cl-1 viewed /docs in one page load and signed up in another.
 		expect(summary(db, { pagePath: "/docs", eventName: "signup" })?.sessions).toBe(1)
+		// Its second visit viewed /blog, but the signup was in the first.
+		expect(summary(db, { pagePath: "/blog", eventName: "signup" })?.sessions).toBe(0)
 		const signupPages = decodePages(
 			run(db, CH.compileUnsafe(CH.webAnalyticsPagesQuery({ eventName: "signup" }), PARAMS).sql),
 		)

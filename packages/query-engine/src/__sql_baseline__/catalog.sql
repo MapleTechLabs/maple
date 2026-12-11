@@ -17927,7 +17927,7 @@ SELECT
         ORDER BY bucket ASC
         FORMAT JSON
 
--- builder:web-analytics:webAnalyticsBreakdownsQuery:all-dimensions-filtered  [e04044f3]
+-- builder:web-analytics:webAnalyticsBreakdownsQuery:all-dimensions-filtered  [4ca429f5]
 SELECT
           facet_ranked.name AS name,
           facet_ranked.count AS count,
@@ -18512,6 +18512,13 @@ SELECT
           AND session_events.Type = 'navigation'
           AND domain(session_events.Url) = 'maple.dev'
           AND path(session_events.Url) = '/pricing'
+          AND session_events.SessionId IN (SELECT
+          session_replays.SessionId AS sessionId
+        FROM session_replays
+        WHERE session_replays.OrgId = 'org_sql_catalog'
+          AND session_replays.StartTime >= '2026-01-01 10:30:00'
+          AND session_replays.StartTime <= '2026-01-03 14:15:00'
+          AND session_replays.VisitorIsNew = 2)
         GROUP BY sessionId))) AS pageMatched,
           max(toUInt8(session_replays.SessionId IN (SELECT
           session_events.SessionId AS sessionId
@@ -18521,6 +18528,13 @@ SELECT
           AND session_events.Timestamp <= '2026-01-03 14:15:00'
           AND session_events.Type = 'custom'
           AND session_events.Message = 'signup_started'
+          AND session_events.SessionId IN (SELECT
+          session_replays.SessionId AS sessionId
+        FROM session_replays
+        WHERE session_replays.OrgId = 'org_sql_catalog'
+          AND session_replays.StartTime >= '2026-01-01 10:30:00'
+          AND session_replays.StartTime <= '2026-01-03 14:15:00'
+          AND session_replays.VisitorIsNew = 2)
         GROUP BY sessionId))) AS eventMatched,
           any(session_replays.UserAgent) AS userAgent,
           any(session_replays.Host) AS host,
@@ -18627,6 +18641,13 @@ SELECT
           AND session_events.Type = 'navigation'
           AND domain(session_events.Url) = 'maple.dev'
           AND path(session_events.Url) = '/pricing'
+          AND session_events.SessionId IN (SELECT
+          session_replays.SessionId AS sessionId
+        FROM session_replays
+        WHERE session_replays.OrgId = 'org_sql_catalog'
+          AND session_replays.StartTime >= '2026-01-01 10:30:00'
+          AND session_replays.StartTime <= '2026-01-03 14:15:00'
+          AND session_replays.VisitorIsNew = 2)
         GROUP BY sessionId))) AS pageMatched,
           max(toUInt8(session_replays.SessionId IN (SELECT
           session_events.SessionId AS sessionId
@@ -18636,6 +18657,13 @@ SELECT
           AND session_events.Timestamp <= '2026-01-03 14:15:00'
           AND session_events.Type = 'custom'
           AND session_events.Message = 'signup_started'
+          AND session_events.SessionId IN (SELECT
+          session_replays.SessionId AS sessionId
+        FROM session_replays
+        WHERE session_replays.OrgId = 'org_sql_catalog'
+          AND session_replays.StartTime >= '2026-01-01 10:30:00'
+          AND session_replays.StartTime <= '2026-01-03 14:15:00'
+          AND session_replays.VisitorIsNew = 2)
         GROUP BY sessionId))) AS eventMatched,
           any(session_replays.UserAgent) AS userAgent,
           any(session_replays.Host) AS host,
@@ -18742,6 +18770,13 @@ SELECT
           AND session_events.Type = 'navigation'
           AND domain(session_events.Url) = 'maple.dev'
           AND path(session_events.Url) = '/pricing'
+          AND session_events.SessionId IN (SELECT
+          session_replays.SessionId AS sessionId
+        FROM session_replays
+        WHERE session_replays.OrgId = 'org_sql_catalog'
+          AND session_replays.StartTime >= '2026-01-01 10:30:00'
+          AND session_replays.StartTime <= '2026-01-03 14:15:00'
+          AND session_replays.VisitorIsNew = 2)
         GROUP BY sessionId))) AS pageMatched,
           max(toUInt8(session_replays.SessionId IN (SELECT
           session_events.SessionId AS sessionId
@@ -18751,6 +18786,13 @@ SELECT
           AND session_events.Timestamp <= '2026-01-03 14:15:00'
           AND session_events.Type = 'custom'
           AND session_events.Message = 'signup_started'
+          AND session_events.SessionId IN (SELECT
+          session_replays.SessionId AS sessionId
+        FROM session_replays
+        WHERE session_replays.OrgId = 'org_sql_catalog'
+          AND session_replays.StartTime >= '2026-01-01 10:30:00'
+          AND session_replays.StartTime <= '2026-01-03 14:15:00'
+          AND session_replays.VisitorIsNew = 2)
         GROUP BY sessionId))) AS eventMatched,
           any(session_replays.UserAgent) AS userAgent,
           any(session_replays.Host) AS host,
@@ -18857,6 +18899,13 @@ SELECT
           AND session_events.Type = 'navigation'
           AND domain(session_events.Url) = 'maple.dev'
           AND path(session_events.Url) = '/pricing'
+          AND session_events.SessionId IN (SELECT
+          session_replays.SessionId AS sessionId
+        FROM session_replays
+        WHERE session_replays.OrgId = 'org_sql_catalog'
+          AND session_replays.StartTime >= '2026-01-01 10:30:00'
+          AND session_replays.StartTime <= '2026-01-03 14:15:00'
+          AND session_replays.VisitorIsNew = 2)
         GROUP BY sessionId))) AS pageMatched,
           max(toUInt8(session_replays.SessionId IN (SELECT
           session_events.SessionId AS sessionId
@@ -18866,6 +18915,13 @@ SELECT
           AND session_events.Timestamp <= '2026-01-03 14:15:00'
           AND session_events.Type = 'custom'
           AND session_events.Message = 'signup_started'
+          AND session_events.SessionId IN (SELECT
+          session_replays.SessionId AS sessionId
+        FROM session_replays
+        WHERE session_replays.OrgId = 'org_sql_catalog'
+          AND session_replays.StartTime >= '2026-01-01 10:30:00'
+          AND session_replays.StartTime <= '2026-01-03 14:15:00'
+          AND session_replays.VisitorIsNew = 2)
         GROUP BY sessionId))) AS eventMatched,
           any(session_replays.UserAgent) AS userAgent,
           any(session_replays.Host) AS host,
@@ -18972,6 +19028,13 @@ SELECT
           AND session_events.Type = 'navigation'
           AND domain(session_events.Url) = 'maple.dev'
           AND path(session_events.Url) = '/pricing'
+          AND session_events.SessionId IN (SELECT
+          session_replays.SessionId AS sessionId
+        FROM session_replays
+        WHERE session_replays.OrgId = 'org_sql_catalog'
+          AND session_replays.StartTime >= '2026-01-01 10:30:00'
+          AND session_replays.StartTime <= '2026-01-03 14:15:00'
+          AND session_replays.VisitorIsNew = 2)
         GROUP BY sessionId))) AS pageMatched,
           max(toUInt8(session_replays.SessionId IN (SELECT
           session_events.SessionId AS sessionId
@@ -18981,6 +19044,13 @@ SELECT
           AND session_events.Timestamp <= '2026-01-03 14:15:00'
           AND session_events.Type = 'custom'
           AND session_events.Message = 'signup_started'
+          AND session_events.SessionId IN (SELECT
+          session_replays.SessionId AS sessionId
+        FROM session_replays
+        WHERE session_replays.OrgId = 'org_sql_catalog'
+          AND session_replays.StartTime >= '2026-01-01 10:30:00'
+          AND session_replays.StartTime <= '2026-01-03 14:15:00'
+          AND session_replays.VisitorIsNew = 2)
         GROUP BY sessionId))) AS eventMatched,
           any(session_replays.UserAgent) AS userAgent,
           any(session_replays.Host) AS host,
@@ -19087,6 +19157,13 @@ SELECT
           AND session_events.Type = 'navigation'
           AND domain(session_events.Url) = 'maple.dev'
           AND path(session_events.Url) = '/pricing'
+          AND session_events.SessionId IN (SELECT
+          session_replays.SessionId AS sessionId
+        FROM session_replays
+        WHERE session_replays.OrgId = 'org_sql_catalog'
+          AND session_replays.StartTime >= '2026-01-01 10:30:00'
+          AND session_replays.StartTime <= '2026-01-03 14:15:00'
+          AND session_replays.VisitorIsNew = 2)
         GROUP BY sessionId))) AS pageMatched,
           max(toUInt8(session_replays.SessionId IN (SELECT
           session_events.SessionId AS sessionId
@@ -19096,6 +19173,13 @@ SELECT
           AND session_events.Timestamp <= '2026-01-03 14:15:00'
           AND session_events.Type = 'custom'
           AND session_events.Message = 'signup_started'
+          AND session_events.SessionId IN (SELECT
+          session_replays.SessionId AS sessionId
+        FROM session_replays
+        WHERE session_replays.OrgId = 'org_sql_catalog'
+          AND session_replays.StartTime >= '2026-01-01 10:30:00'
+          AND session_replays.StartTime <= '2026-01-03 14:15:00'
+          AND session_replays.VisitorIsNew = 2)
         GROUP BY sessionId))) AS eventMatched,
           any(session_replays.UserAgent) AS userAgent,
           any(session_replays.Host) AS host,
@@ -19202,6 +19286,13 @@ SELECT
           AND session_events.Type = 'navigation'
           AND domain(session_events.Url) = 'maple.dev'
           AND path(session_events.Url) = '/pricing'
+          AND session_events.SessionId IN (SELECT
+          session_replays.SessionId AS sessionId
+        FROM session_replays
+        WHERE session_replays.OrgId = 'org_sql_catalog'
+          AND session_replays.StartTime >= '2026-01-01 10:30:00'
+          AND session_replays.StartTime <= '2026-01-03 14:15:00'
+          AND session_replays.VisitorIsNew = 2)
         GROUP BY sessionId))) AS pageMatched,
           max(toUInt8(session_replays.SessionId IN (SELECT
           session_events.SessionId AS sessionId
@@ -19211,6 +19302,13 @@ SELECT
           AND session_events.Timestamp <= '2026-01-03 14:15:00'
           AND session_events.Type = 'custom'
           AND session_events.Message = 'signup_started'
+          AND session_events.SessionId IN (SELECT
+          session_replays.SessionId AS sessionId
+        FROM session_replays
+        WHERE session_replays.OrgId = 'org_sql_catalog'
+          AND session_replays.StartTime >= '2026-01-01 10:30:00'
+          AND session_replays.StartTime <= '2026-01-03 14:15:00'
+          AND session_replays.VisitorIsNew = 2)
         GROUP BY sessionId))) AS eventMatched,
           any(session_replays.UserAgent) AS userAgent,
           any(session_replays.Host) AS host,
@@ -19317,6 +19415,13 @@ SELECT
           AND session_events.Type = 'navigation'
           AND domain(session_events.Url) = 'maple.dev'
           AND path(session_events.Url) = '/pricing'
+          AND session_events.SessionId IN (SELECT
+          session_replays.SessionId AS sessionId
+        FROM session_replays
+        WHERE session_replays.OrgId = 'org_sql_catalog'
+          AND session_replays.StartTime >= '2026-01-01 10:30:00'
+          AND session_replays.StartTime <= '2026-01-03 14:15:00'
+          AND session_replays.VisitorIsNew = 2)
         GROUP BY sessionId))) AS pageMatched,
           max(toUInt8(session_replays.SessionId IN (SELECT
           session_events.SessionId AS sessionId
@@ -19326,6 +19431,13 @@ SELECT
           AND session_events.Timestamp <= '2026-01-03 14:15:00'
           AND session_events.Type = 'custom'
           AND session_events.Message = 'signup_started'
+          AND session_events.SessionId IN (SELECT
+          session_replays.SessionId AS sessionId
+        FROM session_replays
+        WHERE session_replays.OrgId = 'org_sql_catalog'
+          AND session_replays.StartTime >= '2026-01-01 10:30:00'
+          AND session_replays.StartTime <= '2026-01-03 14:15:00'
+          AND session_replays.VisitorIsNew = 2)
         GROUP BY sessionId))) AS eventMatched,
           any(session_replays.UserAgent) AS userAgent,
           any(session_replays.Host) AS host,
@@ -19432,6 +19544,13 @@ SELECT
           AND session_events.Type = 'navigation'
           AND domain(session_events.Url) = 'maple.dev'
           AND path(session_events.Url) = '/pricing'
+          AND session_events.SessionId IN (SELECT
+          session_replays.SessionId AS sessionId
+        FROM session_replays
+        WHERE session_replays.OrgId = 'org_sql_catalog'
+          AND session_replays.StartTime >= '2026-01-01 10:30:00'
+          AND session_replays.StartTime <= '2026-01-03 14:15:00'
+          AND session_replays.VisitorIsNew = 2)
         GROUP BY sessionId))) AS pageMatched,
           max(toUInt8(session_replays.SessionId IN (SELECT
           session_events.SessionId AS sessionId
@@ -19441,6 +19560,13 @@ SELECT
           AND session_events.Timestamp <= '2026-01-03 14:15:00'
           AND session_events.Type = 'custom'
           AND session_events.Message = 'signup_started'
+          AND session_events.SessionId IN (SELECT
+          session_replays.SessionId AS sessionId
+        FROM session_replays
+        WHERE session_replays.OrgId = 'org_sql_catalog'
+          AND session_replays.StartTime >= '2026-01-01 10:30:00'
+          AND session_replays.StartTime <= '2026-01-03 14:15:00'
+          AND session_replays.VisitorIsNew = 2)
         GROUP BY sessionId))) AS eventMatched,
           any(session_replays.UserAgent) AS userAgent,
           any(session_replays.Host) AS host,
@@ -19546,6 +19672,13 @@ SELECT
           AND session_events.Timestamp <= '2026-01-03 14:15:00'
           AND session_events.Type = 'navigation'
           AND domain(session_events.Url) = 'maple.dev'
+          AND session_events.SessionId IN (SELECT
+          session_replays.SessionId AS sessionId
+        FROM session_replays
+        WHERE session_replays.OrgId = 'org_sql_catalog'
+          AND session_replays.StartTime >= '2026-01-01 10:30:00'
+          AND session_replays.StartTime <= '2026-01-03 14:15:00'
+          AND session_replays.VisitorIsNew = 2)
         GROUP BY sessionId))) AS pageMatched,
           max(toUInt8(session_replays.SessionId IN (SELECT
           session_events.SessionId AS sessionId
@@ -19555,6 +19688,13 @@ SELECT
           AND session_events.Timestamp <= '2026-01-03 14:15:00'
           AND session_events.Type = 'custom'
           AND session_events.Message = 'signup_started'
+          AND session_events.SessionId IN (SELECT
+          session_replays.SessionId AS sessionId
+        FROM session_replays
+        WHERE session_replays.OrgId = 'org_sql_catalog'
+          AND session_replays.StartTime >= '2026-01-01 10:30:00'
+          AND session_replays.StartTime <= '2026-01-03 14:15:00'
+          AND session_replays.VisitorIsNew = 2)
         GROUP BY sessionId))) AS eventMatched,
           any(session_replays.UserAgent) AS userAgent,
           any(session_replays.Host) AS host,
@@ -19661,6 +19801,13 @@ SELECT
           AND session_events.Timestamp <= '2026-01-03 14:15:00'
           AND session_events.Type = 'navigation'
           AND path(session_events.Url) = '/pricing'
+          AND session_events.SessionId IN (SELECT
+          session_replays.SessionId AS sessionId
+        FROM session_replays
+        WHERE session_replays.OrgId = 'org_sql_catalog'
+          AND session_replays.StartTime >= '2026-01-01 10:30:00'
+          AND session_replays.StartTime <= '2026-01-03 14:15:00'
+          AND session_replays.VisitorIsNew = 2)
         GROUP BY sessionId))) AS pageMatched,
           max(toUInt8(session_replays.SessionId IN (SELECT
           session_events.SessionId AS sessionId
@@ -19670,6 +19817,13 @@ SELECT
           AND session_events.Timestamp <= '2026-01-03 14:15:00'
           AND session_events.Type = 'custom'
           AND session_events.Message = 'signup_started'
+          AND session_events.SessionId IN (SELECT
+          session_replays.SessionId AS sessionId
+        FROM session_replays
+        WHERE session_replays.OrgId = 'org_sql_catalog'
+          AND session_replays.StartTime >= '2026-01-01 10:30:00'
+          AND session_replays.StartTime <= '2026-01-03 14:15:00'
+          AND session_replays.VisitorIsNew = 2)
         GROUP BY sessionId))) AS eventMatched,
           any(session_replays.UserAgent) AS userAgent,
           any(session_replays.Host) AS host,
@@ -19712,7 +19866,7 @@ SELECT
         ORDER BY facetType ASC, count DESC
         FORMAT JSON
 
--- builder:web-analytics:webAnalyticsBreakdownsQuery:all-dimensions-filtered-rollup  [64db0f9f]
+-- builder:web-analytics:webAnalyticsBreakdownsQuery:all-dimensions-filtered-rollup  [47361bbb]
 SELECT
           facet_ranked.name AS name,
           facet_ranked.count AS count,
@@ -20297,6 +20451,13 @@ SELECT
           AND product_events.Kind = 'navigation'
           AND product_events.Host = 'maple.dev'
           AND product_events.PagePath = '/pricing'
+          AND product_events.SessionId IN (SELECT
+          session_replays.SessionId AS sessionId
+        FROM session_replays
+        WHERE session_replays.OrgId = 'org_sql_catalog'
+          AND session_replays.StartTime >= '2026-01-01 10:30:00'
+          AND session_replays.StartTime <= '2026-01-03 14:15:00'
+          AND session_replays.VisitorIsNew = 2)
         GROUP BY sessionId))) AS pageMatched,
           max(toUInt8(session_replays.SessionId IN (SELECT
           product_events.SessionId AS sessionId
@@ -20306,6 +20467,13 @@ SELECT
           AND product_events.Timestamp <= '2026-01-03 14:15:00'
           AND product_events.Kind = 'custom'
           AND product_events.EventName = 'signup_started'
+          AND product_events.SessionId IN (SELECT
+          session_replays.SessionId AS sessionId
+        FROM session_replays
+        WHERE session_replays.OrgId = 'org_sql_catalog'
+          AND session_replays.StartTime >= '2026-01-01 10:30:00'
+          AND session_replays.StartTime <= '2026-01-03 14:15:00'
+          AND session_replays.VisitorIsNew = 2)
         GROUP BY sessionId))) AS eventMatched,
           any(session_replays.UserAgent) AS userAgent,
           any(session_replays.Host) AS host,
@@ -20412,6 +20580,13 @@ SELECT
           AND product_events.Kind = 'navigation'
           AND product_events.Host = 'maple.dev'
           AND product_events.PagePath = '/pricing'
+          AND product_events.SessionId IN (SELECT
+          session_replays.SessionId AS sessionId
+        FROM session_replays
+        WHERE session_replays.OrgId = 'org_sql_catalog'
+          AND session_replays.StartTime >= '2026-01-01 10:30:00'
+          AND session_replays.StartTime <= '2026-01-03 14:15:00'
+          AND session_replays.VisitorIsNew = 2)
         GROUP BY sessionId))) AS pageMatched,
           max(toUInt8(session_replays.SessionId IN (SELECT
           product_events.SessionId AS sessionId
@@ -20421,6 +20596,13 @@ SELECT
           AND product_events.Timestamp <= '2026-01-03 14:15:00'
           AND product_events.Kind = 'custom'
           AND product_events.EventName = 'signup_started'
+          AND product_events.SessionId IN (SELECT
+          session_replays.SessionId AS sessionId
+        FROM session_replays
+        WHERE session_replays.OrgId = 'org_sql_catalog'
+          AND session_replays.StartTime >= '2026-01-01 10:30:00'
+          AND session_replays.StartTime <= '2026-01-03 14:15:00'
+          AND session_replays.VisitorIsNew = 2)
         GROUP BY sessionId))) AS eventMatched,
           any(session_replays.UserAgent) AS userAgent,
           any(session_replays.Host) AS host,
@@ -20527,6 +20709,13 @@ SELECT
           AND product_events.Kind = 'navigation'
           AND product_events.Host = 'maple.dev'
           AND product_events.PagePath = '/pricing'
+          AND product_events.SessionId IN (SELECT
+          session_replays.SessionId AS sessionId
+        FROM session_replays
+        WHERE session_replays.OrgId = 'org_sql_catalog'
+          AND session_replays.StartTime >= '2026-01-01 10:30:00'
+          AND session_replays.StartTime <= '2026-01-03 14:15:00'
+          AND session_replays.VisitorIsNew = 2)
         GROUP BY sessionId))) AS pageMatched,
           max(toUInt8(session_replays.SessionId IN (SELECT
           product_events.SessionId AS sessionId
@@ -20536,6 +20725,13 @@ SELECT
           AND product_events.Timestamp <= '2026-01-03 14:15:00'
           AND product_events.Kind = 'custom'
           AND product_events.EventName = 'signup_started'
+          AND product_events.SessionId IN (SELECT
+          session_replays.SessionId AS sessionId
+        FROM session_replays
+        WHERE session_replays.OrgId = 'org_sql_catalog'
+          AND session_replays.StartTime >= '2026-01-01 10:30:00'
+          AND session_replays.StartTime <= '2026-01-03 14:15:00'
+          AND session_replays.VisitorIsNew = 2)
         GROUP BY sessionId))) AS eventMatched,
           any(session_replays.UserAgent) AS userAgent,
           any(session_replays.Host) AS host,
@@ -20642,6 +20838,13 @@ SELECT
           AND product_events.Kind = 'navigation'
           AND product_events.Host = 'maple.dev'
           AND product_events.PagePath = '/pricing'
+          AND product_events.SessionId IN (SELECT
+          session_replays.SessionId AS sessionId
+        FROM session_replays
+        WHERE session_replays.OrgId = 'org_sql_catalog'
+          AND session_replays.StartTime >= '2026-01-01 10:30:00'
+          AND session_replays.StartTime <= '2026-01-03 14:15:00'
+          AND session_replays.VisitorIsNew = 2)
         GROUP BY sessionId))) AS pageMatched,
           max(toUInt8(session_replays.SessionId IN (SELECT
           product_events.SessionId AS sessionId
@@ -20651,6 +20854,13 @@ SELECT
           AND product_events.Timestamp <= '2026-01-03 14:15:00'
           AND product_events.Kind = 'custom'
           AND product_events.EventName = 'signup_started'
+          AND product_events.SessionId IN (SELECT
+          session_replays.SessionId AS sessionId
+        FROM session_replays
+        WHERE session_replays.OrgId = 'org_sql_catalog'
+          AND session_replays.StartTime >= '2026-01-01 10:30:00'
+          AND session_replays.StartTime <= '2026-01-03 14:15:00'
+          AND session_replays.VisitorIsNew = 2)
         GROUP BY sessionId))) AS eventMatched,
           any(session_replays.UserAgent) AS userAgent,
           any(session_replays.Host) AS host,
@@ -20757,6 +20967,13 @@ SELECT
           AND product_events.Kind = 'navigation'
           AND product_events.Host = 'maple.dev'
           AND product_events.PagePath = '/pricing'
+          AND product_events.SessionId IN (SELECT
+          session_replays.SessionId AS sessionId
+        FROM session_replays
+        WHERE session_replays.OrgId = 'org_sql_catalog'
+          AND session_replays.StartTime >= '2026-01-01 10:30:00'
+          AND session_replays.StartTime <= '2026-01-03 14:15:00'
+          AND session_replays.VisitorIsNew = 2)
         GROUP BY sessionId))) AS pageMatched,
           max(toUInt8(session_replays.SessionId IN (SELECT
           product_events.SessionId AS sessionId
@@ -20766,6 +20983,13 @@ SELECT
           AND product_events.Timestamp <= '2026-01-03 14:15:00'
           AND product_events.Kind = 'custom'
           AND product_events.EventName = 'signup_started'
+          AND product_events.SessionId IN (SELECT
+          session_replays.SessionId AS sessionId
+        FROM session_replays
+        WHERE session_replays.OrgId = 'org_sql_catalog'
+          AND session_replays.StartTime >= '2026-01-01 10:30:00'
+          AND session_replays.StartTime <= '2026-01-03 14:15:00'
+          AND session_replays.VisitorIsNew = 2)
         GROUP BY sessionId))) AS eventMatched,
           any(session_replays.UserAgent) AS userAgent,
           any(session_replays.Host) AS host,
@@ -20872,6 +21096,13 @@ SELECT
           AND product_events.Kind = 'navigation'
           AND product_events.Host = 'maple.dev'
           AND product_events.PagePath = '/pricing'
+          AND product_events.SessionId IN (SELECT
+          session_replays.SessionId AS sessionId
+        FROM session_replays
+        WHERE session_replays.OrgId = 'org_sql_catalog'
+          AND session_replays.StartTime >= '2026-01-01 10:30:00'
+          AND session_replays.StartTime <= '2026-01-03 14:15:00'
+          AND session_replays.VisitorIsNew = 2)
         GROUP BY sessionId))) AS pageMatched,
           max(toUInt8(session_replays.SessionId IN (SELECT
           product_events.SessionId AS sessionId
@@ -20881,6 +21112,13 @@ SELECT
           AND product_events.Timestamp <= '2026-01-03 14:15:00'
           AND product_events.Kind = 'custom'
           AND product_events.EventName = 'signup_started'
+          AND product_events.SessionId IN (SELECT
+          session_replays.SessionId AS sessionId
+        FROM session_replays
+        WHERE session_replays.OrgId = 'org_sql_catalog'
+          AND session_replays.StartTime >= '2026-01-01 10:30:00'
+          AND session_replays.StartTime <= '2026-01-03 14:15:00'
+          AND session_replays.VisitorIsNew = 2)
         GROUP BY sessionId))) AS eventMatched,
           any(session_replays.UserAgent) AS userAgent,
           any(session_replays.Host) AS host,
@@ -20987,6 +21225,13 @@ SELECT
           AND product_events.Kind = 'navigation'
           AND product_events.Host = 'maple.dev'
           AND product_events.PagePath = '/pricing'
+          AND product_events.SessionId IN (SELECT
+          session_replays.SessionId AS sessionId
+        FROM session_replays
+        WHERE session_replays.OrgId = 'org_sql_catalog'
+          AND session_replays.StartTime >= '2026-01-01 10:30:00'
+          AND session_replays.StartTime <= '2026-01-03 14:15:00'
+          AND session_replays.VisitorIsNew = 2)
         GROUP BY sessionId))) AS pageMatched,
           max(toUInt8(session_replays.SessionId IN (SELECT
           product_events.SessionId AS sessionId
@@ -20996,6 +21241,13 @@ SELECT
           AND product_events.Timestamp <= '2026-01-03 14:15:00'
           AND product_events.Kind = 'custom'
           AND product_events.EventName = 'signup_started'
+          AND product_events.SessionId IN (SELECT
+          session_replays.SessionId AS sessionId
+        FROM session_replays
+        WHERE session_replays.OrgId = 'org_sql_catalog'
+          AND session_replays.StartTime >= '2026-01-01 10:30:00'
+          AND session_replays.StartTime <= '2026-01-03 14:15:00'
+          AND session_replays.VisitorIsNew = 2)
         GROUP BY sessionId))) AS eventMatched,
           any(session_replays.UserAgent) AS userAgent,
           any(session_replays.Host) AS host,
@@ -21102,6 +21354,13 @@ SELECT
           AND product_events.Kind = 'navigation'
           AND product_events.Host = 'maple.dev'
           AND product_events.PagePath = '/pricing'
+          AND product_events.SessionId IN (SELECT
+          session_replays.SessionId AS sessionId
+        FROM session_replays
+        WHERE session_replays.OrgId = 'org_sql_catalog'
+          AND session_replays.StartTime >= '2026-01-01 10:30:00'
+          AND session_replays.StartTime <= '2026-01-03 14:15:00'
+          AND session_replays.VisitorIsNew = 2)
         GROUP BY sessionId))) AS pageMatched,
           max(toUInt8(session_replays.SessionId IN (SELECT
           product_events.SessionId AS sessionId
@@ -21111,6 +21370,13 @@ SELECT
           AND product_events.Timestamp <= '2026-01-03 14:15:00'
           AND product_events.Kind = 'custom'
           AND product_events.EventName = 'signup_started'
+          AND product_events.SessionId IN (SELECT
+          session_replays.SessionId AS sessionId
+        FROM session_replays
+        WHERE session_replays.OrgId = 'org_sql_catalog'
+          AND session_replays.StartTime >= '2026-01-01 10:30:00'
+          AND session_replays.StartTime <= '2026-01-03 14:15:00'
+          AND session_replays.VisitorIsNew = 2)
         GROUP BY sessionId))) AS eventMatched,
           any(session_replays.UserAgent) AS userAgent,
           any(session_replays.Host) AS host,
@@ -21217,6 +21483,13 @@ SELECT
           AND product_events.Kind = 'navigation'
           AND product_events.Host = 'maple.dev'
           AND product_events.PagePath = '/pricing'
+          AND product_events.SessionId IN (SELECT
+          session_replays.SessionId AS sessionId
+        FROM session_replays
+        WHERE session_replays.OrgId = 'org_sql_catalog'
+          AND session_replays.StartTime >= '2026-01-01 10:30:00'
+          AND session_replays.StartTime <= '2026-01-03 14:15:00'
+          AND session_replays.VisitorIsNew = 2)
         GROUP BY sessionId))) AS pageMatched,
           max(toUInt8(session_replays.SessionId IN (SELECT
           product_events.SessionId AS sessionId
@@ -21226,6 +21499,13 @@ SELECT
           AND product_events.Timestamp <= '2026-01-03 14:15:00'
           AND product_events.Kind = 'custom'
           AND product_events.EventName = 'signup_started'
+          AND product_events.SessionId IN (SELECT
+          session_replays.SessionId AS sessionId
+        FROM session_replays
+        WHERE session_replays.OrgId = 'org_sql_catalog'
+          AND session_replays.StartTime >= '2026-01-01 10:30:00'
+          AND session_replays.StartTime <= '2026-01-03 14:15:00'
+          AND session_replays.VisitorIsNew = 2)
         GROUP BY sessionId))) AS eventMatched,
           any(session_replays.UserAgent) AS userAgent,
           any(session_replays.Host) AS host,
@@ -21331,6 +21611,13 @@ SELECT
           AND product_events.Timestamp <= '2026-01-03 14:15:00'
           AND product_events.Kind = 'navigation'
           AND product_events.Host = 'maple.dev'
+          AND product_events.SessionId IN (SELECT
+          session_replays.SessionId AS sessionId
+        FROM session_replays
+        WHERE session_replays.OrgId = 'org_sql_catalog'
+          AND session_replays.StartTime >= '2026-01-01 10:30:00'
+          AND session_replays.StartTime <= '2026-01-03 14:15:00'
+          AND session_replays.VisitorIsNew = 2)
         GROUP BY sessionId))) AS pageMatched,
           max(toUInt8(session_replays.SessionId IN (SELECT
           product_events.SessionId AS sessionId
@@ -21340,6 +21627,13 @@ SELECT
           AND product_events.Timestamp <= '2026-01-03 14:15:00'
           AND product_events.Kind = 'custom'
           AND product_events.EventName = 'signup_started'
+          AND product_events.SessionId IN (SELECT
+          session_replays.SessionId AS sessionId
+        FROM session_replays
+        WHERE session_replays.OrgId = 'org_sql_catalog'
+          AND session_replays.StartTime >= '2026-01-01 10:30:00'
+          AND session_replays.StartTime <= '2026-01-03 14:15:00'
+          AND session_replays.VisitorIsNew = 2)
         GROUP BY sessionId))) AS eventMatched,
           any(session_replays.UserAgent) AS userAgent,
           any(session_replays.Host) AS host,
@@ -21446,6 +21740,13 @@ SELECT
           AND product_events.Timestamp <= '2026-01-03 14:15:00'
           AND product_events.Kind = 'navigation'
           AND product_events.PagePath = '/pricing'
+          AND product_events.SessionId IN (SELECT
+          session_replays.SessionId AS sessionId
+        FROM session_replays
+        WHERE session_replays.OrgId = 'org_sql_catalog'
+          AND session_replays.StartTime >= '2026-01-01 10:30:00'
+          AND session_replays.StartTime <= '2026-01-03 14:15:00'
+          AND session_replays.VisitorIsNew = 2)
         GROUP BY sessionId))) AS pageMatched,
           max(toUInt8(session_replays.SessionId IN (SELECT
           product_events.SessionId AS sessionId
@@ -21455,6 +21756,13 @@ SELECT
           AND product_events.Timestamp <= '2026-01-03 14:15:00'
           AND product_events.Kind = 'custom'
           AND product_events.EventName = 'signup_started'
+          AND product_events.SessionId IN (SELECT
+          session_replays.SessionId AS sessionId
+        FROM session_replays
+        WHERE session_replays.OrgId = 'org_sql_catalog'
+          AND session_replays.StartTime >= '2026-01-01 10:30:00'
+          AND session_replays.StartTime <= '2026-01-03 14:15:00'
+          AND session_replays.VisitorIsNew = 2)
         GROUP BY sessionId))) AS eventMatched,
           any(session_replays.UserAgent) AS userAgent,
           any(session_replays.Host) AS host,
@@ -22511,7 +22819,7 @@ SELECT
         WHERE visits.lastActivityAt >= toDateTime('2026-01-03 14:15:00') - INTERVAL 300 SECOND
         FORMAT JSON
 
--- builder:web-analytics:webAnalyticsLiveQuery:filtered  [70581c3b]
+-- builder:web-analytics:webAnalyticsLiveQuery:filtered  [a3a74839]
 SELECT
           uniqIf(visits.visitorId, visits.visitorId != '') AS visitors,
           uniq(visits.key) AS sessions
@@ -22635,6 +22943,13 @@ SELECT
           AND session_events.Type = 'navigation'
           AND domain(session_events.Url) = 'maple.dev'
           AND path(session_events.Url) = '/pricing'
+          AND session_events.SessionId IN (SELECT
+          session_replays.SessionId AS sessionId
+        FROM session_replays
+        WHERE session_replays.OrgId = 'org_sql_catalog'
+          AND session_replays.StartTime >= '2026-01-01 10:30:00'
+          AND session_replays.StartTime <= '2026-01-03 14:15:00'
+          AND session_replays.VisitorIsNew = 2)
         GROUP BY sessionId))) AS pageMatched,
           max(toUInt8(session_replays.SessionId IN (SELECT
           session_events.SessionId AS sessionId
@@ -22644,6 +22959,13 @@ SELECT
           AND session_events.Timestamp <= '2026-01-03 14:15:00'
           AND session_events.Type = 'custom'
           AND session_events.Message = 'signup_started'
+          AND session_events.SessionId IN (SELECT
+          session_replays.SessionId AS sessionId
+        FROM session_replays
+        WHERE session_replays.OrgId = 'org_sql_catalog'
+          AND session_replays.StartTime >= '2026-01-01 10:30:00'
+          AND session_replays.StartTime <= '2026-01-03 14:15:00'
+          AND session_replays.VisitorIsNew = 2)
         GROUP BY sessionId))) AS eventMatched,
           any(session_replays.UserAgent) AS userAgent,
           any(session_replays.Host) AS host,
@@ -22682,7 +23004,7 @@ SELECT
         WHERE visits.lastActivityAt >= toDateTime('2026-01-03 14:15:00') - INTERVAL 300 SECOND
         FORMAT JSON
 
--- builder:web-analytics:webAnalyticsLiveQuery:filtered-rollup  [91b31e41]
+-- builder:web-analytics:webAnalyticsLiveQuery:filtered-rollup  [27055189]
 SELECT
           uniqIf(visits.visitorId, visits.visitorId != '') AS visitors,
           uniq(visits.key) AS sessions
@@ -22806,6 +23128,13 @@ SELECT
           AND product_events.Kind = 'navigation'
           AND product_events.Host = 'maple.dev'
           AND product_events.PagePath = '/pricing'
+          AND product_events.SessionId IN (SELECT
+          session_replays.SessionId AS sessionId
+        FROM session_replays
+        WHERE session_replays.OrgId = 'org_sql_catalog'
+          AND session_replays.StartTime >= '2026-01-01 10:30:00'
+          AND session_replays.StartTime <= '2026-01-03 14:15:00'
+          AND session_replays.VisitorIsNew = 2)
         GROUP BY sessionId))) AS pageMatched,
           max(toUInt8(session_replays.SessionId IN (SELECT
           product_events.SessionId AS sessionId
@@ -22815,6 +23144,13 @@ SELECT
           AND product_events.Timestamp <= '2026-01-03 14:15:00'
           AND product_events.Kind = 'custom'
           AND product_events.EventName = 'signup_started'
+          AND product_events.SessionId IN (SELECT
+          session_replays.SessionId AS sessionId
+        FROM session_replays
+        WHERE session_replays.OrgId = 'org_sql_catalog'
+          AND session_replays.StartTime >= '2026-01-01 10:30:00'
+          AND session_replays.StartTime <= '2026-01-03 14:15:00'
+          AND session_replays.VisitorIsNew = 2)
         GROUP BY sessionId))) AS eventMatched,
           any(session_replays.UserAgent) AS userAgent,
           any(session_replays.Host) AS host,
@@ -23429,7 +23765,7 @@ SELECT
 ) AS visits
         FORMAT JSON
 
--- builder:web-analytics:webAnalyticsSummaryQuery:filtered  [85a104d2]
+-- builder:web-analytics:webAnalyticsSummaryQuery:filtered  [08f6e180]
 SELECT
           uniqIf(visits.visitorId, visits.visitorId != '') AS visitors,
           uniq(visits.key) AS sessions,
@@ -23559,6 +23895,13 @@ SELECT
           AND session_events.Type = 'navigation'
           AND domain(session_events.Url) = 'maple.dev'
           AND path(session_events.Url) = '/pricing'
+          AND session_events.SessionId IN (SELECT
+          session_replays.SessionId AS sessionId
+        FROM session_replays
+        WHERE session_replays.OrgId = 'org_sql_catalog'
+          AND session_replays.StartTime >= '2026-01-01 10:30:00'
+          AND session_replays.StartTime <= '2026-01-03 14:15:00'
+          AND session_replays.VisitorIsNew = 2)
         GROUP BY sessionId))) AS pageMatched,
           max(toUInt8(session_replays.SessionId IN (SELECT
           session_events.SessionId AS sessionId
@@ -23568,6 +23911,13 @@ SELECT
           AND session_events.Timestamp <= '2026-01-03 14:15:00'
           AND session_events.Type = 'custom'
           AND session_events.Message = 'signup_started'
+          AND session_events.SessionId IN (SELECT
+          session_replays.SessionId AS sessionId
+        FROM session_replays
+        WHERE session_replays.OrgId = 'org_sql_catalog'
+          AND session_replays.StartTime >= '2026-01-01 10:30:00'
+          AND session_replays.StartTime <= '2026-01-03 14:15:00'
+          AND session_replays.VisitorIsNew = 2)
         GROUP BY sessionId))) AS eventMatched,
           any(session_replays.UserAgent) AS userAgent,
           any(session_replays.Host) AS host,
@@ -23605,7 +23955,7 @@ SELECT
 ) AS visits
         FORMAT JSON
 
--- builder:web-analytics:webAnalyticsSummaryQuery:filtered-rollup  [cc855af0]
+-- builder:web-analytics:webAnalyticsSummaryQuery:filtered-rollup  [4aeb3440]
 SELECT
           uniqIf(visits.visitorId, visits.visitorId != '') AS visitors,
           uniq(visits.key) AS sessions,
@@ -23735,6 +24085,13 @@ SELECT
           AND product_events.Kind = 'navigation'
           AND product_events.Host = 'maple.dev'
           AND product_events.PagePath = '/pricing'
+          AND product_events.SessionId IN (SELECT
+          session_replays.SessionId AS sessionId
+        FROM session_replays
+        WHERE session_replays.OrgId = 'org_sql_catalog'
+          AND session_replays.StartTime >= '2026-01-01 10:30:00'
+          AND session_replays.StartTime <= '2026-01-03 14:15:00'
+          AND session_replays.VisitorIsNew = 2)
         GROUP BY sessionId))) AS pageMatched,
           max(toUInt8(session_replays.SessionId IN (SELECT
           product_events.SessionId AS sessionId
@@ -23744,6 +24101,13 @@ SELECT
           AND product_events.Timestamp <= '2026-01-03 14:15:00'
           AND product_events.Kind = 'custom'
           AND product_events.EventName = 'signup_started'
+          AND product_events.SessionId IN (SELECT
+          session_replays.SessionId AS sessionId
+        FROM session_replays
+        WHERE session_replays.OrgId = 'org_sql_catalog'
+          AND session_replays.StartTime >= '2026-01-01 10:30:00'
+          AND session_replays.StartTime <= '2026-01-03 14:15:00'
+          AND session_replays.VisitorIsNew = 2)
         GROUP BY sessionId))) AS eventMatched,
           any(session_replays.UserAgent) AS userAgent,
           any(session_replays.Host) AS host,

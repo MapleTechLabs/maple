@@ -234,16 +234,30 @@ function eventConditionsRollup(
 function navigationSessionsSubquery(
 	filters: WebAnalyticsFilters,
 	only?: "host" | "pagePath",
-): CHQuery<ColumnDefs, { readonly sessionId: string }> {
+	within?: SessionIdsQuery,
+): SessionIdsQuery {
 	return filters.useProductEvents
 		? from(Datasources.productEvents)
 				.select(($) => ({ sessionId: $.SessionId }))
-				.where(($) => navigationConditionsRollup($, filters, only))
+				.where(($) => [
+					...navigationConditionsRollup($, filters, only),
+					withinSessions($.SessionId, within),
+				])
 				.groupBy("sessionId")
 		: from(Datasources.sessionEvents)
 				.select(($) => ({ sessionId: $.SessionId }))
-				.where(($) => navigationConditionsRaw($, filters, only))
+				.where(($) => [
+					...navigationConditionsRaw($, filters, only),
+					withinSessions($.SessionId, within),
+				])
 				.groupBy("sessionId")
+}
+
+type SessionIdsQuery = CHQuery<ColumnDefs, { readonly sessionId: string }>
+
+/** Narrows a semi-join's own scan to `within`, when given, so its set stays as small as its use. */
+function withinSessions(sessionId: CH.Expr<string>, within?: SessionIdsQuery): CH.Condition | undefined {
+	return within === undefined ? undefined : inSubquery(sessionId, within)
 }
 
 /**
@@ -259,15 +273,24 @@ function navigationSessionsSubquery(
 function eventSessionsSubquery(
 	filters: WebAnalyticsFilters,
 	eventName: string,
-): CHQuery<ColumnDefs, { readonly sessionId: string }> {
+	within?: SessionIdsQuery,
+): SessionIdsQuery {
 	return filters.useProductEvents
 		? from(Datasources.productEvents)
 				.select(($) => ({ sessionId: $.SessionId }))
-				.where(($) => [...eventConditionsRollup($, {}, CUSTOM), $.EventName.eq(eventName)])
+				.where(($) => [
+					...eventConditionsRollup($, {}, CUSTOM),
+					$.EventName.eq(eventName),
+					withinSessions($.SessionId, within),
+				])
 				.groupBy("sessionId")
 		: from(Datasources.sessionEvents)
 				.select(($) => ({ sessionId: $.SessionId }))
-				.where(($) => [...eventConditionsRaw($, {}, CUSTOM), $.Message.eq(eventName)])
+				.where(($) => [
+					...eventConditionsRaw($, {}, CUSTOM),
+					$.Message.eq(eventName),
+					withinSessions($.SessionId, within),
+				])
 				.groupBy("sessionId")
 }
 
@@ -280,9 +303,10 @@ function eventSemiJoin(
 	sessionId: CH.Expr<string>,
 	filters: WebAnalyticsFilters,
 	exclude?: WebAnalyticsFacetKey,
+	within?: SessionIdsQuery,
 ): CH.Condition | undefined {
 	return exclude !== "eventName" && filters.eventName !== undefined
-		? inSubquery(sessionId, eventSessionsSubquery(filters, filters.eventName))
+		? inSubquery(sessionId, eventSessionsSubquery(filters, filters.eventName, within))
 		: undefined
 }
 
@@ -369,6 +393,7 @@ function sessionMatchConditions(
 	sessionId: CH.Expr<string>,
 	filters: WebAnalyticsFilters,
 	exclude?: WebAnalyticsFacetKey,
+	within?: SessionIdsQuery,
 ): readonly [CH.Condition | undefined, CH.Condition | undefined] {
 	// `host` and `pagePath` both narrow through one navigation semi-join rather
 	// than two, so a page filter and a site filter compose into "sessions that
@@ -382,10 +407,11 @@ function sessionMatchConditions(
 					navigationSessionsSubquery(
 						filters,
 						wantsHost && wantsPath ? undefined : wantsHost ? "host" : "pagePath",
+						within,
 					),
 				)
 			: undefined
-	return [navigationFilter, eventSemiJoin(sessionId, filters, exclude)]
+	return [navigationFilter, eventSemiJoin(sessionId, filters, exclude, within)]
 }
 
 interface AcquisitionColumns {
@@ -559,7 +585,12 @@ function cookielessSessionsQuery(filters: WebAnalyticsFilters, sessionsFrom?: CH
 	// crosses UTC midnight or changes IP carries two, and it joins the visitor it ended as.
 	const sessions = from(Datasources.sessionReplays)
 		.select(($) => {
-			const [pageMatch, eventMatch] = sessionMatchConditions($.SessionId, filters)
+			const [pageMatch, eventMatch] = sessionMatchConditions(
+				$.SessionId,
+				filters,
+				undefined,
+				cookielessSessionIds(sessionsFrom),
+			)
 			const startMs = CH.min_(epochMs($.StartTime))
 			// An ended row knows its duration; an open one its last heartbeat, else only its start.
 			const endMs = CH.max_(
@@ -665,6 +696,21 @@ function cookielessSessionsQuery(filters: WebAnalyticsFilters, sessionsFrom?: CH
 			}),
 		),
 	}))
+}
+
+/**
+ * Every cookieless session in range. The page and event sets the cookieless pipeline matches
+ * against are narrowed to these, so an org without cookieless traffic doesn't build them in full.
+ */
+function cookielessSessionIds(sessionsFrom?: CH.Expr<DateTime.Utc>): SessionIdsQuery {
+	return from(Datasources.sessionReplays)
+		.select(($) => ({ sessionId: $.SessionId }))
+		.where(($) => [
+			$.OrgId.eq(orgIdParam),
+			$.StartTime.gte(sessionsFrom ?? param.dateTime("startTime")),
+			$.StartTime.lte(param.dateTime("endTime")),
+			$.VisitorIsNew.eq(VISITOR_IS_NEW_UNKNOWN),
+		])
 }
 
 /** The cookieless visits that pass `filters`, one row each, in the shape of {@link visitsSource}. */
