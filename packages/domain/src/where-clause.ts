@@ -318,7 +318,8 @@ function parseSimpleClause(part: string): ParsedClause | WhereClauseParseWarning
 			key: Str.toLowerCase(compMatch.key),
 			rawKey: compMatch.key,
 			operator: compMatch[2] as Operator,
-			value: Str.trim(compMatch[3] ?? compMatch[4] ?? compMatch[5] ?? ""),
+			// A quoted value is compared as written: stored text keeps its own spaces.
+			value: compMatch[3] ?? compMatch[4] ?? compMatch[5] ?? "",
 		}
 	}
 

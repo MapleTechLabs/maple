@@ -339,9 +339,18 @@ describeWithChdb("trace and log filters on chDB", () => {
 			]),
 		).toEqual([])
 		expect(await spans('attr.missing has "blue"')).toEqual([])
-		expect(await spans('status.message has "upstream"')).toEqual([])
-		expect(await spans('span.kind has "Client"')).toEqual([])
-		expect(await spans('status.code has "Error"')).toEqual([])
+	})
+
+	test("has on a span field reads as equality: a field holds one value", async () => {
+		const clients = await spans('span.kind = "Client"')
+		expect(clients.length).toBeGreaterThan(0)
+		expect(await spans('span.kind has "Client"')).toEqual(clients)
+		expect(await spans('span.kind !has "Client"')).toEqual(await spans('span.kind != "Client"'))
+		expect(await spans('status.code has "Error"')).toEqual(await spans('status.code = "Error"'))
+		// A whole message, not a word of it.
+		expect(await spans('status.message has "upstream"')).toEqual(
+			await spans('status.message = "upstream"'),
+		)
 	})
 
 	test("!has keeps every row without the element, absent attribute included", async () => {

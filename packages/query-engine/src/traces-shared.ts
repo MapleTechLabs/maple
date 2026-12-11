@@ -164,8 +164,12 @@ function valueCondition(colExpr: CH.Expr<string>, af: AttributeFilter): CH.Condi
 
 function spanFieldCondition(field: SpanField, af: AttributeFilter): CH.Condition {
 	const column = CH.dynamicColumn(field.column)
+	// A field holds one value, so membership is equality: read as a JSON array it would match nothing.
+	const scalar: AttributeFilter = af.mode === "has" ? { ...af, mode: "equals" } : af
 	const positive =
-		af.mode === "exists" ? column.neq("") : valueCondition(column, storedSpanFieldFilter(field, af))
+		scalar.mode === "exists"
+			? column.neq("")
+			: valueCondition(column, storedSpanFieldFilter(field, scalar))
 	return af.negated ? CH.not(positive) : positive
 }
 

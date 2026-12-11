@@ -11,6 +11,7 @@ import {
 	type TracesNumericAggregationFn,
 } from "@maple/domain/query-engine"
 import {
+	attributeOfFilterKey,
 	normalizeKey,
 	parseBoolean,
 	parseNumber,
@@ -2007,27 +2008,35 @@ interface FormattableAttrFilter {
 	or?: ReadonlyArray<FormattableAttrFilter>
 }
 
-function formatAttrFilterClause(prefix: string, af: FormattableAttrFilter): string {
+/** A traces filter key as typed: a span field bare, an attribute under one `attr.` (the parser adds the escape back). */
+const spanClauseKey = (key: string): string =>
+	Option.isSome(spanFieldOf(key)) ? key : `attr.${attributeOfFilterKey(key)}`
+
+const attributeClauseKey = (key: string): string => `attr.${key}`
+const resourceClauseKey = (key: string): string => `resource.${key}`
+
+function formatAttrFilterClause(clauseKeyOf: (key: string) => string, af: FormattableAttrFilter): string {
+	const clauseKey = clauseKeyOf(af.key)
 	if (af.or !== undefined && af.or.length > 0) {
 		const { or, ...first } = af
 		return `(${Arr.join(
-			Arr.map([first, ...or], (member) => formatAttrFilterClause(prefix, member)),
+			Arr.map([first, ...or], (member) => formatAttrFilterClause(clauseKeyOf, member)),
 			" OR ",
 		)})`
 	}
 	if (af.mode === "exists") {
-		return `${prefix}.${af.key} ${af.negated ? "!exists" : "exists"}`
+		return `${clauseKey} ${af.negated ? "!exists" : "exists"}`
 	}
 	if (af.mode === "contains") {
-		return `${prefix}.${af.key} ${af.negated ? "!contains" : "contains"} ${quoteWhereValue(af.value ?? "")}`
+		return `${clauseKey} ${af.negated ? "!contains" : "contains"} ${quoteWhereValue(af.value ?? "")}`
 	}
 	if (af.mode === "has") {
-		return `${prefix}.${af.key} ${af.negated ? "!has" : "has"} ${quoteWhereValue(af.value ?? "")}`
+		return `${clauseKey} ${af.negated ? "!has" : "has"} ${quoteWhereValue(af.value ?? "")}`
 	}
 	// `negated` only ever pairs with `equals` here (operatorToAttrFilter never
 	// negates the numeric comparators), so render it as `!=`.
 	const op = af.negated && af.mode === "equals" ? "!=" : (FILTER_MODE_TO_DISPLAY[af.mode] ?? "=")
-	return `${prefix}.${af.key} ${op} ${quoteWhereValue(af.value ?? "")}`
+	return `${clauseKey} ${op} ${quoteWhereValue(af.value ?? "")}`
 }
 
 function stringList(value: unknown): string[] {
@@ -2045,6 +2054,8 @@ export function formatFiltersAsWhereClause(params: Record<string, unknown>): str
 			: {}
 
 	const clauses: string[] = []
+	// Span fields and the `attr.` escape exist on traces only: logs and metrics keys are written as stored.
+	const spanKeys = params.source !== "logs" && params.source !== "metrics"
 
 	function scalar(clauseKey: string, value: unknown, contains = false) {
 		if (typeof value === "string" && Str.trim(value)) {
@@ -2098,13 +2109,13 @@ export function formatFiltersAsWhereClause(params: Record<string, unknown>): str
 
 	if (Arr.isArray(filters.attributeFilters)) {
 		for (const af of filters.attributeFilters as Array<FormattableAttrFilter>) {
-			clauses.push(formatAttrFilterClause("attr", af))
+			clauses.push(formatAttrFilterClause(spanKeys ? spanClauseKey : attributeClauseKey, af))
 		}
 	}
 
 	if (Arr.isArray(filters.resourceAttributeFilters)) {
 		for (const rf of filters.resourceAttributeFilters as Array<FormattableAttrFilter>) {
-			clauses.push(formatAttrFilterClause("resource", rf))
+			clauses.push(formatAttrFilterClause(resourceClauseKey, rf))
 		}
 	}
 

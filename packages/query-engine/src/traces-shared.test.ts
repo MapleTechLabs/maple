@@ -205,6 +205,19 @@ describe("array membership on attribute filters", () => {
 		)
 	})
 
+	it("reads membership on a span field as equality: a field holds one value", () => {
+		expect(spanSql({ key: "span.kind", value: "client", mode: "has" })).toBe(
+			spanSql({ key: "span.kind", value: "Client", mode: "equals" }),
+		)
+		expect(spanSql({ key: "status.code", value: "Error", mode: "has", negated: true })).toBe(
+			spanSql({ key: "status.code", value: "Error", mode: "equals", negated: true }),
+		)
+		// The attribute of that name is still an array.
+		expect(spanSql({ key: "attr.span.kind", value: "Client", mode: "has" })).toContain(
+			`has((${elements("SpanAttributes", "span.kind")}), 'Client')`,
+		)
+	})
+
 	it("escapes the value as a string literal", () => {
 		expect(spanSql({ key: "tags", value: "it's \\ here", mode: "has" })).toContain("'it\\'s \\\\ here')")
 	})
