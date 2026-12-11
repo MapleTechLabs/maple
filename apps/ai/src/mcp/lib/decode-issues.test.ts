@@ -253,6 +253,8 @@ describe("argument normalization", () => {
 				end_time: "2026-08-19 17:04:05",
 			})
 			expect(read({ start_time: "-2w" }).args).toEqual({ start_time: "2026-08-06 17:04:05" })
+			// Seven days in minutes: the size limit is the 400 days, not the digit count.
+			expect(read({ start_time: "-10080m" }).args).toEqual({ start_time: "2026-08-13 17:04:05" })
 			// Case, padding and the `now-6h` spelling are forgiven.
 			expect(read({ start_time: " NOW-6H ", end_time: "Now" }).args).toEqual({
 				start_time: "2026-08-20 11:04:05",
@@ -284,6 +286,8 @@ describe("argument normalization", () => {
 				start_time: "2026-08-20 14:04:05",
 				end_time: "2026-08-20 16:04:05",
 			})
+			// A lookback written like a bound is the same lookback.
+			expect(read({ time_range: "-6h" }).args).toEqual({ start_time: "2026-08-20 11:04:05" })
 		})
 	})
 

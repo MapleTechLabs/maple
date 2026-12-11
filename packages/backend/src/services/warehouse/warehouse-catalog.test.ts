@@ -42,6 +42,8 @@ describe("suggestWarehouseTables", () => {
 		["default.Traces", ["traces"]],
 		["metrics", ["metrics_sum", "metrics_gauge", "metrics_histogram", "metrics_exponential_histogram"]],
 		["otel_profiles", ["profiles"]],
+		["span_events", ["traces"]],
+		["span_links", ["traces"]],
 		["profile", ["profiles"]],
 		["nonsense", []],
 	])("maps %s to %j", (name, expected) => {
@@ -85,15 +87,21 @@ describe("OTel table notes", () => {
 			"metrics_histogram",
 			"metrics_sum",
 		])
-		for (const { name } of tables) {
+		Arr.forEach(tables, ({ name }) => {
 			const exemplarColumns = Arr.filter(columnsOf(name), Str.startsWith("Exemplars"))
 			expect(Arr.filter(exemplarColumns, (column) => !Str.includes(column)(notesOf(name)))).toEqual([])
 			expect(notesOf(name)).toContain(`FROM ${name} ARRAY JOIN ExemplarsTraceId`)
-		}
+		})
 	})
 
 	it("does not suggest exact quantiles over pre-bucketed histogram rows", () => {
 		expect(notesOf("metrics_histogram")).not.toContain("quantilesExact")
 		expect(notesOf("metrics_histogram")).toContain("histogram_quantile")
+		// The by-hand recipe adds bucket counts, which is only right for delta points.
+		expect(notesOf("metrics_histogram")).toContain("AggregationTemporality = 1 GROUP BY ExplicitBounds")
+	})
+
+	it("reads whole hours from metric_catalog, so a window inside one hour is not empty", () => {
+		expect(notesOf("metric_catalog")).toContain("Hour >= toStartOfHour($__startTime)")
 	})
 })

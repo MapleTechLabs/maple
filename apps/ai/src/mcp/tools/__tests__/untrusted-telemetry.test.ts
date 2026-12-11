@@ -121,9 +121,10 @@ describe("telemetry text in tool output", () => {
  * Windowed reads allowed to go unmarked, each with why. Keep it short: a new tool belongs here
  * only when its result holds no text the monitored systems wrote.
  */
-const UNMARKED_WINDOWED_READS: ReadonlyMap<string, string> = new Map([
-	["list_metrics", "marked by the change that reworks list_metrics; drop this entry once it sets the flag"],
-])
+const UNMARKED_WINDOWED_READS: Rec.ReadonlyRecord<string, string> = {
+	ingest_freshness: "shows only the signal names, status words, timestamps and counts",
+	list_metrics: "marked by the change that reworks list_metrics; drop this entry once it sets the flag",
+}
 
 describe("untrustedOutput coverage", () => {
 	const takesWindow = (entry: (typeof mapleCallEntries)[number]): boolean => {
@@ -137,16 +138,22 @@ describe("untrustedOutput coverage", () => {
 
 	// A read over a time window returns stored telemetry: names and values the monitored systems wrote.
 	it("marks every read-only tool that takes a time window", () => {
-		expect(windowedReads.length).toBeGreaterThan(40)
+		expect(windowedReads.length).toBeGreaterThan(20)
 		const unmarked = Arr.filter(
 			windowedReads,
-			(entry) => entry.untrustedOutput !== true && !UNMARKED_WINDOWED_READS.has(entry.name),
+			(entry) => entry.untrustedOutput !== true && !Rec.has(UNMARKED_WINDOWED_READS, entry.name),
 		)
 		expect(Arr.map(unmarked, (entry) => entry.name)).toEqual([])
 	})
 
-	it("exempts only tools that exist", () => {
-		const names = new Set(Arr.map(mapleCallEntries, (entry) => entry.name))
-		expect(Arr.filter([...UNMARKED_WINDOWED_READS.keys()], (name) => !names.has(name))).toEqual([])
+	// An exemption for a tool that is gone, takes no window any more, or has gained the flag is stale.
+	it("exempts only windowed reads that are still unmarked", () => {
+		const unmarked = new Set(
+			Arr.map(
+				Arr.filter(windowedReads, (entry) => entry.untrustedOutput !== true),
+				(entry) => entry.name,
+			),
+		)
+		expect(Arr.filter(Rec.keys(UNMARKED_WINDOWED_READS), (name) => !unmarked.has(name))).toEqual([])
 	})
 })

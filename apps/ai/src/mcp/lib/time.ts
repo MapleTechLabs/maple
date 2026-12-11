@@ -7,7 +7,7 @@ import {
 	warehouseDateTime,
 	type WarehouseDateTime,
 } from "@maple/query-engine"
-import { String as Str } from "effect"
+import { Option, Record as Rec, String as Str } from "effect"
 
 // Tool-facing caps, expressed in hours to match `ResolveTimeRangeOptions`. The
 // underlying values live in `@maple/query-engine`'s limits module so the MCP
@@ -25,12 +25,12 @@ export const MCP_LOG_PATTERN_MAX_HOURS = MAX_LOG_PATTERN_RANGE_SECONDS / 3600
 const DEFAULT_HOURS = 6
 
 /** Milliseconds per unit of a relative time or lookback, by the unit's first letter. */
-export const RELATIVE_UNITS_MS: ReadonlyMap<string, number> = new Map([
-	["m", 60_000],
-	["h", 3_600_000],
-	["d", 86_400_000],
-	["w", 604_800_000],
-])
+export const RELATIVE_UNITS_MS: Rec.ReadonlyRecord<string, number> = {
+	m: 60_000,
+	h: 3_600_000,
+	d: 86_400_000,
+	w: 604_800_000,
+}
 
 /** Unit spellings a relative time or lookback takes; the first letter keys {@link RELATIVE_UNITS_MS}. */
 export const RELATIVE_UNIT_PATTERN = "m|min|mins|minutes?|h|hr|hrs|hours?|d|days?|w|weeks?"
@@ -38,7 +38,7 @@ export const RELATIVE_UNIT_PATTERN = "m|min|mins|minutes?|h|hr|hrs|hours?|d|days
 /** Longest lookback read from a relative value: past it the window is a typo, not a request. */
 export const MAX_LOOKBACK_MS = 400 * 86_400_000
 
-const RELATIVE_TIME = new RegExp(`^(?:now|(?:now)?\\s*-\\s*(\\d{1,4})\\s*(${RELATIVE_UNIT_PATTERN}))$`, "i")
+const RELATIVE_TIME = new RegExp(`^(?:now|(?:now)?\\s*-\\s*(\\d{1,6})\\s*(${RELATIVE_UNIT_PATTERN}))$`, "i")
 
 /**
  * A window bound relative to `nowMs`, in epoch ms: `now`, or an offset back from it (`-15m`,
@@ -48,8 +48,8 @@ export const relativeTimeMs = (value: string, nowMs: number): number | undefined
 	const match = RELATIVE_TIME.exec(Str.trim(value))
 	if (match === null) return undefined
 	if (match[1] === undefined) return nowMs
-	const unit = RELATIVE_UNITS_MS.get(Str.toLowerCase(Str.slice(0, 1)(match[2] ?? "")))
-	const ms = unit === undefined ? Number.NaN : Number(match[1]) * unit
+	const unit = Rec.get(RELATIVE_UNITS_MS, Str.toLowerCase(Str.slice(0, 1)(match[2] ?? "")))
+	const ms = Number(match[1]) * Option.getOrElse(unit, () => Number.NaN)
 	return ms <= MAX_LOOKBACK_MS ? nowMs - ms : undefined
 }
 

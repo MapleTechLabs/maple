@@ -824,7 +824,9 @@ const checkNextCall = Effect.fnUntraced(function* (
 	const resolved = resolveToolCall(found, canonical.input)
 	if (Result.isFailure(resolved)) return { call, valid: false, hidden: false }
 	const { target, input } = resolved.success
-	const normalized = normalizeFor(target, input)
+	// With the clock, as the call itself is read: a relative bound in a suggestion still decodes.
+	const nowMs = yield* Clock.currentTimeMillis
+	const normalized = normalizeFor(target, input, nowMs)
 	const valid =
 		normalized.unknown.length === 0 &&
 		Schema.decodeUnknownOption(target.schema)(normalized.args, target.parseOptions)._tag === "Some"

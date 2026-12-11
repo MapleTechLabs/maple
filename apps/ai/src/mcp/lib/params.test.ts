@@ -138,11 +138,12 @@ describe("MCP parameter vocabulary", () => {
 			})
 
 			it("refuses a bad unit and a future offset at the parameter boundary", () => {
-				for (const value of ["-5y", "+1h", "-5"]) {
+				Arr.forEach(["-5y", "+1h", "-5", "-500d"], (value) => {
 					const exit = read({ start_time: value }, Date.now())
 					expect(Exit.isFailure(exit)).toBe(true)
 					expect(String(exit)).toContain("-15m")
-				}
+					expect(String(exit)).toContain("at most 400 days back")
+				})
 			})
 		})
 

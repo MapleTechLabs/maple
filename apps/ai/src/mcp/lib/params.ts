@@ -392,7 +392,7 @@ const WindowBound = Schema.String.check(
 		(value: string) =>
 			/^\s*\d{4}-/.test(value)
 				? undefined
-				: `\`${value}\` is not a time: send UTC \`YYYY-MM-DD HH:mm:ss\`, ISO 8601, \`now\`, or an offset back from now as a minus sign, a whole number and m, h, d or w (\`-15m\`, \`-6h\`, \`-7d\`)`,
+				: `\`${value}\` is not a time: send UTC \`YYYY-MM-DD HH:mm:ss\`, ISO 8601, \`now\`, or an offset back from now as a minus sign, a whole number and m, h, d or w (\`-15m\`, \`-6h\`, \`-7d\`), at most 400 days back`,
 		{ title: "windowBound" },
 	),
 ).pipe(Schema.decodeTo(WarehouseTimeInput))

@@ -171,8 +171,8 @@ const TABLE_NOTES: Record<string, ReadonlyArray<string>> = {
 	],
 	metric_catalog: [
 		"Where to discover metrics: one row per (`Hour`, `MetricType`, `ServiceName`, `MetricName`). `MetricType` is 'sum', 'gauge', 'histogram' or 'exponential_histogram', and names the table holding the points: `metrics_<MetricType>`.",
-		"One line per metric: `SELECT MetricName, MetricType, anyLast(MetricUnit), anyLast(MetricDescription), max(IsMonotonic), sum(DataPointCount), max(LastSeen) FROM metric_catalog WHERE $__orgFilter AND $__timeFilter(Hour) GROUP BY MetricName, MetricType`. `IsMonotonic` is 1 for a counter (sum metrics only).",
-		"Keeps 90 days at hour grain: snap range bounds with `toStartOfHour`. list_metrics reads it without SQL.",
+		"One line per metric: `SELECT MetricName, MetricType, anyLast(MetricUnit), anyLast(MetricDescription), max(IsMonotonic), sum(DataPointCount), max(LastSeen) FROM metric_catalog WHERE $__orgFilter AND Hour >= toStartOfHour($__startTime) AND Hour <= $__endTime GROUP BY MetricName, MetricType`. `IsMonotonic` is 1 for a counter (sum metrics only).",
+		"Keeps 90 days at hour grain: `Hour` is the top of the hour, so snap the window start with `toStartOfHour` as above or a window inside one hour reads empty. list_metrics reads it without SQL.",
 	],
 	product_events: [
 		"Event properties live in `Attributes` (Map(String, String)), read with `Attributes['plan']`. There is no `Properties` column.",
@@ -184,16 +184,16 @@ const TABLE_NOTES: Record<string, ReadonlyArray<string>> = {
 		"Join it to `product_events` on `UserId = Id` (or `GroupId = Id` for groups), pinning `Kind` and `Key` first: sorting key `(OrgId, Kind, Key, Id)`. Values are current, not as of the event.",
 	],
 	metrics_histogram: [
-		"One row per datapoint of an explicit-bucket histogram: `Count`, `Sum`, `Min` / `Max` (Nullable) and the buckets. `ExplicitBounds` holds N upper edges and `BucketCounts` N + 1 counts: `BucketCounts[i]` counts the values above `ExplicitBounds[i - 1]` up to and including `ExplicitBounds[i]` (arrays are 1-based), and the last element counts everything above the top edge.",
-		"Check `AggregationTemporality` as on `metrics_sum`: delta points (1) add up; cumulative points (2) are running totals since `StartTimeUnix`, so use a series' latest point minus its earliest in the window, never a sum across points.",
-		"Percentiles: the values are already bucketed, so `quantile*()` over these rows is wrong. Use query_promql (`histogram_quantile(0.95, sum by (le) (rate(<metric>_bucket[5m])))`), which handles temporality and interpolates.",
-		"By hand, a percentile is the upper edge of the first bucket whose running total reaches it. For delta points: `SELECT ExplicitBounds[arrayFirstIndex(c -> c >= 0.95 * arraySum(counts), arrayCumSum(counts))] AS p95 FROM (SELECT ExplicitBounds, sumForEach(BucketCounts) AS counts FROM metrics_histogram WHERE $__orgFilter AND $__timeFilter(TimeUnix) AND MetricName = '…' GROUP BY ExplicitBounds)`. For cumulative points, first take `arrayMap((hi, lo) -> if(hi >= lo, hi - lo, toInt64(hi)), argMax(BucketCounts, TimeUnix), argMin(BucketCounts, TimeUnix))` (a restarted series counts from zero again) per series (`GROUP BY ServiceName, Attributes, ResourceAttributes, ExplicitBounds`) and `sumForEach` those. A percentile in the last bucket reads as 0: it is above the top edge.",
+		"One row per datapoint of an explicit-bucket histogram: `Count`, `Sum`, `Min` / `Max` (Nullable) and the buckets. `ExplicitBounds` holds N upper edges and `BucketCounts` N + 1 counts (arrays are 1-based): `BucketCounts[1]` counts the values up to and including `ExplicitBounds[1]`, `BucketCounts[i]` those above `ExplicitBounds[i - 1]` up to and including `ExplicitBounds[i]`, and the last element everything above the top edge.",
+		"`AggregationTemporality` is 1 (delta: each point holds its own interval, so points add up) or 2 (cumulative: each point is a running total since `StartTimeUnix`, so never sum across points).",
+		"Percentiles: the values are already bucketed, so `quantile*()` over these rows is wrong. Without SQL, query_data (source=metrics, metric_type=histogram, metric=p95) or query_promql (`histogram_quantile(0.95, sum by (le) (rate(<name>_bucket[5m])))`, with the PromQL name list_metrics shows) handle both temporalities and interpolate inside the bucket.",
+		"By hand, for delta points only, a percentile is the upper edge of the first bucket whose running total reaches it: `SELECT ExplicitBounds[arrayFirstIndex(c -> c >= 0.95 * arraySum(counts), arrayCumSum(counts))] AS p95 FROM (SELECT ExplicitBounds, sumForEach(BucketCounts) AS counts FROM metrics_histogram WHERE $__orgFilter AND $__timeFilter(TimeUnix) AND MetricName = '…' AND AggregationTemporality = 1 GROUP BY ExplicitBounds)`. A result of 0 means the top, unbounded bucket. Cumulative points need each series' increase over the window first (and restarts reset it): use the tools above.",
 		exemplarNote("metrics_histogram"),
 	],
 	metrics_exponential_histogram: [
 		"One row per datapoint of a base-2 exponential histogram: `Count`, `Sum`, `Min` / `Max` (Nullable) and buckets with no stored edges. `Scale` sets the resolution: edges are powers of `base = 2^(2^-Scale)` (Scale 3 gives base 1.09). `PositiveBucketCounts[i]` (1-based) counts the values above `base^(PositiveOffset + i - 1)` up to and including `base^(PositiveOffset + i)`; `NegativeOffset` / `NegativeBucketCounts` do the same for negative values by magnitude, and `ZeroCount` counts the values at zero.",
 		"Upper edges of the positive buckets: `arrayMap(i -> pow(2, pow(2, -Scale) * (PositiveOffset + i)), arrayEnumerate(PositiveBucketCounts))`. `Scale` and the offsets change between datapoints, so never add bucket arrays across rows as they are.",
-		"`AggregationTemporality` reads as on `metrics_histogram`. query_data (source=metrics, metric_type=exponential_histogram) aggregates these without SQL.",
+		"`AggregationTemporality` is 1 (delta) or 2 (cumulative, a running total: never sum across points). For percentiles use query_data (source=metrics, metric_type=exponential_histogram, metric=p95), which merges the buckets across scales.",
 		exemplarNote("metrics_exponential_histogram"),
 	],
 	profiles: [
@@ -291,6 +291,9 @@ const TABLE_NAME_ALIASES: ReadonlyMap<string, ReadonlyArray<string>> = new Map([
 	["spans", ["traces"]],
 	["span", ["traces"]],
 	["trace", ["traces"]],
+	["span_events", ["traces"]],
+	["span_links", ["traces"]],
+	["exemplars", METRIC_TABLES],
 	["otel_logs", ["logs"]],
 	["log", ["logs"]],
 	["metrics", METRIC_TABLES],

@@ -256,9 +256,9 @@ const warehouseTimeMs = (value: string): number | undefined => {
 	return Number.isNaN(ms) ? undefined : ms
 }
 
-/** `6h`, `30m`, `7 days`, `last 24 hours`: a lookback ending at end_time, else now. */
+/** `6h`, `-6h`, `30m`, `7 days`, `last 24 hours`: a lookback ending at end_time, else now. */
 const RELATIVE_DURATION = new RegExp(
-	`^(?:last\\s+|past\\s+)?(\\d{1,4})\\s*(${RELATIVE_UNIT_PATTERN})(?:\\s+ago)?$`,
+	`^(?:last\\s+|past\\s+)?-?\\s*(\\d{1,4})\\s*(${RELATIVE_UNIT_PATTERN})(?:\\s+ago)?$`,
 	"i",
 )
 
@@ -268,8 +268,8 @@ const lookbackDurationMs = (key: string, value: unknown, known: ReadonlySet<stri
 		return undefined
 	const match = RELATIVE_DURATION.exec(Str.trim(value))
 	if (match === null) return undefined
-	const unit = RELATIVE_UNITS_MS.get(Str.slice(0, 1)(Str.toLowerCase(match[2] ?? "")))
-	const ms = unit === undefined ? 0 : Number(match[1]) * unit
+	const unit = Rec.get(RELATIVE_UNITS_MS, Str.slice(0, 1)(Str.toLowerCase(match[2] ?? "")))
+	const ms = Number(match[1]) * Option.getOrElse(unit, () => 0)
 	return ms > 0 && ms <= MAX_LOOKBACK_MS ? ms : undefined
 }
 
