@@ -1098,6 +1098,15 @@ export const querySpecFixtures: ReadonlyArray<QuerySpecFixture> = [
 		query: { kind: "attributeValues", source: "metrics", scope: "metric", attributeKey: "http.route" },
 	},
 	{
+		label: "metric-scopes",
+		query: {
+			kind: "metricScopes",
+			source: "metrics",
+			metricName: metric("http.server.requests"),
+			metricType: "sum",
+		},
+	},
+	{
 		label: "attribute-values-metrics-scoped",
 		route: "attribute_values:metric-scoped",
 		query: {

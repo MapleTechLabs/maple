@@ -139,6 +139,32 @@ export function metricScopedAttributeKeysQuery(opts: MetricScopedAttributeKeysOp
 		.format("JSON")
 }
 
+export interface MetricInstrumentationScopesOpts {
+	metricType: MetricType
+	limit?: number | undefined
+}
+
+/** The instrumentation scopes that emitted one metric: its library names and versions. */
+export function metricInstrumentationScopesQuery(opts: MetricInstrumentationScopesOpts) {
+	const { tbl } = resolveMetricTable(opts.metricType)
+	return from(tbl as typeof Datasources.metricsSum)
+		.select(($) => ({
+			scopeName: $.ScopeName,
+			scopeVersion: $.ScopeVersion,
+			usageCount: CH.count(),
+		}))
+		.where(($) => [
+			$.OrgId.eq(orgIdParam),
+			$.MetricName.eq(param.string("metricName")),
+			$.TimeUnix.gte(param.dateTime("startTime")),
+			$.TimeUnix.lte(param.dateTime("endTime")),
+		])
+		.groupBy("scopeName", "scopeVersion")
+		.orderBy(["usageCount", "desc"])
+		.limit(opts.limit ?? 20)
+		.format("JSON")
+}
+
 export interface MetricScopedAttributeValuesOpts {
 	metricType: MetricType
 	attributeKey: string

@@ -4,6 +4,7 @@ import {
 	attributeKeysQuery,
 	logAttributeValuesQuery,
 	metricAttributeValuesQuery,
+	metricInstrumentationScopesQuery,
 	metricScopedAttributeKeysQuery,
 	metricScopedAttributeValuesQuery,
 	resourceAttributeValuesQuery,
@@ -141,6 +142,38 @@ describe("metricScopedAttributeKeysQuery", () => {
 		const q = metricScopedAttributeKeysQuery({ metricType: "sum", limit: 25 })
 		const { sql } = compileUnsafe(q, scopedParams)
 		expect(sql).toContain("LIMIT 25")
+	})
+})
+
+describe("metricInstrumentationScopesQuery", () => {
+	it("counts the metric's datapoints per scope name and version, busiest first", () => {
+		const { sql } = compileUnsafe(
+			metricInstrumentationScopesQuery({ metricType: "histogram" }),
+			scopedParams,
+		)
+		expect(sql).toContain("FROM metrics_histogram")
+		expect(sql).toContain("count() AS usageCount")
+		expect(sql).toContain("MetricName = 'http.server.duration'")
+		expect(sql).toContain("OrgId = 'org_1'")
+		expect(sql).toContain("GROUP BY scopeName, scopeVersion")
+		expect(sql).toContain("ORDER BY usageCount DESC")
+		expect(sql).toContain("LIMIT 20")
+		expect(sql).not.toMatch(/__PARAM_\w+__/)
+	})
+
+	it("reads each metric type's own table and takes a limit", () => {
+		for (const [metricType, tableName] of [
+			["sum", "metrics_sum"],
+			["gauge", "metrics_gauge"],
+			["exponential_histogram", "metrics_exponential_histogram"],
+		] as const) {
+			const { sql } = compileUnsafe(
+				metricInstrumentationScopesQuery({ metricType, limit: 5 }),
+				scopedParams,
+			)
+			expect(sql).toContain(`FROM ${tableName}`)
+			expect(sql).toContain("LIMIT 5")
+		}
 	})
 })
 

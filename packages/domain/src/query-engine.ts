@@ -645,6 +645,18 @@ export const PromqlLabelValuesQuery = Schema.Struct({
 })
 export type PromqlLabelValuesQuery = typeof PromqlLabelValuesQuery.Type
 
+/** The instrumentation scopes (library name and version) that emitted one metric over the window. */
+export const MetricScopesQuery = Schema.Struct({
+	kind: Schema.Literal("metricScopes"),
+	source: Schema.Literal("metrics"),
+	metricName: Schema.String,
+	metricType: MetricType,
+	limit: Schema.optional(
+		Schema.Number.check(Schema.isInt(), Schema.isGreaterThan(0), Schema.isLessThanOrEqualTo(100)),
+	),
+})
+export type MetricScopesQuery = typeof MetricScopesQuery.Type
+
 export const LogsCountQuery = Schema.Struct({
 	kind: Schema.Literal("count"),
 	source: Schema.Literal("logs"),
@@ -673,6 +685,7 @@ export const QuerySpec = Schema.Union([
 	TracesStatsQuery,
 	AttributeValuesQuery,
 	PromqlLabelValuesQuery,
+	MetricScopesQuery,
 	LogsCountQuery,
 ])
 export type QuerySpec = typeof QuerySpec.Type
@@ -764,6 +777,14 @@ export const AttributeValueItem = Schema.Struct({
 })
 export type AttributeValueItem = typeof AttributeValueItem.Type
 
+/** One instrumentation scope; a datapoint sent without one has an empty name and version. */
+export const MetricScopeItem = Schema.Struct({
+	name: Schema.String,
+	version: Schema.String,
+	count: Schema.Number,
+})
+export type MetricScopeItem = typeof MetricScopeItem.Type
+
 export const SparklinePoint = Schema.Struct({
 	bucket: Schema.String,
 	avgValue: Schema.Number,
@@ -813,6 +834,11 @@ export const QueryEngineResult = Schema.Union([
 		kind: Schema.Literal("attributeValues"),
 		source: Schema.Literals(QUERY_BUILDER_DATA_SOURCES),
 		data: Schema.Array(AttributeValueItem),
+	}),
+	Schema.Struct({
+		kind: Schema.Literal("metricScopes"),
+		source: Schema.Literal("metrics"),
+		data: Schema.Array(MetricScopeItem),
 	}),
 	Schema.Struct({
 		kind: Schema.Literal("count"),

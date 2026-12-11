@@ -278,6 +278,7 @@ export function snapToWindow(dateStr: string, windowSeconds: number): string {
 export function snapWindowForQueryKind(kind: string): number {
 	return Match.value(kind).pipe(
 		Match.when("attributeKeys", () => 300), // 5 min
+		Match.when("metricScopes", () => 300), // a metric's libraries change on deploys
 		Match.when("attributeValues", () => 60), // 1 min
 		Match.when("promqlLabelValues", () => 60), // a label's values, as attributeValues
 		// 15 min — environments / commit SHAs / service names rarely change,
@@ -302,6 +303,7 @@ export function snapWindowForQueryKind(kind: string): number {
 export function cacheTtlForQueryKind(kind: string): number {
 	return Match.value(kind).pipe(
 		Match.when("attributeKeys", () => 300),
+		Match.when("metricScopes", () => 300),
 		Match.when("attributeValues", () => 60),
 		Match.when("promqlLabelValues", () => 60),
 		Match.when("facets", () => 900), // matches snapWindowForQueryKind — see comment above
@@ -2314,6 +2316,36 @@ export const makeQueryEngineExecute = <T extends QueryTenant>(warehouse: QueryEn
 									p95DurationMs: row.p95DurationMs,
 								}
 							: { minDurationMs: 0, maxDurationMs: 0, p50DurationMs: 0, p95DurationMs: 0 },
+				},
+			})
+		}
+
+		if (request.query.kind === "metricScopes") {
+			const rows = yield* executeCHQuery(
+				warehouse,
+				tenant,
+				CH.metricInstrumentationScopesQuery({
+					metricType: request.query.metricType,
+					limit: request.query.limit,
+				}),
+				{
+					orgId: tenant.orgId,
+					startTime: request.startTime,
+					endTime: request.endTime,
+					metricName: request.query.metricName,
+				},
+				"metricScopes",
+				"discovery",
+			)
+			return new QueryEngineExecuteResponse({
+				result: {
+					kind: "metricScopes",
+					source: "metrics",
+					data: Arr.map(rows, (row) => ({
+						name: row.scopeName,
+						version: row.scopeVersion,
+						count: Number(row.usageCount),
+					})),
 				},
 			})
 		}
