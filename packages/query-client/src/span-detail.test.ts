@@ -86,4 +86,22 @@ describe("parseSpanDetailFields", () => {
 		expect(fields.sampleRate).toBe(4)
 		expect(fields.resourceSchemaUrl).toBe("https://opentelemetry.io/schemas/1.27.0")
 	})
+
+	it("keeps a scope attribute stored with an empty value", () => {
+		const fields = parseSpanDetailFields({
+			...links(),
+			spanStart: "2026-03-20 08:00:00.000000000",
+			eventsTimestamp: "[]",
+			eventsName: "[]",
+			eventsAttributes: "[]",
+			traceState: "",
+			sampleRate: 1,
+			resourceSchemaUrl: "",
+			scopeSchemaUrl: "",
+			scopeName: "@maple/http",
+			scopeVersion: "",
+			scopeAttributes: JSON.stringify({ "scope.label": "", "scope.kind": "server" }),
+		})
+		expect(fields.scope.attributes).toEqual({ "scope.label": "", "scope.kind": "server" })
+	})
 })

@@ -34,6 +34,14 @@ const decodeAttributes = Schema.decodeUnknownOption(
 export const parseJsonStrings = (raw: string | undefined): ReadonlyArray<string> =>
 	Option.getOrElse(decodeStrings(raw), () => [])
 
+const decodeAttributeMap = Schema.decodeUnknownOption(
+	Schema.fromJsonString(Schema.Record(Schema.String, Schema.String)),
+)
+
+/** A JSON map column, empty values kept as stored; undecodable input reads as an empty map. */
+export const parseJsonAttributeMap = (raw: string | undefined): Readonly<Record<string, string>> =>
+	Option.getOrElse(decodeAttributeMap(raw), () => ({}))
+
 /** A JSON array column of attribute maps; undecodable input reads as empty. */
 export const parseJsonAttributeMaps = (
 	raw: string | undefined,

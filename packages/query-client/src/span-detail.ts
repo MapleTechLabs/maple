@@ -2,8 +2,8 @@
 // Driver-free so the API, the agent read and Maple Local decode one shape.
 
 import { Array as Arr } from "effect"
-import { parseProjectedAttributes } from "./row-text"
 import {
+	parseJsonAttributeMap,
 	parseJsonAttributeMaps,
 	parseJsonStrings,
 	parseSpanEvents,
@@ -80,7 +80,7 @@ export const parseSpanDetailFields = (raw: RawSpanDetailFields): SpanDetailField
 		name: raw.scopeName,
 		version: raw.scopeVersion,
 		schemaUrl: raw.scopeSchemaUrl,
-		attributes: parseProjectedAttributes(raw.scopeAttributes),
+		attributes: parseJsonAttributeMap(raw.scopeAttributes),
 	},
 	traceState: raw.traceState,
 	sampleRate: raw.sampleRate,

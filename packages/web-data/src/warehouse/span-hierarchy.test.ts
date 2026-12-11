@@ -50,12 +50,21 @@ describe("getSpanHierarchy", () => {
 		}).pipe(mockedWarehouse),
 	)
 
-	it.effect("reads a response without the flag as a whole trace", () =>
+	it.effect("counts a whole trace by the spans it shows", () =>
+		Effect.gen(function* () {
+			runWarehouseQueryMock.mockReturnValue(Effect.succeed({ data: [spanRow], truncated: false }))
+			const result = yield* getSpanHierarchy({ data: { traceId: TRACE_ID } })
+			expect(result.truncated).toBe(false)
+			expect(result.totalSpanCount).toBe(1)
+		}).pipe(mockedWarehouse),
+	)
+
+	it.effect("leaves the total unknown when the response carries no flag", () =>
 		Effect.gen(function* () {
 			runWarehouseQueryMock.mockReturnValue(Effect.succeed({ data: [spanRow] }))
 			const result = yield* getSpanHierarchy({ data: { traceId: TRACE_ID } })
 			expect(result.truncated).toBe(false)
-			expect(result.totalSpanCount).toBe(1)
+			expect(result.totalSpanCount).toBeUndefined()
 		}).pipe(mockedWarehouse),
 	)
 })
