@@ -789,12 +789,6 @@
 	"packages/query-engine/src/runtime/query-engine.ts": 6,
 	"packages/query-engine/src/runtime/raw-sql.ts": 1,
 	"packages/query-engine/src/traces-shared.ts": [0, 2],
-	"packages/security-audit/src/ecosystems.ts": 1,
-	"packages/security-audit/src/engine/recon.ts": 1,
-	"packages/security-audit/src/engine/report.ts": 1,
-	"packages/security-audit/src/engine/state.ts": 2,
-	"packages/security-audit/src/skill.ts": 1,
-	"packages/status-page/src/subscribe.ts": 1,
 	"packages/ui/src/lib/__tests__/gen-ai.test.ts": 1,
 	"packages/ui/src/lib/format.ts": 1
 }
