@@ -157,13 +157,24 @@ const openPullCounts = (): ReadonlyArray<{
 		if (merged.code === 1) return { pull: pull.number, counts: {} }
 		const tree = Str.trim(merged.out.split("\n")[0] ?? "")
 		if (!merged.ok || tree === "") fail(`Could not merge #${pull.number} with HEAD:\n${merged.err}`)
-		const diff = run(["git", "diff", "--name-only", "--no-renames", "--diff-filter=AM", "HEAD", tree])
+		// NUL-separated: git quotes a path with a non-ASCII character otherwise.
+		const diff = run([
+			"git",
+			"diff",
+			"--name-only",
+			"-z",
+			"--no-renames",
+			"--diff-filter=AM",
+			"HEAD",
+			tree,
+		])
 		if (!diff.ok) fail(`Could not list what #${pull.number} changes:\n${diff.err}`)
+		const paths = diff.out.split("\0")
 		// A pull request that rewrites the baseline brings its own allowances: a window here would
 		// only make its entries conflict.
-		if (diff.out.split("\n").includes(BASELINE_PATH)) return { pull: pull.number, counts: {} }
+		if (paths.includes(BASELINE_PATH)) return { pull: pull.number, counts: {} }
 		const changed = Arr.filter(
-			diff.out.split("\n"),
+			paths,
 			(file) =>
 				SOURCE.test(file) &&
 				Arr.some(TARGETS, (target) => file === target || file.startsWith(`${target}/`)),
