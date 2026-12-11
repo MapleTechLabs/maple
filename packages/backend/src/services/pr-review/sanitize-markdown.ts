@@ -865,10 +865,11 @@ export const sanitizePrMarkdown = (markdown: string, options: SanitizePrMarkdown
 		let current = segment.text
 		for (let pass = 0; pass < MAX_PASSES; pass++) {
 			const next = sanitizeInlinePass(current, allowlist, definedLabels)
-			if (next === current) break
+			if (next === current) return current
 			current = next
 		}
-		return current
+		// Still changing after the last pass: nesting deeper than the bound. Emit no tag at all.
+		return Str.replace(/</g, "&lt;")(current)
 	})
 
 	const joined = Arr.join(sanitized, "\n")

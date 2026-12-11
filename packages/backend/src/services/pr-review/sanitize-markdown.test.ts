@@ -212,6 +212,14 @@ describe("sanitizePrMarkdown", () => {
 			).toBe("")
 		})
 
+		it("emits no tag when nesting runs deeper than the pass bound", () => {
+			for (const depth of [8, 12]) {
+				const payload = `<im${"<sc".repeat(depth)}${"ript>".repeat(depth)}g src=//evil.example/x>`
+				const out = sanitizePrMarkdown(payload, { repositoryUrl: REPO_URL })
+				expect(out).not.toContain("<")
+			}
+		})
+
 		it("preserves TypeScript generics and comparisons in prose", () => {
 			const prose = "Returns Effect<A, E> or Option<Link> or ReadonlyArray<Source> when a < b && c > d."
 			expect(sanitizePrMarkdown(prose, { repositoryUrl: REPO_URL })).toBe(prose)
