@@ -367,7 +367,7 @@ Resource attributes appear in chips only if they're in the promoted set (`deploy
 
 ## Metrics
 
-Maple accepts OTLP metrics at `/v1/metrics`: sums (counters), gauges, histograms and exponential histograms. Summary data points are not supported and are dropped at ingest.
+Maple accepts OTLP metrics at `/v1/metrics`: sums (counters), gauges, histograms and exponential histograms. A Summary is stored as two sums, `<name>_count` and `<name>_sum`, and a gauge named `<name>` with a `quantile` attribute.
 
 Every unique combination of attribute values on a metric is its own time series. Keep IDs, raw URLs and other unbounded values off metric attributes; the [metric cardinality guide](/guides/metric-cardinality) shows how to find and fix them.
 

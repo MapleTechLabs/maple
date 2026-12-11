@@ -19,7 +19,7 @@ Metrics arrive over OTLP from an OpenTelemetry SDK or collector, or from a [Prom
 | Histogram             | **Histogram** | Request duration with explicit buckets.         |
 | Exponential histogram | **Exp Hist**  | Request duration with exponential buckets.      |
 
-OTLP Summary metrics are not stored. The Prometheus scraper converts summaries into sums and a quantile gauge before ingest.
+An OTLP Summary metric has no type of its own. It is stored as two sums, `<name>_count` and `<name>_sum`, and a gauge named `<name>` with one series per `quantile` attribute. The Prometheus scraper stores summaries the same way.
 
 The **Service** column and the service filter read the `service.name` resource attribute. Data point attributes become the dimensions you can filter and group by.
 
@@ -94,7 +94,7 @@ The [MCP server](/docs/reference/mcp) exposes the same data:
 
 - **"No metrics found".** No metric matched the search, type or time range. Clear the search and widen the range.
 - **"No data for this metric in the selected range".** The metric exists but had no data points in this window. Widen the range, or check that the emitting service is still running.
-- **A summary metric is missing.** OTLP summaries are dropped at ingest. Export histograms instead.
+- **A summary metric is missing.** A summary is stored as `<name>_count`, `<name>_sum` and a gauge named `<name>` with a `quantile` attribute. Search for those names. Export histograms instead if you need percentiles across services.
 - **"Not enough datapoints for a preview".** The metric has too few data points in range to draw a sparkline. Open the metric to see its values.
 - **Rates look wrong.** `rate` and `increase` apply to monotonic cumulative sums. For a gauge, use `avg` or `max`.
 

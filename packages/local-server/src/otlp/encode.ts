@@ -919,7 +919,7 @@ export function encodeMetrics(req: unknown): EncodedBatch[] {
 						push("metrics_exponential_histogram", row)
 					}
 				}
-				// Summary and unset data are dropped (matches Rust).
+				// Summary and unset data are dropped. The gateway stores a summary; this port does not yet.
 			}
 		}
 	}
