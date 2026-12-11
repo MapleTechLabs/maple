@@ -28,6 +28,9 @@ interface SessionRow {
 	readonly visitorId: string
 	/** The visitor id on the end row, when the gateway derived another one by then (new UTC day, new IP). */
 	readonly endVisitorId?: string
+	/** Derived per request from the client IP, like the visitor id. */
+	readonly country?: string
+	readonly endCountry?: string
 	readonly cookieless: boolean
 	readonly start: readonly [number, number]
 	/** Minutes the session lasted; absent while it is still open (start row only). */
@@ -39,15 +42,21 @@ interface SessionRow {
 }
 
 // The start row (version 1) and, once ended, the end row (version 2), as the gateway writes them.
+// Both carry their write time as `LastActivityAt`: the start row a few milliseconds after the start.
 const insertSession = (db: Chdb, s: SessionRow) => {
 	const visitorIsNew = s.cookieless ? 2 : 1
-	const row = (version: number, ended: boolean) =>
-		`(${quote(ORG)}, ${quote(s.id)}, ${quote(at(...s.start))}, ${ended ? `${quote(at(...s.start))} + INTERVAL ${s.minutes} MINUTE` : "NULL"}, ${ended ? (s.minutes ?? 0) * 60_000 : "NULL"}, ${ended ? "'ended'" : "'active'"}, '', '', 'Mozilla/5.0', '', '', '', 'web', ${s.pageViews}, map(), ${version}, ${quote(ended ? (s.endVisitorId ?? s.visitorId) : s.visitorId)}, ${visitorIsNew}, ${quote(s.referrerHost ?? "")}, 'site.example', ${quote(s.entryPath)}, ${quote(ended ? s.exitPath : s.entryPath)})`
+	const country = s.country ?? "US"
+	const row = (version: number, ended: boolean) => {
+		const end = ended
+			? `${quote(at(...s.start))} + INTERVAL ${s.minutes} MINUTE`
+			: `${quote(at(...s.start))} + INTERVAL 20 MILLISECOND`
+		return `(${quote(ORG)}, ${quote(s.id)}, ${quote(at(...s.start))}, ${ended ? end : "NULL"}, ${ended ? (s.minutes ?? 0) * 60_000 : "NULL"}, ${ended ? "'ended'" : "'active'"}, '', '', 'Mozilla/5.0', '', '', '', ${quote(ended ? (s.endCountry ?? country) : country)}, 'web', ${s.pageViews}, map(), ${version}, ${quote(ended ? (s.endVisitorId ?? s.visitorId) : s.visitorId)}, ${visitorIsNew}, ${quote(s.referrerHost ?? "")}, 'site.example', ${quote(s.entryPath)}, ${quote(ended ? s.exitPath : s.entryPath)}, ${end})`
+	}
 	// One insert per row, as the gateway sends them: rows of one inserted block are deduplicated on write.
 	const rows = s.minutes === undefined ? [row(1, false)] : [row(1, false), row(2, true)]
 	for (const values of rows)
 		db.exec(
-			`INSERT INTO session_replays (OrgId, SessionId, StartTime, EndTime, DurationMs, Status, UserId, UrlInitial, UserAgent, BrowserName, OsName, DeviceType, ServiceName, PageViews, ResourceAttributes, Version, VisitorId, VisitorIsNew, ReferrerHost, Host, EntryPath, ExitPath) VALUES ${values}`,
+			`INSERT INTO session_replays (OrgId, SessionId, StartTime, EndTime, DurationMs, Status, UserId, UrlInitial, UserAgent, BrowserName, OsName, DeviceType, Country, ServiceName, PageViews, ResourceAttributes, Version, VisitorId, VisitorIsNew, ReferrerHost, Host, EntryPath, ExitPath, LastActivityAt) VALUES ${values}`,
 		)
 }
 
@@ -159,11 +168,14 @@ const SESSIONS: ReadonlyArray<SessionRow> = [
 		entryPath: "/c",
 		exitPath: "/c",
 	},
-	// cl-4: the first page load's id changed before it ended; the second carries the new id.
+	// cl-4: the first page load's IP changed before it ended (new id and country); the second
+	// carries the new ones.
 	{
 		id: "l-4a",
 		visitorId: "cl-4-before",
 		endVisitorId: "cl-4",
+		country: "US",
+		endCountry: "DE",
 		cookieless: true,
 		start: [16, 0],
 		minutes: 1,
@@ -174,6 +186,7 @@ const SESSIONS: ReadonlyArray<SessionRow> = [
 	{
 		id: "l-4b",
 		visitorId: "cl-4",
+		country: "DE",
 		cookieless: true,
 		start: [16, 2],
 		minutes: 1,
@@ -263,6 +276,11 @@ describeWithChdb("cookieless visits", () => {
 			run(db, CH.compileUnsafe(CH.webAnalyticsPagesQuery({ referrerHost: "google.com" }), PARAMS).sql),
 		)
 		expect(Arr.map(googlePages, (p) => `${p.pagePath}=${p.sessions}`)).toEqual(["/docs=1"])
+
+		// A country is the visit's first page's, from that page load's newest row.
+		expect(summary(db, { country: "DE" })?.sessions).toBe(1)
+		expect(summary(db, { country: "US" })?.sessions).toBe(5)
+		expect(facetCounts({}, "country")).toEqual(["DE=1", "US=5"])
 
 		// A page or event filter keeps the whole visit it happened in.
 		expect(summary(db, { pagePath: "/docs" })).toMatchObject({ sessions: 1, bouncedSessions: 0 })

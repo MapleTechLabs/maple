@@ -496,10 +496,9 @@ export function needsSessionSemiJoin(filters: WebAnalyticsFilters): boolean {
  */
 function matchingSessionsSubquery(filters: WebAnalyticsFilters) {
 	const sessionFilters = { ...filters, host: undefined, pagePath: undefined, eventName: undefined }
-	const readsVisit = Arr.some(
-		acquisitionConditions(ACQUISITION_PROBE, sessionFilters),
-		(c) => c !== undefined,
-	)
+	const readsVisit =
+		filters.country !== undefined ||
+		Arr.some(acquisitionConditions(ACQUISITION_PROBE, sessionFilters), (c) => c !== undefined)
 	const sessions = from(Datasources.sessionReplays)
 		.select(($) => ({ sessionId: $.SessionId }))
 		.where(($) => [
@@ -507,7 +506,7 @@ function matchingSessionsSubquery(filters: WebAnalyticsFilters) {
 			readsVisit ? $.VisitorIsNew.neq(VISITOR_IS_NEW_UNKNOWN) : undefined,
 		])
 		.groupBy("sessionId")
-	// Referrer and UTM belong to a cookieless visit's first page: its later page loads match too.
+	// Referrer, UTM and country belong to a cookieless visit's first page: its later loads match too.
 	return readsVisit
 		? fromUnion(
 				unionAll(sessions, cookielessVisitSessionsQuery(sessionFilters)),
@@ -631,7 +630,9 @@ function cookielessSessionsQuery(filters: WebAnalyticsFilters, sessionsFrom?: CH
 				utmSource: CH.any_($.UtmSource),
 				utmMedium: CH.any_($.UtmMedium),
 				utmCampaign: CH.any_($.UtmCampaign),
-				country: CH.any_($.Country),
+				// Derived per request from the client IP, so the newest row's, as for the visitor id.
+				country: CH.argMax($.Country, $.Version),
+				ended: CH.argMax(asFlag($.DurationMs.isNotNull()), $.Version),
 				deviceType: CH.any_($.DeviceType),
 				browserName: CH.any_($.BrowserName),
 				osName: CH.any_($.OsName),
@@ -650,6 +651,7 @@ function cookielessSessionsQuery(filters: WebAnalyticsFilters, sessionsFrom?: CH
 					utmSource: undefined,
 					utmMedium: undefined,
 					utmCampaign: undefined,
+					country: undefined,
 				},
 				undefined,
 				sessionsFrom,
@@ -680,6 +682,7 @@ function cookielessSessionsQuery(filters: WebAnalyticsFilters, sessionsFrom?: CH
 		utmMedium: $.utmMedium,
 		utmCampaign: $.utmCampaign,
 		country: $.country,
+		ended: $.ended,
 		deviceType: $.deviceType,
 		browserName: $.browserName,
 		osName: $.osName,
@@ -722,7 +725,12 @@ function cookielessVisitsQuery(filters: WebAnalyticsFilters, sessionsFrom?: CH.E
 			visitorIsNew: CH.lit(VISITOR_IS_NEW_UNKNOWN),
 			startTime: CH.min_($.startTime),
 			lastActivityAt: CH.max_($.lastActivityAt),
-			durationMs: CH.max_($.endMs).sub(CH.min_($.startMs)),
+			// An open single page load's end is only its last heartbeat: 0, as an open cookie session.
+			durationMs: CH.if_(
+				CH.max_($.ended).eq(1).or(CH.count().gt(1)),
+				CH.max_($.endMs).sub(CH.min_($.startMs)),
+				CH.lit(0),
+			),
 			pageViews: CH.sum($.pageViews),
 			userAgent: CH.any_($.userAgent),
 			host: CH.argMin($.host, $.startMs),
@@ -732,7 +740,7 @@ function cookielessVisitsQuery(filters: WebAnalyticsFilters, sessionsFrom?: CH.E
 			utmSource: CH.argMin($.utmSource, $.startMs),
 			utmMedium: CH.argMin($.utmMedium, $.startMs),
 			utmCampaign: CH.argMin($.utmCampaign, $.startMs),
-			country: CH.any_($.country),
+			country: CH.argMin($.country, $.startMs),
 			deviceType: CH.any_($.deviceType),
 			browserName: CH.any_($.browserName),
 			osName: CH.any_($.osName),
@@ -758,11 +766,15 @@ function cookielessVisitSessionsQuery(filters: WebAnalyticsFilters) {
 
 interface NumberedSessionColumns extends AcquisitionColumns {
 	readonly startMs: CH.Expr<number>
+	readonly country: CH.Expr<string>
 	readonly pageMatched: CH.Expr<number>
 	readonly eventMatched: CH.Expr<number>
 }
 
-/** The visit-level filters: a page or event matched on one of its pages, referrer and UTM of its first. */
+/**
+ * The visit-level filters: a page or event matched on one of its pages, referrer, UTM and
+ * country of its first.
+ */
 function visitConditions($: NumberedSessionColumns, filters: WebAnalyticsFilters) {
 	return [
 		CH.max_($.pageMatched).eq(1),
@@ -776,6 +788,7 @@ function visitConditions($: NumberedSessionColumns, filters: WebAnalyticsFilters
 			},
 			filters,
 		),
+		CH.when(filters.country, (v: string) => CH.argMin($.country, $.startMs).eq(v)),
 	]
 }
 
