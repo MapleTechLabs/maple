@@ -263,6 +263,7 @@ const applyToTraces = (request: TraceRequest, run: Run) => {
 					attributes: toMap(span.attributes),
 					name: span.name ?? "",
 					traceId: safeTraceId(span.traceId),
+					traceState: span.traceState,
 					spanKind: SPAN_KINDS[span.kind ?? 0] ?? "unspecified",
 					spanStatus: SPAN_STATUSES[span.status?.code ?? 0] ?? "unset",
 					statusMessage: span.status?.message,

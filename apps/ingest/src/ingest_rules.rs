@@ -2069,6 +2069,8 @@ pub mod conformance {
         #[serde(default)]
         pub trace_id: Option<String>,
         #[serde(default)]
+        pub trace_state: Option<String>,
+        #[serde(default)]
         pub name: Option<String>,
         #[serde(default)]
         pub span_kind: Option<String>,
@@ -2186,6 +2188,7 @@ pub mod conformance {
                 message: input.status_message.clone().unwrap_or_default(),
             }),
             trace_id: input.trace_id.as_deref().map(decode_hex).unwrap_or_default(),
+            trace_state: input.trace_state.clone().unwrap_or_default(),
             attributes: to_kvs(&input.attributes),
             events: input
                 .events
@@ -2854,7 +2857,8 @@ mod tests {
         let estimated = 4 * u32::try_from(kept.len()).expect("few spans");
         assert!(estimated.abs_diff(SENT) < SENT / 10, "{estimated} of {SENT}");
 
-        // The weight is Maple's, not the sender's: metering takes its bytes back out.
+        // The weight is Maple's, not the sender's: metering takes the attribute's bytes back
+        // out. (A length prefix it tips into one more byte is not followed; none does here.)
         let mut unweighted = request.clone();
         for span in &mut unweighted.resource_spans[0].scope_spans[0].spans {
             span.attributes.retain(|kv| kv.key != "SampleRate");

@@ -44,6 +44,8 @@ export interface RuleRecord {
 	readonly severityNumber?: number | undefined
 	readonly severityText?: string | undefined
 	readonly traceId?: string | undefined
+	/** A span's W3C tracestate; its `th:` threshold is a sampling weight the span carries. */
+	readonly traceState?: string | undefined
 	readonly spanKind?: string | undefined
 	readonly spanStatus?: string | undefined
 	/** Span status message; scanned under the `attributes` scope. */
@@ -499,21 +501,35 @@ const SAMPLE_RATE = "SampleRate"
 const FLOAT_TEXT = /^[+-]?(?:\d+\.?\d*|\.\d+)(?:[eE][+-]?\d+)?$/
 const WEIGHT_CAP = 1e18
 
-/** The weight a span's `SampleRate` attribute already gives it: 1 unless it reads as 1 or more. */
-const carriedWeight = (value: AttrValue | undefined): number => {
-	const text = value === undefined ? null : comparable(value)
-	const weight = text !== null && FLOAT_TEXT.test(text) ? Number(text) : 1
-	return Number.isFinite(weight) && weight >= 1 ? weight : 1
+const THRESHOLD = /th:([0-9a-f]+)/
+
+/** The weight a tracestate `th:` threshold gives a span: its first 16 digits reject that share of 2^64. */
+const thresholdWeight = (traceState: string): number | null => {
+	const digits = THRESHOLD.exec(traceState)?.[1]
+	if (digits === undefined) return null
+	const threshold = BigInt(`0x${Str.padEnd(16, "0")(Str.slice(0, 16)(digits))}`)
+	return 1 / Math.max(1 - Number(threshold) / 2 ** 64, 0.0001)
 }
 
-/** A weight as the gateway writes it: whole numbers plain, the rest to six decimals, trimmed. */
-const formatWeight = (weight: number): string =>
-	Number.isInteger(weight) ? String(BigInt(weight)) : Str.replace(/\.?0+$/, "")(weight.toFixed(6))
+/** The weight a span already carries: its `SampleRate` of 1 or more, else its threshold, else 1. */
+const carriedWeight = (value: AttrValue | undefined, traceState: string): number => {
+	// A bytes value is stored as its hex text, which is what the warehouse then reads.
+	const text = value === undefined ? null : value instanceof Uint8Array ? toHex(value) : comparable(value)
+	const weight = text !== null && FLOAT_TEXT.test(text) ? Number(text) : 0
+	return Number.isFinite(weight) && weight >= 1 ? weight : (thresholdWeight(traceState) ?? 1)
+}
+
+/** A weight as the gateway writes it: whole numbers plain, the rest in millionths, trimmed. */
+const formatWeight = (weight: number): string => {
+	if (Number.isInteger(weight)) return String(BigInt(weight))
+	const millionths = BigInt(Math.round(weight * 1e6))
+	const fraction = Str.padStart(6, "0")(String(millionths % 1_000_000n))
+	return Str.replace(/\.?0+$/, "")(`${millionths / 1_000_000n}.${fraction}`)
+}
 
 /**
- * A span that sampling rules kept one in `100 / keptPercent` of, with that multiplied into its
- * `SampleRate`, so weighted counts still cover the spans the rules dropped. The gateway also
- * reads a tracestate `th:` threshold as a carried weight; a rule record has no tracestate.
+ * A span that sampling rules kept one in `100 / keptPercent` of, with that multiplied into the
+ * weight it carries, so weighted counts still cover the spans the rules dropped.
  */
 const weighSampledSpan = (record: RuleRecord, keptPercent: number): RuleRecord =>
 	record.signal !== "traces" || keptPercent >= 100
@@ -524,7 +540,8 @@ const weighSampledSpan = (record: RuleRecord, keptPercent: number): RuleRecord =
 					...record.attributes,
 					[SAMPLE_RATE]: formatWeight(
 						Math.min(
-							carriedWeight(record.attributes[SAMPLE_RATE]) * (100 / Math.max(keptPercent, 1)),
+							carriedWeight(record.attributes[SAMPLE_RATE], record.traceState ?? "") *
+								(100 / Math.max(keptPercent, 1)),
 							WEIGHT_CAP,
 						),
 					),

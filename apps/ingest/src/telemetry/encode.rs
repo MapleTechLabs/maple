@@ -1412,7 +1412,15 @@ fn format_sample_rate(sample_rate: f64) -> String {
         let whole = sample_rate as u64;
         format!("{whole}")
     } else {
-        format!("{sample_rate:.6}")
+        // Whole millionths, halves rounded up: the rule engine's TypeScript twin writes the
+        // same digits, where `{:.6}` would round an exact half to even.
+        #[expect(
+            clippy::cast_possible_truncation,
+            clippy::cast_sign_loss,
+            reason = "a rate with a fraction is below 2^52, so its millionths fit"
+        )]
+        let millionths = (sample_rate * 1e6).round() as u128;
+        format!("{}.{:06}", millionths / 1_000_000, millionths % 1_000_000)
             .trim_end_matches('0')
             .trim_end_matches('.')
             .to_owned()
@@ -1447,7 +1455,8 @@ fn threshold_weight(trace_state: &str) -> Option<f64> {
 
 /// The weight a span already carries, as the warehouse works it out (`SAMPLE_RATE_EXPR` in
 /// `packages/domain/src/tinybird/datasources.ts`): its `SampleRate` attribute when that is at
-/// least 1, else its tracestate threshold, else 1.
+/// least 1, else its tracestate threshold, else 1. One difference: an infinite `SampleRate` is
+/// no weight here, since writing it on would make every sum over the span infinite.
 fn carried_sample_weight(sample_rate: Option<&str>, trace_state: &str) -> f64 {
     sample_rate
         .and_then(|text| text.parse::<f64>().ok())

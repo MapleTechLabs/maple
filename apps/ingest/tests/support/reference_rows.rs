@@ -744,7 +744,15 @@ fn format_sample_rate(sample_rate: f64) -> String {
         let whole = sample_rate as u64;
         format!("{whole}")
     } else {
-        format!("{sample_rate:.6}")
+        // Millionths with halves rounded up, as the rule engines agree to write a weight.
+        #[expect(
+            clippy::cast_possible_truncation,
+            clippy::cast_sign_loss,
+            reason = "a rate with a fraction is far below the integer's range"
+        )]
+        let scaled = (sample_rate * 1_000_000.0).round() as u128;
+        let (whole, part) = (scaled / 1_000_000, scaled % 1_000_000);
+        format!("{whole}.{part:06}")
             .trim_end_matches('0')
             .trim_end_matches('.')
             .to_owned()

@@ -687,7 +687,11 @@ fn a_carried_weight_is_read_as_the_warehouse_reads_it() {
     assert_eq!(scaled(Some("0.5"), "th:8"), "2");
     assert_eq!(scaled(Some(""), ""), "1");
     assert_eq!(scaled(Some("many"), ""), "1");
-    assert_eq!(scaled(Some("inf"), ""), "1");
+    // The one reading that is not the warehouse's: an infinite weight is not carried on.
+    assert_eq!(scaled(Some("inf"), "th:8"), "2");
+    assert_eq!(scaled(Some("1e999"), ""), "1");
+    // An exact half of a millionth rounds up, as the rule engine's TypeScript twin rounds it.
+    assert_eq!(scaled_sample_rate(Some("1.00390625"), "", 2.0), "2.007813");
     // The threshold is a fraction of 2^64, its digits padded on the right.
     assert_eq!(scaled(None, "vendor=x,ot=th:8"), "2");
     assert_eq!(scaled(None, "ot=th:e"), "8");

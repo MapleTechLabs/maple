@@ -83,10 +83,12 @@ Values are compared as strings. An attribute value becomes a string as follows:
   counts still cover the spans the rules dropped. The weight is `100 / keepPercent` of the
   strictest sampling rule that matched (they all draw from one bucket), multiplied into the weight
   the span already carried, and written as the span attribute `SampleRate` after redaction. A
-  carried weight is the span's own `SampleRate` when it reads as 1 or more; the gateway otherwise
-  also reads a tracestate `th:` threshold, which a preview record does not have. Whole weights are
-  written plain (`4`), others to six decimals with trailing zeros trimmed (`1.111111`). Logs carry
-  no weight. The weight's bytes are not billed.
+  carried weight is the span's own `SampleRate` when it reads as a finite number of 1 or more
+  (a bytes value reads as its hex text), else its tracestate `th:` threshold (the first run of
+  lowercase hex digits after `th:`, cut or zero-padded on the right to 16, as the rejected share of
+  2^64, with the weight capped at 10000), else 1. Whole weights are written plain (`4`), others in
+  millionths with a half rounded up and trailing zeros trimmed (`1.111111`), never above 1e18.
+  Logs carry no weight. The weight's bytes are not billed.
 
 ### Redaction
 
