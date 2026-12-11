@@ -254,9 +254,11 @@ describeWithChdb("cookieless visits", () => {
 			Str.Order,
 		)
 
-	const checks = () => {
+	// Page views and event matching read raw `session_events` or, as the API prefers, the
+	// `product_events` rollup its materialized view fills from them.
+	const checks = (source: { readonly useProductEvents: boolean }) => {
 		// A cookieless visitor's page loads count as one visit.
-		expect(summary(db)).toEqual({
+		expect(summary(db, source)).toEqual({
 			visitors: 5,
 			// c-1, cl-1's two visits, cl-2, cl-3 and cl-4 one visit each (not eleven page loads).
 			sessions: 6,
@@ -270,49 +272,68 @@ describeWithChdb("cookieless visits", () => {
 		})
 
 		// Acquisition filters read the visit's first page: cl-1's later loads came from google too.
-		expect(summary(db, { referrerHost: "google.com" })?.sessions).toBe(2)
-		expect(summary(db, { referrerHost: WEB_ANALYTICS_UNSET })?.sessions).toBe(4)
+		expect(summary(db, { ...source, referrerHost: "google.com" })?.sessions).toBe(2)
+		expect(summary(db, { ...source, referrerHost: WEB_ANALYTICS_UNSET })?.sessions).toBe(4)
 		const googlePages = decodePages(
-			run(db, CH.compileUnsafe(CH.webAnalyticsPagesQuery({ referrerHost: "google.com" }), PARAMS).sql),
+			run(
+				db,
+				CH.compileUnsafe(CH.webAnalyticsPagesQuery({ ...source, referrerHost: "google.com" }), PARAMS)
+					.sql,
+			),
 		)
 		expect(Arr.map(googlePages, (p) => `${p.pagePath}=${p.sessions}`)).toEqual(["/docs=1"])
 
 		// A country is the visit's first page's, from that page load's newest row.
-		expect(summary(db, { country: "DE" })?.sessions).toBe(1)
-		expect(summary(db, { country: "US" })?.sessions).toBe(5)
-		expect(facetCounts({}, "country")).toEqual(["DE=1", "US=5"])
+		expect(summary(db, { ...source, country: "DE" })?.sessions).toBe(1)
+		expect(summary(db, { ...source, country: "US" })?.sessions).toBe(5)
+		expect(facetCounts(source, "country")).toEqual(["DE=1", "US=5"])
 
 		// A page or event filter keeps the whole visit it happened in.
-		expect(summary(db, { pagePath: "/docs" })).toMatchObject({ sessions: 1, bouncedSessions: 0 })
-		expect(summary(db, { eventName: "signup" })).toMatchObject({ sessions: 1, bouncedSessions: 0 })
+		expect(summary(db, { ...source, pagePath: "/docs" })).toMatchObject({
+			sessions: 1,
+			bouncedSessions: 0,
+		})
+		expect(summary(db, { ...source, eventName: "signup" })).toMatchObject({
+			sessions: 1,
+			bouncedSessions: 0,
+		})
 		// cl-1 viewed /docs in one page load and signed up in another.
-		expect(summary(db, { pagePath: "/docs", eventName: "signup" })?.sessions).toBe(1)
+		expect(summary(db, { ...source, pagePath: "/docs", eventName: "signup" })?.sessions).toBe(1)
 		// Its second visit viewed /blog, but the signup was in the first.
-		expect(summary(db, { pagePath: "/blog", eventName: "signup" })?.sessions).toBe(0)
+		expect(summary(db, { ...source, pagePath: "/blog", eventName: "signup" })?.sessions).toBe(0)
 		const signupPages = decodePages(
-			run(db, CH.compileUnsafe(CH.webAnalyticsPagesQuery({ eventName: "signup" }), PARAMS).sql),
+			run(
+				db,
+				CH.compileUnsafe(CH.webAnalyticsPagesQuery({ ...source, eventName: "signup" }), PARAMS).sql,
+			),
 		)
 		expect(Arr.map(signupPages, (p) => `${p.pagePath}=${p.sessions}`)).toEqual(["/docs=1"])
 
 		// Breakdowns count visits, with and without filters.
-		expect(facetCounts({}, "referrerHost")).toEqual([`${WEB_ANALYTICS_UNSET}=4`, "google.com=2"])
-		expect(facetCounts({}, "entryPath")).toEqual(["/=3", "/a=1", "/blog=1", "/e=1"])
-		expect(facetCounts({}, "exitPath")).toEqual(["/=2", "/blog=1", "/c=1", "/docs/a=1", "/f=1"])
-		expect(facetCounts({ referrerHost: "google.com" }, "entryPath")).toEqual(["/=2"])
-		expect(facetCounts({ referrerHost: "google.com" }, "referrerHost")).toEqual([
+		expect(facetCounts(source, "referrerHost")).toEqual([`${WEB_ANALYTICS_UNSET}=4`, "google.com=2"])
+		expect(facetCounts(source, "entryPath")).toEqual(["/=3", "/a=1", "/blog=1", "/e=1"])
+		expect(facetCounts(source, "exitPath")).toEqual(["/=2", "/blog=1", "/c=1", "/docs/a=1", "/f=1"])
+		expect(facetCounts({ ...source, referrerHost: "google.com" }, "entryPath")).toEqual(["/=2"])
+		expect(facetCounts({ ...source, referrerHost: "google.com" }, "referrerHost")).toEqual([
 			`${WEB_ANALYTICS_UNSET}=4`,
 			"google.com=2",
 		])
-		expect(facetCounts({ pagePath: "/docs" }, "referrerHost")).toEqual(["google.com=1"])
+		expect(facetCounts({ ...source, pagePath: "/docs" }, "referrerHost")).toEqual(["google.com=1"])
 
 		// Entry pages and the timeseries count visits.
-		const entries = decodeEntries(run(db, CH.compileUnsafe(CH.webAnalyticsEntryPagesQuery(), PARAMS).sql))
+		const entries = decodeEntries(
+			run(db, CH.compileUnsafe(CH.webAnalyticsEntryPagesQuery(source), PARAMS).sql),
+		)
 		expect(Arr.findFirst(entries, (e) => e.entryPath === "/")).toMatchObject({
 			_tag: "Some",
 			value: { sessions: 3, bouncedSessions: 1 },
 		})
 		const buckets = decodeBuckets(
-			run(db, CH.compileUnsafe(CH.webAnalyticsTimeseriesQuery({ bucketSeconds: 3600 }), PARAMS).sql),
+			run(
+				db,
+				CH.compileUnsafe(CH.webAnalyticsTimeseriesQuery({ ...source, bucketSeconds: 3600 }), PARAMS)
+					.sql,
+			),
 		)
 		expect(Arr.map(buckets, (b) => `${Str.slice(11, 13)(b.bucket)}=${b.sessions}`)).toEqual([
 			"09=1",
@@ -324,11 +345,16 @@ describeWithChdb("cookieless visits", () => {
 		])
 	}
 
-	test("before a merge, with each session's start and end rows", checks)
+	const RAW = { useProductEvents: false }
+	const ROLLUP = { useProductEvents: true }
+
+	test("before a merge, with each session's start and end rows, over raw events", () => checks(RAW))
+	test("before a merge, with each session's start and end rows, over the rollup", () => checks(ROLLUP))
 
 	test("after a merge", () => {
 		db.exec("SYSTEM START MERGES session_replays")
 		db.exec("OPTIMIZE TABLE session_replays FINAL")
-		checks()
+		checks(RAW)
+		checks(ROLLUP)
 	})
 })
