@@ -1012,10 +1012,17 @@ struct SummaryNames<'a> {
 
 impl<'a> SummaryNames<'a> {
     fn of(metric: &'a Metric) -> Self {
+        // Sized up front: a name that grew as it was written would outrun its row's reserve.
+        let named = |suffix: &str| {
+            let mut name = String::with_capacity(metric.name.len() + suffix.len());
+            name.push_str(&metric.name);
+            name.push_str(suffix);
+            name
+        };
         Self {
             metric,
-            count: format!("{}{SUMMARY_COUNT_SUFFIX}", metric.name),
-            sum: format!("{}{SUMMARY_SUM_SUFFIX}", metric.name),
+            count: named(SUMMARY_COUNT_SUFFIX),
+            sum: named(SUMMARY_SUM_SUFFIX),
         }
     }
 
