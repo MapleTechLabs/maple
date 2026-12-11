@@ -40,9 +40,22 @@ $ConfigPath  = Join-Path $DataDir "config.yaml"
 $ServiceName = "maple-agent"
 
 # True when the port cannot be bound on the address, so something else holds it.
+# A name (localhost) is resolved first, IPv4 preferred as the collector does; an address
+# that cannot be read is not checked, and the collector reports it at start.
 function Test-PortInUse {
   param([string]$Address, [int]$Port)
-  $listener = [System.Net.Sockets.TcpListener]::new([System.Net.IPAddress]::Parse($Address), $Port)
+  $ip = $null
+  if (-not [System.Net.IPAddress]::TryParse($Address, [ref]$ip)) {
+    try {
+      $resolved = [System.Net.Dns]::GetHostAddresses($Address)
+    } catch {
+      return $false
+    }
+    $ip = $resolved | Where-Object { $_.AddressFamily -eq "InterNetwork" } | Select-Object -First 1
+    if ($null -eq $ip) { $ip = $resolved | Select-Object -First 1 }
+  }
+  if ($null -eq $ip) { return $false }
+  $listener = [System.Net.Sockets.TcpListener]::new($ip, $Port)
   try {
     $listener.Start()
     $listener.Stop()
