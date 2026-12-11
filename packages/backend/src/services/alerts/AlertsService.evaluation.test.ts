@@ -1061,14 +1061,11 @@ describe("AlertsService.previewRule", () => {
 				adminGrants,
 				request,
 			)
-			const statuses = (groupKey: string) =>
-				Arr.map(
-					Arr.flatMap(
-						Arr.filter(preview.series, (series) => series.groupKey === groupKey),
-						(series) => series.points,
-					),
-					(point) => point.status,
-				)
+			const statuses = (groupKey: string) => {
+				const ofGroup = Arr.filter(preview.series, (series) => series.groupKey === groupKey)
+				const points = Arr.flatMap(ofGroup, (series) => series.points)
+				return Arr.map(points, (point) => point.status)
+			}
 			assert.deepStrictEqual(statuses("checkout"), Arr.replicate("healthy", 6))
 			// Not a group until its first data, then every window without it is a breach.
 			assert.deepStrictEqual(statuses("payments"), [

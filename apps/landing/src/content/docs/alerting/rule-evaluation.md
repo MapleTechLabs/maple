@@ -33,7 +33,7 @@ Turn **Alert when there is no data** on for **SQL** rules, where a query that st
 On a split rule the setting watches each group. Once a check has seen a group, a later check without it counts as a breach for that group. Its incident stays open until the group reports again or someone resolves it. Resolving it by hand makes the rule stop expecting that group, which is how you retire a host or a queue that is gone for good.
 
 - A group the rule has never seen opens nothing, so a query that matches nothing stays quiet. Use a rule with no split to catch that.
-- Resolving a group's incident by hand retires the group only if that incident was open for no data. After a threshold incident is resolved by hand, the group going silent still fires.
+- Resolving a group's incident by hand retires the group only if the incident's last check found no data, whatever first opened it. If its last check read a value, the group going silent afterwards still fires.
 - While a live alert flow handles the rule, its incidents belong to the flow, and resolving one by hand does not retire the group. Switch the rule off and on to make it forget its groups.
 - Changing what the rule measures (its query, filters, environments or split), changing this setting, or switching the rule off and on, makes it forget every group and start over. A group has to report again after that before its absence can fire.
 - A rule checks at most 50 missing groups on each check, those not yet firing first. The groups past that limit are not checked and do not fire; one that already has an incident keeps it open. A missing group left unchecked for 24 hours is forgotten. If it still has an incident then, that incident is closed the way the next paragraph describes for the setting off.
