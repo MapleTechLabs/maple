@@ -20,7 +20,7 @@ use opentelemetry_proto::tonic::collector::trace::v1::ExportTraceServiceRequest;
 use opentelemetry_proto::tonic::common::v1::{any_value, AnyValue, KeyValue};
 use opentelemetry_proto::tonic::logs::v1::LogRecord;
 use opentelemetry_proto::tonic::metrics::v1::{
-    metric, number_data_point, Exemplar, NumberDataPoint,
+    metric, number_data_point, Exemplar, Metric, NumberDataPoint, SummaryDataPoint,
 };
 use opentelemetry_proto::tonic::trace::v1::{span, status, Span};
 use serde::Serialize;
@@ -402,7 +402,34 @@ pub(crate) fn encode_metrics(
                             )?;
                         }
                     }
-                    Some(metric::Data::Summary(_)) | None => {}
+                    Some(metric::Data::Summary(summary)) => {
+                        // A summary is stored as the plain metrics Prometheus names: per point
+                        // `<name>_count`, `<name>_sum` and `<name>` once per quantile.
+                        for point in &summary.data_points {
+                            for (target, expanded, shape) in summary_point_metrics(metric, point) {
+                                let datasource = match target {
+                                    Target::Sum => &datasources.metrics_sum,
+                                    Target::Gauge => &datasources.metrics_gauge,
+                                };
+                                push_metric_number_row(
+                                    &mut by_datasource,
+                                    datasource,
+                                    &expanded.1,
+                                    &expanded.0,
+                                    &service_name,
+                                    &resource_metrics.schema_url,
+                                    &resource_attrs,
+                                    &scope_metrics.schema_url,
+                                    scope_name,
+                                    scope_version,
+                                    &scope_attrs,
+                                    shape.map(|_| 2),
+                                    shape,
+                                )?;
+                            }
+                        }
+                    }
+                    None => {}
                 }
             }
         }
@@ -594,6 +621,55 @@ fn should_keep_trace(org_id: &str, trace_id: &str, span: &Span, policy: &Samplin
     )]
     let threshold = (ratio * u64::MAX as f64) as u64;
     hash64(&key) <= threshold
+}
+
+enum Target {
+    Sum,
+    Gauge,
+}
+
+type Expanded = (Target, (Metric, NumberDataPoint), Option<bool>);
+
+/// One summary point as the number points it is stored as, in the order they are written.
+/// The last member is a sum's monotonicity, `None` for a gauge.
+fn summary_point_metrics(metric: &Metric, point: &SummaryDataPoint) -> Vec<Expanded> {
+    let named = |name: String, unit: &str| Metric {
+        name,
+        description: metric.description.clone(),
+        unit: unit.to_owned(),
+        data: None,
+        metadata: Vec::new(),
+    };
+    let number = |attributes: Vec<KeyValue>, value: f64| NumberDataPoint {
+        attributes,
+        start_time_unix_nano: point.start_time_unix_nano,
+        time_unix_nano: point.time_unix_nano,
+        exemplars: Vec::new(),
+        flags: point.flags,
+        value: Some(number_data_point::Value::AsDouble(value)),
+    };
+    let own = || point.attributes.clone();
+    let count = named(format!("{}_count", metric.name), "1");
+    let sum = named(format!("{}_sum", metric.name), &metric.unit);
+    #[expect(clippy::cast_precision_loss, reason = "the value column is a float")]
+    let observations = point.count as f64;
+    let mut expanded = vec![
+        (Target::Sum, (count, number(own(), observations)), Some(true)),
+        (Target::Sum, (sum, number(own(), point.sum)), Some(false)),
+    ];
+    for quantile in &point.quantile_values {
+        let mut attributes = own();
+        attributes.push(KeyValue {
+            key: "quantile".to_owned(),
+            value: Some(AnyValue {
+                value: Some(any_value::Value::StringValue(quantile.quantile.to_string())),
+            }),
+            ..Default::default()
+        });
+        let gauge = named(metric.name.clone(), &metric.unit);
+        expanded.push((Target::Gauge, (gauge, number(attributes, quantile.value)), None));
+    }
+    expanded
 }
 
 /// The resource's service name, or the OTel fallback for a resource that names none.

@@ -254,6 +254,24 @@ impl Rng {
             .collect()
     }
 
+    fn summary_point(&mut self) -> opentelemetry_proto::tonic::metrics::v1::SummaryDataPoint {
+        use opentelemetry_proto::tonic::metrics::v1::summary_data_point::ValueAtQuantile;
+        opentelemetry_proto::tonic::metrics::v1::SummaryDataPoint {
+            attributes: self.attributes(1),
+            start_time_unix_nano: self.number(),
+            time_unix_nano: self.number(),
+            count: self.number(),
+            sum: self.float(),
+            quantile_values: (0..self.below(4))
+                .map(|_| ValueAtQuantile {
+                    quantile: self.float(),
+                    value: self.float(),
+                })
+                .collect(),
+            flags: self.number() as u32,
+        }
+    }
+
     fn number_point(&mut self) -> NumberDataPoint {
         NumberDataPoint {
             attributes: self.attributes(1),
@@ -328,7 +346,9 @@ impl Rng {
                 aggregation_temporality: temporality,
             })),
             _ => Some(metric::Data::Summary(
-                opentelemetry_proto::tonic::metrics::v1::Summary::default(),
+                opentelemetry_proto::tonic::metrics::v1::Summary {
+                    data_points: (0..self.below(3)).map(|_| self.summary_point()).collect(),
+                },
             )),
         };
         Metric {

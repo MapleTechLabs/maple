@@ -3,7 +3,6 @@ use std::hash::{Hash, Hasher};
 use std::io::Write;
 use std::sync::LazyLock;
 
-use crate::metrics;
 use crate::retention::MAX_RETENTION_DAYS;
 use crate::row_budget::{self, json_len, RowPiece, RowPlan};
 use bytes::Bytes;
@@ -13,13 +12,13 @@ use opentelemetry_proto::tonic::collector::trace::v1::ExportTraceServiceRequest;
 use opentelemetry_proto::tonic::common::v1::{any_value, AnyValue, InstrumentationScope, KeyValue};
 use opentelemetry_proto::tonic::logs::v1::LogRecord;
 use opentelemetry_proto::tonic::metrics::v1::{
-    metric, number_data_point, Exemplar, ExponentialHistogramDataPoint, HistogramDataPoint,
-    NumberDataPoint,
+    metric, number_data_point, AggregationTemporality, Exemplar, ExponentialHistogramDataPoint,
+    HistogramDataPoint, Metric, NumberDataPoint, SummaryDataPoint,
 };
 use opentelemetry_proto::tonic::resource::v1::Resource;
 use opentelemetry_proto::tonic::trace::v1::{span, status, Span};
 use serde::Serialize;
-use serde_json::{json, Map, Value};
+use serde_json::{Map, Value};
 use tracing::error;
 
 use super::{
@@ -92,7 +91,7 @@ pub(crate) fn empty_row_len(kind: RowKind) -> u64 {
         let attrs = Map::new();
         // The longest stamp there is, so the estimate covers every period.
         let context = RowContext::new("", &attrs, "", None, &attrs, "", MAX_RETENTION_DAYS);
-        let metric = opentelemetry_proto::tonic::metrics::v1::Metric::default();
+        let metric = Metric::default();
         let point = || metric_row(&metric, &context, &PointParts::default());
         // A counter takes every byte, so measuring a row cannot fail.
         let len = |row: Result<u64, serde_json::Error>| row.unwrap_or(4096) + 1;
@@ -346,18 +345,35 @@ impl PieceRange {
 
     /// The items of `items` in the piece, `None` when there are none.
     fn take<'a, T>(&mut self, items: &'a [T]) -> Option<&'a [T]> {
-        let index = self.index;
-        self.index += items.len();
-        if items.is_empty() || index >= self.end || self.index <= self.start {
+        let within = self.within(items.len());
+        if within.is_empty() {
             return None;
         }
-        let from = self.start.saturating_sub(index);
-        let to = (self.end - index).min(items.len());
-        items.get(from..to)
+        items.get(within)
+    }
+
+    /// Which of the next `len` items are in the piece, numbered from the first of them.
+    fn within(&mut self, len: usize) -> std::ops::Range<usize> {
+        let index = self.index;
+        self.index += len;
+        if len == 0 || index >= self.end || self.index <= self.start {
+            return 0..0;
+        }
+        self.start.saturating_sub(index)..(self.end - index).min(len)
     }
 }
 
-/// Data points a scope stores rows for: summaries are not stored.
+/// Rows a summary point is stored as: its count, its sum and one per quantile.
+fn summary_point_rows(point: &SummaryDataPoint) -> usize {
+    2 + point.quantile_values.len()
+}
+
+/// The attribute a quantile's gauge row is told apart by.
+pub(crate) const QUANTILE_ATTR: &str = "quantile";
+pub(crate) const SUMMARY_COUNT_SUFFIX: &str = "_count";
+const SUMMARY_SUM_SUFFIX: &str = "_sum";
+
+/// Rows a scope stores: one per data point, and a summary point's several.
 fn scope_points(scope: &opentelemetry_proto::tonic::metrics::v1::ScopeMetrics) -> usize {
     scope
         .metrics
@@ -367,22 +383,12 @@ fn scope_points(scope: &opentelemetry_proto::tonic::metrics::v1::ScopeMetrics) -
             Some(metric::Data::Sum(sum)) => sum.data_points.len(),
             Some(metric::Data::Histogram(histogram)) => histogram.data_points.len(),
             Some(metric::Data::ExponentialHistogram(exp)) => exp.data_points.len(),
-            Some(metric::Data::Summary(_)) | None => 0,
+            Some(metric::Data::Summary(summary)) => {
+                summary.data_points.iter().map(summary_point_rows).sum()
+            }
+            None => 0,
         })
         .sum()
-}
-
-fn count_dropped_summaries(request: &ExportMetricsServiceRequest) {
-    let metrics = request
-        .resource_metrics
-        .iter()
-        .flat_map(|resource| &resource.scope_metrics)
-        .flat_map(|scope| &scope.metrics);
-    for metric in metrics {
-        if matches!(metric.data, Some(metric::Data::Summary(_)) | None) {
-            metrics::metrics_summary_dropped();
-        }
-    }
 }
 
 /// The shard key a request's rows have always gone to: its last span's trace id.
@@ -872,7 +878,7 @@ struct PointParts<'a> {
 
 /// A data point's row with the columns every shape shares; the caller adds its own.
 fn metric_row<'a>(
-    metric: &'a opentelemetry_proto::tonic::metrics::v1::Metric,
+    metric: &'a Metric,
     context: &RowContext<'a>,
     point: &PointParts<'a>,
 ) -> MetricRow<'a> {
@@ -918,7 +924,7 @@ fn metric_row<'a>(
 
 fn number_row<'a>(
     point: &'a NumberDataPoint,
-    metric: &'a opentelemetry_proto::tonic::metrics::v1::Metric,
+    metric: &'a Metric,
     context: &RowContext<'a>,
 ) -> MetricRow<'a> {
     let value = match point.value {
@@ -986,6 +992,84 @@ fn exponential_histogram_row<'a>(
     }
 }
 
+fn summary_parts(point: &SummaryDataPoint) -> PointParts<'_> {
+    PointParts {
+        attributes: &point.attributes,
+        start_time_unix_nano: point.start_time_unix_nano,
+        time_unix_nano: point.time_unix_nano,
+        flags: point.flags,
+        exemplars: &[],
+    }
+}
+
+/// A summary metric's two totals, stored the way Prometheus names them and the scrape and
+/// remote-write paths already land them: `<name>_count` and `<name>_sum`, cumulative sums.
+struct SummaryNames<'a> {
+    metric: &'a Metric,
+    count: String,
+    sum: String,
+}
+
+impl<'a> SummaryNames<'a> {
+    fn of(metric: &'a Metric) -> Self {
+        Self {
+            metric,
+            count: format!("{}{SUMMARY_COUNT_SUFFIX}", metric.name),
+            sum: format!("{}{SUMMARY_SUM_SUFFIX}", metric.name),
+        }
+    }
+
+    /// Row 0 of a point: how many observations it has seen. Row 1: their sum, which falls
+    /// when an observation is negative.
+    fn total_row<'r>(
+        &'r self,
+        row: usize,
+        point: &'r SummaryDataPoint,
+        context: &RowContext<'r>,
+    ) -> MetricRow<'r> {
+        let base = MetricRow {
+            aggregation_temporality: Some(AggregationTemporality::Cumulative as i32),
+            ..metric_row(self.metric, context, &summary_parts(point))
+        };
+        if row == 0 {
+            #[expect(
+                clippy::cast_precision_loss,
+                reason = "the row carries one numeric column, so the count widens to f64"
+            )]
+            let count = point.count as f64;
+            return MetricRow {
+                is_monotonic: Some(true),
+                metric_name: &self.count,
+                metric_unit: "1",
+                value: Some(count),
+                ..base
+            };
+        }
+        MetricRow {
+            is_monotonic: Some(false),
+            metric_name: &self.sum,
+            value: Some(point.sum),
+            ..base
+        }
+    }
+}
+
+/// A summary point's quantile `index` as a gauge point of the metric itself, told apart by
+/// its `quantile` attribute.
+fn quantile_row<'a>(
+    index: usize,
+    point: &'a SummaryDataPoint,
+    metric: &'a Metric,
+    context: &RowContext<'a>,
+) -> MetricRow<'a> {
+    let quantile = &point.quantile_values[index];
+    let mut row = metric_row(metric, context, &summary_parts(point));
+    let label = Value::String(quantile.quantile.to_string());
+    row.metric_attributes.insert(QUANTILE_ATTR.to_owned(), label);
+    row.value = Some(quantile.value);
+    row
+}
+
 #[hotpath::measure]
 #[expect(
     clippy::too_many_lines,
@@ -1006,10 +1090,6 @@ pub(super) fn encode_metrics(
     let mut histograms = buffer(RowKind::Histogram);
     let mut exponential_histograms = buffer(RowKind::ExponentialHistogram);
     let mut range = PieceRange::new(piece);
-    if piece.start == 0 {
-        // Counted once per request, by its first piece.
-        count_dropped_summaries(request);
-    }
 
     for resource_metrics in &request.resource_metrics {
         let items = resource_metrics.scope_metrics.iter().map(scope_points);
@@ -1096,7 +1176,19 @@ pub(super) fn encode_metrics(
                             ))?;
                         }
                     }
-                    Some(metric::Data::Summary(_)) | None => {}
+                    Some(metric::Data::Summary(summary)) => {
+                        let names = SummaryNames::of(metric);
+                        for point in &summary.data_points {
+                            for row in range.within(summary_point_rows(point)) {
+                                let (buffer, row) = match row {
+                                    0 | 1 => (&mut sums, names.total_row(row, point, &context)),
+                                    _ => (&mut gauges, quantile_row(row - 2, point, metric, &context)),
+                                };
+                                buffer.push(&row)?;
+                            }
+                        }
+                    }
+                    None => {}
                 }
             }
         }

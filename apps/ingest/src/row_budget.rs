@@ -667,7 +667,8 @@ fn exemplars_cost(exemplars: &[Exemplar]) -> Cost {
 }
 
 /// The rows `request` encodes to: one per data point, each repeating its metric's
-/// name, description and unit. Summaries are not stored.
+/// name, description and unit. A summary point is several: its count, its sum and a
+/// gauge per quantile.
 pub fn metric_rows(request: &ExportMetricsServiceRequest) -> RowEstimate {
     let stamps = SourceStamps::uniform(RetentionSignal::Metrics.default_stamp());
     metric_plan("", request, u64::MAX, stamps).total
@@ -747,7 +748,28 @@ pub fn metric_plan(
                             tally.row(RowKind::ExponentialHistogram, row.json + numbers, row.work);
                         }
                     }
-                    Some(metric::Data::Summary(_)) | None => {}
+                    Some(metric::Data::Summary(summary)) => {
+                        // The two names a summary's totals are stored under, built per metric.
+                        let suffix = telemetry::SUMMARY_COUNT_SUFFIX.len() as u64;
+                        let names = 2 * (2 * (metric.name.len() as u64 + suffix) + 16);
+                        for data in &summary.data_points {
+                            let row = point(&data.attributes, &[], data.flags);
+                            let work = row.work + names;
+                            // The count's unit is "1", whatever the metric's is.
+                            let total = row.json + suffix + 1 + FLOAT_JSON + INT_JSON;
+                            tally.row(RowKind::Sum, total, work);
+                            tally.row(RowKind::Sum, total, work);
+                            for quantile in &data.quantile_values {
+                                // Its `quantile` attribute: the key, the text and their punctuation.
+                                let label = display_len(quantile.quantile);
+                                let key = telemetry::QUANTILE_ATTR.len() as u64;
+                                let json = row.json + FLOAT_JSON + key + 6 + label;
+                                let work = work + MAP_ENTRY + key + 2 * label + 16;
+                                tally.row(RowKind::Gauge, json, work);
+                            }
+                        }
+                    }
+                    None => {}
                 }
             }
         }

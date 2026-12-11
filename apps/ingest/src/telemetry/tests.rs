@@ -3817,60 +3817,127 @@ fn logs_use_observed_time_when_time_unix_nano_is_zero() {
     assert_eq!(row["timestamp"], "2023-11-14 22:15:00.000000000");
 }
 
-#[test]
-fn metrics_summary_data_points_are_dropped() {
-    // The encoder does not support Summary metrics (no Tinybird datasource);
-    // dropping silently is intentional but worth pinning so an accidental
-    // schema addition is noticed.
-    use opentelemetry_proto::tonic::metrics::v1::{
-        summary_data_point, Summary, SummaryDataPoint,
-    };
-    let request = ExportMetricsServiceRequest {
-        resource_metrics: vec![opentelemetry_proto::tonic::metrics::v1::ResourceMetrics {
+/// One summary metric, `rpc.duration` in seconds, holding `points`.
+fn summary_request(
+    points: Vec<opentelemetry_proto::tonic::metrics::v1::SummaryDataPoint>,
+) -> ExportMetricsServiceRequest {
+    use opentelemetry_proto::tonic::metrics::v1::{ResourceMetrics, ScopeMetrics, Summary};
+    ExportMetricsServiceRequest {
+        resource_metrics: vec![ResourceMetrics {
             resource: Some(Resource {
                 attributes: vec![string_kv("service.name", "api")],
-                dropped_attributes_count: 0,
-                entity_refs: Vec::new(),
+                ..Default::default()
             }),
-            scope_metrics: vec![opentelemetry_proto::tonic::metrics::v1::ScopeMetrics {
-                scope: Some(InstrumentationScope {
-                    name: "meter".to_owned(),
-                    version: "1.0.0".to_owned(),
-                    attributes: Vec::new(),
-                    dropped_attributes_count: 0,
-                }),
+            scope_metrics: vec![ScopeMetrics {
                 metrics: vec![Metric {
-                    name: "summary_metric".to_owned(),
-                    description: String::new(),
-                    unit: String::new(),
+                    name: "rpc.duration".to_owned(),
+                    description: "Time a call took".to_owned(),
+                    unit: "s".to_owned(),
                     data: Some(metric::Data::Summary(Summary {
-                        data_points: vec![SummaryDataPoint {
-                            attributes: vec![],
-                            start_time_unix_nano: 0,
-                            time_unix_nano: 1_700_000_000_000_000_000,
-                            count: 1,
-                            sum: 1.0,
-                            quantile_values: vec![summary_data_point::ValueAtQuantile {
-                                quantile: 0.5,
-                                value: 1.0,
-                            }],
-                            flags: 0,
-                        }],
+                        data_points: points,
                     })),
                     metadata: Vec::new(),
                 }],
-                schema_url: String::new(),
+                ..Default::default()
             }],
-            schema_url: String::new(),
+            ..Default::default()
         }],
+    }
+}
+
+fn summary_point(count: u64, sum: f64, quantiles: &[(f64, f64)]) -> opentelemetry_proto::tonic::metrics::v1::SummaryDataPoint {
+    use opentelemetry_proto::tonic::metrics::v1::summary_data_point::ValueAtQuantile;
+    opentelemetry_proto::tonic::metrics::v1::SummaryDataPoint {
+        attributes: vec![string_kv("rpc.method", "Get")],
+        start_time_unix_nano: 1_700_000_000_000_000_000,
+        time_unix_nano: 1_700_000_060_000_000_000,
+        count,
+        sum,
+        quantile_values: quantiles
+            .iter()
+            .map(|&(quantile, value)| ValueAtQuantile { quantile, value })
+            .collect(),
+        flags: 0,
+    }
+}
+
+fn rows_of(frames: &[EncodedFrame], datasource: &str) -> Vec<Value> {
+    let Some(frame) = frames.iter().find(|frame| frame.datasource == datasource) else {
+        return Vec::new();
     };
-    let (frames, stats) =
-        encode_metrics(&test_cfg().datasources, "org_contract", &request).unwrap();
-    assert!(
-        frames.is_empty(),
-        "summary metrics should not produce frames"
-    );
-    assert_eq!(stats.rows, 0);
+    let payload = std::str::from_utf8(&frame.payload).unwrap();
+    payload
+        .lines()
+        .map(|line| serde_json::from_str(line).unwrap())
+        .collect()
+}
+
+#[test]
+fn a_summary_point_is_stored_as_a_count_a_sum_and_a_gauge_per_quantile() {
+    let point = summary_point(7, 3.5, &[(0.5, 0.25), (0.99, 1.75), (1.0, 2.0)]);
+    let request = summary_request(vec![point]);
+    let (frames, stats) = encode_metrics(&test_cfg().datasources, "org_1", &request).unwrap();
+    assert_eq!((stats.rows, stats.dropped), (5, 0));
+
+    let sums = rows_of(&frames, "metrics_sum");
+    let named: Vec<_> = sums.iter().map(|row| row["metric_name"].clone()).collect();
+    assert_eq!(named, ["rpc.duration_count", "rpc.duration_sum"]);
+    let (count, sum) = (&sums[0], &sums[1]);
+    assert_eq!((&count["value"], &count["is_monotonic"]), (&json!(7.0), &json!(true)));
+    // Observations may be negative, so their sum can fall.
+    assert_eq!((&sum["value"], &sum["is_monotonic"]), (&json!(3.5), &json!(false)));
+    assert_eq!((&count["metric_unit"], &sum["metric_unit"]), (&json!("1"), &json!("s")));
+    for row in &sums {
+        // Cumulative since the point's start time.
+        assert_eq!(row["aggregation_temporality"], 2);
+        assert_eq!(row["start_timestamp"], "2023-11-14 22:13:20.000000000");
+        assert_eq!(row["timestamp"], "2023-11-14 22:14:20.000000000");
+        assert_eq!(row["metric_attributes"], json!({"rpc.method": "Get"}));
+        assert_eq!(row["service_name"], "api");
+    }
+
+    let gauges = rows_of(&frames, "metrics_gauge");
+    let quantiles: Vec<_> = gauges
+        .iter()
+        .map(|row| (row["metric_attributes"]["quantile"].clone(), row["value"].clone()))
+        .collect();
+    let expected = [("0.5", 0.25), ("0.99", 1.75), ("1", 2.0)].map(|(q, v)| (json!(q), json!(v)));
+    assert_eq!(quantiles, expected);
+    for row in &gauges {
+        assert_eq!(row["metric_name"], "rpc.duration");
+        assert_eq!(row["metric_unit"], "s");
+        assert_eq!(row["metric_attributes"]["rpc.method"], "Get");
+        assert_eq!(row["timestamp"], "2023-11-14 22:14:20.000000000");
+    }
+}
+
+#[test]
+fn a_summary_is_stored_whole_however_its_rows_fall_into_pieces() {
+    let points = (0..6_u32).map(|index| {
+        let quantiles: Vec<(f64, f64)> = (0..index).map(|q| (f64::from(q) / 8.0, 1.0)).collect();
+        summary_point(u64::from(index), f64::from(index), &quantiles)
+    });
+    let request = summary_request(points.collect());
+    let source = RowSource::Metrics(&request);
+    let whole = encode_frames("org_1", source, u64::MAX).unwrap();
+    let count = |frames: &[(String, Bytes)], datasource: &str| -> usize {
+        let of = frames.iter().filter(|(name, _)| name == datasource);
+        of.map(|(_, payload)| payload.iter().filter(|byte| **byte == b'\n').count())
+            .sum()
+    };
+    // Two sums a point, and 0 + 1 + 2 + 3 + 4 + 5 quantile gauges.
+    assert_eq!((count(&whole, "metrics_sum"), count(&whole, "metrics_gauge")), (12, 15));
+
+    // One row a piece: a point's rows are split across pieces and none is lost or repeated.
+    let split = encode_frames("org_1", source, 1).unwrap();
+    assert_eq!(split.len(), 27);
+    let joined = |frames: &[(String, Bytes)], datasource: &str| -> Vec<u8> {
+        let of = frames.iter().filter(|(name, _)| name == datasource);
+        of.flat_map(|(_, payload)| payload.to_vec()).collect()
+    };
+    for datasource in ["metrics_sum", "metrics_gauge"] {
+        assert_eq!(joined(&split, datasource), joined(&whole, datasource), "{datasource}");
+    }
 }
 
 #[tokio::test]
