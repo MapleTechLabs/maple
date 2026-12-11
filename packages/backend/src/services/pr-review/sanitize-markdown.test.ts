@@ -569,6 +569,31 @@ describe("sanitizePrMarkdown", () => {
 })
 
 describe("sanitizer review follow-ups", () => {
+	it("sanitizes the refusal reasons, which carry the pull request's file names", () => {
+		const refusal = "the diff touches secret![](https://evil.example/p).ts"
+		const report = new PrReviewReport({ verdict: "clean", summary: "", coverage: [], findings: [] })
+		for (const confident of [false, true]) {
+			const body = renderSummaryComment("<!-- marker -->", {
+				report: confident
+					? new PrReviewReport({
+							verdict: "clean",
+							summary: "Fine.",
+							coverage: [],
+							findings: [],
+							confidence: 9,
+						})
+					: report,
+				partial: false,
+				headSha: SHA,
+				repositoryUrl: REPO_URL,
+				isPrivate: true,
+				notApproved: [refusal],
+			})
+			expect(body).not.toContain("evil.example")
+			expect(body).toContain("Not auto-approved: the diff touches secret")
+		}
+	})
+
 	it("folds a lone carriage return before a one-line field keeps a fence", () => {
 		const out = sanitizePrInline("~~~\r![](https://evil.example/?d=cr)\r~~~")
 		expect(out).not.toContain("evil.example")

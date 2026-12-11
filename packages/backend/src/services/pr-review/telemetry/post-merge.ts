@@ -178,8 +178,9 @@ const pct = (value: number) => `${(value * 100).toFixed(1)}%`
 export const renderPostMergeComment = (
 	reviewId: string,
 	postMerge: PrReviewPostMerge,
-	repository: { readonly isPrivate: boolean },
+	repository: { readonly isPrivate: boolean; readonly htmlUrl?: string | undefined },
 ): string => {
+	const inline = (value: string) => sanitizePrInline(value, { repositoryUrl: repository.htmlUrl })
 	const { deploy } = postMerge
 	const withText = repository.isPrivate
 	const when = Str.replace("T", " ")(Str.slice(0, 16)(DateTime.formatIso(deploy.firstSeen)))
@@ -230,7 +231,7 @@ export const renderPostMergeComment = (
 			...Arr.map(
 				postMerge.newIssues,
 				(issue) =>
-					`- ${sanitizePrInline(issue.title)} (${sanitizePrInline(issue.service)}, ${formatCount(issue.afterPerHour)}/h)`,
+					`- ${inline(issue.title)} (${inline(issue.service)}, ${formatCount(issue.afterPerHour)}/h)`,
 			),
 			"",
 		)
@@ -240,7 +241,7 @@ export const renderPostMergeComment = (
 			"**Errors in the changed files:**",
 			...Arr.map(postMerge.linkedIssues, (issue) => {
 				const stopped = issue.beforePerHour > 0 && issue.afterPerHour === 0
-				return `- ${stopped ? "✅" : issue.afterPerHour > 0 ? "🔁" : "➖"} ${sanitizePrInline(issue.title)}: ${formatCount(issue.beforePerHour)}/h → ${formatCount(issue.afterPerHour)}/h${stopped ? ", stopped" : issue.afterPerHour > 0 ? ", still occurring" : ""}`
+				return `- ${stopped ? "✅" : issue.afterPerHour > 0 ? "🔁" : "➖"} ${inline(issue.title)}: ${formatCount(issue.beforePerHour)}/h → ${formatCount(issue.afterPerHour)}/h${stopped ? ", stopped" : issue.afterPerHour > 0 ? ", still occurring" : ""}`
 			}),
 			"",
 		)

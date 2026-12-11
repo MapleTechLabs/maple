@@ -6,6 +6,7 @@ import {
 	PrReviewLinkedIssue,
 	PrReviewOperationTraffic,
 	PrReviewPostMerge,
+	PrReviewPostMergeIssue,
 	PrReviewTelemetry,
 	PrReviewTelemetryChange,
 	PrReviewTelemetryReference,
@@ -212,7 +213,10 @@ describe("lineStillEmits", () => {
 	})
 
 	it("escapes table cells so a backslash cannot unescape a pipe", () => {
-		assert.strictEqual(escapeCell("a\\|b\nc"), "a\\\\\\|b c")
+		assert.strictEqual(escapeCell("a\\|b\nc"), "a\\|b c")
+		assert.strictEqual(escapeCell("a\\\\|b|c"), "a\\\\\\|b\\|c")
+		// A kept `\!` stays single, so `\![x](y)` cannot become `\\![x](y)`, a live image.
+		assert.strictEqual(escapeCell("\\![x](https://maple.dev/x.png)"), "\\![x](https://maple.dev/x.png)")
 	})
 })
 
@@ -492,5 +496,69 @@ describe("post-merge", () => {
 		assert.include(body, "Shipped clean")
 		assert.notInclude(body, "`api`")
 		assert.notInclude(body, "production")
+	})
+})
+
+describe("repository links in telemetry text", () => {
+	const SAME = "https://github.com/acme/web/blob/main/src/checkout.ts"
+	const title = `Boom in [checkout](${SAME}) via [x](https://evil.example/a)`
+
+	it("keeps same-repository links in the kickoff issue table", () => {
+		const facts = telemetry({
+			linkedIssues: [
+				new PrReviewLinkedIssue({
+					issueId: "i-1",
+					fingerprintHash: "fp-1",
+					title,
+					service: "billing",
+					path: "src/checkout.ts",
+					topFrame: "src/checkout.ts:9",
+					occurrences: 40,
+					lastSeenAt: 0,
+				}),
+			],
+		})
+		const text = Arr.join(
+			renderTelemetryMarkdown(facts, {
+				blocking: false,
+				isPrivate: true,
+				repositoryUrl: "https://github.com/acme/web",
+			}),
+			"\n",
+		)
+		assert.include(text, `[checkout](${SAME})`)
+		assert.notInclude(text, "evil.example")
+	})
+
+	it("keeps same-repository links in the post-merge follow-up", () => {
+		const body = renderPostMergeComment(
+			"r-1",
+			new PrReviewPostMerge({
+				deploy: {
+					service: "api",
+					environment: "production",
+					commitSha: "abcdef123",
+					firstSeen: DateTime.makeUnsafe(0),
+					exact: true,
+				},
+				windowMinutes: 60,
+				operations: [],
+				newIssues: [
+					new PrReviewPostMergeIssue({
+						issueId: "i-1",
+						title,
+						service: "api",
+						beforePerHour: 0,
+						afterPerHour: 3,
+					}),
+				],
+				linkedIssues: [],
+				missing: [],
+				verdict: "regressed",
+			}),
+			{ isPrivate: true, htmlUrl: "https://github.com/acme/web" },
+		)
+		assert.include(body, `[checkout](${SAME})`)
+		assert.notInclude(body, "evil.example")
 	})
 })

@@ -133,6 +133,7 @@ import {
 	telemetryFindings,
 	weighByTraffic,
 	withDismissals,
+	escapeCell,
 } from "./telemetry/render"
 import {
 	capUnsourcedPrivacyCriticals,
@@ -682,8 +683,6 @@ const confidenceMark = (confidence: number) => CONFIDENCE_MARK[prReviewConfidenc
 const categoryLabel = (finding: { readonly category: string; readonly checkId?: string }): string =>
 	finding.checkId === undefined ? finding.category : `${finding.category} · ${finding.checkId}`
 
-const escapeCell = (value: string) => Str.replace(/\n/g, " ")(Str.replace(/[\\|]/g, "\\$&")(value))
-
 export interface ReviewMarkdownInput {
 	readonly report: PrReviewReport
 	readonly partial: boolean
@@ -864,7 +863,7 @@ export const renderReviewMarkdown = (input: ReviewMarkdownInput & { readonly hea
 	const refused =
 		input.notApproved === undefined || input.notApproved.length === 0
 			? undefined
-			: `Not auto-approved: ${Arr.join(input.notApproved, " · ")}`
+			: `Not auto-approved: ${inline(Arr.join(input.notApproved, " · "))}`
 	const lines: Array<string> = []
 	if (input.heading) lines.push("## Maple review", "")
 	if (confidence === undefined) {
@@ -951,6 +950,7 @@ export const renderReviewMarkdown = (input: ReviewMarkdownInput & { readonly hea
 			blocking: input.blocking === true,
 			brief: comment,
 			isPrivate: input.isPrivate,
+			repositoryUrl: input.repositoryUrl,
 		}),
 	)
 	const checked = comment ? [] : (report.checked ?? [])

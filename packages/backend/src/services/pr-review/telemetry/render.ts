@@ -230,7 +230,12 @@ export const lineStillEmits = (
 ): boolean => lineEmitsAt(content, line, name, kind)
 
 /** Text for a markdown table cell: backslashes escaped with the pipes, so an escaped pipe cannot be unescaped. */
-export const escapeCell = (value: string) => Str.replace(/\n/g, " ")(Str.replace(/[\\|]/g, "\\$&")(value))
+/**
+ * Makes every pipe escaped (an odd backslash run before it) and leaves other backslashes alone:
+ * doubling them all would turn a kept `\\![x](y)` back into a live image.
+ */
+export const escapeCell = (value: string) =>
+	Str.replace(/\n/g, " ")(Str.replace(/(?<!\\)((?:\\\\)*)\|/g, "$1\\|")(value))
 
 /**
  * Open issues as one row per title, service and file: separate fingerprints of the same error read
@@ -269,7 +274,12 @@ const groupIssues = (issues: PrReviewTelemetry["linkedIssues"]) =>
  */
 export const renderTelemetryMarkdown = (
 	telemetry: PrReviewTelemetry | undefined,
-	options: { readonly blocking: boolean; readonly brief?: boolean; readonly isPrivate: boolean },
+	options: {
+		readonly blocking: boolean
+		readonly brief?: boolean
+		readonly isPrivate: boolean
+		readonly repositoryUrl?: string | undefined
+	},
 ): ReadonlyArray<string> => {
 	if (telemetry === undefined) return []
 	const withText = options.isPrivate
@@ -305,7 +315,7 @@ export const renderTelemetryMarkdown = (
 			...Arr.map(
 				issues,
 				(issue) =>
-					`| ${escapeCell(sanitizePrInline(issue.title))}${issue.count > 1 ? ` (${issue.count} issues)` : ""} | ${escapeCell(sanitizePrInline(issue.service))} | ${formatCount(issue.occurrences)} | \`${escapeCell(issue.path)}\` |`,
+					`| ${escapeCell(sanitizePrInline(issue.title, { repositoryUrl: options.repositoryUrl }))}${issue.count > 1 ? ` (${issue.count} issues)` : ""} | ${escapeCell(sanitizePrInline(issue.service, { repositoryUrl: options.repositoryUrl }))} | ${formatCount(issue.occurrences)} | \`${escapeCell(issue.path)}\` |`,
 			),
 			"",
 			"After this merges, Maple checks whether they stop.",
