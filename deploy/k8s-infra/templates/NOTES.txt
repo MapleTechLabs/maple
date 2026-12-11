@@ -8,6 +8,13 @@ Collector endpoints:
 The collector exports to:
   {{ .Values.maple.ingest.endpoint }}
 
+Optional signals (add the flag to your helm upgrade to turn one on):
+  Pod logs:                 {{ if eq (include "maple-k8s-infra.agent.podLogsEnabled" .) "true" }}on{{ else if .Values.presets.gkeAutopilot.enabled }}off  (not available on GKE Autopilot){{ else }}off  --set presets.podLogs.enabled=true{{ end }}
+  Kubernetes events:        {{ if not .Values.presets.k8sEvents.enabled }}off  --set presets.k8sEvents.enabled=true{{ else if .Values.clusterCollector.enabled }}on{{ else }}off  (needs clusterCollector.enabled=true){{ end }}
+  Collector self-telemetry: {{ if not .Values.presets.collectorSelfTelemetry.enabled }}off  --set presets.collectorSelfTelemetry.enabled=true{{ else if eq (include "maple-k8s-infra.mapleExporterEnabled" .) "true" }}on{{ else }}off  (needs the Maple exporter){{ end }}
+Pod logs are usually the largest source of ingest volume. Events and
+self-telemetry are small.
+
 {{- if not (or .Values.maple.ingestKey.value .Values.maple.ingestKey.existingSecret.name) }}
 
 WARNING: no Maple ingest key was configured. Set maple.ingestKey.value or
