@@ -68,6 +68,20 @@ describe("a tile's deploy scope", () => {
 		).toBeNull()
 	})
 
+	it("marks nothing when an alias sits under resource., which filters some other attribute", () => {
+		expect(scopeOf('resource.service = "checkout"')).toBeNull()
+		expect(scopeOf('service.name = "checkout" AND resource.service = "cart"')).toBeNull()
+		expect(scopeOf('service.name = "checkout" AND resource.env = "staging"')).toBeNull()
+		expect(
+			scopeOf('service.name = "checkout" AND (resource.environment = "a" OR region = "b")'),
+		).toBeNull()
+		// Any other resource attribute narrows the lines and leaves the service's markers.
+		expect(scopeOf('service.name = "checkout" AND resource.k8s.namespace.name = "shop"')).toMatchObject({
+			serviceName: "checkout",
+			environments: [],
+		})
+	})
+
 	it("holds for metrics and logs queries as for traces", () => {
 		const scoped = { whereClause: 'service.name = "checkout"' }
 		expect(
@@ -220,6 +234,19 @@ describe("a tile's release timeline", () => {
 		expect(buildCommitMarkers([...points], buckets)).toEqual([
 			{ bucket: buckets[2], label: "new", commits: [{ sha: "new", count: 10 }] },
 		])
+	})
+
+	it("reads the interval off the closest buckets when the chart opens on a gap", () => {
+		const gapped = ["2026-09-30T12:00:00.000Z", "2026-09-30T13:00:00.000Z", "2026-09-30T13:30:00.000Z"]
+		expect(
+			Arr.map(
+				releasePoints(
+					[deploy("a", "2026-09-30T12:40:00.000Z"), deploy("b", "2026-09-30T13:40:00.000Z")],
+					gapped,
+				),
+				(point) => point.bucket,
+			),
+		).toEqual(["2026-09-30T12:30:00.000Z", "2026-09-30T13:30:00.000Z"])
 	})
 
 	it("is empty with no chart buckets", () => {

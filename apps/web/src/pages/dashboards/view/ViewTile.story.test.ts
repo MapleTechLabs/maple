@@ -296,6 +296,57 @@ describe("dashboard view tile: plot overlays", () => {
 			}),
 		))
 
+	it("a tile retargeted to another service drops the last one's markers until its own are read", () =>
+		expectSteps(
+			Effect.gen(function* () {
+				const label = Locator.attr("data-commit-marker-label", "")
+				const deploy = (commitSha: string, firstSeen: string) => ({
+					commitSha,
+					firstSeen,
+					spanCount: 5,
+					errorCount: 0,
+				})
+				const s = yield* HtmlScene.make(ViewTile, chartTile({}, {}))
+				s.loaded("data", rows(12))
+				s.loaded("deploys", [
+					deploy(OLD_SHA, "2026-09-30T12:01:00.000Z"),
+					deploy(NEW_SHA, "2026-09-30T12:41:00.000Z"),
+				])
+				s.mounted(MountChart, rendered)
+				s.expect(label).toHaveText("3b7d1f9")
+				// A Reload is the same query: its markers stay while they are read again.
+				s.props({ ...chartTile({}, {}), generation: 1 })
+				s.expect(label).toHaveText("3b7d1f9")
+				s.loaded("data", rows(12))
+				running(s)
+				// The service variable changed: the chart answers first, and checkout's deploys are not cart's.
+				const cart = chartTile({ whereClause: 'service.name = "cart"' }, {})
+				s.props({
+					...cart,
+					generation: 1,
+					gate: {
+						_tag: "Request",
+						request: {
+							key: "cart",
+							shape: "cart",
+							endpoint: "custom_query_builder_timeseries",
+							params: {
+								...WINDOW,
+								queries: [query({ whereClause: 'service.name = "cart"' })],
+								maxDataPoints: 600,
+							},
+						},
+					},
+				})
+				assert.deepInclude(argsOf(s, "deploys", TileDeploysArgs), { serviceName: "cart" })
+				s.loaded("data", rows(3))
+				s.mounted(MountChart, rendered)
+				s.expect(label).toBeAbsent()
+				s.keepPending("deploys").keepPending("commits")
+				running(s)
+			}),
+		))
+
 	it("a tile across services, or one being edited, reads no deploys", () =>
 		run(
 			Effect.gen(function* () {

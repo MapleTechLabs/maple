@@ -188,7 +188,8 @@ type QueryCapabilities = Readonly<{ comparison: boolean; formulas: boolean }>
 const NO_QUERY_CAPABILITIES: QueryCapabilities = { comparison: false, formulas: false }
 
 /**
- * Whether the chart can carry exemplar dots: the rail offers them, and Apply keeps them, only then.
+ * Whether the builder's chart can carry exemplar dots: the rail offers them, and Apply keeps them,
+ * only then, and only on the query builder (a Raw SQL or PromQL source reads none).
  * `logScale` is the stored widget's y axis, which the editor keeps and the dots cannot sit on.
  */
 export const offersExemplars = (
@@ -570,7 +571,8 @@ const displayOf = (widget: Widget, state: EditorState, isSql: boolean): Display 
 			legend,
 			seriesStats: state.seriesStatsEnabled,
 			showPoints,
-			...(state.exemplarsEnabled && offersExemplars(state, hasLogAxis(widget))
+			// Raw SQL and PromQL keep the builder's queries in the draft, and their request has no exemplars.
+			...(!isSql && state.exemplarsEnabled && offersExemplars(state, hasLogAxis(widget))
 				? { exemplars: true }
 				: undefined),
 		},

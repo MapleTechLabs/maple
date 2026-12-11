@@ -77,7 +77,12 @@ export const ViewTileModel = Schema.Struct({
 	/** The widget menu is open: the header stays visible while it is. */
 	isMenuOpen: Schema.Boolean,
 	/** The requests whose answers the tile last settled on: a re-plan under the same key keeps them. */
-	answered: Schema.Struct({ data: Schema.NullOr(PlannedRequest), spark: Schema.NullOr(PlannedRequest) }),
+	answered: Schema.Struct({
+		data: Schema.NullOr(PlannedRequest),
+		spark: Schema.NullOr(PlannedRequest),
+		deploys: Schema.NullOr(PlannedRequest),
+		exemplars: Schema.NullOr(PlannedRequest),
+	}),
 })
 
 export const ViewTileMessage = UiSchema.TaggedEnum({
@@ -93,7 +98,7 @@ export const ViewTileMessage = UiSchema.TaggedEnum({
 	/** An exemplar dot over the plot: its trace opens. */
 	ClickedExemplar: { traceId: Schema.String, spanId: Schema.String },
 	/** A query settled on the current request. */
-	SettledQuery: { query: Schema.Literals(["data", "spark"]) },
+	SettledQuery: { query: Schema.Literals(["data", "spark", "deploys", "exemplars"]) },
 })
 type Msg = typeof ViewTileMessage.Type
 
@@ -122,7 +127,7 @@ const argsOf = (gate: ViewTileProps["gate"], answered: Answered[keyof Answered],
 		Option.map(pinnedRequestOf(gate, answered), (request) => ({ ...request, generation })),
 	)
 
-const settledOn = (query: "data" | "spark") => (result: AsyncResult.AsyncResult<unknown, unknown>) =>
+const settledOn = (query: keyof Answered) => (result: AsyncResult.AsyncResult<unknown, unknown>) =>
 	AsyncResult.isSuccess(result) && !result.waiting ? ViewTileMessage.SettledQuery({ query }) : undefined
 
 type QueryArgs = { readonly props: ViewTileProps; readonly model: typeof ViewTileModel.Type }
@@ -184,6 +189,20 @@ const chartRowsOf = (props: ViewTileProps, data: AsyncResult.AsyncResult<unknown
 const deploysOf = (deploys: AsyncResult.AsyncResult<ReadonlyArray<TileDeploy>, unknown>) =>
 	AsyncResult.isSuccess(deploys) ? deploys.value : []
 
+/**
+ * An overlay read's rows for the request on the chart. An answer kept while another query loads
+ * (a changed variable) draws nothing; one kept across a moved window stays, as the chart's does.
+ */
+const overlayRowsOf = <A>(
+	result: AsyncResult.AsyncResult<ReadonlyArray<A>, unknown>,
+	answered: Answered[keyof Answered],
+	gate: ViewTileProps["gate"],
+): ReadonlyArray<A> => {
+	if (!AsyncResult.isSuccess(result)) return []
+	const isSameQuery = answered !== null && gate?._tag === "Request" && answered.shape === gate.request.shape
+	return !result.waiting || isSameQuery ? result.value : []
+}
+
 const ViewTileDef = Html.component({
 	name: "DashboardViewTile",
 	props: ViewTileProps,
@@ -202,7 +221,7 @@ const ViewTileDef = Html.component({
 				argsOf(props.sparkGate, model.answered.spark, props.generation),
 			onChange: settledOn("spark"),
 		},
-		deploys: { query: ReadTileDeploys, args: deployArgsOf },
+		deploys: { query: ReadTileDeploys, args: deployArgsOf, onChange: settledOn("deploys") },
 		// Every sha a marker's label or its hover card names.
 		commits: {
 			queryMany: GetCommitDetail,
@@ -212,7 +231,7 @@ const ViewTileDef = Html.component({
 					(sha) => ({ orgId: props.orgId, sha }),
 				),
 		},
-		exemplars: { query: ReadTileExemplars, args: exemplarArgsOf },
+		exemplars: { query: ReadTileExemplars, args: exemplarArgsOf, onChange: settledOn("exemplars") },
 	},
 })
 
@@ -392,7 +411,7 @@ export const ViewTile = ViewTileDef.make({
 			tableSort: { key: null, dir: "desc" },
 			isDetailsOpen: false,
 			isMenuOpen: $.props.isMenuInitiallyOpen,
-			answered: { data: null, spark: null },
+			answered: { data: null, spark: null, deploys: null, exemplars: null },
 		}),
 	update: {
 		GotChartMessage: ($, { message }) => $.evolve({ chart: Chart.update($.model.chart, message) }),
@@ -403,7 +422,7 @@ export const ViewTile = ViewTileDef.make({
 		ChangedDetailsOpen: ($, { open }) => $.evolve({ isDetailsOpen: open }),
 		ChangedMenuOpen: ($, { open }) => $.evolve({ isMenuOpen: open }),
 		SettledQuery: ($, { query }) => {
-			const gate = query === "data" ? $.props.gate : $.props.sparkGate
+			const gate = query === "spark" ? $.props.sparkGate : $.props.gate
 			return gate?._tag === "Request"
 				? $.evolve({ answered: { ...$.model.answered, [query]: gate.request } })
 				: $.model
@@ -462,16 +481,18 @@ export const ViewTile = ViewTileDef.make({
 				overlays: !readsOverlays({ props, model })
 					? undefined
 					: {
-							deploys: deploysOf(h.queries.deploys),
+							deploys: overlayRowsOf(h.queries.deploys, model.answered.deploys, props.gate),
 							commits: Rec.fromEntries(
 								Arr.map(h.queries.commits, (entry) => [
 									entry.args.sha,
 									commitDataOf(entry.result),
 								]),
 							),
-							exemplars: AsyncResult.isSuccess(h.queries.exemplars)
-								? h.queries.exemplars.value
-								: [],
+							exemplars: overlayRowsOf(
+								h.queries.exemplars,
+								model.answered.exemplars,
+								props.gate,
+							),
 							onExemplar: (exemplar): Msg => ViewTileMessage.ClickedExemplar(exemplar),
 						},
 				errorDetails: (message) =>

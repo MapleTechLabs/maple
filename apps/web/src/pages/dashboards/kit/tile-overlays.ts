@@ -32,13 +32,28 @@ const ENVIRONMENT_KEY = "deployment.environment"
 
 const RESOURCE_PREFIX = "resource."
 
-/** A key as the engine reads it: `resource.<key>` filters the same resource attribute as `<key>`. */
-const canonicalKey = (raw: string): string => {
+type KeyReading = Readonly<{ key: string; isExact: boolean }>
+
+/**
+ * The key a clause filters. The builder reads `resource.<key>` as that exact attribute, so an alias
+ * under the prefix (`resource.service`, `resource.env`) is some other attribute: not exact.
+ */
+const readingOf = (raw: string): KeyReading => {
 	const key = Str.toLowerCase(Str.trim(raw))
-	return normalizeKey(Str.startsWith(RESOURCE_PREFIX)(key) ? Str.slice(RESOURCE_PREFIX.length)(key) : key)
+	if (!Str.startsWith(RESOURCE_PREFIX)(key)) return { key: normalizeKey(key), isExact: true }
+	const attribute = Str.slice(RESOURCE_PREFIX.length)(key)
+	return { key: normalizeKey(attribute), isExact: normalizeKey(attribute) === attribute }
 }
 
-const names = (key: string) => (clause: ParsedClause) => canonicalKey(clause.rawKey ?? clause.key) === key
+const clauseReading = (clause: ParsedClause): KeyReading => readingOf(clause.rawKey ?? clause.key)
+
+const names = (key: string) => (clause: ParsedClause) => clauseReading(clause).key === key
+
+/** A `resource.` alias of the key: it narrows the lines by an attribute the markers cannot follow. */
+const blurs = (key: string) => (clause: ParsedClause) => {
+	const reading = clauseReading(clause)
+	return reading.key === key && !reading.isExact
+}
 
 const equals = (clause: ParsedClause): boolean => clause.operator === "=" && clause.value !== ""
 
@@ -51,6 +66,7 @@ type Narrowing = Readonly<{ _tag: "Open" } | { _tag: "Value"; value: string } | 
  */
 const narrowingOf = (whereClause: string, key: string): Narrowing => {
 	const { clauses, groups } = parseWhereClause(whereClause, { orGroups: true })
+	if (Arr.some([...clauses, ...Arr.flatten(groups)], blurs(key))) return { _tag: "Other" }
 	const direct = Arr.filter(clauses, names(key))
 	const isGrouped = Arr.some(groups, (group) => Arr.some(group, names(key)))
 	if (direct.length === 0 && !isGrouped) return { _tag: "Open" }
@@ -209,9 +225,15 @@ export const releasePoints = (
 		Arr.filter(Arr.map(chartBuckets, parseWarehouseDateTime), (ms) => Number.isFinite(ms)),
 		Order.Number,
 	)
-	const [first, second] = grid
+	const [first] = grid
 	if (first === undefined) return []
-	const width = second === undefined ? Number.POSITIVE_INFINITY : second - first
+	// The smallest gap is the chart's interval even when its first buckets straddle an empty one;
+	// the planned interval is resolved by the read and is not on the tile.
+	const gaps = Arr.filter(
+		Arr.zipWith(grid, Arr.drop(grid, 1), (left, right) => right - left),
+		(gap) => gap > 0,
+	)
+	const width = Arr.isReadonlyArrayNonEmpty(gaps) ? Math.min(...gaps) : Number.POSITIVE_INFINITY
 	return Arr.flatMap(deploys, (deploy) => {
 		const ms = parseWarehouseDateTime(deploy.firstSeen)
 		if (!Number.isFinite(ms)) return []

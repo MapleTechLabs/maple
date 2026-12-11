@@ -306,4 +306,11 @@ describe("exemplars on a chart", () => {
 		const counted = { ...state, queries: [metricsQuery("count")] }
 		expect("exemplars" in (buildDisplay(widget, counted).chartPresentation ?? {})).toBe(false)
 	})
+
+	test("a Raw SQL or PromQL source writes none, though the draft keeps the builder's fitting query", () => {
+		const widget = chart("p95", { chartPresentation: { exemplars: true } })
+		const state = toInitialState(widget)
+		expect(offersExemplars(state, false)).toBe(true)
+		expect("exemplars" in (buildSqlDisplay(widget, state).chartPresentation ?? {})).toBe(false)
+	})
 })

@@ -299,7 +299,7 @@ const timeseriesSettings = (h: EditorH, v: EditorView, state: EditorState): Read
 		divider(h),
 		unitField(h, state),
 		legendField(h, state),
-		...(offersExemplars(state, hasLogAxis(v.widget))
+		...(v.model.sourceMode === "builder" && offersExemplars(state, hasLogAxis(v.widget))
 			? [
 					railSetting(h, "exemplars", "Exemplars", false, [
 						checkboxRow(
