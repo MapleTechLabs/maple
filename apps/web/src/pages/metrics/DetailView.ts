@@ -61,7 +61,7 @@ import type {
 	BreakdownRow,
 	MetricDistribution,
 	MetricScopeRow,
-	TimeseriesRows,
+	MetricTimeseries,
 } from "../../queries/metric-detail"
 import {
 	breakdownAggregation,
@@ -70,12 +70,9 @@ import {
 	currentSeriesRows,
 	GROUP_BY_SERIES_LIMIT,
 	groupByFields,
-	isPreviousSeries,
 	keepsMetricUnit,
 	queryLabel,
-	resourceFields,
 	seriesLabels,
-	SERVICE_KEY,
 } from "./detail-derive"
 import { MetricDetailMessage } from "./detail-messages"
 import {
@@ -128,7 +125,7 @@ export type DetailState = Readonly<{
 	/** The keys of the resources emitting the metric; a failed read only leaves them out. */
 	resourceKeys: Read<ReadonlyArray<AttributeKeyRow>>
 	scopes: Read<ReadonlyArray<MetricScopeRow>>
-	timeseries: Read<TimeseriesRows>
+	timeseries: Read<MetricTimeseries>
 	breakdown: Read<ReadonlyArray<BreakdownRow>>
 	exemplars: Read<ReadonlyArray<MetricExemplarRow>>
 	cellExemplars: Read<ReadonlyArray<MetricExemplarRow>>
@@ -324,10 +321,10 @@ const ExemplarDots = (
 					valueFormat(unit),
 					state.timeZone,
 					lineValuesByMs(
-						currentSeriesRows(
-							Option.getOrElse(dataOf(state.timeseries), () => []),
-							state.comparison !== "none",
-						),
+						Option.match(dataOf(state.timeseries), {
+							onNone: () => [],
+							onSome: (series) => currentSeriesRows(series.rows, series.previousSeries),
+						}),
 					),
 				),
 				activeMs: Option.getOrUndefined(Option.map(state.chart.activeKey, bucketMs)),
@@ -351,7 +348,7 @@ const ExemplarDots = (
 const lineMax = (state: DetailState): number =>
 	Option.match(dataOf(state.timeseries), {
 		onNone: () => 0,
-		onSome: (rows) =>
+		onSome: ({ rows }) =>
 			Math.max(
 				0,
 				...Arr.flatMap(rows, (row) =>
@@ -394,7 +391,7 @@ const LineBody = (h: H, state: DetailState, draft: MetricsQueryDraft, unit: stri
 				title: "Couldn't load metric data",
 				onRetry: MetricDetailMessage.ClickedRetryChart(),
 			}),
-		onData: (rows) =>
+		onData: ({ rows, previousSeries }) =>
 			rows.length === 0
 				? EmptyMessage(h, {
 						className: hstackClass({ justify: "center", className: "h-full" }),
@@ -419,7 +416,7 @@ const LineBody = (h: H, state: DetailState, draft: MetricsQueryDraft, unit: stri
 										? "visible"
 										: "hidden",
 								reportPlot: true,
-								seriesLabels: seriesLabels(rows, draft),
+								seriesLabels: seriesLabels(rows, draft, previousSeries),
 								axis: exemplarAxis(state, draft.aggregation, draft.metricType),
 							}),
 							// Beside the chart, not in its inputs: the dots' clicks bind to this page,
@@ -475,15 +472,22 @@ const isCapped = (state: DetailState, draft: MetricsQueryDraft): boolean =>
 	draft.groupBy.length > 0 &&
 	Option.match(dataOf(state.timeseries), {
 		onNone: () => false,
-		onSome: (rows) =>
+		onSome: ({ rows, previousSeries }) =>
 			new Set(
 				Arr.flatMap(rows, (row) =>
 					Arr.filter(
 						Rec.keys(row),
-						(key) => key !== "bucket" && !(state.comparison !== "none" && isPreviousSeries(key)),
+						(key) => key !== "bucket" && !Arr.contains(previousSeries, key),
 					),
 				),
 			).size >= GROUP_BY_SERIES_LIMIT,
+	})
+
+/** Why the compared window is missing beside a chart that loaded; null when it is there. */
+const comparisonErrorOf = (state: DetailState): string | null =>
+	Option.match(dataOf(state.timeseries), {
+		onNone: () => null,
+		onSome: (series) => series.comparisonError,
 	})
 
 export const MetricChart = (h: H, state: DetailState, draft: MetricsQueryDraft, declaredUnit: string) => {
@@ -493,13 +497,19 @@ export const MetricChart = (h: H, state: DetailState, draft: MetricsQueryDraft, 
 	const showsDistribution = isHistogram && state.display === "distribution"
 	const label = showsDistribution ? `distribution(${draft.metricName})` : queryLabel(draft)
 	const capped = !showsDistribution && isCapped(state, draft)
+	const comparisonError = showsDistribution ? null : comparisonErrorOf(state)
 	const notes =
-		capped || unit !== ""
+		capped || unit !== "" || comparisonError !== null
 			? HStack(h, {
 					gap: "3",
 					as: "span",
 					className: typographyClass({ size: "xs", tone: "muted" }),
 				}).children(
+					// The chart still shows this window; only the line beside it is missing.
+					comparisonError !== null &&
+						Typography(h, { tone: "warning" })
+							.attr("title", comparisonError)
+							.children("Previous period failed to load"),
 					capped && h.span.children(`Top ${GROUP_BY_SERIES_LIMIT} series`),
 					unit !== "" && h.span.children("unit: ", unit),
 				)
@@ -694,13 +704,14 @@ export const MetricBreakdown = (h: H, state: DetailState, draft: MetricsQueryDra
 	const format = valueFormat(
 		keepsMetricUnit(aggregation) ? chartUnitFromOtel(declaredUnit, draft.metricName) : undefined,
 	)
-	const items = [SERVICE_KEY, ...scopedKeys(state), ...resourceFields(keysOf(state.resourceKeys))]
+	// The chart's group-by fields: qualified, so a datapoint key cannot pass for a resource's.
+	const items = groupByFields(scopedKeys(state), keysOf(state.resourceKeys))
 	return Panel(h).children(
 		PanelHeader(h, {
 			title: `Top values · ${aggregation} per value`,
 			action: Combobox(h, {
 				key: `metric-breakdown-key-${state.breakdownKey}`,
-				props: { id: "metric-breakdown-key", mode: "single", items, selected: [state.breakdownKey] },
+				props: { id: "metric-breakdown-key", mode: "single", items, selected: [filterKey] },
 				onEmit: (event) =>
 					event._tag === "ChangedValue" && event.value !== ""
 						? MetricDetailMessage.PickedBreakdownKey({ value: event.value })

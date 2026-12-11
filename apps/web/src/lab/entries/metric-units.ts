@@ -6,6 +6,7 @@ import { defineNativePage } from "../../island"
 import { metricDetailPageSpec } from "../../pages/metrics"
 import { type MetricDetailAnswers, metricDetailIslandLayers } from "../../pages/metrics/detail-fixtures"
 import { MetricDetailPageNoDeps } from "../../pages/metrics/MetricDetailPage"
+import { uncomparedSeries } from "../../pages/metrics/detail-derive"
 import type { MetricRow } from "../../pages/metrics/shared"
 import { AppRoute } from "../../route"
 import type { MetricSearch } from "../../route/search"
@@ -13,9 +14,10 @@ import { nativeShellLab } from "../native-shell-lab"
 
 // `/lab/metric-units?item=<state>`: the metric page in the real shell. A `{message}` counter whose
 // top values rank by rate (`counter`), a `MiBy` gauge grouped by a resource attribute (`memory`),
-// and a `By/s` gauge beside its previous period (`compare`).
+// a `By/s` gauge beside its previous period (`compare`), and the same when that period's read
+// failed (`compare-failed`).
 
-const ITEMS = ["counter", "memory", "compare"] as const
+const ITEMS = ["counter", "memory", "compare", "compare-failed"] as const
 type Item = (typeof ITEMS)[number]
 
 const NOW = Date.UTC(2026, 10, 22, 15, 0)
@@ -41,6 +43,11 @@ const row = (metricName: string, metricType: string, overrides: Partial<MetricRo
 	...overrides,
 })
 
+const GATEWAY_RATE = row("gateway.network.receive.rate", "gauge", {
+	metricUnit: "By/s",
+	metricDescription: "Bytes received per second on the gateway's public interface.",
+})
+
 const METRIC = {
 	counter: row("messaging.client.sent.messages", "sum", {
 		metricUnit: "{message}",
@@ -51,16 +58,15 @@ const METRIC = {
 		metricUnit: "MiBy",
 		metricDescription: "Heap in use, as the runtime reports it.",
 	}),
-	compare: row("gateway.network.receive.rate", "gauge", {
-		metricUnit: "By/s",
-		metricDescription: "Bytes received per second on the gateway's public interface.",
-	}),
+	compare: GATEWAY_RATE,
+	"compare-failed": GATEWAY_RATE,
 } satisfies { readonly [K in Item]: MetricRow }
 
 const SEARCH = {
 	counter: {},
 	memory: { groupBy: "resource.host.name", bd: "resource.host.name" },
 	compare: { compare: "previous_period" },
+	"compare-failed": { compare: "previous_period" },
 } satisfies { readonly [K in Item]: typeof MetricSearch.Type }
 
 const HOSTS = [
@@ -81,6 +87,7 @@ const TIMESERIES = {
 		"web-3": 310 * wobble(index, 4),
 	})),
 	compare: line(3_400_000, 5),
+	"compare-failed": line(3_400_000, 5),
 }
 
 /** This hour beside the hour before it, which ran a third lower. */
@@ -125,12 +132,18 @@ const answersOf = (item: Item): MetricDetailAnswers => ({
 			{ name: "io.opentelemetry.kafka-clients-2.6", version: "2.11.0-alpha", count: 3600 },
 		]),
 	timeseries: ({ comparison }) =>
-		Effect.succeed(item === "compare" && comparison !== undefined ? COMPARED : TIMESERIES[item]),
+		Effect.succeed(
+			comparison === undefined || (item !== "compare" && item !== "compare-failed")
+				? uncomparedSeries(TIMESERIES[item])
+				: item === "compare"
+					? { rows: COMPARED, previousSeries: ["A (prev)"], comparisonError: null }
+					: { ...uncomparedSeries(TIMESERIES[item]), comparisonError: "Query timed out" },
+		),
 	breakdown: ({ query }) =>
 		Effect.succeed(
 			item === "memory"
 				? Arr.map(HOSTS, ([name, value]) => ({ name, value }))
-				: item === "compare"
+				: item === "compare" || item === "compare-failed"
 					? [{ name: "edge-gateway", value: 3_400_000 }]
 					: query.aggregation === "rate"
 						? BY_SERVICE.rate
@@ -145,7 +158,6 @@ export const lab = nativeShellLab("Metric units", {
 	items: ITEMS,
 	route: (item) => AppRoute.Metric({ metricName: METRIC[item].metricName, search: {} }),
 	orgId: "org_lab_metric_units",
-	stateBar: false,
 	page: (item) =>
 		defineNativePage(
 			"MetricDetail",

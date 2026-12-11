@@ -5,6 +5,7 @@ import { toLoadFailure } from "@maple/views/data/load-failure"
 import { Array as Arr, Effect } from "effect"
 import { defineNativePage } from "../../island"
 import { metricDetailPageSpec } from "../../pages/metrics"
+import { uncomparedSeries } from "../../pages/metrics/detail-derive"
 import { type MetricDetailAnswers, metricDetailIslandLayers } from "../../pages/metrics/detail-fixtures"
 import { MetricDetailPageNoDeps } from "../../pages/metrics/MetricDetailPage"
 import { bucketMs } from "../../pages/metrics/exemplars"
@@ -72,7 +73,7 @@ const answersOf = (item: Item, data: LabData): MetricDetailAnswers => ({
 		]),
 	scopes: () =>
 		Effect.succeed([{ name: "@opentelemetry/instrumentation-http", version: "0.57.1", count: 14_220 }]),
-	timeseries: () => Effect.succeed(EXEMPLARS_TIMESERIES),
+	timeseries: () => Effect.succeed(uncomparedSeries(EXEMPLARS_TIMESERIES)),
 	breakdown: () =>
 		Effect.succeed([
 			{ name: "checkout-api", value: 0.31 },

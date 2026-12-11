@@ -407,7 +407,9 @@ const UNIT_FORMATS = {
 	// Decimal, deliberately: widgets with a `bytes` unit live in saved user
 	// dashboards, and switching them to a 1024 base would silently rewrite
 	// every one of those readouts (1_000_000 → "976.6 KB" instead of "1.0 MB").
-	bytes: (num: number) => formatStorageBytes(num),
+	// Signed: a gauge can read below zero (a delta, a free-space change), and `formatStorageBytes`
+	// alone prints every negative size as "0 B".
+	bytes: (num: number) => (num < 0 ? `-${formatStorageBytes(-num)}` : formatStorageBytes(num)),
 } satisfies Record<(typeof WIDGET_UNITS)[number]["token"], (num: number) => string>
 
 // Spend per bucket is often a fraction of a cent, which two decimals print as "$0.00".

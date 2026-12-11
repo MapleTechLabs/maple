@@ -19,7 +19,7 @@ import { getQueryBuilderBreakdown } from "@maple/web-data/warehouse/query-builde
 import { getQueryBuilderTimeseries } from "@maple/web-data/warehouse/query-builder-timeseries"
 import { Array as Arr, Effect, Option, Schema, Stream } from "effect"
 import { rowToDocument } from "../data/collections/dashboards"
-import { pairedSeriesRows } from "../pages/metrics/detail-derive"
+import { pairedSeries } from "../pages/metrics/detail-derive"
 import { liveRows, orgLiveQuery } from "./live"
 import { MetricsTag } from "./metrics"
 import { warehouseRead } from "./warehouse"
@@ -38,6 +38,14 @@ export const TimeseriesRows = Schema.Array(
 	Schema.Record(Schema.String, Schema.Union([Schema.String, Schema.Number, Schema.Boolean])),
 )
 export type TimeseriesRows = typeof TimeseriesRows.Type
+
+/** The chart's rows, the row keys that are the previous window's, and why that window is missing. */
+export const MetricTimeseries = Schema.Struct({
+	rows: TimeseriesRows,
+	previousSeries: Schema.Array(Schema.String),
+	comparisonError: Schema.NullOr(Schema.String),
+})
+export type MetricTimeseries = typeof MetricTimeseries.Type
 
 export const BreakdownRow = Schema.Struct({ name: Schema.String, value: Schema.Number })
 export type BreakdownRow = typeof BreakdownRow.Type
@@ -135,10 +143,20 @@ export class GetMetricScopes extends Query.Service<GetMetricScopes>()("maple/Get
 	static readonly layer = this.toLayer((args) => warehouseRead(getMetricScopes({ data: dataOf(args) })))
 }
 
+/**
+ * A compared read never widens an empty window: the previous window is not widened either, so the
+ * chart would set a day beside the hour before the one asked for.
+ */
+export const comparedRead = (comparison: TimeseriesArgs["comparison"]) =>
+	Option.match(Option.fromNullishOr(comparison), {
+		onNone: () => ({}),
+		onSome: (compared) => ({ comparison: compared, strategy: { enableEmptyRangeFallback: false } }),
+	})
+
 /** The chart's series for the draft, the previous window's beside them when compared. */
 export class GetMetricTimeseries extends Query.Service<GetMetricTimeseries>()("maple/GetMetricTimeseries", {
 	args: TimeseriesArgs,
-	success: TimeseriesRows,
+	success: MetricTimeseries,
 	error: LoadFailure,
 	staleTime: "30 seconds",
 	tags: [MetricsTag],
@@ -147,9 +165,9 @@ export class GetMetricTimeseries extends Query.Service<GetMetricTimeseries>()("m
 		warehouseRead(
 			Effect.map(
 				getQueryBuilderTimeseries({
-					data: { startTime, endTime, queries: [{ ...query }], comparison },
+					data: { startTime, endTime, queries: [{ ...query }], ...comparedRead(comparison) },
 				}),
-				(response) => (comparison === undefined ? response.data : pairedSeriesRows(response.data)),
+				(response) => pairedSeries(response.data, response.diagnostics.comparison),
 			),
 		),
 	)

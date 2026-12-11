@@ -15,11 +15,12 @@ import {
 	chartComparison,
 	chartQuery,
 	currentSeriesRows,
-	pairedSeriesRows,
+	pairedSeries,
+	uncomparedSeries,
 	groupByFields,
-	isPreviousSeries,
 	seriesLabels,
 } from "./detail-derive"
+import { comparedRead } from "../../queries/metric-detail"
 import { distributionCells, exemplarDots, lineValuesByMs, timeGrid, valueFormat } from "./exemplars"
 import { DISTRIBUTION, EXEMPLARS } from "./fixture-data"
 
@@ -207,10 +208,20 @@ describe("resource group-by", () => {
 		})
 	})
 
-	test("top values break down by a resource field as it is, and by a bare key as a datapoint attribute", () => {
+	test("top values break down by a qualified field as it is, and by a bare key as a datapoint attribute", () => {
 		expect(breakdownGroupBy("resource.host.name")).toBe("resource.host.name")
+		expect(breakdownGroupBy("attr.http.route")).toBe("attr.http.route")
 		expect(breakdownGroupBy("http.route")).toBe("attr.http.route")
 		expect(breakdownGroupBy("service.name")).toBe("service.name")
+		// A datapoint attribute named like a resource field keeps its own option and its own column.
+		const fields = groupByFields(["resource.host.name"], ["host.name"])
+		expect(fields).toEqual(["service.name", "attr.resource.host.name", "resource.host.name"])
+		expect(Arr.map(fields, breakdownGroupBy)).toEqual(fields)
+		expect(
+			buildBreakdownQuerySpec(
+				buildBreakdownDraft(buildMetricExplorerDraft(gauge, {}), "attr.resource.host.name"),
+			).query,
+		).toMatchObject({ kind: "breakdown", groupBy: "attribute" })
 		const draft = buildBreakdownDraft(buildMetricExplorerDraft(gauge, {}), "resource.host.name")
 		expect(buildBreakdownQuerySpec(draft).query).toMatchObject({
 			kind: "breakdown",
@@ -225,6 +236,7 @@ describe("previous period compare", () => {
 		{ bucket: MINUTE_A, A: 4, "A (prev)": 9 },
 		{ bucket: MINUTE_B, A: 6, "A (prev)": 2 },
 	]
+	const previous = ["A (prev)"]
 
 	test("the URL's compare asks the chart for the window before, with no percent series", () => {
 		expect(chartComparison("previous_period")).toEqual({
@@ -234,30 +246,77 @@ describe("previous period compare", () => {
 		expect(chartComparison(undefined)).toBeUndefined()
 	})
 
-	test("the previous window's series are told apart, and named after the aggregation", () => {
-		expect(isPreviousSeries("A (prev)")).toBe(true)
-		expect(isPreviousSeries("A")).toBe(false)
+	// The previous window is never widened, so a widened current one would sit beside the wrong hour.
+	test("a compared read turns the empty-window fallback off, and a plain read leaves it alone", () => {
+		const comparison = chartComparison("previous_period")
+		expect(comparedRead(comparison)).toEqual({
+			comparison,
+			strategy: { enableEmptyRangeFallback: false },
+		})
+		expect(comparedRead(undefined)).toEqual({})
+	})
+
+	test("the previous window's series are named after the aggregation", () => {
 		const ungrouped = buildMetricExplorerDraft(summaryOf("gauge", false), {})
-		expect(seriesLabels(rows, ungrouped)).toEqual({ A: "avg", "A (prev)": "avg, previous period" })
+		expect(seriesLabels(rows, ungrouped, previous)).toEqual({
+			A: "avg",
+			"A (prev)": "avg, previous period",
+		})
 		const grouped = buildMetricExplorerDraft(summaryOf("gauge", false), { groupBy: "service.name" })
-		expect(seriesLabels(rows, grouped)).toBeUndefined()
+		expect(seriesLabels(rows, grouped, previous)).toBeUndefined()
 	})
 
 	test("an exemplar is measured against this window's line, never the previous one's", () => {
-		expect(currentSeriesRows(rows, true)).toEqual([
+		expect(currentSeriesRows(rows, previous)).toEqual([
 			{ bucket: MINUTE_A, A: 4 },
 			{ bucket: MINUTE_B, A: 6 },
 		])
-		expect([...lineValuesByMs(currentSeriesRows(rows, true)).values()]).toEqual([4, 6])
+		expect([...lineValuesByMs(currentSeriesRows(rows, previous)).values()]).toEqual([4, 6])
 	})
 
-	test("with no comparison, a value that ends like a previous series is still this window's", () => {
-		const named = [{ bucket: MINUTE_A, "canary (prev)": 4 }]
-		expect(currentSeriesRows(named, false)).toEqual(named)
+	test("a value that ends like a previous series is this window's, compared or not", () => {
+		const named = [{ bucket: MINUTE_A, "canary (prev)": 4, "canary (prev) (2)": 3 }]
+		expect(currentSeriesRows(named, [])).toEqual(named)
+		expect(currentSeriesRows(named, ["canary (prev) (2)"])).toEqual([
+			{ bucket: MINUTE_A, "canary (prev)": 4 },
+		])
+		expect(uncomparedSeries(named)).toEqual({ rows: named, previousSeries: [], comparisonError: null })
 	})
 
 	test("a previous series whose current one fell outside the series cap is dropped", () => {
 		const capped = [{ bucket: MINUTE_A, "web-1": 4, "web-1 (prev)": 3, "web-9 (prev)": 8 }]
-		expect(pairedSeriesRows(capped)).toEqual([{ bucket: MINUTE_A, "web-1": 4, "web-1 (prev)": 3 }])
+		expect(
+			pairedSeries(capped, {
+				previousSeries: [
+					{ name: "web-1 (prev)", current: "web-1" },
+					{ name: "web-9 (prev)", current: null },
+				],
+				previousError: null,
+			}),
+		).toEqual({
+			rows: [{ bucket: MINUTE_A, "web-1": 4, "web-1 (prev)": 3 }],
+			previousSeries: ["web-1 (prev)"],
+			comparisonError: null,
+		})
+	})
+
+	// The merger renames a previous series that would collide; only its origin says whose it is.
+	test("a current series named like a previous one is kept, and the renamed previous one is paired", () => {
+		const collided = [{ bucket: MINUTE_A, web: 4, "web (prev)": 7, "web (prev) (2)": 3 }]
+		expect(
+			pairedSeries(collided, {
+				previousSeries: [{ name: "web (prev) (2)", current: "web" }],
+				previousError: null,
+			}),
+		).toEqual({ rows: collided, previousSeries: ["web (prev) (2)"], comparisonError: null })
+	})
+
+	test("a previous window that failed leaves this window's rows and says why", () => {
+		const alone = [{ bucket: MINUTE_A, A: 4 }]
+		expect(pairedSeries(alone, { previousSeries: [], previousError: "Query timed out" })).toEqual({
+			rows: alone,
+			previousSeries: [],
+			comparisonError: "Query timed out",
+		})
 	})
 })

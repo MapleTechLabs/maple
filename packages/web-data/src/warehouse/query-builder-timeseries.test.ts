@@ -66,6 +66,8 @@ describe("empty window", () => {
 						shiftedByMs: 0,
 						previousStartTime: null,
 						previousEndTime: null,
+						previousSeries: [],
+						previousError: null,
 					},
 					queries: [],
 					previousQueries: [],

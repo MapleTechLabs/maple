@@ -10,6 +10,7 @@ import { Array as Arr, Effect, Option, Schema, type Scope, String as Str } from 
 import { describe, expect, it } from "vitest"
 import type { MetricSearch } from "../../route/search"
 import { WhereFieldEvents, WhereFieldNoDeps } from "../../kit/WhereField"
+import { uncomparedSeries } from "./detail-derive"
 import { metricDetailFixtureLayer, metricDetailFixtureProps } from "./detail-fixtures"
 import { Navigate } from "../../app-requests"
 import { DebounceMetricWhere, MetricDetailMessage } from "./detail-messages"
@@ -59,7 +60,7 @@ const shown = (
 						resourceKeys: RESOURCE_KEYS,
 						scopes: SCOPES,
 						// No datapoints: the chart draws its empty message, so no canvas mounts.
-						timeseries: [],
+						timeseries: uncomparedSeries([]),
 						breakdown: BREAKDOWN,
 						exemplars: EXEMPLARS,
 					}
@@ -210,8 +211,8 @@ describe("metric page view", () => {
 						selected: ["resource.host.name"],
 						items: [
 							"service.name",
-							"http.route",
-							"http.method",
+							"attr.http.route",
+							"attr.http.method",
 							"resource.host.name",
 							"resource.k8s.pod.name",
 						],
@@ -277,7 +278,7 @@ describe("metric page view", () => {
 							attributeKeys: ATTRIBUTE_KEYS,
 							resourceKeys: RESOURCE_KEYS,
 							scopes: SCOPES,
-							timeseries: [],
+							timeseries: uncomparedSeries([]),
 							breakdown: BREAKDOWN,
 							exemplars: EXEMPLARS,
 							distribution: DISTRIBUTION,

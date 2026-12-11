@@ -59,6 +59,9 @@ describe("scaled units", () => {
 	it.each([
 		[512, scaledUnit("bytes", 1_048_576), "537 MB"],
 		[2, scaledUnit("bytes", 1024), "2.0 KB"],
+		[-2, scaledUnit("bytes", 1024), "-2.0 KB"],
+		[-1500, "bytes", "-1.5 KB"],
+		[0, "bytes", "0 B"],
 		[90, scaledUnit("duration_s", 60), "1h 30m"],
 		[2048, scaledUnit("bytes", 1, "/s"), "2.0 KB/s"],
 		[12.3456, scaledUnit("number", 1, "/s"), "12.346/s"],

@@ -286,6 +286,27 @@ describe("metric page steps", () => {
 			),
 		).resolves.toBeUndefined())
 
+	it("a pick inside the where debounce carries the typed clause, and the debounce then does nothing", () =>
+		expect(
+			story(
+				Effect.gen(function* () {
+					const s = yield* page({})
+					s.send(MetricDetailMessage.RequestedWhere({ expression: 'http.route = "/a"' }))
+					s.keepPending(DebounceMetricWhere)
+					s.send(MetricDetailMessage.PickedComparison({ value: "previous_period" }))
+					assert.deepStrictEqual(navigated(s), {
+						url: `/metrics/${DETAIL_NAME}?where=http.route+%3D+%22%2Fa%22&compare=previous_period`,
+						isReplace: true,
+					})
+					s.resolve(
+						DebounceMetricWhere,
+						MetricDetailMessage.CompletedWhereDebounce({ generation: 1 }),
+					)
+					assert.lengthOf(s.pending, 0)
+				}),
+			),
+		).resolves.toBeUndefined())
+
 	it("the where clause commits after the debounce, and the step only when it changed", () =>
 		expect(
 			story(

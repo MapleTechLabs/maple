@@ -471,6 +471,15 @@ const isSearchAggregation = Schema.is(MetricSearchAggregation)
 const navigateTo = (props: MetricDetailProps, search: Search, isReplace = true) =>
 	Navigate.make({ url: metricHref(props.metricName, search), isReplace })
 
+/**
+ * The URL's search with the Where box as typed. A pick inside the box's debounce would otherwise
+ * navigate with the old filter, and the route read would then put that back over the typed one.
+ */
+const searchWithWhereDraft = (props: MetricDetailProps, whereInput: string): Search => ({
+	...props.search,
+	where: whereInput === "" ? undefined : whereInput,
+})
+
 export const metricDetailImpl = {
 	init: ($) => $.set(entryModel($.props)),
 	update: {
@@ -478,25 +487,34 @@ export const metricDetailImpl = {
 			href === $.model.routeHref
 				? $.model
 				: $.evolve({ routeHref: href, whereInput: where, stepInput: step }),
+		// Each pick carries the Where draft and, with a new generation, drops its pending debounce.
 		PickedAggregation: ($, { value }) =>
 			isSearchAggregation(value)
-				? $.run(navigateTo($.props, { ...$.props.search, agg: value }))
+				? $.evolve({ whereGeneration: $.model.whereGeneration + 1 }).run(
+						navigateTo($.props, {
+							...searchWithWhereDraft($.props, $.model.whereInput),
+							agg: value,
+						}),
+					)
 				: $.model,
 		PickedGroupBy: ($, { value }) =>
-			$.run(
+			$.evolve({ whereGeneration: $.model.whereGeneration + 1 }).run(
 				navigateTo($.props, {
-					...$.props.search,
+					...searchWithWhereDraft($.props, $.model.whereInput),
 					groupBy: value === GROUP_BY_NONE_LABEL ? undefined : value,
 				}),
 			),
 		PickedComparison: ($, { value }) =>
-			$.run(
+			$.evolve({ whereGeneration: $.model.whereGeneration + 1 }).run(
 				navigateTo($.props, {
-					...$.props.search,
+					...searchWithWhereDraft($.props, $.model.whereInput),
 					compare: value === "previous_period" ? value : undefined,
 				}),
 			),
-		PickedBreakdownKey: ($, { value }) => $.run(navigateTo($.props, { ...$.props.search, bd: value })),
+		PickedBreakdownKey: ($, { value }) =>
+			$.evolve({ whereGeneration: $.model.whereGeneration + 1 }).run(
+				navigateTo($.props, { ...searchWithWhereDraft($.props, $.model.whereInput), bd: value }),
+			),
 		RequestedWhere: ($, { expression }) => {
 			const whereGeneration = $.model.whereGeneration + 1
 			return $.evolve({ whereInput: expression, whereGeneration }).run(
@@ -506,19 +524,11 @@ export const metricDetailImpl = {
 		// A new generation drops the pending debounce, so the where navigates once.
 		SubmittedWhere: ($) =>
 			$.evolve({ whereGeneration: $.model.whereGeneration + 1 }).run(
-				navigateTo($.props, {
-					...$.props.search,
-					where: $.model.whereInput === "" ? undefined : $.model.whereInput,
-				}),
+				navigateTo($.props, searchWithWhereDraft($.props, $.model.whereInput)),
 			),
 		CompletedWhereDebounce: ($, { generation }) =>
 			generation === $.model.whereGeneration
-				? $.run(
-						navigateTo($.props, {
-							...$.props.search,
-							where: $.model.whereInput === "" ? undefined : $.model.whereInput,
-						}),
-					)
+				? $.run(navigateTo($.props, searchWithWhereDraft($.props, $.model.whereInput)))
 				: $.model,
 		ChangedStepInput: ($, { value }) => $.evolve({ stepInput: value }),
 		CommittedStepInput: ($) =>

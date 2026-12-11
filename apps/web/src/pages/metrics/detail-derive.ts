@@ -130,36 +130,64 @@ export const chartComparison = (compare: QueryState["compare"]) =>
 		Option.map(Option.fromNullishOr(compare), (mode) => ({ mode, includePercentChange: false })),
 	)
 
-// The query set names a previous-window series after its own, with this suffix.
-const PREVIOUS_SUFFIX = " (prev)"
-
-export const isPreviousSeries = (key: string): boolean => Str.endsWith(PREVIOUS_SUFFIX)(key)
-
 type SeriesRow = Readonly<Record<string, string | number | boolean>>
+
+/** A previous-window series as the query set reports it: its row key, and this window's series it shadows. */
+type PreviousSeries = Readonly<{ name: string; current: string | null }>
+
+/** The chart's rows, the row keys that are the previous window's, and why that window is missing. */
+export type ComparedSeries = Readonly<{
+	rows: ReadonlyArray<SeriesRow>
+	previousSeries: ReadonlyArray<string>
+	comparisonError: string | null
+}>
+
+/** A result with no compared window: every series is this window's. */
+export const uncomparedSeries = (rows: ReadonlyArray<SeriesRow>): ComparedSeries => ({
+	rows,
+	previousSeries: [],
+	comparisonError: null,
+})
 
 /** The rows with this window's series only. With no comparison every series is this window's. */
 export const currentSeriesRows = (
 	rows: ReadonlyArray<SeriesRow>,
-	comparing: boolean,
+	previousSeries: ReadonlyArray<string>,
 ): ReadonlyArray<SeriesRow> =>
-	comparing ? Arr.map(rows, (row) => Rec.filter(row, (_, key) => !isPreviousSeries(key))) : rows
+	previousSeries.length === 0
+		? rows
+		: Arr.map(rows, (row) => Rec.filter(row, (_, key) => !Arr.contains(previousSeries, key)))
 
 /**
  * A compared result without the previous series that have no current one: each window keeps its
- * own top series, so the two sets differ and an unpaired line compares with nothing.
+ * own top series, so the two sets differ and an unpaired line compares with nothing. The origin
+ * comes from the query set, never from the name: a group value may itself end in " (prev)".
  */
-export const pairedSeriesRows = (rows: ReadonlyArray<SeriesRow>): ReadonlyArray<SeriesRow> =>
-	Arr.map(rows, (row) =>
-		Rec.filter(
-			row,
-			(_, key) => !isPreviousSeries(key) || Rec.has(row, Str.slice(0, -PREVIOUS_SUFFIX.length)(key)),
-		),
-	)
+export const pairedSeries = (
+	rows: ReadonlyArray<SeriesRow>,
+	comparison: Readonly<{ previousSeries: ReadonlyArray<PreviousSeries>; previousError: string | null }>,
+): ComparedSeries => {
+	const namesOf = (isPaired: boolean) =>
+		Arr.map(
+			Arr.filter(comparison.previousSeries, (series) => (series.current !== null) === isPaired),
+			(series) => series.name,
+		)
+	const dropped = namesOf(false)
+	return {
+		rows:
+			dropped.length === 0
+				? rows
+				: Arr.map(rows, (row) => Rec.filter(row, (_, key) => !Arr.contains(dropped, key))),
+		previousSeries: namesOf(true),
+		comparisonError: comparison.previousError,
+	}
+}
 
 /** With no breakdown a series is keyed by its query ("A"); its tooltip names the aggregation instead. */
 export const seriesLabels = (
 	rows: ReadonlyArray<SeriesRow>,
 	draft: MetricsQueryDraft,
+	previousSeries: ReadonlyArray<string>,
 ): Record<string, string> | undefined =>
 	draft.groupBy.length > 0
 		? undefined
@@ -168,7 +196,9 @@ export const seriesLabels = (
 					Arr.filter(Rec.keys(rows[0] ?? {}), (key) => key !== "bucket"),
 					(key) => [
 						key,
-						isPreviousSeries(key) ? `${draft.aggregation}, previous period` : draft.aggregation,
+						Arr.contains(previousSeries, key)
+							? `${draft.aggregation}, previous period`
+							: draft.aggregation,
 					],
 				),
 			)
@@ -217,13 +247,22 @@ export const groupByFields = (
 	resourceKeys: ReadonlyArray<string>,
 ): ReadonlyArray<string> => [
 	SERVICE_KEY,
-	...Arr.map(attributeKeys, (key) => `attr.${key}`),
+	...Arr.map(attributeKeys, (key) => `${ATTRIBUTE_PREFIX}${key}`),
 	...resourceFields(resourceKeys),
 ]
 
-/** The breakdown's group-by column: the service, a `resource.<key>` field, else a datapoint attribute. */
+const ATTRIBUTE_PREFIX = "attr."
+
+const isQualifiedField = (key: string): boolean =>
+	key === SERVICE_KEY || Str.startsWith(RESOURCE_PREFIX)(key) || Str.startsWith(ATTRIBUTE_PREFIX)(key)
+
+/**
+ * The breakdown's group-by column. The picker offers the chart's group-by fields, so a datapoint
+ * attribute named `resource.host.name` is `attr.resource.host.name` and cannot be read as the
+ * resource's. A bare key is a datapoint attribute from a link older than the qualified values.
+ */
 export const breakdownGroupBy = (key: string): string =>
-	key === SERVICE_KEY || Str.startsWith(RESOURCE_PREFIX)(key) ? key : `attr.${key}`
+	isQualifiedField(key) ? key : `${ATTRIBUTE_PREFIX}${key}`
 
 export const buildBreakdownDraft = (draft: MetricsQueryDraft, groupBy: string): MetricsQueryDraft => ({
 	...draft,
