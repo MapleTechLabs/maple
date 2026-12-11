@@ -9262,7 +9262,7 @@ SELECT
         LIMIT 1001
         FORMAT JSON
 
--- builder:promql:promqlSelectorQuery:target_info  [8871fd33]
+-- builder:promql:promqlSelectorQuery:target_info  [19e9a3b1]
 SELECT
           (toString(buckets.sk)) AS series,
           any(buckets.MetricName) AS metricName,
@@ -9374,7 +9374,7 @@ SELECT
           reports.at AS t,
           (0) AS isDelta,
           (0) AS stale,
-          ([0, 1]) AS pair,
+          ([toFloat64(0), toFloat64(1)]) AS pair,
           (toInt64(0)) AS scale,
           (toInt64(0)) AS offset,
           (emptyArrayFloat64()) AS counts,

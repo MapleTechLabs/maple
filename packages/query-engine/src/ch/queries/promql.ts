@@ -353,7 +353,8 @@ const targetInfoScanQuery = (opts: PromqlSelectorOpts) => {
 			t: $.at,
 			isDelta: sql(T.uint8)`0`,
 			stale: sql(T.uint8)`0`,
-			pair: sql(T.array(T.float64))`[0, 1]`,
+			// Float literals: integer ones make the value columns unsigned, which the stages after reject.
+			pair: sql(T.array(T.float64))`[toFloat64(0), toFloat64(1)]`,
 			...noHistogramColumns(),
 		}))
 		.groupBy("ServiceName", "Attributes", "t")
