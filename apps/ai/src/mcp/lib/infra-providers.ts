@@ -369,6 +369,7 @@ export interface ProviderInspectTarget extends CloudScope {
 
 export interface ProviderInspectResult {
 	readonly found: boolean
+	readonly fleetCapped?: true
 	readonly entity?: InfraEntityRow
 	readonly details?: Record<string, string>
 	readonly series: ReadonlyArray<InfraSeriesStats>

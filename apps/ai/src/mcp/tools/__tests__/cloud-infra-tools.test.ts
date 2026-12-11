@@ -7,6 +7,7 @@ import { installFakeWarehouse, restoreWarehouse, type FixtureRule } from "../../
 import { makeEvalRuntime, markdown, runToolDirect, type EvalRuntime } from "../../__evals__/eval-runtime"
 import {
 	CLOUD_WORLD,
+	awsCappedSqsRules,
 	awsFixtureRules,
 	gcpFixtureRules,
 	supabaseFixtureRules,
@@ -15,6 +16,9 @@ import {
 const WINDOW = { start_time: "2026-10-01 06:00:00", end_time: "2026-10-01 12:00:00" }
 /** A window nothing else asks for, so an org without the integration is read fresh, not from cache. */
 const QUIET_WINDOW = { start_time: "2026-09-01 06:00:00", end_time: "2026-09-01 12:00:00" }
+
+/** Its own window, so the fleet at the read's limit is read fresh. */
+const CAPPED_WINDOW = { start_time: "2026-08-01 06:00:00", end_time: "2026-08-01 12:00:00" }
 
 const CONNECTED: ReadonlyArray<FixtureRule> = [
 	...awsFixtureRules(),
@@ -281,9 +285,29 @@ describe("inspect_infra cloud kinds", () => {
 		expect(text).not.toContain("search_traces")
 	})
 
+	it("says a fleet read that stopped at its limit may hold the missing name", async () => {
+		rules.length = 0
+		rules.push(...awsCappedSqsRules())
+		const [inspected, listed, searched] = await Promise.all([
+			runToolDirect(rt, "inspect_infra", { ...CAPPED_WINDOW, kind: "aws_resource", name: "zz-queue" }),
+			runToolDirect(rt, "list_infra", { ...CAPPED_WINDOW, kind: "aws_resources" }),
+			runToolDirect(rt, "list_infra", { ...CAPPED_WINDOW, kind: "aws_resources", search: "zz-queue" }),
+		])
+		rules.length = 0
+		rules.push(...CONNECTED)
+		const output = decode(InspectInfraOutput, inspected)
+		expect([output.found, output.fleetCapped]).toEqual([false, true])
+		expect(markdown(inspected)).toContain("the read stopped at its row limit, so it may still exist")
+		expect(decode(ListInfraOutput, listed).sections[0]?.fleetCapped).toEqual(["sqs"])
+		expect(markdown(listed)).toContain("The read stopped at its row limit for sqs")
+		// A search with no match says the same instead of a bare "nothing matched".
+		expect(markdown(searched)).toContain("a name missing here may still exist")
+	})
+
 	it("points at list_infra when the resource does not exist", async () => {
 		const result = await call("inspect_infra", { kind: "aws_resource", name: "no-such-db" })
-		expect(decode(InspectInfraOutput, result).found).toBe(false)
+		const output = decode(InspectInfraOutput, result)
+		expect([output.found, output.fleetCapped]).toEqual([false, undefined])
 		expect(markdown(result)).toContain('list_infra kind="aws_resources" search="no-such-db"')
 	})
 })

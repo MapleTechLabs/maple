@@ -10,8 +10,14 @@ import { CH } from "@maple/query-engine"
 import * as Integrations from "@maple/query-engine-integrations"
 import { WarehouseExecutor } from "@maple/query-engine/observability"
 import { isMissingAwsMetricsHourly } from "@maple/backend/services/warehouse/missing-table"
-import { AWS_INFRA_KIND_IDS, AWS_INFRA_KINDS, type AwsInfraKindId } from "@maple/domain/aws-infra"
 import {
+	AWS_INFRA_KIND_IDS,
+	AWS_INFRA_KINDS,
+	AWS_INFRA_RESOURCE_LIMIT,
+	type AwsInfraKindId,
+} from "@maple/domain/aws-infra"
+import {
+	GCP_INFRA_ROW_LIMIT,
 	GCP_INFRA_SERVICE_IDS,
 	GCP_INFRA_SERVICES,
 	gcpInfraMetrics,
@@ -245,7 +251,18 @@ const windowParams = (orgId: OrgId, window: InfraWindow) => ({
 interface CloudFetch {
 	readonly rows: ReadonlyArray<CloudRow>
 	readonly reported: boolean
+	/** Tabs whose read came back at its row limit, so more of the fleet exists than was read. */
+	readonly capped: ReadonlyArray<ResourceType>
 }
+
+/** The tabs of a fleet read that stopped at the limit the shared query sets. */
+const cappedTabs = <Type extends ResourceType>(
+	reads: ReadonlyArray<{ readonly tab: Type; readonly points: number; readonly limit: number }>,
+): Array<Type> =>
+	Arr.map(
+		Arr.filter(reads, (read) => read.points >= read.limit),
+		(read) => read.tab,
+	)
 
 /** The tabs with a metric in the window: one cheap read of the hourly metric catalog. */
 const reportingTypes = <Type extends ResourceType>(
@@ -293,11 +310,20 @@ const fetchAws = (window: InfraWindow, only: ResourceType | undefined) =>
 							return yield* read(kind, "raw")
 						}),
 					),
-					Effect.map((points) => awsRows(kind, points)),
+					Effect.map((points) => ({
+						rows: awsRows(kind, points),
+						tab: kind,
+						points: points.length,
+						limit: AWS_INFRA_RESOURCE_LIMIT * AWS_INFRA_KINDS[kind].metrics.length,
+					})),
 				),
 			{ concurrency: 3 },
 		)
-		return { rows: Arr.flatten(perKind), reported: reporting.length > 0 } satisfies CloudFetch
+		return {
+			rows: Arr.flatMap(perKind, (read) => read.rows),
+			reported: reporting.length > 0,
+			capped: cappedTabs(perKind),
+		} satisfies CloudFetch
 	})
 
 interface GcpPoint {
@@ -406,10 +432,21 @@ const fetchGcp = (window: InfraWindow, only: ResourceType | undefined) =>
 						profile: "aggregation",
 						context: "mcpGcpInfraMetrics",
 					})
-					.pipe(Effect.map((points) => gcpRows(service, points))),
+					.pipe(
+						Effect.map((points) => ({
+							rows: gcpRows(service, points),
+							tab: service,
+							points: points.length,
+							limit: GCP_INFRA_ROW_LIMIT,
+						})),
+					),
 			{ concurrency: 3 },
 		)
-		return { rows: Arr.flatten(perService), reported: reporting.length > 0 } satisfies CloudFetch
+		return {
+			rows: Arr.flatMap(perService, (read) => read.rows),
+			reported: reporting.length > 0,
+			capped: cappedTabs(perService),
+		} satisfies CloudFetch
 	})
 
 const ratio = (part: number, whole: number): number | undefined => (whole > 0 ? part / whole : undefined)
@@ -493,7 +530,7 @@ const fetchSupabase = (window: InfraWindow) =>
 					Arr.findFirst(logs, (row) => row.projectRef === ref),
 				),
 		)
-		return { rows, reported: rows.length > 0 } satisfies CloudFetch
+		return { rows, reported: rows.length > 0, capped: [] } satisfies CloudFetch
 	})
 
 const fetchCloud = (kind: CloudKind, window: InfraWindow, only: ResourceType | undefined) => {
@@ -607,6 +644,7 @@ export const listCloudKind = (kind: CloudKind, options: ListProviderOptions) =>
 			},
 			rows: sorted.slice(0, options.limit),
 			truncated: sorted.length > options.limit,
+			...(fetched.capped.length > 0 ? { fleetCapped: fetched.capped } : undefined),
 		} satisfies InfraKindSection
 		return { section, reported: fetched.reported }
 	})
@@ -617,6 +655,7 @@ export interface CloudInspectTarget extends CloudScope {
 }
 
 const NOT_FOUND: ProviderInspectResult = { found: false, series: [] }
+const NOT_FOUND_IN_CAPPED_FLEET: ProviderInspectResult = { ...NOT_FOUND, fleetCapped: true }
 
 const LIST_KIND = {
 	aws_resource: "aws_resources",
@@ -728,7 +767,10 @@ export const inspectCloud = (target: CloudInspectTarget, window: InfraWindow) =>
 			(found) => found.row.name === target.name && inScope(target)(found),
 		)
 		const first = Arr.head(matches)
-		if (Option.isNone(first)) return NOT_FOUND
+		// A fleet past the read's row limit may hold the name in the part that was not read.
+		if (Option.isNone(first)) {
+			return fetched.capped.length > 0 ? NOT_FOUND_IN_CAPPED_FLEET : NOT_FOUND
+		}
 		const { row, keys } = first.value
 		const found = { found: true, entity: row, details: sharedName(matches) } as const
 		switch (target.kind) {

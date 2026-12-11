@@ -5,6 +5,7 @@
  * Run service serves 5xx, and one Supabase project's data volume is nearly full.
  */
 import { parseWarehouseDateTime } from "@maple/query-engine"
+import { AWS_INFRA_KINDS, AWS_INFRA_RESOURCE_LIMIT } from "@maple/domain/aws-infra"
 import type { FixtureRule } from "./fake-warehouse"
 import { Array as Arr, String as Str } from "effect"
 
@@ -142,6 +143,24 @@ export const awsFixtureRules = (): FixtureRule[] => [
 				total: (has(sql, "'us-east-1'") ? 40 : 60 + t * 40) * 30,
 				samples: 30,
 			})),
+	},
+]
+
+/** An SQS fleet one queue past what the fleet read returns: the rows stop at the read's limit. */
+export const awsCappedSqsRules = (): FixtureRule[] => [
+	{
+		match: (sql) => isCatalog(sql) && has(sql, "'aws.rds.cpu_utilization'"),
+		rows: Arr.map(AWS_INFRA_KINDS.sqs.metrics, (metric) => ({ metric: metric.name })),
+	},
+	{
+		match: (sql) => has(sql, " AS peak") && has(sql, "aws.dimension.queue_name"),
+		rows: Arr.flatMap(
+			Arr.makeBy(AWS_INFRA_RESOURCE_LIMIT, (i) => `queue-${i}`),
+			(queue) =>
+				Arr.map(AWS_INFRA_KINDS.sqs.metrics, (metric) =>
+					awsPoint([queue, "eu-west-1", CLOUD_WORLD.account], metric.name, 3, 9),
+				),
+		),
 	},
 ]
 

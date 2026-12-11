@@ -253,8 +253,14 @@ export function registerInspectInfraTool(server: McpToolRegistrar) {
 					title: `${output.kind}: ${output.name}`,
 					scope,
 					empty: {
-						message: `No ${output.kind} named "${output.name}" reported metrics in this window.`,
+						message:
+							output.fleetCapped === true
+								? `No ${output.kind} named "${output.name}" is in the part of the fleet that was read: the read stopped at its row limit, so it may still exist.`
+								: `No ${output.kind} named "${output.name}" reported metrics in this window.`,
 						hints: [
+							...(output.fleetCapped === true
+								? ["A shorter start_time/end_time window reads fewer resources."]
+								: []),
 							`Names are exact; list_infra kind="${LIST_KIND[output.kind]}" search="${output.name}" finds near matches.`,
 							"Widen start_time/end_time if it stopped reporting earlier.",
 						],

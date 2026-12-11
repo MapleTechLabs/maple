@@ -154,6 +154,8 @@ export const InfraKindSection = Schema.Struct({
 	summary: Schema.optionalKey(InfraFleetSummary),
 	rows: Schema.Array(InfraEntityRow),
 	truncated: Schema.Boolean,
+	/** Cloud tabs whose fleet read stopped at its row limit: rows and counts cover part of each. */
+	fleetCapped: Schema.optionalKey(Schema.Array(Schema.String)),
 })
 export type InfraKindSection = typeof InfraKindSection.Type
 
@@ -201,6 +203,8 @@ export const InspectInfraOutput = Schema.Struct({
 	kind: InfraEntityKind,
 	name: Schema.String,
 	found: Schema.Boolean,
+	/** Not found in a fleet read that stopped at its row limit, so it may still exist. */
+	fleetCapped: Schema.optionalKey(Schema.Boolean),
 	/** Width of each series bucket; min/avg/max are over bucket averages, not raw samples. */
 	bucketSeconds: Schema.Number,
 	entity: Schema.optionalKey(InfraEntityRow),

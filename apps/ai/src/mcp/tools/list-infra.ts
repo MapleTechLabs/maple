@@ -29,6 +29,7 @@ import {
 	kindTable,
 	statusOf,
 	summaryLine,
+	fleetCappedLine,
 	windowText,
 } from "../lib/infra-render"
 import { orFallback } from "../lib/fallback"
@@ -301,6 +302,7 @@ export function registerListInfraTool(server: McpToolRegistrar) {
 				return [
 					doc.heading(KIND_NOUN[section.kind]),
 					doc.text(summaryLine(section, output.status)),
+					...Arr.map(Option.toArray(fleetCappedLine(section)), doc.text),
 					kindTable(section),
 					doc.text(KIND_METRICS[section.kind]),
 					...(section.truncated && output.kind === undefined
@@ -426,6 +428,9 @@ export function registerListInfraTool(server: McpToolRegistrar) {
 												]
 											: [
 													"Drop search/namespace/status, or pick a kind from Reporting.",
+													...Arr.flatMap(output.sections, (section) =>
+														Option.toArray(fleetCappedLine(section)),
+													),
 												],
 							},
 						}

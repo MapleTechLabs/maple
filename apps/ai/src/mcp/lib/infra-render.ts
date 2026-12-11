@@ -4,7 +4,7 @@ import { formatDurationFromMs, formatNumber, formatPercent, tableCell } from "./
 import { doc, type DocBlock } from "./tool-doc"
 import { HOT_THRESHOLD, LIMIT_THRESHOLD, pressure } from "./infra"
 import { parseWarehouseDateTime } from "@maple/query-engine"
-import { Array as Arr, String as Str } from "effect"
+import { Array as Arr, Option, String as Str } from "effect"
 
 /** "21:54 to 22:54 UTC (1 hour)": the window with its length, so a default is visible. */
 export const windowText = (range: { readonly start: string; readonly end: string }): string => {
@@ -491,6 +491,14 @@ export const KIND_BASIS = {
 	supabase_projects:
 		"CPU is the busy share of every core (peak: the busiest five minutes); memory and the data volume are shares in use; status uses the window peak. Requests, 5xx and WARN+ logs read 0 when the project's logs are not polled.",
 } as const satisfies Record<InfraKind, string>
+
+/** Says a cloud fleet was read up to its row limit, so a count or a miss is not the whole fleet. */
+export const fleetCappedLine = (section: InfraKindSection): Option.Option<string> =>
+	Option.map(
+		Option.filter(Option.fromNullishOr(section.fleetCapped), Arr.isReadonlyArrayNonEmpty),
+		(tabs) =>
+			`The read stopped at its row limit for ${Arr.join(tabs, ", ")}: the rows and counts cover part of that fleet, and a name missing here may still exist.`,
+	)
 
 export const summaryLine = (section: InfraKindSection, status?: string): string => {
 	const s = section.summary
