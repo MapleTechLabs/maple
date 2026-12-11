@@ -149,10 +149,15 @@ const WINDOW_CHECK_BUDGET: Duration.Input = "2 seconds"
 const SPAN_COUNT_DEADLINE_MS = 22_000
 const WIDE_READ_DEADLINE_MS = 24_000
 
-/** `effect` until `deadlineMs` on the clock: None when it is still running then. */
-const untilDeadline = <A, E, R>(effect: Effect.Effect<A, E, R>, deadlineMs: number) =>
+/** `effect` until `deadlineMs` on the clock: None, and a warning naming `step`, when it is still running then. */
+const untilDeadline = <A, E, R>(effect: Effect.Effect<A, E, R>, deadlineMs: number, step: string) =>
 	Effect.flatMap(Clock.currentTimeMillis, (nowMs) =>
-		effect.pipe(Effect.timeoutOption(Math.max(0, deadlineMs - nowMs))),
+		effect.pipe(
+			Effect.timeoutOption(Math.max(0, deadlineMs - nowMs)),
+			Effect.tap((answer) =>
+				Option.isNone(answer) ? Effect.logWarning(`${step} hit its deadline`) : Effect.void,
+			),
+		),
 	)
 
 interface TraceWindow {
@@ -443,6 +448,7 @@ export const makeDashboardReads = (deps: QueryRunnerDeps) => {
 			const counted = yield* untilDeadline(
 				runQueryFirst(Queries.spanHierarchyCount, tenant, scoped),
 				startedMs + SPAN_COUNT_DEADLINE_MS,
+				"trace span count",
 			).pipe(
 				Effect.map((answer) =>
 					Option.map(Option.flatMap(answer, Option.fromNullishOr), (row) => row.spanCount),
@@ -496,6 +502,7 @@ export const makeDashboardReads = (deps: QueryRunnerDeps) => {
 					const wide = yield* untilDeadline(
 						readSpans(tenant, payload, wider.value, nowMs),
 						nowMs + WIDE_READ_DEADLINE_MS,
+						"widened trace read",
 					).pipe(
 						Effect.tapError((error) => Effect.logWarning("widened trace read failed", error)),
 						Effect.option,

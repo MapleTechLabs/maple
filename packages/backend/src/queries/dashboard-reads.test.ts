@@ -1,6 +1,6 @@
 import * as Policy from "@maple/domain/policy"
 import { describe, expect, it } from "@effect/vitest"
-import { DateTime, Effect, Fiber, Option, Ref, Schema, Array as Arr, String as Str } from "effect"
+import { DateTime, Effect, Fiber, Logger, Option, Ref, Schema, Array as Arr, String as Str } from "effect"
 import { TestClock } from "effect/testing"
 import { ServiceOperationsRequest, WarehouseConfigError, type TenantContext } from "@maple/domain/http"
 import { OrgId, UserId } from "@maple/primitives"
@@ -107,6 +107,13 @@ const traceWarehouse = (options: {
 		if (Str.includes("MinTimestamp <")(sql)) return Effect.succeed(options.nearProbe ?? [])
 		return Effect.succeed(Str.includes("MaxTimestamp >=")(sql) ? options.recentProbe : options.fullProbe)
 	})
+
+/** Collects the message of every log line the wrapped effect writes. */
+const captureLogs = () => {
+	const messages: string[] = []
+	const layer = Logger.layer([Logger.make(({ message }) => void messages.push(String(message)))])
+	return { messages, layer }
+}
 
 const hierarchyStatements = (statements: ReadonlyArray<string>) =>
 	Arr.filter(statements, (sql) => Str.includes("AS relationship")(sql))
@@ -344,15 +351,17 @@ describe("makeDashboardReads.spanHierarchy", () => {
 				spans: 5001,
 				stalled: "count",
 			})
+			const logs = captureLogs()
 			const fiber = yield* makeDashboardReads({ warehouse, queryEngine: makeQueryEngine([]) })
 				.spanHierarchy(tenant, { traceId: TRACE_ID })
-				.pipe(Effect.forkChild)
+				.pipe(Effect.provide(logs.layer), Effect.forkChild)
 			// Under the engine's 30 s stop, which would lose the spans with the count.
 			yield* TestClock.adjust("25 seconds")
 			const result = yield* Fiber.join(fiber)
 			expect(result.rows).toHaveLength(5000)
 			expect(result.truncated).toBe(true)
 			expect(result.totalSpanCount).toBeUndefined()
+			expect(logs.messages).toEqual(["trace span count hit its deadline"])
 		}),
 	)
 
@@ -366,13 +375,15 @@ describe("makeDashboardReads.spanHierarchy", () => {
 				wide: 40,
 				stalled: "wide",
 			})
+			const logs = captureLogs()
 			const fiber = yield* makeDashboardReads({ warehouse, queryEngine: makeQueryEngine([]) })
 				.spanHierarchy(tenant, { traceId: TRACE_ID, startTime: HINT_START, endTime: HINT_END })
-				.pipe(Effect.forkChild)
+				.pipe(Effect.provide(logs.layer), Effect.forkChild)
 			yield* TestClock.adjust("25 seconds")
 			const result = yield* Fiber.join(fiber)
 			expect(result.rows).toHaveLength(3)
 			expect(result.rows[0]?.spanId).toBe("0000000000000000")
+			expect(logs.messages).toEqual(["widened trace read hit its deadline"])
 		}),
 	)
 
