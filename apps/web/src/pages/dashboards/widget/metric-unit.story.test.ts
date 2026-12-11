@@ -147,6 +147,20 @@ describe("widget editor's unit", () => {
 			}),
 		))
 
+	it("a unit picked before the answer and set back to the reported one leaves nothing unsaved", () =>
+		run(
+			Effect.gen(function* () {
+				const s = yield* opened(boardOn(DURATION, {}))
+				s.keepPending("metricUnits")
+				s.send(Msg.PickedSelect({ id: "unit", value: "number" }))
+				s.loaded("metricUnits", { [`${DURATION}::histogram`]: "s" })
+				assert.isTrue(isDirty(s.model))
+				// The widget as it opened would read seconds too, so seconds is not a change.
+				s.send(Msg.PickedSelect({ id: "unit", value: "duration_s" }))
+				assert.isFalse(isDirty(s.model))
+			}),
+		))
+
 	it("the default metric brings its unit, unless the widget was saved with one", () =>
 		run(
 			Effect.gen(function* () {

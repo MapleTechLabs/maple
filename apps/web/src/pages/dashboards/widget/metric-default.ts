@@ -55,17 +55,20 @@ export const withDeclaredUnits = <M extends Seeded>(
 ): M => {
 	const { state, initial, staged } = model
 	if (state === null || initial === null) return model
+	// What the widget opened on moves with the answer either way, so an undone edit is not a change.
+	const opened = storedUnit === undefined ? withInferredUnit(initial, known.after) : initial
 	if (state.unit !== initial.unit)
 		return {
 			...model,
 			state: followed(state, known),
+			initial: opened,
 			staged: staged === null ? null : followed(staged, known),
 		}
 	if (storedUnit !== undefined) return model
 	return {
 		...model,
 		state: withInferredUnit(state, known.after),
-		initial: withInferredUnit(initial, known.after),
+		initial: opened,
 		staged: staged === null ? null : withInferredUnit(staged, known.after),
 	}
 }
