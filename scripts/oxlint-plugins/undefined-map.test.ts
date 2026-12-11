@@ -19,7 +19,12 @@ const PRELUDE = [
 ].join("\n")
 // Appended to every program: if the rule did not run over the whole file, this is not reported.
 const PROBE = `export const probed = probe === undefined ? undefined : f(probe)`
-const PROBE_FIXED = `export const probed = UndefinedOr.map(probe, (probe) => f(probe))`
+/** The two shapes the fix writes: a value mapped and unwrapped, and an object spread or left out. */
+const mapped = (subject: string, callback: string) =>
+	`Option.getOrUndefined(Option.map(Option.fromUndefinedOr(${subject}), ${callback}))`
+const spread = (subject: string, callback: string) =>
+	`Option.match(Option.fromUndefinedOr(${subject}), { onNone: () => undefined, onSome: ${callback} })`
+const PROBE_FIXED = `export const probed = ${mapped("probe", "f")}`
 
 type Options = {
 	readonly fix?: boolean
@@ -262,7 +267,7 @@ describe("no-manual-undefined-map: what it reports", () => {
 })
 
 describe("no-manual-undefined-map: the fix", () => {
-	test("spreads become UndefinedOr.map and join the effect import, once", () => {
+	test("spreads become Option.match, values Option.map, and both join the effect import once", () => {
 		const { output, reports } = fixed([
 			`import { Effect } from "effect"`,
 			PRELUDE,
@@ -275,28 +280,28 @@ describe("no-manual-undefined-map: the fix", () => {
 			`export const b = Effect.succeed(x === undefined ? undefined : f(x))`,
 		])
 		expect(reports).toEqual([])
-		expect(output.split("\n")[0]).toBe(`import { Effect, UndefinedOr } from "effect"`)
-		expect(output).toContain(`...(UndefinedOr.map(params.service, (service) => ({ service }))),`)
-		expect(output).toContain(`...(UndefinedOr.map(params.env, (env) => ({ environment: env }))),`)
-		expect(output).toContain(`...(UndefinedOr.map(x, (x) => ({ x }))),`)
-		expect(output).toContain(`...(UndefinedOr.map(params.pre?.on, (on) => ({ on }))),`)
-		expect(output).toContain(`Effect.succeed(UndefinedOr.map(x, (x) => f(x)))`)
+		expect(output.split("\n")[0]).toBe(`import { Effect, Option } from "effect"`)
+		expect(output).toContain(`...(${spread("params.service", "(service) => ({ service })")}),`)
+		expect(output).toContain(`...(${spread("params.env", "(env) => ({ environment: env })")}),`)
+		expect(output).toContain(`...(${spread("x", "(x) => ({ x })")}),`)
+		expect(output).toContain(`...(${spread("params.pre?.on", "(on) => ({ on })")}),`)
+		expect(output).toContain(`Effect.succeed(${mapped("x", "f")})`)
 		expect(output).toContain(PROBE_FIXED)
 	})
 
 	test("a new import goes after the last import and after a directive", () => {
 		const afterImports = fixed([
 			`// @ts-expect-error the comment stays on this import`,
-			`import type { Option } from "effect"`,
+			`import type { Effect } from "effect"`,
 			`import { join } from "node:path"`,
 			PRELUDE,
 			`export const a = x === undefined ? undefined : join(x)`,
 		]).output.split("\n")
 		expect(afterImports.slice(0, 4)).toEqual([
 			`// @ts-expect-error the comment stays on this import`,
-			`import type { Option } from "effect"`,
+			`import type { Effect } from "effect"`,
 			`import { join } from "node:path"`,
-			`import { UndefinedOr } from "effect"`,
+			`import { Option } from "effect"`,
 		])
 		const afterDirective = fixed([
 			`"use client"`,
@@ -305,16 +310,16 @@ describe("no-manual-undefined-map: the fix", () => {
 		])
 		expect(afterDirective.output.split("\n").slice(0, 2)).toEqual([
 			`"use client"`,
-			`import { UndefinedOr } from "effect"`,
+			`import { Option } from "effect"`,
 		])
 		const bare = fixed([PRELUDE, `export const a = x === undefined ? undefined : f(x)`]).output
-		expect(bare.split("\n")[0]).toBe(`import { UndefinedOr } from "effect"`)
-		expect(bare.match(/UndefinedOr \}/g)).toHaveLength(1)
+		expect(bare.split("\n")[0]).toBe(`import { Option } from "effect"`)
+		expect(bare.match(/Option \}/g)).toHaveLength(1)
 	})
 
 	test("a new import keeps the lines around it whole", () => {
 		const site = `export const a = x === undefined ? undefined : f(x)`
-		const added = `import { UndefinedOr } from "effect"`
+		const added = `import { Option } from "effect"`
 		const top = (lines: ReadonlyArray<string>, eol = "\n") => {
 			const { output, reports } = run([...lines, ...PRELUDE.split("\n"), site].join(eol), { fix: true })
 			expect([lines, reports]).toEqual([lines, []])
@@ -380,21 +385,21 @@ describe("no-manual-undefined-map: the fix", () => {
 	test("a use left without its import gets the import back", () => {
 		const { output, reports } = fixed([
 			PRELUDE,
-			`export const earlier = UndefinedOr.map(x, (x) => f(x))`,
+			`export const earlier = ${mapped("x", "f")}`,
 			`export const a = x === undefined ? undefined : f(x)`,
 		])
 		expect(reports).toEqual([])
-		expect(output.split("\n")[0]).toBe(`import { UndefinedOr } from "effect"`)
-		expect(output).toContain(`export const a = UndefinedOr.map(x, (x) => f(x))`)
+		expect(output.split("\n")[0]).toBe(`import { Option } from "effect"`)
+		expect(output).toContain(`export const a = ${mapped("x", "f")}`)
 	})
 
-	test("a file where UndefinedOr already means something else is reported, not rewritten", () => {
+	test("a file where Option already means something else is reported, not rewritten", () => {
 		for (const taken of [
-			`import type { UndefinedOr } from "effect"`,
-			`import { UndefinedOr } from "./helpers"`,
-			`const UndefinedOr = { map: () => 1 }`,
-			`declare const lib: { UndefinedOr: number }\nconst { UndefinedOr } = lib`,
-			`export const g = (UndefinedOr: number) => UndefinedOr`,
+			`import type { Option } from "effect"`,
+			`import { Option } from "./helpers"`,
+			`const Option = { map: () => 1 }`,
+			`declare const lib: { Option: number }\nconst { Option } = lib`,
+			`export const g = (Option: number) => Option`,
 		]) {
 			const { output, reports } = fixed([
 				taken,
@@ -405,37 +410,63 @@ describe("no-manual-undefined-map: the fix", () => {
 			expect(output).toContain(`export const a = x === undefined ? undefined : f(x)`)
 		}
 		const namespace = fixed([
-			`import * as UndefinedOr from "effect/UndefinedOr"`,
+			`import * as Option from "effect/Option"`,
 			PRELUDE,
 			`export const a = x === undefined ? undefined : f(x)`,
 		])
 		expect(namespace.output.match(/^import /gm)).toHaveLength(1)
 		// The import is there, but at this site the name is the parameter.
 		const shadowed = fixed([
-			`import { UndefinedOr } from "effect"`,
+			`import { Option } from "effect"`,
 			PRELUDE,
-			`export const a = (value: string | undefined, UndefinedOr: number) => (value === undefined ? undefined : f(value) + UndefinedOr)`,
+			`export const a = (value: string | undefined, Option: number) => (value === undefined ? undefined : f(value) + Option)`,
 		])
 		expect(shadowed.reports).toHaveLength(1)
-		expect(shadowed.output).toContain(`value === undefined ? undefined : f(value) + UndefinedOr`)
+		expect(shadowed.output).toContain(`value === undefined ? undefined : f(value) + Option`)
 		// Prose that says the name binds nothing.
 		const prose = fixed([
-			`// Schema.optional(X) is optionalKey(UndefinedOr(X)).`,
+			`// Schema.optional(X) decodes to an Option of X.`,
 			PRELUDE,
 			`export const a = x === undefined ? undefined : f(x)`,
 		])
 		expect(prose.reports).toEqual([])
-		expect(prose.output).toContain(`export const a = UndefinedOr.map(x, (x) => f(x))`)
+		expect(prose.output).toContain(`export const a = ${mapped("x", "f")}`)
 		// A property of that name on something else is not the binding.
 		const property = fixed([
 			`import { Schema } from "effect"`,
 			PRELUDE,
-			`export const S = Schema.UndefinedOr(Schema.String)`,
+			`export const S = Schema.Option(Schema.String)`,
 			`export const a = x === undefined ? undefined : f(x)`,
 		])
 		expect(property.reports).toEqual([])
-		expect(property.output.split("\n")[0]).toBe(`import { Schema, UndefinedOr } from "effect"`)
-		expect(namespace.output).toContain(`export const a = UndefinedOr.map(x, (x) => f(x))`)
+		expect(property.output.split("\n")[0]).toBe(`import { Schema, Option } from "effect"`)
+		expect(namespace.output).toContain(`export const a = ${mapped("x", "f")}`)
+	})
+
+	test("a branch that is one call becomes the function itself, when nothing is lost", () => {
+		const { output, reports } = fixed([
+			`import { String as Str } from "effect"`,
+			PRELUDE,
+			`declare const api: { size: (value: string) => number }`,
+			`declare const n: number | undefined`,
+			`declare const g: <A>(value: A) => A`,
+			`export const a = x === undefined ? undefined : Str.trim(x)`,
+			`export const b = n === undefined ? undefined : Math.floor(n)`,
+			// A method may read `this`, and `!`, `as`, type arguments and comments would be dropped.
+			`export const c = x === undefined ? undefined : api.size(x)`,
+			`export const d = x === undefined ? undefined : f(x)!`,
+			`export const e = x === undefined ? undefined : g<string>(x)`,
+			`export const h = x === undefined ? undefined : f(/* trimmed upstream */ x)`,
+			`export const i = x === undefined ? undefined : f(x, 1)`,
+		])
+		expect(reports).toEqual([])
+		expect(output).toContain(`a = ${mapped("x", "Str.trim")}`)
+		expect(output).toContain(`b = ${mapped("n", "Math.floor")}`)
+		expect(output).toContain(`c = ${mapped("x", "(x) => api.size(x)")}`)
+		expect(output).toContain(`d = ${mapped("x", "(x) => f(x)!")}`)
+		expect(output).toContain(`e = ${mapped("x", "(x) => g<string>(x)")}`)
+		expect(output).toContain(`h = ${mapped("x", "(x) => f(/* trimmed upstream */ x)")}`)
+		expect(output).toContain(`i = ${mapped("x", "(x) => f(x, 1)")}`)
 	})
 
 	test("the parameter never captures a name the branch already reads", () => {
@@ -448,12 +479,10 @@ describe("no-manual-undefined-map: the fix", () => {
 			`export const c = params.default === undefined ? undefined : f(params.default)`,
 			`export const d = params.service === undefined ? undefined : (JSON.parse(params.service) as typeof service)`,
 		])
-		expect(output).toContain(`UndefinedOr.map(params.env, (value) => value + env)`)
-		expect(output).toContain(`UndefinedOr.map(params["env"], (value) => f(value))`)
-		expect(output).toContain(`UndefinedOr.map(params.default, (value) => f(value))`)
-		expect(output).toContain(
-			`UndefinedOr.map(params.service, (value) => JSON.parse(value) as typeof service)`,
-		)
+		expect(output).toContain(mapped("params.env", "(value) => value + env"))
+		expect(output).toContain(mapped(`params["env"]`, "f"))
+		expect(output).toContain(mapped("params.default", "f"))
+		expect(output).toContain(mapped("params.service", "(value) => JSON.parse(value) as typeof service"))
 	})
 
 	test("a component named like the parameter is not captured", () => {
@@ -466,7 +495,7 @@ describe("no-manual-undefined-map: the fix", () => {
 			],
 			{ tsx: true },
 		)
-		expect(output).toContain(`UndefinedOr.map(slots.Icon, (value) => <Icon render={value} />)`)
+		expect(output).toContain(mapped("slots.Icon", "(value) => <Icon render={value} />"))
 	})
 
 	test("a branch that would read as a block or as two arguments is parenthesised", () => {
@@ -476,9 +505,9 @@ describe("no-manual-undefined-map: the fix", () => {
 			`export const b = x === undefined ? undefined : (f(x), x.length)`,
 			`export const c = x === undefined ? undefined : { x }.x`,
 		])
-		expect(output).toContain(`UndefinedOr.map(x, (x) => ({ kind: "a", x } as const))`)
-		expect(output).toContain(`UndefinedOr.map(x, (x) => (f(x), x.length))`)
-		expect(output).toContain(`UndefinedOr.map(x, (x) => ({ x }.x))`)
+		expect(output).toContain(mapped("x", `(x) => ({ kind: "a", x } as const)`))
+		expect(output).toContain(mapped("x", "(x) => (f(x), x.length)"))
+		expect(output).toContain(mapped("x", "(x) => ({ x }.x)"))
 	})
 
 	test("a `__proto__` key keeps its long form", () => {
@@ -489,8 +518,8 @@ describe("no-manual-undefined-map: the fix", () => {
 			`export const b = { ...(bag.id === undefined ? undefined : { id: bag.id }) }`,
 		])
 		expect(reports).toEqual([])
-		expect(output).toContain(`UndefinedOr.map(bag.__proto__, (__proto__) => ({ __proto__: __proto__ }))`)
-		expect(output).toContain(`UndefinedOr.map(bag.id, (id) => ({ id }))`)
+		expect(output).toContain(spread("bag.__proto__", "(__proto__) => ({ __proto__: __proto__ })"))
+		expect(output).toContain(spread("bag.id", "(id) => ({ id })"))
 	})
 
 	test("nested sites convert level by level", () => {
@@ -500,7 +529,7 @@ describe("no-manual-undefined-map: the fix", () => {
 		])
 		expect(reports).toEqual([])
 		expect(output).toContain(
-			`UndefinedOr.map(x, (x) => ({ ...(UndefinedOr.map(params.env, (env) => ({ env }))), x }))`,
+			mapped("x", `(x) => ({ ...(${spread("params.env", "(env) => ({ env })")}), x })`),
 		)
 	})
 
@@ -517,8 +546,8 @@ describe("no-manual-undefined-map: the fix", () => {
 		expect(reports).toHaveLength(2)
 		expect(output).toContain(`// parsed later`)
 		expect(output).toContain(`/* raw */`)
-		expect(output.split("\n")[0]).toBe(`import { UndefinedOr } from "effect"`)
-		expect(output).toContain(`export const c = UndefinedOr.map(x, (x) => f(x))`)
+		expect(output.split("\n")[0]).toBe(`import { Option } from "effect"`)
+		expect(output).toContain(`export const c = ${mapped("x", "f")}`)
 	})
 
 	test("a disabled site is left alone, and the next site still gets the import", () => {
@@ -532,8 +561,8 @@ describe("no-manual-undefined-map: the fix", () => {
 		expect(reports).toEqual([])
 		expect(output).toContain(`export const a = x === undefined ? undefined : f(x)`)
 		expect(output).toContain(`export const b = x === undefined ? undefined : f(x) //`)
-		expect(output.split("\n")[0]).toBe(`import { UndefinedOr } from "effect"`)
-		expect(output).toContain(`export const c = UndefinedOr.map(x, (x) => f(x))`)
+		expect(output.split("\n")[0]).toBe(`import { Option } from "effect"`)
+		expect(output).toContain(`export const c = ${mapped("x", "f")}`)
 	})
 })
 
