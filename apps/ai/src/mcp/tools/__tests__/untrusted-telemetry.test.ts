@@ -142,7 +142,7 @@ describe("an empty result of a marked tool", () => {
 describe("untrustedOutput coverage", () => {
 	const takesWindow = (entry: (typeof mapleCallEntries)[number]): boolean => {
 		const properties: ReadonlyArray<string> = Rec.keys(toInputSchema(entry.schema).properties ?? {})
-		return properties.includes("start_time") && properties.includes("end_time")
+		return properties.includes("start_time") || properties.includes("end_time")
 	}
 	const windowedReads = Arr.filter(
 		mapleCallEntries,
