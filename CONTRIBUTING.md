@@ -320,8 +320,9 @@ and routes are handed out.
 1. Open `http://localhost:3471` (or `https://web.localhost` with portless).
 2. Sign in (self-hosted root password or Clerk test user).
 3. Send test OTLP to `http://localhost:3474/v1/traces` (or your ingest port) with a
-   well-formed ingest key, or rely on static-key mode (any `maple_pk_*` key resolves to
-   `MAPLE_ORG_ID_OVERRIDE`).
+   well-formed ingest key, or rely on static-key mode (any `maple_pk_<body>` key resolves to
+   `MAPLE_ORG_ID_OVERRIDE`; the body must be non-empty `[A-Za-z0-9_-]` and the whole key at
+   most 256 bytes, e.g. `maple_pk_local_dev_key`).
 4. Confirm data in the traces/logs UI after the collector batch flushes (~seconds).
 
 Health checks:
@@ -342,14 +343,14 @@ Vitest uses embedded PGlite — no Docker Postgres required for unit tests.
 
 ## Troubleshooting
 
-| Symptom                  | Check                                                                                      |
-| ------------------------ | ------------------------------------------------------------------------------------------ |
-| API fails on startup     | Missing `MAPLE_INGEST_KEY_*`, `MAPLE_ROOT_PASSWORD`, or `TINYBIRD_*`                       |
-| Ingest 401 on OTLP       | Static key store: use `maple_pk_…` prefix; postgres store: seed keys via API               |
-| Empty traces UI          | ClickHouse schema applied? Collector running? `INGEST_WRITE_MODE=forward`?                 |
-| API DB errors            | `docker compose … up -d postgres` + `bun run db:migrate:local`                             |
-| Ingest/API HMAC mismatch | `MAPLE_INGEST_KEY_LOOKUP_HMAC_KEY` must be identical; compare startup fingerprints in logs |
-| Chat MCP tools fail      | `INTERNAL_SERVICE_TOKEN` mismatch or API not running                                       |
+| Symptom                  | Check                                                                                               |
+| ------------------------ | --------------------------------------------------------------------------------------------------- |
+| API fails on startup     | Missing `MAPLE_INGEST_KEY_*`, `MAPLE_ROOT_PASSWORD`, or `TINYBIRD_*`                                |
+| Ingest 401 on OTLP       | Static key store: use `maple_pk_` plus a base64url body (no `.`); postgres store: seed keys via API |
+| Empty traces UI          | ClickHouse schema applied? Collector running? `INGEST_WRITE_MODE=forward`?                          |
+| API DB errors            | `docker compose … up -d postgres` + `bun run db:migrate:local`                                      |
+| Ingest/API HMAC mismatch | `MAPLE_INGEST_KEY_LOOKUP_HMAC_KEY` must be identical; compare startup fingerprints in logs          |
+| Chat MCP tools fail      | `INTERNAL_SERVICE_TOKEN` mismatch or API not running                                                |
 
 ## Further reading
 

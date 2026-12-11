@@ -1,5 +1,15 @@
 import { assert, describe, it } from "@effect/vitest"
-import { Data, Effect, Layer, Option, pipe, Tracer, Array as Arr, String as Str } from "effect"
+import {
+	ConfigProvider,
+	Data,
+	Effect,
+	Layer,
+	Option,
+	pipe,
+	Tracer,
+	Array as Arr,
+	String as Str,
+} from "effect"
 import { OtlpExporter } from "effect/observability"
 import { afterEach, beforeEach, expect, vi } from "vitest"
 import { layer } from "./layer.js"
@@ -9,6 +19,7 @@ interface ExportCall {
 	readonly authorization: string | null
 	readonly sdk: string | null
 	readonly userAgent: string | null
+	readonly orgScope: string | null
 	readonly body: ExportBody
 }
 interface ExportBody {
@@ -25,6 +36,7 @@ interface ExportBody {
 interface ExportedSpan {
 	readonly name: string
 	readonly traceId: string
+	readonly traceState?: string
 	readonly status: { readonly code: number }
 	readonly events: ReadonlyArray<{ readonly name: string }>
 }
@@ -40,6 +52,7 @@ globalThis.fetch = async (input: RequestInfo | URL, init?: RequestInit) => {
 		authorization: request.headers.get("authorization"),
 		sdk: request.headers.get("x-maple-sdk"),
 		userAgent: request.headers.get("user-agent"),
+		orgScope: request.headers.get("x-scope-orgid"),
 		body: text ? JSON.parse(text) : {},
 	})
 	return new Response(null, { status: 200 })
@@ -247,5 +260,132 @@ describe("Maple.layer span options", () => {
 		)
 
 		expect(Arr.map(exportedSpans(), (span) => span.name)).toEqual(["job.process"])
+	})
+})
+
+describe("Maple.layer head sampling and OTEL_* environment", () => {
+	const config = {
+		serviceName: "unit-test",
+		endpoint: "https://collector.test",
+		ingestKey: "secret",
+		environment: "test",
+	}
+
+	beforeEach(() => {
+		calls.length = 0
+	})
+
+	afterEach(() => {
+		vi.restoreAllMocks()
+	})
+
+	const run = (
+		options: Parameters<typeof layer>[0],
+		env: Record<string, string>,
+		program: Effect.Effect<unknown, unknown> = Effect.void.pipe(Effect.withSpan("hello")),
+	) =>
+		Effect.runPromise(
+			program.pipe(
+				Effect.exit,
+				Effect.provide(layer(options)),
+				Effect.provideService(ConfigProvider.ConfigProvider, ConfigProvider.fromEnv({ env })),
+			),
+		)
+
+	it("samples every trace by default, with no tracestate", async () => {
+		await run(config, {})
+
+		const [span] = exportedSpans()
+		assert.isDefined(span)
+		expect(span.traceState).toBeUndefined()
+	})
+
+	it("exports only the traces the rate keeps, each carrying the threshold", async () => {
+		const roots = Effect.forEach(Arr.range(1, 64), () => Effect.void.pipe(Effect.withSpan("hello")), {
+			discard: true,
+		})
+		await run({ ...config, traceSampleRate: 0.5 }, {}, roots)
+
+		const spans = exportedSpans()
+		// 64 fair coin flips: all kept or all dropped is a one in 2^63 event.
+		expect(spans.length).toBeGreaterThan(0)
+		expect(spans.length).toBeLessThan(64)
+		expect(Arr.every(spans, (span) => span.traceState === "ot=th:8")).toBe(true)
+	})
+
+	it("takes the sampler from OTEL_TRACES_SAMPLER when the option is unset", async () => {
+		await run(config, { OTEL_TRACES_SAMPLER: "always_off" })
+		expect(exportedSpans()).toEqual([])
+
+		await run(config, { OTEL_TRACES_SAMPLER: "traceidratio", OTEL_TRACES_SAMPLER_ARG: "0" })
+		expect(exportedSpans()).toEqual([])
+	})
+
+	it("lets the traceSampleRate option win over OTEL_TRACES_SAMPLER", async () => {
+		await run({ ...config, traceSampleRate: 1 }, { OTEL_TRACES_SAMPLER: "always_off" })
+		expect(Arr.map(exportedSpans(), (span) => span.name)).toEqual(["hello"])
+
+		calls.length = 0
+		await run({ ...config, traceSampleRate: 0 }, { OTEL_TRACES_SAMPLER: "always_on" })
+		expect(exportedSpans()).toEqual([])
+	})
+
+	// Export headers follow the OTel endpoint, so these configs name no endpoint in code.
+	const keyed = { serviceName: "unit-test", ingestKey: "secret", environment: "test" }
+	const tracesCall = () =>
+		Option.getOrThrow(Arr.findFirst(calls, (call) => Str.endsWith("/v1/traces")(call.url)))
+
+	it("adds OTEL_EXPORTER_OTLP_HEADERS, with the ingest key and the SDK's own headers winning", async () => {
+		await run(keyed, {
+			OTEL_EXPORTER_OTLP_ENDPOINT: "https://collector.test",
+			OTEL_EXPORTER_OTLP_HEADERS: "X-Scope-OrgID=team-a,Authorization=Bearer%20env,x-maple-sdk=spoof",
+		})
+
+		const traces = tracesCall()
+		expect(traces.url).toBe("https://collector.test/v1/traces")
+		expect(traces.orgScope).toBe("team-a")
+		expect(traces.authorization).toBe("Bearer secret")
+		expect(traces.sdk).toMatch(/^maple-effect-sdk-server\//)
+	})
+
+	it("keeps OTEL_EXPORTER_OTLP_HEADERS away from an endpoint that is not the OTel one", async () => {
+		const env = {
+			OTEL_EXPORTER_OTLP_ENDPOINT: "https://other-vendor.test",
+			OTEL_EXPORTER_OTLP_HEADERS: "X-Scope-OrgID=team-a",
+		}
+		// An endpoint in code, then MAPLE_ENDPOINT: neither is the exporter the headers were set for.
+		await run(config, env)
+		expect(tracesCall().url).toBe("https://collector.test/v1/traces")
+		expect(tracesCall().orgScope).toBeNull()
+
+		calls.length = 0
+		await run(keyed, { ...env, MAPLE_ENDPOINT: "https://maple-proxy.test" })
+		expect(tracesCall().url).toBe("https://maple-proxy.test/v1/traces")
+		expect(tracesCall().orgScope).toBeNull()
+	})
+
+	it("reads a blank MAPLE_ENDPOINT in the environment as unset, so the headers follow the OTel endpoint", async () => {
+		await run(keyed, {
+			MAPLE_ENDPOINT: "",
+			OTEL_EXPORTER_OTLP_ENDPOINT: "https://collector.test",
+			OTEL_EXPORTER_OTLP_HEADERS: "X-Scope-OrgID=team-a",
+		})
+		expect(tracesCall().url).toBe("https://collector.test/v1/traces")
+		expect(tracesCall().orgScope).toBe("team-a")
+	})
+
+	it("authenticates with an Authorization header from the environment when there is no key", async () => {
+		const warnSpy = vi.spyOn(console, "warn").mockImplementation(() => {})
+		await run(
+			{ serviceName: "unit-test" },
+			{
+				OTEL_EXPORTER_OTLP_ENDPOINT: "https://ingest.maple.dev",
+				OTEL_EXPORTER_OTLP_HEADERS: "Authorization=Bearer%20env",
+			},
+		)
+
+		expect(tracesCall().authorization).toBe("Bearer env")
+		// Not keyless, so no "set MAPLE_INGEST_KEY" warning against the public ingest.
+		expect(warnSpy).not.toHaveBeenCalled()
 	})
 })

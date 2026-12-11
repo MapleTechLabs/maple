@@ -13,7 +13,7 @@ import { Option, Schema } from "effect"
 import * as AsyncData from "@maple/views/data/async-data"
 import { fromString as urlFromString } from "@/route/url"
 import { rendersShell } from "../shell/chrome"
-import { getAiCardGate } from "../kit/billing/plan-gating"
+import { getAiCardGate, getProfilesAccess } from "../kit/billing/plan-gating"
 import type { Inputs as OnboardingInputs } from "../pages/onboarding/model/inputs"
 import { customerOf, type Gate, planGate, wrongRegionOf } from "../pages/onboarding/model/plan-gate"
 import { isClerkAuthEnabled } from "../platform/auth-mode"
@@ -162,6 +162,8 @@ const signedInPageContext = (model: RootModel, orgId: OrgId): NativePageContext 
 	hasAlertFlows: flagOf(model, "alertFlows"),
 	aiCardGate:
 		isClerkAuthEnabled && !isLabMode() ? (getAiCardGate(customerOf(model.customer)) ?? null) : null,
+	profilesAccess:
+		isClerkAuthEnabled && !isLabMode() ? getProfilesAccess(customerOf(model.customer)) : "unknown",
 	requiresSession: isClerkAuthEnabled,
 })
 
@@ -177,6 +179,7 @@ export const pageContextOf = (model: RootModel): Option.Option<NativePageContext
 		hasSecurityAudit: false,
 		hasAlertFlows: false,
 		aiCardGate: null,
+		profilesAccess: "unknown" as const,
 		requiresSession: isClerkAuthEnabled,
 	})
 	if (model.session._tag === "Resolving") return Option.none()

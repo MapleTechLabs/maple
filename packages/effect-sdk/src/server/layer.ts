@@ -2,9 +2,12 @@ import type { Duration } from "effect"
 import { Effect, Layer, Redacted } from "effect"
 import { FetchHttpClient } from "effect/http"
 import { type MapleRegion, warnIfKeylessMapleIngest } from "@maple/browser-session/region"
+import { hasCredentialHeader } from "../shared/flush-core.js"
+import { headSamplerAt, type MapleSamplingOptions } from "../shared/head-sampler.js"
 import { type ExportDrop, makeOtlpLayer } from "../shared/otlp-layer.js"
 import type { MapleSpanOptions } from "../shared/span-options.js"
 import { makeSpanTimeline } from "../shared/span-timeline.js"
+import * as EnvConfig from "./config.js"
 import { profilerLayer, type ProfilingOptions } from "./profiling.js"
 import { type ResolvedResource, resolveResource } from "./resource.js"
 import { SDK_VERSION } from "../version.js"
@@ -20,11 +23,11 @@ const warnIfDoomed = (resolved: ResolvedResource): void =>
 	warnIfKeylessMapleIngest({
 		logPrefix: "[MapleServerSDK]",
 		endpoint: resolved.endpoint,
-		hasIngestKey: resolved.ingestKey !== undefined,
+		hasIngestKey: resolved.ingestKey !== undefined || hasCredentialHeader(resolved.headers),
 		hint: "Set MAPLE_INGEST_KEY, or point MAPLE_ENDPOINT at your own collector.",
 	})
 
-export interface MapleConfig extends MapleSpanOptions {
+export interface MapleConfig extends MapleSpanOptions, MapleSamplingOptions {
 	/**
 	 * Service name reported in traces, logs, and metrics. When omitted, falls
 	 * back to `OTEL_SERVICE_NAME` env var, then `"unknown"`.
@@ -141,7 +144,9 @@ export const layer = (config: MapleConfig = {}) =>
 			// that one gets a warning rather than silence — see `warnIfDoomed`.
 			warnIfDoomed(resolved)
 
+			const sampleRate = config.traceSampleRate ?? (yield* EnvConfig.traceSampleRate)
 			const headers = {
+				...resolved.headers,
 				// The exporter appends its own agent to this one.
 				"user-agent": SERVER_SDK_HINT,
 				"x-maple-sdk": SERVER_SDK_HINT,
@@ -170,7 +175,7 @@ export const layer = (config: MapleConfig = {}) =>
 				loggerExcludeLogSpans: config.excludeLogSpans,
 				// Matches the stock `OtlpTracer` this layer used before, so existing
 				// stack traces (and the error fingerprints hashed from them) don't move.
-				spans: { ...config, includeCauseInStack: true },
+				spans: { ...config, includeCauseInStack: true, sampler: headSamplerAt(sampleRate) },
 			})
 			const exported =
 				profiling === undefined
