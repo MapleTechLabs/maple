@@ -6,10 +6,12 @@ import { emptyFrameClass } from "@maple/views/kit/empty.helpers"
 import { vstackClass } from "@maple/views/kit/stack.helpers"
 import * as AsyncData from "@maple/views/data/async-data"
 import { CodeBlock } from "../../kit/CodeBlock"
+import { docsUrl } from "../../kit/docs"
 import { ServiceDetailMessage as Message } from "./messages"
 import { type Detail, profileInput } from "./state"
 import type { ServiceProfile } from "./data"
 import type { Html } from "effect/ui/html"
+import { DocsLink } from "@maple/views/kit/DocsLink"
 import {
 	Empty,
 	EmptyContent,
@@ -87,6 +89,7 @@ const emptyState = (h: H) =>
 				className: "w-full text-left",
 				copyKey: "profiling-snippet",
 			}),
+			DocsLink(h, docsUrl("profiles"), "Profiling setup guide"),
 		),
 	)
 

@@ -1,6 +1,6 @@
 ---
 title: "Effect SDK on servers"
-description: "Set up the Maple Effect SDK on Node.js, Bun, or Deno for OpenTelemetry traces, logs, metrics, and server-side track() events."
+description: "Set up the Maple Effect SDK on Node.js, Bun, or Deno for OpenTelemetry traces, logs, metrics, continuous profiling, and server-side track() events."
 group: "Instrumentation"
 order: 2
 navLabel: "Server"
@@ -82,15 +82,28 @@ The SDK also detects the **runtime** (Node.js, Bun, Deno) and **cloud provider**
 
 Managed platforms expose the commit SHA automatically. Railway and Vercel expose the environment automatically too; everywhere else, `NODE_ENV` is used as a fallback or you can set `MAPLE_ENVIRONMENT` explicitly:
 
-| Platform         | Commit SHA env var       | Environment                                              |
-| ---------------- | ------------------------ | -------------------------------------------------------- |
-| Railway          | `RAILWAY_GIT_COMMIT_SHA` | `RAILWAY_ENVIRONMENT_NAME` (automatic)                   |
-| Vercel           | `VERCEL_GIT_COMMIT_SHA`  | `VERCEL_ENV` (automatic)                                 |
-| Cloudflare Pages | `CF_PAGES_COMMIT_SHA`    | `NODE_ENV` or set `MAPLE_ENVIRONMENT`                    |
-| Render           | `RENDER_GIT_COMMIT`      | `NODE_ENV` or set `MAPLE_ENVIRONMENT`                    |
-| Other hosts      | `COMMIT_SHA` (set in CI) | `NODE_ENV`, or set `MAPLE_ENVIRONMENT`/`DEPLOYMENT_ENV`  |
+| Platform         | Commit SHA env var       | Environment                                             |
+| ---------------- | ------------------------ | ------------------------------------------------------- |
+| Railway          | `RAILWAY_GIT_COMMIT_SHA` | `RAILWAY_ENVIRONMENT_NAME` (automatic)                  |
+| Vercel           | `VERCEL_GIT_COMMIT_SHA`  | `VERCEL_ENV` (automatic)                                |
+| Cloudflare Pages | `CF_PAGES_COMMIT_SHA`    | `NODE_ENV` or set `MAPLE_ENVIRONMENT`                   |
+| Render           | `RENDER_GIT_COMMIT`      | `NODE_ENV` or set `MAPLE_ENVIRONMENT`                   |
+| Other hosts      | `COMMIT_SHA` (set in CI) | `NODE_ENV`, or set `MAPLE_ENVIRONMENT`/`DEPLOYMENT_ENV` |
 
 On other hosts, set `COMMIT_SHA` in your build pipeline and `MAPLE_ENVIRONMENT` at runtime.
+
+## Continuous profiling
+
+Turn on continuous CPU profiling on Node.js (20.16+) and Bun with `profiling: true`:
+
+```typescript
+const TracerLive = Maple.layer({
+	serviceName: "my-effect-app",
+	profiling: true,
+})
+```
+
+The profiler uses `node:inspector` with no native addon, exports OTLP profiles every 60 seconds (100 Hz by default), and links each sample to the active Effect span so spans show a **Profile** tab in traces. Pass `{ window, samplingIntervalMicros, linkSpans }` to customize it. It also works with `MapleFlush.make({ profiling: true })`, and turns itself off with a one-time warning on runtimes without an inspector. See [Continuous profiling](/docs/explore/profiles) for every option and how to read flame graphs.
 
 ## Server-side `track()`
 
@@ -160,6 +173,7 @@ Your service also appears on the **Services** page once its first spans arrive.
 ## Next steps
 
 - [Explore traces](/docs/explore/traces)
+- [Continuous profiling](/docs/explore/profiles)
 - [Track errors](/docs/errors/overview)
 - [Create alert rules](/docs/alerting/alert-rules)
 - [OpenTelemetry conventions](/docs/concepts/otel-conventions)
