@@ -380,6 +380,10 @@ describe("no-manual-undefined-map: the fix", () => {
 		const commonJs = fixed([PRELUDE, site], { name: "program.cts" })
 		expect(commonJs.reports).toHaveLength(1)
 		expect(commonJs.output).not.toContain(`import {`)
+		// The message promises `--fix` only where a fix is attached.
+		expect(commonJs.reports[0]).toContain("cannot be imported from `effect` in this file")
+		expect(commonJs.reports[0]).not.toContain("rewrites it")
+		expect(run([PRELUDE, site].join("\n")).reports[0]).toContain("`oxlint --fix` rewrites it")
 	})
 
 	test("a use left without its import gets the import back", () => {
@@ -407,6 +411,7 @@ describe("no-manual-undefined-map: the fix", () => {
 				`export const a = x === undefined ? undefined : f(x)`,
 			])
 			expect(reports).toHaveLength(1)
+			expect(reports[0]).toContain("Rewrite this one by hand")
 			expect(output).toContain(`export const a = x === undefined ? undefined : f(x)`)
 		}
 		const namespace = fixed([
@@ -547,6 +552,7 @@ describe("no-manual-undefined-map: the fix", () => {
 			`export const c = x === undefined ? undefined : f(x)`,
 		])
 		expect(reports).toHaveLength(2)
+		expect(reports.every((report) => report.includes("a comment would be lost"))).toBe(true)
 		expect(output).toContain(`// parsed later`)
 		expect(output).toContain(`/* raw */`)
 		expect(output.split("\n")[0]).toBe(`import { Option } from "effect"`)
