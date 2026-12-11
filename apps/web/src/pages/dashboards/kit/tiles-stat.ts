@@ -117,7 +117,7 @@ const sparkline = <M>(h: Html.H<M>, ctx: TileContext<M>, widget: Widget, color: 
 const valueText = <M>(h: Html.H<M>, formatted: string, color: string | undefined) =>
 	h.span
 		.class(
-			"min-w-0 max-w-full truncate text-base font-semibold tabular-nums @min-[150px]/widget:text-2xl @min-[280px]/widget:text-3xl",
+			"min-w-0 max-w-full truncate font-display text-xl font-semibold tracking-tight leading-none tabular-nums @min-[150px]/widget:text-2xl @min-[240px]/widget:text-figure @min-[240px]/widget:tracking-figure @min-[320px]/widget:text-3xl",
 		)
 		.attr("title", formatted)
 		.attrs({ style: color === undefined ? undefined : styleText({ color }) })
@@ -128,11 +128,11 @@ export const statTile = <M>(h: Html.H<M>, ctx: TileContext<M>, widget: Widget) =
 	const hasSparkline = display.sparkline?.enabled === true && display.sparkline.dataSource !== undefined
 	const options = frame(ctx, widget, {
 		contentClassName: hasSparkline
-			? vstackClass({ grow: true, className: "min-h-0" })
-			: "flex-1 min-h-0 flex items-center justify-center p-2 @min-[200px]/widget:p-4",
+			? vstackClass({ grow: true, className: "min-h-0 p-0" })
+			: "flex-1 min-h-0 flex items-center justify-start px-3 pb-3",
 		loadingSkeleton: hasSparkline
 			? VStack(h, { className: "h-full w-full" }).children(
-					HStack(h, { align: "center", justify: "center", grow: true }).children(
+					HStack(h, { align: "center", justify: "start", grow: true, className: "px-3" }).children(
 						ChartSkeleton(h, "stat"),
 					),
 					ChartSkeleton(h, "line", "h-10 shrink-0"),
@@ -165,11 +165,11 @@ export const statTile = <M>(h: Html.H<M>, ctx: TileContext<M>, widget: Widget) =
 			? [
 					HStack(h, {
 						align: "center",
-						justify: "center",
+						justify: "start",
 						grow: true,
-						className: "px-2 pt-2 @min-[200px]/widget:px-4 @min-[200px]/widget:pt-4",
+						className: "px-3 pt-1",
 					}).children(
-						VStack(h, { align: "center", className: "min-w-0 max-w-full" }).children(
+						VStack(h, { align: "start", gap: "1", className: "min-w-0 max-w-full" }).children(
 							valueText(
 								h,
 								formatted,
@@ -179,14 +179,17 @@ export const statTile = <M>(h: Html.H<M>, ctx: TileContext<M>, widget: Widget) =
 									onSome: (point) => thresholdColor(point, display.thresholds),
 								}),
 							),
-							Option.match(hoveredTime, {
-								onNone: () => [],
-								onSome: (time) => [
-									Typography(h, { size: "xs", tone: "muted", numeric: true }).children(
-										time,
-									),
-								],
-							}),
+							// Reserve the 1-line timestamp slot so hovering the sparkline never jumps the figure.
+							HStack(h, { align: "center", className: "h-4" }).children(
+								Option.match(hoveredTime, {
+									onNone: () => [],
+									onSome: (time) => [
+										Typography(h, { size: "2xs", tone: "muted", numeric: true }).children(
+											time,
+										),
+									],
+								}),
+							),
 						),
 					),
 					h.div
