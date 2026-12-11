@@ -23,7 +23,7 @@ const root = join(import.meta.dir, "..")
 const allowIncrease = process.argv.includes("--allow-increase")
 // What `bun run lint` covers.
 const TARGETS = ["alchemy.run.ts", "scripts", "test", "apps", "packages", "lib", "examples"]
-const SOURCE = /\.(ts|tsx|mts|cts)$/
+const SOURCE = /\.(ts|tsx|mts|cts|js|jsx|mjs|cjs)$/
 
 const Baseline = Schema.Record(
 	Schema.String,
@@ -94,8 +94,14 @@ const ruleConfig = encodeJsonTabbed({
 	),
 })
 
-/** Sites per file under `cwd`, which holds the tree (or the changed part of one) to count. */
-const countsIn = (cwd: string, targets: ReadonlyArray<string>): Record<string, number> => {
+/**
+ * Sites per file under `cwd`, which holds the tree (or the changed part of one) to count, and the
+ * files oxlint could not parse: those have no count, which is not the same as none.
+ */
+const countsIn = (
+	cwd: string,
+	targets: ReadonlyArray<string>,
+): { readonly counts: Record<string, number>; readonly unread: ReadonlyArray<string> } => {
 	const config = join(cwd, ".undefined-map-oxlintrc.json")
 	writeFileSync(config, ruleConfig)
 	const lint = run(
@@ -105,12 +111,14 @@ const countsIn = (cwd: string, targets: ReadonlyArray<string>): Record<string, n
 	rmSync(config)
 	const { diagnostics } = Schema.decodeSync(Schema.fromJsonString(Report))(lint.out)
 	const counts: Record<string, number> = {}
+	const unread = new Set<string>()
 	for (const { code, filename } of diagnostics) {
-		if (code !== "maple(no-manual-undefined-map)") continue
 		const file = filename.replaceAll("\\", "/")
-		counts[file] = (counts[file] ?? 0) + 1
+		// Only a parse or analysis failure comes without a rule code.
+		if (code === undefined) unread.add(file)
+		if (code === "maple(no-manual-undefined-map)") counts[file] = (counts[file] ?? 0) + 1
 	}
-	return counts
+	return { counts, unread: [...unread] }
 }
 
 /** Sites per changed file (none is a count too) in each open pull request, merged with this tree. Conflicts are skipped: they need a rebase, which lints again. */
@@ -168,7 +176,9 @@ const openPullCounts = (): ReadonlyArray<{
 			if (!blob.ok) fail(`Could not read ${file} from #${pull.number}:\n${blob.err}`)
 			writeFileSync(join(copy, file), blob.out)
 		}
-		const linted = countsIn(copy, ["."])
+		const { counts: linted, unread } = countsIn(copy, ["."])
+		// Its own checks fail on a file that does not parse, so it cannot merge as it is.
+		if (unread.length > 0) return { pull: pull.number, counts: {} }
 		return {
 			pull: pull.number,
 			counts: Rec.fromEntries(Arr.map(changed, (file) => [file, linted[file] ?? 0] as const)),
@@ -178,7 +188,9 @@ const openPullCounts = (): ReadonlyArray<{
 	return results
 }
 
-const current = countsIn(root, TARGETS)
+const { counts: current, unread } = countsIn(root, TARGETS)
+if (unread.length > 0)
+	fail(`oxlint could not read these files, so their sites cannot be counted:\n${unread.join("\n")}`)
 const baselineFile = join(root, BASELINE_PATH)
 const previous = Rec.map(
 	Schema.decodeSync(Schema.fromJsonString(Baseline))(readFileSync(baselineFile, "utf8")),

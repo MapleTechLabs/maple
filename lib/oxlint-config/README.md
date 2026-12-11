@@ -99,12 +99,15 @@ what it can rewrite, so these pass:
   callback would lose that;
 - a branch that calls the checked member as a method (it would lose its `this`; `value.method?.()`
   is the fix there) or writes to it;
-- a branch that reads the checked value from a function or class it creates, unless the value is
-  a variable never assigned again: the function reads it when it runs, and a callback parameter
-  holds the value from the check;
+- a variable that is assigned again after its declaration: the branch may change it before it
+  reads it, and a callback parameter holds the value from the check;
+- a branch that reads the checked member from a function or class it creates, for the same reason;
 - an index that is not a literal (`rows[i]`) and `null` checks.
 
 A value that is already an `Option` takes `Option.map` and `Option.getOrUndefined`.
+
+A member is read once by the rewrite and once per mention before it, which differs only for a
+getter with side effects.
 
 The rule has no type information, so a rewrite can stop typechecking in three cases: a literal union
 TypeScript inferred widens to `string` through a generic call (annotate the callback or add
