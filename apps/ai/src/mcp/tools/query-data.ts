@@ -636,12 +636,13 @@ const metricUnitText = (output: Output): string | undefined => {
 					: " (guessed from the metric name; it declares no unit)"
 		return `${word}${perSecond}${guessed}${mixed}`
 	}
+	if (declared === undefined || declared === "1") {
+		// A bare number needs no unit line, unless another service's values are in some unit.
+		const bare = isRate ? UNIT_WORDS.requests_per_sec : undefined
+		return mixed === "" ? bare : `${bare ?? "no unit"}${mixed}`
+	}
 	// A unit with no word here (`KiBy`, `{message}`) is shown as the metric sent it.
-	return declared === undefined || declared === "1"
-		? isRate
-			? UNIT_WORDS.requests_per_sec
-			: undefined
-		: `${untrustedName(declared, 40)}${perSecond}${mixed}`
+	return `${untrustedName(declared, 40)}${perSecond}${mixed}`
 }
 
 export const renderQueryData = (output: Output): ToolDoc => {

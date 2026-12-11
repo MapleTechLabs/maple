@@ -44,6 +44,11 @@ const fixtures: FixtureRule[] = [
 		match: (sql) => isCatalogRead(sql) && Str.includes("job.run.time")(sql),
 		rows: [catalogRow("job.run.time", "gauge", "ms"), catalogRow("job.run.time", "gauge", "s")],
 	},
+	{
+		// The newest declaration is dimensionless; an older service reports seconds.
+		match: (sql) => isCatalogRead(sql) && Str.includes("cache.fill.share")(sql),
+		rows: [catalogRow("cache.fill.share", "gauge", "1"), catalogRow("cache.fill.share", "gauge", "s")],
+	},
 	{ match: isCatalogRead, rows: [] },
 	{
 		match: (sql) => /\bFROM metrics_/.test(sql) && Str.includes("AS bucket")(sql),
@@ -121,6 +126,13 @@ describe("query_data units on a metric", () => {
 		const context = decode(result).queryContext
 		expect([context.metricUnit, context.metricUnitsAlsoDeclared]).toEqual(["ms", ["s"]])
 		expect(markdown(result)).toContain('Unit: milliseconds (other services declare "s" for this metric')
+	})
+
+	it("keeps the other units when the newest declaration is dimensionless", async () => {
+		const share = { metric_name: "cache.fill.share", metric_type: "gauge" }
+		const [avg, rate] = await Promise.all([call(share), call({ ...share, metric: "rate" })])
+		expect(markdown(avg)).toContain('Unit: no unit (other services declare "s" for this metric')
+		expect(markdown(rate)).toContain('Unit: per second (other services declare "s" for this metric')
 	})
 
 	it("asks the catalog only for rows that declare a unit", async () => {
