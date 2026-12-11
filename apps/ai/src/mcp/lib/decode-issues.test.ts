@@ -288,6 +288,10 @@ describe("argument normalization", () => {
 			})
 			// A lookback written like a bound is the same lookback.
 			expect(read({ time_range: "-6h" }).args).toEqual({ start_time: "2026-08-20 11:04:05" })
+			// A long lookback in minutes ends at end_time like the same one in hours.
+			const week = { start_time: "2026-08-12 17:04:05", end_time: "2026-08-19 17:04:05" }
+			expect(read({ since: "-168h", end_time: "-1d" }, { since: "start_time" }).args).toEqual(week)
+			expect(read({ since: "-10080m", end_time: "-1d" }, { since: "start_time" }).args).toEqual(week)
 		})
 	})
 

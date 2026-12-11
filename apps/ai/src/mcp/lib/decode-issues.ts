@@ -258,7 +258,7 @@ const warehouseTimeMs = (value: string): number | undefined => {
 
 /** `6h`, `-6h`, `30m`, `7 days`, `last 24 hours`: a lookback ending at end_time, else now. */
 const RELATIVE_DURATION = new RegExp(
-	`^(?:last\\s+|past\\s+)?-?\\s*(\\d{1,4})\\s*(${RELATIVE_UNIT_PATTERN})(?:\\s+ago)?$`,
+	`^(?:last\\s+|past\\s+)?-?\\s*(\\d{1,6})\\s*(${RELATIVE_UNIT_PATTERN})(?:\\s+ago)?$`,
 	"i",
 )
 

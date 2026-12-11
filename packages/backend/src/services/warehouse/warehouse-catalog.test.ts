@@ -99,6 +99,9 @@ describe("OTel table notes", () => {
 		expect(notesOf("metrics_histogram")).toContain("histogram_quantile")
 		// The by-hand recipe adds bucket counts, which is only right for delta points.
 		expect(notesOf("metrics_histogram")).toContain("AggregationTemporality = 1 GROUP BY ExplicitBounds")
+		// An edge at zero is a real answer, and a group with no observations has no percentile.
+		expect(notesOf("metrics_histogram")).toContain("if(bucket > length(ExplicitBounds), NULL,")
+		expect(notesOf("metrics_histogram")).toContain("HAVING arraySum(counts) > 0")
 	})
 
 	it("reads whole hours from metric_catalog, so a window inside one hour is not empty", () => {
