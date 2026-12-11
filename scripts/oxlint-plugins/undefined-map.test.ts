@@ -1,8 +1,11 @@
-import { describe, expect, test } from "bun:test"
+import { describe, expect, setDefaultTimeout, test } from "bun:test"
 import { spawnSync } from "node:child_process"
 import { mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join, resolve } from "node:path"
+
+// Each case starts the linter several times, which adds up past the default five seconds.
+setDefaultTimeout(120_000)
 
 // Lints planted files through the rule's factory, the way the published plugin and maple.mjs build it.
 const ROOT = resolve(import.meta.dir, "../..")
