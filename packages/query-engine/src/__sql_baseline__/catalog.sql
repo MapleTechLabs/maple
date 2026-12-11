@@ -17927,7 +17927,21 @@ SELECT
         ORDER BY bucket ASC
         FORMAT JSON
 
--- builder:web-analytics:webAnalyticsBreakdownsQuery:all-dimensions-filtered  [62be5a08]
+-- builder:web-analytics:webAnalyticsBreakdownsQuery:all-dimensions-filtered  [eb4e60b5]
+SELECT
+          facet_ranked.name AS name,
+          facet_ranked.count AS count,
+          facet_ranked.facetType AS facetType
+        FROM (SELECT
+          facet_totals.name AS name,
+          facet_totals.count AS count,
+          facet_totals.facetType AS facetType,
+          row_number() OVER (PARTITION BY facet_totals.facetType ORDER BY facet_totals.count DESC, facet_totals.name ASC) AS rank
+        FROM (SELECT
+          facet_counts.name AS name,
+          facet_counts.facetType AS facetType,
+          sum(facet_counts.count) AS count
+        FROM (
 SELECT
           if(session_replays.ReferrerHost = '', '(none)', session_replays.ReferrerHost) AS name,
           uniq(session_replays.SessionId) AS count,
@@ -17964,6 +17978,7 @@ SELECT
           AND session_events.Type = 'custom'
           AND session_events.Message = 'signup_started'
         GROUP BY sessionId)
+          AND session_replays.VisitorIsNew != 2
         GROUP BY name
         ORDER BY count DESC
         LIMIT 50
@@ -18004,6 +18019,7 @@ SELECT
           AND session_events.Type = 'custom'
           AND session_events.Message = 'signup_started'
         GROUP BY sessionId)
+          AND session_replays.VisitorIsNew != 2
           AND session_replays.Country != ''
         GROUP BY name
         ORDER BY count DESC
@@ -18045,6 +18061,7 @@ SELECT
           AND session_events.Type = 'custom'
           AND session_events.Message = 'signup_started'
         GROUP BY sessionId)
+          AND session_replays.VisitorIsNew != 2
           AND session_replays.DeviceType != ''
         GROUP BY name
         ORDER BY count DESC
@@ -18086,6 +18103,7 @@ SELECT
           AND session_events.Type = 'custom'
           AND session_events.Message = 'signup_started'
         GROUP BY sessionId)
+          AND session_replays.VisitorIsNew != 2
           AND session_replays.BrowserName != ''
         GROUP BY name
         ORDER BY count DESC
@@ -18127,6 +18145,7 @@ SELECT
           AND session_events.Type = 'custom'
           AND session_events.Message = 'signup_started'
         GROUP BY sessionId)
+          AND session_replays.VisitorIsNew != 2
           AND session_replays.OsName != ''
         GROUP BY name
         ORDER BY count DESC
@@ -18168,6 +18187,7 @@ SELECT
           AND session_events.Type = 'custom'
           AND session_events.Message = 'signup_started'
         GROUP BY sessionId)
+          AND session_replays.VisitorIsNew != 2
           AND session_replays.Language != ''
         GROUP BY name
         ORDER BY count DESC
@@ -18209,6 +18229,7 @@ SELECT
           AND session_events.Type = 'custom'
           AND session_events.Message = 'signup_started'
         GROUP BY sessionId)
+          AND session_replays.VisitorIsNew != 2
         GROUP BY name
         ORDER BY count DESC
         LIMIT 50
@@ -18249,6 +18270,7 @@ SELECT
           AND session_events.Type = 'custom'
           AND session_events.Message = 'signup_started'
         GROUP BY sessionId)
+          AND session_replays.VisitorIsNew != 2
         GROUP BY name
         ORDER BY count DESC
         LIMIT 50
@@ -18289,6 +18311,7 @@ SELECT
           AND session_events.Type = 'custom'
           AND session_events.Message = 'signup_started'
         GROUP BY sessionId)
+          AND session_replays.VisitorIsNew != 2
         GROUP BY name
         ORDER BY count DESC
         LIMIT 50
@@ -18329,6 +18352,7 @@ SELECT
           AND session_events.Type = 'custom'
           AND session_events.Message = 'signup_started'
         GROUP BY sessionId)
+          AND session_replays.VisitorIsNew != 2
           AND session_replays.EntryPath != ''
         GROUP BY name
         ORDER BY count DESC
@@ -18370,6 +18394,7 @@ SELECT
           AND session_events.Type = 'custom'
           AND session_events.Message = 'signup_started'
         GROUP BY sessionId)
+          AND session_replays.VisitorIsNew != 2
           AND session_replays.ExitPath != ''
         GROUP BY name
         ORDER BY count DESC
@@ -18411,13 +18436,1264 @@ SELECT
           AND session_events.Type = 'custom'
           AND session_events.Message = 'signup_started'
         GROUP BY sessionId)
+          AND session_replays.VisitorIsNew != 2
           AND session_replays.Host != ''
         GROUP BY name
         ORDER BY count DESC
         LIMIT 50
-FORMAT JSON
+UNION ALL
+SELECT
+          tupleElement(cookieless_facets.facet, 2) AS name,
+          uniq(cookieless_facets.key) AS count,
+          tupleElement(cookieless_facets.facet, 1) AS facetType
+        FROM (SELECT
+          cookieless_visits.key AS key,
+          arrayJoin([tuple('referrerHost', if(cookieless_visits.referrerHost = '', '(none)', cookieless_visits.referrerHost))]) AS facet
+        FROM (SELECT
+          concat(cookieless_numbered.visitorId, '#', toString(cookieless_numbered.visitIndex)) AS key,
+          any(cookieless_numbered.visitorId) AS visitorId,
+          2 AS visitorIsNew,
+          min(cookieless_numbered.startTime) AS startTime,
+          max(cookieless_numbered.lastActivityAt) AS lastActivityAt,
+          max(cookieless_numbered.endMs) - min(cookieless_numbered.startMs) AS durationMs,
+          sum(cookieless_numbered.pageViews) AS pageViews,
+          any(cookieless_numbered.userAgent) AS userAgent,
+          argMin(cookieless_numbered.host, cookieless_numbered.startMs) AS host,
+          argMin(cookieless_numbered.entryPath, cookieless_numbered.startMs) AS entryPath,
+          argMax(cookieless_numbered.exitPath, cookieless_numbered.endMs) AS exitPath,
+          argMin(cookieless_numbered.referrerHost, cookieless_numbered.startMs) AS referrerHost,
+          argMin(cookieless_numbered.utmSource, cookieless_numbered.startMs) AS utmSource,
+          argMin(cookieless_numbered.utmMedium, cookieless_numbered.startMs) AS utmMedium,
+          argMin(cookieless_numbered.utmCampaign, cookieless_numbered.startMs) AS utmCampaign,
+          any(cookieless_numbered.country) AS country,
+          any(cookieless_numbered.deviceType) AS deviceType,
+          any(cookieless_numbered.browserName) AS browserName,
+          any(cookieless_numbered.osName) AS osName,
+          any(cookieless_numbered.language) AS language
+        FROM (SELECT
+          cookieless_sessions.sessionId AS sessionId,
+          cookieless_sessions.visitorId AS visitorId,
+          cookieless_sessions.startTime AS startTime,
+          cookieless_sessions.startMs AS startMs,
+          cookieless_sessions.endMs AS endMs,
+          cookieless_sessions.lastActivityAt AS lastActivityAt,
+          cookieless_sessions.pageViews AS pageViews,
+          cookieless_sessions.matched AS matched,
+          cookieless_sessions.userAgent AS userAgent,
+          cookieless_sessions.host AS host,
+          cookieless_sessions.entryPath AS entryPath,
+          cookieless_sessions.exitPath AS exitPath,
+          cookieless_sessions.referrerHost AS referrerHost,
+          cookieless_sessions.utmSource AS utmSource,
+          cookieless_sessions.utmMedium AS utmMedium,
+          cookieless_sessions.utmCampaign AS utmCampaign,
+          cookieless_sessions.country AS country,
+          cookieless_sessions.deviceType AS deviceType,
+          cookieless_sessions.browserName AS browserName,
+          cookieless_sessions.osName AS osName,
+          cookieless_sessions.language AS language,
+          sum(toUInt8(cookieless_sessions.startMs > cookieless_sessions.priorEndMs + 1800000)) OVER (PARTITION BY cookieless_sessions.visitorId ORDER BY cookieless_sessions.startMs ASC, cookieless_sessions.sessionId ASC ROWS BETWEEN UNBOUNDED PRECEDING AND CURRENT ROW) AS visitIndex
+        FROM (SELECT
+          session_replays.SessionId AS sessionId,
+          argMax(session_replays.VisitorId, session_replays.Version) AS visitorId,
+          min(session_replays.StartTime) AS startTime,
+          min(toUInt64(toUnixTimestamp64Milli(session_replays.StartTime))) AS startMs,
+          max(if(session_replays.DurationMs IS NOT NULL, toUInt64(toUnixTimestamp64Milli(session_replays.StartTime)) + assumeNotNull(session_replays.DurationMs), toUInt64(toUnixTimestamp64Milli(coalesce(session_replays.LastActivityAt, session_replays.StartTime))))) AS endMs,
+          max(max(if(session_replays.DurationMs IS NOT NULL, toUInt64(toUnixTimestamp64Milli(session_replays.StartTime)) + assumeNotNull(session_replays.DurationMs), toUInt64(toUnixTimestamp64Milli(coalesce(session_replays.LastActivityAt, session_replays.StartTime)))))) OVER (PARTITION BY argMax(session_replays.VisitorId, session_replays.Version) ORDER BY min(toUInt64(toUnixTimestamp64Milli(session_replays.StartTime))) ASC, session_replays.SessionId ASC ROWS BETWEEN UNBOUNDED PRECEDING AND 1 PRECEDING) AS priorEndMs,
+          max(coalesce(session_replays.LastActivityAt, session_replays.StartTime)) AS lastActivityAt,
+          max(session_replays.PageViews) AS pageViews,
+          max(toUInt8((session_replays.SessionId IN (SELECT
+          session_events.SessionId AS sessionId
+        FROM session_events
+        WHERE session_events.OrgId = 'org_sql_catalog'
+          AND session_events.Timestamp >= '2026-01-01 10:30:00'
+          AND session_events.Timestamp <= '2026-01-03 14:15:00'
+          AND session_events.Type = 'navigation'
+          AND domain(session_events.Url) = 'maple.dev'
+          AND path(session_events.Url) = '/pricing'
+        GROUP BY sessionId) AND session_replays.SessionId IN (SELECT
+          session_events.SessionId AS sessionId
+        FROM session_events
+        WHERE session_events.OrgId = 'org_sql_catalog'
+          AND session_events.Timestamp >= '2026-01-01 10:30:00'
+          AND session_events.Timestamp <= '2026-01-03 14:15:00'
+          AND session_events.Type = 'custom'
+          AND session_events.Message = 'signup_started'
+        GROUP BY sessionId)))) AS matched,
+          any(session_replays.UserAgent) AS userAgent,
+          any(session_replays.Host) AS host,
+          any(session_replays.EntryPath) AS entryPath,
+          argMax(session_replays.ExitPath, session_replays.Version) AS exitPath,
+          any(session_replays.ReferrerHost) AS referrerHost,
+          any(session_replays.UtmSource) AS utmSource,
+          any(session_replays.UtmMedium) AS utmMedium,
+          any(session_replays.UtmCampaign) AS utmCampaign,
+          any(session_replays.Country) AS country,
+          any(session_replays.DeviceType) AS deviceType,
+          any(session_replays.BrowserName) AS browserName,
+          any(session_replays.OsName) AS osName,
+          any(session_replays.Language) AS language
+        FROM session_replays
+        WHERE session_replays.OrgId = 'org_sql_catalog'
+          AND session_replays.StartTime >= '2026-01-01 10:30:00'
+          AND session_replays.StartTime <= '2026-01-03 14:15:00'
+          AND session_replays.Country = 'DE'
+          AND session_replays.DeviceType = 'desktop'
+          AND session_replays.BrowserName = 'Chrome'
+          AND session_replays.OsName = 'macOS'
+          AND session_replays.Language = 'en-US'
+          AND session_replays.VisitorIsNew = 1
+          AND session_replays.VisitorIsNew = 2
+          AND session_replays.VisitorId != ''
+        GROUP BY sessionId) AS cookieless_sessions) AS cookieless_numbered
+        GROUP BY key
+        HAVING max(cookieless_numbered.matched) = 1
+          AND argMin(cookieless_numbered.utmSource, cookieless_numbered.startMs) = 'twitter'
+          AND argMin(cookieless_numbered.utmMedium, cookieless_numbered.startMs) = 'social'
+          AND argMin(cookieless_numbered.utmCampaign, cookieless_numbered.startMs) = 'launch') AS cookieless_visits) AS cookieless_facets
+        WHERE tupleElement(cookieless_facets.facet, 2) != ''
+        GROUP BY name, facetType
+UNION ALL
+SELECT
+          tupleElement(cookieless_facets.facet, 2) AS name,
+          uniq(cookieless_facets.key) AS count,
+          tupleElement(cookieless_facets.facet, 1) AS facetType
+        FROM (SELECT
+          cookieless_visits.key AS key,
+          arrayJoin([tuple('country', cookieless_visits.country)]) AS facet
+        FROM (SELECT
+          concat(cookieless_numbered.visitorId, '#', toString(cookieless_numbered.visitIndex)) AS key,
+          any(cookieless_numbered.visitorId) AS visitorId,
+          2 AS visitorIsNew,
+          min(cookieless_numbered.startTime) AS startTime,
+          max(cookieless_numbered.lastActivityAt) AS lastActivityAt,
+          max(cookieless_numbered.endMs) - min(cookieless_numbered.startMs) AS durationMs,
+          sum(cookieless_numbered.pageViews) AS pageViews,
+          any(cookieless_numbered.userAgent) AS userAgent,
+          argMin(cookieless_numbered.host, cookieless_numbered.startMs) AS host,
+          argMin(cookieless_numbered.entryPath, cookieless_numbered.startMs) AS entryPath,
+          argMax(cookieless_numbered.exitPath, cookieless_numbered.endMs) AS exitPath,
+          argMin(cookieless_numbered.referrerHost, cookieless_numbered.startMs) AS referrerHost,
+          argMin(cookieless_numbered.utmSource, cookieless_numbered.startMs) AS utmSource,
+          argMin(cookieless_numbered.utmMedium, cookieless_numbered.startMs) AS utmMedium,
+          argMin(cookieless_numbered.utmCampaign, cookieless_numbered.startMs) AS utmCampaign,
+          any(cookieless_numbered.country) AS country,
+          any(cookieless_numbered.deviceType) AS deviceType,
+          any(cookieless_numbered.browserName) AS browserName,
+          any(cookieless_numbered.osName) AS osName,
+          any(cookieless_numbered.language) AS language
+        FROM (SELECT
+          cookieless_sessions.sessionId AS sessionId,
+          cookieless_sessions.visitorId AS visitorId,
+          cookieless_sessions.startTime AS startTime,
+          cookieless_sessions.startMs AS startMs,
+          cookieless_sessions.endMs AS endMs,
+          cookieless_sessions.lastActivityAt AS lastActivityAt,
+          cookieless_sessions.pageViews AS pageViews,
+          cookieless_sessions.matched AS matched,
+          cookieless_sessions.userAgent AS userAgent,
+          cookieless_sessions.host AS host,
+          cookieless_sessions.entryPath AS entryPath,
+          cookieless_sessions.exitPath AS exitPath,
+          cookieless_sessions.referrerHost AS referrerHost,
+          cookieless_sessions.utmSource AS utmSource,
+          cookieless_sessions.utmMedium AS utmMedium,
+          cookieless_sessions.utmCampaign AS utmCampaign,
+          cookieless_sessions.country AS country,
+          cookieless_sessions.deviceType AS deviceType,
+          cookieless_sessions.browserName AS browserName,
+          cookieless_sessions.osName AS osName,
+          cookieless_sessions.language AS language,
+          sum(toUInt8(cookieless_sessions.startMs > cookieless_sessions.priorEndMs + 1800000)) OVER (PARTITION BY cookieless_sessions.visitorId ORDER BY cookieless_sessions.startMs ASC, cookieless_sessions.sessionId ASC ROWS BETWEEN UNBOUNDED PRECEDING AND CURRENT ROW) AS visitIndex
+        FROM (SELECT
+          session_replays.SessionId AS sessionId,
+          argMax(session_replays.VisitorId, session_replays.Version) AS visitorId,
+          min(session_replays.StartTime) AS startTime,
+          min(toUInt64(toUnixTimestamp64Milli(session_replays.StartTime))) AS startMs,
+          max(if(session_replays.DurationMs IS NOT NULL, toUInt64(toUnixTimestamp64Milli(session_replays.StartTime)) + assumeNotNull(session_replays.DurationMs), toUInt64(toUnixTimestamp64Milli(coalesce(session_replays.LastActivityAt, session_replays.StartTime))))) AS endMs,
+          max(max(if(session_replays.DurationMs IS NOT NULL, toUInt64(toUnixTimestamp64Milli(session_replays.StartTime)) + assumeNotNull(session_replays.DurationMs), toUInt64(toUnixTimestamp64Milli(coalesce(session_replays.LastActivityAt, session_replays.StartTime)))))) OVER (PARTITION BY argMax(session_replays.VisitorId, session_replays.Version) ORDER BY min(toUInt64(toUnixTimestamp64Milli(session_replays.StartTime))) ASC, session_replays.SessionId ASC ROWS BETWEEN UNBOUNDED PRECEDING AND 1 PRECEDING) AS priorEndMs,
+          max(coalesce(session_replays.LastActivityAt, session_replays.StartTime)) AS lastActivityAt,
+          max(session_replays.PageViews) AS pageViews,
+          max(toUInt8((session_replays.SessionId IN (SELECT
+          session_events.SessionId AS sessionId
+        FROM session_events
+        WHERE session_events.OrgId = 'org_sql_catalog'
+          AND session_events.Timestamp >= '2026-01-01 10:30:00'
+          AND session_events.Timestamp <= '2026-01-03 14:15:00'
+          AND session_events.Type = 'navigation'
+          AND domain(session_events.Url) = 'maple.dev'
+          AND path(session_events.Url) = '/pricing'
+        GROUP BY sessionId) AND session_replays.SessionId IN (SELECT
+          session_events.SessionId AS sessionId
+        FROM session_events
+        WHERE session_events.OrgId = 'org_sql_catalog'
+          AND session_events.Timestamp >= '2026-01-01 10:30:00'
+          AND session_events.Timestamp <= '2026-01-03 14:15:00'
+          AND session_events.Type = 'custom'
+          AND session_events.Message = 'signup_started'
+        GROUP BY sessionId)))) AS matched,
+          any(session_replays.UserAgent) AS userAgent,
+          any(session_replays.Host) AS host,
+          any(session_replays.EntryPath) AS entryPath,
+          argMax(session_replays.ExitPath, session_replays.Version) AS exitPath,
+          any(session_replays.ReferrerHost) AS referrerHost,
+          any(session_replays.UtmSource) AS utmSource,
+          any(session_replays.UtmMedium) AS utmMedium,
+          any(session_replays.UtmCampaign) AS utmCampaign,
+          any(session_replays.Country) AS country,
+          any(session_replays.DeviceType) AS deviceType,
+          any(session_replays.BrowserName) AS browserName,
+          any(session_replays.OsName) AS osName,
+          any(session_replays.Language) AS language
+        FROM session_replays
+        WHERE session_replays.OrgId = 'org_sql_catalog'
+          AND session_replays.StartTime >= '2026-01-01 10:30:00'
+          AND session_replays.StartTime <= '2026-01-03 14:15:00'
+          AND session_replays.DeviceType = 'desktop'
+          AND session_replays.BrowserName = 'Chrome'
+          AND session_replays.OsName = 'macOS'
+          AND session_replays.Language = 'en-US'
+          AND session_replays.VisitorIsNew = 1
+          AND session_replays.VisitorIsNew = 2
+          AND session_replays.VisitorId != ''
+        GROUP BY sessionId) AS cookieless_sessions) AS cookieless_numbered
+        GROUP BY key
+        HAVING max(cookieless_numbered.matched) = 1
+          AND argMin(cookieless_numbered.referrerHost, cookieless_numbered.startMs) = 't.co'
+          AND argMin(cookieless_numbered.utmSource, cookieless_numbered.startMs) = 'twitter'
+          AND argMin(cookieless_numbered.utmMedium, cookieless_numbered.startMs) = 'social'
+          AND argMin(cookieless_numbered.utmCampaign, cookieless_numbered.startMs) = 'launch') AS cookieless_visits) AS cookieless_facets
+        WHERE tupleElement(cookieless_facets.facet, 2) != ''
+        GROUP BY name, facetType
+UNION ALL
+SELECT
+          tupleElement(cookieless_facets.facet, 2) AS name,
+          uniq(cookieless_facets.key) AS count,
+          tupleElement(cookieless_facets.facet, 1) AS facetType
+        FROM (SELECT
+          cookieless_visits.key AS key,
+          arrayJoin([tuple('deviceType', cookieless_visits.deviceType)]) AS facet
+        FROM (SELECT
+          concat(cookieless_numbered.visitorId, '#', toString(cookieless_numbered.visitIndex)) AS key,
+          any(cookieless_numbered.visitorId) AS visitorId,
+          2 AS visitorIsNew,
+          min(cookieless_numbered.startTime) AS startTime,
+          max(cookieless_numbered.lastActivityAt) AS lastActivityAt,
+          max(cookieless_numbered.endMs) - min(cookieless_numbered.startMs) AS durationMs,
+          sum(cookieless_numbered.pageViews) AS pageViews,
+          any(cookieless_numbered.userAgent) AS userAgent,
+          argMin(cookieless_numbered.host, cookieless_numbered.startMs) AS host,
+          argMin(cookieless_numbered.entryPath, cookieless_numbered.startMs) AS entryPath,
+          argMax(cookieless_numbered.exitPath, cookieless_numbered.endMs) AS exitPath,
+          argMin(cookieless_numbered.referrerHost, cookieless_numbered.startMs) AS referrerHost,
+          argMin(cookieless_numbered.utmSource, cookieless_numbered.startMs) AS utmSource,
+          argMin(cookieless_numbered.utmMedium, cookieless_numbered.startMs) AS utmMedium,
+          argMin(cookieless_numbered.utmCampaign, cookieless_numbered.startMs) AS utmCampaign,
+          any(cookieless_numbered.country) AS country,
+          any(cookieless_numbered.deviceType) AS deviceType,
+          any(cookieless_numbered.browserName) AS browserName,
+          any(cookieless_numbered.osName) AS osName,
+          any(cookieless_numbered.language) AS language
+        FROM (SELECT
+          cookieless_sessions.sessionId AS sessionId,
+          cookieless_sessions.visitorId AS visitorId,
+          cookieless_sessions.startTime AS startTime,
+          cookieless_sessions.startMs AS startMs,
+          cookieless_sessions.endMs AS endMs,
+          cookieless_sessions.lastActivityAt AS lastActivityAt,
+          cookieless_sessions.pageViews AS pageViews,
+          cookieless_sessions.matched AS matched,
+          cookieless_sessions.userAgent AS userAgent,
+          cookieless_sessions.host AS host,
+          cookieless_sessions.entryPath AS entryPath,
+          cookieless_sessions.exitPath AS exitPath,
+          cookieless_sessions.referrerHost AS referrerHost,
+          cookieless_sessions.utmSource AS utmSource,
+          cookieless_sessions.utmMedium AS utmMedium,
+          cookieless_sessions.utmCampaign AS utmCampaign,
+          cookieless_sessions.country AS country,
+          cookieless_sessions.deviceType AS deviceType,
+          cookieless_sessions.browserName AS browserName,
+          cookieless_sessions.osName AS osName,
+          cookieless_sessions.language AS language,
+          sum(toUInt8(cookieless_sessions.startMs > cookieless_sessions.priorEndMs + 1800000)) OVER (PARTITION BY cookieless_sessions.visitorId ORDER BY cookieless_sessions.startMs ASC, cookieless_sessions.sessionId ASC ROWS BETWEEN UNBOUNDED PRECEDING AND CURRENT ROW) AS visitIndex
+        FROM (SELECT
+          session_replays.SessionId AS sessionId,
+          argMax(session_replays.VisitorId, session_replays.Version) AS visitorId,
+          min(session_replays.StartTime) AS startTime,
+          min(toUInt64(toUnixTimestamp64Milli(session_replays.StartTime))) AS startMs,
+          max(if(session_replays.DurationMs IS NOT NULL, toUInt64(toUnixTimestamp64Milli(session_replays.StartTime)) + assumeNotNull(session_replays.DurationMs), toUInt64(toUnixTimestamp64Milli(coalesce(session_replays.LastActivityAt, session_replays.StartTime))))) AS endMs,
+          max(max(if(session_replays.DurationMs IS NOT NULL, toUInt64(toUnixTimestamp64Milli(session_replays.StartTime)) + assumeNotNull(session_replays.DurationMs), toUInt64(toUnixTimestamp64Milli(coalesce(session_replays.LastActivityAt, session_replays.StartTime)))))) OVER (PARTITION BY argMax(session_replays.VisitorId, session_replays.Version) ORDER BY min(toUInt64(toUnixTimestamp64Milli(session_replays.StartTime))) ASC, session_replays.SessionId ASC ROWS BETWEEN UNBOUNDED PRECEDING AND 1 PRECEDING) AS priorEndMs,
+          max(coalesce(session_replays.LastActivityAt, session_replays.StartTime)) AS lastActivityAt,
+          max(session_replays.PageViews) AS pageViews,
+          max(toUInt8((session_replays.SessionId IN (SELECT
+          session_events.SessionId AS sessionId
+        FROM session_events
+        WHERE session_events.OrgId = 'org_sql_catalog'
+          AND session_events.Timestamp >= '2026-01-01 10:30:00'
+          AND session_events.Timestamp <= '2026-01-03 14:15:00'
+          AND session_events.Type = 'navigation'
+          AND domain(session_events.Url) = 'maple.dev'
+          AND path(session_events.Url) = '/pricing'
+        GROUP BY sessionId) AND session_replays.SessionId IN (SELECT
+          session_events.SessionId AS sessionId
+        FROM session_events
+        WHERE session_events.OrgId = 'org_sql_catalog'
+          AND session_events.Timestamp >= '2026-01-01 10:30:00'
+          AND session_events.Timestamp <= '2026-01-03 14:15:00'
+          AND session_events.Type = 'custom'
+          AND session_events.Message = 'signup_started'
+        GROUP BY sessionId)))) AS matched,
+          any(session_replays.UserAgent) AS userAgent,
+          any(session_replays.Host) AS host,
+          any(session_replays.EntryPath) AS entryPath,
+          argMax(session_replays.ExitPath, session_replays.Version) AS exitPath,
+          any(session_replays.ReferrerHost) AS referrerHost,
+          any(session_replays.UtmSource) AS utmSource,
+          any(session_replays.UtmMedium) AS utmMedium,
+          any(session_replays.UtmCampaign) AS utmCampaign,
+          any(session_replays.Country) AS country,
+          any(session_replays.DeviceType) AS deviceType,
+          any(session_replays.BrowserName) AS browserName,
+          any(session_replays.OsName) AS osName,
+          any(session_replays.Language) AS language
+        FROM session_replays
+        WHERE session_replays.OrgId = 'org_sql_catalog'
+          AND session_replays.StartTime >= '2026-01-01 10:30:00'
+          AND session_replays.StartTime <= '2026-01-03 14:15:00'
+          AND session_replays.Country = 'DE'
+          AND session_replays.BrowserName = 'Chrome'
+          AND session_replays.OsName = 'macOS'
+          AND session_replays.Language = 'en-US'
+          AND session_replays.VisitorIsNew = 1
+          AND session_replays.VisitorIsNew = 2
+          AND session_replays.VisitorId != ''
+        GROUP BY sessionId) AS cookieless_sessions) AS cookieless_numbered
+        GROUP BY key
+        HAVING max(cookieless_numbered.matched) = 1
+          AND argMin(cookieless_numbered.referrerHost, cookieless_numbered.startMs) = 't.co'
+          AND argMin(cookieless_numbered.utmSource, cookieless_numbered.startMs) = 'twitter'
+          AND argMin(cookieless_numbered.utmMedium, cookieless_numbered.startMs) = 'social'
+          AND argMin(cookieless_numbered.utmCampaign, cookieless_numbered.startMs) = 'launch') AS cookieless_visits) AS cookieless_facets
+        WHERE tupleElement(cookieless_facets.facet, 2) != ''
+        GROUP BY name, facetType
+UNION ALL
+SELECT
+          tupleElement(cookieless_facets.facet, 2) AS name,
+          uniq(cookieless_facets.key) AS count,
+          tupleElement(cookieless_facets.facet, 1) AS facetType
+        FROM (SELECT
+          cookieless_visits.key AS key,
+          arrayJoin([tuple('browserName', cookieless_visits.browserName)]) AS facet
+        FROM (SELECT
+          concat(cookieless_numbered.visitorId, '#', toString(cookieless_numbered.visitIndex)) AS key,
+          any(cookieless_numbered.visitorId) AS visitorId,
+          2 AS visitorIsNew,
+          min(cookieless_numbered.startTime) AS startTime,
+          max(cookieless_numbered.lastActivityAt) AS lastActivityAt,
+          max(cookieless_numbered.endMs) - min(cookieless_numbered.startMs) AS durationMs,
+          sum(cookieless_numbered.pageViews) AS pageViews,
+          any(cookieless_numbered.userAgent) AS userAgent,
+          argMin(cookieless_numbered.host, cookieless_numbered.startMs) AS host,
+          argMin(cookieless_numbered.entryPath, cookieless_numbered.startMs) AS entryPath,
+          argMax(cookieless_numbered.exitPath, cookieless_numbered.endMs) AS exitPath,
+          argMin(cookieless_numbered.referrerHost, cookieless_numbered.startMs) AS referrerHost,
+          argMin(cookieless_numbered.utmSource, cookieless_numbered.startMs) AS utmSource,
+          argMin(cookieless_numbered.utmMedium, cookieless_numbered.startMs) AS utmMedium,
+          argMin(cookieless_numbered.utmCampaign, cookieless_numbered.startMs) AS utmCampaign,
+          any(cookieless_numbered.country) AS country,
+          any(cookieless_numbered.deviceType) AS deviceType,
+          any(cookieless_numbered.browserName) AS browserName,
+          any(cookieless_numbered.osName) AS osName,
+          any(cookieless_numbered.language) AS language
+        FROM (SELECT
+          cookieless_sessions.sessionId AS sessionId,
+          cookieless_sessions.visitorId AS visitorId,
+          cookieless_sessions.startTime AS startTime,
+          cookieless_sessions.startMs AS startMs,
+          cookieless_sessions.endMs AS endMs,
+          cookieless_sessions.lastActivityAt AS lastActivityAt,
+          cookieless_sessions.pageViews AS pageViews,
+          cookieless_sessions.matched AS matched,
+          cookieless_sessions.userAgent AS userAgent,
+          cookieless_sessions.host AS host,
+          cookieless_sessions.entryPath AS entryPath,
+          cookieless_sessions.exitPath AS exitPath,
+          cookieless_sessions.referrerHost AS referrerHost,
+          cookieless_sessions.utmSource AS utmSource,
+          cookieless_sessions.utmMedium AS utmMedium,
+          cookieless_sessions.utmCampaign AS utmCampaign,
+          cookieless_sessions.country AS country,
+          cookieless_sessions.deviceType AS deviceType,
+          cookieless_sessions.browserName AS browserName,
+          cookieless_sessions.osName AS osName,
+          cookieless_sessions.language AS language,
+          sum(toUInt8(cookieless_sessions.startMs > cookieless_sessions.priorEndMs + 1800000)) OVER (PARTITION BY cookieless_sessions.visitorId ORDER BY cookieless_sessions.startMs ASC, cookieless_sessions.sessionId ASC ROWS BETWEEN UNBOUNDED PRECEDING AND CURRENT ROW) AS visitIndex
+        FROM (SELECT
+          session_replays.SessionId AS sessionId,
+          argMax(session_replays.VisitorId, session_replays.Version) AS visitorId,
+          min(session_replays.StartTime) AS startTime,
+          min(toUInt64(toUnixTimestamp64Milli(session_replays.StartTime))) AS startMs,
+          max(if(session_replays.DurationMs IS NOT NULL, toUInt64(toUnixTimestamp64Milli(session_replays.StartTime)) + assumeNotNull(session_replays.DurationMs), toUInt64(toUnixTimestamp64Milli(coalesce(session_replays.LastActivityAt, session_replays.StartTime))))) AS endMs,
+          max(max(if(session_replays.DurationMs IS NOT NULL, toUInt64(toUnixTimestamp64Milli(session_replays.StartTime)) + assumeNotNull(session_replays.DurationMs), toUInt64(toUnixTimestamp64Milli(coalesce(session_replays.LastActivityAt, session_replays.StartTime)))))) OVER (PARTITION BY argMax(session_replays.VisitorId, session_replays.Version) ORDER BY min(toUInt64(toUnixTimestamp64Milli(session_replays.StartTime))) ASC, session_replays.SessionId ASC ROWS BETWEEN UNBOUNDED PRECEDING AND 1 PRECEDING) AS priorEndMs,
+          max(coalesce(session_replays.LastActivityAt, session_replays.StartTime)) AS lastActivityAt,
+          max(session_replays.PageViews) AS pageViews,
+          max(toUInt8((session_replays.SessionId IN (SELECT
+          session_events.SessionId AS sessionId
+        FROM session_events
+        WHERE session_events.OrgId = 'org_sql_catalog'
+          AND session_events.Timestamp >= '2026-01-01 10:30:00'
+          AND session_events.Timestamp <= '2026-01-03 14:15:00'
+          AND session_events.Type = 'navigation'
+          AND domain(session_events.Url) = 'maple.dev'
+          AND path(session_events.Url) = '/pricing'
+        GROUP BY sessionId) AND session_replays.SessionId IN (SELECT
+          session_events.SessionId AS sessionId
+        FROM session_events
+        WHERE session_events.OrgId = 'org_sql_catalog'
+          AND session_events.Timestamp >= '2026-01-01 10:30:00'
+          AND session_events.Timestamp <= '2026-01-03 14:15:00'
+          AND session_events.Type = 'custom'
+          AND session_events.Message = 'signup_started'
+        GROUP BY sessionId)))) AS matched,
+          any(session_replays.UserAgent) AS userAgent,
+          any(session_replays.Host) AS host,
+          any(session_replays.EntryPath) AS entryPath,
+          argMax(session_replays.ExitPath, session_replays.Version) AS exitPath,
+          any(session_replays.ReferrerHost) AS referrerHost,
+          any(session_replays.UtmSource) AS utmSource,
+          any(session_replays.UtmMedium) AS utmMedium,
+          any(session_replays.UtmCampaign) AS utmCampaign,
+          any(session_replays.Country) AS country,
+          any(session_replays.DeviceType) AS deviceType,
+          any(session_replays.BrowserName) AS browserName,
+          any(session_replays.OsName) AS osName,
+          any(session_replays.Language) AS language
+        FROM session_replays
+        WHERE session_replays.OrgId = 'org_sql_catalog'
+          AND session_replays.StartTime >= '2026-01-01 10:30:00'
+          AND session_replays.StartTime <= '2026-01-03 14:15:00'
+          AND session_replays.Country = 'DE'
+          AND session_replays.DeviceType = 'desktop'
+          AND session_replays.OsName = 'macOS'
+          AND session_replays.Language = 'en-US'
+          AND session_replays.VisitorIsNew = 1
+          AND session_replays.VisitorIsNew = 2
+          AND session_replays.VisitorId != ''
+        GROUP BY sessionId) AS cookieless_sessions) AS cookieless_numbered
+        GROUP BY key
+        HAVING max(cookieless_numbered.matched) = 1
+          AND argMin(cookieless_numbered.referrerHost, cookieless_numbered.startMs) = 't.co'
+          AND argMin(cookieless_numbered.utmSource, cookieless_numbered.startMs) = 'twitter'
+          AND argMin(cookieless_numbered.utmMedium, cookieless_numbered.startMs) = 'social'
+          AND argMin(cookieless_numbered.utmCampaign, cookieless_numbered.startMs) = 'launch') AS cookieless_visits) AS cookieless_facets
+        WHERE tupleElement(cookieless_facets.facet, 2) != ''
+        GROUP BY name, facetType
+UNION ALL
+SELECT
+          tupleElement(cookieless_facets.facet, 2) AS name,
+          uniq(cookieless_facets.key) AS count,
+          tupleElement(cookieless_facets.facet, 1) AS facetType
+        FROM (SELECT
+          cookieless_visits.key AS key,
+          arrayJoin([tuple('osName', cookieless_visits.osName)]) AS facet
+        FROM (SELECT
+          concat(cookieless_numbered.visitorId, '#', toString(cookieless_numbered.visitIndex)) AS key,
+          any(cookieless_numbered.visitorId) AS visitorId,
+          2 AS visitorIsNew,
+          min(cookieless_numbered.startTime) AS startTime,
+          max(cookieless_numbered.lastActivityAt) AS lastActivityAt,
+          max(cookieless_numbered.endMs) - min(cookieless_numbered.startMs) AS durationMs,
+          sum(cookieless_numbered.pageViews) AS pageViews,
+          any(cookieless_numbered.userAgent) AS userAgent,
+          argMin(cookieless_numbered.host, cookieless_numbered.startMs) AS host,
+          argMin(cookieless_numbered.entryPath, cookieless_numbered.startMs) AS entryPath,
+          argMax(cookieless_numbered.exitPath, cookieless_numbered.endMs) AS exitPath,
+          argMin(cookieless_numbered.referrerHost, cookieless_numbered.startMs) AS referrerHost,
+          argMin(cookieless_numbered.utmSource, cookieless_numbered.startMs) AS utmSource,
+          argMin(cookieless_numbered.utmMedium, cookieless_numbered.startMs) AS utmMedium,
+          argMin(cookieless_numbered.utmCampaign, cookieless_numbered.startMs) AS utmCampaign,
+          any(cookieless_numbered.country) AS country,
+          any(cookieless_numbered.deviceType) AS deviceType,
+          any(cookieless_numbered.browserName) AS browserName,
+          any(cookieless_numbered.osName) AS osName,
+          any(cookieless_numbered.language) AS language
+        FROM (SELECT
+          cookieless_sessions.sessionId AS sessionId,
+          cookieless_sessions.visitorId AS visitorId,
+          cookieless_sessions.startTime AS startTime,
+          cookieless_sessions.startMs AS startMs,
+          cookieless_sessions.endMs AS endMs,
+          cookieless_sessions.lastActivityAt AS lastActivityAt,
+          cookieless_sessions.pageViews AS pageViews,
+          cookieless_sessions.matched AS matched,
+          cookieless_sessions.userAgent AS userAgent,
+          cookieless_sessions.host AS host,
+          cookieless_sessions.entryPath AS entryPath,
+          cookieless_sessions.exitPath AS exitPath,
+          cookieless_sessions.referrerHost AS referrerHost,
+          cookieless_sessions.utmSource AS utmSource,
+          cookieless_sessions.utmMedium AS utmMedium,
+          cookieless_sessions.utmCampaign AS utmCampaign,
+          cookieless_sessions.country AS country,
+          cookieless_sessions.deviceType AS deviceType,
+          cookieless_sessions.browserName AS browserName,
+          cookieless_sessions.osName AS osName,
+          cookieless_sessions.language AS language,
+          sum(toUInt8(cookieless_sessions.startMs > cookieless_sessions.priorEndMs + 1800000)) OVER (PARTITION BY cookieless_sessions.visitorId ORDER BY cookieless_sessions.startMs ASC, cookieless_sessions.sessionId ASC ROWS BETWEEN UNBOUNDED PRECEDING AND CURRENT ROW) AS visitIndex
+        FROM (SELECT
+          session_replays.SessionId AS sessionId,
+          argMax(session_replays.VisitorId, session_replays.Version) AS visitorId,
+          min(session_replays.StartTime) AS startTime,
+          min(toUInt64(toUnixTimestamp64Milli(session_replays.StartTime))) AS startMs,
+          max(if(session_replays.DurationMs IS NOT NULL, toUInt64(toUnixTimestamp64Milli(session_replays.StartTime)) + assumeNotNull(session_replays.DurationMs), toUInt64(toUnixTimestamp64Milli(coalesce(session_replays.LastActivityAt, session_replays.StartTime))))) AS endMs,
+          max(max(if(session_replays.DurationMs IS NOT NULL, toUInt64(toUnixTimestamp64Milli(session_replays.StartTime)) + assumeNotNull(session_replays.DurationMs), toUInt64(toUnixTimestamp64Milli(coalesce(session_replays.LastActivityAt, session_replays.StartTime)))))) OVER (PARTITION BY argMax(session_replays.VisitorId, session_replays.Version) ORDER BY min(toUInt64(toUnixTimestamp64Milli(session_replays.StartTime))) ASC, session_replays.SessionId ASC ROWS BETWEEN UNBOUNDED PRECEDING AND 1 PRECEDING) AS priorEndMs,
+          max(coalesce(session_replays.LastActivityAt, session_replays.StartTime)) AS lastActivityAt,
+          max(session_replays.PageViews) AS pageViews,
+          max(toUInt8((session_replays.SessionId IN (SELECT
+          session_events.SessionId AS sessionId
+        FROM session_events
+        WHERE session_events.OrgId = 'org_sql_catalog'
+          AND session_events.Timestamp >= '2026-01-01 10:30:00'
+          AND session_events.Timestamp <= '2026-01-03 14:15:00'
+          AND session_events.Type = 'navigation'
+          AND domain(session_events.Url) = 'maple.dev'
+          AND path(session_events.Url) = '/pricing'
+        GROUP BY sessionId) AND session_replays.SessionId IN (SELECT
+          session_events.SessionId AS sessionId
+        FROM session_events
+        WHERE session_events.OrgId = 'org_sql_catalog'
+          AND session_events.Timestamp >= '2026-01-01 10:30:00'
+          AND session_events.Timestamp <= '2026-01-03 14:15:00'
+          AND session_events.Type = 'custom'
+          AND session_events.Message = 'signup_started'
+        GROUP BY sessionId)))) AS matched,
+          any(session_replays.UserAgent) AS userAgent,
+          any(session_replays.Host) AS host,
+          any(session_replays.EntryPath) AS entryPath,
+          argMax(session_replays.ExitPath, session_replays.Version) AS exitPath,
+          any(session_replays.ReferrerHost) AS referrerHost,
+          any(session_replays.UtmSource) AS utmSource,
+          any(session_replays.UtmMedium) AS utmMedium,
+          any(session_replays.UtmCampaign) AS utmCampaign,
+          any(session_replays.Country) AS country,
+          any(session_replays.DeviceType) AS deviceType,
+          any(session_replays.BrowserName) AS browserName,
+          any(session_replays.OsName) AS osName,
+          any(session_replays.Language) AS language
+        FROM session_replays
+        WHERE session_replays.OrgId = 'org_sql_catalog'
+          AND session_replays.StartTime >= '2026-01-01 10:30:00'
+          AND session_replays.StartTime <= '2026-01-03 14:15:00'
+          AND session_replays.Country = 'DE'
+          AND session_replays.DeviceType = 'desktop'
+          AND session_replays.BrowserName = 'Chrome'
+          AND session_replays.Language = 'en-US'
+          AND session_replays.VisitorIsNew = 1
+          AND session_replays.VisitorIsNew = 2
+          AND session_replays.VisitorId != ''
+        GROUP BY sessionId) AS cookieless_sessions) AS cookieless_numbered
+        GROUP BY key
+        HAVING max(cookieless_numbered.matched) = 1
+          AND argMin(cookieless_numbered.referrerHost, cookieless_numbered.startMs) = 't.co'
+          AND argMin(cookieless_numbered.utmSource, cookieless_numbered.startMs) = 'twitter'
+          AND argMin(cookieless_numbered.utmMedium, cookieless_numbered.startMs) = 'social'
+          AND argMin(cookieless_numbered.utmCampaign, cookieless_numbered.startMs) = 'launch') AS cookieless_visits) AS cookieless_facets
+        WHERE tupleElement(cookieless_facets.facet, 2) != ''
+        GROUP BY name, facetType
+UNION ALL
+SELECT
+          tupleElement(cookieless_facets.facet, 2) AS name,
+          uniq(cookieless_facets.key) AS count,
+          tupleElement(cookieless_facets.facet, 1) AS facetType
+        FROM (SELECT
+          cookieless_visits.key AS key,
+          arrayJoin([tuple('language', cookieless_visits.language)]) AS facet
+        FROM (SELECT
+          concat(cookieless_numbered.visitorId, '#', toString(cookieless_numbered.visitIndex)) AS key,
+          any(cookieless_numbered.visitorId) AS visitorId,
+          2 AS visitorIsNew,
+          min(cookieless_numbered.startTime) AS startTime,
+          max(cookieless_numbered.lastActivityAt) AS lastActivityAt,
+          max(cookieless_numbered.endMs) - min(cookieless_numbered.startMs) AS durationMs,
+          sum(cookieless_numbered.pageViews) AS pageViews,
+          any(cookieless_numbered.userAgent) AS userAgent,
+          argMin(cookieless_numbered.host, cookieless_numbered.startMs) AS host,
+          argMin(cookieless_numbered.entryPath, cookieless_numbered.startMs) AS entryPath,
+          argMax(cookieless_numbered.exitPath, cookieless_numbered.endMs) AS exitPath,
+          argMin(cookieless_numbered.referrerHost, cookieless_numbered.startMs) AS referrerHost,
+          argMin(cookieless_numbered.utmSource, cookieless_numbered.startMs) AS utmSource,
+          argMin(cookieless_numbered.utmMedium, cookieless_numbered.startMs) AS utmMedium,
+          argMin(cookieless_numbered.utmCampaign, cookieless_numbered.startMs) AS utmCampaign,
+          any(cookieless_numbered.country) AS country,
+          any(cookieless_numbered.deviceType) AS deviceType,
+          any(cookieless_numbered.browserName) AS browserName,
+          any(cookieless_numbered.osName) AS osName,
+          any(cookieless_numbered.language) AS language
+        FROM (SELECT
+          cookieless_sessions.sessionId AS sessionId,
+          cookieless_sessions.visitorId AS visitorId,
+          cookieless_sessions.startTime AS startTime,
+          cookieless_sessions.startMs AS startMs,
+          cookieless_sessions.endMs AS endMs,
+          cookieless_sessions.lastActivityAt AS lastActivityAt,
+          cookieless_sessions.pageViews AS pageViews,
+          cookieless_sessions.matched AS matched,
+          cookieless_sessions.userAgent AS userAgent,
+          cookieless_sessions.host AS host,
+          cookieless_sessions.entryPath AS entryPath,
+          cookieless_sessions.exitPath AS exitPath,
+          cookieless_sessions.referrerHost AS referrerHost,
+          cookieless_sessions.utmSource AS utmSource,
+          cookieless_sessions.utmMedium AS utmMedium,
+          cookieless_sessions.utmCampaign AS utmCampaign,
+          cookieless_sessions.country AS country,
+          cookieless_sessions.deviceType AS deviceType,
+          cookieless_sessions.browserName AS browserName,
+          cookieless_sessions.osName AS osName,
+          cookieless_sessions.language AS language,
+          sum(toUInt8(cookieless_sessions.startMs > cookieless_sessions.priorEndMs + 1800000)) OVER (PARTITION BY cookieless_sessions.visitorId ORDER BY cookieless_sessions.startMs ASC, cookieless_sessions.sessionId ASC ROWS BETWEEN UNBOUNDED PRECEDING AND CURRENT ROW) AS visitIndex
+        FROM (SELECT
+          session_replays.SessionId AS sessionId,
+          argMax(session_replays.VisitorId, session_replays.Version) AS visitorId,
+          min(session_replays.StartTime) AS startTime,
+          min(toUInt64(toUnixTimestamp64Milli(session_replays.StartTime))) AS startMs,
+          max(if(session_replays.DurationMs IS NOT NULL, toUInt64(toUnixTimestamp64Milli(session_replays.StartTime)) + assumeNotNull(session_replays.DurationMs), toUInt64(toUnixTimestamp64Milli(coalesce(session_replays.LastActivityAt, session_replays.StartTime))))) AS endMs,
+          max(max(if(session_replays.DurationMs IS NOT NULL, toUInt64(toUnixTimestamp64Milli(session_replays.StartTime)) + assumeNotNull(session_replays.DurationMs), toUInt64(toUnixTimestamp64Milli(coalesce(session_replays.LastActivityAt, session_replays.StartTime)))))) OVER (PARTITION BY argMax(session_replays.VisitorId, session_replays.Version) ORDER BY min(toUInt64(toUnixTimestamp64Milli(session_replays.StartTime))) ASC, session_replays.SessionId ASC ROWS BETWEEN UNBOUNDED PRECEDING AND 1 PRECEDING) AS priorEndMs,
+          max(coalesce(session_replays.LastActivityAt, session_replays.StartTime)) AS lastActivityAt,
+          max(session_replays.PageViews) AS pageViews,
+          max(toUInt8((session_replays.SessionId IN (SELECT
+          session_events.SessionId AS sessionId
+        FROM session_events
+        WHERE session_events.OrgId = 'org_sql_catalog'
+          AND session_events.Timestamp >= '2026-01-01 10:30:00'
+          AND session_events.Timestamp <= '2026-01-03 14:15:00'
+          AND session_events.Type = 'navigation'
+          AND domain(session_events.Url) = 'maple.dev'
+          AND path(session_events.Url) = '/pricing'
+        GROUP BY sessionId) AND session_replays.SessionId IN (SELECT
+          session_events.SessionId AS sessionId
+        FROM session_events
+        WHERE session_events.OrgId = 'org_sql_catalog'
+          AND session_events.Timestamp >= '2026-01-01 10:30:00'
+          AND session_events.Timestamp <= '2026-01-03 14:15:00'
+          AND session_events.Type = 'custom'
+          AND session_events.Message = 'signup_started'
+        GROUP BY sessionId)))) AS matched,
+          any(session_replays.UserAgent) AS userAgent,
+          any(session_replays.Host) AS host,
+          any(session_replays.EntryPath) AS entryPath,
+          argMax(session_replays.ExitPath, session_replays.Version) AS exitPath,
+          any(session_replays.ReferrerHost) AS referrerHost,
+          any(session_replays.UtmSource) AS utmSource,
+          any(session_replays.UtmMedium) AS utmMedium,
+          any(session_replays.UtmCampaign) AS utmCampaign,
+          any(session_replays.Country) AS country,
+          any(session_replays.DeviceType) AS deviceType,
+          any(session_replays.BrowserName) AS browserName,
+          any(session_replays.OsName) AS osName,
+          any(session_replays.Language) AS language
+        FROM session_replays
+        WHERE session_replays.OrgId = 'org_sql_catalog'
+          AND session_replays.StartTime >= '2026-01-01 10:30:00'
+          AND session_replays.StartTime <= '2026-01-03 14:15:00'
+          AND session_replays.Country = 'DE'
+          AND session_replays.DeviceType = 'desktop'
+          AND session_replays.BrowserName = 'Chrome'
+          AND session_replays.OsName = 'macOS'
+          AND session_replays.VisitorIsNew = 1
+          AND session_replays.VisitorIsNew = 2
+          AND session_replays.VisitorId != ''
+        GROUP BY sessionId) AS cookieless_sessions) AS cookieless_numbered
+        GROUP BY key
+        HAVING max(cookieless_numbered.matched) = 1
+          AND argMin(cookieless_numbered.referrerHost, cookieless_numbered.startMs) = 't.co'
+          AND argMin(cookieless_numbered.utmSource, cookieless_numbered.startMs) = 'twitter'
+          AND argMin(cookieless_numbered.utmMedium, cookieless_numbered.startMs) = 'social'
+          AND argMin(cookieless_numbered.utmCampaign, cookieless_numbered.startMs) = 'launch') AS cookieless_visits) AS cookieless_facets
+        WHERE tupleElement(cookieless_facets.facet, 2) != ''
+        GROUP BY name, facetType
+UNION ALL
+SELECT
+          tupleElement(cookieless_facets.facet, 2) AS name,
+          uniq(cookieless_facets.key) AS count,
+          tupleElement(cookieless_facets.facet, 1) AS facetType
+        FROM (SELECT
+          cookieless_visits.key AS key,
+          arrayJoin([tuple('utmSource', if(cookieless_visits.utmSource = '', '(none)', cookieless_visits.utmSource))]) AS facet
+        FROM (SELECT
+          concat(cookieless_numbered.visitorId, '#', toString(cookieless_numbered.visitIndex)) AS key,
+          any(cookieless_numbered.visitorId) AS visitorId,
+          2 AS visitorIsNew,
+          min(cookieless_numbered.startTime) AS startTime,
+          max(cookieless_numbered.lastActivityAt) AS lastActivityAt,
+          max(cookieless_numbered.endMs) - min(cookieless_numbered.startMs) AS durationMs,
+          sum(cookieless_numbered.pageViews) AS pageViews,
+          any(cookieless_numbered.userAgent) AS userAgent,
+          argMin(cookieless_numbered.host, cookieless_numbered.startMs) AS host,
+          argMin(cookieless_numbered.entryPath, cookieless_numbered.startMs) AS entryPath,
+          argMax(cookieless_numbered.exitPath, cookieless_numbered.endMs) AS exitPath,
+          argMin(cookieless_numbered.referrerHost, cookieless_numbered.startMs) AS referrerHost,
+          argMin(cookieless_numbered.utmSource, cookieless_numbered.startMs) AS utmSource,
+          argMin(cookieless_numbered.utmMedium, cookieless_numbered.startMs) AS utmMedium,
+          argMin(cookieless_numbered.utmCampaign, cookieless_numbered.startMs) AS utmCampaign,
+          any(cookieless_numbered.country) AS country,
+          any(cookieless_numbered.deviceType) AS deviceType,
+          any(cookieless_numbered.browserName) AS browserName,
+          any(cookieless_numbered.osName) AS osName,
+          any(cookieless_numbered.language) AS language
+        FROM (SELECT
+          cookieless_sessions.sessionId AS sessionId,
+          cookieless_sessions.visitorId AS visitorId,
+          cookieless_sessions.startTime AS startTime,
+          cookieless_sessions.startMs AS startMs,
+          cookieless_sessions.endMs AS endMs,
+          cookieless_sessions.lastActivityAt AS lastActivityAt,
+          cookieless_sessions.pageViews AS pageViews,
+          cookieless_sessions.matched AS matched,
+          cookieless_sessions.userAgent AS userAgent,
+          cookieless_sessions.host AS host,
+          cookieless_sessions.entryPath AS entryPath,
+          cookieless_sessions.exitPath AS exitPath,
+          cookieless_sessions.referrerHost AS referrerHost,
+          cookieless_sessions.utmSource AS utmSource,
+          cookieless_sessions.utmMedium AS utmMedium,
+          cookieless_sessions.utmCampaign AS utmCampaign,
+          cookieless_sessions.country AS country,
+          cookieless_sessions.deviceType AS deviceType,
+          cookieless_sessions.browserName AS browserName,
+          cookieless_sessions.osName AS osName,
+          cookieless_sessions.language AS language,
+          sum(toUInt8(cookieless_sessions.startMs > cookieless_sessions.priorEndMs + 1800000)) OVER (PARTITION BY cookieless_sessions.visitorId ORDER BY cookieless_sessions.startMs ASC, cookieless_sessions.sessionId ASC ROWS BETWEEN UNBOUNDED PRECEDING AND CURRENT ROW) AS visitIndex
+        FROM (SELECT
+          session_replays.SessionId AS sessionId,
+          argMax(session_replays.VisitorId, session_replays.Version) AS visitorId,
+          min(session_replays.StartTime) AS startTime,
+          min(toUInt64(toUnixTimestamp64Milli(session_replays.StartTime))) AS startMs,
+          max(if(session_replays.DurationMs IS NOT NULL, toUInt64(toUnixTimestamp64Milli(session_replays.StartTime)) + assumeNotNull(session_replays.DurationMs), toUInt64(toUnixTimestamp64Milli(coalesce(session_replays.LastActivityAt, session_replays.StartTime))))) AS endMs,
+          max(max(if(session_replays.DurationMs IS NOT NULL, toUInt64(toUnixTimestamp64Milli(session_replays.StartTime)) + assumeNotNull(session_replays.DurationMs), toUInt64(toUnixTimestamp64Milli(coalesce(session_replays.LastActivityAt, session_replays.StartTime)))))) OVER (PARTITION BY argMax(session_replays.VisitorId, session_replays.Version) ORDER BY min(toUInt64(toUnixTimestamp64Milli(session_replays.StartTime))) ASC, session_replays.SessionId ASC ROWS BETWEEN UNBOUNDED PRECEDING AND 1 PRECEDING) AS priorEndMs,
+          max(coalesce(session_replays.LastActivityAt, session_replays.StartTime)) AS lastActivityAt,
+          max(session_replays.PageViews) AS pageViews,
+          max(toUInt8((session_replays.SessionId IN (SELECT
+          session_events.SessionId AS sessionId
+        FROM session_events
+        WHERE session_events.OrgId = 'org_sql_catalog'
+          AND session_events.Timestamp >= '2026-01-01 10:30:00'
+          AND session_events.Timestamp <= '2026-01-03 14:15:00'
+          AND session_events.Type = 'navigation'
+          AND domain(session_events.Url) = 'maple.dev'
+          AND path(session_events.Url) = '/pricing'
+        GROUP BY sessionId) AND session_replays.SessionId IN (SELECT
+          session_events.SessionId AS sessionId
+        FROM session_events
+        WHERE session_events.OrgId = 'org_sql_catalog'
+          AND session_events.Timestamp >= '2026-01-01 10:30:00'
+          AND session_events.Timestamp <= '2026-01-03 14:15:00'
+          AND session_events.Type = 'custom'
+          AND session_events.Message = 'signup_started'
+        GROUP BY sessionId)))) AS matched,
+          any(session_replays.UserAgent) AS userAgent,
+          any(session_replays.Host) AS host,
+          any(session_replays.EntryPath) AS entryPath,
+          argMax(session_replays.ExitPath, session_replays.Version) AS exitPath,
+          any(session_replays.ReferrerHost) AS referrerHost,
+          any(session_replays.UtmSource) AS utmSource,
+          any(session_replays.UtmMedium) AS utmMedium,
+          any(session_replays.UtmCampaign) AS utmCampaign,
+          any(session_replays.Country) AS country,
+          any(session_replays.DeviceType) AS deviceType,
+          any(session_replays.BrowserName) AS browserName,
+          any(session_replays.OsName) AS osName,
+          any(session_replays.Language) AS language
+        FROM session_replays
+        WHERE session_replays.OrgId = 'org_sql_catalog'
+          AND session_replays.StartTime >= '2026-01-01 10:30:00'
+          AND session_replays.StartTime <= '2026-01-03 14:15:00'
+          AND session_replays.Country = 'DE'
+          AND session_replays.DeviceType = 'desktop'
+          AND session_replays.BrowserName = 'Chrome'
+          AND session_replays.OsName = 'macOS'
+          AND session_replays.Language = 'en-US'
+          AND session_replays.VisitorIsNew = 1
+          AND session_replays.VisitorIsNew = 2
+          AND session_replays.VisitorId != ''
+        GROUP BY sessionId) AS cookieless_sessions) AS cookieless_numbered
+        GROUP BY key
+        HAVING max(cookieless_numbered.matched) = 1
+          AND argMin(cookieless_numbered.referrerHost, cookieless_numbered.startMs) = 't.co'
+          AND argMin(cookieless_numbered.utmMedium, cookieless_numbered.startMs) = 'social'
+          AND argMin(cookieless_numbered.utmCampaign, cookieless_numbered.startMs) = 'launch') AS cookieless_visits) AS cookieless_facets
+        WHERE tupleElement(cookieless_facets.facet, 2) != ''
+        GROUP BY name, facetType
+UNION ALL
+SELECT
+          tupleElement(cookieless_facets.facet, 2) AS name,
+          uniq(cookieless_facets.key) AS count,
+          tupleElement(cookieless_facets.facet, 1) AS facetType
+        FROM (SELECT
+          cookieless_visits.key AS key,
+          arrayJoin([tuple('utmMedium', if(cookieless_visits.utmMedium = '', '(none)', cookieless_visits.utmMedium))]) AS facet
+        FROM (SELECT
+          concat(cookieless_numbered.visitorId, '#', toString(cookieless_numbered.visitIndex)) AS key,
+          any(cookieless_numbered.visitorId) AS visitorId,
+          2 AS visitorIsNew,
+          min(cookieless_numbered.startTime) AS startTime,
+          max(cookieless_numbered.lastActivityAt) AS lastActivityAt,
+          max(cookieless_numbered.endMs) - min(cookieless_numbered.startMs) AS durationMs,
+          sum(cookieless_numbered.pageViews) AS pageViews,
+          any(cookieless_numbered.userAgent) AS userAgent,
+          argMin(cookieless_numbered.host, cookieless_numbered.startMs) AS host,
+          argMin(cookieless_numbered.entryPath, cookieless_numbered.startMs) AS entryPath,
+          argMax(cookieless_numbered.exitPath, cookieless_numbered.endMs) AS exitPath,
+          argMin(cookieless_numbered.referrerHost, cookieless_numbered.startMs) AS referrerHost,
+          argMin(cookieless_numbered.utmSource, cookieless_numbered.startMs) AS utmSource,
+          argMin(cookieless_numbered.utmMedium, cookieless_numbered.startMs) AS utmMedium,
+          argMin(cookieless_numbered.utmCampaign, cookieless_numbered.startMs) AS utmCampaign,
+          any(cookieless_numbered.country) AS country,
+          any(cookieless_numbered.deviceType) AS deviceType,
+          any(cookieless_numbered.browserName) AS browserName,
+          any(cookieless_numbered.osName) AS osName,
+          any(cookieless_numbered.language) AS language
+        FROM (SELECT
+          cookieless_sessions.sessionId AS sessionId,
+          cookieless_sessions.visitorId AS visitorId,
+          cookieless_sessions.startTime AS startTime,
+          cookieless_sessions.startMs AS startMs,
+          cookieless_sessions.endMs AS endMs,
+          cookieless_sessions.lastActivityAt AS lastActivityAt,
+          cookieless_sessions.pageViews AS pageViews,
+          cookieless_sessions.matched AS matched,
+          cookieless_sessions.userAgent AS userAgent,
+          cookieless_sessions.host AS host,
+          cookieless_sessions.entryPath AS entryPath,
+          cookieless_sessions.exitPath AS exitPath,
+          cookieless_sessions.referrerHost AS referrerHost,
+          cookieless_sessions.utmSource AS utmSource,
+          cookieless_sessions.utmMedium AS utmMedium,
+          cookieless_sessions.utmCampaign AS utmCampaign,
+          cookieless_sessions.country AS country,
+          cookieless_sessions.deviceType AS deviceType,
+          cookieless_sessions.browserName AS browserName,
+          cookieless_sessions.osName AS osName,
+          cookieless_sessions.language AS language,
+          sum(toUInt8(cookieless_sessions.startMs > cookieless_sessions.priorEndMs + 1800000)) OVER (PARTITION BY cookieless_sessions.visitorId ORDER BY cookieless_sessions.startMs ASC, cookieless_sessions.sessionId ASC ROWS BETWEEN UNBOUNDED PRECEDING AND CURRENT ROW) AS visitIndex
+        FROM (SELECT
+          session_replays.SessionId AS sessionId,
+          argMax(session_replays.VisitorId, session_replays.Version) AS visitorId,
+          min(session_replays.StartTime) AS startTime,
+          min(toUInt64(toUnixTimestamp64Milli(session_replays.StartTime))) AS startMs,
+          max(if(session_replays.DurationMs IS NOT NULL, toUInt64(toUnixTimestamp64Milli(session_replays.StartTime)) + assumeNotNull(session_replays.DurationMs), toUInt64(toUnixTimestamp64Milli(coalesce(session_replays.LastActivityAt, session_replays.StartTime))))) AS endMs,
+          max(max(if(session_replays.DurationMs IS NOT NULL, toUInt64(toUnixTimestamp64Milli(session_replays.StartTime)) + assumeNotNull(session_replays.DurationMs), toUInt64(toUnixTimestamp64Milli(coalesce(session_replays.LastActivityAt, session_replays.StartTime)))))) OVER (PARTITION BY argMax(session_replays.VisitorId, session_replays.Version) ORDER BY min(toUInt64(toUnixTimestamp64Milli(session_replays.StartTime))) ASC, session_replays.SessionId ASC ROWS BETWEEN UNBOUNDED PRECEDING AND 1 PRECEDING) AS priorEndMs,
+          max(coalesce(session_replays.LastActivityAt, session_replays.StartTime)) AS lastActivityAt,
+          max(session_replays.PageViews) AS pageViews,
+          max(toUInt8((session_replays.SessionId IN (SELECT
+          session_events.SessionId AS sessionId
+        FROM session_events
+        WHERE session_events.OrgId = 'org_sql_catalog'
+          AND session_events.Timestamp >= '2026-01-01 10:30:00'
+          AND session_events.Timestamp <= '2026-01-03 14:15:00'
+          AND session_events.Type = 'navigation'
+          AND domain(session_events.Url) = 'maple.dev'
+          AND path(session_events.Url) = '/pricing'
+        GROUP BY sessionId) AND session_replays.SessionId IN (SELECT
+          session_events.SessionId AS sessionId
+        FROM session_events
+        WHERE session_events.OrgId = 'org_sql_catalog'
+          AND session_events.Timestamp >= '2026-01-01 10:30:00'
+          AND session_events.Timestamp <= '2026-01-03 14:15:00'
+          AND session_events.Type = 'custom'
+          AND session_events.Message = 'signup_started'
+        GROUP BY sessionId)))) AS matched,
+          any(session_replays.UserAgent) AS userAgent,
+          any(session_replays.Host) AS host,
+          any(session_replays.EntryPath) AS entryPath,
+          argMax(session_replays.ExitPath, session_replays.Version) AS exitPath,
+          any(session_replays.ReferrerHost) AS referrerHost,
+          any(session_replays.UtmSource) AS utmSource,
+          any(session_replays.UtmMedium) AS utmMedium,
+          any(session_replays.UtmCampaign) AS utmCampaign,
+          any(session_replays.Country) AS country,
+          any(session_replays.DeviceType) AS deviceType,
+          any(session_replays.BrowserName) AS browserName,
+          any(session_replays.OsName) AS osName,
+          any(session_replays.Language) AS language
+        FROM session_replays
+        WHERE session_replays.OrgId = 'org_sql_catalog'
+          AND session_replays.StartTime >= '2026-01-01 10:30:00'
+          AND session_replays.StartTime <= '2026-01-03 14:15:00'
+          AND session_replays.Country = 'DE'
+          AND session_replays.DeviceType = 'desktop'
+          AND session_replays.BrowserName = 'Chrome'
+          AND session_replays.OsName = 'macOS'
+          AND session_replays.Language = 'en-US'
+          AND session_replays.VisitorIsNew = 1
+          AND session_replays.VisitorIsNew = 2
+          AND session_replays.VisitorId != ''
+        GROUP BY sessionId) AS cookieless_sessions) AS cookieless_numbered
+        GROUP BY key
+        HAVING max(cookieless_numbered.matched) = 1
+          AND argMin(cookieless_numbered.referrerHost, cookieless_numbered.startMs) = 't.co'
+          AND argMin(cookieless_numbered.utmSource, cookieless_numbered.startMs) = 'twitter'
+          AND argMin(cookieless_numbered.utmCampaign, cookieless_numbered.startMs) = 'launch') AS cookieless_visits) AS cookieless_facets
+        WHERE tupleElement(cookieless_facets.facet, 2) != ''
+        GROUP BY name, facetType
+UNION ALL
+SELECT
+          tupleElement(cookieless_facets.facet, 2) AS name,
+          uniq(cookieless_facets.key) AS count,
+          tupleElement(cookieless_facets.facet, 1) AS facetType
+        FROM (SELECT
+          cookieless_visits.key AS key,
+          arrayJoin([tuple('utmCampaign', if(cookieless_visits.utmCampaign = '', '(none)', cookieless_visits.utmCampaign))]) AS facet
+        FROM (SELECT
+          concat(cookieless_numbered.visitorId, '#', toString(cookieless_numbered.visitIndex)) AS key,
+          any(cookieless_numbered.visitorId) AS visitorId,
+          2 AS visitorIsNew,
+          min(cookieless_numbered.startTime) AS startTime,
+          max(cookieless_numbered.lastActivityAt) AS lastActivityAt,
+          max(cookieless_numbered.endMs) - min(cookieless_numbered.startMs) AS durationMs,
+          sum(cookieless_numbered.pageViews) AS pageViews,
+          any(cookieless_numbered.userAgent) AS userAgent,
+          argMin(cookieless_numbered.host, cookieless_numbered.startMs) AS host,
+          argMin(cookieless_numbered.entryPath, cookieless_numbered.startMs) AS entryPath,
+          argMax(cookieless_numbered.exitPath, cookieless_numbered.endMs) AS exitPath,
+          argMin(cookieless_numbered.referrerHost, cookieless_numbered.startMs) AS referrerHost,
+          argMin(cookieless_numbered.utmSource, cookieless_numbered.startMs) AS utmSource,
+          argMin(cookieless_numbered.utmMedium, cookieless_numbered.startMs) AS utmMedium,
+          argMin(cookieless_numbered.utmCampaign, cookieless_numbered.startMs) AS utmCampaign,
+          any(cookieless_numbered.country) AS country,
+          any(cookieless_numbered.deviceType) AS deviceType,
+          any(cookieless_numbered.browserName) AS browserName,
+          any(cookieless_numbered.osName) AS osName,
+          any(cookieless_numbered.language) AS language
+        FROM (SELECT
+          cookieless_sessions.sessionId AS sessionId,
+          cookieless_sessions.visitorId AS visitorId,
+          cookieless_sessions.startTime AS startTime,
+          cookieless_sessions.startMs AS startMs,
+          cookieless_sessions.endMs AS endMs,
+          cookieless_sessions.lastActivityAt AS lastActivityAt,
+          cookieless_sessions.pageViews AS pageViews,
+          cookieless_sessions.matched AS matched,
+          cookieless_sessions.userAgent AS userAgent,
+          cookieless_sessions.host AS host,
+          cookieless_sessions.entryPath AS entryPath,
+          cookieless_sessions.exitPath AS exitPath,
+          cookieless_sessions.referrerHost AS referrerHost,
+          cookieless_sessions.utmSource AS utmSource,
+          cookieless_sessions.utmMedium AS utmMedium,
+          cookieless_sessions.utmCampaign AS utmCampaign,
+          cookieless_sessions.country AS country,
+          cookieless_sessions.deviceType AS deviceType,
+          cookieless_sessions.browserName AS browserName,
+          cookieless_sessions.osName AS osName,
+          cookieless_sessions.language AS language,
+          sum(toUInt8(cookieless_sessions.startMs > cookieless_sessions.priorEndMs + 1800000)) OVER (PARTITION BY cookieless_sessions.visitorId ORDER BY cookieless_sessions.startMs ASC, cookieless_sessions.sessionId ASC ROWS BETWEEN UNBOUNDED PRECEDING AND CURRENT ROW) AS visitIndex
+        FROM (SELECT
+          session_replays.SessionId AS sessionId,
+          argMax(session_replays.VisitorId, session_replays.Version) AS visitorId,
+          min(session_replays.StartTime) AS startTime,
+          min(toUInt64(toUnixTimestamp64Milli(session_replays.StartTime))) AS startMs,
+          max(if(session_replays.DurationMs IS NOT NULL, toUInt64(toUnixTimestamp64Milli(session_replays.StartTime)) + assumeNotNull(session_replays.DurationMs), toUInt64(toUnixTimestamp64Milli(coalesce(session_replays.LastActivityAt, session_replays.StartTime))))) AS endMs,
+          max(max(if(session_replays.DurationMs IS NOT NULL, toUInt64(toUnixTimestamp64Milli(session_replays.StartTime)) + assumeNotNull(session_replays.DurationMs), toUInt64(toUnixTimestamp64Milli(coalesce(session_replays.LastActivityAt, session_replays.StartTime)))))) OVER (PARTITION BY argMax(session_replays.VisitorId, session_replays.Version) ORDER BY min(toUInt64(toUnixTimestamp64Milli(session_replays.StartTime))) ASC, session_replays.SessionId ASC ROWS BETWEEN UNBOUNDED PRECEDING AND 1 PRECEDING) AS priorEndMs,
+          max(coalesce(session_replays.LastActivityAt, session_replays.StartTime)) AS lastActivityAt,
+          max(session_replays.PageViews) AS pageViews,
+          max(toUInt8((session_replays.SessionId IN (SELECT
+          session_events.SessionId AS sessionId
+        FROM session_events
+        WHERE session_events.OrgId = 'org_sql_catalog'
+          AND session_events.Timestamp >= '2026-01-01 10:30:00'
+          AND session_events.Timestamp <= '2026-01-03 14:15:00'
+          AND session_events.Type = 'navigation'
+          AND domain(session_events.Url) = 'maple.dev'
+          AND path(session_events.Url) = '/pricing'
+        GROUP BY sessionId) AND session_replays.SessionId IN (SELECT
+          session_events.SessionId AS sessionId
+        FROM session_events
+        WHERE session_events.OrgId = 'org_sql_catalog'
+          AND session_events.Timestamp >= '2026-01-01 10:30:00'
+          AND session_events.Timestamp <= '2026-01-03 14:15:00'
+          AND session_events.Type = 'custom'
+          AND session_events.Message = 'signup_started'
+        GROUP BY sessionId)))) AS matched,
+          any(session_replays.UserAgent) AS userAgent,
+          any(session_replays.Host) AS host,
+          any(session_replays.EntryPath) AS entryPath,
+          argMax(session_replays.ExitPath, session_replays.Version) AS exitPath,
+          any(session_replays.ReferrerHost) AS referrerHost,
+          any(session_replays.UtmSource) AS utmSource,
+          any(session_replays.UtmMedium) AS utmMedium,
+          any(session_replays.UtmCampaign) AS utmCampaign,
+          any(session_replays.Country) AS country,
+          any(session_replays.DeviceType) AS deviceType,
+          any(session_replays.BrowserName) AS browserName,
+          any(session_replays.OsName) AS osName,
+          any(session_replays.Language) AS language
+        FROM session_replays
+        WHERE session_replays.OrgId = 'org_sql_catalog'
+          AND session_replays.StartTime >= '2026-01-01 10:30:00'
+          AND session_replays.StartTime <= '2026-01-03 14:15:00'
+          AND session_replays.Country = 'DE'
+          AND session_replays.DeviceType = 'desktop'
+          AND session_replays.BrowserName = 'Chrome'
+          AND session_replays.OsName = 'macOS'
+          AND session_replays.Language = 'en-US'
+          AND session_replays.VisitorIsNew = 1
+          AND session_replays.VisitorIsNew = 2
+          AND session_replays.VisitorId != ''
+        GROUP BY sessionId) AS cookieless_sessions) AS cookieless_numbered
+        GROUP BY key
+        HAVING max(cookieless_numbered.matched) = 1
+          AND argMin(cookieless_numbered.referrerHost, cookieless_numbered.startMs) = 't.co'
+          AND argMin(cookieless_numbered.utmSource, cookieless_numbered.startMs) = 'twitter'
+          AND argMin(cookieless_numbered.utmMedium, cookieless_numbered.startMs) = 'social') AS cookieless_visits) AS cookieless_facets
+        WHERE tupleElement(cookieless_facets.facet, 2) != ''
+        GROUP BY name, facetType
+UNION ALL
+SELECT
+          tupleElement(cookieless_facets.facet, 2) AS name,
+          uniq(cookieless_facets.key) AS count,
+          tupleElement(cookieless_facets.facet, 1) AS facetType
+        FROM (SELECT
+          cookieless_visits.key AS key,
+          arrayJoin([tuple('entryPath', cookieless_visits.entryPath), tuple('exitPath', cookieless_visits.exitPath)]) AS facet
+        FROM (SELECT
+          concat(cookieless_numbered.visitorId, '#', toString(cookieless_numbered.visitIndex)) AS key,
+          any(cookieless_numbered.visitorId) AS visitorId,
+          2 AS visitorIsNew,
+          min(cookieless_numbered.startTime) AS startTime,
+          max(cookieless_numbered.lastActivityAt) AS lastActivityAt,
+          max(cookieless_numbered.endMs) - min(cookieless_numbered.startMs) AS durationMs,
+          sum(cookieless_numbered.pageViews) AS pageViews,
+          any(cookieless_numbered.userAgent) AS userAgent,
+          argMin(cookieless_numbered.host, cookieless_numbered.startMs) AS host,
+          argMin(cookieless_numbered.entryPath, cookieless_numbered.startMs) AS entryPath,
+          argMax(cookieless_numbered.exitPath, cookieless_numbered.endMs) AS exitPath,
+          argMin(cookieless_numbered.referrerHost, cookieless_numbered.startMs) AS referrerHost,
+          argMin(cookieless_numbered.utmSource, cookieless_numbered.startMs) AS utmSource,
+          argMin(cookieless_numbered.utmMedium, cookieless_numbered.startMs) AS utmMedium,
+          argMin(cookieless_numbered.utmCampaign, cookieless_numbered.startMs) AS utmCampaign,
+          any(cookieless_numbered.country) AS country,
+          any(cookieless_numbered.deviceType) AS deviceType,
+          any(cookieless_numbered.browserName) AS browserName,
+          any(cookieless_numbered.osName) AS osName,
+          any(cookieless_numbered.language) AS language
+        FROM (SELECT
+          cookieless_sessions.sessionId AS sessionId,
+          cookieless_sessions.visitorId AS visitorId,
+          cookieless_sessions.startTime AS startTime,
+          cookieless_sessions.startMs AS startMs,
+          cookieless_sessions.endMs AS endMs,
+          cookieless_sessions.lastActivityAt AS lastActivityAt,
+          cookieless_sessions.pageViews AS pageViews,
+          cookieless_sessions.matched AS matched,
+          cookieless_sessions.userAgent AS userAgent,
+          cookieless_sessions.host AS host,
+          cookieless_sessions.entryPath AS entryPath,
+          cookieless_sessions.exitPath AS exitPath,
+          cookieless_sessions.referrerHost AS referrerHost,
+          cookieless_sessions.utmSource AS utmSource,
+          cookieless_sessions.utmMedium AS utmMedium,
+          cookieless_sessions.utmCampaign AS utmCampaign,
+          cookieless_sessions.country AS country,
+          cookieless_sessions.deviceType AS deviceType,
+          cookieless_sessions.browserName AS browserName,
+          cookieless_sessions.osName AS osName,
+          cookieless_sessions.language AS language,
+          sum(toUInt8(cookieless_sessions.startMs > cookieless_sessions.priorEndMs + 1800000)) OVER (PARTITION BY cookieless_sessions.visitorId ORDER BY cookieless_sessions.startMs ASC, cookieless_sessions.sessionId ASC ROWS BETWEEN UNBOUNDED PRECEDING AND CURRENT ROW) AS visitIndex
+        FROM (SELECT
+          session_replays.SessionId AS sessionId,
+          argMax(session_replays.VisitorId, session_replays.Version) AS visitorId,
+          min(session_replays.StartTime) AS startTime,
+          min(toUInt64(toUnixTimestamp64Milli(session_replays.StartTime))) AS startMs,
+          max(if(session_replays.DurationMs IS NOT NULL, toUInt64(toUnixTimestamp64Milli(session_replays.StartTime)) + assumeNotNull(session_replays.DurationMs), toUInt64(toUnixTimestamp64Milli(coalesce(session_replays.LastActivityAt, session_replays.StartTime))))) AS endMs,
+          max(max(if(session_replays.DurationMs IS NOT NULL, toUInt64(toUnixTimestamp64Milli(session_replays.StartTime)) + assumeNotNull(session_replays.DurationMs), toUInt64(toUnixTimestamp64Milli(coalesce(session_replays.LastActivityAt, session_replays.StartTime)))))) OVER (PARTITION BY argMax(session_replays.VisitorId, session_replays.Version) ORDER BY min(toUInt64(toUnixTimestamp64Milli(session_replays.StartTime))) ASC, session_replays.SessionId ASC ROWS BETWEEN UNBOUNDED PRECEDING AND 1 PRECEDING) AS priorEndMs,
+          max(coalesce(session_replays.LastActivityAt, session_replays.StartTime)) AS lastActivityAt,
+          max(session_replays.PageViews) AS pageViews,
+          max(toUInt8((session_replays.SessionId IN (SELECT
+          session_events.SessionId AS sessionId
+        FROM session_events
+        WHERE session_events.OrgId = 'org_sql_catalog'
+          AND session_events.Timestamp >= '2026-01-01 10:30:00'
+          AND session_events.Timestamp <= '2026-01-03 14:15:00'
+          AND session_events.Type = 'navigation'
+          AND domain(session_events.Url) = 'maple.dev'
+        GROUP BY sessionId) AND session_replays.SessionId IN (SELECT
+          session_events.SessionId AS sessionId
+        FROM session_events
+        WHERE session_events.OrgId = 'org_sql_catalog'
+          AND session_events.Timestamp >= '2026-01-01 10:30:00'
+          AND session_events.Timestamp <= '2026-01-03 14:15:00'
+          AND session_events.Type = 'custom'
+          AND session_events.Message = 'signup_started'
+        GROUP BY sessionId)))) AS matched,
+          any(session_replays.UserAgent) AS userAgent,
+          any(session_replays.Host) AS host,
+          any(session_replays.EntryPath) AS entryPath,
+          argMax(session_replays.ExitPath, session_replays.Version) AS exitPath,
+          any(session_replays.ReferrerHost) AS referrerHost,
+          any(session_replays.UtmSource) AS utmSource,
+          any(session_replays.UtmMedium) AS utmMedium,
+          any(session_replays.UtmCampaign) AS utmCampaign,
+          any(session_replays.Country) AS country,
+          any(session_replays.DeviceType) AS deviceType,
+          any(session_replays.BrowserName) AS browserName,
+          any(session_replays.OsName) AS osName,
+          any(session_replays.Language) AS language
+        FROM session_replays
+        WHERE session_replays.OrgId = 'org_sql_catalog'
+          AND session_replays.StartTime >= '2026-01-01 10:30:00'
+          AND session_replays.StartTime <= '2026-01-03 14:15:00'
+          AND session_replays.Country = 'DE'
+          AND session_replays.DeviceType = 'desktop'
+          AND session_replays.BrowserName = 'Chrome'
+          AND session_replays.OsName = 'macOS'
+          AND session_replays.Language = 'en-US'
+          AND session_replays.VisitorIsNew = 1
+          AND session_replays.VisitorIsNew = 2
+          AND session_replays.VisitorId != ''
+        GROUP BY sessionId) AS cookieless_sessions) AS cookieless_numbered
+        GROUP BY key
+        HAVING max(cookieless_numbered.matched) = 1
+          AND argMin(cookieless_numbered.referrerHost, cookieless_numbered.startMs) = 't.co'
+          AND argMin(cookieless_numbered.utmSource, cookieless_numbered.startMs) = 'twitter'
+          AND argMin(cookieless_numbered.utmMedium, cookieless_numbered.startMs) = 'social'
+          AND argMin(cookieless_numbered.utmCampaign, cookieless_numbered.startMs) = 'launch') AS cookieless_visits) AS cookieless_facets
+        WHERE tupleElement(cookieless_facets.facet, 2) != ''
+        GROUP BY name, facetType
+UNION ALL
+SELECT
+          tupleElement(cookieless_facets.facet, 2) AS name,
+          uniq(cookieless_facets.key) AS count,
+          tupleElement(cookieless_facets.facet, 1) AS facetType
+        FROM (SELECT
+          cookieless_visits.key AS key,
+          arrayJoin([tuple('host', cookieless_visits.host)]) AS facet
+        FROM (SELECT
+          concat(cookieless_numbered.visitorId, '#', toString(cookieless_numbered.visitIndex)) AS key,
+          any(cookieless_numbered.visitorId) AS visitorId,
+          2 AS visitorIsNew,
+          min(cookieless_numbered.startTime) AS startTime,
+          max(cookieless_numbered.lastActivityAt) AS lastActivityAt,
+          max(cookieless_numbered.endMs) - min(cookieless_numbered.startMs) AS durationMs,
+          sum(cookieless_numbered.pageViews) AS pageViews,
+          any(cookieless_numbered.userAgent) AS userAgent,
+          argMin(cookieless_numbered.host, cookieless_numbered.startMs) AS host,
+          argMin(cookieless_numbered.entryPath, cookieless_numbered.startMs) AS entryPath,
+          argMax(cookieless_numbered.exitPath, cookieless_numbered.endMs) AS exitPath,
+          argMin(cookieless_numbered.referrerHost, cookieless_numbered.startMs) AS referrerHost,
+          argMin(cookieless_numbered.utmSource, cookieless_numbered.startMs) AS utmSource,
+          argMin(cookieless_numbered.utmMedium, cookieless_numbered.startMs) AS utmMedium,
+          argMin(cookieless_numbered.utmCampaign, cookieless_numbered.startMs) AS utmCampaign,
+          any(cookieless_numbered.country) AS country,
+          any(cookieless_numbered.deviceType) AS deviceType,
+          any(cookieless_numbered.browserName) AS browserName,
+          any(cookieless_numbered.osName) AS osName,
+          any(cookieless_numbered.language) AS language
+        FROM (SELECT
+          cookieless_sessions.sessionId AS sessionId,
+          cookieless_sessions.visitorId AS visitorId,
+          cookieless_sessions.startTime AS startTime,
+          cookieless_sessions.startMs AS startMs,
+          cookieless_sessions.endMs AS endMs,
+          cookieless_sessions.lastActivityAt AS lastActivityAt,
+          cookieless_sessions.pageViews AS pageViews,
+          cookieless_sessions.matched AS matched,
+          cookieless_sessions.userAgent AS userAgent,
+          cookieless_sessions.host AS host,
+          cookieless_sessions.entryPath AS entryPath,
+          cookieless_sessions.exitPath AS exitPath,
+          cookieless_sessions.referrerHost AS referrerHost,
+          cookieless_sessions.utmSource AS utmSource,
+          cookieless_sessions.utmMedium AS utmMedium,
+          cookieless_sessions.utmCampaign AS utmCampaign,
+          cookieless_sessions.country AS country,
+          cookieless_sessions.deviceType AS deviceType,
+          cookieless_sessions.browserName AS browserName,
+          cookieless_sessions.osName AS osName,
+          cookieless_sessions.language AS language,
+          sum(toUInt8(cookieless_sessions.startMs > cookieless_sessions.priorEndMs + 1800000)) OVER (PARTITION BY cookieless_sessions.visitorId ORDER BY cookieless_sessions.startMs ASC, cookieless_sessions.sessionId ASC ROWS BETWEEN UNBOUNDED PRECEDING AND CURRENT ROW) AS visitIndex
+        FROM (SELECT
+          session_replays.SessionId AS sessionId,
+          argMax(session_replays.VisitorId, session_replays.Version) AS visitorId,
+          min(session_replays.StartTime) AS startTime,
+          min(toUInt64(toUnixTimestamp64Milli(session_replays.StartTime))) AS startMs,
+          max(if(session_replays.DurationMs IS NOT NULL, toUInt64(toUnixTimestamp64Milli(session_replays.StartTime)) + assumeNotNull(session_replays.DurationMs), toUInt64(toUnixTimestamp64Milli(coalesce(session_replays.LastActivityAt, session_replays.StartTime))))) AS endMs,
+          max(max(if(session_replays.DurationMs IS NOT NULL, toUInt64(toUnixTimestamp64Milli(session_replays.StartTime)) + assumeNotNull(session_replays.DurationMs), toUInt64(toUnixTimestamp64Milli(coalesce(session_replays.LastActivityAt, session_replays.StartTime)))))) OVER (PARTITION BY argMax(session_replays.VisitorId, session_replays.Version) ORDER BY min(toUInt64(toUnixTimestamp64Milli(session_replays.StartTime))) ASC, session_replays.SessionId ASC ROWS BETWEEN UNBOUNDED PRECEDING AND 1 PRECEDING) AS priorEndMs,
+          max(coalesce(session_replays.LastActivityAt, session_replays.StartTime)) AS lastActivityAt,
+          max(session_replays.PageViews) AS pageViews,
+          max(toUInt8((session_replays.SessionId IN (SELECT
+          session_events.SessionId AS sessionId
+        FROM session_events
+        WHERE session_events.OrgId = 'org_sql_catalog'
+          AND session_events.Timestamp >= '2026-01-01 10:30:00'
+          AND session_events.Timestamp <= '2026-01-03 14:15:00'
+          AND session_events.Type = 'navigation'
+          AND path(session_events.Url) = '/pricing'
+        GROUP BY sessionId) AND session_replays.SessionId IN (SELECT
+          session_events.SessionId AS sessionId
+        FROM session_events
+        WHERE session_events.OrgId = 'org_sql_catalog'
+          AND session_events.Timestamp >= '2026-01-01 10:30:00'
+          AND session_events.Timestamp <= '2026-01-03 14:15:00'
+          AND session_events.Type = 'custom'
+          AND session_events.Message = 'signup_started'
+        GROUP BY sessionId)))) AS matched,
+          any(session_replays.UserAgent) AS userAgent,
+          any(session_replays.Host) AS host,
+          any(session_replays.EntryPath) AS entryPath,
+          argMax(session_replays.ExitPath, session_replays.Version) AS exitPath,
+          any(session_replays.ReferrerHost) AS referrerHost,
+          any(session_replays.UtmSource) AS utmSource,
+          any(session_replays.UtmMedium) AS utmMedium,
+          any(session_replays.UtmCampaign) AS utmCampaign,
+          any(session_replays.Country) AS country,
+          any(session_replays.DeviceType) AS deviceType,
+          any(session_replays.BrowserName) AS browserName,
+          any(session_replays.OsName) AS osName,
+          any(session_replays.Language) AS language
+        FROM session_replays
+        WHERE session_replays.OrgId = 'org_sql_catalog'
+          AND session_replays.StartTime >= '2026-01-01 10:30:00'
+          AND session_replays.StartTime <= '2026-01-03 14:15:00'
+          AND session_replays.Country = 'DE'
+          AND session_replays.DeviceType = 'desktop'
+          AND session_replays.BrowserName = 'Chrome'
+          AND session_replays.OsName = 'macOS'
+          AND session_replays.Language = 'en-US'
+          AND session_replays.VisitorIsNew = 1
+          AND session_replays.VisitorIsNew = 2
+          AND session_replays.VisitorId != ''
+        GROUP BY sessionId) AS cookieless_sessions) AS cookieless_numbered
+        GROUP BY key
+        HAVING max(cookieless_numbered.matched) = 1
+          AND argMin(cookieless_numbered.referrerHost, cookieless_numbered.startMs) = 't.co'
+          AND argMin(cookieless_numbered.utmSource, cookieless_numbered.startMs) = 'twitter'
+          AND argMin(cookieless_numbered.utmMedium, cookieless_numbered.startMs) = 'social'
+          AND argMin(cookieless_numbered.utmCampaign, cookieless_numbered.startMs) = 'launch') AS cookieless_visits) AS cookieless_facets
+        WHERE tupleElement(cookieless_facets.facet, 2) != ''
+        GROUP BY name, facetType
+) AS facet_counts
+        GROUP BY facetType, name) AS facet_totals) AS facet_ranked
+        WHERE facet_ranked.rank <= 50
+        ORDER BY facetType ASC, count DESC
+        FORMAT JSON
 
--- builder:web-analytics:webAnalyticsBreakdownsQuery:all-dimensions-filtered-rollup  [b9c534d5]
+-- builder:web-analytics:webAnalyticsBreakdownsQuery:all-dimensions-filtered-rollup  [2c8d34e7]
+SELECT
+          facet_ranked.name AS name,
+          facet_ranked.count AS count,
+          facet_ranked.facetType AS facetType
+        FROM (SELECT
+          facet_totals.name AS name,
+          facet_totals.count AS count,
+          facet_totals.facetType AS facetType,
+          row_number() OVER (PARTITION BY facet_totals.facetType ORDER BY facet_totals.count DESC, facet_totals.name ASC) AS rank
+        FROM (SELECT
+          facet_counts.name AS name,
+          facet_counts.facetType AS facetType,
+          sum(facet_counts.count) AS count
+        FROM (
 SELECT
           if(session_replays.ReferrerHost = '', '(none)', session_replays.ReferrerHost) AS name,
           uniq(session_replays.SessionId) AS count,
@@ -18454,6 +19730,7 @@ SELECT
           AND product_events.Kind = 'custom'
           AND product_events.EventName = 'signup_started'
         GROUP BY sessionId)
+          AND session_replays.VisitorIsNew != 2
         GROUP BY name
         ORDER BY count DESC
         LIMIT 50
@@ -18494,6 +19771,7 @@ SELECT
           AND product_events.Kind = 'custom'
           AND product_events.EventName = 'signup_started'
         GROUP BY sessionId)
+          AND session_replays.VisitorIsNew != 2
           AND session_replays.Country != ''
         GROUP BY name
         ORDER BY count DESC
@@ -18535,6 +19813,7 @@ SELECT
           AND product_events.Kind = 'custom'
           AND product_events.EventName = 'signup_started'
         GROUP BY sessionId)
+          AND session_replays.VisitorIsNew != 2
           AND session_replays.DeviceType != ''
         GROUP BY name
         ORDER BY count DESC
@@ -18576,6 +19855,7 @@ SELECT
           AND product_events.Kind = 'custom'
           AND product_events.EventName = 'signup_started'
         GROUP BY sessionId)
+          AND session_replays.VisitorIsNew != 2
           AND session_replays.BrowserName != ''
         GROUP BY name
         ORDER BY count DESC
@@ -18617,6 +19897,7 @@ SELECT
           AND product_events.Kind = 'custom'
           AND product_events.EventName = 'signup_started'
         GROUP BY sessionId)
+          AND session_replays.VisitorIsNew != 2
           AND session_replays.OsName != ''
         GROUP BY name
         ORDER BY count DESC
@@ -18658,6 +19939,7 @@ SELECT
           AND product_events.Kind = 'custom'
           AND product_events.EventName = 'signup_started'
         GROUP BY sessionId)
+          AND session_replays.VisitorIsNew != 2
           AND session_replays.Language != ''
         GROUP BY name
         ORDER BY count DESC
@@ -18699,6 +19981,7 @@ SELECT
           AND product_events.Kind = 'custom'
           AND product_events.EventName = 'signup_started'
         GROUP BY sessionId)
+          AND session_replays.VisitorIsNew != 2
         GROUP BY name
         ORDER BY count DESC
         LIMIT 50
@@ -18739,6 +20022,7 @@ SELECT
           AND product_events.Kind = 'custom'
           AND product_events.EventName = 'signup_started'
         GROUP BY sessionId)
+          AND session_replays.VisitorIsNew != 2
         GROUP BY name
         ORDER BY count DESC
         LIMIT 50
@@ -18779,6 +20063,7 @@ SELECT
           AND product_events.Kind = 'custom'
           AND product_events.EventName = 'signup_started'
         GROUP BY sessionId)
+          AND session_replays.VisitorIsNew != 2
         GROUP BY name
         ORDER BY count DESC
         LIMIT 50
@@ -18819,6 +20104,7 @@ SELECT
           AND product_events.Kind = 'custom'
           AND product_events.EventName = 'signup_started'
         GROUP BY sessionId)
+          AND session_replays.VisitorIsNew != 2
           AND session_replays.EntryPath != ''
         GROUP BY name
         ORDER BY count DESC
@@ -18860,6 +20146,7 @@ SELECT
           AND product_events.Kind = 'custom'
           AND product_events.EventName = 'signup_started'
         GROUP BY sessionId)
+          AND session_replays.VisitorIsNew != 2
           AND session_replays.ExitPath != ''
         GROUP BY name
         ORDER BY count DESC
@@ -18901,13 +20188,1264 @@ SELECT
           AND product_events.Kind = 'custom'
           AND product_events.EventName = 'signup_started'
         GROUP BY sessionId)
+          AND session_replays.VisitorIsNew != 2
           AND session_replays.Host != ''
         GROUP BY name
         ORDER BY count DESC
         LIMIT 50
-FORMAT JSON
+UNION ALL
+SELECT
+          tupleElement(cookieless_facets.facet, 2) AS name,
+          uniq(cookieless_facets.key) AS count,
+          tupleElement(cookieless_facets.facet, 1) AS facetType
+        FROM (SELECT
+          cookieless_visits.key AS key,
+          arrayJoin([tuple('referrerHost', if(cookieless_visits.referrerHost = '', '(none)', cookieless_visits.referrerHost))]) AS facet
+        FROM (SELECT
+          concat(cookieless_numbered.visitorId, '#', toString(cookieless_numbered.visitIndex)) AS key,
+          any(cookieless_numbered.visitorId) AS visitorId,
+          2 AS visitorIsNew,
+          min(cookieless_numbered.startTime) AS startTime,
+          max(cookieless_numbered.lastActivityAt) AS lastActivityAt,
+          max(cookieless_numbered.endMs) - min(cookieless_numbered.startMs) AS durationMs,
+          sum(cookieless_numbered.pageViews) AS pageViews,
+          any(cookieless_numbered.userAgent) AS userAgent,
+          argMin(cookieless_numbered.host, cookieless_numbered.startMs) AS host,
+          argMin(cookieless_numbered.entryPath, cookieless_numbered.startMs) AS entryPath,
+          argMax(cookieless_numbered.exitPath, cookieless_numbered.endMs) AS exitPath,
+          argMin(cookieless_numbered.referrerHost, cookieless_numbered.startMs) AS referrerHost,
+          argMin(cookieless_numbered.utmSource, cookieless_numbered.startMs) AS utmSource,
+          argMin(cookieless_numbered.utmMedium, cookieless_numbered.startMs) AS utmMedium,
+          argMin(cookieless_numbered.utmCampaign, cookieless_numbered.startMs) AS utmCampaign,
+          any(cookieless_numbered.country) AS country,
+          any(cookieless_numbered.deviceType) AS deviceType,
+          any(cookieless_numbered.browserName) AS browserName,
+          any(cookieless_numbered.osName) AS osName,
+          any(cookieless_numbered.language) AS language
+        FROM (SELECT
+          cookieless_sessions.sessionId AS sessionId,
+          cookieless_sessions.visitorId AS visitorId,
+          cookieless_sessions.startTime AS startTime,
+          cookieless_sessions.startMs AS startMs,
+          cookieless_sessions.endMs AS endMs,
+          cookieless_sessions.lastActivityAt AS lastActivityAt,
+          cookieless_sessions.pageViews AS pageViews,
+          cookieless_sessions.matched AS matched,
+          cookieless_sessions.userAgent AS userAgent,
+          cookieless_sessions.host AS host,
+          cookieless_sessions.entryPath AS entryPath,
+          cookieless_sessions.exitPath AS exitPath,
+          cookieless_sessions.referrerHost AS referrerHost,
+          cookieless_sessions.utmSource AS utmSource,
+          cookieless_sessions.utmMedium AS utmMedium,
+          cookieless_sessions.utmCampaign AS utmCampaign,
+          cookieless_sessions.country AS country,
+          cookieless_sessions.deviceType AS deviceType,
+          cookieless_sessions.browserName AS browserName,
+          cookieless_sessions.osName AS osName,
+          cookieless_sessions.language AS language,
+          sum(toUInt8(cookieless_sessions.startMs > cookieless_sessions.priorEndMs + 1800000)) OVER (PARTITION BY cookieless_sessions.visitorId ORDER BY cookieless_sessions.startMs ASC, cookieless_sessions.sessionId ASC ROWS BETWEEN UNBOUNDED PRECEDING AND CURRENT ROW) AS visitIndex
+        FROM (SELECT
+          session_replays.SessionId AS sessionId,
+          argMax(session_replays.VisitorId, session_replays.Version) AS visitorId,
+          min(session_replays.StartTime) AS startTime,
+          min(toUInt64(toUnixTimestamp64Milli(session_replays.StartTime))) AS startMs,
+          max(if(session_replays.DurationMs IS NOT NULL, toUInt64(toUnixTimestamp64Milli(session_replays.StartTime)) + assumeNotNull(session_replays.DurationMs), toUInt64(toUnixTimestamp64Milli(coalesce(session_replays.LastActivityAt, session_replays.StartTime))))) AS endMs,
+          max(max(if(session_replays.DurationMs IS NOT NULL, toUInt64(toUnixTimestamp64Milli(session_replays.StartTime)) + assumeNotNull(session_replays.DurationMs), toUInt64(toUnixTimestamp64Milli(coalesce(session_replays.LastActivityAt, session_replays.StartTime)))))) OVER (PARTITION BY argMax(session_replays.VisitorId, session_replays.Version) ORDER BY min(toUInt64(toUnixTimestamp64Milli(session_replays.StartTime))) ASC, session_replays.SessionId ASC ROWS BETWEEN UNBOUNDED PRECEDING AND 1 PRECEDING) AS priorEndMs,
+          max(coalesce(session_replays.LastActivityAt, session_replays.StartTime)) AS lastActivityAt,
+          max(session_replays.PageViews) AS pageViews,
+          max(toUInt8((session_replays.SessionId IN (SELECT
+          product_events.SessionId AS sessionId
+        FROM product_events
+        WHERE product_events.OrgId = 'org_sql_catalog'
+          AND product_events.Timestamp >= '2026-01-01 10:30:00'
+          AND product_events.Timestamp <= '2026-01-03 14:15:00'
+          AND product_events.Kind = 'navigation'
+          AND product_events.Host = 'maple.dev'
+          AND product_events.PagePath = '/pricing'
+        GROUP BY sessionId) AND session_replays.SessionId IN (SELECT
+          product_events.SessionId AS sessionId
+        FROM product_events
+        WHERE product_events.OrgId = 'org_sql_catalog'
+          AND product_events.Timestamp >= '2026-01-01 10:30:00'
+          AND product_events.Timestamp <= '2026-01-03 14:15:00'
+          AND product_events.Kind = 'custom'
+          AND product_events.EventName = 'signup_started'
+        GROUP BY sessionId)))) AS matched,
+          any(session_replays.UserAgent) AS userAgent,
+          any(session_replays.Host) AS host,
+          any(session_replays.EntryPath) AS entryPath,
+          argMax(session_replays.ExitPath, session_replays.Version) AS exitPath,
+          any(session_replays.ReferrerHost) AS referrerHost,
+          any(session_replays.UtmSource) AS utmSource,
+          any(session_replays.UtmMedium) AS utmMedium,
+          any(session_replays.UtmCampaign) AS utmCampaign,
+          any(session_replays.Country) AS country,
+          any(session_replays.DeviceType) AS deviceType,
+          any(session_replays.BrowserName) AS browserName,
+          any(session_replays.OsName) AS osName,
+          any(session_replays.Language) AS language
+        FROM session_replays
+        WHERE session_replays.OrgId = 'org_sql_catalog'
+          AND session_replays.StartTime >= '2026-01-01 10:30:00'
+          AND session_replays.StartTime <= '2026-01-03 14:15:00'
+          AND session_replays.Country = 'DE'
+          AND session_replays.DeviceType = 'desktop'
+          AND session_replays.BrowserName = 'Chrome'
+          AND session_replays.OsName = 'macOS'
+          AND session_replays.Language = 'en-US'
+          AND session_replays.VisitorIsNew = 1
+          AND session_replays.VisitorIsNew = 2
+          AND session_replays.VisitorId != ''
+        GROUP BY sessionId) AS cookieless_sessions) AS cookieless_numbered
+        GROUP BY key
+        HAVING max(cookieless_numbered.matched) = 1
+          AND argMin(cookieless_numbered.utmSource, cookieless_numbered.startMs) = 'twitter'
+          AND argMin(cookieless_numbered.utmMedium, cookieless_numbered.startMs) = 'social'
+          AND argMin(cookieless_numbered.utmCampaign, cookieless_numbered.startMs) = 'launch') AS cookieless_visits) AS cookieless_facets
+        WHERE tupleElement(cookieless_facets.facet, 2) != ''
+        GROUP BY name, facetType
+UNION ALL
+SELECT
+          tupleElement(cookieless_facets.facet, 2) AS name,
+          uniq(cookieless_facets.key) AS count,
+          tupleElement(cookieless_facets.facet, 1) AS facetType
+        FROM (SELECT
+          cookieless_visits.key AS key,
+          arrayJoin([tuple('country', cookieless_visits.country)]) AS facet
+        FROM (SELECT
+          concat(cookieless_numbered.visitorId, '#', toString(cookieless_numbered.visitIndex)) AS key,
+          any(cookieless_numbered.visitorId) AS visitorId,
+          2 AS visitorIsNew,
+          min(cookieless_numbered.startTime) AS startTime,
+          max(cookieless_numbered.lastActivityAt) AS lastActivityAt,
+          max(cookieless_numbered.endMs) - min(cookieless_numbered.startMs) AS durationMs,
+          sum(cookieless_numbered.pageViews) AS pageViews,
+          any(cookieless_numbered.userAgent) AS userAgent,
+          argMin(cookieless_numbered.host, cookieless_numbered.startMs) AS host,
+          argMin(cookieless_numbered.entryPath, cookieless_numbered.startMs) AS entryPath,
+          argMax(cookieless_numbered.exitPath, cookieless_numbered.endMs) AS exitPath,
+          argMin(cookieless_numbered.referrerHost, cookieless_numbered.startMs) AS referrerHost,
+          argMin(cookieless_numbered.utmSource, cookieless_numbered.startMs) AS utmSource,
+          argMin(cookieless_numbered.utmMedium, cookieless_numbered.startMs) AS utmMedium,
+          argMin(cookieless_numbered.utmCampaign, cookieless_numbered.startMs) AS utmCampaign,
+          any(cookieless_numbered.country) AS country,
+          any(cookieless_numbered.deviceType) AS deviceType,
+          any(cookieless_numbered.browserName) AS browserName,
+          any(cookieless_numbered.osName) AS osName,
+          any(cookieless_numbered.language) AS language
+        FROM (SELECT
+          cookieless_sessions.sessionId AS sessionId,
+          cookieless_sessions.visitorId AS visitorId,
+          cookieless_sessions.startTime AS startTime,
+          cookieless_sessions.startMs AS startMs,
+          cookieless_sessions.endMs AS endMs,
+          cookieless_sessions.lastActivityAt AS lastActivityAt,
+          cookieless_sessions.pageViews AS pageViews,
+          cookieless_sessions.matched AS matched,
+          cookieless_sessions.userAgent AS userAgent,
+          cookieless_sessions.host AS host,
+          cookieless_sessions.entryPath AS entryPath,
+          cookieless_sessions.exitPath AS exitPath,
+          cookieless_sessions.referrerHost AS referrerHost,
+          cookieless_sessions.utmSource AS utmSource,
+          cookieless_sessions.utmMedium AS utmMedium,
+          cookieless_sessions.utmCampaign AS utmCampaign,
+          cookieless_sessions.country AS country,
+          cookieless_sessions.deviceType AS deviceType,
+          cookieless_sessions.browserName AS browserName,
+          cookieless_sessions.osName AS osName,
+          cookieless_sessions.language AS language,
+          sum(toUInt8(cookieless_sessions.startMs > cookieless_sessions.priorEndMs + 1800000)) OVER (PARTITION BY cookieless_sessions.visitorId ORDER BY cookieless_sessions.startMs ASC, cookieless_sessions.sessionId ASC ROWS BETWEEN UNBOUNDED PRECEDING AND CURRENT ROW) AS visitIndex
+        FROM (SELECT
+          session_replays.SessionId AS sessionId,
+          argMax(session_replays.VisitorId, session_replays.Version) AS visitorId,
+          min(session_replays.StartTime) AS startTime,
+          min(toUInt64(toUnixTimestamp64Milli(session_replays.StartTime))) AS startMs,
+          max(if(session_replays.DurationMs IS NOT NULL, toUInt64(toUnixTimestamp64Milli(session_replays.StartTime)) + assumeNotNull(session_replays.DurationMs), toUInt64(toUnixTimestamp64Milli(coalesce(session_replays.LastActivityAt, session_replays.StartTime))))) AS endMs,
+          max(max(if(session_replays.DurationMs IS NOT NULL, toUInt64(toUnixTimestamp64Milli(session_replays.StartTime)) + assumeNotNull(session_replays.DurationMs), toUInt64(toUnixTimestamp64Milli(coalesce(session_replays.LastActivityAt, session_replays.StartTime)))))) OVER (PARTITION BY argMax(session_replays.VisitorId, session_replays.Version) ORDER BY min(toUInt64(toUnixTimestamp64Milli(session_replays.StartTime))) ASC, session_replays.SessionId ASC ROWS BETWEEN UNBOUNDED PRECEDING AND 1 PRECEDING) AS priorEndMs,
+          max(coalesce(session_replays.LastActivityAt, session_replays.StartTime)) AS lastActivityAt,
+          max(session_replays.PageViews) AS pageViews,
+          max(toUInt8((session_replays.SessionId IN (SELECT
+          product_events.SessionId AS sessionId
+        FROM product_events
+        WHERE product_events.OrgId = 'org_sql_catalog'
+          AND product_events.Timestamp >= '2026-01-01 10:30:00'
+          AND product_events.Timestamp <= '2026-01-03 14:15:00'
+          AND product_events.Kind = 'navigation'
+          AND product_events.Host = 'maple.dev'
+          AND product_events.PagePath = '/pricing'
+        GROUP BY sessionId) AND session_replays.SessionId IN (SELECT
+          product_events.SessionId AS sessionId
+        FROM product_events
+        WHERE product_events.OrgId = 'org_sql_catalog'
+          AND product_events.Timestamp >= '2026-01-01 10:30:00'
+          AND product_events.Timestamp <= '2026-01-03 14:15:00'
+          AND product_events.Kind = 'custom'
+          AND product_events.EventName = 'signup_started'
+        GROUP BY sessionId)))) AS matched,
+          any(session_replays.UserAgent) AS userAgent,
+          any(session_replays.Host) AS host,
+          any(session_replays.EntryPath) AS entryPath,
+          argMax(session_replays.ExitPath, session_replays.Version) AS exitPath,
+          any(session_replays.ReferrerHost) AS referrerHost,
+          any(session_replays.UtmSource) AS utmSource,
+          any(session_replays.UtmMedium) AS utmMedium,
+          any(session_replays.UtmCampaign) AS utmCampaign,
+          any(session_replays.Country) AS country,
+          any(session_replays.DeviceType) AS deviceType,
+          any(session_replays.BrowserName) AS browserName,
+          any(session_replays.OsName) AS osName,
+          any(session_replays.Language) AS language
+        FROM session_replays
+        WHERE session_replays.OrgId = 'org_sql_catalog'
+          AND session_replays.StartTime >= '2026-01-01 10:30:00'
+          AND session_replays.StartTime <= '2026-01-03 14:15:00'
+          AND session_replays.DeviceType = 'desktop'
+          AND session_replays.BrowserName = 'Chrome'
+          AND session_replays.OsName = 'macOS'
+          AND session_replays.Language = 'en-US'
+          AND session_replays.VisitorIsNew = 1
+          AND session_replays.VisitorIsNew = 2
+          AND session_replays.VisitorId != ''
+        GROUP BY sessionId) AS cookieless_sessions) AS cookieless_numbered
+        GROUP BY key
+        HAVING max(cookieless_numbered.matched) = 1
+          AND argMin(cookieless_numbered.referrerHost, cookieless_numbered.startMs) = 't.co'
+          AND argMin(cookieless_numbered.utmSource, cookieless_numbered.startMs) = 'twitter'
+          AND argMin(cookieless_numbered.utmMedium, cookieless_numbered.startMs) = 'social'
+          AND argMin(cookieless_numbered.utmCampaign, cookieless_numbered.startMs) = 'launch') AS cookieless_visits) AS cookieless_facets
+        WHERE tupleElement(cookieless_facets.facet, 2) != ''
+        GROUP BY name, facetType
+UNION ALL
+SELECT
+          tupleElement(cookieless_facets.facet, 2) AS name,
+          uniq(cookieless_facets.key) AS count,
+          tupleElement(cookieless_facets.facet, 1) AS facetType
+        FROM (SELECT
+          cookieless_visits.key AS key,
+          arrayJoin([tuple('deviceType', cookieless_visits.deviceType)]) AS facet
+        FROM (SELECT
+          concat(cookieless_numbered.visitorId, '#', toString(cookieless_numbered.visitIndex)) AS key,
+          any(cookieless_numbered.visitorId) AS visitorId,
+          2 AS visitorIsNew,
+          min(cookieless_numbered.startTime) AS startTime,
+          max(cookieless_numbered.lastActivityAt) AS lastActivityAt,
+          max(cookieless_numbered.endMs) - min(cookieless_numbered.startMs) AS durationMs,
+          sum(cookieless_numbered.pageViews) AS pageViews,
+          any(cookieless_numbered.userAgent) AS userAgent,
+          argMin(cookieless_numbered.host, cookieless_numbered.startMs) AS host,
+          argMin(cookieless_numbered.entryPath, cookieless_numbered.startMs) AS entryPath,
+          argMax(cookieless_numbered.exitPath, cookieless_numbered.endMs) AS exitPath,
+          argMin(cookieless_numbered.referrerHost, cookieless_numbered.startMs) AS referrerHost,
+          argMin(cookieless_numbered.utmSource, cookieless_numbered.startMs) AS utmSource,
+          argMin(cookieless_numbered.utmMedium, cookieless_numbered.startMs) AS utmMedium,
+          argMin(cookieless_numbered.utmCampaign, cookieless_numbered.startMs) AS utmCampaign,
+          any(cookieless_numbered.country) AS country,
+          any(cookieless_numbered.deviceType) AS deviceType,
+          any(cookieless_numbered.browserName) AS browserName,
+          any(cookieless_numbered.osName) AS osName,
+          any(cookieless_numbered.language) AS language
+        FROM (SELECT
+          cookieless_sessions.sessionId AS sessionId,
+          cookieless_sessions.visitorId AS visitorId,
+          cookieless_sessions.startTime AS startTime,
+          cookieless_sessions.startMs AS startMs,
+          cookieless_sessions.endMs AS endMs,
+          cookieless_sessions.lastActivityAt AS lastActivityAt,
+          cookieless_sessions.pageViews AS pageViews,
+          cookieless_sessions.matched AS matched,
+          cookieless_sessions.userAgent AS userAgent,
+          cookieless_sessions.host AS host,
+          cookieless_sessions.entryPath AS entryPath,
+          cookieless_sessions.exitPath AS exitPath,
+          cookieless_sessions.referrerHost AS referrerHost,
+          cookieless_sessions.utmSource AS utmSource,
+          cookieless_sessions.utmMedium AS utmMedium,
+          cookieless_sessions.utmCampaign AS utmCampaign,
+          cookieless_sessions.country AS country,
+          cookieless_sessions.deviceType AS deviceType,
+          cookieless_sessions.browserName AS browserName,
+          cookieless_sessions.osName AS osName,
+          cookieless_sessions.language AS language,
+          sum(toUInt8(cookieless_sessions.startMs > cookieless_sessions.priorEndMs + 1800000)) OVER (PARTITION BY cookieless_sessions.visitorId ORDER BY cookieless_sessions.startMs ASC, cookieless_sessions.sessionId ASC ROWS BETWEEN UNBOUNDED PRECEDING AND CURRENT ROW) AS visitIndex
+        FROM (SELECT
+          session_replays.SessionId AS sessionId,
+          argMax(session_replays.VisitorId, session_replays.Version) AS visitorId,
+          min(session_replays.StartTime) AS startTime,
+          min(toUInt64(toUnixTimestamp64Milli(session_replays.StartTime))) AS startMs,
+          max(if(session_replays.DurationMs IS NOT NULL, toUInt64(toUnixTimestamp64Milli(session_replays.StartTime)) + assumeNotNull(session_replays.DurationMs), toUInt64(toUnixTimestamp64Milli(coalesce(session_replays.LastActivityAt, session_replays.StartTime))))) AS endMs,
+          max(max(if(session_replays.DurationMs IS NOT NULL, toUInt64(toUnixTimestamp64Milli(session_replays.StartTime)) + assumeNotNull(session_replays.DurationMs), toUInt64(toUnixTimestamp64Milli(coalesce(session_replays.LastActivityAt, session_replays.StartTime)))))) OVER (PARTITION BY argMax(session_replays.VisitorId, session_replays.Version) ORDER BY min(toUInt64(toUnixTimestamp64Milli(session_replays.StartTime))) ASC, session_replays.SessionId ASC ROWS BETWEEN UNBOUNDED PRECEDING AND 1 PRECEDING) AS priorEndMs,
+          max(coalesce(session_replays.LastActivityAt, session_replays.StartTime)) AS lastActivityAt,
+          max(session_replays.PageViews) AS pageViews,
+          max(toUInt8((session_replays.SessionId IN (SELECT
+          product_events.SessionId AS sessionId
+        FROM product_events
+        WHERE product_events.OrgId = 'org_sql_catalog'
+          AND product_events.Timestamp >= '2026-01-01 10:30:00'
+          AND product_events.Timestamp <= '2026-01-03 14:15:00'
+          AND product_events.Kind = 'navigation'
+          AND product_events.Host = 'maple.dev'
+          AND product_events.PagePath = '/pricing'
+        GROUP BY sessionId) AND session_replays.SessionId IN (SELECT
+          product_events.SessionId AS sessionId
+        FROM product_events
+        WHERE product_events.OrgId = 'org_sql_catalog'
+          AND product_events.Timestamp >= '2026-01-01 10:30:00'
+          AND product_events.Timestamp <= '2026-01-03 14:15:00'
+          AND product_events.Kind = 'custom'
+          AND product_events.EventName = 'signup_started'
+        GROUP BY sessionId)))) AS matched,
+          any(session_replays.UserAgent) AS userAgent,
+          any(session_replays.Host) AS host,
+          any(session_replays.EntryPath) AS entryPath,
+          argMax(session_replays.ExitPath, session_replays.Version) AS exitPath,
+          any(session_replays.ReferrerHost) AS referrerHost,
+          any(session_replays.UtmSource) AS utmSource,
+          any(session_replays.UtmMedium) AS utmMedium,
+          any(session_replays.UtmCampaign) AS utmCampaign,
+          any(session_replays.Country) AS country,
+          any(session_replays.DeviceType) AS deviceType,
+          any(session_replays.BrowserName) AS browserName,
+          any(session_replays.OsName) AS osName,
+          any(session_replays.Language) AS language
+        FROM session_replays
+        WHERE session_replays.OrgId = 'org_sql_catalog'
+          AND session_replays.StartTime >= '2026-01-01 10:30:00'
+          AND session_replays.StartTime <= '2026-01-03 14:15:00'
+          AND session_replays.Country = 'DE'
+          AND session_replays.BrowserName = 'Chrome'
+          AND session_replays.OsName = 'macOS'
+          AND session_replays.Language = 'en-US'
+          AND session_replays.VisitorIsNew = 1
+          AND session_replays.VisitorIsNew = 2
+          AND session_replays.VisitorId != ''
+        GROUP BY sessionId) AS cookieless_sessions) AS cookieless_numbered
+        GROUP BY key
+        HAVING max(cookieless_numbered.matched) = 1
+          AND argMin(cookieless_numbered.referrerHost, cookieless_numbered.startMs) = 't.co'
+          AND argMin(cookieless_numbered.utmSource, cookieless_numbered.startMs) = 'twitter'
+          AND argMin(cookieless_numbered.utmMedium, cookieless_numbered.startMs) = 'social'
+          AND argMin(cookieless_numbered.utmCampaign, cookieless_numbered.startMs) = 'launch') AS cookieless_visits) AS cookieless_facets
+        WHERE tupleElement(cookieless_facets.facet, 2) != ''
+        GROUP BY name, facetType
+UNION ALL
+SELECT
+          tupleElement(cookieless_facets.facet, 2) AS name,
+          uniq(cookieless_facets.key) AS count,
+          tupleElement(cookieless_facets.facet, 1) AS facetType
+        FROM (SELECT
+          cookieless_visits.key AS key,
+          arrayJoin([tuple('browserName', cookieless_visits.browserName)]) AS facet
+        FROM (SELECT
+          concat(cookieless_numbered.visitorId, '#', toString(cookieless_numbered.visitIndex)) AS key,
+          any(cookieless_numbered.visitorId) AS visitorId,
+          2 AS visitorIsNew,
+          min(cookieless_numbered.startTime) AS startTime,
+          max(cookieless_numbered.lastActivityAt) AS lastActivityAt,
+          max(cookieless_numbered.endMs) - min(cookieless_numbered.startMs) AS durationMs,
+          sum(cookieless_numbered.pageViews) AS pageViews,
+          any(cookieless_numbered.userAgent) AS userAgent,
+          argMin(cookieless_numbered.host, cookieless_numbered.startMs) AS host,
+          argMin(cookieless_numbered.entryPath, cookieless_numbered.startMs) AS entryPath,
+          argMax(cookieless_numbered.exitPath, cookieless_numbered.endMs) AS exitPath,
+          argMin(cookieless_numbered.referrerHost, cookieless_numbered.startMs) AS referrerHost,
+          argMin(cookieless_numbered.utmSource, cookieless_numbered.startMs) AS utmSource,
+          argMin(cookieless_numbered.utmMedium, cookieless_numbered.startMs) AS utmMedium,
+          argMin(cookieless_numbered.utmCampaign, cookieless_numbered.startMs) AS utmCampaign,
+          any(cookieless_numbered.country) AS country,
+          any(cookieless_numbered.deviceType) AS deviceType,
+          any(cookieless_numbered.browserName) AS browserName,
+          any(cookieless_numbered.osName) AS osName,
+          any(cookieless_numbered.language) AS language
+        FROM (SELECT
+          cookieless_sessions.sessionId AS sessionId,
+          cookieless_sessions.visitorId AS visitorId,
+          cookieless_sessions.startTime AS startTime,
+          cookieless_sessions.startMs AS startMs,
+          cookieless_sessions.endMs AS endMs,
+          cookieless_sessions.lastActivityAt AS lastActivityAt,
+          cookieless_sessions.pageViews AS pageViews,
+          cookieless_sessions.matched AS matched,
+          cookieless_sessions.userAgent AS userAgent,
+          cookieless_sessions.host AS host,
+          cookieless_sessions.entryPath AS entryPath,
+          cookieless_sessions.exitPath AS exitPath,
+          cookieless_sessions.referrerHost AS referrerHost,
+          cookieless_sessions.utmSource AS utmSource,
+          cookieless_sessions.utmMedium AS utmMedium,
+          cookieless_sessions.utmCampaign AS utmCampaign,
+          cookieless_sessions.country AS country,
+          cookieless_sessions.deviceType AS deviceType,
+          cookieless_sessions.browserName AS browserName,
+          cookieless_sessions.osName AS osName,
+          cookieless_sessions.language AS language,
+          sum(toUInt8(cookieless_sessions.startMs > cookieless_sessions.priorEndMs + 1800000)) OVER (PARTITION BY cookieless_sessions.visitorId ORDER BY cookieless_sessions.startMs ASC, cookieless_sessions.sessionId ASC ROWS BETWEEN UNBOUNDED PRECEDING AND CURRENT ROW) AS visitIndex
+        FROM (SELECT
+          session_replays.SessionId AS sessionId,
+          argMax(session_replays.VisitorId, session_replays.Version) AS visitorId,
+          min(session_replays.StartTime) AS startTime,
+          min(toUInt64(toUnixTimestamp64Milli(session_replays.StartTime))) AS startMs,
+          max(if(session_replays.DurationMs IS NOT NULL, toUInt64(toUnixTimestamp64Milli(session_replays.StartTime)) + assumeNotNull(session_replays.DurationMs), toUInt64(toUnixTimestamp64Milli(coalesce(session_replays.LastActivityAt, session_replays.StartTime))))) AS endMs,
+          max(max(if(session_replays.DurationMs IS NOT NULL, toUInt64(toUnixTimestamp64Milli(session_replays.StartTime)) + assumeNotNull(session_replays.DurationMs), toUInt64(toUnixTimestamp64Milli(coalesce(session_replays.LastActivityAt, session_replays.StartTime)))))) OVER (PARTITION BY argMax(session_replays.VisitorId, session_replays.Version) ORDER BY min(toUInt64(toUnixTimestamp64Milli(session_replays.StartTime))) ASC, session_replays.SessionId ASC ROWS BETWEEN UNBOUNDED PRECEDING AND 1 PRECEDING) AS priorEndMs,
+          max(coalesce(session_replays.LastActivityAt, session_replays.StartTime)) AS lastActivityAt,
+          max(session_replays.PageViews) AS pageViews,
+          max(toUInt8((session_replays.SessionId IN (SELECT
+          product_events.SessionId AS sessionId
+        FROM product_events
+        WHERE product_events.OrgId = 'org_sql_catalog'
+          AND product_events.Timestamp >= '2026-01-01 10:30:00'
+          AND product_events.Timestamp <= '2026-01-03 14:15:00'
+          AND product_events.Kind = 'navigation'
+          AND product_events.Host = 'maple.dev'
+          AND product_events.PagePath = '/pricing'
+        GROUP BY sessionId) AND session_replays.SessionId IN (SELECT
+          product_events.SessionId AS sessionId
+        FROM product_events
+        WHERE product_events.OrgId = 'org_sql_catalog'
+          AND product_events.Timestamp >= '2026-01-01 10:30:00'
+          AND product_events.Timestamp <= '2026-01-03 14:15:00'
+          AND product_events.Kind = 'custom'
+          AND product_events.EventName = 'signup_started'
+        GROUP BY sessionId)))) AS matched,
+          any(session_replays.UserAgent) AS userAgent,
+          any(session_replays.Host) AS host,
+          any(session_replays.EntryPath) AS entryPath,
+          argMax(session_replays.ExitPath, session_replays.Version) AS exitPath,
+          any(session_replays.ReferrerHost) AS referrerHost,
+          any(session_replays.UtmSource) AS utmSource,
+          any(session_replays.UtmMedium) AS utmMedium,
+          any(session_replays.UtmCampaign) AS utmCampaign,
+          any(session_replays.Country) AS country,
+          any(session_replays.DeviceType) AS deviceType,
+          any(session_replays.BrowserName) AS browserName,
+          any(session_replays.OsName) AS osName,
+          any(session_replays.Language) AS language
+        FROM session_replays
+        WHERE session_replays.OrgId = 'org_sql_catalog'
+          AND session_replays.StartTime >= '2026-01-01 10:30:00'
+          AND session_replays.StartTime <= '2026-01-03 14:15:00'
+          AND session_replays.Country = 'DE'
+          AND session_replays.DeviceType = 'desktop'
+          AND session_replays.OsName = 'macOS'
+          AND session_replays.Language = 'en-US'
+          AND session_replays.VisitorIsNew = 1
+          AND session_replays.VisitorIsNew = 2
+          AND session_replays.VisitorId != ''
+        GROUP BY sessionId) AS cookieless_sessions) AS cookieless_numbered
+        GROUP BY key
+        HAVING max(cookieless_numbered.matched) = 1
+          AND argMin(cookieless_numbered.referrerHost, cookieless_numbered.startMs) = 't.co'
+          AND argMin(cookieless_numbered.utmSource, cookieless_numbered.startMs) = 'twitter'
+          AND argMin(cookieless_numbered.utmMedium, cookieless_numbered.startMs) = 'social'
+          AND argMin(cookieless_numbered.utmCampaign, cookieless_numbered.startMs) = 'launch') AS cookieless_visits) AS cookieless_facets
+        WHERE tupleElement(cookieless_facets.facet, 2) != ''
+        GROUP BY name, facetType
+UNION ALL
+SELECT
+          tupleElement(cookieless_facets.facet, 2) AS name,
+          uniq(cookieless_facets.key) AS count,
+          tupleElement(cookieless_facets.facet, 1) AS facetType
+        FROM (SELECT
+          cookieless_visits.key AS key,
+          arrayJoin([tuple('osName', cookieless_visits.osName)]) AS facet
+        FROM (SELECT
+          concat(cookieless_numbered.visitorId, '#', toString(cookieless_numbered.visitIndex)) AS key,
+          any(cookieless_numbered.visitorId) AS visitorId,
+          2 AS visitorIsNew,
+          min(cookieless_numbered.startTime) AS startTime,
+          max(cookieless_numbered.lastActivityAt) AS lastActivityAt,
+          max(cookieless_numbered.endMs) - min(cookieless_numbered.startMs) AS durationMs,
+          sum(cookieless_numbered.pageViews) AS pageViews,
+          any(cookieless_numbered.userAgent) AS userAgent,
+          argMin(cookieless_numbered.host, cookieless_numbered.startMs) AS host,
+          argMin(cookieless_numbered.entryPath, cookieless_numbered.startMs) AS entryPath,
+          argMax(cookieless_numbered.exitPath, cookieless_numbered.endMs) AS exitPath,
+          argMin(cookieless_numbered.referrerHost, cookieless_numbered.startMs) AS referrerHost,
+          argMin(cookieless_numbered.utmSource, cookieless_numbered.startMs) AS utmSource,
+          argMin(cookieless_numbered.utmMedium, cookieless_numbered.startMs) AS utmMedium,
+          argMin(cookieless_numbered.utmCampaign, cookieless_numbered.startMs) AS utmCampaign,
+          any(cookieless_numbered.country) AS country,
+          any(cookieless_numbered.deviceType) AS deviceType,
+          any(cookieless_numbered.browserName) AS browserName,
+          any(cookieless_numbered.osName) AS osName,
+          any(cookieless_numbered.language) AS language
+        FROM (SELECT
+          cookieless_sessions.sessionId AS sessionId,
+          cookieless_sessions.visitorId AS visitorId,
+          cookieless_sessions.startTime AS startTime,
+          cookieless_sessions.startMs AS startMs,
+          cookieless_sessions.endMs AS endMs,
+          cookieless_sessions.lastActivityAt AS lastActivityAt,
+          cookieless_sessions.pageViews AS pageViews,
+          cookieless_sessions.matched AS matched,
+          cookieless_sessions.userAgent AS userAgent,
+          cookieless_sessions.host AS host,
+          cookieless_sessions.entryPath AS entryPath,
+          cookieless_sessions.exitPath AS exitPath,
+          cookieless_sessions.referrerHost AS referrerHost,
+          cookieless_sessions.utmSource AS utmSource,
+          cookieless_sessions.utmMedium AS utmMedium,
+          cookieless_sessions.utmCampaign AS utmCampaign,
+          cookieless_sessions.country AS country,
+          cookieless_sessions.deviceType AS deviceType,
+          cookieless_sessions.browserName AS browserName,
+          cookieless_sessions.osName AS osName,
+          cookieless_sessions.language AS language,
+          sum(toUInt8(cookieless_sessions.startMs > cookieless_sessions.priorEndMs + 1800000)) OVER (PARTITION BY cookieless_sessions.visitorId ORDER BY cookieless_sessions.startMs ASC, cookieless_sessions.sessionId ASC ROWS BETWEEN UNBOUNDED PRECEDING AND CURRENT ROW) AS visitIndex
+        FROM (SELECT
+          session_replays.SessionId AS sessionId,
+          argMax(session_replays.VisitorId, session_replays.Version) AS visitorId,
+          min(session_replays.StartTime) AS startTime,
+          min(toUInt64(toUnixTimestamp64Milli(session_replays.StartTime))) AS startMs,
+          max(if(session_replays.DurationMs IS NOT NULL, toUInt64(toUnixTimestamp64Milli(session_replays.StartTime)) + assumeNotNull(session_replays.DurationMs), toUInt64(toUnixTimestamp64Milli(coalesce(session_replays.LastActivityAt, session_replays.StartTime))))) AS endMs,
+          max(max(if(session_replays.DurationMs IS NOT NULL, toUInt64(toUnixTimestamp64Milli(session_replays.StartTime)) + assumeNotNull(session_replays.DurationMs), toUInt64(toUnixTimestamp64Milli(coalesce(session_replays.LastActivityAt, session_replays.StartTime)))))) OVER (PARTITION BY argMax(session_replays.VisitorId, session_replays.Version) ORDER BY min(toUInt64(toUnixTimestamp64Milli(session_replays.StartTime))) ASC, session_replays.SessionId ASC ROWS BETWEEN UNBOUNDED PRECEDING AND 1 PRECEDING) AS priorEndMs,
+          max(coalesce(session_replays.LastActivityAt, session_replays.StartTime)) AS lastActivityAt,
+          max(session_replays.PageViews) AS pageViews,
+          max(toUInt8((session_replays.SessionId IN (SELECT
+          product_events.SessionId AS sessionId
+        FROM product_events
+        WHERE product_events.OrgId = 'org_sql_catalog'
+          AND product_events.Timestamp >= '2026-01-01 10:30:00'
+          AND product_events.Timestamp <= '2026-01-03 14:15:00'
+          AND product_events.Kind = 'navigation'
+          AND product_events.Host = 'maple.dev'
+          AND product_events.PagePath = '/pricing'
+        GROUP BY sessionId) AND session_replays.SessionId IN (SELECT
+          product_events.SessionId AS sessionId
+        FROM product_events
+        WHERE product_events.OrgId = 'org_sql_catalog'
+          AND product_events.Timestamp >= '2026-01-01 10:30:00'
+          AND product_events.Timestamp <= '2026-01-03 14:15:00'
+          AND product_events.Kind = 'custom'
+          AND product_events.EventName = 'signup_started'
+        GROUP BY sessionId)))) AS matched,
+          any(session_replays.UserAgent) AS userAgent,
+          any(session_replays.Host) AS host,
+          any(session_replays.EntryPath) AS entryPath,
+          argMax(session_replays.ExitPath, session_replays.Version) AS exitPath,
+          any(session_replays.ReferrerHost) AS referrerHost,
+          any(session_replays.UtmSource) AS utmSource,
+          any(session_replays.UtmMedium) AS utmMedium,
+          any(session_replays.UtmCampaign) AS utmCampaign,
+          any(session_replays.Country) AS country,
+          any(session_replays.DeviceType) AS deviceType,
+          any(session_replays.BrowserName) AS browserName,
+          any(session_replays.OsName) AS osName,
+          any(session_replays.Language) AS language
+        FROM session_replays
+        WHERE session_replays.OrgId = 'org_sql_catalog'
+          AND session_replays.StartTime >= '2026-01-01 10:30:00'
+          AND session_replays.StartTime <= '2026-01-03 14:15:00'
+          AND session_replays.Country = 'DE'
+          AND session_replays.DeviceType = 'desktop'
+          AND session_replays.BrowserName = 'Chrome'
+          AND session_replays.Language = 'en-US'
+          AND session_replays.VisitorIsNew = 1
+          AND session_replays.VisitorIsNew = 2
+          AND session_replays.VisitorId != ''
+        GROUP BY sessionId) AS cookieless_sessions) AS cookieless_numbered
+        GROUP BY key
+        HAVING max(cookieless_numbered.matched) = 1
+          AND argMin(cookieless_numbered.referrerHost, cookieless_numbered.startMs) = 't.co'
+          AND argMin(cookieless_numbered.utmSource, cookieless_numbered.startMs) = 'twitter'
+          AND argMin(cookieless_numbered.utmMedium, cookieless_numbered.startMs) = 'social'
+          AND argMin(cookieless_numbered.utmCampaign, cookieless_numbered.startMs) = 'launch') AS cookieless_visits) AS cookieless_facets
+        WHERE tupleElement(cookieless_facets.facet, 2) != ''
+        GROUP BY name, facetType
+UNION ALL
+SELECT
+          tupleElement(cookieless_facets.facet, 2) AS name,
+          uniq(cookieless_facets.key) AS count,
+          tupleElement(cookieless_facets.facet, 1) AS facetType
+        FROM (SELECT
+          cookieless_visits.key AS key,
+          arrayJoin([tuple('language', cookieless_visits.language)]) AS facet
+        FROM (SELECT
+          concat(cookieless_numbered.visitorId, '#', toString(cookieless_numbered.visitIndex)) AS key,
+          any(cookieless_numbered.visitorId) AS visitorId,
+          2 AS visitorIsNew,
+          min(cookieless_numbered.startTime) AS startTime,
+          max(cookieless_numbered.lastActivityAt) AS lastActivityAt,
+          max(cookieless_numbered.endMs) - min(cookieless_numbered.startMs) AS durationMs,
+          sum(cookieless_numbered.pageViews) AS pageViews,
+          any(cookieless_numbered.userAgent) AS userAgent,
+          argMin(cookieless_numbered.host, cookieless_numbered.startMs) AS host,
+          argMin(cookieless_numbered.entryPath, cookieless_numbered.startMs) AS entryPath,
+          argMax(cookieless_numbered.exitPath, cookieless_numbered.endMs) AS exitPath,
+          argMin(cookieless_numbered.referrerHost, cookieless_numbered.startMs) AS referrerHost,
+          argMin(cookieless_numbered.utmSource, cookieless_numbered.startMs) AS utmSource,
+          argMin(cookieless_numbered.utmMedium, cookieless_numbered.startMs) AS utmMedium,
+          argMin(cookieless_numbered.utmCampaign, cookieless_numbered.startMs) AS utmCampaign,
+          any(cookieless_numbered.country) AS country,
+          any(cookieless_numbered.deviceType) AS deviceType,
+          any(cookieless_numbered.browserName) AS browserName,
+          any(cookieless_numbered.osName) AS osName,
+          any(cookieless_numbered.language) AS language
+        FROM (SELECT
+          cookieless_sessions.sessionId AS sessionId,
+          cookieless_sessions.visitorId AS visitorId,
+          cookieless_sessions.startTime AS startTime,
+          cookieless_sessions.startMs AS startMs,
+          cookieless_sessions.endMs AS endMs,
+          cookieless_sessions.lastActivityAt AS lastActivityAt,
+          cookieless_sessions.pageViews AS pageViews,
+          cookieless_sessions.matched AS matched,
+          cookieless_sessions.userAgent AS userAgent,
+          cookieless_sessions.host AS host,
+          cookieless_sessions.entryPath AS entryPath,
+          cookieless_sessions.exitPath AS exitPath,
+          cookieless_sessions.referrerHost AS referrerHost,
+          cookieless_sessions.utmSource AS utmSource,
+          cookieless_sessions.utmMedium AS utmMedium,
+          cookieless_sessions.utmCampaign AS utmCampaign,
+          cookieless_sessions.country AS country,
+          cookieless_sessions.deviceType AS deviceType,
+          cookieless_sessions.browserName AS browserName,
+          cookieless_sessions.osName AS osName,
+          cookieless_sessions.language AS language,
+          sum(toUInt8(cookieless_sessions.startMs > cookieless_sessions.priorEndMs + 1800000)) OVER (PARTITION BY cookieless_sessions.visitorId ORDER BY cookieless_sessions.startMs ASC, cookieless_sessions.sessionId ASC ROWS BETWEEN UNBOUNDED PRECEDING AND CURRENT ROW) AS visitIndex
+        FROM (SELECT
+          session_replays.SessionId AS sessionId,
+          argMax(session_replays.VisitorId, session_replays.Version) AS visitorId,
+          min(session_replays.StartTime) AS startTime,
+          min(toUInt64(toUnixTimestamp64Milli(session_replays.StartTime))) AS startMs,
+          max(if(session_replays.DurationMs IS NOT NULL, toUInt64(toUnixTimestamp64Milli(session_replays.StartTime)) + assumeNotNull(session_replays.DurationMs), toUInt64(toUnixTimestamp64Milli(coalesce(session_replays.LastActivityAt, session_replays.StartTime))))) AS endMs,
+          max(max(if(session_replays.DurationMs IS NOT NULL, toUInt64(toUnixTimestamp64Milli(session_replays.StartTime)) + assumeNotNull(session_replays.DurationMs), toUInt64(toUnixTimestamp64Milli(coalesce(session_replays.LastActivityAt, session_replays.StartTime)))))) OVER (PARTITION BY argMax(session_replays.VisitorId, session_replays.Version) ORDER BY min(toUInt64(toUnixTimestamp64Milli(session_replays.StartTime))) ASC, session_replays.SessionId ASC ROWS BETWEEN UNBOUNDED PRECEDING AND 1 PRECEDING) AS priorEndMs,
+          max(coalesce(session_replays.LastActivityAt, session_replays.StartTime)) AS lastActivityAt,
+          max(session_replays.PageViews) AS pageViews,
+          max(toUInt8((session_replays.SessionId IN (SELECT
+          product_events.SessionId AS sessionId
+        FROM product_events
+        WHERE product_events.OrgId = 'org_sql_catalog'
+          AND product_events.Timestamp >= '2026-01-01 10:30:00'
+          AND product_events.Timestamp <= '2026-01-03 14:15:00'
+          AND product_events.Kind = 'navigation'
+          AND product_events.Host = 'maple.dev'
+          AND product_events.PagePath = '/pricing'
+        GROUP BY sessionId) AND session_replays.SessionId IN (SELECT
+          product_events.SessionId AS sessionId
+        FROM product_events
+        WHERE product_events.OrgId = 'org_sql_catalog'
+          AND product_events.Timestamp >= '2026-01-01 10:30:00'
+          AND product_events.Timestamp <= '2026-01-03 14:15:00'
+          AND product_events.Kind = 'custom'
+          AND product_events.EventName = 'signup_started'
+        GROUP BY sessionId)))) AS matched,
+          any(session_replays.UserAgent) AS userAgent,
+          any(session_replays.Host) AS host,
+          any(session_replays.EntryPath) AS entryPath,
+          argMax(session_replays.ExitPath, session_replays.Version) AS exitPath,
+          any(session_replays.ReferrerHost) AS referrerHost,
+          any(session_replays.UtmSource) AS utmSource,
+          any(session_replays.UtmMedium) AS utmMedium,
+          any(session_replays.UtmCampaign) AS utmCampaign,
+          any(session_replays.Country) AS country,
+          any(session_replays.DeviceType) AS deviceType,
+          any(session_replays.BrowserName) AS browserName,
+          any(session_replays.OsName) AS osName,
+          any(session_replays.Language) AS language
+        FROM session_replays
+        WHERE session_replays.OrgId = 'org_sql_catalog'
+          AND session_replays.StartTime >= '2026-01-01 10:30:00'
+          AND session_replays.StartTime <= '2026-01-03 14:15:00'
+          AND session_replays.Country = 'DE'
+          AND session_replays.DeviceType = 'desktop'
+          AND session_replays.BrowserName = 'Chrome'
+          AND session_replays.OsName = 'macOS'
+          AND session_replays.VisitorIsNew = 1
+          AND session_replays.VisitorIsNew = 2
+          AND session_replays.VisitorId != ''
+        GROUP BY sessionId) AS cookieless_sessions) AS cookieless_numbered
+        GROUP BY key
+        HAVING max(cookieless_numbered.matched) = 1
+          AND argMin(cookieless_numbered.referrerHost, cookieless_numbered.startMs) = 't.co'
+          AND argMin(cookieless_numbered.utmSource, cookieless_numbered.startMs) = 'twitter'
+          AND argMin(cookieless_numbered.utmMedium, cookieless_numbered.startMs) = 'social'
+          AND argMin(cookieless_numbered.utmCampaign, cookieless_numbered.startMs) = 'launch') AS cookieless_visits) AS cookieless_facets
+        WHERE tupleElement(cookieless_facets.facet, 2) != ''
+        GROUP BY name, facetType
+UNION ALL
+SELECT
+          tupleElement(cookieless_facets.facet, 2) AS name,
+          uniq(cookieless_facets.key) AS count,
+          tupleElement(cookieless_facets.facet, 1) AS facetType
+        FROM (SELECT
+          cookieless_visits.key AS key,
+          arrayJoin([tuple('utmSource', if(cookieless_visits.utmSource = '', '(none)', cookieless_visits.utmSource))]) AS facet
+        FROM (SELECT
+          concat(cookieless_numbered.visitorId, '#', toString(cookieless_numbered.visitIndex)) AS key,
+          any(cookieless_numbered.visitorId) AS visitorId,
+          2 AS visitorIsNew,
+          min(cookieless_numbered.startTime) AS startTime,
+          max(cookieless_numbered.lastActivityAt) AS lastActivityAt,
+          max(cookieless_numbered.endMs) - min(cookieless_numbered.startMs) AS durationMs,
+          sum(cookieless_numbered.pageViews) AS pageViews,
+          any(cookieless_numbered.userAgent) AS userAgent,
+          argMin(cookieless_numbered.host, cookieless_numbered.startMs) AS host,
+          argMin(cookieless_numbered.entryPath, cookieless_numbered.startMs) AS entryPath,
+          argMax(cookieless_numbered.exitPath, cookieless_numbered.endMs) AS exitPath,
+          argMin(cookieless_numbered.referrerHost, cookieless_numbered.startMs) AS referrerHost,
+          argMin(cookieless_numbered.utmSource, cookieless_numbered.startMs) AS utmSource,
+          argMin(cookieless_numbered.utmMedium, cookieless_numbered.startMs) AS utmMedium,
+          argMin(cookieless_numbered.utmCampaign, cookieless_numbered.startMs) AS utmCampaign,
+          any(cookieless_numbered.country) AS country,
+          any(cookieless_numbered.deviceType) AS deviceType,
+          any(cookieless_numbered.browserName) AS browserName,
+          any(cookieless_numbered.osName) AS osName,
+          any(cookieless_numbered.language) AS language
+        FROM (SELECT
+          cookieless_sessions.sessionId AS sessionId,
+          cookieless_sessions.visitorId AS visitorId,
+          cookieless_sessions.startTime AS startTime,
+          cookieless_sessions.startMs AS startMs,
+          cookieless_sessions.endMs AS endMs,
+          cookieless_sessions.lastActivityAt AS lastActivityAt,
+          cookieless_sessions.pageViews AS pageViews,
+          cookieless_sessions.matched AS matched,
+          cookieless_sessions.userAgent AS userAgent,
+          cookieless_sessions.host AS host,
+          cookieless_sessions.entryPath AS entryPath,
+          cookieless_sessions.exitPath AS exitPath,
+          cookieless_sessions.referrerHost AS referrerHost,
+          cookieless_sessions.utmSource AS utmSource,
+          cookieless_sessions.utmMedium AS utmMedium,
+          cookieless_sessions.utmCampaign AS utmCampaign,
+          cookieless_sessions.country AS country,
+          cookieless_sessions.deviceType AS deviceType,
+          cookieless_sessions.browserName AS browserName,
+          cookieless_sessions.osName AS osName,
+          cookieless_sessions.language AS language,
+          sum(toUInt8(cookieless_sessions.startMs > cookieless_sessions.priorEndMs + 1800000)) OVER (PARTITION BY cookieless_sessions.visitorId ORDER BY cookieless_sessions.startMs ASC, cookieless_sessions.sessionId ASC ROWS BETWEEN UNBOUNDED PRECEDING AND CURRENT ROW) AS visitIndex
+        FROM (SELECT
+          session_replays.SessionId AS sessionId,
+          argMax(session_replays.VisitorId, session_replays.Version) AS visitorId,
+          min(session_replays.StartTime) AS startTime,
+          min(toUInt64(toUnixTimestamp64Milli(session_replays.StartTime))) AS startMs,
+          max(if(session_replays.DurationMs IS NOT NULL, toUInt64(toUnixTimestamp64Milli(session_replays.StartTime)) + assumeNotNull(session_replays.DurationMs), toUInt64(toUnixTimestamp64Milli(coalesce(session_replays.LastActivityAt, session_replays.StartTime))))) AS endMs,
+          max(max(if(session_replays.DurationMs IS NOT NULL, toUInt64(toUnixTimestamp64Milli(session_replays.StartTime)) + assumeNotNull(session_replays.DurationMs), toUInt64(toUnixTimestamp64Milli(coalesce(session_replays.LastActivityAt, session_replays.StartTime)))))) OVER (PARTITION BY argMax(session_replays.VisitorId, session_replays.Version) ORDER BY min(toUInt64(toUnixTimestamp64Milli(session_replays.StartTime))) ASC, session_replays.SessionId ASC ROWS BETWEEN UNBOUNDED PRECEDING AND 1 PRECEDING) AS priorEndMs,
+          max(coalesce(session_replays.LastActivityAt, session_replays.StartTime)) AS lastActivityAt,
+          max(session_replays.PageViews) AS pageViews,
+          max(toUInt8((session_replays.SessionId IN (SELECT
+          product_events.SessionId AS sessionId
+        FROM product_events
+        WHERE product_events.OrgId = 'org_sql_catalog'
+          AND product_events.Timestamp >= '2026-01-01 10:30:00'
+          AND product_events.Timestamp <= '2026-01-03 14:15:00'
+          AND product_events.Kind = 'navigation'
+          AND product_events.Host = 'maple.dev'
+          AND product_events.PagePath = '/pricing'
+        GROUP BY sessionId) AND session_replays.SessionId IN (SELECT
+          product_events.SessionId AS sessionId
+        FROM product_events
+        WHERE product_events.OrgId = 'org_sql_catalog'
+          AND product_events.Timestamp >= '2026-01-01 10:30:00'
+          AND product_events.Timestamp <= '2026-01-03 14:15:00'
+          AND product_events.Kind = 'custom'
+          AND product_events.EventName = 'signup_started'
+        GROUP BY sessionId)))) AS matched,
+          any(session_replays.UserAgent) AS userAgent,
+          any(session_replays.Host) AS host,
+          any(session_replays.EntryPath) AS entryPath,
+          argMax(session_replays.ExitPath, session_replays.Version) AS exitPath,
+          any(session_replays.ReferrerHost) AS referrerHost,
+          any(session_replays.UtmSource) AS utmSource,
+          any(session_replays.UtmMedium) AS utmMedium,
+          any(session_replays.UtmCampaign) AS utmCampaign,
+          any(session_replays.Country) AS country,
+          any(session_replays.DeviceType) AS deviceType,
+          any(session_replays.BrowserName) AS browserName,
+          any(session_replays.OsName) AS osName,
+          any(session_replays.Language) AS language
+        FROM session_replays
+        WHERE session_replays.OrgId = 'org_sql_catalog'
+          AND session_replays.StartTime >= '2026-01-01 10:30:00'
+          AND session_replays.StartTime <= '2026-01-03 14:15:00'
+          AND session_replays.Country = 'DE'
+          AND session_replays.DeviceType = 'desktop'
+          AND session_replays.BrowserName = 'Chrome'
+          AND session_replays.OsName = 'macOS'
+          AND session_replays.Language = 'en-US'
+          AND session_replays.VisitorIsNew = 1
+          AND session_replays.VisitorIsNew = 2
+          AND session_replays.VisitorId != ''
+        GROUP BY sessionId) AS cookieless_sessions) AS cookieless_numbered
+        GROUP BY key
+        HAVING max(cookieless_numbered.matched) = 1
+          AND argMin(cookieless_numbered.referrerHost, cookieless_numbered.startMs) = 't.co'
+          AND argMin(cookieless_numbered.utmMedium, cookieless_numbered.startMs) = 'social'
+          AND argMin(cookieless_numbered.utmCampaign, cookieless_numbered.startMs) = 'launch') AS cookieless_visits) AS cookieless_facets
+        WHERE tupleElement(cookieless_facets.facet, 2) != ''
+        GROUP BY name, facetType
+UNION ALL
+SELECT
+          tupleElement(cookieless_facets.facet, 2) AS name,
+          uniq(cookieless_facets.key) AS count,
+          tupleElement(cookieless_facets.facet, 1) AS facetType
+        FROM (SELECT
+          cookieless_visits.key AS key,
+          arrayJoin([tuple('utmMedium', if(cookieless_visits.utmMedium = '', '(none)', cookieless_visits.utmMedium))]) AS facet
+        FROM (SELECT
+          concat(cookieless_numbered.visitorId, '#', toString(cookieless_numbered.visitIndex)) AS key,
+          any(cookieless_numbered.visitorId) AS visitorId,
+          2 AS visitorIsNew,
+          min(cookieless_numbered.startTime) AS startTime,
+          max(cookieless_numbered.lastActivityAt) AS lastActivityAt,
+          max(cookieless_numbered.endMs) - min(cookieless_numbered.startMs) AS durationMs,
+          sum(cookieless_numbered.pageViews) AS pageViews,
+          any(cookieless_numbered.userAgent) AS userAgent,
+          argMin(cookieless_numbered.host, cookieless_numbered.startMs) AS host,
+          argMin(cookieless_numbered.entryPath, cookieless_numbered.startMs) AS entryPath,
+          argMax(cookieless_numbered.exitPath, cookieless_numbered.endMs) AS exitPath,
+          argMin(cookieless_numbered.referrerHost, cookieless_numbered.startMs) AS referrerHost,
+          argMin(cookieless_numbered.utmSource, cookieless_numbered.startMs) AS utmSource,
+          argMin(cookieless_numbered.utmMedium, cookieless_numbered.startMs) AS utmMedium,
+          argMin(cookieless_numbered.utmCampaign, cookieless_numbered.startMs) AS utmCampaign,
+          any(cookieless_numbered.country) AS country,
+          any(cookieless_numbered.deviceType) AS deviceType,
+          any(cookieless_numbered.browserName) AS browserName,
+          any(cookieless_numbered.osName) AS osName,
+          any(cookieless_numbered.language) AS language
+        FROM (SELECT
+          cookieless_sessions.sessionId AS sessionId,
+          cookieless_sessions.visitorId AS visitorId,
+          cookieless_sessions.startTime AS startTime,
+          cookieless_sessions.startMs AS startMs,
+          cookieless_sessions.endMs AS endMs,
+          cookieless_sessions.lastActivityAt AS lastActivityAt,
+          cookieless_sessions.pageViews AS pageViews,
+          cookieless_sessions.matched AS matched,
+          cookieless_sessions.userAgent AS userAgent,
+          cookieless_sessions.host AS host,
+          cookieless_sessions.entryPath AS entryPath,
+          cookieless_sessions.exitPath AS exitPath,
+          cookieless_sessions.referrerHost AS referrerHost,
+          cookieless_sessions.utmSource AS utmSource,
+          cookieless_sessions.utmMedium AS utmMedium,
+          cookieless_sessions.utmCampaign AS utmCampaign,
+          cookieless_sessions.country AS country,
+          cookieless_sessions.deviceType AS deviceType,
+          cookieless_sessions.browserName AS browserName,
+          cookieless_sessions.osName AS osName,
+          cookieless_sessions.language AS language,
+          sum(toUInt8(cookieless_sessions.startMs > cookieless_sessions.priorEndMs + 1800000)) OVER (PARTITION BY cookieless_sessions.visitorId ORDER BY cookieless_sessions.startMs ASC, cookieless_sessions.sessionId ASC ROWS BETWEEN UNBOUNDED PRECEDING AND CURRENT ROW) AS visitIndex
+        FROM (SELECT
+          session_replays.SessionId AS sessionId,
+          argMax(session_replays.VisitorId, session_replays.Version) AS visitorId,
+          min(session_replays.StartTime) AS startTime,
+          min(toUInt64(toUnixTimestamp64Milli(session_replays.StartTime))) AS startMs,
+          max(if(session_replays.DurationMs IS NOT NULL, toUInt64(toUnixTimestamp64Milli(session_replays.StartTime)) + assumeNotNull(session_replays.DurationMs), toUInt64(toUnixTimestamp64Milli(coalesce(session_replays.LastActivityAt, session_replays.StartTime))))) AS endMs,
+          max(max(if(session_replays.DurationMs IS NOT NULL, toUInt64(toUnixTimestamp64Milli(session_replays.StartTime)) + assumeNotNull(session_replays.DurationMs), toUInt64(toUnixTimestamp64Milli(coalesce(session_replays.LastActivityAt, session_replays.StartTime)))))) OVER (PARTITION BY argMax(session_replays.VisitorId, session_replays.Version) ORDER BY min(toUInt64(toUnixTimestamp64Milli(session_replays.StartTime))) ASC, session_replays.SessionId ASC ROWS BETWEEN UNBOUNDED PRECEDING AND 1 PRECEDING) AS priorEndMs,
+          max(coalesce(session_replays.LastActivityAt, session_replays.StartTime)) AS lastActivityAt,
+          max(session_replays.PageViews) AS pageViews,
+          max(toUInt8((session_replays.SessionId IN (SELECT
+          product_events.SessionId AS sessionId
+        FROM product_events
+        WHERE product_events.OrgId = 'org_sql_catalog'
+          AND product_events.Timestamp >= '2026-01-01 10:30:00'
+          AND product_events.Timestamp <= '2026-01-03 14:15:00'
+          AND product_events.Kind = 'navigation'
+          AND product_events.Host = 'maple.dev'
+          AND product_events.PagePath = '/pricing'
+        GROUP BY sessionId) AND session_replays.SessionId IN (SELECT
+          product_events.SessionId AS sessionId
+        FROM product_events
+        WHERE product_events.OrgId = 'org_sql_catalog'
+          AND product_events.Timestamp >= '2026-01-01 10:30:00'
+          AND product_events.Timestamp <= '2026-01-03 14:15:00'
+          AND product_events.Kind = 'custom'
+          AND product_events.EventName = 'signup_started'
+        GROUP BY sessionId)))) AS matched,
+          any(session_replays.UserAgent) AS userAgent,
+          any(session_replays.Host) AS host,
+          any(session_replays.EntryPath) AS entryPath,
+          argMax(session_replays.ExitPath, session_replays.Version) AS exitPath,
+          any(session_replays.ReferrerHost) AS referrerHost,
+          any(session_replays.UtmSource) AS utmSource,
+          any(session_replays.UtmMedium) AS utmMedium,
+          any(session_replays.UtmCampaign) AS utmCampaign,
+          any(session_replays.Country) AS country,
+          any(session_replays.DeviceType) AS deviceType,
+          any(session_replays.BrowserName) AS browserName,
+          any(session_replays.OsName) AS osName,
+          any(session_replays.Language) AS language
+        FROM session_replays
+        WHERE session_replays.OrgId = 'org_sql_catalog'
+          AND session_replays.StartTime >= '2026-01-01 10:30:00'
+          AND session_replays.StartTime <= '2026-01-03 14:15:00'
+          AND session_replays.Country = 'DE'
+          AND session_replays.DeviceType = 'desktop'
+          AND session_replays.BrowserName = 'Chrome'
+          AND session_replays.OsName = 'macOS'
+          AND session_replays.Language = 'en-US'
+          AND session_replays.VisitorIsNew = 1
+          AND session_replays.VisitorIsNew = 2
+          AND session_replays.VisitorId != ''
+        GROUP BY sessionId) AS cookieless_sessions) AS cookieless_numbered
+        GROUP BY key
+        HAVING max(cookieless_numbered.matched) = 1
+          AND argMin(cookieless_numbered.referrerHost, cookieless_numbered.startMs) = 't.co'
+          AND argMin(cookieless_numbered.utmSource, cookieless_numbered.startMs) = 'twitter'
+          AND argMin(cookieless_numbered.utmCampaign, cookieless_numbered.startMs) = 'launch') AS cookieless_visits) AS cookieless_facets
+        WHERE tupleElement(cookieless_facets.facet, 2) != ''
+        GROUP BY name, facetType
+UNION ALL
+SELECT
+          tupleElement(cookieless_facets.facet, 2) AS name,
+          uniq(cookieless_facets.key) AS count,
+          tupleElement(cookieless_facets.facet, 1) AS facetType
+        FROM (SELECT
+          cookieless_visits.key AS key,
+          arrayJoin([tuple('utmCampaign', if(cookieless_visits.utmCampaign = '', '(none)', cookieless_visits.utmCampaign))]) AS facet
+        FROM (SELECT
+          concat(cookieless_numbered.visitorId, '#', toString(cookieless_numbered.visitIndex)) AS key,
+          any(cookieless_numbered.visitorId) AS visitorId,
+          2 AS visitorIsNew,
+          min(cookieless_numbered.startTime) AS startTime,
+          max(cookieless_numbered.lastActivityAt) AS lastActivityAt,
+          max(cookieless_numbered.endMs) - min(cookieless_numbered.startMs) AS durationMs,
+          sum(cookieless_numbered.pageViews) AS pageViews,
+          any(cookieless_numbered.userAgent) AS userAgent,
+          argMin(cookieless_numbered.host, cookieless_numbered.startMs) AS host,
+          argMin(cookieless_numbered.entryPath, cookieless_numbered.startMs) AS entryPath,
+          argMax(cookieless_numbered.exitPath, cookieless_numbered.endMs) AS exitPath,
+          argMin(cookieless_numbered.referrerHost, cookieless_numbered.startMs) AS referrerHost,
+          argMin(cookieless_numbered.utmSource, cookieless_numbered.startMs) AS utmSource,
+          argMin(cookieless_numbered.utmMedium, cookieless_numbered.startMs) AS utmMedium,
+          argMin(cookieless_numbered.utmCampaign, cookieless_numbered.startMs) AS utmCampaign,
+          any(cookieless_numbered.country) AS country,
+          any(cookieless_numbered.deviceType) AS deviceType,
+          any(cookieless_numbered.browserName) AS browserName,
+          any(cookieless_numbered.osName) AS osName,
+          any(cookieless_numbered.language) AS language
+        FROM (SELECT
+          cookieless_sessions.sessionId AS sessionId,
+          cookieless_sessions.visitorId AS visitorId,
+          cookieless_sessions.startTime AS startTime,
+          cookieless_sessions.startMs AS startMs,
+          cookieless_sessions.endMs AS endMs,
+          cookieless_sessions.lastActivityAt AS lastActivityAt,
+          cookieless_sessions.pageViews AS pageViews,
+          cookieless_sessions.matched AS matched,
+          cookieless_sessions.userAgent AS userAgent,
+          cookieless_sessions.host AS host,
+          cookieless_sessions.entryPath AS entryPath,
+          cookieless_sessions.exitPath AS exitPath,
+          cookieless_sessions.referrerHost AS referrerHost,
+          cookieless_sessions.utmSource AS utmSource,
+          cookieless_sessions.utmMedium AS utmMedium,
+          cookieless_sessions.utmCampaign AS utmCampaign,
+          cookieless_sessions.country AS country,
+          cookieless_sessions.deviceType AS deviceType,
+          cookieless_sessions.browserName AS browserName,
+          cookieless_sessions.osName AS osName,
+          cookieless_sessions.language AS language,
+          sum(toUInt8(cookieless_sessions.startMs > cookieless_sessions.priorEndMs + 1800000)) OVER (PARTITION BY cookieless_sessions.visitorId ORDER BY cookieless_sessions.startMs ASC, cookieless_sessions.sessionId ASC ROWS BETWEEN UNBOUNDED PRECEDING AND CURRENT ROW) AS visitIndex
+        FROM (SELECT
+          session_replays.SessionId AS sessionId,
+          argMax(session_replays.VisitorId, session_replays.Version) AS visitorId,
+          min(session_replays.StartTime) AS startTime,
+          min(toUInt64(toUnixTimestamp64Milli(session_replays.StartTime))) AS startMs,
+          max(if(session_replays.DurationMs IS NOT NULL, toUInt64(toUnixTimestamp64Milli(session_replays.StartTime)) + assumeNotNull(session_replays.DurationMs), toUInt64(toUnixTimestamp64Milli(coalesce(session_replays.LastActivityAt, session_replays.StartTime))))) AS endMs,
+          max(max(if(session_replays.DurationMs IS NOT NULL, toUInt64(toUnixTimestamp64Milli(session_replays.StartTime)) + assumeNotNull(session_replays.DurationMs), toUInt64(toUnixTimestamp64Milli(coalesce(session_replays.LastActivityAt, session_replays.StartTime)))))) OVER (PARTITION BY argMax(session_replays.VisitorId, session_replays.Version) ORDER BY min(toUInt64(toUnixTimestamp64Milli(session_replays.StartTime))) ASC, session_replays.SessionId ASC ROWS BETWEEN UNBOUNDED PRECEDING AND 1 PRECEDING) AS priorEndMs,
+          max(coalesce(session_replays.LastActivityAt, session_replays.StartTime)) AS lastActivityAt,
+          max(session_replays.PageViews) AS pageViews,
+          max(toUInt8((session_replays.SessionId IN (SELECT
+          product_events.SessionId AS sessionId
+        FROM product_events
+        WHERE product_events.OrgId = 'org_sql_catalog'
+          AND product_events.Timestamp >= '2026-01-01 10:30:00'
+          AND product_events.Timestamp <= '2026-01-03 14:15:00'
+          AND product_events.Kind = 'navigation'
+          AND product_events.Host = 'maple.dev'
+          AND product_events.PagePath = '/pricing'
+        GROUP BY sessionId) AND session_replays.SessionId IN (SELECT
+          product_events.SessionId AS sessionId
+        FROM product_events
+        WHERE product_events.OrgId = 'org_sql_catalog'
+          AND product_events.Timestamp >= '2026-01-01 10:30:00'
+          AND product_events.Timestamp <= '2026-01-03 14:15:00'
+          AND product_events.Kind = 'custom'
+          AND product_events.EventName = 'signup_started'
+        GROUP BY sessionId)))) AS matched,
+          any(session_replays.UserAgent) AS userAgent,
+          any(session_replays.Host) AS host,
+          any(session_replays.EntryPath) AS entryPath,
+          argMax(session_replays.ExitPath, session_replays.Version) AS exitPath,
+          any(session_replays.ReferrerHost) AS referrerHost,
+          any(session_replays.UtmSource) AS utmSource,
+          any(session_replays.UtmMedium) AS utmMedium,
+          any(session_replays.UtmCampaign) AS utmCampaign,
+          any(session_replays.Country) AS country,
+          any(session_replays.DeviceType) AS deviceType,
+          any(session_replays.BrowserName) AS browserName,
+          any(session_replays.OsName) AS osName,
+          any(session_replays.Language) AS language
+        FROM session_replays
+        WHERE session_replays.OrgId = 'org_sql_catalog'
+          AND session_replays.StartTime >= '2026-01-01 10:30:00'
+          AND session_replays.StartTime <= '2026-01-03 14:15:00'
+          AND session_replays.Country = 'DE'
+          AND session_replays.DeviceType = 'desktop'
+          AND session_replays.BrowserName = 'Chrome'
+          AND session_replays.OsName = 'macOS'
+          AND session_replays.Language = 'en-US'
+          AND session_replays.VisitorIsNew = 1
+          AND session_replays.VisitorIsNew = 2
+          AND session_replays.VisitorId != ''
+        GROUP BY sessionId) AS cookieless_sessions) AS cookieless_numbered
+        GROUP BY key
+        HAVING max(cookieless_numbered.matched) = 1
+          AND argMin(cookieless_numbered.referrerHost, cookieless_numbered.startMs) = 't.co'
+          AND argMin(cookieless_numbered.utmSource, cookieless_numbered.startMs) = 'twitter'
+          AND argMin(cookieless_numbered.utmMedium, cookieless_numbered.startMs) = 'social') AS cookieless_visits) AS cookieless_facets
+        WHERE tupleElement(cookieless_facets.facet, 2) != ''
+        GROUP BY name, facetType
+UNION ALL
+SELECT
+          tupleElement(cookieless_facets.facet, 2) AS name,
+          uniq(cookieless_facets.key) AS count,
+          tupleElement(cookieless_facets.facet, 1) AS facetType
+        FROM (SELECT
+          cookieless_visits.key AS key,
+          arrayJoin([tuple('entryPath', cookieless_visits.entryPath), tuple('exitPath', cookieless_visits.exitPath)]) AS facet
+        FROM (SELECT
+          concat(cookieless_numbered.visitorId, '#', toString(cookieless_numbered.visitIndex)) AS key,
+          any(cookieless_numbered.visitorId) AS visitorId,
+          2 AS visitorIsNew,
+          min(cookieless_numbered.startTime) AS startTime,
+          max(cookieless_numbered.lastActivityAt) AS lastActivityAt,
+          max(cookieless_numbered.endMs) - min(cookieless_numbered.startMs) AS durationMs,
+          sum(cookieless_numbered.pageViews) AS pageViews,
+          any(cookieless_numbered.userAgent) AS userAgent,
+          argMin(cookieless_numbered.host, cookieless_numbered.startMs) AS host,
+          argMin(cookieless_numbered.entryPath, cookieless_numbered.startMs) AS entryPath,
+          argMax(cookieless_numbered.exitPath, cookieless_numbered.endMs) AS exitPath,
+          argMin(cookieless_numbered.referrerHost, cookieless_numbered.startMs) AS referrerHost,
+          argMin(cookieless_numbered.utmSource, cookieless_numbered.startMs) AS utmSource,
+          argMin(cookieless_numbered.utmMedium, cookieless_numbered.startMs) AS utmMedium,
+          argMin(cookieless_numbered.utmCampaign, cookieless_numbered.startMs) AS utmCampaign,
+          any(cookieless_numbered.country) AS country,
+          any(cookieless_numbered.deviceType) AS deviceType,
+          any(cookieless_numbered.browserName) AS browserName,
+          any(cookieless_numbered.osName) AS osName,
+          any(cookieless_numbered.language) AS language
+        FROM (SELECT
+          cookieless_sessions.sessionId AS sessionId,
+          cookieless_sessions.visitorId AS visitorId,
+          cookieless_sessions.startTime AS startTime,
+          cookieless_sessions.startMs AS startMs,
+          cookieless_sessions.endMs AS endMs,
+          cookieless_sessions.lastActivityAt AS lastActivityAt,
+          cookieless_sessions.pageViews AS pageViews,
+          cookieless_sessions.matched AS matched,
+          cookieless_sessions.userAgent AS userAgent,
+          cookieless_sessions.host AS host,
+          cookieless_sessions.entryPath AS entryPath,
+          cookieless_sessions.exitPath AS exitPath,
+          cookieless_sessions.referrerHost AS referrerHost,
+          cookieless_sessions.utmSource AS utmSource,
+          cookieless_sessions.utmMedium AS utmMedium,
+          cookieless_sessions.utmCampaign AS utmCampaign,
+          cookieless_sessions.country AS country,
+          cookieless_sessions.deviceType AS deviceType,
+          cookieless_sessions.browserName AS browserName,
+          cookieless_sessions.osName AS osName,
+          cookieless_sessions.language AS language,
+          sum(toUInt8(cookieless_sessions.startMs > cookieless_sessions.priorEndMs + 1800000)) OVER (PARTITION BY cookieless_sessions.visitorId ORDER BY cookieless_sessions.startMs ASC, cookieless_sessions.sessionId ASC ROWS BETWEEN UNBOUNDED PRECEDING AND CURRENT ROW) AS visitIndex
+        FROM (SELECT
+          session_replays.SessionId AS sessionId,
+          argMax(session_replays.VisitorId, session_replays.Version) AS visitorId,
+          min(session_replays.StartTime) AS startTime,
+          min(toUInt64(toUnixTimestamp64Milli(session_replays.StartTime))) AS startMs,
+          max(if(session_replays.DurationMs IS NOT NULL, toUInt64(toUnixTimestamp64Milli(session_replays.StartTime)) + assumeNotNull(session_replays.DurationMs), toUInt64(toUnixTimestamp64Milli(coalesce(session_replays.LastActivityAt, session_replays.StartTime))))) AS endMs,
+          max(max(if(session_replays.DurationMs IS NOT NULL, toUInt64(toUnixTimestamp64Milli(session_replays.StartTime)) + assumeNotNull(session_replays.DurationMs), toUInt64(toUnixTimestamp64Milli(coalesce(session_replays.LastActivityAt, session_replays.StartTime)))))) OVER (PARTITION BY argMax(session_replays.VisitorId, session_replays.Version) ORDER BY min(toUInt64(toUnixTimestamp64Milli(session_replays.StartTime))) ASC, session_replays.SessionId ASC ROWS BETWEEN UNBOUNDED PRECEDING AND 1 PRECEDING) AS priorEndMs,
+          max(coalesce(session_replays.LastActivityAt, session_replays.StartTime)) AS lastActivityAt,
+          max(session_replays.PageViews) AS pageViews,
+          max(toUInt8((session_replays.SessionId IN (SELECT
+          product_events.SessionId AS sessionId
+        FROM product_events
+        WHERE product_events.OrgId = 'org_sql_catalog'
+          AND product_events.Timestamp >= '2026-01-01 10:30:00'
+          AND product_events.Timestamp <= '2026-01-03 14:15:00'
+          AND product_events.Kind = 'navigation'
+          AND product_events.Host = 'maple.dev'
+        GROUP BY sessionId) AND session_replays.SessionId IN (SELECT
+          product_events.SessionId AS sessionId
+        FROM product_events
+        WHERE product_events.OrgId = 'org_sql_catalog'
+          AND product_events.Timestamp >= '2026-01-01 10:30:00'
+          AND product_events.Timestamp <= '2026-01-03 14:15:00'
+          AND product_events.Kind = 'custom'
+          AND product_events.EventName = 'signup_started'
+        GROUP BY sessionId)))) AS matched,
+          any(session_replays.UserAgent) AS userAgent,
+          any(session_replays.Host) AS host,
+          any(session_replays.EntryPath) AS entryPath,
+          argMax(session_replays.ExitPath, session_replays.Version) AS exitPath,
+          any(session_replays.ReferrerHost) AS referrerHost,
+          any(session_replays.UtmSource) AS utmSource,
+          any(session_replays.UtmMedium) AS utmMedium,
+          any(session_replays.UtmCampaign) AS utmCampaign,
+          any(session_replays.Country) AS country,
+          any(session_replays.DeviceType) AS deviceType,
+          any(session_replays.BrowserName) AS browserName,
+          any(session_replays.OsName) AS osName,
+          any(session_replays.Language) AS language
+        FROM session_replays
+        WHERE session_replays.OrgId = 'org_sql_catalog'
+          AND session_replays.StartTime >= '2026-01-01 10:30:00'
+          AND session_replays.StartTime <= '2026-01-03 14:15:00'
+          AND session_replays.Country = 'DE'
+          AND session_replays.DeviceType = 'desktop'
+          AND session_replays.BrowserName = 'Chrome'
+          AND session_replays.OsName = 'macOS'
+          AND session_replays.Language = 'en-US'
+          AND session_replays.VisitorIsNew = 1
+          AND session_replays.VisitorIsNew = 2
+          AND session_replays.VisitorId != ''
+        GROUP BY sessionId) AS cookieless_sessions) AS cookieless_numbered
+        GROUP BY key
+        HAVING max(cookieless_numbered.matched) = 1
+          AND argMin(cookieless_numbered.referrerHost, cookieless_numbered.startMs) = 't.co'
+          AND argMin(cookieless_numbered.utmSource, cookieless_numbered.startMs) = 'twitter'
+          AND argMin(cookieless_numbered.utmMedium, cookieless_numbered.startMs) = 'social'
+          AND argMin(cookieless_numbered.utmCampaign, cookieless_numbered.startMs) = 'launch') AS cookieless_visits) AS cookieless_facets
+        WHERE tupleElement(cookieless_facets.facet, 2) != ''
+        GROUP BY name, facetType
+UNION ALL
+SELECT
+          tupleElement(cookieless_facets.facet, 2) AS name,
+          uniq(cookieless_facets.key) AS count,
+          tupleElement(cookieless_facets.facet, 1) AS facetType
+        FROM (SELECT
+          cookieless_visits.key AS key,
+          arrayJoin([tuple('host', cookieless_visits.host)]) AS facet
+        FROM (SELECT
+          concat(cookieless_numbered.visitorId, '#', toString(cookieless_numbered.visitIndex)) AS key,
+          any(cookieless_numbered.visitorId) AS visitorId,
+          2 AS visitorIsNew,
+          min(cookieless_numbered.startTime) AS startTime,
+          max(cookieless_numbered.lastActivityAt) AS lastActivityAt,
+          max(cookieless_numbered.endMs) - min(cookieless_numbered.startMs) AS durationMs,
+          sum(cookieless_numbered.pageViews) AS pageViews,
+          any(cookieless_numbered.userAgent) AS userAgent,
+          argMin(cookieless_numbered.host, cookieless_numbered.startMs) AS host,
+          argMin(cookieless_numbered.entryPath, cookieless_numbered.startMs) AS entryPath,
+          argMax(cookieless_numbered.exitPath, cookieless_numbered.endMs) AS exitPath,
+          argMin(cookieless_numbered.referrerHost, cookieless_numbered.startMs) AS referrerHost,
+          argMin(cookieless_numbered.utmSource, cookieless_numbered.startMs) AS utmSource,
+          argMin(cookieless_numbered.utmMedium, cookieless_numbered.startMs) AS utmMedium,
+          argMin(cookieless_numbered.utmCampaign, cookieless_numbered.startMs) AS utmCampaign,
+          any(cookieless_numbered.country) AS country,
+          any(cookieless_numbered.deviceType) AS deviceType,
+          any(cookieless_numbered.browserName) AS browserName,
+          any(cookieless_numbered.osName) AS osName,
+          any(cookieless_numbered.language) AS language
+        FROM (SELECT
+          cookieless_sessions.sessionId AS sessionId,
+          cookieless_sessions.visitorId AS visitorId,
+          cookieless_sessions.startTime AS startTime,
+          cookieless_sessions.startMs AS startMs,
+          cookieless_sessions.endMs AS endMs,
+          cookieless_sessions.lastActivityAt AS lastActivityAt,
+          cookieless_sessions.pageViews AS pageViews,
+          cookieless_sessions.matched AS matched,
+          cookieless_sessions.userAgent AS userAgent,
+          cookieless_sessions.host AS host,
+          cookieless_sessions.entryPath AS entryPath,
+          cookieless_sessions.exitPath AS exitPath,
+          cookieless_sessions.referrerHost AS referrerHost,
+          cookieless_sessions.utmSource AS utmSource,
+          cookieless_sessions.utmMedium AS utmMedium,
+          cookieless_sessions.utmCampaign AS utmCampaign,
+          cookieless_sessions.country AS country,
+          cookieless_sessions.deviceType AS deviceType,
+          cookieless_sessions.browserName AS browserName,
+          cookieless_sessions.osName AS osName,
+          cookieless_sessions.language AS language,
+          sum(toUInt8(cookieless_sessions.startMs > cookieless_sessions.priorEndMs + 1800000)) OVER (PARTITION BY cookieless_sessions.visitorId ORDER BY cookieless_sessions.startMs ASC, cookieless_sessions.sessionId ASC ROWS BETWEEN UNBOUNDED PRECEDING AND CURRENT ROW) AS visitIndex
+        FROM (SELECT
+          session_replays.SessionId AS sessionId,
+          argMax(session_replays.VisitorId, session_replays.Version) AS visitorId,
+          min(session_replays.StartTime) AS startTime,
+          min(toUInt64(toUnixTimestamp64Milli(session_replays.StartTime))) AS startMs,
+          max(if(session_replays.DurationMs IS NOT NULL, toUInt64(toUnixTimestamp64Milli(session_replays.StartTime)) + assumeNotNull(session_replays.DurationMs), toUInt64(toUnixTimestamp64Milli(coalesce(session_replays.LastActivityAt, session_replays.StartTime))))) AS endMs,
+          max(max(if(session_replays.DurationMs IS NOT NULL, toUInt64(toUnixTimestamp64Milli(session_replays.StartTime)) + assumeNotNull(session_replays.DurationMs), toUInt64(toUnixTimestamp64Milli(coalesce(session_replays.LastActivityAt, session_replays.StartTime)))))) OVER (PARTITION BY argMax(session_replays.VisitorId, session_replays.Version) ORDER BY min(toUInt64(toUnixTimestamp64Milli(session_replays.StartTime))) ASC, session_replays.SessionId ASC ROWS BETWEEN UNBOUNDED PRECEDING AND 1 PRECEDING) AS priorEndMs,
+          max(coalesce(session_replays.LastActivityAt, session_replays.StartTime)) AS lastActivityAt,
+          max(session_replays.PageViews) AS pageViews,
+          max(toUInt8((session_replays.SessionId IN (SELECT
+          product_events.SessionId AS sessionId
+        FROM product_events
+        WHERE product_events.OrgId = 'org_sql_catalog'
+          AND product_events.Timestamp >= '2026-01-01 10:30:00'
+          AND product_events.Timestamp <= '2026-01-03 14:15:00'
+          AND product_events.Kind = 'navigation'
+          AND product_events.PagePath = '/pricing'
+        GROUP BY sessionId) AND session_replays.SessionId IN (SELECT
+          product_events.SessionId AS sessionId
+        FROM product_events
+        WHERE product_events.OrgId = 'org_sql_catalog'
+          AND product_events.Timestamp >= '2026-01-01 10:30:00'
+          AND product_events.Timestamp <= '2026-01-03 14:15:00'
+          AND product_events.Kind = 'custom'
+          AND product_events.EventName = 'signup_started'
+        GROUP BY sessionId)))) AS matched,
+          any(session_replays.UserAgent) AS userAgent,
+          any(session_replays.Host) AS host,
+          any(session_replays.EntryPath) AS entryPath,
+          argMax(session_replays.ExitPath, session_replays.Version) AS exitPath,
+          any(session_replays.ReferrerHost) AS referrerHost,
+          any(session_replays.UtmSource) AS utmSource,
+          any(session_replays.UtmMedium) AS utmMedium,
+          any(session_replays.UtmCampaign) AS utmCampaign,
+          any(session_replays.Country) AS country,
+          any(session_replays.DeviceType) AS deviceType,
+          any(session_replays.BrowserName) AS browserName,
+          any(session_replays.OsName) AS osName,
+          any(session_replays.Language) AS language
+        FROM session_replays
+        WHERE session_replays.OrgId = 'org_sql_catalog'
+          AND session_replays.StartTime >= '2026-01-01 10:30:00'
+          AND session_replays.StartTime <= '2026-01-03 14:15:00'
+          AND session_replays.Country = 'DE'
+          AND session_replays.DeviceType = 'desktop'
+          AND session_replays.BrowserName = 'Chrome'
+          AND session_replays.OsName = 'macOS'
+          AND session_replays.Language = 'en-US'
+          AND session_replays.VisitorIsNew = 1
+          AND session_replays.VisitorIsNew = 2
+          AND session_replays.VisitorId != ''
+        GROUP BY sessionId) AS cookieless_sessions) AS cookieless_numbered
+        GROUP BY key
+        HAVING max(cookieless_numbered.matched) = 1
+          AND argMin(cookieless_numbered.referrerHost, cookieless_numbered.startMs) = 't.co'
+          AND argMin(cookieless_numbered.utmSource, cookieless_numbered.startMs) = 'twitter'
+          AND argMin(cookieless_numbered.utmMedium, cookieless_numbered.startMs) = 'social'
+          AND argMin(cookieless_numbered.utmCampaign, cookieless_numbered.startMs) = 'launch') AS cookieless_visits) AS cookieless_facets
+        WHERE tupleElement(cookieless_facets.facet, 2) != ''
+        GROUP BY name, facetType
+) AS facet_counts
+        GROUP BY facetType, name) AS facet_totals) AS facet_ranked
+        WHERE facet_ranked.rank <= 50
+        ORDER BY facetType ASC, count DESC
+        FORMAT JSON
 
--- builder:web-analytics:webAnalyticsBreakdownsQuery:default  [ed49640e]
+-- builder:web-analytics:webAnalyticsBreakdownsQuery:default  [c9b98087]
+SELECT
+          facet_ranked.name AS name,
+          facet_ranked.count AS count,
+          facet_ranked.facetType AS facetType
+        FROM (SELECT
+          facet_totals.name AS name,
+          facet_totals.count AS count,
+          facet_totals.facetType AS facetType,
+          row_number() OVER (PARTITION BY facet_totals.facetType ORDER BY facet_totals.count DESC, facet_totals.name ASC) AS rank
+        FROM (SELECT
+          facet_counts.name AS name,
+          facet_counts.facetType AS facetType,
+          sum(facet_counts.count) AS count
+        FROM (
 SELECT
           if(session_replays.ReferrerHost = '', '(none)', session_replays.ReferrerHost) AS name,
           uniq(session_replays.SessionId) AS count,
@@ -18916,6 +21454,7 @@ SELECT
         WHERE session_replays.OrgId = 'org_sql_catalog'
           AND session_replays.StartTime >= '2026-01-01 10:30:00'
           AND session_replays.StartTime <= '2026-01-03 14:15:00'
+          AND session_replays.VisitorIsNew != 2
         GROUP BY name
         ORDER BY count DESC
         LIMIT 50
@@ -18928,6 +21467,7 @@ SELECT
         WHERE session_replays.OrgId = 'org_sql_catalog'
           AND session_replays.StartTime >= '2026-01-01 10:30:00'
           AND session_replays.StartTime <= '2026-01-03 14:15:00'
+          AND session_replays.VisitorIsNew != 2
           AND session_replays.Country != ''
         GROUP BY name
         ORDER BY count DESC
@@ -18941,6 +21481,7 @@ SELECT
         WHERE session_replays.OrgId = 'org_sql_catalog'
           AND session_replays.StartTime >= '2026-01-01 10:30:00'
           AND session_replays.StartTime <= '2026-01-03 14:15:00'
+          AND session_replays.VisitorIsNew != 2
           AND session_replays.DeviceType != ''
         GROUP BY name
         ORDER BY count DESC
@@ -18954,6 +21495,7 @@ SELECT
         WHERE session_replays.OrgId = 'org_sql_catalog'
           AND session_replays.StartTime >= '2026-01-01 10:30:00'
           AND session_replays.StartTime <= '2026-01-03 14:15:00'
+          AND session_replays.VisitorIsNew != 2
           AND session_replays.BrowserName != ''
         GROUP BY name
         ORDER BY count DESC
@@ -18967,6 +21509,7 @@ SELECT
         WHERE session_replays.OrgId = 'org_sql_catalog'
           AND session_replays.StartTime >= '2026-01-01 10:30:00'
           AND session_replays.StartTime <= '2026-01-03 14:15:00'
+          AND session_replays.VisitorIsNew != 2
           AND session_replays.OsName != ''
         GROUP BY name
         ORDER BY count DESC
@@ -18980,6 +21523,7 @@ SELECT
         WHERE session_replays.OrgId = 'org_sql_catalog'
           AND session_replays.StartTime >= '2026-01-01 10:30:00'
           AND session_replays.StartTime <= '2026-01-03 14:15:00'
+          AND session_replays.VisitorIsNew != 2
           AND session_replays.Language != ''
         GROUP BY name
         ORDER BY count DESC
@@ -18993,6 +21537,7 @@ SELECT
         WHERE session_replays.OrgId = 'org_sql_catalog'
           AND session_replays.StartTime >= '2026-01-01 10:30:00'
           AND session_replays.StartTime <= '2026-01-03 14:15:00'
+          AND session_replays.VisitorIsNew != 2
         GROUP BY name
         ORDER BY count DESC
         LIMIT 50
@@ -19005,6 +21550,7 @@ SELECT
         WHERE session_replays.OrgId = 'org_sql_catalog'
           AND session_replays.StartTime >= '2026-01-01 10:30:00'
           AND session_replays.StartTime <= '2026-01-03 14:15:00'
+          AND session_replays.VisitorIsNew != 2
         GROUP BY name
         ORDER BY count DESC
         LIMIT 50
@@ -19017,6 +21563,7 @@ SELECT
         WHERE session_replays.OrgId = 'org_sql_catalog'
           AND session_replays.StartTime >= '2026-01-01 10:30:00'
           AND session_replays.StartTime <= '2026-01-03 14:15:00'
+          AND session_replays.VisitorIsNew != 2
         GROUP BY name
         ORDER BY count DESC
         LIMIT 50
@@ -19029,6 +21576,7 @@ SELECT
         WHERE session_replays.OrgId = 'org_sql_catalog'
           AND session_replays.StartTime >= '2026-01-01 10:30:00'
           AND session_replays.StartTime <= '2026-01-03 14:15:00'
+          AND session_replays.VisitorIsNew != 2
           AND session_replays.EntryPath != ''
         GROUP BY name
         ORDER BY count DESC
@@ -19042,6 +21590,7 @@ SELECT
         WHERE session_replays.OrgId = 'org_sql_catalog'
           AND session_replays.StartTime >= '2026-01-01 10:30:00'
           AND session_replays.StartTime <= '2026-01-03 14:15:00'
+          AND session_replays.VisitorIsNew != 2
           AND session_replays.ExitPath != ''
         GROUP BY name
         ORDER BY count DESC
@@ -19055,13 +21604,118 @@ SELECT
         WHERE session_replays.OrgId = 'org_sql_catalog'
           AND session_replays.StartTime >= '2026-01-01 10:30:00'
           AND session_replays.StartTime <= '2026-01-03 14:15:00'
+          AND session_replays.VisitorIsNew != 2
           AND session_replays.Host != ''
         GROUP BY name
         ORDER BY count DESC
         LIMIT 50
-FORMAT JSON
+UNION ALL
+SELECT
+          tupleElement(cookieless_facets.facet, 2) AS name,
+          uniq(cookieless_facets.key) AS count,
+          tupleElement(cookieless_facets.facet, 1) AS facetType
+        FROM (SELECT
+          cookieless_visits.key AS key,
+          arrayJoin([tuple('referrerHost', if(cookieless_visits.referrerHost = '', '(none)', cookieless_visits.referrerHost)), tuple('country', cookieless_visits.country), tuple('deviceType', cookieless_visits.deviceType), tuple('browserName', cookieless_visits.browserName), tuple('osName', cookieless_visits.osName), tuple('language', cookieless_visits.language), tuple('utmSource', if(cookieless_visits.utmSource = '', '(none)', cookieless_visits.utmSource)), tuple('utmMedium', if(cookieless_visits.utmMedium = '', '(none)', cookieless_visits.utmMedium)), tuple('utmCampaign', if(cookieless_visits.utmCampaign = '', '(none)', cookieless_visits.utmCampaign)), tuple('entryPath', cookieless_visits.entryPath), tuple('exitPath', cookieless_visits.exitPath), tuple('host', cookieless_visits.host)]) AS facet
+        FROM (SELECT
+          concat(cookieless_numbered.visitorId, '#', toString(cookieless_numbered.visitIndex)) AS key,
+          any(cookieless_numbered.visitorId) AS visitorId,
+          2 AS visitorIsNew,
+          min(cookieless_numbered.startTime) AS startTime,
+          max(cookieless_numbered.lastActivityAt) AS lastActivityAt,
+          max(cookieless_numbered.endMs) - min(cookieless_numbered.startMs) AS durationMs,
+          sum(cookieless_numbered.pageViews) AS pageViews,
+          any(cookieless_numbered.userAgent) AS userAgent,
+          argMin(cookieless_numbered.host, cookieless_numbered.startMs) AS host,
+          argMin(cookieless_numbered.entryPath, cookieless_numbered.startMs) AS entryPath,
+          argMax(cookieless_numbered.exitPath, cookieless_numbered.endMs) AS exitPath,
+          argMin(cookieless_numbered.referrerHost, cookieless_numbered.startMs) AS referrerHost,
+          argMin(cookieless_numbered.utmSource, cookieless_numbered.startMs) AS utmSource,
+          argMin(cookieless_numbered.utmMedium, cookieless_numbered.startMs) AS utmMedium,
+          argMin(cookieless_numbered.utmCampaign, cookieless_numbered.startMs) AS utmCampaign,
+          any(cookieless_numbered.country) AS country,
+          any(cookieless_numbered.deviceType) AS deviceType,
+          any(cookieless_numbered.browserName) AS browserName,
+          any(cookieless_numbered.osName) AS osName,
+          any(cookieless_numbered.language) AS language
+        FROM (SELECT
+          cookieless_sessions.sessionId AS sessionId,
+          cookieless_sessions.visitorId AS visitorId,
+          cookieless_sessions.startTime AS startTime,
+          cookieless_sessions.startMs AS startMs,
+          cookieless_sessions.endMs AS endMs,
+          cookieless_sessions.lastActivityAt AS lastActivityAt,
+          cookieless_sessions.pageViews AS pageViews,
+          cookieless_sessions.matched AS matched,
+          cookieless_sessions.userAgent AS userAgent,
+          cookieless_sessions.host AS host,
+          cookieless_sessions.entryPath AS entryPath,
+          cookieless_sessions.exitPath AS exitPath,
+          cookieless_sessions.referrerHost AS referrerHost,
+          cookieless_sessions.utmSource AS utmSource,
+          cookieless_sessions.utmMedium AS utmMedium,
+          cookieless_sessions.utmCampaign AS utmCampaign,
+          cookieless_sessions.country AS country,
+          cookieless_sessions.deviceType AS deviceType,
+          cookieless_sessions.browserName AS browserName,
+          cookieless_sessions.osName AS osName,
+          cookieless_sessions.language AS language,
+          sum(toUInt8(cookieless_sessions.startMs > cookieless_sessions.priorEndMs + 1800000)) OVER (PARTITION BY cookieless_sessions.visitorId ORDER BY cookieless_sessions.startMs ASC, cookieless_sessions.sessionId ASC ROWS BETWEEN UNBOUNDED PRECEDING AND CURRENT ROW) AS visitIndex
+        FROM (SELECT
+          session_replays.SessionId AS sessionId,
+          argMax(session_replays.VisitorId, session_replays.Version) AS visitorId,
+          min(session_replays.StartTime) AS startTime,
+          min(toUInt64(toUnixTimestamp64Milli(session_replays.StartTime))) AS startMs,
+          max(if(session_replays.DurationMs IS NOT NULL, toUInt64(toUnixTimestamp64Milli(session_replays.StartTime)) + assumeNotNull(session_replays.DurationMs), toUInt64(toUnixTimestamp64Milli(coalesce(session_replays.LastActivityAt, session_replays.StartTime))))) AS endMs,
+          max(max(if(session_replays.DurationMs IS NOT NULL, toUInt64(toUnixTimestamp64Milli(session_replays.StartTime)) + assumeNotNull(session_replays.DurationMs), toUInt64(toUnixTimestamp64Milli(coalesce(session_replays.LastActivityAt, session_replays.StartTime)))))) OVER (PARTITION BY argMax(session_replays.VisitorId, session_replays.Version) ORDER BY min(toUInt64(toUnixTimestamp64Milli(session_replays.StartTime))) ASC, session_replays.SessionId ASC ROWS BETWEEN UNBOUNDED PRECEDING AND 1 PRECEDING) AS priorEndMs,
+          max(coalesce(session_replays.LastActivityAt, session_replays.StartTime)) AS lastActivityAt,
+          max(session_replays.PageViews) AS pageViews,
+          1 AS matched,
+          any(session_replays.UserAgent) AS userAgent,
+          any(session_replays.Host) AS host,
+          any(session_replays.EntryPath) AS entryPath,
+          argMax(session_replays.ExitPath, session_replays.Version) AS exitPath,
+          any(session_replays.ReferrerHost) AS referrerHost,
+          any(session_replays.UtmSource) AS utmSource,
+          any(session_replays.UtmMedium) AS utmMedium,
+          any(session_replays.UtmCampaign) AS utmCampaign,
+          any(session_replays.Country) AS country,
+          any(session_replays.DeviceType) AS deviceType,
+          any(session_replays.BrowserName) AS browserName,
+          any(session_replays.OsName) AS osName,
+          any(session_replays.Language) AS language
+        FROM session_replays
+        WHERE session_replays.OrgId = 'org_sql_catalog'
+          AND session_replays.StartTime >= '2026-01-01 10:30:00'
+          AND session_replays.StartTime <= '2026-01-03 14:15:00'
+          AND session_replays.VisitorIsNew = 2
+          AND session_replays.VisitorId != ''
+        GROUP BY sessionId) AS cookieless_sessions) AS cookieless_numbered
+        GROUP BY key
+        HAVING max(cookieless_numbered.matched) = 1) AS cookieless_visits) AS cookieless_facets
+        WHERE tupleElement(cookieless_facets.facet, 2) != ''
+        GROUP BY name, facetType
+) AS facet_counts
+        GROUP BY facetType, name) AS facet_totals) AS facet_ranked
+        WHERE facet_ranked.rank <= 50
+        ORDER BY facetType ASC, count DESC
+        FORMAT JSON
 
--- builder:web-analytics:webAnalyticsBreakdownsQuery:default-rollup  [ed49640e]
+-- builder:web-analytics:webAnalyticsBreakdownsQuery:default-rollup  [c9b98087]
+SELECT
+          facet_ranked.name AS name,
+          facet_ranked.count AS count,
+          facet_ranked.facetType AS facetType
+        FROM (SELECT
+          facet_totals.name AS name,
+          facet_totals.count AS count,
+          facet_totals.facetType AS facetType,
+          row_number() OVER (PARTITION BY facet_totals.facetType ORDER BY facet_totals.count DESC, facet_totals.name ASC) AS rank
+        FROM (SELECT
+          facet_counts.name AS name,
+          facet_counts.facetType AS facetType,
+          sum(facet_counts.count) AS count
+        FROM (
 SELECT
           if(session_replays.ReferrerHost = '', '(none)', session_replays.ReferrerHost) AS name,
           uniq(session_replays.SessionId) AS count,
@@ -19070,6 +21724,7 @@ SELECT
         WHERE session_replays.OrgId = 'org_sql_catalog'
           AND session_replays.StartTime >= '2026-01-01 10:30:00'
           AND session_replays.StartTime <= '2026-01-03 14:15:00'
+          AND session_replays.VisitorIsNew != 2
         GROUP BY name
         ORDER BY count DESC
         LIMIT 50
@@ -19082,6 +21737,7 @@ SELECT
         WHERE session_replays.OrgId = 'org_sql_catalog'
           AND session_replays.StartTime >= '2026-01-01 10:30:00'
           AND session_replays.StartTime <= '2026-01-03 14:15:00'
+          AND session_replays.VisitorIsNew != 2
           AND session_replays.Country != ''
         GROUP BY name
         ORDER BY count DESC
@@ -19095,6 +21751,7 @@ SELECT
         WHERE session_replays.OrgId = 'org_sql_catalog'
           AND session_replays.StartTime >= '2026-01-01 10:30:00'
           AND session_replays.StartTime <= '2026-01-03 14:15:00'
+          AND session_replays.VisitorIsNew != 2
           AND session_replays.DeviceType != ''
         GROUP BY name
         ORDER BY count DESC
@@ -19108,6 +21765,7 @@ SELECT
         WHERE session_replays.OrgId = 'org_sql_catalog'
           AND session_replays.StartTime >= '2026-01-01 10:30:00'
           AND session_replays.StartTime <= '2026-01-03 14:15:00'
+          AND session_replays.VisitorIsNew != 2
           AND session_replays.BrowserName != ''
         GROUP BY name
         ORDER BY count DESC
@@ -19121,6 +21779,7 @@ SELECT
         WHERE session_replays.OrgId = 'org_sql_catalog'
           AND session_replays.StartTime >= '2026-01-01 10:30:00'
           AND session_replays.StartTime <= '2026-01-03 14:15:00'
+          AND session_replays.VisitorIsNew != 2
           AND session_replays.OsName != ''
         GROUP BY name
         ORDER BY count DESC
@@ -19134,6 +21793,7 @@ SELECT
         WHERE session_replays.OrgId = 'org_sql_catalog'
           AND session_replays.StartTime >= '2026-01-01 10:30:00'
           AND session_replays.StartTime <= '2026-01-03 14:15:00'
+          AND session_replays.VisitorIsNew != 2
           AND session_replays.Language != ''
         GROUP BY name
         ORDER BY count DESC
@@ -19147,6 +21807,7 @@ SELECT
         WHERE session_replays.OrgId = 'org_sql_catalog'
           AND session_replays.StartTime >= '2026-01-01 10:30:00'
           AND session_replays.StartTime <= '2026-01-03 14:15:00'
+          AND session_replays.VisitorIsNew != 2
         GROUP BY name
         ORDER BY count DESC
         LIMIT 50
@@ -19159,6 +21820,7 @@ SELECT
         WHERE session_replays.OrgId = 'org_sql_catalog'
           AND session_replays.StartTime >= '2026-01-01 10:30:00'
           AND session_replays.StartTime <= '2026-01-03 14:15:00'
+          AND session_replays.VisitorIsNew != 2
         GROUP BY name
         ORDER BY count DESC
         LIMIT 50
@@ -19171,6 +21833,7 @@ SELECT
         WHERE session_replays.OrgId = 'org_sql_catalog'
           AND session_replays.StartTime >= '2026-01-01 10:30:00'
           AND session_replays.StartTime <= '2026-01-03 14:15:00'
+          AND session_replays.VisitorIsNew != 2
         GROUP BY name
         ORDER BY count DESC
         LIMIT 50
@@ -19183,6 +21846,7 @@ SELECT
         WHERE session_replays.OrgId = 'org_sql_catalog'
           AND session_replays.StartTime >= '2026-01-01 10:30:00'
           AND session_replays.StartTime <= '2026-01-03 14:15:00'
+          AND session_replays.VisitorIsNew != 2
           AND session_replays.EntryPath != ''
         GROUP BY name
         ORDER BY count DESC
@@ -19196,6 +21860,7 @@ SELECT
         WHERE session_replays.OrgId = 'org_sql_catalog'
           AND session_replays.StartTime >= '2026-01-01 10:30:00'
           AND session_replays.StartTime <= '2026-01-03 14:15:00'
+          AND session_replays.VisitorIsNew != 2
           AND session_replays.ExitPath != ''
         GROUP BY name
         ORDER BY count DESC
@@ -19209,26 +21874,219 @@ SELECT
         WHERE session_replays.OrgId = 'org_sql_catalog'
           AND session_replays.StartTime >= '2026-01-01 10:30:00'
           AND session_replays.StartTime <= '2026-01-03 14:15:00'
+          AND session_replays.VisitorIsNew != 2
           AND session_replays.Host != ''
         GROUP BY name
         ORDER BY count DESC
         LIMIT 50
-FORMAT JSON
-
--- builder:web-analytics:webAnalyticsEntryPagesQuery:landing-paths  [85d388e9]
+UNION ALL
 SELECT
+          tupleElement(cookieless_facets.facet, 2) AS name,
+          uniq(cookieless_facets.key) AS count,
+          tupleElement(cookieless_facets.facet, 1) AS facetType
+        FROM (SELECT
+          cookieless_visits.key AS key,
+          arrayJoin([tuple('referrerHost', if(cookieless_visits.referrerHost = '', '(none)', cookieless_visits.referrerHost)), tuple('country', cookieless_visits.country), tuple('deviceType', cookieless_visits.deviceType), tuple('browserName', cookieless_visits.browserName), tuple('osName', cookieless_visits.osName), tuple('language', cookieless_visits.language), tuple('utmSource', if(cookieless_visits.utmSource = '', '(none)', cookieless_visits.utmSource)), tuple('utmMedium', if(cookieless_visits.utmMedium = '', '(none)', cookieless_visits.utmMedium)), tuple('utmCampaign', if(cookieless_visits.utmCampaign = '', '(none)', cookieless_visits.utmCampaign)), tuple('entryPath', cookieless_visits.entryPath), tuple('exitPath', cookieless_visits.exitPath), tuple('host', cookieless_visits.host)]) AS facet
+        FROM (SELECT
+          concat(cookieless_numbered.visitorId, '#', toString(cookieless_numbered.visitIndex)) AS key,
+          any(cookieless_numbered.visitorId) AS visitorId,
+          2 AS visitorIsNew,
+          min(cookieless_numbered.startTime) AS startTime,
+          max(cookieless_numbered.lastActivityAt) AS lastActivityAt,
+          max(cookieless_numbered.endMs) - min(cookieless_numbered.startMs) AS durationMs,
+          sum(cookieless_numbered.pageViews) AS pageViews,
+          any(cookieless_numbered.userAgent) AS userAgent,
+          argMin(cookieless_numbered.host, cookieless_numbered.startMs) AS host,
+          argMin(cookieless_numbered.entryPath, cookieless_numbered.startMs) AS entryPath,
+          argMax(cookieless_numbered.exitPath, cookieless_numbered.endMs) AS exitPath,
+          argMin(cookieless_numbered.referrerHost, cookieless_numbered.startMs) AS referrerHost,
+          argMin(cookieless_numbered.utmSource, cookieless_numbered.startMs) AS utmSource,
+          argMin(cookieless_numbered.utmMedium, cookieless_numbered.startMs) AS utmMedium,
+          argMin(cookieless_numbered.utmCampaign, cookieless_numbered.startMs) AS utmCampaign,
+          any(cookieless_numbered.country) AS country,
+          any(cookieless_numbered.deviceType) AS deviceType,
+          any(cookieless_numbered.browserName) AS browserName,
+          any(cookieless_numbered.osName) AS osName,
+          any(cookieless_numbered.language) AS language
+        FROM (SELECT
+          cookieless_sessions.sessionId AS sessionId,
+          cookieless_sessions.visitorId AS visitorId,
+          cookieless_sessions.startTime AS startTime,
+          cookieless_sessions.startMs AS startMs,
+          cookieless_sessions.endMs AS endMs,
+          cookieless_sessions.lastActivityAt AS lastActivityAt,
+          cookieless_sessions.pageViews AS pageViews,
+          cookieless_sessions.matched AS matched,
+          cookieless_sessions.userAgent AS userAgent,
+          cookieless_sessions.host AS host,
+          cookieless_sessions.entryPath AS entryPath,
+          cookieless_sessions.exitPath AS exitPath,
+          cookieless_sessions.referrerHost AS referrerHost,
+          cookieless_sessions.utmSource AS utmSource,
+          cookieless_sessions.utmMedium AS utmMedium,
+          cookieless_sessions.utmCampaign AS utmCampaign,
+          cookieless_sessions.country AS country,
+          cookieless_sessions.deviceType AS deviceType,
+          cookieless_sessions.browserName AS browserName,
+          cookieless_sessions.osName AS osName,
+          cookieless_sessions.language AS language,
+          sum(toUInt8(cookieless_sessions.startMs > cookieless_sessions.priorEndMs + 1800000)) OVER (PARTITION BY cookieless_sessions.visitorId ORDER BY cookieless_sessions.startMs ASC, cookieless_sessions.sessionId ASC ROWS BETWEEN UNBOUNDED PRECEDING AND CURRENT ROW) AS visitIndex
+        FROM (SELECT
+          session_replays.SessionId AS sessionId,
+          argMax(session_replays.VisitorId, session_replays.Version) AS visitorId,
+          min(session_replays.StartTime) AS startTime,
+          min(toUInt64(toUnixTimestamp64Milli(session_replays.StartTime))) AS startMs,
+          max(if(session_replays.DurationMs IS NOT NULL, toUInt64(toUnixTimestamp64Milli(session_replays.StartTime)) + assumeNotNull(session_replays.DurationMs), toUInt64(toUnixTimestamp64Milli(coalesce(session_replays.LastActivityAt, session_replays.StartTime))))) AS endMs,
+          max(max(if(session_replays.DurationMs IS NOT NULL, toUInt64(toUnixTimestamp64Milli(session_replays.StartTime)) + assumeNotNull(session_replays.DurationMs), toUInt64(toUnixTimestamp64Milli(coalesce(session_replays.LastActivityAt, session_replays.StartTime)))))) OVER (PARTITION BY argMax(session_replays.VisitorId, session_replays.Version) ORDER BY min(toUInt64(toUnixTimestamp64Milli(session_replays.StartTime))) ASC, session_replays.SessionId ASC ROWS BETWEEN UNBOUNDED PRECEDING AND 1 PRECEDING) AS priorEndMs,
+          max(coalesce(session_replays.LastActivityAt, session_replays.StartTime)) AS lastActivityAt,
+          max(session_replays.PageViews) AS pageViews,
+          1 AS matched,
+          any(session_replays.UserAgent) AS userAgent,
+          any(session_replays.Host) AS host,
+          any(session_replays.EntryPath) AS entryPath,
+          argMax(session_replays.ExitPath, session_replays.Version) AS exitPath,
+          any(session_replays.ReferrerHost) AS referrerHost,
+          any(session_replays.UtmSource) AS utmSource,
+          any(session_replays.UtmMedium) AS utmMedium,
+          any(session_replays.UtmCampaign) AS utmCampaign,
+          any(session_replays.Country) AS country,
+          any(session_replays.DeviceType) AS deviceType,
+          any(session_replays.BrowserName) AS browserName,
+          any(session_replays.OsName) AS osName,
+          any(session_replays.Language) AS language
+        FROM session_replays
+        WHERE session_replays.OrgId = 'org_sql_catalog'
+          AND session_replays.StartTime >= '2026-01-01 10:30:00'
+          AND session_replays.StartTime <= '2026-01-03 14:15:00'
+          AND session_replays.VisitorIsNew = 2
+          AND session_replays.VisitorId != ''
+        GROUP BY sessionId) AS cookieless_sessions) AS cookieless_numbered
+        GROUP BY key
+        HAVING max(cookieless_numbered.matched) = 1) AS cookieless_visits) AS cookieless_facets
+        WHERE tupleElement(cookieless_facets.facet, 2) != ''
+        GROUP BY name, facetType
+) AS facet_counts
+        GROUP BY facetType, name) AS facet_totals) AS facet_ranked
+        WHERE facet_ranked.rank <= 50
+        ORDER BY facetType ASC, count DESC
+        FORMAT JSON
+
+-- builder:web-analytics:webAnalyticsEntryPagesQuery:landing-paths  [8fdf651f]
+SELECT
+          visits.host AS host,
+          visits.entryPath AS entryPath,
+          uniq(visits.key) AS sessions,
+          uniqIf(visits.key, visits.visitorId != '') - uniqIf(visits.key, (visits.pageViews > 1 AND visits.visitorId != '')) AS bouncedSessions,
+          uniqIf(visits.key, visits.visitorId != '') AS identifiedSessions
+        FROM (
+SELECT
+          session_replays.SessionId AS key,
+          session_replays.VisitorId AS visitorId,
+          session_replays.VisitorIsNew AS visitorIsNew,
+          session_replays.StartTime AS startTime,
+          coalesce(session_replays.LastActivityAt, session_replays.StartTime) AS lastActivityAt,
+          ifNull(session_replays.DurationMs, 0) AS durationMs,
+          session_replays.PageViews AS pageViews,
+          session_replays.UserAgent AS userAgent,
           session_replays.Host AS host,
           session_replays.EntryPath AS entryPath,
-          uniq(session_replays.SessionId) AS sessions,
-          uniqIf(session_replays.SessionId, session_replays.VisitorId != '') - uniqIf(session_replays.SessionId, (session_replays.PageViews > 1 AND session_replays.VisitorId != '')) AS bouncedSessions,
-          uniqIf(session_replays.SessionId, session_replays.VisitorId != '') AS identifiedSessions
+          session_replays.ExitPath AS exitPath,
+          session_replays.ReferrerHost AS referrerHost,
+          session_replays.UtmSource AS utmSource,
+          session_replays.UtmMedium AS utmMedium,
+          session_replays.UtmCampaign AS utmCampaign,
+          session_replays.Country AS country,
+          session_replays.DeviceType AS deviceType,
+          session_replays.BrowserName AS browserName,
+          session_replays.OsName AS osName,
+          session_replays.Language AS language
         FROM session_replays
         WHERE session_replays.OrgId = 'org_sql_catalog'
           AND session_replays.StartTime >= '2026-01-01 10:30:00'
           AND session_replays.StartTime <= '2026-01-03 14:15:00'
           AND NOT (multiSearchAnyCaseInsensitive(session_replays.UserAgent, ['GPTBot', 'OAI-SearchBot', 'ChatGPT-User', 'ClaudeBot', 'Claude-User', 'PerplexityBot', 'Google-Extended', 'Applebot-Extended', 'meta-externalagent', 'meta-webindexer', 'Bytespider', 'CCBot', 'Amazonbot', 'DuckAssistBot', 'Googlebot', 'GoogleOther', 'AdsBot-Google', 'Google-Read-Aloud', 'bingbot', 'YandexBot', 'Baiduspider', 'DuckDuckBot', 'Applebot', 'Sogou', 'SeznamBot', 'AhrefsSiteAudit', 'AhrefsBot', 'SemrushBot', 'DataForSeoBot', 'DotBot', 'MJ12bot', 'Barkrowler', 'Screaming Frog', 'facebookexternalhit', 'Twitterbot', 'LinkedInBot', 'Slackbot', 'Discordbot', 'TelegramBot', 'Pinterest', 'HubSpot Crawler', 'Stripebot', 'UptimeRobot', 'Pingdom', 'StatusCake', 'Headless', 'bot/', 'bot\x3B', 'bot)', 'crawler', 'spider', '+http']))
-          AND session_replays.EntryPath != ''
-          AND replaceRegexpAll(session_replays.EntryPath, '/{2,}', '/') IN ('/', '/pricing')
+          AND session_replays.VisitorIsNew != 2
+UNION ALL
+SELECT
+          concat(cookieless_numbered.visitorId, '#', toString(cookieless_numbered.visitIndex)) AS key,
+          any(cookieless_numbered.visitorId) AS visitorId,
+          2 AS visitorIsNew,
+          min(cookieless_numbered.startTime) AS startTime,
+          max(cookieless_numbered.lastActivityAt) AS lastActivityAt,
+          max(cookieless_numbered.endMs) - min(cookieless_numbered.startMs) AS durationMs,
+          sum(cookieless_numbered.pageViews) AS pageViews,
+          any(cookieless_numbered.userAgent) AS userAgent,
+          argMin(cookieless_numbered.host, cookieless_numbered.startMs) AS host,
+          argMin(cookieless_numbered.entryPath, cookieless_numbered.startMs) AS entryPath,
+          argMax(cookieless_numbered.exitPath, cookieless_numbered.endMs) AS exitPath,
+          argMin(cookieless_numbered.referrerHost, cookieless_numbered.startMs) AS referrerHost,
+          argMin(cookieless_numbered.utmSource, cookieless_numbered.startMs) AS utmSource,
+          argMin(cookieless_numbered.utmMedium, cookieless_numbered.startMs) AS utmMedium,
+          argMin(cookieless_numbered.utmCampaign, cookieless_numbered.startMs) AS utmCampaign,
+          any(cookieless_numbered.country) AS country,
+          any(cookieless_numbered.deviceType) AS deviceType,
+          any(cookieless_numbered.browserName) AS browserName,
+          any(cookieless_numbered.osName) AS osName,
+          any(cookieless_numbered.language) AS language
+        FROM (SELECT
+          cookieless_sessions.sessionId AS sessionId,
+          cookieless_sessions.visitorId AS visitorId,
+          cookieless_sessions.startTime AS startTime,
+          cookieless_sessions.startMs AS startMs,
+          cookieless_sessions.endMs AS endMs,
+          cookieless_sessions.lastActivityAt AS lastActivityAt,
+          cookieless_sessions.pageViews AS pageViews,
+          cookieless_sessions.matched AS matched,
+          cookieless_sessions.userAgent AS userAgent,
+          cookieless_sessions.host AS host,
+          cookieless_sessions.entryPath AS entryPath,
+          cookieless_sessions.exitPath AS exitPath,
+          cookieless_sessions.referrerHost AS referrerHost,
+          cookieless_sessions.utmSource AS utmSource,
+          cookieless_sessions.utmMedium AS utmMedium,
+          cookieless_sessions.utmCampaign AS utmCampaign,
+          cookieless_sessions.country AS country,
+          cookieless_sessions.deviceType AS deviceType,
+          cookieless_sessions.browserName AS browserName,
+          cookieless_sessions.osName AS osName,
+          cookieless_sessions.language AS language,
+          sum(toUInt8(cookieless_sessions.startMs > cookieless_sessions.priorEndMs + 1800000)) OVER (PARTITION BY cookieless_sessions.visitorId ORDER BY cookieless_sessions.startMs ASC, cookieless_sessions.sessionId ASC ROWS BETWEEN UNBOUNDED PRECEDING AND CURRENT ROW) AS visitIndex
+        FROM (SELECT
+          session_replays.SessionId AS sessionId,
+          argMax(session_replays.VisitorId, session_replays.Version) AS visitorId,
+          min(session_replays.StartTime) AS startTime,
+          min(toUInt64(toUnixTimestamp64Milli(session_replays.StartTime))) AS startMs,
+          max(if(session_replays.DurationMs IS NOT NULL, toUInt64(toUnixTimestamp64Milli(session_replays.StartTime)) + assumeNotNull(session_replays.DurationMs), toUInt64(toUnixTimestamp64Milli(coalesce(session_replays.LastActivityAt, session_replays.StartTime))))) AS endMs,
+          max(max(if(session_replays.DurationMs IS NOT NULL, toUInt64(toUnixTimestamp64Milli(session_replays.StartTime)) + assumeNotNull(session_replays.DurationMs), toUInt64(toUnixTimestamp64Milli(coalesce(session_replays.LastActivityAt, session_replays.StartTime)))))) OVER (PARTITION BY argMax(session_replays.VisitorId, session_replays.Version) ORDER BY min(toUInt64(toUnixTimestamp64Milli(session_replays.StartTime))) ASC, session_replays.SessionId ASC ROWS BETWEEN UNBOUNDED PRECEDING AND 1 PRECEDING) AS priorEndMs,
+          max(coalesce(session_replays.LastActivityAt, session_replays.StartTime)) AS lastActivityAt,
+          max(session_replays.PageViews) AS pageViews,
+          1 AS matched,
+          any(session_replays.UserAgent) AS userAgent,
+          any(session_replays.Host) AS host,
+          any(session_replays.EntryPath) AS entryPath,
+          argMax(session_replays.ExitPath, session_replays.Version) AS exitPath,
+          any(session_replays.ReferrerHost) AS referrerHost,
+          any(session_replays.UtmSource) AS utmSource,
+          any(session_replays.UtmMedium) AS utmMedium,
+          any(session_replays.UtmCampaign) AS utmCampaign,
+          any(session_replays.Country) AS country,
+          any(session_replays.DeviceType) AS deviceType,
+          any(session_replays.BrowserName) AS browserName,
+          any(session_replays.OsName) AS osName,
+          any(session_replays.Language) AS language
+        FROM session_replays
+        WHERE session_replays.OrgId = 'org_sql_catalog'
+          AND session_replays.StartTime >= '2026-01-01 10:30:00'
+          AND session_replays.StartTime <= '2026-01-03 14:15:00'
+          AND NOT (multiSearchAnyCaseInsensitive(session_replays.UserAgent, ['GPTBot', 'OAI-SearchBot', 'ChatGPT-User', 'ClaudeBot', 'Claude-User', 'PerplexityBot', 'Google-Extended', 'Applebot-Extended', 'meta-externalagent', 'meta-webindexer', 'Bytespider', 'CCBot', 'Amazonbot', 'DuckAssistBot', 'Googlebot', 'GoogleOther', 'AdsBot-Google', 'Google-Read-Aloud', 'bingbot', 'YandexBot', 'Baiduspider', 'DuckDuckBot', 'Applebot', 'Sogou', 'SeznamBot', 'AhrefsSiteAudit', 'AhrefsBot', 'SemrushBot', 'DataForSeoBot', 'DotBot', 'MJ12bot', 'Barkrowler', 'Screaming Frog', 'facebookexternalhit', 'Twitterbot', 'LinkedInBot', 'Slackbot', 'Discordbot', 'TelegramBot', 'Pinterest', 'HubSpot Crawler', 'Stripebot', 'UptimeRobot', 'Pingdom', 'StatusCake', 'Headless', 'bot/', 'bot\x3B', 'bot)', 'crawler', 'spider', '+http']))
+          AND session_replays.VisitorIsNew = 2
+          AND session_replays.VisitorId != ''
+        GROUP BY sessionId) AS cookieless_sessions) AS cookieless_numbered
+        GROUP BY key
+        HAVING max(cookieless_numbered.matched) = 1
+) AS visits
+        WHERE visits.entryPath != ''
+          AND replaceRegexpAll(visits.entryPath, '/{2,}', '/') IN ('/', '/pricing')
         GROUP BY host, entryPath
         ORDER BY sessions DESC
         LIMIT 1000
@@ -19348,32 +22206,256 @@ SELECT
         LIMIT 100
         FORMAT JSON
 
--- builder:web-analytics:webAnalyticsLiveQuery:default  [bc4b0d44]
+-- builder:web-analytics:webAnalyticsLiveQuery:default  [f2b77301]
 SELECT
-          uniqIf(session_replays.VisitorId, session_replays.VisitorId != '') AS visitors,
-          uniq(session_replays.SessionId) AS sessions
+          uniqIf(visits.visitorId, visits.visitorId != '') AS visitors,
+          uniq(visits.key) AS sessions
+        FROM (
+SELECT
+          session_replays.SessionId AS key,
+          session_replays.VisitorId AS visitorId,
+          session_replays.VisitorIsNew AS visitorIsNew,
+          session_replays.StartTime AS startTime,
+          coalesce(session_replays.LastActivityAt, session_replays.StartTime) AS lastActivityAt,
+          ifNull(session_replays.DurationMs, 0) AS durationMs,
+          session_replays.PageViews AS pageViews,
+          session_replays.UserAgent AS userAgent,
+          session_replays.Host AS host,
+          session_replays.EntryPath AS entryPath,
+          session_replays.ExitPath AS exitPath,
+          session_replays.ReferrerHost AS referrerHost,
+          session_replays.UtmSource AS utmSource,
+          session_replays.UtmMedium AS utmMedium,
+          session_replays.UtmCampaign AS utmCampaign,
+          session_replays.Country AS country,
+          session_replays.DeviceType AS deviceType,
+          session_replays.BrowserName AS browserName,
+          session_replays.OsName AS osName,
+          session_replays.Language AS language
         FROM session_replays
         WHERE session_replays.OrgId = 'org_sql_catalog'
           AND session_replays.StartTime >= '2026-01-01 10:30:00'
           AND session_replays.StartTime <= '2026-01-03 14:15:00'
-          AND coalesce(session_replays.LastActivityAt, session_replays.StartTime) >= toDateTime('2026-01-03 14:15:00') - INTERVAL 300 SECOND
-        FORMAT JSON
-
--- builder:web-analytics:webAnalyticsLiveQuery:default-rollup  [bc4b0d44]
+          AND session_replays.VisitorIsNew != 2
+UNION ALL
 SELECT
-          uniqIf(session_replays.VisitorId, session_replays.VisitorId != '') AS visitors,
-          uniq(session_replays.SessionId) AS sessions
+          concat(cookieless_numbered.visitorId, '#', toString(cookieless_numbered.visitIndex)) AS key,
+          any(cookieless_numbered.visitorId) AS visitorId,
+          2 AS visitorIsNew,
+          min(cookieless_numbered.startTime) AS startTime,
+          max(cookieless_numbered.lastActivityAt) AS lastActivityAt,
+          max(cookieless_numbered.endMs) - min(cookieless_numbered.startMs) AS durationMs,
+          sum(cookieless_numbered.pageViews) AS pageViews,
+          any(cookieless_numbered.userAgent) AS userAgent,
+          argMin(cookieless_numbered.host, cookieless_numbered.startMs) AS host,
+          argMin(cookieless_numbered.entryPath, cookieless_numbered.startMs) AS entryPath,
+          argMax(cookieless_numbered.exitPath, cookieless_numbered.endMs) AS exitPath,
+          argMin(cookieless_numbered.referrerHost, cookieless_numbered.startMs) AS referrerHost,
+          argMin(cookieless_numbered.utmSource, cookieless_numbered.startMs) AS utmSource,
+          argMin(cookieless_numbered.utmMedium, cookieless_numbered.startMs) AS utmMedium,
+          argMin(cookieless_numbered.utmCampaign, cookieless_numbered.startMs) AS utmCampaign,
+          any(cookieless_numbered.country) AS country,
+          any(cookieless_numbered.deviceType) AS deviceType,
+          any(cookieless_numbered.browserName) AS browserName,
+          any(cookieless_numbered.osName) AS osName,
+          any(cookieless_numbered.language) AS language
+        FROM (SELECT
+          cookieless_sessions.sessionId AS sessionId,
+          cookieless_sessions.visitorId AS visitorId,
+          cookieless_sessions.startTime AS startTime,
+          cookieless_sessions.startMs AS startMs,
+          cookieless_sessions.endMs AS endMs,
+          cookieless_sessions.lastActivityAt AS lastActivityAt,
+          cookieless_sessions.pageViews AS pageViews,
+          cookieless_sessions.matched AS matched,
+          cookieless_sessions.userAgent AS userAgent,
+          cookieless_sessions.host AS host,
+          cookieless_sessions.entryPath AS entryPath,
+          cookieless_sessions.exitPath AS exitPath,
+          cookieless_sessions.referrerHost AS referrerHost,
+          cookieless_sessions.utmSource AS utmSource,
+          cookieless_sessions.utmMedium AS utmMedium,
+          cookieless_sessions.utmCampaign AS utmCampaign,
+          cookieless_sessions.country AS country,
+          cookieless_sessions.deviceType AS deviceType,
+          cookieless_sessions.browserName AS browserName,
+          cookieless_sessions.osName AS osName,
+          cookieless_sessions.language AS language,
+          sum(toUInt8(cookieless_sessions.startMs > cookieless_sessions.priorEndMs + 1800000)) OVER (PARTITION BY cookieless_sessions.visitorId ORDER BY cookieless_sessions.startMs ASC, cookieless_sessions.sessionId ASC ROWS BETWEEN UNBOUNDED PRECEDING AND CURRENT ROW) AS visitIndex
+        FROM (SELECT
+          session_replays.SessionId AS sessionId,
+          argMax(session_replays.VisitorId, session_replays.Version) AS visitorId,
+          min(session_replays.StartTime) AS startTime,
+          min(toUInt64(toUnixTimestamp64Milli(session_replays.StartTime))) AS startMs,
+          max(if(session_replays.DurationMs IS NOT NULL, toUInt64(toUnixTimestamp64Milli(session_replays.StartTime)) + assumeNotNull(session_replays.DurationMs), toUInt64(toUnixTimestamp64Milli(coalesce(session_replays.LastActivityAt, session_replays.StartTime))))) AS endMs,
+          max(max(if(session_replays.DurationMs IS NOT NULL, toUInt64(toUnixTimestamp64Milli(session_replays.StartTime)) + assumeNotNull(session_replays.DurationMs), toUInt64(toUnixTimestamp64Milli(coalesce(session_replays.LastActivityAt, session_replays.StartTime)))))) OVER (PARTITION BY argMax(session_replays.VisitorId, session_replays.Version) ORDER BY min(toUInt64(toUnixTimestamp64Milli(session_replays.StartTime))) ASC, session_replays.SessionId ASC ROWS BETWEEN UNBOUNDED PRECEDING AND 1 PRECEDING) AS priorEndMs,
+          max(coalesce(session_replays.LastActivityAt, session_replays.StartTime)) AS lastActivityAt,
+          max(session_replays.PageViews) AS pageViews,
+          1 AS matched,
+          any(session_replays.UserAgent) AS userAgent,
+          any(session_replays.Host) AS host,
+          any(session_replays.EntryPath) AS entryPath,
+          argMax(session_replays.ExitPath, session_replays.Version) AS exitPath,
+          any(session_replays.ReferrerHost) AS referrerHost,
+          any(session_replays.UtmSource) AS utmSource,
+          any(session_replays.UtmMedium) AS utmMedium,
+          any(session_replays.UtmCampaign) AS utmCampaign,
+          any(session_replays.Country) AS country,
+          any(session_replays.DeviceType) AS deviceType,
+          any(session_replays.BrowserName) AS browserName,
+          any(session_replays.OsName) AS osName,
+          any(session_replays.Language) AS language
         FROM session_replays
         WHERE session_replays.OrgId = 'org_sql_catalog'
           AND session_replays.StartTime >= '2026-01-01 10:30:00'
           AND session_replays.StartTime <= '2026-01-03 14:15:00'
-          AND coalesce(session_replays.LastActivityAt, session_replays.StartTime) >= toDateTime('2026-01-03 14:15:00') - INTERVAL 300 SECOND
+          AND session_replays.VisitorIsNew = 2
+          AND session_replays.VisitorId != ''
+        GROUP BY sessionId) AS cookieless_sessions) AS cookieless_numbered
+        GROUP BY key
+        HAVING max(cookieless_numbered.matched) = 1
+) AS visits
+        WHERE visits.lastActivityAt >= toDateTime('2026-01-03 14:15:00') - INTERVAL 300 SECOND
         FORMAT JSON
 
--- builder:web-analytics:webAnalyticsLiveQuery:filtered  [eadd8484]
+-- builder:web-analytics:webAnalyticsLiveQuery:default-rollup  [f2b77301]
 SELECT
-          uniqIf(session_replays.VisitorId, session_replays.VisitorId != '') AS visitors,
-          uniq(session_replays.SessionId) AS sessions
+          uniqIf(visits.visitorId, visits.visitorId != '') AS visitors,
+          uniq(visits.key) AS sessions
+        FROM (
+SELECT
+          session_replays.SessionId AS key,
+          session_replays.VisitorId AS visitorId,
+          session_replays.VisitorIsNew AS visitorIsNew,
+          session_replays.StartTime AS startTime,
+          coalesce(session_replays.LastActivityAt, session_replays.StartTime) AS lastActivityAt,
+          ifNull(session_replays.DurationMs, 0) AS durationMs,
+          session_replays.PageViews AS pageViews,
+          session_replays.UserAgent AS userAgent,
+          session_replays.Host AS host,
+          session_replays.EntryPath AS entryPath,
+          session_replays.ExitPath AS exitPath,
+          session_replays.ReferrerHost AS referrerHost,
+          session_replays.UtmSource AS utmSource,
+          session_replays.UtmMedium AS utmMedium,
+          session_replays.UtmCampaign AS utmCampaign,
+          session_replays.Country AS country,
+          session_replays.DeviceType AS deviceType,
+          session_replays.BrowserName AS browserName,
+          session_replays.OsName AS osName,
+          session_replays.Language AS language
+        FROM session_replays
+        WHERE session_replays.OrgId = 'org_sql_catalog'
+          AND session_replays.StartTime >= '2026-01-01 10:30:00'
+          AND session_replays.StartTime <= '2026-01-03 14:15:00'
+          AND session_replays.VisitorIsNew != 2
+UNION ALL
+SELECT
+          concat(cookieless_numbered.visitorId, '#', toString(cookieless_numbered.visitIndex)) AS key,
+          any(cookieless_numbered.visitorId) AS visitorId,
+          2 AS visitorIsNew,
+          min(cookieless_numbered.startTime) AS startTime,
+          max(cookieless_numbered.lastActivityAt) AS lastActivityAt,
+          max(cookieless_numbered.endMs) - min(cookieless_numbered.startMs) AS durationMs,
+          sum(cookieless_numbered.pageViews) AS pageViews,
+          any(cookieless_numbered.userAgent) AS userAgent,
+          argMin(cookieless_numbered.host, cookieless_numbered.startMs) AS host,
+          argMin(cookieless_numbered.entryPath, cookieless_numbered.startMs) AS entryPath,
+          argMax(cookieless_numbered.exitPath, cookieless_numbered.endMs) AS exitPath,
+          argMin(cookieless_numbered.referrerHost, cookieless_numbered.startMs) AS referrerHost,
+          argMin(cookieless_numbered.utmSource, cookieless_numbered.startMs) AS utmSource,
+          argMin(cookieless_numbered.utmMedium, cookieless_numbered.startMs) AS utmMedium,
+          argMin(cookieless_numbered.utmCampaign, cookieless_numbered.startMs) AS utmCampaign,
+          any(cookieless_numbered.country) AS country,
+          any(cookieless_numbered.deviceType) AS deviceType,
+          any(cookieless_numbered.browserName) AS browserName,
+          any(cookieless_numbered.osName) AS osName,
+          any(cookieless_numbered.language) AS language
+        FROM (SELECT
+          cookieless_sessions.sessionId AS sessionId,
+          cookieless_sessions.visitorId AS visitorId,
+          cookieless_sessions.startTime AS startTime,
+          cookieless_sessions.startMs AS startMs,
+          cookieless_sessions.endMs AS endMs,
+          cookieless_sessions.lastActivityAt AS lastActivityAt,
+          cookieless_sessions.pageViews AS pageViews,
+          cookieless_sessions.matched AS matched,
+          cookieless_sessions.userAgent AS userAgent,
+          cookieless_sessions.host AS host,
+          cookieless_sessions.entryPath AS entryPath,
+          cookieless_sessions.exitPath AS exitPath,
+          cookieless_sessions.referrerHost AS referrerHost,
+          cookieless_sessions.utmSource AS utmSource,
+          cookieless_sessions.utmMedium AS utmMedium,
+          cookieless_sessions.utmCampaign AS utmCampaign,
+          cookieless_sessions.country AS country,
+          cookieless_sessions.deviceType AS deviceType,
+          cookieless_sessions.browserName AS browserName,
+          cookieless_sessions.osName AS osName,
+          cookieless_sessions.language AS language,
+          sum(toUInt8(cookieless_sessions.startMs > cookieless_sessions.priorEndMs + 1800000)) OVER (PARTITION BY cookieless_sessions.visitorId ORDER BY cookieless_sessions.startMs ASC, cookieless_sessions.sessionId ASC ROWS BETWEEN UNBOUNDED PRECEDING AND CURRENT ROW) AS visitIndex
+        FROM (SELECT
+          session_replays.SessionId AS sessionId,
+          argMax(session_replays.VisitorId, session_replays.Version) AS visitorId,
+          min(session_replays.StartTime) AS startTime,
+          min(toUInt64(toUnixTimestamp64Milli(session_replays.StartTime))) AS startMs,
+          max(if(session_replays.DurationMs IS NOT NULL, toUInt64(toUnixTimestamp64Milli(session_replays.StartTime)) + assumeNotNull(session_replays.DurationMs), toUInt64(toUnixTimestamp64Milli(coalesce(session_replays.LastActivityAt, session_replays.StartTime))))) AS endMs,
+          max(max(if(session_replays.DurationMs IS NOT NULL, toUInt64(toUnixTimestamp64Milli(session_replays.StartTime)) + assumeNotNull(session_replays.DurationMs), toUInt64(toUnixTimestamp64Milli(coalesce(session_replays.LastActivityAt, session_replays.StartTime)))))) OVER (PARTITION BY argMax(session_replays.VisitorId, session_replays.Version) ORDER BY min(toUInt64(toUnixTimestamp64Milli(session_replays.StartTime))) ASC, session_replays.SessionId ASC ROWS BETWEEN UNBOUNDED PRECEDING AND 1 PRECEDING) AS priorEndMs,
+          max(coalesce(session_replays.LastActivityAt, session_replays.StartTime)) AS lastActivityAt,
+          max(session_replays.PageViews) AS pageViews,
+          1 AS matched,
+          any(session_replays.UserAgent) AS userAgent,
+          any(session_replays.Host) AS host,
+          any(session_replays.EntryPath) AS entryPath,
+          argMax(session_replays.ExitPath, session_replays.Version) AS exitPath,
+          any(session_replays.ReferrerHost) AS referrerHost,
+          any(session_replays.UtmSource) AS utmSource,
+          any(session_replays.UtmMedium) AS utmMedium,
+          any(session_replays.UtmCampaign) AS utmCampaign,
+          any(session_replays.Country) AS country,
+          any(session_replays.DeviceType) AS deviceType,
+          any(session_replays.BrowserName) AS browserName,
+          any(session_replays.OsName) AS osName,
+          any(session_replays.Language) AS language
+        FROM session_replays
+        WHERE session_replays.OrgId = 'org_sql_catalog'
+          AND session_replays.StartTime >= '2026-01-01 10:30:00'
+          AND session_replays.StartTime <= '2026-01-03 14:15:00'
+          AND session_replays.VisitorIsNew = 2
+          AND session_replays.VisitorId != ''
+        GROUP BY sessionId) AS cookieless_sessions) AS cookieless_numbered
+        GROUP BY key
+        HAVING max(cookieless_numbered.matched) = 1
+) AS visits
+        WHERE visits.lastActivityAt >= toDateTime('2026-01-03 14:15:00') - INTERVAL 300 SECOND
+        FORMAT JSON
+
+-- builder:web-analytics:webAnalyticsLiveQuery:filtered  [4eb0a877]
+SELECT
+          uniqIf(visits.visitorId, visits.visitorId != '') AS visitors,
+          uniq(visits.key) AS sessions
+        FROM (
+SELECT
+          session_replays.SessionId AS key,
+          session_replays.VisitorId AS visitorId,
+          session_replays.VisitorIsNew AS visitorIsNew,
+          session_replays.StartTime AS startTime,
+          coalesce(session_replays.LastActivityAt, session_replays.StartTime) AS lastActivityAt,
+          ifNull(session_replays.DurationMs, 0) AS durationMs,
+          session_replays.PageViews AS pageViews,
+          session_replays.UserAgent AS userAgent,
+          session_replays.Host AS host,
+          session_replays.EntryPath AS entryPath,
+          session_replays.ExitPath AS exitPath,
+          session_replays.ReferrerHost AS referrerHost,
+          session_replays.UtmSource AS utmSource,
+          session_replays.UtmMedium AS utmMedium,
+          session_replays.UtmCampaign AS utmCampaign,
+          session_replays.Country AS country,
+          session_replays.DeviceType AS deviceType,
+          session_replays.BrowserName AS browserName,
+          session_replays.OsName AS osName,
+          session_replays.Language AS language
         FROM session_replays
         WHERE session_replays.OrgId = 'org_sql_catalog'
           AND session_replays.StartTime >= '2026-01-01 10:30:00'
@@ -19407,13 +22489,141 @@ SELECT
           AND session_events.Type = 'custom'
           AND session_events.Message = 'signup_started'
         GROUP BY sessionId)
-          AND coalesce(session_replays.LastActivityAt, session_replays.StartTime) >= toDateTime('2026-01-03 14:15:00') - INTERVAL 300 SECOND
+          AND session_replays.VisitorIsNew != 2
+UNION ALL
+SELECT
+          concat(cookieless_numbered.visitorId, '#', toString(cookieless_numbered.visitIndex)) AS key,
+          any(cookieless_numbered.visitorId) AS visitorId,
+          2 AS visitorIsNew,
+          min(cookieless_numbered.startTime) AS startTime,
+          max(cookieless_numbered.lastActivityAt) AS lastActivityAt,
+          max(cookieless_numbered.endMs) - min(cookieless_numbered.startMs) AS durationMs,
+          sum(cookieless_numbered.pageViews) AS pageViews,
+          any(cookieless_numbered.userAgent) AS userAgent,
+          argMin(cookieless_numbered.host, cookieless_numbered.startMs) AS host,
+          argMin(cookieless_numbered.entryPath, cookieless_numbered.startMs) AS entryPath,
+          argMax(cookieless_numbered.exitPath, cookieless_numbered.endMs) AS exitPath,
+          argMin(cookieless_numbered.referrerHost, cookieless_numbered.startMs) AS referrerHost,
+          argMin(cookieless_numbered.utmSource, cookieless_numbered.startMs) AS utmSource,
+          argMin(cookieless_numbered.utmMedium, cookieless_numbered.startMs) AS utmMedium,
+          argMin(cookieless_numbered.utmCampaign, cookieless_numbered.startMs) AS utmCampaign,
+          any(cookieless_numbered.country) AS country,
+          any(cookieless_numbered.deviceType) AS deviceType,
+          any(cookieless_numbered.browserName) AS browserName,
+          any(cookieless_numbered.osName) AS osName,
+          any(cookieless_numbered.language) AS language
+        FROM (SELECT
+          cookieless_sessions.sessionId AS sessionId,
+          cookieless_sessions.visitorId AS visitorId,
+          cookieless_sessions.startTime AS startTime,
+          cookieless_sessions.startMs AS startMs,
+          cookieless_sessions.endMs AS endMs,
+          cookieless_sessions.lastActivityAt AS lastActivityAt,
+          cookieless_sessions.pageViews AS pageViews,
+          cookieless_sessions.matched AS matched,
+          cookieless_sessions.userAgent AS userAgent,
+          cookieless_sessions.host AS host,
+          cookieless_sessions.entryPath AS entryPath,
+          cookieless_sessions.exitPath AS exitPath,
+          cookieless_sessions.referrerHost AS referrerHost,
+          cookieless_sessions.utmSource AS utmSource,
+          cookieless_sessions.utmMedium AS utmMedium,
+          cookieless_sessions.utmCampaign AS utmCampaign,
+          cookieless_sessions.country AS country,
+          cookieless_sessions.deviceType AS deviceType,
+          cookieless_sessions.browserName AS browserName,
+          cookieless_sessions.osName AS osName,
+          cookieless_sessions.language AS language,
+          sum(toUInt8(cookieless_sessions.startMs > cookieless_sessions.priorEndMs + 1800000)) OVER (PARTITION BY cookieless_sessions.visitorId ORDER BY cookieless_sessions.startMs ASC, cookieless_sessions.sessionId ASC ROWS BETWEEN UNBOUNDED PRECEDING AND CURRENT ROW) AS visitIndex
+        FROM (SELECT
+          session_replays.SessionId AS sessionId,
+          argMax(session_replays.VisitorId, session_replays.Version) AS visitorId,
+          min(session_replays.StartTime) AS startTime,
+          min(toUInt64(toUnixTimestamp64Milli(session_replays.StartTime))) AS startMs,
+          max(if(session_replays.DurationMs IS NOT NULL, toUInt64(toUnixTimestamp64Milli(session_replays.StartTime)) + assumeNotNull(session_replays.DurationMs), toUInt64(toUnixTimestamp64Milli(coalesce(session_replays.LastActivityAt, session_replays.StartTime))))) AS endMs,
+          max(max(if(session_replays.DurationMs IS NOT NULL, toUInt64(toUnixTimestamp64Milli(session_replays.StartTime)) + assumeNotNull(session_replays.DurationMs), toUInt64(toUnixTimestamp64Milli(coalesce(session_replays.LastActivityAt, session_replays.StartTime)))))) OVER (PARTITION BY argMax(session_replays.VisitorId, session_replays.Version) ORDER BY min(toUInt64(toUnixTimestamp64Milli(session_replays.StartTime))) ASC, session_replays.SessionId ASC ROWS BETWEEN UNBOUNDED PRECEDING AND 1 PRECEDING) AS priorEndMs,
+          max(coalesce(session_replays.LastActivityAt, session_replays.StartTime)) AS lastActivityAt,
+          max(session_replays.PageViews) AS pageViews,
+          max(toUInt8((session_replays.SessionId IN (SELECT
+          session_events.SessionId AS sessionId
+        FROM session_events
+        WHERE session_events.OrgId = 'org_sql_catalog'
+          AND session_events.Timestamp >= '2026-01-01 10:30:00'
+          AND session_events.Timestamp <= '2026-01-03 14:15:00'
+          AND session_events.Type = 'navigation'
+          AND domain(session_events.Url) = 'maple.dev'
+          AND path(session_events.Url) = '/pricing'
+        GROUP BY sessionId) AND session_replays.SessionId IN (SELECT
+          session_events.SessionId AS sessionId
+        FROM session_events
+        WHERE session_events.OrgId = 'org_sql_catalog'
+          AND session_events.Timestamp >= '2026-01-01 10:30:00'
+          AND session_events.Timestamp <= '2026-01-03 14:15:00'
+          AND session_events.Type = 'custom'
+          AND session_events.Message = 'signup_started'
+        GROUP BY sessionId)))) AS matched,
+          any(session_replays.UserAgent) AS userAgent,
+          any(session_replays.Host) AS host,
+          any(session_replays.EntryPath) AS entryPath,
+          argMax(session_replays.ExitPath, session_replays.Version) AS exitPath,
+          any(session_replays.ReferrerHost) AS referrerHost,
+          any(session_replays.UtmSource) AS utmSource,
+          any(session_replays.UtmMedium) AS utmMedium,
+          any(session_replays.UtmCampaign) AS utmCampaign,
+          any(session_replays.Country) AS country,
+          any(session_replays.DeviceType) AS deviceType,
+          any(session_replays.BrowserName) AS browserName,
+          any(session_replays.OsName) AS osName,
+          any(session_replays.Language) AS language
+        FROM session_replays
+        WHERE session_replays.OrgId = 'org_sql_catalog'
+          AND session_replays.StartTime >= '2026-01-01 10:30:00'
+          AND session_replays.StartTime <= '2026-01-03 14:15:00'
+          AND session_replays.Country = 'DE'
+          AND session_replays.DeviceType = 'desktop'
+          AND session_replays.BrowserName = 'Chrome'
+          AND session_replays.OsName = 'macOS'
+          AND session_replays.Language = 'en-US'
+          AND session_replays.VisitorIsNew = 1
+          AND session_replays.VisitorIsNew = 2
+          AND session_replays.VisitorId != ''
+        GROUP BY sessionId) AS cookieless_sessions) AS cookieless_numbered
+        GROUP BY key
+        HAVING max(cookieless_numbered.matched) = 1
+          AND argMin(cookieless_numbered.referrerHost, cookieless_numbered.startMs) = 't.co'
+          AND argMin(cookieless_numbered.utmSource, cookieless_numbered.startMs) = 'twitter'
+          AND argMin(cookieless_numbered.utmMedium, cookieless_numbered.startMs) = 'social'
+          AND argMin(cookieless_numbered.utmCampaign, cookieless_numbered.startMs) = 'launch'
+) AS visits
+        WHERE visits.lastActivityAt >= toDateTime('2026-01-03 14:15:00') - INTERVAL 300 SECOND
         FORMAT JSON
 
--- builder:web-analytics:webAnalyticsLiveQuery:filtered-rollup  [fa4bda02]
+-- builder:web-analytics:webAnalyticsLiveQuery:filtered-rollup  [0303edc9]
 SELECT
-          uniqIf(session_replays.VisitorId, session_replays.VisitorId != '') AS visitors,
-          uniq(session_replays.SessionId) AS sessions
+          uniqIf(visits.visitorId, visits.visitorId != '') AS visitors,
+          uniq(visits.key) AS sessions
+        FROM (
+SELECT
+          session_replays.SessionId AS key,
+          session_replays.VisitorId AS visitorId,
+          session_replays.VisitorIsNew AS visitorIsNew,
+          session_replays.StartTime AS startTime,
+          coalesce(session_replays.LastActivityAt, session_replays.StartTime) AS lastActivityAt,
+          ifNull(session_replays.DurationMs, 0) AS durationMs,
+          session_replays.PageViews AS pageViews,
+          session_replays.UserAgent AS userAgent,
+          session_replays.Host AS host,
+          session_replays.EntryPath AS entryPath,
+          session_replays.ExitPath AS exitPath,
+          session_replays.ReferrerHost AS referrerHost,
+          session_replays.UtmSource AS utmSource,
+          session_replays.UtmMedium AS utmMedium,
+          session_replays.UtmCampaign AS utmCampaign,
+          session_replays.Country AS country,
+          session_replays.DeviceType AS deviceType,
+          session_replays.BrowserName AS browserName,
+          session_replays.OsName AS osName,
+          session_replays.Language AS language
         FROM session_replays
         WHERE session_replays.OrgId = 'org_sql_catalog'
           AND session_replays.StartTime >= '2026-01-01 10:30:00'
@@ -19447,7 +22657,113 @@ SELECT
           AND product_events.Kind = 'custom'
           AND product_events.EventName = 'signup_started'
         GROUP BY sessionId)
-          AND coalesce(session_replays.LastActivityAt, session_replays.StartTime) >= toDateTime('2026-01-03 14:15:00') - INTERVAL 300 SECOND
+          AND session_replays.VisitorIsNew != 2
+UNION ALL
+SELECT
+          concat(cookieless_numbered.visitorId, '#', toString(cookieless_numbered.visitIndex)) AS key,
+          any(cookieless_numbered.visitorId) AS visitorId,
+          2 AS visitorIsNew,
+          min(cookieless_numbered.startTime) AS startTime,
+          max(cookieless_numbered.lastActivityAt) AS lastActivityAt,
+          max(cookieless_numbered.endMs) - min(cookieless_numbered.startMs) AS durationMs,
+          sum(cookieless_numbered.pageViews) AS pageViews,
+          any(cookieless_numbered.userAgent) AS userAgent,
+          argMin(cookieless_numbered.host, cookieless_numbered.startMs) AS host,
+          argMin(cookieless_numbered.entryPath, cookieless_numbered.startMs) AS entryPath,
+          argMax(cookieless_numbered.exitPath, cookieless_numbered.endMs) AS exitPath,
+          argMin(cookieless_numbered.referrerHost, cookieless_numbered.startMs) AS referrerHost,
+          argMin(cookieless_numbered.utmSource, cookieless_numbered.startMs) AS utmSource,
+          argMin(cookieless_numbered.utmMedium, cookieless_numbered.startMs) AS utmMedium,
+          argMin(cookieless_numbered.utmCampaign, cookieless_numbered.startMs) AS utmCampaign,
+          any(cookieless_numbered.country) AS country,
+          any(cookieless_numbered.deviceType) AS deviceType,
+          any(cookieless_numbered.browserName) AS browserName,
+          any(cookieless_numbered.osName) AS osName,
+          any(cookieless_numbered.language) AS language
+        FROM (SELECT
+          cookieless_sessions.sessionId AS sessionId,
+          cookieless_sessions.visitorId AS visitorId,
+          cookieless_sessions.startTime AS startTime,
+          cookieless_sessions.startMs AS startMs,
+          cookieless_sessions.endMs AS endMs,
+          cookieless_sessions.lastActivityAt AS lastActivityAt,
+          cookieless_sessions.pageViews AS pageViews,
+          cookieless_sessions.matched AS matched,
+          cookieless_sessions.userAgent AS userAgent,
+          cookieless_sessions.host AS host,
+          cookieless_sessions.entryPath AS entryPath,
+          cookieless_sessions.exitPath AS exitPath,
+          cookieless_sessions.referrerHost AS referrerHost,
+          cookieless_sessions.utmSource AS utmSource,
+          cookieless_sessions.utmMedium AS utmMedium,
+          cookieless_sessions.utmCampaign AS utmCampaign,
+          cookieless_sessions.country AS country,
+          cookieless_sessions.deviceType AS deviceType,
+          cookieless_sessions.browserName AS browserName,
+          cookieless_sessions.osName AS osName,
+          cookieless_sessions.language AS language,
+          sum(toUInt8(cookieless_sessions.startMs > cookieless_sessions.priorEndMs + 1800000)) OVER (PARTITION BY cookieless_sessions.visitorId ORDER BY cookieless_sessions.startMs ASC, cookieless_sessions.sessionId ASC ROWS BETWEEN UNBOUNDED PRECEDING AND CURRENT ROW) AS visitIndex
+        FROM (SELECT
+          session_replays.SessionId AS sessionId,
+          argMax(session_replays.VisitorId, session_replays.Version) AS visitorId,
+          min(session_replays.StartTime) AS startTime,
+          min(toUInt64(toUnixTimestamp64Milli(session_replays.StartTime))) AS startMs,
+          max(if(session_replays.DurationMs IS NOT NULL, toUInt64(toUnixTimestamp64Milli(session_replays.StartTime)) + assumeNotNull(session_replays.DurationMs), toUInt64(toUnixTimestamp64Milli(coalesce(session_replays.LastActivityAt, session_replays.StartTime))))) AS endMs,
+          max(max(if(session_replays.DurationMs IS NOT NULL, toUInt64(toUnixTimestamp64Milli(session_replays.StartTime)) + assumeNotNull(session_replays.DurationMs), toUInt64(toUnixTimestamp64Milli(coalesce(session_replays.LastActivityAt, session_replays.StartTime)))))) OVER (PARTITION BY argMax(session_replays.VisitorId, session_replays.Version) ORDER BY min(toUInt64(toUnixTimestamp64Milli(session_replays.StartTime))) ASC, session_replays.SessionId ASC ROWS BETWEEN UNBOUNDED PRECEDING AND 1 PRECEDING) AS priorEndMs,
+          max(coalesce(session_replays.LastActivityAt, session_replays.StartTime)) AS lastActivityAt,
+          max(session_replays.PageViews) AS pageViews,
+          max(toUInt8((session_replays.SessionId IN (SELECT
+          product_events.SessionId AS sessionId
+        FROM product_events
+        WHERE product_events.OrgId = 'org_sql_catalog'
+          AND product_events.Timestamp >= '2026-01-01 10:30:00'
+          AND product_events.Timestamp <= '2026-01-03 14:15:00'
+          AND product_events.Kind = 'navigation'
+          AND product_events.Host = 'maple.dev'
+          AND product_events.PagePath = '/pricing'
+        GROUP BY sessionId) AND session_replays.SessionId IN (SELECT
+          product_events.SessionId AS sessionId
+        FROM product_events
+        WHERE product_events.OrgId = 'org_sql_catalog'
+          AND product_events.Timestamp >= '2026-01-01 10:30:00'
+          AND product_events.Timestamp <= '2026-01-03 14:15:00'
+          AND product_events.Kind = 'custom'
+          AND product_events.EventName = 'signup_started'
+        GROUP BY sessionId)))) AS matched,
+          any(session_replays.UserAgent) AS userAgent,
+          any(session_replays.Host) AS host,
+          any(session_replays.EntryPath) AS entryPath,
+          argMax(session_replays.ExitPath, session_replays.Version) AS exitPath,
+          any(session_replays.ReferrerHost) AS referrerHost,
+          any(session_replays.UtmSource) AS utmSource,
+          any(session_replays.UtmMedium) AS utmMedium,
+          any(session_replays.UtmCampaign) AS utmCampaign,
+          any(session_replays.Country) AS country,
+          any(session_replays.DeviceType) AS deviceType,
+          any(session_replays.BrowserName) AS browserName,
+          any(session_replays.OsName) AS osName,
+          any(session_replays.Language) AS language
+        FROM session_replays
+        WHERE session_replays.OrgId = 'org_sql_catalog'
+          AND session_replays.StartTime >= '2026-01-01 10:30:00'
+          AND session_replays.StartTime <= '2026-01-03 14:15:00'
+          AND session_replays.Country = 'DE'
+          AND session_replays.DeviceType = 'desktop'
+          AND session_replays.BrowserName = 'Chrome'
+          AND session_replays.OsName = 'macOS'
+          AND session_replays.Language = 'en-US'
+          AND session_replays.VisitorIsNew = 1
+          AND session_replays.VisitorIsNew = 2
+          AND session_replays.VisitorId != ''
+        GROUP BY sessionId) AS cookieless_sessions) AS cookieless_numbered
+        GROUP BY key
+        HAVING max(cookieless_numbered.matched) = 1
+          AND argMin(cookieless_numbered.referrerHost, cookieless_numbered.startMs) = 't.co'
+          AND argMin(cookieless_numbered.utmSource, cookieless_numbered.startMs) = 'twitter'
+          AND argMin(cookieless_numbered.utmMedium, cookieless_numbered.startMs) = 'social'
+          AND argMin(cookieless_numbered.utmCampaign, cookieless_numbered.startMs) = 'launch'
+) AS visits
+        WHERE visits.lastActivityAt >= toDateTime('2026-01-03 14:15:00') - INTERVAL 300 SECOND
         FORMAT JSON
 
 -- builder:web-analytics:webAnalyticsPagesQuery:default  [579f362e]
@@ -19598,7 +22914,7 @@ SELECT
         ORDER BY bucket ASC
         FORMAT JSON
 
--- builder:web-analytics:webAnalyticsPageviewsTimeseriesQuery:semi-joined  [acb8d197]
+-- builder:web-analytics:webAnalyticsPageviewsTimeseriesQuery:semi-joined  [2afa783c]
 SELECT
           toStartOfInterval(session_events.Timestamp, INTERVAL 3600 SECOND) AS bucket,
           count() AS pageViews,
@@ -19609,6 +22925,9 @@ SELECT
           AND session_events.Timestamp <= '2026-01-03 14:15:00'
           AND session_events.Type = 'navigation'
           AND session_events.SessionId IN (SELECT
+          matching_sessions.sessionId AS sessionId
+        FROM (
+SELECT
           session_replays.SessionId AS sessionId
         FROM session_replays
         WHERE session_replays.OrgId = 'org_sql_catalog'
@@ -19616,12 +22935,77 @@ SELECT
           AND session_replays.StartTime <= '2026-01-03 14:15:00'
           AND session_replays.ReferrerHost = 't.co'
           AND session_replays.VisitorIsNew = 0
-        GROUP BY sessionId)
+          AND session_replays.VisitorIsNew != 2
+        GROUP BY sessionId
+UNION ALL
+SELECT
+          arrayJoin(cookieless_visit_sessions.sessionIds) AS sessionId
+        FROM (SELECT
+          concat(cookieless_numbered.visitorId, '#', toString(cookieless_numbered.visitIndex)) AS key,
+          groupUniqArray(cookieless_numbered.sessionId) AS sessionIds
+        FROM (SELECT
+          cookieless_sessions.sessionId AS sessionId,
+          cookieless_sessions.visitorId AS visitorId,
+          cookieless_sessions.startTime AS startTime,
+          cookieless_sessions.startMs AS startMs,
+          cookieless_sessions.endMs AS endMs,
+          cookieless_sessions.lastActivityAt AS lastActivityAt,
+          cookieless_sessions.pageViews AS pageViews,
+          cookieless_sessions.matched AS matched,
+          cookieless_sessions.userAgent AS userAgent,
+          cookieless_sessions.host AS host,
+          cookieless_sessions.entryPath AS entryPath,
+          cookieless_sessions.exitPath AS exitPath,
+          cookieless_sessions.referrerHost AS referrerHost,
+          cookieless_sessions.utmSource AS utmSource,
+          cookieless_sessions.utmMedium AS utmMedium,
+          cookieless_sessions.utmCampaign AS utmCampaign,
+          cookieless_sessions.country AS country,
+          cookieless_sessions.deviceType AS deviceType,
+          cookieless_sessions.browserName AS browserName,
+          cookieless_sessions.osName AS osName,
+          cookieless_sessions.language AS language,
+          sum(toUInt8(cookieless_sessions.startMs > cookieless_sessions.priorEndMs + 1800000)) OVER (PARTITION BY cookieless_sessions.visitorId ORDER BY cookieless_sessions.startMs ASC, cookieless_sessions.sessionId ASC ROWS BETWEEN UNBOUNDED PRECEDING AND CURRENT ROW) AS visitIndex
+        FROM (SELECT
+          session_replays.SessionId AS sessionId,
+          argMax(session_replays.VisitorId, session_replays.Version) AS visitorId,
+          min(session_replays.StartTime) AS startTime,
+          min(toUInt64(toUnixTimestamp64Milli(session_replays.StartTime))) AS startMs,
+          max(if(session_replays.DurationMs IS NOT NULL, toUInt64(toUnixTimestamp64Milli(session_replays.StartTime)) + assumeNotNull(session_replays.DurationMs), toUInt64(toUnixTimestamp64Milli(coalesce(session_replays.LastActivityAt, session_replays.StartTime))))) AS endMs,
+          max(max(if(session_replays.DurationMs IS NOT NULL, toUInt64(toUnixTimestamp64Milli(session_replays.StartTime)) + assumeNotNull(session_replays.DurationMs), toUInt64(toUnixTimestamp64Milli(coalesce(session_replays.LastActivityAt, session_replays.StartTime)))))) OVER (PARTITION BY argMax(session_replays.VisitorId, session_replays.Version) ORDER BY min(toUInt64(toUnixTimestamp64Milli(session_replays.StartTime))) ASC, session_replays.SessionId ASC ROWS BETWEEN UNBOUNDED PRECEDING AND 1 PRECEDING) AS priorEndMs,
+          max(coalesce(session_replays.LastActivityAt, session_replays.StartTime)) AS lastActivityAt,
+          max(session_replays.PageViews) AS pageViews,
+          1 AS matched,
+          any(session_replays.UserAgent) AS userAgent,
+          any(session_replays.Host) AS host,
+          any(session_replays.EntryPath) AS entryPath,
+          argMax(session_replays.ExitPath, session_replays.Version) AS exitPath,
+          any(session_replays.ReferrerHost) AS referrerHost,
+          any(session_replays.UtmSource) AS utmSource,
+          any(session_replays.UtmMedium) AS utmMedium,
+          any(session_replays.UtmCampaign) AS utmCampaign,
+          any(session_replays.Country) AS country,
+          any(session_replays.DeviceType) AS deviceType,
+          any(session_replays.BrowserName) AS browserName,
+          any(session_replays.OsName) AS osName,
+          any(session_replays.Language) AS language
+        FROM session_replays
+        WHERE session_replays.OrgId = 'org_sql_catalog'
+          AND session_replays.StartTime >= '2026-01-01 10:30:00'
+          AND session_replays.StartTime <= '2026-01-03 14:15:00'
+          AND session_replays.VisitorIsNew = 0
+          AND session_replays.VisitorIsNew = 2
+          AND session_replays.VisitorId != ''
+        GROUP BY sessionId) AS cookieless_sessions) AS cookieless_numbered
+        GROUP BY key
+        HAVING max(cookieless_numbered.matched) = 1
+          AND argMin(cookieless_numbered.referrerHost, cookieless_numbered.startMs) = 't.co') AS cookieless_visit_sessions
+) AS matching_sessions)
         GROUP BY bucket
         ORDER BY bucket ASC
         FORMAT JSON
 
--- builder:web-analytics:webAnalyticsPageviewsTimeseriesQuery:semi-joined-rollup  [6b687dbd]
+-- builder:web-analytics:webAnalyticsPageviewsTimeseriesQuery:semi-joined-rollup  [379d35da]
 SELECT
           toStartOfInterval(product_events.Timestamp, INTERVAL 3600 SECOND) AS bucket,
           count() AS pageViews,
@@ -19632,6 +23016,9 @@ SELECT
           AND product_events.Timestamp <= '2026-01-03 14:15:00'
           AND product_events.Kind = 'navigation'
           AND product_events.SessionId IN (SELECT
+          matching_sessions.sessionId AS sessionId
+        FROM (
+SELECT
           session_replays.SessionId AS sessionId
         FROM session_replays
         WHERE session_replays.OrgId = 'org_sql_catalog'
@@ -19639,53 +23026,342 @@ SELECT
           AND session_replays.StartTime <= '2026-01-03 14:15:00'
           AND session_replays.ReferrerHost = 't.co'
           AND session_replays.VisitorIsNew = 0
-        GROUP BY sessionId)
+          AND session_replays.VisitorIsNew != 2
+        GROUP BY sessionId
+UNION ALL
+SELECT
+          arrayJoin(cookieless_visit_sessions.sessionIds) AS sessionId
+        FROM (SELECT
+          concat(cookieless_numbered.visitorId, '#', toString(cookieless_numbered.visitIndex)) AS key,
+          groupUniqArray(cookieless_numbered.sessionId) AS sessionIds
+        FROM (SELECT
+          cookieless_sessions.sessionId AS sessionId,
+          cookieless_sessions.visitorId AS visitorId,
+          cookieless_sessions.startTime AS startTime,
+          cookieless_sessions.startMs AS startMs,
+          cookieless_sessions.endMs AS endMs,
+          cookieless_sessions.lastActivityAt AS lastActivityAt,
+          cookieless_sessions.pageViews AS pageViews,
+          cookieless_sessions.matched AS matched,
+          cookieless_sessions.userAgent AS userAgent,
+          cookieless_sessions.host AS host,
+          cookieless_sessions.entryPath AS entryPath,
+          cookieless_sessions.exitPath AS exitPath,
+          cookieless_sessions.referrerHost AS referrerHost,
+          cookieless_sessions.utmSource AS utmSource,
+          cookieless_sessions.utmMedium AS utmMedium,
+          cookieless_sessions.utmCampaign AS utmCampaign,
+          cookieless_sessions.country AS country,
+          cookieless_sessions.deviceType AS deviceType,
+          cookieless_sessions.browserName AS browserName,
+          cookieless_sessions.osName AS osName,
+          cookieless_sessions.language AS language,
+          sum(toUInt8(cookieless_sessions.startMs > cookieless_sessions.priorEndMs + 1800000)) OVER (PARTITION BY cookieless_sessions.visitorId ORDER BY cookieless_sessions.startMs ASC, cookieless_sessions.sessionId ASC ROWS BETWEEN UNBOUNDED PRECEDING AND CURRENT ROW) AS visitIndex
+        FROM (SELECT
+          session_replays.SessionId AS sessionId,
+          argMax(session_replays.VisitorId, session_replays.Version) AS visitorId,
+          min(session_replays.StartTime) AS startTime,
+          min(toUInt64(toUnixTimestamp64Milli(session_replays.StartTime))) AS startMs,
+          max(if(session_replays.DurationMs IS NOT NULL, toUInt64(toUnixTimestamp64Milli(session_replays.StartTime)) + assumeNotNull(session_replays.DurationMs), toUInt64(toUnixTimestamp64Milli(coalesce(session_replays.LastActivityAt, session_replays.StartTime))))) AS endMs,
+          max(max(if(session_replays.DurationMs IS NOT NULL, toUInt64(toUnixTimestamp64Milli(session_replays.StartTime)) + assumeNotNull(session_replays.DurationMs), toUInt64(toUnixTimestamp64Milli(coalesce(session_replays.LastActivityAt, session_replays.StartTime)))))) OVER (PARTITION BY argMax(session_replays.VisitorId, session_replays.Version) ORDER BY min(toUInt64(toUnixTimestamp64Milli(session_replays.StartTime))) ASC, session_replays.SessionId ASC ROWS BETWEEN UNBOUNDED PRECEDING AND 1 PRECEDING) AS priorEndMs,
+          max(coalesce(session_replays.LastActivityAt, session_replays.StartTime)) AS lastActivityAt,
+          max(session_replays.PageViews) AS pageViews,
+          1 AS matched,
+          any(session_replays.UserAgent) AS userAgent,
+          any(session_replays.Host) AS host,
+          any(session_replays.EntryPath) AS entryPath,
+          argMax(session_replays.ExitPath, session_replays.Version) AS exitPath,
+          any(session_replays.ReferrerHost) AS referrerHost,
+          any(session_replays.UtmSource) AS utmSource,
+          any(session_replays.UtmMedium) AS utmMedium,
+          any(session_replays.UtmCampaign) AS utmCampaign,
+          any(session_replays.Country) AS country,
+          any(session_replays.DeviceType) AS deviceType,
+          any(session_replays.BrowserName) AS browserName,
+          any(session_replays.OsName) AS osName,
+          any(session_replays.Language) AS language
+        FROM session_replays
+        WHERE session_replays.OrgId = 'org_sql_catalog'
+          AND session_replays.StartTime >= '2026-01-01 10:30:00'
+          AND session_replays.StartTime <= '2026-01-03 14:15:00'
+          AND session_replays.VisitorIsNew = 0
+          AND session_replays.VisitorIsNew = 2
+          AND session_replays.VisitorId != ''
+        GROUP BY sessionId) AS cookieless_sessions) AS cookieless_numbered
+        GROUP BY key
+        HAVING max(cookieless_numbered.matched) = 1
+          AND argMin(cookieless_numbered.referrerHost, cookieless_numbered.startMs) = 't.co') AS cookieless_visit_sessions
+) AS matching_sessions)
         GROUP BY bucket
         ORDER BY bucket ASC
         FORMAT JSON
 
--- builder:web-analytics:webAnalyticsSummaryQuery:default  [79589c91]
+-- builder:web-analytics:webAnalyticsSummaryQuery:default  [970aa638]
 SELECT
-          uniqIf(session_replays.VisitorId, session_replays.VisitorId != '') AS visitors,
-          uniq(session_replays.SessionId) AS sessions,
-          uniqIf(session_replays.SessionId, session_replays.VisitorIsNew = 1) AS newSessions,
-          uniqIf(session_replays.SessionId, session_replays.VisitorId != '') - uniqIf(session_replays.SessionId, (session_replays.PageViews > 1 AND session_replays.VisitorId != '')) AS bouncedSessions,
-          uniqIf(session_replays.SessionId, session_replays.VisitorId != '') AS identifiedSessions,
-          uniqIf(session_replays.SessionId, (session_replays.VisitorIsNew = 2 AND session_replays.VisitorId != '')) AS unknownHistorySessions,
-          uniqIf(session_replays.SessionId, multiSearchAnyCaseInsensitive(session_replays.UserAgent, ['GPTBot', 'OAI-SearchBot', 'ChatGPT-User', 'ClaudeBot', 'Claude-User', 'PerplexityBot', 'Google-Extended', 'Applebot-Extended', 'meta-externalagent', 'meta-webindexer', 'Bytespider', 'CCBot', 'Amazonbot', 'DuckAssistBot', 'Googlebot', 'GoogleOther', 'AdsBot-Google', 'Google-Read-Aloud', 'bingbot', 'YandexBot', 'Baiduspider', 'DuckDuckBot', 'Applebot', 'Sogou', 'SeznamBot', 'AhrefsSiteAudit', 'AhrefsBot', 'SemrushBot', 'DataForSeoBot', 'DotBot', 'MJ12bot', 'Barkrowler', 'Screaming Frog', 'facebookexternalhit', 'Twitterbot', 'LinkedInBot', 'Slackbot', 'Discordbot', 'TelegramBot', 'Pinterest', 'HubSpot Crawler', 'Stripebot', 'UptimeRobot', 'Pingdom', 'StatusCake', 'Headless', 'bot/', 'bot\x3B', 'bot)', 'crawler', 'spider', '+http'])) AS botSessions,
-          round(ifNull(ifNotFinite(avgIf(assumeNotNull(session_replays.DurationMs), session_replays.DurationMs > 0), 0), 0)) AS avgDurationMs
+          uniqIf(visits.visitorId, visits.visitorId != '') AS visitors,
+          uniq(visits.key) AS sessions,
+          uniqIf(visits.key, visits.visitorIsNew = 1) AS newSessions,
+          uniqIf(visits.key, visits.visitorId != '') - uniqIf(visits.key, (visits.pageViews > 1 AND visits.visitorId != '')) AS bouncedSessions,
+          uniqIf(visits.key, visits.visitorId != '') AS identifiedSessions,
+          uniqIf(visits.key, (visits.visitorIsNew = 2 AND visits.visitorId != '')) AS unknownHistorySessions,
+          uniqIf(visits.key, multiSearchAnyCaseInsensitive(visits.userAgent, ['GPTBot', 'OAI-SearchBot', 'ChatGPT-User', 'ClaudeBot', 'Claude-User', 'PerplexityBot', 'Google-Extended', 'Applebot-Extended', 'meta-externalagent', 'meta-webindexer', 'Bytespider', 'CCBot', 'Amazonbot', 'DuckAssistBot', 'Googlebot', 'GoogleOther', 'AdsBot-Google', 'Google-Read-Aloud', 'bingbot', 'YandexBot', 'Baiduspider', 'DuckDuckBot', 'Applebot', 'Sogou', 'SeznamBot', 'AhrefsSiteAudit', 'AhrefsBot', 'SemrushBot', 'DataForSeoBot', 'DotBot', 'MJ12bot', 'Barkrowler', 'Screaming Frog', 'facebookexternalhit', 'Twitterbot', 'LinkedInBot', 'Slackbot', 'Discordbot', 'TelegramBot', 'Pinterest', 'HubSpot Crawler', 'Stripebot', 'UptimeRobot', 'Pingdom', 'StatusCake', 'Headless', 'bot/', 'bot\x3B', 'bot)', 'crawler', 'spider', '+http'])) AS botSessions,
+          round(ifNull(ifNotFinite(avgIf(visits.durationMs, visits.durationMs > 0), 0), 0)) AS avgDurationMs
+        FROM (
+SELECT
+          session_replays.SessionId AS key,
+          session_replays.VisitorId AS visitorId,
+          session_replays.VisitorIsNew AS visitorIsNew,
+          session_replays.StartTime AS startTime,
+          coalesce(session_replays.LastActivityAt, session_replays.StartTime) AS lastActivityAt,
+          ifNull(session_replays.DurationMs, 0) AS durationMs,
+          session_replays.PageViews AS pageViews,
+          session_replays.UserAgent AS userAgent,
+          session_replays.Host AS host,
+          session_replays.EntryPath AS entryPath,
+          session_replays.ExitPath AS exitPath,
+          session_replays.ReferrerHost AS referrerHost,
+          session_replays.UtmSource AS utmSource,
+          session_replays.UtmMedium AS utmMedium,
+          session_replays.UtmCampaign AS utmCampaign,
+          session_replays.Country AS country,
+          session_replays.DeviceType AS deviceType,
+          session_replays.BrowserName AS browserName,
+          session_replays.OsName AS osName,
+          session_replays.Language AS language
         FROM session_replays
         WHERE session_replays.OrgId = 'org_sql_catalog'
           AND session_replays.StartTime >= '2026-01-01 10:30:00'
           AND session_replays.StartTime <= '2026-01-03 14:15:00'
-        FORMAT JSON
-
--- builder:web-analytics:webAnalyticsSummaryQuery:default-rollup  [79589c91]
+          AND session_replays.VisitorIsNew != 2
+UNION ALL
 SELECT
-          uniqIf(session_replays.VisitorId, session_replays.VisitorId != '') AS visitors,
-          uniq(session_replays.SessionId) AS sessions,
-          uniqIf(session_replays.SessionId, session_replays.VisitorIsNew = 1) AS newSessions,
-          uniqIf(session_replays.SessionId, session_replays.VisitorId != '') - uniqIf(session_replays.SessionId, (session_replays.PageViews > 1 AND session_replays.VisitorId != '')) AS bouncedSessions,
-          uniqIf(session_replays.SessionId, session_replays.VisitorId != '') AS identifiedSessions,
-          uniqIf(session_replays.SessionId, (session_replays.VisitorIsNew = 2 AND session_replays.VisitorId != '')) AS unknownHistorySessions,
-          uniqIf(session_replays.SessionId, multiSearchAnyCaseInsensitive(session_replays.UserAgent, ['GPTBot', 'OAI-SearchBot', 'ChatGPT-User', 'ClaudeBot', 'Claude-User', 'PerplexityBot', 'Google-Extended', 'Applebot-Extended', 'meta-externalagent', 'meta-webindexer', 'Bytespider', 'CCBot', 'Amazonbot', 'DuckAssistBot', 'Googlebot', 'GoogleOther', 'AdsBot-Google', 'Google-Read-Aloud', 'bingbot', 'YandexBot', 'Baiduspider', 'DuckDuckBot', 'Applebot', 'Sogou', 'SeznamBot', 'AhrefsSiteAudit', 'AhrefsBot', 'SemrushBot', 'DataForSeoBot', 'DotBot', 'MJ12bot', 'Barkrowler', 'Screaming Frog', 'facebookexternalhit', 'Twitterbot', 'LinkedInBot', 'Slackbot', 'Discordbot', 'TelegramBot', 'Pinterest', 'HubSpot Crawler', 'Stripebot', 'UptimeRobot', 'Pingdom', 'StatusCake', 'Headless', 'bot/', 'bot\x3B', 'bot)', 'crawler', 'spider', '+http'])) AS botSessions,
-          round(ifNull(ifNotFinite(avgIf(assumeNotNull(session_replays.DurationMs), session_replays.DurationMs > 0), 0), 0)) AS avgDurationMs
+          concat(cookieless_numbered.visitorId, '#', toString(cookieless_numbered.visitIndex)) AS key,
+          any(cookieless_numbered.visitorId) AS visitorId,
+          2 AS visitorIsNew,
+          min(cookieless_numbered.startTime) AS startTime,
+          max(cookieless_numbered.lastActivityAt) AS lastActivityAt,
+          max(cookieless_numbered.endMs) - min(cookieless_numbered.startMs) AS durationMs,
+          sum(cookieless_numbered.pageViews) AS pageViews,
+          any(cookieless_numbered.userAgent) AS userAgent,
+          argMin(cookieless_numbered.host, cookieless_numbered.startMs) AS host,
+          argMin(cookieless_numbered.entryPath, cookieless_numbered.startMs) AS entryPath,
+          argMax(cookieless_numbered.exitPath, cookieless_numbered.endMs) AS exitPath,
+          argMin(cookieless_numbered.referrerHost, cookieless_numbered.startMs) AS referrerHost,
+          argMin(cookieless_numbered.utmSource, cookieless_numbered.startMs) AS utmSource,
+          argMin(cookieless_numbered.utmMedium, cookieless_numbered.startMs) AS utmMedium,
+          argMin(cookieless_numbered.utmCampaign, cookieless_numbered.startMs) AS utmCampaign,
+          any(cookieless_numbered.country) AS country,
+          any(cookieless_numbered.deviceType) AS deviceType,
+          any(cookieless_numbered.browserName) AS browserName,
+          any(cookieless_numbered.osName) AS osName,
+          any(cookieless_numbered.language) AS language
+        FROM (SELECT
+          cookieless_sessions.sessionId AS sessionId,
+          cookieless_sessions.visitorId AS visitorId,
+          cookieless_sessions.startTime AS startTime,
+          cookieless_sessions.startMs AS startMs,
+          cookieless_sessions.endMs AS endMs,
+          cookieless_sessions.lastActivityAt AS lastActivityAt,
+          cookieless_sessions.pageViews AS pageViews,
+          cookieless_sessions.matched AS matched,
+          cookieless_sessions.userAgent AS userAgent,
+          cookieless_sessions.host AS host,
+          cookieless_sessions.entryPath AS entryPath,
+          cookieless_sessions.exitPath AS exitPath,
+          cookieless_sessions.referrerHost AS referrerHost,
+          cookieless_sessions.utmSource AS utmSource,
+          cookieless_sessions.utmMedium AS utmMedium,
+          cookieless_sessions.utmCampaign AS utmCampaign,
+          cookieless_sessions.country AS country,
+          cookieless_sessions.deviceType AS deviceType,
+          cookieless_sessions.browserName AS browserName,
+          cookieless_sessions.osName AS osName,
+          cookieless_sessions.language AS language,
+          sum(toUInt8(cookieless_sessions.startMs > cookieless_sessions.priorEndMs + 1800000)) OVER (PARTITION BY cookieless_sessions.visitorId ORDER BY cookieless_sessions.startMs ASC, cookieless_sessions.sessionId ASC ROWS BETWEEN UNBOUNDED PRECEDING AND CURRENT ROW) AS visitIndex
+        FROM (SELECT
+          session_replays.SessionId AS sessionId,
+          argMax(session_replays.VisitorId, session_replays.Version) AS visitorId,
+          min(session_replays.StartTime) AS startTime,
+          min(toUInt64(toUnixTimestamp64Milli(session_replays.StartTime))) AS startMs,
+          max(if(session_replays.DurationMs IS NOT NULL, toUInt64(toUnixTimestamp64Milli(session_replays.StartTime)) + assumeNotNull(session_replays.DurationMs), toUInt64(toUnixTimestamp64Milli(coalesce(session_replays.LastActivityAt, session_replays.StartTime))))) AS endMs,
+          max(max(if(session_replays.DurationMs IS NOT NULL, toUInt64(toUnixTimestamp64Milli(session_replays.StartTime)) + assumeNotNull(session_replays.DurationMs), toUInt64(toUnixTimestamp64Milli(coalesce(session_replays.LastActivityAt, session_replays.StartTime)))))) OVER (PARTITION BY argMax(session_replays.VisitorId, session_replays.Version) ORDER BY min(toUInt64(toUnixTimestamp64Milli(session_replays.StartTime))) ASC, session_replays.SessionId ASC ROWS BETWEEN UNBOUNDED PRECEDING AND 1 PRECEDING) AS priorEndMs,
+          max(coalesce(session_replays.LastActivityAt, session_replays.StartTime)) AS lastActivityAt,
+          max(session_replays.PageViews) AS pageViews,
+          1 AS matched,
+          any(session_replays.UserAgent) AS userAgent,
+          any(session_replays.Host) AS host,
+          any(session_replays.EntryPath) AS entryPath,
+          argMax(session_replays.ExitPath, session_replays.Version) AS exitPath,
+          any(session_replays.ReferrerHost) AS referrerHost,
+          any(session_replays.UtmSource) AS utmSource,
+          any(session_replays.UtmMedium) AS utmMedium,
+          any(session_replays.UtmCampaign) AS utmCampaign,
+          any(session_replays.Country) AS country,
+          any(session_replays.DeviceType) AS deviceType,
+          any(session_replays.BrowserName) AS browserName,
+          any(session_replays.OsName) AS osName,
+          any(session_replays.Language) AS language
         FROM session_replays
         WHERE session_replays.OrgId = 'org_sql_catalog'
           AND session_replays.StartTime >= '2026-01-01 10:30:00'
           AND session_replays.StartTime <= '2026-01-03 14:15:00'
+          AND session_replays.VisitorIsNew = 2
+          AND session_replays.VisitorId != ''
+        GROUP BY sessionId) AS cookieless_sessions) AS cookieless_numbered
+        GROUP BY key
+        HAVING max(cookieless_numbered.matched) = 1
+) AS visits
         FORMAT JSON
 
--- builder:web-analytics:webAnalyticsSummaryQuery:filtered  [718208d5]
+-- builder:web-analytics:webAnalyticsSummaryQuery:default-rollup  [970aa638]
 SELECT
-          uniqIf(session_replays.VisitorId, session_replays.VisitorId != '') AS visitors,
-          uniq(session_replays.SessionId) AS sessions,
-          uniqIf(session_replays.SessionId, session_replays.VisitorIsNew = 1) AS newSessions,
-          uniqIf(session_replays.SessionId, session_replays.VisitorId != '') - uniqIf(session_replays.SessionId, (session_replays.PageViews > 1 AND session_replays.VisitorId != '')) AS bouncedSessions,
-          uniqIf(session_replays.SessionId, session_replays.VisitorId != '') AS identifiedSessions,
-          uniqIf(session_replays.SessionId, (session_replays.VisitorIsNew = 2 AND session_replays.VisitorId != '')) AS unknownHistorySessions,
-          uniqIf(session_replays.SessionId, multiSearchAnyCaseInsensitive(session_replays.UserAgent, ['GPTBot', 'OAI-SearchBot', 'ChatGPT-User', 'ClaudeBot', 'Claude-User', 'PerplexityBot', 'Google-Extended', 'Applebot-Extended', 'meta-externalagent', 'meta-webindexer', 'Bytespider', 'CCBot', 'Amazonbot', 'DuckAssistBot', 'Googlebot', 'GoogleOther', 'AdsBot-Google', 'Google-Read-Aloud', 'bingbot', 'YandexBot', 'Baiduspider', 'DuckDuckBot', 'Applebot', 'Sogou', 'SeznamBot', 'AhrefsSiteAudit', 'AhrefsBot', 'SemrushBot', 'DataForSeoBot', 'DotBot', 'MJ12bot', 'Barkrowler', 'Screaming Frog', 'facebookexternalhit', 'Twitterbot', 'LinkedInBot', 'Slackbot', 'Discordbot', 'TelegramBot', 'Pinterest', 'HubSpot Crawler', 'Stripebot', 'UptimeRobot', 'Pingdom', 'StatusCake', 'Headless', 'bot/', 'bot\x3B', 'bot)', 'crawler', 'spider', '+http'])) AS botSessions,
-          round(ifNull(ifNotFinite(avgIf(assumeNotNull(session_replays.DurationMs), session_replays.DurationMs > 0), 0), 0)) AS avgDurationMs
+          uniqIf(visits.visitorId, visits.visitorId != '') AS visitors,
+          uniq(visits.key) AS sessions,
+          uniqIf(visits.key, visits.visitorIsNew = 1) AS newSessions,
+          uniqIf(visits.key, visits.visitorId != '') - uniqIf(visits.key, (visits.pageViews > 1 AND visits.visitorId != '')) AS bouncedSessions,
+          uniqIf(visits.key, visits.visitorId != '') AS identifiedSessions,
+          uniqIf(visits.key, (visits.visitorIsNew = 2 AND visits.visitorId != '')) AS unknownHistorySessions,
+          uniqIf(visits.key, multiSearchAnyCaseInsensitive(visits.userAgent, ['GPTBot', 'OAI-SearchBot', 'ChatGPT-User', 'ClaudeBot', 'Claude-User', 'PerplexityBot', 'Google-Extended', 'Applebot-Extended', 'meta-externalagent', 'meta-webindexer', 'Bytespider', 'CCBot', 'Amazonbot', 'DuckAssistBot', 'Googlebot', 'GoogleOther', 'AdsBot-Google', 'Google-Read-Aloud', 'bingbot', 'YandexBot', 'Baiduspider', 'DuckDuckBot', 'Applebot', 'Sogou', 'SeznamBot', 'AhrefsSiteAudit', 'AhrefsBot', 'SemrushBot', 'DataForSeoBot', 'DotBot', 'MJ12bot', 'Barkrowler', 'Screaming Frog', 'facebookexternalhit', 'Twitterbot', 'LinkedInBot', 'Slackbot', 'Discordbot', 'TelegramBot', 'Pinterest', 'HubSpot Crawler', 'Stripebot', 'UptimeRobot', 'Pingdom', 'StatusCake', 'Headless', 'bot/', 'bot\x3B', 'bot)', 'crawler', 'spider', '+http'])) AS botSessions,
+          round(ifNull(ifNotFinite(avgIf(visits.durationMs, visits.durationMs > 0), 0), 0)) AS avgDurationMs
+        FROM (
+SELECT
+          session_replays.SessionId AS key,
+          session_replays.VisitorId AS visitorId,
+          session_replays.VisitorIsNew AS visitorIsNew,
+          session_replays.StartTime AS startTime,
+          coalesce(session_replays.LastActivityAt, session_replays.StartTime) AS lastActivityAt,
+          ifNull(session_replays.DurationMs, 0) AS durationMs,
+          session_replays.PageViews AS pageViews,
+          session_replays.UserAgent AS userAgent,
+          session_replays.Host AS host,
+          session_replays.EntryPath AS entryPath,
+          session_replays.ExitPath AS exitPath,
+          session_replays.ReferrerHost AS referrerHost,
+          session_replays.UtmSource AS utmSource,
+          session_replays.UtmMedium AS utmMedium,
+          session_replays.UtmCampaign AS utmCampaign,
+          session_replays.Country AS country,
+          session_replays.DeviceType AS deviceType,
+          session_replays.BrowserName AS browserName,
+          session_replays.OsName AS osName,
+          session_replays.Language AS language
+        FROM session_replays
+        WHERE session_replays.OrgId = 'org_sql_catalog'
+          AND session_replays.StartTime >= '2026-01-01 10:30:00'
+          AND session_replays.StartTime <= '2026-01-03 14:15:00'
+          AND session_replays.VisitorIsNew != 2
+UNION ALL
+SELECT
+          concat(cookieless_numbered.visitorId, '#', toString(cookieless_numbered.visitIndex)) AS key,
+          any(cookieless_numbered.visitorId) AS visitorId,
+          2 AS visitorIsNew,
+          min(cookieless_numbered.startTime) AS startTime,
+          max(cookieless_numbered.lastActivityAt) AS lastActivityAt,
+          max(cookieless_numbered.endMs) - min(cookieless_numbered.startMs) AS durationMs,
+          sum(cookieless_numbered.pageViews) AS pageViews,
+          any(cookieless_numbered.userAgent) AS userAgent,
+          argMin(cookieless_numbered.host, cookieless_numbered.startMs) AS host,
+          argMin(cookieless_numbered.entryPath, cookieless_numbered.startMs) AS entryPath,
+          argMax(cookieless_numbered.exitPath, cookieless_numbered.endMs) AS exitPath,
+          argMin(cookieless_numbered.referrerHost, cookieless_numbered.startMs) AS referrerHost,
+          argMin(cookieless_numbered.utmSource, cookieless_numbered.startMs) AS utmSource,
+          argMin(cookieless_numbered.utmMedium, cookieless_numbered.startMs) AS utmMedium,
+          argMin(cookieless_numbered.utmCampaign, cookieless_numbered.startMs) AS utmCampaign,
+          any(cookieless_numbered.country) AS country,
+          any(cookieless_numbered.deviceType) AS deviceType,
+          any(cookieless_numbered.browserName) AS browserName,
+          any(cookieless_numbered.osName) AS osName,
+          any(cookieless_numbered.language) AS language
+        FROM (SELECT
+          cookieless_sessions.sessionId AS sessionId,
+          cookieless_sessions.visitorId AS visitorId,
+          cookieless_sessions.startTime AS startTime,
+          cookieless_sessions.startMs AS startMs,
+          cookieless_sessions.endMs AS endMs,
+          cookieless_sessions.lastActivityAt AS lastActivityAt,
+          cookieless_sessions.pageViews AS pageViews,
+          cookieless_sessions.matched AS matched,
+          cookieless_sessions.userAgent AS userAgent,
+          cookieless_sessions.host AS host,
+          cookieless_sessions.entryPath AS entryPath,
+          cookieless_sessions.exitPath AS exitPath,
+          cookieless_sessions.referrerHost AS referrerHost,
+          cookieless_sessions.utmSource AS utmSource,
+          cookieless_sessions.utmMedium AS utmMedium,
+          cookieless_sessions.utmCampaign AS utmCampaign,
+          cookieless_sessions.country AS country,
+          cookieless_sessions.deviceType AS deviceType,
+          cookieless_sessions.browserName AS browserName,
+          cookieless_sessions.osName AS osName,
+          cookieless_sessions.language AS language,
+          sum(toUInt8(cookieless_sessions.startMs > cookieless_sessions.priorEndMs + 1800000)) OVER (PARTITION BY cookieless_sessions.visitorId ORDER BY cookieless_sessions.startMs ASC, cookieless_sessions.sessionId ASC ROWS BETWEEN UNBOUNDED PRECEDING AND CURRENT ROW) AS visitIndex
+        FROM (SELECT
+          session_replays.SessionId AS sessionId,
+          argMax(session_replays.VisitorId, session_replays.Version) AS visitorId,
+          min(session_replays.StartTime) AS startTime,
+          min(toUInt64(toUnixTimestamp64Milli(session_replays.StartTime))) AS startMs,
+          max(if(session_replays.DurationMs IS NOT NULL, toUInt64(toUnixTimestamp64Milli(session_replays.StartTime)) + assumeNotNull(session_replays.DurationMs), toUInt64(toUnixTimestamp64Milli(coalesce(session_replays.LastActivityAt, session_replays.StartTime))))) AS endMs,
+          max(max(if(session_replays.DurationMs IS NOT NULL, toUInt64(toUnixTimestamp64Milli(session_replays.StartTime)) + assumeNotNull(session_replays.DurationMs), toUInt64(toUnixTimestamp64Milli(coalesce(session_replays.LastActivityAt, session_replays.StartTime)))))) OVER (PARTITION BY argMax(session_replays.VisitorId, session_replays.Version) ORDER BY min(toUInt64(toUnixTimestamp64Milli(session_replays.StartTime))) ASC, session_replays.SessionId ASC ROWS BETWEEN UNBOUNDED PRECEDING AND 1 PRECEDING) AS priorEndMs,
+          max(coalesce(session_replays.LastActivityAt, session_replays.StartTime)) AS lastActivityAt,
+          max(session_replays.PageViews) AS pageViews,
+          1 AS matched,
+          any(session_replays.UserAgent) AS userAgent,
+          any(session_replays.Host) AS host,
+          any(session_replays.EntryPath) AS entryPath,
+          argMax(session_replays.ExitPath, session_replays.Version) AS exitPath,
+          any(session_replays.ReferrerHost) AS referrerHost,
+          any(session_replays.UtmSource) AS utmSource,
+          any(session_replays.UtmMedium) AS utmMedium,
+          any(session_replays.UtmCampaign) AS utmCampaign,
+          any(session_replays.Country) AS country,
+          any(session_replays.DeviceType) AS deviceType,
+          any(session_replays.BrowserName) AS browserName,
+          any(session_replays.OsName) AS osName,
+          any(session_replays.Language) AS language
+        FROM session_replays
+        WHERE session_replays.OrgId = 'org_sql_catalog'
+          AND session_replays.StartTime >= '2026-01-01 10:30:00'
+          AND session_replays.StartTime <= '2026-01-03 14:15:00'
+          AND session_replays.VisitorIsNew = 2
+          AND session_replays.VisitorId != ''
+        GROUP BY sessionId) AS cookieless_sessions) AS cookieless_numbered
+        GROUP BY key
+        HAVING max(cookieless_numbered.matched) = 1
+) AS visits
+        FORMAT JSON
+
+-- builder:web-analytics:webAnalyticsSummaryQuery:filtered  [2c9ccff6]
+SELECT
+          uniqIf(visits.visitorId, visits.visitorId != '') AS visitors,
+          uniq(visits.key) AS sessions,
+          uniqIf(visits.key, visits.visitorIsNew = 1) AS newSessions,
+          uniqIf(visits.key, visits.visitorId != '') - uniqIf(visits.key, (visits.pageViews > 1 AND visits.visitorId != '')) AS bouncedSessions,
+          uniqIf(visits.key, visits.visitorId != '') AS identifiedSessions,
+          uniqIf(visits.key, (visits.visitorIsNew = 2 AND visits.visitorId != '')) AS unknownHistorySessions,
+          uniqIf(visits.key, multiSearchAnyCaseInsensitive(visits.userAgent, ['GPTBot', 'OAI-SearchBot', 'ChatGPT-User', 'ClaudeBot', 'Claude-User', 'PerplexityBot', 'Google-Extended', 'Applebot-Extended', 'meta-externalagent', 'meta-webindexer', 'Bytespider', 'CCBot', 'Amazonbot', 'DuckAssistBot', 'Googlebot', 'GoogleOther', 'AdsBot-Google', 'Google-Read-Aloud', 'bingbot', 'YandexBot', 'Baiduspider', 'DuckDuckBot', 'Applebot', 'Sogou', 'SeznamBot', 'AhrefsSiteAudit', 'AhrefsBot', 'SemrushBot', 'DataForSeoBot', 'DotBot', 'MJ12bot', 'Barkrowler', 'Screaming Frog', 'facebookexternalhit', 'Twitterbot', 'LinkedInBot', 'Slackbot', 'Discordbot', 'TelegramBot', 'Pinterest', 'HubSpot Crawler', 'Stripebot', 'UptimeRobot', 'Pingdom', 'StatusCake', 'Headless', 'bot/', 'bot\x3B', 'bot)', 'crawler', 'spider', '+http'])) AS botSessions,
+          round(ifNull(ifNotFinite(avgIf(visits.durationMs, visits.durationMs > 0), 0), 0)) AS avgDurationMs
+        FROM (
+SELECT
+          session_replays.SessionId AS key,
+          session_replays.VisitorId AS visitorId,
+          session_replays.VisitorIsNew AS visitorIsNew,
+          session_replays.StartTime AS startTime,
+          coalesce(session_replays.LastActivityAt, session_replays.StartTime) AS lastActivityAt,
+          ifNull(session_replays.DurationMs, 0) AS durationMs,
+          session_replays.PageViews AS pageViews,
+          session_replays.UserAgent AS userAgent,
+          session_replays.Host AS host,
+          session_replays.EntryPath AS entryPath,
+          session_replays.ExitPath AS exitPath,
+          session_replays.ReferrerHost AS referrerHost,
+          session_replays.UtmSource AS utmSource,
+          session_replays.UtmMedium AS utmMedium,
+          session_replays.UtmCampaign AS utmCampaign,
+          session_replays.Country AS country,
+          session_replays.DeviceType AS deviceType,
+          session_replays.BrowserName AS browserName,
+          session_replays.OsName AS osName,
+          session_replays.Language AS language
         FROM session_replays
         WHERE session_replays.OrgId = 'org_sql_catalog'
           AND session_replays.StartTime >= '2026-01-01 10:30:00'
@@ -19719,18 +23395,146 @@ SELECT
           AND session_events.Type = 'custom'
           AND session_events.Message = 'signup_started'
         GROUP BY sessionId)
+          AND session_replays.VisitorIsNew != 2
+UNION ALL
+SELECT
+          concat(cookieless_numbered.visitorId, '#', toString(cookieless_numbered.visitIndex)) AS key,
+          any(cookieless_numbered.visitorId) AS visitorId,
+          2 AS visitorIsNew,
+          min(cookieless_numbered.startTime) AS startTime,
+          max(cookieless_numbered.lastActivityAt) AS lastActivityAt,
+          max(cookieless_numbered.endMs) - min(cookieless_numbered.startMs) AS durationMs,
+          sum(cookieless_numbered.pageViews) AS pageViews,
+          any(cookieless_numbered.userAgent) AS userAgent,
+          argMin(cookieless_numbered.host, cookieless_numbered.startMs) AS host,
+          argMin(cookieless_numbered.entryPath, cookieless_numbered.startMs) AS entryPath,
+          argMax(cookieless_numbered.exitPath, cookieless_numbered.endMs) AS exitPath,
+          argMin(cookieless_numbered.referrerHost, cookieless_numbered.startMs) AS referrerHost,
+          argMin(cookieless_numbered.utmSource, cookieless_numbered.startMs) AS utmSource,
+          argMin(cookieless_numbered.utmMedium, cookieless_numbered.startMs) AS utmMedium,
+          argMin(cookieless_numbered.utmCampaign, cookieless_numbered.startMs) AS utmCampaign,
+          any(cookieless_numbered.country) AS country,
+          any(cookieless_numbered.deviceType) AS deviceType,
+          any(cookieless_numbered.browserName) AS browserName,
+          any(cookieless_numbered.osName) AS osName,
+          any(cookieless_numbered.language) AS language
+        FROM (SELECT
+          cookieless_sessions.sessionId AS sessionId,
+          cookieless_sessions.visitorId AS visitorId,
+          cookieless_sessions.startTime AS startTime,
+          cookieless_sessions.startMs AS startMs,
+          cookieless_sessions.endMs AS endMs,
+          cookieless_sessions.lastActivityAt AS lastActivityAt,
+          cookieless_sessions.pageViews AS pageViews,
+          cookieless_sessions.matched AS matched,
+          cookieless_sessions.userAgent AS userAgent,
+          cookieless_sessions.host AS host,
+          cookieless_sessions.entryPath AS entryPath,
+          cookieless_sessions.exitPath AS exitPath,
+          cookieless_sessions.referrerHost AS referrerHost,
+          cookieless_sessions.utmSource AS utmSource,
+          cookieless_sessions.utmMedium AS utmMedium,
+          cookieless_sessions.utmCampaign AS utmCampaign,
+          cookieless_sessions.country AS country,
+          cookieless_sessions.deviceType AS deviceType,
+          cookieless_sessions.browserName AS browserName,
+          cookieless_sessions.osName AS osName,
+          cookieless_sessions.language AS language,
+          sum(toUInt8(cookieless_sessions.startMs > cookieless_sessions.priorEndMs + 1800000)) OVER (PARTITION BY cookieless_sessions.visitorId ORDER BY cookieless_sessions.startMs ASC, cookieless_sessions.sessionId ASC ROWS BETWEEN UNBOUNDED PRECEDING AND CURRENT ROW) AS visitIndex
+        FROM (SELECT
+          session_replays.SessionId AS sessionId,
+          argMax(session_replays.VisitorId, session_replays.Version) AS visitorId,
+          min(session_replays.StartTime) AS startTime,
+          min(toUInt64(toUnixTimestamp64Milli(session_replays.StartTime))) AS startMs,
+          max(if(session_replays.DurationMs IS NOT NULL, toUInt64(toUnixTimestamp64Milli(session_replays.StartTime)) + assumeNotNull(session_replays.DurationMs), toUInt64(toUnixTimestamp64Milli(coalesce(session_replays.LastActivityAt, session_replays.StartTime))))) AS endMs,
+          max(max(if(session_replays.DurationMs IS NOT NULL, toUInt64(toUnixTimestamp64Milli(session_replays.StartTime)) + assumeNotNull(session_replays.DurationMs), toUInt64(toUnixTimestamp64Milli(coalesce(session_replays.LastActivityAt, session_replays.StartTime)))))) OVER (PARTITION BY argMax(session_replays.VisitorId, session_replays.Version) ORDER BY min(toUInt64(toUnixTimestamp64Milli(session_replays.StartTime))) ASC, session_replays.SessionId ASC ROWS BETWEEN UNBOUNDED PRECEDING AND 1 PRECEDING) AS priorEndMs,
+          max(coalesce(session_replays.LastActivityAt, session_replays.StartTime)) AS lastActivityAt,
+          max(session_replays.PageViews) AS pageViews,
+          max(toUInt8((session_replays.SessionId IN (SELECT
+          session_events.SessionId AS sessionId
+        FROM session_events
+        WHERE session_events.OrgId = 'org_sql_catalog'
+          AND session_events.Timestamp >= '2026-01-01 10:30:00'
+          AND session_events.Timestamp <= '2026-01-03 14:15:00'
+          AND session_events.Type = 'navigation'
+          AND domain(session_events.Url) = 'maple.dev'
+          AND path(session_events.Url) = '/pricing'
+        GROUP BY sessionId) AND session_replays.SessionId IN (SELECT
+          session_events.SessionId AS sessionId
+        FROM session_events
+        WHERE session_events.OrgId = 'org_sql_catalog'
+          AND session_events.Timestamp >= '2026-01-01 10:30:00'
+          AND session_events.Timestamp <= '2026-01-03 14:15:00'
+          AND session_events.Type = 'custom'
+          AND session_events.Message = 'signup_started'
+        GROUP BY sessionId)))) AS matched,
+          any(session_replays.UserAgent) AS userAgent,
+          any(session_replays.Host) AS host,
+          any(session_replays.EntryPath) AS entryPath,
+          argMax(session_replays.ExitPath, session_replays.Version) AS exitPath,
+          any(session_replays.ReferrerHost) AS referrerHost,
+          any(session_replays.UtmSource) AS utmSource,
+          any(session_replays.UtmMedium) AS utmMedium,
+          any(session_replays.UtmCampaign) AS utmCampaign,
+          any(session_replays.Country) AS country,
+          any(session_replays.DeviceType) AS deviceType,
+          any(session_replays.BrowserName) AS browserName,
+          any(session_replays.OsName) AS osName,
+          any(session_replays.Language) AS language
+        FROM session_replays
+        WHERE session_replays.OrgId = 'org_sql_catalog'
+          AND session_replays.StartTime >= '2026-01-01 10:30:00'
+          AND session_replays.StartTime <= '2026-01-03 14:15:00'
+          AND session_replays.Country = 'DE'
+          AND session_replays.DeviceType = 'desktop'
+          AND session_replays.BrowserName = 'Chrome'
+          AND session_replays.OsName = 'macOS'
+          AND session_replays.Language = 'en-US'
+          AND session_replays.VisitorIsNew = 1
+          AND session_replays.VisitorIsNew = 2
+          AND session_replays.VisitorId != ''
+        GROUP BY sessionId) AS cookieless_sessions) AS cookieless_numbered
+        GROUP BY key
+        HAVING max(cookieless_numbered.matched) = 1
+          AND argMin(cookieless_numbered.referrerHost, cookieless_numbered.startMs) = 't.co'
+          AND argMin(cookieless_numbered.utmSource, cookieless_numbered.startMs) = 'twitter'
+          AND argMin(cookieless_numbered.utmMedium, cookieless_numbered.startMs) = 'social'
+          AND argMin(cookieless_numbered.utmCampaign, cookieless_numbered.startMs) = 'launch'
+) AS visits
         FORMAT JSON
 
--- builder:web-analytics:webAnalyticsSummaryQuery:filtered-rollup  [51688ae7]
+-- builder:web-analytics:webAnalyticsSummaryQuery:filtered-rollup  [7807b838]
 SELECT
-          uniqIf(session_replays.VisitorId, session_replays.VisitorId != '') AS visitors,
-          uniq(session_replays.SessionId) AS sessions,
-          uniqIf(session_replays.SessionId, session_replays.VisitorIsNew = 1) AS newSessions,
-          uniqIf(session_replays.SessionId, session_replays.VisitorId != '') - uniqIf(session_replays.SessionId, (session_replays.PageViews > 1 AND session_replays.VisitorId != '')) AS bouncedSessions,
-          uniqIf(session_replays.SessionId, session_replays.VisitorId != '') AS identifiedSessions,
-          uniqIf(session_replays.SessionId, (session_replays.VisitorIsNew = 2 AND session_replays.VisitorId != '')) AS unknownHistorySessions,
-          uniqIf(session_replays.SessionId, multiSearchAnyCaseInsensitive(session_replays.UserAgent, ['GPTBot', 'OAI-SearchBot', 'ChatGPT-User', 'ClaudeBot', 'Claude-User', 'PerplexityBot', 'Google-Extended', 'Applebot-Extended', 'meta-externalagent', 'meta-webindexer', 'Bytespider', 'CCBot', 'Amazonbot', 'DuckAssistBot', 'Googlebot', 'GoogleOther', 'AdsBot-Google', 'Google-Read-Aloud', 'bingbot', 'YandexBot', 'Baiduspider', 'DuckDuckBot', 'Applebot', 'Sogou', 'SeznamBot', 'AhrefsSiteAudit', 'AhrefsBot', 'SemrushBot', 'DataForSeoBot', 'DotBot', 'MJ12bot', 'Barkrowler', 'Screaming Frog', 'facebookexternalhit', 'Twitterbot', 'LinkedInBot', 'Slackbot', 'Discordbot', 'TelegramBot', 'Pinterest', 'HubSpot Crawler', 'Stripebot', 'UptimeRobot', 'Pingdom', 'StatusCake', 'Headless', 'bot/', 'bot\x3B', 'bot)', 'crawler', 'spider', '+http'])) AS botSessions,
-          round(ifNull(ifNotFinite(avgIf(assumeNotNull(session_replays.DurationMs), session_replays.DurationMs > 0), 0), 0)) AS avgDurationMs
+          uniqIf(visits.visitorId, visits.visitorId != '') AS visitors,
+          uniq(visits.key) AS sessions,
+          uniqIf(visits.key, visits.visitorIsNew = 1) AS newSessions,
+          uniqIf(visits.key, visits.visitorId != '') - uniqIf(visits.key, (visits.pageViews > 1 AND visits.visitorId != '')) AS bouncedSessions,
+          uniqIf(visits.key, visits.visitorId != '') AS identifiedSessions,
+          uniqIf(visits.key, (visits.visitorIsNew = 2 AND visits.visitorId != '')) AS unknownHistorySessions,
+          uniqIf(visits.key, multiSearchAnyCaseInsensitive(visits.userAgent, ['GPTBot', 'OAI-SearchBot', 'ChatGPT-User', 'ClaudeBot', 'Claude-User', 'PerplexityBot', 'Google-Extended', 'Applebot-Extended', 'meta-externalagent', 'meta-webindexer', 'Bytespider', 'CCBot', 'Amazonbot', 'DuckAssistBot', 'Googlebot', 'GoogleOther', 'AdsBot-Google', 'Google-Read-Aloud', 'bingbot', 'YandexBot', 'Baiduspider', 'DuckDuckBot', 'Applebot', 'Sogou', 'SeznamBot', 'AhrefsSiteAudit', 'AhrefsBot', 'SemrushBot', 'DataForSeoBot', 'DotBot', 'MJ12bot', 'Barkrowler', 'Screaming Frog', 'facebookexternalhit', 'Twitterbot', 'LinkedInBot', 'Slackbot', 'Discordbot', 'TelegramBot', 'Pinterest', 'HubSpot Crawler', 'Stripebot', 'UptimeRobot', 'Pingdom', 'StatusCake', 'Headless', 'bot/', 'bot\x3B', 'bot)', 'crawler', 'spider', '+http'])) AS botSessions,
+          round(ifNull(ifNotFinite(avgIf(visits.durationMs, visits.durationMs > 0), 0), 0)) AS avgDurationMs
+        FROM (
+SELECT
+          session_replays.SessionId AS key,
+          session_replays.VisitorId AS visitorId,
+          session_replays.VisitorIsNew AS visitorIsNew,
+          session_replays.StartTime AS startTime,
+          coalesce(session_replays.LastActivityAt, session_replays.StartTime) AS lastActivityAt,
+          ifNull(session_replays.DurationMs, 0) AS durationMs,
+          session_replays.PageViews AS pageViews,
+          session_replays.UserAgent AS userAgent,
+          session_replays.Host AS host,
+          session_replays.EntryPath AS entryPath,
+          session_replays.ExitPath AS exitPath,
+          session_replays.ReferrerHost AS referrerHost,
+          session_replays.UtmSource AS utmSource,
+          session_replays.UtmMedium AS utmMedium,
+          session_replays.UtmCampaign AS utmCampaign,
+          session_replays.Country AS country,
+          session_replays.DeviceType AS deviceType,
+          session_replays.BrowserName AS browserName,
+          session_replays.OsName AS osName,
+          session_replays.Language AS language
         FROM session_replays
         WHERE session_replays.OrgId = 'org_sql_catalog'
           AND session_replays.StartTime >= '2026-01-01 10:30:00'
@@ -19764,40 +23568,348 @@ SELECT
           AND product_events.Kind = 'custom'
           AND product_events.EventName = 'signup_started'
         GROUP BY sessionId)
-        FORMAT JSON
-
--- builder:web-analytics:webAnalyticsTimeseriesQuery:default  [1d438366]
+          AND session_replays.VisitorIsNew != 2
+UNION ALL
 SELECT
-          toStartOfInterval(session_replays.StartTime, INTERVAL 3600 SECOND) AS bucket,
-          uniqIf(session_replays.VisitorId, session_replays.VisitorId != '') AS visitors,
-          uniq(session_replays.SessionId) AS sessions,
-          uniqIf(session_replays.SessionId, session_replays.VisitorIsNew = 1) AS newSessions,
-          uniqIf(session_replays.SessionId, session_replays.VisitorId != '') - uniqIf(session_replays.SessionId, (session_replays.PageViews > 1 AND session_replays.VisitorId != '')) AS bouncedSessions,
-          uniqIf(session_replays.SessionId, session_replays.VisitorId != '') AS identifiedSessions,
-          uniqIf(session_replays.SessionId, (session_replays.VisitorIsNew = 2 AND session_replays.VisitorId != '')) AS unknownHistorySessions,
-          round(ifNull(ifNotFinite(avgIf(assumeNotNull(session_replays.DurationMs), session_replays.DurationMs > 0), 0), 0)) AS avgDurationMs
+          concat(cookieless_numbered.visitorId, '#', toString(cookieless_numbered.visitIndex)) AS key,
+          any(cookieless_numbered.visitorId) AS visitorId,
+          2 AS visitorIsNew,
+          min(cookieless_numbered.startTime) AS startTime,
+          max(cookieless_numbered.lastActivityAt) AS lastActivityAt,
+          max(cookieless_numbered.endMs) - min(cookieless_numbered.startMs) AS durationMs,
+          sum(cookieless_numbered.pageViews) AS pageViews,
+          any(cookieless_numbered.userAgent) AS userAgent,
+          argMin(cookieless_numbered.host, cookieless_numbered.startMs) AS host,
+          argMin(cookieless_numbered.entryPath, cookieless_numbered.startMs) AS entryPath,
+          argMax(cookieless_numbered.exitPath, cookieless_numbered.endMs) AS exitPath,
+          argMin(cookieless_numbered.referrerHost, cookieless_numbered.startMs) AS referrerHost,
+          argMin(cookieless_numbered.utmSource, cookieless_numbered.startMs) AS utmSource,
+          argMin(cookieless_numbered.utmMedium, cookieless_numbered.startMs) AS utmMedium,
+          argMin(cookieless_numbered.utmCampaign, cookieless_numbered.startMs) AS utmCampaign,
+          any(cookieless_numbered.country) AS country,
+          any(cookieless_numbered.deviceType) AS deviceType,
+          any(cookieless_numbered.browserName) AS browserName,
+          any(cookieless_numbered.osName) AS osName,
+          any(cookieless_numbered.language) AS language
+        FROM (SELECT
+          cookieless_sessions.sessionId AS sessionId,
+          cookieless_sessions.visitorId AS visitorId,
+          cookieless_sessions.startTime AS startTime,
+          cookieless_sessions.startMs AS startMs,
+          cookieless_sessions.endMs AS endMs,
+          cookieless_sessions.lastActivityAt AS lastActivityAt,
+          cookieless_sessions.pageViews AS pageViews,
+          cookieless_sessions.matched AS matched,
+          cookieless_sessions.userAgent AS userAgent,
+          cookieless_sessions.host AS host,
+          cookieless_sessions.entryPath AS entryPath,
+          cookieless_sessions.exitPath AS exitPath,
+          cookieless_sessions.referrerHost AS referrerHost,
+          cookieless_sessions.utmSource AS utmSource,
+          cookieless_sessions.utmMedium AS utmMedium,
+          cookieless_sessions.utmCampaign AS utmCampaign,
+          cookieless_sessions.country AS country,
+          cookieless_sessions.deviceType AS deviceType,
+          cookieless_sessions.browserName AS browserName,
+          cookieless_sessions.osName AS osName,
+          cookieless_sessions.language AS language,
+          sum(toUInt8(cookieless_sessions.startMs > cookieless_sessions.priorEndMs + 1800000)) OVER (PARTITION BY cookieless_sessions.visitorId ORDER BY cookieless_sessions.startMs ASC, cookieless_sessions.sessionId ASC ROWS BETWEEN UNBOUNDED PRECEDING AND CURRENT ROW) AS visitIndex
+        FROM (SELECT
+          session_replays.SessionId AS sessionId,
+          argMax(session_replays.VisitorId, session_replays.Version) AS visitorId,
+          min(session_replays.StartTime) AS startTime,
+          min(toUInt64(toUnixTimestamp64Milli(session_replays.StartTime))) AS startMs,
+          max(if(session_replays.DurationMs IS NOT NULL, toUInt64(toUnixTimestamp64Milli(session_replays.StartTime)) + assumeNotNull(session_replays.DurationMs), toUInt64(toUnixTimestamp64Milli(coalesce(session_replays.LastActivityAt, session_replays.StartTime))))) AS endMs,
+          max(max(if(session_replays.DurationMs IS NOT NULL, toUInt64(toUnixTimestamp64Milli(session_replays.StartTime)) + assumeNotNull(session_replays.DurationMs), toUInt64(toUnixTimestamp64Milli(coalesce(session_replays.LastActivityAt, session_replays.StartTime)))))) OVER (PARTITION BY argMax(session_replays.VisitorId, session_replays.Version) ORDER BY min(toUInt64(toUnixTimestamp64Milli(session_replays.StartTime))) ASC, session_replays.SessionId ASC ROWS BETWEEN UNBOUNDED PRECEDING AND 1 PRECEDING) AS priorEndMs,
+          max(coalesce(session_replays.LastActivityAt, session_replays.StartTime)) AS lastActivityAt,
+          max(session_replays.PageViews) AS pageViews,
+          max(toUInt8((session_replays.SessionId IN (SELECT
+          product_events.SessionId AS sessionId
+        FROM product_events
+        WHERE product_events.OrgId = 'org_sql_catalog'
+          AND product_events.Timestamp >= '2026-01-01 10:30:00'
+          AND product_events.Timestamp <= '2026-01-03 14:15:00'
+          AND product_events.Kind = 'navigation'
+          AND product_events.Host = 'maple.dev'
+          AND product_events.PagePath = '/pricing'
+        GROUP BY sessionId) AND session_replays.SessionId IN (SELECT
+          product_events.SessionId AS sessionId
+        FROM product_events
+        WHERE product_events.OrgId = 'org_sql_catalog'
+          AND product_events.Timestamp >= '2026-01-01 10:30:00'
+          AND product_events.Timestamp <= '2026-01-03 14:15:00'
+          AND product_events.Kind = 'custom'
+          AND product_events.EventName = 'signup_started'
+        GROUP BY sessionId)))) AS matched,
+          any(session_replays.UserAgent) AS userAgent,
+          any(session_replays.Host) AS host,
+          any(session_replays.EntryPath) AS entryPath,
+          argMax(session_replays.ExitPath, session_replays.Version) AS exitPath,
+          any(session_replays.ReferrerHost) AS referrerHost,
+          any(session_replays.UtmSource) AS utmSource,
+          any(session_replays.UtmMedium) AS utmMedium,
+          any(session_replays.UtmCampaign) AS utmCampaign,
+          any(session_replays.Country) AS country,
+          any(session_replays.DeviceType) AS deviceType,
+          any(session_replays.BrowserName) AS browserName,
+          any(session_replays.OsName) AS osName,
+          any(session_replays.Language) AS language
         FROM session_replays
         WHERE session_replays.OrgId = 'org_sql_catalog'
           AND session_replays.StartTime >= '2026-01-01 10:30:00'
           AND session_replays.StartTime <= '2026-01-03 14:15:00'
+          AND session_replays.Country = 'DE'
+          AND session_replays.DeviceType = 'desktop'
+          AND session_replays.BrowserName = 'Chrome'
+          AND session_replays.OsName = 'macOS'
+          AND session_replays.Language = 'en-US'
+          AND session_replays.VisitorIsNew = 1
+          AND session_replays.VisitorIsNew = 2
+          AND session_replays.VisitorId != ''
+        GROUP BY sessionId) AS cookieless_sessions) AS cookieless_numbered
+        GROUP BY key
+        HAVING max(cookieless_numbered.matched) = 1
+          AND argMin(cookieless_numbered.referrerHost, cookieless_numbered.startMs) = 't.co'
+          AND argMin(cookieless_numbered.utmSource, cookieless_numbered.startMs) = 'twitter'
+          AND argMin(cookieless_numbered.utmMedium, cookieless_numbered.startMs) = 'social'
+          AND argMin(cookieless_numbered.utmCampaign, cookieless_numbered.startMs) = 'launch'
+) AS visits
+        FORMAT JSON
+
+-- builder:web-analytics:webAnalyticsTimeseriesQuery:default  [eec1239e]
+SELECT
+          toStartOfInterval(visits.startTime, INTERVAL 3600 SECOND) AS bucket,
+          uniqIf(visits.visitorId, visits.visitorId != '') AS visitors,
+          uniq(visits.key) AS sessions,
+          uniqIf(visits.key, visits.visitorIsNew = 1) AS newSessions,
+          uniqIf(visits.key, visits.visitorId != '') - uniqIf(visits.key, (visits.pageViews > 1 AND visits.visitorId != '')) AS bouncedSessions,
+          uniqIf(visits.key, visits.visitorId != '') AS identifiedSessions,
+          uniqIf(visits.key, (visits.visitorIsNew = 2 AND visits.visitorId != '')) AS unknownHistorySessions,
+          round(ifNull(ifNotFinite(avgIf(visits.durationMs, visits.durationMs > 0), 0), 0)) AS avgDurationMs
+        FROM (
+SELECT
+          session_replays.SessionId AS key,
+          session_replays.VisitorId AS visitorId,
+          session_replays.VisitorIsNew AS visitorIsNew,
+          session_replays.StartTime AS startTime,
+          coalesce(session_replays.LastActivityAt, session_replays.StartTime) AS lastActivityAt,
+          ifNull(session_replays.DurationMs, 0) AS durationMs,
+          session_replays.PageViews AS pageViews,
+          session_replays.UserAgent AS userAgent,
+          session_replays.Host AS host,
+          session_replays.EntryPath AS entryPath,
+          session_replays.ExitPath AS exitPath,
+          session_replays.ReferrerHost AS referrerHost,
+          session_replays.UtmSource AS utmSource,
+          session_replays.UtmMedium AS utmMedium,
+          session_replays.UtmCampaign AS utmCampaign,
+          session_replays.Country AS country,
+          session_replays.DeviceType AS deviceType,
+          session_replays.BrowserName AS browserName,
+          session_replays.OsName AS osName,
+          session_replays.Language AS language
+        FROM session_replays
+        WHERE session_replays.OrgId = 'org_sql_catalog'
+          AND session_replays.StartTime >= '2026-01-01 10:30:00'
+          AND session_replays.StartTime <= '2026-01-03 14:15:00'
+          AND session_replays.VisitorIsNew != 2
+UNION ALL
+SELECT
+          concat(cookieless_numbered.visitorId, '#', toString(cookieless_numbered.visitIndex)) AS key,
+          any(cookieless_numbered.visitorId) AS visitorId,
+          2 AS visitorIsNew,
+          min(cookieless_numbered.startTime) AS startTime,
+          max(cookieless_numbered.lastActivityAt) AS lastActivityAt,
+          max(cookieless_numbered.endMs) - min(cookieless_numbered.startMs) AS durationMs,
+          sum(cookieless_numbered.pageViews) AS pageViews,
+          any(cookieless_numbered.userAgent) AS userAgent,
+          argMin(cookieless_numbered.host, cookieless_numbered.startMs) AS host,
+          argMin(cookieless_numbered.entryPath, cookieless_numbered.startMs) AS entryPath,
+          argMax(cookieless_numbered.exitPath, cookieless_numbered.endMs) AS exitPath,
+          argMin(cookieless_numbered.referrerHost, cookieless_numbered.startMs) AS referrerHost,
+          argMin(cookieless_numbered.utmSource, cookieless_numbered.startMs) AS utmSource,
+          argMin(cookieless_numbered.utmMedium, cookieless_numbered.startMs) AS utmMedium,
+          argMin(cookieless_numbered.utmCampaign, cookieless_numbered.startMs) AS utmCampaign,
+          any(cookieless_numbered.country) AS country,
+          any(cookieless_numbered.deviceType) AS deviceType,
+          any(cookieless_numbered.browserName) AS browserName,
+          any(cookieless_numbered.osName) AS osName,
+          any(cookieless_numbered.language) AS language
+        FROM (SELECT
+          cookieless_sessions.sessionId AS sessionId,
+          cookieless_sessions.visitorId AS visitorId,
+          cookieless_sessions.startTime AS startTime,
+          cookieless_sessions.startMs AS startMs,
+          cookieless_sessions.endMs AS endMs,
+          cookieless_sessions.lastActivityAt AS lastActivityAt,
+          cookieless_sessions.pageViews AS pageViews,
+          cookieless_sessions.matched AS matched,
+          cookieless_sessions.userAgent AS userAgent,
+          cookieless_sessions.host AS host,
+          cookieless_sessions.entryPath AS entryPath,
+          cookieless_sessions.exitPath AS exitPath,
+          cookieless_sessions.referrerHost AS referrerHost,
+          cookieless_sessions.utmSource AS utmSource,
+          cookieless_sessions.utmMedium AS utmMedium,
+          cookieless_sessions.utmCampaign AS utmCampaign,
+          cookieless_sessions.country AS country,
+          cookieless_sessions.deviceType AS deviceType,
+          cookieless_sessions.browserName AS browserName,
+          cookieless_sessions.osName AS osName,
+          cookieless_sessions.language AS language,
+          sum(toUInt8(cookieless_sessions.startMs > cookieless_sessions.priorEndMs + 1800000)) OVER (PARTITION BY cookieless_sessions.visitorId ORDER BY cookieless_sessions.startMs ASC, cookieless_sessions.sessionId ASC ROWS BETWEEN UNBOUNDED PRECEDING AND CURRENT ROW) AS visitIndex
+        FROM (SELECT
+          session_replays.SessionId AS sessionId,
+          argMax(session_replays.VisitorId, session_replays.Version) AS visitorId,
+          min(session_replays.StartTime) AS startTime,
+          min(toUInt64(toUnixTimestamp64Milli(session_replays.StartTime))) AS startMs,
+          max(if(session_replays.DurationMs IS NOT NULL, toUInt64(toUnixTimestamp64Milli(session_replays.StartTime)) + assumeNotNull(session_replays.DurationMs), toUInt64(toUnixTimestamp64Milli(coalesce(session_replays.LastActivityAt, session_replays.StartTime))))) AS endMs,
+          max(max(if(session_replays.DurationMs IS NOT NULL, toUInt64(toUnixTimestamp64Milli(session_replays.StartTime)) + assumeNotNull(session_replays.DurationMs), toUInt64(toUnixTimestamp64Milli(coalesce(session_replays.LastActivityAt, session_replays.StartTime)))))) OVER (PARTITION BY argMax(session_replays.VisitorId, session_replays.Version) ORDER BY min(toUInt64(toUnixTimestamp64Milli(session_replays.StartTime))) ASC, session_replays.SessionId ASC ROWS BETWEEN UNBOUNDED PRECEDING AND 1 PRECEDING) AS priorEndMs,
+          max(coalesce(session_replays.LastActivityAt, session_replays.StartTime)) AS lastActivityAt,
+          max(session_replays.PageViews) AS pageViews,
+          1 AS matched,
+          any(session_replays.UserAgent) AS userAgent,
+          any(session_replays.Host) AS host,
+          any(session_replays.EntryPath) AS entryPath,
+          argMax(session_replays.ExitPath, session_replays.Version) AS exitPath,
+          any(session_replays.ReferrerHost) AS referrerHost,
+          any(session_replays.UtmSource) AS utmSource,
+          any(session_replays.UtmMedium) AS utmMedium,
+          any(session_replays.UtmCampaign) AS utmCampaign,
+          any(session_replays.Country) AS country,
+          any(session_replays.DeviceType) AS deviceType,
+          any(session_replays.BrowserName) AS browserName,
+          any(session_replays.OsName) AS osName,
+          any(session_replays.Language) AS language
+        FROM session_replays
+        WHERE session_replays.OrgId = 'org_sql_catalog'
+          AND session_replays.StartTime >= '2026-01-01 10:30:00'
+          AND session_replays.StartTime <= '2026-01-03 14:15:00'
+          AND session_replays.VisitorIsNew = 2
+          AND session_replays.VisitorId != ''
+        GROUP BY sessionId) AS cookieless_sessions) AS cookieless_numbered
+        GROUP BY key
+        HAVING max(cookieless_numbered.matched) = 1
+) AS visits
         GROUP BY bucket
         ORDER BY bucket ASC
         FORMAT JSON
 
--- builder:web-analytics:webAnalyticsTimeseriesQuery:default-rollup  [1d438366]
+-- builder:web-analytics:webAnalyticsTimeseriesQuery:default-rollup  [eec1239e]
 SELECT
-          toStartOfInterval(session_replays.StartTime, INTERVAL 3600 SECOND) AS bucket,
-          uniqIf(session_replays.VisitorId, session_replays.VisitorId != '') AS visitors,
-          uniq(session_replays.SessionId) AS sessions,
-          uniqIf(session_replays.SessionId, session_replays.VisitorIsNew = 1) AS newSessions,
-          uniqIf(session_replays.SessionId, session_replays.VisitorId != '') - uniqIf(session_replays.SessionId, (session_replays.PageViews > 1 AND session_replays.VisitorId != '')) AS bouncedSessions,
-          uniqIf(session_replays.SessionId, session_replays.VisitorId != '') AS identifiedSessions,
-          uniqIf(session_replays.SessionId, (session_replays.VisitorIsNew = 2 AND session_replays.VisitorId != '')) AS unknownHistorySessions,
-          round(ifNull(ifNotFinite(avgIf(assumeNotNull(session_replays.DurationMs), session_replays.DurationMs > 0), 0), 0)) AS avgDurationMs
+          toStartOfInterval(visits.startTime, INTERVAL 3600 SECOND) AS bucket,
+          uniqIf(visits.visitorId, visits.visitorId != '') AS visitors,
+          uniq(visits.key) AS sessions,
+          uniqIf(visits.key, visits.visitorIsNew = 1) AS newSessions,
+          uniqIf(visits.key, visits.visitorId != '') - uniqIf(visits.key, (visits.pageViews > 1 AND visits.visitorId != '')) AS bouncedSessions,
+          uniqIf(visits.key, visits.visitorId != '') AS identifiedSessions,
+          uniqIf(visits.key, (visits.visitorIsNew = 2 AND visits.visitorId != '')) AS unknownHistorySessions,
+          round(ifNull(ifNotFinite(avgIf(visits.durationMs, visits.durationMs > 0), 0), 0)) AS avgDurationMs
+        FROM (
+SELECT
+          session_replays.SessionId AS key,
+          session_replays.VisitorId AS visitorId,
+          session_replays.VisitorIsNew AS visitorIsNew,
+          session_replays.StartTime AS startTime,
+          coalesce(session_replays.LastActivityAt, session_replays.StartTime) AS lastActivityAt,
+          ifNull(session_replays.DurationMs, 0) AS durationMs,
+          session_replays.PageViews AS pageViews,
+          session_replays.UserAgent AS userAgent,
+          session_replays.Host AS host,
+          session_replays.EntryPath AS entryPath,
+          session_replays.ExitPath AS exitPath,
+          session_replays.ReferrerHost AS referrerHost,
+          session_replays.UtmSource AS utmSource,
+          session_replays.UtmMedium AS utmMedium,
+          session_replays.UtmCampaign AS utmCampaign,
+          session_replays.Country AS country,
+          session_replays.DeviceType AS deviceType,
+          session_replays.BrowserName AS browserName,
+          session_replays.OsName AS osName,
+          session_replays.Language AS language
         FROM session_replays
         WHERE session_replays.OrgId = 'org_sql_catalog'
           AND session_replays.StartTime >= '2026-01-01 10:30:00'
           AND session_replays.StartTime <= '2026-01-03 14:15:00'
+          AND session_replays.VisitorIsNew != 2
+UNION ALL
+SELECT
+          concat(cookieless_numbered.visitorId, '#', toString(cookieless_numbered.visitIndex)) AS key,
+          any(cookieless_numbered.visitorId) AS visitorId,
+          2 AS visitorIsNew,
+          min(cookieless_numbered.startTime) AS startTime,
+          max(cookieless_numbered.lastActivityAt) AS lastActivityAt,
+          max(cookieless_numbered.endMs) - min(cookieless_numbered.startMs) AS durationMs,
+          sum(cookieless_numbered.pageViews) AS pageViews,
+          any(cookieless_numbered.userAgent) AS userAgent,
+          argMin(cookieless_numbered.host, cookieless_numbered.startMs) AS host,
+          argMin(cookieless_numbered.entryPath, cookieless_numbered.startMs) AS entryPath,
+          argMax(cookieless_numbered.exitPath, cookieless_numbered.endMs) AS exitPath,
+          argMin(cookieless_numbered.referrerHost, cookieless_numbered.startMs) AS referrerHost,
+          argMin(cookieless_numbered.utmSource, cookieless_numbered.startMs) AS utmSource,
+          argMin(cookieless_numbered.utmMedium, cookieless_numbered.startMs) AS utmMedium,
+          argMin(cookieless_numbered.utmCampaign, cookieless_numbered.startMs) AS utmCampaign,
+          any(cookieless_numbered.country) AS country,
+          any(cookieless_numbered.deviceType) AS deviceType,
+          any(cookieless_numbered.browserName) AS browserName,
+          any(cookieless_numbered.osName) AS osName,
+          any(cookieless_numbered.language) AS language
+        FROM (SELECT
+          cookieless_sessions.sessionId AS sessionId,
+          cookieless_sessions.visitorId AS visitorId,
+          cookieless_sessions.startTime AS startTime,
+          cookieless_sessions.startMs AS startMs,
+          cookieless_sessions.endMs AS endMs,
+          cookieless_sessions.lastActivityAt AS lastActivityAt,
+          cookieless_sessions.pageViews AS pageViews,
+          cookieless_sessions.matched AS matched,
+          cookieless_sessions.userAgent AS userAgent,
+          cookieless_sessions.host AS host,
+          cookieless_sessions.entryPath AS entryPath,
+          cookieless_sessions.exitPath AS exitPath,
+          cookieless_sessions.referrerHost AS referrerHost,
+          cookieless_sessions.utmSource AS utmSource,
+          cookieless_sessions.utmMedium AS utmMedium,
+          cookieless_sessions.utmCampaign AS utmCampaign,
+          cookieless_sessions.country AS country,
+          cookieless_sessions.deviceType AS deviceType,
+          cookieless_sessions.browserName AS browserName,
+          cookieless_sessions.osName AS osName,
+          cookieless_sessions.language AS language,
+          sum(toUInt8(cookieless_sessions.startMs > cookieless_sessions.priorEndMs + 1800000)) OVER (PARTITION BY cookieless_sessions.visitorId ORDER BY cookieless_sessions.startMs ASC, cookieless_sessions.sessionId ASC ROWS BETWEEN UNBOUNDED PRECEDING AND CURRENT ROW) AS visitIndex
+        FROM (SELECT
+          session_replays.SessionId AS sessionId,
+          argMax(session_replays.VisitorId, session_replays.Version) AS visitorId,
+          min(session_replays.StartTime) AS startTime,
+          min(toUInt64(toUnixTimestamp64Milli(session_replays.StartTime))) AS startMs,
+          max(if(session_replays.DurationMs IS NOT NULL, toUInt64(toUnixTimestamp64Milli(session_replays.StartTime)) + assumeNotNull(session_replays.DurationMs), toUInt64(toUnixTimestamp64Milli(coalesce(session_replays.LastActivityAt, session_replays.StartTime))))) AS endMs,
+          max(max(if(session_replays.DurationMs IS NOT NULL, toUInt64(toUnixTimestamp64Milli(session_replays.StartTime)) + assumeNotNull(session_replays.DurationMs), toUInt64(toUnixTimestamp64Milli(coalesce(session_replays.LastActivityAt, session_replays.StartTime)))))) OVER (PARTITION BY argMax(session_replays.VisitorId, session_replays.Version) ORDER BY min(toUInt64(toUnixTimestamp64Milli(session_replays.StartTime))) ASC, session_replays.SessionId ASC ROWS BETWEEN UNBOUNDED PRECEDING AND 1 PRECEDING) AS priorEndMs,
+          max(coalesce(session_replays.LastActivityAt, session_replays.StartTime)) AS lastActivityAt,
+          max(session_replays.PageViews) AS pageViews,
+          1 AS matched,
+          any(session_replays.UserAgent) AS userAgent,
+          any(session_replays.Host) AS host,
+          any(session_replays.EntryPath) AS entryPath,
+          argMax(session_replays.ExitPath, session_replays.Version) AS exitPath,
+          any(session_replays.ReferrerHost) AS referrerHost,
+          any(session_replays.UtmSource) AS utmSource,
+          any(session_replays.UtmMedium) AS utmMedium,
+          any(session_replays.UtmCampaign) AS utmCampaign,
+          any(session_replays.Country) AS country,
+          any(session_replays.DeviceType) AS deviceType,
+          any(session_replays.BrowserName) AS browserName,
+          any(session_replays.OsName) AS osName,
+          any(session_replays.Language) AS language
+        FROM session_replays
+        WHERE session_replays.OrgId = 'org_sql_catalog'
+          AND session_replays.StartTime >= '2026-01-01 10:30:00'
+          AND session_replays.StartTime <= '2026-01-03 14:15:00'
+          AND session_replays.VisitorIsNew = 2
+          AND session_replays.VisitorId != ''
+        GROUP BY sessionId) AS cookieless_sessions) AS cookieless_numbered
+        GROUP BY key
+        HAVING max(cookieless_numbered.matched) = 1
+) AS visits
         GROUP BY bucket
         ORDER BY bucket ASC
         FORMAT JSON

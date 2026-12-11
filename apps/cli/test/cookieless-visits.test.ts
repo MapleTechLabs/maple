@@ -1,0 +1,306 @@
+// Web analytics over cookieless sessions against a real ClickHouse engine (chDB). The cookieless
+// SDK starts a new session per page load on a site that reloads per page, so session-level numbers
+// group a visitor's page loads into visits. Every check runs before and after a merge, since
+// `session_replays` keeps each session's start and end rows until one.
+
+import { afterAll, beforeAll, expect, test } from "bun:test"
+import { mkdtempSync, rmSync } from "node:fs"
+import { tmpdir } from "node:os"
+import { join } from "node:path"
+import * as CH from "@maple/query-engine/ch"
+import { Array as Arr, Result, Schema, String as Str } from "effect"
+import schemaSql from "@maple/local-server/schema/local-schema.sql" with { type: "text" }
+import { Chdb } from "@maple/local-server/chdb"
+import { decodeJsonEachRow } from "@maple/local-server/chdb-rows"
+import { WEB_ANALYTICS_UNSET } from "@maple/domain/query-engine"
+import { describeWithChdb } from "./libchdb-test-support"
+import { run } from "./funnel-scenarios-support"
+
+const ORG = "org_cookieless"
+const PARAMS = { orgId: ORG, startTime: "2026-12-01 00:00:00", endTime: "2026-12-01 23:59:59" }
+
+const quote = (value: string) => `'${value}'`
+const at = (hour: number, minute: number) =>
+	`2026-12-01 ${Str.padStart(2, "0")(String(hour))}:${Str.padStart(2, "0")(String(minute))}:00.000`
+
+interface SessionRow {
+	readonly id: string
+	readonly visitorId: string
+	/** The visitor id on the end row, when the gateway derived another one by then (new UTC day, new IP). */
+	readonly endVisitorId?: string
+	readonly cookieless: boolean
+	readonly start: readonly [number, number]
+	/** Minutes the session lasted; absent while it is still open (start row only). */
+	readonly minutes?: number
+	readonly pageViews: number
+	readonly referrerHost?: string
+	readonly entryPath: string
+	readonly exitPath: string
+}
+
+// The start row (version 1) and, once ended, the end row (version 2), as the gateway writes them.
+const insertSession = (db: Chdb, s: SessionRow) => {
+	const visitorIsNew = s.cookieless ? 2 : 1
+	const row = (version: number, ended: boolean) =>
+		`(${quote(ORG)}, ${quote(s.id)}, ${quote(at(...s.start))}, ${ended ? `${quote(at(...s.start))} + INTERVAL ${s.minutes} MINUTE` : "NULL"}, ${ended ? (s.minutes ?? 0) * 60_000 : "NULL"}, ${ended ? "'ended'" : "'active'"}, '', '', 'Mozilla/5.0', '', '', '', 'web', ${s.pageViews}, map(), ${version}, ${quote(ended ? (s.endVisitorId ?? s.visitorId) : s.visitorId)}, ${visitorIsNew}, ${quote(s.referrerHost ?? "")}, 'site.example', ${quote(s.entryPath)}, ${quote(ended ? s.exitPath : s.entryPath)})`
+	// One insert per row, as the gateway sends them: rows of one inserted block are deduplicated on write.
+	const rows = s.minutes === undefined ? [row(1, false)] : [row(1, false), row(2, true)]
+	for (const values of rows)
+		db.exec(
+			`INSERT INTO session_replays (OrgId, SessionId, StartTime, EndTime, DurationMs, Status, UserId, UrlInitial, UserAgent, BrowserName, OsName, DeviceType, ServiceName, PageViews, ResourceAttributes, Version, VisitorId, VisitorIsNew, ReferrerHost, Host, EntryPath, ExitPath) VALUES ${values}`,
+		)
+}
+
+const insertNavigation = (db: Chdb, sessionId: string, time: readonly [number, number], path: string) =>
+	db.exec(
+		`INSERT INTO session_events (OrgId, SessionId, Timestamp, Seq, Type, Url) VALUES (${quote(ORG)}, ${quote(sessionId)}, ${quote(at(...time))}, 0, 'navigation', ${quote(`https://site.example${path}`)})`,
+	)
+
+const insertEvent = (db: Chdb, sessionId: string, time: readonly [number, number], name: string) =>
+	db.exec(
+		`INSERT INTO session_events (OrgId, SessionId, Timestamp, Seq, Type, Url, Message) VALUES (${quote(ORG)}, ${quote(sessionId)}, ${quote(at(...time))}, 1, 'custom', 'https://site.example/docs/a', ${quote(name)})`,
+	)
+
+const SESSIONS: ReadonlyArray<SessionRow> = [
+	// A cookie session: one session, three pages, from google.
+	{
+		id: "c-1",
+		visitorId: "cv",
+		cookieless: false,
+		start: [9, 0],
+		minutes: 2,
+		pageViews: 3,
+		referrerHost: "google.com",
+		entryPath: "/",
+		exitPath: "/",
+	},
+	// cl-1, visit 1: three page loads a minute or two apart. Only the first carries the referrer.
+	{
+		id: "l-1a",
+		visitorId: "cl-1",
+		cookieless: true,
+		start: [10, 0],
+		minutes: 0.5,
+		pageViews: 1,
+		referrerHost: "google.com",
+		entryPath: "/",
+		exitPath: "/",
+	},
+	{
+		id: "l-1b",
+		visitorId: "cl-1",
+		cookieless: true,
+		start: [10, 1],
+		minutes: 0.5,
+		pageViews: 1,
+		entryPath: "/docs",
+		exitPath: "/docs",
+	},
+	{
+		id: "l-1c",
+		visitorId: "cl-1",
+		cookieless: true,
+		start: [10, 3],
+		minutes: 0.5,
+		pageViews: 1,
+		entryPath: "/docs/a",
+		exitPath: "/docs/a",
+	},
+	// cl-1, visit 2: back an hour later, one page.
+	{
+		id: "l-1d",
+		visitorId: "cl-1",
+		cookieless: true,
+		start: [11, 0],
+		minutes: 0.5,
+		pageViews: 1,
+		entryPath: "/blog",
+		exitPath: "/blog",
+	},
+	// cl-2: one page load that has not ended.
+	{
+		id: "l-2a",
+		visitorId: "cl-2",
+		cookieless: true,
+		start: [12, 0],
+		pageViews: 1,
+		entryPath: "/",
+		exitPath: "/",
+	},
+	// cl-3: a long session, a second tab opened inside it, and a page 25 minutes after the first ended.
+	{
+		id: "l-3a",
+		visitorId: "cl-3",
+		cookieless: true,
+		start: [14, 0],
+		minutes: 40,
+		pageViews: 1,
+		entryPath: "/a",
+		exitPath: "/a",
+	},
+	{
+		id: "l-3b",
+		visitorId: "cl-3",
+		cookieless: true,
+		start: [14, 35],
+		minutes: 10,
+		pageViews: 1,
+		entryPath: "/b",
+		exitPath: "/b",
+	},
+	{
+		id: "l-3c",
+		visitorId: "cl-3",
+		cookieless: true,
+		start: [15, 5],
+		minutes: 1,
+		pageViews: 1,
+		entryPath: "/c",
+		exitPath: "/c",
+	},
+	// cl-4: the first page load's id changed before it ended; the second carries the new id.
+	{
+		id: "l-4a",
+		visitorId: "cl-4-before",
+		endVisitorId: "cl-4",
+		cookieless: true,
+		start: [16, 0],
+		minutes: 1,
+		pageViews: 1,
+		entryPath: "/e",
+		exitPath: "/e",
+	},
+	{
+		id: "l-4b",
+		visitorId: "cl-4",
+		cookieless: true,
+		start: [16, 2],
+		minutes: 1,
+		pageViews: 1,
+		entryPath: "/f",
+		exitPath: "/f",
+	},
+]
+
+const SummaryRow = Schema.Struct({
+	visitors: Schema.Number,
+	sessions: Schema.Number,
+	newSessions: Schema.Number,
+	bouncedSessions: Schema.Number,
+	identifiedSessions: Schema.Number,
+	unknownHistorySessions: Schema.Number,
+	avgDurationMs: Schema.Number,
+})
+const decodeSummary = decodeJsonEachRow(SummaryRow)
+const FacetRow = Schema.Struct({ name: Schema.String, count: Schema.Number, facetType: Schema.String })
+const decodeFacets = decodeJsonEachRow(FacetRow)
+const EntryRow = Schema.Struct({
+	entryPath: Schema.String,
+	sessions: Schema.Number,
+	bouncedSessions: Schema.Number,
+})
+const decodeEntries = decodeJsonEachRow(EntryRow)
+const BucketRow = Schema.Struct({ bucket: Schema.String, sessions: Schema.Number })
+const decodeBuckets = decodeJsonEachRow(BucketRow)
+
+const PageRow = Schema.Struct({ pagePath: Schema.String, sessions: Schema.Number })
+const decodePages = decodeJsonEachRow(PageRow)
+
+const summary = (db: Chdb, filters: CH.WebAnalyticsFilters = {}) => {
+	const [row] = decodeSummary(run(db, CH.compileUnsafe(CH.webAnalyticsSummaryQuery(filters), PARAMS).sql))
+	return row
+}
+
+describeWithChdb("cookieless visits", () => {
+	let root: string
+	let db: Chdb
+
+	beforeAll(() => {
+		root = mkdtempSync(join(tmpdir(), "maple-cookieless-visits-"))
+		db = Chdb.open({ dataDir: join(root, "data"), schemaSql })
+		// Background merges would fold each session's rows before the first check reads them.
+		db.exec("SYSTEM STOP MERGES session_replays")
+		for (const s of SESSIONS) insertSession(db, s)
+		insertNavigation(db, "l-1b", [10, 1], "/docs")
+		insertEvent(db, "l-1c", [10, 3], "signup")
+	})
+
+	afterAll(() => {
+		db.close()
+		rmSync(root, { recursive: true, force: true })
+	})
+
+	const facetCounts = (filters: CH.WebAnalyticsFilters, facetType: string) =>
+		Arr.sort(
+			Arr.filterMap(
+				decodeFacets(run(db, CH.compileUnsafe(CH.webAnalyticsBreakdownsQuery(filters), PARAMS).sql)),
+				(f) => (f.facetType === facetType ? Result.succeed(`${f.name}=${f.count}`) : Result.failVoid),
+			),
+			Str.Order,
+		)
+
+	const checks = () => {
+		// A cookieless visitor's page loads count as one visit.
+		expect(summary(db)).toEqual({
+			visitors: 5,
+			// c-1, cl-1's two visits, cl-2, cl-3 and cl-4 one visit each (not eleven page loads).
+			sessions: 6,
+			newSessions: 1,
+			// cl-1's second visit and cl-2 saw one page each.
+			bouncedSessions: 2,
+			identifiedSessions: 6,
+			unknownHistorySessions: 5,
+			// c-1 2 min, cl-1 3.5 min then 0.5 min, cl-3 66 min, cl-4 3 min; cl-2 has not ended.
+			avgDurationMs: (120_000 + 210_000 + 30_000 + 3_960_000 + 180_000) / 5,
+		})
+
+		// Acquisition filters read the visit's first page: cl-1's later loads came from google too.
+		expect(summary(db, { referrerHost: "google.com" })?.sessions).toBe(2)
+		expect(summary(db, { referrerHost: WEB_ANALYTICS_UNSET })?.sessions).toBe(4)
+		const googlePages = decodePages(
+			run(db, CH.compileUnsafe(CH.webAnalyticsPagesQuery({ referrerHost: "google.com" }), PARAMS).sql),
+		)
+		expect(Arr.map(googlePages, (p) => `${p.pagePath}=${p.sessions}`)).toEqual(["/docs=1"])
+
+		// A page or event filter keeps the whole visit it happened in.
+		expect(summary(db, { pagePath: "/docs" })).toMatchObject({ sessions: 1, bouncedSessions: 0 })
+		expect(summary(db, { eventName: "signup" })).toMatchObject({ sessions: 1, bouncedSessions: 0 })
+
+		// Breakdowns count visits, with and without filters.
+		expect(facetCounts({}, "referrerHost")).toEqual([`${WEB_ANALYTICS_UNSET}=4`, "google.com=2"])
+		expect(facetCounts({}, "entryPath")).toEqual(["/=3", "/a=1", "/blog=1", "/e=1"])
+		expect(facetCounts({}, "exitPath")).toEqual(["/=2", "/blog=1", "/c=1", "/docs/a=1", "/f=1"])
+		expect(facetCounts({ referrerHost: "google.com" }, "entryPath")).toEqual(["/=2"])
+		expect(facetCounts({ referrerHost: "google.com" }, "referrerHost")).toEqual([
+			`${WEB_ANALYTICS_UNSET}=4`,
+			"google.com=2",
+		])
+		expect(facetCounts({ pagePath: "/docs" }, "referrerHost")).toEqual(["google.com=1"])
+
+		// Entry pages and the timeseries count visits.
+		const entries = decodeEntries(run(db, CH.compileUnsafe(CH.webAnalyticsEntryPagesQuery(), PARAMS).sql))
+		expect(Arr.findFirst(entries, (e) => e.entryPath === "/")).toMatchObject({
+			_tag: "Some",
+			value: { sessions: 3, bouncedSessions: 1 },
+		})
+		const buckets = decodeBuckets(
+			run(db, CH.compileUnsafe(CH.webAnalyticsTimeseriesQuery({ bucketSeconds: 3600 }), PARAMS).sql),
+		)
+		expect(Arr.map(buckets, (b) => `${Str.slice(11, 13)(b.bucket)}=${b.sessions}`)).toEqual([
+			"09=1",
+			"10=1",
+			"11=1",
+			"12=1",
+			"14=1",
+			"16=1",
+		])
+	}
+
+	test("before a merge, with each session's start and end rows", checks)
+
+	test("after a merge", () => {
+		db.exec("SYSTEM START MERGES session_replays")
+		db.exec("OPTIMIZE TABLE session_replays FINAL")
+		checks()
+	})
+})
