@@ -428,17 +428,13 @@ export const ViewTile = ViewTileDef.make({
 		ChangedDetailsOpen: ($, { open }) => $.evolve({ isDetailsOpen: open }),
 		ChangedMenuOpen: ($, { open }) => $.evolve({ isMenuOpen: open }),
 		SettledQuery: ($, { query }) => {
-			// An overlay settles on the request it read off, which a resize under the same key keeps.
+			// Each read settles on the request it issued: a resize under the answered key keeps that one.
 			const settled =
 				query === "deploys" || query === "exemplars"
 					? overlayRequestOf({ props: $.props, model: $.model })
-					: Option.map(
-							Option.filter(
-								Option.fromNullishOr(query === "spark" ? $.props.sparkGate : $.props.gate),
-								(gate) => gate._tag === "Request",
-							),
-							(gate) => gate.request,
-						)
+					: query === "spark"
+						? pinnedRequestOf($.props.sparkGate, $.model.answered.spark)
+						: pinnedRequestOf($.props.gate, $.model.answered.data)
 			return Option.match(settled, {
 				onNone: () => $.model,
 				onSome: (request) => $.evolve({ answered: { ...$.model.answered, [query]: request } }),

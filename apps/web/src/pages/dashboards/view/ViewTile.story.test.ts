@@ -451,7 +451,14 @@ describe("dashboard view tile: plot overlays", () => {
 					generation: 1,
 				})
 				s.expect(dot).toExist()
-				s.keepPending("data").keepPending("exemplars")
+				// The data answers first: it settles on the request it read, so the dots' read does not move.
+				s.loaded("data", rows(0.2))
+				assert.deepInclude(argsOf(s, "exemplars", ExemplarArgs), {
+					maxDataPoints: 600,
+					generation: 1,
+				})
+				s.expect(dot).toExist()
+				s.keepPending("exemplars")
 				running(s)
 			}),
 		))
