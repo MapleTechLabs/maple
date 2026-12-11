@@ -128,6 +128,7 @@ export function registerListInfraTool(server: McpToolRegistrar) {
 			limit: P.limit({ default: 20, max: 200, noun: "rows per kind" }),
 			...WINDOW.fields,
 		}),
+		untrustedOutput: true,
 		hints: { readOnly: true },
 		permission: "telemetry:read",
 		phrases: ["Listing infrastructure", "Checking hosts, pods, containers and providers"],

@@ -82,7 +82,7 @@ export class UptimeScheduler extends Context.Service<UptimeScheduler, UptimeSche
 					// The org's permit first: an org past its share waits there, holding no shared permit.
 					const orgPermits = yield* orgSemaphore(target.orgId)
 					const report = yield* orgPermits.withPermits(1)(
-						semaphore.withPermits(1)(prober.check(target)),
+						semaphore.withPermits(1)(prober.check(target, loopStart)),
 					)
 					yield* reporter.record(report)
 					const elapsedMs = (yield* Clock.currentTimeMillis) - loopStart

@@ -433,6 +433,8 @@ describe("inspectTrace", () => {
 			// The hinted read's rows are kept, and the trace is counted over the wider window.
 			assert.strictEqual(result.scanned?.endTime, HINTED_END)
 			assert.include(captured.counts[0], "Timestamp <= '2026-04-09 16:30:00'")
+			// No second span read: past the cap already, the wider window is only counted.
+			assert.lengthOf(hierarchyCalls(captured), 1)
 		}),
 	)
 
