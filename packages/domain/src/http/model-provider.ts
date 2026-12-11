@@ -3,6 +3,7 @@ import { Schema } from "effect"
 import { IsoDateTimeString, UserId } from "@maple/primitives"
 import { ModelCredential, ModelProvider, ModelProtocol } from "../model-provider"
 import { SessionAuthorization } from "./current-tenant"
+import { EndpointAccess, handlerChecks } from "./endpoint-access"
 import { HttpTaggedError } from "./error-policy"
 
 export const MODEL_BASE_URL_MAX_LENGTH = 2048
@@ -135,4 +136,7 @@ export class ModelProviderApiGroup extends HttpApiGroup.make("modelProvider")
 		}),
 	)
 	.prefix("/internal/model-provider")
+	// The handler checks `llm_keys:manage` itself; without a mark the edge refuses every write as an
+	// unmarked endpoint, which reads as "your role doesn't allow this" no matter the role.
+	.annotate(EndpointAccess, handlerChecks("llm_keys:manage"))
 	.middleware(SessionAuthorization) {}
