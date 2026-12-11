@@ -36,8 +36,12 @@ const envSnippet = (token: string, serviceName: string, needsHttp = false): Sour
 })
 
 // A whole config, not an exporter stanza: OTLP in on loopback, all three signals out to Maple.
-// The key stays in the Collector's environment, so the file can be committed.
+// The key stays in the Collector's environment, so the file can be committed. Its header says
+// where an app behind it exports to: the Environment tab's endpoint would bypass the Collector.
 const COLLECTOR_CONFIG = `# config.yaml
+# Apps behind this Collector export to it, not to Maple, and send no key:
+#   OTEL_EXPORTER_OTLP_ENDPOINT=http://localhost:4318   (gRPC: http://localhost:4317)
+# The Environment tab is the other path: straight to Maple, with no Collector.
 receivers:
   otlp:
     protocols:

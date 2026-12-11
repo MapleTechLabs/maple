@@ -48,6 +48,9 @@ describe("sourceSnippets", () => {
 		expect(code).toContain("endpoint: localhost:4317")
 		expect(code).toContain("endpoint: localhost:4318")
 		expect(code).not.toContain("0.0.0.0")
+		// An app behind the Collector is told to export to it, not to the Environment tab's endpoint.
+		expect(code).toContain("#   OTEL_EXPORTER_OTLP_ENDPOINT=http://localhost:4318")
+		expect(snippets[0]?.code).not.toContain("localhost")
 		expect(run?.code).toBe("MAPLE_INGEST_KEY=maple_src_test otelcol-contrib --config config.yaml")
 	})
 
