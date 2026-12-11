@@ -16,7 +16,7 @@
  * denylist would leak every future field by default, which is exactly the wrong
  * direction for a payload served without a session.
  */
-import { Option, Schema, Array as Arr, Record as Rec, String as Str, Struct } from "effect"
+import { Option, Schema, Array as Arr, Record as Rec, String as Str, Struct, UndefinedOr } from "effect"
 
 import {
 	dataSourceEndpoint,
@@ -161,19 +161,17 @@ const redactDisplay = (display: unknown): Record<string, unknown> => {
 	const sparkline = isRecord(display.sparkline) ? display.sparkline : undefined
 	return {
 		...pick(display, SHARE_PRESENTATION_KEYS),
-		...(funnel === undefined ? undefined : { funnel }),
-		...(paths === undefined ? undefined : { paths }),
-		...(sparkline === undefined
-			? undefined
-			: {
-					sparkline:
-						sparkline.dataSource === undefined
-							? { enabled: sparkline.enabled }
-							: {
-									enabled: sparkline.enabled,
-									dataSource: redactDataSource(sparkline.dataSource),
-								},
-				}),
+		...UndefinedOr.map(funnel, (funnel) => ({ funnel })),
+		...UndefinedOr.map(paths, (paths) => ({ paths })),
+		...UndefinedOr.map(sparkline, (sparkline) => ({
+			sparkline:
+				sparkline.dataSource === undefined
+					? { enabled: sparkline.enabled }
+					: {
+							enabled: sparkline.enabled,
+							dataSource: redactDataSource(sparkline.dataSource),
+						},
+		})),
 	}
 }
 

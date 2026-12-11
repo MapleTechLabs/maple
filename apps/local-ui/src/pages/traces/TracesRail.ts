@@ -10,7 +10,7 @@ import { RangeFilterSection } from "@maple/views/kit/filters/RangeFilterSection"
 import { Typography } from "@maple/views/kit/Typography"
 import type { RangePreset } from "@maple/views/kit/filters/range-distribution"
 import { formatValue } from "@maple/views/kit/filters/range-format"
-import { Option } from "effect"
+import { Option, UndefinedOr } from "effect"
 import { FilterRailFrame } from "../../kit/Placeholders"
 import { type FacetParam, type LocalTracesModel, LocalTracesMessage } from "./def"
 import type { TraceFilters } from "./filters"
@@ -52,7 +52,7 @@ const Facet = (
 		options,
 		selected: selected ? [selected] : [],
 		isSearchable: extra.isSearchable ?? false,
-		...(extra.colorOf !== undefined && { colorOf: extra.colorOf }),
+		...UndefinedOr.map(extra.colorOf, (colorOf) => ({ colorOf })),
 		sections: model.sections,
 		toSectionsMessage: toSections,
 		onToggle: (name) => LocalTracesMessage.ToggledFacetOption({ param, name }),

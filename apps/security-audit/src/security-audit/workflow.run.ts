@@ -64,6 +64,7 @@ import {
 	Schema,
 	Array as Arr,
 	String as Str,
+	UndefinedOr,
 } from "effect"
 import { HttpClient } from "effect/http"
 import {
@@ -789,7 +790,7 @@ export const auditWithAgents = <E, R>(
 				invocations: result.invocations,
 				inputTokens: result.usage.inputTokens,
 				outputTokens: result.usage.outputTokens,
-				...(totalCostUsd === undefined ? undefined : { costUsd: totalCostUsd }),
+				...UndefinedOr.map(totalCostUsd, (totalCostUsd) => ({ costUsd: totalCostUsd })),
 			})
 			// Only a full pass can say a finding is gone: no disclosed gaps, not quick, not scoped, and
 			// the finding is not tied to a unit this run left unaudited (deferred, blocked, out of scope).
@@ -908,10 +909,10 @@ const agentsOn = (
 		const models = {
 			discovery: resolveSecurityAuditModel(settings, "discovery", tags, payload.models.discovery),
 			validation: resolveSecurityAuditModel(settings, "validation", tags, payload.models.validation),
-			...(discoveryFallback === undefined ? undefined : { discoveryFallback }),
+			...UndefinedOr.map(discoveryFallback, (discoveryFallback) => ({ discoveryFallback })),
 		}
 		return yield* makeAuditAgents(models, source, execution, {
-			...(onFailureSpend === undefined ? undefined : { onFailureSpend }),
+			...UndefinedOr.map(onFailureSpend, (onFailureSpend) => ({ onFailureSpend })),
 		}).pipe(
 			// The Workflow run is the entry point that owns these clients.
 			// oxlint-disable-next-line effecttsgo/strict-effect-provide

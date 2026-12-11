@@ -26,7 +26,7 @@ import {
 } from "./timeseries-rows"
 import { rowsCache } from "./chart-spec"
 import { resolveColor, type ThemeColors } from "./theme-colors"
-import { Array as Arr, Record as Rec } from "effect"
+import { Array as Arr, Record as Rec, UndefinedOr } from "effect"
 
 // Timeseries rows: row normalisation, series keys and colour tokens, and the shared x and y axes.
 
@@ -142,7 +142,7 @@ export const axisContextOf = (
 	rangeMs: inferRangeMs(rows),
 	bucketSeconds: inferBucketSeconds(rows),
 	domainMs: rowsDomainMs(rows),
-	...(timeZone === undefined ? undefined : { timeZone }),
+	...UndefinedOr.map(timeZone, (timeZone) => ({ timeZone })),
 })
 
 export const bucketSecondsOf = (rows: ReadonlyArray<TimeseriesRow>) => inferBucketSeconds(rows)
@@ -188,7 +188,7 @@ export const timeseriesYAxis = (options: YAxisOptions) => {
 		softMin: options.softMin,
 		softMax: options.softMax,
 		fitYAxisToData: options.fitYAxisToData === true && options.softMin == null && !logScale,
-		thresholds: options.thresholds === undefined ? undefined : [...options.thresholds],
+		thresholds: UndefinedOr.map(options.thresholds, (thresholds) => [...thresholds]),
 	})
 	const max = logScale ? undefined : options.max
 	const niced: [number, number] = logScale ? logYDomain(dataDomain[1]) : niceLinearDomain(dataDomain)
@@ -214,7 +214,7 @@ export const timeseriesYAxis = (options: YAxisOptions) => {
 				ticks: {
 					size: 0,
 					padding: 6,
-					...(tickValues === undefined ? undefined : { values: tickValues }),
+					...UndefinedOr.map(tickValues, (tickValues) => ({ values: tickValues })),
 					format: zeroTick(
 						options.format ?? axisTickFormatter(options.unit, domain, NICE_TICK_COUNT),
 						options.zeroLabel,

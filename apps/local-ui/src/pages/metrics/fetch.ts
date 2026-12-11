@@ -2,7 +2,7 @@ import * as CH from "@maple/query-engine/ch"
 import { MAX_SPARKLINES_POINTS, parseWarehouseDateTime } from "@maple/query-client"
 import type { TimeBounds } from "../../lib/time"
 import { isMetricType } from "../../lib/units"
-import { DateTime, Effect, Schema, Array as Arr } from "effect"
+import { DateTime, Effect, Schema, Array as Arr, UndefinedOr } from "effect"
 import { localParams, queryRows } from "../../data/local-query"
 import { foldCatalogRows } from "./catalog"
 
@@ -44,8 +44,8 @@ export const fetchMetricsList = (
 		queryRows(
 			CH.compile(
 				CH.listMetricsQuery({
-					...(filters.type !== undefined && { metricType: filters.type }),
-					...(filters.search !== undefined && { search: filters.search }),
+					...UndefinedOr.map(filters.type, (type) => ({ metricType: type })),
+					...UndefinedOr.map(filters.search, (search) => ({ search })),
 					limit: 500,
 				}),
 				localParams(bounds),

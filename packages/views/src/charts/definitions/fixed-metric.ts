@@ -4,7 +4,7 @@ import { focusCrosshair, focusDot } from "../plot/plot-focus"
 import { findFirstPartialIndex, splitAtFirstPartial } from "../plot/partial-buckets"
 import { seriesRuns, silenceBridges } from "../plot/series-gaps"
 import { formatBucketLabel, formatErrorRate, formatLatency, formatThroughput } from "@maple/ui/lib/format"
-import { Option, Array as Arr } from "effect"
+import { Option, Array as Arr, UndefinedOr } from "effect"
 import { ChartTooltip, type ChartSpec } from "../chart-spec"
 import {
 	ERROR_KEY,
@@ -64,8 +64,8 @@ const marginOf = (spec: FixedMetricSpec) =>
 		? undefined
 		: {
 				margin: {
-					...(spec.marginLeft === undefined ? undefined : { left: spec.marginLeft }),
-					...(spec.marginRight === undefined ? undefined : { right: spec.marginRight }),
+					...UndefinedOr.map(spec.marginLeft, (marginLeft) => ({ left: marginLeft })),
+					...UndefinedOr.map(spec.marginRight, (marginRight) => ({ right: marginRight })),
 				},
 			}
 /** The x axis: pinned to the spec's window when it sets one, else over the drawn rows. */

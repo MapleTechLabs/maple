@@ -51,6 +51,7 @@ import {
 	Tracer,
 	Array as Arr,
 	Record as Rec,
+	UndefinedOr,
 } from "effect"
 import { TestClock } from "effect/testing"
 import { ConversationNotRecorded, FOLLOW_UP_WINDOW_MS } from "./conversation.ts"
@@ -346,7 +347,7 @@ const host = (
 				}),
 			forgetWorkspace: (_connector: ChatConnectorId, workspaceId: string) =>
 				Effect.sync(() => void forgotten.push(workspaceId)),
-			chatSession: () => (stub === undefined ? undefined : chatSessionClientFromStub(stub)),
+			chatSession: () => UndefinedOr.map(stub, (stub) => chatSessionClientFromStub(stub)),
 			appBaseUrl: "https://app.maple.dev",
 			chartImageUrl: (orgId, ref) => {
 				charts.push({ orgId, ref })

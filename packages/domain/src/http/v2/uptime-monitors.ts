@@ -1,5 +1,5 @@
 import { HttpApiEndpoint, HttpApiGroup, OpenApi } from "effect/http-api"
-import { Schema, Array as Arr } from "effect"
+import { Schema, Array as Arr, UndefinedOr } from "effect"
 import {
 	UptimeIntervalSeconds,
 	UptimeMonitorId,
@@ -366,7 +366,7 @@ export const uptimeConfigFromWire = (config: V2UptimeMonitorConfig): UptimeMonit
 				url: config.url,
 				method: config.method ?? "GET",
 				headers: config.headers ?? {},
-				...(config.body === undefined ? undefined : { body: config.body }),
+				...UndefinedOr.map(config.body, (body) => ({ body })),
 				assertions:
 					config.assertions === undefined
 						? DEFAULT_ASSERTIONS
@@ -385,7 +385,7 @@ export const uptimeConfigFromWire = (config: V2UptimeMonitorConfig): UptimeMonit
 				_tag: "dns",
 				hostname: config.hostname,
 				recordType: config.record_type,
-				...(config.expected === undefined ? undefined : { expected: config.expected }),
+				...UndefinedOr.map(config.expected, (expected) => ({ expected })),
 				timeoutMs: config.timeout_ms ?? UPTIME_DEFAULT_TIMEOUT_MS,
 			}
 		case "multistep":
@@ -396,7 +396,7 @@ export const uptimeConfigFromWire = (config: V2UptimeMonitorConfig): UptimeMonit
 					method: step.method ?? "GET",
 					url: step.url,
 					headers: step.headers ?? {},
-					...(step.body === undefined ? undefined : { body: step.body }),
+					...UndefinedOr.map(step.body, (body) => ({ body })),
 					assertions:
 						step.assertions === undefined
 							? DEFAULT_ASSERTIONS
@@ -429,7 +429,7 @@ export const uptimeConfigToWire = (config: UptimeMonitorConfig): V2UptimeMonitor
 				url: config.url,
 				method: config.method,
 				headers: config.headers,
-				...(config.body === undefined ? undefined : { body: config.body }),
+				...UndefinedOr.map(config.body, (body) => ({ body })),
 				assertions: Arr.map(config.assertions, assertionToWire),
 				timeout_ms: config.timeoutMs,
 			}
@@ -440,7 +440,7 @@ export const uptimeConfigToWire = (config: UptimeMonitorConfig): V2UptimeMonitor
 				type: "dns",
 				hostname: config.hostname,
 				record_type: config.recordType,
-				...(config.expected === undefined ? undefined : { expected: config.expected }),
+				...UndefinedOr.map(config.expected, (expected) => ({ expected })),
 				timeout_ms: config.timeoutMs,
 			}
 		case "multistep":
@@ -451,7 +451,7 @@ export const uptimeConfigToWire = (config: UptimeMonitorConfig): V2UptimeMonitor
 					method: step.method,
 					url: step.url,
 					headers: step.headers,
-					...(step.body === undefined ? undefined : { body: step.body }),
+					...UndefinedOr.map(step.body, (body) => ({ body })),
 					assertions: Arr.map(step.assertions, assertionToWire),
 					extract: Arr.map(step.extract, (extraction) => ({
 						name: extraction.name,

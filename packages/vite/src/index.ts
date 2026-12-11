@@ -15,7 +15,7 @@
  */
 import * as NodeServices from "@effect/platform-node/NodeServices"
 import { sourceMapsPlugin } from "@maple/sourcemaps/vite"
-import { Array as Arr, Config, ConfigProvider, Effect, Option, Redacted } from "effect"
+import { Array as Arr, Config, ConfigProvider, Effect, Option, Redacted, UndefinedOr } from "effect"
 import { FetchHttpClient } from "effect/http"
 import type { Plugin } from "vite"
 import { SourceMapUploadError, type UploadSummary, uploadSourceMaps } from "./upload"
@@ -127,8 +127,8 @@ const runUpload = (options: MapleSourceMapsOptions, mapsDir: string) =>
 export const mapleSourceMaps = (options: MapleSourceMapsOptions = {}): Plugin =>
 	sourceMapsPlugin(
 		{
-			...(options.mapsDir === undefined ? undefined : { mapsDir: options.mapsDir }),
-			...(options.environments === undefined ? undefined : { environments: options.environments }),
+			...UndefinedOr.map(options.mapsDir, (mapsDir) => ({ mapsDir })),
+			...UndefinedOr.map(options.environments, (environments) => ({ environments })),
 		},
 		async (build, log) => {
 			// The plugin's own entry point: the build hook is where this Effect program runs.

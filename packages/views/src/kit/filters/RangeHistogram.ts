@@ -4,7 +4,7 @@ import { Mount, UiSchema } from "effect/ui"
 import type { Html } from "effect/ui/html"
 import { formatNumber } from "@maple/ui/lib/format"
 import { cn } from "@maple/ui/lib/utils"
-import { Array as Arr, Effect, Queue, Schema, Stream } from "effect"
+import { Array as Arr, Effect, Queue, Schema, Stream, UndefinedOr } from "effect"
 import { formatValue, type RangeUnit } from "./range-format"
 import type { RangeBucket } from "./range-distribution"
 import { styleText } from "../style-text"
@@ -155,7 +155,7 @@ export const RangeHistogram = <M>(h: Html.H<M>, options: RangeHistogramOptions<M
 			(options.minValue === undefined || bucket.to > options.minValue)
 		)
 	}
-	const hovered = options.hoveredIndex === undefined ? undefined : buckets[options.hoveredIndex]
+	const hovered = UndefinedOr.map(options.hoveredIndex, (hoveredIndex) => buckets[hoveredIndex])
 	const middle = buckets[Math.floor(buckets.length / 2)] ?? first
 	const bounds = Arr.map(buckets, (bucket) => ({
 		from: bucket.from,

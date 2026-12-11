@@ -1,4 +1,4 @@
-import { Option, Schema, Array as Arr, String as Str } from "effect"
+import { Option, Schema, Array as Arr, String as Str, UndefinedOr } from "effect"
 import { maskLiteralsAndComments } from "@maple-dev/effect-orm/sql"
 
 /** Blanks literals and comments, keeping positions, so text searches only see SQL. */
@@ -1069,7 +1069,7 @@ const orgFilterEscapes = (
 		// Positive placement rule 2: immediately after the atom only AND, `)`, `;`, EOF, or a clause boundary.
 		const nextIdx = tokenIndexAtOrAfter(tokens, atomEnd)
 		const nextTok = nextIdx === -1 ? undefined : tokens[nextIdx]
-		const clauseKw = lastStart === undefined ? undefined : Str.toUpperCase(lastStart.raw)
+		const clauseKw = UndefinedOr.map(lastStart, (lastStart) => Str.toUpperCase(lastStart.raw))
 		if (nextTok !== undefined) {
 			const nextIsBoundaryPunct = !nextTok.ident && (nextTok.v === ")" || nextTok.v === ";")
 			const nextIsUnquoted = nextTok.ident && nextTok.quoted !== true
@@ -2427,7 +2427,7 @@ const lineAt = (sql: string, index: number): number => Str.split("\n")(Str.slice
 export const rawAlertPerformanceHints = (sql: string): ReadonlyArray<RawAlertPerformanceHint> => {
 	const masked = maskLiteralsAndComments(sql)
 	const table = /\bFROM\s+(?:[A-Za-z_][A-Za-z0-9_]*\.)?(logs|traces)\b/i.exec(masked)
-	const tableName = table?.[1] === undefined ? undefined : Str.toLowerCase(table[1])
+	const tableName = UndefinedOr.map(table?.[1], (value) => Str.toLowerCase(value))
 	const serviceHint: ReadonlyArray<RawAlertPerformanceHint> =
 		table !== null && tableName !== undefined && !/\bServiceName\b/.test(masked)
 			? [

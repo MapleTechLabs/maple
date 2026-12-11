@@ -1,7 +1,7 @@
 import * as Command from "effect/cli/Command"
 import * as Argument from "effect/cli/Argument"
 import * as Flag from "effect/cli/Flag"
-import { Effect, Option, String as Str } from "effect"
+import { Effect, Option, String as Str, UndefinedOr } from "effect"
 import * as f from "../lib/flags"
 import { CliNotFoundError, CliUsageError } from "../lib/errors"
 import { traceLink, withTraceLinks } from "../lib/local-links"
@@ -95,7 +95,7 @@ export const traces = Command.make("traces", {
 			const attributeFilters = yield* Effect.forEach(a.attr, parseAttrFilter)
 			const result = yield* Ops.searchTraces({
 				range,
-				...(service === undefined ? undefined : { service }),
+				...UndefinedOr.map(service, (service) => ({ service })),
 				environment: Option.getOrUndefined(a.environment),
 				spanName: Option.getOrUndefined(a.spanName),
 				// Only ever `true`: without --errors there is no status filter at all.
@@ -159,7 +159,7 @@ export const trace = Command.make("trace", {
 			const range = explicit ? yield* resolveRangeChecked(windowFlags) : undefined
 			const result = yield* Ops.inspectTrace({
 				traceId,
-				...(range === undefined ? undefined : { range }),
+				...UndefinedOr.map(range, (range) => ({ range })),
 			})
 			if (result.spans.length === 0) {
 				const window =

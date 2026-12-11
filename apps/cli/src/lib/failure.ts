@@ -2,7 +2,7 @@
 // line>` plus an optional `hint:` line; causes, stacks, and SQL stay behind
 // `--debug`. Pure so the rules are testable (bin.ts runs at import time).
 
-import { Option, Predicate, Array as Arr, String as Str } from "effect"
+import { Option, Predicate, Array as Arr, String as Str, UndefinedOr } from "effect"
 import { SIGN_IN_REQUIRED } from "@maple/local-server/remote-auth"
 import { isRemoteHttps } from "@maple/local-server/local-address"
 
@@ -192,7 +192,7 @@ export const describeFailure = (error: unknown): FailureReport => {
 		return {
 			tag: "@maple/cli/ModeError",
 			message: messageOf(mode),
-			...(hint === undefined ? undefined : { hint }),
+			...UndefinedOr.map(hint, (hint) => ({ hint })),
 			expected: true,
 		}
 	}
@@ -203,7 +203,7 @@ export const describeFailure = (error: unknown): FailureReport => {
 		return {
 			tag,
 			message: messageOf(error),
-			...(hint === undefined ? undefined : { hint }),
+			...UndefinedOr.map(hint, (hint) => ({ hint })),
 			expected: (numberField(error, "status") ?? 500) < 500,
 		}
 	}
@@ -214,7 +214,7 @@ export const describeFailure = (error: unknown): FailureReport => {
 		return {
 			tag,
 			message: messageOf(error),
-			...(hint === undefined ? undefined : { hint }),
+			...UndefinedOr.map(hint, (hint) => ({ hint })),
 			expected: true,
 		}
 	}

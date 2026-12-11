@@ -3,6 +3,7 @@ import {
 	LAB_EMPTY_RANGE_STRATEGY,
 	resolveFallbackStrategy,
 } from "./bucketing"
+import { UndefinedOr } from "effect"
 
 /**
  * The empty-range strategy as it travels in widget params —
@@ -30,15 +31,15 @@ export function fallbackStrategyFromWire(
 ): EmptyRangeFallbackStrategy {
 	return resolveFallbackStrategy(
 		{
-			...(strategy?.enableEmptyRangeFallback === undefined
-				? undefined
-				: { enabled: strategy.enableEmptyRangeFallback }),
-			...(strategy?.fallbackWindowSeconds === undefined
-				? undefined
-				: { windowSeconds: strategy.fallbackWindowSeconds }),
-			...(strategy?.maxFallbackRangeSeconds === undefined
-				? undefined
-				: { maxRangeSeconds: strategy.maxFallbackRangeSeconds }),
+			...UndefinedOr.map(strategy?.enableEmptyRangeFallback, (enableEmptyRangeFallback) => ({
+				enabled: enableEmptyRangeFallback,
+			})),
+			...UndefinedOr.map(strategy?.fallbackWindowSeconds, (fallbackWindowSeconds) => ({
+				windowSeconds: fallbackWindowSeconds,
+			})),
+			...UndefinedOr.map(strategy?.maxFallbackRangeSeconds, (maxFallbackRangeSeconds) => ({
+				maxRangeSeconds: maxFallbackRangeSeconds,
+			})),
 		},
 		base,
 	)

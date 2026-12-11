@@ -3,7 +3,7 @@ import { describe, expect, it } from "vitest"
 import { agentSpan, llmSpan, makeSpan, toolSpan } from "./span-test-support"
 import { buildSessionTurns } from "./session-turns"
 import { buildSessionSummary, countTurnTokens, findIdleGaps, type AgentTimeKind } from "./session-summary"
-import { Array as Arr, Option, String as Str } from "effect"
+import { Array as Arr, Option, String as Str, UndefinedOr } from "effect"
 
 const SECOND = 1000
 const MINUTE = 60 * SECOND
@@ -257,7 +257,7 @@ describe("buildSessionSummary — tokens and models", () => {
 				durationMs: SECOND,
 				genAi: {
 					requestModel: "openai/gpt-4o-mini",
-					...(responseModel === undefined ? undefined : { responseModel }),
+					...UndefinedOr.map(responseModel, (responseModel) => ({ responseModel })),
 					mapleInputTokens: 10,
 					mapleOutputTokens: 1,
 				},

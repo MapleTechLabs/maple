@@ -1,4 +1,4 @@
-import { Effect, Schema } from "effect"
+import { Effect, Schema, UndefinedOr } from "effect"
 import {
 	MetricDistributionRequest,
 	type MetricDistributionRow,
@@ -95,7 +95,7 @@ export const getMetricExemplars = Effect.fn("QueryEngine.getMetricExemplars")(fu
 					bucketSeconds: scope.bucketSeconds,
 					filters: scope.filters,
 					// A cell lists more than a bucket's top three: it is what the reader picked.
-					...(input.cell === undefined ? undefined : { cell: input.cell, perBucket: 20 }),
+					...UndefinedOr.map(input.cell, (cell) => ({ cell, perBucket: 20 })),
 				}),
 			}),
 		),

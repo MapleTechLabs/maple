@@ -1,4 +1,4 @@
-import { Effect, Option, Tracer, Array as Arr, Record as Rec, String as Str } from "effect"
+import { Effect, Option, Tracer, Array as Arr, Record as Rec, String as Str, UndefinedOr } from "effect"
 import { describe, expect, it } from "vitest"
 import { isIgnoredLockfilePath, lockfileKindOf, parseLockfile, type ParsedLockfile } from "./index.ts"
 
@@ -7,7 +7,7 @@ const parse = (path: string, content: string, manifests?: Record<string, string>
 		parseLockfile({
 			path,
 			content,
-			...(manifests === undefined ? undefined : { manifests: new Map(Rec.toEntries(manifests)) }),
+			...UndefinedOr.map(manifests, (manifests) => ({ manifests: new Map(Rec.toEntries(manifests)) })),
 		}),
 	)
 

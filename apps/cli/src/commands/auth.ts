@@ -13,6 +13,7 @@ import {
 	Schema,
 	Stream,
 	String as Str,
+	UndefinedOr,
 } from "effect"
 import { Stdio } from "effect/Stdio"
 import { HttpClient, HttpClientRequest } from "effect/http"
@@ -452,7 +453,7 @@ export const whoami = Command.make("whoami", {}).pipe(
 					mode: "none",
 					defaultMode,
 					message: resolved.message,
-					...(resolved.hint === undefined ? undefined : { hint: resolved.hint }),
+					...UndefinedOr.map(resolved.hint, (hint) => ({ hint })),
 				})
 				return
 			}

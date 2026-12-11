@@ -10,7 +10,7 @@
 import type { AiSessionSpan } from "@maple/domain/http/ai-sessions"
 
 import { classifyAiSpan } from "./session-turns"
-import { Array as Arr, Option, String as Str } from "effect"
+import { Array as Arr, Option, String as Str, UndefinedOr } from "effect"
 
 /** Status messages a framework stamps on every failed tool call regardless of
  *  cause. They name nothing, so the recorded result is read instead. */
@@ -110,7 +110,7 @@ export function rawFailureText(span: AiSessionSpan): string | undefined {
 	const informative = message !== "" && message !== errorType && !GENERIC_TOOL_MESSAGE.test(message)
 	if (informative) return message
 	const result = span.genAi.toolCallResult
-	const prose = result === undefined ? undefined : wholeProse(result)
+	const prose = UndefinedOr.map(result, (result) => wholeProse(result))
 	if (prose !== undefined) return prose
 	return message === "" || message === errorType ? undefined : message
 }

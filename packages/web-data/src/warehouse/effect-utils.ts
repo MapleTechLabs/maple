@@ -7,7 +7,7 @@ import {
 	type DurationStats,
 	type AttributeValueItem,
 } from "@maple/domain/query-engine"
-import { Clock, Effect, Schema, String as Str } from "effect"
+import { Clock, Effect, Schema, String as Str, UndefinedOr } from "effect"
 import { HttpClientError } from "effect/http"
 import { PublicHttpErrorBodySchema, type AnyPublicHttpErrorBody } from "@maple/domain/http"
 import { makeClientErrorBody, NetworkErrorBody } from "../lib/error-messages"
@@ -236,7 +236,7 @@ const annotateUpstreamFailure = (cause: unknown) => {
 	const tag = body?._tag ?? tagOf(cause) ?? (cause instanceof Error ? cause.name : typeof cause)
 	return Effect.annotateCurrentSpan({
 		"error.type": tag,
-		...(body === undefined ? undefined : { "maple.upstream.error_code": body.code }),
+		...UndefinedOr.map(body, (body) => ({ "maple.upstream.error_code": body.code })),
 	})
 }
 

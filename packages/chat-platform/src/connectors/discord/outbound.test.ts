@@ -3,7 +3,7 @@
  * on demand: a 429, and a rejection that has to reach the driver as a typed failure.
  */
 import { assert, describe, expect, it } from "@effect/vitest"
-import { Effect, Fiber, Layer, Schema, String as Str } from "effect"
+import { Effect, Fiber, Layer, Schema, String as Str, UndefinedOr } from "effect"
 import { HttpClient, HttpClientResponse, type HttpClientRequest } from "effect/http"
 import { TestClock } from "effect/testing"
 import type { InboundAction, InboundMessage } from "../../ingress"
@@ -30,7 +30,7 @@ const stub = (attempts: ReadonlyArray<Attempt>) => {
 				request,
 				new Response(attempt.body, {
 					status: attempt.status,
-					...(attempt.headers === undefined ? undefined : { headers: attempt.headers }),
+					...UndefinedOr.map(attempt.headers, (headers) => ({ headers })),
 				}),
 			),
 		)

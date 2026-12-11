@@ -12,7 +12,7 @@
 // messages yields an empty list, not a placeholder transcript.
 
 import type { AiSessionSpan } from "@maple/domain/http/ai-sessions"
-import { Option, Schema, Array as Arr, String as Str } from "effect"
+import { Option, Schema, Array as Arr, String as Str, UndefinedOr } from "effect"
 
 import { classifyAiSpan, isLlmCall } from "./session-turns"
 
@@ -249,8 +249,8 @@ function ownToolCall(span: AiSessionSpan): SpanToolCall | undefined {
 		name: toolName,
 		id: toolCallId,
 		description: toolDescription,
-		argumentsText: toolCallArguments === undefined ? undefined : jsonText(toolCallArguments),
-		resultText: toolCallResult === undefined ? undefined : jsonText(toolCallResult),
+		argumentsText: UndefinedOr.map(toolCallArguments, (toolCallArguments) => jsonText(toolCallArguments)),
+		resultText: UndefinedOr.map(toolCallResult, (toolCallResult) => jsonText(toolCallResult)),
 		own: true,
 	}
 }
@@ -368,7 +368,7 @@ function openAiToolCalls(value: unknown): readonly SpanMessagePart[] {
 			kind: "tool_call",
 			id: stringOrUndefined(call.id),
 			name: stringOrUndefined(fn.name),
-			argumentsText: fn.arguments === undefined ? undefined : jsonText(fn.arguments),
+			argumentsText: UndefinedOr.map(fn.arguments, (value) => jsonText(value)),
 		}
 	})
 }
@@ -383,7 +383,7 @@ function parsePart(part: unknown): SpanMessagePart {
 			kind: "tool_call",
 			id: stringOrUndefined(part.id),
 			name: stringOrUndefined(part.name),
-			argumentsText: part.arguments === undefined ? undefined : jsonText(part.arguments),
+			argumentsText: UndefinedOr.map(part.arguments, (value) => jsonText(value)),
 		}
 	}
 	if (type === "tool_call_response") {

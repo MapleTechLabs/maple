@@ -10,7 +10,7 @@
  * the whole value: `checkout-*`, `*timeout*`, `*node_modules/@acme/*`. Fields given on a
  * rule all have to match. The last matching rule wins. Rules only merge, never split.
  */
-import { Array as Arr, Option, Schema, String as Str } from "effect"
+import { Array as Arr, Option, Schema, String as Str, UndefinedOr } from "effect"
 
 export const MAX_GROUPING_RULES = 100
 export const MAX_GROUPING_PATTERN_CHARS = 300
@@ -102,7 +102,7 @@ export interface GroupingRuleSample {
 }
 
 export const compileGroupingRules = (config: GroupingConfig): CompiledGroupingRules => {
-	const optional = (glob: string | undefined) => (glob === undefined ? undefined : globMatcher(glob))
+	const optional = (glob: string | undefined) => UndefinedOr.map(glob, (glob) => globMatcher(glob))
 	const usable = Arr.map(
 		Arr.filter(config.rules, (rule) => groupingRuleProblem(rule) === undefined),
 		(rule) => ({

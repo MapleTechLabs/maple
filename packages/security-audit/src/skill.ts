@@ -5,7 +5,7 @@
  * in bold, or the heading text before any parenthetical qualifier.
  */
 import { SKILL_FILES, type SkillFileName } from "./skill-files.generated"
-import { Array as Arr, Brand, Option, Record as Rec, String as Str } from "effect"
+import { Array as Arr, Brand, Option, Record as Rec, String as Str, UndefinedOr } from "effect"
 
 export type { SkillFileName }
 
@@ -142,7 +142,7 @@ export const canonicalBlockRef = (raw: string): SkillBlockRef | undefined =>
 
 export const findBlock = (ref: string): SkillBlock | undefined => {
 	const canonical = canonicalBlockRef(ref)
-	return canonical === undefined ? undefined : getAllBlocks().get(canonical)
+	return UndefinedOr.map(canonical, (canonical) => getAllBlocks().get(canonical))
 }
 
 /** The sections every prompt using a companion must carry alongside its chosen classes. */

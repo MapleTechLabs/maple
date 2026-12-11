@@ -10,7 +10,7 @@
 import { Command, UiSchema, View } from "effect/ui"
 import { Html } from "effect/ui/html"
 import { writeClipboard } from "@maple/ui/lib/clipboard"
-import { Array as Arr, Effect, Schema, String as Str } from "effect"
+import { Array as Arr, Effect, Schema, String as Str, UndefinedOr } from "effect"
 import { AsyncResult } from "effect/reactivity"
 import type { LoadFailure } from "../../data/load-failure"
 import type { TraceSpans } from "../log-source"
@@ -219,7 +219,7 @@ const contextArgs = (model: LogSheetModel, props: LogSheetProps, side: "before" 
 	const { log } = props
 	if (log === null || !isShowing(model, props, "context")) return undefined
 	const request = contextInput(log, scopedInstanceOf(model, log), side, props.pinnedNamespace)
-	return request === undefined ? undefined : { scope: props.scope, request }
+	return UndefinedOr.map(request, (request) => ({ scope: props.scope, request }))
 }
 
 const LogSheetDef = Html.component({
@@ -235,16 +235,10 @@ const LogSheetDef = Html.component({
 			dropPrevious: true,
 			args: ({ model, props }) => {
 				const trace = traceArgs(model, props)
-				return trace === undefined
-					? undefined
-					: {
-							scope: props.scope,
-							request: traceLogsInput(
-								trace.traceId,
-								trace.log.timestamp,
-								props.pinnedNamespace,
-							),
-						}
+				return UndefinedOr.map(trace, (trace) => ({
+					scope: props.scope,
+					request: traceLogsInput(trace.traceId, trace.log.timestamp, props.pinnedNamespace),
+				}))
 			},
 		},
 		traceSpans: {
@@ -252,9 +246,11 @@ const LogSheetDef = Html.component({
 			dropPrevious: true,
 			args: ({ model, props }) => {
 				const trace = traceArgs(model, props)
-				return trace === undefined
-					? undefined
-					: { scope: props.scope, traceId: trace.traceId, timestamp: trace.log.timestamp }
+				return UndefinedOr.map(trace, (trace) => ({
+					scope: props.scope,
+					traceId: trace.traceId,
+					timestamp: trace.log.timestamp,
+				}))
 			},
 		},
 		contextBefore: {

@@ -12,7 +12,7 @@
 // `apps/ingest/src/ai_session.rs`). Attributes arrive as `Map(String, String)`,
 // so a missing key reads back as `''` and an undecodable value yields no field.
 
-import { Array as Arr, Option, Predicate, Record as Rec, Schema, String as Str } from "effect"
+import { Array as Arr, Option, Predicate, Record as Rec, Schema, String as Str, UndefinedOr } from "effect"
 
 import {
 	AI_CORE_FIELDS,
@@ -314,7 +314,7 @@ export const aiFieldSourceKeys = (field: AiGenAiField): readonly string[] => [
 
 /** The integration for a vendor stamp, or the default for a stamp with no entry. */
 export const resolveAiIntegration = (vendorId: string | undefined): ResolvedAiIntegration => {
-	const resolved = vendorId === undefined ? undefined : resolvedIntegrations.get(vendorId)
+	const resolved = UndefinedOr.map(vendorId, (vendorId) => resolvedIntegrations.get(vendorId))
 	return resolved ?? genAiIntegration
 }
 
@@ -358,7 +358,7 @@ const decodeGenAi = (
 	const genAi = {} as MutableAiGenAiValues & Record<string, unknown>
 	const read = (field: AiGenAiField, key: string): unknown => {
 		const raw = readAttribute(attributes, key)
-		return raw === undefined ? undefined : decodeAttribute(AI_GENAI_FIELDS[field].type, raw)
+		return UndefinedOr.map(raw, (raw) => decodeAttribute(AI_GENAI_FIELDS[field].type, raw))
 	}
 	for (const [field, keys] of Rec.toEntries<string, readonly string[]>(integration.sources)) {
 		for (const key of keys) {
@@ -427,9 +427,9 @@ export const mapAiSpan = (row: AiSessionSpansOutput): AiAgentSpan => {
 		statusMessage: row.statusMessage,
 		// Spread rather than assigned, so an absent stamp leaves the key off the
 		// span entirely rather than present-and-undefined.
-		...(sessionId !== undefined && { sessionId }),
-		...(vendorId !== undefined && { vendorId }),
-		...(vendorVersion !== undefined && { vendorVersion }),
+		...UndefinedOr.map(sessionId, (sessionId) => ({ sessionId })),
+		...UndefinedOr.map(vendorId, (vendorId) => ({ vendorId })),
+		...UndefinedOr.map(vendorVersion, (vendorVersion) => ({ vendorVersion })),
 		isAiSpan:
 			!isMcpServer && (vendorId !== undefined || promptVariables !== undefined || hasAiSignal(genAi)),
 		genAi,

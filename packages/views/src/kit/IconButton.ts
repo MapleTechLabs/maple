@@ -6,6 +6,7 @@ import type { Html } from "effect/ui/html"
 import type { IconButtonBaseOptions } from "./icon-button.helpers"
 import { Button } from "./Button"
 import { tooltipTrigger } from "./TooltipTrigger"
+import { UndefinedOr } from "effect"
 
 // `IconButton` (Effect UI): an icon-only Button that always carries a name and, by default, a
 // tooltip, as `../ui/icon-button`. Chain `.on("click", message)`.
@@ -34,7 +35,7 @@ export const IconButton = <M, const C extends View.Children<M>>(
 			isDisabled: options.isDisabled ?? false,
 			className: cn(
 				options.className,
-				options.tone === undefined ? undefined : TONE_CLASS[options.tone],
+				UndefinedOr.map(options.tone, (tone) => TONE_CLASS[tone]),
 				options.opensPopup === true && "data-[popup-open]:bg-surface-strong",
 			),
 			slot: "icon-button",

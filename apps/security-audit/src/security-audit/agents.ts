@@ -16,7 +16,7 @@ import * as AgentRuntime from "@yielded/agent/agent-runtime"
 import * as InMemory from "@yielded/agent/in-memory"
 import * as Output from "@yielded/agent/output"
 import type { RunBudgetHook, RunUsageDelta } from "@yielded/agent/run-options"
-import { Cause, type Duration, Effect, Exit, Layer, Ref, Schema, String as Str } from "effect"
+import { Cause, type Duration, Effect, Exit, Layer, Ref, Schema, String as Str, UndefinedOr } from "effect"
 import {
 	liveContextLimit,
 	MODEL_RETRIES,
@@ -224,18 +224,16 @@ export const makeAuditAgents = (
 							outputTokens: accrued.outputTokens,
 							costUsd: accrued.costMicrousd / 1_000_000,
 						}
-					: result.usage === undefined
-						? undefined
-						: {
-								inputTokens: result.usage.inputTokens,
-								outputTokens: result.usage.outputTokens,
-								costUsd: result.usage.costMicrousd / 1_000_000,
-							}
+					: UndefinedOr.map(result.usage, (usage) => ({
+							inputTokens: usage.inputTokens,
+							outputTokens: usage.outputTokens,
+							costUsd: usage.costMicrousd / 1_000_000,
+						}))
 				return {
 					text: result.output,
 					toolCalls: yield* Ref.get(calls),
 					...(promotedPaths.length === 0 ? undefined : { promoted: promotedPaths }),
-					...(usage === undefined ? undefined : { usage }),
+					...UndefinedOr.map(usage, (usage) => ({ usage })),
 				}
 			}).pipe(
 				// One agent's failure, typed or a defect, is that invocation's failure, never the run's.

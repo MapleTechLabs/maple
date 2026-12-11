@@ -39,7 +39,7 @@ import type {
 } from "@maple/domain/http/v2"
 import { fromV2Threshold } from "@maple/domain/http/v2"
 import type { QueryEngineAlertReducer } from "@maple/domain/query-engine"
-import { Array as Arr, Option, Schema, Record as Rec, String as Str } from "effect"
+import { Array as Arr, Option, Schema, Record as Rec, String as Str, UndefinedOr } from "effect"
 import {
 	buildTimeseriesQuerySpec,
 	createQueryDraft,
@@ -1043,13 +1043,11 @@ export function v2PreviewToResponse(result: V2AlertRulePreviewResult): AlertRule
 								value: point.value,
 								sampleCount: point.sample_count,
 								status: point.status,
-								...(point.skip_reason !== undefined
-									? { skipReason: point.skip_reason }
-									: undefined),
-								...(point.provisional !== undefined
-									? { provisional: point.provisional }
-									: undefined),
-								...(point.level !== undefined ? { level: point.level } : undefined),
+								...UndefinedOr.map(point.skip_reason, (skip_reason) => ({
+									skipReason: skip_reason,
+								})),
+								...UndefinedOr.map(point.provisional, (provisional) => ({ provisional })),
+								...UndefinedOr.map(point.level, (level) => ({ level })),
 							}),
 					),
 				}),
@@ -1064,19 +1062,17 @@ export function v2PreviewToResponse(result: V2AlertRulePreviewResult): AlertRule
 					severity: span.severity,
 				}),
 		),
-		...(result.series_failure === undefined ? undefined : { seriesFailure: result.series_failure }),
-		...(result.query_timing === undefined
-			? undefined
-			: {
-					queryTiming: new AlertQueryTiming({
-						elapsedMs: result.query_timing.elapsed_ms,
-						failure: result.query_timing.failure,
-						probeLimitMs: result.query_timing.probe_limit_ms,
-						intervalMinutes: result.query_timing.interval_minutes,
-						limitMs: result.query_timing.limit_ms,
-						fitsIntervalMinutes: result.query_timing.fits_interval_minutes,
-					}),
-				}),
+		...UndefinedOr.map(result.series_failure, (series_failure) => ({ seriesFailure: series_failure })),
+		...UndefinedOr.map(result.query_timing, (query_timing) => ({
+			queryTiming: new AlertQueryTiming({
+				elapsedMs: query_timing.elapsed_ms,
+				failure: query_timing.failure,
+				probeLimitMs: query_timing.probe_limit_ms,
+				intervalMinutes: query_timing.interval_minutes,
+				limitMs: query_timing.limit_ms,
+				fitsIntervalMinutes: query_timing.fits_interval_minutes,
+			}),
+		})),
 	})
 }
 

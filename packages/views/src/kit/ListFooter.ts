@@ -14,6 +14,7 @@ import {
 import { spinnerStyles } from "./spinner.styles"
 import { Button } from "./Button"
 import { Icon } from "./Icon"
+import { UndefinedOr } from "effect"
 
 // A list's footer (Effect UI), as `../ui/list-footer`: the count, a load-more button and the
 // loading-more row. The count is formatted en-US, the app's locale.
@@ -74,10 +75,10 @@ export const LoadingMoreRow = <M>(h: Html.H<M>, label = "Loading more…") =>
 
 /** The count's fields that are set: the Foldkit options type has no explicit `undefined`. */
 const definedOf = (options: ListFooterOptions<unknown>) => ({
-	...(options.shown === undefined ? undefined : { shown: options.shown }),
-	...(options.total === undefined ? undefined : { total: options.total }),
-	...(options.noun === undefined ? undefined : { noun: options.noun }),
-	...(options.singular === undefined ? undefined : { singular: options.singular }),
-	...(options.isCapped === undefined ? undefined : { isCapped: options.isCapped }),
-	...(options.hasMore === undefined ? undefined : { hasMore: options.hasMore }),
+	...UndefinedOr.map(options.shown, (shown) => ({ shown })),
+	...UndefinedOr.map(options.total, (total) => ({ total })),
+	...UndefinedOr.map(options.noun, (noun) => ({ noun })),
+	...UndefinedOr.map(options.singular, (singular) => ({ singular })),
+	...UndefinedOr.map(options.isCapped, (isCapped) => ({ isCapped })),
+	...UndefinedOr.map(options.hasMore, (hasMore) => ({ hasMore })),
 })

@@ -20,7 +20,7 @@ import { ListFooter } from "@maple/views/kit/ListFooter"
 import { Table, TableBody, TableHead, TableHeader, TableRow } from "@maple/views/kit/Table"
 import { TableSkeleton } from "@maple/views/kit/TableSkeleton"
 import { parseRange } from "@maple/views/kit/filters/range-format"
-import { Array as Arr, Option, Stream, String as Str } from "effect"
+import { Array as Arr, Option, Stream, String as Str, UndefinedOr } from "effect"
 import { AsyncResult } from "effect/reactivity"
 import { WIDEST_RANGE } from "../../lib/time"
 import { hasNewDataSince, type NativePageProps, presenceOf, rangeOf } from "../../context"
@@ -157,8 +157,8 @@ export const LocalTracesView = (h: H, model: LocalTracesModel, props: NativePage
 const committedRange = (min: number | undefined, max: number | undefined) => {
 	const [low, high] = min !== undefined && max !== undefined && min > max ? [max, min] : [min, max]
 	return {
-		minDurationMs: low === undefined ? undefined : Math.round(low),
-		maxDurationMs: high === undefined ? undefined : Math.round(high),
+		minDurationMs: UndefinedOr.map(low, (low) => Math.round(low)),
+		maxDurationMs: UndefinedOr.map(high, (high) => Math.round(high)),
 	}
 }
 
@@ -203,12 +203,12 @@ const emptyListSubscription = (props: NativePageProps, queries: Queries | undefi
 	if (queries.list.value.items.length > 0) return undefined
 	const args = tracesArgsOf(props, queries.window)
 	const anchor = AsyncResult.isSuccess(queries.window) ? queries.window.value.anchorMs : 0
-	return args === undefined
-		? undefined
-		: Subscription.make(
-				`traces-empty|${anchor}|${args.search}`,
-				Stream.succeed(LocalTracesMessage.SettledEmpty()),
-			)
+	return UndefinedOr.map(args, (args) =>
+		Subscription.make(
+			`traces-empty|${anchor}|${args.search}`,
+			Stream.succeed(LocalTracesMessage.SettledEmpty()),
+		),
+	)
 }
 
 export const LocalTracesPageNoDeps = LocalTracesDef.make({

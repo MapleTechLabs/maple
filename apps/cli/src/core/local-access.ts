@@ -10,6 +10,7 @@ import {
 	Array as Arr,
 	Record as Rec,
 	String as Str,
+	UndefinedOr,
 } from "effect"
 import { FetchHttpClient, HttpClient, HttpClientRequest } from "effect/http"
 import * as ChildProcess from "effect/process/ChildProcess"
@@ -232,7 +233,7 @@ export const LocalAccessHttpClient = Layer.effect(
 		const headers = yield* optionalEnvString(LOCAL_HEADERS_ENV)
 		return yield* localAccessClient({
 			localUrl,
-			accessToken: (accessToken === undefined ? undefined : Str.trim(accessToken)) || undefined,
+			accessToken: UndefinedOr.map(accessToken, (accessToken) => Str.trim(accessToken)) || undefined,
 			headers: parseLocalHeaders(headers),
 			// Only asked for when `localUrl` parses (`wantsCloudflaredToken`).
 			cloudflaredToken: cloudflaredAccessToken(originOf(localUrl) ?? localUrl).pipe(

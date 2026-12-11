@@ -10,7 +10,7 @@ import { mkdtempSync, rmSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import * as CH from "@maple/query-engine/ch"
-import { Array as Arr, Result } from "effect"
+import { Array as Arr, Result, UndefinedOr } from "effect"
 import schemaSql from "@maple/local-server/schema/local-schema.sql" with { type: "text" }
 import { Chdb } from "@maple/local-server/chdb"
 import { describeWithChdb } from "./libchdb-test-support"
@@ -917,8 +917,8 @@ describeWithChdb("product event funnels over example products", () => {
 		before?: number,
 	): NonNullable<Opts["exclusions"]>[number] => ({
 		step: { kind: "event", eventName },
-		...(after === undefined ? undefined : { after }),
-		...(before === undefined ? undefined : { before }),
+		...UndefinedOr.map(after, (after) => ({ after })),
+		...UndefinedOr.map(before, (before) => ({ before })),
 	})
 
 	test("an excluded event between two steps drops the attempt, and only between them", () => {
@@ -926,7 +926,7 @@ describeWithChdb("product event funnels over example products", () => {
 			steps: [ev("cart"), ev("address"), ev("pay")],
 			keyBy: "user",
 			windowSeconds: 3_600,
-			...(exclusions === undefined ? undefined : { exclusions }),
+			...UndefinedOr.map(exclusions, (exclusions) => ({ exclusions })),
 		})
 		// `clean` goes straight through; `left` opens support between address and pay;
 		// `early` opens it between cart and address and then finishes.
@@ -962,7 +962,7 @@ describeWithChdb("product event funnels over example products", () => {
 			steps: [ev("cart"), ev("address"), ev("pay")],
 			keyBy: "user",
 			windowSeconds: 3_600,
-			...(exclusions === undefined ? undefined : { exclusions }),
+			...UndefinedOr.map(exclusions, (exclusions) => ({ exclusions })),
 		})
 		expect(counts(BOUNDS, funnel(undefined))).toEqual([4, 4, 4])
 		// No return to the cart before paying. `back` returns before the address and its second
@@ -1007,7 +1007,7 @@ describeWithChdb("product event funnels over example products", () => {
 				steps,
 				keyBy: "user",
 				windowSeconds: 60,
-				...(exclusions === undefined ? undefined : { exclusions }),
+				...UndefinedOr.map(exclusions, (exclusions) => ({ exclusions })),
 			})
 		expect(Result.isFailure(built([excluding("x", 2, 2)]))).toBe(true)
 		expect(Result.isFailure(built([excluding("x", 1, 3)]))).toBe(true)

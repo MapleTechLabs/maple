@@ -32,7 +32,7 @@ import {
 	renderTable,
 	timestampMs,
 } from "./output"
-import { Array as Arr, Record as Rec, String as Str } from "effect"
+import { Array as Arr, Record as Rec, String as Str, UndefinedOr } from "effect"
 
 const right = "right" as const
 
@@ -476,7 +476,7 @@ export const compareView = (empty: string): View<ReadonlyArray<CompareRow>> => (
 		const merged = Array.from(pairs.values())
 		const pick = (p: { previous?: CompareRow; current?: CompareRow }) => p.current ?? p.previous
 		const rate = (r: CompareRow | undefined) =>
-			r === undefined ? undefined : r.throughput > 0 ? r.errorCount / r.throughput : 0
+			UndefinedOr.map(r, (r) => (r.throughput > 0 ? r.errorCount / r.throughput : 0))
 		return [
 			{
 				body: renderTable(

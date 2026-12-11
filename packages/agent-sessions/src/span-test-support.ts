@@ -8,7 +8,7 @@
 
 import type { AiSessionGenAiValues, AiSessionSpan } from "@maple/domain/http/ai-sessions"
 import { formatWarehouseDateTimeMs } from "@maple/query-engine"
-import { Array as Arr } from "effect"
+import { Array as Arr, UndefinedOr } from "effect"
 
 /** Session start, fixed so offsets in the tests read as seconds into the session. */
 export const T0 = Date.UTC(2026, 7, 19, 10, 0, 0)
@@ -49,8 +49,8 @@ export function makeSpan(input: SpanInput): AiSessionSpan {
 		// The server derives this rather than accepting it, so the default follows
 		// the same evidence: a vendor stamp or decoded gen_ai attributes.
 		isAiSpan: input.isAiSpan ?? (input.vendorId !== undefined || input.genAi !== undefined),
-		...(input.vendorId === undefined ? undefined : { vendorId: input.vendorId }),
-		...(input.sessionId === undefined ? undefined : { sessionId: input.sessionId }),
+		...UndefinedOr.map(input.vendorId, (vendorId) => ({ vendorId })),
+		...UndefinedOr.map(input.sessionId, (sessionId) => ({ sessionId })),
 		genAi: input.genAi ?? {},
 	}
 }
@@ -78,8 +78,8 @@ export function llmSpan({
 	return stamped(input, "chat", {
 		operationName: "chat",
 		mapleLlmCall: 1,
-		...(model === undefined ? undefined : { responseModel: model }),
-		...(ttftSeconds === undefined ? undefined : { responseTimeToFirstChunk: ttftSeconds }),
+		...UndefinedOr.map(model, (model) => ({ responseModel: model })),
+		...UndefinedOr.map(ttftSeconds, (ttftSeconds) => ({ responseTimeToFirstChunk: ttftSeconds })),
 		...input.genAi,
 	})
 }

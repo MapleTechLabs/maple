@@ -3,7 +3,7 @@
 import type { View } from "effect/ui"
 import type { Html } from "effect/ui/html"
 import { cn } from "@maple/ui/lib/utils"
-import { Array as Arr, Option } from "effect"
+import { Array as Arr, Option, UndefinedOr } from "effect"
 import { separatorStyles } from "./separator.styles"
 import {
 	isLinkActive,
@@ -288,7 +288,7 @@ const menuButtonAttributes = (options: SidebarMenuButtonOptions, linkActive: boo
 	const size = options.size ?? "default"
 	const className = cn(
 		sidebarMenuButtonVariants({ size, variant: "default" }),
-		options.rail === undefined ? undefined : sidebarMenuButtonRailClass[options.rail],
+		UndefinedOr.map(options.rail, (rail) => sidebarMenuButtonRailClass[rail]),
 		options.className,
 	)
 	return {

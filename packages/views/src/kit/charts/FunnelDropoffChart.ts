@@ -5,7 +5,7 @@ import type { Html } from "effect/ui/html"
 import { EMPTY_VALUE, formatPercent } from "@maple/ui/lib/format"
 import { TONE_TEXT } from "@maple/ui/lib/tone"
 import { cn } from "@maple/ui/lib/utils"
-import { Array as Arr, Option } from "effect"
+import { Array as Arr, Option, UndefinedOr } from "effect"
 import { Message } from "../../charts/chart"
 import {
 	type ColumnContext,
@@ -145,7 +145,7 @@ const Tooltip = <M>(h: Html.H<M>, hovered: Step, prev: Step, left: number, unit:
 					Icon(h, "ClockIcon", { size: 12, className: "text-muted-foreground" }),
 					"time between",
 					`p50 ${fmtSpan(hovered.p50Ms)}`,
-					hovered.p90Ms === undefined ? undefined : `p90 ${fmtSpan(hovered.p90Ms)}`,
+					UndefinedOr.map(hovered.p90Ms, (p90Ms) => `p90 ${fmtSpan(p90Ms)}`),
 					"text-muted-foreground",
 				),
 			LeaversBlock(h, hovered),

@@ -7,7 +7,7 @@ import type { EstimatedSeverity, Finding } from "../schema"
 import type { LedgerUnit } from "./ledger"
 import type { AuditReports } from "./ports"
 import type { AuditRunInput, EngineState } from "./state"
-import { Array as Arr, Option, Record as Rec, String as Str } from "effect"
+import { Array as Arr, Option, Record as Rec, String as Str, UndefinedOr } from "effect"
 
 type Confirmed = Extract<Finding, { readonly verdict: "confirmed" }>
 type NeedsValidation = Extract<Finding, { readonly verdict: "needs_validation" }>
@@ -114,8 +114,9 @@ export const buildReports = (
 			SEVERITY_ORDER.indexOf(b.severity.overall_severity),
 	)
 	const pending = Arr.filter(findings, (f): f is NeedsValidation => f.verdict === "needs_validation")
-	const modeLine =
-		input.executionProfile === undefined ? undefined : executionModeLine(input.executionProfile)
+	const modeLine = UndefinedOr.map(input.executionProfile, (executionProfile) =>
+		executionModeLine(executionProfile),
+	)
 	// Why execution-bound leads stay here: the run-level reason, beside each record's own blocker.
 	const executionNote =
 		modeLine === undefined || input.executionProfile?.mode !== "source_only"

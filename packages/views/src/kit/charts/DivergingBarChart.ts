@@ -4,7 +4,7 @@ import { Mount, type View } from "effect/ui"
 import type { Html } from "effect/ui/html"
 import { formatNumber } from "@maple/ui/lib/format"
 import { cn } from "@maple/ui/lib/utils"
-import { Array as Arr, Option } from "effect"
+import { Array as Arr, Option, UndefinedOr } from "effect"
 import { Message } from "../../charts/chart"
 import {
 	axisLabelAnchor,
@@ -174,7 +174,7 @@ const Stack = <M>(
 			style: styleText({
 				...position,
 				width: barWidth,
-				...(opacity === undefined ? undefined : { opacity }),
+				...UndefinedOr.map(opacity, (opacity) => ({ opacity })),
 			}),
 		})
 		.children(
@@ -447,9 +447,9 @@ export const DivergingBarChart = <M>(
 							if (key === "Escape") return onMessage(Message.LeftChart())
 							const next = columnAfterKey(key, Option.getOrNull(hoveredIndex), columns.length)
 							const column = next === null ? undefined : columns[next]
-							return column === undefined
-								? undefined
-								: onMessage(Message.EnteredLegendItem({ key: column.key }))
+							return UndefinedOr.map(column, (column) =>
+								onMessage(Message.EnteredLegendItem({ key: column.key })),
+							)
 						},
 						{ preventDefault: true },
 					)

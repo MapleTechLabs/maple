@@ -24,7 +24,7 @@ import type {
 	TracesFacetsQuery,
 } from "@maple/domain/query-engine"
 import { ALL_VALUE } from "./interpolate"
-import { Array as Arr } from "effect"
+import { Array as Arr, UndefinedOr } from "effect"
 
 /** The options a variable currently offers, and whether they are still arriving. */
 export interface DashboardVariableOptionsState {
@@ -99,7 +99,7 @@ export function dashboardVariableOptionsQuery(
 			kind: "promqlLabelValues",
 			source: "metrics",
 			label: source.label,
-			...(source.match === undefined ? undefined : { match: source.match }),
+			...UndefinedOr.map(source.match, (match) => ({ match })),
 		}
 	}
 	if (source.kind === "metric") {

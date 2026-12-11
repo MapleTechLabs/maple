@@ -6,7 +6,7 @@ import { normalizeSqlForClickHouseClient } from "@maple/query-engine/execution"
 import type { MetricsMetric, MetricType } from "@maple/domain/query-engine"
 import type { Chdb } from "@maple/local-server/chdb"
 import { decodeJsonEachRow } from "@maple/local-server/chdb-rows"
-import { Array as Arr, Option, Order, Record as Rec, Schema, String as Str } from "effect"
+import { Array as Arr, Option, Order, Record as Rec, Schema, String as Str, UndefinedOr } from "effect"
 
 export const SECOND_MS = 1_000
 export const MINUTE_MS = 60_000
@@ -255,12 +255,13 @@ export const queryHistogram = (db: Chdb, args: QueryArgs): ReadonlyArray<Point> 
 		CH.metricsTimeseriesQuery({
 			metricType: args.metricType ?? "histogram",
 			metric: args.aggregation,
-			...(args.wholeRange === undefined ? undefined : { wholeRange: args.wholeRange }),
-			...(args.lookbackSeconds === undefined ? undefined : { lookbackSeconds: args.lookbackSeconds }),
-			...(args.seriesLimit === undefined ? undefined : { seriesLimit: args.seriesLimit }),
-			...(args.groupByAttributeKey === undefined
-				? undefined
-				: { groupBy: ["attribute"], groupByAttributeKey: args.groupByAttributeKey }),
+			...UndefinedOr.map(args.wholeRange, (wholeRange) => ({ wholeRange })),
+			...UndefinedOr.map(args.lookbackSeconds, (lookbackSeconds) => ({ lookbackSeconds })),
+			...UndefinedOr.map(args.seriesLimit, (seriesLimit) => ({ seriesLimit })),
+			...UndefinedOr.map(args.groupByAttributeKey, (groupByAttributeKey) => ({
+				groupBy: ["attribute"],
+				groupByAttributeKey,
+			})),
 			...(args.groupByService ? { groupBy: ["service"] } : undefined),
 		}),
 		{

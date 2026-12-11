@@ -14,7 +14,7 @@ import { shortId } from "@maple/ui/lib/ids"
 import { getSeverityColor, getSeverityInk, SEVERITY_COLORS } from "@maple/ui/lib/severity"
 import { formatCompactTimeInTimezone, formatTimestampInTimezone } from "@maple/ui/lib/timezone-format"
 import { cn } from "@maple/ui/lib/utils"
-import { Array as Arr, Effect, Option, String as Str } from "effect"
+import { Array as Arr, Effect, Option, String as Str, UndefinedOr } from "effect"
 import { AsyncResult } from "effect/reactivity"
 import type { LoadFailure } from "../../data/load-failure"
 import { BorderedBox } from "../../kit/BorderedBox"
@@ -121,12 +121,10 @@ export const tooltipContent = <M>(state: SheetState<M>, triggerId: string): stri
 /** A faint wash of the severity colour; unknown levels keep the plain border. */
 const heroToneStyle = (severity: string): Readonly<Record<string, string>> | undefined => {
 	const color = SEVERITY_COLORS[Str.toUpperCase(severity)]
-	return color === undefined
-		? undefined
-		: {
-				backgroundColor: `color-mix(in oklch, ${color} 5%, transparent)`,
-				borderColor: `color-mix(in oklch, ${color} 20%, transparent)`,
-			}
+	return UndefinedOr.map(color, (color) => ({
+		backgroundColor: `color-mix(in oklch, ${color} 5%, transparent)`,
+		borderColor: `color-mix(in oklch, ${color} 20%, transparent)`,
+	}))
 }
 
 /** `CopyableValue`: inline text that copies itself, tinted by the copy's outcome. */
@@ -269,7 +267,7 @@ export const MetaStrip = <M>(
 						label: formatTimestampInTimezone(log.timestamp, {
 							timeZone,
 							withMilliseconds: true,
-							...(hourCycle === undefined ? undefined : { hourCycle }),
+							...UndefinedOr.map(hourCycle, (hourCycle) => ({ hourCycle })),
 						}),
 					}),
 				]),

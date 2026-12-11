@@ -3,7 +3,7 @@
 import { UiSchema } from "effect/ui"
 import { Html } from "effect/ui/html"
 import { getServiceColor } from "@maple/ui/lib/colors"
-import { Array as Arr, Option, Schema } from "effect"
+import { Array as Arr, Option, Schema, UndefinedOr } from "effect"
 import { findSpanById } from "../../service-map/trace-flow/flow-graph"
 import {
 	buildFlowGraph,
@@ -115,9 +115,9 @@ type Pane = TraceFlowModel["canvas"]["pane"]
 
 /** The node's handle of `type`. */
 const handleOf = (measured: MeasuredNode | undefined, type: HandleBounds["type"]): HandleBounds | undefined =>
-	measured === undefined
-		? undefined
-		: Arr.findFirst(measured.handles, (handle) => handle.type === type).pipe(Option.getOrUndefined)
+	UndefinedOr.map(measured, (measured) =>
+		Arr.findFirst(measured.handles, (handle) => handle.type === type).pipe(Option.getOrUndefined),
+	)
 
 const visible = (node: PlacedNode, viewport: Viewport, pane: Pane): boolean =>
 	node.measured === undefined ||

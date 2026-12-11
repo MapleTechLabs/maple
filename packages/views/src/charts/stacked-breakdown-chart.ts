@@ -5,7 +5,7 @@ import { resolveSeriesColors } from "@maple/ui/lib/semantic-series-colors"
 import { type ChartSpec, specCache } from "./chart-spec"
 import { type LongRow, transformRows } from "./infra-metric-series"
 import { resolveColor, type ThemeColors } from "./theme-colors"
-import { Array as Arr, Order, Record as Rec, String as Str } from "effect"
+import { Array as Arr, Order, Record as Rec, String as Str, UndefinedOr } from "effect"
 
 // The stacked breakdown chart's data side: the tail fold, the stack order and the palette, resolved for
 // the canvas. The card and legend are the page's.
@@ -116,12 +116,12 @@ const buildBreakdown = (options: StackedBreakdownOptions): StackedBreakdown => {
 			]),
 			timeZone: options.timeZone,
 			gradientPrefix: options.gradientPrefix,
-			...(options.unit === undefined ? undefined : { unit: options.unit }),
-			...(options.showTotal === undefined ? undefined : { showTotal: options.showTotal }),
-			...(options.xDomainMs === undefined ? undefined : { xDomainMs: [...options.xDomainMs] }),
-			...(options.marginLeft === undefined ? undefined : { marginLeft: options.marginLeft }),
-			...(options.breaks === undefined ? undefined : { breaks: [...options.breaks] }),
-			...(options.marginTop === undefined ? undefined : { marginTop: options.marginTop }),
+			...UndefinedOr.map(options.unit, (unit) => ({ unit })),
+			...UndefinedOr.map(options.showTotal, (showTotal) => ({ showTotal })),
+			...UndefinedOr.map(options.xDomainMs, (xDomainMs) => ({ xDomainMs: [...xDomainMs] })),
+			...UndefinedOr.map(options.marginLeft, (marginLeft) => ({ marginLeft })),
+			...UndefinedOr.map(options.breaks, (breaks) => ({ breaks: [...breaks] })),
+			...UndefinedOr.map(options.marginTop, (marginTop) => ({ marginTop })),
 		},
 	}
 }

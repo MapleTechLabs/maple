@@ -8,6 +8,7 @@ import type { ThemeColors } from "@maple/views/kit/charts/ChartEnv"
 import { ChartSkeleton } from "@maple/views/kit/ChartSkeleton"
 import { type GapFill, pivotSeries, type SeriesPoint } from "../lib/chart-series"
 import type { ChartWindow } from "../lib/time"
+import { UndefinedOr } from "effect"
 
 // Local's series chart: the pivot, gap handling and the
 // loading / not-enough-data states the detail pages share, drawn as a line chart.
@@ -61,17 +62,15 @@ export const SeriesChart = <M>(h: Html.H<M>, options: SeriesChartOptions<M>) => 
 			legend: "visible",
 			mark: "line",
 			curveType: "monotone",
-			...(options.fitYAxisToData === undefined
-				? undefined
-				: {
-						axis: {
-							thresholds: [],
-							logScale: false,
-							softMin: null,
-							softMax: null,
-							fitYAxisToData: options.fitYAxisToData,
-						},
-					}),
+			...UndefinedOr.map(options.fitYAxisToData, (fitYAxisToData) => ({
+				axis: {
+					thresholds: [],
+					logScale: false,
+					softMin: null,
+					softMax: null,
+					fitYAxisToData,
+				},
+			})),
 		}),
 	)
 }

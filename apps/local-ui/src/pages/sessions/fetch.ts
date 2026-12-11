@@ -1,7 +1,7 @@
 import * as CH from "@maple/query-engine/ch"
 import type { TimeBounds } from "../../lib/time"
 import type { DateTime } from "effect"
-import { Effect, Option, Array as Arr } from "effect"
+import { Effect, Option, Array as Arr, UndefinedOr } from "effect"
 import { localParams, queryRows } from "../../data/local-query"
 import type { SessionFacets, SessionRow } from "./model"
 
@@ -19,11 +19,11 @@ export interface SessionFilters {
 
 /** The filters as session query options: an absent filter is a missing key. */
 const queryFiltersOf = (filters: SessionFilters) => ({
-	...(filters.service !== undefined && { serviceName: filters.service }),
-	...(filters.browser !== undefined && { browser: filters.browser }),
-	...(filters.device !== undefined && { deviceType: filters.device }),
+	...UndefinedOr.map(filters.service, (service) => ({ serviceName: service })),
+	...UndefinedOr.map(filters.browser, (browser) => ({ browser })),
+	...UndefinedOr.map(filters.device, (device) => ({ deviceType: device })),
 	hasErrors: filters.errorsOnly,
-	...(filters.search !== undefined && { search: filters.search }),
+	...UndefinedOr.map(filters.search, (search) => ({ search })),
 })
 
 export const filtersOf = (query: URLSearchParams): SessionFilters => ({
@@ -70,7 +70,7 @@ export const fetchSessionPage = (
 			CH.compile(
 				CH.sessionReplaysListQuery({
 					limit: PAGE_SIZE,
-					...(cursor !== undefined && { cursor }),
+					...UndefinedOr.map(cursor, (cursor) => ({ cursor })),
 					...queryFiltersOf(filters),
 				}),
 				localParams(bounds),

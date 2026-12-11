@@ -4,7 +4,7 @@ import type { View } from "effect/ui"
 import type { Html } from "effect/ui/html"
 import { TONE_BORDER, TONE_TEXT } from "@maple/ui/lib/tone"
 import { cn } from "@maple/ui/lib/utils"
-import { Array as Arr } from "effect"
+import { Array as Arr, UndefinedOr } from "effect"
 import { ChartSkeleton, type ChartSkeletonVariant } from "./ChartSkeleton"
 import { styleText } from "./style-text"
 
@@ -18,7 +18,7 @@ type BoxOptions = Readonly<{ height?: number | undefined; className?: string | u
 const StateBox = <M>(h: Html.H<M>, options: BoxOptions) =>
 	h.div.attrs({
 		class: cn("w-full", options.height === undefined && "h-full", options.className),
-		style: options.height === undefined ? undefined : styleText({ height: `${options.height}px` }),
+		style: UndefinedOr.map(options.height, (height) => styleText({ height: `${height}px` })),
 	})
 
 /** Three gridlines and a dashed baseline, masked out behind the message. */

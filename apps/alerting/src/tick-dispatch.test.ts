@@ -1,5 +1,5 @@
 import { describe, expect, it } from "@effect/vitest"
-import { Effect, String as Str } from "effect"
+import { Effect, String as Str, UndefinedOr } from "effect"
 import * as Arr from "effect/Array"
 import {
 	ALERTING_HOP_SECRET,
@@ -27,8 +27,10 @@ const tickRequest = (init: {
 	return new Request(url, {
 		method: init.method ?? "POST",
 		headers: {
-			...(init.authorization === undefined ? undefined : { authorization: init.authorization }),
-			...(init.cfConnectingIp === undefined ? undefined : { "cf-connecting-ip": init.cfConnectingIp }),
+			...UndefinedOr.map(init.authorization, (authorization) => ({ authorization })),
+			...UndefinedOr.map(init.cfConnectingIp, (cfConnectingIp) => ({
+				"cf-connecting-ip": cfConnectingIp,
+			})),
 		},
 	})
 }
@@ -42,7 +44,7 @@ const fakeBinding = (status: number, answer: { body?: string; headers?: HeadersI
 			return Promise.resolve(
 				new Response(answer.body ?? null, {
 					status,
-					...(answer.headers === undefined ? undefined : { headers: answer.headers }),
+					...UndefinedOr.map(answer.headers, (headers) => ({ headers })),
 				}),
 			)
 		},

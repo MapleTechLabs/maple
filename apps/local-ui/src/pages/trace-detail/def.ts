@@ -15,7 +15,7 @@ import { RELOAD_SPIN } from "@maple/views/data/timing.helpers"
 import { findSpanById } from "@maple/views/service-map/trace-flow/flow-graph"
 import { TraceData } from "@maple/views/traces/trace-data"
 import { LogRecord } from "@maple/views/kit/logs/log-row-view"
-import { Array as Arr, Duration, Effect, Option, Schema } from "effect"
+import { Array as Arr, Duration, Effect, Option, Schema, UndefinedOr } from "effect"
 import { HttpClient } from "effect/http"
 import { AsyncResult } from "effect/reactivity"
 import { fetchTrace } from "../../data/trace-fetch"
@@ -147,7 +147,7 @@ export const viewOf = (props: NativePageProps): TraceView => {
 /** The hash's `spanId` in the rendered tree. */
 export const selectedSpanOf = (props: NativePageProps, trace: TraceData) => {
 	const spanId = queryOf(props.context.location).get("spanId") || undefined
-	return spanId === undefined ? undefined : findSpanById(trace.rootSpans, spanId)
+	return UndefinedOr.map(spanId, (spanId) => findSpanById(trace.rootSpans, spanId))
 }
 
 export const LocalTraceDetailDef = Html.component({

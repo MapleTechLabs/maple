@@ -1,6 +1,6 @@
 import * as CH from "@maple/query-engine/ch"
 import type { TimeBounds } from "../../lib/time"
-import { Effect, Option, Array as Arr, Record as Rec, Struct } from "effect"
+import { Effect, Option, Array as Arr, Record as Rec, Struct, UndefinedOr } from "effect"
 import { localParams, queryRows } from "../../data/local-query"
 import { durationBoundsOf, spanMatchOf, type TraceFilters } from "./filters"
 import type { DurationStats, FacetOption, TraceFacets } from "./rows"
@@ -59,13 +59,13 @@ const DIMENSIONS: ReadonlyArray<{
 ]
 
 export const facetOpts = (filters: TraceFilters): CH.TracesFacetsOpts => ({
-	...(filters.service !== undefined && { serviceName: filters.service }),
+	...UndefinedOr.map(filters.service, (service) => ({ serviceName: service })),
 	...spanMatchOf(filters),
 	...(filters.errorsOnly && { hasError: true }),
-	...(filters.method !== undefined && { httpMethod: filters.method }),
-	...(filters.status !== undefined && { httpStatusCode: filters.status }),
-	...(filters.env !== undefined && { deploymentEnv: filters.env }),
-	...(filters.ns !== undefined && { namespace: filters.ns }),
+	...UndefinedOr.map(filters.method, (method) => ({ httpMethod: method })),
+	...UndefinedOr.map(filters.status, (status) => ({ httpStatusCode: status })),
+	...UndefinedOr.map(filters.env, (env) => ({ deploymentEnv: env })),
+	...UndefinedOr.map(filters.ns, (ns) => ({ namespace: ns })),
 	...durationBoundsOf(filters),
 })
 

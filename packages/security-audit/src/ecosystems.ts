@@ -3,7 +3,7 @@
  * sandbox could not fetch without credentials, and so how the run may execute target code. Pure
  * over a list of tracked paths and the text of a few config files, so it tests on fixture trees.
  */
-import { Option, Schema, Array as Arr, Record as Rec, String as Str } from "effect"
+import { Option, Schema, Array as Arr, Record as Rec, String as Str, UndefinedOr } from "effect"
 
 export const Ecosystem = Schema.Literals(["node", "python", "go", "rust", "jvm"])
 export type Ecosystem = typeof Ecosystem.Type
@@ -170,7 +170,7 @@ const URL_PATTERN = /\b(?:https?|ssh|git\+ssh|git\+https|sparse\+https):\/\/[^\s
 const hostOf = (url: string): string | undefined => {
 	const match = /^[a-z+]+:\/\/(?:[^@/]*@)?([^/:?#]+)/iu.exec(url)
 	const host = match?.[1]
-	return host === undefined ? undefined : Str.toLowerCase(host)
+	return UndefinedOr.map(host, (host) => Str.toLowerCase(host))
 }
 
 /** URLs in `text` whose host is not a public registry. */

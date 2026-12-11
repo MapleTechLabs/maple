@@ -81,7 +81,7 @@ import {
 	AI_TOOLS_OTHER_SERIES_KEY,
 	type AiToolsPeriod,
 } from "@maple/domain/http/ai-sessions"
-import { Array as Arr, type DateTime, Option, Schema, Record as Rec, Struct } from "effect"
+import { Array as Arr, type DateTime, Option, Schema, Record as Rec, Struct, UndefinedOr } from "effect"
 import { QueryBuilderDefect } from "@maple-dev/effect-orm/clickhouse"
 import * as Datasources from "@maple/domain/tinybird/datasources"
 import { likeContains } from "@maple/query-engine/ch"
@@ -661,7 +661,7 @@ export interface AiToolErrorsOpts extends AiToolsFilterOpts {
 
 /** A read narrowed to one group, where the opts name one. */
 const groupFilter = (opts: AiToolErrorsOpts, $: Pick<ToolCallColumns, "fingerprint">) =>
-	opts.fingerprint === undefined ? undefined : $.fingerprint.eq(opts.fingerprint)
+	UndefinedOr.map(opts.fingerprint, (fingerprint) => $.fingerprint.eq(fingerprint))
 
 /**
  * One row per failed tool call of the selection — the level every read below
@@ -875,14 +875,14 @@ export function aiToolErrorOccurrencesQuery(opts: AiToolErrorsOpts = {}) {
 			.where(($) => [
 				groupFilter(opts, $),
 				CH.when(opts.session, (session) => $.sessionKey.eq(session)),
-				opts.variant === undefined ? undefined : $.failureMessage.eq(opts.variant),
+				UndefinedOr.map(opts.variant, (variant) => $.failureMessage.eq(variant)),
 				// The previous page's last row. The timestamp is the warehouse literal at
 				// nanosecond precision, which with the span id makes the position unique.
-				before === undefined
-					? undefined
-					: $.ts
-							.lt(exactDateTime64(before.timestamp))
-							.or($.ts.eq(exactDateTime64(before.timestamp)).and($.spanId.lt(before.spanId))),
+				UndefinedOr.map(before, (before) =>
+					$.ts
+						.lt(exactDateTime64(before.timestamp))
+						.or($.ts.eq(exactDateTime64(before.timestamp)).and($.spanId.lt(before.spanId))),
+				),
 			])
 			// Newest first: a modal opened from a failing tool is asking what is
 			// happening now, and `spanId` breaks the ties agent spans routinely have.

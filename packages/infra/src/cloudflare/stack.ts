@@ -19,6 +19,7 @@ import {
 	resolveWorkerName,
 	resolveWorkerPlacement,
 } from "./stage.ts"
+import { UndefinedOr } from "effect"
 
 /** A Postgres login for an ECS service. A changed `id` rolls the tasks before the old login goes. */
 export interface MapleDbLogin {
@@ -151,6 +152,6 @@ export const mapleWorkerProps = (app: string, stack: MapleStackContext) => {
 	return {
 		...mapleSiteProps(app, stack),
 		compatibility: { date: WORKER_COMPATIBILITY_DATE },
-		...(dev === undefined ? undefined : { dev }),
+		...UndefinedOr.map(dev, (dev) => ({ dev })),
 	}
 }

@@ -1,7 +1,7 @@
 import * as PgClient from "@effect/sql-pg/PgClient"
 import * as Orm from "@maple-dev/effect-orm/database"
 import { CompiledQueryDecodeError, postgresDialect, QueryBuilderError } from "@maple-dev/effect-orm/postgres"
-import { Context, Duration, Effect, Layer, Redacted, Schema, type Scope } from "effect"
+import { Context, Duration, Effect, Layer, Redacted, Schema, type Scope, UndefinedOr } from "effect"
 import type * as Reactivity from "effect/reactivity/Reactivity"
 import * as SqlClient from "effect/sql/SqlClient"
 import { SqlError } from "effect/sql/SqlError"
@@ -113,9 +113,9 @@ export const makeMaplePgClient = (
 	PgClient.make({
 		url: Redacted.make(connectionString),
 		maxConnections: options?.maxConnections ?? 5,
-		...(options?.connectTimeoutSeconds === undefined
-			? undefined
-			: { connectTimeout: Duration.seconds(options.connectTimeoutSeconds) }),
+		...UndefinedOr.map(options?.connectTimeoutSeconds, (connectTimeoutSeconds) => ({
+			connectTimeout: Duration.seconds(connectTimeoutSeconds),
+		})),
 		// Unnamed statements only, as the node-postgres pool did: a named prepared
 		// statement belongs to one connection, and a pooler in front of Postgres
 		// (PSBouncer, Hyperdrive) need not hand that same connection back.

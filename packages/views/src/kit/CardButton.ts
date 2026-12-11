@@ -2,6 +2,7 @@
 // @effect-diagnostics experimentalApiUsage:off
 import type { Html } from "effect/ui/html"
 import { cardButtonClass } from "./card-button.helpers"
+import { UndefinedOr } from "effect"
 
 // `CardButton` (Effect UI): a whole card as one click target, as `../ui/card-button`; chain
 // `.on("click", message)`. `CardLink` is its look on a link. `className` owns the layout.
@@ -21,8 +22,9 @@ export const CardButton = <M>(h: Html.H<M>, options: CardButtonOptions = {}) =>
 		.attrs({
 			type: "button",
 			class: cardButtonClass(options.isSelected, options.className),
-			"aria-pressed":
-				options.isSelected === undefined ? undefined : options.isSelected ? "true" : "false",
+			"aria-pressed": UndefinedOr.map(options.isSelected, (isSelected) =>
+				isSelected ? "true" : "false",
+			),
 			"aria-label": options.label,
 		})
 		.disabled(options.isDisabled ?? false)

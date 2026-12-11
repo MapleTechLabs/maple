@@ -1,5 +1,5 @@
 import { assert, describe, it } from "@effect/vitest"
-import { Effect, String as Str } from "effect"
+import { Effect, String as Str, UndefinedOr } from "effect"
 import { HttpClientRequest, HttpClientResponse } from "effect/http"
 import { readTextPrefix, readTextWithin, ResponseTooLargeError } from "./index"
 
@@ -21,7 +21,10 @@ const chunked = (chunks: ReadonlyArray<string>, headers?: Record<string, string>
 	)
 	const response = HttpClientResponse.fromWeb(
 		HttpClientRequest.get("https://api.example.com/x"),
-		new Response(body, headers === undefined ? undefined : { headers }),
+		new Response(
+			body,
+			UndefinedOr.map(headers, (headers) => ({ headers })),
+		),
 	)
 	return { response, pulled }
 }

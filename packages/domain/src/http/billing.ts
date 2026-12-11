@@ -1,6 +1,6 @@
 import { HttpApiEndpoint, HttpApiGroup } from "effect/http-api"
 import { ProductId } from "../product"
-import { Effect, Schema, Array as Arr } from "effect"
+import { Effect, Schema, Array as Arr, UndefinedOr } from "effect"
 import { AiCreditSource } from "../billing"
 import { TAX_ID_TYPE_VALUES } from "../billing-tax-ids"
 import { CodeReviewSpend } from "./code-review"
@@ -352,10 +352,8 @@ export const mergeSpendLimits = (
 					{
 						featureId: limit.featureId,
 						enabled: limit.enabled,
-						...(limit.limitType !== undefined ? { limitType: limit.limitType } : undefined),
-						...(limit.overageLimit !== undefined
-							? { overageLimit: limit.overageLimit }
-							: undefined),
+						...UndefinedOr.map(limit.limitType, (limitType) => ({ limitType })),
+						...UndefinedOr.map(limit.overageLimit, (overageLimit) => ({ overageLimit })),
 					},
 				],
 	)

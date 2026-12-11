@@ -17,7 +17,7 @@ import {
 	quoteWhereValue,
 	splitCsv,
 } from "@maple/domain/where-clause"
-import { Match, Array as Arr, Record as Rec, String as Str, Option, Result } from "effect"
+import { Match, Array as Arr, Record as Rec, String as Str, Option, Result, UndefinedOr } from "effect"
 
 export * from "./where-key-rules"
 
@@ -464,6 +464,7 @@ function applyOrGroup<A extends AttributeFilterAccumulator>(
 				: next.resourceAttributeFilters.length === 1 && next.attributeFilters.length === 0
 					? "resourceAttributeFilters"
 					: undefined
+		// oxlint-disable-next-line maple/no-manual-undefined-map -- a generic call widens `map`'s literal union to `string`
 		const filter = map === undefined ? undefined : next[map][0]
 		if (memberWarnings.length > 0 || setsOtherField || map === undefined || filter === undefined) {
 			warnings.push(`${source} OR group ignored: only attribute filters can be OR-ed: ${label}`)
@@ -1526,7 +1527,7 @@ export function buildTimeseriesQuerySpec(query: QueryBuilderQueryDraftPayload): 
 
 	// Opt-in top-N series cap. Parsed from the builder's string field; a blank,
 	// zero, negative, or non-integer value disables the cap.
-	const seriesLimitRaw = query.seriesLimit === undefined ? undefined : Str.trim(query.seriesLimit)
+	const seriesLimitRaw = UndefinedOr.map(query.seriesLimit, (seriesLimit) => Str.trim(seriesLimit))
 	const seriesLimitParsed = seriesLimitRaw ? Number.parseInt(seriesLimitRaw, 10) : Number.NaN
 	const seriesLimit =
 		Number.isInteger(seriesLimitParsed) && seriesLimitParsed > 0 ? seriesLimitParsed : undefined
@@ -1835,9 +1836,7 @@ export function buildTimeseriesQuerySpec(query: QueryBuilderQueryDraftPayload): 
 			kind: "timeseries",
 			source: "metrics",
 			metric: query.aggregation as MetricsMetric,
-			...(query.spaceAggregation === undefined
-				? undefined
-				: { spaceAggregation: query.spaceAggregation }),
+			...UndefinedOr.map(query.spaceAggregation, (spaceAggregation) => ({ spaceAggregation })),
 			groupBy,
 			filters: specFilters,
 			bucketSeconds,

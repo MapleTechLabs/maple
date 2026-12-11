@@ -7,7 +7,7 @@ import {
 	GcpProjectId,
 	GcpResourceNumber,
 } from "@maple/primitives"
-import { Array as Arr, Option, Schema, String as Str } from "effect"
+import { Array as Arr, Option, Schema, String as Str, UndefinedOr } from "effect"
 
 // Findings Maple pulls from a cloud's own security services, stored per finding at its latest
 // version: the AWS connection's `security` module (four services) and the GCP connector's
@@ -121,7 +121,7 @@ export const cloudFindingSeverityOfScore = (score: number): CloudFindingSeverity
 
 /** Security Hub and Inspector labels; anything unrecognised (`UNTRIAGED`) reads as info. */
 export const cloudFindingSeverityOfLabel = (label: string | undefined): CloudFindingSeverity => {
-	switch (label === undefined ? undefined : Str.toUpperCase(label)) {
+	switch (UndefinedOr.map(label, (label) => Str.toUpperCase(label))) {
 		case "CRITICAL":
 			return "critical"
 		case "HIGH":

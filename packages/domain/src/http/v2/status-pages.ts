@@ -1,5 +1,5 @@
 import { HttpApi, HttpApiEndpoint, HttpApiGroup, OpenApi } from "effect/http-api"
-import { Option, Schema, Struct, Array as Arr, Record as Rec, String as Str } from "effect"
+import { Option, Schema, Struct, Array as Arr, Record as Rec, String as Str, UndefinedOr } from "effect"
 import {
 	StatusPageAutoIncidents,
 	StatusPageComponentId,
@@ -769,7 +769,7 @@ export const normalizeStatusPageConfig = (config: StatusPageConfig) => {
 			border: hexOrNull(theme.border),
 		},
 		components: Arr.map(config.components, (component) => ({
-			...(component.id === undefined ? undefined : { id: component.id }),
+			...UndefinedOr.map(component.id, (id) => ({ id })),
 			name: Str.trim(component.name),
 			description: textOrNull(component.description),
 			group: textOrNull(component.group),
@@ -895,7 +895,7 @@ export const diffStatusPageConfig = (
 			(c) => c.name,
 		),
 		updated: Arr.flatMap(after.components, (component) => {
-			const previous = component.id === undefined ? undefined : existing.get(component.id)
+			const previous = UndefinedOr.map(component.id, (id) => existing.get(id))
 			if (previous === undefined) return []
 			const changed = Arr.some(
 				COMPONENT_CONFIG_FIELDS,

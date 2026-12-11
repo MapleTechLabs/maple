@@ -1,5 +1,5 @@
 import { AlertIncidentDocument, AlertRuleDocument } from "@maple/domain/http"
-import { Schema, Array as Arr } from "effect"
+import { Schema, Array as Arr, UndefinedOr } from "effect"
 import { describe, expect, it } from "vitest"
 
 import { defaultRuleForm } from "./form-utils"
@@ -228,7 +228,7 @@ describe("incident lines", () => {
 				lastObservedValue: 2,
 				status: "open",
 				resolvedAt: null,
-				...(groupLabel === undefined ? undefined : { groupLabel }),
+				...UndefinedOr.map(groupLabel, (groupLabel) => ({ groupLabel })),
 			})
 		expect(incidentTitle(anomaly("checkout (production)"))).toBe("Anomaly on checkout (production)")
 		expect(incidentScope(anomaly("checkout (production)"))).toBe("checkout (production)")

@@ -1,5 +1,5 @@
 import { makeCloudEvent } from "./event"
-import { Result, Schema, Array as Arr } from "effect"
+import { Result, Schema, Array as Arr, UndefinedOr } from "effect"
 import type {
 	JsonValue,
 	MapleCloudEvent,
@@ -247,7 +247,9 @@ export class CompiledProjectionRegistry {
 					new ProjectionInvalid({ message: "projection acceptance time must be a valid instant" }),
 				)
 
-			for (const projection of this.#byTenantAndSourceKind.get(signal.tenantId)?.get(signal.sourceKind) ?? []) {
+			for (const projection of this.#byTenantAndSourceKind
+				.get(signal.tenantId)
+				?.get(signal.sourceKind) ?? []) {
 				if (acceptedAtNanos < projection.activeFromNanos) continue
 				const evaluation = projection.evaluate(signal)
 				for (const field of evaluation.typeMismatches)
@@ -263,8 +265,8 @@ export class CompiledProjectionRegistry {
 						projectorVersion: projection.projector.version,
 						outputType: projection.projector.outputType,
 						dataSchema: projection.projector.dataSchema,
-						...(projected.subject === undefined ? undefined : { subject: projected.subject }),
-						...(projected.time === undefined ? undefined : { time: projected.time }),
+						...UndefinedOr.map(projected.subject, (subject) => ({ subject })),
+						...UndefinedOr.map(projected.time, (time) => ({ time })),
 						data: projection.projector.decodeOutput(projected.data),
 					})
 				}).pipe(Result.flatMap((result) => result))

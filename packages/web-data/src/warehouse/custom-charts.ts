@@ -7,7 +7,17 @@ import {
 	type QuerySpec,
 	type TracesMetric,
 } from "@maple/domain/query-engine"
-import { Clock, Effect, Option, Order, Schema, Array as Arr, Record as Rec, String as Str } from "effect"
+import {
+	Clock,
+	Effect,
+	Option,
+	Order,
+	Schema,
+	Array as Arr,
+	Record as Rec,
+	String as Str,
+	UndefinedOr,
+} from "effect"
 
 import {
 	buildBucketTimeline,
@@ -55,9 +65,9 @@ const asDeploymentEnv = Schema.decodeUnknownSync(DeploymentEnvironment)
 export const toEnvFilter = (
 	environments: ReadonlyArray<DeploymentEnvironment> | undefined,
 ): ReadonlyArray<DeploymentEnvironment> | undefined =>
-	environments === undefined
-		? undefined
-		: Arr.map(environments, (e) => (e === "unknown" ? asDeploymentEnv("") : e))
+	UndefinedOr.map(environments, (environments) =>
+		Arr.map(environments, (e) => (e === "unknown" ? asDeploymentEnv("") : e)),
+	)
 
 // SpanMetrics connector metric names — namespaced first, then default. Both are
 // matched in a single `MetricName IN (...)` query (see `querySpanMetricsCalls`),
@@ -324,7 +334,7 @@ function buildTimeseriesQuerySpec(data: CustomChartTimeSeriesDecoded): QuerySpec
 			source: "traces",
 			metric: data.metric as TracesMetric,
 			apdexThresholdMs: data.apdexThresholdMs,
-			groupBy: groupBy === undefined ? undefined : [groupBy],
+			groupBy: UndefinedOr.map(groupBy, (groupBy) => [groupBy]),
 			filters: {
 				serviceName: data.filters?.serviceName,
 				spanName: data.filters?.spanName,
@@ -353,7 +363,7 @@ function buildTimeseriesQuerySpec(data: CustomChartTimeSeriesDecoded): QuerySpec
 			kind: "timeseries",
 			source: "logs",
 			metric: "count",
-			groupBy: groupBy === undefined ? undefined : [groupBy],
+			groupBy: UndefinedOr.map(groupBy, (groupBy) => [groupBy]),
 			filters: {
 				serviceName: data.filters?.serviceName,
 				severity: data.filters?.severity,

@@ -5,7 +5,7 @@ import { Mount, type View } from "effect/ui"
 import type { Html } from "effect/ui/html"
 import { nonZeroOr } from "@maple/ui/lib/number"
 import { getBezierPath, Position } from "@xyflow/system"
-import { Array as Arr, Effect, Option, Queue, Stream } from "effect"
+import { Array as Arr, Effect, Option, Queue, Stream, UndefinedOr } from "effect"
 import {
 	ANIMATION_ATTRIBUTE,
 	attachFlowCanvas,
@@ -141,7 +141,7 @@ export const FlowHandle = <M>(
 		"data-id": `${FLOW_ID}-${nodeId}-${options.handleId ?? "null"}-${type}`,
 		"data-nodeid": nodeId,
 		"data-handleid": options.handleId,
-		style: options.style === undefined ? undefined : styleText(options.style),
+		style: UndefinedOr.map(options.style, (style) => styleText(style)),
 		"aria-label": options.ariaLabel,
 	})
 

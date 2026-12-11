@@ -1,4 +1,4 @@
-import { Option, Schema, String as Str } from "effect"
+import { Option, Schema, String as Str, UndefinedOr } from "effect"
 import { ChatConnectorId } from "@maple/primitives"
 import { VcsAccountType, VcsRepoSelection } from "./vcs"
 
@@ -86,7 +86,7 @@ export const encodeOAuthReturnHash = (request: {
 }): string =>
 	`#${new URLSearchParams({
 		[HASH_KEY]: request.flow,
-		...(request.connector === undefined ? undefined : { connector: request.connector }),
+		...UndefinedOr.map(request.connector, (connector) => ({ connector })),
 		q: request.query,
 	}).toString()}`
 

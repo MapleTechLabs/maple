@@ -32,6 +32,7 @@ import {
 	Schema,
 	Semaphore,
 	String as Str,
+	UndefinedOr,
 } from "effect"
 import { HttpClient, HttpClientRequest, type HttpClientResponse } from "effect/http"
 import type { ConnectorConfig, InboundAction, InboundMessage } from "../../ingress"
@@ -330,7 +331,7 @@ export const discordOutbound: ChatOutbound<HttpClient.HttpClient | ConnectorCred
 						: `Discord answered ${response.status}`,
 					{
 						status: response.status,
-						...(reason === undefined ? undefined : { reason }),
+						...UndefinedOr.map(reason, (reason) => ({ reason })),
 					},
 				)
 			}

@@ -2,7 +2,7 @@ import { formatWarehouseDateTime, formatWarehouseDateTimeMs } from "@maple/query
 import { snapTimestamp } from "@maple/web-data/lib/time-range"
 import { computeTraceTimeWindow } from "@maple/web-data/lib/trace-time-window"
 import { TraceId } from "@maple/domain"
-import { Option, Schema, Array as Arr, String as Str } from "effect"
+import { Option, Schema, Array as Arr, String as Str, UndefinedOr } from "effect"
 import { LogRecord } from "@maple/views/kit/logs/log-row-view"
 import { LogsRequest } from "../log-source"
 
@@ -102,9 +102,10 @@ export const mergeLogContext = (
 /** The trace's window as the request sends it: whole-second bounds snapped to 15 s. */
 export const traceWindow = (timestamp: string) => {
 	const window = computeTraceTimeWindow(timestamp)
-	return window === undefined
-		? undefined
-		: { startTime: snapTimestamp(window.startTime), endTime: snapTimestamp(window.endTime) }
+	return UndefinedOr.map(window, (window) => ({
+		startTime: snapTimestamp(window.startTime),
+		endTime: snapTimestamp(window.endTime),
+	}))
 }
 
 export const traceLogsInput = (

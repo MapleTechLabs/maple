@@ -8,6 +8,7 @@ import {
 	QUERY_RESULT_ENDPOINTS,
 	RAW_SQL_ENDPOINT,
 } from "./access"
+import { UndefinedOr } from "effect"
 
 /**
  * A stored data source lowered to "which endpoint, with which params".
@@ -63,11 +64,9 @@ export function toWidgetRequest(dataSource: unknown): WidgetRequest | null {
 			endpoint: PROMQL_ENDPOINT,
 			params: {
 				promql: promql.query,
-				...(promql.legendFormat === undefined ? undefined : { legendFormat: promql.legendFormat }),
-				...(promql.minStepSeconds === undefined
-					? undefined
-					: { minStepSeconds: promql.minStepSeconds }),
-				...(promql.displayType === undefined ? undefined : { displayType: promql.displayType }),
+				...UndefinedOr.map(promql.legendFormat, (legendFormat) => ({ legendFormat })),
+				...UndefinedOr.map(promql.minStepSeconds, (minStepSeconds) => ({ minStepSeconds })),
+				...UndefinedOr.map(promql.displayType, (displayType) => ({ displayType })),
 			},
 		}
 	}

@@ -10,6 +10,7 @@ import {
 	Array as Arr,
 	Record as Rec,
 	String as Str,
+	UndefinedOr,
 } from "effect"
 import * as SecureRandom from "effect/crypto/SecureRandom"
 import { Base64 } from "effect/encoding"
@@ -234,7 +235,7 @@ export const make = (
 					stats,
 					rows: decodeRows(
 						body,
-						{ ...info, ...(exceptionTag === undefined ? undefined : { exceptionTag }) },
+						{ ...info, ...UndefinedOr.map(exceptionTag, (exceptionTag) => ({ exceptionTag })) },
 						options.limits ?? {},
 						stats,
 					),

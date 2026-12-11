@@ -1,7 +1,7 @@
 import * as Command from "effect/cli/Command"
 import * as Argument from "effect/cli/Argument"
 import * as Flag from "effect/cli/Flag"
-import { Effect, Option, Array as Arr, String as Str } from "effect"
+import { Effect, Option, Array as Arr, String as Str, UndefinedOr } from "effect"
 import * as f from "../lib/flags"
 import { printResult } from "../lib/output"
 import { promqlView } from "../lib/promql-view"
@@ -103,13 +103,13 @@ export const promql = Command.make("promql", {
 			const window = yield* evaluationWindow({
 				range,
 				instant: a.instant,
-				...(step === undefined ? undefined : { step }),
+				...UndefinedOr.map(step, (step) => ({ step })),
 			})
 			const output = yield* Ops.promqlQuery({
 				query: a.query,
 				expr,
 				window,
-				...(step === undefined ? undefined : { step }),
+				...UndefinedOr.map(step, (step) => ({ step })),
 			})
 			yield* printResult(output, promqlView(`No series matched in ${describeWindow(a, range)}`))
 		}),

@@ -10,7 +10,7 @@ import { LoadFailure } from "@maple/views/data/load-failure"
 import { RELOAD_SPIN, SEARCH_DEBOUNCE } from "@maple/views/data/timing.helpers"
 import { FilterSectionsMessage, FilterSectionsModel } from "@maple/views/kit/filters/FilterSections"
 import type { FilterOption } from "@maple/views/kit/filters/filter-section.helpers"
-import { Array as Arr, Duration, Effect, Option, Schema, String as Str } from "effect"
+import { Array as Arr, Duration, Effect, Option, Schema, String as Str, UndefinedOr } from "effect"
 import { HttpClient } from "effect/http"
 import { AsyncResult } from "effect/reactivity"
 import { NativePageProps, rangeOf } from "../../context"
@@ -151,7 +151,7 @@ export const visibleEntries = (
 	filters: ServicesFilters,
 ): ReadonlyArray<ServiceCatalogEntry> => {
 	const all = Option.getOrElse(AsyncResult.value(catalog), () => [])
-	const needle = filters.search === undefined ? undefined : Str.toLowerCase(filters.search)
+	const needle = UndefinedOr.map(filters.search, (search) => Str.toLowerCase(search))
 	return needle ? Arr.filter(all, (entry) => Str.includes(needle)(Str.toLowerCase(entry.serviceName))) : all
 }
 

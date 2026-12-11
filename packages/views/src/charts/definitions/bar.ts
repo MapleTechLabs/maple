@@ -3,7 +3,7 @@ import { findFirstPartialIndex, trimEmptyTrailingBuckets } from "../plot/partial
 import { bucketTimeScale, minBarLength } from "../plot/plot-scales"
 import { timeseriesXAxis } from "../plot/timeseries-axis"
 import { barY, type ChartValue, defineChart, group } from "@tanstack/charts"
-import { Option, Array as Arr } from "effect"
+import { Option, Array as Arr, UndefinedOr } from "effect"
 import { thresholdMarks } from "./threshold-marks"
 import { ChartTooltip, type ChartSpec } from "../chart-spec"
 import {
@@ -157,16 +157,14 @@ export const buildQueryBuilderBar = (spec: BarSpec): BuiltChart<BarCell, ChartVa
 		visibleKeys,
 		unit,
 		stacked: spec.stacked,
-		...(axis === undefined
-			? undefined
-			: {
-					logScale: axis.logScale,
-					...(axis.softMin === null ? undefined : { softMin: axis.softMin }),
-					...(axis.softMax === null ? undefined : { softMax: axis.softMax }),
-					...(axis.max === undefined ? undefined : { max: axis.max }),
-					...(axis.zeroLabel === undefined ? undefined : { zeroLabel: axis.zeroLabel }),
-					thresholds: axis.thresholds,
-				}),
+		...UndefinedOr.map(axis, (axis) => ({
+			logScale: axis.logScale,
+			...(axis.softMin === null ? undefined : { softMin: axis.softMin }),
+			...(axis.softMax === null ? undefined : { softMax: axis.softMax }),
+			...UndefinedOr.map(axis.max, (max) => ({ max })),
+			...UndefinedOr.map(axis.zeroLabel, (zeroLabel) => ({ zeroLabel })),
+			thresholds: axis.thresholds,
+		})),
 	})
 	const floor = yAxis.domain[0]
 	const floored = (value: number) => Math.max(floor, value)

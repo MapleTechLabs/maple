@@ -16,7 +16,7 @@ import { resolveWorkerEnv } from "@maple/infra/secret-guard"
 import { dischargeRuntimeContext } from "@maple/infra/worker-runtime"
 import { WorkerTelemetry } from "@maple/infra/worker-telemetry"
 import * as Cloudflare from "@alchemy.run/cloudflare"
-import { Clock, Effect } from "effect"
+import { Clock, Effect, UndefinedOr } from "effect"
 import * as SecureRandom from "effect/crypto/SecureRandom"
 import { FetchHttpClient, HttpClient, HttpServerRequest, HttpServerResponse } from "effect/http"
 import { handleRequest, sharedHostMatcher } from "./handler"
@@ -34,10 +34,10 @@ const props = Effect.gen(function* () {
 		// The status domain serves `/s/<org key>/<slug>`; every other host but workers.dev is a custom domain.
 		env: {
 			...env,
-			...(stack.domains.status === undefined ? undefined : { MAPLE_STATUS_HOST: stack.domains.status }),
+			...UndefinedOr.map(stack.domains.status, (status) => ({ MAPLE_STATUS_HOST: status })),
 		},
 		// Pages are served at `/s/<org key>/<slug>`; prd and previews on their status domain, dev stages on workers.dev.
-		...(stack.domains.status === undefined ? undefined : { domain: stack.domains.status }),
+		...UndefinedOr.map(stack.domains.status, (status) => ({ domain: status })),
 		workersDev: true,
 		// The link preview's fonts, as Data modules: this Worker has no static assets.
 		rules: [{ globs: ["**/*.ttf"] }],

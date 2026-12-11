@@ -49,7 +49,7 @@ import {
 } from "@maple/backend/services/sourcemaps/StackSymbolicator"
 import { type ChatSessionNamespace, chatSessionsLayerIfBound } from "@maple/backend/platform/chat-sessions"
 import { envPorts } from "@maple/backend/platform/env-ports"
-import { Cause, Clock, Effect, Layer, Option, Array as Arr, Record as Rec } from "effect"
+import { Cause, Clock, Effect, Layer, Option, Array as Arr, Record as Rec, UndefinedOr } from "effect"
 import { FetchHttpClient } from "effect/http"
 import { isLaneOf, scheduleFor, type TickLane } from "./schedule.ts"
 import type { AlertingWorkerEnv } from "./worker.ts"
@@ -227,15 +227,11 @@ const makeTick = <A, E, R>(
 	run.pipe(
 		Effect.tap((result) => {
 			const annotations = annotationsFor(result)
-			const namespacedAnnotations =
-				annotations === undefined
-					? undefined
-					: Rec.fromEntries(
-							Arr.map(Rec.toEntries(annotations), ([key, value]) => [
-								`maple.alerting.${key}`,
-								value,
-							]),
-						)
+			const namespacedAnnotations = UndefinedOr.map(annotations, (annotations) =>
+				Rec.fromEntries(
+					Arr.map(Rec.toEntries(annotations), ([key, value]) => [`maple.alerting.${key}`, value]),
+				),
+			)
 			return namespacedAnnotations === undefined
 				? Effect.void
 				: Effect.logInfo("Alerting tick completed").pipe(

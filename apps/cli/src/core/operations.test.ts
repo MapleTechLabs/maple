@@ -1,6 +1,17 @@
 import { describe, it } from "@effect/vitest"
 import { strict as assert } from "node:assert"
-import { Cause, Effect, Exit, Layer, Option, Schema, Tracer, Array as Arr, String as Str } from "effect"
+import {
+	Cause,
+	Effect,
+	Exit,
+	Layer,
+	Option,
+	Schema,
+	Tracer,
+	Array as Arr,
+	String as Str,
+	UndefinedOr,
+} from "effect"
 import {
 	FetchHttpClient,
 	HttpClient,
@@ -358,12 +369,9 @@ describe("serviceMap in local mode", () => {
 			const { result, sqls } = yield* run()
 			assert.strictEqual(result.edges.length, 2)
 			assert.deepStrictEqual(
-				result.databases === undefined
-					? undefined
-					: Arr.map(
-							result.databases,
-							(d) => `${d.sourceService} -> ${d.dbSystem}/${d.dbNamespace}`,
-						),
+				UndefinedOr.map(result.databases, (databases) =>
+					Arr.map(databases, (d) => `${d.sourceService} -> ${d.dbSystem}/${d.dbNamespace}`),
+				),
 				["api -> postgresql/shop"],
 			)
 			assert.strictEqual(result.external, undefined)
@@ -386,9 +394,9 @@ describe("serviceMap in local mode", () => {
 			)
 			assert.strictEqual(result.databases?.length, 1)
 			assert.deepStrictEqual(
-				result.external === undefined
-					? undefined
-					: Arr.map(result.external, (e) => `${e.targetType} ${e.targetName}`),
+				UndefinedOr.map(result.external, (external) =>
+					Arr.map(external, (e) => `${e.targetType} ${e.targetName}`),
+				),
 				["http api.stripe.com"],
 			)
 		}),

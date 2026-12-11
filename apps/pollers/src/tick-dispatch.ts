@@ -4,7 +4,7 @@
  * over a self service binding instead, and that invocation is placed.
  */
 import { authorizeWebSelfHop, dispatchSelfHop, readBoundedFailureBody } from "@maple/infra/self-hop"
-import { Effect, Schema } from "effect"
+import { Effect, Schema, UndefinedOr } from "effect"
 import { HttpClientRequest } from "effect/http"
 import { clampDeadlineMs, isLaneOf, type PollerTickLane } from "./schedule.ts"
 
@@ -96,7 +96,7 @@ export const dispatchPollerTick = Effect.fn("pollers.dispatch_tick")(function* (
 					new PollerTickDispatchError({
 						message: "Placed poller tick request failed",
 						failure: error.failure,
-						...(error.cause === undefined ? undefined : { cause: error.cause }),
+						...UndefinedOr.map(error.cause, (cause) => ({ cause })),
 					}),
 				),
 		}),
@@ -111,13 +111,13 @@ export const dispatchPollerTick = Effect.fn("pollers.dispatch_tick")(function* (
 	const body = yield* readBoundedFailureBody(response)
 	yield* Effect.annotateCurrentSpan({
 		"http.response.status_code": response.status,
-		...(ray === undefined ? undefined : { "maple.pollers.tick_ray": ray }),
+		...UndefinedOr.map(ray, (ray) => ({ "maple.pollers.tick_ray": ray })),
 		...(body === "" ? undefined : { "maple.pollers.tick_body": body }),
 	})
 	return yield* new PollerTickDispatchError({
 		message: `Placed poller tick answered ${response.status}`,
 		status: response.status,
-		...(ray === undefined ? undefined : { ray }),
+		...UndefinedOr.map(ray, (ray) => ({ ray })),
 		...(body === "" ? undefined : { body }),
 	})
 })
@@ -163,6 +163,8 @@ export const authorizePollerTickRequest = Effect.fnUntraced(function* (
 	return {
 		cron,
 		lane,
-		...(parsedTimeout === undefined ? undefined : { timeoutMs: clampDeadlineMs(cron, parsedTimeout) }),
+		...UndefinedOr.map(parsedTimeout, (parsedTimeout) => ({
+			timeoutMs: clampDeadlineMs(cron, parsedTimeout),
+		})),
 	} satisfies PlacedPollerTick
 })

@@ -15,7 +15,7 @@ import {
 	reviewerMention,
 	scorePrReview,
 } from "./pr-review-rules"
-import { Array as Arr, String as Str } from "effect"
+import { Array as Arr, String as Str, UndefinedOr } from "effect"
 
 describe("normalizePrReviewSubmission", () => {
 	it("keeps a finding that names a file and a new-side line", () => {
@@ -430,12 +430,10 @@ describe("confidencePrReview", () => {
 						]
 					: [],
 			findings,
-			...(extra.tests === undefined ? undefined : { tests: extra.tests }),
-			...(extra.risk === undefined ? undefined : { risk: extra.risk }),
-			...(extra.unreviewed === undefined ? undefined : { unreviewed: extra.unreviewed }),
-			...(extra.confidence === undefined
-				? undefined
-				: { confidence: extra.confidence, confidenceReason: "why" }),
+			...UndefinedOr.map(extra.tests, (tests) => ({ tests })),
+			...UndefinedOr.map(extra.risk, (risk) => ({ risk })),
+			...UndefinedOr.map(extra.unreviewed, (unreviewed) => ({ unreviewed })),
+			...UndefinedOr.map(extra.confidence, (confidence) => ({ confidence, confidenceReason: "why" })),
 		})
 	const score = (...args: Parameters<typeof reportWith>) =>
 		confidencePrReview(reportWith(...args))?.confidence

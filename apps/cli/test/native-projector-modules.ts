@@ -16,7 +16,7 @@ import {
 import { createHash } from "node:crypto"
 import { serverPidPath, storeMarkerPath, storeOpenMarkerPath } from "@maple/local-server/store-version"
 import { tmpdir } from "node:os"
-import { Schema, Array as Arr, String as Str } from "effect"
+import { Schema, Array as Arr, String as Str, UndefinedOr } from "effect"
 import { join, resolve } from "node:path"
 
 const bundle = resolve(process.argv[2] ?? "dist")
@@ -113,7 +113,7 @@ const request = async (path: string, body?: unknown) => {
 			"content-type": "application/json",
 			"x-maple-maintenance-token": Str.trim(readFileSync(`${data}.maintenance-token`, "utf8")),
 		},
-		body: body === undefined ? undefined : JSON.stringify(body),
+		body: UndefinedOr.map(body, (body) => JSON.stringify(body)),
 		signal: AbortSignal.timeout(10_000),
 	})
 	ok(response.ok, `${path}: HTTP ${response.status}: ${await response.clone().text()}`)
