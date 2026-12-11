@@ -33,10 +33,8 @@ export interface PlanetScaleInfraTimeseriesRow {
 	queriesSamples: number
 	queries: number | null
 	queryErrors: number | null
-	rowsSamples: number
 	rowsRead: number | null
 	rowsWritten: number | null
-	latencySamples: number
 	/** Milliseconds. */
 	latencyP50Ms: number | null
 	latencyP95Ms: number | null
@@ -54,9 +52,47 @@ export interface PlanetScaleInfraTimeseriesRow {
 	clusterRamBytes: number | null
 }
 
-/** A bucket's value when its series sampled there, else null: a gap, never a zero. */
-const sampled = (row: Record<string, unknown>, samplesKey: string, key: string): number | null =>
-	Number(row[samplesKey] ?? 0) > 0 ? Number(row[key] ?? 0) : null
+/** A bucket's value when its series sampled there and the field is present, else null: a gap, never a zero. */
+const sampled = (row: Record<string, unknown>, samplesKey: string, key: string): number | null => {
+	const value = row[key]
+	return Number(row[samplesKey] ?? 0) > 0 && value != null ? Number(value) : null
+}
+
+/** One warehouse row as the page reads it: an absent series or field is a gap (null). */
+export const planetscaleInfraRow = (row: Record<string, unknown>): PlanetScaleInfraTimeseriesRow => {
+	const samples = Number(row.storageSamples ?? 0)
+	return {
+		bucket: wireString(row.bucket),
+		connectionsAvg: Number(row.connectionsAvg ?? 0),
+		cpuMaxPercent: Number(row.cpuMaxPercent ?? 0),
+		memMaxPercent: Number(row.memMaxPercent ?? 0),
+		replicaLagMaxSeconds: Number(row.replicaLagMaxSeconds ?? 0),
+		// Buckets with no free-space sample get null, not 0%: a gap in the
+		// series must read as a gap, never as an empty disk.
+		storageUsedPercent: samples > 0 ? Number(row.storageUsedPercent ?? 0) : null,
+		storageCapacityBytes: sampled(row, "storageSamples", "storageCapacityBytes"),
+		storageUsedBytes: sampled(row, "storageSamples", "storageUsedBytes"),
+		walBytes: sampled(row, "walSamples", "walBytes"),
+		queriesSamples: Number(row.queriesSamples ?? 0),
+		queries: sampled(row, "queriesSamples", "queries"),
+		queryErrors: sampled(row, "queryErrorsSamples", "queryErrors"),
+		rowsRead: sampled(row, "rowsReadSamples", "rowsRead"),
+		rowsWritten: sampled(row, "rowsWrittenSamples", "rowsWritten"),
+		latencyP50Ms: sampled(row, "latencyP50Samples", "latencyP50Ms"),
+		latencyP95Ms: sampled(row, "latencyP95Samples", "latencyP95Ms"),
+		latencyP99Ms: sampled(row, "latencyP99Samples", "latencyP99Ms"),
+		iopsSamples: Number(row.iopsSamples ?? 0),
+		iops: sampled(row, "iopsSamples", "iops"),
+		rssSamples: Number(row.rssSamples ?? 0),
+		cacheSamples: Number(row.cacheSamples ?? 0),
+		memRssBytes: sampled(row, "rssSamples", "memRssBytes"),
+		memCacheBytes: sampled(row, "cacheSamples", "memCacheBytes"),
+		clusterSamples: Number(row.clusterSamples ?? 0),
+		clusterName: row.clusterName == null || row.clusterName === "" ? null : wireString(row.clusterName),
+		clusterCpuCores: sampled(row, "clusterCpuSamples", "clusterCpuCores"),
+		clusterRamBytes: sampled(row, "clusterRamSamples", "clusterRamBytes"),
+	}
+}
 
 const GetPlanetScaleInfraTimeseriesInputSchema = Schema.Struct({
 	database: Schema.String,
@@ -245,45 +281,7 @@ export const getPlanetScaleInfraTimeseries = Effect.fn("QueryEngine.getPlanetSca
 		)
 
 		return {
-			buckets: Arr.map(result.data, (row): PlanetScaleInfraTimeseriesRow => {
-				const samples = Number(row.storageSamples ?? 0)
-				return {
-					bucket: wireString(row.bucket),
-					connectionsAvg: Number(row.connectionsAvg ?? 0),
-					cpuMaxPercent: Number(row.cpuMaxPercent ?? 0),
-					memMaxPercent: Number(row.memMaxPercent ?? 0),
-					replicaLagMaxSeconds: Number(row.replicaLagMaxSeconds ?? 0),
-					// Buckets with no free-space sample get null, not 0% — a gap in the
-					// series must read as a gap, never as an empty disk.
-					storageUsedPercent: samples > 0 ? Number(row.storageUsedPercent ?? 0) : null,
-					storageCapacityBytes: sampled(row, "storageSamples", "storageCapacityBytes"),
-					storageUsedBytes: sampled(row, "storageSamples", "storageUsedBytes"),
-					walBytes: sampled(row, "walSamples", "walBytes"),
-					queriesSamples: Number(row.queriesSamples ?? 0),
-					queries: sampled(row, "queriesSamples", "queries"),
-					queryErrors: sampled(row, "queriesSamples", "queryErrors"),
-					rowsSamples: Number(row.rowsSamples ?? 0),
-					rowsRead: sampled(row, "rowsSamples", "rowsRead"),
-					rowsWritten: sampled(row, "rowsSamples", "rowsWritten"),
-					latencySamples: Number(row.latencySamples ?? 0),
-					latencyP50Ms: sampled(row, "latencySamples", "latencyP50Ms"),
-					latencyP95Ms: sampled(row, "latencySamples", "latencyP95Ms"),
-					latencyP99Ms: sampled(row, "latencySamples", "latencyP99Ms"),
-					iopsSamples: Number(row.iopsSamples ?? 0),
-					iops: sampled(row, "iopsSamples", "iops"),
-					rssSamples: Number(row.rssSamples ?? 0),
-					cacheSamples: Number(row.cacheSamples ?? 0),
-					memRssBytes: sampled(row, "rssSamples", "memRssBytes"),
-					memCacheBytes: sampled(row, "cacheSamples", "memCacheBytes"),
-					clusterSamples: Number(row.clusterSamples ?? 0),
-					clusterName:
-						row.clusterName == null || row.clusterName === ""
-							? null
-							: wireString(row.clusterName),
-					clusterCpuCores: sampled(row, "clusterSamples", "clusterCpuCores"),
-					clusterRamBytes: sampled(row, "clusterSamples", "clusterRamBytes"),
-				}
-			}),
+			buckets: Arr.map(result.data, planetscaleInfraRow),
 		}
 	},
 )

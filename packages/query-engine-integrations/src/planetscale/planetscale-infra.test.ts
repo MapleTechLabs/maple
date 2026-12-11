@@ -57,10 +57,14 @@ describe("planetscaleInfraTimeseriesSQL", () => {
 						queriesSamples: "12",
 						queries: "420.5",
 						queryErrors: "0",
-						rowsSamples: "12",
+						queryErrorsSamples: "12",
+						rowsReadSamples: "12",
+						rowsWrittenSamples: "12",
 						rowsRead: "18000",
 						rowsWritten: "900",
-						latencySamples: "12",
+						latencyP50Samples: "12",
+						latencyP95Samples: "12",
+						latencyP99Samples: "0",
 						latencyP50Ms: "1.2",
 						latencyP95Ms: "6.5",
 						latencyP99Ms: "18",
@@ -71,6 +75,8 @@ describe("planetscaleInfraTimeseriesSQL", () => {
 						memRssBytes: "1400000000",
 						memCacheBytes: "2100000000",
 						clusterSamples: "6",
+						clusterCpuSamples: "6",
+						clusterRamSamples: "6",
 						clusterCpuCores: "0.5",
 						clusterRamBytes: "4000000000",
 						clusterName: "PS-40",
@@ -93,10 +99,14 @@ describe("planetscaleInfraTimeseriesSQL", () => {
 				queriesSamples: 12,
 				queries: 420.5,
 				queryErrors: 0,
-				rowsSamples: 12,
+				queryErrorsSamples: 12,
+				rowsReadSamples: 12,
+				rowsWrittenSamples: 12,
 				rowsRead: 18000,
 				rowsWritten: 900,
-				latencySamples: 12,
+				latencyP50Samples: 12,
+				latencyP95Samples: 12,
+				latencyP99Samples: 0,
 				latencyP50Ms: 1.2,
 				latencyP95Ms: 6.5,
 				latencyP99Ms: 18,
@@ -107,6 +117,8 @@ describe("planetscaleInfraTimeseriesSQL", () => {
 				memRssBytes: 1400000000,
 				memCacheBytes: 2100000000,
 				clusterSamples: 6,
+				clusterCpuSamples: 6,
+				clusterRamSamples: 6,
 				clusterCpuCores: 0.5,
 				clusterRamBytes: 4000000000,
 				clusterName: "PS-40",
@@ -125,10 +137,14 @@ describe("planetscaleInfraTimeseriesSQL", () => {
 		// A timestamp with queries but no latency must not average latency as 0 ms:
 		// each metric averages only over timestamps whose own count is positive.
 		expect(sql).toContain("avgIf(points.queriesAt, points.queriesN > 0)")
-		// The latency family gates at the web layer via latencySamples (L2's max is unguarded),
-		// so an absent series reads as a gap, never as 0 ms.
-		expect(sql).toContain("sum(branchBuckets.latencyPts) AS latencySamples")
+		// Errors, writes and each percentile carry their own count: an errors-only or
+		// p50-only timestamp is a gap for its siblings, never a measured zero.
+		expect(sql).toContain("avgIf(points.queryErrorsAt, points.queryErrorsN > 0)")
+		expect(sql).toContain("avgIf(points.rowsWrittenAt, points.rowsWrittenN > 0)")
+		expect(sql).toContain("sum(branchBuckets.latencyP99Pts) AS latencyP99Samples")
 		expect(sql).toContain("max(branchBuckets.latencyP99)")
+		// A WAL-only timestamp must not average in as zero connections.
+		expect(sql).toContain("avgIf(points.totalConnections, points.connectionsN > 0)")
 		expect(sql).toContain("avgIf(points.iopsAt, points.iopsN > 0)")
 		// An outer alias equal to an inner column makes ClickHouse nest aggregates (code 184).
 		expect(sql).toContain("sum(branchBuckets.walPts) AS walSamples")

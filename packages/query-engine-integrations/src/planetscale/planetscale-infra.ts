@@ -77,8 +77,12 @@ export interface PlanetScaleInfraTimeseriesOutput {
 	readonly rowsWritten: number
 	/** Timestamps that reported the metric, summed over the branches; 0 = not reported. */
 	readonly queriesSamples: number
-	readonly rowsSamples: number
-	readonly latencySamples: number
+	readonly queryErrorsSamples: number
+	readonly rowsReadSamples: number
+	readonly rowsWrittenSamples: number
+	readonly latencyP50Samples: number
+	readonly latencyP95Samples: number
+	readonly latencyP99Samples: number
 	/** Milliseconds: the worst branch at the bucket's worst moment. */
 	readonly latencyP50Ms: number
 	readonly latencyP95Ms: number
@@ -89,8 +93,13 @@ export interface PlanetScaleInfraTimeseriesOutput {
 	readonly iops: number
 	readonly memRssBytes: number
 	readonly memCacheBytes: number
-	/** The branch's cluster capacity from PlanetScale's SKU table; 0 samples = unknown. */
+	/**
+	 * The cluster capacity from PlanetScale's SKU table; 0 samples = unknown. Database-wide,
+	 * all three describe the largest sized branch, so name and capacity never mix branches.
+	 */
 	readonly clusterSamples: number
+	readonly clusterCpuSamples: number
+	readonly clusterRamSamples: number
 	readonly clusterCpuCores: number
 	readonly clusterRamBytes: number
 	readonly clusterName: string | null
@@ -114,6 +123,7 @@ const timeseriesInner = () =>
 			),
 			t: $.TimeUnix,
 			totalConnections: CH.sumIf($.Value, $.MetricName.in_(...CONNECTION_METRIC_NAMES)),
+			connectionsN: CH.countIf($.MetricName.in_(...CONNECTION_METRIC_NAMES)),
 			cpuMax: CH.maxIf($.Value, $.MetricName.in_(...CPU_METRIC_NAMES)),
 			memMax: CH.maxIf($.Value, $.MetricName.in_(...MEMORY_METRIC_NAMES)),
 			lagMax: CH.maxIf($.Value, $.MetricName.in_(...REPLICA_LAG_METRIC_NAMES)),
@@ -129,22 +139,16 @@ const timeseriesInner = () =>
 			queryErrorsAt: CH.sumIf($.Value, $.MetricName.eq(API_WORKLOAD_METRIC.queryErrors)),
 			rowsReadAt: CH.sumIf($.Value, $.MetricName.eq(API_WORKLOAD_METRIC.rowsRead)),
 			rowsWrittenAt: CH.sumIf($.Value, $.MetricName.eq(API_WORKLOAD_METRIC.rowsWritten)),
-			queriesN: CH.countIf(
-				$.MetricName.in_(API_WORKLOAD_METRIC.queries, API_WORKLOAD_METRIC.queryErrors),
-			),
-			rowsN: CH.countIf(
-				$.MetricName.in_(API_WORKLOAD_METRIC.rowsRead, API_WORKLOAD_METRIC.rowsWritten),
-			),
+			queriesN: CH.countIf($.MetricName.eq(API_WORKLOAD_METRIC.queries)),
+			queryErrorsN: CH.countIf($.MetricName.eq(API_WORKLOAD_METRIC.queryErrors)),
+			rowsReadN: CH.countIf($.MetricName.eq(API_WORKLOAD_METRIC.rowsRead)),
+			rowsWrittenN: CH.countIf($.MetricName.eq(API_WORKLOAD_METRIC.rowsWritten)),
 			latencyP50: CH.maxIf($.Value, $.MetricName.eq(API_WORKLOAD_METRIC.latencyP50)),
 			latencyP95: CH.maxIf($.Value, $.MetricName.eq(API_WORKLOAD_METRIC.latencyP95)),
 			latencyP99: CH.maxIf($.Value, $.MetricName.eq(API_WORKLOAD_METRIC.latencyP99)),
-			latencyN: CH.countIf(
-				$.MetricName.in_(
-					API_WORKLOAD_METRIC.latencyP50,
-					API_WORKLOAD_METRIC.latencyP95,
-					API_WORKLOAD_METRIC.latencyP99,
-				),
-			),
+			latencyP50N: CH.countIf($.MetricName.eq(API_WORKLOAD_METRIC.latencyP50)),
+			latencyP95N: CH.countIf($.MetricName.eq(API_WORKLOAD_METRIC.latencyP95)),
+			latencyP99N: CH.countIf($.MetricName.eq(API_WORKLOAD_METRIC.latencyP99)),
 			iopsAt: CH.sumIf($.Value, $.MetricName.eq(API_POD_METRIC.iops)),
 			iopsN: CH.countIf($.MetricName.eq(API_POD_METRIC.iops)),
 			memRss: CH.sumIf($.Value, $.MetricName.eq(API_POD_METRIC.memRss)),
@@ -154,9 +158,10 @@ const timeseriesInner = () =>
 			clusterCpuAt: CH.maxIf($.Value, $.MetricName.eq("planetscale_cluster_cpu_cores")),
 			clusterCpuN: CH.countIf($.MetricName.eq("planetscale_cluster_cpu_cores")),
 			clusterRamAt: CH.maxIf($.Value, $.MetricName.eq("planetscale_cluster_ram_bytes")),
+			clusterRamN: CH.countIf($.MetricName.eq("planetscale_cluster_ram_bytes")),
 			clusterSkuAt: CH.anyIf(
 				$.Attributes.get("planetscale_cluster_name"),
-				$.MetricName.eq("planetscale_cluster_cpu_cores"),
+				$.MetricName.in_(...CLUSTER_METRIC_NAMES),
 			),
 		}))
 		// One row per (branch, instant): the series of one instant collapse here, and
@@ -173,10 +178,11 @@ const branchBucketOuter = (inner: Inner) =>
 	fromQuery(inner, "points")
 		.select(($) => {
 			const hasVolume = $.availableN.gt(0).and($.capacityTotal.gt(0))
+			const hasCluster = $.clusterCpuN.gt(0).or($.clusterRamN.gt(0))
 			return {
 				branch: $.branch,
 				bucket: CH.toStartOfInterval($.t, param.int("bucketSeconds")),
-				connectionsAvg: finiteOrZero(CH.avg($.totalConnections)),
+				connectionsAvg: finiteOrZero(CH.avgIf($.totalConnections, $.connectionsN.gt(0))),
 				cpuMax: CH.max_($.cpuMax),
 				memMax: CH.max_($.memMax),
 				lagMax: CH.max_($.lagMax),
@@ -195,15 +201,19 @@ const branchBucketOuter = (inner: Inner) =>
 				walAvg: finiteOrZero(CH.avgIf($.walAt, $.walN.gt(0))),
 				walPts: CH.countIf($.walN.gt(0)),
 				queriesAvg: finiteOrZero(CH.avgIf($.queriesAt, $.queriesN.gt(0))),
-				queryErrorsAvg: finiteOrZero(CH.avgIf($.queryErrorsAt, $.queriesN.gt(0))),
-				rowsReadAvg: finiteOrZero(CH.avgIf($.rowsReadAt, $.rowsN.gt(0))),
-				rowsWrittenAvg: finiteOrZero(CH.avgIf($.rowsWrittenAt, $.rowsN.gt(0))),
+				queryErrorsAvg: finiteOrZero(CH.avgIf($.queryErrorsAt, $.queryErrorsN.gt(0))),
+				rowsReadAvg: finiteOrZero(CH.avgIf($.rowsReadAt, $.rowsReadN.gt(0))),
+				rowsWrittenAvg: finiteOrZero(CH.avgIf($.rowsWrittenAt, $.rowsWrittenN.gt(0))),
 				queriesPts: CH.countIf($.queriesN.gt(0)),
-				rowsPts: CH.countIf($.rowsN.gt(0)),
-				latencyP50: CH.max_($.latencyP50),
-				latencyP95: CH.max_($.latencyP95),
-				latencyP99: CH.max_($.latencyP99),
-				latencyPts: CH.countIf($.latencyN.gt(0)),
+				queryErrorsPts: CH.countIf($.queryErrorsN.gt(0)),
+				rowsReadPts: CH.countIf($.rowsReadN.gt(0)),
+				rowsWrittenPts: CH.countIf($.rowsWrittenN.gt(0)),
+				latencyP50: CH.maxIf($.latencyP50, $.latencyP50N.gt(0)),
+				latencyP95: CH.maxIf($.latencyP95, $.latencyP95N.gt(0)),
+				latencyP99: CH.maxIf($.latencyP99, $.latencyP99N.gt(0)),
+				latencyP50Pts: CH.countIf($.latencyP50N.gt(0)),
+				latencyP95Pts: CH.countIf($.latencyP95N.gt(0)),
+				latencyP99Pts: CH.countIf($.latencyP99N.gt(0)),
 				iopsAvg: finiteOrZero(CH.avgIf($.iopsAt, $.iopsN.gt(0))),
 				iopsPts: CH.countIf($.iopsN.gt(0)),
 				memRssAvg: finiteOrZero(CH.avgIf($.memRss, $.rssN.gt(0))),
@@ -212,9 +222,11 @@ const branchBucketOuter = (inner: Inner) =>
 				cachePts: CH.countIf($.cacheN.gt(0)),
 				// The cluster size is constant per branch: its reported values ride along.
 				clusterCpu: CH.maxIf($.clusterCpuAt, $.clusterCpuN.gt(0)),
-				clusterRam: CH.maxIf($.clusterRamAt, $.clusterCpuN.gt(0)),
-				clusterSku: CH.anyIf($.clusterSkuAt, $.clusterCpuN.gt(0)),
-				clusterPts: CH.countIf($.clusterCpuN.gt(0)),
+				clusterRam: CH.maxIf($.clusterRamAt, $.clusterRamN.gt(0)),
+				clusterSku: CH.anyIf($.clusterSkuAt, hasCluster),
+				clusterPts: CH.countIf(hasCluster),
+				clusterCpuPts: CH.countIf($.clusterCpuN.gt(0)),
+				clusterRamPts: CH.countIf($.clusterRamN.gt(0)),
 			}
 		})
 		.groupBy("branch", "bucket")
@@ -226,40 +238,54 @@ const branchBucketOuter = (inner: Inner) =>
  */
 const bucketOuter = (branchBuckets: ReturnType<typeof branchBucketOuter>) =>
 	fromQuery(branchBuckets, "branchBuckets")
-		.select(($) => ({
-			bucket: $.bucket,
-			connectionsAvg: finiteOrZero(CH.sum($.connectionsAvg)),
-			cpuMaxPercent: CH.max_($.cpuMax),
-			memMaxPercent: CH.max_($.memMax),
-			replicaLagMaxSeconds: CH.max_($.lagMax),
-			storageUsedPercent: CH.max_($.storageUsedPercent),
-			storageSamples: CH.sum($.storagePts),
-			storageCapacityBytes: finiteOrZero(CH.sum($.capacityAvg)),
-			storageUsedBytes: finiteOrZero(CH.sum($.usedAvg)),
-			walBytes: finiteOrZero(CH.sum($.walAvg)),
-			walSamples: CH.sum($.walPts),
-			queries: finiteOrZero(CH.sum($.queriesAvg)),
-			queryErrors: finiteOrZero(CH.sum($.queryErrorsAvg)),
-			rowsRead: finiteOrZero(CH.sum($.rowsReadAvg)),
-			rowsWritten: finiteOrZero(CH.sum($.rowsWrittenAvg)),
-			queriesSamples: CH.sum($.queriesPts),
-			rowsSamples: CH.sum($.rowsPts),
-			latencySamples: CH.sum($.latencyPts),
-			latencyP50Ms: finiteOrZero(CH.max_($.latencyP50)),
-			latencyP95Ms: finiteOrZero(CH.max_($.latencyP95)),
-			latencyP99Ms: finiteOrZero(CH.max_($.latencyP99)),
-			iopsSamples: CH.sum($.iopsPts),
-			rssSamples: CH.sum($.rssPts),
-			cacheSamples: CH.sum($.cachePts),
-			iops: finiteOrZero(CH.sum($.iopsAvg)),
-			memRssBytes: finiteOrZero(CH.sum($.memRssAvg)),
-			memCacheBytes: finiteOrZero(CH.sum($.memCacheAvg)),
-			clusterSamples: CH.sum($.clusterPts),
-			clusterCpuCores: CH.max_($.clusterCpu),
-			clusterRamBytes: CH.max_($.clusterRam),
-			// Only branches that reported a SKU, so a sizeless branch cannot blank the name.
-			clusterName: CH.anyIf($.clusterSku, $.clusterPts.gt(0)),
-		}))
+		.select(($) => {
+			// One branch supplies every cluster field: the largest sized one (cores, then RAM;
+			// RAM stays below 2^40 bytes), so a name never pairs with another branch's capacity.
+			const largest = CH.if_(
+				$.clusterPts.gt(0),
+				$.clusterCpu.mul(2 ** 40).add($.clusterRam),
+				CH.lit(-1),
+			)
+			return {
+				bucket: $.bucket,
+				connectionsAvg: finiteOrZero(CH.sum($.connectionsAvg)),
+				cpuMaxPercent: CH.max_($.cpuMax),
+				memMaxPercent: CH.max_($.memMax),
+				replicaLagMaxSeconds: CH.max_($.lagMax),
+				storageUsedPercent: CH.max_($.storageUsedPercent),
+				storageSamples: CH.sum($.storagePts),
+				storageCapacityBytes: finiteOrZero(CH.sum($.capacityAvg)),
+				storageUsedBytes: finiteOrZero(CH.sum($.usedAvg)),
+				walBytes: finiteOrZero(CH.sum($.walAvg)),
+				walSamples: CH.sum($.walPts),
+				queries: finiteOrZero(CH.sum($.queriesAvg)),
+				queryErrors: finiteOrZero(CH.sum($.queryErrorsAvg)),
+				rowsRead: finiteOrZero(CH.sum($.rowsReadAvg)),
+				rowsWritten: finiteOrZero(CH.sum($.rowsWrittenAvg)),
+				queriesSamples: CH.sum($.queriesPts),
+				queryErrorsSamples: CH.sum($.queryErrorsPts),
+				rowsReadSamples: CH.sum($.rowsReadPts),
+				rowsWrittenSamples: CH.sum($.rowsWrittenPts),
+				latencyP50Samples: CH.sum($.latencyP50Pts),
+				latencyP95Samples: CH.sum($.latencyP95Pts),
+				latencyP99Samples: CH.sum($.latencyP99Pts),
+				latencyP50Ms: finiteOrZero(CH.max_($.latencyP50)),
+				latencyP95Ms: finiteOrZero(CH.max_($.latencyP95)),
+				latencyP99Ms: finiteOrZero(CH.max_($.latencyP99)),
+				iopsSamples: CH.sum($.iopsPts),
+				rssSamples: CH.sum($.rssPts),
+				cacheSamples: CH.sum($.cachePts),
+				iops: finiteOrZero(CH.sum($.iopsAvg)),
+				memRssBytes: finiteOrZero(CH.sum($.memRssAvg)),
+				memCacheBytes: finiteOrZero(CH.sum($.memCacheAvg)),
+				clusterSamples: CH.sum($.clusterPts),
+				clusterCpuSamples: CH.argMax($.clusterCpuPts, largest),
+				clusterRamSamples: CH.argMax($.clusterRamPts, largest),
+				clusterCpuCores: CH.argMax($.clusterCpu, largest),
+				clusterRamBytes: CH.argMax($.clusterRam, largest),
+				clusterName: CH.argMax($.clusterSku, largest),
+			}
+		})
 		.groupBy("bucket")
 		.orderBy(["bucket", "asc"])
 		.limit(2000)
