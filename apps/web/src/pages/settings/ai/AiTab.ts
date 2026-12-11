@@ -12,7 +12,7 @@ import {
 } from "@maple/domain/http"
 import { focusRadio } from "@maple/views/kit/RadioGroup"
 import { toLoadFailure } from "@maple/views/data/load-failure"
-import { Effect, Schema, Stream, String as Str } from "effect"
+import { Effect, type Layer, Schema, Stream, String as Str } from "effect"
 import { trackProduct } from "../../../data/analytics"
 import { buildCheckoutSuccessUrl } from "../../../kit/billing/checkout-return"
 import { limitsUpdate } from "./ai-triage-limits"
@@ -452,6 +452,9 @@ export const seededAiTab = (seed: Partial<AiTabModel>) =>
 export const aiTabLayers = [
 	ReadOpenRouterKey.layer,
 	ReadAiTriageSettings.layer,
+	ReadModelProvider.layer,
+	SaveModelProvider.layer,
+	RemoveModelProvider.layer,
 	RetryAiReads.layer,
 	SaveOpenRouterKey.layer,
 	RemoveOpenRouterKey.layer,
@@ -460,3 +463,30 @@ export const aiTabLayers = [
 	OpenAddOnCheckout.layer,
 	UpdateAiTriage.layer,
 ] as const
+
+/** Every read and write the tab mounts. A layer the list omits is not a missing feature but a dead
+ * page: the tab subscribes on mount and the whole tab fails in subscription (0667b08e).
+ */
+type AiTabServices =
+	| ReadOpenRouterKey
+	| ReadAiTriageSettings
+	| ReadModelProvider
+	| RetryAiReads
+	| SaveOpenRouterKey
+	| RemoveOpenRouterKey
+	| SaveModelProvider
+	| RemoveModelProvider
+	| AttachOpenRouterAddOn
+	| RefreshOpenRouterKey
+	| OpenAddOnCheckout
+	| UpdateAiTriage
+
+/** What the list actually serves, as a union. */
+type AiTabLayerServices = Layer.Success<(typeof aiTabLayers)[number]>
+
+/** True only when every read and write the tab mounts is served by the list; otherwise it does not
+ * compile and names the service that would have left the page empty.
+ */
+export const aiTabLayersCoverTheTab: [Exclude<AiTabServices, AiTabLayerServices>] extends [never]
+	? true
+	: Exclude<AiTabServices, AiTabLayerServices> = true
