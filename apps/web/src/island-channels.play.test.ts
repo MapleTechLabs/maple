@@ -3,7 +3,7 @@
 // Every app request and chrome report, run through its real Layer, lands in the outbox as the
 // report the island turns into a root message; every root event reaches the page as its message.
 import { Component, UiSchema } from "effect/ui"
-import { TestHost } from "effect/ui/testing"
+import { Play, TestHost } from "effect/ui/testing"
 import { Array as Arr, Effect, Layer, Option, PubSub, Schema, type Scope } from "effect"
 import { assert, describe, it } from "vitest"
 import { PageRequest } from "./page-context"
@@ -106,11 +106,14 @@ const Probe = Component.define({
 	})
 	.pipe(Component.provide([...appRequestsLayer]))
 
-/** Mounts the probe with a recording outbox and an inbox the test publishes to. */
+/**
+ * Mounts the probe with a recording outbox and an inbox the test publishes to. Play settles
+ * the mount, and its end check fails a test on a crash or problem after the last step.
+ */
 const mounted = Effect.gen(function* () {
 	const reports: Array<IslandReport> = []
 	const inbox = yield* PubSub.unbounded<IslandEvent>()
-	const root = yield* TestHost.mount(Probe, {}).pipe(
+	const play = yield* Play.make(Probe, {}).pipe(
 		Effect.provide(
 			Layer.merge(
 				Outbox.make((report) => reports.push(report)),
@@ -118,8 +121,7 @@ const mounted = Effect.gen(function* () {
 			),
 		),
 	)
-	yield* TestHost.settle
-	return { root, inbox, reports }
+	return { root: play.root, inbox, reports }
 })
 
 const run = <E>(steps: Effect.Effect<void, E, TestHost.TestHost | Scope.Scope>) =>

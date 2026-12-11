@@ -448,7 +448,6 @@
         "@types/node": "catalog:tooling",
         "@types/three": "^0.187.0",
         "mdast-util-directive": "^3.2.1",
-        "playwright": "catalog:",
         "tailwindcss": "catalog:tailwind",
         "tw-animate-css": "catalog:tailwind",
         "typescript": "catalog:tooling",
