@@ -516,9 +516,12 @@ export const isDeployStale = (detail: Detail): boolean =>
 export const searchHref = (serviceName: string, search: Search) =>
 	hrefOf(AppRoute.Service({ serviceName, search }))
 
-/** Overview leaves the URL, and the drawers close. */
+/**
+ * Overview leaves the URL, and the drawers close. A click on the Profiles tab while on it
+ * keeps its sample type and filters: only leaving the tab drops them.
+ */
 export const tabSearch = (search: Search, tab: ServiceTab): Search => ({
-	...withoutProfileSearch(search),
+	...(tab === "profiles" ? search : withoutProfileSearch(search)),
 	endpoint: undefined,
 	deploy: undefined,
 	deployEnv: undefined,

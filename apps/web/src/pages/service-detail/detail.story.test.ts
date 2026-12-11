@@ -1240,6 +1240,18 @@ describe("service detail, Profiles tab", () => {
 			}),
 		))
 
+	it("a click on the Profiles tab while on it keeps its sample type and filters", () =>
+		ok(
+			Effect.gen(function* () {
+				const search = { tab: "profiles", profileType: "wall", profileThread: "main" }
+				const s = yield* story(search, {}, CHECKOUT)
+				s.send(Msg.ClickedTab({ tab: "profiles" }))
+				expect(navigated(s)).toEqual([
+					{ url: `${PROFILES_URL}&profileType=wall&profileThread=main`, isReplace: true },
+				])
+			}),
+		))
+
 	it("leaving the tab takes its sample type and filters out of the URL", () => {
 		expect(
 			tabSearch(
