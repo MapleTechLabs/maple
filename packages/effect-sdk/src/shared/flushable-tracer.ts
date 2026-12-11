@@ -8,6 +8,7 @@ import { Cause, Context, Exit, Layer, Option, Predicate, Tracer, Array as Arr, R
 import * as ErrorReporter from "effect/ErrorReporter"
 import * as OtlpResource from "effect/observability/OtlpResource"
 import type { ExtractTag } from "effect/Types"
+import { copyBaggageAttributes } from "./baggage-attributes.js"
 import { type CaptureEvent, type CaptureState, holdsItems, nextCapture } from "./capture-state.js"
 import type { HeadSampler } from "./head-sampler.js"
 import { resolveSpanFilter, type SpanFilter, type SpanFilterInput } from "./span-options.js"
@@ -151,11 +152,12 @@ export const makeMapleTracer = (
 ): Tracer.Tracer => {
 	const dropSubtree = filter.dropSubtree
 	const sampler = filter.sampler
+	const baggageKeys = filter.baggageKeys
 	return Tracer.make({
 		span(spanOptions) {
 			const connectionLost = watchConnection?.()
 			const head = traceHead(sampler, spanOptions.parent)
-			return makeSpan({
+			const span = makeSpan({
 				...spanOptions,
 				traceId: head.traceId,
 				traceState: head.traceState,
@@ -167,6 +169,8 @@ export const makeMapleTracer = (
 				attributes: new Map(),
 				export: (span) => exportFn(span, connectionLost),
 			})
+			if (baggageKeys !== undefined && span.sampled) copyBaggageAttributes(span.attributes, baggageKeys)
+			return span
 		},
 	})
 }
