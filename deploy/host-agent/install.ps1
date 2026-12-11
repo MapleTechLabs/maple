@@ -4,8 +4,10 @@
 
 .DESCRIPTION
   Downloads otelcol-contrib, verifies its SHA-256 checksum, writes a hardened
-  host metrics config to C:\ProgramData\MapleAgent\config.yaml, validates it,
-  and registers the `maple-agent` Windows Service.
+  config (host metrics, OTLP on loopback for local apps) to
+  C:\ProgramData\MapleAgent\config.yaml, validates it, and registers the
+  `maple-agent` Windows Service. Process metrics are off: uncomment their
+  pipeline in the config.
 
 .EXAMPLE
   $env:MAPLE_INGEST_KEY = "YOUR_MAPLE_INGEST_KEY"
@@ -26,6 +28,7 @@ $ErrorActionPreference = "Stop"
 $OtelColVersion   = if ($env:OTELCOL_VERSION)   { $env:OTELCOL_VERSION }   else { "0.141.0" }
 $MapleEndpoint    = if ($env:MAPLE_ENDPOINT)    { $env:MAPLE_ENDPOINT }    else { "https://ingest.maple.dev" }
 $MapleEnvironment = if ($env:MAPLE_ENVIRONMENT) { $env:MAPLE_ENVIRONMENT } else { "production" }
+$MapleOtlpBind    = if ($env:MAPLE_OTLP_BIND)   { $env:MAPLE_OTLP_BIND }   else { "127.0.0.1" }
 $MapleIngestKey   = $env:MAPLE_INGEST_KEY
 
 $InstallDir  = Join-Path $env:ProgramFiles "MapleAgent"
@@ -63,7 +66,7 @@ if ([string]::IsNullOrWhiteSpace($MapleIngestKey)) {
 
 $arch = switch ($env:PROCESSOR_ARCHITECTURE) {
   "AMD64" { "amd64" }
-  "ARM64" { "arm64" }
+  "ARM64" { throw "otelcol-contrib publishes no Windows ARM64 build. Install on an x64 host." }
   default { throw "Unsupported Windows architecture: $env:PROCESSOR_ARCHITECTURE" }
 }
 
@@ -79,7 +82,8 @@ try {
 
   Write-Host "Downloading otelcol-contrib v${OtelColVersion} (windows/${arch})..."
   Invoke-WebRequest -Uri "${baseUrl}/${archiveName}" -OutFile $archivePath -UseBasicParsing
-  Invoke-WebRequest -Uri "${baseUrl}/checksums.txt" -OutFile $checksumsPath -UseBasicParsing
+  $checksumsName = "opentelemetry-collector-releases_otelcol-contrib_windows_checksums.txt"
+  Invoke-WebRequest -Uri "${baseUrl}/${checksumsName}" -OutFile $checksumsPath -UseBasicParsing
 
   $expectedLine = Select-String -Path $checksumsPath -Pattern "  $([regex]::Escape($archiveName))$" | Select-Object -First 1
   if ($expectedLine) {
@@ -108,6 +112,23 @@ extensions:
     endpoint: 127.0.0.1:13133
 
 receivers:
+  # Apps on this host send OTLP here. OTLP has no auth, so it listens on
+  # loopback only. Set MAPLE_OTLP_BIND to another address only behind a firewall.
+  otlp:
+    protocols:
+      grpc:
+        endpoint: `${env:MAPLE_OTLP_BIND:-127.0.0.1}:4317
+      http:
+        endpoint: `${env:MAPLE_OTLP_BIND:-127.0.0.1}:4318
+
+  # One set of series per running process, so it scrapes less often.
+  # Not started until the metrics/process pipeline is on.
+  hostmetrics/process:
+    collection_interval: 60s
+    scrapers:
+      process:
+        mute_process_all_errors: true
+
   hostmetrics:
     collection_interval: 30s
     scrapers:
@@ -179,6 +200,27 @@ service:
       receivers: [hostmetrics]
       processors: [memory_limiter, resourcedetection, resource/env, batch]
       exporters: [otlphttp/maple]
+
+    # Local apps. Remove these three pipelines to close 4317 and 4318.
+    traces/apps:
+      receivers: [otlp]
+      processors: [memory_limiter, resourcedetection, resource/env, batch]
+      exporters: [otlphttp/maple]
+    metrics/apps:
+      receivers: [otlp]
+      processors: [memory_limiter, resourcedetection, resource/env, batch]
+      exporters: [otlphttp/maple]
+    logs/apps:
+      receivers: [otlp]
+      processors: [memory_limiter, resourcedetection, resource/env, batch]
+      exporters: [otlphttp/maple]
+
+    # Process metrics. Off because it adds ingest volume. Uncomment the four
+    # lines, then restart the maple-agent service.
+    # metrics/process:
+    #   receivers: [hostmetrics/process]
+    #   processors: [memory_limiter, resourcedetection, resource/env, batch]
+    #   exporters: [otlphttp/maple]
 "@
 
   Set-Content -Path $ConfigPath -Value $configContent -Encoding UTF8
@@ -189,6 +231,7 @@ service:
   # Validate config before registering/starting the service.
   $env:MAPLE_ENDPOINT    = $MapleEndpoint
   $env:MAPLE_ENVIRONMENT = $MapleEnvironment
+  $env:MAPLE_OTLP_BIND   = $MapleOtlpBind
   & $BinaryPath validate --config="$ConfigPath" | Out-Null
 
   if (-not $existingSvc) {
@@ -203,7 +246,8 @@ service:
   $svcEnv = @(
     "MAPLE_INGEST_KEY=${MapleIngestKey}",
     "MAPLE_ENDPOINT=${MapleEndpoint}",
-    "MAPLE_ENVIRONMENT=${MapleEnvironment}"
+    "MAPLE_ENVIRONMENT=${MapleEnvironment}",
+    "MAPLE_OTLP_BIND=${MapleOtlpBind}"
   )
   Set-ItemProperty -Path $svcRegPath -Name "Environment" -Value $svcEnv -Type MultiString
 
@@ -231,6 +275,7 @@ service:
   Write-Host ""
   Write-Host "Installed Maple Host Agent (Windows Service):"
   Write-Host "  Config:  ${ConfigPath}"
+  Write-Host "  OTLP:    ${MapleOtlpBind}:4317 (gRPC), ${MapleOtlpBind}:4318 (HTTP)"
   Write-Host "  Service: Get-Service ${ServiceName}"
 }
 finally {
