@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest"
-import { axisTickFormatter, currencyUnit, formatValueByUnit } from "../format"
+import { EMPTY_VALUE } from "../empty-value"
+import { axisTickFormatter, currencyUnit, formatValueByUnit, scaledUnit } from "../format"
 
 describe("formatValueByUnit", () => {
 	it("percent expects a 0–1 fraction and scales it by 100", () => {
@@ -51,5 +52,36 @@ describe("money units", () => {
 		expect(axisTickFormatter(unit, [0, 40])(10)).toBe("$10")
 		expect(axisTickFormatter(unit, [0, 0.4])(0.1)).toBe("$0.10")
 		expect(axisTickFormatter(unit, [0, 40])(0)).toBe("0")
+	})
+})
+
+describe("scaled units", () => {
+	it.each([
+		[512, scaledUnit("bytes", 1_048_576), "537 MB"],
+		[2, scaledUnit("bytes", 1024), "2.0 KB"],
+		[-2, scaledUnit("bytes", 1024), "-2.0 KB"],
+		[-1500, "bytes", "-1.5 KB"],
+		[0, "bytes", "0 B"],
+		[90, scaledUnit("duration_s", 60), "1h 30m"],
+		[2048, scaledUnit("bytes", 1, "/s"), "2.0 KB/s"],
+		[12.3456, scaledUnit("number", 1, "/s"), "12.346/s"],
+		[21.5, scaledUnit("number", 1, "°C"), "21.5°C"],
+		[50, scaledUnit("number", 1, " Hz"), "50 Hz"],
+	])("reads %j in %j as %j", (value, unit, expected) => {
+		expect(formatValueByUnit(value, unit)).toBe(expected)
+	})
+
+	it("scales the axis before picking its ticks' unit, and keeps the suffix off the zero tick", () => {
+		const mebibytes = axisTickFormatter(scaledUnit("bytes", 1_048_576), [0, 4])
+		expect(mebibytes(1)).toBe("1.0 MB")
+		expect(mebibytes(0)).toBe("0")
+		expect(axisTickFormatter(scaledUnit("duration_s", 60), [0, 4])(1)).toBe("1.0m")
+		expect(axisTickFormatter(scaledUnit("number", 1, "/s"), [0, 40])(10)).toBe("10/s")
+		expect(axisTickFormatter(scaledUnit("number", 1, "/s"), [0, 40])(Number.NaN)).toBe(EMPTY_VALUE)
+	})
+
+	it("a malformed scaled unit is a plain number", () => {
+		expect(formatValueByUnit(1234, "scaled:bytes:nope:")).toBe(formatValueByUnit(1234))
+		expect(formatValueByUnit(1234, "scaled:bytes")).toBe(formatValueByUnit(1234))
 	})
 })

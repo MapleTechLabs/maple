@@ -6,10 +6,11 @@ import { Component } from "effect/ui"
 import { HtmlLocator, HtmlScene } from "effect/ui/html/testing"
 import { Locator, Scene } from "effect/ui/testing"
 import { componentHtml } from "@maple/views/testing/render"
-import { Array as Arr, Effect, Option, type Scope, String as Str } from "effect"
+import { Array as Arr, Effect, Option, Schema, type Scope, String as Str } from "effect"
 import { describe, expect, it } from "vitest"
 import type { MetricSearch } from "../../route/search"
 import { WhereFieldEvents, WhereFieldNoDeps } from "../../kit/WhereField"
+import { uncomparedSeries } from "./detail-derive"
 import { metricDetailFixtureLayer, metricDetailFixtureProps } from "./detail-fixtures"
 import { Navigate } from "../../app-requests"
 import { DebounceMetricWhere, MetricDetailMessage } from "./detail-messages"
@@ -21,6 +22,8 @@ import {
 	DISTRIBUTION,
 	EXEMPLARS,
 	HISTOGRAM_ROWS,
+	RESOURCE_KEYS,
+	SCOPES,
 } from "./fixture-data"
 import { METRICS_NOW, METRICS_WINDOW } from "./fixtures"
 import {
@@ -54,8 +57,10 @@ const shown = (
 				? {}
 				: {
 						attributeKeys: ATTRIBUTE_KEYS,
+						resourceKeys: RESOURCE_KEYS,
+						scopes: SCOPES,
 						// No datapoints: the chart draws its empty message, so no canvas mounts.
-						timeseries: [],
+						timeseries: uncomparedSeries([]),
 						breakdown: BREAKDOWN,
 						exemplars: EXEMPLARS,
 					}
@@ -74,6 +79,16 @@ const shown = (
 		return s
 	})
 
+/** A picker's props as the query row and the breakdown panel hand them to the kit. */
+const decodeControl = Schema.decodeUnknownOption(
+	Schema.Struct({
+		id: Schema.String,
+		items: Schema.optional(Schema.Array(Schema.String)),
+		selected: Schema.optional(Schema.Array(Schema.String)),
+		value: Schema.optional(Schema.String),
+	}),
+)
+
 describe("metric page view", () => {
 	it("shows the query, the breakdown and the catalog summary", () =>
 		expect(
@@ -90,7 +105,7 @@ describe("metric page view", () => {
 			),
 		).resolves.toBeUndefined())
 
-	it("a percentile ranks the breakdown by that percentile and names the unit; min ranks by count, count drops the unit", () =>
+	it("the breakdown ranks by the chart's aggregation and reads in the metric's unit; count drops the unit", () =>
 		expect(
 			run(
 				Effect.gen(function* () {
@@ -98,10 +113,18 @@ describe("metric page view", () => {
 					p95.expect(text(`p95(${DETAIL_NAME})`)).toExist()
 					p95.expect(text("Top values · p95 per value")).toExist()
 					p95.expect(text("unit: s")).toExist()
+					p95.expect(
+						role("button", { name: /^Filter to service\.name = payment-svc171ms/ }),
+					).toExist()
 					const min = yield* shown({ agg: "min" })
-					min.expect(text("Top values · count per value")).toExist()
+					min.expect(text("Top values · min per value")).toExist()
 					const count = yield* shown({ agg: "count" })
 					count.expect(text("unit: s")).toBeAbsent()
+					count
+						.expect(role("button", { name: /^Filter to service\.name = payment-svc0\.171/ }))
+						.toExist()
+					const counter = yield* shown({}, [detailRow("sum", { isMonotonic: true })])
+					counter.expect(text("Top values · rate per value")).toExist()
 				}),
 			),
 		).resolves.toBeUndefined())
@@ -134,6 +157,71 @@ describe("metric page view", () => {
 							MetricDetailMessage.CompletedWhereDebounce({ generation: 1 }),
 						)
 						.resolve(Navigate, Component.noop)
+				}),
+			),
+		).resolves.toBeUndefined())
+
+	it("the metadata lists the instrumentation scopes with their versions and the resource keys", () =>
+		expect(
+			run(
+				Effect.gen(function* () {
+					const s = yield* shown({})
+					s.expect(text("Instrumentation scope")).toExist()
+					s.expect(text("@opentelemetry/instrumentation-http")).toExist()
+					s.expect(text("0.57.1")).toExist()
+					s.expect(text("io.opentelemetry.ktor-3.0")).toExist()
+					s.expect(text("Resource attributes")).toExist()
+					s.expect(text("k8s.pod.name")).toExist()
+					const bare = yield* shown(
+						{},
+						HISTOGRAM_ROWS,
+						{},
+						{ scopes: [SCOPES[2]], resourceKeys: [] },
+					)
+					bare.expect(text("No instrumentation scope was recorded with this metric.")).toExist()
+					bare.expect(text("No resource attributes were recorded with this metric.")).toExist()
+				}),
+			),
+		).resolves.toBeUndefined())
+
+	it("the group-by and the top values offer the metric's resource keys, the service once", () =>
+		expect(
+			run(
+				Effect.gen(function* () {
+					const s = yield* shown({ groupBy: "resource.host.name", bd: "resource.host.name" })
+					const propsOf = (id: string) =>
+						Arr.findFirst(
+							Arr.getSomes(
+								Arr.map(Scene.children(s.view), (child) => decodeControl(child.props)),
+							),
+							(props) => props.id === id,
+						).pipe(Option.getOrUndefined)
+					expect(propsOf("metric-group-by")).toMatchObject({
+						selected: ["resource.host.name"],
+						items: [
+							"Everything (no breakdown)",
+							"service.name",
+							"attr.http.route",
+							"attr.http.method",
+							"resource.host.name",
+							"resource.k8s.pod.name",
+						],
+					})
+					expect(propsOf("metric-breakdown-key")).toMatchObject({
+						selected: ["resource.host.name"],
+						items: [
+							"service.name",
+							"attr.http.route",
+							"attr.http.method",
+							"resource.host.name",
+							"resource.k8s.pod.name",
+						],
+					})
+					expect(propsOf("metric-comparison")).toMatchObject({ value: "none" })
+					s.expect(text(`avg(${DETAIL_NAME}) by resource.host.name`)).toExist()
+					s.expect(
+						role("button", { name: /^Filter to resource\.host\.name = payment-svc/ }),
+					).toExist()
 				}),
 			),
 		).resolves.toBeUndefined())
@@ -188,7 +276,9 @@ describe("metric page view", () => {
 							window: { window: METRICS_WINDOW, nowMs: METRICS_NOW },
 							catalog: HISTOGRAM_ROWS,
 							attributeKeys: ATTRIBUTE_KEYS,
-							timeseries: [],
+							resourceKeys: RESOURCE_KEYS,
+							scopes: SCOPES,
+							timeseries: uncomparedSeries([]),
 							breakdown: BREAKDOWN,
 							exemplars: EXEMPLARS,
 							distribution: DISTRIBUTION,

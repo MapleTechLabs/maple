@@ -81,6 +81,19 @@ export const ATTRIBUTE_KEYS = [
 	{ attributeKey: "http.method", usageCount: 3900 },
 ]
 
+export const RESOURCE_KEYS = [
+	{ attributeKey: "service.name", usageCount: 4100 },
+	{ attributeKey: "host.name", usageCount: 4100 },
+	{ attributeKey: "k8s.pod.name", usageCount: 2600 },
+]
+
+/** Two libraries record the metric; datapoints sent without a scope come back with an empty name. */
+export const SCOPES = [
+	{ name: "@opentelemetry/instrumentation-http", version: "0.57.1", count: 3600 },
+	{ name: "io.opentelemetry.ktor-3.0", version: "", count: 480 },
+	{ name: "", version: "", count: 20 },
+]
+
 export const TIMESERIES = [
 	{ bucket: "2026-10-01 11:00:00", value: 0.21 },
 	{ bucket: "2026-10-01 11:01:00", value: 0.34 },
