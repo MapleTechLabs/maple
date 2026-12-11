@@ -293,8 +293,7 @@ export function registerErrorDetailTool(server: McpToolRegistrar) {
 			),
 			...WINDOW.fields,
 			start_time: WINDOW.fields.start_time.annotate({
-				description:
-					"Start of the window, UTC (YYYY-MM-DD HH:mm:ss or ISO 8601). Omit both bounds to anchor on the error's last occurrence in the past 30 days.",
+				description: `Start of the window, ${P.WINDOW_BOUND_FORMAT}. Omit both bounds to anchor on the error's last occurrence in the past 30 days.`,
 			}),
 			service: P.service(),
 			include_timeseries: P.optionalFlag(

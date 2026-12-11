@@ -1361,6 +1361,9 @@ enum JsonDouble {
 struct JsonRequest {
     resource_profiles: Option<Vec<JsonResourceProfiles>>,
     dictionary: Option<JsonDictionary>,
+    /// The root under its protobuf field name, which OTLP/JSON does not use. Only counted.
+    #[serde(rename = "resource_profiles")]
+    snake_case_root: Option<Vec<serde::de::IgnoredAny>>,
 }
 
 #[derive(Default, Deserialize)]
@@ -1661,6 +1664,16 @@ impl JsonDictionary {
 
 impl JsonRequest {
     fn into_request(self) -> Result<ExportProfilesServiceRequest, String> {
+        // Profiles sent only under the protobuf name would be acknowledged and never stored.
+        let right_root_is_empty = self.resource_profiles.as_ref().is_none_or(Vec::is_empty);
+        let snake_root_holds_data = self.snake_case_root.as_ref().is_some_and(|it| !it.is_empty());
+        if right_root_is_empty && snake_root_holds_data {
+            return Err(
+                "found the key `resource_profiles`, but OTLP/JSON keys are lowerCamelCase \
+                 (`resourceProfiles`). Send lowerCamelCase keys, or protobuf."
+                    .to_owned(),
+            );
+        }
         Ok(ExportProfilesServiceRequest {
             resource_profiles: each(self.resource_profiles, |resource_profiles| {
                 Ok(ResourceProfiles {
@@ -2631,6 +2644,26 @@ mod tests {
         );
         // The dropped row was never built, so it reserved nothing.
         assert_eq!(reserved, Meter::STEP);
+    }
+
+    #[test]
+    fn refuses_profiles_sent_only_under_the_protobuf_root_name() {
+        for body in [
+            r#"{"resource_profiles":[{"scope_profiles":[{"profiles":[{}]}]}]}"#,
+            r#"{"resourceProfiles":null,"resource_profiles":[{}]}"#,
+            r#"{"resourceProfiles":[],"resource_profiles":[{}]}"#,
+        ] {
+            let refused = decode_json(body.as_bytes()).expect_err(body);
+            assert!(refused.contains("resource_profiles") && refused.contains("resourceProfiles"));
+        }
+        // Nothing is lost here, so these stay accepted.
+        for body in [
+            r#"{"resource_profiles":[]}"#,
+            r#"{"resource_profiles":null}"#,
+            r#"{"resourceProfiles":[{}],"resource_profiles":[{}]}"#,
+        ] {
+            assert!(decode_json(body.as_bytes()).is_ok(), "{body}");
+        }
     }
 
     #[test]
