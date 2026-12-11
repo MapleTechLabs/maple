@@ -65,8 +65,6 @@ struct DecodingTests {
 		#expect(list.nextCursor == nil)
 	}
 
-	/// Every nullable field explicitly `null` — `Schema.NullOr` always emits the
-	/// key, so this is the shape the API really sends, not a hypothetical.
 	/// A field the server adds after a build ships must not fail the whole response:
 	/// 1.0.0 (1584) lost Home to `first_acknowledged_at` on alert incidents.
 	@Test("Ignores fields the server added after this build")
@@ -86,6 +84,8 @@ struct DecodingTests {
 		#expect(list.data.first?.name == "maple-api")
 	}
 
+	/// Every nullable field explicitly `null` — `Schema.NullOr` always emits the
+	/// key, so this is the shape the API really sends, not a hypothetical.
 	@Test("Decodes an issue with every nullable field null")
 	func issueWithNulls() throws {
 		let list = try decoder.decode(Components.Schemas.ErrorIssueList.self, from: Self.issueListJSON)
