@@ -123,7 +123,6 @@ describe("telemetry text in tool output", () => {
  */
 const UNMARKED_WINDOWED_READS: Rec.ReadonlyRecord<string, string> = {
 	ingest_freshness: "shows only the signal names, status words, timestamps and counts",
-	list_metrics: "marked by the change that reworks list_metrics; drop this entry once it sets the flag",
 }
 
 describe("an empty result of a marked tool", () => {
