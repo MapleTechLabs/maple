@@ -396,7 +396,8 @@ const EXEMPT_BUILDERS: ReadonlySet<string> = new Set([
 describe("builder coverage", () => {
 	const fixtured = new Set(Arr.map(builderFixtures, (fixture) => `${fixture.module}/${fixture.name}`))
 
-	it("compiles every builder fixture into the catalog", () => {
+	// Compiles every fixture of every builder, ~1s locally; shared CI runners are several times slower.
+	it("compiles every builder fixture into the catalog", { timeout: 20_000 }, () => {
 		const entries = collectBuilderCatalog()
 		expect(entries.length).toBe(builderFixtures.length)
 		// The compiler derives scope from the OrgId predicates on every tenanted

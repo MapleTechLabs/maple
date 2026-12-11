@@ -51,6 +51,13 @@ export const REFUSED = fixtureSource(13, {
 	}),
 })
 
+/** A source an OpenTelemetry Collector sends to: its Setup tab has the Collector config. */
+export const COLLECTOR = fixtureSource(14, {
+	name: "Edge collector",
+	platform: "opentelemetry",
+	key_prefix: "maple_src_Ec47t",
+})
+
 export const KUBERNETES = fixtureSource(4, {
 	name: "prod-eu cluster",
 	platform: "kubernetes",
@@ -101,6 +108,7 @@ export const DETAIL_SOURCES = [
 	EXPIRED,
 	REFUSED,
 	KUBERNETES,
+	COLLECTOR,
 	CLOUDFLARE,
 	GITHUB,
 	PROMETHEUS,
