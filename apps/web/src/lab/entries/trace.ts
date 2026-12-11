@@ -7,6 +7,7 @@ import type { SpanEventData } from "@maple/views/traces/trace-source"
 import { Array as Arr, Option, Schema, String as Str } from "effect"
 import { defineNativePage } from "../../island"
 import {
+	FIXTURE_CHARGE,
 	FIXTURE_DB,
 	FIXTURE_FAILURE,
 	FIXTURE_OTEL_DETAIL,
@@ -22,6 +23,7 @@ import { AppRoute } from "../../route"
 import type { TraceSearch } from "../../route/search"
 import type { LabData } from "../lab-state"
 import { nativeShellLab } from "../native-shell-lab"
+import { PROFILES_PROFILE } from "../service-profiles-fixture"
 import { RICH_TRACE } from "@maple/views/fixtures/trace-fixture"
 
 // `/lab/trace?item=<state>`: one trace's page (Effect UI) inside the real shell, over fixtures.
@@ -34,6 +36,7 @@ const ITEMS = [
 	"span-otel",
 	"truncated",
 	"truncated-uncounted",
+	"span-profile",
 	"effect-ui",
 	"effect-ui-navigation",
 	"effect-ui-command",
@@ -52,6 +55,22 @@ type Item = (typeof ITEMS)[number]
 type State = Readonly<{ search: typeof TraceSearch.Type; id: string; fixture: TraceFixture }>
 
 const LINKED: TraceFixture = { logsCount: { ok: 12 }, replay: { ok: "session-1" }, productEvents: { ok: [] } }
+
+// Checkout handler stacks scaled to one ~34 ms span, for the span panel's Profile tab.
+const CHECKOUT_SPAN_STACKS = Arr.map(
+	Arr.filter(PROFILES_PROFILE.stacks, (row) => row.frames.includes("submitCheckout")),
+	(row) => ({ ...row, value: Math.round(row.value / 1000) }),
+)
+const CHECKOUT_SPAN_PROFILE = {
+	sampleType: PROFILES_PROFILE.sampleType,
+	sampleUnit: PROFILES_PROFILE.sampleUnit,
+	totalValue: Arr.reduce(CHECKOUT_SPAN_STACKS, 0, (sum, row) => sum + row.value),
+	stacks: CHECKOUT_SPAN_STACKS,
+}
+const PROFILED_FIXTURE: TraceFixture = {
+	...LINKED,
+	spanProfile: () => Option.some(CHECKOUT_SPAN_PROFILE),
+}
 
 // An Effect UI app's page load as a story: a query, a search a newer run replaced, a save that
 // refetched, an archive whose refetch never came, a poll its component's unmount stopped, a
@@ -420,6 +439,12 @@ const stateOf = (item: Item, _data: LabData): State => {
 					...LINKED,
 					hierarchy: { ok: { ...FIXTURE_TRUNCATED_TRACE, totalSpanCount: undefined } },
 				},
+			}
+		case "span-profile":
+			return {
+				search: { view: "waterfall", spanId: FIXTURE_CHARGE.spanId },
+				id: FIXTURE_TRACE,
+				fixture: PROFILED_FIXTURE,
 			}
 		case "effect-ui":
 			return { search: { view: "waterfall" }, id: UI_TRACE, fixture: UI_FIXTURE }

@@ -14,7 +14,7 @@ import {
 	getServiceDetailOverview,
 	getServiceDetailThroughputRefinement,
 } from "@maple/web-data/warehouse/custom-charts"
-import { getProfile } from "@maple/web-data/warehouse/profiles"
+import { getServiceProfile } from "@maple/web-data/warehouse/profiles"
 import { getServiceDeploys } from "@maple/web-data/warehouse/service-deploys"
 import {
 	getServiceApiOverview,
@@ -27,7 +27,7 @@ import { getServiceRuntimes, getServiceWorkloads } from "@maple/web-data/warehou
 import { getServiceDependenciesBundle } from "@maple/web-data/warehouse/service-map"
 import { getServiceOperations } from "@maple/web-data/warehouse/service-operations"
 import { getServiceUsage } from "@maple/web-data/warehouse/service-usage"
-import { Array as Arr, Clock, Effect, Option, Schema } from "effect"
+import { Array as Arr, Clock, Effect, Option, Schema, Struct } from "effect"
 import { readGrants, SessionTenant } from "../data/session-tenant"
 import { resolveWindow } from "../data/time-range"
 import { ServiceRuntime } from "../kit/service-runtimes"
@@ -340,9 +340,15 @@ export const ProfileInput = Schema.Struct({
 	startTime: Schema.String,
 	endTime: Schema.String,
 	deploymentEnv: Schema.optionalKey(Schema.String),
+	/** The picked sample type; absent opens on cpu, else the heaviest. */
+	sampleType: Schema.optionalKey(Schema.String),
+	sampleUnit: Schema.optionalKey(Schema.String),
+	serviceInstanceId: Schema.optionalKey(Schema.String),
+	/** Pod, thread and the typed attribute, as the pairs a row must carry. */
+	attributes: Schema.optionalKey(Schema.Array(Schema.Struct({ key: Schema.String, value: Schema.String }))),
 })
 
-/** `getProfile`: the heaviest stacks of one sample type; null when the service sent no profiles. */
+/** `getServiceProfile`: one sample type's heaviest stacks with the window's types and dimensions; null when the service sent no profiles. */
 export class GetServiceProfile extends Query.Service<GetServiceProfile>()("maple/GetServiceProfile", {
 	args: withOrg({ input: ProfileInput }),
 	success: ServiceProfile,
@@ -351,7 +357,20 @@ export class GetServiceProfile extends Query.Service<GetServiceProfile>()("maple
 	tags: [ServiceDetailTag, RetryTags.Profile],
 }) {
 	static readonly layer = this.toLayer(({ input }) =>
-		warehouseRead(Effect.map(getProfile({ data: input }), Option.getOrNull)),
+		warehouseRead(
+			Effect.map(
+				getServiceProfile({
+					data: Struct.omit(input, ["sampleType", "sampleUnit"]),
+					pick: Option.getOrUndefined(
+						Option.map(Option.fromUndefinedOr(input.sampleType), (sampleType) => ({
+							sampleType,
+							sampleUnit: input.sampleUnit,
+						})),
+					),
+				}),
+				Option.getOrNull,
+			),
+		),
 	)
 }
 

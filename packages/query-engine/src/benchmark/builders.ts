@@ -4268,6 +4268,39 @@ export const builderFixtures: ReadonlyArray<BuilderFixture> = [
 				serviceName: "api",
 			}),
 	},
+	{
+		module: "profiles",
+		name: "profileDimensionsQuery",
+		label: "default",
+		compile: () =>
+			CH.compileUnsafe(CH.profileDimensionsQuery({ service: true }), {
+				...window,
+				serviceName: "api",
+			}),
+	},
+	{
+		module: "profiles",
+		name: "profileStacksQuery",
+		label: "filtered",
+		compile: () =>
+			CH.compileUnsafe(
+				CH.profileStacksQuery({
+					service: true,
+					unit: true,
+					instance: true,
+					function: true,
+					attributes: [{ key: "k8s.pod.name", value: "api-7d9f" }],
+				}),
+				{
+					...window,
+					serviceName: "api",
+					sampleType: "cpu",
+					sampleUnit: "nanoseconds",
+					serviceInstanceId: "api-1",
+					functionName: "handleRequest",
+				},
+			),
+	},
 	// promql
 	{
 		module: "promql",

@@ -7,7 +7,13 @@ import type { LoadFailure } from "@maple/views/data/load-failure"
 import { toLoadFailure } from "@maple/views/data/load-failure"
 import { SpanQueriesLayer } from "@maple/views/kit/traces/SpanQueries"
 import type { SpanNodeData, TraceData } from "@maple/views/traces/trace-data"
-import { type SpanDetail, type SpanDetailRequest, TraceSource } from "@maple/views/traces/trace-source"
+import {
+	type SpanDetail,
+	type SpanDetailRequest,
+	type SpanProfile,
+	type SpanProfileRequest,
+	TraceSource,
+} from "@maple/views/traces/trace-source"
 import { Array as Arr, Effect, Layer, type Option, Result, Schema, String as Str } from "effect"
 import type { SavedView } from "../../kit/saved-views/model"
 import type { TraceSearch, TracesSearch } from "../../route/search"
@@ -89,7 +95,15 @@ export const FIXTURE_DB = span(
 	2,
 	true,
 )
-const CHARGE = span("1a2b3c4d5e6f7081", "charge", "checkout", "2026-10-01 11:43:32.431", 84, [FIXTURE_DB], 1)
+export const FIXTURE_CHARGE = span(
+	"1a2b3c4d5e6f7081",
+	"charge",
+	"checkout",
+	"2026-10-01 11:43:32.431",
+	84,
+	[FIXTURE_DB],
+	1,
+)
 const CART = span("2b3c4d5e6f708192", "GET cart", "storefront", "2026-10-01 11:43:32.415", 12, [], 1)
 const ROOT = span(
 	"5649cc1dd6f78f8c",
@@ -97,13 +111,13 @@ const ROOT = span(
 	"storefront",
 	"2026-10-01 11:43:32.411",
 	120,
-	[CART, CHARGE],
+	[CART, FIXTURE_CHARGE],
 	0,
 )
 
 export const FIXTURE_TRACE_DATA: TraceData = {
 	traceId,
-	spans: [ROOT, CART, CHARGE, FIXTURE_DB],
+	spans: [ROOT, CART, FIXTURE_CHARGE, FIXTURE_DB],
 	rootSpans: [ROOT],
 	totalDurationMs: 120,
 	traceStartTime: "2026-10-01 11:43:32.411",
@@ -232,21 +246,20 @@ export type TraceFixture = Readonly<{
 	replay?: Answer<string | null> | undefined
 	/** Answers the span panel's detail read; left out, the panel stays on its first paint. */
 	spanDetail?: ((request: SpanDetailRequest) => Option.Option<SpanDetail>) | undefined
+	/** Answers the span panel's profile read; left out, the read stays pending and hides the Profile tab. */
+	spanProfile?: ((request: SpanProfileRequest) => Option.Option<SpanProfile>) | undefined
 }>
 
-/** A trace source that never answers: the span panel stays on its first paint. */
-const quietTraceSource = Layer.succeed(TraceSource, {
-	spanDetail: () => Effect.never,
-	spanLogs: () => Effect.never,
-	spanProfile: () => Effect.never,
-})
-
-/** A trace source whose detail read answers from the fixture; logs and profiles stay pending. */
-const answeringTraceSource = (spanDetail: NonNullable<TraceFixture["spanDetail"]>) =>
+/** A trace source answering whatever the fixture supplies; the rest stays pending. */
+const fixtureTraceSource = ({ spanDetail, spanProfile }: TraceFixture) =>
 	Layer.succeed(TraceSource, {
-		spanDetail: (request) => Effect.succeed(spanDetail(request)),
+		spanDetail:
+			spanDetail === undefined ? () => Effect.never : (request) => Effect.succeed(spanDetail(request)),
 		spanLogs: () => Effect.never,
-		spanProfile: () => Effect.never,
+		spanProfile:
+			spanProfile === undefined
+				? () => Effect.never
+				: (request) => Effect.succeed(spanProfile(request)),
 	})
 
 /** One trace's reads, answered from `fixture` (the hierarchy loaded by default, the rest pending). */
@@ -261,13 +274,7 @@ export const traceFixtureData = (fixture: TraceFixture = {}) =>
 		RefreshTraces.toLayer(() => Effect.void),
 		ResolveCorrelationWindow.toLayer(() => Effect.never),
 		ReadCorrelationSeries.toLayer(() => Effect.never),
-		SpanQueriesLayer.pipe(
-			Layer.provide(
-				fixture.spanDetail === undefined
-					? quietTraceSource
-					: answeringTraceSource(fixture.spanDetail),
-			),
-		),
+		SpanQueriesLayer.pipe(Layer.provide(fixtureTraceSource(fixture))),
 	)
 
 /** The app requests, dropped: no root answers them in a test. */
