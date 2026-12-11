@@ -402,12 +402,6 @@ export function ruleFormIsGrouped(form: RuleFormState): boolean {
 	return form.groupBy.length > 0
 }
 
-/** A grouped rule over several services cannot alert on no data: the API refuses the two together. */
-export function ruleFormCanAlertOnNoData(form: RuleFormState): boolean {
-	if (!ruleFormIsGrouped(form) || form.signalType === "builder_query") return true
-	return Arr.filter(form.serviceNames, (s) => Str.trim(s).length > 0).length <= 1
-}
-
 export function ruleToFormState(rule: AlertRuleDocument): RuleFormState {
 	const queryBuilderDraft = normalizeRuleQueryDraft(rule.queryBuilderDraft)
 	const unitSubject = { signalType: rule.signalType, queryBuilderDraft }
@@ -641,7 +635,7 @@ export function buildRuleCreateParamsV2(form: RuleFormState): V2AlertRuleCreateP
 		window_minutes: parsePositiveNumber(form.windowMinutes, 5),
 		evaluation_interval_minutes: formEvaluationInterval(form),
 		minimum_sample_count: parseNonNegativeNumber(form.minimumSampleCount, 0),
-		alert_on_no_data: form.alertOnNoData && ruleFormCanAlertOnNoData(form),
+		alert_on_no_data: form.alertOnNoData,
 		consecutive_breaches_required: parsePositiveNumber(form.consecutiveBreachesRequired, 2),
 		breaches_out_of: Str.trim(form.breachesOutOf).length === 0 ? null : Number(form.breachesOutOf),
 		consecutive_healthy_required: parsePositiveNumber(form.consecutiveHealthyRequired, 2),

@@ -1,7 +1,7 @@
 // Effect UI is a public preview: every API is experimental by design here.
 // @effect-diagnostics experimentalApiUsage:off
 /** "After it fires": resolving, reminders, and alerting on no data. */
-import { ruleFormCanAlertOnNoData, ruleFormIsGrouped } from "@maple/web-data/alerts/form-utils"
+import { ruleFormIsGrouped } from "@maple/web-data/alerts/form-utils"
 import { Label } from "@maple/views/kit/Label"
 import { SwitchControl } from "@maple/views/kit/Switch"
 import { Typography } from "@maple/views/kit/Typography"
@@ -22,7 +22,6 @@ const NO_DATA_IDS = {
 export const NoiseSection = (h: H, v: EditorView, form: RuleForm) => {
 	const { mountedForm: mounted, savedForm: saved } = v.model
 	const isGrouped = ruleFormIsGrouped(form)
-	const canAlertOnNoData = ruleFormCanAlertOnNoData(form)
 	const values = (pick: (form: RuleForm) => string) => ({
 		value: pick(form),
 		mounted: mounted === null ? undefined : pick(mounted),
@@ -75,8 +74,7 @@ export const NoiseSection = (h: H, v: EditorView, form: RuleForm) => {
 						...SwitchControl(h, {
 							id: "rule-no-data",
 							inputId: NO_DATA_IDS.control,
-							isChecked: form.alertOnNoData && canAlertOnNoData,
-							isDisabled: !canAlertOnNoData,
+							isChecked: form.alertOnNoData,
 							labelledBy: NO_DATA_IDS.label,
 							describedBy: NO_DATA_IDS.description,
 							onToggle: Msg.ToggledAlertOnNoData(),
@@ -88,11 +86,9 @@ export const NoiseSection = (h: H, v: EditorView, form: RuleForm) => {
 				Typography(h, { size: "xs", tone: "muted", as: "p" })
 					.attr("id", NO_DATA_IDS.description)
 					.children(
-						!canAlertOnNoData
-							? "Not available on a split rule that names several services."
-							: isGrouped
-								? "Count a group that stops reporting as a breach, once the rule has seen it. Resolve its incident to stop expecting it."
-								: "Count an empty window as a breach. Off, those windows are skipped.",
+						isGrouped
+							? "Count a group that stops reporting as a breach, once the rule has seen it. Resolve its incident to stop expecting it."
+							: "Count an empty window as a breach. Off, those windows are skipped.",
 					),
 			],
 		),

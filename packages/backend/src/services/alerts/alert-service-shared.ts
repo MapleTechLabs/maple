@@ -46,6 +46,7 @@ import type { RoutingFlow } from "./alert-flow-routing"
 import { formatComparator } from "./alert-formatting"
 import {
 	isGroupedPlan,
+	tracksAbsentGroups,
 	makeAlertValidationError as makeValidationError,
 	type NormalizedRule,
 } from "./AlertRuleModel"
@@ -468,11 +469,21 @@ const effectiveGroupByKeys = (rule: NormalizedRule): ReadonlyArray<string> | nul
 	return null
 }
 
+const encodePlanQuery = Schema.encodeSync(Schema.fromJsonString(Schema.Unknown))
+
 export const ruleStructureChanged = (oldRule: NormalizedRule, newRule: NormalizedRule): boolean => {
 	if (!groupByEqual(effectiveGroupByKeys(oldRule), effectiveGroupByKeys(newRule))) return true
 	if (oldRule.signalType !== newRule.signalType) return true
 	// An incident opened on an empty window cannot resolve once empty windows are skipped again.
 	if (oldRule.compiledPlan.noDataBehavior !== newRule.compiledPlan.noDataBehavior) return true
+	// A rule that expects its groups to keep reporting remembers them by key, and another
+	// query (a filter, an environment, a metric) answers with other groups.
+	if (
+		tracksAbsentGroups(newRule.compiledPlan) &&
+		encodePlanQuery(oldRule.compiledPlan.query) !== encodePlanQuery(newRule.compiledPlan.query)
+	) {
+		return true
+	}
 	// An anomaly rule keys its groups by anomaly whatever its service scope.
 	const mode = (r: NormalizedRule) =>
 		r.signalType === "anomaly"
@@ -522,9 +533,16 @@ export interface TickPrefetch {
 	) => ReadonlyArray<AlertIncidentRow["id"]>
 	/** Enabled alert flows that read the rule: its breaches start their runs instead of incidents. */
 	readonly flowsFor: (orgId: OrgId, ruleId: AlertRuleId) => ReadonlyArray<RoutingFlow>
-	/** Every group of the rule that is quiet after a resolve by hand, with those incidents. */
+	/**
+	 * Every group of the rule that is quiet after a resolve by hand, with those incidents.
+	 * `readNoData` is set when the incident's last check was an empty window.
+	 */
 	readonly quietGroupsForRule: (
 		orgId: OrgId,
 		ruleId: AlertRuleId,
-	) => ReadonlyArray<{ readonly id: AlertIncidentRow["id"]; readonly groupKey: string }>
+	) => ReadonlyArray<{
+		readonly id: AlertIncidentRow["id"]
+		readonly groupKey: string
+		readonly readNoData: boolean
+	}>
 }

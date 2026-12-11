@@ -2,7 +2,6 @@
 // BOUNDARY: Test doubles preserve opaque values so the consuming boundary can be exercised.
 import {
 	AlertForbiddenError,
-	AlertValidationError,
 	WarehouseQuotaExceededError,
 	WebhookAlertDestinationConfig,
 } from "@maple/domain/http"
@@ -396,75 +395,54 @@ describe("AlertsService evaluation error persistence", () => {
 		}).pipe(Effect.provide(makeLayer(testDb, failingWarehouseStub(state), { fetch: okFetch })))
 	})
 
-	it.effect(
-		"keeps alertOnNoData on a low-throughput rule and on a grouped one, not on both scopes at once",
-		() => {
-			const testDb = createTestDb(trackedDbs)
-			const state = { failing: false, rows: [], ingested: [] as Array<Record<string, unknown>> }
+	it.effect("keeps alertOnNoData on a low-throughput rule and on a grouped one", () => {
+		const testDb = createTestDb(trackedDbs)
+		const state = { failing: false, rows: [], ingested: [] as Array<Record<string, unknown>> }
 
-			return Effect.gen(function* () {
-				yield* TestClock.setTime(DEFAULT_CLOCK_EPOCH_MS)
-				const alerts = yield* alertServices
-				const orgId = asOrgId("org_alert_on_no_data_shapes")
-				const userId = asUserId("user_alert_on_no_data_shapes")
-				const destination = yield* createWebhookDestination(alerts, orgId, userId)
-				const request = (fields: Partial<ConstructorParameters<typeof AlertRuleUpsertRequest>[0]>) =>
-					new AlertRuleUpsertRequest({
-						name: "No data shapes",
-						severity: "critical",
-						signalType: "throughput",
-						comparator: "lt",
-						threshold: 10,
-						windowMinutes: 5,
-						minimumSampleCount: 50,
-						consecutiveBreachesRequired: 1,
-						alertOnNoData: true,
-						destinationIds: [destination.id],
-						...fields,
-					})
+		return Effect.gen(function* () {
+			yield* TestClock.setTime(DEFAULT_CLOCK_EPOCH_MS)
+			const alerts = yield* alertServices
+			const orgId = asOrgId("org_alert_on_no_data_shapes")
+			const userId = asUserId("user_alert_on_no_data_shapes")
+			const destination = yield* createWebhookDestination(alerts, orgId, userId)
+			const request = (fields: Partial<ConstructorParameters<typeof AlertRuleUpsertRequest>[0]>) =>
+				new AlertRuleUpsertRequest({
+					name: "No data shapes",
+					severity: "critical",
+					signalType: "throughput",
+					comparator: "lt",
+					threshold: 10,
+					windowMinutes: 5,
+					minimumSampleCount: 50,
+					consecutiveBreachesRequired: 1,
+					alertOnNoData: true,
+					destinationIds: [destination.id],
+					...fields,
+				})
 
-				// Read as zero, an empty window would be skipped under the minimum; alert wins.
-				const throughput = yield* alerts.createRule(
-					orgId,
-					userId,
-					adminGrants,
-					request({ serviceNames: ["checkout"] }),
-				)
-				assert.strictEqual(throughput.noDataBehavior, "alert")
-				yield* alerts.runSchedulerTick()
-				assert.lengthOf(
-					Arr.filter(
-						state.ingested,
-						(row) => row.Status === "breached" && row.ObservedValue === null,
-					),
-					1,
-				)
+			// Read as zero, an empty window would be skipped under the minimum; alert wins.
+			const throughput = yield* alerts.createRule(
+				orgId,
+				userId,
+				adminGrants,
+				request({ serviceNames: ["checkout"] }),
+			)
+			assert.strictEqual(throughput.noDataBehavior, "alert")
+			yield* alerts.runSchedulerTick()
+			assert.lengthOf(
+				Arr.filter(state.ingested, (row) => row.Status === "breached" && row.ObservedValue === null),
+				1,
+			)
 
-				const grouped = yield* alerts.createRule(
-					orgId,
-					userId,
-					adminGrants,
-					request({ name: "Grouped", groupBy: ["service.name"] }),
-				)
-				assert.strictEqual(grouped.noDataBehavior, "alert")
-
-				// Several services are each checked for their own empty window already.
-				const both = yield* alerts
-					.createRule(
-						orgId,
-						userId,
-						adminGrants,
-						request({
-							name: "Grouped, two services",
-							serviceNames: ["checkout", "payments"],
-							groupBy: ["attr.http.route"],
-						}),
-					)
-					.pipe(Effect.flip)
-				assert.instanceOf(both, AlertValidationError)
-			}).pipe(Effect.provide(makeLayer(testDb, failingWarehouseStub(state), { fetch: okFetch })))
-		},
-	)
+			const grouped = yield* alerts.createRule(
+				orgId,
+				userId,
+				adminGrants,
+				request({ name: "Grouped", groupBy: ["service.name"] }),
+			)
+			assert.strictEqual(grouped.noDataBehavior, "alert")
+		}).pipe(Effect.provide(makeLayer(testDb, failingWarehouseStub(state), { fetch: okFetch })))
+	})
 
 	it.effect("records why a check skipped when the window has no data", () => {
 		const testDb = createTestDb(trackedDbs)

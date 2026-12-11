@@ -34,7 +34,6 @@ const ITEMS = [
 	"sql-kind",
 	"builtin-kind",
 	"split-no-data",
-	"split-no-data-services",
 	"save-blocked",
 	"touched-name",
 	"many-issues",

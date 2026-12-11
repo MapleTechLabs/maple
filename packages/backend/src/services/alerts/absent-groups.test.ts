@@ -14,7 +14,7 @@ const group = (groupKey: string, fields: Partial<RememberedGroup> = {}): Remembe
 	groupKey,
 	lastEvaluatedAt: NOW_MS - 60_000,
 	firing: false,
-	resolvedByHand: false,
+	retired: false,
 	...fields,
 })
 
@@ -47,10 +47,18 @@ describe("planAbsentGroups", () => {
 		})
 	})
 
-	it("forgets a group whose incident was resolved by hand", () => {
-		assert.deepStrictEqual(plan([group("payments", { resolvedByHand: true })]), {
+	it("forgets a retired group", () => {
+		assert.deepStrictEqual(plan([group("payments", { retired: true })]), {
 			check: [],
 			forget: ["payments"],
+			overCap: 0,
+		})
+	})
+
+	it("keeps the row of a retired group while a flow episode still runs for it", () => {
+		assert.deepStrictEqual(plan([group("payments", { retired: true, firing: true })]), {
+			check: [],
+			forget: [],
 			overCap: 0,
 		})
 	})
@@ -83,5 +91,17 @@ describe("planAbsentGroups", () => {
 		assert.deepStrictEqual(result.check, Arr.take(keys, MAX_ABSENT_GROUPS_PER_CHECK))
 		assert.strictEqual(result.overCap, 3)
 		assert.deepStrictEqual(result.forget, [])
+	})
+
+	it("checks a newly silent group before the ones already firing when over the cap", () => {
+		const firing = Arr.map(Arr.range(1, MAX_ABSENT_GROUPS_PER_CHECK), (n) =>
+			group(`gone-${Str.padStart(3, "0")(String(n))}`, { firing: true }),
+		)
+		const result = plan([...firing, group("zz-new")])
+		assert.strictEqual(result.check[0], "zz-new")
+		assert.lengthOf(result.check, MAX_ABSENT_GROUPS_PER_CHECK)
+		assert.strictEqual(result.overCap, 1)
+		// The firing group that lost its slot is left to the orphaned-incident pass.
+		assert.notInclude(result.check, `gone-${Str.padStart(3, "0")(String(MAX_ABSENT_GROUPS_PER_CHECK))}`)
 	})
 })

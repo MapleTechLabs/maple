@@ -714,6 +714,16 @@ export const makeAlertScheduler = (options: {
 								prefetch.stateFor(row.orgId, row.id, r.groupKey) !== null,
 						)
 					: included
+				const reportedGroups = HashSet.fromIterable(Arr.map(reported, (r) => r.groupKey))
+				const quietGroups = prefetch.quietGroupsForRule(row.orgId, row.id)
+				// Resolving an absence incident by hand retires its group. A threshold incident
+				// resolved by hand does not: its group going silent afterwards is news.
+				const retiredGroups = HashSet.fromIterable(
+					Arr.map(
+						Arr.filter(quietGroups, (quiet) => quiet.readNoData),
+						(quiet) => quiet.groupKey,
+					),
+				)
 				const absent = tracked
 					? planAbsentGroups({
 							remembered: Arr.map(prefetch.stateKeysForRule(row.orgId, row.id), (groupKey) => {
@@ -723,14 +733,10 @@ export const makeAlertScheduler = (options: {
 									groupKey,
 									lastEvaluatedAt: known === null ? null : known.lastEvaluatedAt,
 									firing: open || (known !== null && known.signalSince !== null),
-									resolvedByHand:
-										!open &&
-										Arr.isReadonlyArrayNonEmpty(
-											prefetch.quietFor(row.orgId, row.id, groupKey),
-										),
+									retired: !open && HashSet.has(retiredGroups, groupKey),
 								}
 							}),
-							reported: HashSet.fromIterable(Arr.map(reported, (r) => r.groupKey)),
+							reported: reportedGroups,
 							excluded: excludeSet,
 							nowMs: timestamp,
 						})
@@ -800,12 +806,19 @@ export const makeAlertScheduler = (options: {
 				const evaluatedGroups = HashSet.fromIterable(Arr.map(eligible, (r) => r.groupKey))
 				// A group resolved by hand that left the results has nothing left to measure,
 				// which ends its quiet as a check that read no data does. Back, it opens again.
-				const departedQuietIds = Arr.filterMap(
-					prefetch.quietGroupsForRule(row.orgId, row.id),
-					(quiet) =>
-						HashSet.has(evaluatedGroups, quiet.groupKey)
-							? Result.failVoid
-							: Result.succeed(quiet.id),
+				// Judged on what the query reported: a group checked as absent has left too.
+				// A retired group still remembered (its flow episode runs) keeps its quiet, or
+				// the next tick would expect it again.
+				const forgotten = HashSet.fromIterable(absent.forget)
+				const staysRetired = (groupKey: string) =>
+					tracked &&
+					HashSet.has(retiredGroups, groupKey) &&
+					!HashSet.has(forgotten, groupKey) &&
+					prefetch.stateFor(row.orgId, row.id, groupKey) !== null
+				const departedQuietIds = Arr.filterMap(quietGroups, (quiet) =>
+					HashSet.has(reportedGroups, quiet.groupKey) || staysRetired(quiet.groupKey)
+						? Result.failVoid
+						: Result.succeed(quiet.id),
 				)
 				if (Arr.isReadonlyArrayNonEmpty(departedQuietIds)) {
 					yield* writeUnderClaim(

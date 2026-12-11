@@ -20,7 +20,6 @@ import {
 	defaultRuleForm,
 	deriveTierIssues,
 	formThresholds,
-	ruleFormCanAlertOnNoData,
 	ruleFormIsGrouped,
 	ruleToFormState,
 	deriveRuleQueryIssues,
@@ -498,18 +497,6 @@ describe("alert on no data", () => {
 		expect(ruleFormIsGrouped(grouped)).toBe(true)
 		expect(buildRuleCreateParamsV2(grouped).alert_on_no_data).toBe(true)
 		expect(ruleFormIsGrouped({ ...grouped, signalType: "raw_query" })).toBe(false)
-	})
-
-	it("is dropped for a grouped rule over several services, which the API refuses", () => {
-		const form = { ...defaultRuleForm(), name: "A", alertOnNoData: true, groupBy: ["attr.http.route"] }
-		const oneService = { ...form, serviceNames: ["checkout"] }
-		expect(ruleFormCanAlertOnNoData(oneService)).toBe(true)
-		expect(buildRuleCreateParamsV2(oneService).alert_on_no_data).toBe(true)
-		const twoServices = { ...form, serviceNames: ["checkout", "payments"] }
-		expect(ruleFormCanAlertOnNoData(twoServices)).toBe(false)
-		expect(buildRuleCreateParamsV2(twoServices).alert_on_no_data).toBe(false)
-		// Without a group-by, several services are each checked for their own empty window.
-		expect(ruleFormCanAlertOnNoData({ ...twoServices, groupBy: [] })).toBe(true)
 	})
 })
 

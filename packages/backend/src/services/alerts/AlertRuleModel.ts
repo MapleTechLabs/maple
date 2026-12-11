@@ -1155,13 +1155,6 @@ export const makeAlertRuleNormalizer = (runtime: AlertRuntimeApi) => {
 			updatedAt: nowMs,
 		}
 		const compiledPlan = yield* compileRulePlan(normalizedBase)
-		// Several services are checked one by one, each for its own empty window; a
-		// group-by on top has no per-group memory to tell which of its groups went quiet.
-		if (tracksAbsentGroups(compiledPlan) && normalizedBase.serviceNames.length > 1) {
-			return yield* invalidRuleError([
-				"alertOnNoData with a group-by takes at most one service: several services are already checked one by one for no data",
-			])
-		}
 		return { ...normalizedBase, compiledPlan }
 	})
 

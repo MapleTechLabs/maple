@@ -33,8 +33,9 @@ Turn **Alert when there is no data** on for **SQL** rules, where a query that st
 On a split rule the setting watches each group. Once a check has seen a group, a later check without it counts as a breach for that group. Its incident stays open until the group reports again or someone resolves it. Resolving it by hand makes the rule stop expecting that group, which is how you retire a host or a queue that is gone for good.
 
 - A group the rule has never seen opens nothing, so a query that matches nothing stays quiet. Use a rule with no split to catch that.
-- A rule checks at most 50 missing groups at a time, and forgets a group it has not checked for 24 hours.
-- The setting is not available on a split rule that names more than one service.
+- Resolving a group's incident by hand retires the group only if that incident was open for no data. After a threshold incident is resolved by hand, the group going silent still fires.
+- Changing what the rule measures (its query, filters, environments or split), or switching the rule off and on, makes it forget every group and start over.
+- A rule checks at most 50 missing groups at a time, those not yet firing first. A missing group left unchecked for 24 hours is forgotten.
 
 With the setting off, a missing group is skipped. If it has an open incident, Maple checks whether its services still send telemetry. If they do, the incident resolves. If their telemetry has stopped, the incident stays open for up to 6 hours and then resolves.
 

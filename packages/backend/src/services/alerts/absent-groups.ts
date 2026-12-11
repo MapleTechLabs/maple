@@ -4,7 +4,7 @@ import { Array as Arr, HashSet, Order } from "effect"
 /**
  * A grouped rule that alerts on no data remembers each group it has checked (its state row).
  * A remembered group missing from a check is checked as a window with no data. One left
- * unchecked this long is no longer expected.
+ * unchecked this long (over the cap, or while the rule did not run) is no longer expected.
  */
 export const ABSENT_GROUP_MEMORY_MS = 24 * 60 * 60_000
 
@@ -17,8 +17,8 @@ export interface RememberedGroup {
 	readonly lastEvaluatedAt: number | null
 	/** Its incident is open, or a flow episode is running for it. */
 	readonly firing: boolean
-	/** Someone resolved its incident by hand while it still breached. */
-	readonly resolvedByHand: boolean
+	/** Someone resolved its incident by hand while that incident read no data. */
+	readonly retired: boolean
 }
 
 export interface AbsentGroupPlan {
@@ -29,6 +29,13 @@ export interface AbsentGroupPlan {
 	/** Absent groups left unchecked this tick because the rule is over its cap. */
 	readonly overCap: number
 }
+
+// A group not yet firing comes first, so groups that are gone for good cannot hold every
+// slot of the cap. By key after that, so the same groups are checked from tick to tick.
+const checkOrder: Order.Order<RememberedGroup> = Order.combine(
+	Order.mapInput(Order.Boolean, (group: RememberedGroup) => group.firing),
+	Order.mapInput(Order.String, (group: RememberedGroup) => group.groupKey),
+)
 
 /** Sorts a rule's remembered groups that this check did not report into checked and forgotten. */
 export const planAbsentGroups = (input: {
@@ -46,23 +53,19 @@ export const planAbsentGroups = (input: {
 			!HashSet.has(input.excluded, group.groupKey),
 	)
 	const isDropped = (group: RememberedGroup) =>
-		group.resolvedByHand ||
+		group.retired ||
 		group.lastEvaluatedAt === null ||
 		input.nowMs - group.lastEvaluatedAt > ABSENT_GROUP_MEMORY_MS
-	// Sorted, so the same groups stay under the cap from one check to the next.
 	const expected = Arr.sort(
-		Arr.map(
-			Arr.filter(absent, (group) => !isDropped(group)),
-			(group) => group.groupKey,
-		),
-		Order.String,
+		Arr.filter(absent, (group) => !isDropped(group)),
+		checkOrder,
 	)
 	return {
-		check: Arr.take(expected, MAX_ABSENT_GROUPS_PER_CHECK),
-		// A stale group whose incident is still open is left to the orphaned-incident pass,
-		// which closes the incident and drops the row together.
+		check: Arr.map(Arr.take(expected, MAX_ABSENT_GROUPS_PER_CHECK), (group) => group.groupKey),
+		// A dropped group that still fires keeps its row: the orphaned-incident pass closes its
+		// incident, and the routed pass its flow episode, each with the row it reads.
 		forget: Arr.map(
-			Arr.filter(absent, (group) => isDropped(group) && (group.resolvedByHand || !group.firing)),
+			Arr.filter(absent, (group) => isDropped(group) && !group.firing),
 			(group) => group.groupKey,
 		),
 		overCap: Math.max(0, expected.length - MAX_ABSENT_GROUPS_PER_CHECK),

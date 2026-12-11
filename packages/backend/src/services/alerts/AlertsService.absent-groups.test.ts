@@ -24,6 +24,9 @@ afterEach(() => cleanupTestDbs(trackedDbs))
 const healthy = (groupName: string) =>
 	tracesRow({ groupName, count: 200, errorRate: 0.5, estimatedSpanCount: 200 })
 
+const failing = (groupName: string) =>
+	tracesRow({ groupName, count: 200, errorRate: 42, estimatedSpanCount: 200 })
+
 const tick = (alerts: AlertServices) =>
 	Effect.gen(function* () {
 		yield* TestClock.adjust(Duration.minutes(1))
@@ -35,15 +38,14 @@ const ticks = (alerts: AlertServices, count: number) =>
 
 const dana: AlertIncidentActor = { userId: asUserId("user_dana"), name: "Dana Kim", source: "web" }
 
+type RuleFields = Partial<ConstructorParameters<typeof AlertRuleUpsertRequest>[0]>
+
 /** A rule grouped by service that alerts on no data, firing after two checks in a row. */
 const createGroupedRule = (alerts: AlertServices, orgId: OrgId, alertOnNoData: boolean) =>
 	Effect.gen(function* () {
 		const userId = asUserId(`user_${orgId}`)
 		const destination = yield* createWebhookDestination(alerts, orgId, userId)
-		return yield* alerts.createRule(
-			orgId,
-			userId,
-			adminGrants,
+		const request = (fields: RuleFields) =>
 			new AlertRuleUpsertRequest({
 				name: "Error rate by service",
 				severity: "critical",
@@ -58,8 +60,14 @@ const createGroupedRule = (alerts: AlertServices, orgId: OrgId, alertOnNoData: b
 				consecutiveHealthyRequired: 1,
 				alertOnNoData,
 				destinationIds: [destination.id],
-			}),
-		)
+				...fields,
+			})
+		const rule = yield* alerts.createRule(orgId, userId, adminGrants, request({}))
+		return {
+			id: rule.id,
+			edit: (fields: RuleFields) =>
+				alerts.updateRule(orgId, userId, adminGrants, rule.id, request(fields)),
+		}
 	})
 
 const incidentsOf = (alerts: AlertServices, orgId: OrgId) =>
@@ -232,6 +240,100 @@ describe("a grouped rule that alerts on no data", () => {
 					["payments", "open"],
 				],
 			)
+		}).pipe(Effect.provide(makeLayer(testDb, makeWarehouseStub(state), { fetch: okFetch })))
+	})
+
+	it.effect(
+		"still fires for a group that goes silent after its threshold incident was resolved by hand",
+		() => {
+			const testDb = createTestDb(trackedDbs)
+			const state = { tracesAggregateRows: [healthy("checkout"), failing("payments")] }
+			return Effect.gen(function* () {
+				yield* TestClock.setTime(DEFAULT_CLOCK_EPOCH_MS)
+				const alerts = yield* alertServices
+				const orgId = asOrgId("org_absent_group_threshold")
+				yield* createGroupedRule(alerts, orgId, true)
+
+				yield* alerts.runSchedulerTick()
+				yield* tick(alerts)
+				const [breaching] = (yield* alerts.listIncidents(orgId)).incidents
+				if (breaching === undefined) return yield* Effect.die("expected a payments incident")
+				assert.strictEqual(breaching.lastObservedValue, 42)
+				yield* alerts.resolveIncident(orgId, breaching.id, dana)
+
+				// The resolve was about the error rate. Payments going silent afterwards is news.
+				state.tracesAggregateRows = [healthy("checkout")]
+				yield* ticks(alerts, 4)
+				assert.sameDeepMembers(yield* incidentsOf(alerts, orgId), [
+					["payments", "resolved", 42],
+					["payments", "open", null],
+				])
+			}).pipe(Effect.provide(makeLayer(testDb, makeWarehouseStub(state), { fetch: okFetch })))
+		},
+	)
+
+	// Each edit leaves payments behind. A rule that still expected it would fire two checks later.
+	it.effect.each([
+		["the switch is turned on after a group already left", "switch", false, { alertOnNoData: true }],
+		["the split changes", "split", true, { groupBy: ["attr.http.route"] }],
+		["the environments change", "environments", true, { environments: ["production"] }],
+	] as const)("forgets every group when %s", ([, slug, startsOn, edit]) => {
+		const testDb = createTestDb(trackedDbs)
+		const state = { tracesAggregateRows: [healthy("checkout"), healthy("payments")] }
+		return Effect.gen(function* () {
+			yield* TestClock.setTime(DEFAULT_CLOCK_EPOCH_MS)
+			const alerts = yield* alertServices
+			const orgId = asOrgId(`org_absent_edit_${slug}`)
+			const rule = yield* createGroupedRule(alerts, orgId, startsOn)
+
+			yield* alerts.runSchedulerTick()
+			assert.deepStrictEqual(yield* rememberedGroups(testDb, rule.id), ["checkout", "payments"])
+			yield* rule.edit({ alertOnNoData: true, ...edit })
+			assert.deepStrictEqual(yield* rememberedGroups(testDb, rule.id), [])
+
+			state.tracesAggregateRows = [healthy("checkout")]
+			yield* ticks(alerts, 3)
+			assert.deepStrictEqual(yield* incidentsOf(alerts, orgId), [])
+			assert.deepStrictEqual(yield* rememberedGroups(testDb, rule.id), ["checkout"])
+		}).pipe(Effect.provide(makeLayer(testDb, makeWarehouseStub(state), { fetch: okFetch })))
+	})
+
+	it.effect("forgets every group when the rule is switched off and on", () => {
+		const testDb = createTestDb(trackedDbs)
+		const state = { tracesAggregateRows: [healthy("checkout"), healthy("payments")] }
+		return Effect.gen(function* () {
+			yield* TestClock.setTime(DEFAULT_CLOCK_EPOCH_MS)
+			const alerts = yield* alertServices
+			const orgId = asOrgId("org_absent_group_toggled")
+			const rule = yield* createGroupedRule(alerts, orgId, true)
+
+			yield* alerts.runSchedulerTick()
+			yield* rule.edit({ enabled: false })
+			// Payments is retired while the rule is off.
+			state.tracesAggregateRows = [healthy("checkout")]
+			yield* TestClock.adjust(Duration.hours(1))
+			yield* rule.edit({ enabled: true })
+			yield* ticks(alerts, 3)
+			assert.deepStrictEqual(yield* incidentsOf(alerts, orgId), [])
+		}).pipe(Effect.provide(makeLayer(testDb, makeWarehouseStub(state), { fetch: okFetch })))
+	})
+
+	it.effect("keeps its groups through an edit that leaves the query alone", () => {
+		const testDb = createTestDb(trackedDbs)
+		const state = { tracesAggregateRows: [healthy("checkout"), healthy("payments")] }
+		return Effect.gen(function* () {
+			yield* TestClock.setTime(DEFAULT_CLOCK_EPOCH_MS)
+			const alerts = yield* alertServices
+			const orgId = asOrgId("org_absent_group_threshold_edit")
+			const rule = yield* createGroupedRule(alerts, orgId, true)
+
+			yield* alerts.runSchedulerTick()
+			yield* rule.edit({ threshold: 10, name: "Error rate by service, looser" })
+			assert.deepStrictEqual(yield* rememberedGroups(testDb, rule.id), ["checkout", "payments"])
+
+			state.tracesAggregateRows = [healthy("checkout")]
+			yield* ticks(alerts, 2)
+			assert.deepStrictEqual(yield* incidentsOf(alerts, orgId), [["payments", "open", null]])
 		}).pipe(Effect.provide(makeLayer(testDb, makeWarehouseStub(state), { fetch: okFetch })))
 	})
 })

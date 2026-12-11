@@ -253,7 +253,7 @@ export const makeAlertSchedulerPrefetch = (options: {
 					// Almost always empty, and read off its own partial index.
 					quietRows: db.run(
 						PG.from(AlertIncidents)
-							.select("id", "orgId", "ruleId", "groupKey", "quietSince")
+							.select("id", "orgId", "ruleId", "groupKey", "quietSince", "lastObservedValue")
 							.where(($) => [
 								$.orgId.in_(...orgIds),
 								$.ruleId.in_(...ruleIds),
@@ -346,7 +346,11 @@ export const makeAlertSchedulerPrefetch = (options: {
 					Record.get(quietByRule, ruleCacheKey(orgId, ruleId)).pipe(
 						Option.getOrElse((): typeof quiet => []),
 					),
-					(row) => ({ id: row.id, groupKey: row.groupKey ?? UNGROUPED_GROUP_KEY }),
+					(row) => ({
+						id: row.id,
+						groupKey: row.groupKey ?? UNGROUPED_GROUP_KEY,
+						readNoData: row.lastObservedValue === null,
+					}),
 				),
 		} satisfies TickPrefetch
 	})

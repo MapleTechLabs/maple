@@ -87,7 +87,7 @@ export const UpdateAlertRuleParameters = Schema.Struct({
 		"Skip evaluation below this many samples in the window. For raw_query it sums the `samples` column; without one each returned row counts as 1.",
 	),
 	alert_on_no_data: P.optionalFlag(
-		"Count a window with no data as a breach instead of skipping it. With group_by, a group the rule has seen that stops reporting breaches. Not supported with group_by plus more than one of services.",
+		"Count a window with no data as a breach instead of skipping it. With group_by, a group the rule has seen that stops reporting breaches.",
 	),
 	consecutive_breaches: P.optionalNumber("Consecutive breaches before alerting"),
 	consecutive_healthy: P.optionalNumber("Consecutive healthy evaluations before resolving"),

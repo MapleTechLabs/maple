@@ -191,15 +191,6 @@ export const EDITOR_STATES: ReadonlyArray<readonly [string, EditorAnswers]> = [
 			ui: [{ _tag: "Expand", card: "condition" }],
 		},
 	],
-	[
-		"split-no-data-services",
-		{
-			...SAVED,
-			search: { ruleId: ruleId(4) },
-			rules: [{ ...SPLIT_NO_DATA, service_names_json: ["checkout-api", "payment-svc"] }],
-			ui: [{ _tag: "Expand", card: "condition" }],
-		},
-	],
 	["builtin-kind", { ...NEW, ui: [{ _tag: "StartBlank" }, { _tag: "Kind", kind: "builtin" }] }],
 	["sql-kind", { ...NEW, ui: [{ _tag: "StartBlank" }, { _tag: "Kind", kind: "raw_query" }] }],
 	["critical-tier", { ...NEW, ui: [{ _tag: "StartBlank" }, { _tag: "AddCritical" }] }],
