@@ -2,9 +2,10 @@
 /**
  * Rewrites scripts/oxlint-plugins/undefined-map-baseline.json: how many hand-written `undefined`
  * maps each file may keep while the repo moves to `UndefinedOr.map` (`maple/no-manual-undefined-map`).
- * Run it in a PR that converts a folder (`MAPLE_UNDEFINED_MAP_BASELINE=off bunx oxlint -c
- * .oxlintrc.effect.json --fix <folder>`, then oxfmt the changed files). Delete it, the JSON and
- * the allowance in maple.mjs once the list is empty.
+ * Run it in a PR that converts a folder: `MAPLE_UNDEFINED_MAP_BASELINE=off bunx oxlint -c
+ * .oxlintrc.effect.json --fix <folder>` (the whole config: `-A all` makes the fix delete other
+ * rules' disable comments as unused), oxfmt the changed files, commit, then this. Delete it, the
+ * JSON and the allowance in maple.mjs once the list is empty.
  *
  * A file's count may only fall, with one exception: an open pull request whose merge with this
  * tree has more sites keeps that many. Its checks may have passed before the rule or a conversion
@@ -18,7 +19,6 @@ import { Array as Arr, Record as Rec, Schema, String as Str } from "effect"
 
 const RULE = "maple/no-manual-undefined-map"
 const root = join(import.meta.dir, "..")
-const baselineFile = join(root, "scripts/oxlint-plugins/undefined-map-baseline.json")
 const allowIncrease = process.argv.includes("--allow-increase")
 // What `bun run lint` covers.
 const TARGETS = ["alchemy.run.ts", "scripts", "test", "apps", "packages", "lib", "examples"]
@@ -31,6 +31,7 @@ const Report = Schema.Struct({
 	),
 })
 const LintConfig = Schema.Struct({
+	ignorePatterns: Schema.Array(Schema.String),
 	overrides: Schema.Array(
 		Schema.Struct({
 			files: Schema.Array(Schema.String),
@@ -48,8 +49,29 @@ const run = (command: ReadonlyArray<string>, cwd = root) => {
 		stdout: "pipe",
 		stderr: "pipe",
 	})
-	return { ok: result.exitCode === 0, out: result.stdout.toString(), err: result.stderr.toString() }
+	return {
+		ok: result.exitCode === 0,
+		code: result.exitCode,
+		out: result.stdout.toString(),
+		err: result.stderr.toString(),
+	}
 }
+
+const fail = (message: string): never => {
+	console.error(message)
+	process.exit(1)
+}
+
+// Pull requests are merged with HEAD, so a conversion still in the working tree would be counted twice.
+const BASELINE_PATH = "scripts/oxlint-plugins/undefined-map-baseline.json"
+const dirty = Arr.filter(
+	run(["git", "status", "--porcelain", "--untracked-files=no"]).out.split("\n"),
+	(line) => line !== "" && !line.endsWith(BASELINE_PATH),
+)
+if (dirty.length > 0)
+	fail(
+		`Commit your changes first: open pull requests are merged with HEAD, not the working tree.\n${dirty.slice(0, 10).join("\n")}`,
+	)
 
 // Only this rule, with the scope the real config gives it, so the same file works in a copy of the tree.
 const realConfig = Schema.decodeUnknownSync(LintConfig)(
@@ -60,6 +82,7 @@ const ruleConfig = encodeJsonTabbed({
 	jsPlugins: [join(root, "scripts/oxlint-plugins/maple.mjs")],
 	categories: { correctness: "off" },
 	rules: { [RULE]: "error" },
+	ignorePatterns: realConfig.ignorePatterns,
 	overrides: Arr.map(
 		Arr.filter(realConfig.overrides, (override) => RULE in override.rules),
 		(override) => ({ files: override.files, rules: { [RULE]: override.rules[RULE] } }),
@@ -101,10 +124,8 @@ const openPullCounts = (): ReadonlyArray<{
 		"--json",
 		"number,headRefOid",
 	])
-	if (!listed.ok) {
-		console.error(`Could not list open pull requests, which the baseline keeps room for:\n${listed.err}`)
-		process.exit(1)
-	}
+	if (!listed.ok)
+		fail(`Could not list open pull requests, which the baseline keeps room for:\n${listed.err}`)
 	const pulls = Schema.decodeSync(Schema.fromJsonString(OpenPulls))(listed.out)
 	if (pulls.length === 0) return []
 	const fetched = run([
@@ -114,18 +135,19 @@ const openPullCounts = (): ReadonlyArray<{
 		"origin",
 		...Arr.map(pulls, (pull) => `refs/pull/${pull.number}/head`),
 	])
-	if (!fetched.ok) {
-		console.error(`Could not fetch the open pull requests:\n${fetched.err}`)
-		process.exit(1)
-	}
+	if (!fetched.ok) fail(`Could not fetch the open pull requests:\n${fetched.err}`)
 	// The real path: oxlint matches override globs against it, and macOS's tmpdir is a symlink.
 	const scratch = realpathSync(mkdtempSync(join(tmpdir(), "undefined-map-pulls-")))
 	const results = Arr.map(pulls, (pull) => {
 		const merged = run(["git", "merge-tree", "--write-tree", "HEAD", pull.headRefOid])
+		// 1 is a conflict; anything else (a missing object, a head that moved) must not read as "no sites".
+		if (merged.code === 1) return { pull: pull.number, counts: {} }
 		const tree = Str.trim(merged.out.split("\n")[0] ?? "")
-		if (!merged.ok || tree === "") return { pull: pull.number, counts: {} }
+		if (!merged.ok || tree === "") fail(`Could not merge #${pull.number} with HEAD:\n${merged.err}`)
 		const changed = Arr.filter(
-			run(["git", "diff", "--name-only", "--diff-filter=AM", "HEAD", tree]).out.split("\n"),
+			run(["git", "diff", "--name-only", "--no-renames", "--diff-filter=AM", "HEAD", tree]).out.split(
+				"\n",
+			),
 			(file) =>
 				SOURCE.test(file) &&
 				Arr.some(TARGETS, (target) => file === target || file.startsWith(`${target}/`)),
@@ -134,7 +156,9 @@ const openPullCounts = (): ReadonlyArray<{
 		const copy = join(scratch, String(pull.number))
 		for (const file of changed) {
 			mkdirSync(dirname(join(copy, file)), { recursive: true })
-			writeFileSync(join(copy, file), run(["git", "cat-file", "blob", `${tree}:${file}`]).out)
+			const blob = run(["git", "cat-file", "blob", `${tree}:${file}`])
+			if (!blob.ok) fail(`Could not read ${file} from #${pull.number}:\n${blob.err}`)
+			writeFileSync(join(copy, file), blob.out)
 		}
 		return { pull: pull.number, counts: countsIn(copy, ["."]) }
 	})
@@ -143,6 +167,7 @@ const openPullCounts = (): ReadonlyArray<{
 }
 
 const current = countsIn(root, TARGETS)
+const baselineFile = join(root, BASELINE_PATH)
 const previous = Schema.decodeSync(Schema.fromJsonString(Counts))(readFileSync(baselineFile, "utf8"))
 
 const grew = Arr.filter(Rec.toEntries(current), ([file, count]) => count > (previous[file] ?? 0))
