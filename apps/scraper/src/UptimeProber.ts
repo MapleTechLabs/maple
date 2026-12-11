@@ -70,8 +70,11 @@ export class UptimeProber extends Context.Service<UptimeProber, UptimeProberApi>
 				// or multi-step check is not repeated: the target may already have changed state.
 				const mayChangeState =
 					kind === "multistep" || (target.config._tag === "http" && target.config.method === "POST")
+				// A retry that could run past the interval is skipped, so a stalled target keeps its cadence.
+				const elapsedMs = (yield* Clock.currentTimeMillis) - startedAtMs
+				const fitsInterval = elapsedMs + target.config.timeoutMs < target.intervalSeconds * 1000
 				const outcome: ProbeOutcome =
-					first.ok || mayChangeState
+					first.ok || mayChangeState || !fitsInterval
 						? first
 						: { ...(yield* attempt), retriedAfter: first.error ?? "Check failed" }
 				const endedAtMs = yield* Clock.currentTimeMillis

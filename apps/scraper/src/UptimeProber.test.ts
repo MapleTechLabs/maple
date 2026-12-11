@@ -122,6 +122,17 @@ describe("UptimeProber", () => {
 		}),
 	)
 
+	it.effect("a retry that could outlast the check interval is skipped", () =>
+		Effect.gen(function* () {
+			const respond = () => new Response("", { status: 503 })
+			const tight = yield* checkWith(respond, httpConfig({ timeoutMs: 30_000 }))
+			assert.strictEqual(tight.requests, 1)
+			assert.isUndefined(attribute(tight.span, "maple.uptime.retried_after"))
+			const fits = yield* checkWith(respond, httpConfig({ timeoutMs: 20_000 }))
+			assert.strictEqual(fits.requests, 2)
+		}),
+	)
+
 	it.effect("a failed check that may change state on the target is not sent twice", () =>
 		Effect.gen(function* () {
 			const post = yield* checkWith(
