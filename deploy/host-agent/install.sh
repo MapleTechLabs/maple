@@ -27,6 +27,7 @@ MAPLE_ENDPOINT="${MAPLE_ENDPOINT:-https://ingest.maple.dev}"
 MAPLE_ENVIRONMENT="${MAPLE_ENVIRONMENT:-production}"
 MAPLE_INGEST_KEY="${MAPLE_INGEST_KEY:-}"
 MAPLE_OTLP_BIND="${MAPLE_OTLP_BIND:-127.0.0.1}"
+MAPLE_OTLP="${MAPLE_OTLP:-auto}"
 ACTION="install"
 
 usage() {
@@ -38,6 +39,8 @@ Environment variables:
   MAPLE_ENDPOINT     Optional. Ingest endpoint (default: https://ingest.maple.dev).
   MAPLE_ENVIRONMENT  Optional. Deployment environment (default: production).
   MAPLE_OTLP_BIND    Optional. Address the OTLP receiver listens on (default: 127.0.0.1).
+  MAPLE_OTLP         Optional. on, off or auto (default: auto). auto turns the OTLP
+                     receiver off when port 4317 or 4318 is already in use.
   OTELCOL_VERSION    Optional. otelcol-contrib release (default: 0.141.0).
 
 Flags:
@@ -122,7 +125,7 @@ write_collector_config() {
 # Env contract:
 #   MAPLE_INGEST_KEY  (required)
 #   MAPLE_ENDPOINT    (optional, default https://ingest.maple.dev)
-#   MAPLE_ENVIRONMENT (optional, default production)
+#   MAPLE_ENVIRONMENT (optional, default production) for host telemetry
 #   MAPLE_OTLP_BIND   (optional, default 127.0.0.1) address OTLP listens on
 
 extensions:
@@ -264,17 +267,18 @@ service:
       exporters: [otlphttp/maple]
 
     # Part 2: local apps. Remove these three pipelines to close 4317 and 4318.
+    # No resource/env here: an app names its own environment.
     traces/apps:
       receivers: [otlp]
-      processors: [memory_limiter, resourcedetection, resource/env, batch]
+      processors: [memory_limiter, resourcedetection, batch]
       exporters: [otlphttp/maple]
     metrics/apps:
       receivers: [otlp]
-      processors: [memory_limiter, resourcedetection, resource/env, batch]
+      processors: [memory_limiter, resourcedetection, batch]
       exporters: [otlphttp/maple]
     logs/apps:
       receivers: [otlp]
-      processors: [memory_limiter, resourcedetection, resource/env, batch]
+      processors: [memory_limiter, resourcedetection, batch]
       exporters: [otlphttp/maple]
 
     # Part 3: host logs. Uncomment the four lines to turn on. On a systemd host
@@ -291,6 +295,45 @@ service:
     #   processors: [memory_limiter, resourcedetection, resource/env, batch]
     #   exporters: [otlphttp/maple]
 EOF
+  if [ "$MAPLE_OTLP" = "off" ]; then
+    # Drop the Part 2 pipelines. A receiver in no pipeline is not started.
+    awk '/^    # Part 2: local apps/ { skip = 1 } /^    # Part 3: host logs/ { skip = 0 } !skip' \
+      "$target" > "${target}.tmp"
+    mv "${target}.tmp" "$target"
+  fi
+}
+
+# True when something accepts connections on the port. curl exits 7 when not.
+port_in_use() {
+  curl -s -o /dev/null --connect-timeout 2 --max-time 3 "http://${MAPLE_OTLP_BIND}:$1/" 2>/dev/null
+  [ "$?" -ne 7 ]
+}
+
+# A busy OTLP port would stop the whole agent, host metrics included. Call
+# this after the old agent is stopped, so its own listener does not count.
+resolve_otlp() {
+  case "$MAPLE_OTLP" in
+    on|off) return 0 ;;
+    auto) ;;
+    *) echo "MAPLE_OTLP must be on, off or auto." >&2; exit 1 ;;
+  esac
+  MAPLE_OTLP="on"
+  for port in 4317 4318; do
+    if port_in_use "$port"; then
+      echo "Port ${port} on ${MAPLE_OTLP_BIND} is in use: installing without the OTLP receiver." >&2
+      echo "Free the port and rerun to turn it on, or set MAPLE_OTLP=on to skip this check." >&2
+      MAPLE_OTLP="off"
+      return 0
+    fi
+  done
+}
+
+otlp_summary() {
+  if [ "$MAPLE_OTLP" = "off" ]; then
+    echo "  OTLP:   off"
+  else
+    echo "  OTLP:   ${MAPLE_OTLP_BIND}:4317 (gRPC), ${MAPLE_OTLP_BIND}:4318 (HTTP)"
+  fi
 }
 
 write_env_file() {
@@ -382,6 +425,9 @@ install_linux() {
 
   download_binary "linux" "$1" "$bin_path"
 
+  systemctl stop maple-agent >/dev/null 2>&1 || true
+  resolve_otlp
+
   mkdir -p "$cfg_dir"
   write_collector_config "$cfg_path"
   chmod 644 "$cfg_path"
@@ -421,7 +467,7 @@ EOF
   echo ""
   echo "Installed Maple Host Agent (systemd):"
   echo "  Config: ${cfg_path}"
-  echo "  OTLP:   ${MAPLE_OTLP_BIND}:4317 (gRPC), ${MAPLE_OTLP_BIND}:4318 (HTTP)"
+  otlp_summary
   echo "  Logs:   journalctl -u maple-agent -f"
   echo "  Status: systemctl status maple-agent"
 }
@@ -440,6 +486,10 @@ install_macos() {
   plist_path="${plist_dir}/dev.maple.agent.plist"
 
   download_binary "darwin" "$1" "$bin_path"
+
+  uid="$(id -u)"
+  launchctl bootout "gui/${uid}/dev.maple.agent" >/dev/null 2>&1 || true
+  resolve_otlp
 
   mkdir -p "$cfg_dir" "$log_dir" "$plist_dir" "$bin_dir"
   write_collector_config "$cfg_path"
@@ -485,8 +535,6 @@ EOF
 </plist>
 EOF
 
-  uid="$(id -u)"
-  launchctl bootout "gui/${uid}/dev.maple.agent" >/dev/null 2>&1 || true
   if ! launchctl bootstrap "gui/${uid}" "$plist_path" >/dev/null 2>&1; then
     launchctl unload "$plist_path" >/dev/null 2>&1 || true
     launchctl load -w "$plist_path"
@@ -496,7 +544,7 @@ EOF
   echo ""
   echo "Installed Maple Host Agent (launchd):"
   echo "  Config: ${cfg_path}"
-  echo "  OTLP:   ${MAPLE_OTLP_BIND}:4317 (gRPC), ${MAPLE_OTLP_BIND}:4318 (HTTP)"
+  otlp_summary
   echo "  Logs:   ${log_dir}/stderr.log"
 }
 

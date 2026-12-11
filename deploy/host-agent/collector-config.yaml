@@ -12,7 +12,7 @@
 # Env contract:
 #   MAPLE_INGEST_KEY  (required)
 #   MAPLE_ENDPOINT    (optional, default https://ingest.maple.dev)
-#   MAPLE_ENVIRONMENT (optional, default production)
+#   MAPLE_ENVIRONMENT (optional, default production) for host telemetry
 #   MAPLE_OTLP_BIND   (optional, default 127.0.0.1) address OTLP listens on
 
 extensions:
@@ -154,17 +154,18 @@ service:
       exporters: [otlphttp/maple]
 
     # Part 2: local apps. Remove these three pipelines to close 4317 and 4318.
+    # No resource/env here: an app names its own environment.
     traces/apps:
       receivers: [otlp]
-      processors: [memory_limiter, resourcedetection, resource/env, batch]
+      processors: [memory_limiter, resourcedetection, batch]
       exporters: [otlphttp/maple]
     metrics/apps:
       receivers: [otlp]
-      processors: [memory_limiter, resourcedetection, resource/env, batch]
+      processors: [memory_limiter, resourcedetection, batch]
       exporters: [otlphttp/maple]
     logs/apps:
       receivers: [otlp]
-      processors: [memory_limiter, resourcedetection, resource/env, batch]
+      processors: [memory_limiter, resourcedetection, batch]
       exporters: [otlphttp/maple]
 
     # Part 3: host logs. Uncomment the four lines to turn on. On a systemd host

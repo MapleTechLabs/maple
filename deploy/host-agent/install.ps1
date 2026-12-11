@@ -6,8 +6,9 @@
   Downloads otelcol-contrib, verifies its SHA-256 checksum, writes a hardened
   config (host metrics, OTLP on loopback for local apps) to
   C:\ProgramData\MapleAgent\config.yaml, validates it, and registers the
-  `maple-agent` Windows Service. Process metrics are off: uncomment their
-  pipeline in the config.
+  `maple-agent` Windows Service. Host logs (Windows event log) and process
+  metrics are off: uncomment their pipeline in the config. Set MAPLE_OTLP=off
+  to install without the OTLP receiver.
 
 .EXAMPLE
   $env:MAPLE_INGEST_KEY = "YOUR_MAPLE_INGEST_KEY"
@@ -29,6 +30,7 @@ $OtelColVersion   = if ($env:OTELCOL_VERSION)   { $env:OTELCOL_VERSION }   else 
 $MapleEndpoint    = if ($env:MAPLE_ENDPOINT)    { $env:MAPLE_ENDPOINT }    else { "https://ingest.maple.dev" }
 $MapleEnvironment = if ($env:MAPLE_ENVIRONMENT) { $env:MAPLE_ENVIRONMENT } else { "production" }
 $MapleOtlpBind    = if ($env:MAPLE_OTLP_BIND)   { $env:MAPLE_OTLP_BIND }   else { "127.0.0.1" }
+$MapleOtlp        = if ($env:MAPLE_OTLP)        { $env:MAPLE_OTLP }        else { "auto" }
 $MapleIngestKey   = $env:MAPLE_INGEST_KEY
 
 $InstallDir  = Join-Path $env:ProgramFiles "MapleAgent"
@@ -36,6 +38,19 @@ $DataDir     = Join-Path $env:ProgramData "MapleAgent"
 $BinaryPath  = Join-Path $InstallDir "otelcol-contrib.exe"
 $ConfigPath  = Join-Path $DataDir "config.yaml"
 $ServiceName = "maple-agent"
+
+# True when the port cannot be bound on the address, so something else holds it.
+function Test-PortInUse {
+  param([string]$Address, [int]$Port)
+  $listener = [System.Net.Sockets.TcpListener]::new([System.Net.IPAddress]::Parse($Address), $Port)
+  try {
+    $listener.Start()
+    $listener.Stop()
+    return $false
+  } catch {
+    return $true
+  }
+}
 
 function Assert-Admin {
   $principal = New-Object Security.Principal.WindowsPrincipal([Security.Principal.WindowsIdentity]::GetCurrent())
@@ -103,6 +118,21 @@ try {
     Stop-Service -Name $ServiceName -Force
   }
 
+  # A busy OTLP port would stop the whole agent, host metrics included.
+  if ($MapleOtlp -notin @("on", "off", "auto")) {
+    throw "MAPLE_OTLP must be on, off or auto."
+  }
+  if ($MapleOtlp -eq "auto") {
+    $MapleOtlp = "on"
+    foreach ($port in 4317, 4318) {
+      if (Test-PortInUse -Address $MapleOtlpBind -Port $port) {
+        Write-Warning "Port ${port} on ${MapleOtlpBind} is in use: installing without the OTLP receiver. Free the port and rerun to turn it on, or set MAPLE_OTLP=on to skip this check."
+        $MapleOtlp = "off"
+        break
+      }
+    }
+  }
+
   tar.exe -xzf $archivePath -C $tmpDir otelcol-contrib.exe
   Copy-Item -Path (Join-Path $tmpDir "otelcol-contrib.exe") -Destination $BinaryPath -Force
 
@@ -120,6 +150,13 @@ receivers:
         endpoint: `${env:MAPLE_OTLP_BIND:-127.0.0.1}:4317
       http:
         endpoint: `${env:MAPLE_OTLP_BIND:-127.0.0.1}:4318
+
+  # Windows event log, one receiver per channel.
+  # Not started until the logs/host pipeline is on.
+  windowseventlog/application:
+    channel: application
+  windowseventlog/system:
+    channel: system
 
   # One set of series per running process, so it scrapes less often.
   # Not started until the metrics/process pipeline is on.
@@ -202,18 +239,26 @@ service:
       exporters: [otlphttp/maple]
 
     # Local apps. Remove these three pipelines to close 4317 and 4318.
+    # No resource/env here: an app names its own environment.
     traces/apps:
       receivers: [otlp]
-      processors: [memory_limiter, resourcedetection, resource/env, batch]
+      processors: [memory_limiter, resourcedetection, batch]
       exporters: [otlphttp/maple]
     metrics/apps:
       receivers: [otlp]
-      processors: [memory_limiter, resourcedetection, resource/env, batch]
+      processors: [memory_limiter, resourcedetection, batch]
       exporters: [otlphttp/maple]
     logs/apps:
       receivers: [otlp]
-      processors: [memory_limiter, resourcedetection, resource/env, batch]
+      processors: [memory_limiter, resourcedetection, batch]
       exporters: [otlphttp/maple]
+
+    # Host logs. Off because it adds ingest volume. Uncomment the four lines,
+    # then restart the maple-agent service.
+    # logs/host:
+    #   receivers: [windowseventlog/application, windowseventlog/system]
+    #   processors: [memory_limiter, resourcedetection, resource/env, batch]
+    #   exporters: [otlphttp/maple]
 
     # Process metrics. Off because it adds ingest volume. Uncomment the four
     # lines, then restart the maple-agent service.
@@ -222,6 +267,11 @@ service:
     #   processors: [memory_limiter, resourcedetection, resource/env, batch]
     #   exporters: [otlphttp/maple]
 "@
+
+  if ($MapleOtlp -eq "off") {
+    # Drop the app pipelines. A receiver in no pipeline is not started.
+    $configContent = $configContent -replace '(?s)    # Local apps\..*?(?=    # Host logs\.)', ''
+  }
 
   Set-Content -Path $ConfigPath -Value $configContent -Encoding UTF8
 
@@ -275,7 +325,11 @@ service:
   Write-Host ""
   Write-Host "Installed Maple Host Agent (Windows Service):"
   Write-Host "  Config:  ${ConfigPath}"
-  Write-Host "  OTLP:    ${MapleOtlpBind}:4317 (gRPC), ${MapleOtlpBind}:4318 (HTTP)"
+  if ($MapleOtlp -eq "off") {
+    Write-Host "  OTLP:    off"
+  } else {
+    Write-Host "  OTLP:    ${MapleOtlpBind}:4317 (gRPC), ${MapleOtlpBind}:4318 (HTTP)"
+  }
   Write-Host "  Service: Get-Service ${ServiceName}"
 }
 finally {
