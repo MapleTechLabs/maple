@@ -347,13 +347,14 @@ SELECT
         LIMIT 50
         FORMAT JSON
 
--- builder:anomaly:anomalyErrorSpikeBaselineQuery:default  [0f846de3]
+-- builder:anomaly:anomalyErrorSpikeBaselineQuery:default  [919bb7c7]
 SELECT
           hourly.fingerprintHash AS fingerprintHash,
           hourly.deploymentEnv AS deploymentEnv,
           sum(hourly.hourCount) AS totalCount,
           quantile(0.5)(hourly.hourCount) AS medianNonzeroHourly,
-          max(hourly.hourCount) AS maxHourly
+          max(hourly.hourCount) AS maxHourly,
+          min(hourly.h) AS firstHour
         FROM (SELECT
           toString(error_events_by_time.FingerprintHash) AS fingerprintHash,
           error_events_by_time.DeploymentEnv AS deploymentEnv,

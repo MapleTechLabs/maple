@@ -199,6 +199,15 @@ export function windowBaseline<T, S>(
 	return { all, sameTime }
 }
 
+/** Baseline windows the maintenance exclusions removed: windows over all hours minus those over the kept ones. */
+export const maintenanceWindowsDropped = <T>(
+	allHours: ReadonlyMap<number, T>,
+	keptHours: ReadonlyMap<number, T>,
+	nowMs: number,
+): number =>
+	windowBaseline(allHours, nowMs, (a) => a).all.length -
+	windowBaseline(keptHours, nowMs, (a) => a).all.length
+
 export interface GoldenHour {
 	readonly requestCount: number
 	readonly errorCount: number
@@ -262,6 +271,8 @@ export interface GoldenSignalSeries {
 	readonly baseline: ReadonlyArray<{ requestCount: number; errorCount: number; p95Ms: number }>
 	/** The unshifted windows of `baseline`: this time of day on previous days. */
 	readonly sameTime: ReadonlyArray<{ requestCount: number; errorCount: number; p95Ms: number }>
+	/** Baseline windows dropped for maintenance; they still count as covered for throughput. */
+	readonly maintenanceWindows?: number
 }
 
 export interface LogVolumeSeries {
@@ -302,6 +313,8 @@ export interface ErrorSpikeObservation {
 
 export interface ErrorSpikeBaseline {
 	readonly totalCount: number
+	/** Epoch-ms start of the earliest hour `totalCount` covers; absent reads as the whole week. */
+	readonly firstHourMs?: number
 }
 
 /** One warehouse baseline row: a raw fingerprint hash's 7 day count in one environment. */
@@ -339,14 +352,17 @@ export const rekeyedErrorSpikeBaselines = (
 				const row = rows.get(errorSpikeBaselineKey(hash, deploymentEnv))
 				return row === undefined ? [] : [row]
 			})
-			return history.length === 0
-				? []
-				: [
-						[
-							errorSpikeBaselineKey(fingerprintHash, deploymentEnv),
-							{ totalCount: Arr.reduce(history, 0, (sum, row) => sum + row.totalCount) },
-						] as const,
-					]
+			if (history.length === 0) return []
+			const totalCount = Arr.reduce(history, 0, (sum, row) => sum + row.totalCount)
+			// The earliest predecessor's start; a row without one (an old cache blob) reads as the week.
+			const starts = Arr.flatMap(history, (row) =>
+				row.firstHourMs === undefined ? [] : [row.firstHourMs],
+			)
+			const baseline: ErrorSpikeBaseline =
+				starts.length === history.length
+					? { totalCount, firstHourMs: Math.min(...starts) }
+					: { totalCount }
+			return [[errorSpikeBaselineKey(fingerprintHash, deploymentEnv), baseline] as const]
 		}),
 	)
 }
@@ -390,20 +406,23 @@ const SAME_TIME_MIN_SAMPLES = 4
 /** An error-rate breach needs this many errors in the window, not only a rate: 2 of 50 is 4%. */
 const ERROR_RATE_MIN_ERRORS = 5
 /** A p95 rise smaller than this is not a health problem, however large the ratio. */
-const LATENCY_MIN_RISE_MS = 100
+const LATENCY_MIN_RISE_MS = 250
+/** A p95 must beat the slowest baseline window by this factor: heavy-tailed latency outruns a MAD band. */
+const LATENCY_WEEK_MAX_FACTOR = 1.2
 /** A latency anomaly is critical only when p95 is 4x the baseline and this much slower. */
 const LATENCY_CRITICAL_RISE_MS = 500
 /** Minimum baseline requests per minute before a drop is evaluable: below it an empty hour looks quiet. */
 const THROUGHPUT_MIN_BASELINE_RPM = 1
 /**
  * A missing hourly aggregate means the service had no traffic in that hour;
- * it is not emitted as a zero-valued row. Require coverage across at least
- * two-thirds of the 21 matched baseline hours before treating a service as
- * continuously active and therefore eligible for outage detection.
+ * it is not emitted as a zero-valued row. Only a service with traffic in all
+ * 21 matched baseline windows is continuously active enough for outage detection.
  */
-const THROUGHPUT_MIN_BASELINE_SAMPLES = 14
+const THROUGHPUT_MIN_BASELINE_SAMPLES = 21
 /** Only a near-total loss of an established traffic stream is a health issue. */
 const THROUGHPUT_OUTAGE_FRACTION = 0.05
+/** The rate must also fall below this share of the quietest baseline window, so usage-driven lulls stay quiet. */
+const THROUGHPUT_WEEK_MIN_FACTOR = 0.5
 
 interface Band {
 	readonly median: number
@@ -533,7 +552,12 @@ export function evaluateGoldenSignals(
 					sigmaFloorAbs: 5,
 					sigmaFloorRel: 0.1,
 					thresholdOf: (mx, sx) =>
-						Math.max(mx + k * sx, mx * (1 + (ratio - 1) / 2), mx + LATENCY_MIN_RISE_MS),
+						Math.max(
+							mx + k * sx,
+							mx * ratio,
+							mx + LATENCY_MIN_RISE_MS,
+							LATENCY_WEEK_MAX_FACTOR * Math.max(...p95s),
+						),
 				})
 				const breached = value > threshold
 				const severity: AnomalyIncidentSeverity =
@@ -551,8 +575,12 @@ export function evaluateGoldenSignals(
 		const rates = Arr.map(baseline, (b) => b.requestCount / 60)
 		const m = median(rates)
 		const sigma = robustSigma(rates, m, 0.5, 0.1)
-		const threshold = m * THROUGHPUT_OUTAGE_FRACTION
-		const hasContinuousBaseline = baseline.length >= THROUGHPUT_MIN_BASELINE_SAMPLES
+		const threshold = Math.min(
+			m * THROUGHPUT_OUTAGE_FRACTION,
+			THROUGHPUT_WEEK_MIN_FACTOR * Math.min(...rates),
+		)
+		const hasContinuousBaseline =
+			baseline.length + (series.maintenanceWindows ?? 0) >= THROUGHPUT_MIN_BASELINE_SAMPLES
 		const hasEnoughExpectedTraffic = m >= THROUGHPUT_MIN_BASELINE_RPM
 		const breached = hasContinuousBaseline && hasEnoughExpectedTraffic && ratePerMin < threshold
 
@@ -614,6 +642,18 @@ const HALF_HOURS_PER_WEEK = 336
 export const ERROR_SPIKE_MIN_COUNT = 20
 /** Fingerprints younger than this stay with ErrorsService first_seen handling. */
 const SPIKE_MIN_ISSUE_AGE_MS = 24 * 60 * 60 * 1000
+const HALF_HOUR_MS = 30 * 60 * 1000
+
+/**
+ * Half hours `totalCount` actually spans, from its own earliest hour. A 2-day-old error spread over
+ * a whole week reads 3.5x quieter than it is, so steady new errors spiked until about 42 hours old.
+ */
+const observedHalfHours = (firstHourMs: number | undefined, nowMs: number): number => {
+	if (firstHourMs === undefined) return HALF_HOURS_PER_WEEK
+	const baselineEndMs = Math.floor(nowMs / HOUR_MS) * HOUR_MS
+	const observed = Math.floor((baselineEndMs - firstHourMs) / HALF_HOUR_MS)
+	return Math.min(HALF_HOURS_PER_WEEK, Math.max(SPIKE_MIN_ISSUE_AGE_MS / HALF_HOUR_MS, observed))
+}
 
 export interface ErrorSpikeConfig {
 	readonly sensitivity: SensitivityConfig
@@ -638,7 +678,7 @@ export function evaluateErrorSpike(
 
 	// Spike ratio guard scales with sensitivity: 4× at normal (ratio 2.0).
 	const ratioGuard = config.sensitivity.ratio * 2
-	const lambda = baseline.totalCount / HALF_HOURS_PER_WEEK
+	const lambda = baseline.totalCount / observedHalfHours(baseline.firstHourMs, config.nowMs)
 	const threshold = Math.max(
 		lambda + Math.max(3 * Math.sqrt(lambda), ERROR_SPIKE_MIN_COUNT),
 		lambda * ratioGuard,
