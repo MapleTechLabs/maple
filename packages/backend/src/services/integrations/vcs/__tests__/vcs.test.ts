@@ -63,6 +63,7 @@ import { AuditEventSink } from "@maple/backend/services/integrations/vcs/AuditEv
 import { Database, type DatabaseApi } from "@maple/backend/platform/DatabaseLive"
 import { ANY_REPO_SYNC_STATUS, VcsRepository } from "@maple/backend/services/integrations/vcs/VcsRepository"
 import { clampQueueDelaySeconds } from "@maple/backend/services/integrations/vcs/VcsSyncQueue"
+import { VcsWebhookDedupeService } from "@maple/backend/services/integrations/vcs/VcsWebhookDedupeService"
 import {
 	BACKFILL_WINDOW_MS,
 	MAX_BACKFILL_STALL_RETRIES,
@@ -2383,6 +2384,7 @@ describe("VcsSyncService orchestrator", () => {
 			Layer.provideMerge(
 				Layer.mergeAll(
 					repoLive,
+					VcsWebhookDedupeService.layer.pipe(Layer.provide(testDb.layer)),
 					registry,
 					queue,
 					sink,
@@ -2613,6 +2615,26 @@ describe("VcsSyncService orchestrator", () => {
 			category: "membership",
 			outcome: "success",
 		},
+	})
+
+	it.effect("releases an exhausted audit event's replay keys so GitHub can redeliver it", () => {
+		const testDb = createTestDb(trackedDbs)
+		return Effect.gen(function* () {
+			const svc = yield* VcsSyncService
+			const dedupe = yield* VcsWebhookDedupeService
+			const delivery = { deliveryId: "delivery-exhausted", rawBody: '{"action":"member_added"}' }
+			const claimed = yield* dedupe.claim("github", delivery)
+			if (claimed._tag !== "fresh") return assert.fail("first claim was not fresh")
+			yield* dedupe.confirm("github", claimed.keys)
+			assert.strictEqual((yield* dedupe.claim("github", delivery))._tag, "duplicate")
+			yield* svc.recordExhaustedFailure(
+				Schema.encodeSync(VcsSyncJob)({
+					...auditJob("42", "organization.member_added"),
+					replayKeys: claimed.keys,
+				}),
+			)
+			assert.strictEqual((yield* dedupe.claim("github", delivery))._tag, "fresh")
+		}).pipe(Effect.provide(orchestratorLayer(testDb, { sent: [] })))
 	})
 
 	it.effect("writes audit events under the installation's org, also once it is disconnected", () => {

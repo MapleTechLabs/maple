@@ -93,6 +93,28 @@ export const planetScaleWebhookTimestampMillis = (payload: PlanetScaleWebhookPay
 	return Number.isSafeInteger(epochMs) ? epochMs : null
 }
 
+// Accepted age of the signed `timestamp`, +/-7 days: wide enough for PlanetScale retries
+// after an outage, well inside the 90-day receipt dedupe window that absorbs replays.
+export const PLANETSCALE_WEBHOOK_TIMESTAMP_TOLERANCE_SECONDS = 7 * 24 * 60 * 60
+export const PLANETSCALE_WEBHOOK_TIMESTAMP_TOLERANCE_MS =
+	PLANETSCALE_WEBHOOK_TIMESTAMP_TOLERANCE_SECONDS * 1_000
+
+export type PlanetScaleTimestampCheck =
+	| { readonly _tag: "ok"; readonly timestampMs: number }
+	| { readonly _tag: "missing" }
+	| { readonly _tag: "stale"; readonly timestampMs: number; readonly driftMs: number }
+
+export const checkPlanetScaleWebhookTimestamp = (
+	payload: PlanetScaleWebhookPayload,
+	nowMs: number,
+	toleranceMs: number = PLANETSCALE_WEBHOOK_TIMESTAMP_TOLERANCE_MS,
+): PlanetScaleTimestampCheck => {
+	const timestampMs = planetScaleWebhookTimestampMillis(payload)
+	if (timestampMs === null) return { _tag: "missing" }
+	const driftMs = Math.abs(nowMs - timestampMs)
+	return driftMs > toleranceMs ? { _tag: "stale", timestampMs, driftMs } : { _tag: "ok", timestampMs }
+}
+
 export const PLANETSCALE_WEBHOOK_ADAPTER: SignalSourceAdapter<
 	PlanetScaleWebhookAdapterInput,
 	PlanetScaleWebhookAdapterContext

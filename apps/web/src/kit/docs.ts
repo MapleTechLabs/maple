@@ -24,6 +24,7 @@ export const DOCS = {
 	traces: "/docs/explore/traces",
 	logs: "/docs/explore/logs",
 	metrics: "/docs/explore/metrics",
+	profiles: "/docs/explore/profiles",
 	services: "/docs/explore/services",
 	serviceMap: "/docs/explore/service-map",
 	errors: "/docs/errors/overview",
