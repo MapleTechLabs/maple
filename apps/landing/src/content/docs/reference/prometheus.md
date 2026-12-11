@@ -94,7 +94,7 @@ rate(http_server_requests_total[5m])
   * on (job, instance) group_left (k8s_cluster_name, service_version) target_info
 ```
 
-Select it by its exact name: a regex or a selector without a name does not include it. A resource has a `target_info` series only when it carries attributes beyond `service.name`, `service.namespace` and `service.instance.id`. It reads every metric the organization reported in the range, so keep matchers on it (`target_info{job="checkout"}`) when the range is long. `series`, `labels`, `label/__name__/values` and `metadata` do not list it.
+Select it by its exact name: a regex or a selector without a name does not include it. A resource has a `target_info` series only when it carries attributes beyond `service.name`, `service.namespace` and `service.instance.id`. It reads every metric the organization reported in the range, whatever its matchers, so on a large organization keep the range short: a read that is too large fails with `timeout` or `execution`. `series`, `labels`, `label/__name__/values` and `metadata` do not list it.
 
 When a resource changes an attribute and keeps its `job` and `instance` (a deploy that bumps `service.version`), both label sets answer for the five minute lookback and the join reports duplicate series for that long. Resources that share a `job`, set no `service.instance.id` and differ in another attribute collide the same way: give each one an instance id.
 
