@@ -272,12 +272,20 @@ fn attributes_cost(attributes: &[KeyValue]) -> Attributes {
 fn resource_cost(resource: Option<&Resource>, schema_url: &str) -> Attributes {
     let attributes = resource.map_or(&[][..], |resource| &resource.attributes);
     let mut cost = attributes_cost(attributes);
-    let service_name = attributes
-        .iter()
-        .rev()
-        .find(|attribute| attribute.key == "service.name")
-        .and_then(|attribute| attribute.value.as_ref())
-        .map_or(0, |value| value_cost(value).json);
+    // The last of a repeated key is the one the row's attribute map keeps.
+    let named = |key: &str| {
+        let last = attributes.iter().rev().find(|attribute| attribute.key == key);
+        let value = last.and_then(|attribute| attribute.value.as_ref());
+        value.map(value_cost).unwrap_or_default()
+    };
+    let mut service_name = named("service.name").json;
+    if service_name == 0 {
+        // None or an empty one: `unknown_service`, a colon and the executable's name.
+        let fallback = telemetry::UNKNOWN_SERVICE.len() as u64 + 1;
+        let executable = named("process.executable.name");
+        service_name = fallback + executable.json;
+        cost.work += fallback + executable.work;
+    }
     cost.json += service_name + text_json(schema_url);
     cost
 }

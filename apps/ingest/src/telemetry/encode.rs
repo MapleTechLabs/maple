@@ -91,7 +91,7 @@ pub(crate) fn empty_row_len(kind: RowKind) -> u64 {
     static LENGTHS: LazyLock<[u64; 6]> = LazyLock::new(|| {
         let attrs = Map::new();
         // The longest stamp there is, so the estimate covers every period.
-        let context = RowContext::new(&attrs, "", None, &attrs, "", MAX_RETENTION_DAYS);
+        let context = RowContext::new("", &attrs, "", None, &attrs, "", MAX_RETENTION_DAYS);
         let metric = opentelemetry_proto::tonic::metrics::v1::Metric::default();
         let point = || metric_row(&metric, &context, &PointParts::default());
         // A counter takes every byte, so measuring a row cannot fail.
@@ -257,6 +257,7 @@ struct RowContext<'a> {
 
 impl<'a> RowContext<'a> {
     fn new(
+        service_name: &'a str,
         resource_attrs: &'a Map<String, Value>,
         resource_schema_url: &'a str,
         scope: Option<&'a InstrumentationScope>,
@@ -265,10 +266,7 @@ impl<'a> RowContext<'a> {
         retention_days: u16,
     ) -> Self {
         Self {
-            service_name: resource_attrs
-                .get("service.name")
-                .and_then(Value::as_str)
-                .unwrap_or(""),
+            service_name,
             resource_schema_url,
             resource_attrs,
             scope_schema_url,
@@ -279,6 +277,23 @@ impl<'a> RowContext<'a> {
         }
     }
 }
+
+/// The service a resource's rows are stored under. A resource that names none gets the OTel
+/// fallback, `unknown_service:<process.executable.name>` or `unknown_service` alone: rows
+/// stored under an empty name drop out of every per-service rollup.
+fn service_name(resource_attrs: &Map<String, Value>) -> Cow<'_, str> {
+    let text = |key: &str| {
+        let value = resource_attrs.get(key).and_then(Value::as_str);
+        value.filter(|value| !value.is_empty())
+    };
+    match (text("service.name"), text("process.executable.name")) {
+        (Some(name), _) => Cow::Borrowed(name),
+        (None, Some(executable)) => Cow::Owned(format!("{UNKNOWN_SERVICE}:{executable}")),
+        (None, None) => Cow::Borrowed(UNKNOWN_SERVICE),
+    }
+}
+
+pub(crate) const UNKNOWN_SERVICE: &str = "unknown_service";
 
 fn resource_attr_map(resource: Option<&Resource>) -> Map<String, Value> {
     resource
@@ -546,6 +561,7 @@ pub(super) fn encode_traces(
             Reach::Inside => {}
         }
         let resource_attrs = resource_attr_map(resource_spans.resource.as_ref());
+        let service_name = service_name(&resource_attrs);
         let events_retention_days = events.of(resource_spans.resource.as_ref());
 
         for scope_spans in &resource_spans.scope_spans {
@@ -555,6 +571,7 @@ pub(super) fn encode_traces(
             let scope = scope_spans.scope.as_ref();
             let scope_attrs = scope_attr_map(scope);
             let context = RowContext::new(
+                &service_name,
                 &resource_attrs,
                 &resource_spans.schema_url,
                 scope,
@@ -740,6 +757,7 @@ pub(super) fn encode_logs(
             Reach::Inside => {}
         }
         let resource_attrs = resource_attr_map(resource_logs.resource.as_ref());
+        let service_name = service_name(&resource_attrs);
 
         for scope_logs in &resource_logs.scope_logs {
             let Some(logs) = range.take(&scope_logs.log_records) else {
@@ -748,6 +766,7 @@ pub(super) fn encode_logs(
             let scope = scope_logs.scope.as_ref();
             let scope_attrs = scope_attr_map(scope);
             let context = RowContext::new(
+                &service_name,
                 &resource_attrs,
                 &resource_logs.schema_url,
                 scope,
@@ -1000,6 +1019,7 @@ pub(super) fn encode_metrics(
             Reach::Inside => {}
         }
         let resource_attrs = resource_attr_map(resource_metrics.resource.as_ref());
+        let service_name = service_name(&resource_attrs);
 
         for scope_metrics in &resource_metrics.scope_metrics {
             match range.enter(scope_points(scope_metrics)) {
@@ -1010,6 +1030,7 @@ pub(super) fn encode_metrics(
             let scope = scope_metrics.scope.as_ref();
             let scope_attrs = scope_attr_map(scope);
             let context = RowContext::new(
+                &service_name,
                 &resource_attrs,
                 &resource_metrics.schema_url,
                 scope,

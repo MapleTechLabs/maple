@@ -109,8 +109,9 @@ impl Rng {
     }
 
     fn attributes(&mut self, depth: usize) -> Vec<KeyValue> {
-        const KEYS: [&str; 6] = [
+        const KEYS: [&str; 7] = [
             "service.name",
+            "process.executable.name",
             "SampleRate",
             "a",
             "b\"",

@@ -43,7 +43,7 @@ pub use wal::{PlannedFailure, WalLaneBench, WalSync, WAL_SEGMENT_MAX_BYTES};
 pub(crate) use encode::{
     any_value_string, bytes_hex, empty_row_len, format_timestamp_nano, keeps_span,
     lift_log_event_name, log_routing_key, metric_routing_key, scaled_sample_rate,
-    trace_routing_key, RowKind, SAMPLE_RATE_ATTR,
+    trace_routing_key, RowKind, SAMPLE_RATE_ATTR, UNKNOWN_SERVICE,
 };
 
 use breaker::ClickHouseBreakerRegistry;

@@ -73,11 +73,7 @@ pub(crate) fn encode_traces(
         let resource_attrs = resource
             .map(|resource| attr_map(&resource.attributes))
             .unwrap_or_default();
-        let service_name = resource_attrs
-            .get("service.name")
-            .and_then(Value::as_str)
-            .unwrap_or("")
-            .to_owned();
+        let service_name = service_name(&resource_attrs);
 
         for scope_spans in &resource_spans.scope_spans {
             let scope = scope_spans.scope.as_ref();
@@ -192,11 +188,7 @@ pub(crate) fn encode_logs(
         let resource_attrs = resource
             .map(|resource| attr_map(&resource.attributes))
             .unwrap_or_default();
-        let service_name = resource_attrs
-            .get("service.name")
-            .and_then(Value::as_str)
-            .unwrap_or("")
-            .to_owned();
+        let service_name = service_name(&resource_attrs);
 
         for scope_logs in &resource_logs.scope_logs {
             let scope = scope_logs.scope.as_ref();
@@ -283,11 +275,7 @@ pub(crate) fn encode_metrics(
         let resource_attrs = resource
             .map(|resource| attr_map(&resource.attributes))
             .unwrap_or_default();
-        let service_name = resource_attrs
-            .get("service.name")
-            .and_then(Value::as_str)
-            .unwrap_or("")
-            .to_owned();
+        let service_name = service_name(&resource_attrs);
 
         for scope_metrics in &resource_metrics.scope_metrics {
             let scope = scope_metrics.scope.as_ref();
@@ -606,6 +594,21 @@ fn should_keep_trace(org_id: &str, trace_id: &str, span: &Span, policy: &Samplin
     )]
     let threshold = (ratio * u64::MAX as f64) as u64;
     hash64(&key) <= threshold
+}
+
+/// The resource's service name, or the OTel fallback for a resource that names none.
+fn service_name(resource_attrs: &Map<String, Value>) -> String {
+    let named = |key: &str| match resource_attrs.get(key) {
+        Some(Value::String(text)) if !text.is_empty() => Some(text.as_str()),
+        _ => None,
+    };
+    if let Some(name) = named("service.name") {
+        return name.to_owned();
+    }
+    match named("process.executable.name") {
+        Some(executable) => format!("unknown_service:{executable}"),
+        None => "unknown_service".to_owned(),
+    }
 }
 
 /// An error or slow span the policy keeps whatever the ratio says: stored with no weight.

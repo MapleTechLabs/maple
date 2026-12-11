@@ -1046,6 +1046,53 @@ fn a_log_with_no_time_of_its_own_is_stored_at_the_time_it_was_received() {
     assert!(stored <= Utc::now().naive_utc(), "{timestamp} is in the future");
 }
 
+/// The `service_name` each signal stores for a resource carrying `attributes`.
+fn stored_service_names(attributes: Vec<KeyValue>) -> [Value; 3] {
+    let resource = Some(Resource {
+        attributes,
+        ..Default::default()
+    });
+    let datasources = test_cfg().datasources;
+
+    let mut traces = spans_request(vec![Span::default()]);
+    traces.resource_spans[0].resource.clone_from(&resource);
+    let policy = SamplingPolicy::default();
+    let (span_frames, _) = encode_traces(&datasources, "org_1", &traces, &policy, &[]).unwrap();
+
+    let mut logs = log_records_request(vec![LogRecord::default()]);
+    logs.resource_logs[0].resource.clone_from(&resource);
+    let (log_frames, _) = encode_logs(&datasources, "org_1", &logs).unwrap();
+
+    let mut metrics = one_of_each_metric_request();
+    metrics.resource_metrics[0].resource = resource;
+    let (metric_frames, _) = encode_metrics(&datasources, "org_1", &metrics).unwrap();
+    // Every metric shape must agree, so any disagreement shows as a list.
+    let mut metric_names: Vec<Value> = metric_frames
+        .iter()
+        .map(|frame| frame_row(frame)["service_name"].clone())
+        .collect();
+    metric_names.dedup();
+
+    [
+        frame_row(&span_frames[0])["service_name"].clone(),
+        frame_row(&log_frames[0])["service_name"].clone(),
+        Value::Array(metric_names),
+    ]
+}
+
+#[test]
+fn a_resource_that_names_no_service_is_stored_as_an_unknown_service() {
+    let stored = |attributes| stored_service_names(attributes);
+    let all = |name: &str| [json!(name), json!(name), json!([name])];
+
+    assert_eq!(stored(Vec::new()), all("unknown_service"));
+    assert_eq!(stored(vec![string_kv("service.name", "")]), all("unknown_service"));
+    let executable = || string_kv("process.executable.name", "java");
+    assert_eq!(stored(vec![executable()]), all("unknown_service:java"));
+    let named = vec![executable(), string_kv("service.name", "checkout")];
+    assert_eq!(stored(named), all("checkout"));
+}
+
 #[test]
 fn a_log_with_only_severity_text_gets_the_number_the_text_names() {
     let cases = [
