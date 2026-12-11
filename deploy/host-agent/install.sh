@@ -4,9 +4,10 @@ set -eu
 # Maple Host Agent installer (Linux systemd + macOS launchd).
 #
 # Installs OpenTelemetry Collector Contrib, writes a production-hardened host
-# metrics config (memory_limiter, cloud metadata detection, tmpfs/loopback
-# exclusions, retry/queue buffering), stores MAPLE_INGEST_KEY in a chmod 600
-# env file, and registers a background service.
+# config (host metrics, OTLP on loopback for local apps, memory_limiter, cloud
+# metadata detection, tmpfs/loopback exclusions, retry/queue buffering), stores
+# MAPLE_INGEST_KEY in a chmod 600 env file, and registers a background service.
+# Host logs and process metrics are off: uncomment their pipelines in the config.
 #
 # Usage:
 #   Linux:
@@ -25,6 +26,7 @@ OTELCOL_VERSION="${OTELCOL_VERSION:-0.141.0}"
 MAPLE_ENDPOINT="${MAPLE_ENDPOINT:-https://ingest.maple.dev}"
 MAPLE_ENVIRONMENT="${MAPLE_ENVIRONMENT:-production}"
 MAPLE_INGEST_KEY="${MAPLE_INGEST_KEY:-}"
+MAPLE_OTLP_BIND="${MAPLE_OTLP_BIND:-127.0.0.1}"
 ACTION="install"
 
 usage() {
@@ -35,6 +37,7 @@ Environment variables:
   MAPLE_INGEST_KEY   Required on install. Maple ingest key.
   MAPLE_ENDPOINT     Optional. Ingest endpoint (default: https://ingest.maple.dev).
   MAPLE_ENVIRONMENT  Optional. Deployment environment (default: production).
+  MAPLE_OTLP_BIND    Optional. Address the OTLP receiver listens on (default: 127.0.0.1).
   OTELCOL_VERSION    Optional. otelcol-contrib release (default: 0.141.0).
 
 Flags:
@@ -74,20 +77,21 @@ detect_arch() {
   esac
 }
 
+# POSIX sh has no locals: these names must differ from download_binary's.
 verify_checksum() {
-  archive="$1"
-  checksums="$2"
-  filename="$(basename "$archive")"
-  expected="$(grep "  ${filename}\$" "$checksums" | awk '{print $1}' || true)"
+  sum_target="$1"
+  sum_list="$2"
+  filename="$(basename "$sum_target")"
+  expected="$(grep "  ${filename}\$" "$sum_list" | awk '{print $1}' || true)"
   if [ -z "$expected" ]; then
     echo "Warning: checksum entry for $filename not found; skipping verification." >&2
     return 0
   fi
 
   if command -v sha256sum >/dev/null 2>&1; then
-    actual="$(sha256sum "$archive" | awk '{print $1}')"
+    actual="$(sha256sum "$sum_target" | awk '{print $1}')"
   elif command -v shasum >/dev/null 2>&1; then
-    actual="$(shasum -a 256 "$archive" | awk '{print $1}')"
+    actual="$(shasum -a 256 "$sum_target" | awk '{print $1}')"
   else
     echo "Warning: neither sha256sum nor shasum found; skipping checksum verification." >&2
     return 0
@@ -104,11 +108,55 @@ verify_checksum() {
 write_collector_config() {
   target="$1"
   cat > "$target" <<'EOF'
+# Maple Host Agent: OpenTelemetry Collector Contrib config
+#
+# Four parts. Each has its own receiver and pipelines, so one can be turned on
+# or removed without touching the others:
+#   1. Host metrics (on): CPU, load, memory, paging, disk, filesystem, network.
+#   2. Local apps (on): OTLP on loopback for apps on this host.
+#   3. Host logs (off): system log files or the systemd journal.
+#   4. Process metrics (off): CPU, memory and disk I/O per process.
+# Parts 3 and 4 add ingest volume. Turn one on by uncommenting its pipeline
+# at the end of this file.
+#
+# Env contract:
+#   MAPLE_INGEST_KEY  (required)
+#   MAPLE_ENDPOINT    (optional, default https://ingest.maple.dev)
+#   MAPLE_ENVIRONMENT (optional, default production)
+#   MAPLE_OTLP_BIND   (optional, default 127.0.0.1) address OTLP listens on
+
 extensions:
   health_check:
     endpoint: 127.0.0.1:13133
 
 receivers:
+  # Part 2. Apps on this host send OTLP here. OTLP has no auth, so it listens on
+  # loopback only. Set MAPLE_OTLP_BIND to another address only behind a firewall.
+  otlp:
+    protocols:
+      grpc:
+        endpoint: ${env:MAPLE_OTLP_BIND:-127.0.0.1}:4317
+      http:
+        endpoint: ${env:MAPLE_OTLP_BIND:-127.0.0.1}:4318
+
+  # Part 3. System log files. Not started until the logs/host pipeline is on.
+  filelog/host:
+    include:
+      - /var/log/syslog
+      - /var/log/messages
+      - /var/log/system.log
+    start_at: end
+    include_file_path: true
+
+  # Part 4. One set of series per running process, so it scrapes less often.
+  # Not started until the metrics/process pipeline is on.
+  hostmetrics/process:
+    collection_interval: 60s
+    scrapers:
+      process:
+        mute_process_all_errors: true
+
+  # Part 1.
   hostmetrics:
     collection_interval: 30s
     scrapers:
@@ -209,10 +257,39 @@ exporters:
 service:
   extensions: [health_check]
   pipelines:
+    # Part 1: host metrics.
     metrics:
       receivers: [hostmetrics]
       processors: [memory_limiter, resourcedetection, resource/env, batch]
       exporters: [otlphttp/maple]
+
+    # Part 2: local apps. Remove these three pipelines to close 4317 and 4318.
+    traces/apps:
+      receivers: [otlp]
+      processors: [memory_limiter, resourcedetection, resource/env, batch]
+      exporters: [otlphttp/maple]
+    metrics/apps:
+      receivers: [otlp]
+      processors: [memory_limiter, resourcedetection, resource/env, batch]
+      exporters: [otlphttp/maple]
+    logs/apps:
+      receivers: [otlp]
+      processors: [memory_limiter, resourcedetection, resource/env, batch]
+      exporters: [otlphttp/maple]
+
+    # Part 3: host logs. Uncomment the four lines to turn on. On a systemd host
+    # with no syslog file, use receivers: [journald] and define `journald: {}`
+    # under receivers (Linux only, needs journalctl on the PATH).
+    # logs/host:
+    #   receivers: [filelog/host]
+    #   processors: [memory_limiter, resourcedetection, resource/env, batch]
+    #   exporters: [otlphttp/maple]
+
+    # Part 4: process metrics. Uncomment the four lines to turn on.
+    # metrics/process:
+    #   receivers: [hostmetrics/process]
+    #   processors: [memory_limiter, resourcedetection, resource/env, batch]
+    #   exporters: [otlphttp/maple]
 EOF
 }
 
@@ -223,6 +300,7 @@ write_env_file() {
 MAPLE_INGEST_KEY=${MAPLE_INGEST_KEY}
 MAPLE_ENDPOINT=${MAPLE_ENDPOINT}
 MAPLE_ENVIRONMENT=${MAPLE_ENVIRONMENT}
+MAPLE_OTLP_BIND=${MAPLE_OTLP_BIND}
 EOF
   chmod 600 "$target"
 }
@@ -239,7 +317,8 @@ download_binary() {
 
   echo "Downloading otelcol-contrib v${OTELCOL_VERSION} (${os}/${arch})..."
   curl -fsSL "${base_url}/${archive}" -o "${tmpdir}/${archive}"
-  curl -fsSL "${base_url}/checksums.txt" -o "${tmpdir}/checksums.txt"
+  curl -fsSL "${base_url}/opentelemetry-collector-releases_otelcol-contrib_checksums.txt" \
+    -o "${tmpdir}/checksums.txt"
   verify_checksum "${tmpdir}/${archive}" "${tmpdir}/checksums.txt"
 
   tar -xzf "${tmpdir}/${archive}" -C "$tmpdir" otelcol-contrib
@@ -312,6 +391,7 @@ install_linux() {
   MAPLE_INGEST_KEY="$MAPLE_INGEST_KEY" \
   MAPLE_ENDPOINT="$MAPLE_ENDPOINT" \
   MAPLE_ENVIRONMENT="$MAPLE_ENVIRONMENT" \
+  MAPLE_OTLP_BIND="$MAPLE_OTLP_BIND" \
     "$bin_path" validate --config="$cfg_path" >/dev/null
 
   cat > "$unit_path" <<EOF
@@ -341,6 +421,7 @@ EOF
   echo ""
   echo "Installed Maple Host Agent (systemd):"
   echo "  Config: ${cfg_path}"
+  echo "  OTLP:   ${MAPLE_OTLP_BIND}:4317 (gRPC), ${MAPLE_OTLP_BIND}:4318 (HTTP)"
   echo "  Logs:   journalctl -u maple-agent -f"
   echo "  Status: systemctl status maple-agent"
 }
@@ -368,6 +449,7 @@ install_macos() {
   MAPLE_INGEST_KEY="$MAPLE_INGEST_KEY" \
   MAPLE_ENDPOINT="$MAPLE_ENDPOINT" \
   MAPLE_ENVIRONMENT="$MAPLE_ENVIRONMENT" \
+  MAPLE_OTLP_BIND="$MAPLE_OTLP_BIND" \
     "$bin_path" validate --config="$cfg_path" >/dev/null
 
   cat > "$run_path" <<EOF
@@ -414,6 +496,7 @@ EOF
   echo ""
   echo "Installed Maple Host Agent (launchd):"
   echo "  Config: ${cfg_path}"
+  echo "  OTLP:   ${MAPLE_OTLP_BIND}:4317 (gRPC), ${MAPLE_OTLP_BIND}:4318 (HTTP)"
   echo "  Logs:   ${log_dir}/stderr.log"
 }
 

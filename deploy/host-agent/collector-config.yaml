@@ -1,20 +1,52 @@
-# Maple Host Agent — OpenTelemetry Collector Contrib config
+# Maple Host Agent: OpenTelemetry Collector Contrib config
 #
-# Production-hardened standalone host telemetry configuration. Collects CPU,
-# load, memory, swap/paging, disk I/O, filesystem, network, and process metrics
-# with memory limits, cloud metadata detection, virtual filesystem/interface
-# exclusions, and retry/queue buffering on export.
+# Four parts. Each has its own receiver and pipelines, so one can be turned on
+# or removed without touching the others:
+#   1. Host metrics (on): CPU, load, memory, paging, disk, filesystem, network.
+#   2. Local apps (on): OTLP on loopback for apps on this host.
+#   3. Host logs (off): system log files or the systemd journal.
+#   4. Process metrics (off): CPU, memory and disk I/O per process.
+# Parts 3 and 4 add ingest volume. Turn one on by uncommenting its pipeline
+# at the end of this file.
 #
 # Env contract:
 #   MAPLE_INGEST_KEY  (required)
 #   MAPLE_ENDPOINT    (optional, default https://ingest.maple.dev)
 #   MAPLE_ENVIRONMENT (optional, default production)
+#   MAPLE_OTLP_BIND   (optional, default 127.0.0.1) address OTLP listens on
 
 extensions:
   health_check:
     endpoint: 127.0.0.1:13133
 
 receivers:
+  # Part 2. Apps on this host send OTLP here. OTLP has no auth, so it listens on
+  # loopback only. Set MAPLE_OTLP_BIND to another address only behind a firewall.
+  otlp:
+    protocols:
+      grpc:
+        endpoint: ${env:MAPLE_OTLP_BIND:-127.0.0.1}:4317
+      http:
+        endpoint: ${env:MAPLE_OTLP_BIND:-127.0.0.1}:4318
+
+  # Part 3. System log files. Not started until the logs/host pipeline is on.
+  filelog/host:
+    include:
+      - /var/log/syslog
+      - /var/log/messages
+      - /var/log/system.log
+    start_at: end
+    include_file_path: true
+
+  # Part 4. One set of series per running process, so it scrapes less often.
+  # Not started until the metrics/process pipeline is on.
+  hostmetrics/process:
+    collection_interval: 60s
+    scrapers:
+      process:
+        mute_process_all_errors: true
+
+  # Part 1.
   hostmetrics:
     collection_interval: 30s
     scrapers:
@@ -65,6 +97,7 @@ receivers:
         exclude:
           interfaces:
             - "^lo$"
+            - "^lo0$"
             - "^veth.*"
             - "^docker.*"
             - "^br-.*"
@@ -114,7 +147,36 @@ exporters:
 service:
   extensions: [health_check]
   pipelines:
+    # Part 1: host metrics.
     metrics:
       receivers: [hostmetrics]
       processors: [memory_limiter, resourcedetection, resource/env, batch]
       exporters: [otlphttp/maple]
+
+    # Part 2: local apps. Remove these three pipelines to close 4317 and 4318.
+    traces/apps:
+      receivers: [otlp]
+      processors: [memory_limiter, resourcedetection, resource/env, batch]
+      exporters: [otlphttp/maple]
+    metrics/apps:
+      receivers: [otlp]
+      processors: [memory_limiter, resourcedetection, resource/env, batch]
+      exporters: [otlphttp/maple]
+    logs/apps:
+      receivers: [otlp]
+      processors: [memory_limiter, resourcedetection, resource/env, batch]
+      exporters: [otlphttp/maple]
+
+    # Part 3: host logs. Uncomment the four lines to turn on. On a systemd host
+    # with no syslog file, use receivers: [journald] and define `journald: {}`
+    # under receivers (Linux only, needs journalctl on the PATH).
+    # logs/host:
+    #   receivers: [filelog/host]
+    #   processors: [memory_limiter, resourcedetection, resource/env, batch]
+    #   exporters: [otlphttp/maple]
+
+    # Part 4: process metrics. Uncomment the four lines to turn on.
+    # metrics/process:
+    #   receivers: [hostmetrics/process]
+    #   processors: [memory_limiter, resourcedetection, resource/env, batch]
+    #   exporters: [otlphttp/maple]
