@@ -174,10 +174,7 @@ const Stack = <M>(
 			style: styleText({
 				...position,
 				width: barWidth,
-				...Option.match(Option.fromUndefinedOr(opacity), {
-					onNone: () => undefined,
-					onSome: (opacity) => ({ opacity }),
-				}),
+				...(opacity === undefined ? undefined : { opacity }),
 			}),
 		})
 		.children(
@@ -450,11 +447,9 @@ export const DivergingBarChart = <M>(
 							if (key === "Escape") return onMessage(Message.LeftChart())
 							const next = columnAfterKey(key, Option.getOrNull(hoveredIndex), columns.length)
 							const column = next === null ? undefined : columns[next]
-							return Option.getOrUndefined(
-								Option.map(Option.fromUndefinedOr(column), (column) =>
-									onMessage(Message.EnteredLegendItem({ key: column.key })),
-								),
-							)
+							return column === undefined
+								? undefined
+								: onMessage(Message.EnteredLegendItem({ key: column.key }))
 						},
 						{ preventDefault: true },
 					)

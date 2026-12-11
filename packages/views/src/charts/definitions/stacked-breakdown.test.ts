@@ -46,11 +46,7 @@ describe("stacked breakdown tooltip", () => {
 	test("in milliseconds it lists each series as a duration and closes with their sum", () => {
 		const tooltip = hover(buildStackedBreakdown(spec({ unit: "duration_ms", showTotal: true })))
 		expect(
-			Option.getOrUndefined(
-				Option.map(Option.fromUndefinedOr(tooltip), (tooltip) =>
-					Arr.map(tooltip.rows, (row) => [row.label, row.value]),
-				),
-			),
+			tooltip === undefined ? undefined : Arr.map(tooltip.rows, (row) => [row.label, row.value]),
 		).toEqual([
 			["DNS", "4.0ms"],
 			["TTFB", "60.5ms"],
@@ -60,13 +56,10 @@ describe("stacked breakdown tooltip", () => {
 
 	test("without a unit it keeps plain counts and no total", () => {
 		const tooltip = hover(buildStackedBreakdown(spec()))
-		expect(
-			Option.getOrUndefined(
-				Option.map(Option.fromUndefinedOr(tooltip), (tooltip) =>
-					Arr.map(tooltip.rows, (row) => row.value),
-				),
-			),
-		).toEqual(["4", "60.5"])
+		expect(tooltip === undefined ? undefined : Arr.map(tooltip.rows, (row) => row.value)).toEqual([
+			"4",
+			"60.5",
+		])
 		expect(tooltip?.total).toBeUndefined()
 	})
 })

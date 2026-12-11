@@ -142,9 +142,7 @@ export const canonicalBlockRef = (raw: string): SkillBlockRef | undefined =>
 
 export const findBlock = (ref: string): SkillBlock | undefined => {
 	const canonical = canonicalBlockRef(ref)
-	return Option.getOrUndefined(
-		Option.map(Option.fromUndefinedOr(canonical), (canonical) => getAllBlocks().get(canonical)),
-	)
+	return canonical === undefined ? undefined : getAllBlocks().get(canonical)
 }
 
 /** The sections every prompt using a companion must carry alongside its chosen classes. */

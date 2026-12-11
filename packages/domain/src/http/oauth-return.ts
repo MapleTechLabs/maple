@@ -86,10 +86,7 @@ export const encodeOAuthReturnHash = (request: {
 }): string =>
 	`#${new URLSearchParams({
 		[HASH_KEY]: request.flow,
-		...Option.match(Option.fromUndefinedOr(request.connector), {
-			onNone: () => undefined,
-			onSome: (connector) => ({ connector }),
-		}),
+		...(request.connector === undefined ? undefined : { connector: request.connector }),
 		q: request.query,
 	}).toString()}`
 

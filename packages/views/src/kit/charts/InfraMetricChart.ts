@@ -109,11 +109,7 @@ export const MetricChart = <M>(h: Html.H<M>, options: MetricChartOptions<M>) => 
 		unit: asChartUnit(options.unit),
 		gradientPrefix: `infra-${options.chartId}`,
 	})
-	return InfraMetricChart(h, {
-		...rest,
-		spec,
-		header: Option.getOrUndefined(Option.map(Option.fromUndefinedOr(header), (header) => header(info))),
-	})
+	return InfraMetricChart(h, { ...rest, spec, header: header === undefined ? undefined : header(info) })
 }
 
 /** A chart-card header: the eyebrow title on the left, the series legend on the right. */

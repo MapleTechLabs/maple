@@ -661,9 +661,7 @@ export interface AiToolErrorsOpts extends AiToolsFilterOpts {
 
 /** A read narrowed to one group, where the opts name one. */
 const groupFilter = (opts: AiToolErrorsOpts, $: Pick<ToolCallColumns, "fingerprint">) =>
-	Option.getOrUndefined(
-		Option.map(Option.fromUndefinedOr(opts.fingerprint), (fingerprint) => $.fingerprint.eq(fingerprint)),
-	)
+	opts.fingerprint === undefined ? undefined : $.fingerprint.eq(opts.fingerprint)
 
 /**
  * One row per failed tool call of the selection — the level every read below
@@ -877,20 +875,14 @@ export function aiToolErrorOccurrencesQuery(opts: AiToolErrorsOpts = {}) {
 			.where(($) => [
 				groupFilter(opts, $),
 				CH.when(opts.session, (session) => $.sessionKey.eq(session)),
-				Option.getOrUndefined(
-					Option.map(Option.fromUndefinedOr(opts.variant), (variant) =>
-						$.failureMessage.eq(variant),
-					),
-				),
+				opts.variant === undefined ? undefined : $.failureMessage.eq(opts.variant),
 				// The previous page's last row. The timestamp is the warehouse literal at
 				// nanosecond precision, which with the span id makes the position unique.
-				Option.getOrUndefined(
-					Option.map(Option.fromUndefinedOr(before), (before) =>
-						$.ts
+				before === undefined
+					? undefined
+					: $.ts
 							.lt(exactDateTime64(before.timestamp))
 							.or($.ts.eq(exactDateTime64(before.timestamp)).and($.spanId.lt(before.spanId))),
-					),
-				),
 			])
 			// Newest first: a modal opened from a failing tool is asking what is
 			// happening now, and `spanId` breaks the ties agent spans routinely have.

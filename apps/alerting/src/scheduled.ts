@@ -227,16 +227,15 @@ const makeTick = <A, E, R>(
 	run.pipe(
 		Effect.tap((result) => {
 			const annotations = annotationsFor(result)
-			const namespacedAnnotations = Option.getOrUndefined(
-				Option.map(Option.fromUndefinedOr(annotations), (annotations) =>
-					Rec.fromEntries(
-						Arr.map(Rec.toEntries(annotations), ([key, value]) => [
-							`maple.alerting.${key}`,
-							value,
-						]),
-					),
-				),
-			)
+			const namespacedAnnotations =
+				annotations === undefined
+					? undefined
+					: Rec.fromEntries(
+							Arr.map(Rec.toEntries(annotations), ([key, value]) => [
+								`maple.alerting.${key}`,
+								value,
+							]),
+						)
 			return namespacedAnnotations === undefined
 				? Effect.void
 				: Effect.logInfo("Alerting tick completed").pipe(

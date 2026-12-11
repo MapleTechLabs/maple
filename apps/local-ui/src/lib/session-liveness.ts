@@ -1,6 +1,5 @@
 import { isSessionLive, sessionDurationMs, type SessionLiveness } from "@maple/ui/lib/replay-format"
 import { parseClickHouseDateTime, type WarehouseTime } from "./time"
-import { Option } from "effect"
 
 /** The session fields that decide live-ness, as the local queries decode them. */
 export interface LocalSessionTimes {
@@ -19,10 +18,7 @@ const toLiveness = (session: LocalSessionTimes): SessionLiveness => ({
 	status: session.status,
 	lastActivityAt: isoOrNull(session.lastActivityAt),
 	startTime: isoOrNull(session.startTime) ?? "",
-	...Option.match(Option.fromUndefinedOr(session.durationMs), {
-		onNone: () => undefined,
-		onSome: (durationMs) => ({ durationMs }),
-	}),
+	...(session.durationMs !== undefined && { durationMs: session.durationMs }),
 })
 
 /**

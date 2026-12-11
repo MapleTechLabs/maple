@@ -167,10 +167,7 @@ const seedSubDraft = (
 		text: msg.text,
 		toolCalls,
 		createdAt: msg.createdAt,
-		...Option.match(Option.fromUndefinedOr(msg.startSeq), {
-			onNone: () => undefined,
-			onSome: (startSeq) => ({ startSeq }),
-		}),
+		...(msg.startSeq === undefined ? undefined : { startSeq: msg.startSeq }),
 	}
 	drafts.byId.set(draft.id, draft)
 	drafts.messages.push(draft)
@@ -237,10 +234,7 @@ const foldInto = (
 					// actually unfolded — the client re-interleaves from it on a cold load.
 					textOffset: message.text.length,
 					...(event.proposed === true ? { proposed: true } : undefined),
-					...Option.match(Option.fromUndefinedOr(event.label), {
-						onNone: () => undefined,
-						onSome: (label) => ({ label }),
-					}),
+					...(event.label === undefined ? undefined : { label: event.label }),
 				}),
 			)
 			break
@@ -298,14 +292,7 @@ const settleUnfinished = (drafts: Drafts, messageId: string, nested?: Map<string
 		if (child !== undefined) Arr.forEach(child.messages, (draft) => settleUnfinished(child, draft.id))
 		const task =
 			call.task?.status === "running" ? { ...call.task, status: "aborted" as const } : call.task
-		return new ChatToolCall({
-			...call,
-			stopped: true,
-			...Option.match(Option.fromUndefinedOr(task), {
-				onNone: () => undefined,
-				onSome: (task) => ({ task }),
-			}),
-		})
+		return new ChatToolCall({ ...call, stopped: true, ...(task === undefined ? undefined : { task }) })
 	})
 }
 

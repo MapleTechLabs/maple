@@ -982,10 +982,10 @@ const PARSE_STEP_WORDS = {
 
 const describeCondition = (condition: IngestRuleCondition): string => {
 	const subject = condition.key === undefined ? Str.replace("_", " ")(condition.field) : condition.key
-	const operand = Option.getOrElse(
-		Option.map(Option.fromUndefinedOr(condition.values), Arr.join(", ")),
-		() => condition.value ?? "",
-	)
+	const operand =
+		(condition.values === undefined ? undefined : Arr.join(condition.values, ", ")) ??
+		condition.value ??
+		""
 	return `${subject} ${OP_WORDS[condition.op]}${operand === "" ? "" : ` ${operand}`}`
 }
 

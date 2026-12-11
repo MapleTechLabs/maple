@@ -129,10 +129,7 @@ export class Sandbox extends DurableObject<SandboxWorkerEnv> {
 					attempt(`run ${argv[0]}`, () =>
 						container.exec(argv, {
 							env: EXEC_ENV,
-							...Option.match(Option.fromUndefinedOr(options?.cwd), {
-								onNone: () => undefined,
-								onSome: (cwd) => ({ cwd }),
-							}),
+							...(options?.cwd === undefined ? undefined : { cwd: options.cwd }),
 						}),
 					).pipe(Effect.flatMap((process) => attempt(`run ${argv[0]}`, () => process.output()))),
 				)

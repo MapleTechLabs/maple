@@ -789,10 +789,7 @@ export const auditWithAgents = <E, R>(
 				invocations: result.invocations,
 				inputTokens: result.usage.inputTokens,
 				outputTokens: result.usage.outputTokens,
-				...Option.match(Option.fromUndefinedOr(totalCostUsd), {
-					onNone: () => undefined,
-					onSome: (totalCostUsd) => ({ costUsd: totalCostUsd }),
-				}),
+				...(totalCostUsd === undefined ? undefined : { costUsd: totalCostUsd }),
 			})
 			// Only a full pass can say a finding is gone: no disclosed gaps, not quick, not scoped, and
 			// the finding is not tied to a unit this run left unaudited (deferred, blocked, out of scope).
@@ -911,16 +908,10 @@ const agentsOn = (
 		const models = {
 			discovery: resolveSecurityAuditModel(settings, "discovery", tags, payload.models.discovery),
 			validation: resolveSecurityAuditModel(settings, "validation", tags, payload.models.validation),
-			...Option.match(Option.fromUndefinedOr(discoveryFallback), {
-				onNone: () => undefined,
-				onSome: (discoveryFallback) => ({ discoveryFallback }),
-			}),
+			...(discoveryFallback === undefined ? undefined : { discoveryFallback }),
 		}
 		return yield* makeAuditAgents(models, source, execution, {
-			...Option.match(Option.fromUndefinedOr(onFailureSpend), {
-				onNone: () => undefined,
-				onSome: (onFailureSpend) => ({ onFailureSpend }),
-			}),
+			...(onFailureSpend === undefined ? undefined : { onFailureSpend }),
 		}).pipe(
 			// The Workflow run is the entry point that owns these clients.
 			// oxlint-disable-next-line effecttsgo/strict-effect-provide

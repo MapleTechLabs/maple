@@ -10,7 +10,7 @@ import { mkdtempSync, rmSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import * as CH from "@maple/query-engine/ch"
-import { Array as Arr, Result, Option } from "effect"
+import { Array as Arr, Result } from "effect"
 import schemaSql from "@maple/local-server/schema/local-schema.sql" with { type: "text" }
 import { Chdb } from "@maple/local-server/chdb"
 import { describeWithChdb } from "./libchdb-test-support"
@@ -917,14 +917,8 @@ describeWithChdb("product event funnels over example products", () => {
 		before?: number,
 	): NonNullable<Opts["exclusions"]>[number] => ({
 		step: { kind: "event", eventName },
-		...Option.match(Option.fromUndefinedOr(after), {
-			onNone: () => undefined,
-			onSome: (after) => ({ after }),
-		}),
-		...Option.match(Option.fromUndefinedOr(before), {
-			onNone: () => undefined,
-			onSome: (before) => ({ before }),
-		}),
+		...(after === undefined ? undefined : { after }),
+		...(before === undefined ? undefined : { before }),
 	})
 
 	test("an excluded event between two steps drops the attempt, and only between them", () => {
@@ -932,10 +926,7 @@ describeWithChdb("product event funnels over example products", () => {
 			steps: [ev("cart"), ev("address"), ev("pay")],
 			keyBy: "user",
 			windowSeconds: 3_600,
-			...Option.match(Option.fromUndefinedOr(exclusions), {
-				onNone: () => undefined,
-				onSome: (exclusions) => ({ exclusions }),
-			}),
+			...(exclusions === undefined ? undefined : { exclusions }),
 		})
 		// `clean` goes straight through; `left` opens support between address and pay;
 		// `early` opens it between cart and address and then finishes.
@@ -971,10 +962,7 @@ describeWithChdb("product event funnels over example products", () => {
 			steps: [ev("cart"), ev("address"), ev("pay")],
 			keyBy: "user",
 			windowSeconds: 3_600,
-			...Option.match(Option.fromUndefinedOr(exclusions), {
-				onNone: () => undefined,
-				onSome: (exclusions) => ({ exclusions }),
-			}),
+			...(exclusions === undefined ? undefined : { exclusions }),
 		})
 		expect(counts(BOUNDS, funnel(undefined))).toEqual([4, 4, 4])
 		// No return to the cart before paying. `back` returns before the address and its second
@@ -1019,10 +1007,7 @@ describeWithChdb("product event funnels over example products", () => {
 				steps,
 				keyBy: "user",
 				windowSeconds: 60,
-				...Option.match(Option.fromUndefinedOr(exclusions), {
-					onNone: () => undefined,
-					onSome: (exclusions) => ({ exclusions }),
-				}),
+				...(exclusions === undefined ? undefined : { exclusions }),
 			})
 		expect(Result.isFailure(built([excluding("x", 2, 2)]))).toBe(true)
 		expect(Result.isFailure(built([excluding("x", 1, 3)]))).toBe(true)

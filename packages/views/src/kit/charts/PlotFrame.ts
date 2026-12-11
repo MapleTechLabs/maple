@@ -65,10 +65,7 @@ const PlotBox = <M>(h: Html.H<M>, inputs: PlotFrameInputs<M>, renderer: ChartRen
 				ariaLabel: inputs.ariaLabel,
 				renderer,
 				reportPlot: inputs.reportPlot ?? false,
-				...Option.match(Option.fromUndefinedOr(inputs.host), {
-					onNone: () => undefined,
-					onSome: (host) => ({ host }),
-				}),
+				...(inputs.host === undefined ? undefined : { host: inputs.host }),
 			}).pipe(Mount.map(inputs.onMessage)),
 		)
 		.children(

@@ -219,10 +219,7 @@ const alertEmbed = (block: ChatAlertBlock): DiscordEmbed => {
 	)
 	return {
 		title: clamp(block.title, MAX_EMBED_TITLE_CHARS),
-		...Option.match(Option.fromUndefinedOr(primary), {
-			onNone: () => undefined,
-			onSome: (primary) => ({ url: primary.url }),
-		}),
+		...(primary === undefined ? undefined : { url: primary.url }),
 		color: Number.parseInt(Str.slice(1)(block.color), 16),
 		...(block.summary === ""
 			? undefined

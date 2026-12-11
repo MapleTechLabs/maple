@@ -50,10 +50,7 @@ const rejected = (reason: string, cause?: unknown) =>
 	new ConnectorIngressError({
 		connector: SLACK_CONNECTOR_ID,
 		message: reason,
-		...Option.match(Option.fromUndefinedOr(cause), {
-			onNone: () => undefined,
-			onSome: (cause) => ({ cause }),
-		}),
+		...(cause === undefined ? undefined : { cause }),
 	})
 
 /**

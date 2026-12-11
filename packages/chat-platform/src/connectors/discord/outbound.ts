@@ -330,10 +330,7 @@ export const discordOutbound: ChatOutbound<HttpClient.HttpClient | ConnectorCred
 						: `Discord answered ${response.status}`,
 					{
 						status: response.status,
-						...Option.match(Option.fromUndefinedOr(reason), {
-							onNone: () => undefined,
-							onSome: (reason) => ({ reason }),
-						}),
+						...(reason === undefined ? undefined : { reason }),
 					},
 				)
 			}

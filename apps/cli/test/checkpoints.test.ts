@@ -1296,10 +1296,7 @@ describe("maintenance operations", () => {
 				operation: "test",
 				try: () => Promise.reject(new Error("no registered migration")),
 				catch: () => "refused",
-				...Option.match(Option.fromUndefinedOr(expected), {
-					onNone: () => undefined,
-					onSome: (expected) => ({ expected }),
-				}),
+				...(expected === undefined ? undefined : { expected }),
 			}).pipe(Effect.withTracer(tracer)),
 		)
 		const status = spans[0]?.status

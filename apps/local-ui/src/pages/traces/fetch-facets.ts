@@ -59,28 +59,13 @@ const DIMENSIONS: ReadonlyArray<{
 ]
 
 export const facetOpts = (filters: TraceFilters): CH.TracesFacetsOpts => ({
-	...Option.match(Option.fromUndefinedOr(filters.service), {
-		onNone: () => undefined,
-		onSome: (service) => ({ serviceName: service }),
-	}),
+	...(filters.service !== undefined && { serviceName: filters.service }),
 	...spanMatchOf(filters),
 	...(filters.errorsOnly && { hasError: true }),
-	...Option.match(Option.fromUndefinedOr(filters.method), {
-		onNone: () => undefined,
-		onSome: (method) => ({ httpMethod: method }),
-	}),
-	...Option.match(Option.fromUndefinedOr(filters.status), {
-		onNone: () => undefined,
-		onSome: (status) => ({ httpStatusCode: status }),
-	}),
-	...Option.match(Option.fromUndefinedOr(filters.env), {
-		onNone: () => undefined,
-		onSome: (env) => ({ deploymentEnv: env }),
-	}),
-	...Option.match(Option.fromUndefinedOr(filters.ns), {
-		onNone: () => undefined,
-		onSome: (ns) => ({ namespace: ns }),
-	}),
+	...(filters.method !== undefined && { httpMethod: filters.method }),
+	...(filters.status !== undefined && { httpStatusCode: filters.status }),
+	...(filters.env !== undefined && { deploymentEnv: filters.env }),
+	...(filters.ns !== undefined && { namespace: filters.ns }),
 	...durationBoundsOf(filters),
 })
 

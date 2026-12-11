@@ -1339,27 +1339,17 @@ export const start = Command.make("start", {
 							),
 						),
 						// None when offline: only the same-origin bundled UI is trusted.
-						...Option.match(Option.fromUndefinedOr(hostedUiUrl), {
-							onNone: () => undefined,
-							onSome: (hostedUiUrl) => ({ corsOrigin: hostedUiOrigin(hostedUiUrl) }),
-						}),
+						...(hostedUiUrl === undefined
+							? undefined
+							: { corsOrigin: hostedUiOrigin(hostedUiUrl) }),
 						advertiseHost,
 						port: targetPort,
 						dataDir,
-						...Option.match(Option.fromUndefinedOr(chdbConfigFile), {
-							onNone: () => undefined,
-							onSome: (chdbConfigFile) => ({ configFile: chdbConfigFile }),
-						}),
-						...Option.match(Option.fromUndefinedOr(requestedRetentionDays), {
-							onNone: () => undefined,
-							onSome: (requestedRetentionDays) => ({
-								minimumRawTelemetryRetentionDays: requestedRetentionDays,
-							}),
-						}),
-						...Option.match(Option.fromUndefinedOr(assets), {
-							onNone: () => undefined,
-							onSome: (assets) => ({ assets }),
-						}),
+						...(chdbConfigFile === undefined ? undefined : { configFile: chdbConfigFile }),
+						...(requestedRetentionDays === undefined
+							? undefined
+							: { minimumRawTelemetryRetentionDays: requestedRetentionDays }),
+						...(assets === undefined ? undefined : { assets }),
 						auth,
 						projectors,
 						telemetryLayer: TelemetryLayer,

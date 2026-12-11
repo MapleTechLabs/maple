@@ -10,7 +10,7 @@
 // fan-out that overlaps in time and so lands as concurrent CHAPTERS.
 
 import type { AiSessionGenAiValues, AiSessionSpan } from "@maple/domain/http/ai-sessions"
-import { Schema, Array as Arr, Record as Rec, String as Str, Option } from "effect"
+import { Schema, Array as Arr, Record as Rec, String as Str } from "effect"
 
 import { spanStartMs } from "./session-turns"
 import { agentSpan, llmSpan, T0, toolSpan, userMessages } from "./span-test-support"
@@ -180,10 +180,7 @@ function callAttributes(input: {
 		mapleReasoningTokens: reasoning,
 		mapleCost: 0.11 + input.turnIndex * 0.02 + input.callIndex * 0.04,
 		...(input.failed ? { errorType: "context_length_exceeded" } : undefined),
-		...Option.match(Option.fromUndefinedOr(input.prompt), {
-			onNone: () => undefined,
-			onSome: (prompt) => ({ inputMessages: userMessages(prompt) }),
-		}),
+		...(input.prompt === undefined ? undefined : { inputMessages: userMessages(input.prompt) }),
 		...(input.failed
 			? undefined
 			: {
@@ -395,14 +392,8 @@ function buildBaseTurns(): readonly AiSessionSpan[] {
 						genAi: {
 							toolCallId: `toolu_${index}_${call}`,
 							toolCallArguments: toolArguments(tool),
-							...Option.match(Option.fromUndefinedOr(callResult), {
-								onNone: () => undefined,
-								onSome: (callResult) => ({ toolCallResult: callResult }),
-							}),
-							...Option.match(Option.fromUndefinedOr(description), {
-								onNone: () => undefined,
-								onSome: (description) => ({ toolDescription: description }),
-							}),
+							...(callResult === undefined ? undefined : { toolCallResult: callResult }),
+							...(description === undefined ? undefined : { toolDescription: description }),
 							...(failedTool ? { errorType: "tool_error" } : undefined),
 						},
 					}),

@@ -1,4 +1,4 @@
-import { Effect, String as Str, Option } from "effect"
+import { Effect, String as Str } from "effect"
 import { HttpClientRequest, HttpServerRequest } from "effect/http"
 import { describe, expect, it } from "vitest"
 import {
@@ -23,10 +23,7 @@ const fakeBinding = (status: number, answer: { body?: string; headers?: HeadersI
 			return Promise.resolve(
 				new Response(answer.body ?? null, {
 					status,
-					...Option.match(Option.fromUndefinedOr(answer.headers), {
-						onNone: () => undefined,
-						onSome: (headers) => ({ headers }),
-					}),
+					...(answer.headers === undefined ? undefined : { headers: answer.headers }),
 				}),
 			)
 		},
@@ -75,10 +72,7 @@ describe("self-hop", () => {
 					bindingName: BINDING,
 					secretName: SECRET_NAME,
 					request: HttpClientRequest.post(URL_STR),
-					...Option.match(Option.fromUndefinedOr(refusedStatuses), {
-						onNone: () => undefined,
-						onSome: (refusedStatuses) => ({ refusedStatuses }),
-					}),
+					...(refusedStatuses === undefined ? undefined : { refusedStatuses }),
 				}).pipe(
 					Effect.catchTag("@maple/infra/SelfHopTransportError", Effect.die),
 					Effect.flip,

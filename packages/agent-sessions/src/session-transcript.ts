@@ -778,9 +778,7 @@ function openedLane(
 				agentName,
 				parentAgentName: scope.agentName,
 				spanCount: walk.counts.spans,
-				args: payload(
-					Option.getOrUndefined(Option.map(Option.fromUndefinedOr(delegating), toolArgsText)),
-				),
+				args: payload(delegating === undefined ? undefined : toolArgsText(delegating)),
 			},
 			...walk.rows,
 			{
@@ -794,11 +792,7 @@ function openedLane(
 				llmCalls: walk.counts.llmCalls,
 				toolCalls: walk.counts.toolCalls,
 				result: payload(
-					Option.getOrUndefined(
-						Option.map(Option.fromUndefinedOr(delegating), (delegating) =>
-							toolResultText(delegating, scope.context),
-						),
-					),
+					delegating === undefined ? undefined : toolResultText(delegating, scope.context),
 				),
 			},
 		],
@@ -1190,11 +1184,9 @@ function outputRows(
 					callId: part.id,
 					args: payload(part.argumentsText),
 					result: payload(
-						Option.getOrUndefined(
-							Option.map(Option.fromUndefinedOr(part.id), (id) =>
-								toolResultFor(scope.context.input.toolResults, span.traceId, id),
-							),
-						),
+						part.id === undefined
+							? undefined
+							: toolResultFor(scope.context.input.toolResults, span.traceId, part.id),
 					),
 					failed: false,
 					fromMessageOnly: true,
@@ -1347,7 +1339,7 @@ function toolRow(span: AiSessionSpan, scope: LaneScope): TranscriptRow {
  */
 function toolArgsText(span: AiSessionSpan): string | undefined {
 	const args = span.genAi.toolCallArguments ?? undefined
-	return Option.getOrUndefined(Option.map(Option.fromUndefinedOr(args), jsonText))
+	return args === undefined ? undefined : jsonText(args)
 }
 
 /** A tool span's captured result. The session-wide index only fills an absence:
@@ -1358,11 +1350,7 @@ function toolResultText(span: AiSessionSpan, context: TurnContext): string | und
 	const own = span.genAi.toolCallResult ?? undefined
 	if (own !== undefined) return jsonText(own)
 	const id = span.genAi.toolCallId
-	const echoed = Option.getOrUndefined(
-		Option.map(Option.fromUndefinedOr(id), (id) =>
-			toolResultFor(context.input.toolResults, span.traceId, id),
-		),
-	)
+	const echoed = id === undefined ? undefined : toolResultFor(context.input.toolResults, span.traceId, id)
 	return echoed ?? (spanFailed(span) ? rawFailureText(span) : undefined)
 }
 

@@ -241,10 +241,7 @@ export const hazelOutbound: ChatOutbound<HttpClient.HttpClient | ConnectorCreden
 				const reason = reasonForStatus(response.status)
 				return yield* failed(operation, `Hazel answered ${response.status}`, {
 					status: response.status,
-					...Option.match(Option.fromUndefinedOr(reason), {
-						onNone: () => undefined,
-						onSome: (reason) => ({ reason }),
-					}),
+					...(reason === undefined ? undefined : { reason }),
 				})
 			}
 			return response

@@ -52,10 +52,7 @@ const Facet = (
 		options,
 		selected: selected ? [selected] : [],
 		isSearchable: extra.isSearchable ?? false,
-		...Option.match(Option.fromUndefinedOr(extra.colorOf), {
-			onNone: () => undefined,
-			onSome: (colorOf) => ({ colorOf }),
-		}),
+		...(extra.colorOf !== undefined && { colorOf: extra.colorOf }),
 		sections: model.sections,
 		toSectionsMessage: toSections,
 		onToggle: (name) => LocalTracesMessage.ToggledFacetOption({ param, name }),

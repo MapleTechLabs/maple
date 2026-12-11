@@ -583,9 +583,7 @@ const UINT64_MAX = 2n ** 64n - 1n
 
 const readString = (s: string, at: number): Read<{ readonly text: string; readonly raw: string }> => {
 	const token = matchAt(JSON_STRING, s, at)
-	const text = Option.getOrUndefined(
-		Option.map(Option.fromUndefinedOr(token), (token) => Option.getOrUndefined(decodeJsonString(token))),
-	)
+	const text = token === undefined ? undefined : Option.getOrUndefined(decodeJsonString(token))
 	if (token === undefined || text === undefined || LONE_SURROGATE.test(text)) return undefined
 	// ClickHouse escapes the two line separators JSON.stringify leaves raw, and writes
 	// `\u000F` where JSON.stringify writes `\u000f`. An escaped backslash pairs first.
@@ -673,12 +671,9 @@ function readValue(s: string, at: number): Read<{ readonly raw: string; readonly
 	const literal = matchAt(/true|false|null/, s, at)
 	if (literal !== undefined) return { value: { raw: literal, text: undefined }, end: at + literal.length }
 	const number = readNumber(s, at)
-	return Option.getOrUndefined(
-		Option.map(Option.fromUndefinedOr(number), (number) => ({
-			value: { raw: number.value, text: undefined },
-			end: number.end,
-		})),
-	)
+	return number === undefined
+		? undefined
+		: { value: { raw: number.value, text: undefined }, end: number.end }
 }
 
 /** The top-level entries of a JSON-object message, or undefined where the SQL gate says no. */
@@ -739,10 +734,9 @@ function statusLabel(statusMessage: string): string {
 	if (entries !== undefined || Str.startsWith("[")(statusMessage)) {
 		// `JSONType` / `JSONExtractString` read the FIRST of duplicate keys.
 		const text = (key: string) =>
-			Option.getOrUndefined(
-				Option.map(Option.fromUndefinedOr(entries), (entries) =>
-					Option.getOrUndefined(Arr.findFirst(entries, (e) => e.key === key)),
-				),
+			(entries === undefined
+				? undefined
+				: Option.getOrUndefined(Arr.findFirst(entries, (e) => e.key === key))
 			)?.text ?? ""
 		const label = Arr.findFirst(Arr.map(JSON_LABEL_KEYS, text), (v) => v !== "")
 		if (Option.isSome(label)) return label.value

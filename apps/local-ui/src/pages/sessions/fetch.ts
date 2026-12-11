@@ -19,23 +19,11 @@ export interface SessionFilters {
 
 /** The filters as session query options: an absent filter is a missing key. */
 const queryFiltersOf = (filters: SessionFilters) => ({
-	...Option.match(Option.fromUndefinedOr(filters.service), {
-		onNone: () => undefined,
-		onSome: (service) => ({ serviceName: service }),
-	}),
-	...Option.match(Option.fromUndefinedOr(filters.browser), {
-		onNone: () => undefined,
-		onSome: (browser) => ({ browser }),
-	}),
-	...Option.match(Option.fromUndefinedOr(filters.device), {
-		onNone: () => undefined,
-		onSome: (device) => ({ deviceType: device }),
-	}),
+	...(filters.service !== undefined && { serviceName: filters.service }),
+	...(filters.browser !== undefined && { browser: filters.browser }),
+	...(filters.device !== undefined && { deviceType: filters.device }),
 	hasErrors: filters.errorsOnly,
-	...Option.match(Option.fromUndefinedOr(filters.search), {
-		onNone: () => undefined,
-		onSome: (search) => ({ search }),
-	}),
+	...(filters.search !== undefined && { search: filters.search }),
 })
 
 export const filtersOf = (query: URLSearchParams): SessionFilters => ({
@@ -82,10 +70,7 @@ export const fetchSessionPage = (
 			CH.compile(
 				CH.sessionReplaysListQuery({
 					limit: PAGE_SIZE,
-					...Option.match(Option.fromUndefinedOr(cursor), {
-						onNone: () => undefined,
-						onSome: (cursor) => ({ cursor }),
-					}),
+					...(cursor !== undefined && { cursor }),
 					...queryFiltersOf(filters),
 				}),
 				localParams(bounds),

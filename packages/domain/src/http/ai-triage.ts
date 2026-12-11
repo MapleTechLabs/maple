@@ -144,7 +144,7 @@ export const normalizeTriageSubmission = (
 ): { readonly report: AiTriageResult; readonly filled: ReadonlyArray<string> } => {
 	const filled: Array<string> = []
 	const text = (value: string | undefined, field: string): string => {
-		const trimmed = Option.getOrUndefined(Option.map(Option.fromUndefinedOr(value), Str.trim))
+		const trimmed = value === undefined ? undefined : Str.trim(value)
 		if (trimmed !== undefined && trimmed.length > 0) return trimmed
 		filled.push(field)
 		return MISSING_PROSE
@@ -188,32 +188,17 @@ export const normalizeTriageSubmission = (
 	const summary = text(submission.summary, "summary")
 	const suspectCommit = suspectCommitOf(submission.suspectCommit)
 	const report = new AiTriageResult({
-		...Option.match(Option.fromUndefinedOr(submission.headline), {
-			onNone: () => undefined,
-			onSome: (headline) => ({ headline }),
-		}),
+		...(submission.headline === undefined ? undefined : { headline: submission.headline }),
 		summary,
 		suspectedCause: text(submission.suspectedCause, "suspectedCause"),
-		...Option.match(Option.fromUndefinedOr(severity), {
-			onNone: () => undefined,
-			onSome: (severity) => ({ severityAssessment: severity }),
-		}),
+		...(severity === undefined ? undefined : { severityAssessment: severity }),
 		affectedScope: text(submission.affectedScope, "affectedScope"),
 		evidence,
 		suggestedActions: list(submission.suggestedActions, "suggestedActions"),
 		confidence,
-		...Option.match(Option.fromUndefinedOr(submission.ruledOut), {
-			onNone: () => undefined,
-			onSome: (ruledOut) => ({ ruledOut }),
-		}),
-		...Option.match(Option.fromUndefinedOr(submission.unchecked), {
-			onNone: () => undefined,
-			onSome: (unchecked) => ({ unchecked }),
-		}),
-		...Option.match(Option.fromUndefinedOr(suspectCommit), {
-			onNone: () => undefined,
-			onSome: (suspectCommit) => ({ suspectCommit }),
-		}),
+		...(submission.ruledOut === undefined ? undefined : { ruledOut: submission.ruledOut }),
+		...(submission.unchecked === undefined ? undefined : { unchecked: submission.unchecked }),
+		...(suspectCommit === undefined ? undefined : { suspectCommit }),
 	})
 	return { report, filled }
 }

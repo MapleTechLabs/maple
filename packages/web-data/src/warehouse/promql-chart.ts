@@ -1,4 +1,4 @@
-import { Effect, Schema, Option } from "effect"
+import { Effect, Schema } from "effect"
 import { PromqlDiscoverRequest, PromqlExecuteRequest, RawSqlDisplayType } from "@maple/domain/http"
 import { MAX_PROMQL_LEGEND_LENGTH, MAX_PROMQL_QUERY_LENGTH } from "@maple/primitives"
 import { MapleInternalHttp } from "./warehouse-services"
@@ -39,22 +39,14 @@ export const getPromqlChart = Effect.fn("QueryEngine.getPromqlChart")(function* 
 					query: input.promql,
 					startTime: input.startTime,
 					endTime: input.endTime,
-					...Option.match(Option.fromUndefinedOr(input.legendFormat), {
-						onNone: () => undefined,
-						onSome: (legendFormat) => ({ legendFormat }),
-					}),
-					...Option.match(Option.fromUndefinedOr(input.minStepSeconds), {
-						onNone: () => undefined,
-						onSome: (minStepSeconds) => ({ minStepSeconds }),
-					}),
-					...Option.match(Option.fromUndefinedOr(input.maxDataPoints), {
-						onNone: () => undefined,
-						onSome: (maxDataPoints) => ({ maxDataPoints }),
-					}),
-					...Option.match(Option.fromUndefinedOr(displayType), {
-						onNone: () => undefined,
-						onSome: (displayType) => ({ displayType }),
-					}),
+					...(input.legendFormat === undefined ? undefined : { legendFormat: input.legendFormat }),
+					...(input.minStepSeconds === undefined
+						? undefined
+						: { minStepSeconds: input.minStepSeconds }),
+					...(input.maxDataPoints === undefined
+						? undefined
+						: { maxDataPoints: input.maxDataPoints }),
+					...(displayType === undefined ? undefined : { displayType }),
 				}),
 			})
 		}),
@@ -82,18 +74,9 @@ export const discoverPromql = Effect.fn("QueryEngine.discoverPromql")(function* 
 				payload: new PromqlDiscoverRequest({
 					startTime: input.startTime,
 					endTime: input.endTime,
-					...Option.match(Option.fromUndefinedOr(input.label), {
-						onNone: () => undefined,
-						onSome: (label) => ({ label }),
-					}),
-					...Option.match(Option.fromUndefinedOr(input.match), {
-						onNone: () => undefined,
-						onSome: (match) => ({ match }),
-					}),
-					...Option.match(Option.fromUndefinedOr(input.limit), {
-						onNone: () => undefined,
-						onSome: (limit) => ({ limit }),
-					}),
+					...(input.label === undefined ? undefined : { label: input.label }),
+					...(input.match === undefined ? undefined : { match: input.match }),
+					...(input.limit === undefined ? undefined : { limit: input.limit }),
 				}),
 			})
 		}),

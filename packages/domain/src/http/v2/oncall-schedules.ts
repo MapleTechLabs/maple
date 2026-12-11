@@ -1,5 +1,5 @@
 import { HttpApiEndpoint, HttpApiGroup, OpenApi } from "effect/http-api"
-import { Array as Arr, DateTime, Schema, Option } from "effect"
+import { Array as Arr, DateTime, Schema } from "effect"
 import {
 	AlertForbiddenError,
 	AlertMemberDirectoryNotConfiguredError,
@@ -179,10 +179,9 @@ export const toV2OnCallLayer = (layer: OnCallLayer): V2OnCallLayer => ({
 	participants: layer.participants,
 	rotation: toV2Rotation(layer.rotation),
 	starts_at: isoTimestamp(layer.startsAt),
-	...Option.match(Option.fromUndefinedOr(layer.restrictions), {
-		onNone: () => undefined,
-		onSome: (restrictions) => ({ restrictions: Arr.map(restrictions, toV2Restriction) }),
-	}),
+	...(layer.restrictions === undefined
+		? undefined
+		: { restrictions: Arr.map(layer.restrictions, toV2Restriction) }),
 })
 
 export const fromV2OnCallLayer = (layer: V2OnCallLayer): OnCallLayer => ({
@@ -190,10 +189,9 @@ export const fromV2OnCallLayer = (layer: V2OnCallLayer): OnCallLayer => ({
 	participants: layer.participants,
 	rotation: fromV2Rotation(layer.rotation),
 	startsAt: v2TimestampMs(layer.starts_at),
-	...Option.match(Option.fromUndefinedOr(layer.restrictions), {
-		onNone: () => undefined,
-		onSome: (restrictions) => ({ restrictions: Arr.map(restrictions, fromV2Restriction) }),
-	}),
+	...(layer.restrictions === undefined
+		? undefined
+		: { restrictions: Arr.map(layer.restrictions, fromV2Restriction) }),
 })
 
 const TimeZone = OnCallTimeZone.annotate({

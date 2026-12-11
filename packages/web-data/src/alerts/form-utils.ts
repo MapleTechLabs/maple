@@ -1043,18 +1043,13 @@ export function v2PreviewToResponse(result: V2AlertRulePreviewResult): AlertRule
 								value: point.value,
 								sampleCount: point.sample_count,
 								status: point.status,
-								...Option.match(Option.fromUndefinedOr(point.skip_reason), {
-									onNone: () => undefined,
-									onSome: (skip_reason) => ({ skipReason: skip_reason }),
-								}),
-								...Option.match(Option.fromUndefinedOr(point.provisional), {
-									onNone: () => undefined,
-									onSome: (provisional) => ({ provisional }),
-								}),
-								...Option.match(Option.fromUndefinedOr(point.level), {
-									onNone: () => undefined,
-									onSome: (level) => ({ level }),
-								}),
+								...(point.skip_reason !== undefined
+									? { skipReason: point.skip_reason }
+									: undefined),
+								...(point.provisional !== undefined
+									? { provisional: point.provisional }
+									: undefined),
+								...(point.level !== undefined ? { level: point.level } : undefined),
 							}),
 					),
 				}),
@@ -1069,23 +1064,19 @@ export function v2PreviewToResponse(result: V2AlertRulePreviewResult): AlertRule
 					severity: span.severity,
 				}),
 		),
-		...Option.match(Option.fromUndefinedOr(result.series_failure), {
-			onNone: () => undefined,
-			onSome: (series_failure) => ({ seriesFailure: series_failure }),
-		}),
-		...Option.match(Option.fromUndefinedOr(result.query_timing), {
-			onNone: () => undefined,
-			onSome: (query_timing) => ({
-				queryTiming: new AlertQueryTiming({
-					elapsedMs: query_timing.elapsed_ms,
-					failure: query_timing.failure,
-					probeLimitMs: query_timing.probe_limit_ms,
-					intervalMinutes: query_timing.interval_minutes,
-					limitMs: query_timing.limit_ms,
-					fitsIntervalMinutes: query_timing.fits_interval_minutes,
+		...(result.series_failure === undefined ? undefined : { seriesFailure: result.series_failure }),
+		...(result.query_timing === undefined
+			? undefined
+			: {
+					queryTiming: new AlertQueryTiming({
+						elapsedMs: result.query_timing.elapsed_ms,
+						failure: result.query_timing.failure,
+						probeLimitMs: result.query_timing.probe_limit_ms,
+						intervalMinutes: result.query_timing.interval_minutes,
+						limitMs: result.query_timing.limit_ms,
+						fitsIntervalMinutes: result.query_timing.fits_interval_minutes,
+					}),
 				}),
-			}),
-		}),
 	})
 }
 

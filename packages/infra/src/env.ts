@@ -48,8 +48,7 @@ export const optionalPlain = (key: string, fallback?: string): Config.Config<Pla
 	trimmedOption(key).pipe(
 		Config.map((value) => {
 			const resolved =
-				Option.getOrUndefined(value) ??
-				Option.getOrUndefined(Option.map(Option.fromUndefinedOr(fallback), Str.trim))
+				Option.getOrUndefined(value) ?? (fallback === undefined ? undefined : Str.trim(fallback))
 			return resolved ? { [key]: resolved } : {}
 		}),
 	)

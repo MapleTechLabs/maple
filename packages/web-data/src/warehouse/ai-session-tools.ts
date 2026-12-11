@@ -12,7 +12,7 @@
 // form as local time. Durations stay in nanoseconds all the way to the
 // formatters.
 
-import { Effect, Schema, Array as Arr, Option } from "effect"
+import { Effect, Schema, Array as Arr } from "effect"
 import {
 	AI_TOOLS_OTHER_SERIES_KEY,
 	AiToolErrorDetailRequest,
@@ -86,30 +86,12 @@ export type AiToolSeriesInput = typeof AiToolSeriesInput.Type
 
 /** The selection minus the window, spread into a request payload. */
 const selectionFields = (input: AiToolsSelection) => ({
-	...Option.match(Option.fromUndefinedOr(input.tool), {
-		onNone: () => undefined,
-		onSome: (tool) => ({ tool }),
-	}),
-	...Option.match(Option.fromUndefinedOr(input.model), {
-		onNone: () => undefined,
-		onSome: (model) => ({ model }),
-	}),
-	...Option.match(Option.fromUndefinedOr(input.service), {
-		onNone: () => undefined,
-		onSome: (service) => ({ service }),
-	}),
-	...Option.match(Option.fromUndefinedOr(input.env), {
-		onNone: () => undefined,
-		onSome: (env) => ({ env }),
-	}),
-	...Option.match(Option.fromUndefinedOr(input.search), {
-		onNone: () => undefined,
-		onSome: (search) => ({ search }),
-	}),
-	...Option.match(Option.fromUndefinedOr(input.failingOnly), {
-		onNone: () => undefined,
-		onSome: (failingOnly) => ({ failingOnly }),
-	}),
+	...(input.tool !== undefined && { tool: input.tool }),
+	...(input.model !== undefined && { model: input.model }),
+	...(input.service !== undefined && { service: input.service }),
+	...(input.env !== undefined && { env: input.env }),
+	...(input.search !== undefined && { search: input.search }),
+	...(input.failingOnly !== undefined && { failingOnly: input.failingOnly }),
 })
 
 const measuresOf = (row: AiToolsAggregate): ToolTotals => ({
@@ -169,10 +151,7 @@ export const getAiToolSeries = Effect.fn("AiSessionTools.series")(function* ({
 					startTime: input.startTime,
 					endTime: input.endTime,
 					bucketSeconds: input.bucketSeconds,
-					...Option.match(Option.fromUndefinedOr(input.split), {
-						onNone: () => undefined,
-						onSome: (split) => ({ split }),
-					}),
+					...(input.split !== undefined && { split: input.split }),
 					...selectionFields(input),
 				}),
 			})
@@ -207,10 +186,7 @@ export const getAiToolTotals = Effect.fn("AiSessionTools.totals")(function* ({
 				payload: new AiToolsTotalsRequest({
 					startTime: input.startTime,
 					endTime: input.endTime,
-					...Option.match(Option.fromUndefinedOr(input.periods), {
-						onNone: () => undefined,
-						onSome: (periods) => ({ periods }),
-					}),
+					...(input.periods !== undefined && { periods: input.periods }),
 					...selectionFields(input),
 				}),
 			})
@@ -221,7 +197,7 @@ export const getAiToolTotals = Effect.fn("AiSessionTools.totals")(function* ({
 		// Nothing ran in the comparison window reads as "no comparison", not as
 		// -100%: `toolDelta` refuses to divide by a previous window of zero. A
 		// caller that did not ask for the window reads the same way.
-		previous: Option.getOrUndefined(Option.map(Option.fromUndefinedOr(result.previous), measuresOf)),
+		previous: result.previous === undefined ? undefined : measuresOf(result.previous),
 		// Zero rather than absent: the tile that states a share against it is the
 		// overview's, and the overview always asks for the period.
 		allSessions: result.allSessions ?? 0,
@@ -365,10 +341,7 @@ export const getAiToolErrors = Effect.fn("AiSessionTools.errors")(function* ({
 					bucketSeconds: input.bucketSeconds,
 					...selectionFields(input),
 					tool: input.tool,
-					...Option.match(Option.fromUndefinedOr(input.limit), {
-						onNone: () => undefined,
-						onSome: (limit) => ({ limit }),
-					}),
+					...(input.limit !== undefined && { limit: input.limit }),
 				}),
 			})
 		}),
@@ -422,18 +395,9 @@ export const getAiToolErrorSamples = Effect.fn("AiSessionTools.errorSamples")(fu
 					...selectionFields(input),
 					tool: input.tool,
 					fingerprint: input.fingerprint,
-					...Option.match(Option.fromUndefinedOr(input.session), {
-						onNone: () => undefined,
-						onSome: (session) => ({ session }),
-					}),
-					...Option.match(Option.fromUndefinedOr(input.variant), {
-						onNone: () => undefined,
-						onSome: (variant) => ({ variant }),
-					}),
-					...Option.match(Option.fromUndefinedOr(input.before), {
-						onNone: () => undefined,
-						onSome: (before) => ({ before }),
-					}),
+					...(input.session !== undefined && { session: input.session }),
+					...(input.variant !== undefined && { variant: input.variant }),
+					...(input.before !== undefined && { before: input.before }),
 				}),
 			})
 		}),

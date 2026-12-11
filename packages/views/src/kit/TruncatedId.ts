@@ -6,7 +6,6 @@ import { cn } from "@maple/ui/lib/utils"
 import type { CopyStatus } from "./copy-button.helpers"
 import { truncatedIdCopyStyles, truncatedIdStyles } from "./truncated-id.styles"
 import { CopyButtonView } from "./CopyButton"
-import { Option } from "effect"
 
 // `TruncatedId` (Effect UI): a shortened id in mono with the full value as the native tooltip, as
 // `../ui/truncated-id`. `copy` adds the copy button; its status lives in the caller's Model.
@@ -31,14 +30,8 @@ export const TruncatedId = <M>(h: Html.H<M>, options: TruncatedIdOptions<M>) => 
 		})
 		.children(
 			shortId(options.value, kind, {
-				...Option.match(Option.fromUndefinedOr(options.length), {
-					onNone: () => undefined,
-					onSome: (length) => ({ length }),
-				}),
-				...Option.match(Option.fromUndefinedOr(options.ellipsis), {
-					onNone: () => undefined,
-					onSome: (ellipsis) => ({ ellipsis }),
-				}),
+				...(options.length === undefined ? undefined : { length: options.length }),
+				...(options.ellipsis === undefined ? undefined : { ellipsis: options.ellipsis }),
 			}),
 		)
 	if (copy === undefined) return text

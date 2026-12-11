@@ -467,7 +467,6 @@ function applyOrGroup<A extends AttributeFilterAccumulator>(
 				: next.resourceAttributeFilters.length === 1 && next.attributeFilters.length === 0
 					? "resourceAttributeFilters"
 					: undefined
-		// oxlint-disable-next-line maple/no-manual-undefined-map -- a generic call widens `map`'s literal union to `string`
 		const filter = map === undefined ? undefined : next[map][0]
 		if (memberWarnings.length > 0 || setsOtherField || map === undefined || filter === undefined) {
 			warnings.push(`${source} OR group ignored: only attribute filters can be OR-ed: ${label}`)
@@ -1562,9 +1561,7 @@ export function buildTimeseriesQuerySpec(query: QueryBuilderQueryDraftPayload): 
 
 	// Opt-in top-N series cap. Parsed from the builder's string field; a blank,
 	// zero, negative, or non-integer value disables the cap.
-	const seriesLimitRaw = Option.getOrUndefined(
-		Option.map(Option.fromUndefinedOr(query.seriesLimit), Str.trim),
-	)
+	const seriesLimitRaw = query.seriesLimit === undefined ? undefined : Str.trim(query.seriesLimit)
 	const seriesLimitParsed = seriesLimitRaw ? Number.parseInt(seriesLimitRaw, 10) : Number.NaN
 	const seriesLimit =
 		Number.isInteger(seriesLimitParsed) && seriesLimitParsed > 0 ? seriesLimitParsed : undefined
@@ -1866,10 +1863,9 @@ export function buildTimeseriesQuerySpec(query: QueryBuilderQueryDraftPayload): 
 			kind: "timeseries",
 			source: "metrics",
 			metric: query.aggregation as MetricsMetric,
-			...Option.match(Option.fromUndefinedOr(query.spaceAggregation), {
-				onNone: () => undefined,
-				onSome: (spaceAggregation) => ({ spaceAggregation }),
-			}),
+			...(query.spaceAggregation === undefined
+				? undefined
+				: { spaceAggregation: query.spaceAggregation }),
 			groupBy,
 			filters: specFilters,
 			bucketSeconds,

@@ -4,7 +4,7 @@
  * over a self service binding instead, and that invocation is placed.
  */
 import { authorizeWebSelfHop, dispatchSelfHop, readBoundedFailureBody } from "@maple/infra/self-hop"
-import { Effect, Schema, Option } from "effect"
+import { Effect, Schema } from "effect"
 import { HttpClientRequest } from "effect/http"
 import { clampDeadlineMs, isLaneOf, type PollerTickLane } from "./schedule.ts"
 
@@ -96,10 +96,7 @@ export const dispatchPollerTick = Effect.fn("pollers.dispatch_tick")(function* (
 					new PollerTickDispatchError({
 						message: "Placed poller tick request failed",
 						failure: error.failure,
-						...Option.match(Option.fromUndefinedOr(error.cause), {
-							onNone: () => undefined,
-							onSome: (cause) => ({ cause }),
-						}),
+						...(error.cause === undefined ? undefined : { cause: error.cause }),
 					}),
 				),
 		}),
@@ -114,16 +111,13 @@ export const dispatchPollerTick = Effect.fn("pollers.dispatch_tick")(function* (
 	const body = yield* readBoundedFailureBody(response)
 	yield* Effect.annotateCurrentSpan({
 		"http.response.status_code": response.status,
-		...Option.match(Option.fromUndefinedOr(ray), {
-			onNone: () => undefined,
-			onSome: (ray) => ({ "maple.pollers.tick_ray": ray }),
-		}),
+		...(ray === undefined ? undefined : { "maple.pollers.tick_ray": ray }),
 		...(body === "" ? undefined : { "maple.pollers.tick_body": body }),
 	})
 	return yield* new PollerTickDispatchError({
 		message: `Placed poller tick answered ${response.status}`,
 		status: response.status,
-		...Option.match(Option.fromUndefinedOr(ray), { onNone: () => undefined, onSome: (ray) => ({ ray }) }),
+		...(ray === undefined ? undefined : { ray }),
 		...(body === "" ? undefined : { body }),
 	})
 })
@@ -169,9 +163,6 @@ export const authorizePollerTickRequest = Effect.fnUntraced(function* (
 	return {
 		cron,
 		lane,
-		...Option.match(Option.fromUndefinedOr(parsedTimeout), {
-			onNone: () => undefined,
-			onSome: (parsedTimeout) => ({ timeoutMs: clampDeadlineMs(cron, parsedTimeout) }),
-		}),
+		...(parsedTimeout === undefined ? undefined : { timeoutMs: clampDeadlineMs(cron, parsedTimeout) }),
 	} satisfies PlacedPollerTick
 })

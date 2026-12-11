@@ -254,10 +254,7 @@ export const runReconnaissance = Effect.fn("SecurityAudit.reconnaissance")(funct
 					seedUnit(review.unit, {
 						scope: input.scopePaths,
 						priorStatus,
-						...Option.match(Option.fromUndefinedOr(seed.priority), {
-							onNone: () => undefined,
-							onSome: (priority) => ({ priority }),
-						}),
+						...(seed.priority === undefined ? undefined : { priority: seed.priority }),
 					}),
 				]
 			: [],

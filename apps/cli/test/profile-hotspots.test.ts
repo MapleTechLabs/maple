@@ -101,10 +101,7 @@ describeWithChdb("profile hotspots", () => {
 				sampleUnit: "nanoseconds",
 				startTime: seconds(AT_MS - 60_000),
 				endTime: seconds(AT_MS + 60_000),
-				...Option.match(Option.fromUndefinedOr(scope.traceId), {
-					onNone: () => undefined,
-					onSome: (traceId) => ({ traceId }),
-				}),
+				...(scope.traceId === undefined ? undefined : { traceId: scope.traceId }),
 			},
 		)
 		const rows = decodeJsonEachRow(StackRow)(db.query(normalizeSqlForClickHouseClient(sql)))

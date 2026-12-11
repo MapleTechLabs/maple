@@ -115,11 +115,9 @@ type Pane = TraceFlowModel["canvas"]["pane"]
 
 /** The node's handle of `type`. */
 const handleOf = (measured: MeasuredNode | undefined, type: HandleBounds["type"]): HandleBounds | undefined =>
-	Option.getOrUndefined(
-		Option.map(Option.fromUndefinedOr(measured), (measured) =>
-			Arr.findFirst(measured.handles, (handle) => handle.type === type).pipe(Option.getOrUndefined),
-		),
-	)
+	measured === undefined
+		? undefined
+		: Arr.findFirst(measured.handles, (handle) => handle.type === type).pipe(Option.getOrUndefined)
 
 const visible = (node: PlacedNode, viewport: Viewport, pane: Pane): boolean =>
 	node.measured === undefined ||

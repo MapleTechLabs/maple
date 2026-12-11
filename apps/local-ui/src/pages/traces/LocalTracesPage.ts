@@ -157,8 +157,8 @@ export const LocalTracesView = (h: H, model: LocalTracesModel, props: NativePage
 const committedRange = (min: number | undefined, max: number | undefined) => {
 	const [low, high] = min !== undefined && max !== undefined && min > max ? [max, min] : [min, max]
 	return {
-		minDurationMs: Option.getOrUndefined(Option.map(Option.fromUndefinedOr(low), Math.round)),
-		maxDurationMs: Option.getOrUndefined(Option.map(Option.fromUndefinedOr(high), Math.round)),
+		minDurationMs: low === undefined ? undefined : Math.round(low),
+		maxDurationMs: high === undefined ? undefined : Math.round(high),
 	}
 }
 
@@ -203,14 +203,12 @@ const emptyListSubscription = (props: NativePageProps, queries: Queries | undefi
 	if (queries.list.value.items.length > 0) return undefined
 	const args = tracesArgsOf(props, queries.window)
 	const anchor = AsyncResult.isSuccess(queries.window) ? queries.window.value.anchorMs : 0
-	return Option.getOrUndefined(
-		Option.map(Option.fromUndefinedOr(args), (args) =>
-			Subscription.make(
+	return args === undefined
+		? undefined
+		: Subscription.make(
 				`traces-empty|${anchor}|${args.search}`,
 				Stream.succeed(LocalTracesMessage.SettledEmpty()),
-			),
-		),
-	)
+			)
 }
 
 export const LocalTracesPageNoDeps = LocalTracesDef.make({

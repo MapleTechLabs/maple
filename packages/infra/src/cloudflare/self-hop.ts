@@ -266,14 +266,8 @@ export const authorizeWebSelfHop = (
 		authorization: request.headers.get("authorization"),
 		method: request.method,
 		pathname: new URL(request.url).pathname,
-		...Option.match(Option.fromUndefinedOr(options.expectedMethod), {
-			onNone: () => undefined,
-			onSome: (expectedMethod) => ({ expectedMethod }),
-		}),
-		...Option.match(Option.fromUndefinedOr(options.expectedPath), {
-			onNone: () => undefined,
-			onSome: (expectedPath) => ({ expectedPath }),
-		}),
+		...(options.expectedMethod === undefined ? undefined : { expectedMethod: options.expectedMethod }),
+		...(options.expectedPath === undefined ? undefined : { expectedPath: options.expectedPath }),
 	})
 
 /** {@link authorizeSelfHop} for an Effect `HttpServerRequest` (Workers using `HttpServerRequest`). */
@@ -295,17 +289,8 @@ export const authorizeServerSelfHop = (
 		cfConnectingIp: request.headers["cf-connecting-ip"],
 		authorization: request.headers["authorization"],
 		method: request.method,
-		...Option.match(Option.fromUndefinedOr(pathname), {
-			onNone: () => undefined,
-			onSome: (pathname) => ({ pathname }),
-		}),
-		...Option.match(Option.fromUndefinedOr(options.expectedMethod), {
-			onNone: () => undefined,
-			onSome: (expectedMethod) => ({ expectedMethod }),
-		}),
-		...Option.match(Option.fromUndefinedOr(options.expectedPath), {
-			onNone: () => undefined,
-			onSome: (expectedPath) => ({ expectedPath }),
-		}),
+		...(pathname === undefined ? undefined : { pathname }),
+		...(options.expectedMethod === undefined ? undefined : { expectedMethod: options.expectedMethod }),
+		...(options.expectedPath === undefined ? undefined : { expectedPath: options.expectedPath }),
 	})
 }

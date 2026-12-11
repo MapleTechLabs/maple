@@ -346,8 +346,7 @@ const host = (
 				}),
 			forgetWorkspace: (_connector: ChatConnectorId, workspaceId: string) =>
 				Effect.sync(() => void forgotten.push(workspaceId)),
-			chatSession: () =>
-				Option.getOrUndefined(Option.map(Option.fromUndefinedOr(stub), chatSessionClientFromStub)),
+			chatSession: () => (stub === undefined ? undefined : chatSessionClientFromStub(stub)),
 			appBaseUrl: "https://app.maple.dev",
 			chartImageUrl: (orgId, ref) => {
 				charts.push({ orgId, ref })

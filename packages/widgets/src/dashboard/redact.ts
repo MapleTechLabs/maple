@@ -161,26 +161,19 @@ const redactDisplay = (display: unknown): Record<string, unknown> => {
 	const sparkline = isRecord(display.sparkline) ? display.sparkline : undefined
 	return {
 		...pick(display, SHARE_PRESENTATION_KEYS),
-		...Option.match(Option.fromUndefinedOr(funnel), {
-			onNone: () => undefined,
-			onSome: (funnel) => ({ funnel }),
-		}),
-		...Option.match(Option.fromUndefinedOr(paths), {
-			onNone: () => undefined,
-			onSome: (paths) => ({ paths }),
-		}),
-		...Option.match(Option.fromUndefinedOr(sparkline), {
-			onNone: () => undefined,
-			onSome: (sparkline) => ({
-				sparkline:
-					sparkline.dataSource === undefined
-						? { enabled: sparkline.enabled }
-						: {
-								enabled: sparkline.enabled,
-								dataSource: redactDataSource(sparkline.dataSource),
-							},
-			}),
-		}),
+		...(funnel === undefined ? undefined : { funnel }),
+		...(paths === undefined ? undefined : { paths }),
+		...(sparkline === undefined
+			? undefined
+			: {
+					sparkline:
+						sparkline.dataSource === undefined
+							? { enabled: sparkline.enabled }
+							: {
+									enabled: sparkline.enabled,
+									dataSource: redactDataSource(sparkline.dataSource),
+								},
+				}),
 	}
 }
 
