@@ -28,7 +28,7 @@ export const fetchTrace = (traceId: string, apiBase: string) =>
 			Arr.map(rows, (row) => ({ ...row, startTime: DateTime.formatIso(row.startTime) })),
 		)
 		if (detail.spans.length === 0) return Option.none<TraceData>()
-		// A whole trace is counted as shown; a failed count of a capped one leaves it unknown.
+		// Stored rows on both sides of the cap; a failed count of a capped trace leaves it unknown.
 		const totalSpanCount = truncated
 			? yield* queryFirstRow(
 					CH.compile(CH.traceSpanCountQuery({ traceId }), { orgId: LOCAL_ORG_ID }),
@@ -38,7 +38,7 @@ export const fetchTrace = (traceId: string, apiBase: string) =>
 					Effect.tapError((error) => Effect.logWarning("trace span count failed", error)),
 					Effect.orElseSucceed(() => Option.none<number>()),
 				)
-			: Option.some(detail.spans.length)
+			: Option.some(read.length)
 		return Option.map(decodeTraceId(traceId), (id): TraceData => ({
 			traceId: id,
 			spans: detail.spans,

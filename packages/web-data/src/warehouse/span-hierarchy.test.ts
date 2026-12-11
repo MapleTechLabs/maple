@@ -50,12 +50,16 @@ describe("getSpanHierarchy", () => {
 		}).pipe(mockedWarehouse),
 	)
 
-	it.effect("counts a whole trace by the spans it shows", () =>
+	it.effect("counts a whole trace by its stored rows, like a capped one", () =>
 		Effect.gen(function* () {
-			runWarehouseQueryMock.mockReturnValue(Effect.succeed({ data: [spanRow], truncated: false }))
+			// A span delivered twice is one span shown and two rows stored.
+			runWarehouseQueryMock.mockReturnValue(
+				Effect.succeed({ data: [spanRow, spanRow], truncated: false, totalSpanCount: 2 }),
+			)
 			const result = yield* getSpanHierarchy({ data: { traceId: TRACE_ID } })
 			expect(result.truncated).toBe(false)
-			expect(result.totalSpanCount).toBe(1)
+			expect(result.spans).toHaveLength(1)
+			expect(result.totalSpanCount).toBe(2)
 		}).pipe(mockedWarehouse),
 	)
 

@@ -55,9 +55,15 @@ export const TraceData = Schema.Struct({
 	rootSpans: Schema.Array(SpanNodeData),
 	totalDurationMs: Schema.Number,
 	traceStartTime: Schema.UndefinedOr(Schema.String),
-	/** True when the trace stores more spans than `spans` holds (the 5,000 span cap). */
+	/**
+	 * True when the trace stores more spans than `spans` holds (the 5,000 span cap): `spans` is the
+	 * earliest ones, or those around the linked time when the trace runs past the linked window.
+	 */
 	truncated: Schema.optional(Schema.Boolean),
-	/** Spans stored in the window read. Absent when a truncated trace could not be counted. */
+	/**
+	 * Span rows stored in the window read; for a truncated trace that ran past its linked window,
+	 * the wider window, not the one `spans` came from. Absent when the count could not be read.
+	 */
 	totalSpanCount: Schema.optional(Schema.Number),
 })
 export type TraceData = typeof TraceData.Type

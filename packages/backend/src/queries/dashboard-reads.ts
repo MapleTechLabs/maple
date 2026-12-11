@@ -143,6 +143,17 @@ const SPAN_HIERARCHY_CACHE_VERSION = 3
 const WINDOW_CHECK_REACH_MS = 24 * HOUR_MS
 /** The window check is one pruned index seek; past this it reads as "the trace fits". */
 const WINDOW_CHECK_BUDGET: Duration.Input = "2 seconds"
+// The engine stops a request at 30 s. The optional steps of a trace read end before that, measured
+// from the request's start, so the spans already in hand still get back: the count first, so a
+// wide read's own count never races the wide read's deadline.
+const SPAN_COUNT_DEADLINE_MS = 22_000
+const WIDE_READ_DEADLINE_MS = 24_000
+
+/** `effect` until `deadlineMs` on the clock: None when it is still running then. */
+const untilDeadline = <A, E, R>(effect: Effect.Effect<A, E, R>, deadlineMs: number) =>
+	Effect.flatMap(Clock.currentTimeMillis, (nowMs) =>
+		effect.pipe(Effect.timeoutOption(Math.max(0, deadlineMs - nowMs))),
+	)
 
 interface TraceWindow {
 	readonly startTime: string
@@ -415,22 +426,34 @@ export const makeDashboardReads = (deps: QueryRunnerDeps) => {
 
 	/**
 	 * The spans inside `window` (every partition without one), up to the cap, and the stored
-	 * span count there. A failed count on a capped read leaves the count unknown, not the trace.
+	 * span count there. A failed or slow count on a capped read leaves the count unknown, not
+	 * the trace. `startedMs` is when the request began.
 	 */
-	const readSpans = (tenant: TenantContext, payload: SpanHierarchyInput, window: Partial<TraceWindow>) =>
+	const readSpans = (
+		tenant: TenantContext,
+		payload: SpanHierarchyInput,
+		window: Partial<TraceWindow>,
+		startedMs: number,
+	) =>
 		Effect.gen(function* () {
 			const scoped = { traceId: payload.traceId, ...window }
 			const read = yield* runQuery(Queries.spanHierarchy, tenant, { ...scoped, spanId: payload.spanId })
 			if (read.length <= CH.SPAN_HIERARCHY_MAX_SPANS)
 				return { rows: read, truncated: false, totalSpanCount: read.length }
-			const counted = yield* runQueryFirst(Queries.spanHierarchyCount, tenant, scoped).pipe(
+			const counted = yield* untilDeadline(
+				runQueryFirst(Queries.spanHierarchyCount, tenant, scoped),
+				startedMs + SPAN_COUNT_DEADLINE_MS,
+			).pipe(
+				Effect.map((answer) =>
+					Option.map(Option.flatMap(answer, Option.fromNullishOr), (row) => row.spanCount),
+				),
 				Effect.tapError((error) => Effect.logWarning("trace span count failed", error)),
-				Effect.orElseSucceed(() => null),
+				Effect.orElseSucceed((): Option.Option<number> => Option.none()),
 			)
 			return {
 				rows: read.slice(0, CH.SPAN_HIERARCHY_MAX_SPANS),
 				truncated: true,
-				totalSpanCount: counted?.spanCount ?? null,
+				totalSpanCount: Option.getOrNull(counted),
 			}
 		})
 
@@ -455,21 +478,28 @@ export const makeDashboardReads = (deps: QueryRunnerDeps) => {
 					? { startTime: payload.startTime, endTime: payload.endTime }
 					: undefined
 			const probedRead = Effect.flatMap(probedWindow(tenant, payload.traceId, nowMs), (window) =>
-				readSpans(tenant, payload, window),
+				readSpans(tenant, payload, window, nowMs),
 			)
 			// A hinted link covers an hour either side. The index check runs beside the read, so a
 			// trace that fits pays no extra round trip; one that ran longer is read again, wider.
 			const hintedRead = (window: TraceWindow) =>
 				Effect.gen(function* () {
 					const [hinted, wider] = yield* Effect.all(
-						[readSpans(tenant, payload, window), widerWindow(tenant, payload.traceId, window)],
+						[
+							readSpans(tenant, payload, window, nowMs),
+							widerWindow(tenant, payload.traceId, window),
+						],
 						{ concurrency: 2 },
 					)
 					if (Option.isNone(wider)) return hinted
-					// The hinted spans are already in hand: a failed wide read must not lose them.
-					const wide = yield* readSpans(tenant, payload, wider.value).pipe(
+					// The hinted spans are already in hand: a failed or slow wide read must not lose them.
+					const wide = yield* untilDeadline(
+						readSpans(tenant, payload, wider.value, nowMs),
+						nowMs + WIDE_READ_DEADLINE_MS,
+					).pipe(
 						Effect.tapError((error) => Effect.logWarning("widened trace read failed", error)),
 						Effect.option,
+						Effect.map(Option.flatten),
 					)
 					if (Option.isNone(wide)) return hinted
 					// Past the cap the wide read holds only the trace's earliest spans, which may

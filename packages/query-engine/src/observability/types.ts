@@ -99,9 +99,15 @@ export interface InspectTraceOutput {
 	readonly serviceCount: number
 	/** Spans in `spans`: at most the 5,000 span cap, however many the trace stores. */
 	readonly spanCount: number
-	/** True when the trace stores more spans than the cap, so `spans` holds only the earliest. */
+	/**
+	 * True when the trace stores more spans than the cap, so `spans` is incomplete: the earliest
+	 * ones, or those around the hinted time when the trace runs past the hinted window.
+	 */
 	readonly truncated: boolean
-	/** Spans stored in the window read. Absent when a truncated trace could not be counted. */
+	/**
+	 * Span rows stored in the window read; for a truncated trace that ran past its hinted window,
+	 * the wider window, not the one `spans` came from. Absent when the count could not be read.
+	 */
 	readonly totalSpanCount?: number
 	readonly rootDurationMs: number
 	readonly spans: ReadonlyArray<SpanNode>
