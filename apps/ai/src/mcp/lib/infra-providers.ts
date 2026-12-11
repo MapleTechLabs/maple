@@ -16,6 +16,14 @@ import type {
 } from "@maple/domain/mcp-outputs"
 import type { ProviderKind } from "./infra-params"
 import {
+	inspectCloud,
+	isCloudEntityKind,
+	isCloudKind,
+	listCloudKind,
+	type CloudKind,
+	type CloudScope,
+} from "./infra-cloud"
+import {
 	bucketSecondsFor,
 	iso,
 	matchesStatus,
@@ -178,7 +186,7 @@ const planetscaleRow = (database: string, parts: PlanetScaleParts): InfraEntityR
 	}
 }
 
-const fetchProviderRows = (kind: ProviderKind, window: InfraWindow) =>
+const fetchProviderRows = (kind: Exclude<ProviderKind, CloudKind>, window: InfraWindow) =>
 	Effect.gen(function* () {
 		const executor = yield* WarehouseExecutor
 		const params = { orgId: executor.orgId, startTime: window.startTime, endTime: window.endTime }
@@ -280,6 +288,9 @@ export const PROVIDER_ENTITY_KINDS = [
 	"railway_service",
 	"planetscale_database",
 	"vercel_project",
+	"aws_resource",
+	"gcp_workload",
+	"supabase_project",
 ] as const
 export type ProviderEntityKind = (typeof PROVIDER_ENTITY_KINDS)[number]
 export const isProviderEntityKind = (kind: string): kind is ProviderEntityKind =>
@@ -292,6 +303,9 @@ export const PROVIDER_OF = {
 	railway_services: "railway",
 	planetscale_databases: "planetscale",
 	vercel_projects: "vercel",
+	aws_resources: "aws",
+	gcp_workloads: "gcp",
+	supabase_projects: "supabase",
 } as const satisfies Record<ProviderKind, string>
 
 /** Traffic kinds have no limits: hot and at_limit read as the error-rate thresholds statusOf flags. */
@@ -321,6 +335,7 @@ export interface ListProviderOptions {
  */
 export const listProviderKind = (kind: ProviderKind, options: ListProviderOptions) =>
 	Effect.gen(function* () {
+		if (isCloudKind(kind)) return yield* listCloudKind(kind, options)
 		const rows = yield* fetchProviderRows(kind, options.window)
 		const { filters } = options
 		const traffic =
@@ -344,7 +359,7 @@ export const listProviderKind = (kind: ProviderKind, options: ListProviderOption
 		return { section, reported: rows.length > 0 }
 	})
 
-export interface ProviderInspectTarget {
+export interface ProviderInspectTarget extends CloudScope {
 	readonly kind: ProviderEntityKind
 	readonly name: string
 	readonly environment?: string | undefined
@@ -419,17 +434,19 @@ const utcPoints = <Row extends { readonly bucket: DateTime.Utc }>(
 
 export const inspectProvider = (target: ProviderInspectTarget, window: InfraWindow) =>
 	Effect.gen(function* () {
+		const targetKind = target.kind
+		if (isCloudEntityKind(targetKind)) return yield* inspectCloud({ ...target, kind: targetKind }, window)
 		const executor = yield* WarehouseExecutor
 		const bucketSeconds = bucketSecondsFor(window)
 		const params = { orgId: executor.orgId, startTime: window.startTime, endTime: window.endTime }
 		const run = <Row>(query: CH.CompiledQueryInput<Row>, context: string) =>
 			executor.compiledQuery(query, { profile: "aggregation", context })
-		const find = (kind: ProviderKind) =>
+		const find = (kind: Exclude<ProviderKind, CloudKind>) =>
 			listProviderKind(kind, { window, filters: {}, sort: "name", limit: 1000 }).pipe(
 				Effect.map(({ section }) => Arr.filter(section.rows, (row) => row.name === target.name)),
 			)
 
-		switch (target.kind) {
+		switch (targetKind) {
 			case "cloudflare_zone": {
 				const entity = (yield* find("cloudflare_zones"))[0]
 				if (entity === undefined) return NOT_FOUND

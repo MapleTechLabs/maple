@@ -1,0 +1,236 @@
+/**
+ * Fixture world for the cloud infra kinds: AWS resources, Google Cloud workloads and Supabase
+ * projects, answered by the aliases their page queries select. One RDS database runs hot and shares
+ * its name with one in another region, one Lambda function fails 4% of its invocations, one Cloud
+ * Run service serves 5xx, and one Supabase project's data volume is nearly full.
+ */
+import { parseWarehouseDateTime } from "@maple/query-engine"
+import type { FixtureRule } from "./fake-warehouse"
+import { Array as Arr, String as Str } from "effect"
+
+export const CLOUD_WORLD = {
+	hotDatabase: "orders-db",
+	hotDatabaseRegion: "eu-west-1",
+	idleDatabase: "reports-db",
+	failingFunction: "resize-images",
+	account: "111122223333",
+	cloudRunService: "checkout",
+	gcpProject: "acme-prod",
+	gcpRegion: "europe-west1",
+	supabaseProject: "abcdefghijklmnopqrst",
+	logsOnlyProject: "zyxwvutsrqponmlkjihg",
+} as const
+
+const BUCKETS = 12
+const LAST_SEEN = "2026-10-01 11:59:00"
+
+const flat = (sql: string) => Str.replace(/\s+/g, " ")(sql)
+const has = (sql: string, text: string) => Str.includes(text)(flat(sql))
+
+/** The earliest timestamp a query names: its window start, wherever the end is written first. */
+const windowStart = (sql: string): number => {
+	const stamps = Arr.map(
+		Arr.fromIterable(Str.matchAll(/'(\d{4}-\d\d-\d\d \d\d:\d\d:\d\d)'/g)(sql)),
+		(match) => parseWarehouseDateTime(match[1] ?? ""),
+	)
+	return stamps.length === 0 ? parseWarehouseDateTime("2026-10-01 06:00:00") : Math.min(...stamps)
+}
+const wire = (ms: number) => Str.replace("T", " ")(Str.slice(0, 19)(new Date(ms).toISOString()))
+/** Bucket starts across a six hour window, with `t` in 0..1 for curves. */
+const buckets = (sql: string) =>
+	Arr.makeBy(BUCKETS, (i) => ({ bucket: wire(windowStart(sql) + i * 1_800_000), t: i / BUCKETS }))
+
+const awsPoint = (keys: ReadonlyArray<string>, metric: string, mean: number, peak: number) => ({
+	keys,
+	metric,
+	total: mean * 360,
+	samples: 360,
+	peak,
+	lastSeen: LAST_SEEN,
+})
+const awsSum = (keys: ReadonlyArray<string>, metric: string, total: number) => ({
+	keys,
+	metric,
+	total,
+	samples: 360,
+	peak: total / 100,
+	lastSeen: LAST_SEEN,
+})
+
+const rds = (name: string, region: string, cpu: number, cpuPeak: number) => {
+	const keys = [name, region, CLOUD_WORLD.account]
+	return [
+		awsPoint(keys, "aws.rds.cpu_utilization", cpu, cpuPeak),
+		awsPoint(keys, "aws.rds.database_connections", 42, 88),
+		awsPoint(keys, "aws.rds.free_storage_space", 40 * 1024 ** 3, 41 * 1024 ** 3),
+	]
+}
+
+const RDS_ROWS = [
+	...rds(CLOUD_WORLD.hotDatabase, CLOUD_WORLD.hotDatabaseRegion, 92, 97),
+	...rds(CLOUD_WORLD.hotDatabase, "us-east-1", 40, 55),
+	...rds(CLOUD_WORLD.idleDatabase, CLOUD_WORLD.hotDatabaseRegion, 1, 2),
+]
+
+const LAMBDA_KEYS = [CLOUD_WORLD.failingFunction, "eu-west-1", CLOUD_WORLD.account]
+const LAMBDA_ROWS = [
+	awsSum(LAMBDA_KEYS, "aws.lambda.invocations.sum", 10_000),
+	awsSum(LAMBDA_KEYS, "aws.lambda.errors.sum", 400),
+	awsPoint(LAMBDA_KEYS, "aws.lambda.duration", 120, 900),
+]
+
+const CLOUD_RUN_KEYS = [CLOUD_WORLD.cloudRunService, CLOUD_WORLD.gcpProject, CLOUD_WORLD.gcpRegion]
+const gcpPoint = (metric: string, label: string, total: number) => ({
+	keys: CLOUD_RUN_KEYS,
+	metric,
+	label,
+	total,
+	samples: 360,
+})
+const CLOUD_RUN_ROWS = [
+	gcpPoint("gcp.cloud_run.requests", "2xx", 90_000),
+	gcpPoint("gcp.cloud_run.requests", "5xx", 1_200),
+	gcpPoint("gcp.cloud_run.request.duration", "0.5", 36),
+	gcpPoint("gcp.cloud_run.request.duration", "0.95", 288),
+	gcpPoint("gcp.cloud_run.container.instance.count", "active", 1_080),
+	gcpPoint("gcp.cloud_run.container.instance.count", "idle", 360),
+	gcpPoint("gcp.cloud_run.container.cpu.utilization", "0.95", 252),
+]
+
+const isCatalog = (sql: string) => has(sql, "FROM metric_catalog")
+
+/** The AWS page's reads: the catalog probe, one fleet read per reporting tab, one resource's series. */
+export const awsFixtureRules = (): FixtureRule[] => [
+	{
+		match: (sql) => isCatalog(sql) && has(sql, "'aws.rds.cpu_utilization'"),
+		rows: [{ metric: "aws.rds.cpu_utilization" }, { metric: "aws.lambda.invocations.sum" }],
+	},
+	{
+		match: (sql) => has(sql, " AS peak") && has(sql, "aws.dimension.db_instance_identifier"),
+		rows: RDS_ROWS,
+	},
+	{
+		match: (sql) => has(sql, " AS peak") && has(sql, "aws.dimension.function_name"),
+		rows: LAMBDA_ROWS,
+	},
+	{
+		// One database's series: CPU climbs to its peak at the end of the window.
+		match: (sql) => has(sql, " AS bucket") && has(sql, "aws.dimension.db_instance_identifier"),
+		rows: (sql) =>
+			Arr.map(buckets(sql), ({ bucket, t }) => ({
+				bucket,
+				metric: "aws.rds.cpu_utilization",
+				total: (has(sql, "'us-east-1'") ? 40 : 60 + t * 40) * 30,
+				samples: 30,
+			})),
+	},
+]
+
+export const gcpFixtureRules = (): FixtureRule[] => [
+	{
+		match: (sql) => isCatalog(sql) && has(sql, "'gcp.cloud_run.requests'"),
+		rows: [{ metric: "gcp.cloud_run.requests" }],
+	},
+	{
+		match: (sql) => has(sql, "points.keys AS keys") && has(sql, "'gcp.cloud_run.requests'"),
+		rows: CLOUD_RUN_ROWS,
+	},
+	{
+		match: (sql) => has(sql, " AS bucket") && has(sql, "'gcp.cloud_run.requests'"),
+		rows: (sql) =>
+			Arr.flatMap(buckets(sql), ({ bucket, t }) => [
+				{ bucket, metric: "gcp.cloud_run.requests", label: "2xx", total: 7_500, samples: 30 },
+				{ bucket, metric: "gcp.cloud_run.requests", label: "5xx", total: 200 * t, samples: 30 },
+				{
+					bucket,
+					metric: "gcp.cloud_run.request.duration",
+					label: "0.95",
+					total: (0.4 + t) * 30,
+					samples: 30,
+				},
+			]),
+	},
+]
+
+export const supabaseFixtureRules = (): FixtureRule[] => [
+	{
+		match: (sql) => has(sql, "SELECT points.projectRef AS projectRef") && has(sql, " AS memoryAvg"),
+		rows: [
+			{
+				projectRef: CLOUD_WORLD.supabaseProject,
+				memoryAvg: 0.62,
+				memoryMax: 0.71,
+				memoryTotal: 8 * 1024 ** 3,
+				diskUsedMax: 0.93,
+				diskSize: 8 * 1024 ** 3,
+				dbSize: 6 * 1024 ** 3,
+				connectionsAvg: 42,
+				connectionsMax: 88,
+				maxConnections: 100,
+				lastSeen: LAST_SEEN,
+			},
+		],
+	},
+	{
+		match: (sql) => has(sql, " AS cpuAvg"),
+		rows: [{ projectRef: CLOUD_WORLD.supabaseProject, cpuAvg: 0.35, cpuMax: 0.64 }],
+	},
+	{
+		match: (sql) => has(sql, " AS issueCount"),
+		rows: [
+			{
+				projectRef: CLOUD_WORLD.supabaseProject,
+				requests: 52_000,
+				requestsPerMinute: 144,
+				errors5xx: 260,
+				issueCount: 31,
+				lastSeen: LAST_SEEN,
+			},
+			{
+				projectRef: CLOUD_WORLD.logsOnlyProject,
+				requests: 900,
+				requestsPerMinute: 2.5,
+				errors5xx: 0,
+				issueCount: 2,
+				lastSeen: LAST_SEEN,
+			},
+		],
+	},
+	{
+		match: (sql) => has(sql, "points.t, INTERVAL") && has(sql, " AS memoryAvg"),
+		rows: (sql) =>
+			Arr.map(buckets(sql), ({ bucket, t }) => ({
+				bucket,
+				memoryAvg: 0.6,
+				memoryMax: 0.62 + t * 0.09,
+				memoryTotal: 8 * 1024 ** 3,
+				diskUsed: 0.8 + t * 0.13,
+				diskSize: 8 * 1024 ** 3,
+				dbSize: 6 * 1024 ** 3,
+				connectionsAvg: 42,
+				connectionsMax: 60 + t * 28,
+				maxConnections: 100,
+				poolerClients: 12,
+				authUsers: 0,
+				authSamples: 0,
+				postgrestPoolMax: 10,
+				postgrestPoolInUse: 3,
+				postgrestPoolWaiting: 0,
+			})),
+	},
+	{
+		match: (sql) => has(sql, " AS cacheHitRatio"),
+		rows: (sql) =>
+			Arr.map(buckets(sql), ({ bucket, t }) => ({
+				bucket,
+				cpu: 0.2 + t * 0.4,
+				commitsPerSecond: 12,
+				rollbacksPerSecond: 0,
+				cacheHitRatio: 0.99,
+				networkRxPerSecond: 1_000,
+				networkTxPerSecond: 2_000,
+				diskReadPerSecond: 0,
+				diskWritePerSecond: 4_096,
+			})),
+	},
+]

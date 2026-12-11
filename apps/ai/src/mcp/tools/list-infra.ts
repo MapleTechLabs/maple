@@ -1,4 +1,5 @@
-import { Effect, Schema, Array as Arr } from "effect"
+import { Effect, Option, Schema, Array as Arr } from "effect"
+import type { InfraEntityRow, InfraKindSection } from "@maple/domain/mcp-outputs"
 import type { McpToolRegistrar } from "./types"
 import { warehouseToMcpHandlers } from "../lib/map-warehouse-error"
 import { withTenantExecutor } from "../lib/query-warehouse"
@@ -15,10 +16,14 @@ import {
 	type ProviderKind,
 } from "../lib/infra-params"
 import { PROVIDER_OF, listProviderKind } from "../lib/infra-providers"
+import { RESOURCE_TYPES, isCloudKind } from "../lib/infra-cloud"
+import { resourceFilterOf, tracesCall } from "../lib/infra-pivots"
 import { IntegrationInventoryService } from "@maple/backend/services/integrations/IntegrationInventoryService"
 import {
+	CLOUD_SOURCE,
 	ENTITY_KIND,
 	KIND_METRICS,
+	cloudScopeArgs,
 	KIND_NOUN,
 	hottest,
 	kindTable,
@@ -61,6 +66,9 @@ const KIND_FILTERS = {
 	railway_services: new Set<keyof InfraFilters>(["environment"]),
 	planetscale_databases: new Set<keyof InfraFilters>(),
 	vercel_projects: new Set<keyof InfraFilters>(),
+	aws_resources: new Set<keyof InfraFilters>(["cluster", "resourceType", "region", "project"]),
+	gcp_workloads: new Set<keyof InfraFilters>(["cluster", "namespace", "resourceType", "region", "project"]),
+	supabase_projects: new Set<keyof InfraFilters>(),
 } satisfies Record<(typeof INFRA_KINDS)[number], ReadonlySet<keyof InfraFilters>>
 const SCOPING_FILTERS: ReadonlyArray<keyof InfraFilters> = [
 	"host",
@@ -70,7 +78,15 @@ const SCOPING_FILTERS: ReadonlyArray<keyof InfraFilters> = [
 	"workload",
 	"workloadKind",
 	"environment",
+	"resourceType",
+	"region",
+	"project",
 ]
+
+interface SectionRow {
+	readonly section: InfraKindSection
+	readonly row: InfraEntityRow
+}
 
 /** In an overview, a kind that cannot apply a given filter would list unrelated rows; leave it out. */
 const supports =
@@ -97,14 +113,16 @@ export function registerListInfraTool(server: McpToolRegistrar) {
 		name: TOOL,
 		title: "List Infrastructure",
 		description:
-			"Hosts, Kubernetes pods/nodes/workloads, Docker containers and connected-integration infrastructure (Cloudflare, Railway, PlanetScale, Vercel), " +
+			"Hosts, Kubernetes pods/nodes/workloads, Docker containers and connected-integration infrastructure (Cloudflare, Railway, PlanetScale, Vercel, AWS, Google Cloud, Supabase), " +
 			"closest to a limit first: CPU, memory and disk use against limits. Without `kind`, an overview of every kind that reports with the top 5 of each. " +
-			"Status reflects the window peak, not the latest sample. Then inspect_infra for one entity over time.",
+			"Status reflects the window peak, not the latest sample. AWS resources and Google Cloud workloads list every tab of their page in one table; `resource_type` keeps one. Then inspect_infra for one entity over time.",
 		parameters: Schema.Struct({
 			kind: optionalInfraKind("Which kind to list. Omit for an overview of every kind that reports"),
 			search: P.optionalText("Case-insensitive substring of the entity name"),
-			namespace: P.optionalText("Only this Kubernetes namespace (pods, workloads)"),
-			cluster: P.optionalText("Only this Kubernetes cluster (pods, nodes, workloads)"),
+			namespace: P.optionalText("Only this Kubernetes namespace (pods, workloads, GKE containers)"),
+			cluster: P.optionalText(
+				"Only this Kubernetes cluster (pods, nodes, workloads, GKE containers), or ECS cluster",
+			),
 			node: P.optionalText("Only pods on this Kubernetes node"),
 			host: P.optionalText("Only containers on this host"),
 			workload: P.optionalText(
@@ -117,9 +135,15 @@ export function registerListInfraTool(server: McpToolRegistrar) {
 			environment: P.environment(
 				"Only this deployment environment (pods, nodes, workloads, containers), or Railway environment name",
 			),
+			resource_type: P.optionalOneOf(
+				RESOURCE_TYPES,
+				"AWS resources and Google Cloud workloads: only this tab of the page (AWS: ecs, ec2, loadBalancers, rds, lambda, sqs; Google Cloud: cloudRun, cloudFunctions, gke, computeEngine, cloudSql, pubsub, loadBalancing)",
+			),
+			region: P.optionalText("Only this AWS region, or Google Cloud region, zone or location"),
+			project: P.optionalText("Only this AWS account id or Google Cloud project"),
 			status: P.optionalOneOf(
 				STATUSES,
-				"hot: peak at 60% or more of a limit (hosts: average CPU/memory or fullest disk); at_limit: 90% or more; no_limits: pods and workloads with no CPU or memory limit. Cloudflare kinds: hot is a 1% error rate, at_limit 5%",
+				"hot: peak at 60% or more of a limit (hosts: average CPU/memory or fullest disk); at_limit: 90% or more; no_limits: pods and workloads with no CPU or memory limit. Cloudflare kinds: hot is a 1% error rate, at_limit 5%. AWS resources: hot is what the page flags warn or crit, at_limit crit",
 			),
 			include_ended: P.optionalFlag(
 				"Pods only: also list pods that stopped reporting during the window (rollouts, OOM kills)",
@@ -147,6 +171,9 @@ export function registerListInfraTool(server: McpToolRegistrar) {
 				workload: params.workload,
 				workloadKind: params.workload_kind,
 				environment: params.environment,
+				resourceType: params.resource_type,
+				region: params.region,
+				project: params.project,
 				status: params.status,
 				includeEnded: params.include_ended,
 			}
@@ -213,7 +240,18 @@ export function registerListInfraTool(server: McpToolRegistrar) {
 		}),
 		render: (output) => {
 			const notices: Array<string> = []
-			if (output.kind !== undefined && !output.reporting.includes(output.kind)) {
+			// A cloud kind nobody connected is an empty list with where its rows come from, not a notice.
+			const unconnected =
+				output.kind !== undefined &&
+				isCloudKind(output.kind) &&
+				!output.reporting.includes(output.kind)
+					? output.kind
+					: undefined
+			if (
+				output.kind !== undefined &&
+				unconnected === undefined &&
+				!output.reporting.includes(output.kind)
+			) {
 				notices.push(
 					output.reporting.length === 0
 						? `No ${KIND_NOUN[output.kind]} report metrics in this window, and neither does any other kind.`
@@ -249,6 +287,7 @@ export function registerListInfraTool(server: McpToolRegistrar) {
 						namespace: row.namespace,
 						host: section.kind === "containers" ? row.host : undefined,
 						environment: section.kind === "railway_services" ? row.environment : undefined,
+						...cloudScopeArgs(section.kind, row),
 						...window,
 					},
 					section.kind === "nodes"
@@ -269,6 +308,7 @@ export function registerListInfraTool(server: McpToolRegistrar) {
 							namespace: target.namespace,
 							host: section.kind === "containers" ? target.host : undefined,
 							environment: section.kind === "railway_services" ? target.environment : undefined,
+							...cloudScopeArgs(section.kind, target),
 							workload_kind:
 								section.kind === "workloads" && target.workloadKind !== undefined
 									? target.workloadKind
@@ -283,6 +323,35 @@ export function registerListInfraTool(server: McpToolRegistrar) {
 					),
 				]
 			})
+			// From a named or flagged entity to the traces of spans that ran on it.
+			const flagged: ReadonlyArray<SectionRow> =
+				output.kind === undefined
+					? []
+					: Arr.flatMap(nonEmpty, (section) =>
+							Arr.map(Option.toArray(Option.fromNullishOr(hottest(section))), (row) => ({
+								section,
+								row,
+							})),
+						)
+			const pivotRows: ReadonlyArray<SectionRow> = [
+				...exact,
+				...Arr.filter(flagged, (hot) => !Arr.some(exact, (named) => named.row === hot.row)),
+			]
+			const pivots: Array<NextCall> = Arr.flatMap(pivotRows, ({ section, row }) =>
+				Arr.map(
+					Option.toArray(
+						Option.filter(
+							resourceFilterOf({
+								kind: ENTITY_KIND[section.kind],
+								name: row.name,
+								workloadKind: row.workloadKind,
+							}),
+							(filter) => filter.traced,
+						),
+					),
+					(filter) => tracesCall(filter, window, `traces of spans that ran on ${row.name}`),
+				),
+			)
 			const truncatedSingle = output.kind !== undefined ? nonEmpty[0] : undefined
 			return {
 				title:
@@ -302,16 +371,22 @@ export function registerListInfraTool(server: McpToolRegistrar) {
 					? {
 							empty: {
 								message:
-									output.reporting.length === 0
-										? "No infrastructure metrics in this window: no hostmetrics, kubeletstats or docker stats receivers are reporting, and no connected Cloudflare, Railway, PlanetScale or Vercel integration wrote data."
-										: "Nothing matched these filters.",
+									unconnected !== undefined
+										? `No ${KIND_NOUN[unconnected]} reported in this window.`
+										: output.reporting.length === 0
+											? "No infrastructure metrics in this window: no hostmetrics, kubeletstats or docker stats receivers are reporting, and no connected Cloudflare, Railway, PlanetScale, Vercel, AWS, Google Cloud or Supabase integration wrote data."
+											: "Nothing matched these filters.",
 								hints:
-									output.reporting.length === 0
-										? [
-												"Widen start_time/end_time if the collector was down.",
-												"Infra pages need an OpenTelemetry Collector with the hostmetrics, kubeletstats or docker_stats receiver, or a connected integration; list_integrations shows which are connected and healthy.",
-											]
-										: ["Drop search/namespace/status, or pick a kind from Reporting."],
+									unconnected !== undefined
+										? [CLOUD_SOURCE[unconnected]]
+										: output.reporting.length === 0
+											? [
+													"Widen start_time/end_time if the collector was down.",
+													"Infra pages need an OpenTelemetry Collector with the hostmetrics, kubeletstats or docker_stats receiver, or a connected integration; list_integrations shows which are connected and healthy.",
+												]
+											: [
+													"Drop search/namespace/status, or pick a kind from Reporting.",
+												],
 							},
 						}
 					: undefined),
@@ -331,6 +406,7 @@ export function registerListInfraTool(server: McpToolRegistrar) {
 						next,
 						(call) => !Arr.some(exactNext, (e) => e.args.name === call.args.name),
 					),
+					...pivots,
 					...(output.reporting.length === 0
 						? [
 								doc.next(

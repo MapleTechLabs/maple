@@ -28,6 +28,10 @@ export interface InfraFilters {
 	readonly workloadKind?: WorkloadKind | undefined
 	readonly workload?: string | undefined
 	readonly status?: InfraStatusFilter | undefined
+	/** AWS and Google Cloud: the page's tab id, its region (or zone) and its account (or project). */
+	readonly resourceType?: string | undefined
+	readonly region?: string | undefined
+	readonly project?: string | undefined
 	/** Pods that stopped reporting during the window too (rollouts, OOM kills, scale-in). */
 	readonly includeEnded?: boolean | undefined
 }

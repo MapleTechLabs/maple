@@ -16,6 +16,9 @@ export const PROVIDER_KINDS = [
 	"railway_services",
 	"planetscale_databases",
 	"vercel_projects",
+	"aws_resources",
+	"gcp_workloads",
+	"supabase_projects",
 ] as const satisfies ReadonlyArray<InfraKind>
 export type ProviderKind = (typeof PROVIDER_KINDS)[number]
 
@@ -46,6 +49,12 @@ const TO_ENTITY = {
 	planetscale_database: "planetscale_database",
 	vercel_projects: "vercel_project",
 	vercel_project: "vercel_project",
+	aws_resources: "aws_resource",
+	aws_resource: "aws_resource",
+	gcp_workloads: "gcp_workload",
+	gcp_workload: "gcp_workload",
+	supabase_projects: "supabase_project",
+	supabase_project: "supabase_project",
 } as const satisfies Record<InfraKind | InfraEntityKind, InfraEntityKind>
 
 const TO_KIND = {
@@ -69,6 +78,12 @@ const TO_KIND = {
 	planetscale_database: "planetscale_databases",
 	vercel_projects: "vercel_projects",
 	vercel_project: "vercel_projects",
+	aws_resources: "aws_resources",
+	aws_resource: "aws_resources",
+	gcp_workloads: "gcp_workloads",
+	gcp_workload: "gcp_workloads",
+	supabase_projects: "supabase_projects",
+	supabase_project: "supabase_projects",
 } as const satisfies Record<InfraKind | InfraEntityKind, InfraKind>
 
 const EITHER = Schema.Literals([...INFRA_KINDS, ...ENTITY_KINDS])

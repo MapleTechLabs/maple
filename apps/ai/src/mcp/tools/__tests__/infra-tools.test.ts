@@ -171,6 +171,40 @@ describe("inspect_infra", () => {
 		expect(text).not.toContain("the termination reason is not collected")
 	})
 
+	it("offers the traces, services and logs of a pod with its resource filter filled in", async () => {
+		const text = markdown(await call("inspect_infra", { kind: "pod", name: INFRA_WORLD.oomPod }))
+		const filter = `attribute_key="k8s.pod.name" attribute_value="${INFRA_WORLD.oomPod}"`
+		expect(text).toContain(`search_traces ${filter} start_time="${WINDOW.start_time}"`)
+		expect(text).toContain(`query_data source="traces" kind="breakdown" group_by="service" ${filter}`)
+		expect(text).toContain(`query_data source="logs" kind="timeseries" group_by="severity" ${filter}`)
+		// The reason names the peak, so the agent knows which part of the window to read.
+		expect(text).toContain("traces of spans that ran on this pod around the memory % of limit peak")
+	})
+
+	it("names a host, a node and a container by their own resource attribute", async () => {
+		const host = markdown(await call("inspect_infra", { kind: "host", name: INFRA_WORLD.hotHost }))
+		expect(host).toContain(
+			`search_traces attribute_key="host.name" attribute_value="${INFRA_WORLD.hotHost}"`,
+		)
+		const node = markdown(await call("inspect_infra", { kind: "node", name: INFRA_WORLD.hotNode }))
+		expect(node).toContain(
+			`search_traces attribute_key="k8s.node.name" attribute_value="${INFRA_WORLD.hotNode}"`,
+		)
+		expect(node).toContain("services running on this node, by span count")
+		const container = markdown(
+			await call("inspect_infra", { kind: "container", name: INFRA_WORLD.hotContainer }),
+		)
+		expect(container).toMatch(/search_traces attribute_key="container\.(id|name)" attribute_value="/)
+	})
+
+	it("offers the traces of the hot pod a list flags, and none in an overview", async () => {
+		const flagged = markdown(await call("list_infra", { kind: "pods", status: "at_limit" }))
+		expect(flagged).toContain(
+			`search_traces attribute_key="k8s.pod.name" attribute_value="${INFRA_WORLD.oomPod}"`,
+		)
+		expect(markdown(await call("list_infra", { limit: 4 }))).not.toContain("search_traces")
+	})
+
 	it("points at list_infra when the name does not exist", async () => {
 		const result = await call("inspect_infra", { kind: "pod", name: "checkout-typo" })
 		expect(decode(InspectInfraOutput, result).found).toBe(false)
