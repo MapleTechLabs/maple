@@ -29,16 +29,31 @@ const ROOT = path.resolve(import.meta.dir, "../..")
 //   alerts (82s), dashboards (74s) and device-credentials (65s) and failed the budget on three PRs.
 // - Backend at 10 shards: 78-244s, 1625s over 510 files = 3.2s/file, so 12 shards. Shard 2 held
 //   ErrorsService.test.ts (197s, since split by describe block); shard 4 was already at 220s.
+// - Small lanes on run 48777019599 (cold): 261s and 286s against estimates of 139s and 96s. Suites
+//   under 4s matched the default; the entries below `@maple/ai` are the suites over 10s, each
+//   set to its measured seconds per file.
 const SECONDS_PER_FILE = new Map([
 	["@maple/web", 0.6],
 	["@maple/api", 4.1],
 	["@maple/backend", 3.2],
 	["@maple/ai", 1.1],
-	["@maple/views", 0.2],
-	["@maple/query-engine", 0.16],
-	["@maple/ui", 0.18],
-	["@maple/domain", 0.16],
-	["@maple/cli", 0.08],
+	["@maple/views", 0.33],
+	["@maple/query-engine", 0.56],
+	["@maple/ui", 0.4],
+	["@maple/domain", 0.24],
+	["@maple/cli", 0.19],
+	["@maple/landing", 0.64],
+	["@maple/web-data", 0.49],
+	["@maple/local-ui", 0.53],
+	["@maple/query-engine-integrations", 0.52],
+	["@maple/chat-bot", 1.2],
+	["@maple/alerting-core", 1],
+	["@maple/alerting", 3.3],
+	["@maple/pollers", 3.1],
+	["@maple/security-audit-worker", 3.7],
+	["@maple/db", 6.7],
+	// Two files, one of which runs real builds (45s, 97% of it in tests).
+	["@maple-dev/vite", 22],
 ])
 const DEFAULT_SECONDS_PER_FILE = 0.2
 // Every suite runs 4 workers across the 4-vCPU / 16 GiB ubuntu-latest runner (verified green on
