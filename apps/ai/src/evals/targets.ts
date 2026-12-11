@@ -161,7 +161,7 @@ export interface ObservedCall {
 }
 
 export const observeCall = (tool: string, raw: unknown, isError: boolean): ObservedCall => {
-	const read = readToolCall(tool, raw)
+	const read = readToolCall(tool, raw, Date.now())
 	if (read === undefined) return { tool, raw, args: {}, invalid: true, isError }
 	// The registry resolves a family's `action` away; a target names it like any other argument.
 	const args = read.action === undefined ? read.args : { action: read.action, ...read.args }

@@ -96,6 +96,7 @@ export function registerCiRunsTool(server: McpToolRegistrar) {
 			result: P.optionalOneOf(RESULTS, "Only runs with this result"),
 			limit: P.limit({ default: 20, max: 100, noun: "runs to list" }),
 		}),
+		untrustedOutput: true,
 		hints: { readOnly: true },
 		permission: "telemetry:read",
 		// Maple's own agents only: the org's CI history is not for third-party MCP clients.
