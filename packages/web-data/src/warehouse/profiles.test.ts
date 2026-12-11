@@ -73,14 +73,20 @@ const STACKS = {
 	truncated: false,
 }
 
-const DIMENSIONS: Readonly<Record<"instances" | "pods" | "threads", ReadonlyArray<string>>> = {
-	instances: ["i-1", "i-2"],
-	pods: ["pod-a"],
-	threads: [],
+const DIMENSIONS = { instances: ["i-1", "i-2"], pods: ["pod-a"], threads: [] }
+
+/** What the dimensions endpoint answers with. */
+interface Dimensions {
+	readonly instances: ReadonlyArray<string>
+	readonly pods: ReadonlyArray<string>
+	readonly threads: ReadonlyArray<string>
 }
 
 /** The API as the reads see it: sample types first, then the stacks of the row they ask for. */
-const answerWith = (types: ReadonlyArray<ReturnType<typeof sampleType>>, dimensions = DIMENSIONS) =>
+const answerWith = (
+	types: ReadonlyArray<ReturnType<typeof sampleType>>,
+	dimensions: Dimensions = DIMENSIONS,
+) =>
 	mocks.fetch.mockImplementation((input) => {
 		const url = requestUrl(input)
 		return Promise.resolve(
