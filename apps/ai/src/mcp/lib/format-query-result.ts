@@ -118,7 +118,10 @@ export function inferQueryDataUnit(
 	if (metric === "count" || spaceAggregation === "count") return "number"
 	const unit = metricValueUnit(metricName, declaredUnit)
 	if (metric !== "rate") return unit
-	if (unit === "number") return "requests_per_sec"
+	// A rate of a dimensionless counter is per second; `KiBy` per second is not a request rate.
+	const declared = Str.trim(declaredUnit ?? "")
+	const dimensionless = declared === "" || declared === "1" || /^\{.*\}$/.test(declared)
+	if (unit === "number") return dimensionless ? "requests_per_sec" : "number"
 	// Seconds per second is a ratio (CPU time becomes cores), not a duration.
 	return Str.startsWith("duration_")(unit) ? "number" : unit
 }

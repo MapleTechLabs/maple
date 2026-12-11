@@ -98,6 +98,9 @@ describe("inferQueryDataUnit", () => {
 		expect(metricUnit("1", "rate", "http.server.requests")).toBe("requests_per_sec")
 		expect(metricUnit("{request}", "rate", "http.server.requests")).toBe("requests_per_sec")
 		expect(metricUnit("By", "rate", "network.io")).toBe("bytes")
+		// A declared unit with no name here is not a request rate.
+		expect(metricUnit("KiBy", "rate", "network.io")).toBe("number")
+		expect(metricUnit("Cel", "rate", "cpu.temperature")).toBe("number")
 	})
 
 	it("reads a rate of seconds as a plain number: seconds per second is a ratio, not a duration", () => {
