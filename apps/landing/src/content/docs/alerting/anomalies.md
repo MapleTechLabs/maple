@@ -22,7 +22,7 @@ Anomalies are for the problems you did not write an alert for. For a threshold y
 
 **Throughput** anomalies only fire on near-total loss of a stream that is normally busy, at least one request a minute, with traffic in every baseline window. A slow day, or a quiet spell like ones the service had in the past week, does not open an anomaly.
 
-**Error spikes** only apply to errors Maple has seen for more than a day. A brand-new error opens an [issue](/docs/errors/overview) instead.
+**Error spikes** only apply to errors Maple has seen for more than a day. A brand-new error opens an [issue](/docs/errors/overview) instead. For an error younger than a week, the typical half hour is measured over the time it has existed, so a steady new error is not a spike.
 
 ### Environments
 

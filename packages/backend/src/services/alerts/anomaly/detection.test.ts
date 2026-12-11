@@ -371,6 +371,22 @@ describe("evaluateErrorSpike", () => {
 		expect(e.status).toBe("breached")
 	})
 
+	it("averages a young fingerprint over the hours it existed, not the whole week", () => {
+		// 60 per half hour for the 48 half hours since it first appeared: steady, not a spike.
+		const twoDaysOld = new Map([["fp1", nowMs - 48 * 30 * 60 * 1000]])
+		const e = evaluateErrorSpike(
+			observation(60),
+			{ totalCount: 60 * 48 },
+			{ ...spikeConfig, issueFirstSeenAt: twoDaysOld },
+		)
+		expect(e.baselineMedian).toBe(60)
+		expect(e.status).toBe("healthy")
+		// The same history read over a whole week would have breached.
+		expect(evaluateErrorSpike(observation(60), { totalCount: 60 * 48 }, spikeConfig).status).toBe(
+			"breached",
+		)
+	})
+
 	it("needs 20 occurrences in the window before it can open", () => {
 		expect(evaluateErrorSpike(observation(8), { totalCount: 10 }, spikeConfig).status).toBe("skipped")
 		expect(evaluateErrorSpike(observation(15), { totalCount: 10 }, spikeConfig).status).toBe("skipped")

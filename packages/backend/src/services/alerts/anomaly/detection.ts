@@ -637,6 +637,18 @@ const HALF_HOURS_PER_WEEK = 336
 export const ERROR_SPIKE_MIN_COUNT = 20
 /** Fingerprints younger than this stay with ErrorsService first_seen handling. */
 const SPIKE_MIN_ISSUE_AGE_MS = 24 * 60 * 60 * 1000
+const HALF_HOUR_MS = 30 * 60 * 1000
+
+/**
+ * Half hours of the 7-day baseline the fingerprint existed for. A 2-day-old error spread over a
+ * whole week reads 3.5x quieter than it is, so steady new errors spiked until about 42 hours old.
+ */
+const observedHalfHours = (firstSeenAt: number | undefined, nowMs: number): number => {
+	if (firstSeenAt === undefined) return HALF_HOURS_PER_WEEK
+	const baselineEndMs = Math.floor(nowMs / HOUR_MS) * HOUR_MS
+	const observed = Math.floor((baselineEndMs - firstSeenAt) / HALF_HOUR_MS)
+	return Math.min(HALF_HOURS_PER_WEEK, Math.max(SPIKE_MIN_ISSUE_AGE_MS / HALF_HOUR_MS, observed))
+}
 
 export interface ErrorSpikeConfig {
 	readonly sensitivity: SensitivityConfig
@@ -661,7 +673,7 @@ export function evaluateErrorSpike(
 
 	// Spike ratio guard scales with sensitivity: 4× at normal (ratio 2.0).
 	const ratioGuard = config.sensitivity.ratio * 2
-	const lambda = baseline.totalCount / HALF_HOURS_PER_WEEK
+	const lambda = baseline.totalCount / observedHalfHours(firstSeenAt, config.nowMs)
 	const threshold = Math.max(
 		lambda + Math.max(3 * Math.sqrt(lambda), ERROR_SPIKE_MIN_COUNT),
 		lambda * ratioGuard,
