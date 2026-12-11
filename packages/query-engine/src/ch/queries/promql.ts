@@ -1261,6 +1261,107 @@ export const promqlSeriesLabelsRowSchema = Schema.Struct({
 })
 export type PromqlSeriesLabelsRow = typeof promqlSeriesLabelsRowSchema.Type
 
+/** Params: `orgId`, epoch ms `startMs`/`endMs` (both inclusive, on the exemplar's own time). */
+export interface PromqlExemplarsOpts {
+	readonly table: PromqlMetricTable
+	readonly metrics: ReadonlyArray<PromqlStoredMetric>
+	/** Label matchers as WHERE conditions, built from the table's columns. */
+	readonly conditions: ($: PromqlLabelColumns) => ReadonlyArray<CH.Condition | undefined>
+	/** The range is cut into slots this wide; each series keeps one exemplar per slot. */
+	readonly slotMs: number
+	/** Series returned at most. */
+	readonly limit: number
+}
+
+/** An exemplar leaves with the datapoint it was recorded for: one SDK export interval later at most. */
+const EXEMPLAR_EXPORT_LAG_MS = 60_000
+
+/** Every exemplar on the selected datapoints, with the series it belongs to. */
+const exemplarRowsQuery = (opts: PromqlExemplarsOpts) =>
+	from(metricTable(opts.table))
+		.select(($) => ({
+			metricName: sql(T.string)`concat(${$.MetricName}, ${METRIC_UNIT_SEPARATOR}, ${$.MetricUnit})`,
+			labelKey: sql(T.uint64)`cityHash64(${labelSetExpr($, false)})`,
+			serviceName: $.ServiceName,
+			attributes: $.Attributes,
+			resourceAttributes: $.ResourceAttributes,
+			// Aliases chain in one SELECT; an index past a short array reads its default.
+			eIdx: sql(T.uint64)`arrayJoin(arrayEnumerate(ExemplarsTraceId))`,
+			eAt: sql(T.int64)`toUnixTimestamp64Milli(ExemplarsTimestamp[eIdx])`,
+			// An exemplar without a time of its own was seen by its datapoint's.
+			at: sql(T.int64)`if(eAt > 0, eAt, toUnixTimestamp64Milli(${$.TimeUnix}))`,
+			value: sql(T.float64)`ExemplarsValue[eIdx]`,
+			traceId: sql(T.string)`ExemplarsTraceId[eIdx]`,
+			spanId: sql(T.string)`ExemplarsSpanId[eIdx]`,
+		}))
+		.where(($) => [
+			$.OrgId.eq(orgIdParam),
+			storedMetricsCondition($, opts.metrics),
+			sql.cond`${$.TimeUnix} >= fromUnixTimestamp64Milli(toInt64(${param.int("startMs")}))`,
+			sql.cond`${$.TimeUnix} <= fromUnixTimestamp64Milli(toInt64(${param.int("endMs")} + ${EXEMPLAR_EXPORT_LAG_MS}))`,
+			// An exemplar without a trace id links nowhere; JSON cannot carry a non-finite value.
+			sql.cond`notEmpty(ExemplarsTraceId) AND traceId != '' AND isFinite(value)`,
+			sql.cond`at >= ${param.int("startMs")} AND at <= ${param.int("endMs")}`,
+			...opts.conditions($),
+		])
+
+/**
+ * The exemplars of the series a selector's matchers select, one row per series with them as
+ * parallel arrays. Each series keeps its highest value per time slot, so a long range stays an
+ * even spread; a reservoir's repeats of one observation fall in one slot and are kept once.
+ */
+export function promqlExemplarsQuery(opts: PromqlExemplarsOpts) {
+	const slotted = fromQuery(exemplarRowsQuery(opts), "exemplars")
+		.select(($) => {
+			// The whole observation orders the pick, so equal values choose the same one every time.
+			const pick = <A>(column: CH.Expr<A>, type: T.CHType<string, A>) =>
+				sql(type)`argMax(${column}, (${$.value}, ${$.at}, ${$.traceId}, ${$.spanId}))`
+			return {
+				metricName: $.metricName,
+				labelKey: $.labelKey,
+				slot: sql(T.int64)`intDiv(${$.at} - ${param.int("startMs")}, ${Math.max(1, opts.slotMs)})`,
+				serviceName: CH.any_($.serviceName),
+				attributes: CH.any_($.attributes),
+				resourceAttributes: CH.any_($.resourceAttributes),
+				pickedAt: pick($.at, T.int64),
+				pickedValue: pick($.value, T.float64),
+				pickedTraceId: pick($.traceId, T.string),
+				pickedSpanId: pick($.spanId, T.string),
+			}
+		})
+		.groupBy("metricName", "labelKey", "slot")
+	return fromQuery(slotted, "slotted")
+		.select(($) => ({
+			metricName: $.metricName,
+			labelKey: sql(T.string)`toString(${$.labelKey})`,
+			serviceName: CH.any_($.serviceName),
+			attributes: CH.any_($.attributes),
+			resourceAttributes: CH.any_($.resourceAttributes),
+			timestamps: sql(T.array(T.float64))`groupArray(toFloat64(${$.pickedAt}))`,
+			values: sql(T.array(T.float64))`groupArray(${$.pickedValue})`,
+			traceIds: sql(T.array(T.string))`groupArray(${$.pickedTraceId})`,
+			spanIds: sql(T.array(T.string))`groupArray(${$.pickedSpanId})`,
+		}))
+		.groupBy("metricName", "labelKey")
+		.orderBy(["metricName", "asc"], ["labelKey", "asc"])
+		.limit(opts.limit)
+		.format("JSON")
+}
+
+export const promqlExemplarsRowSchema = Schema.Struct({
+	metricName: Schema.String,
+	labelKey: Schema.String,
+	serviceName: Schema.String,
+	attributes: Schema.Record(Schema.String, Schema.String),
+	resourceAttributes: Schema.Record(Schema.String, Schema.String),
+	/** Epoch ms, index-aligned with the three arrays after it. */
+	timestamps: numbers,
+	values: numbers,
+	traceIds: Schema.Array(Schema.String),
+	spanIds: Schema.Array(Schema.String),
+})
+export type PromqlExemplarsRow = typeof promqlExemplarsRowSchema.Type
+
 /**
  * Distinct `job` or `instance` values in one metric table, built by the same expression as series
  * labels (a datapoint label first, then the resource: `service.namespace/service`,
