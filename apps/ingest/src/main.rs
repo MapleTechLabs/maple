@@ -63,7 +63,8 @@ use maple_ingest::aws_metric_stream;
 use maple_ingest::cookieless;
 use maple_ingest::decode_budget::{self, DecodeMemory, DecodeReservation, OtlpSignal};
 use maple_ingest::decompress::{
-    gunzip_bounded, gunzip_declared, gunzip_len_bounded, snappy_declared_len, unsnap_declared,
+    gunzip_bounded, gunzip_declared, gunzip_len_bounded, gunzip_members_declared,
+    gunzip_members_len_bounded, snappy_declared_len, unsnap_declared,
     GunzipError, SnappyError,
 };
 use maple_ingest::gcp_logging;
@@ -2024,6 +2025,9 @@ fn cors_layer() -> CorsLayer {
             HeaderName::from_static("tracestate"),
             HeaderName::from_static("baggage"),
         ])
+        // A browser hides `Retry-After` from the page unless it is exposed, so an SDK
+        // there could not honour the delay a throttle or a shed asks for.
+        .expose_headers([RETRY_AFTER])
 }
 
 /// Header every Maple SDK stamps on every ingest request: `<sdk-name>/<version>`,
@@ -7016,12 +7020,8 @@ async fn decode_otlp_body(
                     return Err(refuse(&decode_span, decode_busy(), "decode_busy"));
                 }
                 let inflated = if encoding == BodyEncoding::Gzip {
-                    gunzip_declared(&body, declared).map_err(|error| match error {
-                        GunzipError::Invalid(_) => refuse(&decode_span, invalid(), "decode"),
-                        GunzipError::TooLarge => {
-                            refuse(&decode_span, too_large_decoded(), "payload_too_large")
-                        }
-                    })
+                    gunzip_otlp_body(&body, declared, max_decoded, &mut reservation)
+                        .map_err(|(error, stage)| refuse(&decode_span, error, stage))
                 } else {
                     unsnap_declared(&body, declared).map_err(|error| match error {
                         SnappyError::Invalid => refuse(&decode_span, invalid(), "decode"),
@@ -7109,6 +7109,30 @@ async fn decode_otlp_body(
             stage: "decode_panic",
         })
     })
+}
+
+/// Inflates a gzip body whose trailer declares `declared` bytes, already reserved.
+/// The trailer covers the last member only, so a body the one-member read refuses is
+/// measured whole under the ceiling and, when it is several members, read as one.
+fn gunzip_otlp_body(
+    body: &[u8],
+    declared: usize,
+    max_decoded: usize,
+    reservation: &mut DecodeReservation,
+) -> Result<Vec<u8>, (ApiError, &'static str)> {
+    let refusal = |error: GunzipError| match error {
+        GunzipError::Invalid(_) => (ApiError::bad_request("Invalid gzip body"), "decode"),
+        GunzipError::TooLarge => (too_large_decoded(), "payload_too_large"),
+    };
+    if let Ok(inflated) = gunzip_declared(body, declared) {
+        return Ok(inflated);
+    }
+    let total = gunzip_members_len_bounded(body, max_decoded).map_err(refusal)?;
+    let total = usize::try_from(total).unwrap_or(usize::MAX);
+    if total > declared && !reservation.try_add((total - declared) as u64) {
+        return Err((decode_busy(), "decode_busy"));
+    }
+    gunzip_members_declared(body, total).map_err(refusal)
 }
 
 fn too_large_decoded() -> ApiError {
@@ -13135,24 +13159,20 @@ mod tests {
         let mut overdeclared = gzip.to_vec();
         let at = overdeclared.len() - 4;
         overdeclared[at..].copy_from_slice(&u32::MAX.to_le_bytes());
-        // One declaring less than it inflates to is cut off at what it declared.
+        let (error, error_kind) =
+            handle_signal_inner(&state, &headers, Bytes::from(overdeclared), Ingress::Otlp(Signal::Logs))
+                .await
+                .expect_err("over");
+        assert_eq!(error.status, StatusCode::PAYLOAD_TOO_LARGE);
+        assert_eq!(error_kind, "payload_too_large");
+        // One declaring less than it inflates to is not kept past what it declared: the
+        // body is measured without its bytes, and a trailer that lies is not gzip.
         let mut underdeclared = gzip.to_vec();
         underdeclared[at..].copy_from_slice(&1_u32.to_le_bytes());
-        for (case, body) in [("over", overdeclared), ("under", underdeclared)] {
-            let (error, error_kind) =
-                handle_signal_inner(&state, &headers, Bytes::from(body), Ingress::Otlp(Signal::Logs))
-                    .await
-                    .expect_err(case);
-            assert_eq!(error.status, StatusCode::PAYLOAD_TOO_LARGE, "{case}");
-            assert_eq!(error_kind, "payload_too_large", "{case}");
-        }
-        // A second member used to be dropped silently; now the request is refused.
-        let mut two_members = gzip.to_vec();
-        two_members.extend_from_slice(&gzip);
         let (error, error_kind) =
-            handle_signal_inner(&state, &headers, Bytes::from(two_members), Ingress::Otlp(Signal::Logs))
+            handle_signal_inner(&state, &headers, Bytes::from(underdeclared), Ingress::Otlp(Signal::Logs))
                 .await
-                .expect_err("two members");
+                .expect_err("under");
         assert_eq!((error.status, error_kind), (StatusCode::BAD_REQUEST, "decode"));
         assert_eq!(state.decode_memory.reserved_bytes(), 0);
 
@@ -21873,6 +21893,83 @@ mod tests {
                 let (status, _, _) = export(&state, raw_key, json, Signal::Logs, body.into()).await;
                 assert_eq!(status, StatusCode::OK, "{body}");
             }
+
+            drop(std::fs::remove_dir_all(&queue_dir));
+        }
+
+        /// A browser SDK reads only the response headers CORS exposes.
+        #[tokio::test]
+        async fn cors_exposes_retry_after() {
+            let queue_dir = unique_main_test_dir("cors-retry-after");
+            let mut state = test_app_state(
+                Arc::new(FakeKeyStore::default()),
+                queue_dir.clone(),
+                "http://127.0.0.1:1".to_owned(),
+                Duration::from_secs(5),
+            )
+            .await;
+            // Every request is shed, with a `Retry-After`.
+            state.config.max_concurrent_requests = 0;
+            let base = serve_http(state).await;
+            let shed = Client::new()
+                .post(format!("{base}/v1/logs"))
+                .header("origin", "https://app.example.com")
+                .send()
+                .await
+                .unwrap();
+            assert_eq!(shed.status(), StatusCode::SERVICE_UNAVAILABLE);
+            assert!(shed.headers().contains_key(RETRY_AFTER));
+            let exposed = shed.headers()["access-control-expose-headers"]
+                .to_str()
+                .unwrap()
+                .to_ascii_lowercase();
+            assert!(exposed.split(',').any(|name| name.trim() == "retry-after"));
+
+            drop(std::fs::remove_dir_all(&queue_dir));
+        }
+
+        /// A gzip body of several members is one stream (RFC 1952), and some senders
+        /// compress in chunks. Every member is stored, inside the same decoded ceiling.
+        #[tokio::test]
+        async fn multi_member_gzip_is_one_body() {
+            let queue_dir = unique_main_test_dir("multi-member-gzip");
+            let raw_key = "maple_sk_test_multi_member";
+            let (mut state, _imports) =
+                native_test_state(raw_key, "org_multi_member", &queue_dir).await;
+            let mut headers = test_headers(raw_key);
+            headers.insert(CONTENT_ENCODING, HeaderValue::from_static("gzip"));
+            // Concatenated protobuf messages merge, so the two members are two records.
+            // The last member is the smaller one: its trailer is not the body's size.
+            let large = gzip_bytes(test_log_request(&"first ".repeat(200)).encode_to_vec());
+            let small = gzip_bytes(test_log_request("second").encode_to_vec());
+            let body = [large.as_ref(), small.as_ref()].concat();
+
+            let ingress = Ingress::Otlp(Signal::Logs);
+            let (response, item_count, ..) =
+                handle_signal_inner(&state, &headers, Bytes::from(body.clone()), ingress)
+                    .await
+                    .expect("both members are read");
+            assert_eq!((response.status(), item_count), (StatusCode::OK, 2));
+            assert_eq!(state.decode_memory.reserved_bytes(), 0);
+
+            // Bytes after the last member are still not a gzip body. (They are read as
+            // the size trailer, so zeroes: anything large is refused on that size alone.)
+            let mut trailing = body.clone();
+            trailing.extend_from_slice(&[0; 4]);
+            let (error, kind) =
+                handle_signal_inner(&state, &headers, Bytes::from(trailing), ingress)
+                    .await
+                    .expect_err("trailing bytes");
+            assert_eq!((error.status, kind), (StatusCode::BAD_REQUEST, "decode"));
+
+            // The ceiling is on the whole body, not on one member.
+            state.config.max_decoded_body_bytes = 1_000;
+            let (error, kind) = handle_signal_inner(&state, &headers, Bytes::from(body), ingress)
+                .await
+                .expect_err("past the decoded ceiling");
+            assert_eq!(error.status, StatusCode::PAYLOAD_TOO_LARGE);
+            assert_eq!(kind, "payload_too_large");
+            assert_eq!(state.decode_memory.reserved_bytes(), 0);
 
             drop(std::fs::remove_dir_all(&queue_dir));
         }

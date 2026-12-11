@@ -80,6 +80,43 @@ pub fn gunzip_len_bounded(body: &[u8], max_decoded: usize) -> Result<u64, Gunzip
     gunzip_single_member(body, max_decoded, std::io::sink())
 }
 
+/// Decompressed length of every member of `body` together, without keeping the
+/// bytes, under the ceiling. A gzip stream may hold several members (RFC 1952), and
+/// its trailer declares the last one only, so a body of several is measured first.
+/// Bytes after the last member are `Invalid`.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the bounded wrapper around the multi-member decoder"
+)]
+pub fn gunzip_members_len_bounded(body: &[u8], max_decoded: usize) -> Result<u64, GunzipError> {
+    let ceiling = u64::try_from(max_decoded).unwrap_or(u64::MAX);
+    let mut reader = flate2::bufread::MultiGzDecoder::new(body).take(ceiling.saturating_add(1));
+    let len = std::io::copy(&mut reader, &mut std::io::sink()).map_err(GunzipError::Invalid)?;
+    if len > ceiling {
+        return Err(GunzipError::TooLarge);
+    }
+    Ok(len)
+}
+
+/// Gunzips every member of a `body` that `gunzip_members_len_bounded` measured at
+/// `total` bytes into a buffer of exactly that size. More output is `TooLarge`.
+#[expect(
+    clippy::disallowed_types,
+    reason = "bounded by `total`, which the caller measured under its ceiling"
+)]
+pub fn gunzip_members_declared(body: &[u8], total: usize) -> Result<Vec<u8>, GunzipError> {
+    let read_limit = u64::try_from(total).unwrap_or(u64::MAX).saturating_add(1);
+    let mut reader = flate2::bufread::MultiGzDecoder::new(body).take(read_limit);
+    let mut decompressed = Vec::with_capacity(total.saturating_add(1));
+    reader
+        .read_to_end(&mut decompressed)
+        .map_err(GunzipError::Invalid)?;
+    if decompressed.len() > total {
+        return Err(GunzipError::TooLarge);
+    }
+    Ok(decompressed)
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum SnappyError {
     /// Not a valid snappy block: bad header, corrupt data, or the framed format.
@@ -222,6 +259,42 @@ mod tests {
         ));
         assert!(matches!(
             gunzip_len_bounded(b"nope", 1024),
+            Err(GunzipError::Invalid(_))
+        ));
+    }
+
+    #[test]
+    fn member_readers_take_every_member_under_one_ceiling() {
+        let mut body = gzip(&[1; 3000]);
+        body.extend(gzip(&[2; 10]));
+        body.extend(gzip(&[]));
+        assert_eq!(gunzip_members_len_bounded(&body, 3010).unwrap(), 3010);
+        let out = gunzip_members_declared(&body, 3010).unwrap();
+        assert_eq!((out.len(), out.capacity()), (3010, 3011), "no buffer growth");
+        assert_eq!((out[0], out[2999], out[3000], out[3009]), (1, 1, 2, 2));
+
+        // The ceiling is on the members together.
+        assert!(matches!(
+            gunzip_members_len_bounded(&body, 3009),
+            Err(GunzipError::TooLarge)
+        ));
+        assert!(matches!(
+            gunzip_members_declared(&body, 3009),
+            Err(GunzipError::TooLarge)
+        ));
+        // Bytes that are not a member, and a member cut short, are not gzip.
+        let mut trailing = body.clone();
+        trailing.extend([0; 4]);
+        assert!(matches!(
+            gunzip_members_len_bounded(&trailing, 1 << 20),
+            Err(GunzipError::Invalid(_))
+        ));
+        assert!(matches!(
+            gunzip_members_len_bounded(&body[..body.len() - 30], 1 << 20),
+            Err(GunzipError::Invalid(_))
+        ));
+        assert!(matches!(
+            gunzip_members_len_bounded(b"nope", 1 << 20),
             Err(GunzipError::Invalid(_))
         ));
     }
