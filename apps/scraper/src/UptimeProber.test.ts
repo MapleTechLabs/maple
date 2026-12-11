@@ -74,13 +74,16 @@ describe("UptimeProber", () => {
 		}),
 	)
 
-	const checkWith = (respond: () => Response, config?: Record<string, unknown>) =>
+	const checkWith = (respond: () => Response, config?: Record<string, unknown>, scheduledAtMs?: number) =>
 		Effect.gen(function* () {
 			const exported: Array<UptimeCheckSpan> = []
 			const recorded: Array<RecordedRequest> = []
 			const report = yield* Effect.gen(function* () {
 				const prober = yield* UptimeProber
-				return yield* prober.check(mkUptimeTarget(config === undefined ? {} : { config }))
+				return yield* prober.check(
+					mkUptimeTarget(config === undefined ? {} : { config }),
+					scheduledAtMs,
+				)
 			}).pipe(
 				Effect.provide(proberLayer(exported)),
 				Effect.provideService(FetchHttpClient.Fetch, stubFetch(recorded, respond)),
@@ -130,6 +133,9 @@ describe("UptimeProber", () => {
 			assert.isUndefined(attribute(tight.span, "maple.uptime.retried_after"))
 			const fits = yield* checkWith(respond, httpConfig({ timeoutMs: 20_000 }))
 			assert.strictEqual(fits.requests, 2)
+			// Time spent waiting for a permit counts: the interval began when the scheduler started it.
+			const waited = yield* checkWith(respond, httpConfig({ timeoutMs: 20_000 }), -15_000)
+			assert.strictEqual(waited.requests, 1)
 		}),
 	)
 

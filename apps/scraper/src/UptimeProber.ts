@@ -19,8 +19,9 @@ export interface UptimeProberApi {
 	/**
 	 * Run one check, buffer its span for the org's traces, and return the report for the API.
 	 * Never fails: a down target is an `ok: false` report, and span export is fire and forget.
+	 * `scheduledAtMs` is when the caller's interval began (before any permit wait); it bounds the retry.
 	 */
-	readonly check: (target: UptimeProbeTarget) => Effect.Effect<UptimeCheckReport>
+	readonly check: (target: UptimeProbeTarget, scheduledAtMs?: number) => Effect.Effect<UptimeCheckReport>
 }
 
 export class UptimeProber extends Context.Service<UptimeProber, UptimeProberApi>()(
@@ -47,7 +48,10 @@ export class UptimeProber extends Context.Service<UptimeProber, UptimeProberApi>
 			}
 
 			// `root`: loops fork inside `uptime.reconcile` and would otherwise nest every check under it.
-			const check = Effect.fn("uptime.check", { root: true })(function* (target: UptimeProbeTarget) {
+			const check = Effect.fn("uptime.check", { root: true })(function* (
+				target: UptimeProbeTarget,
+				scheduledAtMs?: number,
+			) {
 				const kind = target.config._tag
 				const trace = yield* newTraceContext
 				const startedAtMs = yield* Clock.currentTimeMillis
@@ -71,7 +75,7 @@ export class UptimeProber extends Context.Service<UptimeProber, UptimeProberApi>
 				const mayChangeState =
 					kind === "multistep" || (target.config._tag === "http" && target.config.method === "POST")
 				// A retry that could run past the interval is skipped, so a stalled target keeps its cadence.
-				const elapsedMs = (yield* Clock.currentTimeMillis) - startedAtMs
+				const elapsedMs = (yield* Clock.currentTimeMillis) - (scheduledAtMs ?? startedAtMs)
 				const fitsInterval = elapsedMs + target.config.timeoutMs < target.intervalSeconds * 1000
 				const outcome: ProbeOutcome =
 					first.ok || mayChangeState || !fitsInterval
