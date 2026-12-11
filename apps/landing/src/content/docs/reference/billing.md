@@ -35,7 +35,7 @@ Startup is a monthly base price plus usage. Each signal has its own allowance pe
 | Metrics         | 100 GB              | $0.30 per GB                               |
 | Profiles        | 10 GB               | $0.60 per GB                               |
 | Session replays | 5,000 sessions      | $0.002 per session                         |
-| Product events  | 1,000,000 events    | $5 per 1,000,000 events (billed per 1,000) |
+| Product events  | 1,000,000 events    | $2 per 1,000,000 events (billed per 1,000) |
 | Uptime monitors | 10 monitors         | $0.50 per monitor per month                |
 | AI credits      | 1 credit            | $1 per credit                              |
 
