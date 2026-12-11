@@ -45,7 +45,7 @@ import { isDialogOpen, isEditableTarget } from "@maple/ui/lib/keyboard"
 import { Subscription } from "effect/ui"
 import { docsUrl } from "../../kit/docs"
 import { getActiveInfraCorrelations } from "../../kit/infra-correlation/correlations"
-import { Navigate, ShowToast } from "../../app-requests"
+import { Navigate, ShowToast, toast } from "../../app-requests"
 import { DashboardPage } from "../../kit/DashboardPage"
 import { AppRoute, hrefOf } from "../../route"
 import { InfraCorrelationPanelNoDeps } from "../../kit/InfraCorrelationPanel"
@@ -292,6 +292,16 @@ function correlationArgs(props: TraceViewProps, hierarchy: HierarchyResult): Cor
 		),
 	)
 }
+
+const isLoadedSpan = (hierarchy: HierarchyResult, spanId: string): boolean =>
+	Option.exists(loadedOf(hierarchy), (trace) => findSpanById(trace.data.rootSpans, spanId) !== undefined)
+
+const spanNotLoadedToast = () =>
+	toast(
+		"error",
+		"That span is not loaded",
+		"It belongs to this trace, but is not among the spans this view loaded.",
+	)
 
 const selectedSpanOf = (props: TraceViewProps, trace: LoadedTrace): SpanNodeData | undefined =>
 	props.spanId === undefined || props.spanId === ""
@@ -790,17 +800,20 @@ export const TraceViewComponent = TraceViewDef.make({
 				: $.emit(TraceViewEvents.SelectedSpan({ spanId })),
 		ChangedColorBy: ($, { colorBy }) => $.evolve({ colorBy }),
 		// A link inside this trace selects its span; any other opens that trace at the span.
-		RequestedLinkedSpan: ($, { traceId, spanId }) =>
-			traceId === $.props.traceId
-				? spanId === $.props.spanId
-					? $.model
-					: $.emit(TraceViewEvents.SelectedSpan({ spanId }))
-				: $.run(
-						Navigate.make({
-							url: hrefOf(AppRoute.Trace({ traceId, search: { spanId, view: $.props.view } })),
-							isReplace: false,
-						}),
-					),
+		RequestedLinkedSpan: ($, { traceId, spanId }) => {
+			if (traceId !== $.props.traceId)
+				return $.run(
+					Navigate.make({
+						url: hrefOf(AppRoute.Trace({ traceId, search: { spanId, view: $.props.view } })),
+						isReplace: false,
+					}),
+				)
+			if (spanId === $.props.spanId) return $.model
+			// A span past the cap, or never stored, is not in the tree: selecting it would close the panel.
+			return isLoadedSpan($.queries.hierarchy, spanId)
+				? $.emit(TraceViewEvents.SelectedSpan({ spanId }))
+				: $.run(spanNotLoadedToast())
+		},
 		RequestedAttributeFilter: ($, { scope, key, value, isExclude }) =>
 			$.run(Navigate.make({ url: attributeFilterUrl(scope, key, value, isExclude), isReplace: false })),
 	},

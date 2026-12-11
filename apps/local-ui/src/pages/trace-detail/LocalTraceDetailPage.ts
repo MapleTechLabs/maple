@@ -13,6 +13,7 @@ import { ErrorState } from "@maple/views/kit/ErrorState"
 import { Icon } from "@maple/views/kit/Icon"
 import { HStack, VStack } from "@maple/views/kit/Stack"
 import { LOG_LIMIT } from "@maple/views/kit/traces/SpanQueries"
+import { findSpanById } from "@maple/views/service-map/trace-flow/flow-graph"
 import { Typography } from "@maple/views/kit/Typography"
 import { stripClass } from "@maple/views/kit/rule.helpers"
 import { Array as Arr, Option, Schema } from "effect"
@@ -173,10 +174,18 @@ export const LocalTraceDetailPageNoDeps = LocalTraceDetailDef.make({
 				: $.run(replace($.props, { spanId })),
 		ChangedColorBy: ($, { colorBy }) => $.evolve({ colorBy }),
 		// A link inside this trace selects its span; any other opens that trace at the span.
-		RequestedLinkedSpan: ($, { traceId, spanId }) =>
-			traceId === traceIdOf($.props)
-				? $.run(replace($.props, { spanId }))
-				: $.run(Navigate.make({ hash: linkedSpanHash($.props, traceId, spanId), isReplace: false })),
+		RequestedLinkedSpan: ($, { traceId, spanId }) => {
+			if (traceId !== traceIdOf($.props))
+				return $.run(
+					Navigate.make({ hash: linkedSpanHash($.props, traceId, spanId), isReplace: false }),
+				)
+			// A span past the cap, or never stored, is not in the tree: selecting it would close the panel.
+			const isLoaded = Option.exists(
+				loadedTrace($.queries.trace),
+				(trace) => findSpanById(trace.rootSpans, spanId) !== undefined,
+			)
+			return isLoaded ? $.run(replace($.props, { spanId })) : $.model
+		},
 		RequestedLog: ($, { key }) => {
 			const trace = Option.getOrUndefined(loadedTrace($.queries.trace))
 			const span = trace === undefined ? undefined : selectedSpanOf($.props, trace)

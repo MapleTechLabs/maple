@@ -219,8 +219,8 @@ describe("trace timeline", () => {
 					.toBeAbsent()
 					.type(role("textbox"), "db.system.name=postgres")
 					// One match in the trace, though no row shows it yet.
-					.expect(Locator.attr("data-row-id"))
-					.toHaveCount(1)
+					.expect(text("1 of 4"))
+					.toExist()
 					.keydown(role("textbox"), "Enter")
 				assert.deepStrictEqual(s.pending[0]?.command.args, { index: 3 })
 				s.resolve(ScrollTimelineToRow, Component.noop)

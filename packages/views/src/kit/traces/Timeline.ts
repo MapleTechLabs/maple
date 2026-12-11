@@ -33,7 +33,7 @@ import {
 	virtualRange,
 } from "../../traces/timeline/layout"
 import { Viewport } from "../../traces/timeline/model"
-import { searchSpans, stepMatchCursor } from "../../traces/span-search"
+import { matchAt, searchSpans, stepMatchCursor } from "../../traces/span-search"
 import { SpanEvents, TraceData, toSpanNode, toSpanNodes } from "../../traces/trace-data"
 import {
 	SIDEBAR_WIDTH_DEFAULT,
@@ -506,10 +506,11 @@ export const Timeline = TimelineDef.make({
 			if (key !== "Enter") return $.model
 			// Enter / Shift+Enter: cycle the trace's matches, opening the parents of a folded one.
 			const { rootSpans } = $.props.trace
-			const { ids } = searchSpans(rootSpans, $.model.searchQuery)
-			const next = stepMatchCursor($.model.matchCursor, ids.length, isShift)
-			const spanId = ids[next - 1]
-			if (spanId === undefined) return $.model
+			const matches = searchSpans(rootSpans, $.model.searchQuery)
+			const next = stepMatchCursor($.model.matchCursor, matches.ids.length, isShift)
+			const match = matchAt(matches, next)
+			if (Option.isNone(match)) return $.model
+			const spanId = match.value
 			const open = new Set($.model.expandedSpanIds)
 			const folded = Arr.filter(
 				[...collectAncestorIds(toSpanNodes(rootSpans), spanId)],
@@ -663,7 +664,8 @@ export const Timeline = TimelineDef.make({
 					h,
 					{
 						searchQuery: model.searchQuery,
-						matchCursor: model.matchCursor,
+						// A trace read again may hold fewer matches than the cursor counted.
+						matchCursor: Math.min(model.matchCursor, matches.ids.length),
 						matchCount: matches.ids.length,
 						totalCount: facts.totalSpanCount,
 					},

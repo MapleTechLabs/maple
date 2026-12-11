@@ -110,6 +110,13 @@ describe("local trace detail", () => {
 					isReplace: false,
 				})
 				s.resolve(Navigate, Component.noop)
+				// A span of this trace that is not loaded: selecting it would close the panel.
+				s.send(
+					LocalTraceDetailMessage.RequestedLinkedSpan({
+						traceId: FIXTURE_TRACE_ID,
+						spanId: "ffffffffffffffff",
+					}),
+				).expectNone()
 			}),
 		))
 
@@ -127,7 +134,7 @@ describe("local trace detail", () => {
 		])
 		assert.notInclude(whole, "Showing")
 		assert.include(counted, "Showing 4 of 12,431 spans")
-		assert.include(uncounted, "Showing the first 4 spans")
+		assert.include(uncounted, "Showing 4 spans of a larger trace")
 	})
 
 	it("a row of the span's Logs tab opens the log sheet on that log", () =>

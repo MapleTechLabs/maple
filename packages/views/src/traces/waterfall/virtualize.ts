@@ -17,6 +17,8 @@ export const KEYS_ATTRIBUTE = "waterfall-keys"
 export const SELECTED_ATTRIBUTE = "waterfall-selected"
 /** The search match stepped to: scrolled into view like the selection, each time it changes. */
 export const FOCUS_ATTRIBUTE = "waterfall-focus"
+/** The attribute's value: the span id and the step that reached it, so a repeated step scrolls again. */
+export const focusValue = (spanId: string, step: number): string => (spanId === "" ? "" : `${spanId} ${step}`)
 
 /** Estimated row height; measured rows replace it. */
 export const ROW_HEIGHT = 28
@@ -176,7 +178,7 @@ export const virtualize = <A>(scroller: HTMLElement, report: WindowReport<A>): S
 			const focus = scroller.getAttribute(`data-${FOCUS_ATTRIBUTE}`) ?? ""
 			if (focus === "") state.focusedTo = ""
 			else if (focus !== state.focusedTo)
-				return scrollTo(focus, () => {
+				return scrollTo(splitAttribute(scroller, FOCUS_ATTRIBUTE, " ")[0] ?? "", () => {
 					state.focusedTo = focus
 				})
 			const selected = scroller.getAttribute(`data-${SELECTED_ATTRIBUTE}`) ?? ""

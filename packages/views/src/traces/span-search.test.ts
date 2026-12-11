@@ -13,7 +13,7 @@ const TREE = [
 				spanName: "SELECT orders",
 				serviceName: "checkout",
 				spanAttributes: { "db.system.name": "postgresql" },
-				resourceAttributes: { "k8s.pod.name": "checkout-7f9" },
+				resourceAttributes: { "vcs.ref.head.revision": "4c1f9ab" },
 			}),
 			spanNode("cache", 1, [spanNode("hit", 2, [], { spanAttributes: { "cache.result": "hit" } })]),
 		],
@@ -36,7 +36,9 @@ describe("searchSpans", () => {
 		expect(idsOf("cache.result=hit")).toEqual([spanIdOf("hit")])
 		expect(idsOf("cache.result=miss")).toEqual([])
 		// Resource attributes count too.
-		expect(idsOf("checkout-7f9")).toEqual([spanIdOf("db")])
+		expect(idsOf("4c1f9ab")).toEqual([spanIdOf("db")])
+		// Only what the row carries is searched: a key the trace read leaves out finds nothing.
+		expect(idsOf("k8s.pod.name")).toEqual([])
 	})
 
 	it("lists every match in row order, children after their parent", () => {

@@ -12,6 +12,7 @@ import { virtualize } from "../../traces/waterfall/virtualize"
 
 export {
 	FOCUS_ATTRIBUTE,
+	focusValue,
 	KEYS_ATTRIBUTE,
 	ROW_HEIGHT,
 	SELECTED_ATTRIBUTE,

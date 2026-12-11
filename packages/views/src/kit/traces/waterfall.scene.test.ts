@@ -261,10 +261,14 @@ describe("waterfall span search", () => {
 					.toExist()
 					.expect(text("span c"))
 					.toExist()
-					.expect(Locator.attr("data-waterfall-focus", spanIdOf("c")))
+					.expect(Locator.attr("data-waterfall-focus", `${spanIdOf("c")} 1`))
 					.toExist()
 					.expect(Locator.attr("class", /ring-primary\/60/))
 					.toHaveCount(1)
+					// The only match again: the step counts on, so the scroller goes back to it.
+					.keydown(role("textbox"), "Enter")
+					.expect(Locator.attr("data-waterfall-focus", `${spanIdOf("c")} 2`))
+					.toExist()
 					// Escape clears the search and leaves the rows it opened.
 					.keydown(role("textbox"), "Escape")
 					.expect(role("button", { name: "Clear search" }))

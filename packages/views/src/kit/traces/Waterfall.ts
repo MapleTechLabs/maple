@@ -24,6 +24,7 @@ import { DepthControls } from "./DepthControls"
 import { SpanSearchBar } from "./SpanSearchBar"
 import {
 	FOCUS_ATTRIBUTE,
+	focusValue,
 	KEYS_ATTRIBUTE,
 	SELECTED_ATTRIBUTE,
 	VirtualizeWaterfall,
@@ -57,6 +58,8 @@ export const WaterfallModel = Schema.Struct({
 	searchQuery: Schema.String,
 	/** 1-based current search match; 0 = none active. */
 	matchCursor: Schema.Number,
+	/** Counts the steps onto a match: stepping onto the same one again scrolls back to it. */
+	focusStep: Schema.Number,
 })
 export type WaterfallModel = typeof WaterfallModel.Type
 
@@ -215,6 +218,7 @@ export const Waterfall = WaterfallDef.make({
 			totalSize: rows.length * height,
 			searchQuery: "",
 			matchCursor: 0,
+			focusStep: 0,
 		}
 	},
 	update: {
@@ -270,6 +274,7 @@ export const Waterfall = WaterfallDef.make({
 				onSome: (spanId) =>
 					$.evolve({
 						matchCursor: next,
+						focusStep: $.model.focusStep + 1,
 						expanded: (expanded) => revealed($.props.rootSpans, expanded, spanId),
 					}),
 			})
@@ -291,14 +296,16 @@ export const Waterfall = WaterfallDef.make({
 		const hasSearch = props.hasSearch === true
 		const isSearching = hasSearch && Str.trim(model.searchQuery) !== ""
 		const matches = searchSpans(props.rootSpans, isSearching ? model.searchQuery : "")
-		const current = Option.getOrElse(matchAt(matches, model.matchCursor), () => "")
+		// A trace read again may hold fewer matches than the cursor counted.
+		const matchCursor = Math.min(model.matchCursor, matches.ids.length)
+		const current = Option.getOrElse(matchAt(matches, matchCursor), () => "")
 		return VStack(h, { className: "h-full overflow-hidden rounded-md border" }).children(
 			hasSearch &&
 				SpanSearchBar(
 					h,
 					{
 						searchQuery: model.searchQuery,
-						matchCursor: model.matchCursor,
+						matchCursor,
 						matchCount: matches.ids.length,
 						totalCount: total,
 					},
@@ -315,7 +322,7 @@ export const Waterfall = WaterfallDef.make({
 					class: "flex-1 min-h-0 overflow-auto",
 					[`data-${KEYS_ATTRIBUTE}`]: keys,
 					[`data-${SELECTED_ATTRIBUTE}`]: props.selectedSpanId ?? "",
-					[`data-${FOCUS_ATTRIBUTE}`]: current,
+					[`data-${FOCUS_ATTRIBUTE}`]: focusValue(current, model.focusStep),
 				})
 				.onMount(
 					VirtualizeWaterfall().pipe(

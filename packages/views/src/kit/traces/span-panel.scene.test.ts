@@ -300,7 +300,7 @@ describe("span panel links, scope and sampling", () => {
 			schemaUrl: "",
 			attributes: { "scope.kind": "library" },
 		},
-		traceState: "ot=th:8;rv=4f",
+		traceState: "ot=th:e666;rv:8c2a11f0b3d4e5",
 		sampleRate: 10,
 	}
 
@@ -353,7 +353,7 @@ describe("span panel links, scope and sampling", () => {
 					// An unset scope field is left out, not shown empty.
 					.expect(text("Schema URL"))
 					.toBeAbsent()
-					.expect(text("ot=th:8;rv=4f"))
+					.expect(text("ot=th:e666;rv:8c2a11f0b3d4e5"))
 					.toExist()
 					.expect(text("sampled 1 in 10"))
 					.toExist()

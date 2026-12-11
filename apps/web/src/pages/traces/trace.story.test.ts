@@ -10,7 +10,7 @@ import { shortId } from "@maple/ui/lib/ids"
 import { Array as Arr, Effect, Option, Schema, type Scope, String as Str } from "effect"
 import { AsyncResult } from "effect/reactivity"
 import { assert, describe, it } from "vitest"
-import { Navigate } from "../../app-requests"
+import { Navigate, ShowToast } from "../../app-requests"
 import { DESKTOP_MEDIA } from "../../context"
 import {
 	FIXTURE_DB,
@@ -209,6 +209,26 @@ describe("trace", () => {
 				assert.strictEqual(parsed.searchParams.get("view"), "waterfall")
 			}),
 		))
+
+	it("a link to a span of this trace that is not loaded keeps the selection and says so", () =>
+		story(
+			Effect.gen(function* () {
+				const s = yield* entered({ spanId: FIXTURE_DB.spanId, view: "waterfall" })
+				loaded(s)
+				s.send(
+					TraceViewMessage.RequestedLinkedSpan({
+						traceId: FIXTURE_TRACE,
+						spanId: "ffffffffffffffff",
+					}),
+				)
+				assert.lengthOf(s.current.emitted, 0)
+				const args = Option.getOrUndefined(
+					Arr.findFirst(s.pending, (run) => run.command.name === ShowToast.key),
+				)?.command.args
+				s.resolve(ShowToast, Component.noop)
+				assert.include(JSON.stringify(args), "That span is not loaded")
+			}),
+		))
 })
 
 describe("trace page", () => {
@@ -269,7 +289,7 @@ describe("trace page", () => {
 		])
 		assert.notInclude(whole, "Showing")
 		assert.include(counted, "Showing 4 of 12,431 spans")
-		assert.include(uncounted, "Showing the first 4 spans")
+		assert.include(uncounted, "Showing 4 spans of a larger trace")
 	})
 
 	it("below md the selected span opens in a bottom sheet instead of the split", async () => {

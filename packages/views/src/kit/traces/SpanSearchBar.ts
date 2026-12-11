@@ -42,7 +42,7 @@ export const SpanSearchBar = <M>(h: Html.H<M>, state: SpanSearchState, events: S
 				placeholder: SPAN_SEARCH_PLACEHOLDER,
 				type: "text",
 				"aria-label": "Search spans",
-				title: "Matches a span's name, service, id and attributes",
+				title: "Matches a span's name, service and id, and the key attributes loaded with the trace. Other attributes are not searched.",
 			})
 			.value(state.searchQuery)
 			.on("input", ({ value }) => events.changedSearch(value))

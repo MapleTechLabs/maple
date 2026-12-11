@@ -28,6 +28,14 @@ describe("truncationLabel", () => {
 		expect(truncationLabel({ ...CAPPED, truncated: true })).toEqual(unknown)
 		expect(truncationLabel({ ...CAPPED, truncated: true, totalSpanCount: 5_000 })).toEqual(unknown)
 	})
+
+	it("does not call the spans around a linked time the first ones", () => {
+		const around = { spans: CAPPED.spans.slice(0, 300), truncated: true }
+		expect(truncationLabel(around)).toEqual(Option.some("Showing 300 spans of a larger trace"))
+		expect(truncationLabel({ ...around, totalSpanCount: 12_431 })).toEqual(
+			Option.some("Showing 300 of 12,431 spans"),
+		)
+	})
 })
 
 describe("sampledLabel", () => {
