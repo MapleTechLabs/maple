@@ -112,6 +112,8 @@ interface TraceWindowRead {
 	readonly scanned: { readonly startTime: string; readonly endTime: string; readonly widened: boolean }
 	/** The wider window whose read hit the span cap, when the hinted spans were kept instead. */
 	readonly cappedIn?: QueryRange
+	/** The trace runs past the window read and the wider read gave no answer: these are not all its spans. */
+	readonly partial?: true
 }
 
 const overCap = (read: TraceWindowRead) => read.result[0].data.length > CH.SPAN_HIERARCHY_MAX_SPANS
@@ -234,7 +236,7 @@ export const inspectTrace = Effect.fn("Observability.inspectTrace")(function* (
 			),
 			"widened trace read",
 		)
-		if (Option.isNone(wide)) return first
+		if (Option.isNone(wide)) return { ...first, partial: true }
 		// Past the cap the wide read holds only the trace's earliest spans, which may leave out
 		// the ones around the hint: keep those, and count the trace over the wider window.
 		return overCap(wide.value) ? { ...first, cappedIn: wider.value } : wide.value
@@ -243,6 +245,7 @@ export const inspectTrace = Effect.fn("Observability.inspectTrace")(function* (
 		result: [spansResult, logsResult],
 		scanned,
 		cappedIn,
+		partial,
 	} = yield* readWindow
 
 	// The pipe reads one sentinel row past the cap: more rows than the cap means a truncated trace.
@@ -343,7 +346,8 @@ export const inspectTrace = Effect.fn("Observability.inspectTrace")(function* (
 		Arr.dedupe,
 	).length
 
-	// Counted over the window the spans were read from; a failed or late count leaves it unknown.
+	// Counted over the window the spans were read from; a failed or late count leaves it unknown,
+	// and so does a partial read, whose spans are not the trace's total.
 	const totalSpanCount = truncated
 		? yield* withinBudget(
 				executor
@@ -362,7 +366,9 @@ export const inspectTrace = Effect.fn("Observability.inspectTrace")(function* (
 					),
 				"trace span count",
 			)
-		: Option.some(spans.length)
+		: partial === true
+			? Option.none<number>()
+			: Option.some(spans.length)
 
 	yield* Effect.annotateCurrentSpan({
 		"result.spanCount": nodes.length,

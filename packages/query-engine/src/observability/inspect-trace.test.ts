@@ -416,6 +416,8 @@ describe("inspectTrace", () => {
 			assert.strictEqual(result.spanCount, 3)
 			assert.strictEqual(result.scanned?.endTime, HINTED_END)
 			assert.strictEqual(result.scanned?.widened, false)
+			// Three spans of a longer trace: their number is not reported as the trace's.
+			assert.strictEqual(result.totalSpanCount, undefined)
 		}),
 	)
 
@@ -471,6 +473,7 @@ describe("inspectTrace", () => {
 			const result = yield* runPastTheBudget(captured, { spans: 3, wide: "hang" })
 			assert.lengthOf(hierarchyCalls(captured), 2)
 			assert.strictEqual(result.spanCount, 3)
+			assert.strictEqual(result.totalSpanCount, undefined)
 			assert.strictEqual(result.scanned?.endTime, HINTED_END)
 			assert.strictEqual(result.scanned?.widened, false)
 		}),

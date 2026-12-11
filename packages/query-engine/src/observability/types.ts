@@ -107,7 +107,8 @@ export interface InspectTraceOutput {
 	readonly truncated: boolean
 	/**
 	 * Span rows stored in the window read; for a truncated trace that ran past its hinted window,
-	 * the wider window, not the one `spans` came from. Absent when the count could not be read.
+	 * the wider window, not the one `spans` came from. Absent when the count could not be read,
+	 * or when the trace runs past the hinted window and the wider read gave no answer.
 	 */
 	readonly totalSpanCount?: number
 	readonly rootDurationMs: number

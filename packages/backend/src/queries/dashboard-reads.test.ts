@@ -262,6 +262,8 @@ describe("makeDashboardReads.spanHierarchy", () => {
 			expect(hierarchyStatements(statements)).toHaveLength(2)
 			expect(result.rows).toHaveLength(3)
 			expect(result.truncated).toBe(false)
+			// Three spans of a longer trace: their number is not the trace's.
+			expect(result.totalSpanCount).toBeUndefined()
 		}),
 	)
 
@@ -288,7 +290,7 @@ describe("makeDashboardReads.spanHierarchy", () => {
 
 	it.effect("keeps the spans around the hint when the hinted read is past the cap too", () =>
 		Effect.gen(function* () {
-			const { warehouse } = traceWarehouse({
+			const { warehouse, statements } = traceWarehouse({
 				recentProbe: [],
 				fullProbe: [],
 				nearProbe: LONG_TRACE,
@@ -304,6 +306,8 @@ describe("makeDashboardReads.spanHierarchy", () => {
 			expect(result.rows[0]?.spanId).toBe("0000000000000000")
 			expect(result.truncated).toBe(true)
 			expect(result.totalSpanCount).toBe(182_340)
+			// No second span read: past the cap already, the wider window is only counted.
+			expect(hierarchyStatements(statements)).toHaveLength(1)
 		}),
 	)
 
@@ -384,6 +388,7 @@ describe("makeDashboardReads.spanHierarchy", () => {
 			const result = yield* Fiber.join(fiber)
 			expect(result.rows).toHaveLength(3)
 			expect(result.rows[0]?.spanId).toBe("0000000000000000")
+			expect(result.totalSpanCount).toBeUndefined()
 			expect(logs.messages).toEqual(["widened trace read hit its deadline"])
 		}),
 	)
