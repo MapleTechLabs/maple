@@ -108,7 +108,7 @@ service:
             exporters: [otlp_http/maple]
 ```
 
-Point each app at `http://localhost:4318` (`OTEL_EXPORTER_OTLP_ENDPOINT`). The receiver listens on loopback only. OTLP has no authentication, so do not bind it to a public address.
+Point each app at `http://127.0.0.1:4318` (`OTEL_EXPORTER_OTLP_ENDPOINT`). The receiver listens on IPv4 loopback only. OTLP has no authentication, so do not bind it to a public address.
 
 The host agent installer in [`deploy/host-agent`](https://github.com/MapleTechLabs/maple/tree/main/deploy/host-agent) writes this setup for you, with host log files and per-process metrics as two pipelines you can uncomment. Both add ingest volume, so they are off until you turn them on.
 

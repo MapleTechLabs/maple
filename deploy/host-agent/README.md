@@ -24,9 +24,11 @@ export OTEL_EXPORTER_OTLP_PROTOCOL="http/protobuf"
 
 gRPC is on `127.0.0.1:4317`. OTLP has no authentication, so both ports listen on loopback only. To accept OTLP from other machines, set `MAPLE_OTLP_BIND` to the address to listen on (`0.0.0.0` for every interface), and only behind a firewall: anyone who can reach the port can send data as your organization.
 
-The agent stamps its own `host.name` and environment on app telemetry that carries none. Values the app sets are kept.
+The agent adds its own `host.name` to app telemetry that carries none. It does not set an environment on app telemetry: `MAPLE_ENVIRONMENT` applies to the host's own metrics and logs, and each app names its environment itself (`OTEL_RESOURCE_ATTRIBUTES=deployment.environment.name=...`).
 
-To stop listening, delete the `traces/apps`, `metrics/apps` and `logs/apps` pipelines from the config and restart the agent.
+If another process already listens on `4317` or `4318`, the Collector cannot start. The installer checks both ports first and, when one is in use, installs without the OTLP receiver and says so, so host metrics keep flowing. `MAPLE_OTLP=off` installs without it from the start, and `MAPLE_OTLP=on` skips the check.
+
+To stop listening later, delete the `traces/apps`, `metrics/apps` and `logs/apps` pipelines from the config and restart the agent.
 
 ## Optional: host logs and process metrics
 
@@ -34,7 +36,7 @@ Both are in the config but off, because they add ingest volume. Each is one comm
 
 | Part | Pipeline | What it sends |
 | ---- | -------- | ------------- |
-| Host logs | `logs/host` | New lines from `/var/log/syslog`, `/var/log/messages` and `/var/log/system.log` (macOS). On a systemd host with no syslog file, use the `journald` receiver as the comment in the config describes. Not in the Windows config. |
+| Host logs | `logs/host` | New lines from `/var/log/syslog`, `/var/log/messages` and `/var/log/system.log` (macOS). On a systemd host with no syslog file, use the `journald` receiver as the comment in the config describes. On Windows, new records from the Application and System event log channels. |
 | Process metrics | `metrics/process` | `process.cpu.time`, `process.memory.usage`, `process.memory.virtual` and `process.disk.io` for every running process, once a minute. |
 
 Re-running the installer writes a fresh config, so uncomment the pipelines again after an upgrade.
@@ -48,7 +50,7 @@ curl -fsSL https://raw.githubusercontent.com/MapleTechLabs/maple/main/deploy/hos
   | sudo MAPLE_INGEST_KEY=YOUR_MAPLE_INGEST_KEY sh
 ```
 
-- Installs `otelcol-contrib` to `/usr/local/bin/otelcol-contrib` (SHA-256 verified against upstream `checksums.txt`)
+- Installs `otelcol-contrib` to `/usr/local/bin/otelcol-contrib` (SHA-256 verified against the upstream release checksums)
 - Writes `/etc/maple-agent/config.yaml` and a `chmod 600` `/etc/maple-agent/agent.env`
 - Validates the config and starts `maple-agent.service` (`MemoryMax=512M`)
 
@@ -88,7 +90,7 @@ MAPLE_INGEST_KEY=YOUR_MAPLE_INGEST_KEY otelcol-contrib --config deploy/host-agen
 
 ## Changing the config
 
-`install.sh` writes a copy of [`collector-config.yaml`](./collector-config.yaml), embedded in the script word for word. `install.ps1` embeds a Windows variant with no load scraper and no log files. Change all three together.
+`install.sh` writes a copy of [`collector-config.yaml`](./collector-config.yaml), embedded in the script word for word. `install.ps1` embeds a Windows variant with no load scraper, and the Windows event log in place of log files. Change all three together.
 
 ## Uninstall
 

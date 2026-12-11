@@ -168,7 +168,7 @@ Enabled by default:
 - **Cluster metrics:** node conditions, pod phases, deployment availability and namespace phases.
 - **OTLP receivers:** gRPC `:4317` and HTTP `:4318` on every node, so in-cluster apps can send traces, logs and metrics to the local agent.
 
-Off by default. Each is one flag on the `helm upgrade --install` command, and the chart's install notes list which are on:
+Off by default. Each is one flag on the `helm upgrade --install` command. If you installed with the script, run `helm upgrade` on the same release with `--reuse-values` and the flag:
 
 | Signal                   | Flag                                                | What it adds                                                                                                                      |
 | ------------------------ | --------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------- |

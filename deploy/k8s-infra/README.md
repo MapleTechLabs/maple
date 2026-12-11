@@ -64,7 +64,7 @@ For a self-hosted Maple deployment, add `--set maple.ingest.endpoint=https://you
 ## Defaults
 
 - Host metrics (including swap/paging), kubelet metrics, cluster metrics, and OTLP receiving are enabled.
-- Pod logs, Kubernetes events, Fargate metrics, GKE Autopilot mode, NVIDIA GPU/DCGM metrics, and collector self-telemetry are disabled by default to keep ingestion volume and RBAC least-privilege predictable. Each is one flag (see [Optional signals](#optional-signals)), and `helm install` prints which of the first three are on.
+- Pod logs, Kubernetes events, Fargate metrics, GKE Autopilot mode, NVIDIA GPU/DCGM metrics, and collector self-telemetry are disabled by default to keep ingestion volume and RBAC least-privilege predictable. Each is one flag (see [Optional signals](#optional-signals)). From chart `0.7.1`, the install notes print whether pod logs, Kubernetes events and collector self-telemetry are on.
 - `/var/log` and `/var/lib/docker/containers` `hostPath` volumes are mounted on the DaemonSet **only** when `presets.podLogs.enabled=true` (and `presets.gkeAutopilot.enabled=false`).
 - `otlphttp/maple` enables `retry_on_failure` (exponential backoff up to 5m) and an in-memory `sending_queue` (`queue_size: 10000`) to buffer transient ingest outages.
 - The cluster collector runs one replica by default to avoid duplicate cluster-wide metrics.
