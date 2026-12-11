@@ -333,8 +333,9 @@ presets:
         # Off by default — enable on EKS clusters that use Fargate.
         enabled: false
         collectionInterval: 30s
-    # Container stdout and stderr from every pod, read from /var/log/pods on each
-    # node. Off because it is usually the largest source of ingest volume.
+    # Container stdout and stderr, read from /var/log/pods on each node and
+    # narrowed by include and exclude below. Off because it is usually the
+    # largest source of ingest volume.
     # Turn on with: --set presets.podLogs.enabled=true
     podLogs:
         enabled: false

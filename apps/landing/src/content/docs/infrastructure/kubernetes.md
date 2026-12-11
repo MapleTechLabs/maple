@@ -170,12 +170,12 @@ Enabled by default:
 
 Off by default. Each is one flag on the `helm upgrade --install` command. If you installed with the script, run `helm upgrade` on the same release with `--reuse-values` and the flag:
 
-| Signal                   | Flag                                                | What it adds                                                                                                                      |
-| ------------------------ | --------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------- |
-| Pod logs                 | `--set presets.podLogs.enabled=true`                | Container stdout and stderr from every pod. Usually the largest source of ingest volume.                                          |
-| Kubernetes events        | `--set presets.k8sEvents.enabled=true`              | Scheduling, image pull, OOM kill and probe failure events, as log records. Low volume. Grants the collector a read of all events. |
-| Collector self-telemetry | `--set presets.collectorSelfTelemetry.enabled=true` | The collectors' own `otelcol_*` metrics, which show dropped data and queue pressure. Low volume.                                  |
-| EKS Fargate pod metrics  | `--set presets.fargateMetrics.enabled=true`         | CPU and memory for pods on Fargate, where the node agent cannot run.                                                              |
+| Signal                   | Flag                                                | What it adds                                                                                                                                                                                 |
+| ------------------------ | --------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Pod logs                 | `--set presets.podLogs.enabled=true`                | Container stdout and stderr from pods outside `kube-system`, minus the collector's own. `presets.podLogs.include` and `exclude` change the set. Usually the largest source of ingest volume. |
+| Kubernetes events        | `--set presets.k8sEvents.enabled=true`              | Scheduling, image pull, OOM kill and probe failure events, as log records. Low volume. Grants the collector a read of all events.                                                            |
+| Collector self-telemetry | `--set presets.collectorSelfTelemetry.enabled=true` | The collectors' own `otelcol_*` metrics, which show dropped data and queue pressure. Low volume.                                                                                             |
+| EKS Fargate pod metrics  | `--set presets.fargateMetrics.enabled=true`         | CPU and memory for pods on Fargate, where the node agent cannot run.                                                                                                                         |
 
 The same switches in a values file:
 
