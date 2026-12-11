@@ -1916,6 +1916,23 @@ export function buildBreakdownQuerySpec(
 		}
 	}
 
+	// A logs breakdown reads one key, so the second of an attr. and resource. pair is named.
+	const droppedLogsKey =
+		spec.source === "logs" &&
+		Arr.contains(groupByArray, "attribute") &&
+		Arr.contains(groupByArray, "resource_attribute")
+			? breakdownGroupBy === "attribute"
+				? `resource.${spec.filters?.groupByResourceAttributeKey ?? ""}`
+				: `attr.${spec.filters?.groupByAttributeKey ?? ""}`
+			: undefined
+	const warnings =
+		droppedLogsKey === undefined
+			? timeseriesResult.warnings
+			: [
+					...timeseriesResult.warnings,
+					`A logs breakdown groups by one attribute key; ignoring ${droppedLogsKey}`,
+				]
+
 	const limitRaw = query.addOns?.limit ? Str.trim(query.limit ?? "") : ""
 	const parsedLimit = limitRaw ? Number.parseInt(limitRaw, 10) : undefined
 	const limit =
@@ -1936,7 +1953,7 @@ export function buildBreakdownQuerySpec(
 			filters: (spec as { filters?: unknown }).filters,
 			limit,
 		} as QuerySpec,
-		warnings: timeseriesResult.warnings,
+		warnings,
 		error: null,
 	}
 }

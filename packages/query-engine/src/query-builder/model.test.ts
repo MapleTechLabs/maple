@@ -1205,6 +1205,21 @@ describe("query builder parity with the query engine", () => {
 			expect(decodes(resource.query)).toBe(true)
 		})
 
+		it("warns when a breakdown drops the second attribute key", () => {
+			const result = buildBreakdownQuerySpec(
+				logsDraft({ groupBy: ["attr.http.route", "resource.host.name"] }),
+			)
+			expect(result.query).toMatchObject({ kind: "breakdown", groupBy: "attribute" })
+			expect(Arr.join(result.warnings, " ")).toContain("ignoring resource.host.name")
+			const reversed = buildBreakdownQuerySpec(
+				logsDraft({ groupBy: ["resource.host.name", "attr.http.route"] }),
+			)
+			expect(reversed.query).toMatchObject({ groupBy: "resource_attribute" })
+			expect(Arr.join(reversed.warnings, " ")).toContain("ignoring attr.http.route")
+			const single = buildBreakdownQuerySpec(logsDraft({ groupBy: ["attr.http.route"] }))
+			expect(single.warnings).toEqual([])
+		})
+
 		it("keeps the where clause filters beside the group key", () => {
 			const result = buildTimeseriesQuerySpec(
 				logsDraft({ whereClause: 'severity = "ERROR"', groupBy: ["attr.http.route"] }),

@@ -436,7 +436,7 @@ const queriesSection = (): string => {
 				Arr.map(TRACES_NUMERIC_AGGREGATIONS, (fn) => `\`${fn}\``),
 				", ",
 			)}.`,
-			"This is the **only** place a bare `p50`/`p95`/`p99` is valid; latency percentiles are",
+			"On traces this is the **only** place a bare `p50`/`p95`/`p99` is valid; latency percentiles are",
 			"spelled `p95_duration`. On metrics a bare percentile is the quantile of the metric itself",
 			"(estimated from the merged buckets of a histogram).",
 			"",
