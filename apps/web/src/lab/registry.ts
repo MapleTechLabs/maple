@@ -1333,6 +1333,14 @@ export const LAB_ENTRIES: ReadonlyArray<LabEntry> = [
 		session: "none",
 	},
 	{
+		path: "/lab/dashboard-widget-units",
+		title: "Dashboard widget units",
+		description:
+			"The widget editor on a chart saved with no unit, over the OTel HTTP duration histogram (seconds): `?item=declared` reads the unit the metric reports, `?item=undeclared` falls back to the name.",
+		kind: "lab",
+		session: "none",
+	},
+	{
 		path: "/lab/promql-widget",
 		title: "PromQL widget",
 		description:

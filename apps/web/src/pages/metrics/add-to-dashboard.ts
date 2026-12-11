@@ -4,11 +4,9 @@ import { TimeRangeSchema } from "@maple/domain/http"
 import { resolveRelativeRangeToWarehouse } from "@maple/query-client"
 import type { MetricsQueryDraftSchema, QueryComparisonSchema } from "@maple/query-model"
 import { LoadFailure } from "@maple/views/data/load-failure"
-import { widgetUnitFromOtel } from "@maple/views/lib/otel-units"
 import { makeQueryDataSource } from "@maple/widgets/dashboard"
 import { Option, Schema } from "effect"
 import { inferDisplayUnitForQuery } from "../dashboards/widget/drafts"
-import { keepsMetricUnit } from "./detail-derive"
 
 /** One write at a time; while one is out the dialog stays open, so its answer never navigates a dismissed one. */
 export const Busy = Schema.Union([
@@ -55,10 +53,11 @@ export const explorerTimeRangeOf = (
 		() => ({ type: "relative", value: readablePreset(search.timePreset) ?? defaultPreset }),
 	)
 
-/** The declared OTel unit when the aggregation keeps it and the widget catalogue has it, else the inferred one. */
+/** The widget editor's own rule, so the saved unit is the one the editor would pick for this metric. */
 const displayUnitOf = (draft: typeof MetricsQueryDraftSchema.Type, declaredUnit: string) =>
-	(keepsMetricUnit(draft.aggregation) ? widgetUnitFromOtel(declaredUnit, draft.metricName) : undefined) ??
-	inferDisplayUnitForQuery(draft)
+	inferDisplayUnitForQuery(draft, {
+		[`${draft.metricName ?? ""}::${draft.metricType ?? ""}`]: declaredUnit,
+	})
 
 /** The chart widget with a fresh query id, never the explorer's own. */
 export const widgetOf = (

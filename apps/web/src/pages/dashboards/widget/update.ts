@@ -18,7 +18,8 @@ import { widgetOf, WidgetEditorDef, type WidgetEditorModel } from "./def"
 import { GenerateListQueryId, SaveDashboardWidget } from "./messages"
 import { editUpdate } from "./update-edits"
 import { sourceUpdate } from "./update-source"
-import { withDefaultMetric } from "./metric-default"
+import { metricUnitsOf } from "../../../kit/query-builder/metric-options"
+import { withDeclaredUnits, withDefaultMetric } from "./metric-default"
 
 type Impl = Parameters<typeof WidgetEditorDef.make>[0]
 type Update = Extract<Impl["update"], { readonly ReadClock: unknown }>
@@ -58,6 +59,7 @@ export const apply = ($: $, listQueryId: string | null) => {
 				widget,
 				withListQueryId(model.state, listQueryId),
 				editedSourceOf(model, "draft"),
+				model.metricUnits,
 			),
 		}),
 	)
@@ -116,6 +118,20 @@ export const update: Impl["update"] = {
 	...shellUpdate,
 	...editUpdate,
 	...sourceUpdate,
-	ReceivedMetricOptions: ($, { options }) =>
-		$.model.state === null ? $.model : $.evolve({ state: withDefaultMetric($.model.state, options) }),
+	ReceivedMetricOptions: ($, { options }) => {
+		const metricUnits = { ...$.model.metricUnits, ...metricUnitsOf(options) }
+		return $.evolve({
+			metricUnits,
+			state: $.model.state === null ? null : withDefaultMetric($.model.state, options, metricUnits),
+		})
+	},
+	ReceivedMetricUnits: ($, { units }) => {
+		const metricUnits = { ...$.model.metricUnits, ...units }
+		const widget = widgetOf($.props, $.queries)
+		return $.set(
+			widget === null
+				? { ...$.model, metricUnits }
+				: withDeclaredUnits({ ...$.model, metricUnits }, widget.display.unit, metricUnits),
+		)
+	},
 }

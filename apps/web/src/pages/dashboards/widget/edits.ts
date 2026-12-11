@@ -8,7 +8,7 @@ import {
 } from "@maple/query-client/query-builder"
 import { fromPanelType } from "../model/kit/chart-registry"
 import { switchDataSource } from "../../../kit/query-builder/change"
-import { inferDefaultUnitForQueries } from "./drafts"
+import { inferDefaultUnitForQueries, type MetricUnits } from "./drafts"
 import type { EditorState, QueryDraft } from "./editor-state"
 import { Array as Arr, Option } from "effect"
 
@@ -22,21 +22,33 @@ export const updateQuery = (
 })
 
 /** A change that can move the inferred unit: the unit follows the queries when they agree. */
-export const withInferredUnit = (state: EditorState): EditorState => ({
+export const withInferredUnit = (state: EditorState, units: MetricUnits): EditorState => ({
 	...state,
-	unit: inferDefaultUnitForQueries(state.queries) ?? state.unit,
+	unit: inferDefaultUnitForQueries(state.queries, units) ?? state.unit,
 })
 
-export const setAggregation = (state: EditorState, queryId: string, aggregation: string): EditorState =>
-	withInferredUnit(updateQuery(state, queryId, (query) => ({ ...query, aggregation })))
+export const setAggregation = (
+	state: EditorState,
+	queryId: string,
+	aggregation: string,
+	units: MetricUnits,
+): EditorState =>
+	withInferredUnit(
+		updateQuery(state, queryId, (query) => ({ ...query, aggregation })),
+		units,
+	)
 
 export const setDataSource = (
 	state: EditorState,
 	queryId: string,
 	dataSource: QueryBuilderDataSource,
+	units: MetricUnits,
 ): EditorState =>
 	reconcileFunnelSource(
-		withInferredUnit(updateQuery(state, queryId, (query) => switchDataSource(query, dataSource))),
+		withInferredUnit(
+			updateQuery(state, queryId, (query) => switchDataSource(query, dataSource)),
+			units,
+		),
 	)
 
 /** A default draft under the next letter. */

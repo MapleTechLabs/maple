@@ -15,13 +15,8 @@ import { QueryChange } from "../../../kit/query-builder/change"
 import { ProductEdit } from "./product-edit"
 import { LegendPosition, PointsMode } from "./editor-state"
 import { TimeSearchPatch } from "../../../kit/TimeRangePicker"
+import { MetricOptionSchema } from "../../../kit/query-builder/metric-options"
 import { LiveWidgetBoard } from "../../../queries/dashboard-widget"
-
-const MetricOption = Schema.Struct({
-	value: Schema.String,
-	label: Schema.String,
-	isMonotonic: Schema.Boolean,
-})
 
 export const FormulaTextField = Schema.Literals(["expression", "legend"])
 export type FormulaTextField = typeof FormulaTextField.Type
@@ -35,7 +30,9 @@ export const WidgetEditorMessage = UiSchema.TaggedEnum({
 	ReceivedBoard: { document: Schema.NullOr(DashboardDocument) },
 	MeasuredPreview: { widthPx: Schema.Number },
 	/** The metric list answered: the first metric fills any metrics query that has none. */
-	ReceivedMetricOptions: { options: Schema.Array(MetricOption) },
+	ReceivedMetricOptions: { options: Schema.Array(MetricOptionSchema) },
+	/** The picked metrics' declared units answered: a unit the editor inferred follows them. */
+	ReceivedMetricUnits: { units: Schema.Record(Schema.String, Schema.String) },
 	/** The preview's own window (never saved), and the Custom override's window. */
 	PickedPreviewRange: { patch: TimeSearchPatch },
 	PickedWidgetRange: { patch: TimeSearchPatch },

@@ -4,8 +4,13 @@ import { applyQueryChange } from "./change"
 import { pickedMetric } from "./metric-options"
 
 const OPTIONS = [
-	{ value: "shop.orders.created::sum", label: "shop.orders.created (sum)", isMonotonic: true },
-	{ value: "process.cpu.utilization::gauge", label: "process.cpu.utilization (gauge)", isMonotonic: false },
+	{ value: "shop.orders.created::sum", label: "shop.orders.created (sum)", isMonotonic: true, unit: "" },
+	{
+		value: "process.cpu.utilization::gauge",
+		label: "process.cpu.utilization (gauge)",
+		isMonotonic: false,
+		unit: "1",
+	},
 ]
 
 describe("metric picker", () => {

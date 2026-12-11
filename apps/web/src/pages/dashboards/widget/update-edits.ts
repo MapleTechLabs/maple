@@ -17,6 +17,7 @@ import {
 	updateQuery,
 	withInferredUnit,
 } from "./edits"
+import type { MetricUnits } from "./drafts"
 import type { EditorState } from "./editor-state"
 import { trackStoredSource, validationErrorOf } from "./lowering"
 import { reseedForType } from "./raw-sql"
@@ -45,7 +46,12 @@ export const editState = ($: $, edit: (state: EditorState) => EditorState) =>
 		: $.evolve({ state: trackStoredSource($.model.initial, edit($.model.state)) })
 
 /** A rail select's value written into the state, by which select it is. */
-export const applySelectValue = (state: EditorState, id: string, value: string): EditorState => {
+export const applySelectValue = (
+	state: EditorState,
+	id: string,
+	value: string,
+	units: MetricUnits,
+): EditorState => {
 	switch (id) {
 		case "unit":
 			return { ...state, unit: value === "duration" ? "duration_ms" : value }
@@ -70,6 +76,7 @@ export const applySelectValue = (state: EditorState, id: string, value: string):
 				{ ...state, funnel: { ...state.funnel, source: "query_set" } },
 				first.id,
 				found.value,
+				units,
 			)
 		}
 		case "heatmap-colors":
@@ -89,13 +96,21 @@ export const applySelectValue = (state: EditorState, id: string, value: string):
 }
 
 /** A query panel's change; source and aggregation also move the inferred unit. */
-const applyQueryEdit = (state: EditorState, queryId: string, change: QueryChange): EditorState =>
+const applyQueryEdit = (
+	state: EditorState,
+	queryId: string,
+	change: QueryChange,
+	units: MetricUnits,
+): EditorState =>
 	change._tag === "SetSource"
-		? setDataSource(state, queryId, change.source)
+		? setDataSource(state, queryId, change.source, units)
 		: change._tag === "SetAggregation"
-			? setAggregation(state, queryId, change.aggregation)
+			? setAggregation(state, queryId, change.aggregation, units)
 			: change._tag === "SetMetric"
-				? withInferredUnit(updateQuery(state, queryId, (query) => applyQueryChange(query, change)))
+				? withInferredUnit(
+						updateQuery(state, queryId, (query) => applyQueryChange(query, change)),
+						units,
+					)
 				: updateQuery(state, queryId, (query) => applyQueryChange(query, change))
 
 const metricOptionsOf = ($: $) =>
@@ -129,12 +144,14 @@ export const editUpdate = {
 							breakdownPicked($.model.state, value, $.model.breakdownAttribute.key),
 						),
 					})
-			: editState($, (state) => applySelectValue(state, id, value)),
+			: editState($, (state) => applySelectValue(state, id, value, $.model.metricUnits)),
 	ChangedQuery: ($: $, { queryId, change }: { readonly queryId: string; readonly change: QueryChange }) =>
-		editState($, (state) => applyQueryEdit(state, queryId, change)),
+		editState($, (state) => applyQueryEdit(state, queryId, change, $.model.metricUnits)),
 	PickedMetric: ($: $, { queryId, value }: { readonly queryId: string; readonly value: string }) => {
 		const change = pickedMetric(value, metricOptionsOf($))
-		return change === null ? $.model : editState($, (state) => applyQueryEdit(state, queryId, change))
+		return change === null
+			? $.model
+			: editState($, (state) => applyQueryEdit(state, queryId, change, $.model.metricUnits))
 	},
 	ChangedMetricSearch: ($: $, { search }: { readonly search: string }) =>
 		$.evolve({ metricSearch: search }),
