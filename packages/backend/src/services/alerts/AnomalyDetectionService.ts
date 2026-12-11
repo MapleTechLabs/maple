@@ -1182,11 +1182,17 @@ const make: Effect.Effect<
 
 		// Hours a maintenance window covered are left out, so planned spikes do not widen the baseline.
 		const hours = hoursBySeries(excludeMaintenanceHours(baselineRows, exclusions))
+		const unexcludedHours = exclusions.length === 0 ? hours : hoursBySeries(baselineRows)
 		const series: GoldenSignalSeries[] = []
 		for (const key of new Set([...current.keys(), ...hours.keys()])) {
 			const { serviceName, deploymentEnv } = splitKey(key)
 			if (!watched(deploymentEnv)) continue
 			const windows = windowBaseline(hours.get(key) ?? new Map(), nowMs, blendGoldenHours)
+			const unexcluded =
+				hours === unexcludedHours
+					? windows.all.length
+					: windowBaseline(unexcludedHours.get(key) ?? new Map(), nowMs, blendGoldenHours).all
+							.length
 			const cur = current.get(key)
 			series.push({
 				serviceName,
@@ -1198,6 +1204,7 @@ const make: Effect.Effect<
 				},
 				baseline: windows.all,
 				sameTime: windows.sameTime,
+				maintenanceWindows: unexcluded - windows.all.length,
 			})
 		}
 		// Bound per-org work to the busiest series.

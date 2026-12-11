@@ -12,15 +12,15 @@ Anomalies are for the problems you did not write an alert for. For a threshold y
 
 ## What is watched
 
-| Signal           | API key        | Per                     | Opens when                                                                                                            |
-| ---------------- | -------------- | ----------------------- | --------------------------------------------------------------------------------------------------------------------- |
-| **Error rate**   | `error_rate`   | service and environment | The share of failed requests is well above its baseline, at least 2 percentage points higher, with at least 5 errors. |
-| **p95 latency**  | `latency_p95`  | service and environment | p95 latency is well above its baseline and at least 100 ms slower.                                                    |
-| **Throughput**   | `throughput`   | service and environment | A service with steady traffic drops below 5% of its usual request rate (near-total traffic loss).                     |
-| **Log volume**   | `log_volume`   | service and environment | The rate of error-level logs is well above its baseline.                                                              |
-| **Error spikes** | `error_spike`  | error fingerprint       | One error fingerprint (unique exception type + stack) occurs far more often in 30 minutes than in a typical half hour. |
+| Signal           | API key       | Per                     | Opens when                                                                                                             |
+| ---------------- | ------------- | ----------------------- | ---------------------------------------------------------------------------------------------------------------------- |
+| **Error rate**   | `error_rate`  | service and environment | The share of failed requests is well above its baseline, at least 2 percentage points higher, with at least 5 errors.  |
+| **p95 latency**  | `latency_p95` | service and environment | p95 latency is at least twice its baseline, 250 ms slower, and slower than any recent window.                          |
+| **Throughput**   | `throughput`  | service and environment | A service with steady traffic drops below 5% of its usual rate and half its quietest recent rate.                      |
+| **Log volume**   | `log_volume`  | service and environment | The rate of error-level logs is well above its baseline.                                                               |
+| **Error spikes** | `error_spike` | error fingerprint       | One error fingerprint (unique exception type + stack) occurs far more often in 30 minutes than in a typical half hour. |
 
-**Throughput** anomalies only fire on near-total loss of a stream that is normally busy, at least one request a minute. A slow day does not open an anomaly.
+**Throughput** anomalies only fire on near-total loss of a stream that is normally busy, at least one request a minute, with traffic in every baseline window. A slow day, or a quiet spell like ones the service had in the past week, does not open an anomaly.
 
 **Error spikes** only apply to errors Maple has seen for more than a day. A brand-new error opens an [issue](/docs/errors/overview) instead.
 
@@ -38,9 +38,9 @@ The baseline is the median of those windows. The spread around the median is mea
 - It is a set multiple above the median.
 - It is past a minimum absolute change.
 
-Requiring all three keeps quiet services from paging on noise.
+Requiring all three keeps quiet services from paging on noise. Latency also has to be 1.2 times slower than the slowest baseline window, because latency has long tails: a p95 the service reached last week is not news.
 
-Traffic loss is the exception. It breaches when the request rate falls below 5% of the median.
+Traffic loss is the exception. It breaches when the request rate falls below 5% of the median and below half of the quietest baseline window. Windows left out for maintenance still count as covered.
 
 Maple also checks the same window on its own. When a service is slow or failing at this time on most previous days, for example during a nightly job, that behavior is normal for the service and does not open an anomaly.
 
@@ -60,6 +60,8 @@ An anomaly opens after 2 breaching checks in a row (10 minutes). Traffic loss ne
 An anomaly resolves after 3 healthy checks in a row, or 1 for traffic loss once requests come back. An anomaly with no breach for an hour resolves on its own. You can also resolve one by hand.
 
 An anomaly that breaches again within 6 hours of resolving reopens instead of opening a new anomaly, and its reopen count goes up. Each reopen makes the anomaly wait longer before it resolves again, up to 3 times as long. A flapping signal then stays one open anomaly instead of resolving and reopening every hour.
+
+A signal that resolved does not open a new anomaly for 3 hours.
 
 Error spikes on one service and environment are grouped into one anomaly with every fingerprint listed.
 

@@ -262,6 +262,8 @@ export interface GoldenSignalSeries {
 	readonly baseline: ReadonlyArray<{ requestCount: number; errorCount: number; p95Ms: number }>
 	/** The unshifted windows of `baseline`: this time of day on previous days. */
 	readonly sameTime: ReadonlyArray<{ requestCount: number; errorCount: number; p95Ms: number }>
+	/** Baseline windows dropped for maintenance; they still count as covered for throughput. */
+	readonly maintenanceWindows?: number
 }
 
 export interface LogVolumeSeries {
@@ -563,7 +565,8 @@ export function evaluateGoldenSignals(
 			m * THROUGHPUT_OUTAGE_FRACTION,
 			THROUGHPUT_WEEK_MIN_FACTOR * Math.min(...rates),
 		)
-		const hasContinuousBaseline = baseline.length >= THROUGHPUT_MIN_BASELINE_SAMPLES
+		const hasContinuousBaseline =
+			baseline.length + (series.maintenanceWindows ?? 0) >= THROUGHPUT_MIN_BASELINE_SAMPLES
 		const hasEnoughExpectedTraffic = m >= THROUGHPUT_MIN_BASELINE_RPM
 		const breached = hasContinuousBaseline && hasEnoughExpectedTraffic && ratePerMin < threshold
 

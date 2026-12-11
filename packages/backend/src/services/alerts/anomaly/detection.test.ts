@@ -255,6 +255,17 @@ describe("evaluateGoldenSignals — throughput", () => {
 		expect(byKey(evals, "throughput").status).toBe("healthy")
 	})
 
+	it("counts windows dropped for maintenance as covered", () => {
+		const evals = evaluateGoldenSignals(
+			{
+				...goldenSeries({ requestCount: 0, errorCount: 0, p95Ms: 0 }, goldenBaseline().slice(0, 19)),
+				maintenanceWindows: 2,
+			},
+			normalConfig,
+		)
+		expect(byKey(evals, "throughput").status).toBe("breached")
+	})
+
 	it("stays healthy above half the quietest baseline window", () => {
 		// A usage-driven lull: one window this week ran at 1/min, so 0.67/min is not an outage.
 		const baseline = [...goldenBaseline().slice(0, 20), { requestCount: 60, errorCount: 0, p95Ms: 200 }]
