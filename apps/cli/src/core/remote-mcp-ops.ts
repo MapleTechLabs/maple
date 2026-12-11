@@ -203,7 +203,7 @@ export const searchTraces = (
 			service: Option.getOrUndefined(p.service),
 			span_name: Option.getOrUndefined(p.spanName),
 			// `--span-name` is documented as a substring match.
-			span_name_match: Option.getOrUndefined(Option.as(p.spanName, "contains")),
+			span_name_match: Option.isSome(p.spanName) ? "contains" : undefined,
 			has_error: p.hasError ? true : undefined,
 			min_duration_ms: Option.getOrUndefined(p.minDurationMs),
 			max_duration_ms: Option.getOrUndefined(p.maxDurationMs),

@@ -19,7 +19,7 @@ export const users = Command.make("users", {
 	),
 	start: f.start,
 	end: f.end,
-	search: Flag.optional(
+	search: f.optionalText(
 		Flag.String("search").pipe(
 			Flag.withAlias("q"),
 			Flag.withDescription("Part of a user's id, name or email"),
@@ -222,7 +222,7 @@ export const events = Command.make("events", {
 			),
 		),
 	),
-	search: Flag.optional(
+	search: f.optionalText(
 		Flag.String("search").pipe(Flag.withAlias("q"), Flag.withDescription("Part of the event name")),
 	),
 	limit: f.limitWithDefault(50),

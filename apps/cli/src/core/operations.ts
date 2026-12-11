@@ -1216,7 +1216,7 @@ const remoteMetricSeries = (client: MapleV2Client, p: MetricSeriesInput) =>
 		}
 		const list = yield* Remote.listMetrics(client, {
 			range: p.range,
-			search: Option.some(p.name),
+			search: Option.liftPredicate(p.name, Str.isNonEmpty),
 			service: p.service,
 			limit: 100,
 		})

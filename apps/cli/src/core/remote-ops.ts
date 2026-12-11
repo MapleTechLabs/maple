@@ -520,7 +520,7 @@ const TRACE_AGGREGATIONS = [
 
 type TraceGroupBy = "service" | "span_name" | "status_code" | "http_method"
 
-const traceGroupBy = (groupBy?: string): TraceGroupBy | undefined =>
+const traceGroupBy = (groupBy: string): TraceGroupBy | undefined =>
 	groupBy === "service" || groupBy === "span_name" || groupBy === "status_code" || groupBy === "http_method"
 		? groupBy
 		: undefined
