@@ -1,0 +1,177 @@
+#!/usr/bin/env bun
+/**
+ * Rewrites scripts/oxlint-plugins/undefined-map-baseline.json: how many hand-written `undefined`
+ * maps each file may keep while the repo moves to `UndefinedOr.map` (`maple/no-manual-undefined-map`).
+ * Run it in a PR that converts a folder (`MAPLE_UNDEFINED_MAP_BASELINE=off bunx oxlint -c
+ * .oxlintrc.effect.json --fix <folder>`, then oxfmt the changed files). Delete it, the JSON and
+ * the allowance in maple.mjs once the list is empty.
+ *
+ * A file's count may only fall, with one exception: an open pull request whose merge with this
+ * tree has more sites keeps that many. Its checks may have passed before the rule or a conversion
+ * landed, and CI lints the merge, so without the room it would turn main red. `--allow-increase`
+ * is for a rule change that finds more, never for new code.
+ */
+import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs"
+import { tmpdir } from "node:os"
+import { dirname, join } from "node:path"
+import { Array as Arr, Record as Rec, Schema, String as Str } from "effect"
+
+const RULE = "maple/no-manual-undefined-map"
+const root = join(import.meta.dir, "..")
+const baselineFile = join(root, "scripts/oxlint-plugins/undefined-map-baseline.json")
+const allowIncrease = process.argv.includes("--allow-increase")
+// What `bun run lint` covers.
+const TARGETS = ["alchemy.run.ts", "scripts", "test", "apps", "packages", "lib", "examples"]
+const SOURCE = /\.(ts|tsx|mts|cts)$/
+
+const Counts = Schema.Record(Schema.String, Schema.Number)
+const Report = Schema.Struct({
+	diagnostics: Schema.Array(
+		Schema.Struct({ code: Schema.optional(Schema.String), filename: Schema.String }),
+	),
+})
+const LintConfig = Schema.Struct({
+	overrides: Schema.Array(
+		Schema.Struct({
+			files: Schema.Array(Schema.String),
+			rules: Schema.Record(Schema.String, Schema.Unknown),
+		}),
+	),
+})
+const OpenPulls = Schema.Array(Schema.Struct({ number: Schema.Number, headRefOid: Schema.String }))
+const encodeJsonTabbed = Schema.encodeSync(Schema.fromJsonString(Schema.Unknown, { space: "\t" }))
+
+const run = (command: ReadonlyArray<string>, cwd = root) => {
+	const result = Bun.spawnSync([...command], {
+		cwd,
+		env: { ...process.env, MAPLE_UNDEFINED_MAP_BASELINE: "off" },
+		stdout: "pipe",
+		stderr: "pipe",
+	})
+	return { ok: result.exitCode === 0, out: result.stdout.toString(), err: result.stderr.toString() }
+}
+
+// Only this rule, with the scope the real config gives it, so the same file works in a copy of the tree.
+const realConfig = Schema.decodeUnknownSync(LintConfig)(
+	Bun.JSONC.parse(readFileSync(join(root, ".oxlintrc.effect.json"), "utf8")),
+)
+const ruleConfig = encodeJsonTabbed({
+	plugins: [],
+	jsPlugins: [join(root, "scripts/oxlint-plugins/maple.mjs")],
+	categories: { correctness: "off" },
+	rules: { [RULE]: "error" },
+	overrides: Arr.map(
+		Arr.filter(realConfig.overrides, (override) => RULE in override.rules),
+		(override) => ({ files: override.files, rules: { [RULE]: override.rules[RULE] } }),
+	),
+})
+
+/** Sites per file under `cwd`, which holds the tree (or the changed part of one) to count. */
+const countsIn = (cwd: string, targets: ReadonlyArray<string>): Record<string, number> => {
+	const config = join(cwd, ".undefined-map-oxlintrc.json")
+	writeFileSync(config, ruleConfig)
+	const lint = run(
+		[join(root, "node_modules/.bin/oxlint"), "-c", config, "--format", "json", ...targets],
+		cwd,
+	)
+	rmSync(config)
+	const { diagnostics } = Schema.decodeSync(Schema.fromJsonString(Report))(lint.out)
+	const counts: Record<string, number> = {}
+	for (const { code, filename } of diagnostics) {
+		if (code !== "maple(no-manual-undefined-map)") continue
+		const file = filename.replaceAll("\\", "/")
+		counts[file] = (counts[file] ?? 0) + 1
+	}
+	return counts
+}
+
+/** Sites per changed file in each open pull request, merged with this tree. Conflicts are skipped: they need a rebase, which lints again. */
+const openPullCounts = (): ReadonlyArray<{
+	readonly pull: number
+	readonly counts: Record<string, number>
+}> => {
+	const listed = run([
+		"gh",
+		"pr",
+		"list",
+		"--state",
+		"open",
+		"--limit",
+		"500",
+		"--json",
+		"number,headRefOid",
+	])
+	if (!listed.ok) {
+		console.error(`Could not list open pull requests, which the baseline keeps room for:\n${listed.err}`)
+		process.exit(1)
+	}
+	const pulls = Schema.decodeSync(Schema.fromJsonString(OpenPulls))(listed.out)
+	if (pulls.length === 0) return []
+	const fetched = run([
+		"git",
+		"fetch",
+		"--quiet",
+		"origin",
+		...Arr.map(pulls, (pull) => `refs/pull/${pull.number}/head`),
+	])
+	if (!fetched.ok) {
+		console.error(`Could not fetch the open pull requests:\n${fetched.err}`)
+		process.exit(1)
+	}
+	// The real path: oxlint matches override globs against it, and macOS's tmpdir is a symlink.
+	const scratch = realpathSync(mkdtempSync(join(tmpdir(), "undefined-map-pulls-")))
+	const results = Arr.map(pulls, (pull) => {
+		const merged = run(["git", "merge-tree", "--write-tree", "HEAD", pull.headRefOid])
+		const tree = Str.trim(merged.out.split("\n")[0] ?? "")
+		if (!merged.ok || tree === "") return { pull: pull.number, counts: {} }
+		const changed = Arr.filter(
+			run(["git", "diff", "--name-only", "--diff-filter=AM", "HEAD", tree]).out.split("\n"),
+			(file) =>
+				SOURCE.test(file) &&
+				Arr.some(TARGETS, (target) => file === target || file.startsWith(`${target}/`)),
+		)
+		if (changed.length === 0) return { pull: pull.number, counts: {} }
+		const copy = join(scratch, String(pull.number))
+		for (const file of changed) {
+			mkdirSync(dirname(join(copy, file)), { recursive: true })
+			writeFileSync(join(copy, file), run(["git", "cat-file", "blob", `${tree}:${file}`]).out)
+		}
+		return { pull: pull.number, counts: countsIn(copy, ["."]) }
+	})
+	rmSync(scratch, { recursive: true, force: true })
+	return results
+}
+
+const current = countsIn(root, TARGETS)
+const previous = Schema.decodeSync(Schema.fromJsonString(Counts))(readFileSync(baselineFile, "utf8"))
+
+const grew = Arr.filter(Rec.toEntries(current), ([file, count]) => count > (previous[file] ?? 0))
+if (grew.length > 0 && !allowIncrease) {
+	console.error(
+		"These files gained hand-written `undefined` maps. Convert them (`bunx oxlint -c .oxlintrc.effect.json --fix <file>`) instead of growing the baseline:\n",
+	)
+	for (const [file, count] of grew.slice(0, 40))
+		console.error(`  ${file}: ${previous[file] ?? 0} → ${count}`)
+	if (grew.length > 40) console.error(`  … and ${grew.length - 40} more`)
+	process.exit(1)
+}
+
+const next = { ...current }
+const held: Array<string> = []
+for (const { pull, counts } of openPullCounts()) {
+	for (const [file, count] of Rec.toEntries(counts)) {
+		if (count <= (current[file] ?? 0)) continue
+		held.push(`  #${pull}  ${file}: ${current[file] ?? 0} → ${count}`)
+		next[file] = Math.max(next[file] ?? 0, count)
+	}
+}
+
+const sorted = Rec.fromEntries(Rec.toEntries(next).sort(([a], [b]) => Str.localeCompare(b)(a)))
+writeFileSync(baselineFile, `${encodeJsonTabbed(sorted)}\n`)
+
+const total = (counts: Record<string, number>) =>
+	Arr.reduce(Rec.values(counts), 0, (sum, count) => sum + count)
+console.log(
+	`undefined-map baseline: ${total(previous)} → ${total(sorted)} tolerated sites in ${Rec.keys(sorted).length} files (${total(current)} in this tree)`,
+)
+if (held.length > 0) console.log(`Room kept for open pull requests:\n${held.join("\n")}`)

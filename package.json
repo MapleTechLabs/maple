@@ -53,6 +53,7 @@
 		"tla:check": "bun run ./scripts/tla-check.ts",
 		"secrets:drift": "bun run ./scripts/secret-drift.ts",
 		"lint:ui-baseline": "bun run ./scripts/ui-kit-baseline.ts",
+		"lint:undefined-map-baseline": "bun run ./scripts/undefined-map-baseline.ts",
 		"ui:index": "bun run ./scripts/gen-ui-kit-index.ts",
 		"ui:patterns": "bun run ./scripts/ui-class-patterns.ts",
 		"ui:patterns:check": "bun run ./scripts/ui-class-patterns.ts --check",

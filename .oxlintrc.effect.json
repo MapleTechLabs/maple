@@ -80,6 +80,9 @@
 		// Collections go through effect/Array, String and Record. The few native sites left carry a
 		// directive with the reason (function replacers, per-character loops, non-record types).
 		"effecttsgo/prefer-effect-array": "error",
+		// `UndefinedOr.map`, not `x === undefined ? undefined : f(x)`. Autofixable; files being converted
+		// are listed in scripts/oxlint-plugins/undefined-map-baseline.json.
+		"maple/no-manual-undefined-map": "error",
 		"effecttsgo/prefer-effect-record": "error",
 		"effecttsgo/prefer-effect-string": "error",
 		"effecttsgo/strict-effect-provide": "error",
@@ -211,6 +214,33 @@
 				"effecttsgo/prefer-effect-array": "off",
 				"effecttsgo/prefer-effect-record": "off",
 				"effecttsgo/prefer-effect-string": "off"
+			}
+		},
+		// The same list without `**/tools/**`, which also matches the MCP tools: packages that cannot
+		// import `effect`, plain scripts, and lib/promql's per-sample evaluator.
+		{
+			"files": [
+				"alchemy.run.ts",
+				"examples/**",
+				"scripts/**",
+				"**/scripts/**",
+				"**/bench/**",
+				"**/bench-harness.ts",
+				"**/*.config.ts",
+				"apps/ingest/**",
+				"apps/landing/**",
+				"packages/browser/**",
+				"packages/browser-session/**",
+				"packages/otel-collector-maple-exporter/**",
+				"packages/sdk-core/**",
+				"lib/ai-model-catalog/**",
+				"lib/oxlint-config/**",
+				"lib/grid-engine/**",
+				"lib/prometheus-otlp/**",
+				"lib/promql/**"
+			],
+			"rules": {
+				"maple/no-manual-undefined-map": "off"
 			}
 		},
 		// Host APIs on purpose: the customer SDK exports a Promise surface and keeps Schema out of its

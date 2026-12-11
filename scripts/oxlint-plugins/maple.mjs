@@ -706,6 +706,8 @@ import { eventRules } from "./event-rules.mjs"
 import { systomicRules } from "./systomic-rules.mjs"
 import { uiKitRules } from "./ui-kit-rules.mjs"
 import { conventionRules } from "./convention-rules.mjs"
+import { noManualUndefinedMap } from "../../lib/oxlint-config/plugins/undefined-map.mjs"
+import { undefinedMapAllowance } from "./undefined-map-baseline.mjs"
 
 export default {
 	meta: { name: "maple" },
@@ -722,6 +724,8 @@ export default {
 		"no-date-parse": noDateParse,
 		"no-effect-die": noEffectDie,
 		"no-effect-or-die": noEffectOrDie,
+		// Shared with the published preset (lib/oxlint-config); here with a per-file burndown.
+		"no-manual-undefined-map": noManualUndefinedMap({ allowanceFor: undefinedMapAllowance }),
 		"no-ordie-compiled-query": noOrDieCompiledQuery,
 		"no-raw-tool-layer": noRawToolLayer,
 		"no-react-use-effect": noReactUseEffect,
