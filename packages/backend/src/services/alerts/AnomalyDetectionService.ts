@@ -74,6 +74,7 @@ import {
 	ERROR_SPIKE_MIN_COUNT,
 	errorSpikeBaselineKey,
 	excludeMaintenanceHours,
+	maintenanceWindowsDropped,
 	evaluateErrorSpike,
 	evaluateGoldenSignals,
 	evaluateLogVolume,
@@ -1188,11 +1189,6 @@ const make: Effect.Effect<
 			const { serviceName, deploymentEnv } = splitKey(key)
 			if (!watched(deploymentEnv)) continue
 			const windows = windowBaseline(hours.get(key) ?? new Map(), nowMs, blendGoldenHours)
-			const unexcluded =
-				hours === unexcludedHours
-					? windows.all.length
-					: windowBaseline(unexcludedHours.get(key) ?? new Map(), nowMs, blendGoldenHours).all
-							.length
 			const cur = current.get(key)
 			series.push({
 				serviceName,
@@ -1204,7 +1200,14 @@ const make: Effect.Effect<
 				},
 				baseline: windows.all,
 				sameTime: windows.sameTime,
-				maintenanceWindows: unexcluded - windows.all.length,
+				maintenanceWindows:
+					hours === unexcludedHours
+						? 0
+						: maintenanceWindowsDropped(
+								unexcludedHours.get(key) ?? new Map(),
+								hours.get(key) ?? new Map(),
+								nowMs,
+							),
 			})
 		}
 		// Bound per-org work to the busiest series.

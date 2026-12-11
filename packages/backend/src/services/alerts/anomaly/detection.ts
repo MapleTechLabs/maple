@@ -199,6 +199,15 @@ export function windowBaseline<T, S>(
 	return { all, sameTime }
 }
 
+/** Baseline windows the maintenance exclusions removed: windows over all hours minus those over the kept ones. */
+export const maintenanceWindowsDropped = <T>(
+	allHours: ReadonlyMap<number, T>,
+	keptHours: ReadonlyMap<number, T>,
+	nowMs: number,
+): number =>
+	windowBaseline(allHours, nowMs, (a) => a).all.length -
+	windowBaseline(keptHours, nowMs, (a) => a).all.length
+
 export interface GoldenHour {
 	readonly requestCount: number
 	readonly errorCount: number

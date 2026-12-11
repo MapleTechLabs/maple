@@ -5,6 +5,7 @@ import {
 	errorSpikeBaselineKey,
 	evaluateErrorSpike,
 	excludeMaintenanceHours,
+	maintenanceWindowsDropped,
 	isBaselineHourExcluded,
 	evaluateGoldenSignals,
 	evaluateLogVolume,
@@ -711,6 +712,28 @@ describe("latency baseline across hours with different distributions", () => {
 			"latency_p95",
 		)
 		expect(e.status).toBe("breached")
+	})
+})
+
+describe("maintenanceWindowsDropped", () => {
+	it("counts the baseline windows one excluded hour removes", () => {
+		const HOUR = 60 * 60 * 1000
+		const now = Date.parse("2026-11-10T10:30:00Z")
+		const hourStart = Math.floor(now / HOUR) * HOUR
+		const all = new Map(Arr.map(Arr.range(1, 8 * 24), (h) => [hourStart - h * HOUR, 1] as const))
+		const maintenance = hourStart - 24 * HOUR
+		const kept = excludeMaintenanceHours(
+			Arr.map([...all.keys()], (hourMs) => ({
+				hourMs,
+				serviceName: "api",
+				deploymentEnv: "production",
+			})),
+			[{ covers: () => true, ranges: [{ startsAtMs: maintenance, endsAtMs: maintenance + HOUR }] }],
+		)
+		const keptHours = new Map(Arr.map(kept, (row) => [row.hourMs, 1] as const))
+		expect(windowBaseline(all, now, (a) => a).all.length).toBe(21)
+		expect(maintenanceWindowsDropped(all, keptHours, now)).toBe(2)
+		expect(maintenanceWindowsDropped(all, all, now)).toBe(0)
 	})
 })
 
