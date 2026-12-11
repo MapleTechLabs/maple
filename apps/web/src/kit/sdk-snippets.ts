@@ -55,7 +55,7 @@ export const HTTP_PROTOCOL_LINE = `export OTEL_EXPORTER_OTLP_PROTOCOL="http/prot
  * The environment and version a service reports, as example values to edit. Maple files a service
  * under `deployment.environment.name`; one that sends none shows up in no environment.
  */
-export const RESOURCE_ATTRIBUTES = "deployment.environment.name=production,service.version=1.0.0"
+const RESOURCE_ATTRIBUTES = "deployment.environment.name=production,service.version=1.0.0"
 
 export const RESOURCE_ATTRIBUTES_LINE = `export OTEL_RESOURCE_ATTRIBUTES="${RESOURCE_ATTRIBUTES}"`
 

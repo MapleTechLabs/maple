@@ -37,7 +37,7 @@ const envSnippet = (token: string, serviceName: string, needsHttp = false): Sour
 
 // A whole config, not an exporter stanza: OTLP in on loopback, all three signals out to Maple.
 // The key stays in the Collector's environment, so the file can be committed.
-export const COLLECTOR_CONFIG = `# config.yaml
+const COLLECTOR_CONFIG = `# config.yaml
 receivers:
   otlp:
     protocols:
