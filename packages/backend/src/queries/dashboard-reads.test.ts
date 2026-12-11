@@ -37,6 +37,19 @@ const spanRow = (spanId: string) => ({
 	relationship: "related",
 })
 
+const wideReadFailure = new WarehouseConfigError({
+	message: "widened hierarchy read failed",
+	pipeName: "spanHierarchy",
+})
+
+/** The hinted window the widening tests read first. */
+const HINT_START = "2026-07-15 11:30:00"
+const HINT_END = "2026-07-15 12:30:00"
+/** Index bounds of a trace that ran hours past that window. */
+const LONG_TRACE = [
+	{ traceId: TRACE_ID, timestamp: "2026-07-15 11:45:00", endTimestamp: "2026-07-15 16:10:00" },
+]
+
 const probeRow = (timestamp: string, endTimestamp: string) => ({ traceId: TRACE_ID, timestamp, endTimestamp })
 
 type Rows = ReadonlyArray<Record<string, unknown>>
@@ -70,11 +83,15 @@ const traceWarehouse = (options: {
 	readonly nearProbe?: Rows
 	readonly spans: number
 	readonly totalSpans?: number
+	/** What a hierarchy read past the caller's window (the widened one) answers instead. */
+	readonly wide?: number | WarehouseConfigError
 }) =>
 	makeWarehouse((sql) => {
 		if (Str.includes("AS relationship")(sql)) {
+			const wide = Str.includes(HINT_END)(sql) ? undefined : options.wide
+			if (wide !== undefined && typeof wide !== "number") return Effect.fail(wide)
 			return Effect.succeed(
-				Array.from({ length: options.spans }, (_, index) =>
+				Array.from({ length: wide ?? options.spans }, (_, index) =>
 					spanRow(Str.padStart(16, "0")(index.toString(16))),
 				),
 			)
@@ -213,6 +230,67 @@ describe("makeDashboardReads.spanHierarchy", () => {
 			})
 			expect(statements).toHaveLength(3)
 			expect(hierarchyStatement(statements)).toContain("'2026-07-13 10:00:00'")
+		}),
+	)
+
+	it.effect("keeps the hinted spans when the widened read fails", () =>
+		Effect.gen(function* () {
+			const { warehouse, statements } = traceWarehouse({
+				recentProbe: [],
+				fullProbe: [],
+				nearProbe: LONG_TRACE,
+				spans: 3,
+				wide: wideReadFailure,
+			})
+			const result = yield* makeDashboardReads({
+				warehouse,
+				queryEngine: makeQueryEngine([]),
+			}).spanHierarchy(tenant, { traceId: TRACE_ID, startTime: HINT_START, endTime: HINT_END })
+			expect(hierarchyStatements(statements)).toHaveLength(2)
+			expect(result.rows).toHaveLength(3)
+			expect(result.truncated).toBe(false)
+		}),
+	)
+
+	it.effect("keeps the spans around the hint when the widened read is past the cap", () =>
+		Effect.gen(function* () {
+			const { warehouse } = traceWarehouse({
+				recentProbe: [],
+				fullProbe: [],
+				nearProbe: LONG_TRACE,
+				spans: 3,
+				wide: 5001,
+				totalSpans: 182_340,
+			})
+			const result = yield* makeDashboardReads({
+				warehouse,
+				queryEngine: makeQueryEngine([]),
+			}).spanHierarchy(tenant, { traceId: TRACE_ID, startTime: HINT_START, endTime: HINT_END })
+			// The wide read would hold the trace's earliest 5,000 spans, not the hinted ones.
+			expect(result.rows).toHaveLength(3)
+			expect(result.truncated).toBe(true)
+			expect(result.totalSpanCount).toBe(182_340)
+		}),
+	)
+
+	it.effect("never narrows the caller's window when the trace only runs later", () =>
+		Effect.gen(function* () {
+			const { warehouse, statements } = traceWarehouse({
+				recentProbe: [],
+				fullProbe: [],
+				nearProbe: [probeRow("2026-07-15 13:40:00", "2026-07-15 16:10:00")],
+				spans: 1,
+			})
+			yield* makeDashboardReads({ warehouse, queryEngine: makeQueryEngine([]) }).spanHierarchy(tenant, {
+				traceId: TRACE_ID,
+				startTime: HINT_START,
+				endTime: HINT_END,
+			})
+			const wide = hierarchyStatements(statements)[1]
+			expect(wide).toContain(`'${HINT_START}'`)
+			expect(wide).toContain("'2026-07-15 17:10:00'")
+			// One index check, and no trace-wide probe: the widening adds a single read.
+			expect(statements).toHaveLength(3)
 		}),
 	)
 

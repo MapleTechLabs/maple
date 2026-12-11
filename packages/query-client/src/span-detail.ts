@@ -1,12 +1,15 @@
-// Span detail: the OTel fields of one span beyond its attribute maps.
-//
-// `spanDetailQuery` returns the span's events and links as parallel JSON arrays and its
-// scope as plain columns; this turns the row into typed records. Driver-free so the API,
-// the agent read and Maple Local decode one shape.
+// Span detail: one `spanDetailQuery` row as typed events, links, scope and sampling.
+// Driver-free so the API, the agent read and Maple Local decode one shape.
 
-import { Option, Schema, Array as Arr } from "effect"
+import { Array as Arr } from "effect"
 import { parseProjectedAttributes } from "./row-text"
-import { parseSpanEvents, type RawSpanEvents, type SpanEvent } from "./span-events"
+import {
+	parseJsonAttributeMaps,
+	parseJsonStrings,
+	parseSpanEvents,
+	type RawSpanEvents,
+	type SpanEvent,
+} from "./span-events"
 
 /** One OTel span link: the span context it points at, and the link's own attributes. */
 export interface SpanLink {
@@ -54,28 +57,20 @@ export interface RawSpanDetailFields extends RawSpanEvents, RawSpanLinks {
 	readonly scopeAttributes: string
 }
 
-const decodeStrings = Schema.decodeUnknownOption(Schema.fromJsonString(Schema.Array(Schema.String)))
-const decodeAttributes = Schema.decodeUnknownOption(
-	Schema.fromJsonString(Schema.Array(Schema.Record(Schema.String, Schema.String))),
-)
-
 /**
  * Zip the parallel link arrays, in stored order. Undecodable input yields no links rather
  * than an error: links are supplementary to the span detail.
  */
 export const parseSpanLinks = (raw: RawSpanLinks): ReadonlyArray<SpanLink> => {
-	const spanIds = Option.getOrElse(decodeStrings(raw.linksSpanId), () => [])
-	const traceStates = Option.getOrElse(decodeStrings(raw.linksTraceState), () => [])
-	const attributes = Option.getOrElse(decodeAttributes(raw.linksAttributes), () => [])
-	return Arr.map(
-		Option.getOrElse(decodeStrings(raw.linksTraceId), () => []),
-		(traceId, index) => ({
-			traceId,
-			spanId: spanIds[index] ?? "",
-			traceState: traceStates[index] ?? "",
-			attributes: attributes[index] ?? {},
-		}),
-	)
+	const spanIds = parseJsonStrings(raw.linksSpanId)
+	const traceStates = parseJsonStrings(raw.linksTraceState)
+	const attributes = parseJsonAttributeMaps(raw.linksAttributes)
+	return Arr.map(parseJsonStrings(raw.linksTraceId), (traceId, index) => ({
+		traceId,
+		spanId: spanIds[index] ?? "",
+		traceState: traceStates[index] ?? "",
+		attributes: attributes[index] ?? {},
+	}))
 }
 
 export const parseSpanDetailFields = (raw: RawSpanDetailFields): SpanDetailFields => ({

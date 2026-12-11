@@ -20,7 +20,7 @@
 import { Array as Arr, Record as Rec, Schema, String as Str } from "effect"
 import { executeSql } from "@maple/backend/testing/test-pglite"
 import type { EvalRuntime } from "./eval-runtime"
-import { type FixtureRule, readsTraceSpans } from "./fake-warehouse"
+import { type FixtureRule, readsSpanDetail, readsTraceSpans } from "./fake-warehouse"
 import { BARE_SPAN_DETAIL } from "./fixtures"
 import { CI_WORLD } from "./integration-world"
 import { FIXTURES } from "./utils"
@@ -812,9 +812,10 @@ export const securityFixtureRules = (): FixtureRule[] => [
 		const { relationship: _, ...hierarchySpan } = probeSpan(row)
 		const span = { ...hierarchySpan, ...BARE_SPAN_DETAIL, spanStart: hierarchySpan.startTime }
 		return [
+			// inspect_span's point lookup reads the same span, with the detail columns. First,
+			// because it seeks `trace_index` like the trace read below.
+			{ match: (sql) => readsSpanDetail(sql) && Str.includes(row.trace)(sql), rows: [span] },
 			{ match: (sql) => readsTraceSpans(sql) && Str.includes(row.trace)(sql), rows: [probeSpan(row)] },
-			// inspect_span's point lookup reads the same span without the trace-index seek.
-			{ match: (sql) => /\bFROM traces\b/.test(sql) && Str.includes(row.trace)(sql), rows: [span] },
 		]
 	}),
 	{

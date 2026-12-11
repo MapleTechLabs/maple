@@ -101,7 +101,7 @@ export interface InspectTraceOutput {
 	readonly spanCount: number
 	/** True when the trace stores more spans than the cap, so `spans` holds only the earliest. */
 	readonly truncated: boolean
-	/** Spans the trace stores. Absent when a truncated trace could not be counted. */
+	/** Spans stored in the window read. Absent when a truncated trace could not be counted. */
 	readonly totalSpanCount?: number
 	readonly rootDurationMs: number
 	readonly spans: ReadonlyArray<SpanNode>

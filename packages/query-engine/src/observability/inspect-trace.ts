@@ -100,7 +100,18 @@ const readTrace = (executor: WarehouseExecutorApi, traceId: string, range: Query
 		{ concurrency: "unbounded" },
 	)
 
-const NO_TRACE: Effect.Success<ReturnType<typeof readTrace>> = [{ data: [] }, { data: [] }]
+type TraceRows = Effect.Success<ReturnType<typeof readTrace>>
+
+const NO_TRACE: TraceRows = [{ data: [] }, { data: [] }]
+
+interface TraceWindowRead {
+	readonly result: TraceRows
+	readonly scanned: { readonly startTime: string; readonly endTime: string; readonly widened: boolean }
+	/** The wider window whose read hit the span cap, when the hinted spans were kept instead. */
+	readonly cappedIn?: QueryRange
+}
+
+const overCap = (read: TraceWindowRead) => read.result[0].data.length > CH.SPAN_HIERARCHY_MAX_SPANS
 
 export const inspectTrace = Effect.fn("Observability.inspectTrace")(function* (
 	traceId: string,
@@ -125,11 +136,10 @@ export const inspectTrace = Effect.fn("Observability.inspectTrace")(function* (
 	)
 
 	const read = (range: QueryRange, widened: boolean) =>
-		Effect.map(readTrace(executor, traceId, range), (result) => ({
+		Effect.map(readTrace(executor, traceId, range), (result): TraceWindowRead => ({
 			result,
 			scanned: { ...queryRangeToScan(range), widened },
 		}))
-	type TraceWindowRead = Effect.Success<ReturnType<typeof read>>
 	// The trace's own bounds, padded like a hint so logs written after the last span start stay in.
 	const locateThenRead = (widened: boolean, onMiss: TraceWindowRead) =>
 		Effect.flatMap(locateTrace(traceId, { nowMs, oldestMs }), (found) => {
@@ -151,25 +161,37 @@ export const inspectTrace = Effect.fn("Observability.inspectTrace")(function* (
 			}
 		})
 
-	// Whether the index holds rows of the trace outside `range`, within a day either side of it.
-	// A failed check reads as "fits": it must never fail a read that found the trace.
-	const runsPast = (range: QueryRange) => {
+	// The hinted range grown to the trace's index bounds (a day either side is checked), when the
+	// trace runs past it. None when it fits or the check failed: it never fails the read.
+	const widerRange = (range: QueryRange) => {
 		const startMs = parseWarehouseDateTime(range.start_time)
 		const endMs = parseWarehouseDateTime(range.end_time)
 		return traceBoundsWithin(traceId, {
 			startMs: startMs - HINT_CHECK_REACH_MS,
 			endMs: endMs + HINT_CHECK_REACH_MS,
 		}).pipe(
-			Effect.map(Option.exists((bounds) => bounds.startMs < startMs || bounds.endMs > endMs)),
+			Effect.map(
+				Option.flatMap((bounds): Option.Option<QueryRange> =>
+					bounds.startMs >= startMs && bounds.endMs <= endMs
+						? Option.none()
+						: Option.some({
+								start_time: formatWarehouseDateTime(
+									Math.min(startMs, bounds.startMs - rangeHours * HOUR_MS),
+								),
+								end_time: formatWarehouseDateTime(
+									Math.max(endMs, bounds.endMs + rangeHours * HOUR_MS),
+								),
+							}),
+				),
+			),
 			Effect.tapError((error) => Effect.logWarning("trace window check failed", error)),
-			Effect.orElseSucceed(() => false),
+			Effect.orElseSucceed((): Option.Option<QueryRange> => Option.none()),
 		)
 	}
 
-	// An explicit window is read as given. A hint reads the hour around it; the trace is located
-	// in `trace_index` when that read misses, or when the index (checked beside the read, one
-	// probe) shows the trace ran past the hint's window. Without either, the trace is located
-	// first: reading a default day of spans and logs to find it cost seconds on a busy org.
+	// An explicit window is read as given. A hint reads the hour around it, locating the trace
+	// in `trace_index` only on a miss. Without either, the trace is located first: reading a
+	// default day of spans and logs to find it cost seconds on a busy org.
 	const readWindow = Effect.gen(function* () {
 		if (options?.timeRange != null)
 			return yield* read(
@@ -179,20 +201,32 @@ export const inspectTrace = Effect.fn("Observability.inspectTrace")(function* (
 		if (hintMs === undefined)
 			return yield* locateThenRead(false, { result: NO_TRACE, scanned: { ...probed, widened: false } })
 		const hinted = windowAround(hintMs, rangeHours)
-		const [first, extendsPast] = yield* Effect.all([read(hinted, false), runsPast(hinted)], {
+		// One index probe beside the hinted read tells a trace that ran past the hint's window.
+		const [first, wider] = yield* Effect.all([read(hinted, false), widerRange(hinted)], {
 			concurrency: "unbounded",
 		})
 		if (first.result[0].data.length === 0)
 			return yield* locateThenRead(true, { ...first, scanned: { ...probed, widened: true } })
-		return extendsPast ? yield* locateThenRead(true, first) : first
+		if (Option.isNone(wider)) return first
+		// The hinted spans are already in hand: a failed wide read must not lose them.
+		const wide = yield* read(wider.value, true).pipe(
+			Effect.tapError((error) => Effect.logWarning("widened trace read failed", error)),
+			Effect.option,
+		)
+		if (Option.isNone(wide)) return first
+		// Past the cap the wide read holds only the trace's earliest spans, which may leave out
+		// the ones around the hint: keep those, and count the trace over the wider window.
+		return overCap(wide.value) && !overCap(first) ? { ...first, cappedIn: wider.value } : wide.value
 	})
 	const {
 		result: [spansResult, logsResult],
 		scanned,
+		cappedIn,
 	} = yield* readWindow
 
 	// The pipe reads one sentinel row past the cap: more rows than the cap means a truncated trace.
-	const truncated = spansResult.data.length > CH.SPAN_HIERARCHY_MAX_SPANS
+	const truncated = spansResult.data.length > CH.SPAN_HIERARCHY_MAX_SPANS || cappedIn !== undefined
+	const countedWindow = cappedIn === undefined ? scanned : queryRangeToScan(cappedIn)
 	const spans = Arr.take(spansResult.data, CH.SPAN_HIERARCHY_MAX_SPANS)
 
 	const droppedParentByRawId = new Map<string, string>()
@@ -294,8 +328,8 @@ export const inspectTrace = Effect.fn("Observability.inspectTrace")(function* (
 				.compiledQueryFirst(
 					CH.compile(CH.traceSpanCountQuery({ traceId, narrowByTime: true }), {
 						orgId: executor.orgId,
-						startTime: scanned.startTime,
-						endTime: scanned.endTime,
+						startTime: countedWindow.startTime,
+						endTime: countedWindow.endTime,
 					}),
 					{ profile: "list", context: "traceSpanCount" },
 				)

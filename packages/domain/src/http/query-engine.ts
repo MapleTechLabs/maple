@@ -117,7 +117,7 @@ export class SpanHierarchyResponse extends Schema.Class<SpanHierarchyResponse>("
 	),
 	/** True when the trace stores more spans than `data` holds (the 5,000 span cap). */
 	truncated: Schema.optionalKey(Schema.Boolean),
-	/** Spans the trace stores. Absent when a truncated trace could not be counted. */
+	/** Spans stored in the window read. Absent when a truncated trace could not be counted. */
 	totalSpanCount: Schema.optionalKey(Schema.Number),
 }) {}
 

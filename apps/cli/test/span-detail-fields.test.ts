@@ -137,9 +137,7 @@ describeWithChdb("span detail fields", () => {
 		expect(run(CH.compile(CH.traceSpanCountQuery({ traceId: TRACE }), { orgId: ORG }))).toEqual([
 			{ spanCount: 4 },
 		])
-		// The sentinel: a cap of 3 reads 4 rows, which tells its reader the trace was cut.
-		expect(
-			run(CH.compile(CH.spanHierarchyQuery({ traceId: TRACE, limit: 3 + 1 }), { orgId: ORG })),
-		).toHaveLength(4)
+		// The hierarchy read and the count agree on a trace below the cap.
+		expect(run(CH.compile(CH.spanHierarchyQuery({ traceId: TRACE }), { orgId: ORG }))).toHaveLength(4)
 	})
 })

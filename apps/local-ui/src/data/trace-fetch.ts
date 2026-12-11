@@ -19,27 +19,26 @@ const decodeTraceId = Schema.decodeUnknownOption(TraceId)
 export const fetchTrace = (traceId: string, apiBase: string) =>
 	Effect.gen(function* () {
 		const read = yield* queryRows(
-			CH.compile(CH.spanHierarchyQuery({ traceId, limit: CH.SPAN_HIERARCHY_MAX_SPANS + 1 }), {
-				orgId: LOCAL_ORG_ID,
-			}),
+			CH.compile(CH.spanHierarchyQuery({ traceId }), { orgId: LOCAL_ORG_ID }),
 			apiBase,
 		)
 		const truncated = read.length > CH.SPAN_HIERARCHY_MAX_SPANS
 		const rows = Arr.take(read, CH.SPAN_HIERARCHY_MAX_SPANS)
-		// A failed count leaves the count unknown, not the trace.
+		const detail = buildTraceDetail(
+			Arr.map(rows, (row) => ({ ...row, startTime: DateTime.formatIso(row.startTime) })),
+		)
+		if (detail.spans.length === 0) return Option.none<TraceData>()
+		// A whole trace is counted as shown; a failed count of a capped one leaves it unknown.
 		const totalSpanCount = truncated
 			? yield* queryFirstRow(
 					CH.compile(CH.traceSpanCountQuery({ traceId }), { orgId: LOCAL_ORG_ID }),
 					apiBase,
 				).pipe(
 					Effect.map(Option.map((row) => row.spanCount)),
+					Effect.tapError((error) => Effect.logWarning("trace span count failed", error)),
 					Effect.orElseSucceed(() => Option.none<number>()),
 				)
-			: Option.some(rows.length)
-		const detail = buildTraceDetail(
-			Arr.map(rows, (row) => ({ ...row, startTime: DateTime.formatIso(row.startTime) })),
-		)
-		if (detail.spans.length === 0) return Option.none<TraceData>()
+			: Option.some(detail.spans.length)
 		return Option.map(decodeTraceId(traceId), (id): TraceData => ({
 			traceId: id,
 			spans: detail.spans,

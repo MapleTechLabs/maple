@@ -7,6 +7,7 @@ import { WarehouseExecutor } from "./WarehouseExecutor"
 import type { WarehouseExecutorApi } from "./WarehouseExecutor"
 import { compiledQueryOf } from "../execution/compiled-input"
 import { OrgId } from "@maple/domain"
+import { WarehouseQuotaExceededError } from "@maple/domain/http/warehouse-errors"
 
 const TRACE_ID = "0af7651916cd43dd8448eb211c80319c"
 const NOW = Date.parse("2026-04-10T00:00:00Z")
@@ -39,6 +40,12 @@ const spanRow = {
 	relationship: "related",
 }
 
+/** The end of the hour around the hint the widening tests pass (12:00). */
+const HINTED_END = "2026-04-09 13:00:00"
+const LONG_TRACE_HINT = { timestampHint: new Date("2026-04-09T12:00:00Z") }
+/** Index rows of a trace that ran hours past that hinted hour. */
+const LONG_TRACE_ROWS = ["2026-04-09 11:50:00", "2026-04-09 15:30:00"]
+
 const probeBound = (sql: string, op: ">=" | "<") => new RegExp(`Timestamp ${op} '([^']+)'`).exec(sql)?.[1]
 
 /**
@@ -57,6 +64,8 @@ const makeExecutor = (
 		totalSpans?: number
 		/** Answer every read, not only one that covers `window`. */
 		anyWindow?: boolean
+		/** What a read wider than the hinted hour answers: a span count, or a failure. */
+		wide?: number | "fail"
 	},
 ): WarehouseExecutorApi => ({
 	orgId: OrgId.make("org_test"),
@@ -93,9 +102,19 @@ const makeExecutor = (
 			(opts.window !== undefined &&
 				String(params.start_time) <= opts.window.start &&
 				String(params.end_time) >= opts.window.end)
+		const isWide = opts.wide !== undefined && String(params.end_time) !== HINTED_END
+		if (pipe === "span_hierarchy" && isWide && opts.wide === "fail")
+			return Effect.fail(
+				new WarehouseQuotaExceededError({
+					message: "span_hierarchy ran past its time limit",
+					pipeName: "span_hierarchy",
+					setting: "max_execution_time",
+				}),
+			)
+		const count = isWide && typeof opts.wide === "number" ? opts.wide : (opts.spans ?? 1)
 		const data: ReadonlyArray<Record<string, unknown>> =
 			pipe === "span_hierarchy" && inWindow
-				? Arr.makeBy(opts.spans ?? 1, (index) =>
+				? Arr.makeBy(count, (index) =>
 						index === 0
 							? spanRow
 							: { ...spanRow, spanId: Str.padStart(16, "0")(index.toString(16)) },
@@ -341,6 +360,8 @@ describe("inspectTrace", () => {
 				{ timestampHint: new Date("2026-04-09T12:00:00Z") },
 			)
 			assert.strictEqual(result.spanCount, 1)
+			// One index check: the wider read comes from its bounds, with no trace-wide locate.
+			assert.lengthOf(captured.probes, 1)
 			const reads = hierarchyCalls(captured)
 			assert.lengthOf(reads, 2)
 			assert.strictEqual(reads[0]?.params.end_time, "2026-04-09 13:00:00")
@@ -349,6 +370,48 @@ describe("inspectTrace", () => {
 				endTime: "2026-04-09 16:30:00",
 				widened: true,
 			})
+		}),
+	)
+
+	it.effect("keeps the hinted spans when the widened read fails", () =>
+		Effect.gen(function* () {
+			const captured: Captured = { pipeCalls: [], probes: [], counts: [] }
+			const result = yield* run(
+				makeExecutor(captured, {
+					anyWindow: true,
+					indexRows: LONG_TRACE_ROWS,
+					spans: 3,
+					wide: "fail",
+				}),
+				LONG_TRACE_HINT,
+			)
+			assert.lengthOf(hierarchyCalls(captured), 2)
+			assert.strictEqual(result.spanCount, 3)
+			assert.strictEqual(result.scanned?.endTime, HINTED_END)
+			assert.strictEqual(result.scanned?.widened, false)
+		}),
+	)
+
+	it.effect("keeps the spans around the hint when the widened read is past the cap", () =>
+		Effect.gen(function* () {
+			const captured: Captured = { pipeCalls: [], probes: [], counts: [] }
+			const result = yield* run(
+				makeExecutor(captured, {
+					anyWindow: true,
+					indexRows: LONG_TRACE_ROWS,
+					spans: 3,
+					wide: 5001,
+					totalSpans: 182_340,
+				}),
+				LONG_TRACE_HINT,
+			)
+			// The wide read would hold the trace's earliest 5,000 spans, not the hinted ones.
+			assert.strictEqual(result.spanCount, 3)
+			assert.strictEqual(result.truncated, true)
+			assert.strictEqual(result.totalSpanCount, 182_340)
+			// Counted over the wider window, where the cap was hit.
+			assert.include(captured.counts[0], "Timestamp <= '2026-04-09 16:30:00'")
+			assert.strictEqual(result.scanned?.endTime, HINTED_END)
 		}),
 	)
 

@@ -384,8 +384,6 @@ export const SPAN_HIERARCHY_MAX_SPANS = 5_000
 export interface SpanHierarchyOpts {
 	traceId: string
 	spanId?: string | undefined
-	/** Override the default cap for callers that fetch one sentinel row. */
-	limit?: number
 	/**
 	 * When true, the generated SQL adds `Timestamp BETWEEN startTime AND endTime`
 	 * filters using parameter placeholders. Callers must then pass `startTime`
@@ -461,7 +459,8 @@ export function spanHierarchyQuery(opts: SpanHierarchyOpts) {
 			// ORDER BY + LIMIT bounds pathological traces — the earliest spans keep
 			// the root subtree connected. buildSpanTree (web) re-sorts children anyway.
 			.orderBy(["startTime", "asc"])
-			.limit(opts.limit ?? SPAN_HIERARCHY_MAX_SPANS)
+			// One sentinel row past the cap: a reader that gets it trims it and knows the trace was cut.
+			.limit(SPAN_HIERARCHY_MAX_SPANS + 1)
 			.format("JSON")
 	)
 }

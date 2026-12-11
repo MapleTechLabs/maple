@@ -70,7 +70,6 @@ import {
 	errorsFacetsQuery,
 	errorsSummaryQuery,
 	errorsTimeseriesQuery,
-	SPAN_HIERARCHY_MAX_SPANS,
 	spanHierarchyQuery,
 	tracesDurationStatsQuery,
 	tracesFacetsQuery,
@@ -457,8 +456,6 @@ export function compilePipeQuery(
 									traceId,
 									spanId: str("span_id"),
 									narrowByTime,
-									// One sentinel row past the cap, so the reader can tell a truncated trace.
-									limit: SPAN_HIERARCHY_MAX_SPANS + 1,
 								}),
 								narrowByTime ? { orgId, startTime, endTime } : { orgId },
 							),

@@ -30,6 +30,15 @@ const decodeAttributes = Schema.decodeUnknownOption(
 	Schema.fromJsonString(Schema.Array(Schema.Record(Schema.String, Schema.String))),
 )
 
+/** A JSON array column of strings; undecodable input reads as empty. */
+export const parseJsonStrings = (raw: string | undefined): ReadonlyArray<string> =>
+	Option.getOrElse(decodeStrings(raw), () => [])
+
+/** A JSON array column of attribute maps; undecodable input reads as empty. */
+export const parseJsonAttributeMaps = (
+	raw: string | undefined,
+): ReadonlyArray<Readonly<Record<string, string>>> => Option.getOrElse(decodeAttributes(raw), () => [])
+
 const DATETIME64_PATTERN = /^(\d{4}-\d{2}-\d{2})[ T](\d{2}:\d{2}:\d{2})(?:\.(\d{1,9}))?/
 
 /**
@@ -51,9 +60,9 @@ const parseNanos = (value: string): Option.Option<{ readonly ms: number; readonl
  * no events rather than an error: events are supplementary to the span detail.
  */
 export const parseSpanEvents = (raw: RawSpanEvents): ReadonlyArray<SpanEvent> => {
-	const timestamps = Option.getOrElse(decodeStrings(raw.eventsTimestamp), () => [])
-	const names = Option.getOrElse(decodeStrings(raw.eventsName), () => [])
-	const attributes = Option.getOrElse(decodeAttributes(raw.eventsAttributes), () => [])
+	const timestamps = parseJsonStrings(raw.eventsTimestamp)
+	const names = parseJsonStrings(raw.eventsName)
+	const attributes = parseJsonAttributeMaps(raw.eventsAttributes)
 	const start = parseNanos(raw.spanStart)
 
 	return Arr.flatMap(timestamps, (value, index) =>

@@ -518,7 +518,7 @@ export interface SpanHierarchyResponse {
 	traceStartTime: string | undefined
 	/** True when the trace stores more spans than `spans` holds (the 5,000 span cap). */
 	truncated: boolean
-	/** Spans the trace stores. Absent when a truncated trace could not be counted. */
+	/** Spans stored in the window read. Absent when a truncated trace could not be counted. */
 	totalSpanCount: number | undefined
 }
 
@@ -594,8 +594,8 @@ const getSpanHierarchyEffect = Effect.fn("QueryEngine.getSpanHierarchy")(functio
 		totalDurationMs,
 		traceStartTime,
 		truncated,
-		// An API that predates the count sent the whole trace, or a capped one it never counted.
-		totalSpanCount: result.totalSpanCount ?? (truncated ? undefined : result.data.length),
+		// A whole trace is counted as shown (duplicate rows collapse); a capped one by the API.
+		totalSpanCount: truncated ? result.totalSpanCount : spans.length,
 	} satisfies SpanHierarchyResponse
 })
 

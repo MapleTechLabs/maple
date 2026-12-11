@@ -137,10 +137,12 @@ const PROBE_RECENT_WINDOW_MS = 48 * HOUR_MS
 /** A trace not found yet may be ingesting, so its empty answer is barely cached. */
 const EMPTY_TRACE_TTL_SECONDS = 1
 
-/** Bumped when the cached span-hierarchy value changed: it now holds the stored span count too. */
+/** Bumped when the cached span-hierarchy value changed: now capped rows, the flag and the count. */
 const SPAN_HIERARCHY_CACHE_VERSION = 3
 /** How far either side of a caller's window the index is checked for more of the trace. */
 const WINDOW_CHECK_REACH_MS = 24 * HOUR_MS
+/** The window check is one pruned index seek; past this it reads as "the trace fits". */
+const WINDOW_CHECK_BUDGET: Duration.Input = "2 seconds"
 
 interface TraceWindow {
 	readonly startTime: string
@@ -378,47 +380,63 @@ export const makeDashboardReads = (deps: QueryRunnerDeps) => {
 		})
 
 	/**
-	 * Whether a trace runs past the caller's window: its index rows within a day either side
-	 * are compared with the window. A failed lookup reads as "fits", so it never hides the spans.
+	 * The caller's window grown to the trace's index bounds (a day either side is checked), when
+	 * the trace runs past it. None when it fits, or on a failed or slow lookup: the check never
+	 * holds or fails the read.
 	 */
-	const runsPastWindow = (tenant: TenantContext, traceId: string, window: TraceWindow) => {
+	const widerWindow = (tenant: TenantContext, traceId: string, window: TraceWindow) => {
 		const startMs = parseWarehouseDateTime(window.startTime)
 		const endMs = parseWarehouseDateTime(window.endTime)
+		const grown = (firstMs: number, lastMs: number): Option.Option<TraceWindow> =>
+			firstMs >= startMs && lastMs <= endMs
+				? Option.none()
+				: Option.some({
+						startTime: formatWarehouseDateTime(Math.min(startMs, firstMs - HOUR_MS)),
+						endTime: formatWarehouseDateTime(Math.max(endMs, lastMs + HOUR_MS)),
+					})
 		return runQueryFirst(Queries.spanHierarchyProbeRecent, tenant, {
 			traceId,
 			startTime: formatWarehouseDateTime(startMs - WINDOW_CHECK_REACH_MS),
 			endTime: formatWarehouseDateTime(endMs + WINDOW_CHECK_REACH_MS),
 		}).pipe(
-			Effect.map(
-				(bounds) =>
-					bounds !== null &&
-					(DateTime.toEpochMillis(bounds.timestamp) < startMs ||
-						DateTime.toEpochMillis(bounds.endTimestamp) > endMs),
+			Effect.timeoutOption(WINDOW_CHECK_BUDGET),
+			Effect.map((answer) =>
+				Option.flatMap(Option.flatMap(answer, Option.fromNullishOr), (bounds) =>
+					grown(
+						DateTime.toEpochMillis(bounds.timestamp),
+						DateTime.toEpochMillis(bounds.endTimestamp),
+					),
+				),
 			),
 			Effect.tapError((error) => Effect.logWarning("trace window check failed", error)),
-			Effect.orElseSucceed(() => false),
+			Effect.orElseSucceed((): Option.Option<TraceWindow> => Option.none()),
 		)
 	}
 
 	/**
-	 * The spans inside `window` (every partition without one), and the trace's stored span
-	 * count when the read hit the cap. A failed count leaves the count unknown, not the trace.
+	 * The spans inside `window` (every partition without one), up to the cap, and the stored
+	 * span count there. A failed count on a capped read leaves the count unknown, not the trace.
 	 */
 	const readSpans = (tenant: TenantContext, payload: SpanHierarchyInput, window: Partial<TraceWindow>) =>
 		Effect.gen(function* () {
 			const scoped = { traceId: payload.traceId, ...window }
-			const rows = yield* runQuery(Queries.spanHierarchy, tenant, { ...scoped, spanId: payload.spanId })
-			if (rows.length <= CH.SPAN_HIERARCHY_MAX_SPANS) return { rows, totalSpanCount: rows.length }
+			const read = yield* runQuery(Queries.spanHierarchy, tenant, { ...scoped, spanId: payload.spanId })
+			if (read.length <= CH.SPAN_HIERARCHY_MAX_SPANS)
+				return { rows: read, truncated: false, totalSpanCount: read.length }
 			const counted = yield* runQueryFirst(Queries.spanHierarchyCount, tenant, scoped).pipe(
 				Effect.tapError((error) => Effect.logWarning("trace span count failed", error)),
 				Effect.orElseSucceed(() => null),
 			)
-			return { rows, totalSpanCount: counted?.spanCount ?? null }
+			return {
+				rows: read.slice(0, CH.SPAN_HIERARCHY_MAX_SPANS),
+				truncated: true,
+				totalSpanCount: counted?.spanCount ?? null,
+			}
 		})
 
 	/**
-	 * Every span of one trace, up to `SPAN_HIERARCHY_MAX_SPANS`, whether the trace had more, and
-	 * how many it stores (`undefined` when a truncated trace could not be counted).
+	 * The spans of one trace, up to `SPAN_HIERARCHY_MAX_SPANS`, whether the window read holds
+	 * more, and how many it holds (`undefined` when a truncated trace could not be counted).
 	 * The probes run inside the cache's compute, so a hit costs no warehouse read at all.
 	 */
 	const spanHierarchy = (tenant: TenantContext, payload: SpanHierarchyInput) =>
@@ -439,26 +457,32 @@ export const makeDashboardReads = (deps: QueryRunnerDeps) => {
 			const probedRead = Effect.flatMap(probedWindow(tenant, payload.traceId, nowMs), (window) =>
 				readSpans(tenant, payload, window),
 			)
-			const { rows, totalSpanCount } = yield* queryEngine.cachedDirect(
+			// A hinted link covers an hour either side. The index check runs beside the read, so a
+			// trace that fits pays no extra round trip; one that ran longer is read again, wider.
+			const hintedRead = (window: TraceWindow) =>
+				Effect.gen(function* () {
+					const [hinted, wider] = yield* Effect.all(
+						[readSpans(tenant, payload, window), widerWindow(tenant, payload.traceId, window)],
+						{ concurrency: 2 },
+					)
+					if (Option.isNone(wider)) return hinted
+					// The hinted spans are already in hand: a failed wide read must not lose them.
+					const wide = yield* readSpans(tenant, payload, wider.value).pipe(
+						Effect.tapError((error) => Effect.logWarning("widened trace read failed", error)),
+						Effect.option,
+					)
+					if (Option.isNone(wide)) return hinted
+					// Past the cap the wide read holds only the trace's earliest spans, which may
+					// leave out the ones around the hint: keep those, and report the wider count.
+					return wide.value.truncated && !hinted.truncated
+						? { ...hinted, truncated: true, totalSpanCount: wide.value.totalSpanCount }
+						: wide.value
+				})
+			const found = yield* queryEngine.cachedDirect(
 				tenant,
 				"spanHierarchy",
 				payload,
-				callerWindow === undefined
-					? probedRead
-					: // A hinted link covers an hour either side; a trace that ran longer is read again
-						// over its own bounds. The check runs beside the read, so a trace that fits pays
-						// no extra round trip.
-						Effect.all(
-							[
-								readSpans(tenant, payload, callerWindow),
-								runsPastWindow(tenant, payload.traceId, callerWindow),
-							],
-							{ concurrency: 2 },
-						).pipe(
-							Effect.flatMap(([read, runsPast]) =>
-								runsPast ? probedRead : Effect.succeed(read),
-							),
-						),
+				callerWindow === undefined ? probedRead : hintedRead(callerWindow),
 				makeDirectRouteCachePolicy({
 					ttlSeconds: traceCacheTtlSeconds(payload.endTime, nowMs),
 					version: SPAN_HIERARCHY_CACHE_VERSION,
@@ -467,19 +491,16 @@ export const makeDashboardReads = (deps: QueryRunnerDeps) => {
 					? undefined
 					: Schema.Struct({
 							rows: Schema.Array(rowSchema),
+							truncated: Schema.Boolean,
 							totalSpanCount: Schema.NullOr(Schema.Number),
 						}),
 				// Settled by the trace's own last span, not the caller's window; empty may be ingesting.
-				(found) =>
-					found.rows.length === 0
+				(read) =>
+					read.rows.length === 0
 						? EMPTY_TRACE_TTL_SECONDS
-						: traceCacheTtlSeconds(formatWarehouseDateTime(lastSpanEndMs(found.rows)), nowMs),
+						: traceCacheTtlSeconds(formatWarehouseDateTime(lastSpanEndMs(read.rows)), nowMs),
 			)
-			return {
-				rows: rows.slice(0, CH.SPAN_HIERARCHY_MAX_SPANS),
-				truncated: rows.length > CH.SPAN_HIERARCHY_MAX_SPANS,
-				totalSpanCount: totalSpanCount ?? undefined,
-			}
+			return { ...found, totalSpanCount: found.totalSpanCount ?? undefined }
 		})
 
 	/** The overview's service-health section: golden signals per (service, environment). */
