@@ -111,12 +111,22 @@ describe("list_infra cloud kinds", () => {
 		const text = markdown(result)
 		expect(text).toContain("Nothing matched these filters.")
 		expect(text).not.toContain("No AWS resources reported")
-		// A Google Cloud tab on the AWS kind is a filter that matches nothing too, not a missing integration.
-		const otherCloud = markdown(
-			await call("list_infra", { kind: "aws_resources", resource_type: "cloudRun" }),
-		)
-		expect(otherCloud).toContain("Nothing matched these filters.")
-		expect(otherCloud).not.toContain("No AWS resources reported")
+	})
+
+	it("refuses a tab of the other cloud and names the kind that lists it, connected or not", async () => {
+		const connected = await call("list_infra", { kind: "aws_resources", resource_type: "cloudRun" })
+		rules.length = 0
+		const unconnected = await runToolDirect(rt, "list_infra", {
+			...QUIET_WINDOW,
+			kind: "gcp_workloads",
+			resource_type: "lambda",
+		})
+		rules.push(...CONNECTED)
+		expect([connected.isError, unconnected.isError]).toEqual([true, true])
+		expect(markdown(connected)).toContain('list_infra kind="gcp_workloads" resource_type="cloudRun"')
+		expect(markdown(connected)).not.toContain("No AWS resources reported")
+		expect(markdown(unconnected)).toContain('list_infra kind="aws_resources" resource_type="lambda"')
+		expect(markdown(unconnected)).not.toContain("come from the Google Cloud integration")
 	})
 
 	it("says Google Cloud workloads are not judged when status is passed", async () => {

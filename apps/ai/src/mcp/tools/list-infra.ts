@@ -1,6 +1,6 @@
 import { Effect, Option, Schema, Array as Arr } from "effect"
 import type { InfraEntityRow, InfraKindSection } from "@maple/domain/mcp-outputs"
-import type { McpToolRegistrar } from "./types"
+import { McpInvalidInputError, type McpToolRegistrar } from "./types"
 import { warehouseToMcpHandlers } from "../lib/map-warehouse-error"
 import { withTenantExecutor } from "../lib/query-warehouse"
 import { CurrentMcpTenant } from "../tenant"
@@ -16,7 +16,7 @@ import {
 	type ProviderKind,
 } from "../lib/infra-params"
 import { PROVIDER_OF, listProviderKind } from "../lib/infra-providers"
-import { RESOURCE_TYPES, isCloudKind } from "../lib/infra-cloud"
+import { RESOURCE_TYPES, cloudKindListing, isCloudKind } from "../lib/infra-cloud"
 import { resourceFilterOf, tracesCall } from "../lib/infra-pivots"
 import { IntegrationInventoryService } from "@maple/backend/services/integrations/IntegrationInventoryService"
 import {
@@ -157,6 +157,15 @@ export function registerListInfraTool(server: McpToolRegistrar) {
 		permission: "telemetry:read",
 		phrases: ["Listing infrastructure", "Checking hosts, pods, containers and providers"],
 		handler: Effect.fn("McpTool.listInfra")(function* (params) {
+			// A tab of the other cloud matches nothing here, and an empty list would blame the integration.
+			const listing = cloudKindListing(params.kind, params.resource_type)
+			if (Option.isSome(listing)) {
+				return yield* new McpInvalidInputError({
+					message: `resource_type="${params.resource_type}" is a tab of ${KIND_NOUN[listing.value]}, not of ${params.kind === undefined ? "this kind" : KIND_NOUN[params.kind]}.`,
+					parameter: "resource_type",
+					example: `list_infra kind="${listing.value}" resource_type="${params.resource_type}"`,
+				})
+			}
 			const { st, et } = yield* WINDOW.resolve(params, TOOL)
 			const tenant = yield* CurrentMcpTenant
 			const sort = params.sort ?? "saturation"
