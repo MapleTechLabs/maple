@@ -22,6 +22,7 @@ import {
 	PlanetScaleWebhookQueueError,
 	PlanetScaleWebhookJob,
 } from "@maple/backend/services/integrations/planetscale/PlanetScaleWebhookQueue"
+import { PLANETSCALE_WEBHOOK_TIMESTAMP_TOLERANCE_SECONDS } from "@maple/backend/services/integrations/planetscale/webhook-events"
 import { PlanetScaleConnectionService } from "@maple/backend/services/integrations/PlanetScaleConnectionService"
 import { PlanetScaleWebhookService } from "@maple/backend/services/integrations/PlanetScaleWebhookService"
 import { PlanetScaleWebhookRouter } from "./planetscale.http"
@@ -34,7 +35,14 @@ const ENCRYPTION_KEY = Buffer.alloc(32, 5)
 const SECRET = "planetscale-webhook-secret"
 const CONNECTION_ID = "ps-connection-1"
 const WEBHOOK_PATH = `/api/integrations/planetscale/webhook/${CONNECTION_ID}`
-const BODY = JSON.stringify({ event: "webhook.test", organization: "acme", database: "shop" })
+const freshTimestamp = () => Math.floor(Date.now() / 1_000)
+const testBody = () =>
+	JSON.stringify({
+		timestamp: freshTimestamp(),
+		event: "webhook.test",
+		organization: "acme",
+		database: "shop",
+	})
 
 const makeConfig = () =>
 	ConfigProvider.layer(
@@ -139,11 +147,12 @@ describe("PlanetScaleWebhookRouter", () => {
 			})
 
 			yield* Effect.gen(function* () {
+				const body = testBody()
 				const unknown = yield* Effect.promise(() =>
 					handler(
 						new Request("http://api.localhost/api/integrations/planetscale/webhook/unknown", {
 							method: "POST",
-							body: BODY,
+							body,
 						}),
 						handlerContext,
 					),
@@ -155,7 +164,7 @@ describe("PlanetScaleWebhookRouter", () => {
 						new Request(`http://api.localhost${WEBHOOK_PATH}`, {
 							method: "POST",
 							headers: { "x-planetscale-signature": "invalid" },
-							body: BODY,
+							body,
 						}),
 						handlerContext,
 					),
@@ -165,7 +174,7 @@ describe("PlanetScaleWebhookRouter", () => {
 				// An unsigned delivery is refused whatever it carries, and an oversized one is never parsed.
 				const unsigned = yield* Effect.promise(() =>
 					handler(
-						new Request(`http://api.localhost${WEBHOOK_PATH}`, { method: "POST", body: BODY }),
+						new Request(`http://api.localhost${WEBHOOK_PATH}`, { method: "POST", body }),
 						handlerContext,
 					),
 				)
@@ -184,6 +193,7 @@ describe("PlanetScaleWebhookRouter", () => {
 
 				// A database Maple registered no webhook on has no secret a signature could match.
 				const otherDatabase = JSON.stringify({
+					timestamp: freshTimestamp(),
 					event: "webhook.test",
 					organization: "acme",
 					database: "other",
@@ -204,13 +214,13 @@ describe("PlanetScaleWebhookRouter", () => {
 				)
 				assert.strictEqual(unregistered.status, 401)
 
-				const signature = createHmac("sha256", SECRET).update(BODY, "utf8").digest("hex")
+				const signature = createHmac("sha256", SECRET).update(body, "utf8").digest("hex")
 				const accepted = yield* Effect.promise(() =>
 					handler(
 						new Request(`http://api.localhost${WEBHOOK_PATH}`, {
 							method: "POST",
 							headers: { "x-planetscale-signature": signature },
-							body: BODY,
+							body,
 						}),
 						handlerContext,
 					),
@@ -228,7 +238,7 @@ describe("PlanetScaleWebhookRouter", () => {
 			const database = yield* Database
 			yield* seedConnection(testDb)
 			const issueBody = JSON.stringify({
-				timestamp: 1_698_252_879,
+				timestamp: freshTimestamp(),
 				event: "branch.out_of_memory",
 				organization: "acme",
 				database: "shop",
@@ -254,6 +264,7 @@ describe("PlanetScaleWebhookRouter", () => {
 				assert.strictEqual(rejected.status, 401)
 				assert.strictEqual(jobs.length, 0)
 
+				// Timestamp-less deliveries are rejected with 400 so they cannot bypass receipt dedupe.
 				const timestampLessBody = JSON.stringify({
 					event: "branch.out_of_memory",
 					organization: "acme",
@@ -273,13 +284,11 @@ describe("PlanetScaleWebhookRouter", () => {
 						Context.make(Database, database),
 					),
 				)
-				assert.strictEqual(timestampLess.status, 202)
-				assert.strictEqual(jobs.length, 1)
-				assert.isString(jobs[0]?.event.time)
-				jobs.length = 0
+				assert.strictEqual(timestampLess.status, 400)
+				assert.strictEqual(jobs.length, 0)
 
 				const oversizedBody = JSON.stringify({
-					timestamp: 1_698_252_879,
+					timestamp: freshTimestamp(),
 					event: "branch.out_of_memory",
 					organization: "acme",
 					database: "shop",
@@ -339,7 +348,7 @@ describe("PlanetScaleWebhookRouter", () => {
 			)
 
 			const post = (payload: Record<string, unknown>) => {
-				const body = JSON.stringify({ timestamp: 1_698_252_879, ...payload })
+				const body = JSON.stringify({ timestamp: freshTimestamp(), ...payload })
 				return Effect.promise(() =>
 					handler(
 						new Request(`http://api.localhost${WEBHOOK_PATH}`, {
@@ -406,7 +415,7 @@ describe("PlanetScaleWebhookRouter", () => {
 				),
 			)
 			const body = JSON.stringify({
-				timestamp: 1_698_252_879,
+				timestamp: freshTimestamp(),
 				event: "branch.anomaly",
 				organization: "acme",
 				database: "shop",
@@ -440,7 +449,7 @@ describe("PlanetScaleWebhookRouter", () => {
 			const database = yield* Database
 			yield* seedConnection(testDb)
 			const issueBody = JSON.stringify({
-				timestamp: 1_698_252_879,
+				timestamp: freshTimestamp(),
 				event: "branch.anomaly",
 				organization: "acme",
 				database: "shop",
@@ -465,6 +474,67 @@ describe("PlanetScaleWebhookRouter", () => {
 					),
 				)
 				assert.strictEqual(response.status, 503)
+			}).pipe(Effect.ensuring(Effect.promise(dispose)))
+		}).pipe(Effect.provide(testDb.layer))
+	})
+
+	it.effect("rejects replayed deliveries outside the timestamp tolerance window with 400", () => {
+		const testDb = createTestDb(trackedDbs)
+		const jobs: PlanetScaleWebhookJob[] = []
+		return Effect.gen(function* () {
+			const database = yield* Database
+			yield* seedConnection(testDb)
+			const { handler, dispose } = HttpRouter.toWebHandler(
+				makeRouterLayer(testDb, (job) => Effect.sync(() => jobs.push(job))),
+				{ disableLogger: true },
+			)
+
+			const post = (timestamp: number | null | undefined) => {
+				const body = JSON.stringify({
+					...(timestamp === undefined ? undefined : { timestamp }),
+					event: "branch.out_of_memory",
+					organization: "acme",
+					database: "shop",
+					resource: { name: "main" },
+				})
+				return Effect.promise(() =>
+					handler(
+						new Request(`http://api.localhost${WEBHOOK_PATH}`, {
+							method: "POST",
+							headers: {
+								"x-planetscale-signature": createHmac("sha256", SECRET)
+									.update(body, "utf8")
+									.digest("hex"),
+							},
+							body,
+						}),
+						Context.make(Database, database),
+					),
+				)
+			}
+
+			yield* Effect.gen(function* () {
+				const nowSec = freshTimestamp()
+				const stalePast = yield* post(nowSec - PLANETSCALE_WEBHOOK_TIMESTAMP_TOLERANCE_SECONDS - 60)
+				assert.strictEqual(stalePast.status, 400)
+
+				const staleFuture = yield* post(nowSec + PLANETSCALE_WEBHOOK_TIMESTAMP_TOLERANCE_SECONDS + 60)
+				assert.strictEqual(staleFuture.status, 400)
+
+				const nullTs = yield* post(null)
+				assert.strictEqual(nullTs.status, 400)
+
+				const zeroTs = yield* post(0)
+				assert.strictEqual(zeroTs.status, 400)
+
+				assert.strictEqual(jobs.length, 0)
+
+				// A delivery inside the window is accepted and enqueued.
+				const withinWindow = yield* post(
+					nowSec - PLANETSCALE_WEBHOOK_TIMESTAMP_TOLERANCE_SECONDS + 30,
+				)
+				assert.strictEqual(withinWindow.status, 202)
+				assert.strictEqual(jobs.length, 1)
 			}).pipe(Effect.ensuring(Effect.promise(dispose)))
 		}).pipe(Effect.provide(testDb.layer))
 	})

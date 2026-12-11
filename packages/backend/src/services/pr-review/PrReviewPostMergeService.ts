@@ -273,7 +273,7 @@ export class PrReviewPostMergeService extends Context.Service<
 		const postComment = (
 			orgId: OrgId,
 			row: DueRow,
-			body: (repository: { readonly isPrivate: boolean }) => string,
+			body: (repository: { readonly isPrivate: boolean; readonly htmlUrl: string }) => string,
 		) =>
 			Effect.gen(function* () {
 				const repository = yield* repositories.getRepositoryById(orgId, row.repositoryId)

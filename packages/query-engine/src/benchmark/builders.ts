@@ -211,14 +211,14 @@ const webAnalyticsFixtures: ReadonlyArray<BuilderFixture> = [
 		),
 	),
 	...webAnalyticsVariants("webAnalyticsBreakdownsQuery", "default", (useProductEvents) =>
-		CH.compileUnionUnsafe(CH.webAnalyticsBreakdownsQuery({ useProductEvents }), window),
+		CH.compileUnsafe(CH.webAnalyticsBreakdownsQuery({ useProductEvents }), window),
 	),
 	// Every dimension selected at once: each branch must exclude its own filter,
 	// so this is the fixture that would catch a branch that forgot to. On the
 	// rollup variant it is also the one that shows the navigation semi-join being
 	// inlined into all twelve branches — the shape the rollup exists to make cheap.
 	...webAnalyticsVariants("webAnalyticsBreakdownsQuery", "all-dimensions-filtered", (useProductEvents) =>
-		CH.compileUnionUnsafe(
+		CH.compileUnsafe(
 			CH.webAnalyticsBreakdownsQuery({ ...WEB_ANALYTICS_ALL_FILTERS, useProductEvents }),
 			window,
 		),
@@ -4265,6 +4265,39 @@ export const builderFixtures: ReadonlyArray<BuilderFixture> = [
 				...window,
 				serviceName: "api",
 			}),
+	},
+	{
+		module: "profiles",
+		name: "profileDimensionsQuery",
+		label: "default",
+		compile: () =>
+			CH.compileUnsafe(CH.profileDimensionsQuery({ service: true }), {
+				...window,
+				serviceName: "api",
+			}),
+	},
+	{
+		module: "profiles",
+		name: "profileStacksQuery",
+		label: "filtered",
+		compile: () =>
+			CH.compileUnsafe(
+				CH.profileStacksQuery({
+					service: true,
+					unit: true,
+					instance: true,
+					function: true,
+					attributes: [{ key: "k8s.pod.name", value: "api-7d9f" }],
+				}),
+				{
+					...window,
+					serviceName: "api",
+					sampleType: "cpu",
+					sampleUnit: "nanoseconds",
+					serviceInstanceId: "api-1",
+					functionName: "handleRequest",
+				},
+			),
 	},
 	// promql
 	{
