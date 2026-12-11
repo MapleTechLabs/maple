@@ -808,6 +808,8 @@ export const AuditEventJob = Schema.Struct({
 	/** How many times the job waited for its installation to be stored (a connect still finishing). */
 	installationWaits: Schema.optionalKey(Schema.Number),
 	deliveryId: Schema.optionalKey(Schema.String),
+	/** The webhook's replay-guard keys, released if the job exhausts so a redelivery is accepted. */
+	replayKeys: Schema.optionalKey(Schema.Array(Schema.String)),
 })
 export type AuditEventJob = typeof AuditEventJob.Type
 

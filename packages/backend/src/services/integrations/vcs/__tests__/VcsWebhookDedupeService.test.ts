@@ -1,6 +1,7 @@
 import { afterEach, assert, describe, it } from "@effect/vitest"
 import { VcsProviderId } from "@maple/domain/vcs"
 import { Effect, Layer, Schema, String as Str } from "effect"
+import { TestClock } from "effect/testing"
 import {
 	cleanupTestDbs,
 	createTestDb,
@@ -9,6 +10,7 @@ import {
 	type TestDb,
 } from "@maple/backend/testing/test-pglite"
 import {
+	VCS_WEBHOOK_CLAIM_LEASE_MS,
 	VcsWebhookDedupeService,
 	runVcsWebhookDeliveryRetention,
 	vcsWebhookDeliveryKeys,
@@ -27,13 +29,13 @@ const countRows = (testDb: TestDb) =>
 		queryFirstRow<{ n: number }>(testDb, "SELECT count(*)::int AS n FROM vcs_webhook_deliveries"),
 	)
 
-// Mirrors the route: check, then record after a successful enqueue.
+// Mirrors the route: claim, then confirm after a successful enqueue.
 const accept = (input: { readonly deliveryId: string | undefined; readonly rawBody: string }) =>
 	Effect.gen(function* () {
 		const dedupe = yield* VcsWebhookDedupeService
-		const checked = yield* dedupe.check(github, input)
-		if (checked._tag === "fresh") yield* dedupe.record(github, checked.keys)
-		return checked._tag
+		const claimed = yield* dedupe.claim(github, input)
+		if (claimed._tag === "fresh") yield* dedupe.confirm(github, claimed.keys)
+		return claimed._tag
 	})
 
 describe("VcsWebhookDedupeService", () => {
@@ -79,15 +81,48 @@ describe("VcsWebhookDedupeService", () => {
 		}).pipe(Effect.provide(dedupeLayerFor(testDb)))
 	})
 
-	it.effect("keeps a delivery fresh until it is recorded (failed enqueue redelivery)", () => {
+	it.effect("lets only one of two in-flight claims of the same delivery through", () => {
+		const testDb = createTestDb(trackedDbs)
+		return Effect.gen(function* () {
+			const dedupe = yield* VcsWebhookDedupeService
+			const input = { deliveryId: "race-delivery-id", rawBody: '{"race":true}' }
+			const first = yield* dedupe.claim(github, input)
+			assert.strictEqual(first._tag, "fresh")
+			assert.strictEqual((yield* dedupe.claim(github, input))._tag, "duplicate")
+			// A forged header on the same body takes no key with it.
+			assert.strictEqual(
+				(yield* dedupe.claim(github, { ...input, deliveryId: "other-id" }))._tag,
+				"duplicate",
+			)
+			assert.strictEqual((yield* countRows(testDb))?.n, 2)
+		}).pipe(Effect.provide(dedupeLayerFor(testDb)))
+	})
+
+	it.effect("accepts a delivery again once its claim is released (failed enqueue, exhausted job)", () => {
 		const testDb = createTestDb(trackedDbs)
 		return Effect.gen(function* () {
 			const dedupe = yield* VcsWebhookDedupeService
 			const input = { deliveryId: "retry-delivery-id", rawBody: '{"forced":true}' }
-			assert.strictEqual((yield* dedupe.check(github, input))._tag, "fresh")
+			const claimed = yield* dedupe.claim(github, input)
+			if (claimed._tag !== "fresh") return assert.fail("first claim was not fresh")
+			yield* dedupe.release(github, claimed.keys)
 			assert.strictEqual((yield* countRows(testDb))?.n, 0)
 			assert.strictEqual(yield* accept(input), "fresh")
 			assert.strictEqual(yield* accept(input), "duplicate")
+		}).pipe(Effect.provide(dedupeLayerFor(testDb)))
+	})
+
+	it.effect("holds an unconfirmed claim only for the lease, a confirmed one for the TTL", () => {
+		const testDb = createTestDb(trackedDbs)
+		return Effect.gen(function* () {
+			const dedupe = yield* VcsWebhookDedupeService
+			const crashed = { deliveryId: "crashed", rawBody: '{"crashed":true}' }
+			const confirmed = { deliveryId: "confirmed", rawBody: '{"confirmed":true}' }
+			assert.strictEqual((yield* dedupe.claim(github, crashed))._tag, "fresh")
+			assert.strictEqual(yield* accept(confirmed), "fresh")
+			yield* TestClock.adjust(VCS_WEBHOOK_CLAIM_LEASE_MS + 1)
+			assert.strictEqual((yield* dedupe.claim(github, crashed))._tag, "fresh")
+			assert.strictEqual((yield* dedupe.claim(github, confirmed))._tag, "duplicate")
 		}).pipe(Effect.provide(dedupeLayerFor(testDb)))
 	})
 

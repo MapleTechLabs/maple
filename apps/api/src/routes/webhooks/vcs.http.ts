@@ -1,5 +1,6 @@
 import { HttpRouter, type HttpServerRequest } from "effect/http"
-import { Effect, Result, Schema } from "effect"
+import { Array as Arr, Effect, Result, Schema } from "effect"
+import type { DatabaseError } from "@maple/backend/platform/DatabaseLive"
 import { readBoundedText } from "@maple/backend/http/bounded-body"
 import type { VcsProviderClient } from "@maple/backend/services/integrations/vcs/VcsProviderClient"
 import { VcsProviderRegistry } from "@maple/backend/services/integrations/vcs/VcsProviderRegistry"
@@ -81,32 +82,55 @@ export const VcsWebhookRouter = HttpRouter.use((router) =>
 									"vcs.webhook.jobs_enqueued": 0,
 								}).pipe(Effect.as(textResponse("accepted", 202)))
 							}
-							return dedupe.check(provider.id, { deliveryId, rawBody: read.success }).pipe(
-								Effect.flatMap((checked) => {
-									if (checked._tag === "duplicate") {
+							// Fails closed: with the receipt store down the route answers 503 and enqueues
+							// nothing, so GitHub marks the delivery failed and it can be redelivered later.
+							return dedupe.claim(provider.id, { deliveryId, rawBody: read.success }).pipe(
+								Effect.flatMap((claimed) => {
+									if (claimed._tag === "duplicate") {
 										return Effect.annotateCurrentSpan({
 											"http.response.status_code": 200,
 											"vcs.webhook.outcome": "duplicate",
 											"vcs.webhook.jobs_enqueued": 0,
 										}).pipe(Effect.as(textResponse("duplicate", 200)))
 									}
-									return queue.sendBatch(jobs).pipe(
-										// Record only after enqueueing: a crash in between can enqueue a
-										// redelivery twice (downstream dedupes) but never drops one.
-										Effect.tap(() =>
-											dedupe.record(provider.id, checked.keys).pipe(
-												Effect.tapError((recordError) =>
-													Effect.logWarning(
-														"[VCS] failed to record webhook delivery after enqueue",
-													).pipe(
-														Effect.annotateLogs({
-															provider: provider.id,
-															error: recordError.message,
-														}),
+									const keyed = Arr.map(jobs, (job) =>
+										job.kind === "audit-event"
+											? { ...job, replayKeys: claimed.keys }
+											: job,
+									)
+									const logClaimError = (message: string) => (error: DatabaseError) =>
+										Effect.logWarning(message).pipe(
+											Effect.annotateLogs({
+												provider: provider.id,
+												error: error.message,
+											}),
+										)
+									return queue.sendBatch(keyed).pipe(
+										// A failed enqueue gives the claim back so the sender's retry goes through.
+										Effect.tapError(() =>
+											dedupe
+												.release(provider.id, claimed.keys)
+												.pipe(
+													Effect.tapError(
+														logClaimError(
+															"[VCS] failed to release webhook claim after enqueue error",
+														),
 													),
+													Effect.ignore,
 												),
-												Effect.ignore,
-											),
+										),
+										// An unconfirmed claim still blocks replays until its lease runs out.
+										Effect.tap(() =>
+											dedupe
+												.confirm(provider.id, claimed.keys)
+												.pipe(
+													Effect.tapError(
+														logClaimError(
+															"[VCS] failed to confirm webhook delivery after enqueue",
+														),
+													),
+													Effect.ignore,
+												),
 										),
 										Effect.flatMap(() =>
 											Effect.annotateCurrentSpan({

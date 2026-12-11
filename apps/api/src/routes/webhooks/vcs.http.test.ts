@@ -1,6 +1,6 @@
 import { afterEach, assert, describe, it } from "@effect/vitest"
 import { VcsQueueError, type VcsSyncJob } from "@maple/domain/http"
-import { Context, Effect, Layer, Stream } from "effect"
+import { Array as Arr, Context, Effect, Layer, Order, Stream } from "effect"
 import { HttpRouter } from "effect/http"
 import { Database, DatabaseError } from "@maple/backend/platform/DatabaseLive"
 import { cleanupTestDbs, createTestDb, type TestDb } from "@maple/backend/testing/test-pglite"
@@ -191,7 +191,68 @@ describe("VcsWebhookRouter", () => {
 		}),
 	)
 
-	it.live("records nothing when enqueue fails so GitHub redeliver succeeds", () =>
+	it.live("enqueues once when the same signed body arrives in parallel", () =>
+		Effect.gen(function* () {
+			const enqueued: Array<ReadonlyArray<VcsSyncJob>> = []
+			// A slow enqueue keeps the first delivery in flight while the replays arrive.
+			const { post, dispose } = makeHandler({
+				jobs: [SAMPLE_JOB],
+				sendBatch: (jobs) =>
+					Effect.sleep("50 millis").pipe(
+						Effect.andThen(Effect.sync(() => void enqueued.push(jobs))),
+					),
+			})
+			const body = '{"ref":"feat/parallel","ref_type":"branch"}'
+			const responses = yield* Effect.all(
+				[
+					post(body, { ...SIGNATURE, "x-github-delivery": "parallel-1" }),
+					post(body, { ...SIGNATURE, "x-github-delivery": "parallel-1" }),
+					post(body, { ...SIGNATURE, "x-github-delivery": "parallel-forged" }),
+				],
+				{ concurrency: "unbounded" },
+			).pipe(Effect.ensuring(dispose))
+			assert.deepStrictEqual(
+				Arr.sort(
+					Arr.map(responses, (response) => response.status),
+					Order.Number,
+				),
+				[200, 200, 202],
+			)
+			assert.strictEqual(enqueued.length, 1)
+		}),
+	)
+
+	it.live("stamps audit-event jobs with the delivery's replay keys", () =>
+		Effect.gen(function* () {
+			const audit: VcsSyncJob = {
+				kind: "audit-event",
+				provider: "github",
+				externalInstallationId: "123",
+				event: {
+					provider: "github",
+					providerEventId: "delivery-audit",
+					account: "octo",
+					occurredAtMs: 1_700_000_000_000,
+					actor: { type: "user", id: "1", name: "octocat" },
+					action: "organization.member_added",
+					category: "membership",
+					outcome: "success",
+				},
+			}
+			const { enqueued, post, dispose } = makeHandler({ jobs: [SAMPLE_JOB, audit] })
+			const response = yield* post('{"action":"member_added"}', {
+				...SIGNATURE,
+				"x-github-delivery": "delivery-audit",
+			}).pipe(Effect.ensuring(dispose))
+			assert.strictEqual(response.status, 202)
+			const [branchJob, auditJob] = enqueued[0] ?? []
+			assert.isFalse(branchJob !== undefined && "replayKeys" in branchJob)
+			if (auditJob?.kind !== "audit-event") return assert.fail("no audit job enqueued")
+			assert.strictEqual(auditJob.replayKeys?.length, 2)
+		}),
+	)
+
+	it.live("releases the claim when enqueue fails so GitHub redeliver succeeds", () =>
 		Effect.gen(function* () {
 			let attempts = 0
 			const enqueued: Array<ReadonlyArray<VcsSyncJob>> = []

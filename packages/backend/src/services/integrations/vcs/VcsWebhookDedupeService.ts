@@ -25,18 +25,27 @@ export const vcsWebhookDeliveryKeys = (input: {
 	return trimmed.length > 0 ? [bodyKey, `delivery:${sha256Hex(trimmed)}`] : [bodyKey]
 }
 
-export type VcsWebhookCheckResult =
+export type VcsWebhookClaimResult =
 	| { readonly _tag: "fresh"; readonly keys: ReadonlyArray<string> }
 	| { readonly _tag: "duplicate" }
 
+// How long a claim holds before its enqueue is confirmed: a crash between claim and enqueue
+// blocks a redelivery for at most this long.
+export const VCS_WEBHOOK_CLAIM_LEASE_MS = 5 * 60 * 1_000
+
 export interface VcsWebhookDedupeServiceApi {
-	/** Read-only: `"duplicate"` if any unexpired key for this delivery is already recorded. */
-	readonly check: (
+	/** Atomically claims every key of a delivery on a short lease; `"duplicate"` if any is held. */
+	readonly claim: (
 		provider: VcsProviderId,
 		input: { readonly deliveryId: string | undefined; readonly rawBody: string },
-	) => Effect.Effect<VcsWebhookCheckResult, DatabaseError>
-	/** Record a delivery only after its jobs were enqueued, so a crash never loses one. */
-	readonly record: (
+	) => Effect.Effect<VcsWebhookClaimResult, DatabaseError>
+	/** Extends a claim to the full TTL once the delivery's jobs were enqueued. */
+	readonly confirm: (
+		provider: VcsProviderId,
+		keys: ReadonlyArray<string>,
+	) => Effect.Effect<void, DatabaseError>
+	/** Drops a claim so the delivery can be sent again (failed enqueue, exhausted job). */
+	readonly release: (
 		provider: VcsProviderId,
 		keys: ReadonlyArray<string>,
 	) => Effect.Effect<void, DatabaseError>
@@ -49,29 +58,51 @@ export class VcsWebhookDedupeService extends Context.Service<
 	make: Effect.gen(function* () {
 		const database = yield* Database
 
-		const check: VcsWebhookDedupeServiceApi["check"] = Effect.fn("VcsWebhookDedupeService.check")(
+		const deleteKeys = (provider: VcsProviderId, keys: ReadonlyArray<string>) =>
+			keys.length === 0
+				? Effect.void
+				: database
+						.execute((db) =>
+							db.run(
+								PG.deleteFrom(VcsWebhookDeliveries).where(($) => [
+									$.provider.eq(provider),
+									$.deliveryKey.in_(...keys),
+								]),
+							),
+						)
+						.pipe(Effect.asVoid)
+
+		const claim: VcsWebhookDedupeServiceApi["claim"] = Effect.fn("VcsWebhookDedupeService.claim")(
 			function* (provider, input) {
 				const keys = vcsWebhookDeliveryKeys(input)
 				const now = yield* Clock.currentTimeMillis
-				const seen = yield* database.execute((db) =>
+				const expiresAt = now + VCS_WEBHOOK_CLAIM_LEASE_MS
+				// An expired row is taken over; a live one keeps its lease and is not returned.
+				const claimed = yield* database.execute((db) =>
 					db.run(
-						PG.from(VcsWebhookDeliveries)
-							.select("deliveryKey")
-							.where(($) => [
-								$.provider.eq(provider),
-								$.deliveryKey.in_(...keys),
-								$.expiresAt.gt(now),
-							])
-							.limit(1),
+						PG.insertInto(VcsWebhookDeliveries)
+							.values(Arr.map(keys, (deliveryKey) => ({ provider, deliveryKey, expiresAt })))
+							.onConflictDoUpdate({
+								target: ["provider", "deliveryKey"],
+								set: { expiresAt },
+								where: (existing) => existing.expiresAt.lt(now),
+							})
+							.returning("deliveryKey"),
 					),
 				)
-				return seen.length > 0
-					? ({ _tag: "duplicate" } satisfies VcsWebhookCheckResult)
-					: ({ _tag: "fresh", keys } satisfies VcsWebhookCheckResult)
+				if (claimed.length === keys.length) {
+					return { _tag: "fresh", keys } satisfies VcsWebhookClaimResult
+				}
+				// Another delivery holds one of the keys: give back the ones this call took.
+				yield* deleteKeys(
+					provider,
+					Arr.map(claimed, (row) => row.deliveryKey),
+				)
+				return { _tag: "duplicate" } satisfies VcsWebhookClaimResult
 			},
 		)
 
-		const record: VcsWebhookDedupeServiceApi["record"] = Effect.fn("VcsWebhookDedupeService.record")(
+		const confirm: VcsWebhookDedupeServiceApi["confirm"] = Effect.fn("VcsWebhookDedupeService.confirm")(
 			function* (provider, keys) {
 				if (keys.length === 0) return
 				const now = yield* Clock.currentTimeMillis
@@ -86,7 +117,13 @@ export class VcsWebhookDedupeService extends Context.Service<
 			},
 		)
 
-		return { check, record } satisfies VcsWebhookDedupeServiceApi
+		const release: VcsWebhookDedupeServiceApi["release"] = Effect.fn("VcsWebhookDedupeService.release")(
+			function* (provider, keys) {
+				yield* deleteKeys(provider, keys)
+			},
+		)
+
+		return { claim, confirm, release } satisfies VcsWebhookDedupeServiceApi
 	}),
 }) {
 	static readonly layer = Layer.effect(this, this.make)
@@ -107,7 +144,11 @@ const deleteExpiredBatch = (now: number) =>
 			return db
 				.run(
 					PG.deleteFrom(VcsWebhookDeliveries)
-						.where(($) => [PG.sql.cond`(${$.provider}, ${$.deliveryKey}) IN (${expired})`])
+						// Re-checking expiry keeps a row a concurrent confirm just renewed.
+						.where(($) => [
+							PG.sql.cond`(${$.provider}, ${$.deliveryKey}) IN (${expired})`,
+							$.expiresAt.lt(now),
+						])
 						.returning("deliveryKey"),
 				)
 				.pipe(Effect.map((rows) => rows.length))

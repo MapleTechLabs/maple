@@ -482,8 +482,8 @@ export const PrReviewSettings = PG.table("pr_review_settings", {
 	tenantColumn: "orgId",
 })
 
-// Short-TTL replay guard for verified VCS webhooks: body and delivery-header digests are
-// claimed before enqueueing; expired rows are swept by the hourly retention cron.
+// Replay guard for verified VCS webhooks: body and delivery-header digests are claimed on a
+// short lease before enqueueing and extended to 24h after; the hourly cron sweeps expired rows.
 export const VcsWebhookDeliveries = PG.table("vcs_webhook_deliveries", {
 	columns: {
 		provider: PG.brand(PG.text, VcsProviderId),
