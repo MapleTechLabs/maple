@@ -6,6 +6,10 @@ import { Array as Arr, Order, Result } from "effect"
 /** Span ids one profile read may name: the span panel cuts a deeper subtree off at the same count. */
 export const PROFILE_SPAN_IDS_MAX = 500
 
+/** Where a pod's and a thread's name are stored: the conventions' keys. */
+export const PROFILE_POD_ATTRIBUTE = "k8s.pod.name"
+export const PROFILE_THREAD_ATTRIBUTE = "thread.name"
+
 /** One distinct stack and its summed value; `frames` runs root first, the others are parallel. */
 export interface ProfileStack {
 	readonly frames: ReadonlyArray<string>

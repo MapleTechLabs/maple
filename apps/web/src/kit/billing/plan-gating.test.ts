@@ -19,6 +19,7 @@ import {
 	hasPaidPlan,
 	getLegacyPlanInfo,
 	getPastDueSubscription,
+	getProfilesAccess,
 	getQuotaStatus,
 	hasBringYourOwnCloudAddOn,
 	hasLapsedPlan,
@@ -336,6 +337,42 @@ describe("getQuotaStatus / getFeatureQuotas", () => {
 		})
 		expect(getFeatureQuotas(customer)).toHaveLength(0)
 		expect(getQuotaStatus(customer)).toBe("ok")
+	})
+})
+
+describe("getProfilesAccess", () => {
+	const withProfiles = (partial: Partial<Balance>) =>
+		buildCustomer([], { balances: { profiles: buildBalance("profiles", partial) } })
+
+	it("is unknown before billing answers, and for a payload that is not a customer", () => {
+		expect(getProfilesAccess(null)).toBe("unknown")
+		expect(getProfilesAccess(undefined)).toBe("unknown")
+	})
+
+	it("is not on the plan when the plan grants other signals and no profiles", () => {
+		expect(getProfilesAccess(buildCustomer([], { balances: { logs: buildBalance("logs") } }))).toBe(
+			"not_on_plan",
+		)
+	})
+
+	it("is allowed while an allowance has room, bills overage or is unlimited", () => {
+		expect(getProfilesAccess(withProfiles({ granted: 10, usage: 3, remaining: 7 }))).toBe("allowed")
+		expect(
+			getProfilesAccess(withProfiles({ granted: 10, usage: 40, remaining: 0, overageAllowed: true })),
+		).toBe("allowed")
+		expect(getProfilesAccess(withProfiles({ unlimited: true, remaining: 0 }))).toBe("allowed")
+	})
+
+	it("is used up once a capped allowance has nothing left, as the trial's is", () => {
+		expect(getProfilesAccess(withProfiles({ granted: 10, usage: 10, remaining: 0 }))).toBe("used_up")
+		// Autumn can leave `remaining` out: the grant less the usage stands in for it.
+		expect(
+			getProfilesAccess(
+				buildCustomer([], {
+					balances: { profiles: new BillingBalance({ granted: 10, usage: 12 }) },
+				}),
+			),
+		).toBe("used_up")
 	})
 })
 

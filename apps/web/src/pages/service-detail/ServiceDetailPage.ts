@@ -72,6 +72,7 @@ import {
 } from "./messages"
 import { operationsTab } from "./OperationsTab"
 import { overviewTab, THEME_TOKENS } from "./Overview"
+import { parseProfileAttribute, withoutProfileFilters, withProfileDimension } from "./profile-filters"
 import { profilesTab } from "./ProfilesTab"
 import {
 	apiOverviewInput,
@@ -710,6 +711,31 @@ export const ServiceDetailPageNoDeps = ServiceDetailDef.make({
 					$.run(navigateTo($.props, { ...$.props.search, ...zoomSearchPatch(range) }, false)),
 			}),
 		PickedProfileScope: ($, { scope }) => $.evolve({ profileScope: scope }),
+		PickedProfileType: ($, { sampleType, sampleUnit }) =>
+			$.run(
+				navigateTo(
+					$.props,
+					{ ...$.props.search, profileType: sampleType, profileUnit: sampleUnit },
+					true,
+				),
+			),
+		PickedProfileFilter: ($, { dimension, value }) =>
+			$.run(navigateTo($.props, withProfileDimension($.props.search, dimension, value), true)),
+		// A half-typed pair filters nothing yet: the URL keeps what it had until both sides are there.
+		ChangedProfileAttribute: ($, { value }) =>
+			value !== "" && Option.isNone(parseProfileAttribute(value))
+				? $.model
+				: $.run(
+						navigateTo(
+							$.props,
+							{ ...$.props.search, profileAttr: value === "" ? undefined : value },
+							true,
+						),
+					),
+		ClickedClearProfileFilters: ($) =>
+			$.evolve({ profileFilterResets: $.model.profileFilterResets + 1 }).run(
+				navigateTo($.props, withoutProfileFilters($.props.search), true),
+			),
 	},
 	subscriptions: ($) => {
 		const detail = detailOf($.props, $.model, $.queries)

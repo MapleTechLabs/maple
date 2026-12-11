@@ -12,6 +12,7 @@ import { RetryTags, ServiceDetailTag } from "../../queries/service-detail"
 import { SortTable } from "./data"
 import { ServiceTab } from "./derive"
 import { ENDPOINT_FILTERS } from "./derive-api"
+import { PROFILE_DIMENSIONS } from "./profile-filters"
 
 export const RetryTarget = Schema.Literals([
 	"Overview",
@@ -65,6 +66,13 @@ export const ServiceDetailMessage = UiSchema.TaggedEnum({
 	GotChart: { chartId: Schema.String, message: Chart.Message },
 	GotLinkedCursor: { message: LinkedCursorMessage },
 	PickedProfileScope: { scope: FrameScope },
+	/** The Profiles tab's sample type picker: one row of the window's types. */
+	PickedProfileType: { sampleType: Schema.String, sampleUnit: Schema.String },
+	/** A Profiles filter select; an empty value is every process, pod or thread. */
+	PickedProfileFilter: { dimension: Schema.Literals(PROFILE_DIMENSIONS), value: Schema.String },
+	/** The attribute box once typing pauses: `key=value`, or empty for none. */
+	ChangedProfileAttribute: { value: Schema.String },
+	ClickedClearProfileFilters: {},
 })
 export type ServiceDetailMessage = typeof ServiceDetailMessage.Type
 

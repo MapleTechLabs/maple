@@ -8,6 +8,7 @@ import * as T from "@maple-dev/effect-orm/clickhouse"
 import * as CH from "@maple-dev/effect-orm/expr"
 import { from, param, paramPlaceholder } from "@maple-dev/effect-orm/clickhouse"
 import * as Datasources from "@maple/domain/tinybird/datasources"
+import { PROFILE_POD_ATTRIBUTE, PROFILE_THREAD_ATTRIBUTE } from "@maple/domain/profiles"
 import { Array as Arr } from "effect"
 import { orgIdParam } from "../tables"
 
@@ -59,9 +60,7 @@ export interface ProfileStacksOpts extends ProfileTypeOpts {
 /** Most values one filter dimension lists: the commonest in scope. */
 export const PROFILE_DIMENSION_VALUES = 50
 
-/** Where a pod's and a thread's name are stored: the conventions' keys. */
-export const PROFILE_POD_ATTRIBUTE = "k8s.pod.name"
-export const PROFILE_THREAD_ATTRIBUTE = "thread.name"
+export { PROFILE_POD_ATTRIBUTE, PROFILE_THREAD_ATTRIBUTE }
 
 type ProfilesAccessor = T.ColumnAccessor<typeof Datasources.profiles.columns>
 

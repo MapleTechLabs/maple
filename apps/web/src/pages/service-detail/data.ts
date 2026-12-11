@@ -57,6 +57,16 @@ export const ServiceProfile = Schema.NullOr(
 		/** The summed length of the profiled windows: CPU time over it is average cores. */
 		durationNano: Schema.Number,
 		truncated: Schema.Boolean,
+		/** Every sample type the service sent in the window, heaviest first: the picker's options. */
+		sampleTypes: Schema.Array(
+			Schema.Struct({ sampleType: Schema.String, sampleUnit: Schema.String, value: Schema.Number }),
+		),
+		/** The window's processes, pods and threads: what the filters offer. */
+		dimensions: Schema.Struct({
+			instances: Schema.Array(Schema.String),
+			pods: Schema.Array(Schema.String),
+			threads: Schema.Array(Schema.String),
+		}),
 		stacks: Schema.Array(
 			Schema.Struct({
 				frames: Schema.Array(Schema.String),

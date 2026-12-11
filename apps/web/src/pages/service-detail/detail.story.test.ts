@@ -4,7 +4,7 @@
 // deploy and endpoint drawers, the tabs, the tables and the URL writes.
 import { Component } from "effect/ui"
 import { HtmlLocator, HtmlScene } from "effect/ui/html/testing"
-import { Locator, Story } from "effect/ui/testing"
+import { Locator, Scene, Story } from "effect/ui/testing"
 import { toEpochMs } from "@maple/ui/lib/time-format"
 import { toLoadFailure } from "@maple/views/data/load-failure"
 import { Array as Arr, Effect, Option, Schema, type Scope, String as Str } from "effect"
@@ -12,6 +12,7 @@ import { assert, describe, expect, it } from "vitest"
 import { V2SourceMap } from "@maple/domain/http/v2"
 import { SERVICE_SOURCE_MAPS_LIMIT } from "../../kit/source-maps"
 import { downMonitor, httpMonitor } from "../../kit/uptime/test-monitors"
+import { DebouncedSearchInput, DebouncedSearchInputProps } from "@maple/views/kit/DebouncedSearchInput"
 import { Navigate } from "../../app-requests"
 import type { Endpoint, Operation, OverviewData, ServiceDeploys } from "./data"
 import { serviceDetailFixtureProps } from "./fixtures"
@@ -22,7 +23,7 @@ import {
 	ServiceDetailMessage as Msg,
 } from "./messages"
 import { ServiceDetailPageNoDeps } from "./ServiceDetailPage"
-import { initialModel, profileInput, type Search } from "./state"
+import { initialModel, profileInput, type Search, tabSearch } from "./state"
 import { tabOf } from "./derive"
 import { MountLinkedZoom } from "@maple/views/kit/charts/LinkedCursor"
 
@@ -1004,8 +1005,14 @@ describe("service detail, Profiles tab", () => {
 				value: 3000 * MS,
 			},
 		],
+		sampleTypes: [
+			{ sampleType: "cpu", sampleUnit: "nanoseconds", value: 9000 * MS },
+			{ sampleType: "alloc_space", sampleUnit: "bytes", value: 512_000_000 },
+		],
+		dimensions: { instances: ["i-1", "i-2"], pods: [], threads: ["main", "worker-1"] },
 	}
 	const CHECKOUT = { serviceName: "checkout-api" }
+	const PROFILES_URL = "/services/checkout-api?tab=profiles"
 
 	it("another environment names another profile, which opens whole; the same read keeps the view", () => {
 		const key = (search: Search) => profileInput("checkout-api", search, WINDOW)
@@ -1091,12 +1098,155 @@ describe("service detail, Profiles tab", () => {
 		ok(
 			Effect.gen(function* () {
 				const s = yield* drawn({ tab: "profiles" }, { profile: PROFILE }, CHECKOUT)
-				s.expect(HtmlLocator.role("heading", { name: "Profile: cpu" })).toExist()
+				s.expect(HtmlLocator.role("heading", { name: "Profile" })).toExist()
+				// The picker names the sample type on screen with its unit.
+				s.expect(Locator.text("cpu (nanoseconds)")).toExist()
 				s.expect(Locator.text("9.00s on CPU, 0.15 cores on average, 2 distinct stacks")).toExist()
 				s.expect(HtmlLocator.role("table", { name: "Top functions" })).toExist()
 				s.expect(Locator.text("levenshtein")).toExist()
 				s.expect(Locator.text("priceCart")).toExist()
 				s.expect(Locator.text("No profiles in this window")).toBeAbsent()
+			}),
+		))
+
+	it("picking a sample type puts it in the URL, and the URL's type and filters go into the read", () =>
+		ok(
+			Effect.gen(function* () {
+				const s = yield* story({ tab: "profiles" }, { profile: PROFILE }, CHECKOUT)
+				s.send(Msg.PickedProfileType({ sampleType: "alloc_space", sampleUnit: "bytes" }))
+				expect(navigated(s)).toEqual([
+					{ url: `${PROFILES_URL}&profileType=alloc_space&profileUnit=bytes`, isReplace: true },
+				])
+				const filtered = yield* story(
+					{
+						tab: "profiles",
+						profileType: "alloc_space",
+						profileUnit: "bytes",
+						profileInstance: "i-2",
+						profilePod: "api-7d9f",
+						profileThread: "worker-1",
+						profileAttr: "host.name = node-3",
+					},
+					{},
+					CHECKOUT,
+				)
+				assert.deepStrictEqual(argsOf(filtered, "profile", WithInput)?.input, {
+					serviceName: "checkout-api",
+					startTime: WINDOW.startTime,
+					endTime: WINDOW.endTime,
+					sampleType: "alloc_space",
+					sampleUnit: "bytes",
+					serviceInstanceId: "i-2",
+					attributes: [
+						{ key: "k8s.pod.name", value: "api-7d9f" },
+						{ key: "thread.name", value: "worker-1" },
+						{ key: "host.name", value: "node-3" },
+					],
+				})
+			}),
+		))
+
+	it("offers a filter for each dimension the window reported, and each pick goes to the URL", () =>
+		ok(
+			Effect.gen(function* () {
+				const s = yield* drawn({ tab: "profiles" }, { profile: PROFILE }, CHECKOUT)
+				s.expect(HtmlLocator.label("Instance")).toExist()
+				s.expect(HtmlLocator.label("Thread")).toExist()
+				// No pod reported in this window: no pod filter.
+				s.expect(HtmlLocator.label("Pod")).toBeAbsent()
+				// The attribute box is its own component: the page hands it the URL's pair.
+				const box = Scene.children(s.view, DebouncedSearchInput)[0]
+				expect(Schema.decodeUnknownSync(DebouncedSearchInputProps)(box?.props)).toMatchObject({
+					value: "",
+					placeholder: "attribute=value",
+				})
+				s.expect(HtmlLocator.role("button", { name: "Clear filters" })).toBeAbsent()
+			}),
+		))
+
+	it("each filter pick goes to the URL; a half-typed attribute does not", () =>
+		ok(
+			Effect.gen(function* () {
+				const s = yield* story({ tab: "profiles" }, { profile: PROFILE }, CHECKOUT)
+				s.send(Msg.PickedProfileFilter({ dimension: "thread", value: "worker-1" }))
+				expect(navigated(s)).toEqual([
+					{ url: `${PROFILES_URL}&profileThread=worker-1`, isReplace: true },
+				])
+				s.send(Msg.ChangedProfileAttribute({ value: "host.name" }))
+				expect(navigated(s)).toEqual([])
+				s.send(Msg.ChangedProfileAttribute({ value: "host.name=node-3" }))
+				expect(navigated(s)).toEqual([
+					{ url: `${PROFILES_URL}&profileAttr=host.name=node-3`, isReplace: true },
+				])
+			}),
+		))
+
+	it("filters that match nothing keep the controls and offer to clear them", () =>
+		ok(
+			Effect.gen(function* () {
+				const search = { tab: "profiles", profileThread: "worker-1", profileType: "cpu" }
+				const none = { ...PROFILE, totalValue: 0, totalStacks: 0, durationNano: 0, stacks: [] }
+				const s = yield* drawn(search, { profile: none }, CHECKOUT)
+				s.expect(Locator.text("No samples match these filters")).toExist()
+				s.expect(HtmlLocator.label("Thread")).toExist()
+				s.expect(HtmlLocator.role("table", { name: "Top functions" })).toBeAbsent()
+				s.expect(Locator.text("profiling: true")).toBeAbsent()
+				s.expect(HtmlLocator.role("button", { name: "Clear filters" })).toExist()
+				const sent = yield* story(search, { profile: none }, CHECKOUT)
+				sent.send(Msg.ClickedClearProfileFilters())
+				// The sample type is not a filter: it stays.
+				expect(navigated(sent)).toEqual([{ url: `${PROFILES_URL}&profileType=cpu`, isReplace: true }])
+			}),
+		))
+
+	it("leaving the tab takes its sample type and filters out of the URL", () => {
+		expect(
+			tabSearch(
+				{ tab: "profiles", profileType: "wall", profileThread: "main", timePreset: "1h" },
+				"api",
+			),
+		).toStrictEqual({
+			tab: "api",
+			timePreset: "1h",
+			endpoint: undefined,
+			deploy: undefined,
+			deployEnv: undefined,
+			profileType: undefined,
+			profileUnit: undefined,
+			profileInstance: undefined,
+			profilePod: undefined,
+			profileThread: undefined,
+			profileAttr: undefined,
+		})
+	})
+
+	it.each([
+		["not_on_plan", "Continuous profiling is not on your plan", "View plans"],
+		["used_up", "This month's profile allowance is used up", "Manage plan"],
+	] as const)(
+		"a plan that refuses profiles (%s) says so and links to billing, not to setup",
+		(access, title, action) =>
+			ok(
+				Effect.gen(function* () {
+					const s = yield* drawn({ tab: "profiles" }, { profile: null }, CHECKOUT)
+					s.props((p) => ({ ...p, context: { ...p.context, profilesAccess: access } }))
+					s.expect(Locator.text(title)).toExist()
+					s.expect(HtmlLocator.role("link", { name: action })).toHaveAttribute(
+						"href",
+						"/settings/billing",
+					)
+					s.expect(Locator.text("telemetry.ts")).toBeAbsent()
+				}),
+			),
+	)
+
+	it("a plan that includes profiling says nothing arrived, and shows the setting", () =>
+		ok(
+			Effect.gen(function* () {
+				const s = yield* drawn({ tab: "profiles" }, { profile: null }, CHECKOUT)
+				s.props((p) => ({ ...p, context: { ...p.context, profilesAccess: "allowed" } }))
+				s.expect(Locator.text("Your plan includes continuous profiling", { exact: false })).toExist()
+				s.expect(Locator.text("telemetry.ts")).toExist()
 			}),
 		))
 
