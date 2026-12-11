@@ -209,6 +209,18 @@ function aggregateNumeric(
 	}
 }
 
+/** The `attribute` group's values: the resource key first, then each span attribute key. */
+function attributeGroupParts(
+	$: ColumnAccessor<typeof Datasources.traces.columns>,
+	groupByAttributeKeys: readonly string[] | undefined,
+	groupByResourceAttributeKey: string | undefined,
+): CH.Expr<string>[] {
+	return [
+		...(groupByResourceAttributeKey ? [$.ResourceAttributes.get(groupByResourceAttributeKey)] : []),
+		...Arr.map(groupByAttributeKeys ?? [], (key) => $.SpanAttributes.get(key)),
+	]
+}
+
 function buildGroupNameExpr(
 	$: ColumnAccessor<typeof Datasources.traces.columns>,
 	groupBy: readonly string[] | undefined,
@@ -234,24 +246,15 @@ function buildGroupNameExpr(
 			case "http_method":
 				parts.push(CH.toString_(httpRequestMethodExpr($.SpanAttributes)))
 				break
-			case "attribute": {
-				// The resource key leads; with span attribute keys beside it the name joins them all.
-				const keys: CH.Expr<string>[] = [
-					...(groupByResourceAttributeKey
-						? [CH.toString_($.ResourceAttributes.get(groupByResourceAttributeKey))]
-						: []),
-					...Arr.map(groupByAttributeKeys ?? [], (k) => CH.toString_($.SpanAttributes.get(k))),
-				]
-				if (keys.length > 0) {
-					const soleKey = soleValue(keys)
-					if (soleKey !== undefined) {
-						parts.push(soleKey)
-					} else {
-						parts.push(CH.arrayStringConcat(keys, " \u00b7 "))
-					}
-				}
+			case "attribute":
+				// Each key is its own part, so a span without one leaves no dangling separator.
+				parts.push(
+					...Arr.map(
+						attributeGroupParts($, groupByAttributeKeys, groupByResourceAttributeKey),
+						(value) => CH.toString_(value),
+					),
+				)
 				break
-			}
 			case "none":
 				break
 		}
@@ -337,7 +340,7 @@ function buildAggregatesGroupNameExpr(
 function buildBreakdownGroupExpr(
 	$: ColumnAccessor<typeof Datasources.traces.columns>,
 	groupBy: string,
-	groupByAttributeKey: string | undefined,
+	groupByAttributeKeys: readonly string[],
 	groupByResourceAttributeKey?: string,
 ): CH.Expr<string> {
 	switch (groupBy) {
@@ -363,9 +366,15 @@ function buildBreakdownGroupExpr(
 			return $.StatusCode
 		case "http_method":
 			return httpRequestMethodExpr($.SpanAttributes)
-		case "attribute":
-			if (groupByResourceAttributeKey) return $.ResourceAttributes.get(groupByResourceAttributeKey)
-			return groupByAttributeKey ? $.SpanAttributes.get(groupByAttributeKey) : $.ServiceName
+		case "attribute": {
+			// Named as the timeseries beside it names its series.
+			const keys = attributeGroupParts($, groupByAttributeKeys, groupByResourceAttributeKey)
+			if (keys.length === 0) return $.ServiceName
+			return (
+				soleValue(keys) ??
+				CH.arrayStringConcat(CH.arrayFilter("x -> x != ''", CH.arrayOf(...keys)), " \u00b7 ")
+			)
+		}
 		default:
 			return $.ServiceName
 	}
@@ -941,6 +950,8 @@ export interface TracesBreakdownOpts extends TracesQueryOpts {
 	metric: TracesMetric
 	groupBy: string
 	groupByAttributeKey?: string | undefined
+	/** Several span attribute keys, joined into one name; supersedes `groupByAttributeKey`. */
+	groupByAttributeKeys?: readonly string[] | undefined
 	groupByResourceAttributeKey?: string | undefined
 	limit?: number | undefined
 	apdexThresholdMs?: number | undefined
@@ -1013,7 +1024,10 @@ export function tracesBreakdownQuery(opts: TracesBreakdownOpts) {
 				name: buildBreakdownGroupExpr(
 					$,
 					opts.groupBy,
-					opts.groupByAttributeKey,
+					// The engine sends every key; the pipe route sends one.
+					opts.groupByAttributeKeys !== undefined && opts.groupByAttributeKeys.length > 0
+						? opts.groupByAttributeKeys
+						: Arr.fromNullishOr(opts.groupByAttributeKey),
 					opts.groupByResourceAttributeKey,
 				),
 				...metrics,

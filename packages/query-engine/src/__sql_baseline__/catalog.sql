@@ -20028,10 +20028,10 @@ SELECT
         ORDER BY bucket ASC, groupName ASC
         FORMAT JSON
 
--- pipe:custom_traces_timeseries:grouped-by-attribute:baseline  [95d59b18]
+-- pipe:custom_traces_timeseries:grouped-by-attribute:baseline  [f7654756]
 SELECT
           toStartOfInterval(traces.Timestamp, INTERVAL 300 SECOND) AS bucket,
-          coalesce(nullIf(arrayStringConcat([toString(traces.SpanAttributes['http.route']), toString(traces.SpanAttributes['http.method'])], ' · '), ''), 'all') AS groupName,
+          coalesce(nullIf(arrayStringConcat(arrayFilter(x -> x != '', [toString(traces.SpanAttributes['http.route']), toString(traces.SpanAttributes['http.method'])]), ' · '), ''), 'all') AS groupName,
           sum(traces.SampleRate) AS count,
           count() AS spanCount,
           avg(traces.Duration) / 1000000 AS avgDuration,
@@ -20051,10 +20051,10 @@ SELECT
         ORDER BY bucket ASC, groupName ASC
         FORMAT JSON
 
--- pipe:custom_traces_timeseries:grouped-by-attribute:bloom  [95d59b18]
+-- pipe:custom_traces_timeseries:grouped-by-attribute:bloom  [f7654756]
 SELECT
           toStartOfInterval(traces.Timestamp, INTERVAL 300 SECOND) AS bucket,
-          coalesce(nullIf(arrayStringConcat([toString(traces.SpanAttributes['http.route']), toString(traces.SpanAttributes['http.method'])], ' · '), ''), 'all') AS groupName,
+          coalesce(nullIf(arrayStringConcat(arrayFilter(x -> x != '', [toString(traces.SpanAttributes['http.route']), toString(traces.SpanAttributes['http.method'])]), ' · '), ''), 'all') AS groupName,
           sum(traces.SampleRate) AS count,
           count() AS spanCount,
           avg(traces.Duration) / 1000000 AS avgDuration,
@@ -20074,10 +20074,10 @@ SELECT
         ORDER BY bucket ASC, groupName ASC
         FORMAT JSON
 
--- pipe:custom_traces_timeseries:grouped-by-attribute:text  [95d59b18]
+-- pipe:custom_traces_timeseries:grouped-by-attribute:text  [f7654756]
 SELECT
           toStartOfInterval(traces.Timestamp, INTERVAL 300 SECOND) AS bucket,
-          coalesce(nullIf(arrayStringConcat([toString(traces.SpanAttributes['http.route']), toString(traces.SpanAttributes['http.method'])], ' · '), ''), 'all') AS groupName,
+          coalesce(nullIf(arrayStringConcat(arrayFilter(x -> x != '', [toString(traces.SpanAttributes['http.route']), toString(traces.SpanAttributes['http.method'])]), ' · '), ''), 'all') AS groupName,
           sum(traces.SampleRate) AS count,
           count() AS spanCount,
           avg(traces.Duration) / 1000000 AS avgDuration,

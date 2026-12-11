@@ -712,8 +712,24 @@ describe("resource-attribute group-by", () => {
 			}),
 			baseParams,
 		)
-		expect(sql).toContain("ResourceAttributes['k8s.pod.name']")
-		expect(sql).toContain("SpanAttributes['http.route']")
+		expect(sql).toContain(
+			"arrayFilter(x -> x != '', [toString(traces.ResourceAttributes['k8s.pod.name']), toString(traces.SpanAttributes['http.route'])])",
+		)
+	})
+
+	it("names a breakdown by the same keys as the timeseries", () => {
+		const { sql } = compileUnsafe(
+			tracesBreakdownQuery({
+				metric: "count",
+				groupBy: "attribute",
+				groupByResourceAttributeKey: "k8s.pod.name",
+				groupByAttributeKeys: ["http.route"],
+			}),
+			baseParams,
+		)
+		expect(sql).toContain(
+			"arrayFilter(x -> x != '', [traces.ResourceAttributes['k8s.pod.name'], traces.SpanAttributes['http.route']]), ' \u00b7 ') AS name",
+		)
 	})
 
 	it("span search filters by deployment environment", () => {

@@ -537,7 +537,8 @@ export const compileRulePlan = Effect.fn("AlertRuleModel.compileRulePlan")(funct
 				...built.warnings,
 			])
 		}
-		query = decodeQuerySpecSync({ ...built.query, bucketSeconds })
+		// A chart's top-N cap would hide the groups an alert has to see, so a rule evaluates them all.
+		query = decodeQuerySpecSync({ ...built.query, bucketSeconds, seriesLimit: undefined })
 		sampleCountStrategy = Match.value(rule.queryBuilderDraft.dataSource).pipe(
 			Match.when("logs", (): QueryEngineSampleCountStrategy => "log_count"),
 			Match.when("metrics", (): QueryEngineSampleCountStrategy => "metric_data_points"),

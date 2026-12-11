@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest"
 import { buildBreakdownQuerySpec } from "@maple/query-engine/query-builder"
 import { dataSourceQuerySet } from "@maple/widgets/dashboard"
+import { chartDisplayForMetric } from "@maple/backend/dashboard-templates/helpers"
 import { buildSimpleWidgets, normalizeGroupBy } from "./create-dashboard"
 
 describe("normalizeGroupBy", () => {
@@ -39,6 +40,13 @@ describe("buildSimpleWidgets", () => {
 		expect(buildSimpleWidgets([{ ...cpu, source: "product_events" }])).toContain(
 			'invalid group_by "resource.host.name"',
 		)
+	})
+
+	it("draws an apdex widget as lines, since scores do not stack", () => {
+		const widgets = buildSimpleWidgets([{ title: "Apdex", source: "traces", metric: "apdex" }])
+		const display = typeof widgets === "string" ? undefined : widgets[0]?.display
+		expect(display).toMatchObject({ chartId: chartDisplayForMetric("p95_duration").chartId })
+		expect(display?.stacked).not.toBe(true)
 	})
 
 	it("accepts an attr.<key> group_by for logs", () => {

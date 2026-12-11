@@ -41,6 +41,18 @@ describe("compileRulePlan", () => {
 			})
 		}),
 	)
+	it.effect("a builder alert evaluates every group, whatever series cap its chart had", () =>
+		Effect.gen(function* () {
+			const rule = builderRule(["resource.k8s.namespace.name"])
+			const plan = yield* compileRulePlan({
+				...rule,
+				queryBuilderDraft: { ...rule.queryBuilderDraft, seriesLimit: "5" },
+			})
+			expect(plan.query).toMatchObject({ source: "metrics", groupBy: ["resource_attribute"] })
+			expect(JSON.parse(JSON.stringify(plan.query))).not.toHaveProperty("seriesLimit")
+		}),
+	)
+
 	const traceRule = (groupBy: string[]) => ({
 		...builderRule([]),
 		signalType: "error_rate" as const,
