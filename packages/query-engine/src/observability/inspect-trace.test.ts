@@ -1,5 +1,5 @@
 import { assert, describe, it } from "@effect/vitest"
-import { Effect, Array as Arr, String as Str } from "effect"
+import { Deferred, Effect, Fiber, Array as Arr, String as Str } from "effect"
 import { TestClock } from "effect/testing"
 import { inspectTrace } from "./inspect-trace"
 import { traceProbeWindows } from "./locate-trace"
@@ -64,8 +64,12 @@ const makeExecutor = (
 		totalSpans?: number
 		/** Answer every read, not only one that covers `window`. */
 		anyWindow?: boolean
-		/** What a read wider than the hinted hour answers: a span count, or a failure. */
-		wide?: number | "fail"
+		/** What a read wider than the hinted hour answers: a span count, a failure, or nothing. */
+		wide?: number | "fail" | "hang"
+		/** The count read never answers. */
+		countHangs?: boolean
+		/** Run by a read that never answers, once it is waiting. */
+		onHang?: Effect.Effect<unknown>
 	},
 ): WarehouseExecutorApi => ({
 	orgId: OrgId.make("org_test"),
@@ -74,6 +78,7 @@ const makeExecutor = (
 		const query = compiledQueryOf(compiled)
 		if (Str.includes("AS spanCount")(query.sql)) {
 			captured.counts.push(query.sql)
+			if (opts.countHangs === true) return Effect.andThen(opts.onHang ?? Effect.void, Effect.never)
 			return query.decodeFirstRow([{ spanCount: opts.totalSpans ?? 0 }]).pipe(Effect.orDie)
 		}
 		captured.probes.push(query.sql)
@@ -111,6 +116,8 @@ const makeExecutor = (
 					setting: "max_execution_time",
 				}),
 			)
+		if (pipe === "span_hierarchy" && isWide && opts.wide === "hang")
+			return Effect.andThen(opts.onHang ?? Effect.void, Effect.never)
 		const count = isWide && typeof opts.wide === "number" ? opts.wide : (opts.spans ?? 1)
 		const data: ReadonlyArray<Record<string, unknown>> =
 			pipe === "span_hierarchy" && inWindow
@@ -128,6 +135,26 @@ const run = (executor: WarehouseExecutorApi, options?: Parameters<typeof inspect
 	Effect.gen(function* () {
 		yield* TestClock.setTime(NOW)
 		return yield* inspectTrace(TRACE_ID, options).pipe(Effect.provideService(WarehouseExecutor, executor))
+	})
+
+/** A hinted read of the long trace whose extra read never answers: the clock moves once it waits. */
+const runPastTheBudget = (captured: Captured, opts: Parameters<typeof makeExecutor>[1]) =>
+	Effect.gen(function* () {
+		const waiting = yield* Deferred.make<void>()
+		const fiber = yield* Effect.forkChild(
+			run(
+				makeExecutor(captured, {
+					anyWindow: true,
+					indexRows: LONG_TRACE_ROWS,
+					onHang: Deferred.succeed(waiting, undefined),
+					...opts,
+				}),
+				LONG_TRACE_HINT,
+			),
+		)
+		yield* Deferred.await(waiting)
+		yield* TestClock.adjust("100 seconds")
+		return yield* Fiber.join(fiber)
 	})
 
 const hierarchyCalls = (captured: Captured) =>
@@ -435,6 +462,28 @@ describe("inspectTrace", () => {
 			assert.include(captured.counts[0], "Timestamp <= '2026-04-09 16:30:00'")
 			// No second span read: past the cap already, the wider window is only counted.
 			assert.lengthOf(hierarchyCalls(captured), 1)
+		}),
+	)
+
+	it.effect("keeps the hinted spans when the widened read outlasts the time left", () =>
+		Effect.gen(function* () {
+			const captured: Captured = { pipeCalls: [], probes: [], counts: [] }
+			const result = yield* runPastTheBudget(captured, { spans: 3, wide: "hang" })
+			assert.lengthOf(hierarchyCalls(captured), 2)
+			assert.strictEqual(result.spanCount, 3)
+			assert.strictEqual(result.scanned?.endTime, HINTED_END)
+			assert.strictEqual(result.scanned?.widened, false)
+		}),
+	)
+
+	it.effect("leaves the span count unknown when the count outlasts the time left", () =>
+		Effect.gen(function* () {
+			const captured: Captured = { pipeCalls: [], probes: [], counts: [] }
+			const result = yield* runPastTheBudget(captured, { spans: 5001, countHangs: true })
+			assert.lengthOf(captured.counts, 1)
+			assert.strictEqual(result.truncated, true)
+			assert.strictEqual(result.spanCount, 5000)
+			assert.strictEqual(result.totalSpanCount, undefined)
 		}),
 	)
 
