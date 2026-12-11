@@ -575,9 +575,10 @@ const ownFilter = (facet: WebAnalyticsFacetKey): keyof WebAnalyticsFilters =>
  * A visitor's session that starts within {@link COOKIELESS_VISIT_GAP_MS} of the latest end so far
  * continues the visit.
  *
- * Country, device, browser, OS, language and traffic are the same on every page of a visit (the
- * visitor id hashes the same IP and agent), so they narrow sessions. Referrer and UTM belong to
- * the visit's first page and the page and event filters to any of its pages, so they narrow visits.
+ * Device, browser, OS and traffic come from the user agent the visitor id hashes, so they narrow
+ * sessions. Country and language are read per request and can change within a visit, so like
+ * referrer and UTM they are the visit's first page's; the page and event filters match any of its
+ * pages. Those narrow visits.
  */
 function cookielessSessionsQuery(filters: WebAnalyticsFilters, sessionsFrom?: CH.Expr<DateTime.Utc>) {
 	// One row per session (its start, heartbeat and end rows folded), with the latest end among the
