@@ -206,8 +206,9 @@ for (const { pull, counts } of openPullCounts()) {
 		const own = current[file] ?? 0
 		if (count === own) continue
 		held.push(`  #${pull}  ${file}: ${own} → ${count}`)
+		// Each pull request's change is added to the others': two of them may land in the same file.
 		const [least, most] = windows[file] ?? [own, own]
-		windows[file] = [Math.min(least, count), Math.max(most, count)]
+		windows[file] = [Math.max(0, least + Math.min(0, count - own)), most + Math.max(0, count - own)]
 	}
 }
 
