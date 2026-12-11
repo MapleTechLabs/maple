@@ -78,7 +78,7 @@ Options for `Maple.layer()` on the server and browser entry points, and for `mak
 | `ingestKey`                   | `string`                          | all                | Ingest key, sent as `Authorization: Bearer`. Server and Cloudflare fall back to `MAPLE_INGEST_KEY`. Maple's hosted ingest rejects requests without one                                                            |
 | `serviceVersion`              | `string`                          | all                | Service version. Server and Cloudflare fall back to the commit SHA from the environment                                                                                                                           |
 | `serviceNamespace`            | `string`                          | all                | Logical group, emitted as the `service.namespace` resource attribute                                                                                                                                              |
-| `environment`                 | `string`                          | all                | Deployment environment. Server and Cloudflare fall back to `MAPLE_ENVIRONMENT`, `RAILWAY_ENVIRONMENT_NAME`, `DEPLOYMENT_ENV`, `VERCEL_ENV`, `NODE_ENV`, then `"development"`                                       |
+| `environment`                 | `string`                          | all                | Deployment environment. Server and Cloudflare fall back to `MAPLE_ENVIRONMENT`, `RAILWAY_ENVIRONMENT_NAME`, `DEPLOYMENT_ENV`, `VERCEL_ENV`, `NODE_ENV`, then `"development"`                                      |
 | `repositoryUrl`               | `string`                          | server, Cloudflare | Repository URL, emitted as `vcs.repository.url.full`. Falls back to `MAPLE_REPOSITORY_URL`, then GitHub Actions or Vercel git metadata                                                                            |
 | `attributes`                  | `Record<string, unknown>`         | all                | Extra resource attributes. They take precedence over `OTEL_RESOURCE_ATTRIBUTES` entries with the same key                                                                                                         |
 | `privacy`                     | `PrivacyOptions`                  | browser            | Consent gating, visitor-id storage and email capture. See [Privacy](/docs/sdks/effect-client#privacy)                                                                                                             |
@@ -97,6 +97,8 @@ Options for `Maple.layer()` on the server and browser entry points, and for `mak
 | `dropSpan`                    | `(span: FinishedSpan) => boolean` | all                | Called with each finished span (`name`, `kind`, `attributes`, `exit`). Return `true` to drop it                                                                                                                   |
 | `anticipatedErrorIdentifiers` | `ReadonlyArray<string>`           | all                | `_tag` / `Error.name` values of expected failures. Spans failing only with these export as `Ok`, with no `exception` event                                                                                        |
 | `isAnticipatedError`          | `(error: unknown) => boolean`     | all                | Predicate form of `anticipatedErrorIdentifiers`, for failures a tag can't single out                                                                                                                              |
+| `traceSampleRate`             | `number`                          | server, Cloudflare | Share of new traces to export, `0` to `1`. Default: every trace. See [Sampling](/docs/sdks/effect-server#sampling)                                                                                                |
+| `baggageAttributes`           | `ReadonlyArray<string>`           | all                | W3C Baggage keys to copy onto every span as attributes. Off by default. See [Baggage](#baggage)                                                                                                                   |
 
 ### Dropping spans
 
@@ -119,6 +121,21 @@ Effect's span levels give the same result without a Maple option: `Effect.withSp
 ### Expected failures
 
 `anticipatedErrorIdentifiers` and `isAnticipatedError` keep expected outcomes (a duplicate, a not-found, a rejected login) visible as traces without counting them as errors. A span still exports as `Error` if its cause contains a defect, or if it is a server span that answered with a 5xx. Spans whose failure carries Effect's `ErrorReporter.ignore` flag, such as unmatched-route 404s, are dropped.
+
+### Baggage
+
+W3C Baggage travels with a request, but nothing stores it by default. `baggageAttributes` copies the keys you name onto every span, as attributes of the same name:
+
+```typescript
+const TracerLive = Maple.layer({
+	serviceName: "api",
+	baggageAttributes: ["tenant.id", "plan"],
+})
+```
+
+It is opt-in and an allowlist because baggage can carry user data: a key you did not name is never stored. An attribute a span sets itself wins over the copy.
+
+The SDK reads Effect's `HttpTraceContext.CurrentBaggage`, which needs effect 4.1.8 or later. On older versions the option does nothing. On a server, add `HttpMiddleware.baggage` so the request's `baggage` header fills it. Apply it outside the tracer middleware if the server span itself should carry the keys.
 
 > In Effect 3, duration fields use the `Duration.DurationInput` type instead of `Duration.Input`.
 

@@ -61,7 +61,11 @@ describe("buildResolved", () => {
 		expect(keyless.headers["x-scope-orgid"]).toBe("team-a")
 		expect(keyless.headers["content-type"]).toBe("application/json")
 		const keyed = buildResolved(
-			{ ...keylessTo("https://ingest.maple.dev"), ingestKey: Redacted.make("test-key"), headers: extra },
+			{
+				...keylessTo("https://ingest.maple.dev"),
+				ingestKey: Redacted.make("test-key"),
+				headers: extra,
+			},
 			policy,
 		)
 		expect(keyed.headers.authorization).toBe("Bearer test-key")

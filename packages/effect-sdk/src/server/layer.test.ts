@@ -1,5 +1,15 @@
 import { assert, describe, it } from "@effect/vitest"
-import { ConfigProvider, Data, Effect, Layer, Option, pipe, Tracer, Array as Arr, String as Str } from "effect"
+import {
+	ConfigProvider,
+	Data,
+	Effect,
+	Layer,
+	Option,
+	pipe,
+	Tracer,
+	Array as Arr,
+	String as Str,
+} from "effect"
 import { OtlpExporter } from "effect/observability"
 import { afterEach, beforeEach, expect, vi } from "vitest"
 import { layer } from "./layer.js"

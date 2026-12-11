@@ -1,4 +1,4 @@
-import { Config, Effect, Option, Redacted, Record as Rec, String as Str } from "effect"
+import { Array as Arr, Config, Effect, Option, Redacted, Record as Rec, String as Str } from "effect"
 
 import { trySyncOrUndefined } from "../shared/try-sync.js"
 
@@ -136,14 +136,16 @@ export const otelResourceAttributes = Effect.gen(function* () {
 
 // OTel sampler names and what each means here. A child always follows its parent
 // in this SDK, so a name and its `parentbased_` form are the same sampler.
-const SAMPLERS: Record<string, "on" | "off" | "ratio"> = {
+type SamplerKind = "on" | "off" | "ratio"
+
+const SAMPLERS = {
 	always_on: "on",
 	parentbased_always_on: "on",
 	always_off: "off",
 	parentbased_always_off: "off",
 	traceidratio: "ratio",
 	parentbased_traceidratio: "ratio",
-}
+} satisfies Record<string, SamplerKind>
 
 const nonEmpty = (value: string | undefined): Option.Option<string> =>
 	Option.filter(Option.map(Option.fromNullishOr(value), Str.trim), Str.isNonEmpty)
@@ -175,10 +177,10 @@ export const resolveTraceSampleRate = (
 ): number | undefined =>
 	Option.getOrUndefined(
 		Option.flatMap(nonEmpty(get("OTEL_TRACES_SAMPLER")), (raw) => {
-			const kind = Rec.get(SAMPLERS, Str.toLowerCase(raw))
+			const kind = Rec.get<string, SamplerKind>(SAMPLERS, Str.toLowerCase(raw))
 			if (Option.isNone(kind)) {
 				warn(
-					`[MapleServerSDK] OTEL_TRACES_SAMPLER="${raw}" is not supported; sampling every trace. Supported: ${Rec.keys(SAMPLERS).join(", ")}.`,
+					`[MapleServerSDK] OTEL_TRACES_SAMPLER="${raw}" is not supported; sampling every trace. Supported: ${Arr.join(Rec.keys(SAMPLERS), ", ")}.`,
 				)
 				return Option.none()
 			}
@@ -192,11 +194,13 @@ export const resolveTraceSampleRate = (
 export const traceSampleRate = Effect.gen(function* () {
 	const sampler = yield* Config.option(Config.String("OTEL_TRACES_SAMPLER"))
 	const argument = yield* Config.option(Config.String("OTEL_TRACES_SAMPLER_ARG"))
-	const values: Record<string, string | undefined> = {
-		OTEL_TRACES_SAMPLER: Option.getOrUndefined(sampler),
-		OTEL_TRACES_SAMPLER_ARG: Option.getOrUndefined(argument),
+	const values = {
+		OTEL_TRACES_SAMPLER: sampler,
+		OTEL_TRACES_SAMPLER_ARG: argument,
 	}
-	return resolveTraceSampleRate((key) => values[key])
+	return resolveTraceSampleRate((key) =>
+		Option.getOrUndefined(Option.flatten(Rec.get<string, Option.Option<string>>(values, key))),
+	)
 	// An unreadable provider means no sampler was asked for: every trace is kept.
 }).pipe(Effect.orElseSucceed(() => undefined))
 

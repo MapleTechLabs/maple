@@ -9,11 +9,11 @@ import { makeHeadSampler } from "./head-sampler.js"
 const warehouseSampleRate = (traceState: string): number => {
 	const match = /th:([0-9a-f]+)/.exec(traceState)
 	if (match === null || match[1] === undefined) return 1
-	const rejected = Number(BigInt(`0x${match[1].padEnd(16, "0")}`)) / 2 ** 64
+	const rejected = Number(BigInt(`0x${Str.padEnd(16, "0")(match[1])}`)) / 2 ** 64
 	return 1 / Math.max(1 - rejected, 0.0001)
 }
 
-const traceId = (low56: string) => `${"ab".repeat(9)}${low56}`
+const traceId = (low56: string) => `${Str.repeat(9)("ab")}${low56}`
 
 const bufferAt = (rate: number | undefined) => makeSpanBuffer({ sampler: makeHeadSampler(() => rate) })
 
@@ -92,7 +92,10 @@ describe("head sampling in the tracer", () => {
 	it.effect("follows a sampled remote parent even at rate 0", () =>
 		Effect.gen(function* () {
 			const buffer = bufferAt(0)
-			const parent = Tracer.externalSpan({ traceId: traceId("00000000000000"), spanId: "a".repeat(16) })
+			const parent = Tracer.externalSpan({
+				traceId: traceId("00000000000000"),
+				spanId: Str.repeat(16)("a"),
+			})
 			yield* Effect.void.pipe(Effect.withSpan("joined", { parent }), Effect.provide(buffer.tracerLayer))
 			const [span] = buffer.drain()
 			assert.strictEqual(span?.traceId, parent.traceId)
@@ -106,7 +109,7 @@ describe("head sampling in the tracer", () => {
 			const buffer = bufferAt(1)
 			const parent = Tracer.externalSpan({
 				traceId: traceId("ffffffffffffff"),
-				spanId: "a".repeat(16),
+				spanId: Str.repeat(16)("a"),
 				sampled: false,
 			})
 			yield* Effect.void.pipe(Effect.withSpan("joined", { parent }), Effect.provide(buffer.tracerLayer))

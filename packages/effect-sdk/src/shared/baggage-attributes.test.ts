@@ -1,5 +1,8 @@
 import { assert, describe, it } from "@effect/vitest"
-import { Effect, Option, Tracer, Array as Arr } from "effect"
+import { Effect, Option, Tracer, Array as Arr, String as Str } from "effect"
+import * as HttpMiddleware from "effect/http/HttpMiddleware"
+import * as HttpServerRequest from "effect/http/HttpServerRequest"
+import * as HttpServerResponse from "effect/http/HttpServerResponse"
 import * as HttpTraceContext from "effect/http/HttpTraceContext"
 import { makeSpanBuffer, type OtlpSpan } from "./flushable-tracer.js"
 
@@ -80,9 +83,66 @@ describe("baggageAttributes", () => {
 	it.effect("skips a span that is not sampled", () =>
 		Effect.gen(function* () {
 			const buffer = makeSpanBuffer({ baggageAttributes: ["tenant.id"] })
-			const parent = Tracer.externalSpan({ traceId: "a".repeat(32), spanId: "b".repeat(16), sampled: false })
+			const parent = Tracer.externalSpan({
+				traceId: Str.repeat(32)("a"),
+				spanId: Str.repeat(16)("b"),
+				sampled: false,
+			})
 			yield* record(buffer, Effect.void.pipe(Effect.withSpan("op", { parent })))
 			assert.strictEqual(buffer.size(), 0)
+		}),
+	)
+})
+
+describe("baggageAttributes on a server request", () => {
+	const handler = Effect.succeed(HttpServerResponse.empty()).pipe(Effect.withSpan("handler"))
+
+	const serve = (
+		buffer: ReturnType<typeof makeSpanBuffer>,
+		app: Effect.Effect<
+			HttpServerResponse.HttpServerResponse,
+			unknown,
+			HttpServerRequest.HttpServerRequest
+		>,
+	) =>
+		app.pipe(
+			Effect.provideService(
+				HttpServerRequest.HttpServerRequest,
+				HttpServerRequest.fromWeb(
+					new Request("http://localhost/orders", {
+						headers: { baggage: "tenant.id=acme,secret=x" },
+					}),
+				),
+			),
+			Effect.provide(buffer.tracerLayer),
+		)
+
+	const tenantOf = (spans: ReadonlyArray<OtlpSpan>, name: string) =>
+		stringAttribute(
+			Option.getOrUndefined(Arr.findFirst(spans, (span) => span.name === name)),
+			"tenant.id",
+		)
+
+	it.effect("stores the request's baggage on the server span and the spans under it", () =>
+		Effect.gen(function* () {
+			const buffer = makeSpanBuffer({ baggageAttributes: ["tenant.id"] })
+			// Baggage outside the tracer, so the server span starts with it in scope.
+			yield* serve(buffer, HttpMiddleware.baggage(HttpMiddleware.tracer(handler)))
+			const spans = buffer.drain()
+			assert.strictEqual(spans.length, 2)
+			assert.strictEqual(tenantOf(spans, "handler"), "acme")
+			assert.strictEqual(tenantOf(spans, "GET"), "acme")
+			assert.isFalse(Arr.some(spans, (span) => Arr.some(span.attributes, (a) => a.key === "secret")))
+		}),
+	)
+
+	it.effect("reaches only the spans under the baggage middleware", () =>
+		Effect.gen(function* () {
+			const buffer = makeSpanBuffer({ baggageAttributes: ["tenant.id"] })
+			yield* serve(buffer, HttpMiddleware.tracer(HttpMiddleware.baggage(handler)))
+			const spans = buffer.drain()
+			assert.strictEqual(tenantOf(spans, "handler"), "acme")
+			assert.isUndefined(tenantOf(spans, "GET"))
 		}),
 	)
 })

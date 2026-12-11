@@ -29,20 +29,81 @@ Effect.runPromise(program.pipe(Effect.provide(TracerLive)))
 
 ### Environment Variables
 
-| Variable                      | Description                                                      |
-| ----------------------------- | ---------------------------------------------------------------- |
-| `MAPLE_INGEST_KEY`            | Maple ingest key. Required by the public ingest                  |
-| `MAPLE_REGION`                | `us` (default) or `eu`. Used only when no endpoint is set        |
-| `MAPLE_ENDPOINT`              | Ingest endpoint URL. Defaults to the region's public ingest      |
-| `OTEL_EXPORTER_OTLP_ENDPOINT` | Endpoint fallback, honored when `MAPLE_ENDPOINT` is unset        |
-| `MAPLE_ENVIRONMENT`           | Deployment environment override                                  |
-| `MAPLE_REPOSITORY_URL`        | Repository URL, emitted as `vcs.repository.url.full`             |
-| `OTEL_SERVICE_NAME`           | Service name fallback when `serviceName` is omitted              |
-| `OTEL_RESOURCE_ATTRIBUTES`    | Extra resource attributes, `key=value` pairs (later writers win) |
+| Variable                      | Description                                                                             |
+| ----------------------------- | --------------------------------------------------------------------------------------- |
+| `MAPLE_INGEST_KEY`            | Maple ingest key. Required by the public ingest                                         |
+| `MAPLE_REGION`                | `us` (default) or `eu`. Used only when no endpoint is set                               |
+| `MAPLE_ENDPOINT`              | Ingest endpoint URL. Defaults to the region's public ingest                             |
+| `OTEL_EXPORTER_OTLP_ENDPOINT` | Endpoint fallback, honored when `MAPLE_ENDPOINT` is unset                               |
+| `MAPLE_ENVIRONMENT`           | Deployment environment override                                                         |
+| `MAPLE_REPOSITORY_URL`        | Repository URL, emitted as `vcs.repository.url.full`                                    |
+| `OTEL_SERVICE_NAME`           | Service name fallback when `serviceName` is omitted                                     |
+| `OTEL_RESOURCE_ATTRIBUTES`    | Extra resource attributes, `key=value` pairs (later writers win)                        |
+| `OTEL_TRACES_SAMPLER`         | Head sampler, used when `traceSampleRate` is omitted. See [Sampling](#sampling)         |
+| `OTEL_TRACES_SAMPLER_ARG`     | Ratio for the `traceidratio` samplers, `0` to `1`                                       |
+| `OTEL_EXPORTER_OTLP_HEADERS`  | Extra export request headers, `name=value` pairs. See [Export headers](#export-headers) |
 
 Commit SHA is auto-detected from `COMMIT_SHA`, `RAILWAY_GIT_COMMIT_SHA`, `VERCEL_GIT_COMMIT_SHA`, `CF_PAGES_COMMIT_SHA`, or `RENDER_GIT_COMMIT`.
 
 Environment is auto-detected from `MAPLE_ENVIRONMENT`, then `RAILWAY_ENVIRONMENT_NAME`, then `DEPLOYMENT_ENV`, then `VERCEL_ENV`, then `NODE_ENV`, falling back to `"development"`. Set `MAPLE_ENVIRONMENT` explicitly when you want a custom label (for example `"staging"` instead of `NODE_ENV=production`).
+
+### Sampling
+
+Every trace is exported by default. `traceSampleRate` keeps a share of them:
+
+```typescript
+const TracerLive = Maple.layer({
+	serviceName: "my-effect-app",
+	// Keep one trace in ten.
+	traceSampleRate: 0.1,
+})
+```
+
+The decision is made once, where a trace starts, from its trace id. A span that
+joins an existing trace follows that trace's decision, whether its parent ran in
+this process or arrived in a `traceparent` header. Kept traces carry the W3C
+threshold (`tracestate: ot=th:...`), so Maple weights each one by the inverse of
+the rate and request counts stay realistic.
+
+Without the option, `Maple.layer` and `MapleFlush.make` read the OTel-standard
+variables. The option always wins over them.
+
+| `OTEL_TRACES_SAMPLER`                      | Result                                                       |
+| ------------------------------------------ | ------------------------------------------------------------ |
+| `always_on`, `parentbased_always_on`       | Every trace (the default)                                    |
+| `always_off`, `parentbased_always_off`     | No new traces                                                |
+| `traceidratio`, `parentbased_traceidratio` | The share in `OTEL_TRACES_SAMPLER_ARG`, `1` when it is unset |
+
+A name and its `parentbased_` form behave the same: a child always follows its
+parent here. Any other sampler name logs one warning and samples everything.
+
+Things to know:
+
+- The weight is recorded by the service that starts the trace. A downstream
+  service that joins it keeps the decision but not the weight, because only
+  `traceparent` is propagated between Effect services, so its request counts
+  are not scaled up. Sample at the edge and read rates there, or keep
+  downstream services unsampled.
+- Errors captured outside a span and server-side `track()` events are never
+  sampled.
+- The Cloudflare `make` takes the option only. It does not read
+  `OTEL_TRACES_SAMPLER`, because a Worker's `env` arrives after its first span
+  has started.
+
+### Export headers
+
+`OTEL_EXPORTER_OTLP_HEADERS` adds headers to every export request, for a
+collector or proxy that needs its own:
+
+```bash
+OTEL_EXPORTER_OTLP_HEADERS="X-Scope-OrgID=team-a,x-api-key=abc%20123"
+```
+
+Values may be URL-encoded. The headers the SDK sets itself win: an ingest key
+(`ingestKey` or `MAPLE_INGEST_KEY`) replaces an `Authorization` entry, and
+`content-type`, `user-agent` and `x-maple-sdk` cannot be overridden. Without an
+ingest key, an `Authorization` entry authenticates the export. The Cloudflare
+`make` reads the variable from `env`.
 
 ## Cloudflare Workers
 
@@ -377,22 +438,23 @@ By default the client preset flushes on `pagehide` and `visibilitychange→hidde
 
 Both server and client layers accept these options:
 
-| Option                  | Required                      | Description                                                                               |
-| ----------------------- | ----------------------------- | ----------------------------------------------------------------------------------------- |
-| `serviceName`           | Yes                           | Service name reported in telemetry                                                        |
-| `region`                | No                            | `"us"` (default) or `"eu"`. Ignored when an endpoint is set                               |
-| `endpoint`              | No                            | Ingest endpoint URL. Overrides `region`; env endpoints do too on the server               |
-| `ingestKey`             | Required by the public ingest | Maple ingest key, sent only as `Authorization`. See [Auth via a proxy](#auth-via-a-proxy) |
-| `serviceVersion`        | No                            | Override auto-detected commit SHA                                                         |
-| `serviceNamespace`      | No                            | Logical group, emitted as `service.namespace`                                             |
-| `repositoryUrl`         | No (server / Cloudflare only) | Repository URL, emitted as `vcs.repository.url.full`                                      |
-| `environment`           | No                            | Override auto-detected environment                                                        |
-| `attributes`            | No                            | Additional resource attributes (highest precedence)                                       |
-| `maxBatchSize`          | No                            | Max batch size for export                                                                 |
-| `tracerExportInterval`  | No                            | Trace export interval                                                                     |
-| `loggerExportInterval`  | No                            | Log export interval                                                                       |
-| `metricsExportInterval` | No                            | Metrics export interval                                                                   |
-| `shutdownTimeout`       | No                            | Graceful shutdown timeout                                                                 |
+| Option                  | Required                      | Description                                                                                |
+| ----------------------- | ----------------------------- | ------------------------------------------------------------------------------------------ |
+| `serviceName`           | Yes                           | Service name reported in telemetry                                                         |
+| `region`                | No                            | `"us"` (default) or `"eu"`. Ignored when an endpoint is set                                |
+| `endpoint`              | No                            | Ingest endpoint URL. Overrides `region`; env endpoints do too on the server                |
+| `ingestKey`             | Required by the public ingest | Maple ingest key, sent only as `Authorization`. See [Auth via a proxy](#auth-via-a-proxy)  |
+| `serviceVersion`        | No                            | Override auto-detected commit SHA                                                          |
+| `serviceNamespace`      | No                            | Logical group, emitted as `service.namespace`                                              |
+| `repositoryUrl`         | No (server / Cloudflare only) | Repository URL, emitted as `vcs.repository.url.full`                                       |
+| `environment`           | No                            | Override auto-detected environment                                                         |
+| `attributes`            | No                            | Additional resource attributes (highest precedence)                                        |
+| `maxBatchSize`          | No                            | Max batch size for export                                                                  |
+| `tracerExportInterval`  | No                            | Trace export interval                                                                      |
+| `loggerExportInterval`  | No                            | Log export interval                                                                        |
+| `metricsExportInterval` | No                            | Metrics export interval                                                                    |
+| `shutdownTimeout`       | No                            | Graceful shutdown timeout                                                                  |
+| `traceSampleRate`       | No (server / Cloudflare only) | Share of new traces to export, `0` to `1`. Default: every trace. See [Sampling](#sampling) |
 
 `excludeLogSpans` (skip Effect log spans in OTLP log attributes) and the
 [span options](#span-options) below are accepted by every preset. `MapleFlush.make`
@@ -411,6 +473,7 @@ the same options for dropping spans and classifying expected failures:
 | `dropSpan`                    | `(span) => boolean` on each finished span (`name`, `kind`, `attributes`, `exit`); `true` drops it                                                                                     |
 | `anticipatedErrorIdentifiers` | Stable `_tag` / `Error.name` identifiers of expected failures; exported as `Ok` without an exception. A failure wrapped in an `{ error: … }` envelope is matched on the body's `_tag` |
 | `isAnticipatedError`          | `(error) => boolean`, for expected failures a tag can't single out (e.g. a driver error that is only expected for a duplicate key)                                                    |
+| `baggageAttributes`           | W3C Baggage keys to copy onto every span as attributes. Off by default. See [Baggage](#baggage)                                                                                       |
 
 A server span that answered 5xx stays `Error` even when its failure is
 anticipated. A span is dropped when every failure in it carries Effect's
@@ -440,6 +503,27 @@ Effect's span levels do the same without any Maple option:
 `Effect.withSpan("JobQueue.poll", { level: "Debug" })` plus
 `Tracer.MinimumTraceLevel` set to `"Info"` leaves that span and its subtree
 unsampled.
+
+### Baggage
+
+W3C Baggage travels with a request but is not stored anywhere by default.
+`baggageAttributes` copies the keys you name onto every span, as attributes of
+the same name:
+
+```typescript
+const TracerLive = Maple.layer({
+	serviceName: "api",
+	baggageAttributes: ["tenant.id", "plan"],
+})
+```
+
+It is opt-in and an allowlist because baggage can carry user data: a key you did
+not name is never stored. An attribute a span sets itself wins over the copy.
+
+The SDK reads Effect's `HttpTraceContext.CurrentBaggage`, which needs
+effect 4.1.8 or later (on older versions the option does nothing). On a server,
+add `HttpMiddleware.baggage` so the request's `baggage` header fills it; apply
+it outside the tracer middleware if the server span itself should carry the keys.
 
 Client-only options:
 

@@ -5,7 +5,7 @@
 // in `tracestate`, which Maple's warehouse reads back as the span's weight
 // (`SampleRate`), so request counts stay realistic.
 import { rejectionThreshold, resolveSampleRate } from "@maple/sdk-core"
-import { Option } from "effect"
+import { Option, String as Str } from "effect"
 
 /** The head sampling option of the server presets. */
 export interface MapleSamplingOptions {
@@ -50,10 +50,10 @@ const decideAt = (raw: number | undefined): HeadSampler["decide"] => {
 	if (rate >= 1) return always(KEEP)
 	if (rate <= 0) return always(DROP)
 	const threshold = rejectionThreshold(rate)
-	const rejectBelow = BigInt(`0x${threshold.padEnd(RANDOMNESS_HEX_DIGITS, "0")}`)
+	const rejectBelow = BigInt(`0x${Str.padEnd(RANDOMNESS_HEX_DIGITS, "0")(threshold)}`)
 	const kept: RootDecision = { sampled: true, traceState: `ot=th:${threshold}` }
 	return (traceId) =>
-		BigInt(`0x${traceId.slice(-RANDOMNESS_HEX_DIGITS)}`) >= rejectBelow ? kept : DROP
+		BigInt(`0x${Str.takeRight(RANDOMNESS_HEX_DIGITS)(traceId)}`) >= rejectBelow ? kept : DROP
 }
 
 /**

@@ -42,16 +42,19 @@ A keyless app cannot send to Maple Cloud ingest: every request is rejected with 
 
 The server layer reads these variables when the matching config option is not set:
 
-| Variable                      | Used for                                                                             |
-| ----------------------------- | ------------------------------------------------------------------------------------ |
-| `MAPLE_INGEST_KEY`            | Ingest key, sent as a bearer token. Omitted from requests when unset                 |
-| `MAPLE_REGION`                | `us` (default) or `eu`. Only used when no endpoint is set anywhere                   |
-| `MAPLE_ENDPOINT`              | Ingest base URL, for a proxy, collector or Maple Local. Overrides the region         |
-| `OTEL_EXPORTER_OTLP_ENDPOINT` | Endpoint fallback when `MAPLE_ENDPOINT` is unset                                     |
-| `OTEL_SERVICE_NAME`           | Service name when `serviceName` is not passed. Without either, the name is `unknown` |
-| `MAPLE_ENVIRONMENT`           | Deployment environment                                                               |
-| `MAPLE_REPOSITORY_URL`        | Repository URL, emitted as `vcs.repository.url.full`                                 |
-| `OTEL_RESOURCE_ATTRIBUTES`    | Extra resource attributes as `key=value` pairs                                       |
+| Variable                      | Used for                                                                                  |
+| ----------------------------- | ----------------------------------------------------------------------------------------- |
+| `MAPLE_INGEST_KEY`            | Ingest key, sent as a bearer token. Omitted from requests when unset                      |
+| `MAPLE_REGION`                | `us` (default) or `eu`. Only used when no endpoint is set anywhere                        |
+| `MAPLE_ENDPOINT`              | Ingest base URL, for a proxy, collector or Maple Local. Overrides the region              |
+| `OTEL_EXPORTER_OTLP_ENDPOINT` | Endpoint fallback when `MAPLE_ENDPOINT` is unset                                          |
+| `OTEL_SERVICE_NAME`           | Service name when `serviceName` is not passed. Without either, the name is `unknown`      |
+| `MAPLE_ENVIRONMENT`           | Deployment environment                                                                    |
+| `MAPLE_REPOSITORY_URL`        | Repository URL, emitted as `vcs.repository.url.full`                                      |
+| `OTEL_RESOURCE_ATTRIBUTES`    | Extra resource attributes as `key=value` pairs                                            |
+| `OTEL_TRACES_SAMPLER`         | Head sampler when `traceSampleRate` is not passed. See [Sampling](#sampling)              |
+| `OTEL_TRACES_SAMPLER_ARG`     | Ratio for the `traceidratio` samplers, `0` to `1`                                         |
+| `OTEL_EXPORTER_OTLP_HEADERS`  | Extra export request headers as `name=value` pairs. See [Export headers](#export-headers) |
 
 **Ingest endpoint:** `endpoint` option, then `MAPLE_ENDPOINT`, then `OTEL_EXPORTER_OTLP_ENDPOINT`, then the ingest for `region` or `MAPLE_REGION`, then `https://ingest.maple.dev`. Any explicit endpoint beats any region setting.
 
@@ -78,17 +81,54 @@ Set `MAPLE_ENVIRONMENT` explicitly whenever you want a custom environment label 
 
 The SDK also detects the **runtime** (Node.js, Bun, Deno) and **cloud provider** (Railway, Vercel, Cloudflare, Render). It adds them as `maple.runtime` and `maple.provider` resource attributes, along with `process.runtime.name` and `process.runtime.version` (for example `22.11.0` on Node.js). Cloudflare Workers and edge runtimes report no `process.runtime.version`.
 
+## Sampling
+
+Every trace is exported by default. `traceSampleRate` keeps a share of them:
+
+```typescript
+const TracerLive = Maple.layer({
+	serviceName: "my-effect-app",
+	// Keep one trace in ten.
+	traceSampleRate: 0.1,
+})
+```
+
+The decision is made once, where a trace starts, from its trace id. A span that joins an existing trace follows that trace's decision, whether its parent ran in this process or arrived in a `traceparent` header. Kept traces carry the W3C threshold (`tracestate: ot=th:...`), so Maple weights each one by the inverse of the rate and [request counts stay realistic](/docs/concepts/sampling-throughput).
+
+Without the option, `Maple.layer` and `MapleFlush.make` read the OpenTelemetry variables. The option always wins over them.
+
+| `OTEL_TRACES_SAMPLER`                      | Result                                                       |
+| ------------------------------------------ | ------------------------------------------------------------ |
+| `always_on`, `parentbased_always_on`       | Every trace (the default)                                    |
+| `always_off`, `parentbased_always_off`     | No new traces                                                |
+| `traceidratio`, `parentbased_traceidratio` | The share in `OTEL_TRACES_SAMPLER_ARG`, `1` when it is unset |
+
+A name and its `parentbased_` form behave the same, because a child always follows its parent here. Any other sampler name logs one warning and samples everything.
+
+- The weight is recorded by the service that starts the trace. A downstream service that joins it keeps the decision but not the weight, because only `traceparent` is propagated between Effect services, so its request counts are not scaled up. Sample at the edge and read rates there, or keep downstream services unsampled.
+- Errors captured outside a span and server-side `track()` events are never sampled.
+
+## Export headers
+
+`OTEL_EXPORTER_OTLP_HEADERS` adds headers to every export request, for a collector or proxy that needs its own:
+
+```bash
+OTEL_EXPORTER_OTLP_HEADERS="X-Scope-OrgID=team-a,x-api-key=abc%20123"
+```
+
+Values may be URL-encoded. The headers the SDK sets itself win: an ingest key replaces an `Authorization` entry, and `content-type`, `user-agent` and `x-maple-sdk` cannot be overridden. Without an ingest key, an `Authorization` entry authenticates the export.
+
 ## Deployment platform notes
 
 Managed platforms expose the commit SHA automatically. Railway and Vercel expose the environment automatically too; everywhere else, `NODE_ENV` is used as a fallback or you can set `MAPLE_ENVIRONMENT` explicitly:
 
-| Platform         | Commit SHA env var       | Environment                                              |
-| ---------------- | ------------------------ | -------------------------------------------------------- |
-| Railway          | `RAILWAY_GIT_COMMIT_SHA` | `RAILWAY_ENVIRONMENT_NAME` (automatic)                   |
-| Vercel           | `VERCEL_GIT_COMMIT_SHA`  | `VERCEL_ENV` (automatic)                                 |
-| Cloudflare Pages | `CF_PAGES_COMMIT_SHA`    | `NODE_ENV` or set `MAPLE_ENVIRONMENT`                    |
-| Render           | `RENDER_GIT_COMMIT`      | `NODE_ENV` or set `MAPLE_ENVIRONMENT`                    |
-| Other hosts      | `COMMIT_SHA` (set in CI) | `NODE_ENV`, or set `MAPLE_ENVIRONMENT`/`DEPLOYMENT_ENV`  |
+| Platform         | Commit SHA env var       | Environment                                             |
+| ---------------- | ------------------------ | ------------------------------------------------------- |
+| Railway          | `RAILWAY_GIT_COMMIT_SHA` | `RAILWAY_ENVIRONMENT_NAME` (automatic)                  |
+| Vercel           | `VERCEL_GIT_COMMIT_SHA`  | `VERCEL_ENV` (automatic)                                |
+| Cloudflare Pages | `CF_PAGES_COMMIT_SHA`    | `NODE_ENV` or set `MAPLE_ENVIRONMENT`                   |
+| Render           | `RENDER_GIT_COMMIT`      | `NODE_ENV` or set `MAPLE_ENVIRONMENT`                   |
+| Other hosts      | `COMMIT_SHA` (set in CI) | `NODE_ENV`, or set `MAPLE_ENVIRONMENT`/`DEPLOYMENT_ENV` |
 
 On other hosts, set `COMMIT_SHA` in your build pipeline and `MAPLE_ENVIRONMENT` at runtime.
 
