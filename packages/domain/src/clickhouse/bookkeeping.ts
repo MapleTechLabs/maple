@@ -1,3 +1,4 @@
+import { escapeClickHouseString } from "@maple-dev/effect-orm/sql"
 import { String as Str } from "effect"
 
 /**
@@ -7,9 +8,10 @@ import { String as Str } from "effect"
 export const SCHEMA_MIGRATIONS_TABLE = "_maple_schema_migrations"
 export const SCHEMA_FEATURES_TABLE = "_maple_schema_features"
 
-export const quoteClickHouseIdentifier = (name: string): string => `\`${Str.replaceAll("`", "``")(name)}\``
+export const quoteClickHouseIdentifier = (name: string): string =>
+	`\`${Str.replaceAll("`", "``")(Str.replaceAll("\\", "\\\\")(name))}\``
 
-const quoteString = (value: string): string => `'${Str.replaceAll("'", "''")(value)}'`
+export const quoteClickHouseString = (value: string): string => `'${escapeClickHouseString(value)}'`
 
 const migrationsTable = quoteClickHouseIdentifier(SCHEMA_MIGRATIONS_TABLE)
 const featuresTable = quoteClickHouseIdentifier(SCHEMA_FEATURES_TABLE)
@@ -23,10 +25,10 @@ export const selectAppliedVersionsSql = `SELECT version FROM ${migrationsTable} 
 export const selectAppliedMigrationsSql = `SELECT version, applied_at, description FROM ${migrationsTable} ORDER BY version FORMAT JSONEachRow`
 
 export const recordMigrationSql = (version: number, description: string): string =>
-	`INSERT INTO ${migrationsTable} (version, description) VALUES (${version}, ${quoteString(description)})`
+	`INSERT INTO ${migrationsTable} (version, description) VALUES (${version}, ${quoteClickHouseString(description)})`
 
 /** The newest applied revision per feature; the table is a ReplacingMergeTree, so `max` reads it before merges. */
 export const selectFeatureRevisionsSql = `SELECT id, max(revision) AS revision FROM ${featuresTable} GROUP BY id FORMAT JSONEachRow`
 
 export const recordFeatureSql = (id: string, revision: number, description: string): string =>
-	`INSERT INTO ${featuresTable} (id, revision, description) VALUES (${quoteString(id)}, ${revision}, ${quoteString(description)})`
+	`INSERT INTO ${featuresTable} (id, revision, description) VALUES (${quoteClickHouseString(id)}, ${revision}, ${quoteClickHouseString(description)})`
