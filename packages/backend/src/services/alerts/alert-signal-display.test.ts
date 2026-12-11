@@ -71,6 +71,16 @@ describe("resolveSignalDisplay", () => {
 			)
 		})
 
+		it("carries the apdex unit for a traces apdex query", () => {
+			assert.deepStrictEqual(
+				resolveSignalDisplay({
+					signalType: "builder_query",
+					queryBuilderDraft: tracesDraft({ aggregation: "apdex" }),
+				}),
+				{ label: "apdex", unit: "apdex" },
+			)
+		})
+
 		it("names the span attribute when the traces query aggregates a valueField", () => {
 			assert.deepStrictEqual(
 				resolveSignalDisplay({

@@ -65,6 +65,7 @@ import type { EndpointGroup } from "./endpoint-grouping"
 import { groupsOf, visibleEndpoints } from "./endpoint-rows"
 import { ENDPOINTS_LIMIT } from "./service-endpoints"
 import type { ServiceRuntime } from "../../kit/service-runtimes"
+import { profileAttributesOf, profileInstanceOf, withoutProfileSearch } from "./profile-filters"
 
 export type Search = typeof ServiceSearch.Type
 
@@ -87,6 +88,10 @@ export const ServiceDetailModel = Schema.Struct({
 	charts: Schema.Record(Schema.String, Chart.Model),
 	/** The Profiles tab's frames: all of them, or the service's own code. */
 	profileScope: FrameScope,
+	/** Times the attribute box was re-keyed: a clear, or the URL changing its text from outside. */
+	profileFilterResets: Schema.Number,
+	/** The text the attribute box last reported, to tell its own echo from an outside change. */
+	profileAttrSent: Schema.String,
 })
 export type ServiceDetailModel = typeof ServiceDetailModel.Type
 
@@ -104,6 +109,8 @@ export const initialModel: ServiceDetailModel = {
 	endpointQuery: "",
 	charts: {},
 	profileScope: "all",
+	profileFilterResets: 0,
+	profileAttrSent: "",
 }
 
 export const DEPLOYS_RAIL = 8
@@ -134,14 +141,26 @@ export const dependenciesInput = (serviceName: string, search: Search, window: T
 	deploymentEnv: singleDeploymentEnv(environmentsOf(search)),
 })
 
-/** The Profiles tab reads one environment at most; the request's optional key is left out otherwise. */
+/** `make(value)` when the value is set: a read's optional key is left out, never `undefined`. */
+const whenSet = <A, B>(value: A | undefined, make: (value: A) => B): B | undefined =>
+	Option.fromUndefinedOr(value).pipe(Option.map(make), Option.getOrUndefined)
+
+/**
+ * The Profiles tab reads one environment at most, the picked sample type, and the URL's filters;
+ * the request's optional keys are left out otherwise.
+ */
 export const profileInput = (serviceName: string, search: Search, window: TimeWindow) => {
 	const deploymentEnv = singleDeploymentEnv(environmentsOf(search))
+	const attributes = Option.liftPredicate(profileAttributesOf(search), Arr.isReadonlyArrayNonEmpty)
 	return {
 		serviceName,
 		startTime: window.startTime,
 		endTime: window.endTime,
 		...(deploymentEnv !== undefined && { deploymentEnv }),
+		...whenSet(search.profileType, (sampleType) => ({ sampleType })),
+		...whenSet(search.profileUnit, (sampleUnit) => ({ sampleUnit })),
+		...whenSet(profileInstanceOf(search), (serviceInstanceId) => ({ serviceInstanceId })),
+		...Option.getOrUndefined(Option.map(attributes, (pairs) => ({ attributes: pairs }))),
 	}
 }
 
@@ -258,6 +277,7 @@ export type Detail = Readonly<{
 	isChartRuntimeReady: boolean
 	isReloading: boolean
 	profileScope: FrameScope
+	profileFilterResets: number
 }>
 
 type Result<A, E = LoadFailure> = AsyncResult.AsyncResult<A, E>
@@ -369,6 +389,7 @@ export const detailOf = (
 		isChartRuntimeReady: AsyncResult.isSuccess(queries.chartRuntime),
 		isReloading: model.isReloading,
 		profileScope: model.profileScope,
+		profileFilterResets: model.profileFilterResets,
 	}
 }
 
@@ -495,9 +516,12 @@ export const isDeployStale = (detail: Detail): boolean =>
 export const searchHref = (serviceName: string, search: Search) =>
 	hrefOf(AppRoute.Service({ serviceName, search }))
 
-/** Overview leaves the URL, and the drawers close. */
+/**
+ * Overview leaves the URL, and the drawers close. A click on the Profiles tab while on it
+ * keeps its sample type and filters: only leaving the tab drops them.
+ */
 export const tabSearch = (search: Search, tab: ServiceTab): Search => ({
-	...search,
+	...(tab === "profiles" ? search : withoutProfileSearch(search)),
 	endpoint: undefined,
 	deploy: undefined,
 	deployEnv: undefined,

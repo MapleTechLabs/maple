@@ -6,8 +6,7 @@
 		"dev": "vite dev --port ${PORT:-3471} --host ${HOST:-127.0.0.1}",
 		"build": "vite build",
 		"test": "vitest run --passWithNoTests",
-		"typecheck": "tsrs --noEmit && tsrs --noEmit -p e2e/tsconfig.json && tsrs --noEmit -p scripts/tsconfig.json",
-		"test:e2e": "cd e2e && playwright test",
+		"typecheck": "tsrs --noEmit && tsrs --noEmit -p scripts/tsconfig.json",
 		"og:fonts": "bun scripts/build-og-fonts.ts"
 	},
 	"dependencies": {
@@ -58,7 +57,6 @@
 		"@types/node": "catalog:tooling",
 		"@types/three": "^0.187.0",
 		"mdast-util-directive": "^3.2.1",
-		"playwright": "catalog:",
 		"tailwindcss": "catalog:tailwind",
 		"tw-animate-css": "catalog:tailwind",
 		"typescript": "catalog:tooling",

@@ -63,7 +63,8 @@ use maple_ingest::aws_metric_stream;
 use maple_ingest::cookieless;
 use maple_ingest::decode_budget::{self, DecodeMemory, DecodeReservation, OtlpSignal};
 use maple_ingest::decompress::{
-    gunzip_bounded, gunzip_declared, gunzip_len_bounded, snappy_declared_len, unsnap_declared,
+    gunzip_bounded, gunzip_declared, gunzip_len_bounded, gunzip_members_declared,
+    gunzip_members_len_bounded, snappy_declared_len, unsnap_declared,
     GunzipError, SnappyError,
 };
 use maple_ingest::gcp_logging;
@@ -97,23 +98,32 @@ use maple_ingest::vercel_logs;
 use maple_ingest::vercel_traces;
 use maple_ingest::wal_store::WalSegmentStore;
 use moka::future::Cache;
-use opentelemetry_proto::tonic::collector::logs::v1::ExportLogsServiceRequest;
-use opentelemetry_proto::tonic::collector::metrics::v1::ExportMetricsServiceRequest;
+use opentelemetry_proto::tonic::collector::logs::v1::{
+    ExportLogsPartialSuccess, ExportLogsServiceRequest, ExportLogsServiceResponse,
+};
+use opentelemetry_proto::tonic::collector::metrics::v1::{
+    ExportMetricsPartialSuccess, ExportMetricsServiceRequest, ExportMetricsServiceResponse,
+};
 use opentelemetry_proto::tonic::collector::profiles::v1development::{
     ExportProfilesPartialSuccess, ExportProfilesServiceRequest, ExportProfilesServiceResponse,
 };
-use opentelemetry_proto::tonic::collector::trace::v1::ExportTraceServiceRequest;
+use opentelemetry_proto::tonic::collector::trace::v1::{
+    ExportTracePartialSuccess, ExportTraceServiceRequest, ExportTraceServiceResponse,
+};
 use opentelemetry_proto::tonic::common::v1::{any_value, AnyValue, InstrumentationScope, KeyValue};
 use opentelemetry_proto::tonic::logs::v1::{LogRecord, ResourceLogs, ScopeLogs};
 use opentelemetry_proto::tonic::resource::v1::Resource;
 use prost::Message;
 use reqwest::Client;
 use resolvers::{
-    key_lookup_semaphore, org_routing_last_known_cache, recent_key_rejections_cache,
+    ingest_key_last_known_cache, ingest_key_refresh_backoff_cache, key_lookup_semaphore,
+    key_refresh_semaphore, org_routing_last_known_cache, org_routing_refresh_backoff_cache,
+    recent_key_rejections_cache,
     recent_key_uses_cache, source_claims_cache, AttributeMappingResolver, AwsConnectionResolver,
     ClickHouseTargetResolver, CloudflareConnectorResolver, GcpConnectorResolver,
     IngestKeyResolver, NamedSource, OrgRoutingResolver, SamplingPolicyResolver,
-    VercelProjectNameResolver, VerifiedClaims, MAX_SOURCE_CLAIMS, VERCEL_PROJECT_NAMES_TTL,
+    VercelProjectNameResolver, VerifiedClaims, INGEST_KEY_REFRESH_BACKOFF, INGEST_KEY_STALE_GRACE,
+    MAX_SOURCE_CLAIMS, ORG_ROUTING_READ_TIMEOUT, VERCEL_PROJECT_NAMES_TTL,
 };
 use rules_gateway::{IngestRuleResolver, IngestRuleStatsSink};
 use self_telemetry::{
@@ -418,6 +428,14 @@ impl Signal {
         }
     }
 
+    fn export_kind(self) -> ExportKind {
+        match self {
+            Self::Traces => ExportKind::Traces,
+            Self::Logs => ExportKind::Logs,
+            Self::Metrics => ExportKind::Metrics,
+        }
+    }
+
     fn otlp_signal(self) -> OtlpSignal {
         match self {
             Self::Traces => OtlpSignal::Traces,
@@ -715,9 +733,9 @@ fn record_rejection_reason(span: &Span, status: u16, error_kind: &str, reason: &
 /// lane channel full) are retryable and surface as **429** — via
 /// `otel_status_for_rejection` these become `Ok` spans, so a customer's slow
 /// BYO-ClickHouse target (which backs the lane up) does not flood our error
-/// dashboards as "Unknown Error" 503s. Genuine backend failures
-/// (`QueueUnavailable` = WAL I/O, `Encode`) stay **503** and are labeled via
-/// `otel.status_description` on the handler span.
+/// dashboards as "Unknown Error" 503s. A backend failure worth resending
+/// (`QueueUnavailable` = WAL I/O) stays **503**. `Encode` is permanent, so it is a
+/// **400** an exporter does not retry, and still an `Error` span.
 ///
 /// Single source of truth for both the OTLP signal path and the session-replay
 /// handlers, which previously diverged (the replay paths blanket-mapped every
@@ -742,10 +760,11 @@ fn api_error_from_pipeline(error: &PipelineError) -> ApiError {
             "Maple could not durably queue this batch. No data was written; resend it after the suggested delay.",
         )
         .with_detail(detail.clone()),
+        // 400, not 503: an exporter resends a 503, and the part already written is stored again.
         PipelineError::Encode(detail) => ApiError::tagged(
-            StatusCode::SERVICE_UNAVAILABLE,
+            StatusCode::BAD_REQUEST,
             &INGEST_ENCODE_FAILED,
-            "Maple could not encode this batch for storage. Resending the same payload will fail again — contact support with this request's trace id.",
+            "Maple could not encode this batch for storage. Resending the same payload will fail again. Contact support with this request's trace id.",
         )
         .with_detail(detail.clone()),
         PipelineError::TooLarge(detail) => ApiError::tagged(
@@ -960,10 +979,14 @@ async fn main() {
         )
     });
 
+    let ingest_key_cache_ttl = Duration::from_secs(config.ingest_key_cache_ttl_secs);
     let ingest_key_cache = Cache::builder()
-        .time_to_live(Duration::from_secs(config.ingest_key_cache_ttl_secs))
+        .time_to_live(ingest_key_cache_ttl)
         .max_capacity(10_000)
         .build();
+    let ingest_key_last_known =
+        ingest_key_last_known_cache(ingest_key_cache_ttl.saturating_add(INGEST_KEY_STALE_GRACE));
+    let ingest_key_refresh_backoff = ingest_key_refresh_backoff_cache(INGEST_KEY_REFRESH_BACKOFF);
     // Short TTL so a freshly created key starts working within seconds even
     // after the SDK raced ahead of provisioning.
     let ingest_key_negative_cache = Cache::builder()
@@ -988,6 +1011,8 @@ async fn main() {
         store: Arc::clone(&store),
         cache: org_routing_cache,
         last_known: org_routing_last_known_cache(),
+        refresh_backoff: org_routing_refresh_backoff_cache(),
+        read_timeout: ORG_ROUTING_READ_TIMEOUT,
     });
 
     // Rule stats go to Postgres every minute; the static store's write is a no-op.
@@ -1033,6 +1058,8 @@ async fn main() {
             store: Arc::clone(&store),
             lookup_hmac_key: config.lookup_hmac_key.clone(),
             cache: ingest_key_cache,
+            last_known: ingest_key_last_known,
+            refresh_backoff: ingest_key_refresh_backoff,
             negative_cache: ingest_key_negative_cache,
             routing: Arc::clone(&org_routing_resolver),
             recent_key_uses: recent_key_uses_cache(),
@@ -1040,6 +1067,7 @@ async fn main() {
             in_flight_key_uses: Arc::new(DashMap::new()),
             in_flight_key_rejections: Arc::new(DashMap::new()),
             lookup_semaphore: key_lookup_semaphore(),
+            refresh_lookup_semaphore: key_refresh_semaphore(),
             source_claims: source_claims_cache(Duration::from_secs(
                 config.ingest_key_cache_ttl_secs,
             )),
@@ -1518,6 +1546,10 @@ fn ingest_routes() -> Router<Arc<AppState>> {
         .route("/v1/traces", post(handle_traces))
         .route("/v1/logs", post(handle_logs))
         .route("/v1/metrics", post(handle_metrics))
+        // An endpoint configured with a trailing slash: a 404 here is not retried.
+        .route("/v1/traces/", post(handle_traces))
+        .route("/v1/logs/", post(handle_logs))
+        .route("/v1/metrics/", post(handle_metrics))
         .route(
             prometheus_remote_write::ROUTE,
             post(handle_prometheus_write),
@@ -2036,6 +2068,9 @@ fn cors_layer() -> CorsLayer {
             HeaderName::from_static("tracestate"),
             HeaderName::from_static("baggage"),
         ])
+        // A browser hides `Retry-After` from the page unless it is exposed, so an SDK
+        // there could not honour the delay a throttle or a shed asks for.
+        .expose_headers([RETRY_AFTER])
 }
 
 /// Header every Maple SDK stamps on every ingest request: `<sdk-name>/<version>`,
@@ -3320,7 +3355,9 @@ const PROFILES_ROUTES: [&str; 2] = ["/v1development/profiles", "/v1/profiles"];
 
 fn with_profiles_routes(router: Router<Arc<AppState>>) -> Router<Arc<AppState>> {
     PROFILES_ROUTES.into_iter().fold(router, |router, path| {
-        router.route(path, post(handle_profiles))
+        router
+            .route(path, post(handle_profiles))
+            .route(&format!("{path}/"), post(handle_profiles))
     })
 }
 
@@ -3333,7 +3370,8 @@ async fn handle_profiles(
     let start = Instant::now();
     metrics::request_started();
     let _guard = InFlightGuard;
-    let route = matched_path.as_str();
+    // One route name with or without the trailing slash.
+    let route = matched_path.as_str().trim_end_matches('/');
     let otel_name = format!("POST {route}");
     let span = tracing::info_span!(
         "ingest_profiles",
@@ -3402,42 +3440,119 @@ struct ProfilesAccepted {
     rejected_profiles: usize,
 }
 
-/// The `ExportProfilesServiceResponse`, in the encoding the request used: empty for
-/// a full success, a partial success when rows were left out.
+/// The `ExportProfilesServiceResponse`: empty for a full success, a partial success
+/// when rows were left out.
 fn profiles_export_response(headers: &HeaderMap, accepted: ProfilesAccepted) -> Response {
-    let json = headers
-        .get(CONTENT_TYPE)
-        .and_then(|value| value.to_str().ok())
-        .is_some_and(|value| value.to_ascii_lowercase().contains("json"));
-    let partial_success = (accepted.rejected_profiles > 0).then(|| ExportProfilesPartialSuccess {
-        rejected_profiles: i64::try_from(accepted.rejected_profiles).unwrap_or(i64::MAX),
-        error_message: format!(
+    let partial = (accepted.rejected_profiles > 0).then(|| PartialSuccess {
+        rejected: accepted.rejected_profiles,
+        message: format!(
             "{} profile rows were larger than one export batch and were not stored",
             accepted.dropped_rows
         ),
     });
-    if json {
-        let body = partial_success.map_or_else(
-            || "{}".to_owned(),
-            |partial| {
-                serde_json::json!({
-                    "partialSuccess": {
-                        "rejectedProfiles": partial.rejected_profiles,
-                        "errorMessage": partial.error_message,
+    otlp_export_response(ExportKind::Profiles, request_is_json(headers), partial)
+}
+
+/// The signal an OTLP export response answers.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum ExportKind {
+    Traces,
+    Logs,
+    Metrics,
+    Profiles,
+}
+
+/// What an accepted export left out, as its response's `partial_success` reports it.
+#[derive(Clone, Debug, PartialEq, Eq)]
+struct PartialSuccess {
+    rejected: usize,
+    message: String,
+}
+
+/// Whether a request is OTLP/JSON, read as `detect_payload_format` reads it.
+fn request_is_json(headers: &HeaderMap) -> bool {
+    headers
+        .get(CONTENT_TYPE)
+        .and_then(|value| value.to_str().ok())
+        .is_some_and(|value| value.to_ascii_lowercase().contains("json"))
+}
+
+impl ExportKind {
+    /// The `partial_success` field counting this signal's rejected items, in OTLP/JSON.
+    const fn rejected_field(self) -> &'static str {
+        match self {
+            Self::Traces => "rejectedSpans",
+            Self::Logs => "rejectedLogRecords",
+            Self::Metrics => "rejectedDataPoints",
+            Self::Profiles => "rejectedProfiles",
+        }
+    }
+
+    /// The signal's export response as protobuf.
+    fn encode_response(self, rejected: Option<(i64, String)>) -> Vec<u8> {
+        match self {
+            Self::Traces => ExportTraceServiceResponse {
+                partial_success: rejected.map(|(rejected_spans, error_message)| {
+                    ExportTracePartialSuccess {
+                        rejected_spans,
+                        error_message,
                     }
-                })
-                .to_string()
+                }),
+            }
+            .encode_to_vec(),
+            Self::Logs => ExportLogsServiceResponse {
+                partial_success: rejected.map(|(rejected_log_records, error_message)| {
+                    ExportLogsPartialSuccess {
+                        rejected_log_records,
+                        error_message,
+                    }
+                }),
+            }
+            .encode_to_vec(),
+            Self::Metrics => ExportMetricsServiceResponse {
+                partial_success: rejected.map(|(rejected_data_points, error_message)| {
+                    ExportMetricsPartialSuccess {
+                        rejected_data_points,
+                        error_message,
+                    }
+                }),
+            }
+            .encode_to_vec(),
+            Self::Profiles => ExportProfilesServiceResponse {
+                partial_success: rejected.map(|(rejected_profiles, error_message)| {
+                    ExportProfilesPartialSuccess {
+                        rejected_profiles,
+                        error_message,
+                    }
+                }),
+            }
+            .encode_to_vec(),
+        }
+    }
+}
+
+/// An accepted export's `Export*ServiceResponse`, in the encoding the request used:
+/// empty for a full success, a `partial_success` when items were left out.
+fn otlp_export_response(kind: ExportKind, json: bool, partial: Option<PartialSuccess>) -> Response {
+    let rejected = partial.map(|partial| {
+        let count = i64::try_from(partial.rejected).unwrap_or(i64::MAX);
+        (count, partial.message)
+    });
+    if json {
+        // OTLP/JSON writes a 64-bit integer as a decimal string.
+        let body = rejected.map_or_else(
+            || "{}".to_owned(),
+            |(count, message)| {
+                let mut partial_success = JsonMap::new();
+                partial_success.insert(kind.rejected_field().to_owned(), count.to_string().into());
+                partial_success.insert("errorMessage".to_owned(), message.into());
+                serde_json::json!({ "partialSuccess": partial_success }).to_string()
             },
         );
         (StatusCode::OK, [(CONTENT_TYPE, "application/json")], body).into_response()
     } else {
-        let body = ExportProfilesServiceResponse { partial_success }.encode_to_vec();
-        (
-            StatusCode::OK,
-            [(CONTENT_TYPE, "application/x-protobuf")],
-            body,
-        )
-            .into_response()
+        let body = kind.encode_response(rejected);
+        (StatusCode::OK, [(CONTENT_TYPE, "application/x-protobuf")], body).into_response()
     }
 }
 
@@ -3475,6 +3590,23 @@ fn profile_resource_stamps(
     }
     stamps.retention_days = Some(resolved_key.retention.get(RetentionSignal::Profiles));
     (overrides, stamps)
+}
+
+/// Why a refused profiles export counts as data the org lost, if it does. An encode failure is
+/// a 400 too, so it is named before the 400 that means the body did not decode.
+fn profiles_loss_kind(error: &ApiError) -> Option<&'static str> {
+    let kind = error.error_kind();
+    if kind == INGEST_ENCODE_FAILED.error_kind {
+        Some(INGEST_ENCODE_FAILED.error_kind)
+    } else if error.status == StatusCode::BAD_REQUEST {
+        Some("decode")
+    } else if kind == INGEST_ROW_EXPANSION.error_kind {
+        Some(INGEST_ROW_EXPANSION.error_kind)
+    } else if kind == INGEST_RULES_SCAN_BUDGET.error_kind {
+        Some(INGEST_RULES_SCAN_BUDGET.error_kind)
+    } else {
+        None
+    }
 }
 
 /// `POST /v1development/profiles`, and `/v1/profiles` where the spec moves it: an
@@ -3556,13 +3688,8 @@ async fn handle_profiles_inner(
             "Profiles export refused while decoding"
         );
         // A body that does not decode, or would store too much, is an export the org lost.
-        let signal = TelemetrySignal::Profiles.as_str();
-        if error.status == StatusCode::BAD_REQUEST {
-            metrics::org_data_loss(&org_id, signal, "decode");
-        } else if [INGEST_ROW_EXPANSION.error_kind, INGEST_RULES_SCAN_BUDGET.error_kind]
-            .contains(&error.error_kind())
-        {
-            metrics::org_data_loss(&org_id, signal, error.error_kind());
+        if let Some(kind) = profiles_loss_kind(error) {
+            metrics::org_data_loss(&org_id, TelemetrySignal::Profiles.as_str(), kind);
         }
     })?;
     let count = rows.len();
@@ -3771,10 +3898,8 @@ async fn decode_profiles(
             if !reservation.try_add(declared as u64) {
                 return Err(decode_busy());
             }
-            let inflated = gunzip_declared(&body, declared).map_err(|error| match error {
-                GunzipError::Invalid(_) => invalid(),
-                GunzipError::TooLarge => too_large_decoded(),
-            })?;
+            let inflated = gunzip_otlp_body(&body, declared, max_decoded, &mut reservation)
+                .map_err(|(error, _)| error)?;
             drop(body);
             Bytes::from(inflated)
         } else {
@@ -4037,7 +4162,7 @@ fn flatten_profiles(
             invalid_payload("profiles", payload_format.label(), error)
         }
         profiles::FlattenError::Encode(detail) => ApiError::tagged(
-            StatusCode::SERVICE_UNAVAILABLE,
+            StatusCode::BAD_REQUEST,
             &INGEST_ENCODE_FAILED,
             "Maple could not encode these profiles for storage.",
         )
@@ -4726,7 +4851,7 @@ async fn handle_signal_inner(
         Span::current().record("maple.ingest.clickhouse_ready", false);
         debug!("Sentinel token; skipping resolve and forward");
         return Ok((
-            StatusCode::OK.into_response(),
+            accepted_response(ingress, headers, None),
             0,
             SENTINEL_ORG_ID.to_owned(),
             0,
@@ -4798,7 +4923,7 @@ async fn handle_signal_inner(
         })?;
     if admission == KeyAdmission::Drop {
         return Ok((
-            StatusCode::OK.into_response(),
+            accepted_response(ingress, headers, None),
             0,
             resolved_key.org_id.clone(),
             0,
@@ -4947,7 +5072,7 @@ async fn handle_signal_inner(
     if claims.all_paused {
         // Like a paused token source: success to the sender, nothing written or billed.
         return Ok((
-            StatusCode::OK.into_response(),
+            accepted_response(ingress, headers, None),
             0,
             resolved_key.org_id.clone(),
             0,
@@ -4987,7 +5112,7 @@ async fn handle_signal_inner(
         if item_count == 0 {
             // Metadata only, or every sample dropped: success, nothing written or billed.
             return Ok((
-                StatusCode::OK.into_response(),
+                accepted_response(ingress, headers, None),
                 0,
                 resolved_key.org_id.clone(),
                 0,
@@ -5021,13 +5146,13 @@ async fn handle_signal_inner(
     let item_count = claims.retained.metered_items(item_count);
 
     // A refusal before anything was written keeps its own kind, unlike a forward failure.
-    let response = response_result.map_err(|error| {
+    let processed = response_result.map_err(|error| {
         let kind = process_error_kind(&error);
         (error, kind)
     })?;
     // A collector refusal that left nothing stored is not key use, and 0 bytes to meter.
     let stored = batch_was_stored(
-        response.status().is_success(),
+        processed.status().is_success(),
         state.config.write_mode,
         native_destination_for(&resolved_key),
     );
@@ -5041,6 +5166,10 @@ async fn handle_signal_inner(
         record_stored_bytes(state, &resolved_key, signal.path(), &shares, decoded_bytes as u64);
     }
 
+    let response = match processed {
+        Processed::Stored => accepted_response(ingress, headers, None),
+        Processed::Relayed(response) => response,
+    };
     Ok((
         response,
         item_count,
@@ -5327,7 +5456,8 @@ async fn handle_cloudflare_logpush_inner(
                         .cloudflare_resolver
                         .record_failure(&resolved.connector_id, &error.message)
                         .await;
-                    return Err((error, "forward"));
+                    let kind = delivery_error_kind(&error);
+                    return Err((error, kind));
                 }
             };
 
@@ -5346,7 +5476,7 @@ async fn handle_cloudflare_logpush_inner(
                     .record_failure(&resolved.connector_id, &detail)
                     .await;
                 return Ok((
-                    response,
+                    response.into_response(),
                     0,
                     resolved.org_id.clone(),
                     LogpushOutcome::Rejected,
@@ -5380,7 +5510,7 @@ async fn handle_cloudflare_logpush_inner(
             }
 
             Ok((
-                response,
+                response.into_response(),
                 item_count,
                 resolved.org_id.clone(),
                 LogpushOutcome::Accepted,
@@ -5859,7 +5989,8 @@ async fn handle_gcp_logpush_inner(
                 .gcp_resolver
                 .record_health(connector_id, Some(gcp_logging::ENTRY_NOT_STORED))
                 .await;
-            return Err((error, "forward"));
+            let kind = delivery_error_kind(&error);
+            return Err((error, kind));
         }
     };
     if !batch_was_stored(
@@ -5899,7 +6030,7 @@ async fn handle_gcp_logpush_inner(
         record_stored_bytes(state, &resolved.key, Signal::Logs.path(), &shares, metered_bytes as u64);
     }
 
-    Ok((response, GcpPushOutcome::Accepted))
+    Ok((response.into_response(), GcpPushOutcome::Accepted))
 }
 
 /// Connector ids are generated by the API; anything outside this alphabet is
@@ -6361,7 +6492,8 @@ async fn store_delivery(
                     .aws_resolver
                     .record_health(connection_id, Some(aws_metric_stream::DELIVERY_NOT_STORED))
                     .await;
-                return Err((error, "forward"));
+                let kind = delivery_error_kind(&error);
+                return Err((error, kind));
             }
         };
         if !batch_was_stored(
@@ -6739,7 +6871,7 @@ fn json_value_to_attribute(key: &str, value: &JsonValue) -> Option<KeyValue> {
 
 /// Longer than any key Maple issues. A longer value is not a key, and is
 /// refused here so it is never hashed, looked up or held in the unknown-key cache.
-const MAX_INGEST_KEY_LEN: usize = 256;
+pub(crate) const MAX_INGEST_KEY_LEN: usize = 256;
 
 fn extract_ingest_key(headers: &HeaderMap) -> Option<String> {
     if let Some(value) = headers
@@ -6958,12 +7090,8 @@ async fn decode_otlp_body(
                     return Err(refuse(&decode_span, decode_busy(), "decode_busy"));
                 }
                 let inflated = if encoding == BodyEncoding::Gzip {
-                    gunzip_declared(&body, declared).map_err(|error| match error {
-                        GunzipError::Invalid(_) => refuse(&decode_span, invalid(), "decode"),
-                        GunzipError::TooLarge => {
-                            refuse(&decode_span, too_large_decoded(), "payload_too_large")
-                        }
-                    })
+                    gunzip_otlp_body(&body, declared, max_decoded, &mut reservation)
+                        .map_err(|(error, stage)| refuse(&decode_span, error, stage))
                 } else {
                     unsnap_declared(&body, declared).map_err(|error| match error {
                         SnappyError::Invalid => refuse(&decode_span, invalid(), "decode"),
@@ -7051,6 +7179,30 @@ async fn decode_otlp_body(
             stage: "decode_panic",
         })
     })
+}
+
+/// Inflates a gzip body whose trailer declares `declared` bytes, already reserved.
+/// The trailer covers the last member only, so a body the one-member read refuses is
+/// measured whole under the ceiling and, when it is several members, read as one.
+fn gunzip_otlp_body(
+    body: &[u8],
+    declared: usize,
+    max_decoded: usize,
+    reservation: &mut DecodeReservation,
+) -> Result<Vec<u8>, (ApiError, &'static str)> {
+    let refusal = |error: GunzipError| match error {
+        GunzipError::Invalid(_) => (ApiError::bad_request("Invalid gzip body"), "decode"),
+        GunzipError::TooLarge => (too_large_decoded(), "payload_too_large"),
+    };
+    if let Ok(inflated) = gunzip_declared(body, declared) {
+        return Ok(inflated);
+    }
+    let total = gunzip_members_len_bounded(body, max_decoded).map_err(refusal)?;
+    let total = usize::try_from(total).unwrap_or(usize::MAX);
+    if total > declared && !reservation.try_add((total - declared) as u64) {
+        return Err((decode_busy(), "decode_busy"));
+    }
+    gunzip_members_declared(body, total).map_err(refusal)
 }
 
 fn too_large_decoded() -> ApiError {
@@ -7442,6 +7594,12 @@ fn decode_otlp_json<T: serde::de::DeserializeOwned>(
 ) -> Result<T, ApiError> {
     let mut json: serde_json::Value =
         serde_json::from_slice(payload).map_err(|e| invalid_payload(signal, "JSON", e))?;
+    if let Some(found) = otlp_json::snake_case_root(&json, root_field) {
+        return Err(ApiError::bad_request(format!(
+            "Invalid OTLP {signal} JSON payload: found the key `{found}`, but OTLP/JSON keys are \
+             lowerCamelCase (`{root_field}`). Send lowerCamelCase keys, or protobuf."
+        )));
+    }
     otlp_json::normalize(&mut json, root_field);
     serde_json::from_value(json).map_err(|e| invalid_payload(signal, "JSON", e))
 }
@@ -8146,6 +8304,16 @@ fn admit_rows(
 
 /// The `error.type` of a `process_decoded_payload` refusal: its own kind where the
 /// refusal has one, `forward` for the rest.
+/// The `error.type` of a connector delivery `process_decoded_payload` refused. A
+/// permanent encode failure keeps its kind, so its 400 still reads as a gateway error.
+fn delivery_error_kind(error: &ApiError) -> &'static str {
+    if error.error_kind() == INGEST_ENCODE_FAILED.error_kind {
+        INGEST_ENCODE_FAILED.error_kind
+    } else {
+        "forward"
+    }
+}
+
 fn process_error_kind(error: &ApiError) -> &'static str {
     let kind = error.error_kind();
     let own = [
@@ -8154,11 +8322,57 @@ fn process_error_kind(error: &ApiError) -> &'static str {
         &INGEST_PAYLOAD_TOO_LARGE,
         &INGEST_DECODE_BUSY,
         &INGEST_ROWS_EXCEED_QUEUE,
+        &INGEST_ENCODE_FAILED,
     ];
     if own.iter().any(|failure| failure.error_kind == kind) {
         kind
     } else {
         "forward"
+    }
+}
+
+/// How a payload `process_decoded_payload` took is answered.
+enum Processed {
+    /// Stored by the gateway, or dropped whole by the org's own rules: the gateway's reply.
+    Stored,
+    /// The collector's answer, relayed as it came.
+    Relayed(Response),
+}
+
+impl Processed {
+    fn status(&self) -> StatusCode {
+        match self {
+            Self::Stored => StatusCode::OK,
+            Self::Relayed(response) => response.status(),
+        }
+    }
+}
+
+/// The reply to a sender with its own format, which reads the status only.
+impl IntoResponse for Processed {
+    fn into_response(self) -> Response {
+        match self {
+            Self::Stored => StatusCode::OK.into_response(),
+            Self::Relayed(response) => response,
+        }
+    }
+}
+
+/// The reply to a request the gateway took: an OTLP export gets its export response,
+/// a sender with its own format a bare 200.
+fn accepted_response(
+    ingress: Ingress,
+    headers: &HeaderMap,
+    partial: Option<PartialSuccess>,
+) -> Response {
+    match ingress {
+        Ingress::Otlp(signal) => {
+            otlp_export_response(signal.export_kind(), request_is_json(headers), partial)
+        }
+        Ingress::VercelLogDrain
+        | Ingress::VercelAiGatewayDrain
+        | Ingress::VercelEventDrain(_)
+        | Ingress::PrometheusRemoteWrite => StatusCode::OK.into_response(),
     }
 }
 
@@ -8180,14 +8394,14 @@ async fn process_decoded_payload(
     retained: &mut Retained,
     received: Received,
     decode_memory: Option<&mut DecodeReservation>,
-) -> Result<Response, ApiError> {
+) -> Result<Processed, ApiError> {
     // Before the native/forward split: the WAL, S3 shipping and the collector never see raw values.
     let applied =
         apply_ingest_rules(state, decoded, &resolved_key.org_id, retained, decode_memory).await?;
     if applied.is_some() && decoded.resource_count() == 0 {
         // Every record was dropped by a rule: success to the sender, nothing written.
         record_rule_stats(state, signal, applied.as_ref());
-        return Ok(StatusCode::OK.into_response());
+        return Ok(Processed::Stored);
     }
     let destination = native_destination_for(resolved_key);
     Span::current().record("maple.ingest.destination", destination.as_str());
@@ -8251,7 +8465,7 @@ async fn process_decoded_payload(
         .await?;
         if destination == ExportDestination::ClickHouse {
             record_rule_stats(state, signal, applied.as_ref());
-            return Ok(StatusCode::OK.into_response());
+            return Ok(Processed::Stored);
         }
     } else if forward {
         // The collector builds the same rows, so the same ceiling applies.
@@ -8290,11 +8504,11 @@ async fn process_decoded_payload(
         ) {
             record_rule_stats(state, signal, applied.as_ref());
         }
-        return Ok(response);
+        return Ok(Processed::Relayed(response));
     }
 
     record_rule_stats(state, signal, applied.as_ref());
-    Ok(StatusCode::OK.into_response())
+    Ok(Processed::Stored)
 }
 
 /// What each resource a request names is stamped with for `signal`: that source's
@@ -8939,9 +9153,10 @@ mod tests {
         let queue = api_error_from_pipeline(&PipelineError::QueueUnavailable("wal closed".into()));
         let encode = api_error_from_pipeline(&PipelineError::Encode("bad row".into()));
 
-        // Both are 503, but one is worth retrying and the other never is — the
+        // One is worth retrying and the other never is: the statuses say so, where the
         // single "Telemetry backend unavailable" string said neither.
-        assert_eq!(queue.status, encode.status);
+        assert_eq!(queue.status, StatusCode::SERVICE_UNAVAILABLE);
+        assert_eq!(encode.status, StatusCode::BAD_REQUEST);
         assert_ne!(queue.kind.tag, encode.kind.tag);
         assert!(queue.kind.retryable);
         assert!(!encode.kind.retryable);
@@ -8976,16 +9191,18 @@ mod tests {
             api_error_from_pipeline(&PipelineError::Backpressure("x")).status,
             StatusCode::TOO_MANY_REQUESTS
         );
-        // Genuine backend failures stay 503 (Error), now labeled via the span's
+        // A backend failure worth resending stays 503 (Error), labeled via the span's
         // otel.status_description rather than surfacing as "Unknown Error".
         assert_eq!(
             api_error_from_pipeline(&PipelineError::QueueUnavailable("x".into())).status,
             StatusCode::SERVICE_UNAVAILABLE
         );
+        // Permanent, so a 400 an exporter does not resend; its span is still an Error.
         assert_eq!(
             api_error_from_pipeline(&PipelineError::Encode("x".into())).status,
-            StatusCode::SERVICE_UNAVAILABLE
+            StatusCode::BAD_REQUEST
         );
+        assert_eq!(otel_status_for_rejection(400, "encode"), "Error");
         assert_eq!(otel_status_for_rejection(429, "forward"), "Ok");
         assert_eq!(otel_status_for_rejection(503, "forward"), "Error");
     }
@@ -9674,6 +9891,8 @@ mod tests {
         routing_fetches: AtomicU64,
         target_fetches: AtomicU64,
         routing_errors: AtomicBool,
+        /// Makes `fetch_org_routing` never answer, like a connection that stopped replying.
+        routing_hangs: AtomicBool,
         /// Stored ingest rules by org, as `fetch_ingest_rules` returns them.
         ingest_rules: std::sync::Mutex<std::collections::HashMap<String, IngestRuleRows>>,
         ingest_rule_fetches: AtomicU64,
@@ -9694,6 +9913,7 @@ mod tests {
             std::sync::Mutex<std::collections::HashMap<String, Vec<AttributeMappingRow>>>,
         attribute_mapping_fetches: AtomicU64,
         attribute_mapping_errors: AtomicBool,
+        ingest_key_errors: AtomicBool,
         ingest_key_lookup_delay_ms: AtomicU64,
     }
 
@@ -9711,6 +9931,14 @@ mod tests {
                 .lock()
                 .unwrap()
                 .insert((hash, "private_key_hash"), row);
+        }
+
+        fn remove_private(&self, raw_key: &str) {
+            let hash = hash_ingest_key(raw_key, "test-hmac-key").unwrap();
+            self.keys
+                .lock()
+                .unwrap()
+                .remove(&(hash, "private_key_hash"));
         }
 
         fn insert_public(&self, raw_key: &str, row: KeyRow) {
@@ -9821,6 +10049,9 @@ mod tests {
             if delay_ms > 0 {
                 tokio::time::sleep(Duration::from_millis(delay_ms)).await;
             }
+            if self.ingest_key_errors.load(Ordering::Relaxed) {
+                return Err("simulated key store outage".to_owned());
+            }
             let key = self
                 .keys
                 .lock()
@@ -9847,6 +10078,9 @@ mod tests {
             key_hash: &str,
         ) -> Result<Option<SourceRow>, String> {
             self.ingest_key_fetches.fetch_add(1, Ordering::Relaxed);
+            if self.ingest_key_errors.load(Ordering::Relaxed) {
+                return Err("simulated key store outage".to_owned());
+            }
             let row = self.sources.lock().unwrap().get(key_hash).cloned();
             Ok(row.map(|row| {
                 let source_id = row.config.as_ref().map(|config| config.id.as_str());
@@ -10011,6 +10245,9 @@ mod tests {
         }
         async fn fetch_org_routing(&self, org_id: &str) -> Result<Option<OrgRouting>, String> {
             self.routing_fetches.fetch_add(1, Ordering::Relaxed);
+            if self.routing_hangs.load(Ordering::Relaxed) {
+                std::future::pending::<()>().await;
+            }
             if self.routing_errors.load(Ordering::Relaxed) {
                 return Err("simulated routing store outage".to_owned());
             }
@@ -10091,6 +10328,8 @@ mod tests {
             store,
             cache: Cache::builder().time_to_live(ttl).max_capacity(16).build(),
             last_known: org_routing_last_known_cache(),
+            refresh_backoff: org_routing_refresh_backoff_cache(),
+            read_timeout: ORG_ROUTING_READ_TIMEOUT,
         })
     }
 
@@ -10111,6 +10350,10 @@ mod tests {
                 .time_to_live(Duration::from_mins(1))
                 .max_capacity(16)
                 .build(),
+            last_known: ingest_key_last_known_cache(
+                Duration::from_mins(1).saturating_add(INGEST_KEY_STALE_GRACE),
+            ),
+            refresh_backoff: ingest_key_refresh_backoff_cache(INGEST_KEY_REFRESH_BACKOFF),
             negative_cache: Cache::builder()
                 .time_to_live(Duration::from_secs(30))
                 .max_capacity(16)
@@ -10121,6 +10364,7 @@ mod tests {
             in_flight_key_uses: Arc::new(DashMap::new()),
             in_flight_key_rejections: Arc::new(DashMap::new()),
             lookup_semaphore: key_lookup_semaphore(),
+            refresh_lookup_semaphore: key_refresh_semaphore(),
             source_claims: source_claims_cache(Duration::from_mins(1)),
             blocked_keys: Arc::default(),
         }
@@ -10373,6 +10617,10 @@ mod tests {
                     .time_to_live(Duration::from_mins(1))
                     .max_capacity(16)
                     .build(),
+                last_known: ingest_key_last_known_cache(
+                    Duration::from_mins(1).saturating_add(INGEST_KEY_STALE_GRACE),
+                ),
+                refresh_backoff: ingest_key_refresh_backoff_cache(INGEST_KEY_REFRESH_BACKOFF),
                 negative_cache: Cache::builder()
                     .time_to_live(Duration::from_secs(30))
                     .max_capacity(16)
@@ -10383,6 +10631,7 @@ mod tests {
                 in_flight_key_uses: Arc::new(DashMap::new()),
                 in_flight_key_rejections: Arc::new(DashMap::new()),
                 lookup_semaphore: key_lookup_semaphore(),
+                refresh_lookup_semaphore: key_refresh_semaphore(),
                 source_claims: source_claims_cache(Duration::from_mins(1)),
                 blocked_keys: Arc::default(),
             },
@@ -12081,7 +12330,7 @@ mod tests {
 
         let json: serde_json::Value =
             serde_json::from_slice(&body("application/json", accepted).await).unwrap();
-        assert_eq!(json["partialSuccess"]["rejectedProfiles"], 2);
+        assert_eq!(json["partialSuccess"]["rejectedProfiles"], "2");
         assert!(json["partialSuccess"]["errorMessage"]
             .as_str()
             .unwrap()
@@ -13039,24 +13288,20 @@ mod tests {
         let mut overdeclared = gzip.to_vec();
         let at = overdeclared.len() - 4;
         overdeclared[at..].copy_from_slice(&u32::MAX.to_le_bytes());
-        // One declaring less than it inflates to is cut off at what it declared.
+        let (error, error_kind) =
+            handle_signal_inner(&state, &headers, Bytes::from(overdeclared), Ingress::Otlp(Signal::Logs))
+                .await
+                .expect_err("over");
+        assert_eq!(error.status, StatusCode::PAYLOAD_TOO_LARGE);
+        assert_eq!(error_kind, "payload_too_large");
+        // One declaring less than it inflates to is not kept past what it declared: the
+        // body is measured without its bytes, and a trailer that lies is not gzip.
         let mut underdeclared = gzip.to_vec();
         underdeclared[at..].copy_from_slice(&1_u32.to_le_bytes());
-        for (case, body) in [("over", overdeclared), ("under", underdeclared)] {
-            let (error, error_kind) =
-                handle_signal_inner(&state, &headers, Bytes::from(body), Ingress::Otlp(Signal::Logs))
-                    .await
-                    .expect_err(case);
-            assert_eq!(error.status, StatusCode::PAYLOAD_TOO_LARGE, "{case}");
-            assert_eq!(error_kind, "payload_too_large", "{case}");
-        }
-        // A second member used to be dropped silently; now the request is refused.
-        let mut two_members = gzip.to_vec();
-        two_members.extend_from_slice(&gzip);
         let (error, error_kind) =
-            handle_signal_inner(&state, &headers, Bytes::from(two_members), Ingress::Otlp(Signal::Logs))
+            handle_signal_inner(&state, &headers, Bytes::from(underdeclared), Ingress::Otlp(Signal::Logs))
                 .await
-                .expect_err("two members");
+                .expect_err("under");
         assert_eq!((error.status, error_kind), (StatusCode::BAD_REQUEST, "decode"));
         assert_eq!(state.decode_memory.reserved_bytes(), 0);
 
@@ -15388,37 +15633,39 @@ mod tests {
     /// stage was slow. Without this the trace collapses to one server span and the
     /// per-stage histograms are the only signal, which cannot attribute an
     /// individual request.
-    /// `PipelineError::is_server_fault` decides the span status and
-    /// `api_error_from_pipeline` decides the HTTP status. They encode the same
-    /// judgement in two places, so a new variant that gets one right and the
-    /// other wrong would mislabel error dashboards.
+    /// `PipelineError::is_server_fault` decides the stage span's status and
+    /// `api_error_from_pipeline` the reply, which decides the server span's. A new
+    /// variant that gets one right and the other wrong would mislabel error dashboards.
     #[test]
-    fn pipeline_error_fault_split_matches_http_status() {
+    fn pipeline_error_fault_split_matches_the_server_span() {
         for error in [
             PipelineError::Backpressure("lane full"),
             PipelineError::Throttled("org cap"),
             PipelineError::QueueUnavailable("wal io".to_owned()),
             PipelineError::Encode("bad row".to_owned()),
         ] {
-            let status = api_error_from_pipeline(&error).status.as_u16();
+            let reply = api_error_from_pipeline(&error);
+            let status = reply.status.as_u16();
+            let on_span = otel_status_for_rejection(status, process_error_kind(&reply));
             assert_eq!(
+                on_span == "Error",
                 error.is_server_fault(),
-                status >= 500,
-                "{} maps to HTTP {status} but reports is_server_fault()={}",
-                error.kind(),
-                error.is_server_fault()
+                "{} answers HTTP {status} with a span that is {on_span}",
+                error.kind()
             );
+            // Only a failure worth resending is a 5xx, which an exporter retries.
             assert_eq!(
-                otel_status_for_rejection(status, "forward"),
-                if error.is_server_fault() {
-                    "Error"
-                } else {
-                    "Ok"
-                },
-                "span status for {} disagrees with the HTTP rule",
+                status >= 500,
+                matches!(error, PipelineError::QueueUnavailable(_)),
+                "{}",
                 error.kind()
             );
         }
+        // The exception: more than the queue holds is the caller's, and its data is lost.
+        let too_large = PipelineError::TooLarge("more than the queue holds".to_owned());
+        let reply = api_error_from_pipeline(&too_large);
+        let on_span = otel_status_for_rejection(reply.status.as_u16(), process_error_kind(&reply));
+        assert_eq!((on_span, too_large.is_server_fault()), ("Error", false));
     }
 
     /// `MAPLE_TEST` is a PUBLIC constant, so a sentinel export is
@@ -17484,17 +17731,22 @@ mod tests {
             store: Arc::clone(&store),
             lookup_hmac_key: "test-hmac-key".to_owned(),
             cache: Cache::builder().max_capacity(16).build(),
+            last_known: ingest_key_last_known_cache(INGEST_KEY_STALE_GRACE),
+            refresh_backoff: ingest_key_refresh_backoff_cache(INGEST_KEY_REFRESH_BACKOFF),
             negative_cache: Cache::builder().max_capacity(16).build(),
             routing: Arc::new(OrgRoutingResolver {
                 store,
                 cache: Cache::builder().max_capacity(16).build(),
                 last_known: org_routing_last_known_cache(),
+                refresh_backoff: org_routing_refresh_backoff_cache(),
+                read_timeout: ORG_ROUTING_READ_TIMEOUT,
             }),
             recent_key_uses: recent_key_uses_cache(),
             recent_key_rejections: recent_key_rejections_cache(),
             in_flight_key_uses: Arc::new(DashMap::new()),
             in_flight_key_rejections: Arc::new(DashMap::new()),
             lookup_semaphore: key_lookup_semaphore(),
+            refresh_lookup_semaphore: key_refresh_semaphore(),
             source_claims: source_claims_cache(Duration::from_mins(1)),
             blocked_keys: Arc::default(),
         };
@@ -21557,6 +21809,649 @@ mod tests {
             );
         }
 
+        fn make_resolver_with_ttls(
+            store: Arc<FakeKeyStore>,
+            cache_ttl: Duration,
+            stale_grace: Duration,
+            refresh_backoff: Duration,
+        ) -> IngestKeyResolver {
+            let routing = make_routing_resolver(Arc::clone(&store), Duration::from_mins(1));
+            let store: Arc<dyn KeyStore> = store;
+            IngestKeyResolver {
+                store,
+                lookup_hmac_key: "test-hmac-key".to_owned(),
+                cache: Cache::builder()
+                    .time_to_live(cache_ttl)
+                    .max_capacity(16)
+                    .build(),
+                last_known: ingest_key_last_known_cache(cache_ttl.saturating_add(stale_grace)),
+                refresh_backoff: ingest_key_refresh_backoff_cache(refresh_backoff),
+                negative_cache: Cache::builder()
+                    .time_to_live(Duration::from_secs(30))
+                    .max_capacity(16)
+                    .build(),
+                routing,
+                recent_key_uses: recent_key_uses_cache(),
+                recent_key_rejections: recent_key_rejections_cache(),
+                in_flight_key_uses: Arc::new(DashMap::new()),
+                in_flight_key_rejections: Arc::new(DashMap::new()),
+                lookup_semaphore: key_lookup_semaphore(),
+                refresh_lookup_semaphore: key_refresh_semaphore(),
+                source_claims: source_claims_cache(Duration::from_mins(1)),
+                blocked_keys: Arc::default(),
+            }
+        }
+
+        #[tokio::test]
+        async fn refresh_uses_dedicated_slots_while_cold_slots_are_flooded() {
+            let store = Arc::new(FakeKeyStore::default());
+            let raw_key = "maple_sk_legit_refresh_under_flood_000001";
+            store.insert_private(
+                raw_key,
+                KeyRow {
+                    org_id: "org_legit".to_owned(),
+                    self_managed: false,
+                    clickhouse_ready: false,
+                },
+            );
+            let resolver = make_resolver_with_ttls(
+                Arc::clone(&store),
+                Duration::from_millis(15),
+                Duration::from_secs(60),
+                Duration::from_secs(5),
+            );
+
+            // Warm the legitimate key into `cache` and `last_known`.
+            let first = resolver
+                .resolve_ingest_key(raw_key)
+                .await
+                .expect("initial resolve should succeed")
+                .expect("legit key should resolve");
+            assert_eq!(first.org_id, "org_legit");
+            assert_eq!(store.ingest_key_fetches.load(Ordering::Relaxed), 1);
+
+            // Let positive cache TTL expire so the next request must refresh.
+            tokio::time::sleep(Duration::from_millis(30)).await;
+
+            // Saturate every cold lookup slot to simulate an unknown-key flood.
+            let _held_cold_permits = resolver
+                .lookup_semaphore
+                .acquire_many(
+                    u32::try_from(resolvers::MAX_CONCURRENT_COLD_KEY_LOOKUPS).unwrap(),
+                )
+                .await
+                .expect("acquire all cold permits");
+            assert_eq!(resolver.lookup_semaphore.available_permits(), 0);
+
+            // Previously-valid key must refresh immediately via the dedicated refresh
+            // semaphore rather than blocking on the flooded cold semaphore.
+            let refreshed = tokio::time::timeout(
+                Duration::from_millis(250),
+                resolver.resolve_ingest_key(raw_key),
+            )
+            .await
+            .expect("refresh must not wait behind flooded cold lookup slots")
+            .expect("refresh should succeed")
+            .expect("legit key should still resolve");
+            assert_eq!(refreshed.org_id, "org_legit");
+            assert_eq!(store.ingest_key_fetches.load(Ordering::Relaxed), 2);
+        }
+
+        #[tokio::test]
+        async fn org_routing_read_deadline_serves_last_known_and_fails_closed_without_it() {
+            let store = Arc::new(FakeKeyStore::default());
+            store.routing_hangs.store(true, Ordering::Relaxed);
+            let store: Arc<dyn KeyStore> = store;
+            let resolver = OrgRoutingResolver {
+                store,
+                cache: Cache::builder().max_capacity(16).build(),
+                last_known: org_routing_last_known_cache(),
+                refresh_backoff: org_routing_refresh_backoff_cache(),
+                read_timeout: Duration::from_millis(20),
+            };
+            let known = OrgRouting {
+                self_managed: true,
+                clickhouse_ready: true,
+            };
+            resolver
+                .last_known
+                .insert("org_known".to_owned(), known)
+                .await;
+
+            let served = tokio::time::timeout(
+                Duration::from_secs(2),
+                resolver.resolve_org_routing("org_known"),
+            )
+            .await
+            .expect("a hung routing read must hit its deadline")
+            .expect("last-known routing is served after the deadline");
+            assert!(served.self_managed && served.clickhouse_ready);
+
+            let error = tokio::time::timeout(
+                Duration::from_secs(2),
+                resolver.resolve_org_routing("org_unknown"),
+            )
+            .await
+            .expect("a hung routing read must hit its deadline")
+            .expect_err("no last-known routing fails closed, never shared routing");
+            assert!(error.contains("timed out"), "{error}");
+        }
+
+        #[tokio::test]
+        async fn stale_routing_failure_after_a_recorded_miss_is_a_rejection() {
+            let store = Arc::new(FakeKeyStore::default());
+            let raw_key = "maple_sk_recorded_miss_during_routing_0001";
+            store.insert_private(
+                raw_key,
+                KeyRow {
+                    org_id: "org_recorded_miss".to_owned(),
+                    self_managed: false,
+                    clickhouse_ready: false,
+                },
+            );
+            let resolver = make_resolver_with_ttls(
+                Arc::clone(&store),
+                Duration::from_mins(1),
+                Duration::from_mins(1),
+                Duration::from_mins(1),
+            );
+            resolver
+                .resolve_ingest_key(raw_key)
+                .await
+                .expect("initial resolve should succeed")
+                .expect("key should resolve");
+            let key_hash = hash_ingest_key(raw_key, "test-hmac-key").unwrap();
+            let stale = resolver
+                .last_known
+                .get(&key_hash)
+                .await
+                .expect("resolve records last-known identity");
+
+            // No routing to fall back on, and the routing read fails.
+            resolver.routing.cache.invalidate_all();
+            resolver.routing.last_known.invalidate_all();
+            store.routing_errors.store(true, Ordering::Relaxed);
+            assert!(
+                resolver.resolve_stale(&key_hash, stale.clone()).await.is_err(),
+                "without a confirmed miss the routing error stays retryable"
+            );
+
+            // An authoritative miss recorded while routing was pending.
+            resolver.last_known.invalidate(&key_hash).await;
+            resolver.negative_cache.insert(key_hash.clone(), ()).await;
+            assert!(
+                resolver
+                    .resolve_stale(&key_hash, stale)
+                    .await
+                    .expect("a recorded miss is a rejection, not a retryable error")
+                    .is_none()
+            );
+        }
+
+        /// Collects the names of span fields recorded as `true` on this thread.
+        #[derive(Clone, Default)]
+        struct TrueFieldCapture(Arc<std::sync::Mutex<Vec<String>>>);
+
+        impl TrueFieldCapture {
+            fn take(&self) -> Vec<String> {
+                std::mem::take(&mut *self.0.lock().unwrap())
+            }
+        }
+
+        impl tracing::field::Visit for TrueFieldCapture {
+            fn record_bool(&mut self, field: &tracing::field::Field, value: bool) {
+                if value {
+                    self.0.lock().unwrap().push(field.name().to_owned());
+                }
+            }
+            fn record_debug(&mut self, _: &tracing::field::Field, _: &dyn std::fmt::Debug) {}
+        }
+
+        impl<S: tracing::Subscriber> tracing_subscriber::Layer<S> for TrueFieldCapture {
+            fn on_record(
+                &self,
+                _: &tracing::Id,
+                values: &tracing::span::Record<'_>,
+                _: tracing_subscriber::layer::Context<'_, S>,
+            ) {
+                values.record(&mut self.clone());
+            }
+        }
+
+        #[tokio::test]
+        async fn serving_last_known_identity_or_routing_marks_the_auth_span() {
+            use tracing::Instrument;
+            let capture = TrueFieldCapture::default();
+            let _guard = tracing::subscriber::set_default(
+                tracing_subscriber::registry().with(capture.clone()),
+            );
+            let stale_marks = |capture: &TrueFieldCapture| {
+                capture
+                    .take()
+                    .iter()
+                    .filter(|name| *name == "maple.ingest.auth.stale")
+                    .count()
+            };
+
+            let store = Arc::new(FakeKeyStore::default());
+            let raw_key = "maple_sk_stale_span_marker_00000000000001";
+            store.insert_private(
+                raw_key,
+                KeyRow {
+                    org_id: "org_stale_span".to_owned(),
+                    self_managed: false,
+                    clickhouse_ready: false,
+                },
+            );
+            let resolver = make_resolver_with_ttls(
+                Arc::clone(&store),
+                Duration::from_millis(50),
+                Duration::from_secs(5),
+                Duration::from_secs(1),
+            );
+            resolver
+                .resolve_ingest_key(raw_key)
+                .instrument(auth_internal_span())
+                .await
+                .expect("initial resolve")
+                .expect("found");
+            assert_eq!(stale_marks(&capture), 0, "a fresh read is not stale");
+
+            tokio::time::sleep(Duration::from_millis(100)).await;
+            store.ingest_key_errors.store(true, Ordering::Relaxed);
+            resolver
+                .resolve_ingest_key(raw_key)
+                .instrument(auth_internal_span())
+                .await
+                .expect("stale identity serves")
+                .expect("key present");
+            assert!(
+                stale_marks(&capture) > 0,
+                "stale identity must mark the span"
+            );
+
+            let routing = make_routing_resolver(Arc::clone(&store), Duration::from_millis(15));
+            routing
+                .resolve_org_routing("org_span")
+                .await
+                .expect("warm routing");
+            tokio::time::sleep(Duration::from_millis(30)).await;
+            store.routing_errors.store(true, Ordering::Relaxed);
+            routing
+                .resolve_org_routing("org_span")
+                .instrument(auth_internal_span())
+                .await
+                .expect("last-known routing serves");
+            assert_eq!(stale_marks(&capture), 1, "stale routing must mark the span");
+        }
+
+        #[tokio::test]
+        async fn resolve_ingest_key_serves_bounded_stale_on_store_error_and_backs_off() {
+            let store = Arc::new(FakeKeyStore::default());
+            let raw_key = "maple_sk_stale_grace_test_00000000000001";
+            store.insert_private(
+                raw_key,
+                KeyRow {
+                    org_id: "org_stale".to_owned(),
+                    self_managed: false,
+                    clickhouse_ready: false,
+                },
+            );
+            let resolver = make_resolver_with_ttls(
+                Arc::clone(&store),
+                Duration::from_millis(50),
+                Duration::from_secs(2),
+                Duration::from_secs(1),
+            );
+
+            // Warm key. Wide TTL margins keep slow runners inside each phase.
+            let warmed = Instant::now();
+            let first = resolver
+                .resolve_ingest_key(raw_key)
+                .await
+                .expect("initial resolve")
+                .expect("found");
+            assert_eq!(first.org_id, "org_stale");
+            assert_eq!(store.ingest_key_fetches.load(Ordering::Relaxed), 1);
+
+            // Cold key must still fail closed on store error.
+            store.ingest_key_errors.store(true, Ordering::Relaxed);
+            assert!(
+                resolver
+                    .resolve_ingest_key("maple_sk_never_seen_cold_00000000000001")
+                    .await
+                    .is_err(),
+                "cold key with no last_known must fail closed on store error"
+            );
+
+            // Wait for positive cache to expire while still inside stale grace.
+            tokio::time::sleep(Duration::from_millis(100)).await;
+            let fetches_before = store.ingest_key_fetches.load(Ordering::Relaxed);
+
+            // First refresh hits the store, fails transiently, sets backoff, and serves stale.
+            let stale = resolver
+                .resolve_ingest_key(raw_key)
+                .await
+                .expect("warm key must serve bounded stale on transient store error")
+                .expect("stale key should be returned");
+            assert_eq!(stale.org_id, "org_stale");
+            assert_eq!(
+                store.ingest_key_fetches.load(Ordering::Relaxed),
+                fetches_before + 1
+            );
+
+            // Subsequent calls inside refresh backoff serve stale without hitting the store.
+            for _ in 0..5 {
+                let during_backoff = resolver
+                    .resolve_ingest_key(raw_key)
+                    .await
+                    .expect("stale during backoff")
+                    .expect("key present");
+                assert_eq!(during_backoff.org_id, "org_stale");
+            }
+            assert_eq!(
+                store.ingest_key_fetches.load(Ordering::Relaxed),
+                fetches_before + 1,
+                "refresh backoff must prevent hammering the store on every request"
+            );
+
+            // A late stale read at ~1.7s: a renewing deadline would now run to ~3.75s.
+            tokio::time::sleep(Duration::from_millis(1_700).saturating_sub(warmed.elapsed())).await;
+            let late = resolver
+                .resolve_ingest_key(raw_key)
+                .await
+                .expect("late stale read inside grace")
+                .expect("key present");
+            assert_eq!(late.org_id, "org_stale");
+
+            // Between the fixed (~2.05s) and renewed deadlines, the fixed one must win.
+            tokio::time::sleep(Duration::from_millis(2_400).saturating_sub(warmed.elapsed())).await;
+            assert!(
+                resolver.resolve_ingest_key(raw_key).await.is_err(),
+                "stale reads must not extend the grace deadline"
+            );
+        }
+
+        #[tokio::test]
+        async fn failed_routing_read_backs_off_while_last_known_routing_serves() {
+            let store = Arc::new(FakeKeyStore::default());
+            let routing = make_routing_resolver(Arc::clone(&store), Duration::from_millis(15));
+            routing.resolve_org_routing("org_backoff").await.expect("warm routing");
+            assert_eq!(store.routing_fetches.load(Ordering::Relaxed), 1);
+
+            tokio::time::sleep(Duration::from_millis(30)).await;
+            store.routing_errors.store(true, Ordering::Relaxed);
+            for _ in 0..3 {
+                routing
+                    .resolve_org_routing("org_backoff")
+                    .await
+                    .expect("last-known routing serves during the outage");
+            }
+            assert_eq!(
+                store.routing_fetches.load(Ordering::Relaxed),
+                2,
+                "a failed routing read must back off instead of re-reading per request"
+            );
+        }
+
+        #[tokio::test]
+        async fn key_in_backoff_refreshes_when_stale_routing_cannot_resolve() {
+            let store = Arc::new(FakeKeyStore::default());
+            let raw_key = "maple_sk_backoff_routing_fallthrough_0001";
+            store.insert_private(
+                raw_key,
+                KeyRow {
+                    org_id: "org_fallthrough".to_owned(),
+                    self_managed: false,
+                    clickhouse_ready: false,
+                },
+            );
+            let resolver = make_resolver_with_ttls(
+                Arc::clone(&store),
+                Duration::from_millis(15),
+                Duration::from_secs(60),
+                Duration::from_secs(5),
+            );
+            resolver.resolve_ingest_key(raw_key).await.expect("warm").expect("found");
+
+            // Key refresh fails once, putting the key in backoff.
+            tokio::time::sleep(Duration::from_millis(30)).await;
+            store.ingest_key_errors.store(true, Ordering::Relaxed);
+            resolver.resolve_ingest_key(raw_key).await.expect("stale").expect("found");
+
+            // Routing is gone and unreadable, but the store answers the joined key read.
+            resolver.routing.cache.invalidate("org_fallthrough").await;
+            resolver.routing.last_known.invalidate("org_fallthrough").await;
+            store.routing_errors.store(true, Ordering::Relaxed);
+            store.ingest_key_errors.store(false, Ordering::Relaxed);
+            let fetches_before = store.ingest_key_fetches.load(Ordering::Relaxed);
+            let resolved = resolver
+                .resolve_ingest_key(raw_key)
+                .await
+                .expect("the key read must supply routing")
+                .expect("found");
+            assert_eq!(resolved.org_id, "org_fallthrough");
+            assert_eq!(store.ingest_key_fetches.load(Ordering::Relaxed), fetches_before + 1);
+        }
+
+        #[tokio::test]
+        async fn resolve_ingest_key_never_serves_stale_after_authoritative_revocation() {
+            let store = Arc::new(FakeKeyStore::default());
+            let raw_key = "maple_sk_revoked_key_test_00000000000001";
+            store.insert_private(
+                raw_key,
+                KeyRow {
+                    org_id: "org_revoked".to_owned(),
+                    self_managed: false,
+                    clickhouse_ready: false,
+                },
+            );
+            let resolver = make_resolver_with_ttls(
+                Arc::clone(&store),
+                Duration::from_millis(15),
+                Duration::from_secs(60),
+                Duration::from_secs(5),
+            );
+
+            let first = resolver
+                .resolve_ingest_key(raw_key)
+                .await
+                .expect("initial resolve")
+                .expect("found");
+            assert_eq!(first.org_id, "org_revoked");
+
+            // Revoke key in store and let positive cache expire.
+            store.remove_private(raw_key);
+            tokio::time::sleep(Duration::from_millis(30)).await;
+
+            // Authoritative NotFound must reject immediately and clear last_known.
+            let after_revoke = resolver
+                .resolve_ingest_key(raw_key)
+                .await
+                .expect("authoritative not-found is Ok(None), not 503");
+            assert!(
+                after_revoke.is_none(),
+                "revoked key must never be served stale after an authoritative miss"
+            );
+
+            let key_hash = hash_ingest_key(raw_key, "test-hmac-key").unwrap();
+            assert!(
+                resolver.last_known.get(&key_hash).await.is_none(),
+                "authoritative miss must invalidate last_known"
+            );
+
+            // Even if the store later suffers an outage and negative cache is cleared,
+            // the revoked key must not resurrect from last_known.
+            resolver.negative_cache.invalidate(&key_hash).await;
+            store.ingest_key_errors.store(true, Ordering::Relaxed);
+            assert!(
+                resolver.resolve_ingest_key(raw_key).await.is_err(),
+                "revoked key must fail closed rather than resurrecting stale identity"
+            );
+        }
+
+        #[tokio::test]
+        async fn malformed_ingest_keys_are_rejected_before_taking_a_store_slot() {
+            let store = Arc::new(FakeKeyStore::default());
+            let resolver = make_resolver(Arc::clone(&store));
+            // Any path that tries to take a lookup slot now errors instead of Ok(None).
+            resolver.lookup_semaphore.close();
+            resolver.refresh_lookup_semaphore.close();
+
+            let malformed = [
+                "",
+                "not_a_maple_key",
+                "maple_pk_",
+                "maple_sk_",
+                "maple_src_",
+                "maple_src_pk_",
+                "maple_pk_has space",
+                "maple_sk_bad/char",
+                "maple_src_bad+char",
+                "maple_sk_bad=pad",
+                "maple_pk_unicode_\u{00e9}",
+            ];
+            for key in malformed {
+                assert!(
+                    infer_ingest_key_type(key).is_none(),
+                    "malformed key {key:?} must be rejected by infer_ingest_key_type"
+                );
+                let resolved = resolver
+                    .resolve_ingest_key(key)
+                    .await
+                    .expect("malformed key should return Ok(None)");
+                assert!(resolved.is_none());
+            }
+
+            let oversized = format!("maple_pk_{}", "a".repeat(MAX_INGEST_KEY_LEN));
+            assert!(infer_ingest_key_type(&oversized).is_none());
+            assert!(resolver
+                .resolve_ingest_key(&oversized)
+                .await
+                .expect("oversized key should return Ok(None)")
+                .is_none());
+
+            assert_eq!(
+                store.ingest_key_fetches.load(Ordering::Relaxed),
+                0,
+                "malformed keys must never reach the store or take a lookup slot"
+            );
+
+            assert!(matches!(
+                infer_ingest_key_type("maple_pk_AbCd0123_-xyz"),
+                Some(IngestKeyType::Public)
+            ));
+            assert!(matches!(
+                infer_ingest_key_type("maple_sk_AbCd0123_-xyz"),
+                Some(IngestKeyType::Private)
+            ));
+            assert!(matches!(
+                infer_ingest_key_type("maple_src_AbCd0123_-xyz"),
+                Some(IngestKeyType::Source)
+            ));
+            assert!(matches!(
+                infer_ingest_key_type("maple_src_pk_AbCd0123_-xyz"),
+                Some(IngestKeyType::Source)
+            ));
+        }
+
+        #[test]
+        fn secret_bearing_configs_redact_credentials_in_debug() {
+            let wal_secret = "wJalrXUtnFEMI/SECRET_WAL_KEY";
+            let wal_settings = config::WalStoreSettings {
+                store: maple_ingest::wal_store::WalStoreConfig {
+                    endpoint: "https://s3.us-east-1.amazonaws.com".to_owned(),
+                    bucket: "maple-wal".to_owned(),
+                    region: "us-east-1".to_owned(),
+                    prefix: "wal".to_owned(),
+                    timeout: Duration::from_secs(10),
+                    orphan_after: Duration::from_secs(600),
+                    heartbeat_interval: Duration::from_secs(60),
+                    ship_grace: Duration::from_secs(5),
+                },
+                access_key_id: Some("AKIAIOSFODNN7EXAMPLE".to_owned()),
+                secret_access_key: Some(wal_secret.to_owned()),
+            };
+            let wal_debug = format!("{wal_settings:?}");
+            assert!(!wal_debug.contains(wal_secret));
+            assert!(wal_debug.contains("[REDACTED]"));
+
+            let tb_secret = "p.eyJ0b2tlbiI6InNlY3JldF90aW55YmlyZCJ9";
+            let tb_cfg = TinybirdConfig {
+                endpoint: "https://api.tinybird.co".to_owned(),
+                token: tb_secret.to_owned(),
+                queue_dir: PathBuf::from("/tmp/wal"),
+                queue_max_bytes: 1024,
+                org_queue_max_bytes: 512,
+                queue_channel_capacity: 16,
+                wal_shards: 2,
+                wal_segment_max_bytes: 1024,
+                wal_store_heartbeat_interval: Duration::from_secs(60),
+                queue_max_age: Duration::from_secs(300),
+                batch_max_rows: 100,
+                batch_max_bytes: 1024,
+                batch_max_wait: Duration::from_millis(100),
+                export_max_attempts: 3,
+                clickhouse_export_timeout: Duration::from_secs(3),
+                clickhouse_breaker: ClickHouseBreakerConfig::default(),
+                clickhouse_allow_private_endpoints: false,
+                datasources: DatasourceNames::defaults(),
+                datasource_session_replays: "session_replays".to_owned(),
+                datasource_session_replay_events: "session_replay_events".to_owned(),
+                datasource_session_events: "session_events".to_owned(),
+                datasource_product_events: "product_events".to_owned(),
+                datasource_profiles: "profiles".to_owned(),
+            };
+            let tb_debug = format!("{tb_cfg:?}");
+            assert!(!tb_debug.contains(tb_secret));
+            assert!(tb_debug.contains("[REDACTED]"));
+
+            let ch_secret = "ch_super_secret_password_99";
+            let ch_target = maple_ingest::telemetry::ClickHouseTarget {
+                endpoint: "https://ch.example.com".to_owned(),
+                user: "maple".to_owned(),
+                password: ch_secret.to_owned(),
+                database: "default".to_owned(),
+            };
+            let ch_debug = format!("{ch_target:?}");
+            assert!(!ch_debug.contains(ch_secret));
+            assert!(ch_debug.contains("[REDACTED]"));
+
+            let ecs_auth = "ecs_container_auth_token_secret";
+            let provider = AwsCredentialsProvider::Container {
+                #[expect(
+                    clippy::useless_conversion,
+                    reason = "identity in normal builds; under `--features hotpath` this wraps \
+                              the client in the instrumented type"
+                )]
+                client: Client::new().into(),
+                url: "http://169.254.170.2/v2/credentials/test".to_owned(),
+                authorization: Some(ecs_auth.to_owned()),
+                cached: tokio::sync::Mutex::new(None),
+            };
+            let provider_debug = format!("{provider:?}");
+            assert!(!provider_debug.contains(ecs_auth));
+            assert!(provider_debug.contains("[REDACTED]"));
+
+            let rule_salt = "org_pii_hash_salt_secret";
+            let rows = IngestRuleRows {
+                rules: Vec::new(),
+                hash_salt: rule_salt.to_owned(),
+            };
+            let rows_debug = format!("{rows:?}");
+            assert!(!rows_debug.contains(rule_salt));
+            assert!(rows_debug.contains("[REDACTED]"));
+
+            let (compiled, _invalid) = ingest_rules::CompiledRules::compile(
+                Vec::new(),
+                rule_salt.to_owned(),
+            )
+            .expect("empty ruleset compiles");
+            let compiled_debug = format!("{compiled:?}");
+            assert!(!compiled_debug.contains(rule_salt));
+            assert!(compiled_debug.contains("[REDACTED]"));
+        }
+
         #[test]
         fn public_key_rate_limit_config_parses_default_disabled_and_positive_values() {
             assert_eq!(
@@ -21824,6 +22719,395 @@ mod tests {
             .await
             .expect("disabled public key rate limit admits traffic");
             assert_eq!(response.status(), StatusCode::OK);
+
+            drop(std::fs::remove_dir_all(&queue_dir));
+        }
+    }
+
+    /// What OTLP says a receiver answers with: retryable throttles, permanent
+    /// refusals, export responses and `Status` bodies.
+    mod otlp_protocol {
+        use super::*;
+        use maple_ingest::rpc_status;
+
+        /// The delay of the `RetryInfo` in a gRPC status's details, in seconds.
+        fn grpc_retry_delay(status: &tonic::Status) -> Option<i64> {
+            rpc_status::Status::decode(status.details())
+                .ok()?
+                .retry_delay_seconds()
+        }
+
+        /// An exporter retries `RESOURCE_EXHAUSTED` only when it carries a `RetryInfo`.
+        #[tokio::test]
+        async fn grpc_own_throttles_carry_retry_info() {
+            use tonic::codegen::Service as _;
+
+            let queue_dir = unique_main_test_dir("grpc-retry-info");
+            let store = Arc::new(FakeKeyStore::default());
+            let raw_key = "maple_sk_test_grpc_retry_info";
+            store.insert_private(
+                raw_key,
+                KeyRow {
+                    org_id: "org_grpc_retry_info".to_owned(),
+                    self_managed: false,
+                    clickhouse_ready: false,
+                },
+            );
+            let mut state = test_app_state(
+                store,
+                queue_dir.clone(),
+                "http://127.0.0.1:1".to_owned(),
+                Duration::from_millis(5),
+            )
+            .await;
+            state.org_inflight_limiter = OrgInFlightLimiter::new(1);
+            let state = Arc::new(state);
+            let mut router = grpc_router(Arc::clone(&state));
+
+            // The org's one in-flight slot is taken.
+            let slot = state
+                .org_inflight_limiter
+                .try_acquire("org_grpc_retry_info")
+                .unwrap();
+            let frame = grpc_frame(&test_log_request("throttled").encode_to_vec());
+            let refused = router
+                .call(grpc_export_request(raw_key, frame))
+                .await
+                .unwrap();
+            drop(slot);
+            let status = tonic::Status::from_header_map(refused.headers()).unwrap();
+            assert_eq!(status.code(), tonic::Code::ResourceExhausted);
+            assert_eq!(grpc_retry_delay(&status), Some(1), "the HTTP path's Retry-After");
+
+            // A source over its own requests/second limit.
+            let status = grpc::grpc_status_for_key_rejection(&ApiError::tagged(
+                StatusCode::TOO_MANY_REQUESTS,
+                &admission::INGEST_KEY_RATE_LIMITED,
+                "Ingest key rate limit reached",
+            ));
+            assert_eq!(status.code(), tonic::Code::ResourceExhausted);
+            assert_eq!(grpc_retry_delay(&status), Some(1));
+
+            // The org's queue is full, and an export lane is backed up.
+            for (refusal, delay) in [
+                (PipelineError::Throttled("org queue full"), 1),
+                (PipelineError::Backpressure("lane full"), 2),
+            ] {
+                let status = grpc::grpc_status_for_refusal(api_error_from_pipeline(&refusal));
+                assert_eq!(status.code(), tonic::Code::ResourceExhausted);
+                assert_eq!(grpc_retry_delay(&status), Some(delay));
+            }
+
+            // A throttle with no known delay falls back to the code exporters always retry.
+            let no_delay = ApiError::tagged(
+                StatusCode::TOO_MANY_REQUESTS,
+                &admission::INGEST_INTERNAL_ERROR,
+                "throttled",
+            );
+            assert_eq!(
+                grpc::grpc_status_for_throttle(&no_delay).code(),
+                tonic::Code::Unavailable
+            );
+
+            drop(std::fs::remove_dir_all(&queue_dir));
+        }
+
+        /// A batch that cannot be encoded fails the same way when resent, and the part
+        /// of it already written is stored again: the reply must not invite a retry.
+        #[test]
+        fn a_profiles_encode_failure_is_counted_as_encode_not_decode() {
+            let encode = ApiError::tagged(
+                StatusCode::BAD_REQUEST,
+                &INGEST_ENCODE_FAILED,
+                "Maple could not encode these profiles for storage.",
+            );
+            assert_eq!(profiles_loss_kind(&encode), Some("encode"));
+            // The other refusals keep the reason they had.
+            let undecodable = invalid_payload("profiles", "protobuf", "bad varint");
+            assert_eq!(profiles_loss_kind(&undecodable), Some("decode"));
+            let expansion = profiles_row_expansion(1024);
+            assert_eq!(
+                profiles_loss_kind(&expansion),
+                Some(INGEST_ROW_EXPANSION.error_kind)
+            );
+            assert_eq!(profiles_loss_kind(&decode_busy()), None);
+        }
+
+        #[test]
+        fn a_permanent_encode_failure_is_not_retryable() {
+            let encode = || api_error_from_pipeline(&PipelineError::Encode("bad row".into()));
+            assert_eq!(encode().status, StatusCode::BAD_REQUEST);
+            assert!(encode().into_response().headers().get(RETRY_AFTER).is_none());
+            assert_eq!(
+                grpc::grpc_status_for_refusal(encode()).code(),
+                tonic::Code::Internal
+            );
+            // Still the gateway's failure on its own span, whatever the reply says.
+            assert_eq!(process_error_kind(&encode()), "encode");
+            assert_eq!(otel_status_for_rejection(400, "encode"), "Error");
+            // Lost data is the gateway's error on every path that can lose it.
+            assert_eq!(delivery_error_kind(&encode()), "encode");
+            assert_eq!(grpc_otel_status_for_rejection(tonic::Code::Internal), "Error");
+
+            // A queue failure is transient and stays retryable on both transports.
+            let queue =
+                || api_error_from_pipeline(&PipelineError::QueueUnavailable("wal io".into()));
+            assert_eq!(queue().status, StatusCode::SERVICE_UNAVAILABLE);
+            assert!(queue().into_response().headers().get(RETRY_AFTER).is_some());
+            assert_eq!(
+                grpc::grpc_status_for_refusal(queue()).code(),
+                tonic::Code::Unavailable
+            );
+        }
+
+        /// One OTLP/HTTP export: its status, content type and body.
+        async fn export(
+            state: &Arc<AppState>,
+            raw_key: &str,
+            content_type: &'static str,
+            signal: Signal,
+            body: Vec<u8>,
+        ) -> (StatusCode, String, Bytes) {
+            let mut headers = test_headers(raw_key);
+            headers.insert(CONTENT_TYPE, HeaderValue::from_static(content_type));
+            let ingress = Ingress::Otlp(signal);
+            let response = handle_signal(Arc::clone(state), headers, body.into(), ingress).await;
+            let status = response.status();
+            let content_type = response
+                .headers()
+                .get(CONTENT_TYPE)
+                .and_then(|value| value.to_str().ok())
+                .unwrap_or_default()
+                .to_owned();
+            let body = axum::body::to_bytes(response.into_body(), usize::MAX)
+                .await
+                .unwrap();
+            (status, content_type, body)
+        }
+
+        /// The gateway's HTTP app on a local port: its base URL.
+        async fn serve_http(state: AppState) -> String {
+            let listener = tokio::net::TcpListener::bind(("127.0.0.1", 0))
+                .await
+                .unwrap();
+            let base = format!("http://{}", listener.local_addr().unwrap());
+            let app = build_http_app(Arc::new(state));
+            tokio::spawn(async move {
+                drop(axum::serve(listener, app).await);
+            });
+            base
+        }
+
+        /// An exporter whose endpoint ends in a slash posts to `/v1/traces/`. A 404 is
+        /// permanent to it, so every batch would be dropped.
+        #[tokio::test]
+        async fn otlp_paths_accept_a_trailing_slash() {
+            let queue_dir = unique_main_test_dir("trailing-slash");
+            let state = test_app_state(
+                Arc::new(FakeKeyStore::default()),
+                queue_dir.clone(),
+                "http://127.0.0.1:1".to_owned(),
+                Duration::from_secs(5),
+            )
+            .await;
+            let base = serve_http(state).await;
+            let post = |path: &'static str| {
+                let request = Client::new()
+                    .post(format!("{base}{path}"))
+                    .header(AUTHORIZATION, "Bearer MAPLE_TEST")
+                    .header(CONTENT_TYPE, "application/json")
+                    .body("{}");
+                async move { request.send().await.unwrap().status() }
+            };
+
+            for path in [
+                "/v1/traces/",
+                "/v1/logs/",
+                "/v1/metrics/",
+                "/v1/profiles/",
+                "/v1development/profiles/",
+            ] {
+                assert_eq!(post(path).await, StatusCode::OK, "{path}");
+            }
+            // The slash only: no prefix is guessed, and no other route gains one.
+            for path in ["/v1/traces//", "/otlp/v1/traces", "/v1/sessionEvents/"] {
+                assert_eq!(post(path).await, StatusCode::NOT_FOUND, "{path}");
+            }
+
+            drop(std::fs::remove_dir_all(&queue_dir));
+        }
+
+        /// OTLP/JSON keys are lowerCamelCase. A payload written with the protobuf field
+        /// names decoded as an empty request: 200, nothing stored.
+        #[tokio::test]
+        async fn snake_case_json_is_refused_by_name() {
+            let queue_dir = unique_main_test_dir("snake-case-json");
+            let raw_key = "maple_sk_test_snake_case";
+            let (state, _imports) = native_test_state(raw_key, "org_snake_case", &queue_dir).await;
+            let state = Arc::new(state);
+            let json = "application/json";
+
+            for (signal, body) in [
+                (Signal::Traces, r#"{"resource_spans":[{"scope_spans":[{"spans":[{}]}]}]}"#),
+                (Signal::Logs, r#"{"resource_logs":[{"scope_logs":[{"log_records":[{}]}]}]}"#),
+                (Signal::Metrics, r#"{"resource_metrics":[{"scope_metrics":[]}]}"#),
+            ] {
+                let (status, _, reply) = export(&state, raw_key, json, signal, body.into()).await;
+                assert_eq!(status, StatusCode::BAD_REQUEST, "{body}");
+                let reply = String::from_utf8_lossy(&reply).into_owned();
+                let (found, expected) = match signal {
+                    Signal::Traces => ("resource_spans", "resourceSpans"),
+                    Signal::Logs => ("resource_logs", "resourceLogs"),
+                    Signal::Metrics => ("resource_metrics", "resourceMetrics"),
+                };
+                assert!(reply.contains(found) && reply.contains(expected), "{reply}");
+            }
+
+            // An empty export, and one with the right root, are still taken.
+            for body in [r"{}", r#"{"resourceLogs":[],"resource_logs":[]}"#] {
+                let (status, _, _) = export(&state, raw_key, json, Signal::Logs, body.into()).await;
+                assert_eq!(status, StatusCode::OK, "{body}");
+            }
+            // Records under the snake_case root are not acknowledged behind an empty right one.
+            for right in ["null", "[]"] {
+                let record = r#"[{"scope_logs":[{"log_records":[{"body":{"stringValue":"x"}}]}]}]"#;
+                let body = format!(r#"{{"resourceLogs":{right},"resource_logs":{record}}}"#);
+                let (status, _, reply) =
+                    export(&state, raw_key, json, Signal::Logs, body.clone().into()).await;
+                assert_eq!(status, StatusCode::BAD_REQUEST, "{body}");
+                assert!(String::from_utf8_lossy(&reply).contains("resource_logs"), "{body}");
+            }
+
+            drop(std::fs::remove_dir_all(&queue_dir));
+        }
+
+        /// A browser SDK reads only the response headers CORS exposes.
+        #[tokio::test]
+        async fn cors_exposes_retry_after() {
+            let queue_dir = unique_main_test_dir("cors-retry-after");
+            let mut state = test_app_state(
+                Arc::new(FakeKeyStore::default()),
+                queue_dir.clone(),
+                "http://127.0.0.1:1".to_owned(),
+                Duration::from_secs(5),
+            )
+            .await;
+            // Every request is shed, with a `Retry-After`.
+            state.config.max_concurrent_requests = 0;
+            let base = serve_http(state).await;
+            let shed = Client::new()
+                .post(format!("{base}/v1/logs"))
+                .header("origin", "https://app.example.com")
+                .send()
+                .await
+                .unwrap();
+            assert_eq!(shed.status(), StatusCode::SERVICE_UNAVAILABLE);
+            assert!(shed.headers().contains_key(RETRY_AFTER));
+            let exposed = shed.headers()["access-control-expose-headers"]
+                .to_str()
+                .unwrap()
+                .to_ascii_lowercase();
+            assert!(exposed.split(',').any(|name| name.trim() == "retry-after"));
+
+            drop(std::fs::remove_dir_all(&queue_dir));
+        }
+
+        /// A gzip body of several members is one stream (RFC 1952), and some senders
+        /// compress in chunks. Every member is stored, inside the same decoded ceiling.
+        #[tokio::test]
+        async fn multi_member_gzip_is_one_body() {
+            let queue_dir = unique_main_test_dir("multi-member-gzip");
+            let raw_key = "maple_sk_test_multi_member";
+            let (mut state, _imports) =
+                native_test_state(raw_key, "org_multi_member", &queue_dir).await;
+            let mut headers = test_headers(raw_key);
+            headers.insert(CONTENT_ENCODING, HeaderValue::from_static("gzip"));
+            // Concatenated protobuf messages merge, so the two members are two records.
+            // The last member is the smaller one: its trailer is not the body's size.
+            let large = gzip_bytes(test_log_request(&"first ".repeat(200)).encode_to_vec());
+            let small = gzip_bytes(test_log_request("second").encode_to_vec());
+            let body = [large.as_ref(), small.as_ref()].concat();
+
+            let ingress = Ingress::Otlp(Signal::Logs);
+            let (response, item_count, ..) =
+                handle_signal_inner(&state, &headers, Bytes::from(body.clone()), ingress)
+                    .await
+                    .expect("both members are read");
+            assert_eq!((response.status(), item_count), (StatusCode::OK, 2));
+            assert_eq!(state.decode_memory.reserved_bytes(), 0);
+
+            // Bytes after the last member are still not a gzip body. (They are read as
+            // the size trailer, so zeroes: anything large is refused on that size alone.)
+            let mut trailing = body.clone();
+            trailing.extend_from_slice(&[0; 4]);
+            let (error, kind) =
+                handle_signal_inner(&state, &headers, Bytes::from(trailing), ingress)
+                    .await
+                    .expect_err("trailing bytes");
+            assert_eq!((error.status, kind), (StatusCode::BAD_REQUEST, "decode"));
+
+            // The ceiling is on the whole body, not on one member.
+            state.config.max_decoded_body_bytes = 1_000;
+            let (error, kind) = handle_signal_inner(&state, &headers, Bytes::from(body), ingress)
+                .await
+                .expect_err("past the decoded ceiling");
+            assert_eq!(error.status, StatusCode::PAYLOAD_TOO_LARGE);
+            assert_eq!(kind, "payload_too_large");
+            assert_eq!(state.decode_memory.reserved_bytes(), 0);
+
+            // The profiles paths read a body of several members too: here, two empty exports.
+            let empty = gzip_bytes(b"");
+            let members = [empty.as_ref(), empty.as_ref()].concat();
+            let base = serve_http(state).await;
+            let profiles = Client::new().post(format!("{base}/v1/profiles")).bearer_auth(raw_key);
+            let profiles = profiles.header(CONTENT_ENCODING, "gzip").body(members);
+            assert_eq!(profiles.send().await.unwrap().status(), StatusCode::OK);
+
+            drop(std::fs::remove_dir_all(&queue_dir));
+        }
+
+        /// A success is the signal's `Export*ServiceResponse` in the encoding the request
+        /// used. A JSON exporter parses the body, so an empty one is an error to it.
+        #[tokio::test]
+        async fn accepted_exports_answer_with_an_export_response() {
+            let queue_dir = unique_main_test_dir("export-response");
+            let raw_key = "maple_sk_test_export_response";
+            let (state, _imports) =
+                native_test_state(raw_key, "org_export_response", &queue_dir).await;
+            let state = Arc::new(state);
+            let logs = test_log_request("answered");
+            let (json, protobuf) = ("application/json", "application/x-protobuf");
+
+            let (status, content_type, body) =
+                export(&state, raw_key, protobuf, Signal::Logs, logs.encode_to_vec()).await;
+            assert_eq!((status, content_type.as_str()), (StatusCode::OK, protobuf));
+            let reply = ExportLogsServiceResponse::decode(body).unwrap();
+            assert_eq!(reply.partial_success, None);
+
+            let as_json = serde_json::to_vec(&logs).unwrap();
+            let (status, content_type, body) =
+                export(&state, raw_key, json, Signal::Logs, as_json).await;
+            assert_eq!((status, content_type.as_str()), (StatusCode::OK, json));
+            assert_eq!(body.as_ref(), b"{}");
+
+            // Every signal, and a request the gateway answers before storing anything.
+            let empty_traces = br#"{"resourceSpans":[]}"#.to_vec();
+            let (status, content_type, body) =
+                export(&state, raw_key, json, Signal::Traces, empty_traces.clone()).await;
+            assert_eq!((status, content_type.as_str()), (StatusCode::OK, json));
+            assert_eq!(body.as_ref(), b"{}");
+            let (_, content_type, body) =
+                export(&state, raw_key, protobuf, Signal::Traces, Vec::new()).await;
+            assert_eq!(content_type, protobuf);
+            assert!(ExportTraceServiceResponse::decode(body).is_ok());
+            let (_, content_type, body) =
+                export(&state, raw_key, protobuf, Signal::Metrics, Vec::new()).await;
+            assert_eq!(content_type, protobuf);
+            assert!(ExportMetricsServiceResponse::decode(body).is_ok());
+            let (status, content_type, body) =
+                export(&state, "MAPLE_TEST", json, Signal::Traces, empty_traces).await;
+            assert_eq!((status, content_type.as_str()), (StatusCode::OK, json));
+            assert_eq!(body.as_ref(), b"{}");
 
             drop(std::fs::remove_dir_all(&queue_dir));
         }

@@ -146,6 +146,7 @@ import {
 	PrReviewReplies,
 	PrReviewEdits,
 	PrReviewSettings,
+	VcsWebhookDeliveries,
 } from "./vcs"
 import { VercelConnections, VercelDeployments, VercelProjects } from "./vercel"
 
@@ -399,6 +400,7 @@ export const allTables: ReadonlyArray<PgSchemaTable<string, ColumnDefs>> = [
 	PrReviewReplies,
 	PrReviewEdits,
 	PrReviewSettings,
+	VcsWebhookDeliveries,
 	VercelConnections,
 	VercelProjects,
 	VercelDeployments,

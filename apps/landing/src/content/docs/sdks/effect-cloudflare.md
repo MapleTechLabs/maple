@@ -58,7 +58,7 @@ Errors are logged to `console.error` and never reach your handler.
 
 ## Cloudflare-specific config
 
-`make()` accepts the [common options](/docs/sdks/effect#configuration-reference) marked for Cloudflare (`serviceName`, `region`, `endpoint`, `ingestKey`, `serviceVersion`, `serviceNamespace`, `environment`, `repositoryUrl`, `attributes`), the [span options](/docs/sdks/effect#dropping-spans) (`excludeLogSpans`, `dropSpanNames`, `dropSpanSubtrees`, `dropSpan`, `anticipatedErrorIdentifiers`, `isAnticipatedError`), plus these:
+`make()` accepts the [common options](/docs/sdks/effect#configuration-reference) marked for Cloudflare (`serviceName`, `region`, `endpoint`, `ingestKey`, `serviceVersion`, `serviceNamespace`, `environment`, `repositoryUrl`, `attributes`), the [span options](/docs/sdks/effect#dropping-spans) (`excludeLogSpans`, `dropSpanNames`, `dropSpanSubtrees`, `dropSpan`, `anticipatedErrorIdentifiers`, `isAnticipatedError`, `baggageAttributes`), `traceSampleRate`, plus these:
 
 | Option        | Type     | Default       | Description                              |
 | ------------- | -------- | ------------- | ---------------------------------------- |
@@ -82,7 +82,9 @@ The endpoint is the first of:
 
 Any explicit endpoint beats any region. On hosted Maple, a `MAPLE_INGEST_KEY` secret is usually all you need, plus `MAPLE_REGION=eu` for an EU organization.
 
-The SDK also reads these variables from `env`: `OTEL_SERVICE_NAME`, `MAPLE_ENVIRONMENT`, `MAPLE_REPOSITORY_URL`, `OTEL_RESOURCE_ATTRIBUTES`, and the commit SHA variables listed on the [server page](/docs/sdks/effect-server#environment-variables).
+The SDK also reads these variables from `env`: `OTEL_SERVICE_NAME`, `MAPLE_ENVIRONMENT`, `MAPLE_REPOSITORY_URL`, `OTEL_RESOURCE_ATTRIBUTES`, `OTEL_EXPORTER_OTLP_HEADERS` ([export headers](/docs/sdks/effect-server#export-headers)), and the commit SHA variables listed on the [server page](/docs/sdks/effect-server#environment-variables).
+
+Head sampling is set with the `traceSampleRate` option ([Sampling](/docs/sdks/effect-server#sampling)). `make()` does not read `OTEL_TRACES_SAMPLER`, because a Worker's `env` arrives after its first span has started.
 
 ## Verify
 

@@ -448,7 +448,6 @@
         "@types/node": "catalog:tooling",
         "@types/three": "^0.187.0",
         "mdast-util-directive": "^3.2.1",
-        "playwright": "catalog:",
         "tailwindcss": "catalog:tailwind",
         "tw-animate-css": "catalog:tailwind",
         "typescript": "catalog:tooling",
@@ -786,6 +785,8 @@
         "@maple/widgets": "workspace:*",
         "alchemy": "catalog:alchemy",
         "effect": "catalog:effect",
+        "entities": "4.5.0",
+        "micromark-util-decode-string": "2.0.1",
       },
       "devDependencies": {
         "@clerk/backend": "^3.36.2",

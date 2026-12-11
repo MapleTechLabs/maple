@@ -14,8 +14,8 @@ const ROOT = path.resolve(import.meta.dir, "../..")
 //
 // Measured on PR #3311 run 47823321059:
 // - Backend at 9 shards / 3 workers: 8/9 shards took 99-180s, but shard 2 hit 266s because
-//   Vitest's alphabetical sharding put ErrorsService.test.ts (147s) and six AlertsService
-//   files (224s) into the same slice. 10 shards at 4 workers splits that cluster and uses all
+//   Vitest's sharding (by a hash of the file path) put ErrorsService.test.ts (147s) and six
+//   AlertsService files (224s) into the same slice. 10 shards at 4 workers splits that cluster and uses all
 //   4 vCPUs (~7 GiB peak RSS across 4 forks on the 16 GiB runner).
 // - Web at 4 shards / 4 workers: 135-150s cold (down from 6 shards at 129-188s).
 // - AI at 2 shards / 4 workers: 132s cold (down from 3 shards at 172-203s).
@@ -23,20 +23,41 @@ const ROOT = path.resolve(import.meta.dir, "../..")
 //   gives shard 2 comfortable headroom under the 240s budget.
 // - Small lanes at 4 workers: 3 lanes took 10s, 54s, 5s warm (155s cold); tighter defaults
 //   pack them into 2 lanes.
+//
+// Re-measured on run 48774281317 (2026-12-11, cold) as lane seconds per tracked test file:
+// - API at 2 shards: 135s and 241s, 376s over 91 files = 4.1s/file, so 3 shards. Shard 2 held
+//   alerts (82s), dashboards (74s) and device-credentials (65s) and failed the budget on three PRs.
+// - Backend at 10 shards: 78-244s, 1625s over 510 files = 3.2s/file, so 12 shards. Shard 2 held
+//   ErrorsService.test.ts (197s, since split by describe block); shard 4 was already at 220s.
+// - Small lanes on run 48777019599 (cold): 261s and 286s against estimates of 139s and 96s. Suites
+//   under 4s matched the default; the entries below `@maple/ai` are the slowest suites (9s and
+//   up), each set to its measured seconds per file.
 const SECONDS_PER_FILE = new Map([
 	["@maple/web", 0.6],
-	["@maple/api", 2.4],
-	["@maple/backend", 2.7],
+	["@maple/api", 4.1],
+	["@maple/backend", 3.2],
 	["@maple/ai", 1.1],
-	["@maple/views", 0.2],
-	["@maple/query-engine", 0.16],
-	["@maple/ui", 0.18],
-	["@maple/domain", 0.16],
-	["@maple/cli", 0.08],
+	["@maple/views", 0.33],
+	["@maple/query-engine", 0.56],
+	["@maple/ui", 0.4],
+	["@maple/domain", 0.24],
+	["@maple/cli", 0.19],
+	["@maple/landing", 0.64],
+	["@maple/web-data", 0.49],
+	["@maple/local-ui", 0.53],
+	["@maple/query-engine-integrations", 0.52],
+	["@maple/chat-bot", 1.2],
+	["@maple/alerting-core", 1],
+	["@maple/alerting", 3.3],
+	["@maple/pollers", 3.1],
+	["@maple/security-audit-worker", 3.7],
+	["@maple/db", 6.7],
+	// Two files; local.test.ts starts real local servers and takes 44s of the suite's 45s.
+	["@maple-dev/vite", 22],
 ])
 const DEFAULT_SECONDS_PER_FILE = 0.2
 // Every suite runs 4 workers across the 4-vCPU / 16 GiB ubuntu-latest runner (verified green on
-// all 10 backend PGlite shards with <50% memory usage).
+// all 10 backend PGlite shards with <50% memory usage; 12 shards hold fewer files each).
 const MAX_WORKERS = 4
 // Each lane pays ~30s of setup plus a runner slot (org concurrency cap is 20), so fewer, fuller lanes win.
 export const TARGET_SECONDS = 140

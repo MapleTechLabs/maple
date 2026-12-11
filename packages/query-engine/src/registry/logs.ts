@@ -86,6 +86,8 @@ export const logsTimeseries = defineQuery({
 				attributeIndexMode: attributeIndexMode(capabilities, "logs"),
 				bodySearchMode: logBodySearchMode(capabilities),
 				groupBy: input.groupBy,
+				groupByAttributeKey: input.filters?.groupByAttributeKey,
+				groupByResourceAttributeKey: input.filters?.groupByResourceAttributeKey,
 				bucketSeconds: input.bucketSeconds,
 				seriesLimit: input.seriesLimit,
 				wholeRange: input.wholeRange,

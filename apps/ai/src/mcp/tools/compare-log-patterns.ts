@@ -18,7 +18,7 @@ import { CompareLogPatternsOutput } from "@maple/domain/mcp-outputs"
 import { compareLogPatterns } from "@maple/query-engine/observability"
 import { parseWarehouseDateTime } from "@maple/query-engine"
 import { provideWarehouseExecutorFromTenant } from "@maple/backend/services/warehouse/WarehouseQueryService"
-import { LOG_SEVERITIES, logFilterScope, logFilters } from "./search-logs"
+import { LOG_LEVEL_FIELDS, logFilterArgs, logFilterScope, resolveLogFilters } from "../lib/log-filters"
 
 const TOOL = "compare_log_patterns"
 
@@ -63,10 +63,7 @@ export function registerCompareLogPatternsTool(server: McpToolRegistrar) {
 			previous_end: P.optionalTimestamp("End of the previous period (default: current_start)"),
 			service: P.service(),
 			environment: P.environment(),
-			severity: P.optionalOneOf(
-				LOG_SEVERITIES,
-				"Only logs at this severity level (matches every SDK spelling of it)",
-			),
+			...LOG_LEVEL_FIELDS,
 			search: P.optionalText("Substring of the log body, applied before clustering"),
 			sample_size: P.limit({
 				default: 5_000,
@@ -115,13 +112,14 @@ export function registerCompareLogPatternsTool(server: McpToolRegistrar) {
 				"maple.ai.sample_size": params.sample_size,
 			})
 
+			const resolved = yield* resolveLogFilters(
+				{ ...params, environment },
+				{ startTime: windows.previous.st, endTime: windows.current.et },
+			)
 			const result = yield* compareLogPatterns({
 				before: { startTime: windows.previous.st, endTime: windows.previous.et },
 				after: { startTime: windows.current.st, endTime: windows.current.et },
-				...(params.service === undefined ? undefined : { service: params.service }),
-				...(params.severity === undefined ? undefined : { severity: params.severity }),
-				...(params.search === undefined ? undefined : { search: params.search }),
-				...(environment === undefined ? undefined : { environment }),
+				...resolved.input,
 				sampleSize: params.sample_size,
 				limit: params.limit,
 			}).pipe(provideWarehouseExecutorFromTenant(tenant), Effect.mapError(toMcpQueryError(TOOL)))
@@ -149,7 +147,7 @@ export function registerCompareLogPatternsTool(server: McpToolRegistrar) {
 				patterns: result.patterns,
 				changed: result.changed,
 				unchanged: result.unchanged,
-				filters: logFilters(params),
+				filters: resolved.filters,
 				...(environment === undefined ? undefined : { environment }),
 				...(trimmed.length === 0 ? undefined : { trimmed }),
 			}
@@ -170,7 +168,6 @@ const renderComparison = (output: Output) => {
 		],
 		["Before", w(output.before)],
 		["After", w(output.after)],
-		["Environment", output.environment],
 		...logFilterScope(output.filters),
 	]
 	const deployNext =
@@ -272,6 +269,8 @@ const renderComparison = (output: Output) => {
 						doc.next(
 							"search_logs",
 							{
+								// The filters both periods were read under, narrowed to the template.
+								...logFilterArgs(output.filters),
 								service: topKey(lead.value.serviceCounts),
 								search: probe.value,
 								start_time: output.after.timeRange.start,

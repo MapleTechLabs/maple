@@ -2544,7 +2544,7 @@ describe("buildPublication", () => {
 			repositoryUrl: REPO_URL,
 			isPrivate: true,
 		})
-		assert.include(summary, "| a\\\\\\|b | k | yes | e |")
+		assert.include(summary, "| a\\|b | k | yes | e |")
 	})
 
 	it("stays under GitHub's summary limit however long the report is", () => {

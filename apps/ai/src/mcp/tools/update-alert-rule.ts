@@ -81,7 +81,7 @@ export const UpdateAlertRuleParameters = Schema.Struct({
 	comparator: P.optionalOneOf(ALERT_COMPARATORS, "How the observed value is compared with threshold"),
 	group_by: P.optionalList(
 		"Dimensions to evaluate the alert per-group (replaces the current grouping; an empty list removes it). " +
-			"Built-in tokens: service.name, span.name, status.code, http.method, severity. Attribute keys: attr.<key>.",
+			"Built-in tokens: service.name, span.name, status.code, http.method, severity. Attribute keys: attr.<key>. One resource attribute key: resource.<key>.",
 	),
 	minimum_sample_count: P.optionalNumber(
 		"Skip evaluation below this many samples in the window. For raw_query it sums the `samples` column; without one each returned row counts as 1.",

@@ -744,6 +744,22 @@ export const querySpecFixtures: ReadonlyArray<QuerySpecFixture> = [
 		endTime: SHORT_END_TIME,
 	},
 	{
+		// Hour-aligned, so only the attribute group keeps it off the hourly rollup.
+		label: "logs-timeseries-by-attribute",
+		query: {
+			kind: "timeseries",
+			source: "logs",
+			metric: "count",
+			bucketSeconds: 3600,
+			groupBy: ["severity", "attribute", "resource_attribute"],
+			filters: {
+				serviceName: service("api"),
+				groupByAttributeKey: "http.route",
+				groupByResourceAttributeKey: "k8s.pod.name",
+			},
+		},
+	},
+	{
 		label: "product-events-timeseries",
 		query: {
 			kind: "timeseries",
@@ -1096,6 +1112,15 @@ export const querySpecFixtures: ReadonlyArray<QuerySpecFixture> = [
 	{
 		label: "attribute-values-metrics",
 		query: { kind: "attributeValues", source: "metrics", scope: "metric", attributeKey: "http.route" },
+	},
+	{
+		label: "metric-scopes",
+		query: {
+			kind: "metricScopes",
+			source: "metrics",
+			metricName: metric("http.server.requests"),
+			metricType: "sum",
+		},
 	},
 	{
 		label: "attribute-values-metrics-scoped",

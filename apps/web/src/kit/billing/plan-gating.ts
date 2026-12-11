@@ -249,6 +249,30 @@ export function getAiCardGate(customer: Customer | null | undefined): AiCardGate
 	return customer == null ? null : Option.getOrNull(aiCardGateOf(customer.subscriptions))
 }
 
+/** The Autumn feature the ingest gateway checks before it takes a profile upload. */
+const PROFILES_FEATURE = "profiles"
+
+export const PROFILES_ACCESS = ["unknown", "allowed", "not_on_plan", "used_up"] as const
+/**
+ * Whether ingest takes this org's profiles: its plan has them, lacks them, or has spent a capped
+ * allowance. `unknown` before billing answers and where there is no billing (self-hosted).
+ */
+export type ProfilesAccess = (typeof PROFILES_ACCESS)[number]
+
+/**
+ * What the ingest gateway's entitlement check answers for profiles, read off the customer's
+ * balances. The tab must not blame, or vouch for, a plan it cannot see.
+ */
+export function getProfilesAccess(customer: Customer | null | undefined): ProfilesAccess {
+	const balances = isUsableCustomer(customer) ? customer.balances : undefined
+	if (balances === undefined) return "unknown"
+	const balance = balances[PROFILES_FEATURE]
+	if (balance === undefined) return "not_on_plan"
+	if (balance.unlimited === true || balance.overageAllowed === true) return "allowed"
+	const remaining = balance.remaining ?? (balance.granted ?? 0) - (balance.usage ?? 0)
+	return remaining > 0 ? "allowed" : "used_up"
+}
+
 /** The trial's last days, when the banner asks for a card. */
 const TRIAL_ENDING_DAYS = 3
 

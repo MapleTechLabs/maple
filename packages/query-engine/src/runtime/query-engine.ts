@@ -278,6 +278,7 @@ export function snapToWindow(dateStr: string, windowSeconds: number): string {
 export function snapWindowForQueryKind(kind: string): number {
 	return Match.value(kind).pipe(
 		Match.when("attributeKeys", () => 300), // 5 min
+		Match.when("metricScopes", () => 300), // a metric's libraries change on deploys
 		Match.when("attributeValues", () => 60), // 1 min
 		Match.when("promqlLabelValues", () => 60), // a label's values, as attributeValues
 		// 15 min — environments / commit SHAs / service names rarely change,
@@ -302,6 +303,7 @@ export function snapWindowForQueryKind(kind: string): number {
 export function cacheTtlForQueryKind(kind: string): number {
 	return Match.value(kind).pipe(
 		Match.when("attributeKeys", () => 300),
+		Match.when("metricScopes", () => 300),
 		Match.when("attributeValues", () => 60),
 		Match.when("promqlLabelValues", () => 60),
 		Match.when("facets", () => 900), // matches snapWindowForQueryKind — see comment above
@@ -537,18 +539,22 @@ const LOGS_GROUP_KEY_FIELD = {
 	attribute: "groupByAttributeKey",
 	resource_attribute: "groupByResourceAttributeKey",
 } as const
+const LOGS_ATTRIBUTE_GROUPS = ["attribute", "resource_attribute"] as const
 
 const validateLogsAttributeGrouping = Effect.fn("QueryEngineService.validateLogsAttributeGrouping")(
 	function* (query: QuerySpec): Effect.fn.Return<void, QueryEngineValidationError> {
-		if (query.source !== "logs" || query.kind !== "breakdown") return
-		if (query.groupBy !== "attribute" && query.groupBy !== "resource_attribute") return
-		const field = LOGS_GROUP_KEY_FIELD[query.groupBy]
-		const value = query.filters?.[field]
-		if (value !== undefined && Str.trim(value)) return
-		return yield* new QueryEngineValidationError({
-			message: "Invalid logs attribute grouping",
-			details: [`groupBy=${query.groupBy} requires filters.${field}`],
+		if (query.source !== "logs" || (query.kind !== "breakdown" && query.kind !== "timeseries")) return
+		// `groupBy` is an array for timeseries, a single literal for breakdown.
+		const groupBy = Arr.ensure(query.groupBy ?? [])
+		const details = Arr.filterMap(LOGS_ATTRIBUTE_GROUPS, (group) => {
+			const field = LOGS_GROUP_KEY_FIELD[group]
+			const value = query.filters?.[field]
+			return groupBy.includes(group) && !(value !== undefined && Str.trim(value))
+				? Result.succeed(`groupBy=${group} requires filters.${field}`)
+				: Result.failVoid
 		})
+		if (details.length === 0) return
+		return yield* new QueryEngineValidationError({ message: "Invalid logs attribute grouping", details })
 	},
 )
 
@@ -2314,6 +2320,36 @@ export const makeQueryEngineExecute = <T extends QueryTenant>(warehouse: QueryEn
 									p95DurationMs: row.p95DurationMs,
 								}
 							: { minDurationMs: 0, maxDurationMs: 0, p50DurationMs: 0, p95DurationMs: 0 },
+				},
+			})
+		}
+
+		if (request.query.kind === "metricScopes") {
+			const rows = yield* executeCHQuery(
+				warehouse,
+				tenant,
+				CH.metricInstrumentationScopesQuery({
+					metricType: request.query.metricType,
+					limit: request.query.limit,
+				}),
+				{
+					orgId: tenant.orgId,
+					startTime: request.startTime,
+					endTime: request.endTime,
+					metricName: request.query.metricName,
+				},
+				"metricScopes",
+				"discovery",
+			)
+			return new QueryEngineExecuteResponse({
+				result: {
+					kind: "metricScopes",
+					source: "metrics",
+					data: Arr.map(rows, (row) => ({
+						name: row.scopeName,
+						version: row.scopeVersion,
+						count: Number(row.usageCount),
+					})),
 				},
 			})
 		}

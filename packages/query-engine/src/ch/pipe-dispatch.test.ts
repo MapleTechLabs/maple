@@ -252,6 +252,46 @@ describe("compilePipeQuery", () => {
 		}
 	})
 
+	// The page and its count must read the same rows: a filter one pipe drops makes the total a lie.
+	describe("logs pipes share one filter set", () => {
+		const LOG_PIPES = ["list_logs", "list_log_pattern_samples", "logs_count"] as const
+
+		for (const pipe of LOG_PIPES) {
+			it(`${pipe} filters by min_severity`, () => {
+				const sql = compilePipeQuery(pipe, { ...baseParams(), min_severity: 13 })!.sql
+				expect(sql).toContain("SeverityNumber >= 13")
+			})
+
+			it(`${pipe} filters by log and resource attributes`, () => {
+				const sql = compilePipeQuery(pipe, {
+					...baseParams(),
+					attribute_filters: [{ key: "http.route", value: "/checkout", mode: "equals" }],
+					resource_attribute_filters: [{ key: "k8s.pod.name", value: "api-7d9", mode: "equals" }],
+				})!.sql
+				expect(sql).toContain("LogAttributes['http.route'] = '/checkout'")
+				expect(sql).toContain("ResourceAttributes['k8s.pod.name'] = 'api-7d9'")
+			})
+
+			it.effect(`${pipe} rejects a malformed attribute filter list`, () =>
+				Effect.gen(function* () {
+					const failure = yield* Effect.flip(
+						lowerPipeQuery(pipe, { ...baseParams(), attribute_filters: [{ value: "x" }] })!,
+					)
+					expect(failure.code).toBe("InvalidLiteral")
+				}),
+			)
+		}
+
+		it.effect("logs_count rejects a min_severity that is not an integer", () =>
+			Effect.gen(function* () {
+				const failure = yield* Effect.flip(
+					lowerPipeQuery("logs_count", { ...baseParams(), min_severity: "WARN" })!,
+				)
+				expect(failure.code).toBe("InvalidLiteral")
+			}),
+		)
+	})
+
 	it.effect("list_traces rejects an unparseable cursor instead of restarting at page one", () =>
 		Effect.gen(function* () {
 			const error = yield* Effect.flip(

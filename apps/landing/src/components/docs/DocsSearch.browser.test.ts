@@ -179,14 +179,17 @@ describe("DocsSearch island", () => {
 			isDown ? new Response("down", { status: 503 }) : Response.json(index),
 		)
 		await mountOpen()
-		// The idle prefetch and the first open both failed; the palette stays usable, just empty.
-		await vi.waitFor(() => expect(fetch).toHaveBeenCalledTimes(2))
+		// The idle prefetch failed. Whether it was still out at the open (one request) or had
+		// already failed (the open asked again) is a race; the palette stays usable, just empty.
+		await vi.waitFor(() => expect(fetch).toHaveBeenCalled())
 		expect(options()).toEqual([])
 		press("k", { metaKey: true })
 		await vi.waitFor(isClosed)
+		await Promise.all(Arr.map(fetch.mock.results, (result) => result.value))
+		const failed = fetch.mock.calls.length
 		isDown = false
 		press("k", { metaKey: true })
 		await vi.waitFor(() => expect(options()).toHaveLength(3))
-		expect(fetch).toHaveBeenCalledTimes(3)
+		expect(fetch).toHaveBeenCalledTimes(failed + 1)
 	})
 })

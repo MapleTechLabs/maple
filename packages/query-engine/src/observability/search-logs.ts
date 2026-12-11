@@ -2,7 +2,7 @@ import { Effect, Array as Arr, Record as Rec, String as Str } from "effect"
 import type { ListLogsRow } from "../ch/pipe-rows"
 import { LOGS_BODY_SEARCH_SETTINGS } from "../profiles"
 import { WarehouseExecutor } from "./WarehouseExecutor"
-import type { SearchLogsInput } from "./types"
+import type { LogFilterInput, SearchLogsInput } from "./types"
 import { toLogEntry } from "./row-mappers"
 import { parseProjectedAttributes } from "@maple/query-client"
 
@@ -26,18 +26,29 @@ export const withKeyLogAttributes = (
 	return Rec.isEmptyRecord(keyAttributes) ? {} : { keyAttributes }
 }
 
+/** A log read's filters as the params `list_logs`, `list_log_pattern_samples` and `logs_count` take. */
+export const logFilterParams = (input: LogFilterInput): Record<string, unknown> => ({
+	...(input.service && { service: input.service }),
+	...(input.severity && { severity: input.severity }),
+	...(input.minSeverity !== undefined && { min_severity: input.minSeverity }),
+	...(input.search && { search: input.search }),
+	...(input.traceId && { trace_id: input.traceId }),
+	...(input.spanId && { span_id: input.spanId }),
+	...(input.environment && { deployment_env: input.environment }),
+	...(input.attributeFilters !== undefined &&
+		input.attributeFilters.length > 0 && { attribute_filters: input.attributeFilters }),
+	...(input.resourceAttributeFilters !== undefined &&
+		input.resourceAttributeFilters.length > 0 && {
+			resource_attribute_filters: input.resourceAttributeFilters,
+		}),
+})
+
 export const searchLogs = Effect.fn("Observability.searchLogs")(function* (input: SearchLogsInput) {
 	const executor = yield* WarehouseExecutor
 	const limit = input.limit ?? 30
 	const offset = input.offset ?? 0
 
-	const optionalParams: Record<string, unknown> = {
-		...(input.service && { service: input.service }),
-		...(input.severity && { severity: input.severity }),
-		...(input.search && { search: input.search }),
-		...(input.traceId && { trace_id: input.traceId }),
-		...(input.spanId && { span_id: input.spanId }),
-	} satisfies Record<string, unknown>
+	const optionalParams = logFilterParams(input)
 
 	const params = {
 		start_time: input.timeRange.startTime,
@@ -83,7 +94,10 @@ export const searchLogs = Effect.fn("Observability.searchLogs")(function* (input
 	const logs = Arr.map(logsResult.data, (row) => ({
 		...toLogEntry(row),
 		keyAttributes: keyLogAttributes(row),
-		...(input.includeAttributes === true && { attributes: parseProjectedAttributes(row.logAttributes) }),
+		...(input.includeAttributes === true && {
+			attributes: parseProjectedAttributes(row.logAttributes),
+			resourceAttributes: parseProjectedAttributes(row.resourceAttributes),
+		}),
 	}))
 	// Without the count, what this page proves exists.
 	const total = countResult ?? (logs.length === 0 ? 0 : offset + logs.length)

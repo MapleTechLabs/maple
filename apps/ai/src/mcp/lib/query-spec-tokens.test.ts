@@ -162,16 +162,14 @@ describe("resolveTokenAliases", () => {
 		expect(resolved).toMatchObject({ group_by: "http.route", attribute_key: "user.id" })
 	})
 
-	it("leaves a dotted group_by alone where no attribute grouping exists, so validation names the options", () => {
+	it("groups a logs timeseries by an attribute, by token or by a dotted key", () => {
+		for (const groupBy of ["attribute", "resource_attribute"]) {
+			expect(
+				describeInvalidQuerySpec({ source: "logs", kind: "timeseries", metric: undefined, groupBy }),
+			).toBeUndefined()
+		}
 		const resolved = resolveTokenAliases({ source: "logs", kind: "timeseries", group_by: "http.route" })
-		expect(resolved.group_by).toBe("http.route")
-		const invalid = describeInvalidQuerySpec({
-			source: "logs",
-			kind: "timeseries",
-			metric: undefined,
-			groupBy: resolved.group_by,
-		})
-		expect(invalid?.message).toContain('Invalid group_by "http.route"')
+		expect(resolved).toMatchObject({ group_by: "attribute", attribute_key: "http.route" })
 	})
 
 	it("reads error_count as a count of error spans on traces only", () => {

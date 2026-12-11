@@ -12,6 +12,7 @@ import {
 import { DateTime, Duration, Option, Array as Arr, String as Str } from "effect"
 import { formatCount } from "./analyze"
 import { escapeCell } from "./render"
+import { sanitizePrInline } from "../sanitize-markdown"
 
 /** The two windows compared around the deploy. */
 export const POST_MERGE_WINDOW = Duration.minutes(60)
@@ -177,8 +178,9 @@ const pct = (value: number) => `${(value * 100).toFixed(1)}%`
 export const renderPostMergeComment = (
 	reviewId: string,
 	postMerge: PrReviewPostMerge,
-	repository: { readonly isPrivate: boolean },
+	repository: { readonly isPrivate: boolean; readonly htmlUrl?: string | undefined },
 ): string => {
+	const inline = (value: string) => sanitizePrInline(value, { repositoryUrl: repository.htmlUrl })
 	const { deploy } = postMerge
 	const withText = repository.isPrivate
 	const when = Str.replace("T", " ")(Str.slice(0, 16)(DateTime.formatIso(deploy.firstSeen)))
@@ -228,7 +230,8 @@ export const renderPostMergeComment = (
 			"**New errors since the deploy:**",
 			...Arr.map(
 				postMerge.newIssues,
-				(issue) => `- ${issue.title} (${issue.service}, ${formatCount(issue.afterPerHour)}/h)`,
+				(issue) =>
+					`- ${inline(issue.title)} (${inline(issue.service)}, ${formatCount(issue.afterPerHour)}/h)`,
 			),
 			"",
 		)
@@ -238,7 +241,7 @@ export const renderPostMergeComment = (
 			"**Errors in the changed files:**",
 			...Arr.map(postMerge.linkedIssues, (issue) => {
 				const stopped = issue.beforePerHour > 0 && issue.afterPerHour === 0
-				return `- ${stopped ? "✅" : issue.afterPerHour > 0 ? "🔁" : "➖"} ${issue.title}: ${formatCount(issue.beforePerHour)}/h → ${formatCount(issue.afterPerHour)}/h${stopped ? ", stopped" : issue.afterPerHour > 0 ? ", still occurring" : ""}`
+				return `- ${stopped ? "✅" : issue.afterPerHour > 0 ? "🔁" : "➖"} ${inline(issue.title)}: ${formatCount(issue.beforePerHour)}/h → ${formatCount(issue.afterPerHour)}/h${stopped ? ", stopped" : issue.afterPerHour > 0 ? ", still occurring" : ""}`
 			}),
 			"",
 		)

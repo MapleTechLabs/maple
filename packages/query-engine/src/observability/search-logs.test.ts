@@ -1,7 +1,9 @@
 import { assert, describe, it } from "@effect/vitest"
-import { Effect, Layer, Schema, Array as Arr, Option } from "effect"
+import { Effect, Layer, Order, Schema, Array as Arr, Option, Record as Rec } from "effect"
 import { OrgId } from "@maple/primitives"
 import { WarehouseQuotaExceededError } from "@maple/domain/http/warehouse-errors"
+import { compareLogPatterns } from "./compare-log-patterns"
+import { mineLogPatterns } from "./mine-log-patterns"
 import { searchLogs } from "./search-logs"
 import { WarehouseExecutor } from "./WarehouseExecutor"
 import type { WarehouseExecutorApi } from "./WarehouseExecutor"
@@ -152,6 +154,66 @@ describe("searchLogs", () => {
 		}),
 	)
 
+	// A filter one query of a read drops makes its count, or one side of a comparison, a lie.
+	describe("every filter reaches every pipe of a log read", () => {
+		const filters = {
+			service: "api",
+			minSeverity: 13,
+			environment: "production",
+			attributeFilters: [{ key: "event.name", value: "cart.checkout", mode: "equals" as const }],
+			resourceAttributeFilters: [{ key: "k8s.pod.name", value: "api-7d9", mode: "equals" as const }],
+		}
+		const reads = {
+			searchLogs: {
+				run: Effect.asVoid(searchLogs({ timeRange, ...filters })),
+				pipes: ["list_logs", "logs_count"],
+			},
+			mineLogPatterns: {
+				run: Effect.asVoid(mineLogPatterns({ timeRange, ...filters })),
+				pipes: ["list_log_pattern_samples"],
+			},
+			compareLogPatterns: {
+				run: Effect.asVoid(
+					compareLogPatterns({
+						before: timeRange,
+						after: { startTime: "2026-04-02 00:00:00", endTime: "2026-04-03 00:00:00" },
+						...filters,
+					}),
+				),
+				pipes: ["list_log_pattern_samples", "list_log_pattern_samples", "logs_count", "logs_count"],
+			},
+		}
+
+		Arr.forEach(Rec.toEntries(reads), ([name, read]) => {
+			it.effect(`${name} forwards them, and they compile into the SQL`, () =>
+				Effect.gen(function* () {
+					const captured: CapturedCalls = { pipeCalls: [] }
+					yield* read.run.pipe(Effect.provide(makeLayer(makeMockExecutor(captured))))
+
+					assert.deepStrictEqual(
+						Arr.sort(
+							Arr.map(captured.pipeCalls, (c) => c.pipe),
+							Order.String,
+						),
+						Arr.sort(read.pipes, Order.String),
+					)
+					Arr.forEach(captured.pipeCalls, (call) => {
+						const compiled = compilePipeQuery(call.pipe, {
+							...call.params,
+							org_id: asOrgId("org_test"),
+						})
+						assert.isDefined(compiled)
+						assert.include(compiled.sql, "ServiceName = 'api'")
+						assert.include(compiled.sql, "SeverityNumber >= 13")
+						assert.include(compiled.sql, "'production'")
+						assert.include(compiled.sql, "LogAttributes['event.name'] = 'cart.checkout'")
+						assert.include(compiled.sql, "ResourceAttributes['k8s.pod.name'] = 'api-7d9'")
+					})
+				}),
+			)
+		})
+	})
+
 	describe("attributes", () => {
 		const row = {
 			timestamp: "2026-04-01 10:00:00",
@@ -164,7 +226,7 @@ describe("searchLogs", () => {
 			spanId: "s1",
 			recordIdentity: "r1",
 			logAttributes: JSON.stringify({ requestId: "req-1", "exception.type": "Boom", empty: "" }),
-			resourceAttributes: "{}",
+			resourceAttributes: JSON.stringify({ "k8s.pod.name": "api-7d9" }),
 		}
 		const withRow: WarehouseExecutorApi = {
 			...makeMockExecutor({ pipeCalls: [] }),
@@ -199,6 +261,7 @@ describe("searchLogs", () => {
 					requestId: "req-1",
 					"exception.type": "Boom",
 				})
+				assert.deepStrictEqual(result.logs[0]?.resourceAttributes, { "k8s.pod.name": "api-7d9" })
 			}),
 		)
 	})

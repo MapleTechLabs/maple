@@ -6,8 +6,10 @@
 
 import * as T from "@maple-dev/effect-orm/clickhouse"
 import * as CH from "@maple-dev/effect-orm/expr"
-import { from, param } from "@maple-dev/effect-orm/clickhouse"
+import { from, param, paramPlaceholder } from "@maple-dev/effect-orm/clickhouse"
 import * as Datasources from "@maple/domain/tinybird/datasources"
+import { PROFILE_POD_ATTRIBUTE, PROFILE_THREAD_ATTRIBUTE } from "@maple/domain/profiles"
+import { Array as Arr } from "effect"
 import { orgIdParam } from "../tables"
 
 /** Most stacks one flame graph reads. The rest of the window is the gap to `totalValue`. */
@@ -29,6 +31,18 @@ export interface ProfileScopeOpts {
 	 * descendants, since a sample belongs to the innermost span that was running.
 	 */
 	readonly spanIds?: ReadonlyArray<string>
+	/** Binds `serviceInstanceId`: one process of the service. */
+	readonly instance?: boolean
+	/**
+	 * Only rows that carry every pair, on the resource (pod, host) or on the sample (thread),
+	 * inlined as escaped literals.
+	 */
+	readonly attributes?: ReadonlyArray<ProfileAttributeFilter>
+}
+
+export interface ProfileAttributeFilter {
+	readonly key: string
+	readonly value: string
 }
 
 /** A sample type is only comparable within one unit, so a read of its values names both. */
@@ -39,7 +53,14 @@ export interface ProfileTypeOpts extends ProfileScopeOpts {
 
 export interface ProfileStacksOpts extends ProfileTypeOpts {
 	readonly limit?: number
+	/** Binds `functionName`: only the stacks with a frame of that name, so the cap is spent on them. */
+	readonly function?: boolean
 }
+
+/** Most values one filter dimension lists: the commonest in scope. */
+export const PROFILE_DIMENSION_VALUES = 50
+
+export { PROFILE_POD_ATTRIBUTE, PROFILE_THREAD_ATTRIBUTE }
 
 type ProfilesAccessor = T.ColumnAccessor<typeof Datasources.profiles.columns>
 
@@ -58,7 +79,15 @@ const scopeConditions = ($: ProfilesAccessor, opts: ProfileScopeOpts) => [
 			? CH.rawCond("1 = 0")
 			: CH.inList($.SpanId, opts.spanIds),
 	),
+	CH.whenTrue(!!opts.instance, () => $.ServiceInstanceId.eq(param.string("serviceInstanceId"))),
+	...Arr.map(opts.attributes ?? [], ({ key, value }) =>
+		CH.or($.ResourceAttributes.get(key).eq(value), $.SampleAttributes.get(key).eq(value)),
+	),
 ]
+
+/** The commonest non-empty values of one column or attribute in scope. */
+const dimensionValues = (column: string) =>
+	CH.rawExpr(`topKIf(${PROFILE_DIMENSION_VALUES})(${column}, ${column} != '')`, T.array(T.string))
 
 const typeConditions = ($: ProfilesAccessor, opts: ProfileTypeOpts) => [
 	...scopeConditions($, opts),
@@ -84,7 +113,12 @@ export function profileStacksQuery(opts: ProfileStacksOpts = {}) {
 			totalValue: CH.rawExpr("sum(sum(Value)) OVER ()", T.int64),
 			totalStacks: CH.rawExpr("count() OVER ()", T.uint64),
 		}))
-		.where(($) => typeConditions($, opts))
+		.where(($) => [
+			...typeConditions($, opts),
+			CH.whenTrue(!!opts.function, () =>
+				CH.rawCond(`has(Frames, ${paramPlaceholder("string", "functionName")})`),
+			),
+		])
 		.groupBy("stackHash")
 		.orderBy(["value", "desc"], ["stackHash", "asc"])
 		.limit(opts.limit ?? PROFILE_STACKS_CAP)
@@ -115,6 +149,22 @@ export function profileSampleTypesQuery(opts: ProfileScopeOpts = {}) {
 		.where(($) => scopeConditions($, opts))
 		.groupBy("sampleType", "sampleUnit")
 		.orderBy(["value", "desc"], ["sampleType", "asc"], ["sampleUnit", "asc"])
+		.format("JSON")
+		.route("ingest")
+}
+
+/**
+ * What a scope's samples can be narrowed by: its processes, pods and threads, the commonest
+ * `PROFILE_DIMENSION_VALUES` of each. One row; a dimension nothing reported is empty.
+ */
+export function profileDimensionsQuery(opts: ProfileScopeOpts = {}) {
+	return from(Datasources.profiles)
+		.select(() => ({
+			instances: dimensionValues("ServiceInstanceId"),
+			pods: dimensionValues(`ResourceAttributes['${PROFILE_POD_ATTRIBUTE}']`),
+			threads: dimensionValues(`SampleAttributes['${PROFILE_THREAD_ATTRIBUTE}']`),
+		}))
+		.where(($) => scopeConditions($, opts))
 		.format("JSON")
 		.route("ingest")
 }
