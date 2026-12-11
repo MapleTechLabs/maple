@@ -51,10 +51,12 @@ const PickerCard = (
 	onClick: ViewMessage,
 	preview: View.Content<ViewMessage>,
 ) =>
-	CardButton(h, { className: vstackClass({ gap: "3", className: "p-4" }) })
+	CardButton(h, { className: vstackClass({ gap: "3", className: "p-3" }) })
 		.on("click", onClick)
 		.children(
-			preview,
+			h.div
+				.class("w-full overflow-hidden rounded-sm border border-border-subtle bg-surface-well p-2")
+				.children(preview),
 			VStack(h, { gap: "0.5" }).children(
 				Typography(h, { size: "xs", weight: "medium", as: "div" }).children(title),
 				description !== "" &&
@@ -62,7 +64,7 @@ const PickerCard = (
 			),
 		)
 
-/** A heading on the All tab, then a three-column grid of cards. */
+/** A heading on the All tab, then a responsive three-column grid of cards. */
 const PickerSectionView = (
 	h: H,
 	title: string,
@@ -71,7 +73,7 @@ const PickerSectionView = (
 ) =>
 	VStack(h, { gap: "3" }).children(
 		showHeading && Eyebrow(h, { as: "h3" }, [title]),
-		h.div.class("grid grid-cols-3 gap-3").children(...cards),
+		h.div.class("grid grid-cols-1 gap-3 sm:grid-cols-2 md:grid-cols-3").children(...cards),
 	)
 
 /** The preset's title over its thumbnail, in a 4:3 box. */
@@ -251,7 +253,7 @@ export const WidgetPicker = (h: H, options: PickerOptions) =>
 		props: { id: PICKER_ID, kind: "dialog", open: options.open, hasTrigger: false },
 		onEmit: (event) => (event._tag === "RequestedClose" ? ViewMessage.ClosedPicker() : undefined),
 		view: (dialog) =>
-			DialogPortal(h, dialog, { className: "sm:max-w-3xl" })?.children(
+			DialogPortal(h, dialog, { className: "sm:max-w-4xl" })?.children(
 				DialogHeader(h, "dialog").children(
 					DialogTitle(h, "dialog", PICKER_ID).children("Add widget"),
 					DialogDescription(h, "dialog", PICKER_ID).children(
@@ -265,9 +267,10 @@ export const WidgetPicker = (h: H, options: PickerOptions) =>
 					selected: options.tab,
 					variant: "underline",
 					labels: Arr.map(PICKER_TABS, (tab) => tab.label),
-					className: "gap-0 border-b border-border",
-					listClassName: "gap-x-0 py-0",
-					tabClassName: "h-auto grow-0 px-4 py-2.5 text-xs sm:h-auto sm:text-xs",
+					className: "min-w-0 gap-0 border-b border-border",
+					listClassName: "max-w-full justify-start overflow-x-auto gap-x-0 px-3 py-0",
+					tabClassName:
+						"h-auto shrink-0 whitespace-nowrap grow-0 px-3 py-2.5 text-xs sm:h-auto sm:text-xs",
 					panel: () => undefined,
 					onSelect: (value) => ViewMessage.PickedPickerTab({ value }),
 				}),

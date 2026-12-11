@@ -26,9 +26,11 @@ import { frame } from "./tiles-frame"
 import { isServiceChart, serviceChart, serviceLegend } from "./tiles-service"
 import { Array as Arr, Predicate, Record as Rec } from "effect"
 import { dataSourceEndpoint, PRODUCT_EVENTS_FUNNEL_ENDPOINT } from "@maple/widgets/dashboard"
+import type { View } from "effect/ui"
 import type { Html } from "effect/ui/html"
 import { chartFrameClass } from "@maple/views/kit/ChartFrame"
 import { ChartSkeleton } from "@maple/views/kit/ChartSkeleton"
+import { LinkedChartSlot } from "@maple/views/kit/charts/LinkedCursor"
 
 // Each chart branch hands its chart only the settings it declares.
 // TODO(chart-axes): line/area/bar thresholds, log scale and soft bounds are not drawn yet.
@@ -375,6 +377,12 @@ export const chartWidgetTile = <M>(
 		loadingSkeleton: runtimeFailed ? chartRuntimeFailedState(h, ctx.reloadPage ?? null) : skeleton,
 		legendItems,
 	})
+	const linkable =
+		ctx.isLinkedCursor === true &&
+		widget.timeRange === undefined &&
+		(isTimeseries || (category !== undefined && isServiceChart(chartId)))
+	const wrapLinked = (content: View.Content<M>): View.Content<M> =>
+		linkable ? LinkedChartSlot(h, widget.id, content) : content
 	return widgetFrame(h, options_, () => {
 		if (category === undefined) return []
 		if (runtimeFailed) return [chartRuntimeFailedState(h, ctx.reloadPage ?? null)]
@@ -383,24 +391,28 @@ export const chartWidgetTile = <M>(
 			return theme === null || ctx.nowMs === null || !isChartRuntimeReady(ctx.chartRuntime)
 				? [skeleton]
 				: [
-						serviceChart(
-							h,
-							ctx,
-							widget,
-							chartId,
-							data,
-							theme,
-							ctx.nowMs,
-							options.className ?? chartFrameClass("fill"),
+						wrapLinked(
+							serviceChart(
+								h,
+								ctx,
+								widget,
+								chartId,
+								data,
+								theme,
+								ctx.nowMs,
+								options.className ?? chartFrameClass("fill"),
+							),
 						),
 					]
 		return [
-			chartView(h, ctx, widget, {
-				category,
-				data,
-				className: options.className ?? chartFrameClass("fill"),
-				legend,
-			}),
+			wrapLinked(
+				chartView(h, ctx, widget, {
+					category,
+					data,
+					className: options.className ?? chartFrameClass("fill"),
+					legend,
+				}),
+			),
 		]
 	})
 }

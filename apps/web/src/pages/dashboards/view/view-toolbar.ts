@@ -2,7 +2,6 @@
 // @effect-diagnostics experimentalApiUsage:off
 /** The board's toolbar: variables, the time range, reload and cadence, Add widget, Edit, More. */
 import type { TimeRange } from "@maple/domain/http"
-import type { View } from "effect/ui"
 import type { Html } from "effect/ui/html"
 import { presetLabel } from "@maple/ui/lib/time-preset"
 import { Button } from "@maple/views/kit/Button"
@@ -53,7 +52,7 @@ const timeLabel = (timeRange: TimeRange | null, timeZone: string, nowMs: number 
 			? presetLabel(timeRange.value)
 			: timeRangeDisplay(timeRange.startTime, timeRange.endTime, timeZone, nowMs ?? 0)
 
-export type ToolbarOptions<R = never> = Readonly<{
+export type ToolbarOptions = Readonly<{
 	gate: WriteGate
 	/** Writes are off, or a version is previewed. */
 	isReadOnly: boolean
@@ -64,11 +63,10 @@ export type ToolbarOptions<R = never> = Readonly<{
 	savedRefresh: number | undefined
 	isReloading: boolean
 	isMoreMenuInitiallyOpen: boolean
-	variables: ReadonlyArray<View.Content<ViewMessage, R>>
 }>
 
 /** "Add widget" (edit mode) and the Edit / Done toggle; the label hides below 560 px. */
-const editButtons = <R>(h: H, options: ToolbarOptions<R>) => {
+const editButtons = (h: H, options: ToolbarOptions) => {
 	const isEdit = options.gate.isEditing
 	const label = (text: string) => h.span.class("hidden @min-[560px]/page:inline").children(text)
 	return [
@@ -101,7 +99,7 @@ const editButtons = <R>(h: H, options: ToolbarOptions<R>) => {
 	]
 }
 
-export const Toolbar = <R>(h: H, options: ToolbarOptions<R>) => {
+export const Toolbar = (h: H, options: ToolbarOptions) => {
 	const { timeRange, timeZone } = options
 	return HStack(h, {
 		gap: "2",
@@ -110,9 +108,6 @@ export const Toolbar = <R>(h: H, options: ToolbarOptions<R>) => {
 		wrap: true,
 		className: "@min-[720px]/page:gap-3",
 	}).children(
-		HStack(h, { align: "center", shrink: true, className: "max-w-full overflow-x-auto" }).children(
-			...options.variables,
-		),
 		TimeRangePicker(h, {
 			key: "dashboard-time-range",
 			props: {

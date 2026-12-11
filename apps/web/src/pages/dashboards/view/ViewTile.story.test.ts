@@ -147,4 +147,20 @@ describe("dashboard view tile: menu", () => {
 					.toHaveAttribute("class", UNPINNED)
 			}),
 		))
+
+	it("expanded tiles suffix their menu id so DOM ids never collide with the board tile", () =>
+		expectSteps(
+			Effect.gen(function* () {
+				const s = yield* HtmlScene.make(ViewTile, {
+					...tileProps(requestGate("w1")),
+					isSharesLoaded: true,
+					grants: ["dashboards:share"],
+					isExpanded: true,
+				})
+				s.keepPending("data")
+				s.childEmit(Menu, "widget-menu-total-errors-expanded", MenuEvents.ChangedOpen({ open: true }))
+					.expect(action)
+					.toHaveAttribute("class", PINNED)
+			}),
+		))
 })
