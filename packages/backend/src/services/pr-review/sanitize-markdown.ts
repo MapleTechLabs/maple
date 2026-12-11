@@ -252,6 +252,42 @@ const splitFences = (
 const REF_DEF_PREFIX =
 	/^(?:[ \t]*(?:>|(?:[-+*]|\d{1,9}[.)])(?=[ \t])))*[ \t]*\[((?:\\.|[^\]\n])+)\]:[ \t]*(.*)$/
 
+// A label left open at the end of a line, possibly continued on later lines of the same paragraph.
+const REF_LABEL_OPEN = /^(?:[ \t]*(?:>|(?:[-+*]|\d{1,9}[.)])(?=[ \t])))*[ \t]*\[((?:\\.|[^\]\n])*)$/
+const REF_LABEL_MORE = /^(?:\\.|[^\]\n])*$/
+const REF_LABEL_CLOSE = /^((?:\\.|[^\]\n])*)\]:[ \t]*(.*)$/
+// GitHub's cmark caps labels at 999 characters; a little slack only drops more, and bounds the lookahead.
+const MAX_REF_LABEL_LENGTH = 1100
+
+/** A definition starting at line `start`: its label, the text after `]:`, and the line holding `]:`. */
+const findRefDefinition = (
+	lines: ReadonlyArray<string>,
+	start: number,
+): { readonly label: string; readonly rest: string; readonly end: number } | undefined => {
+	const line = lines[start] ?? ""
+	const single = REF_DEF_PREFIX.exec(line)
+	if (single !== null) return { label: single[1] ?? "", rest: single[2] ?? "", end: start }
+	const open = REF_LABEL_OPEN.exec(line)
+	if (open === null) return undefined
+	const parts = [open[1] ?? ""]
+	let length = parts[0]?.length ?? 0
+	let j = start + 1
+	while (j < lines.length && length <= MAX_REF_LABEL_LENGTH) {
+		const stripped = Str.trim(Str.replace(/^(?:[ \t]*>)*/, "")(lines[j] ?? ""))
+		if (stripped === "") return undefined
+		const close = REF_LABEL_CLOSE.exec(stripped)
+		if (close !== null) {
+			parts.push(close[1] ?? "")
+			return { label: Arr.join(parts, "\n"), rest: close[2] ?? "", end: j }
+		}
+		if (!REF_LABEL_MORE.test(stripped)) return undefined
+		parts.push(stripped)
+		length += stripped.length + 1
+		j += 1
+	}
+	return undefined
+}
+
 const extractRefDestination = (rest: string): string | undefined => {
 	const trimmed = Str.trim(rest)
 	if (trimmed === "") return undefined
@@ -295,16 +331,15 @@ const filterRefDefinitions = (text: string, allowlist: Allowlist, definedLabels:
 	let i = 0
 	while (i < lines.length) {
 		const line = lines[i] ?? ""
-		const match = REF_DEF_PREFIX.exec(line)
-		if (match !== null) {
-			const label = match[1] ?? ""
-			const rest = match[2] ?? ""
+		const def = findRefDefinition(lines, i)
+		if (def !== undefined) {
+			const { label, rest, end } = def
 			if (Str.trim(label) !== "") {
 				const sameLineDest = extractRefDestination(rest)
 				// Prose after the destination makes it a paragraph on GitHub, sanitized like other text.
 				if (sameLineDest !== undefined && !continuesRefDefinition(rest)) {
-					kept.push(line)
-					i += 1
+					kept.push(...lines.slice(i, end + 1))
+					i = end + 1
 					continue
 				}
 				if (sameLineDest !== undefined) {
@@ -314,11 +349,11 @@ const filterRefDefinitions = (text: string, allowlist: Allowlist, definedLabels:
 						// Emit clean `[label]: url` without unvalidated titles or entities.
 						kept.push(`[${label}]: ${serializeDest(allowed)}`)
 					}
-					i += 1
+					i = end + 1
 					continue
 				}
 				// Destination may sit on the following line in CommonMark §4.7.
-				const nextLine = lines[i + 1]
+				const nextLine = lines[end + 1]
 				if (nextLine !== undefined) {
 					const strippedNext = Str.replace(/^(?:[ \t]*>[ \t]?)*/, "")(nextLine)
 					const nextDest = extractRefDestination(strippedNext)
@@ -328,12 +363,12 @@ const filterRefDefinitions = (text: string, allowlist: Allowlist, definedLabels:
 							definedLabels.add(normalizeLabel(label))
 							kept.push(`[${label}]: ${serializeDest(allowed)}`)
 						}
-						i += 2
+						i = end + 2
 						continue
 					}
 				}
 				// Bare `[label]:` with no valid destination: drop to avoid broken reference tricks.
-				i += 1
+				i = end + 1
 				continue
 			}
 		}
