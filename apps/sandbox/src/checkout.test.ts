@@ -123,11 +123,12 @@ describe("wrapCommand", () => {
 		assert.include(wrapped, "ns=unavailable")
 	})
 
-	it("mounts a private bounded tmpfs over shared temporary directories inside the namespace", () => {
+	it("mounts private bounded tmpfs over the shared temporary directories and, separately, HOME", () => {
 		const wrapped = wrapCommand(request())
-		assert.include(wrapped, "mount -t tmpfs -o size=256m,mode=1777 tmpfs /tmp")
+		assert.include(wrapped, "mount -t tmpfs -o size=1g,mode=1777 tmpfs /tmp")
 		assert.include(wrapped, "for d in /var/tmp /dev/shm /run/lock; do")
 		assert.include(wrapped, 'mount --bind /tmp "$d"')
+		assert.include(wrapped, 'mount -t tmpfs -o size=1g,mode=700 tmpfs "$1"')
 	})
 
 	it("runs the command in a per-command cgroup v2 leaf and reaps it on exit or timeout", () => {
@@ -163,7 +164,8 @@ describe("wrapCommand's environment", () => {
 		args: ReadonlyArray<string> = [],
 		options?: { readonly unshareFails?: boolean },
 	) => {
-		const wrapped = wrapCommand(request({ command, args }))
+		// A cgroup root that does not exist, so a run as root never touches the host's hierarchy.
+		const wrapped = wrapCommand(request({ command, args }), { cgroupRoot: "/nonexistent/maple-cgroup" })
 		const harness = Arr.join(
 			[
 				"stubdir=$(mktemp -d)",

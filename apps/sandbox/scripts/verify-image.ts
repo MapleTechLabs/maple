@@ -413,6 +413,8 @@ console.log("\nthe command wrapper")
 		ISOLATION_EXPECTED === "unavailable" ||
 			(procsTrailer._tag === "Some" &&
 				procsTrailer.value.trailer.exitCode === 0 &&
+				procsTrailer.value.trailer.isolation === "isolated" &&
+				Str.isNonEmpty(Str.trim(procsTrailer.value.body)) &&
 				Number(Str.trim(procsTrailer.value.body)) <= 5),
 		procs,
 	)
@@ -424,18 +426,23 @@ console.log("\nthe command wrapper")
 			'require("node:child_process").spawn("sleep", ["300"], { detached: true, stdio: "ignore" }).unref(); console.log("spawned")',
 		]),
 		"echo ===DETACHED-END===",
-		`echo "SURVIVORS=$(pgrep -u ${SANDBOX_RUN_AS_USER} | wc -l)"`,
+		// The image has no procps, so count from /proc; ROOTS > 0 proves the scan itself worked.
+		`owners() { for p in /proc/[0-9]*; do stat -c %U "$p" 2>/dev/null; done; }`,
+		`echo "SURVIVORS=$(owners | grep -cx ${SANDBOX_RUN_AS_USER}) ROOTS=$(owners | grep -cx root)"`,
 	])
 	const detachedBody = /===DETACHED===\n([\s\S]*?)\n===DETACHED-END===/.exec(detached.stdout)?.[1] ?? ""
 	const detachedTrailer = parseTrailer(detachedBody)
-	const survivors = /^SURVIVORS=(.*)$/m.exec(detached.stdout)?.[1]?.trim() ?? "<missing>"
+	const survivors = /^SURVIVORS=(\S*)/m.exec(detached.stdout)?.[1] ?? "<missing>"
+	const roots = Number(/ROOTS=(\d+)/.exec(detached.stdout)?.[1] ?? "0")
 	check(
 		"a detached child process cannot outlive the command",
 		ISOLATION_EXPECTED === "unavailable" ||
 			(detachedTrailer._tag === "Some" &&
 				detachedTrailer.value.trailer.exitCode === 0 &&
+				detachedTrailer.value.trailer.isolation === "isolated" &&
 				Str.includes("spawned")(detachedTrailer.value.body) &&
-				survivors === "0"),
+				survivors === "0" &&
+				roots > 0),
 		`${survivors}\n${detached.stdout}\n${detached.stderr}`,
 	)
 
@@ -451,7 +458,10 @@ console.log("\nthe command wrapper")
 	check(
 		"writes to /tmp stay inside the command's private tmpfs and vanish afterwards",
 		ISOLATION_EXPECTED === "unavailable" ||
-			(tmpTrailer._tag === "Some" && tmpTrailer.value.trailer.exitCode === 0 && leaked === "no"),
+			(tmpTrailer._tag === "Some" &&
+				tmpTrailer.value.trailer.exitCode === 0 &&
+				tmpTrailer.value.trailer.isolation === "isolated" &&
+				leaked === "no"),
 		`${leaked}\n${tmpLeak.stdout}\n${tmpLeak.stderr}`,
 	)
 

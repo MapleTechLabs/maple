@@ -87,8 +87,7 @@ const KILL_AFTER_SECONDS = 5
 
 /**
  * A shell command string as an argv. With a timeout, coreutils `timeout` signals the wrapper's
- * process group; {@link wrapCommand}'s PID namespace (`--kill-child`) and cgroup kill ensure
- * nothing the command started — even detached/`setsid` children — can outlive it.
+ * process group; {@link wrapCommand}'s PID namespace and cgroup also kill detached children.
  */
 export const commandArgv = (command: string, timeoutMs?: number): ReadonlyArray<string> =>
 	timeoutMs === undefined
@@ -109,33 +108,29 @@ export const isTimedOut = (exitCode: number, durationMs: number, timeoutMs?: num
 /** The byte bound {@link wrapCommand} cuts each stream at. */
 const outputLimit = (maxOutputBytes: number): number => Math.max(1, Math.floor(maxOutputBytes))
 
-const CGROUP = "/sys/fs/cgroup"
+/** The cgroup v2 root {@link wrapCommand} uses by default; tests point it elsewhere. */
+export const SANDBOX_CGROUP_ROOT = "/sys/fs/cgroup"
 const CGROUP_CMDS = "maple-cmds"
 const CGROUP_READY = "/run/maple-sandbox-cgroup-ready"
 const CGROUP_LOCK = "/run/maple-sandbox-cgroup.lock"
 /** Process cap per command when the cgroup v2 pids controller is available. */
 const COMMAND_PIDS_MAX = 256
-/** Private per-command tmpfs cap mounted on `/tmp` (and bound to `/var/tmp`, `/dev/shm`, `/run/lock`). */
-const COMMAND_TMPFS_SIZE = "256m"
+/** Per-command tmpfs caps: one for `/tmp` (bound to `/var/tmp`, `/dev/shm`, `/run/lock`), one for HOME. */
+const COMMAND_TMPFS_SIZE = "1g"
+const COMMAND_HOME_SIZE = "1g"
 /** Namespaces required for every sandbox command: no egress, isolated PIDs/IPC/UTS, and fresh `/proc`. */
 const UNSHARE_FLAGS = "--net --mount --pid --ipc --uts --fork --kill-child --mount-proc"
 
 /**
- * A shell program that runs `command` as the unprivileged account, bounds each
- * output stream where it is produced, and isolates it inside fresh network,
- * mount, PID, IPC and UTS namespaces with a private `/proc`, a private bounded
- * `/tmp` tmpfs, and (when cgroup v2 is writable) a per-command cgroup.
- *
- * The PID namespace (`--fork --kill-child`) and cgroup kill ensure detached or
- * `setsid` children die when the command exits or times out, rather than
- * lingering in the org+repo container. Namespaces are probed in the same
- * program rather than beforehand, so a container that cannot provide them
- * refuses the command instead of running it with egress. Nothing here may
- * `exec`: the trailer has to be printed after the command returns.
+ * Runs `command` unprivileged in fresh net/mount/PID/IPC/UTS namespaces with a private `/tmp`
+ * and HOME, bounding each output stream. Namespaces are probed in the same program, so a container
+ * that cannot provide them refuses the command; nothing may `exec`, the trailer prints after it.
  */
 export const wrapCommand = (
 	request: Pick<SandboxExecRequest, "command" | "args" | "maxOutputBytes">,
+	options?: { readonly cgroupRoot?: string },
 ): string => {
+	const CGROUP = options?.cgroupRoot ?? SANDBOX_CGROUP_ROOT
 	// HOME is the per-command directory `$1`, passed into the inner namespace shell.
 	const environment = Arr.join(
 		[
@@ -150,14 +145,13 @@ export const wrapCommand = (
 	// `env -i` has run, so the command would see five names while `admit` promised
 	// three, and `runuser` itself would have to be found on the command's PATH.
 	const dropped = `runuser -u ${SANDBOX_RUN_AS_USER} -- env -i ${environment} ${shellCommand(request.command, request.args)}`
-	// Inside the new mount+PID namespace: replace shared temporary directories with
-	// a private size-bounded tmpfs (automatically destroyed when the namespace exits)
-	// and recreate the per-command HOME inside it before dropping privileges.
+	// Inside the namespaces: private bounded tmpfs mounts (gone when the namespace exits) over the
+	// shared temp dirs and, separately, the per-command HOME, so installs there cannot fill /tmp.
 	const inner = Arr.join(
 		[
 			`mount -t tmpfs -o size=${COMMAND_TMPFS_SIZE},mode=1777 tmpfs /tmp || exit 1`,
 			`for d in /var/tmp /dev/shm /run/lock; do [ -d "$d" ] && { mount --bind /tmp "$d" || exit 1; }; done`,
-			`mkdir -p -m 700 "$1" && chown ${SANDBOX_RUN_AS_USER} "$1" || exit 1`,
+			`mkdir -p "$1" && mount -t tmpfs -o size=${COMMAND_HOME_SIZE},mode=700 tmpfs "$1" && chown ${SANDBOX_RUN_AS_USER} "$1" || exit 1`,
 			dropped,
 		],
 		"\n",
@@ -195,8 +189,7 @@ export const wrapCommand = (
 			`rc=0`,
 			`if [ "$ns" = isolated ] && [ -z "$h" ]; then echo "could not create a home directory" >"$e"; rc=1; fi`,
 			`if [ "$ns" = isolated ] && [ -n "$h" ]; then`,
-			// Per-command cgroup v2 leaf (when cgroupfs is writable): bounds process count and
-			// provides defense-in-depth reaping alongside the PID namespace's `--kill-child`.
+			// A per-command cgroup v2 leaf when cgroupfs is writable: caps processes and reaps them.
 			`  if [ -w ${CGROUP} ] && [ -e ${CGROUP}/cgroup.procs ]; then`,
 			`    if [ ! -e ${CGROUP_READY} ]; then`,
 			`      mkdir -p /run 2>/dev/null`,
