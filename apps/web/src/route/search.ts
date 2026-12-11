@@ -548,6 +548,14 @@ export const ServiceSearch = Schema.Struct({
 	/** The open deploy's environment, when its commit shipped to several. */
 	deployEnv: StringParam,
 	environments: OptionalStringArrayParam,
+	/** The Profiles tab's sample type, and its unit where one type came in two. */
+	profileType: StringParam,
+	profileUnit: StringParam,
+	/** The Profiles tab's filters: one process, pod and thread, and one `key=value` attribute. */
+	profileInstance: StringParam,
+	profilePod: StringParam,
+	profileThread: StringParam,
+	profileAttr: StringParam,
 	...TimeRangeSearchFields,
 })
 
