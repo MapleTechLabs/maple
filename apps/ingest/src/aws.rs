@@ -50,7 +50,6 @@ impl std::fmt::Debug for Credentials {
 /// fetches from the ECS agent's credentials endpoint and refreshes before the
 /// credentials expire — which is what lets the task carry an IAM role instead of
 /// a secret.
-#[derive(Debug)]
 pub enum CredentialsProvider {
     Static(Credentials),
     Container {
@@ -59,6 +58,30 @@ pub enum CredentialsProvider {
         authorization: Option<String>,
         cached: Mutex<Option<CachedCredentials>>,
     },
+}
+
+/// Hand-written so `Container.authorization` is not one `{:?}` away from a log line.
+impl std::fmt::Debug for CredentialsProvider {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::Static(credentials) => f.debug_tuple("Static").field(credentials).finish(),
+            Self::Container {
+                client,
+                url,
+                authorization,
+                cached,
+            } => f
+                .debug_struct("Container")
+                .field("client", client)
+                .field("url", url)
+                .field(
+                    "authorization",
+                    &authorization.as_ref().map(|_| "[REDACTED]"),
+                )
+                .field("cached", cached)
+                .finish(),
+        }
+    }
 }
 
 pub struct CachedCredentials {
