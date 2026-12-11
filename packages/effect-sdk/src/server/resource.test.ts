@@ -96,3 +96,25 @@ describe("vcs.ref.head.revision from serviceVersion", () => {
 		expect(revision("1.4.0")).toBeUndefined()
 	})
 })
+
+describe("OTEL_EXPORTER_OTLP_HEADERS", () => {
+	const headersFor = (env: Record<string, string>) =>
+		Effect.runPromise(
+			resolveResource({}).pipe(
+				Effect.provideService(ConfigProvider.ConfigProvider, ConfigProvider.fromEnv({ env })),
+				Effect.map((resolved) => resolved.headers),
+			),
+		)
+
+	it("is empty when unset", async () => {
+		expect(await headersFor({})).toEqual({})
+		expect(resolveResourceFromEnv({}, {}).headers).toEqual({})
+	})
+
+	it("resolves the same headers from a ConfigProvider and from Worker bindings", async () => {
+		const env = { OTEL_EXPORTER_OTLP_HEADERS: "X-Scope-OrgID=team-a,x-api-key=k%3D1" }
+		const expected = { "x-scope-orgid": "team-a", "x-api-key": "k=1" }
+		expect(await headersFor(env)).toEqual(expected)
+		expect(resolveResourceFromEnv(env, {}).headers).toEqual(expected)
+	})
+})

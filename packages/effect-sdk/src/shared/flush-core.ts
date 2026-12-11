@@ -31,6 +31,8 @@ const FLUSH_LINK_TIMEOUT_MS = 15_000
 export interface ResourceInput {
 	readonly endpoint: string | undefined
 	readonly ingestKey: Redacted.Redacted | undefined
+	/** Extra request headers (`OTEL_EXPORTER_OTLP_HEADERS`), names lower-cased. The SDK's own win. */
+	readonly headers?: Record<string, string> | undefined
 	readonly resource: {
 		readonly serviceName: string
 		readonly serviceVersion: string | undefined
@@ -116,6 +118,7 @@ export const buildResolved = (
 	const logsUrl = `${baseUrl}${opts.logsPath ?? "/v1/logs"}`
 	const metricsUrl = `${baseUrl}${opts.metricsPath ?? "/v1/metrics"}`
 	const headers: Record<string, string> = {
+		...r.headers,
 		"content-type": "application/json",
 		"user-agent": opts.userAgent,
 		// Browsers refuse to let a page set `user-agent`, so the same
@@ -131,8 +134,9 @@ export const buildResolved = (
 		resource: makeOtlpResource(r.resource),
 		scope: { name: r.resource.serviceName },
 		headers,
+		// An `authorization` header from the environment is a credential too.
 		noOp:
-			r.ingestKey === undefined &&
+			headers.authorization === undefined &&
 			opts.keyless === "disable-at-maple-ingest" &&
 			isMapleIngestEndpoint(baseUrl),
 	}

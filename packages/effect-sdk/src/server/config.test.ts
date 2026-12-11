@@ -47,3 +47,61 @@ describe("parseOtelResourceAttributes", () => {
 		expect(EnvConfig.parseOtelResourceAttributes("")).toEqual({})
 	})
 })
+
+describe("resolveTraceSampleRate", () => {
+	const rate = (env: Record<string, string>, warn: (message: string) => void = () => {}) =>
+		EnvConfig.resolveTraceSampleRate((key) => env[key], warn)
+
+	it("is unset without OTEL_TRACES_SAMPLER", () => {
+		expect(rate({})).toBeUndefined()
+		// The argument alone selects nothing.
+		expect(rate({ OTEL_TRACES_SAMPLER_ARG: "0.1" })).toBeUndefined()
+	})
+
+	it("maps the always-on and always-off samplers, parent-based or not", () => {
+		expect(rate({ OTEL_TRACES_SAMPLER: "always_on" })).toBe(1)
+		expect(rate({ OTEL_TRACES_SAMPLER: "parentbased_always_on" })).toBe(1)
+		expect(rate({ OTEL_TRACES_SAMPLER: "always_off" })).toBe(0)
+		expect(rate({ OTEL_TRACES_SAMPLER: "parentbased_always_off" })).toBe(0)
+	})
+
+	it("reads the ratio samplers' argument", () => {
+		expect(rate({ OTEL_TRACES_SAMPLER: "traceidratio", OTEL_TRACES_SAMPLER_ARG: "0.25" })).toBe(0.25)
+		expect(
+			rate({ OTEL_TRACES_SAMPLER: " ParentBased_TraceIdRatio ", OTEL_TRACES_SAMPLER_ARG: " 0.1 " }),
+		).toBe(0.1)
+	})
+
+	it("samples everything, with a warning, on a missing or invalid ratio", () => {
+		const warnings: Array<string> = []
+		const warn = (message: string) => void warnings.push(message)
+		expect(rate({ OTEL_TRACES_SAMPLER: "traceidratio" }, warn)).toBe(1)
+		expect(rate({ OTEL_TRACES_SAMPLER: "traceidratio", OTEL_TRACES_SAMPLER_ARG: "ten" }, warn)).toBe(1)
+		expect(rate({ OTEL_TRACES_SAMPLER: "traceidratio", OTEL_TRACES_SAMPLER_ARG: "1.5" }, warn)).toBe(1)
+		expect(rate({ OTEL_TRACES_SAMPLER: "traceidratio", OTEL_TRACES_SAMPLER_ARG: "-1" }, warn)).toBe(1)
+		// A missing argument is the spec default, not a mistake.
+		expect(warnings).toHaveLength(3)
+	})
+
+	it("ignores a sampler it cannot run, with a warning", () => {
+		const warnings: Array<string> = []
+		expect(
+			rate({ OTEL_TRACES_SAMPLER: "jaeger_remote" }, (message) => void warnings.push(message)),
+		).toBeUndefined()
+		expect(warnings).toHaveLength(1)
+		expect(warnings[0]).toContain("jaeger_remote")
+	})
+})
+
+describe("parseOtlpHeaders", () => {
+	it("parses key=value pairs, lower-casing names and URL-decoding values", () => {
+		expect(EnvConfig.parseOtlpHeaders("X-Scope-OrgID=team%20a, Authorization=Bearer%20abc")).toEqual({
+			"x-scope-orgid": "team a",
+			authorization: "Bearer abc",
+		})
+	})
+
+	it("keeps an equals sign inside a value and skips malformed pairs", () => {
+		expect(EnvConfig.parseOtlpHeaders("a=b=c,broken,=x")).toEqual({ a: "b=c" })
+	})
+})

@@ -1,4 +1,4 @@
-import { Config, Effect, Option, String as Str } from "effect"
+import { Config, Effect, Option, Redacted, Record as Rec, String as Str } from "effect"
 
 import { trySyncOrUndefined } from "../shared/try-sync.js"
 
@@ -131,5 +131,88 @@ export const otelResourceAttributes = Effect.gen(function* () {
 	return Option.match(raw, {
 		onSome: (value) => parseOtelResourceAttributes(value),
 		onNone: () => ({}),
+	})
+})
+
+// OTel sampler names and what each means here. A child always follows its parent
+// in this SDK, so a name and its `parentbased_` form are the same sampler.
+const SAMPLERS: Record<string, "on" | "off" | "ratio"> = {
+	always_on: "on",
+	parentbased_always_on: "on",
+	always_off: "off",
+	parentbased_always_off: "off",
+	traceidratio: "ratio",
+	parentbased_traceidratio: "ratio",
+}
+
+const nonEmpty = (value: string | undefined): Option.Option<string> =>
+	Option.filter(Option.map(Option.fromNullishOr(value), Str.trim), Str.isNonEmpty)
+
+const defaultWarn = (message: string): void => console.warn(message)
+
+/** The ratio sampler's argument; unset is the spec default of 1, anything else out of range warns. */
+const ratioArgument = (raw: string | undefined, warn: (message: string) => void): number =>
+	Option.match(nonEmpty(raw), {
+		onNone: () => 1,
+		onSome: (text) => {
+			const ratio = Number(text)
+			if (ratio >= 0 && ratio <= 1) return ratio
+			warn(
+				`[MapleServerSDK] OTEL_TRACES_SAMPLER_ARG must be a number between 0 and 1; got "${text}". Sampling every trace.`,
+			)
+			return 1
+		},
+	})
+
+/**
+ * The share of root traces to keep, from the OTel-standard `OTEL_TRACES_SAMPLER`
+ * and `OTEL_TRACES_SAMPLER_ARG`, read through a generic string lookup. Unset, or
+ * a sampler this SDK cannot run (`jaeger_remote`, `xray`, ...), is `undefined`.
+ */
+export const resolveTraceSampleRate = (
+	get: (key: string) => string | undefined,
+	warn: (message: string) => void = defaultWarn,
+): number | undefined =>
+	Option.getOrUndefined(
+		Option.flatMap(nonEmpty(get("OTEL_TRACES_SAMPLER")), (raw) => {
+			const kind = Rec.get(SAMPLERS, Str.toLowerCase(raw))
+			if (Option.isNone(kind)) {
+				warn(
+					`[MapleServerSDK] OTEL_TRACES_SAMPLER="${raw}" is not supported; sampling every trace. Supported: ${Rec.keys(SAMPLERS).join(", ")}.`,
+				)
+				return Option.none()
+			}
+			if (kind.value === "on") return Option.some(1)
+			if (kind.value === "off") return Option.some(0)
+			return Option.some(ratioArgument(get("OTEL_TRACES_SAMPLER_ARG"), warn))
+		}),
+	)
+
+/** Resolve the trace sample rate via the ConfigProvider (see resolveTraceSampleRate). */
+export const traceSampleRate = Effect.gen(function* () {
+	const sampler = yield* Config.option(Config.String("OTEL_TRACES_SAMPLER"))
+	const argument = yield* Config.option(Config.String("OTEL_TRACES_SAMPLER_ARG"))
+	const values: Record<string, string | undefined> = {
+		OTEL_TRACES_SAMPLER: Option.getOrUndefined(sampler),
+		OTEL_TRACES_SAMPLER_ARG: Option.getOrUndefined(argument),
+	}
+	return resolveTraceSampleRate((key) => values[key])
+	// An unreadable provider means no sampler was asked for: every trace is kept.
+}).pipe(Effect.orElseSucceed(() => undefined))
+
+/**
+ * Parse the OTel-standard `OTEL_EXPORTER_OTLP_HEADERS`: comma-separated
+ * `name=value` pairs, values optionally URL-encoded. Names are lower-cased so a
+ * header the SDK sets itself replaces one from the environment, whatever its case.
+ */
+export const parseOtlpHeaders = (input: string): Record<string, string> =>
+	Rec.mapKeys(parseOtelResourceAttributes(input), (name) => Str.toLowerCase(name))
+
+/** Resolve and parse `OTEL_EXPORTER_OTLP_HEADERS`. Redacted: it usually carries a credential. */
+export const otlpHeaders = Effect.gen(function* () {
+	const raw = yield* Config.option(Config.Redacted("OTEL_EXPORTER_OTLP_HEADERS"))
+	return Option.match(raw, {
+		onSome: (value) => parseOtlpHeaders(Redacted.value(value)),
+		onNone: (): Record<string, string> => ({}),
 	})
 })

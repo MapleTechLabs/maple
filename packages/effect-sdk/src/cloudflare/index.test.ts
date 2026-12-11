@@ -408,3 +408,37 @@ describe("MapleCloudflareSDK.make requestLayer", () => {
 		}
 	})
 })
+
+describe("MapleCloudflareSDK.make head sampling and export headers", () => {
+	let restore: () => void
+
+	afterEach(() => {
+		restore?.()
+	})
+
+	const flushed = async (config: Parameters<typeof make>[0], bindings: Record<string, string>) => {
+		const { calls, restore: r } = setupFetch()
+		restore = r
+		const telemetry = make(config)
+		await Effect.runPromise(Effect.void.pipe(Effect.withSpan("op"), Effect.provide(telemetry.layer)))
+		await telemetry.flush(bindings)
+		return Arr.filter(calls, (c) => Str.endsWith("/v1/traces")(c.url))
+	}
+
+	it("drops the traces the traceSampleRate option rejects", async () => {
+		expect(await flushed({ serviceName: "unit-test", traceSampleRate: 0 }, env)).toEqual([])
+		expect(await flushed({ serviceName: "unit-test", traceSampleRate: 1 }, env)).toHaveLength(1)
+	})
+
+	it("does not read the sampler from bindings, which arrive after the first span", async () => {
+		const bindings = { ...env, OTEL_TRACES_SAMPLER: "always_off" }
+		expect(await flushed({ serviceName: "unit-test" }, bindings)).toHaveLength(1)
+	})
+
+	it("adds OTEL_EXPORTER_OTLP_HEADERS from bindings, with the ingest key winning", async () => {
+		const bindings = { ...env, OTEL_EXPORTER_OTLP_HEADERS: "X-Scope-OrgID=team-a,Authorization=nope" }
+		const [call] = await flushed({ serviceName: "unit-test" }, bindings)
+		expect(call?.headers["x-scope-orgid"]).toBe("team-a")
+		expect(call?.headers.authorization).toBe("Bearer secret")
+	})
+})

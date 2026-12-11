@@ -52,6 +52,21 @@ describe("buildResolved", () => {
 		expect(local.headers).not.toHaveProperty("authorization")
 	})
 
+	vitestIt("merges extra headers under the SDK's own, and counts their Authorization as a key", () => {
+		const policy = { userAgent: "test", keyless: "disable-at-maple-ingest" } as const
+		const extra = { "x-scope-orgid": "team-a", "content-type": "text/plain", authorization: "Bearer env" }
+		const keyless = buildResolved({ ...keylessTo("https://ingest.maple.dev"), headers: extra }, policy)
+		expect(keyless.noOp).toBe(false)
+		expect(keyless.headers.authorization).toBe("Bearer env")
+		expect(keyless.headers["x-scope-orgid"]).toBe("team-a")
+		expect(keyless.headers["content-type"]).toBe("application/json")
+		const keyed = buildResolved(
+			{ ...keylessTo("https://ingest.maple.dev"), ingestKey: Redacted.make("test-key"), headers: extra },
+			policy,
+		)
+		expect(keyed.headers.authorization).toBe("Bearer test-key")
+	})
+
 	vitestIt("sends keyless writes without Authorization under the send policy", () => {
 		const sent = buildResolved(keylessTo("https://ingest.maple.dev"), {
 			userAgent: "test",

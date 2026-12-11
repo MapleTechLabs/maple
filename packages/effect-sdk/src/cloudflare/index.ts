@@ -49,6 +49,7 @@ import {
 import { type LogBuffer, makeLogBuffer } from "../shared/flushable-logger.js"
 import { makeMetricBuffer } from "../shared/flushable-metrics.js"
 import { makeSpanBuffer, type SpanBuffer } from "../shared/flushable-tracer.js"
+import { headSamplerAt, type MapleSamplingOptions } from "../shared/head-sampler.js"
 import type { MapleSpanOptions } from "../shared/span-options.js"
 
 export type { FinishedSpan, MapleSpanOptions } from "../shared/span-options.js"
@@ -57,7 +58,7 @@ import { resolveResourceFromEnv } from "../server/resource.js"
 import { SDK_VERSION } from "../version.js"
 import type { MapleRegion } from "@maple/browser-session/region"
 
-export interface Config extends MapleSpanOptions {
+export interface Config extends MapleSpanOptions, MapleSamplingOptions {
 	/**
 	 * Service name reported in traces, logs, and metrics. Defaults to `env.OTEL_SERVICE_NAME`,
 	 * then `"unknown"`.
@@ -160,7 +161,8 @@ const resolveOnce = (env: Record<string, unknown>, config: Config): Resolved => 
 }
 
 export const make = (config: Config = {}): Telemetry => {
-	const spans: SpanBuffer = makeSpanBuffer(config)
+	// The option only: `env` arrives with the first flush, after the first spans have started.
+	const spans: SpanBuffer = makeSpanBuffer({ ...config, sampler: headSamplerAt(config.traceSampleRate) })
 	const logs: LogBuffer = makeLogBuffer({ excludeLogSpans: config.excludeLogSpans })
 	const metrics = makeMetricBuffer()
 
