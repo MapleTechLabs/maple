@@ -101,7 +101,7 @@ describe("migration 0077's plan against the cluster", () => {
 				return ready === undefined ? "" : `{"name":"ready"}\n`
 			if (Str.startsWith("SELECT DISTINCT partition_id")(sql))
 				return Arr.join(
-					Arr.map(ready ?? [], (p) => `{"p":"${p}"}\n`),
+					Arr.map(ready ?? [], (p) => `${JSON.stringify({ p })}\n`),
 					"",
 				)
 			return ""
@@ -186,10 +186,10 @@ describe("migration 0077's plan against the cluster", () => {
 			`CREATE TABLE ${staging} AS \`maple\`.\`trace_facets_hourly\``,
 			`SYSTEM STOP MERGES ${staging}`,
 			`INSERT INTO ${staging} SELECT * REPLACE (toUInt16(30) AS RetentionDays) FROM (SELECT * FROM \`maple\`.\`trace_facets_hourly\` WHERE RetentionDays = 0)`,
-			`SELECT throwIf((SELECT count() FROM ${staging}) != (SELECT count() FROM \`maple\`.\`trace_facets_hourly\` WHERE RetentionDays = 0), 'trace_facets_hourly_retention_repair does not hold every 0 row of trace_facets_hourly; rerun the apply') FORMAT Null`,
+			`SELECT throwIf((SELECT count() FROM ${staging}) != (SELECT count() FROM \`maple\`.\`trace_facets_hourly\` WHERE RetentionDays = 0), 'trace_facets_hourly_retention_repair does not hold every 0 row of trace_facets_hourly\\x3B rerun the apply') FORMAT Null`,
 			`RENAME TABLE ${staging} TO \`maple\`.\`trace_facets_hourly_retention_repair_ready\``,
 			"ALTER TABLE `maple`.`trace_facets_hourly` DELETE WHERE RetentionDays = 0 SETTINGS mutations_sync = 2",
-			"SELECT throwIf((SELECT count() FROM (SELECT DISTINCT partition_id AS p FROM system.parts WHERE database = 'maple' AND table = 'trace_facets_hourly_retention_repair_ready' AND active AND rows > 0)) > 0, 'trace_facets_hourly_retention_repair_ready still holds rows not moved back to trace_facets_hourly; rerun the apply') FORMAT Null",
+			"SELECT throwIf((SELECT count() FROM (SELECT DISTINCT partition_id AS p FROM system.parts WHERE database = 'maple' AND table = 'trace_facets_hourly_retention_repair_ready' AND active AND rows > 0)) > 0, 'trace_facets_hourly_retention_repair_ready still holds rows not moved back to trace_facets_hourly\\x3B rerun the apply') FORMAT Null",
 			"DROP TABLE IF EXISTS `maple`.`trace_facets_hourly_retention_repair_ready`",
 		])
 	})
@@ -203,7 +203,7 @@ describe("migration 0077's plan against the cluster", () => {
 			"ALTER TABLE `maple`.`trace_index` DELETE WHERE RetentionDays = 0 SETTINGS mutations_sync = 2",
 			"ALTER TABLE `maple`.`trace_index_retention_repair_ready` MOVE PARTITION ID '20261124' TO TABLE `maple`.`trace_index`",
 			"ALTER TABLE `maple`.`trace_index_retention_repair_ready` MOVE PARTITION ID '20261125' TO TABLE `maple`.`trace_index`",
-			"SELECT throwIf((SELECT count() FROM (SELECT DISTINCT partition_id AS p FROM system.parts WHERE database = 'maple' AND table = 'trace_index_retention_repair_ready' AND active AND rows > 0)) > 0, 'trace_index_retention_repair_ready still holds rows not moved back to trace_index; rerun the apply') FORMAT Null",
+			"SELECT throwIf((SELECT count() FROM (SELECT DISTINCT partition_id AS p FROM system.parts WHERE database = 'maple' AND table = 'trace_index_retention_repair_ready' AND active AND rows > 0)) > 0, 'trace_index_retention_repair_ready still holds rows not moved back to trace_index\\x3B rerun the apply') FORMAT Null",
 			"DROP TABLE IF EXISTS `maple`.`trace_index_retention_repair_ready`",
 		])
 	})
@@ -282,5 +282,35 @@ describe("migration 0077's plan against the cluster", () => {
 		// No column: the key ALTER never ran, so nothing can store its 0.
 		expect(defaultRestored(restore, "")).toBe(true)
 		expect(defaultRestored(restore, '{"default_expression":""}\n')).toBe(false)
+	})
+
+	it("escapes backslashes and quotes in database and partition literals", async () => {
+		const evilDb = "x\\' OR 1=1 --"
+		const cluster = clusterWith([], ["trace_index"], true, ["2026\\' OR 1=1 --"])
+		const steps = await expandMigrationToSteps(migration_0077_retention_storage, evilDb, cluster.exec)
+		const restore = Option.getOrThrow(
+			Arr.findFirst(steps, (step) => step.restoreBeforeRestart !== undefined).pipe(
+				Option.flatMapNullishOr((step) => step.restoreBeforeRestart),
+			),
+		)
+		expect(restore.verifySql).toContain("WHERE database = 'x\\\\\\' OR 1=1 --'")
+		expect(
+			Arr.some(cluster.executed, (sql) => Str.includes("WHERE database = 'x\\\\\\' OR 1=1 --'")(sql)),
+		).toBe(true)
+		const repair = Option.getOrThrow(
+			Arr.findFirst(steps, (step) => step.repair?.spec.table === "trace_index").pipe(
+				Option.flatMapNullishOr((step) => step.repair),
+			),
+		)
+		cluster.executed.length = 0
+		await runZeroKeyRepair(repair, cluster.exec)
+		expect(
+			Arr.some(cluster.executed, (sql) => Str.includes("WHERE database = 'x\\\\\\' OR 1=1 --'")(sql)),
+		).toBe(true)
+		expect(
+			Arr.some(cluster.executed, (sql) =>
+				Str.includes("MOVE PARTITION ID '2026\\\\\\' OR 1=1 --'")(sql),
+			),
+		).toBe(true)
 	})
 })

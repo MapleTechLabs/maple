@@ -18,6 +18,7 @@ export const gatewayTuningEnv: Config.Config<PlainEnv> = Config.all([
 	optionalPlain("INGEST_BATCH_MAX_WAIT_MS"),
 	optionalPlain("INGEST_ORG_QUEUE_MAX_BYTES"),
 	optionalPlain("INGEST_ORG_MAX_IN_FLIGHT"),
+	optionalPlain("INGEST_PUBLIC_KEY_RATE_LIMIT_RPS"),
 	optionalPlain("INGEST_GCP_ORG_MAX_IN_FLIGHT"),
 	optionalPlain("INGEST_REQUEST_TIMEOUT_SECS"),
 	optionalPlain("INGEST_QUEUE_MAX_AGE_SECS"),

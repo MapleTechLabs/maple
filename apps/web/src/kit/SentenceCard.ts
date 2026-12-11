@@ -17,11 +17,7 @@ import { HStack, VStack } from "@maple/views/kit/Stack"
 import { StatusDot } from "@maple/views/kit/StatusDot"
 import { Typography } from "@maple/views/kit/Typography"
 import { Array as Arr } from "effect"
-import {
-	type SentenceCardStatus,
-	sentenceCardHeadingId,
-	sentenceCardSummaryId,
-} from "./sentence-card"
+import { type SentenceCardStatus, sentenceCardHeadingId, sentenceCardSummaryId } from "./sentence-card"
 
 export { sentenceCardHeadingId, sentenceCardSummaryId }
 
@@ -214,12 +210,15 @@ export const SentenceRow = <M>(h: Html.H<M>, className?: string) =>
 /** Words and their control kept together, so a wrap never strands the control. */
 export const SentencePhrase = <M>(h: Html.H<M>) => h.span.class("inline-flex min-w-0 items-center gap-2")
 
-/** A sentence row with the notes that belong to it (a hint, what it was) under it. */
+/**
+ * A sentence row with the notes that belong to it (a hint, what it was) under it. Always
+ * wrapped, so a note coming or going never moves the row and remounts its controls.
+ */
 export const SentenceClause = <M, const C extends View.Children<M>>(
 	h: Html.H<M>,
 	row: View.Content<M>,
 	notes: C,
-) => (notes.length === 0 ? row : h.div.class("flex min-w-0 flex-col gap-1.5").children(row, ...notes))
+) => h.div.class("flex min-w-0 flex-col gap-1.5").children(row, ...notes)
 
 /** A titled group of sentence rows inside a card, ruled off from the one above. */
 export const SentenceSection = <M>(
