@@ -450,14 +450,16 @@ describe("no-manual-undefined-map: the fix", () => {
 			`declare const api: { size: (value: string) => number }`,
 			`declare const n: number | undefined`,
 			`declare const g: <A>(value: A) => A`,
+			`declare const maybe: ((value: string) => string) | undefined`,
 			`export const a = x === undefined ? undefined : Str.trim(x)`,
 			`export const b = n === undefined ? undefined : Math.floor(n)`,
-			// A method may read `this`, and `!`, `as`, type arguments and comments would be dropped.
+			// A method may read `this`; `!`, `as`, `?.`, type arguments and comments would be dropped.
 			`export const c = x === undefined ? undefined : api.size(x)`,
 			`export const d = x === undefined ? undefined : f(x)!`,
 			`export const e = x === undefined ? undefined : g<string>(x)`,
 			`export const h = x === undefined ? undefined : f(/* trimmed upstream */ x)`,
 			`export const i = x === undefined ? undefined : f(x, 1)`,
+			`export const j = x === undefined ? undefined : maybe?.(x)`,
 		])
 		expect(reports).toEqual([])
 		expect(output).toContain(`a = ${mapped("x", "Str.trim")}`)
@@ -467,6 +469,7 @@ describe("no-manual-undefined-map: the fix", () => {
 		expect(output).toContain(`e = ${mapped("x", "(x) => g<string>(x)")}`)
 		expect(output).toContain(`h = ${mapped("x", "(x) => f(/* trimmed upstream */ x)")}`)
 		expect(output).toContain(`i = ${mapped("x", "(x) => f(x, 1)")}`)
+		expect(output).toContain(`j = ${mapped("x", "(x) => maybe?.(x)")}`)
 	})
 
 	test("the parameter never captures a name the branch already reads", () => {
