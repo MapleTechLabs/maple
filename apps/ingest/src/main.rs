@@ -23326,6 +23326,56 @@ mod tests {
         }
 
         /// What the org's own sampling or ingest rules drop was not rejected.
+        /// A forwarding collector never sees the items the gateway left out, so its reply cannot
+        /// report them: the gateway answers for them itself, and relays the reply otherwise.
+        #[tokio::test]
+        async fn items_left_out_before_a_collector_are_reported_by_the_gateway() {
+            let (forward_url, mut forward_rx) = spawn_capturing_logs_collector().await;
+            let queue_dir = unique_main_test_dir("partial-relayed");
+            let store = Arc::new(FakeKeyStore::default());
+            let raw_key = "maple_src_partial_relayed_key_000000000000000";
+            let source = source_config(Some(r#"["logs"]"#), None, "[]");
+            store.insert_source(raw_key, source_row("org_partial_relayed", source));
+            let state =
+                test_app_state(Arc::clone(&store), queue_dir.clone(), forward_url, Duration::from_secs(30))
+                    .await;
+            let state = Arc::new(state);
+            let logs = |records: serde_json::Value| {
+                let body =
+                    serde_json::json!({"resourceLogs": [{"scopeLogs": [{"logRecords": records}]}]});
+                serde_json::to_vec(&body).unwrap()
+            };
+            let (good, bad) = (
+                serde_json::json!({"timeUnixNano": "1"}),
+                serde_json::json!({"timeUnixNano": "soon"}),
+            );
+            // A JSON export is forwarded as JSON, without the record that did not decode.
+            let forwarded_records = |body: Bytes| {
+                let request: serde_json::Value = serde_json::from_slice(&body).expect("forwarded JSON");
+                let records = &request["resourceLogs"][0]["scopeLogs"][0]["logRecords"];
+                records.as_array().map_or(0, Vec::len)
+            };
+
+            let body = logs(serde_json::json!([good, bad, good]));
+            let (status, _, reply) =
+                export(&state, raw_key, "application/json", Signal::Logs, body).await;
+            assert_eq!(status, StatusCode::OK);
+            let reply: serde_json::Value = serde_json::from_slice(&reply).unwrap();
+            assert_eq!(reply["partialSuccess"]["rejectedLogRecords"], "1", "{reply}");
+            let forwarded = forward_rx.recv().await.expect("the rest is forwarded");
+            assert_eq!(forwarded_records(forwarded), 2);
+
+            // Nothing left out: the collector's own answer (an empty 200 here) is relayed.
+            let body = logs(serde_json::json!([good]));
+            let (status, _, reply) =
+                export(&state, raw_key, "application/json", Signal::Logs, body).await;
+            assert_eq!(status, StatusCode::OK);
+            assert!(reply.is_empty(), "{reply:?}");
+            assert_eq!(forwarded_records(forward_rx.recv().await.unwrap()), 1);
+
+            drop(std::fs::remove_dir_all(&queue_dir));
+        }
+
         #[tokio::test]
         async fn chosen_drops_are_not_a_partial_success() {
             let queue_dir = unique_main_test_dir("partial-chosen");
