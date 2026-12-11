@@ -129,6 +129,25 @@ describe("list_infra cloud kinds", () => {
 		expect(markdown(unconnected)).not.toContain("come from the Google Cloud integration")
 	})
 
+	it("refuses a filter a cloud kind's rows do not carry, instead of an empty list", async () => {
+		const supabase = await call("list_infra", { kind: "supabase_projects", region: "us-east-1" })
+		const aws = await call("list_infra", { kind: "aws_resources", namespace: "default" })
+		expect([supabase.isError, aws.isError]).toEqual([true, true])
+		expect(markdown(supabase)).toContain('kind="supabase_projects" takes search, status')
+		expect(markdown(aws)).toContain("cannot be filtered by namespace")
+		expect(markdown(aws)).toContain("takes cluster, resource_type, region, project, search, status")
+	})
+
+	it("inspect_infra refuses a tab of the other cloud and names the kind that has it", async () => {
+		const result = await call("inspect_infra", {
+			kind: "gcp_workload",
+			name: CLOUD_WORLD.cloudRunService,
+			resource_type: "ec2",
+		})
+		expect(result.isError).toBe(true)
+		expect(markdown(result)).toContain('resource_type="ec2" is a tab of kind="aws_resource"')
+	})
+
 	it("says Google Cloud workloads are not judged when status is passed", async () => {
 		const text = markdown(await call("list_infra", { kind: "gcp_workloads", status: "hot" }))
 		expect(text).toContain("Note: Google Cloud workloads are not judged against a threshold")

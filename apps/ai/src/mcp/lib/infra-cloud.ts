@@ -49,20 +49,19 @@ export const isCloudEntityKind = (kind: string): kind is CloudEntityKind =>
 export const RESOURCE_TYPES = [...AWS_INFRA_KIND_IDS, ...GCP_INFRA_SERVICE_IDS] as const
 export type ResourceType = (typeof RESOURCE_TYPES)[number]
 
-/** The cloud kind whose page has this tab, when `kind` is the other cloud's: that list can match nothing. */
-export const cloudKindListing = (
-	kind: string | undefined,
-	resourceType: string | undefined,
-): Option.Option<"aws_resources" | "gcp_workloads"> => {
-	const owner = Arr.some(AWS_INFRA_KIND_IDS, (id) => id === resourceType)
-		? Option.some("aws_resources" as const)
-		: Arr.some(GCP_INFRA_SERVICE_IDS, (id) => id === resourceType)
-			? Option.some("gcp_workloads" as const)
-			: Option.none()
-	return Option.filter(
-		owner,
-		(listing) => (kind === "aws_resources" || kind === "gcp_workloads") && kind !== listing,
+/** Each cloud whose page has tabs: its list kind, its entity kind and the tab ids. */
+const TAB_CLOUDS = [
+	{ list: "aws_resources", entity: "aws_resource", tabs: AWS_INFRA_KIND_IDS },
+	{ list: "gcp_workloads", entity: "gcp_workload", tabs: GCP_INFRA_SERVICE_IDS },
+] as const
+
+/** The cloud whose page has this tab, when `kind` (list or entity) is the other cloud's: that read can match nothing. */
+export const cloudOfMisplacedTab = (kind: string | undefined, resourceType: string | undefined) => {
+	const owner = Arr.findFirst(TAB_CLOUDS, (cloud) =>
+		Arr.some<string>(cloud.tabs, (id) => id === resourceType),
 	)
+	const asked = Arr.findFirst(TAB_CLOUDS, (cloud) => cloud.list === kind || cloud.entity === kind)
+	return Option.filter(owner, (cloud) => Option.isSome(asked) && asked.value !== cloud)
 }
 
 /** A row and the identity values its page keys it by, which the per-resource reads take back. */

@@ -1,4 +1,4 @@
-import { Effect, Option, Schema, Array as Arr } from "effect"
+import { Effect, Option, Schema, Array as Arr, String as Str } from "effect"
 import type { InfraEntityRow, InfraKindSection } from "@maple/domain/mcp-outputs"
 import { McpInvalidInputError, type McpToolRegistrar } from "./types"
 import { warehouseToMcpHandlers } from "../lib/map-warehouse-error"
@@ -16,7 +16,7 @@ import {
 	type ProviderKind,
 } from "../lib/infra-params"
 import { PROVIDER_OF, listProviderKind } from "../lib/infra-providers"
-import { RESOURCE_TYPES, cloudKindListing, isCloudKind } from "../lib/infra-cloud"
+import { RESOURCE_TYPES, cloudOfMisplacedTab, isCloudKind } from "../lib/infra-cloud"
 import { resourceFilterOf, tracesCall } from "../lib/infra-pivots"
 import { IntegrationInventoryService } from "@maple/backend/services/integrations/IntegrationInventoryService"
 import {
@@ -158,7 +158,10 @@ export function registerListInfraTool(server: McpToolRegistrar) {
 		phrases: ["Listing infrastructure", "Checking hosts, pods, containers and providers"],
 		handler: Effect.fn("McpTool.listInfra")(function* (params) {
 			// A tab of the other cloud matches nothing here, and an empty list would blame the integration.
-			const listing = cloudKindListing(params.kind, params.resource_type)
+			const listing = Option.map(
+				cloudOfMisplacedTab(params.kind, params.resource_type),
+				(cloud) => cloud.list,
+			)
 			if (Option.isSome(listing)) {
 				return yield* new McpInvalidInputError({
 					message: `resource_type="${params.resource_type}" is a tab of ${KIND_NOUN[listing.value]}, not of ${params.kind === undefined ? "this kind" : KIND_NOUN[params.kind]}.`,
@@ -185,6 +188,25 @@ export function registerListInfraTool(server: McpToolRegistrar) {
 				project: params.project,
 				status: params.status,
 				includeEnded: params.include_ended,
+			}
+			// A cloud kind's rows carry only its own scoping fields: any other filter drops every row.
+			const cloudKind = params.kind !== undefined && isCloudKind(params.kind) ? params.kind : undefined
+			const unusable =
+				cloudKind === undefined
+					? Option.none()
+					: Arr.findFirst(
+							SCOPING_FILTERS,
+							(key) => filters[key] !== undefined && !KIND_FILTERS[cloudKind].has(key),
+						)
+			if (cloudKind !== undefined && Option.isSome(unusable)) {
+				const takes = Arr.map(
+					Arr.filter(SCOPING_FILTERS, (key) => KIND_FILTERS[cloudKind].has(key)),
+					Str.camelToSnake,
+				)
+				return yield* new McpInvalidInputError({
+					message: `${KIND_NOUN[cloudKind]} cannot be filtered by ${Str.camelToSnake(unusable.value)}: their rows have none. kind="${cloudKind}" takes ${Arr.join([...takes, "search", "status"], ", ")}.`,
+					parameter: Str.camelToSnake(unusable.value),
+				})
 			}
 
 			// Provider kinds cost a fleet rollup each, so the overview only reads the connected ones.

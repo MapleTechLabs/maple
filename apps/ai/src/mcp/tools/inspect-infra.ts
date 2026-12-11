@@ -1,6 +1,6 @@
 import { Effect, Option, Schema, Array as Arr, Record as Rec, String as Str } from "effect"
 import { type InfraSeriesStats } from "@maple/domain/mcp-outputs"
-import type { McpToolRegistrar } from "./types"
+import { McpInvalidInputError, type McpToolRegistrar } from "./types"
 import { warehouseToMcpHandlers } from "../lib/map-warehouse-error"
 import { withTenantExecutor } from "../lib/query-warehouse"
 import { CurrentMcpTenant } from "../tenant"
@@ -9,7 +9,7 @@ import * as P from "../lib/params"
 import { doc, type DocBlock, type NextCall } from "../lib/tool-doc"
 import { WORKLOAD_KINDS, bucketSecondsFor } from "../lib/infra"
 import { entityKind } from "../lib/infra-params"
-import { RESOURCE_TYPES, isCloudEntityKind } from "../lib/infra-cloud"
+import { RESOURCE_TYPES, cloudOfMisplacedTab, isCloudEntityKind } from "../lib/infra-cloud"
 import { logVolumeCall, logsCall, resourceFilterOf, servicesCall, tracesCall } from "../lib/infra-pivots"
 import { inspectInfra } from "../lib/infra-inspect"
 import { ZONE_DIMENSIONS, ZONE_SECTIONS, inspectProvider, isProviderEntityKind } from "../lib/infra-providers"
@@ -185,6 +185,14 @@ export function registerInspectInfraTool(server: McpToolRegistrar) {
 		permission: "telemetry:read",
 		phrases: ["Inspecting infrastructure", "Checking resource usage"],
 		handler: Effect.fn("McpTool.inspectInfra")(function* (params) {
+			// A tab of the other cloud finds nothing, which would read as "never seen": say which kind has it.
+			const misplaced = cloudOfMisplacedTab(params.kind, params.resource_type)
+			if (Option.isSome(misplaced)) {
+				return yield* new McpInvalidInputError({
+					message: `resource_type="${params.resource_type}" is a tab of kind="${misplaced.value.entity}", not of kind="${params.kind}".`,
+					parameter: "resource_type",
+				})
+			}
 			const { st, et } = yield* WINDOW.resolve(params, TOOL)
 			const tenant = yield* CurrentMcpTenant
 			yield* Effect.annotateCurrentSpan({ orgId: tenant.orgId, kind: params.kind })
