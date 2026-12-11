@@ -115,4 +115,23 @@ export const PROFILES_PROFILE: NonNullable<ServiceProfile> = {
 	durationNano: 3600 * 1000 * MS,
 	truncated: false,
 	stacks: STACKS,
+	sampleTypes: [
+		{ sampleType: "cpu", sampleUnit: "nanoseconds", value: totalValue },
+		{ sampleType: "wall", sampleUnit: "nanoseconds", value: 7200 * 1000 * MS },
+		{ sampleType: "alloc_space", sampleUnit: "bytes", value: 48_300_000_000 },
+	],
+	dimensions: {
+		instances: ["checkout-api-7d9f8b6c4-k2xqp", "checkout-api-7d9f8b6c4-w8hnt"],
+		pods: ["checkout-api-7d9f8b6c4-k2xqp", "checkout-api-7d9f8b6c4-w8hnt"],
+		threads: ["main", "worker-1", "worker-2"],
+	},
+}
+
+/** The same window under a filter nothing matched: the controls stay, the chart gives way. */
+export const PROFILES_NO_MATCH: NonNullable<ServiceProfile> = {
+	...PROFILES_PROFILE,
+	totalValue: 0,
+	totalStacks: 0,
+	durationNano: 0,
+	stacks: [],
 }
