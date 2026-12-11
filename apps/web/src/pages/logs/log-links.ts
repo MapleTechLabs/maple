@@ -21,9 +21,8 @@ export const logPageHref = (logKey: string): string =>
 
 export const LOG_PAGE_PATH = logPageHref("")
 
-/** The trace page at the log's instant, with the log's span selected when the log names one. */
-export const logTraceHref = (traceId: string, spanId: string | undefined, timestamp: string): string =>
-	remembered(traceHrefs, `${traceId}\u0000${spanId ?? ""}\u0000${timestamp}`, () =>
+const traceHref = (traceId: string, spanId: string | undefined, timestamp: string | undefined): string =>
+	remembered(traceHrefs, `${traceId}\u0000${spanId ?? ""}\u0000${timestamp ?? ""}`, () =>
 		hrefOf(
 			AppRoute.Trace({
 				traceId,
@@ -36,3 +35,11 @@ export const logTraceHref = (traceId: string, spanId: string | undefined, timest
 			}),
 		),
 	)
+
+/** The trace page at the log's instant, with the log's span selected when the log names one. */
+export const logTraceHref = (traceId: string, spanId: string | undefined, timestamp: string): string =>
+	traceHref(traceId, spanId, timestamp)
+
+/** A stream row's link: the whole trace (no time bound, as a long trace needs), at the log's span. */
+export const logRowTraceHref = (traceId: string, spanId: string | undefined): string =>
+	traceHref(traceId, spanId, undefined)

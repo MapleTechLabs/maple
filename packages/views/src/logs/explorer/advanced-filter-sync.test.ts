@@ -109,6 +109,13 @@ describe("the severity floor in a where clause", () => {
 		expect(parseLogsWhereClause("severity >= 14").filters.minSeverity).toBe(14)
 	})
 
+	it("keeps the higher of two floors, whatever their order: the clauses are ANDed", () => {
+		expect(parseLogsWhereClause('severity >= "ERROR" AND severity >= "WARN"').filters.minSeverity).toBe(
+			17,
+		)
+		expect(parseLogsWhereClause('severity >= "WARN" AND severity > "WARN"').filters.minSeverity).toBe(17)
+	})
+
 	it("warns on a value that names no level instead of dropping the floor silently", () => {
 		const { filters, warnings } = parseLogsWhereClause('severity >= "loud" AND severity > "FATAL"')
 		expect(filters.minSeverity).toBeUndefined()

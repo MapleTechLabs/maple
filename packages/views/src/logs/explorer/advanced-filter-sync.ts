@@ -79,7 +79,8 @@ export function parseLogsWhereClause(whereClause: string | undefined): {
 						)
 						return parsed
 					},
-					onSome: (minSeverity) => ({ ...parsed, minSeverity }),
+					// Clauses are ANDed, so of two floors the higher one holds.
+					onSome: (floor) => ({ ...parsed, minSeverity: Math.max(floor, parsed.minSeverity ?? 0) }),
 				})
 			if (key === "severity" && !isEquality) {
 				unsupported("=, !=, >= and >")

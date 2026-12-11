@@ -7,7 +7,7 @@ import { Option } from "effect"
 import { AppRoute, hrefOf } from "../../route"
 import type { LogsSearch } from "../../route/search"
 import { getActiveInfraCorrelations } from "../../kit/infra-correlation/correlations"
-import { logPageHref, logTraceHref } from "./log-links"
+import { logPageHref, logRowTraceHref } from "./log-links"
 
 export type Search = typeof LogsSearch.Type
 
@@ -33,7 +33,7 @@ export const logsHref = (search: SearchInput): string =>
 
 /** The trace page at the log's span, and the standalone `/logs/$logId` page. */
 export const LOG_LINKS: LogRowLinks = {
-	trace: logTraceHref,
+	trace: logRowTraceHref,
 	log: Option.some(logPageHref),
 }
 

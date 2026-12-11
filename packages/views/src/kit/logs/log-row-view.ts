@@ -124,7 +124,7 @@ const formatWith = (formatter: Intl.DateTimeFormat, epochMs: number): string =>
 
 /** Where a row links: the app's trace page (at the log's span), and its standalone log page if it has one. */
 export interface LogRowLinks {
-	readonly trace: (traceId: string, spanId: string | undefined, timestamp: string) => string
+	readonly trace: (traceId: string, spanId: string | undefined) => string
 	readonly log: Option.Option<(logKey: string) => string>
 }
 
@@ -177,9 +177,7 @@ export const toLogRowView = (
 		hiddenLinesLabel: lines.length > 1 ? countLabel(lines.length - 1, "line") : "",
 		rawBody: log.body,
 		traceHref:
-			log.traceId === undefined || log.traceId === ""
-				? ""
-				: links.trace(log.traceId, log.spanId, log.timestamp),
+			log.traceId === undefined || log.traceId === "" ? "" : links.trace(log.traceId, log.spanId),
 		logHref: Option.match(links.log, { onNone: () => "", onSome: (href) => href(encodeLogKey(log)) }),
 		pinned: Arr.map(pinnedColumns, (key) => {
 			const value = log.logAttributes[key] ?? log.resourceAttributes[key] ?? EMPTY_VALUE

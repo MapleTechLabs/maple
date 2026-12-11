@@ -36,7 +36,7 @@ export const logsFacetsInput = (filters: LogsFilterInput): GetLogsFacetsInput =>
 	resourceAttributeFilters: filters.resourceAttributeFilters,
 })
 
-/** The histogram's filters: every one the list takes, so its bars count what the stream lists. */
+/** The histogram's filters: every one the explorer sets, so its bars count what the stream lists. */
 export const logVolumeFilters = (filters: LogsFilterInput): CustomChartTimeSeriesInput["filters"] => ({
 	serviceNames: filters.serviceNames,
 	severities: filters.severities,

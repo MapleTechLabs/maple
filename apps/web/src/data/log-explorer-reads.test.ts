@@ -9,4 +9,8 @@ describe("logVolumeFilters", () => {
 			serviceNames: ["api"],
 		})
 	})
+
+	it("sends the severity floor too", () => {
+		expect(logVolumeFilters({ minSeverity: 13 })).toMatchObject({ minSeverity: 13 })
+	})
 })
