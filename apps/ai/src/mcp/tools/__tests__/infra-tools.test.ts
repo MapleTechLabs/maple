@@ -1,5 +1,6 @@
 import { afterAll, beforeAll, describe, expect, it } from "vitest"
-import { Schema, Array as Arr, String as Str } from "effect"
+import { Option, Schema, Array as Arr, String as Str } from "effect"
+import { resourceFilterOf } from "../../lib/infra-pivots"
 import { DiagnoseServiceOutput, InspectInfraOutput, ListInfraOutput } from "@maple/domain/mcp-outputs"
 import type { McpToolResult } from "../types"
 import { installFakeWarehouse, restoreWarehouse, type FixtureRule } from "../../__evals__/fake-warehouse"
@@ -203,7 +204,34 @@ describe("inspect_infra", () => {
 		const container = markdown(
 			await call("inspect_infra", { kind: "container", name: INFRA_WORLD.hotContainer }),
 		)
-		expect(container).toMatch(/search_traces attribute_key="container\.(id|name)" attribute_value="/)
+		// The collector reported this container's id, which does not repeat across hosts as a name does.
+		expect(container).toContain('search_traces attribute_key="container.id" attribute_value="c0ffee9"')
+		expect(container).not.toContain('attribute_key="container.name"')
+	})
+
+	it("falls back to a container's name and host when no id was reported", () => {
+		const named = Option.getOrThrow(
+			resourceFilterOf({ kind: "container", name: "web", host: "docker-01", details: {} }),
+		)
+		expect([named.key, named.value, named.within?.key, named.within?.value]).toEqual([
+			"container.name",
+			"web",
+			"host.name",
+			"docker-01",
+		])
+		const identified = Option.getOrThrow(
+			resourceFilterOf({
+				kind: "container",
+				name: "web",
+				host: "docker-01",
+				details: { "container id": "abc123" },
+			}),
+		)
+		expect([identified.key, identified.value, identified.within]).toEqual([
+			"container.id",
+			"abc123",
+			undefined,
+		])
 	})
 
 	it("offers the traces of the hot pod a list flags, and none in an overview", async () => {

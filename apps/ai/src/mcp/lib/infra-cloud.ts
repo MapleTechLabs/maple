@@ -269,7 +269,15 @@ const fetchAws = (window: InfraWindow, only: ResourceType | undefined) =>
 			kinds,
 			(kind) =>
 				read(kind, "hourly").pipe(
-					Effect.catchIf(isMissingAwsMetricsHourly, () => read(kind, "raw")),
+					Effect.catchIf(isMissingAwsMetricsHourly, () =>
+						Effect.gen(function* () {
+							yield* Effect.logWarning(
+								"aws_metrics_hourly is absent on this cluster; reading raw AWS metric points. Apply ClickHouse schema to restore the fast path.",
+							).pipe(Effect.annotateLogs({ orgId: params.orgId }))
+							yield* Effect.annotateCurrentSpan("query.rollup.fallback", true)
+							return yield* read(kind, "raw")
+						}),
+					),
 					Effect.map((points) => awsRows(kind, points)),
 				),
 			{ concurrency: 3 },

@@ -111,6 +111,12 @@ describe("list_infra cloud kinds", () => {
 		const text = markdown(result)
 		expect(text).toContain("Nothing matched these filters.")
 		expect(text).not.toContain("No AWS resources reported")
+		// A Google Cloud tab on the AWS kind is a filter that matches nothing too, not a missing integration.
+		const otherCloud = markdown(
+			await call("list_infra", { kind: "aws_resources", resource_type: "cloudRun" }),
+		)
+		expect(otherCloud).toContain("Nothing matched these filters.")
+		expect(otherCloud).not.toContain("No AWS resources reported")
 	})
 
 	it("says Google Cloud workloads are not judged when status is passed", async () => {

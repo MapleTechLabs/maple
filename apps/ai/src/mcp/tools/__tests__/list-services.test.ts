@@ -83,9 +83,10 @@ const overviewRow = (
 	commits: [],
 })
 
+// The quiet namespace comes first in row order and in name order, so only throughput puts it second.
 const OVERVIEW = [
+	overviewRow("ledger", "canary", "staging", 300),
 	overviewRow("ledger", "payments", "production", 9_000),
-	overviewRow("ledger", "payments-canary", "staging", 300),
 	overviewRow("catalog-search", "shop", "production", 4_000),
 	overviewRow("cron-sweeper", "", "production", 12),
 ]
@@ -118,7 +119,7 @@ describe("list_services namespace", () => {
 		assert.deepEqual(
 			Arr.map(listed, (service) => [service.name, service.namespaces]),
 			[
-				["ledger", ["payments", "payments-canary"]],
+				["ledger", ["payments", "canary"]],
 				["catalog-search", ["shop"]],
 				["cron-sweeper", undefined],
 			],
