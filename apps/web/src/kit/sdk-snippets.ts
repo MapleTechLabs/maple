@@ -51,12 +51,21 @@ export interface SdkSnippet {
  */
 export const HTTP_PROTOCOL_LINE = `export OTEL_EXPORTER_OTLP_PROTOCOL="http/protobuf"`
 
+/**
+ * The environment and version a service reports, as example values to edit. Maple files a service
+ * under `deployment.environment.name`; one that sends none shows up in no environment.
+ */
+export const RESOURCE_ATTRIBUTES = "deployment.environment.name=production,service.version=1.0.0"
+
+export const RESOURCE_ATTRIBUTES_LINE = `export OTEL_RESOURCE_ATTRIBUTES="${RESOURCE_ATTRIBUTES}"`
+
 const otlpEnv = (serviceName: string, protocol: "default" | "http" = "default"): SnippetBlock => ({
 	label: "Environment",
 	lang: "bash",
 	code: `export OTEL_EXPORTER_OTLP_ENDPOINT="{{INGEST_URL}}"
 export OTEL_EXPORTER_OTLP_HEADERS="x-maple-ingest-key={{API_KEY}}"
-export OTEL_SERVICE_NAME="${serviceName}"${protocol === "http" ? `\n${HTTP_PROTOCOL_LINE}` : ""}`,
+export OTEL_SERVICE_NAME="${serviceName}"
+${RESOURCE_ATTRIBUTES_LINE}${protocol === "http" ? `\n${HTTP_PROTOCOL_LINE}` : ""}`,
 })
 
 export const sdkSnippets: ReadonlyArray<SdkSnippet> = [
@@ -111,6 +120,7 @@ MapleBrowser.init({
   ingestKey: "{{API_KEY}}",
   endpoint: "{{INGEST_URL}}",
   serviceName: "my-web-app",
+  environment: "production",
 });`,
 		},
 	},
@@ -229,6 +239,7 @@ app.Run();`,
 			label: ".env",
 			lang: "bash",
 			code: `OTEL_SERVICE_NAME=my-service
+OTEL_RESOURCE_ATTRIBUTES="${RESOURCE_ATTRIBUTES}"
 OTEL_EXPORTER_OTLP_ENDPOINT={{INGEST_URL}}
 OTEL_EXPORTER_OTLP_PROTOCOL=http/protobuf
 OTEL_EXPORTER_OTLP_HEADERS="x-maple-ingest-key={{API_KEY}}"`,
@@ -317,7 +328,8 @@ OTEL_DENO=true deno run --allow-net --allow-env main.ts`,
 			label: "Environment",
 			lang: "bash",
 			code: `export MAPLE_ENDPOINT="{{INGEST_URL}}"
-export MAPLE_INGEST_KEY="{{API_KEY}}"`,
+export MAPLE_INGEST_KEY="{{API_KEY}}"
+export MAPLE_ENVIRONMENT="production"`,
 		},
 		code: {
 			label: "telemetry.ts",

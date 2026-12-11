@@ -3,6 +3,7 @@ import {
 	type FrameworkId,
 	fillSnippet,
 	HTTP_PROTOCOL_LINE,
+	RESOURCE_ATTRIBUTES_LINE,
 	type SdkSnippet,
 	sdkSnippets,
 } from "../../../../kit/sdk-snippets"
@@ -27,18 +28,62 @@ const envSnippet = (token: string, serviceName: string, needsHttp = false): Sour
 			`export OTEL_EXPORTER_OTLP_ENDPOINT="${ingestUrl}"`,
 			`export OTEL_EXPORTER_OTLP_HEADERS="x-maple-ingest-key=${token}"`,
 			`export OTEL_SERVICE_NAME="${serviceName}"`,
+			RESOURCE_ATTRIBUTES_LINE,
 			...(needsHttp ? [HTTP_PROTOCOL_LINE] : []),
 		],
 		"\n",
 	),
 })
 
-const collectorSnippet = (token: string): SourceSnippet => ({
-	id: "collector",
-	label: "Collector",
-	language: "yaml",
-	code: `exporters:\n  otlphttp/maple:\n    endpoint: ${ingestUrl}\n    headers:\n      Authorization: "Bearer ${token}"`,
-})
+// A whole config, not an exporter stanza: OTLP in on loopback, all three signals out to Maple.
+// The key stays in the Collector's environment, so the file can be committed.
+export const COLLECTOR_CONFIG = `# config.yaml
+receivers:
+  otlp:
+    protocols:
+      grpc:
+        endpoint: localhost:4317
+      http:
+        endpoint: localhost:4318
+
+processors:
+  memory_limiter:
+    check_interval: 1s
+    limit_mib: 512
+    spike_limit_mib: 128
+  batch: {}
+
+exporters:
+  otlphttp/maple:
+    endpoint: ${ingestUrl}
+    compression: gzip
+    headers:
+      x-maple-ingest-key: \${env:MAPLE_INGEST_KEY}
+
+service:
+  pipelines:
+    traces:
+      receivers: [otlp]
+      processors: [memory_limiter, batch]
+      exporters: [otlphttp/maple]
+    metrics:
+      receivers: [otlp]
+      processors: [memory_limiter, batch]
+      exporters: [otlphttp/maple]
+    logs:
+      receivers: [otlp]
+      processors: [memory_limiter, batch]
+      exporters: [otlphttp/maple]`
+
+const collectorSnippets = (token: string): ReadonlyArray<SourceSnippet> => [
+	{ id: "collector", label: "Collector config", language: "yaml", code: COLLECTOR_CONFIG },
+	{
+		id: "collector-run",
+		label: "Start the Collector",
+		language: "shell",
+		code: `MAPLE_INGEST_KEY=${token} otelcol-contrib --config config.yaml`,
+	},
+]
 
 // Reuses the quick-start SDK setups for the languages that have one: install, then run. They read
 // the env snippet above.
@@ -74,7 +119,7 @@ const browserSnippet = (token: string, serviceName: string): SourceSnippet => ({
 	id: "browser",
 	label: "Browser SDK",
 	language: "typescript",
-	code: `import { MapleBrowser } from "@maple-dev/browser"\n\nMapleBrowser.init({\n  ingestKey: "${token}",\n  endpoint: "${ingestUrl}",\n  serviceName: "${serviceName}",\n})`,
+	code: `import { MapleBrowser } from "@maple-dev/browser"\n\nMapleBrowser.init({\n  ingestKey: "${token}",\n  endpoint: "${ingestUrl}",\n  serviceName: "${serviceName}",\n  environment: "production",\n})`,
 })
 
 const claudeCodeSnippet = (token: string): SourceSnippet => ({
@@ -120,7 +165,7 @@ export const sourceSnippets = (
 			return [claudeCodeSnippet(token)]
 		case "opentelemetry":
 		case "cloudflare_ai_gateway":
-			return [envSnippet(token, serviceName), collectorSnippet(token)]
+			return [envSnippet(token, serviceName), ...collectorSnippets(token)]
 		default: {
 			const sdk = sdkOf(platform)
 			if (sdk === null) return [envSnippet(token, serviceName)]
