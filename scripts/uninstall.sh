@@ -40,7 +40,7 @@ remove_link() {
 if [ -n "${MAPLE_BIN_DIR:-}" ]; then
 	remove_link "$MAPLE_BIN_DIR"
 else
-	for d in /usr/local/bin "$HOME/.local/bin"; do
+	for d in /opt/homebrew/bin /usr/local/bin "$HOME/.local/bin"; do
 		remove_link "$d"
 	done
 fi

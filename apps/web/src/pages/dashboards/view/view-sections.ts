@@ -14,6 +14,7 @@ import type { MenuEntry } from "@maple/views/kit/MenuView"
 import { Pressable } from "@maple/views/kit/Pressable"
 import { RowActionsMenu } from "@maple/views/kit/RowActionsMenu"
 import { HStack } from "@maple/views/kit/Stack"
+import { Typography } from "@maple/views/kit/Typography"
 import { hstackClass } from "@maple/views/kit/stack.helpers"
 import { countLabel } from "@maple/ui/lib/format"
 import { ConfirmDialog } from "@maple/views/kit/ConfirmDialog"
@@ -103,7 +104,7 @@ const TabBar = (h: H, rename: Rename | null, section: Section, activeTabId: stri
 					.key(tab.id)
 					.class(
 						cn(
-							"group/tab flex shrink-0 items-center gap-1 border-b-2 px-2 py-1 text-xs",
+							"group/tab -mb-px flex shrink-0 items-center gap-1 border-b-2 px-2.5 py-2 text-xs",
 							isActive
 								? "border-primary text-foreground"
 								: "border-transparent text-muted-foreground hover:text-foreground active:text-foreground",
@@ -183,6 +184,7 @@ export type SectionViewInputs<R> = Readonly<{
 	section: Section
 	index: number
 	sectionCount: number
+	widgetCount: number
 	activeTabId: string
 	isCollapsed: boolean
 	isEditable: boolean
@@ -213,36 +215,44 @@ export const SectionView = <R>(h: H, inputs: SectionViewInputs<R>) => {
 	const { section, isCollapsed, isEditable, activeTabId } = inputs
 	const hasTabs = section.tabs.length >= 2
 	const isCollapsible = section.collapsible !== false
+	const showTabs = hasTabs && !isCollapsed
+	const collapsedSummary = hasTabs
+		? `${countLabel(section.tabs.length, "tab")} · ${countLabel(inputs.widgetCount, "widget")}`
+		: countLabel(inputs.widgetCount, "widget")
 	return h.section
 		.key(section.id)
-		.class("mb-2")
+		.class("mt-5 first:mt-2 mb-3")
 		.children(
-			HStack(h, { gap: "2", align: "center", className: "border-b py-2" }).children(
-				isCollapsible
-					? IconButton(
-							h,
-							{
-								size: "icon-xs",
-								label: isCollapsed ? `Expand ${section.title}` : `Collapse ${section.title}`,
-							},
-							[
-								Icon(h, "ChevronDownIcon", {
-									className: cn(
-										"transition-transform duration-150",
-										isCollapsed && "-rotate-90",
-									),
-								}),
-							],
-						)
-							.attr("aria-expanded", isCollapsed ? "false" : "true")
-							.on(
-								"click",
-								ViewMessage.ClickedSectionChevron({
-									sectionId: section.id,
-									collapsed: !isCollapsed,
-								}),
-							)
-					: h.div.attrs({ class: "size-6 shrink-0", "aria-hidden": "true" }),
+			HStack(h, {
+				gap: "2",
+				align: "center",
+				className: cn("border-b border-border", showTabs ? "pt-0.5 pb-0" : "py-2"),
+			}).children(
+				isCollapsible &&
+					IconButton(
+						h,
+						{
+							size: "icon-xs",
+							label: isCollapsed ? `Expand ${section.title}` : `Collapse ${section.title}`,
+							...(showTabs ? { className: "mb-1" } : undefined),
+						},
+						[
+							Icon(h, "ChevronDownIcon", {
+								className: cn(
+									"transition-transform duration-150",
+									isCollapsed && "-rotate-90",
+								),
+							}),
+						],
+					)
+						.attr("aria-expanded", isCollapsed ? "false" : "true")
+						.on(
+							"click",
+							ViewMessage.ClickedSectionChevron({
+								sectionId: section.id,
+								collapsed: !isCollapsed,
+							}),
+						),
 				InlineEditableText(h, inputs.rename, {
 					sectionId: section.id,
 					tabId: null,
@@ -250,40 +260,48 @@ export const SectionView = <R>(h: H, inputs: SectionViewInputs<R>) => {
 					ariaLabel: `Rename group ${section.title}`,
 					isEditable,
 					isFocusable: true,
-					className: "min-w-0 truncate text-sm font-semibold",
+					className: cn("min-w-0 truncate text-sm font-semibold", showTabs && "py-2"),
 				}),
-				hasTabs &&
-					!isCollapsed &&
+				isCollapsed &&
+					Typography(h, {
+						size: "2xs",
+						tone: "muted",
+						numeric: true,
+						className: "shrink-0",
+					}).children(collapsedSummary),
+				showTabs &&
 					h.div
-						.class("ml-2 min-w-0 flex-1")
+						.class("ml-2 min-w-0 flex-1 self-end")
 						.children(TabBar(h, inputs.rename, section, activeTabId, isEditable)),
-				h.div.class(cn(hstackClass({ gap: "1" }), !hasTabs && "ml-auto")).children(
-					isEditable &&
-						!isCollapsed &&
-						IconButton(h, { size: "icon-xs", label: `Add widget to ${section.title}` }, [
-							Icon(h, "PlusIcon"),
-						]).on(
-							"click",
-							ViewMessage.ClickedAddSectionWidget({
-								sectionId: section.id,
-								tabId: activeTabId,
+				h.div
+					.class(cn(hstackClass({ gap: "1" }), !showTabs && "ml-auto", showTabs && "mb-1"))
+					.children(
+						isEditable &&
+							!isCollapsed &&
+							IconButton(h, { size: "icon-xs", label: `Add widget to ${section.title}` }, [
+								Icon(h, "PlusIcon"),
+							]).on(
+								"click",
+								ViewMessage.ClickedAddSectionWidget({
+									sectionId: section.id,
+									tabId: activeTabId,
+								}),
+							),
+						isEditable &&
+							RowActionsMenu(h, {
+								key: `section-menu-${section.id}`,
+								id: `dashboard-section-menu-${section.id}`,
+								entries: optionEntries(h, section, inputs.index, inputs.sectionCount),
+								label: `${section.title} options`,
+								onEmit: (event) =>
+									event._tag === "SelectedItem"
+										? ViewMessage.PickedSectionAction({
+												sectionId: section.id,
+												value: event.value,
+											})
+										: undefined,
 							}),
-						),
-					isEditable &&
-						RowActionsMenu(h, {
-							key: `section-menu-${section.id}`,
-							id: `dashboard-section-menu-${section.id}`,
-							entries: optionEntries(h, section, inputs.index, inputs.sectionCount),
-							label: `${section.title} options`,
-							onEmit: (event) =>
-								event._tag === "SelectedItem"
-									? ViewMessage.PickedSectionAction({
-											sectionId: section.id,
-											value: event.value,
-										})
-									: undefined,
-						}),
-				),
+					),
 			),
 			!isCollapsed && SectionBody(h, inputs),
 		)

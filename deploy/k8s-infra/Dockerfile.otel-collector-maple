@@ -54,9 +54,11 @@ LABEL org.opencontainers.image.licenses="MIT"
 
 COPY --from=builder /src/bin/otel-collector-maple /otel-collector-maple
 
-# Ready-to-run Docker host agent config — selected via
-# `--config /etc/otel/docker-config.yaml` by the Docker onboarding one-liner.
+# Ready-to-run Docker host agent configs — selected via
+# `--config /etc/otel/docker-config.yaml` (containers only) or
+# `--config /etc/otel/docker-host-config.yaml` (unified containers + host metrics).
 COPY deploy/docker-agent/collector-config.yaml /etc/otel/docker-config.yaml
+COPY deploy/docker-agent/collector-host-config.yaml /etc/otel/docker-host-config.yaml
 
 # 4317 = OTLP gRPC, 4318 = OTLP HTTP, 13133 = health_check.
 EXPOSE 4317 4318 13133

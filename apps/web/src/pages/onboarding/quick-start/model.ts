@@ -13,6 +13,7 @@ import { Option } from "effect"
 import { presenceOf, SignalPresenceData } from "@maple/views/data/signal-presence"
 import * as AsyncData from "@maple/views/data/async-data"
 import { TestTrace } from "../model/quick-start-connect"
+export { TestTrace }
 import { LiveData } from "../model/quick-start-live"
 import { Team } from "../model/quick-start-team"
 import { Offer } from "../pricing/messages"

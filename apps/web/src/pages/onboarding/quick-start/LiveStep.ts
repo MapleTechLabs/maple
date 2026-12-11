@@ -197,6 +197,21 @@ export type LiveInputs = Readonly<{
 	invited: number
 }>
 
+export const isLiveOnlyTestTrace = (connect: ConnectData, live: LiveData): boolean => {
+	const findings = AsyncData.getOrElse(live, (): LiveFindings | null => null)
+	const arriving = Arr.filter(
+		SIGNALS,
+		(entry) => presenceOf(connect.presence, entry.signal).status === "present",
+	)
+	const onlyTracesArrived = arriving.length === 1 && arriving[0]?.signal === "traces"
+	return (
+		onlyTracesArrived &&
+		(connect.testTrace._tag === "Sent"
+			? findings === null || findings.ownServiceCount === 0
+			: findings !== null && findings.serviceCount > 0 && findings.ownServiceCount === 0)
+	)
+}
+
 export const LiveStep = (h: H, inputs: LiveInputs) => {
 	const { connect, orgName, invited } = inputs
 	const findings = AsyncData.getOrElse(inputs.live, (): LiveFindings | null => null)
@@ -209,7 +224,8 @@ export const LiveStep = (h: H, inputs: LiveInputs) => {
 	const connected = Arr.filter(providers, (platform) => connect.connected[platform] === true)
 	// A connected provider is not data yet; what is not connected yet waits here.
 	const notConnected = Arr.filter(providers, (platform) => !connected.includes(platform))
-	const isLive = arriving.length > 0
+	const isOnlyTestTrace = isLiveOnlyTestTrace(connect, inputs.live)
+	const isLive = arriving.length > 0 && !isOnlyTestTrace
 	const chipCount = arriving.length + connected.length + (invited === 0 ? 0 : 1)
 	// The first-data row stays while the section folds away, so it shuts around what it showed.
 	const isWaiting = notConnected.length > 0 || !isLive

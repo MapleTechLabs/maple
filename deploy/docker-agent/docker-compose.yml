@@ -1,0 +1,50 @@
+# Maple Docker Agent — Compose stack
+#
+# Starts Maple's collector for per-container metrics (docker_stats), container
+# logs (json-file driver), and local OTLP ingest on 4317/4318.
+#
+# Quick start:
+#   MAPLE_INGEST_KEY=your_key docker compose -f deploy/docker-agent/docker-compose.yml up -d
+#
+# To also collect Linux host metrics (CPU, memory, disk, network, paging) from
+# the same container, uncomment the /hostfs mount and collector-host-config.yaml
+# override below.
+
+services:
+  maple-agent:
+    image: ghcr.io/mapletechlabs/maple/otel-collector-maple:0.2.0
+    command: ["--config", "/etc/otel/docker-config.yaml"]
+    restart: unless-stopped
+    user: "0:0"
+    environment:
+      MAPLE_INGEST_KEY: ${MAPLE_INGEST_KEY:?MAPLE_INGEST_KEY is required}
+      MAPLE_ENDPOINT: ${MAPLE_ENDPOINT:-https://ingest.maple.dev}
+      MAPLE_ENVIRONMENT: ${MAPLE_ENVIRONMENT:-production}
+      MAPLE_OTLP_BIND: ${MAPLE_OTLP_BIND:-127.0.0.1}
+    # Bound to loopback by default so OTLP ingest isn't exposed to the network.
+    # Change to "4317:4317" / "4318:4318" if remote hosts need to send OTLP here.
+    ports:
+      - "127.0.0.1:4317:4317"
+      - "127.0.0.1:4318:4318"
+    # To collect Linux host metrics (including host network counters from the
+    # host network namespace) alongside container telemetry in one container:
+    #   1. Replace `ports:` above with `network_mode: host`
+    #   2. Change `command:` to ["--config", "/etc/otel/docker-host-config.yaml"]
+    #      (collector-host-config.yaml binds OTLP 4317/4318 and health_check
+    #       13133 to 127.0.0.1 by default so host networking stays loopback-only;
+    #       set MAPLE_OTLP_BIND=<docker0-ip> or 0.0.0.0 explicitly if remote
+    #       containers/hosts need to send OTLP)
+    #   3. Uncomment the two volume mounts below
+    # network_mode: host
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock:ro
+      - /var/lib/docker/containers:/var/lib/docker/containers:ro
+      - maple-agent-state:/var/lib/otelcol
+      # - /:/hostfs:ro
+      # - ./collector-host-config.yaml:/etc/otel/docker-host-config.yaml:ro
+    # Note: the distroless image ships without a shell/wget, so container-side
+    # healthchecks aren't used here. Probe http://127.0.0.1:13133/ externally if
+    # you expose port 13133.
+
+volumes:
+  maple-agent-state:

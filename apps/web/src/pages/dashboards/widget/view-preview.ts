@@ -44,30 +44,48 @@ const timeLabel = (v: EditorView): string => {
 			: `${range.startTime} - ${range.endTime}`
 }
 
+/** Match the preview tile's footprint to how that visualization reads on a 12-column board. */
+const previewStageClass = (visualization: string | undefined): string => {
+	switch (visualization) {
+		case "stat":
+			return "mx-auto h-52 w-full max-w-md"
+		case "gauge":
+			return "mx-auto h-64 w-full max-w-sm"
+		case "pie":
+			return "mx-auto h-80 w-full max-w-xl"
+		case "markdown":
+			return "mx-auto h-64 w-full max-w-2xl"
+		default:
+			return "h-96 w-full"
+	}
+}
+
 export const previewHero = (h: EditorH, v: EditorView) => {
 	const range = v.model.timeRange
 	const widget = v.preview
+	const isMarkdown = widget?.visualization === "markdown"
 	return h.div.class("border-b bg-surface-sunken p-6").children(
-		HStack(h, { align: "stretch", justify: "end", className: "mb-3" }).children(
-			TimeRangePicker(h, {
-				key: "widget-editor-time-range",
-				props: {
-					id: "widget-editor-time-range",
-					label: timeLabel(v),
-					...(range?.type === "relative" ? { selectedPreset: range.value } : undefined),
-					presets: PRESET_VALUES,
-					timeZone: v.timeZone,
-					hasHotkey: false,
-				},
-				onEmit: (event) =>
-					TimeRangePickerEvents.match(event, {
-						PickedRange: ({ patch }) => Msg.PickedPreviewRange({ patch }),
-						RejectedRange: () => undefined,
-					}),
-			}),
-		),
+		!isMarkdown &&
+			HStack(h, { align: "stretch", justify: "end", className: "mb-3" }).children(
+				TimeRangePicker(h, {
+					key: "widget-editor-time-range",
+					props: {
+						id: "widget-editor-time-range",
+						label: timeLabel(v),
+						...(range?.type === "relative" ? { selectedPreset: range.value } : undefined),
+						presets: PRESET_VALUES,
+						timeZone: v.timeZone,
+						hasHotkey: false,
+					},
+					onEmit: (event) =>
+						TimeRangePickerEvents.match(event, {
+							PickedRange: ({ patch }) => Msg.PickedPreviewRange({ patch }),
+							RejectedRange: () => undefined,
+						}),
+				}),
+			),
 		h.div
-			.class("h-[420px]")
+			.class(previewStageClass(widget?.visualization))
 			.onMount(MeasurePreview())
 			.children(
 				widget !== null &&

@@ -7,12 +7,13 @@ import type { ChartRuntime } from "@maple/views/charts/chart-runtime"
 import type { LoadFailure } from "@maple/views/data/load-failure"
 import type * as Chart from "@maple/views/kit/charts/Chart"
 import type { ThemeColors } from "@maple/views/kit/charts/ChartEnv"
-import { DetailRailMetaRow } from "@maple/views/kit/DetailRail"
+import type { LinkedCursorMessage } from "@maple/views/kit/charts/LinkedCursor"
 import { EmptyMessage } from "@maple/views/kit/Empty"
 import { ErrorState } from "@maple/views/kit/ErrorState"
-import { SegmentedSelect } from "@maple/views/kit/SegmentedSelect"
 import { SkeletonList } from "@maple/views/kit/Skeleton"
-import { Option } from "effect"
+import { VStack } from "@maple/views/kit/Stack"
+import type { ChartAbsolute } from "@maple/views/lib/infra-chart-units"
+import { Array as Arr, Option } from "effect"
 import { AsyncResult } from "effect/reactivity"
 import {
 	absoluteOf,
@@ -22,50 +23,90 @@ import {
 	severityLevel,
 } from "../kit/format"
 import type { TimeSearch } from "../../../kit/view-tabs"
-import { K8sChart, type SeriesRead } from "../../../kit/InfraCharts"
+import type { SeriesRead } from "../../../kit/InfraCharts"
 import {
 	NoMetricsMessage,
 	ResourceAttributesCard,
 	ResourceAttributesCardSkeleton,
 } from "../../../kit/InfraDetailParts"
 import { SectionHeading } from "../../../kit/SectionHeading"
-import { StatRail, StatRailItem } from "../../../kit/StatRail"
-import type { ChartAbsolute } from "@maple/views/lib/infra-chart-units"
+import { StatRail, StatRailItem, StatRailLoading } from "../../../kit/StatRail"
 import type { NodeMetric, NodeSummary, PodsPage } from "../../../queries/kubernetes"
+import { AppRoute, hrefOf } from "../../../route"
+import {
+	CopyableMetaRow,
+	createAlertHref,
+	LinkedMetaRow,
+	logsHrefForResource,
+	RailLinksGroup,
+	tracesHrefForResource,
+} from "../kit/DetailPivots"
 import { PodTable } from "../kit/PodTable"
 import { failureOf, valueOf } from "../kit/results"
+import { StackedMetricsPanel } from "../kit/StackedMetricsPanel"
 
 type Summary = NonNullable<NodeSummary>
+type SummaryRead = AsyncResult.AsyncResult<NodeSummary, LoadFailure>
 
-const METRIC_OPTIONS: ReadonlyArray<Readonly<{ value: NodeMetric; label: string }>> = [
-	{ value: "cpu_usage", label: "CPU cores" },
-	{ value: "cpu_utilization", label: "CPU / allocatable" },
-	{ value: "memory_usage", label: "Memory" },
-	{ value: "memory_utilization", label: "Memory / allocatable" },
-	{ value: "uptime", label: "Uptime" },
+export const NODE_METRIC_STRIPS: ReadonlyArray<
+	Readonly<{ metric: NodeMetric; label: string; caption: string; seriesLabel: string }>
+> = [
+	{
+		metric: "cpu_utilization",
+		label: "CPU / allocatable",
+		caption: "Share of allocatable CPU",
+		seriesLabel: "CPU / allocatable",
+	},
+	{
+		metric: "memory_utilization",
+		label: "Memory / allocatable",
+		caption: "Share of allocatable memory",
+		seriesLabel: "Memory / allocatable",
+	},
+	{ metric: "cpu_usage", label: "CPU cores", caption: "Absolute cores used", seriesLabel: "CPU usage" },
+	{
+		metric: "memory_usage",
+		label: "Memory",
+		caption: "Node working set bytes",
+		seriesLabel: "Memory working set",
+	},
+	{ metric: "uptime", label: "Uptime", caption: "Seconds since node boot", seriesLabel: "Uptime" },
 ]
 
-const METRIC_LABELS = new Map<NodeMetric, string>([
-	["cpu_usage", "CPU usage"],
-	["cpu_utilization", "CPU / allocatable"],
-	["memory_usage", "Memory working set"],
-	["memory_utilization", "Memory / allocatable"],
-	["uptime", "Uptime"],
-])
+export type RightPanelInputs = Readonly<{
+	nodeName: string
+	summary: SummaryRead
+	timeSearch: TimeSearch
+}>
 
-/** The attributes rail; its skeleton while loading, nothing once the read failed or is empty. */
-export const RightPanel = <M>(h: Html.H<M>, summary: AsyncResult.AsyncResult<NodeSummary, LoadFailure>) => {
-	const value = valueOf(summary)
-	if (value !== null)
-		return ResourceAttributesCard(h).children(
-			DetailRailMetaRow(h, { label: "k8s.node.name", value: value.nodeName }),
-			DetailRailMetaRow(h, { label: "k8s.node.uid", value: value.nodeUid }),
-			DetailRailMetaRow(h, { label: "k8s.kubelet.version", value: value.kubeletVersion }),
-			DetailRailMetaRow(h, { label: "container.runtime", value: value.containerRuntime }),
-		)
-	return failureOf(summary) === null && !AsyncResult.isSuccess(summary)
-		? ResourceAttributesCardSkeleton(h)
-		: undefined
+/** Cross-signal pivots, host link, and copyable resource attributes. */
+export const RightPanel = <M>(h: Html.H<M>, inputs: RightPanelInputs) => {
+	const value = valueOf(inputs.summary)
+	const { timeSearch } = inputs
+	const nodeAttrs = [["k8s.node.name", inputs.nodeName]] as const
+	const hostHref = hrefOf(AppRoute.InfraHost({ hostName: inputs.nodeName, search: timeSearch }))
+	const explore = RailLinksGroup(h, "Explore", [
+		{ label: "Node logs", href: logsHrefForResource(nodeAttrs, timeSearch), icon: "FileIcon" },
+		{ label: "Node traces", href: tracesHrefForResource(nodeAttrs, timeSearch), icon: "PulseIcon" },
+		{ label: "Create alert", href: createAlertHref(), icon: "BellIcon" },
+	])
+	const related = RailLinksGroup(h, "Related", [
+		{ label: "Host metrics", hint: inputs.nodeName, href: hostHref, icon: "ServerIcon" },
+	])
+	if (value === null) {
+		const isLoading = failureOf(inputs.summary) === null && !AsyncResult.isSuccess(inputs.summary)
+		return VStack(h).children(explore, related, isLoading ? ResourceAttributesCardSkeleton(h) : null)
+	}
+	return VStack(h).children(
+		explore,
+		related,
+		ResourceAttributesCard(h).children(
+			LinkedMetaRow(h, { label: "k8s.node.name", value: value.nodeName, href: hostHref }),
+			CopyableMetaRow(h, "k8s.node.uid", value.nodeUid),
+			CopyableMetaRow(h, "k8s.kubelet.version", value.kubeletVersion),
+			CopyableMetaRow(h, "container.runtime", value.containerRuntime),
+		),
+	)
 }
 
 const CapacityStat = <M>(h: Html.H<M>, eyebrow: string, fraction: number, subline: string) =>
@@ -77,30 +118,37 @@ const CapacityStat = <M>(h: Html.H<M>, eyebrow: string, fraction: number, sublin
 		compact: true,
 	})
 
-/** The capacity rail; the no-metrics line while there is no summary to show. */
-export const Stats = <M>(h: Html.H<M>, summary: Summary | null) =>
-	summary === null
-		? NoMetricsMessage(h, "node")
-		: StatRail(h, { columns: 4 }).children(
-				CapacityStat(
-					h,
-					"CPU / allocatable",
-					capacityFraction(summary.cpuUtilization, summary.cpuAllocatable),
-					formatCoresOfAllocatable(summary.cpuUsage, summary.cpuAllocatable),
-				),
-				CapacityStat(
-					h,
-					"Memory / allocatable",
-					capacityFraction(summary.memoryUtilization, summary.memoryAllocatable),
-					formatBytesOfAllocatable(summary.memoryUsage, summary.memoryAllocatable),
-				),
-				StatRailItem(h, { eyebrow: "Uptime", value: formatUptime(summary.uptime), compact: true }),
-				StatRailItem(h, {
-					eyebrow: "Kubelet",
-					value: summary.kubeletVersion || EMPTY_VALUE,
-					compact: true,
-				}),
-			)
+const Stats = <M>(h: Html.H<M>, summary: Summary) =>
+	StatRail(h, { columns: 4 }).children(
+		CapacityStat(
+			h,
+			"CPU / allocatable",
+			capacityFraction(summary.cpuUtilization, summary.cpuAllocatable),
+			formatCoresOfAllocatable(summary.cpuUsage, summary.cpuAllocatable),
+		),
+		CapacityStat(
+			h,
+			"Memory / allocatable",
+			capacityFraction(summary.memoryUtilization, summary.memoryAllocatable),
+			formatBytesOfAllocatable(summary.memoryUsage, summary.memoryAllocatable),
+		),
+		StatRailItem(h, { eyebrow: "Uptime", value: formatUptime(summary.uptime), compact: true }),
+		StatRailItem(h, {
+			eyebrow: "Kubelet",
+			value: summary.kubeletVersion || EMPTY_VALUE,
+			compact: true,
+		}),
+	)
+
+/** The capacity rail, its skeleton while loading, the no-metrics line or the failure card. */
+export const SummaryArea = <M>(h: Html.H<M>, summary: SummaryRead) => {
+	const failure = failureOf(summary)
+	if (failure !== null) return ErrorState(h, { failure, title: "Couldn't load node metrics" })
+	const value = valueOf(summary)
+	if (value !== null) return Stats(h, value)
+	if (!AsyncResult.isSuccess(summary)) return StatRailLoading(h, 4, 4)
+	return NoMetricsMessage(h, "node")
+}
 
 /** The allocatable a utilization chart divides by; none for usage charts or without allocatable. */
 const nodeAbsolute = (metric: NodeMetric, summary: Summary | null): ChartAbsolute | undefined => {
@@ -116,41 +164,37 @@ const nodeAbsolute = (metric: NodeMetric, summary: Summary | null): ChartAbsolut
 	}
 }
 
-export type MetricAreaInputs<M> = Readonly<{
-	metric: NodeMetric
+export type MetricsAreaInputs<M> = Readonly<{
 	/** The node's summary, for the allocatable a utilization chart divides by. */
 	summary: Summary | null
-	series: SeriesRead
-	chart: Chart.Model
+	series: Readonly<Record<NodeMetric, SeriesRead>>
+	charts: Readonly<Record<string, Chart.Model>>
+	initChart: Chart.Model
 	theme: ThemeColors | null
 	runtime: ChartRuntime
 	timeZone: string
-	onMetric: (metric: NodeMetric) => M
-	onChart: (message: Chart.Message) => M
+	onChart: (metric: NodeMetric, message: Chart.Message) => M
+	onLinkedCursor: (message: LinkedCursorMessage) => M
 }>
 
-/** The metric tabs and the selected metric's chart. */
-export const MetricArea = <M>(h: Html.H<M>, inputs: MetricAreaInputs<M>) =>
-	h.div.class("space-y-3").children(
-		SegmentedSelect(h, {
-			size: "xs",
-			options: METRIC_OPTIONS,
-			value: inputs.metric,
-			onChange: inputs.onMetric,
-			ariaLabel: "Metric",
-		}),
-		K8sChart(h, {
-			model: inputs.chart,
-			onMessage: inputs.onChart,
-			series: inputs.series,
-			chartId: `node-${inputs.metric}`,
-			seriesLabel: METRIC_LABELS.get(inputs.metric) ?? inputs.metric,
-			absolute: nodeAbsolute(inputs.metric, inputs.summary),
-			theme: inputs.theme,
-			runtime: inputs.runtime,
-			timeZone: inputs.timeZone,
-		}),
-	)
+/** All node metrics stacked in one linked-cursor, drag-to-zoom panel. */
+export const MetricsArea = <M>(h: Html.H<M>, inputs: MetricsAreaInputs<M>) =>
+	StackedMetricsPanel(h, {
+		idPrefix: "node",
+		strips: Arr.map(NODE_METRIC_STRIPS, (strip) => ({
+			...strip,
+			series: inputs.series[strip.metric],
+			absolute: nodeAbsolute(strip.metric, inputs.summary),
+			showThreshold: strip.metric === "cpu_utilization" || strip.metric === "memory_utilization",
+		})),
+		charts: inputs.charts,
+		initChart: inputs.initChart,
+		theme: inputs.theme,
+		runtime: inputs.runtime,
+		timeZone: inputs.timeZone,
+		onChart: inputs.onChart,
+		onLinkedCursor: inputs.onLinkedCursor,
+	})
 
 export type PodsInputs = Readonly<{
 	timeSearch: TimeSearch

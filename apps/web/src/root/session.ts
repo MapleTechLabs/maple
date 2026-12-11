@@ -145,6 +145,26 @@ export const mediaOf = (model: RootModel) => ({
 })
 
 /** What every page reads from the root: a signed-in org on a shell route, or a bare public page. */
+const signedInPageContext = (model: RootModel, orgId: OrgId): NativePageContext => ({
+	orgId,
+	pinnedNamespace: model.shell.pinnedNamespaces[orgId] ?? null,
+	timeZone: model.timeZone,
+	infra: {
+		presence: presenceOf(model.shell),
+		isPresenceFailed: AsyncData.isFailure(model.shell.infraPresence),
+		integrations: model.shell.integrations,
+		remembered: model.shell.rememberedSurfaces[orgId] ?? null,
+	},
+	audience: shellAudience(shellClerkOf(model)),
+	hasLlmEvals: flagOf(model, "llmEvals"),
+	hasSecurityPosture: flagOf(model, "securityPosture"),
+	hasSecurityAudit: flagOf(model, "securityAudit"),
+	hasAlertFlows: flagOf(model, "alertFlows"),
+	aiCardGate:
+		isClerkAuthEnabled && !isLabMode() ? (getAiCardGate(customerOf(model.customer)) ?? null) : null,
+	requiresSession: isClerkAuthEnabled,
+})
+
 export const pageContextOf = (model: RootModel): Option.Option<NativePageContext> => {
 	const base = (orgId: OrgId) => ({
 		orgId,
@@ -168,26 +188,18 @@ export const pageContextOf = (model: RootModel): Option.Option<NativePageContext
 	if (model.session._tag === "SignedOut") return Option.none()
 	// The wrong-region screen replaces the page, so it reads nothing this region would refuse.
 	return Option.filter(sessionOrgOf(model), () => rendersShell(model.route) && !isWrongRegion(model)).pipe(
-		Option.map((orgId) => ({
-			...base(orgId),
-			pinnedNamespace: model.shell.pinnedNamespaces[orgId] ?? null,
-			infra: {
-				presence: presenceOf(model.shell),
-				isPresenceFailed: AsyncData.isFailure(model.shell.infraPresence),
-				integrations: model.shell.integrations,
-				remembered: model.shell.rememberedSurfaces[orgId] ?? null,
-			},
-			audience: shellAudience(shellClerkOf(model)),
-			hasLlmEvals: flagOf(model, "llmEvals"),
-			hasSecurityPosture: flagOf(model, "securityPosture"),
-			hasSecurityAudit: flagOf(model, "securityAudit"),
-			hasAlertFlows: flagOf(model, "alertFlows"),
-			aiCardGate:
-				isClerkAuthEnabled && !isLabMode()
-					? (getAiCardGate(customerOf(model.customer)) ?? null)
-					: null,
-		})),
+		Option.map((orgId) => signedInPageContext(model, orgId)),
 	)
+}
+
+/**
+ * The context QuickStart's provider connect drawer mounts with: `/quick-start` is a bare route
+ * (`rendersShell` is false), so `pageContextOf` intentionally omits it, while the drawer still
+ * needs the active org context once signed in and in the right region.
+ */
+export const connectContextOf = (model: RootModel): Option.Option<NativePageContext> => {
+	if (model.session._tag !== "SignedIn" || isWrongRegion(model)) return Option.none()
+	return Option.map(sessionOrgOf(model), (orgId) => signedInPageContext(model, orgId))
 }
 
 /** Where a finished sign-up lands: its `redirect_url` (a path or a product's app), else onboarding. */

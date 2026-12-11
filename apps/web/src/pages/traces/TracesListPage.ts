@@ -77,6 +77,7 @@ import {
 } from "../../kit/AdvancedFilter"
 import { DashboardPage, railSheetsOf } from "../../kit/DashboardPage"
 import { SavedViewsEvents, savedViewsLayers, SavedViewsNoDeps } from "../../kit/SavedViews"
+import { SetupPrompt, setupPromptLayers } from "../../kit/SetupPrompt"
 import { SignalEmptyState } from "../../kit/SignalEmptyState"
 import { TimeControls } from "../../kit/TimeControls"
 import {
@@ -628,6 +629,7 @@ const EmptyTable = (h: H, props: TracesListProps, queries: Queries) => {
 					? TracesListMessage.ClickedWidenRange()
 					: undefined,
 				detail: ExclusionsHint(h, excluded, TracesListMessage.ClickedClearExclusions()),
+				prompt: SetupPrompt(h, { key: "setup-prompt", props: { orgId: props.context.orgId } }),
 			}),
 		),
 	)
@@ -1262,5 +1264,5 @@ export const tracesListDataLayers = [
 ] as const
 
 export const TracesListPage = TracesListPageNoDeps.pipe(
-	Component.provide([...tracesListDataLayers, ...appRequestsLayer]),
+	Component.provide([...tracesListDataLayers, ...setupPromptLayers, ...appRequestsLayer]),
 )

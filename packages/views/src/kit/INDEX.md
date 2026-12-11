@@ -198,7 +198,7 @@ comment whose first sentence becomes its line here, and move the existing copies
 - `packages/views/src/kit/charts/HeatmapLegend.ts` `HeatmapLegend`: The heatmap legend (Effect UI), as `../../charts/heatmap-legend`: five stepped swatches with values read back through the ramp, a marker at the hovered value, and insets that li...
 - `packages/views/src/kit/charts/HistogramChart.ts` `CountTooltipBody`, `HistogramChart`: The query-builder histogram (Effect UI), as `../../charts/histogram-chart`.
 - `packages/views/src/kit/charts/InfraMetricChart.ts` `InfraMetricChart`, `MetricChart`, `TitledHeader`: The infra metric chart (Effect UI), as `../../charts/infra-metric-chart`: the last-value header, the linked-cursor marker and overlay, and the plot box.
-- `packages/views/src/kit/charts/LinkedCursor.ts` `MountLinkedCursor`, `MountLinkedZoom`, `LinkedCursorOverlay`: The linked cursor (Effect UI), as `../../charts/linked-cursor`.
+- `packages/views/src/kit/charts/LinkedCursor.ts` `MountLinkedCursor`, `MountLinkedZoom`, `LinkedCursorOverlay`, `LinkedChartSlot`: The linked cursor (Effect UI), as `../../charts/linked-cursor`.
 - `packages/views/src/kit/charts/PathsChart.ts` `PathsChart`: `PathsChart` (Effect UI), as `../../charts/paths-chart`: the flows out of (or into) an anchor event as SVG ribbons.
 - `packages/views/src/kit/charts/PathsTooltip.ts` `PathsTooltip`: The hover card of `PathsChart` (Effect UI), as `../../charts/paths-tooltip`: who reached the node, and the top three flows into it.
 - `packages/views/src/kit/charts/PieChart.ts` `PieChart`: The query-builder pie chart (Effect UI), as `../../charts/pie-chart`: the pie or donut, its chip legend below or its stats table beside it once the card is measured wide, and th...
@@ -491,6 +491,7 @@ comment whose first sentence becomes its line here, and move the existing copies
 - `apps/web/src/kit/ServiceMetricsGrid.ts` `CHART`, `MarkerCardBody`, `MarkersOverlay`, `ServiceMetricsGrid`: The four golden-signal cards (Effect UI), as `page/kit/service-metrics/grid`, with the commit markers over each chart (`markers-view`) and the card a marker opens on hover (`mar...
 - `apps/web/src/kit/SessionMarks.ts` `browserIconFor`, `osIconFor`, `deviceIconFor`, `LivePill`: Browser, OS and device marks for session rows and rails, and a live session's pill.
 - `apps/web/src/kit/SettingsSection.ts` `SettingsSection`, `SettingsSections`, `AdminOnlyNote`, `SectionNote`: A settings tab's titled sections, the stack they sit in, and the admin-only note (Effect UI), as `page/kit/settings-section`.
+- `apps/web/src/kit/SetupPrompt.ts` `SetupPromptProps`, `SetupPrompt`, `setupPromptLayers`: The coding-agent prompt for an empty state (Effect UI): Copy setup prompt, where it goes, and the agent's progress once a run exists.
 - `apps/web/src/kit/SetupSteps.ts` `SetupSteps`, `SetupStep`: Setup as plain steps (Effect UI), as `page/kit/setup-steps`: a short heading per thing to do, a line of detail, then its snippets and notes.
 - `apps/web/src/kit/SheetDetailHeader.ts` `SheetDetailHeader`: A detail sheet's eyebrow kind, title, screen-reader description and meta row (Effect UI), as `page/kit/sheet-detail-header`.
 - `apps/web/src/kit/SignalEmptyState.ts` `SignalEmptyState`, `PageDocsLink`: The shared signal empty state with the dashboard's on-ramp (Effect UI), as `page/kit/signal-empty-state`: the ingestion settings and a setup guide.
@@ -517,7 +518,7 @@ comment whose first sentence becomes its line here, and move the existing copies
 - `apps/web/src/kit/WorkflowRing.ts` `WorkflowRingIcon`: An issue's workflow state as a ring that fills as the work progresses (Effect UI), as `page/kit/issue-workflow`'s `workflowRingIcon`.
 - `apps/web/src/kit/advanced-filter.ts` `ADVANCED`: The where editor's box in the dialog: mono, resizable, a few lines tall.
 - `apps/web/src/kit/agent-debug-prompt.ts` `formatAgentDebugPrompt`, `agentPromptFromIssue`: The prompt an error issue hands a coding agent: the error, its counts and top frame, and the Maple tools to use.
-- `apps/web/src/kit/agent-handoff.ts` `AgentSurface`, `ClipboardOutcome`, `Message`, `handoffPrompt`, `readArm`, `AgentEvent`: The coding-agent prompt's handoff: Copy mints a single-use code into the prompt (a new run), and the run's stages are read back while the connect step polls.
+- `apps/web/src/kit/agent-handoff.ts` `AgentSurface`, `SETUP`, `ClipboardOutcome`, `Message`, `handoffPrompt`, `readArm`, `AgentEvent`: The coding-agent prompt's handoff: Copy mints a single-use code into the prompt (a new run), and the run's stages are read back while the connect step polls.
 - `apps/web/src/kit/alert-links.ts` `ruleHref`, `incidentHref`, `alertsHref`, `createHref`: URLs into the alerts pages: a rule, an incident, a hub tab with its filters and the create page.
 - `apps/web/src/kit/alert-time.ts` `msIso`, `formatSpan`, `everyMinutes`: How alert pages write times: ISO stamps, spans in their two largest units, check cadences.
 - `apps/web/src/kit/analytics-filter-rail.ts` `Breakdowns`, `isHostLike`: The session-dimension filter rail of /analytics and /product-analytics, its options from `getWebAnalyticsBreakdowns`.
@@ -622,7 +623,7 @@ comment whose first sentence becomes its line here, and move the existing copies
 - `apps/web/src/kit/saved-views/model.ts` `SavedView`, `Form`, `Delete`, `Model`, `activeViewOf`, `isFormPending`: The Views control an explorer embeds (`/logs`, `/traces`, `/metrics`): its menu, the views it lists, and the save, rename and delete dialogs.
 - `apps/web/src/kit/saved-views/state.ts` `searchParamsOf`, `readSearch`, `memoHref`: What a saved view stores and how it is read back: the explorer's URL search params, and nothing that is not in the URL.
 - `apps/web/src/kit/saved-views/update.ts` `ITEM`, `viewItem`: The menu's items, by value.
-- `apps/web/src/kit/sdk-snippets.ts` `HTTP`, `sdkSnippets`, `register`, `fillSnippet`: OpenTelemetry setup snippets per framework, with the ingest endpoint and key filled in.
+- `apps/web/src/kit/sdk-snippets.ts` `FRAMEWORK`, `isFrameworkId`, `HTTP`, `sdkSnippets`, `register`, `fillSnippet`: OpenTelemetry setup snippets per framework, with the ingest endpoint and key filled in.
 - `apps/web/src/kit/sentence-card.ts` `sentenceCardHeadingId`, `sentenceCardSummaryId`: Sentence cards: a form that reads top to bottom as one sentence, each card a clause joined by a status rail ("When ... Alert when ... Notify ... Name").
 - `apps/web/src/kit/series.ts` `SeriesRow`, `SeriesData`: A metric chart's data as every infra detail page reads it: the long-form rows of an `*InfraTimeseries` response and its unit, keyed per metric, with the chart's interaction state.
 - `apps/web/src/kit/service-health-rollup.ts` `HEALTH`, `alertIncidentCauseLabel`, `anomalyDirection`, `deriveServiceHealthFromCauses`, `primaryServiceHealthCause`, `healthRank`, `baselineKey`, `buildBaselineMap`: Health rollup for a single service.
@@ -634,6 +635,7 @@ comment whose first sentence becomes its line here, and move the existing copies
 - `apps/web/src/kit/service-runtimes.ts` `ServiceRuntime`, `runtimeLink`, `workloadLink`: Where a service runs, as links to the infra pages: its platform resources (`ServiceRuntimesResponse`) and its Kubernetes workloads.
 - `apps/web/src/kit/session-grants.ts` `canManageOnCall`, `canManageSlos`, `denialReason`, `denialTooltip`: What the session's permissions allow, and the denial a control without one shows.
 - `apps/web/src/kit/settings-section.ts` `INLINE`: The one inline link style across settings: primary text, underlined on hover.
+- `apps/web/src/kit/setup-prompt-fixtures.ts` `setupPromptFixture`: `SetupPrompt` over fake reads, for a page's fixture Layer: a sample key, and `run` as the agent's latest.
 - `apps/web/src/kit/severity-tokens.ts` `VALUE`, `SPARK`, `BAR`, `BAR`, `STATUS`, `STATUS`, `statusLabel`: Canonical severity/status → Tailwind class maps for the infrastructure UI.
 - `apps/web/src/kit/sheet-param.ts` `SHEET`, `withSheetParam`, `SheetHistoryState`, `dismissalOf`, `pushSheetUrl`, `dismissSheetUrl`: A side sheet held in the URL as `?sheet=<id>`.
 - `apps/web/src/kit/signal-empty-state.ts` `SIGNAL`: The dashboard's copy for a signal's empty state: where each signal comes from, and the setup page and guides it links.
@@ -669,5 +671,5 @@ comment whose first sentence becomes its line here, and move the existing copies
 - `apps/local-ui/src/kit/Placeholders.ts` `EmptyNotice`, `FilterRailFrame`: Local's page placeholders: the empty notice and the filter rail frame.
 - `apps/local-ui/src/kit/RowLink.ts` `LinkRow`, `RowLink`: Local's navigating table row (Effect UI), as `page/kit/row-link`: a real link in the first cell, its anchor stretched over the row (keyboard focus, cmd-click and "copy link" for...
 - `apps/local-ui/src/kit/SeriesChart.ts` `SERIES`, `SeriesChart`: Local's series chart: the pivot, gap handling and the loading / not-enough-data states the detail pages share, drawn as a line chart.
-- `apps/local-ui/src/kit/SignalEmptyState.ts` `ConnectGuide`, `LocalSignalEmptyState`: The shared `SignalEmptyState` with Maple Local's on-ramp (Effect UI): this server's OTLP endpoint to copy, the same guide the sidebar's Connect popover shows.
+- `apps/local-ui/src/kit/SignalEmptyState.ts` `ConnectGuide`, `LocalSignalEmptyState`: The shared `SignalEmptyState` with Maple Local's on-ramp (Effect UI): this server's OTLP endpoint to copy, language-tailored snippets, a 1-click "Send test trace" check, and a b...
 - `apps/local-ui/src/kit/Toolbar.ts` `Toolbar`, `ToolbarStats`, `ToolbarStat`, `RefreshButton`, `TimeRangeSelect`, `ToolbarSearch`: Local's page toolbar: stats, refresh and time range.

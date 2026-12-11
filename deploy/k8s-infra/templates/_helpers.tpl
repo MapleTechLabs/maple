@@ -65,7 +65,23 @@ resource set stays coherent for every receiver combination.
 Renders "true" or "false".
 */}}
 {{- define "maple-k8s-infra.cluster.enabled" -}}
-{{- if and .Values.clusterCollector.enabled (or .Values.presets.clusterMetrics.enabled .Values.presets.k8sEvents.enabled .Values.presets.fargateMetrics.enabled) -}}
+{{- if and .Values.clusterCollector.enabled (or .Values.presets.clusterMetrics.enabled .Values.presets.k8sEvents.enabled .Values.presets.fargateMetrics.enabled .Values.presets.gpuMetrics.enabled) -}}
+true
+{{- else -}}
+false
+{{- end -}}
+{{- end -}}
+
+{{- define "maple-k8s-infra.agent.hostMetricsEnabled" -}}
+{{- if and .Values.presets.hostMetrics.enabled (not .Values.presets.gkeAutopilot.enabled) -}}
+true
+{{- else -}}
+false
+{{- end -}}
+{{- end -}}
+
+{{- define "maple-k8s-infra.agent.podLogsEnabled" -}}
+{{- if and .Values.presets.podLogs.enabled (not .Values.presets.gkeAutopilot.enabled) -}}
 true
 {{- else -}}
 false
@@ -330,7 +346,7 @@ Derived from attrPairs so the key set is defined exactly once.
 {{- if .Values.presets.otlpReceiver.enabled -}}
 {{- $receivers = append $receivers "otlp" -}}
 {{- end -}}
-{{- if .Values.presets.hostMetrics.enabled -}}
+{{- if eq (include "maple-k8s-infra.agent.hostMetricsEnabled" .) "true" -}}
 {{- $receivers = append $receivers "hostmetrics" -}}
 {{- end -}}
 {{- if .Values.presets.kubeletMetrics.enabled -}}
@@ -344,7 +360,7 @@ Derived from attrPairs so the key set is defined exactly once.
 {{- if .Values.presets.otlpReceiver.enabled -}}
 {{- $receivers = append $receivers "otlp" -}}
 {{- end -}}
-{{- if .Values.presets.podLogs.enabled -}}
+{{- if eq (include "maple-k8s-infra.agent.podLogsEnabled" .) "true" -}}
 {{- $receivers = append $receivers "filelog/k8s" -}}
 {{- end -}}
 {{- printf "[%s]" (join ", " $receivers) -}}

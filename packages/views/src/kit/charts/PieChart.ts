@@ -33,9 +33,13 @@ type PieSlice = Extract<ChartTooltip, { readonly _tag: "PieSlice" }>
 
 const SliceTooltipBody = <M>(h: Html.H<M>, slice: PieSlice, unit: string | undefined) =>
 	Typography(h, { size: "2xs", as: "div", className: "whitespace-nowrap" }).children(
-		HStack(h, { gap: "1.5", align: "center", className: "font-medium text-foreground" }).children(
+		HStack(h, {
+			gap: "1.5",
+			align: "center",
+			className: "border-b border-border-subtle pb-1.5 font-medium text-foreground",
+		}).children(
 			h.span.attrs({
-				class: "size-2 rounded-xs",
+				class: "size-1.5 rounded-full",
 				style: styleText({ "background-color": slice.color }),
 			}),
 			h.span.children(slice.name),
@@ -45,10 +49,10 @@ const SliceTooltipBody = <M>(h: Html.H<M>, slice: PieSlice, unit: string | undef
 				),
 		),
 		h.div
-			.class("mt-0.5 text-muted-foreground tabular-nums")
+			.class("pt-1.5 text-muted-foreground tabular-nums")
 			.children(
-				Typography(h, { tone: "soft" }).children(fmtValue(slice.value, unit)),
-				h.span.class("px-1 text-foreground-subtle").children("·"),
+				Typography(h, { tone: "foreground", weight: "medium" }).children(fmtValue(slice.value, unit)),
+				h.span.class("px-1 text-foreground-faint").children("·"),
 				h.span.children(formatPercent(slice.fraction)),
 			),
 	)

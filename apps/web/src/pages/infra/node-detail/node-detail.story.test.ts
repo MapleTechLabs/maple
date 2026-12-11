@@ -1,13 +1,15 @@
 // Effect UI is a public preview: every API is experimental by design here.
 // @effect-diagnostics experimentalApiUsage:off
-// What `/infra/kubernetes/nodes/$nodeName` draws and asks for, ported from the Foldkit scene test.
+// What `/infra/kubernetes/nodes/$nodeName` draws and asks for.
 import { Component } from "effect/ui"
 import { HtmlLocator, HtmlScene } from "effect/ui/html/testing"
 import { Locator, Story } from "effect/ui/testing"
+import { LinkedCursorMessage, MountLinkedZoom } from "@maple/views/kit/charts/LinkedCursor"
 import { toLoadFailure } from "@maple/views/data/load-failure"
 import { failureSentence } from "@maple/views/kit/error-state.helpers"
 import { Array as Arr, Effect, Option, type Scope } from "effect"
 import { assert, describe, expect, it } from "vitest"
+import { Navigate } from "../../../app-requests"
 import { RefreshInfra } from "../../../queries/infra"
 import { PODS_PAGE } from "../kit/k8s-fixture-data"
 import { CompleteNodeReloadSpin, NodeDetailMessage as Msg, NodeDetailPageNoDeps } from "./NodeDetailPage"
@@ -18,6 +20,7 @@ const run = <E>(steps: Effect.Effect<void, E, Scope.Scope>) => Effect.runPromise
 
 const WINDOW_ANSWER = { window: WINDOW, nowMs: NOW, locale: "en-US" }
 const PODS_FAILURE = { ...toLoadFailure(new Error("boom")), message: "The pods read timed out." }
+const METRICS = ["cpu_utilization", "memory_utilization", "cpu_usage", "memory_usage", "uptime"] as const
 
 const shown = () =>
 	Effect.gen(function* () {
@@ -27,17 +30,19 @@ const shown = () =>
 		s.loaded("window", WINDOW_ANSWER)
 		s.loaded("summary", SUMMARY)
 		s.loaded("pods", PODS_PAGE)
-		s.loaded("series", SERIES)
+		Arr.forEach(METRICS, (metric) => s.loaded(metric, SERIES))
 		return s
 	})
 
-/** Drawn with the window and summary answered; the chart stays loading, the pods read is the test's. */
+/** Drawn with the window and summary answered; charts stay loading, the pods read is the test's. */
 const drawn = () =>
 	Effect.gen(function* () {
 		const s = yield* HtmlScene.make(NodeDetailPageNoDeps, nodeDetailFixtureProps("org_acme", {}))
 		s.loaded("window", WINDOW_ANSWER)
 		s.loaded("summary", SUMMARY)
-		s.keepPending("series").keepPending("chartRuntime").keepPending("themeColors")
+		s.keepPending("chartRuntime").keepPending("themeColors")
+		Arr.forEach(METRICS, (metric) => s.keepPending(metric))
+		s.expectMount(MountLinkedZoom({ timeZone: "UTC" }))
 		return s
 	})
 
@@ -48,29 +53,67 @@ const argsOf = (s: Steps, name: string): Record<string, unknown> | undefined => 
 	return typeof args === "object" && args !== null ? { ...args } : undefined
 }
 
+const navigatedTo = (s: Steps): string => {
+	const args = Option.getOrUndefined(
+		Arr.findFirst(s.pending, (pending) => pending.command.name === Navigate.key),
+	)?.command.args
+	s.resolve(Navigate, Component.noop)
+	return typeof args === "object" && args !== null && "url" in args ? String(args.url) : ""
+}
+
 describe("kubernetes node", () => {
-	it("reads the summary, the node's pods (200) and the CPU series in the window", () =>
+	it("reads the summary, the node's pods (200) and every stacked metric strip in the window", () =>
 		expect(
 			run(
 				Effect.gen(function* () {
 					const s = yield* shown()
 					assert.deepInclude(argsOf(s, "summary"), { nodeName: NODE_NAME, ...WINDOW })
 					assert.deepInclude(argsOf(s, "pods"), { nodeNames: [NODE_NAME], limit: 200 })
-					assert.deepInclude(argsOf(s, "series"), { nodeName: NODE_NAME, metric: "cpu_usage" })
+					Arr.forEach(METRICS, (metric) =>
+						assert.deepInclude(argsOf(s, metric), { nodeName: NODE_NAME, metric }),
+					)
 				}),
 			),
 		).resolves.toBeUndefined())
 
-	it("a metric tab reads that metric's series; the same tab again reads nothing", () =>
+	it("a drag across the strips zooms the URL", () =>
 		expect(
 			run(
 				Effect.gen(function* () {
 					const s = yield* shown()
-					s.send(Msg.ClickedMetric({ metric: "memory_usage" }))
-					assert.strictEqual(argsOf(s, "series")?.["metric"], "memory_usage")
-					s.loaded("series", { ...SERIES, unit: "bytes" })
-					s.send(Msg.ClickedMetric({ metric: "memory_usage" }))
-					assert.strictEqual(s.model.metric, "memory_usage")
+					s.send(
+						Msg.GotLinkedCursor({
+							message: LinkedCursorMessage.SelectedChartRange({
+								startMs: Date.UTC(2026, 9, 1, 10),
+								endMs: Date.UTC(2026, 9, 1, 11),
+							}),
+						}),
+					).expectExact(Navigate)
+					const url = navigatedTo(s)
+					assert.include(url, `/infra/kubernetes/nodes/${NODE_NAME}?`)
+					assert.include(url, "startTime=")
+				}),
+			),
+		).resolves.toBeUndefined())
+
+	it("shows a stat skeleton while summary is loading instead of flashing no-metrics", () =>
+		expect(
+			run(
+				Effect.gen(function* () {
+					const s = yield* HtmlScene.make(
+						NodeDetailPageNoDeps,
+						nodeDetailFixtureProps("org_acme", {}),
+					)
+					s.loaded("window", WINDOW_ANSWER)
+					s.keepPending("summary")
+						.keepPending("pods")
+						.keepPending("chartRuntime")
+						.keepPending("themeColors")
+					Arr.forEach(METRICS, (metric) => s.keepPending(metric))
+					s.expectMount(MountLinkedZoom({ timeZone: "UTC" }))
+					s.expect(Locator.text("No metrics arrived for this node", { exact: false })).toHaveCount(
+						0,
+					)
 				}),
 			),
 		).resolves.toBeUndefined())
@@ -88,7 +131,7 @@ describe("kubernetes node", () => {
 			),
 		).resolves.toBeUndefined())
 
-	it("a pod row links to the pod in its namespace, carrying the window", () =>
+	it("a pod row links to the pod in its namespace and the rail exposes host/log/trace pivots", () =>
 		expect(
 			run(
 				Effect.gen(function* () {
@@ -96,8 +139,14 @@ describe("kubernetes node", () => {
 					s.loaded("pods", PODS_PAGE)
 					s.expect(HtmlLocator.role("link", { name: /redis-0/ })).toHaveAttribute(
 						"href",
-						"/infra/kubernetes/pods/redis-0?namespace=data",
+						"/infra/kubernetes/pods/redis-0?namespace=data&timePreset=1h",
 					)
+					s.expect(HtmlLocator.role("link", { name: /Host metrics/ })).toHaveAttribute(
+						"href",
+						`/infra/hosts/${NODE_NAME}?timePreset=1h`,
+					)
+					s.expect(HtmlLocator.role("link", { name: "Node logs" })).toHaveCount(1)
+					s.expect(HtmlLocator.role("link", { name: "Node traces" })).toHaveCount(1)
 				}),
 			),
 		).resolves.toBeUndefined())

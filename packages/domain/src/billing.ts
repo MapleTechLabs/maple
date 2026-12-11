@@ -37,6 +37,12 @@ export function isActivePlanSubscription(sub: PlanGatingSubscription | null | un
 }
 
 /**
+ * The Bring Your Own Cloud add-on: lets an org connect its own ClickHouse warehouse.
+ */
+export const BRING_YOUR_OWN_CLOUD_ADDON_ID = "bringyourowncloud"
+export const BRING_YOUR_OWN_CLOUD_FEATURE_ID = "bringyourowncloud"
+
+/**
  * The OpenRouter key add-on: the plan an org attaches and the boolean feature it grants. With it,
  * the org's AI turns run on its own OpenRouter key and Maple stops metering their tokens.
  */

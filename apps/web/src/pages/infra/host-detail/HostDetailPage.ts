@@ -14,6 +14,7 @@ import { AsyncResult } from "effect/reactivity"
 import { bucketSecondsForRange } from "../kit/constants"
 import { zoomSearchPatch } from "../../../kit/chart-zoom"
 import { canWidenTimeRange, WIDEN_TIME_PRESET } from "../../../kit/time-controls"
+import { pickTimeSearch, type TimeSearch } from "../../../kit/view-tabs"
 import { AppRoute, hrefOf } from "../../../route"
 import { InfraHostSearch } from "../../../route/search"
 import { idSource } from "../../../root/shell/source-link"
@@ -21,7 +22,7 @@ import { appRequestsLayer, Navigate, ShowToast } from "../../../app-requests"
 import { reportBreadcrumbs, reportSource } from "../../../chrome"
 import { nativePageProps } from "../../../context"
 import { DashboardPage } from "../../../kit/DashboardPage"
-import { PageHeroParts, ResourceAttributesCardSkeleton } from "../../../kit/InfraDetailParts"
+import { PageHeroParts } from "../../../kit/InfraDetailParts"
 import { rejectedRangeTitle, TimeSearchPatch } from "../../../kit/TimeRangePicker"
 import { LoadChartRuntime, ReadThemeColors } from "../../../queries/chart-env"
 import {
@@ -32,6 +33,7 @@ import {
 	ResolveInfraWindow,
 	RetryHostSummary,
 } from "../../../queries/infra"
+import { effectiveTimeSearch } from "../kit/DetailPivots"
 import {
 	FrameControls,
 	FrameFields,
@@ -135,10 +137,10 @@ const HostDetailDef = Html.component({
 	},
 })
 
-/** Infrastructure, Hosts, then this host. */
-export const breadcrumbsOf = (hostName: string) => [
-	{ label: "Infrastructure", href: "/infra" },
-	{ label: "Hosts", href: "/infra/hosts" },
+/** Infrastructure, Hosts, then this host — preserving the active time window. */
+export const breadcrumbsOf = (hostName: string, timeSearch: TimeSearch = {}) => [
+	{ label: "Infrastructure", href: hrefOf(AppRoute.Infra({ search: timeSearch })) },
+	{ label: "Hosts", href: hrefOf(AppRoute.InfraHosts({ search: timeSearch })) },
 	{ label: hostName },
 ]
 
@@ -196,7 +198,7 @@ export const HostDetailPageNoDeps = HostDetailDef.make({
 			),
 	},
 	subscriptions: ($) => [
-		reportBreadcrumbs(breadcrumbsOf($.props.hostName)),
+		reportBreadcrumbs(breadcrumbsOf($.props.hostName, pickTimeSearch($.props.search))),
 		reportSource(idSource(valueOf($.queries.summary)?.sourceId ?? "")),
 	],
 	view: (h, model) => {
@@ -242,6 +244,7 @@ export const HostDetailPageNoDeps = HostDetailDef.make({
 			onReject: (maxRangeSeconds) => Msg.RejectedTimeRange({ maxRangeSeconds }),
 		})
 		const loaded = valueOf(summary)
+		const timeSearch = effectiveTimeSearch(props.search, DEFAULT_PRESET)
 		return h.div.class("contents").children(
 			DashboardPage(
 				h,
@@ -251,12 +254,13 @@ export const HostDetailPageNoDeps = HostDetailDef.make({
 						hero.actions.length === 0
 							? controls
 							: HStack(h, { gap: "2", wrap: true }).children(...hero.actions, controls),
-					rightPanel:
-						loaded !== null
-							? HostMetadataPanel(h, loaded, nowMs, timeZone)
-							: failure === null && !AsyncResult.isSuccess(summary)
-								? ResourceAttributesCardSkeleton(h)
-								: undefined,
+					rightPanel: HostMetadataPanel(h, {
+						hostName: props.hostName,
+						summary,
+						nowMs,
+						timeZone,
+						timeSearch,
+					}),
 				},
 				[
 					h.div.class("space-y-8").children(

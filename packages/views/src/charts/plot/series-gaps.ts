@@ -123,7 +123,7 @@ export function silenceBridges<T>(
 			color: () => null,
 			stroke: color,
 			strokeWidth: 1.25,
-			strokeOpacity: 0.55,
+			strokeOpacity: 0.35,
 			strokeDasharray: "2 4",
 		}),
 	)

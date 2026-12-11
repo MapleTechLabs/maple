@@ -42,12 +42,12 @@ export const HeatmapLegend = <M>(h: Html.H<M>, inputs: HeatmapLegendInputs) => {
 			}),
 		})
 		.children(
-			HStack(h, { align: "stretch", className: "relative gap-px" })
+			HStack(h, { align: "stretch", className: "relative gap-0.5" })
 				.attr("style", styleText({ height: `${LEGEND_BAR_H}px` }))
 				.children(
 					Arr.map(Arr.range(0, LEGEND_STEPS - 1), (index) =>
 						h.div.attrs({
-							class: "flex-1 rounded-xs",
+							class: "flex-1 rounded-sm",
 							style: styleText({
 								"background-color": inputs.colorAt(
 									valueAtRampPosition((index + 0.5) / LEGEND_STEPS, domain, scaleType),
@@ -58,12 +58,12 @@ export const HeatmapLegend = <M>(h: Html.H<M>, inputs: HeatmapLegendInputs) => {
 					inputs.hovered !== null &&
 						h.div.attrs({
 							"aria-hidden": "true",
-							class: "pointer-events-none absolute",
+							class: "pointer-events-none absolute -translate-x-1/2 rounded-full",
 							style: styleText({
 								left: `${rampPositionOf(inputs.hovered, domain, scaleType) * 100}%`,
-								top: "-1px",
-								width: "1px",
-								height: `${LEGEND_BAR_H + 2}px`,
+								top: "-2px",
+								width: "2px",
+								height: `${LEGEND_BAR_H + 4}px`,
 								background: "var(--foreground)",
 							}),
 						}),
