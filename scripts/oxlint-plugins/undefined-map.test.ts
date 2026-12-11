@@ -89,6 +89,10 @@ describe("no-manual-undefined-map: what it reports", () => {
 				// Reads another part of the checked object: the check may be narrowing it.
 				`export const c = params.pre?.on === undefined ? undefined : params.pre.other`,
 				`export const d = { ...(params.env === undefined ? undefined : { env: params.env, service: params.service }) }`,
+				// A method call keeps its `this` only on the member; a write needs the original binding.
+				`declare const api: { load?: (id: string) => number; count?: number }`,
+				`export const m = api.load === undefined ? undefined : api.load("a")`,
+				`export const w = api.count === undefined ? undefined : (api.count += 1)`,
 				// `params` here is the callback's, not the checked one.
 				`export const e = params.env === undefined ? undefined : [params].map((params) => params.env)`,
 			]),

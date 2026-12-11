@@ -91,7 +91,10 @@ UndefinedOr.map(limit, (limit) => clamp(limit)) // the fix
 `oxlint --fix` rewrites every site it reports and adds the import. It reports only what it can
 rewrite, so these pass: a branch that never reads the checked value (that is a condition, not a
 map), a branch that awaits or yields, a branch that reads other parts of the checked object (the
-check may be narrowing it, and a callback would lose that), and `null` checks. A value that is
+check may be narrowing it, and a callback would lose that), a branch that calls the checked member
+as a method (it would lose its `this`; `value.method?.()` is the fix there) or writes to it, and
+`null` checks. When the checked value or the result is a literal union TypeScript inferred, a generic
+call widens it to `string`: annotate the callback or add `as const`. A value that is
 already an `Option` takes `Option.map` and `Option.getOrUndefined`.
 
 To adopt it in a codebase with existing sites, build the rule from its factory and give each file
