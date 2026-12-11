@@ -151,6 +151,9 @@ const openPullCounts = (): ReadonlyArray<{
 		if (!merged.ok || tree === "") fail(`Could not merge #${pull.number} with HEAD:\n${merged.err}`)
 		const diff = run(["git", "diff", "--name-only", "--no-renames", "--diff-filter=AM", "HEAD", tree])
 		if (!diff.ok) fail(`Could not list what #${pull.number} changes:\n${diff.err}`)
+		// A pull request that rewrites the baseline brings its own allowances: a window here would
+		// only make its entries conflict.
+		if (diff.out.split("\n").includes(BASELINE_PATH)) return { pull: pull.number, counts: {} }
 		const changed = Arr.filter(
 			diff.out.split("\n"),
 			(file) =>
@@ -214,7 +217,9 @@ const sorted = Rec.fromEntries(
 		([file, [least, most]]) => [file, least === most ? least : [least, most]] as const,
 	),
 )
-writeFileSync(baselineFile, `${encodeJsonTabbed(sorted)}\n`)
+// A window on one line, as oxfmt prints it.
+const WINDOW = /\[\s+(\d+),\s+(\d+)\s+\]/g
+writeFileSync(baselineFile, `${encodeJsonTabbed(sorted).replace(WINDOW, "[$1, $2]")}\n`)
 
 const total = (counts: Record<string, number>) =>
 	Arr.reduce(Rec.values(counts), 0, (sum, count) => sum + count)
