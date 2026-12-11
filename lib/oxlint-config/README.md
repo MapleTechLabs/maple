@@ -115,6 +115,7 @@ what it can rewrite, so these pass:
   reads it, and a callback parameter holds the value from the check;
 - a branch that reads the checked member from a function or class it creates, for the same reason;
 - an enum member under a direct `as const`, which a parameter cannot carry;
+- a branch that calls `eval` directly, which reads the names around it;
 - an index that is not a literal (`rows[i]`) and `null` checks.
 
 A value that is already an `Option` needs no `Option.fromUndefinedOr`.

@@ -245,6 +245,39 @@ const getMetricAttributeKeysEffect = Effect.fn("QueryEngine.getMetricAttributeKe
 	}
 })
 
+const GetMetricScopesInputSchema = Schema.Struct({
+	startTime: WarehouseDateTimeString,
+	endTime: WarehouseDateTimeString,
+	metricName: Schema.String,
+	metricType: MetricTypeSchema,
+})
+
+export type GetMetricScopesInput = typeof GetMetricScopesInputSchema.Type
+
+/** The instrumentation scopes (library name and version) that emitted a metric over the window. */
+export const getMetricScopes = Effect.fn("QueryEngine.getMetricScopes")(function* ({
+	data,
+}: {
+	data: GetMetricScopesInput
+}) {
+	const input = yield* decodeInput(GetMetricScopesInputSchema, data, "getMetricScopes")
+	const response = yield* executeQueryEngine(
+		"queryEngine.getMetricScopes",
+		new QueryEngineExecuteRequest({
+			startTime: input.startTime,
+			endTime: input.endTime,
+			query: {
+				kind: "metricScopes" as const,
+				source: "metrics" as const,
+				metricName: input.metricName,
+				metricType: input.metricType,
+			},
+		}),
+	)
+	const result = response.result
+	return result.kind === "metricScopes" ? result.data : []
+})
+
 const GetMetricAttributeValuesInputSchema = Schema.Struct({
 	startTime: Schema.optional(WarehouseDateTimeString),
 	endTime: Schema.optional(WarehouseDateTimeString),

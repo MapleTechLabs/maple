@@ -407,7 +407,9 @@ const UNIT_FORMATS = {
 	// Decimal, deliberately: widgets with a `bytes` unit live in saved user
 	// dashboards, and switching them to a 1024 base would silently rewrite
 	// every one of those readouts (1_000_000 → "976.6 KB" instead of "1.0 MB").
-	bytes: (num: number) => formatStorageBytes(num),
+	// Signed: a gauge can read below zero (a delta, a free-space change), and `formatStorageBytes`
+	// alone prints every negative size as "0 B".
+	bytes: (num: number) => (num < 0 ? `-${formatStorageBytes(-num)}` : formatStorageBytes(num)),
 } satisfies Record<(typeof WIDGET_UNITS)[number]["token"], (num: number) => string>
 
 // Spend per bucket is often a fraction of a cent, which two decimals print as "$0.00".
@@ -427,6 +429,28 @@ const currencyOfUnit = (unit: string | undefined): string | undefined => {
 export const currencyUnit = (currency: string): string | undefined =>
 	/^[A-Za-z]{3}$/u.test(currency) ? `currency:${Str.toUpperCase(currency)}` : undefined
 
+/**
+ * A unit read as another one: the value times `scale` is in `base`, and `suffix` follows it.
+ * `scaledUnit("bytes", 1024, "/s")` is `"scaled:bytes:1024:/s"`, so 2 reads "2.0 KB/s"; a base
+ * of `number` is a plain number. An OTel `MiBy`, `By/s` or `Cel` has no catalogued unit of its own.
+ */
+export const scaledUnit = (base: string, scale = 1, suffix = ""): string =>
+	`scaled:${base}:${scale}:${suffix}`
+
+interface ScaledUnit {
+	readonly base: string
+	readonly scale: number
+	readonly suffix: string
+}
+
+const scaledOfUnit = (unit: string | undefined): ScaledUnit | undefined => {
+	const match = unit === undefined ? null : /^scaled:([a-z_0-9]+):([^:]+):(.*)$/su.exec(unit)
+	const scale = Number(match?.[2])
+	return match === null || !Number.isFinite(scale) || scale <= 0
+		? undefined
+		: { base: match[1] ?? "number", scale, suffix: match[3] ?? "" }
+}
+
 const isUnitToken = (unit: string): unit is keyof typeof UNIT_FORMATS =>
 	Rec.has<string, (num: number) => string>(UNIT_FORMATS, unit)
 
@@ -435,6 +459,12 @@ const isUnitToken = (unit: string): unit is keyof typeof UNIT_FORMATS =>
  * and stat widgets; an uncatalogued unit (a stored `"GB"`) renders as a plain number.
  */
 export const formatValueByUnit = (num: number, unit?: string): string => {
+	const scaled = scaledOfUnit(unit)
+	// No suffix after the placeholder: a missing value reads as missing, not as "°C".
+	if (scaled !== undefined)
+		return Number.isFinite(num)
+			? `${formatValueByUnit(num * scaled.scale, scaled.base)}${scaled.suffix}`
+			: EMPTY_VALUE
 	const currency = currencyOfUnit(unit)
 	return currency !== undefined
 		? formatCurrencyAmount(num, currency)
@@ -529,6 +559,22 @@ export function axisTickFormatter(
 	count = 5,
 	options?: AxisTickOptions,
 ): (value: number) => string {
+	const scaled = scaledOfUnit(unit)
+	if (scaled !== undefined) {
+		// The base unit picks its ticks' precision from the domain in its own scale.
+		const inBase = axisTickFormatter(
+			scaled.base,
+			[domain[0] * scaled.scale, domain[1] * scaled.scale],
+			count,
+			options,
+		)
+		return (value) =>
+			!Number.isFinite(value)
+				? EMPTY_VALUE
+				: value === 0
+					? "0"
+					: `${inBase(value * scaled.scale)}${scaled.suffix}`
+	}
 	// The zero tick reads "0" on every axis, never "0/s", "0.00" or "0μs".
 	const byUnit = (value: number) => (value === 0 ? "0" : formatValueByUnit(value, unit))
 	const span = Math.abs(domain[1] - domain[0])
