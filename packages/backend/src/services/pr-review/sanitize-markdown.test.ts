@@ -104,6 +104,23 @@ describe("sanitizePrMarkdown", () => {
 			expect(sanitizePrMarkdown(quotedDef, { repositoryUrl: REPO_URL })).toBe("Leak: \n")
 		})
 
+		it("keeps a line that only looks like a definition because prose follows the destination", () => {
+			const ok = sanitizePrMarkdown("[docs]: https://maple.dev/help then restart", {
+				repositoryUrl: REPO_URL,
+			})
+			expect(ok).toBe("[docs]: https://maple.dev/help then restart")
+			const evil = sanitizePrMarkdown("[x]: https://evil.example/a then restart\n\n[go][x]", {
+				repositoryUrl: REPO_URL,
+			})
+			expect(evil).toContain("then restart")
+			expect(evil).not.toContain("evil.example")
+			// An escaped `>` does not end an angle destination, so this is still a real definition.
+			const angle = sanitizePrMarkdown("[x]: <https://evil.example/a\\> b>\n\n[go][x]", {
+				repositoryUrl: REPO_URL,
+			})
+			expect(angle).not.toContain("evil.example")
+		})
+
 		it("strips definitions indented four or more spaces inside list items", () => {
 			// GitHub renders each as a live image (checked with its markdown API); the entity dodges the bare-URL pass.
 			for (const md of [
@@ -665,6 +682,17 @@ describe("sanitizer review follow-ups", () => {
 		sanitizePrMarkdown(`https://evil.example/${Str.repeat(60_000)(")")}`)
 		expect(performance.now() - start).toBeLessThan(500)
 		expect(sanitizePrMarkdown("[[a](https://evil.example)")).toBe("[a")
+	})
+
+	it("stays linear on adjacent links whose destinations never close", () => {
+		const start = performance.now()
+		sanitizePrMarkdown(Str.repeat(12_000)("[a](x"))
+		expect(performance.now() - start).toBeLessThan(500)
+		// Like GitHub, 32 nested parens still make a link and 33 do not.
+		const nested = (depth: number) =>
+			`[ok](https://evil.example/${Str.repeat(depth)("(")}${Str.repeat(depth)(")")})`
+		expect(sanitizePrMarkdown(nested(32))).toBe("ok")
+		expect(sanitizePrMarkdown(nested(33))).not.toContain("evil.example")
 	})
 
 	it("checks nested quote markers for HTML blocks in linear time", () => {

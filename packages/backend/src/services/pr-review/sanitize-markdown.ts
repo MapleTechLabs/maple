@@ -263,11 +263,24 @@ const extractRefDestination = (rest: string): string | undefined => {
 	return match?.[0]
 }
 
-/** Whether a next-line destination can complete a definition: only a title or nothing may follow it. */
+/** End of a `<...>` destination after its first unescaped `>`, or -1 when it never closes. */
+const angleDestEnd = (text: string): number => {
+	let pos = 1
+	while (pos < text.length) {
+		const ch = text[pos]
+		if (ch === "\\") pos += 2
+		else if (ch === ">") return pos + 1
+		else if (ch === "<" || ch === "\n") return -1
+		else pos += 1
+	}
+	return -1
+}
+
+/** Whether a destination can complete a definition: only a title or nothing may follow it. */
 const continuesRefDefinition = (line: string): boolean => {
 	const trimmed = Str.trimStart(line)
 	const destEnd = Str.startsWith("<")(trimmed)
-		? Option.getOrElse(Str.indexOf(">")(trimmed), () => -2) + 1
+		? angleDestEnd(trimmed)
 		: (/^[^\s]+/.exec(trimmed)?.[0].length ?? 0)
 	return destEnd > 0 && /^(?:\s*$|\s+["'(])/.test(Str.slice(destEnd)(trimmed))
 }
@@ -288,6 +301,12 @@ const filterRefDefinitions = (text: string, allowlist: Allowlist, definedLabels:
 			const rest = match[2] ?? ""
 			if (Str.trim(label) !== "") {
 				const sameLineDest = extractRefDestination(rest)
+				// Prose after the destination makes it a paragraph on GitHub, sanitized like other text.
+				if (sameLineDest !== undefined && !continuesRefDefinition(rest)) {
+					kept.push(line)
+					i += 1
+					continue
+				}
 				if (sameLineDest !== undefined) {
 					const allowed = resolveAllowedUrl(sameLineDest, allowlist)
 					if (allowed !== undefined) {
@@ -432,6 +451,9 @@ const skipInlineWs = (text: string, start: number): number | undefined => {
 	return pos
 }
 
+// GitHub's cmark rejects a destination nested deeper than this, which also keeps unclosed `[a](x` runs linear.
+const MAX_DEST_PAREN_DEPTH = 32
+
 /** Parses CommonMark `(dest "title")` starting at `openParen`, supporting `<url>` and balanced parens. */
 const parseLinkDestination = (
 	text: string,
@@ -477,6 +499,7 @@ const parseLinkDestination = (
 			if (code <= 0x20 || code === 0x7f) break
 			if (ch === "(") {
 				parenDepth += 1
+				if (parenDepth > MAX_DEST_PAREN_DEPTH) return undefined
 				pos += 1
 				continue
 			}
