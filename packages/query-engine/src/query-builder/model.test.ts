@@ -193,6 +193,21 @@ describe("traces structured keys honor the operator", () => {
 		)
 		expect(tracesFilters(formatted).filters).toEqual(filters)
 	})
+
+	it("round-trips span fields and the attributes named like them", () => {
+		const whereClause =
+			'span.kind = "Client" AND attr.span.kind = "custom" AND attr.attr.status.code = "x" AND attr.attr.plain = "y"'
+		const { filters } = tracesFilters(whereClause)
+		const formatted = formatFiltersAsWhereClause({ filters })
+		expect(formatted).toBe(whereClause)
+		expect(tracesFilters(formatted).filters).toEqual(filters)
+	})
+
+	it("writes a logs attribute named like a span field as it is stored", () => {
+		const filters = { attributeFilters: [{ key: "span.kind", mode: "equals", value: "Client" }] }
+		expect(formatFiltersAsWhereClause({ source: "logs", filters })).toBe('attr.span.kind = "Client"')
+		expect(formatFiltersAsWhereClause({ filters })).toBe('span.kind = "Client"')
+	})
 })
 
 describe("logs where clauses", () => {
