@@ -173,6 +173,8 @@ jobs:
                         - 'apps/*/alchemy/**'
                         - 'apps/*/src/resources/**'
                         - 'apps/*/src/worker.ts'
+                        # The gateway's privilege-drop script, run by `entrypoint.test.ts`.
+                        - 'apps/ingest/docker/entrypoint.sh'
                       shell:
                         - *base
                         - 'scripts/*.sh'
