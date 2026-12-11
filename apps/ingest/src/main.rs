@@ -3580,6 +3580,23 @@ fn profile_resource_stamps(
     (overrides, stamps)
 }
 
+/// Why a refused profiles export counts as data the org lost, if it does. An encode failure is
+/// a 400 too, so it is named before the 400 that means the body did not decode.
+fn profiles_loss_kind(error: &ApiError) -> Option<&'static str> {
+    let kind = error.error_kind();
+    if kind == INGEST_ENCODE_FAILED.error_kind {
+        Some(INGEST_ENCODE_FAILED.error_kind)
+    } else if error.status == StatusCode::BAD_REQUEST {
+        Some("decode")
+    } else if kind == INGEST_ROW_EXPANSION.error_kind {
+        Some(INGEST_ROW_EXPANSION.error_kind)
+    } else if kind == INGEST_RULES_SCAN_BUDGET.error_kind {
+        Some(INGEST_RULES_SCAN_BUDGET.error_kind)
+    } else {
+        None
+    }
+}
+
 /// `POST /v1development/profiles`, and `/v1/profiles` where the spec moves it: an
 /// OTLP profiles export, flattened to rows of `profiles` by `maple_ingest::profiles`.
 /// Gated on the org's `profiles` plan feature and billed per GB decoded, like the byte signals.
@@ -3659,13 +3676,8 @@ async fn handle_profiles_inner(
             "Profiles export refused while decoding"
         );
         // A body that does not decode, or would store too much, is an export the org lost.
-        let signal = TelemetrySignal::Profiles.as_str();
-        if error.status == StatusCode::BAD_REQUEST {
-            metrics::org_data_loss(&org_id, signal, "decode");
-        } else if [INGEST_ROW_EXPANSION.error_kind, INGEST_RULES_SCAN_BUDGET.error_kind]
-            .contains(&error.error_kind())
-        {
-            metrics::org_data_loss(&org_id, signal, error.error_kind());
+        if let Some(kind) = profiles_loss_kind(error) {
+            metrics::org_data_loss(&org_id, TelemetrySignal::Profiles.as_str(), kind);
         }
     })?;
     let count = rows.len();
@@ -22110,6 +22122,25 @@ mod tests {
 
         /// A batch that cannot be encoded fails the same way when resent, and the part
         /// of it already written is stored again: the reply must not invite a retry.
+        #[test]
+        fn a_profiles_encode_failure_is_counted_as_encode_not_decode() {
+            let encode = ApiError::tagged(
+                StatusCode::BAD_REQUEST,
+                &INGEST_ENCODE_FAILED,
+                "Maple could not encode these profiles for storage.",
+            );
+            assert_eq!(profiles_loss_kind(&encode), Some("encode"));
+            // The other refusals keep the reason they had.
+            let undecodable = invalid_payload("profiles", "protobuf", "bad varint");
+            assert_eq!(profiles_loss_kind(&undecodable), Some("decode"));
+            let expansion = profiles_row_expansion(1024);
+            assert_eq!(
+                profiles_loss_kind(&expansion),
+                Some(INGEST_ROW_EXPANSION.error_kind)
+            );
+            assert_eq!(profiles_loss_kind(&decode_busy()), None);
+        }
+
         #[test]
         fn a_permanent_encode_failure_is_not_retryable() {
             let encode = || api_error_from_pipeline(&PipelineError::Encode("bad row".into()));
