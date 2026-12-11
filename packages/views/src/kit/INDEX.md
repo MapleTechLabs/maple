@@ -620,7 +620,6 @@ comment whose first sentence becomes its line here, and move the existing copies
 - `apps/web/src/kit/replay-privacy.ts` `REPLAY`: Session-replay privacy convention for the dashboard, which records itself with rrweb (`otel-layer.ts`) at `maskAllInputs: true` / `maskAllText: false`, so any secret rendered as...
 - `apps/web/src/kit/retention.ts` `SIGNAL`, `SIGNAL`, `SIGNAL`, `FIXED`, `READ`, `periodLabel`, `periodOptions`, `parsePeriod`, `dayLabel`, `horizonWith`, `overridingSources`, `changeSentence`: What a retention period reads as, and what changing one does, for the Retention tab and a source.
 - `apps/web/src/kit/save-bar.ts` `SAVE`: Floats while a settings tab has unsaved edits; Mod+S presses its Save (the shell's `globalShortcuts`).
-- `apps/web/src/kit/save-file.ts` `saveFile`: Hands the viewer a file to save: `contents` as `name`, through a temporary anchor.
 - `apps/web/src/kit/saved-views/model.ts` `SavedView`, `Form`, `Delete`, `Model`, `activeViewOf`, `isFormPending`: The Views control an explorer embeds (`/logs`, `/traces`, `/metrics`): its menu, the views it lists, and the save, rename and delete dialogs.
 - `apps/web/src/kit/saved-views/state.ts` `searchParamsOf`, `readSearch`, `memoHref`: What a saved view stores and how it is read back: the explorer's URL search params, and nothing that is not in the URL.
 - `apps/web/src/kit/saved-views/update.ts` `ITEM`, `viewItem`: The menu's items, by value.

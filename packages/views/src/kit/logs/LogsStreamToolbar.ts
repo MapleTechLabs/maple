@@ -10,6 +10,8 @@ import { Badge } from "../Display"
 import { FilterSection } from "../filters/FilterSection"
 import type { FilterSectionsMessage, FilterSectionsModel } from "../filters/FilterSections"
 import { Icon } from "../Icon"
+import { Menu } from "../Menu"
+import { type MenuEntry, MenuView } from "../MenuView"
 import { Popover, PopoverPortal, PopoverWithTrigger } from "../Popover"
 import { Toggle } from "../Toggle"
 import { Tooltip, TooltipPortal } from "../Tooltip"
@@ -28,6 +30,7 @@ const COLUMNS_TRIGGER = triggerId(POPOVER_ID)
 const WRAP_TRIGGER = "logs-wrap-trigger"
 const DENSITY_TRIGGER = "logs-density-trigger"
 const TOOLTIP_ID = "logs-toolbar-tooltip"
+const EXPORT_ID = "logs-export-menu"
 
 export type LogsStreamToolbarOptions<M> = Readonly<{
 	isColumnsOpen: boolean
@@ -43,6 +46,10 @@ export type LogsStreamToolbarOptions<M> = Readonly<{
 	onToggleWrap: M
 	density: Density
 	onToggleDensity: M
+	/** How many rows are loaded: what an export holds. None disables the menu. */
+	exportCount: number
+	/** The format picked in the Export menu (`csv` or `json`). */
+	onExport: (format: string) => M
 	className?: string | undefined
 }>
 
@@ -83,6 +90,47 @@ const ColumnsContent = <M>(h: Html.H<M>, options: LogsStreamToolbarOptions<M>) =
 }
 
 /** The Columns picker, wrap and density toggles, sharing one tooltip. */
+const exportEntries = <M>(count: number): ReadonlyArray<MenuEntry<M>> => [
+	{ _tag: "Label", label: `${count.toLocaleString("en-US")} loaded ${count === 1 ? "row" : "rows"}` },
+	{ _tag: "Item", value: "csv", label: "Download CSV" },
+	{ _tag: "Item", value: "json", label: "Download JSON" },
+]
+
+/** The loaded rows as a file: a pick-one menu, since the export has two formats and no settings. */
+const ExportMenu = <M>(h: Html.H<M>, options: LogsStreamToolbarOptions<M>) =>
+	Menu(h, {
+		key: EXPORT_ID,
+		props: { id: EXPORT_ID, align: "end" },
+		onEmit: (event) => (event._tag === "SelectedItem" ? options.onExport(event.value) : undefined),
+		view: (menu) =>
+			MenuView(h, menu, {
+				entries: exportEntries(options.exportCount),
+				toView: ({ trigger, withTrigger }) =>
+					h.span.class("contents").children(
+						withTrigger(
+							trigger(
+								Button(
+									h,
+									{
+										variant: "outline",
+										size: "sm",
+										slot: "dropdown-menu-trigger",
+										isDisabled: options.exportCount === 0,
+									},
+									[
+										Icon(h, "DownloadIcon", {
+											size: 14,
+											className: "text-muted-foreground",
+										}),
+										"Export",
+									],
+								),
+							).attr("aria-label", "Export the loaded rows"),
+						),
+					),
+			}),
+	})
+
 export const LogsStreamToolbar = <M>(h: Html.H<M>, options: LogsStreamToolbarOptions<M>) =>
 	Tooltip(h, {
 		key: TOOLTIP_ID,
@@ -165,6 +213,7 @@ export const LogsStreamToolbar = <M>(h: Html.H<M>, options: LogsStreamToolbarOpt
 						DENSITY_TRIGGER,
 					)
 					.attr("data-slot", "tooltip-trigger"),
+				ExportMenu(h, options),
 				TooltipPortal(h, tooltip)?.children(tipOf(options, tooltip.triggerId)) ?? null,
 			),
 	})
