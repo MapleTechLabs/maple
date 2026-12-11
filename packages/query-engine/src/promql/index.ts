@@ -7,6 +7,8 @@ export {
 	type PromqlPushdownRow,
 	promqlPushdownRowSchema,
 	promqlCatalogRowSchema,
+	type PromqlExemplarsRow,
+	promqlExemplarsRowSchema,
 	type PromqlMetadataRow,
 	promqlMetadataRowSchema,
 	promqlAttributeValuesQuery,

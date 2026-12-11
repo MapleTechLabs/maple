@@ -15,17 +15,20 @@ import { decodeJsonEachRow } from "@maple/local-server/chdb-rows"
 import { normalizeSqlForClickHouseClient } from "@maple/query-engine/execution"
 import * as CH from "@maple/query-engine/ch"
 import {
+	buildExemplarQueries,
 	buildSelectorQueries,
 	buildSeriesLabelsQueries,
 	catalogFromRows,
 	catalogQuery,
 	promqlCatalogRowSchema,
+	promqlExemplarsRowSchema,
 	promqlIdentityValuesQuery,
 	promqlMetadataQuery,
 	promqlMetadataRowSchema,
 	prometheusMetadata,
 	promqlSelectorRowSchema,
 	promqlSeriesLabelsRowSchema,
+	toExemplarSeries,
 	toSelectorData,
 	toSeriesLabels,
 	type CatalogMetric,
@@ -353,6 +356,7 @@ const decodeCatalog = decodeJsonEachRow(promqlCatalogRowSchema)
 const decodeMetadata = decodeJsonEachRow(promqlMetadataRowSchema)
 const decodeValues = decodeJsonEachRow(Schema.Struct({ value: Schema.String }))
 const decodeSeriesLabels = decodeJsonEachRow(promqlSeriesLabelsRowSchema)
+const decodeExemplars = decodeJsonEachRow(promqlExemplarsRowSchema)
 
 const catalogOf = (db: Chdb, org: string): ReadonlyArray<CatalogMetric> => {
 	const compiled = CH.compileUnsafe(catalogQuery(), {
@@ -461,10 +465,7 @@ const podOneMemory: SumSeries = {
 	table: "metrics_gauge",
 	metric: "process.memory.usage",
 	attributes: {},
-	samples: ones([
-		...every(0, 5 * MINUTE_MS, MINUTE_MS),
-		...every(5 * SECOND_MS, 5 * MINUTE_MS, MINUTE_MS),
-	]),
+	samples: ones([...every(0, 5 * MINUTE_MS, MINUTE_MS), ...every(5 * SECOND_MS, 5 * MINUTE_MS, MINUTE_MS)]),
 }
 const podTwoLatency: HistogramSeries = {
 	org: ORG_T,
@@ -525,6 +526,39 @@ const targetInfoSeries: ReadonlyArray<ExpectedSeries> = [
 		samples: scrapedTargetInfo.samples,
 	},
 ]
+
+// Exemplars: a histogram whose cumulative reservoir repeats two observations on its next export.
+const ORG_E = "org_promql_exemplars"
+type StoredExemplar = readonly [atMs: number | "none", value: number, traceId: string, spanId: string]
+
+const insertWithExemplars = (
+	db: Chdb,
+	row: {
+		readonly table: "metrics_histogram" | "metrics_sum"
+		readonly metric: string
+		readonly unit: string
+		readonly attributes: Readonly<Record<string, string>>
+		readonly atMs: number
+		readonly exemplars: ReadonlyArray<StoredExemplar>
+	},
+): void => {
+	const list = (values: ReadonlyArray<string>) => `[${Arr.join(values, ", ")}]`
+	const times = Arr.map(row.exemplars, ([at]) =>
+		quote(at === "none" ? "1970-01-01 00:00:00.000" : chTime(at)),
+	)
+	const point =
+		row.table === "metrics_histogram"
+			? { columns: "Count, Sum, BucketCounts, ExplicitBounds", values: "3, 1.5, [1, 2], [0.5]" }
+			: { columns: "Value, IsMonotonic", values: "3, true" }
+	db.exec(
+		`INSERT INTO ${row.table} (OrgId, ResourceAttributes, ServiceName, MetricName, MetricUnit, Attributes, StartTimeUnix, TimeUnix, AggregationTemporality, ${point.columns}, ExemplarsTimestamp, ExemplarsValue, ExemplarsTraceId, ExemplarsSpanId) VALUES (${quote(ORG_E)}, ${mapLiteral(EXEMPLAR_RESOURCE)}, 'checkout', ${quote(row.metric)}, ${quote(row.unit)}, ${mapLiteral(row.attributes)}, ${quote(chTime(START_MS))}, ${quote(chTime(row.atMs))}, 2, ${point.values}, ${list(times)}, ${list(Arr.map(row.exemplars, ([, value]) => String(value)))}, ${list(Arr.map(row.exemplars, ([, , traceId]) => quote(traceId)))}, ${list(Arr.map(row.exemplars, ([, , , spanId]) => quote(spanId)))})`,
+	)
+}
+
+const EXEMPLAR_RESOURCE = { "service.name": "checkout", "service.instance.id": "pod-1" }
+const TRACE = { a: "a".repeat(32), b: "b".repeat(32), c: "c".repeat(32), d: "d".repeat(32) }
+const SLOW: StoredExemplar = [55 * SECOND_MS, 0.9, TRACE.b, "b".repeat(16)]
+const FAST: StoredExemplar = [50 * SECOND_MS, 0.2, TRACE.a, "a".repeat(16)]
 
 describeWithChdb("PromQL selector source", () => {
 	let root = ""
@@ -1006,7 +1040,10 @@ describeWithChdb("PromQL selector source", () => {
 	test("target_info matchers read its own labels, and no other org's resources", () => {
 		const names = (matchers: ReadonlyArray<Matcher>, org = ORG_T) =>
 			Arr.sort(
-				Arr.map(select(db, org, request("target_info", matchers)).series, (s) => s.labels.instance ?? ""),
+				Arr.map(
+					select(db, org, request("target_info", matchers)).series,
+					(s) => s.labels.instance ?? "",
+				),
 				Order.String,
 			)
 		// service.version is not a label of other series, but it is one of target_info.
@@ -1022,7 +1059,10 @@ describeWithChdb("PromQL selector source", () => {
 		])
 		expect(names([], ORG_B)).toEqual(["i1"])
 		// Only the exact name reads it: a regex keeps returning the stored metrics it did before.
-		const byRegex = { ...request("x"), matchers: [{ name: "__name__", op: "=~", value: "target_.+" }] } as const
+		const byRegex = {
+			...request("x"),
+			matchers: [{ name: "__name__", op: "=~", value: "target_.+" }],
+		} as const
 		expect(select(db, ORG_B, byRegex).series).toEqual([])
 	})
 
@@ -1047,6 +1087,77 @@ describeWithChdb("PromQL selector source", () => {
 				value: 12,
 				t: at,
 			},
+		])
+	})
+
+	test("exemplars of the series a selector's matchers select, each observation once", () => {
+		const histogram = { table: "metrics_histogram", metric: "rpc.duration", unit: "s" } as const
+		const routeA = { ...histogram, attributes: { route: "/a" } }
+		insertWithExemplars(db, { ...routeA, atMs: MINUTE_MS, exemplars: [FAST, SLOW] })
+		// The reservoir repeats both, adds one, and holds one that names no trace.
+		insertWithExemplars(db, {
+			...routeA,
+			atMs: 2 * MINUTE_MS,
+			exemplars: [FAST, SLOW, [110 * SECOND_MS, 0.4, TRACE.c, ""], [115 * SECOND_MS, 5, "", ""]],
+		})
+		// No time of its own: the datapoint's. The other was recorded before the range.
+		insertWithExemplars(db, {
+			...routeA,
+			atMs: 3 * MINUTE_MS,
+			exemplars: [
+				["none", 0.7, TRACE.d, "d".repeat(16)],
+				[-MINUTE_MS, 9, TRACE.d, "d".repeat(16)],
+			],
+		})
+		insertWithExemplars(db, {
+			...histogram,
+			attributes: { route: "/b" },
+			atMs: MINUTE_MS,
+			exemplars: [[40 * SECOND_MS, 3, TRACE.c, "c".repeat(16)]],
+		})
+		const exemplarsOf = (matchers: ReadonlyArray<Matcher>, perSeries: number) => {
+			const window = { startMs: BASE_MS, endMs: BASE_MS + 5 * MINUTE_MS }
+			const plans = buildExemplarQueries(matchers, window, catalogOf(db, ORG_E), {
+				orgId: OrgId.make(ORG_E),
+				perSeries,
+				limit: 100,
+			})
+			return toExemplarSeries(
+				matchers,
+				Arr.map(plans, (plan) => ({
+					plan,
+					rows: decodeExemplars(
+						db.query(normalizeSqlForClickHouseClient(Effect.runSync(plan.compiled).sql)),
+					),
+				})),
+			)
+		}
+		const routeAOnly = [
+			{ name: "__name__", op: "=~", value: "rpc_duration_seconds_(bucket|count)" },
+			{ name: "route", op: "=", value: "/a" },
+		] as const
+		// Two names of one histogram, one report: an exemplar belongs to the datapoint.
+		expect(exemplarsOf(routeAOnly, 300)).toEqual([
+			{
+				labels: {
+					__name__: "rpc_duration_seconds_bucket",
+					job: "checkout",
+					instance: "pod-1",
+					route: "/a",
+				},
+				exemplars: [
+					{ timestampMs: BASE_MS + 50_000, value: 0.2, traceId: TRACE.a, spanId: "a".repeat(16) },
+					{ timestampMs: BASE_MS + 55_000, value: 0.9, traceId: TRACE.b, spanId: "b".repeat(16) },
+					{ timestampMs: BASE_MS + 110_000, value: 0.4, traceId: TRACE.c, spanId: "" },
+					{ timestampMs: BASE_MS + 180_000, value: 0.7, traceId: TRACE.d, spanId: "d".repeat(16) },
+				],
+			},
+		])
+		// One slot over the range keeps each series' highest value.
+		const top = exemplarsOf([{ name: "__name__", op: "=", value: "rpc_duration_seconds_bucket" }], 1)
+		expect(Arr.map(top, (s) => [s.labels.route, Arr.map(s.exemplars, (e) => e.value)])).toEqual([
+			["/a", [0.9]],
+			["/b", [3]],
 		])
 	})
 })

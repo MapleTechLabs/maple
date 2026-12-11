@@ -17,6 +17,8 @@ import type { OrgId } from "@maple/primitives"
 import {
 	METRIC_UNIT_SEPARATOR,
 	type PromqlCatalogRow,
+	type PromqlExemplarsRow,
+	promqlExemplarsQuery,
 	type PromqlSelectorRow,
 	type PromqlSeriesLabelsRow,
 	type PromqlStoredMetric,
@@ -147,11 +149,7 @@ const targetInfoPlan = (request: SelectorRequest, options: SelectorPlanOptions):
 	table: TARGET_INFO_NAME,
 	component: "value",
 	promNames: new Map([[TARGET_INFO_METRIC, TARGET_INFO_NAME]]),
-	compiled: compileSelector(
-		request,
-		{ table: TARGET_INFO_NAME, component: "value", targets: [] },
-		options,
-	),
+	compiled: compileSelector(request, { table: TARGET_INFO_NAME, component: "value", targets: [] }, options),
 })
 
 /**
@@ -535,4 +533,117 @@ export const toSeriesLabels = (
 				)
 			}),
 		),
+	)
+
+export interface ExemplarsPlan {
+	/** Stored identity (name and unit) to the Prometheus name its exemplars are reported under. */
+	readonly promNames: ReadonlyMap<string, string>
+	readonly compiled: ReturnType<typeof compileExemplars>
+}
+
+export interface ExemplarsOptions {
+	readonly orgId: OrgId
+	/** Exemplars one series returns at most, spread over the range. */
+	readonly perSeries: number
+	/** Series one table read returns at most. */
+	readonly limit: number
+}
+
+const compileExemplars = (
+	table: MetricTable,
+	targets: ReadonlyArray<PromNameTarget>,
+	matchers: ReadonlyArray<LabelMatcher>,
+	window: { readonly startMs: number; readonly endMs: number },
+	options: ExemplarsOptions,
+) =>
+	compile(
+		promqlExemplarsQuery({
+			table,
+			metrics: storedMetrics(targets),
+			conditions: ($) =>
+				Arr.map(
+					Arr.filter(matchers, (m) => m.name !== "__name__"),
+					(m) => matcherCondition($, m),
+				),
+			slotMs: Math.ceil((window.endMs - window.startMs + 1) / Math.max(1, options.perSeries)),
+			limit: options.limit,
+		}),
+		{ orgId: options.orgId, startMs: window.startMs, endMs: window.endMs },
+	)
+
+/**
+ * The exemplar reads of one selector: one per table, over the stored metrics its name resolves to.
+ * An exemplar belongs to a datapoint, so a histogram selected under several of its names (`_bucket`,
+ * `_count`, `_sum`) reports its exemplars once, under the first, and a `_bucket` series has no `le`.
+ */
+export const buildExemplarQueries = (
+	matchers: ReadonlyArray<LabelMatcher>,
+	window: { readonly startMs: number; readonly endMs: number },
+	catalog: ReadonlyArray<CatalogMetric>,
+	options: ExemplarsOptions,
+): ReadonlyArray<ExemplarsPlan> => {
+	const resolved = resolveSelectorName(
+		Arr.filter(matchers, (m) => m.name === "__name__"),
+		catalog,
+	)
+	const targets = Arr.dedupeWith(resolved, (a, b) => a.table === b.table && targetKey(a) === targetKey(b))
+	return Arr.map(Arr.dedupe(Arr.map(targets, (t) => t.table)), (table) => {
+		const inTable = Arr.filter(targets, (t) => t.table === table)
+		return {
+			promNames: new Map(Arr.map(inTable, (t) => [targetKey(t), t.promName] as const)),
+			compiled: compileExemplars(table, inTable, matchers, window, options),
+		}
+	})
+}
+
+/** One observation an SDK sampled, with the trace it was recorded in. */
+export interface PromqlExemplar {
+	readonly timestampMs: number
+	readonly value: number
+	readonly traceId: string
+	readonly spanId: string
+}
+
+export interface PromqlExemplarSeries {
+	readonly labels: Readonly<Record<string, string>>
+	/** In time order. */
+	readonly exemplars: ReadonlyArray<PromqlExemplar>
+}
+
+/** The exemplar rows of a selector as series; every matcher is checked again on the labels. */
+export const toExemplarSeries = (
+	matchers: ReadonlyArray<LabelMatcher>,
+	results: ReadonlyArray<{
+		readonly plan: ExemplarsPlan
+		readonly rows: ReadonlyArray<PromqlExemplarsRow>
+	}>,
+): ReadonlyArray<PromqlExemplarSeries> =>
+	Arr.flatMap(results, ({ plan, rows }) =>
+		Arr.flatMap(rows, (row): ReadonlyArray<PromqlExemplarSeries> => {
+			const promName = plan.promNames.get(row.metricName)
+			if (promName === undefined) return []
+			const labels = seriesLabels({
+				promName,
+				serviceName: row.serviceName,
+				attributes: row.attributes,
+				resourceAttributes: row.resourceAttributes,
+				le: undefined,
+			})
+			if (!seriesMatchesAll(row, labels, matchers)) return []
+			const exemplars = Arr.map(row.timestamps, (timestampMs, i): PromqlExemplar => ({
+				timestampMs,
+				value: row.values[i] ?? 0,
+				traceId: row.traceIds[i] ?? "",
+				spanId: row.spanIds[i] ?? "",
+			}))
+			return [
+				{
+					labels,
+					exemplars: Arr.sort(
+						exemplars,
+						Order.mapInput(Order.Number, (e: PromqlExemplar) => e.timestampMs),
+					),
+				},
+			]
+		}),
 	)
