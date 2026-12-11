@@ -38,7 +38,6 @@ export function registerListMapleFeedbackTool(server: McpToolRegistrar) {
 			limit: P.limit({ default: 50, max: 200, noun: "reports" }),
 		}),
 		aliases: { since: "start_time" },
-		untrustedOutput: true,
 		hints: { readOnly: true },
 		// Summary, reason and details are free text from whoever sent the report.
 		untrustedOutput: true,
