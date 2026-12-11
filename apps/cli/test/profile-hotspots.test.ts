@@ -10,7 +10,7 @@ import * as CH from "@maple/query-engine/ch"
 import { normalizeSqlForClickHouseClient } from "@maple/query-engine/execution"
 import { compileUnsafe } from "@maple-dev/effect-orm/clickhouse"
 import { callersOf, diffFunctions, heaviestStacks, topFunctions } from "@maple/domain/profiles"
-import { Result, Schema, Array as Arr, String as Str } from "effect"
+import { Option, Result, Schema, Array as Arr, String as Str } from "effect"
 import schemaSql from "@maple/local-server/schema/local-schema.sql" with { type: "text" }
 import { Chdb } from "@maple/local-server/chdb"
 import { decodeJsonEachRow } from "@maple/local-server/chdb-rows"
@@ -141,6 +141,10 @@ describeWithChdb("profile hotspots", () => {
 		])
 	})
 
+	/** `make(value)` when the value is set, so an unset narrowing leaves its key out. */
+	const whenSet = <A, B>(value: A | undefined, make: (value: A) => B): B | undefined =>
+		Option.getOrUndefined(Option.map(Option.fromUndefinedOr(value), make))
+
 	/** `checkout`'s cpu stacks under a narrowing, compiled the way the registry compiles a request. */
 	const read = (narrowing: Narrowing) => {
 		const { sql } = compileUnsafe(
@@ -150,8 +154,8 @@ describeWithChdb("profile hotspots", () => {
 				instance: narrowing.instance !== undefined,
 				serviceVersion: narrowing.version !== undefined,
 				function: narrowing.functionName !== undefined,
-				...(narrowing.spanIds === undefined ? undefined : { spanIds: narrowing.spanIds }),
-				...(narrowing.attributes === undefined ? undefined : { attributes: narrowing.attributes }),
+				...whenSet(narrowing.spanIds, (spanIds) => ({ spanIds })),
+				...whenSet(narrowing.attributes, (attributes) => ({ attributes })),
 			}),
 			{
 				orgId: ORG,
@@ -160,11 +164,9 @@ describeWithChdb("profile hotspots", () => {
 				sampleUnit: "nanoseconds",
 				startTime: seconds(AT_MS - 60_000),
 				endTime: seconds(AT_MS + 60_000),
-				...(narrowing.instance === undefined ? undefined : { serviceInstanceId: narrowing.instance }),
-				...(narrowing.version === undefined ? undefined : { serviceVersion: narrowing.version }),
-				...(narrowing.functionName === undefined
-					? undefined
-					: { functionName: narrowing.functionName }),
+				...whenSet(narrowing.instance, (serviceInstanceId) => ({ serviceInstanceId })),
+				...whenSet(narrowing.version, (serviceVersion) => ({ serviceVersion })),
+				...whenSet(narrowing.functionName, (functionName) => ({ functionName })),
 			},
 		)
 		const rows = decodeJsonEachRow(StackRow)(db.query(normalizeSqlForClickHouseClient(sql)))

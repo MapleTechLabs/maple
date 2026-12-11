@@ -4,7 +4,8 @@ import { MCP_SEARCH_MAX_HOURS } from "../lib/time"
 import { warehouseReadToMcpHandlers } from "../lib/map-warehouse-error"
 import * as P from "../lib/params"
 import { renderProfileHotspots } from "../lib/profile-render"
-import { Array as Arr, Effect, Option, Schema } from "effect"
+import { untrustedText } from "../lib/format"
+import { Array as Arr, Effect, Option, Schema, String as Str } from "effect"
 import {
 	callersOf,
 	diffFunctions,
@@ -29,6 +30,12 @@ type Mode = (typeof MODES)[number]
 
 /** The sample type read when none is asked for: CPU is what "where does the time go" means. */
 const DEFAULT_SAMPLE_TYPE = "cpu"
+
+/** A sample type name in a message: the producer wrote it, so it is quoted and clipped. */
+const TYPE_CHARS = 80
+
+/** Whole stacks one answer lists at most: a row carries up to STACK_FRAMES names. */
+const STACKS_MAX = 25
 
 /** Frames one stack keeps in the answer, innermost last: a deeper stack loses its root end. */
 const STACK_FRAMES = 48
@@ -63,6 +70,8 @@ const whenSet = <A, B>(value: A | undefined, make: (value: A) => B): B | undefin
 interface ModeParams {
 	readonly mode?: Mode | undefined
 	readonly function?: string | undefined
+	readonly trace_id?: string | undefined
+	readonly span_id?: string | undefined
 	readonly compare_version?: string | undefined
 	readonly compare_start_time?: WarehouseDateTime | undefined
 	readonly compare_end_time?: WarehouseDateTime | undefined
@@ -99,6 +108,15 @@ const modeOf = (params: ModeParams): Effect.Effect<Mode, McpInvalidInputError> =
 			new McpInvalidInputError({
 				message: `compare_version, compare_start_time and compare_end_time apply to mode=diff, not mode=${mode}.`,
 				parameter: "mode",
+			}),
+		)
+	}
+	// One trace or span lives in one window and one release: its earlier side is always empty.
+	if (mode === "diff" && (params.trace_id !== undefined || params.span_id !== undefined)) {
+		return Effect.fail(
+			new McpInvalidInputError({
+				message: "mode=diff compares whole profiles: drop trace_id and span_id.",
+				parameter: params.trace_id === undefined ? "span_id" : "trace_id",
 			}),
 		)
 	}
@@ -175,10 +193,20 @@ const comparisonOf = (params: ModeParams & { readonly version?: string | undefin
 	Effect.gen(function* () {
 		const version = params.compare_version ?? params.version
 		const earlier = yield* baselineWindowOf(params, current)
-		if (earlier.st === current.st && earlier.et === current.et && version === params.version) {
+		const isSameWindow = earlier.st === current.st && earlier.et === current.et
+		if (isSameWindow && version === params.version) {
 			return yield* new McpInvalidInputError({
 				message: "Both sides of the diff are the same window and version.",
 				parameter: "compare_version",
+			})
+		}
+		// Without `version` the later side is every release in the window, the earlier one included.
+		if (isSameWindow && params.version === undefined) {
+			return yield* new McpInvalidInputError({
+				message:
+					"`compare_version` over the same window needs `version`: the later release to compare it with.",
+				parameter: "version",
+				example: 'version="2.0.0" compare_version="1.9.0"',
 			})
 		}
 		return { earlier, version }
@@ -216,7 +244,7 @@ const readStacks = (
 				new McpInvalidInputError({
 					message:
 						functionName === undefined
-							? `The \`${chosen.sampleType}\` sample type cannot be read; pick another with sample_type.`
+							? `The ${untrustedText(chosen.sampleType, TYPE_CHARS)} sample type cannot be read; pick another with sample_type.`
 							: "That `function` or sample type cannot be read; a function name is at most 2048 characters.",
 					parameter: functionName === undefined ? "sample_type" : "function",
 				}),
@@ -224,6 +252,9 @@ const readStacks = (
 		Effect.flatMap((request) => reads.stacks(tenant, request)),
 		Effect.catchTags(readHandlers("profile_stacks")),
 	)
+
+/** A table cell puts a backslash before each backslash and pipe: the name as it was before that. */
+const unescapedCell = (name: string) => Str.replace(/\\([\\|])/g, "$1")(name)
 
 const NO_STACKS = { stacks: [], totalValue: 0, totalStacks: 0, truncated: false }
 
@@ -284,7 +315,11 @@ export function registerProfileHotspotsTool(server: McpToolRegistrar) {
 			),
 			compare_end_time: P.optionalTimestamp("diff: end of the earlier window (default: start_time)"),
 			...WINDOW.fields,
-			limit: P.limit({ default: 20, max: 100, noun: "functions, callers or stacks" }),
+			limit: P.limit({
+				default: 20,
+				max: 100,
+				description: "Max functions, callers or stacks to return; mode=stacks lists 25 at most",
+			}),
 		}),
 		aliases: P.SERVICE_ALIASES,
 		untrustedOutput: true,
@@ -362,8 +397,8 @@ export function registerProfileHotspotsTool(server: McpToolRegistrar) {
 			if (chosen === undefined) {
 				if (sampleTypes.length > 0) {
 					return yield* new McpInvalidInputError({
-						message: `No \`${wanted}\` samples in this scope. Sample types present: ${Arr.join(
-							Arr.map(sampleTypes, (row) => row.sampleType),
+						message: `No ${untrustedText(wanted, TYPE_CHARS)} samples in this scope. Sample types present: ${Arr.join(
+							Arr.map(sampleTypes, (row) => untrustedText(row.sampleType, TYPE_CHARS)),
 							", ",
 						)}.`,
 						parameter: "sample_type",
@@ -373,7 +408,17 @@ export function registerProfileHotspotsTool(server: McpToolRegistrar) {
 			}
 
 			// Callers and stacks read only the stacks the function is on, so the cap is spent on them.
-			const read = yield* readStacks(reads, tenant, scope, chosen, params.function)
+			const first = yield* readStacks(reads, tenant, scope, chosen, params.function)
+			// A name copied out of a table cell carries its escapes: a miss is read once without them.
+			const retried = Option.fromUndefinedOr(params.function).pipe(
+				Option.map(unescapedCell),
+				Option.filter((name) => first.stacks.length === 0 && name !== params.function),
+			)
+			const read = yield* Option.match(retried, {
+				onNone: () => Effect.succeed(first),
+				onSome: (name) => readStacks(reads, tenant, scope, chosen, name),
+			})
+			const functionName = Option.getOrElse(retried, () => params.function)
 			yield* Effect.annotateCurrentSpan({
 				"maple.ai.sample_type": chosen.sampleType,
 				"maple.profile.truncated": read.truncated,
@@ -385,13 +430,17 @@ export function registerProfileHotspotsTool(server: McpToolRegistrar) {
 				totalValue: read.totalValue,
 				totalStacks: read.totalStacks,
 				truncated: read.truncated,
+				...whenSet(functionName, (name) => ({ function: name })),
 			}
 			if (mode === "callers") {
-				const { callers } = callersOf(read, params.function ?? "", params.limit)
+				const { callers } = callersOf(read, functionName ?? "", params.limit)
 				return { ...answer, functions: [], callers }
 			}
 			if (mode === "stacks") {
-				const stacks = Arr.map(heaviestStacks(read, params.function, params.limit), clipped)
+				const stacks = Arr.map(
+					heaviestStacks(read, functionName, Math.min(params.limit, STACKS_MAX)),
+					clipped,
+				)
 				return { ...answer, functions: [], stacks }
 			}
 			if (Option.isNone(comparison)) {
@@ -409,12 +458,13 @@ export function registerProfileHotspotsTool(server: McpToolRegistrar) {
 				baselineTypes,
 				(row) => row.sampleType === chosen.sampleType && row.sampleUnit === chosen.sampleUnit,
 			)
-			// A side without this sample type has nothing to read: every function reads as new.
+			// A side without this sample type has nothing to read.
 			const before = yield* Option.match(baselineRow, {
 				onNone: () => Effect.succeed(NO_STACKS),
 				onSome: () => readStacks(reads, tenant, baselineScope, chosen),
 			})
-			const changes = diffFunctions(before, read, params.limit)
+			// Against an empty side every function would read as new: the answer says so instead.
+			const changes = before.totalValue > 0 ? diffFunctions(before, read, params.limit) : []
 			yield* Effect.annotateCurrentSpan({ "result.rowCount": changes.length })
 			return {
 				...answer,

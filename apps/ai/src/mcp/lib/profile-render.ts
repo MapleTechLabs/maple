@@ -4,7 +4,7 @@
 import type { ProfileHotspotsOutput } from "@maple/domain/mcp-outputs"
 import { formatDuration, formatNumber } from "@maple/domain/format"
 import { CH } from "@maple/query-engine"
-import { Array as Arr, Option, Result } from "effect"
+import { Array as Arr, Option, Result, String as Str } from "effect"
 import { formatPointsDelta, percentOf, truncate, untrustedText } from "./format"
 import { formatBytes } from "./infra-render"
 import { doc, type DocBlock, type NextCall, type ToolArgValue, type ToolDoc } from "./tool-doc"
@@ -12,6 +12,8 @@ import { doc, type DocBlock, type NextCall, type ToolArgValue, type ToolDoc } fr
 type Output = typeof ProfileHotspotsOutput.Type
 
 const NAME_CHARS = 80
+/** A function name a later call can pass as `function`: clipped late, so most names stay whole. */
+const FUNCTION_CHARS = 200
 /** A frame in a stack row: shorter than a table's own name cell, a row holds many. */
 const FRAME_CHARS = 60
 
@@ -36,7 +38,14 @@ const averageCores = (
 		: Option.none<string>()
 
 const location = (frame: { readonly file: string; readonly line: number }) =>
-	frame.file === "" ? "—" : truncate(`${frame.file}:${frame.line}`, NAME_CHARS)
+	frame.file === "" ? "-" : truncate(`${frame.file}:${frame.line}`, NAME_CHARS)
+
+/** The sample type read, quoted: the profiled program's SDK names it, not Maple. */
+const typeName = (output: Output) =>
+	Option.match(Option.fromUndefinedOr(output.sampleType), {
+		onNone: () => "",
+		onSome: (name) => untrustedText(name, NAME_CHARS),
+	})
 
 const isLinkedSlice = (output: Output) => output.traceId !== undefined || output.spanId !== undefined
 
@@ -47,20 +56,20 @@ const sampleTypesTable = (output: Output): ReadonlyArray<DocBlock> => [
 		Arr.map(output.sampleTypes, (row) => [
 			truncate(row.sampleType, NAME_CHARS),
 			formatProfileValue(row.sampleUnit, row.value),
-			Option.getOrElse(averageCores(row, isLinkedSlice(output)), () => "—"),
+			Option.getOrElse(averageCores(row, isLinkedSlice(output)), () => "-"),
 			formatNumber(row.profiles),
 		]),
 	),
 ]
 
 const topBlocks = (output: Output, value: (n: number) => string): ReadonlyArray<DocBlock> => [
-	doc.heading(`Top functions by self ${output.sampleType ?? ""}`),
+	doc.heading(`Top functions by self ${typeName(output)}`),
 	output.functions.length === 0
 		? doc.text("No stacks in this sample type.")
 		: doc.table(
 				["Function", "Self", "Self %", "Total", "Total %", "Location"],
 				Arr.map(output.functions, (fn) => [
-					truncate(fn.name, NAME_CHARS),
+					truncate(fn.name, FUNCTION_CHARS),
 					value(fn.self),
 					percentOf(fn.self, output.totalValue),
 					value(fn.total),
@@ -72,15 +81,17 @@ const topBlocks = (output: Output, value: (n: number) => string): ReadonlyArray<
 
 const callerBlocks = (output: Output, value: (n: number) => string): ReadonlyArray<DocBlock> => {
 	const callers = output.callers ?? []
-	const name = untrustedText(output.function ?? "", NAME_CHARS)
+	const name = untrustedText(output.function ?? "", FUNCTION_CHARS)
 	return [
 		doc.heading(`Callers of ${name}`),
 		callers.length === 0
-			? doc.text(`No stack in this scope has a frame named exactly ${name}.`)
+			? doc.text(
+					`No stack in this scope has a frame named exactly ${name}. Names match whole and case sensitive: one a table clipped with "..." cannot be looked up.`,
+				)
 			: doc.table(
 					["Caller", "Value", "% of the function", "Location"],
 					Arr.map(callers, (caller) => [
-						truncate(caller.name, NAME_CHARS),
+						truncate(caller.name, FUNCTION_CHARS),
 						value(caller.value),
 						percentOf(caller.value, output.totalValue),
 						location(caller),
@@ -99,7 +110,7 @@ const stackCell = (stack: NonNullable<Output["stacks"]>[number]) => {
 const stackBlocks = (output: Output, value: (n: number) => string): ReadonlyArray<DocBlock> => {
 	const stacks = output.stacks ?? []
 	const title = Option.fromUndefinedOr(output.function).pipe(
-		Option.map((name) => `Heaviest stacks through ${untrustedText(name, NAME_CHARS)}`),
+		Option.map((name) => `Heaviest stacks through ${untrustedText(name, FUNCTION_CHARS)}`),
 		Option.getOrElse(() => "Heaviest stacks"),
 	)
 	return [
@@ -107,12 +118,18 @@ const stackBlocks = (output: Output, value: (n: number) => string): ReadonlyArra
 		stacks.length === 0
 			? doc.text("No stacks match in this scope.")
 			: doc.table(
-					["Value", "%", "Stack (root first)", "Leaf location"],
+					[
+						"Value",
+						// With `function` the total read is the function's own, not the scope's.
+						output.function === undefined ? "%" : "% of the function",
+						"Stack (root first)",
+						"Leaf location",
+					],
 					Arr.map(stacks, (stack) => [
 						value(stack.value),
 						percentOf(stack.value, output.totalValue),
 						stackCell(stack),
-						Option.match(Arr.last(stack.frames), { onNone: () => "—", onSome: location }),
+						Option.match(Arr.last(stack.frames), { onNone: () => "-", onSome: location }),
 					]),
 				),
 	]
@@ -162,11 +179,11 @@ const diffBlocks = (output: Output, value: (n: number) => string): ReadonlyArray
 				),
 			],
 		),
-		doc.heading(`Functions by change in their share of self ${output.sampleType ?? ""}`),
+		doc.heading(`Functions by change in their share of self ${typeName(output)}`),
 		changes.length === 0
 			? doc.text(
 					baseline.totalValue === 0
-						? "The earlier side has no samples of this type, so there is nothing to compare with."
+						? "The earlier side has no samples of this type, so there is nothing to compare with. Check its window and version."
 						: "No function's share moved between the two sides.",
 				)
 			: doc.table(
@@ -183,7 +200,7 @@ const diffBlocks = (output: Output, value: (n: number) => string): ReadonlyArray
 						const before = share(fn.beforeSelf, baseline.totalValue)
 						const after = share(fn.afterSelf, output.totalValue)
 						return [
-							truncate(fn.name, NAME_CHARS),
+							truncate(fn.name, FUNCTION_CHARS),
 							value(fn.beforeSelf),
 							value(fn.afterSelf),
 							percentOf(fn.beforeSelf, baseline.totalValue),
@@ -291,7 +308,7 @@ const nextOf = (output: Output): ReadonlyArray<NextCall> => {
 						doc.next(
 							TOOL,
 							{ ...scope, sample_type: sampleType },
-							`read the ${sampleType} profile`,
+							`read the ${untrustedText(sampleType, NAME_CHARS)} profile`,
 						),
 					),
 				)
@@ -324,7 +341,7 @@ const TITLES = {
 const noticesOf = (output: Output): ReadonlyArray<string> => [
 	...(output.truncated
 		? [
-				`Read the heaviest stacks of ${formatNumber(output.totalStacks)}; percentages are of the whole scope, so the listed rows may sum to less than 100%.`,
+				`Read the heaviest stacks of ${formatNumber(output.totalStacks)}; percentages are of ${output.function === undefined ? "the whole scope" : "all the function's stacks"}, so the listed rows may sum to less than 100%.`,
 			]
 		: []),
 	...(output.baseline?.truncated === true
@@ -357,7 +374,7 @@ export const renderProfileHotspots = (output: Output): ToolDoc => {
 				(pair) =>
 					[untrustedText(pair.key, NAME_CHARS), untrustedText(pair.value, NAME_CHARS)] as const,
 			),
-			["Sample type", output.sampleType],
+			["Sample type", Option.getOrUndefined(Option.liftPredicate(typeName(output), Str.isNonEmpty))],
 		],
 		...(hasProfiles ? undefined : { empty: emptyOf(output) }),
 		blocks: hasProfiles ? bodyOf(output) : [],
