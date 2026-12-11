@@ -47,8 +47,29 @@ const dana: AlertIncidentActor = { userId: asUserId("user_dana"), name: "Dana Ki
 
 type RuleFields = Partial<ConstructorParameters<typeof AlertRuleUpsertRequest>[0]>
 
+type Measures = RuleFields & { readonly signalType: NonNullable<RuleFields["signalType"]> }
+
+/** What a rule measures and how it splits: an error rate by service unless a test says otherwise. */
+const ERROR_RATE_BY_SERVICE: Measures = { groupBy: ["service.name"], signalType: "error_rate" }
+
+/** A traces count split by service as the editor sends it: a new draft object on every save. */
+const servicesDraft = (whereClause: string) => ({
+	id: "q",
+	name: "A",
+	dataSource: "traces" as const,
+	aggregation: "count" as const,
+	whereClause,
+	groupBy: ["service.name"],
+	addOns: { groupBy: true, having: false, orderBy: false, limit: false, legend: false },
+})
+
 /** A rule grouped by service that alerts on no data, firing after two checks in a row. */
-const createGroupedRule = (alerts: AlertServices, orgId: OrgId, alertOnNoData: boolean) =>
+const createGroupedRule = (
+	alerts: AlertServices,
+	orgId: OrgId,
+	alertOnNoData: boolean,
+	measures: Measures = ERROR_RATE_BY_SERVICE,
+) =>
 	Effect.gen(function* () {
 		const userId = asUserId(`user_${orgId}`)
 		const destination = yield* createWebhookDestination(alerts, orgId, userId)
@@ -57,8 +78,6 @@ const createGroupedRule = (alerts: AlertServices, orgId: OrgId, alertOnNoData: b
 				name: "Error rate by service",
 				severity: "critical",
 				enabled: true,
-				groupBy: ["service.name"],
-				signalType: "error_rate",
 				comparator: "gt",
 				threshold: 5,
 				windowMinutes: 5,
@@ -67,6 +86,7 @@ const createGroupedRule = (alerts: AlertServices, orgId: OrgId, alertOnNoData: b
 				consecutiveHealthyRequired: 1,
 				alertOnNoData,
 				destinationIds: [destination.id],
+				...measures,
 				...fields,
 			})
 		const rule = yield* alerts.createRule(orgId, userId, adminGrants, request({}))
@@ -427,6 +447,31 @@ describe("a grouped rule that alerts on no data", () => {
 			yield* rule.edit({ windowMinutes: 10 })
 			assert.deepStrictEqual(yield* rememberedGroups(testDb, rule.id), ["checkout", "payments"])
 			assert.deepStrictEqual(yield* incidentsOf(alerts, orgId), [["payments", "open", null]])
+		}).pipe(Effect.provide(makeLayer(testDb, makeWarehouseStub(state), { fetch: okFetch })))
+	})
+
+	// The grouping lives only in the draft, and every save sends the draft again.
+	it.effect("keeps a query builder rule's groups until its draft asks for other data", () => {
+		const testDb = createTestDb(trackedDbs)
+		const state = { tracesAggregateRows: [healthy("checkout"), healthy("payments")] }
+		return Effect.gen(function* () {
+			yield* TestClock.setTime(DEFAULT_CLOCK_EPOCH_MS)
+			const alerts = yield* alertServices
+			const orgId = asOrgId("org_absent_group_draft_edit")
+			const rule = yield* createGroupedRule(alerts, orgId, true, {
+				signalType: "builder_query",
+				queryBuilderDraft: servicesDraft('attr.http.route = "/orders"'),
+				threshold: 1000,
+			})
+
+			yield* alerts.runSchedulerTick()
+			assert.deepStrictEqual(yield* rememberedGroups(testDb, rule.id), ["checkout", "payments"])
+			// The same draft saved again, with another name, compiles to the same query.
+			yield* rule.edit({ name: "Requests by service" })
+			assert.deepStrictEqual(yield* rememberedGroups(testDb, rule.id), ["checkout", "payments"])
+
+			yield* rule.edit({ queryBuilderDraft: servicesDraft('attr.http.route = "/carts"') })
+			assert.deepStrictEqual(yield* rememberedGroups(testDb, rule.id), [])
 		}).pipe(Effect.provide(makeLayer(testDb, makeWarehouseStub(state), { fetch: okFetch })))
 	})
 
