@@ -708,11 +708,16 @@ pub fn data_loss_count(error_kind: &str) -> u64 {
 }
 
 pub fn org_data_loss(org_id: &str, signal: &str, error_kind: &str) {
+    org_data_loss_count(org_id, signal, error_kind, 1);
+}
+
+/// Records `count` items one request lost under `error_kind`.
+pub fn org_data_loss_count(org_id: &str, signal: &str, error_kind: &str, count: u64) {
     if let Ok(mut counts) = DATA_LOSS_BY_KIND.lock() {
-        *counts.entry(error_kind.to_owned()).or_default() += 1;
+        *counts.entry(error_kind.to_owned()).or_default() += count;
     }
     ORG_DATA_LOSS_TOTAL.add(
-        1,
+        count,
         &[
             KeyValue::new("org_id", org_id.to_owned()),
             KeyValue::new("signal", signal.to_owned()),
