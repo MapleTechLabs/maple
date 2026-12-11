@@ -57,11 +57,16 @@ export function bucketLabels(
 export const PARTIAL_BUCKET_NOTE =
 	"(partial): the last bucket runs past end_time and is still filling; spans land when they complete, so it under-reports. Do not read it as a drop."
 
-export function formatMetricValue(metric: string, value: number): string {
+export function formatMetricValue(
+	metric: string,
+	value: number,
+	options?: { readonly fractionalCounts?: boolean },
+): string {
 	if (Str.includes("duration")(metric)) return formatDurationFromMs(value)
 	if (metric === "error_rate") return formatPercent(value)
-	// Trace counts are sample-weighted sums; fractional spans read as noise.
-	if (metric === "count") return formatNumber(Math.round(value))
+	// Trace counts are sample-weighted sums; fractional spans read as noise. A count of metric
+	// samples averaged across series is a real fraction, and is printed as one.
+	if (metric === "count" && options?.fractionalCounts !== true) return formatNumber(Math.round(value))
 	return formatNumber(value)
 }
 

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest"
 import { renderQueryData } from "../tools/query-data"
-import { bucketLabels, inferQueryDataUnit } from "./format-query-result"
+import { bucketLabels, formatMetricValue, inferQueryDataUnit } from "./format-query-result"
 import { renderToolDoc } from "./tool-doc"
 import { Array as Arr, String as Str } from "effect"
 
@@ -54,6 +54,13 @@ describe("query_data timeseries rendering", () => {
 		expect(text).not.toContain("| 0.00% |")
 		expect(text).toContain("no rows in that bucket")
 		expect(text).toContain("10:10:00 (partial)")
+	})
+})
+
+describe("formatMetricValue", () => {
+	it("rounds a sample-weighted trace count and keeps the fraction of an averaged metric count", () => {
+		expect(formatMetricValue("count", 1.5)).toBe("2")
+		expect(formatMetricValue("count", 1.5, { fractionalCounts: true })).toBe("1.5")
 	})
 })
 

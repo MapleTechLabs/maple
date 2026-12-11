@@ -649,6 +649,11 @@ export const renderQueryData = (output: Output): ToolDoc => {
 	const valueAttribute = output.queryContext.valueAttribute
 	const measured = valueAttribute === undefined ? output.metric : `${output.metric}(${valueAttribute})`
 	const title = `${capitalize(output.queryContext.source)} ${capitalize(output.kind)}: ${measured}`
+	// Metric counts are not sample-weighted, so an averaged one keeps its fraction.
+	const shown = (value: number) =>
+		formatMetricValue(output.metric, value, {
+			fractionalCounts: output.queryContext.source === "metrics",
+		})
 	const conditions = Arr.map(output.queryContext.attributeFilters ?? [], attributeConditionText)
 	const sessions = Arr.map(
 		Rec.toEntries(output.queryContext.sessionFilters ?? {}),
@@ -690,8 +695,7 @@ export const renderQueryData = (output: Output): ToolDoc => {
 			output.queryContext.bucketSeconds,
 		)
 		// A bucket with no rows has no value: printing 0 there reads as a measured all-clear.
-		const cell = (value: number | undefined) =>
-			value === undefined ? "-" : formatMetricValue(output.metric, value)
+		const cell = (value: number | undefined) => (value === undefined ? "-" : shown(value))
 		const hasGaps = Arr.some(points, (point) =>
 			Arr.some(seriesKeys, (key) => point.series[key] === undefined),
 		)
@@ -713,7 +717,7 @@ export const renderQueryData = (output: Output): ToolDoc => {
 					? []
 					: [
 							doc.text(
-								`**Whole window: ${formatMetricValue(output.metric, output.total)} ${measured}.** ${
+								`**Whole window: ${shown(output.total)} ${measured}.** ${
 									DISTINCT_METRICS.has(output.metric)
 										? "A distinct count over the window, not the sum of the buckets: the same one can be in several."
 										: "Over every event in the window."
@@ -738,10 +742,7 @@ export const renderQueryData = (output: Output): ToolDoc => {
 			...decisions,
 			doc.table(
 				["Name", isWeightedCount(output) ? "count (estimated)" : measured],
-				Arr.map(items, (item) => [
-					untrustedName(item.name, 200),
-					formatMetricValue(output.metric, item.value),
-				]),
+				Arr.map(items, (item) => [untrustedName(item.name, 200), shown(item.value)]),
 			),
 			...notes,
 		],
