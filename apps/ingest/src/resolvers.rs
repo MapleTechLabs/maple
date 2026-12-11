@@ -39,6 +39,9 @@ pub(crate) const KEY_LOOKUP_SEMAPHORE_TIMEOUT: Duration = Duration::from_secs(2)
 /// Bounds a refresh read itself, so a stalled connection still leaves time to serve
 /// the stale fallback well inside the request deadline.
 pub(crate) const KEY_REFRESH_READ_TIMEOUT: Duration = Duration::from_secs(5);
+/// Bounds an org routing read, so a connection that stops answering falls back to
+/// last-known routing instead of holding the request until its deadline.
+pub(crate) const ORG_ROUTING_READ_TIMEOUT: Duration = Duration::from_secs(5);
 /// Maximum grace window past the positive cache TTL during which a previously-valid
 /// ingest key may be served stale when its refresh fails with a transient store or
 /// timeout error. Bounded by `time_to_live` from the last verified DB read, never
@@ -334,6 +337,8 @@ pub(crate) struct OrgRoutingResolver {
     /// Orgs whose routing read just failed while last-known routing was served, so
     /// an outage does not cost a Postgres read on every request.
     pub(crate) refresh_backoff: Cache<String, ()>,
+    /// Deadline on one routing read; `ORG_ROUTING_READ_TIMEOUT` outside tests.
+    pub(crate) read_timeout: Duration,
 }
 
 pub(crate) struct SamplingPolicyResolver {
@@ -413,7 +418,12 @@ impl OrgRoutingResolver {
         match self
             .cache
             .try_get_with_by_ref(org_id, async {
-                let row = self.store.fetch_org_routing(org_id).await?;
+                let row = tokio::time::timeout(
+                    self.read_timeout,
+                    self.store.fetch_org_routing(org_id),
+                )
+                .await
+                .map_err(|_| "org routing read timed out".to_owned())??;
                 let routing = row.unwrap_or_default();
                 self.refresh_backoff.invalidate(org_id).await;
                 self.last_known
@@ -895,12 +905,17 @@ impl IngestKeyResolver {
 
     /// Resolves a stale identity's routing, then serves the identity current after the
     /// await: a refresh during it wins, and so do the grace deadline and a revocation.
-    async fn resolve_stale(
+    pub(crate) async fn resolve_stale(
         &self,
         key_hash: &str,
         stale: IngestKeyIdentity,
     ) -> Result<Option<ResolvedIngestKey>, String> {
-        let mut routing = self.routing.resolve_org_routing(&stale.org_id).await?;
+        let mut routing = match self.routing.resolve_org_routing(&stale.org_id).await {
+            Ok(routing) => routing,
+            // A miss recorded while routing was pending is a rejection, not a retryable error.
+            Err(_) if self.negative_cache.contains_key(key_hash) => return Ok(None),
+            Err(error) => return Err(error),
+        };
         let current = match self.cache.get(key_hash).await {
             Some(fresh) => fresh,
             None => match self.last_known.get(key_hash).await {

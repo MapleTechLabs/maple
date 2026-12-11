@@ -116,7 +116,7 @@ use resolvers::{
     ClickHouseTargetResolver, CloudflareConnectorResolver, GcpConnectorResolver,
     IngestKeyResolver, NamedSource, OrgRoutingResolver, SamplingPolicyResolver,
     VercelProjectNameResolver, VerifiedClaims, INGEST_KEY_REFRESH_BACKOFF, INGEST_KEY_STALE_GRACE,
-    MAX_SOURCE_CLAIMS, VERCEL_PROJECT_NAMES_TTL,
+    MAX_SOURCE_CLAIMS, ORG_ROUTING_READ_TIMEOUT, VERCEL_PROJECT_NAMES_TTL,
 };
 use rules_gateway::{IngestRuleResolver, IngestRuleStatsSink};
 use self_telemetry::{
@@ -996,6 +996,7 @@ async fn main() {
         cache: org_routing_cache,
         last_known: org_routing_last_known_cache(),
         refresh_backoff: org_routing_refresh_backoff_cache(),
+        read_timeout: ORG_ROUTING_READ_TIMEOUT,
     });
 
     // Rule stats go to Postgres every minute; the static store's write is a no-op.
@@ -9685,6 +9686,8 @@ mod tests {
         routing_fetches: AtomicU64,
         target_fetches: AtomicU64,
         routing_errors: AtomicBool,
+        /// Makes `fetch_org_routing` never answer, like a connection that stopped replying.
+        routing_hangs: AtomicBool,
         /// Stored ingest rules by org, as `fetch_ingest_rules` returns them.
         ingest_rules: std::sync::Mutex<std::collections::HashMap<String, IngestRuleRows>>,
         ingest_rule_fetches: AtomicU64,
@@ -10037,6 +10040,9 @@ mod tests {
         }
         async fn fetch_org_routing(&self, org_id: &str) -> Result<Option<OrgRouting>, String> {
             self.routing_fetches.fetch_add(1, Ordering::Relaxed);
+            if self.routing_hangs.load(Ordering::Relaxed) {
+                std::future::pending::<()>().await;
+            }
             if self.routing_errors.load(Ordering::Relaxed) {
                 return Err("simulated routing store outage".to_owned());
             }
@@ -10118,6 +10124,7 @@ mod tests {
             cache: Cache::builder().time_to_live(ttl).max_capacity(16).build(),
             last_known: org_routing_last_known_cache(),
             refresh_backoff: org_routing_refresh_backoff_cache(),
+            read_timeout: ORG_ROUTING_READ_TIMEOUT,
         })
     }
 
@@ -17529,6 +17536,7 @@ mod tests {
                 cache: Cache::builder().max_capacity(16).build(),
                 last_known: org_routing_last_known_cache(),
                 refresh_backoff: org_routing_refresh_backoff_cache(),
+                read_timeout: ORG_ROUTING_READ_TIMEOUT,
             }),
             recent_key_uses: recent_key_uses_cache(),
             recent_key_rejections: recent_key_rejections_cache(),
@@ -21687,6 +21695,97 @@ mod tests {
         }
 
         #[tokio::test]
+        async fn org_routing_read_deadline_serves_last_known_and_fails_closed_without_it() {
+            let store = Arc::new(FakeKeyStore::default());
+            store.routing_hangs.store(true, Ordering::Relaxed);
+            let store: Arc<dyn KeyStore> = store;
+            let resolver = OrgRoutingResolver {
+                store,
+                cache: Cache::builder().max_capacity(16).build(),
+                last_known: org_routing_last_known_cache(),
+                refresh_backoff: org_routing_refresh_backoff_cache(),
+                read_timeout: Duration::from_millis(20),
+            };
+            let known = OrgRouting {
+                self_managed: true,
+                clickhouse_ready: true,
+            };
+            resolver
+                .last_known
+                .insert("org_known".to_owned(), known)
+                .await;
+
+            let served = tokio::time::timeout(
+                Duration::from_secs(2),
+                resolver.resolve_org_routing("org_known"),
+            )
+            .await
+            .expect("a hung routing read must hit its deadline")
+            .expect("last-known routing is served after the deadline");
+            assert!(served.self_managed && served.clickhouse_ready);
+
+            let error = tokio::time::timeout(
+                Duration::from_secs(2),
+                resolver.resolve_org_routing("org_unknown"),
+            )
+            .await
+            .expect("a hung routing read must hit its deadline")
+            .expect_err("no last-known routing fails closed, never shared routing");
+            assert!(error.contains("timed out"), "{error}");
+        }
+
+        #[tokio::test]
+        async fn stale_routing_failure_after_a_recorded_miss_is_a_rejection() {
+            let store = Arc::new(FakeKeyStore::default());
+            let raw_key = "maple_sk_recorded_miss_during_routing_0001";
+            store.insert_private(
+                raw_key,
+                KeyRow {
+                    org_id: "org_recorded_miss".to_owned(),
+                    self_managed: false,
+                    clickhouse_ready: false,
+                },
+            );
+            let resolver = make_resolver_with_ttls(
+                Arc::clone(&store),
+                Duration::from_mins(1),
+                Duration::from_mins(1),
+                Duration::from_mins(1),
+            );
+            resolver
+                .resolve_ingest_key(raw_key)
+                .await
+                .expect("initial resolve should succeed")
+                .expect("key should resolve");
+            let key_hash = hash_ingest_key(raw_key, "test-hmac-key").unwrap();
+            let stale = resolver
+                .last_known
+                .get(&key_hash)
+                .await
+                .expect("resolve records last-known identity");
+
+            // No routing to fall back on, and the routing read fails.
+            resolver.routing.cache.invalidate_all();
+            resolver.routing.last_known.invalidate_all();
+            store.routing_errors.store(true, Ordering::Relaxed);
+            assert!(
+                resolver.resolve_stale(&key_hash, stale.clone()).await.is_err(),
+                "without a confirmed miss the routing error stays retryable"
+            );
+
+            // An authoritative miss recorded while routing was pending.
+            resolver.last_known.invalidate(&key_hash).await;
+            resolver.negative_cache.insert(key_hash.clone(), ()).await;
+            assert!(
+                resolver
+                    .resolve_stale(&key_hash, stale)
+                    .await
+                    .expect("a recorded miss is a rejection, not a retryable error")
+                    .is_none()
+            );
+        }
+
+        #[tokio::test]
         async fn resolve_ingest_key_serves_bounded_stale_on_store_error_and_backs_off() {
             let store = Arc::new(FakeKeyStore::default());
             let raw_key = "maple_sk_stale_grace_test_00000000000001";
@@ -21895,6 +21994,9 @@ mod tests {
         async fn malformed_ingest_keys_are_rejected_before_taking_a_store_slot() {
             let store = Arc::new(FakeKeyStore::default());
             let resolver = make_resolver(Arc::clone(&store));
+            // Any path that tries to take a lookup slot now errors instead of Ok(None).
+            resolver.lookup_semaphore.close();
+            resolver.refresh_lookup_semaphore.close();
 
             let malformed = [
                 "",
