@@ -1417,14 +1417,18 @@ export const makeAlertDeliveryWorker = (options: {
 			(destinationRows) => {
 				const destinationRow = destinationFor(destinationRows[0])
 				const concurrency = rowConcurrencyFor(destinationRow)
-				const incidentLanes = Record.values(
-					Arr.groupBy(destinationRows, (row) => row.incidentId ?? row.id),
-				)
-				return Effect.forEach(
-					incidentLanes,
-					(lane) => Effect.forEach(lane, deliverInTime, { discard: true }),
-					{ concurrency, discard: true },
-				).pipe(
+				// One at a time keeps the exact queue order; incident lanes only when rows run in parallel.
+				const delivered =
+					concurrency === 1
+						? Effect.forEach(destinationRows, deliverInTime, { discard: true })
+						: Effect.forEach(
+								Record.values(
+									Arr.groupBy(destinationRows, (row) => row.incidentId ?? row.id),
+								),
+								(lane) => Effect.forEach(lane, deliverInTime, { discard: true }),
+								{ concurrency, discard: true },
+							)
+				return delivered.pipe(
 					Effect.withSpan("AlertsService.deliverToDestination", {
 						attributes: {
 							"maple.delivery.destination_id": destinationRows[0].destinationId,
