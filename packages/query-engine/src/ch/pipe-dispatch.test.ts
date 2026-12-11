@@ -630,6 +630,24 @@ describe("pipe parameter validation and bounds", () => {
 		expect(Arr.fromIterable(Str.matchAll(/ServiceName = 'checkout'/g)(compare))).toHaveLength(4)
 	})
 
+	it("service_overview reads service_namespace as one namespace and namespaces as a list", () => {
+		const one = compilePipeQuery("service_overview", {
+			...baseParams(),
+			service_namespace: "payments,shop",
+		})!.sql
+		expect(one).toContain("'payments,shop'")
+		expect(one).not.toContain("'payments'")
+		const list = compilePipeQuery("service_overview", {
+			...baseParams(),
+			namespaces: "payments,shop",
+		})!.sql
+		expect(list).toContain("'payments'")
+		expect(list).toContain("'shop'")
+		// A lone comma is a namespace nobody has, not "no filter".
+		const comma = compilePipeQuery("service_overview", { ...baseParams(), service_namespace: "," })!.sql
+		expect(comma).toContain("','")
+	})
+
 	it("compiles list_log_pattern_samples with lightweight projection (no MD5 or attribute maps)", () => {
 		const compiled = compilePipeQuery("list_log_pattern_samples", {
 			...baseParams(),

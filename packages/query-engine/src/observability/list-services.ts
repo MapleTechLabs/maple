@@ -28,7 +28,7 @@ export const listServices = Effect.fn("Observability.listServices")(function* (i
 			start_time: input.timeRange.startTime,
 			end_time: input.timeRange.endTime,
 			...(input.environment && { environments: input.environment }),
-			...(input.namespace && { namespaces: input.namespace }),
+			...(input.namespace && { service_namespace: input.namespace }),
 		},
 		{ profile: "aggregation" },
 	)
