@@ -334,7 +334,11 @@ const layer = (seen: Seen) =>
 				seen.updatedIds = [...(seen.updatedIds ?? []), id]
 				return Effect.succeed(
 					id === RULE_ID
-						? rule
+						? Schema.decodeSync(AlertRuleDocument)({
+								...rule,
+								// Echoed so the tiers read back are the ones the update sent.
+								thresholds: request.thresholds ?? rule.thresholds,
+							})
 						: Schema.decodeSync(AlertRuleDocument)({
 								...rule,
 								id,
@@ -1858,11 +1862,129 @@ describe("alert tools", () => {
 		expect(seen.updated?.thresholds?.[0]?.recoveryValue).toBeNull()
 		expect(text(dropped)).toContain("recovery value (80) no longer fits")
 
-		await ok("update_alert_rule", { rule_id: RULE_ID, breaches_out_of: "4", tags: "a, b" }, seen)
+		// An edit that leaves the recovery value alone keeps it, and says nothing about it.
+		const kept = await ok(
+			"update_alert_rule",
+			{ rule_id: RULE_ID, breaches_out_of: "4", tags: "a, b" },
+			seen,
+		)
 		expect(seen.updated).toMatchObject({ breachesOutOf: 4, tags: ["a", "b"] })
+		expect(seen.updated?.thresholds?.[0]?.recoveryValue).toBe(80)
+		expect(text(kept)).not.toContain("no longer fits")
+		expect(text(kept)).toContain("Recovers past: 80")
 	})
 
-	it("list_alert_rules filters by tag and shows a range condition, N of M and tags", async () => {
+	it("the rule tools refuse a pinned anomaly rule's range, recovery value and breach window", async () => {
+		const anomaly = { signal_type: "anomaly", services: "anomaly-probe" }
+		expect(await createFailure({ ...anomaly, recovery_value: 1 })).toBe("recovery_value")
+		expect(await createFailure({ ...anomaly, threshold_upper: 9 })).toBe("threshold_upper")
+		expect(await createFailure({ ...anomaly, breaches_out_of: 5 })).toBe("breaches_out_of")
+
+		const scoped = Schema.decodeSync(AlertRuleDocument)({
+			...defaultAnomalyRule,
+			serviceNames: ["checkout"],
+			thresholds: [
+				{
+					severity: "warning",
+					value: 1,
+					upper: null,
+					recoveryValue: null,
+					destinationIds: [DEST_ID],
+				},
+			],
+		})
+		const refused = (params: Parameters<typeof buildUpdatedRequest>[1]) =>
+			Effect.runSync(Effect.flip(buildUpdatedRequest(scoped, params))).parameter
+		expect(refused({ recovery_value: 0.5 })).toBe("recovery_value")
+		expect(refused({ breaches_out_of: 5 })).toBe("breaches_out_of")
+		// Tags and a name are not part of the pinned condition.
+		expect(Effect.runSync(buildUpdatedRequest(scoped, { tags: ["team:payments"] })).tags).toEqual([
+			"team:payments",
+		])
+	})
+
+	it("update_alert_rule names the rule a bulk change cannot apply to, and the tier limit by parameter", async () => {
+		const windowed = Schema.decodeSync(AlertRuleDocument)({
+			...rule,
+			id: ALL_ID,
+			name: "Windowed",
+			consecutiveBreachesRequired: 3,
+			breachesOutOf: 5,
+		})
+		const bulk = await run(
+			"update_alert_rule",
+			{ rule_ids: ["*"], breaches_out_of: 2 },
+			{ rules: [rule, windowed] },
+		)
+		expect(bulk._tag === "Failure" ? invalidParameter(bulk.failure) : undefined).toBe("breaches_out_of")
+		expect(bulk._tag === "Failure" ? bulk.failure.message : "").toContain(
+			'"Windowed": breaches_out_of (2)',
+		)
+
+		const tiered = Schema.decodeSync(AlertRuleDocument)({
+			...rule,
+			thresholds: [
+				{
+					severity: "warning",
+					value: 0.02,
+					upper: null,
+					recoveryValue: null,
+					destinationIds: [DEST_ID],
+				},
+				{
+					severity: "critical",
+					value: 0.05,
+					upper: null,
+					recoveryValue: null,
+					destinationIds: [DEST_ID],
+				},
+			],
+		})
+		const refusal = (params: Parameters<typeof buildUpdatedRequest>[1]) =>
+			Effect.runSync(Effect.flip(buildUpdatedRequest(tiered, params)))
+		expect(refusal({ comparator: "between" }).parameter).toBe("comparator")
+		expect(refusal({ comparator: "between" }).message).toContain("takes one")
+		expect(refusal({ comparator: "neq" }).parameter).toBe("comparator")
+		// A comparison that keeps both tiers is still an ordinary edit.
+		expect(Effect.runSync(buildUpdatedRequest(tiered, { comparator: "gte" })).thresholds).toHaveLength(2)
+	})
+
+	it("preview_alert_rule says when an override leaves a stored recovery value out of the replay", async () => {
+		const RECOVERING_ID = "ff1c2d3e-4b5a-4c6d-8e9f-0a1b2c3d4e5f"
+		const recovering = Schema.decodeSync(AlertRuleDocument)({
+			...rule,
+			id: RECOVERING_ID,
+			thresholds: [
+				{
+					severity: "critical",
+					value: 100,
+					upper: null,
+					recoveryValue: 80,
+					destinationIds: [DEST_ID],
+				},
+			],
+		})
+		const window = { start_time: "2026-09-24 09:00:00", end_time: "2026-09-24 10:00:00" }
+		const seen: Seen = { rules: [recovering] }
+		const lowered = await ok(
+			"preview_alert_rule",
+			{ rule_id: RECOVERING_ID, threshold: 70, ...window },
+			seen,
+		)
+		expect(seen.previewed?.rule.thresholds?.[0]?.recoveryValue).toBeNull()
+		expect(text(lowered)).toContain("recovery value (80) no longer fits")
+		expect(text(lowered)).toContain("left out of this replay")
+
+		const raised = await ok(
+			"preview_alert_rule",
+			{ rule_id: RECOVERING_ID, threshold: 120, ...window },
+			seen,
+		)
+		expect(seen.previewed?.rule.thresholds?.[0]?.recoveryValue).toBe(80)
+		expect(text(raised)).not.toContain("no longer fits")
+	})
+
+	it("list_alert_rules filters by tag, shows the range and a Tags column, and carries N of M", async () => {
 		const tagged = Schema.decodeSync(AlertRuleDocument)({
 			...rule,
 			id: ALL_ID,
@@ -1893,7 +2015,9 @@ describe("alert tools", () => {
 		})
 		expect(output.tags).toEqual(["team:payments"])
 		expect(text(result)).toContain("between 0.05 and 10")
-		expect(text(result)).toContain("team:payments")
+		// The scope line echoes the filter too, so the column is checked on the rule's own row.
+		const row = Arr.findFirst(Str.split("\n")(text(result)), Str.includes("Tagged band"))
+		expect(Option.getOrElse(row, () => "")).toContain("team:payments")
 
 		// No listed rule is tagged, so the column and the per-row fields stay out.
 		const plain = await ok("list_alert_rules", { signal_type: "p95_latency", enabled_only: true })
@@ -1936,6 +2060,7 @@ describe("alert tools", () => {
 		])
 		expect(output.rule).toMatchObject({ breachesOutOf: 5, tags: ["team:payments", "tier-1"] })
 		expect(text(result)).toContain("Breaches Required: 3 of the last 5 checks")
+		expect(text(result)).not.toContain("Consecutive Breaches Required")
 		expect(text(result)).toContain("Tags: team:payments, tier-1")
 		expect(text(result)).toContain("Thresholds")
 

@@ -15,7 +15,7 @@ import { AlertRulesService } from "@maple/backend/services/alerts/AlertRulesServ
 import { toMcpHttpError } from "../lib/map-http-error"
 import { warehouseReadToMcpHandlers } from "../lib/map-warehouse-error"
 import { CurrentMcpTenant } from "../tenant"
-import { formatCondition, invalidRuleInput, ruleNotFound } from "../lib/alert-rules"
+import { clearedRecoveryWarnings, formatCondition, invalidRuleInput, ruleNotFound } from "../lib/alert-rules"
 import { minSampleCountWarning } from "../lib/alert-rule-evaluation"
 import { truncate } from "../lib/format"
 import * as P from "../lib/params"
@@ -167,6 +167,8 @@ export function registerPreviewAlertRuleTool(server: McpToolRegistrar) {
 			const { st, et } = yield* WINDOW.resolve(params, "preview_alert_rule")
 
 			let rule: unknown
+			// A stored recovery value the overrides no longer fit is not replayed; the caller is told.
+			let droppedRecovery: ReadonlyArray<string> = []
 			if (params.rule_id !== undefined) {
 				const rules = yield* AlertRulesService
 				const list = yield* rules
@@ -174,7 +176,16 @@ export function registerPreviewAlertRuleTool(server: McpToolRegistrar) {
 					.pipe(Effect.mapError(toMcpHttpError("preview_alert_rule")))
 				const current = list.rules.find((r) => r.id === params.rule_id)
 				if (!current) return yield* ruleNotFound(params.rule_id)
-				rule = yield* buildUpdatedRequest(current, { ...params, rule_id: current.id })
+				const overlaid = yield* buildUpdatedRequest(current, { ...params, rule_id: current.id })
+				rule = overlaid
+				droppedRecovery =
+					params.recovery_value === undefined
+						? clearedRecoveryWarnings(
+								current.thresholds,
+								overlaid.thresholds,
+								"is left out of this replay",
+							)
+						: []
 			} else {
 				rule = yield* buildAlertRuleRequest({ ...params, name: "Preview", destination_ids: [] })
 			}
@@ -299,6 +310,7 @@ export function registerPreviewAlertRuleTool(server: McpToolRegistrar) {
 									? "The SQL returns no `bucket` column, so it answers once for the whole range and has no per-window series (the scheduler still evaluates it per window). Select `$__timeGroup(<time column>) AS bucket` and group by it to chart it."
 									: `The query ${preview.seriesFailure === "query_too_much_memory" ? "ran out of memory" : "ran past 25 s"} charting this whole range, so no windows were evaluated. Preview a shorter range.`,
 							]),
+					...droppedRecovery,
 					...previewWarnings(
 						groups,
 						Arr.flatMap(preview.series, (series) => series.points),

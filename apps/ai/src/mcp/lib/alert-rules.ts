@@ -109,6 +109,51 @@ export const checkRuleCondition = (input: {
 			)
 }
 
+/**
+ * An anomaly rule's condition is pinned by the detector. The server drops these fields from
+ * one without a word, so the tools refuse them instead of saving something else.
+ */
+export const checkAnomalyCondition = (params: {
+	readonly threshold_upper?: number | undefined
+	readonly recovery_value?: number | null | undefined
+	readonly breaches_out_of?: number | null | undefined
+}): Effect.Effect<void, McpInvalidInputError> =>
+	Option.match(
+		Arr.findFirst(
+			["threshold_upper", "recovery_value", "breaches_out_of"] as const,
+			(key) => params[key] !== undefined,
+		),
+		{
+			onNone: () => Effect.void,
+			onSome: (key) =>
+				invalidCondition(
+					`${key} does not apply to signal_type=anomaly: the anomaly detector decides when the rule opens and resolves.`,
+					key,
+				),
+		},
+	)
+
+/**
+ * A stored recovery value an edit no longer fits is left out; say so, as the hysteresis is gone.
+ * Tiers pair up by position: an edit keeps their count and order.
+ */
+export const clearedRecoveryWarnings = (
+	before: ReadonlyArray<{ readonly recoveryValue: number | null }>,
+	after: ReadonlyArray<{ readonly severity: string; readonly recoveryValue: number | null }>,
+	outcome: string,
+): ReadonlyArray<string> =>
+	Arr.flatMap(before, (tier, index) =>
+		Option.match(Arr.get(after, index), {
+			onNone: (): ReadonlyArray<string> => [],
+			onSome: (kept) =>
+				tier.recoveryValue !== null && kept.recoveryValue === null
+					? [
+							`The ${kept.severity} recovery value (${tier.recoveryValue}) no longer fits the new condition and ${outcome}. Pass recovery_value to set one.`,
+						]
+					: [],
+		}),
+	)
+
 /** N of M: the window must hold at least the breaches it asks for, and stay within the cap. */
 export const checkBreachWindow = (input: {
 	readonly breachesRequired: number

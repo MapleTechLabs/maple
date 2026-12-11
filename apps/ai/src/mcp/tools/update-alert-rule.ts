@@ -25,8 +25,10 @@ import {
 	ANOMALY_SIGNAL_TYPES,
 	ANOMALY_SIGNALS_DESCRIPTION,
 	BREACHES_OUT_OF_DESCRIPTION,
+	checkAnomalyCondition,
 	checkBreachWindow,
 	checkRuleCondition,
+	clearedRecoveryWarnings,
 	COMPARATOR_DESCRIPTION,
 	defaultAnomalyRuleRefused,
 	isDefaultAnomalyRule,
@@ -162,6 +164,7 @@ export const buildUpdatedRequest = Effect.fnUntraced(function* (
 	const signalType = params.signal_type ?? current.signalType
 	const comparator = params.comparator ?? current.comparator
 	const keepsRawQuery = signalType === "raw_query"
+	if (signalType === "anomaly") yield* checkAnomalyCondition(params)
 	const chain =
 		params.escalation_chain_id === undefined
 			? undefined
@@ -268,13 +271,28 @@ const mergeThresholds = (
 			),
 		)
 	}
-	// Each tier has its own bound and recovery value, and these params cannot say which tier.
-	const perTier = (["recovery_value", "threshold_upper"] as const).find((key) => params[key] !== undefined)
-	if (perTier !== undefined) {
+	// A range, eq or neq comparison takes one threshold, so it cannot land on a two-tier rule.
+	const singleTierOnly = isRangeComparator(comparator) || comparator === "eq" || comparator === "neq"
+	const oneThreshold =
+		params.threshold_upper !== undefined
+			? "threshold_upper"
+			: singleTierOnly && params.comparator !== undefined
+				? "comparator"
+				: undefined
+	if (oneThreshold !== undefined) {
 		return Effect.fail(
 			new McpInvalidInputError({
-				message: `"${current.name}" has warning and critical thresholds; ${perTier} cannot say which one it sets. Edit the tiers in the rule editor.`,
-				parameter: perTier,
+				message: `"${current.name}" has warning and critical thresholds, and ${oneThreshold === "comparator" ? `comparator=${comparator}` : "a between range"} takes one. Remove a tier in the rule editor first.`,
+				parameter: oneThreshold,
+			}),
+		)
+	}
+	// Each tier has its own recovery value, and the parameter cannot say which tier.
+	if (params.recovery_value !== undefined) {
+		return Effect.fail(
+			new McpInvalidInputError({
+				message: `"${current.name}" has warning and critical thresholds; recovery_value cannot say which one it sets. Edit the tiers in the rule editor.`,
+				parameter: "recovery_value",
 			}),
 		)
 	}
@@ -359,25 +377,6 @@ const mergeDestinations = (
 	)
 }
 
-/** A stored recovery value the edit no longer fits is cleared; say so, as hysteresis is gone. */
-const clearedRecoveryWarning = (
-	before: Option.Option<AlertRuleDocument>,
-	after: AlertRuleDocument,
-	params: Pick<typeof UpdateAlertRuleParameters.Type, "recovery_value">,
-): ReadonlyArray<string> =>
-	params.recovery_value !== undefined
-		? []
-		: Arr.flatMap(Option.toArray(before), (rule) =>
-				// An update keeps the tier count and order, so tiers pair up by position.
-				Arr.flatMap(Arr.zip(rule.thresholds, after.thresholds), ([tier, saved]) =>
-					tier.recoveryValue !== null && saved.recoveryValue === null
-						? [
-								`The ${saved.severity} recovery value (${tier.recoveryValue}) no longer fits the new condition and was cleared. Pass recovery_value to set one.`,
-							]
-						: [],
-				),
-			)
-
 const noTargets = new McpInvalidInputError({
 	message: "Pass rule_id, or rule_ids for several rules (list_alert_rules has the IDs).",
 	parameter: "rule_id",
@@ -430,6 +429,16 @@ export function registerUpdateAlertRuleTool(server: McpToolRegistrar) {
 			// Decode every merged request before writing any, so a bad overlay saves nothing.
 			const requests = yield* Effect.forEach(targets, (current) =>
 				buildUpdatedRequest(current, params).pipe(
+					Effect.mapError((error) =>
+						targets.length > 1 && !Str.includes(`"${current.name}"`)(error.message)
+							? new McpInvalidInputError({
+									message: `"${current.name}": ${error.message}`,
+									...(error.parameter === undefined
+										? undefined
+										: { parameter: error.parameter }),
+								})
+							: error,
+					),
 					Effect.flatMap((merged) =>
 						decodeAlertRuleRequest(merged).pipe(
 							Effect.mapError(
@@ -474,22 +483,21 @@ export function registerUpdateAlertRuleTool(server: McpToolRegistrar) {
 						"@maple/http/errors/AlertRuleStoredConfigInvalidError": (error) =>
 							Effect.fail(toMcpHttpError("update_alert_rule")(error)),
 					}),
-					Effect.map((rule) => ({ rule, request })),
+					Effect.map((rule) => ({ current, rule, request })),
 				),
 			)
 
 			const head = saved[0]
 			if (head === undefined) return yield* noTargets
 			const bulk = saved.length > 1
-			const configWarnings = Arr.flatMap(saved, ({ rule }) =>
+			const configWarnings = Arr.flatMap(saved, ({ current, rule }) =>
 				Arr.map(
 					[
 						...ruleConfigWarnings(rule),
-						...clearedRecoveryWarning(
-							Arr.findFirst(targets, (target) => target.id === rule.id),
-							rule,
-							params,
-						),
+						// Only an edit that did not name a recovery value can lose one by surprise.
+						...(params.recovery_value === undefined
+							? clearedRecoveryWarnings(current.thresholds, rule.thresholds, "was cleared")
+							: []),
 					],
 					(w) => (bulk ? `${rule.name}: ${w}` : w),
 				),

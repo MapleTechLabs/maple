@@ -20,6 +20,7 @@ import {
 	ANOMALY_SIGNAL_TYPES,
 	ANOMALY_SIGNALS_DESCRIPTION,
 	BREACHES_OUT_OF_DESCRIPTION,
+	checkAnomalyCondition,
 	checkBreachWindow,
 	checkRuleCondition,
 	COMPARATOR_DESCRIPTION,
@@ -206,8 +207,9 @@ export const buildAlertRuleRequest = Effect.fnUntraced(function* (
 
 	const thresholdUpper = Option.getOrNull(Option.fromUndefinedOr(params.threshold_upper))
 	const recoveryValue = Option.getOrNull(Option.fromUndefinedOr(params.recovery_value))
-	// An anomaly rule's condition is pinned by the server, which rejects any of these on one.
-	if (!anomaly) {
+	if (anomaly) {
+		yield* checkAnomalyCondition(params)
+	} else {
 		yield* checkRuleCondition({ comparator, threshold, thresholdUpper, recoveryValue })
 		yield* checkBreachWindow({
 			breachesRequired: Option.getOrElse(Option.fromUndefinedOr(params.consecutive_breaches), () => 2),
