@@ -3551,7 +3551,9 @@ impl Rejected {
         let (rejected, items) = (self.undecodable, kind.items());
         (rejected > 0).then(|| PartialSuccess {
             rejected,
-            message: format!("{rejected} {items} could not be decoded and were not stored"),
+            message: format!(
+                "{rejected} of the export's {items} could not be decoded and were not stored"
+            ),
         })
     }
 }
@@ -23281,6 +23283,7 @@ mod tests {
             assert_eq!(status, StatusCode::OK, "{reply}");
             assert_eq!(reply["partialSuccess"]["rejectedLogRecords"], "1");
             let message = reply["partialSuccess"]["errorMessage"].as_str().unwrap();
+            assert!(message.contains("of the export's"), "{message}");
             assert!(message.contains("could not be decoded"), "{message}");
 
             let id = serde_json::json!({"traceId": "01".repeat(16), "spanId": "ab".repeat(8)});
