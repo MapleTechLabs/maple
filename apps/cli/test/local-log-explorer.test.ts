@@ -278,7 +278,13 @@ describeWithChdb("logs explorer reads on chDB", () => {
 			["job done", "job-runner", "2.1.0"],
 			["retrying job", "job-runner", "2.1.0"],
 		])
-		expect(await bodies({ attributeFilters: [{ ...scopeName, negated: true }] })).toHaveLength(5)
+		expect(await bodies({ attributeFilters: [{ ...scopeName, negated: true }] })).toEqual([
+			"payment declined",
+			"GET /health 200",
+			"checkout failed",
+			"GET /orders 200",
+			"GET /orders 200",
+		])
 		expect(
 			await bodies({
 				attributeFilters: [{ key: "otel.scope.version", value: "1.4", mode: "contains" }],

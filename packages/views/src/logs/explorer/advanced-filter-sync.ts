@@ -57,6 +57,7 @@ const emptyClause = (): ParsedLogsClause => ({
 // `ListLogsRequest` has a substring mode for these two only.
 const CONTAINS_FIELD_KEYS = new Set(["deployment.environment", "service.namespace"])
 const EQUALITY_FIELD_KEYS = new Set(["service.name", "severity"])
+const ORDERED_OPERATORS: ReadonlySet<string> = new Set([">", ">=", "<", "<="])
 /** The instrumentation scope, filtered under the attribute keys OpenTelemetry gives it. */
 const SCOPE_ATTRIBUTE_KEYS = {
 	"scope.name": "otel.scope.name",
@@ -77,7 +78,9 @@ export function parseLogsWhereClause(whereClause: string | undefined): {
 			const isEquality = clause.operator === "=" || isNegated
 			const scopeKey = Rec.get<string, string>(SCOPE_ATTRIBUTE_KEYS, key)
 			if (Option.isSome(scopeKey)) {
-				pushAttribute(scopeKey.value)
+				// A scope name or version is text: an ordered comparison would read it as a number.
+				if (ORDERED_OPERATORS.has(clause.operator)) unsupported("=, !=, contains and exists")
+				else pushAttribute(scopeKey.value)
 				return parsed
 			}
 			// `severity >= "WARN"` (or `>`) is a floor on the severity number, not a text match.

@@ -89,9 +89,8 @@ const ColumnsContent = <M>(h: Html.H<M>, options: LogsStreamToolbarOptions<M>) =
 	})
 }
 
-/** The Columns picker, wrap and density toggles, sharing one tooltip. */
 const exportEntries = <M>(count: number): ReadonlyArray<MenuEntry<M>> => [
-	{ _tag: "Label", label: `${count.toLocaleString("en-US")} loaded ${count === 1 ? "row" : "rows"}` },
+	{ _tag: "Label", label: `${count} loaded ${count === 1 ? "row" : "rows"}` },
 	{ _tag: "Item", value: "csv", label: "Download CSV" },
 	{ _tag: "Item", value: "json", label: "Download JSON" },
 ]
@@ -131,6 +130,7 @@ const ExportMenu = <M>(h: Html.H<M>, options: LogsStreamToolbarOptions<M>) =>
 			}),
 	})
 
+/** The Columns picker, wrap and density toggles, sharing one tooltip, and the Export menu. */
 export const LogsStreamToolbar = <M>(h: Html.H<M>, options: LogsStreamToolbarOptions<M>) =>
 	Tooltip(h, {
 		key: TOOLTIP_ID,

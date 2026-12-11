@@ -54,4 +54,15 @@ describe("coerceLogRow", () => {
 		expect(validRow.traceId).toBe("0af7651916cd43dd8448eb211c80319c")
 		expect(validRow.spanId).toBe("b7ad6b7169203331")
 	})
+
+	it("carries the instrumentation scope; a row built without it has none", () => {
+		const row = { timestamp: "2026-04-03 12:00:00.000", exactTimestamp: "2026-04-03 12:00:00.000000000" }
+		expect(coerceLogRow({ ...row, scopeName: "checkout.payments", scopeVersion: "2.3.1" })).toMatchObject(
+			{
+				scopeName: "checkout.payments",
+				scopeVersion: "2.3.1",
+			},
+		)
+		expect(coerceLogRow(row).scopeName).toBeUndefined()
+	})
 })

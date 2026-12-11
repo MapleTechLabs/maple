@@ -146,6 +146,12 @@ describe("the instrumentation scope in a where clause", () => {
 		])
 	})
 
+	it("refuses an ordered comparison, which would read a version as a number", () => {
+		const { filters, warnings } = parseLogsWhereClause('scope.version >= "2"')
+		expect(filters.attributeFilters).toEqual([])
+		expect(warnings).toEqual(["scope.version supports only =, !=, contains and exists; ignoring >="])
+	})
+
 	it("takes an OR group of scopes", () => {
 		const { filters, warnings } = parseLogsWhereClause('(scope.name = "a" OR scope.name = "b")')
 		expect(warnings).toEqual([])

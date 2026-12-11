@@ -1,4 +1,4 @@
-import { Array as Arr, Order, Record as Rec, Schema, String as Str } from "effect"
+import { Array as Arr, Option, Order, Record as Rec, Schema, String as Str } from "effect"
 import type { LogRecord } from "../../kit/logs/log-row-view"
 import { encodePrettyJson, logPayload } from "../log-sheet/derive"
 
@@ -36,6 +36,10 @@ const csvCell = (value: string): string => {
 const keysOf = (logs: ReadonlyArray<LogRecord>, map: "logAttributes" | "resourceAttributes") =>
 	Arr.sort(Arr.dedupe(Arr.flatMap(logs, (log) => Rec.keys(log[map]))), Order.String)
 
+// An own-property read: a key such as `constructor` must not find the object prototype's.
+const ownValue = (attributes: Readonly<Record<string, string>>, key: string): string =>
+	Option.getOrElse(Rec.get(attributes, key), () => "")
+
 /** One row per log: the fixed columns, then a column per attribute key any loaded row carries. */
 export const logsToCsv = (logs: ReadonlyArray<LogRecord>): string => {
 	const attributeKeys = keysOf(logs, "logAttributes")
@@ -55,8 +59,8 @@ export const logsToCsv = (logs: ReadonlyArray<LogRecord>): string => {
 		log.traceId ?? "",
 		log.spanId ?? "",
 		log.body,
-		...Arr.map(attributeKeys, (key) => log.logAttributes[key] ?? ""),
-		...Arr.map(resourceKeys, (key) => log.resourceAttributes[key] ?? ""),
+		...Arr.map(attributeKeys, (key) => ownValue(log.logAttributes, key)),
+		...Arr.map(resourceKeys, (key) => ownValue(log.resourceAttributes, key)),
 	])
 	return `${Arr.join(
 		Arr.map([header, ...rows], (cells) => Arr.join(Arr.map(cells, csvCell), ",")),
