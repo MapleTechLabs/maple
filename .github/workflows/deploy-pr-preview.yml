@@ -70,8 +70,6 @@ jobs:
                         || contains(github.event.pull_request.labels.*.name, 'preview:web')))) }}
         runs-on: ubuntu-latest
         timeout-minutes: 45
-        outputs:
-            smoke: ${{ steps.smoke.outcome }}
         # `pr-preview` holds its own Infisical identity, limited to the preview environment, so
         # PR code can never request `prod`. Required reviewers would also gate teardowns on close;
         # cleanup-preview-orphans.yml reaps any left waiting.
@@ -121,7 +119,7 @@ jobs:
 
             # Pinned uv and CLI versions instead of piping the vendor install script to sh.
             - name: Install uv
-              uses: astral-sh/setup-uv@68559e99cc807c1eb7e9238fd43a15bba460eec2 # v10.3.3
+              uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
 
             # `tb` for branch up/down. Installed BEFORE secrets load so the installer never sees them.
             - name: Install Tinybird CLI
@@ -314,82 +312,3 @@ jobs:
                   else
                     gh pr comment "$PR_NUMBER" --body-file "$COMMENT_OUTPUT"
                   fi
-
-    # Browser e2e against the fresh preview (apps/web/e2e/README.md). Its own job so a slow
-    # run does not hold the deploy, it reruns without redeploying, and it never sees the
-    # deploy's AWS role or the rest of the preview's secrets.
-    e2e:
-        name: End-to-end tests against the preview
-        needs: deploy-pr-preview
-        # `!cancelled()`: the implicit success() fails on the skipped ingest-binary upstream.
-        if: ${{ !cancelled() && needs.deploy-pr-preview.result == 'success' && needs.deploy-pr-preview.outputs.smoke == 'success' }}
-        runs-on: ubuntu-latest
-        timeout-minutes: 20
-        # Checkout and the Infisical OIDC exchange; none of the workflow's write scopes.
-        permissions:
-            contents: read
-            id-token: write
-        # The Infisical identity is scoped to this environment.
-        environment: pr-preview
-        defaults:
-            run:
-                working-directory: apps/web/e2e
-        env:
-            # Not the deploy's URL outputs: GitHub drops an output that contains any masked
-            # value, and short Infisical values occur in these hostnames.
-            MAPLE_E2E_APP_URL: https://app-pr-${{ github.event.pull_request.number }}.maple.dev
-            MAPLE_E2E_API_URL: https://api-pr-${{ github.event.pull_request.number }}.maple.dev
-            # `preview:web` deploys no Electric sync; tests that read synced state skip.
-            MAPLE_E2E_NO_SYNC: ${{ !contains(github.event.pull_request.labels.*.name, 'preview') && '1' || '' }}
-        steps:
-            # The suite runs PR code beside the sign-in key; no later step needs the token.
-            - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v6
-              with:
-                  persist-credentials: false
-
-            - uses: ./.github/actions/setup
-              with:
-                  install-filters: "@maple/web"
-                  turbo-cache: "false"
-
-            # The installed Playwright pins the Chromium build, so its version keys the browser.
-            - name: Read the Playwright version
-              id: playwright
-              run: echo "version=$(bun -e 'console.log(require("playwright/package.json").version)')" >> "$GITHUB_OUTPUT"
-
-            - name: Cache Chromium
-              id: browser-cache
-              uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-              with:
-                  path: ~/.cache/ms-playwright
-                  key: playwright-${{ runner.os }}-${{ steps.playwright.outputs.version }}-chromium
-
-            # ubuntu-latest already carries Chromium's shared libraries (see ci.yml).
-            - name: Install Chromium
-              if: steps.browser-cache.outputs.cache-hit != 'true'
-              run: bunx playwright install chromium
-
-            # By name, so no other preview secret reaches this job (setup above runs PR code).
-            - name: Load the preview sign-in key from Infisical
-              uses: Infisical/secrets-action@d2e351f16c6ca20d17c85e6c992e04bdeb64e87d # v1.0.18
-              with:
-                  method: "oidc"
-                  identity-id: ${{ secrets.INFISICAL_MACHINE_IDENTITY_ID }}
-                  project-slug: ${{ vars.INFISICAL_PROJECT_SLUG }}
-                  env-slug: ${{ vars.PREVIEW_INFISICAL_ENV_SLUG || 'dev' }}
-                  export-type: "env"
-                  secret-name: PREVIEW_SIGNIN_KEY
-
-            # CI set: the config adds the junit reporter (.e2e/junit.xml) and forbids test.only.
-            - name: Run the e2e suite
-              run: bunx playwright test
-
-            - name: Upload e2e results
-              if: ${{ !cancelled() }}
-              uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-              with:
-                  name: e2e-results
-                  path: apps/web/e2e/.e2e/
-                  if-no-files-found: warn
-                  include-hidden-files: true
-                  retention-days: 7

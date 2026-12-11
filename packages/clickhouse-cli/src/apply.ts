@@ -16,6 +16,7 @@ import {
 	renderStatementFull,
 	createSchemaFeaturesTableSql,
 	createSchemaMigrationsTableSql,
+	quoteClickHouseString,
 	recordFeatureSql,
 	recordMigrationSql,
 	selectAppliedMigrationsSql,
@@ -103,9 +104,9 @@ const writeStderr = (text: string) => Effect.sync(() => process.stderr.write(tex
 const sortingKeySatisfied = <E, R>(feature: SchemaFeature, execute: Execute<E, R>) => {
 	const expected = feature.satisfiedBySortingKey
 	if (expected === undefined) return Effect.succeed(false)
-	const table = Str.replace(/'/g, "''")(expected.table)
+	const table = quoteClickHouseString(expected.table)
 	return execute(
-		`SELECT sorting_key FROM system.tables WHERE database = currentDatabase() AND name = '${table}' FORMAT JSONEachRow`,
+		`SELECT sorting_key FROM system.tables WHERE database = currentDatabase() AND name = ${table} FORMAT JSONEachRow`,
 	).pipe(
 		Effect.map(
 			(result) =>

@@ -200,6 +200,7 @@ The queue room for a batch's rows is reserved before its first piece is stored, 
 
 - [OTLP guide](/guides/otlp): how the protocol works and how to export it
 - [OpenTelemetry Collector guide](/guides/opentelemetry-collector): run a Collector in front of Maple
+- [Collector recipes](/docs/reference/collector-recipes): receive Zipkin, Jaeger, Loki, StatsD, syslog, Fluent and Datadog data and forward it to Maple
 - [Sampling guide](/guides/opentelemetry-sampling): send less data without losing the traces that matter
 - [OpenTelemetry conventions](/docs/concepts/otel-conventions): the attributes Maple reads from what you send
 - [Instrumentation guides](/docs/instrumentation): per-language exporter setup

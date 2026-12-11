@@ -17,6 +17,7 @@ import {
 	renderStatementFull,
 	type BackfillSpec,
 } from "./backfill"
+import { quoteClickHouseString } from "./bookkeeping"
 import type { ClickHouseMigration } from "./migrations"
 import {
 	dropUnkeyedColumnSql,
@@ -252,10 +253,10 @@ const restoreFor = (
 		const match = SET_DEFAULT.exec(sql)
 		const [, table, column, expected] = match ?? []
 		if (table === undefined || column === undefined || expected === undefined) continue
-		const db = database.length === 0 ? "currentDatabase()" : `'${Str.replace(/'/g, "''")(database)}'`
+		const db = database.length === 0 ? "currentDatabase()" : quoteClickHouseString(database)
 		return {
 			sql,
-			verifySql: `SELECT default_expression FROM system.columns WHERE database = ${db} AND table = '${table}' AND name = '${column}' FORMAT JSONEachRow`,
+			verifySql: `SELECT default_expression FROM system.columns WHERE database = ${db} AND table = ${quoteClickHouseString(table)} AND name = ${quoteClickHouseString(column)} FORMAT JSONEachRow`,
 			expected: Str.trim(expected),
 			recovery: `Merges on ${table} were left stopped because ${column}'s DEFAULT could not be restored; a merge would store 0 in it. Run \`${sql}\`, then \`${restart}\`.`,
 		}

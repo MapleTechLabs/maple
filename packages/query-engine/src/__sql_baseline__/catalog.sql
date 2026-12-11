@@ -20042,10 +20042,10 @@ SELECT
         ORDER BY bucket ASC, groupName ASC
         FORMAT JSON
 
--- pipe:custom_traces_timeseries:grouped-by-attribute:baseline  [95d59b18]
+-- pipe:custom_traces_timeseries:grouped-by-attribute:baseline  [f7654756]
 SELECT
           toStartOfInterval(traces.Timestamp, INTERVAL 300 SECOND) AS bucket,
-          coalesce(nullIf(arrayStringConcat([toString(traces.SpanAttributes['http.route']), toString(traces.SpanAttributes['http.method'])], ' · '), ''), 'all') AS groupName,
+          coalesce(nullIf(arrayStringConcat(arrayFilter(x -> x != '', [toString(traces.SpanAttributes['http.route']), toString(traces.SpanAttributes['http.method'])]), ' · '), ''), 'all') AS groupName,
           sum(traces.SampleRate) AS count,
           count() AS spanCount,
           avg(traces.Duration) / 1000000 AS avgDuration,
@@ -20065,10 +20065,10 @@ SELECT
         ORDER BY bucket ASC, groupName ASC
         FORMAT JSON
 
--- pipe:custom_traces_timeseries:grouped-by-attribute:bloom  [95d59b18]
+-- pipe:custom_traces_timeseries:grouped-by-attribute:bloom  [f7654756]
 SELECT
           toStartOfInterval(traces.Timestamp, INTERVAL 300 SECOND) AS bucket,
-          coalesce(nullIf(arrayStringConcat([toString(traces.SpanAttributes['http.route']), toString(traces.SpanAttributes['http.method'])], ' · '), ''), 'all') AS groupName,
+          coalesce(nullIf(arrayStringConcat(arrayFilter(x -> x != '', [toString(traces.SpanAttributes['http.route']), toString(traces.SpanAttributes['http.method'])]), ' · '), ''), 'all') AS groupName,
           sum(traces.SampleRate) AS count,
           count() AS spanCount,
           avg(traces.Duration) / 1000000 AS avgDuration,
@@ -20088,10 +20088,10 @@ SELECT
         ORDER BY bucket ASC, groupName ASC
         FORMAT JSON
 
--- pipe:custom_traces_timeseries:grouped-by-attribute:text  [95d59b18]
+-- pipe:custom_traces_timeseries:grouped-by-attribute:text  [f7654756]
 SELECT
           toStartOfInterval(traces.Timestamp, INTERVAL 300 SECOND) AS bucket,
-          coalesce(nullIf(arrayStringConcat([toString(traces.SpanAttributes['http.route']), toString(traces.SpanAttributes['http.method'])], ' · '), ''), 'all') AS groupName,
+          coalesce(nullIf(arrayStringConcat(arrayFilter(x -> x != '', [toString(traces.SpanAttributes['http.route']), toString(traces.SpanAttributes['http.method'])]), ' · '), ''), 'all') AS groupName,
           sum(traces.SampleRate) AS count,
           count() AS spanCount,
           avg(traces.Duration) / 1000000 AS avgDuration,
@@ -25445,6 +25445,22 @@ SELECT
 ORDER BY count DESC
 LIMIT 500
 FORMAT JSON
+
+-- spec:logs-timeseries-by-attribute:baseline  [8fbd34aa]
+SELECT
+          toStartOfInterval(logs.Timestamp, INTERVAL 3600 SECOND) AS bucket,
+          coalesce(nullIf(arrayStringConcat(arrayFilter(x -> x != '', [toString(logs.SeverityText), toString(logs.LogAttributes['http.route']), toString(logs.ResourceAttributes['k8s.pod.name'])]), ' · '), ''), 'all') AS groupName,
+          count() AS count
+        FROM logs
+        WHERE logs.OrgId = 'org_sql_catalog'
+          AND logs.TimestampTime >= '2026-01-01 10:30:00'
+          AND logs.TimestampTime <= '2026-01-03 14:15:00'
+          AND logs.Timestamp >= '2026-01-01 10:30:00'
+          AND logs.Timestamp <= '2026-01-03 14:15:00'
+          AND logs.ServiceName = 'api'
+        GROUP BY bucket, groupName
+        ORDER BY bucket ASC, groupName ASC
+        FORMAT JSON
 
 -- spec:logs-timeseries-grouped:baseline  [c7d52935]
 SELECT
