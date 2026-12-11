@@ -10,6 +10,7 @@ import { HStack, VStack } from "@maple/views/kit/Stack"
 import { TabsView } from "@maple/views/kit/Tabs"
 import { SpanPanel, SpanPanelEvents } from "@maple/views/kit/traces/SpanPanel"
 import { Timeline, TimelineEvents } from "@maple/views/kit/traces/Timeline"
+import { TraceTruncationNotice } from "@maple/views/kit/traces/TraceTruncationNotice"
 import { Waterfall, WaterfallEvents } from "@maple/views/kit/traces/Waterfall"
 import { LogSheet, LogSheetEvents } from "@maple/views/logs/sheet/LogSheet"
 import type { SpanNodeData, TraceData } from "@maple/views/traces/trace-data"
@@ -81,6 +82,7 @@ const TabPanel = (h: H, model: LocalTraceDetailModel, inputs: BodyInputs, value:
 					totalDurationMs: trace.totalDurationMs,
 					traceStartTime,
 					selectedSpanId,
+					hasSearch: true,
 				},
 				onEmit: (event) =>
 					WaterfallEvents.match(event, { SelectedSpan: ({ spanId }) => picked(spanId) }),
@@ -144,6 +146,7 @@ const SpanPanelAside = (h: H, inputs: BodyInputs, span: SpanNodeData, refreshKey
 						RequestedClose: () => picked(null),
 						RequestedSpan: ({ spanId }) => picked(spanId),
 						RequestedLog: ({ key }) => LocalTraceDetailMessage.RequestedLog({ key }),
+						RequestedLinkedSpan: (link) => LocalTraceDetailMessage.RequestedLinkedSpan(link),
 						RequestedAttributeFilter: () => undefined,
 					}),
 				slots: { infrastructure: h.text("") },
@@ -181,7 +184,9 @@ const SpanLogSheet = (h: H, model: LocalTraceDetailModel, timeFormat: TimeFormat
 export const LoadedBody = (h: H, model: LocalTraceDetailModel, inputs: BodyInputs, refreshKey: string) =>
 	HStack(h, { align: "stretch", className: "h-full min-h-0" }).children(
 		VStack(h, { shrink: true, grow: true }).children(
-			h.div.class(stripClass("header", "shrink-0")).children(AnatomyStrip(h, inputs.trace)),
+			h.div
+				.class(stripClass("header", "shrink-0 space-y-2"))
+				.children(AnatomyStrip(h, inputs.trace), TraceTruncationNotice(h, inputs.trace)),
 			h.div.class("min-h-0 flex-1").children(TraceViewTabs(h, model, inputs)),
 		),
 		inputs.selected !== undefined && SpanPanelAside(h, inputs, inputs.selected, refreshKey),

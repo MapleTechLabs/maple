@@ -17,7 +17,7 @@ import { capForDisplay, prettyJson, tryParseJson } from "../../lib/display-text"
 import { describeSpanEvent, formatEventOffset } from "../../traces/span-events"
 import type { AttributeScope } from "../../traces/span-panel/message"
 import type { CopyState, CopyStatus } from "../../traces/span-panel/model"
-import type { SpanEventData } from "../../traces/trace-source"
+import type { SpanEventData, SpanLinkData, SpanScopeData } from "../../traces/trace-source"
 import type { IconName } from "../icon.helpers"
 import { AttributeFilterAction } from "../attributes/AttributeRow"
 import { CollapsibleTrigger, CollapsibleView } from "../Collapsible"
@@ -35,7 +35,7 @@ import { TextLinkButton } from "../TextLink"
 import { Typography } from "../Typography"
 import { DividedList } from "../Rule"
 
-// The span panel's copyable values, attributes, events and error block (Effect UI), as
+// The span panel's copyable values, attributes, events, links, scope and error block (Effect UI), as
 // `../../traces/span-panel/{copy,attributes,events,error-section}`. They read the copy statuses
 // and open disclosures from `SpanPanelViewState` and send through `SpanPanelViewEvents`, so the
 // span panel and any other holder of that state (the agent session's span popover) draw them.
@@ -607,6 +607,123 @@ export const SpanEventsSection = <M>(
 				Arr.map(spanEvents, (event, index) => EventRow(h, state, events, event, index)),
 			),
 		)
+
+const copyOf = <M>(state: SpanPanelViewState, events: SpanPanelViewEvents<M>, id: string, value: string) => ({
+	status: statusOf(state, id),
+	onCopy: events.clickedCopy(id, value),
+})
+
+const LinkRow = <M>(
+	h: Html.H<M>,
+	state: SpanPanelViewState,
+	events: SpanPanelViewEvents<M>,
+	link: SpanLinkData,
+	index: number,
+	onOpen: (link: SpanLinkData) => M,
+) => {
+	const linkId = `link:${index}`
+	return h.li.class("space-y-1 p-2").children(
+		KeyValueList(h, { className: "gap-0.5 text-2xs" }).children(
+			KeyValue(h, { label: "Trace ID", mono: true }, [
+				TextLinkButton(h, {
+					tone: "foreground",
+					isMono: true,
+					className: "underline decoration-dotted",
+				})
+					.attrs({
+						title: "Open this trace at the linked span",
+						"aria-label": `Open linked span ${link.spanId} in trace ${link.traceId}`,
+					})
+					.on("click", onOpen(link))
+					.children(link.traceId),
+			]),
+			KeyValue(
+				h,
+				{
+					label: "Span ID",
+					mono: true,
+					copy: copyOf(state, events, `${linkId}:span`, link.spanId),
+				},
+				[link.spanId],
+			),
+			link.traceState !== "" &&
+				KeyValue(
+					h,
+					{
+						label: "Trace state",
+						mono: true,
+						wrap: true,
+						copy: copyOf(state, events, `${linkId}:state`, link.traceState),
+					},
+					[link.traceState],
+				),
+		),
+		EventAttributes(h, state, events, linkId, link.attributes),
+	)
+}
+
+/**
+ * The spans this span links to (a message's producer, a batch's members), each with the link's
+ * own attributes; a row's trace id opens that trace at the linked span. Nothing without links.
+ */
+export const SpanLinksSection = <M>(
+	h: Html.H<M>,
+	state: SpanPanelViewState,
+	events: SpanPanelViewEvents<M>,
+	links: ReadonlyArray<SpanLinkData>,
+	onOpen: (link: SpanLinkData) => M,
+) =>
+	links.length > 0 &&
+	h.div
+		.class("space-y-1")
+		.children(
+			Heading(h, { level: 4, variant: "label" }).children("Links (", String(links.length), ")"),
+			DividedList(h, { as: "ul" }).children(
+				Arr.map(links, (link, index) => LinkRow(h, state, events, link, index, onOpen)),
+			),
+		)
+
+const SCOPE_ID = "scope"
+
+/** The instrumentation library that made the span; nothing when the SDK named none. */
+export const SpanScopeSection = <M>(
+	h: Html.H<M>,
+	state: SpanPanelViewState,
+	events: SpanPanelViewEvents<M>,
+	scope: SpanScopeData | undefined,
+) => {
+	if (scope === undefined) return false
+	const fields = Arr.filter(
+		[
+			{ label: "Name", id: "name", value: scope.name },
+			{ label: "Version", id: "version", value: scope.version },
+			{ label: "Schema URL", id: "schema-url", value: scope.schemaUrl },
+		],
+		(field) => field.value !== "",
+	)
+	if (fields.length === 0 && Rec.isEmptyReadonlyRecord(scope.attributes)) return false
+	return h.div.class("space-y-1").children(
+		Heading(h, { level: 4, variant: "label" }).children("Instrumentation scope"),
+		h.div.class("rounded-md border p-2 space-y-1").children(
+			fields.length > 0 &&
+				KeyValueList(h, { className: "gap-0.5 text-2xs" }).children(
+					Arr.map(fields, (field) =>
+						KeyValue(
+							h,
+							{
+								label: field.label,
+								mono: true,
+								wrap: true,
+								copy: copyOf(state, events, `${SCOPE_ID}:${field.id}`, field.value),
+							},
+							[field.value],
+						),
+					),
+				),
+			EventAttributes(h, state, events, SCOPE_ID, scope.attributes),
+		),
+	)
+}
 
 const COLLAPSED_LINES = 3
 const LINE_HEIGHT = 1.625

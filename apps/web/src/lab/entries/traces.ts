@@ -6,6 +6,7 @@ import { defineNativePage } from "../../island"
 import {
 	EMPTY_PAGE,
 	FIXTURE_FAILURE,
+	FIXTURE_TRUNCATED_TRACE,
 	fixtureRow,
 	type TracesListFixture,
 	tracesListIslandLayers,
@@ -32,6 +33,7 @@ const ITEMS = [
 	"failed",
 	"filtered",
 	"peek",
+	"peek-truncated",
 	"advanced",
 ] as const
 type Item = (typeof ITEMS)[number]
@@ -81,6 +83,11 @@ const stateOf = (item: Item, data: LabData): State => {
 			}
 		case "peek":
 			return { search: { peek: rows[0]?.traceId ?? "" }, fixture: loaded }
+		case "peek-truncated":
+			return {
+				search: { peek: rows[0]?.traceId ?? "" },
+				fixture: { ...loaded, trace: { hierarchy: { ok: FIXTURE_TRUNCATED_TRACE } } },
+			}
 		case "advanced":
 			return {
 				search: { whereClause: 'service.name = "checkout"' },

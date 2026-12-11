@@ -337,8 +337,9 @@ export const TimelineRow = <M>(
 				"hover:bg-surface-sunken active:bg-surface-sunken",
 				state.isHovered && "bg-surface-sunken",
 				state.isSelected && "bg-primary-a2",
-				state.isFocused && "ring-1 ring-inset ring-primary/60",
 				state.isMatched && "ring-1 ring-inset ring-primary-a4",
+				// After the match ring, so the match stepped to (the focused row) reads stronger.
+				state.isFocused && "ring-1 ring-inset ring-primary/60",
 				state.isDimmed && "opacity-40",
 			),
 			"data-row-id": spanId,

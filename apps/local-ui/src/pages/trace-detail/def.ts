@@ -53,6 +53,8 @@ export const LocalTraceDetailMessage = UiSchema.TaggedEnum({
 	PickedSpan: { spanId: Schema.NullOr(Schema.String) },
 	ChangedColorBy: { colorBy: Schema.String },
 	RequestedLog: { key: Schema.String },
+	/** A span link was opened; a span of another trace opens that trace's page. */
+	RequestedLinkedSpan: { traceId: Schema.String, spanId: Schema.String },
 	/** A Logs-tab row's whole log: the log sheet opens on it; none, and the panel reads again. */
 	ReadSpanLog: { log: Schema.NullOr(LogRecord) },
 	RequestedCloseSheet: {},
