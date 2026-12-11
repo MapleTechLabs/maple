@@ -166,10 +166,10 @@ interface Segment {
 const OPEN_FENCE = /^ {0,3}(`{3,}|~{3,})(.*)$/
 const CLOSE_FENCE = /^ {0,3}(`{3,}|~{3,})[ \t]*$/
 /** A line that could open an HTML block (also inside quotes or list items), which can swallow later fences. */
-const HTML_BLOCK_START = /^(?:[ \t]*>[ \t]?)*[ \t]*(?:(?:[-+*]|\d{1,9}[.)])[ \t]+)*</
+const HTML_BLOCK_START = /^[ \t]*(?:>[ \t]*)*(?:(?:[-+*]|\d{1,9}[.)])[ \t]+)*</
 /** HTML blocks that run past blank lines (comments, CDATA, `<pre>`, ...): no later fence is trusted. */
 const HTML_RAW_BLOCK_START =
-	/^(?:[ \t]*>[ \t]?)*[ \t]*(?:(?:[-+*]|\d{1,9}[.)])[ \t]+)*<(?:[!?]|(?:script|pre|style|textarea)(?:[\s>]|$))/i
+	/^[ \t]*(?:>[ \t]*)*(?:(?:[-+*]|\d{1,9}[.)])[ \t]+)*<(?:[!?]|(?:script|pre|style|textarea)(?:[\s>]|$))/i
 
 /**
  * Splits markdown into closed fenced code blocks (kept verbatim) and non-fence text segments.

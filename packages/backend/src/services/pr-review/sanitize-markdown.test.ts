@@ -666,4 +666,13 @@ describe("sanitizer review follow-ups", () => {
 		expect(performance.now() - start).toBeLessThan(500)
 		expect(sanitizePrMarkdown("[[a](https://evil.example)")).toBe("[a")
 	})
+
+	it("checks nested quote markers for HTML blocks in linear time", () => {
+		const start = performance.now()
+		const out = sanitizePrMarkdown(
+			`${Str.repeat(40)("> ")}x\n${Str.repeat(40)("> ")}<img src=//evil.example/x>`,
+		)
+		expect(performance.now() - start).toBeLessThan(500)
+		expect(out).not.toContain("evil.example")
+	})
 })
