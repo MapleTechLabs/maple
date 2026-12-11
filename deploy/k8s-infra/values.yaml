@@ -333,6 +333,9 @@ presets:
         # Off by default — enable on EKS clusters that use Fargate.
         enabled: false
         collectionInterval: 30s
+    # Container stdout and stderr from every pod, read from /var/log/pods on each
+    # node. Off because it is usually the largest source of ingest volume.
+    # Turn on with: --set presets.podLogs.enabled=true
     podLogs:
         enabled: false
         startAt: end
@@ -347,8 +350,13 @@ presets:
         operators:
             - id: container-parser
               type: container
+    # Kubernetes events (scheduling, image pulls, OOM kills, probe failures) as
+    # log records. Low volume. Off because it adds a cluster-wide read of
+    # events.k8s.io to the cluster collector's ClusterRole.
+    # Turn on with: --set presets.k8sEvents.enabled=true
     k8sEvents:
         enabled: false
+        # Empty watches every namespace.
         namespaces: []
     # GKE Autopilot forbids hostPath mounts on `/`, `/var/log`, and hostPort
     # bindings. Enabling this preset disables hostMetrics, hostPath mounts,
@@ -364,7 +372,9 @@ presets:
         dcgmPort: 9400
     # Export OTel Collector internal metrics (`otelcol_receiver_*`,
     # `otelcol_exporter_send_failed_*`, `otelcol_exporter_queue_size`, etc.)
-    # to Maple so collector drops and queue pressure are visible.
+    # to Maple so collector drops and queue pressure are visible. Low volume:
+    # one small set of series per collector pod, so it grows with node count.
+    # Turn on with: --set presets.collectorSelfTelemetry.enabled=true
     collectorSelfTelemetry:
         enabled: false
         # Periodic reader interval in milliseconds (OTel SDK declarative config).
