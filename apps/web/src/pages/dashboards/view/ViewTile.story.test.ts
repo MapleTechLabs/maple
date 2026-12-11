@@ -1,14 +1,18 @@
 // Effect UI is a public preview: every API is experimental by design here.
 // @effect-diagnostics experimentalApiUsage:off
 // One tile's own behaviour, ported from the Foldkit refresh and view scene tests.
-import { HtmlScene } from "effect/ui/html/testing"
+import { HtmlLocator, HtmlScene } from "effect/ui/html/testing"
 import { Locator, Story } from "effect/ui/testing"
-import { Array as Arr, Effect, Option, type Scope } from "effect"
+import { Array as Arr, Effect, Option, Schema, type Scope } from "effect"
 import { AsyncResult } from "effect/reactivity"
 import { assert, describe, it } from "vitest"
 import { BOARD, RESPONSES, VIEW_NOW } from "../view-states"
 import { Menu, MenuEvents } from "@maple/views/kit/Menu"
-import { ViewTile, type ViewTileProps } from "./ViewTile"
+import { DashboardWidgetSchema } from "@maple/domain/http"
+import * as Chart from "@maple/views/charts/chart"
+import { TileDeploysArgs } from "../../../queries/dashboard-overlays"
+import { MeasureChartContainer, MirrorTooltipBody, MountChart } from "@maple/views/kit/charts/ChartMounts"
+import { ViewTile, ViewTileEvents, type ViewTileProps } from "./ViewTile"
 
 const run = <E>(steps: Effect.Effect<void, E, Scope.Scope>) => Effect.runPromise(Effect.scoped(steps))
 /** Runs a scene: its `expect` steps are the assertions. */
@@ -22,6 +26,7 @@ const requestGate = (key: string): ViewTileProps["gate"] => ({
 })
 
 const tileProps = (gate: ViewTileProps["gate"], generation = 0): ViewTileProps => ({
+	orgId: "org_view",
 	widget: STAT!,
 	gate,
 	sparkGate: null,
@@ -161,6 +166,189 @@ describe("dashboard view tile: menu", () => {
 				s.childEmit(Menu, "widget-menu-total-errors-expanded", MenuEvents.ChangedOpen({ open: true }))
 					.expect(action)
 					.toHaveAttribute("class", PINNED)
+			}),
+		))
+})
+
+describe("dashboard view tile: plot overlays", () => {
+	const WINDOW = { startTime: "2026-09-30 12:00:00", endTime: "2026-10-01 12:00:00" }
+	const SECOND_BUCKET = "2026-09-30T12:30:00.000Z"
+	const BUCKETS = ["2026-09-30T12:00:00.000Z", SECOND_BUCKET, "2026-09-30T13:00:00.000Z"]
+	const NEW_SHA = "3b7d1f95c2e4a6081928374655647382910abcde"
+	const OLD_SHA = "9f2c4e7a1b3d5f60718293a4b5c6d7e8f9012345"
+
+	const query = (fields: Readonly<Record<string, unknown>>) => ({
+		id: "q",
+		name: "A",
+		enabled: true,
+		whereClause: 'service.name = "checkout"',
+		aggregation: "count",
+		dataSource: "traces",
+		...fields,
+	})
+
+	const chartTile = (
+		queryFields: Readonly<Record<string, unknown>>,
+		display: Readonly<Record<string, unknown>>,
+		isEdit = false,
+	): ViewTileProps => ({
+		...tileProps({
+			_tag: "Request",
+			request: {
+				key: "chart",
+				shape: "chart",
+				endpoint: "custom_query_builder_timeseries",
+				params: { ...WINDOW, queries: [query(queryFields)], maxDataPoints: 600 },
+			},
+		}),
+		widget: Schema.decodeUnknownSync(DashboardWidgetSchema)({
+			id: "chart",
+			visualization: "chart",
+			dataSource: { kind: "query", resultShape: "timeseries", queries: [query(queryFields)] },
+			display: { chartId: "query-builder-line", ...display },
+			layout: { x: 0, y: 0, w: 6, h: 6 },
+		}),
+		themeColors: {},
+		isEdit,
+	})
+
+	/** A query's current args, read as `schema`; `undefined` while it is disabled. */
+	const argsOf = <A>(
+		s: { readonly queryInfo: ReadonlyArray<{ name: string; args: unknown }> },
+		name: string,
+		schema: Schema.Decoder<A>,
+	): A | undefined =>
+		Schema.decodeUnknownSync(Schema.UndefinedOr(schema))(
+			Option.getOrUndefined(Arr.findFirst(s.queryInfo, (info) => info.name === name))?.args,
+		)
+	const CommitArgs = Schema.Array(Schema.Struct({ orgId: Schema.String, sha: Schema.String }))
+	const ExemplarArgs = Schema.Struct({
+		orgId: Schema.String,
+		startTime: Schema.String,
+		endTime: Schema.String,
+		maxDataPoints: Schema.optional(Schema.Number),
+	})
+
+	const PLOT = {
+		x: 40,
+		y: 32,
+		width: 400,
+		height: 200,
+		domainStartMs: Date.UTC(2026, 8, 30, 12),
+		domainEndMs: Date.UTC(2026, 8, 30, 13),
+		rangeStart: 40,
+		rangeEnd: 440,
+		valueStart: 0,
+		valueEnd: 1,
+		valueRangeStart: 232,
+		valueRangeEnd: 32,
+	}
+	const rendered = Chart.Message.RenderedPlot({ plot: PLOT })
+	/** The chart's other mounts keep running when the test ends. */
+	const running = (s: {
+		expectMount: (
+			mount: ReturnType<typeof MeasureChartContainer> | ReturnType<typeof MirrorTooltipBody>,
+		) => void
+	}): void => {
+		s.expectMount(MeasureChartContainer({}))
+		s.expectMount(MirrorTooltipBody({}))
+	}
+	const rows = (value: number) => ({ data: Arr.map(BUCKETS, (bucket) => ({ bucket, A: value })) })
+
+	it("a tile scoped to one service reads its deploys and marks the ones the window witnessed", () =>
+		expectSteps(
+			Effect.gen(function* () {
+				const s = yield* HtmlScene.make(ViewTile, chartTile({}, {}))
+				assert.deepStrictEqual(argsOf(s, "deploys", TileDeploysArgs), {
+					orgId: "org_view",
+					serviceName: "checkout",
+					environments: [],
+					...WINDOW,
+				})
+				assert.isUndefined(argsOf(s, "exemplars", ExemplarArgs))
+				s.loaded("data", rows(12))
+				s.loaded("deploys", [
+					{
+						commitSha: OLD_SHA,
+						firstSeen: "2026-09-30T12:01:00.000Z",
+						spanCount: 9,
+						errorCount: 0,
+					},
+					{
+						commitSha: NEW_SHA,
+						firstSeen: "2026-09-30T12:41:00.000Z",
+						spanCount: 5,
+						errorCount: 1,
+					},
+				])
+				// The version already serving is the baseline: only the new commit is looked up.
+				assert.deepStrictEqual(argsOf(s, "commits", CommitArgs), [
+					{ orgId: "org_view", sha: NEW_SHA },
+				])
+				s.expect(Locator.attr("data-commit-marker-label", "")).toBeAbsent()
+				s.mounted(MountChart, rendered)
+				s.expect(Locator.attr("data-commit-marker-label", "")).toHaveText("3b7d1f9")
+				s.keepPending("commits")
+				running(s)
+			}),
+		))
+
+	it("a tile across services, or one being edited, reads no deploys", () =>
+		run(
+			Effect.gen(function* () {
+				const across = yield* Story.make(ViewTile, chartTile({ whereClause: "" }, {}))
+				assert.isUndefined(argsOf(across, "deploys", TileDeploysArgs))
+				across.keepPending("data")
+				const editing = yield* Story.make(ViewTile, chartTile({}, {}, true))
+				assert.isUndefined(argsOf(editing, "deploys", TileDeploysArgs))
+				editing.keepPending("data")
+			}),
+		))
+
+	const LATENCY = {
+		dataSource: "metrics",
+		metricName: "http.server.request.duration",
+		metricType: "histogram",
+		aggregation: "p95",
+		whereClause: "",
+	}
+
+	it("a metric tile that asked for exemplars draws them, and a dot opens its trace", () =>
+		expectSteps(
+			Effect.gen(function* () {
+				const s = yield* HtmlScene.make(
+					ViewTile,
+					chartTile(LATENCY, { chartPresentation: { exemplars: true }, unit: "duration_s" }),
+				)
+				assert.deepInclude(argsOf(s, "exemplars", ExemplarArgs), {
+					orgId: "org_view",
+					...WINDOW,
+					maxDataPoints: 600,
+				})
+				s.loaded("data", rows(0.2))
+				s.loaded("exemplars", [
+					{
+						bucket: SECOND_BUCKET,
+						timestamp: "2026-09-30T12:37:00.000Z",
+						value: 0.8,
+						traceId: "trace-1",
+						spanId: "span-1",
+						serviceName: "checkout",
+					},
+				])
+				s.mounted(MountChart, rendered)
+				running(s)
+				s.click(HtmlLocator.role("button", { name: /Open the trace behind/ }))
+				s.emitted(ViewTileEvents.OpenedTrace({ traceId: "trace-1", spanId: "span-1" }))
+			}),
+		))
+
+	it("the same tile without the setting reads no exemplars", () =>
+		run(
+			Effect.gen(function* () {
+				const s = yield* Story.make(ViewTile, chartTile(LATENCY, { unit: "duration_s" }))
+				assert.isUndefined(argsOf(s, "exemplars", ExemplarArgs))
+				s.keepPending("data")
 			}),
 		))
 })

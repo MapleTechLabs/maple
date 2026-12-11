@@ -15,7 +15,7 @@ import { Array as Arr, String as Str } from "effect"
 import { toPanelType } from "../model/kit/chart-registry"
 import { widgetTimeRangeLabel } from "../kit/time-range-label"
 import type { EditorState } from "./editor-state"
-import { queryCapabilitiesOf } from "./lowering"
+import { offersExemplars, queryCapabilitiesOf } from "./lowering"
 import { PRESET_VALUES } from "../../../kit/time-controls"
 import { TimeRangePicker, TimeRangePickerEvents } from "../../../kit/TimeRangePicker"
 import type { EditorH, EditorR, EditorView } from "./editor"
@@ -299,6 +299,19 @@ const timeseriesSettings = (h: EditorH, state: EditorState): ReadonlyArray<Conte
 		divider(h),
 		unitField(h, state),
 		legendField(h, state),
+		...(offersExemplars(state)
+			? [
+					railSetting(h, "exemplars", "Exemplars", false, [
+						checkboxRow(
+							h,
+							"qb-exemplars",
+							"Show the sampled traces behind the line",
+							state.exemplarsEnabled,
+							Msg.ToggledExemplars(),
+						),
+					]),
+				]
+			: []),
 		thresholds(h, state),
 		...queryOptions(h, state),
 	]

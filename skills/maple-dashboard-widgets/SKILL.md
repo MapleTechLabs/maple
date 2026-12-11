@@ -275,7 +275,8 @@ the query set is not used at all. Set the definition on `display_json.funnel` an
   `{ kind: "session", dimension, value }` with `dimension` one of `referrerHost`,
   `utmSource`, `utmMedium`, `utmCampaign`, `country`, `host`.
 - `keyBy`: `person` (default; user id, else the visitor's linked user, else the visitor),
-  `visitor`, `user`, or `session`.
+  `visitor`, `user`, `group` (the account or team; events without one take no part), or
+  `session`.
 - `windowSeconds`: the whole chain must complete within this many seconds of step 1
   (default 86400). Must be positive.
 - `breakdownBy`: split the funnel by a session dimension (`referrerHost`, `utmSource`,
@@ -495,16 +496,23 @@ why `groupBy` without `addOns.groupBy: true` silently does nothing.
 
 | dataSource | Valid `aggregation` |
 |---|---|
-| `traces` | `count`, `avg_duration`, `p50_duration`, `p95_duration`, `p99_duration`, `error_rate` |
+| `traces` | `count`, `avg_duration`, `p50_duration`, `p95_duration`, `p99_duration`, `error_rate`, `apdex` |
 | `logs` | `count` |
 | `metrics` | `avg`, `sum`, `min`, `max`, `count`, `latest`, `rate`, `increase`, `p50`, `p75`, `p90`, `p95`, `p99` |
-| `product_events` | `count`, `sessions`, `persons`, `users`, `visitors` |
+| `product_events` | `count`, `sessions`, `persons`, `users`, `visitors`, `groups` |
 
 On traces only, setting `valueField: "attr.<key>"` switches the query to numeric-attribute
 mode, where the aggregation is one of `avg`, `sum`, `min`, `max`, `p50`, `p95`, `p99`.
-Trace latency percentiles are spelled `p95_duration`; a bare `p50` to `p99` is valid only in this
-numeric-attribute mode and as a `metrics` aggregation, where a histogram estimates the quantile
-from its merged buckets and a gauge or sum takes it over each series' samples.
+On traces this is the **only** place a bare `p50`/`p95`/`p99` is valid; latency percentiles are
+spelled `p95_duration`. On metrics a bare percentile is the quantile of the metric itself
+(estimated from the merged buckets of a histogram).
+
+`apdex` (traces) scores spans against a fixed 500 ms satisfied threshold: a draft has no
+threshold field. For another threshold use an alert rule with `signal_type: apdex`, or
+`query_data` with `apdex_threshold_ms`.
+
+`seriesLimit` (any source, a string holding a positive integer) keeps only the N largest
+series of a grouped timeseries, so a high-cardinality group-by does not fetch its long tail.
 
 ### Group-by tokens
 
@@ -513,13 +521,20 @@ silent failure: the array is present, the chart shows an ungrouped total, and no
 
 | dataSource | Literal tokens | Prefixed |
 |---|---|---|
-| `traces` | `service`, `service.name`, `service_name`, `span`, `span.name`, `span_name`, `status`, `status.code`, `status_code`, `http.method`, `none`, `all` | `attr.<key>` |
-| `logs` | `service`, `service.name`, `service_name`, `severity`, `severity_text`, `none`, `all` | **none** |
+| `traces` | `service`, `service.name`, `service_name`, `span`, `span.name`, `span_name`, `status`, `status.code`, `status_code`, `http.method`, `none`, `all` | `attr.<key>`, `resource.<key>` |
+| `logs` | `service`, `service.name`, `service_name`, `severity`, `severity_text`, `none`, `all` | `attr.<key>`, `resource.<key>` |
 | `metrics` | `service`, `service.name`, `none`, `all` | `attr.<key>`, `resource.<key>` |
-| `product_events` | `event`, `event.name`, `event_name`, `kind`, `event.kind`, `source`, `host`, `page`, `page.path`, `page_path`, `service`, `service.name`, `service_name`, `group`, `group.id`, `none`, `all` | `attr.<key>` |
+| `product_events` | `event`, `event.name`, `event_name`, `kind`, `event.kind`, `source`, `host`, `page`, `page.path`, `page_path`, `service`, `service.name`, `service_name`, `group`, `group.id`, `none`, `all` | `attr.<key>`, `person.<key>`, `account.<key>` |
 
 Anything outside the literal list must use a supported prefix; unrecognised tokens are
 dropped, which makes the write tools reject the widget rather than save a mis-scoped chart.
+
+`attr.<key>` is an attribute of the row itself (span attribute, log attribute, datapoint
+label, `track()` prop) and `resource.<key>` one of its resource (`k8s.pod.name`,
+`deployment.environment`). Keys per query: `traces` any number of `attr.` plus one
+`resource.`; `logs` one `attr.` plus one `resource.`; `metrics` five in total. A key over the
+limit is dropped with a warning. On `traces` and `logs`, rows that lack every grouped key
+share one group: `all` on a timeseries, an empty name on a breakdown.
 
 ### `whereClause` is a custom grammar, not SQL
 
@@ -566,6 +581,7 @@ full scale and flattens the axis.
 | `chartPresentation.seriesStats` | charts | Min/Max/Mean/Last table; costs up to 45% of tile height. |
 | `chartPresentation.tooltip` | charts | `visible` \| `hidden`. |
 | `chartPresentation.showPoints` | charts | Omit for auto, `true` always, `false` never. |
+| `chartPresentation.exemplars` | line, area | Dots for the sampled traces behind the line, each opening its trace. Drawn only for one unstacked metric query on a gauge or histogram with `avg`, `min`, `max`, `latest` or a percentile. |
 | `stacked` | area, bar | Meaningless on `line`. |
 | `curveType` | line, area | `linear` \| `monotone`. |
 | `yAxis.logScale`, `softMin`, `softMax`, `fitYAxisToData` | charts | |

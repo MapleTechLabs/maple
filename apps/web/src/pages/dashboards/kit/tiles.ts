@@ -16,6 +16,7 @@ import type { WidgetDataState } from "../model/kit/data-state"
 import { renderMarkdown } from "./markdown"
 import { widgetEmptyState, widgetFrame, widgetShell } from "./tile-shell"
 import { chartWidgetTile, CHART_WIDGETS } from "./tiles-chart"
+import type { TileOverlays } from "./tile-overlay-view"
 import { descriptionOf, frame, timeRangeLabelOf, titleOf } from "./tiles-frame"
 import { gaugeDial } from "./gauge-view"
 import { statTile, thresholdColor } from "./tiles-stat"
@@ -85,6 +86,8 @@ export type TileContext<M> = Readonly<{
 	isRefreshing?: boolean | undefined
 	/** Join the board's linked hover crosshair and drag-to-zoom group. */
 	isLinkedCursor?: boolean | undefined
+	/** What the surface reads to draw over this tile's plot (deploy markers, exemplar dots); absent when it reads nothing. */
+	overlays?: TileOverlays<M> | undefined
 }>
 
 /** A cell as text: primitives as themselves, objects and arrays as JSON-like text. */

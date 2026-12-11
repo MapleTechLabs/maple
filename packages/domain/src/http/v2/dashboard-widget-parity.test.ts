@@ -49,6 +49,7 @@ const fullDisplay = {
 		showPoints: false,
 		fillNulls: 0,
 		compareToPreviousPeriod: true,
+		exemplars: true,
 	},
 	xAxis: { label: "t", unit: "s", visible: true },
 	yAxis: {

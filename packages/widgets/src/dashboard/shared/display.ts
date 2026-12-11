@@ -50,6 +50,8 @@ export const makeWidgetDisplayConfigSchema = <DataSource extends Schema.Top>(dat
 				showPoints: Schema.optional(Schema.Boolean),
 				fillNulls: Schema.optional(Schema.Union([Schema.Number, Schema.Literal(false)])),
 				compareToPreviousPeriod: Schema.optional(Schema.Boolean),
+				/** Dots for the sampled traces behind a metric line; each opens its trace. */
+				exemplars: Schema.optional(Schema.Boolean),
 			}),
 		),
 		xAxis: Schema.optional(

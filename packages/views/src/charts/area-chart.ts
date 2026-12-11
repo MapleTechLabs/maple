@@ -39,6 +39,8 @@ export interface AreaChartInputs {
 	readonly showTooltip?: boolean
 	/** `visible` under the plot, `right` beside it; otherwise the legend hoists (nothing here). */
 	readonly legend?: "hidden" | "visible" | "right"
+	/** Room above the plot for marker labels (`ChartSpec.QueryBuilderArea.marginTop`). */
+	readonly marginTop?: number | undefined
 	/** Lines instead of bands. */
 	readonly mark?: "area" | "line"
 	readonly stacked?: boolean
@@ -109,6 +111,7 @@ export const areaChartParts = (model: Model, inputs: AreaChartInputs) => {
 		...(inputs.showPoints === undefined ? undefined : { showPoints: inputs.showPoints }),
 		...(inputs.axis === undefined ? undefined : { axis: inputs.axis }),
 		...(inputs.seriesLabels === undefined ? undefined : { seriesLabels: inputs.seriesLabels }),
+		...(inputs.marginTop === undefined ? undefined : { marginTop: inputs.marginTop }),
 	})
 	return { legend, spec }
 }

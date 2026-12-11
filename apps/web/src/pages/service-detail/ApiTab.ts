@@ -48,8 +48,8 @@ import { headLabel, rangeNote, sortColumnHead, tableSkeletonHead, tableTitle } f
 import { typographyClass } from "@maple/views/kit/typography.helpers"
 import { vstackClass } from "@maple/views/kit/stack.helpers"
 import { stripClass } from "@maple/views/kit/rule.helpers"
-import { commitMarkers, markerLayout } from "../../kit/service-metrics/markers"
-import { MarkersOverlay } from "../../kit/ServiceMetricsGrid"
+import { commitMarkers } from "../../kit/service-metrics/markers"
+import { MarkerLayer } from "../../kit/ServiceMetricsGrid"
 import { markerCardOf } from "./Overview"
 import type { ThemeColors } from "@maple/views/charts/theme-colors"
 import type { View } from "effect/ui"
@@ -248,18 +248,14 @@ const responsesChart = (
 	})
 	const chartModel = model.charts["api-responses"]
 	const overlay =
-		markers.length === 0 || chartModel === undefined
-			? undefined
-			: Option.match(chartModel.plot, {
-					onNone: () => undefined,
-					onSome: (plot) =>
-						MarkersOverlay<Message>(h, {
-							layout: markerLayout(markers, plot),
-							plot,
-							labelGap: MARKER_LABEL_GAP,
-							scope: "markers-api-responses",
-							card: markerCardOf(model),
-						}),
+		chartModel === undefined
+			? null
+			: MarkerLayer<Message>(h, {
+					markers,
+					plot: chartModel.plot,
+					labelGap: MARKER_LABEL_GAP,
+					scope: "markers-api-responses",
+					card: markerCardOf(model),
 				})
 	const context: ChartContext | null =
 		theme === null ? null : { theme, timeZone: inputs.timeZone, nowMs: model.nowMs ?? 0 }
@@ -319,7 +315,7 @@ const responsesChart = (
 							reportPlot: markers.length > 0,
 							onMessage: toChart("api-responses"),
 						}),
-						overlay ?? null,
+						overlay,
 					),
 		),
 	)

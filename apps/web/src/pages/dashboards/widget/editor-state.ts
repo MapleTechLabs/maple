@@ -109,6 +109,8 @@ export const EditorState = Schema.Struct({
 	unit: Schema.String,
 	legendPosition: LegendPosition,
 	seriesStatsEnabled: Schema.Boolean,
+	/** Exemplar dots over the line, kept only while the query fits them (`exemplarQueryOf`). */
+	exemplarsEnabled: Schema.Boolean,
 	pointsMode: PointsMode,
 	thresholds: Schema.Array(Threshold),
 	statAggregate: Schema.Literals(STAT_AGGREGATES),

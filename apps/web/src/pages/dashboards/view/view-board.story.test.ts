@@ -170,6 +170,7 @@ describe("dashboard view: entry and tiles", () => {
 					},
 				})
 				const tile = (window: string, generation: number): ViewTileProps => ({
+					orgId: "org_view",
 					widget,
 					gate: gate(`stat ${window}`),
 					sparkGate: gate(`spark ${window}`),

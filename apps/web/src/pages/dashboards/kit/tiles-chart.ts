@@ -22,6 +22,7 @@ import { type ChartSkeletonVariant } from "@maple/views/kit/chart-skeleton.helpe
 import { type ChartCategory, chartCategoryOf } from "../model/kit/chart-registry"
 import { chartRuntimeFailedState, widgetEmptyState, widgetFrame } from "./tile-shell"
 import type { TileContext, TileWidget } from "./tiles"
+import { type PlottedOverlays, plottedOverlays } from "./tile-overlay-view"
 import { frame } from "./tiles-frame"
 import { isServiceChart, serviceChart, serviceLegend } from "./tiles-service"
 import { Array as Arr, Predicate, Record as Rec } from "effect"
@@ -145,6 +146,41 @@ const axisSpecOf = (widget: Widget, theme: ThemeColors): TimeseriesAxisSpec => (
 	fitYAxisToData: widget.display.yAxis?.fitYAxisToData === true,
 })
 
+/** What the surface's overlays reserve and draw on this tile's plot, or null with none to draw. */
+const plottedOf = <M>(h: Html.H<M>, ctx: TileContext<M>, widget: Widget, data: Rows, nowMs: number) =>
+	ctx.overlays === undefined
+		? null
+		: plottedOverlays(h, {
+				overlays: ctx.overlays,
+				rows: primitiveRows(data),
+				scope: widget.id,
+				unit: widget.display.unit,
+				timeZone: ctx.timeZone,
+				nowMs,
+			})
+
+/** Exemplars stretch the y axis's soft top; a soft top the widget set itself is never lowered. */
+const stretchedAxis = <M>(axis: TimeseriesAxisSpec, plotted: PlottedOverlays<M> | null): TimeseriesAxisSpec =>
+	plotted?.softMax === undefined
+		? axis
+		: { ...axis, softMax: Math.max(plotted.softMax, axis.softMax ?? plotted.softMax) }
+
+/**
+ * The layers sit beside the chart, in a box the chart fills, so the plot geometry lines up as is.
+ * A tile that may get overlays has the box from its first render: a late answer never remounts the chart.
+ */
+const withOverlays = <M>(
+	h: Html.H<M>,
+	ctx: TileContext<M>,
+	plotted: PlottedOverlays<M> | null,
+	chart: View.Content<M>,
+): View.Content<M> =>
+	ctx.overlays === undefined
+		? chart
+		: h.div
+				.class("relative h-full min-h-0 w-full")
+				.children(chart, plotted === null ? [] : plotted.layers(ctx.chart))
+
 const chartView = <M>(h: Html.H<M>, ctx: TileContext<M>, widget: Widget, render: Render) => {
 	const display = widget.display
 	const presentation = display.chartPresentation
@@ -160,46 +196,62 @@ const chartView = <M>(h: Html.H<M>, ctx: TileContext<M>, widget: Widget, render:
 		case "line":
 		case "area": {
 			if (theme === null || ctx.nowMs === null) return ChartSkeleton(h, render.category)
-			return AreaChart(h, {
-				...common,
-				chartId: widget.id,
-				data: primitiveRows(data),
-				theme,
-				unit: display.unit,
-				rateBasis: rateBasisOf(widget.dataSource),
-				timeZone: ctx.timeZone,
-				nowMs: ctx.nowMs,
-				className,
-				showTooltip: tooltip !== "hidden",
-				legend: render.legend ?? "hidden",
-				mark: render.category,
-				...(render.category === "area" ? { stacked: display.stacked === true } : undefined),
-				curveType: display.curveType === "monotone" ? "monotone" : "linear",
-				...(presentation?.showPoints === undefined
-					? undefined
-					: { showPoints: presentation.showPoints }),
-				seriesStats: presentation?.seriesStats === true,
-				axis: axisSpecOf(widget, theme),
-			})
+			const plotted = plottedOf(h, ctx, widget, data, ctx.nowMs)
+			return withOverlays(
+				h,
+				ctx,
+				plotted,
+				AreaChart(h, {
+					...common,
+					chartId: widget.id,
+					data: primitiveRows(data),
+					theme,
+					unit: display.unit,
+					rateBasis: rateBasisOf(widget.dataSource),
+					timeZone: ctx.timeZone,
+					nowMs: ctx.nowMs,
+					className,
+					showTooltip: tooltip !== "hidden",
+					legend: render.legend ?? "hidden",
+					mark: render.category,
+					...(render.category === "area" ? { stacked: display.stacked === true } : undefined),
+					curveType: display.curveType === "monotone" ? "monotone" : "linear",
+					...(presentation?.showPoints === undefined
+						? undefined
+						: { showPoints: presentation.showPoints }),
+					seriesStats: presentation?.seriesStats === true,
+					axis: stretchedAxis(axisSpecOf(widget, theme), plotted),
+					reportPlot: ctx.overlays !== undefined,
+					marginTop: plotted?.marginTop,
+				}),
+			)
 		}
 		case "bar": {
 			if (theme === null || ctx.nowMs === null) return ChartSkeleton(h, "bar")
-			return BarChart(h, {
-				...common,
-				chartId: widget.id,
-				data: primitiveRows(data),
-				theme,
-				unit: display.unit,
-				rateBasis: rateBasisOf(widget.dataSource),
-				timeZone: ctx.timeZone,
-				nowMs: ctx.nowMs,
-				stacked: display.stacked === true,
-				className,
-				showTooltip: tooltip !== "hidden",
-				legend: render.legend ?? "hidden",
-				seriesStats: presentation?.seriesStats === true,
-				axis: axisSpecOf(widget, theme),
-			})
+			const plotted = plottedOf(h, ctx, widget, data, ctx.nowMs)
+			return withOverlays(
+				h,
+				ctx,
+				plotted,
+				BarChart(h, {
+					...common,
+					chartId: widget.id,
+					data: primitiveRows(data),
+					theme,
+					unit: display.unit,
+					rateBasis: rateBasisOf(widget.dataSource),
+					timeZone: ctx.timeZone,
+					nowMs: ctx.nowMs,
+					stacked: display.stacked === true,
+					className,
+					showTooltip: tooltip !== "hidden",
+					legend: render.legend ?? "hidden",
+					seriesStats: presentation?.seriesStats === true,
+					axis: stretchedAxis(axisSpecOf(widget, theme), plotted),
+					reportPlot: ctx.overlays !== undefined,
+					marginTop: plotted?.marginTop,
+				}),
+			)
 		}
 		case "pie":
 			return theme === null

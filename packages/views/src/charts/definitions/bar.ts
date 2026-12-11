@@ -207,6 +207,7 @@ export const buildQueryBuilderBar = (spec: BarSpec): BuiltChart<BarCell, ChartVa
 			lane(true),
 		],
 		scales: { x: timeseriesBandXAxis(axisContext, plotRows), y: yAxis.y },
+		...(spec.marginTop === undefined ? undefined : { margin: { top: spec.marginTop } }),
 		focus: "group-x",
 		maxFocusDistance: UNBOUNDED_FOCUS_DISTANCE,
 		focusRing: false,

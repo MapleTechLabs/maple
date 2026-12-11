@@ -1,5 +1,11 @@
 import { DashboardDocument } from "@maple/domain/http"
-import { dataSourceQuerySet, dataSourceTransform, makeRouteDataSource } from "@maple/widgets/dashboard"
+import {
+	dataSourceQuerySet,
+	dataSourceTransform,
+	makeQueryDataSource,
+	makeRouteDataSource,
+} from "@maple/widgets/dashboard"
+import { createQueryDraft, resetQueryForDataSource } from "@maple/query-client/query-builder"
 import { Schema, Array as Arr } from "effect"
 import { describe, expect, test } from "vitest"
 import { setPanelType } from "./edits"
@@ -8,6 +14,7 @@ import {
 	buildDisplay,
 	buildSqlDisplay,
 	builderDataSourceOf,
+	offersExemplars,
 	queryCapabilitiesOf,
 	statValueFieldOf,
 	toInitialState,
@@ -18,7 +25,7 @@ import {
 import { withRootOnly } from "../../../kit/query-builder/change"
 import { EDITOR_BOARD } from "../widget-states"
 import { rawSqlDataSourceOf } from "./raw-sql"
-import { storedOf } from "./widget.testing"
+import { boardWith, storedOf } from "./widget.testing"
 
 const widgetOf = (visualization: string, display: Readonly<Record<string, unknown>>): Widget => {
 	const document = Schema.decodeUnknownSync(DashboardDocument)({
@@ -237,5 +244,49 @@ describe("widget lowering of a stored chart", () => {
 		expect(withRootOnly('service.name = "api"', true)).toBe('service.name = "api" AND root_only = true')
 		expect(withRootOnly('service.name = "api" AND root_only = true', false)).toBe('service.name = "api"')
 		expect(withRootOnly("", true)).toBe("root_only = true")
+	})
+})
+
+describe("exemplars on a chart", () => {
+	const metricsQuery = (aggregation: string) => {
+		const draft = resetQueryForDataSource(createQueryDraft(0), "metrics")
+		return draft.dataSource === "metrics"
+			? {
+					...draft,
+					metricName: "http.server.request.duration",
+					metricType: "histogram" as const,
+					aggregation,
+				}
+			: draft
+	}
+	const chart = (aggregation: string, display: Readonly<Record<string, unknown>>) =>
+		storedOf(
+			boardWith(
+				"chart",
+				makeQueryDataSource({ resultShape: "timeseries", queries: [metricsQuery(aggregation)] }),
+				{ chartId: "query-builder-line", ...display },
+			),
+			"w",
+		)
+
+	test("the rail offers them on one metric line that reads as an observation does", () => {
+		expect(offersExemplars(toInitialState(chart("p95", {})))).toBe(true)
+		expect(offersExemplars(toInitialState(chart("count", {})))).toBe(false)
+		expect(offersExemplars(toInitialState(chart("p95", { chartId: "query-builder-bar" })))).toBe(false)
+		expect(offersExemplars({ ...toInitialState(chart("p95", {})), stacked: true })).toBe(false)
+	})
+
+	test("the setting is written when on, and never written for a chart that cannot carry them", () => {
+		const widget = chart("p95", { chartPresentation: { exemplars: true, legend: "hidden" } })
+		const state = toInitialState(widget)
+		expect(state.exemplarsEnabled).toBe(true)
+		expect(buildDisplay(widget, state).chartPresentation?.exemplars).toBe(true)
+		expect(
+			"exemplars" in
+				(buildDisplay(widget, { ...state, exemplarsEnabled: false }).chartPresentation ?? {}),
+		).toBe(false)
+		// The stored flag does not survive a query it no longer fits.
+		const counted = { ...state, queries: [metricsQuery("count")] }
+		expect("exemplars" in (buildDisplay(widget, counted).chartPresentation ?? {})).toBe(false)
 	})
 })

@@ -67,6 +67,7 @@ export const WidgetEditorMessage = UiSchema.TaggedEnum({
 	ChangedPoints: { pointsMode: PointsMode },
 	ChangedLegend: { legendPosition: LegendPosition },
 	ToggledSeriesStats: {},
+	ToggledExemplars: {},
 	ClickedAddThreshold: {},
 	ChangedThresholdValue: { index: Schema.Number, value: Schema.String },
 	ChangedThresholdColor: { index: Schema.Number, color: Schema.String },
