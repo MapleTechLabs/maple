@@ -14,6 +14,7 @@ import { Navigate, ShowToast } from "../../../app-requests"
 import { documentOf, shownDocumentOf, type ViewDef, writeGateOf } from "./def"
 import { isSameTimeRange, viewerTimeRangeOf } from "./plan"
 import * as Chart from "@maple/views/charts/chart"
+import { LinkedCursorMessage } from "@maple/views/kit/charts/LinkedCursor"
 import {
 	AddBoardWidget,
 	AutoLayoutBoard,
@@ -167,6 +168,8 @@ const widgetAction = ($: $, widgetId: string, value: string) => {
 			: $.model
 	const widget = Arr.findFirst(documentOf($.model, $.queries)?.widgets ?? [], (w) => w.id === widgetId)
 	switch (value) {
+		case "expand":
+			return $.evolve({ expandedWidgetId: widgetId })
 		case "edit":
 			return $.run(
 				navigate(
@@ -235,6 +238,25 @@ export const writeUpdate = {
 		const timeRange = timeRangeOfPatch(patch)
 		return timeRange === undefined ? $.model : pickTimeRange($, timeRange)
 	},
+	GotLinkedCursor: ($: $, { message }: { readonly message: LinkedCursorMessage }) =>
+		LinkedCursorMessage.match(message, {
+			CompletedMountLinkedCursor: () => $.model,
+			SelectedChartRange: ({ startMs, endMs }) => {
+				if (gateOf($).isEditing || endMs <= startMs) return $.model
+				return Option.match(
+					Option.all({
+						startTime: decodeIso(new Date(startMs).toISOString()),
+						endTime: decodeIso(new Date(endMs).toISOString()),
+					}),
+					{
+						onNone: () => $.model,
+						onSome: ({ startTime, endTime }) =>
+							pickTimeRange($, { type: "absolute", startTime, endTime }),
+					},
+				)
+			},
+		}),
+	ClosedExpandedWidget: ($: $) => $.evolve({ expandedWidgetId: null }),
 	PickedRefreshInterval: ($: $, { seconds }: { readonly seconds: number }) =>
 		Option.match(decodeInterval(seconds), { onNone: () => $.model, onSome: (s) => pickRefresh($, s) }),
 	ClickedToggleEdit: ($: $) =>

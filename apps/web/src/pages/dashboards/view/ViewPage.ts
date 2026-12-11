@@ -5,7 +5,9 @@ import { SnapshotBanner } from "../kit/SnapshotBanner"
 import { containerKeyFor, type DashboardDocument, ROOT_CONTAINER_KEY } from "@maple/domain/http"
 import { Component, Subscription, type View } from "effect/ui"
 import { ErrorState } from "@maple/views/kit/ErrorState"
-import { Array as Arr, Duration, Stream } from "effect"
+import { Dialog } from "@maple/views/kit/Dialog"
+import { DialogHeader, DialogPortal, DialogTitle } from "@maple/views/kit/DialogView"
+import { Array as Arr, Duration, Option, Stream } from "effect"
 import { AsyncResult } from "effect/reactivity"
 import { pollTicks } from "../../../data/poll"
 import { resolveRefreshIntervalSeconds } from "../../../route/dashboard-controls"
@@ -31,6 +33,7 @@ import {
 	chartRuntimeOf,
 	entryModel,
 	type Queries,
+	shownDocumentOf,
 	ViewDef,
 	type ViewModel,
 	type ViewProps,
@@ -92,7 +95,7 @@ const variablesOf = (props: ViewProps, model: ViewModel, document: DashboardDocu
 	planContextOf(props, model, document, timeRangeOf(props, document, gate.isEditing), model.variableOptions)
 		.variables
 
-const tileOf = (h: H, frame: Frame, document: DashboardDocument) => {
+const tileOf = (h: H, frame: Frame, document: DashboardDocument, isExpanded = false) => {
 	const { props, model, queries, gate } = frame
 	const ctx = planContextOf(
 		props,
@@ -104,9 +107,17 @@ const tileOf = (h: H, frame: Frame, document: DashboardDocument) => {
 	const themeColors = AsyncResult.isSuccess(queries.themeColors) ? queries.themeColors.value : null
 	const chartRuntime = chartRuntimeOf(queries)
 	return (widget: Widget) => {
-		const plan = tilePlanOf(ctx, model, slotOf(model, widget.id), widget)
+		const baseSlot = slotOf(model, widget.id)
+		const slot = isExpanded
+			? {
+					isRevealed: true,
+					widthPx: Math.max(baseSlot.widthPx ?? 0, 800),
+					...(baseSlot.isNarrowed === undefined ? undefined : { isNarrowed: baseSlot.isNarrowed }),
+				}
+			: baseSlot
+		const plan = tilePlanOf(ctx, model, slot, widget)
 		return ViewTile(h, {
-			key: widget.id,
+			key: isExpanded ? `expanded-${widget.id}` : widget.id,
 			props: {
 				widget,
 				gate: plan.gate,
@@ -121,7 +132,8 @@ const tileOf = (h: H, frame: Frame, document: DashboardDocument) => {
 				themeColors,
 				chartRuntime,
 				variables: ctx.variables.values,
-				isMenuInitiallyOpen: model.initialWidgetMenu === widget.id,
+				isMenuInitiallyOpen: !isExpanded && model.initialWidgetMenu === widget.id,
+				...(isExpanded ? { isExpanded: true } : undefined),
 			},
 			onEmit: (event) =>
 				ViewTileEvents.match(event, {
@@ -155,10 +167,12 @@ const Sections = <R>(
 	return Arr.map(sections, (section, index) => {
 		const activeTabId = sectionView.activeTabs.get(section.id) ?? section.tabs[0]?.id ?? section.id
 		const grid = gridOf(containerKeyFor({ sectionId: section.id, tabId: activeTabId }))
+		const widgetCount = Arr.filter(document.widgets, (w) => w.sectionId === section.id).length
 		return SectionView(h, {
 			section,
 			index,
 			sectionCount: sections.length,
+			widgetCount,
 			activeTabId,
 			isCollapsed: sectionView.collapsed.has(section.id),
 			isEditable,
@@ -178,6 +192,7 @@ const canvasOf = <R>(
 ): CanvasContext<R> => ({
 	document,
 	gridWidth: frame.model.gridWidth,
+	timeZone: frame.props.context.timeZone,
 	isEditing: frame.gate.isEditing,
 	tile,
 	shownLayout: (grid) => shownLayoutOf(frame.model, grid),
@@ -186,6 +201,29 @@ const canvasOf = <R>(
 	keyboardMove: frame.model.keyboardMove,
 	sections: () => [],
 })
+
+const EXPAND_DIALOG_ID = "dashboard-expanded-widget"
+
+const ExpandedWidgetDialog = (h: H, frame: Frame, document: DashboardDocument) => {
+	const widget = Option.getOrUndefined(
+		Arr.findFirst(document.widgets, (candidate) => candidate.id === frame.model.expandedWidgetId),
+	)
+	const tile = widget === undefined ? null : tileOf(h, frame, document, true)(widget)
+	return Dialog(h, {
+		key: EXPAND_DIALOG_ID,
+		props: { id: EXPAND_DIALOG_ID, kind: "dialog", open: widget !== undefined, hasTrigger: false },
+		onEmit: (event) => (event._tag === "RequestedClose" ? ViewMessage.ClosedExpandedWidget() : undefined),
+		view: (dialog) =>
+			DialogPortal(h, dialog, { className: "sm:max-w-5xl" })?.children(
+				DialogHeader(h, "dialog", "sr-only").children(
+					DialogTitle(h, "dialog", EXPAND_DIALOG_ID).children(
+						widget?.display.title ?? "Expanded widget",
+					),
+				),
+				h.div.class("h-[70dvh] min-h-80 p-4").children(tile),
+			) ?? h.text(""),
+	})
+}
 
 const versionsStateOf = (queries: Queries): VersionsState =>
 	AsyncResult.matchWithError(queries.versions, {
@@ -291,6 +329,7 @@ const view: Impl["view"] = (h, model) => {
 								: [Preview(h, frame, previewed)]),
 						]
 	const document = board._tag === "Ready" ? board.document : null
+	const displayedDocument = shownDocumentOf(model, queries)
 	const isReadOnly = gate.isWriteBlocked || model.previewedVersionId !== null
 	const clock = { nowMs: model.nowMs ?? 0, timeZone: props.context.timeZone }
 	return h.div.class("contents").children(
@@ -300,6 +339,7 @@ const view: Impl["view"] = (h, model) => {
 				? { width: "full" }
 				: {
 						width: "full",
+						unpinHeaderOnMobile: true,
 						...(model.isHistoryOpen
 							? {
 									rightPanel: HistoryPanel(
@@ -313,6 +353,8 @@ const view: Impl["view"] = (h, model) => {
 							: undefined),
 						titleContent: BoardTitle(h, {
 							name: document.name,
+							description: document.description,
+							tags: document.tags,
 							draft: model.titleDraft,
 							isReadOnly: !gate.canEdit || isReadOnly,
 							messages: {
@@ -332,28 +374,28 @@ const view: Impl["view"] = (h, model) => {
 							savedRefresh: document.refreshIntervalSeconds,
 							isReloading: model.isReloading,
 							isMoreMenuInitiallyOpen: model.isMoreMenuInitiallyOpen,
-							variables: VariableSelects(h, {
-								orgId: props.context.orgId,
-								variables: document.variables ?? [],
-								values: variablesOf(props, model, document, gate).values,
-								optionsByName: optionsByNameOf(
-									props.context.orgId,
-									document.variables ?? [],
-									model.variableOptions,
-									windowOf(
-										model,
-										timeRangeOf(props, document, gate.isEditing),
-										props.context.timeZone,
-									),
-								),
-								window: windowOf(
+						}),
+						sticky: VariableSelects(h, {
+							orgId: props.context.orgId,
+							variables: document.variables ?? [],
+							values: variablesOf(props, model, document, gate).values,
+							optionsByName: optionsByNameOf(
+								props.context.orgId,
+								document.variables ?? [],
+								model.variableOptions,
+								windowOf(
 									model,
 									timeRangeOf(props, document, gate.isEditing),
 									props.context.timeZone,
 								),
-								drafts: model.variableDrafts,
-								canManage: gate.isEditing && !isReadOnly,
-							}),
+							),
+							window: windowOf(
+								model,
+								timeRangeOf(props, document, gate.isEditing),
+								props.context.timeZone,
+							),
+							drafts: model.variableDrafts,
+							canManage: gate.isEditing && !isReadOnly,
 						}),
 					},
 			body,
@@ -437,6 +479,7 @@ const view: Impl["view"] = (h, model) => {
 					windowOf(model, timeRangeOf(props, document, gate.isEditing), props.context.timeZone),
 				),
 			}),
+		displayedDocument !== null && ExpandedWidgetDialog(h, frame, displayedDocument),
 		...(document === null
 			? []
 			: SectionDialogs(h, {

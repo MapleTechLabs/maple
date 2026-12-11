@@ -1,6 +1,6 @@
 // Effect UI is a public preview: every API is experimental by design here.
 // @effect-diagnostics experimentalApiUsage:off
-import { Mount } from "effect/ui"
+import { Mount, type View } from "effect/ui"
 import type { Html } from "effect/ui/html"
 import { Schema } from "effect"
 import { LinkedCursorMessage, linkedCursorStream } from "../../charts/linked-cursor"
@@ -73,3 +73,9 @@ export const LinkedCursorOverlay = <M>(h: Html.H<M>, chartId: string) =>
 				"",
 			),
 		)
+
+/** One chart slot participating in a `MountLinkedCursor` / `MountLinkedZoom` group, with its overlay. */
+export const LinkedChartSlot = <M>(h: Html.H<M>, chartId: string, child: View.Content<M>) =>
+	h.div
+		.attrs({ "data-linked-cursor-chart": chartId, class: "relative h-full min-h-0 w-full" })
+		.children(child, LinkedCursorOverlay(h, chartId))
