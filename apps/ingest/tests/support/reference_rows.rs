@@ -256,7 +256,7 @@ fn encode_log_row(
         "span_id": bytes_hex(&log.span_id),
         "flags": log.flags,
         "severity_text": if log.severity_text.is_empty() { severity_number_to_text(log.severity_number) } else { log.severity_text.as_str() },
-        "severity_number": log.severity_number,
+        "severity_number": if log.severity_number == 0 { severity_text_to_number(&log.severity_text) } else { log.severity_number },
         "service_name": service_name,
         "body": log.body.as_ref().map(any_value_string).unwrap_or_default(),
         "resource_schema_url": resource_schema_url,
@@ -751,6 +751,23 @@ fn status_code(code: i32) -> &'static str {
         x if x == status::StatusCode::Error as i32 => "Error",
         _ => "Unset",
     }
+}
+
+/// The number a severity text names by its first letters, 0 when it names none.
+fn severity_text_to_number(text: &str) -> i32 {
+    let lower = text.to_ascii_lowercase();
+    let levels = [
+        ("trace", 1),
+        ("debug", 5),
+        ("info", 9),
+        ("warn", 13),
+        ("err", 17),
+        ("fatal", 21),
+        ("crit", 21),
+        ("emerg", 21),
+    ];
+    let named = levels.iter().find(|(prefix, _)| lower.starts_with(prefix));
+    named.map_or(0, |(_, number)| *number)
 }
 
 fn severity_number_to_text(n: i32) -> &'static str {

@@ -1047,6 +1047,43 @@ fn a_log_with_no_time_of_its_own_is_stored_at_the_time_it_was_received() {
 }
 
 #[test]
+fn a_log_with_only_severity_text_gets_the_number_the_text_names() {
+    let cases = [
+        (0, "TRACE", 1),
+        (0, "debug", 5),
+        (0, "Info", 9),
+        (0, "INFORMATION", 9),
+        (0, "warn", 13),
+        (0, "WARNING", 13),
+        (0, "error", 17),
+        (0, "ERR", 17),
+        (0, "FATAL", 21),
+        (0, "Critical", 21),
+        (0, "emergency", 21),
+        // Nothing to go on, or a level the text does not name.
+        (0, "", 0),
+        (0, "verbose", 0),
+        // A number the sender set is never replaced, whatever the text says.
+        (9, "error", 9),
+        (24, "info", 24),
+    ];
+    let records = cases.iter().map(|(number, text, _)| LogRecord {
+        time_unix_nano: 1_700_000_000_000_000_000,
+        severity_number: *number,
+        severity_text: (*text).to_owned(),
+        ..Default::default()
+    });
+    let request = log_records_request(records.collect());
+    let (frames, _) = encode_logs(&test_cfg().datasources, "org_1", &request).unwrap();
+
+    for (row, (_, text, expected)) in log_rows(&frames).iter().zip(cases) {
+        assert_eq!(row["severity_number"], expected, "severity text {text:?}");
+        // The text is stored as it was sent.
+        assert_eq!(row["severity_text"], text);
+    }
+}
+
+#[test]
 fn a_log_is_stored_at_its_own_time_then_its_observed_time_then_the_receive_time() {
     let record = |time_unix_nano: u64, observed_time_unix_nano: u64| LogRecord {
         time_unix_nano,

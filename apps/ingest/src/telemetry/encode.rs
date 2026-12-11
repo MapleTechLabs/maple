@@ -696,7 +696,12 @@ fn log_row<'a>(
         scope_schema_url: context.scope_schema_url,
         scope_version: context.scope_version,
         service_name: context.service_name,
-        severity_number: log.severity_number,
+        // A number the sender set is kept; with none, the text names one.
+        severity_number: if log.severity_number == 0 {
+            crate::ingest_rules::severity_from_text(&log.severity_text).unwrap_or(0)
+        } else {
+            log.severity_number
+        },
         severity_text: if log.severity_text.is_empty() {
             severity_number_to_text(log.severity_number)
         } else {

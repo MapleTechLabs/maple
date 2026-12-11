@@ -738,8 +738,13 @@ fn find_attribute<'a>(
     }
 }
 
-fn severity_from_text(text: &str) -> Option<i32> {
-    let lower = text.to_ascii_lowercase();
+/// The severity number a severity text names, case-insensitively and by prefix. The row encoder
+/// stores it for a log that came with text and no number, so rules and queries read one value.
+pub(crate) fn severity_from_text(text: &str) -> Option<i32> {
+    let starts_with = |prefix: &str| {
+        let head = text.as_bytes().get(..prefix.len());
+        head.is_some_and(|head| head.eq_ignore_ascii_case(prefix.as_bytes()))
+    };
     [
         ("trace", 1),
         ("debug", 5),
@@ -751,7 +756,7 @@ fn severity_from_text(text: &str) -> Option<i32> {
         ("emerg", 21),
     ]
     .iter()
-    .find(|(prefix, _)| lower.starts_with(prefix))
+    .find(|(prefix, _)| starts_with(prefix))
     .map(|(_, level)| *level)
 }
 
