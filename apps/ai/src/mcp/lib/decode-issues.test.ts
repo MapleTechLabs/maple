@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest"
-import { Exit, Schema, Array as Arr, Record as Rec } from "effect"
+import { Exit, Schema, Array as Arr, Record as Rec, String as Str } from "effect"
 import { toInputSchema } from "../tools/registry"
 import { argumentWarnings, formatDecodeFailure, normalizeArguments, suggestParameter } from "./decode-issues"
 import * as P from "./params"
@@ -194,6 +194,22 @@ describe("argument normalization", () => {
 		}
 	})
 
+	it("rejects a lookback padded with a long run of spaces without stalling", () => {
+		const nowMs = Date.parse("2026-08-20T17:04:05Z")
+		const padded = `last${Str.repeat(80_000)(" ")}x`
+		const startedMs = performance.now()
+		const normalized = normalizeArguments({ time_range: padded }, ["start_time"], {}, new Map(), nowMs)
+		// Quadratic backtracking took seconds here; one pass takes well under a millisecond.
+		expect(performance.now() - startedMs).toBeLessThan(500)
+		expect(normalized.args).toEqual({})
+		// The spellings with a dash and spaces still read.
+		for (const value of ["last - 6 hours", "- 6h", "past  6h", "6 hours ago"]) {
+			expect(
+				normalizeArguments({ time_range: value }, ["start_time"], {}, new Map(), nowMs).args,
+			).toEqual({ start_time: "2026-08-20 11:04:05" })
+		}
+	})
+
 	it("reads a lookback after aliases: an explicit start wins and the resolved end_time anchors it", () => {
 		const nowMs = Date.parse("2026-08-20T17:04:05Z")
 		const known = ["start_time", "end_time"]
@@ -234,6 +250,65 @@ describe("argument normalization", () => {
 			expect(normalized.args).toEqual({})
 			expect(Arr.map(normalized.unknown, (entry) => entry.key)).toEqual(["time_range"])
 		}
+	})
+
+	describe("relative window bounds", () => {
+		const nowMs = Date.parse("2026-08-20T17:04:05Z")
+		const known = ["start_time", "end_time", "current_start"]
+		const read = (input: Record<string, unknown>, aliases: Record<string, string> = {}) =>
+			normalizeArguments(input, known, aliases, new Map(), nowMs)
+
+		it("resolves an offset or `now` against the server clock", () => {
+			expect(read({ start_time: "-15m", end_time: "now" }).args).toEqual({
+				start_time: "2026-08-20 16:49:05",
+				end_time: "2026-08-20 17:04:05",
+			})
+			expect(read({ start_time: "-6h" }).args).toEqual({ start_time: "2026-08-20 11:04:05" })
+			expect(read({ start_time: "-7d", end_time: "-1d" }).args).toEqual({
+				start_time: "2026-08-13 17:04:05",
+				end_time: "2026-08-19 17:04:05",
+			})
+			expect(read({ start_time: "-2w" }).args).toEqual({ start_time: "2026-08-06 17:04:05" })
+			// Seven days in minutes: the size limit is the 400 days, not the digit count.
+			expect(read({ start_time: "-10080m" }).args).toEqual({ start_time: "2026-08-13 17:04:05" })
+			// Case, padding and the `now-6h` spelling are forgiven.
+			expect(read({ start_time: " NOW-6H ", end_time: "Now" }).args).toEqual({
+				start_time: "2026-08-20 11:04:05",
+				end_time: "2026-08-20 17:04:05",
+			})
+		})
+
+		it("leaves an absolute bound exactly as sent", () => {
+			const sent = { start_time: "2026-08-20T10:00:00Z", end_time: "2026-08-20 12:00:00" }
+			expect(read(sent).args).toEqual(sent)
+		})
+
+		it("leaves a bad unit, a future offset and a bare or absurd number for the decoder to refuse", () => {
+			for (const value of ["-5y", "-5", "+1h", "6h", "-99999d", "now+1h", "-1.5h", "yesterday"]) {
+				expect(read({ start_time: value }).args).toEqual({ start_time: value })
+			}
+		})
+
+		it("only reads the window bounds, and only with a clock", () => {
+			expect(read({ current_start: "-1h" }).args).toEqual({ current_start: "-1h" })
+			expect(normalizeArguments({ start_time: "-1h" }, known).args).toEqual({ start_time: "-1h" })
+		})
+
+		it("resolves a bound sent under an alias, and anchors a lookback on a relative end_time", () => {
+			expect(read({ from: "-6h" }, { from: "start_time" }).args).toEqual({
+				start_time: "2026-08-20 11:04:05",
+			})
+			expect(read({ time_range: "2h", end_time: "-1h" }).args).toEqual({
+				start_time: "2026-08-20 14:04:05",
+				end_time: "2026-08-20 16:04:05",
+			})
+			// A lookback written like a bound is the same lookback.
+			expect(read({ time_range: "-6h" }).args).toEqual({ start_time: "2026-08-20 11:04:05" })
+			// A long lookback in minutes ends at end_time like the same one in hours.
+			const week = { start_time: "2026-08-12 17:04:05", end_time: "2026-08-19 17:04:05" }
+			expect(read({ since: "-168h", end_time: "-1d" }, { since: "start_time" }).args).toEqual(week)
+			expect(read({ since: "-10080m", end_time: "-1d" }, { since: "start_time" }).args).toEqual(week)
+		})
 	})
 
 	it("does not map a list onto a parameter that takes one value", () => {

@@ -80,6 +80,8 @@ export interface MapleToolCatalogEntry {
 	readonly valueAliases: Readonly<Record<string, Readonly<Record<string, string>>>>
 	readonly audience: McpToolAudience
 	readonly scopeFamily?: string | ReadonlyArray<string>
+	/** The result shows text the monitored systems wrote: see `untrustedOutput` on the tool spec. */
+	readonly untrustedOutput?: true
 	readonly phrases: McpToolPhrases
 	/** A family's actions. Its own `schema` then only names the action: each action decodes its call. */
 	readonly actions?: ReadonlyArray<MapleToolActionEntry>
@@ -440,8 +442,9 @@ export const toolDocOf = <O>(
 	output: O,
 ): ToolDoc => {
 	const doc = spec.render(output)
-	// An empty result's hints can name values read from the warehouse ("did you mean"), so they count too.
-	const carries = doc.empty === undefined || (doc.empty.hints?.length ?? 0) > 0
+	// An empty result's hints and the tool's own warnings can quote stored values ("did you mean"), so they count too.
+	const carries =
+		doc.empty === undefined || (doc.empty.hints?.length ?? 0) > 0 || (doc.warnings?.length ?? 0) > 0
 	return spec.untrustedOutput === true && carries ? { ...doc, untrusted: true } : doc
 }
 
@@ -474,6 +477,7 @@ export const collectToolDefinitions = (
 			valueAliases: spec.valueAliases ?? {},
 			audience: spec.audience ?? "public",
 			...(spec.scopeFamily === undefined ? undefined : { scopeFamily: spec.scopeFamily }),
+			...(spec.untrustedOutput === true ? { untrustedOutput: true } : undefined),
 			phrases: spec.phrases,
 			run: (params) =>
 				Effect.gen(function* () {
@@ -510,6 +514,7 @@ export const collectToolDefinitions = (
 					valueAliases: action.valueAliases ?? {},
 					audience: spec.audience ?? "public",
 					...(scopeFamily === undefined ? undefined : { scopeFamily }),
+					...(action.untrustedOutput === true ? { untrustedOutput: true } : undefined),
 					phrases: spec.phrases,
 					run: (params) =>
 						Effect.gen(function* () {
@@ -820,7 +825,9 @@ const checkNextCall = Effect.fnUntraced(function* (
 	const resolved = resolveToolCall(found, canonical.input)
 	if (Result.isFailure(resolved)) return { call, valid: false, hidden: false }
 	const { target, input } = resolved.success
-	const normalized = normalizeFor(target, input)
+	// With the clock, as the call itself is read: a relative bound in a suggestion still decodes.
+	const nowMs = yield* Clock.currentTimeMillis
+	const normalized = normalizeFor(target, input, nowMs)
 	const valid =
 		normalized.unknown.length === 0 &&
 		Schema.decodeUnknownOption(target.schema)(normalized.args, target.parseOptions)._tag === "Some"

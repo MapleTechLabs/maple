@@ -75,6 +75,7 @@ export function registerGetAgentToolsOverviewTool(server: McpToolRegistrar) {
 			tool: agentToolTextParam("Only this tool (exact `gen_ai.tool.name`). Omit to compare every tool"),
 			...agentToolSelectionParams,
 		}),
+		untrustedOutput: true,
 		hints: { readOnly: true },
 		permission: "telemetry:read",
 		phrases: ["Checking agent tool usage"],

@@ -158,6 +158,7 @@ export function registerPreviewAlertRuleTool(server: McpToolRegistrar) {
 		aliases: { service_names: "services", since: "start_time", until: "end_time" },
 		// Agents pass the create_alert_rule call they are about to make; preview what it evaluates.
 		ignoredParameters: CREATE_ONLY_PARAMETERS,
+		untrustedOutput: true,
 		hints: { readOnly: true },
 		permission: "telemetry:read",
 		phrases: ["Previewing an alert rule"],

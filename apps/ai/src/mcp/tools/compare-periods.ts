@@ -88,6 +88,7 @@ export function registerComparePeriodsTool(server: McpToolRegistrar) {
 			environment: P.environment(),
 		}),
 		aliases: P.SERVICE_ALIASES,
+		untrustedOutput: true,
 		hints: { readOnly: true },
 		permission: "telemetry:read",
 		phrases: ["Comparing time periods", "Comparing against an earlier period"],

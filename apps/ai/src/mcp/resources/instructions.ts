@@ -5,7 +5,7 @@ import { Effect } from "effect"
 export const MCP_INSTRUCTIONS = `# Maple MCP Tool Usage Guide
 
 ## Time Format
-- Always use YYYY-MM-DD HH:mm:ss in UTC
+- Timestamps are YYYY-MM-DD HH:mm:ss in UTC. \`start_time\` and \`end_time\` also take \`now\` or an offset back from now (\`-15m\`, \`-6h\`, \`-7d\`); the result states the absolute range it read
 - Default window is 6 hours for most tools, query_data included; each tool's \`start_time\` description states its own default. A tool that narrows the window (a query_data breakdown covers a bounded range) says so in its response, so check the window it reports
 - Specify explicit time ranges for targeted investigations
 
@@ -97,7 +97,7 @@ first occurrences ──> (candidate) ──> issue in \`triage\`
 - For custom metrics: specify both metric_name and metric_type
 - From a metric spike to its cause: get_metric_exemplars lists the traces behind its highest values (where the SDK records exemplars); inspect_trace them
 - Counters (sum metrics, Prometheus \`*_total\` gauges): use metric=increase or metric=rate, computed per series and reset-aware. metric=sum adds raw cumulative samples and is not a real total
-- Histogram percentiles (p50/p95/p99) are not available for metrics in query_data; use avg, or source=traces p95_duration for request latency
+- Metric percentiles: query_data takes p50/p75/p90/p95/p99 for a histogram or exponential_histogram metric (estimated from its buckets); for request latency source=traces p95_duration also works
 
 ## Pagination
 - Most list and search tools page by \`offset\`: when more rows remain the response says so and gives the \`offset\` of the next page (\`nextOffset\`)
