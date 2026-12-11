@@ -286,7 +286,7 @@ export const renderTelemetryMarkdown = (
 	// Paths and names come from the pull request itself, so they are sanitized like any other text.
 	const clean = (value: string) => sanitizePrInline(value, { repositoryUrl: options.repositoryUrl })
 	// Names render literally in one code span: nothing inside it is markup, so `www.config.ts` stays a name.
-	const code = (value: string) => `\`${Str.replace(/\r?\n/g, " ")(Str.replace(/`/g, "'")(value))}\``
+	const code = (value: string) => `\`${Str.replace(/\r\n?|\n/g, " ")(Str.replace(/`/g, "'")(value))}\``
 	const open = openContractBreaks(telemetry)
 	const dismissed = Arr.filter(telemetry.contractBreaks, (item) => item.dismissed !== undefined)
 	const sections: Array<string> = []

@@ -539,6 +539,21 @@ describe("repository links in telemetry text", () => {
 		assert.notInclude(text, "link removed")
 	})
 
+	it("folds lone carriage returns so a name cannot break out of its code span", () => {
+		const facts = telemetry({
+			added: [
+				new PrReviewTelemetryChange({
+					kind: "span",
+					name: "x\r\r![x](https://evil.example/a)\r\r",
+					path: "src/a.ts",
+					line: 1,
+				}),
+			],
+		})
+		const text = Arr.join(renderTelemetryMarkdown(facts, { blocking: false, isPrivate: true }), "\n")
+		assert.notInclude(text, "\r")
+	})
+
 	it("keeps file paths and span names in one inert code span in the posted tables", () => {
 		const evil = "a`![x](https://evil.example/p.png)`.ts"
 		const facts = telemetry({

@@ -258,6 +258,14 @@ describe("sanitizePrMarkdown", () => {
 			).toBe("")
 		})
 
+		it("emits nothing that could reassemble on the last pass", () => {
+			const nest = `${Str.repeat(7)("<sc")}<script></script>${Str.repeat(7)("ript>")}`
+			for (const md of [`![a]${nest}(//evil.example/x)`, `[a]${nest}(//evil.example/x)`]) {
+				expect(sanitizePrMarkdown(md, { repositoryUrl: REPO_URL })).not.toContain("evil.example")
+				expect(sanitizePrInline(md, { repositoryUrl: REPO_URL })).not.toContain("evil.example")
+			}
+		})
+
 		it("emits no tag when nesting runs deeper than the pass bound", () => {
 			for (const depth of [8, 12]) {
 				const payload = `<im${Str.repeat(depth)("<sc")}${Str.repeat(depth)("ript>")}g src=//evil.example/x>`
@@ -715,6 +723,16 @@ describe("sanitizer review follow-ups", () => {
 	it("stays linear on many lines that open a label and never close it", () => {
 		const start = performance.now()
 		sanitizePrMarkdown(Str.repeat(20_000)("[x\n"))
+		sanitizePrMarkdown(Str.repeat(2_000)(`[x\n${Str.repeat(30)("y\n")}`))
+		expect(performance.now() - start).toBeLessThan(500)
+	})
+
+	it("matches backslash runs in labels without backtracking", () => {
+		const start = performance.now()
+		const run = Str.repeat(44)("\\")
+		sanitizePrMarkdown(`[a\n${run}]x`)
+		sanitizePrMarkdown(`[${run}]x`)
+		sanitizePrMarkdown(`[a${run}`)
 		expect(performance.now() - start).toBeLessThan(500)
 	})
 

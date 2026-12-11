@@ -28,6 +28,7 @@ interface Allowlist {
 }
 
 const LINK_REMOVED = "(link removed)"
+const CONTENT_REMOVED = "(content removed)"
 const MAX_PASSES = 8
 
 const decodeUrl = Schema.decodeUnknownOption(Schema.URLFromString)
@@ -250,14 +251,29 @@ const splitFences = (
 
 // Any indentation: inside list items (`10. `, nested lists) GitHub still reads a 4+ space line as a definition.
 const REF_DEF_PREFIX =
-	/^(?:[ \t]*(?:>|(?:[-+*]|\d{1,9}[.)])(?=[ \t])))*[ \t]*\[((?:\\.|[^\]\n])+)\]:[ \t]*(.*)$/
+	/^(?:[ \t]*(?:>|(?:[-+*]|\d{1,9}[.)])(?=[ \t])))*[ \t]*\[((?:\\[^\n]|[^\\\]\n])+)\]:[ \t]*(.*)$/
 
 // A label left open at the end of a line, possibly continued on later lines of the same paragraph.
-const REF_LABEL_OPEN = /^(?:[ \t]*(?:>|(?:[-+*]|\d{1,9}[.)])(?=[ \t])))*[ \t]*\[((?:\\.|[^\]\n])*)$/
-const REF_LABEL_MORE = /^(?:\\.|[^\]\n])*$/
-const REF_LABEL_CLOSE = /^((?:\\.|[^\]\n])*)\]:[ \t]*(.*)$/
+// Label alternatives are disjoint (a backslash always starts an escape), so matching stays linear.
+const REF_LABEL_OPEN = /^(?:[ \t]*(?:>|(?:[-+*]|\d{1,9}[.)])(?=[ \t])))*[ \t]*\[((?:\\[^\n]|[^\\\]\n])*\\?)$/
 // GitHub's cmark caps labels at 999 characters; a little slack only drops more, and bounds the lookahead.
 const MAX_REF_LABEL_LENGTH = 1100
+
+/**
+ * Scans a label continuation line: the index of its closing `]:`, "more" when the label goes on,
+ * or "bad" on an unescaped bracket that cannot belong to a label (CommonMark forbids them).
+ */
+const scanLabelLine = (line: string): number | "more" | "bad" => {
+	let pos = 0
+	while (pos < line.length) {
+		const ch = line[pos]
+		if (ch === "\\") pos += 2
+		else if (ch === "[") return "bad"
+		else if (ch === "]") return line[pos + 1] === ":" ? pos : "bad"
+		else pos += 1
+	}
+	return "more"
+}
 
 /** A definition starting at line `start`: its label, the text after `]:`, and the line holding `]:`. */
 const findRefDefinition = (
@@ -275,12 +291,16 @@ const findRefDefinition = (
 	while (j < lines.length && length <= MAX_REF_LABEL_LENGTH) {
 		const stripped = Str.trim(Str.replace(/^(?:[ \t]*>)*/, "")(lines[j] ?? ""))
 		if (stripped === "") return undefined
-		const close = REF_LABEL_CLOSE.exec(stripped)
-		if (close !== null) {
-			parts.push(close[1] ?? "")
-			return { label: Arr.join(parts, "\n"), rest: close[2] ?? "", end: j }
+		const close = scanLabelLine(stripped)
+		if (close === "bad") return undefined
+		if (close !== "more") {
+			parts.push(Str.slice(0, close)(stripped))
+			return {
+				label: Arr.join(parts, "\n"),
+				rest: Str.trimStart(Str.slice(close + 2)(stripped)),
+				end: j,
+			}
 		}
-		if (!REF_LABEL_MORE.test(stripped)) return undefined
 		parts.push(stripped)
 		length += stripped.length + 1
 		j += 1
@@ -936,8 +956,8 @@ export const sanitizePrMarkdown = (markdown: string, options: SanitizePrMarkdown
 			if (next === current) return current
 			current = next
 		}
-		// Still changing after the last pass: nesting deeper than the bound. Emit no tag at all.
-		return Str.replace(/</g, "&lt;")(current)
+		// Still changing after the last pass: markup could reassemble on it, so none of it is emitted.
+		return CONTENT_REMOVED
 	})
 
 	const joined = Arr.join(sanitized, "\n")
