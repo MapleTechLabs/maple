@@ -13,6 +13,32 @@ One-line installers and a production-hardened OpenTelemetry Collector Contrib co
 
 All configs include `memory_limiter` (`256 MiB` limit / `64 MiB` spike), `batch`, and `otlphttp/maple` with `retry_on_failure` and `sending_queue`.
 
+## Telemetry from apps on the host
+
+The agent also accepts OTLP from apps on the same host and forwards their traces, metrics and logs to Maple, so an app needs no ingest key of its own:
+
+```bash
+export OTEL_EXPORTER_OTLP_ENDPOINT="http://127.0.0.1:4318"
+export OTEL_EXPORTER_OTLP_PROTOCOL="http/protobuf"
+```
+
+gRPC is on `127.0.0.1:4317`. OTLP has no authentication, so both ports listen on loopback only. To accept OTLP from other machines, set `MAPLE_OTLP_BIND` to the address to listen on (`0.0.0.0` for every interface), and only behind a firewall: anyone who can reach the port can send data as your organization.
+
+The agent stamps its own `host.name` and environment on app telemetry that carries none. Values the app sets are kept.
+
+To stop listening, delete the `traces/apps`, `metrics/apps` and `logs/apps` pipelines from the config and restart the agent.
+
+## Optional: host logs and process metrics
+
+Both are in the config but off, because they add ingest volume. Each is one commented pipeline at the end of the config file. Uncomment its four lines and restart the agent (`sudo systemctl restart maple-agent` on Linux).
+
+| Part | Pipeline | What it sends |
+| ---- | -------- | ------------- |
+| Host logs | `logs/host` | New lines from `/var/log/syslog`, `/var/log/messages` and `/var/log/system.log` (macOS). On a systemd host with no syslog file, use the `journald` receiver as the comment in the config describes. Not in the Windows config. |
+| Process metrics | `metrics/process` | `process.cpu.time`, `process.memory.usage`, `process.memory.virtual` and `process.disk.io` for every running process, once a minute. |
+
+Re-running the installer writes a fresh config, so uncomment the pipelines again after an upgrade.
+
 ## Install
 
 ### Linux (`systemd`)
@@ -50,7 +76,7 @@ irm https://raw.githubusercontent.com/MapleTechLabs/maple/main/deploy/host-agent
 
 ### Self-hosted endpoint or custom environment
 
-Set `MAPLE_ENDPOINT` (defaults to `https://ingest.maple.dev`) and/or `MAPLE_ENVIRONMENT` (defaults to `production`) alongside `MAPLE_INGEST_KEY`.
+Set `MAPLE_ENDPOINT` (defaults to `https://ingest.maple.dev`) and/or `MAPLE_ENVIRONMENT` (defaults to `production`) alongside `MAPLE_INGEST_KEY`. `MAPLE_OTLP_BIND` (defaults to `127.0.0.1`) is the address the OTLP receiver listens on.
 
 ### Manual / Raw YAML
 
@@ -59,6 +85,10 @@ If you already manage `otelcol-contrib` via Ansible, Packer, or Nix, use [`colle
 ```bash
 MAPLE_INGEST_KEY=YOUR_MAPLE_INGEST_KEY otelcol-contrib --config deploy/host-agent/collector-config.yaml
 ```
+
+## Changing the config
+
+`install.sh` writes a copy of [`collector-config.yaml`](./collector-config.yaml), embedded in the script word for word. `install.ps1` embeds a Windows variant with no load scraper and no log files. Change all three together.
 
 ## Uninstall
 
