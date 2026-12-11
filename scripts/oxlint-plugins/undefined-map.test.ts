@@ -477,6 +477,7 @@ describe("no-manual-undefined-map: the fix", () => {
 			`import { pipe } from "effect"`,
 			`import { service } from "./service"`,
 			`import * as helpers from "./helpers"`,
+			`import * as Text from "effect/String"`,
 			PRELUDE,
 			`declare const api: { size: (value: string) => number }`,
 			`declare const n: number | undefined`,
@@ -491,9 +492,10 @@ describe("no-manual-undefined-map: the fix", () => {
 			`export const h = x === undefined ? undefined : f(/* trimmed upstream */ x)`,
 			`export const i = x === undefined ? undefined : f(x, 1)`,
 			`export const j = x === undefined ? undefined : maybe?.(x)`,
-			// An imported object's method may read `this`; a namespace's function cannot.
+			// A method may read `this`, and so may a function of some other module; one of `effect` does not.
 			`export const k = x === undefined ? undefined : service.convert(x)`,
 			`export const l = x === undefined ? undefined : helpers.clean(x)`,
+			`export const t = x === undefined ? undefined : Text.trim(x)`,
 			// Read only when the value is present, so a `const` further down is not read too early.
 			`export const m = x === undefined ? undefined : later(x)`,
 			`export const o = x === undefined ? undefined : hoisted(x)`,
@@ -519,7 +521,8 @@ describe("no-manual-undefined-map: the fix", () => {
 		expect(output).toContain(`i = ${mapped("x", "(x) => f(x, 1)")}`)
 		expect(output).toContain(`j = ${mapped("x", "(x) => maybe?.(x)")}`)
 		expect(output).toContain(`k = ${mapped("x", "(x) => service.convert(x)")}`)
-		expect(output).toContain(`l = ${mapped("x", "helpers.clean")}`)
+		expect(output).toContain(`l = ${mapped("x", "(x) => helpers.clean(x)")}`)
+		expect(output).toContain(`t = ${mapped("x", "Text.trim")}`)
 		expect(output).toContain(`m = ${mapped("x", "(x) => later(x)")}`)
 		expect(output).toContain(`o = ${mapped("x", "hoisted")}`)
 		expect(output).toContain(`p = ${mapped("x", "(x) => pipe.bind(x)")}`)
@@ -527,6 +530,23 @@ describe("no-manual-undefined-map: the fix", () => {
 		expect(output).toContain(`r = ${mapped("x", "(x) => pipe.toString(x)")}`)
 		expect(output).toContain(`return ${mapped("value", "(value) => f(value)")}`)
 		expect(output).toContain(`=> (${mapped("value", "f")})`)
+	})
+
+	test("a function declared in one `case` and read from another keeps its arrow", () => {
+		const { output } = fixed([
+			PRELUDE,
+			`declare const mode: number`,
+			`switch (mode) {`,
+			`	case 0:`,
+			`		const counted = (value: string) => value.length`,
+			`		break`,
+			`	case 1: {`,
+			`		const run = (value: string | undefined) => (value === undefined ? undefined : counted(value))`,
+			`		run(x)`,
+			`	}`,
+			`}`,
+		])
+		expect(output).toContain(mapped("value", "(value) => counted(value)"))
 	})
 
 	test("the parameter never captures a name the branch already reads", () => {
