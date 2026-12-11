@@ -297,6 +297,19 @@ describe("profile_hotspots", () => {
 		expect(output.callers?.map((caller) => caller.name)).toEqual(["main"])
 	})
 
+	it("keeps the name as asked when the copied name misses with and without its escapes", async () => {
+		stacksFor = () => []
+		const result = await run({
+			service: "php-miss-api",
+			mode: "callers",
+			function: "App\\\\Kernel::handle",
+		})
+		const output = Schema.decodeUnknownSync(ProfileHotspotsOutput)(result.structuredContent)
+		expect(stacksSqlSeen()).toHaveLength(2)
+		expect(output.function).toBe("App\\\\Kernel::handle")
+		expect(output.callers).toEqual([])
+	})
+
 	it("says a stack's share is of the function when one is named, and caps the stacks listed", async () => {
 		stackRows = Array.from({ length: 40 }, (_, i) =>
 			stack(String(i), ["main", "handle", `leaf${i}`], 10 * MS, 40, 400 * MS),

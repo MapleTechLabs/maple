@@ -721,8 +721,9 @@ export const ServiceDetailPageNoDeps = ServiceDetailDef.make({
 			),
 		PickedProfileFilter: ($, { dimension, value }) =>
 			$.run(navigateTo($.props, withProfileDimension($.props.search, dimension, value), true)),
-		// The URL holds the box's text as typed, so the two never disagree: a half-typed pair is in
-		// the URL and filters nothing until both sides are there.
+		// The URL holds the box's text as typed, less the outer spaces the input trims, so the two
+		// never disagree on the filter: a half-typed pair is in the URL and filters nothing until
+		// both sides are there.
 		ChangedProfileAttribute: ($, { value }) =>
 			$.evolve({ profileAttrSent: value }).run(
 				navigateTo(

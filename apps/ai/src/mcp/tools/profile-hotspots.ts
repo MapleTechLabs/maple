@@ -418,7 +418,11 @@ export function registerProfileHotspotsTool(server: McpToolRegistrar) {
 				onNone: () => Effect.succeed(first),
 				onSome: (name) => readStacks(reads, tenant, scope, chosen, name),
 			})
-			const functionName = Option.getOrElse(retried, () => params.function)
+			// The answer names the function whose stacks it holds: the unescaped one only if it matched.
+			const functionName = Option.getOrElse(
+				Option.filter(retried, () => read.stacks.length > 0),
+				() => params.function,
+			)
 			yield* Effect.annotateCurrentSpan({
 				"maple.ai.sample_type": chosen.sampleType,
 				"maple.profile.truncated": read.truncated,
