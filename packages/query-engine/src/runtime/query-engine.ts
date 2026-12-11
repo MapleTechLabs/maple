@@ -537,18 +537,22 @@ const LOGS_GROUP_KEY_FIELD = {
 	attribute: "groupByAttributeKey",
 	resource_attribute: "groupByResourceAttributeKey",
 } as const
+const LOGS_ATTRIBUTE_GROUPS = ["attribute", "resource_attribute"] as const
 
 const validateLogsAttributeGrouping = Effect.fn("QueryEngineService.validateLogsAttributeGrouping")(
 	function* (query: QuerySpec): Effect.fn.Return<void, QueryEngineValidationError> {
-		if (query.source !== "logs" || query.kind !== "breakdown") return
-		if (query.groupBy !== "attribute" && query.groupBy !== "resource_attribute") return
-		const field = LOGS_GROUP_KEY_FIELD[query.groupBy]
-		const value = query.filters?.[field]
-		if (value !== undefined && Str.trim(value)) return
-		return yield* new QueryEngineValidationError({
-			message: "Invalid logs attribute grouping",
-			details: [`groupBy=${query.groupBy} requires filters.${field}`],
+		if (query.source !== "logs" || (query.kind !== "breakdown" && query.kind !== "timeseries")) return
+		// `groupBy` is an array for timeseries, a single literal for breakdown.
+		const groupBy = Arr.ensure(query.groupBy ?? [])
+		const details = Arr.filterMap(LOGS_ATTRIBUTE_GROUPS, (group) => {
+			const field = LOGS_GROUP_KEY_FIELD[group]
+			const value = query.filters?.[field]
+			return groupBy.includes(group) && !(value !== undefined && Str.trim(value))
+				? Result.succeed(`groupBy=${group} requires filters.${field}`)
+				: Result.failVoid
 		})
+		if (details.length === 0) return
+		return yield* new QueryEngineValidationError({ message: "Invalid logs attribute grouping", details })
 	},
 )
 
