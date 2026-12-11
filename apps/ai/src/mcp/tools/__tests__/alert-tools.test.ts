@@ -1952,6 +1952,10 @@ describe("alert tools", () => {
 		expect(refusal({ comparator: "between" }).parameter).toBe("comparator")
 		expect(refusal({ comparator: "between" }).message).toContain("takes one")
 		expect(refusal({ comparator: "neq" }).parameter).toBe("comparator")
+		// An upper bound alone is refused for what it is, not for a range the rule does not have.
+		const upper = refusal({ threshold_upper: 500 })
+		expect(upper.parameter).toBe("threshold_upper")
+		expect(upper.message).toContain("threshold_upper is the upper bound of a range")
 		// A comparison that keeps both tiers is still an ordinary edit.
 		expect(Effect.runSync(buildUpdatedRequest(tiered, { comparator: "gte" })).thresholds).toHaveLength(2)
 	})

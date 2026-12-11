@@ -282,7 +282,10 @@ const mergeThresholds = (
 	if (oneThreshold !== undefined) {
 		return Effect.fail(
 			new McpInvalidInputError({
-				message: `"${current.name}" has warning and critical thresholds, and ${oneThreshold === "comparator" ? `comparator=${comparator}` : "a between range"} takes one. Remove a tier in the rule editor first.`,
+				message:
+					oneThreshold === "comparator"
+						? `"${current.name}" has warning and critical thresholds, and comparator=${comparator} takes one. Remove a tier in the rule editor first.`
+						: `"${current.name}" has warning and critical thresholds, and threshold_upper is the upper bound of a range, which takes one. Remove a tier in the rule editor first, then pass a range comparator with it.`,
 				parameter: oneThreshold,
 			}),
 		)
