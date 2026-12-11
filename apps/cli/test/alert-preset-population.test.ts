@@ -80,20 +80,34 @@ const presetSpec = (metric: string, bucketSeconds: number, extra: Record<string,
 		...extra,
 	})
 
-// One-minute, five-minute and one-hour alert windows: each lands on a different rollup route.
-const WINDOW_BUCKETS = [60, 300, 3600] as const
+// A window that ends a second short of the hour, and one that ends on it. Only the second gives
+// the hourly rollup whole hours to answer from; in the first, raw spans cover the partial hour.
+const PARTIAL_HOUR_END = START_MS + HOUR_MS - 1000
+const WHOLE_HOURS_END = START_MS + 2 * HOUR_MS
+
+// One case per SQL route an alert window can take: bucket width, window end, and the table that
+// must appear in the SQL, so a route nobody runs cannot hide behind another one's pass.
+const ROUTES = [
+	["the minutely rollup, one-minute window", 60, PARTIAL_HOUR_END, "service_overview_minutely"],
+	["the minutely rollup, five-minute window", 300, PARTIAL_HOUR_END, "service_overview_minutely"],
+	["the hourly rollup, whole hours", 3600, WHOLE_HOURS_END, "traces_aggregates_hourly"],
+	["raw spans, the partial hour of an hourly window", 3600, PARTIAL_HOUR_END, "traces"],
+] as const
 
 describeWithChdb("preset alert signals count a service's entry spans on chDB", () => {
 	let root: string
 	let db: Chdb
 
+	// The SQL of the latest read: one alert evaluation is one query.
+	let lastSql = ""
 	const runRows = (sql: string) =>
-		Effect.sync(() =>
-			Arr.map(
+		Effect.sync(() => {
+			lastSql = sql
+			return Arr.map(
 				Arr.filter(Str.split("\n")(db.query(normalizeSqlForClickHouseClient(sql))), Str.isNonEmpty),
 				(line) => decodeJsonLine(line),
-			),
-		)
+			)
+		})
 
 	const warehouse: QueryEngineWarehouse = {
 		rawSqlQuery: (_tenant, sql) => runRows(sql),
@@ -116,18 +130,17 @@ describeWithChdb("preset alert signals count a service's entry spans on chDB", (
 	const evaluate = makeQueryEngineEvaluate(warehouse)
 	const evaluateSeries = makeQueryEngineEvaluateSeries(warehouse)
 
-	const range = {
+	const request = (query: QuerySpec, endMs: number) => ({
 		startTime: chDateTime(START_MS),
-		endTime: chDateTime(START_MS + HOUR_MS - 1000),
-	}
-	const request = (query: QuerySpec) => ({
-		...range,
+		endTime: chDateTime(endMs),
 		source: { kind: "spec" as const, query },
 		reducer: "identity" as const,
 		sampleCountStrategy: "trace_count" as const,
 	})
-	const fires = (query: QuerySpec) => Effect.runPromise(evaluate(tenant, request(query)))
-	const previews = (query: QuerySpec) => Effect.runPromise(evaluateSeries(tenant, request(query)))
+	const fires = (query: QuerySpec, endMs: number = PARTIAL_HOUR_END) =>
+		Effect.runPromise(evaluate(tenant, request(query, endMs)))
+	const previews = (query: QuerySpec, endMs: number = PARTIAL_HOUR_END) =>
+		Effect.runPromise(evaluateSeries(tenant, request(query, endMs)))
 
 	beforeAll(() => {
 		root = mkdtempSync(join(tmpdir(), "maple-alert-population-"))
@@ -142,30 +155,26 @@ describeWithChdb("preset alert signals count a service's entry spans on chDB", (
 		if (root) rmSync(root, { recursive: true, force: true })
 	})
 
-	test.each(WINDOW_BUCKETS)(
-		"error rate counts worker and cron failures with no Server span (%is buckets)",
-		async (bucketSeconds) => {
+	test.each(ROUTES)(
+		"error rate and throughput count worker and cron spans with no Server span: %s",
+		async (_route, bucketSeconds, endMs, table) => {
 			// Five entry spans (three Consumer, two parentless), three failed; the four children are out.
-			expect(await fires(presetSpec("error_rate", bucketSeconds))).toEqual([
+			expect(await fires(presetSpec("error_rate", bucketSeconds), endMs)).toEqual([
 				{ groupKey: "all", value: 0.6, sampleCount: 5, hasData: true },
 			])
-		},
-	)
-
-	test.each(WINDOW_BUCKETS)(
-		"throughput counts the same five entry spans (%is buckets)",
-		async (bucketSeconds) => {
-			expect(await fires(presetSpec("count", bucketSeconds))).toEqual([
+			expect(lastSql).toContain(table)
+			expect(await fires(presetSpec("count", bucketSeconds), endMs)).toEqual([
 				{ groupKey: "all", value: 5, sampleCount: 5, hasData: true },
 			])
 		},
 	)
 
-	test.each(WINDOW_BUCKETS)(
-		"the preview series reads the population the evaluator fires on (%is buckets)",
-		async (bucketSeconds) => {
-			const [fired] = await fires(presetSpec("count", bucketSeconds))
-			const series = await previews(presetSpec("count", bucketSeconds))
+	test.each(ROUTES)(
+		"the preview series reads the population the evaluator fires on: %s",
+		async (_route, bucketSeconds, endMs, table) => {
+			const [fired] = await fires(presetSpec("count", bucketSeconds), endMs)
+			const series = await previews(presetSpec("count", bucketSeconds), endMs)
+			expect(lastSql).toContain(table)
 			expect(Arr.reduce(series, 0, (sum, point) => sum + point.sampleCount)).toBe(
 				fired?.sampleCount ?? -1,
 			)
@@ -188,6 +197,14 @@ describeWithChdb("preset alert signals count a service's entry spans on chDB", (
 		expect(fired?.value).toBeCloseTo(value, 9)
 	})
 
+	test("an apdex rule with its own threshold reads the entry-span view, which no rollup can answer", async () => {
+		const [fired] = await fires(presetSpec("apdex", 300, { apdexThresholdMs: 250 }))
+		expect(lastSql).toContain("service_overview_spans")
+		expect(lastSql).not.toContain("service_overview_minutely")
+		expect(fired?.sampleCount).toBe(5)
+		expect(fired?.value).toBeCloseTo(0.4, 9)
+	})
+
 	test("a grouped rule reads entry spans on the raw table too", async () => {
 		const grouped = presetSpec("error_rate", 300, {
 			groupBy: ["attribute"],
@@ -200,7 +217,12 @@ describeWithChdb("preset alert signals count a service's entry spans on chDB", (
 		const byGroup = Rec.fromEntries(
 			Arr.map(await fires(grouped), (entry) => [entry.groupKey, [entry.value, entry.sampleCount]]),
 		)
+		expect(lastSql).not.toContain("service_overview")
+		expect(lastSql).not.toContain("traces_aggregates_hourly")
 		expect(byGroup.invoices).toEqual([0.5, 2])
 		expect(byGroup.refunds).toEqual([1, 1])
+		// The two cron roots carry no queue name. The four spans that are not entry spans do not
+		// either, so a filter that let them in would show up here as six samples, not two.
+		expect(byGroup.all).toEqual([0.5, 2])
 	})
 })
