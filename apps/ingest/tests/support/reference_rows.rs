@@ -182,6 +182,7 @@ pub(crate) fn encode_logs(
     datasources: &DatasourceNames,
     org_id: &str,
     request: &ExportLogsServiceRequest,
+    received_unix_nano: u64,
 ) -> Result<Frames, String> {
     let mut rows = Vec::new();
     let mut routing_key = hash64(org_id);
@@ -212,6 +213,7 @@ pub(crate) fn encode_logs(
                 }
                 rows.push(encode_log_row(
                     log,
+                    received_unix_nano,
                     &service_name,
                     &resource_logs.schema_url,
                     &resource_attrs,
@@ -230,6 +232,7 @@ pub(crate) fn encode_logs(
 
 fn encode_log_row(
     log: &LogRecord,
+    received_unix_nano: u64,
     service_name: &str,
     resource_schema_url: &str,
     resource_attrs: &Map<String, Value>,
@@ -238,8 +241,17 @@ fn encode_log_row(
     scope_version: &str,
     scope_attrs: &Map<String, Value>,
 ) -> Result<Vec<u8>, String> {
+    // The first time the timestamp column can hold: the record's, the observer's, the gateway's.
+    let storable = |time: u64| time != 0 && time <= i64::MAX as u64;
+    let time = if storable(log.time_unix_nano) {
+        log.time_unix_nano
+    } else if storable(log.observed_time_unix_nano) {
+        log.observed_time_unix_nano
+    } else {
+        received_unix_nano
+    };
     json_line(json!({
-        "timestamp": format_timestamp_nano(if log.time_unix_nano != 0 { log.time_unix_nano } else { log.observed_time_unix_nano }),
+        "timestamp": format_timestamp_nano(time),
         "trace_id": bytes_hex(&log.trace_id),
         "span_id": bytes_hex(&log.span_id),
         "flags": log.flags,

@@ -664,7 +664,7 @@ impl RowSource<'_> {
                 plan,
                 piece,
             ),
-            Self::Logs(request) => encode_logs(datasources, org_id, request, routing_key, piece),
+            Self::Logs(request) => encode_logs(datasources, org_id, request, plan, piece),
             Self::Metrics(request) => {
                 encode_metrics(datasources, org_id, request, routing_key, piece)
             }

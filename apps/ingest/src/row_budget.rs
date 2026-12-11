@@ -355,6 +355,8 @@ pub struct RowPlan {
     pub routing_key: u64,
     /// Traces only: what each resource's rows carry as `events_retention_days`.
     pub events: EventsStamps,
+    /// When the request was planned: the time a log record that carries none is stored at.
+    pub received_unix_nano: u64,
 }
 
 impl RowPlan {
@@ -494,8 +496,14 @@ impl Tally {
             pieces: self.pieces,
             routing_key,
             events: EventsStamps::default(),
+            received_unix_nano: now_unix_nano(),
         }
     }
+}
+
+fn now_unix_nano() -> u64 {
+    let since_epoch = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH);
+    since_epoch.map_or(0, |elapsed| u64::try_from(elapsed.as_nanos()).unwrap_or(u64::MAX))
 }
 
 /// The rows `request` encodes to once `policy` has sampled it and `mappings` have

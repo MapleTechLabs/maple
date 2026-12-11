@@ -108,6 +108,7 @@ pub(crate) fn empty_row_len(kind: RowKind) -> u64 {
                 &LogRecord::default(),
                 &context,
                 String::new(),
+                0,
             ))),
             len(json_len(&MetricRow {
                 value: Some(0.0),
@@ -667,7 +668,22 @@ pub(crate) fn lift_log_event_name(record: &mut LogRecord) {
     });
 }
 
-fn log_row<'a>(log: &'a LogRecord, context: &RowContext<'a>, trace_id: String) -> LogRow<'a> {
+/// The time a record is stored at: when it happened, else when it was observed, else when the
+/// gateway received it. A time DateTime64 cannot hold counts as missing: stored as the epoch,
+/// the record would be past its retention and deleted unseen.
+fn log_time_unix_nano(log: &LogRecord, received_unix_nano: u64) -> u64 {
+    [log.time_unix_nano, log.observed_time_unix_nano]
+        .into_iter()
+        .find(|time| *time != 0 && i64::try_from(*time).is_ok())
+        .unwrap_or(received_unix_nano)
+}
+
+fn log_row<'a>(
+    log: &'a LogRecord,
+    context: &RowContext<'a>,
+    trace_id: String,
+    received_unix_nano: u64,
+) -> LogRow<'a> {
     LogRow {
         body: log.body.as_ref().map(any_value_text).unwrap_or_default(),
         flags: log.flags,
@@ -687,11 +703,7 @@ fn log_row<'a>(log: &'a LogRecord, context: &RowContext<'a>, trace_id: String) -
             log.severity_text.as_str()
         },
         span_id: bytes_hex(&log.span_id),
-        timestamp: format_timestamp_nano(if log.time_unix_nano != 0 {
-            log.time_unix_nano
-        } else {
-            log.observed_time_unix_nano
-        }),
+        timestamp: format_timestamp_nano(log_time_unix_nano(log, received_unix_nano)),
         trace_id,
     }
 }
@@ -701,9 +713,14 @@ pub(super) fn encode_logs(
     datasources: &DatasourceNames,
     org_id: &str,
     request: &ExportLogsServiceRequest,
-    routing_key: u64,
+    plan: &RowPlan,
     piece: &RowPiece,
 ) -> Result<(Vec<EncodedFrame>, AcceptStats), PipelineError> {
+    let RowPlan {
+        routing_key,
+        received_unix_nano,
+        ..
+    } = *plan;
     let mut out = RowBuffer::with_capacity(piece.estimate.payload_bytes[RowKind::Log.slot()]);
     let mut range = PieceRange::new(piece);
 
@@ -735,7 +752,8 @@ pub(super) fn encode_logs(
             );
 
             for log in logs {
-                out.push(&log_row(log, &context, bytes_hex(&log.trace_id)))?;
+                let trace_id = bytes_hex(&log.trace_id);
+                out.push(&log_row(log, &context, trace_id, received_unix_nano))?;
             }
         }
     }

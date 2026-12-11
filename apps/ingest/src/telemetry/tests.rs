@@ -1008,6 +1008,77 @@ fn log_encoder_matches_tinybird_row_shape() {
     assert!(row["log_attributes"].get("event.name").is_none());
 }
 
+/// One resource and scope holding `records`.
+fn log_records_request(records: Vec<LogRecord>) -> ExportLogsServiceRequest {
+    ExportLogsServiceRequest {
+        resource_logs: vec![opentelemetry_proto::tonic::logs::v1::ResourceLogs {
+            resource: Some(Resource {
+                attributes: vec![string_kv("service.name", "checkout")],
+                ..Default::default()
+            }),
+            scope_logs: vec![opentelemetry_proto::tonic::logs::v1::ScopeLogs {
+                log_records: records,
+                ..Default::default()
+            }],
+            ..Default::default()
+        }],
+    }
+}
+
+fn log_rows(frames: &[EncodedFrame]) -> Vec<Value> {
+    let payload = std::str::from_utf8(&frames[0].payload).unwrap();
+    payload
+        .lines()
+        .map(|line| serde_json::from_str(line).unwrap())
+        .collect()
+}
+
+#[test]
+fn a_log_with_no_time_of_its_own_is_stored_at_the_time_it_was_received() {
+    let before = Utc::now().naive_utc();
+    let request = log_records_request(vec![LogRecord::default()]);
+    let (frames, _) = encode_logs(&test_cfg().datasources, "org_1", &request).unwrap();
+
+    let timestamp = log_rows(&frames)[0]["timestamp"].as_str().unwrap().to_owned();
+    let stored = chrono::NaiveDateTime::parse_from_str(&timestamp, "%Y-%m-%d %H:%M:%S%.f").unwrap();
+    // Epoch would be past every retention period: the record would be deleted unseen.
+    assert!(stored >= before, "{timestamp} is before the request arrived");
+    assert!(stored <= Utc::now().naive_utc(), "{timestamp} is in the future");
+}
+
+#[test]
+fn a_log_is_stored_at_its_own_time_then_its_observed_time_then_the_receive_time() {
+    let record = |time_unix_nano: u64, observed_time_unix_nano: u64| LogRecord {
+        time_unix_nano,
+        observed_time_unix_nano,
+        ..Default::default()
+    };
+    let (event, observed) = (1_700_000_000_000_000_000, 1_700_000_100_000_000_000);
+    let request = log_records_request(vec![
+        record(event, observed),
+        record(0, observed),
+        record(0, 0),
+        // Past what DateTime64 holds: as good as missing.
+        record(u64::MAX, observed),
+        record(u64::MAX, u64::MAX),
+    ]);
+    let source = RowSource::Logs(&request);
+    let mut plan = source.plan("org_1", u64::MAX);
+    plan.received_unix_nano = 1_700_000_200_000_000_000;
+    let (frames, _) = source
+        .encode(&test_cfg().datasources, "org_1", &plan, &plan.pieces[0])
+        .unwrap();
+
+    let rows = log_rows(&frames);
+    let stored: Vec<&str> = rows.iter().map(|row| row["timestamp"].as_str().unwrap()).collect();
+    let (at_event, at_observed, at_receive) = (
+        "2023-11-14 22:13:20.000000000",
+        "2023-11-14 22:15:00.000000000",
+        "2023-11-14 22:16:40.000000000",
+    );
+    assert_eq!(stored, [at_event, at_observed, at_receive, at_observed, at_receive]);
+}
+
 #[test]
 fn log_event_name_lands_in_attributes_unless_the_emitter_set_one() {
     let encode = |log: LogRecord| {
