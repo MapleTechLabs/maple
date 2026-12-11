@@ -55,9 +55,11 @@ const asDeploymentEnv = Schema.decodeUnknownSync(DeploymentEnvironment)
 export const toEnvFilter = (
 	environments: ReadonlyArray<DeploymentEnvironment> | undefined,
 ): ReadonlyArray<DeploymentEnvironment> | undefined =>
-	environments === undefined
-		? undefined
-		: Arr.map(environments, (e) => (e === "unknown" ? asDeploymentEnv("") : e))
+	Option.getOrUndefined(
+		Option.map(Option.fromUndefinedOr(environments), (environments) =>
+			Arr.map(environments, (e) => (e === "unknown" ? asDeploymentEnv("") : e)),
+		),
+	)
 
 // SpanMetrics connector metric names — namespaced first, then default. Both are
 // matched in a single `MetricName IN (...)` query (see `querySpanMetricsCalls`),
@@ -324,7 +326,9 @@ function buildTimeseriesQuerySpec(data: CustomChartTimeSeriesDecoded): QuerySpec
 			source: "traces",
 			metric: data.metric as TracesMetric,
 			apdexThresholdMs: data.apdexThresholdMs,
-			groupBy: groupBy === undefined ? undefined : [groupBy],
+			groupBy: Option.getOrUndefined(
+				Option.map(Option.fromUndefinedOr(groupBy), (groupBy) => [groupBy]),
+			),
 			filters: {
 				serviceName: data.filters?.serviceName,
 				spanName: data.filters?.spanName,
@@ -353,7 +357,9 @@ function buildTimeseriesQuerySpec(data: CustomChartTimeSeriesDecoded): QuerySpec
 			kind: "timeseries",
 			source: "logs",
 			metric: "count",
-			groupBy: groupBy === undefined ? undefined : [groupBy],
+			groupBy: Option.getOrUndefined(
+				Option.map(Option.fromUndefinedOr(groupBy), (groupBy) => [groupBy]),
+			),
 			filters: {
 				serviceName: data.filters?.serviceName,
 				severity: data.filters?.severity,

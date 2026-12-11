@@ -528,10 +528,11 @@ describe("migration 0045: TTL eviction drops whole parts", () => {
 	it("keys each date-partitioned TTL off the day of its partition column", () => {
 		const misaligned = Arr.map(
 			Arr.filter(datePartitioned, ({ partition, ttl }) => {
-				const column =
-					partition === undefined
-						? undefined
-						: firstGroup(/^to(?:Date|YYYYMM)\((\w+)\)$/)(partition)
+				const column = Option.getOrUndefined(
+					Option.map(Option.fromUndefinedOr(partition), (partition) =>
+						firstGroup(/^to(?:Date|YYYYMM)\((\w+)\)$/)(partition),
+					),
+				)
 				return (
 					column === undefined ||
 					!(

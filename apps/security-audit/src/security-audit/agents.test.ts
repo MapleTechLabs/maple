@@ -14,7 +14,7 @@ import {
 } from "./agents"
 import type { SourceReaderApi } from "./source"
 import { AGENT_STEP } from "./workflow.run"
-import { Array as Arr, Duration, Effect, Exit, Layer, Record as Rec, Stream } from "effect"
+import { Array as Arr, Duration, Effect, Exit, Layer, Record as Rec, Stream, Option } from "effect"
 import { LanguageModel } from "effect/ai"
 import type { Response } from "effect/ai"
 import * as AiModel from "effect/ai/Model"
@@ -120,9 +120,10 @@ const answering = (
 			inputTokens: { total: tokens.input, uncached: tokens.input },
 			outputTokens: { total: tokens.output, text: tokens.output },
 		},
-		...(costUsd === undefined
-			? undefined
-			: { metadata: openRouterMetadata(costUsd, tokens.input, tokens.output) }),
+		...Option.match(Option.fromUndefinedOr(costUsd), {
+			onNone: () => undefined,
+			onSome: (costUsd) => ({ metadata: openRouterMetadata(costUsd, tokens.input, tokens.output) }),
+		}),
 	},
 ]
 

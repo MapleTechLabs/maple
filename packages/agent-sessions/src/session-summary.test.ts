@@ -257,7 +257,10 @@ describe("buildSessionSummary — tokens and models", () => {
 				durationMs: SECOND,
 				genAi: {
 					requestModel: "openai/gpt-4o-mini",
-					...(responseModel === undefined ? undefined : { responseModel }),
+					...Option.match(Option.fromUndefinedOr(responseModel), {
+						onNone: () => undefined,
+						onSome: (responseModel) => ({ responseModel }),
+					}),
 					mapleInputTokens: 10,
 					mapleOutputTokens: 1,
 				},

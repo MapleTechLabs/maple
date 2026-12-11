@@ -12,7 +12,7 @@ import { resolveWorkerEnv } from "@maple/infra/secret-guard"
 import { workerEnvLayer } from "@maple/infra/worker-runtime"
 import { WorkerTelemetry } from "@maple/infra/worker-telemetry"
 import * as Cloudflare from "@alchemy.run/cloudflare"
-import { Effect, Layer, Ref, Scope, Array as Arr } from "effect"
+import { Effect, Layer, Ref, Scope, Array as Arr, Option } from "effect"
 import { HttpRouter } from "effect/http"
 import { resolveConnectorConfig, socketConnectors, type IngressConnector } from "./config.ts"
 import { InboundHandler } from "./inbound.ts"
@@ -36,7 +36,10 @@ const props = Effect.gen(function* () {
 		...mapleWorkerProps("chat-bot", stack),
 		// Vendors store this webhook URL, so it must stay stable across deploys (prod only).
 		workersDev: false,
-		...(domains.chat === undefined ? undefined : { domain: domains.chat }),
+		...Option.match(Option.fromUndefinedOr(domains.chat), {
+			onNone: () => undefined,
+			onSome: (chat) => ({ domain: chat }),
+		}),
 		// `devEnv` last, so `.env.local` cannot override the inter-app URLs.
 		env: {
 			...mapleDbEnv(db, "chat-bot"),

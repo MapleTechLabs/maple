@@ -395,7 +395,10 @@ describe("buildSessionChecks", () => {
 					providerName: "openai",
 					mapleInputTokens: 2_000,
 					usageCacheReadInputTokens: 0,
-					...(write === undefined ? undefined : { usageCacheCreationInputTokens: write }),
+					...Option.match(Option.fromUndefinedOr(write), {
+						onNone: () => undefined,
+						onSome: (write) => ({ usageCacheCreationInputTokens: write }),
+					}),
 				})),
 				"prompt-cache",
 			)

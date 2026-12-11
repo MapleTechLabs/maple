@@ -121,7 +121,7 @@ const keptDays = (content: string): number | undefined => {
 		? /\bRetentionDays UInt16 [^\n]*DEFAULT (\d+)/.exec(content)
 		: null
 	const days = fixed?.[1] ?? perRow?.[1]
-	return days === undefined ? undefined : Number(days)
+	return Option.getOrUndefined(Option.map(Option.fromUndefinedOr(days), Number))
 }
 
 describe("Tinybird retention matrix", () => {

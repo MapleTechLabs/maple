@@ -314,7 +314,9 @@ export const aiFieldSourceKeys = (field: AiGenAiField): readonly string[] => [
 
 /** The integration for a vendor stamp, or the default for a stamp with no entry. */
 export const resolveAiIntegration = (vendorId: string | undefined): ResolvedAiIntegration => {
-	const resolved = vendorId === undefined ? undefined : resolvedIntegrations.get(vendorId)
+	const resolved = Option.getOrUndefined(
+		Option.map(Option.fromUndefinedOr(vendorId), (vendorId) => resolvedIntegrations.get(vendorId)),
+	)
 	return resolved ?? genAiIntegration
 }
 
@@ -358,7 +360,11 @@ const decodeGenAi = (
 	const genAi = {} as MutableAiGenAiValues & Record<string, unknown>
 	const read = (field: AiGenAiField, key: string): unknown => {
 		const raw = readAttribute(attributes, key)
-		return raw === undefined ? undefined : decodeAttribute(AI_GENAI_FIELDS[field].type, raw)
+		return Option.getOrUndefined(
+			Option.map(Option.fromUndefinedOr(raw), (raw) =>
+				decodeAttribute(AI_GENAI_FIELDS[field].type, raw),
+			),
+		)
 	}
 	for (const [field, keys] of Rec.toEntries<string, readonly string[]>(integration.sources)) {
 		for (const key of keys) {
@@ -427,9 +433,18 @@ export const mapAiSpan = (row: AiSessionSpansOutput): AiAgentSpan => {
 		statusMessage: row.statusMessage,
 		// Spread rather than assigned, so an absent stamp leaves the key off the
 		// span entirely rather than present-and-undefined.
-		...(sessionId !== undefined && { sessionId }),
-		...(vendorId !== undefined && { vendorId }),
-		...(vendorVersion !== undefined && { vendorVersion }),
+		...Option.match(Option.fromUndefinedOr(sessionId), {
+			onNone: () => undefined,
+			onSome: (sessionId) => ({ sessionId }),
+		}),
+		...Option.match(Option.fromUndefinedOr(vendorId), {
+			onNone: () => undefined,
+			onSome: (vendorId) => ({ vendorId }),
+		}),
+		...Option.match(Option.fromUndefinedOr(vendorVersion), {
+			onNone: () => undefined,
+			onSome: (vendorVersion) => ({ vendorVersion }),
+		}),
 		isAiSpan:
 			!isMcpServer && (vendorId !== undefined || promptVariables !== undefined || hasAiSignal(genAi)),
 		genAi,

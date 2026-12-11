@@ -64,8 +64,14 @@ const marginOf = (spec: FixedMetricSpec) =>
 		? undefined
 		: {
 				margin: {
-					...(spec.marginLeft === undefined ? undefined : { left: spec.marginLeft }),
-					...(spec.marginRight === undefined ? undefined : { right: spec.marginRight }),
+					...Option.match(Option.fromUndefinedOr(spec.marginLeft), {
+						onNone: () => undefined,
+						onSome: (marginLeft) => ({ left: marginLeft }),
+					}),
+					...Option.match(Option.fromUndefinedOr(spec.marginRight), {
+						onNone: () => undefined,
+						onSome: (marginRight) => ({ right: marginRight }),
+					}),
 				},
 			}
 /** The x axis: pinned to the spec's window when it sets one, else over the drawn rows. */

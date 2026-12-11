@@ -1,4 +1,4 @@
-import { Array as Arr, Record as Rec } from "effect"
+import { Array as Arr, Record as Rec, Option } from "effect"
 import { type Model } from "./chart"
 import { ChartSpec, specCache, type TimeseriesAxisSpec } from "./chart-spec"
 import { resolveColor, type ThemeColors } from "./theme-colors"
@@ -97,18 +97,39 @@ export const areaChartParts = (model: Model, inputs: AreaChartInputs) => {
 			background: resolveColor(inputs.theme, "--background"),
 		},
 		unit: inputs.unit ?? null,
-		...(inputs.rateBasis === undefined ? undefined : { rateBasis: inputs.rateBasis }),
+		...Option.match(Option.fromUndefinedOr(inputs.rateBasis), {
+			onNone: () => undefined,
+			onSome: (rateBasis) => ({ rateBasis }),
+		}),
 		timeZone: inputs.timeZone ?? null,
 		nowMs: inputs.nowMs,
 		containerWidth: model.containerWidth,
 		gradientPrefix: `qbArea-${inputs.chartId}`,
 		showTooltip: inputs.showTooltip ?? true,
-		...(inputs.mark === undefined ? undefined : { mark: inputs.mark }),
-		...(inputs.stacked === undefined ? undefined : { stacked: inputs.stacked }),
-		...(inputs.curveType === undefined ? undefined : { curve: inputs.curveType }),
-		...(inputs.showPoints === undefined ? undefined : { showPoints: inputs.showPoints }),
-		...(inputs.axis === undefined ? undefined : { axis: inputs.axis }),
-		...(inputs.seriesLabels === undefined ? undefined : { seriesLabels: inputs.seriesLabels }),
+		...Option.match(Option.fromUndefinedOr(inputs.mark), {
+			onNone: () => undefined,
+			onSome: (mark) => ({ mark }),
+		}),
+		...Option.match(Option.fromUndefinedOr(inputs.stacked), {
+			onNone: () => undefined,
+			onSome: (stacked) => ({ stacked }),
+		}),
+		...Option.match(Option.fromUndefinedOr(inputs.curveType), {
+			onNone: () => undefined,
+			onSome: (curveType) => ({ curve: curveType }),
+		}),
+		...Option.match(Option.fromUndefinedOr(inputs.showPoints), {
+			onNone: () => undefined,
+			onSome: (showPoints) => ({ showPoints }),
+		}),
+		...Option.match(Option.fromUndefinedOr(inputs.axis), {
+			onNone: () => undefined,
+			onSome: (axis) => ({ axis }),
+		}),
+		...Option.match(Option.fromUndefinedOr(inputs.seriesLabels), {
+			onNone: () => undefined,
+			onSome: (seriesLabels) => ({ seriesLabels }),
+		}),
 	})
 	return { legend, spec }
 }

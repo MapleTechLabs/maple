@@ -55,8 +55,14 @@ export const logs = Command.make("logs", {
 			const result = yield* Ops.searchLogs({
 				range,
 				...filters,
-				...(environment === undefined ? undefined : { environment }),
-				...(traceId === undefined ? undefined : { traceId }),
+				...Option.match(Option.fromUndefinedOr(environment), {
+					onNone: () => undefined,
+					onSome: (environment) => ({ environment }),
+				}),
+				...Option.match(Option.fromUndefinedOr(traceId), {
+					onNone: () => undefined,
+					onSome: (traceId) => ({ traceId }),
+				}),
 				limit: a.limit,
 				offset: a.offset,
 				includeAttributes: a.attributes,

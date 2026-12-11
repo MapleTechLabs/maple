@@ -243,18 +243,28 @@ const renderParts = (
 
 const defuseEmbed = (embed: HazelEmbed): HazelEmbed => ({
 	...embed,
-	...(embed.title === undefined ? undefined : { title: defuseMentions(embed.title) }),
-	...(embed.description === undefined ? undefined : { description: defuseMentions(embed.description) }),
-	...(embed.fields === undefined
-		? undefined
-		: {
-				fields: Arr.map(embed.fields, (field) => ({
-					...field,
-					name: defuseMentions(field.name),
-					value: defuseMentions(field.value),
-				})),
-			}),
-	...(embed.footer === undefined ? undefined : { footer: { text: defuseMentions(embed.footer.text) } }),
+	...Option.match(Option.fromUndefinedOr(embed.title), {
+		onNone: () => undefined,
+		onSome: (title) => ({ title: defuseMentions(title) }),
+	}),
+	...Option.match(Option.fromUndefinedOr(embed.description), {
+		onNone: () => undefined,
+		onSome: (description) => ({ description: defuseMentions(description) }),
+	}),
+	...Option.match(Option.fromUndefinedOr(embed.fields), {
+		onNone: () => undefined,
+		onSome: (fields) => ({
+			fields: Arr.map(fields, (field) => ({
+				...field,
+				name: defuseMentions(field.name),
+				value: defuseMentions(field.value),
+			})),
+		}),
+	}),
+	...Option.match(Option.fromUndefinedOr(embed.footer), {
+		onNone: () => undefined,
+		onSome: (footer) => ({ footer: { text: defuseMentions(footer.text) } }),
+	}),
 })
 
 /** An alert as a card: the title linking into Maple, the summary, the facts, the chart, a footer. */
@@ -291,7 +301,10 @@ const alertEmbed = (block: ChatAlertBlock): HazelEmbed => {
 	)
 	return {
 		title: clamp(block.title, MAX_EMBED_TITLE_CHARS),
-		...(primary === undefined ? undefined : { url: primary.url }),
+		...Option.match(Option.fromUndefinedOr(primary), {
+			onNone: () => undefined,
+			onSome: (primary) => ({ url: primary.url }),
+		}),
 		color: Number.parseInt(Str.slice(1)(block.color), 16),
 		...(block.summary === ""
 			? undefined

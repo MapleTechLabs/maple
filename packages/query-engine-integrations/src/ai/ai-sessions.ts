@@ -118,7 +118,7 @@
 // level of `aiSessionDetailsQuery` reads a derived table rather than a table,
 // and inherits `org` scope from it.
 
-import { type DateTime, Schema, Array as Arr, Record as Rec, String as Str } from "effect"
+import { type DateTime, Schema, Array as Arr, Record as Rec, String as Str, Option } from "effect"
 import * as CH from "@maple-dev/effect-orm/expr"
 import * as T from "@maple-dev/effect-orm/clickhouse"
 import { compile } from "@maple-dev/effect-orm/sql"
@@ -545,7 +545,9 @@ const indexTracesOf = <Bounds extends IndexBounds, Row extends { readonly traceI
 ) => {
 	const values = (list: readonly string[] | undefined) =>
 		list !== undefined && list.length > 0 ? list : undefined
-	const search = opts.search === undefined ? undefined : Str.trim(opts.search) || undefined
+	const search = Option.getOrUndefined(
+		Option.map(Option.fromUndefinedOr(opts.search), (search) => Str.trim(search) || undefined),
+	)
 	const carries = (cond: CH.Condition) => CH.countIf(cond).gt(0)
 	return from(Datasources.aiTraceIndex)
 		.select(select)
@@ -1209,10 +1211,7 @@ export function aiSessionFacetsQuery(): CHQuery<ColumnDefs, AiSessionFacetsOutpu
 			rawSessionId: CH.max_($.SessionId),
 			vendors: CH.groupUniqArrayIf(MAX_NAMES_PER_TRACE)($.VendorId, $.VendorId.neq("")),
 			services: CH.groupUniqArrayIf(MAX_NAMES_PER_TRACE)($.ServiceName, $.ServiceName.neq("")),
-			environments: CH.groupUniqArrayIf(MAX_NAMES_PER_TRACE)(
-				$.DeploymentEnv,
-				$.DeploymentEnv.neq(""),
-			),
+			environments: CH.groupUniqArrayIf(MAX_NAMES_PER_TRACE)($.DeploymentEnv, $.DeploymentEnv.neq("")),
 			models: CH.groupUniqArrayIf(MAX_NAMES_PER_TRACE)($.Model, $.Model.neq("")),
 			agents: CH.groupUniqArrayIf(MAX_NAMES_PER_TRACE)($.AgentName, $.AgentName.neq("")),
 			tools: CH.groupUniqArrayIf(MAX_NAMES_PER_TRACE)($.ToolName, $.ToolName.neq("")),
@@ -1561,7 +1560,9 @@ export function aiSessionSpansQuery(opts: AiSessionSpansOpts = {}) {
 				$.Timestamp.lte(param.dateTime("endTime")),
 				inTraces((id) => inSubquery(id, sessionTraceIds), paramTraceWindow()),
 				scopePredicate($, opts.scope),
-				opts.after === undefined ? undefined : afterCursor($, opts.after),
+				Option.getOrUndefined(
+					Option.map(Option.fromUndefinedOr(opts.after), (after) => afterCursor($, after)),
+				),
 			])
 			// `spanId` breaks ties: agent spans routinely share a millisecond, and
 			// without it the LIMIT cuts an arbitrary subset, so two loads of the same
@@ -1638,7 +1639,9 @@ export function aiTraceSpansQuery(opts: AiTraceSpansOpts = {}) {
 				? inTraces((id) => id.eq(param.string("traceId")), paramTraceWindow())
 				: inTraces((id) => CH.inList(id, traceIds), paramTraceWindow()),
 			scopePredicate($, opts.scope),
-			opts.after === undefined ? undefined : afterCursor($, opts.after),
+			Option.getOrUndefined(
+				Option.map(Option.fromUndefinedOr(opts.after), (after) => afterCursor($, after)),
+			),
 		])
 		.orderBy(["timestamp", "asc"], ["spanId", "asc"])
 		.limit(limit)

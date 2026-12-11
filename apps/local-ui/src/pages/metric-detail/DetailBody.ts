@@ -139,7 +139,10 @@ const ChartSection = (h: H, model: LocalMetricDetailModel, inputs: BodyInputs) =
 					fill: counter ? "zero" : "sparse",
 					isPending: awaitingFirst(inputs.timeseries),
 					heightClassName: "h-64",
-					...(chartUnit !== undefined && { unit: chartUnit }),
+					...Option.match(Option.fromUndefinedOr(chartUnit), {
+						onNone: () => undefined,
+						onSome: (chartUnit) => ({ unit: chartUnit }),
+					}),
 					fitYAxisToData: !counter,
 					chart: model.chart,
 					onChartMessage: (message) => LocalMetricDetailMessage.GotChartMessage({ message }),

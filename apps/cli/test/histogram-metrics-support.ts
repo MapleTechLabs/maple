@@ -255,12 +255,22 @@ export const queryHistogram = (db: Chdb, args: QueryArgs): ReadonlyArray<Point> 
 		CH.metricsTimeseriesQuery({
 			metricType: args.metricType ?? "histogram",
 			metric: args.aggregation,
-			...(args.wholeRange === undefined ? undefined : { wholeRange: args.wholeRange }),
-			...(args.lookbackSeconds === undefined ? undefined : { lookbackSeconds: args.lookbackSeconds }),
-			...(args.seriesLimit === undefined ? undefined : { seriesLimit: args.seriesLimit }),
-			...(args.groupByAttributeKey === undefined
-				? undefined
-				: { groupBy: ["attribute"], groupByAttributeKey: args.groupByAttributeKey }),
+			...Option.match(Option.fromUndefinedOr(args.wholeRange), {
+				onNone: () => undefined,
+				onSome: (wholeRange) => ({ wholeRange }),
+			}),
+			...Option.match(Option.fromUndefinedOr(args.lookbackSeconds), {
+				onNone: () => undefined,
+				onSome: (lookbackSeconds) => ({ lookbackSeconds }),
+			}),
+			...Option.match(Option.fromUndefinedOr(args.seriesLimit), {
+				onNone: () => undefined,
+				onSome: (seriesLimit) => ({ seriesLimit }),
+			}),
+			...Option.match(Option.fromUndefinedOr(args.groupByAttributeKey), {
+				onNone: () => undefined,
+				onSome: (groupByAttributeKey) => ({ groupBy: ["attribute"], groupByAttributeKey }),
+			}),
 			...(args.groupByService ? { groupBy: ["service"] } : undefined),
 		}),
 		{

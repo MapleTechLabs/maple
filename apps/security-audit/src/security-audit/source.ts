@@ -137,15 +137,15 @@ export const normalizePath = (raw: string): string | undefined => {
 		),
 		[],
 		(parts, part) =>
-			parts === undefined
-				? undefined
-				: part !== ".."
-					? [...parts, part]
-					: parts.length === 0
-						? undefined
-						: parts.slice(0, -1),
+			Option.getOrUndefined(
+				Option.map(Option.fromUndefinedOr(parts), (parts) =>
+					part !== ".." ? [...parts, part] : parts.length === 0 ? undefined : parts.slice(0, -1),
+				),
+			),
 	)
-	return resolved === undefined ? undefined : Arr.join(resolved, "/")
+	return Option.getOrUndefined(
+		Option.map(Option.fromUndefinedOr(resolved), (resolved) => Arr.join(resolved, "/")),
+	)
 }
 
 const resolvePath = (raw: string): Effect.Effect<string, ToolFailure> => {

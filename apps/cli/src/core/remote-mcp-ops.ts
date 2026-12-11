@@ -91,12 +91,17 @@ export const errorDetail = (
 			service: p.service,
 			include_timeseries: true,
 			// The tool caps sample traces at 20.
-			limit: p.limit === undefined ? undefined : Math.min(p.limit, 20),
+			limit: Option.getOrUndefined(
+				Option.map(Option.fromUndefinedOr(p.limit), (limit) => Math.min(limit, 20)),
+			),
 		}),
 		(out): ErrorDetailOutput => ({
 			fingerprintHash: out.fingerprintHash,
 			timeRange: toTimeRange(out.timeRange),
-			...(out.error === undefined ? undefined : { error: out.error }),
+			...Option.match(Option.fromUndefinedOr(out.error), {
+				onNone: () => undefined,
+				onSome: (error) => ({ error }),
+			}),
 			traces: Arr.map(out.traces, (t) => ({
 				traceId: t.traceId,
 				rootSpanName: t.rootSpanName,
@@ -108,7 +113,10 @@ export const errorDetail = (
 				errorSpan: t.errorSpan,
 				logs: t.logs,
 			})),
-			...(out.timeseries === undefined ? undefined : { timeseries: out.timeseries }),
+			...Option.match(Option.fromUndefinedOr(out.timeseries), {
+				onNone: () => undefined,
+				onSome: (timeseries) => ({ timeseries }),
+			}),
 		}),
 	)
 
@@ -132,7 +140,10 @@ export const diagnoseService = (
 				rootSpanName: t.rootSpanName,
 				durationMs: t.durationMs,
 				hasError: t.hasError,
-				...(t.startTime === undefined ? undefined : { startTime: t.startTime }),
+				...Option.match(Option.fromUndefinedOr(t.startTime), {
+					onNone: () => undefined,
+					onSome: (startTime) => ({ startTime }),
+				}),
 			})),
 			recentLogs: Arr.map(out.recentLogs, (l) => ({
 				timestamp: l.timestamp,
@@ -306,9 +317,10 @@ export const compareLogPatterns = (
 				timeRange: toTimeRange(w.timeRange),
 				totalLogs: w.totalLogs,
 				sampled: w.sampled,
-				...(w.sampleCoverage === undefined
-					? undefined
-					: { sampleCoverage: toTimeRange(w.sampleCoverage) }),
+				...Option.match(Option.fromUndefinedOr(w.sampleCoverage), {
+					onNone: () => undefined,
+					onSome: (sampleCoverage) => ({ sampleCoverage: toTimeRange(sampleCoverage) }),
+				}),
 			})
 			return {
 				before: side(out.before),
@@ -421,7 +433,10 @@ export const compareServiceOverview = (
 						{
 							period,
 							serviceName: s.name,
-							...(p.environment === undefined ? undefined : { environment: p.environment }),
+							...Option.match(Option.fromUndefinedOr(p.environment), {
+								onNone: () => undefined,
+								onSome: (environment) => ({ environment }),
+							}),
 							throughput: stats.throughput,
 							errorCount: Math.round(stats.errorRate * stats.throughput),
 							p95LatencyMs: stats.p95Ms,

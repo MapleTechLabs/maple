@@ -1,5 +1,5 @@
 import { describe, expect, it } from "@effect/vitest"
-import { Effect, String as Str } from "effect"
+import { Effect, String as Str, Option } from "effect"
 import * as Arr from "effect/Array"
 import {
 	authorizePollerTickRequest,
@@ -28,8 +28,14 @@ const tickRequest = (init: {
 	return new Request(url, {
 		method: init.method ?? "POST",
 		headers: {
-			...(init.authorization === undefined ? undefined : { authorization: init.authorization }),
-			...(init.cfConnectingIp === undefined ? undefined : { "cf-connecting-ip": init.cfConnectingIp }),
+			...Option.match(Option.fromUndefinedOr(init.authorization), {
+				onNone: () => undefined,
+				onSome: (authorization) => ({ authorization }),
+			}),
+			...Option.match(Option.fromUndefinedOr(init.cfConnectingIp), {
+				onNone: () => undefined,
+				onSome: (cfConnectingIp) => ({ "cf-connecting-ip": cfConnectingIp }),
+			}),
 		},
 	})
 }
@@ -42,7 +48,10 @@ const fakeBinding = (status: number, answer: { body?: string; headers?: HeadersI
 			return Promise.resolve(
 				new Response(answer.body ?? null, {
 					status,
-					...(answer.headers === undefined ? undefined : { headers: answer.headers }),
+					...Option.match(Option.fromUndefinedOr(answer.headers), {
+						onNone: () => undefined,
+						onSome: (headers) => ({ headers }),
+					}),
 				}),
 			)
 		},

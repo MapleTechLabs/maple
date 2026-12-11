@@ -47,6 +47,10 @@ export const parseBefore = (raw: string, nowMs: number): number | null => {
 const failure = (message: string, hint?: string) =>
 	hint === undefined ? new CliUsageError({ message }) : new CliUsageError({ message, hint })
 
+/** A text flag, trimmed; blank counts as absent. */
+const textFlag = (value: string | undefined) =>
+	Option.getOrUndefined(Option.filter(Option.map(Option.fromUndefinedOr(value), Str.trim), Str.isNonEmpty))
+
 /** Present flags as a request; a blank `--service` or `--namespace` counts as absent. */
 export const buildDeleteRequest = (flags: {
 	readonly service: string | undefined
@@ -57,11 +61,12 @@ export const buildDeleteRequest = (flags: {
 	Effect.gen(function* () {
 		const present = Arr.filter(
 			Rec.toEntries({
-				service: (flags.service === undefined ? undefined : Str.trim(flags.service)) || undefined,
-				namespace:
-					(flags.namespace === undefined ? undefined : Str.trim(flags.namespace)) || undefined,
+				service: textFlag(flags.service),
+				namespace: textFlag(flags.namespace),
 				env: flags.env,
-				beforeMs: flags.beforeMs === undefined ? undefined : Math.floor(flags.beforeMs),
+				beforeMs: Option.getOrUndefined(
+					Option.map(Option.fromUndefinedOr(flags.beforeMs), Math.floor),
+				),
 			}),
 			([, value]) => value !== undefined,
 		)

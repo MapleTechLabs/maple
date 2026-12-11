@@ -452,7 +452,10 @@ export const whoami = Command.make("whoami", {}).pipe(
 					mode: "none",
 					defaultMode,
 					message: resolved.message,
-					...(resolved.hint === undefined ? undefined : { hint: resolved.hint }),
+					...Option.match(Option.fromUndefinedOr(resolved.hint), {
+						onNone: () => undefined,
+						onSome: (hint) => ({ hint }),
+					}),
 				})
 				return
 			}

@@ -1,5 +1,6 @@
 import { formatBucketLabel } from "@maple/ui/lib/format"
 import { zonedTimeScale } from "./plot-scales"
+import { Option } from "effect"
 
 // The bucketed x axis, shared by every timeseries chart.
 
@@ -61,7 +62,13 @@ export function timeseriesXAxis(context: TimeseriesAxisContext) {
 			// none — and a thinned time axis reads unevenly (01:00, 02:00, 03:30). A
 			// gap wide enough to be legible, left to fire only where a long label or a
 			// narrow tile still collides.
-			tickLabels: { thin: { minGap: 12 }, ...(anchor === undefined ? undefined : { anchor }) },
+			tickLabels: {
+				thin: { minGap: 12 },
+				...Option.match(Option.fromUndefinedOr(anchor), {
+					onNone: () => undefined,
+					onSome: (anchor) => ({ anchor }),
+				}),
+			},
 		},
 	}
 }

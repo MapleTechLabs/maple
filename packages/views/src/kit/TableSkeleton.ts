@@ -3,7 +3,7 @@
 import type { View } from "effect/ui"
 import type { Html } from "effect/ui/html"
 import { cn } from "@maple/ui/lib/utils"
-import { Array as Arr } from "effect"
+import { Array as Arr, Option } from "effect"
 import type { TableSize, TableVariant } from "./table.helpers"
 import {
 	tableSkeletonBarStyles,
@@ -48,11 +48,13 @@ export const TableSkeleton = <M>(h: Html.H<M>, options: TableSkeletonOptions<M>)
 			Arr.map(columns, (column) =>
 				TableHead(h, column.header === undefined ? [] : [column.header], column.headClassName).attr(
 					"style",
-					column.width === undefined
-						? undefined
-						: styleText({
-								width: typeof column.width === "number" ? `${column.width}px` : column.width,
+					Option.getOrUndefined(
+						Option.map(Option.fromUndefinedOr(column.width), (width) =>
+							styleText({
+								width: typeof width === "number" ? `${width}px` : width,
 							}),
+						),
+					),
 				),
 			),
 		),

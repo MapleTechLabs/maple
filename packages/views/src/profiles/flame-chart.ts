@@ -1,6 +1,6 @@
 import { getSpanColorStyle } from "@maple/ui/lib/colors"
 import { nonZeroOr } from "@maple/ui/lib/number"
-import { Array as Arr, String as Str } from "effect"
+import { Array as Arr, String as Str, Option } from "effect"
 import {
 	type FlameLayout,
 	type FlameNode,
@@ -298,7 +298,7 @@ export const createFlameChart = (
 		}
 		frame(layout.root)
 		const selected = selectedId === null ? undefined : layout.byId.get(selectedId)
-		const outline = selected === undefined ? undefined : rectOf(selected)
+		const outline = Option.getOrUndefined(Option.map(Option.fromUndefinedOr(selected), rectOf))
 		if (outline !== undefined) {
 			context.strokeStyle = palette.foreground
 			context.lineWidth = 1.5

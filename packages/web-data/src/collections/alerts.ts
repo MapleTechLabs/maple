@@ -460,15 +460,18 @@ const destinationDocument = (
 		summary: publicConfig.summary,
 		channelLabel: publicConfig.channelLabel,
 		memberUserIds: publicConfig.memberUserIds != null ? [...publicConfig.memberUserIds] : null,
-		...(publicConfig.chatConnector === undefined
-			? undefined
-			: { chatConnector: publicConfig.chatConnector }),
-		...(publicConfig.chatWorkspaceId === undefined
-			? undefined
-			: { chatWorkspaceId: publicConfig.chatWorkspaceId }),
-		...(publicConfig.linearTeamId === undefined
-			? undefined
-			: { linearTeamId: publicConfig.linearTeamId }),
+		...Option.match(Option.fromUndefinedOr(publicConfig.chatConnector), {
+			onNone: () => undefined,
+			onSome: (chatConnector) => ({ chatConnector }),
+		}),
+		...Option.match(Option.fromUndefinedOr(publicConfig.chatWorkspaceId), {
+			onNone: () => undefined,
+			onSome: (chatWorkspaceId) => ({ chatWorkspaceId }),
+		}),
+		...Option.match(Option.fromUndefinedOr(publicConfig.linearTeamId), {
+			onNone: () => undefined,
+			onSome: (linearTeamId) => ({ linearTeamId }),
+		}),
 		lastTestedAt: row.last_tested_at,
 		lastTestError: row.last_test_error,
 		disabledAt: row.disabled_at,
@@ -605,15 +608,18 @@ export const v2AlertDestinationToRow = (
 		...(destination.member_user_ids !== null
 			? { memberUserIds: destination.member_user_ids }
 			: undefined),
-		...(destination.chat_connector !== undefined
-			? { chatConnector: destination.chat_connector }
-			: undefined),
-		...(destination.chat_workspace_id !== undefined
-			? { chatWorkspaceId: destination.chat_workspace_id }
-			: undefined),
-		...(destination.linear_team_id !== undefined
-			? { linearTeamId: destination.linear_team_id }
-			: undefined),
+		...Option.match(Option.fromUndefinedOr(destination.chat_connector), {
+			onNone: () => undefined,
+			onSome: (chat_connector) => ({ chatConnector: chat_connector }),
+		}),
+		...Option.match(Option.fromUndefinedOr(destination.chat_workspace_id), {
+			onNone: () => undefined,
+			onSome: (chat_workspace_id) => ({ chatWorkspaceId: chat_workspace_id }),
+		}),
+		...Option.match(Option.fromUndefinedOr(destination.linear_team_id), {
+			onNone: () => undefined,
+			onSome: (linear_team_id) => ({ linearTeamId: linear_team_id }),
+		}),
 	},
 	last_tested_at: destination.last_tested_at,
 	last_test_error: destination.last_test_error,

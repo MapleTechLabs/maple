@@ -145,7 +145,9 @@ const Tooltip = <M>(h: Html.H<M>, hovered: Step, prev: Step, left: number, unit:
 					Icon(h, "ClockIcon", { size: 12, className: "text-muted-foreground" }),
 					"time between",
 					`p50 ${fmtSpan(hovered.p50Ms)}`,
-					hovered.p90Ms === undefined ? undefined : `p90 ${fmtSpan(hovered.p90Ms)}`,
+					Option.getOrUndefined(
+						Option.map(Option.fromUndefinedOr(hovered.p90Ms), (p90Ms) => `p90 ${fmtSpan(p90Ms)}`),
+					),
 					"text-muted-foreground",
 				),
 			LeaversBlock(h, hovered),

@@ -110,7 +110,7 @@ export function rawFailureText(span: AiSessionSpan): string | undefined {
 	const informative = message !== "" && message !== errorType && !GENERIC_TOOL_MESSAGE.test(message)
 	if (informative) return message
 	const result = span.genAi.toolCallResult
-	const prose = result === undefined ? undefined : wholeProse(result)
+	const prose = Option.getOrUndefined(Option.map(Option.fromUndefinedOr(result), wholeProse))
 	if (prose !== undefined) return prose
 	return message === "" || message === errorType ? undefined : message
 }

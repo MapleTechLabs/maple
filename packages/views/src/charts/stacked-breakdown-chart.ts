@@ -5,7 +5,7 @@ import { resolveSeriesColors } from "@maple/ui/lib/semantic-series-colors"
 import { type ChartSpec, specCache } from "./chart-spec"
 import { type LongRow, transformRows } from "./infra-metric-series"
 import { resolveColor, type ThemeColors } from "./theme-colors"
-import { Array as Arr, Order, Record as Rec, String as Str } from "effect"
+import { Array as Arr, Order, Record as Rec, String as Str, Option } from "effect"
 
 // The stacked breakdown chart's data side: the tail fold, the stack order and the palette, resolved for
 // the canvas. The card and legend are the page's.
@@ -116,12 +116,30 @@ const buildBreakdown = (options: StackedBreakdownOptions): StackedBreakdown => {
 			]),
 			timeZone: options.timeZone,
 			gradientPrefix: options.gradientPrefix,
-			...(options.unit === undefined ? undefined : { unit: options.unit }),
-			...(options.showTotal === undefined ? undefined : { showTotal: options.showTotal }),
-			...(options.xDomainMs === undefined ? undefined : { xDomainMs: [...options.xDomainMs] }),
-			...(options.marginLeft === undefined ? undefined : { marginLeft: options.marginLeft }),
-			...(options.breaks === undefined ? undefined : { breaks: [...options.breaks] }),
-			...(options.marginTop === undefined ? undefined : { marginTop: options.marginTop }),
+			...Option.match(Option.fromUndefinedOr(options.unit), {
+				onNone: () => undefined,
+				onSome: (unit) => ({ unit }),
+			}),
+			...Option.match(Option.fromUndefinedOr(options.showTotal), {
+				onNone: () => undefined,
+				onSome: (showTotal) => ({ showTotal }),
+			}),
+			...Option.match(Option.fromUndefinedOr(options.xDomainMs), {
+				onNone: () => undefined,
+				onSome: (xDomainMs) => ({ xDomainMs: [...xDomainMs] }),
+			}),
+			...Option.match(Option.fromUndefinedOr(options.marginLeft), {
+				onNone: () => undefined,
+				onSome: (marginLeft) => ({ marginLeft }),
+			}),
+			...Option.match(Option.fromUndefinedOr(options.breaks), {
+				onNone: () => undefined,
+				onSome: (breaks) => ({ breaks: [...breaks] }),
+			}),
+			...Option.match(Option.fromUndefinedOr(options.marginTop), {
+				onNone: () => undefined,
+				onSome: (marginTop) => ({ marginTop }),
+			}),
 		},
 	}
 }

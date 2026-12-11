@@ -95,7 +95,10 @@ export const traces = Command.make("traces", {
 			const attributeFilters = yield* Effect.forEach(a.attr, parseAttrFilter)
 			const result = yield* Ops.searchTraces({
 				range,
-				...(service === undefined ? undefined : { service }),
+				...Option.match(Option.fromUndefinedOr(service), {
+					onNone: () => undefined,
+					onSome: (service) => ({ service }),
+				}),
 				environment: Option.getOrUndefined(a.environment),
 				spanName: Option.getOrUndefined(a.spanName),
 				// Only ever `true`: without --errors there is no status filter at all.
@@ -159,7 +162,10 @@ export const trace = Command.make("trace", {
 			const range = explicit ? yield* resolveRangeChecked(windowFlags) : undefined
 			const result = yield* Ops.inspectTrace({
 				traceId,
-				...(range === undefined ? undefined : { range }),
+				...Option.match(Option.fromUndefinedOr(range), {
+					onNone: () => undefined,
+					onSome: (range) => ({ range }),
+				}),
 			})
 			if (result.spans.length === 0) {
 				const window =

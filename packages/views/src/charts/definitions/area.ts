@@ -102,17 +102,24 @@ export const buildQueryBuilderArea = (spec: AreaSpec): BuiltChart<TimeseriesRow,
 		visibleKeys,
 		unit,
 		stacked: isStacked,
-		...(axis === undefined
-			? undefined
-			: {
-					logScale: axis.logScale,
-					fitYAxisToData: axis.fitYAxisToData,
-					...(axis.softMin === null ? undefined : { softMin: axis.softMin }),
-					...(axis.softMax === null ? undefined : { softMax: axis.softMax }),
-					...(axis.max === undefined ? undefined : { max: axis.max }),
-					...(axis.zeroLabel === undefined ? undefined : { zeroLabel: axis.zeroLabel }),
-					thresholds: axis.thresholds,
+		...Option.match(Option.fromUndefinedOr(axis), {
+			onNone: () => undefined,
+			onSome: (axis) => ({
+				logScale: axis.logScale,
+				fitYAxisToData: axis.fitYAxisToData,
+				...(axis.softMin === null ? undefined : { softMin: axis.softMin }),
+				...(axis.softMax === null ? undefined : { softMax: axis.softMax }),
+				...Option.match(Option.fromUndefinedOr(axis.max), {
+					onNone: () => undefined,
+					onSome: (max) => ({ max }),
 				}),
+				...Option.match(Option.fromUndefinedOr(axis.zeroLabel), {
+					onNone: () => undefined,
+					onSome: (zeroLabel) => ({ zeroLabel }),
+				}),
+				thresholds: axis.thresholds,
+			}),
+		}),
 	})
 	const yDomainFloor = yAxis.domain[0]
 	const bases = isStacked ? stackBases(plotRows, visible) : null
@@ -146,7 +153,10 @@ export const buildQueryBuilderArea = (spec: AreaSpec): BuiltChart<TimeseriesRow,
 			fill: isStacked ? entry.color : gradientUrl(gradientIdFor(entry.key, partial)),
 			fillOpacity: fillOpacityFor(partial),
 			stroke: "none",
-			...(curve === undefined ? undefined : { curve }),
+			...Option.match(Option.fromUndefinedOr(curve), {
+				onNone: () => undefined,
+				onSome: (curve) => ({ curve }),
+			}),
 		})
 
 	const edge = (rowSlice: ReadonlyArray<TimeseriesRow>, entry: Series, partial: boolean) =>
@@ -156,7 +166,10 @@ export const buildQueryBuilderArea = (spec: AreaSpec): BuiltChart<TimeseriesRow,
 			y: (row: TimeseriesRow) => topOf(row, entry.key),
 			stroke: entry.color,
 			strokeWidth: isStacked ? STACKED_STROKE_WIDTH : STROKE_WIDTH,
-			...(curve === undefined ? undefined : { curve }),
+			...Option.match(Option.fromUndefinedOr(curve), {
+				onNone: () => undefined,
+				onSome: (curve) => ({ curve }),
+			}),
 			...(partial ? { strokeDasharray: partialDash } : undefined),
 		})
 

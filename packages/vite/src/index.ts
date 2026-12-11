@@ -127,8 +127,14 @@ const runUpload = (options: MapleSourceMapsOptions, mapsDir: string) =>
 export const mapleSourceMaps = (options: MapleSourceMapsOptions = {}): Plugin =>
 	sourceMapsPlugin(
 		{
-			...(options.mapsDir === undefined ? undefined : { mapsDir: options.mapsDir }),
-			...(options.environments === undefined ? undefined : { environments: options.environments }),
+			...Option.match(Option.fromUndefinedOr(options.mapsDir), {
+				onNone: () => undefined,
+				onSome: (mapsDir) => ({ mapsDir }),
+			}),
+			...Option.match(Option.fromUndefinedOr(options.environments), {
+				onNone: () => undefined,
+				onSome: (environments) => ({ environments }),
+			}),
 		},
 		async (build, log) => {
 			// The plugin's own entry point: the build hook is where this Effect program runs.

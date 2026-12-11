@@ -652,7 +652,7 @@ function assignDbNamespaces(
 		const target = nodeById.get(edge.target)
 		if (target?.data.kind !== "database") continue
 		const source = nodeById.get(edge.source)
-		const ns = source === undefined ? undefined : nodeNamespace(source)
+		const ns = Option.getOrUndefined(Option.map(Option.fromUndefinedOr(source), nodeNamespace))
 		const prior = shared.get(edge.target)
 		shared.set(edge.target, ns === undefined || (prior !== undefined && prior !== ns) ? null : ns)
 	}
@@ -828,7 +828,9 @@ function computeLayers(
 		// Left-to-right: order by neighbors in previous layer
 		for (let li = 1; li < layerIndices.length; li++) {
 			const layerIndex = layerIndices[li]
-			const group = layerIndex === undefined ? undefined : layerGroups.get(layerIndex)
+			const group = Option.getOrUndefined(
+				Option.map(Option.fromUndefinedOr(layerIndex), (layerIndex) => layerGroups.get(layerIndex)),
+			)
 			if (!group) continue
 			barySort(group, (id) => reverseAdj.get(id) ?? [])
 			updatePositions()
@@ -836,7 +838,9 @@ function computeLayers(
 		// Right-to-left: order by neighbors in next layer
 		for (let li = layerIndices.length - 2; li >= 0; li--) {
 			const layerIndex = layerIndices[li]
-			const group = layerIndex === undefined ? undefined : layerGroups.get(layerIndex)
+			const group = Option.getOrUndefined(
+				Option.map(Option.fromUndefinedOr(layerIndex), (layerIndex) => layerGroups.get(layerIndex)),
+			)
 			if (!group) continue
 			barySort(group, (id) => adjacency.get(id) ?? [])
 			updatePositions()

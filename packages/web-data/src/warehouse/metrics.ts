@@ -1,5 +1,5 @@
 import { QueryEngineExecuteRequest } from "@maple/domain/query-engine"
-import { Clock, Effect, Schema, Array as Arr } from "effect"
+import { Clock, Effect, Schema, Array as Arr, Option } from "effect"
 import { ListMetricsRequest, MetricName, MetricsSummaryRequest, ServiceName } from "@maple/domain/http"
 import { MapleInternalHttp } from "./warehouse-services"
 import {
@@ -330,7 +330,10 @@ export const getPromqlLabelValues = Effect.fn("QueryEngine.getPromqlLabelValues"
 				kind: "promqlLabelValues",
 				source: "metrics",
 				label: input.label,
-				...(input.match === undefined ? undefined : { match: input.match }),
+				...Option.match(Option.fromUndefinedOr(input.match), {
+					onNone: () => undefined,
+					onSome: (match) => ({ match }),
+				}),
 			},
 		}),
 	)

@@ -1,5 +1,5 @@
 import { validateCssColor } from "@maple/ui/lib/sanitizers"
-import { Array as Arr, Record as Rec } from "effect"
+import { Array as Arr, Record as Rec, Option } from "effect"
 import type { ChartSpec } from "./chart-spec"
 import { infraPoints, labelFor } from "./definitions/infra-metric"
 import type { ChartEventMarker } from "./event-marker-spec"
@@ -83,7 +83,10 @@ export const infraMetricModel = (options: InfraMetricOptions) => {
 		rows: options.rows,
 		unit: options.unit,
 		seriesLabel: options.seriesLabel ?? null,
-		...(options.absolute === undefined ? undefined : { absolute: options.absolute }),
+		...Option.match(Option.fromUndefinedOr(options.absolute), {
+			onNone: () => undefined,
+			onSome: (absolute) => ({ absolute }),
+		}),
 		stacked: options.stacked ?? false,
 		showThreshold: options.showThreshold ?? false,
 		xDomain: options.xDomain ?? null,

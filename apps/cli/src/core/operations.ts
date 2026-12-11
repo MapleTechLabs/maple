@@ -241,7 +241,10 @@ export const listServices = (p: { range: Range; environment?: string | undefined
 	dispatch(
 		obsListServices({
 			timeRange: p.range,
-			...(p.environment === undefined ? undefined : { environment: p.environment }),
+			...Option.match(Option.fromUndefinedOr(p.environment), {
+				onNone: () => undefined,
+				onSome: (environment) => ({ environment }),
+			}),
 		}),
 		({ v2 }) => Remote.listServices(v2, p),
 		"service_overview",
@@ -287,18 +290,48 @@ export const searchTraces = (p: {
 		return yield* dispatch(
 			obsSearchTraces({
 				timeRange: p.range,
-				...(p.service === undefined ? undefined : { service: p.service }),
-				...(p.spanName === undefined ? undefined : { spanName: p.spanName }),
+				...Option.match(Option.fromUndefinedOr(p.service), {
+					onNone: () => undefined,
+					onSome: (service) => ({ service }),
+				}),
+				...Option.match(Option.fromUndefinedOr(p.spanName), {
+					onNone: () => undefined,
+					onSome: (spanName) => ({ spanName }),
+				}),
 				...(p.spanName ? { spanNameMatchMode: "contains" as const } : undefined),
-				...(p.hasError === undefined ? undefined : { hasError: p.hasError }),
-				...(p.minDurationMs === undefined ? undefined : { minDurationMs: p.minDurationMs }),
-				...(p.maxDurationMs === undefined ? undefined : { maxDurationMs: p.maxDurationMs }),
-				...(p.httpMethod === undefined ? undefined : { httpMethod: p.httpMethod }),
-				...(p.traceId === undefined ? undefined : { traceId: p.traceId }),
-				...(p.rootOnly === undefined ? undefined : { rootOnly: p.rootOnly }),
+				...Option.match(Option.fromUndefinedOr(p.hasError), {
+					onNone: () => undefined,
+					onSome: (hasError) => ({ hasError }),
+				}),
+				...Option.match(Option.fromUndefinedOr(p.minDurationMs), {
+					onNone: () => undefined,
+					onSome: (minDurationMs) => ({ minDurationMs }),
+				}),
+				...Option.match(Option.fromUndefinedOr(p.maxDurationMs), {
+					onNone: () => undefined,
+					onSome: (maxDurationMs) => ({ maxDurationMs }),
+				}),
+				...Option.match(Option.fromUndefinedOr(p.httpMethod), {
+					onNone: () => undefined,
+					onSome: (httpMethod) => ({ httpMethod }),
+				}),
+				...Option.match(Option.fromUndefinedOr(p.traceId), {
+					onNone: () => undefined,
+					onSome: (traceId) => ({ traceId }),
+				}),
+				...Option.match(Option.fromUndefinedOr(p.rootOnly), {
+					onNone: () => undefined,
+					onSome: (rootOnly) => ({ rootOnly }),
+				}),
 				...(attrs.length === 0 ? undefined : { attributeFilters: attrs }),
-				...(p.limit === undefined ? undefined : { limit: p.limit }),
-				...(p.offset === undefined ? undefined : { offset: p.offset }),
+				...Option.match(Option.fromUndefinedOr(p.limit), {
+					onNone: () => undefined,
+					onSome: (limit) => ({ limit }),
+				}),
+				...Option.match(Option.fromUndefinedOr(p.offset), {
+					onNone: () => undefined,
+					onSome: (offset) => ({ offset }),
+				}),
 			}).pipe(withEnvironment(p.environment)),
 			// `/v2/traces/search` matches root spans on an exact name and pages by
 			// cursor. The MCP tool searches spans by substring, takes a numeric
@@ -319,15 +352,16 @@ export const searchTraces = (p: {
 					(p.spanName !== undefined || (p.offset ?? 0) > 0 || firstAttr !== undefined)
 					? RemoteMcp.searchTraces(mcp, {
 							...p,
-							...(firstAttr === undefined
-								? undefined
-								: {
-										attributeKey: firstAttr.key,
-										...(firstAttr.mode === "exists" ||
-										(firstAttr.mode === undefined && firstAttr.value === "")
-											? undefined
-											: { attributeValue: firstAttr.value }),
-									}),
+							...Option.match(Option.fromUndefinedOr(firstAttr), {
+								onNone: () => undefined,
+								onSome: (firstAttr) => ({
+									attributeKey: firstAttr.key,
+									...(firstAttr.mode === "exists" ||
+									(firstAttr.mode === undefined && firstAttr.value === "")
+										? undefined
+										: { attributeValue: firstAttr.value }),
+								}),
+							}),
 						})
 					: Remote.searchTraces(v2, p)
 			},
@@ -367,9 +401,18 @@ const localFindErrors = (p: {
 	Effect.gen(function* () {
 		const rows = yield* obsFindErrors({
 			timeRange: p.range,
-			...(p.service === undefined ? undefined : { service: p.service }),
-			...(p.environment === undefined ? undefined : { environment: p.environment }),
-			...(p.limit === undefined ? undefined : { limit: p.limit }),
+			...Option.match(Option.fromUndefinedOr(p.service), {
+				onNone: () => undefined,
+				onSome: (service) => ({ service }),
+			}),
+			...Option.match(Option.fromUndefinedOr(p.environment), {
+				onNone: () => undefined,
+				onSome: (environment) => ({ environment }),
+			}),
+			...Option.match(Option.fromUndefinedOr(p.limit), {
+				onNone: () => undefined,
+				onSome: (limit) => ({ limit }),
+			}),
 		})
 		const serviceOf = new Map<string, string>()
 		if (rows.length > 0) {
@@ -408,9 +451,15 @@ export const errorDetail = (p: {
 		obsErrorDetail({
 			fingerprintHash: p.fingerprintHash,
 			timeRange: p.range,
-			...(p.service === undefined ? undefined : { service: p.service }),
+			...Option.match(Option.fromUndefinedOr(p.service), {
+				onNone: () => undefined,
+				onSome: (service) => ({ service }),
+			}),
 			includeTimeseries: true,
-			...(p.limit === undefined ? undefined : { limit: p.limit }),
+			...Option.match(Option.fromUndefinedOr(p.limit), {
+				onNone: () => undefined,
+				onSome: (limit) => ({ limit }),
+			}),
 		}),
 		({ mcp }) => RemoteMcp.errorDetail(mcp, p),
 		"error_detail_traces",
@@ -421,7 +470,10 @@ export const diagnoseService = (p: { serviceName: string; range: Range; environm
 		obsDiagnoseService({
 			serviceName: p.serviceName,
 			timeRange: p.range,
-			...(p.environment === undefined ? undefined : { environment: p.environment }),
+			...Option.match(Option.fromUndefinedOr(p.environment), {
+				onNone: () => undefined,
+				onSome: (environment) => ({ environment }),
+			}),
 		}),
 		({ mcp }) => RemoteMcp.diagnoseService(mcp, p),
 		"diagnose",
@@ -441,13 +493,34 @@ export const searchLogs = (p: {
 	dispatch(
 		obsSearchLogs({
 			timeRange: p.range,
-			...(p.service === undefined ? undefined : { service: p.service }),
-			...(p.severity === undefined ? undefined : { severity: p.severity }),
-			...(p.search === undefined ? undefined : { search: p.search }),
-			...(p.traceId === undefined ? undefined : { traceId: p.traceId }),
-			...(p.limit === undefined ? undefined : { limit: p.limit }),
-			...(p.offset === undefined ? undefined : { offset: p.offset }),
-			...(p.includeAttributes === undefined ? undefined : { includeAttributes: p.includeAttributes }),
+			...Option.match(Option.fromUndefinedOr(p.service), {
+				onNone: () => undefined,
+				onSome: (service) => ({ service }),
+			}),
+			...Option.match(Option.fromUndefinedOr(p.severity), {
+				onNone: () => undefined,
+				onSome: (severity) => ({ severity }),
+			}),
+			...Option.match(Option.fromUndefinedOr(p.search), {
+				onNone: () => undefined,
+				onSome: (search) => ({ search }),
+			}),
+			...Option.match(Option.fromUndefinedOr(p.traceId), {
+				onNone: () => undefined,
+				onSome: (traceId) => ({ traceId }),
+			}),
+			...Option.match(Option.fromUndefinedOr(p.limit), {
+				onNone: () => undefined,
+				onSome: (limit) => ({ limit }),
+			}),
+			...Option.match(Option.fromUndefinedOr(p.offset), {
+				onNone: () => undefined,
+				onSome: (offset) => ({ offset }),
+			}),
+			...Option.match(Option.fromUndefinedOr(p.includeAttributes), {
+				onNone: () => undefined,
+				onSome: (includeAttributes) => ({ includeAttributes }),
+			}),
 		}).pipe(withEnvironment(p.environment)),
 		// A numeric offset needs the MCP tool, which has no environment filter
 		// and no attributes; v2 then explains why --offset is unavailable.
@@ -469,10 +542,22 @@ export const mineLogPatterns = (p: {
 	dispatch(
 		obsMineLogPatterns({
 			timeRange: p.range,
-			...(p.service === undefined ? undefined : { service: p.service }),
-			...(p.severity === undefined ? undefined : { severity: p.severity }),
-			...(p.search === undefined ? undefined : { search: p.search }),
-			...(p.limit === undefined ? undefined : { limit: p.limit }),
+			...Option.match(Option.fromUndefinedOr(p.service), {
+				onNone: () => undefined,
+				onSome: (service) => ({ service }),
+			}),
+			...Option.match(Option.fromUndefinedOr(p.severity), {
+				onNone: () => undefined,
+				onSome: (severity) => ({ severity }),
+			}),
+			...Option.match(Option.fromUndefinedOr(p.search), {
+				onNone: () => undefined,
+				onSome: (search) => ({ search }),
+			}),
+			...Option.match(Option.fromUndefinedOr(p.limit), {
+				onNone: () => undefined,
+				onSome: (limit) => ({ limit }),
+			}),
 		}).pipe(withEnvironment(p.environment)),
 		// The MCP tool clusters a 10k-log sample server-side, as local mode does;
 		// it has no environment filter, so --env falls back to v2's 100-log page.
@@ -494,11 +579,26 @@ export const compareLogPatterns = (p: {
 		obsCompareLogPatterns({
 			before: p.before,
 			after: p.after,
-			...(p.service === undefined ? undefined : { service: p.service }),
-			...(p.severity === undefined ? undefined : { severity: p.severity }),
-			...(p.search === undefined ? undefined : { search: p.search }),
-			...(p.environment === undefined ? undefined : { environment: p.environment }),
-			...(p.limit === undefined ? undefined : { limit: p.limit }),
+			...Option.match(Option.fromUndefinedOr(p.service), {
+				onNone: () => undefined,
+				onSome: (service) => ({ service }),
+			}),
+			...Option.match(Option.fromUndefinedOr(p.severity), {
+				onNone: () => undefined,
+				onSome: (severity) => ({ severity }),
+			}),
+			...Option.match(Option.fromUndefinedOr(p.search), {
+				onNone: () => undefined,
+				onSome: (search) => ({ search }),
+			}),
+			...Option.match(Option.fromUndefinedOr(p.environment), {
+				onNone: () => undefined,
+				onSome: (environment) => ({ environment }),
+			}),
+			...Option.match(Option.fromUndefinedOr(p.limit), {
+				onNone: () => undefined,
+				onSome: (limit) => ({ limit }),
+			}),
 		}),
 		({ mcp }) => RemoteMcp.compareLogPatterns(mcp, p),
 		"list_logs",
@@ -513,9 +613,18 @@ export const findSlowTraces = (p: {
 	dispatch(
 		obsFindSlowTraces({
 			timeRange: p.range,
-			...(p.service === undefined ? undefined : { service: p.service }),
-			...(p.environment === undefined ? undefined : { environment: p.environment }),
-			...(p.limit === undefined ? undefined : { limit: p.limit }),
+			...Option.match(Option.fromUndefinedOr(p.service), {
+				onNone: () => undefined,
+				onSome: (service) => ({ service }),
+			}),
+			...Option.match(Option.fromUndefinedOr(p.environment), {
+				onNone: () => undefined,
+				onSome: (environment) => ({ environment }),
+			}),
+			...Option.match(Option.fromUndefinedOr(p.limit), {
+				onNone: () => undefined,
+				onSome: (limit) => ({ limit }),
+			}),
 		}),
 		({ mcp }) => RemoteMcp.findSlowTraces(mcp, p),
 		"slow_traces",
@@ -534,16 +643,20 @@ const localServiceMap = (p: {
 			p.service === undefined
 				? yield* obsServiceMap({
 						timeRange: p.range,
-						...(p.environment === undefined ? undefined : { environment: p.environment }),
+						...Option.match(Option.fromUndefinedOr(p.environment), {
+							onNone: () => undefined,
+							onSome: (environment) => ({ environment }),
+						}),
 					})
 				: yield* Effect.map(
 						executor.compiledQuery(
 							CH.compile(
 								CH.serviceDependenciesInvolvingServiceQuery({
 									serviceName: p.service,
-									...(p.environment === undefined
-										? undefined
-										: { deploymentEnv: p.environment }),
+									...Option.match(Option.fromUndefinedOr(p.environment), {
+										onNone: () => undefined,
+										onSome: (environment) => ({ deploymentEnv: environment }),
+									}),
 								}),
 								params,
 							),
@@ -568,7 +681,10 @@ const localServiceMap = (p: {
 				: CH.compile(
 						CH.serviceDbEdgesForServiceQuery({
 							serviceName: p.service,
-							...(p.environment === undefined ? undefined : { deploymentEnv: p.environment }),
+							...Option.match(Option.fromUndefinedOr(p.environment), {
+								onNone: () => undefined,
+								onSome: (environment) => ({ deploymentEnv: environment }),
+							}),
 						}),
 						params,
 					),
@@ -579,7 +695,10 @@ const localServiceMap = (p: {
 			CH.serviceExternalEdgesSQL(
 				{
 					serviceName: p.service,
-					...(p.environment === undefined ? undefined : { deploymentEnv: p.environment }),
+					...Option.match(Option.fromUndefinedOr(p.environment), {
+						onNone: () => undefined,
+						onSome: (environment) => ({ deploymentEnv: environment }),
+					}),
 				},
 				params,
 			),
@@ -609,10 +728,19 @@ export const attributeKeys = (p: {
 	dispatch(
 		obsAttributeKeys({
 			source: p.source,
-			...(p.scope === undefined ? undefined : { scope: p.scope }),
-			...(p.service === undefined ? undefined : { service: p.service }),
+			...Option.match(Option.fromUndefinedOr(p.scope), {
+				onNone: () => undefined,
+				onSome: (scope) => ({ scope }),
+			}),
+			...Option.match(Option.fromUndefinedOr(p.service), {
+				onNone: () => undefined,
+				onSome: (service) => ({ service }),
+			}),
 			timeRange: p.range,
-			...(p.limit === undefined ? undefined : { limit: p.limit }),
+			...Option.match(Option.fromUndefinedOr(p.limit), {
+				onNone: () => undefined,
+				onSome: (limit) => ({ limit }),
+			}),
 		}),
 		({ mcp }) => RemoteMcp.attributeKeys(mcp, p),
 		"attribute_keys",
@@ -629,11 +757,20 @@ export const attributeValues = (p: {
 	dispatch(
 		obsAttributeValues({
 			source: p.source,
-			...(p.scope === undefined ? undefined : { scope: p.scope }),
+			...Option.match(Option.fromUndefinedOr(p.scope), {
+				onNone: () => undefined,
+				onSome: (scope) => ({ scope }),
+			}),
 			key: p.key,
-			...(p.service === undefined ? undefined : { service: p.service }),
+			...Option.match(Option.fromUndefinedOr(p.service), {
+				onNone: () => undefined,
+				onSome: (service) => ({ service }),
+			}),
 			timeRange: p.range,
-			...(p.limit === undefined ? undefined : { limit: p.limit }),
+			...Option.match(Option.fromUndefinedOr(p.limit), {
+				onNone: () => undefined,
+				onSome: (limit) => ({ limit }),
+			}),
 		}),
 		({ mcp }) => RemoteMcp.attributeValues(mcp, p),
 		"attribute_values",
@@ -654,7 +791,10 @@ export const topOperations = (p: {
 				serviceName: p.serviceName,
 				metric: p.metric,
 				timeRange: p.range,
-				...(p.limit === undefined ? undefined : { limit: p.limit }),
+				...Option.match(Option.fromUndefinedOr(p.limit), {
+					onNone: () => undefined,
+					onSome: (limit) => ({ limit }),
+				}),
 			}),
 			(rows) =>
 				Arr.map(rows, (r): TopOperationRow => ({
@@ -1109,7 +1249,10 @@ const remoteMetricSeries = (client: MapleV2Client, p: MetricSeriesInput) =>
 		const list = yield* Remote.listMetrics(client, {
 			range: p.range,
 			search: p.name,
-			...(p.service === undefined ? undefined : { service: p.service }),
+			...Option.match(Option.fromUndefinedOr(p.service), {
+				onNone: () => undefined,
+				onSome: (service) => ({ service }),
+			}),
 			limit: 100,
 		})
 		const found = Arr.findFirst(list, (m) => m.metricName === p.name)
@@ -1130,7 +1273,10 @@ const remoteMetricSeries = (client: MapleV2Client, p: MetricSeriesInput) =>
 			metricType,
 			aggregation: rate ? "rate" : "avg",
 			bucketSeconds: p.bucketSeconds,
-			...(p.service === undefined ? undefined : { service: p.service }),
+			...Option.match(Option.fromUndefinedOr(p.service), {
+				onNone: () => undefined,
+				onSome: (service) => ({ service }),
+			}),
 		})
 		return {
 			_tag: "found",
@@ -1168,8 +1314,14 @@ export const metricExemplars = (p: MetricExemplarsInput) =>
 			bucketSeconds: p.bucketSeconds,
 			...(p.service ? { service: p.service } : undefined),
 			...(p.environment ? { environment: p.environment } : undefined),
-			...(p.perBucket === undefined ? undefined : { perBucket: p.perBucket }),
-			...(p.limit === undefined ? undefined : { limit: p.limit }),
+			...Option.match(Option.fromUndefinedOr(p.perBucket), {
+				onNone: () => undefined,
+				onSome: (perBucket) => ({ perBucket }),
+			}),
+			...Option.match(Option.fromUndefinedOr(p.limit), {
+				onNone: () => undefined,
+				onSome: (limit) => ({ limit }),
+			}),
 		}),
 		({ mcp }) => RemoteMcp.metricExemplars(mcp, p),
 		"metric_exemplars",
@@ -1188,7 +1340,10 @@ export const promqlQuery = (p: {
 			RemoteMcp.queryPromql(mcp, {
 				query: p.query,
 				range: p.window.range,
-				...(p.step === undefined ? undefined : { step: p.step }),
+				...Option.match(Option.fromUndefinedOr(p.step), {
+					onNone: () => undefined,
+					onSome: (step) => ({ step }),
+				}),
 				instant: p.window.stepMs === 0,
 			}),
 		"query_promql",

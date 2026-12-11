@@ -5,7 +5,7 @@ import type { Html } from "effect/ui/html"
 import { formatNumber } from "@maple/domain/format"
 import { countLabel } from "@maple/ui/lib/format"
 import { cn } from "@maple/ui/lib/utils"
-import { Array as Arr, String as Str } from "effect"
+import { Array as Arr, String as Str, Option } from "effect"
 import { badgeVariants } from "../badge.styles"
 import { collapsiblePanelStyles } from "../collapsible.styles"
 import { emptyMessageStyles } from "../empty.styles"
@@ -65,7 +65,9 @@ const RowAction = <M>(h: Html.H<M>, text: string, labelText: string, isPressed: 
 	h.button
 		.attrs({
 			"aria-label": labelText,
-			"aria-pressed": isPressed === undefined ? undefined : `${isPressed}`,
+			"aria-pressed": Option.getOrUndefined(
+				Option.map(Option.fromUndefinedOr(isPressed), (isPressed) => `${isPressed}` as const),
+			),
 			class: cn(
 				badgeVariants({
 					variant: "tag",
@@ -128,7 +130,7 @@ const OptionIcon = <M>(h: Html.H<M>, config: FilterSectionConfig<M>, name: strin
 		const color = config.getOptionIconColor?.(name)
 		return Icon(h, iconName, {
 			className: cn("size-3.5 shrink-0", isExcluded && "opacity-40"),
-			style: color === undefined ? undefined : { color },
+			style: Option.getOrUndefined(Option.map(Option.fromUndefinedOr(color), (color) => ({ color }))),
 		})
 	}
 	return config.renderOptionIcon?.(name) ?? false
@@ -316,7 +318,10 @@ export const FilterSection = <M>(h: Html.H<M>, config: FilterSectionConfig<M>) =
 		search: isSearchable ? state.search : "",
 		isShowingAll: state.isShowingAll,
 		maxVisible: config.maxVisible ?? 5,
-		...(config.getOptionLabel !== undefined && { labelOf: config.getOptionLabel }),
+		...Option.match(Option.fromUndefinedOr(config.getOptionLabel), {
+			onNone: () => undefined,
+			onSome: (getOptionLabel) => ({ labelOf: getOptionLabel }),
+		}),
 	})
 	const panelId = `filter-section-${config.title}-panel`
 	const toSections = config.toSectionsMessage

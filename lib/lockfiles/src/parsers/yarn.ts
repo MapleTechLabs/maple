@@ -83,7 +83,7 @@ const relationOf = (manifest: ManifestDeps, specs: ReadonlyArray<Specifier>): Re
 const parseYarnV1 = (blocks: ReadonlyArray<Block>, manifest: ManifestDeps) => {
 	const packages = Arr.flatMap(blocks, (block): ReadonlyArray<LockedPackage> => {
 		const first = block.specifiers[0]
-		const name = first === undefined ? undefined : registryName(first)
+		const name = Option.getOrUndefined(Option.map(Option.fromUndefinedOr(first), registryName))
 		if (name === undefined || block.version === undefined || !isRegistryVersion(block.version)) return []
 		return [pkg("npm", name, block.version, relationOf(manifest, block.specifiers))]
 	})

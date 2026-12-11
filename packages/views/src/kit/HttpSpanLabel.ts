@@ -7,6 +7,7 @@ import { Badge } from "./Display"
 import { HttpMethodBadge } from "./HttpMethodBadge"
 import { Icon } from "./Icon"
 import { MiddleTruncate } from "./MiddleTruncate"
+import { Option } from "effect"
 
 // `HttpSpanLabel` (Effect UI): an HTTP span's method and route as one label;
 // a span that is not HTTP shows its name.
@@ -38,10 +39,14 @@ const OutgoingGlyph = <M>(h: Html.H<M>) =>
 export const HttpSpanLabel = <M>(h: Html.H<M>, options: HttpSpanLabelOptions) => {
 	const info = getHttpInfo({
 		spanName: options.spanName,
-		...(options.spanAttributes === undefined
-			? undefined
-			: { spanAttributes: { ...options.spanAttributes } }),
-		...(options.spanKind === undefined ? undefined : { spanKind: options.spanKind }),
+		...Option.match(Option.fromUndefinedOr(options.spanAttributes), {
+			onNone: () => undefined,
+			onSome: (spanAttributes) => ({ spanAttributes: { ...spanAttributes } }),
+		}),
+		...Option.match(Option.fromUndefinedOr(options.spanKind), {
+			onNone: () => undefined,
+			onSome: (spanKind) => ({ spanKind }),
+		}),
 	})
 	if (info === null)
 		return h.span

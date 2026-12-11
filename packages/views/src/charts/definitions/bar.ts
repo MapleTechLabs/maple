@@ -157,16 +157,23 @@ export const buildQueryBuilderBar = (spec: BarSpec): BuiltChart<BarCell, ChartVa
 		visibleKeys,
 		unit,
 		stacked: spec.stacked,
-		...(axis === undefined
-			? undefined
-			: {
-					logScale: axis.logScale,
-					...(axis.softMin === null ? undefined : { softMin: axis.softMin }),
-					...(axis.softMax === null ? undefined : { softMax: axis.softMax }),
-					...(axis.max === undefined ? undefined : { max: axis.max }),
-					...(axis.zeroLabel === undefined ? undefined : { zeroLabel: axis.zeroLabel }),
-					thresholds: axis.thresholds,
+		...Option.match(Option.fromUndefinedOr(axis), {
+			onNone: () => undefined,
+			onSome: (axis) => ({
+				logScale: axis.logScale,
+				...(axis.softMin === null ? undefined : { softMin: axis.softMin }),
+				...(axis.softMax === null ? undefined : { softMax: axis.softMax }),
+				...Option.match(Option.fromUndefinedOr(axis.max), {
+					onNone: () => undefined,
+					onSome: (max) => ({ max }),
 				}),
+				...Option.match(Option.fromUndefinedOr(axis.zeroLabel), {
+					onNone: () => undefined,
+					onSome: (zeroLabel) => ({ zeroLabel }),
+				}),
+				thresholds: axis.thresholds,
+			}),
+		}),
 	})
 	const floor = yAxis.domain[0]
 	const floored = (value: number) => Math.max(floor, value)

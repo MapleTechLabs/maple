@@ -1,4 +1,4 @@
-import { Clock, Effect } from "effect"
+import { Clock, Effect, Option } from "effect"
 import { HttpClient } from "effect/http"
 import {
 	makeWarehouseExecutor,
@@ -31,8 +31,14 @@ export const localDriverError = (error: LocalQueryError): WarehouseDriverError =
 				reason: "server",
 				status: error.status,
 				message: error.message,
-				...(error.code === undefined ? undefined : { code: error.code }),
-				...(error.type === undefined ? undefined : { type: error.type }),
+				...Option.match(Option.fromUndefinedOr(error.code), {
+					onNone: () => undefined,
+					onSome: (code) => ({ code }),
+				}),
+				...Option.match(Option.fromUndefinedOr(error.type), {
+					onNone: () => undefined,
+					onSome: (type) => ({ type }),
+				}),
 				cause: error,
 			})
 		case "@maple/query-engine/LocalQueryMalformedResponse":

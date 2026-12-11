@@ -769,7 +769,10 @@ export const normalizeStatusPageConfig = (config: StatusPageConfig) => {
 			border: hexOrNull(theme.border),
 		},
 		components: Arr.map(config.components, (component) => ({
-			...(component.id === undefined ? undefined : { id: component.id }),
+			...Option.match(Option.fromUndefinedOr(component.id), {
+				onNone: () => undefined,
+				onSome: (id) => ({ id }),
+			}),
 			name: Str.trim(component.name),
 			description: textOrNull(component.description),
 			group: textOrNull(component.group),
@@ -895,7 +898,9 @@ export const diffStatusPageConfig = (
 			(c) => c.name,
 		),
 		updated: Arr.flatMap(after.components, (component) => {
-			const previous = component.id === undefined ? undefined : existing.get(component.id)
+			const previous = Option.getOrUndefined(
+				Option.map(Option.fromUndefinedOr(component.id), (id) => existing.get(id)),
+			)
 			if (previous === undefined) return []
 			const changed = Arr.some(
 				COMPONENT_CONFIG_FIELDS,

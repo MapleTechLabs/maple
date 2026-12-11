@@ -114,8 +114,9 @@ export const buildReports = (
 			SEVERITY_ORDER.indexOf(b.severity.overall_severity),
 	)
 	const pending = Arr.filter(findings, (f): f is NeedsValidation => f.verdict === "needs_validation")
-	const modeLine =
-		input.executionProfile === undefined ? undefined : executionModeLine(input.executionProfile)
+	const modeLine = Option.getOrUndefined(
+		Option.map(Option.fromUndefinedOr(input.executionProfile), executionModeLine),
+	)
 	// Why execution-bound leads stay here: the run-level reason, beside each record's own blocker.
 	const executionNote =
 		modeLine === undefined || input.executionProfile?.mode !== "source_only"

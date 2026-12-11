@@ -358,12 +358,11 @@ describe("serviceMap in local mode", () => {
 			const { result, sqls } = yield* run()
 			assert.strictEqual(result.edges.length, 2)
 			assert.deepStrictEqual(
-				result.databases === undefined
-					? undefined
-					: Arr.map(
-							result.databases,
-							(d) => `${d.sourceService} -> ${d.dbSystem}/${d.dbNamespace}`,
-						),
+				Option.getOrUndefined(
+					Option.map(Option.fromUndefinedOr(result.databases), (databases) =>
+						Arr.map(databases, (d) => `${d.sourceService} -> ${d.dbSystem}/${d.dbNamespace}`),
+					),
+				),
 				["api -> postgresql/shop"],
 			)
 			assert.strictEqual(result.external, undefined)
@@ -386,9 +385,11 @@ describe("serviceMap in local mode", () => {
 			)
 			assert.strictEqual(result.databases?.length, 1)
 			assert.deepStrictEqual(
-				result.external === undefined
-					? undefined
-					: Arr.map(result.external, (e) => `${e.targetType} ${e.targetName}`),
+				Option.getOrUndefined(
+					Option.map(Option.fromUndefinedOr(result.external), (external) =>
+						Arr.map(external, (e) => `${e.targetType} ${e.targetName}`),
+					),
+				),
 				["http api.stripe.com"],
 			)
 		}),

@@ -104,8 +104,11 @@ export const OtpField = <M, const C extends View.Children<M>>(
 		h.div
 			.attrs({
 				"aria-label": config.label,
-				"aria-invalid":
-					config.isInvalid === undefined ? undefined : config.isInvalid ? "true" : "false",
+				"aria-invalid": Option.getOrUndefined(
+					Option.map(Option.fromUndefinedOr(config.isInvalid), (isInvalid) =>
+						isInvalid ? "true" : "false",
+					),
+				),
 				"aria-labelledby": config.labelledBy,
 				class: cn(otpFieldStyles, config.className),
 				...fillAttributes(

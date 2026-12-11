@@ -161,7 +161,7 @@ export const evaluationWindow = (p: {
 			}),
 		)
 	}
-	const requested = p.step === undefined ? undefined : parseStepMs(p.step)
+	const requested = Option.getOrUndefined(Option.map(Option.fromUndefinedOr(p.step), parseStepMs))
 	if (p.step !== undefined && requested === undefined) {
 		return Effect.fail(
 			new CliUsageError({
@@ -253,7 +253,10 @@ const capSeries = (all: ReadonlyArray<RawSeries>): ReadonlyArray<typeof PromqlSe
 				v: encodeSample(p.v),
 			})),
 			totalPoints: series.points.length,
-			...(stats === undefined ? undefined : { stats }),
+			...Option.match(Option.fromUndefinedOr(stats), {
+				onNone: () => undefined,
+				onSome: (stats) => ({ stats }),
+			}),
 		}
 	})
 }

@@ -171,7 +171,9 @@ describe("publicProductOf", () => {
 		const [acmeConfig] = Result.getOrThrow(
 			parseProducts(JSON.stringify([{ ...ACME, emailMarkUrl: "https://cdn.acme.test/mark.png" }])),
 		)
-		expect(acmeConfig === undefined ? undefined : publicProductOf(acmeConfig)).toEqual({
+		expect(
+			Option.getOrUndefined(Option.map(Option.fromUndefinedOr(acmeConfig), publicProductOf)),
+		).toEqual({
 			id: "acme",
 			name: "Acme",
 			appUrl: "https://app.acme.test/",

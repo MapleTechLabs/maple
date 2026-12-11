@@ -107,9 +107,11 @@ describe("current local schema identity", () => {
 			Arr.findFirst(LOCAL_SCHEMA_MANIFEST.objects, (object) => object.name === "logs"),
 		)
 		expect(
-			logs === undefined
-				? undefined
-				: Arr.some(logs.columns, (column) => Str.startsWith("idx_")(column.name)),
+			Option.getOrUndefined(
+				Option.map(Option.fromUndefinedOr(logs), (logs) =>
+					Arr.some(logs.columns, (column) => Str.startsWith("idx_")(column.name)),
+				),
+			),
 		).toBe(false)
 		expect(logs?.indexes).toContain("idx_lower_body")
 		const serviceMapIngress = Option.getOrUndefined(
@@ -311,7 +313,11 @@ describe("current local schema identity", () => {
 		expect(productEvents?.ttl).toContain("365 DAY")
 		expect(productEvents?.indexes).toEqual(["idx_event_name", "idx_user_id", "idx_trace_id"])
 		expect(
-			productEvents === undefined ? undefined : Arr.map(productEvents.columns, (column) => column.name),
+			Option.getOrUndefined(
+				Option.map(Option.fromUndefinedOr(productEvents), (productEvents) =>
+					Arr.map(productEvents.columns, (column) => column.name),
+				),
+			),
 		).toEqual([
 			"OrgId",
 			"Timestamp",
@@ -774,7 +780,11 @@ describe("local migration registry", () => {
 			expect(migration?.dispositions[0]?.name).toBe("local store")
 			// Every count check compares against a key the source measured.
 			const measured = new Set(
-				step.counts === undefined ? undefined : Arr.map(step.counts.measure, ([key]) => key),
+				Option.getOrUndefined(
+					Option.map(Option.fromUndefinedOr(step.counts), (counts) =>
+						Arr.map(counts.measure, ([key]) => key),
+					),
+				),
 			)
 			for (const check of step.counts?.checks ?? []) expect(measured.has(check.key)).toBe(true)
 			// Every statement is idempotent, so a resumed apply lands where it left off. MODIFY TTL

@@ -444,7 +444,10 @@ const relayMessage = Effect.fn("ChatBotRelay.relayTurn")(function* <R>(
 				displayName: message.author.displayName,
 				// Only ever the user the HOST resolved from its own database: this is who the turn
 				// runs as.
-				...(linkedUserId === undefined ? undefined : { actingUserId: linkedUserId }),
+				...Option.match(Option.fromUndefinedOr(linkedUserId), {
+					onNone: () => undefined,
+					onSome: (linkedUserId) => ({ actingUserId: linkedUserId }),
+				}),
 			},
 		})
 		.pipe(

@@ -1,7 +1,7 @@
 // The warehouse reads behind the MCP hub (`/mcp-servers`, a server's overview, its tool page, its sessions).
 // The API already returns epoch-ms times and nanosecond durations, so these pass through.
 
-import { Effect, Schema } from "effect"
+import { Effect, Schema, Option } from "effect"
 import {
 	McpClientKind,
 	McpOverviewRequest,
@@ -61,8 +61,14 @@ export type McpSessionInput = typeof McpSessionInput.Type
 
 /** Absent optionals stay absent on the wire. */
 const selection = (input: { client?: string | undefined; kind?: McpClientKind | undefined }) => ({
-	...(input.client !== undefined && { client: input.client }),
-	...(input.kind !== undefined && { kind: input.kind }),
+	...Option.match(Option.fromUndefinedOr(input.client), {
+		onNone: () => undefined,
+		onSome: (client) => ({ client }),
+	}),
+	...Option.match(Option.fromUndefinedOr(input.kind), {
+		onNone: () => undefined,
+		onSome: (kind) => ({ kind }),
+	}),
 })
 
 export const getMcpServers = Effect.fn("Mcp.servers")(function* ({
@@ -91,7 +97,10 @@ export const getMcpOverview = Effect.fn("Mcp.overview")(function* ({ data }: { d
 					endTime: input.endTime,
 					bucketSeconds: input.bucketSeconds,
 					...selection(input),
-					...(input.search !== undefined && { search: input.search }),
+					...Option.match(Option.fromUndefinedOr(input.search), {
+						onNone: () => undefined,
+						onSome: (search) => ({ search }),
+					}),
 					...(input.failingOnly === true && { failingOnly: true }),
 				}),
 			})
@@ -131,7 +140,10 @@ export const getMcpSessions = Effect.fn("Mcp.sessions")(function* ({ data }: { d
 					endTime: input.endTime,
 					bucketSeconds: input.bucketSeconds,
 					...selection(input),
-					...(input.search !== undefined && { search: input.search }),
+					...Option.match(Option.fromUndefinedOr(input.search), {
+						onNone: () => undefined,
+						onSome: (search) => ({ search }),
+					}),
 					...(input.failingOnly === true && { failingOnly: true }),
 				}),
 			})

@@ -147,7 +147,9 @@ export const viewOf = (props: NativePageProps): TraceView => {
 /** The hash's `spanId` in the rendered tree. */
 export const selectedSpanOf = (props: NativePageProps, trace: TraceData) => {
 	const spanId = queryOf(props.context.location).get("spanId") || undefined
-	return spanId === undefined ? undefined : findSpanById(trace.rootSpans, spanId)
+	return Option.getOrUndefined(
+		Option.map(Option.fromUndefinedOr(spanId), (spanId) => findSpanById(trace.rootSpans, spanId)),
+	)
 }
 
 export const LocalTraceDetailDef = Html.component({

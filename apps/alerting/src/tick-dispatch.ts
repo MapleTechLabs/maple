@@ -4,7 +4,7 @@
  * over a self service binding instead, and that invocation is placed.
  */
 import { authorizeWebSelfHop, dispatchSelfHop, readBoundedFailureBody } from "@maple/infra/self-hop"
-import { Effect, Schema } from "effect"
+import { Effect, Schema, Option } from "effect"
 import { HttpClientRequest } from "effect/http"
 import { isLaneOf, type TickLane } from "./schedule.ts"
 
@@ -87,7 +87,10 @@ export const dispatchTick = Effect.fn("alerting.dispatch_tick")(function* (
 					new TickDispatchError({
 						message: "Placed tick request failed",
 						failure: error.failure,
-						...(error.cause === undefined ? undefined : { cause: error.cause }),
+						...Option.match(Option.fromUndefinedOr(error.cause), {
+							onNone: () => undefined,
+							onSome: (cause) => ({ cause }),
+						}),
 					}),
 				),
 		}),
@@ -104,13 +107,16 @@ export const dispatchTick = Effect.fn("alerting.dispatch_tick")(function* (
 	const body = yield* readBoundedFailureBody(response)
 	yield* Effect.annotateCurrentSpan({
 		"http.response.status_code": response.status,
-		...(ray === undefined ? undefined : { "maple.alerting.tick_ray": ray }),
+		...Option.match(Option.fromUndefinedOr(ray), {
+			onNone: () => undefined,
+			onSome: (ray) => ({ "maple.alerting.tick_ray": ray }),
+		}),
 		...(body === "" ? undefined : { "maple.alerting.tick_body": body }),
 	})
 	return yield* new TickDispatchError({
 		message: `Placed tick answered ${response.status}`,
 		status: response.status,
-		...(ray === undefined ? undefined : { ray }),
+		...Option.match(Option.fromUndefinedOr(ray), { onNone: () => undefined, onSome: (ray) => ({ ray }) }),
 		...(body === "" ? undefined : { body }),
 	})
 })

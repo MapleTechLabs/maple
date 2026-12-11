@@ -3,7 +3,7 @@
 // hosted service also pushes some range functions down to ClickHouse; the answer is the same
 // without them, so local mode reads buckets only.
 
-import { Effect, Result, Array as Arr } from "effect"
+import { Effect, Result, Array as Arr, Option } from "effect"
 import {
 	DEFAULT_LIMITS,
 	evaluate,
@@ -34,7 +34,13 @@ const CATALOG_LIMIT = 50_000
 const CONCURRENCY = 4
 
 const refuse = (message: string, hint?: string) =>
-	new CliUsageError({ message, ...(hint === undefined ? undefined : { hint }) })
+	new CliUsageError({
+		message,
+		...Option.match(Option.fromUndefinedOr(hint), {
+			onNone: () => undefined,
+			onSome: (hint) => ({ hint }),
+		}),
+	})
 
 const readCatalog = (window: { readonly startMs: number; readonly endMs: number }) =>
 	Effect.gen(function* () {

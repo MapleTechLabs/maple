@@ -102,9 +102,12 @@ export const mergeLogContext = (
 /** The trace's window as the request sends it: whole-second bounds snapped to 15 s. */
 export const traceWindow = (timestamp: string) => {
 	const window = computeTraceTimeWindow(timestamp)
-	return window === undefined
-		? undefined
-		: { startTime: snapTimestamp(window.startTime), endTime: snapTimestamp(window.endTime) }
+	return Option.getOrUndefined(
+		Option.map(Option.fromUndefinedOr(window), (window) => ({
+			startTime: snapTimestamp(window.startTime),
+			endTime: snapTimestamp(window.endTime),
+		})),
+	)
 }
 
 export const traceLogsInput = (

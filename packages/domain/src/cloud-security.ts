@@ -121,7 +121,7 @@ export const cloudFindingSeverityOfScore = (score: number): CloudFindingSeverity
 
 /** Security Hub and Inspector labels; anything unrecognised (`UNTRIAGED`) reads as info. */
 export const cloudFindingSeverityOfLabel = (label: string | undefined): CloudFindingSeverity => {
-	switch (label === undefined ? undefined : Str.toUpperCase(label)) {
+	switch (Option.getOrUndefined(Option.map(Option.fromUndefinedOr(label), Str.toUpperCase))) {
 		case "CRITICAL":
 			return "critical"
 		case "HIGH":

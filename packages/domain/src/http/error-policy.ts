@@ -1,4 +1,4 @@
-import { Predicate, Record, Schema } from "effect"
+import { Predicate, Record, Schema, Option } from "effect"
 
 /** Recovery actions understood by both the HTTP boundary and Maple clients. */
 export const HttpErrorRecovery = Schema.Literals([
@@ -162,9 +162,10 @@ export const makeExactPublicHttpErrorBodySchema = <
 		retryable: Schema.Literal(policy.retry !== "never"),
 		recovery: Schema.Literal(policy.recovery),
 		// Only errors with a `publicDetails` allowlist ever send `details`.
-		...(detailFields === undefined
-			? undefined
-			: { details: Schema.optionalKey(Schema.Struct(detailFields)) }),
+		...Option.match(Option.fromUndefinedOr(detailFields), {
+			onNone: () => undefined,
+			onSome: (detailFields) => ({ details: Schema.optionalKey(Schema.Struct(detailFields)) }),
+		}),
 	})
 
 /** Runtime contract for a public error body when its exact tag/status are not known statically. */
@@ -365,12 +366,20 @@ export const publicHttpErrorBody = <Error extends SelfDescribingHttpError>(
 	error: Error,
 ): PublicHttpErrorBody<Error["_tag"], PublicHttpErrorStatusOf<Error>> => {
 	const policy = publicHttpErrorPolicy(error)
-	const retryAfterSeconds =
-		policy.retryAfterSeconds === undefined ? undefined : resolve(policy.retryAfterSeconds, error)
-	const retryAt = policy.retryAt === undefined ? undefined : resolve(policy.retryAt, error)
-	const param = policy.param === undefined ? undefined : resolve(policy.param, error)
-	const details =
-		policy.publicDetails === undefined ? undefined : publicDetails(policy.publicDetails, error)
+	const retryAfterSeconds = Option.getOrUndefined(
+		Option.map(Option.fromUndefinedOr(policy.retryAfterSeconds), (retryAfterSeconds) =>
+			resolve(retryAfterSeconds, error),
+		),
+	)
+	const retryAt = Option.getOrUndefined(
+		Option.map(Option.fromUndefinedOr(policy.retryAt), (retryAt) => resolve(retryAt, error)),
+	)
+	const param = Option.getOrUndefined(
+		Option.map(Option.fromUndefinedOr(policy.param), (param) => resolve(param, error)),
+	)
+	const details = Option.getOrUndefined(
+		Option.map(Option.fromUndefinedOr(policy.publicDetails), (value) => publicDetails(value, error)),
+	)
 
 	return {
 		_tag: error._tag,

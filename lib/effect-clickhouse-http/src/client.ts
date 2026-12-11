@@ -234,7 +234,13 @@ export const make = (
 					stats,
 					rows: decodeRows(
 						body,
-						{ ...info, ...(exceptionTag === undefined ? undefined : { exceptionTag }) },
+						{
+							...info,
+							...Option.match(Option.fromUndefinedOr(exceptionTag), {
+								onNone: () => undefined,
+								onSome: (exceptionTag) => ({ exceptionTag }),
+							}),
+						},
 						options.limits ?? {},
 						stats,
 					),

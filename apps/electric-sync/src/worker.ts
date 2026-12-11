@@ -7,7 +7,7 @@ import { cachedRecoverable } from "@maple/infra/cached-recoverable"
 import { resolveWorkerEnv } from "@maple/infra/secret-guard"
 import { WorkerTelemetry } from "@maple/infra/worker-telemetry"
 import * as Cloudflare from "@alchemy.run/cloudflare"
-import { Effect, Layer, Scope } from "effect"
+import { Effect, Layer, Scope, Option } from "effect"
 import { FetchHttpClient, HttpRouter } from "effect/http"
 import { electricSyncConfiguredEnv } from "./resources/env"
 import { ELECTRIC_SYNC_CORS_OPTIONS } from "./routes/cors"
@@ -22,7 +22,10 @@ const props = Effect.gen(function* () {
 		...mapleWorkerProps("electric-sync", stack),
 		workersDev: true,
 		// Custom domain, not a zone route: routes create no DNS, so pr hosts would NXDOMAIN.
-		...(domains.sync === undefined ? undefined : { domain: domains.sync }),
+		...Option.match(Option.fromUndefinedOr(domains.sync), {
+			onNone: () => undefined,
+			onSome: (sync) => ({ domain: sync }),
+		}),
 		env: yield* resolveWorkerEnv("electric-sync", electricSyncConfiguredEnv(stage, region, domains)),
 	}
 })

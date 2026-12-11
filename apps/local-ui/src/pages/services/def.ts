@@ -151,7 +151,7 @@ export const visibleEntries = (
 	filters: ServicesFilters,
 ): ReadonlyArray<ServiceCatalogEntry> => {
 	const all = Option.getOrElse(AsyncResult.value(catalog), () => [])
-	const needle = filters.search === undefined ? undefined : Str.toLowerCase(filters.search)
+	const needle = Option.getOrUndefined(Option.map(Option.fromUndefinedOr(filters.search), Str.toLowerCase))
 	return needle ? Arr.filter(all, (entry) => Str.includes(needle)(Str.toLowerCase(entry.serviceName))) : all
 }
 

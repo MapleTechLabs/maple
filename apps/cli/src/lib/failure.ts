@@ -192,7 +192,10 @@ export const describeFailure = (error: unknown): FailureReport => {
 		return {
 			tag: "@maple/cli/ModeError",
 			message: messageOf(mode),
-			...(hint === undefined ? undefined : { hint }),
+			...Option.match(Option.fromUndefinedOr(hint), {
+				onNone: () => undefined,
+				onSome: (hint) => ({ hint }),
+			}),
 			expected: true,
 		}
 	}
@@ -203,7 +206,10 @@ export const describeFailure = (error: unknown): FailureReport => {
 		return {
 			tag,
 			message: messageOf(error),
-			...(hint === undefined ? undefined : { hint }),
+			...Option.match(Option.fromUndefinedOr(hint), {
+				onNone: () => undefined,
+				onSome: (hint) => ({ hint }),
+			}),
 			expected: (numberField(error, "status") ?? 500) < 500,
 		}
 	}
@@ -214,7 +220,10 @@ export const describeFailure = (error: unknown): FailureReport => {
 		return {
 			tag,
 			message: messageOf(error),
-			...(hint === undefined ? undefined : { hint }),
+			...Option.match(Option.fromUndefinedOr(hint), {
+				onNone: () => undefined,
+				onSome: (hint) => ({ hint }),
+			}),
 			expected: true,
 		}
 	}

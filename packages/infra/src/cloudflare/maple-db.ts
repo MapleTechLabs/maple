@@ -13,7 +13,7 @@ import * as Secrets from "../secrets.ts"
 import { type MapleDbResources, stageDeployment } from "./stack.ts"
 import { type MapleDbConsumer, type MapleStage, resolveHyperdriveRefId, resolveWorkerName } from "./stage.ts"
 import { MAPLE_DB_BINDING } from "./worker-runtime.ts"
-import { String as Str } from "effect"
+import { String as Str, Option } from "effect"
 
 /** What the dev stages' managed Hyperdrive config reads from the deploy's environment. */
 export const managedDbSecrets = Secrets.MaplePgUrl.requiredValue
@@ -89,9 +89,11 @@ export const refMapleDbHyperdrives = (
 ): Record<MapleDbConsumer, Cloudflare.Hyperdrive.Connection> | undefined => {
 	const lookup = (consumer: MapleDbConsumer) => {
 		const hyperdriveId = resolveHyperdriveRefId(stage, consumer)
-		return hyperdriveId === undefined
-			? undefined
-			: Cloudflare.Hyperdrive.Connection.lookup({ hyperdriveId })
+		return Option.getOrUndefined(
+			Option.map(Option.fromUndefinedOr(hyperdriveId), (hyperdriveId) =>
+				Cloudflare.Hyperdrive.Connection.lookup({ hyperdriveId }),
+			),
+		)
 	}
 	const api = lookup("api")
 	const ai = lookup("ai")

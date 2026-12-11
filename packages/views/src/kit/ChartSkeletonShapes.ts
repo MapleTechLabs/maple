@@ -1,7 +1,7 @@
 // Effect UI is a public preview: every API is experimental by design here.
 // @effect-diagnostics experimentalApiUsage:off
 import type { Html } from "effect/ui/html"
-import { Array as Arr, Record as Rec } from "effect"
+import { Array as Arr, Record as Rec, Option } from "effect"
 import { styleText } from "./style-text"
 
 // The heatmap, hbar, funnel, drop-off, paths, pie, gauge and stat ghosts of `ChartSkeleton`
@@ -15,7 +15,10 @@ const svgAttrs = (entries: Readonly<Record<string, string | number>>): Record<st
 	Rec.map(entries, (value) => String(value))
 
 const Stub = <M>(h: Html.H<M>, className: string, style?: Readonly<Record<string, string>>) =>
-	h.div.attrs({ class: className, style: style === undefined ? undefined : styleText(style) })
+	h.div.attrs({
+		class: className,
+		style: Option.getOrUndefined(Option.map(Option.fromUndefinedOr(style), styleText)),
+	})
 
 export const HeatmapGhost = <M>(h: Html.H<M>) =>
 	h.div

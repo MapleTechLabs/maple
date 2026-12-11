@@ -202,7 +202,10 @@ export const buildBenchOverview = (spec: BenchSpec): BuiltChart<Row, ChartValue,
 					: [],
 			marks,
 			scales: { x: xScale(axisContext), y: yOf(spec, rows, rateLabel) },
-			...(spec.marginLeft === undefined ? undefined : { margin: { left: spec.marginLeft } }),
+			...Option.match(Option.fromUndefinedOr(spec.marginLeft), {
+				onNone: () => undefined,
+				onSome: (marginLeft) => ({ margin: { left: marginLeft } }),
+			}),
 			focus: "group-x",
 			focusRing: false,
 			// TODO(tooltip-anchor): anchor the card on the focus store; it follows the pointer.

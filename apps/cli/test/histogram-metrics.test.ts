@@ -607,7 +607,10 @@ describeWithChdb("histogram metrics", () => {
 				metricType: "histogram",
 				fromMs: 0,
 				toMs: 5 * MINUTE_MS,
-				...(options === undefined ? undefined : { options }),
+				...Option.match(Option.fromUndefinedOr(options), {
+					onNone: () => undefined,
+					onSome: (options) => ({ options }),
+				}),
 			})
 		expect(breakdown("org_grouped", { groupByAttributeKey: "route", rankBy: "sum" })).toEqual([
 			["/b", 35, 70, 2],

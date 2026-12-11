@@ -11,7 +11,7 @@ import { LoadFailure } from "@maple/views/data/load-failure"
 import { RELOAD_SPIN, SEARCH_DEBOUNCE } from "@maple/views/data/timing.helpers"
 import { FilterSectionsMessage, FilterSectionsModel } from "@maple/views/kit/filters/FilterSections"
 import { METRIC_TYPE_COLORS } from "@maple/views/kit/metric-type.helpers"
-import { Array as Arr, Duration, Effect, Schema } from "effect"
+import { Array as Arr, Duration, Effect, Schema, Option } from "effect"
 import { HttpClient } from "effect/http"
 import { AsyncResult } from "effect/reactivity"
 import { NativePageProps, rangeOf } from "../../context"
@@ -192,7 +192,12 @@ export const listArgsOf = (props: NativePageProps, window: WindowResult) => {
 
 export const summaryArgsOf = (props: NativePageProps, window: WindowResult) => {
 	const base = windowArgs(props, window)
-	return base === undefined ? undefined : { service: metricsFiltersOf(props).service ?? null, ...base }
+	return Option.getOrUndefined(
+		Option.map(Option.fromUndefinedOr(base), (base) => ({
+			service: metricsFiltersOf(props).service ?? null,
+			...base,
+		})),
+	)
 }
 
 /** The sparklines of the listed metrics (the last list's while a new one loads); none for an empty list. */

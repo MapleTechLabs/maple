@@ -170,7 +170,7 @@ const URL_PATTERN = /\b(?:https?|ssh|git\+ssh|git\+https|sparse\+https):\/\/[^\s
 const hostOf = (url: string): string | undefined => {
 	const match = /^[a-z+]+:\/\/(?:[^@/]*@)?([^/:?#]+)/iu.exec(url)
 	const host = match?.[1]
-	return host === undefined ? undefined : Str.toLowerCase(host)
+	return Option.getOrUndefined(Option.map(Option.fromUndefinedOr(host), Str.toLowerCase))
 }
 
 /** URLs in `text` whose host is not a public registry. */

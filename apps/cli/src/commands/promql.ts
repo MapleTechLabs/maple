@@ -103,13 +103,19 @@ export const promql = Command.make("promql", {
 			const window = yield* evaluationWindow({
 				range,
 				instant: a.instant,
-				...(step === undefined ? undefined : { step }),
+				...Option.match(Option.fromUndefinedOr(step), {
+					onNone: () => undefined,
+					onSome: (step) => ({ step }),
+				}),
 			})
 			const output = yield* Ops.promqlQuery({
 				query: a.query,
 				expr,
 				window,
-				...(step === undefined ? undefined : { step }),
+				...Option.match(Option.fromUndefinedOr(step), {
+					onNone: () => undefined,
+					onSome: (step) => ({ step }),
+				}),
 			})
 			yield* printResult(output, promqlView(`No series matched in ${describeWindow(a, range)}`))
 		}),

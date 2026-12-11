@@ -303,7 +303,10 @@ export const slackOutbound: ChatOutbound<HttpClient.HttpClient | ConnectorCreden
 				const reason = FAILURE_REASONS.get(error)
 				return yield* failed(operation, `Slack refused the call: ${error}`, {
 					status: response.status,
-					...(reason === undefined ? undefined : { reason }),
+					...Option.match(Option.fromUndefinedOr(reason), {
+						onNone: () => undefined,
+						onSome: (reason) => ({ reason }),
+					}),
 				})
 			}
 			return result
@@ -338,7 +341,10 @@ export const slackOutbound: ChatOutbound<HttpClient.HttpClient | ConnectorCreden
 		): SlackMessageRequest => ({
 			channel: channelId,
 			...renderSlackMessage(blocks),
-			...(threadId === undefined ? undefined : { thread_ts: threadId }),
+			...Option.match(Option.fromUndefinedOr(threadId), {
+				onNone: () => undefined,
+				onSome: (threadId) => ({ thread_ts: threadId }),
+			}),
 		})
 
 		return {
@@ -411,7 +417,10 @@ export const slackOutbound: ChatOutbound<HttpClient.HttpClient | ConnectorCreden
 						limit: thread === undefined ? limit : MAX_HISTORY_LIMIT,
 						latest: options.before,
 						inclusive: false,
-						...(thread === undefined ? undefined : { ts: thread }),
+						...Option.match(Option.fromUndefinedOr(thread), {
+							onNone: () => undefined,
+							onSome: (thread) => ({ ts: thread }),
+						}),
 					}),
 				)
 				const page = Arr.getSomes(Arr.map(result.messages ?? [], historyEntry))

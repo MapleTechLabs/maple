@@ -1069,7 +1069,9 @@ const orgFilterEscapes = (
 		// Positive placement rule 2: immediately after the atom only AND, `)`, `;`, EOF, or a clause boundary.
 		const nextIdx = tokenIndexAtOrAfter(tokens, atomEnd)
 		const nextTok = nextIdx === -1 ? undefined : tokens[nextIdx]
-		const clauseKw = lastStart === undefined ? undefined : Str.toUpperCase(lastStart.raw)
+		const clauseKw = Option.getOrUndefined(
+			Option.map(Option.fromUndefinedOr(lastStart), (lastStart) => Str.toUpperCase(lastStart.raw)),
+		)
 		if (nextTok !== undefined) {
 			const nextIsBoundaryPunct = !nextTok.ident && (nextTok.v === ")" || nextTok.v === ";")
 			const nextIsUnquoted = nextTok.ident && nextTok.quoted !== true
@@ -2427,7 +2429,7 @@ const lineAt = (sql: string, index: number): number => Str.split("\n")(Str.slice
 export const rawAlertPerformanceHints = (sql: string): ReadonlyArray<RawAlertPerformanceHint> => {
 	const masked = maskLiteralsAndComments(sql)
 	const table = /\bFROM\s+(?:[A-Za-z_][A-Za-z0-9_]*\.)?(logs|traces)\b/i.exec(masked)
-	const tableName = table?.[1] === undefined ? undefined : Str.toLowerCase(table[1])
+	const tableName = Option.getOrUndefined(Option.map(Option.fromUndefinedOr(table?.[1]), Str.toLowerCase))
 	const serviceHint: ReadonlyArray<RawAlertPerformanceHint> =
 		table !== null && tableName !== undefined && !/\bServiceName\b/.test(masked)
 			? [

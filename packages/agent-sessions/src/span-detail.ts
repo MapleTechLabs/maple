@@ -249,8 +249,8 @@ function ownToolCall(span: AiSessionSpan): SpanToolCall | undefined {
 		name: toolName,
 		id: toolCallId,
 		description: toolDescription,
-		argumentsText: toolCallArguments === undefined ? undefined : jsonText(toolCallArguments),
-		resultText: toolCallResult === undefined ? undefined : jsonText(toolCallResult),
+		argumentsText: Option.getOrUndefined(Option.map(Option.fromUndefinedOr(toolCallArguments), jsonText)),
+		resultText: Option.getOrUndefined(Option.map(Option.fromUndefinedOr(toolCallResult), jsonText)),
 		own: true,
 	}
 }
@@ -368,7 +368,7 @@ function openAiToolCalls(value: unknown): readonly SpanMessagePart[] {
 			kind: "tool_call",
 			id: stringOrUndefined(call.id),
 			name: stringOrUndefined(fn.name),
-			argumentsText: fn.arguments === undefined ? undefined : jsonText(fn.arguments),
+			argumentsText: Option.getOrUndefined(Option.map(Option.fromUndefinedOr(fn.arguments), jsonText)),
 		}
 	})
 }
@@ -383,7 +383,9 @@ function parsePart(part: unknown): SpanMessagePart {
 			kind: "tool_call",
 			id: stringOrUndefined(part.id),
 			name: stringOrUndefined(part.name),
-			argumentsText: part.arguments === undefined ? undefined : jsonText(part.arguments),
+			argumentsText: Option.getOrUndefined(
+				Option.map(Option.fromUndefinedOr(part.arguments), jsonText),
+			),
 		}
 	}
 	if (type === "tool_call_response") {
