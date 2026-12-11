@@ -60,7 +60,7 @@ export const choiceForRun = (
 							MODEL_TOKEN_SECONDS,
 						)
 						const now = yield* Clock.currentTimeMillis
-						const token = yield* signer.mint(`org:${resolved.provider}:model`, now)
+						const token = yield* signer.mint(`org:${resolved.orgId}:${resolved.provider}:model`, now)
 						return Option.some(token)
 					}).pipe(
 						Effect.catchTag("@maple/backend/integrations/AwsOidcKeyError", () =>

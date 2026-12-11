@@ -306,6 +306,55 @@ const DraftField = (
 	)
 }
 
+/**
+ * The whole federation contract, in the card: what the endpoint has to trust and what it must check.
+ * The issuer comes from the deployment (it hands it out before anything is saved); null means this
+ * deployment cannot sign at all.
+ */
+const WorkloadIdentityGuide = (
+	h: H,
+	options: Readonly<{
+		orgId: string
+		provider: string
+		issuer: string | null
+		audience: string | null
+	}>,
+) =>
+	options.issuer === null
+		? Typography(h, {
+				size: "xs",
+				tone: "muted",
+				as: "p",
+				className: "leading-relaxed",
+			}).children(
+				"This deployment has no OIDC signing key, so it cannot mint tokens. Use an API key instead.",
+			)
+		: h.div.class("flex flex-col gap-1.5 rounded-sm border border-border bg-muted/40 p-3").children(
+				Typography(h, { size: "xs", weight: "medium" }).children("What your endpoint must trust"),
+				...(
+					[
+						["Issuer", options.issuer],
+						["Discovery", `${options.issuer}/.well-known/openid-configuration`],
+						["JWKS", `${options.issuer}/jwks.json`],
+						["Audience", options.audience ?? "maple-models"],
+						["Subject", `org:${options.orgId}:${options.provider}:model`],
+					] as ReadonlyArray<readonly [string, string]>
+				).map(([label, value]) =>
+					HStack(h, { gap: "2", as: "span" }).children(
+						Typography(h, { size: "xs", tone: "muted", className: "w-16 shrink-0" }).children(label),
+						Typography(h, { size: "xs", mono: true, className: "break-all" }).children(value),
+					),
+				),
+				Typography(h, {
+					size: "xs",
+					tone: "muted",
+					as: "p",
+					className: "leading-relaxed",
+				}).children(
+					"Verify RS256 against the JWKS, then check iss, aud and exp. A token is minted per run and lasts 15 minutes; nothing is stored. OpenAI and Anthropic do not accept third-party OIDC — point this at a gateway you run.",
+				),
+			)
+
 /** The form the three own-endpoint cards share, with `custom` also choosing a wire shape. */
 const EndpointForm = (h: H, ctx: AiCtx, picked: "openai" | "anthropic" | "custom") => {
 	const { model } = ctx
@@ -368,9 +417,12 @@ const EndpointForm = (h: H, ctx: AiCtx, picked: "openai" | "anthropic" | "custom
 				).on("click", Msg.PickedCredential({ credential: "workload_identity" })),
 			),
 			isFederated
-				? Typography(h, { size: "xs", tone: "muted", as: "p", className: "leading-relaxed" }).children(
-						"Maple mints a short-lived OIDC token per turn. Configure the endpoint to trust the issuer this deployment publishes at /oidc/models; nothing is stored.",
-					)
+				? WorkloadIdentityGuide(h, {
+						orgId: ctx.props.orgId,
+						provider: picked,
+						issuer: valueOf(ctx.queries.provider)?.oidcIssuer ?? null,
+						audience: valueOf(ctx.queries.provider)?.oidcAudience ?? null,
+					})
 				: DraftField(h, {
 						model,
 						field: "apiKey",

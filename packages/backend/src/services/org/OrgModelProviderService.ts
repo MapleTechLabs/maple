@@ -40,6 +40,9 @@ const toPersistenceError = makePersistenceErrorMapper(
  * account, which is also what a row that says `maple` reads as.
  */
 export interface ResolvedModelProvider {
+	/** The org the row belongs to: the federated token's subject names it, so a receiver can tell
+	 * two organizations apart instead of trusting the platform wholesale. */
+	readonly orgId: OrgId
 	readonly provider: ModelProvider
 	readonly protocol: ModelProtocol
 	/** Absent: the provider's well-known endpoint. */
@@ -122,6 +125,16 @@ export class OrgModelProviderService extends Context.Service<
 					),
 			})
 
+		// The issuer and audience are the deployment's public contract, so the page can hand them out
+		// before the org has saved anything; absent only when this deployment cannot sign at all.
+		const deploymentOidc =
+			Option.isSome(env.MAPLE_AWS_OIDC_SIGNING_KEY)
+				? {
+						issuer: modelOidcIssuer(env.MAPLE_API_BASE_URL),
+						audience: MODEL_OIDC_AUDIENCE,
+					}
+				: { issuer: null, audience: null }
+
 		const toDocument = (row: Option.Option<OrgModelProviderRow>): ModelProviderDocument =>
 			Option.match(row, {
 				onNone: () =>
@@ -133,13 +146,12 @@ export class OrgModelProviderService extends Context.Service<
 						usesMapleAccount: true,
 						credential: "api_key",
 						keyHint: null,
-						oidcIssuer: null,
-						oidcAudience: null,
+						oidcIssuer: deploymentOidc.issuer,
+						oidcAudience: deploymentOidc.audience,
 						updatedAt: null,
 						updatedBy: null,
 					}),
 				onSome: (r) => {
-					const federation = r.credential === "workload_identity"
 					return new ModelProviderDocument({
 						provider: r.provider,
 						protocol: r.protocol ?? modelProtocolFor(r.provider),
@@ -148,8 +160,8 @@ export class OrgModelProviderService extends Context.Service<
 						usesMapleAccount: false,
 						credential: r.credential,
 						keyHint: r.keyHint,
-						oidcIssuer: federation ? modelOidcIssuer(env.MAPLE_API_BASE_URL) : null,
-						oidcAudience: federation ? MODEL_OIDC_AUDIENCE : null,
+						oidcIssuer: deploymentOidc.issuer,
+						oidcAudience: deploymentOidc.audience,
 						updatedAt: decodeIso(new Date(r.updatedAt).toISOString()),
 						updatedBy: r.updatedBy,
 					})
@@ -295,6 +307,7 @@ export class OrgModelProviderService extends Context.Service<
 						)
 					: Option.none<Redacted.Redacted>()
 			return Option.some<ResolvedModelProvider>({
+				orgId: value.orgId,
 				provider: value.provider,
 				protocol: value.protocol ?? modelProtocolFor(value.provider),
 				baseUrl: Option.fromUndefinedOr(value.baseUrl ?? undefined),

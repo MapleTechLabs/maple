@@ -34,7 +34,6 @@ describe("/settings AI grants", () => {
 						})
 						s.loaded("key", keyDocument(false, false))
 						s.loaded("triage", triageDocument())
-					s.loaded("provider", providerDocument())
 						s.loaded("provider", providerDocument())
 						const keyDenial = Locator.text(Policy.denialFor("llm_keys:manage").message)
 						const triageDenial = Locator.text(Policy.denialFor("ai_triage:configure").message)
@@ -69,6 +68,7 @@ describe("/settings AI grants", () => {
 						isTriageAvailable: true,
 					})
 					s.loaded("key", keyDocument(false, false))
+					s.loaded("provider", providerDocument())
 					s.loaded("triage", triageDocument())
 					s.loaded("provider", providerDocument())
 					s.expect(HtmlLocator.role("button", { name: "Add to plan" })).toBeDisabled()
@@ -76,6 +76,7 @@ describe("/settings AI grants", () => {
 			),
 		).resolves.toBeUndefined()
 	})
+
 it("picks a provider by clicking its card", async () => {
 	await expect(
 		run(
@@ -94,6 +95,28 @@ it("picks a provider by clicking its card", async () => {
 				// The pick opens that card's own form, which is what a click that only moved the
 				// highlight would never do.
 				s.expect(identity).toExist()
+			}),
+		),
+	).resolves.toBeUndefined()
+})
+
+it("shows the federation contract in the card, subject included", async () => {
+	await expect(
+		run(
+			Effect.gen(function* () {
+				const s = yield* HtmlScene.make(seededAiTab({ picked: "custom" }), {
+					orgId: "org_parity",
+					grants: BOTH,
+					isTriageAvailable: true,
+				})
+				s.loaded("key", keyDocument(false, false))
+				s.loaded("triage", triageDocument())
+				s.loaded("provider", providerDocument())
+				s.click(HtmlLocator.role("button", { name: "Workload identity" }))
+				// The tutorial the setup needs: what to trust, and which subject to pin.
+				s.expect(Locator.text("https://api.maple.test/_api/oidc/models")).toExist()
+				s.expect(Locator.text("maple-models")).toExist()
+				s.expect(Locator.text("org:org_parity:custom:model")).toExist()
 			}),
 		),
 	).resolves.toBeUndefined()

@@ -20,15 +20,13 @@ The token is a plain JWT. Its header and claims are the whole interface:
 |---|---|
 | `iss` | `{MAPLE_API_BASE_URL}/oidc/models` — exactly, including the path |
 | `aud` | `maple-models` — one fixed string, never the endpoint URL |
-| `sub` | `org:<provider>:model`, e.g. `org:openai:model`, `org:custom:model` |
+| `sub` | `org:<orgId>:<provider>:model`, e.g. `org:org_2ab…:openai:model` |
 | `iat` | issued at, seconds since epoch |
 | `exp` | `iat + 900` |
 
-There are no other claims. In particular the token carries **no account, email or org identifier**:
-`sub` says "Maple, calling a model endpoint". Trust is per issuer and audience, and every
-organization that configures the same gateway presents an indistinguishable token — so a gateway
-shared by several Maple organizations cannot tell them apart. If you need that, terminate each
-organization at its own endpoint URL or path and pin the trust there.
+There are no other claims. `sub` names the organization, so a gateway shared by several
+organizations can authorize per tenant instead of per platform — pin the subject, or glob the org id
+away if you accept any.
 
 ## The three URLs
 
@@ -119,10 +117,10 @@ Vault brokers the real provider credential and Maple only ever holds the token:
 vault auth enable jwt
 vault write auth/jwt/config   oidc_discovery_url="$ISSUER"   bound_issuer="$ISSUER"
 
-vault write auth/jwt/role/maple-models   role_type=jwt   bound_audiences=maple-models   bound_subject="org:custom:model"   user_claim=sub   token_policies=model-calls   token_ttl=15m
+vault write auth/jwt/role/maple-models   role_type=jwt   bound_audiences=maple-models   bound_subject="org:org_2ab…:custom:model"   # this org only   user_claim=sub   token_policies=model-calls   token_ttl=15m
 ```
 
-`bound_subject` pins the exact `sub`; use `bound_claims` with a glob if you accept several providers.
+`bound_subject` pins this org exactly; use `bound_claims` with a glob (`org:*:custom:model`) only if the endpoint is shared by several orgs.
 
 ### AWS (IAM OIDC provider)
 
@@ -146,7 +144,7 @@ Trust policy on the role Maple's calls should assume:
     "Action": "sts:AssumeRoleWithWebIdentity",
     "Condition": {
       "StringEquals": { "monitoring.noovoleum.dev/_api/oidc/models:aud": "maple-models" },
-      "StringLike":   { "monitoring.noovoleum.dev/_api/oidc/models:sub": "org:*:model" }
+      "StringLike":   { "monitoring.noovoleum.dev/_api/oidc/models:sub": "org:*:openai:model" }
     }
   }]
 }
@@ -171,7 +169,7 @@ endpoint uses.
 az ad app federated-credential create --id <appId> --parameters '{
   "name": "maple-models",
   "issuer": "'"$ISSUER"'",
-  "subject": "org:custom:model",
+  "subject": "org:org_2ab…:custom:model",
   "audiences": ["maple-models"]
 }'
 ```
@@ -185,7 +183,7 @@ Azure matches `subject` exactly, so create one federated credential per `sub` yo
    the shape.
 3. **Save provider.** Maple stores no secret; the row records only that the org federates.
 4. Run something that calls the model (an investigation, a PR review) and watch your endpoint's logs
-   for the `Authorization` header and a `sub` of `org:<provider>:model`.
+   for the `Authorization` header and a `sub` of `org:<orgId>:<provider>:model`.
 
 The settings page shows the issuer and audience to copy — they come from the deployment, so they are
 always correct for that instance.
@@ -198,7 +196,7 @@ always correct for that instance.
 | `401` at your endpoint, signature fails | wrong key, or the JWKS was cached across a rotation | refetch the JWKS on an unknown `kid` |
 | `401`, `iss` mismatch | a trailing slash, or `http://` vs `https://`, or the `/oidc/models` path missing | compare with the discovery document |
 | `401`, `aud` mismatch | the gateway checks against the endpoint URL instead of `maple-models` | pin the fixed audience |
-| `401`, `sub` mismatch | Vault/Azure pin `sub` exactly | use `org:<provider>:model` for the card you picked |
+| `401`, `sub` mismatch | Vault/Azure pin `sub` exactly | use `org:<orgId>:<provider>:model`: your org id, the card you picked |
 | Token rejected after 15 minutes idle | tokens are per run and last 900 s | nothing to refresh: each run mints a new one |
 
 ## Why it is built this way

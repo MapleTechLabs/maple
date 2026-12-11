@@ -32,6 +32,8 @@ export const triageDocument = (enabled = true, maxRunsPerDay = 50) =>
 /** The org's own endpoint row: `maple` when it runs on Maple's account. */
 export const providerDocument = (
 	provider: "maple" | "openai" | "anthropic" | "custom" = "maple",
+	/** The deployment's issuer; null stands for a deployment that cannot sign at all. */
+	issuer: string | null = "https://api.maple.test/_api/oidc/models",
 ) =>
 	Schema.decodeSync(ModelProviderDocument)({
 		provider,
@@ -41,8 +43,8 @@ export const providerDocument = (
 		usesMapleAccount: provider === "maple",
 		credential: "api_key",
 		keyHint: provider === "maple" ? null : "a1b2",
-		oidcIssuer: null,
-		oidcAudience: null,
+		oidcIssuer: issuer,
+		oidcAudience: issuer === null ? null : "maple-models",
 		updatedAt: null,
 		updatedBy: null,
 	})

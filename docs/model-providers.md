@@ -76,7 +76,7 @@ Enable it by picking **Workload identity** in the card and saving. Maple then pu
 | Audience | `maple-models` (a fixed string, never the endpoint URL) |
 | Algorithm | RS256 |
 | Lifetime | 900 seconds, minted per run |
-| Subject | `org:<provider>:model` |
+| Subject | `org:<orgId>:<provider>:model` |
 
 The signing key is the same one the deployment already uses for AWS federation, so a deployment that
 already serves `/oidc/aws` needs no new secret. If the deployment has no
