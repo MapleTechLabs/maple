@@ -71,6 +71,63 @@ describe("exploreAttributeValues", () => {
 	)
 })
 
+// The rollup's `resource` scope is fed by traces: a log read must name the `log` scope itself.
+describe("source=logs reads the log scope of the hourly rollups", () => {
+	const capturingExecutor = (
+		sql: Array<string>,
+		rows: ReadonlyArray<Record<string, unknown>>,
+	): WarehouseExecutorApi => ({
+		...makeMockExecutor({ pipeCalls: [] }),
+		compiledQuery: (compiled) => {
+			const query = compiledQueryOf(compiled)
+			sql.push(query.sql)
+			return query.decodeRows(rows).pipe(Effect.orDie)
+		},
+	})
+
+	it.effect("lists log record keys, whatever scope was asked for", () =>
+		Effect.gen(function* () {
+			const sql: Array<string> = []
+			const keys = yield* exploreAttributeKeys({
+				source: "logs",
+				scope: "resource",
+				timeRange,
+				limit: 25,
+			}).pipe(
+				Effect.provide(
+					makeLayer(capturingExecutor(sql, [{ attributeKey: "event.name", usageCount: 12 }])),
+				),
+			)
+
+			assert.deepStrictEqual(keys, [{ key: "event.name", count: 12 }])
+			assert.strictEqual(sql.length, 1)
+			assert.include(sql[0], "attribute_keys_hourly")
+			assert.include(sql[0], "AttributeScope = 'log'")
+			assert.include(sql[0], "LIMIT 25")
+		}),
+	)
+
+	it.effect("lists a log record key's values", () =>
+		Effect.gen(function* () {
+			const sql: Array<string> = []
+			const values = yield* exploreAttributeValues({
+				source: "logs",
+				timeRange,
+				key: "event.name",
+			}).pipe(
+				Effect.provide(
+					makeLayer(capturingExecutor(sql, [{ attributeValue: "cart.checkout", usageCount: 7 }])),
+				),
+			)
+
+			assert.deepStrictEqual(values, [{ value: "cart.checkout", count: 7 }])
+			assert.include(sql[0], "attribute_values_hourly")
+			assert.include(sql[0], "AttributeScope = 'log'")
+			assert.include(sql[0], "AttributeKey = 'event.name'")
+		}),
+	)
+})
+
 describe("exploreAttributeKeys", () => {
 	it.effect("routes source=metrics to the metric_attribute_keys pipe", () =>
 		Effect.gen(function* () {
