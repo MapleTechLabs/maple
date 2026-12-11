@@ -236,17 +236,17 @@ One org is not the customer base. Use these to order work, not to drop it.
 
 ## B: Dashboards, alerts, SLOs, ingest controls
 
-| ID  | Gap                                                                                                                                                                                                                                              | Class   | Pri | Size     | Where                                                     |
-| --- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ------- | --- | -------- | --------------------------------------------------------- |
-| B1  | Builder: logs offer `count` only, group by service or severity only.                                                                                                                                                                             | Missing | P1  | M        | `packages/query-client/src/query-builder/model.ts`        |
-| B2  | Builder rejects things the engine supports: traces `resource.*` group-by, `seriesLimit` on metrics, `apdex`.                                                                                                                                     | Both    | P1  | S        | same file                                                 |
-| B3  | Builder: no regex or prefix operator, five filters per map, no p75 / p90 / min / max / distinct on traces, variables cannot bind log attributes.                                                                                                 | Both    | P2  | S-M      | same file, `packages/widgets`                             |
-| B4  | A widget's unit is guessed from the metric name, not read from the metric.                                                                                                                                                                       | Both    | P1  | M        | `WEB/dashboards/widget/drafts.ts`                         |
-| B5  | Grafana import turns Loki and Tempo panels into placeholders.                                                                                                                                                                                    | Missing | P3  | L        | `grafana-import-panels.ts`                                |
-| B6  | Alerts: no ratio of two queries, no absent-series detection on grouped rules, no change-over-time condition, 24 h window cap, anomaly detection on five fixed signals only.                                                                      | Missing | P1  | M each   | `packages/domain/src/http/alerts.ts`, `AlertRuleModel.ts` |
-| B7  | Preset alert signals read root spans only, so failures in workers and cron jobs read healthy.                                                                                                                                                    | Both    | P1  | S        | `AlertRuleModel.ts:499`                                   |
-| B8  | SLOs: no histogram-metric SLI, custom ratio, or per-route scope.                                                                                                                                                                                 | Missing | P2  | L        | `packages/domain/src/slo.ts`                              |
-| B9  | Ingest controls: attribute mappings apply to traces only; the org sampling policy has no UI, API or tool; no whole-trace tail sampling; no log-to-metric or span-to-metric derivation; no label drop or series limit; usage is per service only. | Missing | P2  | M-L each | `ING/ingest_rules.rs`, settings                           |
+| ID  | Gap                                                                                                                                                                                                                                                                          | Class   | Pri | Size     | Where                                                     |
+| --- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------- | --- | -------- | --------------------------------------------------------- |
+| B1  | Builder: logs offer `count` only, group by service or severity only.                                                                                                                                                                                                         | Missing | P1  | M        | `packages/query-client/src/query-builder/model.ts`        |
+| B2  | Builder rejects things the engine supports: traces `resource.*` group-by, `seriesLimit` on metrics, `apdex`.                                                                                                                                                                 | Both    | P1  | S        | same file                                                 |
+| B3  | Builder: no regex or prefix operator, five filters per map, no p75 / p90 / min / max / distinct on traces, variables cannot bind log attributes.                                                                                                                             | Both    | P2  | S-M      | same file, `packages/widgets`                             |
+| B4  | A widget's unit is guessed from the metric name, not read from the metric.                                                                                                                                                                                                   | Both    | P1  | M        | `WEB/dashboards/widget/drafts.ts`                         |
+| B5  | Grafana import turns Loki and Tempo panels into placeholders.                                                                                                                                                                                                                | Missing | P3  | L        | `grafana-import-panels.ts`                                |
+| B6  | Alerts: no ratio of two queries, no absent-series detection on grouped rules, no change-over-time condition, 24 h window cap, anomaly detection on five fixed signals only.                                                                                                  | Missing | P1  | M each   | `packages/domain/src/http/alerts.ts`, `AlertRuleModel.ts` |
+| B7  | Not a gap (checked 2026-12-10). The built-in signals already read entry spans: Server, Consumer, or any span with no parent. The editor, two templates and two docs pages said "root spans"; #3394 fixes the wording and pins the population with a test on the real engine. | Both    | P1  | S        | `AlertRuleModel.ts:499`                                   |
+| B8  | SLOs: no histogram-metric SLI, custom ratio, or per-route scope.                                                                                                                                                                                                             | Missing | P2  | L        | `packages/domain/src/slo.ts`                              |
+| B9  | Ingest controls: attribute mappings apply to traces only; the org sampling policy has no UI, API or tool; no whole-trace tail sampling; no log-to-metric or span-to-metric derivation; no label drop or series limit; usage is per service only.                             | Missing | P2  | M-L each | `ING/ingest_rules.rs`, settings                           |
 
 ---
 
@@ -310,6 +310,41 @@ past it. One agent. The span panel lane and the trace tools lane both build on i
 
 Lanes 4 and 6 start when 1a merges. Lanes 1 and 2 are the two Rust lanes and share no file. Each
 lane is one implementer and one reviewer, so about forty agent runs for the wave.
+
+#### Wave 1 status (2026-12-11)
+
+"In review" means the PR is open with its own tests and a cold review done. A row with no PR has
+not started.
+
+| Lane                         | PRs                            | State                             | Still open after these PRs                                                           |
+| ---------------------------- | ------------------------------ | --------------------------------- | ------------------------------------------------------------------------------------ |
+| 1a Span detail contract      | #3373                          | in review                         |                                                                                      |
+| 1 Ingest protocol            | #3376, then #3378              | in review                         |                                                                                      |
+| 2 Ingest encoder             | #3377                          | in review                         | the same changes in the Maple Local encoder                                          |
+| 3 and 9 Metrics query, tools | #3369                          | in review                         | M4; M6 agent mode; `query_data` still takes one group key                            |
+| 4 Span panel                 | #3403, on #3373                | in review                         | waterfall search reads the key attributes, not every attribute                       |
+| 5 Trace filters              | #3397                          | in review                         |                                                                                      |
+| 6 Trace tools                | #3402 on #3373, #3404 on #3397 | in review                         | a matching span more than an hour outside the window is not seen                     |
+| 7 Logs explorer              | #3381, then #3388              | in review                         |                                                                                      |
+| 8 Logs tools                 | #3371                          | merged                            |                                                                                      |
+| 10 SQL catalog               | #3370                          | in review                         |                                                                                      |
+| 11 Metric page               | #3383                          | in review                         |                                                                                      |
+| 12 Dashboards                | #3395 on #3383, #3398          | in review                         | M6 dashboard source; a tile with two non-adjacent buckets draws a wide deploy marker |
+| 13 Query builder             | #3372                          | merged                            | B3; `attr.` and `resource.` keys in the web group-by pickers                         |
+| 14 Profiles                  | #3384                          | merged                            |                                                                                      |
+| 15 Infra tools               | #3405, on #3370                | in review                         | no deep links from an entity to the dashboard                                        |
+| 16 Alerts                    | #3394, #3396, #3399            | in review                         | B7 was not a gap (see its row); the rest of A8 and B6                                |
+| 17 Collector and onboarding  | #3382, #3386, #3379            | first two merged, #3379 in review | publish the Helm chart; `install.ps1` is untested on Windows                         |
+| 18 Effect SDK                | #3380                          | in review                         |                                                                                      |
+| 19 PromQL                    | #3374                          | in review                         | `target_info` reads with a full scan; ship it so or split it out is undecided        |
+| 20 CLI and v2 parity         |                                | not started                       | A6, A7                                                                               |
+
+Merge order where one PR builds on another: #3373 before #3402 and #3403, #3397 before #3404, #3370
+before #3405, #3383 before #3395, #3376 before #3378, #3381 before #3388. #3396 and #3399 both
+regenerate the tool descriptors, so the second to merge reruns `bun run --cwd apps/ai mcp:tools`.
+
+One schema change came out of the wave and waits for the train: #3399 wants a
+`last_reported_at` column on `alert_rule_states`.
 
 ### Wave 2: schema train
 
