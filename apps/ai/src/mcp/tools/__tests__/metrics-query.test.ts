@@ -39,6 +39,11 @@ const fixtures: FixtureRule[] = [
 		match: (sql) => isCatalogRead(sql) && Str.includes("queue.depth")(sql),
 		rows: [catalogRow("queue.depth", "gauge", "{message}")],
 	},
+	{
+		// Two services declare the same metric in different units; the newer one is first.
+		match: (sql) => isCatalogRead(sql) && Str.includes("job.run.time")(sql),
+		rows: [catalogRow("job.run.time", "gauge", "ms"), catalogRow("job.run.time", "gauge", "s")],
+	},
 	{ match: isCatalogRead, rows: [] },
 	{
 		match: (sql) => /\bFROM metrics_/.test(sql) && Str.includes("AS bucket")(sql),
@@ -52,7 +57,7 @@ const fixtures: FixtureRule[] = [
 let rt: EvalRuntime
 
 beforeAll(() => {
-	installFakeWarehouse(fixtures)
+	installFakeWarehouse(fixtures, (sql) => isCatalogRead(sql) && Str.includes("cart.sync.latency")(sql))
 	rt = makeEvalRuntime()
 })
 
@@ -100,6 +105,29 @@ describe("query_data units on a metric", () => {
 		expect(output.unit).toBe("duration_ms")
 		expect(output.queryContext.metricUnit).toBeUndefined()
 		expect(markdown(result)).toContain("Unit: milliseconds (guessed from the metric name")
+	})
+
+	it("says so when the declared unit could not be read, instead of calling it undeclared", async () => {
+		const result = await call({ metric_name: "cart.sync.latency", metric_type: "gauge" })
+		expect(result.isError).toBeUndefined()
+		expect(decode(result).queryContext.metricUnitUnread).toBe(true)
+		const text = markdown(result)
+		expect(text).toContain("its declared unit could not be read")
+		expect(text).not.toContain("it declares no unit")
+	})
+
+	it("names the other units services declare for the same metric", async () => {
+		const result = await call({ metric_name: "job.run.time", metric_type: "gauge" })
+		const context = decode(result).queryContext
+		expect([context.metricUnit, context.metricUnitsAlsoDeclared]).toEqual(["ms", ["s"]])
+		expect(markdown(result)).toContain('Unit: milliseconds (other services declare "s" for this metric')
+	})
+
+	it("asks the catalog only for rows that declare a unit", async () => {
+		await call({ ...duration, metric: "p95" })
+		const catalogReads = Arr.filter(issued, isCatalogRead)
+		expect(catalogReads).toHaveLength(1)
+		expect(catalogReads[0]).toContain("MetricUnit != ''")
 	})
 
 	it("keeps a declared unit it has no word for on a rate", async () => {

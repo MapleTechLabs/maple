@@ -3,7 +3,11 @@ import { describeInvalidQuerySpec, resolveTokenAliases, tokensFor } from "../lib
 import { Clock, Effect, Option, Result, Schema, Array as Arr, Record as Rec, String as Str } from "effect"
 import { CurrentMcpTenant } from "../tenant"
 import { QueryEngineService } from "@maple/backend/services/warehouse/QueryEngineService"
-import { metricDeclaredUnit, productEventsTotal } from "@maple/query-engine/observability"
+import {
+	type MetricDeclaredUnit,
+	metricDeclaredUnit,
+	productEventsTotal,
+} from "@maple/query-engine/observability"
 import { withTenantExecutor } from "../lib/query-warehouse"
 import { orFallback } from "../lib/fallback"
 import { sessionRetentionNote } from "../lib/product-identity"
@@ -597,6 +601,14 @@ const UNIT_WORDS = {
 	number: undefined,
 } as const satisfies Record<QueryDataUnit, string | undefined>
 
+/** A metric's declared unit as one call read it; `unread` when the read failed. */
+interface DeclaredUnitRead extends MetricDeclaredUnit {
+	readonly unread: boolean
+}
+
+/** No declared unit, read or not asked for. */
+const NO_DECLARED_UNIT: DeclaredUnitRead = { unit: "", alsoDeclared: [], unread: false }
+
 /** What a metric's values are in: metric values print as bare numbers, so the unit is named once. */
 const metricUnitText = (output: Output): string | undefined => {
 	const ctx = output.queryContext
@@ -606,16 +618,30 @@ const metricUnitText = (output: Output): string | undefined => {
 	const word = UNIT_WORDS[metricValueUnit(ctx.metricName, declared)]
 	const isRate = output.metric === "rate"
 	const perSecond = isRate ? " per second" : ""
+	// Another service's values may be in another unit: nothing here converts them.
+	const others = ctx.metricUnitsAlsoDeclared ?? []
+	const mixed =
+		others.length === 0
+			? ""
+			: ` (other services declare ${Arr.join(
+					Arr.map(others, (unit) => untrustedName(unit, 40)),
+					", ",
+				)} for this metric; pass service to read one unit)`
 	if (word !== undefined) {
-		const guessed = declared === undefined ? " (guessed from the metric name; it declares no unit)" : ""
-		return `${word}${perSecond}${guessed}`
+		const guessed =
+			declared !== undefined
+				? ""
+				: ctx.metricUnitUnread === true
+					? " (guessed from the metric name; its declared unit could not be read)"
+					: " (guessed from the metric name; it declares no unit)"
+		return `${word}${perSecond}${guessed}${mixed}`
 	}
 	// A unit with no word here (`KiBy`, `{message}`) is shown as the metric sent it.
 	return declared === undefined || declared === "1"
 		? isRate
 			? UNIT_WORDS.requests_per_sec
 			: undefined
-		: `${untrustedName(declared, 40)}${perSecond}`
+		: `${untrustedName(declared, 40)}${perSecond}${mixed}`
 }
 
 export const renderQueryData = (output: Output): ToolDoc => {
@@ -1112,7 +1138,8 @@ export function registerQueryDataTool(server: McpToolRegistrar) {
 				...(userPropertyFilters === undefined ? undefined : { userPropertyFilters }),
 				...(groupPropertyFilters === undefined ? undefined : { groupPropertyFilters }),
 			}
-			// The unit the metric declares, read beside the query: its name is only a guess.
+			// The unit the metric declares, read beside the query: its name is only a guess. A read
+			// that failed is kept apart from a metric that declares none.
 			const declaredUnitOf =
 				params.source === "metrics" &&
 				params.metric_name !== undefined &&
@@ -1124,11 +1151,15 @@ export function registerQueryDataTool(server: McpToolRegistrar) {
 								...(params.service === undefined ? undefined : { service: params.service }),
 								timeRange: { startTime: st, endTime: et },
 							}),
-						).pipe(orFallback("metric declared unit", () => ""))
-					: Effect.succeed("")
-			const [firstRead, declaredUnit] = yield* Effect.all([run(resolvedQuery), declaredUnitOf], {
+						).pipe(
+							Effect.map((found) => ({ ...found, unread: false })),
+							orFallback("metric declared unit", () => ({ ...NO_DECLARED_UNIT, unread: true })),
+						)
+					: Effect.succeed(NO_DECLARED_UNIT)
+			const [firstRead, declared] = yield* Effect.all([run(resolvedQuery), declaredUnitOf], {
 				concurrency: 2,
 			})
+			const declaredUnit = declared.unit
 			let resolved = firstRead
 			// Exact span names are easy to miss (`resetAudienceAssignments` vs the real
 			// `CampaignsV2Handler.resetAudienceAssignments`): retry as a substring, like search_traces.
@@ -1171,6 +1202,10 @@ export function registerQueryDataTool(server: McpToolRegistrar) {
 			const queryContext: Output["queryContext"] = {
 				...queryContextOf(params, resolvedQuery),
 				...(declaredUnit === "" ? undefined : { metricUnit: declaredUnit }),
+				...(declared.alsoDeclared.length === 0
+					? undefined
+					: { metricUnitsAlsoDeclared: declared.alsoDeclared }),
+				...(declared.unread ? { metricUnitUnread: true } : undefined),
 				...(spaceAggregation === undefined ? undefined : { spaceAggregation }),
 			}
 			const readsSessions =

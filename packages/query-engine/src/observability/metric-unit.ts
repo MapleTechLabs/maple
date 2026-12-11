@@ -11,9 +11,16 @@ export interface MetricDeclaredUnitInput {
 	readonly timeRange: TimeRange
 }
 
+export interface MetricDeclaredUnit {
+	/** The most recently seen declared unit (UCUM, as its SDK sent it), or "" when none is declared in range. */
+	readonly unit: string
+	/** Other units services declare for the same metric in range: the values may not all be in `unit`. */
+	readonly alsoDeclared: ReadonlyArray<string>
+}
+
 /**
- * The unit a metric declares (UCUM, as its SDK sent it), or "" when it declares none in range.
- * A name has a catalog row per service; the most recently seen declared unit wins.
+ * The unit a metric declares. A name has a catalog row per service: the most recently seen
+ * declared unit wins, and the others are named so a caller can say the unit is not certain.
  */
 export const metricDeclaredUnit = Effect.fn("Observability.metricDeclaredUnit")(function* (
 	input: MetricDeclaredUnitInput,
@@ -26,6 +33,7 @@ export const metricDeclaredUnit = Effect.fn("Observability.metricDeclaredUnit")(
 				exactName: input.metricName,
 				metricType: input.metricType,
 				...(input.service === undefined ? undefined : { serviceName: input.service }),
+				declaredUnitOnly: true,
 				limit: 50,
 			}),
 			{
@@ -36,11 +44,14 @@ export const metricDeclaredUnit = Effect.fn("Observability.metricDeclaredUnit")(
 		),
 		{ profile: "discovery", context: "metricDeclaredUnit" },
 	)
-	return Option.getOrElse(
-		Arr.findFirst(
+	const units = Arr.dedupe(
+		Arr.filter(
 			Arr.map(rows, (row) => Str.trim(row.metricUnit)),
 			Str.isNonEmpty,
 		),
-		() => "",
 	)
+	return {
+		unit: Option.getOrElse(Arr.head(units), () => ""),
+		alsoDeclared: Arr.drop(units, 1),
+	} satisfies MetricDeclaredUnit
 })

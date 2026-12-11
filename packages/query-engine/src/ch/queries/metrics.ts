@@ -1027,7 +1027,12 @@ export function metricExemplarsQuery(opts: MetricExemplarsOpts) {
 			traceId: $.traceId,
 			spanId: $.spanId,
 			serviceName: CH.any_($.serviceName),
-			filteredAttributes: CH.any_($.filteredAttributes),
+			// Copies can differ (a redaction rule may match one datapoint only): the first exported
+			// one is kept, and text order breaks a tie, so the pick never depends on read order.
+			filteredAttributes: CH.rawExpr(
+				"argMin(filteredAttributes, (exportedAt, toString(filteredAttributes)))",
+				STRING_MAP,
+			),
 		}))
 		.groupBy("traceId", "spanId", "timestamp", "value")
 	const positiveInt = (value: number | undefined, fallback: number): number =>
@@ -1707,6 +1712,8 @@ export interface ListMetricsOpts {
 	search?: string | undefined
 	/** One metric by its exact name, whatever else shares its spelling. */
 	exactName?: string
+	/** Only catalog rows that declare a unit, so rows without one cannot fill the limit. */
+	declaredUnitOnly?: boolean | undefined
 	limit?: number | undefined
 	offset?: number | undefined
 }
@@ -1746,6 +1753,7 @@ export function listMetricsQuery(opts: ListMetricsOpts) {
 			CH.when(opts.metricType, (v: string) => $.MetricType.eq(v)),
 			CH.when(opts.search, (v: string) => $.MetricName.ilike(likeContains(v))),
 			CH.when(opts.exactName, (v: string) => $.MetricName.eq(v)),
+			...(opts.declaredUnitOnly === true ? [$.MetricUnit.neq("")] : []),
 		])
 		.groupBy("metricName", "metricType", "serviceName")
 		.orderBy(["lastSeen", "desc"], ["metricName", "asc"], ["metricType", "asc"], ["serviceName", "asc"])

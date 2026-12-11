@@ -6701,7 +6701,7 @@ SELECT
         WHERE summed.dCount > 0
         ORDER BY bucket ASC
 
--- builder:metrics:metricExemplarsQuery:cell  [c7b7b2c1]
+-- builder:metrics:metricExemplarsQuery:cell  [23788966]
 SELECT
           kept.bucket AS bucket,
           kept.timestamp AS timestamp,
@@ -6736,7 +6736,7 @@ SELECT
           unrolled.traceId AS traceId,
           unrolled.spanId AS spanId,
           any(unrolled.serviceName) AS serviceName,
-          any(unrolled.filteredAttributes) AS filteredAttributes
+          argMin(filteredAttributes, (exportedAt, toString(filteredAttributes))) AS filteredAttributes
         FROM (SELECT
           metrics_histogram.TimeUnix AS exportedAt,
           toStartOfInterval(metrics_histogram.TimeUnix, INTERVAL 300 SECOND) AS bucket,
@@ -6764,7 +6764,7 @@ SELECT
         LIMIT 500) AS kept
         ORDER BY value DESC
 
--- builder:metrics:metricExemplarsQuery:chart  [2d8f6734]
+-- builder:metrics:metricExemplarsQuery:chart  [d0bff93f]
 SELECT
           kept.bucket AS bucket,
           kept.timestamp AS timestamp,
@@ -6817,7 +6817,7 @@ SELECT
           unrolled.traceId AS traceId,
           unrolled.spanId AS spanId,
           any(unrolled.serviceName) AS serviceName,
-          any(unrolled.filteredAttributes) AS filteredAttributes
+          argMin(filteredAttributes, (exportedAt, toString(filteredAttributes))) AS filteredAttributes
         FROM (SELECT
           metrics_histogram.TimeUnix AS exportedAt,
           toStartOfInterval(metrics_histogram.TimeUnix, INTERVAL 300 SECOND) AS bucket,
