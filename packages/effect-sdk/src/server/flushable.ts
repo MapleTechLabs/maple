@@ -29,6 +29,7 @@ import {
 	runFlush,
 	makeSignalState,
 } from "../shared/flush-core.js"
+import { type DropOptions, makeDropReporter } from "../shared/export-drop.js"
 import { type LogBuffer, makeLogBuffer } from "../shared/flushable-logger.js"
 import { makeMetricBuffer } from "../shared/flushable-metrics.js"
 import { makeSpanBuffer, type SpanBuffer } from "../shared/flushable-tracer.js"
@@ -47,7 +48,7 @@ import type { MapleRegion } from "@maple/browser-session/region"
 /** Default auto-flush cadence (ms), matching `Otlp.layerJson`'s 5s export interval. */
 const DEFAULT_AUTO_FLUSH_MS = 5_000
 
-export interface MapleFlushableConfig extends MapleSpanOptions, MapleSamplingOptions {
+export interface MapleFlushableConfig extends MapleSpanOptions, MapleSamplingOptions, DropOptions {
 	/**
 	 * Service name reported in traces, logs, and metrics. Falls back to `OTEL_SERVICE_NAME`,
 	 * then `"unknown"`.
@@ -232,8 +233,16 @@ export const make = (config: MapleFlushableConfig = {}): FlushableTelemetry => {
 	const sampler = makeHeadSampler(
 		() => config.traceSampleRate ?? resolveTraceSampleRate(readProcessEnv(globalThis)),
 	)
-	const spans: SpanBuffer = makeSpanBuffer({ ...config, sampler })
-	const logs: LogBuffer = makeLogBuffer({ excludeLogSpans: config.excludeLogSpans })
+	const reportDrop = makeDropReporter({ onDrop: config.onDrop, logPrefix: "[MapleServerSDK]" })
+	const spans: SpanBuffer = makeSpanBuffer({
+		...config,
+		onFull: reportDrop("traces", "queue_full"),
+		sampler,
+	})
+	const logs: LogBuffer = makeLogBuffer({
+		excludeLogSpans: config.excludeLogSpans,
+		onFull: reportDrop("logs", "queue_full"),
+	})
 	const metrics = makeMetricBuffer()
 	const profiling =
 		config.profiling === true ? {} : config.profiling === false ? undefined : config.profiling
@@ -302,6 +311,7 @@ export const make = (config: MapleFlushableConfig = {}): FlushableTelemetry => {
 				metricsState,
 				transport: fetchTransport,
 				logPrefix: "[MapleServerSDK]",
+				reportDrop,
 				onNoOp: noOpNotice,
 				mode,
 			})

@@ -6,18 +6,68 @@
 // resolution (env-lazy on Workers, env-auto-detect on Node, programmatic in the
 // browser) and its transport (plain `fetch` vs `fetch(keepalive)`); everything
 // downstream of a resolved endpoint lives here.
-import { Cause, Effect, Redacted, Result, Array as Arr, Record as Rec, String as Str } from "effect"
+import {
+	Cause,
+	Data,
+	DateTime,
+	Effect,
+	Option,
+	Redacted,
+	Result,
+	Array as Arr,
+	Record as Rec,
+	String as Str,
+} from "effect"
 import { isMapleIngestEndpoint } from "@maple/browser-session/region"
 import * as OtlpResource from "effect/observability/OtlpResource"
 import type { LogBuffer, LogRecord } from "./flushable-logger.js"
 import type { MetricBuffer } from "./flushable-metrics.js"
 import type { OtlpSpan, SpanBuffer } from "./flushable-tracer.js"
+import type { ReportDrop } from "./export-drop.js"
 
 /** Disable a signal for this long after a failed POST so a broken collector isn't hammered. */
 const COOLDOWN_MS = 60_000
 
 /** Upper bound on one default-transport POST. A request that never answers must not hold its flush. */
 const EXPORT_TIMEOUT_MS = 10_000
+
+/** Items per request, as Effect's `OtlpExporter` batches them; a 413 halves a request further. */
+const MAX_ITEMS_PER_REQUEST = 1000
+
+/** A server-sent `Retry-After` replaces the cooldown, within these bounds. */
+const MIN_RETRY_AFTER_MS = 1000
+const MAX_RETRY_AFTER_MS = 10 * 60_000
+
+/** A non-2xx answer, which decides whether a batch is retried, split or dropped. */
+export class ExportRejected extends Data.TaggedError("ExportRejected")<{
+	readonly status: number
+	/** From `Retry-After`, already bounded. */
+	readonly retryAfterMs: number | undefined
+}> {
+	override get message() {
+		return `OTLP ${this.status}`
+	}
+}
+
+/** `Retry-After` in seconds or as an HTTP date, bounded; `undefined` when absent or unreadable. */
+export const parseRetryAfter = (
+	value: string | null | undefined,
+	now: number = Date.now(),
+): number | undefined => {
+	if (value === null || value === undefined || Str.trim(value) === "") return undefined
+	const seconds = Number(value)
+	const date = DateTime.make(value)
+	const ms = Number.isFinite(seconds)
+		? seconds * 1000
+		: Option.isSome(date)
+			? DateTime.toEpochMillis(date.value) - now
+			: Number.NaN
+	if (!Number.isFinite(ms)) return undefined
+	return Math.min(MAX_RETRY_AFTER_MS, Math.max(MIN_RETRY_AFTER_MS, ms))
+}
+
+/** A 4xx other than 408 (timeout) and 429 (rate limit): sending it again cannot succeed. */
+const isPermanent = (status: number) => status >= 400 && status < 500 && status !== 408 && status !== 429
 
 /** Upper bound on how long a serialized flush waits for the one before it. */
 const FLUSH_LINK_TIMEOUT_MS = 15_000
@@ -62,9 +112,15 @@ export interface SignalState {
 	disabledUntil: number
 	/** Failed flushes in a row. Only the first is logged; a success resets it. */
 	failures: number
+	/** The last status a batch was dropped for, so each status is logged once. */
+	rejectedStatus: number | undefined
 }
 
-export const makeSignalState = (): SignalState => ({ disabledUntil: 0, failures: 0 })
+export const makeSignalState = (): SignalState => ({
+	disabledUntil: 0,
+	failures: 0,
+	rejectedStatus: undefined,
+})
 
 /**
  * Why a flush runs, which decides how it treats cooldowns and the buffers.
@@ -182,7 +238,10 @@ const send = async (
 ): Promise<void> => {
 	const res = await fetch(url, { method: "POST", headers, body: encodeOtlpJson(body), signal })
 	if (!res.ok) {
-		throw new Error(`OTLP ${res.status} ${res.statusText}`)
+		throw new ExportRejected({
+			status: res.status,
+			retryAfterMs: parseRetryAfter(res.headers.get("retry-after")),
+		})
 	}
 }
 
@@ -201,6 +260,54 @@ const post = (url: string, headers: Record<string, string>, body: unknown): Prom
 /** Default transport: plain `fetch` (server + Cloudflare). */
 export const fetchTransport: FlushTransport = { post }
 
+type Delivery<A> =
+	| { readonly _tag: "Sent" }
+	| { readonly _tag: "Rejected"; readonly chunk: ReadonlyArray<A>; readonly status: number }
+	| {
+			readonly _tag: "Failed"
+			readonly chunk: ReadonlyArray<A>
+			readonly cause: unknown
+			readonly retryAfterMs: number | undefined
+	  }
+
+/**
+ * POST one chunk. A 413 halves it until it fits, so one oversized item is dropped
+ * on its own and the rest still arrive. Any other permanent 4xx drops the chunk:
+ * restoring it would put the same refused batch in front of every later flush.
+ * Transient failures (network, timeout, 408, 429, 5xx) come back for a retry.
+ */
+const deliver = async <A>(
+	chunk: ReadonlyArray<A>,
+	post: (items: ReadonlyArray<A>) => Promise<void>,
+): Promise<Array<Delivery<A>>> => {
+	const result = await Effect.runPromise(
+		Effect.result(
+			Effect.tryPromise({
+				try: () => post(chunk),
+				// The fetch transport wraps its errors; unwrap so a rejection is seen as one.
+				catch: (thrown) => {
+					const cause = Cause.isUnknownError(thrown) ? thrown.cause : thrown
+					return cause instanceof ExportRejected ? cause : new Cause.UnknownError(cause)
+				},
+			}),
+		),
+	)
+	if (Result.isSuccess(result)) return [{ _tag: "Sent" }]
+	const cause = result.failure
+	if (cause._tag === "ExportRejected") {
+		if (cause.status === 413 && chunk.length > 1) {
+			const half = Math.ceil(chunk.length / 2)
+			return [
+				...(await deliver(chunk.slice(0, half), post)),
+				...(await deliver(chunk.slice(half), post)),
+			]
+		}
+		if (isPermanent(cause.status)) return [{ _tag: "Rejected", chunk, status: cause.status }]
+		return [{ _tag: "Failed", chunk, cause, retryAfterMs: cause.retryAfterMs }]
+	}
+	return [{ _tag: "Failed", chunk, cause: cause.cause, retryAfterMs: undefined }]
+}
+
 const flushSignal = async <A>(args: {
 	readonly url: string
 	readonly headers: Record<string, string>
@@ -215,8 +322,10 @@ const flushSignal = async <A>(args: {
 	readonly transport: FlushTransport
 	readonly logPrefix: string
 	readonly mode: FlushMode
+	/** Items the endpoint refused for good; metrics, which are cumulative, pass none. */
+	readonly onRejected?: ((count: number) => void) | undefined
 }): Promise<void> => {
-	const { url, headers, buffer, body, state, signal, transport, logPrefix, mode } = args
+	const { url, headers, buffer, body, state, signal, transport, logPrefix, mode, onRejected } = args
 	const ignoreCooldown = mode._tag === "Unload" || mode._tag === "Final"
 	// Silent: the failure line already announced the cooldown, and this runs on every flush tick.
 	if (!ignoreCooldown && state.disabledUntil > 0 && Date.now() < state.disabledUntil) return
@@ -228,25 +337,27 @@ const flushSignal = async <A>(args: {
 	// Asked per signal, right before the split: the room depends on what the
 	// signals before this one have just reserved.
 	const tail = mode._tag === "Hidden" || mode._tag === "Unload" ? mode.tailBytes() : undefined
-	const chunks = tail !== undefined && tail !== 0 ? newestFirst(batch, body, tail) : [batch]
-	const posted = await Promise.all(
-		Arr.map(chunks, async (chunk) => ({
-			chunk,
-			result: await Effect.runPromise(
-				Effect.result(
-					Effect.tryPromise({
-						try: () => transport.post(url, headers, body(chunk)),
-						// The fetch transport already rejects with one; the log prints what it wraps.
-						catch: (cause) =>
-							Cause.isUnknownError(cause) ? cause : new Cause.UnknownError(cause),
-					}),
-				),
-			),
-		})),
+	const newestTail = tail !== undefined && tail !== 0
+	const chunks = newestTail ? newestFirst(batch, body, tail) : Arr.chunksOf(batch, MAX_ITEMS_PER_REQUEST)
+	const delivered = await Promise.all(
+		Arr.map(chunks, (chunk) => deliver(chunk, (items) => transport.post(url, headers, body(items)))),
 	)
-	const failed = Arr.flatMap(posted, ({ chunk, result }) =>
-		Result.isFailure(result) ? [{ chunk, cause: result.failure }] : [],
-	)
+	// The newest-first split posts its tail first; restores go back in drain order.
+	const outcomes = Arr.flatten(newestTail ? Arr.reverse(delivered) : delivered)
+	const rejected = Arr.filter(outcomes, (outcome) => outcome._tag === "Rejected")
+	const rejectedCount = Arr.reduce(rejected, 0, (sum, outcome) => sum + outcome.chunk.length)
+	if (rejectedCount > 0) {
+		onRejected?.(rejectedCount)
+		const [firstRejected] = rejected
+		// Once per status: a revoked key would otherwise log on every flush.
+		if (firstRejected !== undefined && state.rejectedStatus !== firstRejected.status) {
+			state.rejectedStatus = firstRejected.status
+			console.error(
+				`${logPrefix} ${signal} rejected with ${firstRejected.status}; ${rejectedCount} item(s) dropped, not retried`,
+			)
+		}
+	}
+	const failed = Arr.filter(outcomes, (outcome) => outcome._tag === "Failed")
 	const [first] = failed
 	if (first === undefined) {
 		// Not the unload flush: its transport reports a POST the page could not wait for as sent,
@@ -260,16 +371,19 @@ const flushSignal = async <A>(args: {
 	}
 	// One restore, back in drain order.
 	buffer.restore(
-		Arr.flatMap(failed.reverse(), ({ chunk }) => chunk),
+		Arr.flatMap(failed, ({ chunk }) => chunk),
 		drainedAt,
 	)
-	state.disabledUntil = Date.now() + COOLDOWN_MS
+	const retryAfter = Arr.reduce(failed, 0, (longest, outcome) =>
+		Math.max(longest, outcome.retryAfterMs ?? 0),
+	)
+	state.disabledUntil = Date.now() + (retryAfter > 0 ? retryAfter : COOLDOWN_MS)
 	state.failures += 1
 	// Once per outage: an endpoint a browser blocks fails every cooldown for the whole session.
 	if (state.failures === 1) {
 		console.error(
-			`${logPrefix} ${signal} flush failed; cooldown 60s, retries stay quiet until one succeeds:`,
-			first.cause.cause,
+			`${logPrefix} ${signal} flush failed; cooldown ${Math.round((state.disabledUntil - Date.now()) / 1000)}s, retries stay quiet until one succeeds:`,
+			first.cause,
 		)
 	}
 }
@@ -403,6 +517,7 @@ export const runFlush = async (args: {
 	readonly mode?: FlushMode | undefined
 	/** Checked again before `Final`'s second pass; false purges the buffers and sends nothing. */
 	readonly canSend?: (() => boolean) | undefined
+	readonly reportDrop?: ReportDrop | undefined
 }): Promise<void> => {
 	const {
 		resolved: r,
@@ -417,6 +532,7 @@ export const runFlush = async (args: {
 		onNoOp,
 		mode = regularFlush,
 		canSend,
+		reportDrop,
 	} = args
 
 	const seal = (): void => {
@@ -446,6 +562,7 @@ export const runFlush = async (args: {
 				transport,
 				logPrefix,
 				mode: pass,
+				onRejected: reportDrop?.("traces", "rejected"),
 			}),
 			flushSignal({
 				url: r.logsUrl,
@@ -457,6 +574,7 @@ export const runFlush = async (args: {
 				transport,
 				logPrefix,
 				mode: pass,
+				onRejected: reportDrop?.("logs", "rejected"),
 			}),
 			flushSignal({
 				url: r.metricsUrl,

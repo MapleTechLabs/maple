@@ -72,6 +72,8 @@ export interface SpanBufferOptions extends SpanFilterInput {
 	 * a hidden, unloading or offline page cancelled the request, so nothing in the app failed.
 	 */
 	readonly watchConnection?: (() => () => string | undefined) | undefined
+	/** Called with the number of spans dropped because the buffer was full. */
+	readonly onFull?: ((count: number) => void) | undefined
 }
 
 // Errors carrying Effect's `[ErrorReporter.ignore]` flag are benign by design —
@@ -195,7 +197,7 @@ export const makeSpanBuffer = (options: SpanBufferOptions = {}): SpanBuffer => {
 	const push = (span: SpanImpl, connectionLost?: () => string | undefined) => {
 		// Holding, not open: a span that ended before the seal may still be settling.
 		if (!holdsItems(capture)) return
-		if (buffer.length >= MAX_BUFFER) return
+		if (buffer.length >= MAX_BUFFER) return options.onFull?.(1)
 		const otlp = encode(span, connectionLost)
 		if (otlp !== undefined) buffer.push(otlp)
 	}
@@ -213,7 +215,7 @@ export const makeSpanBuffer = (options: SpanBufferOptions = {}): SpanBuffer => {
 		if (capture !== "Open" || watch?.opening !== opening) return
 		const connectionLost = watch.connectionLost
 		if (connectionLost !== undefined && connectionLost() === undefined && isTransportFailure(span)) {
-			if (buffer.length + unsettled.length >= MAX_BUFFER) return
+			if (buffer.length + unsettled.length >= MAX_BUFFER) return options.onFull?.(1)
 			unsettled.push([span, connectionLost])
 			if (unsettled.length === 1) setTimeout(settle, 0)
 			return
@@ -270,7 +272,9 @@ export const makeSpanBuffer = (options: SpanBufferOptions = {}): SpanBuffer => {
 		epoch: () => epoch,
 		restore: (items, drainedAt) => {
 			if (!holdsItems(capture) || drainedAt !== epoch || items.length === 0) return
-			buffer = [...items, ...buffer].slice(0, MAX_BUFFER)
+			const merged = [...items, ...buffer]
+			buffer = merged.slice(0, MAX_BUFFER)
+			options.onFull?.(merged.length - buffer.length)
 		},
 		setDisabled: (value) => transition(value ? "disable" : "enable"),
 		seal: () => transition("seal"),

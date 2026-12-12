@@ -12,8 +12,8 @@ describe("makeDropReporter", () => {
 	it("warns once per order of magnitude of each signal's dropped total", () => {
 		const warn = vi.spyOn(console, "warn").mockImplementation(() => {})
 		const report = makeDropReporter({ logPrefix: "[Test]" })
-		const traces = report("traces")
-		const logs = report("logs")
+		const traces = report("traces", "queue_full")
+		const logs = report("logs", "queue_full")
 
 		for (const count of [1, 3, 5, 1, 89, 1]) traces(count)
 		logs(4)
@@ -31,16 +31,28 @@ describe("makeDropReporter", () => {
 		const drops: Array<ExportDrop> = []
 		const report = makeDropReporter({ logPrefix: "[Test]", onDrop: (drop) => drops.push(drop) })
 
-		report("traces")(2)
-		report("logs")(1)
-		report("traces")(3)
+		report("traces", "queue_full")(2)
+		report("logs", "queue_full")(1)
+		report("traces", "rejected")(3)
 
 		expect(drops).toEqual([
-			{ signal: "traces", count: 2, total: 2 },
-			{ signal: "logs", count: 1, total: 1 },
-			{ signal: "traces", count: 3, total: 5 },
+			{ signal: "traces", count: 2, total: 2, reason: "queue_full" },
+			{ signal: "logs", count: 1, total: 1, reason: "queue_full" },
+			{ signal: "traces", count: 3, total: 5, reason: "rejected" },
 		])
 		expect(warn).not.toHaveBeenCalled()
+	})
+
+	it("contains a hook that throws", () => {
+		const error = vi.spyOn(console, "error").mockImplementation(() => {})
+		const report = makeDropReporter({
+			logPrefix: "[Test]",
+			onDrop: () => {
+				throw new Error("hook failed")
+			},
+		})
+		expect(() => report("logs", "rejected")(1)).not.toThrow()
+		expect(error).toHaveBeenCalledTimes(1)
 	})
 })
 

@@ -33,7 +33,10 @@ import {
 	runFlush,
 	makeSignalState,
 	encodeOtlpJson,
+	ExportRejected,
+	parseRetryAfter,
 } from "../shared/flush-core.js"
+import { type DropOptions, makeDropReporter } from "../shared/export-drop.js"
 import { type LogBuffer, makeLogBuffer } from "../shared/flushable-logger.js"
 import { makeMetricBuffer } from "../shared/flushable-metrics.js"
 import { integrationOf } from "./flushable-integration.js"
@@ -56,7 +59,7 @@ const browserInstanceId =
 	globalThis.crypto?.randomUUID?.() ??
 	`browser-${Date.now().toString(36)}-${Str.slice(2)(Math.random().toString(36))}`
 
-export interface MapleClientFlushableConfig extends MapleSpanOptions {
+export interface MapleClientFlushableConfig extends MapleSpanOptions, DropOptions {
 	/** Service name reported in traces, logs, and metrics. */
 	readonly serviceName: string
 	/**
@@ -241,8 +244,14 @@ export const make = (config: MapleClientFlushableConfig): FlushableTelemetry => 
 		}
 	}
 
-	const spans: SpanBuffer = makeSpanBuffer({ ...config, watchConnection })
+	const reportDrop = makeDropReporter({ onDrop: config.onDrop, logPrefix: "[MapleClientSDK]" })
+	const spans: SpanBuffer = makeSpanBuffer({
+		...config,
+		onFull: reportDrop("traces", "queue_full"),
+		watchConnection,
+	})
 	const logs: LogBuffer = makeLogBuffer({
+		onFull: reportDrop("logs", "queue_full"),
 		excludeLogSpans: config.excludeLogSpans,
 	})
 	const metrics = makeMetricBuffer()
@@ -315,8 +324,12 @@ export const make = (config: MapleClientFlushableConfig): FlushableTelemetry => 
 				if (sentUnloading || pageHides !== sentPageHides) return undefined
 				throw cause
 			})
-			// A non-2xx is ingest's answer: it throws so the signal cools down.
-			if (res && !res.ok) throw new Error(`OTLP ${res.status}`)
+			// A non-2xx is ingest's answer: the flush retries, splits or drops the batch by status.
+			if (res && !res.ok)
+				throw new ExportRejected({
+					status: res.status,
+					retryAfterMs: parseRetryAfter(res.retryAfter),
+				})
 		},
 	}
 
@@ -338,6 +351,7 @@ export const make = (config: MapleClientFlushableConfig): FlushableTelemetry => 
 			metricsState,
 			transport,
 			logPrefix: "[MapleClientSDK]",
+			reportDrop,
 			mode,
 			// Consent can be withdrawn while the first final POST is in flight.
 			canSend: hasConsent,

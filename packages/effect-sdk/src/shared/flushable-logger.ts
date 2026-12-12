@@ -26,7 +26,11 @@ const MAX_BUFFER = 10_000
 
 /** `excludeLogSpans` is forwarded from optional SDK config, so undefined means the default. */
 export const makeLogBuffer = (
-	options: { readonly excludeLogSpans?: boolean | undefined } = {},
+	options: {
+		readonly excludeLogSpans?: boolean | undefined
+		/** Called with the number of records dropped because the buffer was full. */
+		readonly onFull?: ((count: number) => void) | undefined
+	} = {},
 ): LogBuffer => {
 	let buffer: Array<LogRecord> = []
 	let capture: CaptureState = "Open"
@@ -41,7 +45,7 @@ export const makeLogBuffer = (
 
 	const logger = Logger.make<unknown, void>((logOptions) => {
 		if (capture !== "Open") return
-		if (buffer.length >= MAX_BUFFER) return
+		if (buffer.length >= MAX_BUFFER) return options.onFull?.(1)
 		buffer.push(makeLogRecord(logOptions, excludeLogSpans))
 	})
 
@@ -55,10 +59,13 @@ export const makeLogBuffer = (
 		epoch: () => epoch,
 		restore: (items, drainedAt) => {
 			if (!holdsItems(capture) || drainedAt !== epoch || items.length === 0) return
-			buffer = [...items, ...buffer].slice(0, MAX_BUFFER)
+			const merged = [...items, ...buffer]
+			buffer = merged.slice(0, MAX_BUFFER)
+			options.onFull?.(merged.length - buffer.length)
 		},
 		push: (record) => {
-			if (capture !== "Open" || buffer.length >= MAX_BUFFER) return
+			if (capture !== "Open") return
+			if (buffer.length >= MAX_BUFFER) return options.onFull?.(1)
 			buffer.push(fromSignalRecord(record))
 		},
 		setDisabled: (value) => transition(value ? "disable" : "enable"),
