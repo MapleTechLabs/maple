@@ -320,7 +320,7 @@ not started.
 | ---------------------------- | ------------------------------ | --------- | -------------------------------------------------------------------------------------------------------------- |
 | 1a Span detail contract      | #3373                          | in review |                                                                                                                |
 | 1 Ingest protocol            | #3376, #3378                   | merged    | rejected items of a partial success are still metered as raw spans                                             |
-| 2 Ingest encoder             | #3377                          | in review | the same changes in the Maple Local encoder                                                                    |
+| 2 Ingest encoder             | #3377                          | merged    | the same changes in the Maple Local encoder                                                                    |
 | 3 and 9 Metrics query, tools | #3369, #3416                   | in review | M4; `query_data` still takes one group key; a histogram's unit is not known per environment or label           |
 | 4 Span panel                 | #3403, on #3373                | in review | waterfall search reads the key attributes, not every attribute                                                 |
 | 5 Trace filters              | #3397                          | in review |                                                                                                                |
@@ -329,7 +329,7 @@ not started.
 | 8 Logs tools                 | #3371                          | merged    |                                                                                                                |
 | 10 SQL catalog               | #3370                          | merged    |                                                                                                                |
 | 11 Metric page               | #3383                          | merged    |                                                                                                                |
-| 12 Dashboards                | #3407 (replaces #3395), #3398  | in review | M6 dashboard source; a tile with two non-adjacent buckets draws a wide deploy marker                           |
+| 12 Dashboards                | #3407 (merged), #3398          | in review | M6 dashboard source; a tile with two non-adjacent buckets draws a wide deploy marker                           |
 | 13 Query builder             | #3372                          | merged    | B3; `attr.` and `resource.` keys in the web group-by pickers                                                   |
 | 14 Profiles                  | #3384                          | merged    |                                                                                                                |
 | 15 Infra tools               | #3405                          | in review | no deep links from an entity to the dashboard; an entity selector filters after the fleet read, not in its SQL |
@@ -341,9 +341,9 @@ not started.
 
 Merge order where one PR builds on another: #3373 before #3402 and #3403, #3397 before #3404, #3381
 before #3388. #3396 and #3399 both regenerate the tool descriptors, so the second to merge reruns
-`bun run --cwd apps/ai mcp:tools`; #3369 and #3416 regenerate them too. #3369 and #3407 both add
-to the chDB test list in `.github/workflows/ci.yml` and to the SQL baseline, so the second to merge
-takes both.
+`bun run --cwd apps/ai mcp:tools`; #3369 and #3416 regenerate them too. Every PR that adds a chDB
+test edits the same list in `.github/workflows/ci.yml`, so each merge to `main` puts the others in
+conflict there until `main` is merged back in.
 
 One schema change came out of the wave and waits for the train: #3399 wants a
 `last_reported_at` column on `alert_rule_states`.
