@@ -94,15 +94,24 @@ export interface PivotWindow {
 
 /**
  * The traces of spans that ran on the entity. search_traces takes one attribute, so a qualifier is
- * not applied and the reason says so.
+ * not applied and the reason says so. `narrowedBelow` is for a call set whose later calls add it.
  */
-export const tracesCall = (filter: ResourceFilter, window: PivotWindow, why: string): NextCall =>
+export const tracesCall = (
+	filter: ResourceFilter,
+	window: PivotWindow,
+	why: string,
+	narrowedBelow = false,
+): NextCall =>
 	doc.next(
 		"search_traces",
 		{ attribute_key: filter.key, attribute_value: filter.value, ...window },
 		filter.within === undefined
 			? why
-			: `${why} (matches this name in every ${filter.within.noun}; the calls below add ${filter.within.key})`,
+			: `${why} (matches this name in every ${filter.within.noun}; ${
+					narrowedBelow
+						? `the calls below add ${filter.within.key}`
+						: `inspect_infra on it gives calls narrowed by ${filter.within.key}`
+				})`,
 	)
 
 /** The qualifier as query_data's extra condition, which that tool takes as JSON. */

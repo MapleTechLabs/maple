@@ -186,7 +186,7 @@ describe("inspect_infra", () => {
 		expect(text).toContain(
 			String.raw`attribute_filters="[{\"key\":\"k8s.namespace.name\",\"value\":\"shop\",\"scope\":\"resource\"}]"`,
 		)
-		expect(text).toContain("matches this name in every namespace")
+		expect(text).toContain("matches this name in every namespace; the calls below add k8s.namespace.name")
 		// The reason names the peak, so the agent knows which part of the window to read.
 		expect(text).toContain("traces of spans that ran on this pod around the memory % of limit peak")
 	})
@@ -239,6 +239,9 @@ describe("inspect_infra", () => {
 		expect(flagged).toContain(
 			`search_traces attribute_key="k8s.pod.name" attribute_value="${INFRA_WORLD.oomPod}"`,
 		)
+		// A list has no narrowed call after this one, so it points at the tool that has them.
+		expect(flagged).toContain("inspect_infra on it gives calls narrowed by k8s.namespace.name")
+		expect(flagged).not.toContain("the calls below add")
 		expect(markdown(await call("list_infra", { limit: 4 }))).not.toContain("search_traces")
 		// A container row has a name that repeats across hosts and no id: no traces call from the list.
 		expect(markdown(await call("list_infra", { kind: "containers" }))).not.toContain("search_traces")

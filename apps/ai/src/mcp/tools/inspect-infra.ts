@@ -593,6 +593,7 @@ export function registerInspectInfraTool(server: McpToolRegistrar) {
 										filter,
 										window,
 										`traces of spans that ran on this ${output.kind}${atPeak ?? ""}`,
+										true,
 									),
 									servicesCall(
 										filter,
