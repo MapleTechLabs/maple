@@ -21,6 +21,7 @@ import { CloudflareRepoSandboxLive } from "@maple/backend/services/sandbox/Cloud
 import { ExecutorService } from "@maple/backend/services/sandbox/ExecutorService"
 import { RepoSandboxService } from "@maple/backend/services/sandbox/RepoSandboxService"
 import { OrgOpenRouterKeyService } from "@maple/backend/services/org/OrgOpenRouterKeyService"
+import { OrgModelProviderService } from "@maple/backend/services/org/OrgModelProviderService"
 import { AiCredits } from "@maple/backend/services/billing/AiCredits"
 import { SecurityAuditStore } from "@maple/backend/services/security-audit/SecurityAuditStore"
 import type { SecurityAuditWorkflowPayload } from "@maple/domain/security-audit"
@@ -55,13 +56,14 @@ const runServices = (env: Record<string, unknown>) => {
 		SecurityAuditStore.layer,
 		AiCredits.layer,
 		OrgOpenRouterKeyService.layer,
+		OrgModelProviderService.layer,
 		BillingCustomerResolver.layer,
 		sandbox,
 	).pipe(Layer.provideMerge(base))
 }
 
 export const runHostedAudit = (payload: SecurityAuditWorkflowPayload, env: Record<string, unknown>) =>
-	withPgConnectionScope(runSecurityAuditWorkflow(payload)).pipe(
+	withPgConnectionScope(runSecurityAuditWorkflow(payload, env)).pipe(
 		// The Workflow run is the entry point these layers belong to.
 		Effect.provide([runServices(env), auditTelemetry]),
 	)

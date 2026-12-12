@@ -9,6 +9,7 @@ import { ErrorActorsService } from "@maple/backend/services/errors/ErrorActorsSe
 import { OrgMembershipService } from "@maple/backend/services/auth/OrgMembershipService"
 import { InvestigationService } from "@maple/backend/services/errors/InvestigationService"
 import { OrgOpenRouterKeyService } from "@maple/backend/services/org/OrgOpenRouterKeyService"
+import { OrgModelProviderService } from "@maple/backend/services/org/OrgModelProviderService"
 import { PrReviewService } from "@maple/backend/services/pr-review/PrReviewService"
 import { PrReviewConversationService } from "@maple/backend/services/pr-review/PrReviewConversationService"
 
@@ -53,6 +54,7 @@ export const InvestigationServicesLive = Layer.mergeAll(
 	),
 	// The org's own OpenRouter key, when it holds the add-on; the add-on check reads the cached customer.
 	OrgOpenRouterKeyService.layer.pipe(Layer.provide(Layer.mergeAll(Env.layer, EdgeCacheServiceLive))),
+	OrgModelProviderService.layer.pipe(Layer.provide(Layer.mergeAll(Env.layer, EdgeCacheServiceLive))),
 	// Which org pays for the turn: a member org's AI credits are its billing org's.
 	BillingCustomerResolver.layer.pipe(Layer.provide(EdgeCacheServiceLive)),
 	// Whether the paying org may spend AI credits on the turn at all, checked before the model runs.

@@ -12,10 +12,11 @@ import {
 	OpenAddOnCheckout,
 	RefreshOpenRouterKey,
 	RemoveOpenRouterKey,
+	SaveModelProvider,
 	SaveOpenRouterKey,
 	UpdateAiTriage,
 } from "./AiTab"
-import { keyDocument, triageDocument } from "./fixture-ai"
+import { keyDocument, providerDocument, triageDocument } from "./fixture-ai"
 import { AiTabMessage as Msg, isLimitsDirty } from "./model"
 
 const run = <E>(steps: Effect.Effect<void, E, Scope.Scope>) => Effect.runPromise(Effect.scoped(steps))
@@ -29,6 +30,7 @@ const loaded = (entitled = true, configured = false) =>
 		const s = yield* Story.make(AiTab, { orgId: "org_parity", grants: ADMIN, isTriageAvailable: true })
 		s.loaded("key", keyDocument(entitled, configured))
 		s.loaded("triage", triageDocument())
+		s.loaded("provider", providerDocument())
 		return s
 	})
 
@@ -144,6 +146,41 @@ describe("AI tab", () => {
 				expect(argsOf(s)).toMatchObject({ title: "Switched to Maple managed" })
 				s.resolve(ShowToast, Component.noop)
 				expect(s.model.isRemoveOpen).toBe(false)
+			}),
+		))
+
+	it("saving an OpenAI endpoint submits its shape and steps aside from Maple credits", () =>
+		run(
+			Effect.gen(function* () {
+				const s = yield* loaded()
+				s.send(Msg.PickedProvider({ provider: "openai" }))
+				s.send(Msg.ChangedProviderField({ field: "model", value: "gpt-5.6" }))
+				s.send(Msg.ChangedProviderField({ field: "apiKey", value: "sk-live-1" }))
+				s.send(Msg.SubmittedProvider()).expectExact(SaveModelProvider)
+				// The shape is the fixed provider's, and the key rides with the save.
+				expect(argsOf(s)).toEqual({
+					provider: "openai",
+					protocol: "openai",
+					credential: "api_key",
+					model: "gpt-5.6",
+					apiKey: "sk-live-1",
+				})
+				s.resolve(SaveModelProvider, Msg.SavedProvider())
+				s.resolve(ShowToast, Component.noop)
+				expect(s.model.providerWrite).toBe("Idle")
+				expect(s.model.providerDraft.apiKey).toBe("")
+			}),
+		))
+
+	it("a custom endpoint without a URL does not submit at all", () =>
+		run(
+			Effect.gen(function* () {
+				const s = yield* loaded()
+				s.send(Msg.PickedProvider({ provider: "custom" }))
+				s.send(Msg.ChangedProviderField({ field: "apiKey", value: "sk-1" }))
+				s.send(Msg.SubmittedProvider())
+				// Nothing was sent: a custom endpoint has no default to fall back on.
+				expect(s.pending).toHaveLength(0)
 			}),
 		))
 })

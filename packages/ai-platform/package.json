@@ -16,6 +16,7 @@
 		"typecheck": "tsrs --noEmit"
 	},
 	"dependencies": {
+		"@effect/ai-anthropic": "catalog:effect",
 		"@effect/ai-openai-compat": "catalog:effect",
 		"@effect/ai-openrouter": "catalog:effect",
 		"@maple/backend": "workspace:*",

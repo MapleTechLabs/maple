@@ -142,6 +142,7 @@
 			"@tanstack/charts-scales": "1.5.0"
 		},
 		"effect": {
+			"@effect/ai-anthropic": "4.2.1",
 			"@effect/ai-openai-compat": "4.2.1",
 			"@effect/ai-openrouter": "4.2.1",
 			"@effect/platform-bun": "4.2.1",

@@ -8,6 +8,7 @@
  */
 import { randomUUID } from "node:crypto"
 import { Effect, Option, Schema, Array as Arr, String as Str } from "effect"
+import { FetchHttpClient } from "effect/http"
 import type { ChatTurnOrigin } from "@maple/domain/chat-session"
 import type { ChatTurnEvent } from "../chat/events"
 import { runChatTurn } from "../chat/run"
@@ -126,6 +127,8 @@ export const solveChatTurn = (input: ChatTurnInput): Effect.Effect<Transcript> =
 		// A trial is an entry point: the clients are built for it and gone with it.
 		// oxlint-disable-next-line effecttsgo/strict-effect-provide
 		Effect.provide(clients),
+		// The native Messages model asks for the HTTP client as well; the evals hold no live sessions.
+		Effect.provide(FetchHttpClient.layer),
 		Effect.catchCause((cause) =>
 			Effect.sync(() => {
 				errored = true

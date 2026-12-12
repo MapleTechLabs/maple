@@ -1,8 +1,5 @@
-import { OpenAiClient } from "@effect/ai-openai-compat"
-import { OpenRouterClient } from "@effect/ai-openrouter"
-import { Config, Effect, Layer, Option, Redacted } from "effect"
-import { FetchHttpClient } from "effect/http"
-import { openRouterApiUrl, resolveTriageModel, type LlmSettings } from "@maple/ai-platform/llm"
+import { Config, Effect, Option, Redacted } from "effect"
+import { layerLlm, resolveTriageModel, type LlmSettings } from "@maple/ai-platform/llm"
 
 const EvalEnv = Config.all({
 	apiKey: Config.option(Config.NonEmptyString("OPENROUTER_API_KEY")),
@@ -34,11 +31,7 @@ export const evalModel = () => {
 		OPENROUTER_API_KEY: apiKey,
 		MAPLE_TRIAGE_MODEL_OPENROUTER: Option.getOrUndefined(env.model),
 	}
-	const apiUrl = openRouterApiUrl(settings)
-	// A resolved model asks for both provider clients; only the OpenRouter one is called.
-	const clients = Layer.mergeAll(
-		OpenRouterClient.layer({ apiKey, apiUrl }),
-		OpenAiClient.layer({ apiKey, apiUrl }),
-	).pipe(Layer.provide(FetchHttpClient.layer))
-	return { model: resolveTriageModel(settings), clients }
+	// The same stack production builds; the eval's spend rides Maple's page, which is the price of
+	// not hand-rolling a client set that drifts from it (the Anthropic client is part of it now).
+	return { model: resolveTriageModel(settings), clients: layerLlm(settings) }
 }

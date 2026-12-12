@@ -212,3 +212,9 @@ export const uptimeMonitorHeadersSlot: SecretSlot<UptimeMonitorHeadersRef> = {
 	binding: orgRowBinding,
 	destination: (ref) => uptimeDestination(ref.config),
 }
+
+/** The org's own model-provider key, sealed per org. No row, or a federated row: nothing stored. */
+export const modelProviderKeySlot: SecretSlot<OrgRef> = {
+	name: "org_model_providers.key",
+	binding: orgBinding,
+}

@@ -35,6 +35,7 @@ import {
 	OrganizationRegionApiGroup,
 	OrganizationsApiGroup,
 } from "./organizations"
+import { ModelProviderApiGroup } from "./model-provider"
 import { QueryEngineApiGroup } from "./query-engine"
 import { RolesApiGroup } from "./roles"
 import { SavedViewsApiGroup } from "./saved-views"
@@ -89,6 +90,7 @@ export class MapleInternalApi extends HttpApi.make("MapleInternalApi")
 	.add(IntegrationsApiGroup)
 	.add(McpInternalApiGroup)
 	.add(OpenRouterKeyApiGroup)
+	.add(ModelProviderApiGroup)
 	.add(EnterpriseSsoApiGroup)
 	.add(OpenRouterCostApiGroup)
 	.add(CloudflareCostApiGroup)

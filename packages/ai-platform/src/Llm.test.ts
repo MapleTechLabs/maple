@@ -42,6 +42,7 @@ import {
 	resolveSecurityAuditDiscoveryFallback,
 	securityAuditModelIds,
 	DEFAULT_AUDIT_MODELS,
+	DEFAULT_OPENAI_MODEL,
 	resolveTriageModel,
 	type LlmCallTags,
 	type LlmSettings,
@@ -479,6 +480,54 @@ describe("reasoning effort", () => {
 			expect(captured.body).not.toHaveProperty("reasoning")
 		}),
 	)
+})
+
+describe("resolveTriageModel — the openai provider", () => {
+	const openAiEnv: LlmSettings = {
+		MAPLE_LLM_PROVIDER: "openai",
+		OPENAI_API_KEY: Redacted.make("sk-test"),
+		MAPLE_TRIAGE_MODEL_OPENAI: DEFAULT_OPENAI_MODEL,
+	}
+
+	it.live("posts a bare model id to OPENAI_BASE_URL with the deployment's key", () =>
+		Effect.gen(function* () {
+			const captured = yield* captureRequest(openAiEnv)
+
+			expect([captured.url, captured.headers["authorization"], captured.body.model]).toEqual([
+				"https://api.openai.com/v1/chat/completions",
+				"Bearer sk-test",
+				DEFAULT_OPENAI_MODEL,
+			])
+		}),
+	)
+
+	it.live("honours OPENAI_BASE_URL, so Claude answers on Anthropic's compatibility endpoint", () =>
+		Effect.gen(function* () {
+			const captured = yield* captureRequest(
+				{
+					...openAiEnv,
+					OPENAI_BASE_URL: "https://api.anthropic.com/v1",
+					MAPLE_TRIAGE_MODEL_OPENAI: "claude-sonnet-5-5",
+				},
+				tags,
+			)
+
+			expect([captured.url, captured.body.model]).toEqual([
+				"https://api.anthropic.com/v1/chat/completions",
+				"claude-sonnet-5-5",
+			])
+		}),
+	)
+
+	it("resolves review and audit to its own default, never an OpenRouter id", () => {
+		const env: LlmSettings = { ...openAiEnv, MAPLE_TRIAGE_MODEL_OPENAI: undefined }
+		expect([
+			resolveTriageModel(env).name,
+			resolveReviewModel(env).name,
+			resolveSecurityAuditModel(env, "validation").name,
+			resolveSecurityAuditDiscoveryFallback(env, { discovery: null, validation: null }),
+		]).toEqual([DEFAULT_OPENAI_MODEL, DEFAULT_OPENAI_MODEL, DEFAULT_OPENAI_MODEL, undefined])
+	})
 })
 
 describe("resolveSecurityAuditModel", () => {

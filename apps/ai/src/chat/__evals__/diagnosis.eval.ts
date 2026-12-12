@@ -17,6 +17,7 @@
  * `bun run eval`, never as part of `bun run test`.
  */
 import { Effect, Layer, Schema, Array as Arr } from "effect"
+import { FetchHttpClient } from "effect/http"
 import { LanguageModel, Prompt } from "effect/ai"
 import { INVESTIGATE_SYSTEM_PROMPT } from "../prompts"
 import { describeEval, type Scorer } from "../../mcp/__evals__/harness"
@@ -32,7 +33,7 @@ import {
 
 const modelLayer = () => {
 	const { model, clients } = evalModel()
-	return model.layer.pipe(Layer.provide(clients))
+	return model.layer.pipe(Layer.provide(clients), Layer.provide(FetchHttpClient.layer))
 }
 
 const byId = new Map(Arr.map(DIAGNOSIS_FIXTURES, (fixture) => [fixture.id, fixture]))

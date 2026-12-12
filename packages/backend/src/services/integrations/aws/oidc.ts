@@ -1,17 +1,20 @@
 /**
- * Maple's OIDC identity for AWS: customer roles trust tokens this issuer signs, so Maple holds no
- * AWS credential. One RSA key signs them; its public half is the JWKS the API serves.
+ * Maple's OIDC identity, minted for a third party that trusts this issuer: customer AWS roles (no
+ * AWS credential is held) and model gateways (no provider key is held). One RSA key signs both; its
+ * public half is the JWKS the API serves, under one issuer path per audience.
  */
 import { AWS_OIDC_AUDIENCE } from "@maple/domain/aws"
 import { Effect, Redacted, Schema } from "effect"
 import { base64url, pemToPkcs8, RS256, signJwt } from "@maple/backend/platform/jwt"
 import { AwsOidcKeyError } from "./errors"
 
-/** STS accepts a token only while it is valid; Maple mints one right before each call. */
+/** A token is only accepted while it is valid; Maple mints one right before each call. */
 const encodeJson = Schema.encodeSync(Schema.fromJsonString(Schema.Unknown))
 const TOKEN_SECONDS = 300
+/** A model call runs inside a turn that outlives RT's 5 minutes, so its token gets a longer life. */
+export const MODEL_TOKEN_SECONDS = 900
 
-export interface AwsOidcJwk {
+export interface OidcJwk {
 	readonly kty: "RSA"
 	readonly n: string
 	readonly e: string
@@ -20,15 +23,17 @@ export interface AwsOidcJwk {
 	readonly use: "sig"
 }
 
-export interface AwsOidcSigner {
+export interface OidcSigner {
 	readonly issuer: string
-	readonly jwk: AwsOidcJwk
-	/** A token for `subject`, valid from `nowMs` for five minutes. */
+	/** What the token is for: `sts.amazonaws.com` for AWS, `maple-models` for a model endpoint. */
+	readonly audience: string
+	readonly jwk: OidcJwk
+	/** A token for `subject`, valid from `nowMs` for this signer's lifetime. */
 	readonly mint: (subject: string, nowMs: number) => Effect.Effect<Redacted.Redacted, AwsOidcKeyError>
 }
 
-/** The discovery document AWS reads from `{issuer}/.well-known/openid-configuration`. */
-export const awsOidcDiscovery = (issuer: string) => ({
+/** The discovery document the trusting party reads from `{issuer}/.well-known/openid-configuration`. */
+export const oidcDiscovery = (issuer: string) => ({
 	issuer,
 	jwks_uri: `${issuer}/jwks.json`,
 	response_types_supported: ["id_token"],
@@ -38,9 +43,11 @@ export const awsOidcDiscovery = (issuer: string) => ({
 })
 
 /** The signer for a PKCS#8 PEM RSA key. Its `kid` is the key's RFC 7638 thumbprint. */
-export const makeAwsOidcSigner = Effect.fn("makeAwsOidcSigner")(function* (
+export const makeOidcSigner = Effect.fn("makeOidcSigner")(function* (
 	issuer: string,
+	audience: string,
 	privateKeyPem: Redacted.Redacted,
+	seconds = TOKEN_SECONDS,
 ) {
 	const failed = (message: string) => (cause: unknown) => new AwsOidcKeyError({ message, cause })
 	const key = yield* Effect.tryPromise({
@@ -56,14 +63,14 @@ export const makeAwsOidcSigner = Effect.fn("makeAwsOidcSigner")(function* (
 	})
 	const { n, e } = exported
 	if (n === undefined || e === undefined) {
-		return yield* new AwsOidcKeyError({ message: "The AWS OIDC signing key has no public half" })
+		return yield* new AwsOidcKeyError({ message: "The OIDC signing key has no public half" })
 	}
 	const thumbprint = yield* Effect.tryPromise({
 		try: () =>
 			crypto.subtle.digest("SHA-256", new TextEncoder().encode(encodeJson({ e, kty: "RSA", n }))),
 		catch: failed("Hashing the AWS OIDC key failed"),
 	})
-	const jwk: AwsOidcJwk = { kty: "RSA", n, e, kid: base64url(thumbprint), alg: "RS256", use: "sig" }
+	const jwk: OidcJwk = { kty: "RSA", n, e, kid: base64url(thumbprint), alg: "RS256", use: "sig" }
 	const header = { alg: "RS256", typ: "JWT", kid: jwk.kid }
 
 	const mint = (subject: string, nowMs: number) => {
@@ -71,18 +78,27 @@ export const makeAwsOidcSigner = Effect.fn("makeAwsOidcSigner")(function* (
 		return signJwt(key, RS256, header, {
 			iss: issuer,
 			sub: subject,
-			aud: AWS_OIDC_AUDIENCE,
+			aud: audience,
 			iat,
-			// A minute of allowance for STS's clock running behind.
+			// A minute of allowance for the verifier's clock running behind.
 			nbf: iat - 60,
-			exp: iat + TOKEN_SECONDS,
+			exp: iat + seconds,
 		}).pipe(
 			Effect.mapBoth({
 				onSuccess: Redacted.make,
-				onFailure: (error) => failed("Signing the AWS OIDC token failed")(error.cause),
+				onFailure: (error) => failed("Signing the OIDC token failed")(error.cause),
 			}),
 		)
 	}
 
-	return { issuer, jwk, mint } satisfies AwsOidcSigner
+	return { issuer, audience, jwk, mint } satisfies OidcSigner
 })
+
+/** The signer for AWS: customer roles trust `sts.amazonaws.com` as the audience. */
+export const makeAwsOidcSigner = (issuer: string, privateKeyPem: Redacted.Redacted) =>
+	makeOidcSigner(issuer, AWS_OIDC_AUDIENCE, privateKeyPem)
+
+/** Both names the callers already use; the signer and key are shared. */
+export type AwsOidcSigner = OidcSigner
+export type AwsOidcJwk = OidcJwk
+export const awsOidcDiscovery = oidcDiscovery
