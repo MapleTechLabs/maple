@@ -206,6 +206,31 @@ describe("daily and custom rotations", () => {
 		})
 	})
 
+	it("keeps the first shift when a layer starts after a skipped civil day and before handoff", () => {
+		// Apia moved from December 29 to December 31 at this instant. Both the
+		// skipped day's 08:15 and the next 08:15 still lie ahead of the layer.
+		const startsAt = at("2011-12-30T10:00:00Z")
+		const config = decodeConfig({
+			timeZone: "Pacific/Apia",
+			layers: [
+				{
+					...weeklyLayer,
+					participants: ["cara", "ben"],
+					startsAt,
+					rotation: { kind: "daily", handoffTime: "08:15" },
+				},
+			],
+		})
+		expect(renderOnCall(config, [], startsAt, startsAt + HOUR).layers[0]).toEqual([
+			{
+				userId: "cara",
+				startMs: startsAt,
+				endMs: startsAt + HOUR,
+				source: { kind: "layer", layerIndex: 0 },
+			},
+		])
+	})
+
 	it("runs custom rotations in elapsed hours from the anchor, ignoring DST", () => {
 		const custom = decodeConfig({
 			timeZone: "Europe/Berlin",

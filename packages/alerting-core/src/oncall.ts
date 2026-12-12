@@ -128,7 +128,13 @@ const rotationClock = (
 	const handoffDayAt = (ms: number): number => {
 		const day = localDayOf(zone, ms)
 		const candidate = day - weekdayOffset(day)
-		return localTimeOnDay(zone, candidate, rotation.handoffTime) <= ms ? candidate : candidate - step
+		if (localTimeOnDay(zone, candidate, rotation.handoffTime) <= ms) return candidate
+		const previous = candidate - step
+		// A date-line jump can skip yesterday entirely. Its compatible handoff
+		// then falls today too, so before that handoff the prior shift still owns ms.
+		return step === 1 && localTimeOnDay(zone, previous, rotation.handoffTime) > ms
+			? previous - 1
+			: previous
 	}
 	const anchorDay = handoffDayAt(anchorMs)
 	return {
