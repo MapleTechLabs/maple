@@ -3,6 +3,7 @@
 // The service panel's Infrastructure tab and the node card, rendered on their own (Effect UI), as
 // the Foldkit `view-service-infra` scene tests checked them.
 import { ServiceName } from "@maple/domain/http"
+import type { ServiceNodeData } from "@maple/views/service-map/graph/service-map-utils"
 import { ServiceMapNode } from "@maple/views/kit/service-map/MapNodes"
 import { effectUiHtml } from "@maple/views/testing/render"
 import { Schema } from "effect"
@@ -44,27 +45,44 @@ describe("the service panel's Infrastructure tab", () => {
 })
 
 describe("the map's service node", () => {
-	const nodeHtml = (runsOn: string | undefined) =>
+	const nodeHtml = (props: Partial<ServiceNodeData> = {}) =>
 		effectUiHtml((h) =>
-			ServiceMapNode(h, "payments", {
-				label: "payments",
-				kind: "service",
-				throughput: 1,
-				tracedThroughput: 1,
-				hasSampling: false,
-				samplingWeight: 1,
-				errorRate: 0,
-				avgLatencyMs: 10,
-				selected: false,
-				...(runsOn !== undefined && { runsOn }),
-			}),
+			ServiceMapNode(
+				h,
+				"payments",
+				{
+					label: "payments",
+					kind: "service",
+					throughput: 1,
+					tracedThroughput: 1,
+					hasSampling: false,
+					samplingWeight: 1,
+					errorRate: 0,
+					avgLatencyMs: 10,
+					selected: false,
+					...props,
+				},
+				10,
+			),
 		)
 
-	it("drops the empty pods cell when it runs on a platform", async () => {
-		expect(await nodeHtml("Cloud Run")).not.toContain(">pods<")
+	it("omits a pod count without workload data, with or without a platform", async () => {
+		expect(await nodeHtml({ runsOn: "Cloud Run" })).not.toContain('title="Pods"')
+		expect(await nodeHtml()).not.toContain('title="Pods"')
 	})
 
-	it("keeps the pods cell when it runs on no platform", async () => {
-		expect(await nodeHtml(undefined)).toContain(">pods<")
+	it("shows the pod count and a relative throughput meter when workload data is present", async () => {
+		const html = await nodeHtml({ infra: { podCount: 7, workloadCount: 2 } })
+		expect(html).toContain('title="Pods"')
+		expect(html).toContain(">7<")
+		expect(html).toContain('aria-valuemax="10"')
+		expect(html).toContain('aria-valuenow="1"')
+	})
+
+	it("distinguishes a single p50 from a weighted average across environments", async () => {
+		expect(await nodeHtml()).toContain(">p50<")
+		const combined = await nodeHtml({ hasMultipleEnvironments: true })
+		expect(combined).toContain("Throughput-weighted average of environment medians")
+		expect(combined).not.toContain(">p50<")
 	})
 })

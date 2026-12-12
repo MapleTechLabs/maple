@@ -77,6 +77,7 @@ export interface ServiceNodeData {
 	samplingWeight: number
 	errorRate: number
 	avgLatencyMs: number
+	hasMultipleEnvironments?: boolean
 	/**
 	 * A real merged-tDigest p95: from `serviceOverview` on a service node, from the
 	 * edge rollup's digest on a database node. Undefined on a database node whose
@@ -92,7 +93,7 @@ export interface ServiceNodeData {
 	maxLatencyMs?: number | undefined
 	selected: boolean
 	infra?: ServiceNodeInfra | undefined
-	/** The platform resource the service runs as ("Cloud Run"); the card then drops its pods cell. */
+	/** The platform resource the service runs as ("Cloud Run"). */
 	runsOn?: string | undefined
 	platform?: ServicePlatform | undefined
 	runtime?: string | undefined
@@ -272,20 +273,22 @@ function deriveServiceList(
 	return Array.from(services).sort()
 }
 
+export type AggregatedOverview<T> = T & { readonly hasMultipleEnvironments?: true }
+
 /**
  * One row per service across its environment rows ("All environments" yields several).
  * Rates sum; error rate and p50 are throughput-weighted; p95 takes the worst row.
  */
 export function aggregateServiceOverviews<T extends ServiceMapOverviewRow & { p95LatencyMs?: number }>(
 	rows: ReadonlyArray<T>,
-): Map<string, T> {
+): Map<string, AggregatedOverview<T>> {
 	const groups = new Map<string, T[]>()
 	for (const row of rows) {
 		const group = groups.get(row.serviceName)
 		if (group) group.push(row)
 		else groups.set(row.serviceName, [row])
 	}
-	const out = new Map<string, T>()
+	const out = new Map<string, AggregatedOverview<T>>()
 	for (const [name, group] of groups) {
 		if (!Arr.isReadonlyArrayNonEmpty(group)) continue
 		const top = Arr.reduce(group, Arr.headNonEmpty(group), (a, b) =>
@@ -311,7 +314,7 @@ export function aggregateServiceOverviews<T extends ServiceMapOverviewRow & { p9
 			p50LatencyMs: weighted((r) => r.p50LatencyMs),
 		}
 		if (p95s.length > 0) merged.p95LatencyMs = Math.max(...p95s)
-		out.set(name, merged)
+		out.set(name, { ...merged, hasMultipleEnvironments: true })
 	}
 	return out
 }
@@ -455,6 +458,7 @@ export function buildFlowElements({
 				samplingWeight: overview?.samplingWeight ?? 1,
 				errorRate: overview?.errorRate ?? 0,
 				avgLatencyMs: overview?.p50LatencyMs ?? 0,
+				hasMultipleEnvironments: overview?.hasMultipleEnvironments === true,
 				selected: false,
 				infra,
 				runsOn: serviceRunsOn?.get(service),

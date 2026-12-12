@@ -186,9 +186,21 @@ const card = <M>(h: Html.H<M>, data: ServiceNodeData, peak: number) => {
 	const metrics = (extra?: View.Content<M> | null) =>
 		HStack(h, { gap: "2.5", wrap: true, className: "whitespace-nowrap" }).children(
 			ErrCell(h, errorRate),
-			data.kind === "service"
-				? MetricCell(h, "p50", formatLatency(avgLatencyMs), latencyToneClass(avgLatencyMs, "p50"))
-				: AvgCell(h, avgLatencyMs),
+			data.kind !== "service"
+				? AvgCell(h, avgLatencyMs)
+				: data.hasMultipleEnvironments === true
+					? MetricCell(
+							h,
+							"wtd avg p50",
+							formatLatency(avgLatencyMs),
+							latencyToneClass(avgLatencyMs, "p50"),
+						).attr("title", "Throughput-weighted average of environment medians")
+					: MetricCell(
+							h,
+							"p50",
+							formatLatency(avgLatencyMs),
+							latencyToneClass(avgLatencyMs, "p50"),
+						),
 			extra,
 		)
 	if (data.kind === "database") {

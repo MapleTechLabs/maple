@@ -150,12 +150,17 @@ describe("service map in the browser", () => {
 				ctx
 					.getImageData(x * dpr, 11 * dpr, width * dpr, 2 * dpr)
 					.data.some((value, i) => i % 4 === 3 && value > 0)
+			const interior = () =>
+				ctx.getImageData(32 * dpr, 11 * dpr, 96 * dpr, 2 * dpr).data.filter((_, i) => i % 4 === 3)
+			vi.advanceTimersToNextFrame()
+			const initial = interior()
 			// One 18px repeat at 35px/s takes just over half a second.
 			for (let frame = 0; frame < 36; frame++) {
 				vi.advanceTimersToNextFrame()
 				expect(hasInk(9, 8)).toBe(false)
 				expect(hasInk(32, 96)).toBe(true)
 				expect(hasInk(153, 17)).toBe(false)
+				if (frame === 15) expect(interior()).not.toEqual(initial)
 			}
 		} finally {
 			stop()

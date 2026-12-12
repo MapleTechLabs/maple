@@ -6,6 +6,8 @@ import type { MeasuredNode } from "../xyflow/geometry"
 import { edgeGeometry, routingColumns, verticalLanes } from "./edge"
 import { buildSourceGraph, declutterGraph } from "./graph"
 import { drawableEdges, particleTracks } from "./layers"
+import { fitViewport } from "../xyflow/viewport"
+import { MAP_FIT } from "./service-map"
 import { allocateParticleBudget } from "./particle-tracks"
 
 const fixture = (durationSeconds = 60, minTrafficPct = 0) => {
@@ -55,6 +57,15 @@ const measured = { worker: card("worker"), web: card("web"), api: card("api") }
 const positions = { worker: { x: 40, y: 64 }, web: { x: 40, y: 216 }, api: { x: 380, y: 140 } }
 
 describe("service map traffic", () => {
+	test("the standard map fit reserves 36 pixels on each side without a readable zoom override", () => {
+		const node = {
+			id: "api",
+			position: { x: 0, y: 0 },
+			measured: { ...card("api"), width: 928, height: 300 },
+		}
+		expect(fitViewport([node], { width: 1000, height: 600 }, MAP_FIT)).toEqual({ x: 36, y: 150, zoom: 1 })
+	})
+
 	test("markers and packets follow the source card when the color mode changes", () => {
 		const graph = fixture()
 		const paths = Arr.map(drawableEdges(graph, positions, measured), (link) => link.path)
@@ -138,6 +149,48 @@ describe("service map traffic", () => {
 		expect(run(0, 80)).toBe(78)
 		expect(run(100, 30)).not.toBe(78)
 		expect(run(100, 150)).toBe(78)
+	})
+
+	test("a reverse route keeps a label in free space but hides it over a card", () => {
+		const graph = fixture()
+		const reversed = { worker: { x: 540, y: 0 }, api: { x: 0, y: 240 }, web: { x: 540, y: 460 } }
+		const workerLink = (layout: typeof reversed) =>
+			Option.getOrThrow(
+				Arr.findFirst(
+					drawableEdges(graph, layout, measured),
+					(link) => link.edge.source === "worker",
+				),
+			)
+		const label = Option.getOrThrow(Option.fromNullishOr(workerLink(reversed).label))
+		expect(label.x).toBeGreaterThan(224)
+		expect(label.x).toBeLessThan(540)
+		expect(workerLink({ ...reversed, web: { x: label.x - 112, y: 120 } }).label).toBeUndefined()
+	})
+
+	test("a detour clears a dragged sibling sharing the source or target column", () => {
+		const cards = [
+			{ x: 0, y: 0 },
+			{ x: 234, y: -59 },
+			{ x: 600, y: 59 },
+			{ x: 1000, y: 0 },
+		]
+		for (const reverse of [false, true]) {
+			const columns = routingColumns(
+				Arr.map(cards, ({ x, y }) => ({ x: reverse ? 1000 - x : x, y, width: 224, height: 108 })),
+			)
+			const { bends } = edgeGeometry({ x: 224, y: 54 }, { x: 990, y: 54 }, columns)
+			const sibling = reverse ? { left: 766, right: 990 } : { left: 234, right: 458 }
+			const overSibling = Arr.filter(bends, (b) => b.from.x < sibling.right && b.to.x > sibling.left)
+			expect(overSibling.length).toBeGreaterThan(0)
+			expect(Arr.every(overSibling, (b) => b.from.y === 54 && b.to.y === 54)).toBe(true)
+			expect(Arr.some(bends, (b) => b.from.y === 45 && b.to.y === 45)).toBe(true)
+		}
+	})
+
+	test("a group spanning both ports still lets the route reach the target height", () => {
+		const columns = routingColumns([{ x: 200, y: 210, width: 224, height: 108 }])
+		const { bends } = edgeGeometry({ x: 224, y: 54 }, { x: 380, y: 120 }, columns)
+		expect(bends.at(-1)?.to).toEqual({ x: 380, y: 120 })
 	})
 
 	test("a forward link passes through the open lane in an intermediate column", () => {

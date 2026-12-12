@@ -14,10 +14,12 @@ export const arrowBase = (target: XY): XY => ({ x: target.x - 10, y: target.y })
 export const arrowPath = (base: XY) =>
 	`M${base.x},${base.y} l-1.6,-3.6 q-.3,-.8 .5,-.5 L${base.x + 7},${base.y} l-8.1,4.1 q-.8,.3 -.5,-.5 Z`
 
+const clearance = 14
+
 interface Column {
 	left: number
 	right: number
-	blocked: Array<{ top: number; bottom: number }>
+	blocked: Array<{ left: number; right: number; top: number; bottom: number }>
 }
 
 /** Group aligned cards once per layout. A long link can travel horizontally through
@@ -31,10 +33,29 @@ export const routingColumns = (cards: ReadonlyArray<Rect>) => {
 			columns.push(column)
 		}
 		column.right = Math.max(column.right, card.x + card.width)
-		column.blocked.push({ top: card.y - 14, bottom: card.y + card.height + 14 })
+		column.blocked.push({
+			left: card.x,
+			right: card.x + card.width,
+			top: card.y - clearance,
+			bottom: card.y + card.height + clearance,
+		})
 	}
 	for (const column of columns) column.blocked.sort((a, b) => a.top - b.top)
 	return columns
+}
+
+/** Dragged neighbors can share an endpoint's column but extend into the route.
+ * Keep just the obstacles between the ports, preserving the vertical sort. */
+const betweenPorts = (column: Column, start: number, end: number): Column | undefined => {
+	if (column.right <= start || column.left >= end) return undefined
+	if (column.left > start && column.right < end) return column
+	const blocked = Arr.filter(column.blocked, (card) => card.right > start && card.left < end)
+	if (blocked.length === 0) return undefined
+	return {
+		left: Arr.reduce(blocked, end, (x, card) => Math.min(x, card.left)),
+		right: Arr.reduce(blocked, start, (x, card) => Math.max(x, card.right)),
+		blocked,
+	}
 }
 
 const nearestGap = (column: Column, desired: number) => {
@@ -117,7 +138,9 @@ export const edgeGeometry = (
 	const dx = target.x - source.x
 	const bends: Array<Bend> = []
 	if (dx < 24) {
-		const [path] = getSmoothStepPath({
+		const offset = 20
+		const [path, middle, y] = getSmoothStepPath({
+			offset,
 			sourceX: source.x,
 			sourceY: source.y,
 			targetX: target.x,
@@ -126,6 +149,15 @@ export const edgeGeometry = (
 			targetPosition: Position.Left,
 			borderRadius: 16,
 		})
+		// XYFlow turns back via a horizontal run between two offset vertical legs.
+		// Store these segments left-to-right for the shared label collision checks.
+		const left = { x: target.x - offset, y }
+		const right = { x: source.x + offset, y }
+		bends.push(
+			{ from: left, to: right, middle },
+			{ from: left, to: target, middle: left.x },
+			{ from: source, to: right, middle: right.x },
+		)
 		return { path, bends }
 	}
 	let path = `M${source.x},${source.y}`
@@ -141,17 +173,35 @@ export const edgeGeometry = (
 		path += ` H${to.x}`
 		bends.push({ from, to, middle })
 	}
-	for (const column of columns) {
-		if (column.left >= target.x - 24) break
-		if (column.left <= source.x + 24 || column.right >= target.x - 24) continue
+	for (const group of columns) {
+		if (group.left >= target.x) break
+		const column = betweenPorts(group, source.x, target.x)
+		if (!column) continue
+		// A dragged card can leave too little room for the usual clearance.
+		// Keep a clear port-height run, or squeeze the turn into the gap.
+		const before = Math.max(0, column.left - source.x)
+		const after = Math.max(0, target.x - column.right)
+		// If a single group spans both ports, keep the direct elbow. A horizontal
+		// detour here would leave no room to reach a target at a different height.
+		if (before === 0 && after === 0) continue
+		const clear = (y: number) =>
+			Arr.every(
+				column.blocked,
+				(card) => y <= card.top + clearance - 3 || y >= card.bottom - clearance + 3,
+			)
 		const t = ((column.left + column.right) / 2 - source.x) / dx
-		const y = nearestGap(column, source.y + (target.y - source.y) * t)
-		const entry = { x: column.left - 10, y }
-		routeTo(entry)
-		from = { x: column.right + 10, y }
+		const y =
+			before === 0 || (before < 24 && after > 0 && clear(source.y))
+				? source.y
+				: after === 0 || (after < 24 && clear(target.y))
+					? target.y
+					: nearestGap(column, source.y + (target.y - source.y) * t)
+		const entry = { x: Math.max(source.x, column.left - Math.min(10, before / 2)), y }
+		if (entry.x > from.x) routeTo(entry)
+		from = { x: Math.min(target.x, column.right + Math.min(10, after / 2)), y }
 		bends.push({ from: entry, to: from, middle: (entry.x + from.x) / 2 })
 		path += ` H${from.x}`
 	}
-	routeTo(target)
+	if (from.x < target.x) routeTo(target)
 	return { path, bends }
 }
