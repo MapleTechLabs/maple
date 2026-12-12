@@ -215,7 +215,6 @@ const isParseWarning = Schema.is(WhereClauseParseWarning)
 const unsupported = (part: string) =>
 	new WhereClauseParseWarning({ message: `Unsupported clause syntax ignored: ${part}`, clause: part })
 
-/** A clause match with its leading key group trimmed, or `null` when the regex does not match. */
 /** An unquoted capture that starts with a quote: the closing one is missing. */
 const opensQuote = (token: string | undefined): boolean =>
 	Option.exists(
@@ -223,6 +222,7 @@ const opensQuote = (token: string | undefined): boolean =>
 		(text) => Str.startsWith('"')(text) || Str.startsWith("'")(text),
 	)
 
+/** A clause match with its leading key group trimmed, or `null` when the regex does not match. */
 const matchOrNull = (text: string, regex: RegExp): (RegExpMatchArray & { readonly key: string }) | null => {
 	const match = Option.getOrNull(Str.match(regex)(text))
 	const key = match?.[1]
@@ -261,7 +261,8 @@ function parseSimpleClause(part: string): ParsedClause | WhereClauseParseWarning
 			key: Str.toLowerCase(notContainsMatch.key),
 			rawKey: notContainsMatch.key,
 			operator: "!contains",
-			value: Str.trim(notContainsMatch[2] ?? notContainsMatch[3] ?? notContainsMatch[4] ?? ""),
+			// As written, like `=` and `has`: the spaces inside a quoted value are searched for too.
+			value: notContainsMatch[2] ?? notContainsMatch[3] ?? notContainsMatch[4] ?? "",
 		}
 	}
 
@@ -274,7 +275,7 @@ function parseSimpleClause(part: string): ParsedClause | WhereClauseParseWarning
 			key: Str.toLowerCase(containsMatch.key),
 			rawKey: containsMatch.key,
 			operator: "contains",
-			value: Str.trim(containsMatch[2] ?? containsMatch[3] ?? containsMatch[4] ?? ""),
+			value: containsMatch[2] ?? containsMatch[3] ?? containsMatch[4] ?? "",
 		}
 	}
 

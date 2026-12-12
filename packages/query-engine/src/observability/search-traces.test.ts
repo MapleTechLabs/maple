@@ -51,7 +51,7 @@ const makeExecutor = (
 						setting: "max_execution_time",
 					}),
 				)
-			: Effect.succeed({ data: answers.older as ReadonlyArray<never> })
+			: Effect.succeed({ data: Arr.take(answers.older as ReadonlyArray<never>, Number(params.limit)) })
 	},
 })
 
@@ -99,13 +99,35 @@ describe("searchTraces by span name", () => {
 			assert.deepStrictEqual(calls[1], {
 				startTime: "2026-04-01 00:00:00",
 				endTime: "2026-04-01 05:00:00",
-				// One over what is missing, so the span at the shared bound cannot short the page.
-				limit: 2,
+				limit: 3,
 			})
 			assert.deepStrictEqual(
 				Arr.map(result.spans, (span) => String(span.spanId)),
 				["0000000000000001", "0000000000000002", "0000000000000003"],
 			)
+		}),
+	)
+
+	it.effect("fills the page when several spans share the inclusive split", () =>
+		Effect.gen(function* () {
+			const boundary = [spanRow(1, "2026-04-01 05:00:00"), spanRow(2, "2026-04-01 05:00:00")]
+			const result = yield* run(
+				makeExecutor([], {
+					recent: boundary,
+					older: [
+						...boundary,
+						spanRow(3, "2026-04-01 04:00:00"),
+						spanRow(4, "2026-04-01 03:00:00"),
+					],
+				}),
+				{ limit: 3 },
+			)
+			assert.deepStrictEqual(
+				Arr.map(result.spans, (span) => String(span.spanId)),
+				["0000000000000001", "0000000000000002", "0000000000000003"],
+			)
+			assert.isTrue(result.pagination.hasMore)
+			assert.strictEqual(result.pagination.nextOffset, 3)
 		}),
 	)
 

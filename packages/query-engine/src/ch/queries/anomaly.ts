@@ -143,6 +143,8 @@ export interface AnomalyErrorSpikeBaselineOutput {
 	readonly totalCount: number
 	readonly medianNonzeroHourly: number
 	readonly maxHourly: number
+	/** Earliest hour in the window with an event: where the baseline's history starts. */
+	readonly firstHour: DateTime.Utc
 }
 
 export function anomalyErrorSpikeBaselineQuery(opts: { limit?: number }) {
@@ -167,6 +169,7 @@ export function anomalyErrorSpikeBaselineQuery(opts: { limit?: number }) {
 			totalCount: CH.sum($.hourCount),
 			medianNonzeroHourly: CH.quantile(0.5)($.hourCount),
 			maxHourly: CH.max_($.hourCount),
+			firstHour: CH.min_($.h),
 		}))
 		.groupBy("fingerprintHash", "deploymentEnv")
 		.orderBy(["totalCount", "desc"])

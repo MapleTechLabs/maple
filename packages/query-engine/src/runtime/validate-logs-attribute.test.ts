@@ -1,7 +1,8 @@
 import { assert, describe, it } from "@effect/vitest"
 import { Effect, Schema, Array as Arr } from "effect"
 import { LogsBreakdownQuery, type LogsTimeseriesQuery } from "@maple/domain/query-engine"
-import { validateEvaluate, type AlertEvaluateRequest } from "./query-engine"
+import { validateEvaluate } from "./validation"
+import type { AlertEvaluateRequest } from "./ports"
 
 const makeRequest = (query: LogsBreakdownQuery | LogsTimeseriesQuery): AlertEvaluateRequest => ({
 	startTime: "2026-04-01 00:00:00",

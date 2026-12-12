@@ -15,7 +15,7 @@ import {
 	toDailyRows,
 	toWarehouseDateTime64,
 } from "../packages/backend/src/services/integrations/google-search-console/import-plan"
-import { __testables } from "../packages/backend/src/services/warehouse/WarehouseQueryService"
+import { createTinybirdSqlClient } from "../packages/backend/src/services/warehouse/tinybird-client"
 
 const { values } = parseArgs({
 	options: {
@@ -193,7 +193,7 @@ const rows = Arr.flatMap(GRAINS, (grain) =>
 )
 
 const program = Effect.gen(function* () {
-	const client = yield* __testables.createTinybirdSqlClient({ kind: "tinybird", host, token })
+	const client = yield* createTinybirdSqlClient({ kind: "tinybird", host, token })
 	yield* Effect.forEach(
 		Arr.chunksOf(rows, 10_000),
 		(batch) => client.insert(SEARCH_CONSOLE_DATASOURCE, batch),

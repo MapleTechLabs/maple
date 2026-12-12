@@ -1,22 +1,12 @@
-// BOUNDARY-FILE: This module owns unparsed external values and narrows them before domain use.
-import { Array as Arr, Clock, Context, Effect, Layer, Metric, type Schema, String as Str } from "effect"
-import { computeBucketSeconds, formatWarehouseDateTime, parseWarehouseDateTime } from "@maple/query-engine"
-import { QueryEngineExecuteRequest, QueryEngineExecuteResponse } from "@maple/domain/query-engine"
+// BOUNDARY-FILE: The direct-route cache accepts arbitrary payloads and their codecs.
+import { Context, Effect, Layer, type Schema } from "effect"
+import { EdgeCacheService } from "@maple/cache"
+import type { QueryEngineExecuteRequest, QueryEngineExecuteResponse } from "@maple/domain/query-engine"
+import type { QueryEngineTimeoutError, TenantContext } from "@maple/domain/http"
+import { BucketCacheService } from "@maple/query-engine/caching"
 import {
-	QueryEngineValidationError,
-	type QueryEngineTimeoutError,
-	type TenantContext,
-} from "@maple/domain/http"
-import {
-	buildCacheKey,
-	buildDirectRouteCacheKey,
-	cacheTtlForQueryKind,
 	makeQueryEngineEvaluate,
 	makeQueryEngineEvaluateSeries,
-	makeQueryEngineExecute,
-	resolveDirectRouteCachePolicy,
-	timeRangeCache,
-	validateTimeRange,
 	withTimeout,
 	type BucketGroupObs,
 	type GroupedAlertObservation,
@@ -25,31 +15,11 @@ import {
 	type QueryEngineEvaluationError,
 	type AlertEvaluateRequest,
 	type QueryEngineRouteError,
-	type TimeRangeBounds,
 } from "@maple/query-engine/runtime"
-import { BucketCacheService } from "@maple/query-engine/caching"
-import {
-	isTimeBucketQueryCachePolicy,
-	logsCount,
-	logsTimeseries,
-	productEventsTimeseries,
-	queryDefinitionCacheIdentity,
-	resolveQueryDefinitionCache,
-	toLogsCountInput,
-	toLogsTimeseriesInput,
-	toProductEventsTimeseriesInput,
-	type QueryDefinition,
-} from "@maple/query-engine/registry"
-import { EdgeCacheService } from "@maple/cache"
-import { WarehouseQueryService } from "@maple/backend/services/warehouse/WarehouseQueryService"
-import { PromqlQueryService } from "@maple/backend/services/promql/PromqlQueryService"
-import { effectiveDataScopeKey } from "@maple/backend/services/warehouse/data-scope"
-import * as QueryEngineMetrics from "@maple/backend/observability/QueryEngineMetrics"
-
-// QueryEngineService — caching + orchestration. The pure lowering (validation,
-// QuerySpec → CH, evaluate/raw-SQL) lives in `@maple/query-engine/runtime`; this
-// service composes those impls, wires the edge + bucket caches, and exposes the
-// tenant-scoped HTTP surface.
+import { PromqlQueryService } from "../promql/PromqlQueryService"
+import { WarehouseQueryService } from "./WarehouseQueryService"
+import { makeCachedExecute } from "./query-cached-execute"
+import { makeCachedDirect } from "./query-cached-direct"
 
 export interface QueryEngineServiceApi {
 	readonly execute: (
@@ -96,6 +66,7 @@ export interface QueryEngineServiceApi {
 		ttlSecondsFor?: (value: A) => number,
 	) => Effect.Effect<A, E | QueryEngineTimeoutError>
 }
+
 export class QueryEngineService extends Context.Service<QueryEngineService, QueryEngineServiceApi>()(
 	"@maple/backend/services/QueryEngineService",
 	{
@@ -103,352 +74,9 @@ export class QueryEngineService extends Context.Service<QueryEngineService, Quer
 			const warehouse = yield* WarehouseQueryService
 			const edgeCache = yield* EdgeCacheService
 			const bucketCache = yield* BucketCacheService
-			const runtimeExecute = makeQueryEngineExecute(warehouse)
-			// Stateless over the warehouse, so built here rather than adding a layer requirement.
 			const promql = yield* PromqlQueryService.make
-			// PromQL label discovery answers like an attribute-values scan, cached the same way.
-			const executeImpl = (tenant: TenantContext, request: QueryEngineExecuteRequest) => {
-				const query = request.query
-				if (query.kind !== "promqlLabelValues") return runtimeExecute(tenant, request)
-				// The same range ceiling as every other kind, so a year-wide window is a 400, not a scan.
-				return validateTimeRange(request).pipe(
-					Effect.flatMap(({ startMs, endMs }) =>
-						promql.labelValues(tenant, {
-							name: query.label,
-							// A blank selector is no selector, as an absent one: every value of the label.
-							matches:
-								query.match === undefined || Str.trim(query.match) === ""
-									? []
-									: [query.match],
-							startMs,
-							endMs,
-						}),
-					),
-					Effect.map(
-						({ data: values }) =>
-							new QueryEngineExecuteResponse({
-								result: {
-									kind: "attributeValues",
-									source: "metrics",
-									data: Arr.map(values, (value) => ({ value, count: 0 })),
-								},
-							}),
-					),
-					Effect.catchTags({
-						"@maple/backend/promql/PromqlBadQueryError": (error) =>
-							Effect.fail(
-								new QueryEngineValidationError({
-									message: "Invalid PromQL label values query",
-									details: [error.message],
-								}),
-							),
-						"@maple/backend/promql/PromqlExecutionError": (error) =>
-							Effect.fail(
-								new QueryEngineValidationError({
-									message: "PromQL label values query could not run",
-									details: [error.message],
-								}),
-							),
-					}),
-				)
-			}
 			const evaluateImpl = makeQueryEngineEvaluate(warehouse)
 			const evaluateSeriesImpl = makeQueryEngineEvaluateSeries(warehouse)
-
-			// A request that has moved onto a registry definition. `apply` keeps the
-			// definition and its input paired under one type parameter, so the cache
-			// helpers see a matching `QueryDefinition<P, R>` / `P` rather than a union.
-			interface MigratedDefinition {
-				readonly kind: "count" | "time-buckets"
-				readonly apply: <Out>(
-					f: <Payload, Row>(definition: QueryDefinition<Payload, Row>, input: Payload) => Out,
-				) => Out
-			}
-			const migrated = <Payload, Row>(
-				kind: MigratedDefinition["kind"],
-				definition: QueryDefinition<Payload, Row>,
-				input: Payload,
-			): MigratedDefinition => ({ kind, apply: (f) => f(definition, input) })
-
-			const migratedDefinitionFor = (
-				request: QueryEngineExecuteRequest,
-				bucketSeconds?: number,
-			): MigratedDefinition | undefined => {
-				if (request.query.source === "logs" && request.query.kind === "count") {
-					return migrated(
-						"count",
-						logsCount,
-						toLogsCountInput(request.startTime, request.endTime, request.query),
-					)
-				}
-				if (request.query.kind !== "timeseries") return undefined
-				const resolvedBucketSeconds =
-					bucketSeconds ??
-					request.query.bucketSeconds ??
-					computeBucketSeconds(
-						parseWarehouseDateTime(request.startTime),
-						parseWarehouseDateTime(request.endTime),
-					)
-				if (request.query.source === "product_events") {
-					return migrated(
-						"time-buckets",
-						productEventsTimeseries,
-						toProductEventsTimeseriesInput(
-							request.startTime,
-							request.endTime,
-							request.query,
-							resolvedBucketSeconds,
-						),
-					)
-				}
-				if (request.query.source === "logs") {
-					return migrated(
-						"time-buckets",
-						logsTimeseries,
-						toLogsTimeseriesInput(
-							request.startTime,
-							request.endTime,
-							request.query,
-							resolvedBucketSeconds,
-						),
-					)
-				}
-				return undefined
-			}
-
-			const canonicalResultCache = <Payload, Row>(
-				tenant: TenantContext,
-				dataScopeKey: string,
-				definition: QueryDefinition<Payload, Row>,
-				input: Payload,
-				nowMs: number,
-			) => {
-				const declared = resolveQueryDefinitionCache(definition, input, nowMs)
-				const policy = isTimeBucketQueryCachePolicy(declared) ? declared.fallback : declared
-				if (policy === undefined) return undefined
-				return {
-					key: buildDirectRouteCacheKey(
-						tenant.orgId,
-						dataScopeKey,
-						definition.id,
-						queryDefinitionCacheIdentity(definition, input),
-						policy,
-					),
-					policy,
-				}
-			}
-
-			const recordCacheOutcome = (hit: boolean) =>
-				Metric.update(
-					hit ? QueryEngineMetrics.cacheHitsTotal : QueryEngineMetrics.cacheMissesTotal,
-					1,
-				)
-
-			/**
-			 * Coverage at or above which a bucket-cache lookup counts as a hit.
-			 *
-			 * The obvious test — "issued no warehouse query" — is unusable on this
-			 * path: the trailing flux window is never cacheable, so a live dashboard
-			 * always issues one, and the counter reported a miss on literally every
-			 * request regardless of how well the cache was working. Coverage is what
-			 * actually determines whether the request was cheap.
-			 */
-			const BUCKET_CACHE_HIT_COVERAGE = 0.9
-
-			const recordBucketCacheOutcome = (outcome: {
-				readonly bucketsHit: number
-				readonly requestedBuckets: number
-			}) =>
-				Effect.gen(function* () {
-					const coverage =
-						outcome.requestedBuckets === 0 ? 1 : outcome.bucketsHit / outcome.requestedBuckets
-					yield* Metric.update(QueryEngineMetrics.bucketCacheCoverageRatio, coverage)
-					yield* recordCacheOutcome(coverage >= BUCKET_CACHE_HIT_COVERAGE)
-				})
-
-			const legacyBlobCachedExecute = Effect.fn("QueryEngineService.legacyBlobCachedExecute")(
-				function* (tenant: TenantContext, request: QueryEngineExecuteRequest) {
-					const startMs = yield* Clock.currentTimeMillis
-					// The same scope the read runs under, so a limited role never shares an entry.
-					const dataScopeKey = yield* effectiveDataScopeKey(tenant)
-					const canonical = migratedDefinitionFor(request)?.apply((definition, input) =>
-						canonicalResultCache(tenant, dataScopeKey, definition, input, startMs),
-					)
-					const queryKind = request.query.kind
-					const timeRangePolicy =
-						canonical === undefined && (queryKind === "breakdown" || queryKind === "sparklines")
-							? timeRangeCache(
-									{ startTime: request.startTime, endTime: request.endTime },
-									startMs,
-								)
-							: undefined
-					const key =
-						canonical?.key ??
-						buildCacheKey(tenant.orgId, dataScopeKey, request, timeRangePolicy?.snapWindowSeconds)
-					const ttlSeconds =
-						canonical?.policy.ttlSeconds ??
-						timeRangePolicy?.ttlSeconds ??
-						cacheTtlForQueryKind(queryKind)
-					const { value, hit } = yield* edgeCache.getOrCompute(
-						{
-							bucket: "qe-execute",
-							key,
-							ttlSeconds,
-							schema: QueryEngineExecuteResponse,
-						},
-						executeImpl(tenant, request),
-					)
-					yield* recordCacheOutcome(hit)
-					yield* Effect.annotateCurrentSpan("cache.hit", hit)
-					yield* Effect.annotateCurrentSpan("cache.ttlSeconds", ttlSeconds)
-					yield* Metric.update(
-						QueryEngineMetrics.executeDurationMs,
-						(yield* Clock.currentTimeMillis) - startMs,
-					)
-					return value
-				},
-			)
-
-			const bucketCachedExecute = Effect.fn("QueryEngineService.bucketCachedExecute")(function* (
-				tenant: TenantContext,
-				request: QueryEngineExecuteRequest,
-				bucketSeconds: number,
-				range: TimeRangeBounds,
-			) {
-				if (request.query.kind !== "timeseries") {
-					return yield* legacyBlobCachedExecute(tenant, request)
-				}
-				const source = request.query.source
-				const perfStartMs = yield* Clock.currentTimeMillis
-				// Pin bucketSeconds onto the query so the fan-out's narrowed ranges
-				// don't let validateExecute recompute a smaller step — buckets must
-				// match the outer cache's step exactly.
-				const pinnedQuery = { ...request.query, bucketSeconds }
-				const migratedQuery = migratedDefinitionFor(request, bucketSeconds)
-				const cacheQuery =
-					migratedQuery?.kind === "time-buckets"
-						? migratedQuery.apply((definition, input) => {
-								const policy = resolveQueryDefinitionCache(definition, input, 0)
-								return isTimeBucketQueryCachePolicy(policy)
-									? queryDefinitionCacheIdentity(definition, input, policy.identity(input))
-									: pinnedQuery
-							})
-						: pinnedQuery
-
-				const outcome = yield* bucketCache.getOrComputeBuckets(
-					{
-						orgId: tenant.orgId,
-						dataScopeKey: yield* effectiveDataScopeKey(tenant),
-						query: cacheQuery,
-						bucketSeconds,
-						startMs: range.startMs,
-						endMs: range.endMs,
-					},
-					({ startMs, endMs }) =>
-						executeImpl(
-							tenant,
-							new QueryEngineExecuteRequest({
-								...request,
-								query: pinnedQuery,
-								startTime: formatWarehouseDateTime(startMs),
-								endTime: formatWarehouseDateTime(endMs),
-							}),
-						).pipe(
-							Effect.map((response) =>
-								response.result.kind === "timeseries" ? response.result.data : [],
-							),
-						),
-					// Resolve this org's warehouse route once before the fill fans
-					// out. Without it each branch resolves it independently and they
-					// all miss the in-isolate memo, because they start together:
-					// measured in prod as the same config read running twice
-					// concurrently at 2.90s each, against warehouse queries of 428ms
-					// and 1179ms. The bucket cache only runs this on a >1-range fill,
-					// so cache hits and single-range fills are unaffected.
-					warehouse.warmRoute(tenant),
-				)
-
-				yield* Metric.update(QueryEngineMetrics.bucketCacheBucketsHit, outcome.bucketsHit)
-				yield* Metric.update(QueryEngineMetrics.bucketCacheBucketsMissed, outcome.bucketsMissed)
-				yield* Metric.update(QueryEngineMetrics.bucketCacheBucketsRequested, outcome.requestedBuckets)
-				yield* Metric.update(
-					QueryEngineMetrics.bucketCacheWarehouseQueries,
-					outcome.warehouseQueryCount,
-				)
-				yield* Metric.update(QueryEngineMetrics.bucketCacheSegmentHits, outcome.segmentsHit)
-				yield* Metric.update(QueryEngineMetrics.bucketCacheSegmentMisses, outcome.segmentsMissed)
-				yield* Metric.update(QueryEngineMetrics.bucketCacheSegmentTimeouts, outcome.segmentsTimedOut)
-				yield* Metric.update(QueryEngineMetrics.bucketCacheSegmentErrors, outcome.segmentsErrored)
-				yield* Metric.update(QueryEngineMetrics.bucketCacheMissingRanges, outcome.missingRangeCount)
-				yield* recordBucketCacheOutcome(outcome)
-				yield* Effect.annotateCurrentSpan("cache.bucketsHit", outcome.bucketsHit)
-				yield* Effect.annotateCurrentSpan("cache.bucketsMissed", outcome.bucketsMissed)
-				yield* Effect.annotateCurrentSpan("cache.missingRangeCount", outcome.missingRangeCount)
-				yield* Metric.update(
-					QueryEngineMetrics.executeDurationMs,
-					(yield* Clock.currentTimeMillis) - perfStartMs,
-				)
-
-				return new QueryEngineExecuteResponse({
-					result: {
-						kind: "timeseries",
-						source,
-						data: outcome.points,
-					},
-				})
-			})
-
-			const execute = Effect.fn("QueryEngineService.execute")(function* (
-				tenant: TenantContext,
-				request: QueryEngineExecuteRequest,
-			) {
-				return yield* withTimeout(
-					Effect.gen(function* () {
-						// Every `return` below picks one of two very differently-priced
-						// paths, and a request that quietly lands on the blob path looks
-						// exactly like a bucket cache with a bad hit rate. Record which
-						// path ran, and why, so the two are distinguishable in a trace.
-						const useBlobPath = (reason: string) =>
-							Effect.annotateCurrentSpan({
-								"cache.path": "blob",
-								"cache.blob_reason": reason,
-							}).pipe(Effect.andThen(legacyBlobCachedExecute(tenant, request)))
-
-						if (!bucketCache.enabled) return yield* useBlobPath("bucket_cache_disabled")
-						if (request.query.kind !== "timeseries") return yield* useBlobPath("not_timeseries")
-
-						const startEpochMs = parseWarehouseDateTime(request.startTime)
-						const endEpochMs = parseWarehouseDateTime(request.endTime)
-						if (
-							Number.isNaN(startEpochMs) ||
-							Number.isNaN(endEpochMs) ||
-							endEpochMs <= startEpochMs
-						) {
-							return yield* useBlobPath("invalid_range")
-						}
-						const rangeBounds: TimeRangeBounds = {
-							startMs: startEpochMs,
-							endMs: endEpochMs,
-							rangeSeconds: (endEpochMs - startEpochMs) / 1000,
-						}
-
-						const bucketSeconds =
-							request.query.bucketSeconds ??
-							computeBucketSeconds(rangeBounds.startMs, rangeBounds.endMs)
-
-						if (rangeBounds.endMs - rangeBounds.startMs < bucketSeconds * 1000) {
-							return yield* useBlobPath("range_below_one_bucket")
-						}
-
-						yield* Effect.annotateCurrentSpan("cache.path", "bucket")
-						return yield* bucketCachedExecute(tenant, request, bucketSeconds, rangeBounds)
-					}).pipe(
-						Effect.withSpan("QueryEngineService.cachedExecute", {
-							attributes: { orgId: tenant.orgId },
-						}),
-					),
-				)
-			})
 
 			// Not edge-cached: the window end moves every tick, so a key only repeats
 			// within one tick (1.5% hits) and every miss paid a read and a write.
@@ -466,95 +94,8 @@ export class QueryEngineService extends Context.Service<QueryEngineService, Quer
 				return yield* withTimeout(evaluateImpl(tenant, request))
 			})
 
-			const cachedDirect = Effect.fn("QueryEngineService.cachedDirect")(function* <
-				A,
-				E extends QueryEngineDirectError,
-			>(
-				tenant: TenantContext,
-				routeName: string,
-				payload: unknown,
-				effect: Effect.Effect<A, E>,
-				policyInput: DirectRouteCachePolicyInput = 15,
-				schema?: Schema.Codec<A, unknown>,
-				ttlSecondsFor?: (value: A) => number,
-			) {
-				// Attributes go on the `Effect.fn` span, not an inner `withSpan` of the
-				// same name. Wrapping the body in a second same-named span emitted two
-				// spans per call: the inner one closed interrupt-only as `Ok` while the
-				// outer recorded the real `Error`, so every timed-out request showed up
-				// twice — once at 30s `Ok`, once at 30s `Error`.
-				yield* Effect.annotateCurrentSpan({
-					orgId: tenant.orgId,
-					"maple.query_engine.route_name": routeName,
-				})
-				return yield* withTimeout(
-					Effect.gen(function* () {
-						const startMs = yield* Clock.currentTimeMillis
-						// Settle the org's warehouse route BEFORE opening the cache read
-						// below, not inside its `compute`.
-						//
-						// A Workers `cache.match()` holds one of the isolate's six
-						// connection slots until it returns headers, and an abandoned read
-						// is not cancellable — so a read issued while another is still
-						// outstanding queues behind it. `compute` runs `resolveRoute` →
-						// `resolveRuntimeConfig`, which used to issue exactly such a nested
-						// read on the `org-ch-config` bucket while this one was still open.
-						// Measured: every two-read request lost one of the two to the 40ms
-						// deadline (46 of 46), and losing it cost this span a p50 of 720ms
-						// against 140ms for a clean miss. One-read requests timed out 0
-						// times in 36.
-						//
-						// Hoisting it does not merely reorder the two reads, it removes the
-						// second: `resolveRuntimeConfig` keeps an isolate-level memo
-						// (`runtimeConfigMemo`), so the call inside `compute` now answers from memory.
-						//
-						// `warmRoute` swallows its own failures — this is a warm, not a
-						// gate. A genuine config failure still surfaces from `compute`,
-						// with its own error channel and span, exactly as before.
-						yield* warehouse.warmRoute(tenant)
-						const policy = resolveDirectRouteCachePolicy(policyInput)
-						const dataScopeKey = yield* effectiveDataScopeKey(tenant)
-						const key = buildDirectRouteCacheKey(
-							tenant.orgId,
-							dataScopeKey,
-							routeName,
-							payload,
-							policy,
-						)
-						const { value, hit } = yield* edgeCache.getOrCompute(
-							{
-								bucket: "qe-direct",
-								key,
-								ttlSeconds: ttlSecondsFor ?? policy.ttlSeconds,
-								...(schema === undefined ? undefined : { schema }),
-							},
-							effect,
-						)
-						yield* recordCacheOutcome(hit)
-						yield* Effect.annotateCurrentSpan("cache.hit", hit)
-						yield* Effect.annotateCurrentSpan({
-							"cache.policy_version": policy.version,
-							"cache.snap_window_seconds": policy.snapWindowSeconds,
-							"cache.ttlSeconds": policy.ttlSeconds,
-						})
-						yield* Metric.update(
-							QueryEngineMetrics.executeDurationMs,
-							(yield* Clock.currentTimeMillis) - startMs,
-						)
-						return value
-					}),
-				)
-			})
-
-			// `withTimeout` INSIDE the span, not outside it. `Effect.timeoutOrElse` is
-			// `raceFirst(self, flatMap(sleep, orElse))`, so `orElse` runs as a sibling
-			// of `self`: with the wrapping the other way round, the `query.timeout`
-			// attribute it sets landed on whatever span was current at the call site.
-			// This is a plain arrow with no `Effect.fn` of its own, so that was an
-			// `AlertsService` span: a 30s query-engine ceiling tagged on an alerting span,
-			// invisible to any dashboard scoped to query-engine spans. This ordering also
-			// lets the span record the `QueryEngineTimeoutError` (504, so `Error` status)
-			// instead of closing interrupt-only as `Ok`, which is the point of marking timeouts.
+			// Keep the timeout inside the preview span so it owns the timeout
+			// annotation and records the error rather than just interruption.
 			const evaluateSeries = (tenant: TenantContext, request: AlertEvaluateRequest) =>
 				withTimeout(evaluateSeriesImpl(tenant, request)).pipe(
 					Effect.withSpan("QueryEngineService.evaluateSeries", {
@@ -563,10 +104,10 @@ export class QueryEngineService extends Context.Service<QueryEngineService, Quer
 				)
 
 			return {
-				execute,
+				execute: makeCachedExecute(warehouse, promql, edgeCache, bucketCache),
 				evaluate,
 				evaluateSeries,
-				cachedDirect,
+				cachedDirect: makeCachedDirect(warehouse, edgeCache),
 			} satisfies QueryEngineServiceApi
 		}),
 	},
