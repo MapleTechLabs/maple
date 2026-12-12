@@ -272,8 +272,8 @@ pub struct RuleStats {
     /// by, plus the `maple.redacted.keys` notes on spans and logs and the `SampleRate` weight on
     /// sampled spans; metering takes it back out, so none of them ever moves the bill.
     pub parse_size_change: i64,
-    /// Estimated heap the attributes parse rules wrote hold; row admission reserves it on top
-    /// of the decoded payload's.
+    /// Estimated heap the attributes parse rules wrote hold, plus the `SampleRate` weight on
+    /// sampled spans; row admission reserves it on top of the decoded payload's.
     pub parse_heap_added: u64,
 }
 
@@ -1405,29 +1405,51 @@ struct Verdict {
     kept_percent: u8,
 }
 
-/// Multiplies a sampling rule's 100/`kept_percent` into the span's `SampleRate`, so the counts
-/// the warehouse sums still cover the spans the rule dropped. Returns the encoded bytes added.
-fn weigh_sampled_span(span: &mut Span, kept_percent: u8) -> i64 {
-    let before = attributes_len(&span.attributes);
-    // The last one wins, as it does when the row's attribute map is built.
-    let carried = span
-        .attributes
+/// The span's last `SampleRate`: the last one wins, as it does when the row's attribute map is built.
+fn sample_rate_at(span: &Span) -> Option<usize> {
+    span.attributes
         .iter()
-        .rposition(|kv| kv.key == crate::telemetry::SAMPLE_RATE_ATTR);
-    let text = carried
-        .and_then(|at| span.attributes[at].value.as_ref())
-        .map(crate::telemetry::any_value_string);
+        .rposition(|kv| kv.key == crate::telemetry::SAMPLE_RATE_ATTR)
+}
+
+/// The `SampleRate` text a span carries, as the row would store it.
+fn carried_sample_rate(span: &Span) -> Option<String> {
+    let value = span.attributes[sample_rate_at(span)?].value.as_ref()?;
+    Some(crate::telemetry::any_value_string(value))
+}
+
+/// A span with its length prefix, as it sits in the payload.
+fn framed_span_len(span: &Span) -> i64 {
+    let len = span.encoded_len();
+    i64::try_from(len + prost::length_delimiter_len(len)).unwrap_or(i64::MAX)
+}
+
+/// Multiplies a sampling rule's 100/`kept_percent` into the weight the span `carried` before
+/// redaction, so the counts the warehouse sums still cover the spans the rule dropped. Returns
+/// the encoded bytes the weight added and the heap it holds.
+fn weigh_sampled_span(span: &mut Span, kept_percent: u8, carried: Option<&str>) -> (i64, u64) {
+    let before = framed_span_len(span);
     let factor = 100.0 / f64::from(kept_percent.max(1));
-    let weight = crate::telemetry::scaled_sample_rate(text.as_deref(), &span.trace_state, factor);
-    match carried {
-        Some(at) => span.attributes[at].value = string_value(weight),
-        None => span.attributes.push(KeyValue {
-            key: crate::telemetry::SAMPLE_RATE_ATTR.to_owned(),
-            value: string_value(weight),
-            ..Default::default()
-        }),
-    }
-    attributes_len(&span.attributes) - before
+    let weight = crate::telemetry::scaled_sample_rate(carried, &span.trace_state, factor);
+    let heap = match sample_rate_at(span) {
+        // Counted whole though it replaces the sender's text: a few bytes over is harmless.
+        Some(at) => {
+            let heap = u64::try_from(weight.len()).unwrap_or(u64::MAX);
+            span.attributes[at].value = string_value(weight);
+            heap
+        }
+        None => {
+            let written = KeyValue {
+                key: crate::telemetry::SAMPLE_RATE_ATTR.to_owned(),
+                value: string_value(weight),
+                ..Default::default()
+            };
+            let heap = parse::attribute_heap(&written);
+            span.attributes.push(written);
+            heap
+        }
+    };
+    (framed_span_len(span) - before, heap)
 }
 
 /// One `apply_*` call: scratch space reused across records plus the stats sink.
@@ -1790,6 +1812,10 @@ impl Pass<'_> {
             trace_id: &span.trace_id,
         };
         let Verdict { keep, redact, kept_percent } = self.evaluate(&view, || span.encoded_len());
+        let sampled = keep && kept_percent < 100;
+        // Read before redaction: a rule that removes or masks `SampleRate` must not reset the
+        // weight the span arrived with.
+        let carried = if sampled { carried_sample_rate(span) } else { None };
         if redact {
             self.redact_record(RecordTargets {
                 attributes: &mut span.attributes,
@@ -1801,11 +1827,13 @@ impl Pass<'_> {
                 notes_removed: true,
             });
         }
-        // After redaction, so no rule can mask the weight the gateway writes.
-        if keep && kept_percent < 100 {
-            let added = weigh_sampled_span(span, kept_percent);
-            // The weight is Maple's, not the sender's: metering takes its bytes back out.
+        // Written after redaction, so no rule can mask the weight the gateway writes.
+        if sampled {
+            let (added, heap) = weigh_sampled_span(span, kept_percent, carried.as_deref());
+            // The weight is Maple's, not the sender's: metering takes its bytes back out, the
+            // span's own length prefix included.
             self.stats.parse_size_change = self.stats.parse_size_change.saturating_add(added);
+            self.stats.parse_heap_added = self.stats.parse_heap_added.saturating_add(heap);
         }
         keep
     }
@@ -2873,14 +2901,36 @@ mod tests {
         let estimated = 4 * u32::try_from(kept.len()).expect("few spans");
         assert!(estimated.abs_diff(SENT) < SENT / 10, "{estimated} of {SENT}");
 
-        // The weight is Maple's, not the sender's: metering takes the attribute's bytes back
-        // out. (A length prefix it tips into one more byte is not followed; none does here.)
+        // The weight is Maple's, not the sender's: metering takes its bytes back out.
         let mut unweighted = request.clone();
         for span in &mut unweighted.resource_spans[0].scope_spans[0].spans {
             span.attributes.retain(|kv| kv.key != "SampleRate");
         }
         let billed = i64::try_from(request.encoded_len()).expect("small") - stats.parse_size_change;
         assert_eq!(billed, i64::try_from(unweighted.encoded_len()).expect("small"));
+    }
+
+    #[test]
+    fn a_sampling_weight_that_tips_the_spans_length_prefix_is_metered_out_whole() {
+        // One byte short of a two-byte length prefix, so the weight's attribute tips it.
+        let mut span = kept_span();
+        while span.encoded_len() < 127 {
+            span.name.push('x');
+        }
+        assert_eq!(span.encoded_len(), 127);
+        let (rules, _) = compile(vec![("sample".to_owned(), sample_spans(50))]);
+        let mut request = traces_request(vec![("api", vec![span])]);
+        let sent = i64::try_from(request.encoded_len()).expect("small");
+        let mut stats = RuleStats::default();
+        apply_traces(&rules, &mut request, &mut stats).expect("within budget");
+
+        let kept = &request.resource_spans[0].scope_spans[0].spans[0];
+        assert_eq!(sample_rate(kept).as_deref(), Some("2"));
+        assert!(kept.encoded_len() > 127);
+        assert_eq!(i64::try_from(request.encoded_len()).expect("small") - stats.parse_size_change, sent);
+        // Row admission reserves the attribute the gateway wrote: its key, its text and its slot.
+        let written = "SampleRate".len() + "2".len() + size_of::<KeyValue>();
+        assert!(stats.parse_heap_added >= written as u64, "{}", stats.parse_heap_added);
     }
 
     #[test]

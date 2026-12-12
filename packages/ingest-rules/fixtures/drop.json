@@ -2904,5 +2904,118 @@
 				"SampleRate": "10"
 			}
 		}
+	},
+	{
+		"name": "a redact rule that removes SampleRate does not reset the weight a kept span carried",
+		"salt": "fixture-salt",
+		"rules": [
+			{
+				"signals": ["traces"],
+				"conditions": [
+					{
+						"field": "service_name",
+						"op": "eq",
+						"value": "api"
+					}
+				],
+				"action": {
+					"_tag": "drop",
+					"keepPercent": 50
+				}
+			},
+			{
+				"signals": ["traces"],
+				"conditions": [],
+				"action": {
+					"_tag": "redact",
+					"keys": ["SampleRate"],
+					"detectors": [],
+					"patterns": [],
+					"scopes": ["attributes"],
+					"method": "remove"
+				}
+			}
+		],
+		"input": {
+			"signal": "traces",
+			"resource": {
+				"service.name": "api"
+			},
+			"attributes": {
+				"SampleRate": "5",
+				"http.route": "/users"
+			},
+			"name": "GET /users",
+			"spanKind": "server",
+			"spanStatus": "ok",
+			"traceId": "a3ce929d0e0e47364bf92f3577b34da6"
+		},
+		"expected": {
+			"dropped": false,
+			"resource": {
+				"service.name": "api"
+			},
+			"attributes": {
+				"http.route": "/users",
+				"maple.redacted.keys": ["samplerate"],
+				"SampleRate": "10"
+			}
+		}
+	},
+	{
+		"name": "a redact rule that masks SampleRate does not reset the weight a kept span carried",
+		"salt": "fixture-salt",
+		"rules": [
+			{
+				"signals": ["traces"],
+				"conditions": [
+					{
+						"field": "service_name",
+						"op": "eq",
+						"value": "api"
+					}
+				],
+				"action": {
+					"_tag": "drop",
+					"keepPercent": 50
+				}
+			},
+			{
+				"signals": ["traces"],
+				"conditions": [],
+				"action": {
+					"_tag": "redact",
+					"keys": ["SampleRate"],
+					"detectors": [],
+					"patterns": [],
+					"scopes": ["attributes"],
+					"method": "mask"
+				}
+			}
+		],
+		"input": {
+			"signal": "traces",
+			"resource": {
+				"service.name": "api"
+			},
+			"attributes": {
+				"SampleRate": "5",
+				"http.route": "/users"
+			},
+			"name": "GET /users",
+			"spanKind": "server",
+			"spanStatus": "ok",
+			"traceId": "a3ce929d0e0e47364bf92f3577b34da6"
+		},
+		"expected": {
+			"dropped": false,
+			"resource": {
+				"service.name": "api"
+			},
+			"attributes": {
+				"http.route": "/users",
+				"SampleRate": "10"
+			}
+		}
 	}
 ]

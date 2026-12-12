@@ -535,9 +535,13 @@ const formatWeight = (weight: number): string => {
 
 /**
  * A span that sampling rules kept one in `100 / keptPercent` of, with that multiplied into the
- * weight it carries, so weighted counts still cover the spans the rules dropped.
+ * weight it `carried` before redaction, so weighted counts still cover the spans the rules dropped.
  */
-const weighSampledSpan = (record: RuleRecord, keptPercent: number): RuleRecord =>
+const weighSampledSpan = (
+	record: RuleRecord,
+	keptPercent: number,
+	carried: AttrValue | undefined,
+): RuleRecord =>
 	record.signal !== "traces" || keptPercent >= 100
 		? record
 		: {
@@ -546,7 +550,7 @@ const weighSampledSpan = (record: RuleRecord, keptPercent: number): RuleRecord =
 					...record.attributes,
 					[SAMPLE_RATE]: formatWeight(
 						Math.min(
-							carriedWeight(record.attributes[SAMPLE_RATE], record.traceState ?? "") *
+							carriedWeight(carried, record.traceState ?? "") *
 								(100 / Math.max(keptPercent, 1)),
 							WEIGHT_CAP,
 						),
@@ -640,7 +644,8 @@ export const applyRules = (
 	)
 	return {
 		_tag: "kept",
-		record: weighSampledSpan(final, keptPercent),
+		// The weight is read as received: a rule that removes or masks `SampleRate` must not reset it.
+		record: weighSampledSpan(final, keptPercent, record.attributes[SAMPLE_RATE]),
 		matched: Arr.sort([...matched, ...parsedMatched], Order.Number),
 		redactions,
 		parseFailures,
