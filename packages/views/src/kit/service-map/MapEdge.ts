@@ -53,7 +53,7 @@ export const ServiceMapEdgeLabel = <M>(h: Html.H<M>, link: DrawableEdge, label: 
 		)
 		.attrs({
 			style: styleText({ left: `${label.x}px`, top: `${label.y}px` }),
-			title: `${edge.source} → ${edge.target}\n${rateLabel} calls/s${sampled ? " (estimated)" : ""}\n${total} traced calls · ${errors} errors`,
+			title: `${link.sourceLabel} → ${link.targetLabel}\n${rateLabel} calls/s${sampled ? " (estimated)" : ""}\n${total} traced calls · ${errors} errors`,
 		})
 		.children(
 			h.span

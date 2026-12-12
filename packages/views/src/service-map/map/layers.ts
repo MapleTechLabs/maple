@@ -148,8 +148,12 @@ const routeEdges = (
 	measured: Measured,
 	colorMode: ColorMode,
 ) => {
-	const colors = new Map(
-		Arr.map(graph.nodes, (node) => [node.id, getServiceMapNodeColor(node.data, colorMode)] as const),
+	const endpoints = new Map(
+		Arr.map(
+			graph.nodes,
+			({ id, data }) =>
+				[id, { label: data.label, color: getServiceMapNodeColor(data, colorMode) }] as const,
+		),
 	)
 	const edges = measuredEdges(graph, positions, measured)
 	spreadPorts(edges, "source", measured)
@@ -179,13 +183,15 @@ const routeEdges = (
 			data?.dimmed === true || data?.relation !== undefined
 				? undefined
 				: space.place(geometry.bends, width, height)
-		const sourceColor = colors.get(item.edge.source) ?? "var(--muted-foreground)"
+		const source = endpoints.get(item.edge.source)
 		return {
 			...item,
 			path: geometry.path,
 			rate,
 			label,
-			sourceColor,
+			sourceColor: source?.color ?? "var(--muted-foreground)",
+			sourceLabel: source?.label ?? item.edge.source,
+			targetLabel: endpoints.get(item.edge.target)?.label ?? item.edge.target,
 			relativeRate: peak > 0 ? rate / peak : 0,
 		}
 	})

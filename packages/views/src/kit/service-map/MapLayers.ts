@@ -59,7 +59,7 @@ export const MapEdgesLayer = <M>(
 		Arr.map(links, (link) =>
 			FlowEdge(
 				h,
-				{ id: link.edge.id, type: "serviceEdge", source: link.edge.source, target: link.edge.target },
+				{ id: link.edge.id, type: "serviceEdge", source: link.sourceLabel, target: link.targetLabel },
 				ServiceMapEdge(h, link),
 			),
 		),

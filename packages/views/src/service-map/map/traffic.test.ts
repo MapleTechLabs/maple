@@ -1,6 +1,6 @@
 import { Array as Arr, Option, Record as Rec } from "effect"
 import { describe, expect, test } from "vitest"
-import { DEFAULT_LAYOUT_CONFIG, getServiceMapNodeColor } from "../graph/service-map-utils"
+import { DEFAULT_LAYOUT_CONFIG, getServiceMapNodeColor, nsAggregateId } from "../graph/service-map-utils"
 import { layoutServiceMapWithElk } from "../graph/service-map-elk"
 import type { MeasuredNode } from "../xyflow/geometry"
 import { edgeGeometry, routingColumns, verticalLanes } from "./edge"
@@ -10,7 +10,7 @@ import { fitViewport } from "../xyflow/viewport"
 import { MAP_FIT } from "./service-map"
 import { allocateParticleBudget } from "./particle-tracks"
 
-const fixture = (durationSeconds = 60, minTrafficPct = 0) => {
+const fixture = (durationSeconds = 60, minTrafficPct = 0, collapseCallers = false) => {
 	const edges = Arr.map(["worker", "web"], (sourceService, index) => {
 		const callCount = durationSeconds * (index === 0 ? 1 : 5)
 		const samplingWeight = index === 0 ? 10 : 1
@@ -29,7 +29,7 @@ const fixture = (durationSeconds = 60, minTrafficPct = 0) => {
 	})
 	const serviceOverviews = Arr.map(["worker", "web", "api"], (serviceName) => ({
 		serviceName,
-		serviceNamespace: "fleet",
+		serviceNamespace: collapseCallers && serviceName === "api" ? "" : "fleet",
 		throughput: 10,
 		tracedThroughput: 10,
 		hasSampling: false,
@@ -39,7 +39,7 @@ const fixture = (durationSeconds = 60, minTrafficPct = 0) => {
 	}))
 	return declutterGraph(
 		buildSourceGraph({ edges, serviceOverviews, durationSeconds }),
-		{ minTrafficPct, focus: null, collapsedNamespaces: [] },
+		{ minTrafficPct, focus: null, collapsedNamespaces: collapseCallers ? ["fleet"] : [] },
 		new Set(),
 	)
 }
@@ -57,6 +57,17 @@ const measured = { worker: card("worker"), web: card("web"), api: card("api") }
 const positions = { worker: { x: 40, y: 64 }, web: { x: 40, y: 216 }, api: { x: 380, y: 140 } }
 
 describe("service map traffic", () => {
+	test("collapsed connections keep their routing ID but display the namespace name", () => {
+		const id = nsAggregateId("fleet")
+		const links = drawableEdges(
+			fixture(60, 0, true),
+			{ [id]: positions.worker, api: positions.api },
+			{ [id]: card(id), api: measured.api },
+		)
+		expect(links).toHaveLength(1)
+		expect(links[0]).toMatchObject({ edge: { source: id }, sourceLabel: "fleet", targetLabel: "api" })
+	})
+
 	test("the standard map fit reserves 36 pixels on each side without a readable zoom override", () => {
 		const node = {
 			id: "api",

@@ -133,6 +133,16 @@ const settled = (quietMs: number) =>
 	})
 
 describe("service map in the browser", () => {
+	test("database connections use card names in tooltips and accessible labels", async () => {
+		start()
+		await vi.waitFor(() => {
+			expect(document.querySelector('.react-flow__edges [title*="→ bench_db_"]')).not.toBeNull()
+			expect(document.querySelector('.react-flow__edge[aria-label*=" to bench_db_"]')).not.toBeNull()
+		})
+		expect(document.querySelector('.react-flow__edges [title*="db:"]')).toBeNull()
+		expect(document.querySelector('.react-flow__edge[aria-label*="db:"]')).toBeNull()
+	})
+
 	test("packets clear the source dot and the arrow for a full dash cycle", () => {
 		const canvas = document.createElement("canvas")
 		canvas.style.cssText = "width: 180px; height: 24px"
