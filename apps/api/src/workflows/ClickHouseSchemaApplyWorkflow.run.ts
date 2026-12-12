@@ -23,8 +23,7 @@ import {
 	featureSupportedByVersion,
 	migrations as clickHouseMigrations,
 	migrationFailureIsSkippable,
-	parseEmittedStatement,
-	performanceOnlySearchColumns,
+	parseDesiredTables,
 	qualifyStatementForDatabase,
 	quoteClickHouseIdentifier,
 	quoteClickHouseString,
@@ -533,28 +532,6 @@ export const execPlannedStep = <E, R>(
 	if (repair === undefined) return exec(step.sql)
 	// A statement's own failure (a superseded run included) is what the step fails with.
 	return runZeroKeyRepair(repair, exec).pipe(Effect.as(""))
-}
-
-const parseDesiredTables = (): ReadonlyArray<DesiredTable> => {
-	const out: DesiredTable[] = []
-	for (const stmt of clickHouseMigrations[0]?.statements ?? []) {
-		if (typeof stmt !== "string") continue
-		const parsed = parseEmittedStatement(stmt)
-		if (!parsed) continue
-		out.push({
-			name: parsed.name,
-			kind: parsed.kind,
-			columns:
-				parsed.kind === "table"
-					? Arr.filter(
-							parsed.columns,
-							(column) => !performanceOnlySearchColumns.has(`${parsed.name}.${column.name}`),
-						)
-					: [],
-			createStatement: stmt,
-		})
-	}
-	return out
 }
 
 const fetchActualSchema = (
