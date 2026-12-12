@@ -39,6 +39,7 @@ import {
 	Record as Rec,
 } from "effect"
 import * as SecureRandom from "effect/crypto/SecureRandom"
+import { abandonedScan, failedScan, makeScanLifecycle, newerCompletedScan } from "../security/scan-lifecycle"
 import { Database } from "@maple/backend/platform/DatabaseLive"
 import { makeDbExecute, makePersistenceErrorMapper } from "@maple/backend/platform/db-execute"
 
@@ -110,8 +111,6 @@ export interface SetFindingStatusInput {
 	readonly reason: string | null
 	readonly actor: UserId
 }
-
-const ABANDONED_SCAN_ERROR = "The scan stopped before it finished"
 
 export interface DependencyScanStoreApi {
 	readonly startScan: (
@@ -306,6 +305,13 @@ const aggregate = (matches: Arr.NonEmptyReadonlyArray<DependencyScanMatchInput>)
 })
 
 /** The org's scan, locked for the caller's transaction; fails when it is missing or already settled. */
+const { runningRow, settledRow } = makeScanLifecycle(
+	"Dependency",
+	DependencyScanNotFoundError,
+	DependencyScanNotRunningError,
+	DependencyScanPersistenceError,
+)
+
 const lockRunningScan = (db: MapleDb, orgId: OrgId, scanId: DependencyScanId) =>
 	Effect.gen(function* () {
 		const rows = yield* db.run(
@@ -315,28 +321,8 @@ const lockRunningScan = (db: MapleDb, orgId: OrgId, scanId: DependencyScanId) =>
 				.limit(1)
 				.forUpdate(),
 		)
-		const row = rows[0]
-		if (row === undefined) {
-			return yield* new DependencyScanNotFoundError({
-				message: `Dependency scan ${scanId} not found`,
-				scanId,
-			})
-		}
-		if (row.status !== "running") {
-			return yield* new DependencyScanNotRunningError({
-				message: `Dependency scan ${scanId} already ${row.status}`,
-				scanId,
-			})
-		}
-		return row
+		return yield* runningRow(rows, scanId)
 	})
-
-const settledRow = (rows: ReadonlyArray<DependencyScanRow>, scanId: DependencyScanId) =>
-	rows[0] === undefined
-		? Effect.fail(
-				new DependencyScanPersistenceError({ message: `Dependency scan ${scanId} was not updated` }),
-			)
-		: Effect.succeed(rows[0])
 
 type FindingGroup = ReturnType<typeof aggregate> & { readonly id: DependencyFindingId }
 
@@ -593,17 +579,13 @@ export class DependencyScanStore extends Context.Service<DependencyScanStore, De
 										),
 								)
 							}
-							// A slower scan of an older head must not undo what a newer one settled.
 							const newer = scan.defaultBranchHead
 								? yield* db.run(
 										PG.from(DependencyScans)
 											.select("id")
 											.where(($) => [
-												$.orgId.eq(orgId),
-												$.repositoryId.eq(scan.repositoryId),
+												...newerCompletedScan($, scan),
 												$.defaultBranchHead.eq(true),
-												$.status.eq("completed"),
-												$.startedAt.gt(scan.startedAt),
 											])
 											.limit(1),
 									)
@@ -653,13 +635,8 @@ export class DependencyScanStore extends Context.Service<DependencyScanStore, De
 				const failed = yield* dbExecute((db) =>
 					db.run(
 						PG.update(DependencyScans)
-							.set({ status: "failed", error: ABANDONED_SCAN_ERROR, finishedAt: now })
-							.where(($) => [
-								$.orgId.eq(input.orgId),
-								$.repositoryId.eq(input.repositoryId),
-								$.status.eq("running"),
-								$.startedAt.lt(input.startedBefore),
-							])
+							.set(failedScan(now))
+							.where(($) => abandonedScan($, input))
 							.returning("id"),
 					),
 				)
@@ -675,7 +652,7 @@ export class DependencyScanStore extends Context.Service<DependencyScanStore, De
 								yield* lockRunningScan(db, input.orgId, input.scanId)
 								const rows = yield* db.run(
 									PG.update(DependencyScans)
-										.set({ status: "failed", error: input.error, finishedAt: now })
+										.set(failedScan(now, input.error))
 										.where(($) => [$.orgId.eq(input.orgId), $.id.eq(input.scanId)])
 										.returning(),
 								)

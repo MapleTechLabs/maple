@@ -4,6 +4,7 @@ import { StatusPageComponentId, StatusPageId } from "@maple/primitives"
 import {
 	applyOverlay,
 	incidentTransitionIssue,
+	statusFitsKind,
 	isStatusPageImageDataUrl,
 	STATUS_PAGE_MAX_IMAGE_BYTES,
 	contrastRatio,
@@ -741,6 +742,19 @@ describe("slugFromName", () => {
 	it("collapses punctuation and trims hyphens at the ends", () => {
 		expect(slugFromName("  Acme Status! ")).toBe("acme-status")
 	})
+})
+
+it.each([
+	["investigating", true],
+	["identified", true],
+	["monitoring", true],
+	["resolved", true],
+	["scheduled", false],
+	["in_progress", false],
+	["completed", false],
+] as const)("assigns %s to exactly one status page lifecycle", (status, incident) => {
+	expect(statusFitsKind("incident", status)).toBe(incident)
+	expect(statusFitsKind("maintenance", status)).toBe(!incident)
 })
 
 describe("incidentTransitionIssue", () => {

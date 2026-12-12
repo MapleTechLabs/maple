@@ -1,7 +1,6 @@
 import { randomUUID } from "node:crypto"
 import * as PG from "@maple-dev/effect-orm/postgres"
-import type { MapleDb } from "@maple/db/client"
-import { AlertDestinations, AlertRuleClaims, AlertRules } from "@maple/db/tables"
+import { AlertRules } from "@maple/db/tables"
 import type { AuditDetectionFilters } from "@maple/domain/audit-trail"
 import {
 	type AlertSeverity,
@@ -16,6 +15,7 @@ import { Array as Arr, Clock, Context, Effect, Layer, Option } from "effect"
 import { Database } from "@maple/backend/platform/DatabaseLive"
 import { makeDbExecute, makePersistenceErrorMapper } from "@maple/backend/platform/db-execute"
 import { deleteRuleRows } from "@maple/backend/services/alerts/AlertRulesService"
+import { makeManagedRuleWriter } from "@maple/backend/services/alerts/managed-rule-write"
 import { lockOrgAlertRules } from "@maple/backend/services/alerts/alert-persistence"
 import {
 	auditDetectionFromRow,
@@ -71,6 +71,11 @@ const makeDetectionPersistenceError = makePersistenceErrorMapper(
 )
 
 const invalid = (message: string) => new AuditDetectionInvalidError({ message })
+const writeRule = makeManagedRuleWriter(
+	invalid,
+	(name) => `A detection or alert rule named '${name}' already exists; pick another name`,
+)
+
 const notFound = (detectionId: AlertRuleId) =>
 	new AuditDetectionNotFoundError({ detectionId, message: "Detection not found" })
 const unreadable = () => new AuditTrailPersistenceError({ message: "The stored detection cannot be read" })
@@ -93,37 +98,6 @@ const selectDetection = (orgId: OrgId, id: AlertRuleId) =>
 	selectDetections()
 		.where(($) => [$.orgId.eq(orgId), $.id.eq(id), $.signalType.eq("audit")])
 		.limit(1)
-
-/** Checks a detection write: its destinations exist and its name is free among alert rules. */
-const claimRuleWrite = Effect.fnUntraced(function* (
-	db: MapleDb,
-	orgId: OrgId,
-	ruleId: AlertRuleId,
-	rule: AuditDetectionRuleInput,
-) {
-	if (rule.destinationIds.length > 0) {
-		const found = yield* db.run(
-			PG.from(AlertDestinations)
-				.select("id")
-				.where(($) => [$.orgId.eq(orgId), $.id.in_(...rule.destinationIds)]),
-		)
-		const known = new Set(Arr.map(found, (row) => row.id))
-		const missing = Arr.findFirst(rule.destinationIds, (id) => !known.has(id))
-		if (Option.isSome(missing)) return yield* invalid(`Unknown alert destination ${missing.value}`)
-	}
-	// Alert rule names are unique per org, across every kind of rule.
-	const sameName = yield* db.run(
-		PG.from(AlertRules)
-			.select("id")
-			.where(($) => [$.orgId.eq(orgId), $.name.eq(rule.name), $.id.neq(ruleId)])
-			.limit(1),
-	)
-	if (sameName.length > 0) {
-		return yield* invalid(
-			`A detection or alert rule named '${rule.name}' already exists; pick another name`,
-		)
-	}
-})
 
 const sameIds = (a: ReadonlyArray<string>, b: ReadonlyArray<string>) =>
 	a.length === b.length && Arr.every(a, (id, index) => id === b[index])
@@ -197,21 +171,15 @@ export class AuditDetectionsService extends Context.Service<
 								`An organization can have at most ${MAX_AUDIT_DETECTIONS_PER_ORG} detections`,
 							)
 						}
-						yield* claimRuleWrite(db, orgId, id, rule)
-						yield* db.run(
-							PG.insertInto(AlertRules).values({
-								id,
-								orgId,
-								...auditDetectionRuleFields(rule),
-								// Counts from here: what is already in the log did not happen on its watch.
-								auditCountFrom: now,
-								lastScheduledAt: null,
-								createdAt: now,
-								updatedAt: now,
-								createdBy: input.createdBy,
-								updatedBy: input.createdBy,
-							}),
-						)
+						// Start counting at creation, excluding earlier events.
+						yield* writeRule(db, {
+							orgId,
+							id,
+							fields: { ...auditDetectionRuleFields(rule), auditCountFrom: now },
+							actor: input.createdBy,
+							now,
+							operation: "insert",
+						})
 					}),
 				),
 			)
@@ -269,19 +237,17 @@ export class AuditDetectionsService extends Context.Service<
 							!sameFilters(rule.filters, locked.filters) ||
 							rule.windowMinutes > locked.windowMinutes ||
 							(rule.enabled && !locked.enabled)
-						yield* claimRuleWrite(db, orgId, id, rule)
-						// Ends a tick's claim on the old config, as a rule edit does.
-						yield* db.run(PG.deleteFrom(AlertRuleClaims).where(($) => [$.ruleId.eq(id)]))
-						yield* db.run(
-							PG.update(AlertRules)
-								.set({
-									...auditDetectionRuleFields(rule),
-									...(countsMore ? { auditCountFrom: now } : undefined),
-									updatedAt: now,
-									updatedBy: input.updatedBy,
-								})
-								.where(($) => [$.orgId.eq(orgId), $.id.eq(id)]),
-						)
+						yield* writeRule(db, {
+							orgId,
+							id,
+							fields: {
+								...auditDetectionRuleFields(rule),
+								...(countsMore ? { auditCountFrom: now } : undefined),
+							},
+							actor: input.updatedBy,
+							now,
+							operation: "update",
+						})
 					}),
 				),
 			)

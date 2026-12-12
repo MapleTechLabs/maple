@@ -2,7 +2,8 @@ import { randomUUID } from "node:crypto"
 import { heartbeatCheckState, recordHeartbeatCheck, toUptimePersistenceError } from "./uptime-state"
 import { lockOrgAlertRules } from "@maple/backend/services/alerts/alert-persistence"
 import * as PG from "@maple-dev/effect-orm/postgres"
-import { AlertRules, UptimeMonitorStates, UptimeMonitors } from "@maple/db/tables"
+import { writeUptimeRule } from "./uptime-rule"
+import { UptimeMonitorStates, UptimeMonitors } from "@maple/db/tables"
 import { UNGROUPED_GROUP_KEY, UptimeMonitorPersistenceError } from "@maple/domain/http"
 import {
 	AlertRuleId,
@@ -311,18 +312,14 @@ export class UptimeAlertSource extends Context.Service<UptimeAlertSource, Uptime
 							if (still.length === 0) return false
 							const ruleId = AlertRuleId.make(randomUUID())
 							const now = yield* Clock.currentTimeMillis
-							yield* db.run(
-								PG.insertInto(AlertRules).values({
-									id: ruleId,
-									orgId: monitor.orgId,
-									...uptimeRuleFields({ ...monitor, destinationIds: [] }),
-									lastScheduledAt: null,
-									createdAt: now,
-									updatedAt: now,
-									createdBy: monitor.createdBy,
-									updatedBy: monitor.createdBy,
-								}),
-							)
+							yield* writeUptimeRule(db, {
+								id: ruleId,
+								orgId: monitor.orgId,
+								fields: uptimeRuleFields({ ...monitor, destinationIds: [] }),
+								now,
+								actor: monitor.createdBy,
+								operation: "insert",
+							})
 							yield* db.run(
 								PG.update(UptimeMonitors)
 									.set({ alertRuleId: ruleId })

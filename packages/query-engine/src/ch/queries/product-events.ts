@@ -12,6 +12,7 @@
 
 import * as CH from "@maple-dev/effect-orm/expr"
 import {
+	FUNNEL_BREAKDOWN_MAX_LIMIT,
 	FUNNEL_MAX_EXCLUSIONS,
 	FUNNEL_MAX_STEPS,
 	isPagePathPattern,
@@ -328,7 +329,7 @@ export class ProductEventsFunnelError extends Schema.TaggedError<ProductEventsFu
 	},
 ) {}
 
-export const FUNNEL_BREAKDOWN_MAX_GROUPS = 20
+export const FUNNEL_BREAKDOWN_MAX_GROUPS = FUNNEL_BREAKDOWN_MAX_LIMIT
 /** `product_events` keeps a year, so no conversion can take longer than that. */
 export const FUNNEL_MAX_WINDOW_SECONDS = 366 * 86_400
 

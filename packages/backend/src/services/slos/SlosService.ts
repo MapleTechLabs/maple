@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto"
 import * as PG from "@maple-dev/effect-orm/postgres"
-import { AlertDestinations, AlertRuleClaims, AlertRules, Slos } from "@maple/db/tables"
+import { AlertRules, Slos } from "@maple/db/tables"
 import {
 	SloNotFoundError,
 	SloPersistenceError,
@@ -23,8 +23,7 @@ import {
 	SloTargetPercent,
 	type SloBurnWindow,
 	type SloHistoryPoint,
-	sloRuleName,
-	type SloSli,
+	SloSli,
 } from "@maple/domain/slo"
 import { Array as Arr, Clock, Context, Effect, Layer, Option, Schema, String as Str } from "effect"
 import type { MapleDb } from "@maple/db/client"
@@ -32,6 +31,7 @@ import { Database } from "@maple/backend/platform/DatabaseLive"
 import { makeDbExecute } from "@maple/backend/platform/db-execute"
 import { makeSloPersistenceError } from "./slo-persistence"
 import { deleteRuleRows } from "@maple/backend/services/alerts/AlertRulesService"
+import { makeManagedRuleWriter } from "@maple/backend/services/alerts/managed-rule-write"
 import { lockOrgAlertRules } from "@maple/backend/services/alerts/alert-persistence"
 import { SloReadService } from "./SloReadService"
 import { sloRuleFields, type SloRuleInput } from "./slo-alert-rule"
@@ -143,6 +143,11 @@ export const DEFAULT_SLO_WINDOW_DAYS: SloWindowDays = 30
 export const MAX_SLOS_PER_ORG = 50
 
 const invalid = (message: string) => new SloValidationError({ message })
+const writeRule = makeManagedRuleWriter(
+	invalid,
+	(name) => `An alert rule named '${name}' already exists; rename it or pick another SLO name`,
+)
+
 const notFound = (sloId: SloId) => new SloNotFoundError({ sloId, message: "SLO not found" })
 
 const requireText = (field: string, value: string) => {
@@ -234,37 +239,7 @@ const toRecord = (row: SloSelectRow): SloRecord => ({
 	updatedAt: row.updatedAt,
 })
 
-/** Checks a burn-rate rule write: its destinations exist and its name is free among alert rules. */
-const claimRuleWrite = Effect.fnUntraced(function* (
-	db: MapleDb,
-	orgId: OrgId,
-	ruleId: AlertRuleId,
-	rule: SloRuleInput,
-) {
-	const destinationIds = Arr.dedupe([...rule.criticalDestinationIds, ...rule.warningDestinationIds])
-	if (destinationIds.length > 0) {
-		const found = yield* db.run(
-			PG.from(AlertDestinations)
-				.select("id")
-				.where(($) => [$.orgId.eq(orgId), $.id.in_(...destinationIds)]),
-		)
-		const known = new Set(Arr.map(found, (row) => row.id))
-		const missing = Arr.findFirst(destinationIds, (id) => !known.has(id))
-		if (Option.isSome(missing)) return yield* invalid(`Unknown alert destination ${missing.value}`)
-	}
-	const ruleName = sloRuleName(rule.name)
-	const sameName = yield* db.run(
-		PG.from(AlertRules)
-			.select("id")
-			.where(($) => [$.orgId.eq(orgId), $.name.eq(ruleName), $.id.neq(ruleId)])
-			.limit(1),
-	)
-	if (sameName.length > 0) {
-		return yield* invalid(
-			`An alert rule named '${ruleName}' already exists; rename it or pick another SLO name`,
-		)
-	}
-})
+const sameSli = Schema.toEquivalence(SloSli)
 
 const sameIds = (a: ReadonlyArray<string>, b: ReadonlyArray<string>) =>
 	a.length === b.length && Arr.every(a, (id, index) => id === b[index])
@@ -356,19 +331,14 @@ export class SlosService extends Context.Service<SlosService, SlosServiceApi>()(
 								)
 							}
 							yield* ensureNameFree(db, orgId, name, id)
-							yield* claimRuleWrite(db, orgId, ruleId, rule)
-							yield* db.run(
-								PG.insertInto(AlertRules).values({
-									id: ruleId,
-									orgId,
-									...sloRuleFields(rule),
-									lastScheduledAt: null,
-									createdAt: now,
-									updatedAt: now,
-									createdBy: input.createdBy,
-									updatedBy: input.createdBy,
-								}),
-							)
+							yield* writeRule(db, {
+								orgId,
+								id: ruleId,
+								fields: sloRuleFields(rule),
+								actor: input.createdBy,
+								now,
+								operation: "insert",
+							})
 							yield* db.run(
 								PG.insertInto(Slos).values({
 									id,
@@ -451,6 +421,9 @@ export class SlosService extends Context.Service<SlosService, SlosServiceApi>()(
 							// The rule is written only when it changes: alert_rules is synced to browsers.
 							const ruleChanged =
 								ruleMissing ||
+								// Neither input is displayed on the rule, but both affect an in-flight check.
+								(input.sli !== undefined && !sameSli(input.sli, locked.sli)) ||
+								(windowDays !== undefined && windowDays !== locked.windowDays) ||
 								rule.name !== locked.name ||
 								rule.serviceName !== locked.serviceName ||
 								// The target sets the burn each tier is stored and shown at.
@@ -464,35 +437,14 @@ export class SlosService extends Context.Service<SlosService, SlosServiceApi>()(
 								!sameIds(rule.warningDestinationIds, locked.alerting.warningDestinationIds)
 							const ruleId = locked.alertRuleId ?? AlertRuleId.make(randomUUID())
 							if (ruleChanged) {
-								yield* claimRuleWrite(db, orgId, ruleId, rule)
-								if (ruleMissing) {
-									yield* db.run(
-										PG.insertInto(AlertRules).values({
-											id: ruleId,
-											orgId,
-											...sloRuleFields(rule),
-											lastScheduledAt: null,
-											createdAt: now,
-											updatedAt: now,
-											createdBy: input.updatedBy,
-											updatedBy: input.updatedBy,
-										}),
-									)
-								} else {
-									// Ends a tick's claim on the old config, as a rule edit does.
-									yield* db.run(
-										PG.deleteFrom(AlertRuleClaims).where(($) => [$.ruleId.eq(ruleId)]),
-									)
-									yield* db.run(
-										PG.update(AlertRules)
-											.set({
-												...sloRuleFields(rule),
-												updatedAt: now,
-												updatedBy: input.updatedBy,
-											})
-											.where(($) => [$.orgId.eq(orgId), $.id.eq(ruleId)]),
-									)
-								}
+								yield* writeRule(db, {
+									orgId,
+									id: ruleId,
+									fields: sloRuleFields(rule),
+									actor: input.updatedBy,
+									now,
+									operation: ruleMissing ? "insert" : "update",
+								})
 							}
 							yield* db.run(
 								PG.update(Slos)

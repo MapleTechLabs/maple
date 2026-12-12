@@ -4,8 +4,6 @@ import { randomBytes, randomUUID } from "node:crypto"
 import * as Orm from "@maple-dev/effect-orm/database"
 import * as PG from "@maple-dev/effect-orm/postgres"
 import {
-	AlertDestinations,
-	AlertRuleClaims,
 	AlertRules,
 	UptimeMonitorStates,
 	UptimeMonitors,
@@ -87,6 +85,7 @@ import {
 } from "./uptime-headers"
 import { countCheck, upsertDailyCounts, type UptimeDailyCount } from "./uptime-daily"
 import { heartbeatCheckState, recordHeartbeatCheck, toUptimePersistenceError } from "./uptime-state"
+import { writeUptimeRule } from "./uptime-rule"
 import { lockOrgAlertRules } from "@maple/backend/services/alerts/alert-persistence"
 import { bumpPagesForMonitors } from "@maple/backend/services/status-pages/outbox"
 import { uptimeRuleFields } from "@maple/backend/services/alerts/AlertRuleModel"
@@ -810,40 +809,6 @@ export class UptimeMonitorsService extends Context.Service<UptimeMonitorsService
 			})
 
 			/**
-			 * Checks a backing-rule write; the caller holds the org lock (`lockOrgMonitors`), which
-			 * rule writes and destination deletes also take: its destinations exist, its name is free.
-			 */
-			const claimRuleWrite = Effect.fnUntraced(function* (
-				db: MapleDb,
-				orgId: OrgId,
-				ruleId: AlertRuleId,
-				rule: { readonly name: string; readonly destinationIds: ReadonlyArray<AlertDestinationId> },
-			) {
-				if (rule.destinationIds.length > 0) {
-					const found = yield* db.run(
-						PG.from(AlertDestinations)
-							.select("id")
-							.where(($) => [$.orgId.eq(orgId), $.id.in_(...rule.destinationIds)]),
-					)
-					const known = new Set(Arr.map(found, (row) => row.id))
-					const missing = Arr.findFirst(rule.destinationIds, (id) => !known.has(id))
-					if (Option.isSome(missing))
-						return yield* invalid(`Unknown alert destination ${missing.value}`)
-				}
-				const sameName = yield* db.run(
-					PG.from(AlertRules)
-						.select("id")
-						.where(($) => [$.orgId.eq(orgId), $.name.eq(rule.name), $.id.neq(ruleId)])
-						.limit(1),
-				)
-				if (sameName.length > 0) {
-					return yield* invalid(
-						`An alert rule or monitor named '${rule.name}' already exists; pick another name`,
-					)
-				}
-			})
-
-			/**
 			 * The per-org lock monitor creates (and alert rule writes) take inside their transaction,
 			 * so two concurrent creates cannot both pass a full plan.
 			 */
@@ -925,19 +890,14 @@ export class UptimeMonitorsService extends Context.Service<UptimeMonitorsService
 									? expectedLimit
 									: yield* allowance.limit(pooled.payer)
 							yield* ensureWithinLimit(limit, pooled.count)
-							yield* claimRuleWrite(db, orgId, ruleId, { name, destinationIds })
-							yield* db.run(
-								PG.insertInto(AlertRules).values({
-									id: ruleId,
-									orgId,
-									...uptimeRuleFields({ name, serviceName, enabled, destinationIds }),
-									lastScheduledAt: null,
-									createdAt: now,
-									updatedAt: now,
-									createdBy: input.createdBy,
-									updatedBy: input.createdBy,
-								}),
-							)
+							yield* writeUptimeRule(db, {
+								orgId,
+								id: ruleId,
+								fields: uptimeRuleFields({ name, serviceName, enabled, destinationIds }),
+								actor: input.createdBy,
+								now,
+								operation: "insert",
+							})
 							yield* db.run(
 								PG.insertInto(UptimeMonitors).values({
 									id,
@@ -1043,8 +1003,10 @@ export class UptimeMonitorsService extends Context.Service<UptimeMonitorsService
 										: Arr.dedupe(input.destinationIds),
 							}
 							// The backing rule is written only when it changes: alert_rules is Electric-synced.
+							const ruleMissing =
+								locked.alertRuleId === null || lockedRow.destinationIdsJson === null
 							const ruleChanged =
-								locked.alertRuleId === null ||
+								ruleMissing ||
 								rule.name !== locked.name ||
 								rule.serviceName !== locked.serviceName ||
 								rule.enabled !== locked.enabled ||
@@ -1065,37 +1027,14 @@ export class UptimeMonitorsService extends Context.Service<UptimeMonitorsService
 									? Option.some(input.enabled)
 									: Option.none<boolean>()
 							if (ruleChanged) {
-								yield* claimRuleWrite(db, orgId, ruleId, rule)
-								yield* locked.alertRuleId === null
-									? db.run(
-											PG.insertInto(AlertRules).values({
-												id: ruleId,
-												orgId,
-												...uptimeRuleFields(rule),
-												lastScheduledAt: null,
-												createdAt: now,
-												updatedAt: now,
-												createdBy: input.updatedBy,
-												updatedBy: input.updatedBy,
-											}),
-										)
-									: Effect.andThen(
-											// Ends a tick's claim on the old config, as a rule edit does.
-											db.run(
-												PG.deleteFrom(AlertRuleClaims).where(($) => [
-													$.ruleId.eq(ruleId),
-												]),
-											),
-											db.run(
-												PG.update(AlertRules)
-													.set({
-														...uptimeRuleFields(rule),
-														updatedAt: now,
-														updatedBy: input.updatedBy,
-													})
-													.where(($) => [$.orgId.eq(orgId), $.id.eq(ruleId)]),
-											),
-										)
+								yield* writeUptimeRule(db, {
+									orgId,
+									id: ruleId,
+									fields: uptimeRuleFields(rule),
+									actor: input.updatedBy,
+									now,
+									operation: ruleMissing ? "insert" : "update",
+								})
 							}
 							yield* db.run(
 								PG.update(UptimeMonitors)

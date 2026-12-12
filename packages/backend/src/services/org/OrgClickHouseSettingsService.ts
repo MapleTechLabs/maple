@@ -735,36 +735,6 @@ const decodeStatus = (raw: string | null | undefined): "connected" | "error" | n
  */
 export const loadClickHouseSchema = Effect.promise(() => import("@maple/domain/clickhouse"))
 
-type ClickHouseSchemaModule = Effect.Success<typeof loadClickHouseSchema>
-
-const parseDesiredTables = ({
-	migrations: clickHouseMigrations,
-	parseEmittedStatement,
-	performanceOnlySearchColumns,
-}: ClickHouseSchemaModule): ReadonlyArray<DesiredTable> => {
-	const out: DesiredTable[] = []
-	for (const stmt of clickHouseMigrations[0]?.statements ?? []) {
-		// The snapshot (migration 0001) is pure DDL strings; backfill specs (only
-		// in later migrations) carry no desired-table shape, so skip them.
-		if (typeof stmt !== "string") continue
-		const parsed = parseEmittedStatement(stmt)
-		if (!parsed) continue
-		out.push({
-			name: parsed.name,
-			kind: parsed.kind,
-			columns:
-				parsed.kind === "table"
-					? Arr.filter(
-							parsed.columns,
-							(column) => !performanceOnlySearchColumns.has(`${parsed.name}.${column.name}`),
-						)
-					: [],
-			createStatement: stmt,
-		})
-	}
-	return out
-}
-
 export interface ClickHouseExecConfig {
 	readonly url: string
 	readonly user: string
@@ -1043,7 +1013,7 @@ export class OrgClickHouseSettingsService extends Context.Service<
 			const cached = yield* Ref.get(desiredTablesCache)
 			if (cached) return cached
 			const schema = yield* loadClickHouseSchema
-			const parsed = parseDesiredTables(schema)
+			const parsed = schema.parseDesiredTables()
 			yield* Ref.set(desiredTablesCache, parsed)
 			return parsed
 		})

@@ -123,6 +123,7 @@ describe("productEventsPathsQuery", () => {
 		expect(reasons({ ...base, branches: 11 })).toBe("InvalidLimit")
 		expect(reasons({ ...base, windowSeconds: 0 })).toBe("InvalidWindow")
 		expect(reasons({ ...base, anchor: { kind: "event", eventName: " " } })).toBe("NoSteps")
+		expect(reasons({ ...base, depth: 5, branches: 10 })).toBeNull()
 		expect(reasons(base)).toBeNull()
 	})
 })
