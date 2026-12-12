@@ -25,8 +25,8 @@ import {
  * Which cache a dashboard request actually lands on, and what that costs.
  *
  * `QueryEngineService.execute` picks between two very differently-priced paths
- * — the segment/bucket cache and the legacy whole-response blob cache — behind
- * four separate fallback conditions. A request that quietly takes the blob path
+ * — the segment/bucket cache and the legacy whole-response blob cache — under
+ * different fallback conditions. A request that quietly takes the blob path
  * is indistinguishable, from the outside, from a bucket cache with a terrible
  * hit rate: same symptom, completely different fix. These tests pin which path
  * each shape of request takes by observing the cache namespace it touches
@@ -239,19 +239,94 @@ describe("QueryEngineService.execute — cache path selection", () => {
 		}).pipe(Effect.provide(makeLayer(counter, edge)))
 	})
 
-	it.live("falls back to the blob cache when the time range is inverted", () => {
+	it.live("preserves a sub-second tail when refilling the final bucket", () => {
 		const counter = { n: 0 }
 		const edge = makeObservedEdgeCache()
-		const request = timeseriesRequest({
-			startTime: "2026-01-01 00:15:00",
-			endTime: "2026-01-01 00:00:00",
-		})
-
 		return Effect.gen(function* () {
 			const qe = yield* QueryEngineService
-			yield* Effect.exit(qe.execute(tenant, request))
+			yield* qe.execute(tenant, timeseriesRequest())
+			const partial = yield* qe.execute(
+				tenant,
+				timeseriesRequest({ endTime: "2026-01-01 00:10:00.125" }),
+			)
+			assert.equal(partial.result.kind, "timeseries")
+			assert.equal(partial.result.data.length, 3)
+			assert.equal(counter.n, 2)
+		}).pipe(Effect.provide(makeLayer(counter, edge)))
+	})
 
+	it.live("rejects an inverted range even when its snapped key is already cached", () => {
+		const counter = { n: 0 }
+		const edge = makeObservedEdgeCache()
+		const startTime = "2026-01-01 00:00:01"
+		const endTime = "2026-01-01 00:00:08"
+		return Effect.gen(function* () {
+			const qe = yield* QueryEngineService
+			yield* qe.execute(tenant, timeseriesRequest({ startTime, endTime }))
+			const failure = yield* Effect.flip(
+				qe.execute(
+					tenant,
+					timeseriesRequest({
+						startTime: endTime,
+						endTime: startTime,
+					}),
+				),
+			)
+			assert.equal(failure._tag, "@maple/http/errors/QueryEngineValidationError")
+			assert.deepEqual(edge.namespaces, [BLOB_NAMESPACE])
+		}).pipe(Effect.provide(makeLayer(counter, edge)))
+	})
+
+	it.live("validates the full point budget before computing only the missing suffix", () => {
+		const counter = { n: 0 }
+		const edge = makeObservedEdgeCache()
+		const request = (endTime: string) =>
+			new QueryEngineExecuteRequest({
+				startTime: "2026-01-01 00:00:00",
+				endTime,
+				query: { kind: "timeseries", source: "traces", metric: "count", bucketSeconds: 60 },
+			})
+		return Effect.gen(function* () {
+			const qe = yield* QueryEngineService
+			yield* qe.execute(tenant, request("2026-01-01 13:20:00")) // 800 buckets
+			const reads = edge.namespaces.length
+			const failure = yield* Effect.flip(qe.execute(tenant, request("2026-01-02 02:40:00"))) // 1600
+			assert.equal(failure._tag, "@maple/http/errors/QueryEngineValidationError")
+			assert.equal(edge.namespaces.length, reads)
+			assert.equal(counter.n, 1)
+		}).pipe(Effect.provide(makeLayer(counter, edge)))
+	})
+
+	it.live("caches a top-N chart only for its exact window and excludes the end boundary", () => {
+		const counter = { n: 0 }
+		const edge = makeObservedEdgeCache()
+		const request = (endTime: string) =>
+			new QueryEngineExecuteRequest({
+				startTime: "2026-01-01 00:00:00",
+				endTime,
+				query: {
+					kind: "timeseries",
+					source: "traces",
+					metric: "count",
+					bucketSeconds: 300,
+					groupBy: ["service"],
+					seriesLimit: 1,
+				},
+			})
+		return Effect.gen(function* () {
+			const qe = yield* QueryEngineService
+			const window = request("2026-01-01 00:10:00")
+			yield* qe.execute(tenant, request("2026-01-01 00:05:00"))
+			const result = yield* qe.execute(tenant, window)
+			assert.equal(result.result.kind, "timeseries")
+			assert.equal(result.result.data.length, 2)
+			assert.deepEqual(yield* qe.execute(tenant, window), result)
+			assert.equal(counter.n, 2)
+			// A snapped key would serve the previous ranking for this longer window.
+			yield* qe.execute(tenant, request("2026-01-01 00:10:08"))
+			assert.equal(counter.n, 3)
 			assert.equal(edge.touched(BUCKET_NAMESPACE), false)
+			assert.equal(edge.touched(BLOB_NAMESPACE), true)
 		}).pipe(Effect.provide(makeLayer(counter, edge)))
 	})
 
