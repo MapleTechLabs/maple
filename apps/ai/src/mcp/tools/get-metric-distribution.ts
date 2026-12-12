@@ -116,6 +116,7 @@ export function registerGetMetricDistributionTool(server: McpToolRegistrar) {
 			"merged across every series the filters select, for the whole window. Bounds are in the metric's declared unit, which the result names. " +
 			"Use it to see where the latency mass is, whether there are two modes, or how much lands in the unbounded last bucket; over_time=true adds the same per time bucket (the heatmap). " +
 			"Reads histogram and exponential_histogram metrics (exponential buckets are merged into power-of-two ranges); a sum or gauge has no buckets and is refused. " +
+			"A cumulative series exported less often than every 10 minutes is undercounted by its first export in the window. " +
 			`Returns at most ${MAX_BUCKETS} bucket ranges and ${MAX_TIME_BUCKETS} time buckets. metric_name is the OTel name list_metrics reports.`,
 		parameters: Schema.Struct({
 			metric_name: P.text("The metric, as list_metrics names it, e.g. http.server.request.duration"),
@@ -301,7 +302,9 @@ export function registerGetMetricDistributionTool(server: McpToolRegistrar) {
 					"Unit",
 					output.conflictingUnits !== undefined
 						? `not labelled: recorded as ${Arr.join(
-								Arr.map(output.conflictingUnits, (unit) => untrustedName(unit, 40)),
+								Arr.map(output.conflictingUnits, (unit) =>
+									unit === "" ? "no unit" : untrustedName(unit, 40),
+								),
 								" and ",
 							)}`
 						: output.unit === ""

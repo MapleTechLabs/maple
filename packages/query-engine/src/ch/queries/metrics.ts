@@ -847,7 +847,8 @@ export interface HistogramUnitsOutput {
 }
 
 /**
- * The units the filtered histogram datapoints were recorded in, most recently seen first.
+ * The units the filtered histogram datapoints were recorded in, most recently seen first: the
+ * datapoints the distribution counts, so a point with no recorded value is left out here too.
  * The catalog keeps one unit per service, so it cannot say what one environment or label uses.
  */
 export function histogramUnitsQuery(opts: MetricsFilterOpts): CHQuery<ColumnDefs, HistogramUnitsOutput> {
@@ -855,10 +856,9 @@ export function histogramUnitsQuery(opts: MetricsFilterOpts): CHQuery<ColumnDefs
 	const timeseriesOpts: MetricsTimeseriesOpts = { ...opts }
 	return from(tbl as typeof Datasources.metricsHistogram)
 		.select(($) => ({ unit: $.MetricUnit, lastSeen: CH.max_($.TimeUnix) }))
-		.where(($) => metricsWhere($, timeseriesOpts))
+		.where(($) => [...metricsWhere($, timeseriesOpts), HAS_RECORDED_VALUE])
 		.groupBy("unit")
 		.orderBy(["lastSeen", "desc"])
-		.limit(10)
 		.format("JSON")
 }
 

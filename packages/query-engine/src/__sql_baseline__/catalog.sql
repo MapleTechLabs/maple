@@ -6702,7 +6702,7 @@ SELECT
         WHERE summed.dCount > 0
         ORDER BY bucket ASC
 
--- builder:metrics:histogramUnitsQuery:filtered  [37457e4f]
+-- builder:metrics:histogramUnitsQuery:filtered  [1a8ded89]
 SELECT
           metrics_histogram.MetricUnit AS unit,
           max(metrics_histogram.TimeUnix) AS lastSeen
@@ -6713,9 +6713,9 @@ SELECT
           AND metrics_histogram.TimeUnix <= '2026-01-03 14:15:00'
           AND metrics_histogram.ServiceName = 'api'
           AND coalesce(nullIf(metrics_histogram.ResourceAttributes['deployment.environment.name'], ''), metrics_histogram.ResourceAttributes['deployment.environment']) IN ('production')
+          AND bitAnd(Flags, 1) = 0
         GROUP BY unit
         ORDER BY lastSeen DESC
-        LIMIT 10
         FORMAT JSON
 
 -- builder:metrics:metricExemplarsQuery:cell  [e82dc705]

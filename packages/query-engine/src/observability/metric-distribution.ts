@@ -57,8 +57,9 @@ export type MetricDistributionResult =
 			/** The one unit the datapoints read carry (UCUM, as the SDK sent it); "" when none, or several. */
 			readonly unit: string
 			/**
-			 * Every unit on the datapoints this read selected, newest first. More than one means the
-			 * bounds cannot be labelled: series in different units were merged.
+			 * Every unit on the datapoints this read selected, newest first; "" is datapoints that
+			 * declare none. More than one means the bounds cannot be labelled: series in different
+			 * units, or with and without one, were merged.
 			 */
 			readonly declaredUnits: ReadonlyArray<string>
 			/** Non-empty buckets over the whole window, ascending by upper bound. */
@@ -92,7 +93,8 @@ const countOf = (cells: ReadonlyArray<{ readonly count: number }>): number =>
 
 /**
  * A cumulative series' first sample in the window only counts as an increase next to the one
- * before it, so the scan reaches back this far whatever the time bucket width.
+ * before it, so the scan reaches back this far whatever the time bucket width. Accepted limit:
+ * a series exported less often than this still loses that first increase, as in a breakdown.
  */
 const PREDECESSOR_LOOKBACK_SECONDS = 600
 
@@ -230,12 +232,8 @@ export const metricDistribution = Effect.fn("Observability.metricDistribution")(
 	)
 	// Series recorded in two units cannot share one label: the bounds then go unlabelled.
 	const unitRows = rows.length === 0 ? [] : yield* unitsFor(metricType)
-	const declaredUnits = Arr.dedupe(
-		Arr.filter(
-			Arr.map(unitRows, (row) => Str.trim(row.unit)),
-			Str.isNonEmpty,
-		),
-	)
+	// "" (no unit declared) is kept: beside a declared unit it is a second one, and no label fits both.
+	const declaredUnits = Arr.dedupe(Arr.map(unitRows, (row) => Str.trim(row.unit)))
 	const unit = declaredUnits.length === 1 ? (declaredUnits[0] ?? "") : ""
 	return {
 		_tag: "found",

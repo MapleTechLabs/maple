@@ -81,6 +81,12 @@ const fixtures: FixtureRule[] = [
 	},
 	{ match: (sql) => isUnitsRead(sql) && names("two.units")(sql), rows: [unitRow("ms"), unitRow("s")] },
 	{ match: (sql) => isUnitsRead(sql) && names("mixed.metric")(sql), rows: [unitRow("ms")] },
+	// Some series declare seconds, others declare nothing.
+	{
+		match: (sql) => isCatalogRead(sql) && names("half.declared")(sql),
+		rows: [catalogRow("half.declared", "histogram", "s")],
+	},
+	{ match: (sql) => isUnitsRead(sql) && names("half.declared")(sql), rows: [unitRow("s"), unitRow("")] },
 	{ match: isUnitsRead, rows: [unitRow("s")] },
 	{
 		match: (sql) => isCatalogRead(sql) && names("wide.metric")(sql),
@@ -269,6 +275,14 @@ describe("get_metric_distribution", () => {
 		expect(
 			decode((await call({ metric_name: "mixed.metric", ...window })).structuredContent),
 		).not.toHaveProperty("conflictingUnits")
+	})
+
+	it("leaves the bounds unlabelled when some of the datapoints read declare no unit", async () => {
+		const result = await call({ metric_name: "half.declared", ...window })
+		const output = decode(result.structuredContent)
+		expect(output.unit).toBe("")
+		expect(output.conflictingUnits).toEqual(["s", ""])
+		expect(markdown(result)).toContain('not labelled: recorded as "s" and no unit')
 	})
 
 	it("only calls a bucket the fullest listed one when the cap cut higher ranges", async () => {

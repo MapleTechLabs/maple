@@ -560,6 +560,7 @@ describeWithChdb("histogram distribution and exemplars", () => {
 	const UNIT_POINTS: ReadonlyArray<readonly [string, string, number]> = [
 		["production", "s", 0.5],
 		["staging", "ms", 500],
+		["dev", "", 0.5],
 	]
 
 	const insertReadWorld = () => {
@@ -582,6 +583,11 @@ describeWithChdb("histogram distribution and exemplars", () => {
 		})
 		db.exec(
 			`INSERT INTO metrics_histogram (OrgId, ServiceName, MetricName, MetricUnit, StartTimeUnix, TimeUnix, Count, Sum, BucketCounts, ExplicitBounds, AggregationTemporality, ResourceAttributes) VALUES ${Arr.join(unitRows, ", ")}`,
+		)
+		// A failed scrape in production under another unit: it has no recorded value, so it counts nowhere.
+		const failedAt = quote(chTimestamp(30 * SECOND_MS))
+		db.exec(
+			`INSERT INTO metrics_histogram (OrgId, ServiceName, MetricName, MetricUnit, StartTimeUnix, TimeUnix, Count, Sum, BucketCounts, ExplicitBounds, AggregationTemporality, Flags, ResourceAttributes) VALUES (${quote(UNITS_ORG)}, 'api', ${quote(METRIC)}, 'us', ${failedAt}, ${failedAt}, 0, 0, [0, 0], [500000], 1, 1, map('deployment.environment', 'production'))`,
 		)
 		// Cumulative, exported every minute at -10s, 50s, 110s...: the gap is wider than a 6s time bucket.
 		insertHistograms(db, [
@@ -656,12 +662,16 @@ describeWithChdb("histogram distribution and exemplars", () => {
 			if (result._tag !== "found") throw new Error(`expected a distribution, got ${result._tag}`)
 			return result
 		}
-		expect((await found({ environment: "production" })).unit).toBe("s")
+		const production = await found({ environment: "production" })
+		expect(production.unit).toBe("s")
+		// The failed scrape's unit is not one of the datapoints counted.
+		expect(production.declaredUnits).toEqual(["s"])
 		expect((await found({ environment: "staging" })).unit).toBe("ms")
-		// Both environments merged: two units on the datapoints, so no single label.
+		expect((await found({ environment: "dev" })).declaredUnits).toEqual([""])
+		// Every environment merged: two units and one series with none, so no single label.
 		const merged = await found({})
 		expect(merged.unit).toBe("")
-		expect(Arr.sort(merged.declaredUnits, Order.String)).toEqual(["ms", "s"])
+		expect(Arr.sort(merged.declaredUnits, Order.String)).toEqual(["", "ms", "s"])
 	})
 
 	test("the agent read counts the same observations at a time bucket narrower than the export gap", async () => {
