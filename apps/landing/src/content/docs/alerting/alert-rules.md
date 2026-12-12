@@ -44,12 +44,12 @@ To alert on a dashboard chart instead, open the chart's menu on the dashboard an
 
 The **Query mode** is **Built-in**, **Query builder**, **SQL**, or **Anomaly**. A blank rule opens in **Query builder**; templates use **Built-in**.
 
-| Mode | Best for | Signals | Supports thresholds & preview? |
-| --- | --- | --- | --- |
-| **Built-in** | Fast setup on service entry-point health (error rate, p95/p99, Apdex, throughput) | Traces (entry spans) | Yes |
-| **Query builder** | Custom filters, group-bys, or non-entry spans without writing SQL | Traces, logs, metrics, product events | Yes |
-| **SQL** | Complex joins, ratios, or ClickHouse expressions | Any Maple warehouse table | Yes |
-| **Anomaly** | Routing automatic baseline anomalies to destinations or escalation chains | Anomaly signals | No (automatic baseline) |
+| Mode              | Best for                                                                          | Signals                               | Supports thresholds & preview? |
+| ----------------- | --------------------------------------------------------------------------------- | ------------------------------------- | ------------------------------ |
+| **Built-in**      | Fast setup on service entry-point health (error rate, p95/p99, Apdex, throughput) | Traces (entry spans)                  | Yes                            |
+| **Query builder** | Custom filters, group-bys, or non-entry spans without writing SQL                 | Traces, logs, metrics, product events | Yes                            |
+| **SQL**           | Complex joins, ratios, or ClickHouse expressions                                  | Any Maple warehouse table             | Yes                            |
+| **Anomaly**       | Routing automatic baseline anomalies to destinations or escalation chains         | Anomaly signals                       | No (automatic baseline)        |
 
 ### Built-in
 
@@ -67,7 +67,7 @@ A job that continues another service's trace with a span of kind `INTERNAL` is n
 
 Counts and rates are weighted for sampling. See [Sampling and throughput](/docs/concepts/sampling-throughput).
 
-A built-in signal only sees entry-point spans. A service that records a failure on a child span and still returns success from its entry point stays healthy on these signals. Use **Query builder** or **SQL** for that case. **Open in query builder** turns the current signal into a query.
+A built-in signal only sees entry-point spans. A service that records a failure on an internal or client child span and still returns success from its entry point stays healthy on these signals. A server or consumer span counts on its own, even as a child. Use **Query builder** or **SQL** for that case. **Open in query builder** turns the current signal into a query.
 
 Built-in rules pick their services and environments here:
 
