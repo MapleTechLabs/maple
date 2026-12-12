@@ -75,6 +75,15 @@ describe("deployments page", () => {
 					s.loaded("traffic", traffic, { waiting: true })
 					s.expect(Locator.text("Checking traffic on each service…")).toExist()
 					s.expect(Locator.text("Partial rollout")).toBeAbsent()
+					for (const before of [
+						[],
+						[{ ...baseline, versioned: 0 }],
+						[{ ...baseline, matched: 100 }],
+					]) {
+						s.loaded("traffic", { before, after: [{ ...baseline, matched: 100 }] })
+						s.expect(Locator.text("Failed deploy · target revision observed")).toExist()
+						s.expect(Locator.text("Partial rollout")).toBeAbsent()
+					}
 					s.loaded("traffic", traffic)
 					s.expect(Locator.text("Partial rollout")).toExist()
 					s.expect(

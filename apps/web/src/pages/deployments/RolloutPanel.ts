@@ -204,11 +204,18 @@ export function RolloutPanel(
 	const total = Arr.filter(rows, (r) => r.share !== null && r.share > 0).length
 	const targeted = Arr.filter(rows, (r) => r.release.length > 0).length
 	const partial = d.outcome === "failed" && Arr.some(rows, (r) => r.newlyServing)
+	// A retry may target an already live revision. Surface the traffic without
+	// attributing it to this attempt when the baseline cannot establish a change.
+	const observed = d.outcome === "failed" && total > 0 && !partial
 	const duration = formatLatency(width)
 	const region = d.snapshot?.region
 	return Panel(h).children(
 		PanelHeader(h, {
-			title: partial ? "Partial rollout" : "Service health",
+			title: partial
+				? "Partial rollout"
+				: observed
+					? "Failed deploy · target revision observed"
+					: "Service health",
 			description: `${duration} before ${d.started_at ? "start" : "finish"} → ${duration} after finish · ${d.environment}${region ? " / " + region : ""}`,
 			action: refresh,
 		}),
@@ -254,6 +261,7 @@ export function RolloutPanel(
 		h.p
 			.class("border-t px-4 py-2 text-2xs text-muted-foreground")
 			.children(
+				observed ? "Traffic alone cannot confirm this attempt introduced the target revision. " : "",
 				"Share uses versioned spans. Health compares all spans and needs 50 on each side. New error types were absent from the baseline. Open a span count to inspect traces.",
 			),
 	)

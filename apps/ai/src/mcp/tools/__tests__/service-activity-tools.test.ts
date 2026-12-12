@@ -1,7 +1,7 @@
 import { afterAll, beforeAll, describe, expect, it } from "@effect/vitest"
 import { TestClock } from "effect/testing"
 import { vi } from "vitest"
-import { DeploymentStorageError } from "@maple/domain/http"
+import { DeploymentNotFoundError, DeploymentStorageError, DeploymentsDisabledError } from "@maple/domain/http"
 import { DeploymentsService } from "@maple/backend/services/deployments/DeploymentsService"
 import { OrganizationFeatureFlagsService } from "@maple/backend/services/org/OrganizationFeatureFlagsService"
 import { Effect, Schema, Array as Arr, String as Str } from "effect"
@@ -228,6 +228,66 @@ describe("service_deployments", () => {
 			expect(output.versions.length).toBeGreaterThan(0)
 			expect(markdown(result)).toContain("Recorded deployments are temporarily unavailable")
 			expect(JSON.stringify(result)).not.toContain("private database detail")
+		} finally {
+			read.mockRestore()
+		}
+	})
+
+	it("keeps the other attempts when a deployment disappears between list and get", async () => {
+		const service = await rt.runtime.runPromise(Effect.service(DeploymentsService))
+		const ids = await rt.runtime.runPromise(
+			Effect.gen(function* () {
+				yield* TestClock.setTime(Date.UTC(2026, 9, 1, 10))
+				return yield* Effect.forEach(["first", "pruned", "last"], (release) =>
+					Effect.gen(function* () {
+						yield* TestClock.adjust("1 second")
+						const { row } = yield* service.record(rt.tenant.orgId, {
+							stack: "retention",
+							stage: "prd",
+							services: ["retention-api"],
+							release,
+						})
+						return row.id
+					}),
+				)
+			}).pipe(Effect.provide(TestClock.layer())),
+		)
+		const params = { service: "retention-api", end_time: END }
+		const get = service.get
+		const read = vi
+			.spyOn(service, "get")
+			.mockImplementation((orgId, id) =>
+				id === ids[1]
+					? Effect.fail(
+							new DeploymentNotFoundError({ deploymentId: id, message: "private detail" }),
+						)
+					: get(orgId, id),
+			)
+		try {
+			const result = await call("service_deployments", params)
+			const output = Schema.decodeUnknownSync(ServiceDeploymentsOutput)(result.structuredContent)
+			expect(Arr.map(output.recorded ?? [], (r) => r.release)).toEqual(["last", "first"])
+			expect(output.recordedReadFailures).toBe(1)
+			expect(output.recordedUnavailable).toBeUndefined()
+			expect(markdown(result)).toContain("Could not load details for 1 of 3 recorded deployments")
+			expect(markdown(result)).toContain("retention/prd")
+			expect(JSON.stringify(result)).not.toContain("private detail")
+
+			read.mockReturnValue(Effect.fail(new DeploymentStorageError({ message: "private detail" })))
+			const unavailable = await call("service_deployments", params)
+			expect(markdown(unavailable)).toContain("Could not load details for 3 of 3 recorded deployments")
+			expect(JSON.stringify(unavailable)).not.toContain("private detail")
+
+			read.mockImplementation((orgId, id) =>
+				id === ids[1]
+					? Effect.fail(new DeploymentsDisabledError({ message: "disabled" }))
+					: get(orgId, id),
+			)
+			const disabled = await call("service_deployments", params)
+			expect(
+				Schema.decodeUnknownSync(ServiceDeploymentsOutput)(disabled.structuredContent).recorded,
+			).toBeUndefined()
+			expect(markdown(disabled)).not.toContain("retention/prd")
 		} finally {
 			read.mockRestore()
 		}

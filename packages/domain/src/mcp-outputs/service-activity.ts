@@ -31,6 +31,7 @@ export const ServiceDeploymentsOutput = Schema.Struct({
 	versions: Schema.Array(DeploymentVersionRow),
 	recordedUnavailable: Schema.optionalKey(Schema.Boolean),
 	recordedTruncated: Schema.optionalKey(Schema.Boolean),
+	recordedReadFailures: Schema.optionalKey(Schema.Number),
 	recorded: Schema.optionalKey(
 		Schema.Array(
 			Schema.Struct({

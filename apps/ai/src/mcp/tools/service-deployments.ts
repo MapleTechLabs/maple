@@ -1,5 +1,5 @@
 import type { DeploymentEdge } from "@maple/domain/deployments"
-import { Clock, DateTime, Effect, Schema, Array as Arr, String as Str } from "effect"
+import { Clock, DateTime, Effect, Option, Schema, Array as Arr, String as Str } from "effect"
 import { DeploymentsService } from "@maple/backend/services/deployments/DeploymentsService"
 import { DeploymentsDisabledError, type TenantContext } from "@maple/domain/http"
 import { scopeAllows, DeploymentPublicId } from "@maple/domain/http/v2"
@@ -78,7 +78,9 @@ const recordedRuns = Effect.fn("McpTool.recordedRuns")(
 			finishedTo: to,
 			environment,
 		})
-		const recorded = yield* Effect.forEach(
+		if (list.length === 0) return {}
+		// Retention can prune an attempt between listing it and reading its graph.
+		const [recorded, failures] = yield* Effect.partition(
 			Arr.take(list, RECORDED_LIMIT),
 			(d) =>
 				Effect.gen(function* () {
@@ -136,7 +138,24 @@ const recordedRuns = Effect.fn("McpTool.recordedRuns")(
 				}),
 			{ concurrency: 2 },
 		)
-		return recorded.length === 0 ? {} : { recorded, recordedTruncated: list.length > RECORDED_LIMIT }
+		// A rollout flag change applies to the whole organization, even if some reads succeeded.
+		const disabled = Arr.findFirst(failures, Schema.is(DeploymentsDisabledError))
+		if (Option.isSome(disabled)) return yield* disabled.value
+		if (failures.length > 0) {
+			yield* Effect.annotateCurrentSpan("recorded.readFailures", failures.length)
+			yield* Effect.logWarning("Could not read all recorded deployment details").pipe(
+				Effect.annotateLogs({
+					tool: TOOL,
+					failures: failures.length,
+					errorTypes: Arr.map(failures, (e) => e._tag),
+				}),
+			)
+		}
+		return {
+			recorded,
+			recordedTruncated: list.length > RECORDED_LIMIT,
+			...(failures.length > 0 ? { recordedReadFailures: failures.length } : undefined),
+		}
 	},
 	Effect.catch((error) =>
 		Effect.gen(function* () {
@@ -254,7 +273,7 @@ export function registerServiceDeploymentsTool(server: McpToolRegistrar) {
 			}
 		}),
 		render: (output) => {
-			const { versions, recorded = [] } = output
+			const { versions, recorded = [], recordedReadFailures = 0 } = output
 			const attempts = output.recordedUnavailable
 				? [
 						doc.text(
@@ -266,7 +285,7 @@ export function registerServiceDeploymentsTool(server: McpToolRegistrar) {
 				: recorded.length > 0
 					? [
 							doc.heading(
-								output.recordedTruncated
+								output.recordedTruncated && recordedReadFailures === 0
 									? "Recorded deployments · showing the latest " +
 											recorded.length +
 											" matches"
@@ -300,6 +319,20 @@ export function registerServiceDeploymentsTool(server: McpToolRegistrar) {
 							),
 						]
 					: []
+			if (recordedReadFailures > 0) {
+				const checked = recorded.length + recordedReadFailures
+				const message =
+					checked === 1
+						? "Could not load details for the recorded deployment."
+						: `Could not load details for ${recordedReadFailures} of ${checked} recorded deployments.`
+				attempts.push(
+					doc.text(
+						output.recordedTruncated
+							? message + ` Only the latest ${checked} matches were checked.`
+							: message,
+					),
+				)
+			}
 			const pairs = comparisons(versions)
 			const first = pairs[0]
 			return {
@@ -310,7 +343,7 @@ export function registerServiceDeploymentsTool(server: McpToolRegistrar) {
 					["Environment", output.environment],
 					["Last seen precision", output.lastSeenPrecision],
 				],
-				...(versions.length === 0 && recorded.length === 0 && !output.recordedUnavailable
+				...(versions.length === 0 && attempts.length === 0
 					? {
 							empty: {
 								message: "No versioned traffic in this window.",
