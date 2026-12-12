@@ -1692,7 +1692,7 @@ export interface ListMetricsOpts {
 	metricType?: string | undefined
 	search?: string | undefined
 	/** One metric by its exact name, whatever else shares its spelling. */
-	exactName?: string
+	exactName?: string | undefined
 	limit?: number | undefined
 	offset?: number | undefined
 }
@@ -1716,7 +1716,8 @@ export function listMetricsQuery(opts: ListMetricsOpts) {
 			metricType: $.MetricType,
 			serviceName: $.ServiceName,
 			metricDescription: CH.any_($.MetricDescription),
-			metricUnit: CH.any_($.MetricUnit),
+			// The newest hour that declares a unit: an hour written without one must not blank it.
+			metricUnit: CH.rawExpr("argMaxIf(MetricUnit, Hour, MetricUnit != '')", T.string),
 			dataPointCount: CH.sum($.DataPointCount),
 			firstSeen: CH.min_($.FirstSeen),
 			lastSeen: CH.max_($.LastSeen),

@@ -14,9 +14,11 @@ import {
 	setAggregation,
 	setDataSource,
 	setPanelType,
+	infersUnit,
 	updateQuery,
 	withInferredUnit,
 } from "./edits"
+import type { MetricUnits } from "./drafts"
 import type { EditorState } from "./editor-state"
 import { trackStoredSource, validationErrorOf } from "./lowering"
 import { reseedForType } from "./raw-sql"
@@ -35,6 +37,7 @@ import { isPromqlSource, isSqlSource, timeRangeOfPatch } from "./data"
 import { runSourcePreview } from "./update-source"
 import { GenerateEditorId } from "./messages"
 import type { $ } from "./update"
+import type { UnitOrigin } from "./def"
 
 export const DEFAULT_THRESHOLD_COLOR = "#ef4444"
 
@@ -44,8 +47,34 @@ export const editState = ($: $, edit: (state: EditorState) => EditorState) =>
 		? $.model
 		: $.evolve({ state: trackStoredSource($.model.initial, edit($.model.state)) })
 
+/** `editState` for an edit that can set the unit: `origin` names who set it, given the edited state. */
+const editUnit = (
+	$: $,
+	edit: (state: EditorState) => EditorState,
+	origin: (edited: EditorState) => UnitOrigin,
+) => {
+	if ($.model.state === null) return $.model
+	const edited = edit($.model.state)
+	return $.evolve({ state: trackStoredSource($.model.initial, edited), unitOrigin: origin(edited) })
+}
+
+/** An edit that reads the unit off the queries set it when they agree on one. */
+const inferredBy =
+	($: $) =>
+	(edited: EditorState): UnitOrigin =>
+		infersUnit(edited, $.model.metricUnits) ? "inferred" : $.model.unitOrigin
+
+/** The query changes that read the unit off the queries again. */
+const movesUnit = (change: QueryChange): boolean =>
+	change._tag === "SetSource" || change._tag === "SetAggregation" || change._tag === "SetMetric"
+
 /** A rail select's value written into the state, by which select it is. */
-export const applySelectValue = (state: EditorState, id: string, value: string): EditorState => {
+export const applySelectValue = (
+	state: EditorState,
+	id: string,
+	value: string,
+	units: MetricUnits,
+): EditorState => {
 	switch (id) {
 		case "unit":
 			return { ...state, unit: value === "duration" ? "duration_ms" : value }
@@ -70,6 +99,7 @@ export const applySelectValue = (state: EditorState, id: string, value: string):
 				{ ...state, funnel: { ...state.funnel, source: "query_set" } },
 				first.id,
 				found.value,
+				units,
 			)
 		}
 		case "heatmap-colors":
@@ -89,14 +119,37 @@ export const applySelectValue = (state: EditorState, id: string, value: string):
 }
 
 /** A query panel's change; source and aggregation also move the inferred unit. */
-const applyQueryEdit = (state: EditorState, queryId: string, change: QueryChange): EditorState =>
+const applyQueryEdit = (
+	state: EditorState,
+	queryId: string,
+	change: QueryChange,
+	units: MetricUnits,
+): EditorState =>
 	change._tag === "SetSource"
-		? setDataSource(state, queryId, change.source)
+		? setDataSource(state, queryId, change.source, units)
 		: change._tag === "SetAggregation"
-			? setAggregation(state, queryId, change.aggregation)
+			? setAggregation(state, queryId, change.aggregation, units)
 			: change._tag === "SetMetric"
-				? withInferredUnit(updateQuery(state, queryId, (query) => applyQueryChange(query, change)))
+				? withInferredUnit(
+						updateQuery(state, queryId, (query) => applyQueryChange(query, change)),
+						units,
+					)
 				: updateQuery(state, queryId, (query) => applyQueryChange(query, change))
+
+const editQuery = ($: $, queryId: string, change: QueryChange) => {
+	const edit = (state: EditorState) => applyQueryEdit(state, queryId, change, $.model.metricUnits)
+	return movesUnit(change) ? editUnit($, edit, inferredBy($)) : editState($, edit)
+}
+
+/** A rail select: the unit select is a hand-picked unit, the funnel's source reads it off the queries. */
+const editSelect = ($: $, id: string, value: string) => {
+	const edit = (state: EditorState) => applySelectValue(state, id, value, $.model.metricUnits)
+	return id === "unit"
+		? editUnit($, edit, () => "picked")
+		: id === "funnel-source"
+			? editUnit($, edit, inferredBy($))
+			: editState($, edit)
+}
 
 const metricOptionsOf = ($: $) =>
 	AsyncResult.isSuccess($.queries.metricOptions) ? $.queries.metricOptions.value.options : []
@@ -129,12 +182,12 @@ export const editUpdate = {
 							breakdownPicked($.model.state, value, $.model.breakdownAttribute.key),
 						),
 					})
-			: editState($, (state) => applySelectValue(state, id, value)),
+			: editSelect($, id, value),
 	ChangedQuery: ($: $, { queryId, change }: { readonly queryId: string; readonly change: QueryChange }) =>
-		editState($, (state) => applyQueryEdit(state, queryId, change)),
+		editQuery($, queryId, change),
 	PickedMetric: ($: $, { queryId, value }: { readonly queryId: string; readonly value: string }) => {
 		const change = pickedMetric(value, metricOptionsOf($))
-		return change === null ? $.model : editState($, (state) => applyQueryEdit(state, queryId, change))
+		return change === null ? $.model : editQuery($, queryId, change)
 	},
 	ChangedMetricSearch: ($: $, { search }: { readonly search: string }) =>
 		$.evolve({ metricSearch: search }),
@@ -253,7 +306,13 @@ export const editUpdate = {
 			...state,
 			thresholds: Arr.filter(state.thresholds, (_, i) => i !== index),
 		})),
-	ChangedUnit: ($: $, { unit }: { readonly unit: string }) => editState($, (state) => ({ ...state, unit })),
+	// The rail's duration scale is a hand-picked unit, like its select.
+	ChangedUnit: ($: $, { unit }: { readonly unit: string }) =>
+		editUnit(
+			$,
+			(state) => ({ ...state, unit }),
+			() => "picked",
+		),
 	ToggledSparkline: ($: $) =>
 		editState($, (state) => ({ ...state, sparklineEnabled: !state.sparklineEnabled })),
 	ChangedGaugeBound: ($: $, { bound, value }: { readonly bound: "min" | "max"; readonly value: string }) =>

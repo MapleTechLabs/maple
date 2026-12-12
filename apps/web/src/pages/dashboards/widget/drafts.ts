@@ -12,7 +12,9 @@ import {
 	toQueryBuilderMetricType,
 } from "@maple/query-model"
 import { METRICS_PERCENTILES } from "@maple/domain/query-engine"
-import { Option, Schema, Array as Arr, String as Str } from "effect"
+import { widgetUnitFromOtel } from "@maple/views/lib/otel-units"
+import { Option, Record as Rec, Schema, Array as Arr, String as Str } from "effect"
+import { keepsMetricUnit } from "../../metrics/detail-derive"
 import type { FormulaDraft, QueryDraft } from "./editor-state"
 
 /** A stored draft with no group-by list groups by service. */
@@ -91,17 +93,20 @@ export const hasActiveGroupBy = (query: QueryDraft): boolean =>
 	query.addOns.groupBy &&
 	Arr.some(query.groupBy, (g) => Str.trim(g) !== "" && Str.toLowerCase(Str.trim(g)) !== "none")
 
-/** From the source, aggregation and metric name alone. */
-export const inferDisplayUnitForQuery = (
-	query: Readonly<{ dataSource: string; aggregation: string; metricName?: string | undefined }>,
-): string | undefined => {
-	if (query.dataSource === "traces") {
-		if (query.aggregation === "error_rate") return "percent"
-		if (["avg_duration", "p50_duration", "p95_duration", "p99_duration"].includes(query.aggregation))
-			return "duration_ms"
-		return query.aggregation === "count" ? "number" : undefined
-	}
-	if (query.dataSource === "logs" || query.dataSource === "product_events") return "number"
+/** Each metric's declared OTel unit by picker value (`name::type`), as far as the editor has read them. */
+export type MetricUnits = Readonly<Record<string, string>>
+
+const NO_UNITS: MetricUnits = {}
+
+type UnitQuery = Readonly<{
+	dataSource: string
+	aggregation: string
+	metricName?: string | undefined
+	metricType?: string | undefined
+}>
+
+/** The guess for a metric that reports no unit: what its name suggests. */
+const guessMetricUnit = (query: UnitQuery): string | undefined => {
 	const lower = Str.toLowerCase(query.metricName ?? "")
 	if (/\b(error[._ -]?rate|percentage|percent)\b/.test(lower)) return "percent"
 	if (/[._](seconds|s)$/.test(lower) || /\b(duration[._]seconds)\b/.test(lower)) return "duration_s"
@@ -114,11 +119,49 @@ export const inferDisplayUnitForQuery = (
 		: undefined
 }
 
+/**
+ * The unit the metric reports, as a widget unit. A count or a rate is no longer in that unit, and a
+ * unit the picker cannot show (`MiBy`, `{request}`) has no widget unit: both read as plain numbers.
+ */
+const declaredMetricUnit = (query: UnitQuery, units: MetricUnits): Option.Option<string> =>
+	Option.map(
+		Option.filter(Rec.get(units, `${query.metricName ?? ""}::${query.metricType ?? ""}`), (unit) =>
+			Str.isNonEmpty(Str.trim(unit)),
+		),
+		(unit) =>
+			Option.getOrElse(
+				Option.filter(Option.fromNullishOr(widgetUnitFromOtel(unit, query.metricName)), () =>
+					keepsMetricUnit(query.aggregation),
+				),
+				() => "number",
+			),
+	)
+
+/** A metrics query reads in the unit its metric reports; the name is only a guess for one that reports none. */
+export const inferDisplayUnitForQuery = (
+	query: UnitQuery,
+	units: MetricUnits = NO_UNITS,
+): string | undefined => {
+	if (query.dataSource === "traces") {
+		if (query.aggregation === "error_rate") return "percent"
+		if (["avg_duration", "p50_duration", "p95_duration", "p99_duration"].includes(query.aggregation))
+			return "duration_ms"
+		return query.aggregation === "count" ? "number" : undefined
+	}
+	if (query.dataSource === "logs" || query.dataSource === "product_events") return "number"
+	return Option.getOrElse(declaredMetricUnit(query, units), () => guessMetricUnit(query))
+}
+
 /** The unit every visible query agrees on, if any. */
-export const inferDefaultUnitForQueries = (queries: ReadonlyArray<QueryDraft>): string | undefined => {
-	const units = Arr.map(Arr.filter(queries, isVisibleQuery), inferDisplayUnitForQuery)
-	const [first] = units
-	return first !== undefined && Arr.every(units, (unit) => unit === first) ? first : undefined
+export const inferDefaultUnitForQueries = (
+	queries: ReadonlyArray<QueryDraft>,
+	units: MetricUnits = NO_UNITS,
+): string | undefined => {
+	const inferred = Arr.map(Arr.filter(queries, isVisibleQuery), (query) =>
+		inferDisplayUnitForQuery(query, units),
+	)
+	const [first] = inferred
+	return first !== undefined && Arr.every(inferred, (unit) => unit === first) ? first : undefined
 }
 
 const TRACES_AGGREGATION_TITLES = new Map([

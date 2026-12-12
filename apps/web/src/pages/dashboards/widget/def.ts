@@ -17,6 +17,7 @@ import { LoadChartRuntime, ReadThemeColors } from "../../../queries/chart-env"
 import {
 	LiveWidgetBoard,
 	ReadWidgetMetricKeys,
+	ReadWidgetMetricUnits,
 	ReadWidgetSuggestions,
 	ReadWidgetVariableOptions,
 } from "../../../queries/dashboard-widget"
@@ -41,6 +42,10 @@ export type WidgetEditorProps = typeof WidgetEditorProps.Type
 export const SourceMode = Schema.Literals(["builder", "rawSql", "promql"])
 export type SourceMode = typeof SourceMode.Type
 
+/** Who set the editing state's unit last: the widget as it opened, an edit's inference, or the rail's select. */
+export const UnitOrigin = Schema.Literals(["opened", "inferred", "picked"])
+export type UnitOrigin = typeof UnitOrigin.Type
+
 export const WidgetEditorModel = Schema.Struct({
 	/** The editing state, seeded once from the stored widget; `null` until the board answers. */
 	state: Schema.NullOr(EditorState),
@@ -62,6 +67,10 @@ export const WidgetEditorModel = Schema.Struct({
 	variables: Schema.Array(DashboardVariableSchema),
 	/** What the metric picker searched for. */
 	metricSearch: Schema.String,
+	/** Each metric's declared OTel unit by `name::type`, from the picker's pages and the picked metrics' own read. */
+	metricUnits: Schema.Record(Schema.String, Schema.String),
+	/** Decides whether a unit that answers late may replace the one shown. */
+	unitOrigin: UnitOrigin,
 	/** The where editor's lookups start once the query editor takes focus. */
 	isAutocompleteActive: Schema.Boolean,
 	/** The list column whose field input shows its suggestions. */
@@ -92,6 +101,8 @@ export const ENTRY_MODEL: WidgetEditorModel = {
 	previewWidth: null,
 	variables: [],
 	metricSearch: "",
+	metricUnits: {},
+	unitOrigin: "opened",
 	isAutocompleteActive: false,
 	listFieldFocus: null,
 	isProductPanelCollapsed: false,
@@ -136,6 +147,18 @@ export const WidgetEditorDef = Html.component({
 				const metrics = pickedMetricsOf(model.state)
 				return metrics.length === 0 ? undefined : { orgId: props.context.orgId, metrics }
 			},
+		},
+		// A saved widget's metric may not be on the picker's page: its unit is read by name.
+		metricUnits: {
+			query: ReadWidgetMetricUnits,
+			args: ({ props, model }: Args) => {
+				const metrics = pickedMetricsOf(model.state)
+				return metrics.length === 0 ? undefined : { orgId: props.context.orgId, metrics }
+			},
+			onChange: (result) =>
+				AsyncResult.isSuccess(result)
+					? WidgetEditorMessage.ReceivedMetricUnits({ units: result.value })
+					: undefined,
 		},
 		autocomplete: {
 			query: ReadAutocompleteLookups,

@@ -5,12 +5,13 @@ import { DashboardDocument } from "@maple/domain/http"
 import { DashboardVariableSchema } from "@maple/widgets/dashboard"
 import { QUERY_BUILDER_METRIC_TYPES } from "@maple/query-model"
 import type { WarehouseServices } from "@maple/web-data/warehouse/warehouse-services"
+import { LoadFailure } from "@maple/views/data/load-failure"
 import { Query } from "effect/ui"
 import { Array as Arr, Effect, Option, Record as Rec, Schema } from "effect"
 import { documentStream } from "../data/collections/document-stream"
 import { fetchVariableOptions } from "../pages/dashboards/model/kit/variables"
 import { fetchWidgetData, toWidgetFailure, WidgetFailure } from "../pages/dashboards/model/kit/widget-data"
-import { metricValueOf, readMetricKeys } from "../kit/query-builder/metric-options"
+import { metricValueOf, readMetricKeys, readMetricUnit } from "../kit/query-builder/metric-options"
 import { MetricKeysSchema } from "../kit/query-builder/metrics-body"
 import { fetchSuggestions, Suggestion, SUGGESTION_LOOKUPS } from "../pages/dashboards/widget/suggestions"
 import { warehouseRead } from "./warehouse"
@@ -73,6 +74,35 @@ export class ReadWidgetMetricKeys extends Query.Service<ReadWidgetMetricKeys>()(
 							warehouseRead(readMetricKeys(metric)),
 							(keys) => [metricValueOf(metric), keys] as const,
 						),
+					),
+				{ concurrency: "unbounded" },
+			),
+			(entries) => Rec.fromEntries(Arr.getSomes(entries)),
+		),
+	)
+}
+
+/**
+ * Each picked metric's declared OTel unit (`name::type`); one that reports none is left out. A
+ * failed read fails the query: cached as "no unit" it would save a guess for five minutes.
+ */
+export class ReadWidgetMetricUnits extends Query.Service<ReadWidgetMetricUnits>()(
+	"maple/ReadWidgetMetricUnits",
+	{
+		args: { orgId: Schema.String, metrics: Schema.Array(MetricRef) },
+		success: Schema.Record(Schema.String, Schema.String),
+		error: LoadFailure,
+		staleTime: "5 minutes",
+	},
+) {
+	static readonly layer = this.toLayer(({ metrics }) =>
+		Effect.map(
+			Effect.forEach(
+				// Queries that share a metric read it once.
+				Arr.dedupeWith(metrics, (metric, other) => metricValueOf(metric) === metricValueOf(other)),
+				(metric) =>
+					Effect.map(warehouseRead(readMetricUnit(metric)), (unit) =>
+						Option.map(unit, (declared) => [metricValueOf(metric), declared] as const),
 					),
 				{ concurrency: "unbounded" },
 			),

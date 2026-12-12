@@ -18,7 +18,8 @@ import { widgetOf, WidgetEditorDef, type WidgetEditorModel } from "./def"
 import { GenerateListQueryId, SaveDashboardWidget } from "./messages"
 import { editUpdate } from "./update-edits"
 import { sourceUpdate } from "./update-source"
-import { withDefaultMetric } from "./metric-default"
+import { metricUnitsOf } from "../../../kit/query-builder/metric-options"
+import { withDeclaredUnits, withDefaultMetric } from "./metric-default"
 
 type Impl = Parameters<typeof WidgetEditorDef.make>[0]
 type Update = Extract<Impl["update"], { readonly ReadClock: unknown }>
@@ -58,6 +59,7 @@ export const apply = ($: $, listQueryId: string | null) => {
 				widget,
 				withListQueryId(model.state, listQueryId),
 				editedSourceOf(model, "draft"),
+				model.metricUnits,
 			),
 		}),
 	)
@@ -112,10 +114,30 @@ export const shellUpdate = {
 		}).run(LeavePage.make({ url: $.model.pendingLeaveUrl ?? backHref($.props), isReplace: false })),
 }
 
+const unitsWith = ($: $, units: Readonly<Record<string, string>>) => ({ ...$.model.metricUnits, ...units })
+
+/** The unit the stored widget names; a widget that has not arrived is treated as naming none yet. */
+const storedUnitOf = ($: $): string | undefined => widgetOf($.props, $.queries)?.display.unit
+
 export const update: Impl["update"] = {
 	...shellUpdate,
 	...editUpdate,
 	...sourceUpdate,
-	ReceivedMetricOptions: ($, { options }) =>
-		$.model.state === null ? $.model : $.evolve({ state: withDefaultMetric($.model.state, options) }),
+	// The picker's page can name a picked metric's unit before or after the metric's own read does.
+	ReceivedMetricOptions: ($, { options }) => {
+		const units = unitsWith($, metricUnitsOf(options))
+		const stored = storedUnitOf($)
+		const model = withDeclaredUnits({ ...$.model, metricUnits: units }, stored, units)
+		return $.set({
+			...model,
+			state:
+				model.state === null
+					? null
+					: withDefaultMetric(model.state, options, units, stored, model.unitOrigin),
+		})
+	},
+	ReceivedMetricUnits: ($, { units }) => {
+		const known = unitsWith($, units)
+		return $.set(withDeclaredUnits({ ...$.model, metricUnits: known }, storedUnitOf($), known))
+	},
 }
