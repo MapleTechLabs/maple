@@ -13,6 +13,7 @@ import { Command, Subscription } from "effect/ui"
 import { Html } from "effect/ui/html"
 import type { GithubAuditCategoryId } from "@maple/domain/github-audit"
 import { Array as Arr, Duration, Effect, Stream } from "effect"
+import { countLabel } from "@maple/ui/lib/format"
 import { pollTicks, whenPresent } from "../../../data/poll"
 import { successOf } from "../../infra-integrations/model/kit/success-of"
 import { toast } from "../../../app-requests"
@@ -38,14 +39,17 @@ import {
 	initGithubCard,
 	isPolling,
 	repoOf,
+	reviewPicksOf,
 	SetGithubAuditCategory,
 	SetGithubAuditLog,
 	SetGithubCiTraces,
+	SetGithubPrReviewMany,
 	SetGithubTrackedBranch,
 	SpinGithubRefresh,
+	TrackReviewReposToggled,
 	trackedBranchOf,
 } from "./github-model"
-import { ByState, Loading } from "./github-view"
+import { ByState, Loading, reviewLockOf } from "./github-view"
 
 export { GithubCardMessage } from "./github-model"
 
@@ -114,6 +118,50 @@ const update: Impl["update"] = {
 	},
 	CompletedRefreshSpin: ($, { version }) =>
 		version === $.model.refreshVersion ? $.evolve({ isRefreshing: false }) : $,
+	ToggledReviewRepo: ($, { repoId }) => {
+		if ($.model.isSavingReview) return $
+		const picks = reviewPicksOf($.model, statusOf($))
+		return $.evolve({
+			reviewPicks: Arr.contains(picks, repoId)
+				? Arr.filter(picks, (id) => id !== repoId)
+				: Arr.append(picks, repoId),
+		})
+	},
+	ClickedReviewRepos: ($) => {
+		const picks = reviewPicksOf($.model, statusOf($))
+		if (
+			$.model.isSavingReview ||
+			reviewLockOf($.props) !== undefined ||
+			!Arr.isReadonlyArrayNonEmpty(picks)
+		)
+			return $
+		return $.evolve({ isSavingReview: true }).run(
+			SetGithubPrReviewMany.make({ repositoryIds: picks }).pipe(
+				Command.match({
+					onSuccess: (count) => Msg.CompletedReviewRepos({ count, failure: null }),
+					onFailure: (failure) => Msg.CompletedReviewRepos({ count: picks.length, failure }),
+				}),
+				Command.afterRefetch("10 seconds"),
+			),
+		)
+	},
+	// A lost response can follow a committed write, so a failure re-reads the status too.
+	CompletedReviewRepos: ($, { count, failure }) => {
+		const settled = $.evolve({ isSavingReview: false, reviewPicks: null })
+		return failure !== null
+			? settled.run(
+					toast("error", "Couldn't turn on code review.", failure.message),
+					reread,
+					TrackReviewReposToggled.make({ count, outcome: "failed" }),
+				)
+			: settled.run(
+					toast(
+						"success",
+						`Maple reviews pull requests on ${countLabel(count, "repository", "repositories")}`,
+					),
+					TrackReviewReposToggled.make({ count, outcome: "saved" }),
+				)
+	},
 	// Each switch flips on screen at once and saves; a second toggle waits for the first save.
 	ToggledCiTraces: ($) => {
 		if ($.model.isSavingCiTraces || !canManageOf($.props)) return $
