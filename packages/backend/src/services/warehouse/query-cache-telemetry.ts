@@ -8,13 +8,10 @@ export const recordCacheOutcome = (hit: boolean) =>
 export const recordExecuteDuration = (startMs: number) =>
 	Effect.flatMap(Clock.currentTimeMillis, (now) => Metric.update(metrics.executeDurationMs, now - startMs))
 
-// A live request almost always fetches the latest buckets, even when the cache
-// served most of the window. Coverage measures how much work we saved.
-const BUCKET_CACHE_HIT_COVERAGE = 0.9
-
 export const recordBucketCacheOutcome = (outcome: BucketCacheOutcome) =>
 	Effect.gen(function* () {
 		yield* Metric.update(metrics.bucketCacheBucketsHit, outcome.bucketsHit)
+		yield* Metric.update(metrics.bucketCacheBucketsReused, outcome.bucketsReused)
 		yield* Metric.update(metrics.bucketCacheBucketsMissed, outcome.bucketsMissed)
 		yield* Metric.update(metrics.bucketCacheBucketsRequested, outcome.requestedBuckets)
 		yield* Metric.update(metrics.bucketCacheWarehouseQueries, outcome.warehouseQueryCount)
@@ -25,8 +22,13 @@ export const recordBucketCacheOutcome = (outcome: BucketCacheOutcome) =>
 		yield* Metric.update(metrics.bucketCacheMissingRanges, outcome.missingRangeCount)
 		const coverage = outcome.requestedBuckets === 0 ? 1 : outcome.bucketsHit / outcome.requestedBuckets
 		yield* Metric.update(metrics.bucketCacheCoverageRatio, coverage)
-		yield* recordCacheOutcome(coverage >= BUCKET_CACHE_HIT_COVERAGE)
+		const avoided = outcome.warehouseQueryCount === 0
+		yield* recordCacheOutcome(avoided)
 		yield* Effect.annotateCurrentSpan({
+			"cache.hit": avoided,
+			"cache.warehouse_avoided": avoided,
+			"cache.warehouse_query_count": outcome.warehouseQueryCount,
+			"cache.bucketsReused": outcome.bucketsReused,
 			"cache.bucketsHit": outcome.bucketsHit,
 			"cache.bucketsMissed": outcome.bucketsMissed,
 			"cache.missingRangeCount": outcome.missingRangeCount,

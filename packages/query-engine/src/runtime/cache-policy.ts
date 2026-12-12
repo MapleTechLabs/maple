@@ -63,8 +63,8 @@ const MAX_SNAP_WINDOW_SECONDS = 900
  * The bound is ingestion lag, not immutability: spans keep arriving for a window
  * after it closes, so a range ending 30s ago is still moving. Fifteen minutes is
  * past the point where late arrivals meaningfully change an aggregate, which is
- * what lets a settled range hold a long TTL — its key is fixed (absolute
- * timestamps snap to themselves), so a revisit hits directly.
+ * what lets a settled range hold a long TTL. Use its exact bounds so a
+ * neighboring historical window cannot reuse that answer for fifteen minutes.
  */
 const SETTLED_END_AGE_SECONDS = 900
 const SETTLED_TTL_SECONDS = 900
@@ -120,10 +120,8 @@ export function makeTimeRangeCachePolicy(options: { readonly version?: number | 
 		)
 		const settled = nowMs - endMs >= SETTLED_END_AGE_SECONDS * 1000
 		return makeDirectRouteCachePolicy({
-			// TTL matches the snap window for a live range: an entry only needs to
-			// outlive the key that addresses it, and that key changes every window.
 			ttlSeconds: settled ? Math.max(snapWindowSeconds, SETTLED_TTL_SECONDS) : snapWindowSeconds,
-			snapWindowSeconds,
+			snapWindowSeconds: settled || spanSeconds <= snapWindowSeconds ? 0 : snapWindowSeconds,
 			version: options.version,
 		})
 	}

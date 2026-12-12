@@ -1,4 +1,4 @@
-import type { TimeseriesPoint } from "@maple/domain/query-engine"
+import type { TimeseriesPoint, TracesTimeseriesQuery } from "@maple/domain/query-engine"
 import { ENGINE_UNGROUPED_GROUP_KEY } from "@maple/query-client"
 import { Array as Arr, DateTime, Option, Record as Rec, String as Str } from "effect"
 import { floorToBucketMs } from "../datetime"
@@ -118,8 +118,10 @@ const emptyMetrics = {
 export function groupAllMetricsTimeSeriesRows(
 	rows: ReadonlyArray<TraceMetricsRow>,
 	fill: BucketFillOptions,
+	groupBy: TracesTimeseriesQuery["groupBy"],
 ): Array<TimeseriesPoint> {
-	const isGrouped = Arr.some(rows, (row) => row.groupName !== ENGINE_UNGROUPED_GROUP_KEY)
+	// A cache fill may be empty or contain only a service literally named "all".
+	const isGrouped = Arr.some(groupBy ?? [], (key) => key !== "none")
 	const metricKey = (metric: string, groupName: string) =>
 		isGrouped ? `${metric}::${groupName || ENGINE_UNGROUPED_GROUP_KEY}` : metric
 

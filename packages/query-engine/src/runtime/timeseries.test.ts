@@ -31,6 +31,7 @@ describe("chart buckets", () => {
 		const ungrouped = groupAllMetricsTimeSeriesRows(
 			[makeTraceTimeseriesRow({ groupName: ENGINE_UNGROUPED_GROUP_KEY, count: 42 })],
 			fill,
+			undefined,
 		)
 		assert.strictEqual(ungrouped[0]?.series.count, 42)
 		assert.deepStrictEqual(ungrouped[1]?.series, {
@@ -46,8 +47,16 @@ describe("chart buckets", () => {
 		const grouped = groupAllMetricsTimeSeriesRows(
 			[makeTraceTimeseriesRow({ groupName: "checkout", count: 42 })],
 			fill,
+			["service"],
 		)
 		assert.strictEqual(grouped[0]?.series["count::checkout"], 42)
 		assert.deepStrictEqual(grouped[1]?.series, {})
+	})
+
+	it("uses the requested grouping even for an empty slice or a service named all", () => {
+		const rows = [makeTraceTimeseriesRow({ groupName: "all", count: 7 })]
+		assert.strictEqual(groupAllMetricsTimeSeriesRows(rows, fill, ["service"])[0]?.series["count::all"], 7)
+		assert.deepStrictEqual(groupAllMetricsTimeSeriesRows([], fill, ["service"])[0]?.series, {})
+		assert.strictEqual(groupAllMetricsTimeSeriesRows([], fill, ["none"])[0]?.series.count, 0)
 	})
 })

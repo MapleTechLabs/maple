@@ -60,6 +60,7 @@ import { closeSignalEpisode } from "./alert-flow-routing"
 import { makePersistenceError } from "./alert-persistence"
 import { makeIncidentPushBudget } from "./alert-push-budget"
 import {
+	alertQueryPhaseKey,
 	alertSchedulerLaneOf,
 	isGroupedPlan,
 	perServiceRules,
@@ -232,19 +233,30 @@ export const makeAlertScheduler = (options: {
 
 		// A rule is checked on its interval (a fifth of its window unless picked), not every tick.
 		const { lastClaimedAt, limitFailures } = yield* loadClaims(rows)
-		const dueRows = Arr.filter(rows, (row) =>
-			isAlertRuleDue({
+		const dueSignals = new Set<string>()
+		let sharedPhaseRules = 0
+		const dueRows = Arr.filter(rows, (row) => {
+			const intervalMinutes = alertRuleIntervalMinutes(row)
+			const phaseKey = alertQueryPhaseKey(row, intervalMinutes)
+			const due = isAlertRuleDue({
 				ruleId: row.id,
-				intervalMinutes: alertRuleIntervalMinutes(row),
+				phaseKey,
+				intervalMinutes,
 				updatedAt: row.updatedAt,
 				lastClaimedAt: lastClaimedAt.get(row.id),
 				windowEndMs: tickWindowEndMs,
-			}),
-		)
+			})
+			if (due && phaseKey !== undefined) {
+				if (dueSignals.has(phaseKey)) sharedPhaseRules++
+				dueSignals.add(phaseKey)
+			}
+			return due
+		})
 		yield* Effect.annotateCurrentSpan({
 			"maple.alerting.lane": laneName,
 			"maple.alerting.rules_enabled": rows.length,
 			"maple.alerting.rules_due": dueRows.length,
+			"maple.alerting.duplicate_multiminute_queries_due": sharedPhaseRules,
 		})
 
 		const prefetch = yield* loadTickPrefetch(dueRows)

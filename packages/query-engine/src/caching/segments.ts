@@ -1,10 +1,11 @@
 import type { OrgId } from "@maple/domain"
 import type { TimeseriesPoint } from "@maple/domain/query-engine"
 import { canonicalJSON, normalizeCacheSetArrays } from "@maple/query-client"
-import { Array as Arr, String as Str } from "effect"
-import type { BucketCacheSegmentData, CachedBucket } from "./types"
+import { Array as Arr, Record as Rec, String as Str } from "effect"
+import { parseWarehouseDateTime } from "../datetime"
+import type { BucketCacheSegmentData, StoredBucket } from "./types"
 
-export const CACHE_VERSION = 2 as const
+export const CACHE_VERSION = 3 as const
 export const segmentKey = (orgId: OrgId, fingerprint: string, segmentStartMs: number) =>
 	`v${CACHE_VERSION}:${orgId}:${fingerprint}:${segmentStartMs}`
 
@@ -56,9 +57,12 @@ export const isBucketCacheSegmentData = (
 	) {
 		return false
 	}
-	return Arr.every<CachedBucket>(data.buckets, (cachedBucket) => {
+	return Arr.every<StoredBucket>(data.buckets, (cachedBucket) => {
 		if (cachedBucket === null || typeof cachedBucket !== "object") return false
 		return (
+			Number.isSafeInteger(cachedBucket.fetchedAtMs) &&
+			Number.isFinite(cachedBucket.expiresAtMs) &&
+			cachedBucket.expiresAtMs > cachedBucket.fetchedAtMs &&
 			Number.isFinite(cachedBucket.startMs) &&
 			Number.isFinite(cachedBucket.endMs) &&
 			cachedBucket.startMs >= expected.segmentStartMs &&
@@ -69,10 +73,15 @@ export const isBucketCacheSegmentData = (
 			Arr.every(cachedBucket.points, (point: unknown) => {
 				if (point === null || typeof point !== "object") return false
 				const candidate = point as Partial<TimeseriesPoint>
+				if (typeof candidate.bucket !== "string") return false
+				const ms = parseWarehouseDateTime(candidate.bucket)
 				return (
-					typeof candidate.bucket === "string" &&
+					ms >= cachedBucket.startMs &&
+					ms < cachedBucket.endMs &&
 					candidate.series !== null &&
-					typeof candidate.series === "object"
+					typeof candidate.series === "object" &&
+					!Arr.isArray(candidate.series) &&
+					Rec.every(candidate.series, Number.isFinite)
 				)
 			})
 		)
