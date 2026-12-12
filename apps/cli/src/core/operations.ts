@@ -21,6 +21,9 @@ import {
 	listServices as obsListServices,
 	searchTraces as obsSearchTraces,
 	inspectTrace as obsInspectTrace,
+	spanDetail as obsSpanDetail,
+	INGEST_FRESHNESS_MAX_HOURS,
+	ingestFreshness as obsIngestFreshness,
 	findErrors as obsFindErrors,
 	errorDetail as obsErrorDetail,
 	diagnoseService as obsDiagnoseService,
@@ -37,7 +40,14 @@ import {
 	type SearchLogsOutput,
 	type SearchTracesOutput,
 	type ServiceEdge,
+	type SpanDetailResult,
 } from "@maple/query-engine/observability"
+import { detectPlatform } from "@maple/domain/cloud-platform"
+import {
+	describeWarehouseTable,
+	listWarehouseTables,
+	suggestWarehouseTables,
+} from "@maple/domain/tinybird/warehouse-catalog"
 import { MetricType, rawSqlIssue } from "@maple/domain"
 import { WarehouseInvalidSqlError } from "@maple/domain/http/warehouse-errors"
 import type { WarehouseQueryName } from "@maple/domain/warehouse-queries"
@@ -54,6 +64,7 @@ import {
 import { HttpClient } from "effect/http"
 import { verboseLogging } from "../lib/debug"
 import {
+	CliNotFoundError,
 	CliUsageError,
 	LocalServerAccessDeniedError,
 	LocalServerUnreachableError,
@@ -77,7 +88,7 @@ import { LOCAL_ORG_ID, localDriverError } from "./executor"
 import { Mode, type ModeError } from "./mode"
 import * as Remote from "./remote-ops"
 import * as RemoteMcp from "./remote-mcp-ops"
-import { type MapleMcpClient, makeMcpClient } from "./mcp-client"
+import { type MapleMcpClient, type McpToolOutput, makeMcpClient } from "./mcp-client"
 import {
 	type MapleV2Client,
 	type RemoteError,
@@ -368,6 +379,138 @@ export const inspectTrace = (p: { traceId: string; range: Option.Option<Range> }
 		({ v2 }) => Remote.inspectTrace(v2, p),
 		"span_hierarchy",
 	)
+
+/** One span as `maple span` prints it: the hosted `inspect_span` tool's shape in both modes. */
+export type SpanInspectOutput = McpToolOutput<"inspect_span">
+
+/**
+ * The local span read in the tool's shape. Fields the read returns beyond the ones named
+ * here pass through unchanged, so the output grows with the read.
+ */
+export const toSpanInspectOutput = (
+	result: SpanDetailResult,
+	at: Option.Option<string>,
+): SpanInspectOutput => {
+	const { span, spanAttributes, resourceAttributes, widened, ...rest } = result
+	const platform = result.found
+		? Option.fromUndefinedOr(detectPlatform(spanAttributes, resourceAttributes))
+		: Option.none()
+	return {
+		...rest,
+		...span,
+		...Option.match(platform, { onNone: () => undefined, onSome: (platform) => ({ platform }) }),
+		attributes: spanAttributes,
+		resourceAttributes,
+		...Option.match(at, { onNone: () => undefined, onSome: (timestamp) => ({ timestamp }) }),
+		...(widened === true ? { widened: true } : undefined),
+	}
+}
+
+/**
+ * One span's stored detail. `at` is a time near the span (`YYYY-MM-DD HH:mm:ss` UTC): the read
+ * then covers the hour around it instead of first locating the trace.
+ */
+export const inspectSpan = (p: { traceId: string; spanId: string; at: Option.Option<string> }) =>
+	dispatch(
+		Effect.map(
+			obsSpanDetail({
+				traceId: p.traceId,
+				spanId: p.spanId,
+				...Option.match(Option.flatMapNullishOr(p.at, parseTimestampMs), {
+					onNone: () => undefined,
+					onSome: (ms) => ({ timestampHint: new Date(ms) }),
+				}),
+				lookbackHours: TRACE_LOOKBACK_DAYS * 24,
+			}),
+			(result) => toSpanInspectOutput(result, p.at),
+		),
+		// v2's span resource has no platform summary and no AI decode; the tool has both.
+		({ mcp }) => RemoteMcp.inspectSpan(mcp, p),
+		"span_detail",
+	)
+
+/** The table catalog as `maple tables` prints it: the hosted `describe_warehouse_tables` shape. */
+export type WarehouseTablesOutput = McpToolOutput<"describe_warehouse_tables">
+type DescribedTable = NonNullable<WarehouseTablesOutput["described"]>[number]
+
+/** The hosted tool describes at most this many tables a call; local mode keeps the same cap. */
+export const MAX_DESCRIBED_TABLES = 5
+
+const describeLocalTable = (name: string): Effect.Effect<DescribedTable, CliNotFoundError> => {
+	const info = describeWarehouseTable(name)
+	if (info === null) {
+		const suggested = suggestWarehouseTables(name)
+		return Effect.fail(
+			new CliNotFoundError({
+				message: `no table named "${name}"`,
+				hint:
+					suggested.length > 0
+						? `did you mean ${Arr.join(suggested, " or ")}?`
+						: "list the tables with `maple tables`",
+			}),
+		)
+	}
+	return Effect.succeed({
+		name: info.name,
+		...Option.match(Option.fromUndefinedOr(info.description), {
+			onNone: () => undefined,
+			onSome: (description) => ({ description }),
+		}),
+		columns: [...info.columns],
+		...Option.match(Option.fromUndefinedOr(info.sortingKey), {
+			onNone: () => undefined,
+			onSome: (key) => ({ sortingKey: typeof key === "string" ? [key] : [...key] }),
+		}),
+		...Option.match(Option.fromUndefinedOr(info.notes), {
+			onNone: () => undefined,
+			onSome: (notes) => ({ notes: [...notes] }),
+		}),
+	})
+}
+
+/** The catalog this build ships: the datasource definitions the local store is created from. */
+const localWarehouseTables = (
+	names: ReadonlyArray<string>,
+): Effect.Effect<WarehouseTablesOutput, CliNotFoundError> =>
+	names.length === 0
+		? Effect.succeed({ tables: [...listWarehouseTables()] })
+		: Effect.map(Effect.forEach(names, describeLocalTable), (described) => ({ described }))
+
+/**
+ * What raw SQL can read: every table, or the columns, sorting key and notes of the named
+ * ones. Remote mode asks the workspace, whose catalog can be newer than this build's.
+ */
+export const warehouseTables = (p: { tables: ReadonlyArray<string> }) =>
+	dispatch(
+		localWarehouseTables(p.tables),
+		({ mcp }) => RemoteMcp.warehouseTables(mcp, p),
+		"describe_warehouse_tables",
+	)
+
+/** Newest received timestamp per signal, in the hosted `ingest_freshness` tool's shape. */
+export type IngestFreshnessResult = McpToolOutput<"ingest_freshness">
+
+export const ingestFreshness = (p: { range: Range }) =>
+	Effect.gen(function* () {
+		const startMs = parseTimestampMs(p.range.startTime) ?? 0
+		const endMs = parseTimestampMs(p.range.endTime) ?? startMs
+		// The hosted tool moves the start of a longer window forward without saying so; refuse it in both modes.
+		if (endMs - startMs > INGEST_FRESHNESS_MAX_HOURS * 3_600_000) {
+			return yield* new CliUsageError({
+				message: `freshness covers at most ${INGEST_FRESHNESS_MAX_HOURS / 24}d`,
+				hint: `use --since ${INGEST_FRESHNESS_MAX_HOURS / 24}d or a shorter --start/--end`,
+			})
+		}
+		return yield* dispatch(
+			Effect.map(obsIngestFreshness({ timeRange: p.range }), (out): IngestFreshnessResult => ({
+				timeRange: { start: out.timeRange.startTime, end: out.timeRange.endTime },
+				probeWindow: { start: out.probeWindow.startTime, end: out.probeWindow.endTime },
+				signals: out.signals,
+			})),
+			({ mcp }) => RemoteMcp.ingestFreshness(mcp, p),
+			"ingest_freshness",
+		)
+	})
 
 /**
  * `errors_by_type` groups by fingerprint and keeps only a service count, so two
