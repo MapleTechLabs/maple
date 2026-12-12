@@ -3,7 +3,8 @@
 // DSL-based query definitions for traces timeseries, breakdown, and list.
 
 import type { DateTime } from "effect"
-import type { TracesMetric, TracesNumericAggregation } from "@maple/domain/query-engine"
+import type { AttributeFilter, TracesMetric, TracesNumericAggregation } from "@maple/domain/query-engine"
+import { spanFieldOf } from "@maple/domain/where-clause"
 import { inSubquery, subqueryCond, subqueryExpr, untypedSubqueryExpr } from "@maple-dev/effect-orm/clickhouse"
 import * as CH from "@maple-dev/effect-orm/expr"
 import {
@@ -21,7 +22,8 @@ import {
 	httpRequestMethodExpr,
 	httpResponseStatusCodeExpr,
 } from "@maple/domain/tinybird/semconv-renames"
-import { METRIC_NEEDS, storedSpanFilter } from "../../traces-shared"
+import { METRIC_NEEDS, buildAttrFilterCondition, storedSpanFilter } from "../../traces-shared"
+import type { AttributeIndexMode } from "../../capabilities"
 import type { ColumnDefs } from "@maple-dev/effect-orm/clickhouse"
 import * as T from "@maple-dev/effect-orm/clickhouse"
 import { finalizeTimeseries } from "./series-cap"
@@ -45,7 +47,7 @@ import {
 	utcHourFloor,
 	wholeRangeEnd,
 } from "./query-helpers"
-import { Array as Arr, String as Str, Record as Rec } from "effect"
+import { Array as Arr, Option, String as Str, Record as Rec, Struct } from "effect"
 
 /**
  * The two t-digest state types the timeseries branches must agree on.
@@ -1220,6 +1222,9 @@ export function tracesListQuery(opts: TracesListOpts) {
 export interface SlowTracesOpts {
 	service?: string | undefined
 	environment?: string | undefined
+	/** The root span's kind and status code, in the stored spelling (`Client`, `Error`). */
+	spanKind?: string | undefined
+	statusCode?: string | undefined
 	limit?: number
 }
 
@@ -1248,6 +1253,8 @@ export function slowTracesQuery(opts: SlowTracesOpts) {
 			$.Timestamp.lte(utcSecondsParam("endTime")),
 			CH.when(opts.service, (v: string) => $.ServiceName.eq(v)),
 			CH.when(opts.environment, (v: string) => $.DeploymentEnv.eq(v)),
+			CH.when(opts.spanKind, (v: string) => $.SpanKind.eq(v)),
+			CH.when(opts.statusCode, (v: string) => $.StatusCode.eq(v)),
 		])
 		.orderBy(["durationMs", "desc"])
 		.limit(opts.limit ?? 10)
@@ -1418,6 +1425,14 @@ export interface TracesRootListOpts extends TracesQueryOpts {
 	 * `exactDateTime64(...)` to keep the nanoseconds a `DateTime.Utc` drops.
 	 */
 	cursor?: DateTime.Utc | CH.Expr<DateTime.Utc> | undefined
+	/** Predicates any span of the trace may satisfy, each on its own; a negated one excludes the trace. */
+	anySpanFilters?: ReadonlyArray<AnySpanFilter> | undefined
+}
+
+/** One predicate on any span of a trace, on the span's own attributes or its resource's. */
+export interface AnySpanFilter {
+	readonly scope: "span" | "resource"
+	readonly filter: AttributeFilter
 }
 
 export interface TracesRootListOutput {
@@ -1638,6 +1653,22 @@ export function tracesRootListQuery(opts: TracesRootListOpts) {
 		CH.when(opts.traceId, (v: string) => inTraces((id) => id.eq(v), paramTraceWindow())),
 	]
 
+	// Any-span predicates: the page is found first, over narrow columns, so each predicate's
+	// trace set is built once. Its `(ServiceName, bucket, TraceId)` keys then seek the sort key.
+	const anySpanFilters = opts.anySpanFilters ?? []
+	const pageKeys = from(Datasources.traces)
+		.select(($) => ({
+			service: $.ServiceName,
+			bucket: CH.compileTypedFnCall(Datasources.TRACE_BUCKET_FN, T.dateTime.schema, $.Timestamp),
+			traceId: $.TraceId,
+			spanId: $.SpanId,
+			ts: $.Timestamp,
+		}))
+		.where(($) => [...baseWhere($), ...anySpanConditions(anySpanFilters, opts.attributeIndexMode)])
+		.orderBy(["ts", "desc"])
+		.limit(limit)
+	const page = anySpanFilters.length > 0 ? (offset > 0 ? pageKeys.offset(offset) : pageKeys) : undefined
+
 	// Stage 1: cheap scan — only `Timestamp` is read, sharing the same WHERE
 	// (rootOnly included) as the outer heavy query.
 	const cutoffInner = from(Datasources.traces)
@@ -1673,16 +1704,101 @@ export function tracesRootListQuery(opts: TracesRootListOpts) {
 			rootServiceVersion: $.ResourceAttributes.get("service.version"),
 			hasError: CH.if_($.StatusCode.eq("Error"), CH.lit(1), CH.lit(0)),
 		}))
-		.where(($) => [...baseWhere($), $.Timestamp.gte(cutoff)])
+		.where(($) =>
+			page === undefined
+				? [...baseWhere($), $.Timestamp.gte(cutoff)]
+				: [
+						...tracesBaseWhereConditions($, {}),
+						subqueryCond(
+							page,
+							(sql) =>
+								`(traces.ServiceName, ${Datasources.TRACE_BUCKET_FN}(traces.Timestamp), traces.TraceId, traces.SpanId) IN (SELECT service, bucket, traceId, spanId FROM (${sql}))`,
+						),
+					],
+		)
 		.orderBy(["startTime", "desc"])
 		.limit(limit)
 		.format("JSON")
 
-	if (offset > 0) {
+	// The page of an any-span search already carries the offset.
+	if (offset > 0 && page === undefined) {
 		q = q.offset(offset)
 	}
 
 	return q
+}
+
+/** Each any-span predicate is one more pass over the window's spans, so they are few. */
+export const MAX_ANY_SPAN_FILTERS = 4
+
+// Modes whose predicate has no index prefilter of its own.
+const UNINDEXED_MODES: ReadonlyArray<AttributeFilter["mode"]> = ["contains", "in", "gt", "gte", "lt", "lte"]
+
+const mapOf = (entry: AnySpanFilter) => (entry.scope === "resource" ? "ResourceAttributes" : "SpanAttributes")
+
+/** Kind and status are column compares: no attribute index can find their spans. */
+const readsSpanField = (entry: AnySpanFilter) =>
+	entry.scope === "span" && Option.isSome(spanFieldOf(entry.filter.key))
+
+/**
+ * The spans one any-span predicate matches, in its positive form. A mode without an index
+ * prefilter is AND-ed with `exists`, whose key candidate prunes granules for it.
+ */
+function anySpanMatch(entry: AnySpanFilter, indexMode: AttributeIndexMode | undefined): CH.Condition {
+	const positive = Struct.omit(entry.filter, ["negated"])
+	const exact = buildAttrFilterCondition(positive, mapOf(entry), indexMode)
+	return positive.or === undefined && Arr.contains(UNINDEXED_MODES, positive.mode) && !readsSpanField(entry)
+		? buildAttrFilterCondition({ key: positive.key, mode: "exists" }, mapOf(entry), indexMode).and(exact)
+		: exact
+}
+
+/**
+ * The traces with a span the predicate matches, among `within`'s traces when given. Spans are
+ * read over the window padded by an hour each side, as they can start before or after the entry span.
+ */
+function anySpanTraces(
+	entry: AnySpanFilter,
+	indexMode: AttributeIndexMode | undefined,
+	within?: AnySpanFilter,
+): CHQuery<ColumnDefs, { readonly traceId: string }> {
+	return from(Datasources.traces)
+		.select(($) => ({ traceId: $.TraceId }))
+		.where(($) => [
+			$.OrgId.eq(orgIdParam),
+			$.Timestamp.gte(paddedTraceWindow.start),
+			$.Timestamp.lte(paddedTraceWindow.end),
+			anySpanMatch(entry, indexMode),
+			within === undefined
+				? undefined
+				: subqueryCond(anySpanTraces(within, indexMode), (sql) => `TraceId IN (${sql})`),
+		])
+}
+
+/**
+ * One `TraceId [NOT] IN` per predicate. A kind or status compare has no index and a negated
+ * predicate's set can hold most traces, so both are matched only among the traces of a positive
+ * attribute predicate, an exact one first, when there is one: same result, a set no larger.
+ */
+function anySpanConditions(
+	filters: ReadonlyArray<AnySpanFilter>,
+	indexMode: AttributeIndexMode | undefined,
+): ReadonlyArray<CH.Condition> {
+	const selective = Arr.filter(
+		filters,
+		(entry) => entry.filter.negated !== true && entry.filter.or === undefined && !readsSpanField(entry),
+	)
+	const narrowing = Option.orElse(
+		Arr.findFirst(selective, (entry) => entry.filter.mode === "equals" || entry.filter.mode === "has"),
+		() => Arr.head(selective),
+	)
+	return Arr.map(filters, (entry) => {
+		const negated = entry.filter.negated === true
+		const within = negated || readsSpanField(entry) ? Option.getOrUndefined(narrowing) : undefined
+		return subqueryCond(
+			anySpanTraces(entry, indexMode, within),
+			(sql) => `TraceId ${negated ? "NOT IN" : "IN"} (${sql})`,
+		)
+	})
 }
 
 export interface TraceListOpts extends TracesQueryOpts {

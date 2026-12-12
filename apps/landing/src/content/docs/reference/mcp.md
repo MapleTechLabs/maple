@@ -78,7 +78,7 @@ Tools that take an alert rule, alert destination, dashboard or error issue ID ac
 
 | Tool                   | Access | What it does                                                                                                                                         |
 | ---------------------- | ------ | ---------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `search_traces`        | read   | Find traces by service, duration, error status, HTTP method, span name or one span attribute                                                         |
+| `search_traces`        | read   | Find traces by service, duration, status, span kind, span name, or attributes on any span                                                            |
 | `find_slow_traces`     | read   | The slowest traces with p50, p95, min and max for context                                                                                            |
 | `inspect_trace`        | read   | Span tree and logs for one trace                                                                                                                     |
 | `inspect_span`         | read   | Full attribute set for one span; decodes messages and tool calls on AI agent spans                                                                   |
