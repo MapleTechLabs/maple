@@ -61,8 +61,9 @@ const METRIC_OPTIONS: ReadonlyArray<MetricOption> = [
 		value: "http.server.duration::histogram",
 		label: "http.server.duration (histogram)",
 		isMonotonic: false,
+		unit: "ms",
 	},
-	{ value: "queue.depth::gauge", label: "queue.depth (gauge)", isMonotonic: false },
+	{ value: "queue.depth::gauge", label: "queue.depth (gauge)", isMonotonic: false, unit: "" },
 ]
 
 export const PANEL_STATES: ReadonlyArray<readonly [string, PanelState]> = [

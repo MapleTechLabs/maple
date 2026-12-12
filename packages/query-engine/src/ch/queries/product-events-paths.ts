@@ -46,9 +46,14 @@ import {
 	type ProductEventsFilters,
 } from "./product-events"
 
-export type PathsDirection = "after" | "before"
-/** Which rows take part in a sequence: page views, custom events, or both. */
-export type PathsInclude = "all" | "events" | "pages"
+import {
+	PATHS_MAX_DEPTH,
+	PATHS_MAX_BRANCHES,
+	PATHS_OTHER,
+	type PathsDirection,
+	type PathsInclude,
+} from "@maple/query-model"
+export { PATHS_MAX_DEPTH, PATHS_MAX_BRANCHES, PATHS_OTHER, type PathsDirection, type PathsInclude }
 
 export type PathsAnchor = Extract<FunnelStep, { kind: "event" | "page" }>
 
@@ -70,11 +75,6 @@ export interface ProductEventsPathsOpts {
 	readonly userPropertyFilters?: ReadonlyArray<AttributeFilter>
 	readonly groupPropertyFilters?: ReadonlyArray<AttributeFilter>
 }
-
-export const PATHS_MAX_DEPTH = 5
-export const PATHS_MAX_BRANCHES = 10
-/** The folded remainder of a column, on the wire. */
-export const PATHS_OTHER = "$other"
 
 export const productEventsPathsRowSchema = Schema.Struct({
 	/** 1-based: `fromNode` sits in column `hop - 1`, `toNode` in column `hop`. */

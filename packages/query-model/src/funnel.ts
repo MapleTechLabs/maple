@@ -62,7 +62,6 @@ export const FunnelExclusion = Schema.Struct({
 })
 export type FunnelExclusion = typeof FunnelExclusion.Type
 
-/** Mirror `FUNNEL_MAX_EXCLUSIONS` in the query engine. */
 export const FUNNEL_MAX_EXCLUSIONS = 5
 
 const PAGE_WILDCARD = "*"
@@ -173,7 +172,7 @@ export const FUNNEL_POPULATION_FILTER_FIELDS = [
 
 /** Groups a dashboard funnel widget draws when broken down — one bar per group per step. */
 const FUNNEL_WIDGET_BREAKDOWN_LIMIT = 6
-/** The most groups a breakdown answers; mirrors `FUNNEL_BREAKDOWN_MAX_GROUPS` in the query engine. */
+/** The most groups a funnel breakdown can return. */
 export const FUNNEL_BREAKDOWN_MAX_LIMIT = 20
 
 /** How many groups a breakdown asks for: the widget's six unless a reader with room asks for more. */
@@ -349,7 +348,6 @@ export type RetentionInterval = typeof RetentionInterval.Type
 export const RetentionKeyBy = Schema.Literals(["person", "visitor", "user", "group"])
 export type RetentionKeyBy = typeof RetentionKeyBy.Type
 
-/** Mirror `RETENTION_MAX_PERIODS` in the query engine. */
 export const RETENTION_MAX_PERIODS = 26
 
 export const PathsDirection = Schema.Literals(["after", "before"])
@@ -362,7 +360,6 @@ export type PathsInclude = typeof PathsInclude.Type
 export const PathsAnchor = Schema.Union([FunnelEventStep, FunnelPageStep])
 export type PathsAnchor = typeof PathsAnchor.Type
 
-/** Mirror `PATHS_MAX_DEPTH` / `PATHS_MAX_BRANCHES` in the query engine. */
 export const PATHS_MAX_DEPTH = 5
 export const PATHS_MAX_BRANCHES = 10
 /** The folded remainder of a column, as the query emits it. */

@@ -79,6 +79,20 @@ const stubV2 = (respond: (url: string) => StubResponse) => {
 
 const RANGE = { startTime: "2026-08-15 12:00:00", endTime: "2026-08-15 13:00:00" }
 
+// A trace search with no filter flag given.
+const NO_TRACE_FILTERS = {
+	range: RANGE,
+	service: Option.none(),
+	spanName: Option.none(),
+	hasError: false,
+	minDurationMs: Option.none(),
+	maxDurationMs: Option.none(),
+	httpMethod: Option.none(),
+	environment: Option.none(),
+	limit: 20,
+	offset: 0,
+}
+
 const v2Client = makeV2Client("https://api.maple.test", "maple_ak_testtoken").pipe(
 	Effect.provide(FetchHttpClient.layer),
 	Effect.provideService(FetchHttpClient.Fetch, fetchStub),
@@ -99,7 +113,11 @@ beforeEach(() => {
 describe("remote-ops request shapes", () => {
 	it("listServices GETs /v2/services with the window and a bearer token", async () => {
 		const requests = stubV2(() => listEnvelope([]))
-		await Effect.runPromise(Effect.flatMap(v2Client, (v2) => Remote.listServices(v2, { range: RANGE })))
+		await Effect.runPromise(
+			Effect.flatMap(v2Client, (v2) =>
+				Remote.listServices(v2, { range: RANGE, environment: Option.none() }),
+			),
+		)
 
 		expect(requests).toHaveLength(1)
 		const request = requests[0]
@@ -118,7 +136,12 @@ describe("remote-ops request shapes", () => {
 		const requests = stubV2(() => listEnvelope([]))
 		await Effect.runPromise(
 			Effect.flatMap(v2Client, (v2) =>
-				Remote.searchTraces(v2, { range: RANGE, service: "api", hasError: true, limit: 5 }),
+				Remote.searchTraces(v2, {
+					...NO_TRACE_FILTERS,
+					service: Option.some("api"),
+					hasError: true,
+					limit: 5,
+				}),
 			),
 		)
 
@@ -141,7 +164,9 @@ describe("remote-ops request shapes", () => {
 		const requests = stubV2(() => listEnvelope([]))
 		const exit = await Effect.runPromise(
 			Effect.flatMap(v2Client, (v2) =>
-				Effect.exit(Remote.searchTraces(v2, { range: RANGE, spanName: "GET /checkout" })),
+				Effect.exit(
+					Remote.searchTraces(v2, { ...NO_TRACE_FILTERS, spanName: Option.some("GET /checkout") }),
+				),
 			),
 		)
 
@@ -155,7 +180,19 @@ describe("remote-ops request shapes", () => {
 		const requests = stubV2(() => listEnvelope([]))
 		const exit = await Effect.runPromise(
 			Effect.flatMap(v2Client, (v2) =>
-				Effect.exit(Remote.searchLogs(v2, { range: RANGE, offset: 40 })),
+				Effect.exit(
+					Remote.searchLogs(v2, {
+						range: RANGE,
+						service: Option.none(),
+						severity: Option.none(),
+						search: Option.none(),
+						traceId: Option.none(),
+						environment: Option.none(),
+						limit: 20,
+						offset: 40,
+						includeAttributes: false,
+					}),
+				),
 			),
 		)
 
@@ -277,7 +314,14 @@ describe("remote-ops request shapes", () => {
 			]),
 		)
 		const rows = await Effect.runPromise(
-			Effect.flatMap(v2Client, (v2) => Remote.listMetrics(v2, { range: RANGE })),
+			Effect.flatMap(v2Client, (v2) =>
+				Remote.listMetrics(v2, {
+					range: RANGE,
+					service: Option.none(),
+					search: Option.none(),
+					limit: 20,
+				}),
+			),
 		)
 
 		// `maple metrics` prints the row's own keys, so a pass-through of the v2
@@ -308,7 +352,17 @@ describe("remote-ops request shapes", () => {
 		let call = 0
 		stubV2(() => point(++call))
 		const rows = await Effect.runPromise(
-			Effect.flatMap(v2Client, (v2) => Remote.tracesTimeseries(v2, { range: RANGE })),
+			Effect.flatMap(v2Client, (v2) =>
+				Remote.tracesTimeseries(v2, {
+					range: RANGE,
+					service: Option.none(),
+					spanName: Option.none(),
+					groupBy: "none",
+					errorsOnly: false,
+					environment: Option.none(),
+					bucketSeconds: Option.none(),
+				}),
+			),
 		)
 
 		expect(rows).toHaveLength(1)
