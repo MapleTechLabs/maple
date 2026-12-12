@@ -300,9 +300,8 @@ const deploysReady = (h: H, model: Detail, clock: Clock) => {
 			? undefined
 			: Typography(h, { size: "xs", tone: "subtle" }).children(
 					countLabel(versions, "version"),
-					showEnvironment
-						? " across " + countLabel(environments, "environment")
-						: " in this window",
+					showEnvironment ? " across " + countLabel(environments, "environment") : "",
+					" in this window",
 				),
 		deploys.length === 0
 			? [deploysEmpty(h, model)]

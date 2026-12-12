@@ -32,9 +32,9 @@ bun apps/cli/src/bin.ts deployments record --stack shop --stage prd \
 
 ## Record a stack
 
-Enable Deployments for the workspace. In the environment that runs Alchemy, set `MAPLE_API_KEY` to an API key with the `deployments:write` scope. The recorder also accepts `MAPLE_API_TOKEN` as a fallback. For self-hosted Maple, set `MAPLE_API_URL` to your API base URL. Without a key, the recorder logs a warning and skips recording. The deploy can still succeed.
+Enable the `deployments` feature flag for the workspace. To see the recorded runs in the dashboard, use an account with workspace-wide `deployments:read` access. In the environment that runs Alchemy, set `MAPLE_API_KEY` to an API key with the `deployments:write` scope. The recorder also accepts `MAPLE_API_TOKEN` as a fallback. For self-hosted Maple, set `MAPLE_API_URL` to your API base URL. Without a key, the recorder logs a warning and skips recording. The deploy can still succeed.
 
-Configure the state wrapper with service names that exactly match OpenTelemetry. Set a region only for services emitting the same resource attribute. Use full commit revisions when spans report full revisions.
+Configure the state wrapper with service names that exactly match OpenTelemetry. Set `region` only when the service emits a matching `maple.region` resource attribute. Maple’s production ingest service uses `MAPLE_REGION` for its own telemetry. Other services must supply their own attribute. Use full commit revisions when spans report full revisions.
 
 ```ts
 Maple.recordDeploys(Cloudflare.state(), {
@@ -47,7 +47,7 @@ Maple.recordDeploys(Cloudflare.state(), {
 })
 ```
 
-The keys in `services` and `releases` are Alchemy resource FQNs. No secrets or resource props are needed. The API unions explicit service names and mapped resources for new records. Existing snapshots remain unchanged. Upgrade the receiving API before upgrading the recorder. Older APIs reject snapshots that include the new Worker account ID. The fields live in the existing snapshot JSON.
+The keys in `services` and `releases` are Alchemy resource FQNs. No secrets or resource props are needed. The API unions explicit service names and mapped resources for new records. Existing snapshots remain unchanged. Upgrade the receiving API before the dashboard and recorder. The dashboard uses `has_snapshot` and the snapshot filters to find historical wiring. Older APIs reject snapshots that include the new Worker account ID. The fields live in the existing snapshot JSON.
 
 ## Interpret the evidence
 

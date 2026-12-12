@@ -222,11 +222,17 @@ export interface LabelGroup {
 	boxWidth: number
 }
 
-/** A revision seen in traffic for a recorded attempt does not add a second badge. */
+/** Count each revision once across stages and traffic. Attempts without a revision
+ * cannot be matched to one another, so each gets its own place in the count. */
 export function markerCount(group: LabelGroup) {
 	if (group.attempts.length === 0) return group.commits.length
-	const releases = new Set(Arr.map(group.attempts, (d) => d.release))
-	return group.attempts.length + Arr.filter(group.commits, (c) => !releases.has(c.sha)).length
+	const revisions = new Set(Arr.map(group.commits, (c) => c.sha))
+	let unversioned = 0
+	for (const attempt of group.attempts) {
+		if (attempt.release === null) unversioned++
+		else revisions.add(attempt.release)
+	}
+	return revisions.size + unversioned
 }
 
 /**

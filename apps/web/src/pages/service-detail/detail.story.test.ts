@@ -619,7 +619,7 @@ describe("service detail Overview", () => {
 					{ ...deploy("v" + i, i * 60 + 15), environment: "staging" },
 				])
 				const s = yield* drawn({}, { overview: OVERVIEW, deploys: deploys(rows) })
-				s.expect(Locator.text("5 versions across 2 environments")).toExist()
+				s.expect(Locator.text("5 versions across 2 environments in this window")).toExist()
 				s.click(HtmlLocator.role("button", { name: "Show all 10 checks" }))
 				s.expect(HtmlLocator.role("button", { name: "Show fewer" })).toExist()
 			}),

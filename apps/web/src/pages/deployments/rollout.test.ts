@@ -78,10 +78,15 @@ describe("service resource identity", () => {
 })
 
 describe("rollout evidence", () => {
-	it("places the fleet attempt in the rollout lab's current hour", () => {
-		const attempt = fleetDeployment()
-		expect(Date.parse(attempt.started_at ?? "")).toBeGreaterThan(DEPLOYMENTS_NOW_MS - 3_600_000)
-		expect(Date.parse(attempt.finished_at)).toBeLessThan(DEPLOYMENTS_NOW_MS)
+	it("anchors the comparison to the fleet deploy start and finish and caps it at fifteen minutes", () => {
+		// Use a different clock from the October overview so a fixed fixture date fails.
+		const now = Date.UTC(2026, 11, 12, 15)
+		const attempt = fleetDeployment(now)
+		expect(rolloutWindow(attempt, [attempt], now)).toEqual({
+			start: Date.UTC(2026, 11, 12, 14, 36),
+			finish: Date.UTC(2026, 11, 12, 14, 40),
+			end: Date.UTC(2026, 11, 12, 14, 55),
+		})
 	})
 	it("clips both windows to elapsed time, adjacent retries and overlapping attempts", () => {
 		const [failed] = deploymentsList
@@ -169,6 +174,26 @@ describe("rollout evidence", () => {
 			attempts: [{ id: d.id, outcome: "failed", release: null }],
 			commits: seen.commits,
 		})
+	})
+	it("counts a revision shared by two stages and traffic once without hiding either attempt", () => {
+		const [other] = deploymentsList
+		assert.isDefined(other)
+		const bucket = d.started_at ?? d.finished_at
+		const attempts = [
+			{ ...d, release: "abc" },
+			{ ...d, id: other.id, stage: "staging", release: "abc" },
+		]
+		const [marker] = recordedMarkers(attempts, [
+			{ bucket, label: "abc", commits: [{ sha: "abc", count: 7 }] },
+		])
+		assert.isDefined(marker)
+		const [group] = layoutMarkerLabels([{ marker, x: 30 }], 0, 600)
+		assert.isDefined(group)
+		expect(markerCount(group)).toBe(1)
+		expect(Arr.map(group.attempts, (a) => a.stage)).toEqual(["prd", "staging"])
+		expect(
+			markerCount({ ...group, attempts: Arr.map(group.attempts, (a) => ({ ...a, release: null })) }),
+		).toBe(3)
 	})
 	it("resolves external Workers only for a unique matching deployment", () => {
 		assert.isNotNull(d.snapshot)

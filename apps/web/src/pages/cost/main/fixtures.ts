@@ -358,18 +358,19 @@ export const costFixtureLayer = (answers: CostAnswers) =>
 		Outbox.silent,
 	)
 
-/** Whether the answers' viewer reads grants from a session: every fixture but the self-hosted one. */
-export const requiresSessionOf = (answers: CostAnswers): boolean =>
-	(answers.grants ?? grantsOfStart(answers.start)) !== "all"
+/** Dialog edits keep the viewer's access from the state that opened the dialog. */
+export const costFixtureAccess = (answers: CostAnswers) => ({
+	requiresSession: (answers.grants ?? grantsOfStart(answers.start)) !== "all",
+	canReadDeployments: answers.start === "link-service",
+})
 
 /** The page's props in the lab's org at UTC on a desktop viewport; on a session unless self-hosted. */
 export const costFixtureProps = (answers: CostAnswers) => ({
 	search: searchFor(answers.start),
-	context: fixtureNativeContext({
-		orgId: COST_ORG,
-		timeZone: "UTC",
-		requiresSession: requiresSessionOf(answers),
-	}),
+	context: {
+		...fixtureNativeContext({ orgId: COST_ORG, timeZone: "UTC" }),
+		...costFixtureAccess(answers),
+	},
 	media: DESKTOP_MEDIA,
 })
 
