@@ -4,20 +4,25 @@
 import type { CostSourceSummary, CostTimeseriesResponse, CostTotalsResponse } from "@maple/domain/http"
 import { currencyUnit, EMPTY_VALUE, pluralize } from "@maple/ui/lib/format"
 import type { SeriesMark } from "@maple/views/charts/timeseries-legend"
+import { resolveColor } from "@maple/views/charts/theme-colors"
+import { AreaChart } from "@maple/views/kit/charts/AreaChart"
 import { BarChart } from "@maple/views/kit/charts/BarChart"
 import { ChartEmpty, ChartLoading } from "@maple/views/kit/ChartState"
 import { Delta } from "@maple/views/kit/Delta"
 import { ErrorState } from "@maple/views/kit/ErrorState"
 import { PanelChartBody } from "@maple/views/kit/Panel"
+import { SegmentedSelect } from "@maple/views/kit/SegmentedSelect"
 import { HStack, VStack } from "@maple/views/kit/Stack"
 import { Typography } from "@maple/views/kit/Typography"
 import { styleText } from "@maple/views/kit/style-text"
-import { Array as Arr, Record as Rec } from "effect"
+import { Array as Arr, Option, Record as Rec } from "effect"
 import { ChartCard } from "../../../kit/ChartCard"
 import { StatRail, StatRailItem, StatRailLoading } from "../../../kit/StatRail"
 import {
+	averageDailyCost,
 	chartRows,
 	type CostGroupBy,
+	cumulativeChartRows,
 	DIMENSIONS,
 	formatDay,
 	formatMoney,
@@ -27,6 +32,7 @@ import {
 	type PreviousPeriod,
 	previousPeriodOf,
 	seriesLabels,
+	seriesShares,
 } from "../shared/derive"
 import { keyMark } from "../shared/marks"
 import { failureOf, valueOf } from "./def"
@@ -121,8 +127,14 @@ export const FiguresRow = (h: H, v: CostView) => {
 }
 
 const CHART_ID = "cost-daily-chart"
-/** The plot and its legend under it. */
-const CHART_HEIGHT = 300
+const CUMULATIVE_CHART_ID = "cost-cumulative-chart"
+/** The plot and its legend above it. */
+const CHART_HEIGHT = 312
+
+const CHART_MODE_OPTIONS = [
+	{ value: "daily", label: "Daily" },
+	{ value: "cumulative", label: "Cumulative" },
+] as const
 
 /** Each series' mark in the legend, by the name it plots under. */
 const marksOf = (
@@ -144,44 +156,105 @@ const marksOf = (
 const descriptionOf = (v: CostView): string => {
 	const totals = valueOf(v.totals)
 	const response = valueOf(v.timeseries)
+	const isCumulative = v.model.chartMode === "cumulative"
 	const unit =
-		totals === null || totals.currency === "" ? "Per UTC day." : `${totals.currency} per UTC day.`
+		totals === null || totals.currency === ""
+			? isCumulative
+				? "Running total per UTC day."
+				: "Per UTC day."
+			: isCumulative
+				? `Running ${totals.currency} total per UTC day.`
+				: `${totals.currency} per UTC day.`
 	const estimatedFrom = response?.estimatedFrom ?? null
 	return estimatedFrom === null
 		? unit
-		: `${unit} Lighter bars from ${formatDay(estimatedFrom)} are not final yet.`
+		: isCumulative
+			? `${unit} Dashed tail from ${formatDay(estimatedFrom)} is not final yet.`
+			: `${unit} Lighter bars from ${formatDay(estimatedFrom)} are not final yet.`
 }
 
 const Plot = (h: H, v: CostView, response: CostTimeseriesResponse) => {
-	if (v.theme === null) return ChartLoading(h, { variant: "bar", height: CHART_HEIGHT })
+	const isCumulative = v.model.chartMode === "cumulative"
+	if (v.theme === null)
+		return ChartLoading(h, { variant: isCumulative ? "area" : "bar", height: CHART_HEIGHT })
 	const dimension = groupByOf(v.search)
+	const marks = marksOf(response, dimension, v.sources)
+	const shares = seriesShares(response, dimension, v.sources)
+	const dailyAvg = averageDailyCost(response)
+	const theme = v.theme
+	const avgThreshold = Option.map(Option.fromUndefinedOr(dailyAvg), (average) => ({
+		thresholds: [
+			{
+				value: average,
+				color: resolveColor(theme, "--muted-foreground"),
+				label: `Avg ${formatMoney(average, response.currency)}/d`,
+			},
+		],
+		logScale: false,
+		softMin: null,
+		softMax: null,
+		fitYAxisToData: false,
+	}))
 	return h.div.attrs({ class: "w-full", style: styleText({ height: `${CHART_HEIGHT}px` }) }).children(
-		BarChart(h, {
-			model: v.model.chart,
-			onMessage: (message) => Msg.GotChartMessage({ message }),
-			chartId: CHART_ID,
-			data: chartRows(response, dimension, v.sources),
-			seriesMarks: marksOf(response, dimension, v.sources),
-			theme: v.theme,
-			unit: currencyUnit(response.currency),
-			// Cost days are UTC calendar days, whatever the viewer's zone.
-			timeZone: "UTC",
-			nowMs: v.nowMs,
-			stacked: true,
-			legend: "visible",
-		}),
+		isCumulative
+			? AreaChart(h, {
+					model: v.model.chart,
+					onMessage: (message) => Msg.GotChartMessage({ message }),
+					chartId: CUMULATIVE_CHART_ID,
+					data: cumulativeChartRows(response, dimension, v.sources),
+					seriesMarks: marks,
+					seriesSecondary: shares,
+					theme: v.theme,
+					unit: currencyUnit(response.currency),
+					timeZone: "UTC",
+					nowMs: v.nowMs,
+					mark: "area",
+					stacked: true,
+					curveType: "monotone",
+					showPoints: response.days.length === 1,
+					legend: "top",
+					legendClickAction: "isolate",
+					partialBadge: "estimated",
+				})
+			: BarChart(h, {
+					model: v.model.chart,
+					onMessage: (message) => Msg.GotChartMessage({ message }),
+					chartId: CHART_ID,
+					data: chartRows(response, dimension, v.sources),
+					seriesMarks: marks,
+					seriesSecondary: shares,
+					theme: v.theme,
+					unit: currencyUnit(response.currency),
+					// Cost days are UTC calendar days, whatever the viewer's zone.
+					timeZone: "UTC",
+					nowMs: v.nowMs,
+					stacked: true,
+					legend: "top",
+					legendClickAction: "isolate",
+					partialBadge: "estimated",
+					referenceAvg: dailyAvg,
+					axis: Option.getOrUndefined(avgThreshold),
+				}),
 	)
 }
 
-/** Stacked bars per UTC day, one series per key of the grouping, the tail folded into "Other". */
+/** Stacked bars (or running cumulative area) per UTC day, one series per key of the grouping. */
 export const DailyChart = (h: H, v: CostView) => {
 	const response = valueOf(v.timeseries)
 	const failure = failureOf(v.timeseries)
+	const isCumulative = v.model.chartMode === "cumulative"
 	return ChartCard(
 		h,
 		{
-			title: `Daily cost by ${DIMENSIONS[groupByOf(v.search)].noun}`,
+			title: `${isCumulative ? "Cumulative" : "Daily"} cost by ${DIMENSIONS[groupByOf(v.search)].noun}`,
 			description: descriptionOf(v),
+			legend: SegmentedSelect(h, {
+				size: "sm",
+				ariaLabel: "Cost chart view",
+				value: v.model.chartMode,
+				onChange: (mode) => Msg.PickedChartMode({ mode }),
+				options: CHART_MODE_OPTIONS,
+			}),
 		},
 		[
 			PanelChartBody(h).children(
@@ -192,10 +265,12 @@ export const DailyChart = (h: H, v: CostView) => {
 					: failure !== null
 						? ErrorState(h, {
 								failure,
-								title: "Couldn't load daily cost",
+								title: isCumulative
+									? "Couldn't load cumulative cost"
+									: "Couldn't load daily cost",
 								onRetry: Msg.ClickedRetry(),
 							})
-						: ChartLoading(h, { variant: "bar", height: CHART_HEIGHT }),
+						: ChartLoading(h, { variant: isCumulative ? "area" : "bar", height: CHART_HEIGHT }),
 			),
 		],
 	)

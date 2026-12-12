@@ -1,5 +1,5 @@
 import { describe, expect, it } from "@effect/vitest"
-import { generateFingerprint } from "./segments"
+import { CACHE_VERSION, generateFingerprint, isBucketCacheSegmentData } from "./segments"
 import { computeBucketSeconds } from "../datetime"
 
 const orgId = "org_test"
@@ -127,5 +127,51 @@ describe("computeBucketSeconds", () => {
 		const oneHour = computeBucketSeconds(base - 60 * MIN, base)
 		const oneDay = computeBucketSeconds(base - 24 * 60 * MIN, base)
 		expect(oneHour).not.toBe(oneDay)
+	})
+})
+
+describe("segment validation", () => {
+	const expected = {
+		fingerprint: "key",
+		bucketSeconds: 60,
+		bucketMs: MIN,
+		segmentStartMs: 0,
+		segmentEndMs: 2 * MIN,
+	}
+	const point = { bucket: new Date(0).toISOString(), series: { count: 1 } }
+	const bucket = { startMs: 0, endMs: MIN, fetchedAtMs: 3 * MIN, expiresAtMs: 4 * MIN, points: [point] }
+	const segment = { ...expected, version: CACHE_VERSION, buckets: [bucket] }
+
+	it("requires the versioned lifetime on every bucket, including empty ones", () => {
+		expect(isBucketCacheSegmentData(segment, expected)).toBe(true)
+		expect(isBucketCacheSegmentData({ ...segment, version: 2 }, expected)).toBe(false)
+		for (const change of [
+			{ fetchedAtMs: undefined },
+			{ expiresAtMs: undefined },
+			{ expiresAtMs: 3 * MIN },
+		]) {
+			expect(
+				isBucketCacheSegmentData(
+					{ ...segment, buckets: [{ ...bucket, ...change, points: [] }] },
+					expected,
+				),
+			).toBe(false)
+		}
+	})
+
+	it("rejects points outside their bucket and malformed series", () => {
+		for (const change of [
+			{ bucket: new Date(-1).toISOString() },
+			{ bucket: new Date(MIN).toISOString() },
+			{ bucket: "invalid" },
+			{ series: [] },
+			{ series: null },
+			{ series: { count: "1" } },
+			{ series: { count: null } },
+			{ series: { count: Number.NaN } },
+		]) {
+			const invalid = { ...bucket, points: [{ ...point, ...change }] }
+			expect(isBucketCacheSegmentData({ ...segment, buckets: [invalid] }, expected)).toBe(false)
+		}
 	})
 })

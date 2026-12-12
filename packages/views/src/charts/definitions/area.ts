@@ -2,9 +2,10 @@ import { formatBucketLabel, formatValueByUnit } from "@maple/ui/lib/format"
 import { isolatedPointIndexes, pointsFit } from "../series/sparse-series"
 import { findFirstPartialIndex, splitAtFirstPartial, trimEmptyTrailingBuckets } from "../plot/partial-buckets"
 import { focusCrosshair, focusDot } from "../plot/plot-focus"
-import { areaY, d3Curve, defineChart, dot, lineY, type ChartValue } from "@tanstack/charts"
+import { areaY, d3Curve, defineChart, dot, lineY, ruleY, type ChartValue } from "@tanstack/charts"
+import { decorative } from "@tanstack/charts/mark/decorative"
 import { curveMonotoneX } from "d3-shape"
-import { Option, Array as Arr, Record as Rec } from "effect"
+import { Option, Array as Arr } from "effect"
 import { thresholdMarks } from "./threshold-marks"
 import { ChartTooltip, type ChartSpec } from "../chart-spec"
 import {
@@ -15,7 +16,14 @@ import {
 	seriesDefinitionsOf,
 	timeseriesYAxis,
 } from "../timeseries"
-import { asFiniteNumber, type TimeseriesRow } from "../timeseries-rows"
+import {
+	asFiniteNumber,
+	formatShare,
+	stackBases,
+	stackTooltipOrder,
+	stackTotals,
+	type TimeseriesRow,
+} from "../timeseries-rows"
 import { timeseriesXAxis } from "../plot/timeseries-axis"
 import type { BuiltChart } from "./built-chart"
 import {
@@ -40,33 +48,15 @@ const STACKED_STROKE_WIDTH = 1.25
 const STACKED_FILL_OPACITY = 0.3
 const PARTIAL_STACKED_FILL_OPACITY = 0.12
 const PARTIAL_FILL_GRADIENT = [AREA_FILL_PARTIAL, AREA_FILL_END] as const
+const DIMMED_STROKE_OPACITY = 0.18
+const DIMMED_FILL_MULTIPLIER = 0.22
+const ZERO_BASELINE_OPACITY = 0.42
 
 interface Series {
 	readonly key: string
 	readonly label: string
 	readonly color: string
 }
-
-/** Per row object, where each visible band starts. */
-const stackBases = (
-	rows: ReadonlyArray<TimeseriesRow>,
-	visible: ReadonlyArray<Series>,
-): ReadonlyMap<TimeseriesRow, Readonly<Record<string, number>>> =>
-	new Map(
-		Arr.map(rows, (row) => {
-			const perKey = Rec.fromEntries(
-				Arr.map(visible, (entry, index) => [
-					entry.key,
-					Arr.reduce(
-						visible.slice(0, index),
-						0,
-						(total, below) => total + asFiniteNumber(row[below.key]),
-					),
-				]),
-			)
-			return [row, perKey]
-		}),
-	)
 
 export const buildQueryBuilderArea = (spec: AreaSpec): BuiltChart<TimeseriesRow, ChartValue, number> => {
 	const isLine = spec.mark === "line"
@@ -102,20 +92,34 @@ export const buildQueryBuilderArea = (spec: AreaSpec): BuiltChart<TimeseriesRow,
 		visibleKeys,
 		unit,
 		stacked: isStacked,
-		...(axis === undefined
-			? undefined
-			: {
-					logScale: axis.logScale,
-					fitYAxisToData: axis.fitYAxisToData,
-					...(axis.softMin === null ? undefined : { softMin: axis.softMin }),
-					...(axis.softMax === null ? undefined : { softMax: axis.softMax }),
-					...(axis.max === undefined ? undefined : { max: axis.max }),
-					...(axis.zeroLabel === undefined ? undefined : { zeroLabel: axis.zeroLabel }),
-					thresholds: axis.thresholds,
-				}),
+		...Option.match(Option.fromUndefinedOr(axis), {
+			onNone: () => undefined,
+			onSome: (axis) => ({
+				logScale: axis.logScale,
+				fitYAxisToData: axis.fitYAxisToData,
+				...(axis.softMin === null ? undefined : { softMin: axis.softMin }),
+				...(axis.softMax === null ? undefined : { softMax: axis.softMax }),
+				...(axis.max === undefined ? undefined : { max: axis.max }),
+				...(axis.zeroLabel === undefined ? undefined : { zeroLabel: axis.zeroLabel }),
+				thresholds: axis.thresholds,
+			}),
+		}),
 	})
 	const yDomainFloor = yAxis.domain[0]
-	const bases = isStacked ? stackBases(plotRows, visible) : null
+	// Keep zeroes of a credit-only band on the negative stack as it tapers to zero.
+	const negativeAtZero = isStacked
+		? new Set(
+				Arr.filter(
+					visibleKeys,
+					(key) =>
+						Arr.every(plotRows, (row) => asFiniteNumber(row[key]) <= 0) &&
+						Arr.some(plotRows, (row) => asFiniteNumber(row[key]) < 0),
+				),
+			)
+		: undefined
+	const bases = isStacked
+		? new Map(Arr.map(plotRows, (row) => [row, stackBases(row, visible, negativeAtZero)] as const))
+		: null
 	const baseOf = (row: TimeseriesRow, key: string) => Math.max(yDomainFloor, bases?.get(row)?.[key] ?? 0)
 	const topOf = (row: TimeseriesRow, key: string) =>
 		isLine
@@ -134,8 +138,18 @@ export const buildQueryBuilderArea = (spec: AreaSpec): BuiltChart<TimeseriesRow,
 	const gradientIdFor = (key: string, partial: boolean) =>
 		partial ? gradientId(spec.gradientPrefix, key, "partial") : gradientId(spec.gradientPrefix, key)
 	const hasDashed = dashed.length > 0
-	const fillOpacityFor = (partial: boolean) =>
-		isStacked ? (partial ? PARTIAL_STACKED_FILL_OPACITY : STACKED_FILL_OPACITY) : 1
+	const focusedKey =
+		spec.focusedKey != null && visibleKeys.includes(spec.focusedKey) ? spec.focusedKey : null
+	const focusedEntry =
+		focusedKey === null
+			? undefined
+			: Option.getOrUndefined(Arr.findFirst(visible, (entry) => entry.key === focusedKey))
+	const isSeriesDimmed = (key: string): boolean => focusedKey !== null && key !== focusedKey
+	const isSeriesFocused = (key: string): boolean => focusedKey !== null && key === focusedKey
+	const fillOpacityFor = (key: string, partial: boolean) => {
+		const base = isStacked ? (partial ? PARTIAL_STACKED_FILL_OPACITY : STACKED_FILL_OPACITY) : 1
+		return isSeriesDimmed(key) ? base * DIMMED_FILL_MULTIPLIER : base
+	}
 
 	const band = (rowSlice: ReadonlyArray<TimeseriesRow>, entry: Series, partial: boolean) =>
 		areaY(rowSlice, {
@@ -144,21 +158,31 @@ export const buildQueryBuilderArea = (spec: AreaSpec): BuiltChart<TimeseriesRow,
 			y: (row: TimeseriesRow) => topOf(row, entry.key),
 			y1: (row: TimeseriesRow) => baseOf(row, entry.key),
 			fill: isStacked ? entry.color : gradientUrl(gradientIdFor(entry.key, partial)),
-			fillOpacity: fillOpacityFor(partial),
+			fillOpacity: fillOpacityFor(entry.key, partial),
 			stroke: "none",
-			...(curve === undefined ? undefined : { curve }),
+			...Option.match(Option.fromUndefinedOr(curve), {
+				onNone: () => undefined,
+				onSome: (curve) => ({ curve }),
+			}),
 		})
 
-	const edge = (rowSlice: ReadonlyArray<TimeseriesRow>, entry: Series, partial: boolean) =>
-		lineY(rowSlice, {
+	const edge = (rowSlice: ReadonlyArray<TimeseriesRow>, entry: Series, partial: boolean) => {
+		const baseWidth = isStacked ? STACKED_STROKE_WIDTH : STROKE_WIDTH
+		const dimmed = isSeriesDimmed(entry.key)
+		return lineY(rowSlice, {
 			id: partial ? `${entry.key}-partial` : entry.key,
 			x: (row: TimeseriesRow) => row.date,
 			y: (row: TimeseriesRow) => topOf(row, entry.key),
 			stroke: entry.color,
-			strokeWidth: isStacked ? STACKED_STROKE_WIDTH : STROKE_WIDTH,
-			...(curve === undefined ? undefined : { curve }),
+			strokeWidth: isSeriesFocused(entry.key) ? baseWidth + 0.5 : baseWidth,
+			...(dimmed ? { strokeOpacity: DIMMED_STROKE_OPACITY } : undefined),
+			...Option.match(Option.fromUndefinedOr(curve), {
+				onNone: () => undefined,
+				onSome: (curve) => ({ curve }),
+			}),
 			...(partial ? { strokeDasharray: partialDash } : undefined),
 		})
+	}
 
 	const gradients =
 		isLine || isStacked
@@ -192,32 +216,59 @@ export const buildQueryBuilderArea = (spec: AreaSpec): BuiltChart<TimeseriesRow,
 				...(hasDashed ? Arr.map(edgeOrder, (entry) => edge(dashed, entry, true)) : []),
 			]
 
+	const baselineColor = chrome.foreground ?? chrome.border
+	const zeroBaseline =
+		axis?.logScale !== true && yAxis.domain[0] <= 0 && yAxis.domain[1] >= 0
+			? [
+					decorative(
+						ruleY([0], {
+							id: "zero-baseline",
+							y: () => 0,
+							stroke: baselineColor,
+							strokeOpacity: ZERO_BASELINE_OPACITY,
+							strokeWidth: 1,
+						}),
+					),
+				]
+			: []
+	const partialBuckets = new Set(
+		Arr.flatMap(plotRows, (row, index) => (first !== -1 && index >= first ? [row.bucket] : [])),
+	)
+
 	const definition = defineChart({
 		gradients,
 		marks: [
+			...zeroBaseline,
 			...thresholdMarks(axis?.thresholds ?? [], plotRows.at(-1)?.date),
 			...paths,
 			...Arr.flatMap(visible, (entry) => {
 				const indexes = dotIndexes.get(entry.key)
 				if (!indexes || indexes.size === 0) return []
-				const points = Arr.filter(solid, (_, index) => indexes.has(index))
+				const points = Arr.filter(plotRows.length === 1 ? plotRows : solid, (_, index) =>
+					indexes.has(index),
+				)
 				return [
 					dot(points, {
 						x: (row: TimeseriesRow) => row.date,
 						y: (row: TimeseriesRow) => topOf(row, entry.key),
 						r: 2.5,
+						...(isSeriesDimmed(entry.key) ? { fillOpacity: DIMMED_STROKE_OPACITY } : undefined),
 						fill: entry.color,
 					}),
 				]
 			}),
-			...Arr.map(visible, (entry) =>
-				focusDot(
-					plotRows,
-					(row: TimeseriesRow) => row.date,
-					(row: TimeseriesRow) => topOf(row, entry.key),
-					entry.color,
-					chrome,
-				),
+			...Arr.flatMap(visible, (entry) =>
+				isSeriesDimmed(entry.key)
+					? []
+					: [
+							focusDot(
+								plotRows,
+								(row: TimeseriesRow) => row.date,
+								(row: TimeseriesRow) => topOf(row, entry.key),
+								entry.color,
+								chrome,
+							),
+						],
 			),
 			focusCrosshair(chrome),
 		],
@@ -232,16 +283,35 @@ export const buildQueryBuilderArea = (spec: AreaSpec): BuiltChart<TimeseriesRow,
 		definition,
 		focusKeyOf: (point) => point.datum.bucket,
 		tooltipOf: (points) =>
-			Option.map(Option.fromNullishOr(points[0]?.datum), (datum) =>
-				ChartTooltip.Bucket({
+			Option.map(Option.fromNullishOr(points[0]?.datum), (datum) => {
+				const ordered = isStacked ? stackTooltipOrder(datum, visible, negativeAtZero) : visible
+				const { total, positiveTotal } = stackTotals(datum, visibleKeys)
+				const showStackTotals = isStacked && visible.length > 1
+				const isPartial = datum.partial === true || partialBuckets.has(datum.bucket)
+				return ChartTooltip.Bucket({
 					heading: formatBucketLabel(datum.bucket, axisContext, "tooltip"),
-					rows: Arr.map(visible, (entry) => ({
-						label: entry.label,
-						color: entry.color,
-						dashed: false,
-						value: formatValueByUnit(asFiniteNumber(datum[entry.key]), unit),
-					})),
-				}),
-			),
+					...(isPartial ? { badge: spec.partialBadge ?? "so far" } : undefined),
+					...Option.match(Option.fromUndefinedOr(focusedEntry), {
+						onNone: () => undefined,
+						onSome: (focusedEntry) => ({ highlighted: focusedEntry.label }),
+					}),
+					rows: Arr.map(ordered, (entry) => {
+						const value = asFiniteNumber(datum[entry.key])
+						const share = showStackTotals ? formatShare(value, positiveTotal) : Option.none()
+						return {
+							label: entry.label,
+							color: entry.color,
+							dashed: false,
+							value: formatValueByUnit(value, unit),
+							...(value === 0 ? { quiet: true } : undefined),
+							...Option.match(share, {
+								onNone: () => undefined,
+								onSome: (share) => ({ secondary: share }),
+							}),
+						}
+					}),
+					...(showStackTotals ? { total: formatValueByUnit(total, unit) } : undefined),
+				})
+			}),
 	}
 }

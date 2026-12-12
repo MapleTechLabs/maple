@@ -160,8 +160,8 @@ const sampleRow = (
 	serviceName: "web",
 	serviceVersion: "",
 	timestamp: DateTime.makeUnsafe(1_700_000_000_000),
-	traceId: `trace-${hash}`,
-	spanId: `span-${hash}`,
+	traceId: Option.some(`trace-${hash}`),
+	spanId: Option.some(`span-${hash}`),
 	exceptionType: type,
 	statusMessage: message,
 	exceptionStacktrace: Arr.join([`${type}: ${message}`, ...Arr.map(frames, (f) => `    at ${f}`)], "\n"),
@@ -929,5 +929,96 @@ describe("an org's first source map upload", () => {
 		// f2 carries no debug ids: nothing says a map is coming, so it keys at once.
 		expect(await keyed(5 * 60_000)).toEqual(["f2"])
 		expect(await keyed(MAP_PENDING_GRACE_MS)).toEqual(["f1", "f2"])
+	})
+})
+
+describe("a sample with no span", () => {
+	const NOW = 1_700_000_000_000
+	const FRAMES = ["charge (src/billing/charge.ts:10:5)"]
+	const onSpan = sampleRow("s1", "PaymentDeclined", "Card declined", FRAMES)
+	// What an exception recorded on a log looks like: no span, and here no trace either.
+	const spanless: GroupingSampleRow = {
+		...sampleRow("s2", "PaymentDeclined", "Card declined", FRAMES),
+		traceId: Option.none(),
+		spanId: Option.none(),
+	}
+	// A span id that names a span the read did not return: this one still waits.
+	const missingSpan = sampleRow("s3", "PaymentDeclined", "Card declined", FRAMES)
+	// A span stored without a trace id: the span read is keyed by both ids, so it has no span either.
+	const spanIdOnly: GroupingSampleRow = {
+		...sampleRow("s4", "PaymentDeclined", "Card declined", FRAMES),
+		traceId: Option.none(),
+	}
+
+	// Its row cannot say whether a span with a custom `maple.fingerprint` wrote it, so no key is guessed.
+	it("is left out, like a sample whose span was not found", () => {
+		const entries = computeSampleInputs([onSpan, spanless, missingSpan, spanIdOnly], [spanRow("s1")])
+		expect(Arr.map(entries, (entry) => entry.fingerprintHash)).toEqual(["s1"])
+	})
+
+	it("is not keyed by the tick, and no span is read for it", async () => {
+		const spanReads: Array<ReadonlyArray<string>> = []
+		const keyed = await Effect.runPromise(
+			Effect.gen(function* () {
+				const database = yield* Database
+				yield* resolveGroupingSiblings(
+					(run) => database.execute(run),
+					{
+						samples: () => Effect.succeed([onSpan, spanless, spanIdOnly]),
+						spans: (rows) =>
+							Effect.sync(() => {
+								spanReads.push(Arr.map(rows, (row) => row.fingerprintHash))
+								return Arr.map(rows, (row) => spanRow(row.fingerprintHash))
+							}),
+					},
+					{
+						orgId: ORG,
+						hashes: ["s1", "s2", "s4"],
+						nowMs: NOW,
+						grouping: DEFAULT_ORG_GROUPING,
+						lineage: new Map(),
+					},
+				)
+				const rows = yield* database.execute((db) =>
+					db.run(
+						PG.from(ErrorGroupingKeys)
+							.select("fingerprintHash", "groupingKey")
+							.where(($) => [$.orgId.eq(ORG)])
+							.orderBy(["fingerprintHash", "asc"]),
+					),
+				)
+				return rows
+			}).pipe(Effect.provide(createTestDb(createdDbs).layer)),
+		)
+		expect(Arr.map(keyed, (row) => row.fingerprintHash)).toEqual(["s1"])
+		expect(spanReads).toEqual([["s1"]])
+	})
+
+	it("reads no spans when every sample is without one", async () => {
+		const spanReads: Array<number> = []
+		await Effect.runPromise(
+			Effect.gen(function* () {
+				const database = yield* Database
+				yield* resolveGroupingSiblings(
+					(run) => database.execute(run),
+					{
+						samples: () => Effect.succeed([spanless]),
+						spans: (rows) =>
+							Effect.sync(() => {
+								spanReads.push(rows.length)
+								return []
+							}),
+					},
+					{
+						orgId: ORG,
+						hashes: ["s2"],
+						nowMs: NOW,
+						grouping: DEFAULT_ORG_GROUPING,
+						lineage: new Map(),
+					},
+				)
+			}).pipe(Effect.provide(createTestDb(createdDbs).layer)),
+		)
+		expect(spanReads).toEqual([])
 	})
 })
