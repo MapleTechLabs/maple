@@ -28,14 +28,14 @@ export const startSeededRuntime = async (inserts: ReadonlyArray<string>) => {
 			return { rt: makeEvalRuntime(), readCount: warehouse.readCount }
 		}).pipe(
 			Scope.provide(scope),
-			Effect.provide(FetchHttpClient.layer),
 			Effect.onError(() => close),
+			Effect.provide(FetchHttpClient.layer),
 		),
 	)
 	return {
 		rt,
 		readCount,
-		dispose: () => rt.dispose().finally(() => Effect.runPromise(close)),
+		dispose: () => Effect.runPromise(Effect.promise(() => rt.dispose()).pipe(Effect.ensuring(close))),
 	}
 }
 

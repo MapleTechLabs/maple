@@ -1829,7 +1829,7 @@ describe.skipIf(!clickhouseE2eEnabled)("v2 telemetry on ClickHouse", () => {
 						default_value: "api",
 					},
 				],
-				widgets: ["logs", "traces"].map((source, i) => ({
+				widgets: Arr.map(["logs", "traces"], (source, i) => ({
 					id: source,
 					visualization: "chart",
 					display: {},
@@ -1866,14 +1866,14 @@ describe.skipIf(!clickhouseE2eEnabled)("v2 telemetry on ClickHouse", () => {
 				{
 					widget_id: "logs",
 					ok: true,
-					data: { data: [2, 0, 0, 0, 0].map((A, i) => ({ bucket: fixture.iso(i), A })) },
+					data: { data: Arr.map([2, 0, 0, 0, 0], (A, i) => ({ bucket: fixture.iso(i), A })) },
 				},
 				{ widget_id: "missing", ok: false, reason: "not_found" },
 			])
 			expect(reads()).toBe(1)
 			const switched = await render("worker")
 			expect(switched.body.results[1].data.data).toEqual(
-				[0, 1, 0, 0, 0].map((A, i) => ({ bucket: fixture.iso(i), A })),
+				Arr.map([0, 1, 0, 0, 0], (A, i) => ({ bucket: fixture.iso(i), A })),
 			)
 			expect(reads()).toBe(2)
 		},

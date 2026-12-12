@@ -1,3 +1,4 @@
+import { Array as Arr, String as Str } from "effect"
 import { formatWarehouseDateTime } from "@maple/query-engine/datetime"
 
 /**
@@ -16,6 +17,11 @@ export const telemetryWorkload = (org: string, now = Date.now()) => {
 		["other_org", 5, "api", "Error", "/orders"],
 		[org, 305, "api", "Error", "/orders"],
 	] as const
+	const spanRows = Arr.map(spans, ([tenant, seconds, service, status, route], i) => {
+		const traceId = Str.padStart(32, "0")(String(i + 1))
+		const spanId = Str.padStart(16, "0")(String(i + 1))
+		return `('${tenant}', '${at(seconds)}', '${traceId}', '${spanId}', 'GET ${route}', 'Server', '${service}', 100000000, '${status}', 1, map('host.name', 'web'), map('http.route', '${route}', 'http.method', 'GET'))`
+	})
 	return {
 		start: at(0),
 		iso: (minute: number) => new Date(start + minute * 60_000).toISOString(),
@@ -29,12 +35,7 @@ export const telemetryWorkload = (org: string, now = Date.now()) => {
 				('other_org', '${at(5)}', '${at(5)}', 'api', 'ERROR', 17, 'checkout timeout'),
 				('${org}', '${at(-5)}', '${at(-5)}', 'api', 'ERROR', 17, 'checkout timeout')`,
 			`INSERT INTO traces (OrgId, Timestamp, TraceId, SpanId, SpanName, SpanKind, ServiceName, Duration, StatusCode, SampleRate, ResourceAttributes, SpanAttributes) VALUES
-				${spans
-					.map(
-						([tenant, seconds, service, status, route], i) =>
-							`('${tenant}', '${at(seconds)}', '${String(i + 1).padStart(32, "0")}', '${String(i + 1).padStart(16, "0")}', 'GET ${route}', 'Server', '${service}', 100000000, '${status}', 1, map('host.name', 'web'), map('http.route', '${route}', 'http.method', 'GET'))`,
-					)
-					.join(", ")}`,
+				${Arr.join(spanRows, ", ")}`,
 			`INSERT INTO metrics_exponential_histogram (OrgId, TimeUnix, ServiceName, MetricName, Scale, Count, Sum, PositiveOffset, PositiveBucketCounts, Min, Max, AggregationTemporality) VALUES
 				('${org}', '${at(5)}', 'api', '${metric}', 0, 2, 32, 3, [2], 16, 16, 1),
 				('${org}', '${at(72)}', 'api', '${metric}', 0, 1, 64, 5, [1], 64, 64, 1),

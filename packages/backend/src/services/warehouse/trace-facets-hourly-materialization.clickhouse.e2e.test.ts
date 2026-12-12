@@ -173,7 +173,7 @@ describe.skipIf(!clickhouseE2eEnabled)("trace_facets_hourly materialization", ()
 		assert.deepStrictEqual(await read({ ...filters, resourceFilterValue: "staging" }), none)
 		const all = await read({ attributeFilterKey: "test.role", attributeFilterValue: "root" })
 		assert.deepStrictEqual(
-			all.find((row) => row.facetType === "errorCount"),
+			Option.getOrThrow(Arr.findFirst(all, (row) => row.facetType === "errorCount")),
 			{
 				facetType: "errorCount",
 				name: "error",
