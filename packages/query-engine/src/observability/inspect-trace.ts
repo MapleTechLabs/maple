@@ -16,9 +16,16 @@ import type { InspectTraceOutput, SpanNode, TimeRange } from "./types"
 import { toLogEntry } from "./row-mappers"
 import { withKeyLogAttributes } from "./search-logs"
 import { parseProjectedAttributes } from "@maple/query-client"
-import { TRACE_LOOKUP_MAX_HOURS, locateTrace } from "./locate-trace"
+import {
+	TRACE_LOOKUP_MAX_HOURS,
+	completeTraceBounds,
+	locateTrace,
+	traceBoundsWithin,
+	type TraceBounds,
+} from "./locate-trace"
+import * as CH from "../ch"
 
-import { formatWarehouseDateTime } from "../datetime"
+import { formatWarehouseDateTime, parseWarehouseDateTime } from "../datetime"
 const SKIP_ATTR_PREFIXES = ["http.request.header.", "http.response.header.", "signoz."]
 const SKIP_ATTR_KEYS = HashSet.fromIterable([
 	"http.request.method",
@@ -75,6 +82,11 @@ const DEFAULT_RANGE_HOURS = 1
 /** How far below a hint the trace index is searched when the hint misses. */
 const HINT_LOOKBACK_SLACK_HOURS = 24
 const HOUR_MS = 60 * 60 * 1000
+/** How far either side of a hinted window the index is checked for more of the trace. */
+const HINT_CHECK_REACH_MS = 24 * HOUR_MS
+// The wider read and the span count are extras: they share what is left of this budget, so a
+// slow warehouse answers with the spans in hand, not past the caller's deadline (MCP: 120 s).
+const EXTRAS_DEADLINE_MS = 100_000
 
 interface QueryRange {
 	readonly start_time: string
@@ -97,7 +109,20 @@ const readTrace = (executor: WarehouseExecutorApi, traceId: string, range: Query
 		{ concurrency: "unbounded" },
 	)
 
-const NO_TRACE: Effect.Success<ReturnType<typeof readTrace>> = [{ data: [] }, { data: [] }]
+type TraceRows = Effect.Success<ReturnType<typeof readTrace>>
+
+const NO_TRACE: TraceRows = [{ data: [] }, { data: [] }]
+
+interface TraceWindowRead {
+	readonly result: TraceRows
+	readonly scanned: { readonly startTime: string; readonly endTime: string; readonly widened: boolean }
+	/** The wider window whose read hit the span cap, when the hinted spans were kept instead. */
+	readonly cappedIn?: QueryRange
+	/** The trace runs past the window read and the wider read gave no answer: these are not all its spans. */
+	readonly partial?: true
+}
+
+const overCap = (read: TraceWindowRead) => read.result[0].data.length > CH.SPAN_HIERARCHY_MAX_SPANS
 
 export const inspectTrace = Effect.fn("Observability.inspectTrace")(function* (
 	traceId: string,
@@ -122,11 +147,10 @@ export const inspectTrace = Effect.fn("Observability.inspectTrace")(function* (
 	)
 
 	const read = (range: QueryRange, widened: boolean) =>
-		Effect.map(readTrace(executor, traceId, range), (result) => ({
+		Effect.map(readTrace(executor, traceId, range), (result): TraceWindowRead => ({
 			result,
 			scanned: { ...queryRangeToScan(range), widened },
 		}))
-	type TraceWindowRead = Effect.Success<ReturnType<typeof read>>
 	// The trace's own bounds, padded like a hint so logs written after the last span start stay in.
 	const locateThenRead = (widened: boolean, onMiss: TraceWindowRead) =>
 		Effect.flatMap(locateTrace(traceId, { nowMs, oldestMs }), (found) => {
@@ -148,7 +172,50 @@ export const inspectTrace = Effect.fn("Observability.inspectTrace")(function* (
 			}
 		})
 
-	// An explicit window is read as given. A hint reads the hour around it and locates the trace
+	// The hinted range grown to the trace's index bounds, when the trace runs past it: a day either
+	// side is checked, then each side the trace reaches is walked on. None when it fits or the check
+	// failed: it never fails the read. Spans a whole empty day from the rest are not seen.
+	const widerRange = (range: QueryRange) => {
+		const startMs = parseWarehouseDateTime(range.start_time)
+		const endMs = parseWarehouseDateTime(range.end_time)
+		const hinted = { startMs, endMs }
+		const checked = { startMs: startMs - HINT_CHECK_REACH_MS, endMs: endMs + HINT_CHECK_REACH_MS }
+		const fits = (bounds: TraceBounds) => bounds.startMs >= startMs && bounds.endMs <= endMs
+		return traceBoundsWithin(traceId, checked).pipe(
+			Effect.map(Option.filter((bounds) => !fits(bounds))),
+			Effect.flatMap((past) =>
+				Effect.transposeOption(
+					Option.map(past, (seen) =>
+						completeTraceBounds(traceId, seen, hinted, checked, { oldestMs, newestMs: nowMs }),
+					),
+				),
+			),
+			Effect.map(
+				Option.map((bounds): QueryRange => ({
+					start_time: formatWarehouseDateTime(
+						Math.min(startMs, bounds.startMs - rangeHours * HOUR_MS),
+					),
+					end_time: formatWarehouseDateTime(Math.max(endMs, bounds.endMs + rangeHours * HOUR_MS)),
+				})),
+			),
+			Effect.tapError((error) => Effect.logWarning("trace window check failed", error)),
+			Effect.orElseSucceed((): Option.Option<QueryRange> => Option.none()),
+		)
+	}
+
+	// `extra` until the shared budget runs out: None then, and the caller keeps what it has.
+	const withinBudget = <A, E, R>(extra: Effect.Effect<Option.Option<A>, E, R>, step: string) =>
+		Effect.flatMap(Clock.currentTimeMillis, (currentMs) =>
+			extra.pipe(
+				Effect.timeoutOption(Math.max(0, nowMs + EXTRAS_DEADLINE_MS - currentMs)),
+				Effect.tap((answer) =>
+					Option.isNone(answer) ? Effect.logWarning(`${step} ran out of time`) : Effect.void,
+				),
+				Effect.map(Option.flatten),
+			),
+		)
+
+	// An explicit window is read as given. A hint reads the hour around it, locating the trace
 	// in `trace_index` only on a miss. Without either, the trace is located first: reading a
 	// default day of spans and logs to find it cost seconds on a busy org.
 	const readWindow = Effect.gen(function* () {
@@ -159,17 +226,40 @@ export const inspectTrace = Effect.fn("Observability.inspectTrace")(function* (
 			)
 		if (hintMs === undefined)
 			return yield* locateThenRead(false, { result: NO_TRACE, scanned: { ...probed, widened: false } })
-		const first = yield* read(windowAround(hintMs, rangeHours), false)
-		return first.result[0].data.length > 0
-			? first
-			: yield* locateThenRead(true, { ...first, scanned: { ...probed, widened: true } })
+		const hinted = windowAround(hintMs, rangeHours)
+		// One index probe beside the hinted read tells a trace that ran past the hint's window.
+		const [first, wider] = yield* Effect.all([read(hinted, false), widerRange(hinted)], {
+			concurrency: "unbounded",
+		})
+		if (first.result[0].data.length === 0)
+			return yield* locateThenRead(true, { ...first, scanned: { ...probed, widened: true } })
+		if (Option.isNone(wider)) return first
+		// Past the cap already: a wider read could only be past it too, so only the count is needed.
+		if (overCap(first)) return { ...first, cappedIn: wider.value }
+		// The hinted spans are already in hand: a failed wide read must not lose them.
+		const wide = yield* withinBudget(
+			read(wider.value, true).pipe(
+				Effect.tapError((error) => Effect.logWarning("widened trace read failed", error)),
+				Effect.option,
+			),
+			"widened trace read",
+		)
+		if (Option.isNone(wide)) return { ...first, partial: true }
+		// Past the cap the wide read holds only the trace's earliest spans, which may leave out
+		// the ones around the hint: keep those, and count the trace over the wider window.
+		return overCap(wide.value) ? { ...first, cappedIn: wider.value } : wide.value
 	})
 	const {
 		result: [spansResult, logsResult],
 		scanned,
+		cappedIn,
+		partial,
 	} = yield* readWindow
 
-	const spans = spansResult.data
+	// The pipe reads one sentinel row past the cap: more rows than the cap means a truncated trace.
+	const truncated = spansResult.data.length > CH.SPAN_HIERARCHY_MAX_SPANS || cappedIn !== undefined
+	const countedWindow = cappedIn === undefined ? scanned : queryRangeToScan(cappedIn)
+	const spans = Arr.take(spansResult.data, CH.SPAN_HIERARCHY_MAX_SPANS)
 
 	const droppedParentByRawId = new Map<string, string>()
 
@@ -264,13 +354,42 @@ export const inspectTrace = Effect.fn("Observability.inspectTrace")(function* (
 		Arr.dedupe,
 	).length
 
-	yield* Effect.annotateCurrentSpan("result.spanCount", nodes.length)
-	yield* Effect.annotateCurrentSpan("result.serviceCount", serviceCount)
+	// Counted over the window the spans were read from; a failed or late count leaves it unknown,
+	// and so does a partial read, whose spans are not the trace's total.
+	const totalSpanCount = truncated
+		? yield* withinBudget(
+				executor
+					.compiledQueryFirst(
+						CH.compile(CH.traceSpanCountQuery({ traceId, narrowByTime: true }), {
+							orgId: executor.orgId,
+							startTime: countedWindow.startTime,
+							endTime: countedWindow.endTime,
+						}),
+						{ profile: "list", context: "traceSpanCount" },
+					)
+					.pipe(
+						Effect.map(Option.map((row) => row.spanCount)),
+						Effect.tapError((error) => Effect.logWarning("trace span count failed", error)),
+						Effect.orElseSucceed(() => Option.none<number>()),
+					),
+				"trace span count",
+			)
+		: partial === true
+			? Option.none<number>()
+			: Option.some(spans.length)
+
+	yield* Effect.annotateCurrentSpan({
+		"result.spanCount": nodes.length,
+		"result.serviceCount": serviceCount,
+		"result.truncated": truncated,
+	})
 
 	return {
 		traceId: decodedTraceId,
 		serviceCount,
 		spanCount: nodes.length,
+		truncated,
+		...(Option.isSome(totalSpanCount) ? { totalSpanCount: totalSpanCount.value } : undefined),
 		rootDurationMs: roots[0]?.durationMs ?? 0,
 		spans: roots,
 		scanned,

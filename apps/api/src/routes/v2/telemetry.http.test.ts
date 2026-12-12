@@ -160,6 +160,22 @@ const rowsForSql = (sql: string): ReadonlyArray<Record<string, unknown>> => {
 				...hierarchyRow,
 				spanAttributes: JSON.stringify({ "http.route": "/checkout", "error.type": "Timeout" }),
 				resourceAttributes: JSON.stringify({ "service.name": "api" }),
+				// The rest of `spanDetailQuery`'s columns: no events, links or scope.
+				traceState: "",
+				sampleRate: 1,
+				resourceSchemaUrl: "",
+				scopeSchemaUrl: "",
+				scopeName: "",
+				scopeVersion: "",
+				scopeAttributes: "{}",
+				spanStart: "2026-07-15 12:00:00.000000000",
+				eventsTimestamp: "[]",
+				eventsName: "[]",
+				eventsAttributes: "[]",
+				linksTraceId: "[]",
+				linksSpanId: "[]",
+				linksTraceState: "[]",
+				linksAttributes: "[]",
 			},
 		]
 	}

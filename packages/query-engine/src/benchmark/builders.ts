@@ -2221,7 +2221,7 @@ export const builderFixtures: ReadonlyArray<BuilderFixture> = [
 
 	// Error fixtures reached through ErrorsService, v2 telemetry, and observability.
 	{
-		// telemetry.http.ts v2GetSpan / observability/span-detail.ts
+		// telemetry.http.ts v2GetSpan / query-engine.http.ts spanDetail / observability/span-detail.ts
 		module: "errors",
 		name: "spanDetailQuery",
 		label: "default",
@@ -2239,20 +2239,22 @@ export const builderFixtures: ReadonlyArray<BuilderFixture> = [
 			),
 	},
 	{
-		// query-engine.http.ts spanDetail, after the detail row resolves the span's keys
+		// dashboard-reads spanHierarchy / inspect-trace, counting a trace past the span cap
 		module: "errors",
-		name: "spanEventsQuery",
+		name: "traceSpanCountQuery",
 		label: "default",
+		compile: () => viaRegistry(Queries.spanHierarchyCount, { traceId: TRACE_ID }),
+	},
+	{
+		module: "errors",
+		name: "traceSpanCountQuery",
+		label: "narrowByTime",
 		compile: () =>
-			CH.compileUnsafe(
-				CH.spanEventsQuery({
-					traceId: TRACE_ID,
-					spanId: SPAN_ID,
-					serviceName: "api",
-					spanName: "GET",
-				}),
-				window,
-			),
+			viaRegistry(Queries.spanHierarchyCount, {
+				traceId: TRACE_ID,
+				startTime: START_TIME,
+				endTime: END_TIME,
+			}),
 	},
 	{
 		// query-engine.http.ts traceSpanEvents, the trace timeline's event markers

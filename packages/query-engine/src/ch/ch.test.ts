@@ -824,7 +824,8 @@ describe("converted queries", () => {
 		expect(sql).not.toContain("toJSONString(ResourceAttributes)")
 		// Capped so pathological traces can't stall the API.
 		expect(sql).toContain("ORDER BY startTime ASC")
-		expect(sql).toContain("LIMIT 5000")
+		// One sentinel row past the 5,000 cap, which the reader trims.
+		expect(sql).toContain("LIMIT 5001")
 	})
 
 	it("spanHierarchyQuery without narrowByTime omits Timestamp filter", () => {

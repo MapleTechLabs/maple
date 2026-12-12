@@ -91,6 +91,15 @@ const probeWithinBudget = (traceId: string, window: ProbeWindow) =>
 		),
 	)
 
+/**
+ * The trace's bounds among the index rows inside `window` alone: one probe, pruned to the
+ * window's days. None when the window holds no row of the trace or the probe ran past its budget.
+ */
+export const traceBoundsWithin = (
+	traceId: string,
+	window: { readonly startMs: number; readonly endMs: number },
+) => Effect.map(probeWithinBudget(traceId, window), (hit) => (hit === OVER_BUDGET ? Option.none() : hit))
+
 const merge = (newer: TraceBounds, older: TraceBounds): TraceBounds => ({
 	startMs: Math.min(older.startMs, newer.startMs),
 	endMs: Math.max(older.endMs, newer.endMs),
@@ -125,6 +134,54 @@ const extendBack = (
 		),
 	)
 }
+
+/** `extendBack` mirrored: forward past a window's newest edge, a day at a time, up to `newestMs`. */
+const extendForward = (
+	traceId: string,
+	bounds: TraceBounds,
+	edgeMs: number,
+	newestMs: number,
+): Effect.Effect<TraceBounds, WarehouseExecutorError, WarehouseExecutor> => {
+	if (edgeMs >= newestMs) return Effect.succeed(bounds)
+	const above = { startMs: edgeMs, endMs: Math.min(newestMs, edgeMs + DAY_MS) }
+	return probeWithinBudget(traceId, above).pipe(
+		Effect.flatMap((hit) =>
+			hit === OVER_BUDGET
+				? Effect.as(Effect.annotateCurrentSpan("maple.query.trace_end_unbounded", true), {
+						...bounds,
+						endMs: newestMs,
+					})
+				: Option.match(hit, {
+						onNone: () => Effect.succeed(bounds),
+						onSome: (newer) =>
+							extendForward(traceId, merge(newer, bounds), above.endMs, newestMs),
+					}),
+		),
+	)
+}
+
+type Span = { readonly startMs: number; readonly endMs: number }
+
+/**
+ * Bounds `seen` inside `window`, completed past it: on a side where the trace has rows outside
+ * `inner` it may run past `window` too, so that side is walked on a day at a time, as a lookup
+ * with no hint walks back. A trace inside `inner` costs no probe.
+ */
+export const completeTraceBounds = Effect.fnUntraced(function* (
+	traceId: string,
+	seen: TraceBounds,
+	inner: Span,
+	window: Span,
+	limits: { readonly oldestMs: number; readonly newestMs: number },
+) {
+	const back =
+		seen.startMs < inner.startMs
+			? yield* extendBack(traceId, seen, window.startMs, limits.oldestMs)
+			: seen
+	return back.endMs > inner.endMs
+		? yield* extendForward(traceId, back, window.endMs, limits.newestMs)
+		: back
+})
 
 /**
  * Where a lookup ended: the trace's bounds, a confirmed miss (every tier probed empty), or
