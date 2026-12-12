@@ -2025,10 +2025,21 @@ describe("alert tools", () => {
 				tiers,
 				[{ severity: "warning", recoveryValue: null }, ...Arr.drop(tiers, 1)],
 				"was cleared",
-				"lt",
+				{ comparator: "lt", signalType: "error_rate" },
 			),
 		).toEqual([
 			"The warning recovery value (0.01) no longer fits the new condition and was cleared. Set it per tier in the rule editor.",
+		])
+		// A rule turned into an anomaly rule keeps a directional comparator and still takes none.
+		expect(
+			clearedRecoveryWarnings(
+				[{ recoveryValue: 0.08 }],
+				[{ severity: "critical", recoveryValue: null }],
+				"was cleared",
+				{ comparator: "gte", signalType: "anomaly" },
+			),
+		).toEqual([
+			"The critical recovery value (0.08) no longer fits the new condition and was cleared. An anomaly rule takes no recovery value: the detector decides when it resolves.",
 		])
 
 		// A range has no healthy side, so a switch to one does not ask for a recovery value either.

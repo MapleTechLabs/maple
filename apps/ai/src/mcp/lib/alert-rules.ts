@@ -145,14 +145,18 @@ export const clearedRecoveryWarnings = (
 	before: ReadonlyArray<{ readonly recoveryValue: number | null }>,
 	after: ReadonlyArray<{ readonly severity: string; readonly recoveryValue: number | null }>,
 	outcome: string,
-	comparator: AlertComparator,
+	rule: { readonly comparator: AlertComparator; readonly signalType: string },
 ): ReadonlyArray<string> => {
-	// Only advice the rule tools accept: one recovery_value cannot name a tier, and some comparators take none.
-	const remedy = !takesRecoveryValue(comparator)
-		? `comparator=${comparator} takes no recovery value.`
-		: before.length > 1
-			? "Set it per tier in the rule editor."
-			: "Pass recovery_value to set one."
+	// Only advice the rule tools accept: an anomaly rule and some comparators take no recovery
+	// value, and one recovery_value cannot name a tier.
+	const remedy =
+		rule.signalType === "anomaly"
+			? "An anomaly rule takes no recovery value: the detector decides when it resolves."
+			: !takesRecoveryValue(rule.comparator)
+				? `comparator=${rule.comparator} takes no recovery value.`
+				: before.length > 1
+					? "Set it per tier in the rule editor."
+					: "Pass recovery_value to set one."
 	return Arr.flatMap(before, (tier, index) =>
 		Option.match(Arr.get(after, index), {
 			onNone: (): ReadonlyArray<string> => [],

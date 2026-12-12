@@ -508,7 +508,7 @@ export function registerUpdateAlertRuleTool(server: McpToolRegistrar) {
 									current.thresholds,
 									rule.thresholds,
 									"was cleared",
-									rule.comparator,
+									rule,
 								)
 							: []),
 					],
