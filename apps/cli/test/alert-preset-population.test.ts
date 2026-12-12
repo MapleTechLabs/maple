@@ -94,6 +94,9 @@ const ROUTES = [
 	["raw spans, the partial hour of an hourly window", 3600, PARTIAL_HOUR_END, "traces"],
 ] as const
 
+// The table as a whole word: `traces` alone would also match `traces_aggregates_hourly`.
+const readsTable = (table: string) => new RegExp(`\\b${table}\\b`)
+
 describeWithChdb("preset alert signals count a service's entry spans on chDB", () => {
 	let root: string
 	let db: Chdb
@@ -162,7 +165,7 @@ describeWithChdb("preset alert signals count a service's entry spans on chDB", (
 			expect(await fires(presetSpec("error_rate", bucketSeconds), endMs)).toEqual([
 				{ groupKey: "all", value: 0.6, sampleCount: 5, hasData: true },
 			])
-			expect(lastSql).toContain(table)
+			expect(lastSql).toMatch(readsTable(table))
 			expect(await fires(presetSpec("count", bucketSeconds), endMs)).toEqual([
 				{ groupKey: "all", value: 5, sampleCount: 5, hasData: true },
 			])
@@ -174,7 +177,7 @@ describeWithChdb("preset alert signals count a service's entry spans on chDB", (
 		async (_route, bucketSeconds, endMs, table) => {
 			const [fired] = await fires(presetSpec("count", bucketSeconds), endMs)
 			const series = await previews(presetSpec("count", bucketSeconds), endMs)
-			expect(lastSql).toContain(table)
+			expect(lastSql).toMatch(readsTable(table))
 			expect(Arr.reduce(series, 0, (sum, point) => sum + point.sampleCount)).toBe(
 				fired?.sampleCount ?? -1,
 			)
