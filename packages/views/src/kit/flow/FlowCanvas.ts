@@ -172,6 +172,7 @@ export type FlowEdgeOptions = Readonly<{
 	type: string
 	source: string
 	target: string
+	ariaLabel?: string | undefined
 	className?: string | undefined
 	/** `false` drops `tabindex`; the edge is then an `img`. */
 	focusable?: boolean | undefined
@@ -195,7 +196,7 @@ export const FlowEdge = <M, const C extends View.Children<M>>(
 					"data-testid": `rf__edge-${edge.id}`,
 					tabindex: focusable ? "0" : undefined,
 					role: focusable ? "group" : "img",
-					"aria-label": `Edge from ${edge.source} to ${edge.target}`,
+					"aria-label": edge.ariaLabel ?? `Edge from ${edge.source} to ${edge.target}`,
 					"aria-roledescription": "edge",
 					"aria-describedby": focusable ? "react-flow__edge-desc-1" : undefined,
 				})

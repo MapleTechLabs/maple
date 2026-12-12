@@ -1,6 +1,7 @@
 // Effect UI is a public preview: every API is experimental by design here.
 // @effect-diagnostics experimentalApiUsage:off
 import type { Html } from "effect/ui/html"
+import { formatRate } from "@maple/ui/lib/format"
 import { Array as Arr, type Option } from "effect"
 import type { EffectiveGraph } from "../../service-map/map/graph"
 import { drawableEdges, miniMapNodes, nodeData, particleTracks } from "../../service-map/map/layers"
@@ -61,13 +62,25 @@ export const MapEdgesLayer = <M>(
 ) => {
 	const links = drawableEdges(graph, positions, measured, colorMode)
 	return EdgesLayer(h).children(
-		Arr.map(links, (link) =>
-			FlowEdge(
+		Arr.map(links, (link) => {
+			// A rate can be visually hidden to avoid overlaps. Keep it on the focusable edge.
+			const data = link.edge.data
+			const ariaLabel =
+				data === undefined || data.relation !== undefined
+					? undefined
+					: `Edge from ${link.sourceLabel} to ${link.targetLabel}, ${data.hasSampling ? "estimated " : ""}${formatRate(link.rate)} calls per second`
+			return FlowEdge(
 				h,
-				{ id: link.edge.id, type: "serviceEdge", source: link.sourceLabel, target: link.targetLabel },
+				{
+					id: link.edge.id,
+					type: "serviceEdge",
+					source: link.sourceLabel,
+					target: link.targetLabel,
+					ariaLabel,
+				},
 				ServiceMapEdge(h, link),
-			),
-		),
+			)
+		}),
 		// Paint every label above the entire set of curves, including crossing links.
 		Arr.flatMap(links, (link) => (link.label ? [ServiceMapEdgeLabel(h, link, link.label)] : [])),
 	)

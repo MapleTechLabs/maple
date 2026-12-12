@@ -1,5 +1,6 @@
 // @effect-diagnostics experimentalApiUsage:off
 import { UiSchema } from "effect/ui"
+import { formatRate } from "@maple/ui/lib/format"
 import { BrowserHost, Html } from "effect/ui/html"
 import { Array as Arr, Effect, Fiber, Layer, Option, Record as Rec, Schema } from "effect"
 import { afterEach, describe, expect, test, vi } from "vitest"
@@ -133,6 +134,28 @@ const settled = (quietMs: number) =>
 	})
 
 describe("service map in the browser", () => {
+	test("focusing a connection exposes its own rate and whether it is estimated", async () => {
+		start()
+		const { edges } = laidOut().graph
+		for (const sampled of [false, true]) {
+			const edge = Option.getOrThrow(Arr.findFirst(edges, (e) => e.data?.hasSampling === sampled))
+			const data = Option.getOrThrow(Option.fromNullishOr(edge.data))
+			const rate = sampled ? data.estimatedCallsPerSecond : data.callsPerSecond
+			const group = await vi.waitFor(() =>
+				Option.getOrThrow(
+					Option.fromNullishOr(
+						document.querySelector<SVGGElement>(`.react-flow__edge[data-id="${edge.id}"]`),
+					),
+				),
+			)
+			group.focus()
+			expect(document.activeElement).toBe(group)
+			expect(group.getAttribute("aria-label")).toContain(
+				`, ${sampled ? "estimated " : ""}${formatRate(rate)} calls per second`,
+			)
+		}
+	})
+
 	test("database connections use card names in tooltips and accessible labels", async () => {
 		start()
 		await vi.waitFor(() => {
