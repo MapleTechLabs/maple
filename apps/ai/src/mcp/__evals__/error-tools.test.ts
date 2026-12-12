@@ -110,6 +110,16 @@ const rules: FixtureRule[] = [
 			spanlessOccurrence("2026-09-21 09:58:00", "4bf92f3577b34da6a3ce929d0e0e4736"),
 		],
 	},
+	// The fixture's last-seen time is fixed, so it falls before the anchored summary window: the
+	// read of rows with no span then always runs, and finds none for any other fingerprint.
+	{
+		match: (sql) =>
+			isErrorEvents(sql) &&
+			Str.includes("toString(error_events.SpanId) = ''")(sql) &&
+			!Str.includes("occurrenceSpanId")(sql) &&
+			!Str.includes("noExceptionCount")(sql),
+		rows: [],
+	},
 	// No trace holds the span-less fingerprint; the mixed one has the sampled trace too.
 	{
 		match: (sql) => ofFingerprint(SPANLESS_FINGERPRINT)(sql) && Str.includes("occurrenceSpanId")(sql),

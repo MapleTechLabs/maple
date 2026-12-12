@@ -329,6 +329,28 @@ describe("errorDetail", () => {
 		}),
 	)
 
+	it.effect("does not read occurrences with no span for an error last seen as the summary ends", () =>
+		Effect.gen(function* () {
+			const captured: CapturedCalls = { pipeCalls: [] }
+			// The sample ends a minute past the last occurrence, so past the summary; nothing is there.
+			const result = yield* errorDetail({
+				fingerprintHash: "123",
+				timeRange: { startTime: "2026-04-08 00:00:00", endTime: "2026-04-08 06:00:00" },
+				anchorWithin: { startTime: "2026-04-01 00:00:00", endTime: "2026-05-01 00:00:00" },
+			}).pipe(
+				Effect.provide(
+					makeLayer(
+						makeMockExecutor(captured, [], {
+							errorFingerprintSummary: [summaryRow({ lastSeen: "2026-04-30 23:59:30" })],
+						}),
+					),
+				),
+			)
+			assert.isUndefined(result.spanlessOccurrences)
+			assert.isFalse(Arr.some(captured.pipeCalls, (c) => c.pipe === "errorDetailSpanlessOccurrences"))
+		}),
+	)
+
 	it.effect("labels an exception-less error by its span and lists error logs first", () =>
 		Effect.gen(function* () {
 			const captured: CapturedCalls = { pipeCalls: [] }

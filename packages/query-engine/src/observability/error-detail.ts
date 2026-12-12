@@ -413,10 +413,10 @@ export const errorDetail = Effect.fn("Observability.errorDetail")(function* (inp
 		}),
 	})
 
-	// The summary's count only speaks for its own window: an anchored sample can reach outside it.
+	// The summary's count only speaks for its own window, and an anchored sample can start before
+	// it. Its end is not compared: it overshoots by the anchor slack alone, past the last occurrence.
 	const summaryCoversSample =
-		parseWarehouseDateTime(sampleRange.startTime) >= parseWarehouseDateTime(summaryRange.startTime) &&
-		parseWarehouseDateTime(sampleRange.endTime) <= parseWarehouseDateTime(summaryRange.endTime)
+		parseWarehouseDateTime(sampleRange.startTime) >= parseWarehouseDateTime(summaryRange.startTime)
 	const mayHaveSpanless = !summaryCoversSample || Option.exists(summaryRow, (row) => row.spanlessCount > 0)
 	const spanlessOccurrences = mayHaveSpanless ? yield* fetchSpanless(sampleRange) : []
 
