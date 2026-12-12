@@ -370,7 +370,8 @@ const headerReadoutOf = (
 		rateBasisOf(widget.dataSource),
 	)
 	const firstPartial = findFirstPartialIndex(scaled, { now: nowMs })
-	const row = firstPartial > 0 ? scaled[firstPartial - 1] : scaled[scaled.length - 1]
+	const closedCount = firstPartial === -1 ? scaled.length : firstPartial
+	const row = scaled[closedCount - 1]
 	if (row === undefined) return undefined
 	const total = Arr.reduce(keys, 0, (sum, key) => sum + asFiniteNumber(row[key]))
 	return formatValueByUnit(total, widget.display.unit)
