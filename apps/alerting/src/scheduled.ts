@@ -34,7 +34,7 @@ import {
 	StatusPageStore,
 } from "@maple/backend/services/status-pages/StatusPageStore"
 import { layerMapleDbConnection } from "@maple/backend/platform/pg-connection-source"
-import { summarizeCause } from "@maple/backend/platform/describe-cause"
+import { makeScheduledTicks } from "@maple/backend/platform/scheduled-tick"
 import { withPgConnectionScope } from "@maple/backend/platform/pg-connection-scope"
 import {
 	EmailSender,
@@ -49,7 +49,7 @@ import {
 } from "@maple/backend/services/sourcemaps/StackSymbolicator"
 import { type ChatSessionNamespace, chatSessionsLayerIfBound } from "@maple/backend/platform/chat-sessions"
 import { envPorts } from "@maple/backend/platform/env-ports"
-import { Cause, Clock, Effect, Layer, Option, Array as Arr, Record as Rec } from "effect"
+import { Clock, Effect, Layer, Option, Record as Rec } from "effect"
 import { FetchHttpClient } from "effect/http"
 import { isLaneOf, scheduleFor, type TickLane } from "./schedule.ts"
 import type { AlertingWorkerEnv } from "./worker.ts"
@@ -197,55 +197,12 @@ export const layerTick = <L extends TickLane>(
 		LaneLayerFactories[L]
 	>
 
-/**
- * Standard tick failure isolation. A broken tick must not fail the whole scheduled
- * invocation, so genuine failures are logged and swallowed — but interrupt-only causes
- * (isolate teardown) are re-raised so the shell can treat them as a cancelled fire instead
- * of logging a phantom tick failure. Mirrors the per-org guards inside the tick services.
- */
-export const catchTickFailure = (label: string) =>
-	Effect.catchCause((cause: Cause.Cause<unknown>) =>
-		Cause.hasInterruptsOnly(cause)
-			? Effect.interrupt
-			: Effect.logError("Alerting tick failed").pipe(
-					Effect.annotateLogs({
-						"error.message": summarizeCause(cause),
-						"maple.alerting.tick": label,
-					}),
-				),
-	)
-
-interface TickAnnotations {
-	readonly [key: string]: unknown
-}
-
-const makeTick = <A, E, R>(
-	run: Effect.Effect<A, E, R>,
-	spanKey: string,
-	annotationsFor: (result: A) => TickAnnotations | undefined,
-): Effect.Effect<void, never, R> =>
-	run.pipe(
-		Effect.tap((result) => {
-			const annotations = annotationsFor(result)
-			const namespacedAnnotations =
-				annotations === undefined
-					? undefined
-					: Rec.fromEntries(
-							Arr.map(Rec.toEntries(annotations), ([key, value]) => [
-								`maple.alerting.${key}`,
-								value,
-							]),
-						)
-			return namespacedAnnotations === undefined
-				? Effect.void
-				: Effect.logInfo("Alerting tick completed").pipe(
-						Effect.annotateLogs({ ...namespacedAnnotations, "maple.alerting.tick": spanKey }),
-					)
-		}),
-		Effect.asVoid,
-		Effect.withSpan(`alerting.${spanKey}_tick`),
-		catchTickFailure(spanKey),
-	)
+const { makeTick, catchFailure: catchTickFailure } = makeScheduledTicks({
+	label: "Alerting",
+	namespace: "maple.alerting",
+	span: (key) => ({ name: `alerting.${key}_tick` }),
+})
+export { catchTickFailure }
 
 const schedulerTick = (lane: AlertSchedulerLane, spanKey: string) =>
 	makeTick(

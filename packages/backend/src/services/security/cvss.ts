@@ -65,7 +65,7 @@ export function cvss3BaseScore(vector: string): number | undefined {
 }
 
 /** The qualitative rating of a base score (CVSS 3.1 table 14); a score of 0 rates low. */
-export function severityOfScore(score: number): AdvisorySeverity {
+export function severityOfScore(score: number): Exclude<AdvisorySeverity, "unknown"> {
 	if (score >= 9) return "critical"
 	if (score >= 7) return "high"
 	if (score >= 4) return "medium"

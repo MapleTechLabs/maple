@@ -34,10 +34,20 @@ export class RemoteToolFailure extends Schema.TaggedError<RemoteToolFailure>()(
 
 export type McpToolOutput<K extends McpToolName> = (typeof McpToolOutputs)[K]["Type"]
 
+/** A tool argument as it goes on the wire. An `Option` is not one: unwrap it first. */
+export type McpArg =
+	| string
+	| number
+	| boolean
+	| null
+	| undefined
+	| ReadonlyArray<McpArg>
+	| { readonly [key: string]: McpArg }
+
 export interface MapleMcpClient {
 	readonly call: <K extends McpToolName>(
 		tool: K,
-		args: Record<string, unknown>,
+		args: Record<string, McpArg>,
 	) => Effect.Effect<McpToolOutput<K>, CliUsageError | WarehouseQueryError>
 }
 
@@ -76,7 +86,7 @@ const textOf = (result: typeof ToolResult.Type): string =>
 	)
 
 /** Arguments without `undefined` values, so an unset flag sends nothing. */
-const definedArgs = (args: Record<string, unknown>): Record<string, unknown> =>
+const definedArgs = (args: Record<string, McpArg>): Record<string, McpArg> =>
 	Rec.filter(args, (value) => value !== undefined)
 
 const CALL_ID = 1
@@ -84,7 +94,7 @@ const CALL_ID = 1
 export const makeMcpClient = (apiUrl: string, token: string) =>
 	Effect.map(HttpClient.HttpClient, (http): MapleMcpClient => {
 		const endpoint = `${Str.replace(/\/$/, "")(apiUrl)}/mcp`
-		const call = <K extends McpToolName>(tool: K, args: Record<string, unknown>) => {
+		const call = <K extends McpToolName>(tool: K, args: Record<string, McpArg>) => {
 			const queryError = (message: string, cause: unknown) =>
 				new WarehouseQueryError({ message, pipeName: tool, cause })
 			const failure = (message: string) => queryError(message, new RemoteToolFailure({ tool, message }))

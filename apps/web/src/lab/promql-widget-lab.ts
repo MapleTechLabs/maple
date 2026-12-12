@@ -33,6 +33,7 @@ import { LoadChartRuntime, ReadThemeColors } from "../queries/chart-env"
 import {
 	LiveWidgetBoard,
 	ReadWidgetMetricKeys,
+	ReadWidgetMetricUnits,
 	ReadWidgetPreview,
 	ReadWidgetSuggestions,
 	ReadWidgetVariableOptions,
@@ -157,6 +158,7 @@ export const promqlLabLayer = Layer.mergeAll(
 	LoadChartRuntime.layer,
 	ReadSessionGrants.toLayer(() => Effect.succeed(Policy.allPermissions)),
 	ReadWidgetMetricKeys.toLayer(() => Effect.never),
+	ReadWidgetMetricUnits.toLayer(() => Effect.never),
 	ReadWidgetVariableOptions.toLayer(() => Effect.never),
 	ReadWidgetSuggestions.toLayer(() => Effect.never),
 	ListMetricOptions.toLayer(() => Effect.never),

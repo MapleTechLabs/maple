@@ -347,13 +347,14 @@ SELECT
         LIMIT 50
         FORMAT JSON
 
--- builder:anomaly:anomalyErrorSpikeBaselineQuery:default  [0f846de3]
+-- builder:anomaly:anomalyErrorSpikeBaselineQuery:default  [919bb7c7]
 SELECT
           hourly.fingerprintHash AS fingerprintHash,
           hourly.deploymentEnv AS deploymentEnv,
           sum(hourly.hourCount) AS totalCount,
           quantile(0.5)(hourly.hourCount) AS medianNonzeroHourly,
-          max(hourly.hourCount) AS maxHourly
+          max(hourly.hourCount) AS maxHourly,
+          min(hourly.h) AS firstHour
         FROM (SELECT
           toString(error_events_by_time.FingerprintHash) AS fingerprintHash,
           error_events_by_time.DeploymentEnv AS deploymentEnv,
@@ -26744,13 +26745,13 @@ SELECT
         LIMIT 50
         FORMAT JSON
 
--- pipe:list_metrics:default:baseline  [5f2ca142]
+-- pipe:list_metrics:default:baseline  [4f9da06a]
 SELECT
           metric_catalog.MetricName AS metricName,
           metric_catalog.MetricType AS metricType,
           metric_catalog.ServiceName AS serviceName,
           any(metric_catalog.MetricDescription) AS metricDescription,
-          any(metric_catalog.MetricUnit) AS metricUnit,
+          argMaxIf(MetricUnit, Hour, MetricUnit != '') AS metricUnit,
           sum(metric_catalog.DataPointCount) AS dataPointCount,
           min(metric_catalog.FirstSeen) AS firstSeen,
           max(metric_catalog.LastSeen) AS lastSeen,

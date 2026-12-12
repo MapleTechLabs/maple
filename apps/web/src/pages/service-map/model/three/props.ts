@@ -1,3 +1,4 @@
+import { millwork, shakes } from "./millwork"
 import * as THREE from "three"
 import { bunting } from "./decor"
 import {
@@ -19,15 +20,6 @@ import { Array as Arr } from "effect"
 export { inkParts, type MachineFinish, type MapleFinish, type Part, seedOf, variant } from "./props-kit"
 
 export { boardedWindow, doorSteps, flowerBox, mapleState, yard } from "./props-life"
-
-/** A closed octagon round the y axis, aligned with the vats' turned facets. */
-function octagon(radius: number, y: number) {
-	const at = (k: number) => {
-		const a = Math.PI / 8 + (k * Math.PI) / 4
-		return [radius * Math.sin(a), y, radius * Math.cos(a)]
-	}
-	return Arr.flatMap(range(8), (k) => [...at(k), ...at(k + 1)])
-}
 
 /** A low fieldstone footing round a cabin, joints staggered in two courses. */
 export function stoneCourse(
@@ -241,12 +233,12 @@ export function hipRoof(
 			3,
 		),
 	)
-	// Two shingle courses on the slopes the camera sees.
-	const courses = Arr.flatMap([1, 2], (i) => {
-		const t = i / 3
-		const [y, out, along] = [base + fascia + rise * t + 0.003, half * (1 - t), half - (half - ridge) * t]
-		return [-along, y, out, along, y, out, along, y, -out, along, y, out]
+	const roof = millwork(finish, ({ sketch, box }) => {
+		shakes(sketch, finish, finish.shingle, 5, frontLeft, frontRight, ridgeLeft, ridgeRight)
+		shakes(sketch, finish, finish.shingle, 5, frontRight, backRight, ridgeRight, ridgeRight)
+		box([0, rise + 0.04, 0], [ridge * 2 + 0.13, 0.088, 0.12], finish.timber, [0, 0, 0], true)
 	})
+	roof.position.y = base + fascia
 	return [
 		inkParts(scope, {
 			parts: [{ box: [half * 2, fascia, half * 2], at: [0, base + fascia / 2, 0] }],
@@ -257,7 +249,7 @@ export function hipRoof(
 			mesh(geometry, paperMaterial(finish.shingle)),
 			inkOutline(new THREE.EdgesGeometry(geometry, 20), finish.ink),
 		]),
-		inkLines(courses, finish.ink),
+		roof,
 	]
 }
 
@@ -319,14 +311,12 @@ export function vatHoops(
 /** A shingled hip roof over the vat, flat on top for the service mark, with a steam cupola. */
 export function sugarRoof(scope: Scope, { height, finish }: { height: number; finish: MapleFinish }): Child {
 	const vent: Vec3 = [-0.46, height, -0.46]
-	const courses = Arr.flatMap([1, 2], (i) => octagon(0.98 - (0.54 * i) / 3, height + (0.3 * i) / 3))
 	return [
 		inkParts(scope, {
 			parts: [{ prism: [0.44, 0.98, 0.3, 8], at: [0, height + 0.15, 0], turn: [0, Math.PI / 8, 0] }],
 			color: finish.shingle,
 			ink: finish.ink,
 		}),
-		inkLines(courses, finish.ink),
 		inkBox({
 			size: [0.18, 0.34, 0.18],
 			position: [vent[0], height + 0.27, vent[2]],
@@ -467,10 +457,28 @@ export function gableRoof(
 	gable.closePath()
 	const geometry = new THREE.ExtrudeGeometry(gable, { depth: length, bevelEnabled: false })
 	geometry.translate(0, 0, -length / 2)
-	const courses = Arr.flatMap([1, 2], (i) => {
-		const t = i / 3
-		const [y, z] = [base + rise * t + 0.002, half * (1 - t) + 0.002]
-		return [-length / 2, y, z, length / 2, y, z]
+	const trim = millwork(finish, ({ box, sketch }) => {
+		const w = length / 2
+		shakes(
+			sketch,
+			finish,
+			color ?? finish.shingle,
+			Math.max(2, Math.ceil(half * 6)),
+			[-w, base, half],
+			[w, base, half],
+			[-w, base + rise, 0],
+			[w, base + rise, 0],
+		)
+		box([0, base + rise + 0.042, 0], [length + 0.1, 0.085, 0.11], finish.timber, [0, 0, 0], true)
+		box([0, base, half], [length + 0.05, 0.052, 0.065], finish.timber)
+		for (const side of [-1, 1]) {
+			box(
+				[w + 0.02, base + rise / 2, (side * half) / 2],
+				[0.069, 0.07, Math.hypot(half, rise) + 0.07],
+				finish.tape,
+				[side * Math.atan2(rise, half), 0, 0],
+			)
+		}
 	})
 	const end = length / 2 + 0.002
 	const boards = Arr.flatMap(
@@ -485,7 +493,8 @@ export function gableRoof(
 			color: color ?? finish.shingle,
 			ink: finish.ink,
 		}),
-		inkLines([...courses, ...boards], finish.ink),
+		inkLines(boards, finish.ink),
+		trim,
 	]
 }
 

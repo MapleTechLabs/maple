@@ -1,3 +1,5 @@
+import { cooperage, flywheel, gatehouse, joinery, outfitter, sawmill } from "./machinery"
+import { framing, millwork, paving, sashes } from "./millwork"
 import { dim, fade, type InkPalette, type MachineKind } from "./appearance"
 import { health, HEALTH_COLOR, type SpatialView } from "./spatial-layout"
 import type { Node3D } from "./types"
@@ -75,25 +77,6 @@ const ROOF = 0.56
 
 const range = (count: number) => Array.from({ length: Math.max(0, count) }, (_, i) => i)
 
-/** Horizontal slats across a rectangle on an x- or z-facing wall. */
-function louvre(center: Vec3, normal: "x" | "z", width: number, height: number, slats: number) {
-	const [x, y, z] = center
-	return Arr.flatMap(range(slats), (i) => {
-		const sy = y - height / 2 + ((i + 1) * height) / (slats + 1)
-		return normal === "x"
-			? [x, sy, z - width / 2, x, sy, z + width / 2]
-			: [x - width / 2, sy, z, x + width / 2, sy, z]
-	})
-}
-
-/** A cross mullion splitting a window into four panes. */
-function mullion(center: Vec3, normal: "x" | "z", width: number, height: number) {
-	const [x, y, z] = center
-	return normal === "x"
-		? [x, y - height / 2, z, x, y + height / 2, z, x, y, z - width / 2, x, y, z + width / 2]
-		: [x, y - height / 2, z, x, y + height / 2, z, x - width / 2, y, z, x + width / 2, y, z]
-}
-
 /** Clapboard siding on the two visible walls of a 2×2-module body. */
 function clapboard(height: number) {
 	return Arr.flatMap(range(Math.floor(height / 0.16)), (i) => {
@@ -131,13 +114,35 @@ function wheel([x, y, z]: Vec3, radius: number) {
 	})
 }
 
-function windowPane(
-	_scope: Scope,
-	{ center, normal, finish }: { center: Vec3; normal: "x" | "z"; finish: Finish },
-): Child {
+/** Amber falloff on the wall around a lit window. Vertex alpha avoids a
+ * texture per building and the soft edge keeps the mullions legible. */
+function windowLight(center: Vec3, normal: "x" | "z", color: string) {
+	const geometry = new THREE.CircleGeometry(0.63, 12)
+	const colors = new Float32Array(geometry.getAttribute("position").count * 4).fill(1)
+	for (let i = 3; i < colors.length; i += 4) colors[i] = i === 3 ? 0.48 : 0
+	geometry.setAttribute("color", new THREE.BufferAttribute(colors, 4))
+	const light = new THREE.Mesh(
+		geometry,
+		new THREE.MeshBasicMaterial({
+			color,
+			vertexColors: true,
+			transparent: true,
+			blending: THREE.AdditiveBlending,
+			depthWrite: false,
+		}),
+	)
+	light.position.set(...center)
+	if (normal === "x") light.rotation.y = Math.PI / 2
+	light.translateZ(0.055)
+	light.raycast = () => {}
+	return light
+}
+
+function lamplight(finish: Finish, panes: readonly Pane[]) {
 	return [
-		inkPlate({ size: [0.34, 0.26], position: center, normal, color: finish.glass, ink: finish.ink }),
-		inkLines(mullion(center, normal, 0.34, 0.26), finish.ink),
+		finish.night &&
+			finish.trouble !== "degraded" &&
+			Arr.map(panes, ({ center, normal }) => windowLight(center, normal, finish.glow)),
 	]
 }
 
@@ -150,8 +155,6 @@ function door(scope: Scope, { position, finish }: { position: Vec3; finish: Fini
 		? finish
 		: { ...finish, gifts: Arr.map(finish.gifts, (c, i) => (i === 2 ? finish.iron : c)) }
 	return group({}, [
-		inkPlate({ size: [0.42, 0.36], position, normal: "x", color: finish.signal, ink: finish.ink }),
-		inkLines([x, y - 0.18, z, x, y + 0.18, z, x, y + 0.02, z - 0.13, x, y - 0.02, z - 0.13], finish.ink),
 		variant(finish.seed, 4, 3) === 0
 			? doorSteps(scope, { door: position, finish })
 			: porch(scope, { door: position, finish }),
@@ -185,6 +188,7 @@ function processor(scope: Scope, { height, finish }: { height: number; finish: F
 		)
 	})
 	const front = panes[0]
+	const entry: Vec3 = [HALF + 0.002, FOOTING + 0.18, 0.36]
 	return group({}, [
 		inkBox({
 			size: [HALF * 2, height, HALF * 2],
@@ -193,7 +197,12 @@ function processor(scope: Scope, { height, finish }: { height: number; finish: F
 			ink: finish.ink,
 			cell: MODULE,
 		}),
-		Arr.map(panes, (pane) => windowPane(scope, { center: pane.center, normal: pane.normal, finish })),
+		lamplight(finish, panes),
+		millwork(finish, (tools) => {
+			framing(tools, finish, height, sides)
+			sashes(tools, finish, panes)
+			joinery(tools, finish, entry)
+		}),
 		stoneCourse(scope, { half: HALF, height: FOOTING, finish }),
 		windowDressing(scope, { windows: panes, finish }),
 		finish.trouble === "degraded" &&
@@ -208,20 +217,7 @@ function processor(scope: Scope, { height, finish }: { height: number; finish: F
 			: hipRoof(scope, { base: height, half: HALF + 0.1, rise: ROOF - 0.06, ridge: 0.3, finish }),
 		variant(finish.seed, 12, 2) === 0 &&
 			weathervane(scope, { position: [flip ? -0.14 : 0.14, height + ROOF, 0], finish }),
-		inkPlate({
-			size: [0.42, 0.3],
-			position: [HALF + 0.002, 0.42, -0.4],
-			normal: "x",
-			color: finish.face,
-			ink: finish.ink,
-		}),
-		inkLines(louvre([HALF + 0.003, 0.42, -0.4], "x", 0.42, 0.3, 4), finish.ink),
-		inkBox({
-			size: [0.06, height, 0.06],
-			position: [HALF + 0.03, height / 2, HALF + 0.03],
-			color: finish.face,
-			ink: finish.ink,
-		}),
+		flywheel(scope, finish),
 		// Both stacks start inside the roof and clear its ridge.
 		stoneChimney(scope, {
 			base: [flip ? 0.42 : -0.42, height, -0.42],
@@ -230,8 +226,8 @@ function processor(scope: Scope, { height, finish }: { height: number; finish: F
 			finish,
 		}),
 		stovepipe(scope, { position: [flip ? -0.38 : 0.36, height + 0.3, -0.38], finish }),
-		door(scope, { position: [HALF + 0.002, FOOTING + 0.18, 0.36], finish }),
-		inkLines(clapboard(height), finish.ink),
+		door(scope, { position: entry, finish }),
+		inkLines(clapboard(height), fade(finish.ink, finish.face, 0.34)),
 	])
 }
 
@@ -246,32 +242,14 @@ function storageTank(scope: Scope, { height, finish }: { height: number; finish:
 			: hoopStyle === 2
 				? Arr.flatMap(hoops, (y) => [y - 0.045, y + 0.045])
 				: hoops
-	// The ladder climbs the facet that faces the isometric camera.
-	const facing = new THREE.Vector3(1, 0, 1).normalize().multiplyScalar(0.79)
-	const across = new THREE.Vector3(1, 0, -1).normalize().multiplyScalar(0.11)
-	const rails = Arr.flatMap([-1, 1], (side) => [
-		facing.x + across.x * side,
-		0.06,
-		facing.z + across.z * side,
-		facing.x + across.x * side,
-		height + 0.12,
-		facing.z + across.z * side,
-	])
-	const rungs = Arr.flatMap(range(Math.floor(height / 0.16)), (i) => [
-		facing.x - across.x,
-		0.14 + i * 0.16,
-		facing.z - across.z,
-		facing.x + across.x,
-		0.14 + i * 0.16,
-		facing.z + across.z,
-	])
+	const bands = [0.16, ...vatHoopHeights, height - 0.06]
 	return group({}, [
 		group({ rotation: [0, Math.PI / 8, 0] }, [
 			inkSolid({ geometry: body, position: [0, height / 2, 0], color: finish.face, ink: finish.ink }),
 		]),
-		vatHoops(scope, { heights: [0.16, ...vatHoopHeights, height - 0.06], finish }),
+		vatHoops(scope, { heights: bands, finish }),
 		sugarRoof(scope, { height, finish }),
-		inkLines([...rails, ...rungs], finish.ink),
+		cooperage(finish, height, bands),
 		mapleTap(scope, { position: [0.76, height * 0.6, -0.12], finish }),
 		inkBox({
 			size: [0.5, 0.12, 0.12],
@@ -352,16 +330,7 @@ function loadingBay(scope: Scope, { height, finish }: { height: number; finish: 
 			color: finish.signal,
 			ink: finish.ink,
 		}),
-		group({ position: [-0.32, gantry - 0.12, -0.5] }, [
-			inkBox({ size: [0.26, 0.14, 0.2], position: [0, -0.07, 0], color: finish.face, ink: finish.ink }),
-			inkLines([-0.04, -0.14, 0, -0.04, -0.62, 0, 0.04, -0.14, 0, 0.04, -0.62, 0], finish.ink),
-			inkBox({
-				size: [0.16, 0.1, 0.1],
-				position: [0, -0.67, 0],
-				color: finish.hazard,
-				ink: finish.ink,
-			}),
-		]),
+		sawmill(scope, finish, gantry),
 		inkBox({ size: [1.36, 0.08, 0.7], position: [0, 0.34, 0.25], color: finish.kraft, ink: finish.ink }),
 		logPile(scope, { finish, base: 0.38 }),
 	])
@@ -370,7 +339,7 @@ function loadingBay(scope: Scope, { height, finish }: { height: number; finish: 
 /** An open timber gate over a stepping-stone path, with a striped barrier arm out front. */
 function gateway(scope: Scope, { height, finish }: { height: number; finish: Finish }) {
 	const posts = Math.max(MODULE, height - 0.5)
-	const stripe = finish.gifts[0] ?? finish.hazard
+
 	return group({}, [
 		mapleGate(scope, { posts, finish }),
 		inkParts(scope, {
@@ -381,16 +350,10 @@ function gateway(scope: Scope, { height, finish }: { height: number; finish: Fin
 			color: finish.stone,
 			ink: finish.ink,
 		}),
-		group({ position: [0.5, 0, 1.0] }, [
-			inkBox({ size: [0.18, 0.42, 0.18], position: [0, 0.21, 0], color: finish.face, ink: finish.ink }),
-			Arr.map(range(4), (i) =>
-				inkBox({
-					size: [0.24, 0.07, 0.07],
-					position: [-0.21 - i * 0.24, 0.36, 0],
-					color: i % 2 === 0 ? stripe : finish.face,
-					ink: finish.ink,
-				}),
-			),
+		gatehouse(scope, finish, posts),
+		lamplight(finish, [
+			{ center: [0, posts + 1.08, 0.18], normal: "z" },
+			{ center: [0.18, posts + 1.08, 0], normal: "x" },
 		]),
 	])
 }
@@ -400,6 +363,7 @@ function shed(scope: Scope, { height, finish }: { height: number; finish: Finish
 	const walls = Math.max(MODULE, height - 0.4)
 	// Log walls stand proud of the body, so the window and door sit on the logs' outer face.
 	const face = 0.862
+	const entry: Vec3 = [face, 0.26, 0.36]
 	const pane: Pane = { center: [0.4, walls * 0.55, face], normal: "z" }
 	return group({}, [
 		inkBox({
@@ -410,7 +374,12 @@ function shed(scope: Scope, { height, finish }: { height: number; finish: Finish
 		}),
 		logWalls(scope, { walls, finish }),
 		gableRoof(scope, { base: walls, half: HALF + 0.08, rise: 0.62, length: HALF * 2 + 0.1, finish }),
-		windowPane(scope, { center: pane.center, normal: "z", finish }),
+		lamplight(finish, [pane]),
+		millwork(finish, (tools) => {
+			outfitter(tools, finish, walls)
+			sashes(tools, finish, [pane])
+			joinery(tools, finish, entry)
+		}),
 		windowDressing(scope, { windows: [pane], finish }),
 		finish.trouble === "degraded" && boardedWindow(scope, { center: pane.center, finish }),
 		inkBox({
@@ -422,7 +391,7 @@ function shed(scope: Scope, { height, finish }: { height: number; finish: Finish
 		}),
 		stoneChimney(scope, { base: [0.99, 0.5, -0.42], height: walls + 0.4, width: 0.24, finish }),
 		toadstools(scope, { position: [-0.55, -0.06, 0.95], finish }),
-		door(scope, { position: [face, 0.26, 0.36], finish }),
+		door(scope, { position: entry, finish }),
 	])
 }
 
@@ -577,9 +546,11 @@ export function factoryMachine(
 		night: palette.night,
 		wind,
 	}
+	const pad = recede(trouble === "healthy" ? palette.pad : HEALTH_COLOR[trouble])
 	const model = MACHINE_MODELS[kind]
 	// Everything standing on the pad; the scene finds it by name to pop a new selection.
 	const body = group({ position: [0, 0.06, 0] }, [
+		millwork(finish, (tools) => paving(tools, finish, pad)),
 		model(scope, { height, finish }),
 		mapleState(scope, { kind, selected, finish }),
 		yard(scope, { kind, finish }),
@@ -591,7 +562,7 @@ export function factoryMachine(
 		inkBox({
 			size: [2.5, 0.06, 2.5],
 			position: [0, 0.03, 0],
-			color: recede(trouble === "healthy" ? palette.pad : HEALTH_COLOR[trouble]),
+			color: pad,
 			ink: finish.ink,
 		}),
 		blobShadow({ height, palette, dimmed }),

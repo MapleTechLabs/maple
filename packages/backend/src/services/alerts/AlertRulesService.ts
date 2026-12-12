@@ -20,18 +20,18 @@ import {
 import * as PG from "@maple-dev/effect-orm/postgres"
 import {
 	AlertDeliveryEvents,
-	AlertDestinations,
 	AlertIncidents,
 	AlertRuleClaims,
 	AlertRules,
 	AlertRuleStates,
 	EscalationChains,
 } from "@maple/db/tables"
-import { Array as Arr, Clock, Context, Effect, HashSet, Layer, Option, Result, Schema } from "effect"
+import { Array as Arr, Clock, Context, Effect, Layer, Option, Result, Schema } from "effect"
 import type { MapleDb } from "@maple/db/client"
 import { Database, type DatabaseApi } from "@maple/backend/platform/DatabaseLive"
 import { makeDbExecute } from "@maple/backend/platform/db-execute"
 import { currentTxid, readTxid } from "@maple/backend/platform/electric-txid"
+import { missingDestination } from "./managed-rule-write"
 import {
 	makeAlertRuleNormalizer,
 	makeAlertValidationError,
@@ -274,27 +274,18 @@ export const makeAlertRulePersistence = (options: {
 		})
 	})
 
+	const unknownDestination = (destinationId: AlertDestinationId) =>
+		new AlertRuleDestinationNotFoundError({
+			message: "Alert rule references an unknown destination",
+			destinationId,
+		})
+
 	const requireDestinationIds = Effect.fn("AlertRulesService.requireDestinationIds")(function* (
 		orgId: OrgId,
 		destinationIds: ReadonlyArray<AlertDestinationId>,
 	) {
-		if (destinationIds.length === 0) return
-		const rows = yield* dbExecute((db) =>
-			db.run(
-				PG.from(AlertDestinations)
-					.select("id")
-					.where(($) => [$.orgId.eq(orgId), $.id.in_(...destinationIds)]),
-			),
-		)
-		const existingIds = HashSet.fromIterable(Arr.map(rows, (row) => row.id))
-		const missing = Arr.filter(destinationIds, (id) => !HashSet.has(existingIds, id))
-		const missingDestinationId = missing[0]
-		if (missingDestinationId !== undefined) {
-			return yield* new AlertRuleDestinationNotFoundError({
-				message: "Alert rule references an unknown destination",
-				destinationId: missingDestinationId,
-			})
-		}
+		const missing = yield* dbExecute((db) => missingDestination(db, orgId, destinationIds))
+		if (Option.isSome(missing)) return yield* unknownDestination(missing.value)
 	})
 
 	const writeRuleRow = Effect.fn("AlertRulesService.writeRuleRow")(function* (
@@ -364,24 +355,8 @@ export const makeAlertRulePersistence = (options: {
 					// deletion takes the same per-org advisory lock around its reference
 					// scan, so a rule can no longer commit a reference to a destination
 					// whose deletion validated "unreferenced" concurrently.
-					if (normalized.destinationIds.length > 0) {
-						const destinationRows = yield* db.run(
-							PG.from(AlertDestinations)
-								.select("id")
-								.where(($) => [$.orgId.eq(orgId), $.id.in_(...normalized.destinationIds)]),
-						)
-						const existingIds = new Set(Arr.map(destinationRows, (destination) => destination.id))
-						const missingDestinationId = Arr.findFirst(
-							normalized.destinationIds,
-							(id) => !existingIds.has(id),
-						)
-						if (Option.isSome(missingDestinationId)) {
-							return yield* new AlertRuleDestinationNotFoundError({
-								message: "Alert rule references an unknown destination",
-								destinationId: missingDestinationId.value,
-							})
-						}
-					}
+					const missing = yield* missingDestination(db, orgId, normalized.destinationIds)
+					if (Option.isSome(missing)) return yield* unknownDestination(missing.value)
 					// Chains likewise: their deletion scans rules for references under this lock.
 					const chainIds = Arr.dedupe(
 						Arr.filterMap(normalized.thresholds, (tier) =>
