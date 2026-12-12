@@ -2157,5 +2157,21 @@ describe("alert tools", () => {
 		})
 		expect(seen.previewed?.rule.tags).toBeUndefined()
 		expect(text(result)).not.toContain("is not a parameter")
+
+		// A saved rule's window can be cleared for the replay, as the refusal's advice says.
+		const windowed = Schema.decodeSync(AlertRuleDocument)({
+			...rule,
+			consecutiveBreachesRequired: 3,
+			breachesOutOf: 5,
+		})
+		const cleared: Seen = { rules: [windowed] }
+		const tooMany = { rule_id: RULE_ID, consecutive_breaches: 31 }
+		const kept = await run("preview_alert_rule", tooMany, { rules: [windowed] })
+		expect(kept._tag === "Failure" ? kept.failure.message : "").toContain('pass breaches_out_of="none"')
+		await ok("preview_alert_rule", { ...tooMany, breaches_out_of: "none" }, cleared)
+		expect(cleared.previewed?.rule).toMatchObject({
+			consecutiveBreachesRequired: 31,
+			breachesOutOf: null,
+		})
 	})
 })

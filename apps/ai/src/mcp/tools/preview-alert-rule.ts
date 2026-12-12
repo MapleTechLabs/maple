@@ -4,7 +4,7 @@ import {
 	McpQueryBudgetError,
 	type McpToolRegistrar,
 } from "./types"
-import { Effect, Schema, Struct, Array as Arr, String as Str } from "effect"
+import { Effect, Option, Schema, Struct, Array as Arr, String as Str } from "effect"
 import { IsoDateTimeString } from "@maple/domain"
 import { AlertRulePreviewRequest, type AlertRulePreviewResponse } from "@maple/domain/http"
 import { scopeAllows } from "@maple/domain/http/v2"
@@ -15,7 +15,13 @@ import { AlertRulesService } from "@maple/backend/services/alerts/AlertRulesServ
 import { toMcpHttpError } from "../lib/map-http-error"
 import { warehouseReadToMcpHandlers } from "../lib/map-warehouse-error"
 import { CurrentMcpTenant } from "../tenant"
-import { clearedRecoveryWarnings, formatCondition, invalidRuleInput, ruleNotFound } from "../lib/alert-rules"
+import {
+	BREACHES_OUT_OF_DESCRIPTION,
+	clearedRecoveryWarnings,
+	formatCondition,
+	invalidRuleInput,
+	ruleNotFound,
+} from "../lib/alert-rules"
 import { minSampleCountWarning } from "../lib/alert-rule-evaluation"
 import { truncate } from "../lib/format"
 import * as P from "../lib/params"
@@ -56,6 +62,10 @@ const Parameters = Schema.Struct({
 	),
 	// The rule definition, exactly as create_alert_rule takes it; naming and delivery do not affect evaluation.
 	...Struct.omit(CreateAlertRuleParameters.fields, CREATE_ONLY_PARAMETERS),
+	// A saved rule keeps its window unless told otherwise, so a replay can clear it as an update can.
+	breaches_out_of: P.optionalNullableNumber(
+		`${BREACHES_OUT_OF_DESCRIPTION} With rule_id, pass "none" to replay breaches in a row.`,
+	),
 	...WINDOW.fields,
 })
 
@@ -188,7 +198,12 @@ export function registerPreviewAlertRuleTool(server: McpToolRegistrar) {
 							)
 						: []
 			} else {
-				rule = yield* buildAlertRuleRequest({ ...params, name: "Preview", destination_ids: [] })
+				rule = yield* buildAlertRuleRequest({
+					...params,
+					breaches_out_of: Option.getOrUndefined(Option.fromNullishOr(params.breaches_out_of)),
+					name: "Preview",
+					destination_ids: [],
+				})
 			}
 
 			const request = yield* decodePreviewRequest({
