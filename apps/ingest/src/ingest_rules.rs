@@ -1476,10 +1476,11 @@ struct Pass<'a> {
 }
 
 /// The bytes `added` inside a container of `len` encoded bytes put on its own length prefix.
+/// Signed like `added`: a weight shorter than the text it replaced can take a prefix byte away.
 fn prefix_growth(len: usize, added: i64) -> i64 {
     let without = usize::try_from(i64::try_from(len).unwrap_or(i64::MAX) - added).unwrap_or(0);
-    let grown = prost::length_delimiter_len(len) - prost::length_delimiter_len(without.min(len));
-    i64::try_from(grown).unwrap_or(0)
+    let width = |len: usize| i64::try_from(prost::length_delimiter_len(len)).unwrap_or(0);
+    width(len) - width(without)
 }
 
 impl<'a> Pass<'a> {
@@ -2998,6 +2999,34 @@ mod tests {
             let billed = i64::try_from(request.encoded_len()).expect("small") - stats.parse_size_change;
             assert_eq!(billed, i64::try_from(unweighted.encoded_len()).expect("small"));
         }
+    }
+
+    #[test]
+    fn a_sampling_weight_shorter_than_the_text_it_replaces_gives_back_a_prefix_byte() {
+        // The carried weight reads as 1, so the rule writes "2" over 22 characters.
+        let carried = Span {
+            attributes: vec![string_kv("SampleRate", "1.00000000000000000000")],
+            ..kept_span()
+        };
+        let rules = vec![("sample".to_owned(), sample_spans(50)), ("drop".to_owned(), drop_spans_named("gone"))];
+        let (rules, _) = compile(rules);
+        // Alone, the span puts its scope on the first length that needs a two-byte prefix.
+        let mut kept = carried;
+        let scope_len = |request: &ExportTraceServiceRequest| request.resource_spans[0].scope_spans[0].encoded_len();
+        while scope_len(&traces_request(vec![("api", vec![kept.clone()])])) < 128 {
+            kept.name.push('x');
+        }
+        let sent = traces_request(vec![("api", vec![kept.clone()])]);
+        let mut request = traces_request(vec![("api", vec![named_span("gone"), kept])]);
+        let mut stats = RuleStats::default();
+        apply_traces(&rules, &mut request, &mut stats).expect("within budget");
+
+        assert_eq!(stats.total.dropped, 1);
+        assert!(scope_len(&request) < 128);
+        assert!(stats.parse_size_change < 0, "{}", stats.parse_size_change);
+        // What is billed for the kept span is what it was sent as, the lost prefix byte included.
+        let billed = i64::try_from(request.encoded_len()).expect("small") - stats.parse_size_change;
+        assert_eq!(billed, i64::try_from(sent.encoded_len()).expect("small"));
     }
 
     #[test]
