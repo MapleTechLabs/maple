@@ -2051,6 +2051,15 @@ describe("alert tools", () => {
 		expect(seen.previewed?.rule.thresholds?.[0]?.recoveryValue).toBeNull()
 		expect(text(ranged)).toContain("comparator=between takes no recovery value.")
 		expect(text(ranged)).not.toContain("Pass recovery_value")
+
+		// A replay can drop the stored recovery value, as an update can, and says nothing of it.
+		const dropped = await ok(
+			"preview_alert_rule",
+			{ rule_id: RECOVERING_ID, recovery_value: "none", ...window },
+			seen,
+		)
+		expect(seen.previewed?.rule.thresholds?.[0]?.recoveryValue).toBeNull()
+		expect(text(dropped)).not.toContain("no longer fits")
 	})
 
 	it("list_alert_rules filters by tag, shows the range and a Tags column, and carries N of M", async () => {

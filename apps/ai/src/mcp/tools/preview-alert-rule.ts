@@ -18,6 +18,7 @@ import { CurrentMcpTenant } from "../tenant"
 import {
 	BREACHES_OUT_OF_DESCRIPTION,
 	clearedRecoveryWarnings,
+	RECOVERY_VALUE_DESCRIPTION,
 	formatCondition,
 	invalidRuleInput,
 	ruleNotFound,
@@ -62,9 +63,13 @@ const Parameters = Schema.Struct({
 	),
 	// The rule definition, exactly as create_alert_rule takes it; naming and delivery do not affect evaluation.
 	...Struct.omit(CreateAlertRuleParameters.fields, CREATE_ONLY_PARAMETERS),
-	// A saved rule keeps its window unless told otherwise, so a replay can clear it as an update can.
+	// A saved rule keeps its window and recovery value unless told otherwise, so a replay can
+	// clear them as an update can.
 	breaches_out_of: P.optionalNullableNumber(
 		`${BREACHES_OUT_OF_DESCRIPTION} With rule_id, pass "none" to replay breaches in a row.`,
+	),
+	recovery_value: P.optionalNullableNumber(
+		`${RECOVERY_VALUE_DESCRIPTION} With rule_id, pass "none" to replay without it.`,
 	),
 	...WINDOW.fields,
 })
@@ -202,6 +207,7 @@ export function registerPreviewAlertRuleTool(server: McpToolRegistrar) {
 				rule = yield* buildAlertRuleRequest({
 					...params,
 					breaches_out_of: Option.getOrUndefined(Option.fromNullishOr(params.breaches_out_of)),
+					recovery_value: Option.getOrUndefined(Option.fromNullishOr(params.recovery_value)),
 					name: "Preview",
 					destination_ids: [],
 				})
