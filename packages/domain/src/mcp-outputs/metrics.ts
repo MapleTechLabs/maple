@@ -53,13 +53,17 @@ export const MetricDistributionBucket = Schema.Struct({
 export const GetMetricDistributionOutput = Schema.Struct({
 	metricName: Schema.String,
 	metricType: Schema.Literals(["histogram", "exponential_histogram"]),
-	/** The unit the metric declares (UCUM: s, ms, By), which the bounds are in. "" when it declares none. */
+	/** The unit the metric declares (UCUM: s, ms, By), which the bounds are in. "" when it declares none, or more than one. */
 	unit: Schema.String,
+	/** Set when the metric is declared with several units, so the bounds carry no unit label. */
+	conflictingUnits: Schema.optionalKey(Schema.Array(Schema.String)),
 	timeRange: OutputTimeRange,
 	filters: Schema.Struct({
 		service: Schema.optionalKey(Schema.String),
 		environment: Schema.optionalKey(Schema.String),
-		attributeFilterCount: Schema.optionalKey(Schema.Number),
+		/** The datapoint label matched; without `attributeValue` the label only has to exist. */
+		attributeKey: Schema.optionalKey(Schema.String),
+		attributeValue: Schema.optionalKey(Schema.String),
 	}),
 	/** Observations in the window, over every bucket (cut ones included). */
 	total: Schema.Number,

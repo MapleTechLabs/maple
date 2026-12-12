@@ -214,7 +214,13 @@ describe("product events", () => {
 	})
 
 	it("points a histogram metric at its bucket distribution, and no other metric type", () => {
-		const render = (metricType: "histogram" | "gauge") =>
+		const render = (
+			metricType: "histogram" | "gauge",
+			scope: {
+				environments?: ReadonlyArray<string>
+				attributeFilters?: ReadonlyArray<{ key: string; value: string; mode: "equals" }>
+			} = {},
+		) =>
 			renderToolDoc(
 				renderQueryData({
 					timeRange: { start: "2026-11-20 10:00:00", end: "2026-11-20 11:00:00" },
@@ -225,6 +231,7 @@ describe("product events", () => {
 						metricName: "http.server.request.duration",
 						metricType,
 						serviceName: "checkout",
+						...scope,
 					},
 					unit: "number",
 					result: { kind: "breakdown", data: [{ name: "checkout", value: 0.2 }] },
@@ -234,6 +241,21 @@ describe("product events", () => {
 			'get_metric_distribution start_time="2026-11-20 10:00:00" end_time="2026-11-20 11:00:00" metric_name="http.server.request.duration" metric_type="histogram" service="checkout"',
 		)
 		expect(render("gauge")).not.toContain("get_metric_distribution")
+
+		// One environment carries over; a scope the tool cannot express is said to be broader.
+		const oneEnvironment = render("histogram", { environments: ["prod"] })
+		expect(oneEnvironment).toContain('service="checkout" environment="prod"')
+		expect(oneEnvironment).not.toContain("broader than this chart")
+		expect(render("histogram")).not.toContain("broader than this chart")
+		expect(render("histogram", { environments: ["prod", "staging"] })).toContain(
+			"broader than this chart",
+		)
+		expect(
+			render("histogram", {
+				environments: ["prod"],
+				attributeFilters: [{ key: "http.route", value: "/pay", mode: "equals" }],
+			}),
+		).toContain("broader than this chart")
 	})
 })
 

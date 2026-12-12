@@ -325,6 +325,7 @@ describeWithChdb("histogram distribution and exemplars", () => {
 		insertRecordedRows(db)
 		insertSignedExemplar(db)
 		insertBucketless(db)
+		insertReadWorld()
 	})
 
 	afterAll(() => {
@@ -607,7 +608,6 @@ describeWithChdb("histogram distribution and exemplars", () => {
 	}
 
 	test("the agent read sums each range over the window and names the declared unit", async () => {
-		insertReadWorld()
 		const result = await read(READ_ORG)
 		expect(result._tag).toBe("found")
 		if (result._tag !== "found") return

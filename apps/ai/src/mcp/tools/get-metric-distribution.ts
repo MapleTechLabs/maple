@@ -256,6 +256,7 @@ export function registerGetMetricDistributionTool(server: McpToolRegistrar) {
 				metricName: params.metric_name,
 				metricType: result.metricType,
 				unit: result.unit,
+				...(result.declaredUnits.length > 1 ? { conflictingUnits: result.declaredUnits } : undefined),
 				timeRange: { start: st, end: et },
 				filters: {
 					...Option.match(Option.fromUndefinedOr(params.service), {
@@ -266,9 +267,14 @@ export function registerGetMetricDistributionTool(server: McpToolRegistrar) {
 						onNone: () => undefined,
 						onSome: (environment) => ({ environment }),
 					}),
-					...(attributeFilters.length === 0
-						? undefined
-						: { attributeFilterCount: attributeFilters.length }),
+					...Option.match(Option.fromUndefinedOr(params.attribute_key), {
+						onNone: () => undefined,
+						onSome: (attributeKey) => ({ attributeKey }),
+					}),
+					...Option.match(Option.fromUndefinedOr(params.attribute_value), {
+						onNone: () => undefined,
+						onSome: (attributeValue) => ({ attributeValue }),
+					}),
 				},
 				total,
 				buckets: withShares(Arr.take(result.buckets, MAX_BUCKETS), total),
@@ -291,17 +297,42 @@ export function registerGetMetricDistributionTool(server: McpToolRegistrar) {
 			const header = unitHeader(output.unit)
 			const scope: ReadonlyArray<readonly [string, string | undefined]> = [
 				["Metric", `${output.metricName} (${output.metricType})`],
-				["Unit", output.unit === "" ? "none declared" : untrustedName(output.unit, 40)],
+				[
+					"Unit",
+					output.conflictingUnits !== undefined
+						? `not labelled: declared as ${Arr.join(
+								Arr.map(output.conflictingUnits, (unit) => untrustedName(unit, 40)),
+								" and ",
+							)}`
+						: output.unit === ""
+							? "none declared"
+							: untrustedName(output.unit, 40),
+				],
 				["Time range", `${output.timeRange.start} to ${output.timeRange.end}`],
 				["Service", output.filters.service],
 				["Environment", output.filters.environment],
+				[
+					"Label",
+					Option.getOrUndefined(
+						Option.map(Option.fromUndefinedOr(output.filters.attributeKey), (key) =>
+							output.filters.attributeValue === undefined
+								? `${untrustedName(key, 80)} is set`
+								: `${untrustedName(key, 80)} = ${untrustedName(output.filters.attributeValue, 80)}`,
+						),
+					),
+				],
 			]
+			// Every filter of this read, so a follow-up reads the same series.
 			const window = {
 				start_time: output.timeRange.start,
 				end_time: output.timeRange.end,
 				service: output.filters.service,
 				environment: output.filters.environment,
+				attribute_key: output.filters.attributeKey,
+				attribute_value: output.filters.attributeValue,
 			}
+			// The cap cuts the highest ranges, so past it "fullest" only speaks for the listed ones.
+			const fullestNoun = output.truncated ? "Fullest listed" : "Fullest"
 			if (output.buckets.length === 0) {
 				return {
 					title: "Metric Distribution",
@@ -339,11 +370,15 @@ export function registerGetMetricDistributionTool(server: McpToolRegistrar) {
 					: "A range is (lower, upper]: above the lower bound, up to and including the upper bound.",
 				"Buckets with no observations in the window are left out.",
 				"Running share: the share of observations in that range and every range listed above it. Where it reaches 50%, 95% and 99% is a bucket edge, not an interpolated percentile: query_data source=metrics metric=p95 estimates inside the bucket.",
-				...(output.unit === ""
+				...(output.conflictingUnits !== undefined
 					? [
-							"The metric declares no unit: the bounds are in whatever unit its values were recorded in.",
+							"The metric is declared with more than one unit, and the catalog does not say which series use which, so the bounds carry no unit and series in different units may be merged here. Filter by service to read one unit.",
 						]
-					: []),
+					: output.unit === ""
+						? [
+								"The metric declares no unit: the bounds are in whatever unit its values were recorded in.",
+							]
+						: []),
 				...(output.mixedLayouts
 					? [
 							"Series with different bucket bounds were merged, so ranges overlap and a running share is a floor (at least that share is at or below the bound). Filter by service or attribute_key to read one layout.",
@@ -362,7 +397,7 @@ export function registerGetMetricDistributionTool(server: McpToolRegistrar) {
 									"Observations",
 									`50% reached${header}`,
 									`95% reached${header}`,
-									`Fullest range${header}`,
+									`${fullestNoun} range${header}`,
 								],
 								Arr.map(slices, (slice) => {
 									const cells = withShares(
@@ -395,7 +430,7 @@ export function registerGetMetricDistributionTool(server: McpToolRegistrar) {
 						`**${formatNumber(output.total)} observations.** The running share reaches ${edges}.` +
 							(fullest === undefined
 								? ""
-								: ` Fullest bucket: ${rangeLabel(fullest, output.metricType)}${suffix} with ${formatPercent(fullest.share)}.`),
+								: ` ${fullestNoun} bucket: ${rangeLabel(fullest, output.metricType)}${suffix} with ${formatPercent(fullest.share)}.`),
 					),
 					doc.table(
 						[`Range${header}`, "Count", "Share", "Running share"],
@@ -443,6 +478,12 @@ export function registerGetMetricDistributionTool(server: McpToolRegistrar) {
 							start_time: output.timeRange.start,
 							end_time: output.timeRange.end,
 							service: output.filters.service,
+							// query_data takes a list, and with none it adds every environment together.
+							environments: Option.getOrUndefined(
+								Option.map(Option.fromUndefinedOr(output.filters.environment), Arr.of),
+							),
+							attribute_key: output.filters.attributeKey,
+							attribute_value: output.filters.attributeValue,
 						},
 						"p95 over time, interpolated inside the bucket",
 					),

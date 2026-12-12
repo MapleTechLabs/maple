@@ -70,6 +70,20 @@ const fixtures: FixtureRule[] = [
 		rows: [catalogRow("quiet.metric", "histogram", "")],
 	},
 	{ match: (sql) => isDistributionRead(sql) && names("quiet.metric")(sql), rows: [] },
+	// Two services declare the same name in different units.
+	{
+		match: (sql) => isCatalogRead(sql) && names("two.units")(sql),
+		rows: [catalogRow("two.units", "histogram", "ms"), catalogRow("two.units", "histogram", "s")],
+	},
+	{
+		match: (sql) => isCatalogRead(sql) && names("wide.metric")(sql),
+		rows: [catalogRow("wide.metric", "histogram")],
+	},
+	// More ranges than the cap, and the fullest of them is the last, which the cap cuts.
+	{
+		match: (sql) => isDistributionRead(sql) && names("wide.metric")(sql),
+		rows: Array.from({ length: 201 }, (_, index) => cell("00", index, index + 1, index === 200 ? 50 : 1)),
+	},
 	// Two services with different bounds ([10, 20] and [15]): their ranges overlap.
 	{
 		match: (sql) => isCatalogRead(sql) && names("mixed.metric")(sql),
@@ -236,9 +250,34 @@ describe("get_metric_distribution", () => {
 		expect(text).toContain("none declared")
 	})
 
+	it("leaves the bounds unlabelled when the metric is declared in more than one unit", async () => {
+		const result = await call({ metric_name: "two.units", ...window })
+		const output = decode(result.structuredContent)
+		expect(output.unit).toBe("")
+		expect(output.conflictingUnits).toEqual(["ms", "s"])
+		const text = markdown(result)
+		expect(text).toContain('not labelled: declared as "ms" and "s"')
+		expect(text).toContain("declared with more than one unit")
+		expect(text).toContain("| Range | Count | Share | Running share |")
+		expect(
+			decode((await call({ metric_name: "mixed.metric", ...window })).structuredContent),
+		).not.toHaveProperty("conflictingUnits")
+	})
+
+	it("only calls a bucket the fullest listed one when the cap cut higher ranges", async () => {
+		const result = await call({ metric_name: "wide.metric", ...window })
+		const output = decode(result.structuredContent)
+		expect(output.truncated).toBe(true)
+		expect(output.buckets).toHaveLength(200)
+		expect(output.total).toBe(250)
+		const text = markdown(result)
+		expect(text).toContain("Fullest listed bucket: (0, 1] s")
+		expect(text).not.toContain(" Fullest bucket:")
+	})
+
 	it("scopes the read to the service, environment and attribute filter", async () => {
 		const before = issued.length
-		await call({
+		const result = await call({
 			metric_name: "http.server.request.duration",
 			metric_type: "histogram",
 			service: "checkout",
@@ -251,5 +290,20 @@ describe("get_metric_distribution", () => {
 		expect(read).toContain("checkout")
 		expect(read).toContain("production")
 		expect(read).toContain("/pay")
+
+		// Every follow-up reads the same series: the label and the environment go with it.
+		const output = decode(result.structuredContent)
+		expect(output.filters).toEqual({
+			service: "checkout",
+			environment: "production",
+			attributeKey: "http.route",
+			attributeValue: "/pay",
+		})
+		const text = markdown(result)
+		expect(text).toContain('Label: "http.route" = "/pay"')
+		const label = 'environment="production" attribute_key="http.route" attribute_value="/pay"'
+		expect(text).toContain(`${label} over_time=true`)
+		expect(text).toMatch(new RegExp(`get_metric_exemplars .*${label.replaceAll("/", "\\/")}`))
+		expect(text).toMatch(/query_data .*environments=\["production"\] attribute_key="http.route"/)
 	})
 })

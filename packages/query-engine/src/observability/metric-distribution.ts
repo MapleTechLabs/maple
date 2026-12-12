@@ -54,8 +54,13 @@ export type MetricDistributionResult =
 	| {
 			readonly _tag: "found"
 			readonly metricType: HistogramMetricType
-			/** The unit the metric declares (UCUM, as its SDK sent it), "" when it declares none. */
+			/** The one unit the metric declares (UCUM, as its SDK sent it); "" when none, or several. */
 			readonly unit: string
+			/**
+			 * Every unit the selected services declare this metric with, newest first. More than one
+			 * means the bounds cannot be labelled: the catalog does not say which series use which.
+			 */
+			readonly declaredUnits: ReadonlyArray<string>
 			/** Non-empty buckets over the whole window, ascending by upper bound. */
 			readonly buckets: ReadonlyArray<MetricDistributionBucket>
 			/** The same buckets per time bucket, oldest first. */
@@ -204,16 +209,24 @@ export const metricDistribution = Effect.fn("Observability.metricDistribution")(
 			}
 		},
 	)
-	// Catalog rows come most recently seen first, so the newest declared unit wins.
-	const unit = Option.getOrElse(
-		Arr.findFirst(
+	// The catalog has no environment or label dimension, so with two units on record nothing says
+	// which the filtered series use: the bounds then go unlabelled instead of under the newest.
+	const declaredUnits = Arr.dedupe(
+		Arr.filter(
 			Arr.map(
 				Arr.filter(exact, (row) => row.metricType === metricType),
 				(row) => Str.trim(row.metricUnit),
 			),
 			Str.isNonEmpty,
 		),
-		() => "",
 	)
-	return { _tag: "found", metricType, unit, buckets, slices } satisfies MetricDistributionResult
+	const unit = declaredUnits.length === 1 ? (declaredUnits[0] ?? "") : ""
+	return {
+		_tag: "found",
+		metricType,
+		unit,
+		declaredUnits,
+		buckets,
+		slices,
+	} satisfies MetricDistributionResult
 })
