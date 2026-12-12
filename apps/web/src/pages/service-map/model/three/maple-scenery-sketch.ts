@@ -22,6 +22,8 @@ export interface Pose {
 	rotation?: Vec3
 	scale?: Vec3 | number
 	color: string
+	/** Fine relief gets its contrast from adjacent faces, without extra ink. */
+	outline?: boolean
 }
 
 const toneOf = (x: number, y: number, z: number) =>
@@ -39,21 +41,33 @@ export function createSketch() {
 			new THREE.Quaternion().setFromEuler(new THREE.Euler(...rotation)),
 			typeof scale === "number" ? new THREE.Vector3(scale, scale, scale) : new THREE.Vector3(...scale),
 		)
+	// Transform directly into the batch. A workshop has hundreds of small
+	// fittings, so avoid cloning a geometry and computing its normals per fitting.
+	const a = new THREE.Vector3(),
+		b = new THREE.Vector3(),
+		c = new THREE.Vector3()
+	const ab = new THREE.Vector3(),
+		ac = new THREE.Vector3()
 	const solid = (geometry: THREE.BufferGeometry, pose: Pose) => {
 		const matrix = matrixOf(pose)
-		const shell = (geometry.index ? geometry.toNonIndexed() : geometry.clone()).applyMatrix4(matrix)
-		shell.computeVertexNormals()
-		const position = shell.getAttribute("position")
-		const normal = shell.getAttribute("normal")
+		const positions = geometry.getAttribute("position")
+		const index = geometry.index
+		const count = index?.count ?? positions.count
+		const read = (v: THREE.Vector3, i: number) =>
+			v.fromBufferAttribute(positions, index?.getX(i) ?? i).applyMatrix4(matrix)
 		tint.set(pose.color)
-		for (let i = 0; i < position.count; i++) {
-			const tone = toneOf(normal.getX(i), normal.getY(i), normal.getZ(i))
-			faces.push(position.getX(i), position.getY(i), position.getZ(i))
-			colors.push(tint.r * tone, tint.g * tone, tint.b * tone)
+		for (let i = 0; i < count; i += 3) {
+			read(a, i)
+			read(b, i + 1)
+			read(c, i + 2)
+			const n = ab.subVectors(b, a).cross(ac.subVectors(c, a)).normalize()
+			const tone = toneOf(n.x, n.y, n.z)
+			faces.push(a.x, a.y, a.z, b.x, b.y, b.z, c.x, c.y, c.z)
+			for (let j = 0; j < 3; j++) colors.push(tint.r * tone, tint.g * tone, tint.b * tone)
 		}
+		if (pose.outline === false || geometry instanceof THREE.IcosahedronGeometry) return
 		const edges = new THREE.EdgesGeometry(geometry, 20).applyMatrix4(matrix)
 		ink.push(...edges.getAttribute("position").array)
-		shell.dispose()
 		edges.dispose()
 	}
 	/** Flat triangles facing the sky, e.g. water, already in world space. */

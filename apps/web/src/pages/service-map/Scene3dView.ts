@@ -1,6 +1,7 @@
 // Effect UI is a public preview: every API is experimental by design here.
 // @effect-diagnostics experimentalApiUsage:off
 import { encodeJson } from "@maple/views/data/request-key"
+import { FlightView } from "./FlightView"
 import { liveTopology } from "./model/three/live-topology"
 import { mapPalette, paperBackground } from "./model/three/palette"
 import {
@@ -9,6 +10,7 @@ import {
 	formatLatency,
 	formatRate,
 	HEALTH_COLOR,
+	health,
 	HEALTH_LABEL,
 } from "./model/three/spatial-layout"
 import type { Edge3D, Topology3D } from "./model/three/types"
@@ -73,7 +75,7 @@ const VIEW_COPY = {
 // rewrites inline style every frame, keeping only position and colour.
 const NAIL =
 	"before:absolute before:top-1/2 before:size-[2px] before:-translate-y-1/2 before:rounded-full before:bg-current after:absolute after:top-1/2 after:size-[2px] after:-translate-y-1/2 after:rounded-full after:bg-current"
-const SIGN_CLASS = "rounded-xs px-1.5 font-medium"
+const SIGN_CLASS = "items-center gap-1 rounded-sm py-px px-1.5 font-semibold shadow-raised"
 const TAG_CLASS =
 	"rounded-l-lg-inset rounded-r-xs border-current/50 pr-1 pl-2.5 before:absolute before:top-1/2 before:left-[3px] before:size-[3px] before:-translate-y-1/2 before:rounded-full before:border before:border-current/70 after:absolute after:bottom-full after:left-[4px] after:h-1.5 after:w-px after:bg-current/50"
 const PLANK_CLASS = `rounded-xs px-2.5 py-px font-semibold before:left-[4px] after:right-[4px] ${NAIL}`
@@ -127,6 +129,16 @@ export const topologyOf = (map: ServiceMap.Model): Topology3D => {
 
 const perspectiveBar = <M>(h: Html.H<M>, { model, reducedMotion, grants, toMessage }: ViewportOptions<M>) => {
 	const flowing = model.traffic ?? !reducedMotion
+	if (model.flight !== null)
+		return HStack(h, {
+			gap: "2",
+			align: "center",
+			className: stripClass("head", "shrink-0 h-11"),
+		}).children(
+			Icon(h, "PaperPlaneIcon"),
+			h.strong.class("text-xs").children("Maple Air"),
+			Typography(h, { size: "2xs", tone: "muted", as: "span" }).children("Island mail route"),
+		)
 	return HStack(h, {
 		gap: "2",
 		align: "center",
@@ -210,7 +222,7 @@ const nodeLabels = <M>(
 		return Pressable(h, {
 			isSelected,
 			label: `Select ${node.label}${badge ? `, ${badge.label}` : ""}`,
-			className: `pointer-events-auto absolute top-0 left-0 flex max-w-40 border font-mono text-4xs leading-normal whitespace-nowrap focus-visible:outline-2 focus-visible:outline-ring focus-visible:ring-0 ${SIGN_CLASS} ${isSelected ? "border-current" : "border-current/60 hover:border-current active:border-current"}`,
+			className: `pointer-events-auto absolute top-0 left-0 flex max-w-40 border font-mono text-3xs leading-normal whitespace-nowrap focus-visible:outline-2 focus-visible:outline-ring focus-visible:ring-0 ${SIGN_CLASS} ${isSelected ? "border-current" : "border-current/60 hover:border-current active:border-current"}`,
 		})
 			.attr("title", badge ? `${node.label} · ${badge.label}` : node.label)
 			.key(node.id)
@@ -222,7 +234,12 @@ const nodeLabels = <M>(
 				),
 			)
 			.on("click", toMessage(Message.PickedNode({ nodeId: isSelected ? null : node.id })))
-			.children(MiddleTruncate(h, { text: node.label, tail: 10 }))
+			.children(
+				h.span
+					.class("size-1.5 shrink-0 rounded-full")
+					.attr("style", styleText({ backgroundColor: HEALTH_COLOR[health(node.errorRate)] })),
+				MiddleTruncate(h, { text: node.label, tail: 10 }),
+			)
 	})
 }
 
@@ -294,6 +311,7 @@ const canvas = <M>(
 		model: Model
 		flowing: boolean
 		isDark: boolean
+		reducedMotion: boolean
 		entities: ReadonlyArray<WorldEntity>
 	},
 	toMessage: (message: Message) => M,
@@ -315,6 +333,11 @@ const canvas = <M>(
 			h.div.attr("style", styleText({ width: "100%", height: "100%" })).children(
 				h.canvas
 					.attr("style", styleText({ display: "block" }))
+					.attr("tabindex", "-1")
+					.attr(
+						"aria-label",
+						input.model.flight === null ? "3D service map" : "Maple Air flight controls",
+					)
 					.attr(TOPOLOGY_ATTRIBUTE, encodeJson(input.topology))
 					.attr(
 						STATE_ATTRIBUTE,
@@ -324,6 +347,9 @@ const canvas = <M>(
 							flowing: input.flowing,
 							dark: input.isDark,
 							editing: input.model.isEditing,
+							flight: input.model.flight,
+							sound: input.model.sound,
+							reducedMotion: input.reducedMotion,
 						}),
 					)
 					.attr(COMMAND_ATTRIBUTE, encodeJson(input.model.command))
@@ -342,18 +368,29 @@ const sceneFailed = <M>(h: Html.H<M>) =>
 			),
 		)
 
-const overlays = <M>(h: Html.H<M>, toMessage: (message: Message) => M): ReadonlyArray<View.Content<M>> => {
+const overlays = <M>(
+	h: Html.H<M>,
+	isDark: boolean,
+	showLabels: boolean,
+	toMessage: (message: Message) => M,
+): ReadonlyArray<View.Content<M>> => {
 	const camera = (action: "reset" | "in" | "out") => toMessage(Message.ClickedCamera({ action }))
 
 	// Only the camera controls sit on the map; the view's name lives in the bar, the legend below.
 	return [
 		h.fieldset
 			.class(
-				`absolute bottom-3 left-3 flex flex-col gap-0.5 p-0.5 opacity-70 transition-opacity hover:opacity-100 active:opacity-100 focus-within:opacity-100 ${PANEL_CLASS}`,
+				`absolute bottom-3 left-3 flex flex-col gap-0.5 p-0.5 [&_button]:text-current opacity-90 transition-opacity hover:opacity-100 active:opacity-100 focus-within:opacity-100 ${PANEL_CLASS}`,
 			)
 			.attr("aria-label", "Camera controls")
 			.attr(LABEL, "overlay:controls")
 			.children(
+				IconButton(h, { size: "icon-xs", label: showLabels ? "Hide labels" : "Show labels" }, [
+					Icon(h, "EyeIcon"),
+				]).on("click", toMessage(Message.ClickedLabels())),
+				IconButton(h, { size: "icon-xs", label: isDark ? "Switch to daylight" : "Switch to night" }, [
+					Icon(h, isDark ? "SunIcon" : "MoonIcon"),
+				]).on("click", toMessage(Message.ClickedLight())),
 				IconButton(h, { size: "icon-xs", label: "Zoom in" }, ["+"]).on("click", camera("in")),
 				IconButton(h, { size: "icon-xs", label: "Zoom out" }, ["−"]).on("click", camera("out")),
 				IconButton(h, { size: "icon-xs", label: "Reset camera" }, [
@@ -400,7 +437,7 @@ export const Scene3dView = <M>(h: Html.H<M>, { model, map, grants, toMessage }: 
 /** The viewport over any topology. */
 export const ViewportView = <M>(h: Html.H<M>, options: ViewportOptions<M>) => {
 	const { model, topology, selectedId, toMessage } = options
-	const isDark = model.isDark ?? true
+	const isDark = model.night ?? model.isDark ?? true
 	const palette = mapPalette(isDark)
 	const flowing = model.traffic ?? !options.reducedMotion
 	const entities = Arr.map(optimisticEntities(model.world.value), ({ entity }) => entity)
@@ -414,7 +451,19 @@ export const ViewportView = <M>(h: Html.H<M>, options: ViewportOptions<M>) => {
 		: // The canvas waits for the saved world, so buildings never jump from the automatic layout.
 			model.isDark === null || isWorldPending
 			? h.div
-			: canvas(h, { topology, selectedId, model, flowing, isDark, entities }, toMessage)
+			: canvas(
+					h,
+					{
+						topology,
+						selectedId,
+						model,
+						flowing,
+						isDark,
+						entities,
+						reducedMotion: options.reducedMotion,
+					},
+					toMessage,
+				)
 	return VStack(h, { className: "h-full min-h-0" })
 		.attr("data-service-map-renderer", "3d")
 		.onMount(WatchSceneTheme().pipe(Mount.map(toMessage)))
@@ -441,13 +490,14 @@ export const ViewportView = <M>(h: Html.H<M>, options: ViewportOptions<M>) => {
 					Layer(h).attrs({
 						"aria-hidden": "true",
 						style: styleText({
-							"background-image": `radial-gradient(ellipse at center, transparent 58%, ${palette.paper} 100%)`,
+							"background-image": `radial-gradient(ellipse at center, transparent 63%, ${palette.paper}45 100%)`,
 						}),
 					}),
 					Layer(h, { clip: true })
+						.attr("data-labels", model.showLabels ? "shown" : "hidden")
 						.attr("aria-label", "Map nodes")
 						.children(
-							isWorldPending
+							isWorldPending || model.flight !== null
 								? []
 								: [
 										...nodeLabels(h, topology, selectedId, palette, toMessage),
@@ -462,7 +512,25 @@ export const ViewportView = <M>(h: Html.H<M>, options: ViewportOptions<M>) => {
 										...districtPlanks(h, layout.districts, model.perspective, palette),
 									],
 						),
-					overlays(h, toMessage),
+					model.flight === null
+						? overlays(h, isDark, model.showLabels, toMessage)
+						: FlightView(h, model, toMessage),
+					model.flight === null &&
+						!model.isEditing &&
+						!model.isFailed &&
+						!isWorldPending &&
+						topology.nodes.length > 0
+						? Arr.map(
+								[
+									["seaplane", "Board the seaplane"],
+									["lighthouse", "Toggle the lighthouse"],
+									["sailboat", "Signal from the sailboat"],
+									["campfire", "Stoke the campfire"],
+								] as const,
+								([id, label]) =>
+									Pressable(h, { className: "island-spot", label }).attr("data-island", id),
+							)
+						: null,
 					EditPanel(h, {
 						model,
 						topology,
@@ -480,30 +548,34 @@ export const ViewportView = <M>(h: Html.H<M>, options: ViewportOptions<M>) => {
 				className: "shrink-0 border-t px-4 py-2 text-3xs text-muted-foreground",
 			}).children(
 				h.span(
-					model.isEditing
-						? "Drag a building to move it · drag the ground to pan"
-						: "Drag to pan · scroll to zoom",
+					model.flight !== null
+						? "Steer with WASD, arrows or touch · Esc to pause"
+						: model.isEditing
+							? "Drag a building to move it · drag the ground to pan"
+							: "Drag to pan · scroll to zoom",
 				),
-				HStack(h, { gap: "3", wrap: true, as: "span" }).children(
-					h.span(
-						selectedId
-							? `${related?.size ?? 0} connected nodes · click the canvas to clear`
-							: options.sample === true
-								? "Narrow belts · calls / Wide belts · queues · sample traffic"
-								: "Rates over this window · ~ sampled estimate",
-					),
-					Arr.map(["healthy", "elevated", "degraded"] as const, (status) =>
-						HStack(h, { gap: "1", as: "span" }).children(
-							StatusDot(h, { tone: "custom" }).attr(
-								"style",
-								styleText({
-									backgroundColor: HEALTH_COLOR[status],
-								}),
+				model.flight !== null
+					? h.span("Quick pickups multiply your score")
+					: HStack(h, { gap: "3", wrap: true, as: "span" }).children(
+							h.span(
+								selectedId
+									? `${related?.size ?? 0} connected nodes · click the canvas to clear`
+									: options.sample === true
+										? "Crates · calls / Logs · queues / Sap · databases / Mail · external"
+										: "Rates over this window · ~ sampled estimate",
 							),
-							HEALTH_LABEL[status],
+							Arr.map(["healthy", "elevated", "degraded"] as const, (status) =>
+								HStack(h, { gap: "1", as: "span" }).children(
+									StatusDot(h, { tone: "custom" }).attr(
+										"style",
+										styleText({
+											backgroundColor: HEALTH_COLOR[status],
+										}),
+									),
+									HEALTH_LABEL[status],
+								),
+							),
 						),
-					),
-				),
 			),
 		)
 }

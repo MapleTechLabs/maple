@@ -47,6 +47,17 @@ export function drawPlant(
 ) {
 	const { kind, x, z, seed, size } = plant
 	const hue = hash(x, z * 3) * 5
+	// A pool of shade beneath each crown, baked into the same meadow draw.
+	if (kind === "maple" || kind === "birch" || kind === "pine" || kind === "spruce") {
+		const shade = fade(palette.plinth, palette.ink, 0.55)
+		const y = floor - 0.004
+		const edge = (i: number): Vec3 => [
+			x + size * (0.18 + Math.cos((i * Math.PI) / 4) * 0.5),
+			y,
+			z + size * Math.sin((i * Math.PI) / 4) * 0.39,
+		]
+		for (let i = 0; i < 8; i++) sketch.flat([x, y, z, ...edge(i + 1), ...edge(i)], shade)
+	}
 	const { part, stroke } = placer(
 		sketch,
 		[x, floor, z],
@@ -200,6 +211,7 @@ export function drawCreek(
 	palette: InkPalette,
 	creek: Creek,
 	floor: number,
+	water: (faces: number[], from: number, to: number) => void,
 	/** Stretches hidden under other water, such as the lake it flows out of. */
 	submerged: (x: number, z: number) => boolean = () => false,
 ) {
@@ -215,7 +227,11 @@ export function drawCreek(
 			b = edge(i + 1)
 		const head = creek.samples[i + 1]
 		if (head !== undefined && submerged(head.x, head.z)) continue
-		sketch.flat([...a.left, ...a.right, ...b.left, ...b.left, ...a.right, ...b.right], palette.water)
+		water(
+			[...a.left, ...a.right, ...b.left, ...b.left, ...a.right, ...b.right],
+			(i * creek.length) / steps,
+			((i + 1) * creek.length) / steps,
+		)
 		sketch.lines([...a.left, ...b.left, ...a.right, ...b.right])
 		const seed = hash(i * 0.37, 5.1)
 		if (seed > 0.8) {
@@ -372,8 +388,12 @@ export function drawCampfire(sketch: Sketch, stock: Prototypes, palette: InkPale
 	}
 	for (const turn of [Math.PI / 4, -Math.PI / 4])
 		part(stock.log, [0, 0.06, 0], [0.045, 0.46, 0.045], palette.trunk, [0, turn, Math.PI / 2])
-	part(stock.tier, [0, 0.18, 0], [0.11, 0.24, 0.11], leaf(palette, 1))
-	part(stock.tier, [0.02, 0.16, 0.02], [0.06, 0.16, 0.06], palette.glow)
+	const ember = "#ff6727"
+	for (const side of [-1, 1]) {
+		part(stock.tier, [side * 0.105, 0.27, 0], [0.156, 0.41, 0.15], ember, [0, 0, -side * 0.26])
+	}
+	part(stock.tier, [0, 0.386, 0], [0.18, 0.63, 0.18], palette.glow, [0, 0, 0.14])
+	part(stock.tier, [0.046, 0.245, 0.115], [0.1, 0.32, 0.107], palette.tape)
 	for (const [x, z, turn] of [
 		[-0.75, 0.1, 0.2],
 		[0.15, 0.78, Math.PI / 2 - 0.15],
@@ -446,7 +466,7 @@ export function drawMeadow(
 	keep: (x: number, z: number) => boolean,
 ) {
 	const y = -0.15
-	const grass = fade(palette.plinth, palette.paper, 0.4)
+	const grass = fade(palette.plinth, palette.paper, 0.22)
 	const rimAt = (k: number): Vec3 => {
 		const [x, z] = meadow.point((k / meadow.count) * Math.PI * 2)
 		return [x, y, z]

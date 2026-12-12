@@ -34,13 +34,25 @@ function terrace(
 	})
 }
 
+const stepHeight = (i: number, x: number) => 0.34 + hash(i, x) * 0.14
+
+/** The drawing, beacon and its click target use the very same summit. */
+export function towerBase(hill: readonly Blob[]): Vec3 | null {
+	const foot = hill[0],
+		crown = hill.at(-1)
+	if (!foot || !crown) return null
+	const y = Arr.reduce(hill, BASE, (height, _, i) => height + stepHeight(i, foot.cx))
+	const offset = crown.radiusAt(Math.PI / 4) * 0.15 * Math.SQRT1_2
+	return [crown.cx + offset, y, crown.cz + offset]
+}
+
 /** The outcrop: stone faces where the steps crowd together, soil and moss where they
  * climb gently, rock ledges and boulders on the steps, trees, stair stones and a bench. */
 export function drawHill(sketch: Sketch, stock: Prototypes, palette: InkPalette, hill: ReadonlyArray<Blob>) {
 	const foot = hill[0],
 		crown = hill.at(-1)
 	if (foot === undefined || !crown) return
-	const heights = Arr.map(hill, (_, i) => 0.34 + hash(i, foot.cx) * 0.14)
+	const heights = Arr.map(hill, (_, i) => stepHeight(i, foot.cx))
 	const level = (i: number) => BASE + Arr.reduce(heights.slice(0, i), 0, (sum, h) => sum + h)
 	// The steep face is the side the upper steps crowd toward.
 	const sx = crown.cx - foot.cx,
@@ -79,6 +91,8 @@ export function drawHill(sketch: Sketch, stock: Prototypes, palette: InkPalette,
 		return drawStep(sketch, stock, palette, i, hill.length, y, open)
 	})
 	drawStair(sketch, stock, palette, hill, level, steepness)
+	const base = towerBase(hill)
+	if (base) drawTower(sketch, stock, palette, base)
 }
 
 /** A low mound in the meadow: one or two grassy steps tall enough to show a soil bank,
@@ -113,11 +127,17 @@ export function drawMound(
 }
 
 /** The lake: open water with an inked shore, reeds in clumps along it and a few lily pads. */
-export function drawLake(sketch: Sketch, stock: Prototypes, palette: InkPalette, lake: Blob) {
+export function drawLake(
+	sketch: Sketch,
+	stock: Prototypes,
+	palette: InkPalette,
+	lake: Blob,
+	water: (face: number[]) => void,
+) {
 	const y = BASE + 0.018
 	Arr.forEach(lake.outline, ([ax, az], k) => {
 		const [bx, bz] = lake.outline[(k + 1) % lake.outline.length] ?? [ax, az]
-		sketch.flat([lake.cx, y, lake.cz, bx, y, bz, ax, y, az], palette.water)
+		water([lake.cx, y, lake.cz, bx, y, bz, ax, y, az])
 		sketch.lines([ax, y, az, bx, y, bz])
 		if (hash(k, 7.7) < 0.8) return
 		// A clump of reeds just inside the shore, cattail heads on two of them.
@@ -183,7 +203,7 @@ export function drawPath(
 	}
 }
 
-/** Trees and rocks on one step: maples low down, pines higher up, a lookout bench on top. */
+/** Trees and rocks on one step: maples low down, pines higher up, a lighthouse on top. */
 function drawStep(
 	sketch: Sketch,
 	stock: Prototypes,
@@ -220,13 +240,35 @@ function drawStep(
 			scale: [1.2, 0.75, 1],
 			color: palette.stone,
 		})
-	const seat = top ? open(Math.PI * 0.25, 0.15) : null
-	if (!seat) return
-	// A lookout bench on the summit, facing the clearing and the camera.
-	const { part } = placer(sketch, [seat[0], y, seat[1]], Math.PI / 4)
-	part(stock.box, [0, 0.17, 0], [0.5, 0.04, 0.15], palette.kraft)
-	part(stock.box, [0, 0.28, -0.07], [0.5, 0.12, 0.03], palette.kraft)
-	for (const x of [-0.2, 0.2]) part(stock.box, [x, 0.08, 0], [0.04, 0.16, 0.13], palette.trunk)
+}
+
+/** The gallery rail wraps around the lantern, below the rotating light. */
+function drawTower(sketch: Sketch, stock: Prototypes, palette: InkPalette, base: Vec3) {
+	const { part, stroke } = placer(sketch, base, Math.PI / 4)
+	const red = palette.foliage[0] ?? palette.soil
+	for (let k = 0; k < 4; k++) {
+		const radius = 0.58 - k * 0.055
+		part(stock.log, [0, 0.34 + 0.67 * k, 0], [radius, 0.68, radius], k % 2 === 0 ? palette.birch : red)
+	}
+	part(stock.box, [0, 0.34, 0.55], [0.33, 0.67, 0.08], palette.iron)
+	part(stock.log, [0, 2.74, 0], [0.64, 0.16, 0.64], palette.iron)
+	part(stock.log, [0, 3.15, 0], [0.4, 0.7, 0.4], fade(palette.water, palette.iron, 0.56))
+	part(stock.log, [0, 3.49, 0], [0.55, 0.075, 0.55], palette.iron)
+	const rail = (i: number): Vec3 => [
+		0.595 * Math.sin((i * Math.PI) / 6),
+		3.045,
+		0.595 * Math.cos((i * Math.PI) / 6),
+	]
+	for (let i = 0; i < 12; i++) {
+		const [x, , z] = rail(i)
+		stroke([[x, 2.77, z], rail(i), rail(i), rail(i + 1)])
+	}
+	for (const h of [1.01, 1.7, 2.37]) {
+		part(stock.box, [0, h, 0.573 - h * 0.078], [0.115, 0.22, 0.065], palette.iron)
+	}
+	for (const dx of [-0.31, 0.31]) part(stock.box, [dx, 3.15, 0.21], [0.05, 0.7, 0.05], palette.iron)
+	part(stock.tier, [0, 3.83, 0], [0.66, 0.7, 0.66], red)
+	part(stock.bud, [0, 4.24, 0], 0.7, palette.glow)
 }
 
 /** Stone stairs up the gentle flank, two blocks at each step's edge. */

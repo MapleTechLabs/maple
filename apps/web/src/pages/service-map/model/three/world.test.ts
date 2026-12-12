@@ -3,7 +3,11 @@ import type { Edge3D, Node3D, Topology3D } from "./types"
 import * as THREE from "three"
 import { describe, expect, it } from "vitest"
 import { Array as Arr, Order } from "effect"
-import { layoutOf, makeWorld, type WorldInput, type WorldParts } from "./world"
+import { SERVICE_MAP_3D_TOPOLOGY as sample } from "../../../../lab/service-map-3d/fixture"
+import { makeScope } from "./kit"
+import { beltRuns } from "./factory-routing"
+import type { TransportProps } from "./belt-deck"
+import { layoutOf, makeWorld, transportSpecs, sceneParts, type WorldInput, type WorldParts } from "./world"
 
 const node = (id: string, throughput = 10): Node3D => ({
 	id,
@@ -67,6 +71,56 @@ const machines = (world: ReturnType<typeof makeWorld>) =>
 	new Map(Arr.map(world.machines.children, (child) => [String(child.userData.pickId), child]))
 
 describe("world reconciliation", () => {
+	it("builds a single switch at each merge and filters shared traffic on selection", () => {
+		const sampleLayout = layoutOf(sample, "atlas")
+		const runs = beltRuns(sampleLayout.links)
+		const capture = (selectedId: string | null) => {
+			const decks = new Map<string, TransportProps>()
+			const switches = new Set<string>()
+			const specs = transportSpecs(
+				input({ topology: sample, layout: sampleLayout, selectedId }),
+				"day",
+				{
+					...sceneParts,
+					transport: (_, props) => {
+						decks.set(props.span.key, props)
+						for (const t of props.stations) {
+							const location = Arr.join(
+								Arr.map(props.span.curve.getPointAt(t).toArray(), String),
+								",",
+							)
+							expect(switches.has(location)).toBe(false)
+							switches.add(location)
+						}
+						return new THREE.Group()
+					},
+				},
+			)
+			for (const spec of specs) spec.build(makeScope())
+			expect(switches.size).toBeGreaterThan(0)
+			expect(decks.size).toBe(runs.length)
+			return decks
+		}
+		const all = capture(null)
+		const selected = capture("checkout-api")
+		let filtered = false
+		for (const { span, links } of runs) {
+			const sum = Arr.reduce(links, 0, (n, l) => n + l.edge.callsPerSecond)
+			expect(all.get(span.key)?.link.edge.callsPerSecond).toBe(sum)
+			const incident = Arr.filter(
+				links,
+				(l) => l.source === "checkout-api" || l.target === "checkout-api",
+			)
+			const deck = selected.get(span.key)
+			expect(deck?.running()).toBe(incident.length > 0)
+			if (incident.length === 0 || incident.length === links.length) continue
+			filtered = true
+			expect(deck?.link.edge.callsPerSecond).toBe(
+				Arr.reduce(incident, 0, (n, l) => n + l.edge.callsPerSecond),
+			)
+		}
+		expect(filtered).toBe(true)
+	})
 	it("moving the selection rebuilds only machines whose highlight changed", () => {
 		const { parts, built } = fakeParts()
 		const world = makeWorld(parts)

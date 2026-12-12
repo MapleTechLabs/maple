@@ -1,7 +1,14 @@
 import { encodeJson } from "@maple/views/data/request-key"
-import { Array as Arr } from "effect"
+import { Array as Arr, Order } from "effect"
 import { type InkPalette, type MachineKind, sceneryPalette } from "./appearance"
-import { decorateRoutes, type FactoryLink, factoryRoutes, type RoutingTopology } from "./factory-routing"
+import {
+	beltRuns,
+	type BeltStyle,
+	decorateRoutes,
+	type FactoryLink,
+	factoryRoutes,
+	type RoutingTopology,
+} from "./factory-routing"
 import { connectedIds, type SpatialLayout, type SpatialView } from "./spatial-layout"
 import type { Topology3D } from "./types"
 import type * as THREE from "three"
@@ -105,32 +112,85 @@ export const sceneParts: WorldParts = {
 	machine: factoryMachine,
 }
 
-/** One belt per link, keyed by its route, edge metrics and highlight. */
+/** Selection and health follow the visible routes through a shared run.
+ * Keep a single cargo stream on the common trunk, even at a busy fan-in. */
 export const transportSpecs = (
 	input: WorldInput,
 	paletteKey: string,
 	parts: WorldParts = sceneParts,
 ): ReadonlyArray<EntitySpec> => {
 	const { selectedId, palette, flowing } = input
-	return Arr.map(input.layout.links, (link) => {
-		const active = link.edge.source === selectedId || link.edge.target === selectedId
-		const dimmed = Boolean(link.edge.dimmed) || (selectedId !== null && !active)
-		// `dimmed` already folds in the selection, so the key covers every input of `running`.
-		const running = () => flowing() && !dimmed && link.edge.callsPerSecond > 0
-		return {
-			id: link.id,
-			key: encodeJson([
-				link.kind,
-				link.geometryKey,
-				link.edge,
-				link.radius,
-				link.prominent,
-				active,
-				dimmed,
-				paletteKey,
-			]),
-			build: (scope) => parts.transport(scope, { link, active, dimmed, palette, running }),
+	const switches = new Set<string>()
+	const selectedLink = (l: FactoryLink) => l.source === selectedId || l.target === selectedId
+	// Give each turntable to a visible, flowing branch so a dimmed side
+	// branch cannot park the mechanism or obscure the highlighted route.
+	const runs = Arr.map(beltRuns(input.layout.links), ({ span, links }) => {
+		const selected = Arr.filter(links, selectedLink)
+		const active = selected.length > 0
+		const live = Arr.filter(active ? selected : links, (l) => !l.edge.dimmed)
+		const dimmed = live.length === 0 || (selectedId !== null && !active)
+		const members = live.length > 0 ? live : links
+		const priority = dimmed ? 2 : Arr.some(members, (l) => l.edge.callsPerSecond > 0) ? 0 : 1
+		return { span, links, members, active, dimmed, priority }
+	})
+	const ordered = Arr.sort(
+		runs,
+		Order.mapInput(Order.Number, (run: { priority: number }) => run.priority),
+	)
+	return Arr.flatMap(ordered, ({ span, links, members, active, dimmed }) => {
+		const main = members[0]
+		if (!main) return []
+		const rates = new Map<BeltStyle, number>()
+		for (const { style, edge } of members) {
+			if (edge.callsPerSecond > 0) rates.set(style, (rates.get(style) ?? 0) + edge.callsPerSecond)
 		}
+		const cargo = Array.from(rates)
+		const callsPerSecond = Arr.reduce(cargo, 0, (sum, [, rate]) => sum + rate)
+		const avgLatencyMs =
+			Arr.reduce(members, 0, (sum, l) => sum + l.edge.avgLatencyMs * l.edge.callsPerSecond) /
+			Math.max(0.001, callsPerSecond)
+		const errorRate = Math.max(...Arr.map(members, (l) => l.edge.errorRate))
+		const style = Arr.some(members, (l) => l.style === "freight") ? "freight" : main.style
+		const link: FactoryLink = {
+			...main,
+			id: span.key,
+			curve: span.curve,
+			geometryKey: span.key,
+			style,
+			kind: style === "freight" ? "conveyor" : "pipe",
+			radius: Math.max(...Arr.map(links, (l) => l.radius)),
+			edge: { ...main.edge, callsPerSecond, avgLatencyMs, errorRate },
+		}
+		const running = () => flowing() && !dimmed && callsPerSecond > 0
+		const stations: number[] = []
+		for (const end of [0, 1]) {
+			if (end === 0 ? span.inlet : span.outlet) continue
+			const location = span.curve.getPointAt(end)
+			const key = encodeJson(location.toArray())
+			if (switches.has(key)) continue
+			switches.add(key)
+			stations.push(end)
+		}
+		return [
+			{
+				id: span.key,
+				key: encodeJson([
+					span.key,
+					style,
+					cargo,
+					link.edge,
+					link.radius,
+					active,
+					dimmed,
+					paletteKey,
+					stations,
+					span.inlet,
+					span.outlet,
+				]),
+				build: (scope: Scope) =>
+					parts.transport(scope, { link, active, dimmed, palette, running, span, stations, cargo }),
+			},
+		]
 	})
 }
 
