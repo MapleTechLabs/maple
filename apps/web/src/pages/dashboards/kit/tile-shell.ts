@@ -7,6 +7,7 @@ import { isEmptyError, type WidgetDataState } from "../model/kit/data-state"
 import { NARROW_RANGE_LABEL } from "../model/kit/widget-data"
 import { typographyClass } from "@maple/views/kit/typography.helpers"
 import * as Chart from "@maple/views/charts/chart"
+import { currentLegendFocus } from "@maple/views/charts/timeseries-legend"
 import { Array as Arr, Option } from "effect"
 import type { View } from "effect/ui"
 import type { Html } from "effect/ui/html"
@@ -72,6 +73,7 @@ const headerLegend = <M>(
 	items: ReadonlyArray<LegendItem>,
 	interactive: ShellOptions<M>["legendInteractive"],
 ) => {
+	const focusedKey = currentLegendFocus(interactive?.focusedKey ?? Option.none(), items)
 	const visible = items.slice(0, MAX_HEADER_ITEMS)
 	const overflow = items.length - visible.length
 	return h.div
@@ -98,8 +100,8 @@ const headerLegend = <M>(
 					)
 				}
 				const isPinned = isOptionKey(interactive.pinnedKey, item.label)
-				const isFocused = isOptionKey(interactive.focusedKey, item.label)
-				const isMuted = Option.isSome(interactive.focusedKey) && !isFocused
+				const isFocused = isOptionKey(focusedKey, item.label)
+				const isMuted = Option.isSome(focusedKey) && !isFocused
 				return Pressable(h, {
 					className: cn(
 						"inline-flex min-w-0 max-w-full shrink cursor-pointer items-center gap-1.5 rounded-sm px-1 py-0.5 text-3xs text-muted-foreground transition-opacity duration-150 hover:text-foreground active:text-foreground focus-visible:outline focus-visible:outline-2 focus-visible:outline-ring select-none",

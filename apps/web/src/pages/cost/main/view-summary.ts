@@ -214,7 +214,7 @@ const Plot = (h: H, v: CostView, response: CostTimeseriesResponse) => {
 					mark: "area",
 					stacked: true,
 					curveType: "monotone",
-					showPoints: false,
+					showPoints: response.days.length === 1,
 					legend: "top",
 					legendClickAction: "isolate",
 					partialBadge: "estimated",

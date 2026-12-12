@@ -16,6 +16,28 @@ export const asFiniteNumber = (value: unknown): number => {
 	return Number.isFinite(parsed) ? parsed : 0
 }
 
+/** Each sign stacks out from zero, so a credit never covers a charge. */
+export const stackBases = (
+	row: TimeseriesRow,
+	series: ReadonlyArray<{ readonly key: string }>,
+	negativeAtZero?: ReadonlySet<string>,
+) => {
+	const bases: Record<string, number> = {}
+	let positive = 0
+	let negative = 0
+	for (const { key } of series) {
+		const value = asFiniteNumber(row[key])
+		if (value < 0 || (value === 0 && negativeAtZero?.has(key))) {
+			bases[key] = negative
+			negative += value
+		} else {
+			bases[key] = positive
+			positive += value
+		}
+	}
+	return bases
+}
+
 /** Credits reduce the displayed total, but only positive contributions have a share. */
 export const stackTotals = (row: TimeseriesRow, visibleKeys: ReadonlyArray<string>) => {
 	let total = 0

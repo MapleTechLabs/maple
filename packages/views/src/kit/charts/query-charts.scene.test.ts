@@ -131,6 +131,82 @@ describe("area and bar chart legends and tooltips", () => {
 			),
 	)
 
+	it.each(["isolate", "hide"] as const)(
+		"stats legend supports keyboard focus and the %s action",
+		(action) =>
+			expectSteps(
+				Effect.gen(function* () {
+					const StatsPage = page("StatsPage", (h, model) =>
+						AreaChart(h, {
+							model,
+							onMessage,
+							chartId: "stats",
+							data: series,
+							theme: {},
+							nowMs: NOW,
+							legend: "visible",
+							seriesStats: true,
+							legendClickAction: action,
+						}),
+					)
+					const s = yield* HtmlScene.make(StatsPage, {})
+					const web = role("button", { name: "web" })
+					s.expectMount(MeasureChartContainer())
+						.expectMount(timeSeriesMount("stats"))
+						.expectMount(MirrorTooltipBody())
+						.fire(web, "focus")
+						.expect(plotBox)
+						.toHaveAttribute("data-chart-spec", /"focusedKey":"s2"/)
+						.fire(web, "blur")
+						.expect(plotBox)
+						.toHaveAttribute("data-chart-spec", /^(?!.*"focusedKey")/)
+						.click(web)
+					if (action === "isolate") {
+						s.expect(web)
+							.toHaveAttribute("aria-pressed", "true")
+							.expect(plotBox)
+							.toHaveAttribute("data-chart-spec", /"focusedKey":"s2"/)
+							.expect(plotBox)
+							.toHaveAttribute("data-chart-spec", /"hidden":\[\]/)
+					} else {
+						s.expect(web)
+							.toHaveAttribute("aria-pressed", "false")
+							.expect(plotBox)
+							.toHaveAttribute("data-chart-spec", /"hidden":\["s2"\]/)
+					}
+				}),
+			),
+	)
+
+	it("ignores an old pin when refreshed data no longer contains that series", () =>
+		expectSteps(
+			Effect.gen(function* () {
+				const RefreshedPage = page("RefreshedPage", (h, model) =>
+					BarChart(h, {
+						model,
+						onMessage,
+						chartId: "refresh",
+						theme: {},
+						nowMs: NOW,
+						data: Option.isSome(model.highlightedKey)
+							? [{ bucket: "2024-01-01T00:00:00Z", api: 9, worker: 7 }]
+							: series,
+						legend: "top",
+						legendClickAction: "isolate",
+					}),
+				)
+				const s = yield* HtmlScene.make(RefreshedPage, {})
+				s.expectMount(MeasureChartContainer())
+					.expectMount(timeSeriesMount("refresh"))
+					.expectMount(MirrorTooltipBody())
+					.click(role("button", { name: "web" }))
+					.expect(role("button", { name: "worker" }))
+					.toHaveAttribute("class", /^(?!.*opacity-40)/)
+					.expect(plotBox)
+					.toHaveAttribute("data-chart-spec", /^(?!.*"focusedKey")/)
+			}),
+		))
+
 	it("a legend click hides its series from the area plot, a second shows it again", () =>
 		expectSteps(
 			Effect.gen(function* () {

@@ -5,7 +5,7 @@ import { focusCrosshair, focusDot } from "../plot/plot-focus"
 import { areaY, d3Curve, defineChart, dot, lineY, ruleY, type ChartValue } from "@tanstack/charts"
 import { decorative } from "@tanstack/charts/mark/decorative"
 import { curveMonotoneX } from "d3-shape"
-import { Option, Array as Arr, Record as Rec } from "effect"
+import { Option, Array as Arr } from "effect"
 import { thresholdMarks } from "./threshold-marks"
 import { ChartTooltip, type ChartSpec } from "../chart-spec"
 import {
@@ -16,7 +16,7 @@ import {
 	seriesDefinitionsOf,
 	timeseriesYAxis,
 } from "../timeseries"
-import { asFiniteNumber, formatShare, stackTotals, type TimeseriesRow } from "../timeseries-rows"
+import { asFiniteNumber, formatShare, stackBases, stackTotals, type TimeseriesRow } from "../timeseries-rows"
 import { timeseriesXAxis } from "../plot/timeseries-axis"
 import type { BuiltChart } from "./built-chart"
 import {
@@ -50,27 +50,6 @@ interface Series {
 	readonly label: string
 	readonly color: string
 }
-
-/** Per row object, where each visible band starts. */
-const stackBases = (
-	rows: ReadonlyArray<TimeseriesRow>,
-	visible: ReadonlyArray<Series>,
-): ReadonlyMap<TimeseriesRow, Readonly<Record<string, number>>> =>
-	new Map(
-		Arr.map(rows, (row) => {
-			const perKey = Rec.fromEntries(
-				Arr.map(visible, (entry, index) => [
-					entry.key,
-					Arr.reduce(
-						visible.slice(0, index),
-						0,
-						(total, below) => total + asFiniteNumber(row[below.key]),
-					),
-				]),
-			)
-			return [row, perKey]
-		}),
-	)
 
 export const buildQueryBuilderArea = (spec: AreaSpec): BuiltChart<TimeseriesRow, ChartValue, number> => {
 	const isLine = spec.mark === "line"
@@ -120,7 +99,20 @@ export const buildQueryBuilderArea = (spec: AreaSpec): BuiltChart<TimeseriesRow,
 		}),
 	})
 	const yDomainFloor = yAxis.domain[0]
-	const bases = isStacked ? stackBases(plotRows, visible) : null
+	// Keep zeroes of a credit-only band on the negative stack as it tapers to zero.
+	const negativeAtZero = isStacked
+		? new Set(
+				Arr.filter(
+					visibleKeys,
+					(key) =>
+						Arr.every(plotRows, (row) => asFiniteNumber(row[key]) <= 0) &&
+						Arr.some(plotRows, (row) => asFiniteNumber(row[key]) < 0),
+				),
+			)
+		: undefined
+	const bases = isStacked
+		? new Map(Arr.map(plotRows, (row) => [row, stackBases(row, visible, negativeAtZero)] as const))
+		: null
 	const baseOf = (row: TimeseriesRow, key: string) => Math.max(yDomainFloor, bases?.get(row)?.[key] ?? 0)
 	const topOf = (row: TimeseriesRow, key: string) =>
 		isLine
@@ -243,15 +235,17 @@ export const buildQueryBuilderArea = (spec: AreaSpec): BuiltChart<TimeseriesRow,
 			...thresholdMarks(axis?.thresholds ?? [], plotRows.at(-1)?.date),
 			...paths,
 			...Arr.flatMap(visible, (entry) => {
-				if (isSeriesDimmed(entry.key)) return []
 				const indexes = dotIndexes.get(entry.key)
 				if (!indexes || indexes.size === 0) return []
-				const points = Arr.filter(solid, (_, index) => indexes.has(index))
+				const points = Arr.filter(plotRows.length === 1 ? plotRows : solid, (_, index) =>
+					indexes.has(index),
+				)
 				return [
 					dot(points, {
 						x: (row: TimeseriesRow) => row.date,
 						y: (row: TimeseriesRow) => topOf(row, entry.key),
 						r: 2.5,
+						...(isSeriesDimmed(entry.key) ? { fillOpacity: DIMMED_STROKE_OPACITY } : undefined),
 						fill: entry.color,
 					}),
 				]

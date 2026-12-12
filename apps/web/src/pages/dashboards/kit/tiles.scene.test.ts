@@ -9,7 +9,7 @@ import { Locator } from "effect/ui/testing"
 import { MeasureChartContainer, MirrorTooltipBody, MountChart } from "@maple/views/kit/charts/ChartMounts"
 import * as Chart from "@maple/views/charts/chart"
 import { ChartRuntime } from "@maple/views/charts/chart-runtime"
-import { Array as Arr, Effect, Schema, type Scope } from "effect"
+import { Array as Arr, Effect, Record as Rec, Schema, type Scope } from "effect"
 import { describe, it } from "vitest"
 import type { WidgetDataState } from "../model/kit/data-state"
 import { type TileContext, type TileWidget, widgetTile } from "./tiles"
@@ -252,6 +252,53 @@ describe("chart tile header", () => {
 					.toHaveAttribute("aria-pressed", "false")
 					.expect(plot)
 					.toHaveAttribute("data-chart-spec", /^(?!.*"focusedKey")/)
+			}),
+		))
+
+	it("recomputes the total when the plot legend hides and restores a series", () =>
+		expectSteps(
+			Effect.gen(function* () {
+				const widget: TileWidget = {
+					...stack,
+					display: { ...stack.display, chartPresentation: { legend: "right" } },
+				}
+				const s = yield* scene({ state, widget })
+				const web = HtmlLocator.role("button", { name: "web" })
+				expectChartMounts(s, widget.id)
+					.expect(readout)
+					.toHaveText("17")
+					.click(web)
+					.expect(readout)
+					.toHaveText("10")
+					.click(web)
+					.expect(readout)
+					.toHaveText("17")
+			}),
+		))
+
+	it("includes all series grouped under Other in the readout", () =>
+		expectSteps(
+			Effect.gen(function* () {
+				const values = Rec.fromEntries(Arr.makeBy(61, (index) => [`service-${index}`, 1] as const))
+				const s = yield* scene({
+					state: rows([
+						{ bucket: "2026-10-01 12:27:00", ...values },
+						{ bucket: "2026-10-01 12:28:00", ...values },
+					]),
+					widget: stack,
+				})
+				expectChartMounts(s, stack.id).expect(readout).toHaveText("61")
+			}),
+		))
+
+	it("omits a lone reading whose bucket duration is unknown", () =>
+		expectSteps(
+			Effect.gen(function* () {
+				const s = yield* scene({
+					state: rows([{ bucket: "2026-10-01 12:30:00", api: 18 }]),
+					widget: LINE,
+				})
+				expectChartMounts(s, LINE.id).expect(readout).toBeAbsent()
 			}),
 		))
 

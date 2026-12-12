@@ -14,7 +14,11 @@ import {
 	sortZeroSeriesLast,
 } from "../../charts/plot/series-stats"
 import { bucketSecondsOf, normaliseRows, scaleRates } from "../../charts/timeseries"
-import type { LegendSeries, TimeseriesLegendInputs } from "../../charts/timeseries-legend"
+import {
+	currentLegendFocus,
+	type LegendSeries,
+	type TimeseriesLegendInputs,
+} from "../../charts/timeseries-legend"
 import { Icon } from "../Icon"
 import { Pressable } from "../Pressable"
 import { HStack } from "../Stack"
@@ -42,6 +46,11 @@ type LegendLayout = Readonly<{
 
 const isOptionKey = (maybeKey: Option.Option<string>, key: string): boolean =>
 	Option.isSome(maybeKey) && maybeKey.value === key
+
+const legendClick = (layout: LegendLayout, key: string, keys: ReadonlyArray<string>) =>
+	layout.clickAction === "isolate"
+		? Message.ClickedLegendItem({ key })
+		: Message.ToggledLegendSeries({ key, keys })
 
 /** The legend's own head: its body's size and case, not the kit's column-label style. */
 const LEGEND_HEAD = "h-auto text-xs font-normal normal-case tracking-normal"
@@ -93,14 +102,7 @@ const CompactLegend = <M>(
 						title: entry.name ?? entry.label,
 						...(isIsolate ? { "aria-pressed": isPinned ? "true" : "false" } : undefined),
 					})
-					.on(
-						"click",
-						onMessage(
-							isIsolate
-								? Message.ClickedLegendItem({ key: entry.label })
-								: Message.ToggledLegendSeries({ key: entry.label, keys }),
-						),
-					)
+					.on("click", onMessage(legendClick(layout, entry.label, keys)))
 					.on(
 						"pointerenter",
 						onMessage(Message.ChangedActiveGroup({ maybeGroup: Option.some(entry.label) })),
@@ -144,6 +146,8 @@ const StatsTable = <M>(
 	series: ReadonlyArray<LegendSeries>,
 	stats: SeriesStatsMap,
 	hidden: ReadonlyArray<string>,
+	focusedSeries: Option.Option<string>,
+	pinnedSeries: Option.Option<string>,
 	unit: string | undefined,
 	layout: LegendLayout,
 	onMessage: (message: Message) => M,
@@ -180,27 +184,37 @@ const StatsTable = <M>(
 					Arr.map(series, (entry) => {
 						const entryStats = stats[entry.key] ?? null
 						const allZero = isAllZeroStats(entryStats)
+						const isHidden = hidden.includes(entry.label)
+						const isIsolate = layout.clickAction === "isolate"
+						const isPinned = isIsolate && isOptionKey(pinnedSeries, entry.label)
+						const isMuted =
+							isHidden ||
+							(Option.isSome(focusedSeries) && !isOptionKey(focusedSeries, entry.label))
+						const preview = onMessage(
+							Message.ChangedActiveGroup({ maybeGroup: Option.some(entry.label) }),
+						)
+						const clear = onMessage(Message.ChangedActiveGroup({ maybeGroup: Option.none() }))
 						return TableRow(
 							h,
 							cn(
 								"cursor-pointer select-none in-data-[variant=bare]:hover:bg-surface-sunken in-data-[variant=bare]:active:bg-surface-sunken",
-								hidden.includes(entry.label) && "opacity-40",
+								isMuted && "opacity-40",
+								isPinned && "bg-surface-sunken",
 							),
 						)
 							.key(entry.key)
-							.on("click", onMessage(Message.ToggledLegendSeries({ key: entry.label, keys })))
-							.on(
-								"pointerenter",
-								onMessage(
-									Message.ChangedActiveGroup({ maybeGroup: Option.some(entry.label) }),
-								),
-							)
-							.on(
-								"pointerleave",
-								onMessage(Message.ChangedActiveGroup({ maybeGroup: Option.none() })),
-							)
+							.on("pointerenter", preview)
+							.on("pointerleave", clear)
 							.children(
 								TableCell(h, "max-w-0 py-0.5 pl-0 pr-3 leading-4").children(
+									Pressable(h, {
+										label: entry.name ?? entry.label,
+										stretched: true,
+										isSelected: isIsolate ? isPinned : !isHidden,
+									})
+										.on("click", onMessage(legendClick(layout, entry.label, keys)))
+										.on("focus", preview)
+										.on("blur", clear),
 									HStack(h, { gap: "1.5", shrink: true, as: "span" }).children(
 										Swatch(h, { color: entry.color, round: true, className: "size-1.5" }),
 										h.span
@@ -275,8 +289,21 @@ export const TimeseriesLegend = <M>(
 		model.hiddenKeys,
 		Arr.map(series, (entry) => entry.label),
 	)
-	const focusedSeries = Option.orElse(model.activeGroup, () => model.highlightedKey)
+	const focusedSeries = currentLegendFocus(
+		Option.orElse(model.activeGroup, () => model.highlightedKey),
+		series,
+	)
 	return inputs.seriesStats
-		? StatsTable(h, sorted, stats, hidden, inputs.unit, layout, onMessage)
+		? StatsTable(
+				h,
+				sorted,
+				stats,
+				hidden,
+				focusedSeries,
+				model.highlightedKey,
+				inputs.unit,
+				layout,
+				onMessage,
+			)
 		: CompactLegend(h, sorted, hidden, focusedSeries, model.highlightedKey, layout, onMessage)
 }

@@ -3,6 +3,7 @@
 // BOUNDARY: chart tiles render whatever their endpoint answered; rows are untyped query results.
 import { AreaChart } from "@maple/views/kit/charts/AreaChart"
 import { BarChart } from "@maple/views/kit/charts/BarChart"
+import { hiddenChartKeys } from "@maple/views/charts/timeseries-legend"
 import { bucketBarSeries } from "@maple/views/charts/bar-chart"
 import { OTHER_LABEL } from "@maple/views/charts/series/bucket-series"
 import * as Chart from "@maple/views/charts/chart"
@@ -351,24 +352,21 @@ const headerReadoutOf = (
 	category: ChartCategory | undefined,
 	widget: Widget,
 	nowMs: number | null,
+	hiddenKeys: ReadonlyArray<string>,
 ): string | undefined => {
 	if (data === undefined || data.length === 0 || nowMs === null) return undefined
 	if (category !== "line" && category !== "area" && category !== "bar") return undefined
-	const prim = primitiveRows(data)
+	const prim = category === "bar" ? bucketBarSeries(primitiveRows(data)) : primitiveRows(data)
 	const { definitions } = seriesDefinitionsOf(prim)
 	if (definitions.length === 0) return undefined
 	const isStacked = category !== "line" && widget.display.stacked === true
 	if (definitions.length > 1 && !isStacked) return undefined
-	const keys = Arr.map(definitions, (definition) => definition.chartKey)
+	const hidden = hiddenChartKeys(hiddenKeys, definitions)
+	const keys = Arr.flatMap(definitions, ({ chartKey }) => (hidden.includes(chartKey) ? [] : [chartKey]))
 	const normalised = normaliseRows(prim, definitions)
-	if (normalised.length === 0) return undefined
-	const scaled = scaleRates(
-		normalised,
-		keys,
-		widget.display.unit,
-		bucketSecondsOf(normalised),
-		rateBasisOf(widget.dataSource),
-	)
+	const interval = bucketSecondsOf(normalised)
+	if (interval === undefined) return undefined
+	const scaled = scaleRates(normalised, keys, widget.display.unit, interval, rateBasisOf(widget.dataSource))
 	const firstPartial = findFirstPartialIndex(scaled, { now: nowMs })
 	const closedCount = firstPartial === -1 ? scaled.length : firstPartial
 	const row = scaled[closedCount - 1]
@@ -424,7 +422,7 @@ export const chartWidgetTile = <M>(
 			: undefined
 	const headerReadout =
 		category !== undefined && !isServiceChart(chartId)
-			? headerReadoutOf(data, category, widget, ctx.nowMs)
+			? headerReadoutOf(data, category, widget, ctx.nowMs, ctx.chart.hiddenKeys)
 			: undefined
 	// A tile that needs the chart runtime says it failed even while its data is still loading.
 	const runtimeFailed =

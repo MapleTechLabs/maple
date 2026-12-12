@@ -90,6 +90,19 @@ describe("cost derive", () => {
 		)
 	})
 
+	it("accumulates fractional cents before rounding the displayed total and share", () => {
+		const response = Schema.decodeSync(CostTimeseriesResponse)({
+			days: Arr.makeBy(30, (index) => `2026-11-${Str.padStart(String(index + 1), 2, "0")}`),
+			series: [{ key: "aws", other: false, total: 0.12, points: Arr.makeBy(30, () => 0.004) }],
+			estimatedFrom: null,
+			currency: "USD",
+		})
+		const cumulative = cumulativeChartRows(response, "provider")
+		expect(cumulative[0]?.AWS).toBe(0)
+		expect(cumulative.at(-1)?.AWS).toBeCloseTo(0.12)
+		expect(seriesShares(response, "provider")).toEqual({ AWS: "100%" })
+	})
+
 	it("credits reduce cumulative spend and only positive series contribute to legend shares", () => {
 		const response = Schema.decodeSync(CostTimeseriesResponse)({
 			days: ["2026-11-08", "2026-11-09"],

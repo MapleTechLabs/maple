@@ -18,6 +18,7 @@ import {
 import {
 	asFiniteNumber,
 	formatShare,
+	stackBases,
 	stackTotals,
 	type TimeseriesAxisContext,
 	type TimeseriesRow,
@@ -109,18 +110,13 @@ export const cellsOf = (
 			Arr.findLastIndex(visible, (entry) => asFiniteNumber(row[entry.key]) > 0),
 			() => -1,
 		)
+		const bases = stacked ? stackBases(row, visible) : undefined
 		return Arr.map(visible, (entry, entryIndex) => ({
 			row,
 			key: entry.key,
 			color: entry.color,
 			value: asFiniteNumber(row[entry.key]),
-			base: stacked
-				? Arr.reduce(
-						visible.slice(0, entryIndex),
-						0,
-						(sum, below) => sum + asFiniteNumber(row[below.key]),
-					)
-				: 0,
+			base: bases?.[entry.key] ?? 0,
 			partial,
 			top: topIndex === entryIndex,
 		}))

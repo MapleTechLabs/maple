@@ -1,6 +1,6 @@
 import { hiddenNamesIn } from "./chart"
 import { type RateBasis, type SeriesDefinition } from "./timeseries"
-import { Array as Arr } from "effect"
+import { Array as Arr, Option } from "effect"
 import type { IconName } from "../kit/icons.generated"
 
 // The timeseries legend: the compact legend or the Min/Max/Mean/Last table, below or beside the
@@ -22,6 +22,12 @@ export interface LegendSeries {
 	/** Optional compact secondary text beside the name (e.g. "46%"). */
 	readonly secondary?: string | undefined
 }
+
+/** A remembered pin may belong to a previous result. Keep it without muting the new legend. */
+export const currentLegendFocus = (
+	focus: Option.Option<string>,
+	series: ReadonlyArray<{ readonly label: string }>,
+) => Option.filter(focus, (label) => Arr.some(series, (entry) => entry.label === label))
 
 /**
  * The chart key matching a hovered/pinned legend label, or null when none matches.

@@ -3,6 +3,7 @@ import { Array as Arr, Option } from "effect"
 import { describe, expect, test } from "vitest"
 import { buildQueryBuilderArea } from "./area"
 import { buildQueryBuilderBar } from "./bar"
+import { linearYDomain } from "../plot/plot-scales"
 
 const bucket = "2026-10-01T00:00:00Z"
 const date = new Date(bucket)
@@ -21,18 +22,67 @@ const shared = {
 	timeZone: "UTC",
 }
 const bar = buildQueryBuilderBar({ _tag: "QueryBuilderBar", ...shared })
-const area = buildQueryBuilderArea({
+const areaSpec = {
 	_tag: "QueryBuilderArea",
 	...shared,
 	hidden: [],
 	chrome: { border: "gray", background: "white" },
 	containerWidth: 600,
 	gradientPrefix: "stack",
-})
+} as const
+const area = buildQueryBuilderArea(areaSpec)
 const flatten = (nodes: ReadonlyArray<SceneNode>): ReadonlyArray<SceneNode> =>
 	Arr.flatMap(nodes, (node) => (node.kind === "group" ? flatten(node.children) : [node]))
 
 describe("stacked series", () => {
+	test("charges and credits occupy opposite sides of zero in the plot and axis", () => {
+		expect(linearYDomain({ rows: shared.data, keys: ["api", "web", "credit"], stacked: true })).toEqual([
+			-20, 100,
+		])
+		const { tooltip: _tooltip, ...bands } = area.definition
+		if (!("marks" in bands)) throw new Error("Expected chart marks")
+		const nodes = flatten(createChartScene(bands, { width: 600, height: 200 }).nodes)
+		const bounds = (color: string) => {
+			const band = Option.getOrThrow(
+				Arr.findFirst(nodes, (node) => node.kind === "area" && node.style?.fill === color),
+			)
+			if (band.kind !== "area") throw new Error("Expected an area")
+			const ys = Arr.map(band.points, ([, y]) => y)
+			return { top: Math.min(...ys), bottom: Math.max(...ys) }
+		}
+		const charges = bounds("red")
+		const credits = bounds("blue")
+		expect(credits.top).toBeCloseTo(charges.bottom)
+		expect(credits.bottom).toBeGreaterThan(credits.top)
+	})
+
+	test.each(["line", "area"] as const)(
+		"a single %s reading keeps dimmed siblings visible, even when estimated",
+		(mark) => {
+			for (const partial of [false, true]) {
+				const built = buildQueryBuilderArea({
+					...areaSpec,
+					mark,
+					showPoints: true,
+					data: [{ bucket, api: 10, web: 20, partial }],
+				})
+				const { tooltip: _tooltip, ...definition } = built.definition
+				if (!("marks" in definition)) throw new Error("Expected chart marks")
+				const nodes = flatten(createChartScene(definition, { width: 600, height: 200 }).nodes)
+				expect(
+					Arr.flatMap(nodes, (node) =>
+						node.kind === "dot" && node.style?.stroke === undefined
+							? [[node.style?.fill, node.style?.fillOpacity ?? 1]]
+							: [],
+					),
+				).toEqual([
+					["red", 1],
+					["green", 0.18],
+				])
+			}
+		},
+	)
+
 	test("bar and area tooltips include credits in the net total and use only positive values for shares", () => {
 		const row = { bucket, date, s1: 60, s2: 40, s3: -20 }
 		const point = {

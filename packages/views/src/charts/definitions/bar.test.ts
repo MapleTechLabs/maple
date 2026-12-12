@@ -70,6 +70,11 @@ describe("cellsOf", () => {
 		expect(topsOf([row(0, { s1: 0, s2: 0, s3: 0 })])).toEqual([[]])
 	})
 
+	test("credits stack downward separately from positive charges", () => {
+		const cells = cellsOf([row(0, { s1: -10, s2: 40, s3: -15 })], SERIES, -1, true)
+		expect(Arr.map(cells, (cell) => cell.base)).toEqual([0, 0, -10])
+	})
+
 	test("a stacked cell starts where the series under it end", () => {
 		const cells = cellsOf([row(0, { s1: 5, s2: 3, s3: 2 })], SERIES, -1, true)
 

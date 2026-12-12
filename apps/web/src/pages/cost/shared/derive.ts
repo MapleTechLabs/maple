@@ -361,10 +361,9 @@ export const cumulativeChartRows = (
 		...Rec.fromEntries(
 			Arr.map(response.series, (series, position) => {
 				const point = series.points[index] ?? 0
-				const clean = isNegligible(point) ? 0 : point
-				const next = (running[position] ?? 0) + clean
+				const next = (running[position] ?? 0) + point
 				running[position] = next
-				return [labels[position] ?? series.key, next]
+				return [labels[position] ?? series.key, isNegligible(next) ? 0 : next]
 			}),
 		),
 		...(response.estimatedFrom !== null && day >= response.estimatedFrom ? { partial: true } : undefined),
@@ -378,9 +377,7 @@ export const seriesShares = (
 	sources: ReadonlyArray<CostSourceSummary> = [],
 ): Readonly<Record<string, string>> => {
 	const labels = seriesLabels(dimension, response.series, sources)
-	const totals = Arr.map(response.series, (series) =>
-		Arr.reduce(series.points, 0, (sum, point) => sum + (isNegligible(point) ? 0 : point)),
-	)
+	const totals = Arr.map(response.series, (series) => (isNegligible(series.total) ? 0 : series.total))
 	const positiveTotal = Arr.reduce(totals, 0, (sum, value) => sum + Math.max(0, value))
 	return Rec.fromEntries(
 		Arr.flatMap(response.series, (series, position) => {
