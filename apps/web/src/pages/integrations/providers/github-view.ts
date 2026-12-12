@@ -199,7 +199,9 @@ const ReviewPicker = (h: H, props: Props, model: GithubCardModel, status: Github
 							isDisabled: model.isSavingReview || lockReason !== undefined,
 							onToggle: Msg.ToggledReviewRepo({ repoId: repo.id }),
 						}),
-						h.span.class("min-w-0 flex-1 truncate").children(repo.fullName),
+						Typography(h, { size: "sm", truncate: true, className: "min-w-0 flex-1" }).children(
+							repo.fullName,
+						),
 						Typography(h, { size: "xs", tone: "muted" }).children(
 							pullRequestsNote(repo.pullRequestsOpened7d),
 						),
