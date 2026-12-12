@@ -14,6 +14,8 @@ export interface Qualifier {
 	readonly value: string
 	/** What it is, for the reason of a call that cannot apply it. */
 	readonly noun: string
+	/** Whether inspect_infra's entity carries it, so that tool's calls apply it. A node's cluster is not. */
+	readonly inspected: boolean
 }
 
 /** The resource attribute that names an entity on its spans and logs, and the value to match. */
@@ -37,8 +39,13 @@ export interface PivotTarget {
 	readonly details?: Readonly<Record<string, string>> | undefined
 }
 
-const qualifier = (key: string, noun: string, value: string | undefined): Qualifier | undefined =>
-	value === undefined || value === "" ? undefined : { key, value, noun }
+const qualifier = (
+	key: string,
+	noun: string,
+	value: string | undefined,
+	inspected = true,
+): Qualifier | undefined =>
+	value === undefined || value === "" ? undefined : { key, value, noun, inspected }
 
 const traced = (key: string, value: string, within?: Qualifier): Option.Option<ResourceFilter> =>
 	Option.some({ key, value, traced: true, within })
@@ -56,7 +63,7 @@ export const resourceFilterOf = (target: PivotTarget): Option.Option<ResourceFil
 			return traced(
 				"k8s.node.name",
 				target.name,
-				qualifier("k8s.cluster.name", "cluster", target.cluster),
+				qualifier("k8s.cluster.name", "cluster", target.cluster, false),
 			)
 		case "container":
 			// The name repeats across hosts; the id, when the collector reports it, does not.
@@ -110,7 +117,9 @@ export const tracesCall = (
 			: `${why} (matches this name in every ${filter.within.noun}; ${
 					narrowedBelow
 						? `the calls below add ${filter.within.key}`
-						: `inspect_infra on it gives calls narrowed by ${filter.within.key}`
+						: filter.within.inspected
+							? `inspect_infra on it gives calls narrowed by ${filter.within.key}`
+							: `query_data attribute_filters on ${filter.within.key} narrows it`
 				})`,
 	)
 

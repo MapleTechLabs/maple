@@ -1,6 +1,6 @@
 import { afterAll, beforeAll, describe, expect, it } from "vitest"
 import { Option, Schema, Array as Arr, String as Str } from "effect"
-import { resourceFilterOf } from "../../lib/infra-pivots"
+import { resourceFilterOf, tracesCall } from "../../lib/infra-pivots"
 import { DiagnoseServiceOutput, InspectInfraOutput, ListInfraOutput } from "@maple/domain/mcp-outputs"
 import type { McpToolResult } from "../types"
 import { installFakeWarehouse, restoreWarehouse, type FixtureRule } from "../../__evals__/fake-warehouse"
@@ -242,6 +242,14 @@ describe("inspect_infra", () => {
 		// A list has no narrowed call after this one, so it points at the tool that has them.
 		expect(flagged).toContain("inspect_infra on it gives calls narrowed by k8s.namespace.name")
 		expect(flagged).not.toContain("the calls below add")
+		// inspect_infra reads a node by name alone, so a node row does not promise its calls narrow.
+		const node = Option.map(
+			resourceFilterOf({ kind: "node", name: INFRA_WORLD.hotNode, cluster: INFRA_WORLD.cluster }),
+			(filter) => tracesCall(filter, WINDOW, "traces").why,
+		)
+		expect(Option.getOrNull(node)).toBe(
+			"traces (matches this name in every cluster; query_data attribute_filters on k8s.cluster.name narrows it)",
+		)
 		expect(markdown(await call("list_infra", { limit: 4 }))).not.toContain("search_traces")
 		// A container row has a name that repeats across hosts and no id: no traces call from the list.
 		expect(markdown(await call("list_infra", { kind: "containers" }))).not.toContain("search_traces")
