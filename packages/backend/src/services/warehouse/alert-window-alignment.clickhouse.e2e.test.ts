@@ -4,14 +4,18 @@ import * as Policy from "@maple/domain/policy"
 // ClickHouse at a tick that is NOT W-aligned and compare it with the window's rows.
 
 import { afterAll, assert, beforeAll, describe, it } from "@effect/vitest"
-import { ConfigProvider, Effect, Record as Rec, Schema, Array as Arr, String as Str } from "effect"
+import { ConfigProvider, Option, Effect, Record as Rec, Schema, Array as Arr, String as Str } from "effect"
 import { MetricName, OrgId, ServiceName, UserId } from "@maple/domain"
 import { makeEdgeCacheService, makeMemoryBackend, EdgeCacheService } from "@maple/cache"
 import { BucketCacheService } from "@maple/query-engine/caching"
 import { fakeCompiledQuery, makeWarehouseServiceStub } from "../../testing/warehouse-test-support"
 import { makeCachedExecute } from "./query-cached-execute"
 import { QueryEngineExecuteRequest, type QuerySpec } from "@maple/domain/query-engine"
-import { type AlertEvaluateRequest, makeQueryEngineEvaluate } from "@maple/query-engine/runtime"
+import {
+	type AlertEvaluateRequest,
+	makeQueryEngineEvaluate,
+	withAlertEvaluationScope,
+} from "@maple/query-engine/runtime"
 import { normalizeSqlForClickHouseClient } from "@maple/query-engine/execution"
 import {
 	applyRealMigrations,
@@ -300,6 +304,43 @@ describe.skipIf(!clickhouseE2eEnabled)("alert evaluation at a tick that is not w
 			}),
 		)
 	}
+
+	it.effect("combines complete log hours with raw edges, including late arrivals on the next tick", () =>
+		Effect.gen(function* () {
+			const query = {
+				kind: "timeseries",
+				source: "logs",
+				metric: "count",
+				bucketSeconds: 7200,
+				groupBy: ["service"],
+			} as const
+			const window = tickRequest(120, query)
+			// A body search forces raw reads. Every seeded log has this body.
+			const raw = tickRequest(120, { ...query, filters: { search: "hello" } })
+			const check = (end: number) =>
+				withAlertEvaluationScope(
+					Effect.gen(function* () {
+						const bounds = { startTime: chDateTime(end - 2 * HOUR_MS), endTime: chDateTime(end) }
+						const actual = yield* evaluate(tenant, { ...window, ...bounds })
+						assert.deepStrictEqual(actual, yield* evaluate(tenant, { ...raw, ...bounds }))
+						return Arr.findFirst(actual, (row) => row.groupKey === "late")
+					}),
+				)
+			assert.deepStrictEqual(yield* check(TICK_MS), Option.none())
+			yield* Effect.promise(() =>
+				clickhouseExec(
+					`INSERT INTO logs (OrgId, Timestamp, TimestampTime, ServiceName, Body)
+				 VALUES (${quote(tenant.orgId)}, ${quote(chDateTime(at(9, 30)))}, ${quote(chDateTime(at(9, 30)))}, 'late', 'hello')`,
+					database,
+				),
+			)
+			assert.deepStrictEqual(
+				yield* check(TICK_MS + MINUTE_MS),
+				Option.some({ groupKey: "late", value: 1, sampleCount: 1, hasData: true }),
+			)
+			yield* check(at(11, 0))
+		}),
+	)
 
 	it.effect("counts every log in a 5-minute window that crosses an epoch bucket", () =>
 		Effect.gen(function* () {
