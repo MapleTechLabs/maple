@@ -1,6 +1,6 @@
 import type { TimeseriesPoint } from "@maple/domain/query-engine"
 import { parseWarehouseDateTime } from "../datetime"
-import { alignedStarts, alignDown, type FillPlan } from "./ranges"
+import { fullyCovered, alignDown, type FillPlan } from "./ranges"
 import type { BucketCacheOutcome, BucketWindow, CachedBucket, FilledRange, SegmentRead } from "./types"
 
 export const mergePoints = (
@@ -16,9 +16,9 @@ export const mergePoints = (
 		}
 	}
 
-	// An unaligned leading partial bucket is always fetched fresh.
+	// Both partial edges belong to the fill, even if it returned no points.
 	for (const bucket of cached) {
-		if (bucket.endMs > startMs && bucket.startMs < endMs) addPoints(bucket.points, startMs, endMs)
+		if (fullyCovered(bucket, startMs, endMs)) addPoints(bucket.points, startMs, endMs)
 	}
 
 	// Keep the leading partial bucket. Clip each fill at its own exclusive end
@@ -37,17 +37,20 @@ export const cacheOutcome = (
 	plan: FillPlan,
 	fills: ReadonlyArray<FilledRange>,
 ): BucketCacheOutcome => {
-	const requested = new Set(alignedStarts(window.startMs, window.endMs, window.bucketMs))
-	const requestedBuckets = requested.size
-	// Count each requested start once, even if a segment contains duplicate buckets.
-	for (const bucket of plan.cached) requested.delete(bucket.startMs)
+	const { startMs, endMs, bucketMs } = window
+	const requestedBuckets =
+		endMs <= startMs ? 0 : Math.ceil(endMs / bucketMs) - Math.floor(startMs / bucketMs)
+	const hits = new Set<number>()
+	for (const bucket of plan.cached) {
+		if (fullyCovered(bucket, startMs, endMs)) hits.add(bucket.startMs)
+	}
 	const counts = { hit: 0, miss: 0, timeout: 0, skipped: 0, error: 0 }
 	for (const read of reads) counts[read.status]++
 	return {
 		points: mergePoints(window, plan.cached, fills),
 		requestedBuckets,
-		bucketsHit: requestedBuckets - requested.size,
-		bucketsMissed: requested.size,
+		bucketsHit: hits.size,
+		bucketsMissed: requestedBuckets - hits.size,
 		missingRangeCount: plan.missingRangeCount,
 		warehouseQueryCount: plan.ranges.length,
 		segmentsHit: counts.hit,

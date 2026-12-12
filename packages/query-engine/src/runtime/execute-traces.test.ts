@@ -116,6 +116,7 @@ describe("Trace timeseries", () => {
 					sqlQuery: () =>
 						Effect.succeed([
 							makeTraceTimeseriesRow({ count: 2 }),
+							makeTraceTimeseriesRow({ groupName: "__proto__", count: 7 }),
 							makeTraceTimeseriesRow({
 								bucket: "2026-01-01 00:10:00",
 								count: 5,
@@ -144,7 +145,7 @@ describe("Trace timeseries", () => {
 			assert.strictEqual(data.length, 4)
 			assert.deepStrictEqual(data[0], {
 				bucket: "2026-01-01T00:00:00.000Z",
-				series: { checkout: 2 },
+				series: { checkout: 2, ["__proto__"]: 7 },
 			})
 			assert.deepStrictEqual(data[1], {
 				bucket: "2026-01-01T00:05:00.000Z",

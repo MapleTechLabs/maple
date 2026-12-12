@@ -1,6 +1,6 @@
 import type { TimeseriesPoint } from "@maple/domain/query-engine"
 import { ENGINE_UNGROUPED_GROUP_KEY } from "@maple/query-client"
-import { Array as Arr, DateTime, Option, String as Str } from "effect"
+import { Array as Arr, DateTime, Option, Record as Rec, String as Str } from "effect"
 import { floorToBucketMs } from "../datetime"
 
 export interface BucketFillOptions {
@@ -63,23 +63,24 @@ interface SeriesRow {
 function groupRows<T extends SeriesRow>(
 	rows: ReadonlyArray<T>,
 	{ startMs, endMs, bucketSeconds }: BucketFillOptions,
-	write: (series: Record<string, number>, row: T) => void,
+	write: (series: Map<string, number>, row: T) => void,
 	emptySeries: Readonly<Record<string, number>> = {},
 ): Array<TimeseriesPoint> {
-	const byBucket = new Map<string, Record<string, number>>()
+	const byBucket = new Map<string, Map<string, number>>()
 	for (const row of rows) {
 		const bucket = normalizeBucket(row.bucket)
 		let series = byBucket.get(bucket)
 		if (series === undefined) {
-			series = {}
+			series = new Map()
 			byBucket.set(bucket, series)
 		}
 		write(series, row)
 	}
-	return Arr.map(buildBucketTimeline(startMs, endMs, bucketSeconds), (bucket) => ({
-		bucket,
-		series: byBucket.get(bucket) ?? { ...emptySeries },
-	}))
+	return Arr.map(buildBucketTimeline(startMs, endMs, bucketSeconds), (bucket) => {
+		// Treat group names such as "__proto__" as ordinary data properties.
+		const series = byBucket.get(bucket)
+		return { bucket, series: series ? Rec.fromEntries(series) : { ...emptySeries } }
+	})
 }
 
 export function groupTimeSeriesRows<T extends SeriesRow>(
@@ -88,7 +89,7 @@ export function groupTimeSeriesRows<T extends SeriesRow>(
 	fill: BucketFillOptions,
 ): Array<TimeseriesPoint> {
 	return groupRows(rows, fill, (series, row) => {
-		series[row.groupName] = valueExtractor(row)
+		series.set(row.groupName, valueExtractor(row))
 	})
 }
 
@@ -126,14 +127,14 @@ export function groupAllMetricsTimeSeriesRows(
 		rows,
 		fill,
 		(series, row) => {
-			series[metricKey("count", row.groupName)] = row.count
-			series[metricKey("avg_duration", row.groupName)] = row.avgDuration
-			series[metricKey("p50_duration", row.groupName)] = row.p50Duration
-			series[metricKey("p95_duration", row.groupName)] = row.p95Duration
-			series[metricKey("p99_duration", row.groupName)] = row.p99Duration
-			series[metricKey("error_rate", row.groupName)] = row.errorRate
-			series[metricKey("apdex", row.groupName)] = row.apdexScore
-			series[metricKey("estimated_span_count", row.groupName)] = row.estimatedSpanCount
+			series.set(metricKey("count", row.groupName), row.count)
+			series.set(metricKey("avg_duration", row.groupName), row.avgDuration)
+			series.set(metricKey("p50_duration", row.groupName), row.p50Duration)
+			series.set(metricKey("p95_duration", row.groupName), row.p95Duration)
+			series.set(metricKey("p99_duration", row.groupName), row.p99Duration)
+			series.set(metricKey("error_rate", row.groupName), row.errorRate)
+			series.set(metricKey("apdex", row.groupName), row.apdexScore)
+			series.set(metricKey("estimated_span_count", row.groupName), row.estimatedSpanCount)
 		},
 		isGrouped ? {} : emptyMetrics,
 	)

@@ -1,3 +1,4 @@
+import { Array as Arr } from "effect"
 import type { QueryEngineExecuteRequest } from "@maple/domain/query-engine"
 import { computeBucketSeconds, parseWarehouseDateTime } from "@maple/query-engine"
 import {
@@ -17,20 +18,23 @@ import {
 	buildDirectRouteCacheKey,
 	cacheTtlForQueryKind,
 	timeRangeCache,
+	type TimeRangeBounds,
 } from "@maple/query-engine/runtime"
 
 type CacheInput = Pick<QueryEngineExecuteRequest, "startTime" | "endTime" | "query">
 
 /** The reason is recorded on the cachedExecute span, including when several fallbacks apply. */
-export function selectQueryCachePath({ query, startTime, endTime }: CacheInput, enabled: boolean) {
-	if (!enabled) return { kind: "blob", reason: "bucket_cache_disabled" } as const
+export function selectQueryCachePath(
+	query: CacheInput["query"],
+	{ startMs, endMs }: Pick<TimeRangeBounds, "startMs" | "endMs">,
+	enabled: boolean,
+) {
 	if (query.kind !== "timeseries") return { kind: "blob", reason: "not_timeseries" } as const
-
-	const startMs = parseWarehouseDateTime(startTime)
-	const endMs = parseWarehouseDateTime(endTime)
-	if (Number.isNaN(startMs) || Number.isNaN(endMs) || endMs <= startMs) {
-		return { kind: "blob", reason: "invalid_range" } as const
+	// SQL ranks groups across the entire window. Independently ranked slices can lose winners.
+	if (query.seriesLimit !== undefined && Arr.some(query.groupBy ?? [], (key) => key !== "none")) {
+		return { kind: "blob", reason: "series_limit", endMs } as const
 	}
+	if (!enabled) return { kind: "blob", reason: "bucket_cache_disabled" } as const
 	const bucketSeconds = query.bucketSeconds ?? computeBucketSeconds(startMs, endMs)
 	if (endMs - startMs < bucketSeconds * 1000) {
 		return { kind: "blob", reason: "range_below_one_bucket" } as const
@@ -40,6 +44,7 @@ export function selectQueryCachePath({ query, startTime, endTime }: CacheInput, 
 	return { kind: "bucket", startMs, endMs, query: { ...query, bucketSeconds } } as const
 }
 
+export type BlobPlan = Extract<ReturnType<typeof selectQueryCachePath>, { kind: "blob" }>
 export type BucketPlan = Extract<ReturnType<typeof selectQueryCachePath>, { kind: "bucket" }>
 
 /** Keep the definition and its input paired while selecting the appropriate cache identity. */
@@ -84,7 +89,15 @@ export function blobCacheOptions(
 	dataScopeKey: string,
 	request: QueryEngineExecuteRequest,
 	nowMs: number,
+	plan: BlobPlan,
 ) {
+	if (plan.reason === "series_limit") {
+		// Even a small time shift can change the winning groups.
+		return {
+			key: `ranked:${buildCacheKey(orgId, dataScopeKey, request, 0)}`,
+			ttlSeconds: cacheTtlForQueryKind(request.query.kind),
+		}
+	}
 	const registered = forRegisteredQuery(request, (definition, input) => {
 		const declared = resolveQueryDefinitionCache(definition, input, nowMs)
 		const policy = isTimeBucketQueryCachePolicy(declared) ? declared.fallback : declared

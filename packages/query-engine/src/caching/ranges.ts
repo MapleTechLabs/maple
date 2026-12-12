@@ -7,6 +7,10 @@ import type {
 	SegmentRead,
 } from "./types"
 
+// Full aggregates cannot answer either partial edge of a window.
+export const fullyCovered = (bucket: CachedBucket, startMs: number, endMs: number) =>
+	bucket.startMs >= startMs && bucket.endMs <= endMs
+
 export const alignDown = (epochMs: number, stepMs: number): number => Math.floor(epochMs / stepMs) * stepMs
 
 /** Starts of all buckets or segments intersecting [startMs, endMs). */
@@ -83,6 +87,7 @@ const gapsInOrder = (
 	for (const bucket of sorted) {
 		if (bucket.endMs <= cursor) continue
 		if (bucket.startMs >= endMs) break
+		if (!fullyCovered(bucket, startMs, endMs)) continue
 
 		const alignedStart =
 			bucket.startMs % bucketMs === 0
@@ -93,7 +98,7 @@ const gapsInOrder = (
 			emit(cursor, Math.min(alignedStart, endMs))
 		}
 
-		let bucketEnd = Math.min(bucket.endMs, endMs)
+		let bucketEnd = bucket.endMs
 		if (bucketEnd % bucketMs !== 0 && bucketEnd < endMs) {
 			bucketEnd = bucketEnd - (bucketEnd % bucketMs)
 		}

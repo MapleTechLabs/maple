@@ -1,6 +1,11 @@
 import { assert, describe, it } from "@effect/vitest"
 import { QueryEngineExecuteRequest, type QuerySpec } from "@maple/domain/query-engine"
-import { blobCacheOptions, bucketCacheIdentity, selectQueryCachePath } from "./query-cache-policy"
+import { parseWarehouseDateTime } from "@maple/query-engine"
+import {
+	blobCacheOptions as options,
+	bucketCacheIdentity,
+	selectQueryCachePath as select,
+} from "./query-cache-policy"
 
 const window = { startTime: "2026-01-01 00:00:00", endTime: "2026-01-01 01:00:00" }
 const now = Date.UTC(2026, 0, 1, 1)
@@ -9,9 +14,24 @@ const logs = { kind: "timeseries", source: "logs", metric: "count" } as const
 const count = { kind: "count", source: "logs" } as const
 const request = (query: QuerySpec, range = window) => new QueryEngineExecuteRequest({ ...range, query })
 
+const selectQueryCachePath = (
+	{ query, startTime, endTime }: Pick<QueryEngineExecuteRequest, "query" | "startTime" | "endTime">,
+	enabled: boolean,
+) =>
+	select(
+		query,
+		{ startMs: parseWarehouseDateTime(startTime), endMs: parseWarehouseDateTime(endTime) },
+		enabled,
+	)
+const blobCacheOptions = (org: string, scope: string, input: QueryEngineExecuteRequest, nowMs: number) => {
+	const plan = selectQueryCachePath(input, false)
+	assert.ok(plan.kind === "blob")
+	return options(org, scope, input, nowMs, plan)
+}
+
 describe("selectQueryCachePath", () => {
-	it("reports disabled caching before considering the query kind", () => {
-		assert.deepStrictEqual(selectQueryCachePath(request(count), false), {
+	it("reports disabled caching for an ordinary timeseries", () => {
+		assert.deepStrictEqual(selectQueryCachePath(request(traces), false), {
 			kind: "blob",
 			reason: "bucket_cache_disabled",
 		})
@@ -24,18 +44,13 @@ describe("selectQueryCachePath", () => {
 		})
 	})
 
-	it("leaves unparseable, empty and reversed windows to whole-request validation", () => {
-		for (const range of [
-			{ ...window, startTime: "invalid" },
-			{ ...window, endTime: "invalid" },
-			{ ...window, endTime: window.startTime },
-			{ startTime: window.endTime, endTime: window.startTime },
-		]) {
-			assert.deepStrictEqual(selectQueryCachePath({ ...range, query: traces }, true), {
-				kind: "blob",
-				reason: "invalid_range",
-			})
-		}
+	it("keeps rankings on exact windows even when bucket caching is disabled", () => {
+		const input = request({ ...traces, groupBy: ["service"], seriesLimit: 1 })
+		assert.deepStrictEqual(selectQueryCachePath(input, false), {
+			kind: "blob",
+			reason: "series_limit",
+			endMs: now,
+		})
 	})
 
 	it("switches at exactly one full bucket", () => {
