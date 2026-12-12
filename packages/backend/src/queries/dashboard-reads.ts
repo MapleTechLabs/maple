@@ -516,10 +516,8 @@ export const makeDashboardReads = (deps: QueryRunnerDeps) => {
 							{ traceId: payload.traceId, ...wider.value },
 							nowMs + WIDE_READ_DEADLINE_MS,
 						)
-						return {
-							...hinted,
-							totalSpanCount: Option.getOrElse(counted, () => hinted.totalSpanCount),
-						}
+						// The hinted count covers part of the trace: without the wider one there is no total.
+						return { ...hinted, totalSpanCount: Option.getOrNull(counted) }
 					}
 					// The hinted spans are already in hand: a failed or slow wide read must not lose them.
 					const wide = yield* untilDeadline(
