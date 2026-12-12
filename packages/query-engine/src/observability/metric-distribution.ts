@@ -231,7 +231,8 @@ export const metricDistribution = Effect.fn("Observability.metricDistribution")(
 		},
 	)
 	// Series recorded in two units cannot share one label: the bounds then go unlabelled.
-	const unitRows = rows.length === 0 ? [] : yield* unitsFor(metricType)
+	// Read with no buckets too: datapoints that counted nothing in the window still declare a unit.
+	const unitRows = yield* unitsFor(metricType)
 	// "" (no unit declared) is kept: beside a declared unit it is a second one, and no label fits both.
 	const declaredUnits = Arr.dedupe(Arr.map(unitRows, (row) => Str.trim(row.unit)))
 	const unit = declaredUnits.length === 1 ? (declaredUnits[0] ?? "") : ""

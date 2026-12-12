@@ -73,6 +73,14 @@ const fixtures: FixtureRule[] = [
 		rows: [catalogRow("quiet.metric", "histogram", "")],
 	},
 	{ match: (sql) => isDistributionRead(sql) && names("quiet.metric")(sql), rows: [] },
+	{ match: (sql) => isUnitsRead(sql) && names("quiet.metric")(sql), rows: [] },
+	// Datapoints in the window that counted nothing: no buckets to show, but they declare seconds.
+	{
+		match: (sql) => isCatalogRead(sql) && names("idle.metric")(sql),
+		rows: [catalogRow("idle.metric", "histogram")],
+	},
+	{ match: (sql) => isDistributionRead(sql) && names("idle.metric")(sql), rows: [] },
+	{ match: (sql) => isUnitsRead(sql) && names("idle.metric")(sql), rows: [unitRow("s")] },
 	// One service records the name in seconds in one environment and milliseconds in another:
 	// the catalog keeps a single unit for it, the datapoints carry both.
 	{
@@ -261,6 +269,14 @@ describe("get_metric_distribution", () => {
 		const text = markdown(result)
 		expect(text).toContain("No bucketed observations on quiet.metric")
 		expect(text).toContain("none declared")
+	})
+
+	it("names the unit of datapoints that counted nothing in the window", async () => {
+		const result = await call({ metric_name: "idle.metric", ...window })
+		const output = decode(result.structuredContent)
+		expect(output.buckets).toEqual([])
+		expect(output.unit).toBe("s")
+		expect(markdown(result)).not.toContain("none declared")
 	})
 
 	it("leaves the bounds unlabelled when the datapoints read carry more than one unit", async () => {
