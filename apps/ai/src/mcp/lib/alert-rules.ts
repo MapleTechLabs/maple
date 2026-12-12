@@ -10,6 +10,8 @@ import {
 	AlertSeverity,
 	AlertSignalType,
 	AnomalySignalType,
+	isRangeComparator,
+	MAX_ALERT_BREACH_WINDOW,
 	type AlertIncidentDocument,
 	type AlertRuleDocument,
 	type AlertRuleDestinationNotFoundError,
@@ -22,6 +24,7 @@ import { alertRuleIntervalMinutes } from "@maple/query-engine/datetime"
 import { McpInvalidInputError } from "../tools/types"
 import { doc, type ToolDoc } from "./tool-doc"
 import { anomalySignalName, isDefaultAnomalyScope } from "@maple/backend/services/alerts/anomaly/anomaly-rule"
+import { recoveryValueFits } from "@maple/backend/services/alerts/alert-thresholds"
 
 export const ALERT_SEVERITIES = AlertSeverity.literals
 /** `uptime` rules are made and edited through uptime monitors, so the rule tools never offer it. */
@@ -39,8 +42,171 @@ export const ANOMALY_SIGNAL_TYPES = AnomalySignalType.literals
 /** Shared wording for the `anomaly_signals` parameter of the rule tools. */
 export const ANOMALY_SIGNALS_DESCRIPTION =
 	"signal_type=anomaly only: detector signals the rule pages on (empty or omitted: every signal). An anomaly rule takes no comparator, threshold or window: it opens when the anomaly detector opens an anomaly in its scope (services, environments, anomaly_signals) at or above its severity, and resolves when that anomaly does."
-/** The range comparators need `thresholdUpper`, which the tools do not take. */
-export const ALERT_COMPARATORS = AlertComparator.pick(["gt", "gte", "lt", "lte", "eq", "neq"]).literals
+/** `between` and `not_between` take `threshold_upper` as the range's upper bound. */
+export const ALERT_COMPARATORS = AlertComparator.literals
+export const COMPARATOR_DESCRIPTION =
+	"gt, gte, lt, lte, eq and neq compare the value with threshold. between breaches inside [threshold, threshold_upper], not_between outside it; both need threshold_upper."
+export const THRESHOLD_UPPER_DESCRIPTION =
+	"Upper bound of the range, for comparator=between or not_between only. At least threshold."
+export const RECOVERY_VALUE_DESCRIPTION =
+	"Value the signal must cross back before an open incident resolves, so one hovering at the threshold does not flap. On the healthy side of threshold: lower for gt/gte, higher for lt/lte. Not supported with eq, neq, between or not_between."
+export const BREACHES_OUT_OF_DESCRIPTION = `Fire when consecutive_breaches of the last breaches_out_of checks breached (N of M), instead of that many in a row. At least consecutive_breaches, at most ${MAX_ALERT_BREACH_WINDOW}.`
+export const TAGS_DESCRIPTION =
+	"Free-form tags for grouping and filtering rules, e.g. team:payments. At most 20, 32 characters each; saved lower-cased."
+
+const invalidCondition = (message: string, parameter: string, example?: string) =>
+	Effect.fail(
+		new McpInvalidInputError({
+			message,
+			parameter,
+			...(example === undefined ? undefined : { example }),
+		}),
+	)
+
+/**
+ * One tier's threshold fields checked against each other before the server sees them, so a
+ * failure names the tool parameter instead of the domain field.
+ */
+/** A recovery value needs a side to be healthy on: a range, `eq` and `neq` have none. */
+const takesRecoveryValue = (comparator: AlertComparator): boolean =>
+	!isRangeComparator(comparator) && comparator !== "eq" && comparator !== "neq"
+
+export const checkRuleCondition = (input: {
+	readonly comparator: AlertComparator
+	readonly threshold: number
+	readonly thresholdUpper: number | null
+	readonly recoveryValue: number | null
+}): Effect.Effect<void, McpInvalidInputError> => {
+	const { comparator, threshold, thresholdUpper, recoveryValue } = input
+	const range = isRangeComparator(comparator)
+	if (range && thresholdUpper === null) {
+		return invalidCondition(
+			`comparator=${comparator} needs threshold_upper: the rule breaches when the value is ${comparator === "between" ? "inside" : "outside"} [threshold, threshold_upper].`,
+			"threshold_upper",
+			`comparator="${comparator}" threshold=200 threshold_upper=500`,
+		)
+	}
+	if (range && thresholdUpper !== null && thresholdUpper < threshold) {
+		return invalidCondition(
+			`threshold_upper (${thresholdUpper}) must be at least threshold (${threshold}).`,
+			"threshold_upper",
+		)
+	}
+	if (!range && thresholdUpper !== null) {
+		return invalidCondition(
+			`threshold_upper only applies to comparator=between or not_between; comparator is ${comparator}.`,
+			"threshold_upper",
+		)
+	}
+	if (recoveryValue === null) return Effect.void
+	if (!takesRecoveryValue(comparator)) {
+		return invalidCondition(
+			`recovery_value is not supported with comparator=${comparator}; it needs gt, gte, lt or lte.`,
+			"recovery_value",
+		)
+	}
+	return recoveryValueFits(comparator, { value: threshold, recoveryValue })
+		? Effect.void
+		: invalidCondition(
+				`recovery_value (${recoveryValue}) must be on the healthy side of threshold (${threshold}): ${comparator === "gt" || comparator === "gte" ? "lower" : "higher"} than it for comparator=${comparator}.`,
+				"recovery_value",
+			)
+}
+
+/**
+ * An anomaly rule's condition is pinned by the detector. The server drops these fields from
+ * one without a word, so the tools refuse them instead of saving something else.
+ */
+export const checkAnomalyCondition = (params: {
+	readonly threshold_upper?: number | undefined
+	readonly recovery_value?: number | null | undefined
+	readonly breaches_out_of?: number | null | undefined
+}): Effect.Effect<void, McpInvalidInputError> =>
+	Option.match(
+		Arr.findFirst(
+			["threshold_upper", "recovery_value", "breaches_out_of"] as const,
+			(key) => params[key] !== undefined,
+		),
+		{
+			onNone: () => Effect.void,
+			onSome: (key) =>
+				invalidCondition(
+					`${key} does not apply to signal_type=anomaly: the anomaly detector decides when the rule opens and resolves.`,
+					key,
+				),
+		},
+	)
+
+/**
+ * A stored recovery value an edit no longer fits is left out; say so, as the hysteresis is gone.
+ * Tiers pair up by position: an edit keeps their count and order.
+ */
+export const clearedRecoveryWarnings = (
+	before: ReadonlyArray<{ readonly recoveryValue: number | null }>,
+	after: ReadonlyArray<{ readonly severity: string; readonly recoveryValue: number | null }>,
+	outcome: string,
+	rule: { readonly comparator: AlertComparator; readonly signalType: string },
+): ReadonlyArray<string> => {
+	// Only advice the rule tools accept: an anomaly rule and some comparators take no recovery
+	// value, and one recovery_value cannot name a tier.
+	const remedy =
+		rule.signalType === "anomaly"
+			? "An anomaly rule takes no recovery value: the detector decides when it resolves."
+			: !takesRecoveryValue(rule.comparator)
+				? `comparator=${rule.comparator} takes no recovery value.`
+				: before.length > 1
+					? "Set it per tier in the rule editor."
+					: "Pass recovery_value to set one."
+	return Arr.flatMap(before, (tier, index) =>
+		Option.match(Arr.get(after, index), {
+			onNone: (): ReadonlyArray<string> => [],
+			onSome: (kept) =>
+				tier.recoveryValue !== null && kept.recoveryValue === null
+					? [
+							`The ${kept.severity} recovery value (${tier.recoveryValue}) no longer fits the new condition and ${outcome}. ${remedy}`,
+						]
+					: [],
+		}),
+	)
+}
+
+/** N of M: the window must hold at least the breaches it asks for, and stay within the cap. */
+export const checkBreachWindow = (input: {
+	readonly breachesRequired: number
+	readonly breachesOutOf: number | null
+	/** An update keeps a stored window unless told to clear it; a create has none to keep. */
+	readonly stored?: boolean
+}): Effect.Effect<void, McpInvalidInputError> => {
+	const { breachesRequired, breachesOutOf } = input
+	const inARow = input.stored === true ? 'pass breaches_out_of="none"' : "leave breaches_out_of out"
+	if (breachesOutOf === null) return Effect.void
+	// No window can hold that many breaches: the count has to come down first.
+	if (breachesRequired > MAX_ALERT_BREACH_WINDOW) {
+		return invalidCondition(
+			`consecutive_breaches (${breachesRequired}) is more than breaches_out_of can hold (at most ${MAX_ALERT_BREACH_WINDOW}): lower consecutive_breaches, or ${inARow} to count breaches in a row.`,
+			"consecutive_breaches",
+		)
+	}
+	if (breachesOutOf < breachesRequired) {
+		return invalidCondition(
+			`breaches_out_of (${breachesOutOf}) must be at least consecutive_breaches (${breachesRequired}): the rule fires when ${breachesRequired} of the last breaches_out_of checks breached.`,
+			"breaches_out_of",
+			`consecutive_breaches=${breachesRequired} breaches_out_of=${Math.min(breachesRequired + 2, MAX_ALERT_BREACH_WINDOW)}`,
+		)
+	}
+	return breachesOutOf > MAX_ALERT_BREACH_WINDOW
+		? invalidCondition(`breaches_out_of must be at most ${MAX_ALERT_BREACH_WINDOW}.`, "breaches_out_of")
+		: Effect.void
+}
+
+/** "3 of the last 5 checks", or undefined for a rule that counts breaches in a row. */
+export const formatBreachWindow = (rule: {
+	readonly consecutiveBreachesRequired?: number | undefined
+	readonly breachesOutOf?: number | null | undefined
+}): string | undefined =>
+	rule.breachesOutOf == null || rule.consecutiveBreachesRequired === undefined
+		? undefined
+		: `${rule.consecutiveBreachesRequired} of the last ${rule.breachesOutOf} checks`
 export const ALERT_REDUCERS = QueryEngineAlertReducer.literals
 export const ALERT_INCIDENT_STATUSES = AlertIncidentStatus.literals
 export const ALERT_CHECK_STATUSES = AlertCheckStatus.literals
@@ -136,6 +302,18 @@ export const toAlertRuleRow = (rule: AlertRuleDocument): typeof AlertRuleRow.Typ
 	signalType: rule.signalType,
 	comparator: rule.comparator,
 	threshold: rule.threshold,
+	...(rule.thresholdUpper === null ? undefined : { thresholdUpper: rule.thresholdUpper }),
+	// One number cannot speak for two tiers: theirs are on get_alert_rule's `thresholds`.
+	...(rule.thresholds.length > 1 || rule.thresholds[0].recoveryValue === null
+		? undefined
+		: { recoveryValue: rule.thresholds[0].recoveryValue }),
+	...(rule.breachesOutOf === null
+		? undefined
+		: {
+				consecutiveBreachesRequired: rule.consecutiveBreachesRequired,
+				breachesOutOf: rule.breachesOutOf,
+			}),
+	...(rule.tags.length === 0 ? undefined : { tags: [...rule.tags] }),
 	windowMinutes: rule.windowMinutes,
 	evaluationIntervalMinutes: rule.evaluationIntervalMinutes,
 	slowedIntervalMinutes: rule.slowedIntervalMinutes,
@@ -416,6 +594,9 @@ export const renderRuleWrite = (
 				["Signal", rule.signalType],
 				// An anomaly rule's comparison and window are pinned; its scope is what it means.
 				...ruleConditionFields(rule),
+				["Recovers past", rule.recoveryValue ?? undefined],
+				["Fires after", formatBreachWindow(rule)],
+				["Tags", rule.tags === undefined ? undefined : Arr.join(rule.tags, ", ")],
 				["Enabled", rule.enabled ? "Yes" : "No"],
 				["Destinations", rule.destinationIds.length],
 				["Escalation", formatEscalationChains(rule.escalationChains)],

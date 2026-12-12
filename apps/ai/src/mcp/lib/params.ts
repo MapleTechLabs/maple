@@ -176,6 +176,20 @@ export const optionalNullableNumberOneOf = <const L extends ReadonlyArray<number
 	).annotate({ description })
 }
 
+/** `"none"`, a value a schema-validating client can send where the published schema cannot say null. */
+const NoneAsNull = Schema.Literal("none").pipe(
+	Schema.decodeTo(
+		Schema.Null,
+		SchemaTransformation.transform({ decode: () => null, encode: () => "none" as const }),
+	),
+)
+
+/** A number (a numeric string decodes too), or `"none"` to clear a stored value. `null` clears it too. */
+export const optionalNullableNumber = (description: string) =>
+	Schema.optional(Schema.NullOr(Schema.Union([Schema.Finite, NoneAsNull, NumericString]))).annotate({
+		description,
+	})
+
 /** Several values from a closed set, each listed in the item schema's `enum`. */
 export const optionalOneOfList = <const L extends ReadonlyArray<string>>(values: L, description: string) =>
 	Schema.optional(Schema.Array(Schema.Literals(values))).annotate({ description })
