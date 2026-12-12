@@ -581,6 +581,41 @@ describe("makeSpanBuffer captureException", () => {
 	})
 })
 
+describe("makeSpanBuffer consent window", () => {
+	const spanAcross = (buffer: ReturnType<typeof makeSpanBuffer>, during: () => void) =>
+		Effect.sync(during).pipe(Effect.withSpan("crosses.consent"), Effect.provide(buffer.tracerLayer))
+
+	it.effect("drops a span that started before consent was granted", () =>
+		Effect.gen(function* () {
+			const buffer = makeSpanBuffer()
+			buffer.setDisabled(true)
+			yield* spanAcross(buffer, () => buffer.setDisabled(false))
+			assert.strictEqual(buffer.size(), 0)
+		}),
+	)
+
+	it.effect("drops a span that lived through a revoke and a new grant", () =>
+		Effect.gen(function* () {
+			const buffer = makeSpanBuffer()
+			yield* spanAcross(buffer, () => {
+				buffer.setDisabled(true)
+				buffer.setDisabled(false)
+			})
+			assert.strictEqual(buffer.size(), 0)
+		}),
+	)
+
+	it.effect("keeps spans that start after the grant", () =>
+		Effect.gen(function* () {
+			const buffer = makeSpanBuffer()
+			buffer.setDisabled(true)
+			buffer.setDisabled(false)
+			yield* spanAcross(buffer, () => {})
+			assert.strictEqual(buffer.size(), 1)
+		}),
+	)
+})
+
 describe("makeSpanBuffer span dropping", () => {
 	const poll = (buffer: ReturnType<typeof makeSpanBuffer>) =>
 		Effect.void.pipe(

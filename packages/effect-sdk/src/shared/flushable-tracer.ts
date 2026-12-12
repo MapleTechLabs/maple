@@ -145,17 +145,17 @@ const traceHead = (sampler: HeadSampler | undefined, parent: Option.Option<Trace
  * only samples a child of a sampled parent), so the whole subtree is skipped.
  * Only ever forced to `false`: trace levels and incoming `00` headers win.
  */
-export const makeMapleTracer = (
+export const makeMapleTracer = <W = undefined>(
 	filter: SpanFilter,
-	exportFn: (span: SpanImpl, connectionLost?: () => string | undefined) => void,
-	watchConnection?: SpanBufferOptions["watchConnection"],
+	exportFn: (span: SpanImpl, watch: W | undefined) => void,
+	onStart?: () => W,
 ): Tracer.Tracer => {
 	const dropSubtree = filter.dropSubtree
 	const sampler = filter.sampler
 	const baggageKeys = filter.baggageKeys
 	return Tracer.make({
 		span(spanOptions) {
-			const connectionLost = watchConnection?.()
+			const watch = onStart?.()
 			const head = traceHead(sampler, spanOptions.parent)
 			const span = makeSpan({
 				...spanOptions,
@@ -167,7 +167,7 @@ export const makeMapleTracer = (
 					(dropSubtree === undefined || !dropSubtree(spanOptions.name)),
 				status: { _tag: "Started", startTime: spanOptions.startTime },
 				attributes: new Map(),
-				export: (span) => exportFn(span, connectionLost),
+				export: (span) => exportFn(span, watch),
 			})
 			if (baggageKeys !== undefined && span.sampled) copyBaggageAttributes(span.attributes, baggageKeys)
 			return span
@@ -175,10 +175,20 @@ export const makeMapleTracer = (
 	})
 }
 
+/** What a span saw as it started: the consent window it opened in, and the connection check. */
+interface SpanWatch {
+	/** The `opening` the span started in, or `undefined` when capture was not open. */
+	readonly opening: number | undefined
+	readonly connectionLost: (() => string | undefined) | undefined
+}
+
 export const makeSpanBuffer = (options: SpanBufferOptions = {}): SpanBuffer => {
 	let buffer: Array<OtlpSpan> = []
 	let capture: CaptureState = "Open"
 	let epoch = 0
+	// Bumped each time capture opens. A span exports only if it started in the window that
+	// is still open, so a span begun before a grant (or before a revoke and regrant) never does.
+	let opening = 0
 	const filter = resolveSpanFilter(options)
 	const encode = makeSpanEncoder(filter)
 
@@ -199,8 +209,9 @@ export const makeSpanBuffer = (options: SpanBufferOptions = {}): SpanBuffer => {
 		unsettled = []
 		for (const [span, connectionLost] of items) push(span, connectionLost)
 	}
-	const exportFn = (span: SpanImpl, connectionLost?: () => string | undefined) => {
-		if (capture !== "Open") return
+	const exportFn = (span: SpanImpl, watch: SpanWatch | undefined) => {
+		if (capture !== "Open" || watch?.opening !== opening) return
+		const connectionLost = watch.connectionLost
 		if (connectionLost !== undefined && connectionLost() === undefined && isTransportFailure(span)) {
 			if (buffer.length + unsettled.length >= MAX_BUFFER) return
 			unsettled.push([span, connectionLost])
@@ -211,14 +222,20 @@ export const makeSpanBuffer = (options: SpanBufferOptions = {}): SpanBuffer => {
 	}
 
 	const transition = (event: CaptureEvent): void => {
+		const before = capture
 		capture = nextCapture(capture, event)
+		if (capture === "Open" && before !== "Open") opening += 1
 		if (holdsItems(capture)) return
 		buffer = []
 		unsettled = []
 		epoch += 1
 	}
 
-	const tracer = makeMapleTracer(filter, exportFn, options.watchConnection)
+	const onStart = (): SpanWatch => ({
+		opening: capture === "Open" ? opening : undefined,
+		connectionLost: options.watchConnection?.(),
+	})
+	const tracer = makeMapleTracer(filter, exportFn, onStart)
 
 	const captureException = (
 		error: unknown,
@@ -235,7 +252,7 @@ export const makeSpanBuffer = (options: SpanBufferOptions = {}): SpanBuffer => {
 			links: [],
 			sampled: true,
 			kind: "internal",
-			export: exportFn,
+			export: (span) => exportFn(span, { opening, connectionLost: undefined }),
 		})
 		span.end(now, Exit.failCause(Cause.die(error)))
 		return { traceId: span.traceId, spanId: span.spanId }
