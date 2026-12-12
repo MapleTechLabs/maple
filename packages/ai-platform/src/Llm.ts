@@ -243,8 +243,8 @@ const MODEL_LIMITS: Record<string, { readonly context: number; readonly output: 
 	"openai/gpt-6-luna": { context: 1_000_000, output: 128_000 },
 	// OpenRouter's catalogue (US and EU): context_length 1_050_000, max_completion_tokens 128_000.
 	"openai/gpt-6.1-sol": { context: 1_000_000, output: 128_000 },
-	// OpenRouter's catalogue (US and EU): context_length 1_050_000, max_completion_tokens 128_000.
-	"openai/gpt-6.2-sol": { context: 1_000_000, output: 128_000 },
+	// OpenRouter's US catalogue: context_length 1_050_000, max_completion_tokens 128_000. Not in the EU one.
+	"openai/gpt-6.3-astra": { context: 1_000_000, output: 128_000 },
 	// OpenRouter's catalogue (US and EU): context_length 1_000_000, max_completion_tokens 128_000.
 	"anthropic/claude-sonnet-5.5": { context: 950_000, output: 128_000 },
 	// OpenRouter's catalogue (US and EU): context_length 1_000_000, max_completion_tokens 128_000.
@@ -438,7 +438,7 @@ const REVIEW_REASONING_EFFORTS = {
 	"openai/gpt-5.6-luna": "high",
 	"openai/gpt-6-luna": "high",
 	"openai/gpt-6.1-sol": "medium",
-	"openai/gpt-6.2-sol": "medium",
+	"openai/gpt-6.3-astra": "medium",
 	"anthropic/claude-sonnet-5.5": "medium",
 	"anthropic/claude-haiku-5.5": "high",
 	"meta/muse-ember-1.1:free": "high",
@@ -456,8 +456,8 @@ const REVIEW_MODEL_FALLBACKS = {
 	"openai/gpt-5.6-luna": "deepseek/deepseek-v4.1-flash-1017:nitro",
 	"openai/gpt-6-luna": "anthropic/claude-haiku-5.5",
 	"openai/gpt-6.1-sol": "anthropic/claude-sonnet-5.5",
-	"openai/gpt-6.2-sol": "anthropic/claude-sonnet-5.5",
-	"anthropic/claude-sonnet-5.5": "openai/gpt-6.2-sol",
+	"openai/gpt-6.3-astra": "openai/gpt-6.1-sol",
+	"anthropic/claude-sonnet-5.5": "openai/gpt-6.1-sol",
 	"anthropic/claude-haiku-5.5": "openai/gpt-6-luna",
 	// The free route rate-limits under a few concurrent reviews (benchmark, 2026-12-09).
 	"meta/muse-ember-1.1:free": "deepseek/deepseek-v4.1-flash-1017:nitro",

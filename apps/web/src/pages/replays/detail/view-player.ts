@@ -19,6 +19,7 @@ import { SegmentedSelect } from "@maple/views/kit/SegmentedSelect"
 import { Spinner } from "@maple/views/kit/Spinner"
 import { HStack, VStack } from "@maple/views/kit/Stack"
 import { styleText } from "@maple/views/kit/style-text"
+import { tooltipTrigger } from "@maple/views/kit/TooltipTrigger"
 import { Typography } from "@maple/views/kit/Typography"
 import { Array as Arr } from "effect"
 import { docsUrl } from "../../../kit/docs"
@@ -47,8 +48,6 @@ import type { Model, Playback, ReplayDetail } from "./model"
 import { FeedReplayEvents, MountReplayEngine } from "./mounts"
 
 // The replay surface and its transport controls.
-// TODO(scrubber-drag): the scrubber seeks on pointer down; drag-to-scrub and the hover time bubble
-// are not ported.
 
 type H = Html.H<Message>
 
@@ -61,7 +60,8 @@ const SPEED_OPTIONS = Arr.map([0.5, 1, 2, 4, 8], (s) => ({ value: String(s), lab
 export type Playhead = Readonly<{ currentMs: number; totalMs: number }>
 
 export const playheadOf = (model: Model): Playhead => ({
-	currentMs: model.player.currentMs,
+	currentMs:
+		model.player.playback._tag === "Scrubbing" ? model.player.playback.previewMs : model.player.currentMs,
 	totalMs: model.player.totalMs,
 })
 
@@ -222,12 +222,15 @@ const statusOverlay = (h: H, status: PlayerStatus, failure: LoadFailure | null, 
 	return h.div.class("absolute inset-0 bg-surface-sunken").children(body)
 }
 
+const transportPlayback = ({ playback }: Model["player"]) =>
+	playback._tag === "Scrubbing" ? playback.previous : playback
+
 /** What the stage reads: everything but the playhead, so a tick reuses it. */
 const stageOf = (model: Model) => ({
 	control: model.player.control,
 	speed: model.player.speed,
 	isSkippingIdle: model.player.isSkippingIdle,
-	playback: model.player.playback,
+	playback: transportPlayback(model.player),
 	isFullscreen: model.player.isFullscreen,
 	totalMs: model.player.totalMs,
 	inactiveIntervals: model.meta.inactiveIntervals,
@@ -378,49 +381,79 @@ export const replaySurface = (h: H, model: Model, session: ReplayDetail, state: 
 		)
 }
 
-/** A pointer press seeks to where it lands. */
+/** Shared semantics and hit area for the transport and the timeline ruler. */
+export const scrubSurface = (h: H, model: Model, surface: "transport" | "timeline") => {
+	const { totalMs, currentMs } = playheadOf(model)
+	const disabled = totalMs <= 0 || model.player.playback._tag === "Buffering"
+	return h.div
+		.class(
+			cn(
+				"group/scrub touch-none select-none rounded-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring",
+				surface === "transport"
+					? "relative h-11 min-w-0 flex-1"
+					: "absolute inset-y-0 right-0 left-28 sm:left-36",
+				disabled ? "cursor-default" : "cursor-pointer active:cursor-grabbing",
+			),
+		)
+		.attrs({
+			role: "slider",
+			"aria-label": surface === "transport" ? "Seek" : "Seek on timeline",
+			"aria-valuemin": "0",
+			"aria-valuemax": String(Math.round(totalMs)),
+			"aria-valuenow": String(Math.round(currentMs)),
+			"aria-valuetext": `${formatClock(currentMs)} of ${formatClock(totalMs)}`,
+			"aria-keyshortcuts": "ArrowLeft ArrowRight Shift+ArrowLeft Shift+ArrowRight Home End",
+			"aria-disabled": disabled ? "true" : "false",
+			tabindex: disabled ? "-1" : "0",
+			"data-replay-scrub": surface,
+		})
+}
+
+export const scrubHandle = (h: H, pct: number, timeline: boolean) => [
+	h.span
+		.class(
+			cn(
+				"absolute z-10 size-3.5 -translate-x-1/2 -translate-y-1/2 cursor-grab rounded-full border-2 border-primary bg-card shadow-raised active:cursor-grabbing group-hover/scrub:ring-4 group-focus-visible/scrub:ring-4 group-active/scrub:ring-4 ring-primary-a3",
+				timeline ? "bottom-1" : "top-1/2",
+			),
+		)
+		.attr("data-replay-handle", "")
+		.attr("style", styleText({ left: `${pct}%` })),
+	h.div
+		.class(
+			cn(
+				"pointer-events-none absolute z-20 -translate-x-1/2 whitespace-nowrap rounded-md bg-foreground px-2 py-1 text-2xs tabular-nums text-background shadow-raised",
+				timeline ? "top-0" : "bottom-full",
+			),
+		)
+		.attrs({ "aria-hidden": "true", "data-replay-preview": "", hidden: "" }),
+]
+
 const scrubber = (h: H, model: Model) => {
 	const playhead = playheadOf(model)
 	const pct = playhead.totalMs > 0 ? Math.min(100, (playhead.currentMs / playhead.totalMs) * 100) : 0
-	return h.div
-		.class("group relative h-6 flex-1 cursor-pointer touch-none select-none")
-		.attrs({
-			role: "slider",
-			"aria-label": "Seek",
-			"aria-valuemin": "0",
-			"aria-valuemax": String(Math.round(playhead.totalMs)),
-			"aria-valuenow": String(Math.round(playhead.currentMs)),
-			tabindex: "0",
-			"data-replay-scrub": "transport",
-		})
-		.on("pointerdown", ({ x }) => Message.PressedScrubber({ surface: "transport", clientX: x }))
-		.children(
-			h.div
-				.class(
-					"absolute inset-x-0 top-1/2 h-1.5 -translate-y-1/2 overflow-hidden rounded-full bg-muted",
-				)
-				.children(
-					bufferedTrack(h, model),
-					idleBandsTrack(h, model),
-					h.div
-						.class("relative h-full rounded-full bg-primary")
-						.attr("style", styleText({ width: `${pct}%` })),
-				),
-			markersTrack(h, model),
-			h.div
-				.class(
-					"absolute top-1/2 size-3 -translate-x-1/2 -translate-y-1/2 rounded-full border-2 border-primary bg-background opacity-0 shadow-raised transition-opacity group-hover:opacity-100 pointer-coarse:opacity-100",
-				)
-				.attr("style", styleText({ left: `${pct}%` })),
-		)
+	return scrubSurface(h, model, "transport").children(
+		h.div
+			.class("absolute inset-x-0 top-1/2 h-1.5 -translate-y-1/2 overflow-hidden rounded-full bg-muted")
+			.children(
+				bufferedTrack(h, model),
+				idleBandsTrack(h, model),
+				h.div
+					.class("relative h-full rounded-full bg-primary")
+					.attr("style", styleText({ width: `${pct}%` })),
+			),
+		markersTrack(h, model),
+		scrubHandle(h, pct, false),
+	)
 }
 
 /** While a seek rebuilds the engine there is nothing to pause yet: Play, disabled. */
-const playButton = (h: H, playback: Playback) =>
-	IconButton(
+const playButton = (h: H, playback: Playback) => {
+	const label = playback._tag === "Finished" ? "Replay" : playback._tag === "Playing" ? "Pause" : "Play"
+	return IconButton(
 		h,
 		{
-			label: playback._tag === "Finished" ? "Replay" : playback._tag === "Playing" ? "Pause" : "Play",
+			label,
 			isDisabled: playback._tag === "Buffering",
 			variant: "default",
 			size: "icon",
@@ -434,15 +467,17 @@ const playButton = (h: H, playback: Playback) =>
 					: Icon(h, "MediaPlayIcon", { className: "translate-x-px" }),
 		],
 	)
-		.attr("aria-keyshortcuts", "Space")
+		.attr("aria-keyshortcuts", "Space K")
+		.attrs(tooltipTrigger(`${label} · Space`))
 		.on("click", Message.ClickedPlay())
+}
 
 const settings = (h: H, speed: number, isSkippingIdle: boolean, isFullscreen: boolean) =>
-	h.div.class("flex items-center gap-2 sm:contents").children(
+	HStack(h, { wrap: true, gap: "1", className: "sm:gap-2" }).children(
 		SegmentedSelect(h, {
 			size: "sm",
 			ariaLabel: "Playback speed",
-			className: "shrink-0",
+			className: "shrink-0 max-sm:[&_button]:px-1.5",
 			options: SPEED_OPTIONS,
 			value: String(speed),
 			onChange: (value) => Message.PickedSpeed({ speed: Number(value) }),
@@ -456,43 +491,44 @@ const settings = (h: H, speed: number, isSkippingIdle: boolean, isFullscreen: bo
 				label: isFullscreen ? "Exit fullscreen" : "Enter fullscreen",
 				size: "icon",
 				variant: "ghost-muted",
-				className: "max-sm:ml-auto",
 			},
 			[Icon(h, isFullscreen ? "MinimizeIcon" : "MaximizeIcon")],
-		).on("click", Message.ClickedFullscreen()),
+		)
+			.attr("aria-keyshortcuts", "F")
+			.attrs(tooltipTrigger(isFullscreen ? "Exit fullscreen · F" : "Enter fullscreen · F"))
+			.on("click", Message.ClickedFullscreen()),
 	)
 
 /** Play, scrubber, clock, speed, skip idle, fullscreen. */
 export const replayControls = (h: H, model: Model, isDetached: boolean) => {
 	const { player } = model
 	const playhead = playheadOf(model)
-	return h.div
-		.class(
-			cn(
-				"flex flex-col gap-2 bg-card px-3 py-2.5 sm:flex-row sm:items-center sm:gap-3",
-				!isDetached && "border-t border-border",
+	return HStack(h, {
+		wrap: true,
+		justify: "between",
+		className: cn("gap-x-3 gap-y-1 bg-card px-2 py-1.5 sm:px-3", !isDetached && "border-t border-border"),
+	}).children(
+		HStack(h, { shrink: true, gap: "3", className: "flex-[1_1_21rem]" }).children(
+			playButton(h, transportPlayback(player)),
+			scrubber(h, model),
+			HStack(h, {
+				gap: "1",
+				align: "center",
+				className: "shrink-0 text-xs tabular-nums text-muted-foreground",
+			}).children(
+				Typography(h, { tone: "foreground", className: "text-right" })
+					.attr("style", styleText({ minWidth: `${formatClock(playhead.totalMs).length}ch` }))
+					.children(formatClock(playhead.currentMs)),
+				h.span.class("opacity-50").children("/"),
+				h.span.children(formatClock(playhead.totalMs)),
 			),
-		)
-		.children(
-			h.div.class("flex items-center gap-3 sm:contents").children(
-				playButton(h, player.playback),
-				scrubber(h, model),
-				HStack(h, {
-					gap: "1",
-					align: "center",
-					className: "shrink-0 text-xs tabular-nums text-muted-foreground",
-				}).children(
-					Typography(h, { tone: "foreground" }).children(formatClock(playhead.currentMs)),
-					h.span.class("opacity-50").children("/"),
-					h.span.children(formatClock(playhead.totalMs)),
-				),
-			),
-			settings(h, player.speed, player.isSkippingIdle, player.isFullscreen),
-		)
+		),
+		settings(h, player.speed, player.isSkippingIdle, player.isFullscreen),
+	)
 }
 
 /** The controls flush under the surface (hidden in fullscreen). */
 export const replayTransport = (h: H, model: Model, status: PlayerStatus) =>
 	model.player.isFullscreen || status === "unrecorded"
 		? null
-		: Panel(h, { joined: "top" }).children(replayControls(h, model, true))
+		: Panel(h, { joined: "top", className: "overflow-visible" }).children(replayControls(h, model, true))

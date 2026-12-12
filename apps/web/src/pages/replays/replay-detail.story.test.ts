@@ -30,9 +30,11 @@ import { playerStatus } from "./detail/derive"
 import { cacheRange, RANGE_CACHE_LIMIT, seedEvents, seedShiftMs, subscribedRange } from "./detail/loader"
 import { ReplayDetailMessage as Message } from "./detail/messages"
 import type { EventRow, Manifest, Model, ReplayDetail } from "./detail/model"
-import { isFigureFullscreen, MountReplayEngine, WatchReplayPlayerKeys } from "./detail/mounts"
+import { MountReplayEngine, WatchReplayPlayer } from "./detail/mounts"
 import { ReplayDetailPageNoDeps, replayDetailProbe } from "./detail/ReplayDetailPage"
 import { init, update } from "./detail/update"
+import { playheadOf } from "./detail/view-player"
+import { isFigureFullscreen, replayShortcut } from "./detail/player-input"
 import { replayDetailFixtureProps } from "./fixtures"
 import { prepareParsedRange } from "./recording/replay-prepare"
 
@@ -60,7 +62,7 @@ const names = (commands: ReadonlyArray<{ readonly name: string }> | undefined) =
 const drawn = (model: Model) =>
 	Effect.gen(function* () {
 		const s = yield* HtmlScene.make(replayDetailProbe(model), replayDetailFixtureProps(SESSION))
-		s.mounted(WatchReplayPlayerKeys, Message.ChangedFullscreen({ isFullscreen: false }))
+		s.mounted(WatchReplayPlayer, Message.ChangedFullscreen({ isFullscreen: false }))
 		s.mounted(MountReplayEngine, Message.ReadiedEngine({ seedVersion: 1, totalMs: 1000 }))
 		return s
 	})
@@ -342,6 +344,73 @@ describe("replay detail", () => {
 		expect(ready.player.totalMs).toBe(2000)
 	})
 
+	test("a paused drag previews both playheads, then seeks once at the release position", () => {
+		const ready = pageUpdate(seeded(), Message.ReadiedEngine({ seedVersion: 1, totalMs: 1000 })).model
+		const drag = pageUpdate(ready, Message.StartedScrub({ ratio: 0.1 })).model
+		const moved = pageUpdate(drag, Message.MovedScrub({ ratio: 0.75 })).model
+		expect(playheadOf(moved).currentMs).toBe(1500)
+		expect(moved.player.currentMs).toBe(0)
+		expect(moved.player.controlNonce).toBe(0)
+		expect(moved.loader).toBe(ready.loader)
+		const released = pageUpdate(moved, Message.CommittedScrub({ ratio: 0.8 })).model
+		expect(released.player.playback._tag).toBe("Paused")
+		expect(released.player.control).toBe("1|pause|1600")
+		expect(released.loader.playheadMs).toBe(1600)
+		expect(pageUpdate(released, Message.CancelledScrub()).model).toBe(released)
+		expect(pageUpdate(released, Message.MovedScrub({ ratio: 1 })).model).toBe(released)
+	})
+
+	test("a playing drag owns the clock, then resumes from the committed or cancelled position", () => {
+		const ready = pageUpdate(seeded(), Message.ReadiedEngine({ seedVersion: 1, totalMs: 1000 })).model
+		const playing = pageUpdate(ready, Message.ClickedPlay()).model
+		const tick = Message.TickedEngine({ seedVersion: 1, currentMs: 400 })
+		const drag = pageUpdate(pageUpdate(playing, tick).model, Message.StartedScrub({ ratio: 0.5 })).model
+		expect(drag.player.control).toBe("2|pause|")
+		for (const message of [
+			Message.TickedEngine({ seedVersion: 1, currentMs: 450 }),
+			Message.StarvedEngine({ seedVersion: 1, currentMs: 450 }),
+			Message.FinishedEngine({ seedVersion: 1 }),
+			Message.StartedScrub({ ratio: 0.9 }),
+			Message.ClickedPlay(),
+			Message.RequestedSeekBy({ deltaMs: 1000 }),
+		])
+			expect(pageUpdate(drag, message).model).toBe(drag)
+		const cancelled = pageUpdate(drag, Message.CancelledScrub()).model
+		expect(cancelled.player.control).toBe("3|resume|")
+		expect(playheadOf(cancelled).currentMs).toBe(400)
+		const released = pageUpdate(drag, Message.CommittedScrub({ ratio: 0.6 })).model
+		expect(released.player.control).toBe("3|play|1200")
+		expect(released.player.playback._tag).toBe("Playing")
+	})
+
+	test("dragging beyond the ends clamps the clock and preserves replay on cancellation", () => {
+		const ready = pageUpdate(seeded(), Message.ReadiedEngine({ seedVersion: 1, totalMs: 1000 })).model
+		const drag = pageUpdate(ready, Message.StartedScrub({ ratio: -1 })).model
+		expect(playheadOf(drag).currentMs).toBe(0)
+		const end = pageUpdate(drag, Message.CommittedScrub({ ratio: 1.5 })).model
+		expect(end.player.playback._tag).toBe("Finished")
+		expect(end.player.currentMs).toBe(2000)
+		const next = pageUpdate(end, Message.StartedScrub({ ratio: 0.5 })).model
+		expect(pageUpdate(next, Message.CancelledScrub()).model.player).toEqual(end.player)
+		expect(pageUpdate(next, Message.CommittedScrub({ ratio: -1 })).model.player.control).toBe("2|pause|0")
+	})
+
+	test("replay shortcuts use the recording clock, and vertical arrows require slider focus", () => {
+		expect(replayShortcut(" ", false, false)).toEqual(Message.ClickedPlay())
+		expect(replayShortcut("k", false, false)).toEqual(Message.ClickedPlay())
+		expect(replayShortcut("j", false, false)).toEqual(Message.RequestedSeekBy({ deltaMs: -10000 }))
+		expect(replayShortcut("l", false, false)).toEqual(Message.RequestedSeekBy({ deltaMs: 10000 }))
+		expect(replayShortcut("ArrowLeft", false, false)).toEqual(Message.RequestedSeekBy({ deltaMs: -5000 }))
+		expect(replayShortcut("ArrowRight", true, false)).toEqual(Message.RequestedSeekBy({ deltaMs: 1000 }))
+		expect(replayShortcut("ArrowDown", false, false)).toBeUndefined()
+		expect(replayShortcut("ArrowUp", false, true)).toEqual(Message.RequestedSeekBy({ deltaMs: 5000 }))
+		expect(replayShortcut("Home", false, true)).toEqual(Message.RequestedSeekRatio({ ratio: 0 }))
+		expect(replayShortcut("End", false, true)).toEqual(Message.RequestedSeekRatio({ ratio: 1 }))
+		expect(replayShortcut("7", false, false)).toEqual(Message.RequestedSeekRatio({ ratio: 0.7 }))
+		expect(replayShortcut("f", false, false)).toEqual(Message.ClickedFullscreen())
+		expect(replayShortcut("F", true, false)).toBeUndefined()
+	})
+
 	test("a seek past the loaded window plays the later checkpoint at its place in the recording", () => {
 		const at = (seconds: number) => new Date(Date.UTC(2026, 9, 1, 11, 18, 0) + seconds * 1000)
 		const big = (seq: number, seconds: number, isCheckpoint: boolean, bytes: number) => ({
@@ -357,7 +426,7 @@ describe("replay detail", () => {
 				big(0, 0, true, 4_000_000),
 				big(1, 10, false, 3_000_000),
 				big(2, 300, true, 4_000_000),
-				big(3, 301, false, 1_000),
+				{ ...big(3, 301, false, 1_000), duration_ms: 4000 }, // The last click is at 305s.
 			],
 			maxBytesPerRequest: 6_000_000,
 			maxChunksPerRequest: 16,
@@ -497,6 +566,32 @@ describe("replay detail", () => {
 				result: Result.succeed(preparedFor(model, rows)),
 			}),
 		)
+
+	test("scrubbing across checkpoints defers the rebuild and preserves playback through buffering", () => {
+		const manifest = spread([
+			{ seconds: 0, bytes: 4_000_000, isCheckpoint: true },
+			{ seconds: 60, bytes: 4_000_000, isCheckpoint: true },
+			{ seconds: 120, bytes: 4_000_000, isCheckpoint: true },
+		])
+		const seed = answerWith(openWith(manifest), chunkRows(0, 0)).model
+		const ready = pageUpdate(seed, Message.ReadiedEngine({ seedVersion: 1, totalMs: 5 })).model
+		const playing = pageUpdate(ready, Message.ClickedPlay()).model
+		const drag = pageUpdate(playing, Message.StartedScrub({ ratio: 0.5 })).model
+		const moved = pageUpdate(drag, Message.MovedScrub({ ratio: 0.95 }))
+		expect(names(moved.commands)).toEqual([])
+		expect(moved.model.loader).toBe(playing.loader)
+		const seek = pageUpdate(moved.model, Message.CommittedScrub({ ratio: 0.95 }))
+		expect(names(seek.commands)).toEqual([FetchReplayRange.key])
+		expect(seek.model.player.playback).toEqual({ _tag: "Buffering", resumeAfter: true })
+		expect(pageUpdate(seek.model, Message.StartedScrub({ ratio: 0 })).model).toBe(seek.model)
+		const rebuilt = answerWith(seek.model, chunkRows(2, 120)).model
+		const resumed = pageUpdate(rebuilt, Message.ReadiedEngine({ seedVersion: 2, totalMs: 5 })).model
+		expect(resumed.player.control).toContain("|play|123500")
+		const finish = pageUpdate(resumed, Message.FinishedEngine({ seedVersion: 2 })).model
+		const restart = pageUpdate(finish, Message.ClickedPlay()).model
+		expect(restart.loader.seek?.targetMs).toBe(0)
+		expect(restart.player.playback).toEqual({ _tag: "Buffering", resumeAfter: true })
+	})
 
 	test("the whole recording downloads after the opening window, without waiting for playback", () => {
 		const manifest = spread([
