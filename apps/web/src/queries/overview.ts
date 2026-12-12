@@ -290,6 +290,17 @@ export class GetLogVolume extends Query.Service<GetLogVolume>()("maple/GetOvervi
 	static readonly layer = this.toLayer(loadLogVolume)
 }
 
+/** A sampling hint can start this raw counter scan alongside the main chart. Keep their requests independent. */
+export const loadThroughputRefinement = ({ startTime, endTime, environments }: ScopedArgs) =>
+	warehouseRead(
+		getOverviewThroughputRefinement({
+			data: { startTime, endTime, environments, samplingActive: true },
+		}).pipe(
+			outsideSharedBatch,
+			Effect.map((response) => response.data),
+		),
+	)
+
 /** Exact pre-sampling volume, only while sampling is on over every environment. */
 export class GetThroughputRefinement extends Query.Service<GetThroughputRefinement>()(
 	"maple/GetOverviewThroughputRefinement",
@@ -301,16 +312,7 @@ export class GetThroughputRefinement extends Query.Service<GetThroughputRefineme
 		tags: [OverviewTag, OverviewReadTags.Refinement],
 	},
 ) {
-	static readonly layer = this.toLayer(({ startTime, endTime, environments }) =>
-		warehouseRead(
-			Effect.map(
-				getOverviewThroughputRefinement({
-					data: { startTime, endTime, environments, samplingActive: true },
-				}),
-				(response) => response.data,
-			),
-		),
-	)
+	static readonly layer = this.toLayer(loadThroughputRefinement)
 }
 
 /** Whether the org ever sent each signal: the empty states' copy and the setup card's first trace. */
