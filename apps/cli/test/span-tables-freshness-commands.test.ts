@@ -104,7 +104,9 @@ describeWithChdb("span and freshness reads on chDB", () => {
 			await onStore(spanDetail({ traceId: TRACE, spanId: SPAN })),
 			Option.none(),
 		)
-		expect(output).toEqual({
+		// A match, not an exact shape: the read may carry more (events, links, scope) and the
+		// output passes it through.
+		expect(output).toMatchObject({
 			found: true,
 			traceId: TRACE,
 			spanId: SPAN,
@@ -199,7 +201,14 @@ describe("span output", () => {
 	}
 
 	test("fields the shared span read adds later reach the output unchanged", () => {
-		const links = [{ traceId: "0af7651916cd43dd8448eb211c80319c", spanId: "a1a1a1a1a1a1a1a1" }]
+		const links = [
+			{
+				traceId: "0af7651916cd43dd8448eb211c80319c",
+				spanId: "a1a1a1a1a1a1a1a1",
+				traceState: "",
+				attributes: { "messaging.message.id": "m-1" },
+			},
+		]
 		// A wider read result than today's type, as the read returns once it carries links.
 		const widerRead = { ...found, links }
 		const output = toSpanInspectOutput(widerRead, Option.none())
