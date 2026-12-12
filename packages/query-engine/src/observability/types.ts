@@ -147,7 +147,8 @@ export interface InspectTraceOutput {
 	 * The window `spans` were read from; `widened` when that is wider than the hint asked for,
 	 * because the hinted read found nothing or the trace ran past it. A truncated trace keeps the
 	 * hinted window here (`widened` false) and counts `totalSpanCount` over the wider one. A hinted
-	 * read looks a day either side of its window: omit the hint for a trace that runs farther.
+	 * read checks a day either side of its window and follows the trace on from there, a day at a
+	 * time; spans a whole empty day from the rest are found only without the hint.
 	 */
 	readonly scanned?: { readonly startTime: string; readonly endTime: string; readonly widened: boolean }
 	readonly logs: ReadonlyArray<{

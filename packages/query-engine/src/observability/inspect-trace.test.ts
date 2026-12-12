@@ -397,7 +397,7 @@ describe("inspectTrace", () => {
 				{ timestampHint: new Date("2026-04-09T12:00:00Z") },
 			)
 			assert.strictEqual(result.spanCount, 1)
-			// One index check: the wider read comes from its bounds, with no trace-wide locate.
+			// One index check: the day it reaches past the hint runs up to now, so nothing is walked.
 			assert.lengthOf(captured.probes, 1)
 			const reads = hierarchyCalls(captured)
 			assert.lengthOf(reads, 2)
@@ -405,6 +405,48 @@ describe("inspectTrace", () => {
 			assert.deepStrictEqual(result.scanned, {
 				startTime: "2026-04-09 10:50:00",
 				endTime: "2026-04-09 16:30:00",
+				widened: true,
+			})
+		}),
+	)
+
+	it.effect("follows a trace that began days before the hint back to its first span", () =>
+		Effect.gen(function* () {
+			const captured: Captured = { pipeCalls: [], probes: [], counts: [] }
+			const result = yield* run(
+				makeExecutor(captured, {
+					anyWindow: true,
+					indexRows: [
+						"2026-04-07 08:00:00",
+						"2026-04-07 20:00:00",
+						"2026-04-08 20:00:00",
+						"2026-04-09 11:50:00",
+					],
+				}),
+				LONG_TRACE_HINT,
+			)
+			// The check, two earlier days that hold the trace, and the empty day that ends the walk.
+			assert.lengthOf(captured.probes, 4)
+			assert.strictEqual(result.scanned?.startTime, "2026-04-07 07:00:00")
+			assert.strictEqual(result.scanned?.widened, true)
+		}),
+	)
+
+	it.effect("follows a trace that ran days past the hint forward to its last span", () =>
+		Effect.gen(function* () {
+			const captured: Captured = { pipeCalls: [], probes: [], counts: [] }
+			const result = yield* run(
+				makeExecutor(captured, {
+					anyWindow: true,
+					indexRows: ["2026-04-06 11:50:00", "2026-04-07 10:00:00", "2026-04-08 09:00:00"],
+				}),
+				{ timestampHint: new Date("2026-04-06T12:00:00Z") },
+			)
+			// The check, the next day that holds the trace, and the empty day that ends the walk.
+			assert.lengthOf(captured.probes, 3)
+			assert.deepStrictEqual(result.scanned, {
+				startTime: "2026-04-06 10:50:00",
+				endTime: "2026-04-08 10:00:00",
 				widened: true,
 			})
 		}),

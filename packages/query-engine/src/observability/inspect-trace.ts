@@ -16,7 +16,13 @@ import type { InspectTraceOutput, SpanEventsSummary, SpanNode, TimeRange } from 
 import { toLogEntry } from "./row-mappers"
 import { withKeyLogAttributes } from "./search-logs"
 import { parseJsonStrings, parseProjectedAttributes } from "@maple/query-client"
-import { TRACE_LOOKUP_MAX_HOURS, locateTrace, traceBoundsWithin } from "./locate-trace"
+import {
+	TRACE_LOOKUP_MAX_HOURS,
+	completeTraceBounds,
+	locateTrace,
+	traceBoundsWithin,
+	type TraceBounds,
+} from "./locate-trace"
 import * as CH from "../ch"
 
 import { formatWarehouseDateTime, parseWarehouseDateTime } from "../datetime"
@@ -203,31 +209,41 @@ export const inspectTrace = Effect.fn("Observability.inspectTrace")(function* (
 			}
 		})
 
-	// The hinted range grown to the trace's index bounds (a day either side is checked), when the
-	// trace runs past it. None when it fits or the check gave no answer (failed or past its budget:
-	// `checked` is then false). Spans farther than that day from the hint are not seen.
+	// The hinted range grown to the trace's index bounds when the trace runs past it: a day either
+	// side is checked, then each side the trace reaches is walked on. None when it fits or the check
+	// gave no answer (`checked` is then false). Spans a whole empty day from the rest are not seen.
 	const widerRange = (range: QueryRange) => {
 		const startMs = parseWarehouseDateTime(range.start_time)
 		const endMs = parseWarehouseDateTime(range.end_time)
-		return traceBoundsWithin(traceId, {
-			startMs: startMs - HINT_CHECK_REACH_MS,
-			endMs: endMs + HINT_CHECK_REACH_MS,
-		}).pipe(
-			Effect.map(({ bounds: found, checked }) => ({
-				range: Option.flatMap(found, (bounds): Option.Option<QueryRange> =>
-					bounds.startMs >= startMs && bounds.endMs <= endMs
-						? Option.none()
-						: Option.some({
-								start_time: formatWarehouseDateTime(
-									Math.min(startMs, bounds.startMs - rangeHours * HOUR_MS),
-								),
-								end_time: formatWarehouseDateTime(
-									Math.max(endMs, bounds.endMs + rangeHours * HOUR_MS),
-								),
-							}),
+		const hinted = { startMs, endMs }
+		const reach = { startMs: startMs - HINT_CHECK_REACH_MS, endMs: endMs + HINT_CHECK_REACH_MS }
+		const fits = (bounds: TraceBounds) => bounds.startMs >= startMs && bounds.endMs <= endMs
+		return traceBoundsWithin(traceId, reach).pipe(
+			Effect.flatMap(({ bounds, checked }) =>
+				Effect.map(
+					Effect.transposeOption(
+						Option.map(
+							Option.filter(bounds, (seen) => !fits(seen)),
+							(seen) =>
+								completeTraceBounds(traceId, seen, hinted, reach, {
+									oldestMs,
+									newestMs: nowMs,
+								}),
+						),
+					),
+					(past) => ({
+						range: Option.map(past, (whole): QueryRange => ({
+							start_time: formatWarehouseDateTime(
+								Math.min(startMs, whole.startMs - rangeHours * HOUR_MS),
+							),
+							end_time: formatWarehouseDateTime(
+								Math.max(endMs, whole.endMs + rangeHours * HOUR_MS),
+							),
+						})),
+						checked,
+					}),
 				),
-				checked,
-			})),
+			),
 			Effect.tapError((error) => Effect.logWarning("trace window check failed", error)),
 			Effect.orElseSucceed(() => ({ range: Option.none<QueryRange>(), checked: false })),
 		)
