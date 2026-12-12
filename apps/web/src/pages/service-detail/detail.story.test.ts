@@ -611,6 +611,20 @@ describe("service detail Overview", () => {
 			}),
 		))
 
+	it("counts a version once while keeping each environment check available", () =>
+		ok(
+			Effect.gen(function* () {
+				const rows = Arr.flatMap(Arr.range(1, 5), (i) => [
+					deploy("v" + i, i * 60),
+					{ ...deploy("v" + i, i * 60 + 15), environment: "staging" },
+				])
+				const s = yield* drawn({}, { overview: OVERVIEW, deploys: deploys(rows) })
+				s.expect(Locator.text("5 versions across 2 environments")).toExist()
+				s.click(HtmlLocator.role("button", { name: "Show all 10 checks" }))
+				s.expect(HtmlLocator.role("button", { name: "Show fewer" })).toExist()
+			}),
+		))
+
 	it("more than eight deploys list eight until Show all", () =>
 		ok(
 			Effect.gen(function* () {

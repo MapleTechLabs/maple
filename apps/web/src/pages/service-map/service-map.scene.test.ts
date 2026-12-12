@@ -2,6 +2,7 @@
 // @effect-diagnostics experimentalApiUsage:off
 // `/service-map` drawn: Reload keeps the laid-out map on screen and reuses its nodes and edges
 // while the new answer is read.
+import { toLoadFailure } from "@maple/views/data/load-failure"
 import { Component } from "effect/ui"
 import { HtmlLocator, HtmlScene } from "effect/ui/html/testing"
 import { Locator } from "effect/ui/testing"
@@ -58,6 +59,37 @@ const revealedMap = (): ServiceMap.Model => {
 }
 
 describe("service map reload", () => {
+	it("offers a retry when deployment wiring fails and clears the notice on an empty result", () =>
+		expect(
+			run(
+				Effect.gen(function* () {
+					const base = serviceMapFixtureProps("org_acme", {})
+					const s = yield* HtmlScene.make(ServiceMapPageNoDeps, {
+						...base,
+						context: { ...base.context, canReadDeployments: true },
+					})
+					s.loaded("windows", WINDOWS).loaded("facets", ["production"])
+					s.keepPending("bundle")
+						.keepPending("cloudflare")
+						.keepPending("planetscaleStats")
+						.keepPending("planetscaleInventory")
+						.keepPending("hyperdrives")
+						.keepPending("stored")
+						.keepPending("presence")
+						.keepPending("chartRuntime")
+						.keepPending("themeColors")
+					s.loadFailed("topology", toLoadFailure("offline"))
+					s.expect(Locator.text("Couldn't load deployment wiring.")).toExist()
+					s.click(HtmlLocator.role("button", { name: "Try again" }))
+					s.expectExact(CompleteServiceMapReloadSpin, RefreshServiceMap)
+					s.resolve(RefreshServiceMap, Component.noop)
+					s.resolve(CompleteServiceMapReloadSpin, Msg.CompletedReloadSpin({ version: 1 }))
+					s.loaded("windows", WINDOWS).loaded("facets", ["production"]).loaded("topology", [])
+					s.expect(Locator.text("Couldn't load deployment wiring.")).toBeAbsent()
+				}),
+			),
+		).resolves.toBeUndefined())
+
 	it("Reload keeps the drawn map and reuses its nodes and edges while the new answer is read", () =>
 		expect(
 			run(

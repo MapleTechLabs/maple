@@ -220,7 +220,7 @@ const ServicesListDef = Html.component({
 				return {
 					orgId: props.context.orgId,
 					asOf: parseWarehouseDateTime(w.endTime),
-					environment: envs?.length === 1 ? envs[0] : undefined,
+					environments: envs?.length === 0 ? undefined : envs,
 				}
 			},
 		},

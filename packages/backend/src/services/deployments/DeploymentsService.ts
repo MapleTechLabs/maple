@@ -31,7 +31,8 @@ export interface DeploymentListFilter {
 	readonly stage?: string | undefined
 	readonly finishedFrom?: number
 	readonly finishedTo?: number
-	readonly environment?: string | undefined
+	readonly environment?: string | readonly string[] | undefined
+	readonly latestSnapshots?: boolean
 	readonly service?: string | undefined
 	readonly limit: number
 	readonly offset: number
@@ -265,45 +266,68 @@ export class DeploymentsService extends Context.Service<DeploymentsService, Depl
 			) {
 				yield* Effect.annotateCurrentSpan({ orgId })
 				yield* requireEnabled(orgId)
+				const matching = PG.from(Deployments)
+					.where(($) => [
+						$.orgId.eq(orgId),
+						...(filter.stack === undefined ? [] : [$.stack.eq(filter.stack)]),
+						...(filter.stage === undefined ? [] : [$.stage.eq(filter.stage)]),
+						...(filter.service === undefined
+							? []
+							: [PG.jsonContains($.services, [filter.service])]),
+						...(filter.environment === undefined
+							? []
+							: [$.environment.in_(...Arr.ensure(filter.environment))]),
+						...(filter.finishedFrom === undefined ? [] : [$.finishedAt.gte(filter.finishedFrom)]),
+						...(filter.finishedTo === undefined ? [] : [$.finishedAt.lte(filter.finishedTo)]),
+					])
+					.select(($) => ({
+						id: $.id,
+						orgId: $.orgId,
+						stack: $.stack,
+						stage: $.stage,
+						environment: $.environment,
+						release: $.release,
+						services: $.services,
+						outcome: $.outcome,
+						ciUrl: $.ciUrl,
+						actor: $.actor,
+						idempotencyKey: $.idempotencyKey,
+						hasSnapshot: PG.asBoolean($.snapshot.isNotNull()),
+						resourceCount: $.resourceCount,
+						edgeCount: $.edgeCount,
+						startedAt: $.startedAt,
+						finishedAt: $.finishedAt,
+						createdAt: $.createdAt,
+					}))
+				if (filter.latestSnapshots) {
+					// Select one graph per stack before pagination so retries and release-only
+					// records don't hide another stack's wiring.
+					const latest = matching
+						.distinctOn("stack", "stage")
+						.where(($) => [$.snapshot.isNotNull()])
+						.orderBy(($) => [
+							[$.stack, "asc"],
+							[$.stage, "asc"],
+							[$.finishedAt, "desc"],
+							[$.createdAt, "desc"],
+							[$.id, "desc"],
+						])
+					return yield* dbExecute((db) =>
+						db.run(
+							PG.fromQuery(latest, "latest")
+								.select()
+								.orderBy(($) => [
+									[$.finishedAt, "desc"],
+									[$.id, "desc"],
+								])
+								.limit(filter.limit)
+								.offset(filter.offset),
+						),
+					)
+				}
 				return yield* dbExecute((db) =>
 					db.run(
-						PG.from(Deployments)
-							.select(($) => ({
-								id: $.id,
-								orgId: $.orgId,
-								stack: $.stack,
-								stage: $.stage,
-								environment: $.environment,
-								release: $.release,
-								services: $.services,
-								outcome: $.outcome,
-								ciUrl: $.ciUrl,
-								actor: $.actor,
-								idempotencyKey: $.idempotencyKey,
-								hasSnapshot: PG.asBoolean($.snapshot.isNotNull()),
-								resourceCount: $.resourceCount,
-								edgeCount: $.edgeCount,
-								startedAt: $.startedAt,
-								finishedAt: $.finishedAt,
-								createdAt: $.createdAt,
-							}))
-							.where(($) => [
-								$.orgId.eq(orgId),
-								...(filter.stack === undefined ? [] : [$.stack.eq(filter.stack)]),
-								...(filter.stage === undefined ? [] : [$.stage.eq(filter.stage)]),
-								...(filter.service === undefined
-									? []
-									: [PG.jsonContains($.services, [filter.service])]),
-								...(filter.environment === undefined
-									? []
-									: [$.environment.eq(filter.environment)]),
-								...(filter.finishedFrom === undefined
-									? []
-									: [$.finishedAt.gte(filter.finishedFrom)]),
-								...(filter.finishedTo === undefined
-									? []
-									: [$.finishedAt.lte(filter.finishedTo)]),
-							])
+						matching
 							.orderBy(($) => [
 								[$.createdAt, "desc"],
 								[$.id, "desc"],

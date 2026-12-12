@@ -2,10 +2,10 @@
 // @effect-diagnostics experimentalApiUsage:off
 /** The Deployments page's reads: the newest deploys, and one deploy with its graph and diff. */
 import { Query } from "effect/ui"
-import { V2Deployment, V2DeploymentDetail } from "@maple/domain/http/v2"
+import { isoTimestamp, V2Deployment, V2DeploymentDetail } from "@maple/domain/http/v2"
 import { LoadFailure, toLoadFailure } from "@maple/views/data/load-failure"
 import { DeploymentId } from "@maple/primitives"
-import { Array as Arr, Effect, Schema, Option } from "effect"
+import { Effect, Schema, Option } from "effect"
 import { DeploymentTrafficRequest, DeploymentTrafficRow } from "@maple/domain/http"
 import { latestSnapshots } from "../kit/deployment-resources"
 import { formatWarehouseDateTime } from "@maple/query-client"
@@ -95,12 +95,14 @@ export class ReadRollout extends Query.Service<ReadRollout>()("maple/ReadRollout
 	)
 }
 
+const TOPOLOGY_LIMIT = 8
+
 /** Keep the most recent snapshot per stack and stage, including a failed deploy's partial state.
  * Bound the enrichment separately from the map's traffic query. */
 export class ReadTopology extends Query.Service<ReadTopology>()("maple/ReadTopology", {
 	args: {
 		orgId: Schema.String,
-		environment: Schema.optional(Schema.String),
+		environments: Schema.optional(Schema.Array(Schema.String)),
 		asOf: Schema.optional(Schema.Number),
 	},
 	success: Schema.Array(V2DeploymentDetail),
@@ -108,20 +110,23 @@ export class ReadTopology extends Query.Service<ReadTopology>()("maple/ReadTopol
 	staleTime: "1 minute",
 	tags: [DeploymentsTag],
 }) {
-	static readonly layer = this.toLayer(({ environment, asOf }) =>
+	static readonly layer = this.toLayer(({ environments, asOf }) =>
 		Effect.gen(function* () {
 			const client = yield* MapleApiV2Client
-			const page = yield* client.deployments.list({ query: { limit: DEPLOYMENTS_LIST_LIMIT } })
-			const latest = latestSnapshots(
-				page.data,
-				asOf,
-				Option.getOrUndefined(Option.map(Option.fromUndefinedOr(environment), Arr.of)),
-			)
-			return yield* Effect.forEach(
-				Arr.take(latest, 8),
-				({ id }) => client.deployments.get({ params: { id } }),
-				{ concurrency: 3 },
-			)
+			const page = yield* client.deployments.list({
+				query: {
+					limit: TOPOLOGY_LIMIT,
+					environment: environments,
+					finished_to: Option.getOrUndefined(
+						Option.map(Option.fromUndefinedOr(asOf), isoTimestamp),
+					),
+					latest_snapshots: "true",
+				},
+			})
+			const latest = latestSnapshots(page.data, asOf, environments)
+			return yield* Effect.forEach(latest, ({ id }) => client.deployments.get({ params: { id } }), {
+				concurrency: 3,
+			})
 		}).pipe(Effect.mapError(toLoadFailure)),
 	)
 }

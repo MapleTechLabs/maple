@@ -287,7 +287,10 @@ const deploysLoading = (h: H) =>
 
 const deploysReady = (h: H, model: Detail, clock: Clock) => {
 	const deploys = railOrder(deployChecksOf(model))
-	const showEnvironment = new Set(Arr.map(deploys, (deploy) => deploy.environment)).size > 1
+	const environments = new Set(Arr.map(deploys, (deploy) => deploy.environment)).size
+	const showEnvironment = environments > 1
+	const versions = new Set(Arr.map(deploys, (deploy) => deploy.sha)).size
+	const rowLabel = showEnvironment ? "check" : "version"
 	const isExpanded = model.isDeploysExpanded
 	const visible = deploys.slice(0, isExpanded ? DEPLOYS_EXPANDED : DEPLOYS_RAIL)
 	const hiddenCount = deploys.length - visible.length
@@ -296,8 +299,10 @@ const deploysReady = (h: H, model: Detail, clock: Clock) => {
 		deploys.length === 0
 			? undefined
 			: Typography(h, { size: "xs", tone: "subtle" }).children(
-					countLabel(deploys.length, "version"),
-					" in this window",
+					countLabel(versions, "version"),
+					showEnvironment
+						? " across " + countLabel(environments, "environment")
+						: " in this window",
 				),
 		deploys.length === 0
 			? [deploysEmpty(h, model)]
@@ -309,7 +314,7 @@ const deploysReady = (h: H, model: Detail, clock: Clock) => {
 									h.div
 										.class("px-2 py-1.5 text-center text-2xs text-foreground-subtle")
 										.children(
-											`…and ${hiddenCount} more ${pluralize(hiddenCount, "version")} in this window`,
+											`…and ${hiddenCount} more ${pluralize(hiddenCount, rowLabel)} in this window`,
 										),
 								]
 							: [],
@@ -326,8 +331,8 @@ const deploysReady = (h: H, model: Detail, clock: Clock) => {
 												isExpanded
 													? "Show fewer"
 													: deploys.length <= DEPLOYS_EXPANDED
-														? `Show all ${deploys.length} versions`
-														: `Show latest ${DEPLOYS_EXPANDED} versions`,
+														? `Show all ${countLabel(deploys.length, rowLabel)}`
+														: `Show latest ${countLabel(DEPLOYS_EXPANDED, rowLabel)}`,
 											],
 										).on("click", Message.ClickedToggleDeploys()),
 									),

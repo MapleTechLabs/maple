@@ -2,15 +2,27 @@
 import type { Html } from "effect/ui/html"
 import { Array as Arr } from "effect"
 import { AsyncResult } from "effect/reactivity"
+import { Alert, AlertAction, AlertDescription } from "@maple/views/kit/Alert"
+import { Button } from "@maple/views/kit/Button"
 import { Typography } from "@maple/views/kit/Typography"
 import { Badge, BadgeLink } from "@maple/views/kit/Display"
 import { compareTopology } from "../../kit/deployment-topology"
 import { DeploymentWiring } from "../../kit/DeploymentWiring"
 import { AppRoute, hrefOf } from "../../route"
 import type { ServiceMapQueries } from "./ServiceMapPage"
-import type { ServiceMapMessage } from "./messages"
+import { ServiceMapMessage } from "./messages"
 
 export function DeclaredBindings(h: Html.H<ServiceMapMessage>, queries: ServiceMapQueries) {
+	if (AsyncResult.isFailure(queries.topology) && !queries.topology.waiting)
+		return Alert(h, { variant: "warn", size: "sm", className: "mb-3" }).children(
+			AlertDescription(h).children("Couldn't load deployment wiring."),
+			AlertAction(h).children(
+				Button(h, { size: "xs", variant: "outline" }, ["Try again"]).on(
+					"click",
+					ServiceMapMessage.ClickedReload(),
+				),
+			),
+		)
 	if (
 		!AsyncResult.isSuccess(queries.topology) ||
 		!AsyncResult.isSuccess(queries.bundle) ||

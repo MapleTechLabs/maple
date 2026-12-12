@@ -192,6 +192,52 @@ const alchemyState = (apiVersion: string) => ({
 })
 
 describe("v2 deployments over HTTP", () => {
+	it("filters historical snapshots by environment and stack before paginating", async () => {
+		const harness = makeHarness()
+		const key = await harness.createKey({ scopes: ["deployments:write"] })
+		const now = Date.now()
+		const at = (minutes: number) => new Date(now - minutes * 60_000).toISOString()
+		const post = async (stack: string, environment: string, minutes: number, graph = true) => {
+			const result = await harness.request(
+				"POST",
+				"/v2/deployments",
+				key.secret,
+				json({
+					stack,
+					stage: "prd",
+					environment,
+					finished_at: at(minutes),
+					...(graph ? { snapshot: snapshotFromAlchemyState({}).snapshot } : { services: ["api"] }),
+				}),
+			)
+			expect(result.status).toBe(200)
+			return result.body.id
+		}
+		const quiet = await post("quiet", "production", 60)
+		const latest = await post("busy", "production", 30)
+		await post("busy", "production", 40)
+		await post("release-only", "production", 35, false)
+		await post("preview", "staging", 32)
+		await post("busy", "production", 10)
+		const staging = await post("busy", "staging", 15)
+		const path =
+			"/v2/deployments?limit=2&latest_snapshots=true&environment=production&finished_to=" +
+			encodeURIComponent(at(30))
+		const page = await harness.request("GET", path, key.secret)
+		expect(page.status).toBe(200)
+		expect(page.body.data).toMatchObject([{ id: latest }, { id: quiet }])
+		expect(page.body.has_more).toBe(false)
+		const both = await harness.request(
+			"GET",
+			"/v2/deployments?environment=production&environment=staging&finished_to=" +
+				encodeURIComponent(at(15)) +
+				"&limit=1",
+			key.secret,
+		)
+		expect(both.body.data).toMatchObject([{ id: staging }])
+		await harness.dispose()
+	})
+
 	it("distinguishes cleared graphs from release-only records in the deployment list", async () => {
 		const harness = makeHarness()
 		const key = await harness.createKey({ scopes: ["deployments:write"] })

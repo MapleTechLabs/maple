@@ -105,7 +105,7 @@ export const ServiceMapDef = Html.component({
 					environment
 					? {
 							orgId: props.context.orgId,
-							environment,
+							environments: [environment],
 							asOf: parseWarehouseDateTime(windows.window.endTime),
 						}
 					: undefined

@@ -9,6 +9,7 @@ import {
 	type V2DeploymentDetail,
 } from "@maple/domain/http/v2"
 import { Array as Arr, Effect, Option } from "effect"
+import { timestampMs } from "@maple/backend/platform/time"
 import { recordHttpAudit } from "@maple/backend/services/audit/AuditLogService"
 import {
 	type DeploymentSummary,
@@ -65,6 +66,12 @@ export const HttpV2DeploymentsLive = HttpApiBuilder.group(MapleApiV2, "deploymen
 						deployments.list(tenant.orgId, {
 							stack: query.stack,
 							stage: query.stage,
+							environment: query.environment,
+							...Option.match(Option.fromUndefinedOr(query.finished_to), {
+								onNone: () => undefined,
+								onSome: (to) => ({ finishedTo: timestampMs(to) }),
+							}),
+							latestSnapshots: query.latest_snapshots === "true",
 							limit,
 							offset,
 						}),

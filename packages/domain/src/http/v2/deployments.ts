@@ -129,6 +129,22 @@ export const V2DeploymentListQuery = Schema.Struct({
 	...ListQuery.fields,
 	stack: Schema.optional(Label),
 	stage: Schema.optional(Label),
+	environment: Schema.optional(
+		Schema.Array(Label).annotate({
+			description: "Filter by deployment environment. Repeat to include multiple environments.",
+		}),
+	),
+	finished_to: Schema.optional(
+		Timestamp.annotate({
+			description: "Include deployments that finished at or before this UTC timestamp.",
+		}),
+	),
+	latest_snapshots: Schema.optional(
+		Schema.Literals(["true", "false"]).annotate({
+			description:
+				"Return only the latest matching snapshot per stack and stage, ordered by finish time.",
+		}),
+	),
 }).annotate({ identifier: "DeploymentListQuery", title: "Deployment list query" })
 export type V2DeploymentListQuery = typeof V2DeploymentListQuery.Type
 
@@ -188,7 +204,7 @@ export class V2DeploymentsApiGroup extends HttpApiGroup.make("deployments")
 					identifier: "listDeployments",
 					summary: "List deployments",
 					description:
-						"Your organization's deployments, newest first, optionally for one stack and stage. Requires the `deployments:read` permission and the `deployments:read` scope.",
+						"Your organization's deployments, newest first, optionally filtered by stack, stage, environment and finish time. Requires the `deployments:read` permission and the `deployments:read` scope.",
 				}),
 			),
 	)
