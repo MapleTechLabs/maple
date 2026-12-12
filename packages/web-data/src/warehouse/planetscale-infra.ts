@@ -25,7 +25,38 @@ export interface PlanetScaleInfraTimeseriesRow {
 	replicaLagMaxSeconds: number
 	/** Disk used (0–100), or null when the volume gauges didn't report this bucket. */
 	storageUsedPercent: number | null
+	/** Volume size and used bytes (every branch in scope), null with `storageUsedPercent`. */
+	storageCapacityBytes: number | null
+	storageUsedBytes: number | null
+	walBytes: number | null
+	/** Per second; null when no branch reported the metric this bucket. */
+	queriesSamples: number
+	queries: number | null
+	queryErrors: number | null
+	rowsSamples: number
+	rowsRead: number | null
+	rowsWritten: number | null
+	latencySamples: number
+	/** Milliseconds. */
+	latencyP50Ms: number | null
+	latencyP95Ms: number | null
+	latencyP99Ms: number | null
+	iopsSamples: number
+	iops: number | null
+	rssSamples: number
+	cacheSamples: number
+	memRssBytes: number | null
+	memCacheBytes: number | null
+	/** The branch's cluster size from PlanetScale's SKU table; null when unknown. */
+	clusterSamples: number
+	clusterName: string | null
+	clusterCpuCores: number | null
+	clusterRamBytes: number | null
 }
+
+/** A bucket's value when its series sampled there, else null: a gap, never a zero. */
+const sampled = (row: Record<string, unknown>, samplesKey: string, key: string): number | null =>
+	Number(row[samplesKey] ?? 0) > 0 ? Number(row[key] ?? 0) : null
 
 const GetPlanetScaleInfraTimeseriesInputSchema = Schema.Struct({
 	database: Schema.String,
@@ -225,6 +256,29 @@ export const getPlanetScaleInfraTimeseries = Effect.fn("QueryEngine.getPlanetSca
 					// Buckets with no free-space sample get null, not 0% — a gap in the
 					// series must read as a gap, never as an empty disk.
 					storageUsedPercent: samples > 0 ? Number(row.storageUsedPercent ?? 0) : null,
+					storageCapacityBytes: sampled(row, "storageSamples", "storageCapacityBytes"),
+					storageUsedBytes: sampled(row, "storageSamples", "storageUsedBytes"),
+					walBytes: sampled(row, "walSamples", "walBytes"),
+					queriesSamples: Number(row.queriesSamples ?? 0),
+					queries: sampled(row, "queriesSamples", "queries"),
+					queryErrors: sampled(row, "queriesSamples", "queryErrors"),
+					rowsSamples: Number(row.rowsSamples ?? 0),
+					rowsRead: sampled(row, "rowsSamples", "rowsRead"),
+					rowsWritten: sampled(row, "rowsSamples", "rowsWritten"),
+					latencySamples: Number(row.latencySamples ?? 0),
+					latencyP50Ms: sampled(row, "latencySamples", "latencyP50Ms"),
+					latencyP95Ms: sampled(row, "latencySamples", "latencyP95Ms"),
+					latencyP99Ms: sampled(row, "latencySamples", "latencyP99Ms"),
+					iopsSamples: Number(row.iopsSamples ?? 0),
+					iops: sampled(row, "iopsSamples", "iops"),
+					rssSamples: Number(row.rssSamples ?? 0),
+					cacheSamples: Number(row.cacheSamples ?? 0),
+					memRssBytes: sampled(row, "rssSamples", "memRssBytes"),
+					memCacheBytes: sampled(row, "cacheSamples", "memCacheBytes"),
+					clusterSamples: Number(row.clusterSamples ?? 0),
+					clusterName: row.clusterName == null ? null : wireString(row.clusterName),
+					clusterCpuCores: sampled(row, "clusterSamples", "clusterCpuCores"),
+					clusterRamBytes: sampled(row, "clusterSamples", "clusterRamBytes"),
 				}
 			}),
 		}

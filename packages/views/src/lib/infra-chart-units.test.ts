@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest"
-import { ANY_SERIES, formatSeriesValue } from "./infra-chart-units"
+import { ANY_SERIES, formatSeriesValue, formatValueWithUnit } from "./infra-chart-units"
 
 describe("formatSeriesValue", () => {
 	const memory = { unit: "bytes", totals: { [ANY_SERIES]: 16 * 2 ** 30 } } as const
@@ -26,5 +26,12 @@ describe("formatSeriesValue", () => {
 		).toBe("50%")
 		expect(formatSeriesValue(0.5, "percent", "used", undefined)).toBe("50%")
 		expect(formatSeriesValue(2, "load", "value", memory)).toBe(formatSeriesValue(2, "load", "value"))
+	})
+})
+
+describe("formatValueWithUnit", () => {
+	it("reads billed storage in decimal units, memory in binary", () => {
+		expect(formatValueWithUnit(100e9, "storage_bytes")).toBe("100 GB")
+		expect(formatValueWithUnit(100e9, "bytes")).toBe("93.1 GB")
 	})
 })

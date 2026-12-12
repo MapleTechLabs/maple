@@ -63,6 +63,26 @@ export const STORAGE_METRIC_NAMES = [
 	...STORAGE_AVAILABLE_METRIC_NAMES,
 ] as const
 
+/**
+ * The PlanetScale dashboard's workload and resource series, read from the metrics API
+ * (backend planetscale/api-metrics.ts). Rates are per second, latencies in milliseconds.
+ */
+export const API_WORKLOAD_METRIC = {
+	queries: "planetscale_api_queries",
+	queryErrors: "planetscale_api_query_errors",
+	rowsRead: "planetscale_api_rows_read",
+	rowsWritten: "planetscale_api_rows_written",
+	latencyP50: "planetscale_api_latency_p50_ms",
+	latencyP95: "planetscale_api_latency_p95_ms",
+	latencyP99: "planetscale_api_latency_p99_ms",
+} as const
+export const API_POD_METRIC = {
+	iops: "planetscale_pods_iops_total",
+	memRss: "planetscale_primary_memory_rss_bytes",
+	memCache: "planetscale_primary_memory_active_cache_bytes",
+} as const
+export const WAL_METRIC_NAMES = ["planetscale_postgres_wal_size_bytes"] as const
+
 export const GAUGE_METRIC_NAMES = [
 	...CPU_METRIC_NAMES,
 	...MEMORY_METRIC_NAMES,
