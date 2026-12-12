@@ -489,7 +489,7 @@ export const KIND_BASIS = {
 	gcp_workloads:
 		"One row per workload, as the Google Cloud page's tabs list them; a counter is its window total, a gauge its mean, a percentile metric its p95. Not judged against a threshold: inspect_infra shows each metric over time.",
 	supabase_projects:
-		"CPU is the busy share of every core (peak: the busiest five minutes); memory and the data volume are shares in use; status uses the window peak. Requests, 5xx and WARN+ logs read 0 when the project's logs are not polled.",
+		"CPU is the busy share of every core (peak: the busiest five minutes); memory and the data volume are shares in use; status uses the window peak. Requests, 5xx and WARN+ logs are left blank when the project's logs are not polled, and read 0 when they are polled and logged none.",
 } as const satisfies Record<InfraKind, string>
 
 /** Says a cloud fleet was read up to its row limit, so a count or a miss is not the whole fleet. */
