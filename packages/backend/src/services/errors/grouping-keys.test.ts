@@ -944,6 +944,11 @@ describe("a sample with no span", () => {
 	}
 	// A span id that names a span the read did not return: this one still waits.
 	const missingSpan = sampleRow("s3", "PaymentDeclined", "Card declined", FRAMES)
+	// A span id with no trace id can never be looked up, so waiting for it would never end.
+	const spanIdOnly: GroupingSampleRow = {
+		...sampleRow("s4", "PaymentDeclined", "Card declined", FRAMES),
+		traceId: Option.none(),
+	}
 
 	it("keys on its own row, beside the span sample of the same error", () => {
 		const entries = computeSampleInputs([onSpan, spanless, missingSpan], [spanRow("s1")])
@@ -956,6 +961,12 @@ describe("a sample with no span", () => {
 		expect(without === undefined ? "" : groupingKey(without.input)).toBe(
 			withSpan === undefined ? "?" : groupingKey(withSpan.input),
 		)
+	})
+
+	it("keys on its own row when it names a span but no trace", () => {
+		const entries = computeSampleInputs([spanIdOnly], [spanRow("s1")])
+		expect(Arr.map(entries, (entry) => entry.fingerprintHash)).toEqual(["s4"])
+		expect(entries[0]?.input.span).toBeUndefined()
 	})
 
 	it("is keyed by the tick without a span read for it", async () => {

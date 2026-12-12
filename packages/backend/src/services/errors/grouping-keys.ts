@@ -88,7 +88,10 @@ export interface SampleInput {
 	readonly lookupFailed?: boolean
 }
 
-/** The trace and span a sample was recorded on, `None` when it has no span to read. */
+/**
+ * The trace and span a sample was recorded on, `None` when it has no span to read. A span id
+ * with no trace id counts as none: the span read is keyed by both, so it could never be found.
+ */
 export const sampleSpanRef = (
 	sample: GroupingSampleRow,
 ): Option.Option<{ readonly traceId: string; readonly spanId: string }> =>
@@ -106,7 +109,8 @@ export const computeSampleInputs = (
 ): Array<SampleInput> => {
 	const spanOf = new Map(Arr.map(spans, (span) => [`${span.traceId}:${span.spanId}`, span] as const))
 	return Arr.flatMap(samples, (sample) => {
-		if (Option.isNone(sample.spanId)) {
+		const ref = sampleSpanRef(sample)
+		if (Option.isNone(ref)) {
 			return [
 				{
 					fingerprintHash: sample.fingerprintHash,
@@ -122,11 +126,7 @@ export const computeSampleInputs = (
 				},
 			]
 		}
-		const span = Option.getOrUndefined(
-			Option.flatMapNullishOr(sampleSpanRef(sample), (ref) =>
-				spanOf.get(`${ref.traceId}:${ref.spanId}`),
-			),
-		)
+		const span = spanOf.get(`${ref.value.traceId}:${ref.value.spanId}`)
 		if (span === undefined) return []
 		const customFingerprint = resolveCustomFingerprint(
 			exceptionEventAttribute(span, "maple.fingerprint"),
