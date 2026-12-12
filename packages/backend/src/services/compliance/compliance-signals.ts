@@ -16,6 +16,7 @@ import type { CloudServiceState } from "@maple/domain/cloud-security"
 import type { RuntimePosture } from "@maple/domain/runtime-posture"
 import { probeCategoryOf } from "@maple/domain/security-telemetry"
 import { Array as Arr, Record as Rec, String as Str } from "effect"
+import { severityOfScore } from "../security/cvss"
 import type {
 	CloudComplianceFinding,
 	CloudFailureCount,
@@ -106,16 +107,7 @@ export const deviceVulnerabilitySeverity = (
 	cvssScore: number | null,
 	knownExploited: boolean | null,
 ): ComplianceSeverity => {
-	const byScore: ComplianceSeverity | undefined =
-		cvssScore === null
-			? undefined
-			: cvssScore >= 9
-				? "critical"
-				: cvssScore >= 7
-					? "high"
-					: cvssScore >= 4
-						? "medium"
-						: "low"
+	const byScore = cvssScore === null ? undefined : severityOfScore(cvssScore)
 	if (knownExploited === true) return byScore === "critical" ? "critical" : "high"
 	return byScore ?? "medium"
 }

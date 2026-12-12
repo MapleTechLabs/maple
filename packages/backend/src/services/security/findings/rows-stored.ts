@@ -126,7 +126,9 @@ const policySeverity = (policy: DevicePolicyFinding): SecuritySeverity =>
 	policy.critical ? "high" : "medium"
 
 /** By score; an unscored CVE on the known exploited list is high, any other unscored one unknown. */
-const vulnerabilitySeverity = (finding: DeviceVulnerabilityFinding): SecuritySeverity =>
+export const deviceDisplaySeverity = (
+	finding: Pick<DeviceVulnerabilityFinding, "cvssScore" | "knownExploited">,
+): SecuritySeverity =>
 	finding.cvssScore !== null
 		? finding.cvssScore === 0
 			? "informational"
@@ -178,7 +180,7 @@ const vulnerabilityRow = (finding: DeviceVulnerabilityFinding): SourcedFindingRo
 		area: "devices",
 		id: findingKey,
 		findingKey,
-		severity: vulnerabilitySeverity(finding),
+		severity: deviceDisplaySeverity(finding),
 		title: `${finding.cve} on ${devicesWord(finding.deviceCount)}${software === "" ? "" : ` (${software})`}`,
 		location: finding.source,
 		status: finding.knownExploited === true ? "known exploited" : "vulnerable",
