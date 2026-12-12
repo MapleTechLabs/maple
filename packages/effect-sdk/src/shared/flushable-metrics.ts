@@ -4,6 +4,8 @@ import { constVoid } from "effect/Function"
 export interface MetricBuffer {
 	readonly layer: Layer.Layer<never>
 	readonly drain: () => Array<Metric.Metric.Snapshot>
+	/** When the cumulative registry began, as OTLP `startTimeUnixNano`. */
+	readonly startTimeUnixNano: string
 	/** Always 0: a revoke is terminal, so no purge can precede a restore. */
 	readonly epoch: () => number
 	readonly restore: (items: ReadonlyArray<Metric.Metric.Snapshot>, drainedAt: number) => void
@@ -32,6 +34,7 @@ type MetricsState =
  */
 export const makeMetricBuffer = (): MetricBuffer => {
 	let state: MetricsState = { _tag: "Uncaptured", disabled: false }
+	const startTimeUnixNano = (BigInt(Date.now()) * 1_000_000n).toString()
 	const isDisabled = (): boolean =>
 		state._tag === "Sealed" || (state._tag !== "Capturing" && state.disabled)
 	const onUpdate = (): void => {
@@ -74,6 +77,7 @@ export const makeMetricBuffer = (): MetricBuffer => {
 	const snapshotContext = Context.make(Metric.MetricRegistry, registry)
 	return {
 		layer: Layer.succeed(Metric.MetricRegistry, registry),
+		startTimeUnixNano,
 		drain: () => {
 			if (state._tag !== "Capturing" && state._tag !== "Sealed") return []
 			// Sealed drains once: `seal` marks it dirty when an observable needs a last read.
@@ -97,7 +101,8 @@ export const makeMetricBuffer = (): MetricBuffer => {
 			}
 		},
 		seal: () => {
-			if (state._tag === "Capturing") state = { _tag: "Sealed", dirty: state.dirty || observables.size > 0 }
+			if (state._tag === "Capturing")
+				state = { _tag: "Sealed", dirty: state.dirty || observables.size > 0 }
 			else if (state._tag === "Uncaptured") state = { _tag: "Sealed", dirty: false }
 		},
 	}
