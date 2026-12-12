@@ -97,7 +97,6 @@
 	"apps/ai/src/mcp/tools/get-metric-exemplars.ts": 5,
 	"apps/ai/src/mcp/tools/get-service-top-operations.ts": 2,
 	"apps/ai/src/mcp/tools/get-session-transcript.ts": 2,
-	"apps/ai/src/mcp/tools/ingest-freshness.ts": 1,
 	"apps/ai/src/mcp/tools/ingest-rules.ts": 3,
 	"apps/ai/src/mcp/tools/ingest-sources.ts": 4,
 	"apps/ai/src/mcp/tools/ingest-usage.ts": 1,
