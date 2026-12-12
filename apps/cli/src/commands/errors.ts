@@ -1,6 +1,6 @@
 import * as Command from "effect/cli/Command"
 import * as Argument from "effect/cli/Argument"
-import { Effect, Option } from "effect"
+import { Effect } from "effect"
 import * as f from "../lib/flags"
 import { printResult } from "../lib/output"
 import { errorDetailView, errorsView } from "../lib/views"
@@ -25,8 +25,8 @@ export const errors = Command.make("errors", {
 			const range = yield* resolveRangeChecked(a)
 			const result = yield* Ops.findErrors({
 				range,
-				service: Option.getOrUndefined(a.service),
-				environment: Option.getOrUndefined(a.environment),
+				service: a.service,
+				environment: a.environment,
 				limit: a.limit,
 			})
 			yield* printResult(result, errorsView(`No errors in ${describeWindow(a, range)}`))
@@ -58,7 +58,7 @@ export const error = Command.make("error", {
 			const result = yield* Ops.errorDetail({
 				fingerprintHash: a.fingerprintHash,
 				range,
-				service: Option.getOrUndefined(a.service),
+				service: a.service,
 				limit: a.limit,
 			})
 			yield* printResult(

@@ -1,6 +1,6 @@
 import { ok } from "node:assert"
 import { beforeEach, describe, expect, it } from "bun:test"
-import { Effect, Schema, String as Str } from "effect"
+import { Effect, Option, Schema, String as Str } from "effect"
 import { FetchHttpClient } from "effect/http"
 import { WarehouseQueryError } from "@maple/domain/http/warehouse-errors"
 import { CliUsageError } from "../lib/errors"
@@ -67,6 +67,28 @@ const toolError = (text: string) => ({
 const RANGE = { startTime: "2026-08-15 12:00:00", endTime: "2026-08-15 13:00:00" }
 const TIME_RANGE = { start: RANGE.startTime, end: RANGE.endTime }
 
+// What a command sends when no filter flag is given.
+const NO_ERROR_FILTERS = { range: RANGE, service: Option.none(), environment: Option.none(), limit: 20 }
+const NO_TRACE_FILTERS = {
+	range: RANGE,
+	service: Option.none(),
+	spanName: Option.none(),
+	hasError: false,
+	minDurationMs: Option.none(),
+	maxDurationMs: Option.none(),
+	httpMethod: Option.none(),
+	attributeKey: Option.none(),
+	attributeValue: Option.none(),
+	limit: 20,
+	offset: 0,
+}
+const NO_LOG_FILTERS = {
+	service: Option.none(),
+	severity: Option.none(),
+	search: Option.none(),
+	limit: 20,
+}
+
 const run = <A, E>(f: (mcp: Effect.Success<ReturnType<typeof makeMcpClient>>) => Effect.Effect<A, E>) =>
 	Effect.runPromise(
 		Effect.flatMap(makeMcpClient("https://api.maple.test/", "maple_ak_testtoken"), f).pipe(
@@ -87,7 +109,7 @@ beforeEach(() => {
 describe("remote MCP transport", () => {
 	it("POSTs one stateless tools/call to /mcp with the stored key", async () => {
 		reply = { status: 200, body: toolResult({ timeRange: TIME_RANGE, identity: "all", errors: [] }) }
-		await run((mcp) => RemoteMcp.findErrors(mcp, { range: RANGE, service: "api" }))
+		await run((mcp) => RemoteMcp.findErrors(mcp, { ...NO_ERROR_FILTERS, service: Option.some("api") }))
 
 		expect(requests).toHaveLength(1)
 		const [request] = requests
@@ -105,7 +127,12 @@ describe("remote MCP transport", () => {
 			// Unset flags are left out rather than sent as null.
 			params: {
 				name: "find_errors",
-				arguments: { start_time: RANGE.startTime, end_time: RANGE.endTime, service: "api" },
+				arguments: {
+					start_time: RANGE.startTime,
+					end_time: RANGE.endTime,
+					service: "api",
+					limit: 20,
+				},
 			},
 		})
 	})
@@ -124,7 +151,7 @@ describe("remote MCP transport", () => {
 
 	it("reads a 401 as rejected credentials", async () => {
 		reply = { status: 401, body: {} }
-		const error = await runFailure((mcp) => RemoteMcp.findErrors(mcp, { range: RANGE }))
+		const error = await runFailure((mcp) => RemoteMcp.findErrors(mcp, NO_ERROR_FILTERS))
 		expect(error).toBeInstanceOf(WarehouseQueryError)
 		const report = describeFailure(error)
 		expect(report.expected).toBe(true)
@@ -133,7 +160,7 @@ describe("remote MCP transport", () => {
 
 	it("fails loudly when the answer does not match the tool's output schema", async () => {
 		reply = { status: 200, body: toolResult({ errors: "nope" }) }
-		const error = await runFailure((mcp) => RemoteMcp.findErrors(mcp, { range: RANGE }))
+		const error = await runFailure((mcp) => RemoteMcp.findErrors(mcp, NO_ERROR_FILTERS))
 		expect(error).toBeInstanceOf(WarehouseQueryError)
 		expect(error.message).toMatch(/maple update/)
 	})
@@ -159,7 +186,7 @@ describe("remote MCP operations map onto local output shapes", () => {
 				],
 			}),
 		}
-		const out = await run((mcp) => RemoteMcp.findSlowTraces(mcp, { range: RANGE, limit: 5 }))
+		const out = await run((mcp) => RemoteMcp.findSlowTraces(mcp, { ...NO_ERROR_FILTERS, limit: 5 }))
 		expect(Arr.getUnsafe(requests, 0).body.params).toMatchObject({
 			name: "find_slow_traces",
 			arguments: { limit: 5 },
@@ -187,7 +214,11 @@ describe("remote MCP operations map onto local output shapes", () => {
 			}),
 		}
 		const out = await run((mcp) =>
-			RemoteMcp.searchTraces(mcp, { range: RANGE, spanName: "checkout", limit: 20, offset: 20 }),
+			RemoteMcp.searchTraces(mcp, {
+				...NO_TRACE_FILTERS,
+				spanName: Option.some("checkout"),
+				offset: 20,
+			}),
 		)
 		expect(Arr.getUnsafe(requests, 0).body.params).toMatchObject({
 			name: "search_traces",
@@ -201,7 +232,13 @@ describe("remote MCP operations map onto local output shapes", () => {
 			status: 200,
 			body: toolResult({ timeRange: TIME_RANGE, totalSampled: 0, sampleSize: 10000, patterns: [] }),
 		}
-		await run((mcp) => RemoteMcp.mineLogPatterns(mcp, { range: RANGE, severity: "WARNING" }))
+		await run((mcp) =>
+			RemoteMcp.mineLogPatterns(mcp, {
+				...NO_LOG_FILTERS,
+				range: RANGE,
+				severity: Option.some("WARNING"),
+			}),
+		)
 		expect(Arr.getUnsafe(requests, 0).body.params).toMatchObject({
 			name: "mine_log_patterns",
 			arguments: { severity: "WARN" },
@@ -232,7 +269,13 @@ describe("remote MCP operations map onto local output shapes", () => {
 		}
 		const later = { startTime: "2026-09-25 10:00:00", endTime: "2026-09-25 11:00:00" }
 		const out = await run((mcp) =>
-			RemoteMcp.compareLogPatterns(mcp, { before: RANGE, after: later, severity: "WARNING" }),
+			RemoteMcp.compareLogPatterns(mcp, {
+				...NO_LOG_FILTERS,
+				before: RANGE,
+				after: later,
+				severity: Option.some("WARNING"),
+				environment: Option.none(),
+			}),
 		)
 		expect(Arr.getUnsafe(requests, 0).body.params).toMatchObject({
 			name: "compare_log_patterns",
@@ -272,7 +315,11 @@ describe("remote MCP operations map onto local output shapes", () => {
 			}),
 		}
 		const rows = await run((mcp) =>
-			RemoteMcp.compareServiceOverview(mcp, { current: RANGE, previous: RANGE }),
+			RemoteMcp.compareServiceOverview(mcp, {
+				current: RANGE,
+				previous: RANGE,
+				environment: Option.none(),
+			}),
 		)
 		expect(rows).toEqual([
 			{ period: "current", serviceName: "api", throughput: 200, errorCount: 10, p95LatencyMs: 40 },
@@ -290,7 +337,15 @@ describe("remote MCP operations map onto local output shapes", () => {
 				commitShas: [{ name: "abc123", count: 1 }],
 			}),
 		}
-		const keys = await run((mcp) => RemoteMcp.attributeKeys(mcp, { source: "services", range: RANGE }))
+		const keys = await run((mcp) =>
+			RemoteMcp.attributeKeys(mcp, {
+				source: "services",
+				scope: Option.none(),
+				service: Option.none(),
+				range: RANGE,
+				limit: 20,
+			}),
+		)
 		expect(keys).toEqual([
 			{ key: "environment:production", count: 3, facetType: "environment" },
 			{ key: "commit_sha:abc123", count: 1, facetType: "commit_sha" },
@@ -331,6 +386,8 @@ describe("users and product events", () => {
 		await run((mcp) =>
 			RemoteMcp.listUsers(mcp, {
 				range: RANGE,
+				search: Option.none(),
+				cursor: Option.none(),
 				errorsOnly: true,
 				groups: [],
 				properties: ["plan=pro", "beta", "note=a=b"],
@@ -358,7 +415,14 @@ describe("users and product events", () => {
 			status: 200,
 			body: toolResult({ timeRange: TIME_RANGE, events: [], limit: 50, narrowed: true }),
 		}
-		await run((mcp) => RemoteMcp.listProductEvents(mcp, { range: RANGE, kind: "custom", limit: 50 }))
+		await run((mcp) =>
+			RemoteMcp.listProductEvents(mcp, {
+				range: RANGE,
+				kind: Option.some("custom"),
+				search: Option.none(),
+				limit: 50,
+			}),
+		)
 		expect(argsOf()).toEqual({
 			name: "list_product_events",
 			arguments: { start_time: RANGE.startTime, end_time: RANGE.endTime, kind: "custom", limit: 50 },
@@ -389,8 +453,9 @@ describe("users and product events", () => {
 			RemoteMcp.getMcpServerOverview(mcp, {
 				range: RANGE,
 				service: "maple-ai",
-				tool: "run_sql",
-				client: "Claude Code",
+				tool: Option.some("run_sql"),
+				client: Option.some("Claude Code"),
+				kind: Option.none(),
 				failingOnly: true,
 			}),
 		)
@@ -419,11 +484,11 @@ describe("users and product events", () => {
 		}
 		await run((mcp) =>
 			RemoteMcp.searchTraces(mcp, {
-				range: RANGE,
-				service: "maple-ai",
-				spanName: "tools/call",
-				attributeKey: "error.type",
-				attributeValue: "rate_limited",
+				...NO_TRACE_FILTERS,
+				service: Option.some("maple-ai"),
+				spanName: Option.some("tools/call"),
+				attributeKey: Option.some("error.type"),
+				attributeValue: Option.some("rate_limited"),
 			}),
 		)
 		expect(argsOf()).toEqual({
@@ -436,6 +501,8 @@ describe("users and product events", () => {
 				span_name_match: "contains",
 				attribute_key: "error.type",
 				attribute_value: "rate_limited",
+				limit: 20,
+				offset: 0,
 			},
 		})
 	})

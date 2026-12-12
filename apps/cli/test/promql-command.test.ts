@@ -54,7 +54,7 @@ describe("parseQuery", () => {
 
 describe("evaluationWindow", () => {
 	test("picks a round step for about 60 to 120 points", () => {
-		const exit = run(evaluationWindow({ range: RANGE, instant: false }))
+		const exit = run(evaluationWindow({ range: RANGE, instant: false, step: Option.none() }))
 		expect(Exit.isSuccess(exit) && exit.value).toMatchObject({
 			startMs: START_MS,
 			endMs: END_MS,
@@ -64,19 +64,23 @@ describe("evaluationWindow", () => {
 	})
 
 	test("takes a Prometheus duration or seconds", () => {
-		const duration = run(evaluationWindow({ range: RANGE, instant: false, step: "1m30s" }))
-		const seconds = run(evaluationWindow({ range: RANGE, instant: false, step: "15" }))
+		const duration = run(evaluationWindow({ range: RANGE, instant: false, step: Option.some("1m30s") }))
+		const seconds = run(evaluationWindow({ range: RANGE, instant: false, step: Option.some("15") }))
 		expect(Exit.isSuccess(duration) && duration.value.stepMs).toBe(90_000)
 		expect(Exit.isSuccess(seconds) && seconds.value.stepMs).toBe(15_000)
 	})
 
 	test("refuses a range longer than seven days, which an instant query may still look back over", () => {
 		const range = { startTime: "2026-11-06 00:00:00", endTime: "2026-11-20 00:00:00" }
-		const error = failureMessage(run(evaluationWindow({ range, instant: false })))
+		const error = failureMessage(run(evaluationWindow({ range, instant: false, step: Option.none() })))
 		expect(error?.message).toBe("a PromQL range covers at most 7d")
-		expect(Exit.isSuccess(run(evaluationWindow({ range, instant: true })))).toBe(true)
+		expect(Exit.isSuccess(run(evaluationWindow({ range, instant: true, step: Option.none() })))).toBe(
+			true,
+		)
 		const week = { startTime: "2026-11-13 00:00:00", endTime: "2026-11-20 00:00:00" }
-		expect(Exit.isSuccess(run(evaluationWindow({ range: week, instant: false })))).toBe(true)
+		expect(
+			Exit.isSuccess(run(evaluationWindow({ range: week, instant: false, step: Option.none() }))),
+		).toBe(true)
 	})
 
 	test("reads numeric steps as decimal seconds, as the hosted tool does", () => {
@@ -88,7 +92,7 @@ describe("evaluationWindow", () => {
 	})
 
 	test("evaluates once at the end with --instant", () => {
-		const exit = run(evaluationWindow({ range: RANGE, instant: true, step: "nonsense" }))
+		const exit = run(evaluationWindow({ range: RANGE, instant: true, step: Option.some("nonsense") }))
 		expect(Exit.isSuccess(exit) && exit.value).toMatchObject({
 			startMs: END_MS,
 			endMs: END_MS,
@@ -98,9 +102,12 @@ describe("evaluationWindow", () => {
 
 	test("refuses a step that is not a duration, or too fine for the window", () => {
 		expect(
-			failureMessage(run(evaluationWindow({ range: RANGE, instant: false, step: "1x" })))?.message,
+			failureMessage(run(evaluationWindow({ range: RANGE, instant: false, step: Option.some("1x") })))
+				?.message,
 		).toBe('--step "1x" is not a Prometheus duration or a number of seconds')
-		const fine = failureMessage(run(evaluationWindow({ range: RANGE, instant: false, step: "100ms" })))
+		const fine = failureMessage(
+			run(evaluationWindow({ range: RANGE, instant: false, step: Option.some("100ms") })),
+		)
 		expect(fine?.message).toContain("steps over this window")
 		expect(fine?.hint).toBe("use at least --step 1s, or a shorter window")
 	})

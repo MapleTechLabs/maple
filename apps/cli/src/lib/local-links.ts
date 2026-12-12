@@ -34,16 +34,18 @@ export const logsLink = (
 	baseUrl: string,
 	p: {
 		readonly startTime: string
-		readonly service?: string
-		readonly severity?: string
-		readonly search?: string
+		readonly service: Option.Option<string>
+		readonly severity: Option.Option<string>
+		readonly search: Option.Option<string>
 	},
 	nowMs?: number,
 ): string => {
-	const query = new URLSearchParams({ range: uiRangeFor(p.startTime, nowMs) })
-	if (p.service !== undefined) query.set("service", p.service)
-	if (p.severity !== undefined) query.set("severity", p.severity)
-	if (p.search !== undefined) query.set("q", p.search)
+	const query = new URLSearchParams({
+		range: uiRangeFor(p.startTime, nowMs),
+		...Option.match(p.service, { onNone: () => undefined, onSome: (service) => ({ service }) }),
+		...Option.match(p.severity, { onNone: () => undefined, onSome: (severity) => ({ severity }) }),
+		...Option.match(p.search, { onNone: () => undefined, onSome: (q) => ({ q }) }),
+	})
 	return `${uiBase(baseUrl)}/logs?${query.toString()}`
 }
 
