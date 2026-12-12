@@ -1,4 +1,9 @@
-import type { QuerySpec, TracesFilters, TracesNumericAggregation } from "@maple/domain/query-engine"
+import type {
+	AttributeFilter,
+	QuerySpec,
+	TracesFilters,
+	TracesNumericAggregation,
+} from "@maple/domain/query-engine"
 import { Array as Arr, Option } from "effect"
 import type * as CH from "../ch"
 
@@ -80,16 +85,12 @@ export const tracesChartField = (
  * TracesFilters stores http filters as attributeFilters entries; facets opts want them as top-level fields.
  */
 export function extractTracesFacetsOpts(filters: TracesFilters | undefined): CH.TracesFacetsOpts {
-	// Facet opts take single filters; an `(a OR b)` group has no such shape, so
-	// facet counts ignore it rather than read one member as the whole filter.
-	const attrFilters = Arr.filter(
-		filters?.attributeFilters ?? [],
-		(f) => f.or === undefined || f.or.length === 0,
-	)
-	const resFilters = Arr.filter(
-		filters?.resourceAttributeFilters ?? [],
-		(f) => f.or === undefined || f.or.length === 0,
-	)
+	// Facet opts take single equals or contains filters; an `(a OR b)` group or a `has` has no such
+	// shape, so facet counts ignore it rather than read it as a filter it is not.
+	const facetCanExpress = (f: AttributeFilter) =>
+		(f.or === undefined || f.or.length === 0) && f.mode !== "has"
+	const attrFilters = Arr.filter(filters?.attributeFilters ?? [], facetCanExpress)
+	const resFilters = Arr.filter(filters?.resourceAttributeFilters ?? [], facetCanExpress)
 
 	// Positive http filters arrive either as a single `equals` or, when the user
 	// ticks several facet values, as one `in` carrying the whole set. Negated
@@ -101,10 +102,17 @@ export function extractTracesFacetsOpts(filters: TracesFilters | undefined): CH.
 	const httpStatusFilter = Option.getOrUndefined(
 		Arr.findFirst(attrFilters, (f) => isPositiveHttp(f, "http.status_code")),
 	)
+	// The single custom slot is one positive equals or contains. A set or an exclusion read
+	// through it became `= ''` or its own opposite, so the counts leave those out instead.
+	const fitsCustomSlot = (f: AttributeFilter) =>
+		f.negated !== true && (f.mode === "equals" || f.mode === "contains")
 	const customAttr = Option.getOrUndefined(
-		Arr.findFirst(attrFilters, (f) => f.key !== "http.method" && f.key !== "http.status_code"),
+		Arr.findFirst(
+			attrFilters,
+			(f) => f.key !== "http.method" && f.key !== "http.status_code" && fitsCustomSlot(f),
+		),
 	)
-	const customRes = resFilters[0]
+	const customRes = Option.getOrUndefined(Arr.findFirst(resFilters, fitsCustomSlot))
 
 	return {
 		serviceName: filters?.serviceName,

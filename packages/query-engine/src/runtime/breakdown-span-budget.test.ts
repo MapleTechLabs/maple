@@ -84,6 +84,19 @@ describe("spanBudgetApplies", () => {
 			),
 		).toBe(true)
 		expect(spanBudgetApplies({ attributeFilters: [{ key: "user.id", mode: "exists" }] }, DAY)).toBe(true)
+		// A span field is a column compare: no index prunes it.
+		expect(
+			spanBudgetApplies(
+				{ attributeFilters: [{ key: "status.code", value: "error", mode: "equals" }] },
+				DAY,
+			),
+		).toBe(true)
+		expect(
+			spanBudgetApplies(
+				{ resourceAttributeFilters: [{ key: "span.kind", value: "x", mode: "equals" }] },
+				DAY,
+			),
+		).toBe(false)
 		// `in` and an empty `equals` emit no index prefilter.
 		expect(
 			spanBudgetApplies(

@@ -24,10 +24,12 @@ export const ConditionRow = Schema.Struct({
 export type ConditionRow = typeof ConditionRow.Type
 
 /** Several values mean "any of them": printed as one `(k = a OR k = b)` group. */
-export const isAnyOf = (operator: Operator): boolean => operator === "=" || operator === "contains"
+export const isAnyOf = (operator: Operator): boolean =>
+	operator === "=" || operator === "contains" || operator === "has"
 
 /** Several values mean "none of them": printed as AND-ed clauses. */
-export const isNoneOf = (operator: Operator): boolean => operator === "!=" || operator === "!contains"
+export const isNoneOf = (operator: Operator): boolean =>
+	operator === "!=" || operator === "!contains" || operator === "!has"
 
 export const isValueless = (operator: Operator): boolean => operator === "exists" || operator === "!exists"
 

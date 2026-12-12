@@ -2,7 +2,7 @@
  * Deprecated -> current OpenTelemetry attribute keys. Readers accept both spellings (warehouse
  * expressions, span display); the attribute recommendations propose the `span` renames as mappings.
  */
-import { Record as Rec } from "effect"
+import { Array as Arr, Record as Rec } from "effect"
 
 export interface SemconvRename {
 	/** The current OpenTelemetry semantic-convention key. */
@@ -273,3 +273,30 @@ export const currentThenDeprecated = <K extends SemconvDeprecatedKey>(key: K) =>
 /** Both spellings of a renamed key, deprecated first. */
 export const deprecatedThenCurrent = <K extends SemconvDeprecatedKey>(key: K) =>
 	[key, SEMCONV_RENAMES[key].canonical] as const
+
+/**
+ * Every spelling a renamed key is read under, keyed by either spelling with that spelling first.
+ * A deprecated key lists its current name; a current key lists every deprecated key renamed to it.
+ * camelCase mistakes are left out: they are not spellings any semconv version defined.
+ */
+export const semconvSpellings = (
+	scope: SemconvRename["scope"],
+): Record<string, Arr.NonEmptyReadonlyArray<string>> => {
+	const rows = Arr.filter(
+		SEMCONV_RENAME_ROWS,
+		(row) => row.category === "deprecated" && row.scope === scope,
+	)
+	return {
+		...Rec.map(
+			Arr.groupBy(rows, (row) => row.canonical),
+			(renamed, canonical): Arr.NonEmptyReadonlyArray<string> => [
+				canonical,
+				...Arr.map(renamed, (row) => row.deprecated),
+			],
+		),
+		...Rec.fromIterableWith(rows, (row): [string, Arr.NonEmptyReadonlyArray<string>] => [
+			row.deprecated,
+			[row.deprecated, row.canonical],
+		]),
+	}
+}

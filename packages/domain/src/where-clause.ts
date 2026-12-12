@@ -1,4 +1,4 @@
-import { Match, Option, Schema, Array as Arr, String as Str } from "effect"
+import { Match, Option, Record as Rec, Schema, Array as Arr, String as Str } from "effect"
 
 export const Operator = Schema.Literals([
 	"=",
@@ -9,6 +9,8 @@ export const Operator = Schema.Literals([
 	"<=",
 	"contains",
 	"!contains",
+	"has",
+	"!has",
 	"exists",
 	"!exists",
 ])
@@ -45,6 +47,68 @@ export const normalizeKey = (raw: string): string =>
 		Match.when("errors_only", () => "has_error"),
 		Match.orElse((k) => k),
 	)
+
+export interface SpanField {
+	readonly column: "SpanKind" | "StatusCode" | "StatusMessage"
+	/** The stored spellings; a value is matched to one of them whatever its casing. */
+	readonly values: ReadonlyArray<string>
+	/** The OTLP enum prefix a value may carry (`SPAN_KIND_CLIENT`), lower case. */
+	readonly enumPrefix: string
+}
+
+/**
+ * Traces filter keys that name a field of the span, not an attribute: kind and status live in
+ * their own columns, so reading them from the attribute map matched nothing.
+ */
+export const SPAN_FIELD_FILTERS = {
+	"span.kind": {
+		column: "SpanKind",
+		values: ["Internal", "Server", "Client", "Producer", "Consumer", "Unspecified"],
+		enumPrefix: "span_kind_",
+	},
+	"status.code": { column: "StatusCode", values: ["Ok", "Error", "Unset"], enumPrefix: "status_code_" },
+	"status.message": { column: "StatusMessage", values: [], enumPrefix: "" },
+} satisfies Record<string, SpanField>
+
+export type SpanFieldKey = keyof typeof SPAN_FIELD_FILTERS
+
+export const spanFieldOf = (key: string): Option.Option<SpanField> =>
+	Rec.get<string, SpanField>(SPAN_FIELD_FILTERS, key)
+
+const ATTRIBUTE_PREFIX = "attr."
+
+/** A span field's name under any number of `attr.` prefixes: the keys the escape below owns. */
+const namesSpanField = (key: string): boolean =>
+	Str.startsWith(ATTRIBUTE_PREFIX)(key)
+		? namesSpanField(Str.slice(ATTRIBUTE_PREFIX.length)(key))
+		: Option.isSome(spanFieldOf(key))
+
+/**
+ * The filter key of a span attribute written `attr.<key>`. One named like a span field gains a
+ * prefix (`attr.span.kind`), so the bare key always means the field and the attribute stays
+ * reachable. An attribute already stored under such a name gains one too, so the two never meet.
+ */
+export const spanAttributeFilterKey = (attributeKey: string): string =>
+	namesSpanField(attributeKey) ? `${ATTRIBUTE_PREFIX}${attributeKey}` : attributeKey
+
+/** The span attribute a filter key names: `attr.span.kind` is the attribute `span.kind`. */
+export const attributeOfFilterKey = (key: string): string => {
+	const unprefixed = Str.startsWith(ATTRIBUTE_PREFIX)(key) ? Str.slice(ATTRIBUTE_PREFIX.length)(key) : key
+	return unprefixed !== key && namesSpanField(unprefixed) ? unprefixed : key
+}
+
+/** A kind or status as it is stored (`Client`, `Error`), from any casing or the OTLP enum name. */
+export const storedSpanFieldValue = (field: SpanField, value: string): string => {
+	const lower = Str.toLowerCase(Str.trim(value))
+	const bare =
+		field.enumPrefix !== "" && Str.startsWith(field.enumPrefix)(lower)
+			? Str.slice(field.enumPrefix.length)(lower)
+			: lower
+	return Option.getOrElse(
+		Arr.findFirst(field.values, (stored) => Str.toLowerCase(stored) === bare),
+		() => value,
+	)
+}
 
 const TRUE_VALUES = new Set(["1", "true", "yes", "y"])
 const FALSE_VALUES = new Set(["0", "false", "no", "n"])
@@ -151,6 +215,13 @@ const isParseWarning = Schema.is(WhereClauseParseWarning)
 const unsupported = (part: string) =>
 	new WhereClauseParseWarning({ message: `Unsupported clause syntax ignored: ${part}`, clause: part })
 
+/** An unquoted capture that starts with a quote: the closing one is missing. */
+const opensQuote = (token: string | undefined): boolean =>
+	Option.exists(
+		Option.fromNullishOr(token),
+		(text) => Str.startsWith('"')(text) || Str.startsWith("'")(text),
+	)
+
 /** A clause match with its leading key group trimmed, or `null` when the regex does not match. */
 const matchOrNull = (text: string, regex: RegExp): (RegExpMatchArray & { readonly key: string }) | null => {
 	const match = Option.getOrNull(Str.match(regex)(text))
@@ -190,7 +261,8 @@ function parseSimpleClause(part: string): ParsedClause | WhereClauseParseWarning
 			key: Str.toLowerCase(notContainsMatch.key),
 			rawKey: notContainsMatch.key,
 			operator: "!contains",
-			value: Str.trim(notContainsMatch[2] ?? notContainsMatch[3] ?? notContainsMatch[4] ?? ""),
+			// As written, like `=` and `has`: the spaces inside a quoted value are searched for too.
+			value: notContainsMatch[2] ?? notContainsMatch[3] ?? notContainsMatch[4] ?? "",
 		}
 	}
 
@@ -203,7 +275,35 @@ function parseSimpleClause(part: string): ParsedClause | WhereClauseParseWarning
 			key: Str.toLowerCase(containsMatch.key),
 			rawKey: containsMatch.key,
 			operator: "contains",
-			value: Str.trim(containsMatch[2] ?? containsMatch[3] ?? containsMatch[4] ?? ""),
+			value: containsMatch[2] ?? containsMatch[3] ?? containsMatch[4] ?? "",
+		}
+	}
+
+	// Array membership: the attribute holds a JSON array and `value` is one of its elements.
+	const notHasMatch = matchOrNull(part, /^([a-zA-Z0-9_.-]+)\s+!\s*has\s+(?:"([^"]*)"|'([^']*)'|([^\s]+))$/i)
+	if (notHasMatch) {
+		if (opensQuote(notHasMatch[4])) {
+			return new WhereClauseParseWarning({ message: `Unclosed quote in clause: ${part}`, clause: part })
+		}
+		return {
+			key: Str.toLowerCase(notHasMatch.key),
+			rawKey: notHasMatch.key,
+			operator: "!has",
+			// An element is compared whole, so the spaces inside a quoted value are part of it.
+			value: notHasMatch[2] ?? notHasMatch[3] ?? notHasMatch[4] ?? "",
+		}
+	}
+
+	const hasMatch = matchOrNull(part, /^([a-zA-Z0-9_.-]+)\s+has\s+(?:"([^"]*)"|'([^']*)'|([^\s]+))$/i)
+	if (hasMatch) {
+		if (opensQuote(hasMatch[4])) {
+			return new WhereClauseParseWarning({ message: `Unclosed quote in clause: ${part}`, clause: part })
+		}
+		return {
+			key: Str.toLowerCase(hasMatch.key),
+			rawKey: hasMatch.key,
+			operator: "has",
+			value: hasMatch[2] ?? hasMatch[3] ?? hasMatch[4] ?? "",
 		}
 	}
 
@@ -212,15 +312,15 @@ function parseSimpleClause(part: string): ParsedClause | WhereClauseParseWarning
 		/^([a-zA-Z0-9_.-]+)\s*(!=|<=|>=|<|>|=)\s*(?:"([^"]*)"|'([^']*)'|([^\s]+))$/,
 	)
 	if (compMatch) {
-		const unquotedToken = compMatch[5]
-		if (unquotedToken && (Str.startsWith('"')(unquotedToken) || Str.startsWith("'")(unquotedToken))) {
+		if (opensQuote(compMatch[5])) {
 			return new WhereClauseParseWarning({ message: `Unclosed quote in clause: ${part}`, clause: part })
 		}
 		return {
 			key: Str.toLowerCase(compMatch.key),
 			rawKey: compMatch.key,
 			operator: compMatch[2] as Operator,
-			value: Str.trim(compMatch[3] ?? compMatch[4] ?? compMatch[5] ?? ""),
+			// A quoted value is compared as written: stored text keeps its own spaces.
+			value: compMatch[3] ?? compMatch[4] ?? compMatch[5] ?? "",
 		}
 	}
 

@@ -35,6 +35,8 @@ describe("operatorsOf", () => {
 			"!=",
 			"contains",
 			"!contains",
+			"has",
+			"!has",
 			"exists",
 			"!exists",
 		])

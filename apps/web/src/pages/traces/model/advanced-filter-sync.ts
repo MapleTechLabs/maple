@@ -1,4 +1,4 @@
-import { parseBoolean, parseNumber } from "@maple/domain/where-clause"
+import { parseBoolean, parseNumber, spanAttributeFilterKey } from "@maple/domain/where-clause"
 import { Match, String as Str } from "effect"
 import {
 	type AttributeFilterEntry,
@@ -185,6 +185,11 @@ export function parseWhereClause(whereClause: string | undefined): {
 					const numeric = parseNumber(clause.value)
 					return numeric === null ? invalid() : { ...parsed, maxDurationMs: numeric }
 				}),
+				// Fields of the span, read from their columns under this exact key, with every attribute operator.
+				Match.whenOr("span.kind", "status.code", "status.message", (field) => {
+					pushAttribute(field)
+					return parsed
+				}),
 				// Any other key is a span attribute (`request.id = "x"` means `attr.request.id`).
 				Match.orElse(() => {
 					pushAttribute()
@@ -192,6 +197,8 @@ export function parseWhereClause(whereClause: string | undefined): {
 				}),
 			)
 		},
+		// `attr.span.kind` stays the attribute of that name; the bare key is the span's kind.
+		spanAttributeFilterKey,
 	)
 }
 

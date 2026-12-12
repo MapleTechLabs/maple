@@ -14,7 +14,7 @@ const Contains = Schema.optional(Schema.Literal("contains"))
 const attributeFilterLeafFields = {
 	key: Schema.String,
 	value: Schema.String,
-	matchMode: Schema.optionalKey(Schema.Literals(["contains", "exists", "gt", "gte", "lt", "lte"])),
+	matchMode: Schema.optionalKey(Schema.Literals(["contains", "has", "exists", "gt", "gte", "lt", "lte"])),
 	negated: Schema.optionalKey(Schema.Boolean),
 }
 

@@ -2,6 +2,7 @@
 // @effect-diagnostics experimentalApiUsage:off
 /** The trace page's URL: its id, the list filters riding on it, and its correlation window. */
 import { TraceId } from "@maple/domain"
+import { spanAttributeFilterKey } from "@maple/domain/where-clause"
 import { formatWarehouseDateTime, parseWarehouseDateTime } from "@maple/query-client"
 import { snapTimestamp } from "@maple/web-data/lib/time-range"
 import { Array as Arr, Option, Schema, String as Str } from "effect"
@@ -66,7 +67,9 @@ export const attributeFilterUrl = (
 	value: string,
 	isExclude: boolean,
 ): string => {
-	const entry = isExclude ? { key, value, negated: true } : { key, value }
+	// A span attribute named like a span field (`span.kind`) keeps its escape, or the list reads the field.
+	const filterKey = scope === "span" ? spanAttributeFilterKey(key) : key
+	const entry = isExclude ? { key: filterKey, value, negated: true } : { key: filterKey, value }
 	return hrefOf(
 		AppRoute.Traces({
 			search:

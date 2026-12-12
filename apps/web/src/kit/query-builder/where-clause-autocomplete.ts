@@ -3,7 +3,12 @@ import {
 	type QueryBuilderDataSource,
 	type QueryBuilderMetricType,
 } from "@maple/query-client/query-builder"
-import { type Operator, normalizeKey as sharedNormalizeKey } from "@maple/domain/where-clause"
+import {
+	type Operator,
+	SPAN_FIELD_FILTERS,
+	normalizeKey as sharedNormalizeKey,
+	spanFieldOf,
+} from "@maple/domain/where-clause"
 import { FUNNEL_POPULATION_FILTER_FIELDS, type FunnelPopulationFilterField } from "@maple/query-model"
 import {
 	productEventsFilterField,
@@ -107,6 +112,24 @@ interface KeyDefinition {
 	description?: string
 }
 
+const SPAN_KIND_KEY: KeyDefinition = {
+	label: "span.kind",
+	insertText: "span.kind",
+	description: Arr.join(SPAN_FIELD_FILTERS["span.kind"].values, " | "),
+}
+
+const STATUS_CODE_KEY: KeyDefinition = {
+	label: "status.code",
+	insertText: "status.code",
+	description: Arr.join(SPAN_FIELD_FILTERS["status.code"].values, " | "),
+}
+
+const STATUS_MESSAGE_KEY: KeyDefinition = {
+	label: "status.message",
+	insertText: "status.message",
+	description: "Filter by the span's status message",
+}
+
 const KEY_DEFINITIONS: Record<QueryBuilderDataSource, KeyDefinition[]> = {
 	traces: [
 		{
@@ -119,6 +142,8 @@ const KEY_DEFINITIONS: Record<QueryBuilderDataSource, KeyDefinition[]> = {
 			insertText: "span.name",
 			description: "Filter by span name",
 		},
+		SPAN_KIND_KEY,
+		STATUS_CODE_KEY,
 		{
 			label: "deployment.environment",
 			insertText: "deployment.environment",
@@ -139,6 +164,7 @@ const KEY_DEFINITIONS: Record<QueryBuilderDataSource, KeyDefinition[]> = {
 			insertText: "has_error",
 			description: "Filter to error spans only (true or false)",
 		},
+		STATUS_MESSAGE_KEY,
 		{
 			label: "attr.<key>",
 			insertText: "attr.",
@@ -276,6 +302,8 @@ const TRACE_SEARCH_KEY_DEFINITIONS: KeyDefinition[] = [
 		insertText: "span.name",
 		description: "Filter by root span name",
 	},
+	SPAN_KIND_KEY,
+	STATUS_CODE_KEY,
 	{
 		label: "deployment.environment",
 		insertText: "deployment.environment",
@@ -316,6 +344,7 @@ const TRACE_SEARCH_KEY_DEFINITIONS: KeyDefinition[] = [
 		insertText: "max_duration_ms",
 		description: "Maximum duration in milliseconds",
 	},
+	STATUS_MESSAGE_KEY,
 	{
 		label: "attr.<key>",
 		insertText: "attr.",
@@ -421,6 +450,12 @@ function findFirstOperator(segment: string): OperatorMatch | null {
 					return { position: index, length: lookahead + 6 - index, operator: "!exists" }
 				}
 			}
+			if (index > 0 && Str.toLowerCase(Str.slice(lookahead, lookahead + 3)(segment)) === "has") {
+				const after = segment[lookahead + 3]
+				if (isSpace(after) || after === undefined) {
+					return { position: index, length: lookahead + 3 - index, operator: "!has" }
+				}
+			}
 			// Lone "!" with no recognized follower — skip and continue scanning
 		}
 
@@ -455,6 +490,14 @@ function findFirstOperator(segment: string): OperatorMatch | null {
 			const after = segment[index + 6]
 			if (isSpace(before) && (isSpace(after) || after === undefined)) {
 				return { position: index, length: 6, operator: "exists" }
+			}
+		}
+
+		// Never at the start of a clause: there `has` is the first letters of the `has_error` key.
+		if (index > 0 && Str.toLowerCase(Str.slice(index, index + 3)(segment)) === "has") {
+			const after = segment[index + 3]
+			if (isSpace(segment[index - 1]) && (isSpace(after) || after === undefined)) {
+				return { position: index, length: 3, operator: "has" }
 			}
 		}
 	}
@@ -880,6 +923,12 @@ function buildValueSuggestions(
 		]
 	}
 
+	// A span's kind and status code, in the spelling they are stored under.
+	const spanFieldValues = dataSource === "traces" ? spanFieldOf(normalizedKey) : Option.none()
+	if (Option.isSome(spanFieldValues) && spanFieldValues.value.values.length > 0) {
+		return Arr.map(spanFieldValues.value.values, (value) => toStringValueSuggestion(value, normalizedKey))
+	}
+
 	if (normalizedKey === "metric.type") {
 		const metricTypes =
 			values?.metricTypes && values.metricTypes.length > 0
@@ -1110,6 +1159,20 @@ function buildSuggestions(
 						label: "!contains",
 						insertText: "!contains",
 						description: "Substring does not match",
+					},
+					{
+						id: "operator:has",
+						kind: "operator",
+						label: "has",
+						insertText: "has",
+						description: "Array attribute has this element",
+					},
+					{
+						id: "operator:not-has",
+						kind: "operator",
+						label: "!has",
+						insertText: "!has",
+						description: "Array attribute lacks this element",
 					},
 					{
 						id: "operator:exists",

@@ -15,6 +15,39 @@ describe("tokenizeWhereClause", () => {
 		).toBe(input)
 	})
 
+	it("reads has as an operator after a key, and as a value anywhere else", () => {
+		const types = (input: string) =>
+			Arr.map(
+				Arr.filter(tokenizeWhereClause(input), (token) => token.type !== "plain"),
+				(token) => [token.text, token.type],
+			)
+		expect(types('attr.tags has "blue" AND attr.tags !has green')).toEqual([
+			["attr.tags", "key"],
+			["has", "operator"],
+			['"blue"', "string"],
+			["AND", "keyword"],
+			["attr.tags", "key"],
+			["!has", "operator"],
+			["green", "value"],
+		])
+		expect(types("attr.verb = has AND has_error = true")).toEqual([
+			["attr.verb", "key"],
+			["=", "operator"],
+			["has", "value"],
+			["AND", "keyword"],
+			["has_error", "key"],
+			["=", "operator"],
+			["true", "boolean"],
+		])
+		// The grammar reads a detached `!` as part of the operator, so the colours do too.
+		expect(types("attr.tags ! has 'a'")).toEqual([
+			["attr.tags", "key"],
+			["!", "operator"],
+			["has", "operator"],
+			["'a'", "string"],
+		])
+	})
+
 	it("classifies keys, operators, strings, and AND", () => {
 		const tokens = tokenizeWhereClause('service.name = "checkout" AND duration > 100')
 		expect(tokens).toEqual([

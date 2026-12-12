@@ -21,7 +21,7 @@ import {
 	httpRequestMethodExpr,
 	httpResponseStatusCodeExpr,
 } from "@maple/domain/tinybird/semconv-renames"
-import { METRIC_NEEDS } from "../../traces-shared"
+import { METRIC_NEEDS, storedSpanFilter } from "../../traces-shared"
 import type { ColumnDefs } from "@maple-dev/effect-orm/clickhouse"
 import * as T from "@maple-dev/effect-orm/clickhouse"
 import { finalizeTimeseries } from "./series-cap"
@@ -1757,11 +1757,17 @@ const paddedTraceWindow = {
  * coalesces both semconv spellings at write time, so either key lands on the
  * same column.
  */
-const TRACE_LIST_MV_ATTR_COLUMNS = new Map<string, "HttpMethod" | "HttpStatusCode">([
+const TRACE_LIST_MV_ATTR_COLUMNS = new Map<
+	string,
+	"HttpMethod" | "HttpStatusCode" | "SpanKind" | "StatusCode"
+>([
 	["http.method", "HttpMethod"],
 	["http.request.method", "HttpMethod"],
 	["http.status_code", "HttpStatusCode"],
 	["http.response.status_code", "HttpStatusCode"],
+	// The root span's own kind and status; `status.message` is not in the MV.
+	["span.kind", "SpanKind"],
+	["status.code", "StatusCode"],
 ])
 
 /**
@@ -1838,7 +1844,8 @@ function traceListMvWhereConditions(
 			),
 		)
 	}
-	for (const af of opts.attributeFilters ?? []) {
+	for (const typed of opts.attributeFilters ?? []) {
+		const af = storedSpanFilter(typed)
 		const column = TRACE_LIST_MV_ATTR_COLUMNS.get(af.key)
 		if (!column) continue // unreachable behind canUseTraceListMvStage1
 		const col = $[column]
