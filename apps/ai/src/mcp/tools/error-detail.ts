@@ -258,6 +258,28 @@ const traceBlocks =
 		return blocks
 	}
 
+/** Occurrences not recorded on a span: no trace was sampled for them, so their error row is shown. */
+const spanlessBlocks = (output: Output): Array<DocBlock> => {
+	const occurrences = output.spanlessOccurrences ?? []
+	if (occurrences.length === 0) return []
+	return [
+		doc.heading(`Occurrences with no span: ${occurrences.length}`),
+		doc.text(
+			"Recorded without a span (an exception on a log record, for one), so there is no failing span or duration to show. A trace id is listed when the record carried one.",
+		),
+		doc.table(
+			["Time", "Service", "Exception", "Message", "Trace"],
+			Arr.map(occurrences, (occurrence) => [
+				occurrence.timestamp,
+				occurrence.serviceName,
+				truncate(occurrence.exceptionType || occurrence.label, 40),
+				untrustedText(occurrence.message, 120),
+				occurrence.traceId ?? "",
+			]),
+		),
+	]
+}
+
 const relatedBlocks = (output: Output): Array<DocBlock> => {
 	const related = output.related ?? []
 	if (related.length === 0) return []
@@ -373,6 +395,10 @@ export function registerErrorDetailTool(server: McpToolRegistrar) {
 					...(t.errorSpan === undefined ? undefined : { errorSpan: t.errorSpan }),
 					logs: t.logs,
 				})),
+				...Option.match(Option.fromUndefinedOr(result.spanlessOccurrences), {
+					onNone: () => undefined,
+					onSome: (spanlessOccurrences) => ({ spanlessOccurrences }),
+				}),
 				...(result.timeseries === undefined ? undefined : { timeseries: result.timeseries }),
 				...(params.service === undefined ? undefined : { service: params.service }),
 			}
@@ -439,15 +465,26 @@ export function registerErrorDetailTool(server: McpToolRegistrar) {
 						},
 					}
 				}
+				const spanless = spanlessBlocks(output)
 				return {
 					title,
 					scope,
 					blocks: [
 						summary,
 						...otherNote,
-						doc.text(
-							`No sample traces in ${window}: the spans behind these occurrences are no longer in trace storage, or fell outside this window. Pass start_time/end_time around the last-seen time to sample a specific period.`,
-						),
+						// With occurrences that have no span, a missing trace is expected, not a storage gap.
+						...(spanless.length === 0
+							? [
+									doc.text(
+										`No sample traces in ${window}: the spans behind these occurrences are no longer in trace storage, or fell outside this window. Pass start_time/end_time around the last-seen time to sample a specific period.`,
+									),
+								]
+							: [
+									doc.text(
+										`No sample traces in ${window}. The occurrences below were not recorded on a span; any that were are no longer in trace storage, or fell outside this window.`,
+									),
+									...spanless,
+								]),
 					],
 					next: [...otherNext, logSearch],
 				}
@@ -465,6 +502,7 @@ export function registerErrorDetailTool(server: McpToolRegistrar) {
 					...otherNote,
 					doc.text(`Sample traces: ${output.traces.length}`),
 					...Arr.flatMap(output.traces, traceBlocks(output.error?.message ?? "")),
+					...spanlessBlocks(output),
 					...relatedBlocks(output),
 					...(trend.length === 0
 						? []

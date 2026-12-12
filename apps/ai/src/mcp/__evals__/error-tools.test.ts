@@ -18,6 +18,9 @@ import { FIXTURES } from "./utils"
 const FINGERPRINT = "13521913963841819692"
 const CAUSE_FINGERPRINT = "93079779683878685"
 const UNKNOWN_FINGERPRINT = "555"
+// Fingerprints with occurrences recorded on no span: one with no trace at all, one beside a trace.
+const SPANLESS_FINGERPRINT = "777"
+const MIXED_FINGERPRINT = "778"
 const ERROR_ISSUE = "3f1c2b8e-9d4a-4c6b-8e2f-1a2b3c4d5e60"
 const ALERT_ISSUE = "3f1c2b8e-9d4a-4c6b-8e2f-1a2b3c4d5e61"
 const UNKNOWN_ISSUE = "3f1c2b8e-9d4a-4c6b-8e2f-1a2b3c4d5e62"
@@ -33,6 +36,7 @@ const summaryRow = {
 	serviceCount: 1,
 	services: ["scraper"],
 	noExceptionCount: 0,
+	spanlessCount: 0,
 }
 
 const traceRow = {
@@ -61,8 +65,56 @@ const traceRow = {
 const isErrorEvents = (sql: string) => /\bFROM error_events\b/.test(sql)
 const isErrorEventsByTime = (sql: string) => /\bFROM error_events_by_time\b/.test(sql)
 
+const ofFingerprint = (fingerprint: string) => (sql: string) =>
+	Str.includes(`toUInt64('${fingerprint}')`)(sql)
+const isSpanlessFingerprint = (sql: string) =>
+	ofFingerprint(SPANLESS_FINGERPRINT)(sql) || ofFingerprint(MIXED_FINGERPRINT)(sql)
+
+const spanlessOccurrence = (timestamp: string, traceId: string) => ({
+	timestamp,
+	traceId,
+	serviceName: "worker",
+	errorLabel: "JobTimeout",
+	exceptionType: "JobTimeout",
+	exceptionMessage: "job 42 timed out",
+})
+
+/** The newest occurrence per fingerprint; a test may add a row for the length of its call. */
+const occurrenceRows: Array<Record<string, string>> = [
+	{ fingerprintHash: UNKNOWN_FINGERPRINT, traceId: "t-landing", spanId: "s-landing" },
+]
+/** What a fingerprint whose newest occurrence has no span returns: empty ids. */
+const SPANLESS_NEWEST = { fingerprintHash: SPANLESS_FINGERPRINT, traceId: "", spanId: "" }
+const withSpanlessNewest = async <A>(run: () => Promise<A>): Promise<A> => {
+	occurrenceRows.push(SPANLESS_NEWEST)
+	return run().finally(() => {
+		occurrenceRows.pop()
+	})
+}
+
 // First match wins.
 const rules: FixtureRule[] = [
+	{
+		match: (sql) =>
+			isErrorEvents(sql) && isSpanlessFingerprint(sql) && Str.includes("noExceptionCount")(sql),
+		rows: [{ ...summaryRow, occurrences: 3, services: ["worker"], spanlessCount: 2 }],
+	},
+	{
+		// The read of rows with no span: error_events alone, never the traces join.
+		match: (sql) =>
+			isSpanlessFingerprint(sql) &&
+			Str.includes("toString(error_events.SpanId) = ''")(sql) &&
+			!Str.includes("occurrenceSpanId")(sql),
+		rows: [
+			spanlessOccurrence("2026-09-21 10:00:00", ""),
+			spanlessOccurrence("2026-09-21 09:58:00", "4bf92f3577b34da6a3ce929d0e0e4736"),
+		],
+	},
+	// No trace holds the span-less fingerprint; the mixed one has the sampled trace too.
+	{
+		match: (sql) => ofFingerprint(SPANLESS_FINGERPRINT)(sql) && Str.includes("occurrenceSpanId")(sql),
+		rows: [],
+	},
 	{ match: (sql) => isErrorEvents(sql) && Str.includes("noExceptionCount")(sql), rows: [summaryRow] },
 	{ match: (sql) => Str.includes("occurrenceSpanId")(sql), rows: [traceRow] },
 	{
@@ -98,7 +150,7 @@ const rules: FixtureRule[] = [
 	},
 	{
 		match: (sql) => isErrorEvents(sql) && Str.includes("AS spanId")(sql),
-		rows: [{ fingerprintHash: UNKNOWN_FINGERPRINT, traceId: "t-landing", spanId: "s-landing" }],
+		rows: () => occurrenceRows,
 	},
 	{
 		match: (sql) => readsTraceSpans(sql) && Str.includes("AS httpStatus")(sql),
@@ -368,6 +420,63 @@ describe("error_detail", () => {
 		expect(text).toContain("list_alert_incidents")
 	})
 
+	it("lists occurrences with no span from their error rows when no trace holds them", async () => {
+		const result = await call("error_detail", { fingerprint: SPANLESS_FINGERPRINT })
+		expect(result.isError).toBeUndefined()
+		const output = Schema.decodeUnknownSync(ErrorDetailOutput)(result.structuredContent)
+		expect(output.traces).toEqual([])
+		expect(output.summary?.occurrences).toBe(3)
+		expect(output.spanlessOccurrences).toEqual([
+			{
+				timestamp: "2026-09-21T10:00:00.000Z",
+				serviceName: "worker",
+				label: "JobTimeout",
+				exceptionType: "JobTimeout",
+				message: "job 42 timed out",
+			},
+			{
+				timestamp: "2026-09-21T09:58:00.000Z",
+				serviceName: "worker",
+				label: "JobTimeout",
+				exceptionType: "JobTimeout",
+				message: "job 42 timed out",
+				traceId: "4bf92f3577b34da6a3ce929d0e0e4736",
+			},
+		])
+		const text = markdown(result)
+		expect(text).toContain("Occurrences with no span: 2")
+		expect(text).toContain("job 42 timed out")
+		expect(text).toContain("4bf92f3577b34da6a3ce929d0e0e4736")
+		// No span means no trace link, no failing span and no duration to report.
+		expect(text).not.toContain("inspect_span")
+		expect(text).not.toContain("inspect_trace")
+		expect(text).not.toContain("Duration")
+		expect(text).not.toContain("no longer in trace storage, or fell outside this window. Pass")
+	})
+
+	it("keeps the sampled trace as it was and adds the occurrences with no span after it", async () => {
+		const plain = markdown(await call("error_detail", { fingerprint: FINGERPRINT }))
+		const result = await call("error_detail", { fingerprint: MIXED_FINGERPRINT })
+		const output = Schema.decodeUnknownSync(ErrorDetailOutput)(result.structuredContent)
+		expect(Arr.map(output.traces, (t) => t.traceId)).toEqual([traceRow.traceId])
+		expect(output.spanlessOccurrences).toHaveLength(2)
+		const text = markdown(result)
+		// The trace block is the one a fingerprint with spans only gets, byte for byte.
+		const traceBlock = (rendered: string) =>
+			Str.trimEnd(
+				Arr.headNonEmpty(
+					Str.split("Also failing in these traces")(
+						Arr.lastNonEmpty(Str.split("Trace 1:")(rendered)),
+					),
+				),
+			)
+		expect(traceBlock(plain)).toContain("Error span (this fingerprint): scrape.attempt")
+		expect(Str.startsWith(traceBlock(plain))(traceBlock(text))).toBe(true)
+		expect(text).toContain("Occurrences with no span: 2")
+		expect(text).toContain(`inspect_span trace_id="${traceRow.traceId}"`)
+		expect(plain).not.toContain("Occurrences with no span")
+	})
+
 	it("asks for one of fingerprint or issue_id", async () => {
 		const text = markdown(await call("error_detail", {}))
 		expect(text).toContain("`fingerprint`")
@@ -385,6 +494,13 @@ describe("find_errors", () => {
 		const text = markdown(result)
 		expect(text).toContain("Showing 1 of 40 fingerprints, 22,972 of 237,000 error occurrences")
 		expect(text).toContain("231,000 occurrences are error spans without an exception")
+	})
+
+	it("keeps its span labels when another fingerprint's newest occurrence has no span", async () => {
+		const result = await withSpanlessNewest(() => call("find_errors", {}))
+		expect(result.isError).toBeUndefined()
+		const output = Schema.decodeUnknownSync(FindErrorsOutput)(result.structuredContent)
+		expect(output.errors[0]?.label).toBe("GET 404 /api/org")
 	})
 })
 
@@ -407,6 +523,13 @@ describe("list_error_issues", () => {
 		expect(page2.total).toBe(1)
 		expect(page2.nextCursor).toBeUndefined()
 		expect(page2.issues[0]?.errorLabel).toBe("GET 404 /api/org")
+	})
+
+	it("keeps its span labels when another fingerprint's newest occurrence has no span", async () => {
+		const result = await withSpanlessNewest(() => call("list_error_issues", { search: "landing" }))
+		expect(result.isError).toBeUndefined()
+		const output = Schema.decodeUnknownSync(ListErrorIssuesOutput)(result.structuredContent)
+		expect(Arr.map(output.issues, (i) => i.errorLabel)).toEqual(["GET 404 /api/org"])
 	})
 
 	it("filters by exception_type and search", async () => {

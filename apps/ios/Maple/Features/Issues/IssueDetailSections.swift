@@ -236,12 +236,18 @@ private struct IssueSamples: View {
 		if !samples.isEmpty {
 			TitledSection(SectionHeader(title: "Sample traces", note: "All \(samples.count)")) {
 				VStack(spacing: 0) {
-					ForEach(samples, id: \.traceId) { sample in
-						NavigationLink(value: Route.trace(id: sample.traceId, spanId: sample.spanId)) {
+					// By position: a sample with no span has no trace id to identify it by.
+					ForEach(Array(samples.enumerated()), id: \.offset) { index, sample in
+						if let traceId = sample.traceId, let spanId = sample.spanId {
+							NavigationLink(value: Route.trace(id: traceId, spanId: spanId)) {
+								SampleRow(sample: sample)
+							}
+							.buttonStyle(RowButtonStyle())
+						} else {
+							// Not recorded on a span: there is no trace view to open.
 							SampleRow(sample: sample)
 						}
-						.buttonStyle(RowButtonStyle())
-						if sample.traceId != samples.last?.traceId { Hairline() }
+						if index < samples.count - 1 { Hairline() }
 					}
 				}
 				.hairlineCard()
@@ -257,6 +263,14 @@ private struct SampleRow: View {
 
 	private var durationMs: Double { sample.durationMicros / 1000 }
 
+	/// A sample not recorded on a span has no duration and opens nothing.
+	private var hasSpan: Bool { sample.traceId != nil && sample.spanId != nil }
+
+	private var caption: String {
+		let parts: [String?] = [sample.traceId.map { String($0.prefix(8)) }, Format.ago(sample.timestamp)]
+		return parts.compactMap { $0 }.joined(separator: " · ")
+	}
+
 	var body: some View {
 		HStack(spacing: 10) {
 			Circle().fill(Token.destructive).frame(width: 6, height: 6)
@@ -265,22 +279,24 @@ private struct SampleRow: View {
 					.font(Typo.smallMedium)
 					.foregroundStyle(Token.foreground)
 					.lineLimit(1)
-				Text("\(sample.traceId.prefix(8)) · \(Format.ago(sample.timestamp))")
+				Text(caption)
 					.font(Typo.tiny)
 					.tabularNumbers()
 					.foregroundStyle(Token.mutedForeground)
 					.lineLimit(1)
 			}
 			Spacer(minLength: 8)
-			Text(Format.latency(durationMs))
-				.font(Typo.small)
-				.tabularNumbers()
-				// Past half a second a failing request was also a slow one.
-				.foregroundStyle(durationMs >= 500 ? Token.severityWarn : Token.mutedForeground)
-			PixelIcon.chevronRight.image
-				.resizable()
-				.frame(width: 12, height: 12)
-				.foregroundStyle(Token.mutedForeground)
+			if hasSpan {
+				Text(Format.latency(durationMs))
+					.font(Typo.small)
+					.tabularNumbers()
+					// Past half a second a failing request was also a slow one.
+					.foregroundStyle(durationMs >= 500 ? Token.severityWarn : Token.mutedForeground)
+				PixelIcon.chevronRight.image
+					.resizable()
+					.frame(width: 12, height: 12)
+					.foregroundStyle(Token.mutedForeground)
+			}
 		}
 		.padding(.horizontal, 14)
 		.padding(.vertical, 11)

@@ -57,6 +57,17 @@ export const ErrorDetailTrace = Schema.Struct({
 	),
 })
 
+/** An occurrence with no span, read from its error row: there is no trace to sample it by. */
+export const ErrorDetailSpanlessOccurrence = Schema.Struct({
+	timestamp: Schema.String,
+	serviceName: Schema.String,
+	label: Schema.String,
+	exceptionType: Schema.String,
+	message: Schema.String,
+	/** Set when the record carried trace context; the trace may not be stored. */
+	traceId: Schema.optionalKey(Schema.String),
+})
+
 export const ErrorDetailOutput = Schema.Struct({
 	timeRange: OutputTimeRange,
 	/** A decimal UInt64 string, never an issue UUID. */
@@ -100,6 +111,8 @@ export const ErrorDetailOutput = Schema.Struct({
 		),
 	),
 	traces: Schema.Array(ErrorDetailTrace),
+	/** The newest occurrences that were not recorded on a span; absent when there are none. */
+	spanlessOccurrences: Schema.optionalKey(Schema.Array(ErrorDetailSpanlessOccurrence)),
 	/** Error count per bucket, when include_timeseries was set. */
 	timeseries: Schema.optionalKey(
 		Schema.Array(Schema.Struct({ bucket: Schema.String, count: Schema.Number })),

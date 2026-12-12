@@ -93,6 +93,20 @@ export interface ErrorDetailSummary {
 	readonly noExceptionCount: number
 }
 
+/**
+ * An occurrence with no span, as its error row recorded it: there is no trace to
+ * sample it by, so it is read from error_events and carries no span facts.
+ */
+export interface ErrorDetailSpanlessOccurrence {
+	readonly timestamp: string
+	readonly serviceName: string
+	readonly label: string
+	readonly exceptionType: string
+	readonly message: string
+	/** Set when the record carried trace context; the trace may still not be stored. */
+	readonly traceId?: string
+}
+
 /** Another fingerprint raised in the same sampled traces, e.g. the cause a wrapper wraps. */
 export interface ErrorDetailRelated {
 	readonly fingerprintHash: string
@@ -111,6 +125,8 @@ export interface ErrorDetailOutput {
 	/** Absent when no sampled trace was found in the window. */
 	readonly error?: ErrorDetailIdentity
 	readonly traces: ReadonlyArray<ErrorDetailTrace>
+	/** The newest occurrences with no span in the sample window; absent when there are none. */
+	readonly spanlessOccurrences?: ReadonlyArray<ErrorDetailSpanlessOccurrence>
 	readonly timeseries?: ReadonlyArray<{ bucket: string; count: number }>
 }
 
@@ -272,6 +288,36 @@ export const errorDetail = Effect.fn("Observability.errorDetail")(function* (inp
 			return { traces, logsResults, related }
 		})
 
+	// Only read when the summary counted an occurrence with no span, so data that has none pays nothing.
+	const fetchSpanless = (sampleRange: TimeRange) =>
+		executor
+			.compiledQuery(
+				CH.compile(
+					CH.errorDetailSpanlessOccurrencesQuery({
+						fingerprintHash: input.fingerprintHash,
+						services: input.service ? [input.service] : undefined,
+						limit,
+					}),
+					{ orgId: executor.orgId, startTime: sampleRange.startTime, endTime: sampleRange.endTime },
+				),
+				{ profile: "list", context: "errorDetailSpanlessOccurrences" },
+			)
+			.pipe(
+				Effect.map(
+					Arr.map((row): ErrorDetailSpanlessOccurrence => ({
+						timestamp: DateTime.formatIso(row.timestamp),
+						serviceName: row.serviceName,
+						label: row.errorLabel,
+						exceptionType: row.exceptionType,
+						message: meaningful(row.exceptionMessage),
+						...Option.match(row.traceId, {
+							onNone: () => undefined,
+							onSome: (traceId) => ({ traceId }),
+						}),
+					})),
+				),
+			)
+
 	const fetchTimeseries = (sampleRange: TimeRange) =>
 		input.includeTimeseries
 			? executor
@@ -309,6 +355,7 @@ export const errorDetail = Effect.fn("Observability.errorDetail")(function* (inp
 		readonly serviceCount: number
 		readonly services: ReadonlyArray<string>
 		readonly noExceptionCount: number
+		readonly spanlessCount: number
 	}>
 	let anchoredRange: TimeRange | undefined
 	let sampleRange: TimeRange
@@ -366,6 +413,9 @@ export const errorDetail = Effect.fn("Observability.errorDetail")(function* (inp
 		}),
 	})
 
+	const hasSpanless = Option.exists(summaryRow, (row) => row.spanlessCount > 0)
+	const spanlessOccurrences = hasSpanless ? yield* fetchSpanless(sampleRange) : []
+
 	const error = identityOf(traces[0], Option.getOrUndefined(summaryRow))
 	const output: ErrorDetailOutput = {
 		fingerprintHash: input.fingerprintHash,
@@ -400,6 +450,7 @@ export const errorDetail = Effect.fn("Observability.errorDetail")(function* (inp
 				),
 			})),
 		),
+		...(spanlessOccurrences.length > 0 && { spanlessOccurrences }),
 		...(timeseries !== undefined && { timeseries }),
 	}
 	return output

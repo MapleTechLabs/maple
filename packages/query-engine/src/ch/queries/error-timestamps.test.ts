@@ -142,6 +142,7 @@ describe("error queries decode timestamps to DateTime.Utc", () => {
 				serviceCount: "1",
 				services: ["api"],
 				noExceptionCount: "0",
+				spanlessCount: "0",
 			},
 			fields: { firstSeen: "2024-01-01T10:00:00.000Z", lastSeen: "2024-01-01T11:30:05.000Z" },
 		},
