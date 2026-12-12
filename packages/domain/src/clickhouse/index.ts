@@ -71,3 +71,4 @@ export {
 	ClickHouseSchemaFeatureId,
 	type ClickHouseSchemaFeature,
 } from "./features"
+export { parseDesiredTables } from "./desired-tables"

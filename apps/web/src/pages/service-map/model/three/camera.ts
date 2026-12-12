@@ -21,6 +21,7 @@ export interface RigInput {
 	readonly view: SpatialView
 	readonly selectedId: string | null
 	readonly command: CameraCommand
+	readonly flying: boolean
 	/** Machines dragged in Customize, where they stand now: their labels follow the drag. */
 	readonly previews?: ReadonlyMap<string, Vec3>
 }
@@ -33,7 +34,7 @@ export interface Size {
 const vector = (p: Vec3) => new THREE.Vector3(...p)
 
 /** 2:1 isometric, the pixel-art convention: 45° azimuth, about 30° elevation. */
-const ISOMETRIC = new THREE.Vector3(1, Math.SQRT2 * Math.tan(Math.PI / 6), 1).normalize().multiplyScalar(40)
+const ISOMETRIC = new THREE.Vector3(1, Math.SQRT2 * Math.tan(Math.PI / 6), 1).normalize().multiplyScalar(400)
 
 /** Frame a little meadow around the zones, so a small topology still shows the
  * forest edge on reset without shrinking a large map much. */
@@ -57,6 +58,47 @@ const boundsOf = (layout: Layout["layout"]) => {
 	)
 	for (const point of layout.positions.values()) points.push(vector(point).add(new THREE.Vector3(0, 4, 0)))
 	return { points, center: new THREE.Box3().setFromPoints(points).getCenter(new THREE.Vector3()) }
+}
+
+/** Fit a separate camera for the flight so exiting restores the analyst's view. */
+export function flightCamera(base: THREE.OrthographicCamera, layout: Layout["layout"], size: Size) {
+	const camera = base.clone()
+	fitCamera(camera, boundsOf(layout), size.width)
+	camera.updateMatrixWorld()
+	return camera
+}
+
+function fitCamera(camera: THREE.OrthographicCamera, bounds: ReturnType<typeof boundsOf>, width: number) {
+	const probe = new THREE.Vector3()
+	camera.position.copy(bounds.center).add(ISOMETRIC)
+	camera.lookAt(bounds.center)
+	camera.zoom = 1
+	camera.updateProjectionMatrix()
+	camera.updateMatrixWorld()
+	let left = Infinity,
+		right = -Infinity,
+		top = -Infinity,
+		bottom = Infinity
+	for (const point of bounds.points) {
+		probe.copy(point).project(camera)
+		left = Math.min(left, probe.x)
+		right = Math.max(right, probe.x)
+		top = Math.max(top, probe.y)
+		bottom = Math.min(bottom, probe.y)
+	}
+	const shift = new THREE.Vector3()
+		.setFromMatrixColumn(camera.matrixWorld, 0)
+		.multiplyScalar(((left + right) * (camera.right - camera.left)) / 4)
+		.addScaledVector(
+			new THREE.Vector3().setFromMatrixColumn(camera.matrixWorld, 1),
+			((top + bottom) * (camera.top - camera.bottom)) / 4,
+		)
+	camera.position.add(shift)
+	const framing = width < 600 ? 1.63 : 1.66
+	camera.zoom = Math.min(framing / (right - left), framing / (top - bottom))
+	const target = bounds.center.clone().add(shift)
+	camera.updateProjectionMatrix()
+	return target
 }
 
 /** The rig's memo, rebuilt when the topology or the layout changes. */
@@ -148,6 +190,10 @@ export const cameraRig = (
 			state.memo = derive(input)
 		const { bounds, layoutKey, fitKey, linksById, nodesById, labelRevision } = state.memo
 		const { view, command, selectedId, topology } = input
+		if (input.flying) {
+			state.lastProjection = ""
+			return
+		}
 		const { layout } = input.layout
 		const { width, height } = size()
 		const frameKey = `${view}:${width}:${height}:${fitKey}`
@@ -162,34 +208,7 @@ export const cameraRig = (
 		})
 		state.frame = decided.memory
 		if (decided.step === "fit") {
-			camera.position.copy(bounds.center).add(ISOMETRIC)
-			camera.lookAt(bounds.center)
-			camera.zoom = 1
-			camera.updateProjectionMatrix()
-			camera.updateMatrixWorld()
-			let left = Infinity,
-				right = -Infinity,
-				top = -Infinity,
-				bottom = Infinity
-			for (const point of bounds.points) {
-				probe.copy(point).project(camera)
-				left = Math.min(left, probe.x)
-				right = Math.max(right, probe.x)
-				top = Math.max(top, probe.y)
-				bottom = Math.min(bottom, probe.y)
-			}
-			const shift = new THREE.Vector3()
-				.setFromMatrixColumn(camera.matrixWorld, 0)
-				.multiplyScalar(((left + right) * (camera.right - camera.left)) / 4)
-				.addScaledVector(
-					new THREE.Vector3().setFromMatrixColumn(camera.matrixWorld, 1),
-					((top + bottom) * (camera.top - camera.bottom)) / 4,
-				)
-			camera.position.add(shift)
-			const framing = width < 600 ? 1.6 : 1.75
-			camera.zoom = Math.min(framing / (right - left), framing / (top - bottom))
-			orbit.target.copy(bounds.center).add(shift)
-			camera.updateProjectionMatrix()
+			orbit.target.copy(fitCamera(camera, bounds, width))
 			invalidate()
 		} else if (decided.step === "shift") {
 			const shift = anchorShift(camera, previousSize, { width, height })

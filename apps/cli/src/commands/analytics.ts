@@ -16,7 +16,7 @@ import {
 } from "../core/time"
 import * as Ops from "../core/operations"
 
-const spanName = Flag.optional(Flag.String("span-name").pipe(Flag.withDescription("Filter by span name")))
+const spanName = f.optionalText(Flag.String("span-name").pipe(Flag.withDescription("Filter by span name")))
 const errorsOnly = Flag.Boolean("errors").pipe(
 	Flag.withDescription("Only include errored spans"),
 	Flag.withDefault(false),
@@ -60,12 +60,12 @@ export const timeseries = Command.make("timeseries", {
 			const range = yield* resolveRangeChecked(a)
 			const result = yield* Ops.tracesTimeseries({
 				range,
-				service: Option.getOrUndefined(a.service),
-				spanName: Option.getOrUndefined(a.span),
+				service: a.service,
+				spanName: a.span,
 				groupBy: a.groupBy,
 				errorsOnly: a.errors,
-				environment: Option.getOrUndefined(a.environment),
-				bucketSeconds: Option.getOrUndefined(a.bucket),
+				environment: a.environment,
+				bucketSeconds: a.bucket,
 			})
 			yield* printResult(result, { empty: `No spans in ${describeWindow(a, range)}` })
 		}),
@@ -99,11 +99,11 @@ export const breakdown = Command.make("breakdown", {
 			const range = yield* resolveRangeChecked(a)
 			const result = yield* Ops.tracesBreakdown({
 				range,
-				service: Option.getOrUndefined(a.service),
-				spanName: Option.getOrUndefined(a.span),
+				service: a.service,
+				spanName: a.span,
 				groupBy: a.groupBy,
 				errorsOnly: a.errors,
-				environment: Option.getOrUndefined(a.environment),
+				environment: a.environment,
 				limit: a.limit,
 			})
 			yield* printResult(result, { empty: `No spans in ${describeWindow(a, range)}` })
@@ -218,7 +218,7 @@ export const compare = Command.make("compare", {
 			const result = yield* Ops.compareServiceOverview({
 				current,
 				previous,
-				environment: Option.getOrUndefined(a.environment),
+				environment: a.environment,
 			})
 			yield* printResult(
 				result,
@@ -253,10 +253,10 @@ export const logDiff = Command.make("log-diff", {
 			const result = yield* Ops.compareLogPatterns({
 				before: previous,
 				after: current,
-				service: Option.getOrUndefined(a.service),
-				environment: Option.getOrUndefined(a.environment),
-				severity: Option.getOrUndefined(a.severity),
-				search: Option.getOrUndefined(a.search),
+				service: a.service,
+				environment: a.environment,
+				severity: a.severity,
+				search: a.search,
 				limit: a.limit,
 			})
 			yield* printResult(result, logDiffView(logDiffEmpty(result)))

@@ -23,3 +23,10 @@ export const leaseClaimable = <P>(
 /** Still the lease this tick's claim wrote, so a tick that outlived it never touches a successor's. */
 export const leaseStillOurs = <P>(leaseUntil: PG.Expr<number | null, P>, claimedUntil: number | null) =>
 	claimedUntil === null ? leaseUntil.isNull() : leaseUntil.eq(claimedUntil)
+
+const BACKOFF_BASE_MS = 15 * 60_000
+const BACKOFF_MAX_MS = 24 * 60 * 60_000
+
+/** The backoff a claim sets: 15 minutes doubled per consecutive failure, capped at a day. */
+export const nextImportBackoffMs = (consecutiveFailures: number): number =>
+	Math.min(BACKOFF_MAX_MS, BACKOFF_BASE_MS * 2 ** Math.min(consecutiveFailures, 16))

@@ -24,6 +24,7 @@ const harness = (blocked: (cell: WorldCell) => boolean = () => false) => {
 		camera: new THREE.OrthographicCamera(),
 		size: () => ({ width: 100, height: 100 }),
 		pickMachines: (event) => (event.offsetX < 50 ? ["a"] : []),
+		activateSpot: () => false,
 		pickDuck: () => null,
 		pickGround: (event) => new THREE.Vector3(event.offsetX * CELL_SIZE, 0, 0),
 		selectedId: () => null,

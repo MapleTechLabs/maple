@@ -1,11 +1,11 @@
-import type { FactoryLink } from "./factory-routing"
+import type { FactoryLink, BeltSpan } from "./factory-routing"
 import * as THREE from "three"
-import type { Running, Scope } from "./kit"
+import type { Scope } from "./kit"
 import { String as Str } from "effect"
 
 const SAMPLES = 512
 
-const programKey = () => "factory-flow-v1"
+const programKey = () => "factory-flow-v2"
 
 /** Bake routes once. The GPU moves each instance; a frame only advances one
  * uniform, with no per-crate matrix uploads or curve sampling on the CPU. */
@@ -26,10 +26,10 @@ function routeTexture(curve: THREE.Curve<THREE.Vector3>) {
 const declarations = /* glsl */ `
 attribute float factoryPhase;
 uniform sampler2D factoryRoute;
-uniform float factoryTime;
-uniform float factoryPeriod;
+uniform float factoryDistance;
 uniform float factoryLift;
-uniform float factoryUnload;
+uniform vec2 factoryLimits;
+uniform float factoryLength;
 
 vec3 factorySample(float progress, float row) {
 	float index = clamp(progress, 0.0, 1.0) * ${SAMPLES - 1}.0;
@@ -41,21 +41,18 @@ vec3 factorySample(float progress, float row) {
 `
 
 const placement = /* glsl */ `
-float factoryCycle = mod(factoryPhase + factoryTime / factoryPeriod, 1.0);
-float factoryTravel = mix(1.0, 0.86, factoryUnload);
-float factoryProgress = min(factoryCycle / factoryTravel, 1.0);
-float factoryDrop = max(0.0, (factoryCycle - 0.86) / 0.14) * factoryUnload;
+float factoryProgress = fract(factoryPhase + factoryDistance / factoryLength);
+float travel = factoryProgress * factoryLength;
+float factoryScale = smoothstep(factoryLimits.x, factoryLimits.x + .21, travel)
+	* smoothstep(factoryLimits.y, factoryLimits.y + .21, factoryLength-travel);
 vec3 factoryCenter = factorySample(factoryProgress, 0.25);
 vec3 factoryDirection = normalize(factorySample(factoryProgress, 0.75));
-vec2 factoryHeading = normalize(factoryDirection.xz + vec2(0.0, 0.00001));
-mat3 factoryRotation = mat3(
-	factoryHeading.y, 0.0, -factoryHeading.x,
-	0.0, 1.0, 0.0,
-	factoryHeading.x, 0.0, factoryHeading.y
-);
-factoryCenter += factoryDirection * factoryDrop * 0.7;
-factoryCenter.y += factoryLift - factoryDrop * factoryDrop * 0.6;
-float factoryScale = 1.0 - pow(factoryDrop, 5.0);
+// Pitch with the ramp, keeping the bases on the tread even while climbing.
+vec3 across = normalize(cross(vec3(0.,1.,0.), factoryDirection));
+vec3 up = cross(factoryDirection,across);
+mat3 factoryRotation = mat3(across,up,factoryDirection);
+factoryCenter += up * factoryLift * factoryScale;
+
 `
 
 export type MotionShader = Parameters<THREE.Material["onBeforeCompile"]>[0]
@@ -72,26 +69,29 @@ export interface FactoryMotion {
 export function factoryMotion(
 	scope: Scope,
 	link: FactoryLink,
-	running: Running,
 	count: number,
-	period: number,
-	lift = 0,
-	unload = false,
+	distance: THREE.IUniform<number>,
+	lift: number,
+	span: BeltSpan,
+	seed: number,
 ): FactoryMotion {
 	const texture = routeTexture(link.curve)
 	// Kept in the scope only so the build that made it can dispose it.
 	scope.textures.set(`route:${scope.textures.size}:${link.id}`, texture)
-	const phases = Float32Array.from({ length: count }, (_, i) => i / count)
+	// Vary spacing a little within each slot without letting neighbours collide.
+	const phases = Float32Array.from(
+		{ length: count },
+		(_, i) => (i + (seed % 97) / 97 + 0.135 * Math.sin(i * 3.79 + seed)) / count,
+	)
+	const length = link.curve.getLength()
+	const margin = Math.min(0.23, length * 0.24)
 	const uniforms = {
 		factoryRoute: { value: texture },
-		factoryTime: { value: 0 },
-		factoryPeriod: { value: period },
+		factoryDistance: distance,
 		factoryLift: { value: lift },
-		factoryUnload: { value: Number(unload) },
+		factoryLength: { value: length },
+		factoryLimits: { value: new THREE.Vector2(span.inlet ? 0 : margin, span.outlet ? 0 : margin) },
 	}
-	scope.frames.push((delta) => {
-		if (running()) uniforms.factoryTime.value += Math.min(delta, 0.05)
-	})
 	const onBeforeCompile = (shader: MotionShader) => {
 		Object.assign(shader.uniforms, uniforms)
 		shader.vertexShader = Str.replace(

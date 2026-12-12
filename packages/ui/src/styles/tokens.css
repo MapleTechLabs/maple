@@ -84,6 +84,13 @@
 	   background so tubes read as hollow pipes in either theme (light here,
 	   the dark-canvas value lives in .dark). */
 	--service-map-edge-core: oklch(1 0 0);
+	/* Maple Air's printed mail and instrument panel keep the same palette in both themes. */
+	--maple-air-ink: #23253e;
+	--maple-air-paper: #fff3d4;
+	--maple-air-red: #de4935;
+	--maple-air-blue: #3686a1;
+	--maple-air-gold: #ffbf46;
+	--maple-air-shade: #11132b;
 	--border-hairline: 1px;
 	/* Initials avatars: warm tiles near the primary amber, the same in both themes. */
 	--avatar-1: oklch(0.7 0.15 59);
