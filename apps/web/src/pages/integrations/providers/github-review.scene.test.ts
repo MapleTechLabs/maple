@@ -113,6 +113,23 @@ describe("GitHub connect flow review picker", () => {
 		).resolves.toBeUndefined()
 	})
 
+	it("a failed save keeps the repositories the member ticked", async () => {
+		await expect(
+			run(
+				Effect.gen(function* () {
+					const s = yield* story(CHOOSE)
+					s.send(Msg.ToggledReviewRepo({ repoId: API }))
+					s.send(Msg.ClickedReviewRepos()).expectExact(SetGithubPrReviewMany)
+					s.fail(SetGithubPrReviewMany, toLoadFailure("x"))
+					expect(reviewPicksOf(s.model, statusOf(CHOOSE))).toEqual([REPO_SHOP])
+					s.resolve(ShowToast, Component.noop)
+					s.resolve(RetryStatuses, Component.noop)
+					s.resolve(TrackReviewReposToggled, Component.noop)
+				}),
+			),
+		).resolves.toBeUndefined()
+	})
+
 	it("a member without code review rights sees the picker locked", async () => {
 		await expect(
 			run(

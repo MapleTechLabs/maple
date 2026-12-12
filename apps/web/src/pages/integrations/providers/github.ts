@@ -146,22 +146,21 @@ const update: Impl["update"] = {
 		)
 	},
 	// A lost response can follow a committed write, so a failure re-reads the status too.
-	CompletedReviewRepos: ($, { count, failure }) => {
-		const settled = $.evolve({ isSavingReview: false, reviewPicks: null })
-		return failure !== null
-			? settled.run(
+	CompletedReviewRepos: ($, { count, failure }) =>
+		failure !== null
+			? // Keep the ticks so a retry needs no rebuilding.
+				$.evolve({ isSavingReview: false }).run(
 					toast("error", "Couldn't turn on code review.", failure.message),
 					reread,
 					TrackReviewReposToggled.make({ count, outcome: "failed" }),
 				)
-			: settled.run(
+			: $.evolve({ isSavingReview: false, reviewPicks: null }).run(
 					toast(
 						"success",
 						`Maple reviews pull requests on ${countLabel(count, "repository", "repositories")}`,
 					),
 					TrackReviewReposToggled.make({ count, outcome: "saved" }),
-				)
-	},
+				),
 	// Each switch flips on screen at once and saves; a second toggle waits for the first save.
 	ToggledCiTraces: ($) => {
 		if ($.model.isSavingCiTraces || !canManageOf($.props)) return $
