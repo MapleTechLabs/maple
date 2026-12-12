@@ -1260,13 +1260,17 @@ export function registerQueryDataTool(server: McpToolRegistrar) {
 				...(decisions.length > 0 ? { decisions } : undefined),
 				...(warnings.length > 0 ? { warnings } : undefined),
 				queryContext,
-				unit: inferQueryDataUnit(
-					params.source,
-					metric,
-					queryContext.metricName,
-					declaredUnit,
-					spaceAggregation,
-				),
+				// Two units declared in range: the values read may be in either, so no scale is claimed.
+				unit:
+					declared.alsoDeclared.length > 0
+						? "number"
+						: inferQueryDataUnit(
+								params.source,
+								metric,
+								queryContext.metricName,
+								declaredUnit,
+								spaceAggregation,
+							),
 				...(total === undefined ? undefined : { total }),
 				result: resolved,
 				...(emptyHints.length > 0 ? { emptyHints } : undefined),

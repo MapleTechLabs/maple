@@ -311,6 +311,7 @@ export const QueryDataOutput = Schema.Struct({
 	/** Caveats that change how the numbers read (e.g. sum over a cumulative counter). */
 	warnings: Schema.optionalKey(Schema.Array(Schema.String)),
 	queryContext: QueryDataQueryContextSchema,
+	/** `number` also when the metric declares more than one unit in range (`metricUnitsAlsoDeclared`): no scale is claimed. */
 	unit: QueryDataUnitSchema,
 	/**
 	 * product_events timeseries with no group_by: the metric over the whole window. For a distinct

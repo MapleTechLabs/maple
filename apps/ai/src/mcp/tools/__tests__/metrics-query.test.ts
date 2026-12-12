@@ -161,6 +161,8 @@ describe("query_data units on a metric", () => {
 		const result = await call({ metric_name: "job.run.time", metric_type: "gauge" })
 		const context = decode(result).queryContext
 		expect([context.metricUnit, context.metricUnitsAlsoDeclared]).toEqual(["ms", ["s"]])
+		// The values may be in either unit, so the structured unit claims no scale.
+		expect(decode(result).unit).toBe("number")
 		expect(markdown(result)).toContain(
 			'Unit: milliseconds (also declared for this metric in range: "s"; values may mix units, pass service',
 		)
