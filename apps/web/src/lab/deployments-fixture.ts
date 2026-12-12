@@ -133,6 +133,7 @@ const row = (
 		outcome: fields.outcome,
 		ci_url: null,
 		actor: "octocat",
+		has_snapshot: snapshot !== null,
 		resource_count: snapshot?.resources.length ?? 0,
 		edge_count: snapshot?.edges.length ?? 0,
 		started_at: at(fields.minutesAgo + 4),

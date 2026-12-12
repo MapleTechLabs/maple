@@ -1,5 +1,6 @@
 // Pure geometry + derivation for the chart's commit deploy markers. Kept free of
 // rendering so it unit-tests cleanly and the overlay component stays thin.
+import type { DeploymentOutcome } from "@maple/domain/deployments"
 import { shortId } from "@maple/ui/lib/ids"
 import { Array as Arr, Order, String as Str } from "effect"
 
@@ -20,7 +21,16 @@ export interface MarkerCommit {
 	count: number
 }
 
-/** A deploy marker: a bucket where one or more *new* commits were first seen. */
+export interface MarkerAttempt {
+	id: string
+	stack: string
+	stage: string
+	outcome: DeploymentOutcome
+	release: string | null
+	at: string
+}
+
+/** A recorded run and the revisions first seen in traffic are independent evidence. */
 export interface CommitMarker {
 	/**
 	 * Chart x-category this marker sits on (matches a chart data bucket exactly).
@@ -38,6 +48,7 @@ export interface CommitMarker {
 	label: string
 	/** Commits first seen in this bucket, representative first. */
 	commits: MarkerCommit[]
+	attempts?: MarkerAttempt[]
 }
 
 // Label sizing — estimated (not measured) so layout is deterministic and cheap. A
@@ -204,10 +215,18 @@ export interface LabelGroup {
 	label: string
 	/** All commits across the merged markers (drives the `+N` badge and the card). */
 	commits: MarkerCommit[]
+	attempts: MarkerAttempt[]
 	/** Left edge of the label box (clamped into the plot). */
 	boxLeft: number
 	/** Width of the label box — the label's own (dynamic) width, capped at the max. */
 	boxWidth: number
+}
+
+/** A revision seen in traffic for a recorded attempt does not add a second badge. */
+export function markerCount(group: LabelGroup) {
+	if (group.attempts.length === 0) return group.commits.length
+	const releases = new Set(Arr.map(group.attempts, (d) => d.release))
+	return group.attempts.length + Arr.filter(group.commits, (c) => !releases.has(c.sha)).length
 }
 
 /**
@@ -293,12 +312,18 @@ export function layoutMarkerLabels(
 		if (last !== undefined && (hitsPrevious || noRoomBeforeEdge)) {
 			last.dashXs.push(p.x)
 			last.commits.push(...p.marker.commits)
+			if (p.marker.attempts && p.marker.attempts.length > 0) {
+				if (last.attempts.length === 0 || Arr.some(p.marker.attempts, (d) => d.outcome === "failed"))
+					last.label = p.marker.label
+				last.attempts.push(...p.marker.attempts)
+			}
 		} else {
 			groups.push({
 				key: p.marker.bucket,
 				dashXs: [p.x],
 				label: p.marker.label,
 				commits: [...p.marker.commits],
+				attempts: [...(p.marker.attempts ?? [])],
 				boxLeft: 0,
 				boxWidth: 0,
 			})
@@ -313,7 +338,7 @@ export function layoutMarkerLabels(
 		const beforeRight = before !== undefined ? before.boxLeft + before.boxWidth + gap : plotLeft
 		const box = placeLabel(
 			group.dashXs,
-			estimateLabelWidth(group.label, group.commits.length),
+			estimateLabelWidth(group.label, markerCount(group)),
 			beforeRight,
 			plotLeft,
 			plotRight,

@@ -4,6 +4,7 @@ import { parseWarehouseDateTime } from "@maple/query-client"
 import type { IconName } from "@maple/views/kit/icon.helpers"
 import { Array as Arr, Order } from "effect"
 
+/** Match service names and environments to provider resources in recorded deployment graphs. */
 export type ResourceKind = { readonly label: string; readonly icon: IconName }
 
 /** Exact Alchemy types. An unknown provider keeps its own name. */
@@ -42,7 +43,7 @@ export function latestSnapshots(
 	const latest = new Map<string, V2Deployment>()
 	for (const d of records) {
 		if (
-			d.resource_count === 0 ||
+			!(d.has_snapshot ?? d.resource_count > 0) ||
 			(asOf !== undefined && parseWarehouseDateTime(d.finished_at) > asOf) ||
 			(environments !== undefined && (d.environment === null || !environments.includes(d.environment)))
 		)

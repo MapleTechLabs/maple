@@ -10,6 +10,18 @@ export function compareTopology(
 	calls: readonly Call[],
 	services: readonly string[],
 ) {
+	// Resolve external Worker bindings only when the environment, region and physical
+	// name identify one owner across the selected graphs.
+	const workerKey = (d: V2DeploymentDetail, name: string) =>
+		(d.environment ?? "") + "\0" + (d.snapshot?.region ?? "") + "\0" + name
+	const workers = new Map<string, string | null>()
+	for (const d of deployments) {
+		for (const r of d.snapshot?.resources ?? []) {
+			if (r.type !== "Cloudflare.Worker" || !r.ids.workerName) continue
+			const id = workerKey(d, r.ids.workerName)
+			workers.set(id, workers.has(id) ? null : (r.service ?? null))
+		}
+	}
 	const mapped = new Set<string>()
 	const declared = new Map<string, Call>()
 	const key = (from: string, to: string) => from + "\0" + to
@@ -24,9 +36,11 @@ export function compareTopology(
 		for (const edge of d.snapshot.edges) {
 			if (edge.kind !== "service" && edge.kind !== "durable_object") continue
 			const sourceService = names.get(edge.from)
-			const targetService = names.get(
-				edge.kind === "service" ? edge.to : (Str.split(edge.to, "#")[0] ?? ""),
-			)
+			const target = edge.kind === "service" ? edge.to : (Str.split(edge.to, "#")[0] ?? "")
+			const prefix = "external:worker/"
+			const targetService = Str.startsWith(prefix)(target)
+				? workers.get(workerKey(d, Str.slice(prefix.length)(target)))
+				: names.get(target)
 			if (sourceService && targetService && sourceService !== targetService)
 				declared.set(key(sourceService, targetService), { sourceService, targetService })
 		}

@@ -35,7 +35,12 @@ import { Array as Arr, Option, Record as Rec } from "effect"
 import * as AsyncData from "@maple/views/data/async-data"
 import { firstLine, isResolvableSha } from "./commit-card"
 import { MARKER_CARD_COMMITS } from "./service-metrics/marker-card"
-import type { LabelGroup, MarkerCommit } from "./service-metrics/marker-layout"
+import {
+	type LabelGroup,
+	type MarkerCommit,
+	type MarkerAttempt,
+	markerCount,
+} from "./service-metrics/marker-layout"
 import { type commitMarkers, type MarkerLayout, markerLayout } from "./service-metrics/markers"
 import type { CommitData } from "./service-metrics/points"
 import { CommitAvatar } from "./CommitCard"
@@ -221,17 +226,74 @@ export const MarkerCardBody = <M>(
 	h: Html.H<M>,
 	card: MarkerCardData,
 	commits: ReadonlyArray<MarkerCommit>,
+	attempts: ReadonlyArray<MarkerAttempt> = [],
 ) => {
 	const shown = commits.slice(0, MARKER_CARD_COMMITS)
 	const hidden = commits.length - shown.length
 	const count = commits.length
+	const recorded =
+		attempts.length === 0
+			? []
+			: [
+					Typography(h, {
+						size: "2xs",
+						tone: "muted",
+						as: "div",
+						className: "border-b border-border-subtle px-3 py-2",
+					}).children("Recorded deployments"),
+					VStack(h, { gap: "2", className: "max-h-48 overflow-auto px-3 py-2" }).children(
+						...Arr.map(attempts, (d) =>
+							VStack(h, { gap: "0.5" })
+								.key(d.id)
+								.children(
+									HStack(h, { gap: "2", justify: "between" }).children(
+										Typography(h, {
+											size: "xs",
+											weight: "medium",
+											truncate: true,
+										}).children(d.stack + "/" + d.stage),
+										Typography(h, {
+											size: "xs",
+											tone: d.outcome === "failed" ? "destructive" : "foreground",
+										}).children(d.outcome),
+									),
+									HStack(h, { gap: "2" }).children(
+										RelativeTime(h, {
+											value: d.at,
+											...card.clock,
+											variant: "short",
+											className: "text-2xs text-muted-foreground",
+										}),
+										d.release
+											? Typography(h, {
+													size: "2xs",
+													tone: "muted",
+													mono: true,
+													truncate: true,
+												})
+													.attr("title", d.release)
+													.children(
+														isResolvableSha(d.release)
+															? shortId(d.release, "sha")
+															: d.release,
+													)
+											: null,
+									),
+								),
+						),
+					),
+				]
+	if (count === 0) return recorded
 	return [
+		...recorded,
 		Typography(h, {
 			size: "2xs",
 			tone: "muted",
 			as: "div",
 			className: "border-b border-border-subtle px-3 py-2",
-		}).children(count === 1 ? "1 commit deployed" : `${count} commits deployed`),
+		}).children(
+			count === 1 ? "1 revision first seen in traffic" : count + " revisions first seen in traffic",
+		),
 		VStack(h, { className: "py-1" }).children(Arr.map(shown, (commit) => CommitRow(h, card, commit))),
 		hidden > 0 &&
 			Typography(h, {
@@ -261,6 +323,7 @@ const DASH_TONE = { crit: "border-severity-error opacity-80", warn: "border-seve
 const LABEL_TONE = { crit: "border-severity-error-a3", warn: "border-severity-warn-a3" }
 
 const groupTone = (group: LabelGroup, toneOf: MarkerTone | undefined): "crit" | "warn" | undefined => {
+	if (Arr.some(group.attempts, (d) => d.outcome === "failed")) return "crit"
 	if (toneOf === undefined) return undefined
 	const tones = Arr.map(group.commits, (commit) => toneOf(commit.sha))
 	return tones.includes("crit") ? "crit" : tones.includes("warn") ? "warn" : undefined
@@ -294,7 +357,7 @@ const GroupParts = <M>(h: Html.H<M>, input: GroupInput) => {
 	const reachesLabel = layout.labeled && part === "all"
 	const dashTop = reachesLabel ? plot.y - labelGap : plot.y
 	const dashHeight = reachesLabel ? Math.max(plot.height + labelGap, 0) : plot.height
-	const badge = group.commits.length - 1
+	const badge = markerCount(group) - 1
 	const dashes = Arr.map(group.dashXs, (x, index) => {
 		const dash = h.div.key(`${group.key}-dash-${index}`).attrs({
 			"data-commit-marker-dash": "",
@@ -426,7 +489,7 @@ export const MarkersOverlay = <M>(h: Html.H<M>, options: MarkersOverlayOptions) 
 				group === undefined
 					? null
 					: (HoverCardPortal(h, hoverCard, "w-80 p-0")?.children(
-							MarkerCardBody(h, card, group.commits),
+							MarkerCardBody(h, card, group.commits, group.attempts),
 						) ?? null),
 			)
 		},

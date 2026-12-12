@@ -2684,6 +2684,24 @@ export const builderFixtures: ReadonlyArray<BuilderFixture> = [
 		compile: () => CH.compileUnsafe(CH.runningCommitsQuery(), window),
 	},
 
+	{
+		module: "deployment-traffic",
+		name: "deploymentTrafficQuery",
+		label: "regionalRollout",
+		compile: () =>
+			CH.compileUnsafe(
+				CH.deploymentTrafficQuery({
+					environment: "production",
+					region: "eu",
+					targets: [
+						{ service: "api", release: "a123456" },
+						{ service: "web", release: "b123456" },
+					],
+				}),
+				window,
+			),
+	},
+
 	// MCP `service_deployments`, `route_usage` and `ingest_freshness`.
 	{
 		module: "releases",

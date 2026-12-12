@@ -1,3 +1,4 @@
+import type { DeploymentEdge } from "@maple/domain/deployments"
 import { Clock, DateTime, Effect, Schema, Array as Arr, String as Str } from "effect"
 import { DeploymentsService } from "@maple/backend/services/deployments/DeploymentsService"
 import { DeploymentsDisabledError, type TenantContext } from "@maple/domain/http"
@@ -52,6 +53,9 @@ export const mayReadDeployments = (tenant: TenantContext) =>
 	scopeAllows(tenant.scopes, { family: "deployments", access: "read" }) &&
 	(tenant.turnOrigin?.kind !== "autonomous" || tenant.turnOrigin.startedBy?.kind === "producer")
 
+const bindingDescription = (e: DeploymentEdge) =>
+	e.from + " → " + e.to + " (" + e.kind + (e.via ? " · " + e.via : "") + ")"
+
 const recordedRuns = Effect.fn("McpTool.recordedRuns")(
 	function* (
 		tenant: TenantContext,
@@ -87,11 +91,11 @@ const recordedRuns = Effect.fn("McpTool.recordedRuns")(
 							: [
 									...Arr.map(
 										Arr.filter(diff.edgesAdded, (e) => e.kind !== "depends_on"),
-										(e) => "bound " + e.from + " → " + e.to + " (" + e.kind + ")",
+										(e) => "bound " + bindingDescription(e),
 									),
 									...Arr.map(
 										Arr.filter(diff.edgesRemoved, (e) => e.kind !== "depends_on"),
-										(e) => "unbound " + e.from + " → " + e.to + " (" + e.kind + ")",
+										(e) => "unbound " + bindingDescription(e),
 									),
 									...Arr.map(diff.added, (r) => "added " + r.fqn),
 									...Arr.map(diff.removed, (r) => "removed " + r.fqn),
@@ -270,6 +274,8 @@ export function registerServiceDeploymentsTool(server: McpToolRegistrar) {
 							doc.table(
 								[
 									"Stack / stage",
+									"Environment",
+									"Region",
 									"Finished",
 									"Release",
 									"Services",
@@ -280,6 +286,8 @@ export function registerServiceDeploymentsTool(server: McpToolRegistrar) {
 								],
 								Arr.map(recorded, (d) => [
 									d.stack + "/" + d.stage,
+									d.environment ?? "—",
+									d.region ?? "—",
 									d.finishedAt,
 									d.release ? shortSha(d.release) : "—",
 									Arr.join(d.services, ", "),

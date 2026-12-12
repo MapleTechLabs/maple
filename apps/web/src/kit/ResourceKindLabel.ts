@@ -6,6 +6,7 @@ import { HStack } from "@maple/views/kit/Stack"
 import { Array as Arr } from "effect"
 import type { ResourceKind } from "./deployment-resources"
 
+/** Show a service's provider icon, runtime name and any additional resource types. */
 export const ResourceKindLabel = <M>(
 	h: Html.H<M>,
 	kinds: readonly ResourceKind[],

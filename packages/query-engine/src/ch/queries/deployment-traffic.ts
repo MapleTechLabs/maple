@@ -34,7 +34,7 @@ export const deploymentTrafficQuery = (
 				errors: CH.countIf($.StatusCode.eq("Error")),
 				// The 21st distinct type signals truncation. Never call a type new against a truncated baseline.
 				errorTypes: CH.rawExpr(
-					"groupUniqArrayIf(21)(leftUTF8(SpanAttributes['error.type'], 128), StatusCode = 'Error' AND SpanAttributes['error.type'] != '')",
+					"groupUniqArrayIf(21)(SpanAttributes['error.type'], StatusCode = 'Error' AND SpanAttributes['error.type'] != '')",
 					array(string),
 				),
 				p95Ms: CH.quantile(0.95)($.Duration).div(1_000_000),

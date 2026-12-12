@@ -39,8 +39,22 @@ export function recordedMarkers(
 		const label = d.stack + "/" + d.stage + (d.outcome === "failed" ? " · failed" : "")
 		byTime.set(ms, {
 			bucket,
-			label: previous ? label + " · " + previous.label : label,
-			commits: [...(d.release ? [{ sha: d.release, count: 0 }] : []), ...(previous?.commits ?? [])],
+			label:
+				previous && Arr.some(previous.attempts ?? [], (a) => a.outcome === "failed")
+					? previous.label
+					: label,
+			commits: previous?.commits ?? [],
+			attempts: [
+				...(previous?.attempts ?? []),
+				{
+					id: d.id,
+					stack: d.stack,
+					stage: d.stage,
+					outcome: d.outcome,
+					release: d.release,
+					at: bucket,
+				},
+			],
 		})
 	}
 	return Arr.sort(

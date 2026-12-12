@@ -13,6 +13,7 @@ import {
 	resourceName,
 	resourceKind,
 } from "../../kit/deployment-resources"
+import { layoutMarkerLabels, markerCount } from "../../kit/service-metrics/marker-layout"
 import { compareTopology, costOwner, unboundResources } from "../../kit/deployment-topology"
 import { recordedMarkers, serviceRecords } from "../service-detail/recorded-deploys"
 import { rolloutRows, rolloutTargets, rolloutWindow } from "./rollout"
@@ -37,6 +38,20 @@ describe("service resource identity", () => {
 		// A service removed by the latest snapshot must not reappear via an older deploy.
 		expect(latestSnapshots(records, undefined, ["production"])).toEqual([newer])
 	})
+	it("keeps an empty graph as the latest state but ignores a release-only record", () => {
+		const empty = {
+			...d,
+			resource_count: 0,
+			edge_count: 0,
+			services: [],
+			has_snapshot: true,
+			finished_at: "2026-10-25T10:00:00Z",
+		}
+		const releaseOnly = { ...empty, has_snapshot: false, finished_at: "2026-10-25T10:05:00Z" }
+		expect(latestSnapshots([d, empty, releaseOnly])).toEqual([empty])
+		expect(latestSnapshots([d, releaseOnly])).toEqual([d])
+	})
+
 	it("deduplicates replicas and preserves multiple resource kinds for the same service", () => {
 		assert.isNotNull(d.snapshot)
 		const worker = {
@@ -122,6 +137,56 @@ describe("rollout evidence", () => {
 			bucket: d.started_at,
 			label: "fleet/prd · failed",
 		})
+	})
+	it("groups attempts independently of revisions first seen in traffic", () => {
+		const at = d.started_at ?? d.finished_at
+		const seen = { bucket: at, label: "abc", commits: [{ sha: "abc", count: 7 }] }
+		const [marker] = recordedMarkers([{ ...d, release: "abc" }], [seen])
+		assert.isDefined(marker)
+		expect(marker.commits).toEqual(seen.commits)
+		const [same] = layoutMarkerLabels([{ marker, x: 30 }], 0, 600)
+		assert.isDefined(same)
+		expect(markerCount(same)).toBe(1)
+		const [failed] = recordedMarkers([{ ...d, release: null, outcome: "failed" }], [])
+		assert.isDefined(failed)
+		expect(failed.commits).toEqual([])
+		const [merged] = layoutMarkerLabels(
+			[
+				{ marker: seen, x: 20 },
+				{ marker: failed, x: 21 },
+			],
+			0,
+			600,
+		)
+		expect(merged).toMatchObject({
+			label: "fleet/prd · failed",
+			attempts: [{ id: d.id, outcome: "failed", release: null }],
+			commits: seen.commits,
+		})
+	})
+	it("resolves external Workers only for a unique matching deployment", () => {
+		assert.isNotNull(d.snapshot)
+		const worker = {
+			type: "Cloudflare.Worker",
+			status: "updated",
+			service: "api",
+			fqn: "api",
+			ids: { workerName: "back-api" },
+		}
+		const target = { ...d, stack: "backend", snapshot: { ...d.snapshot, resources: [worker], edges: [] } }
+		const source = {
+			...d,
+			stack: "frontend",
+			snapshot: {
+				...d.snapshot,
+				resources: [{ ...worker, fqn: "web", service: "web", ids: { workerName: "front" } }],
+				edges: [{ from: "web", to: "external:worker/back-api", kind: "service" as const }],
+			},
+		}
+		const call = { sourceService: "web", targetService: "api" }
+		expect(compareTopology([source, target], [call], []).both).toEqual([call])
+		expect(compareTopology([source, { ...target, environment: "staging" }], [call], []).both).toEqual([])
+		expect(compareTopology([source, target, { ...target, stack: "other" }], [call], []).both).toEqual([])
 	})
 	it("separates direct calls from wiring, avoids guessing shared ownership and surfaces unbound storage", () => {
 		const a = { sourceService: "fleet-web", targetService: "fleet-api" }

@@ -1,4 +1,5 @@
 import { afterAll, beforeAll, describe, expect, it } from "@effect/vitest"
+import { TestClock } from "effect/testing"
 import { vi } from "vitest"
 import { DeploymentStorageError } from "@maple/domain/http"
 import { DeploymentsService } from "@maple/backend/services/deployments/DeploymentsService"
@@ -234,32 +235,37 @@ describe("service_deployments", () => {
 
 	it("enriches failed attempts only for callers with deployment access", async () => {
 		await rt.runtime.runPromise(
-			Effect.flatMap(DeploymentsService, (d) =>
-				d.record(rt.tenant.orgId, {
-					stack: "private-shop",
-					stage: "prd",
-					environment: "production",
-					release: "stack-sha",
-					outcome: "failed",
-					finished_at: "2026-10-01T10:00:00.000Z",
-					snapshot: {
-						v: 1,
-						source: "alchemy",
-						parser: 1,
-						region: "eu",
-						resources: [
-							{
-								fqn: "worker",
-								type: "Cloudflare.Worker",
-								status: "updating",
-								ids: {},
-								service: "api",
-								release: "worker-sha",
+			TestClock.setTime(Date.UTC(2026, 9, 1, 12)).pipe(
+				Effect.andThen(
+					Effect.flatMap(DeploymentsService, (d) =>
+						d.record(rt.tenant.orgId, {
+							stack: "private-shop",
+							stage: "prd",
+							environment: "production",
+							release: "stack-sha",
+							outcome: "failed",
+							finished_at: "2026-10-01T10:00:00.000Z",
+							snapshot: {
+								v: 1,
+								source: "alchemy",
+								parser: 1,
+								region: "eu",
+								resources: [
+									{
+										fqn: "worker",
+										type: "Cloudflare.Worker",
+										status: "updating",
+										ids: {},
+										service: "api",
+										release: "worker-sha",
+									},
+								],
+								edges: [],
 							},
-						],
-						edges: [],
-					},
-				}),
+						}),
+					),
+				),
+				Effect.provide(TestClock.layer()),
 			),
 		)
 		const params = { service: "api", environment: "production", end_time: END }
@@ -275,6 +281,8 @@ describe("service_deployments", () => {
 				overrides: ["api worker-sha"],
 			},
 		])
+		expect(markdown(result)).toContain("Environment")
+		expect(markdown(result)).toContain("eu")
 		for (const tenant of [
 			{ ...rt.tenant, permissions: ["telemetry:read"] as const },
 			{ ...rt.tenant, scopes: ["telemetry:read"] },

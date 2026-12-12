@@ -86,6 +86,10 @@ const deploymentFields = {
 	outcome: DeploymentOutcome,
 	ci_url: Schema.NullOr(Schema.String),
 	actor: Schema.NullOr(Schema.String),
+	has_snapshot: Schema.optionalKey(Schema.Boolean).annotate({
+		description:
+			"True for a recorded resource graph, including an empty one. False for a release-only record.",
+	}),
 	resource_count: Schema.Number,
 	edge_count: Schema.Number,
 	started_at: Schema.NullOr(Timestamp).annotate({

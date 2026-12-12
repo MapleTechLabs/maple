@@ -192,6 +192,25 @@ const alchemyState = (apiVersion: string) => ({
 })
 
 describe("v2 deployments over HTTP", () => {
+	it("distinguishes cleared graphs from release-only records in the deployment list", async () => {
+		const harness = makeHarness()
+		const key = await harness.createKey({ scopes: ["deployments:write"] })
+		for (const fields of [{ snapshot: snapshotFromAlchemyState({}).snapshot }, { services: ["api"] }]) {
+			const result = await harness.request(
+				"POST",
+				"/v2/deployments",
+				key.secret,
+				json({ stack: "empty", stage: "prd", ...fields }),
+			)
+			expect(result.status).toBe(200)
+		}
+		const listed = await harness.request("GET", "/v2/deployments?stack=empty", key.secret)
+		expect(listed.body.data).toMatchObject([
+			{ has_snapshot: false, resource_count: 0 },
+			{ has_snapshot: true, resource_count: 0 },
+		])
+	})
+
 	it("records two deploys of a stack and diffs the second against the first when read", async () => {
 		const harness = makeHarness()
 		const key = await harness.createKey({ scopes: ["deployments:write"] })

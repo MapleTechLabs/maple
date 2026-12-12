@@ -105,9 +105,9 @@ function serviceRow(
 	)
 	const share = h.div.children(
 		bar(h, r),
-		h.div
-			.class(r.share === 0 ? "text-warning text-2xs" : "text-muted-foreground text-2xs")
-			.children(r.status),
+		Typography(h, { as: "div", size: "2xs", tone: r.share === 0 ? "warning" : "muted" }).children(
+			r.status,
+		),
 	)
 	const health = h.div.children(
 		Badge(h, {

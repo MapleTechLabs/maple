@@ -86,7 +86,7 @@ export const DeploymentList = (
 							variant: "short",
 						}),
 						Typography(h, { size: "xs", tone: "muted" }).children(
-							d.resource_count === 0
+							!(d.has_snapshot ?? d.resource_count > 0)
 								? "· release only"
 								: `· ${plural(d.resource_count, "resource")}`,
 						),

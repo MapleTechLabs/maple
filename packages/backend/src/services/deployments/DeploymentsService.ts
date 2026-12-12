@@ -37,7 +37,7 @@ export interface DeploymentListFilter {
 }
 
 /** A record without its snapshot, as lists return it. */
-export type DeploymentSummary = Omit<DeploymentRow, "snapshot">
+export type DeploymentSummary = Omit<DeploymentRow, "snapshot"> & { readonly hasSnapshot: boolean }
 
 export interface RecordedDeployment {
 	readonly row: DeploymentRow
@@ -279,6 +279,7 @@ export class DeploymentsService extends Context.Service<DeploymentsService, Depl
 								ciUrl: $.ciUrl,
 								actor: $.actor,
 								idempotencyKey: $.idempotencyKey,
+								hasSnapshot: PG.asBoolean($.snapshot.isNotNull()),
 								resourceCount: $.resourceCount,
 								edgeCount: $.edgeCount,
 								startedAt: $.startedAt,

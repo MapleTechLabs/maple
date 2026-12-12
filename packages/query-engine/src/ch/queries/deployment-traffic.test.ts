@@ -33,7 +33,7 @@ describe("deployment verification", () => {
 		)
 		expect(sql).toContain("NOT IN ('', 'unknown', 'N/A')")
 		expect(sql).toContain("toUnixTimestamp64Nano(traces.Timestamp)")
-		expect(sql).toContain("groupUniqArrayIf(21)")
+		expect(sql).toContain("groupUniqArrayIf(21)(SpanAttributes['error.type'],")
 		expect(sql).toContain("SpanAttributes['error.type']")
 		expect(sql).toContain("GROUP BY service")
 	})

@@ -11,7 +11,13 @@ import type { ServiceMapQueries } from "./ServiceMapPage"
 import type { ServiceMapMessage } from "./messages"
 
 export function DeclaredBindings(h: Html.H<ServiceMapMessage>, queries: ServiceMapQueries) {
-	if (!AsyncResult.isSuccess(queries.topology) || !AsyncResult.isSuccess(queries.bundle)) return null
+	if (
+		!AsyncResult.isSuccess(queries.topology) ||
+		!AsyncResult.isSuccess(queries.bundle) ||
+		queries.topology.waiting ||
+		queries.bundle.waiting
+	)
+		return null
 	const deployments = queries.topology.value
 	if (deployments.length === 0) return null
 	const data = queries.bundle.value.value
