@@ -1,5 +1,5 @@
 import { createChartScene, type SceneNode } from "@tanstack/charts"
-import { Array as Arr } from "effect"
+import { Array as Arr, Option } from "effect"
 import { describe, expect, test } from "vitest"
 import type { TimeseriesRow } from "../timeseries-rows"
 import { buildQueryBuilderBar, cellsOf, visibleSeries } from "./bar"
@@ -70,6 +70,11 @@ describe("cellsOf", () => {
 		expect(topsOf([row(0, { s1: 0, s2: 0, s3: 0 })])).toEqual([[]])
 	})
 
+	test("credits stack downward separately from positive charges", () => {
+		const cells = cellsOf([row(0, { s1: -10, s2: 40, s3: -15 })], SERIES, -1, true)
+		expect(Arr.map(cells, (cell) => cell.base)).toEqual([0, 0, -10])
+	})
+
 	test("a stacked cell starts where the series under it end", () => {
 		const cells = cellsOf([row(0, { s1: 5, s2: 3, s3: 2 })], SERIES, -1, true)
 
@@ -138,5 +143,69 @@ describe("buildQueryBuilderBar", () => {
 		const bars = Arr.filter(nodes, (node) => node.kind === "rect")
 		expect(bars.length).toBe(120)
 		expect(Arr.every(bars, (bar) => bar.width > 0)).toBe(true)
+	})
+
+	test("stacked bar tooltips read top-down with shares, total, quiet zeros, partial badge, and vs avg", () => {
+		const start = Date.UTC(2026, 9, 1, 0, 0)
+		const data = [
+			{ bucket: new Date(start).toISOString(), aws: 60, anthropic: 40, other: 0, partial: true },
+		]
+		const built = buildQueryBuilderBar({
+			_tag: "QueryBuilderBar",
+			data,
+			colors: { s1: "#111", s2: "#222", s3: "#333" },
+			fallbackColor: "#999",
+			focusedKey: "s2",
+			partialBadge: "estimated",
+			referenceAvg: 80,
+			unit: "currency:USD",
+			stacked: true,
+			showTooltip: true,
+			nowMs: start + 24 * 3600_000,
+			timeZone: "UTC",
+		})
+		const firstRow = data[0]
+		expect(firstRow).toBeDefined()
+		const tip = built.tooltipOf([
+			{
+				key: "bars:s1:0",
+				markId: "bars",
+				group: "s1",
+				groupLabel: "s1",
+				datum: {
+					row: {
+						bucket: firstRow?.bucket ?? "",
+						date: new Date(start),
+						s1: 60,
+						s2: 40,
+						s3: 0,
+						partial: true,
+					},
+					key: "s1",
+					color: "#111",
+					value: 60,
+					base: 0,
+					partial: true,
+					top: false,
+				},
+				datumIndex: 0,
+				xValue: new Date(start),
+				yValue: 60,
+				x: 0,
+				y: 0,
+				color: "#111",
+			},
+		])
+		const tooltip = Option.getOrThrow(tip)
+		if (tooltip._tag !== "Bucket") throw new Error("Expected a bucket tooltip")
+		expect(tooltip.badge).toBe("estimated")
+		expect(tooltip.highlighted).toBe("anthropic")
+		expect(Arr.map(tooltip.rows, (r) => [r.label, r.quiet ?? false, r.secondary])).toEqual([
+			["other", true, undefined],
+			["anthropic", false, "40%"],
+			["aws", false, "60%"],
+		])
+		expect(tooltip.total).toBe("$100.00")
+		expect(tooltip.summary).toEqual([{ label: "vs daily avg", value: "+25%" }])
 	})
 })
