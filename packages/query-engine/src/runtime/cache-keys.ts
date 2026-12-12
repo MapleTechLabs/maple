@@ -58,6 +58,17 @@ export function snapWindowForQueryKind(kind: string): number {
 /** The TTL matches the snap window for each query kind. */
 export const cacheTtlForQueryKind = snapWindowForQueryKind
 
+// Numeric route policies and discovery queries can snap more coarsely than
+// the requested range. Two disjoint ranges could then have identical keys.
+function rangeSnapSeconds(startTime: unknown, endTime: unknown, seconds: number): number {
+	if (seconds === 0 || typeof startTime !== "string" || typeof endTime !== "string") return seconds
+	const width = parseWarehouseDateTime(endTime) - parseWarehouseDateTime(startTime)
+	return width > seconds * 1000 ? seconds : 0
+}
+
+// Even aligned exact bounds must key apart from a formerly snapped answer.
+const timeKey = (value: string, seconds: number) => `s${seconds}:${snapToWindow(value, seconds)}`
+
 /**
  * The query is canonicalized, not `JSON.stringify`d. The same widget reaches
  * this path from the dashboard builder, a saved template, and the MCP widget
@@ -72,8 +83,9 @@ export function buildCacheKey(
 	request: QueryEngineExecuteRequest,
 	snapWindowSeconds?: number,
 ): string {
-	const snap = snapWindowSeconds ?? snapWindowForQueryKind(request.query.kind)
-	return `${orgId}:${dataScopeKey}:${snapToWindow(request.startTime, snap)}:${snapToWindow(request.endTime, snap)}:${canonicalJSON(normalizeCacheSetArrays(request.query))}`
+	const { startTime, endTime, query } = request
+	const snap = rangeSnapSeconds(startTime, endTime, snapWindowSeconds ?? snapWindowForQueryKind(query.kind))
+	return `${orgId}:${dataScopeKey}:${timeKey(startTime, snap)}:${timeKey(endTime, snap)}:${canonicalJSON(normalizeCacheSetArrays(query))}`
 }
 
 const DIRECT_CACHE_SNAP_KEYS = new Set(["startTime", "endTime"])
@@ -86,7 +98,7 @@ function normalizeDirectCacheValue(value: unknown, snapWindowSeconds: number, pa
 	if (value == null) return value
 	if (typeof value === "string" || typeof value === "number" || typeof value === "boolean") {
 		if (parentKey && DIRECT_CACHE_SNAP_KEYS.has(parentKey) && typeof value === "string") {
-			return snapToWindow(value, snapWindowSeconds)
+			return timeKey(value, snapWindowSeconds)
 		}
 		return value
 	}
@@ -96,13 +108,18 @@ function normalizeDirectCacheValue(value: unknown, snapWindowSeconds: number, pa
 	}
 
 	if (typeof value === "object") {
+		// Registry keys wrap the window in `input`; inspect each pair together.
+		const snap =
+			"startTime" in value && "endTime" in value
+				? rangeSnapSeconds(value.startTime, value.endTime, snapWindowSeconds)
+				: snapWindowSeconds
 		return Rec.fromEntries(
 			Arr.map(
 				Arr.filter(
 					Rec.toEntries(value as Record<string, unknown>),
 					([, nestedValue]) => nestedValue !== undefined,
 				).sort(([left], [right]) => (left < right ? -1 : left > right ? 1 : 0)),
-				([key, nestedValue]) => [key, normalizeDirectCacheValue(nestedValue, snapWindowSeconds, key)],
+				([key, nestedValue]) => [key, normalizeDirectCacheValue(nestedValue, snap, key)],
 			),
 		)
 	}
