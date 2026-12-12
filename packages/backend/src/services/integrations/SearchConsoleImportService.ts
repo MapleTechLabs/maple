@@ -5,7 +5,7 @@ import { IntegrationsPersistenceError, OrgId } from "@maple/domain/http"
 import { SearchConsoleSiteId } from "@maple/primitives"
 import type { SearchConsoleDailyRow } from "@maple/domain/tinybird"
 import * as PG from "@maple-dev/effect-orm/postgres"
-import { leaseClaimable, leaseStillOurs } from "./lease"
+import { leaseClaimable, leaseStillOurs, nextImportBackoffMs } from "./lease"
 import { OAuthConnections, SearchConsoleSites, type SearchConsoleSiteRow } from "@maple/db/tables"
 import { Clock, Context, Effect, Layer, Ref, Result, Schedule, Schema, Array as Arr } from "effect"
 import { FetchHttpClient, HttpClient } from "effect/http"
@@ -42,9 +42,6 @@ const LEASE_MS = 15 * 60_000
 const HEAD_INTERVAL_MS = 6 * 60 * 60_000
 /** A 429 sits the property out at least this long. */
 const QUOTA_HOLD_MS = 25 * 60_000
-/** Backoff after a claim: doubles per consecutive failure, up to a day. */
-const BACKOFF_BASE_MS = 15 * 60_000
-const BACKOFF_MAX_MS = 24 * 60 * 60_000
 /** A tick that starts a little early still picks up a backoff that ends on its schedule. */
 const TICK_SLACK_MS = 60_000
 const MAX_SITES_PER_TICK = 20
@@ -110,10 +107,6 @@ interface SiteOutcome {
 }
 
 const isSearchConsoleApiError = Schema.is(SearchConsoleApiError)
-
-/** The backoff a claim sets: 15 minutes doubled per consecutive failure, capped at a day. */
-const nextBackoffMs = (consecutiveFailures: number): number =>
-	Math.min(BACKOFF_MAX_MS, BACKOFF_BASE_MS * 2 ** Math.min(consecutiveFailures, 16))
 
 const SKIPPED: SiteOutcome = { status: "skipped", rowsWritten: 0, days: 0 }
 const FAILED: SiteOutcome = { status: "failed", rowsWritten: 0, days: 0 }
@@ -206,7 +199,8 @@ export class SearchConsoleImportService extends Context.Service<
 							mode === "tick"
 								? {
 										leaseUntil: now + LEASE_MS,
-										nextAttemptAt: now + nextBackoffMs(candidate.consecutiveFailures),
+										nextAttemptAt:
+											now + nextImportBackoffMs(candidate.consecutiveFailures),
 										consecutiveFailures: candidate.consecutiveFailures + 1,
 										updatedAt: now,
 									}
@@ -469,7 +463,7 @@ export class SearchConsoleImportService extends Context.Service<
 					return { status: "failed", rowsWritten, days: completed } satisfies SiteOutcome
 				}
 				// The claim already counted this failure and set its backoff; a 429 waits at least the quota hold.
-				const backoffUntil = site.nextAttemptAt ?? now + BACKOFF_BASE_MS
+				const backoffUntil = site.nextAttemptAt ?? now + nextImportBackoffMs(0)
 				const quota = isSearchConsoleApiError(failure) && failure.status === 429
 				yield* finish(
 					site,

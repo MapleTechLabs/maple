@@ -45,11 +45,11 @@ import { SupabaseInsightsService } from "@maple/backend/services/integrations/Su
 import { SupabaseLogsService } from "@maple/backend/services/integrations/SupabaseLogsService"
 import { VercelIntegrationService } from "@maple/backend/services/integrations/VercelIntegrationService"
 import { layerMapleDbConnection } from "@maple/backend/platform/pg-connection-source"
-import { summarizeCause } from "@maple/backend/platform/describe-cause"
+import { makeScheduledTicks } from "@maple/backend/platform/scheduled-tick"
 import { withPgConnectionScope } from "@maple/backend/platform/pg-connection-scope"
 import { EmailSender, type EmailSenderClient, type MapleDbConnection } from "@maple/backend/platform/bindings"
 import { envPorts } from "@maple/backend/platform/env-ports"
-import { Cause, Duration, Effect, Layer, Option, Array as Arr, Record as Rec } from "effect"
+import { Duration, Effect, Layer, Option, Record as Rec } from "effect"
 import { FetchHttpClient } from "effect/http"
 import { clampDeadlineMs, isLaneOf, scheduleFor, type PollerTickLane } from "./schedule.ts"
 import type { PollersWorkerEnv } from "./worker.ts"
@@ -185,53 +185,12 @@ export const layerPollerTick = <L extends PollerTickLane>(
 ): ReturnType<LaneLayerFactories[L]> =>
 	laneLayerFactories(env, email)[lane]() as ReturnType<LaneLayerFactories[L]>
 
-/**
- * Standard tick failure isolation. Genuine failures are logged and swallowed, while
- * interrupt-only causes (isolate teardown) propagate untouched for graceful teardown.
- */
-export const catchPollerTickFailure = (label: string) =>
-	Effect.catchCause((cause: Cause.Cause<unknown>) =>
-		Cause.hasInterruptsOnly(cause)
-			? Effect.interrupt
-			: Effect.logError("Poller tick failed").pipe(
-					Effect.annotateLogs({
-						"error.message": summarizeCause(cause),
-						"maple.pollers.tick": label,
-					}),
-				),
-	)
-
-interface TickAnnotations {
-	readonly [key: string]: unknown
-}
-
-const makeTick = <A, E, R>(
-	run: Effect.Effect<A, E, R>,
-	spanKey: string,
-	annotationsFor: (result: A) => TickAnnotations | undefined,
-): Effect.Effect<void, never, R> =>
-	run.pipe(
-		Effect.tap((result) => {
-			const annotations = annotationsFor(result)
-			const namespacedAnnotations =
-				annotations === undefined
-					? undefined
-					: Rec.fromEntries(
-							Arr.map(Rec.toEntries(annotations), ([key, value]) => [
-								`maple.pollers.${key}`,
-								value,
-							]),
-						)
-			return namespacedAnnotations === undefined
-				? Effect.void
-				: Effect.logInfo("Poller tick completed").pipe(
-						Effect.annotateLogs({ ...namespacedAnnotations, "maple.pollers.tick": spanKey }),
-					)
-		}),
-		Effect.asVoid,
-		Effect.withSpan("pollers.tick", { attributes: { "maple.pollers.tick": spanKey } }),
-		catchPollerTickFailure(spanKey),
-	)
+const { makeTick, catchFailure: catchPollerTickFailure } = makeScheduledTicks({
+	label: "Poller",
+	namespace: "maple.pollers",
+	span: (key) => ({ name: "pollers.tick", attributes: { "maple.pollers.tick": key } }),
+})
+export { catchPollerTickFailure }
 
 const opsDigestTick = makeTick(
 	DigestService.use((digest) => digest.runDigestTick()),

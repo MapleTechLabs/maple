@@ -101,60 +101,21 @@ import {
 	reportPoll,
 	stampedSourceId,
 } from "@maple/backend/services/integrations/integration-sources"
-import {
-	mapDnsGroups,
-	mapDurableObjectsGroups,
-	mapFirewallGroups,
-	mapHttpDimensionGroups,
-	mapHttpGroups,
-	mapHttpPathGroups,
-	mapQueueBacklogGroups,
-	mapQueueConsumersGroups,
-	mapWorkersGroups,
-	type CloudflareMetricRows,
-} from "./cloudflare-analytics/mapping"
+import { type CloudflareMetricRows } from "./cloudflare-analytics/mapping"
 import { metricRowsToOtlp } from "./cloudflare-analytics/otlp"
 import {
 	accountAnalyticsDocument,
-	DatasetSettings,
 	decodeAccountAnalyticsEnvelope,
-	decodeDnsZoneNode,
-	decodeDurableObjectsAccountNode,
-	decodeFirewallZoneNode,
-	decodeHttpDimensionsZoneNode,
-	decodeHttpPathsZoneNode,
-	decodeHttpZoneNode,
-	decodeQueueBacklogAccountNode,
-	decodeQueueConsumersAccountNode,
 	decodeSettingsResponse,
-	decodeWorkersAccountNode,
 	decodeZoneAnalyticsEnvelope,
 	decodeZoneTagOption,
-	DNS_DATASET,
-	dnsSelection,
-	DO_DATASET,
-	durableObjectsSelection,
-	FIREWALL_DATASET,
-	firewallSelection,
 	HTTP_DATASET,
-	HTTP_DIMENSIONS_DATASET,
-	HTTP_PATHS_DATASET,
-	httpDimensionsSelection,
-	httpPathsSelection,
-	httpSelection,
 	MAX_ZONES_PER_QUERY,
-	QUEUE_BACKLOG_DATASET,
-	QUEUE_CONSUMERS_DATASET,
-	queueBacklogSelection,
-	queueConsumersSelection,
 	settingsQuery,
 	toGraphqlTime,
 	WORKERS_DATASET,
-	workersSelection,
 	zoneAnalyticsDocument,
-	zoneChunkSizeFor,
 	type DatasetSettingsContract,
-	type SettingsResponseContract,
 } from "./cloudflare-analytics/queries"
 import { ALL_CLOUDFLARE_FEATURES, anyFeatureOn, disabledDatasets } from "./cloudflare-analytics/features"
 import * as Integrations from "@maple/query-engine-integrations"
@@ -163,6 +124,28 @@ import { pollFleet } from "./poll-fleet"
 import { parseWarehouseDateTime } from "@maple/query-engine"
 import type { MapleDbError } from "@maple/db/client"
 import { systemTenant } from "@maple/backend/services/auth/system-tenant"
+import {
+	type CloudflareAnalyticsStateRow,
+	decodeError,
+	DATASET_BY_ID,
+	ZONE_DATASETS,
+	ACCOUNT_DATASETS,
+} from "./cloudflare-analytics/datasets"
+import {
+	SAFETY_LAG_MS,
+	BACKFILL_MS,
+	floorToBucket,
+	type WorkPart,
+	type WorkItem,
+	buildWorkItems,
+	planAccountBudgets,
+	grantCapOf,
+	nextGrantCap,
+	type ZoneWatchSettings,
+	WATCH_ALL_ZONES,
+	isZoneWatched,
+	needsSettingsProbe,
+} from "./cloudflare-analytics/poll-plan"
 
 const featureSwitchesOf = (row: PG.SelectRowOf<typeof CloudflareFeatureSettings>) =>
 	new CloudflareFeatureSwitches({
@@ -174,8 +157,6 @@ const featureSwitchesOf = (row: PG.SelectRowOf<typeof CloudflareFeatureSettings>
 		durableObjectsEnabled: row.durableObjectsEnabled,
 	})
 
-/** The poller mirrors its writes onto the rows it loaded, so it holds them mutable. */
-type CloudflareAnalyticsStateRow = { -readonly [K in keyof StoredStateRow]: StoredStateRow[K] }
 type StateRowSet = PG.UpdateSetOf<typeof CloudflareAnalyticsState>
 
 /**
@@ -196,37 +177,6 @@ export const hasAnalyticsScopes = (scope: string): boolean => {
 	return Arr.every(CLOUDFLARE_ANALYTICS_SCOPES, (required) => granted.has(required))
 }
 
-const BUCKET_MS = 5 * 60_000
-/** Never query buckets younger than this — ABR data needs a few minutes to become complete. */
-const SAFETY_LAG_MS = 10 * 60_000
-/**
- * A caught-up row waits until this much is pending before its next head poll. Cloudflare's
- * limiter charges per zone x dataset, not per time span, so a 15-min window costs the same as a
- * 5-min one: polling every third tick cuts steady-state spend 3x.
- */
-const MIN_HEAD_WINDOW_MS = 15 * 60_000
-/** How far back the first poll reaches (further bounded by the plan's `notOlderThan`). */
-const BACKFILL_MS = 24 * 60 * 60_000
-/** How far a backlogged head may lag before its oldest buckets are skipped (see `headFloor`). */
-const HEAD_MAX_LAG_MS = 3 * 24 * 60 * 60_000
-/**
- * Max window per GraphQL call. 12 buckets × worst-case ~200 (cacheStatus × status) groups stays
- * comfortably under Cloudflare's 5000-rows-per-selection cap.
- */
-const MAX_WINDOW_MS = 60 * 60_000
-/**
- * Adaptive per-GRANT call cap per tick (additive increase, multiplicative decrease). Cloudflare
- * meters GraphQL per holder (300 queries per 5 min by default) and returns no remaining-budget
- * signal, while other traffic on the customer's login shares that limit. So a fixed cap is either
- * far below the real limit (slow backfill) or above what's left (rate-limited every tick). The
- * cap is shared across a grant's accounts (`planAccountBudgets`) and persisted on the org's
- * workers anchor rows: a rate-limited tick halves it, a tick that spent it grows it by a step.
- */
-const GRANT_CAP_INITIAL = 60
-const GRANT_CAP_FLOOR = 5
-/** Half the default 300/5min holder limit, so our own polling never takes all of it. */
-const GRANT_CAP_CEILING = 150
-const GRANT_CAP_STEP = 5
 const LEASE_MS = 4 * 60_000
 /**
  * How long a connection sits out after any rate-limited poll. Held as the tick lease (see
@@ -239,7 +189,6 @@ const RATE_LIMIT_BACKOFF_MS = 5 * 60_000
  * Clears on the first accepted ingest. Rate limits never escalate: they take the lease hold.
  */
 const INGEST_REFUSED_BACKOFF_STEPS_MS = [7 * 60_000, 15 * 60_000, 30 * 60_000, 60 * 60_000] as const
-const SETTINGS_TTL_MS = 24 * 60 * 60_000
 /** Zone discovery (REST pagination) runs hourly; poll ticks in between reuse the state rows. */
 const DISCOVERY_TTL_MS = 60 * 60_000
 
@@ -250,8 +199,6 @@ const MISSING_SCOPES_ERROR =
 const DATASET_STALE_MS = 30 * 60_000
 
 const GRANT_REVOKED_REASON = "The Cloudflare grant was revoked. Reconnect Cloudflare."
-
-const floorToBucket = (ms: number) => ms - (ms % BUCKET_MS)
 
 const decodeUserIdSync = Schema.decodeUnknownSync(UserIdSchema)
 const decodeOrgId = Schema.decodeUnknownSync(OrgId)
@@ -278,319 +225,6 @@ const toWarehouseDateTime64 = (ms: number) => {
 	const pad = (n: number, w = 2) => Str.padStart(w, "0")(n.toString())
 	return `${d.getUTCFullYear()}-${pad(d.getUTCMonth() + 1)}-${pad(d.getUTCDate())} ${pad(d.getUTCHours())}:${pad(d.getUTCMinutes())}:${pad(d.getUTCSeconds())}.${pad(d.getUTCMilliseconds(), 3)}`
 }
-
-interface PollWindow {
-	readonly start: number
-	readonly end: number
-}
-
-/** Context for mapping one zone/account node's decoded groups to metric rows. */
-interface DatasetMapTarget {
-	readonly orgId: OrgId
-	readonly accountId: string
-	/** The state row the node belongs to (zone datasets: that zone's row; account: the anchor row). */
-	readonly row: CloudflareAnalyticsStateRow
-	/** Live Worker script names (REST enumeration); null when unavailable → no filtering. */
-	readonly liveScripts: ReadonlySet<string> | null
-}
-
-interface DatasetDef {
-	readonly id: string
-	readonly scope: "zone" | "account"
-	/** Lowercased needles identifying this dataset's quantile fields in GraphQL error text. */
-	readonly quantileNeedles: ReadonlyArray<string>
-	/** Needle for the settings `availableFields` probe (see {@link quantilesFromAvailableFields}). */
-	readonly availableFieldsNeedle: string
-	/**
-	 * Aliases this dataset's selections use inside the shared `zones`/`accounts` node. Used to
-	 * attribute a GraphQL error `path` back to the owning dataset in a batched document.
-	 */
-	readonly aliases: ReadonlyArray<string>
-	/** Selection fragment(s) rendered inside the shared zone/account node of a batched document. */
-	readonly selection: (options: { readonly withQuantiles: boolean }) => string
-	/** Decode this dataset's aliases out of one zone/account node and map them to metric rows. */
-	readonly mapNode: (
-		node: unknown,
-		target: DatasetMapTarget,
-	) => Effect.Effect<CloudflareMetricRows, IntegrationsPersistenceError>
-	/**
-	 * Extract this dataset's settings node from a decoded settings response; `undefined` → the
-	 * response carried nothing for this row (its cached settings stay untouched).
-	 */
-	readonly settingsNode: (
-		decoded: SettingsResponseContract,
-		row: CloudflareAnalyticsStateRow,
-	) => DatasetSettingsContract | null | undefined
-}
-
-const decodeError = (dataset: string) =>
-	new IntegrationsPersistenceError({
-		message: `Cloudflare GraphQL ${dataset} analytics response had an unexpected shape`,
-	})
-
-/**
- * Zone HTTP settings are the same node for every `httpRequestsAdaptiveGroups`-backed dataset, so
- * the path/dimension datasets ride the existing `settingsQuery` unchanged.
- */
-const httpZoneSettingsNode = (
-	decoded: SettingsResponseContract,
-	row: CloudflareAnalyticsStateRow,
-): DatasetSettingsContract | null | undefined => {
-	return Option.match(
-		Arr.findFirst(decoded.viewer.zones ?? [], (entry) => entry.zoneTag === row.zoneId),
-		{ onNone: () => undefined, onSome: (zone) => zone.settings?.httpRequestsAdaptiveGroups ?? null },
-	)
-}
-
-const httpDataset: DatasetDef = {
-	id: HTTP_DATASET,
-	scope: "zone",
-	quantileNeedles: ["edgetimetofirstbytems", "quantiles"],
-	availableFieldsNeedle: "edgetimetofirstbytems",
-	aliases: ["groups", "latency"],
-	selection: httpSelection,
-	mapNode: (node, target) =>
-		decodeHttpZoneNode(node).pipe(
-			Effect.mapBoth({
-				onFailure: () => decodeError("HTTP"),
-				onSuccess: (decoded) =>
-					mapHttpGroups({
-						orgId: target.orgId,
-						zoneId: target.row.zoneId,
-						zoneName: target.row.zoneName ?? target.row.zoneId,
-						groups: decoded.groups ?? [],
-						latency: decoded.latency ?? [],
-					}),
-			}),
-		),
-	settingsNode: httpZoneSettingsNode,
-}
-
-/**
- * Paths get their own DatasetDef rather than two more aliases on {@link httpDataset} because
- * `partForError` attributes GraphQL errors to a dataset *by alias*: a plan that gates
- * `clientRequestPath` would otherwise disable requests, bytes, visits and latency along with it.
- * Its own entry costs one state row per zone and isolates that failure.
- *
- * The empty `availableFieldsNeedle` keeps `quantilesAvailable` true, so this dataset batches into
- * the same zone document as `http_requests` — zero extra GraphQL calls in steady state.
- */
-const httpPathsDataset: DatasetDef = {
-	id: HTTP_PATHS_DATASET,
-	scope: "zone",
-	quantileNeedles: [],
-	availableFieldsNeedle: "",
-	aliases: ["paths", "pathErrors"],
-	selection: httpPathsSelection,
-	mapNode: (node, target) =>
-		decodeHttpPathsZoneNode(node).pipe(
-			Effect.mapBoth({
-				onFailure: () => decodeError("HTTP paths"),
-				onSuccess: (decoded) =>
-					mapHttpPathGroups({
-						orgId: target.orgId,
-						zoneId: target.row.zoneId,
-						zoneName: target.row.zoneName ?? target.row.zoneId,
-						groups: decoded.paths ?? [],
-						errors: decoded.pathErrors ?? [],
-					}),
-			}),
-		),
-	settingsNode: httpZoneSettingsNode,
-}
-
-/** Country + client (method/protocol/device) breakdowns; same isolation argument as paths. */
-const httpDimensionsDataset: DatasetDef = {
-	id: HTTP_DIMENSIONS_DATASET,
-	scope: "zone",
-	quantileNeedles: [],
-	availableFieldsNeedle: "",
-	aliases: ["countryAgg", "clientAgg"],
-	selection: httpDimensionsSelection,
-	mapNode: (node, target) =>
-		decodeHttpDimensionsZoneNode(node).pipe(
-			Effect.mapBoth({
-				onFailure: () => decodeError("HTTP dimensions"),
-				onSuccess: (decoded) =>
-					mapHttpDimensionGroups({
-						orgId: target.orgId,
-						zoneId: target.row.zoneId,
-						zoneName: target.row.zoneName ?? target.row.zoneId,
-						countries: decoded.countryAgg ?? [],
-						clients: decoded.clientAgg ?? [],
-					}),
-			}),
-		),
-	settingsNode: httpZoneSettingsNode,
-}
-
-const workersDataset: DatasetDef = {
-	id: WORKERS_DATASET,
-	scope: "account",
-	quantileNeedles: ["cputime", "quantiles"],
-	availableFieldsNeedle: "cputime",
-	aliases: ["invocations"],
-	selection: workersSelection,
-	mapNode: (node, target) =>
-		decodeWorkersAccountNode(node).pipe(
-			Effect.mapBoth({
-				onFailure: () => decodeError("workers"),
-				onSuccess: (decoded) =>
-					mapWorkersGroups({
-						orgId: target.orgId,
-						accountId: target.accountId,
-						groups: decoded.invocations ?? [],
-						liveScripts: target.liveScripts,
-					}),
-			}),
-		),
-	settingsNode: (decoded) => decoded.viewer.accounts?.[0]?.settings?.workersInvocationsAdaptive ?? null,
-}
-
-const firewallDataset: DatasetDef = {
-	id: FIREWALL_DATASET,
-	scope: "zone",
-	quantileNeedles: [],
-	// No quantile fields exist on this dataset; the empty needle keeps `quantilesAvailable` true
-	// so its rows batch into the same document group as the HTTP rows.
-	availableFieldsNeedle: "",
-	aliases: ["firewall"],
-	selection: firewallSelection,
-	mapNode: (node, target) =>
-		decodeFirewallZoneNode(node).pipe(
-			Effect.mapBoth({
-				onFailure: () => decodeError("firewall"),
-				onSuccess: (decoded) =>
-					mapFirewallGroups({
-						orgId: target.orgId,
-						zoneId: target.row.zoneId,
-						zoneName: target.row.zoneName ?? target.row.zoneId,
-						groups: decoded.firewall ?? [],
-					}),
-			}),
-		),
-	settingsNode: (decoded, row) => {
-		return Option.match(
-			Arr.findFirst(decoded.viewer.zones ?? [], (entry) => entry.zoneTag === row.zoneId),
-			{
-				onNone: () => undefined,
-				onSome: (zone) => zone.settings?.firewallEventsAdaptiveGroups ?? null,
-			},
-		)
-	},
-}
-
-const dnsDataset: DatasetDef = {
-	id: DNS_DATASET,
-	scope: "zone",
-	quantileNeedles: [],
-	availableFieldsNeedle: "",
-	aliases: ["dns"],
-	selection: dnsSelection,
-	mapNode: (node, target) =>
-		decodeDnsZoneNode(node).pipe(
-			Effect.mapBoth({
-				onFailure: () => decodeError("DNS"),
-				onSuccess: (decoded) =>
-					mapDnsGroups({
-						orgId: target.orgId,
-						zoneId: target.row.zoneId,
-						zoneName: target.row.zoneName ?? target.row.zoneId,
-						groups: decoded.dns ?? [],
-					}),
-			}),
-		),
-	settingsNode: (decoded, row) => {
-		return Option.match(
-			Arr.findFirst(decoded.viewer.zones ?? [], (entry) => entry.zoneTag === row.zoneId),
-			{ onNone: () => undefined, onSome: (zone) => zone.settings?.dnsAnalyticsAdaptiveGroups ?? null },
-		)
-	},
-}
-
-const queueBacklogDataset: DatasetDef = {
-	id: QUEUE_BACKLOG_DATASET,
-	scope: "account",
-	quantileNeedles: [],
-	availableFieldsNeedle: "",
-	aliases: ["queueBacklog"],
-	selection: queueBacklogSelection,
-	mapNode: (node, target) =>
-		decodeQueueBacklogAccountNode(node).pipe(
-			Effect.mapBoth({
-				onFailure: () => decodeError("queue backlog"),
-				onSuccess: (decoded) =>
-					mapQueueBacklogGroups({
-						orgId: target.orgId,
-						accountId: target.accountId,
-						groups: decoded.queueBacklog ?? [],
-					}),
-			}),
-		),
-	settingsNode: (decoded) => decoded.viewer.accounts?.[0]?.settings?.queueBacklogAdaptiveGroups ?? null,
-}
-
-const queueConsumersDataset: DatasetDef = {
-	id: QUEUE_CONSUMERS_DATASET,
-	scope: "account",
-	quantileNeedles: [],
-	availableFieldsNeedle: "",
-	aliases: ["queueConsumers"],
-	selection: queueConsumersSelection,
-	mapNode: (node, target) =>
-		decodeQueueConsumersAccountNode(node).pipe(
-			Effect.mapBoth({
-				onFailure: () => decodeError("queue consumers"),
-				onSuccess: (decoded) =>
-					mapQueueConsumersGroups({
-						orgId: target.orgId,
-						accountId: target.accountId,
-						groups: decoded.queueConsumers ?? [],
-					}),
-			}),
-		),
-	settingsNode: (decoded) =>
-		decoded.viewer.accounts?.[0]?.settings?.queueConsumerMetricsAdaptiveGroups ?? null,
-}
-
-const durableObjectsDataset: DatasetDef = {
-	id: DO_DATASET,
-	scope: "account",
-	quantileNeedles: ["walltime"],
-	availableFieldsNeedle: "walltime",
-	aliases: ["durableObjects"],
-	selection: durableObjectsSelection,
-	mapNode: (node, target) =>
-		decodeDurableObjectsAccountNode(node).pipe(
-			Effect.mapBoth({
-				onFailure: () => decodeError("durable objects"),
-				onSuccess: (decoded) =>
-					mapDurableObjectsGroups({
-						orgId: target.orgId,
-						accountId: target.accountId,
-						groups: decoded.durableObjects ?? [],
-						liveScripts: target.liveScripts,
-					}),
-			}),
-		),
-	settingsNode: (decoded) =>
-		decoded.viewer.accounts?.[0]?.settings?.durableObjectsInvocationsAdaptiveGroups ?? null,
-}
-
-const DATASETS: ReadonlyArray<DatasetDef> = [
-	httpDataset,
-	httpPathsDataset,
-	httpDimensionsDataset,
-	firewallDataset,
-	dnsDataset,
-	workersDataset,
-	queueBacklogDataset,
-	queueConsumersDataset,
-	durableObjectsDataset,
-]
-const DATASET_BY_ID = new Map(Arr.map(DATASETS, (dataset) => [dataset.id, dataset]))
-const ZONE_DATASETS = Arr.filter(DATASETS, (dataset) => dataset.scope === "zone")
-const ACCOUNT_DATASETS = Arr.filter(DATASETS, (dataset) => dataset.scope === "account")
 
 /** Classify GraphQL-level errors (HTTP 200 + errors[]) into the poller's reaction. */
 type GraphqlErrorKind = "authz" | "disabled" | "quantiles-unavailable" | "rate-limited" | "other"
@@ -711,13 +345,6 @@ const graphqlErrorMessage = (errors: ReadonlyArray<CloudflareGraphqlError>): str
 		),
 	)
 
-interface ParsedSettings {
-	readonly notOlderThanMs: number | null
-	readonly maxDurationMs: number | null
-}
-
-const decodeStoredSettings = Schema.decodeUnknownOption(Schema.fromJsonString(DatasetSettings))
-
 const decodeLiveScripts = Schema.decodeUnknownOption(Schema.fromJsonString(Schema.Array(Schema.String)))
 
 /** Cached live-script enumeration from the workers anchor row; null → unavailable → no filtering. */
@@ -729,17 +356,6 @@ const parseLiveScripts = (liveScriptsJson: string | null): ReadonlySet<string> |
 				onSome: (scripts) => new Set(scripts),
 			})
 
-const parseStoredSettings = (settingsJson: string | null): ParsedSettings => {
-	if (!settingsJson) return { notOlderThanMs: null, maxDurationMs: null }
-	return Option.match(decodeStoredSettings(settingsJson), {
-		onNone: () => ({ notOlderThanMs: null, maxDurationMs: null }),
-		onSome: (parsed) => ({
-			notOlderThanMs: typeof parsed.notOlderThan === "number" ? parsed.notOlderThan * 1000 : null,
-			maxDurationMs: typeof parsed.maxDuration === "number" ? parsed.maxDuration * 1000 : null,
-		}),
-	})
-}
-
 /** `availableFields` naming isn't pinned by docs — match on substring, defaulting to available. */
 const quantilesFromAvailableFields = (
 	settings: DatasetSettingsContract | null | undefined,
@@ -749,251 +365,6 @@ const quantilesFromAvailableFields = (
 	if (fields == null) return true
 	return Arr.some(fields, (field) => Str.includes(needle)(Str.toLowerCase(field)))
 }
-
-/** Per-query window cap: never exceed {@link MAX_WINDOW_MS}, and honor the plan's `maxDuration`. */
-const maxWindowMs = (row: CloudflareAnalyticsStateRow): number => {
-	const settings = parseStoredSettings(row.settingsJson)
-	return Math.min(MAX_WINDOW_MS, settings.maxDurationMs ?? MAX_WINDOW_MS)
-}
-
-/** Oldest bucket the backfill may reach: the 24h floor, further bounded by the plan's `notOlderThan`. */
-const backfillFloor = (row: CloudflareAnalyticsStateRow, now: number): number => {
-	const settings = parseStoredSettings(row.settingsJson)
-	const retentionFloor =
-		settings.notOlderThanMs != null ? floorToBucket(now - settings.notOlderThanMs) + BUCKET_MS : null
-	const start = floorToBucket(now - SAFETY_LAG_MS - BACKFILL_MS)
-	return retentionFloor != null ? Math.max(start, retentionFloor) : start
-}
-
-/**
- * Oldest bucket a lagging head may read. With a known plan retention it reaches back to that
- * retention (at most {@link HEAD_MAX_LAG_MS}), so a backlog past the 24h backfill floor keeps
- * draining instead of skipping unread buckets. Unknown retention keeps the backfill floor.
- */
-const headFloor = (row: CloudflareAnalyticsStateRow, now: number): number => {
-	const { notOlderThanMs } = parseStoredSettings(row.settingsJson)
-	if (notOlderThanMs == null) return backfillFloor(row, now)
-	return Math.max(
-		floorToBucket(now - SAFETY_LAG_MS - HEAD_MAX_LAG_MS),
-		floorToBucket(now - notOlderThanMs) + BUCKET_MS,
-	)
-}
-
-/**
- * HEAD window — the newest un-ingested slice, fetched FIRST every tick so a freshly-connected
- * integration surfaces near-live data within one tick. The first poll (null watermark) grabs just
- * the newest window; steady state is the `[watermark, horizon]` delta once it reaches
- * {@link MIN_HEAD_WINDOW_MS}. Null until then.
- *
- * A backlogged window ends on a multiple of the window size, so zones whose watermarks drifted
- * apart (one chunk rate-limited, its siblings not) share windows again and batch into full documents.
- */
-const headWindow = (row: CloudflareAnalyticsStateRow, now: number): PollWindow | null => {
-	const effectiveEnd = floorToBucket(now - SAFETY_LAG_MS)
-	const window = maxWindowMs(row)
-	const start = floorToBucket(Math.max(row.watermarkAt ?? effectiveEnd - window, headFloor(row, now)))
-	const fullEnd = start + window
-	if (fullEnd >= effectiveEnd) {
-		return effectiveEnd - start < Math.min(MIN_HEAD_WINDOW_MS, window)
-			? null
-			: { start, end: effectiveEnd }
-	}
-	const grid = floorToBucket(window)
-	return { start, end: grid < BUCKET_MS ? fullEnd : fullEnd - (fullEnd % grid) }
-}
-
-/**
- * BACKFILL window — the next older history slice, walking DOWN from the backfill frontier toward
- * {@link backfillFloor}. Null until the first head poll seeds `backfillAt`, and once history is
- * complete. Planned after the head pass so it only consumes leftover call budget.
- */
-const backfillWindow = (row: CloudflareAnalyticsStateRow, now: number): PollWindow | null => {
-	if (row.backfillAt == null) return null
-	const floor = backfillFloor(row, now)
-	const end = floorToBucket(row.backfillAt)
-	if (end <= floor) return null
-	const start = Math.max(floorToBucket(end - maxWindowMs(row)), floor)
-	if (end <= start) return null
-	return { start, end }
-}
-
-/** One dataset's slice of a batched GraphQL document. */
-interface WorkPart {
-	readonly dataset: DatasetDef
-	readonly rows: CloudflareAnalyticsStateRow[]
-}
-
-interface WorkItem {
-	readonly scope: "zone" | "account"
-	/** Datasets sharing this document, in registry order (stable document shape). */
-	readonly parts: ReadonlyArray<WorkPart>
-	readonly window: PollWindow
-	readonly withQuantiles: boolean
-	/** Which frontier this window advances — head items are planned (and thus polled) before backfill. */
-	readonly phase: "head" | "backfill"
-}
-
-/**
- * Plan one poll round. The HEAD pass (newest windows) is emitted before the BACKFILL pass so the
- * caller spends its per-tick call budget on live data first and history second. Head items run
- * oldest window first, so a dataset or zone the budget cut short last tick (its watermark now the
- * oldest) leads the next one instead of losing to the same zone documents forever. Within each pass,
- * all rows sharing an identical (window, quantile-flag) — the steady state — merge into ONE
- * GraphQL document per scope, with each dataset contributing aliased selections: GROUP_LIMIT is
- * per selection, so batching datasets costs nothing on the row cap and keeps the steady-state
- * call count at one zone document per 10-zone chunk plus one account document. A newly-added
- * dataset backfills through its own (differing-window) documents until it converges. Zone-scoped
- * documents are capped at Cloudflare's 10-zones-per-query limit.
- */
-const buildWorkItems = (rows: ReadonlyArray<CloudflareAnalyticsStateRow>, now: number): WorkItem[] => {
-	const planPass = (
-		phase: WorkItem["phase"],
-		selectWindow: (row: CloudflareAnalyticsStateRow, now: number) => PollWindow | null,
-	): WorkItem[] => {
-		const items: WorkItem[] = []
-		for (const scope of ["zone", "account"] as const) {
-			const groups = new Map<
-				string,
-				{
-					byDataset: Map<string, CloudflareAnalyticsStateRow[]>
-					window: PollWindow
-					withQuantiles: boolean
-				}
-			>()
-			for (const row of rows) {
-				const dataset = DATASET_BY_ID.get(row.dataset)
-				if (!dataset || dataset.scope !== scope || !row.enabled) continue
-				const window = selectWindow(row, now)
-				if (window == null) continue
-				const key = `${window.start}:${window.end}:${row.quantilesAvailable}`
-				let group = groups.get(key)
-				if (!group) {
-					group = { byDataset: new Map(), window, withQuantiles: row.quantilesAvailable }
-					groups.set(key, group)
-				}
-				const list = group.byDataset.get(dataset.id)
-				if (list) list.push(row)
-				else group.byDataset.set(dataset.id, [row])
-			}
-			const scopeDatasets = scope === "zone" ? ZONE_DATASETS : ACCOUNT_DATASETS
-			for (const group of groups.values()) {
-				if (scope === "account") {
-					const parts = Arr.flatMap(scopeDatasets, (dataset) => {
-						const datasetRows = group.byDataset.get(dataset.id)
-						return datasetRows ? [{ dataset, rows: datasetRows }] : []
-					})
-					if (parts.length > 0) {
-						items.push({
-							scope,
-							parts,
-							window: group.window,
-							withQuantiles: group.withQuantiles,
-							phase,
-						})
-					}
-					continue
-				}
-				const zoneIds = [
-					...new Set(Arr.map([...group.byDataset.values()].flat(), (row) => row.zoneId)),
-				].sort()
-				// Every dataset in this group contributes its own node to the shared `zones`
-				// selection, and Cloudflare rejects the document on `zones × nodes`, not on zones
-				// alone — so the chunk has to shrink as datasets batch together.
-				const nodeCount = Arr.filter(scopeDatasets, (dataset) =>
-					group.byDataset.has(dataset.id),
-				).length
-				for (const chunk of Arr.chunksOf(zoneIds, zoneChunkSizeFor(nodeCount))) {
-					const chunkSet = new Set(chunk)
-					const parts = Arr.flatMap(scopeDatasets, (dataset) => {
-						const datasetRows = Arr.filter(group.byDataset.get(dataset.id) ?? [], (row) =>
-							chunkSet.has(row.zoneId),
-						)
-						return datasetRows.length > 0 ? [{ dataset, rows: datasetRows }] : []
-					})
-					if (parts.length > 0) {
-						items.push({
-							scope,
-							parts,
-							window: group.window,
-							withQuantiles: group.withQuantiles,
-							phase,
-						})
-					}
-				}
-			}
-		}
-		return items
-	}
-	// Stable sort: equal windows keep the zone-then-account registry order.
-	const head = [...planPass("head", headWindow)].sort((a, b) => a.window.start - b.window.start)
-	return [...head, ...planPass("backfill", backfillWindow)]
-}
-
-/** One account's slice of the grant's tick: the cumulative call count it may spend up to. */
-interface AccountBudget {
-	readonly accountId: string
-	readonly callLimit: number
-}
-
-/**
- * Split the grant's per-tick call budget across its accounts, which poll sequentially. Accounts
- * go oldest head watermark first, and each one reserves a fair share (capped at its pending head
- * work, zero when it has none) that the accounts before it may not spend. Without the reservation the first account in
- * status order spent the whole budget and the others got no calls for days. Unreserved calls
- * still go to whoever needs them, so a busy account keeps its throughput when its siblings are idle.
- */
-const planAccountBudgets = (
-	accountIds: ReadonlyArray<string>,
-	rows: ReadonlyArray<CloudflareAnalyticsStateRow>,
-	now: number,
-	grantCap: number,
-	zoneSettings: ReadonlyMap<string, ZoneWatchSettings>,
-): Array<AccountBudget> => {
-	// Zero once accounts outnumber the budget: then the oldest-first order alone rotates them.
-	const fairShare = Math.floor(grantCap / Math.max(1, accountIds.length))
-	const planned = Arr.map(accountIds, (accountId) => {
-		const accountRows = Arr.filter(rows, (row) => row.accountId === accountId)
-		const head = Arr.filter(buildWorkItems(accountRows, now), (item) => item.phase === "head")
-		// A caught-up account reserves nothing, so its idle share stays with the busy siblings.
-		// First discovery or a stale settings probe still needs a call even without head work.
-		const needsCall =
-			accountRows.length === 0 ||
-			head.length > 0 ||
-			Arr.some(accountRows, (row) =>
-				needsSettingsProbe(row, zoneSettings.get(accountId) ?? WATCH_ALL_ZONES, now),
-			)
-		return {
-			accountId,
-			oldest: Arr.reduce(head, Infinity, (min, item) => Math.min(min, item.window.start)),
-			reserve: needsCall ? Math.min(fairShare, Math.max(1, head.length)) : 0,
-		}
-	}).sort((a, b) => (a.oldest === b.oldest ? 0 : a.oldest < b.oldest ? -1 : 1))
-	return Arr.map(planned, ({ accountId }, index) => ({
-		accountId,
-		callLimit:
-			grantCap - Arr.reduce(planned.slice(index + 1), 0, (sum, account) => sum + account.reserve),
-	}))
-}
-
-const clampGrantCap = (cap: number) => Math.min(GRANT_CAP_CEILING, Math.max(GRANT_CAP_FLOOR, cap))
-
-/** The org's current cap: the lowest one stored on its workers anchor rows, else the start value. */
-const grantCapOf = (rows: ReadonlyArray<CloudflareAnalyticsStateRow>): number => {
-	const stored = Arr.flatMap(rows, (row) =>
-		row.dataset === WORKERS_DATASET && row.zoneId === "" && row.grantCallCap !== null
-			? [row.grantCallCap]
-			: [],
-	)
-	return clampGrantCap(stored.length === 0 ? GRANT_CAP_INITIAL : Math.min(...stored))
-}
-
-/**
- * The cap for the next tick. Only a tick that spent its whole cap grows it: a caught-up org
- * never tested the higher cap, and growing it anyway would let the next backlog jump to the
- * ceiling in one burst.
- */
-const nextGrantCap = (cap: number, tick: { readonly rateLimited: boolean; readonly callsMade: number }) =>
-	clampGrantCap(tick.rateLimited ? Math.floor(cap / 2) : tick.callsMade >= cap ? cap + GRANT_CAP_STEP : cap)
 
 /** A connection's persisted poll backoff, as stored on its workers anchor row. */
 type ConnectionBackoff = Pick<StoredStateRow, "backoffUntil" | "backoffStreak" | "backoffReason">
@@ -1269,31 +640,6 @@ const observeDatasetFailure = (orgId: OrgId, failure: DatasetPollFailure) =>
 		// has already recorded the exception event by the time we get here.
 		Effect.ignore,
 	)
-
-/** The customer's zone choice for one account. An account without a stored row watches everything. */
-interface ZoneWatchSettings {
-	readonly watchNewZones: boolean
-	readonly zoneOverrides: Readonly<Record<string, boolean>>
-}
-
-const WATCH_ALL_ZONES: ZoneWatchSettings = { watchNewZones: true, zoneOverrides: {} }
-
-const isZoneWatched = (settings: ZoneWatchSettings, zoneId: string): boolean =>
-	settings.zoneOverrides[zoneId] ?? settings.watchNewZones
-
-/**
- * A row whose cached settings are older than the TTL and that the settings refresh will query:
- * enabled, or denied by its cached settings (so the daily refresh can see it come back), and for a
- * zone dataset only while the customer still watches the zone.
- */
-const needsSettingsProbe = (
-	row: CloudflareAnalyticsStateRow,
-	watch: ZoneWatchSettings,
-	now: number,
-): boolean =>
-	(row.enabled || cloudflareDatasetUnavailable(row.settingsJson)) &&
-	(DATASET_BY_ID.get(row.dataset)?.scope !== "zone" || isZoneWatched(watch, row.zoneId)) &&
-	(row.settingsFetchedAt == null || now - row.settingsFetchedAt > SETTINGS_TTL_MS)
 
 interface ZoneSettingsUpdate {
 	readonly accountId: string
@@ -2305,7 +1651,9 @@ export class CloudflareAnalyticsService extends Context.Service<
 											$.orgId.eq(orgId),
 											$.deletedAt.isNull(),
 											PG.or($.accountId.isNull(), $.accountId.eq(accountId)),
-											upstreamIds.length > 0 ? PG.notInList($.configId, upstreamIds) : undefined,
+											upstreamIds.length > 0
+												? PG.notInList($.configId, upstreamIds)
+												: undefined,
 										]),
 								)
 							}
