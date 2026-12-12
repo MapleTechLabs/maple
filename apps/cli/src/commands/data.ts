@@ -1,11 +1,11 @@
 import * as Command from "effect/cli/Command"
 import * as Argument from "effect/cli/Argument"
 import * as Flag from "effect/cli/Flag"
-import { Effect, Option, Array as Arr } from "effect"
+import { Effect, Option, Array as Arr, String as Str } from "effect"
 import * as f from "../lib/flags"
-import { CliNotFoundError } from "../lib/errors"
+import { CliNotFoundError, CliUsageError } from "../lib/errors"
 import { printResult } from "../lib/output"
-import { metricExemplarsView, metricSeriesView } from "../lib/views"
+import { freshnessView, metricExemplarsView, metricSeriesView, warehouseTablesView } from "../lib/views"
 import { describeWindow, resolveRangeChecked } from "../core/time"
 import * as Ops from "../core/operations"
 
@@ -210,6 +210,68 @@ export const query = Command.make("query", {
 								`showing ${result.rows.length} of ${result.truncatedFrom} rows; aggregate or add a LIMIT`,
 							],
 			})
+		}),
+	),
+)
+
+/** Table names as typed: quotes, brackets and commas dropped, so `traces,logs` reads as two. */
+export const tableNames = (raw: ReadonlyArray<string>): ReadonlyArray<string> =>
+	Arr.dedupe(
+		Arr.filter(
+			Arr.flatMap(raw, (arg) => Arr.map(Str.split(",")(Str.replace(/[[\]"'`]/g, "")(arg)), Str.trim)),
+			Str.isNonEmpty,
+		),
+	)
+
+export const tables = Command.make("tables", {
+	names: Argument.String("table").pipe(
+		Argument.withDescription("Tables to describe (omit to list every table)"),
+		Argument.variadic({ min: 0 }),
+	),
+}).pipe(
+	Command.withDescription(
+		"List the tables `maple query` can read, or describe some: columns, sorting key and notes on " +
+			"enum casing, units and how to read the raw OTel shapes (span events and links, exemplars, histograms)",
+	),
+	Command.withExamples([
+		{ command: "maple tables --format table", description: "Every table and its time column" },
+		{ command: "maple tables traces logs", description: "Columns and notes for two tables" },
+	]),
+	Command.withHandler(
+		Effect.fnUntraced(function* (a) {
+			const names = tableNames(a.names)
+			if (names.length > Ops.MAX_DESCRIBED_TABLES) {
+				return yield* new CliUsageError({
+					message: `describe at most ${Ops.MAX_DESCRIBED_TABLES} tables at a time (got ${names.length})`,
+				})
+			}
+			const result = yield* Ops.warehouseTables({ tables: names })
+			yield* printResult(result, warehouseTablesView)
+		}),
+	),
+)
+
+export const freshness = Command.make("freshness", {
+	since: Flag.String("since").pipe(
+		Flag.withDescription("Relative window ending now: 30m, 6h, 7d, 2w (default: 7d)"),
+		Flag.withDefault("7d"),
+	),
+	start: f.start,
+	end: f.end,
+}).pipe(
+	Command.withDescription(
+		"Newest received timestamp per signal (traces, logs, metrics), its lag behind the window end and " +
+			"the last hour with data. Exact in the last hour of the window, hour-grained before it",
+	),
+	Command.withExamples([
+		{ command: "maple freshness --format table", description: "Is telemetry still arriving?" },
+		{ command: "maple freshness --since 30d", description: "Find when a signal last sent data" },
+	]),
+	Command.withHandler(
+		Effect.fnUntraced(function* (a) {
+			const range = yield* resolveRangeChecked(a)
+			const result = yield* Ops.ingestFreshness({ range })
+			yield* printResult(result, freshnessView)
 		}),
 	),
 )

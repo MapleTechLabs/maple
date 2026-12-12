@@ -180,6 +180,24 @@ export const findSlowTraces = (
 		}),
 	)
 
+/** The hosted `inspect_span` tool; its output is the shape local mode builds. */
+export const inspectSpan = (
+	mcp: MapleMcpClient,
+	p: { traceId: string; spanId: string; at: Option.Option<string> },
+) =>
+	mcp.call("inspect_span", {
+		trace_id: p.traceId,
+		span_id: p.spanId,
+		timestamp: Option.getOrUndefined(p.at),
+	})
+
+/** The hosted table catalog: every table, or the named ones with their columns and notes. */
+export const warehouseTables = (mcp: MapleMcpClient, p: { tables: ReadonlyArray<string> }) =>
+	mcp.call("describe_warehouse_tables", { tables: p.tables.length === 0 ? undefined : p.tables })
+
+export const ingestFreshness = (mcp: MapleMcpClient, p: { range: Range }) =>
+	mcp.call("ingest_freshness", { ...window(p.range) })
+
 /** Span-level search and numeric offsets, which `/v2/traces/search` cannot express. */
 export const searchTraces = (
 	mcp: MapleMcpClient,

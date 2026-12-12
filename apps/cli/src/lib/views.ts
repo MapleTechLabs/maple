@@ -19,10 +19,12 @@ import type {
 	SpanResult,
 } from "@maple/query-engine/observability"
 import type { CH } from "@maple/query-engine"
+import type { McpToolOutput } from "../core/mcp-client"
 import {
 	type Column,
 	type Section,
 	type View,
+	formatByKey,
 	formatCount,
 	formatDecimal,
 	formatDuration,
@@ -32,7 +34,7 @@ import {
 	renderTable,
 	timestampMs,
 } from "./output"
-import { Array as Arr, Record as Rec, String as Str } from "effect"
+import { Array as Arr, Option, Record as Rec, String as Str } from "effect"
 
 const right = "right" as const
 
@@ -214,6 +216,151 @@ export const traceView: View<InspectTraceOutput & { readonly url?: string }> = {
 		}
 		return sections
 	},
+}
+
+type SpanInspect = McpToolOutput<"inspect_span">
+
+const attributeSection = (title: string, attrs: Readonly<Record<string, string>>): ReadonlyArray<Section> => {
+	const entries = Rec.toEntries(attrs).sort(([a], [b]) => Str.localeCompare(b)(a))
+	return entries.length === 0
+		? []
+		: [{ title: `${title} (${entries.length})`, body: renderFields(entries) }]
+}
+
+/** One span: its row, the platform it ran on and both attribute maps. */
+export const spanView: View<SpanInspect & { readonly url?: string }> = {
+	isEmpty: (d) => !d.found,
+	table: (d) => {
+		const status =
+			d.statusCode === "Error" && d.statusMessage ? `Error: ${d.statusMessage}` : d.statusCode
+		const fields: ReadonlyArray<readonly [string, string | undefined]> = [
+			["span", d.spanId],
+			["trace", d.traceId],
+			["name", d.spanName],
+			["stored name", d.rawSpanName],
+			["service", d.serviceName],
+			["kind", d.spanKind],
+			[
+				"duration",
+				Option.getOrUndefined(Option.map(Option.fromUndefinedOr(d.durationMs), formatDuration)),
+			],
+			[
+				"started",
+				Option.getOrUndefined(Option.map(Option.fromUndefinedOr(d.startTime), formatTimestamp)),
+			],
+			["status", status],
+			["open", d.url],
+		]
+		const summary = Arr.filter(
+			fields,
+			(field): field is readonly [string, string] => field[1] !== undefined && field[1] !== "",
+		)
+		// The summary is a tagged union with a different field set per platform: read it as a plain record.
+		const platformFields: Readonly<Record<string, unknown>> = d.platform ?? {}
+		const platform = Arr.filter(
+			Arr.map(Rec.toEntries(platformFields), ([key, value]): readonly [string, string] => [
+				key,
+				formatByKey(key, value),
+			]),
+			([key, value]) => key !== "_tag" && value !== "",
+		)
+		return [
+			{ body: renderFields(summary) },
+			...(platform.length === 0 ? [] : [{ title: "PLATFORM", body: renderFields(platform) }]),
+			...attributeSection("SPAN ATTRIBUTES", d.attributes),
+			...attributeSection("RESOURCE ATTRIBUTES", d.resourceAttributes),
+		]
+	},
+	// The decode is captured prompt and tool text, many lines long: left to JSON output.
+	notes: (d) =>
+		d.ai?._tag === "decoded" ? ["AI span: --format json adds its decoded messages and tool calls"] : [],
+}
+
+type WarehouseTables = McpToolOutput<"describe_warehouse_tables">
+
+/** The table list, or one section per described table: columns, sorting key, notes. */
+export const warehouseTablesView: View<WarehouseTables> = {
+	isEmpty: (d) => (d.tables ?? []).length === 0 && (d.described ?? []).length === 0,
+	empty: "No tables in the catalog",
+	table: (d) => [
+		...(d.tables === undefined
+			? []
+			: [
+					{
+						body: renderTable(
+							[
+								{ header: "TABLE", cell: (t) => t.name },
+								{ header: "TIME COLUMN", cell: (t) => t.timeColumn ?? "-" },
+								{ header: "COLUMNS", cell: (t) => formatCount(t.columnCount), align: right },
+								{ header: "DESCRIPTION", cell: (t) => t.description ?? "", maxWidth: 80 },
+							],
+							d.tables,
+						),
+					},
+				]),
+		...Arr.flatMap(d.described ?? [], (t): ReadonlyArray<Section> => [
+			{
+				title: t.name,
+				body: Arr.join(
+					[
+						...(t.description === undefined ? [] : [t.description]),
+						...(t.sortingKey === undefined || t.sortingKey.length === 0
+							? []
+							: [`sorting key: (${Arr.join(t.sortingKey, ", ")})`]),
+						renderTable(
+							[
+								{ header: "COLUMN", cell: (c) => c.name },
+								{ header: "TYPE", cell: (c) => c.type },
+							],
+							t.columns,
+						),
+						...Arr.map(t.notes ?? [], (note) => `- ${note}`),
+					],
+					"\n",
+				),
+			},
+		]),
+	],
+	notes: (d) => (d.tables === undefined ? [] : ["columns and notes for a table: maple tables <name>"]),
+}
+
+type IngestFreshness = McpToolOutput<"ingest_freshness">
+
+const lagText = (seconds: number): string =>
+	seconds < 120
+		? `${seconds}s`
+		: seconds < 7200
+			? `${Math.round(seconds / 60)}m`
+			: `${Math.round(seconds / 3600)}h`
+
+/** One row per signal. Never empty: a signal with no data is a row that says so. */
+export const freshnessView: View<IngestFreshness> = {
+	isEmpty: () => false,
+	table: (d) => [
+		{
+			body: renderFields([
+				["window", `${formatTimestamp(d.timeRange.start)} to ${formatTimestamp(d.timeRange.end)}`],
+				["exact from", formatTimestamp(d.probeWindow.start)],
+			]),
+		},
+		{
+			body: renderTable(
+				[
+					{ header: "SIGNAL", cell: (s) => s.signal },
+					{ header: "STATUS", cell: (s) => (s.status === "none" ? "none in window" : s.status) },
+					{ header: "LAST RECEIVED", cell: (s) => formatTimestamp(s.lastSeen ?? "") },
+					{
+						header: "LAG",
+						cell: (s) => (s.lagSeconds === undefined ? "" : lagText(s.lagSeconds)),
+						align: right,
+					},
+					{ header: "LAST HOUR WITH DATA", cell: (s) => formatTimestamp(s.lastHourWithData ?? "") },
+					{ header: "EVENTS", cell: (s) => formatCount(s.windowCount), align: right },
+				],
+				d.signals,
+			),
+		},
+	],
 }
 
 export const diagnoseView: View<ServiceHealthOutput> = {
