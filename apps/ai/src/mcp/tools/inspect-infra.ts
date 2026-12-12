@@ -483,7 +483,7 @@ export function registerInspectInfraTool(server: McpToolRegistrar) {
 				if ((output.seriesOmitted ?? 0) > 0) {
 					blocks.push(
 						doc.text(
-							`${output.seriesOmitted} more label values are not shown: each metric keeps its busiest ones.`,
+							`${output.seriesOmitted} more label value${output.seriesOmitted === 1 ? " is" : "s are"} not shown: each metric keeps its busiest ones.`,
 						),
 					)
 				}

@@ -367,10 +367,10 @@ describe("inspect_infra cloud kinds", () => {
 	})
 
 	it("says how many label values an inspect left out", async () => {
-		// Six response classes: more than one metric shows.
+		// Five response classes: one more than a metric shows.
 		rules.unshift({
 			match: (sql) => Str.includes(" AS bucket")(sql) && Str.includes("'gcp.cloud_run.requests'")(sql),
-			rows: Arr.map(["1xx", "2xx", "3xx", "4xx", "5xx", "unknown"], (label, index) => ({
+			rows: Arr.map(["1xx", "2xx", "3xx", "4xx", "5xx"], (label, index) => ({
 				bucket: "2026-08-01 08:00:00",
 				metric: "gcp.cloud_run.requests",
 				label,
@@ -385,9 +385,9 @@ describe("inspect_infra cloud kinds", () => {
 		})
 		rules.shift()
 		const output = decode(InspectInfraOutput, result)
-		expect(Arr.map(output.series, (s) => s.group)).toEqual(["unknown", "5xx", "4xx", "3xx"])
-		expect(output.seriesOmitted).toBe(2)
-		expect(markdown(result)).toContain("2 more label values are not shown")
+		expect(Arr.map(output.series, (s) => s.group)).toEqual(["5xx", "4xx", "3xx", "2xx"])
+		expect(output.seriesOmitted).toBe(1)
+		expect(markdown(result)).toContain("1 more label value is not shown")
 	})
 
 	it("points at list_infra when the resource does not exist", async () => {
