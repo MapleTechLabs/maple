@@ -56,6 +56,7 @@ export const mayReadDeployments = (tenant: TenantContext) =>
 const bindingDescription = (e: DeploymentEdge) =>
 	e.from + " → " + e.to + " (" + e.kind + (e.via ? " · " + e.via : "") + ")"
 
+const RECORDED_LIMIT = 5
 const recordedRuns = Effect.fn("McpTool.recordedRuns")(
 	function* (
 		tenant: TenantContext,
@@ -66,22 +67,19 @@ const recordedRuns = Effect.fn("McpTool.recordedRuns")(
 	) {
 		if (!mayReadDeployments(tenant)) {
 			yield* Effect.annotateCurrentSpan("recorded.skipped", "denied")
-			return []
+			return {}
 		}
 		const deployments = yield* DeploymentsService
 		const list = yield* deployments.list(tenant.orgId, {
 			offset: 0,
-			limit: 100,
+			limit: RECORDED_LIMIT + 1,
+			service,
 			finishedFrom: from,
 			finishedTo: to,
 			environment,
 		})
-		const relevant = Arr.take(
-			Arr.filter(list, (d) => !service || d.services.includes(service)),
-			5,
-		)
-		return yield* Effect.forEach(
-			relevant,
+		const recorded = yield* Effect.forEach(
+			Arr.take(list, RECORDED_LIMIT),
 			(d) =>
 				Effect.gen(function* () {
 					const { diff, previous, row } = yield* deployments.get(tenant.orgId, d.id)
@@ -138,19 +136,20 @@ const recordedRuns = Effect.fn("McpTool.recordedRuns")(
 				}),
 			{ concurrency: 2 },
 		)
+		return recorded.length === 0 ? {} : { recorded, recordedTruncated: list.length > RECORDED_LIMIT }
 	},
 	Effect.catch((error) =>
 		Effect.gen(function* () {
 			if (Schema.is(DeploymentsDisabledError)(error)) {
 				yield* Effect.annotateCurrentSpan("recorded.skipped", "disabled")
-				return []
+				return {}
 			}
 			// Avoid logging storage messages or encoded resource values.
 			yield* Effect.annotateCurrentSpan({ "recorded.skipped": "failed", "recorded.error": error._tag })
 			yield* Effect.logWarning("Could not read recorded deployments").pipe(
 				Effect.annotateLogs({ tool: TOOL, errorType: error._tag }),
 			)
-			return null
+			return { recordedUnavailable: true }
 		}),
 	),
 )
@@ -210,7 +209,7 @@ export function registerServiceDeploymentsTool(server: McpToolRegistrar) {
 			).pipe(Effect.catchTags(warehouseToMcpHandlers(TOOL)))
 			yield* Effect.annotateCurrentSpan("result.rowCount", rows.length)
 
-			const recorded = yield* recordedRuns(
+			const history = yield* recordedRuns(
 				tenant,
 				params.service,
 				params.environment,
@@ -251,11 +250,7 @@ export function registerServiceDeploymentsTool(server: McpToolRegistrar) {
 					rows.length >= params.limit ||
 					Arr.some([...perGroup.values()], (n) => n >= CH.DEPLOYMENTS_PER_SERVICE_CAP),
 				versions,
-				...(recorded === null
-					? { recordedUnavailable: true }
-					: recorded.length > 0
-						? { recorded }
-						: undefined),
+				...history,
 			}
 		}),
 		render: (output) => {
@@ -270,7 +265,13 @@ export function registerServiceDeploymentsTool(server: McpToolRegistrar) {
 					]
 				: recorded.length > 0
 					? [
-							doc.heading("Recorded deployments · recent attempts"),
+							doc.heading(
+								output.recordedTruncated
+									? "Recorded deployments · showing the latest " +
+											recorded.length +
+											" matches"
+									: "Recorded deployments · recent attempts",
+							),
 							doc.table(
 								[
 									"Stack / stage",

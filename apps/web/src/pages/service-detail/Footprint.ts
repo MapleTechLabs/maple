@@ -20,7 +20,7 @@ import { pickTimeSearch } from "../../kit/view-tabs"
 import { type RuntimeLink, runtimeLink, workloadLink } from "../../kit/service-runtimes"
 import { type DependencyKind, type StripTarget, stripTargets } from "./derive-panels"
 import { ServiceDetailMessage as Message } from "./messages"
-import type { Detail } from "./state"
+import { SNAPSHOT_BATCH, type Detail } from "./state"
 import type { UsageTotals } from "./data"
 import { sectionCard, viewAllButton } from "./panels"
 import { typographyClass } from "@maple/views/kit/typography.helpers"
@@ -28,6 +28,7 @@ import { vstackClass } from "@maple/views/kit/stack.helpers"
 import { Array as Arr } from "effect"
 import type { View } from "effect/ui"
 import type { Html } from "effect/ui/html"
+import { Button } from "@maple/views/kit/Button"
 import { MoreChipsButton } from "../../kit/MoreChipsButton"
 import { Delta } from "@maple/views/kit/Delta"
 import { Eyebrow } from "@maple/views/kit/Eyebrow"
@@ -181,17 +182,21 @@ export function serviceRuntimeTitle(h: H, model: Detail) {
 
 const declaredBody = (h: H, model: Detail) => {
 	const resources = declaredResources(model)
-	const failed = Arr.some(model.snapshots, (s) => AsyncData.isFailure(s) || AsyncData.isStale(s))
+	const failed = Arr.some(model.snapshots, AsyncData.isFailure)
+	const stale = Arr.some(model.snapshots, AsyncData.isStale)
 	const loading = Arr.some(model.snapshots, AsyncData.isLoading)
-	if (resources.length === 0 && !failed && !loading) return null
+	const next = Math.min(SNAPSHOT_BATCH, model.moreSnapshots)
+	if (resources.length === 0 && !failed && !stale && !loading && next === 0) return null
 	return DividedList(h, { as: "ul", bordered: false, className: "-mx-4" }).children(
-		failed || loading
+		failed || stale || loading
 			? h.li
 					.class("px-4 py-2 text-xs text-muted-foreground")
 					.children(
 						failed
 							? "Couldn't load all deployment resources. Reload to try again."
-							: "Loading deployment resources…",
+							: stale
+								? "Couldn't refresh deployment resources. Showing previous results."
+								: "Loading deployment resources…",
 					)
 			: null,
 		...Arr.map(resources, ({ deployment: d, resource: r }) => {
@@ -211,6 +216,20 @@ const declaredBody = (h: H, model: Detail) => {
 			}
 			return h.li.key(link.key).children(runsOnRow(h, link, { meters: [] }))
 		}),
+		next > 0 && !loading
+			? h.li
+					.class("p-1")
+					.children(
+						Button(h, { variant: "ghost-muted", size: "sm", className: "w-full" }, [
+							"Load " +
+								next +
+								(next === 1 ? " more snapshot" : " more snapshots") +
+								(model.moreSnapshots > next
+									? " (" + model.moreSnapshots + " remaining)"
+									: ""),
+						]).on("click", Message.ClickedMoreSnapshots()),
+					)
+			: null,
 	)
 }
 

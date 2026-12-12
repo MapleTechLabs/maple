@@ -109,6 +109,23 @@ export const overviewTab = (h: H, model: Detail) => {
 			ISSUES_DETAIL_LIMIT_MS
 	const clock = { nowMs, timeZone }
 	const recorded = recordsOf(model)
+	const [visible, remaining] = Arr.splitAt(recorded, 5)
+	const deployBadge = (d: (typeof recorded)[number]) =>
+		BadgeLink(h, {
+			variant: d.outcome === "failed" ? "crit" : "outline",
+			href: hrefOf(AppRoute.Deployments({ search: { id: d.id } })),
+		}).children(
+			d.stack + "/" + d.stage,
+			" · ",
+			d.outcome,
+			" · ",
+			RelativeTime(h, {
+				value: d.started_at ?? d.finished_at,
+				...clock,
+				variant: "short",
+			}),
+			" ↗",
+		)
 	const deploys = deployChecksOf(model)
 	// The optional cards share one two-column row; alone, a card takes the full width.
 	const sideCards = Arr.filter(
@@ -131,23 +148,19 @@ export const overviewTab = (h: H, model: Detail) => {
 			? null
 			: HStack(h, { gap: "2", wrap: true, className: "text-xs text-muted-foreground" }).children(
 					"Recorded deploys",
-					...Arr.map(Arr.take(recorded, 5), (d) =>
-						BadgeLink(h, {
-							variant: d.outcome === "failed" ? "crit" : "outline",
-							href: hrefOf(AppRoute.Deployments({ search: { id: d.id } })),
-						}).children(
-							d.stack + "/" + d.stage,
-							" · ",
-							d.outcome,
-							" · ",
-							RelativeTime(h, {
-								value: d.started_at ?? d.finished_at,
-								...clock,
-								variant: "short",
-							}),
-							" ↗",
-						),
-					),
+					...Arr.map(visible, deployBadge),
+					remaining.length > 0
+						? h.details
+								.class("open:basis-full")
+								.children(
+									h.summary
+										.class("cursor-pointer hover:underline active:underline")
+										.children("+" + remaining.length + " more"),
+									HStack(h, { gap: "2", wrap: true, className: "mt-2" }).children(
+										...Arr.map(remaining, deployBadge),
+									),
+								)
+						: null,
 				),
 		metricsGrid(h, model, deploys, {
 			isLoading: isDetailLoading || !isChartReady,

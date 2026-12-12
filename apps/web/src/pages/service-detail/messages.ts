@@ -42,6 +42,7 @@ export const ServiceDetailMessage = UiSchema.TaggedEnum({
 	PickedEnvironment: { value: Schema.String },
 	ClickedTab: { tab: ServiceTab },
 	ClickedToggleDeploys: {},
+	ClickedMoreSnapshots: {},
 	ClickedSort: { table: SortTable, key: Schema.String },
 	/** An Operations or API row: the span name's spans in /traces. */
 	ClickedOperation: { spanName: Schema.String },

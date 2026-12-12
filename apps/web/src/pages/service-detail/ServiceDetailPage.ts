@@ -1,8 +1,6 @@
 // Effect UI is a public preview: every API is experimental by design here.
 // @effect-diagnostics experimentalApiUsage:off
 /** `/services/$serviceName`: one instance per service; tab, environment and window changes arrive as props. */
-import { parseWarehouseDateTime } from "@maple/query-client"
-import { latestSnapshots } from "../../kit/deployment-resources"
 import { serviceRuntimeTitle } from "./Footprint"
 import { ListDeployments, ReadDeployment } from "../../queries/deployments"
 import { Component, Subscription } from "effect/ui"
@@ -101,6 +99,8 @@ import {
 	searchHref,
 	seriesSpanNames,
 	ServiceDetailModel,
+	SNAPSHOT_BATCH,
+	serviceSnapshots,
 	ServiceDetailProps,
 	tableRows,
 	tabSearch,
@@ -277,13 +277,8 @@ const ServiceDetailDef = Html.component({
 						!AsyncResult.isSuccess(list)
 					)
 						return []
-					const latest = latestSnapshots(
-						list.value,
-						parseWarehouseDateTime(window.endTime),
-						environmentsOf(state.props.search),
-					)
-					const relevant = Arr.filter(latest, (d) => d.services.includes(state.props.serviceName))
-					return Arr.map(Arr.take(relevant, 3), (d) => ({
+					const relevant = serviceSnapshots(state.props, list.value, window)
+					return Arr.map(Arr.take(relevant, state.model.snapshotLimit), (d) => ({
 						orgId: state.props.context.orgId,
 						id: d.id,
 					}))
@@ -646,6 +641,7 @@ export const ServiceDetailPageNoDeps = ServiceDetailDef.make({
 			)
 		},
 		ClickedTab: ($, { tab }) => $.run(navigateTo($.props, tabSearch($.props.search, tab), true)),
+		ClickedMoreSnapshots: ($) => $.evolve({ snapshotLimit: $.model.snapshotLimit + SNAPSHOT_BATCH }),
 		ClickedToggleDeploys: ($) => $.evolve({ isDeploysExpanded: !$.model.isDeploysExpanded }),
 		ClickedSort: ($, { table, key }) =>
 			$.evolve({ sorts: { ...$.model.sorts, [table]: nextSort(table, $.model.sorts[table], key) } }),

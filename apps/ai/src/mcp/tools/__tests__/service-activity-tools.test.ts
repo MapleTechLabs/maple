@@ -233,6 +233,44 @@ describe("service_deployments", () => {
 		}
 	})
 
+	it("filters by service before limiting recorded runs in a busy environment", async () => {
+		await rt.runtime.runPromise(
+			Effect.gen(function* () {
+				const deployments = yield* DeploymentsService
+				yield* TestClock.setTime(Date.UTC(2026, 9, 1, 10))
+				yield* Effect.forEach(
+					Arr.range(1, 106),
+					(i) =>
+						deployments
+							.record(rt.tenant.orgId, {
+								stack: "busy",
+								stage: "prd",
+								environment: "production",
+								services: [i <= 6 ? "checkout" : "checkout-worker"],
+								release: "run-" + i,
+							})
+							.pipe(Effect.andThen(TestClock.adjust("1 second"))),
+					{ discard: true },
+				)
+			}).pipe(Effect.provide(TestClock.layer())),
+		)
+		const result = await call("service_deployments", {
+			service: "checkout",
+			environment: "production",
+			end_time: END,
+		})
+		const output = Schema.decodeUnknownSync(ServiceDeploymentsOutput)(result.structuredContent)
+		expect(Arr.map(output.recorded ?? [], (r) => r.release)).toEqual([
+			"run-6",
+			"run-5",
+			"run-4",
+			"run-3",
+			"run-2",
+		])
+		expect(output.recordedTruncated).toBe(true)
+		expect(markdown(result)).toContain("showing the latest 5 matches")
+	})
+
 	it("enriches failed attempts only for callers with deployment access", async () => {
 		await rt.runtime.runPromise(
 			TestClock.setTime(Date.UTC(2026, 9, 1, 12)).pipe(

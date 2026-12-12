@@ -9,6 +9,7 @@ import { toEpochMs } from "@maple/ui/lib/time-format"
 import { toLoadFailure } from "@maple/views/data/load-failure"
 import { Array as Arr, Effect, Option, Schema, type Scope, String as Str } from "effect"
 import { assert, describe, expect, it } from "vitest"
+import { DeploymentId } from "@maple/primitives"
 import { V2SourceMap } from "@maple/domain/http/v2"
 import { fleetDeployment } from "../../lab/deployments-fixture"
 import { SERVICE_SOURCE_MAPS_LIMIT } from "../../kit/source-maps"
@@ -494,6 +495,50 @@ describe("service detail Overview", () => {
 			}),
 		))
 
+	it("makes every recorded run reachable when more than five deployments match", () =>
+		ok(
+			Effect.gen(function* () {
+				const base = props({}, { serviceName: "fleet-api" })
+				const s = yield* HtmlScene.make(ServiceDetailPageNoDeps, {
+					...base,
+					context: { ...base.context, canReadDeployments: true },
+				})
+				const runs = Arr.map(Arr.range(1, 7), (i) => ({
+					...fleetDeployment(),
+					id: DeploymentId.make("0000000" + i + "-0000-4000-8000-000000000000"),
+					stack: "run-" + i,
+					has_snapshot: i <= 4,
+					resource_count: i <= 4 ? 4 : 0,
+					edge_count: i <= 4 ? 2 : 0,
+					started_at: "2026-10-01T10:00:00Z",
+					finished_at: "2026-10-01T10:01:00Z",
+				}))
+				const given = {
+					window: { window: WINDOW, nowMs: NOW },
+					themeColors: {},
+					overview: OVERVIEW,
+					recorded: runs,
+				}
+				s.given(initialModel, given)
+				keepRest(s, given)
+				s.expectMount(MountLinkedZoom({ timeZone: "UTC" }))
+				s.expect(Locator.and(Locator.tag("summary"), Locator.text("+2 more"))).toExist()
+				s.expect(HtmlLocator.role("link", { name: /run-5\/prd/ })).toExist()
+				s.expect(HtmlLocator.role("link", { name: /run-7\/prd/ })).toBeAbsent()
+				s.expect(HtmlLocator.role("link", { name: /run-7\/prd/, hidden: true })).toExist()
+				for (const d of Arr.take(runs, 3))
+					s.loaded("snapshots", { orgId: base.context.orgId, id: d.id }, d)
+				s.click(HtmlLocator.role("button", { name: "Load 1 more snapshot" }))
+				const fourth = runs[3]
+				assert.isDefined(fourth)
+				s.loaded("snapshots", { orgId: base.context.orgId, id: fourth.id }, fourth)
+				s.expect(Locator.text("Cloud Run service · run-4/prd")).toExist()
+				s.expect(Locator.text("Load 1 more snapshot")).toBeAbsent()
+				s.loaded("recorded", Arr.take(runs, 5))
+				s.expect(Locator.text("+2 more")).toBeAbsent()
+			}),
+		))
+
 	it("distinguishes failed recorded deployments and snapshots from an empty history", () =>
 		ok(
 			Effect.gen(function* () {
@@ -524,6 +569,16 @@ describe("service detail Overview", () => {
 					Locator.text("Couldn't load all deployment resources. Reload to try again."),
 				).toExist()
 				s.expect(Locator.text("Recorded deploys")).toExist()
+				const key = { orgId: base.context.orgId, id: d.id }
+				s.loaded("snapshots", key, d)
+				s.loadFailed("snapshots", key, toLoadFailure("offline"))
+				s.expect(
+					Locator.text("Couldn't refresh deployment resources. Showing previous results."),
+				).toExist()
+				s.expect(
+					Locator.text("Couldn't load all deployment resources. Reload to try again."),
+				).toBeAbsent()
+				s.expect(Locator.text("Cloud Run service · fleet/prd")).toExist()
 				s.expectMount(MountLinkedZoom({ timeZone: "UTC" }))
 			}),
 		))

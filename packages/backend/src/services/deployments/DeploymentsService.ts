@@ -32,6 +32,7 @@ export interface DeploymentListFilter {
 	readonly finishedFrom?: number
 	readonly finishedTo?: number
 	readonly environment?: string | undefined
+	readonly service?: string | undefined
 	readonly limit: number
 	readonly offset: number
 }
@@ -290,6 +291,9 @@ export class DeploymentsService extends Context.Service<DeploymentsService, Depl
 								$.orgId.eq(orgId),
 								...(filter.stack === undefined ? [] : [$.stack.eq(filter.stack)]),
 								...(filter.stage === undefined ? [] : [$.stage.eq(filter.stage)]),
+								...(filter.service === undefined
+									? []
+									: [PG.jsonContains($.services, [filter.service])]),
 								...(filter.environment === undefined
 									? []
 									: [$.environment.eq(filter.environment)]),
