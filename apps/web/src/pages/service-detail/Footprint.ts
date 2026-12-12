@@ -156,11 +156,13 @@ const runsOnRow = (
 	)
 
 const declaredResources = (model: Detail) =>
-	Arr.flatMap(model.snapshots ?? [], (d) =>
-		Arr.flatMap(d.snapshot?.resources ?? [], (r) =>
+	Arr.flatMap(model.snapshots, (snapshot) => {
+		const d = AsyncData.getOrElse(snapshot, () => null)
+		if (!d) return []
+		return Arr.flatMap(d.snapshot?.resources ?? [], (r) =>
 			r.service === model.serviceName ? [{ deployment: d, resource: r }] : [],
-		),
-	)
+		)
+	})
 
 /** Deployment mappings are scoped to this environment. Metrics cover all environments. */
 export function serviceRuntimeTitle(h: H, model: Detail) {
@@ -179,8 +181,19 @@ export function serviceRuntimeTitle(h: H, model: Detail) {
 
 const declaredBody = (h: H, model: Detail) => {
 	const resources = declaredResources(model)
-	if (resources.length === 0) return null
+	const failed = Arr.some(model.snapshots, (s) => AsyncData.isFailure(s) || AsyncData.isStale(s))
+	const loading = Arr.some(model.snapshots, AsyncData.isLoading)
+	if (resources.length === 0 && !failed && !loading) return null
 	return DividedList(h, { as: "ul", bordered: false, className: "-mx-4" }).children(
+		failed || loading
+			? h.li
+					.class("px-4 py-2 text-xs text-muted-foreground")
+					.children(
+						failed
+							? "Couldn't load all deployment resources. Reload to try again."
+							: "Loading deployment resources…",
+					)
+			: null,
 		...Arr.map(resources, ({ deployment: d, resource: r }) => {
 			const link: RuntimeLink = {
 				key: d.id + "/" + r.fqn,

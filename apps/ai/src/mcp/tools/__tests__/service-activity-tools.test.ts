@@ -1,4 +1,6 @@
 import { afterAll, beforeAll, describe, expect, it } from "@effect/vitest"
+import { vi } from "vitest"
+import { DeploymentStorageError } from "@maple/domain/http"
 import { DeploymentsService } from "@maple/backend/services/deployments/DeploymentsService"
 import { OrganizationFeatureFlagsService } from "@maple/backend/services/org/OrganizationFeatureFlagsService"
 import { Effect, Schema, Array as Arr, String as Str } from "effect"
@@ -213,6 +215,23 @@ const call = (name: string, params: Record<string, unknown>) =>
 	runToolDirect(rt, name, params) as Promise<McpToolResult>
 
 describe("service_deployments", () => {
+	it("keeps versions and reports an unavailable deployment history without leaking storage messages", async () => {
+		const service = await rt.runtime.runPromise(Effect.service(DeploymentsService))
+		const read = vi
+			.spyOn(service, "list")
+			.mockReturnValue(Effect.fail(new DeploymentStorageError({ message: "private database detail" })))
+		try {
+			const result = await call("service_deployments", { service: "api", end_time: END })
+			const output = Schema.decodeUnknownSync(ServiceDeploymentsOutput)(result.structuredContent)
+			expect(output.recordedUnavailable).toBe(true)
+			expect(output.versions.length).toBeGreaterThan(0)
+			expect(markdown(result)).toContain("Recorded deployments are temporarily unavailable")
+			expect(JSON.stringify(result)).not.toContain("private database detail")
+		} finally {
+			read.mockRestore()
+		}
+	})
+
 	it("enriches failed attempts only for callers with deployment access", async () => {
 		await rt.runtime.runPromise(
 			Effect.flatMap(DeploymentsService, (d) =>

@@ -249,8 +249,8 @@ export type Detail = Readonly<{
 	statusBreakdown: Data<ReadonlyArray<StatusRow>>
 	issues: Data<ReadonlyArray<Issue>>
 	deploys: Data<ServiceDeploys>
-	recorded?: ReadonlyArray<V2Deployment>
-	snapshots?: ReadonlyArray<V2DeploymentDetail>
+	recorded: Data<ReadonlyArray<V2Deployment>>
+	snapshots: ReadonlyArray<Data<V2DeploymentDetail>>
 	usage: Data<Usage>
 	uptimeMonitors: Data<ReadonlyArray<V2UptimeMonitor>>
 	canCreateUptimeMonitors: boolean
@@ -362,10 +362,11 @@ export const detailOf = (
 		statusBreakdown: asData(queries.statusBreakdown),
 		issues: asData(queries.issues),
 		deploys: asData(queries.deploys),
-		snapshots: Arr.flatMap(queries.snapshots ?? [], (e) =>
-			AsyncResult.isSuccess(e.result) ? [e.result.value] : [],
-		),
-		recorded: queries.recorded && AsyncResult.isSuccess(queries.recorded) ? queries.recorded.value : [],
+		snapshots: Arr.map(queries.snapshots ?? [], (e) => asData(e.result)),
+		recorded:
+			props.context.canReadDeployments && props.context.pinnedNamespace === null && queries.recorded
+				? asData(queries.recorded)
+				: AsyncData.Idle(),
 		usage: asData(queries.usage),
 		uptimeMonitors: AsyncData.map(uptime, (read) => read.monitors),
 		canCreateUptimeMonitors: Option.match(AsyncData.getData(uptime), {

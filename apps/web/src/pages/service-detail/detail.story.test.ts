@@ -10,6 +10,7 @@ import { toLoadFailure } from "@maple/views/data/load-failure"
 import { Array as Arr, Effect, Option, Schema, type Scope, String as Str } from "effect"
 import { assert, describe, expect, it } from "vitest"
 import { V2SourceMap } from "@maple/domain/http/v2"
+import { fleetDeployment } from "../../lab/deployments-fixture"
 import { SERVICE_SOURCE_MAPS_LIMIT } from "../../kit/source-maps"
 import { downMonitor, httpMonitor } from "../../kit/uptime/test-monitors"
 import { DebouncedSearchInput, DebouncedSearchInputProps } from "@maple/views/kit/DebouncedSearchInput"
@@ -490,6 +491,40 @@ describe("service detail Overview", () => {
 				const s = yield* drawn({}, { deploys: deploys([deploy("v1.9.0", 300)]) })
 				s.expect(Locator.text("Clean")).toExist()
 				s.expect(HtmlLocator.role("status")).toBeAbsent()
+			}),
+		))
+
+	it("distinguishes failed recorded deployments and snapshots from an empty history", () =>
+		ok(
+			Effect.gen(function* () {
+				const base = props({}, { serviceName: "fleet-api" })
+				const s = yield* HtmlScene.make(ServiceDetailPageNoDeps, {
+					...base,
+					context: { ...base.context, canReadDeployments: true },
+				})
+				const given = { window: { window: WINDOW, nowMs: NOW }, themeColors: {}, overview: OVERVIEW }
+				s.given(initialModel, given)
+				keepRest(s, given)
+				s.expectMount(MountLinkedZoom({ timeZone: "UTC" }))
+				s.expect(Locator.text("Loading recorded deployments…")).toExist()
+				s.loadFailed("recorded", toLoadFailure("offline"))
+				s.expect(Locator.text("Couldn't load recorded deployments. Reload to try again.")).toExist()
+				s.loaded("recorded", [])
+				s.expect(
+					Locator.text("Couldn't load recorded deployments. Reload to try again."),
+				).toBeAbsent()
+				const d = {
+					...fleetDeployment(),
+					started_at: "2026-10-01T10:00:00Z",
+					finished_at: "2026-10-01T10:01:00Z",
+				}
+				s.loaded("recorded", [d])
+				s.loadFailed("snapshots", { orgId: base.context.orgId, id: d.id }, toLoadFailure("offline"))
+				s.expect(
+					Locator.text("Couldn't load all deployment resources. Reload to try again."),
+				).toExist()
+				s.expect(Locator.text("Recorded deploys")).toExist()
+				s.expectMount(MountLinkedZoom({ timeZone: "UTC" }))
 			}),
 		))
 

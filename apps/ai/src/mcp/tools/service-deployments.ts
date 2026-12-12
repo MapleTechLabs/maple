@@ -1,6 +1,6 @@
 import { Clock, DateTime, Effect, Schema, Array as Arr, String as Str } from "effect"
 import { DeploymentsService } from "@maple/backend/services/deployments/DeploymentsService"
-import type { TenantContext } from "@maple/domain/http"
+import { DeploymentsDisabledError, type TenantContext } from "@maple/domain/http"
 import { scopeAllows, DeploymentPublicId } from "@maple/domain/http/v2"
 import * as Policy from "@maple/domain/policy"
 import { ServiceDeploymentsOutput } from "@maple/domain/mcp-outputs"
@@ -60,7 +60,10 @@ const recordedRuns = Effect.fn("McpTool.recordedRuns")(
 		from: number,
 		to: number,
 	) {
-		if (!mayReadDeployments(tenant)) return []
+		if (!mayReadDeployments(tenant)) {
+			yield* Effect.annotateCurrentSpan("recorded.skipped", "denied")
+			return []
+		}
 		const deployments = yield* DeploymentsService
 		const list = yield* deployments.list(tenant.orgId, {
 			offset: 0,
@@ -132,7 +135,20 @@ const recordedRuns = Effect.fn("McpTool.recordedRuns")(
 			{ concurrency: 2 },
 		)
 	},
-	Effect.orElseSucceed(() => []),
+	Effect.catch((error) =>
+		Effect.gen(function* () {
+			if (Schema.is(DeploymentsDisabledError)(error)) {
+				yield* Effect.annotateCurrentSpan("recorded.skipped", "disabled")
+				return []
+			}
+			// Avoid logging storage messages or encoded resource values.
+			yield* Effect.annotateCurrentSpan({ "recorded.skipped": "failed", "recorded.error": error._tag })
+			yield* Effect.logWarning("Could not read recorded deployments").pipe(
+				Effect.annotateLogs({ tool: TOOL, errorType: error._tag }),
+			)
+			return null
+		}),
+	),
 )
 
 export function registerServiceDeploymentsTool(server: McpToolRegistrar) {
@@ -231,13 +247,24 @@ export function registerServiceDeploymentsTool(server: McpToolRegistrar) {
 					rows.length >= params.limit ||
 					Arr.some([...perGroup.values()], (n) => n >= CH.DEPLOYMENTS_PER_SERVICE_CAP),
 				versions,
-				...(recorded.length > 0 ? { recorded } : undefined),
+				...(recorded === null
+					? { recordedUnavailable: true }
+					: recorded.length > 0
+						? { recorded }
+						: undefined),
 			}
 		}),
 		render: (output) => {
 			const { versions, recorded = [] } = output
-			const attempts =
-				recorded.length > 0
+			const attempts = output.recordedUnavailable
+				? [
+						doc.text(
+							versions.length === 0
+								? "Recorded deployments are temporarily unavailable. No versioned traffic in this window."
+								: "Recorded deployments are temporarily unavailable. Traffic results are still shown.",
+						),
+					]
+				: recorded.length > 0
 					? [
 							doc.heading("Recorded deployments · recent attempts"),
 							doc.table(
@@ -274,7 +301,7 @@ export function registerServiceDeploymentsTool(server: McpToolRegistrar) {
 					["Environment", output.environment],
 					["Last seen precision", output.lastSeenPrecision],
 				],
-				...(versions.length === 0 && recorded.length === 0
+				...(versions.length === 0 && recorded.length === 0 && !output.recordedUnavailable
 					? {
 							empty: {
 								message: "No versioned traffic in this window.",

@@ -3,6 +3,7 @@
 import type { Html } from "effect/ui/html"
 import { parseWarehouseDateTime } from "@maple/query-client"
 import { ErrorState } from "@maple/views/kit/ErrorState"
+import { Typography } from "@maple/views/kit/Typography"
 import { Grid } from "@maple/views/kit/Grid"
 import { BadgeLink } from "@maple/views/kit/Display"
 import { AppRoute, hrefOf } from "../../route"
@@ -53,7 +54,12 @@ const markerToneOf = (deploys: ReadonlyArray<DeployCheck>) => {
 }
 
 const recordsOf = (model: Detail) =>
-	serviceRecords(model.recorded ?? [], model.serviceName, model.window, environmentsOf(model.search))
+	serviceRecords(
+		AsyncData.getOrElse(model.recorded, () => []),
+		model.serviceName,
+		model.window,
+		environmentsOf(model.search),
+	)
 
 const metricsGrid = (h: H, model: Detail, deploys: ReadonlyArray<DeployCheck>, state: GridState) => {
 	const points = mergedPoints(model)
@@ -112,6 +118,15 @@ export const overviewTab = (h: H, model: Detail) => {
 	return VStack(h, { gap: "3" }).children(
 		deployCallout(h, model, deploys),
 		healthStrip(h, model, isDetailLoading),
+		AsyncData.isFailure(model.recorded) || AsyncData.isStale(model.recorded)
+			? Typography(h, { size: "xs", tone: "muted" }).children(
+					AsyncData.isStale(model.recorded)
+						? "Couldn't refresh recorded deployments. Showing previous results."
+						: "Couldn't load recorded deployments. Reload to try again.",
+				)
+			: AsyncData.isLoading(model.recorded)
+				? Typography(h, { size: "xs", tone: "muted" }).children("Loading recorded deployments…")
+				: null,
 		recorded.length === 0
 			? null
 			: HStack(h, { gap: "2", wrap: true, className: "text-xs text-muted-foreground" }).children(

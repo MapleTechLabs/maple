@@ -29,6 +29,7 @@ export const ServiceDeploymentsOutput = Schema.Struct({
 	lastSeenPrecision: Schema.Literals(["minute", "hour"]),
 	truncated: Schema.Boolean,
 	versions: Schema.Array(DeploymentVersionRow),
+	recordedUnavailable: Schema.optionalKey(Schema.Boolean),
 	recorded: Schema.optionalKey(
 		Schema.Array(
 			Schema.Struct({
