@@ -228,6 +228,45 @@ describe("AuditDetectionsService", () => {
 		}).pipe(Effect.provide(layer))
 	})
 
+	it.effect("advances the rule version even when two edits share a clock tick", () => {
+		const { layer } = harness()
+		return Effect.gen(function* () {
+			yield* TestClock.setTime(DEFAULT_CLOCK_EPOCH_MS)
+			const detections = yield* AuditDetectionsService
+			const created = yield* detections.create(orgId, detectionInput())
+			const changed = yield* detections.update(orgId, created.id, { threshold: 7, updatedBy: editorId })
+			const again = yield* detections.update(orgId, created.id, { threshold: 8, updatedBy: editorId })
+			assert.isAbove(changed.updatedAt, created.updatedAt)
+			assert.isAbove(again.updatedAt, changed.updatedAt)
+		}).pipe(Effect.provide(layer))
+	})
+
+	it.effect("keeps a managed rule and a concurrent destination deletion consistent", () => {
+		const { layer } = harness()
+		return Effect.gen(function* () {
+			const alerts = yield* alertServices
+			const detections = yield* AuditDetectionsService
+			const destination = yield* createWebhookDestination(alerts, orgId, userId)
+			const [created, removed] = yield* Effect.all(
+				[
+					Effect.result(
+						detections.create(orgId, detectionInput({ destinationIds: [destination.id] })),
+					),
+					Effect.result(alerts.deleteDestination(orgId, adminGrants, destination.id)),
+				],
+				{ concurrency: 2 },
+			)
+			if (created._tag === "Success") {
+				assert.strictEqual(removed._tag, "Failure")
+				if (removed._tag === "Failure")
+					assert.strictEqual(removed.failure._tag, "@maple/http/errors/AlertDestinationInUseError")
+			} else {
+				assert.strictEqual(removed._tag, "Success")
+				assert.strictEqual(created.failure._tag, "@maple/http/errors/AuditDetectionInvalidError")
+			}
+		}).pipe(Effect.provide(layer))
+	})
+
 	it.effect("refuses an unknown destination and saves nothing", () => {
 		const { layer } = harness()
 		return Effect.gen(function* () {

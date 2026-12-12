@@ -13,7 +13,16 @@ import { HttpRouter, HttpServer } from "effect/http"
 import { HttpApi, HttpApiBuilder } from "effect/http-api"
 import { OrgId, UserId } from "@maple/domain/http"
 import { MapleApiV2, SloPublicId, V2SloStatus, V2SloStatusList } from "@maple/domain/http/v2"
-import { cleanupTestDbs, createTestDb, type TestDb } from "@maple/backend/testing/test-pglite"
+import { Database } from "@maple/backend/platform/DatabaseLive"
+import { makeAlertRuleClaims } from "@maple/backend/services/alerts/alert-rule-claims"
+import { AlertRuleId } from "@maple/primitives"
+import {
+	executeSql,
+	queryFirstRow,
+	cleanupTestDbs,
+	createTestDb,
+	type TestDb,
+} from "@maple/backend/testing/test-pglite"
 import { Env } from "@maple/backend/platform/Env"
 import { ApiAuthorizationV2Live } from "@maple/backend/services/auth/ApiAuthorizationV2Live"
 import { AuditLogService } from "@maple/backend/services/audit/AuditLogService"
@@ -136,6 +145,9 @@ const makeHarness = (warehouse: WarehouseQueryServiceApi = makeWarehouseServiceS
 		)
 
 	return {
+		testDb,
+		runtime,
+		warehouse,
 		request,
 		bootstrapKey,
 		dispose: async () => {
@@ -168,6 +180,88 @@ const checkoutSlo = {
 }
 
 describe("v2 slos", () => {
+	it("rolls the backing rule back when the SLO insert fails", () =>
+		withHarness(async ({ request, bootstrapKey, testDb }) => {
+			const { secret } = await bootstrapKey()
+			await executeSql(
+				testDb,
+				"alter table slos add constraint reject_test_insert check (name <> 'Checkout availability')",
+			)
+			const created = await request("POST", "/v2/slos", secret, checkoutSlo)
+			expect(created.status).toBe(503)
+			expect(
+				await queryFirstRow(testDb, "select id from alert_rules where org_id = $1", [ORG]),
+			).toBeUndefined()
+		}))
+
+	it("recreates a missing burn rule on the next edit", () =>
+		withHarness(async ({ request, bootstrapKey, testDb }) => {
+			const { secret } = await bootstrapKey()
+			const created = await request("POST", "/v2/slos", secret, checkoutSlo)
+			expect(created.status).toBe(200)
+			await executeSql(testDb, "delete from alert_rules where org_id = $1", [ORG])
+			const updated = await request("PATCH", `/v2/slos/${created.body.id}`, secret, {
+				description: "Restore alerting",
+			})
+			expect(updated.status).toBe(200)
+			expect(
+				await queryFirstRow(
+					testDb,
+					"select r.id from alert_rules r join slos s on r.id = s.alert_rule_id and r.org_id = s.org_id where s.org_id = $1",
+					[ORG],
+				),
+			).toBeDefined()
+		}))
+
+	it.each([{ sli: { type: "latency", threshold_ms: 250 } }, { window_days: 7 }])(
+		"fences stale observations when only evaluation inputs change %j",
+		(patch) =>
+			withHarness(async ({ request, bootstrapKey, testDb, runtime, warehouse }) => {
+				const { secret } = await bootstrapKey()
+				const created = await request("POST", "/v2/slos", secret, checkoutSlo)
+				const path = `/v2/slos/${created.body.id}`
+				const readRule = async () => {
+					const row = await queryFirstRow<{ id: string; updated_at: Date }>(
+						testDb,
+						"select id, updated_at from alert_rules where org_id = $1",
+						[ORG],
+					)
+					if (!row) throw new Error("Missing SLO rule")
+					return { ruleId: AlertRuleId.make(row.id), ruleUpdatedAt: row.updated_at.getTime() }
+				}
+				const before = await readRule()
+				const claim = async (claimedAt: number) =>
+					executeSql(
+						testDb,
+						"insert into alert_rule_claims (rule_id, org_id, last_scheduled_at) values ($1,$2,$3)",
+						[before.ruleId, ORG, new Date(claimedAt).toISOString()],
+					)
+				const { writeUnderClaim } = makeAlertRuleClaims({
+					database: await runtime.runPromise(Effect.service(Database)),
+					warehouse,
+				})
+				const canCommit = (rule: typeof before, claimedAt: number) =>
+					runtime.runPromise(
+						writeUnderClaim({ ...rule, claimedAt }, () => Effect.succeed(true)).pipe(
+							Effect.catchTag("@maple/alerts/AlertRuleClaimLostError", () =>
+								Effect.succeed(false),
+							),
+						),
+					)
+				await claim(1000)
+				expect((await request("PATCH", path, secret, { description: "Text only" })).status).toBe(200)
+				expect(await canCommit(before, 1000)).toBe(true)
+				expect((await request("PATCH", path, secret, patch)).status).toBe(200)
+				expect(await canCommit(before, 1000)).toBe(false)
+				// A worker can claim again with a snapshot taken before the edit.
+				await claim(2000)
+				expect(await canCommit(before, 2000)).toBe(false)
+				const current = await readRule()
+				expect((await request("PATCH", path, secret, patch)).status).toBe(200)
+				expect(await canCommit(current, 2000)).toBe(true)
+			}),
+	)
+
 	it("creates, lists, retrieves, updates and deletes an SLO", () =>
 		withHarness(async (harness) => {
 			const { secret: token } = await harness.bootstrapKey()

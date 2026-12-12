@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto"
 import * as PG from "@maple-dev/effect-orm/postgres"
 import type { MapleDb } from "@maple/db/client"
-import { AlertDestinations, AlertRuleClaims, AlertRules } from "@maple/db/tables"
+import { AlertRules } from "@maple/db/tables"
 import {
 	CloudCostPersistenceError,
 	type CostBudget,
@@ -15,12 +15,13 @@ import {
 	MAX_COST_BUDGETS_PER_ORG,
 	type TenantContext,
 } from "@maple/domain/http"
-import { type AlertDestinationId, AlertRuleId, type OrgId, type UserId } from "@maple/primitives"
+import { AlertRuleId, type OrgId, type UserId } from "@maple/primitives"
 import type { QueryEngineDirectError } from "@maple/query-engine/runtime"
 import { Array as Arr, Clock, Context, Effect, Layer, Option, Order, Schema } from "effect"
 import { Database } from "@maple/backend/platform/DatabaseLive"
 import { makeDbExecute, makePersistenceErrorMapper } from "@maple/backend/platform/db-execute"
 import { deleteRuleRows } from "@maple/backend/services/alerts/AlertRulesService"
+import { makeManagedRuleWriter } from "@maple/backend/services/alerts/managed-rule-write"
 import { lockOrgAlertRules } from "@maple/backend/services/alerts/alert-persistence"
 import { CostBudgetSource } from "./CostBudgetSource"
 import { costBudgetFromRow, costBudgetRuleFields } from "./cost-budget-rule"
@@ -54,6 +55,11 @@ const toPersistenceError = makePersistenceErrorMapper(
 )
 
 const invalid = (message: string) => new CostBudgetInvalidError({ message })
+const writeRule = makeManagedRuleWriter(
+	invalid,
+	(name) => `A budget or alert rule named '${name}' already exists; pick another name`,
+)
+
 const notFound = (budgetId: AlertRuleId) =>
 	new CostBudgetNotFoundError({ budgetId, message: "Budget not found" })
 const unreadable = () => new CloudCostPersistenceError({ message: "The stored budget cannot be read" })
@@ -87,38 +93,6 @@ const normalizeAlerts = (alerts: Arr.NonEmptyReadonlyArray<CostBudgetAlert>) =>
 		Arr.map(alerts, (alert) => ({ ...alert, destinationIds: Arr.dedupe(alert.destinationIds) })),
 		warningFirst,
 	)
-
-/** Checks a budget write: its destinations exist and its name is free among alert rules. */
-const claimRuleWrite = Effect.fnUntraced(function* (
-	db: MapleDb,
-	orgId: OrgId,
-	ruleId: AlertRuleId,
-	rule: CostBudgetDefinition,
-) {
-	const destinationIds: ReadonlyArray<AlertDestinationId> = Arr.dedupe(
-		Arr.flatMap(rule.alerts, (alert) => alert.destinationIds),
-	)
-	if (destinationIds.length > 0) {
-		const found = yield* db.run(
-			PG.from(AlertDestinations)
-				.select("id")
-				.where(($) => [$.orgId.eq(orgId), $.id.in_(...destinationIds)]),
-		)
-		const known = new Set(Arr.map(found, (row) => row.id))
-		const missing = Arr.findFirst(destinationIds, (id) => !known.has(id))
-		if (Option.isSome(missing)) return yield* invalid(`Unknown alert destination ${missing.value}`)
-	}
-	// Alert rule names are unique per org, across every kind of rule.
-	const sameName = yield* db.run(
-		PG.from(AlertRules)
-			.select("id")
-			.where(($) => [$.orgId.eq(orgId), $.name.eq(rule.name), $.id.neq(ruleId)])
-			.limit(1),
-	)
-	if (sameName.length > 0) {
-		return yield* invalid(`A budget or alert rule named '${rule.name}' already exists; pick another name`)
-	}
-})
 
 /** The budget as its row holds it; on a write's transaction, what that write stored. */
 const readStored = Effect.fnUntraced(function* (db: MapleDb, orgId: OrgId, id: AlertRuleId) {
@@ -196,19 +170,14 @@ export class CostBudgetsService extends Context.Service<CostBudgetsService, Cost
 									`An organization can have at most ${MAX_COST_BUDGETS_PER_ORG} budgets`,
 								)
 							}
-							yield* claimRuleWrite(db, orgId, id, rule)
-							yield* db.run(
-								PG.insertInto(AlertRules).values({
-									id,
-									orgId,
-									...costBudgetRuleFields(rule),
-									lastScheduledAt: null,
-									createdAt: now,
-									updatedAt: now,
-									createdBy,
-									updatedBy: createdBy,
-								}),
-							)
+							yield* writeRule(db, {
+								orgId,
+								id,
+								fields: costBudgetRuleFields(rule),
+								actor: createdBy,
+								now,
+								operation: "insert",
+							})
 							return yield* readStored(db, orgId, id)
 						}),
 					),
@@ -254,14 +223,14 @@ export class CostBudgetsService extends Context.Service<CostBudgetsService, Cost
 							}
 							// The rule is written only when it changes: alert_rules is synced to browsers.
 							if (sameDefinition(rule, locked)) return locked
-							yield* claimRuleWrite(db, orgId, id, rule)
-							// Ends a tick's claim on the old config, as a rule edit does.
-							yield* db.run(PG.deleteFrom(AlertRuleClaims).where(($) => [$.ruleId.eq(id)]))
-							yield* db.run(
-								PG.update(AlertRules)
-									.set({ ...costBudgetRuleFields(rule), updatedAt: now, updatedBy })
-									.where(($) => [$.orgId.eq(orgId), $.id.eq(id)]),
-							)
+							yield* writeRule(db, {
+								orgId,
+								id,
+								fields: costBudgetRuleFields(rule),
+								actor: updatedBy,
+								now,
+								operation: "update",
+							})
 							// The answer is what this write stored, read before the lock is released.
 							return yield* readStored(db, orgId, id)
 						}),

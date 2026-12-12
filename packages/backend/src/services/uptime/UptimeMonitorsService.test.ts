@@ -1326,6 +1326,24 @@ describe("UptimeMonitorsService backing alert rule", () => {
 		},
 	)
 
+	it.effect("repairs a missing backing rule even when the monitor name stays the same", () => {
+		const testDb = createTestDb(trackedDbs)
+		return Effect.gen(function* () {
+			const service = yield* UptimeMonitorsService
+			const created = yield* service.create(ORG, {
+				name: "Health",
+				kind: "http",
+				config: httpConfig(),
+				createdBy: USER,
+			})
+			yield* Effect.promise(() =>
+				executeSql(testDb, "delete from alert_rules where org_id = $1", [ORG]),
+			)
+			const updated = yield* service.update(ORG, created.id, { updatedBy: USER, failuresToDown: 3 })
+			assert.strictEqual((yield* backingRule(testDb, updated.alertRuleId))?.name, "Health")
+		}).pipe(Effect.provide(makeLayer(testDb)))
+	})
+
 	it.effect("refuses another org's destination and a name another rule already has", () => {
 		const testDb = createTestDb(trackedDbs)
 		return Effect.gen(function* () {
