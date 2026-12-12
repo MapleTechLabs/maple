@@ -151,6 +151,18 @@ export const chartExemplars = (
 	exemplars: ReadonlyArray<MetricExemplarRow>,
 ): ReadonlyArray<MetricExemplarRow> => Arr.dedupeWith(exemplars, (a, b) => a.bucket === b.bucket)
 
+/** How far above the line the axis stretches for exemplars; higher ones pin to the top edge. */
+const STRETCH_OVER_LINE = 4
+
+/**
+ * The y axis's soft top when dots show: the highest exemplar, so it stays on the plot, but at most
+ * a few times the line's own top, so one outlier cannot flatten the line.
+ */
+export const exemplarSoftMax = (exemplars: ReadonlyArray<MetricExemplarRow>, lineTop: number): number => {
+	const highest = Math.max(...Arr.map(exemplars, (row) => row.value))
+	return lineTop > 0 ? Math.min(highest, lineTop * STRETCH_OVER_LINE) : highest
+}
+
 /** A chart bucket's time in epoch ms, from the API's ISO or the warehouse's `YYYY-MM-DD HH:MM:SS`. */
 export const bucketMs = (bucket: string): number => parseWarehouseDateTime(bucket)
 

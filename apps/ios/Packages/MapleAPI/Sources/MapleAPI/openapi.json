@@ -2466,6 +2466,9 @@
                         "compare_to_previous_period": {
                           "type": "boolean"
                         },
+                        "exemplars": {
+                          "type": "boolean"
+                        },
                         "fill_nulls": {
                           "anyOf": [
                             {

@@ -17,17 +17,25 @@ import { Icon } from "@maple/views/kit/Icon"
 import { Menu, type MenuEvents } from "@maple/views/kit/Menu"
 import { type MenuEntry, type MenuItemEntry, MenuView } from "@maple/views/kit/MenuView"
 import * as AsyncData from "@maple/views/data/async-data"
-import { Array as Arr, Schema } from "effect"
+import { Array as Arr, Option, Record as Rec, Schema } from "effect"
 import { AsyncResult } from "effect/reactivity"
 import { dataStateOf, type RequestSlots } from "../model/kit/data-state"
 import { isShareSupported } from "../kit/share-support"
-import { PlannedRequest, WidgetGate } from "../model/kit/widget-data"
+import { dataSourceTransform, PlannedRequest, toReadyData, WidgetGate } from "../model/kit/widget-data"
+import { chartCategoryOf } from "../model/kit/chart-registry"
 import { moveValue } from "./lib/move-target"
 import { isAlertable } from "./lib/widget-actions"
 import { GatedMenuEntries } from "../../../kit/GatedControl"
 import { ReadTemplateTile } from "../../../queries/dashboard-templates"
 import { ErrorDetails } from "../kit/ErrorDetails"
 import { TableSort, widgetTile } from "../kit/tiles"
+import { CHART_WIDGETS } from "../kit/tiles-chart"
+import { deployIdentityOf, deployScopeOf, exemplarIdentityOf, exemplarScopeOf } from "../kit/tile-overlays"
+import { tileMarkers } from "../kit/tile-overlay-view"
+import { GetCommitDetail } from "../../../kit/CommitCard"
+import { markerShas } from "../../../kit/service-metrics/markers"
+import type { CommitData } from "../../../kit/service-metrics/points"
+import { ReadTileDeploys, ReadTileExemplars, type TileDeploy } from "../../../queries/dashboard-overlays"
 
 const ResolvedVariable = Schema.Struct({
 	value: Schema.String,
@@ -36,6 +44,7 @@ const ResolvedVariable = Schema.Struct({
 })
 
 export const ViewTileProps = Schema.Struct({
+	orgId: Schema.String,
 	widget: DashboardWidgetSchema,
 	/** What the tile asked for; `null` until it is revealed. */
 	gate: Schema.NullOr(WidgetGate),
@@ -68,7 +77,12 @@ export const ViewTileModel = Schema.Struct({
 	/** The widget menu is open: the header stays visible while it is. */
 	isMenuOpen: Schema.Boolean,
 	/** The requests whose answers the tile last settled on: a re-plan under the same key keeps them. */
-	answered: Schema.Struct({ data: Schema.NullOr(PlannedRequest), spark: Schema.NullOr(PlannedRequest) }),
+	answered: Schema.Struct({
+		data: Schema.NullOr(PlannedRequest),
+		spark: Schema.NullOr(PlannedRequest),
+		deploys: Schema.NullOr(PlannedRequest),
+		exemplars: Schema.NullOr(PlannedRequest),
+	}),
 })
 
 export const ViewTileMessage = UiSchema.TaggedEnum({
@@ -81,8 +95,10 @@ export const ViewTileMessage = UiSchema.TaggedEnum({
 	PickedAction: { value: Schema.String },
 	ClickedNarrowRange: {},
 	ClickedReloadPage: {},
+	/** An exemplar dot over the plot: its trace opens. */
+	ClickedExemplar: { traceId: Schema.String, spanId: Schema.String },
 	/** A query settled on the current request. */
-	SettledQuery: { query: Schema.Literals(["data", "spark"]) },
+	SettledQuery: { query: Schema.Literals(["data", "spark", "deploys", "exemplars"]) },
 })
 type Msg = typeof ViewTileMessage.Type
 
@@ -91,6 +107,7 @@ export const ViewTileEvents = UiSchema.TaggedEnum({
 	PickedAction: { value: Schema.String },
 	NarrowedRange: {},
 	RequestedReloadPage: {},
+	OpenedTrace: { traceId: Schema.String, spanId: Schema.String },
 })
 export type ViewTileEvents = typeof ViewTileEvents.Type
 
@@ -100,16 +117,97 @@ type Answered = typeof ViewTileModel.Type.answered
  * The gate's request at this generation; one under the key already answered reads as answered, so a
  * width that keeps the key reads nothing new. While it reads, the query keeps the last answer.
  */
-const argsOf = (gate: ViewTileProps["gate"], answered: Answered[keyof Answered], generation: number) => {
-	if (gate?._tag !== "Request") return undefined
-	const request = answered !== null && answered.key === gate.request.key ? answered : gate.request
-	return { ...request, generation }
-}
+const pinnedRequestOf = (gate: ViewTileProps["gate"], answered: Answered[keyof Answered]) =>
+	gate?._tag !== "Request"
+		? Option.none()
+		: Option.some(answered !== null && answered.key === gate.request.key ? answered : gate.request)
 
-const settledOn = (query: "data" | "spark") => (result: AsyncResult.AsyncResult<unknown, unknown>) =>
+const argsOf = (gate: ViewTileProps["gate"], answered: Answered[keyof Answered], generation: number) =>
+	Option.getOrUndefined(
+		Option.map(pinnedRequestOf(gate, answered), (request) => ({ ...request, generation })),
+	)
+
+const settledOn = (query: keyof Answered) => (result: AsyncResult.AsyncResult<unknown, unknown>) =>
 	AsyncResult.isSuccess(result) && !result.waiting ? ViewTileMessage.SettledQuery({ query }) : undefined
 
 type QueryArgs = { readonly props: ViewTileProps; readonly model: typeof ViewTileModel.Type }
+
+/**
+ * The request the tile's plot overlays read off: the one its data reads, so a width that keeps the
+ * key re-reads no overlay either and the exemplars sit on the buckets the chart draws. None on a
+ * board being edited: the markers' hover cards would sit under the drag.
+ */
+const overlayRequestOf = ({ props, model }: QueryArgs) =>
+	props.isEdit ? Option.none() : pinnedRequestOf(props.gate, model.answered.data)
+
+const categoryOf = (widget: ViewTileProps["widget"]) =>
+	widget.visualization === "chart"
+		? chartCategoryOf(widget.display.chartId ?? CHART_WIDGETS.chart.defaultChartId)
+		: undefined
+
+const isTimeseries = (widget: ViewTileProps["widget"]): boolean => {
+	const category = categoryOf(widget)
+	return category === "line" || category === "area" || category === "bar"
+}
+
+/** The deploys of the one service a timeseries tile is scoped to (`deployScopeOf`). */
+const deployArgsOf = (args: QueryArgs) =>
+	Option.getOrUndefined(
+		Option.map(
+			Option.flatMap(
+				Option.filter(overlayRequestOf(args), () => isTimeseries(args.props.widget)),
+				deployScopeOf,
+			),
+			(scope) => ({ orgId: args.props.orgId, generation: args.props.generation, ...scope }),
+		),
+	)
+
+/** The exemplars a metric tile asked for (`exemplarScopeOf`). */
+const exemplarArgsOf = (args: QueryArgs) =>
+	Option.getOrUndefined(
+		Option.map(
+			Option.flatMap(overlayRequestOf(args), (request) =>
+				exemplarScopeOf(args.props.widget, categoryOf(args.props.widget), request),
+			),
+			(scope) => ({ orgId: args.props.orgId, generation: args.props.generation, ...scope }),
+		),
+	)
+
+/** The tile's plot may get overlays: its chart reports its plot from the first render. */
+const readsOverlays = (args: QueryArgs): boolean =>
+	deployArgsOf(args) !== undefined || exemplarArgsOf(args) !== undefined
+
+const EMPTY_ROWS: ReadonlyArray<Readonly<Record<string, unknown>>> = []
+
+/** The rows the tile charts, once its data answered. */
+const chartRowsOf = (props: ViewTileProps, data: AsyncResult.AsyncResult<unknown, unknown>) => {
+	if (!AsyncResult.isSuccess(data)) return EMPTY_ROWS
+	const ready = toReadyData(data.value, dataSourceTransform(props.widget.dataSource))
+	return ready._tag === "Rows" ? ready.rows : EMPTY_ROWS
+}
+
+const deploysOf = (deploys: AsyncResult.AsyncResult<ReadonlyArray<TileDeploy>, unknown>) =>
+	AsyncResult.isSuccess(deploys) ? deploys.value : []
+
+/**
+ * An overlay read's rows for the request it reads off (`overlayRequestOf`). An answer kept while a
+ * read for something else loads (another service, another query) draws nothing; one kept for the
+ * same thing stays, as the chart's does across a moved window or a Reload.
+ */
+const overlayRowsOf = <A>(
+	result: AsyncResult.AsyncResult<ReadonlyArray<A>, unknown>,
+	answered: Answered[keyof Answered],
+	current: Option.Option<PlannedRequest>,
+	identityOf: (request: PlannedRequest) => Option.Option<string>,
+): ReadonlyArray<A> => {
+	if (!AsyncResult.isSuccess(result)) return []
+	if (!result.waiting) return result.value
+	const kept = Option.flatMap(Option.fromNullishOr(answered), identityOf)
+	const isSameRead =
+		Option.isSome(kept) &&
+		Option.getOrNull(kept) === Option.getOrNull(Option.flatMap(current, identityOf))
+	return isSameRead ? result.value : []
+}
 
 const ViewTileDef = Html.component({
 	name: "DashboardViewTile",
@@ -129,6 +227,17 @@ const ViewTileDef = Html.component({
 				argsOf(props.sparkGate, model.answered.spark, props.generation),
 			onChange: settledOn("spark"),
 		},
+		deploys: { query: ReadTileDeploys, args: deployArgsOf, onChange: settledOn("deploys") },
+		// Every sha a marker's label or its hover card names.
+		commits: {
+			queryMany: GetCommitDetail,
+			args: ({ props, queries }) =>
+				Arr.map(
+					markerShas(tileMarkers(deploysOf(queries.deploys), chartRowsOf(props, queries.data), {})),
+					(sha) => ({ orgId: props.orgId, sha }),
+				),
+		},
+		exemplars: { query: ReadTileExemplars, args: exemplarArgsOf, onChange: settledOn("exemplars") },
 	},
 })
 
@@ -136,6 +245,15 @@ type Impl = Parameters<typeof ViewTileDef.make>[0]
 type H = Parameters<Impl["view"]>[0]
 type Queries = H["queries"]
 type Widget = ViewTileProps["widget"]
+
+/** A commit lookup as the marker card reads it: loading until it answers, its failure by tag. */
+const commitDataOf = (result: Queries["commits"][number]["result"]): CommitData =>
+	AsyncResult.matchWithError(result, {
+		onInitial: (): CommitData => AsyncData.Loading(),
+		onError: (error): CommitData => AsyncData.Failure({ error }),
+		onDefect: (): CommitData => AsyncData.Failure({ error: { tag: "" } }),
+		onSuccess: ({ value }): CommitData => AsyncData.Success({ data: value }),
+	})
 
 const DEFECT = { title: null, message: "The widget's data could not be read", kind: "runtime" } as const
 
@@ -299,7 +417,7 @@ export const ViewTile = ViewTileDef.make({
 			tableSort: { key: null, dir: "desc" },
 			isDetailsOpen: false,
 			isMenuOpen: $.props.isMenuInitiallyOpen,
-			answered: { data: null, spark: null },
+			answered: { data: null, spark: null, deploys: null, exemplars: null },
 		}),
 	update: {
 		GotChartMessage: ($, { message }) => $.evolve({ chart: Chart.update($.model.chart, message) }),
@@ -310,14 +428,24 @@ export const ViewTile = ViewTileDef.make({
 		ChangedDetailsOpen: ($, { open }) => $.evolve({ isDetailsOpen: open }),
 		ChangedMenuOpen: ($, { open }) => $.evolve({ isMenuOpen: open }),
 		SettledQuery: ($, { query }) => {
-			const gate = query === "data" ? $.props.gate : $.props.sparkGate
-			return gate?._tag === "Request"
-				? $.evolve({ answered: { ...$.model.answered, [query]: gate.request } })
-				: $.model
+			// Each read settles on the request it issued: a resize under the answered key keeps that one.
+			const settled =
+				query === "deploys" || query === "exemplars"
+					? overlayRequestOf({ props: $.props, model: $.model })
+					: query === "spark"
+						? pinnedRequestOf($.props.sparkGate, $.model.answered.spark)
+						: pinnedRequestOf($.props.gate, $.model.answered.data)
+			return Option.match(settled, {
+				onNone: () => $.model,
+				onSome: (request) => $.evolve({ answered: { ...$.model.answered, [query]: request } }),
+			})
 		},
 		PickedAction: ($, { value }) => $.emit(ViewTileEvents.PickedAction({ value })),
 		ClickedNarrowRange: ($) => $.emit(ViewTileEvents.NarrowedRange()),
 		ClickedReloadPage: ($) => $.emit(ViewTileEvents.RequestedReloadPage()),
+		// A dot always names a sampled trace; an empty id has no trace to open.
+		ClickedExemplar: ($, exemplar) =>
+			exemplar.traceId === "" ? $.model : $.emit(ViewTileEvents.OpenedTrace(exemplar)),
 	},
 	view: (h, model) => {
 		const props = h.props
@@ -363,6 +491,30 @@ export const ViewTile = ViewTileDef.make({
 				variables: props.variables,
 				sparklineChart: model.sparklineChart,
 				onSparklineChart: (message): Msg => ViewTileMessage.GotSparklineChartMessage({ message }),
+				overlays: !readsOverlays({ props, model })
+					? undefined
+					: {
+							deploys: overlayRowsOf(
+								h.queries.deploys,
+								model.answered.deploys,
+								overlayRequestOf({ props, model }),
+								deployIdentityOf,
+							),
+							commits: Rec.fromEntries(
+								Arr.map(h.queries.commits, (entry) => [
+									entry.args.sha,
+									commitDataOf(entry.result),
+								]),
+							),
+							exemplars: overlayRowsOf(
+								h.queries.exemplars,
+								model.answered.exemplars,
+								overlayRequestOf({ props, model }),
+								(request) =>
+									exemplarIdentityOf(props.widget, categoryOf(props.widget), request),
+							),
+							onExemplar: (exemplar): Msg => ViewTileMessage.ClickedExemplar(exemplar),
+						},
 				errorDetails: (message) =>
 					ErrorDetails(h, {
 						id: `dashboard-error-details-${domId}`,

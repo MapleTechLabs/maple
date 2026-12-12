@@ -518,6 +518,7 @@ const displaySection = (): string =>
 			"| `chartPresentation.seriesStats` | charts | Min/Max/Mean/Last table; costs up to 45% of tile height. |",
 			"| `chartPresentation.tooltip` | charts | `visible` \\| `hidden`. |",
 			"| `chartPresentation.showPoints` | charts | Omit for auto, `true` always, `false` never. |",
+			"| `chartPresentation.exemplars` | line, area | Dots for the sampled traces behind the line, each opening its trace. Drawn only for one unstacked metric query on a gauge or histogram with `avg`, `min`, `max`, `latest` or a percentile. |",
 			"| `stacked` | area, bar | Meaningless on `line`. |",
 			"| `curveType` | line, area | `linear` \\| `monotone`. |",
 			"| `yAxis.logScale`, `softMin`, `softMax`, `fitYAxisToData` | charts | |",

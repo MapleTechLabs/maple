@@ -433,6 +433,38 @@ export const MarkersOverlay = <M>(h: Html.H<M>, options: MarkersOverlayOptions) 
 	})
 }
 
+export type MarkerLayerOptions = Omit<MarkersOverlayOptions, "layout" | "plot"> &
+	Readonly<{
+		markers: ReturnType<typeof commitMarkers>
+		/** `Chart.Model.plot` of a chart drawn with `reportPlot`. */
+		plot: Option.Option<Chart.PlotGeometry>
+	}>
+
+/**
+ * The deploy marker layer of any time chart that reports its plot: the service charts, the API
+ * tab and the dashboard tiles draw it beside the chart, in a box the chart fills.
+ */
+export const MarkerLayer = <M>(h: Html.H<M>, options: MarkerLayerOptions) => {
+	const { markers, plot: maybePlot, ...rest } = options
+	return markers.length === 0
+		? null
+		: Option.match(maybePlot, {
+				onNone: () => null,
+				onSome: (plot) =>
+					MarkersOverlay<M>(h, { ...rest, layout: markerLayout(markers, plot), plot }),
+			})
+}
+
+/**
+ * A chart and the layers drawn over its plot (deploy markers, exemplar dots): the box the chart
+ * fills, so a layer placed by the chart's plot geometry lines up as is.
+ */
+export const PlotLayers = <M>(
+	h: Html.H<M>,
+	chart: View.Content<M>,
+	layers: ReadonlyArray<View.Content<M> | null>,
+) => h.div.class("relative h-full min-h-0 w-full").children(chart, layers)
+
 // GRID
 
 export type GridState = Readonly<{
@@ -458,21 +490,15 @@ const EMPTY_CHART = Chart.init()
 
 const ChartBody = <M>(h: Html.H<M>, input: GridInput<M>, chart: ChartConfig, context: GridContext) => {
 	const chartModel = input.charts[chart.id] ?? EMPTY_CHART
-	const overlay =
-		input.markers.length === 0
-			? null
-			: Option.match(chartModel.plot, {
-					onNone: () => null,
-					onSome: (plot) =>
-						MarkersOverlay<M>(h, {
-							layout: markerLayout(input.markers, plot),
-							plot,
-							scope: `markers-${chart.id}`,
-							card: input.markerCard,
-							toneOf: input.markerTone,
-						}),
-				})
-	return h.div.class("relative h-full min-h-0 w-full").children(
+	const overlay = MarkerLayer<M>(h, {
+		markers: input.markers,
+		plot: chartModel.plot,
+		scope: `markers-${chart.id}`,
+		card: input.markerCard,
+		toneOf: input.markerTone,
+	})
+	return PlotLayers(
+		h,
 		FixedMetricChart(h, {
 			model: chartModel,
 			onMessage: (message) => input.onChart(chart.id, message),
@@ -483,8 +509,7 @@ const ChartBody = <M>(h: Html.H<M>, input: GridInput<M>, chart: ChartConfig, con
 			reportPlot: true,
 		}),
 		// Beside the chart, not its `overlay`: the plot box fills this wrapper, so the geometry lines up.
-		overlay,
-		LinkedCursorOverlay(h, chart.id),
+		[overlay, LinkedCursorOverlay(h, chart.id)],
 	)
 }
 

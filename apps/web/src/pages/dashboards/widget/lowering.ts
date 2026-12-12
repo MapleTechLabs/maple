@@ -17,7 +17,8 @@ import {
 	makeQueryDataSource,
 	makeStaticDataSource,
 } from "@maple/widgets/dashboard"
-import { fromPanelType, toPanelType } from "../model/kit/chart-registry"
+import { chartCategoryOf, fromPanelType, toPanelType } from "../model/kit/chart-registry"
+import { exemplarQueryOf } from "../kit/tile-overlays"
 import {
 	deriveDefaultWidgetTitle,
 	hasActiveGroupBy,
@@ -162,6 +163,7 @@ export const toInitialState = (widget: Widget): EditorState => {
 		legendPosition:
 			presentation?.legend === undefined && panel === "pie" ? "right" : legendOf(presentation?.legend),
 		seriesStatsEnabled: presentation?.seriesStats ?? false,
+		exemplarsEnabled: presentation?.exemplars ?? false,
 		pointsMode: pointsModeFromShowPoints(presentation?.showPoints),
 		thresholds: Arr.map(widget.display.thresholds ?? [], ({ value, color }) => ({ value, color })),
 		statAggregate: isScalar
@@ -184,6 +186,29 @@ export const toInitialState = (widget: Widget): EditorState => {
 type QueryCapabilities = Readonly<{ comparison: boolean; formulas: boolean }>
 
 const NO_QUERY_CAPABILITIES: QueryCapabilities = { comparison: false, formulas: false }
+
+/**
+ * Whether the builder's chart can carry exemplar dots: the rail offers them, and Apply keeps them,
+ * only then, and only on the query builder (a Raw SQL or PromQL source reads none).
+ * `logScale` is the stored widget's y axis, which the editor keeps and the dots cannot sit on.
+ */
+export const offersExemplars = (
+	state: Pick<EditorState, "visualization" | "chartId" | "stacked" | "queries" | "formulas" | "queryFixed">,
+	logScale: boolean,
+): boolean =>
+	state.visualization === "chart" &&
+	!state.queryFixed &&
+	Option.isSome(
+		exemplarQueryOf(state.queries, {
+			category: chartCategoryOf(state.chartId),
+			stacked: state.stacked,
+			logScale,
+			formulaCount: state.formulas.length,
+		}),
+	)
+
+/** The stored widget draws its y axis on a log scale. */
+export const hasLogAxis = (widget: Widget): boolean => widget.display.yAxis?.logScale === true
 
 /** What a panel's query set keeps when lowered: the rail offers comparison and formulas only here. */
 export const queryCapabilitiesOf = (
@@ -528,6 +553,7 @@ const displayOf = (widget: Widget, state: EditorState, isSql: boolean): Display 
 	)
 	const { chartId } = fromPanelType(panelOf(state), state.chartId)
 	const title = Str.trim(state.title)
+	const { exemplars: _exemplars, ...storedPresentation } = widget.display.chartPresentation ?? {}
 	const description = Str.trim(state.description)
 	// An absent preference is an `undefined` key here; the write's JSON round trip drops it.
 	return {
@@ -541,10 +567,14 @@ const displayOf = (widget: Widget, state: EditorState, isSql: boolean): Display 
 					: deriveDefaultWidgetTitle(state.queries),
 		description: description === "" ? undefined : description,
 		chartPresentation: {
-			...widget.display.chartPresentation,
+			...storedPresentation,
 			legend,
 			seriesStats: state.seriesStatsEnabled,
 			showPoints,
+			// Raw SQL and PromQL keep the builder's queries in the draft, and their request has no exemplars.
+			...(!isSql && state.exemplarsEnabled && offersExemplars(state, hasLogAxis(widget))
+				? { exemplars: true }
+				: undefined),
 		},
 		...(chartId === undefined ? undefined : { chartId }),
 		...ownDisplayOf(widget, state, isSql),

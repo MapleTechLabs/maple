@@ -27,6 +27,8 @@ import {
 	ReadVariableOptions,
 } from "../../../queries/dashboard-view"
 import { ReadTemplateTile } from "../../../queries/dashboard-templates"
+import { ReadTileDeploys, ReadTileExemplars } from "../../../queries/dashboard-overlays"
+import { GetCommitDetail } from "../../../kit/CommitCard"
 import { ReadSessionGrants } from "../../../queries/session-grants"
 import { EDITOR, RESPONSES, VIEW_NOW, type ViewCase } from "../view-states"
 import type { ViewModel, ViewProps } from "./def"
@@ -97,6 +99,10 @@ const tileLayer = (c: ViewCase) => {
 /** A lab's own answers in place of the baselines' (the Google Cloud board's series and options). */
 export type FixtureReads = Readonly<{
 	tiles?: Layer.Layer<ReadTemplateTile>
+	/** What the tiles draw over their plots; no deploys, no exemplars and unanswered commits by default. */
+	deploys?: Layer.Layer<ReadTileDeploys>
+	exemplars?: Layer.Layer<ReadTileExemplars>
+	commits?: Layer.Layer<GetCommitDetail>
 	variableOptions?: Layer.Layer<ReadVariableOptions>
 	/** The live board, in place of the case's one answer (a bench whose drops move the board). */
 	live?: Layer.Layer<LiveDashboardBoard>
@@ -123,6 +129,9 @@ const fixtureData = (c: ViewCase, reads: FixtureReads = {}) =>
 		reads.isChartReady === true ? ReadThemeColors.layer : ReadThemeColors.toLayer(() => Stream.never),
 		reads.isChartReady === true ? LoadChartRuntime.layer : LoadChartRuntime.toLayer(() => Effect.never),
 		reads.tiles ?? tileLayer(c),
+		reads.deploys ?? ReadTileDeploys.toLayer(() => Effect.succeed([])),
+		reads.exemplars ?? ReadTileExemplars.toLayer(() => Effect.succeed([])),
+		reads.commits ?? GetCommitDetail.toLayer(() => Effect.never),
 		reads.variableOptions ?? ReadVariableOptions.toLayer(() => Effect.never),
 		SaveBoardTimeRange.toLayer(() => Effect.never),
 		SaveBoardRefreshInterval.toLayer(() => Effect.never),

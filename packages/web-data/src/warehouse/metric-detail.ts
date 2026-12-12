@@ -24,6 +24,8 @@ const MetricDetailRequestInput = Schema.Struct({
 	startTime: WarehouseDateTimeString,
 	endTime: WarehouseDateTimeString,
 	query: MetricsQueryDraftSchema,
+	/** The chart's width in points, when it buckets by width (a dashboard tile): the same buckets. */
+	maxDataPoints: Schema.optional(Schema.Int.check(Schema.isGreaterThan(0))),
 	/** Exemplars only: one heatmap cell, (lower, upper] in its time bucket. */
 	cell: Schema.optional(
 		Schema.Struct({
@@ -48,7 +50,12 @@ const chartScope = Effect.fn("QueryEngine.metricChartScope")(function* (
 	const built = buildTimeseriesQuerySpec({ ...input.query })
 	if (built.query === null)
 		return yield* invalidWarehouseInput(operation, built.error ?? "Invalid metric query")
-	const spec = resolveTimeseriesBucketSpec(built.query, input.startTime, input.endTime)
+	const spec = resolveTimeseriesBucketSpec(
+		built.query,
+		input.startTime,
+		input.endTime,
+		input.maxDataPoints === undefined ? undefined : { maxDataPoints: input.maxDataPoints },
+	)
 	if (spec.kind !== "timeseries" || spec.source !== "metrics") {
 		return yield* invalidWarehouseInput(operation, "Not a metrics query")
 	}

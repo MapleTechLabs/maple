@@ -25,6 +25,8 @@ import {
 } from "../../../queries/dashboard-view"
 import { ReadSessionGrants } from "../../../queries/session-grants"
 import { ReadTemplateTile } from "../../../queries/dashboard-templates"
+import { ReadTileDeploys, ReadTileExemplars } from "../../../queries/dashboard-overlays"
+import { GetCommitDetail } from "../../../kit/CommitCard"
 import { ReadVariableOptions } from "../../../queries/dashboard-view"
 import {
 	boardOf,
@@ -119,6 +121,7 @@ const tileOf = (h: H, frame: Frame, document: DashboardDocument, isExpanded = fa
 		return ViewTile(h, {
 			key: isExpanded ? `expanded-${widget.id}` : widget.id,
 			props: {
+				orgId: props.context.orgId,
 				widget,
 				gate: plan.gate,
 				sparkGate: plan.sparkGate,
@@ -141,6 +144,7 @@ const tileOf = (h: H, frame: Frame, document: DashboardDocument, isExpanded = fa
 						ViewMessage.PickedWidgetAction({ widgetId: widget.id, value }),
 					NarrowedRange: () => ViewMessage.ClickedNarrowRange({ widgetId: widget.id }),
 					RequestedReloadPage: () => ViewMessage.ClickedReloadPage(),
+					OpenedTrace: (exemplar) => ViewMessage.ClickedExemplar(exemplar),
 				}),
 		})
 	}
@@ -566,6 +570,9 @@ export const viewPageLayers = [
 	ReadThemeColors.layer,
 	LoadChartRuntime.layer,
 	ReadTemplateTile.layer,
+	ReadTileDeploys.layer,
+	ReadTileExemplars.layer,
+	GetCommitDetail.layer,
 	ReadVariableOptions.layer,
 	SaveBoardTimeRange.layer,
 	SaveBoardRefreshInterval.layer,

@@ -287,6 +287,7 @@ const V2ChartPresentation = Schema.Struct({
 	showPoints: optional(Schema.Boolean),
 	fillNulls: optional(Schema.Union([Schema.Number, Schema.Literal(false)])),
 	compareToPreviousPeriod: optional(Schema.Boolean),
+	exemplars: optional(Schema.Boolean),
 }).pipe(
 	Schema.encodeKeys({
 		seriesStats: "series_stats",

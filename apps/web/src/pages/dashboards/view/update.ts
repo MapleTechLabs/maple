@@ -2,7 +2,8 @@
 // @effect-diagnostics experimentalApiUsage:off
 /** The dashboard view's update: reads are queries, the URL owns the viewer controls, writes are Commands. */
 import { Array as Arr, Option } from "effect"
-import { ReconnectOrgCollections } from "../../../app-requests"
+import { Navigate, ReconnectOrgCollections } from "../../../app-requests"
+import { AppRoute, hrefOf } from "../../../route"
 import {
 	boardOf,
 	documentOf,
@@ -106,6 +107,13 @@ export const update: Impl["update"] = {
 	CompletedReloadSpin: ($, { version }) =>
 		version === $.model.refreshVersion ? $.evolve({ isReloading: false }) : $.model,
 	ClickedReloadPage: ($) => $.run(ReloadViewPage.make({})),
+	ClickedExemplar: ($, { traceId, spanId }) =>
+		$.run(
+			Navigate.make({
+				url: hrefOf(AppRoute.Trace({ traceId, search: { spanId } })),
+				isReplace: false,
+			}),
+		),
 	...writeUpdate,
 	...variableUpdate,
 	...sectionUpdate,

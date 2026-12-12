@@ -15,7 +15,7 @@ import { Array as Arr, String as Str } from "effect"
 import { toPanelType } from "../model/kit/chart-registry"
 import { widgetTimeRangeLabel } from "../kit/time-range-label"
 import type { EditorState } from "./editor-state"
-import { queryCapabilitiesOf } from "./lowering"
+import { hasLogAxis, offersExemplars, queryCapabilitiesOf } from "./lowering"
 import { PRESET_VALUES } from "../../../kit/time-controls"
 import { TimeRangePicker, TimeRangePickerEvents } from "../../../kit/TimeRangePicker"
 import type { EditorH, EditorR, EditorView } from "./editor"
@@ -249,7 +249,7 @@ export const queryOptions = (h: EditorH, state: EditorState): ReadonlyArray<Cont
 		: []
 
 /** Stacking on bar and area, curve and points on line and area. */
-const timeseriesSettings = (h: EditorH, state: EditorState): ReadonlyArray<Content> => {
+const timeseriesSettings = (h: EditorH, v: EditorView, state: EditorState): ReadonlyArray<Content> => {
 	const panel = toPanelType(state.visualization, state.chartId)
 	const isStackable = panel === "bar" || panel === "area"
 	const isCurved = panel === "line" || panel === "area"
@@ -299,6 +299,19 @@ const timeseriesSettings = (h: EditorH, state: EditorState): ReadonlyArray<Conte
 		divider(h),
 		unitField(h, state),
 		legendField(h, state),
+		...(v.model.sourceMode === "builder" && offersExemplars(state, hasLogAxis(v.widget))
+			? [
+					railSetting(h, "exemplars", "Exemplars", false, [
+						checkboxRow(
+							h,
+							"qb-exemplars",
+							"Show the sampled traces behind the line",
+							state.exemplarsEnabled,
+							Msg.ToggledExemplars(),
+						),
+					]),
+				]
+			: []),
 		thresholds(h, state),
 		...queryOptions(h, state),
 	]
@@ -315,7 +328,7 @@ export const settingsRail = (h: EditorH, v: EditorView) => {
 		divider(h),
 		typePicker(h, state),
 		...(panel === "line" || panel === "bar" || panel === "area"
-			? timeseriesSettings(h, state)
+			? timeseriesSettings(h, v, state)
 			: typeSettings(h, v, panel)),
 	)
 }
