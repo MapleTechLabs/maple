@@ -45,7 +45,14 @@ describe("the service panel's Infrastructure tab", () => {
 })
 
 describe("the map's service node", () => {
-	const nodeHtml = (props: Partial<ServiceNodeData> = {}) =>
+	const nodeHtml = (
+		props: Partial<ServiceNodeData> = {},
+		peak: Pick<ServiceNodeData, "kind" | "throughput" | "hasSampling"> = {
+			kind: "service",
+			throughput: 10,
+			hasSampling: false,
+		},
+	) =>
 		effectUiHtml((h) =>
 			ServiceMapNode(
 				h,
@@ -62,7 +69,7 @@ describe("the map's service node", () => {
 					selected: false,
 					...props,
 				},
-				10,
+				peak,
 			),
 		)
 
@@ -77,6 +84,31 @@ describe("the map's service node", () => {
 		expect(html).toContain(">7<")
 		expect(html).toContain('aria-valuemax="10"')
 		expect(html).toContain('aria-valuenow="1"')
+	})
+
+	it("uses the busiest node's actual unit and sampling marker on mixed maps", async () => {
+		const dbPeak = { kind: "database", throughput: 10, hasSampling: true } as const
+		const service = await nodeHtml({}, dbPeak)
+		expect(service).toContain('title="Throughput · busiest node on this map ~10 calls/s"')
+		expect(service).toContain('aria-valuetext="1 req/s, busiest node ~10 calls/s"')
+		const database = await nodeHtml({ kind: "database" }, dbPeak)
+		expect(database).toContain('aria-valuetext="1 calls/s, busiest node ~10 calls/s"')
+	})
+
+	it("omits a meaningless meter only when the entire map is idle", async () => {
+		const idle = { kind: "service", throughput: 0, hasSampling: false } as const
+		const html = await nodeHtml(idle, idle)
+		expect(html).toContain("No traffic in this window")
+		expect(html).not.toContain('role="meter"')
+		expect(html).not.toContain("busiest node")
+		expect(await nodeHtml(idle)).toContain('aria-valuetext="0 req/s, busiest node 10 req/s"')
+	})
+
+	it("lets the collapsed namespace expand hint apply to the rate row", async () => {
+		const html = await nodeHtml({ kind: "namespaceAggregate", nsMemberCount: 2 })
+		expect(html).toContain('title="Collapsed namespace. Click to expand"')
+		expect(html).not.toContain('title="Throughput')
+		expect(html).toContain('role="meter"')
 	})
 
 	it("distinguishes a single p50 from a weighted average across environments", async () => {

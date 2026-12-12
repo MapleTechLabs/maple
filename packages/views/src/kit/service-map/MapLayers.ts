@@ -29,7 +29,10 @@ export const MapNodesLayer = <M>(
 	toMessage: (message: Message) => M,
 	draggingId: string | null,
 ) => {
-	const peak = Arr.reduce(graph.nodes, 0, (max, node) => Math.max(max, node.data.throughput))
+	// A service and a database may share the scale but use different units.
+	const busiest = Arr.reduce(graph.nodes, graph.nodes[0], (current, node) =>
+		!current || node.data.throughput > current.data.throughput ? node : current,
+	)
 	return NodesLayer(h).children(
 		...NamespaceBoxes(h, graph, positions, measured, (namespace) =>
 			toMessage(Message.ClickedCollapseNamespace({ namespace })),
@@ -42,7 +45,9 @@ export const MapNodesLayer = <M>(
 				position: positionOf(positions, node),
 				measured: measured[node.id] !== undefined,
 				onClick: toMessage(Message.ClickedNode({ nodeId: node.id })),
-			}).children(ServiceMapNode(h, node.id, nodeData(graph, node, selectedId, colorMode), peak)),
+			}).children(
+				ServiceMapNode(h, node.id, nodeData(graph, node, selectedId, colorMode), busiest?.data),
+			),
 		),
 	)
 }

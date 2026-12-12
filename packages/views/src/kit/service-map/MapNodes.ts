@@ -52,16 +52,26 @@ const tintedCard = (color: string, tint: number, border: number, selected: boole
 	return selected ? { ...base, "box-shadow": `0 0 0 3px ${withAlpha(color, 0.16)}` } : base
 }
 
-const throughputRow = <M>(h: Html.H<M>, data: ServiceNodeData, peak: number) => {
+type Throughput = Pick<ServiceNodeData, "kind" | "throughput" | "hasSampling">
+
+const rateUnit = (data: Throughput) => (data.kind === "database" ? "calls/s" : "req/s")
+
+const throughputRow = <M>(h: Html.H<M>, data: ServiceNodeData, peak: Throughput | undefined) => {
+	if (!peak || peak.throughput <= 0) {
+		return Typography(h, { size: "2xs", tone: "muted" }).children("No traffic in this window")
+	}
 	const color = getServiceMapNodeColor(data, data.colorMode ?? "service")
-	const unit = data.kind === "database" ? "calls/s" : "req/s"
-	const fraction = peak > 0 ? Math.max(0, data.throughput) / peak : 0
+	const fraction = Math.max(0, data.throughput) / peak.throughput
 	const value = rateText(data.throughput, data.hasSampling)
+	const unit = rateUnit(data)
+	const peakText = `${rateText(peak.throughput, peak.hasSampling)} ${rateUnit(peak)}`
 	return HStack(h, { gap: "2", justify: "between" })
-		.attr(
-			"title",
-			`${data.hasSampling ? "Estimated throughput" : "Throughput"} · busiest node on this map ${formatRate(peak)}/s`,
-		)
+		.attrs({
+			title:
+				data.kind === "namespaceAggregate"
+					? undefined
+					: `${data.hasSampling ? "Estimated throughput" : "Throughput"} · busiest node on this map ${peakText}`,
+		})
 		.children(
 			HStack(h, { align: "baseline", gap: "1", className: "whitespace-nowrap" }).children(
 				h.span.class("text-sm font-semibold tabular-nums text-foreground").children(value),
@@ -73,9 +83,9 @@ const throughputRow = <M>(h: Html.H<M>, data: ServiceNodeData, peak: number) => 
 					role: "meter",
 					"aria-label": "Throughput relative to the busiest node",
 					"aria-valuemin": "0",
-					"aria-valuemax": String(peak > 0 ? peak : 1),
+					"aria-valuemax": String(peak.throughput),
 					"aria-valuenow": String(data.throughput),
-					"aria-valuetext": `${value} ${unit} of ${formatRate(peak)}/s peak`,
+					"aria-valuetext": `${value} ${unit}, busiest node ${peakText}`,
 				})
 				.children(
 					h.div
@@ -170,7 +180,7 @@ const planetscaleRow = <M>(
 
 const cardClass = "w-56 cursor-pointer overflow-hidden rounded-xl border bg-card px-3 py-2.5 shadow-raised"
 
-const card = <M>(h: Html.H<M>, data: ServiceNodeData, peak: number) => {
+const card = <M>(h: Html.H<M>, data: ServiceNodeData, peak: Throughput | undefined) => {
 	const {
 		errorRate,
 		avgLatencyMs,
@@ -286,7 +296,12 @@ const card = <M>(h: Html.H<M>, data: ServiceNodeData, peak: number) => {
 }
 
 /** The card for the node's kind inside the focus-dim wrapper. */
-export const ServiceMapNode = <M>(h: Html.H<M>, id: string, data: ServiceNodeData, peak: number) =>
+export const ServiceMapNode = <M>(
+	h: Html.H<M>,
+	id: string,
+	data: ServiceNodeData,
+	peak: Throughput | undefined,
+) =>
 	h.div
 		.class(cn("transition-opacity duration-200", data.dimmed && "opacity-25"))
 		.children(...handles(h, id), card(h, data, peak))
