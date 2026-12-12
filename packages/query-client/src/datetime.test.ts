@@ -463,6 +463,32 @@ describe("isAlertRuleDue", () => {
 		// A 3-minute rule claimed in minute 1000 is due in minute 1004 whatever its phase.
 		expect(isAlertRuleDue({ ...base, lastClaimedAt: claimedAt, windowEndMs: minute(1004) })).toBe(true)
 	})
+
+	it("covers a phase change within the original interval", () => {
+		const intervalMinutes = 5
+		const input = { ...base, phaseKey: "shared", intervalMinutes }
+		// Deploy at any offset since the last per-rule claim. No gap should
+		// exceed five minutes and all rules converge onto the new phase.
+		const settled = new Set<number>()
+		for (let age = 1; age <= intervalMinutes; age++) {
+			let last = 1000 - age
+			for (let n = 1000; n < 1015; n++) {
+				if (
+					isAlertRuleDue({
+						...input,
+						ruleId: `rule-${age}`,
+						lastClaimedAt: minute(last) + 17_000,
+						windowEndMs: minute(n),
+					})
+				) {
+					expect(n - last).toBeLessThanOrEqual(intervalMinutes)
+					last = n
+					if (n >= 1005) settled.add(n)
+				}
+			}
+		}
+		expect(settled.size).toBe(2)
+	})
 })
 
 describe("bucketTimeline", () => {
