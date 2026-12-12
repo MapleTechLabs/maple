@@ -29,6 +29,7 @@ import {
 	kindTable,
 	statusOf,
 	summaryLine,
+	cappedWithoutMatch,
 	fleetCappedLine,
 	windowText,
 } from "../lib/infra-render"
@@ -297,6 +298,8 @@ export function registerListInfraTool(server: McpToolRegistrar) {
 				)
 			}
 			const nonEmpty = Arr.filter(output.sections, (section) => section.rows.length > 0)
+			// With nothing shown at all, the empty state's hints carry these instead.
+			if (nonEmpty.length > 0) notices.push(...cappedWithoutMatch(output.sections))
 			const window = { start_time: output.timeRange.start, end_time: output.timeRange.end }
 			const blocks: Array<DocBlock> = Arr.flatMap(nonEmpty, (section) => {
 				return [

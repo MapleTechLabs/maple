@@ -3,6 +3,7 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest"
 import { Schema, Array as Arr, String as Str } from "effect"
 import { InspectInfraOutput, ListInfraOutput } from "@maple/domain/mcp-outputs"
 import type { McpToolResult } from "../types"
+import { cappedWithoutMatch } from "../../lib/infra-render"
 import { installFakeWarehouse, restoreWarehouse, type FixtureRule } from "../../__evals__/fake-warehouse"
 import { makeEvalRuntime, markdown, runToolDirect, type EvalRuntime } from "../../__evals__/eval-runtime"
 import {
@@ -327,6 +328,20 @@ describe("inspect_infra cloud kinds", () => {
 		expect(markdown(listed)).toContain("The read stopped at its row limit for sqs")
 		// A search with no match says the same instead of a bare "nothing matched".
 		expect(markdown(searched)).toContain("a name missing here may still exist")
+	})
+
+	it("keeps a capped fleet's warning when only another kind matches the search", () => {
+		const row = { name: CLOUD_WORLD.cloudRunService }
+		const notices = cappedWithoutMatch([
+			{ kind: "aws_resources", rows: [], truncated: false, fleetCapped: ["sqs"] },
+			{ kind: "gcp_workloads", rows: [row], truncated: false, fleetCapped: ["cloudRun"] },
+			{ kind: "supabase_projects", rows: [], truncated: false },
+		])
+		// The matched section prints its own warning; the one with no rows is not shown at all.
+		expect(notices).toHaveLength(1)
+		expect(notices[0]).toContain(
+			"No AWS resources matched, but the read stopped at its row limit for sqs",
+		)
 	})
 
 	it("points at list_infra when the resource does not exist", async () => {

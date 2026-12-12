@@ -500,6 +500,17 @@ export const fleetCappedLine = (section: InfraKindSection): Option.Option<string
 			`The read stopped at its row limit for ${Arr.join(tabs, ", ")}: the rows and counts cover part of that fleet, and a name missing here may still exist.`,
 	)
 
+/** A capped fleet with no match gets no section of its own: its warning is still owed. */
+export const cappedWithoutMatch = (sections: ReadonlyArray<InfraKindSection>): Array<string> =>
+	Arr.flatMap(sections, (section) =>
+		section.rows.length > 0
+			? []
+			: Arr.map(
+					Option.toArray(fleetCappedLine(section)),
+					(line) => `No ${KIND_NOUN[section.kind]} matched, but ${Str.uncapitalize(line)}`,
+				),
+	)
+
 export const summaryLine = (section: InfraKindSection, status?: string): string => {
 	const s = section.summary
 	const showing = section.rows.length
