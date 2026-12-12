@@ -944,32 +944,19 @@ describe("a sample with no span", () => {
 	}
 	// A span id that names a span the read did not return: this one still waits.
 	const missingSpan = sampleRow("s3", "PaymentDeclined", "Card declined", FRAMES)
-	// A span id with no trace id can never be looked up, so waiting for it would never end.
+	// A span stored without a trace id: the span read is keyed by both ids, so it has no span either.
 	const spanIdOnly: GroupingSampleRow = {
 		...sampleRow("s4", "PaymentDeclined", "Card declined", FRAMES),
 		traceId: Option.none(),
 	}
 
-	it("keys on its own row, beside the span sample of the same error", () => {
-		const entries = computeSampleInputs([onSpan, spanless, missingSpan], [spanRow("s1")])
-		expect(Arr.map(entries, (entry) => entry.fingerprintHash)).toEqual(["s1", "s2"])
-		const [withSpan, without] = entries
-		expect(withSpan?.input.span).toEqual({ kind: "Internal", name: "render" })
-		expect(without?.input.span).toBeUndefined()
-		expect(without?.debugIds.size).toBe(0)
-		// Type, message and stack decide the key, so the two land in one group.
-		expect(without === undefined ? "" : groupingKey(without.input)).toBe(
-			withSpan === undefined ? "?" : groupingKey(withSpan.input),
-		)
+	// Its row cannot say whether a span with a custom `maple.fingerprint` wrote it, so no key is guessed.
+	it("is left out, like a sample whose span was not found", () => {
+		const entries = computeSampleInputs([onSpan, spanless, missingSpan, spanIdOnly], [spanRow("s1")])
+		expect(Arr.map(entries, (entry) => entry.fingerprintHash)).toEqual(["s1"])
 	})
 
-	it("keys on its own row when it names a span but no trace", () => {
-		const entries = computeSampleInputs([spanIdOnly], [spanRow("s1")])
-		expect(Arr.map(entries, (entry) => entry.fingerprintHash)).toEqual(["s4"])
-		expect(entries[0]?.input.span).toBeUndefined()
-	})
-
-	it("is keyed by the tick without a span read for it", async () => {
+	it("is not keyed by the tick, and no span is read for it", async () => {
 		const spanReads: Array<ReadonlyArray<string>> = []
 		const keyed = await Effect.runPromise(
 			Effect.gen(function* () {
@@ -977,7 +964,7 @@ describe("a sample with no span", () => {
 				yield* resolveGroupingSiblings(
 					(run) => database.execute(run),
 					{
-						samples: () => Effect.succeed([onSpan, spanless]),
+						samples: () => Effect.succeed([onSpan, spanless, spanIdOnly]),
 						spans: (rows) =>
 							Effect.sync(() => {
 								spanReads.push(Arr.map(rows, (row) => row.fingerprintHash))
@@ -986,7 +973,7 @@ describe("a sample with no span", () => {
 					},
 					{
 						orgId: ORG,
-						hashes: ["s1", "s2"],
+						hashes: ["s1", "s2", "s4"],
 						nowMs: NOW,
 						grouping: DEFAULT_ORG_GROUPING,
 						lineage: new Map(),
@@ -1003,8 +990,7 @@ describe("a sample with no span", () => {
 				return rows
 			}).pipe(Effect.provide(createTestDb(createdDbs).layer)),
 		)
-		expect(Arr.map(keyed, (row) => row.fingerprintHash)).toEqual(["s1", "s2"])
-		expect(keyed[1]?.groupingKey).toBe(keyed[0]?.groupingKey)
+		expect(Arr.map(keyed, (row) => row.fingerprintHash)).toEqual(["s1"])
 		expect(spanReads).toEqual([["s1"]])
 	})
 

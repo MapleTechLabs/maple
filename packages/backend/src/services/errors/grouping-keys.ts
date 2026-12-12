@@ -88,20 +88,17 @@ export interface SampleInput {
 	readonly lookupFailed?: boolean
 }
 
-/**
- * The trace and span a sample was recorded on, `None` when it has no span to read. A span id
- * with no trace id counts as none: the span read is keyed by both, so it could never be found.
- */
+/** The trace and span a sample was recorded on, `None` when it names no span to read. */
 export const sampleSpanRef = (
 	sample: GroupingSampleRow,
 ): Option.Option<{ readonly traceId: string; readonly spanId: string }> =>
 	Option.all({ traceId: sample.traceId, spanId: sample.spanId })
 
 /**
- * What the grouping key reads for each sample. A sample whose span was not found is left
- * out: its `maple.fingerprint` is unknown, and grouping it could undo a split the user
- * chose. It is tried again when the hash next occurs. A sample recorded with no span has
- * none to wait for, so it keys on what its own row carries: type, message and stack.
+ * What the grouping key reads for each sample whose span was found. A sample without its
+ * span is left out: its `maple.fingerprint` is unknown, and grouping it could undo a split
+ * the user chose. It is tried again when the hash next occurs. A sample that names no span
+ * is left out too: its row does not say whether a span with a custom fingerprint wrote it.
  */
 export const computeSampleInputs = (
 	samples: ReadonlyArray<GroupingSampleRow>,
@@ -109,24 +106,11 @@ export const computeSampleInputs = (
 ): Array<SampleInput> => {
 	const spanOf = new Map(Arr.map(spans, (span) => [`${span.traceId}:${span.spanId}`, span] as const))
 	return Arr.flatMap(samples, (sample) => {
-		const ref = sampleSpanRef(sample)
-		if (Option.isNone(ref)) {
-			return [
-				{
-					fingerprintHash: sample.fingerprintHash,
-					input: {
-						serviceName: sample.serviceName,
-						exceptionType: sample.exceptionType,
-						statusMessage: sample.statusMessage,
-						exceptionStacktrace: sample.exceptionStacktrace,
-					},
-					serviceVersion: sample.serviceVersion,
-					// Debug ids ride the span's exception event; without a span there are none.
-					debugIds: new Map<string, string>(),
-				},
-			]
-		}
-		const span = spanOf.get(`${ref.value.traceId}:${ref.value.spanId}`)
+		const span = Option.getOrUndefined(
+			Option.flatMapNullishOr(sampleSpanRef(sample), (ref) =>
+				spanOf.get(`${ref.traceId}:${ref.spanId}`),
+			),
+		)
 		if (span === undefined) return []
 		const customFingerprint = resolveCustomFingerprint(
 			exceptionEventAttribute(span, "maple.fingerprint"),
@@ -361,8 +345,9 @@ export const warehouseGroupingReads = (
 			{ profile: "list", context: `${context}Samples` },
 		),
 	spans: (samples) => {
+		// A sample that names no span has none to read, and an empty id list is not valid SQL.
 		const sorted = Arr.sort(
-			samples,
+			Arr.filter(samples, (sample) => Option.isSome(sampleSpanRef(sample))),
 			Order.mapInput(Order.Number, (sample: GroupingSampleRow) =>
 				DateTime.toEpochMillis(sample.timestamp),
 			),

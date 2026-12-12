@@ -291,6 +291,44 @@ describe("errorDetail", () => {
 		}),
 	)
 
+	it.effect("reads occurrences with no span when the anchored sample starts before the summary", () =>
+		Effect.gen(function* () {
+			const captured: CapturedCalls = { pipeCalls: [] }
+			// Last seen one hour into the summary, so the six-hour sample starts five hours before it.
+			const result = yield* errorDetail({
+				fingerprintHash: "123",
+				timeRange: { startTime: "2026-04-08 00:00:00", endTime: "2026-04-08 06:00:00" },
+				anchorWithin: { startTime: "2026-04-01 00:00:00", endTime: "2026-05-01 00:00:00" },
+			}).pipe(
+				Effect.provide(
+					makeLayer(
+						makeMockExecutor(captured, [], {
+							errorFingerprintSummary: [summaryRow({ lastSeen: "2026-04-01 01:00:00" })],
+							errorDetailSpanlessOccurrences: [
+								{
+									timestamp: "2026-03-31 23:00:00",
+									traceId: "",
+									serviceName: "worker",
+									errorLabel: "TimeoutError",
+									exceptionType: "TimeoutError",
+									exceptionMessage: "job timed out",
+								},
+							],
+						}),
+					),
+				),
+			)
+			const read = Option.getOrThrow(
+				Arr.findFirst(captured.pipeCalls, (c) => c.pipe === "errorDetailSpanlessOccurrences"),
+			)
+			assert.include(String(read.params.sql), "2026-03-31 19:00:00")
+			assert.deepStrictEqual(
+				Arr.map(result.spanlessOccurrences ?? [], (o) => o.timestamp),
+				["2026-03-31T23:00:00.000Z"],
+			)
+		}),
+	)
+
 	it.effect("labels an exception-less error by its span and lists error logs first", () =>
 		Effect.gen(function* () {
 			const captured: CapturedCalls = { pipeCalls: [] }

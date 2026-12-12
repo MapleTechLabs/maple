@@ -288,7 +288,7 @@ export const errorDetail = Effect.fn("Observability.errorDetail")(function* (inp
 			return { traces, logsResults, related }
 		})
 
-	// Only read when the summary counted an occurrence with no span, so data that has none pays nothing.
+	// Skipped when the summary covers the sample window and counted none, so data that has none pays nothing.
 	const fetchSpanless = (sampleRange: TimeRange) =>
 		executor
 			.compiledQuery(
@@ -413,8 +413,12 @@ export const errorDetail = Effect.fn("Observability.errorDetail")(function* (inp
 		}),
 	})
 
-	const hasSpanless = Option.exists(summaryRow, (row) => row.spanlessCount > 0)
-	const spanlessOccurrences = hasSpanless ? yield* fetchSpanless(sampleRange) : []
+	// The summary's count only speaks for its own window: an anchored sample can reach outside it.
+	const summaryCoversSample =
+		parseWarehouseDateTime(sampleRange.startTime) >= parseWarehouseDateTime(summaryRange.startTime) &&
+		parseWarehouseDateTime(sampleRange.endTime) <= parseWarehouseDateTime(summaryRange.endTime)
+	const mayHaveSpanless = !summaryCoversSample || Option.exists(summaryRow, (row) => row.spanlessCount > 0)
+	const spanlessOccurrences = mayHaveSpanless ? yield* fetchSpanless(sampleRange) : []
 
 	const error = identityOf(traces[0], Option.getOrUndefined(summaryRow))
 	const output: ErrorDetailOutput = {
