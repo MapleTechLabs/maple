@@ -2403,6 +2403,17 @@ export const builderFixtures: ReadonlyArray<BuilderFixture> = [
 			CH.compileUnsafe(CH.errorFingerprintSummaryQuery({ fingerprintHash: FINGERPRINT }), window),
 	},
 	{
+		// error_detail (MCP): a fingerprint's occurrences that have no span to sample a trace by.
+		module: "errors",
+		name: "errorDetailSpanlessOccurrencesQuery",
+		label: "default",
+		compile: () =>
+			CH.compileUnsafe(
+				CH.errorDetailSpanlessOccurrencesQuery({ fingerprintHash: FINGERPRINT }),
+				window,
+			),
+	},
+	{
 		// error_detail (MCP): other fingerprints raised inside the sampled traces.
 		module: "errors",
 		name: "errorCooccurringFingerprintsQuery",

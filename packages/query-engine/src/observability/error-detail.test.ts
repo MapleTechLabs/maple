@@ -157,6 +157,7 @@ describe("errorDetail", () => {
 		serviceCount: 1,
 		services: ["landing"],
 		noExceptionCount: 42,
+		spanlessCount: 0,
 		...overrides,
 	})
 
@@ -209,6 +210,84 @@ describe("errorDetail", () => {
 				message: "",
 				serviceName: "landing",
 			})
+		}),
+	)
+
+	it.effect("returns occurrences with no span from their error rows, beside the sampled traces", () =>
+		Effect.gen(function* () {
+			const captured: CapturedCalls = { pipeCalls: [] }
+			const result = yield* errorDetail({ fingerprintHash: "123", timeRange, limit: 3 }).pipe(
+				Effect.provide(
+					makeLayer(
+						makeMockExecutor(captured, [traceRow("t1", "2026-04-03 12:00:00.123")], {
+							errorFingerprintSummary: [
+								summaryRow({ occurrences: 3, noExceptionCount: 0, spanlessCount: 2 }),
+							],
+							errorDetailSpanlessOccurrences: [
+								{
+									timestamp: "2026-04-03 12:05:00",
+									traceId: "",
+									serviceName: "worker",
+									errorLabel: "TimeoutError",
+									exceptionType: "TimeoutError",
+									exceptionMessage: "job timed out",
+								},
+								{
+									timestamp: "2026-04-03 12:04:00",
+									traceId: "4bf92f3577b34da6a3ce929d0e0e4736",
+									serviceName: "worker",
+									errorLabel: "TimeoutError",
+									exceptionType: "TimeoutError",
+									exceptionMessage: "{}",
+								},
+							],
+						}),
+					),
+				),
+			)
+			// The trace sampled by its span is unchanged; the rows with no span come back apart.
+			assert.deepStrictEqual(
+				Arr.map(result.traces, (t) => t.traceId),
+				["t1"],
+			)
+			assert.deepStrictEqual(result.spanlessOccurrences, [
+				{
+					timestamp: "2026-04-03T12:05:00.000Z",
+					serviceName: "worker",
+					label: "TimeoutError",
+					exceptionType: "TimeoutError",
+					message: "job timed out",
+				},
+				{
+					timestamp: "2026-04-03T12:04:00.000Z",
+					serviceName: "worker",
+					label: "TimeoutError",
+					exceptionType: "TimeoutError",
+					message: "",
+					traceId: "4bf92f3577b34da6a3ce929d0e0e4736",
+				},
+			])
+			const read = Option.getOrThrow(
+				Arr.findFirst(captured.pipeCalls, (c) => c.pipe === "errorDetailSpanlessOccurrences"),
+			)
+			assert.include(String(read.params.sql), "LIMIT 3")
+		}),
+	)
+
+	it.effect("does not read occurrences with no span when the summary counted none", () =>
+		Effect.gen(function* () {
+			const captured: CapturedCalls = { pipeCalls: [] }
+			const result = yield* errorDetail({ fingerprintHash: "123", timeRange }).pipe(
+				Effect.provide(
+					makeLayer(
+						makeMockExecutor(captured, [traceRow("t1", "2026-04-03 12:00:00.123")], {
+							errorFingerprintSummary: [summaryRow()],
+						}),
+					),
+				),
+			)
+			assert.isUndefined(result.spanlessOccurrences)
+			assert.isFalse(Arr.some(captured.pipeCalls, (c) => c.pipe === "errorDetailSpanlessOccurrences"))
 		}),
 	)
 

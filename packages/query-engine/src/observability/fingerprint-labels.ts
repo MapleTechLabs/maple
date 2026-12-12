@@ -1,4 +1,4 @@
-import { Effect, Array as Arr, String as Str } from "effect"
+import { Effect, Array as Arr, Option, String as Str } from "effect"
 import * as CH from "../ch"
 import { WarehouseExecutor } from "./WarehouseExecutor"
 import type { TimeRange } from "./types"
@@ -58,7 +58,13 @@ export const labelExceptionlessFingerprints = Effect.fn("Observability.labelExce
 			),
 			{ profile: "list", context: "errorFingerprintOccurrences" },
 		)
-		const withSpan = Arr.filter(occurrences, (o) => o.spanId !== "" && o.traceId !== "")
+		// An occurrence with no span (recorded off a log) has nothing to take a label from.
+		const withSpan = Arr.flatMap(occurrences, (o) =>
+			Option.match(Option.all({ traceId: o.traceId, spanId: o.spanId }), {
+				onNone: () => [],
+				onSome: (ids) => [{ fingerprintHash: o.fingerprintHash, ...ids }],
+			}),
+		)
 		if (withSpan.length === 0) return labels
 		const spans = yield* executor.compiledQuery(
 			CH.compile(

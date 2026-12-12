@@ -49,8 +49,9 @@ export interface GroupingSampleRow {
 	readonly serviceName: string
 	readonly serviceVersion: string
 	readonly timestamp: DateTime.Utc
-	readonly traceId: string
-	readonly spanId: string
+	/** `None` for an occurrence with no trace, or with no span (recorded off a log). */
+	readonly traceId: Option.Option<string>
+	readonly spanId: Option.Option<string>
 	readonly exceptionType: string
 	readonly statusMessage: string
 	readonly exceptionStacktrace: string
@@ -88,9 +89,19 @@ export interface SampleInput {
 }
 
 /**
- * What the grouping key reads for each sample whose span was found. A sample without its
- * span is left out: its `maple.fingerprint` is unknown, and grouping it could undo a split
- * the user chose. It is tried again when the hash next occurs.
+ * The trace and span a sample was recorded on, `None` when it has no span to read. A span id
+ * with no trace id counts as none: the span read is keyed by both, so it could never be found.
+ */
+export const sampleSpanRef = (
+	sample: GroupingSampleRow,
+): Option.Option<{ readonly traceId: string; readonly spanId: string }> =>
+	Option.all({ traceId: sample.traceId, spanId: sample.spanId })
+
+/**
+ * What the grouping key reads for each sample. A sample whose span was not found is left
+ * out: its `maple.fingerprint` is unknown, and grouping it could undo a split the user
+ * chose. It is tried again when the hash next occurs. A sample recorded with no span has
+ * none to wait for, so it keys on what its own row carries: type, message and stack.
  */
 export const computeSampleInputs = (
 	samples: ReadonlyArray<GroupingSampleRow>,
@@ -98,7 +109,24 @@ export const computeSampleInputs = (
 ): Array<SampleInput> => {
 	const spanOf = new Map(Arr.map(spans, (span) => [`${span.traceId}:${span.spanId}`, span] as const))
 	return Arr.flatMap(samples, (sample) => {
-		const span = spanOf.get(`${sample.traceId}:${sample.spanId}`)
+		const ref = sampleSpanRef(sample)
+		if (Option.isNone(ref)) {
+			return [
+				{
+					fingerprintHash: sample.fingerprintHash,
+					input: {
+						serviceName: sample.serviceName,
+						exceptionType: sample.exceptionType,
+						statusMessage: sample.statusMessage,
+						exceptionStacktrace: sample.exceptionStacktrace,
+					},
+					serviceVersion: sample.serviceVersion,
+					// Debug ids ride the span's exception event; without a span there are none.
+					debugIds: new Map<string, string>(),
+				},
+			]
+		}
+		const span = spanOf.get(`${ref.value.traceId}:${ref.value.spanId}`)
 		if (span === undefined) return []
 		const customFingerprint = resolveCustomFingerprint(
 			exceptionEventAttribute(span, "maple.fingerprint"),
@@ -357,8 +385,8 @@ export const warehouseGroupingReads = (
 					CH.compile(
 						CH.errorGroupingSpansQuery({
 							serviceNames: Arr.dedupe(Arr.map(cluster, (sample) => sample.serviceName)),
-							traceIds: Arr.dedupe(Arr.map(cluster, (sample) => sample.traceId)),
-							spanIds: Arr.dedupe(Arr.map(cluster, (sample) => sample.spanId)),
+							traceIds: Arr.dedupe(Arr.getSomes(Arr.map(cluster, (sample) => sample.traceId))),
+							spanIds: Arr.dedupe(Arr.getSomes(Arr.map(cluster, (sample) => sample.spanId))),
 						}),
 						{
 							orgId,
@@ -506,7 +534,9 @@ export const resolveGroupingSiblings = <EDb, ERead>(
 			...stale.slice(staleShare),
 		].slice(0, GROUPING_KEYS_PER_TICK)
 		const samples = unkeyed.length === 0 ? [] : yield* reads.samples(unkeyed)
-		const spans = samples.length === 0 ? [] : yield* reads.spans(samples)
+		// Only samples recorded on a span have one to read.
+		const onSpans = Arr.filter(samples, (sample) => Option.isSome(sampleSpanRef(sample)))
+		const spans = onSpans.length === 0 ? [] : yield* reads.spans(onSpans)
 		const entries = computeSampleInputs(samples, spans)
 		const mapped =
 			reads.sourceMapped === undefined || entries.length === 0

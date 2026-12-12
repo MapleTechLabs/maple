@@ -3,7 +3,7 @@ import { afterEach, assert, describe, expect, it } from "@effect/vitest"
 import { ErrorIncidentId, ErrorIssueId, OrgId } from "@maple/primitives"
 import * as PG from "@maple-dev/effect-orm/postgres"
 import { ErrorIncidents, ErrorIssueFingerprints, ErrorIssues } from "@maple/db/tables"
-import { Clock, Effect, Layer, Schema, Array as Arr, DateTime, Order, String as Str } from "effect"
+import { Clock, Effect, Layer, Option, Schema, Array as Arr, DateTime, Order, String as Str } from "effect"
 import { Database } from "@maple/backend/platform/DatabaseLive"
 import { cleanupTestDbs, createTestDb, type TestDb } from "@maple/backend/testing/test-pglite"
 import { AuditLogService } from "@maple/backend/services/audit/AuditLogService"
@@ -249,7 +249,10 @@ describe("ErrorIssueReadModelsService", () => {
 				[4],
 			)
 			assert.deepStrictEqual(
-				Arr.map(detail.sampleTraces, (trace) => [trace.traceId, trace.durationMicros]),
+				Arr.map(detail.sampleTraces, (trace) => [
+					Option.getOrNull(trace.traceId),
+					trace.durationMicros,
+				]),
 				[["0af7651916cd43dd8448eb211c80319c", 1500]],
 			)
 			assert.deepStrictEqual(
@@ -376,11 +379,65 @@ describe("ErrorIssueReadModelsService", () => {
 
 			const detail = yield* readModels.getIssue(ORG, issueId, {})
 			assert.deepStrictEqual(
-				Arr.map(detail.sampleTraces, (trace) => [trace.traceId, trace.deploymentEnv, trace.userId]),
+				Arr.map(detail.sampleTraces, (trace) => [
+					Option.getOrNull(trace.traceId),
+					trace.deploymentEnv,
+					trace.userId,
+				]),
 				[["0af7651916cd43dd8448eb211c80319c", "production", ""]],
 			)
 		}).pipe(Effect.provide(makeLayer([], [], { withoutUserId: true }))),
 	)
+
+	it.effect("serves a sample with no span beside one recorded on a span", () => {
+		const sample = (ids: { traceId: string; spanId: string }, timestamp: string) => ({
+			...ids,
+			serviceName: "checkout-api",
+			timestamp,
+			exceptionMessage: "upstream timed out",
+			durationMicros: ids.spanId === "" ? 0 : 1500,
+			deploymentEnv: "production",
+			serviceVersion: "",
+			userId: "",
+		})
+		const rows = new Map([
+			[
+				"errorIssueSampleTraces",
+				[
+					// An exception recorded on a log: no span, with and without trace context.
+					sample({ traceId: "", spanId: "" }, "2026-11-05 10:03:00"),
+					sample(
+						{ traceId: "4bf92f3577b34da6a3ce929d0e0e4736", spanId: "" },
+						"2026-11-05 10:02:00",
+					),
+					sample(
+						{ traceId: "0af7651916cd43dd8448eb211c80319c", spanId: "b7ad6b7169203331" },
+						"2026-11-05 10:01:02",
+					),
+				],
+			],
+		])
+		return Effect.gen(function* () {
+			const readModels = yield* ErrorIssueReadModelsService
+			const now = yield* Clock.currentTimeMillis
+			const issueId = asIssueId(randomUUID())
+			yield* seedIssue(ORG, issueId, now, { fingerprintHash: "fp-checkout" })
+
+			const detail = yield* readModels.getIssue(ORG, issueId, {})
+			assert.deepStrictEqual(
+				Arr.map(detail.sampleTraces, (trace) => [
+					Option.getOrNull(trace.traceId),
+					Option.getOrNull(trace.spanId),
+					trace.durationMicros,
+				]),
+				[
+					[null, null, 0],
+					["4bf92f3577b34da6a3ce929d0e0e4736", null, 0],
+					["0af7651916cd43dd8448eb211c80319c", "b7ad6b7169203331", 1500],
+				],
+			)
+		}).pipe(Effect.provide(makeLayer([], [], { rows })))
+	})
 
 	it.effect("searches type, message and service case-insensitively", () => {
 		const contexts: Array<string> = []

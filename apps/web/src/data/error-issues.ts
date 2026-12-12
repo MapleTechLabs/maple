@@ -15,7 +15,7 @@ import {
 	type V2ErrorIssueDetail,
 } from "@maple/domain/http/v2"
 import { warehouseDateTimeToIso } from "@maple/query-client"
-import { Schema, Array as Arr } from "effect"
+import { Option, Schema, Array as Arr } from "effect"
 
 const asIso = Schema.decodeUnknownSync(IsoDateTimeString)
 const asIsoOrNull = (value: string | null) => (value === null ? null : asIso(value))
@@ -115,8 +115,8 @@ export const errorIssueDetailFromV2 = (detail: V2ErrorIssueDetail): ErrorIssueDe
 			detail.sample_traces,
 			(trace) =>
 				new ErrorIssueSampleTrace({
-					traceId: trace.trace_id,
-					spanId: trace.span_id,
+					traceId: Option.fromNullOr(trace.trace_id),
+					spanId: Option.fromNullOr(trace.span_id),
 					serviceName: trace.service_name,
 					timestamp: asIso(trace.timestamp),
 					exceptionMessage: trace.exception_message,

@@ -6,6 +6,7 @@ import {
 	Effect,
 	Layer,
 	ManagedRuntime,
+	Option,
 	Ref,
 	Schema,
 	Array as Arr,
@@ -352,12 +353,24 @@ const errorIssueDetailFixture = new ErrorIssueDetailResponse({
 	],
 	sampleTraces: [
 		new ErrorIssueSampleTrace({
-			traceId: decodeTraceId("0123456789abcdef0123456789abcdef"),
-			spanId: decodeSpanId("0123456789abcdef"),
+			traceId: Option.some(decodeTraceId("0123456789abcdef0123456789abcdef")),
+			spanId: Option.some(decodeSpanId("0123456789abcdef")),
 			serviceName: "checkout-api",
 			timestamp: decodeIso("2026-07-15T09:18:00.000Z"),
 			exceptionMessage: "upstream timed out",
 			durationMicros: 1200,
+			deploymentEnv: "production",
+			serviceVersion: "",
+			userId: "",
+		}),
+		// An occurrence with no span: an exception recorded on a log without trace context.
+		new ErrorIssueSampleTrace({
+			traceId: Option.none(),
+			spanId: Option.none(),
+			serviceName: "checkout-api",
+			timestamp: decodeIso("2026-07-15T09:17:00.000Z"),
+			exceptionMessage: "upstream timed out",
+			durationMicros: 0,
 			deploymentEnv: "production",
 			serviceVersion: "",
 			userId: "",
@@ -871,6 +884,9 @@ describe("v2 error_issues over HTTP", () => {
 		expect(detail.body.id).toBe(ISS_ID)
 		expect(detail.body.timeseries[0].count).toBe(12)
 		expect(detail.body.sample_traces[0].trace_id).toBe("0123456789abcdef0123456789abcdef")
+		expect(detail.body.sample_traces[0].span_id).toBe("0123456789abcdef")
+		// A sample with no span answers with null ids beside the one that has them.
+		expect(detail.body.sample_traces[1]).toMatchObject({ trace_id: null, span_id: null })
 		expect(detail.body.incidents[0].id).toBe(ERROR_INCIDENT_ID)
 		expect(harness.lastIssueDetailCall()).toMatchObject({
 			orgId: ORG,

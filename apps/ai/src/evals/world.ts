@@ -261,6 +261,7 @@ export const worldRules = (): FixtureRule[] => [
 							serviceCount: 0,
 							services: [],
 							noExceptionCount: 0,
+							spanlessCount: 0,
 						}),
 						onSome: (error) => ({
 							occurrences: error.count,
@@ -273,6 +274,7 @@ export const worldRules = (): FixtureRule[] => [
 							serviceCount: error.serviceNames.length,
 							services: error.serviceNames,
 							noExceptionCount: 0,
+							spanlessCount: 0,
 						}),
 					},
 				),
