@@ -1830,6 +1830,11 @@ describe("alert tools", () => {
 		// Raising N past the stored M names the parameter that has to move with it.
 		expect(refused(kept, { consecutive_breaches: 6 })).toBe("breaches_out_of")
 		expect(refused(kept, { breaches_out_of: 2 })).toBe("breaches_out_of")
+		// Leaving the parameter out keeps the stored window, so an update is told how to clear it.
+		const tooMany = Effect.runSync(Effect.flip(buildUpdatedRequest(kept, { consecutive_breaches: 31 })))
+		expect(tooMany.parameter).toBe("consecutive_breaches")
+		expect(tooMany.message).toContain('pass breaches_out_of="none"')
+		expect(after(kept, { consecutive_breaches: 31, breaches_out_of: null }).breachesOutOf).toBeNull()
 
 		const tiered = Schema.decodeSync(AlertRuleDocument)({
 			...rule,

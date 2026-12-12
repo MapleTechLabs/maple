@@ -158,13 +158,16 @@ export const clearedRecoveryWarnings = (
 export const checkBreachWindow = (input: {
 	readonly breachesRequired: number
 	readonly breachesOutOf: number | null
+	/** An update keeps a stored window unless told to clear it; a create has none to keep. */
+	readonly stored?: boolean
 }): Effect.Effect<void, McpInvalidInputError> => {
 	const { breachesRequired, breachesOutOf } = input
+	const inARow = input.stored === true ? 'pass breaches_out_of="none"' : "leave breaches_out_of out"
 	if (breachesOutOf === null) return Effect.void
 	// No window can hold that many breaches: the count has to come down first.
 	if (breachesRequired > MAX_ALERT_BREACH_WINDOW) {
 		return invalidCondition(
-			`consecutive_breaches (${breachesRequired}) is more than breaches_out_of can hold (at most ${MAX_ALERT_BREACH_WINDOW}): lower consecutive_breaches, or leave breaches_out_of out to count breaches in a row.`,
+			`consecutive_breaches (${breachesRequired}) is more than breaches_out_of can hold (at most ${MAX_ALERT_BREACH_WINDOW}): lower consecutive_breaches, or ${inARow} to count breaches in a row.`,
 			"consecutive_breaches",
 		)
 	}

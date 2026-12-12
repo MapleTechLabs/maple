@@ -180,7 +180,11 @@ export const buildUpdatedRequest = Effect.fnUntraced(function* (
 	// Omitted keeps the stored window; null ("none") goes back to breaches in a row.
 	const breachesOutOf =
 		params.breaches_out_of === undefined ? current.breachesOutOf : params.breaches_out_of
-	yield* checkBreachWindow({ breachesRequired: consecutiveBreachesRequired, breachesOutOf })
+	yield* checkBreachWindow({
+		breachesRequired: consecutiveBreachesRequired,
+		breachesOutOf,
+		stored: true,
+	})
 
 	return {
 		name: params.name ?? current.name,
