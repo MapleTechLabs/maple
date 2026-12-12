@@ -4,6 +4,7 @@ import {
 	IntegrationsValidationError,
 	PrReviewOrgSettings,
 	PrReviewRepositoryConfig,
+	VcsRepositoryId,
 	type VcsSyncJob,
 } from "@maple/domain/http"
 import { Clock, Effect, Layer, Option, Schema, Array as Arr, String as Str } from "effect"
@@ -1286,6 +1287,28 @@ describe("GithubConnectService", () => {
 				[],
 			)
 			assert.strictEqual((yield* repoFor(repo, orgId, "7")).prReviewEnabled, false)
+		}).pipe(Effect.provide(connectLayer(testDb, scriptedHttp(connectResponders()), sent)))
+	})
+
+	it.effect("getPrReviewConfigs reads several repositories at once and leaves unknown ids out", () => {
+		const testDb = createTestDb(trackedDbs)
+		const sent: Array<VcsSyncJob> = []
+		return Effect.gen(function* () {
+			const svc = yield* GithubConnectService
+			const repo = yield* VcsRepository
+			const { orgId, repository } = yield* connectedRepo(svc, repo)
+			yield* svc.setPrReviewConfig(
+				orgId,
+				repository.id,
+				new PrReviewRepositoryConfig({ dailyLimit: 7 }),
+			)
+			const unknown = Schema.decodeSync(VcsRepositoryId)("00000000-0000-4000-8000-00000000dead")
+			const configs = yield* svc.getPrReviewConfigs(orgId, [repository.id, unknown])
+			assert.strictEqual(configs.size, 1)
+			assert.strictEqual(configs.get(repository.id)?.dailyLimit, 7)
+			// Bulk enable skips the unknown id rather than failing.
+			const result = yield* svc.setPrReviewEnabledMany(orgId, [repository.id, unknown], true)
+			assert.deepStrictEqual(result.repositoryIds, [repository.id])
 		}).pipe(Effect.provide(connectLayer(testDb, scriptedHttp(connectResponders()), sent)))
 	})
 

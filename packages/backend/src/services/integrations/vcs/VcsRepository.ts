@@ -1573,6 +1573,34 @@ export class VcsRepository extends Context.Service<VcsRepository>()(
 				)
 			})
 
+			// Several repositories' review settings in one read; ids outside the org are absent.
+			const getPrReviewConfigs = Effect.fn("VcsRepository.getPrReviewConfigs")(function* (
+				orgId: OrgId,
+				repositoryIds: ReadonlyArray<VcsRepositoryId>,
+			) {
+				if (repositoryIds.length === 0) return new Map<VcsRepositoryId, PrReviewRepositoryConfig>()
+				const rows = yield* dbExecute((db) =>
+					db.run(
+						PG.from(VcsRepositories)
+							.select(($) => ({ id: $.id, config: PG.undecoded($.prReviewConfig) }))
+							.where(($) => [$.orgId.eq(orgId), $.id.in_(...new Set(repositoryIds))]),
+					),
+				)
+				return new Map(
+					Arr.map(
+						rows,
+						(row) =>
+							[
+								row.id,
+								Option.getOrElse(
+									decodePrReviewConfig(row.config ?? {}),
+									() => new PrReviewRepositoryConfig({}),
+								),
+							] as const,
+					),
+				)
+			})
+
 			const setPrReviewConfig = Effect.fn("VcsRepository.setPrReviewConfig")(function* (
 				orgId: OrgId,
 				repositoryId: VcsRepositoryId,
@@ -1831,6 +1859,7 @@ export class VcsRepository extends Context.Service<VcsRepository>()(
 				recordPullRequestOpened,
 				pullRequestsOpenedByRepository,
 				getPrReviewConfig,
+				getPrReviewConfigs,
 				setPrReviewConfig,
 				getEffectivePrReviewConfig,
 				anyReviewedRepositoryAutoApproves,
