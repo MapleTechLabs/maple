@@ -34,7 +34,7 @@ export interface LinearYDomainOptions {
 	rows: ReadonlyArray<Record<string, unknown>>
 	/** The series keys that are VISIBLE. Hidden series must not widen the axis. */
 	keys: ReadonlyArray<string>
-	/** Sums keys per row instead of taking each separately. */
+	/** Positive and negative values stack separately on either side of zero. */
 	stacked?: boolean | undefined
 	/** Start the axis at the data minimum (with padding) rather than at zero. */
 	fitYAxisToData?: boolean
@@ -87,18 +87,21 @@ export function linearYDomain(options: LinearYDomainOptions): [number, number] {
 
 	for (const row of rows) {
 		if (stacked) {
-			let total = 0
+			let positive = 0
+			let negative = 0
 			let sawValue = false
 			for (const key of keys) {
 				const value = row[key]
 				if (typeof value === "number" && Number.isFinite(value)) {
-					total += value
+					if (value < 0) negative += value
+					else positive += value
 					sawValue = true
 				}
 			}
 			if (!sawValue) continue
-			if (total < dataMin) dataMin = total
-			if (total > dataMax) dataMax = total
+			// A one-sided stack still fits to its outer edge when the axis is fitted.
+			dataMin = Math.min(dataMin, negative < 0 ? negative : positive)
+			dataMax = Math.max(dataMax, positive > 0 ? positive : negative)
 			continue
 		}
 		for (const key of keys) {

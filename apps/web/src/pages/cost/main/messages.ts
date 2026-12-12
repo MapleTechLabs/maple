@@ -42,6 +42,7 @@ export const CostMessage = UiSchema.TaggedEnum({
 	GotFilterSections: { message: FilterSectionsMessage },
 	ReadRememberedSections: { remembered: Schema.Record(Schema.String, Schema.Boolean) },
 	GotChartMessage: { message: Chart.Message },
+	PickedChartMode: { mode: Schema.Literals(["daily", "cumulative"]) },
 	/** Opens the add-source dialog on the providers. */
 	ClickedAddSource: {},
 	/** Opens the dialog on the provider's form, for the source that exists. */

@@ -144,13 +144,14 @@ describe("searchLogs", () => {
 						: Effect.succeed({ data: page as ReadonlyArray<never> }),
 			}
 
-			const result = yield* searchLogs({ timeRange, search: "failed", offset: 10 }).pipe(
+			const result = yield* searchLogs({ timeRange, search: "failed", offset: 10, limit: 1 }).pipe(
 				Effect.provide(makeLayer(countTimesOut)),
 			)
 
 			assert.lengthOf(result.logs, 1)
 			assert.strictEqual(result.total, 11)
 			assert.isTrue(result.totalIsLowerBound)
+			assert.isTrue(result.pagination.hasMore)
 		}),
 	)
 
@@ -214,7 +215,7 @@ describe("searchLogs", () => {
 		})
 	})
 
-	describe("attributes", () => {
+	describe("returned page", () => {
 		const row = {
 			timestamp: "2026-04-01 10:00:00",
 			exactTimestamp: "2026-04-01 10:00:00.000000000",
@@ -231,10 +232,19 @@ describe("searchLogs", () => {
 		const withRow: WarehouseExecutorApi = {
 			...makeMockExecutor({ pipeCalls: [] }),
 			query: (pipe: string) => {
-				const data: ReadonlyArray<unknown> = pipe === "list_logs" ? [row] : []
+				const data: ReadonlyArray<unknown> = pipe === "list_logs" ? [row] : [{ total: "2" }]
 				return Effect.succeed({ data: data as ReadonlyArray<never> })
 			},
 		}
+
+		it.effect("stops at the exact total even when the last page is full", () =>
+			Effect.gen(function* () {
+				const page = (offset: number) =>
+					searchLogs({ timeRange, limit: 1, offset }).pipe(Effect.provide(makeLayer(withRow)))
+				assert.isTrue((yield* page(0)).pagination.hasMore)
+				assert.isFalse((yield* page(1)).pagination.hasMore)
+			}),
+		)
 
 		it.effect("keeps only the error-carrying keys by default", () =>
 			Effect.gen(function* () {

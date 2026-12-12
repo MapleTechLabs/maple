@@ -90,8 +90,15 @@ export const environmentFilter = (state: FacetsState): ReadonlyArray<string> | u
 	return fallback === null ? undefined : [fallback]
 }
 
-/** Facets settled, or a prior load left a hint. */
-export const canFetch = (state: FacetsState): boolean => facetsReady(state) || state.hint.seen
+/** A link that specifies both choices needs no defaults from the facets probe. */
+export const canFetch = (state: FacetsState): boolean => {
+	const { environment, timePreset, startTime, endTime } = state.search
+	return (
+		facetsReady(state) ||
+		state.hint.seen ||
+		(!!environment && (!!timePreset || (!!startTime && !!endTime)))
+	)
+}
 
 export const ALL_ENVIRONMENTS = "__all__"
 
