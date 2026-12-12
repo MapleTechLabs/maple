@@ -116,8 +116,7 @@ export const barChartParts = (model: Model, inputs: BarChartInputs) => {
 		secondary: inputs.seriesSecondary?.[definition.rawKey],
 	}))
 	const hidden = hiddenChartKeys(model.hiddenKeys, definitions)
-	const focusedLabel = Option.getOrNull(Option.orElse(model.activeGroup, () => model.highlightedKey))
-	const focusedKey = focusedChartKey(focusedLabel, definitions)
+	const focusedKey = focusedChartKey(model, definitions)
 	const foreground = resolveColor(inputs.theme, "--foreground", "")
 	const border = resolveColor(inputs.theme, "--border", "")
 	const background = resolveColor(inputs.theme, "--background", "")

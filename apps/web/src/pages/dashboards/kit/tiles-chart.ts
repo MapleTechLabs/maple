@@ -31,11 +31,11 @@ import { resolveColor, type ThemeColors } from "@maple/views/charts/theme-colors
 import { validateCssColor } from "@maple/ui/lib/sanitizers"
 import { type ChartSkeletonVariant } from "@maple/views/kit/chart-skeleton.helpers"
 import { type ChartCategory, chartCategoryOf } from "../model/kit/chart-registry"
-import { chartRuntimeFailedState, widgetEmptyState, widgetFrame } from "./tile-shell"
+import { chartRuntimeFailedState, headerLegendState, widgetEmptyState, widgetFrame } from "./tile-shell"
 import type { TileContext, TileWidget } from "./tiles"
 import { frame } from "./tiles-frame"
 import { isServiceChart, serviceChart, serviceLegend } from "./tiles-service"
-import { Array as Arr, Option, Predicate, Record as Rec } from "effect"
+import { Array as Arr, Predicate, Record as Rec } from "effect"
 import { dataSourceEndpoint, PRODUCT_EVENTS_FUNNEL_ENDPOINT } from "@maple/widgets/dashboard"
 import type { View } from "effect/ui"
 import type { Html } from "effect/ui/html"
@@ -412,14 +412,19 @@ export const chartWidgetTile = <M>(
 		rawLegendItems !== undefined && category !== "line" && widget.display.stacked === true
 			? Arr.reverse(rawLegendItems)
 			: rawLegendItems
+	const header =
+		legendItems !== undefined && !isServiceChart(chartId)
+			? headerLegendState(legendItems, ctx.chart)
+			: null
 	const legendInteractive =
-		isTimeseries && !isServiceChart(chartId)
-			? {
-					focusedKey: Option.orElse(ctx.chart.activeGroup, () => ctx.chart.highlightedKey),
+		header === null
+			? undefined
+			: {
+					visible: header.visible,
+					focusedKey: header.focusedKey,
 					pinnedKey: ctx.chart.highlightedKey,
 					onMessage: ctx.onChart,
 				}
-			: undefined
 	const headerReadout =
 		category !== undefined && !isServiceChart(chartId)
 			? headerReadoutOf(data, category, widget, ctx.nowMs, ctx.chart.hiddenKeys)
@@ -464,7 +469,7 @@ export const chartWidgetTile = <M>(
 					]
 		return [
 			wrapLinked(
-				chartView(h, ctx, widget, {
+				chartView(h, header === null ? ctx : { ...ctx, chart: header.chart }, widget, {
 					category,
 					data,
 					className: options.className ?? chartFrameClass("fill"),

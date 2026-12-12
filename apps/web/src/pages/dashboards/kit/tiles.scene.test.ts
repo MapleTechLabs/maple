@@ -9,7 +9,7 @@ import { Locator } from "effect/ui/testing"
 import { MeasureChartContainer, MirrorTooltipBody, MountChart } from "@maple/views/kit/charts/ChartMounts"
 import * as Chart from "@maple/views/charts/chart"
 import { ChartRuntime } from "@maple/views/charts/chart-runtime"
-import { Array as Arr, Effect, Record as Rec, Schema, type Scope } from "effect"
+import { Array as Arr, Effect, Option, Record as Rec, Schema, type Scope } from "effect"
 import { describe, it } from "vitest"
 import type { WidgetDataState } from "../model/kit/data-state"
 import { type TileContext, type TileWidget, widgetTile } from "./tiles"
@@ -281,6 +281,30 @@ describe("chart tile header", () => {
 					.toHaveAttribute("class", /^(?!.*opacity-40)/)
 					.expect(Locator.attr("data-chart-plot-box"))
 					.toHaveAttribute("data-chart-spec", /^(?!.*"focusedKey")/)
+			}),
+		))
+
+	it("drops previews of chips displaced by an overflow pin without waiting for blur", () =>
+		expectSteps(
+			Effect.gen(function* () {
+				const s = yield* scene({
+					state: rows([{ bucket: "2026-10-01 12:28:00", a: 1, b: 2, c: 3, d: 4, e: 5, web: 6 }]),
+					widget: LINE,
+				})
+				const chart = {
+					...Chart.init(),
+					highlightedKey: Option.some("web"),
+					focusedLegend: Option.some("e"),
+					activeGroup: Option.some("removed"),
+				}
+				s.given({ chart, clicks: [] })
+				expectChartMounts(s, LINE.id)
+					.expect(HtmlLocator.role("button", { name: "e" }))
+					.toBeAbsent()
+					.expect(HtmlLocator.role("button", { name: "web" }))
+					.toHaveAttribute("aria-pressed", "true")
+					.expect(Locator.attr("data-chart-plot-box"))
+					.toHaveAttribute("data-chart-spec", /"focusedKey":"s6"/)
 			}),
 		))
 

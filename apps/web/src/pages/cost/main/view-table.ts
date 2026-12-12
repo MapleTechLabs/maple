@@ -13,6 +13,7 @@ import { refreshingClass } from "@maple/ui/lib/refreshing"
 import { resolveSeriesColors } from "@maple/ui/lib/semantic-series-colors"
 import { cn } from "@maple/ui/lib/utils"
 import * as Chart from "@maple/views/charts/chart"
+import { currentLegendFocus } from "@maple/views/charts/timeseries-legend"
 import { Button } from "@maple/views/kit/Button"
 import { Delta } from "@maple/views/kit/Delta"
 import { EmptyMessage } from "@maple/views/kit/Empty"
@@ -273,7 +274,10 @@ const RowsTable = (h: H, v: CostView, response: CostBreakdownResponse, isStale: 
 	const dimension = groupByOf(v.search)
 	const seriesByKey = seriesInfo(v, dimension)
 	const focusedLabel = Option.getOrNull(
-		Option.orElse(v.model.chart.activeGroup, () => v.model.chart.highlightedKey),
+		currentLegendFocus(
+			v.model.chart,
+			Arr.map(Arr.fromIterable(seriesByKey.values()), (entry) => entry.chartLabel),
+		),
 	)
 	const links = rowLinksOf(v, dimension)
 	return Table(h, {

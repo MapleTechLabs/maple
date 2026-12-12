@@ -1,4 +1,4 @@
-import { hiddenNamesIn } from "./chart"
+import { hiddenNamesIn, type Model } from "./chart"
 import { type RateBasis, type SeriesDefinition } from "./timeseries"
 import { Array as Arr, Option } from "effect"
 import type { IconName } from "../kit/icons.generated"
@@ -23,21 +23,30 @@ export interface LegendSeries {
 	readonly secondary?: string | undefined
 }
 
-/** A remembered pin may belong to a previous result. Keep it without muting the new legend. */
+/** Pointer preview takes priority over keyboard focus, then the pin. Skip stale and hidden names. */
 export const currentLegendFocus = (
-	focus: Option.Option<string>,
-	series: ReadonlyArray<{ readonly label: string }>,
-) => Option.filter(focus, (label) => Arr.some(series, (entry) => entry.label === label))
+	model: Model,
+	labels: ReadonlyArray<string>,
+	hidden = hiddenNamesIn(model.hiddenKeys, labels),
+): Option.Option<string> => {
+	const visible = (label: string) => labels.includes(label) && !hidden.includes(label)
+	return Option.firstSomeOf([
+		Option.filter(model.activeGroup, visible),
+		Option.filter(model.focusedLegend, visible),
+		Option.filter(model.highlightedKey, visible),
+	])
+}
 
-/**
- * The chart key matching a hovered/pinned legend label, or null when none matches.
- */
 export const focusedChartKey = (
-	focusedLabel: string | null,
+	model: Model,
 	definitions: ReadonlyArray<SeriesDefinition>,
 ): string | null => {
-	if (focusedLabel === null) return null
-	const found = Arr.findFirst(definitions, (definition) => definition.rawKey === focusedLabel)
+	const focus = currentLegendFocus(
+		model,
+		Arr.map(definitions, (entry) => entry.rawKey),
+	)
+	if (Option.isNone(focus)) return null
+	const found = Arr.findFirst(definitions, (definition) => definition.rawKey === focus.value)
 	return found._tag === "Some" ? found.value.chartKey : null
 }
 

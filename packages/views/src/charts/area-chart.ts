@@ -1,4 +1,4 @@
-import { Array as Arr, Option, Record as Rec } from "effect"
+import { Array as Arr, Record as Rec } from "effect"
 import { type Model } from "./chart"
 import { ChartSpec, specCache, type TimeseriesAxisSpec } from "./chart-spec"
 import { resolveColor, type ThemeColors } from "./theme-colors"
@@ -105,8 +105,7 @@ export const areaChartParts = (model: Model, inputs: AreaChartInputs) => {
 		seriesStats: inputs.seriesStats === true,
 		clickAction: inputs.legendClickAction,
 	}
-	const focusedLabel = Option.getOrNull(Option.orElse(model.activeGroup, () => model.highlightedKey))
-	const focusedKey = focusedChartKey(focusedLabel, definitions)
+	const focusedKey = focusedChartKey(model, definitions)
 	const foreground = resolveColor(inputs.theme, "--foreground", "")
 	const spec = areaSpec(inputs.data, {
 		colors,

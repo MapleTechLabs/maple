@@ -19,6 +19,7 @@ import {
 	asFiniteNumber,
 	formatShare,
 	stackBases,
+	stackTooltipOrder,
 	stackTotals,
 	type TimeseriesAxisContext,
 	type TimeseriesRow,
@@ -299,7 +300,7 @@ export const buildQueryBuilderBar = (spec: BarSpec): BuiltChart<BarCell, ChartVa
 		focusKeyOf: (point) => point.datum.row.bucket,
 		tooltipOf: (points) =>
 			Option.map(Option.fromNullishOr(points[0]?.datum.row), (row) => {
-				const ordered = spec.stacked ? Arr.reverse(visible) : visible
+				const ordered = spec.stacked ? stackTooltipOrder(row, visible) : visible
 				const { total, positiveTotal } = stackTotals(row, visibleKeys)
 				const showStackTotals = spec.stacked && visible.length > 1
 				const isPartial = row.partial === true || partialBuckets.has(row.bucket)

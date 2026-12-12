@@ -15,10 +15,11 @@ import { SegmentedSelect } from "@maple/views/kit/SegmentedSelect"
 import { HStack, VStack } from "@maple/views/kit/Stack"
 import { Typography } from "@maple/views/kit/Typography"
 import { styleText } from "@maple/views/kit/style-text"
-import { Array as Arr, Record as Rec } from "effect"
+import { Array as Arr, Option, Record as Rec } from "effect"
 import { ChartCard } from "../../../kit/ChartCard"
 import { StatRail, StatRailItem, StatRailLoading } from "../../../kit/StatRail"
 import {
+	averageDailyCost,
 	chartRows,
 	type CostGroupBy,
 	cumulativeChartRows,
@@ -179,25 +180,21 @@ const Plot = (h: H, v: CostView, response: CostTimeseriesResponse) => {
 	const dimension = groupByOf(v.search)
 	const marks = marksOf(response, dimension, v.sources)
 	const shares = seriesShares(response, dimension, v.sources)
-	const totals = valueOf(v.totals)
-	const dailyAvg =
-		totals !== null && totals.days > 0 && totals.cost > 0 ? totals.cost / totals.days : undefined
-	const avgThreshold =
-		dailyAvg !== undefined && totals !== null
-			? {
-					thresholds: [
-						{
-							value: dailyAvg,
-							color: resolveColor(v.theme, "--muted-foreground"),
-							label: `Avg ${formatMoney(dailyAvg, totals.currency)}/d`,
-						},
-					],
-					logScale: false,
-					softMin: null,
-					softMax: null,
-					fitYAxisToData: false,
-				}
-			: undefined
+	const dailyAvg = averageDailyCost(response)
+	const theme = v.theme
+	const avgThreshold = Option.map(Option.fromUndefinedOr(dailyAvg), (average) => ({
+		thresholds: [
+			{
+				value: average,
+				color: resolveColor(theme, "--muted-foreground"),
+				label: `Avg ${formatMoney(average, response.currency)}/d`,
+			},
+		],
+		logScale: false,
+		softMin: null,
+		softMax: null,
+		fitYAxisToData: false,
+	}))
 	return h.div.attrs({ class: "w-full", style: styleText({ height: `${CHART_HEIGHT}px` }) }).children(
 		isCumulative
 			? AreaChart(h, {
@@ -236,7 +233,7 @@ const Plot = (h: H, v: CostView, response: CostTimeseriesResponse) => {
 					legendClickAction: "isolate",
 					partialBadge: "estimated",
 					referenceAvg: dailyAvg,
-					axis: avgThreshold,
+					axis: Option.getOrUndefined(avgThreshold),
 				}),
 	)
 }

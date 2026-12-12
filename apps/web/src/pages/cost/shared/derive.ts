@@ -348,6 +348,12 @@ export const chartRows = (
 	}))
 }
 
+/** The plotted response can outlive a filter change while the new totals load. */
+export const averageDailyCost = (response: CostTimeseriesResponse): number | undefined => {
+	const total = Arr.reduce(response.series, 0, (cost, series) => cost + series.total)
+	return response.days.length > 0 && total > 0 ? total / response.days.length : undefined
+}
+
 /** Running cumulative spend per UTC day per series, for the cumulative stacked area view. */
 export const cumulativeChartRows = (
 	response: CostTimeseriesResponse,

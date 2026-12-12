@@ -16,7 +16,14 @@ import {
 	seriesDefinitionsOf,
 	timeseriesYAxis,
 } from "../timeseries"
-import { asFiniteNumber, formatShare, stackBases, stackTotals, type TimeseriesRow } from "../timeseries-rows"
+import {
+	asFiniteNumber,
+	formatShare,
+	stackBases,
+	stackTooltipOrder,
+	stackTotals,
+	type TimeseriesRow,
+} from "../timeseries-rows"
 import { timeseriesXAxis } from "../plot/timeseries-axis"
 import type { BuiltChart } from "./built-chart"
 import {
@@ -277,7 +284,7 @@ export const buildQueryBuilderArea = (spec: AreaSpec): BuiltChart<TimeseriesRow,
 		focusKeyOf: (point) => point.datum.bucket,
 		tooltipOf: (points) =>
 			Option.map(Option.fromNullishOr(points[0]?.datum), (datum) => {
-				const ordered = isStacked ? Arr.reverse(visible) : visible
+				const ordered = isStacked ? stackTooltipOrder(datum, visible, negativeAtZero) : visible
 				const { total, positiveTotal } = stackTotals(datum, visibleKeys)
 				const showStackTotals = isStacked && visible.length > 1
 				const isPartial = datum.partial === true || partialBuckets.has(datum.bucket)

@@ -106,9 +106,9 @@ describe("stacked series", () => {
 			if (tooltip._tag !== "Bucket") throw new Error("Expected a bucket tooltip")
 			expect(tooltip.total).toBe("$80.00")
 			expect(Arr.map(tooltip.rows, (entry) => [entry.label, entry.secondary])).toEqual([
-				["credit", undefined],
 				["web", "40%"],
 				["api", "60%"],
+				["credit", undefined],
 			])
 		}
 	})

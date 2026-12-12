@@ -2,6 +2,7 @@ import { CostTimeseriesResponse } from "@maple/domain/http"
 import { Array as Arr, Record as Rec, Schema, String as Str } from "effect"
 import { describe, expect, it } from "vitest"
 import {
+	averageDailyCost,
 	chartRows,
 	cumulativeChartRows,
 	isUnderADay,
@@ -98,6 +99,7 @@ describe("cost derive", () => {
 			currency: "USD",
 		})
 		const cumulative = cumulativeChartRows(response, "provider")
+		expect(averageDailyCost(response)).toBeCloseTo(0.004)
 		expect(cumulative[0]?.AWS).toBe(0)
 		expect(cumulative.at(-1)?.AWS).toBeCloseTo(0.12)
 		expect(seriesShares(response, "provider")).toEqual({ AWS: "100%" })
@@ -114,6 +116,11 @@ describe("cost derive", () => {
 			estimatedFrom: null,
 			currency: "USD",
 		})
+		expect(averageDailyCost(response)).toBe(40)
+		expect(averageDailyCost(CostTimeseriesResponse.make({ ...response, days: [] }))).toBeUndefined()
+		expect(
+			averageDailyCost(CostTimeseriesResponse.make({ ...response, series: response.series.slice(-1) })),
+		).toBeUndefined()
 		expect(cumulativeChartRows(response, "provider").at(-1)).toEqual({
 			bucket: "2026-11-09T00:00:00Z",
 			AWS: 60,

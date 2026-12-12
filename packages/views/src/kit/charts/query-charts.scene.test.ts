@@ -178,6 +178,47 @@ describe("area and bar chart legends and tooltips", () => {
 			),
 	)
 
+	it.each([false, true])(
+		"restores keyboard focus after hover and clears hidden previews (stats %s)",
+		(seriesStats) =>
+			expectSteps(
+				Effect.gen(function* () {
+					const LegendPage = page("LegendPage", (h, model) =>
+						BarChart(h, {
+							model,
+							onMessage,
+							chartId: "legend",
+							data: series,
+							theme: {},
+							nowMs: NOW,
+							legend: "visible",
+							seriesStats,
+						}),
+					)
+					const s = yield* HtmlScene.make(LegendPage, {})
+					const api = role("button", { name: "api" })
+					const web = seriesStats ? role("row", { name: /web/ }) : role("button", { name: "web" })
+					s.expectMount(MeasureChartContainer())
+						.expectMount(timeSeriesMount("legend"))
+						.expectMount(MirrorTooltipBody())
+						.fire(api, "focus")
+						.fire(web, "pointerenter")
+						.expect(plotBox)
+						.toHaveAttribute("data-chart-spec", /"focusedKey":"s2"/)
+						.fire(web, "pointerleave")
+						.expect(plotBox)
+						.toHaveAttribute("data-chart-spec", /"focusedKey":"s1"/)
+						.click(api)
+						.expect(plotBox)
+						.toHaveAttribute("data-chart-spec", /"hidden":\["s1"\]/)
+						.expect(plotBox)
+						.toHaveAttribute("data-chart-spec", /^(?!.*"focusedKey")/)
+						.expect(web)
+						.toHaveAttribute("class", /^(?!.*opacity-40)/)
+				}),
+			),
+	)
+
 	it("ignores an old pin when refreshed data no longer contains that series", () =>
 		expectSteps(
 			Effect.gen(function* () {

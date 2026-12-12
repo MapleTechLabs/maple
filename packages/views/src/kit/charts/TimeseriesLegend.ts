@@ -110,9 +110,9 @@ const CompactLegend = <M>(
 					.on("pointerleave", onMessage(Message.ChangedActiveGroup({ maybeGroup: Option.none() })))
 					.on(
 						"focus",
-						onMessage(Message.ChangedActiveGroup({ maybeGroup: Option.some(entry.label) })),
+						onMessage(Message.ChangedLegendFocus({ maybeKey: Option.some(entry.label) })),
 					)
-					.on("blur", onMessage(Message.ChangedActiveGroup({ maybeGroup: Option.none() })))
+					.on("blur", onMessage(Message.ChangedLegendFocus({ maybeKey: Option.none() })))
 					.children(
 						Swatch(h, { color: entry.color, round: true, className: "size-1.5" }),
 						entry.mark !== undefined &&
@@ -213,8 +213,20 @@ const StatsTable = <M>(
 										isSelected: isIsolate ? isPinned : !isHidden,
 									})
 										.on("click", onMessage(legendClick(layout, entry.label, keys)))
-										.on("focus", preview)
-										.on("blur", clear),
+										.on(
+											"focus",
+											onMessage(
+												Message.ChangedLegendFocus({
+													maybeKey: Option.some(entry.label),
+												}),
+											),
+										)
+										.on(
+											"blur",
+											onMessage(
+												Message.ChangedLegendFocus({ maybeKey: Option.none() }),
+											),
+										),
 									HStack(h, { gap: "1.5", shrink: true, as: "span" }).children(
 										Swatch(h, { color: entry.color, round: true, className: "size-1.5" }),
 										h.span
@@ -284,15 +296,9 @@ export const TimeseriesLegend = <M>(
 		maxHeight: placement === "right" && model.containerHeight > 0 ? model.containerHeight : null,
 		clickAction: inputs.clickAction ?? "hide",
 	}
-	// The names the plot hides too, so an entry is dimmed exactly when its series is not drawn.
-	const hidden = hiddenNamesIn(
-		model.hiddenKeys,
-		Arr.map(series, (entry) => entry.label),
-	)
-	const focusedSeries = currentLegendFocus(
-		Option.orElse(model.activeGroup, () => model.highlightedKey),
-		series,
-	)
+	const labels = Arr.map(series, (entry) => entry.label)
+	const hidden = hiddenNamesIn(model.hiddenKeys, labels)
+	const focusedSeries = currentLegendFocus(model, labels, hidden)
 	return inputs.seriesStats
 		? StatsTable(
 				h,

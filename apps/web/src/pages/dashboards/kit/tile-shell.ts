@@ -47,6 +47,7 @@ export type ShellOptions<M> = Readonly<{
 	/** Interactive legend state for hoisted header chips (hover isolates, click pins). */
 	legendInteractive?:
 		| Readonly<{
+				visible: ReadonlyArray<LegendItem>
 				focusedKey: Option.Option<string>
 				pinnedKey: Option.Option<string>
 				onMessage: (message: Chart.Message) => M
@@ -67,16 +68,15 @@ const MAX_HEADER_ITEMS = 5
 const isOptionKey = (maybeKey: Option.Option<string>, key: string): boolean =>
 	Option.isSome(maybeKey) && maybeKey.value === key
 
-/** The header legend: circular-dot chips (interactive when wired to chart state), then "+N" on overflow. */
-const headerLegend = <M>(
-	h: Html.H<M>,
-	items: ReadonlyArray<LegendItem>,
-	interactive: ShellOptions<M>["legendInteractive"],
-) => {
-	// Keep the pin reachable so a refresh that reorders the series cannot strand it in "+N".
-	const focus = interactive?.focusedKey ?? Option.none()
-	// After unpinning, keep the button mounted until it can send pointerleave or blur.
-	const retained = Option.orElse(interactive?.pinnedKey ?? Option.none(), () => focus)
+/** Resolve the header and plot together. A removed chip may never send blur or pointerleave. */
+export const headerLegendState = (items: ReadonlyArray<LegendItem>, model: Chart.Model) => {
+	// Keep the pin reachable, then keep a focused button mounted after it is unpinned.
+	const labels = Arr.map(items, (item) => item.label)
+	const retained = Option.firstSomeOf([
+		Option.filter(model.highlightedKey, (key) => labels.includes(key)),
+		Option.filter(model.focusedLegend, (key) => labels.includes(key)),
+		model.activeGroup,
+	])
 	const overflowItem = Option.flatMap(retained, (label) =>
 		Arr.findFirst(items, (item, index) => index >= MAX_HEADER_ITEMS && item.label === label),
 	)
@@ -84,7 +84,24 @@ const headerLegend = <M>(
 		onNone: () => items.slice(0, MAX_HEADER_ITEMS),
 		onSome: (item) => [...items.slice(0, MAX_HEADER_ITEMS - 1), item],
 	})
-	const focusedKey = currentLegendFocus(focus, visible)
+	const hasChip = (label: string) =>
+		visible.length >= 2 && Arr.some(visible, (item) => item.label === label)
+	const chart = {
+		...model,
+		activeGroup: Option.filter(model.activeGroup, hasChip),
+		focusedLegend: Option.filter(model.focusedLegend, hasChip),
+	}
+	return { chart, visible, focusedKey: currentLegendFocus(chart, labels) }
+}
+
+/** The header legend: circular-dot chips (interactive when wired to chart state), then "+N" on overflow. */
+const headerLegend = <M>(
+	h: Html.H<M>,
+	items: ReadonlyArray<LegendItem>,
+	interactive: ShellOptions<M>["legendInteractive"],
+) => {
+	const visible = interactive?.visible ?? items.slice(0, MAX_HEADER_ITEMS)
+	const focusedKey = interactive?.focusedKey ?? Option.none()
 	const overflow = items.length - visible.length
 	return h.div
 		.class(
@@ -120,7 +137,7 @@ const headerLegend = <M>(
 						isMuted && "opacity-40",
 					),
 				})
-					.key(item.key)
+					.key(item.label)
 					.attrs({
 						title: item.label,
 						"aria-pressed": isPinned ? "true" : "false",
@@ -141,14 +158,12 @@ const headerLegend = <M>(
 					.on(
 						"focus",
 						interactive.onMessage(
-							Chart.Message.ChangedActiveGroup({ maybeGroup: Option.some(item.label) }),
+							Chart.Message.ChangedLegendFocus({ maybeKey: Option.some(item.label) }),
 						),
 					)
 					.on(
 						"blur",
-						interactive.onMessage(
-							Chart.Message.ChangedActiveGroup({ maybeGroup: Option.none() }),
-						),
+						interactive.onMessage(Chart.Message.ChangedLegendFocus({ maybeKey: Option.none() })),
 					)
 					.children(
 						Swatch(h, {
