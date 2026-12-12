@@ -1,5 +1,7 @@
 import { afterAll, beforeAll, describe, expect, it } from "@effect/vitest"
-import { Schema, Array as Arr, String as Str } from "effect"
+import { DeploymentsService } from "@maple/backend/services/deployments/DeploymentsService"
+import { OrganizationFeatureFlagsService } from "@maple/backend/services/org/OrganizationFeatureFlagsService"
+import { Effect, Schema, Array as Arr, String as Str } from "effect"
 import {
 	DbQueryVolumeOutput,
 	IngestFreshnessOutput,
@@ -199,7 +201,7 @@ let rt: EvalRuntime
 
 beforeAll(() => {
 	installFakeWarehouse(fixtures)
-	rt = makeEvalRuntime()
+	rt = makeEvalRuntime(OrganizationFeatureFlagsService.allEnabled)
 })
 
 afterAll(async () => {
@@ -211,6 +213,59 @@ const call = (name: string, params: Record<string, unknown>) =>
 	runToolDirect(rt, name, params) as Promise<McpToolResult>
 
 describe("service_deployments", () => {
+	it("enriches failed attempts only for callers with deployment access", async () => {
+		await rt.runtime.runPromise(
+			Effect.flatMap(DeploymentsService, (d) =>
+				d.record(rt.tenant.orgId, {
+					stack: "private-shop",
+					stage: "prd",
+					environment: "production",
+					release: "stack-sha",
+					outcome: "failed",
+					finished_at: "2026-10-01T10:00:00.000Z",
+					snapshot: {
+						v: 1,
+						source: "alchemy",
+						parser: 1,
+						region: "eu",
+						resources: [
+							{
+								fqn: "worker",
+								type: "Cloudflare.Worker",
+								status: "updating",
+								ids: {},
+								service: "api",
+								release: "worker-sha",
+							},
+						],
+						edges: [],
+					},
+				}),
+			),
+		)
+		const params = { service: "api", environment: "production", end_time: END }
+		const result = await call("service_deployments", params)
+		expect(
+			Schema.decodeUnknownSync(ServiceDeploymentsOutput)(result.structuredContent).recorded,
+		).toMatchObject([
+			{
+				stack: "private-shop",
+				outcome: "failed",
+				region: "eu",
+				unsettled: ["worker updating"],
+				overrides: ["api worker-sha"],
+			},
+		])
+		for (const tenant of [
+			{ ...rt.tenant, permissions: ["telemetry:read"] as const },
+			{ ...rt.tenant, scopes: ["telemetry:read"] },
+		]) {
+			const limited = await runToolDirect({ ...rt, tenant }, "service_deployments", params)
+			expect(limited.isError).toBeUndefined()
+			expect(JSON.stringify(limited)).not.toContain("private-shop")
+		}
+	})
+
 	it("lists versions newest first, marks the live one and compares it with the previous", async () => {
 		const result = await call("service_deployments", { service: "api", end_time: END })
 		expect(result.isError).toBeUndefined()

@@ -5,11 +5,10 @@ import { HtmlLocator, HtmlScene } from "effect/ui/html/testing"
 import { Locator } from "effect/ui/testing"
 import { Effect, type Scope } from "effect"
 import { assert, describe, expect, it } from "vitest"
-import { deploymentDetail, deploymentsList } from "../../lab/deployments-fixture"
+import { deploymentDetail, deploymentsList, DEPLOYMENTS_NOW_MS } from "../../lab/deployments-fixture"
 import { securityFixtureEnvelope } from "../security/fixtures"
 import { DeploymentsPageNoDeps } from "./DeploymentsPage"
 import { DeploymentsMessage, ReadClock } from "./messages"
-import { DEPLOYMENTS_NOW_MS } from "../../lab/deployments-fixture"
 
 // The page reads deploys only for a role that records them, opens the newest unless the URL names
 // one, and shows what that deploy changed.
@@ -36,7 +35,11 @@ describe("deployments page", () => {
 					s.loaded("grants", Policy.allPermissions)
 					s.loaded("list", deploymentsList)
 					s.loaded("detail", detailOf(changed.id))
+					s.loaded("traffic", { before: [], after: [] })
 					s.expect(Locator.text("What changed")).toExist()
+					s.expect(Locator.text("Resources mapped to services")).toExist()
+					s.expect(Locator.text("Cloudflare Worker")).toExist()
+					s.expect(Locator.text("api → shop-api")).toExist()
 					s.expect(Locator.text("api → search")).toExist()
 					s.expect(Locator.text("versionId changed")).toExist()
 					s.expect(HtmlLocator.role("img", { name: /^\d+ bindings, listed below$/ })).toExist()
@@ -55,11 +58,43 @@ describe("deployments page", () => {
 					s.loaded("grants", Policy.allPermissions)
 					s.loaded("list", deploymentsList)
 					s.loaded("detail", detailOf(failed.id))
+					const baseline = {
+						service: "shop-api",
+						spans: 100,
+						errors: 0,
+						errorTypes: [],
+						versioned: 100,
+						matched: 0,
+						p95Ms: 35,
+						lastRevision: "prev",
+					}
+					s.loaded("traffic", {
+						before: [baseline],
+						after: [{ ...baseline, errors: 8, errorTypes: ["TimeoutError"], matched: 85 }],
+					})
+					s.expect(Locator.text("Partial rollout")).toExist()
+					s.expect(Locator.text("Errors up")).toExist()
+					s.expect(Locator.text("New · TimeoutError ↗")).toExist()
+					s.expect(Locator.text("1 resource with no recorded runtime binding")).toExist()
 					s.expect(Locator.text("Failed")).toExist()
 					s.expect(Locator.text("left updating when the deploy stopped")).toExist()
 				}),
 			),
 		).resolves.toBeUndefined())
+
+	it("keeps the graph available without requesting telemetry for a deployment-only reader", () =>
+		run(
+			Effect.gen(function* () {
+				assert.isDefined(failed)
+				const s = yield* HtmlScene.make(DeploymentsPageNoDeps, props(failed.id))
+				s.resolve(ReadClock, DeploymentsMessage.ReadClock({ nowMs: DEPLOYMENTS_NOW_MS }))
+				s.loaded("grants", ["deployments:read"])
+				s.loaded("list", deploymentsList)
+				s.loaded("detail", detailOf(failed.id))
+				assert.throws(() => s.loaded("traffic", { before: [], after: [] }))
+				s.expect(Locator.text("Runtime wiring")).toExist()
+			}),
+		))
 
 	it("tells a custom role without deployments:read why, and never asks for the list", () =>
 		expect(

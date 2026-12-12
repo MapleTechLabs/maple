@@ -469,8 +469,8 @@ describe("service detail Overview", () => {
 		ok(
 			Effect.gen(function* () {
 				const s = yield* drawn({}, { deploys: deploys([]) })
-				s.expect(Locator.text("No new version deployed in this window")).toExist()
-				s.expect(Locator.text("Deploy tracking needs spans", { exact: false })).toBeAbsent()
+				s.expect(Locator.text("No new version appeared in traffic in this window")).toExist()
+				s.expect(Locator.text("To identify a revision, spans need", { exact: false })).toBeAbsent()
 			}),
 		))
 
@@ -523,9 +523,9 @@ describe("service detail Overview", () => {
 					deploy(`v1.0.${index}`, 600 - index * 60),
 				)
 				const s = yield* drawn({}, { overview: OVERVIEW, deploys: deploys(rows) })
-				s.expect(Locator.text("10 deploys", { exact: false })).toExist()
+				s.expect(Locator.text("10 versions", { exact: false })).toExist()
 				s.expect(Locator.text("v1.0.1")).toBeAbsent()
-				s.click(HtmlLocator.role("button", { name: "Show all 10 deploys" }))
+				s.click(HtmlLocator.role("button", { name: "Show all 10 versions" }))
 				s.expect(Locator.text("v1.0.1")).toExist()
 				s.expect(HtmlLocator.role("button", { name: "Show fewer" })).toExist()
 			}),
@@ -548,6 +548,8 @@ describe("service detail Overview", () => {
 			Effect.gen(function* () {
 				const s = yield* drawn({}, { overview: OVERVIEW, runtimes: [CLOUD_RUN], workloads: [] })
 				s.expect(Locator.text("Runs on")).toExist()
+				s.expect(Locator.text("Cloud Run service")).toExist()
+				s.expect(Locator.text("Declared in Alchemy")).toBeAbsent()
 				s.expect(
 					Locator.and(
 						HtmlLocator.role("link", { name: /payment-svc/ }),

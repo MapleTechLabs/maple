@@ -4,7 +4,7 @@
  * The service page's Model (what the user did), its read inputs, and `Detail`: the props, the Model
  * and the query results as one value the views read, the way the Foldkit page's Model held them.
  */
-import type { V2UptimeMonitor } from "@maple/domain/http/v2"
+import type { V2Deployment, V2DeploymentDetail, V2UptimeMonitor } from "@maple/domain/http/v2"
 import * as Policy from "@maple/domain/policy"
 import { parseWarehouseDateTime } from "@maple/query-client"
 import { presetLabel } from "@maple/ui/lib/time-preset"
@@ -249,6 +249,8 @@ export type Detail = Readonly<{
 	statusBreakdown: Data<ReadonlyArray<StatusRow>>
 	issues: Data<ReadonlyArray<Issue>>
 	deploys: Data<ServiceDeploys>
+	recorded?: ReadonlyArray<V2Deployment>
+	snapshots?: ReadonlyArray<V2DeploymentDetail>
 	usage: Data<Usage>
 	uptimeMonitors: Data<ReadonlyArray<V2UptimeMonitor>>
 	canCreateUptimeMonitors: boolean
@@ -306,6 +308,8 @@ export type DetailQueries = Readonly<{
 	statusBreakdown: Result<ReadonlyArray<StatusRow>>
 	issues: Result<ReadonlyArray<Issue>>
 	deploys: Result<ServiceDeploys>
+	recorded?: Result<ReadonlyArray<V2Deployment>>
+	snapshots?: ReadonlyArray<{ readonly result: Result<V2DeploymentDetail> }>
 	usage: Result<Usage>
 	uptime: Result<UptimeRead>
 	sourceMaps: Result<ServiceSourceMaps>
@@ -358,6 +362,10 @@ export const detailOf = (
 		statusBreakdown: asData(queries.statusBreakdown),
 		issues: asData(queries.issues),
 		deploys: asData(queries.deploys),
+		snapshots: Arr.flatMap(queries.snapshots ?? [], (e) =>
+			AsyncResult.isSuccess(e.result) ? [e.result.value] : [],
+		),
+		recorded: queries.recorded && AsyncResult.isSuccess(queries.recorded) ? queries.recorded.value : [],
 		usage: asData(queries.usage),
 		uptimeMonitors: AsyncData.map(uptime, (read) => read.monitors),
 		canCreateUptimeMonitors: Option.match(AsyncData.getData(uptime), {

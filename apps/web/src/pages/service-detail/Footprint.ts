@@ -1,5 +1,7 @@
 // Effect UI is a public preview: every API is experimental by design here.
 // @effect-diagnostics experimentalApiUsage:off
+import { resourceKind, resourceName, type ResourceKind } from "../../kit/deployment-resources"
+import { ResourceKindLabel } from "../../kit/ResourceKindLabel"
 import { severityLevel } from "../infra/kit/format"
 import { BAR_FILL, BAR_VALUE_TONE } from "../../kit/severity-tokens"
 import {
@@ -153,6 +155,52 @@ const runsOnRow = (
 				],
 	)
 
+const declaredResources = (model: Detail) =>
+	Arr.flatMap(model.snapshots ?? [], (d) =>
+		Arr.flatMap(d.snapshot?.resources ?? [], (r) =>
+			r.service === model.serviceName ? [{ deployment: d, resource: r }] : [],
+		),
+	)
+
+/** Deployment mappings are scoped to this environment. Metrics cover all environments. */
+export function serviceRuntimeTitle(h: H, model: Detail) {
+	const declared = Arr.map(declaredResources(model), ({ resource }) => resourceKind(resource.type))
+	const observed = Arr.map(
+		AsyncData.getOrElse(model.runtimes, () => []),
+		(r): ResourceKind => {
+			const { icon, label } = runtimeLink(r, {})
+			return { icon, label: r.kind === "cloudflareWorker" ? "Cloudflare Worker" : label }
+		},
+	)
+	const kinds = declared.length > 0 ? declared : observed
+	const unique = new Map(Arr.map(kinds, (k) => [k.label, k] as const))
+	return ResourceKindLabel(h, [...unique.values()], "xs")
+}
+
+const declaredBody = (h: H, model: Detail) => {
+	const resources = declaredResources(model)
+	if (resources.length === 0) return null
+	return DividedList(h, { as: "ul", bordered: false, className: "-mx-4" }).children(
+		...Arr.map(resources, ({ deployment: d, resource: r }) => {
+			const link: RuntimeLink = {
+				key: d.id + "/" + r.fqn,
+				...resourceKind(r.type),
+				name: resourceName(r),
+				location: Arr.filter(
+					[
+						d.stack + "/" + d.stage,
+						d.snapshot?.region ?? "",
+						d.outcome === "failed" ? "failed run" : "",
+					],
+					(v) => v !== "",
+				),
+				href: hrefOf(AppRoute.Deployments({ search: { id: d.id } })),
+			}
+			return h.li.key(link.key).children(runsOnRow(h, link, { meters: [] }))
+		}),
+	)
+}
+
 /** Where the service runs: its platform resources, then its Kubernetes workloads. Nothing while empty. */
 const runsOnBody = (h: H, model: Detail) => {
 	const runtimes = AsyncData.getOrElse(model.runtimes, () => [])
@@ -246,6 +294,7 @@ export const footprintPanel = (h: H, model: Detail, envFilterActive: boolean) =>
 	const scope = envFilterActive ? allEnvironments(h) : undefined
 	const sections = Arr.filter(
 		[
+			footprintSection(h, "Declared in Alchemy", undefined, declaredBody(h, model)),
 			footprintSection(h, "Runs on", scope, runsOnBody(h, model)),
 			footprintSection(
 				h,

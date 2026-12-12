@@ -1,5 +1,7 @@
 // Effect UI is a public preview: every API is experimental by design here.
 // @effect-diagnostics experimentalApiUsage:off
+import { ListDeployments, ReadDeployment } from "../../queries/deployments"
+import { fleetDeployment, deploymentsList, deploymentDetail } from "../../lab/deployments-fixture"
 /** The service page on fixture data, for its tests and lab entries: no API, no writes. */
 import { type LoadFailure, toLoadFailure } from "@maple/views/data/load-failure"
 import { formatWarehouseDateTime } from "@maple/query-client"
@@ -74,6 +76,12 @@ const detailData = (answers: DetailAnswers, nowMs: number) =>
 		GetDeployOperations.toLayer(({ input }) =>
 			answer(isBeforeSide(answers, input.endTime) ? answers.deployBefore : answers.deployAfter),
 		),
+		ReadDeployment.toLayer(({ id }) => {
+			const fleet = fleetDeployment()
+			const detail = id === fleet.id ? fleet : deploymentDetail(id)
+			return detail ? Effect.succeed(detail) : Effect.fail(FAILURE)
+		}),
+		ListDeployments.toLayer(() => Effect.succeed([fleetDeployment(), ...deploymentsList])),
 		GetServiceDeploys.toLayer(() => answer(answers.deploys)),
 		GetShippedDeploys.toLayer(() => answer(answers.shipped)),
 		GetServiceUsage.toLayer(() => answer(answers.usage)),

@@ -44,6 +44,7 @@ import type {
 	ServiceOverviewRequest,
 	ReleasesListRequest,
 	ServiceDeploysRequest,
+	DeploymentTrafficRequest,
 	UptimeChecksRequest,
 	UptimePhaseTimingsRequest,
 	WorkloadDetailSummaryRequest,
@@ -570,6 +571,16 @@ export const commitServices = defineQuery({
 	compile: (payload: ServiceDeploysRequest & { readonly commitSha: string }, orgId: OrgId) =>
 		CH.compile(CH.commitServicesQuery(payload.commitSha), windowParams(payload, orgId), {
 			rowSchema: CH.commitServicesRowSchema,
+		}),
+})
+
+export const deploymentTraffic = defineQuery({
+	id: "deploymentTraffic",
+	profile: "aggregation",
+	cache: (payload, now) => ({ ...timeRangeCache(payload, now), snapWindowSeconds: 0 }),
+	compile: (payload: DeploymentTrafficRequest, orgId: OrgId) =>
+		CH.compile(CH.deploymentTrafficQuery(payload), windowParams(payload, orgId), {
+			rowSchema: CH.deploymentTrafficRowSchema,
 		}),
 })
 

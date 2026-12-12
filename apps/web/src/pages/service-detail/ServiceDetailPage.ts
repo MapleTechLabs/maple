@@ -1,6 +1,10 @@
 // Effect UI is a public preview: every API is experimental by design here.
 // @effect-diagnostics experimentalApiUsage:off
 /** `/services/$serviceName`: one instance per service; tab, environment and window changes arrive as props. */
+import { parseWarehouseDateTime } from "@maple/query-client"
+import { latestSnapshots } from "../../kit/deployment-resources"
+import { serviceRuntimeTitle } from "./Footprint"
+import { ListDeployments, ReadDeployment } from "../../queries/deployments"
 import { Component, Subscription } from "effect/ui"
 import { Html } from "effect/ui/html"
 import * as Chart from "@maple/views/charts/chart"
@@ -58,6 +62,7 @@ import {
 	apiBucketSeconds,
 	DEFAULT_PRESET,
 	environmentsOf,
+	SERVICE_TABS,
 	serviceTabs,
 	tabOf,
 } from "./derive"
@@ -165,6 +170,7 @@ const onTab = <A>(
 		: args(resolved.window)
 }
 
+const HEADER_TABS = Arr.map(SERVICE_TABS, (tab) => tab.value)
 const OVERVIEW = ["overview"] as const
 
 const ServiceDetailDef = Html.component({
@@ -187,7 +193,7 @@ const ServiceDetailDef = Html.component({
 		overview: {
 			query: GetServiceDetailOverview,
 			args: (state) =>
-				onTab(state, ["overview", "api", "operations", "dependencies", "profiles"], (window) => ({
+				onTab(state, HEADER_TABS, (window) => ({
 					orgId: state.props.context.orgId,
 					input: detailInput(state.props.serviceName, state.props.search, window),
 				})),
@@ -224,7 +230,7 @@ const ServiceDetailDef = Html.component({
 		runtimes: {
 			query: GetServiceRuntimes,
 			args: (state) =>
-				onTab(state, OVERVIEW, (window) => ({
+				onTab(state, HEADER_TABS, (window) => ({
 					orgId: state.props.context.orgId,
 					input: workloadsInput(state.props.serviceName, window),
 				})),
@@ -252,6 +258,36 @@ const ServiceDetailDef = Html.component({
 					orgId: state.props.context.orgId,
 					input: dependenciesInput(state.props.serviceName, state.props.search, window),
 				})),
+		},
+		recorded: {
+			query: ListDeployments,
+			args: (state) =>
+				state.props.context.canReadDeployments && state.props.context.pinnedNamespace === null
+					? onTab(state, HEADER_TABS, () => ({ orgId: state.props.context.orgId }))
+					: undefined,
+		},
+		snapshots: {
+			queryMany: ReadDeployment,
+			args: (state) =>
+				onTab(state, HEADER_TABS, (window) => {
+					const list = state.queries.recorded
+					if (
+						!state.props.context.canReadDeployments ||
+						state.props.context.pinnedNamespace !== null ||
+						!AsyncResult.isSuccess(list)
+					)
+						return []
+					const latest = latestSnapshots(
+						list.value,
+						parseWarehouseDateTime(window.endTime),
+						environmentsOf(state.props.search),
+					)
+					const relevant = Arr.filter(latest, (d) => d.services.includes(state.props.serviceName))
+					return Arr.map(Arr.take(relevant, 3), (d) => ({
+						orgId: state.props.context.orgId,
+						id: d.id,
+					}))
+				}) ?? [],
 		},
 		deploys: {
 			query: GetServiceDeploys,
@@ -780,7 +816,7 @@ export const ServiceDetailPageNoDeps = ServiceDetailDef.make({
 				h,
 				{
 					titleContent: DetailTitle(h, {
-						kind: ["Service"],
+						kind: ["Service", serviceRuntimeTitle(h, detail)],
 						leading: ServiceDot(h, { serviceName: detail.serviceName, size: "lg" }),
 						title: [detail.serviceName],
 					}),
@@ -801,6 +837,8 @@ export const serviceDetailLayers = [
 	GetServiceOperations.layer,
 	GetDeployOperations.layer,
 	GetServiceDeploys.layer,
+	ListDeployments.layer,
+	ReadDeployment.layer,
 	GetShippedDeploys.layer,
 	GetServiceUsage.layer,
 	GetServiceWorkloads.layer,

@@ -52,6 +52,7 @@ import { RetentionService } from "@maple/backend/services/retention/RetentionSer
 import { SecurityAuditStore } from "@maple/backend/services/security-audit/SecurityAuditStore"
 import { DependencyScanReader } from "@maple/backend/services/dependency-scan/DependencyScanService"
 import { SecurityFindingsService } from "@maple/backend/services/security/SecurityFindingsService"
+import { DeploymentsService } from "@maple/backend/services/deployments/DeploymentsService"
 import { RepoSandboxService } from "@maple/backend/services/sandbox/RepoSandboxService"
 import { VcsSourceService } from "@maple/backend/services/integrations/vcs/VcsSourceService"
 import { VercelIntegrationService } from "@maple/backend/services/integrations/VercelIntegrationService"
@@ -81,6 +82,7 @@ export const McpRuntimeServicesLive = Layer.mergeAll(
 	AlertsService.layer,
 	AuditLogService.layer,
 	DashboardPersistenceService.layer,
+	DeploymentsService.layer,
 	ErrorActorsService.layer,
 	ErrorIssueReadModelsService.layer,
 	ErrorIssueWorkflowService.layer,

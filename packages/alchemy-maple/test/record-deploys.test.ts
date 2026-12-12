@@ -75,7 +75,12 @@ describe("recordDeploys", () => {
 			Effect.gen(function* () {
 				const h = harness()
 				yield* deploy(
-					recordDeploysWith(h.api, { release: "abc123" })(State.inMemoryState()),
+					recordDeploysWith(h.api, {
+						release: "abc123",
+						region: (stage) => (stage === "prd" ? "us" : "eu"),
+						services: { api: "api-worker" },
+						releases: { api: "def456" },
+					})(State.inMemoryState()),
 					(store) => Effect.andThen(write(store, "api", "created"), write(store, "web", "updated")),
 				)
 				expect(h.posted).toHaveLength(1)
@@ -85,7 +90,14 @@ describe("recordDeploys", () => {
 					stage: "prd",
 					outcome: "succeeded",
 					release: "abc123",
-					services: ["shop-api", "shop-web"],
+					services: ["api-worker", "shop-web"],
+					snapshot: {
+						region: "us",
+						resources: [
+							{ fqn: "api", service: "api-worker", release: "def456" },
+							{ fqn: "web", service: "shop-web" },
+						],
+					},
 				})
 				expect(JSON.stringify(body)).not.toContain("never-leaves")
 			}),

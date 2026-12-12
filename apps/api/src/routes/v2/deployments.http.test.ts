@@ -205,7 +205,10 @@ describe("v2 deployments over HTTP", () => {
 					stage: "prd",
 					release,
 					environment: "production",
-					snapshot: snapshotFromAlchemyState(alchemyState(apiVersion)).snapshot,
+					snapshot: snapshotFromAlchemyState(alchemyState(apiVersion), new Map(), {
+						region: "eu",
+						releases: new Map([["api", "independent"]]),
+					}).snapshot,
 				}),
 			)
 
@@ -220,6 +223,7 @@ describe("v2 deployments over HTTP", () => {
 			resource_count: 3,
 			edge_count: 2,
 		})
+		expect(first.body.services).toEqual(["api"])
 		expect(first.body.id).toMatch(/^depl_/)
 		const second = await record("v2", "bbb222")
 		expect(second.status).toBe(200)
@@ -229,6 +233,10 @@ describe("v2 deployments over HTTP", () => {
 
 		const detail = await harness.request("GET", `/v2/deployments/${second.body.id}`, key.secret)
 		expect(detail.status).toBe(200)
+		expect(detail.body.snapshot.region).toBe("eu")
+		expect(detail.body.snapshot.resources).toContainEqual(
+			expect.objectContaining({ service: "api", release: "independent" }),
+		)
 		expect(detail.body.previous_id).toBe(first.body.id)
 		expect(detail.body.diff).toEqual({
 			added: [],

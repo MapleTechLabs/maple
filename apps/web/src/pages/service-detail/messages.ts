@@ -1,6 +1,7 @@
 // Effect UI is a public preview: every API is experimental by design here.
 // @effect-diagnostics experimentalApiUsage:off
 /** `/services/$serviceName`'s messages, and the Commands that answer with them. */
+import { DeploymentsTag } from "../../queries/deployments"
 import { Command, UiSchema } from "effect/ui"
 import * as Chart from "@maple/views/charts/chart"
 import { LinkedCursorMessage } from "@maple/views/charts/linked-cursor"
@@ -88,7 +89,7 @@ export const CompleteServiceDetailReloadSpin = Command.make(
 
 /** Reload: every windowed read asks again (a custom range's window cannot move). */
 export class RefreshServiceDetail extends Command.Service<RefreshServiceDetail>()("service-detail/Refresh", {
-	invalidates: () => [ServiceDetailTag],
+	invalidates: () => [ServiceDetailTag, DeploymentsTag],
 }) {
 	static readonly layer = this.toLayer(() => Effect.void)
 }

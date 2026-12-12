@@ -4,6 +4,7 @@ import * as PG from "@maple-dev/effect-orm/postgres"
 import { Deployments, type DeploymentRow } from "@maple/db/tables"
 import {
 	DEPLOYMENT_MAX_EDGES,
+	DEPLOYMENT_MAX_SERVICES,
 	DEPLOYMENT_MAX_RESOURCES,
 	DEPLOYMENT_MAX_SNAPSHOT_BYTES,
 	type DeploymentDiff,
@@ -18,7 +19,7 @@ import {
 } from "@maple/domain/http"
 import type { V2DeploymentRecordRequest } from "@maple/domain/http/v2"
 import { DeploymentId, type OrgId } from "@maple/primitives"
-import { Clock, Context, Duration, Effect, Layer, Option } from "effect"
+import { Array as Arr, Clock, Context, Duration, Effect, Layer, Option } from "effect"
 import { OrganizationFeatureFlagsService } from "@maple/backend/services/org/OrganizationFeatureFlagsService"
 import type { MapleDb } from "@maple/db/client"
 import { Database } from "@maple/backend/platform/DatabaseLive"
@@ -28,6 +29,9 @@ import { timestampMs } from "@maple/backend/platform/time"
 export interface DeploymentListFilter {
 	readonly stack?: string | undefined
 	readonly stage?: string | undefined
+	readonly finishedFrom?: number
+	readonly finishedTo?: number
+	readonly environment?: string | undefined
 	readonly limit: number
 	readonly offset: number
 }
@@ -151,7 +155,16 @@ export class DeploymentsService extends Context.Service<DeploymentsService, Depl
 					"maple.deployment.resources": input.snapshot?.resources.length ?? 0,
 				})
 				yield* requireEnabled(orgId)
-				const services = input.services ?? []
+				// A graph-only POST must join to service charts and investigations too.
+				const services = Arr.take(
+					Arr.dedupe([
+						...(input.services ?? []),
+						...Arr.flatMap(input.snapshot?.resources ?? [], (r) =>
+							r.service ? [r.service] : [],
+						),
+					]),
+					DEPLOYMENT_MAX_SERVICES,
+				)
 				if (input.snapshot === undefined && services.length === 0) {
 					return yield* new DeploymentInvalidError({
 						message: "A deployment needs a snapshot or at least one service.",
@@ -276,6 +289,15 @@ export class DeploymentsService extends Context.Service<DeploymentsService, Depl
 								$.orgId.eq(orgId),
 								...(filter.stack === undefined ? [] : [$.stack.eq(filter.stack)]),
 								...(filter.stage === undefined ? [] : [$.stage.eq(filter.stage)]),
+								...(filter.environment === undefined
+									? []
+									: [$.environment.eq(filter.environment)]),
+								...(filter.finishedFrom === undefined
+									? []
+									: [$.finishedAt.gte(filter.finishedFrom)]),
+								...(filter.finishedTo === undefined
+									? []
+									: [$.finishedAt.lte(filter.finishedTo)]),
 							])
 							.orderBy(($) => [
 								[$.createdAt, "desc"],

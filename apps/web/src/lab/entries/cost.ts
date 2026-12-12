@@ -4,12 +4,7 @@ import { Array as Arr, Option } from "effect"
 import { LAB_SOURCES } from "../cost-fixture"
 import { defineNativePage } from "../../island"
 import { costPageSpec } from "../../pages/cost/main"
-import {
-	costIslandFixturePage,
-	costSeed,
-	requiresSessionOf,
-	searchFor,
-} from "../../pages/cost/main/fixtures"
+import { costIslandFixturePage, costSeed, requiresSessionOf, searchFor } from "../../pages/cost/main/fixtures"
 import { nativeStateOf } from "../../pages/cost/main/native-states"
 import { COST_STATES, type CostState } from "../../pages/cost/main/states"
 import { AppRoute } from "../../route"
@@ -65,7 +60,11 @@ export const lab = nativeShellLab("Cloud cost", {
 				...envelope,
 				search: searchFor(answers.start),
 				// The member states read their grants from a session, as with Clerk.
-				context: { ...envelope.context, requiresSession: requiresSessionOf(answers) },
+				context: {
+					...envelope.context,
+					canReadDeployments: item === "link-service",
+					requiresSession: requiresSessionOf(answers),
+				},
 			}),
 		})
 	},

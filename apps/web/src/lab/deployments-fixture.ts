@@ -6,7 +6,7 @@ import type { V2Deployment, V2DeploymentDetail } from "@maple/domain/http/v2"
 import { DeploymentId } from "@maple/primitives"
 import { Array as Arr } from "effect"
 
-export const DEPLOYMENTS_NOW_MS = Date.UTC(2026, 11, 4, 1, 0)
+export const DEPLOYMENTS_NOW_MS = Math.floor(Date.now() / 60_000) * 60_000
 
 const worker = (
 	fqn: string,
@@ -62,6 +62,12 @@ const shopState = (options: {
 			{ type: "send_email", name: "EMAIL" },
 			{ type: "queue", name: "ORDERS", queueName: "shop-orders" },
 		]),
+		"shop/prd/archive": {
+			resourceType: "Cloudflare.R2.Bucket",
+			fqn: "archive",
+			status: "created",
+			attr: { bucketName: "shop-archive" },
+		},
 		"shop/prd/images": {
 			resourceType: "Cloudflare.R2.Bucket",
 			fqn: "images",
@@ -205,5 +211,49 @@ export const deploymentDetail = (deploymentId: string): V2DeploymentDetail | und
 		snapshot: self.snapshot,
 		previous_id: prev === null ? null : prev.deployment.id,
 		diff: self.snapshot === null ? null : diffSnapshots(prev?.snapshot ?? undefined, self.snapshot),
+	}
+}
+
+/** One shared synthetic stack for the map, service charts and cost attribution labs. */
+export const fleetDeployment = (): V2DeploymentDetail => {
+	const graph = snapshotFromAlchemyState({
+		web: worker("web", "example-site", "updated", "fleet-web", [
+			{ type: "service", name: "API", service: "example-api" },
+		]),
+		api: worker("api", "example-api", "updated", "fleet-api", [
+			{ type: "service", name: "SEARCH", service: "example-search" },
+		]),
+		worker: worker("worker", "example-worker", "updated", "fleet-worker", []),
+		search: worker("search", "example-search", "updated", "fleet-search", []),
+	}).snapshot
+	// This lab combines the web gateway with the Cloud Run API and a queue consumer.
+	const snapshot: DeploymentSnapshot = {
+		...graph,
+		resources: Arr.map(graph.resources, (r) =>
+			r.fqn === "api"
+				? { ...r, type: "GCP.CloudRun.Service", ids: { serviceName: "fleet-api" } }
+				: r.fqn === "worker"
+					? { ...r, type: "AWS.ECS.Service", ids: { serviceName: "fleet-worker" } }
+					: r,
+		),
+	}
+	return {
+		...row(
+			5,
+			{
+				stack: "fleet",
+				stage: "prd",
+				release: "9b2f0d1e47c6a3b90f2d8e15c4a7b6d3e09f1c28",
+				minutesAgo: 0,
+				outcome: "succeeded",
+			},
+			snapshot,
+		).deployment,
+		started_at: "2026-10-24T14:36:00Z",
+		finished_at: "2026-10-24T14:40:00Z",
+		created_at: "2026-10-24T14:40:05Z",
+		previous_id: null,
+		snapshot,
+		diff: diffSnapshots(undefined, snapshot),
 	}
 }

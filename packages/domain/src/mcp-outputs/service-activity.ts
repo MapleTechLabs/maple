@@ -29,6 +29,25 @@ export const ServiceDeploymentsOutput = Schema.Struct({
 	lastSeenPrecision: Schema.Literals(["minute", "hour"]),
 	truncated: Schema.Boolean,
 	versions: Schema.Array(DeploymentVersionRow),
+	recorded: Schema.optionalKey(
+		Schema.Array(
+			Schema.Struct({
+				id: Schema.String,
+				stack: Schema.String,
+				stage: Schema.String,
+				environment: Schema.NullOr(Schema.String),
+				region: Schema.NullOr(Schema.String),
+				release: Schema.NullOr(Schema.String),
+				outcome: Schema.String,
+				startedAt: Schema.NullOr(Schema.String),
+				finishedAt: Schema.String,
+				services: Schema.Array(Schema.String),
+				overrides: Schema.Array(Schema.String),
+				unsettled: Schema.Array(Schema.String),
+				changes: Schema.Array(Schema.String),
+			}),
+		),
+	),
 })
 
 export const RouteUsageRow = Schema.Struct({

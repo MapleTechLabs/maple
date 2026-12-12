@@ -5,8 +5,11 @@ import { Query } from "effect/ui"
 import { V2Deployment, V2DeploymentDetail } from "@maple/domain/http/v2"
 import { LoadFailure, toLoadFailure } from "@maple/views/data/load-failure"
 import { DeploymentId } from "@maple/primitives"
-import { Effect, Schema } from "effect"
-import { MapleApiV2Client } from "../platform/api-clients"
+import { Array as Arr, Effect, Schema, Option } from "effect"
+import { DeploymentTrafficRequest, DeploymentTrafficRow } from "@maple/domain/http"
+import { latestSnapshots } from "../kit/deployment-resources"
+import { formatWarehouseDateTime } from "@maple/query-client"
+import { MapleInternalApiClient, MapleApiV2Client } from "../platform/api-clients"
 
 /** Every deployments query; recording happens from CI, so this is only a manual refresh. */
 export const DeploymentsTag = Query.Tag("deployments")
@@ -40,5 +43,85 @@ export class ReadDeployment extends Query.Service<ReadDeployment>()("maple/ReadD
 		Effect.flatMap(MapleApiV2Client, (client) => client.deployments.get({ params: { id } })).pipe(
 			Effect.mapError(toLoadFailure),
 		),
+	)
+}
+
+export const Traffic = Schema.Struct({
+	before: Schema.Array(DeploymentTrafficRow),
+	after: Schema.Array(DeploymentTrafficRow),
+})
+export type Traffic = typeof Traffic.Type
+
+/** The two reads never include the rollout itself. No per-service fanout. */
+export class ReadRollout extends Query.Service<ReadRollout>()("maple/ReadRollout", {
+	args: {
+		orgId: Schema.String,
+		id: DeploymentId,
+		targets: DeploymentTrafficRequest.fields.targets,
+		environment: Schema.String,
+		region: Schema.optionalKey(Schema.String),
+		start: Schema.Number,
+		finish: Schema.Number,
+		end: Schema.Number,
+	},
+	success: Traffic,
+	error: LoadFailure,
+	staleTime: "30 seconds",
+	tags: [DeploymentsTag],
+}) {
+	static readonly layer = this.toLayer(({ targets, environment, region, start, finish, end }) =>
+		Effect.gen(function* () {
+			const client = yield* MapleInternalApiClient
+			const read = (from: number, to: number) =>
+				client.queryEngine
+					.deploymentTraffic({
+						payload: new DeploymentTrafficRequest({
+							targets,
+							environment,
+							...Option.match(Option.fromUndefinedOr(region), {
+								onNone: () => undefined,
+								onSome: (region) => ({ region }),
+							}),
+							startTime: formatWarehouseDateTime(from),
+							endTime: formatWarehouseDateTime(to),
+						}),
+					})
+					.pipe(Effect.map((response) => response.rows))
+			return yield* Effect.all(
+				{ before: read(start - (end - finish), start), after: read(finish, end) },
+				{ concurrency: 2 },
+			)
+		}).pipe(Effect.mapError(toLoadFailure)),
+	)
+}
+
+/** Keep the most recent snapshot per stack and stage, including a failed deploy's partial state.
+ * Bound the enrichment separately from the map's traffic query. */
+export class ReadTopology extends Query.Service<ReadTopology>()("maple/ReadTopology", {
+	args: {
+		orgId: Schema.String,
+		environment: Schema.optional(Schema.String),
+		asOf: Schema.optional(Schema.Number),
+	},
+	success: Schema.Array(V2DeploymentDetail),
+	error: LoadFailure,
+	staleTime: "1 minute",
+	tags: [DeploymentsTag],
+}) {
+	static readonly layer = this.toLayer(({ environment, asOf }) =>
+		Effect.gen(function* () {
+			const client = yield* MapleApiV2Client
+			const page = yield* client.deployments.list({ query: { limit: DEPLOYMENTS_LIST_LIMIT } })
+			const latest = latestSnapshots(
+				page.data,
+				asOf,
+				Option.getOrUndefined(Option.map(Option.fromUndefinedOr(environment), Arr.of)),
+			)
+			return yield* Effect.forEach(
+				Arr.take(latest, 8),
+				({ id }) => client.deployments.get({ params: { id } }),
+				{ concurrency: 3 },
+			)
+		}).pipe(Effect.mapError(toLoadFailure)),
 	)
 }

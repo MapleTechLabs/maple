@@ -83,6 +83,8 @@ export const DeploymentResource = Schema.Struct({
 	status: Schema.String.check(Schema.isMaxLength(64)),
 	/** The `service.name` the resource declares it reports as, when it declares one. */
 	service: Schema.optionalKey(Label),
+	/** An independently built service can have its own expected revision. */
+	release: Schema.optionalKey(Label),
 	/** Identity values only (physical names, ids); keys from {@link IDENTITY_KEYS}. */
 	ids: Schema.Record(Schema.String, Schema.String.check(Schema.isMaxLength(1024))).check(
 		Schema.makeFilter(
@@ -125,6 +127,8 @@ export const DeploymentSnapshot = Schema.Struct({
 	source: Schema.Literals(["alchemy"]),
 	/** The parser that read the state, so a stored snapshot says how it was made. */
 	parser: Schema.Number,
+	/** Optional telemetry region, matched exactly against maple.region. */
+	region: Schema.optionalKey(Label),
 	resources: Schema.Array(DeploymentResource).check(Schema.isMaxLength(DEPLOYMENT_MAX_RESOURCES)),
 	edges: Schema.Array(DeploymentEdge).check(Schema.isMaxLength(DEPLOYMENT_MAX_EDGES)),
 })
@@ -217,6 +221,7 @@ const fitsLabel = (s: string) => s.length >= 1 && s.length <= 256
 export const snapshotFromAlchemyState = (
 	state: unknown,
 	serviceOverrides: ReadonlyMap<string, string> = new Map(),
+	options: { readonly releases?: ReadonlyMap<string, string>; readonly region?: string | undefined } = {},
 ): AlchemySnapshotResult => {
 	const records = isRecord(state) ? Rec.values(state) : []
 	const resourceRecords = Arr.filter(
@@ -231,6 +236,7 @@ export const snapshotFromAlchemyState = (
 	const resources: ReadonlyArray<DeploymentResource> = Arr.map(resourceRecords, (r) => {
 		const fqn = String(r.fqn)
 		// An override the record schema would refuse is ignored, like an oversized name.
+		const release = options.releases?.get(fqn)
 		const override = Option.filter(Option.fromNullishOr(serviceOverrides.get(fqn)), fitsLabel)
 		const service = Option.orElse(override, () =>
 			r.resourceType === "Cloudflare.Worker" ? declaredService(workerBindings(r)) : Option.none(),
@@ -240,6 +246,7 @@ export const snapshotFromAlchemyState = (
 			type: String(r.resourceType),
 			status: Str.slice(0, 64)(Option.getOrElse(str(r.status), () => "unknown")),
 			...Option.match(service, { onNone: () => ({}), onSome: (s) => ({ service: s }) }),
+			...(release !== undefined && fitsLabel(release) ? { release } : undefined),
 			ids: identityOf(r.attr),
 		}
 	})
@@ -333,6 +340,9 @@ export const snapshotFromAlchemyState = (
 			v: DEPLOYMENT_SNAPSHOT_VERSION,
 			source: "alchemy",
 			parser: ALCHEMY_PARSER_VERSION,
+			...(options.region !== undefined && fitsLabel(options.region)
+				? { region: options.region }
+				: undefined),
 			resources: Arr.sort(
 				resources,
 				Order.mapInput(Order.String, (r: DeploymentResource) => r.fqn),
@@ -394,6 +404,7 @@ export const diffSnapshots = (
 			const keys: ReadonlyArray<string> = [
 				...Arr.filter(IDENTITY_KEYS, (k) => old.ids[k] !== r.ids[k]),
 				...(old.service === r.service ? [] : ["service"]),
+				...(old.release === r.release ? [] : ["release"]),
 			]
 			return keys.length === 0 ? [] : [{ fqn: r.fqn, type: r.type, keys }]
 		}),

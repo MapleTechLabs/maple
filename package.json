@@ -12,6 +12,8 @@
 		"dev": "bun run ./scripts/dev.ts",
 		"dev:signin": "bun run ./scripts/dev-signin.ts",
 		"preview:signin": "bun run ./scripts/preview-signin.ts",
+		"deployments:lab": "PORT=4713 VITE_MAPLE_AUTH_MODE=self_hosted bun run --cwd apps/web dev",
+		"deployments:demo": "bun apps/api/scripts/deployments-local.ts --demo",
 		"errors:tick": "bun run ./scripts/errors-tick.ts",
 		"errors:replay": "bun run ./scripts/errors-replay.ts",
 		"seed:demo": "bun run ./scripts/seed-demo.ts",
