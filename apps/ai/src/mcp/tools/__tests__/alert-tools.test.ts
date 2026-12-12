@@ -54,7 +54,7 @@ import { UptimeMonitorsService } from "@maple/backend/services/uptime/UptimeMoni
 import { CurrentMcpTenant } from "../../tenant"
 import { executeRegisteredMcpToolUnscoped } from "../registry"
 import { buildUpdatedRequest } from "../update-alert-rule"
-import { invalidRuleInput } from "../../lib/alert-rules"
+import { clearedRecoveryWarnings, invalidRuleInput } from "../../lib/alert-rules"
 import type { McpToolResult } from "../types"
 
 const RULE_ID = "7f1c2d3e-4b5a-4c6d-8e9f-0a1b2c3d4e5f"
@@ -2013,6 +2013,22 @@ describe("alert tools", () => {
 		)
 		expect(seen.previewed?.rule.thresholds?.[0]?.recoveryValue).toBe(80)
 		expect(text(raised)).not.toContain("no longer fits")
+		expect(text(lowered)).toContain("Pass recovery_value to set one.")
+
+		// A two-tier rule cannot take recovery_value, so its warning does not ask for one.
+		const tiers = [
+			{ severity: "warning", recoveryValue: 0.01 },
+			{ severity: "critical", recoveryValue: null },
+		]
+		expect(
+			clearedRecoveryWarnings(
+				tiers,
+				[{ severity: "warning", recoveryValue: null }, ...Arr.drop(tiers, 1)],
+				"was cleared",
+			),
+		).toEqual([
+			"The warning recovery value (0.01) no longer fits the new condition and was cleared. Set it per tier in the rule editor.",
+		])
 	})
 
 	it("list_alert_rules filters by tag, shows the range and a Tags column, and carries N of M", async () => {

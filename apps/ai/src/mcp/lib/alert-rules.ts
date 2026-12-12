@@ -141,18 +141,22 @@ export const clearedRecoveryWarnings = (
 	before: ReadonlyArray<{ readonly recoveryValue: number | null }>,
 	after: ReadonlyArray<{ readonly severity: string; readonly recoveryValue: number | null }>,
 	outcome: string,
-): ReadonlyArray<string> =>
-	Arr.flatMap(before, (tier, index) =>
+): ReadonlyArray<string> => {
+	// The rule tools take one recovery_value, which cannot say which of two tiers it sets.
+	const remedy =
+		before.length > 1 ? "Set it per tier in the rule editor." : "Pass recovery_value to set one."
+	return Arr.flatMap(before, (tier, index) =>
 		Option.match(Arr.get(after, index), {
 			onNone: (): ReadonlyArray<string> => [],
 			onSome: (kept) =>
 				tier.recoveryValue !== null && kept.recoveryValue === null
 					? [
-							`The ${kept.severity} recovery value (${tier.recoveryValue}) no longer fits the new condition and ${outcome}. Pass recovery_value to set one.`,
+							`The ${kept.severity} recovery value (${tier.recoveryValue}) no longer fits the new condition and ${outcome}. ${remedy}`,
 						]
 					: [],
 		}),
 	)
+}
 
 /** N of M: the window must hold at least the breaches it asks for, and stay within the cap. */
 export const checkBreachWindow = (input: {
