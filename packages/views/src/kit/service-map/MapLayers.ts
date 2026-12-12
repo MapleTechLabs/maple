@@ -8,7 +8,7 @@ import { Message, type Positions, positionOf } from "../../service-map/map/servi
 import type { ColorMode } from "../../service-map/map/state"
 import type { MeasuredNode } from "../../service-map/xyflow/geometry"
 import { EdgesLayer, FlowEdge, FlowNode, NodesLayer } from "../flow/FlowCanvas"
-import { ServiceMapEdge } from "./MapEdge"
+import { ServiceMapEdge, ServiceMapEdgeLabel } from "./MapEdge"
 import { NamespaceBoxes } from "./MapNamespaceGroup"
 import { ServiceMapNode } from "./MapNodes"
 import { MiniMapRects } from "./MapPanels"
@@ -28,8 +28,9 @@ export const MapNodesLayer = <M>(
 	colorMode: ColorMode,
 	toMessage: (message: Message) => M,
 	draggingId: string | null,
-) =>
-	NodesLayer(h).children(
+) => {
+	const peak = Arr.reduce(graph.nodes, 0, (max, node) => Math.max(max, node.data.throughput))
+	return NodesLayer(h).children(
 		...NamespaceBoxes(h, graph, positions, measured, (namespace) =>
 			toMessage(Message.ClickedCollapseNamespace({ namespace })),
 		),
@@ -41,25 +42,31 @@ export const MapNodesLayer = <M>(
 				position: positionOf(positions, node),
 				measured: measured[node.id] !== undefined,
 				onClick: toMessage(Message.ClickedNode({ nodeId: node.id })),
-			}).children(ServiceMapNode(h, node.id, nodeData(graph, node, selectedId, colorMode))),
+			}).children(ServiceMapNode(h, node.id, nodeData(graph, node, selectedId, colorMode), peak)),
 		),
 	)
+}
 
 export const MapEdgesLayer = <M>(
 	h: Html.H<M>,
 	graph: EffectiveGraph,
 	positions: Positions,
 	measured: Measured,
-) =>
-	EdgesLayer(h).children(
-		Arr.map(drawableEdges(graph, positions, measured), ({ edge, index, source, target }) =>
+	colorMode: ColorMode,
+) => {
+	const links = drawableEdges(graph, positions, measured, colorMode)
+	return EdgesLayer(h).children(
+		Arr.map(links, (link) =>
 			FlowEdge(
 				h,
-				{ id: edge.id, type: "serviceEdge", source: edge.source, target: edge.target },
-				ServiceMapEdge(h, edge, source, target, index),
+				{ id: link.edge.id, type: "serviceEdge", source: link.edge.source, target: link.edge.target },
+				ServiceMapEdge(h, link),
 			),
 		),
+		// Paint every label above the entire set of curves, including crossing links.
+		Arr.flatMap(links, (link) => (link.label ? [ServiceMapEdgeLabel(h, link, link.label)] : [])),
 	)
+}
 
 /** The minimap's rects for the measured nodes in their colours. */
 export const MapMiniMapRects = <M>(
@@ -77,4 +84,5 @@ export const MapParticleLayer = <M>(
 	graph: EffectiveGraph,
 	positions: Positions,
 	measured: Measured,
-) => ParticleCanvas(h, particleTracks(graph, positions, measured))
+	colorMode: ColorMode,
+) => ParticleCanvas(h, particleTracks(graph, positions, measured, colorMode))

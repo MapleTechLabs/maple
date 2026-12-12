@@ -1,9 +1,11 @@
 import { Option, Schema, Array as Arr, String as Str } from "effect"
+import { tokenProperty } from "../../charts/theme-colors"
 import { VIEWPORT_ATTRIBUTE } from "../xyflow/attach"
 import {
 	compileTracks,
+	PACKET_SPEED,
+	TAIL_OFFSET,
 	type EdgeParticleSpec,
-	MAX_TOTAL_PARTICLES,
 	type PathCache,
 	type Track,
 } from "./particle-tracks"
@@ -23,7 +25,6 @@ const decodeSpecs = Schema.decodeUnknownOption(
 				path: Schema.String,
 				sourceColor: Schema.String,
 				callsPerSecond: Schema.Number,
-				strokeWidth: Schema.Number,
 			}),
 		),
 	),
@@ -70,14 +71,23 @@ const cameraReader = (canvas: HTMLCanvasElement) => {
 	}
 }
 
+/** Fade packets into the shaft before each marker. Apply only to the narrow
+ * horizontal leads so the same mask works for forward and returning routes. */
+const terminalFade = (ctx: CanvasRenderingContext2D) => {
+	const fade = ctx.createLinearGradient(7, 0, 16, 0)
+	fade.addColorStop(0, "black")
+	fade.addColorStop(1, "transparent")
+	return fade
+}
+
 const drawFrame = (
 	ctx: CanvasRenderingContext2D,
 	canvas: HTMLCanvasElement,
+	fade: CanvasGradient,
 	tracks: ReadonlyArray<Track>,
 	camera: { x: number; y: number; zoom: number },
 	size: { cssW: number; cssH: number; dpr: number },
-	scratch: { x: Float32Array; y: Float32Array; r: Float32Array },
-	nowMs: number,
+	elapsed: number,
 ): boolean => {
 	ctx.setTransform(1, 0, 0, 1, 0, 0)
 	ctx.clearRect(0, 0, canvas.width, canvas.height)
@@ -90,52 +100,49 @@ const drawFrame = (
 	const top = -ty / zoom - margin
 	const right = left + size.cssW / zoom + margin * 2
 	const bottom = top + size.cssH / zoom + margin * 2
-	const t = nowMs / 1000
-	let count = 0
+	const visible = (track: Track) =>
+		!(track.maxX < left || track.minX > right || track.maxY < top || track.minY > bottom)
+	let painted = false
+	ctx.lineCap = "round"
 	for (const track of tracks) {
-		if (track.maxX < left || track.minX > right || track.maxY < top || track.minY > bottom) continue
-		const base = (t / track.duration + track.phase) % 1
-		ctx.globalAlpha = 0.2
-		ctx.fillStyle = track.sourceColor
-		ctx.beginPath()
-		let visible = 0
-		for (let index = 0; index < track.count; index++) {
-			let frac = base + index / track.count
-			frac -= Math.floor(frac)
-			const scaled = frac * track.segments
-			const at = Math.min(track.segments - 1, Math.floor(scaled))
-			const mix = scaled - at
-			const o = at * 2
-			const x0 = track.points[o] ?? 0
-			const y0 = track.points[o + 1] ?? 0
-			const x = x0 + ((track.points[o + 2] ?? x0) - x0) * mix
-			const y = y0 + ((track.points[o + 3] ?? y0) - y0) * mix
-			if (x < left || x > right || y < top || y > bottom) continue
-			ctx.moveTo(x + track.radius * 2.6, y)
-			ctx.arc(x, y, track.radius * 2.6, 0, Math.PI * 2)
-			scratch.x[count] = x
-			scratch.y[count] = y
-			scratch.r[count] = track.radius
-			count++
-			visible++
+		track.phase = (track.phase + (elapsed * PACKET_SPEED) / track.spacing) % 1
+		if (!visible(track)) continue
+		// A dimmer, narrower tail follows the head through each corner.
+		const offset = -track.phase * track.spacing
+		ctx.strokeStyle = track.sourceColor
+		ctx.globalAlpha = 0.82
+		ctx.lineWidth = 2.5
+		ctx.setLineDash(track.tail)
+		ctx.lineDashOffset = offset + TAIL_OFFSET
+		ctx.stroke(track.line)
+		ctx.setLineDash(track.dash)
+		ctx.lineDashOffset = offset
+		// A soft rim on the moving tip only, omitted at overview scale.
+		if (zoom >= 0.8) {
+			ctx.globalAlpha = 0.19
+			ctx.lineWidth = 7
+			ctx.stroke(track.line)
 		}
-		if (visible > 0) ctx.fill()
+		ctx.strokeStyle = track.headColor
+		ctx.globalAlpha = 1
+		ctx.lineWidth = 3.5
+		ctx.stroke(track.line)
+		painted = true
 	}
-	if (count > 0) {
-		ctx.globalAlpha = 0.95
-		ctx.fillStyle = "#ffffff"
-		ctx.beginPath()
-		for (let index = 0; index < count; index++) {
-			const radius = (scratch.r[index] ?? 0) * 0.75
-			const x = scratch.x[index] ?? 0
-			const y = scratch.y[index] ?? 0
-			ctx.moveTo(x + radius, y)
-			ctx.arc(x, y, radius, 0, Math.PI * 2)
-		}
-		ctx.fill()
+	if (!painted) return false
+	ctx.globalCompositeOperation = "destination-out"
+	ctx.fillStyle = fade
+	const scale = zoom * dpr
+	for (const track of tracks) {
+		if (!visible(track)) continue
+		const { start, end } = track
+		ctx.setTransform(scale, 0, 0, scale, start.x * scale + tx * dpr, start.y * scale + ty * dpr)
+		ctx.fillRect(-4, -4.5, 20, 9)
+		ctx.setTransform(-scale, 0, 0, scale, end.x * scale + tx * dpr, end.y * scale + ty * dpr)
+		ctx.fillRect(-4, -4.5, 20, 9)
 	}
-	ctx.globalAlpha = 1
-	return count > 0
+	ctx.globalCompositeOperation = "source-over"
+	return true
 }
 
 /** Starts the rAF loop; recompiles tracks when `data-tracks` changes; stops on unmount. */
@@ -143,12 +150,8 @@ export const animate = (canvas: HTMLCanvasElement) => {
 	const ctx = canvas.getContext("2d")
 	if (ctx === null) return () => {}
 	const readCamera = cameraReader(canvas)
+	const fade = terminalFade(ctx)
 	const pathCache: PathCache = new Map()
-	const scratch = {
-		x: new Float32Array(MAX_TOTAL_PARTICLES),
-		y: new Float32Array(MAX_TOTAL_PARTICLES),
-		r: new Float32Array(MAX_TOTAL_PARTICLES),
-	}
 	const size = { cssW: 0, cssH: 0, dpr: 1 }
 	const resize = () => {
 		size.dpr = Math.min(2, nonZeroOr(window.devicePixelRatio, 1))
@@ -159,26 +162,43 @@ export const animate = (canvas: HTMLCanvasElement) => {
 		if (canvas.width !== width) canvas.width = width
 		if (canvas.height !== height) canvas.height = height
 	}
-	const compile = (): ReadonlyArray<Track> => {
+	const compile = (tracks: ReadonlyArray<Track>): ReadonlyArray<Track> => {
 		const specs: ReadonlyArray<EdgeParticleSpec> = Option.getOrElse(
 			decodeSpecs(canvas.getAttribute(TRACKS_ATTRIBUTE) ?? "[]"),
 			() => [],
 		)
-		return compileTracks(specs, pathCache)
+		// Health and database colors can be CSS variables. Resolve them only when
+		// the graph or theme changes, keeping DOM reads out of the animation loop.
+		const style = getComputedStyle(canvas)
+		const foreground = style.color
+		return compileTracks(
+			Arr.map(specs, (spec) => {
+				const property = tokenProperty(spec.sourceColor)
+				if (property === undefined) return spec
+				const color = Str.trim(style.getPropertyValue(property))
+				return { ...spec, sourceColor: color === "" ? foreground : color }
+			}),
+			pathCache,
+			new Map(Arr.map(tracks, (track) => [track.id, track.phase] as const)),
+			foreground,
+		)
 	}
 	// `painted`: an empty map clears once, then idles instead of clearing a blank canvas every frame.
-	const state = { tracks: compile(), raf: 0, painted: true }
+	const state = { tracks: compile([]), raf: 0, painted: true, last: 0 }
 	const retrack = new MutationObserver(() => {
-		state.tracks = compile()
+		state.tracks = compile(state.tracks)
 	})
 	retrack.observe(canvas, { attributes: true, attributeFilter: [TRACKS_ATTRIBUTE] })
+	retrack.observe(document.documentElement, { attributes: true, attributeFilter: ["class"] })
 	const observer = new ResizeObserver(resize)
 	observer.observe(canvas)
 	resize()
 	const loop = (now: number) => {
 		state.raf = requestAnimationFrame(loop)
 		if (state.tracks.length === 0 && !state.painted) return
-		state.painted = drawFrame(ctx, canvas, state.tracks, readCamera(), size, scratch, now)
+		const elapsed = Math.min(0.1, (now - state.last) / 1000)
+		state.last = now
+		state.painted = drawFrame(ctx, canvas, fade, state.tracks, readCamera(), size, elapsed)
 	}
 	state.raf = requestAnimationFrame(loop)
 	return () => {

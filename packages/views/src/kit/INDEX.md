@@ -319,10 +319,10 @@ comment whose first sentence becomes its line here, and move the existing copies
 - `packages/views/src/kit/select-view.helpers.ts` `optionsOf`, `selectLabelId`, `selectedIndexOf`: Framework-free state, ids and helpers the Effect UI kit reads.
 - `packages/views/src/kit/select.helpers.ts` `listId`, `itemId`, `htmlOrNull`, `scrollArrowsOf`, `listScrolls`, `cutOutTrigger`, `Model`: Framework-free state, ids and helpers the Effect UI kit reads.
 - `packages/views/src/kit/service-map/MapCommands.ts` `RunElkLayout`, `WaitLayoutGrace`, `WaitBridgePaint`, `WaitCameraWrite`, `mapCommands`: The service map's Commands (Effect UI): ELK in its worker, the layout grace, the bridge's paint and the camera write.
-- `packages/views/src/kit/service-map/MapEdge.ts` `ServiceMapEdge`: The service map's edges (Effect UI), as `service-map/map/edge`, which keeps their geometry: filter-free SVG tubes with a rate label.
+- `packages/views/src/kit/service-map/MapEdge.ts` `ServiceMapEdgeLabel`, `ServiceMapEdge`: Service map connections with directional arrows and per-second traffic labels.
 - `packages/views/src/kit/service-map/MapLayers.ts` `MapNodesLayer`, `MapEdgesLayer`, `MapMiniMapRects`, `MapParticleLayer`: The node, edge, minimap and particle layers (Effect UI), as `service-map/map/layers`, which keeps what they draw.
 - `packages/views/src/kit/service-map/MapLegend.ts` `ServiceMapLegend`: The service map legend (Effect UI), as `service-map/map/legend`, with the "+N more" popover listing every service.
-- `packages/views/src/kit/service-map/MapLoading.ts` `ServiceMapLoading`: The service map's loading state: a fixed ghost topology, generated once since it carries no data.
+- `packages/views/src/kit/service-map/MapLoading.ts` `ServiceMapLoading`: Keep the placeholder's five connections consistent with the live routes.
 - `packages/views/src/kit/service-map/MapNamespaceGroup.ts` `NamespaceBoxes`: The dotted namespace boxes (Effect UI), as `service-map/map/namespace-group`, which keeps their geometry.
 - `packages/views/src/kit/service-map/MapNodeCard.ts` `FrameworkIcon`, `CardTooltipTrigger`, `MetricCell`, `AvgCell`, `ErrCell`: The node cards' shared pieces (Effect UI), as `service-map/map/node-card`; its tables stay there.
 - `packages/views/src/kit/service-map/MapNodes.ts` `ServiceMapNode`: The service, database and namespace-aggregate node cards, and the wrapper that picks one.

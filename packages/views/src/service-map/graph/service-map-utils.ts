@@ -143,7 +143,7 @@ export function getHealthColor(errorRate: number): string {
 }
 
 /**
- * Color used for a service-map node's accent stripe / minimap fill / legend swatch.
+ * Color used for a service-map node's throughput bar / minimap fill / legend swatch.
  *
  * Database nodes always use their per-system brand color regardless of mode —
  * the "color by" affordance is for slicing service nodes only.
@@ -195,6 +195,12 @@ export interface ServiceEdgeData {
 	[key: string]: unknown
 }
 
+/** Use the same sampling correction as the card. Window totals change with the time picker. */
+export const edgeRate = (data: ServiceEdgeData | undefined): number =>
+	data === undefined || data.relation !== undefined
+		? 0
+		: Math.max(0, data.hasSampling ? data.estimatedCallsPerSecond : data.callsPerSecond)
+
 export const DB_NODE_PREFIX = "db:"
 const EDGE_ID_PREFIX = "edge:"
 
@@ -229,10 +235,10 @@ export const parseDbNodeId = (id: string): { dbSystem: string; dbNamespace: stri
 }
 
 export const DEFAULT_LAYOUT_CONFIG = {
-	nodeWidth: 220,
+	nodeWidth: 224,
 	// A service card with its identity line; the layout spaces nodes by this, not the measured card.
-	nodeHeight: 88,
-	layerGapX: 350,
+	nodeHeight: 112,
+	layerGapX: 380,
 	nodeGapY: 40,
 	componentGapY: 60,
 	disconnectedGapX: 40,
