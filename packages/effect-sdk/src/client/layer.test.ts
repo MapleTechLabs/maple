@@ -1,5 +1,6 @@
 import { describe, it } from "@effect/vitest"
-import { Effect, Array as Arr, String as Str } from "effect"
+import { Effect, ManagedRuntime, Array as Arr, String as Str } from "effect"
+import { OtlpExporter } from "effect/observability"
 import { afterEach, expect, vi } from "vitest"
 import { layer } from "./layer.js"
 
@@ -111,5 +112,100 @@ describe("Maple.layer (client) — session linking after refactor", () => {
 		expect(Arr.map(hints, (hint) => hint.authorization)).toEqual(["Bearer secret", null])
 		expect(hints).toHaveLength(2)
 		for (const hint of hints) expect(hint.sdk).toMatch(/^maple-effect-sdk-client\/\d+\.\d+\.\d+$/)
+	})
+})
+
+// vitest runs in node, where globalThis is not an EventTarget: a minimal shim for page events.
+const setupDom = () => {
+	const listeners: Record<string, Set<() => void>> = {}
+	const g = globalThis as Record<string, unknown>
+	const orig = { add: g.addEventListener, remove: g.removeEventListener, document: g.document }
+	g.addEventListener = (type: string, fn: () => void) => void (listeners[type] ??= new Set()).add(fn)
+	g.removeEventListener = (type: string, fn: () => void) => void listeners[type]?.delete(fn)
+	g.document = { visibilityState: "visible" }
+	return {
+		fire: (type: string) => Arr.forEach([...(listeners[type] ?? [])], (fn) => fn()),
+		listenerCount: (type: string) => listeners[type]?.size ?? 0,
+		restore: () => {
+			g.addEventListener = orig.add
+			g.removeEventListener = orig.remove
+			g.document = orig.document
+		},
+	}
+}
+
+const tick = () => new Promise((resolve) => setTimeout(resolve, 0))
+
+describe("Maple.layer (client) — page lifecycle", () => {
+	let restore: () => void
+
+	afterEach(() => {
+		restore?.()
+	})
+
+	const config = {
+		serviceName: "web-test",
+		endpoint: "https://collector.test",
+		ingestKey: "secret",
+		tracerExportInterval: "1 hour",
+		emitSessionMeta: false,
+		replay: { enabled: false },
+	} as const
+
+	const recordTraces = () => {
+		const traces: Array<string> = []
+		onFetch = async (request) => {
+			if (Str.endsWith("/v1/traces")(request.url)) traces.push(await request.text())
+			return new Response(null, { status: 200 })
+		}
+		return traces
+	}
+
+	it("sends pending spans when the page is hidden, before the layer is released", async () => {
+		const traces = recordTraces()
+		const dom = setupDom()
+		const runtime = ManagedRuntime.make(layer(config))
+		restore = () => {
+			onFetch = ok
+			dom.restore()
+		}
+
+		await runtime.runPromise(Effect.void.pipe(Effect.withSpan("checkout")))
+		expect(traces).toHaveLength(0)
+		dom.fire("pagehide")
+		await tick()
+		expect(Arr.join(traces, "\n")).toContain('"checkout"')
+
+		await runtime.dispose()
+		expect(dom.listenerCount("pagehide")).toBe(0)
+	})
+
+	it("leaves the page's global error handlers alone", async () => {
+		recordTraces()
+		const dom = setupDom()
+		const runtime = ManagedRuntime.make(layer(config))
+		restore = () => {
+			onFetch = ok
+			dom.restore()
+		}
+		await runtime.runPromise(Effect.void)
+		expect(dom.listenerCount("error")).toBe(0)
+		expect(dom.listenerCount("unhandledrejection")).toBe(0)
+		await runtime.dispose()
+	})
+
+	it("sends what is pending through OtlpExporter.Flusher", async () => {
+		const traces = recordTraces()
+		restore = () => void (onFetch = ok)
+		const runtime = ManagedRuntime.make(layer(config))
+		await runtime.runPromise(
+			Effect.gen(function* () {
+				yield* Effect.void.pipe(Effect.withSpan("flushed"))
+				const flusher = yield* OtlpExporter.Flusher
+				yield* flusher.flush
+			}),
+		)
+		expect(Arr.join(traces, "\n")).toContain('"flushed"')
+		await runtime.dispose()
 	})
 })

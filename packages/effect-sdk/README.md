@@ -200,6 +200,11 @@ const program = Effect.log("Hello!").pipe(Effect.withSpan("hello"))
 Effect.runPromise(program.pipe(Effect.provide(TracerLive)))
 ```
 
+`Maple.layer` sends telemetry every 5 seconds (`tracerExportInterval`), when the tab is
+hidden or closes, and when the layer is released. `OtlpExporter.Flusher` sends what is
+pending. It runs the same engine as [`MapleFlush.make`](#client--browser), which adds
+global error capture, Web Vitals and a `flush()` you can call outside Effect.
+
 ### React Native
 
 Use the explicit `@maple-dev/effect-sdk/client` entry point with a compatible
