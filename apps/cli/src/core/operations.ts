@@ -46,7 +46,7 @@ import {
 	describeWarehouseTable,
 	listWarehouseTables,
 	suggestWarehouseTables,
-} from "@maple/backend/services/warehouse/warehouse-catalog"
+} from "@maple/domain/tinybird/warehouse-catalog"
 import { MetricType, rawSqlIssue } from "@maple/domain"
 import { WarehouseInvalidSqlError } from "@maple/domain/http/warehouse-errors"
 import type { WarehouseQueryName } from "@maple/domain/warehouse-queries"
