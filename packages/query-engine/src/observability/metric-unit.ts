@@ -14,13 +14,14 @@ export interface MetricDeclaredUnitInput {
 export interface MetricDeclaredUnit {
 	/** The most recently seen declared unit (UCUM, as its SDK sent it), or "" when none is declared in range. */
 	readonly unit: string
-	/** Other units services declare for the same metric in range: the values may not all be in `unit`. */
+	/** Other units declared for the same metric in range: the values may not all be in `unit`. */
 	readonly alsoDeclared: ReadonlyArray<string>
 }
 
 /**
- * The unit a metric declares. A name has a catalog row per service: the most recently seen
- * declared unit wins, and the others are named so a caller can say the unit is not certain.
+ * The unit a metric declares: the most recently seen declaration wins, and every other unit
+ * declared in range (by another service, or by the same one earlier) is named, so a caller can
+ * say the unit is not certain.
  */
 export const metricDeclaredUnit = Effect.fn("Observability.metricDeclaredUnit")(function* (
 	input: MetricDeclaredUnitInput,
@@ -29,13 +30,10 @@ export const metricDeclaredUnit = Effect.fn("Observability.metricDeclaredUnit")(
 	yield* Effect.annotateCurrentSpan({ orgId: executor.orgId, "maple.query.metric_name": input.metricName })
 	const rows = yield* executor.compiledQuery(
 		CH.compile(
-			CH.listMetricsQuery({
-				exactName: input.metricName,
+			CH.metricDeclaredUnitsQuery({
+				metricName: input.metricName,
 				metricType: input.metricType,
-				...(input.service === undefined ? undefined : { serviceName: input.service }),
-				declaredUnitOnly: true,
-				// One row per service that declares a unit: enough for every service of a large org.
-				limit: 1000,
+				serviceName: input.service,
 			}),
 			{
 				orgId: executor.orgId,

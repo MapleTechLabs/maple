@@ -144,14 +144,16 @@ describe("query_data units on a metric", () => {
 		const result = await call({ metric_name: "job.run.time", metric_type: "gauge" })
 		const context = decode(result).queryContext
 		expect([context.metricUnit, context.metricUnitsAlsoDeclared]).toEqual(["ms", ["s"]])
-		expect(markdown(result)).toContain('Unit: milliseconds (other services declare "s" for this metric')
+		expect(markdown(result)).toContain(
+			'Unit: milliseconds (also declared for this metric in range: "s"; values may mix units, pass service',
+		)
 	})
 
 	it("keeps the other units when the newest declaration is dimensionless", async () => {
 		const share = { metric_name: "cache.fill.share", metric_type: "gauge" }
 		const [avg, rate] = await Promise.all([call(share), call({ ...share, metric: "rate" })])
-		expect(markdown(avg)).toContain('Unit: no unit (other services declare "s" for this metric')
-		expect(markdown(rate)).toContain('Unit: per second (other services declare "s" for this metric')
+		expect(markdown(avg)).toContain('Unit: no unit (also declared for this metric in range: "s"')
+		expect(markdown(rate)).toContain('Unit: per second (also declared for this metric in range: "s"')
 	})
 
 	it("asks the catalog only for rows that declare a unit", async () => {
@@ -159,6 +161,8 @@ describe("query_data units on a metric", () => {
 		const catalogReads = Arr.filter(issued, isCatalogRead)
 		expect(catalogReads).toHaveLength(1)
 		expect(catalogReads[0]).toContain("MetricUnit != ''")
+		// One row per declared unit, so a service that changed its unit keeps both declarations.
+		expect(catalogReads[0]).toContain("GROUP BY metricUnit")
 	})
 
 	it("keeps a declared unit it has no word for on a rate", async () => {

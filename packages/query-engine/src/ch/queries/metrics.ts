@@ -1712,8 +1712,6 @@ export interface ListMetricsOpts {
 	search?: string | undefined
 	/** One metric by its exact name, whatever else shares its spelling. */
 	exactName?: string
-	/** Only catalog rows that declare a unit, so rows without one cannot fill the limit. */
-	declaredUnitOnly?: boolean | undefined
 	limit?: number | undefined
 	offset?: number | undefined
 }
@@ -1753,12 +1751,47 @@ export function listMetricsQuery(opts: ListMetricsOpts) {
 			CH.when(opts.metricType, (v: string) => $.MetricType.eq(v)),
 			CH.when(opts.search, (v: string) => $.MetricName.ilike(likeContains(v))),
 			CH.when(opts.exactName, (v: string) => $.MetricName.eq(v)),
-			...(opts.declaredUnitOnly === true ? [$.MetricUnit.neq("")] : []),
 		])
 		.groupBy("metricName", "metricType", "serviceName")
 		.orderBy(["lastSeen", "desc"], ["metricName", "asc"], ["metricType", "asc"], ["serviceName", "asc"])
 		.limit(opts.limit ?? 100)
 		.offset(opts.offset ?? 0)
+		.format("JSON")
+}
+
+export interface MetricDeclaredUnitsOpts {
+	metricName: string
+	metricType: string
+	serviceName?: string | undefined
+}
+
+export interface MetricDeclaredUnitsOutput {
+	readonly metricUnit: string
+	readonly lastSeen: DateTime.Utc
+}
+
+/**
+ * Every unit a metric declared in range, newest first: one row per unit, so a service that
+ * changed its unit between two hours keeps both, and hours with no unit are left out.
+ */
+export function metricDeclaredUnitsQuery(opts: MetricDeclaredUnitsOpts) {
+	return from(Datasources.metricCatalog)
+		.select(($) => ({
+			metricUnit: $.MetricUnit,
+			lastSeen: CH.max_($.LastSeen),
+		}))
+		.where(($) => [
+			$.OrgId.eq(orgIdParam),
+			$.Hour.gte(CH.toStartOfInterval(CH.toDateTime(utcSecondsParam("startTime")), 3600)),
+			$.Hour.lte(utcSecondsParam("endTime")),
+			$.MetricType.eq(opts.metricType),
+			CH.when(opts.serviceName, (v: string) => $.ServiceName.eq(v)),
+			$.MetricName.eq(opts.metricName),
+			$.MetricUnit.neq(""),
+		])
+		.groupBy("metricUnit")
+		.orderBy(["lastSeen", "desc"], ["metricUnit", "asc"])
+		.limit(50)
 		.format("JSON")
 }
 

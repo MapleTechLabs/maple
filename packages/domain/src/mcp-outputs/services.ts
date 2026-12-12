@@ -277,7 +277,7 @@ export const QueryDataQueryContextSchema = Schema.Struct({
 	metricType: Schema.optionalKey(Schema.String),
 	/** The unit the metric declares (UCUM: `s`, `By`, `{request}`), as the monitored system sent it. */
 	metricUnit: Schema.optionalKey(Schema.String),
-	/** Other units services declare for this metric in range: some values may be in one of these. */
+	/** Other units declared for this metric in range, by any service: some values may be in one of these. */
 	metricUnitsAlsoDeclared: Schema.optionalKey(Schema.Array(Schema.String)),
 	/** True when the declared unit could not be read: the unit shown is a guess, not a confirmed absence. */
 	metricUnitUnread: Schema.optionalKey(Schema.Boolean),

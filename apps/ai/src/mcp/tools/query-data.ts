@@ -618,15 +618,15 @@ const metricUnitText = (output: Output): string | undefined => {
 	const word = UNIT_WORDS[metricValueUnit(ctx.metricName, declared)]
 	const isRate = output.metric === "rate"
 	const perSecond = isRate ? " per second" : ""
-	// Another service's values may be in another unit: nothing here converts them.
+	// Another service, or this one earlier in the window, declared another unit: nothing converts them.
 	const others = ctx.metricUnitsAlsoDeclared ?? []
 	const mixed =
 		others.length === 0
 			? ""
-			: ` (other services declare ${Arr.join(
+			: ` (also declared for this metric in range: ${Arr.join(
 					Arr.map(others, (unit) => untrustedName(unit, 40)),
 					", ",
-				)} for this metric; pass service to read one unit)`
+				)}; values may mix units${ctx.serviceName === undefined ? ", pass service to narrow it" : ""})`
 	// The catalog has no environment column: the unit may be one another environment's service declares.
 	const acrossEnvironments =
 		declared !== undefined && (ctx.environments?.length ?? 0) > 0 && ctx.serviceName === undefined
