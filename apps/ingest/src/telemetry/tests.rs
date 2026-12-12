@@ -571,6 +571,136 @@ fn sampling_keeps_errors_even_when_ratio_low() {
     assert!(should_keep_trace("org_1", "trace", &span, &policy));
 }
 
+/// One resource and scope holding `spans`, for the sampling tests.
+fn spans_request(spans: Vec<Span>) -> ExportTraceServiceRequest {
+    ExportTraceServiceRequest {
+        resource_spans: vec![ResourceSpans {
+            resource: Some(Resource {
+                attributes: vec![string_kv("service.name", "checkout")],
+                ..Default::default()
+            }),
+            scope_spans: vec![ScopeSpans {
+                spans,
+                ..Default::default()
+            }],
+            ..Default::default()
+        }],
+    }
+}
+
+/// A span of a trace the ratio keeps, so the test never depends on one hash.
+fn ratio_kept_span(org_id: &str, policy: &SamplingPolicy) -> Span {
+    (1_u8..=255)
+        .map(|byte| Span {
+            trace_id: vec![byte; 16],
+            span_id: vec![9; 8],
+            name: "sampled".to_owned(),
+            ..Default::default()
+        })
+        .find(|span| should_keep_trace(org_id, &bytes_hex(&span.trace_id), span, policy))
+        .expect("a ratio of one half keeps some trace")
+}
+
+fn span_rows(frames: &[EncodedFrame]) -> BTreeMap<String, Value> {
+    let payload = std::str::from_utf8(&frames[0].payload).unwrap();
+    payload
+        .lines()
+        .map(|line| serde_json::from_str::<Value>(line).unwrap())
+        .map(|row| (row["span_name"].as_str().unwrap().to_owned(), row))
+        .collect()
+}
+
+#[test]
+fn only_ratio_sampled_spans_carry_the_sampling_weight() {
+    let policy = SamplingPolicy {
+        trace_sample_ratio: 0.5,
+        always_keep_error_spans: true,
+        always_keep_slow_spans_ms: Some(100),
+    };
+    let error = Span {
+        trace_id: vec![0xe1; 16],
+        span_id: vec![1; 8],
+        name: "error".to_owned(),
+        status: Some(Status {
+            code: status::StatusCode::Error as i32,
+            message: String::new(),
+        }),
+        ..Default::default()
+    };
+    let slow = Span {
+        trace_id: vec![0xe2; 16],
+        span_id: vec![2; 8],
+        name: "slow".to_owned(),
+        start_time_unix_nano: 1_700_000_000_000_000_000,
+        end_time_unix_nano: 1_700_000_000_500_000_000,
+        ..Default::default()
+    };
+    let request = spans_request(vec![error, slow, ratio_kept_span("org_1", &policy)]);
+
+    let (frames, _) =
+        encode_traces(&test_cfg().datasources, "org_1", &request, &policy, &[]).unwrap();
+    let rows = span_rows(&frames);
+
+    // An error or slow span was kept with certainty: it stands for itself alone.
+    assert_eq!(rows["error"]["span_attributes"].get("SampleRate"), None);
+    assert_eq!(rows["slow"]["span_attributes"].get("SampleRate"), None);
+    assert_eq!(rows["sampled"]["span_attributes"]["SampleRate"], "2");
+}
+
+#[test]
+fn the_ratio_multiplies_into_the_weight_a_span_already_carries() {
+    let policy = SamplingPolicy {
+        trace_sample_ratio: 0.5,
+        always_keep_error_spans: false,
+        always_keep_slow_spans_ms: None,
+    };
+    // An ingest rule that kept one span in four has already written its weight.
+    let rule_sampled = Span {
+        name: "rule".to_owned(),
+        attributes: vec![string_kv("SampleRate", "4")],
+        ..ratio_kept_span("org_1", &policy)
+    };
+    let head_sampled = Span {
+        name: "head".to_owned(),
+        trace_state: "ot=th:c".to_owned(),
+        ..ratio_kept_span("org_1", &policy)
+    };
+    let request = spans_request(vec![rule_sampled, head_sampled]);
+
+    let (frames, _) =
+        encode_traces(&test_cfg().datasources, "org_1", &request, &policy, &[]).unwrap();
+    let rows = span_rows(&frames);
+
+    assert_eq!(rows["rule"]["span_attributes"]["SampleRate"], "8");
+    // `th:c` rejects three in four, so the span stood for four before the ratio halved it.
+    assert_eq!(rows["head"]["span_attributes"]["SampleRate"], "8");
+}
+
+#[test]
+fn a_carried_weight_is_read_as_the_warehouse_reads_it() {
+    let scaled = |sample_rate: Option<&str>, trace_state: &str| {
+        scaled_sample_rate(sample_rate, trace_state, 1.0)
+    };
+    assert_eq!(scaled(None, ""), "1");
+    assert_eq!(scaled(Some("10"), "th:8"), "10");
+    // Below one, empty or not a number: the attribute is no weight.
+    assert_eq!(scaled(Some("0.5"), "th:8"), "2");
+    assert_eq!(scaled(Some(""), ""), "1");
+    assert_eq!(scaled(Some("many"), ""), "1");
+    // The one reading that is not the warehouse's: an infinite weight is not carried on.
+    assert_eq!(scaled(Some("inf"), "th:8"), "2");
+    assert_eq!(scaled(Some("1e999"), ""), "1");
+    // An exact half of a millionth rounds up, as the rule engine's TypeScript twin rounds it.
+    assert_eq!(scaled_sample_rate(Some("1.00390625"), "", 2.0), "2.007813");
+    // The threshold is a fraction of 2^64, its digits padded on the right.
+    assert_eq!(scaled(None, "vendor=x,ot=th:8"), "2");
+    assert_eq!(scaled(None, "ot=th:e"), "8");
+    assert_eq!(scaled(None, "ot=th:ffffffffffffffffff"), "10000");
+    assert_eq!(scaled(None, "th:;th:8"), "2");
+    assert_eq!(scaled(None, "ot=th:"), "1");
+    assert_eq!(scaled_sample_rate(Some("1.5"), "", 100.0 / 90.0), "1.666667");
+}
+
 #[test]
 fn wal_round_trips_frame() {
     let frame = EncodedFrame {
@@ -880,6 +1010,163 @@ fn log_encoder_matches_tinybird_row_shape() {
     assert_eq!(row["trace_id"], "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa");
     assert_eq!(row["span_id"], "bbbbbbbbbbbbbbbb");
     assert!(row["log_attributes"].get("event.name").is_none());
+}
+
+/// One resource and scope holding `records`.
+fn log_records_request(records: Vec<LogRecord>) -> ExportLogsServiceRequest {
+    ExportLogsServiceRequest {
+        resource_logs: vec![opentelemetry_proto::tonic::logs::v1::ResourceLogs {
+            resource: Some(Resource {
+                attributes: vec![string_kv("service.name", "checkout")],
+                ..Default::default()
+            }),
+            scope_logs: vec![opentelemetry_proto::tonic::logs::v1::ScopeLogs {
+                log_records: records,
+                ..Default::default()
+            }],
+            ..Default::default()
+        }],
+    }
+}
+
+fn log_rows(frames: &[EncodedFrame]) -> Vec<Value> {
+    let payload = std::str::from_utf8(&frames[0].payload).unwrap();
+    payload
+        .lines()
+        .map(|line| serde_json::from_str(line).unwrap())
+        .collect()
+}
+
+#[test]
+fn a_log_with_no_time_of_its_own_is_stored_at_the_time_it_was_received() {
+    let before = Utc::now().naive_utc();
+    let request = log_records_request(vec![LogRecord::default()]);
+    let (frames, _) = encode_logs(&test_cfg().datasources, "org_1", &request).unwrap();
+
+    let timestamp = log_rows(&frames)[0]["timestamp"].as_str().unwrap().to_owned();
+    let stored = chrono::NaiveDateTime::parse_from_str(&timestamp, "%Y-%m-%d %H:%M:%S%.f").unwrap();
+    // Epoch would be past every retention period: the record would be deleted unseen.
+    assert!(stored >= before, "{timestamp} is before the request arrived");
+    assert!(stored <= Utc::now().naive_utc(), "{timestamp} is in the future");
+}
+
+/// The `service_name` each signal stores for a resource carrying `attributes`.
+fn stored_service_names(attributes: Vec<KeyValue>) -> [Value; 3] {
+    let resource = Some(Resource {
+        attributes,
+        ..Default::default()
+    });
+    let datasources = test_cfg().datasources;
+
+    let mut traces = spans_request(vec![Span::default()]);
+    traces.resource_spans[0].resource.clone_from(&resource);
+    let policy = SamplingPolicy::default();
+    let (span_frames, _) = encode_traces(&datasources, "org_1", &traces, &policy, &[]).unwrap();
+
+    let mut logs = log_records_request(vec![LogRecord::default()]);
+    logs.resource_logs[0].resource.clone_from(&resource);
+    let (log_frames, _) = encode_logs(&datasources, "org_1", &logs).unwrap();
+
+    let mut metrics = one_of_each_metric_request();
+    metrics.resource_metrics[0].resource = resource;
+    let (metric_frames, _) = encode_metrics(&datasources, "org_1", &metrics).unwrap();
+    // Every metric shape must agree, so any disagreement shows as a list.
+    let mut metric_names: Vec<Value> = metric_frames
+        .iter()
+        .map(|frame| frame_row(frame)["service_name"].clone())
+        .collect();
+    metric_names.dedup();
+
+    [
+        frame_row(&span_frames[0])["service_name"].clone(),
+        frame_row(&log_frames[0])["service_name"].clone(),
+        Value::Array(metric_names),
+    ]
+}
+
+#[test]
+fn a_resource_that_names_no_service_is_stored_as_an_unknown_service() {
+    let stored = |attributes| stored_service_names(attributes);
+    let all = |name: &str| [json!(name), json!(name), json!([name])];
+
+    assert_eq!(stored(Vec::new()), all("unknown_service"));
+    assert_eq!(stored(vec![string_kv("service.name", "")]), all("unknown_service"));
+    let executable = || string_kv("process.executable.name", "java");
+    assert_eq!(stored(vec![executable()]), all("unknown_service:java"));
+    let named = vec![executable(), string_kv("service.name", "checkout")];
+    assert_eq!(stored(named), all("checkout"));
+}
+
+#[test]
+fn a_log_with_only_severity_text_gets_the_number_the_text_names() {
+    let cases = [
+        (0, "TRACE", 1),
+        (0, "debug", 5),
+        (0, "Info", 9),
+        (0, "INFORMATION", 9),
+        (0, "warn", 13),
+        (0, "WARNING", 13),
+        (0, "error", 17),
+        (0, "ERR", 17),
+        (0, "FATAL", 21),
+        (0, "Critical", 21),
+        (0, "emergency", 21),
+        // Nothing to go on, or a level the text does not name.
+        (0, "", 0),
+        (0, "verbose", 0),
+        // A number the sender set is never replaced, whatever the text says.
+        (9, "error", 9),
+        (24, "info", 24),
+    ];
+    let records = cases.iter().map(|(number, text, _)| LogRecord {
+        time_unix_nano: 1_700_000_000_000_000_000,
+        severity_number: *number,
+        severity_text: (*text).to_owned(),
+        ..Default::default()
+    });
+    let request = log_records_request(records.collect());
+    let (frames, _) = encode_logs(&test_cfg().datasources, "org_1", &request).unwrap();
+
+    let rows = log_rows(&frames);
+    assert_eq!(rows.len(), cases.len());
+    for (row, (_, text, expected)) in rows.iter().zip(cases) {
+        assert_eq!(row["severity_number"], expected, "severity text {text:?}");
+        // The text is stored as it was sent.
+        assert_eq!(row["severity_text"], text);
+    }
+}
+
+#[test]
+fn a_log_is_stored_at_its_own_time_then_its_observed_time_then_the_receive_time() {
+    let record = |time_unix_nano: u64, observed_time_unix_nano: u64| LogRecord {
+        time_unix_nano,
+        observed_time_unix_nano,
+        ..Default::default()
+    };
+    let (event, observed) = (1_700_000_000_000_000_000, 1_700_000_100_000_000_000);
+    let request = log_records_request(vec![
+        record(event, observed),
+        record(0, observed),
+        record(0, 0),
+        // Past what DateTime64 holds: as good as missing.
+        record(u64::MAX, observed),
+        record(u64::MAX, u64::MAX),
+    ]);
+    let source = RowSource::Logs(&request);
+    let mut plan = source.plan("org_1", u64::MAX);
+    plan.received_unix_nano = 1_700_000_200_000_000_000;
+    let (frames, _) = source
+        .encode(&test_cfg().datasources, "org_1", &plan, &plan.pieces[0])
+        .unwrap();
+
+    let rows = log_rows(&frames);
+    let stored: Vec<&str> = rows.iter().map(|row| row["timestamp"].as_str().unwrap()).collect();
+    let (at_event, at_observed, at_receive) = (
+        "2023-11-14 22:13:20.000000000",
+        "2023-11-14 22:15:00.000000000",
+        "2023-11-14 22:16:40.000000000",
+    );
+    assert_eq!(stored, [at_event, at_observed, at_receive, at_observed, at_receive]);
 }
 
 #[test]
@@ -3536,60 +3823,173 @@ fn logs_use_observed_time_when_time_unix_nano_is_zero() {
     assert_eq!(row["timestamp"], "2023-11-14 22:15:00.000000000");
 }
 
-#[test]
-fn metrics_summary_data_points_are_dropped() {
-    // The encoder does not support Summary metrics (no Tinybird datasource);
-    // dropping silently is intentional but worth pinning so an accidental
-    // schema addition is noticed.
-    use opentelemetry_proto::tonic::metrics::v1::{
-        summary_data_point, Summary, SummaryDataPoint,
-    };
-    let request = ExportMetricsServiceRequest {
-        resource_metrics: vec![opentelemetry_proto::tonic::metrics::v1::ResourceMetrics {
+/// One summary metric, `rpc.duration` in seconds, holding `points`.
+fn summary_request(
+    points: Vec<opentelemetry_proto::tonic::metrics::v1::SummaryDataPoint>,
+) -> ExportMetricsServiceRequest {
+    use opentelemetry_proto::tonic::metrics::v1::{ResourceMetrics, ScopeMetrics, Summary};
+    ExportMetricsServiceRequest {
+        resource_metrics: vec![ResourceMetrics {
             resource: Some(Resource {
                 attributes: vec![string_kv("service.name", "api")],
-                dropped_attributes_count: 0,
-                entity_refs: Vec::new(),
+                ..Default::default()
             }),
-            scope_metrics: vec![opentelemetry_proto::tonic::metrics::v1::ScopeMetrics {
-                scope: Some(InstrumentationScope {
-                    name: "meter".to_owned(),
-                    version: "1.0.0".to_owned(),
-                    attributes: Vec::new(),
-                    dropped_attributes_count: 0,
-                }),
+            scope_metrics: vec![ScopeMetrics {
                 metrics: vec![Metric {
-                    name: "summary_metric".to_owned(),
-                    description: String::new(),
-                    unit: String::new(),
+                    name: "rpc.duration".to_owned(),
+                    description: "Time a call took".to_owned(),
+                    unit: "s".to_owned(),
                     data: Some(metric::Data::Summary(Summary {
-                        data_points: vec![SummaryDataPoint {
-                            attributes: vec![],
-                            start_time_unix_nano: 0,
-                            time_unix_nano: 1_700_000_000_000_000_000,
-                            count: 1,
-                            sum: 1.0,
-                            quantile_values: vec![summary_data_point::ValueAtQuantile {
-                                quantile: 0.5,
-                                value: 1.0,
-                            }],
-                            flags: 0,
-                        }],
+                        data_points: points,
                     })),
                     metadata: Vec::new(),
                 }],
-                schema_url: String::new(),
+                ..Default::default()
             }],
-            schema_url: String::new(),
+            ..Default::default()
         }],
+    }
+}
+
+fn summary_point(count: u64, sum: f64, quantiles: &[(f64, f64)]) -> opentelemetry_proto::tonic::metrics::v1::SummaryDataPoint {
+    use opentelemetry_proto::tonic::metrics::v1::summary_data_point::ValueAtQuantile;
+    opentelemetry_proto::tonic::metrics::v1::SummaryDataPoint {
+        attributes: vec![string_kv("rpc.method", "Get")],
+        start_time_unix_nano: 1_700_000_000_000_000_000,
+        time_unix_nano: 1_700_000_060_000_000_000,
+        count,
+        sum,
+        quantile_values: quantiles
+            .iter()
+            .map(|&(quantile, value)| ValueAtQuantile { quantile, value })
+            .collect(),
+        flags: 0,
+    }
+}
+
+fn rows_of(frames: &[EncodedFrame], datasource: &str) -> Vec<Value> {
+    let Some(frame) = frames.iter().find(|frame| frame.datasource == datasource) else {
+        return Vec::new();
     };
-    let (frames, stats) =
-        encode_metrics(&test_cfg().datasources, "org_contract", &request).unwrap();
-    assert!(
-        frames.is_empty(),
-        "summary metrics should not produce frames"
-    );
-    assert_eq!(stats.rows, 0);
+    let payload = std::str::from_utf8(&frame.payload).unwrap();
+    payload
+        .lines()
+        .map(|line| serde_json::from_str(line).unwrap())
+        .collect()
+}
+
+#[test]
+fn a_summary_point_is_stored_as_a_count_a_sum_and_a_gauge_per_quantile() {
+    let point = summary_point(7, 3.5, &[(0.5, 0.25), (0.99, 1.75), (1.0, 2.0)]);
+    let request = summary_request(vec![point]);
+    let (frames, stats) = encode_metrics(&test_cfg().datasources, "org_1", &request).unwrap();
+    assert_eq!((stats.rows, stats.dropped), (5, 0));
+
+    let sums = rows_of(&frames, "metrics_sum");
+    let named: Vec<_> = sums.iter().map(|row| row["metric_name"].clone()).collect();
+    assert_eq!(named, ["rpc.duration_count", "rpc.duration_sum"]);
+    let (count, sum) = (&sums[0], &sums[1]);
+    assert_eq!((&count["value"], &count["is_monotonic"]), (&json!(7.0), &json!(true)));
+    // Observations may be negative, so their sum can fall.
+    assert_eq!((&sum["value"], &sum["is_monotonic"]), (&json!(3.5), &json!(false)));
+    assert_eq!((&count["metric_unit"], &sum["metric_unit"]), (&json!("1"), &json!("s")));
+    for row in &sums {
+        // Cumulative since the point's start time.
+        assert_eq!(row["aggregation_temporality"], 2);
+        assert_eq!(row["start_timestamp"], "2023-11-14 22:13:20.000000000");
+        assert_eq!(row["timestamp"], "2023-11-14 22:14:20.000000000");
+        assert_eq!(row["metric_attributes"], json!({"rpc.method": "Get"}));
+        assert_eq!(row["service_name"], "api");
+    }
+
+    let gauges = rows_of(&frames, "metrics_gauge");
+    let quantiles: Vec<_> = gauges
+        .iter()
+        .map(|row| (row["metric_attributes"]["quantile"].clone(), row["value"].clone()))
+        .collect();
+    let expected = [("0.5", 0.25), ("0.99", 1.75), ("1", 2.0)].map(|(q, v)| (json!(q), json!(v)));
+    assert_eq!(quantiles, expected);
+    for row in &gauges {
+        assert_eq!(row["metric_name"], "rpc.duration");
+        assert_eq!(row["metric_unit"], "s");
+        assert_eq!(row["metric_attributes"]["rpc.method"], "Get");
+        assert_eq!(row["timestamp"], "2023-11-14 22:14:20.000000000");
+    }
+}
+
+#[test]
+fn a_summary_is_stored_whole_however_its_rows_fall_into_pieces() {
+    let points = (0..6_u32).map(|index| {
+        let quantiles: Vec<(f64, f64)> = (0..index).map(|q| (f64::from(q) / 8.0, 1.0)).collect();
+        summary_point(u64::from(index), f64::from(index), &quantiles)
+    });
+    let request = summary_request(points.collect());
+    let source = RowSource::Metrics(&request);
+    let whole = encode_frames("org_1", source, u64::MAX).unwrap();
+    let count = |frames: &[(String, Bytes)], datasource: &str| -> usize {
+        let of = frames.iter().filter(|(name, _)| name == datasource);
+        of.map(|(_, payload)| std::str::from_utf8(payload).unwrap().lines().count())
+            .sum()
+    };
+    // Two sums a point, and 0 + 1 + 2 + 3 + 4 + 5 quantile gauges.
+    assert_eq!((count(&whole, "metrics_sum"), count(&whole, "metrics_gauge")), (12, 15));
+
+    // One row a piece: a point's rows are split across pieces and none is lost or repeated.
+    let split = encode_frames("org_1", source, 1).unwrap();
+    assert_eq!(split.len(), 27);
+    let joined = |frames: &[(String, Bytes)], datasource: &str| -> Vec<u8> {
+        let of = frames.iter().filter(|(name, _)| name == datasource);
+        of.flat_map(|(_, payload)| payload.to_vec()).collect()
+    };
+    for datasource in ["metrics_sum", "metrics_gauge"] {
+        assert_eq!(joined(&split, datasource), joined(&whole, datasource), "{datasource}");
+    }
+}
+
+#[test]
+fn a_summary_points_own_quantile_attribute_is_kept_beside_the_generated_one() {
+    let labelled = |region: &str| {
+        let mut point = summary_point(1, 1.0, &[(0.5, 0.25)]);
+        point.attributes.push(string_kv("quantile", region));
+        point
+    };
+    let request = summary_request(vec![labelled("east"), labelled("west")]);
+    let (frames, _) = encode_metrics(&test_cfg().datasources, "org_1", &request).unwrap();
+    let attributes = |datasource: &str| -> Vec<Value> {
+        let rows = rows_of(&frames, datasource);
+        rows.iter().map(|row| row["metric_attributes"].clone()).collect()
+    };
+    // Two points that differ only by their own `quantile` stay two series.
+    let expected = ["east", "west"]
+        .map(|region| json!({"rpc.method": "Get", "quantile": "0.5", "exported_quantile": region}));
+    assert_eq!(attributes("metrics_gauge"), expected);
+    // The count and the sum get no generated quantile, so theirs stays as sent.
+    let sent = ["east", "east", "west", "west"].map(|region| json!({"rpc.method": "Get", "quantile": region}));
+    assert_eq!(attributes("metrics_sum"), sent);
+
+    // A point whose own key is the one `quantile` moves to: it moves up too, so the two differ.
+    let mut prefixed = summary_point(1, 1.0, &[(0.5, 0.25)]);
+    prefixed.attributes.push(string_kv("exported_quantile", "east"));
+    let request = summary_request(vec![labelled("east"), prefixed]);
+    let (frames, _) = encode_metrics(&test_cfg().datasources, "org_1", &request).unwrap();
+    let gauges = rows_of(&frames, "metrics_gauge");
+    let expected = ["exported_quantile", "exported_exported_quantile"]
+        .map(|key| json!({"rpc.method": "Get", "quantile": "0.5", key: "east"}));
+    assert_eq!(gauges.iter().map(|row| row["metric_attributes"].clone()).collect::<Vec<_>>(), expected);
+
+    // Both keys on one point: each moves up one prefix, and every row still fits its reserve.
+    let quantiles: Vec<(f64, f64)> = (0..200_u32).map(|q| (f64::from(q) / 200.0, 1.0)).collect();
+    let mut crowded = summary_point(1, 1.0, &quantiles);
+    crowded.attributes = vec![string_kv("quantile", "east"), string_kv("exported_quantile", "kept")];
+    let request = summary_request(vec![crowded]);
+    let (frames, _) = encode_metrics(&test_cfg().datasources, "org_1", &request).unwrap();
+    let gauges = rows_of(&frames, "metrics_gauge");
+    assert_eq!(gauges.len(), 200);
+    for row in &gauges {
+        let attributes = &row["metric_attributes"];
+        assert_eq!(attributes["exported_quantile"], "east");
+        assert_eq!(attributes["exported_exported_quantile"], "kept");
+    }
 }
 
 #[tokio::test]

@@ -3,7 +3,6 @@ use std::hash::{Hash, Hasher};
 use std::io::Write;
 use std::sync::LazyLock;
 
-use crate::metrics;
 use crate::retention::MAX_RETENTION_DAYS;
 use crate::row_budget::{self, json_len, RowPiece, RowPlan};
 use bytes::Bytes;
@@ -13,13 +12,13 @@ use opentelemetry_proto::tonic::collector::trace::v1::ExportTraceServiceRequest;
 use opentelemetry_proto::tonic::common::v1::{any_value, AnyValue, InstrumentationScope, KeyValue};
 use opentelemetry_proto::tonic::logs::v1::LogRecord;
 use opentelemetry_proto::tonic::metrics::v1::{
-    metric, number_data_point, Exemplar, ExponentialHistogramDataPoint, HistogramDataPoint,
-    NumberDataPoint,
+    metric, number_data_point, AggregationTemporality, Exemplar, ExponentialHistogramDataPoint,
+    HistogramDataPoint, Metric, NumberDataPoint, SummaryDataPoint,
 };
 use opentelemetry_proto::tonic::resource::v1::Resource;
 use opentelemetry_proto::tonic::trace::v1::{span, status, Span};
 use serde::Serialize;
-use serde_json::{json, Map, Value};
+use serde_json::{Map, Value};
 use tracing::error;
 
 use super::{
@@ -91,8 +90,8 @@ pub(crate) fn empty_row_len(kind: RowKind) -> u64 {
     static LENGTHS: LazyLock<[u64; 6]> = LazyLock::new(|| {
         let attrs = Map::new();
         // The longest stamp there is, so the estimate covers every period.
-        let context = RowContext::new(&attrs, "", None, &attrs, "", MAX_RETENTION_DAYS);
-        let metric = opentelemetry_proto::tonic::metrics::v1::Metric::default();
+        let context = RowContext::new("", &attrs, "", None, &attrs, "", MAX_RETENTION_DAYS);
+        let metric = Metric::default();
         let point = || metric_row(&metric, &context, &PointParts::default());
         // A counter takes every byte, so measuring a row cannot fail.
         let len = |row: Result<u64, serde_json::Error>| row.unwrap_or(4096) + 1;
@@ -108,6 +107,7 @@ pub(crate) fn empty_row_len(kind: RowKind) -> u64 {
                 &LogRecord::default(),
                 &context,
                 String::new(),
+                0,
             ))),
             len(json_len(&MetricRow {
                 value: Some(0.0),
@@ -256,6 +256,7 @@ struct RowContext<'a> {
 
 impl<'a> RowContext<'a> {
     fn new(
+        service_name: &'a str,
         resource_attrs: &'a Map<String, Value>,
         resource_schema_url: &'a str,
         scope: Option<&'a InstrumentationScope>,
@@ -264,10 +265,7 @@ impl<'a> RowContext<'a> {
         retention_days: u16,
     ) -> Self {
         Self {
-            service_name: resource_attrs
-                .get("service.name")
-                .and_then(Value::as_str)
-                .unwrap_or(""),
+            service_name,
             resource_schema_url,
             resource_attrs,
             scope_schema_url,
@@ -278,6 +276,23 @@ impl<'a> RowContext<'a> {
         }
     }
 }
+
+/// The service a resource's rows are stored under. A resource that names none gets the OTel
+/// fallback, `unknown_service:<process.executable.name>` or `unknown_service` alone: rows
+/// stored under an empty name drop out of every per-service rollup.
+fn service_name(resource_attrs: &Map<String, Value>) -> Cow<'_, str> {
+    let text = |key: &str| {
+        let value = resource_attrs.get(key).and_then(Value::as_str);
+        value.filter(|value| !value.is_empty())
+    };
+    match (text("service.name"), text("process.executable.name")) {
+        (Some(name), _) => Cow::Borrowed(name),
+        (None, Some(executable)) => Cow::Owned(format!("{UNKNOWN_SERVICE}:{executable}")),
+        (None, None) => Cow::Borrowed(UNKNOWN_SERVICE),
+    }
+}
+
+pub(crate) const UNKNOWN_SERVICE: &str = "unknown_service";
 
 fn resource_attr_map(resource: Option<&Resource>) -> Map<String, Value> {
     resource
@@ -330,18 +345,48 @@ impl PieceRange {
 
     /// The items of `items` in the piece, `None` when there are none.
     fn take<'a, T>(&mut self, items: &'a [T]) -> Option<&'a [T]> {
-        let index = self.index;
-        self.index += items.len();
-        if items.is_empty() || index >= self.end || self.index <= self.start {
+        let within = self.within(items.len());
+        if within.is_empty() {
             return None;
         }
-        let from = self.start.saturating_sub(index);
-        let to = (self.end - index).min(items.len());
-        items.get(from..to)
+        items.get(within)
+    }
+
+    /// Which of the next `len` items are in the piece, numbered from the first of them.
+    fn within(&mut self, len: usize) -> std::ops::Range<usize> {
+        let index = self.index;
+        self.index += len;
+        if len == 0 || index >= self.end || self.index <= self.start {
+            return 0..0;
+        }
+        self.start.saturating_sub(index)..(self.end - index).min(len)
     }
 }
 
-/// Data points a scope stores rows for: summaries are not stored.
+/// Rows a summary point is stored as: its count, its sum and one per quantile.
+fn summary_point_rows(point: &SummaryDataPoint) -> usize {
+    2 + point.quantile_values.len()
+}
+
+/// The attribute a quantile's gauge row is told apart by.
+pub(crate) const QUANTILE_ATTR: &str = "quantile";
+
+/// Prometheus's prefix for a label that collides with one it writes itself.
+pub(crate) const EXPORTED_PREFIX: &str = "exported_";
+
+/// Whether `key` is `quantile` under any number of `exported_` prefixes. A quantile row moves
+/// every such key of the sender's up one prefix, so no two attribute sets land on the same one.
+pub(crate) fn is_quantile_family(key: &str) -> bool {
+    let mut rest = key;
+    while let Some(inner) = rest.strip_prefix(EXPORTED_PREFIX) {
+        rest = inner;
+    }
+    rest == QUANTILE_ATTR
+}
+pub(crate) const SUMMARY_COUNT_SUFFIX: &str = "_count";
+const SUMMARY_SUM_SUFFIX: &str = "_sum";
+
+/// Rows a scope stores: one per data point, and a summary point's several.
 fn scope_points(scope: &opentelemetry_proto::tonic::metrics::v1::ScopeMetrics) -> usize {
     scope
         .metrics
@@ -351,22 +396,12 @@ fn scope_points(scope: &opentelemetry_proto::tonic::metrics::v1::ScopeMetrics) -
             Some(metric::Data::Sum(sum)) => sum.data_points.len(),
             Some(metric::Data::Histogram(histogram)) => histogram.data_points.len(),
             Some(metric::Data::ExponentialHistogram(exp)) => exp.data_points.len(),
-            Some(metric::Data::Summary(_)) | None => 0,
+            Some(metric::Data::Summary(summary)) => {
+                summary.data_points.iter().map(summary_point_rows).sum()
+            }
+            None => 0,
         })
         .sum()
-}
-
-fn count_dropped_summaries(request: &ExportMetricsServiceRequest) {
-    let metrics = request
-        .resource_metrics
-        .iter()
-        .flat_map(|resource| &resource.scope_metrics)
-        .flat_map(|scope| &scope.metrics);
-    for metric in metrics {
-        if matches!(metric.data, Some(metric::Data::Summary(_)) | None) {
-            metrics::metrics_summary_dropped();
-        }
-    }
 }
 
 /// The shard key a request's rows have always gone to: its last span's trace id.
@@ -531,8 +566,7 @@ pub(super) fn encode_traces(
     let rows = &piece.estimate;
     let mut out = RowBuffer::with_capacity(rows.payload_bytes[RowKind::Trace.slot()]);
     let mut dropped = 0usize;
-    let sample_ratio = policy.clamped_ratio();
-    let sample_rate = 1.0 / sample_ratio;
+    let sample_rate = 1.0 / policy.clamped_ratio();
     let mut range = PieceRange::new(piece);
 
     for resource_spans in &request.resource_spans {
@@ -546,6 +580,7 @@ pub(super) fn encode_traces(
             Reach::Inside => {}
         }
         let resource_attrs = resource_attr_map(resource_spans.resource.as_ref());
+        let service_name = service_name(&resource_attrs);
         let events_retention_days = events.of(resource_spans.resource.as_ref());
 
         for scope_spans in &resource_spans.scope_spans {
@@ -555,6 +590,7 @@ pub(super) fn encode_traces(
             let scope = scope_spans.scope.as_ref();
             let scope_attrs = scope_attr_map(scope);
             let context = RowContext::new(
+                &service_name,
                 &resource_attrs,
                 &resource_spans.schema_url,
                 scope,
@@ -565,21 +601,19 @@ pub(super) fn encode_traces(
 
             for span in spans {
                 let trace_id = bytes_hex(&span.trace_id);
-                let should_keep = should_keep_trace(org_id, &trace_id, span, policy);
-                if !should_keep {
+                let kept = sampling_verdict(org_id, &trace_id, span, policy);
+                if kept == Sampling::Dropped {
                     dropped += 1;
                     continue;
                 }
 
                 let mut span_attrs = attr_map(&span.attributes);
-                if sample_ratio < 1.0
-                    && !span_attrs.contains_key("SampleRate")
-                    && !span.trace_state.contains("th:")
-                {
-                    span_attrs.insert(
-                        "SampleRate".to_owned(),
-                        json!(format_sample_rate(sample_rate)),
-                    );
+                // Only a span the ratio kept stands for the ones it dropped, on top of
+                // whatever an upstream sampler or an ingest rule already made it stand for.
+                if kept == Sampling::ByRatio {
+                    let carried = span_attrs.get(SAMPLE_RATE_ATTR).and_then(Value::as_str);
+                    let weight = scaled_sample_rate(carried, &span.trace_state, sample_rate);
+                    span_attrs.insert(SAMPLE_RATE_ATTR.to_owned(), Value::String(weight));
                 }
                 apply_attribute_mappings(attribute_mappings, &resource_attrs, &mut span_attrs);
 
@@ -670,7 +704,22 @@ pub(crate) fn lift_log_event_name(record: &mut LogRecord) {
     });
 }
 
-fn log_row<'a>(log: &'a LogRecord, context: &RowContext<'a>, trace_id: String) -> LogRow<'a> {
+/// The time a record is stored at: when it happened, else when it was observed, else when the
+/// gateway received it. A time DateTime64 cannot hold counts as missing: stored as the epoch,
+/// the record would be past its retention and deleted unseen.
+fn log_time_unix_nano(log: &LogRecord, received_unix_nano: u64) -> u64 {
+    [log.time_unix_nano, log.observed_time_unix_nano]
+        .into_iter()
+        .find(|time| *time != 0 && i64::try_from(*time).is_ok())
+        .unwrap_or(received_unix_nano)
+}
+
+fn log_row<'a>(
+    log: &'a LogRecord,
+    context: &RowContext<'a>,
+    trace_id: String,
+    received_unix_nano: u64,
+) -> LogRow<'a> {
     LogRow {
         body: log.body.as_ref().map(any_value_text).unwrap_or_default(),
         flags: log.flags,
@@ -683,18 +732,19 @@ fn log_row<'a>(log: &'a LogRecord, context: &RowContext<'a>, trace_id: String) -
         scope_schema_url: context.scope_schema_url,
         scope_version: context.scope_version,
         service_name: context.service_name,
-        severity_number: log.severity_number,
+        // A number the sender set is kept; with none, the text names one.
+        severity_number: if log.severity_number == 0 {
+            crate::ingest_rules::severity_from_text(&log.severity_text).unwrap_or(0)
+        } else {
+            log.severity_number
+        },
         severity_text: if log.severity_text.is_empty() {
             severity_number_to_text(log.severity_number)
         } else {
             log.severity_text.as_str()
         },
         span_id: bytes_hex(&log.span_id),
-        timestamp: format_timestamp_nano(if log.time_unix_nano != 0 {
-            log.time_unix_nano
-        } else {
-            log.observed_time_unix_nano
-        }),
+        timestamp: format_timestamp_nano(log_time_unix_nano(log, received_unix_nano)),
         trace_id,
     }
 }
@@ -704,9 +754,14 @@ pub(super) fn encode_logs(
     datasources: &DatasourceNames,
     org_id: &str,
     request: &ExportLogsServiceRequest,
-    routing_key: u64,
+    plan: &RowPlan,
     piece: &RowPiece,
 ) -> Result<(Vec<EncodedFrame>, AcceptStats), PipelineError> {
+    let RowPlan {
+        routing_key,
+        received_unix_nano,
+        ..
+    } = *plan;
     let mut out = RowBuffer::with_capacity(piece.estimate.payload_bytes[RowKind::Log.slot()]);
     let mut range = PieceRange::new(piece);
 
@@ -721,6 +776,7 @@ pub(super) fn encode_logs(
             Reach::Inside => {}
         }
         let resource_attrs = resource_attr_map(resource_logs.resource.as_ref());
+        let service_name = service_name(&resource_attrs);
 
         for scope_logs in &resource_logs.scope_logs {
             let Some(logs) = range.take(&scope_logs.log_records) else {
@@ -729,6 +785,7 @@ pub(super) fn encode_logs(
             let scope = scope_logs.scope.as_ref();
             let scope_attrs = scope_attr_map(scope);
             let context = RowContext::new(
+                &service_name,
                 &resource_attrs,
                 &resource_logs.schema_url,
                 scope,
@@ -738,7 +795,8 @@ pub(super) fn encode_logs(
             );
 
             for log in logs {
-                out.push(&log_row(log, &context, bytes_hex(&log.trace_id)))?;
+                let trace_id = bytes_hex(&log.trace_id);
+                out.push(&log_row(log, &context, trace_id, received_unix_nano))?;
             }
         }
     }
@@ -833,7 +891,7 @@ struct PointParts<'a> {
 
 /// A data point's row with the columns every shape shares; the caller adds its own.
 fn metric_row<'a>(
-    metric: &'a opentelemetry_proto::tonic::metrics::v1::Metric,
+    metric: &'a Metric,
     context: &RowContext<'a>,
     point: &PointParts<'a>,
 ) -> MetricRow<'a> {
@@ -879,7 +937,7 @@ fn metric_row<'a>(
 
 fn number_row<'a>(
     point: &'a NumberDataPoint,
-    metric: &'a opentelemetry_proto::tonic::metrics::v1::Metric,
+    metric: &'a Metric,
     context: &RowContext<'a>,
 ) -> MetricRow<'a> {
     let value = match point.value {
@@ -947,6 +1005,100 @@ fn exponential_histogram_row<'a>(
     }
 }
 
+fn summary_parts(point: &SummaryDataPoint) -> PointParts<'_> {
+    PointParts {
+        attributes: &point.attributes,
+        start_time_unix_nano: point.start_time_unix_nano,
+        time_unix_nano: point.time_unix_nano,
+        flags: point.flags,
+        exemplars: &[],
+    }
+}
+
+/// A summary metric's two totals, stored the way Prometheus names them and the scrape and
+/// remote-write paths already land them: `<name>_count` and `<name>_sum`, cumulative sums.
+struct SummaryNames<'a> {
+    metric: &'a Metric,
+    count: String,
+    sum: String,
+}
+
+impl<'a> SummaryNames<'a> {
+    fn of(metric: &'a Metric) -> Self {
+        // Sized up front: a name that grew as it was written would outrun its row's reserve.
+        let named = |suffix: &str| {
+            let mut name = String::with_capacity(metric.name.len() + suffix.len());
+            name.push_str(&metric.name);
+            name.push_str(suffix);
+            name
+        };
+        Self {
+            metric,
+            count: named(SUMMARY_COUNT_SUFFIX),
+            sum: named(SUMMARY_SUM_SUFFIX),
+        }
+    }
+
+    /// Row 0 of a point: how many observations it has seen. Row 1: their sum, which falls
+    /// when an observation is negative.
+    fn total_row<'r>(
+        &'r self,
+        row: usize,
+        point: &'r SummaryDataPoint,
+        context: &RowContext<'r>,
+    ) -> MetricRow<'r> {
+        let base = MetricRow {
+            aggregation_temporality: Some(AggregationTemporality::Cumulative as i32),
+            ..metric_row(self.metric, context, &summary_parts(point))
+        };
+        if row == 0 {
+            #[expect(
+                clippy::cast_precision_loss,
+                reason = "the row carries one numeric column, so the count widens to f64"
+            )]
+            let count = point.count as f64;
+            return MetricRow {
+                is_monotonic: Some(true),
+                metric_name: &self.count,
+                metric_unit: "1",
+                value: Some(count),
+                ..base
+            };
+        }
+        MetricRow {
+            is_monotonic: Some(false),
+            metric_name: &self.sum,
+            value: Some(point.sum),
+            ..base
+        }
+    }
+}
+
+/// A summary point's quantile `index` as a gauge point of the metric itself, told apart by
+/// its `quantile` attribute. A `quantile` the sender set is kept as `exported_quantile`.
+fn quantile_row<'a>(
+    index: usize,
+    point: &'a SummaryDataPoint,
+    metric: &'a Metric,
+    context: &RowContext<'a>,
+) -> MetricRow<'a> {
+    let quantile = &point.quantile_values[index];
+    let mut row = metric_row(metric, context, &summary_parts(point));
+    let label = Value::String(quantile.quantile.to_string());
+    let attributes = &mut row.metric_attributes;
+    let mut family: Vec<String> = attributes.keys().filter(|key| is_quantile_family(key)).cloned().collect();
+    // Longest first, so a key never lands on one that has yet to move.
+    family.sort_unstable_by_key(|key| std::cmp::Reverse(key.len()));
+    for key in family {
+        if let Some(own) = attributes.remove(&key) {
+            attributes.insert(format!("{EXPORTED_PREFIX}{key}"), own);
+        }
+    }
+    attributes.insert(QUANTILE_ATTR.to_owned(), label);
+    row.value = Some(quantile.value);
+    row
+}
+
 #[hotpath::measure]
 #[expect(
     clippy::too_many_lines,
@@ -967,10 +1119,6 @@ pub(super) fn encode_metrics(
     let mut histograms = buffer(RowKind::Histogram);
     let mut exponential_histograms = buffer(RowKind::ExponentialHistogram);
     let mut range = PieceRange::new(piece);
-    if piece.start == 0 {
-        // Counted once per request, by its first piece.
-        count_dropped_summaries(request);
-    }
 
     for resource_metrics in &request.resource_metrics {
         let items = resource_metrics.scope_metrics.iter().map(scope_points);
@@ -980,6 +1128,7 @@ pub(super) fn encode_metrics(
             Reach::Inside => {}
         }
         let resource_attrs = resource_attr_map(resource_metrics.resource.as_ref());
+        let service_name = service_name(&resource_attrs);
 
         for scope_metrics in &resource_metrics.scope_metrics {
             match range.enter(scope_points(scope_metrics)) {
@@ -990,6 +1139,7 @@ pub(super) fn encode_metrics(
             let scope = scope_metrics.scope.as_ref();
             let scope_attrs = scope_attr_map(scope);
             let context = RowContext::new(
+                &service_name,
                 &resource_attrs,
                 &resource_metrics.schema_url,
                 scope,
@@ -1055,7 +1205,24 @@ pub(super) fn encode_metrics(
                             ))?;
                         }
                     }
-                    Some(metric::Data::Summary(_)) | None => {}
+                    Some(metric::Data::Summary(summary)) => {
+                        // Built for the first count or sum row of this piece: an empty summary,
+                        // or a piece holding only quantile rows, reserves nothing for them.
+                        let names = std::cell::OnceCell::new();
+                        for point in &summary.data_points {
+                            for row in range.within(summary_point_rows(point)) {
+                                let (buffer, row) = match row {
+                                    0 | 1 => {
+                                        let names = names.get_or_init(|| SummaryNames::of(metric));
+                                        (&mut sums, names.total_row(row, point, &context))
+                                    }
+                                    _ => (&mut gauges, quantile_row(row - 2, point, metric, &context)),
+                                };
+                                buffer.push(&row)?;
+                            }
+                        }
+                    }
+                    None => {}
                 }
             }
         }
@@ -1205,10 +1372,24 @@ pub(crate) fn keeps_span(org_id: &str, span: &Span, policy: &SamplingPolicy) -> 
     should_keep_trace(org_id, &bytes_hex(&span.trace_id), span, policy)
 }
 
+/// What the gateway sampler decided for a span, which sets the weight it is stored with.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum Sampling {
+    Dropped,
+    /// Kept with certainty: nothing is sampled, or an always-keep rule matched.
+    Certain,
+    /// Kept by the ratio, so it stands for 1/ratio spans.
+    ByRatio,
+}
+
 pub(super) fn should_keep_trace(org_id: &str, trace_id: &str, span: &Span, policy: &SamplingPolicy) -> bool {
+    sampling_verdict(org_id, trace_id, span, policy) != Sampling::Dropped
+}
+
+pub(super) fn sampling_verdict(org_id: &str, trace_id: &str, span: &Span, policy: &SamplingPolicy) -> Sampling {
     let ratio = policy.clamped_ratio();
     if ratio >= 1.0 {
-        return true;
+        return Sampling::Certain;
     }
     if policy.always_keep_error_spans
         && span
@@ -1216,7 +1397,7 @@ pub(super) fn should_keep_trace(org_id: &str, trace_id: &str, span: &Span, polic
             .as_ref()
             .is_some_and(|status| status.code == status::StatusCode::Error as i32)
     {
-        return true;
+        return Sampling::Certain;
     }
     if let Some(ms) = policy.always_keep_slow_spans_ms {
         let duration_ms = span
@@ -1224,7 +1405,7 @@ pub(super) fn should_keep_trace(org_id: &str, trace_id: &str, span: &Span, polic
             .saturating_sub(span.start_time_unix_nano)
             / 1_000_000;
         if duration_ms >= ms {
-            return true;
+            return Sampling::Certain;
         }
     }
     let key = if trace_id.is_empty() {
@@ -1240,7 +1421,11 @@ pub(super) fn should_keep_trace(org_id: &str, trace_id: &str, span: &Span, polic
                   u64::MAX; the mantissa loss in between moves the threshold by less than one trace"
     )]
     let threshold = (ratio * u64::MAX as f64) as u64;
-    hash64(&key) <= threshold
+    if hash64(&key) <= threshold {
+        Sampling::ByRatio
+    } else {
+        Sampling::Dropped
+    }
 }
 
 fn format_sample_rate(sample_rate: f64) -> String {
@@ -1254,11 +1439,64 @@ fn format_sample_rate(sample_rate: f64) -> String {
         let whole = sample_rate as u64;
         format!("{whole}")
     } else {
-        format!("{sample_rate:.6}")
+        // Whole millionths, halves rounded up: the rule engine's TypeScript twin writes the
+        // same digits, where `{:.6}` would round an exact half to even.
+        #[expect(
+            clippy::cast_possible_truncation,
+            clippy::cast_sign_loss,
+            reason = "a rate with a fraction is below 2^52, so its millionths fit"
+        )]
+        let millionths = (sample_rate * 1e6).round() as u128;
+        format!("{}.{:06}", millionths / 1_000_000, millionths % 1_000_000)
             .trim_end_matches('0')
             .trim_end_matches('.')
             .to_owned()
     }
+}
+
+/// The span attribute the warehouse reads a span's sampling weight from.
+pub(crate) const SAMPLE_RATE_ATTR: &str = "SampleRate";
+
+/// The weight a tracestate `th:` rejection threshold gives a span.
+fn threshold_weight(trace_state: &str) -> Option<f64> {
+    let is_hex = |byte: &u8| matches!(byte, b'0'..=b'9' | b'a'..=b'f');
+    let digits = trace_state
+        .match_indices("th:")
+        .map(|(at, tag)| &trace_state.as_bytes()[at + tag.len()..])
+        .find(|rest| rest.first().is_some_and(is_hex))?;
+    // The first sixteen digits, zero-padded on the right: a fraction of 2^64.
+    let threshold = digits
+        .iter()
+        .take_while(|byte| is_hex(byte))
+        .chain(std::iter::repeat(&b'0'))
+        .take(16)
+        .filter_map(|byte| char::from(*byte).to_digit(16))
+        .fold(0_u64, |value, digit| value << 4 | u64::from(digit));
+    #[expect(
+        clippy::cast_precision_loss,
+        reason = "the warehouse divides the same integer as a float"
+    )]
+    let rejected = threshold as f64 / 2f64.powi(64);
+    Some(1.0 / (1.0 - rejected).max(0.0001))
+}
+
+/// The weight a span already carries, as the warehouse works it out (`SAMPLE_RATE_EXPR` in
+/// `packages/domain/src/tinybird/datasources.ts`): its `SampleRate` attribute when that is at
+/// least 1, else its tracestate threshold, else 1. One difference: an infinite `SampleRate` is
+/// no weight here, since writing it on would make every sum over the span infinite.
+fn carried_sample_weight(sample_rate: Option<&str>, trace_state: &str) -> f64 {
+    sample_rate
+        .and_then(|text| text.parse::<f64>().ok())
+        .filter(|weight| weight.is_finite() && *weight >= 1.0)
+        .or_else(|| threshold_weight(trace_state))
+        .unwrap_or(1.0)
+}
+
+/// The `SampleRate` of a span one more sampler kept one in `factor` of: the weight it carried
+/// times `factor`. Written as the attribute, it is what the warehouse reads first.
+pub(crate) fn scaled_sample_rate(sample_rate: Option<&str>, trace_state: &str, factor: f64) -> String {
+    let weight = carried_sample_weight(sample_rate, trace_state) * factor;
+    format_sample_rate(weight.min(1e18))
 }
 
 fn attr_map(attributes: &[KeyValue]) -> Map<String, Value> {
