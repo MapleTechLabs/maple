@@ -161,7 +161,7 @@
     },
     "apps/cli": {
       "name": "@maple/cli",
-      "version": "0.6.4",
+      "version": "0.6.5",
       "bin": {
         "maple": "./src/bin.ts",
       },
@@ -576,7 +576,7 @@
     },
     "lib/oxlint-config": {
       "name": "@maple-dev/oxlint-config",
-      "version": "0.2.0",
+      "version": "0.3.0",
       "devDependencies": {
         "@oxlint/plugins": "1.95.0",
       },
@@ -674,7 +674,7 @@
     },
     "packages/alchemy-maple": {
       "name": "@maple-dev/alchemy",
-      "version": "0.9.0",
+      "version": "0.9.1",
       "dependencies": {
         "@maple-dev/effect-sdk": "workspace:*",
       },
@@ -934,7 +934,7 @@
     },
     "packages/effect-sdk": {
       "name": "@maple-dev/effect-sdk",
-      "version": "0.18.0",
+      "version": "0.19.0",
       "devDependencies": {
         "@effect/vitest": "catalog:effect",
         "@maple/browser-session": "workspace:*",
