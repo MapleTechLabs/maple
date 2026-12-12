@@ -1071,6 +1071,36 @@ describe("BucketCacheService.getOrComputeBuckets", () => {
 		},
 	)
 
+	it.live("refetches a partial tail without leaking or replacing the cached full bucket", () =>
+		Effect.gen(function* () {
+			const svc = yield* BucketCacheService
+			const request = {
+				orgId,
+				dataScopeKey: "all",
+				query: { source: "traces", kind: "timeseries" },
+				bucketSeconds: 60,
+				startMs: 0,
+				endMs: 2 * MIN,
+			}
+			const head = point(new Date(0).toISOString(), { v: 2 })
+			const tail = point(new Date(MIN).toISOString(), { v: 3 })
+			yield* svc.getOrComputeBuckets(request, () => Effect.succeed([head, tail]))
+
+			for (const fresh of [[point(tail.bucket, { v: 1 })], []]) {
+				const partial = yield* svc.getOrComputeBuckets({ ...request, endMs: 90_000 }, (range) => {
+					assert.deepStrictEqual(range, { startMs: MIN, endMs: 90_000 })
+					return Effect.succeed(fresh)
+				})
+				assert.deepStrictEqual(partial.points, [head, ...fresh])
+				assert.strictEqual(partial.bucketsHit, 1)
+				assert.strictEqual(partial.bucketsMissed, 1)
+			}
+			const full = yield* svc.getOrComputeBuckets(request, () => Effect.succeed([]))
+			assert.deepStrictEqual(full.points, [head, tail])
+			assert.strictEqual(full.warehouseQueryCount, 0)
+		}).pipe(Effect.provide(BucketTestLive)),
+	)
+
 	it.live("keeps the first partial bucket when request.startMs is not bucket-aligned", () => {
 		return Effect.gen(function* () {
 			const svc = yield* BucketCacheService

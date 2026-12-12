@@ -160,11 +160,12 @@ const newestFirstSpanSearch = Effect.fnUntraced(function* (
 		return result(decodeSpanRows(pageRows), pageRows.length)
 	}
 
-	// One row over what is missing: both bounds are inclusive, so a span at `splitAt` comes back twice.
+	// Both bounds are inclusive. Every recent span could sit exactly at the split,
+	// so allow a full page before deduplicating the overlap.
 	const older = yield* spanLevelSearchRaw(
 		executor,
 		{ ...input, timeRange: { startTime: input.timeRange.startTime, endTime: splitAt } },
-		want - recent.length + 1,
+		want,
 		0,
 	).pipe(
 		Effect.map((rows) => ({ rows, cutOff: false })),

@@ -16,6 +16,7 @@ import {
 	makeQueryEngineExecute,
 	resolveDirectRouteCachePolicy,
 	timeRangeCache,
+	validateExecute,
 	validateTimeRange,
 	withTimeout,
 	type BucketGroupObs,
@@ -96,6 +97,19 @@ export interface QueryEngineServiceApi {
 		ttlSecondsFor?: (value: A) => number,
 	) => Effect.Effect<A, E | QueryEngineTimeoutError>
 }
+
+// The runtime fills an extra point when the end is bucket-aligned. Keep
+// whole-window rankings on the same half-open timeline as bucket cache hits.
+const trimRankedTimeline = (response: QueryEngineExecuteResponse, endMs: number) => {
+	const { result } = response
+	if (result.kind !== "timeseries") return response
+	const last = result.data.at(-1)
+	if (!last || parseWarehouseDateTime(last.bucket) < endMs) return response
+	return new QueryEngineExecuteResponse({
+		result: { ...result, data: result.data.slice(0, -1) },
+	})
+}
+
 export class QueryEngineService extends Context.Service<QueryEngineService, QueryEngineServiceApi>()(
 	"@maple/backend/services/QueryEngineService",
 	{
@@ -267,13 +281,25 @@ export class QueryEngineService extends Context.Service<QueryEngineService, Quer
 				})
 
 			const legacyBlobCachedExecute = Effect.fn("QueryEngineService.legacyBlobCachedExecute")(
-				function* (tenant: TenantContext, request: QueryEngineExecuteRequest) {
+				function* (
+					tenant: TenantContext,
+					request: QueryEngineExecuteRequest,
+					rankedRange?: TimeRangeBounds,
+				) {
 					const startMs = yield* Clock.currentTimeMillis
 					// The same scope the read runs under, so a limited role never shares an entry.
 					const dataScopeKey = yield* effectiveDataScopeKey(tenant)
-					const canonical = migratedDefinitionFor(request)?.apply((definition, input) =>
-						canonicalResultCache(tenant, dataScopeKey, definition, input, startMs),
-					)
+					// Even a small time shift can change the winning groups. Keep these
+					// results separate from snapped keys and older, per-bucket rankings.
+					const canonical =
+						rankedRange !== undefined
+							? {
+									key: `ranked:${buildCacheKey(tenant.orgId, dataScopeKey, request, 0)}`,
+									policy: { ttlSeconds: cacheTtlForQueryKind(request.query.kind) },
+								}
+							: migratedDefinitionFor(request)?.apply((definition, input) =>
+									canonicalResultCache(tenant, dataScopeKey, definition, input, startMs),
+								)
 					const queryKind = request.query.kind
 					const timeRangePolicy =
 						canonical === undefined && (queryKind === "breakdown" || queryKind === "sparklines")
@@ -296,7 +322,11 @@ export class QueryEngineService extends Context.Service<QueryEngineService, Quer
 							ttlSeconds,
 							schema: QueryEngineExecuteResponse,
 						},
-						executeImpl(tenant, request),
+						executeImpl(tenant, request).pipe(
+							Effect.map((response) =>
+								rankedRange ? trimRankedTimeline(response, rankedRange.endMs) : response,
+							),
+						),
 					)
 					yield* recordCacheOutcome(hit)
 					yield* Effect.annotateCurrentSpan("cache.hit", hit)
@@ -350,8 +380,14 @@ export class QueryEngineService extends Context.Service<QueryEngineService, Quer
 							new QueryEngineExecuteRequest({
 								...request,
 								query: pinnedQuery,
-								startTime: formatWarehouseDateTime(startMs),
-								endTime: formatWarehouseDateTime(endMs),
+								// Only interior boundaries are guaranteed to be whole seconds.
+								// Rounding a short partial tail can collapse it to an empty range.
+								startTime:
+									startMs === range.startMs
+										? request.startTime
+										: formatWarehouseDateTime(startMs),
+								endTime:
+									endMs === range.endMs ? request.endTime : formatWarehouseDateTime(endMs),
 							}),
 						).pipe(
 							Effect.map((response) =>
@@ -404,33 +440,25 @@ export class QueryEngineService extends Context.Service<QueryEngineService, Quer
 			) {
 				return yield* withTimeout(
 					Effect.gen(function* () {
-						// Every `return` below picks one of two very differently-priced
-						// paths, and a request that quietly lands on the blob path looks
-						// exactly like a bucket cache with a bad hit rate. Record which
-						// path ran, and why, so the two are distinguishable in a trace.
-						const useBlobPath = (reason: string) =>
+						// A hit never reaches the runtime, and a fill only validates its own
+						// slice. Enforce the caller's full range and budget before either cache.
+						const rangeBounds = yield* validateExecute(request)
+						const useBlobPath = (reason: string, rankedRange?: TimeRangeBounds) =>
 							Effect.annotateCurrentSpan({
 								"cache.path": "blob",
 								"cache.blob_reason": reason,
-							}).pipe(Effect.andThen(legacyBlobCachedExecute(tenant, request)))
+							}).pipe(Effect.andThen(legacyBlobCachedExecute(tenant, request, rankedRange)))
 
-						if (!bucketCache.enabled) return yield* useBlobPath("bucket_cache_disabled")
 						if (request.query.kind !== "timeseries") return yield* useBlobPath("not_timeseries")
-
-						const startEpochMs = parseWarehouseDateTime(request.startTime)
-						const endEpochMs = parseWarehouseDateTime(request.endTime)
+						// SQL ranks groups across the entire window. Combining independently
+						// ranked slices can both exceed the limit and discard winning points.
 						if (
-							Number.isNaN(startEpochMs) ||
-							Number.isNaN(endEpochMs) ||
-							endEpochMs <= startEpochMs
+							request.query.seriesLimit !== undefined &&
+							Arr.some(request.query.groupBy ?? [], (key) => key !== "none")
 						) {
-							return yield* useBlobPath("invalid_range")
+							return yield* useBlobPath("series_limit", rangeBounds)
 						}
-						const rangeBounds: TimeRangeBounds = {
-							startMs: startEpochMs,
-							endMs: endEpochMs,
-							rangeSeconds: (endEpochMs - startEpochMs) / 1000,
-						}
+						if (!bucketCache.enabled) return yield* useBlobPath("bucket_cache_disabled")
 
 						const bucketSeconds =
 							request.query.bucketSeconds ??
