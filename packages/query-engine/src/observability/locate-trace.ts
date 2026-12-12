@@ -93,12 +93,18 @@ const probeWithinBudget = (traceId: string, window: ProbeWindow) =>
 
 /**
  * The trace's bounds among the index rows inside `window` alone: one probe, pruned to the
- * window's days. None when the window holds no row of the trace or the probe ran past its budget.
+ * window's days. `checked` is false when the probe ran past its budget: the bounds are then unknown,
+ * not absent.
  */
 export const traceBoundsWithin = (
 	traceId: string,
 	window: { readonly startMs: number; readonly endMs: number },
-) => Effect.map(probeWithinBudget(traceId, window), (hit) => (hit === OVER_BUDGET ? Option.none() : hit))
+) =>
+	Effect.map(probeWithinBudget(traceId, window), (hit) =>
+		hit === OVER_BUDGET
+			? { bounds: Option.none<TraceBounds>(), checked: false }
+			: { bounds: hit, checked: true },
+	)
 
 const merge = (newer: TraceBounds, older: TraceBounds): TraceBounds => ({
 	startMs: Math.min(older.startMs, newer.startMs),

@@ -12,10 +12,10 @@ import {
 } from "effect"
 import { TraceId, SpanId } from "@maple/primitives"
 import { WarehouseExecutor, type WarehouseExecutorApi } from "./WarehouseExecutor"
-import type { InspectTraceOutput, SpanNode, TimeRange } from "./types"
+import type { InspectTraceOutput, SpanEventsSummary, SpanNode, TimeRange } from "./types"
 import { toLogEntry } from "./row-mappers"
 import { withKeyLogAttributes } from "./search-logs"
-import { parseProjectedAttributes } from "@maple/query-client"
+import { parseJsonStrings, parseProjectedAttributes } from "@maple/query-client"
 import {
 	TRACE_LOOKUP_MAX_HOURS,
 	completeTraceBounds,
@@ -49,7 +49,7 @@ const treeAttributes = (raw: string | undefined, keepAll: boolean): Record<strin
 	return keepAll ? parsed : Rec.filter(parsed, (_, key) => !isRedundantTreeAttribute(key))
 }
 
-type MutableSpanNode = SpanNode & { children: MutableSpanNode[] }
+type MutableSpanNode = SpanNode & { children: MutableSpanNode[]; orphan?: boolean }
 
 export interface InspectTraceOptions {
 	/**
@@ -84,6 +84,8 @@ const HINT_LOOKBACK_SLACK_HOURS = 24
 const HOUR_MS = 60 * 60 * 1000
 /** How far either side of a hinted window the index is checked for more of the trace. */
 const HINT_CHECK_REACH_MS = 24 * HOUR_MS
+/** Below this a weight reads as "1 in 1": the span counts as unsampled. */
+export const MIN_SAMPLED_RATE = 1.005
 // The wider read and the span count are extras: they share what is left of this budget, so a
 // slow warehouse answers with the spans in hand, not past the caller's deadline (MCP: 120 s).
 const EXTRAS_DEADLINE_MS = 100_000
@@ -100,24 +102,59 @@ const windowAround = (centerMs: number, halfWidthHours: number): QueryRange => (
 
 const queryRangeToScan = (range: QueryRange) => ({ startTime: range.start_time, endTime: range.end_time })
 
+type SpanSignals = ReadonlyArray<CH.TraceSpanSignalsOutput>
+
+// Event counts and sample rates are an add-on to the tree: a failed read leaves them unknown.
+const readSignals = (executor: WarehouseExecutorApi, traceId: string, range: QueryRange) =>
+	executor
+		.compiledQuery(
+			CH.compile(CH.traceSpanSignalsQuery({ traceId, narrowByTime: true }), {
+				orgId: executor.orgId,
+				startTime: range.start_time,
+				endTime: range.end_time,
+			}),
+			{ profile: "list", context: "traceSpanSignals" },
+		)
+		.pipe(
+			Effect.asSome,
+			Effect.tapError((error) => Effect.logWarning("trace span signals read failed", error)),
+			Effect.orElseSucceed((): Option.Option<SpanSignals> => Option.none()),
+		)
+
 const readTrace = (executor: WarehouseExecutorApi, traceId: string, range: QueryRange) =>
 	Effect.all(
 		[
 			executor.query("span_hierarchy", { trace_id: traceId, ...range }, { profile: "list" }),
 			executor.query("list_logs", { trace_id: traceId, limit: 50, ...range }, { profile: "list" }),
+			readSignals(executor, traceId, range),
 		],
 		{ concurrency: "unbounded" },
 	)
 
 type TraceRows = Effect.Success<ReturnType<typeof readTrace>>
 
-const NO_TRACE: TraceRows = [{ data: [] }, { data: [] }]
+const NO_TRACE: TraceRows = [{ data: [] }, { data: [] }, Option.some([])]
+
+/** A signals row as the span's event summary; none when the span recorded no events. */
+const eventsSummary = (row: CH.TraceSpanSignalsOutput): Option.Option<SpanEventsSummary> =>
+	row.eventCount === 0
+		? Option.none()
+		: Option.some({
+				count: row.eventCount,
+				names: parseJsonStrings(row.eventNames),
+				exceptionCount: row.exceptionCount,
+				...(row.exceptionCount > 0
+					? { exception: { type: row.exceptionType, message: row.exceptionMessage } }
+					: undefined),
+			})
 
 interface TraceWindowRead {
 	readonly result: TraceRows
 	readonly scanned: { readonly startTime: string; readonly endTime: string; readonly widened: boolean }
 	/** The wider window whose read hit the span cap, when the hinted spans were kept instead. */
 	readonly cappedIn?: QueryRange
+	/** True when the hinted window could not be checked against the trace's bounds, or widened. */
+	readonly boundsUnchecked?: boolean
 	/** The trace runs past the window read and the wider read gave no answer: these are not all its spans. */
 	readonly partial?: true
 }
@@ -172,34 +209,43 @@ export const inspectTrace = Effect.fn("Observability.inspectTrace")(function* (
 			}
 		})
 
-	// The hinted range grown to the trace's index bounds, when the trace runs past it: a day either
+	// The hinted range grown to the trace's index bounds when the trace runs past it: a day either
 	// side is checked, then each side the trace reaches is walked on. None when it fits or the check
-	// failed: it never fails the read. Spans a whole empty day from the rest are not seen.
+	// gave no answer (`checked` is then false). Spans a whole empty day from the rest are not seen.
 	const widerRange = (range: QueryRange) => {
 		const startMs = parseWarehouseDateTime(range.start_time)
 		const endMs = parseWarehouseDateTime(range.end_time)
 		const hinted = { startMs, endMs }
-		const checked = { startMs: startMs - HINT_CHECK_REACH_MS, endMs: endMs + HINT_CHECK_REACH_MS }
+		const reach = { startMs: startMs - HINT_CHECK_REACH_MS, endMs: endMs + HINT_CHECK_REACH_MS }
 		const fits = (bounds: TraceBounds) => bounds.startMs >= startMs && bounds.endMs <= endMs
-		return traceBoundsWithin(traceId, checked).pipe(
-			Effect.map(Option.filter((bounds) => !fits(bounds))),
-			Effect.flatMap((past) =>
-				Effect.transposeOption(
-					Option.map(past, (seen) =>
-						completeTraceBounds(traceId, seen, hinted, checked, { oldestMs, newestMs: nowMs }),
+		return traceBoundsWithin(traceId, reach).pipe(
+			Effect.flatMap(({ bounds, checked }) =>
+				Effect.map(
+					Effect.transposeOption(
+						Option.map(
+							Option.filter(bounds, (seen) => !fits(seen)),
+							(seen) =>
+								completeTraceBounds(traceId, seen, hinted, reach, {
+									oldestMs,
+									newestMs: nowMs,
+								}),
+						),
 					),
+					(past) => ({
+						range: Option.map(past, (whole): QueryRange => ({
+							start_time: formatWarehouseDateTime(
+								Math.min(startMs, whole.startMs - rangeHours * HOUR_MS),
+							),
+							end_time: formatWarehouseDateTime(
+								Math.max(endMs, whole.endMs + rangeHours * HOUR_MS),
+							),
+						})),
+						checked,
+					}),
 				),
 			),
-			Effect.map(
-				Option.map((bounds): QueryRange => ({
-					start_time: formatWarehouseDateTime(
-						Math.min(startMs, bounds.startMs - rangeHours * HOUR_MS),
-					),
-					end_time: formatWarehouseDateTime(Math.max(endMs, bounds.endMs + rangeHours * HOUR_MS)),
-				})),
-			),
 			Effect.tapError((error) => Effect.logWarning("trace window check failed", error)),
-			Effect.orElseSucceed((): Option.Option<QueryRange> => Option.none()),
+			Effect.orElseSucceed(() => ({ range: Option.none<QueryRange>(), checked: false })),
 		)
 	}
 
@@ -233,28 +279,36 @@ export const inspectTrace = Effect.fn("Observability.inspectTrace")(function* (
 		})
 		if (first.result[0].data.length === 0)
 			return yield* locateThenRead(true, { ...first, scanned: { ...probed, widened: true } })
-		if (Option.isNone(wider)) return first
+		// An unchecked window may hold only part of the trace: the result says so.
+		if (Option.isNone(wider.range)) return wider.checked ? first : { ...first, boundsUnchecked: true }
 		// Past the cap already: a wider read could only be past it too, so only the count is needed.
-		if (overCap(first)) return { ...first, cappedIn: wider.value }
+		if (overCap(first)) return { ...first, cappedIn: wider.range.value }
 		// The hinted spans are already in hand: a failed wide read must not lose them.
 		const wide = yield* withinBudget(
-			read(wider.value, true).pipe(
+			read(wider.range.value, true).pipe(
 				Effect.tapError((error) => Effect.logWarning("widened trace read failed", error)),
 				Effect.option,
 			),
 			"widened trace read",
 		)
-		if (Option.isNone(wide)) return { ...first, partial: true }
+		if (Option.isNone(wide)) return { ...first, boundsUnchecked: true, partial: true }
 		// Past the cap the wide read holds only the trace's earliest spans, which may leave out
 		// the ones around the hint: keep those, and count the trace over the wider window.
-		return overCap(wide.value) ? { ...first, cappedIn: wider.value } : wide.value
+		return overCap(wide.value) ? { ...first, cappedIn: wider.range.value } : wide.value
 	})
 	const {
-		result: [spansResult, logsResult],
+		result: [spansResult, logsResult, signals],
 		scanned,
 		cappedIn,
+		boundsUnchecked,
 		partial,
 	} = yield* readWindow
+	const signalsBySpanId = HashMap.fromIterable(
+		Arr.map(
+			Option.getOrElse(signals, (): SpanSignals => []),
+			(row) => [Str.trim(row.spanId), row] as const,
+		),
+	)
 
 	// The pipe reads one sentinel row past the cap: more rows than the cap means a truncated trace.
 	const truncated = spansResult.data.length > CH.SPAN_HIERARCHY_MAX_SPANS || cappedIn !== undefined
@@ -262,7 +316,6 @@ export const inspectTrace = Effect.fn("Observability.inspectTrace")(function* (
 	const spans = Arr.take(spansResult.data, CH.SPAN_HIERARCHY_MAX_SPANS)
 
 	const droppedParentByRawId = new Map<string, string>()
-
 	const toSpanNode = (span: (typeof spans)[number]): Option.Option<MutableSpanNode> => {
 		const decoded = decodeSpanId(Str.trim(span.spanId))
 		if (Option.isNone(decoded)) {
@@ -273,6 +326,12 @@ export const inspectTrace = Effect.fn("Observability.inspectTrace")(function* (
 		}
 		const attributes = treeAttributes(span.spanAttributes, options?.includeAttributes === true)
 		const resourceAttributes = parseProjectedAttributes(span.resourceAttributes)
+		const signal = HashMap.get(signalsBySpanId, decoded.value)
+		const events = Option.flatMap(signal, eventsSummary)
+		const sampleRate = Option.filter(
+			Option.map(signal, (row) => row.sampleRate),
+			(rate) => rate >= MIN_SAMPLED_RATE,
+		)
 		return Option.some({
 			spanId: decoded.value,
 			parentSpanId:
@@ -289,6 +348,8 @@ export const inspectTrace = Effect.fn("Observability.inspectTrace")(function* (
 			statusMessage: span.statusMessage,
 			attributes,
 			resourceAttributes,
+			...(Option.isSome(events) ? { events: events.value } : undefined),
+			...(Option.isSome(sampleRate) ? { sampleRate: sampleRate.value } : undefined),
 			children: [],
 		})
 	}
@@ -335,16 +396,19 @@ export const inspectTrace = Effect.fn("Observability.inspectTrace")(function* (
 	const roots = pipe(
 		nodes,
 		Arr.filter((node) => {
-			if (node.parentSpanId) {
-				const parent = findParent(node.parentSpanId)
-				if (Option.isSome(parent) && !createsCycle(node, parent.value)) {
-					parent.value.children.push(node)
-					parentOf.set(node, parent.value)
-					return false
-				}
+			if (!node.parentSpanId) return true
+			const parent = findParent(node.parentSpanId)
+			if (Option.isNone(parent)) {
+				// A root here, and marked as an orphan when its parent is not among the spans read.
+				// A blank parent id names no span. That also covers a parent dropped for its id: only
+				// a blank id fails to decode, so its children carry a blank parent id.
+				if (Str.trim(node.parentSpanId) !== "") node.orphan = true
 				return true
 			}
-			return true
+			if (createsCycle(node, parent.value)) return true
+			parent.value.children.push(node)
+			parentOf.set(node, parent.value)
+			return false
 		}),
 	)
 
@@ -392,6 +456,9 @@ export const inspectTrace = Effect.fn("Observability.inspectTrace")(function* (
 		...(Option.isSome(totalSpanCount) ? { totalSpanCount: totalSpanCount.value } : undefined),
 		rootDurationMs: roots[0]?.durationMs ?? 0,
 		spans: roots,
+		signalsRead: Option.isSome(signals),
+		...(cappedIn === undefined ? undefined : { keptHintWindow: true }),
+		...(boundsUnchecked === true ? { boundsUnchecked: true } : undefined),
 		scanned,
 		logs: pipe(
 			logsResult.data,

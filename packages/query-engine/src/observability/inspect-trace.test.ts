@@ -68,6 +68,8 @@ const makeExecutor = (
 		wide?: number | "fail" | "hang"
 		/** The count read never answers. */
 		countHangs?: boolean
+		/** Every index probe runs past its budget. */
+		probeOverBudget?: boolean
 		/** Run by a read that never answers, once it is waiting. */
 		onHang?: Effect.Effect<unknown>
 	},
@@ -82,6 +84,14 @@ const makeExecutor = (
 			return query.decodeFirstRow([{ spanCount: opts.totalSpans ?? 0 }]).pipe(Effect.orDie)
 		}
 		captured.probes.push(query.sql)
+		if (opts.probeOverBudget === true)
+			return Effect.fail(
+				new WarehouseQuotaExceededError({
+					message: "the index probe ran past its time limit",
+					pipeName: "traceLocateProbe",
+					setting: "max_execution_time",
+				}),
+			)
 		const lower = probeBound(query.sql, ">=")
 		const upper = probeBound(query.sql, "<")
 		const rows = opts.indexRows ?? (opts.probeTimestamp === undefined ? [] : [opts.probeTimestamp])
@@ -779,6 +789,232 @@ describe("inspectTrace", () => {
 				Arr.map(result.spans[0]?.children ?? [], (c) => c.spanId),
 				["spanA00000000001"],
 			)
+		}),
+	)
+
+	/** Reads `rows` as the hierarchy and `signals` as the per-span signals of one explicit window. */
+	const signalExecutor = (
+		rows: ReadonlyArray<Record<string, unknown>>,
+		signals: ReadonlyArray<Record<string, unknown>> | "fail",
+		seen: Array<string> = [],
+	): WarehouseExecutorApi => ({
+		orgId: OrgId.make("org_test"),
+		compiledQuery: (compiled) => {
+			seen.push(compiledQueryOf(compiled).sql)
+			return signals === "fail"
+				? Effect.fail(
+						new WarehouseQuotaExceededError({
+							message: "the signals read ran past its time limit",
+							pipeName: "traceSpanSignals",
+							setting: "max_execution_time",
+						}),
+					)
+				: compiledQueryOf(compiled).decodeRows(signals).pipe(Effect.orDie)
+		},
+		compiledQueryFirst: (compiled) => compiledQueryOf(compiled).decodeFirstRow([]).pipe(Effect.orDie),
+		query: (pipe) =>
+			Effect.succeed({ data: (pipe === "span_hierarchy" ? rows : []) as ReadonlyArray<never> }),
+	})
+	const WINDOW = { timeRange: { startTime: "2026-04-09 11:00:00", endTime: "2026-04-09 13:00:00" } }
+	const CHILD_ID = "c0ffee0000000001"
+	const signalRow = {
+		spanId: spanRow.spanId,
+		spanStart: "2026-03-20 08:00:00.000000000",
+		sampleRate: 1,
+		eventCount: 0,
+		eventNames: "[]",
+		exceptionCount: 0,
+		exceptionType: "",
+		exceptionMessage: "",
+	}
+
+	it.effect("marks the spans that recorded events, with the first exception summarised", () =>
+		Effect.gen(function* () {
+			const result = yield* run(
+				signalExecutor(
+					[spanRow, { ...spanRow, spanId: CHILD_ID, parentSpanId: spanRow.spanId }],
+					[
+						{
+							...signalRow,
+							spanId: CHILD_ID,
+							eventCount: 3,
+							eventNames: JSON.stringify(["retry", "exception", "retry"]),
+							exceptionCount: 1,
+							exceptionType: "TimeoutError",
+							exceptionMessage: "upstream timed out",
+						},
+					],
+				),
+				WINDOW,
+			)
+			assert.strictEqual(result.signalsRead, true)
+			assert.isUndefined(result.spans[0]?.events)
+			assert.isUndefined(result.spans[0]?.sampleRate)
+			assert.deepStrictEqual(result.spans[0]?.children[0]?.events, {
+				count: 3,
+				names: ["retry", "exception", "retry"],
+				exceptionCount: 1,
+				exception: { type: "TimeoutError", message: "upstream timed out" },
+			})
+		}),
+	)
+
+	it.effect("carries a sampled span's weight and leaves an unsampled one bare", () =>
+		Effect.gen(function* () {
+			const result = yield* run(signalExecutor([spanRow], [{ ...signalRow, sampleRate: 10 }]), WINDOW)
+			assert.strictEqual(result.spans[0]?.sampleRate, 10)
+			// Sampled, no events: the row exists for its weight only.
+			assert.isUndefined(result.spans[0]?.events)
+		}),
+	)
+
+	it.effect("reads a weight that rounds to 1 in 1 as unsampled", () =>
+		Effect.gen(function* () {
+			const result = yield* run(
+				signalExecutor([spanRow], [{ ...signalRow, sampleRate: 1.0000001 }]),
+				WINDOW,
+			)
+			assert.isUndefined(result.spans[0]?.sampleRate)
+		}),
+	)
+
+	it.effect("reads the signals of this trace over the window the tree was read from", () =>
+		Effect.gen(function* () {
+			const seen: Array<string> = []
+			yield* run(signalExecutor([spanRow], [], seen), WINDOW)
+			assert.lengthOf(seen, 1)
+			assert.include(seen[0], " AS exceptionCount")
+			assert.include(seen[0], `traces.TraceId = '${TRACE_ID}'`)
+			assert.include(seen[0], "traces.Timestamp >= '2026-04-09 11:00:00'")
+			assert.include(seen[0], "traces.Timestamp <= '2026-04-09 13:00:00'")
+		}),
+	)
+
+	it.effect("keeps the tree when the signals read fails, and says the marks are unknown", () =>
+		Effect.gen(function* () {
+			const result = yield* run(signalExecutor([spanRow], "fail"), WINDOW)
+			assert.strictEqual(result.spanCount, 1)
+			assert.strictEqual(result.signalsRead, false)
+			assert.isUndefined(result.spans[0]?.events)
+		}),
+	)
+
+	it.effect("marks a span whose parent was not stored as an orphan root", () =>
+		Effect.gen(function* () {
+			const MISSING_PARENT = "feedfacefeedface"
+			const result = yield* run(
+				signalExecutor(
+					[
+						{ ...spanRow, spanId: CHILD_ID, parentSpanId: MISSING_PARENT },
+						{ ...spanRow, spanId: "c0ffee0000000002", parentSpanId: CHILD_ID },
+					],
+					[],
+				),
+				WINDOW,
+			)
+			assert.lengthOf(result.spans, 1)
+			assert.strictEqual(result.spans[0]?.orphan, true)
+			assert.strictEqual(result.spans[0]?.parentSpanId, MISSING_PARENT)
+			// Its own child has a stored parent, so it is not one.
+			assert.isUndefined(result.spans[0]?.children[0]?.orphan)
+		}),
+	)
+
+	it.effect("does not mark a stored root as an orphan", () =>
+		Effect.gen(function* () {
+			const result = yield* run(signalExecutor([spanRow], []), WINDOW)
+			assert.isUndefined(result.spans[0]?.orphan)
+		}),
+	)
+
+	it.effect("reads a blank parent id as a root, not as a missing parent", () =>
+		Effect.gen(function* () {
+			const result = yield* run(signalExecutor([{ ...spanRow, parentSpanId: "   " }], []), WINDOW)
+			assert.lengthOf(result.spans, 1)
+			assert.isUndefined(result.spans[0]?.orphan)
+		}),
+	)
+
+	it.effect("does not call a span an orphan when its parent was read and dropped for its id", () =>
+		Effect.gen(function* () {
+			// The parent row has a blank span id and no parent of its own: it is stored, not missing.
+			const result = yield* run(
+				signalExecutor(
+					[
+						{ ...spanRow, spanId: "   ", parentSpanId: "" },
+						{ ...spanRow, spanId: CHILD_ID, parentSpanId: "   " },
+					],
+					[],
+				),
+				WINDOW,
+			)
+			assert.lengthOf(result.spans, 1)
+			assert.isUndefined(result.spans[0]?.orphan)
+			// Any non-blank id decodes, so a parent id that names no stored span is a missing parent.
+			const missing = yield* run(
+				signalExecutor([{ ...spanRow, spanId: CHILD_ID, parentSpanId: " not-stored " }], []),
+				WINDOW,
+			)
+			assert.strictEqual(missing.spans[0]?.orphan, true)
+		}),
+	)
+
+	it.effect("says the hinted spans were kept when the wider read is past the cap", () =>
+		Effect.gen(function* () {
+			const captured: Captured = { pipeCalls: [], probes: [], counts: [] }
+			const result = yield* run(
+				makeExecutor(captured, {
+					anyWindow: true,
+					indexRows: LONG_TRACE_ROWS,
+					spans: 3,
+					wide: 5001,
+					totalSpans: 9000,
+				}),
+				LONG_TRACE_HINT,
+			)
+			assert.strictEqual(result.truncated, true)
+			assert.strictEqual(result.spanCount, 3)
+			assert.strictEqual(result.keptHintWindow, true)
+			assert.isUndefined(result.boundsUnchecked)
+		}),
+	)
+
+	it.effect("says the trace's bounds were not checked when the wider read fails", () =>
+		Effect.gen(function* () {
+			const captured: Captured = { pipeCalls: [], probes: [], counts: [] }
+			const result = yield* run(
+				makeExecutor(captured, { anyWindow: true, indexRows: LONG_TRACE_ROWS, wide: "fail" }),
+				LONG_TRACE_HINT,
+			)
+			assert.strictEqual(result.spanCount, 1)
+			assert.strictEqual(result.boundsUnchecked, true)
+			assert.isUndefined(result.keptHintWindow)
+		}),
+	)
+
+	it.effect("says the trace's bounds were not checked when the index probe runs past its budget", () =>
+		Effect.gen(function* () {
+			const captured: Captured = { pipeCalls: [], probes: [], counts: [] }
+			const result = yield* run(
+				makeExecutor(captured, { anyWindow: true, probeOverBudget: true }),
+				LONG_TRACE_HINT,
+			)
+			assert.strictEqual(result.spanCount, 1)
+			assert.strictEqual(result.boundsUnchecked, true)
+			assert.isUndefined(result.keptHintWindow)
+		}),
+	)
+
+	it.effect("leaves both flags unset for a hinted trace that fits its window", () =>
+		Effect.gen(function* () {
+			const captured: Captured = { pipeCalls: [], probes: [], counts: [] }
+			const result = yield* run(
+				makeExecutor(captured, { anyWindow: true, indexRows: ["2026-04-09 12:00:00"] }),
+				LONG_TRACE_HINT,
+			)
+			assert.strictEqual(result.spanCount, 1)
+			assert.isUndefined(result.boundsUnchecked)
+			assert.isUndefined(result.keptHintWindow)
 		}),
 	)
 })

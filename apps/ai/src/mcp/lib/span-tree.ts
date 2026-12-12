@@ -20,6 +20,8 @@ import { Array as Arr } from "effect"
 
 const ENTRY_KINDS = new Set(["Server", "Consumer"])
 const ENTRY_BOOST = 250
+/** A span that recorded an exception event without failing: the handled error worth a look. */
+const EXCEPTION_BOOST = 500
 const DESCENDANT_WEIGHT = 4
 
 export interface OverviewSelection {
@@ -161,5 +163,10 @@ export function selectOverviewSpans(
 }
 
 function score(node: SpanNode): number {
-	return node.durationMs + (subtreeSize(node) - 1) * DESCENDANT_WEIGHT + (isEntry(node) ? ENTRY_BOOST : 0)
+	return (
+		node.durationMs +
+		(subtreeSize(node) - 1) * DESCENDANT_WEIGHT +
+		(isEntry(node) ? ENTRY_BOOST : 0) +
+		((node.events?.exceptionCount ?? 0) > 0 ? EXCEPTION_BOOST : 0)
+	)
 }
