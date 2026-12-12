@@ -512,6 +512,21 @@ const nextCallsFor = (output: Output): ReadonlyArray<NextCall> => {
 					{ source: "metrics", metric_name: ctx.metricName, service: ctx.serviceName },
 					"discover this metric's attribute keys for filtering or grouping",
 				),
+				// One aggregate hides the shape: a histogram's buckets show where the observations sit.
+				...(ctx.metricType === "histogram" || ctx.metricType === "exponential_histogram"
+					? [
+							doc.next(
+								"get_metric_distribution",
+								{
+									...window,
+									metric_name: ctx.metricName,
+									metric_type: ctx.metricType,
+									service: ctx.serviceName,
+								},
+								"see where the observations sit, bucket by bucket",
+							),
+						]
+					: []),
 			]
 		case "product_events":
 			return [doc.next("list_product_events", {}, "discover event names to filter by")]

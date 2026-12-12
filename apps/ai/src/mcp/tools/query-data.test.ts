@@ -212,6 +212,29 @@ describe("product events", () => {
 		expect(text).toContain("| Name | sum(amount) |")
 		expect(text).toContain("1,797")
 	})
+
+	it("points a histogram metric at its bucket distribution, and no other metric type", () => {
+		const render = (metricType: "histogram" | "gauge") =>
+			renderToolDoc(
+				renderQueryData({
+					timeRange: { start: "2026-11-20 10:00:00", end: "2026-11-20 11:00:00" },
+					kind: "breakdown",
+					metric: "avg",
+					queryContext: {
+						source: "metrics",
+						metricName: "http.server.request.duration",
+						metricType,
+						serviceName: "checkout",
+					},
+					unit: "number",
+					result: { kind: "breakdown", data: [{ name: "checkout", value: 0.2 }] },
+				}),
+			)
+		expect(render("histogram")).toContain(
+			'get_metric_distribution start_time="2026-11-20 10:00:00" end_time="2026-11-20 11:00:00" metric_name="http.server.request.duration" metric_type="histogram" service="checkout"',
+		)
+		expect(render("gauge")).not.toContain("get_metric_distribution")
+	})
 })
 
 describe("attribute_filters", () => {
