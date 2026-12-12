@@ -273,14 +273,14 @@ export function campfire(
 	const elapsed = clock(scope, running)
 	const puff = new THREE.IcosahedronGeometry(0.11, 0)
 	// A steady warm pool of firelight on the ground; it never flickers.
-	const glow = night ? lampPool({ position: [0, 0.012, 0], radius: 0.85, color: palette.glow }) : null
+	const glow = night ? lampPool({ position: [0, 0.012, 0], radius: 1.05, color: palette.glow }) : null
 	const puffs = Arr.map([0, 1, 2], () =>
 		group({}, [inkSolid({ geometry: puff, color: palette.cloud, ink: palette.ink })]),
 	)
 	scope.frames.push(() => {
 		Arr.forEach(puffs, (node, i) => {
 			const t = (elapsed.value * 0.26 + i / 3) % 1
-			node.position.set(-t * 0.3, 0.3 + t * 1.1, -t * 0.2)
+			node.position.set(-t * 0.3, 0.65 + t * 1.1, -t * 0.2)
 			node.scale.setScalar(Math.max(0.001, Math.sin(Math.PI * t) * (0.7 + t * 0.6)))
 		})
 	})

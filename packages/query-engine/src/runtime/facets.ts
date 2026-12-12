@@ -1,0 +1,201 @@
+import type { OrgId } from "@maple/domain"
+import { QueryEngineExecuteResponse, type QuerySpec, type TracesStatsQuery } from "@maple/domain/query-engine"
+import * as Datasources from "@maple/domain/tinybird/datasources"
+import { Array as Arr, Effect } from "effect"
+import { attributeIndexMode, hasWarehouseTable, isMissingWarehouseTable } from "../capabilities"
+import * as CH from "../ch"
+import { logsQueryOptions } from "../logs-filters"
+import type { QueryContext, QueryTenant } from "./ports"
+import { extractTracesFacetsOpts, extractTracesDurationStatsOpts } from "./trace-options"
+import { executeCHQuery, executeCHUnionQuery } from "./warehouse"
+
+/**
+ * `trace_facets_hourly` ships in a `requiredForIngest: false` migration (0034),
+ * so a BYO cluster may not have it yet; the sidebar then reads `trace_list_mv`.
+ * The capability probe skips it up front; this retry covers an unprobed cluster.
+ */
+const withTraceFacetsFallback = <A, E, R>(
+	orgId: OrgId,
+	usesRollup: boolean,
+	run: (rawOnly: boolean) => Effect.Effect<A, E, R>,
+): Effect.Effect<A, E, R> =>
+	usesRollup
+		? run(false).pipe(
+				Effect.catchIf(isMissingWarehouseTable(Datasources.traceFacetsHourly), () =>
+					Effect.gen(function* () {
+						yield* Effect.logWarning(
+							"trace_facets_hourly is absent on this cluster; reading trace_list_mv. Apply ClickHouse schema to restore the fast path.",
+						).pipe(Effect.annotateLogs({ orgId }))
+						yield* Effect.annotateCurrentSpan("query.rollup.fallback", true)
+						return yield* run(true)
+					}),
+				),
+			)
+		: run(true)
+
+export const executeFacets = Effect.fnUntraced(function* <T extends QueryTenant>(
+	{ warehouse, tenant, request }: QueryContext<T>,
+	query: Extract<QuerySpec, { kind: "facets" }>,
+) {
+	const baseParams = { orgId: tenant.orgId, startTime: request.startTime, endTime: request.endTime }
+
+	if (query.source === "traces") {
+		const opts = extractTracesFacetsOpts(query.filters)
+		const facet = query.facet
+		const rows = yield* withTraceFacetsFallback(
+			tenant.orgId,
+			CH.canUseTraceFacetsRollup(opts),
+			(rawOnly) =>
+				executeCHUnionQuery(
+					warehouse,
+					tenant,
+					(capabilities) =>
+						CH.tracesFacetsQuery({
+							...opts,
+							attributeIndexMode: attributeIndexMode(capabilities, "traces"),
+							facet,
+							rawOnly:
+								rawOnly || !hasWarehouseTable(capabilities, Datasources.traceFacetsHourly),
+						}),
+					baseParams,
+					facet ? `tracesFacets:${facet}` : "tracesFacets",
+					"discovery",
+				),
+		)
+		return new QueryEngineExecuteResponse({
+			result: {
+				kind: "facets",
+				source: "traces",
+				data: Arr.map(rows, (row) => ({
+					facetType: row.facetType,
+					name: row.name,
+					count: row.count,
+				})),
+			},
+		})
+	}
+
+	if (query.source === "logs") {
+		const filters = query.filters
+		const options = logsQueryOptions(filters)
+		const facet = query.facet
+		const rows = yield* executeCHUnionQuery(
+			warehouse,
+			tenant,
+			CH.logsFacetsQuery(
+				{
+					serviceName: options.serviceName,
+					severity: options.severity,
+					environments: options.environments,
+					namespaces: options.namespaces,
+					matchModes: options.matchModes,
+					attributeFilters: options.attributeFilters,
+					resourceAttributeFilters: options.resourceAttributeFilters,
+				},
+				facet,
+			),
+			baseParams,
+			facet ? `logsFacets:${facet}` : "logsFacets",
+			"discovery",
+		)
+		return new QueryEngineExecuteResponse({
+			result: {
+				kind: "facets",
+				source: "logs",
+				data: Arr.map(rows, (row) => ({
+					facetType: row.facetType,
+					name:
+						row.facetType === "severity"
+							? row.severityText
+							: row.facetType === "deploymentEnv"
+								? row.deploymentEnv
+								: row.facetType === "namespace"
+									? row.namespace
+									: row.serviceName,
+					count: row.count,
+				})),
+			},
+		})
+	}
+
+	if (query.source === "errors") {
+		const rows = yield* executeCHUnionQuery(
+			warehouse,
+			tenant,
+			CH.errorsFacetsQuery(query.filters ?? {}),
+			baseParams,
+			"errorsFacets",
+			// "list" (1.5 GB), not "discovery" (512 MB): the error-type facet groups
+			// error_events by a variable-length ErrorLabel key, which tips just over
+			// the discovery cap (~490 MiB observed in production).
+			"list",
+		)
+		return new QueryEngineExecuteResponse({
+			result: {
+				kind: "facets",
+				source: "errors",
+				data: Arr.map(rows, (row) => ({
+					facetType: row.facetType,
+					name: row.name,
+					count: row.count,
+				})),
+			},
+		})
+	}
+
+	const rows = yield* executeCHUnionQuery(
+		warehouse,
+		tenant,
+		CH.servicesFacetsQuery(),
+		baseParams,
+		"servicesFacets",
+		"discovery",
+	)
+	return new QueryEngineExecuteResponse({
+		result: {
+			kind: "facets",
+			source: "services",
+			data: Arr.map(rows, (row) => ({
+				facetType: row.facetType,
+				name: row.name,
+				count: row.count,
+			})),
+		},
+	})
+})
+
+export const executeTracesStats = Effect.fnUntraced(function* <T extends QueryTenant>(
+	{ warehouse, tenant, request }: QueryContext<T>,
+	query: TracesStatsQuery,
+) {
+	const opts = extractTracesDurationStatsOpts(query.filters)
+	const rows = yield* withTraceFacetsFallback(tenant.orgId, CH.canUseTraceFacetsRollup(opts), (rawOnly) =>
+		executeCHQuery(
+			warehouse,
+			tenant,
+			(capabilities) =>
+				CH.tracesDurationStatsQuery({
+					...opts,
+					rawOnly: rawOnly || !hasWarehouseTable(capabilities, Datasources.traceFacetsHourly),
+				}),
+			{ orgId: tenant.orgId, startTime: request.startTime, endTime: request.endTime },
+			"tracesDurationStats",
+		),
+	)
+	const row = rows[0]
+	return new QueryEngineExecuteResponse({
+		result: {
+			kind: "stats",
+			source: "traces",
+			data:
+				row !== undefined
+					? {
+							minDurationMs: row.minDurationMs,
+							maxDurationMs: row.maxDurationMs,
+							p50DurationMs: row.p50DurationMs,
+							p95DurationMs: row.p95DurationMs,
+						}
+					: { minDurationMs: 0, maxDurationMs: 0, p50DurationMs: 0, p95DurationMs: 0 },
+		},
+	})
+})

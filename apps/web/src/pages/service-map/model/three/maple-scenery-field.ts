@@ -130,6 +130,23 @@ export function meadowOf(zones: ReadonlyArray<Zone>) {
 		)
 	})
 	const radii = soften(raw, 3)
+	// A route can wrap around the end of a district and push a landmark
+	// farther out. Reserve both rays bracketing each footprint before the
+	// coast, creek and foam all sample this same contour.
+	const enclose = (points: ReadonlyArray<readonly [number, number]>, margin: number) => {
+		const limits = radii.slice()
+		for (const [x, z] of points) {
+			const angle = Math.atan2(z - cz, x - cx)
+			const index = Math.floor((angle / (2 * Math.PI) + 1) * count)
+			const distance = Math.hypot(x - cx, z - cz) + margin
+			for (let delta = -1; delta <= 2; delta++) {
+				const i = (index + delta) % count
+				limits[i] = Math.max(limits[i] ?? 0, distance)
+			}
+		}
+		const smooth = soften(limits, 3)
+		for (const [i, r] of limits.entries()) radii[i] = Math.max(r, smooth[i] ?? r)
+	}
 	const radiusAt = (theta: number) => {
 		const f = ((((theta / (Math.PI * 2)) % 1) + 1) % 1) * count
 		const i = Math.floor(f) % count
@@ -143,7 +160,7 @@ export function meadowOf(zones: ReadonlyArray<Zone>) {
 		const r = radiusAt(theta) - inset
 		return [cx + Math.cos(theta) * r, cz + Math.sin(theta) * r] as const
 	}
-	return { cx, cz, count, reach, radii, radiusAt, rim, point }
+	return { cx, cz, count, reach, radii, radiusAt, rim, point, enclose }
 }
 
 export type Meadow = ReturnType<typeof meadowOf>
@@ -163,7 +180,7 @@ export function creekPath(zones: ReadonlyArray<Zone>, belts: BeltPoints, meadow:
 	const insets = soften(
 		Arr.map(thetas, (theta, k) => {
 			const meander = 1.5 + Math.sin(theta * 9 + 1.3) * 0.45 + (fbm(theta * 2.3, 4.1) - 0.5) * 1.2
-			return meander - 4.5 * (1 - smoothstep(0, 0.14, (steps - k) / steps))
+			return meander * smoothstep(0, 0.12, (steps - k) / steps) + 0.1
 		}),
 		4,
 		false,

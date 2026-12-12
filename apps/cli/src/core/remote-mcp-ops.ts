@@ -35,7 +35,7 @@ const toTimeRange = (r: { readonly start: string; readonly end: string }) => ({
 const decodeTraceId = Schema.decodeUnknownSync(TraceId)
 
 /** The MCP log tools take OTel's `WARN` only; the CLI also accepts `WARNING`. */
-const mcpSeverity = (severity: string | undefined) => (severity === "WARNING" ? "WARN" : severity)
+const mcpSeverity = (severity: string) => (severity === "WARNING" ? "WARN" : severity)
 
 type TraceSummary = McpToolOutput<"search_traces">["traces"][number]
 
@@ -60,43 +60,49 @@ export const findErrors = (
 	mcp: MapleMcpClient,
 	p: {
 		range: Range
-		service?: string | undefined
-		environment?: string | undefined
-		limit?: number | undefined
+		service: Option.Option<string>
+		environment: Option.Option<string>
+		limit: number
 	},
 ) =>
 	Effect.map(
 		mcp.call("find_errors", {
 			...window(p.range),
-			service: p.service,
-			environment: p.environment,
+			service: Option.getOrUndefined(p.service),
+			environment: Option.getOrUndefined(p.environment),
 			limit: p.limit,
 		}),
 		// The tool counts affected services but does not name one; a --service
 		// filter is the only name known for certain.
 		(out) =>
 			Arr.map(out.errors, (e): ErrorRow =>
-				p.service === undefined ? e : { ...e, serviceName: p.service },
+				Option.match(p.service, {
+					onNone: () => e,
+					onSome: (serviceName) => ({ ...e, serviceName }),
+				}),
 			),
 	)
 
 export const errorDetail = (
 	mcp: MapleMcpClient,
-	p: { fingerprintHash: string; range: Range; service?: string | undefined; limit?: number | undefined },
+	p: { fingerprintHash: string; range: Range; service: Option.Option<string>; limit: number },
 ) =>
 	Effect.map(
 		mcp.call("error_detail", {
 			fingerprint: p.fingerprintHash,
 			...window(p.range),
-			service: p.service,
+			service: Option.getOrUndefined(p.service),
 			include_timeseries: true,
 			// The tool caps sample traces at 20.
-			limit: p.limit === undefined ? undefined : Math.min(p.limit, 20),
+			limit: Math.min(p.limit, 20),
 		}),
 		(out): ErrorDetailOutput => ({
 			fingerprintHash: out.fingerprintHash,
 			timeRange: toTimeRange(out.timeRange),
-			...(out.error === undefined ? undefined : { error: out.error }),
+			...Option.match(Option.fromUndefinedOr(out.error), {
+				onNone: () => undefined,
+				onSome: (error) => ({ error }),
+			}),
 			traces: Arr.map(out.traces, (t) => ({
 				traceId: t.traceId,
 				rootSpanName: t.rootSpanName,
@@ -108,19 +114,22 @@ export const errorDetail = (
 				errorSpan: t.errorSpan,
 				logs: t.logs,
 			})),
-			...(out.timeseries === undefined ? undefined : { timeseries: out.timeseries }),
+			...Option.match(Option.fromUndefinedOr(out.timeseries), {
+				onNone: () => undefined,
+				onSome: (timeseries) => ({ timeseries }),
+			}),
 		}),
 	)
 
 export const diagnoseService = (
 	mcp: MapleMcpClient,
-	p: { serviceName: string; range: Range; environment?: string | undefined },
+	p: { serviceName: string; range: Range; environment: Option.Option<string> },
 ) =>
 	Effect.map(
 		mcp.call("diagnose_service", {
 			service: p.serviceName,
 			...window(p.range),
-			environment: p.environment,
+			environment: Option.getOrUndefined(p.environment),
 		}),
 		(out): ServiceHealthOutput => ({
 			serviceName: out.serviceName,
@@ -132,7 +141,10 @@ export const diagnoseService = (
 				rootSpanName: t.rootSpanName,
 				durationMs: t.durationMs,
 				hasError: t.hasError,
-				...(t.startTime === undefined ? undefined : { startTime: t.startTime }),
+				...Option.match(Option.fromUndefinedOr(t.startTime), {
+					onNone: () => undefined,
+					onSome: (startTime) => ({ startTime }),
+				}),
 			})),
 			recentLogs: Arr.map(out.recentLogs, (l) => ({
 				timestamp: l.timestamp,
@@ -149,16 +161,16 @@ export const findSlowTraces = (
 	mcp: MapleMcpClient,
 	p: {
 		range: Range
-		service?: string | undefined
-		environment?: string | undefined
-		limit?: number | undefined
+		service: Option.Option<string>
+		environment: Option.Option<string>
+		limit: number
 	},
 ) =>
 	Effect.map(
 		mcp.call("find_slow_traces", {
 			...window(p.range),
-			service: p.service,
-			environment: p.environment,
+			service: Option.getOrUndefined(p.service),
+			environment: Option.getOrUndefined(p.environment),
 			limit: p.limit,
 		}),
 		(out): FindSlowTracesOutput => ({
@@ -173,35 +185,31 @@ export const searchTraces = (
 	mcp: MapleMcpClient,
 	p: {
 		range: Range
-		service?: string | undefined
-		spanName?: string | undefined
-		hasError?: boolean | undefined
-		minDurationMs?: number | undefined
-		maxDurationMs?: number | undefined
-		httpMethod?: string | undefined
-		traceId?: string | undefined
-		rootOnly?: boolean | undefined
-		attributeKey?: string | undefined
-		attributeValue?: string | undefined
-		limit?: number | undefined
-		offset?: number | undefined
+		service: Option.Option<string>
+		spanName: Option.Option<string>
+		hasError: boolean
+		minDurationMs: Option.Option<number>
+		maxDurationMs: Option.Option<number>
+		httpMethod: Option.Option<string>
+		attributeKey: Option.Option<string>
+		attributeValue: Option.Option<string>
+		limit: number
+		offset: number
 	},
 ) =>
 	Effect.map(
 		mcp.call("search_traces", {
 			...window(p.range),
-			service: p.service,
-			span_name: p.spanName,
+			service: Option.getOrUndefined(p.service),
+			span_name: Option.getOrUndefined(p.spanName),
 			// `--span-name` is documented as a substring match.
-			span_name_match: p.spanName === undefined ? undefined : "contains",
-			has_error: p.hasError,
-			min_duration_ms: p.minDurationMs,
-			max_duration_ms: p.maxDurationMs,
-			http_method: p.httpMethod,
-			trace_id: p.traceId,
-			attribute_key: p.attributeKey,
-			attribute_value: p.attributeValue,
-			root_only: p.rootOnly,
+			span_name_match: Option.isSome(p.spanName) ? "contains" : undefined,
+			has_error: p.hasError ? true : undefined,
+			min_duration_ms: Option.getOrUndefined(p.minDurationMs),
+			max_duration_ms: Option.getOrUndefined(p.maxDurationMs),
+			http_method: Option.getOrUndefined(p.httpMethod),
+			attribute_key: Option.getOrUndefined(p.attributeKey),
+			attribute_value: Option.getOrUndefined(p.attributeValue),
 			limit: p.limit,
 			offset: p.offset,
 		}),
@@ -209,8 +217,8 @@ export const searchTraces = (
 			timeRange: toTimeRange(out.timeRange),
 			spans: Arr.map(out.traces, summaryToSpan),
 			pagination: {
-				offset: out.pagination?.offset ?? p.offset ?? 0,
-				limit: out.pagination?.limit ?? p.limit ?? out.traces.length,
+				offset: out.pagination?.offset ?? p.offset,
+				limit: out.pagination?.limit ?? p.limit,
 				hasMore: out.pagination?.hasMore ?? false,
 			},
 		}),
@@ -221,21 +229,21 @@ export const searchLogs = (
 	mcp: MapleMcpClient,
 	p: {
 		range: Range
-		service?: string | undefined
-		severity?: string | undefined
-		search?: string | undefined
-		traceId?: string | undefined
-		limit?: number | undefined
-		offset?: number | undefined
+		service: Option.Option<string>
+		severity: Option.Option<string>
+		search: Option.Option<string>
+		traceId: Option.Option<string>
+		limit: number
+		offset: number
 	},
 ) =>
 	Effect.map(
 		mcp.call("search_logs", {
 			...window(p.range),
-			service: p.service,
-			severity: mcpSeverity(p.severity),
-			search: p.search,
-			trace_id: p.traceId,
+			service: Option.getOrUndefined(p.service),
+			severity: Option.getOrUndefined(Option.map(p.severity, mcpSeverity)),
+			search: Option.getOrUndefined(p.search),
+			trace_id: Option.getOrUndefined(p.traceId),
 			limit: p.limit,
 			offset: p.offset,
 		}),
@@ -244,8 +252,8 @@ export const searchLogs = (
 			total: out.totalCount,
 			logs: Arr.map(out.logs, (l) => ({ ...l, traceId: l.traceId ?? "", spanId: l.spanId ?? "" })),
 			pagination: {
-				offset: out.pagination?.offset ?? p.offset ?? 0,
-				limit: out.pagination?.limit ?? p.limit ?? out.logs.length,
+				offset: out.pagination?.offset ?? p.offset,
+				limit: out.pagination?.limit ?? p.limit,
 				hasMore: out.pagination?.hasMore ?? false,
 			},
 		}),
@@ -255,18 +263,18 @@ export const mineLogPatterns = (
 	mcp: MapleMcpClient,
 	p: {
 		range: Range
-		service?: string | undefined
-		severity?: string | undefined
-		search?: string | undefined
-		limit?: number | undefined
+		service: Option.Option<string>
+		severity: Option.Option<string>
+		search: Option.Option<string>
+		limit: number
 	},
 ) =>
 	Effect.map(
 		mcp.call("mine_log_patterns", {
 			...window(p.range),
-			service: p.service,
-			severity: mcpSeverity(p.severity),
-			search: p.search,
+			service: Option.getOrUndefined(p.service),
+			severity: Option.getOrUndefined(Option.map(p.severity, mcpSeverity)),
+			search: Option.getOrUndefined(p.search),
 			limit: p.limit,
 		}),
 		(out): MineLogPatternsOutput => ({
@@ -282,11 +290,11 @@ export const compareLogPatterns = (
 	p: {
 		before: Range
 		after: Range
-		service?: string | undefined
-		severity?: string | undefined
-		search?: string | undefined
-		environment?: string | undefined
-		limit?: number | undefined
+		service: Option.Option<string>
+		severity: Option.Option<string>
+		search: Option.Option<string>
+		environment: Option.Option<string>
+		limit: number
 	},
 ) =>
 	Effect.map(
@@ -295,10 +303,10 @@ export const compareLogPatterns = (
 			previous_end: p.before.endTime,
 			current_start: p.after.startTime,
 			current_end: p.after.endTime,
-			service: p.service,
-			environment: p.environment,
-			severity: mcpSeverity(p.severity),
-			search: p.search,
+			service: Option.getOrUndefined(p.service),
+			environment: Option.getOrUndefined(p.environment),
+			severity: Option.getOrUndefined(Option.map(p.severity, mcpSeverity)),
+			search: Option.getOrUndefined(p.search),
 			limit: p.limit,
 		}),
 		(out): CompareLogPatternsOutput => {
@@ -306,9 +314,10 @@ export const compareLogPatterns = (
 				timeRange: toTimeRange(w.timeRange),
 				totalLogs: w.totalLogs,
 				sampled: w.sampled,
-				...(w.sampleCoverage === undefined
-					? undefined
-					: { sampleCoverage: toTimeRange(w.sampleCoverage) }),
+				...Option.match(Option.fromUndefinedOr(w.sampleCoverage), {
+					onNone: () => undefined,
+					onSome: (sampleCoverage) => ({ sampleCoverage: toTimeRange(sampleCoverage) }),
+				}),
 			})
 			return {
 				before: side(out.before),
@@ -323,7 +332,7 @@ export const compareLogPatterns = (
 
 export const topOperations = (
 	mcp: MapleMcpClient,
-	p: { serviceName: string; metric: TracesMetric; range: Range; limit?: number | undefined },
+	p: { serviceName: string; metric: TracesMetric; range: Range; limit: number },
 ) =>
 	Effect.map(
 		mcp.call("get_service_top_operations", {
@@ -341,17 +350,17 @@ export const attributeKeys = (
 	mcp: MapleMcpClient,
 	p: {
 		source: AttrSource
-		scope?: "span" | "resource" | undefined
-		service?: string | undefined
+		scope: Option.Option<"span" | "resource">
+		service: Option.Option<string>
 		range: Range
-		limit?: number | undefined
+		limit: number
 	},
 ) =>
 	Effect.map(
 		mcp.call("explore_attributes", {
 			source: p.source,
-			scope: p.scope,
-			service: p.service,
+			scope: Option.getOrUndefined(p.scope),
+			service: Option.getOrUndefined(p.service),
 			...window(p.range),
 			limit: p.limit,
 		}),
@@ -377,18 +386,18 @@ export const attributeValues = (
 	p: {
 		key: string
 		source: AttrSource
-		scope?: "span" | "resource" | undefined
-		service?: string | undefined
+		scope: Option.Option<"span" | "resource">
+		service: Option.Option<string>
 		range: Range
-		limit?: number | undefined
+		limit: number
 	},
 ) =>
 	Effect.map(
 		mcp.call("explore_attributes", {
 			source: p.source,
-			scope: p.scope,
+			scope: Option.getOrUndefined(p.scope),
 			key: p.key,
-			service: p.service,
+			service: Option.getOrUndefined(p.service),
 			...window(p.range),
 			limit: p.limit,
 		}),
@@ -402,7 +411,7 @@ export const attributeValues = (
  */
 export const compareServiceOverview = (
 	mcp: MapleMcpClient,
-	p: { current: Range; previous: Range; environment?: string | undefined },
+	p: { current: Range; previous: Range; environment: Option.Option<string> },
 ) =>
 	Effect.map(
 		mcp.call("compare_periods", {
@@ -410,7 +419,7 @@ export const compareServiceOverview = (
 			current_end: p.current.endTime,
 			previous_start: p.previous.startTime,
 			previous_end: p.previous.endTime,
-			environment: p.environment,
+			environment: Option.getOrUndefined(p.environment),
 		}),
 		(out) =>
 			Arr.flatMap(out.services, (s) =>
@@ -421,7 +430,10 @@ export const compareServiceOverview = (
 						{
 							period,
 							serviceName: s.name,
-							...(p.environment === undefined ? undefined : { environment: p.environment }),
+							...Option.match(p.environment, {
+								onNone: () => undefined,
+								onSome: (environment) => ({ environment }),
+							}),
 							throughput: stats.throughput,
 							errorCount: Math.round(stats.errorRate * stats.throughput),
 							p95LatencyMs: stats.p95Ms,
@@ -446,12 +458,12 @@ export const rawQuery = (mcp: MapleMcpClient, p: { sql: string; range: Range }) 
 /** The hosted `query_promql` tool; its output is already the shape local mode builds. */
 export const queryPromql = (
 	mcp: MapleMcpClient,
-	p: { query: string; range: Range; step?: string | undefined; instant: boolean },
+	p: { query: string; range: Range; step: Option.Option<string>; instant: boolean },
 ) =>
 	mcp.call("query_promql", {
 		query: p.query,
 		...window(p.range),
-		step: p.step,
+		step: Option.getOrUndefined(p.step),
 		instant: p.instant ? true : undefined,
 	})
 
@@ -462,18 +474,18 @@ export const metricExemplars = (
 		name: string
 		range: Range
 		bucketSeconds: number
-		service?: string | undefined
-		environment?: string | undefined
-		perBucket?: number | undefined
-		limit?: number | undefined
+		service: Option.Option<string>
+		environment: Option.Option<string>
+		perBucket: number
+		limit: number
 	},
 ) =>
 	Effect.map(
 		mcp.call("get_metric_exemplars", {
 			metric_name: p.name,
 			...window(p.range),
-			service: p.service,
-			environment: p.environment,
+			service: Option.getOrUndefined(p.service),
+			environment: Option.getOrUndefined(p.environment),
 			bucket_seconds: p.bucketSeconds,
 			per_bucket: p.perBucket,
 			limit: p.limit,
@@ -496,23 +508,23 @@ export const listUsers = (
 	mcp: MapleMcpClient,
 	p: {
 		range: Range
-		search?: string | undefined
+		search: Option.Option<string>
 		errorsOnly: boolean
 		groups: ReadonlyArray<string>
 		properties: ReadonlyArray<string>
 		limit: number
-		cursor?: string | undefined
+		cursor: Option.Option<string>
 	},
 ) =>
 	mcp.call("list_users", {
 		...window(p.range),
-		search: p.search,
+		search: Option.getOrUndefined(p.search),
 		has_errors: p.errorsOnly ? true : undefined,
 		groups: p.groups.length === 0 ? undefined : p.groups,
 		user_property_filters:
 			p.properties.length === 0 ? undefined : encodeJson(Arr.map(p.properties, propertyFilter)),
 		limit: p.limit,
-		cursor: p.cursor,
+		cursor: Option.getOrUndefined(p.cursor),
 	})
 
 export const inspectUser = (mcp: MapleMcpClient, p: { userId: string; range: Range }) =>
@@ -520,8 +532,14 @@ export const inspectUser = (mcp: MapleMcpClient, p: { userId: string; range: Ran
 
 export const listProductEvents = (
 	mcp: MapleMcpClient,
-	p: { range: Range; kind?: string | undefined; search?: string | undefined; limit: number },
-) => mcp.call("list_product_events", { ...window(p.range), kind: p.kind, search: p.search, limit: p.limit })
+	p: { range: Range; kind: Option.Option<string>; search: Option.Option<string>; limit: number },
+) =>
+	mcp.call("list_product_events", {
+		...window(p.range),
+		kind: Option.getOrUndefined(p.kind),
+		search: Option.getOrUndefined(p.search),
+		limit: p.limit,
+	})
 
 export const listMcpServers = (mcp: MapleMcpClient, p: { range: Range }) =>
 	mcp.call("list_mcp_servers", { ...window(p.range) })
@@ -531,17 +549,17 @@ export const getMcpServerOverview = (
 	p: {
 		range: Range
 		service: string
-		tool?: string | undefined
-		client?: string | undefined
-		kind?: string | undefined
-		failingOnly?: boolean | undefined
+		tool: Option.Option<string>
+		client: Option.Option<string>
+		kind: Option.Option<string>
+		failingOnly: boolean
 	},
 ) =>
 	mcp.call("get_mcp_server_overview", {
 		...window(p.range),
 		service: p.service,
-		tool: p.tool,
-		client: p.client,
-		kind: p.kind,
+		tool: Option.getOrUndefined(p.tool),
+		client: Option.getOrUndefined(p.client),
+		kind: Option.getOrUndefined(p.kind),
 		failing_only: p.failingOnly ? true : undefined,
 	})

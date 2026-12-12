@@ -1241,7 +1241,9 @@
 			"resource": {
 				"service.name": "api"
 			},
-			"attributes": {}
+			"attributes": {
+				"SampleRate": "1.111111"
+			}
 		}
 	},
 	{
@@ -1346,7 +1348,9 @@
 			"resource": {
 				"service.name": "api"
 			},
-			"attributes": {}
+			"attributes": {
+				"SampleRate": "2"
+			}
 		}
 	},
 	{
@@ -1384,7 +1388,9 @@
 			"resource": {
 				"service.name": "api"
 			},
-			"attributes": {}
+			"attributes": {
+				"SampleRate": "1.111111"
+			}
 		}
 	},
 	{
@@ -1527,7 +1533,9 @@
 			"resource": {
 				"service.name": "api"
 			},
-			"attributes": {}
+			"attributes": {
+				"SampleRate": "1.111111"
+			}
 		}
 	},
 	{
@@ -1666,7 +1674,9 @@
 			"resource": {
 				"service.name": "api"
 			},
-			"attributes": {}
+			"attributes": {
+				"SampleRate": "1.111111"
+			}
 		}
 	},
 	{
@@ -1771,7 +1781,9 @@
 			"resource": {
 				"service.name": "api"
 			},
-			"attributes": {}
+			"attributes": {
+				"SampleRate": "2"
+			}
 		}
 	},
 	{
@@ -1809,7 +1821,9 @@
 			"resource": {
 				"service.name": "api"
 			},
-			"attributes": {}
+			"attributes": {
+				"SampleRate": "1.111111"
+			}
 		}
 	},
 	{
@@ -1884,7 +1898,9 @@
 			"resource": {
 				"service.name": "api"
 			},
-			"attributes": {}
+			"attributes": {
+				"SampleRate": "10"
+			}
 		}
 	},
 	{
@@ -1922,7 +1938,9 @@
 			"resource": {
 				"service.name": "api"
 			},
-			"attributes": {}
+			"attributes": {
+				"SampleRate": "2"
+			}
 		}
 	},
 	{
@@ -1960,7 +1978,9 @@
 			"resource": {
 				"service.name": "api"
 			},
-			"attributes": {}
+			"attributes": {
+				"SampleRate": "1.111111"
+			}
 		}
 	},
 	{
@@ -2084,6 +2104,217 @@
 		},
 		"expected": {
 			"dropped": true
+		}
+	},
+	{
+		"name": "a kept span's weight multiplies into the SampleRate it already carries",
+		"salt": "fixture-salt",
+		"rules": [
+			{
+				"signals": ["traces"],
+				"conditions": [
+					{
+						"field": "service_name",
+						"op": "eq",
+						"value": "api"
+					}
+				],
+				"action": {
+					"_tag": "drop",
+					"keepPercent": 50
+				}
+			}
+		],
+		"input": {
+			"signal": "traces",
+			"resource": {
+				"service.name": "api"
+			},
+			"attributes": {
+				"SampleRate": "10"
+			},
+			"name": "GET /users",
+			"spanKind": "server",
+			"spanStatus": "ok",
+			"traceId": "a3ce929d0e0e47364bf92f3577b34da6"
+		},
+		"expected": {
+			"dropped": false,
+			"resource": {
+				"service.name": "api"
+			},
+			"attributes": {
+				"SampleRate": "20"
+			}
+		}
+	},
+	{
+		"name": "a SampleRate below one is not a weight",
+		"salt": "fixture-salt",
+		"rules": [
+			{
+				"signals": ["traces"],
+				"conditions": [
+					{
+						"field": "service_name",
+						"op": "eq",
+						"value": "api"
+					}
+				],
+				"action": {
+					"_tag": "drop",
+					"keepPercent": 50
+				}
+			}
+		],
+		"input": {
+			"signal": "traces",
+			"resource": {
+				"service.name": "api"
+			},
+			"attributes": {
+				"SampleRate": "0.5"
+			},
+			"name": "GET /users",
+			"spanKind": "server",
+			"spanStatus": "ok",
+			"traceId": "a3ce929d0e0e47364bf92f3577b34da6"
+		},
+		"expected": {
+			"dropped": false,
+			"resource": {
+				"service.name": "api"
+			},
+			"attributes": {
+				"SampleRate": "2"
+			}
+		}
+	},
+	{
+		"name": "several sampling rules weigh a kept span by the strictest",
+		"salt": "fixture-salt",
+		"rules": [
+			{
+				"signals": ["traces"],
+				"conditions": [
+					{
+						"field": "service_name",
+						"op": "eq",
+						"value": "api"
+					}
+				],
+				"action": {
+					"_tag": "drop",
+					"keepPercent": 50
+				}
+			},
+			{
+				"signals": ["traces"],
+				"conditions": [
+					{
+						"field": "service_name",
+						"op": "eq",
+						"value": "api"
+					}
+				],
+				"action": {
+					"_tag": "drop",
+					"keepPercent": 10
+				}
+			}
+		],
+		"input": {
+			"signal": "traces",
+			"resource": {
+				"service.name": "api"
+			},
+			"attributes": {},
+			"name": "GET /users",
+			"spanKind": "server",
+			"spanStatus": "ok",
+			"traceId": "a3ce929d0e0e47364bf92f3577b34da6"
+		},
+		"expected": {
+			"dropped": false,
+			"resource": {
+				"service.name": "api"
+			},
+			"attributes": {
+				"SampleRate": "10"
+			}
+		}
+	},
+	{
+		"name": "keepPercent 100 stamps no weight",
+		"salt": "fixture-salt",
+		"rules": [
+			{
+				"signals": ["traces"],
+				"conditions": [
+					{
+						"field": "service_name",
+						"op": "eq",
+						"value": "api"
+					}
+				],
+				"action": {
+					"_tag": "drop",
+					"keepPercent": 100
+				}
+			}
+		],
+		"input": {
+			"signal": "traces",
+			"resource": {
+				"service.name": "api"
+			},
+			"attributes": {},
+			"name": "GET /users",
+			"spanKind": "server",
+			"spanStatus": "ok",
+			"traceId": "a3ce929d0e0e47364bf92f3577b34da6"
+		},
+		"expected": {
+			"dropped": false,
+			"resource": {
+				"service.name": "api"
+			},
+			"attributes": {}
+		}
+	},
+	{
+		"name": "a sampled log carries no weight",
+		"salt": "fixture-salt",
+		"rules": [
+			{
+				"signals": ["logs"],
+				"conditions": [
+					{
+						"field": "service_name",
+						"op": "eq",
+						"value": "api"
+					}
+				],
+				"action": {
+					"_tag": "drop",
+					"keepPercent": 10
+				}
+			}
+		],
+		"input": {
+			"signal": "logs",
+			"resource": {
+				"service.name": "api"
+			},
+			"attributes": {},
+			"traceId": "a3ce929d0e0e47364bf92f3577b34da6"
+		},
+		"expected": {
+			"dropped": false,
+			"resource": {
+				"service.name": "api"
+			},
+			"attributes": {}
 		}
 	},
 	{
@@ -2415,6 +2646,376 @@
 				"service.name": "api"
 			},
 			"attributes": {}
+		}
+	},
+	{
+		"name": "a kept span's weight multiplies into its tracestate threshold",
+		"salt": "fixture-salt",
+		"rules": [
+			{
+				"signals": ["traces"],
+				"conditions": [
+					{
+						"field": "service_name",
+						"op": "eq",
+						"value": "api"
+					}
+				],
+				"action": {
+					"_tag": "drop",
+					"keepPercent": 50
+				}
+			}
+		],
+		"input": {
+			"signal": "traces",
+			"resource": {
+				"service.name": "api"
+			},
+			"attributes": {},
+			"name": "GET /users",
+			"spanKind": "server",
+			"spanStatus": "ok",
+			"traceId": "a3ce929d0e0e47364bf92f3577b34da6",
+			"traceState": "ot=th:c"
+		},
+		"expected": {
+			"dropped": false,
+			"resource": {
+				"service.name": "api"
+			},
+			"attributes": {
+				"SampleRate": "8"
+			}
+		}
+	},
+	{
+		"name": "a SampleRate of one or more is read before the tracestate threshold",
+		"salt": "fixture-salt",
+		"rules": [
+			{
+				"signals": ["traces"],
+				"conditions": [
+					{
+						"field": "service_name",
+						"op": "eq",
+						"value": "api"
+					}
+				],
+				"action": {
+					"_tag": "drop",
+					"keepPercent": 50
+				}
+			}
+		],
+		"input": {
+			"signal": "traces",
+			"resource": {
+				"service.name": "api"
+			},
+			"attributes": {
+				"SampleRate": "10"
+			},
+			"name": "GET /users",
+			"spanKind": "server",
+			"spanStatus": "ok",
+			"traceId": "a3ce929d0e0e47364bf92f3577b34da6",
+			"traceState": "ot=th:8"
+		},
+		"expected": {
+			"dropped": false,
+			"resource": {
+				"service.name": "api"
+			},
+			"attributes": {
+				"SampleRate": "20"
+			}
+		}
+	},
+	{
+		"name": "a SampleRate that is no weight leaves the tracestate threshold to carry it",
+		"salt": "fixture-salt",
+		"rules": [
+			{
+				"signals": ["traces"],
+				"conditions": [
+					{
+						"field": "service_name",
+						"op": "eq",
+						"value": "api"
+					}
+				],
+				"action": {
+					"_tag": "drop",
+					"keepPercent": 50
+				}
+			}
+		],
+		"input": {
+			"signal": "traces",
+			"resource": {
+				"service.name": "api"
+			},
+			"attributes": {
+				"SampleRate": "0.5"
+			},
+			"name": "GET /users",
+			"spanKind": "server",
+			"spanStatus": "ok",
+			"traceId": "a3ce929d0e0e47364bf92f3577b34da6",
+			"traceState": "vendor=x,ot=th:8"
+		},
+		"expected": {
+			"dropped": false,
+			"resource": {
+				"service.name": "api"
+			},
+			"attributes": {
+				"SampleRate": "4"
+			}
+		}
+	},
+	{
+		"name": "a weight on an exact half of a millionth rounds up",
+		"salt": "fixture-salt",
+		"rules": [
+			{
+				"signals": ["traces"],
+				"conditions": [
+					{
+						"field": "service_name",
+						"op": "eq",
+						"value": "api"
+					}
+				],
+				"action": {
+					"_tag": "drop",
+					"keepPercent": 50
+				}
+			}
+		],
+		"input": {
+			"signal": "traces",
+			"resource": {
+				"service.name": "api"
+			},
+			"attributes": {
+				"SampleRate": "1.00390625"
+			},
+			"name": "GET /users",
+			"spanKind": "server",
+			"spanStatus": "ok",
+			"traceId": "a3ce929d0e0e47364bf92f3577b34da6"
+		},
+		"expected": {
+			"dropped": false,
+			"resource": {
+				"service.name": "api"
+			},
+			"attributes": {
+				"SampleRate": "2.007813"
+			}
+		}
+	},
+	{
+		"name": "a SampleRate sent as binary bytes is read as the hex text it is stored as",
+		"salt": "fixture-salt",
+		"rules": [
+			{
+				"signals": ["traces"],
+				"conditions": [
+					{
+						"field": "service_name",
+						"op": "eq",
+						"value": "api"
+					}
+				],
+				"action": {
+					"_tag": "drop",
+					"keepPercent": 50
+				}
+			}
+		],
+		"input": {
+			"signal": "traces",
+			"resource": {
+				"service.name": "api"
+			},
+			"attributes": {
+				"SampleRate": {
+					"$bytes": "0020"
+				}
+			},
+			"name": "GET /users",
+			"spanKind": "server",
+			"spanStatus": "ok",
+			"traceId": "a3ce929d0e0e47364bf92f3577b34da6"
+		},
+		"expected": {
+			"dropped": false,
+			"resource": {
+				"service.name": "api"
+			},
+			"attributes": {
+				"SampleRate": "40"
+			}
+		}
+	},
+	{
+		"name": "a SampleRate sent as printable bytes is read as the text it is stored as",
+		"salt": "fixture-salt",
+		"rules": [
+			{
+				"signals": ["traces"],
+				"conditions": [
+					{
+						"field": "service_name",
+						"op": "eq",
+						"value": "api"
+					}
+				],
+				"action": {
+					"_tag": "drop",
+					"keepPercent": 50
+				}
+			}
+		],
+		"input": {
+			"signal": "traces",
+			"resource": {
+				"service.name": "api"
+			},
+			"attributes": {
+				"SampleRate": {
+					"$bytes": "35"
+				}
+			},
+			"name": "GET /users",
+			"spanKind": "server",
+			"spanStatus": "ok",
+			"traceId": "a3ce929d0e0e47364bf92f3577b34da6"
+		},
+		"expected": {
+			"dropped": false,
+			"resource": {
+				"service.name": "api"
+			},
+			"attributes": {
+				"SampleRate": "10"
+			}
+		}
+	},
+	{
+		"name": "a redact rule that removes SampleRate does not reset the weight a kept span carried",
+		"salt": "fixture-salt",
+		"rules": [
+			{
+				"signals": ["traces"],
+				"conditions": [
+					{
+						"field": "service_name",
+						"op": "eq",
+						"value": "api"
+					}
+				],
+				"action": {
+					"_tag": "drop",
+					"keepPercent": 50
+				}
+			},
+			{
+				"signals": ["traces"],
+				"conditions": [],
+				"action": {
+					"_tag": "redact",
+					"keys": ["SampleRate"],
+					"detectors": [],
+					"patterns": [],
+					"scopes": ["attributes"],
+					"method": "remove"
+				}
+			}
+		],
+		"input": {
+			"signal": "traces",
+			"resource": {
+				"service.name": "api"
+			},
+			"attributes": {
+				"SampleRate": "5",
+				"http.route": "/users"
+			},
+			"name": "GET /users",
+			"spanKind": "server",
+			"spanStatus": "ok",
+			"traceId": "a3ce929d0e0e47364bf92f3577b34da6"
+		},
+		"expected": {
+			"dropped": false,
+			"resource": {
+				"service.name": "api"
+			},
+			"attributes": {
+				"http.route": "/users",
+				"maple.redacted.keys": ["samplerate"],
+				"SampleRate": "10"
+			}
+		}
+	},
+	{
+		"name": "a redact rule that masks SampleRate does not reset the weight a kept span carried",
+		"salt": "fixture-salt",
+		"rules": [
+			{
+				"signals": ["traces"],
+				"conditions": [
+					{
+						"field": "service_name",
+						"op": "eq",
+						"value": "api"
+					}
+				],
+				"action": {
+					"_tag": "drop",
+					"keepPercent": 50
+				}
+			},
+			{
+				"signals": ["traces"],
+				"conditions": [],
+				"action": {
+					"_tag": "redact",
+					"keys": ["SampleRate"],
+					"detectors": [],
+					"patterns": [],
+					"scopes": ["attributes"],
+					"method": "mask"
+				}
+			}
+		],
+		"input": {
+			"signal": "traces",
+			"resource": {
+				"service.name": "api"
+			},
+			"attributes": {
+				"SampleRate": "5",
+				"http.route": "/users"
+			},
+			"name": "GET /users",
+			"spanKind": "server",
+			"spanStatus": "ok",
+			"traceId": "a3ce929d0e0e47364bf92f3577b34da6"
+		},
+		"expected": {
+			"dropped": false,
+			"resource": {
+				"service.name": "api"
+			},
+			"attributes": {
+				"http.route": "/users",
+				"SampleRate": "10"
+			}
 		}
 	}
 ]

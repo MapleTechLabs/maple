@@ -1,6 +1,6 @@
 import { assert, describe, it } from "@effect/vitest"
 import { makeTimeRangeCachePolicy, timeRangeCache } from "./cache-policy"
-import { buildDirectRouteCacheKey } from "./query-engine"
+import { buildDirectRouteCacheKey } from "./cache-keys"
 import { String as Str } from "effect"
 
 /**
