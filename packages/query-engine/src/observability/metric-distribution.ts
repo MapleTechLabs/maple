@@ -54,11 +54,11 @@ export type MetricDistributionResult =
 	| {
 			readonly _tag: "found"
 			readonly metricType: HistogramMetricType
-			/** The one unit the metric declares (UCUM, as its SDK sent it); "" when none, or several. */
+			/** The one unit the datapoints read carry (UCUM, as the SDK sent it); "" when none, or several. */
 			readonly unit: string
 			/**
-			 * Every unit the selected services declare this metric with, newest first. More than one
-			 * means the bounds cannot be labelled: the catalog does not say which series use which.
+			 * Every unit on the datapoints this read selected, newest first. More than one means the
+			 * bounds cannot be labelled: series in different units were merged.
 			 */
 			readonly declaredUnits: ReadonlyArray<string>
 			/** Non-empty buckets over the whole window, ascending by upper bound. */
@@ -91,9 +91,15 @@ const countOf = (cells: ReadonlyArray<{ readonly count: number }>): number =>
 	Num.sumAll(Arr.map(cells, (cell) => cell.count))
 
 /**
+ * A cumulative series' first sample in the window only counts as an increase next to the one
+ * before it, so the scan reaches back this far whatever the time bucket width.
+ */
+const PREDECESSOR_LOOKBACK_SECONDS = 600
+
+/**
  * Where a histogram metric's observations sit: its merged bucket counts over the window and
- * per time bucket. The same read as the metric page's heatmap, so both count the same
- * observations.
+ * per time bucket. The metric page's heatmap query, with a lookback that does not shrink
+ * with a narrow time bucket.
  */
 export const metricDistribution = Effect.fn("Observability.metricDistribution")(function* (
 	input: MetricDistributionInput,
@@ -123,20 +129,33 @@ export const metricDistribution = Effect.fn("Observability.metricDistribution")(
 			{ profile: "discovery", context: "metricDistribution.catalog" },
 		)
 
+	const filtersFor = (metricType: HistogramMetricType) => ({
+		metricType,
+		serviceName: input.service,
+		environments: Option.getOrUndefined(Option.map(Option.fromUndefinedOr(input.environment), Arr.of)),
+		attributeFilters: input.attributeFilters,
+	})
+
 	const readFor = (metricType: HistogramMetricType) =>
 		executor.compiledQuery(
 			CH.compile(
 				CH.histogramDistributionQuery({
-					metricType,
-					serviceName: input.service,
-					environments: Option.getOrUndefined(
-						Option.map(Option.fromUndefinedOr(input.environment), Arr.of),
-					),
-					attributeFilters: input.attributeFilters,
+					...filtersFor(metricType),
+					lookbackSeconds: Math.max(input.bucketSeconds, PREDECESSOR_LOOKBACK_SECONDS),
 				}),
 				{ ...window, metricName: input.metricName, bucketSeconds: input.bucketSeconds },
 			),
 			{ profile: "aggregation", context: "metricDistribution" },
+		)
+
+	// The catalog keeps one unit per service: only the datapoints say what one environment or label uses.
+	const unitsFor = (metricType: HistogramMetricType) =>
+		executor.compiledQuery(
+			CH.compile(CH.histogramUnitsQuery(filtersFor(metricType)), {
+				...window,
+				metricName: input.metricName,
+			}),
+			{ profile: "discovery", context: "metricDistribution.units" },
 		)
 
 	// A name recorded as both histogram types (one environment moved to exponential) is read
@@ -156,7 +175,7 @@ export const metricDistribution = Effect.fn("Observability.metricDistribution")(
 		)
 	}
 
-	// The catalog is read even when the type is given: it holds the unit the bounds are in.
+	// The catalog is read even when the type is given: it says whether the name exists, and as what.
 	const named = yield* catalogRows({ exactName: input.metricName })
 	const exact = Arr.filter(named, (row) => row.metricName === input.metricName)
 	if (exact.length === 0) {
@@ -209,14 +228,11 @@ export const metricDistribution = Effect.fn("Observability.metricDistribution")(
 			}
 		},
 	)
-	// The catalog has no environment or label dimension, so with two units on record nothing says
-	// which the filtered series use: the bounds then go unlabelled instead of under the newest.
+	// Series recorded in two units cannot share one label: the bounds then go unlabelled.
+	const unitRows = rows.length === 0 ? [] : yield* unitsFor(metricType)
 	const declaredUnits = Arr.dedupe(
 		Arr.filter(
-			Arr.map(
-				Arr.filter(exact, (row) => row.metricType === metricType),
-				(row) => Str.trim(row.metricUnit),
-			),
+			Arr.map(unitRows, (row) => Str.trim(row.unit)),
 			Str.isNonEmpty,
 		),
 	)

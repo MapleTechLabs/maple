@@ -53,9 +53,9 @@ export const MetricDistributionBucket = Schema.Struct({
 export const GetMetricDistributionOutput = Schema.Struct({
 	metricName: Schema.String,
 	metricType: Schema.Literals(["histogram", "exponential_histogram"]),
-	/** The unit the metric declares (UCUM: s, ms, By), which the bounds are in. "" when it declares none, or more than one. */
+	/** The unit the datapoints read were recorded in (UCUM: s, ms, By), which the bounds are in. "" when they carry none, or more than one. */
 	unit: Schema.String,
-	/** Set when the metric is declared with several units, so the bounds carry no unit label. */
+	/** Set when the datapoints read were recorded in several units, so the bounds carry no unit label. */
 	conflictingUnits: Schema.optionalKey(Schema.Array(Schema.String)),
 	timeRange: OutputTimeRange,
 	filters: Schema.Struct({

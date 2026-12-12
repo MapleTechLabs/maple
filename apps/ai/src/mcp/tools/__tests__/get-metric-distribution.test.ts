@@ -31,6 +31,9 @@ const catalogRow = (metricName: string, metricType: string, metricUnit = "s") =>
 
 const isCatalogRead = (sql: string): boolean => /\bmetric_catalog\b/i.test(sql)
 const isDistributionRead = (sql: string): boolean => Str.includes("hist_samples")(sql)
+// The units of the datapoints a distribution read: one row per unit, newest first.
+const isUnitsRead = (sql: string): boolean => /MetricUnit AS unit/i.test(sql)
+const unitRow = (unit: string) => ({ unit, lastSeen: "2026-11-20 10:00:00" })
 const names =
 	(name: string) =>
 	(sql: string): boolean =>
@@ -70,11 +73,15 @@ const fixtures: FixtureRule[] = [
 		rows: [catalogRow("quiet.metric", "histogram", "")],
 	},
 	{ match: (sql) => isDistributionRead(sql) && names("quiet.metric")(sql), rows: [] },
-	// Two services declare the same name in different units.
+	// One service records the name in seconds in one environment and milliseconds in another:
+	// the catalog keeps a single unit for it, the datapoints carry both.
 	{
 		match: (sql) => isCatalogRead(sql) && names("two.units")(sql),
-		rows: [catalogRow("two.units", "histogram", "ms"), catalogRow("two.units", "histogram", "s")],
+		rows: [catalogRow("two.units", "histogram", "s")],
 	},
+	{ match: (sql) => isUnitsRead(sql) && names("two.units")(sql), rows: [unitRow("ms"), unitRow("s")] },
+	{ match: (sql) => isUnitsRead(sql) && names("mixed.metric")(sql), rows: [unitRow("ms")] },
+	{ match: isUnitsRead, rows: [unitRow("s")] },
 	{
 		match: (sql) => isCatalogRead(sql) && names("wide.metric")(sql),
 		rows: [catalogRow("wide.metric", "histogram")],
@@ -250,14 +257,14 @@ describe("get_metric_distribution", () => {
 		expect(text).toContain("none declared")
 	})
 
-	it("leaves the bounds unlabelled when the metric is declared in more than one unit", async () => {
+	it("leaves the bounds unlabelled when the datapoints read carry more than one unit", async () => {
 		const result = await call({ metric_name: "two.units", ...window })
 		const output = decode(result.structuredContent)
 		expect(output.unit).toBe("")
 		expect(output.conflictingUnits).toEqual(["ms", "s"])
 		const text = markdown(result)
-		expect(text).toContain('not labelled: declared as "ms" and "s"')
-		expect(text).toContain("declared with more than one unit")
+		expect(text).toContain('not labelled: recorded as "ms" and "s"')
+		expect(text).toContain("recorded in more than one unit")
 		expect(text).toContain("| Range | Count | Share | Running share |")
 		expect(
 			decode((await call({ metric_name: "mixed.metric", ...window })).structuredContent),
@@ -305,5 +312,7 @@ describe("get_metric_distribution", () => {
 		expect(text).toContain(`${label} over_time=true`)
 		expect(text).toMatch(new RegExp(`get_metric_exemplars .*${label.replaceAll("/", "\\/")}`))
 		expect(text).toMatch(/query_data .*environments=\["production"\] attribute_key="http.route"/)
+		// The label is a datapoint attribute here, so the chart must not resolve it to a resource one.
+		expect(text).toMatch(/query_data .*attribute_value="\/pay" attribute_scope="span"/)
 	})
 })

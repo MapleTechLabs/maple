@@ -554,6 +554,14 @@ describeWithChdb("histogram distribution and exemplars", () => {
 		[75 * SECOND_MS, "worker", [1, 0, 0, 2]],
 	]
 
+	const UNITS_ORG = "org_distribution_units"
+	const SLOW_EXPORT_ORG = "org_distribution_slow_export"
+	/** [environment, unit, the one explicit bound in that unit]. */
+	const UNIT_POINTS: ReadonlyArray<readonly [string, string, number]> = [
+		["production", "s", 0.5],
+		["staging", "ms", 500],
+	]
+
 	const insertReadWorld = () => {
 		const rows = Arr.map(READ_POINTS, ([offset, service, counts]) => {
 			const ts = quote(chTimestamp(offset))
@@ -567,6 +575,22 @@ describeWithChdb("histogram distribution and exemplars", () => {
 		db.exec(
 			`INSERT INTO metrics_gauge (OrgId, ServiceName, MetricName, TimeUnix, Value) VALUES (${quote(READ_ORG)}, 'api', 'system.cpu.utilization', ${ts}, 0.4)`,
 		)
+		// One service, two environments, two units: the catalog keeps a single unit for the pair.
+		const unitRows = Arr.map(UNIT_POINTS, ([environment, unit, bounds]) => {
+			const at = quote(chTimestamp(20 * SECOND_MS))
+			return `(${quote(UNITS_ORG)}, 'api', ${quote(METRIC)}, ${quote(unit)}, ${at}, ${at}, 2, 2, [1, 1], [${bounds}], 1, map('deployment.environment', ${quote(environment)}))`
+		})
+		db.exec(
+			`INSERT INTO metrics_histogram (OrgId, ServiceName, MetricName, MetricUnit, StartTimeUnix, TimeUnix, Count, Sum, BucketCounts, ExplicitBounds, AggregationTemporality, ResourceAttributes) VALUES ${Arr.join(unitRows, ", ")}`,
+		)
+		// Cumulative, exported every minute at -10s, 50s, 110s...: the gap is wider than a 6s time bucket.
+		insertHistograms(db, [
+			explicit(SLOW_EXPORT_ORG, {
+				observations: SPREAD,
+				temporality: "cumulative",
+				intervalMs: MINUTE_MS,
+			}),
+		])
 	}
 
 	const read = (org: string, input: Partial<MetricDistributionInput> = {}) => {
@@ -624,6 +648,31 @@ describeWithChdb("histogram distribution and exemplars", () => {
 			[0, [2, 1, 0, 1]],
 			[MINUTE_MS, [1, 3, 1, 2]],
 		])
+	})
+
+	test("the agent read takes the unit from the datapoints it read, not from the service's catalog row", async () => {
+		const found = async (input: Partial<MetricDistributionInput>) => {
+			const result = await read(UNITS_ORG, input)
+			if (result._tag !== "found") throw new Error(`expected a distribution, got ${result._tag}`)
+			return result
+		}
+		expect((await found({ environment: "production" })).unit).toBe("s")
+		expect((await found({ environment: "staging" })).unit).toBe("ms")
+		// Both environments merged: two units on the datapoints, so no single label.
+		const merged = await found({})
+		expect(merged.unit).toBe("")
+		expect(Arr.sort(merged.declaredUnits, Order.String)).toEqual(["ms", "s"])
+	})
+
+	test("the agent read counts the same observations at a time bucket narrower than the export gap", async () => {
+		const total = async (bucketSeconds: number) => {
+			const result = await read(SLOW_EXPORT_ORG, { bucketSeconds })
+			if (result._tag !== "found") throw new Error(`expected a distribution, got ${result._tag}`)
+			return Arr.reduce(result.buckets, 0, (sum, bucket) => sum + bucket.count)
+		}
+		// Every SPREAD observation is exported by the 170s sample; none precede the -10s one.
+		expect(await total(60)).toBe(SPREAD.length)
+		expect(await total(6)).toBe(SPREAD.length)
 	})
 
 	test("the agent read keeps to one service when asked", async () => {

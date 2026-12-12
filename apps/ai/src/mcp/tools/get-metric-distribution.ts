@@ -300,7 +300,7 @@ export function registerGetMetricDistributionTool(server: McpToolRegistrar) {
 				[
 					"Unit",
 					output.conflictingUnits !== undefined
-						? `not labelled: declared as ${Arr.join(
+						? `not labelled: recorded as ${Arr.join(
 								Arr.map(output.conflictingUnits, (unit) => untrustedName(unit, 40)),
 								" and ",
 							)}`
@@ -372,7 +372,7 @@ export function registerGetMetricDistributionTool(server: McpToolRegistrar) {
 				"Running share: the share of observations in that range and every range listed above it. Where it reaches 50%, 95% and 99% is a bucket edge, not an interpolated percentile: query_data source=metrics metric=p95 estimates inside the bucket.",
 				...(output.conflictingUnits !== undefined
 					? [
-							"The metric is declared with more than one unit, and the catalog does not say which series use which, so the bounds carry no unit and series in different units may be merged here. Filter by service to read one unit.",
+							"The datapoints read here were recorded in more than one unit, so the bounds carry no unit and ranges from different units are merged. Filter by service, environment or attribute_key to read one unit.",
 						]
 					: output.unit === ""
 						? [
@@ -484,6 +484,8 @@ export function registerGetMetricDistributionTool(server: McpToolRegistrar) {
 							),
 							attribute_key: output.filters.attributeKey,
 							attribute_value: output.filters.attributeValue,
+							// This read filtered datapoint labels; unscoped, the chart could resolve the key to a resource attribute.
+							attribute_scope: output.filters.attributeKey === undefined ? undefined : "span",
 						},
 						"p95 over time, interpolated inside the bucket",
 					),
