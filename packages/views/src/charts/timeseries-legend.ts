@@ -15,6 +15,8 @@ export interface SeriesMark {
 export interface LegendSeries {
 	readonly key: string
 	readonly label: string
+	/** What the legend prints when it is not the label, which stays the name a series hides by. */
+	readonly name?: string | undefined
 	readonly color: string
 	readonly mark?: SeriesMark | undefined
 }

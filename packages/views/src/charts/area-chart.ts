@@ -48,7 +48,7 @@ export interface AreaChartInputs {
 	readonly seriesStats?: boolean
 	/** Thresholds, log scale and soft bounds. */
 	readonly axis?: TimeseriesAxisSpec | undefined
-	/** Tooltip names by series key; the colour and legend still follow the key. */
+	/** Tooltip and legend names by series key; the colour and what a series hides by still follow the key. */
 	readonly seriesLabels?: Readonly<Record<string, string>> | undefined
 	/** Report the plot's geometry (`Chart.Model.plot`) for an overlay the page draws beside the chart. */
 	readonly reportPlot?: boolean
@@ -76,6 +76,7 @@ export const areaChartParts = (model: Model, inputs: AreaChartInputs) => {
 	const series = Arr.map(definitions, (definition) => ({
 		key: definition.chartKey,
 		label: definition.rawKey,
+		name: inputs.seriesLabels?.[definition.rawKey],
 		color: colors[definition.chartKey] ?? SERIES_FALLBACK_COLOR,
 	}))
 	const legend: TimeseriesLegendInputs = {

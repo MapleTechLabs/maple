@@ -33,6 +33,7 @@ export function registerQueryPromqlTool(server: McpToolRegistrar) {
 			),
 			instant: P.optionalFlag("Evaluate once at end_time instead of over the window (default false)"),
 		}),
+		untrustedOutput: true,
 		hints: { readOnly: true },
 		permission: "telemetry:read",
 		phrases: ["Running a PromQL query", "Querying metrics"],

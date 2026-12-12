@@ -68,13 +68,102 @@ configs and plain `.js`.
 
 ## `effect-strict` plugin
 
-| Rule                   | Why                                                                     |
-| ---------------------- | ----------------------------------------------------------------------- |
-| `no-try-catch`         | Failures go through the typed error channel (`Effect.try`, `catchTag`). |
-| `no-effect-die`        | And not through defects; a real defect gets a disable line with reason. |
-| `no-date-parse`        | A zone-less timestamp is read in the host timezone.                     |
-| `no-record-string-any` | The worst `any`; generic constraints are allowed.                       |
-| `no-react-use-effect`  | Option `allowFiles` names your mount hook.                              |
+| Rule                      | Why                                                                     |
+| ------------------------- | ----------------------------------------------------------------------- |
+| `no-try-catch`            | Failures go through the typed error channel (`Effect.try`, `catchTag`). |
+| `no-effect-die`           | And not through defects; a real defect gets a disable line with reason. |
+| `no-date-parse`           | A zone-less timestamp is read in the host timezone.                     |
+| `no-record-string-any`    | The worst `any`; generic constraints are allowed.                       |
+| `no-react-use-effect`     | Option `allowFiles` names your mount hook.                              |
+| `no-manual-undefined-map` | `Option`, not `x === undefined ? undefined : f(x)`. Autofixable.        |
+
+### `no-manual-undefined-map`
+
+```ts
+...(params.service === undefined ? undefined : { service: params.service }) // reported
+...(params.service !== undefined && { service: params.service })           // reported
+...Option.match(Option.fromUndefinedOr(params.service), {                  // the fix
+	onNone: () => undefined,
+	onSome: (service) => ({ service }),
+})
+
+limit === undefined ? undefined : clamp(limit)                       // reported
+Option.getOrUndefined(Option.map(Option.fromUndefinedOr(limit), clamp)) // the fix
+```
+
+The fix is for a value that arrives optional. One that starts as an `Option` (a CLI flag, a decoded
+field) stays one: type the parameter that receives it `Option.Option<T>` and pass it through.
+Unwrapping it with `getOrUndefined` only to wrap it again at the next function is the same hand-rolled
+mapping, moved.
+
+A branch that is one call to a plain function (`clamp(limit)`, `Str.trim(name)`) passes the function
+itself. A member is passed bare only from a module of `effect` (`Str`, or `import * as Str from
+"effect/String"`) or a global like `Math`; a member of anything else keeps its arrow, since it may
+read `this`. A `const` keeps its arrow too when it could be read before it is set: declared
+further down or in a `case`, or called from a function declaration, which can run before the lines
+above it.
+
+`oxlint --fix` rewrites the sites it reports and adds the import; run it until nothing changes,
+since nested sites and the import take a pass each. A site keeps its report without a fix when a
+comment would be lost, `Option` already names something else in the file, or the file may not be a
+module (`.cjs`, `.cts`, or any file but `.mjs` and `.mts` with no `import` or `export`: CommonJS
+cannot take the import, and a script would stop sharing its top-level names); its message then says why and
+asks for a rewrite by hand. It reports only
+what it can rewrite, so these pass:
+
+- a branch that never reads the checked value: that is a condition, not a map;
+- a branch that awaits or yields;
+- a branch that reads other parts of the checked object: the check may be narrowing it, and a
+  callback would lose that;
+- a branch that calls the checked member as a method (it would lose its `this`; `value.method?.()`
+  is the fix there) or writes to it;
+- a variable that is assigned again after its declaration: the branch may change it before it
+  reads it, and a callback parameter holds the value from the check;
+- a branch that reads the checked member from a function or class it creates, for the same reason;
+- an enum member under a direct `as const`, which a parameter cannot carry;
+- a branch that calls `eval` directly, which reads the names around it;
+- an index that is not a literal (`rows[i]`) and `null` checks.
+
+A value that is already an `Option` needs no `Option.fromUndefinedOr`.
+
+A member is read once by the rewrite, at the check, and once per mention before it. That differs
+for a getter with side effects, and for a branch that changes the member through another name
+before it reads it.
+
+The rule has no type information, so a rewrite can stop typechecking in three cases: a literal union
+TypeScript inferred widens to `string` through a generic call (annotate the callback or add
+`as const`), the branch relied on a narrowing of some other value, or the value is a bare type
+parameter. Keep the ternary there with an `oxlint-disable-next-line` and the reason.
+
+To adopt it in a codebase with existing sites, build the rule from its factory and give each file
+an allowance: the count it has, or `[least, most]` while other branches still change it. A file
+over its allowance has every site reported; a file under it is reported once, so the allowance is
+lowered and only shrinks (`staleHint` is appended to that report). Sites under an `oxlint-disable`
+comment are not counted (set `respectEslintDisableDirectives: false`, as `base.json` does, so the
+`eslint-disable` spelling does not hide a counted site):
+
+```js
+import { noManualUndefinedMap } from "@maple-dev/oxlint-config/plugins/undefined-map.mjs"
+
+export default {
+	meta: { name: "local" },
+	rules: { "no-manual-undefined-map": noManualUndefinedMap({ allowanceFor: (filename) => 0 }) },
+}
+```
+
+The preset's own copy of the rule has no allowances, so turn it off where the local one runs:
+
+```jsonc
+// .oxlintrc.json
+{
+	"extends": ["./node_modules/@maple-dev/oxlint-config/effect.json"],
+	"jsPlugins": ["./lint/local.mjs"],
+	"rules": {
+		"effect-strict/no-manual-undefined-map": "off",
+		"local/no-manual-undefined-map": "error",
+	},
+}
+```
 
 ## Maintaining
 

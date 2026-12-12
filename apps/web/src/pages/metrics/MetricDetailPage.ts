@@ -35,11 +35,14 @@ import { TimeRangePicker, TimeRangePickerEvents } from "../../kit/TimeRangePicke
 import { ReadWhereKeyValues } from "../../queries/where-values"
 import { LoadChartRuntime, ReadThemeColors } from "../../queries/chart-env"
 import {
+	type AttributeKeysArgs,
 	type DraftArgs,
 	GetMetricAttributeKeys,
 	GetMetricBreakdown,
 	GetMetricDistribution,
 	GetMetricExemplars,
+	GetMetricResourceKeys,
+	GetMetricScopes,
 	GetMetricTimeseries,
 	ReadDashboardChoices,
 } from "../../queries/metric-detail"
@@ -54,6 +57,7 @@ import {
 	buildBreakdownDraft,
 	buildMetricExplorerDraft,
 	type CatalogSummary,
+	chartComparison,
 	chartQuery,
 	SERVICE_KEY,
 	summarizeCatalogRows,
@@ -190,6 +194,24 @@ export const pickedCellSeed = (
 			}
 }
 
+/** The metric over the window, for the reads the filters do not narrow: its keys and its scopes. */
+const catalogArgs = (
+	props: MetricDetailProps,
+	windowRead: AsyncResult.AsyncResult<{ readonly window: ResolvedWindow }, unknown>,
+	catalog: AsyncResult.AsyncResult<ReadonlyArray<MetricRow>, unknown>,
+): AttributeKeysArgs | undefined => {
+	const window = windowOf(windowRead)
+	const summary = summaryFrom(catalog, props)
+	return window === null || summary === null
+		? undefined
+		: {
+				orgId: props.context.orgId,
+				...window,
+				metricName: summary.metricName,
+				metricType: summary.metricType,
+			}
+}
+
 /** The page's reads; each one's args come from the URL, the window and the catalog summary. */
 const MetricDetailDef = Html.component({
 	name: "MetricDetailPage",
@@ -224,18 +246,15 @@ const MetricDetailDef = Html.component({
 		},
 		attributeKeys: {
 			query: GetMetricAttributeKeys,
-			args: ({ props, queries }) => {
-				const window = windowOf(queries.window)
-				const summary = summaryFrom(queries.catalog, props)
-				return window === null || summary === null
-					? undefined
-					: {
-							orgId: props.context.orgId,
-							...window,
-							metricName: summary.metricName,
-							metricType: summary.metricType,
-						}
-			},
+			args: ({ props, queries }) => catalogArgs(props, queries.window, queries.catalog),
+		},
+		resourceKeys: {
+			query: GetMetricResourceKeys,
+			args: ({ props, queries }) => catalogArgs(props, queries.window, queries.catalog),
+		},
+		scopes: {
+			query: GetMetricScopes,
+			args: ({ props, queries }) => catalogArgs(props, queries.window, queries.catalog),
 		},
 		timeseries: {
 			query: GetMetricTimeseries,
@@ -248,6 +267,7 @@ const MetricDetailDef = Html.component({
 							orgId: props.context.orgId,
 							...window,
 							query: chartQuery(buildMetricExplorerDraft(summary, props.search)),
+							comparison: chartComparison(props.search.compare),
 						}
 			},
 		},
@@ -339,6 +359,7 @@ const stateOf = (props: MetricDetailProps, model: MetricDetailModel, queries: Qu
 			? GROUP_BY_NONE_LABEL
 			: props.search.groupBy,
 	breakdownKey: breakdownKeyOf(props.search),
+	comparison: props.search.compare ?? "none",
 	window: windowOf(queries.window),
 	nowMs: AsyncResult.isSuccess(queries.window) ? queries.window.value.nowMs : 0,
 	timeZone: props.context.timeZone,
@@ -349,6 +370,8 @@ const stateOf = (props: MetricDetailProps, model: MetricDetailModel, queries: Qu
 	selectedCell: liveSelectedCell(props, model, queries),
 	copyLinkStatus: model.copyLink.status,
 	attributeKeys: queries.attributeKeys,
+	resourceKeys: queries.resourceKeys,
+	scopes: queries.scopes,
 	timeseries: queries.timeseries,
 	breakdown: queries.breakdown,
 	exemplars: queries.exemplars,
@@ -411,7 +434,7 @@ const Content = (
 						chartUnitFromOtel(summary.unit, summary.metricName),
 						showsDistribution(props.search, summary),
 					),
-					MetricBreakdown(h, state, draft),
+					MetricBreakdown(h, state, draft, summary.unit),
 				),
 				MetadataPanel(h, state, summary),
 			),
@@ -448,6 +471,15 @@ const isSearchAggregation = Schema.is(MetricSearchAggregation)
 const navigateTo = (props: MetricDetailProps, search: Search, isReplace = true) =>
 	Navigate.make({ url: metricHref(props.metricName, search), isReplace })
 
+/**
+ * The URL's search with the Where box as typed. A pick inside the box's debounce would otherwise
+ * navigate with the old filter, and the route read would then put that back over the typed one.
+ */
+const searchWithWhereDraft = (props: MetricDetailProps, whereInput: string): Search => ({
+	...props.search,
+	where: whereInput === "" ? undefined : whereInput,
+})
+
 export const metricDetailImpl = {
 	init: ($) => $.set(entryModel($.props)),
 	update: {
@@ -455,18 +487,34 @@ export const metricDetailImpl = {
 			href === $.model.routeHref
 				? $.model
 				: $.evolve({ routeHref: href, whereInput: where, stepInput: step }),
+		// Each pick carries the Where draft and, with a new generation, drops its pending debounce.
 		PickedAggregation: ($, { value }) =>
 			isSearchAggregation(value)
-				? $.run(navigateTo($.props, { ...$.props.search, agg: value }))
+				? $.evolve({ whereGeneration: $.model.whereGeneration + 1 }).run(
+						navigateTo($.props, {
+							...searchWithWhereDraft($.props, $.model.whereInput),
+							agg: value,
+						}),
+					)
 				: $.model,
 		PickedGroupBy: ($, { value }) =>
-			$.run(
+			$.evolve({ whereGeneration: $.model.whereGeneration + 1 }).run(
 				navigateTo($.props, {
-					...$.props.search,
+					...searchWithWhereDraft($.props, $.model.whereInput),
 					groupBy: value === GROUP_BY_NONE_LABEL ? undefined : value,
 				}),
 			),
-		PickedBreakdownKey: ($, { value }) => $.run(navigateTo($.props, { ...$.props.search, bd: value })),
+		PickedComparison: ($, { value }) =>
+			$.evolve({ whereGeneration: $.model.whereGeneration + 1 }).run(
+				navigateTo($.props, {
+					...searchWithWhereDraft($.props, $.model.whereInput),
+					compare: value === "previous_period" ? value : undefined,
+				}),
+			),
+		PickedBreakdownKey: ($, { value }) =>
+			$.evolve({ whereGeneration: $.model.whereGeneration + 1 }).run(
+				navigateTo($.props, { ...searchWithWhereDraft($.props, $.model.whereInput), bd: value }),
+			),
 		RequestedWhere: ($, { expression }) => {
 			const whereGeneration = $.model.whereGeneration + 1
 			return $.evolve({ whereInput: expression, whereGeneration }).run(
@@ -476,19 +524,11 @@ export const metricDetailImpl = {
 		// A new generation drops the pending debounce, so the where navigates once.
 		SubmittedWhere: ($) =>
 			$.evolve({ whereGeneration: $.model.whereGeneration + 1 }).run(
-				navigateTo($.props, {
-					...$.props.search,
-					where: $.model.whereInput === "" ? undefined : $.model.whereInput,
-				}),
+				navigateTo($.props, searchWithWhereDraft($.props, $.model.whereInput)),
 			),
 		CompletedWhereDebounce: ($, { generation }) =>
 			generation === $.model.whereGeneration
-				? $.run(
-						navigateTo($.props, {
-							...$.props.search,
-							where: $.model.whereInput === "" ? undefined : $.model.whereInput,
-						}),
-					)
+				? $.run(navigateTo($.props, searchWithWhereDraft($.props, $.model.whereInput)))
 				: $.model,
 		ChangedStepInput: ($, { value }) => $.evolve({ stepInput: value }),
 		CommittedStepInput: ($) =>
@@ -586,6 +626,7 @@ export const metricDetailImpl = {
 							dashboardId,
 							draft: buildMetricExplorerDraft(summary, $.props.search),
 							declaredUnit: summary.unit,
+							comparison: chartComparison($.props.search.compare),
 						}),
 					)
 		},
@@ -602,6 +643,7 @@ export const metricDetailImpl = {
 							name,
 							draft: buildMetricExplorerDraft(summary, $.props.search),
 							declaredUnit: summary.unit,
+							comparison: chartComparison($.props.search.compare),
 							timeRange: explorerTimeRangeOf($.props.search, DETAIL_DEFAULT_PRESET),
 						}),
 					)
@@ -784,6 +826,8 @@ export const metricDetailLayers = [
 	ResolveMetricsWindow.layer,
 	ListMetrics.layer,
 	GetMetricAttributeKeys.layer,
+	GetMetricResourceKeys.layer,
+	GetMetricScopes.layer,
 	GetMetricTimeseries.layer,
 	GetMetricBreakdown.layer,
 	GetMetricExemplars.layer,

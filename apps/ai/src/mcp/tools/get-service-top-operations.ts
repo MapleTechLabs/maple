@@ -50,6 +50,7 @@ export function registerGetServiceTopOperationsTool(server: McpToolRegistrar) {
 			limit: P.limit({ default: 20, max: 500, noun: "operations" }),
 		}),
 		aliases: P.SERVICE_ALIASES,
+		untrustedOutput: true,
 		hints: { readOnly: true },
 		permission: "telemetry:read",
 		phrases: ["Finding top operations", "Ranking a service's operations"],

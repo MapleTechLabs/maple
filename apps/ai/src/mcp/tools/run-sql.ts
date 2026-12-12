@@ -231,13 +231,14 @@ const runSqlSchema = Schema.Struct({
 })
 
 const runSqlDescription =
-	"Run one read-only ClickHouse SELECT against Maple's own telemetry warehouse (this org's traces, logs, metrics) and return its rows: " +
+	"Run one read-only ClickHouse SELECT against Maple's own telemetry warehouse (this org's traces, logs, metrics, profiles) and return its rows: " +
 	`at most ${MAX_RAW_SQL_RESULT_ROWS} are fetched and the first ${MAX_RENDERED_ROWS} rendered, with the count reported. ` +
 	"The general way to ask the warehouse a question: aggregates over several attributes, conditional counts, text matching, joins, row listings, and testing SQL for a raw_sql widget. " +
 	"query_data answers a plain timeseries or top-N without SQL. " +
 	"The SQL must AND in `$__orgFilter`; macros are listed on `sql`. " +
-	"Spans are in `traces` (no otel_spans/spans table), log lines in `logs`; also metrics_sum/metrics_gauge/metrics_histogram, " +
-	"error_events, session_replays, product_events and *_hourly/*_minutely rollups. " +
+	"Spans are in `traces` (no otel_spans/spans table; span events and links are arrays on it, read with ARRAY JOIN), log lines in `logs`; " +
+	"metric points in metrics_sum/metrics_gauge/metrics_histogram/metrics_exponential_histogram (metric_catalog lists the metrics), " +
+	"continuous profiling stacks in `profiles`; also error_events, session_replays, product_events and *_hourly/*_minutely rollups. " +
 	"Select 64-bit IDs and hashes as toString(col). Attribute columns are Map(String, String): SpanAttributes['http.route'], never JSON* functions. " +
 	"In traces the name is SpanName, StatusCode is 'Ok'/'Error' and Duration is nanoseconds. " +
 	"trace_list_mv is one root span per trace with HttpRoute/HttpMethod/HttpStatusCode (a String) columns and no attribute maps or ParentSpanId. " +

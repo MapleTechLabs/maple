@@ -52,6 +52,7 @@ export function registerServiceDeploymentsTool(server: McpToolRegistrar) {
 			limit: P.limit({ default: 100, max: CH.RELEASES_LIST_CAP, noun: "service versions" }),
 		}),
 		aliases: P.SERVICE_ALIASES,
+		untrustedOutput: true,
 		hints: { readOnly: true },
 		permission: "telemetry:read",
 		phrases: ["Checking deployed versions", "Comparing releases"],

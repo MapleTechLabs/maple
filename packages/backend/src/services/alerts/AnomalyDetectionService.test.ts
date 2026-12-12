@@ -34,6 +34,8 @@ const asOrgId = Schema.decodeUnknownSync(OrgId)
 const asIncidentId = Schema.decodeUnknownSync(AnomalyIncidentId)
 const decodeTimestamp = Schema.decodeUnknownSync(Timestamp)
 
+/** A baseline history older than the 7-day window: the whole week counts. */
+const WEEK_OLD_HISTORY = "2020-01-01 00:00:00"
 const ORG = asOrgId("org_anomaly_counts")
 const OTHER_ORG = asOrgId("org_anomaly_counts_other")
 
@@ -842,6 +844,7 @@ describe("AnomalyDetectionService.runTick baseline resolve races", () => {
 										totalCount: 336,
 										medianNonzeroHourly: 2,
 										maxHourly: 4,
+										firstHour: WEEK_OLD_HISTORY,
 									},
 								]
 							: []
@@ -984,6 +987,7 @@ describe("AnomalyDetectionService.runTick re-keyed fingerprint baseline", () => 
 			totalCount,
 			medianNonzeroHourly: 200,
 			maxHourly: 200,
+			firstHour: WEEK_OLD_HISTORY,
 		})
 		const warehouse = makeWarehouseServiceStub({
 			crossOrgQuery: (_tenant, compiled) =>

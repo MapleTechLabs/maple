@@ -41,6 +41,7 @@ export function registerListMetricsTool(server: McpToolRegistrar) {
 			limit: P.limit({ default: 50, max: 500, noun: "metrics" }),
 		}),
 		aliases: P.SERVICE_ALIASES,
+		untrustedOutput: true,
 		hints: { readOnly: true },
 		permission: "telemetry:read",
 		phrases: ["Listing metrics", "Looking up metrics"],

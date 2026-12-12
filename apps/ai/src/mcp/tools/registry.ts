@@ -319,6 +319,8 @@ const findDefinition = (name: string): MapleToolDefinition | undefined => {
 export const readToolCall = (
 	name: string,
 	input: unknown,
+	/** The clock relative bounds (`-15m`) and lookbacks resolve against; without it they do not decode. */
+	nowMs?: number,
 ):
 	| {
 			readonly args: Readonly<Record<string, unknown>>
@@ -337,7 +339,7 @@ export const readToolCall = (
 		return { args: isArgumentRecord(call.input) ? call.input : {}, unknown: [], decodes: false }
 	}
 	const { target: definition, input: args } = resolved.success
-	const normalized = normalizeFor(definition, args)
+	const normalized = normalizeFor(definition, args, nowMs)
 	return {
 		args: isArgumentRecord(normalized.args) ? normalized.args : {},
 		...("action" in definition ? { action: definition.action } : undefined),

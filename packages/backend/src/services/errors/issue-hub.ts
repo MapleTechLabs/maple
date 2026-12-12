@@ -1,19 +1,19 @@
 import { randomUUID } from "node:crypto"
-import type { AlertSeverity, OrgId, WorkflowState } from "@maple/domain/http"
-import {
-	ActorId,
-	type AlertIncidentId,
-	type AlertRuleId,
-	ErrorIssueEventId,
-	ErrorIssueId,
-} from "@maple/primitives"
+import type { AlertSeverity, OrgId } from "@maple/domain/http"
+import { ActorId, type AlertIncidentId, type AlertRuleId, ErrorIssueId } from "@maple/primitives"
 import * as PG from "@maple-dev/effect-orm/postgres"
-import { AlertIncidents, ErrorIssueEvents, ErrorIssues, type ErrorIssueRow } from "@maple/db/tables"
+import { AlertIncidents, ErrorIssues, type ErrorIssueRow } from "@maple/db/tables"
 import { Clock, Effect, Option, Schema } from "effect"
 import { Database } from "@maple/backend/platform/DatabaseLive"
 import type { MaybeEnqueueTriageInput } from "./ai-triage-enqueue"
 import { issueSeverityFromAlert } from "./severity-map"
 import { ensureAgentActorRow } from "./agent-actor-row"
+import {
+	insertDetectedIssue,
+	refreshDetectedIssue,
+	insertDetectorEvent,
+	type DetectorEvent,
+} from "./detected-issue"
 import { issueReopenFor, snoozeHolds } from "@maple/domain/error-issue-lifecycle"
 import { applyIssueReopen } from "./issue-reopen"
 import { SYSTEM_ALERTS_AGENT_NAME } from "@maple/domain/system-agents"
@@ -27,7 +27,6 @@ import { summarizeCause } from "@maple/backend/platform/describe-cause"
  */
 
 const decodeIssueId = Schema.decodeUnknownSync(ErrorIssueId)
-const decodeEventId = Schema.decodeUnknownSync(ErrorIssueEventId)
 
 /**
  * Synthetic dedupe key for alert-backed issues. Real error fingerprints are
@@ -148,41 +147,17 @@ export const upsertAlertIssue: (
 			// scheduler ticks can both miss the fingerprint and both insert. Without
 			// the conflict clause the loser raises `error_issues_org_fp_idx`.
 			const claimed = yield* database.execute((db) =>
-				db.run(
-					PG.insertInto(ErrorIssues)
-						.values({
-							id: candidateId,
-							orgId: input.orgId,
-							kind: "alert",
-							sourceRefJson,
-							fingerprintHash,
-							serviceName: input.serviceName,
-							exceptionType: input.ruleName,
-							exceptionMessage: describeIncident(input),
-							errorLabel: input.ruleName,
-							topFrame: "",
-							workflowState: "triage",
-							priority: 3,
-							severity: issueSeverityFromAlert(input.severity),
-							severitySource: "detector",
-							assignedActorId: null,
-							leaseHolderActorId: null,
-							leaseExpiresAt: null,
-							claimedAt: null,
-							notes: null,
-							firstSeenAt: input.timestamp,
-							lastSeenAt: input.timestamp,
-							occurrenceCount: 1,
-							resolvedAt: null,
-							resolvedByActorId: null,
-							snoozeUntil: null,
-							archivedAt: null,
-							createdAt: input.timestamp,
-							updatedAt: input.timestamp,
-						})
-						.onConflictDoNothing({ target: ["orgId", "fingerprintHash"] })
-						.returning("id"),
-				),
+				insertDetectedIssue(db, candidateId, {
+					orgId: input.orgId,
+					timestamp: input.timestamp,
+					sourceRefJson,
+					fingerprintHash,
+					kind: "alert",
+					serviceName: input.serviceName,
+					title: input.ruleName,
+					description: describeIncident(input),
+					severity: issueSeverityFromAlert(input.severity),
+				}),
 			)
 
 			const insertedId = claimed[0]?.id
@@ -224,17 +199,12 @@ export const upsertAlertIssue: (
 			}
 
 			yield* database.execute((db) =>
-				db.run(
-					PG.update(ErrorIssues)
-						.set(($) => ({
-							lastSeenAt: input.timestamp,
-							occurrenceCount: $.occurrenceCount.add(1),
-							exceptionMessage: describeIncident(input),
-							sourceRefJson,
-							updatedAt: input.timestamp,
-						}))
-						.where(($) => [$.orgId.eq(input.orgId), $.id.eq(prior.id)]),
-				),
+				refreshDetectedIssue(db, prior.id, {
+					orgId: input.orgId,
+					timestamp: input.timestamp,
+					sourceRefJson,
+					description: describeIncident(input),
+				}),
 			)
 			// Backfill the detector severity only while severity is still unset
 			// (precedence: manual > ai > detector).
@@ -405,27 +375,10 @@ const recordIssueEvent = Effect.fn("IssueHub.recordIssueEvent")(function* (
 	issueId: ErrorIssueId,
 	actorId: ActorId,
 	type: "created" | "state_change" | "regression",
-	opts: {
-		readonly fromState?: WorkflowState
-		readonly toState?: WorkflowState
-		readonly payload?: Record<string, unknown>
-		readonly timestamp: number
-	},
+	opts: DetectorEvent & { readonly timestamp: number },
 ) {
 	const database = yield* Database
 	yield* database.execute((db) =>
-		db.run(
-			PG.insertInto(ErrorIssueEvents).values({
-				id: decodeEventId(randomUUID()),
-				orgId,
-				issueId,
-				actorId,
-				type,
-				fromState: opts.fromState ?? null,
-				toState: opts.toState ?? null,
-				payloadJson: opts.payload ?? {},
-				createdAt: opts.timestamp,
-			}),
-		),
+		insertDetectorEvent(db, orgId, issueId, actorId, type, opts.timestamp, opts),
 	)
 })

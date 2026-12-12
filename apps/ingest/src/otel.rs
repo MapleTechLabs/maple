@@ -224,6 +224,7 @@ pub fn rejection_loses_data(error_type: &str) -> bool {
             | "rules_scan_budget"
             | "row_expansion"
             | "rows_exceed_queue"
+            | "encode"
     )
 }
 
@@ -376,6 +377,8 @@ pub fn parse_internal_span(payload_format: &'static str, signal_path: &'static s
         "maple.ingest.payload_format" = payload_format,
         "maple.signal" = signal_path,
         "maple.ingest.item_count" = Empty,
+        // OTLP/JSON items left out of the request because they did not decode.
+        "maple.ingest.undecodable_items" = Empty,
         "maple.ingest.decode_heap_estimate" = Empty,
     )
 }

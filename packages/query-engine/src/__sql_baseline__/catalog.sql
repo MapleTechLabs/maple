@@ -347,13 +347,14 @@ SELECT
         LIMIT 50
         FORMAT JSON
 
--- builder:anomaly:anomalyErrorSpikeBaselineQuery:default  [0f846de3]
+-- builder:anomaly:anomalyErrorSpikeBaselineQuery:default  [919bb7c7]
 SELECT
           hourly.fingerprintHash AS fingerprintHash,
           hourly.deploymentEnv AS deploymentEnv,
           sum(hourly.hourCount) AS totalCount,
           quantile(0.5)(hourly.hourCount) AS medianNonzeroHourly,
-          max(hourly.hourCount) AS maxHourly
+          max(hourly.hourCount) AS maxHourly,
+          min(hourly.h) AS firstHour
         FROM (SELECT
           toString(error_events_by_time.FingerprintHash) AS fingerprintHash,
           error_events_by_time.DeploymentEnv AS deploymentEnv,
@@ -26744,13 +26745,13 @@ SELECT
         LIMIT 50
         FORMAT JSON
 
--- pipe:list_metrics:default:baseline  [5f2ca142]
+-- pipe:list_metrics:default:baseline  [4f9da06a]
 SELECT
           metric_catalog.MetricName AS metricName,
           metric_catalog.MetricType AS metricType,
           metric_catalog.ServiceName AS serviceName,
           any(metric_catalog.MetricDescription) AS metricDescription,
-          any(metric_catalog.MetricUnit) AS metricUnit,
+          argMaxIf(MetricUnit, Hour, MetricUnit != '') AS metricUnit,
           sum(metric_catalog.DataPointCount) AS dataPointCount,
           min(metric_catalog.FirstSeen) AS firstSeen,
           max(metric_catalog.LastSeen) AS lastSeen,
@@ -31040,6 +31041,21 @@ SELECT
           AND logs_aggregates_hourly.ServiceName = 'api'
         GROUP BY bucket, groupName
         ORDER BY bucket ASC, groupName ASC
+        FORMAT JSON
+
+-- spec:metric-scopes:baseline  [8de4581e]
+SELECT
+          metrics_sum.ScopeName AS scopeName,
+          metrics_sum.ScopeVersion AS scopeVersion,
+          count() AS usageCount
+        FROM metrics_sum
+        WHERE metrics_sum.OrgId = 'org_sql_catalog'
+          AND metrics_sum.MetricName = 'http.server.requests'
+          AND metrics_sum.TimeUnix >= '2026-01-01 10:30:00'
+          AND metrics_sum.TimeUnix <= '2026-01-03 14:15:00'
+        GROUP BY scopeName, scopeVersion
+        ORDER BY usageCount DESC
+        LIMIT 20
         FORMAT JSON
 
 -- spec:metrics-breakdown:baseline  [21c151b6]

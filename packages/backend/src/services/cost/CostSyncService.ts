@@ -25,7 +25,7 @@ import { Database } from "@maple/backend/platform/DatabaseLive"
 import { makeDbExecute, makePersistenceErrorMapper } from "@maple/backend/platform/db-execute"
 import { ALERTING_SYSTEM_USER_ID, systemTenant } from "@maple/backend/services/auth/system-tenant"
 import { WarehouseQueryService } from "@maple/backend/services/warehouse/WarehouseQueryService"
-import { leaseClaimable, leaseStillOurs } from "../integrations/lease"
+import { leaseClaimable, leaseStillOurs, nextImportBackoffMs } from "../integrations/lease"
 import { pollFleet } from "../integrations/poll-fleet"
 import type { CostProviderAdapter, CostProviderError } from "./CostProvider"
 import { reconcileAwsCostSources } from "./aws-cost-sources"
@@ -65,9 +65,6 @@ import {
 
 /** Longer than the lane's 270-second deadline, so a live tick never loses its claim. */
 const LEASE_MS = 20 * 60_000
-/** Backoff after a claim: doubles per consecutive failure, up to a day. */
-const BACKOFF_BASE_MS = 15 * 60_000
-const BACKOFF_MAX_MS = 24 * 60 * 60_000
 /** `not_ready` and `auth` need the customer to change something: the source sits out at least this long. */
 const SETUP_HOLD_MS = 6 * 60 * 60_000
 /** A throttled provider sits the source out at least this long. */
@@ -144,10 +141,6 @@ interface SyncProgress {
 	/** Another tick holds the row now (or it is gone): nothing more is written. */
 	readonly leaseLost: boolean
 }
-
-/** The backoff a claim sets: 15 minutes doubled per consecutive failure, capped at a day. */
-const nextBackoffMs = (consecutiveFailures: number): number =>
-	Math.min(BACKOFF_MAX_MS, BACKOFF_BASE_MS * 2 ** Math.min(consecutiveFailures, 16))
 
 /** How long a failure holds the source at least; the claim's backoff stands when it is longer. */
 const holdMs = (reason: FailureReason): number =>
@@ -338,7 +331,7 @@ export class CostSyncService extends Context.Service<CostSyncService, CostSyncSe
 						PG.update(CostSources)
 							.set({
 								leaseUntil: now + LEASE_MS,
-								nextAttemptAt: now + nextBackoffMs(candidate.consecutiveFailures),
+								nextAttemptAt: now + nextImportBackoffMs(candidate.consecutiveFailures),
 								consecutiveFailures: candidate.consecutiveFailures + 1,
 								updatedAt: now,
 							})
@@ -581,8 +574,8 @@ export class CostSyncService extends Context.Service<CostSyncService, CostSyncSe
 					// first is not a failing source: its count starts over and the rest waits the base backoff.
 					const progressed = progress.advanced > 0
 					const backoffUntil = progressed
-						? now + BACKOFF_BASE_MS
-						: (source.nextAttemptAt ?? now + BACKOFF_BASE_MS)
+						? now + nextImportBackoffMs(0)
+						: (source.nextAttemptAt ?? now + nextImportBackoffMs(0))
 					yield* finish(
 						source,
 						{

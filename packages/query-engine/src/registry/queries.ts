@@ -296,6 +296,7 @@ export const listMetrics = defineQuery({
 				serviceName: payload.service,
 				metricType: payload.metricType,
 				search: payload.search,
+				exactName: payload.exactName,
 				limit: payload.limit,
 				offset: payload.offset,
 			}),

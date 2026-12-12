@@ -23,6 +23,7 @@ const harness = (machineAt: (x: number) => string | null, duck: DuckClick | null
 			const hit = machineAt(event.offsetX)
 			return hit === null ? [] : [hit]
 		},
+		activateSpot: () => false,
 		pickDuck: () => (duck === null ? null : () => duck),
 		pickGround: () => null,
 		selectedId: () => (selected === "" ? null : selected),
@@ -67,6 +68,21 @@ describe("selectTool", () => {
 		const pan = harness(() => null)
 		press(pan.context, at(80, 80), at(83, 80))
 		expect([miss.log, pan.log]).toEqual([["select:none"], []])
+	})
+
+	it("lets a landmark absorb a tap while leaving pans and machine clicks alone", () => {
+		const { context, log } = harness(onA, null, "b")
+		const island = {
+			...context,
+			activateSpot: () => {
+				log.push("landmark")
+				return true
+			},
+		}
+		press(island, at(80, 80), at(80, 80))
+		press(island, at(80, 80), at(105, 80))
+		press(island, at(10, 10), at(10, 10))
+		expect(log).toEqual(["landmark", "select:a"])
 	})
 
 	it("quacks a clicked duck and keeps drawing for its hop instead of clearing", () => {

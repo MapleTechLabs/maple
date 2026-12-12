@@ -355,6 +355,7 @@ const EXEMPT_BUILDERS: ReadonlySet<string> = new Set([
 	"attribute-keys/logAttributeValuesQuery",
 	"attribute-keys/metricScopedAttributeKeysQuery",
 	"attribute-keys/metricScopedAttributeValuesQuery",
+	"attribute-keys/metricInstrumentationScopesQuery",
 	"attribute-keys/metricAttributeValuesQuery",
 	"errors/errorsByTypeQuery",
 	"errors/errorsTimeseriesQuery",

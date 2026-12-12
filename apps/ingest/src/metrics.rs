@@ -413,13 +413,6 @@ static CLICKHOUSE_EXPORT_RETRIES_TOTAL: LazyLock<Counter<u64>> = LazyLock::new(|
         .build()
 });
 
-static METRICS_SUMMARY_DROPPED_TOTAL: LazyLock<Counter<u64>> = LazyLock::new(|| {
-    METER
-        .u64_counter("ingest_metrics_summary_dropped_total")
-        .with_description("OTLP Summary metric data points dropped (unsupported)")
-        .build()
-});
-
 static AUTUMN_ENTITLEMENT_DECISIONS_TOTAL: LazyLock<Counter<u64>> = LazyLock::new(|| {
     METER
         .u64_counter("autumn_entitlement_decisions_total")
@@ -715,11 +708,16 @@ pub fn data_loss_count(error_kind: &str) -> u64 {
 }
 
 pub fn org_data_loss(org_id: &str, signal: &str, error_kind: &str) {
+    org_data_loss_count(org_id, signal, error_kind, 1);
+}
+
+/// Records `count` items one request lost under `error_kind`.
+pub fn org_data_loss_count(org_id: &str, signal: &str, error_kind: &str, count: u64) {
     if let Ok(mut counts) = DATA_LOSS_BY_KIND.lock() {
-        *counts.entry(error_kind.to_owned()).or_default() += 1;
+        *counts.entry(error_kind.to_owned()).or_default() += count;
     }
     ORG_DATA_LOSS_TOTAL.add(
-        1,
+        count,
         &[
             KeyValue::new("org_id", org_id.to_owned()),
             KeyValue::new("signal", signal.to_owned()),
@@ -1295,11 +1293,6 @@ pub fn clickhouse_export_retry(datasource: &str, status: &str) {
             KeyValue::new("status", status.to_owned()),
         ],
     );
-}
-
-/// An OTLP Summary metric data point was dropped (unsupported by the encoder).
-pub fn metrics_summary_dropped() {
-    METRICS_SUMMARY_DROPPED_TOTAL.add(1, &[]);
 }
 
 /// An Autumn usage-tracking flush cycle completed (`status` is `ok`, `dropped`, or `error`).

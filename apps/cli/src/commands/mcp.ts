@@ -62,9 +62,9 @@ const overview = Command.make("overview", {
 			const result = yield* Ops.getMcpServerOverview({
 				range,
 				service: a.service,
-				tool: Option.getOrUndefined(a.tool),
-				client: Option.getOrUndefined(a.client),
-				kind: Option.getOrUndefined(a.kind),
+				tool: a.tool,
+				client: a.client,
+				kind: a.kind,
 				failingOnly: a.errors,
 			})
 			const filters = Arr.filter(

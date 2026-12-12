@@ -27,6 +27,7 @@ export function registerServiceMapTool(server: McpToolRegistrar) {
 			environment: P.environment(),
 		}),
 		aliases: P.SERVICE_ALIASES,
+		untrustedOutput: true,
 		hints: { readOnly: true },
 		permission: "telemetry:read",
 		phrases: ["Loading the service map", "Mapping service dependencies"],

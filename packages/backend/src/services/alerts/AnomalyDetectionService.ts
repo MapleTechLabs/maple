@@ -74,6 +74,7 @@ import {
 	ERROR_SPIKE_MIN_COUNT,
 	errorSpikeBaselineKey,
 	excludeMaintenanceHours,
+	maintenanceWindowsDropped,
 	evaluateErrorSpike,
 	evaluateGoldenSignals,
 	evaluateLogVolume,
@@ -1182,6 +1183,7 @@ const make: Effect.Effect<
 
 		// Hours a maintenance window covered are left out, so planned spikes do not widen the baseline.
 		const hours = hoursBySeries(excludeMaintenanceHours(baselineRows, exclusions))
+		const unexcludedHours = exclusions.length === 0 ? hours : hoursBySeries(baselineRows)
 		const series: GoldenSignalSeries[] = []
 		for (const key of new Set([...current.keys(), ...hours.keys()])) {
 			const { serviceName, deploymentEnv } = splitKey(key)
@@ -1198,6 +1200,14 @@ const make: Effect.Effect<
 				},
 				baseline: windows.all,
 				sameTime: windows.sameTime,
+				maintenanceWindows:
+					hours === unexcludedHours
+						? 0
+						: maintenanceWindowsDropped(
+								unexcludedHours.get(key) ?? new Map(),
+								hours.get(key) ?? new Map(),
+								nowMs,
+							),
 			})
 		}
 		// Bound per-org work to the busiest series.
@@ -1386,6 +1396,7 @@ const make: Effect.Effect<
 					fingerprintHash: r.fingerprintHash,
 					deploymentEnv: r.deploymentEnv,
 					totalCount: r.totalCount,
+					firstHourMs: DateTime.toEpochMillis(r.firstHour),
 				}))
 			}),
 		)

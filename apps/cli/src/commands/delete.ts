@@ -47,25 +47,24 @@ export const parseBefore = (raw: string, nowMs: number): number | null => {
 const failure = (message: string, hint?: string) =>
 	hint === undefined ? new CliUsageError({ message }) : new CliUsageError({ message, hint })
 
+/** A text flag, trimmed; blank counts as absent. */
+const textFlag = (value: Option.Option<string>) => Option.filter(Option.map(value, Str.trim), Str.isNonEmpty)
+
 /** Present flags as a request; a blank `--service` or `--namespace` counts as absent. */
 export const buildDeleteRequest = (flags: {
-	readonly service: string | undefined
-	readonly namespace: string | undefined
-	readonly env: string | undefined
-	readonly beforeMs: number | undefined
+	readonly service: Option.Option<string>
+	readonly namespace: Option.Option<string>
+	readonly env: Option.Option<string>
+	readonly beforeMs: Option.Option<number>
 }): Effect.Effect<ScopedDeleteRequest, CliUsageError> =>
 	Effect.gen(function* () {
-		const present = Arr.filter(
-			Rec.toEntries({
-				service: (flags.service === undefined ? undefined : Str.trim(flags.service)) || undefined,
-				namespace:
-					(flags.namespace === undefined ? undefined : Str.trim(flags.namespace)) || undefined,
-				env: flags.env,
-				beforeMs: flags.beforeMs === undefined ? undefined : Math.floor(flags.beforeMs),
-			}),
-			([, value]) => value !== undefined,
-		)
-		const request = yield* Schema.decodeEffect(ScopedDeleteRequest)(Rec.fromEntries(present)).pipe(
+		const present = Rec.getSomes<string, string | number>({
+			service: textFlag(flags.service),
+			namespace: textFlag(flags.namespace),
+			env: flags.env,
+			beforeMs: Option.map(flags.beforeMs, Math.floor),
+		})
+		const request = yield* Schema.decodeEffect(ScopedDeleteRequest)(present).pipe(
 			Effect.mapError(() =>
 				failure(
 					"invalid delete flags",
@@ -233,22 +232,17 @@ export const deleteCommand = Command.make("delete", {
 	Command.withHandler(
 		Effect.fnUntraced(function* (a) {
 			const baseUrl = yield* resolveDeleteBaseUrl
-			const rawBefore = Option.getOrUndefined(a.before)
-			const beforeMs =
-				rawBefore === undefined
-					? undefined
-					: yield* Clock.currentTimeMillis.pipe(
-							Effect.map((nowMs) => parseBefore(rawBefore, nowMs)),
-						)
-			if (beforeMs === null)
+			const nowMs = yield* Clock.currentTimeMillis
+			const beforeMs = Option.flatMapNullishOr(a.before, (raw) => parseBefore(raw, nowMs))
+			if (Option.isSome(a.before) && Option.isNone(beforeMs))
 				return yield* failure(
-					`invalid --before: ${rawBefore}`,
+					`invalid --before: ${a.before.value}`,
 					"use an age like 7d or a timestamp like 2026-10-01 12:00",
 				)
 			const request = yield* buildDeleteRequest({
-				service: Option.getOrUndefined(a.service),
-				namespace: Option.getOrUndefined(a.namespace),
-				env: Option.getOrUndefined(a.env),
+				service: a.service,
+				namespace: a.namespace,
+				env: a.env,
 				beforeMs,
 			})
 			const report = yield* postDelete(baseUrl, { ...request, dryRun: !a.yes })

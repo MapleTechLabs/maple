@@ -41,8 +41,10 @@ pub use encode::{
 pub use wal::{PlannedFailure, WalLaneBench, WalSync, WAL_SEGMENT_MAX_BYTES};
 
 pub(crate) use encode::{
-    any_value_string, bytes_hex, empty_row_len, format_timestamp_nano, keeps_span,
-    lift_log_event_name, log_routing_key, metric_routing_key, trace_routing_key, RowKind,
+    any_value_string, bytes_hex, empty_row_len, format_timestamp_nano, is_quantile_family, keeps_span,
+    lift_log_event_name, log_routing_key, metric_routing_key, scaled_sample_rate,
+    trace_routing_key, RowKind, EXPORTED_PREFIX, QUANTILE_ATTR, SAMPLE_RATE_ATTR, SUMMARY_COUNT_SUFFIX,
+    UNKNOWN_SERVICE,
 };
 
 use breaker::ClickHouseBreakerRegistry;
@@ -498,9 +500,9 @@ impl PipelineError {
 
     /// Whether this is the gateway's fault rather than the caller's.
     ///
-    /// Must stay in lockstep with `api_error_from_pipeline` in main.rs, which
-    /// maps the same split to 503 vs 429 — the two are asserted to agree in
-    /// `pipeline_error_fault_split_matches_http_status`.
+    /// In lockstep with `api_error_from_pipeline` in main.rs, whose reply gives the server
+    /// span the same status. `TooLarge` is the exception: the caller's, and an error span,
+    /// as its data is lost. Asserted in `pipeline_error_fault_split_matches_the_server_span`.
     pub fn is_server_fault(&self) -> bool {
         match self {
             Self::Backpressure(_) | Self::Throttled(_) | Self::TooLarge(_) => false,
@@ -706,7 +708,7 @@ impl RowSource<'_> {
                 plan,
                 piece,
             ),
-            Self::Logs(request) => encode_logs(datasources, org_id, request, routing_key, piece),
+            Self::Logs(request) => encode_logs(datasources, org_id, request, plan, piece),
             Self::Metrics(request) => {
                 encode_metrics(datasources, org_id, request, routing_key, piece)
             }

@@ -941,6 +941,14 @@ export const LAB_ENTRIES: ReadonlyArray<LabEntry> = [
 		session: "none",
 	},
 	{
+		path: "/lab/metric-units",
+		title: "Metric units",
+		description:
+			"The metric page (Effect UI) for units beyond seconds and bytes, each with its instrumentation scopes and resource keys: a `{message}` counter whose top values rank by rate (`?item=counter`), a `MiBy` gauge grouped by a resource attribute (`?item=memory`), a `By/s` gauge beside its previous period (`?item=compare`).",
+		kind: "lab",
+		session: "none",
+	},
+	{
 		path: "/lab/service-map-runtimes",
 		title: "Service map runtimes",
 		description:
@@ -1321,6 +1329,14 @@ export const LAB_ENTRIES: ReadonlyArray<LabEntry> = [
 		title: "Shell states",
 		description:
 			"The real native shell (fold the sidebar groups, open the side panel) around the on-call pill in each state, open and on the collapsed rail.",
+		kind: "lab",
+		session: "none",
+	},
+	{
+		path: "/lab/dashboard-widget-units",
+		title: "Dashboard widget units",
+		description:
+			"The widget editor on a chart saved with no unit, over the OTel HTTP duration histogram (seconds): `?item=declared` reads the unit the metric reports, `?item=undeclared` falls back to the name.",
 		kind: "lab",
 		session: "none",
 	},

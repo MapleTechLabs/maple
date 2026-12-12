@@ -90,15 +90,16 @@ export function registerInspectChartDataTool(server: McpToolRegistrar) {
 		parameters: Schema.Struct({
 			dashboard_id: P.resourceId("dashboard", "Dashboard ID"),
 			widget_id: P.text("Widget ID (get_dashboard lists them)"),
-			start_time: P.optionalTimestamp(
+			start_time: P.optionalWindowBound(
 				"Start of an override window (pass with end_time; omit both for the widget's pinned timeRange, else the dashboard's)",
 			),
-			end_time: P.optionalTimestamp("End of the override window (pass with start_time)"),
+			end_time: P.optionalWindowBound("End of the override window (pass with start_time)"),
 			variables: P.optionalJson(
 				Schema.Record(Schema.String, Schema.String),
 				'Dashboard variable values by name, as the picker would set them, e.g. {"environment":"production"}; "$__all" selects All. Omitted variables take the board\'s own value (default, then All, then first option).',
 			),
 		}),
+		untrustedOutput: true,
 		hints: { readOnly: true },
 		permission: "telemetry:read",
 		phrases: ["Inspecting chart data"],

@@ -203,6 +203,7 @@ export function registerGetIncidentTimelineTool(server: McpToolRegistrar) {
 			group_key: P.optionalText("Only incidents with this exact group key"),
 			limit: P.limit({ default: 20, max: MAX_LIMIT, noun: "incidents" }),
 		}),
+		untrustedOutput: true,
 		hints: { readOnly: true },
 		permission: "telemetry:read",
 		phrases: ["Loading the incident timeline", "Building the incident timeline"],
