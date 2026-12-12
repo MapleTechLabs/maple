@@ -76,7 +76,8 @@ export const makeMetricBuffer = (): MetricBuffer => {
 		layer: Layer.succeed(Metric.MetricRegistry, registry),
 		drain: () => {
 			if (state._tag !== "Capturing" && state._tag !== "Sealed") return []
-			if (!state.dirty && observables.size === 0) return []
+			// Sealed drains once: `seal` marks it dirty when an observable needs a last read.
+			if (!state.dirty && (state._tag === "Sealed" || observables.size === 0)) return []
 			state = { _tag: state._tag, dirty: false }
 			return [...Metric.snapshotUnsafe(snapshotContext)]
 		},
@@ -96,7 +97,7 @@ export const makeMetricBuffer = (): MetricBuffer => {
 			}
 		},
 		seal: () => {
-			if (state._tag === "Capturing") state = { _tag: "Sealed", dirty: state.dirty }
+			if (state._tag === "Capturing") state = { _tag: "Sealed", dirty: state.dirty || observables.size > 0 }
 			else if (state._tag === "Uncaptured") state = { _tag: "Sealed", dirty: false }
 		},
 	}

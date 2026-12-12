@@ -54,4 +54,21 @@ describe("makeMetricBuffer observable metrics", () => {
 		assert.strictEqual(buffer.drain().length, 1)
 		assert.deepStrictEqual(buffer.drain(), [])
 	})
+
+	it("never drains an observable sealed before consent was given", () => {
+		const buffer = makeMetricBuffer()
+		buffer.setDisabled(true)
+		observe(buffer, () => 4)
+		buffer.seal()
+		assert.deepStrictEqual(buffer.drain(), [])
+	})
+
+	it("drains an observable once more after the seal, then stops", () => {
+		const buffer = makeMetricBuffer()
+		observe(buffer, () => 6)
+		gaugeValues(buffer)
+		buffer.seal()
+		assert.deepStrictEqual(gaugeValues(buffer), [{ value: 6 }])
+		assert.deepStrictEqual(buffer.drain(), [])
+	})
 })
