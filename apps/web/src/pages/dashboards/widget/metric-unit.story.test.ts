@@ -147,6 +147,47 @@ describe("widget editor's unit", () => {
 			}),
 		))
 
+	it("a picked metric's guess follows its answer even when it equals the saved unit", () =>
+		run(
+			Effect.gen(function* () {
+				const s = yield* opened(boardOn(DURATION, { unit: "duration_ms" }), "answered")
+				s.keepPending("metricUnits")
+				s.send(Msg.PickedMetric({ queryId: "q-a", value: `${WAIT}::histogram` }))
+				s.keepPending("metricKeys")
+				// The guess is the unit the widget was saved with: the value did not move, its origin did.
+				expect(s.model.state?.unit).toBe("duration_ms")
+				s.loaded("metricUnits", { [`${WAIT}::histogram`]: "s" })
+				expect(s.model.state?.unit).toBe("duration_s")
+			}),
+		))
+
+	it("a unit picked after a metric edit is kept, even when it is what the edit guessed", () =>
+		run(
+			Effect.gen(function* () {
+				const s = yield* opened(boardOn(DURATION, { unit: "duration_s" }), "answered")
+				s.keepPending("metricUnits")
+				s.send(Msg.PickedMetric({ queryId: "q-a", value: `${WAIT}::histogram` }))
+				s.keepPending("metricKeys").keepPending("metricUnits")
+				s.send(Msg.PickedSelect({ id: "unit", value: "number" }))
+				s.send(Msg.PickedSelect({ id: "unit", value: "duration_ms" }))
+				s.loaded("metricUnits", { [`${WAIT}::histogram`]: "s" })
+				expect(s.model.state?.unit).toBe("duration_ms")
+			}),
+		))
+
+	it("a unit picked before the default metric arrives is kept when it fills in", () =>
+		run(
+			Effect.gen(function* () {
+				const s = yield* openedStory({ board: boardOn("", {}), widgetId: "w" })
+				s.keepPending("metricOptions")
+				s.send(Msg.PickedSelect({ id: "unit", value: "bytes" }))
+				s.loaded("metricOptions", { options: OPTIONS, services: [] })
+				s.keepPending("metricKeys").keepPending("metricUnits")
+				expect(s.model.state?.queries[0]).toMatchObject({ metricName: DURATION })
+				expect(s.model.state?.unit).toBe("bytes")
+			}),
+		))
+
 	it("a unit picked before the answer and set back to the reported one leaves nothing unsaved", () =>
 		run(
 			Effect.gen(function* () {

@@ -27,6 +27,10 @@ export const withInferredUnit = (state: EditorState, units: MetricUnits): Editor
 	unit: inferDefaultUnitForQueries(state.queries, units) ?? state.unit,
 })
 
+/** Whether the queries agree on a unit, so an edit that reads it off them set it. */
+export const infersUnit = (state: EditorState, units: MetricUnits): boolean =>
+	inferDefaultUnitForQueries(state.queries, units) !== undefined
+
 export const setAggregation = (
 	state: EditorState,
 	queryId: string,
