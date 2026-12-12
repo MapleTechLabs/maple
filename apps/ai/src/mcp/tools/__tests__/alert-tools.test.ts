@@ -1768,6 +1768,21 @@ describe("alert tools", () => {
 		// The default is two breaches, so a window of one cannot hold them.
 		expect(await createFailure({ ...probe, breaches_out_of: 1 })).toBe("breaches_out_of")
 		expect(await createFailure({ ...probe, breaches_out_of: 31 })).toBe("breaches_out_of")
+		// The example a too-small window gets stays inside the cap.
+		const tight = await run("create_alert_rule", {
+			name: "A8 probe",
+			destination_ids: [DEST_ID],
+			...probe,
+			consecutive_breaches: 30,
+			breaches_out_of: 29,
+		})
+		expect(tight._tag === "Failure" && "example" in tight.failure ? tight.failure.example : "").toBe(
+			"consecutive_breaches=30 breaches_out_of=30",
+		)
+		// More breaches than any window holds: the count is what has to change.
+		expect(await createFailure({ ...probe, consecutive_breaches: 31, breaches_out_of: 31 })).toBe(
+			"consecutive_breaches",
+		)
 	})
 
 	it("update_alert_rule overlays a range, a recovery value, N of M and tags", () => {
@@ -2026,6 +2041,14 @@ describe("alert tools", () => {
 		})
 		expect(output.tags).toEqual(["team:payments"])
 		expect(text(result)).toContain("between 0.05 and 10")
+		// A tag typed with spaces around it matches as the saved, trimmed one does.
+		const spaced = await ok("list_alert_rules", { tags: [" Team:Payments "] }, { rules: [rule, tagged] })
+		expect(
+			Arr.map(
+				Schema.decodeUnknownSync(ListAlertRulesOutput)(spaced.structuredContent).rules,
+				(r) => r.id,
+			),
+		).toEqual([ALL_ID])
 		// The scope line echoes the filter too, so the column is checked on the rule's own row.
 		const row = Arr.findFirst(Str.split("\n")(text(result)), Str.includes("Tagged band"))
 		expect(Option.getOrElse(row, () => "")).toContain("team:payments")

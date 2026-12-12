@@ -161,11 +161,18 @@ export const checkBreachWindow = (input: {
 }): Effect.Effect<void, McpInvalidInputError> => {
 	const { breachesRequired, breachesOutOf } = input
 	if (breachesOutOf === null) return Effect.void
+	// No window can hold that many breaches: the count has to come down first.
+	if (breachesRequired > MAX_ALERT_BREACH_WINDOW) {
+		return invalidCondition(
+			`consecutive_breaches (${breachesRequired}) is more than breaches_out_of can hold (at most ${MAX_ALERT_BREACH_WINDOW}): lower consecutive_breaches, or leave breaches_out_of out to count breaches in a row.`,
+			"consecutive_breaches",
+		)
+	}
 	if (breachesOutOf < breachesRequired) {
 		return invalidCondition(
 			`breaches_out_of (${breachesOutOf}) must be at least consecutive_breaches (${breachesRequired}): the rule fires when ${breachesRequired} of the last breaches_out_of checks breached.`,
 			"breaches_out_of",
-			`consecutive_breaches=${breachesRequired} breaches_out_of=${breachesRequired + 2}`,
+			`consecutive_breaches=${breachesRequired} breaches_out_of=${Math.min(breachesRequired + 2, MAX_ALERT_BREACH_WINDOW)}`,
 		)
 	}
 	return breachesOutOf > MAX_ALERT_BREACH_WINDOW

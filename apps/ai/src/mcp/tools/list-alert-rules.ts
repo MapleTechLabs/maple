@@ -62,10 +62,12 @@ export function registerListAlertRulesTool(server: McpToolRegistrar) {
 
 			const services =
 				params.services !== undefined && params.services.length > 0 ? params.services : undefined
-			const tags =
-				params.tags !== undefined && params.tags.length > 0
-					? Arr.map(params.tags, Str.toLowerCase)
-					: undefined
+			// Tags are saved trimmed and lowercased: the filter is read the same way.
+			const asked = Arr.filter(
+				Arr.map(params.tags ?? [], (tag) => Str.toLowerCase(Str.trim(tag))),
+				Str.isNonEmpty,
+			)
+			const tags = asked.length > 0 ? asked : undefined
 			const rules = Arr.filter(
 				result.rules,
 				(r) =>
