@@ -12,6 +12,7 @@ import { EMPTY_VALUE, formatPercent } from "@maple/ui/lib/format"
 import { refreshingClass } from "@maple/ui/lib/refreshing"
 import { resolveSeriesColors } from "@maple/ui/lib/semantic-series-colors"
 import { cn } from "@maple/ui/lib/utils"
+import * as Chart from "@maple/views/charts/chart"
 import { Button } from "@maple/views/kit/Button"
 import { Delta } from "@maple/views/kit/Delta"
 import { EmptyMessage } from "@maple/views/kit/Empty"
@@ -101,16 +102,20 @@ const Head = (h: H, dimension: CostGroupBy, sort: CostBreakdownSortBy, isLinkabl
 	)
 }
 
-/** The chart's colour of each key it draws on its own, so a row reads against its bars. */
-const seriesColors = (v: CostView, dimension: CostGroupBy): ReadonlyMap<string, string> => {
+/** The chart's colour and series label of each key it draws on its own, so a row links to its bars. */
+const seriesInfo = (
+	v: CostView,
+	dimension: CostGroupBy,
+): ReadonlyMap<string, Readonly<{ color: string; chartLabel: string }>> => {
 	const series = valueOf(v.timeseries)?.series ?? []
 	// The same name set the bar chart resolves, "Other" included: a colour depends on the whole set.
 	const labels = seriesLabels(dimension, series, v.sources)
 	const colors = resolveSeriesColors(labels)
 	return new Map(
 		Arr.flatMap(series, (entry, index) => {
-			const color = colors.get(labels[index] ?? entry.key)
-			return entry.other || color === undefined ? [] : [[entry.key, color] as const]
+			const chartLabel = labels[index] ?? entry.key
+			const color = colors.get(chartLabel)
+			return entry.other || color === undefined ? [] : [[entry.key, { color, chartLabel }] as const]
 		}),
 	)
 }
@@ -164,7 +169,8 @@ const Row = (
 	v: CostView,
 	dimension: CostGroupBy,
 	entry: CostBreakdownRow,
-	colors: ReadonlyMap<string, string>,
+	seriesByKey: ReadonlyMap<string, Readonly<{ color: string; chartLabel: string }>>,
+	focusedLabel: string | null,
 	// The breakdown's own: the rows keep their currency when the totals read failed.
 	currency: string,
 	links: ReadonlyArray<CostServiceLink> | null,
@@ -175,7 +181,11 @@ const Row = (
 	const previousSynced = totals !== null && previousOf(v, totals) === "synced"
 	const label = keyLabel(dimension, entry.key, v.sources)
 	const filter = { dimension, value: entry.key }
-	const color = colors.get(entry.key)
+	const series = seriesByKey.get(entry.key)
+	const color = series?.color
+	const chartLabel = series?.chartLabel
+	const isFocused = focusedLabel !== null && chartLabel === focusedLabel
+	const isDimmed = focusedLabel !== null && !isFocused
 	const mark = keyMark(dimension, entry.key, v.sources)
 	const detail = keyDetail(dimension, entry.key, v.sources)
 	const next = drilledInto(v.search, filter, unsplitDimensions(valueOf(v.facets) ?? undefined))
@@ -187,59 +197,84 @@ const Row = (
 				detail,
 			),
 	)
-	return TableRow(h)
-		.key(entry.key)
-		.children(
-			TruncatedTableCell(h, `min-w-48 ${FIRST}`).children(
-				HStack(h, { gap: "2", shrink: true }).children(
-					color === undefined ? Swatch(h, { className: "bg-transparent" }) : Swatch(h, { color }),
-					// A row already filtered to has nothing to add: its name is plain text.
-					hasFilter(v.search, filter)
-						? name
-						: RowLink(h, {
-								href: hrefOf(AppRoute.Cost({ search: next })),
-								className: "block min-w-0",
-							})
-								.attr(
-									"title",
-									next.groupBy === dimension
-										? `Filter to ${DIMENSIONS[dimension].label}: ${label}`
-										: `${label} by ${DIMENSIONS[next.groupBy ?? dimension].noun}`,
-								)
-								.children(name),
-				),
-			),
-			NumericTableCell(h).children(formatMoney(entry.cost, currency)),
-			NumericTableCell(h).children(
-				totals !== null && totals.cost > 0
-					? formatPercent(entry.cost / totals.cost, { floor: 0.001 })
-					: EMPTY_VALUE,
-			),
-			NumericTableCell(h).children(
-				Typography(h, { tone: "muted" }).children(
-					previousSynced ? formatMoney(entry.previousCost, currency) : EMPTY_VALUE,
-				),
-			),
-			NumericTableCell(h, links === null ? LAST : undefined).children(
-				previousSynced
-					? HStack(h, { gap: "2", justify: "end" }).children(
-							formatMoneyChange(entry.cost - entry.previousCost, currency),
-							Delta(h, {
-								current: entry.cost,
-								previous: entry.previousCost,
-								invert: true,
-								className: "w-16 justify-end",
+	const baseRow = TableRow(
+		h,
+		cn("transition-opacity duration-150", isFocused && "bg-foreground/[0.045]", isDimmed && "opacity-50"),
+	).key(entry.key)
+	const interactiveRow =
+		chartLabel === undefined
+			? baseRow
+			: baseRow
+					.on(
+						"pointerenter",
+						Msg.GotChartMessage({
+							message: Chart.Message.ChangedActiveGroup({
+								maybeGroup: Option.some(chartLabel),
 							}),
-						)
-					: EMPTY_VALUE,
+						}),
+					)
+					.on(
+						"pointerleave",
+						Msg.GotChartMessage({
+							message: Chart.Message.ChangedActiveGroup({ maybeGroup: Option.none() }),
+						}),
+					)
+	return interactiveRow.children(
+		TruncatedTableCell(h, `min-w-48 ${FIRST}`).children(
+			HStack(h, { gap: "2", shrink: true }).children(
+				color === undefined
+					? Swatch(h, { round: true, className: "size-1.5 bg-transparent" })
+					: Swatch(h, { color, round: true, className: "size-1.5" }),
+				// A row already filtered to has nothing to add: its name is plain text.
+				hasFilter(v.search, filter)
+					? name
+					: RowLink(h, {
+							href: hrefOf(AppRoute.Cost({ search: next })),
+							className: "block min-w-0",
+						})
+							.attr(
+								"title",
+								next.groupBy === dimension
+									? `Filter to ${DIMENSIONS[dimension].label}: ${label}`
+									: `${label} by ${DIMENSIONS[next.groupBy ?? dimension].noun}`,
+							)
+							.children(name),
 			),
-			links !== null && LinkCell(h, v, dimension, entry.key, label, links),
-		)
+		),
+		NumericTableCell(h).children(formatMoney(entry.cost, currency)),
+		NumericTableCell(h).children(
+			totals !== null && totals.cost > 0
+				? formatPercent(entry.cost / totals.cost, { floor: 0.001 })
+				: EMPTY_VALUE,
+		),
+		NumericTableCell(h).children(
+			Typography(h, { tone: "muted" }).children(
+				previousSynced ? formatMoney(entry.previousCost, currency) : EMPTY_VALUE,
+			),
+		),
+		NumericTableCell(h, links === null ? LAST : undefined).children(
+			previousSynced
+				? HStack(h, { gap: "2", justify: "end" }).children(
+						formatMoneyChange(entry.cost - entry.previousCost, currency),
+						Delta(h, {
+							current: entry.cost,
+							previous: entry.previousCost,
+							invert: true,
+							className: "w-16 justify-end",
+						}),
+					)
+				: EMPTY_VALUE,
+		),
+		links !== null && LinkCell(h, v, dimension, entry.key, label, links),
+	)
 }
 
 const RowsTable = (h: H, v: CostView, response: CostBreakdownResponse, isStale: boolean) => {
 	const dimension = groupByOf(v.search)
-	const colors = seriesColors(v, dimension)
+	const seriesByKey = seriesInfo(v, dimension)
+	const focusedLabel = Option.getOrNull(
+		Option.orElse(v.model.chart.activeGroup, () => v.model.chart.highlightedKey),
+	)
 	const links = rowLinksOf(v, dimension)
 	return Table(h, {
 		size: "sm",
@@ -248,7 +283,9 @@ const RowsTable = (h: H, v: CostView, response: CostBreakdownResponse, isStale: 
 	}).children(
 		Head(h, dimension, sortOf(v.search), links !== null),
 		TableBody(h).children(
-			Arr.map(response.rows, (entry) => Row(h, v, dimension, entry, colors, response.currency, links)),
+			Arr.map(response.rows, (entry) =>
+				Row(h, v, dimension, entry, seriesByKey, focusedLabel, response.currency, links),
+			),
 		),
 	)
 }

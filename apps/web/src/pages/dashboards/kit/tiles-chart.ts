@@ -14,7 +14,17 @@ import { HeatmapChart } from "@maple/views/kit/charts/HeatmapChart"
 import { HistogramChart } from "@maple/views/kit/charts/HistogramChart"
 import { PathsChart } from "@maple/views/kit/charts/PathsChart"
 import { PieChart } from "@maple/views/kit/charts/PieChart"
-import { hoistedSeries, type RateBasis } from "@maple/views/charts/timeseries"
+import {
+	bucketSecondsOf,
+	hoistedSeries,
+	normaliseRows,
+	type RateBasis,
+	scaleRates,
+	seriesDefinitionsOf,
+} from "@maple/views/charts/timeseries"
+import { asFiniteNumber } from "@maple/views/charts/timeseries-rows"
+import { findFirstPartialIndex } from "@maple/views/charts/plot/partial-buckets"
+import { formatValueByUnit } from "@maple/ui/lib/format"
 import type { TimeseriesAxisSpec } from "@maple/views/charts/chart-spec"
 import { resolveColor, type ThemeColors } from "@maple/views/charts/theme-colors"
 import { validateCssColor } from "@maple/ui/lib/sanitizers"
@@ -24,7 +34,7 @@ import { chartRuntimeFailedState, widgetEmptyState, widgetFrame } from "./tile-s
 import type { TileContext, TileWidget } from "./tiles"
 import { frame } from "./tiles-frame"
 import { isServiceChart, serviceChart, serviceLegend } from "./tiles-service"
-import { Array as Arr, Predicate, Record as Rec } from "effect"
+import { Array as Arr, Option, Predicate, Record as Rec } from "effect"
 import { dataSourceEndpoint, PRODUCT_EVENTS_FUNNEL_ENDPOINT } from "@maple/widgets/dashboard"
 import type { View } from "effect/ui"
 import type { Html } from "effect/ui/html"
@@ -335,6 +345,37 @@ export const registryChartView = <M>(h: Html.H<M>, inputs: RegistryChartInputs<M
 	})
 }
 
+/** Latest closed-bucket figure for single-series or stacked chart tiles (never sums unstacked lines). */
+const headerReadoutOf = (
+	data: Rows | undefined,
+	category: ChartCategory | undefined,
+	widget: Widget,
+	nowMs: number | null,
+): string | undefined => {
+	if (data === undefined || data.length === 0 || nowMs === null) return undefined
+	if (category !== "line" && category !== "area" && category !== "bar") return undefined
+	const prim = primitiveRows(data)
+	const { definitions } = seriesDefinitionsOf(prim)
+	if (definitions.length === 0) return undefined
+	const isStacked = category !== "line" && widget.display.stacked === true
+	if (definitions.length > 1 && !isStacked) return undefined
+	const keys = Arr.map(definitions, (definition) => definition.chartKey)
+	const normalised = normaliseRows(prim, definitions)
+	if (normalised.length === 0) return undefined
+	const scaled = scaleRates(
+		normalised,
+		keys,
+		widget.display.unit,
+		bucketSecondsOf(normalised),
+		rateBasisOf(widget.dataSource),
+	)
+	const firstPartial = findFirstPartialIndex(scaled, { now: nowMs })
+	const row = firstPartial > 0 ? scaled[firstPartial - 1] : scaled[scaled.length - 1]
+	if (row === undefined) return undefined
+	const total = Arr.reduce(keys, 0, (sum, key) => sum + asFiniteNumber(row[key]))
+	return formatValueByUnit(total, widget.display.unit)
+}
+
 /** One chart widget: the frame, the empty state when nothing is chartable, else the chart. */
 export const chartWidgetTile = <M>(
 	h: Html.H<M>,
@@ -354,7 +395,7 @@ export const chartWidgetTile = <M>(
 	const isTimeseries = category === "line" || category === "area" || category === "bar"
 	const hoists = isTimeseries && legend !== "visible" && legend !== "right"
 	const theme = ctx.themeColors
-	const legendItems =
+	const rawLegendItems =
 		!hoists || data === undefined || data.length === 0 || theme === null
 			? undefined
 			: isServiceChart(chartId)
@@ -368,6 +409,22 @@ export const chartWidgetTile = <M>(
 								: item,
 						)
 					: hoistedSeries(data, theme)
+	const legendItems =
+		rawLegendItems !== undefined && category !== "line" && widget.display.stacked === true
+			? Arr.reverse(rawLegendItems)
+			: rawLegendItems
+	const legendInteractive =
+		isTimeseries && !isServiceChart(chartId)
+			? {
+					focusedKey: Option.orElse(ctx.chart.activeGroup, () => ctx.chart.highlightedKey),
+					pinnedKey: ctx.chart.highlightedKey,
+					onMessage: ctx.onChart,
+				}
+			: undefined
+	const headerReadout =
+		category !== undefined && !isServiceChart(chartId)
+			? headerReadoutOf(data, category, widget, ctx.nowMs)
+			: undefined
 	// A tile that needs the chart runtime says it failed even while its data is still loading.
 	const runtimeFailed =
 		category !== undefined &&
@@ -376,6 +433,8 @@ export const chartWidgetTile = <M>(
 	const options_ = frame(ctx, widget, {
 		loadingSkeleton: runtimeFailed ? chartRuntimeFailedState(h, ctx.reloadPage ?? null) : skeleton,
 		legendItems,
+		legendInteractive,
+		headerReadout,
 	})
 	const linkable =
 		ctx.isLinkedCursor === true &&

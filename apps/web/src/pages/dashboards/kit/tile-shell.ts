@@ -6,7 +6,8 @@ import { cn } from "@maple/ui/lib/utils"
 import { isEmptyError, type WidgetDataState } from "../model/kit/data-state"
 import { NARROW_RANGE_LABEL } from "../model/kit/widget-data"
 import { typographyClass } from "@maple/views/kit/typography.helpers"
-import { Array as Arr } from "effect"
+import * as Chart from "@maple/views/charts/chart"
+import { Array as Arr, Option } from "effect"
 import type { View } from "effect/ui"
 import type { Html } from "effect/ui/html"
 import { Button } from "@maple/views/kit/Button"
@@ -42,6 +43,16 @@ export type ShellOptions<M> = Readonly<{
 	footer?: string | undefined
 	/** The series a chart with a hidden legend hoists into the header. */
 	legendItems?: ReadonlyArray<LegendItem> | undefined
+	/** Interactive legend state for hoisted header chips (hover isolates, click pins). */
+	legendInteractive?:
+		| Readonly<{
+				focusedKey: Option.Option<string>
+				pinnedKey: Option.Option<string>
+				onMessage: (message: Chart.Message) => M
+		  }>
+		| undefined
+	/** Compact latest-reading badge beside the title on wide enough chart tiles. */
+	headerReadout?: string | undefined
 	/** The tile follows its own window, not the board's. */
 	timeRangeLabel?: string | undefined
 	/** What the answer warned about (PromQL hints), behind a warning icon in the header. */
@@ -52,27 +63,91 @@ export type LegendItem = Readonly<{ key: string; label: string; color: string; d
 
 const MAX_HEADER_ITEMS = 5
 
-/** The header legend: a few chips, then "+N" with the full list on hover. */
-const headerLegend = <M>(h: Html.H<M>, items: ReadonlyArray<LegendItem>) => {
+const isOptionKey = (maybeKey: Option.Option<string>, key: string): boolean =>
+	Option.isSome(maybeKey) && maybeKey.value === key
+
+/** The header legend: circular-dot chips (interactive when wired to chart state), then "+N" on overflow. */
+const headerLegend = <M>(
+	h: Html.H<M>,
+	items: ReadonlyArray<LegendItem>,
+	interactive: ShellOptions<M>["legendInteractive"],
+) => {
 	const visible = items.slice(0, MAX_HEADER_ITEMS)
 	const overflow = items.length - visible.length
 	return h.div
 		.class(
-			"ml-auto hidden min-w-0 flex-1 items-center justify-end gap-x-3 overflow-hidden @min-[380px]/widget:flex",
+			"ml-auto hidden min-w-0 flex-1 items-center justify-end gap-x-2.5 overflow-hidden @min-[380px]/widget:flex",
 		)
 		.children(
-			Arr.map(visible, (item) =>
-				HStack(h, {
-					gap: "1.5",
-					align: "center",
-					shrink: true,
-					as: "span",
-					className: "shrink text-3xs text-muted-foreground",
-				}).children(
-					Swatch(h, { color: item.color, dashed: item.dashed }),
-					Typography(h, { truncate: true }).children(item.label),
-				),
-			),
+			Arr.map(visible, (item) => {
+				if (interactive === undefined) {
+					return HStack(h, {
+						gap: "1.5",
+						align: "center",
+						shrink: true,
+						as: "span",
+						className: "shrink text-3xs text-muted-foreground",
+					}).children(
+						Swatch(h, {
+							color: item.color,
+							dashed: item.dashed,
+							round: true,
+							className: "size-1.5",
+						}),
+						Typography(h, { truncate: true }).children(item.label),
+					)
+				}
+				const isPinned = isOptionKey(interactive.pinnedKey, item.label)
+				const isFocused = isOptionKey(interactive.focusedKey, item.label)
+				const isMuted = Option.isSome(interactive.focusedKey) && !isFocused
+				return Pressable(h, {
+					className: cn(
+						"inline-flex min-w-0 max-w-full shrink cursor-pointer items-center gap-1.5 rounded-sm px-1 py-0.5 text-3xs text-muted-foreground transition-opacity duration-150 hover:text-foreground active:text-foreground focus-visible:outline focus-visible:outline-2 focus-visible:outline-ring select-none",
+						isFocused && "text-foreground",
+						isPinned && "bg-foreground/[0.06] text-foreground",
+						isMuted && "opacity-40",
+					),
+				})
+					.key(item.key)
+					.attrs({
+						title: item.label,
+						"aria-pressed": isPinned ? "true" : "false",
+					})
+					.on("click", interactive.onMessage(Chart.Message.ClickedLegendItem({ key: item.label })))
+					.on(
+						"pointerenter",
+						interactive.onMessage(
+							Chart.Message.ChangedActiveGroup({ maybeGroup: Option.some(item.label) }),
+						),
+					)
+					.on(
+						"pointerleave",
+						interactive.onMessage(
+							Chart.Message.ChangedActiveGroup({ maybeGroup: Option.none() }),
+						),
+					)
+					.on(
+						"focus",
+						interactive.onMessage(
+							Chart.Message.ChangedActiveGroup({ maybeGroup: Option.some(item.label) }),
+						),
+					)
+					.on(
+						"blur",
+						interactive.onMessage(
+							Chart.Message.ChangedActiveGroup({ maybeGroup: Option.none() }),
+						),
+					)
+					.children(
+						Swatch(h, {
+							color: item.color,
+							dashed: item.dashed,
+							round: true,
+							className: "size-1.5",
+						}),
+						Typography(h, { truncate: true }).children(item.label),
+					)
+			}),
 			overflow > 0
 				? [
 						Typography(h, { size: "3xs", tone: "muted", className: "shrink-0" })
@@ -119,12 +194,22 @@ export const widgetShell = <M>(
 				options.description === undefined || options.description === ""
 					? []
 					: [InfoHint(h, options.description)],
+				options.headerReadout === undefined
+					? []
+					: [
+							Badge(h, {
+								variant: "muted",
+								size: "xs",
+								className:
+									"hidden shrink-0 px-1.5 tabular-nums @min-[280px]/widget:inline-flex",
+							}).children(options.headerReadout),
+						],
 				options.timeRangeLabel === undefined ? [] : [timeRangeChip(h, options.timeRangeLabel)],
 				options.warnings === undefined || options.warnings.length === 0
 					? []
 					: [InfoHint(h, Arr.join(options.warnings, "\n"), { variant: "warning" })],
 				options.legendItems !== undefined && options.legendItems.length >= 2
-					? [headerLegend(h, options.legendItems)]
+					? [headerLegend(h, options.legendItems, options.legendInteractive)]
 					: [],
 			),
 			options.menu === null

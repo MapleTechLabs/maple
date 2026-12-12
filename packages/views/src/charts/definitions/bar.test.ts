@@ -139,4 +139,69 @@ describe("buildQueryBuilderBar", () => {
 		expect(bars.length).toBe(120)
 		expect(Arr.every(bars, (bar) => bar.width > 0)).toBe(true)
 	})
+
+	test("stacked bar tooltips read top-down with shares, total, quiet zeros, partial badge, and vs avg", () => {
+		const start = Date.UTC(2026, 9, 1, 0, 0)
+		const data = [
+			{ bucket: new Date(start).toISOString(), aws: 60, anthropic: 40, other: 0, partial: true },
+		]
+		const built = buildQueryBuilderBar({
+			_tag: "QueryBuilderBar",
+			data,
+			colors: { s1: "#111", s2: "#222", s3: "#333" },
+			fallbackColor: "#999",
+			focusedKey: "s2",
+			partialBadge: "estimated",
+			referenceAvg: 80,
+			unit: "currency:USD",
+			stacked: true,
+			showTooltip: true,
+			nowMs: start + 24 * 3600_000,
+			timeZone: "UTC",
+		})
+		const firstRow = data[0]
+		expect(firstRow).toBeDefined()
+		const tip = built.tooltipOf([
+			{
+				key: "bars:s1:0",
+				markId: "bars",
+				group: "s1",
+				groupLabel: "s1",
+				datum: {
+					row: {
+						bucket: firstRow?.bucket ?? "",
+						date: new Date(start),
+						s1: 60,
+						s2: 40,
+						s3: 0,
+						partial: true,
+					},
+					key: "s1",
+					color: "#111",
+					value: 60,
+					base: 0,
+					partial: true,
+					top: false,
+				},
+				datumIndex: 0,
+				xValue: new Date(start),
+				yValue: 60,
+				x: 0,
+				y: 0,
+				color: "#111",
+			},
+		])
+		expect(tip._tag).toBe("Some")
+		if (tip._tag === "Some" && tip.value._tag === "Bucket") {
+			expect(tip.value.badge).toBe("estimated")
+			expect(tip.value.highlighted).toBe("anthropic")
+			expect(Arr.map(tip.value.rows, (r) => [r.label, r.quiet ?? false, r.secondary])).toEqual([
+				["other", true, undefined],
+				["anthropic", false, "40%"],
+				["aws", false, "60%"],
+			])
+			expect(tip.value.total).toBe("$100.00")
+			expect(tip.value.summary).toEqual([{ label: "vs daily avg", value: "+25%" }])
+		}
+	})
 })

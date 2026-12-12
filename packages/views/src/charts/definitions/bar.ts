@@ -2,7 +2,8 @@ import { formatBucketLabel, formatValueByUnit } from "@maple/ui/lib/format"
 import { findFirstPartialIndex, trimEmptyTrailingBuckets } from "../plot/partial-buckets"
 import { bucketTimeScale, minBarLength } from "../plot/plot-scales"
 import { timeseriesXAxis } from "../plot/timeseries-axis"
-import { barY, type ChartValue, defineChart, group } from "@tanstack/charts"
+import { barY, type ChartValue, defineChart, group, ruleY } from "@tanstack/charts"
+import { decorative } from "@tanstack/charts/mark/decorative"
 import { Option, Array as Arr } from "effect"
 import { thresholdMarks } from "./threshold-marks"
 import { ChartTooltip, type ChartSpec } from "../chart-spec"
@@ -32,6 +33,16 @@ const STANDALONE_RADIUS = [BAR_RADIUS, BAR_RADIUS, 1, 1] as const
 const PARTIAL_FILL_OPACITY = 0.55
 const DIMMED_FILL_OPACITY = 0.38
 const DIMMED_PARTIAL_FILL_OPACITY = 0.25
+const DIMMED_SERIES_FILL_OPACITY = 0.18
+const DIMMED_SERIES_PARTIAL_FILL_OPACITY = 0.12
+const ZERO_BASELINE_OPACITY = 0.42
+const COLUMN_WASH_OPACITY = 0.045
+
+const formatShare = (value: number, total: number): string | undefined => {
+	if (value <= 0 || total <= 0) return undefined
+	const pct = (value / total) * 100
+	return pct < 1 ? "<1%" : `${Math.round(pct)}%`
+}
 
 /** One bar: a bucket, a series, and the value where the two meet. */
 interface BarCell {
@@ -157,34 +168,99 @@ export const buildQueryBuilderBar = (spec: BarSpec): BuiltChart<BarCell, ChartVa
 		visibleKeys,
 		unit,
 		stacked: spec.stacked,
-		...(axis === undefined
-			? undefined
-			: {
-					logScale: axis.logScale,
-					...(axis.softMin === null ? undefined : { softMin: axis.softMin }),
-					...(axis.softMax === null ? undefined : { softMax: axis.softMax }),
-					...(axis.max === undefined ? undefined : { max: axis.max }),
-					...(axis.zeroLabel === undefined ? undefined : { zeroLabel: axis.zeroLabel }),
-					thresholds: axis.thresholds,
-				}),
+		...Option.match(Option.fromUndefinedOr(axis), {
+			onNone: () => undefined,
+			onSome: (axis) => ({
+				logScale: axis.logScale,
+				...(axis.softMin === null ? undefined : { softMin: axis.softMin }),
+				...(axis.softMax === null ? undefined : { softMax: axis.softMax }),
+				...(axis.max === undefined ? undefined : { max: axis.max }),
+				...(axis.zeroLabel === undefined ? undefined : { zeroLabel: axis.zeroLabel }),
+				thresholds: axis.thresholds,
+			}),
+		}),
 	})
 	const floor = yAxis.domain[0]
 	const floored = (value: number) => Math.max(floor, value)
 	const lift = minBarLength(yAxis.domain)
 	const liftBar = (value: number) => (spec.stacked ? value : (lift(value) ?? value))
+	const focusedKey =
+		spec.focusedKey != null && visibleKeys.includes(spec.focusedKey) ? spec.focusedKey : null
+	const focusedEntry =
+		focusedKey === null
+			? undefined
+			: Option.getOrUndefined(Arr.findFirst(visible, (entry) => entry.key === focusedKey))
+	const baselineColor = spec.chrome?.foreground ?? spec.chrome?.border
+	const zeroBaseline =
+		axis?.logScale !== true && yAxis.domain[0] <= 0 && yAxis.domain[1] >= 0 && baselineColor !== undefined
+			? [
+					decorative(
+						ruleY([0], {
+							id: "zero-baseline",
+							y: () => 0,
+							stroke: baselineColor,
+							strokeOpacity: ZERO_BASELINE_OPACITY,
+							strokeWidth: 1,
+						}),
+					),
+				]
+			: []
+	const hoverWash =
+		spec.showTooltip && spec.chrome?.foreground !== undefined && plotRows.length > 0
+			? [
+					decorative(
+						barY(plotRows, {
+							id: "hover-wash",
+							x: (row: TimeseriesRow) => row.date,
+							y1: () => floor,
+							y2: () => yAxis.domain[1],
+							fill: spec.chrome.foreground,
+							fillOpacity: 0,
+							maxThickness: MAX_BAR_THICKNESS + 10,
+							radius: BAR_RADIUS,
+							states: [
+								{
+									when: (context: { matches: (match: "x") => boolean }) =>
+										context.matches("x"),
+									style: { fillOpacity: COLUMN_WASH_OPACITY },
+								},
+							],
+						}),
+					),
+				]
+			: []
 
-	// Both lanes see every cell (the other lane's come back null), so both infer one bandwidth.
-	const lane = (partialLane: boolean) =>
-		barY(cells, {
-			id: partialLane ? "bars-partial" : "bars",
+	// All lanes see every cell (non-matching cells return null), so every lane infers one bandwidth.
+	const lane = (partialLane: boolean, dimmedSeries: boolean) => {
+		const baseOpacity = dimmedSeries
+			? partialLane
+				? DIMMED_SERIES_PARTIAL_FILL_OPACITY
+				: DIMMED_SERIES_FILL_OPACITY
+			: partialLane
+				? PARTIAL_FILL_OPACITY
+				: undefined
+		const unfocusedOpacity = dimmedSeries
+			? DIMMED_SERIES_PARTIAL_FILL_OPACITY
+			: partialLane
+				? DIMMED_PARTIAL_FILL_OPACITY
+				: DIMMED_FILL_OPACITY
+		const matchesLane = (cell: BarCell): boolean => {
+			if (cell.partial !== partialLane) return false
+			if (focusedKey === null) return !dimmedSeries
+			return dimmedSeries ? cell.key !== focusedKey : cell.key === focusedKey
+		}
+		return barY(cells, {
+			id: `${partialLane ? "bars-partial" : "bars"}${dimmedSeries ? "-dimmed" : ""}`,
 			x: (cell: BarCell) => cell.row.date,
-			y: (cell: BarCell) => (cell.partial === partialLane ? cell.value : null),
+			y: (cell: BarCell) => (matchesLane(cell) ? cell.value : null),
 			y1: (cell: BarCell) => floored(cell.base),
-			y2: (cell: BarCell) =>
-				cell.partial === partialLane ? floored(cell.base + liftBar(cell.value)) : null,
+			y2: (cell: BarCell) => (matchesLane(cell) ? floored(cell.base + liftBar(cell.value)) : null),
 			z: (cell: BarCell) => cell.key,
 			fill: (cell: BarCell) => cell.color,
-			...(partialLane ? { fillOpacity: PARTIAL_FILL_OPACITY } : undefined),
+			...Option.match(Option.fromUndefinedOr(baseOpacity), {
+				onNone: () => undefined,
+				onSome: (baseOpacity) => ({ fillOpacity: baseOpacity }),
+			}),
 			maxThickness: MAX_BAR_THICKNESS,
 			// Only the column's top is rounded: a bar stands on the baseline, a segment on the one under it.
 			radius: spec.stacked ? (cell: BarCell) => (cell.top ? STACK_TOP_RADIUS : 0) : STANDALONE_RADIUS,
@@ -192,19 +268,28 @@ export const buildQueryBuilderBar = (spec: BarSpec): BuiltChart<BarCell, ChartVa
 			states: [
 				{
 					when: (context: { matches: (match: "x") => boolean }) => !context.matches("x"),
-					style: { fillOpacity: partialLane ? DIMMED_PARTIAL_FILL_OPACITY : DIMMED_FILL_OPACITY },
+					style: { fillOpacity: unfocusedOpacity },
 				},
 			],
 		})
+	}
+	const barMarks =
+		focusedKey === null
+			? [lane(false, false), lane(true, false)]
+			: [lane(false, true), lane(true, true), lane(false, false), lane(true, false)]
+	const partialBuckets = new Set(
+		Arr.flatMap(plotRows, (row, index) => (first !== -1 && index >= first ? [row.bucket] : [])),
+	)
 
 	const definition = defineChart({
 		marks: [
+			...hoverWash,
+			...zeroBaseline,
+			...barMarks,
 			...thresholdMarks(
 				axis?.thresholds ?? [],
 				bucketBandDomain(plotRows, axisContext.bucketSeconds)?.[1] ?? plotRows.at(-1)?.date,
 			),
-			lane(false),
-			lane(true),
 		],
 		scales: { x: timeseriesBandXAxis(axisContext, plotRows), y: yAxis.y },
 		focus: "group-x",
@@ -217,16 +302,53 @@ export const buildQueryBuilderBar = (spec: BarSpec): BuiltChart<BarCell, ChartVa
 		definition,
 		focusKeyOf: (point) => point.datum.row.bucket,
 		tooltipOf: (points) =>
-			Option.map(Option.fromNullishOr(points[0]?.datum.row), (row) =>
-				ChartTooltip.Bucket({
+			Option.map(Option.fromNullishOr(points[0]?.datum.row), (row) => {
+				const ordered = spec.stacked ? Arr.reverse(visible) : visible
+				const total = Arr.reduce(visible, 0, (sum, entry) => sum + asFiniteNumber(row[entry.key]))
+				const showStackTotals = spec.stacked && visible.length > 1
+				const isPartial = row.partial === true || partialBuckets.has(row.bucket)
+				const refAvg = spec.referenceAvg
+				const summary =
+					refAvg != null && refAvg > 0 && total > 0
+						? (() => {
+								const deltaPct = ((total - refAvg) / refAvg) * 100
+								const rounded = Math.round(deltaPct)
+								return [
+									{
+										label: "vs daily avg",
+										value: rounded === 0 ? "0%" : `${rounded > 0 ? "+" : ""}${rounded}%`,
+									},
+								]
+							})()
+						: undefined
+				return ChartTooltip.Bucket({
 					heading: formatBucketLabel(row.bucket, axisContext, "tooltip"),
-					rows: Arr.map(visible, (entry) => ({
-						label: entry.label,
-						color: entry.color,
-						dashed: false,
-						value: formatValueByUnit(asFiniteNumber(row[entry.key]), unit),
-					})),
-				}),
-			),
+					...(isPartial ? { badge: spec.partialBadge ?? "so far" } : undefined),
+					...Option.match(Option.fromUndefinedOr(focusedEntry), {
+						onNone: () => undefined,
+						onSome: (focusedEntry) => ({ highlighted: focusedEntry.label }),
+					}),
+					rows: Arr.map(ordered, (entry) => {
+						const value = asFiniteNumber(row[entry.key])
+						const share = showStackTotals ? formatShare(value, total) : undefined
+						return {
+							label: entry.label,
+							color: entry.color,
+							dashed: false,
+							value: formatValueByUnit(value, unit),
+							...(value === 0 ? { quiet: true } : undefined),
+							...Option.match(Option.fromUndefinedOr(share), {
+								onNone: () => undefined,
+								onSome: (share) => ({ secondary: share }),
+							}),
+						}
+					}),
+					...(showStackTotals ? { total: formatValueByUnit(total, unit) } : undefined),
+					...Option.match(Option.fromUndefinedOr(summary), {
+						onNone: () => undefined,
+						onSome: (summary) => ({ summary }),
+					}),
+				})
+			}),
 	}
 }

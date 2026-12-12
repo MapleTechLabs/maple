@@ -1,7 +1,16 @@
 import { CostTimeseriesResponse } from "@maple/domain/http"
 import { Array as Arr, Record as Rec, Schema, String as Str } from "effect"
 import { describe, expect, it } from "vitest"
-import { chartRows, isUnderADay, requestFilters, type Search, wholeDaySearch, withFilter } from "./derive"
+import {
+	chartRows,
+	cumulativeChartRows,
+	isUnderADay,
+	requestFilters,
+	type Search,
+	seriesShares,
+	wholeDaySearch,
+	withFilter,
+} from "./derive"
 
 describe("cost derive", () => {
 	it("a key named like the folded tail or the empty placeholder keeps its own chart column", () => {
@@ -79,5 +88,22 @@ describe("cost derive", () => {
 		expect(wholeDaySearch({ startTime: "2026-10-14 08:00:00", endTime: "2026-10-14 09:00:00" })).toEqual(
 			{},
 		)
+	})
+
+	it("cumulativeChartRows accumulates per series and seriesShares formats percentage shares", () => {
+		const response = Schema.decodeSync(CostTimeseriesResponse)({
+			days: ["2026-11-08", "2026-11-09"],
+			series: [
+				{ key: "aws", other: false, total: 995, points: [495, 500] },
+				{ key: "cloudflare", other: false, total: 5, points: [2, 3] },
+			],
+			estimatedFrom: "2026-11-09",
+			currency: "USD",
+		})
+		expect(cumulativeChartRows(response, "provider")).toEqual([
+			{ bucket: "2026-11-08T00:00:00Z", AWS: 495, Cloudflare: 2 },
+			{ bucket: "2026-11-09T00:00:00Z", AWS: 995, Cloudflare: 5, partial: true },
+		])
+		expect(seriesShares(response, "provider")).toEqual({ AWS: "100%", Cloudflare: "<1%" })
 	})
 })

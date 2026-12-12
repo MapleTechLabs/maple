@@ -19,6 +19,20 @@ export interface LegendSeries {
 	readonly name?: string | undefined
 	readonly color: string
 	readonly mark?: SeriesMark | undefined
+	/** Optional compact secondary text beside the name (e.g. "46%"). */
+	readonly secondary?: string | undefined
+}
+
+/**
+ * The chart key matching a hovered/pinned legend label, or null when none matches.
+ */
+export const focusedChartKey = (
+	focusedLabel: string | null,
+	definitions: ReadonlyArray<SeriesDefinition>,
+): string | null => {
+	if (focusedLabel === null) return null
+	const found = Arr.findFirst(definitions, (definition) => definition.rawKey === focusedLabel)
+	return found._tag === "Some" ? found.value.chartKey : null
 }
 
 /**
@@ -45,6 +59,8 @@ export type TimeseriesLegendInputs = Readonly<{
 	unit: string | undefined
 	rateBasis: RateBasis
 	nowMs: number
-	legend: "hidden" | "visible" | "right" | undefined
+	legend: "hidden" | "visible" | "right" | "top" | undefined
 	seriesStats: boolean
+	/** Click pins series isolation (`ClickedLegendItem`) instead of hiding (`ToggledLegendSeries`). */
+	clickAction?: "hide" | "isolate" | undefined
 }>
