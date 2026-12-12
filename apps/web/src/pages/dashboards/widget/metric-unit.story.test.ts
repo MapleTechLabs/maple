@@ -69,6 +69,18 @@ describe("widget editor's unit", () => {
 			}),
 		))
 
+	it("a duration scale picked in the rail is kept when the metric's unit answers late", () =>
+		run(
+			Effect.gen(function* () {
+				const s = yield* opened(boardOn(DURATION, {}))
+				s.keepPending("metricUnits")
+				s.send(Msg.ChangedUnit({ unit: "duration_us" }))
+				s.loaded("metricUnits", { [`${DURATION}::histogram`]: "s" })
+				expect(s.model.state?.unit).toBe("duration_us")
+				assert.isTrue(isDirty(s.model))
+			}),
+		))
+
 	it("a unit picked in the rail is kept when the metric's unit answers late", () =>
 		run(
 			Effect.gen(function* () {

@@ -306,7 +306,13 @@ export const editUpdate = {
 			...state,
 			thresholds: Arr.filter(state.thresholds, (_, i) => i !== index),
 		})),
-	ChangedUnit: ($: $, { unit }: { readonly unit: string }) => editState($, (state) => ({ ...state, unit })),
+	// The rail's duration scale is a hand-picked unit, like its select.
+	ChangedUnit: ($: $, { unit }: { readonly unit: string }) =>
+		editUnit(
+			$,
+			(state) => ({ ...state, unit }),
+			() => "picked",
+		),
 	ToggledSparkline: ($: $) =>
 		editState($, (state) => ({ ...state, sparklineEnabled: !state.sparklineEnabled })),
 	ChangedGaugeBound: ($: $, { bound, value }: { readonly bound: "min" | "max"; readonly value: string }) =>
