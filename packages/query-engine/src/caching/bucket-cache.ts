@@ -94,6 +94,10 @@ const BUCKET_CACHE_NAMESPACE = "qe-ts-buckets"
 const CACHE_VERSION = 2 as const
 const EMPTY_BUCKETS: ReadonlyArray<CachedBucket> = []
 
+// A full aggregate cannot answer a request for only part of its interval.
+const fullyCovered = (bucket: CachedBucket, startMs: number, endMs: number): boolean =>
+	bucket.startMs >= startMs && bucket.endMs <= endMs
+
 const floorToBucketMs = (epochMs: number, bucketMs: number): number =>
 	Math.floor(epochMs / bucketMs) * bucketMs
 
@@ -172,6 +176,7 @@ export const findMissingRanges = (
 	for (const bucket of sorted) {
 		if (bucket.endMs <= cursor) continue
 		if (bucket.startMs >= endMs) break
+		if (!fullyCovered(bucket, startMs, endMs)) continue
 
 		const alignedStart =
 			bucket.startMs % bucketMs === 0
@@ -182,7 +187,7 @@ export const findMissingRanges = (
 			emit(cursor, Math.min(alignedStart, endMs))
 		}
 
-		let bucketEnd = Math.min(bucket.endMs, endMs)
+		let bucketEnd = bucket.endMs
 		if (bucketEnd % bucketMs !== 0 && bucketEnd < endMs) {
 			bucketEnd = bucketEnd - (bucketEnd % bucketMs)
 		}
@@ -344,8 +349,7 @@ const slicePointsFromBuckets = (
 ): ReadonlyArray<TimeseriesPoint> => {
 	const out: TimeseriesPoint[] = []
 	for (const bucket of buckets) {
-		if (bucket.endMs <= startMs) continue
-		if (bucket.startMs >= endMs) break
+		if (!fullyCovered(bucket, startMs, endMs)) continue
 		for (const point of bucket.points) {
 			const ms = parseWarehouseDateTime(point.bucket)
 			if (Number.isNaN(ms)) continue
@@ -355,15 +359,6 @@ const slicePointsFromBuckets = (
 		}
 	}
 	return out
-}
-
-const requestedBucketStarts = (startMs: number, endMs: number, bucketMs: number): number[] => {
-	if (endMs <= startMs) return []
-	const first = Math.floor(startMs / bucketMs) * bucketMs
-	const last = Math.floor((endMs - 1) / bucketMs) * bucketMs
-	const starts: number[] = []
-	for (let cursor = first; cursor <= last; cursor += bucketMs) starts.push(cursor)
-	return starts
 }
 
 const segmentStartsForRange = (startMs: number, endMs: number, segmentMs: number): number[] => {
@@ -556,8 +551,10 @@ export class BucketCacheService extends Context.Service<BucketCacheService, Buck
 				// safe cross-request single-flight would require a Durable Object or
 				// another request-neutral coordinator.
 				const readOrCompute = Effect.gen(function* () {
-					const requestedStarts = requestedBucketStarts(request.startMs, request.endMs, bucketMs)
-					const requestedSet = new Set(requestedStarts)
+					const requestedBuckets =
+						request.endMs <= request.startMs
+							? 0
+							: Math.ceil(request.endMs / bucketMs) - Math.floor(request.startMs / bucketMs)
 					// Segments starting at or past `fluxBoundaryMs` can never contain settled
 					// buckets, so reading them is a guaranteed miss that still consumes one of
 					// the Worker's outbound cache connection slots.
@@ -629,13 +626,13 @@ export class BucketCacheService extends Context.Service<BucketCacheService, Buck
 					const cachedRequestedStarts = new Set(
 						Arr.map(
 							Arr.filter(existingBuckets, (cachedBucket) =>
-								requestedSet.has(cachedBucket.startMs),
+								fullyCovered(cachedBucket, request.startMs, request.endMs),
 							),
 							(cachedBucket) => cachedBucket.startMs,
 						),
 					)
 					const bucketsHit = cachedRequestedStarts.size
-					const bucketsMissed = Math.max(0, requestedStarts.length - bucketsHit)
+					const bucketsMissed = Math.max(0, requestedBuckets - bucketsHit)
 					const missing = findMissingRanges(
 						existingBuckets,
 						request.startMs,
@@ -744,8 +741,7 @@ export class BucketCacheService extends Context.Service<BucketCacheService, Buck
 
 					const alignedRequestStartMs = floorToBucketMs(request.startMs, bucketMs)
 					const pointsByBucket = new Map<string, TimeseriesPoint>()
-					// Only reuse cached full buckets whose start is inside [request.startMs, request.endMs).
-					// An unaligned leading partial bucket is always fetched fresh by `findMissingRanges`.
+					// Both partial edges belong to the fresh query, even when it returns no points.
 					for (const cachedPoint of slicePointsFromBuckets(
 						existingBuckets,
 						request.startMs,
@@ -776,7 +772,7 @@ export class BucketCacheService extends Context.Service<BucketCacheService, Buck
 						Arr.filter(segmentReads, (read) => read.status === status).length
 					const outcome = {
 						points,
-						requestedBuckets: requestedStarts.length,
+						requestedBuckets,
 						bucketsHit,
 						bucketsMissed,
 						missingRangeCount: missing.length,
