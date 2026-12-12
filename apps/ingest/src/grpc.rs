@@ -416,6 +416,8 @@ pub(crate) async fn decode_grpc_export(
         decoded_bytes,
         memory,
         prometheus: _,
+        // Protobuf decodes whole or not at all.
+        undecodable: _,
     } = decode_otlp_body(
         state,
         message,
