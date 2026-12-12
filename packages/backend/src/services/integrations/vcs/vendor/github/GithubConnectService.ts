@@ -229,6 +229,11 @@ export interface GithubConnectServiceApi {
 		orgId: OrgId,
 		repositoryId: VcsRepositoryId,
 	) => Effect.Effect<PrReviewRepositoryConfig, IntegrationsPersistenceError | IntegrationsValidationError>
+	/** Several repositories' review settings in one read; ids outside the org are absent. */
+	readonly getPrReviewConfigs: (
+		orgId: OrgId,
+		repositoryIds: ReadonlyArray<VcsRepositoryId>,
+	) => Effect.Effect<ReadonlyMap<VcsRepositoryId, PrReviewRepositoryConfig>, IntegrationsPersistenceError>
 	readonly setPrReviewConfig: (
 		orgId: OrgId,
 		repositoryId: VcsRepositoryId,
@@ -1274,6 +1279,9 @@ export class GithubConnectService extends Context.Service<GithubConnectService, 
 				return yield* asPersistence(repo.getPrReviewConfig(orgId, repositoryId))
 			})
 
+			const getPrReviewConfigs = (orgId: OrgId, repositoryIds: ReadonlyArray<VcsRepositoryId>) =>
+				asPersistence(repo.getPrReviewConfigs(orgId, repositoryIds))
+
 			// Trimmed and de-duplicated on the way in, so the kickoff and the enforcement read the same list.
 			const setPrReviewConfig = Effect.fn("GithubConnectService.setPrReviewConfig")(function* (
 				orgId: OrgId,
@@ -1358,6 +1366,7 @@ export class GithubConnectService extends Context.Service<GithubConnectService, 
 				setPrReviewEnabled,
 				setPrReviewEnabledMany,
 				getPrReviewConfig,
+				getPrReviewConfigs,
 				getPrReviewSettings,
 				anyReviewedRepositoryAutoApproves,
 				setPrReviewSettings,

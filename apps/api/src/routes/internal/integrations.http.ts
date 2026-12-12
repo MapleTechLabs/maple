@@ -1019,24 +1019,18 @@ export const HttpIntegrationsLive = HttpApiBuilder.group(MapleInternalApi, "inte
 						const tenant = yield* CurrentTenant.Context
 						yield* requirePermission(tenant.permissions, "code_review:configure")
 						const settings = yield* github.getPrReviewSettings(tenant.orgId)
-						const configured = yield* Effect.forEach(
-							new Set(payload.repositoryIds),
-							(repositoryId) =>
-								github
-									.getPrReviewConfig(tenant.orgId, repositoryId)
-									.pipe(
-										Effect.map(
-											(stored) =>
-												[
-													repositoryId,
-													mergePrReviewConfig(settings.defaults, stored)
-														.autoApprove === true,
-												] as const,
-										),
-									),
-							{ concurrency: 4 },
+						// One read for every repository; an id the org does not have is skipped below.
+						const configs = yield* github.getPrReviewConfigs(tenant.orgId, payload.repositoryIds)
+						const autoApproves = new Map(
+							Arr.map(
+								[...configs],
+								([repositoryId, stored]) =>
+									[
+										repositoryId,
+										mergePrReviewConfig(settings.defaults, stored).autoApprove === true,
+									] as const,
+							),
 						)
-						const autoApproves = new Map(configured)
 						if (payload.enabled && Arr.some([...autoApproves.values()], (approves) => approves)) {
 							yield* requirePermission(tenant.permissions, "code_review:auto_approve")
 						}
@@ -1059,7 +1053,7 @@ export const HttpIntegrationsLive = HttpApiBuilder.group(MapleInternalApi, "inte
 										},
 									},
 								),
-							{ discard: true },
+							{ concurrency: 10, discard: true },
 						)
 						return new GithubSetPrReviewManyResponse({
 							repositoryIds: result.repositoryIds,
