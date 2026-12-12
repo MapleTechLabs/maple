@@ -9,7 +9,7 @@ import { Array as Arr, Hash, Option, Order, Record as Rec, Schema, String as Str
 
 export const DEPLOYMENT_SNAPSHOT_VERSION = 1
 /** Bumped whenever {@link snapshotFromAlchemyState} reads state differently. */
-export const ALCHEMY_PARSER_VERSION = 1
+export const ALCHEMY_PARSER_VERSION = 2
 /** Resources one snapshot may carry; Maple's own prd stack has 134. */
 export const DEPLOYMENT_MAX_RESOURCES = 2000
 /** Edges one snapshot may carry. */
@@ -392,6 +392,10 @@ export const diffSnapshots = (
 	const kept = (fqn: string, type: string) => before.get(fqn)?.type === type
 	const beforeEdges = new Set(Arr.map(previous?.edges ?? [], edgeKey))
 	const afterEdges = new Set(Arr.map(next.edges, edgeKey))
+	// Parser 1 did not collect Worker account IDs or per-resource releases. A missing
+	// value on that side is unknown. Other identity fields remain comparable.
+	const metadataChanged = (a: string | undefined, b: string | undefined) =>
+		a !== b && (a !== undefined || (previous?.parser ?? 0) >= 2) && (b !== undefined || next.parser >= 2)
 	return {
 		added: Arr.flatMap(next.resources, (r) =>
 			kept(r.fqn, r.type) ? [] : [{ fqn: r.fqn, type: r.type }],
@@ -404,9 +408,11 @@ export const diffSnapshots = (
 			if (old === undefined || old.type !== r.type) return []
 			// A changed declared service name counts too: it moves the resource to another service.
 			const keys: ReadonlyArray<string> = [
-				...Arr.filter(IDENTITY_KEYS, (k) => old.ids[k] !== r.ids[k]),
+				...Arr.filter(IDENTITY_KEYS, (k) =>
+					k === "accountId" ? metadataChanged(old.ids[k], r.ids[k]) : old.ids[k] !== r.ids[k],
+				),
 				...(old.service === r.service ? [] : ["service"]),
-				...(old.release === r.release ? [] : ["release"]),
+				...(metadataChanged(old.release, r.release) ? ["release"] : []),
 			]
 			return keys.length === 0 ? [] : [{ fqn: r.fqn, type: r.type, keys }]
 		}),

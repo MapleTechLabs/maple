@@ -32,7 +32,9 @@ bun apps/cli/src/bin.ts deployments record --stack shop --stage prd \
 
 ## Record a stack
 
-Enable Deployments for the workspace and give the recorder a scoped deployments write key. Configure the state wrapper with service names that exactly match OpenTelemetry. Set a region only for services emitting the same resource attribute. Use full commit revisions when spans report full revisions.
+Enable Deployments for the workspace. In the environment that runs Alchemy, set `MAPLE_API_KEY` to an API key with the `deployments:write` scope. The recorder also accepts `MAPLE_API_TOKEN` as a fallback. For self-hosted Maple, set `MAPLE_API_URL` to your API base URL. Without a key, the recorder logs a warning and skips recording. The deploy can still succeed.
+
+Configure the state wrapper with service names that exactly match OpenTelemetry. Set a region only for services emitting the same resource attribute. Use full commit revisions when spans report full revisions.
 
 ```ts
 Maple.recordDeploys(Cloudflare.state(), {

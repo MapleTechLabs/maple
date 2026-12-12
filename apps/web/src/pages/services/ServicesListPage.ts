@@ -206,6 +206,7 @@ const ServicesListDef = Html.component({
 		},
 		topology: {
 			query: ReadTopology,
+			dropPrevious: true,
 			args: ({ props, queries }) => {
 				const w = windowOf(queries.window)
 				if (
@@ -496,7 +497,10 @@ const runtimeIndex = (() => {
 	return (topology: Queries["topology"]) => {
 		if (last !== topology) {
 			last = topology
-			kinds = AsyncResult.isSuccess(topology) ? serviceKinds(topology.value) : undefined
+			kinds =
+				AsyncResult.isSuccess(topology) && !topology.waiting
+					? serviceKinds(topology.value)
+					: undefined
 		}
 		return kinds
 	}
@@ -523,7 +527,10 @@ const TableArea = (h: H, props: ServicesListProps, model: Model, queries: Querie
 				(theme !== null && !AsyncResult.isInitial(queries.chartRuntime))
 			if (!isPaintReady) return LoadingState(h)
 			const ctx = stableContext({
-				runtimeKinds: runtimeIndex(queries.topology),
+				runtimeKinds:
+					AsyncData.isSuccess(overview) && !queries.window.waiting
+						? runtimeIndex(queries.topology)
+						: undefined,
 				search: props.search,
 				orgId: props.context.orgId,
 				isMobile: props.media.isMobile,

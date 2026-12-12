@@ -203,6 +203,41 @@ describe("diffSnapshots", () => {
 		expect(diff.edgesRemoved).toEqual([])
 	})
 
+	it("compares known fields across parser upgrades without inventing account or release changes", () => {
+		const current = snapshotFromAlchemyState(state(), new Map(), {
+			releases: new Map([["api", "blue"]]),
+		}).snapshot
+		const api = Arr.findFirst(current.resources, (r) => r.fqn === "api").pipe(Option.getOrThrow)
+		const next = { ...current, resources: [api] }
+		const legacy = {
+			...next,
+			parser: 1,
+			resources: [
+				{
+					fqn: api.fqn,
+					type: api.type,
+					status: api.status,
+					service: "api",
+					ids: { workerName: "app-api", versionId: "v1" },
+				},
+			],
+		}
+		expect(diffSnapshots(legacy, next).changed).toEqual([])
+		expect(diffSnapshots(next, legacy).changed).toEqual([])
+		const moved = {
+			...next,
+			resources: [
+				{ ...api, release: "green", ids: { ...api.ids, accountId: "acc_2", versionId: "v2" } },
+			],
+		}
+		expect(diffSnapshots(legacy, moved).changed).toEqual([
+			{ fqn: "api", type: api.type, keys: ["versionId"] },
+		])
+		expect(diffSnapshots(next, moved).changed).toEqual([
+			{ fqn: "api", type: api.type, keys: ["accountId", "versionId", "release"] },
+		])
+	})
+
 	it("reports a resource whose declared service name changed", () => {
 		const api = {
 			fqn: "api",
