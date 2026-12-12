@@ -25,6 +25,7 @@ export { locateTrace } from "./locate-trace"
 export { spanDetail, type SpanDetailInput, type SpanDetailResult } from "./span-detail"
 export {
 	freshnessRow,
+	INGEST_FRESHNESS_MAX_HOURS,
 	ingestFreshness,
 	type IngestFreshnessOutput,
 	type IngestFreshnessRow,

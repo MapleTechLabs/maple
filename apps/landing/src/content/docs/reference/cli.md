@@ -450,7 +450,7 @@ maple tables traces logs
 
 The newest received timestamp per signal (traces, logs, metrics), how far it lags behind the end of the window, and the last hour that had data. Use it before reading silence as an outage: one service gone quiet while its signals keep arriving is the service, every signal stalled at once is ingest. Timestamps in the last hour of the window are exact for logs and metrics and minute-grained for traces; older activity is hour-grained.
 
-- Flags: `--since` (default `7d`) / `--start` / `--end`
+- Flags: `--since` (default `7d`) / `--start` / `--end`. The window covers at most 30 days.
 
 ```bash
 maple freshness --format table

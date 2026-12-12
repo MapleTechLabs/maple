@@ -1,16 +1,15 @@
 import { Effect, Schema, Array as Arr } from "effect"
 import { IngestFreshnessOutput } from "@maple/domain/mcp-outputs"
-import { ingestFreshness } from "@maple/query-engine/observability"
+import { INGEST_FRESHNESS_MAX_HOURS, ingestFreshness } from "@maple/query-engine/observability"
 import type { McpToolRegistrar } from "./types"
 import { warehouseToMcpHandlers } from "../lib/map-warehouse-error"
 import { withTenantExecutor } from "../lib/query-warehouse"
-import { MCP_DISCOVERY_MAX_HOURS } from "../lib/time"
 import { formatNumber } from "../lib/format"
 import * as P from "../lib/params"
 import { doc } from "../lib/tool-doc"
 
 const TOOL = "ingest_freshness"
-const WINDOW = P.timeWindow({ defaultHours: 7 * 24, maxHours: MCP_DISCOVERY_MAX_HOURS })
+const WINDOW = P.timeWindow({ defaultHours: 7 * 24, maxHours: INGEST_FRESHNESS_MAX_HOURS })
 
 type Row = (typeof IngestFreshnessOutput.Type)["signals"][number]
 

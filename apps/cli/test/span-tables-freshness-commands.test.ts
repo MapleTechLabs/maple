@@ -545,6 +545,19 @@ describe("maple tables", () => {
 })
 
 describe("maple freshness against a workspace", () => {
+	test("a window longer than the read covers is refused in both modes, not narrowed", async () => {
+		const before = calls.length
+		const remote = await cli(["freshness", "--since", "60d", "--remote"])
+		expect(remote.code).toBe(1)
+		expect(remote.stderr).toContain("freshness covers at most 30d")
+		expect(calls.length).toBe(before)
+		const local = await cli(["freshness", "--since", "60d", "--local"])
+		expect(local.code).toBe(1)
+		expect(local.stderr).toContain("freshness covers at most 30d")
+		const edge = await cli(["freshness", "--since", "30d", "--remote"])
+		expect(edge.code).toBe(0)
+	}, 30_000)
+
 	test("sends the window to ingest_freshness and prints one row per signal", async () => {
 		const out = await cli([
 			"freshness",

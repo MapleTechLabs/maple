@@ -6,6 +6,8 @@ import type { TimeRange } from "./types"
 
 /** Trailing slice read for exact timestamps; older activity comes from the hourly usage rollup. */
 const PROBE_MS = 3_600_000
+/** Widest window the read is offered over. The hosted tool and the CLI share it, so neither narrows. */
+export const INGEST_FRESHNESS_MAX_HOURS = 30 * 24
 /** A newest event older than this, but inside the probe, reads as delayed. */
 const RECEIVING_MAX_LAG_SECONDS = 600
 

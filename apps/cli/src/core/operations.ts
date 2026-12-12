@@ -22,6 +22,7 @@ import {
 	searchTraces as obsSearchTraces,
 	inspectTrace as obsInspectTrace,
 	spanDetail as obsSpanDetail,
+	INGEST_FRESHNESS_MAX_HOURS,
 	ingestFreshness as obsIngestFreshness,
 	findErrors as obsFindErrors,
 	errorDetail as obsErrorDetail,
@@ -490,15 +491,26 @@ export const warehouseTables = (p: { tables: ReadonlyArray<string> }) =>
 export type IngestFreshnessResult = McpToolOutput<"ingest_freshness">
 
 export const ingestFreshness = (p: { range: Range }) =>
-	dispatch(
-		Effect.map(obsIngestFreshness({ timeRange: p.range }), (out): IngestFreshnessResult => ({
-			timeRange: { start: out.timeRange.startTime, end: out.timeRange.endTime },
-			probeWindow: { start: out.probeWindow.startTime, end: out.probeWindow.endTime },
-			signals: out.signals,
-		})),
-		({ mcp }) => RemoteMcp.ingestFreshness(mcp, p),
-		"ingest_freshness",
-	)
+	Effect.gen(function* () {
+		const startMs = parseTimestampMs(p.range.startTime) ?? 0
+		const endMs = parseTimestampMs(p.range.endTime) ?? startMs
+		// The hosted tool moves the start of a longer window forward without saying so; refuse it in both modes.
+		if (endMs - startMs > INGEST_FRESHNESS_MAX_HOURS * 3_600_000) {
+			return yield* new CliUsageError({
+				message: `freshness covers at most ${INGEST_FRESHNESS_MAX_HOURS / 24}d`,
+				hint: `use --since ${INGEST_FRESHNESS_MAX_HOURS / 24}d or a shorter --start/--end`,
+			})
+		}
+		return yield* dispatch(
+			Effect.map(obsIngestFreshness({ timeRange: p.range }), (out): IngestFreshnessResult => ({
+				timeRange: { start: out.timeRange.startTime, end: out.timeRange.endTime },
+				probeWindow: { start: out.probeWindow.startTime, end: out.probeWindow.endTime },
+				signals: out.signals,
+			})),
+			({ mcp }) => RemoteMcp.ingestFreshness(mcp, p),
+			"ingest_freshness",
+		)
+	})
 
 /**
  * `errors_by_type` groups by fingerprint and keeps only a service count, so two
