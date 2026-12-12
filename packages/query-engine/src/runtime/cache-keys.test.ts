@@ -140,10 +140,40 @@ describe("buildCacheKey", () => {
 		})
 		expect(buildCacheKey("org_1", "all", r1)).not.toBe(buildCacheKey("org_1", "all", r2))
 		expect(buildCacheKey("org_1", "all", r1, 300)).toBe(buildCacheKey("org_1", "all", r2, 300))
+		expect(buildCacheKey("org_1", "all", request(query), 0)).not.toBe(
+			buildCacheKey("org_1", "all", r1, 300),
+		)
+	})
+
+	it("keeps disjoint discovery ranges exact while nearby wide windows share results", () => {
+		const keyFor = (startTime: string, endTime: string) =>
+			buildCacheKey(
+				"org_1",
+				"all",
+				new QueryEngineExecuteRequest({
+					startTime,
+					endTime,
+					query: { kind: "facets", source: "logs" },
+				}),
+			)
+		expect(keyFor("2026-04-27 12:01:00", "2026-04-27 12:02:00")).not.toBe(
+			keyFor("2026-04-27 12:04:00", "2026-04-27 12:05:00"),
+		)
+		expect(keyFor("2026-04-27 12:01:00", "2026-04-27 13:01:00")).toBe(
+			keyFor("2026-04-27 12:04:00", "2026-04-27 13:04:00"),
+		)
 	})
 })
 
 describe("buildDirectRouteCacheKey", () => {
+	it("keeps exact nested bounds apart from aligned snapped bounds", () => {
+		const key = (endTime: string) =>
+			buildDirectRouteCacheKey("org_1", "all", "route", {
+				input: { startTime: "2026-04-27 12:00:00", endTime },
+			})
+		expect(key("2026-04-27 12:00:15")).not.toBe(key("2026-04-27 12:00:20"))
+		expect(key("2026-04-27 12:00:20")).toBe(key("2026-04-27 12:00:21"))
+	})
 	it("keeps the order of sort fields", () => {
 		const key = (orderBy: string[]) => buildDirectRouteCacheKey("org_1", "all", "list", { orderBy })
 		expect(key(["duration", "name"])).not.toBe(key(["name", "duration"]))
