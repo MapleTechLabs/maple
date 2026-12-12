@@ -3,7 +3,12 @@ import { ConfigProvider, Effect, Exit, Layer, Schema, Array as Arr, String as St
 import { TestClock } from "effect/testing"
 import { OrgId } from "@maple/domain"
 import type { TimeseriesPoint } from "@maple/domain/query-engine"
-import { BucketCacheService, generateFingerprint, type BucketCacheSegmentData } from "./bucket-cache"
+import {
+	BucketCacheService,
+	generateFingerprint,
+	type BucketCacheSegmentData,
+	type TimeRange,
+} from "./bucket-cache"
 import {
 	EdgeCacheService,
 	EdgeCacheWriteDeferral,
@@ -702,6 +707,84 @@ describe("BucketCacheService.getOrComputeBuckets", () => {
 				)
 			}).pipe(Effect.provide(BucketTestLive))
 		},
+	)
+
+	it.live("matches a fresh scan while sliding, shrinking and expanding across sparse segments", () =>
+		Effect.gen(function* () {
+			const svc = yield* BucketCacheService
+			// One event per second except for an empty minute and a sparse tail.
+			const events = Arr.filter(
+				Array.from({ length: 12 * 60 }, (_, i) => i * 1000),
+				(ms) => ms < 3 * MIN || (ms >= 4 * MIN && ms < 11 * MIN + 5_000),
+			)
+			for (const bucketSeconds of [15, 60]) {
+				const step = bucketSeconds * 1000
+				const scan = ({ startMs, endMs }: TimeRange) => {
+					const counts = new Map<number, number>()
+					for (const ms of events) {
+						if (ms < startMs || ms >= endMs) continue
+						const bucket = Math.floor(ms / step) * step
+						counts.set(bucket, (counts.get(bucket) ?? 0) + 1)
+					}
+					return Array.from(counts, ([ms, count]) => point(new Date(ms).toISOString(), { count }))
+				}
+				const windows = [
+					[0, 12 * MIN],
+					[0, 11 * MIN + 125],
+					[15_750, 9 * MIN + 250],
+					[3 * MIN, 4 * MIN],
+					[5 * MIN - 125, 6 * MIN + 125],
+					[0, 11 * MIN],
+					[0, 12 * MIN],
+				] as const
+				for (const [index, [startMs, endMs]] of windows.entries()) {
+					const request = {
+						orgId,
+						dataScopeKey: "all",
+						query: { kind: "timeseries" },
+						bucketSeconds,
+						startMs,
+						endMs,
+					}
+					const result = yield* svc.getOrComputeBuckets(request, (range) =>
+						Effect.succeed(scan(range)),
+					)
+					assert.deepStrictEqual(result.points, scan(request))
+					// The cold scan covered every full bucket, including the empty ones.
+					const fullBuckets = Math.floor(endMs / step) - Math.ceil(startMs / step)
+					assert.strictEqual(result.bucketsHit, index === 0 ? 0 : fullBuckets)
+					assert.isAtMost(result.warehouseQueryCount, 2)
+				}
+			}
+		}).pipe(
+			Effect.provide(
+				BucketLive.pipe(Layer.provide(makeConfig({ QE_BUCKET_CACHE_SEGMENT_BUCKETS: "4" }))),
+			),
+		),
+	)
+
+	it.live("uses an empty fresh result immediately when a fill spans a cached bucket", () =>
+		Effect.gen(function* () {
+			const svc = yield* BucketCacheService
+			const request = {
+				orgId,
+				dataScopeKey: "all",
+				query: { kind: "timeseries" },
+				bucketSeconds: 60,
+				startMs: 0,
+				endMs: 3 * MIN,
+			}
+			yield* svc.getOrComputeBuckets({ ...request, startMs: MIN, endMs: 2 * MIN }, () =>
+				Effect.succeed([point(new Date(MIN).toISOString(), { v: 3 })]),
+			)
+			const refreshed = yield* svc.getOrComputeBuckets(request, (range) => {
+				assert.deepStrictEqual(range, { startMs: 0, endMs: 3 * MIN })
+				return Effect.succeed([])
+			})
+			const again = yield* svc.getOrComputeBuckets(request, () => Effect.die("expected a full hit"))
+			assert.deepStrictEqual(again.points, [])
+			assert.deepStrictEqual(refreshed.points, again.points)
+		}).pipe(Effect.provide(BucketTestLive)),
 	)
 
 	it.live("refetches a partial tail without leaking or replacing the cached full bucket", () =>
