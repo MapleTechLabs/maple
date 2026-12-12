@@ -6701,6 +6701,39 @@ SELECT
         WHERE summed.dCount > 0
         ORDER BY bucket ASC
 
+-- builder:metrics:metricDeclaredUnitsQuery:one service  [f76432c8]
+SELECT
+          metric_catalog.MetricUnit AS metricUnit,
+          max(metric_catalog.LastSeen) AS lastSeen
+        FROM metric_catalog
+        WHERE metric_catalog.OrgId = 'org_sql_catalog'
+          AND metric_catalog.Hour >= toStartOfInterval(toDateTime('2026-01-01 10:30:00'), INTERVAL 3600 SECOND)
+          AND metric_catalog.Hour <= '2026-01-03 14:15:00'
+          AND metric_catalog.MetricType = 'histogram'
+          AND metric_catalog.ServiceName = 'api'
+          AND metric_catalog.MetricName = 'http.server.request.duration'
+          AND metric_catalog.MetricUnit != ''
+        GROUP BY metricUnit
+        ORDER BY lastSeen DESC, metricUnit ASC
+        LIMIT 50
+        FORMAT JSON
+
+-- builder:metrics:metricDeclaredUnitsQuery:org-wide  [7522034b]
+SELECT
+          metric_catalog.MetricUnit AS metricUnit,
+          max(metric_catalog.LastSeen) AS lastSeen
+        FROM metric_catalog
+        WHERE metric_catalog.OrgId = 'org_sql_catalog'
+          AND metric_catalog.Hour >= toStartOfInterval(toDateTime('2026-01-01 10:30:00'), INTERVAL 3600 SECOND)
+          AND metric_catalog.Hour <= '2026-01-03 14:15:00'
+          AND metric_catalog.MetricType = 'histogram'
+          AND metric_catalog.MetricName = 'http.server.request.duration'
+          AND metric_catalog.MetricUnit != ''
+        GROUP BY metricUnit
+        ORDER BY lastSeen DESC, metricUnit ASC
+        LIMIT 50
+        FORMAT JSON
+
 -- builder:metrics:metricExemplarsQuery:cell  [23788966]
 SELECT
           kept.bucket AS bucket,
