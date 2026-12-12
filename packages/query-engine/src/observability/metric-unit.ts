@@ -34,7 +34,8 @@ export const metricDeclaredUnit = Effect.fn("Observability.metricDeclaredUnit")(
 				metricType: input.metricType,
 				...(input.service === undefined ? undefined : { serviceName: input.service }),
 				declaredUnitOnly: true,
-				limit: 50,
+				// One row per service that declares a unit: enough for every service of a large org.
+				limit: 1000,
 			}),
 			{
 				orgId: executor.orgId,

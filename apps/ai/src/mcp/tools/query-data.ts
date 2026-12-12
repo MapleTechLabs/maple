@@ -627,22 +627,29 @@ const metricUnitText = (output: Output): string | undefined => {
 					Arr.map(others, (unit) => untrustedName(unit, 40)),
 					", ",
 				)} for this metric; pass service to read one unit)`
+	// The catalog has no environment column: the unit may be one another environment's service declares.
+	const acrossEnvironments =
+		declared !== undefined && (ctx.environments?.length ?? 0) > 0 && ctx.serviceName === undefined
+			? " (declared somewhere in the org: the catalog cannot tell environments apart; pass service to be sure)"
+			: ""
+	const unread = declared === undefined && ctx.metricUnitUnread === true
 	if (word !== undefined) {
 		const guessed =
 			declared !== undefined
 				? ""
-				: ctx.metricUnitUnread === true
+				: unread
 					? " (guessed from the metric name; its declared unit could not be read)"
 					: " (guessed from the metric name; it declares no unit)"
-		return `${word}${perSecond}${guessed}${mixed}`
+		return `${word}${perSecond}${guessed}${mixed}${acrossEnvironments}`
 	}
 	if (declared === undefined || declared === "1") {
-		// A bare number needs no unit line, unless another service's values are in some unit.
+		// A bare number needs no unit line, unless its unit is unknown or another service's differs.
 		const bare = isRate ? UNIT_WORDS.requests_per_sec : undefined
-		return mixed === "" ? bare : `${bare ?? "no unit"}${mixed}`
+		const note = `${unread ? " (its declared unit could not be read)" : ""}${mixed}${acrossEnvironments}`
+		return note === "" ? bare : `${bare ?? (unread ? "unknown" : "no unit")}${note}`
 	}
 	// A unit with no word here (`KiBy`, `{message}`) is shown as the metric sent it.
-	return `${untrustedName(declared, 40)}${perSecond}${mixed}`
+	return `${untrustedName(declared, 40)}${perSecond}${mixed}${acrossEnvironments}`
 }
 
 export const renderQueryData = (output: Output): ToolDoc => {

@@ -62,7 +62,7 @@ const fixtures: FixtureRule[] = [
 let rt: EvalRuntime
 
 beforeAll(() => {
-	installFakeWarehouse(fixtures, (sql) => isCatalogRead(sql) && Str.includes("cart.sync.latency")(sql))
+	installFakeWarehouse(fixtures, (sql) => isCatalogRead(sql) && Str.includes("cart.sync.")(sql))
 	rt = makeEvalRuntime()
 })
 
@@ -119,6 +119,25 @@ describe("query_data units on a metric", () => {
 		const text = markdown(result)
 		expect(text).toContain("its declared unit could not be read")
 		expect(text).not.toContain("it declares no unit")
+	})
+
+	it("says the unit could not be read for a name that suggests none", async () => {
+		const unread = { metric_name: "cart.sync.items", metric_type: "gauge" }
+		const [avg, rate] = await Promise.all([call(unread), call({ ...unread, metric: "rate" })])
+		expect(markdown(avg)).toContain("Unit: unknown (its declared unit could not be read)")
+		expect(markdown(rate)).toContain("Unit: per second (its declared unit could not be read)")
+	})
+
+	it("says a unit read with an environments filter is not scoped to them", async () => {
+		const scoped = await call({ ...duration, metric: "p95", environments: ["production"] })
+		expect(markdown(scoped)).toContain("Unit: seconds (declared somewhere in the org")
+		const byService = await call({
+			...duration,
+			metric: "p95",
+			environments: ["production"],
+			service: "api",
+		})
+		expect(markdown(byService)).not.toContain("declared somewhere in the org")
 	})
 
 	it("names the other units services declare for the same metric", async () => {
