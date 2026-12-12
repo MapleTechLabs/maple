@@ -90,8 +90,8 @@ Values are compared as strings. An attribute value becomes a string as follows:
   lowercase hex digits after `th:`, cut or zero-padded on the right to 16, as the rejected share of
   2^64, with the weight capped at 10000), else 1. Whole weights are written plain (`4`), others in
   millionths with a half rounded up and trailing zeros trimmed (`1.111111`), never above 1e18.
-  Logs carry no weight. The weight's bytes are not billed, the byte it can add to the span's
-  length prefix included.
+  Logs carry no weight. The weight's bytes are not billed, the bytes it can add to the length
+  prefixes of the span, its scope and its resource included.
 
 ### Redaction
 

@@ -1470,6 +1470,16 @@ struct Pass<'a> {
     parse_total: Option<ScanBudget>,
     /// Attribute keys the current record's parse rules wrote.
     written_keys: Vec<String>,
+    /// Encoded bytes the sampling weights added inside the current scope, then resource.
+    scope_weight: i64,
+    resource_weight: i64,
+}
+
+/// The bytes `added` inside a container of `len` encoded bytes put on its own length prefix.
+fn prefix_growth(len: usize, added: i64) -> i64 {
+    let without = usize::try_from(i64::try_from(len).unwrap_or(i64::MAX) - added).unwrap_or(0);
+    let grown = prost::length_delimiter_len(len) - prost::length_delimiter_len(without.min(len));
+    i64::try_from(grown).unwrap_or(0)
 }
 
 impl<'a> Pass<'a> {
@@ -1486,6 +1496,28 @@ impl<'a> Pass<'a> {
             parse_budgets: Vec::new(),
             parse_total: None,
             written_keys: Vec::new(),
+            scope_weight: 0,
+            resource_weight: 0,
+        }
+    }
+
+    /// Takes the weights' share of a kept scope's length prefix back out of the bill, like the
+    /// weights themselves. `len` is only walked when a span of the scope was weighed.
+    fn settle_scope_weight(&mut self, len: impl FnOnce() -> usize) {
+        let added = std::mem::take(&mut self.scope_weight);
+        if added != 0 {
+            let grown = prefix_growth(len(), added);
+            self.stats.parse_size_change = self.stats.parse_size_change.saturating_add(grown);
+            self.resource_weight += added + grown;
+        }
+    }
+
+    /// The same for the resource the scopes sit in.
+    fn settle_resource_weight(&mut self, len: impl FnOnce() -> usize) {
+        let added = std::mem::take(&mut self.resource_weight);
+        if added != 0 {
+            let grown = prefix_growth(len(), added);
+            self.stats.parse_size_change = self.stats.parse_size_change.saturating_add(grown);
         }
     }
 
@@ -1831,8 +1863,9 @@ impl Pass<'_> {
         if sampled {
             let (added, heap) = weigh_sampled_span(span, kept_percent, carried.as_deref());
             // The weight is Maple's, not the sender's: metering takes its bytes back out, the
-            // span's own length prefix included.
+            // span's own length prefix included. The scope and resource settle theirs.
             self.stats.parse_size_change = self.stats.parse_size_change.saturating_add(added);
+            self.scope_weight += added;
             self.stats.parse_heap_added = self.stats.parse_heap_added.saturating_add(heap);
         }
         keep
@@ -1983,9 +2016,11 @@ pub fn apply_traces(
                 keep.then(|| scope_spans.scope.as_mut().map(|s| &mut s.attributes))
                     .flatten(),
             );
+            pass.settle_scope_weight(|| scope_spans.encoded_len());
             keep
         });
         pass.finish_resource(resource_spans.resource.as_mut().map(|r| &mut r.attributes));
+        pass.settle_resource_weight(|| resource_spans.encoded_len());
         still_populated(scopes_before, resource_spans.scope_spans.len())
     });
     pass.finish()
@@ -2931,6 +2966,38 @@ mod tests {
         // Row admission reserves the attribute the gateway wrote: its key, its text and its slot.
         let written = "SampleRate".len() + "2".len() + size_of::<KeyValue>();
         assert!(stats.parse_heap_added >= written as u64, "{}", stats.parse_heap_added);
+    }
+
+    #[test]
+    fn a_sampling_weight_that_tips_an_enclosing_length_prefix_is_metered_out_whole() {
+        fn scope_len(request: &ExportTraceServiceRequest) -> usize {
+            request.resource_spans[0].scope_spans[0].encoded_len()
+        }
+        fn resource_len(request: &ExportTraceServiceRequest) -> usize {
+            request.resource_spans[0].encoded_len()
+        }
+        let rules = vec![("sample".to_owned(), sample_spans(50)), ("drop".to_owned(), drop_spans_named("gone"))];
+        let (rules, _) = compile(rules);
+        for container_len in [scope_len, resource_len] {
+            // Alone, the kept span leaves its container one byte short of a two-byte prefix.
+            let mut kept = kept_span();
+            while container_len(&traces_request(vec![("api", vec![kept.clone()])])) < 127 {
+                kept.name.push('x');
+            }
+            let mut request = traces_request(vec![("api", vec![named_span("gone"), kept])]);
+            let mut stats = RuleStats::default();
+            apply_traces(&rules, &mut request, &mut stats).expect("within budget");
+            assert_eq!(stats.total.dropped, 1);
+            assert!(container_len(&request) > 127);
+
+            let mut unweighted = request.clone();
+            for span in &mut unweighted.resource_spans[0].scope_spans[0].spans {
+                span.attributes.retain(|kv| kv.key != "SampleRate");
+            }
+            assert_eq!(container_len(&unweighted), 127);
+            let billed = i64::try_from(request.encoded_len()).expect("small") - stats.parse_size_change;
+            assert_eq!(billed, i64::try_from(unweighted.encoded_len()).expect("small"));
+        }
     }
 
     #[test]
