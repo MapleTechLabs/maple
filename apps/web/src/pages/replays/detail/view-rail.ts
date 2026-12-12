@@ -542,7 +542,7 @@ const railView = (h: H, model: RailView, session: ReplayDetail) =>
 		.class(
 			cn(
 				"flex min-h-0 flex-col overflow-hidden border-border bg-card",
-				"shrink-0 border-t max-lg:h-96 lg:w-84 lg:border-t-0 lg:border-l",
+				"shrink-0 border-t max-lg:h-[min(36dvh,24rem)] lg:w-84 lg:border-t-0 lg:border-l",
 			),
 		)
 		.children(

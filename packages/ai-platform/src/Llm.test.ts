@@ -454,7 +454,7 @@ describe("reasoning effort", () => {
 			// The flash default needs the thinking; a frontier pick is slow and costly at high.
 			const flash = yield* reviewPass(Option.none())
 			expect(flash.body).toMatchObject({ reasoning: { effort: "high" } })
-			const sol = yield* reviewPass(Option.some("openai/gpt-6.2-sol"))
+			const sol = yield* reviewPass(Option.some("openai/gpt-6.1-sol"))
 			expect(sol.body).toMatchObject({ reasoning: { effort: "medium" } })
 			const sonnet = yield* reviewPass(Option.some("anthropic/claude-sonnet-5.5"))
 			expect(sonnet.body).toMatchObject({ reasoning: { effort: "medium" } })
@@ -643,8 +643,8 @@ describe("resolveReviewModel", () => {
 	})
 
 	it("plans for the smaller window of the pick and its fallback", () => {
-		// GPT-6.2 Sol holds 1M; its fallback, Claude Sonnet 5.5, 950k.
-		const model = resolveReviewModel(openRouterEnv, undefined, Option.some("openai/gpt-6.2-sol"))
+		// GPT-6.1 Sol holds 1M; its fallback, Claude Sonnet 5.5, 950k.
+		const model = resolveReviewModel(openRouterEnv, undefined, Option.some("openai/gpt-6.1-sol"))
 		expect(model.fallback).toBe("anthropic/claude-sonnet-5.5")
 		expect(model.limits.context).toBe(950_000)
 	})

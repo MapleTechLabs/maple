@@ -6,7 +6,7 @@ import { countLabel, formatDuration } from "@maple/ui/lib/format"
 import { formatClock } from "@maple/ui/lib/replay-format"
 import { parseAttributes } from "@maple/ui/lib/span-tree"
 import { cn } from "@maple/ui/lib/utils"
-import { Badge } from "@maple/views/kit/Display"
+import { Badge, Kbd } from "@maple/views/kit/Display"
 import { EmptyMessage } from "@maple/views/kit/Empty"
 import { ErrorState } from "@maple/views/kit/ErrorState"
 import { Eyebrow } from "@maple/views/kit/Eyebrow"
@@ -22,14 +22,22 @@ import { tooltipTrigger } from "@maple/views/kit/TooltipTrigger"
 import { styleText } from "@maple/views/kit/style-text"
 import { Typography } from "@maple/views/kit/Typography"
 import { typographyClass } from "@maple/views/kit/typography.helpers"
-import { Array as Arr, Order } from "effect"
+import { Array as Arr, Option, Order } from "effect"
 import * as AsyncData from "@maple/views/data/async-data"
 import { AppRoute, hrefOf } from "../../../route"
 import { MARKER_LABELS, MARKER_STYLES } from "../recording/replay-meta"
 import { parseChTimestampMs, spanRange } from "../recording/replay-timeline"
 import { ReplayDetailMessage as Message } from "./messages"
 import type { Model, SpanRow, TraceSummary } from "./model"
-import { bufferedTrack, idleBandsTrack, markersTrack, type Playhead, playheadOf } from "./view-player"
+import {
+	bufferedTrack,
+	idleBandsTrack,
+	markersTrack,
+	type Playhead,
+	playheadOf,
+	scrubHandle,
+	scrubSurface,
+} from "./view-player"
 
 // The replay editor timeline.
 
@@ -75,7 +83,7 @@ const timeRuler = (h: H, totalMs: number) => {
 							"absolute top-0 -translate-x-1/2 px-1 text-3xs tabular-nums text-muted-foreground",
 							i === 0 && "translate-x-0",
 							i === ticks.length - 1 && "-translate-x-full",
-							i !== 0 && i !== 3 && i !== ticks.length - 1 && "max-sm:hidden",
+							i !== 0 && i !== 3 && i !== ticks.length - 1 && "@max-[500px]/timeline:hidden",
 						),
 					)
 					.attr("style", styleText({ left: `${pct(ms, totalMs)}%` }))
@@ -118,20 +126,6 @@ const activityGutter = (h: H) =>
 			),
 		)
 		.children(Icon(h, "CursorIcon", { className: "size-3.5" }), "Activity")
-
-const scrubSurface = (h: H, playhead: Playhead) =>
-	h.div
-		.class("absolute inset-y-0 right-0 left-28 cursor-pointer touch-none select-none sm:left-36")
-		.attrs({
-			role: "slider",
-			"aria-label": "Seek",
-			"aria-valuemin": "0",
-			"aria-valuemax": String(Math.round(playhead.totalMs)),
-			"aria-valuenow": String(Math.round(playhead.currentMs)),
-			tabindex: "0",
-			"data-replay-scrub": "timeline",
-		})
-		.on("pointerdown", ({ x }) => Message.PressedScrubber({ surface: "timeline", clientX: x }))
 
 /** The text both empty traces states share (the track and the rail's tab). */
 export const noLinkedTraces = (
@@ -418,12 +412,29 @@ const timelineHeader = (h: H) =>
 		align: "center",
 		justify: "between",
 		className: "border-b border-border bg-surface-sunken px-3 py-2",
-	}).children(Eyebrow(h, { variant: "label" }, ["Timeline"]), markerLegend(h))
+	}).children(
+		Eyebrow(h, { variant: "label" }, ["Timeline"]),
+		markerLegend(h),
+		h.span
+			.class("hidden items-center gap-1 text-3xs text-muted-foreground @min-[600px]/timeline:flex")
+			.children(
+				Kbd(h).children("Space"),
+				"Play / pause",
+				Kbd(h, "ml-2").children("←"),
+				Kbd(h).children("→"),
+				"5s",
+				Kbd(h, "ml-2").children("?"),
+				"Shortcuts",
+			),
+	)
 
 /** The timeline panel: legend, ruler, activity, traces, one playhead over them.  */
 export const replayTimeline = (h: H, model: Model, traceIds: ReadonlyArray<string>) => {
 	const playhead = playheadOf(model)
-	return Panel(h, { raised: true }).children(
+	const hasBars =
+		traceIds.length > 0 &&
+		Option.exists(AsyncData.getData(model.traceSummaries.data), (rows) => rows.length > 0)
+	return Panel(h, { raised: true, className: "@container/timeline" }).children(
 		timelineHeader(h),
 		h.div
 			.class("relative")
@@ -433,22 +444,22 @@ export const replayTimeline = (h: H, model: Model, traceIds: ReadonlyArray<strin
 					.children(
 						timeRuler(h, playhead.totalMs),
 						activityTrack(h, model, playhead),
-						scrubSurface(h, playhead),
+						scrubSurface(h, model, "timeline").children(
+							scrubHandle(h, pct(playhead.currentMs, playhead.totalMs), true),
+						),
+						!hasBars && playheadLine(h, playhead),
 					),
 				tracesTrack(h, tracesOf(model), traceIds),
-				playheadLine(h, playhead),
+				hasBars && playheadLine(h, playhead),
 			),
 	)
 }
 
 const playheadLine = (h: H, playhead: Playhead) =>
-	h.div.class("pointer-events-none absolute inset-y-0 right-0 left-28 sm:left-36").children(
-		h.div
-			.class("absolute inset-y-0 w-px bg-primary/80")
-			.attr("style", styleText({ left: `${pct(playhead.currentMs, playhead.totalMs)}%` }))
-			.children(
-				h.div.class(
-					"absolute -top-0.5 left-1/2 size-2 -translate-x-1/2 rounded-full bg-primary shadow-raised",
-				),
-			),
-	)
+	h.div
+		.class("pointer-events-none absolute inset-y-0 right-0 left-28 sm:left-36")
+		.children(
+			h.div
+				.class("absolute inset-y-0 w-px bg-primary/80")
+				.attr("style", styleText({ left: `${pct(playhead.currentMs, playhead.totalMs)}%` })),
+		)
