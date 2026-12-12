@@ -85,17 +85,27 @@ const presetSpec = (metric: string, bucketSeconds: number, extra: Record<string,
 const PARTIAL_HOUR_END = START_MS + HOUR_MS - 1000
 const WHOLE_HOURS_END = START_MS + 2 * HOUR_MS
 
-// One case per SQL route an alert window can take: bucket width, window end, and the table that
-// must appear in the SQL, so a route nobody runs cannot hide behind another one's pass.
+const MINUTELY = { reads: ["service_overview_minutely"], skips: ["traces", "traces_aggregates_hourly"] }
+// An hourly window is one statement over both tables: the rollup answers its whole hours and
+// raw spans the rest, so the window, not the SQL, decides which rows count.
+const HOURLY = { reads: ["traces_aggregates_hourly", "traces"], skips: ["service_overview_minutely"] }
+
+// One case per SQL route an alert window can take: bucket width, window end, and the tables the
+// statement must and must not read, so a route nobody runs cannot hide behind another one's pass.
 const ROUTES = [
-	["the minutely rollup, one-minute window", 60, PARTIAL_HOUR_END, "service_overview_minutely"],
-	["the minutely rollup, five-minute window", 300, PARTIAL_HOUR_END, "service_overview_minutely"],
-	["the hourly rollup, whole hours", 3600, WHOLE_HOURS_END, "traces_aggregates_hourly"],
-	["raw spans, the partial hour of an hourly window", 3600, PARTIAL_HOUR_END, "traces"],
+	["the minutely rollup, one-minute window", 60, PARTIAL_HOUR_END, MINUTELY],
+	["the minutely rollup, five-minute window", 300, PARTIAL_HOUR_END, MINUTELY],
+	["the hourly rollup, whole hours", 3600, WHOLE_HOURS_END, HOURLY],
+	["raw spans, the partial hour of an hourly window", 3600, PARTIAL_HOUR_END, HOURLY],
 ] as const
 
 // The table as a whole word: `traces` alone would also match `traces_aggregates_hourly`.
 const readsTable = (table: string) => new RegExp(`\\b${table}\\b`)
+
+const expectTables = (sql: string, tables: (typeof ROUTES)[number][3]) => {
+	Arr.forEach(tables.reads, (table) => expect(sql).toMatch(readsTable(table)))
+	Arr.forEach(tables.skips, (table) => expect(sql).not.toMatch(readsTable(table)))
+}
 
 describeWithChdb("preset alert signals count a service's entry spans on chDB", () => {
 	let root: string
@@ -160,12 +170,12 @@ describeWithChdb("preset alert signals count a service's entry spans on chDB", (
 
 	test.each(ROUTES)(
 		"error rate and throughput count worker and cron spans with no Server span: %s",
-		async (_route, bucketSeconds, endMs, table) => {
+		async (_route, bucketSeconds, endMs, tables) => {
 			// Five entry spans (three Consumer, two parentless), three failed; the four children are out.
 			expect(await fires(presetSpec("error_rate", bucketSeconds), endMs)).toEqual([
 				{ groupKey: "all", value: 0.6, sampleCount: 5, hasData: true },
 			])
-			expect(lastSql).toMatch(readsTable(table))
+			expectTables(lastSql, tables)
 			expect(await fires(presetSpec("count", bucketSeconds), endMs)).toEqual([
 				{ groupKey: "all", value: 5, sampleCount: 5, hasData: true },
 			])
@@ -174,10 +184,10 @@ describeWithChdb("preset alert signals count a service's entry spans on chDB", (
 
 	test.each(ROUTES)(
 		"the preview series reads the population the evaluator fires on: %s",
-		async (_route, bucketSeconds, endMs, table) => {
+		async (_route, bucketSeconds, endMs, tables) => {
 			const [fired] = await fires(presetSpec("count", bucketSeconds), endMs)
 			const series = await previews(presetSpec("count", bucketSeconds), endMs)
-			expect(lastSql).toMatch(readsTable(table))
+			expectTables(lastSql, tables)
 			expect(Arr.reduce(series, 0, (sum, point) => sum + point.sampleCount)).toBe(
 				fired?.sampleCount ?? -1,
 			)
