@@ -255,6 +255,35 @@ describe("chart tile header", () => {
 			}),
 		))
 
+	it("keeps a pin accessible when refreshed data moves it past the first five chips", () =>
+		expectSteps(
+			Effect.gen(function* () {
+				const s = yield* scene({
+					state: rows([{ bucket: "2026-10-01 12:28:00", a: 1, b: 2, c: 3, d: 4, e: 5, web: 6 }]),
+					widget: LINE,
+				})
+				const chart = Chart.update(Chart.init(), Chart.Message.ClickedLegendItem({ key: "web" }))
+				s.given({ chart, clicks: [] })
+				const web = Locator.inside(header, HtmlLocator.role("button", { name: "web" }))
+				expectChartMounts(s, LINE.id)
+					.expect(web)
+					.toHaveAttribute("aria-pressed", "true")
+					.expect(Locator.inside(header, Locator.text("+1")))
+					.toExist()
+					.fire(web, "pointerenter")
+					.click(web)
+					.expect(web)
+					.toHaveAttribute("aria-pressed", "false")
+					.fire(web, "pointerleave")
+					.expect(web)
+					.toBeAbsent()
+					.expect(Locator.inside(header, HtmlLocator.role("button", { name: "e" })))
+					.toHaveAttribute("class", /^(?!.*opacity-40)/)
+					.expect(Locator.attr("data-chart-plot-box"))
+					.toHaveAttribute("data-chart-spec", /^(?!.*"focusedKey")/)
+			}),
+		))
+
 	it("recomputes the total when the plot legend hides and restores a series", () =>
 		expectSteps(
 			Effect.gen(function* () {

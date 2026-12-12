@@ -73,8 +73,18 @@ const headerLegend = <M>(
 	items: ReadonlyArray<LegendItem>,
 	interactive: ShellOptions<M>["legendInteractive"],
 ) => {
-	const focusedKey = currentLegendFocus(interactive?.focusedKey ?? Option.none(), items)
-	const visible = items.slice(0, MAX_HEADER_ITEMS)
+	// Keep the pin reachable so a refresh that reorders the series cannot strand it in "+N".
+	const focus = interactive?.focusedKey ?? Option.none()
+	// After unpinning, keep the button mounted until it can send pointerleave or blur.
+	const retained = Option.orElse(interactive?.pinnedKey ?? Option.none(), () => focus)
+	const overflowItem = Option.flatMap(retained, (label) =>
+		Arr.findFirst(items, (item, index) => index >= MAX_HEADER_ITEMS && item.label === label),
+	)
+	const visible = Option.match(overflowItem, {
+		onNone: () => items.slice(0, MAX_HEADER_ITEMS),
+		onSome: (item) => [...items.slice(0, MAX_HEADER_ITEMS - 1), item],
+	})
+	const focusedKey = currentLegendFocus(focus, visible)
 	const overflow = items.length - visible.length
 	return h.div
 		.class(

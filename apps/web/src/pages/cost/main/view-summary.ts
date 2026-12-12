@@ -246,21 +246,18 @@ export const DailyChart = (h: H, v: CostView) => {
 	const response = valueOf(v.timeseries)
 	const failure = failureOf(v.timeseries)
 	const isCumulative = v.model.chartMode === "cumulative"
-	const hasPlot = response !== null && !isEmptySeries(response)
 	return ChartCard(
 		h,
 		{
 			title: `${isCumulative ? "Cumulative" : "Daily"} cost by ${DIMENSIONS[groupByOf(v.search)].noun}`,
 			description: descriptionOf(v),
-			legend: hasPlot
-				? SegmentedSelect(h, {
-						size: "sm",
-						ariaLabel: "Cost chart view",
-						value: v.model.chartMode,
-						onChange: (mode) => Msg.PickedChartMode({ mode }),
-						options: CHART_MODE_OPTIONS,
-					})
-				: undefined,
+			legend: SegmentedSelect(h, {
+				size: "sm",
+				ariaLabel: "Cost chart view",
+				value: v.model.chartMode,
+				onChange: (mode) => Msg.PickedChartMode({ mode }),
+				options: CHART_MODE_OPTIONS,
+			}),
 		},
 		[
 			PanelChartBody(h).children(
@@ -271,10 +268,12 @@ export const DailyChart = (h: H, v: CostView) => {
 					: failure !== null
 						? ErrorState(h, {
 								failure,
-								title: "Couldn't load daily cost",
+								title: isCumulative
+									? "Couldn't load cumulative cost"
+									: "Couldn't load daily cost",
 								onRetry: Msg.ClickedRetry(),
 							})
-						: ChartLoading(h, { variant: "bar", height: CHART_HEIGHT }),
+						: ChartLoading(h, { variant: isCumulative ? "area" : "bar", height: CHART_HEIGHT }),
 			),
 		],
 	)

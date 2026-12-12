@@ -1,5 +1,5 @@
 import { createChartScene, type SceneNode } from "@tanstack/charts"
-import { Array as Arr } from "effect"
+import { Array as Arr, Option } from "effect"
 import { describe, expect, test } from "vitest"
 import type { TimeseriesRow } from "../timeseries-rows"
 import { buildQueryBuilderBar, cellsOf, visibleSeries } from "./bar"
@@ -196,17 +196,16 @@ describe("buildQueryBuilderBar", () => {
 				color: "#111",
 			},
 		])
-		expect(tip._tag).toBe("Some")
-		if (tip._tag === "Some" && tip.value._tag === "Bucket") {
-			expect(tip.value.badge).toBe("estimated")
-			expect(tip.value.highlighted).toBe("anthropic")
-			expect(Arr.map(tip.value.rows, (r) => [r.label, r.quiet ?? false, r.secondary])).toEqual([
-				["other", true, undefined],
-				["anthropic", false, "40%"],
-				["aws", false, "60%"],
-			])
-			expect(tip.value.total).toBe("$100.00")
-			expect(tip.value.summary).toEqual([{ label: "vs daily avg", value: "+25%" }])
-		}
+		const tooltip = Option.getOrThrow(tip)
+		if (tooltip._tag !== "Bucket") throw new Error("Expected a bucket tooltip")
+		expect(tooltip.badge).toBe("estimated")
+		expect(tooltip.highlighted).toBe("anthropic")
+		expect(Arr.map(tooltip.rows, (r) => [r.label, r.quiet ?? false, r.secondary])).toEqual([
+			["other", true, undefined],
+			["anthropic", false, "40%"],
+			["aws", false, "60%"],
+		])
+		expect(tooltip.total).toBe("$100.00")
+		expect(tooltip.summary).toEqual([{ label: "vs daily avg", value: "+25%" }])
 	})
 })
