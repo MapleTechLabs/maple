@@ -90,7 +90,10 @@ export const makeSpanTimeline = (
 			context<X>(primitive: Tracer.EffectPrimitive<X>, fiber: Fiber.Fiber<unknown, unknown>): X {
 				const span = fiber.cache.span
 				if (span !== current) note(span)
-				return primitive[EVALUATE](fiber)
+				// A custom tracer may use its context hook to propagate the active OTel span.
+				return tracer.context === undefined
+					? primitive[EVALUATE](fiber)
+					: tracer.context(primitive, fiber)
 			},
 		}),
 		setRecording: (next) => {

@@ -25,6 +25,24 @@ const TracerLive = Maple.layer({
 
 It also works with `MapleFlush.make({ serviceName: "my-service", profiling: true })`. Under `MapleFlush`, profiling exports on its own window timer (separate from manual `flush()` calls), runs at most one profiler even if `layer` is built more than once, and stops cleanly when `dispose()` runs.
 
+### Use an existing Effect tracer
+
+If you already configure an OpenTelemetry provider through an Effect layer, use `Maple.profilingLayer()` on its own. It exports only CPU profiles. Your tracer still creates and exports spans, and the profiler uses their trace and span IDs to link samples.
+
+```typescript
+import { Maple } from "@maple-dev/effect-sdk/server"
+import { Layer } from "effect"
+
+// MyTracerLive is your existing Effect tracer layer.
+const TelemetryLive = Maple.profilingLayer({ serviceName: "my-service" }).pipe(
+	Layer.provideMerge(MyTracerLive),
+)
+```
+
+Provide `TelemetryLive` to your app. `Layer.provideMerge` makes your tracer available when the profiler starts and keeps the other services from your layer. A plain `Layer.merge` builds the two layers independently, so the profiler can miss your tracer.
+
+Use the same `serviceName` as your tracer. Profiles use the [server SDK's endpoint and credentials](/docs/sdks/effect-server). If your collector handles only traces, set `endpoint` on `Maple.profilingLayer` to a destination that accepts profiles. Pass `window`, `samplingIntervalMicros` and `linkSpans` directly to this layer. Set `linkSpans: false` for service-level profiles without wrapping your tracer.
+
 ### Profiling options
 
 Pass an object instead of `true` to adjust the window, sampling rate or span linking:

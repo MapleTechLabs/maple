@@ -149,6 +149,8 @@ const TracerLive = Maple.layer({
 
 The profiler uses `node:inspector` with no native addon, exports OTLP profiles every 60 seconds (100 Hz by default), and links each sample to the active Effect span so spans show a **Profile** tab in traces. Pass `{ window, samplingIntervalMicros, linkSpans }` to customize it. It also works with `MapleFlush.make({ profiling: true })`, and turns itself off with a one-time warning on runtimes without an inspector. See [Continuous profiling](/docs/explore/profiles) for every option and how to read flame graphs.
 
+If you already have an Effect tracer layer, [use `Maple.profilingLayer()` with your tracer](/docs/explore/profiles#use-an-existing-effect-tracer) to export profiles while keeping your existing OpenTelemetry provider.
+
 ## Server-side `track()`
 
 Some funnel steps only happen on the backend: a `signup_completed` in a webhook handler, a `plan_started` when billing confirms a subscription. `MapleEvents` posts those to Maple's [product events endpoint](/docs/product-events/api) so they land next to the browser SDK's `track()` calls, keyed to the same person.
