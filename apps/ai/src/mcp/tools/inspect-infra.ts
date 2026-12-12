@@ -480,6 +480,13 @@ export function registerInspectInfraTool(server: McpToolRegistrar) {
 						]),
 					),
 				)
+				if ((output.seriesOmitted ?? 0) > 0) {
+					blocks.push(
+						doc.text(
+							`${output.seriesOmitted} more label values are not shown: each metric keeps its busiest ones.`,
+						),
+					)
+				}
 			} else if ((output.breakdowns ?? []).length === 0) {
 				blocks.push(doc.text("No time series in this window."))
 			}

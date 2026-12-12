@@ -1,9 +1,11 @@
 /** AWS resources, Google Cloud workloads and Supabase projects through list_infra and inspect_infra. */
 import { afterAll, beforeAll, describe, expect, it } from "vitest"
-import { Schema, Array as Arr, String as Str } from "effect"
+import { DateTime, Schema, Array as Arr, String as Str } from "effect"
+import { gcpInfraMetrics } from "@maple/domain/gcp-infra"
 import { InspectInfraOutput, ListInfraOutput } from "@maple/domain/mcp-outputs"
 import type { McpToolResult } from "../types"
 import { cappedWithoutMatch } from "../../lib/infra-render"
+import { gcpSeries } from "../../lib/infra-cloud"
 import { installFakeWarehouse, restoreWarehouse, type FixtureRule } from "../../__evals__/fake-warehouse"
 import { makeEvalRuntime, markdown, runToolDirect, type EvalRuntime } from "../../__evals__/eval-runtime"
 import {
@@ -342,6 +344,50 @@ describe("inspect_infra cloud kinds", () => {
 		expect(notices[0]).toContain(
 			"No AWS resources matched, but the read stopped at its row limit for sqs",
 		)
+	})
+
+	it("keeps a series of every metric when label values run past the series cap", () => {
+		const bucket = DateTime.makeUnsafe("2026-06-01T08:00:00Z")
+		const names = Arr.dedupe(Arr.map(gcpInfraMetrics("cloudSql"), (metric) => metric.name))
+		// Two label values per metric is more series than one entity shows. A percentile metric
+		// prints its label as `p50`; the others print it as sent.
+		const { series, omitted } = gcpSeries(
+			"cloudSql",
+			Arr.flatMap(names, (metric) => [
+				{ bucket, metric, label: "0.5", total: 10, samples: 1 },
+				{ bucket, metric, label: "0.95", total: 5, samples: 1 },
+			]),
+		)
+		expect(series.length).toBeLessThan(names.length * 2)
+		expect(omitted).toBe(names.length * 2 - series.length)
+		const shown = (groups: ReadonlyArray<string>) =>
+			Arr.filter(series, (s) => Arr.contains(groups, s.group ?? "")).length
+		expect(shown(["0.5", "p50"])).toBe(names.length)
+		expect(shown(["0.95", "p95"])).toBe(series.length - names.length)
+	})
+
+	it("says how many label values an inspect left out", async () => {
+		// Six response classes: more than one metric shows.
+		rules.unshift({
+			match: (sql) => Str.includes(" AS bucket")(sql) && Str.includes("'gcp.cloud_run.requests'")(sql),
+			rows: Arr.map(["1xx", "2xx", "3xx", "4xx", "5xx", "unknown"], (label, index) => ({
+				bucket: "2026-08-01 08:00:00",
+				metric: "gcp.cloud_run.requests",
+				label,
+				total: 100 * (index + 1),
+				samples: 30,
+			})),
+		})
+		const result = await runToolDirect(rt, "inspect_infra", {
+			...CAPPED_WINDOW,
+			kind: "gcp_workload",
+			name: CLOUD_WORLD.cloudRunService,
+		})
+		rules.shift()
+		const output = decode(InspectInfraOutput, result)
+		expect(Arr.map(output.series, (s) => s.group)).toEqual(["unknown", "5xx", "4xx", "3xx"])
+		expect(output.seriesOmitted).toBe(2)
+		expect(markdown(result)).toContain("2 more label values are not shown")
 	})
 
 	it("points at list_infra when the resource does not exist", async () => {

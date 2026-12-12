@@ -373,6 +373,7 @@ export interface ProviderInspectResult {
 	readonly entity?: InfraEntityRow
 	readonly details?: Record<string, string>
 	readonly series: ReadonlyArray<InfraSeriesStats>
+	readonly seriesOmitted?: number
 	readonly breakdowns?: ReadonlyArray<InfraBreakdown>
 	readonly section?: ZoneSection
 }

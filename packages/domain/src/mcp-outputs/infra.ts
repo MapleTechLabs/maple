@@ -211,6 +211,8 @@ export const InspectInfraOutput = Schema.Struct({
 	firstSeen: Schema.optionalKey(Schema.String),
 	details: Schema.optionalKey(Schema.Record(Schema.String, Schema.String)),
 	series: Schema.Array(InfraSeriesStats),
+	/** Label values left out of `series` by its cap, the quietest of each metric first. */
+	seriesOmitted: Schema.optionalKey(Schema.Number),
 	/** Pods of a workload, or containers on a host, busiest first. */
 	children: Schema.optionalKey(InfraKindSection),
 	/** Services whose spans name this workload (k8sattributes). */

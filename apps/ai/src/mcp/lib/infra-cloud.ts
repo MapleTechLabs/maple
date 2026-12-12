@@ -706,26 +706,34 @@ interface GcpBucket {
 	readonly samples: number
 }
 
-const gcpSeries = (
+interface RankedSeries {
+	readonly stats: InfraSeriesStats
+	readonly metric: number
+	readonly rank: number
+}
+const byMetric = Order.mapInput(Order.Number, (series: RankedSeries) => series.metric)
+const byRank = Order.mapInput(Order.Number, (series: RankedSeries) => series.rank)
+
+/**
+ * A workload's series, and how many label values were left out. Every metric keeps its busiest
+ * label value before any metric gets a second, so the cap never drops a whole metric.
+ */
+export const gcpSeries = (
 	service: GcpInfraServiceId,
 	points: ReadonlyArray<GcpBucket>,
-): ReadonlyArray<InfraSeriesStats> =>
-	Arr.take(
-		Arr.flatMap(curatedMetrics(service), (metric) => {
-			const byLabel = Rec.toEntries(
-				Arr.groupBy(
-					Arr.filter(points, (point) => point.metric === metric.name),
-					(point) => point.label,
-				),
-			)
-			const volume = (rows: ReadonlyArray<GcpBucket>) =>
-				Arr.reduce(rows, 0, (sum, row) => sum + row.total)
-			const busiest = Arr.take(
-				[...byLabel].sort(([, a], [, b]) => volume(b) - volume(a)),
-				GROUPS_PER_METRIC,
-			)
-			const sum = metric.kind === "sum"
-			return Arr.flatMap(busiest, ([label, rows]) =>
+): { readonly series: ReadonlyArray<InfraSeriesStats>; readonly omitted: number } => {
+	const volume = (rows: ReadonlyArray<GcpBucket>) => Arr.reduce(rows, 0, (sum, row) => sum + row.total)
+	const perMetric = Arr.map(curatedMetrics(service), (metric, index) => {
+		const byLabel = Rec.toEntries(
+			Arr.groupBy(
+				Arr.filter(points, (point) => point.metric === metric.name),
+				(point) => point.label,
+			),
+		)
+		const busiest = [...byLabel].sort(([, a], [, b]) => volume(b) - volume(a))
+		const sum = metric.kind === "sum"
+		const ranked = Arr.flatMap(busiest, ([label, rows], rank) =>
+			Arr.map(
 				seriesStats(
 					{
 						label: sum ? `${metric.name} per bucket` : metric.name,
@@ -738,10 +746,24 @@ const gcpSeries = (
 							? `p${Math.round(Number(label) * 100)}`
 							: label,
 				),
-			)
-		}),
+				(stats): RankedSeries => ({ stats, metric: index, rank }),
+			),
+		)
+		return { groups: byLabel.length, ranked: Arr.take(ranked, GROUPS_PER_METRIC) }
+	})
+	const kept = Arr.take(
+		Arr.sort(
+			Arr.flatMap(perMetric, (metric) => metric.ranked),
+			Order.combine(byRank, byMetric),
+		),
 		MAX_SERIES,
 	)
+	const groups = Arr.reduce(perMetric, 0, (total, metric) => total + metric.groups)
+	return {
+		series: Arr.map(Arr.sort(kept, Order.combine(byMetric, byRank)), (series) => series.stats),
+		omitted: groups - kept.length,
+	}
+}
 
 const rowSeries = <Row extends { readonly bucket: DateTime.Utc }>(
 	label: string,
@@ -810,7 +832,12 @@ export const inspectCloud = (target: CloudInspectTarget, window: InfraWindow) =>
 					CH.compile(Integrations.gcpInfraTimeseriesSQL(service.value, keys), params),
 					"mcpGcpInfraTimeseries",
 				)
-				return { ...found, series: gcpSeries(service.value, points) } satisfies ProviderInspectResult
+				const { series, omitted } = gcpSeries(service.value, points)
+				return {
+					...found,
+					series,
+					...(omitted > 0 ? { seriesOmitted: omitted } : undefined),
+				} satisfies ProviderInspectResult
 			}
 			case "supabase_project": {
 				const project = { ...params, projectRef: target.name }
