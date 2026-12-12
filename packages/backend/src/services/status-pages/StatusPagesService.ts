@@ -63,6 +63,7 @@ import {
 	sha256Base64Url,
 	themeContrastIssue,
 	incidentTransitionIssue,
+	statusFitsKind,
 	STATUS_PAGE_MAX_URL_LENGTH,
 	STATUS_PAGE_MAX_IMAGE_BYTES,
 	STATUS_PAGE_UPDATE_MAX_LENGTH,
@@ -313,18 +314,6 @@ export interface AppliedStatusPageConfig {
 
 const MAX_NAME_LENGTH = 120
 const MAX_TEXT_LENGTH = 2000
-const INCIDENT_STATUSES: ReadonlySet<StatusPageIncidentStatus> = new Set([
-	"investigating",
-	"identified",
-	"monitoring",
-	"resolved",
-])
-const MAINTENANCE_STATUSES: ReadonlySet<StatusPageIncidentStatus> = new Set([
-	"scheduled",
-	"in_progress",
-	"completed",
-])
-
 const toPersistenceError = (error: unknown) =>
 	new StatusPagePersistenceError({
 		message: error instanceof Error ? error.message : "Status page persistence failed",
@@ -424,8 +413,7 @@ const validateTheme = Effect.fnUntraced(function* (theme: StatusPageTheme) {
 })
 
 const validateStatusForKind = (kind: StatusPageIncidentKind, status: StatusPageIncidentStatus) => {
-	const allowed = kind === "maintenance" ? MAINTENANCE_STATUSES : INCIDENT_STATUSES
-	return allowed.has(status)
+	return statusFitsKind(kind, status)
 		? Effect.void
 		: Effect.fail(
 				invalid(

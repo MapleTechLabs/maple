@@ -239,6 +239,6 @@ export function sketchDrawing(draw: (sketch: Sketch) => void, ink: string): THRE
 				polygonOffsetUnits: 1,
 			}),
 		),
-		new THREE.LineSegments(built.outline, new THREE.LineBasicMaterial({ color: ink })),
+		built.outline.getAttribute("position").count > 0 && inkOutline(built.outline, ink),
 	])
 }

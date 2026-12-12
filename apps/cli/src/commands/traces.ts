@@ -11,7 +11,7 @@ import { describeWindow, resolveRangeChecked } from "../core/time"
 import * as Ops from "../core/operations"
 import { assertKnownService } from "./services"
 
-const spanName = Flag.optional(
+const spanName = f.optionalText(
 	Flag.String("span-name").pipe(Flag.withDescription("Filter by span name (substring, case-insensitive)")),
 )
 const minDuration = Flag.optional(
@@ -20,7 +20,7 @@ const minDuration = Flag.optional(
 const maxDuration = Flag.optional(
 	Flag.Int("max-duration-ms").pipe(Flag.withDescription("Maximum duration in milliseconds")),
 )
-const httpMethod = Flag.optional(
+const httpMethod = f.optionalText(
 	Flag.String("http-method").pipe(Flag.withDescription("Filter by HTTP method (GET, POST, ...)")),
 )
 const attr = Flag.String("attr").pipe(
@@ -91,24 +91,22 @@ export const traces = Command.make("traces", {
 		Effect.fnUntraced(function* (a) {
 			const range = yield* resolveRangeChecked(a)
 			const window = describeWindow(a, range)
-			const service = Option.getOrUndefined(a.service)
 			const attributeFilters = yield* Effect.forEach(a.attr, parseAttrFilter)
 			const result = yield* Ops.searchTraces({
 				range,
-				...(service === undefined ? undefined : { service }),
-				environment: Option.getOrUndefined(a.environment),
-				spanName: Option.getOrUndefined(a.spanName),
-				// Only ever `true`: without --errors there is no status filter at all.
-				hasError: a.hasError ? true : undefined,
-				minDurationMs: Option.getOrUndefined(a.minDuration),
-				maxDurationMs: Option.getOrUndefined(a.maxDuration),
-				httpMethod: Option.getOrUndefined(a.httpMethod),
-				...(attributeFilters.length === 0 ? undefined : { attributeFilters }),
+				service: a.service,
+				environment: a.environment,
+				spanName: a.spanName,
+				hasError: a.hasError,
+				minDurationMs: a.minDuration,
+				maxDurationMs: a.maxDuration,
+				httpMethod: a.httpMethod,
+				attributeFilters,
 				limit: a.limit,
 				offset: a.offset,
 			})
-			if (result.spans.length === 0 && service !== undefined && a.offset === 0) {
-				yield* assertKnownService(service, range, window)
+			if (result.spans.length === 0 && Option.isSome(a.service) && a.offset === 0) {
+				yield* assertKnownService(a.service.value, range, window)
 			}
 			const localUiBase = yield* Ops.localUiBase
 			const output = Option.match(localUiBase, {
@@ -156,22 +154,18 @@ export const trace = Command.make("trace", {
 			}
 			const explicit = Option.isSome(a.since) || Option.isSome(a.start) || Option.isSome(a.end)
 			const windowFlags = { since: Option.getOrElse(a.since, () => "24h"), start: a.start, end: a.end }
-			const range = explicit ? yield* resolveRangeChecked(windowFlags) : undefined
-			const result = yield* Ops.inspectTrace({
-				traceId,
-				...(range === undefined ? undefined : { range }),
-			})
+			const range = explicit ? yield* Effect.asSome(resolveRangeChecked(windowFlags)) : Option.none()
+			const result = yield* Ops.inspectTrace({ traceId, range })
 			if (result.spans.length === 0) {
-				const window =
-					range === undefined
-						? `the last ${Ops.TRACE_LOOKBACK_DAYS}d`
-						: describeWindow(windowFlags, range)
+				const window = Option.match(range, {
+					onNone: () => `the last ${Ops.TRACE_LOOKBACK_DAYS}d`,
+					onSome: (range) => describeWindow(windowFlags, range),
+				})
 				return yield* new CliNotFoundError({
 					message: `trace ${traceId} not found in ${window}`,
-					hint:
-						range === undefined
-							? "pass --start/--end to search an older window"
-							: "try a wider window, e.g. --since 7d",
+					hint: Option.isNone(range)
+						? "pass --start/--end to search an older window"
+						: "try a wider window, e.g. --since 7d",
 				})
 			}
 			const localUiBase = yield* Ops.localUiBase
@@ -202,8 +196,8 @@ export const slowTraces = Command.make("slow-traces", {
 			const range = yield* resolveRangeChecked(a)
 			const result = yield* Ops.findSlowTraces({
 				range,
-				service: Option.getOrUndefined(a.service),
-				environment: Option.getOrUndefined(a.environment),
+				service: a.service,
+				environment: a.environment,
 				limit: a.limit,
 			})
 			const localUiBase = yield* Ops.localUiBase

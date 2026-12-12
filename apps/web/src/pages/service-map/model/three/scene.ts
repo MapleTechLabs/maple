@@ -1,3 +1,6 @@
+import type { FlightPhase } from "../scene3d"
+import { spotsOf, type IslandSpot } from "./island-spots"
+import { flightDeck } from "./flight-deck"
 import type { WorldCell, WorldEntity } from "@maple/domain/http"
 import { mapPalette } from "./appearance"
 import type { District, SpatialView } from "./spatial-layout"
@@ -30,6 +33,9 @@ export interface SceneInput {
 	readonly entities: ReadonlyArray<WorldEntity>
 	/** Customize mode: buildings drag on the grid instead of selecting on click. */
 	readonly editing: boolean
+	readonly flight: FlightPhase
+	readonly sound: boolean
+	readonly reducedMotion: boolean
 }
 
 export interface SceneHandle {
@@ -45,7 +51,7 @@ interface Built {
 	readonly input: SceneInput
 	readonly layout: Layout
 	readonly sceneryKey: string
-	readonly scenery: { readonly scope: Scope; readonly root: THREE.Group }
+	readonly scenery: { readonly scope: Scope; readonly root: THREE.Group; readonly spots: IslandSpot[] }
 }
 
 /** A 60 Hz display draws every other frame. Under half the motion's 50 ms step cap, so a skipped
@@ -79,6 +85,7 @@ const makeOrbit = (camera: THREE.OrthographicCamera, canvas: HTMLCanvasElement) 
 	const orbit = new OrbitControls(camera, canvas)
 	// The projection is part of the drawing: pan and zoom, never orbit.
 	orbit.enableRotate = false
+	orbit.zoomToCursor = true
 	orbit.enableDamping = true
 	orbit.dampingFactor = 0.12
 	orbit.screenSpacePanning = true
@@ -91,6 +98,8 @@ const makeOrbit = (camera: THREE.OrthographicCamera, canvas: HTMLCanvasElement) 
 
 const aim = (camera: THREE.Camera, event: ToolPointer, size: Size): THREE.Raycaster => {
 	const raycaster = new THREE.Raycaster()
+	// Ink strokes should only catch clicks close to the visible line.
+	raycaster.params.Line.threshold = 0.055
 	raycaster.setFromCamera(
 		new THREE.Vector2((event.offsetX / size.width) * 2 - 1, -(event.offsetY / size.height) * 2 + 1),
 		camera,
@@ -174,12 +183,18 @@ const build = (
 		holder.remove(previous.scenery.root)
 		disposeScope(previous.scenery.scope, previous.scenery.root)
 	}
-	const sceneryScope = keep && previous !== null ? previous.scenery.scope : makeScope()
-	const scenery =
-		keep && previous !== null
-			? previous.scenery
-			: { scope: sceneryScope, root: asGroup(sceneryOf(sceneryScope, worldInput)) }
-	if (!keep) holder.add(scenery.root)
+	const createScenery = () => {
+		const scope = makeScope()
+		const root = asGroup(sceneryOf(scope, worldInput))
+		holder.add(root)
+		const spots = spotsOf(root)
+		// Relighting the scene or changing its layout keeps the beacon switch.
+		const lit =
+			previous && Arr.some(previous.scenery.spots, (s) => s.landmark === "lighthouse" && s.visible)
+		if (lit) for (const spot of spots) if (spot.landmark === "lighthouse") spot.visible = true
+		return { scope, root, spots }
+	}
+	const scenery = keep && previous !== null ? previous.scenery : createScenery()
 	world.sync(worldInput)
 	return { input, layout, sceneryKey: key, scenery }
 }
@@ -224,6 +239,7 @@ const measure = (element: Element): Size => {
 }
 
 export interface SceneEvents {
+	readonly onFlight: (phase: FlightPhase) => void
 	/** A machine click, or `null` for a miss. */
 	readonly onSelect: (id: string | null) => void
 	/** Customize mode dropped a building on a new, free cell. */
@@ -234,7 +250,7 @@ export interface SceneEvents {
 export function startScene(
 	canvas: HTMLCanvasElement,
 	initial: SceneInput,
-	{ onSelect, onMove }: SceneEvents,
+	{ onSelect, onMove, onFlight }: SceneEvents,
 ): SceneHandle {
 	const container = canvas.parentElement ?? canvas
 	const target = container.parentElement ?? container
@@ -287,10 +303,29 @@ export function startScene(
 		camera,
 		orbit,
 		labelsRoot,
-		() => ({ ...live.input, layout: state.built.layout, previews: world.previews() }),
+		() => ({
+			...live.input,
+			flying: live.input.flight !== null,
+			layout: state.built.layout,
+			previews: world.previews(),
+		}),
 		() => state.size,
 		invalidate,
 	)
+	let deck: ReturnType<typeof flightDeck> | null = null
+	const fly = (input: SceneInput) => {
+		if (input.flight === null) {
+			deck?.dispose()
+			deck = null
+			orbit.enabled = true
+			return
+		}
+		orbit.enabled = false
+		canvas.style.cursor = ""
+		deck ??= flightDeck(canvas, labelsRoot, renderer, onFlight)
+		deck.setPhase(input.flight, input.sound)
+	}
+	fly(initial)
 	const squash = (id: string, lift: number) =>
 		world
 			.machine(id)
@@ -299,15 +334,49 @@ export function startScene(
 	const loop = (now: number) => {
 		state.raf = requestAnimationFrame(loop)
 		const idle = state.pending === 0 && now > state.awakeUntil
-		if (!flowing() && idle) return
+		if (
+			idle &&
+			(deck === null
+				? !flowing()
+				: live.input.flight === "paused" ||
+					(live.input.reducedMotion && live.input.flight !== "playing"))
+		)
+			return
 		// Ambient traffic alone runs at 30 to 40 fps; camera moves and clicks draw every frame.
-		if (idle && now - state.last < AMBIENT_FRAME_MS) return
+		if (live.input.flight !== "playing" && idle && now - state.last < AMBIENT_FRAME_MS) return
+		const projectSpots = state.pending > 0
 		state.pending = Math.max(0, state.pending - 1)
 		const delta = (now - state.last) / 1000
 		state.last = now
 		rig()
+		if (deck !== null) {
+			deck.paint(
+				now,
+				state.size,
+				scene,
+				camera,
+				state.built.layout.layout,
+				live.input.topology,
+				!live.input.reducedMotion,
+			)
+			return
+		}
 		Arr.forEach(state.built.scenery.scope.frames, (frame) => frame(delta))
 		world.frame(delta)
+		if (projectSpots && !live.input.editing) {
+			for (const spot of state.built.scenery.spots) {
+				spot.project(camera, state.size)
+				const button = labelsRoot.querySelector<HTMLElement>(`[data-island="${spot.landmark}"]`)
+				if (!button) continue
+				const { x, y } = spot.screen
+				const inside = x >= 0 && x <= state.size.width && y >= 0 && y <= state.size.height
+				button.style.visibility = inside ? "visible" : "hidden"
+				if (spot.landmark === "lighthouse") button.setAttribute("aria-pressed", String(spot.visible))
+				button.style.transform = `translate(${x - spot.width / 2}px,${y - spot.height / 2}px)`
+				button.style.width = `${spot.width}px`
+				button.style.height = `${spot.height}px`
+			}
+		}
 		const pop = state.pop
 		if (pop !== null) {
 			// A newly selected machine squashes and springs back once, standing on its pad.
@@ -352,17 +421,39 @@ export function startScene(
 	}
 	const toolFor = (input: SceneInput) =>
 		input.editing && input.view === "atlas" ? tools.move : tools.select
+	const spotAt = (event: ToolPointer) => {
+		if (live.input.editing || deck !== null) return null
+		for (const spot of state.built.scenery.spots) if (spot.contains(event)) return spot
+		return null
+	}
+	const activate = (spot: IslandSpot | null) => {
+		if (!spot || live.input.editing || deck !== null) return false
+		if (spot.landmark === "seaplane") onFlight("ready")
+		else {
+			const duration = spot.trigger(live.input.reducedMotion)
+			state.awakeUntil = Math.max(state.awakeUntil, performance.now() + duration)
+			invalidate()
+		}
+		return true
+	}
+	const keyboardSpot = (event: Event) => {
+		if (!(event.target instanceof HTMLElement)) return
+		const landmark = event.target.dataset.island
+		if (landmark === undefined) return
+		for (const spot of state.built.scenery.spots) if (spot.landmark === landmark) activate(spot)
+	}
 	const context: ToolContext = {
 		camera,
 		size: () => state.size,
 		pickMachines: (event) => pick(camera, world.machines, event, state.size),
+		activateSpot: (event) => activate(spotAt(event)),
 		pickDuck: (event) => pickDuck(camera, state.built.scenery.root, event, state.size),
 		pickGround: (event) => aim(camera, event, state.size).ray.intersectPlane(GROUND, new THREE.Vector3()),
 		selectedId: () => live.input.selectedId,
 		select: onSelect,
 		quack: (count) => quacks.quack(count),
 		wake: (ms) => {
-			state.awakeUntil = performance.now() + ms
+			state.awakeUntil = Math.max(state.awakeUntil, performance.now() + ms)
 		},
 		invalidate,
 		previewMachine,
@@ -370,20 +461,30 @@ export function startScene(
 			orbit.enablePan = !held
 		},
 	}
-	const onPointerDown = (event: PointerEvent) => state.tool.pointerDown?.(event, context)
-	const onPointerMove = (event: PointerEvent) => state.tool.pointerMove?.(event, context)
-	const onPointerUp = (event: PointerEvent) => state.tool.pointerUp?.(event, context)
+	const onPointerDown = (event: PointerEvent) => deck === null && state.tool.pointerDown?.(event, context)
+	const onPointerMove = (event: PointerEvent) => {
+		if (deck !== null) return
+		if (state.tool === tools.select)
+			canvas.style.cursor = event.buttons === 0 && spotAt(event) ? "pointer" : state.tool.cursor
+		state.tool.pointerMove?.(event, context)
+	}
+	const onPointerUp = (event: PointerEvent) => deck === null && state.tool.pointerUp?.(event, context)
 	const onPointerCancel = () => state.tool.pointerCancel?.(context)
-	const onClick = (event: MouseEvent) => state.tool.click?.(event, context)
+	const onClick = (event: MouseEvent) => deck === null && state.tool.click?.(event, context)
 	target.addEventListener("pointerdown", onPointerDown)
 	target.addEventListener("pointermove", onPointerMove)
 	window.addEventListener("pointerup", onPointerUp)
 	window.addEventListener("pointercancel", onPointerCancel)
 	target.addEventListener("click", onClick)
+	labelsRoot.addEventListener("click", keyboardSpot)
 	const handle: SceneHandle = {
 		update: (input) => {
 			const previous = live.input
 			live.input = input
+			if (input.flight !== previous.flight || input.sound !== previous.sound) {
+				fly(input)
+				invalidate()
+			}
 			const changed =
 				previous.topology !== input.topology ||
 				previous.view !== input.view ||
@@ -420,6 +521,7 @@ export function startScene(
 			if (
 				changed ||
 				input.flowing !== previous.flowing ||
+				input.editing !== previous.editing ||
 				input.command.serial !== previous.command.serial
 			)
 				invalidate()
@@ -441,8 +543,10 @@ export function startScene(
 			window.removeEventListener("pointerup", onPointerUp)
 			window.removeEventListener("pointercancel", onPointerCancel)
 			target.removeEventListener("click", onClick)
+			labelsRoot.removeEventListener("click", keyboardSpot)
 			orbit.removeEventListener("change", invalidate)
 			orbit.dispose()
+			deck?.dispose()
 			quacks.close()
 			world.dispose()
 			disposeScope(state.built.scenery.scope, state.built.scenery.root)
