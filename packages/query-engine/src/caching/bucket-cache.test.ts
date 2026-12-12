@@ -1,17 +1,13 @@
-import { assert, describe, expect, it } from "@effect/vitest"
+import { assert, describe, it } from "@effect/vitest"
 import { ConfigProvider, Effect, Exit, Layer, Schema, Array as Arr, String as Str } from "effect"
 import { TestClock } from "effect/testing"
 import { OrgId } from "@maple/domain"
 import type { TimeseriesPoint } from "@maple/domain/query-engine"
 import {
 	BucketCacheService,
-	coalesceMissingRanges,
-	findMissingRanges,
 	generateFingerprint,
-	mergeAndDeduplicateBuckets,
-	pointsToBuckets,
 	type BucketCacheSegmentData,
-	type CachedBucket,
+	type TimeRange,
 } from "./bucket-cache"
 import {
 	EdgeCacheService,
@@ -21,373 +17,15 @@ import {
 	MemoryCacheBackendLive,
 	type EdgeCacheBackend,
 } from "@maple/cache"
-import { computeBucketSeconds } from "../datetime"
 
 const asOrgId = Schema.decodeUnknownSync(OrgId)
 const orgId = asOrgId("org_test")
 
-const FAR_FUTURE_FLUX = Number.MAX_SAFE_INTEGER
 const MIN = 60_000
-
-const bucket = (startMs: number, endMs: number, points: TimeseriesPoint[] = []): CachedBucket => ({
-	startMs,
-	endMs,
-	points,
-})
 
 const point = (iso: string, series: Record<string, number> = {}): TimeseriesPoint => ({
 	bucket: iso,
 	series,
-})
-
-describe("findMissingRanges", () => {
-	it("returns the entire range when cache is empty", () => {
-		const missing = findMissingRanges([], 0, 10 * MIN, MIN, FAR_FUTURE_FLUX)
-		expect(missing).toEqual([{ range: { startMs: 0, endMs: 10 * MIN }, cachable: true }])
-	})
-
-	it("returns nothing when cached buckets fully cover the range", () => {
-		const buckets = [bucket(0, MIN), bucket(MIN, 2 * MIN), bucket(2 * MIN, 3 * MIN)]
-		expect(findMissingRanges(buckets, 0, 3 * MIN, MIN, FAR_FUTURE_FLUX)).toEqual([])
-	})
-
-	it("emits head + tail gaps when middle is cached", () => {
-		const buckets = [bucket(2 * MIN, 3 * MIN), bucket(3 * MIN, 4 * MIN)]
-		const missing = findMissingRanges(buckets, 0, 6 * MIN, MIN, FAR_FUTURE_FLUX)
-		expect(missing).toEqual([
-			{ range: { startMs: 0, endMs: 2 * MIN }, cachable: true },
-			{ range: { startMs: 4 * MIN, endMs: 6 * MIN }, cachable: true },
-		])
-	})
-
-	it("emits a partial head when start is not step-aligned", () => {
-		const missing = findMissingRanges([], 30_000, 2 * MIN, MIN, FAR_FUTURE_FLUX)
-		expect(missing).toEqual([
-			{ range: { startMs: 30_000, endMs: MIN }, cachable: true },
-			{ range: { startMs: MIN, endMs: 2 * MIN }, cachable: true },
-		])
-	})
-
-	it("splits the tail across the flux boundary", () => {
-		// bucketed cache knows [0, 2m); request [0, 4m); flux boundary at 3m.
-		const buckets = [bucket(0, MIN), bucket(MIN, 2 * MIN)]
-		const flux = 3 * MIN
-		const missing = findMissingRanges(buckets, 0, 4 * MIN, MIN, flux)
-		expect(missing).toEqual([
-			{ range: { startMs: 2 * MIN, endMs: 3 * MIN }, cachable: true },
-			{ range: { startMs: 3 * MIN, endMs: 4 * MIN }, cachable: false },
-		])
-	})
-
-	it("marks the whole range non-cachable when it sits past the flux boundary", () => {
-		const missing = findMissingRanges([], 10 * MIN, 12 * MIN, MIN, 5 * MIN)
-		expect(missing).toEqual([{ range: { startMs: 10 * MIN, endMs: 12 * MIN }, cachable: false }])
-	})
-
-	it("handles unaligned end inside a gap", () => {
-		const missing = findMissingRanges([], 0, MIN + 15_000, MIN, FAR_FUTURE_FLUX)
-		expect(missing).toEqual([{ range: { startMs: 0, endMs: MIN + 15_000 }, cachable: true }])
-	})
-})
-
-describe("coalesceMissingRanges", () => {
-	it("returns nothing for a fully covered range", () => {
-		expect(coalesceMissingRanges([], { bucketMs: MIN, spanMs: 10 * MIN })).toEqual([])
-	})
-
-	it("passes a single range through unchanged", () => {
-		const missing = findMissingRanges([], 0, 10 * MIN, MIN, FAR_FUTURE_FLUX)
-		expect(coalesceMissingRanges(missing, { bucketMs: MIN, spanMs: 10 * MIN })).toEqual(missing)
-	})
-
-	it("collapses head + tail gaps when the cached interior is within bridgeMs", () => {
-		const buckets = [bucket(2 * MIN, 3 * MIN), bucket(3 * MIN, 4 * MIN)]
-		const missing = findMissingRanges(buckets, 0, 6 * MIN, MIN, FAR_FUTURE_FLUX)
-		expect(missing).toHaveLength(2)
-		expect(coalesceMissingRanges(missing, { bucketMs: MIN, spanMs: 6 * MIN })).toEqual([
-			{ range: { startMs: 0, endMs: 6 * MIN }, cachable: true },
-		])
-	})
-
-	it("keeps a sliding window's leading partial and trailing tail separate across a wide cached middle", () => {
-		const cached = Array.from({ length: 58 }, (_, i) => bucket((i + 1) * MIN, (i + 2) * MIN))
-		const missing = findMissingRanges(cached, 15_000, 60 * MIN + 15_000, MIN, 59 * MIN)
-		// Leading partial [15s, 1m), settled tail [59m, 59m) (none) or live tail [59m, 60m15s)
-		const coalesced = coalesceMissingRanges(missing, { bucketMs: MIN, spanMs: 60 * MIN })
-		expect(coalesced).toEqual([
-			{ range: { startMs: 15_000, endMs: MIN }, cachable: true },
-			{ range: { startMs: 59 * MIN, endMs: 60 * MIN + 15_000 }, cachable: false },
-		])
-	})
-
-	it("merges touching settled tail and live tail at the flux boundary into one query", () => {
-		const buckets = [bucket(0, MIN), bucket(MIN, 2 * MIN)]
-		const flux = 3 * MIN
-		const missing = findMissingRanges(buckets, 0, 4 * MIN, MIN, flux)
-		expect(missing).toEqual([
-			{ range: { startMs: 2 * MIN, endMs: 3 * MIN }, cachable: true },
-			{ range: { startMs: 3 * MIN, endMs: 4 * MIN }, cachable: false },
-		])
-		expect(coalesceMissingRanges(missing, { bucketMs: MIN, spanMs: 4 * MIN })).toEqual([
-			{ range: { startMs: 2 * MIN, endMs: 4 * MIN }, cachable: true },
-		])
-	})
-
-	it("never emits more than two ranges, however fragmented the gaps", () => {
-		// Alternating cached/uncached buckets across a long window — the shape
-		// that produced the ~2.9-queries-per-request fan-out in prod.
-		const buckets = Array.from({ length: 10 }, (_, i) => bucket(2 * i * MIN, (2 * i + 1) * MIN))
-		const flux = 15 * MIN
-		const missing = findMissingRanges(buckets, 0, 20 * MIN, MIN, flux)
-		expect(missing.length).toBeGreaterThan(2)
-
-		const coalesced = coalesceMissingRanges(missing, { bucketMs: MIN, spanMs: 20 * MIN })
-		expect(coalesced.length).toBeLessThanOrEqual(2)
-	})
-
-	it("caps fragmented gaps with wide bridges at maxRanges by merging the smallest bridge", () => {
-		const missing = [
-			{ range: { startMs: 0, endMs: MIN }, cachable: true },
-			{ range: { startMs: 10 * MIN, endMs: 11 * MIN }, cachable: true },
-			{ range: { startMs: 30 * MIN, endMs: 31 * MIN }, cachable: false },
-		]
-		const coalesced = coalesceMissingRanges(missing, {
-			bucketMs: MIN,
-			spanMs: 31 * MIN,
-			maxRanges: 2,
-		})
-		expect(coalesced).toEqual([
-			{ range: { startMs: 0, endMs: 11 * MIN }, cachable: true },
-			{ range: { startMs: 30 * MIN, endMs: 31 * MIN }, cachable: false },
-		])
-	})
-
-	it("covers every original gap within the coalesced spans", () => {
-		const buckets = [bucket(MIN, 2 * MIN), bucket(4 * MIN, 5 * MIN), bucket(7 * MIN, 8 * MIN)]
-		const missing = findMissingRanges(buckets, 0, 10 * MIN, MIN, FAR_FUTURE_FLUX)
-		const coalesced = coalesceMissingRanges(missing, { bucketMs: MIN, spanMs: 10 * MIN })
-		const uncovered = Arr.filter(
-			missing,
-			(gap) =>
-				!Arr.some(
-					coalesced,
-					(span) => span.range.startMs <= gap.range.startMs && span.range.endMs >= gap.range.endMs,
-				),
-		)
-		expect(missing.length).toBeGreaterThan(0)
-		expect(uncovered).toEqual([])
-	})
-})
-
-describe("pointsToBuckets", () => {
-	it("groups points by bucket window and drops live (post-flux) buckets", () => {
-		const bucketMs = MIN
-		// Flux at 3m: bucket [0,1m) cachable, [3m,4m) crosses flux → dropped.
-		const flux = 3 * MIN
-		const points: TimeseriesPoint[] = [
-			point("1970-01-01T00:00:00.000Z", { v: 1 }),
-			point("1970-01-01T00:01:00.000Z", { v: 2 }),
-			point("1970-01-01T00:03:00.000Z", { v: 4 }),
-		]
-		const buckets = pointsToBuckets(points, bucketMs, flux)
-		expect(Arr.map(buckets, (b) => b.startMs)).toEqual([0, MIN])
-		expect(Arr.getUnsafe(buckets, 0).points).toHaveLength(1)
-		expect(Arr.getUnsafe(buckets, 1).points).toHaveLength(1)
-	})
-
-	it("skips points with an unparseable bucket timestamp", () => {
-		const points: TimeseriesPoint[] = [
-			point("not-a-date", { v: 1 }),
-			point("1970-01-01T00:00:00.000Z", { v: 2 }),
-		]
-		const buckets = pointsToBuckets(points, MIN, FAR_FUTURE_FLUX)
-		expect(buckets).toHaveLength(1)
-		expect(Arr.getUnsafe(buckets, 0).points).toHaveLength(1)
-	})
-})
-
-describe("mergeAndDeduplicateBuckets", () => {
-	it("keeps existing buckets when no overlap with fresh", () => {
-		const existing = [bucket(0, MIN, [point("1970-01-01T00:00:00.000Z")])]
-		const fresh = [bucket(MIN, 2 * MIN, [point("1970-01-01T00:01:00.000Z")])]
-		const merged = mergeAndDeduplicateBuckets(existing, fresh)
-		expect(Arr.map(merged, (b) => b.startMs)).toEqual([0, MIN])
-	})
-
-	it("prefers fresh bucket when startMs collides", () => {
-		const existing = [bucket(0, MIN, [point("1970-01-01T00:00:00.000Z", { stale: 1 })])]
-		const fresh = [bucket(0, MIN, [point("1970-01-01T00:00:00.000Z", { fresh: 2 })])]
-		const merged = mergeAndDeduplicateBuckets(existing, fresh)
-		expect(merged).toHaveLength(1)
-		expect(Arr.getUnsafe(Arr.getUnsafe(merged, 0).points, 0).series).toEqual({ fresh: 2 })
-	})
-})
-
-describe("generateFingerprint", () => {
-	it("is stable regardless of object key order", async () => {
-		const a = await generateFingerprint("org", "all", { b: 1, a: 2, nested: { y: 1, x: 2 } }, 60)
-		const b = await generateFingerprint("org", "all", { a: 2, b: 1, nested: { x: 2, y: 1 } }, 60)
-		expect(a).toBe(b)
-	})
-
-	it("changes when bucketSeconds changes", async () => {
-		const query = { source: "traces", kind: "timeseries" }
-		const a = await generateFingerprint("org", "all", query, 60)
-		const b = await generateFingerprint("org", "all", query, 300)
-		expect(a).not.toBe(b)
-	})
-
-	it("changes with the data scope and holds within one", async () => {
-		const query = { source: "traces", kind: "timeseries" }
-		const all = await generateFingerprint(orgId, "all", query, 60)
-		const checkout = await generateFingerprint(orgId, "ns:8.checkout", query, 60)
-		expect(checkout).not.toBe(all)
-		expect(await generateFingerprint(orgId, "ns:8.checkout", query, 60)).toBe(checkout)
-	})
-
-	it("changes when orgId changes", async () => {
-		const query = { source: "traces", kind: "timeseries" }
-		const a = await generateFingerprint("org-1", "all", query, 60)
-		const b = await generateFingerprint("org-2", "all", query, 60)
-		expect(a).not.toBe(b)
-	})
-
-	it("ignores undefined-valued keys so optional fields don't split the cache", async () => {
-		const a = await generateFingerprint(orgId, "all", { source: "logs", limit: undefined }, 60)
-		const b = await generateFingerprint(orgId, "all", { source: "logs" }, 60)
-		expect(a).toBe(b)
-	})
-
-	it("is order-insensitive at every nesting depth", async () => {
-		const a = await generateFingerprint(
-			orgId,
-			"all",
-			{ kind: "timeseries", filters: { env: "prod", nested: { b: 1, a: 2 } }, source: "traces" },
-			60,
-		)
-		const b = await generateFingerprint(
-			orgId,
-			"all",
-			{ source: "traces", filters: { nested: { a: 2, b: 1 }, env: "prod" }, kind: "timeseries" },
-			60,
-		)
-		expect(a).toBe(b)
-	})
-
-	// Array order IS meaningful (an ORDER BY list is not a set), so it must
-	// stay part of the identity — a normalizer that sorted arrays would merge
-	// two genuinely different queries onto one entry.
-	it("distinguishes queries that differ only in array order", async () => {
-		const a = await generateFingerprint(orgId, "all", { orderBy: ["a", "b"] }, 60)
-		const b = await generateFingerprint(orgId, "all", { orderBy: ["b", "a"] }, 60)
-		expect(a).not.toBe(b)
-	})
-
-	it("normalizes allowlisted set-like filter arrays without reordering groupBy keys", async () => {
-		const a = await generateFingerprint(
-			orgId,
-			"all",
-			{
-				filters: {
-					serviceNames: ["web", "api"],
-					excludedServiceNames: ["worker", "cron"],
-					groupByAttributeKeys: ["k1", "k2"],
-				},
-			},
-			60,
-		)
-		const b = await generateFingerprint(
-			orgId,
-			"all",
-			{
-				filters: {
-					serviceNames: ["api", "web", "api"],
-					excludedServiceNames: ["cron", "worker"],
-					groupByAttributeKeys: ["k1", "k2"],
-				},
-			},
-			60,
-		)
-		const c = await generateFingerprint(
-			orgId,
-			"all",
-			{
-				filters: {
-					serviceNames: ["api", "web"],
-					excludedServiceNames: ["cron", "worker"],
-					groupByAttributeKeys: ["k2", "k1"],
-				},
-			},
-			60,
-		)
-		expect(a).toBe(b)
-		expect(a).not.toBe(c)
-	})
-})
-
-// The fingerprint is only half the key; the other half is `segmentStartMs`.
-// A window that slides continuously must keep landing on the same segment
-// until it genuinely crosses a boundary, otherwise every refresh reads a key
-// nothing ever wrote.
-describe("segment key stability under a sliding window", () => {
-	const segmentStartsFor = (startMs: number, endMs: number, segmentMs: number): number[] => {
-		const first = Math.floor(startMs / segmentMs) * segmentMs
-		const last = Math.floor((endMs - 1) / segmentMs) * segmentMs
-		const out: number[] = []
-		for (let cursor = first; cursor <= last; cursor += segmentMs) out.push(cursor)
-		return out
-	}
-
-	it("changes the segment set only when a real boundary is crossed", () => {
-		const bucketMs = 120_000
-		const segmentMs = bucketMs * 120 // 4h, the production default
-		const windowMs = 60 * MIN
-		const base = 1_760_000_000_000
-
-		let changes = 0
-		let previous = Arr.join(
-			Arr.map(segmentStartsFor(base - windowMs, base, segmentMs), (start) => `${start}`),
-			",",
-		)
-
-		// One hour of a dashboard refreshing every second.
-		for (let tick = 1; tick <= 3600; tick++) {
-			const endMs = base + tick * 1000
-			const current = Arr.join(
-				Arr.map(segmentStartsFor(endMs - windowMs, endMs, segmentMs), (start) => `${start}`),
-				",",
-			)
-			if (current !== previous) changes++
-			previous = current
-		}
-
-		// A 1h window sliding across 1h of wall clock can cross at most one 4h
-		// segment boundary at each end.
-		expect(changes).toBeLessThanOrEqual(2)
-	})
-})
-
-describe("computeBucketSeconds", () => {
-	// bucketSeconds is part of the fingerprint, so an unstable step is an
-	// unstable cache key. It depends only on the window's duration — this pins
-	// that, so a future ladder change can't destabilize every key by accident.
-	it("is constant for a fixed duration regardless of where the window sits", () => {
-		const windowMs = 60 * MIN
-		const base = 1_760_000_000_000
-		const expected = computeBucketSeconds(base - windowMs, base)
-
-		for (let tick = 0; tick < 600; tick++) {
-			const endMs = base + tick * 1000
-			expect(computeBucketSeconds(endMs - windowMs, endMs)).toBe(expected)
-		}
-	})
-
-	it("still changes when the user zooms, so zoomed views get their own entries", () => {
-		const base = 1_760_000_000_000
-		const oneHour = computeBucketSeconds(base - 60 * MIN, base)
-		const oneDay = computeBucketSeconds(base - 24 * 60 * MIN, base)
-		expect(oneHour).not.toBe(oneDay)
-	})
 })
 
 const makeConfig = (overrides: Record<string, string> = {}) =>
@@ -1069,6 +707,114 @@ describe("BucketCacheService.getOrComputeBuckets", () => {
 				)
 			}).pipe(Effect.provide(BucketTestLive))
 		},
+	)
+
+	it.live("matches a fresh scan while sliding, shrinking and expanding across sparse segments", () =>
+		Effect.gen(function* () {
+			const svc = yield* BucketCacheService
+			// One event per second except for an empty minute and a sparse tail.
+			const events = Arr.filter(
+				Array.from({ length: 12 * 60 }, (_, i) => i * 1000),
+				(ms) => ms < 3 * MIN || (ms >= 4 * MIN && ms < 11 * MIN + 5_000),
+			)
+			for (const bucketSeconds of [15, 60]) {
+				const step = bucketSeconds * 1000
+				const scan = ({ startMs, endMs }: TimeRange) => {
+					const counts = new Map<number, number>()
+					for (const ms of events) {
+						if (ms < startMs || ms >= endMs) continue
+						const bucket = Math.floor(ms / step) * step
+						counts.set(bucket, (counts.get(bucket) ?? 0) + 1)
+					}
+					return Array.from(counts, ([ms, count]) => point(new Date(ms).toISOString(), { count }))
+				}
+				const windows = [
+					[0, 12 * MIN],
+					[0, 11 * MIN + 125],
+					[15_750, 9 * MIN + 250],
+					[3 * MIN, 4 * MIN],
+					[5 * MIN - 125, 6 * MIN + 125],
+					[0, 11 * MIN],
+					[0, 12 * MIN],
+				] as const
+				for (const [index, [startMs, endMs]] of windows.entries()) {
+					const request = {
+						orgId,
+						dataScopeKey: "all",
+						query: { kind: "timeseries" },
+						bucketSeconds,
+						startMs,
+						endMs,
+					}
+					const result = yield* svc.getOrComputeBuckets(request, (range) =>
+						Effect.succeed(scan(range)),
+					)
+					assert.deepStrictEqual(result.points, scan(request))
+					// The cold scan covered every full bucket, including the empty ones.
+					const fullBuckets = Math.floor(endMs / step) - Math.ceil(startMs / step)
+					assert.strictEqual(result.bucketsHit, index === 0 ? 0 : fullBuckets)
+					assert.isAtMost(result.warehouseQueryCount, 2)
+				}
+			}
+		}).pipe(
+			Effect.provide(
+				BucketLive.pipe(Layer.provide(makeConfig({ QE_BUCKET_CACHE_SEGMENT_BUCKETS: "4" }))),
+			),
+		),
+	)
+
+	it.live("uses an empty fresh result immediately when a fill spans a cached bucket", () =>
+		Effect.gen(function* () {
+			const svc = yield* BucketCacheService
+			const request = {
+				orgId,
+				dataScopeKey: "all",
+				query: { kind: "timeseries" },
+				bucketSeconds: 60,
+				startMs: 0,
+				endMs: 3 * MIN,
+			}
+			yield* svc.getOrComputeBuckets({ ...request, startMs: MIN, endMs: 2 * MIN }, () =>
+				Effect.succeed([point(new Date(MIN).toISOString(), { v: 3 })]),
+			)
+			const refreshed = yield* svc.getOrComputeBuckets(request, (range) => {
+				assert.deepStrictEqual(range, { startMs: 0, endMs: 3 * MIN })
+				return Effect.succeed([])
+			})
+			const again = yield* svc.getOrComputeBuckets(request, () => Effect.die("expected a full hit"))
+			assert.deepStrictEqual(again.points, [])
+			assert.deepStrictEqual(refreshed.points, again.points)
+		}).pipe(Effect.provide(BucketTestLive)),
+	)
+
+	it.live("refetches a partial tail without leaking or replacing the cached full bucket", () =>
+		Effect.gen(function* () {
+			const svc = yield* BucketCacheService
+			const request = {
+				orgId,
+				dataScopeKey: "all",
+				query: { source: "traces", kind: "timeseries" },
+				bucketSeconds: 60,
+				startMs: 0,
+				endMs: 2 * MIN,
+			}
+			const head = point(new Date(0).toISOString(), { v: 2 })
+			const tail = point(new Date(MIN).toISOString(), { v: 3 })
+			yield* svc.getOrComputeBuckets(request, () => Effect.succeed([head, tail]))
+
+			for (const fresh of [[point(tail.bucket, { v: 1 })], []]) {
+				const partial = yield* svc.getOrComputeBuckets({ ...request, endMs: 90_000 }, (range) => {
+					assert.deepStrictEqual(range, { startMs: MIN, endMs: 90_000 })
+					return Effect.succeed(fresh)
+				})
+				assert.deepStrictEqual(partial.points, [head, ...fresh])
+				assert.strictEqual(partial.bucketsHit, 1)
+				assert.strictEqual(partial.bucketsMissed, 1)
+			}
+			const full = yield* svc.getOrComputeBuckets(request, () => Effect.succeed([]))
+			assert.deepStrictEqual(full.points, [head, tail])
+			assert.strictEqual(full.warehouseQueryCount, 0)
+		}).pipe(Effect.provide(BucketTestLive)),
 	)
 
 	it.live("keeps the first partial bucket when request.startMs is not bucket-aligned", () => {

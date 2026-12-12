@@ -11,13 +11,14 @@ import type { HysteresisConfig } from "@maple/alerting-core/hysteresis"
 const DEFAULT_HYSTERESIS_CONFIG: HysteresisConfig = {
 	breachesToOpen: 2,
 	healthyToResolve: 3,
-	cooldownMs: 60 * 60 * 1000,
+	// One blip stays in the 60-minute window for an hour; a shorter cooldown reopened a third of incidents.
+	cooldownMs: 3 * 60 * 60 * 1000,
 }
 
 /**
  * Per-signal overrides. Throughput outages need an extra breaching tick (15
- * min sustained), but resolve as soon as traffic returns. The one-hour
- * cooldown still prevents an edge-of-threshold series from flapping.
+ * min sustained), but resolve as soon as traffic returns. The cooldown still
+ * prevents an edge-of-threshold series from flapping.
  */
 const OVERRIDES: Partial<Record<AnomalySignalType, Partial<HysteresisConfig>>> = {
 	throughput: { breachesToOpen: 3, healthyToResolve: 1 },
