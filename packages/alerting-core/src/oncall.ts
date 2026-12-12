@@ -167,8 +167,9 @@ const restrictionWindows = (
 	fromMs: number,
 	toMs: number,
 ): Array<Interval> => {
-	// Start a day early so a window crossing midnight into the range is included.
-	const days = Arr.range(localDayOf(zone, fromMs) - 1, localDayOf(zone, toMs))
+	// An overnight window can start two civil dates earlier when a date-line
+	// change moves its end from a skipped day into the first day of the range.
+	const days = Arr.range(localDayOf(zone, fromMs) - 2, localDayOf(zone, toMs))
 	const raw = Arr.flatMap(days, (day) =>
 		Arr.flatMap(restrictions, (restriction) => {
 			const weekday = WEEKDAYS[weekdayOfDay(day)]

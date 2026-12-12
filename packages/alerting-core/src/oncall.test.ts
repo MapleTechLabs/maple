@@ -311,6 +311,30 @@ describe("layers and restrictions", () => {
 		],
 	})
 
+	it("keeps an overnight restriction that ends on a skipped civil date", () => {
+		// Apia skipped Friday, so Thursday's window ends at 01:15 on Saturday.
+		const config = decodeConfig({
+			timeZone: "Pacific/Apia",
+			layers: [
+				{
+					...weeklyLayer,
+					participants: ["ana"],
+					startsAt: at("2011-12-26T00:00:00Z"),
+					rotation: { kind: "daily", handoffTime: "00:00" },
+					restrictions: [{ weekdays: ["thu"], startTime: "10:30", endTime: "01:15" }],
+				},
+			],
+		})
+		const from = at("2011-12-30T10:00:00Z")
+		const end = at("2011-12-30T11:15:00Z")
+		const rendered = renderOnCall(config, [], from, from + 2 * HOUR)
+		expect(rendered.layers[0]).toEqual([
+			{ userId: "ana", startMs: from, endMs: end, source: { kind: "layer", layerIndex: 0 } },
+		])
+		expect(who(onCallAt(config, [], from))).toBe("ana")
+		expect(onCallAt(config, [], end)).toBeNull()
+	})
+
 	it("covers a restriction window that crosses midnight", () => {
 		const night = onCallAt(nights, [], at("2026-01-06T03:00:00Z"))
 		expect(who(night)).toBe("ana")
