@@ -145,7 +145,16 @@ describe("query_data units on a metric", () => {
 			environments: ["production"],
 			service: "api",
 		})
-		expect(markdown(byService)).not.toContain("declared somewhere in the org")
+		// One service can still declare another unit, or none, in another environment.
+		expect(markdown(byService)).toContain("Unit: seconds (declared by this service in some environment")
+		const unscoped = await call({ ...duration, metric: "p95" })
+		expect(markdown(unscoped)).not.toContain("cannot tell environments apart")
+		expect(
+			Arr.map(
+				[scoped, byService, unscoped],
+				(r) => decode(r).queryContext.metricUnitAcrossEnvironments,
+			),
+		).toEqual([true, true, undefined])
 	})
 
 	it("names the other units services declare for the same metric", async () => {

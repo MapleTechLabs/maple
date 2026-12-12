@@ -636,11 +636,13 @@ const metricUnitText = (output: Output): string | undefined => {
 					Arr.map(others, (unit) => untrustedName(unit, 40)),
 					", ",
 				)}; values may mix units${ctx.serviceName === undefined ? ", pass service to narrow it" : ""})`
-	// The catalog has no environment column: the unit may be one another environment's service declares.
+	// The catalog has no environment column: the unit may be one another environment declares.
 	const acrossEnvironments =
-		declared !== undefined && (ctx.environments?.length ?? 0) > 0 && ctx.serviceName === undefined
-			? " (declared somewhere in the org: the catalog cannot tell environments apart; pass service to be sure)"
-			: ""
+		ctx.metricUnitAcrossEnvironments !== true
+			? ""
+			: ctx.serviceName === undefined
+				? " (declared somewhere in the org: the catalog cannot tell environments apart; pass service to narrow it)"
+				: " (declared by this service in some environment: the catalog cannot tell environments apart)"
 	const unread = declared === undefined && ctx.metricUnitUnread === true
 	if (word !== undefined) {
 		const guessed =
@@ -1221,9 +1223,13 @@ export function registerQueryDataTool(server: McpToolRegistrar) {
 						]
 					: signalHints
 
+			const asked = queryContextOf(params, resolvedQuery)
 			const queryContext: Output["queryContext"] = {
-				...queryContextOf(params, resolvedQuery),
+				...asked,
 				...(declaredUnit === "" ? undefined : { metricUnit: declaredUnit }),
+				...(declaredUnit !== "" && (asked.environments?.length ?? 0) > 0
+					? { metricUnitAcrossEnvironments: true }
+					: undefined),
 				...(declared.alsoDeclared.length === 0
 					? undefined
 					: { metricUnitsAlsoDeclared: declared.alsoDeclared }),

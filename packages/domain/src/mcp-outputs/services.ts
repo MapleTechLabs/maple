@@ -281,6 +281,8 @@ export const QueryDataQueryContextSchema = Schema.Struct({
 	metricUnitsAlsoDeclared: Schema.optionalKey(Schema.Array(Schema.String)),
 	/** True when the declared unit could not be read: the unit shown is a guess, not a confirmed absence. */
 	metricUnitUnread: Schema.optionalKey(Schema.Boolean),
+	/** True with `environments` set: the unit is declared in some environment, not confirmed for those asked for. */
+	metricUnitAcrossEnvironments: Schema.optionalKey(Schema.Boolean),
 	/** metrics on a sum or gauge: how the series of one group were combined. */
 	spaceAggregation: Schema.optionalKey(Schema.String),
 	attributeFilters: Schema.optionalKey(
