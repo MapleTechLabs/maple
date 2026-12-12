@@ -311,37 +311,38 @@ past it. One agent. The span panel lane and the trace tools lane both build on i
 Lanes 4 and 6 start when 1a merges. Lanes 1 and 2 are the two Rust lanes and share no file. Each
 lane is one implementer and one reviewer, so about forty agent runs for the wave.
 
-#### Wave 1 status (2026-12-11)
+#### Wave 1 status (2026-12-12)
 
 "In review" means the PR is open with its own tests and a cold review done. A row with no PR has
 not started.
 
-| Lane                         | PRs                            | State                             | Still open after these PRs                                                           |
-| ---------------------------- | ------------------------------ | --------------------------------- | ------------------------------------------------------------------------------------ |
-| 1a Span detail contract      | #3373                          | in review                         |                                                                                      |
-| 1 Ingest protocol            | #3376, then #3378              | in review                         |                                                                                      |
-| 2 Ingest encoder             | #3377                          | in review                         | the same changes in the Maple Local encoder                                          |
-| 3 and 9 Metrics query, tools | #3369                          | in review                         | M4; M6 agent mode; `query_data` still takes one group key                            |
-| 4 Span panel                 | #3403, on #3373                | in review                         | waterfall search reads the key attributes, not every attribute                       |
-| 5 Trace filters              | #3397                          | in review                         |                                                                                      |
-| 6 Trace tools                | #3402 on #3373, #3404 on #3397 | in review                         | a matching span more than an hour outside the window is not seen                     |
-| 7 Logs explorer              | #3381, then #3388              | in review                         |                                                                                      |
-| 8 Logs tools                 | #3371                          | merged                            |                                                                                      |
-| 10 SQL catalog               | #3370                          | in review                         |                                                                                      |
-| 11 Metric page               | #3383                          | in review                         |                                                                                      |
-| 12 Dashboards                | #3395 on #3383, #3398          | in review                         | M6 dashboard source; a tile with two non-adjacent buckets draws a wide deploy marker |
-| 13 Query builder             | #3372                          | merged                            | B3; `attr.` and `resource.` keys in the web group-by pickers                         |
-| 14 Profiles                  | #3384                          | merged                            |                                                                                      |
-| 15 Infra tools               | #3405, on #3370                | in review                         | no deep links from an entity to the dashboard                                        |
-| 16 Alerts                    | #3394, #3396, #3399            | in review                         | B7 was not a gap (see its row); the rest of A8 and B6                                |
-| 17 Collector and onboarding  | #3382, #3386, #3379            | first two merged, #3379 in review | publish the Helm chart; `install.ps1` is untested on Windows                         |
-| 18 Effect SDK                | #3380                          | in review                         |                                                                                      |
-| 19 PromQL                    | #3374                          | in review                         | `target_info` reads with a full scan; ship it so or split it out is undecided        |
-| 20 CLI and v2 parity         |                                | not started                       | A6, A7                                                                               |
+| Lane                         | PRs                            | State              | Still open after these PRs                                                                                       |
+| ---------------------------- | ------------------------------ | ------------------ | ---------------------------------------------------------------------------------------------------------------- |
+| 1a Span detail contract      | #3373                          | in review          |                                                                                                                  |
+| 1 Ingest protocol            | #3376, #3378                   | merged             | rejected items of a partial success are still metered as raw spans                                               |
+| 2 Ingest encoder             | #3377                          | in review          | the same changes in the Maple Local encoder                                                                      |
+| 3 and 9 Metrics query, tools | #3369                          | in review          | M4; M6 agent mode (started 2026-12-12); `query_data` still takes one group key                                   |
+| 4 Span panel                 | #3403, on #3373                | in review          | waterfall search reads the key attributes, not every attribute                                                   |
+| 5 Trace filters              | #3397                          | in review          |                                                                                                                  |
+| 6 Trace tools                | #3402 on #3373, #3404 on #3397 | in review          | a matching span more than an hour outside the window is not seen                                                 |
+| 7 Logs explorer              | #3381, then #3388              | in review          |                                                                                                                  |
+| 8 Logs tools                 | #3371                          | merged             |                                                                                                                  |
+| 10 SQL catalog               | #3370                          | merged             |                                                                                                                  |
+| 11 Metric page               | #3383                          | merged             |                                                                                                                  |
+| 12 Dashboards                | #3407 (replaces #3395), #3398  | in review          | M6 dashboard source; a tile with two non-adjacent buckets draws a wide deploy marker                             |
+| 13 Query builder             | #3372                          | merged             | B3; `attr.` and `resource.` keys in the web group-by pickers                                                     |
+| 14 Profiles                  | #3384                          | merged             |                                                                                                                  |
+| 15 Infra tools               | #3405                          | in review          | no deep links from an entity to the dashboard; an entity selector filters after the fleet read, not in its SQL   |
+| 16 Alerts                    | #3394, #3396, #3399            | in review          | B7 was not a gap (see its row); the rest of A8 and B6                                                            |
+| 17 Collector and onboarding  | #3382, #3386, #3379            | merged             | publish the Helm chart; `install.ps1` is untested on Windows                                                     |
+| 18 Effect SDK                | #3380                          | merged             |                                                                                                                  |
+| 19 PromQL                    | #3374                          | in review          | `target_info` reads with a full scan; ship it so or split it out is undecided                                    |
+| 20 CLI and v2 parity         |                                | started 2026-12-12 | A6 beyond span events, links and scope (exemplars, attribute discovery, profiles, infra); CLI profiles and infra |
 
-Merge order where one PR builds on another: #3373 before #3402 and #3403, #3397 before #3404, #3370
-before #3405, #3383 before #3395, #3376 before #3378, #3381 before #3388. #3396 and #3399 both
-regenerate the tool descriptors, so the second to merge reruns `bun run --cwd apps/ai mcp:tools`.
+Merge order where one PR builds on another: #3373 before #3402 and #3403, #3397 before #3404, #3381
+before #3388. #3396 and #3399 both regenerate the tool descriptors, so the second to merge reruns
+`bun run --cwd apps/ai mcp:tools`. #3369 and #3407 both add to the chDB test list in
+`.github/workflows/ci.yml` and to the SQL baseline, so the second to merge takes both.
 
 One schema change came out of the wave and waits for the train: #3399 wants a
 `last_reported_at` column on `alert_rule_states`.
