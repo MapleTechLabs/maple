@@ -39,6 +39,8 @@ export function worldOf(districts: ReadonlyArray<District>, links: ReadonlyArray
 	const meadow = meadowOf(zones)
 	const lake = lakeOf(zones, belts, meadow)
 	const hill = hillOf(zones, belts, meadow)
+	meadow.enclose(belts, 2.1)
+	meadow.enclose([...(hill[0]?.outline ?? []), ...lake.outline], 0.84)
 	return { zones, belts, meadow, lake, hill, creek: creekPath(zones, belts, meadow, lake) }
 }
 
@@ -146,18 +148,18 @@ export interface Plant {
 	x: number
 	z: number
 	seed: number
-	/** Shrinks toward the paper beyond the meadow's edge. */
+	/** Canopy scale, with smaller trees near the machines. */
 	size: number
 	/** Distance outside the nearest zone. */
 	gap: number
 }
 
 /** Woods shaped by a distance field to the zones plus low-frequency noise: groves hug some
- * zones, meadow bays open by others, lobes reach outward and outliers thin into the paper.
+ * zones, meadow bays open by others, lobes reach outward and the beach stays clear.
  * The gaps between zones get small planting wherever no belt runs. */
 export function forestPlan(world: World, marks: Landmarks, ground: Ground) {
 	const { meadow } = world
-	const extent = Math.max(...meadow.radii) + 5.5
+	const extent = Math.max(...meadow.radii)
 	const step = 1.15
 	const cells = Math.ceil((extent * 2) / step)
 	return Arr.filter(
@@ -167,26 +169,21 @@ export function forestPlan(world: World, marks: Landmarks, ground: Ground) {
 			const x = gx + (hash(gx, gz) - 0.5) * 0.8,
 				z = gz + (hash(gz, gx) - 0.5) * 0.8
 			const out = -meadow.rim(x, z)
-			if (out > 5) return null
+			if (out > -0.3) return null
 			const gap = zoneGap(world.zones, x, z)
 			if (gap < 0.35) return null
 			const belt = beltGap(world.belts, x, z)
 			if (belt < 0.75 || creekGap(world.creek, x, z) < 0.45 || blocked(marks, x, z)) return null
 			if (onLand(world, x, z, 0.4) || underfoot(ground, x, z, 0.3)) return null
 			const grove = fbm(x * 0.2 + 11, z * 0.2 - 4)
-			const chance =
-				out > 0
-					? (1 - smoothstep(0, 5, out)) * (0.3 + 0.55 * grove)
-					: smoothstep(0.36, 0.7, grove) * 0.9 + (gap < 0.9 ? 0.15 : 0)
+			const chance = smoothstep(0.28, 0.65, grove) * 0.92 + (gap < 0.9 ? 0.15 : 0)
 			if (hash(x * 3.1, z * 0.7) > chance) return null
 			const seed = hash(x * 1.7, z),
 				roll = hash(z, x * 2.3)
 			// Trees need room for their crowns; tight spots by zones and belts get low growth only.
 			const tight = gap < 0.9 || belt < 1.1
-			// Small debris stays on the meadow; past its edge only trees thin into the paper.
-			if ((tight || seed < 0.3) && out > 0.5) return null
 			const kind = tight ? low(roll) : seed < 0.3 ? undergrowth(roll) : canopy(roll)
-			const size = (1 - 0.45 * smoothstep(0, 5, out)) * (tight ? 0.8 : 1)
+			const size = tight ? 0.85 : 1 + 0.52 * smoothstep(1, 3.5, gap)
 			return { kind, x, z, seed, size, gap }
 		}),
 		(plant): plant is Plant => plant !== null,

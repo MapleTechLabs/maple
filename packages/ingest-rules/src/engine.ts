@@ -44,6 +44,8 @@ export interface RuleRecord {
 	readonly severityNumber?: number | undefined
 	readonly severityText?: string | undefined
 	readonly traceId?: string | undefined
+	/** A span's W3C tracestate; its `th:` threshold is a sampling weight the span carries. */
+	readonly traceState?: string | undefined
 	readonly spanKind?: string | undefined
 	readonly spanStatus?: string | undefined
 	/** Span status message; scanned under the `attributes` scope. */
@@ -495,6 +497,67 @@ const redactRecord = (
 	return { record: next, count: ctx.count }
 }
 
+const SAMPLE_RATE = "SampleRate"
+// One way to read each digit: a long run of them that ends in junk must fail in linear time.
+const FLOAT_TEXT = /^[+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?$/
+const WEIGHT_CAP = 1e18
+
+const THRESHOLD = /th:([0-9a-f]+)/
+
+/** The weight a tracestate `th:` threshold gives a span: its first 16 digits reject that share of 2^64. */
+const thresholdWeight = (traceState: string): number | null => {
+	const digits = THRESHOLD.exec(traceState)?.[1]
+	if (digits === undefined) return null
+	const threshold = BigInt(`0x${Str.padEnd(16, "0")(Str.slice(0, 16)(digits))}`)
+	return 1 / Math.max(1 - Number(threshold) / 2 ** 64, 0.0001)
+}
+
+/** The weight a span already carries: its `SampleRate` of 1 or more, else its threshold, else 1. */
+const carriedWeight = (value: AttrValue | undefined, traceState: string): number => {
+	// Read as the gateway stores it: printable bytes as their text, binary as hex.
+	const text =
+		value === undefined
+			? null
+			: value instanceof Uint8Array
+				? (printableUtf8(value) ?? toHex(value))
+				: comparable(value)
+	const weight = text !== null && FLOAT_TEXT.test(text) ? Number(text) : 0
+	return Number.isFinite(weight) && weight >= 1 ? weight : (thresholdWeight(traceState) ?? 1)
+}
+
+/** A weight as the gateway writes it: whole numbers plain, the rest in millionths, trimmed. */
+const formatWeight = (weight: number): string => {
+	if (Number.isInteger(weight)) return String(BigInt(weight))
+	const millionths = BigInt(Math.round(weight * 1e6))
+	const fraction = Str.padStart(6, "0")(String(millionths % 1_000_000n))
+	return Str.replace(/\.?0+$/, "")(`${millionths / 1_000_000n}.${fraction}`)
+}
+
+/**
+ * A span that sampling rules kept one in `100 / keptPercent` of, with that multiplied into the
+ * weight it `carried` before redaction, so weighted counts still cover the spans the rules dropped.
+ */
+const weighSampledSpan = (
+	record: RuleRecord,
+	keptPercent: number,
+	carried: AttrValue | undefined,
+): RuleRecord =>
+	record.signal !== "traces" || keptPercent >= 100
+		? record
+		: {
+				...record,
+				attributes: {
+					...record.attributes,
+					[SAMPLE_RATE]: formatWeight(
+						Math.min(
+							carriedWeight(carried, record.traceState ?? "") *
+								(100 / Math.max(keptPercent, 1)),
+							WEIGHT_CAP,
+						),
+					),
+				},
+			}
+
 /** The one random draw a record without a trace id gets, taken on first use. */
 interface RecordDraw {
 	value?: number
@@ -575,9 +638,14 @@ export const applyRules = (
 						return { ...current, attributes }
 					},
 				)
+	// Every sampling rule that matched kept the record from one draw, so the strictest decided.
+	const keptPercent = Arr.reduce(matching, 100, (lowest, rule) =>
+		rule.spec.action._tag === "drop" ? Math.min(lowest, rule.spec.action.keepPercent) : lowest,
+	)
 	return {
 		_tag: "kept",
-		record: final,
+		// The weight is read as received: a rule that removes or masks `SampleRate` must not reset it.
+		record: weighSampledSpan(final, keptPercent, record.attributes[SAMPLE_RATE]),
 		matched: Arr.sort([...matched, ...parsedMatched], Order.Number),
 		redactions,
 		parseFailures,

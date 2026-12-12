@@ -18,6 +18,8 @@ export interface ToolContext {
 	readonly size: () => Size
 	/** Machine ids under the pointer, nearest first. */
 	readonly pickMachines: (event: ToolPointer) => ReadonlyArray<string>
+	/** A landmark absorbs the tap without changing the selected service. */
+	readonly activateSpot: (event: ToolPointer) => boolean
 	/** The duck under the pointer's click, if any. */
 	readonly pickDuck: (event: ToolPointer) => (() => DuckClick) | null
 	/** Where the pointer meets the ground plane y = 0. */
@@ -68,7 +70,9 @@ export const selectTool = (): Tool => {
 			const first = hits[0]
 			if (first === undefined) {
 				const moved = Math.hypot(event.clientX - pressed.x, event.clientY - pressed.y)
-				const duck = moved <= DRAG_TOLERANCE ? context.pickDuck(event) : null
+				if (moved > DRAG_TOLERANCE || delta > DRAG_TOLERANCE) return
+				if (context.activateSpot(event)) return
+				const duck = context.pickDuck(event)
 				const clicked = duck === null ? null : duck()
 				if (clicked !== null) {
 					context.quack(clicked.alarm ? 3 : 2)
@@ -76,7 +80,7 @@ export const selectTool = (): Tool => {
 					context.wake(clicked.seconds * 1000 + 50)
 					return
 				}
-				if (delta <= 2 && moved <= DRAG_TOLERANCE) context.select(null)
+				if (delta <= 2) context.select(null)
 				return
 			}
 			if (!pressed.hits.includes(first) || delta > DRAG_TOLERANCE) return

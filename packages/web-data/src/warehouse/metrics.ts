@@ -25,6 +25,7 @@ const ListMetricsInputSchema = Schema.Struct({
 	startTime: Schema.optional(WarehouseDateTimeString),
 	endTime: Schema.optional(WarehouseDateTimeString),
 	search: Schema.optional(Schema.String),
+	exactName: Schema.optional(Schema.String),
 })
 
 export type ListMetricsInput = (typeof ListMetricsInputSchema)["Encoded"]
@@ -80,6 +81,7 @@ const listMetricsEffect = Effect.fn("QueryEngine.listMetrics")(function* ({
 					service: input.service,
 					metricType: input.metricType,
 					search: input.search,
+					exactName: input.exactName,
 				}),
 			})
 		}),

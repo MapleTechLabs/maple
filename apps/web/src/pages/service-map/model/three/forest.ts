@@ -1,3 +1,6 @@
+import { dolphins, fireworks, lighthouse, seaplane } from "./island-secrets"
+import { sea, inlandSurface } from "./water"
+import { drawCoast, sloop, spillway } from "./coast"
 import type { FactoryLink } from "./factory-routing"
 import {
 	drawBridge,
@@ -84,18 +87,29 @@ export function mapleForest(
 	const marks = landmarks(world)
 	const ground = groundOf(world, marks)
 	const plants = forestPlan(world, marks, ground)
+	const inland = inlandSurface()
 	const water = lakeLoop(world.lake)
 	const floor = bounds.floor
 	const draw = (sketch: Sketch) => {
 		const stock = prototypes()
+		drawCoast(sketch, stock, world.meadow, palette)
+		spillway(sketch, stock, world.meadow, world.creek, floor, palette, inland.stream)
 		drawMeadow(sketch, stock, palette, world.meadow, (x, z) => openGround(world, marks, ground, x, z))
 		Arr.forEach(ground.mounds, (layers) => drawMound(sketch, stock, palette, layers))
 		Arr.forEach(ground.paths, (path) => drawPath(sketch, palette, path))
 		drawHill(sketch, stock, palette, world.hill)
-		drawLake(sketch, stock, palette, world.lake)
+		drawLake(sketch, stock, palette, world.lake, inland.lake)
 		drawDock(sketch, stock, palette, marks.dock.at, marks.dock.yaw)
 		Arr.forEach(plants, (plant) => drawPlant(sketch, stock, palette, plant, floor))
-		drawCreek(sketch, stock, palette, world.creek, floor, (x, z) => world.lake.rim(x, z) > 0.05)
+		drawCreek(
+			sketch,
+			stock,
+			palette,
+			world.creek,
+			floor,
+			inland.stream,
+			(x, z) => world.lake.rim(x, z) > 0.05,
+		)
 		drawBridge(sketch, stock, palette, marks.bridge.at, marks.bridge.yaw)
 		drawSteppingStones(sketch, stock, palette, world.creek, floor)
 		drawFence(sketch, stock, palette, marks.fence, floor)
@@ -111,8 +125,17 @@ export function mapleForest(
 		(plant): Vec3 => [plant.x, floor, plant.z],
 	)
 	const night = isNight(palette)
-	return group({}, [
+	const coastline = group({}, [
 		sketchDrawing(draw, palette.ink),
+		sloop(scope, world.meadow, palette, running),
+		seaplane(scope, world, running),
+	])
+	return group({}, [
+		sea(scope, world.meadow, night, running, coastline, inland),
+		coastline,
+		lighthouse(scope, world, running, night),
+		dolphins(scope, world, palette),
+		fireworks(scope, marks.campfire),
 		ripples(scope, { creek: world.creek, floor, palette, running }),
 		ducks(scope, { water, floor, palette, running }),
 		birds(scope, { bounds, palette, running }),

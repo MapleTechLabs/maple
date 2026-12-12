@@ -34,7 +34,8 @@ use opentelemetry_proto::tonic::logs::v1::{LogRecord, ResourceLogs, ScopeLogs};
 use opentelemetry_proto::tonic::metrics::v1::{
     exponential_histogram_data_point::Buckets, metric, number_data_point, Exemplar,
     ExponentialHistogram, ExponentialHistogramDataPoint, Gauge, Histogram, HistogramDataPoint,
-    Metric, NumberDataPoint, ResourceMetrics, ScopeMetrics, Sum,
+    summary_data_point::ValueAtQuantile, Metric, NumberDataPoint, ResourceMetrics, ScopeMetrics,
+    Sum, Summary, SummaryDataPoint,
 };
 use opentelemetry_proto::tonic::resource::v1::Resource;
 use opentelemetry_proto::tonic::trace::v1::{span, ResourceSpans, ScopeSpans, Span, Status};
@@ -645,6 +646,24 @@ fn cases() -> Vec<Case> {
                     ..Default::default()
                 },
             ])),
+        ),
+        hostile(
+            "a summary under a long name",
+            Request::Metrics(metrics_of(vec![Metric {
+                name: "n".repeat(64 * 1024),
+                data: Some(metric::Data::Summary(Summary {
+                    data_points: vec![SummaryDataPoint {
+                        count: u64::MAX,
+                        sum: f64::MIN,
+                        quantile_values: vec![ValueAtQuantile {
+                            quantile: 0.99,
+                            value: f64::MIN,
+                        }],
+                        ..Default::default()
+                    }],
+                })),
+                ..Default::default()
+            }])),
         ),
     ]
 }
