@@ -4,8 +4,9 @@ import { Component } from "effect/ui"
 import { HtmlLocator } from "effect/ui/html/testing"
 import { EMPTY_VALUE } from "@maple/ui/lib/format"
 import { CostSourcesResponse } from "@maple/domain/http"
+import * as Chart from "@maple/views/charts/chart"
 import { toLoadFailure } from "@maple/views/data/load-failure"
-import { Array as Arr, Effect, Schema } from "effect"
+import { Array as Arr, Effect, Option, Schema } from "effect"
 import { describe, expect, it } from "vitest"
 import { Navigate, ShowToast } from "../../../app-requests"
 import { TimeRangePicker } from "../../../kit/TimeRangePicker"
@@ -134,6 +135,48 @@ describe("the cost page's reads", () => {
 						s.expect(inside(row, text("$900.00", true))).toExist()
 						s.expect(inside(row, text(EMPTY_VALUE, true))).toExist()
 						s.expect(inside(row, text("75%", true))).toBeAbsent()
+					}
+				}),
+			),
+		).resolves.toBeUndefined()
+	})
+
+	it("previewing Other dims the pinned provider and keeps folded rows visible", async () => {
+		await expect(
+			run(
+				Effect.gen(function* () {
+					for (const preview of [
+						{ activeGroup: Option.some("Other") },
+						{ focusedLegend: Option.some("Other") },
+					]) {
+						const s = yield* given({
+							search: { groupBy: "provider" },
+							model: {
+								chart: { ...Chart.init(), highlightedKey: Option.some("AWS"), ...preview },
+							},
+							timeseries: {
+								...timeseries,
+								series: [
+									{ key: "aws", total: 900, other: false, points: [440, 460] },
+									{ key: "", total: 300, other: true, points: [150, 150] },
+								],
+							},
+							breakdown: {
+								...breakdown,
+								rows: [
+									{ key: "aws", cost: 900, previousCost: 600 },
+									{ key: "vercel", cost: 300, previousCost: 400 },
+								],
+							},
+						})
+						s.expect(HtmlLocator.role("row", { name: /AWS/ })).toHaveAttribute(
+							"class",
+							/opacity-50/,
+						)
+						s.expect(HtmlLocator.role("row", { name: /Vercel/ })).toHaveAttribute(
+							"class",
+							/^(?!.*opacity-50)/,
+						)
 					}
 				}),
 			),

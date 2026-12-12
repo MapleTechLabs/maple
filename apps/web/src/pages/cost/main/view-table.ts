@@ -104,22 +104,23 @@ const Head = (h: H, dimension: CostGroupBy, sort: CostBreakdownSortBy, isLinkabl
 	)
 }
 
-/** The chart's colour and series label of each key it draws on its own, so a row links to its bars. */
-const seriesInfo = (
-	v: CostView,
-	dimension: CostGroupBy,
-): ReadonlyMap<string, Readonly<{ color: string; chartLabel: string }>> => {
+/** Resolve focus over every chart label. Only individually plotted keys link back to the chart. */
+const seriesInfo = (v: CostView, dimension: CostGroupBy) => {
 	const series = valueOf(v.timeseries)?.series ?? []
 	// The same name set the bar chart resolves, "Other" included: a colour depends on the whole set.
 	const labels = seriesLabels(dimension, series, v.sources)
 	const colors = resolveSeriesColors(labels)
-	return new Map(
+	const seriesByKey = new Map(
 		Arr.flatMap(series, (entry, index) => {
 			const chartLabel = labels[index] ?? entry.key
-			const color = colors.get(chartLabel)
-			return entry.other || color === undefined ? [] : [[entry.key, { color, chartLabel }] as const]
+			return entry.other ? [] : [[entry.key, { color: colors.get(chartLabel), chartLabel }] as const]
 		}),
 	)
+	const focusedLabel = Option.getOrNull(currentLegendFocus(v.model.chart, labels))
+	const otherLabel = Option.getOrUndefined(
+		Arr.findFirst(labels, (_, index) => series[index]?.other === true),
+	)
+	return { seriesByKey, focusedLabel, otherLabel }
 }
 
 /**
@@ -172,8 +173,7 @@ const Row = (
 	dimension: CostGroupBy,
 	entry: CostBreakdownRow,
 	share: string,
-	seriesByKey: ReadonlyMap<string, Readonly<{ color: string; chartLabel: string }>>,
-	focusedLabel: string | null,
+	{ seriesByKey, focusedLabel, otherLabel }: ReturnType<typeof seriesInfo>,
 	// The breakdown's own: the rows keep their currency when the totals read failed.
 	currency: string,
 	links: ReadonlyArray<CostServiceLink> | null,
@@ -187,7 +187,7 @@ const Row = (
 	const series = seriesByKey.get(entry.key)
 	const color = series?.color
 	const chartLabel = series?.chartLabel
-	const isFocused = focusedLabel !== null && chartLabel === focusedLabel
+	const isFocused = focusedLabel !== null && (chartLabel ?? otherLabel) === focusedLabel
 	const isDimmed = focusedLabel !== null && !isFocused
 	const mark = keyMark(dimension, entry.key, v.sources)
 	const detail = keyDetail(dimension, entry.key, v.sources)
@@ -270,7 +270,7 @@ const Row = (
 
 const RowsTable = (h: H, v: CostView, response: CostBreakdownResponse, isStale: boolean) => {
 	const dimension = groupByOf(v.search)
-	const seriesByKey = seriesInfo(v, dimension)
+	const chart = seriesInfo(v, dimension)
 	const share =
 		!isStale &&
 		AsyncResult.isSuccess(v.timeseries) &&
@@ -278,12 +278,6 @@ const RowsTable = (h: H, v: CostView, response: CostBreakdownResponse, isStale: 
 		v.timeseries.value.currency === response.currency
 			? shareOfSpend(v.timeseries.value)
 			: null
-	const focusedLabel = Option.getOrNull(
-		currentLegendFocus(
-			v.model.chart,
-			Arr.map(Arr.fromIterable(seriesByKey.values()), (entry) => entry.chartLabel),
-		),
-	)
 	const links = rowLinksOf(v, dimension)
 	return Table(h, {
 		size: "sm",
@@ -295,17 +289,7 @@ const RowsTable = (h: H, v: CostView, response: CostBreakdownResponse, isStale: 
 			Arr.map(response.rows, (entry) => {
 				const percent =
 					share === null ? EMPTY_VALUE : Option.getOrElse(share(entry.cost), () => EMPTY_VALUE)
-				return Row(
-					h,
-					v,
-					dimension,
-					entry,
-					percent,
-					seriesByKey,
-					focusedLabel,
-					response.currency,
-					links,
-				)
+				return Row(h, v, dimension, entry, percent, chart, response.currency, links)
 			}),
 		),
 	)
