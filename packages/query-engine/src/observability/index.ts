@@ -52,6 +52,14 @@ export { exploreAttributeKeys, exploreAttributeValues } from "./explore-attribut
 export { serviceMap } from "./service-map"
 export { findSlowTraces } from "./find-slow-traces"
 export {
+	metricDistribution,
+	type HistogramMetricType,
+	type MetricDistributionBucket,
+	type MetricDistributionInput,
+	type MetricDistributionResult,
+	type MetricDistributionSlice,
+} from "./metric-distribution"
+export {
 	metricExemplars,
 	type MetricExemplar,
 	type MetricExemplarsInput,

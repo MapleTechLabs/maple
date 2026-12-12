@@ -479,6 +479,31 @@ const queryContextOf = (params: Params, resolved: ResolvedQuery): Output["queryC
 	}
 }
 
+/**
+ * The bucket view of a charted histogram. That tool takes one environment and one datapoint label,
+ * so a chart on several environments or with attribute filters is said to be narrower than the call.
+ */
+const distributionCall = (
+	ctx: Output["queryContext"],
+	window: { readonly start_time: string; readonly end_time: string },
+): NextCall => {
+	const environments = ctx.environments ?? []
+	const sameScope = environments.length <= 1 && (ctx.attributeFilters ?? []).length === 0
+	return doc.next(
+		"get_metric_distribution",
+		{
+			...window,
+			metric_name: ctx.metricName,
+			metric_type: ctx.metricType,
+			service: ctx.serviceName,
+			environment: environments.length === 1 ? environments[0] : undefined,
+		},
+		sameScope
+			? "see where the observations sit, bucket by bucket"
+			: "see where the observations sit, bucket by bucket (broader than this chart: that tool takes one environment and one datapoint label, so it does not carry all of this chart's filters)",
+	)
+}
+
 const nextCallsFor = (output: Output): ReadonlyArray<NextCall> => {
 	const ctx = output.queryContext
 	const window = { start_time: output.timeRange.start, end_time: output.timeRange.end }
@@ -512,6 +537,10 @@ const nextCallsFor = (output: Output): ReadonlyArray<NextCall> => {
 					{ source: "metrics", metric_name: ctx.metricName, service: ctx.serviceName },
 					"discover this metric's attribute keys for filtering or grouping",
 				),
+				// One aggregate hides the shape: a histogram's buckets show where the observations sit.
+				...(ctx.metricType === "histogram" || ctx.metricType === "exponential_histogram"
+					? [distributionCall(ctx, window)]
+					: []),
 			]
 		case "product_events":
 			return [doc.next("list_product_events", {}, "discover event names to filter by")]

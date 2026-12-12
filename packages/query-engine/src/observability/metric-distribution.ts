@@ -1,0 +1,232 @@
+import {
+	Array as Arr,
+	DateTime,
+	Effect,
+	Number as Num,
+	Option,
+	Order,
+	Record as Rec,
+	Schema,
+	String as Str,
+} from "effect"
+import { type AttributeFilter, MetricType } from "@maple/domain/query-engine"
+import * as CH from "../ch"
+import { formatWarehouseDateTimeMs } from "../datetime"
+import { WarehouseExecutor, type WarehouseExecutorError } from "./WarehouseExecutor"
+import type { TimeRange } from "./types"
+
+export interface MetricDistributionInput {
+	readonly metricName: string
+	/** Read only this type. Every histogram type the catalog lists is tried when omitted. */
+	readonly metricType?: MetricType
+	readonly service?: string
+	readonly environment?: string
+	/** Predicates on the datapoint Attributes map (metric labels). */
+	readonly attributeFilters?: ReadonlyArray<AttributeFilter>
+	readonly timeRange: TimeRange
+	/** Width of the time buckets the window is cut into, as the metric page's heatmap cuts it. */
+	readonly bucketSeconds: number
+}
+
+const HistogramMetricType = Schema.Literals(["histogram", "exponential_histogram"])
+export type HistogramMetricType = typeof HistogramMetricType.Type
+
+/**
+ * One bucket of the merged distribution, in the metric's own unit. An explicit bucket is
+ * (lowerBound, upperBound]: `lowerBound` null means open below, `upperBound` null the unbounded
+ * last bucket. Exponential buckets are powers of two, 0 to 0 the zero bucket, and a negative
+ * range reads [lowerBound, upperBound).
+ */
+export interface MetricDistributionBucket {
+	readonly lowerBound: number | null
+	readonly upperBound: number | null
+	readonly count: number
+}
+
+/** One time bucket of the window: `counts[i]` is the observations in `buckets[i]`. */
+export interface MetricDistributionSlice {
+	/** Start of the time bucket, `YYYY-MM-DD HH:mm:ss.mmm` UTC. */
+	readonly bucket: string
+	readonly counts: ReadonlyArray<number>
+}
+
+export type MetricDistributionResult =
+	| {
+			readonly _tag: "found"
+			readonly metricType: HistogramMetricType
+			/** The one unit the metric declares (UCUM, as its SDK sent it); "" when none, or several. */
+			readonly unit: string
+			/**
+			 * Every unit the selected services declare this metric with, newest first. More than one
+			 * means the bounds cannot be labelled: the catalog does not say which series use which.
+			 */
+			readonly declaredUnits: ReadonlyArray<string>
+			/** Non-empty buckets over the whole window, ascending by upper bound. */
+			readonly buckets: ReadonlyArray<MetricDistributionBucket>
+			/** The same buckets per time bucket, oldest first. */
+			readonly slices: ReadonlyArray<MetricDistributionSlice>
+	  }
+	/** The name is in the catalog, but not as a histogram type the read may use. */
+	| { readonly _tag: "noBuckets"; readonly recordedAs: ReadonlyArray<MetricType> }
+	| { readonly _tag: "missing"; readonly similar: ReadonlyArray<string> }
+
+const isMetricType = Schema.is(MetricType)
+const isHistogramType = Schema.is(HistogramMetricType)
+
+// Explicit buckets keep the edges the SDK recorded; exponential ones are coarsened on read.
+const typePreference = (type: HistogramMetricType): number => (type === "histogram" ? 0 : 1)
+
+const formatTime = (value: DateTime.Utc): string => formatWarehouseDateTimeMs(DateTime.toEpochMillis(value))
+
+type Range = Pick<MetricDistributionBucket, "lowerBound" | "upperBound">
+
+const rangeKey = (range: Range): string => `${range.lowerBound ?? "-inf"}..${range.upperBound ?? "+inf"}`
+
+const byRange: Order.Order<Range> = Order.combine(
+	Order.mapInput(Order.Number, (range: Range) => range.upperBound ?? Number.POSITIVE_INFINITY),
+	Order.mapInput(Order.Number, (range: Range) => range.lowerBound ?? Number.NEGATIVE_INFINITY),
+)
+
+const countOf = (cells: ReadonlyArray<{ readonly count: number }>): number =>
+	Num.sumAll(Arr.map(cells, (cell) => cell.count))
+
+/**
+ * Where a histogram metric's observations sit: its merged bucket counts over the window and
+ * per time bucket. The same read as the metric page's heatmap, so both count the same
+ * observations.
+ */
+export const metricDistribution = Effect.fn("Observability.metricDistribution")(function* (
+	input: MetricDistributionInput,
+) {
+	const executor = yield* WarehouseExecutor
+	const window = {
+		orgId: executor.orgId,
+		startTime: input.timeRange.startTime,
+		endTime: input.timeRange.endTime,
+	}
+	yield* Effect.annotateCurrentSpan({
+		"maple.query.metric_name": input.metricName,
+		"maple.query.service": input.service ?? "all",
+	})
+
+	// One name has a row per (type, service); the exact read takes them all, suggestions only a few.
+	const catalogRows = (match: { readonly exactName: string } | { readonly search: string }) =>
+		executor.compiledQuery(
+			CH.compile(
+				CH.listMetricsQuery({
+					...match,
+					serviceName: input.service,
+					limit: "exactName" in match ? 1000 : 50,
+				}),
+				window,
+			),
+			{ profile: "discovery", context: "metricDistribution.catalog" },
+		)
+
+	const readFor = (metricType: HistogramMetricType) =>
+		executor.compiledQuery(
+			CH.compile(
+				CH.histogramDistributionQuery({
+					metricType,
+					serviceName: input.service,
+					environments: Option.getOrUndefined(
+						Option.map(Option.fromUndefinedOr(input.environment), Arr.of),
+					),
+					attributeFilters: input.attributeFilters,
+				}),
+				{ ...window, metricName: input.metricName, bucketSeconds: input.bucketSeconds },
+			),
+			{ profile: "aggregation", context: "metricDistribution" },
+		)
+
+	// A name recorded as both histogram types (one environment moved to exponential) is read
+	// type by type, explicit first, until one has observations under the filters.
+	type Read = Effect.Success<ReturnType<typeof readFor>>
+	const firstWithBuckets = (
+		types: Arr.NonEmptyReadonlyArray<HistogramMetricType>,
+	): Effect.Effect<
+		{ readonly metricType: HistogramMetricType; readonly rows: Read },
+		WarehouseExecutorError
+	> => {
+		const [first, ...rest] = types
+		return Effect.flatMap(readFor(first), (rows) =>
+			rows.length > 0 || !Arr.isReadonlyArrayNonEmpty(rest)
+				? Effect.succeed({ metricType: first, rows })
+				: firstWithBuckets(rest),
+		)
+	}
+
+	// The catalog is read even when the type is given: it holds the unit the bounds are in.
+	const named = yield* catalogRows({ exactName: input.metricName })
+	const exact = Arr.filter(named, (row) => row.metricName === input.metricName)
+	if (exact.length === 0) {
+		const similar = yield* catalogRows({ search: input.metricName })
+		return {
+			_tag: "missing",
+			similar: Arr.dedupe(Arr.map(similar, (row) => row.metricName)),
+		} satisfies MetricDistributionResult
+	}
+	const recordedAs = Arr.dedupe(
+		Arr.filter(
+			Arr.map(exact, (row) => row.metricType),
+			isMetricType,
+		),
+	)
+	const candidates = Arr.sort(
+		Arr.filter(
+			Arr.filter(recordedAs, isHistogramType),
+			(type) => input.metricType === undefined || type === input.metricType,
+		),
+		Order.mapInput(Order.Number, typePreference),
+	)
+	if (!Arr.isReadonlyArrayNonEmpty(candidates)) {
+		return { _tag: "noBuckets", recordedAs } satisfies MetricDistributionResult
+	}
+
+	const { metricType, rows } = yield* firstWithBuckets(candidates)
+	yield* Effect.annotateCurrentSpan("result.rowCount", rows.length)
+
+	const buckets = Arr.sort(
+		Arr.map(Rec.values(Arr.groupBy(rows, rangeKey)), (cells): MetricDistributionBucket => ({
+			lowerBound: cells[0].lowerBound,
+			upperBound: cells[0].upperBound,
+			count: countOf(cells),
+		})),
+		byRange,
+	)
+	const slices = Arr.map(
+		Arr.sort(
+			Rec.toEntries(Arr.groupBy(rows, (row) => formatTime(row.bucket))),
+			Order.mapInput(Order.String, ([bucket]: readonly [string, unknown]) => bucket),
+		),
+		([bucket, cells]): MetricDistributionSlice => {
+			const byKey = Arr.groupBy(cells, rangeKey)
+			return {
+				bucket,
+				counts: Arr.map(buckets, (range) =>
+					Option.match(Rec.get(byKey, rangeKey(range)), { onNone: () => 0, onSome: countOf }),
+				),
+			}
+		},
+	)
+	// The catalog has no environment or label dimension, so with two units on record nothing says
+	// which the filtered series use: the bounds then go unlabelled instead of under the newest.
+	const declaredUnits = Arr.dedupe(
+		Arr.filter(
+			Arr.map(
+				Arr.filter(exact, (row) => row.metricType === metricType),
+				(row) => Str.trim(row.metricUnit),
+			),
+			Str.isNonEmpty,
+		),
+	)
+	const unit = declaredUnits.length === 1 ? (declaredUnits[0] ?? "") : ""
+	return {
+		_tag: "found",
+		metricType,
+		unit,
+		declaredUnits,
+		buckets,
+		slices,
+	} satisfies MetricDistributionResult
+})

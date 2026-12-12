@@ -10,8 +10,19 @@ import schemaSql from "@maple/local-server/schema/local-schema.sql" with { type:
 import { Chdb } from "@maple/local-server/chdb"
 import { decodeJsonEachRow } from "@maple/local-server/chdb-rows"
 import * as CH from "@maple/query-engine/ch"
-import { normalizeSqlForClickHouseClient } from "@maple/query-engine/execution"
-import { Array as Arr, Order, Schema, String as Str } from "effect"
+import {
+	makeWarehouseExecutor,
+	normalizeSqlForClickHouseClient,
+	WarehouseDriverError,
+	type WarehouseSqlClient,
+} from "@maple/query-engine/execution"
+import {
+	metricDistribution,
+	WarehouseExecutor,
+	type MetricDistributionInput,
+} from "@maple/query-engine/observability"
+import { OrgId, UserId } from "@maple/primitives"
+import { Array as Arr, Effect, Order, Schema, String as Str } from "effect"
 import { describeWithChdb } from "./libchdb-test-support"
 import {
 	BASE_MS,
@@ -314,6 +325,7 @@ describeWithChdb("histogram distribution and exemplars", () => {
 		insertRecordedRows(db)
 		insertSignedExemplar(db)
 		insertBucketless(db)
+		insertReadWorld()
 	})
 
 	afterAll(() => {
@@ -528,5 +540,131 @@ describeWithChdb("histogram distribution and exemplars", () => {
 		expect(
 			decodeDistribution(db.query(normalizeSqlForClickHouseClient(compiled.sql))).length,
 		).toBeGreaterThan(0)
+	})
+
+	// The agent read (get_metric_distribution): the catalog names the type and unit, the
+	// distribution builder answers, and the cells are summed per range over the window.
+	const READ_ORG = "org_distribution_read"
+	const decodeAnyRows = decodeJsonEachRow(Schema.Record(Schema.String, Schema.Unknown))
+
+	/** Delta points in seconds under bounds [0.1, 0.5, 1]: [offset, service, bucket counts]. */
+	const READ_POINTS: ReadonlyArray<readonly [number, string, ReadonlyArray<number>]> = [
+		[10 * SECOND_MS, "api", [2, 1, 0, 1]],
+		[70 * SECOND_MS, "api", [0, 3, 1, 0]],
+		[75 * SECOND_MS, "worker", [1, 0, 0, 2]],
+	]
+
+	const insertReadWorld = () => {
+		const rows = Arr.map(READ_POINTS, ([offset, service, counts]) => {
+			const ts = quote(chTimestamp(offset))
+			const count = Arr.reduce(counts, 0, (a, b) => a + b)
+			return `(${quote(READ_ORG)}, ${quote(service)}, ${quote(METRIC)}, 's', ${ts}, ${ts}, ${count}, ${count}, [${Arr.join(Arr.map(counts, String), ", ")}], [0.1, 0.5, 1], 1)`
+		})
+		db.exec(
+			`INSERT INTO metrics_histogram (OrgId, ServiceName, MetricName, MetricUnit, StartTimeUnix, TimeUnix, Count, Sum, BucketCounts, ExplicitBounds, AggregationTemporality) VALUES ${Arr.join(rows, ", ")}`,
+		)
+		const ts = quote(chTimestamp(10 * SECOND_MS))
+		db.exec(
+			`INSERT INTO metrics_gauge (OrgId, ServiceName, MetricName, TimeUnix, Value) VALUES (${quote(READ_ORG)}, 'api', 'system.cpu.utilization', ${ts}, 0.4)`,
+		)
+	}
+
+	const read = (org: string, input: Partial<MetricDistributionInput> = {}) => {
+		const client: WarehouseSqlClient = {
+			sql: (statement) =>
+				Effect.sync(() => ({
+					data: decodeAnyRows(db.query(normalizeSqlForClickHouseClient(statement.text))),
+				})),
+			insert: () =>
+				Effect.fail(new WarehouseDriverError({ reason: "config", message: "read-only test" })),
+		}
+		const executor = makeWarehouseExecutor({
+			createClient: () => Effect.succeed(client),
+			resolveRoute: () =>
+				Effect.succeed({
+					source: "managed" as const,
+					config: {
+						kind: "chdb" as const,
+						url: "",
+						username: "",
+						password: "",
+						database: "default",
+					},
+					clientCacheKey: "test",
+				}),
+		}).asExecutor({
+			orgId: Schema.decodeSync(OrgId)(org),
+			userId: Schema.decodeSync(UserId)("test"),
+			authMode: "local" as const,
+		})
+		return Effect.runPromise(
+			metricDistribution({
+				metricName: METRIC,
+				timeRange: window(0, 5 * MINUTE_MS),
+				bucketSeconds: 60,
+				...input,
+			}).pipe(Effect.provideService(WarehouseExecutor, executor)),
+		)
+	}
+
+	test("the agent read sums each range over the window and names the declared unit", async () => {
+		const result = await read(READ_ORG)
+		expect(result._tag).toBe("found")
+		if (result._tag !== "found") return
+		expect(result.metricType).toBe("histogram")
+		expect(result.unit).toBe("s")
+		expect(Arr.map(result.buckets, (b) => [b.lowerBound, b.upperBound, b.count])).toEqual([
+			[null, 0.1, 3],
+			[0.1, 0.5, 4],
+			[0.5, 1, 1],
+			[1, null, 3],
+		])
+		// Per minute, aligned with the ranges above: the heatmap's columns.
+		expect(Arr.map(result.slices, (s) => [offsetOf(s.bucket), s.counts])).toEqual([
+			[0, [2, 1, 0, 1]],
+			[MINUTE_MS, [1, 3, 1, 2]],
+		])
+	})
+
+	test("the agent read keeps to one service when asked", async () => {
+		const result = await read(READ_ORG, { service: "api" })
+		if (result._tag !== "found") throw new Error(`expected a distribution, got ${result._tag}`)
+		expect(Arr.map(result.buckets, (b) => [b.upperBound, b.count])).toEqual([
+			[0.1, 2],
+			[0.5, 4],
+			[1, 1],
+			[null, 1],
+		])
+	})
+
+	test("the agent read answers an exponential histogram in power-of-two ranges, with no unit", async () => {
+		const result = await read("org_exp_delta")
+		if (result._tag !== "found") throw new Error(`expected a distribution, got ${result._tag}`)
+		expect(result.metricType).toBe("exponential_histogram")
+		expect(result.unit).toBe("")
+		// SPREAD: 5, 5, 5 | 15, 15, 12 | 30 | 60 | 100.
+		expect(Arr.map(result.buckets, (b) => [b.lowerBound, b.upperBound, b.count])).toEqual([
+			[4, 8, 3],
+			[8, 16, 3],
+			[16, 32, 1],
+			[32, 64, 1],
+			[64, 128, 1],
+		])
+	})
+
+	test("the agent read says a gauge has no buckets, and a wrong name what is close", async () => {
+		expect(await read(READ_ORG, { metricName: "system.cpu.utilization" })).toEqual({
+			_tag: "noBuckets",
+			recordedAs: ["gauge"],
+		})
+		// Recorded as an explicit histogram only: asking for the other type finds no buckets either.
+		expect(await read(READ_ORG, { metricType: "exponential_histogram" })).toEqual({
+			_tag: "noBuckets",
+			recordedAs: ["histogram"],
+		})
+		expect(await read(READ_ORG, { metricName: "request.duration" })).toEqual({
+			_tag: "missing",
+			similar: [METRIC],
+		})
 	})
 })
