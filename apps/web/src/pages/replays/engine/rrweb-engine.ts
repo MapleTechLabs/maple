@@ -81,7 +81,12 @@ class RrwebEngine implements ReplayEngine {
 		// rrweb only casts events strictly before a paused seek. Include the target millisecond
 		// and always cast the opening snapshot, otherwise Home leaves the old DOM on screen.
 		this.replayer.pause(
-			offsetMs === undefined ? undefined : Math.floor(Math.max(this.firstFrameMs, offsetMs)) + 1,
+			Option.getOrUndefined(
+				Option.map(
+					Option.fromUndefinedOr(offsetMs),
+					(offset) => Math.floor(Math.max(this.firstFrameMs, offset)) + 1,
+				),
+			),
 		)
 	}
 
