@@ -1,16 +1,12 @@
 [data-scene-root] {
 	container-type: size;
-	--air-ink: #23253e;
-	--air-cream: #fff3d4;
-	--air-red: #de4935;
-	--air-gold: #ffbf46;
 }
 .air-deck {
 	position: absolute;
 	inset: 0;
 	pointer-events: none;
 	user-select: none;
-	color: var(--air-cream);
+	color: var(--maple-air-paper);
 	font-weight: 650;
 	display: grid;
 	place-items: center;
@@ -21,19 +17,19 @@
 	align-items: center;
 	justify-content: center;
 	gap: 7px;
-	border: 2px solid var(--air-ink);
+	border: 2px solid var(--maple-air-ink);
 	border-radius: 10px;
 	cursor: pointer;
 	font-size: 13px;
 	font-weight: 750;
 	padding: 7px 12px;
 	box-shadow:
-		0 3px 0 var(--air-ink),
-		inset 0 2px #ffffff57;
+		0 3px 0 var(--maple-air-ink),
+		inset 0 2px color-mix(in srgb, var(--on-fill) 34%, transparent);
 }
 .air-primary {
-	background: var(--air-gold);
-	color: var(--air-ink);
+	background: var(--maple-air-gold);
+	color: var(--maple-air-ink);
 }
 /* The canvas handles taps so a pan can start on any landmark. Keyboard
    focus outlines the same object without adding permanent map chrome. */
@@ -47,7 +43,7 @@
 	border-radius: 50%;
 }
 .island-spot:focus-visible {
-	outline: 2px solid var(--air-gold);
+	outline: 2px solid var(--maple-air-gold);
 	outline-offset: 3px;
 }
 .island-spot:focus-visible::after {
@@ -57,8 +53,8 @@
 	left: 50%;
 	transform: translate(-50%, 8px);
 	white-space: nowrap;
-	background: var(--air-ink);
-	color: var(--air-cream);
+	background: var(--maple-air-ink);
+	color: var(--maple-air-paper);
 	font-size: 12px;
 	padding: 4px 8px;
 	border-radius: 5px;
@@ -82,18 +78,18 @@
 	z-index: 1;
 }
 .air-key {
-	color: var(--air-ink);
-	background: var(--air-cream);
+	color: var(--maple-air-ink);
+	background: var(--maple-air-paper);
 }
 .air-hud,
 .air-stop {
-	border: 2px solid var(--air-ink);
-	background: #22243ef5;
+	border: 2px solid var(--maple-air-ink);
+	background: color-mix(in srgb, var(--maple-air-ink) 96%, transparent);
 	padding: 8px 14px;
 	border-radius: 12px;
 	box-shadow:
-		0 3px 0 #11132b85,
-		inset 0 1px #ffffff30;
+		0 3px 0 color-mix(in srgb, var(--maple-air-shade) 52%, transparent),
+		inset 0 1px color-mix(in srgb, var(--on-fill) 19%, transparent);
 }
 .air-hud {
 	top: 14px;
@@ -112,7 +108,7 @@
 }
 .air-stop svg,
 .air-hud .air-stat:last-child {
-	color: var(--air-gold);
+	color: var(--maple-air-gold);
 }
 .air-stat {
 	display: grid;
@@ -137,15 +133,15 @@
 	top: min(6cqh, 46px);
 	width: min(334px, 92cqw);
 	padding: 28px 22px 18px;
-	border: 3px solid var(--air-ink);
+	border: 3px solid var(--maple-air-ink);
 	border-radius: 18px;
-	background: var(--air-cream);
-	color: var(--air-ink);
+	background: var(--maple-air-paper);
+	color: var(--maple-air-ink);
 	text-align: center;
 	box-shadow:
-		inset 0 0 0 4px #fff9e9,
-		0 6px var(--air-ink),
-		0 18px 36px #10132b55;
+		inset 0 0 0 4px color-mix(in srgb, var(--maple-air-paper) 50%, var(--on-fill)),
+		0 6px var(--maple-air-ink),
+		0 18px 36px color-mix(in srgb, var(--maple-air-shade) 33%, transparent);
 }
 .air-stripe {
 	height: 7px;
@@ -153,9 +149,9 @@
 	border-radius: 4px;
 	background: repeating-linear-gradient(
 		-55deg,
-		var(--air-red) 0 12px,
+		var(--maple-air-red) 0 12px,
 		transparent 12px 21px,
-		#3686a1 21px 33px,
+		var(--maple-air-blue) 21px 33px,
 		transparent 33px 42px
 	);
 }
@@ -234,12 +230,12 @@
 	left: -9px;
 	border: solid transparent;
 	border-width: 11px 9px 0;
-	border-top-color: var(--air-gold);
-	filter: drop-shadow(0 2px 0 var(--air-ink));
+	border-top-color: var(--maple-air-gold);
+	filter: drop-shadow(0 2px 0 var(--maple-air-ink));
 }
 .air-points:not(:empty) {
-	background: var(--air-ink);
-	color: var(--air-gold);
+	background: var(--maple-air-ink);
+	color: var(--maple-air-gold);
 	padding: 3px 8px;
 	border-radius: 7px;
 	white-space: nowrap;
