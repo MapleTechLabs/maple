@@ -284,8 +284,8 @@ export const toAlertRuleRow = (rule: AlertRuleDocument): typeof AlertRuleRow.Typ
 	comparator: rule.comparator,
 	threshold: rule.threshold,
 	...(rule.thresholdUpper === null ? undefined : { thresholdUpper: rule.thresholdUpper }),
-	// `threshold` is the lowest tier's value, so this is that tier's recovery value.
-	...(rule.thresholds[0].recoveryValue === null
+	// One number cannot speak for two tiers: theirs are on get_alert_rule's `thresholds`.
+	...(rule.thresholds.length > 1 || rule.thresholds[0].recoveryValue === null
 		? undefined
 		: { recoveryValue: rule.thresholds[0].recoveryValue }),
 	...(rule.breachesOutOf === null

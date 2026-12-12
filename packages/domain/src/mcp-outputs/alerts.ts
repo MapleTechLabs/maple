@@ -21,7 +21,7 @@ export const AlertRuleRow = Schema.Struct({
 	threshold: Schema.Number,
 	/** Upper bound for the `between` / `not_between` comparators. */
 	thresholdUpper: Schema.optionalKey(NullableNumber),
-	/** Value the lowest tier must cross back before it resolves; absent recovers at the threshold. */
+	/** Value a single-tier rule must cross back before it resolves; absent recovers at the threshold, or the rule has two tiers. */
 	recoveryValue: Schema.optionalKey(NullableNumber),
 	/** With `breachesOutOf`, the N of "N of the last M checks". */
 	consecutiveBreachesRequired: Schema.optionalKey(Schema.Number),

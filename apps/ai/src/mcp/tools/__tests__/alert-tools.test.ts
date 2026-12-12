@@ -2097,6 +2097,15 @@ describe("alert tools", () => {
 		expect(text(result)).not.toContain("Consecutive Breaches Required")
 		expect(text(result)).toContain("Tags: team:payments, tier-1")
 		expect(text(result)).toContain("Thresholds")
+		// One recovery value cannot speak for both tiers, on a read or on a write's confirmation.
+		expect(output.rule.recoveryValue).toBeUndefined()
+		const paused = await ok(
+			"update_alert_rule",
+			{ rule_id: TIERED_ID, enabled: false },
+			{ rules: [tiered] },
+		)
+		expect(text(paused)).toContain("Alert Rule Updated")
+		expect(text(paused)).not.toContain("Recovers past")
 
 		const SINGLE_ID = "ee1c2d3e-4b5a-4c6d-8e9f-0a1b2c3d4e5f"
 		const single = Schema.decodeSync(AlertRuleDocument)({
