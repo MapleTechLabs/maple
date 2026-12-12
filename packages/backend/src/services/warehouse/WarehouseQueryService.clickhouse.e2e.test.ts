@@ -18,7 +18,8 @@ import {
 	type TestDb,
 	TestEdgeCacheLive,
 } from "@maple/backend/testing/test-pglite"
-import { WarehouseQueryService, __testables } from "./WarehouseQueryService"
+import { WarehouseQueryService } from "./WarehouseQueryService"
+import { createClickHouseSqlClient } from "./clickhouse-client"
 import {
 	applyRealMigrations,
 	clickhouseE2eEnabled,
@@ -346,15 +347,13 @@ describe.skipIf(!enabled)("WarehouseQueryService ClickHouse raw-SQL E2E", () => 
 	// so schema-less queries decode identically on both backends.
 	it("returns 64-bit integers as JSON numbers through the production client", async () => {
 		const client = await Effect.runPromise(
-			__testables
-				.createClickHouseSqlClient({
-					kind: "clickhouse",
-					url: clickhouseUrl,
-					username: clickhouseUser,
-					password: clickhousePassword,
-					database,
-				})
-				.pipe(Effect.provide(FetchHttpClient.layer)),
+			createClickHouseSqlClient({
+				kind: "clickhouse",
+				url: clickhouseUrl,
+				username: clickhouseUser,
+				password: clickhousePassword,
+				database,
+			}).pipe(Effect.provide(FetchHttpClient.layer)),
 		)
 		// A parsed statement, not SQL text: the driver port takes a
 		// `ClickHouseStatement` so the executor owns the terminal clauses. Passing
@@ -378,15 +377,13 @@ describe.skipIf(!enabled)("WarehouseQueryService ClickHouse raw-SQL E2E", () => 
 	// pin even on the UTC servers CI and local dev run.
 	it("resolves zone-less DateTime literals as UTC through the production client", async () => {
 		const client = await Effect.runPromise(
-			__testables
-				.createClickHouseSqlClient({
-					kind: "clickhouse",
-					url: clickhouseUrl,
-					username: clickhouseUser,
-					password: clickhousePassword,
-					database,
-				})
-				.pipe(Effect.provide(FetchHttpClient.layer)),
+			createClickHouseSqlClient({
+				kind: "clickhouse",
+				url: clickhouseUrl,
+				username: clickhouseUser,
+				password: clickhousePassword,
+				database,
+			}).pipe(Effect.provide(FetchHttpClient.layer)),
 		)
 		const result = await Effect.runPromise(
 			client.sql(

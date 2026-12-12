@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest"
-import { rawAlertRowCapDetail } from "./query-engine"
+import { rawAlertRowCapDetail } from "./raw-sql-alerts"
 
 describe("rawAlertRowCapDetail", () => {
 	it("names how many series fit the row cap over a preview range", () => {
