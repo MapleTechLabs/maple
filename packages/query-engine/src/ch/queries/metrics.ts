@@ -1734,8 +1734,11 @@ export function listMetricsQuery(opts: ListMetricsOpts) {
 			metricName: $.MetricName,
 			metricType: $.MetricType,
 			serviceName: $.ServiceName,
-			metricDescription: CH.any_($.MetricDescription),
-			// The newest hour that declares a unit: an hour written without one must not blank it.
+			// The newest hour that declares one: an hour written without it must not blank it.
+			metricDescription: CH.rawExpr(
+				"argMaxIf(MetricDescription, Hour, MetricDescription != '')",
+				T.string,
+			),
 			metricUnit: CH.rawExpr("argMaxIf(MetricUnit, Hour, MetricUnit != '')", T.string),
 			dataPointCount: CH.sum($.DataPointCount),
 			firstSeen: CH.min_($.FirstSeen),
