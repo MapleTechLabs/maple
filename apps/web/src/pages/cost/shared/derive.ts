@@ -13,6 +13,7 @@ import {
 import { parseWarehouseDateTime, relativeRangeSeconds } from "@maple/query-client/datetime"
 import { EMPTY_VALUE } from "@maple/ui/lib/format"
 import { OTHER_LABEL } from "@maple/views/charts/series/bucket-series"
+import { formatShare } from "@maple/views/charts/timeseries-rows"
 import { Array as Arr, Option, Record as Rec, Schema, String as Str } from "effect"
 import { COST_GROUP_BYS, type CostSearch } from "../../../route/search"
 import { accountLabel } from "./marks"
@@ -360,7 +361,7 @@ export const cumulativeChartRows = (
 		...Rec.fromEntries(
 			Arr.map(response.series, (series, position) => {
 				const point = series.points[index] ?? 0
-				const clean = isNegligible(point) ? 0 : Math.max(0, point)
+				const clean = isNegligible(point) ? 0 : point
 				const next = (running[position] ?? 0) + clean
 				running[position] = next
 				return [labels[position] ?? series.key, next]
@@ -370,7 +371,7 @@ export const cumulativeChartRows = (
 	}))
 }
 
-/** Each series' share of the window's total spend, keyed by its chart label (e.g. "46%", "<1%"). */
+/** Each positive series’ share of the window’s positive spend, keyed by its chart label (e.g. "46%", "<1%"). */
 export const seriesShares = (
 	response: CostTimeseriesResponse,
 	dimension: CostGroupBy,
@@ -378,17 +379,17 @@ export const seriesShares = (
 ): Readonly<Record<string, string>> => {
 	const labels = seriesLabels(dimension, response.series, sources)
 	const totals = Arr.map(response.series, (series) =>
-		Arr.reduce(series.points, 0, (sum, point) => sum + (isNegligible(point) ? 0 : Math.max(0, point))),
+		Arr.reduce(series.points, 0, (sum, point) => sum + (isNegligible(point) ? 0 : point)),
 	)
-	const grand = Arr.reduce(totals, 0, (sum, value) => sum + value)
-	if (grand <= 0) return {}
+	const positiveTotal = Arr.reduce(totals, 0, (sum, value) => sum + Math.max(0, value))
 	return Rec.fromEntries(
 		Arr.flatMap(response.series, (series, position) => {
 			const value = totals[position] ?? 0
 			const label = labels[position] ?? series.key
-			if (value <= 0) return []
-			const pct = (value / grand) * 100
-			return [[label, pct < 1 ? "<1%" : `${Math.round(pct)}%`] as const]
+			return Option.match(formatShare(value, positiveTotal), {
+				onNone: () => [],
+				onSome: (share) => [[label, share] as const],
+			})
 		}),
 	)
 }

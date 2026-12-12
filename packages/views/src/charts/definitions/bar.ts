@@ -15,7 +15,13 @@ import {
 	seriesDefinitionsOf,
 	timeseriesYAxis,
 } from "../timeseries"
-import { asFiniteNumber, type TimeseriesAxisContext, type TimeseriesRow } from "../timeseries-rows"
+import {
+	asFiniteNumber,
+	formatShare,
+	stackTotals,
+	type TimeseriesAxisContext,
+	type TimeseriesRow,
+} from "../timeseries-rows"
 import type { BuiltChart } from "./built-chart"
 import { cursorTooltip, UNBOUNDED_FOCUS_DISTANCE } from "./plot-constants"
 
@@ -37,12 +43,6 @@ const DIMMED_SERIES_FILL_OPACITY = 0.18
 const DIMMED_SERIES_PARTIAL_FILL_OPACITY = 0.12
 const ZERO_BASELINE_OPACITY = 0.42
 const COLUMN_WASH_OPACITY = 0.045
-
-const formatShare = (value: number, total: number): string | undefined => {
-	if (value <= 0 || total <= 0) return undefined
-	const pct = (value / total) * 100
-	return pct < 1 ? "<1%" : `${Math.round(pct)}%`
-}
 
 /** One bar: a bucket, a series, and the value where the two meet. */
 interface BarCell {
@@ -304,7 +304,7 @@ export const buildQueryBuilderBar = (spec: BarSpec): BuiltChart<BarCell, ChartVa
 		tooltipOf: (points) =>
 			Option.map(Option.fromNullishOr(points[0]?.datum.row), (row) => {
 				const ordered = spec.stacked ? Arr.reverse(visible) : visible
-				const total = Arr.reduce(visible, 0, (sum, entry) => sum + asFiniteNumber(row[entry.key]))
+				const { total, positiveTotal } = stackTotals(row, visibleKeys)
 				const showStackTotals = spec.stacked && visible.length > 1
 				const isPartial = row.partial === true || partialBuckets.has(row.bucket)
 				const refAvg = spec.referenceAvg
@@ -330,14 +330,14 @@ export const buildQueryBuilderBar = (spec: BarSpec): BuiltChart<BarCell, ChartVa
 					}),
 					rows: Arr.map(ordered, (entry) => {
 						const value = asFiniteNumber(row[entry.key])
-						const share = showStackTotals ? formatShare(value, total) : undefined
+						const share = showStackTotals ? formatShare(value, positiveTotal) : Option.none()
 						return {
 							label: entry.label,
 							color: entry.color,
 							dashed: false,
 							value: formatValueByUnit(value, unit),
 							...(value === 0 ? { quiet: true } : undefined),
-							...Option.match(Option.fromUndefinedOr(share), {
+							...Option.match(share, {
 								onNone: () => undefined,
 								onSome: (share) => ({ secondary: share }),
 							}),

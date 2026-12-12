@@ -90,6 +90,26 @@ describe("cost derive", () => {
 		)
 	})
 
+	it("credits reduce cumulative spend and only positive series contribute to legend shares", () => {
+		const response = Schema.decodeSync(CostTimeseriesResponse)({
+			days: ["2026-11-08", "2026-11-09"],
+			series: [
+				{ key: "aws", other: false, total: 60, points: [80, -20] },
+				{ key: "cloudflare", other: false, total: 40, points: [20, 20] },
+				{ key: "vercel", other: false, total: -20, points: [0, -20] },
+			],
+			estimatedFrom: null,
+			currency: "USD",
+		})
+		expect(cumulativeChartRows(response, "provider").at(-1)).toEqual({
+			bucket: "2026-11-09T00:00:00Z",
+			AWS: 60,
+			Cloudflare: 40,
+			Vercel: -20,
+		})
+		expect(seriesShares(response, "provider")).toEqual({ AWS: "60%", Cloudflare: "40%" })
+	})
+
 	it("cumulativeChartRows accumulates per series and seriesShares formats percentage shares", () => {
 		const response = Schema.decodeSync(CostTimeseriesResponse)({
 			days: ["2026-11-08", "2026-11-09"],
