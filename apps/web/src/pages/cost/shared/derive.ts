@@ -376,6 +376,16 @@ export const cumulativeChartRows = (
 	}))
 }
 
+/**
+ * Use the same window and rounding in the legend and the breakdown. The table can be truncated,
+ * and credits reduce the net bill without increasing a charge's share of positive spend.
+ */
+export const shareOfSpend = (response: CostTimeseriesResponse) => {
+	const positive = (cost: number) => (isNegligible(cost) ? 0 : Math.max(0, cost))
+	const total = Arr.reduce(response.series, 0, (sum, series) => sum + positive(series.total))
+	return (cost: number) => formatShare(positive(cost), total)
+}
+
 /** Each positive series’ share of the window’s positive spend, keyed by its chart label (e.g. "46%", "<1%"). */
 export const seriesShares = (
 	response: CostTimeseriesResponse,
@@ -383,15 +393,13 @@ export const seriesShares = (
 	sources: ReadonlyArray<CostSourceSummary> = [],
 ): Readonly<Record<string, string>> => {
 	const labels = seriesLabels(dimension, response.series, sources)
-	const totals = Arr.map(response.series, (series) => (isNegligible(series.total) ? 0 : series.total))
-	const positiveTotal = Arr.reduce(totals, 0, (sum, value) => sum + Math.max(0, value))
+	const share = shareOfSpend(response)
 	return Rec.fromEntries(
 		Arr.flatMap(response.series, (series, position) => {
-			const value = totals[position] ?? 0
 			const label = labels[position] ?? series.key
-			return Option.match(formatShare(value, positiveTotal), {
+			return Option.match(share(series.total), {
 				onNone: () => [],
-				onSome: (share) => [[label, share] as const],
+				onSome: (percent) => [[label, percent] as const],
 			})
 		}),
 	)

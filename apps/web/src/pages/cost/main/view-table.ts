@@ -8,7 +8,7 @@ import type {
 	CostBreakdownSortBy,
 	CostServiceLink,
 } from "@maple/domain/http"
-import { EMPTY_VALUE, formatPercent } from "@maple/ui/lib/format"
+import { EMPTY_VALUE } from "@maple/ui/lib/format"
 import { refreshingClass } from "@maple/ui/lib/refreshing"
 import { resolveSeriesColors } from "@maple/ui/lib/semantic-series-colors"
 import { cn } from "@maple/ui/lib/utils"
@@ -51,6 +51,7 @@ import {
 	hasFilter,
 	keyLabel,
 	seriesLabels,
+	shareOfSpend,
 	sortOf,
 	unsplitDimensions,
 } from "../shared/derive"
@@ -170,6 +171,7 @@ const Row = (
 	v: CostView,
 	dimension: CostGroupBy,
 	entry: CostBreakdownRow,
+	share: string,
 	seriesByKey: ReadonlyMap<string, Readonly<{ color: string; chartLabel: string }>>,
 	focusedLabel: string | null,
 	// The breakdown's own: the rows keep their currency when the totals read failed.
@@ -243,11 +245,7 @@ const Row = (
 			),
 		),
 		NumericTableCell(h).children(formatMoney(entry.cost, currency)),
-		NumericTableCell(h).children(
-			totals !== null && totals.cost > 0
-				? formatPercent(entry.cost / totals.cost, { floor: 0.001 })
-				: EMPTY_VALUE,
-		),
+		NumericTableCell(h).children(share),
 		NumericTableCell(h).children(
 			Typography(h, { tone: "muted" }).children(
 				previousSynced ? formatMoney(entry.previousCost, currency) : EMPTY_VALUE,
@@ -273,6 +271,13 @@ const Row = (
 const RowsTable = (h: H, v: CostView, response: CostBreakdownResponse, isStale: boolean) => {
 	const dimension = groupByOf(v.search)
 	const seriesByKey = seriesInfo(v, dimension)
+	const share =
+		!isStale &&
+		AsyncResult.isSuccess(v.timeseries) &&
+		!v.timeseries.waiting &&
+		v.timeseries.value.currency === response.currency
+			? shareOfSpend(v.timeseries.value)
+			: null
 	const focusedLabel = Option.getOrNull(
 		currentLegendFocus(
 			v.model.chart,
@@ -287,9 +292,21 @@ const RowsTable = (h: H, v: CostView, response: CostBreakdownResponse, isStale: 
 	}).children(
 		Head(h, dimension, sortOf(v.search), links !== null),
 		TableBody(h).children(
-			Arr.map(response.rows, (entry) =>
-				Row(h, v, dimension, entry, seriesByKey, focusedLabel, response.currency, links),
-			),
+			Arr.map(response.rows, (entry) => {
+				const percent =
+					share === null ? EMPTY_VALUE : Option.getOrElse(share(entry.cost), () => EMPTY_VALUE)
+				return Row(
+					h,
+					v,
+					dimension,
+					entry,
+					percent,
+					seriesByKey,
+					focusedLabel,
+					response.currency,
+					links,
+				)
+			}),
 		),
 	)
 }
