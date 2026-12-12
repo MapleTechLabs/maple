@@ -36,6 +36,14 @@ const fixtures: FixtureRule[] = [
 		rows: [catalogRow("http.server.request.duration", "histogram", "s")],
 	},
 	{
+		match: (sql) => isCatalogRead(sql) && Str.includes("system.cpu.time")(sql),
+		rows: [catalogRow("system.cpu.time", "sum", "s")],
+	},
+	{
+		match: (sql) => isCatalogRead(sql) && Str.includes("db.pool.wait")(sql),
+		rows: [catalogRow("db.pool.wait", "sum", "ms")],
+	},
+	{
 		match: (sql) => isCatalogRead(sql) && Str.includes("queue.depth")(sql),
 		rows: [catalogRow("queue.depth", "gauge", "{message}")],
 	},
@@ -168,6 +176,19 @@ describe("query_data units on a metric", () => {
 	it("keeps a declared unit it has no word for on a rate", async () => {
 		const result = await call({ ...gauge, metric: "rate" })
 		expect(markdown(result)).toContain('Unit: "{message}" per second')
+	})
+
+	it("calls a rate of time a ratio, as its unit field does", async () => {
+		const [seconds, millis, sum] = await Promise.all([
+			call({ metric_name: "system.cpu.time", metric_type: "sum", metric: "rate" }),
+			call({ metric_name: "db.pool.wait", metric_type: "sum", metric: "rate" }),
+			call({ metric_name: "system.cpu.time", metric_type: "sum", metric: "sum" }),
+		])
+		expect(decode(seconds).unit).toBe("number")
+		expect(markdown(seconds)).toContain("Unit: ratio (seconds per second)")
+		expect(markdown(millis)).toContain("Unit: milliseconds per second (1,000 is a ratio of 1)")
+		expect(markdown(sum)).toContain("Unit: seconds")
+		expect(markdown(sum)).not.toContain("per second")
 	})
 
 	it("gives a count of series no unit", async () => {

@@ -601,6 +601,14 @@ const UNIT_WORDS = {
 	number: undefined,
 } as const satisfies Record<QueryDataUnit, string | undefined>
 
+// Time per second is a ratio (CPU seconds become cores), not a duration: `unit` is `number`.
+const TIME_RATE_WORDS: Rec.ReadonlyRecord<string, string> = {
+	duration_s: "ratio (seconds per second)",
+	duration_ms: "milliseconds per second (1,000 is a ratio of 1)",
+	duration_us: "microseconds per second (1,000,000 is a ratio of 1)",
+	duration_ns: "nanoseconds per second (1,000,000,000 is a ratio of 1)",
+}
+
 /** A metric's declared unit as one call read it; `unread` when the read failed. */
 interface DeclaredUnitRead extends MetricDeclaredUnit {
 	readonly unread: boolean
@@ -615,7 +623,8 @@ const metricUnitText = (output: Output): string | undefined => {
 	const countsThings = output.metric === "count" || ctx.spaceAggregation === "count"
 	if (ctx.source !== "metrics" || countsThings) return undefined
 	const declared = ctx.metricUnit
-	const word = UNIT_WORDS[metricValueUnit(ctx.metricName, declared)]
+	const valueUnit = metricValueUnit(ctx.metricName, declared)
+	const word = UNIT_WORDS[valueUnit]
 	const isRate = output.metric === "rate"
 	const perSecond = isRate ? " per second" : ""
 	// Another service, or this one earlier in the window, declared another unit: nothing converts them.
@@ -640,7 +649,11 @@ const metricUnitText = (output: Output): string | undefined => {
 				: unread
 					? " (guessed from the metric name; its declared unit could not be read)"
 					: " (guessed from the metric name; it declares no unit)"
-		return `${word}${perSecond}${guessed}${mixed}${acrossEnvironments}`
+		const measured = Option.getOrElse(
+			Option.filter(Rec.get(TIME_RATE_WORDS, valueUnit), () => isRate),
+			() => `${word}${perSecond}`,
+		)
+		return `${measured}${guessed}${mixed}${acrossEnvironments}`
 	}
 	if (declared === undefined || declared === "1") {
 		// A bare number needs no unit line, unless its unit is unknown or another service's differs.
