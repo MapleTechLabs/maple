@@ -37,6 +37,7 @@ export const githubStatusOf = (repositories: ReadonlyArray<{ name: string; revie
 			trackedBranch: null,
 			branches: [],
 			prReviewEnabled: repo.reviewed,
+			pullRequestsOpened7d: 0,
 		})),
 	})
 

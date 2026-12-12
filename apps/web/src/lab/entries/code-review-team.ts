@@ -274,6 +274,7 @@ const githubStatus = new GithubIntegrationStatus({
 				trackedBranch: null,
 				branches: [],
 				prReviewEnabled: true,
+				pullRequestsOpened7d: 0,
 			}),
 	),
 })

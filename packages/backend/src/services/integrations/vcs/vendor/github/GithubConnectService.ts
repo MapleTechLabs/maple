@@ -59,6 +59,7 @@ import { newOAuthState } from "@maple/backend/services/auth/oauth/oauth-state"
 const GITHUB_PROVIDER = "github" as const
 const AUTHORIZE_PROVIDER = "github-authorize"
 const SELECTION_PROVIDER = "github-selection"
+const DAY_MS = 86_400_000
 
 interface GithubBranchStatus {
 	readonly name: string
@@ -77,6 +78,8 @@ interface GithubRepoStatus {
 	/** The single branch this repo tracks (falls back to its default branch). */
 	readonly trackedBranch: string | null
 	readonly prReviewEnabled: boolean
+	/** Pull requests opened on the repository in the last 7 days, review on or off. */
+	readonly pullRequestsOpened7d: number
 	/** All branch names the user can choose to track, for the picker. */
 	readonly branches: ReadonlyArray<GithubBranchStatus>
 }
@@ -209,6 +212,18 @@ export interface GithubConnectServiceApi {
 	) => Effect.Effect<
 		{ readonly enabled: boolean },
 		IntegrationsPersistenceError | IntegrationsValidationError
+	>
+	/**
+	 * The opt-in for several repositories at once. Ids outside the org are skipped, and so are
+	 * removed repositories when switching on. Answers the repositories that changed.
+	 */
+	readonly setPrReviewEnabledMany: (
+		orgId: OrgId,
+		repositoryIds: Arr.NonEmptyReadonlyArray<VcsRepositoryId>,
+		enabled: boolean,
+	) => Effect.Effect<
+		{ readonly repositoryIds: ReadonlyArray<VcsRepositoryId> },
+		IntegrationsPersistenceError
 	>
 	readonly getPrReviewConfig: (
 		orgId: OrgId,
@@ -797,10 +812,13 @@ export class GithubConnectService extends Context.Service<GithubConnectService, 
 			// with repo count). "all" scope: surface provider-removed repos too.
 			const repositoriesOf = Effect.fn("GithubConnectService.repositoriesOf")(function* (installation: {
 				readonly id: VcsInstallationId
+				readonly orgId: OrgId
 			}) {
-				const repos = yield* asPersistence(
-					repo.listRepositoriesByInstallation(installation.id, "all"),
-				)
+				const now = yield* Clock.currentTimeMillis
+				const [repos, opened] = yield* Effect.all([
+					asPersistence(repo.listRepositoriesByInstallation(installation.id, "all")),
+					asPersistence(repo.pullRequestsOpenedByRepository(installation.orgId, now - 6 * DAY_MS)),
+				])
 				return yield* Effect.forEach(
 					repos,
 					(r) =>
@@ -819,6 +837,7 @@ export class GithubConnectService extends Context.Service<GithubConnectService, 
 								// was never set, mirroring the sync engine's resolution.
 								trackedBranch: r.trackedBranch ?? r.defaultBranch,
 								prReviewEnabled: r.prReviewEnabled,
+								pullRequestsOpened7d: opened.get(r.id) ?? 0,
 								branches: Arr.map(branches, (b) => ({
 									name: b.name,
 									isDefault: b.isDefault,
@@ -1210,6 +1229,33 @@ export class GithubConnectService extends Context.Service<GithubConnectService, 
 				return { enabled }
 			})
 
+			const setPrReviewEnabledMany = Effect.fn("GithubConnectService.setPrReviewEnabledMany")(
+				function* (
+					orgId: OrgId,
+					repositoryIds: Arr.NonEmptyReadonlyArray<VcsRepositoryId>,
+					enabled: boolean,
+				) {
+					const existing = yield* asPersistence(repo.getRepositoriesByIds(orgId, repositoryIds))
+					const changing = Arr.map(
+						Arr.filter(
+							existing,
+							(r) => (!enabled || r.status === "active") && r.prReviewEnabled !== enabled,
+						),
+						(r) => r.id,
+					)
+					yield* Effect.annotateCurrentSpan({
+						orgId,
+						"vcs.pr_review.enabled": enabled,
+						"vcs.set_pr_review.requested": repositoryIds.length,
+						"vcs.set_pr_review.changed": changing.length,
+					})
+					if (Arr.isReadonlyArrayNonEmpty(changing)) {
+						yield* asPersistence(repo.setPrReviewEnabledMany(orgId, changing, enabled))
+					}
+					return { repositoryIds: changing }
+				},
+			)
+
 			const requireRepository = (orgId: OrgId, repositoryId: VcsRepositoryId) =>
 				asPersistence(repo.getRepositoryById(orgId, repositoryId)).pipe(
 					Effect.flatMap((existing) =>
@@ -1310,6 +1356,7 @@ export class GithubConnectService extends Context.Service<GithubConnectService, 
 				setAuditLogEnabled,
 				setAuditCategories,
 				setPrReviewEnabled,
+				setPrReviewEnabledMany,
 				getPrReviewConfig,
 				getPrReviewSettings,
 				anyReviewedRepositoryAutoApproves,

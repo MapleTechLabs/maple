@@ -6,7 +6,7 @@ import {
 	PrReviewRepositoryConfig,
 	type VcsSyncJob,
 } from "@maple/domain/http"
-import { Effect, Layer, Option, Schema, Array as Arr, String as Str } from "effect"
+import { Clock, Effect, Layer, Option, Schema, Array as Arr, String as Str } from "effect"
 import { TestClock } from "effect/testing"
 import * as SecureRandom from "effect/crypto/SecureRandom"
 import { cleanupTestDbs, createTestDb, type TestDb } from "@maple/backend/testing/test-pglite"
@@ -1261,6 +1261,47 @@ describe("GithubConnectService", () => {
 			const result = yield* svc.setPrReviewEnabled(orgId, repository.id, true)
 			assert.strictEqual(result.enabled, true)
 			assert.strictEqual((yield* repoFor(repo, orgId, "7")).prReviewEnabled, true)
+		}).pipe(Effect.provide(connectLayer(testDb, scriptedHttp(connectResponders()), sent)))
+	})
+
+	it.effect("setPrReviewEnabledMany answers only the repositories it changed", () => {
+		const testDb = createTestDb(trackedDbs)
+		const sent: Array<VcsSyncJob> = []
+		return Effect.gen(function* () {
+			const svc = yield* GithubConnectService
+			const repo = yield* VcsRepository
+			const { orgId, repository } = yield* connectedRepo(svc, repo)
+			const first = yield* svc.setPrReviewEnabledMany(orgId, [repository.id], true)
+			assert.deepStrictEqual(first.repositoryIds, [repository.id])
+			// Already on: nothing changes.
+			assert.deepStrictEqual(
+				(yield* svc.setPrReviewEnabledMany(orgId, [repository.id], true)).repositoryIds,
+				[],
+			)
+			yield* svc.setPrReviewEnabledMany(orgId, [repository.id], false)
+			// A removed repository is not switched on.
+			yield* markRemovedFor(repo, orgId, "7")
+			assert.deepStrictEqual(
+				(yield* svc.setPrReviewEnabledMany(orgId, [repository.id], true)).repositoryIds,
+				[],
+			)
+			assert.strictEqual((yield* repoFor(repo, orgId, "7")).prReviewEnabled, false)
+		}).pipe(Effect.provide(connectLayer(testDb, scriptedHttp(connectResponders()), sent)))
+	})
+
+	it.effect("getStatus carries each repository's pull requests opened in the last 7 days", () => {
+		const testDb = createTestDb(trackedDbs)
+		const sent: Array<VcsSyncJob> = []
+		return Effect.gen(function* () {
+			const svc = yield* GithubConnectService
+			const repo = yield* VcsRepository
+			const { orgId, repository } = yield* connectedRepo(svc, repo)
+			const now = yield* Clock.currentTimeMillis
+			yield* repo.recordPullRequestOpened(orgId, repository.id, now)
+			yield* repo.recordPullRequestOpened(orgId, repository.id, now)
+			yield* repo.recordPullRequestOpened(orgId, repository.id, now - 8 * 86_400_000)
+			const status = yield* svc.getStatus(orgId)
+			assert.strictEqual(status.repositories[0]?.pullRequestsOpened7d, 2)
 		}).pipe(Effect.provide(connectLayer(testDb, scriptedHttp(connectResponders()), sent)))
 	})
 
