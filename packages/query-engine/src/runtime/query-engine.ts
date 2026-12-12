@@ -777,7 +777,7 @@ function groupTimeSeriesRows<T extends { bucket: string | Date | DateTime.Utc; g
 	valueExtractor: (row: T) => number,
 	fillOptions?: BucketFillOptions,
 ): Array<TimeseriesPoint> {
-	const bucketMap = new Map<string, Record<string, number>>()
+	const bucketMap = new Map<string, Map<string, number>>()
 	const bucketOrder: string[] = fillOptions
 		? buildBucketTimeline(fillOptions.startMs, fillOptions.endMs, fillOptions.bucketSeconds)
 		: []
@@ -786,28 +786,19 @@ function groupTimeSeriesRows<T extends { bucket: string | Date | DateTime.Utc; g
 		const bucket = normalizeBucket(row.bucket)
 		let series = bucketMap.get(bucket)
 		if (series === undefined) {
-			series = {}
+			series = new Map()
 			bucketMap.set(bucket, series)
 			if (!fillOptions) {
 				bucketOrder.push(bucket)
 			}
 		}
-		series[row.groupName] = valueExtractor(row)
+		series.set(row.groupName, valueExtractor(row))
 	}
 
-	if (fillOptions) {
-		for (const bucket of bucketOrder) {
-			if (!bucketMap.has(bucket)) {
-				bucketMap.set(bucket, {})
-			}
-		}
-	}
-
-	// Every ordered bucket was either seeded above or written while iterating
-	// rows; an empty series is the honest value for one that was neither.
+	// Build own data properties even for a group literally named "__proto__".
 	return Arr.map(bucketOrder, (bucket) => ({
 		bucket,
-		series: bucketMap.get(bucket) ?? {},
+		series: Rec.fromEntries(bucketMap.get(bucket) ?? []),
 	}))
 }
 

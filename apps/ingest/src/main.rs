@@ -40,7 +40,9 @@ use admission::{
 use autumn::{AutumnEntitlements, AutumnTracker, BillingOrgResolver};
 use axum::body::Bytes;
 use axum::extract::{DefaultBodyLimit, MatchedPath, Path, Query, Request, State};
-use axum::http::header::{HeaderName, AUTHORIZATION, CONTENT_ENCODING, CONTENT_TYPE, RETRY_AFTER};
+use axum::http::header::{
+    HeaderName, AUTHORIZATION, CONTENT_ENCODING, CONTENT_LENGTH, CONTENT_TYPE, RETRY_AFTER,
+};
 use axum::http::{HeaderMap, HeaderValue, Method, StatusCode};
 use axum::middleware::Next;
 use axum::response::{IntoResponse, Response};
@@ -80,6 +82,7 @@ use maple_ingest::otlp_json;
 use maple_ingest::profiles;
 use maple_ingest::prometheus_remote_write;
 use maple_ingest::r2::{replay_object_key, ReplayBlobStore};
+use maple_ingest::rpc_status::Status as RpcStatus;
 use maple_ingest::retention::{self, RetentionOverrides, RetentionSignal, RetentionStamps};
 use maple_ingest::row_budget::{self, ForwardBody, RowEstimate};
 use maple_ingest::session_analytics::{
@@ -1535,7 +1538,65 @@ fn build_http_app(state: Arc<AppState>) -> Router {
         http_concurrency,
         concurrency_limit_middleware,
     ))
+    // Outside the timeout and the concurrency cap, whose 503s it rewrites too.
+    .layer(axum::middleware::from_fn(otlp_error_status_middleware))
     .layer(cors_layer())
+}
+
+/// Whether a request to an OTLP export path is answered in protobuf. `None` for
+/// every other path, whose errors keep the gateway's envelope as it is.
+fn otlp_error_is_protobuf(request: &Request) -> Option<bool> {
+    let path = request.uri().path();
+    let path = path.strip_suffix('/').unwrap_or(path);
+    if !matches!(path, "/v1/traces" | "/v1/logs" | "/v1/metrics") && !PROFILES_ROUTES.contains(&path) {
+        return None;
+    }
+    // No content type is read as protobuf, as the handlers read it.
+    let content_type = request.headers().get(CONTENT_TYPE);
+    let content_type = content_type.and_then(|value| value.to_str().ok());
+    let content_type = content_type.unwrap_or("application/x-protobuf");
+    let format = detect_payload_format(&content_type.to_ascii_lowercase());
+    Some(matches!(format, Ok(PayloadFormat::Protobuf)))
+}
+
+/// A gateway error body is small; a relayed collector's is not read here at all.
+const MAX_ERROR_ENVELOPE_BYTES: usize = 64 * 1024;
+
+/// Answers the gateway's own errors on the OTLP export paths with the
+/// `google.rpc.Status` OTLP/HTTP asks for, in the request's encoding. A JSON
+/// request, or one of an encoding it does not take, keeps the envelope beside it.
+async fn otlp_error_status_middleware(request: Request, next: Next) -> Response {
+    let Some(protobuf) = otlp_error_is_protobuf(&request) else {
+        return next.run(request).await;
+    };
+    let mut response = next.run(request).await;
+    let Some(status) = response.extensions_mut().remove::<RpcStatus>() else {
+        return response;
+    };
+    let (mut parts, body) = response.into_parts();
+    parts.headers.remove(CONTENT_LENGTH);
+    let body = if protobuf {
+        let protobuf = HeaderValue::from_static("application/x-protobuf");
+        parts.headers.insert(CONTENT_TYPE, protobuf);
+        status.encode_to_vec()
+    } else {
+        let envelope = axum::body::to_bytes(body, MAX_ERROR_ENVELOPE_BYTES).await;
+        rpc_status_json(&status, &envelope.unwrap_or_default())
+    };
+    Response::from_parts(parts, axum::body::Body::from(body))
+}
+
+/// `status` as OTLP/JSON, with the fields of the gateway's `envelope` kept beside it.
+fn rpc_status_json(status: &RpcStatus, envelope: &[u8]) -> Vec<u8> {
+    let mut body: serde_json::Map<String, serde_json::Value> =
+        serde_json::from_slice(envelope).unwrap_or_default();
+    body.insert("code".to_owned(), status.code.into());
+    body.insert("message".to_owned(), status.message.clone().into());
+    let details = status.details_json();
+    if !details.is_empty() {
+        body.insert("details".to_owned(), details.into());
+    }
+    serde_json::Value::Object(body).to_string().into_bytes()
 }
 
 /// Every HTTP route the gateway serves, before its layers and state.
@@ -3469,6 +3530,34 @@ struct PartialSuccess {
     message: String,
 }
 
+impl PartialSuccess {
+    /// The count as the response's int64 carries it.
+    fn count(&self) -> i64 {
+        i64::try_from(self.rejected).unwrap_or(i64::MAX)
+    }
+}
+
+/// Items of an accepted OTLP/JSON export left out because they did not decode, counted
+/// as OTLP counts them: spans, log records, data points. Never what was stored, or what
+/// the org's own sampling or rules dropped.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+struct Rejected {
+    undecodable: usize,
+}
+
+impl Rejected {
+    /// The `partial_success` an export response reports these as, when there are any.
+    fn partial_success(self, kind: ExportKind) -> Option<PartialSuccess> {
+        let (rejected, items) = (self.undecodable, kind.items());
+        (rejected > 0).then(|| PartialSuccess {
+            rejected,
+            message: format!(
+                "{rejected} of the export's {items} could not be decoded and were not stored"
+            ),
+        })
+    }
+}
+
 /// Whether a request is OTLP/JSON, read as `detect_payload_format` reads it.
 fn request_is_json(headers: &HeaderMap) -> bool {
     headers
@@ -3485,6 +3574,16 @@ impl ExportKind {
             Self::Logs => "rejectedLogRecords",
             Self::Metrics => "rejectedDataPoints",
             Self::Profiles => "rejectedProfiles",
+        }
+    }
+
+    /// What this signal's `partial_success` counts.
+    const fn items(self) -> &'static str {
+        match self {
+            Self::Traces => "spans",
+            Self::Logs => "log records",
+            Self::Metrics => "data points",
+            Self::Profiles => "profiles",
         }
     }
 
@@ -3534,10 +3633,7 @@ impl ExportKind {
 /// An accepted export's `Export*ServiceResponse`, in the encoding the request used:
 /// empty for a full success, a `partial_success` when items were left out.
 fn otlp_export_response(kind: ExportKind, json: bool, partial: Option<PartialSuccess>) -> Response {
-    let rejected = partial.map(|partial| {
-        let count = i64::try_from(partial.rejected).unwrap_or(i64::MAX);
-        (count, partial.message)
-    });
+    let rejected = partial.map(|partial| (partial.count(), partial.message));
     if json {
         // OTLP/JSON writes a 64-bit integer as a decimal string.
         let body = rejected.map_or_else(
@@ -4851,7 +4947,7 @@ async fn handle_signal_inner(
         Span::current().record("maple.ingest.clickhouse_ready", false);
         debug!("Sentinel token; skipping resolve and forward");
         return Ok((
-            accepted_response(ingress, headers, None),
+            accepted_response(ingress, headers, Rejected::default()),
             0,
             SENTINEL_ORG_ID.to_owned(),
             0,
@@ -4923,7 +5019,7 @@ async fn handle_signal_inner(
         })?;
     if admission == KeyAdmission::Drop {
         return Ok((
-            accepted_response(ingress, headers, None),
+            accepted_response(ingress, headers, Rejected::default()),
             0,
             resolved_key.org_id.clone(),
             0,
@@ -5030,6 +5126,7 @@ async fn handle_signal_inner(
         decoded_bytes,
         memory: mut decode_memory,
         prometheus,
+        undecodable,
     } = decode_otlp_body(
         state,
         body,
@@ -5059,6 +5156,15 @@ async fn handle_signal_inner(
     Span::current().record("maple.ingest.decoded_bytes", decoded_bytes);
     debug!(decoded_bytes, "Payload decoded");
     metrics::decoded_body_bytes(signal.path(), decoded_bytes as u64);
+    if undecodable > 0 {
+        // The sender is told in the reply; this is what the org's data-loss count sees.
+        metrics::org_data_loss_count(
+            &resolved_key.org_id,
+            signal.path(),
+            "decode_items",
+            undecodable as u64,
+        );
+    }
 
     apply_header_source_claim(&mut decoded, headers, &resolved_key);
     let mut claims = verify_claims_and_enrich(
@@ -5070,9 +5176,9 @@ async fn handle_signal_inner(
     .await
     .map_err(|error| (error, "enrich"))?;
     if claims.all_paused {
-        // Like a paused token source: success to the sender, nothing written or billed.
+        // Like a paused token source: nothing written or billed; decoder losses still reported.
         return Ok((
-            accepted_response(ingress, headers, None),
+            accepted_response(ingress, headers, Rejected { undecodable }),
             0,
             resolved_key.org_id.clone(),
             0,
@@ -5112,7 +5218,7 @@ async fn handle_signal_inner(
         if item_count == 0 {
             // Metadata only, or every sample dropped: success, nothing written or billed.
             return Ok((
-                accepted_response(ingress, headers, None),
+                accepted_response(ingress, headers, Rejected::default()),
                 0,
                 resolved_key.org_id.clone(),
                 0,
@@ -5167,7 +5273,11 @@ async fn handle_signal_inner(
     }
 
     let response = match processed {
-        Processed::Stored => accepted_response(ingress, headers, None),
+        Processed::Stored => accepted_response(ingress, headers, Rejected { undecodable }),
+        // The collector was not sent the items left out here, so its reply cannot say so.
+        Processed::Relayed(response) if undecodable > 0 && response.status().is_success() => {
+            accepted_response(ingress, headers, Rejected { undecodable })
+        }
         Processed::Relayed(response) => response,
     };
     Ok((
@@ -7002,6 +7112,8 @@ struct DecodedBody {
     memory: DecodeReservation,
     /// What a Prometheus remote write body held, for that ingress only.
     prometheus: Option<prometheus_remote_write::Stats>,
+    /// Items an OTLP/JSON body carried that did not decode and were left out.
+    undecodable: usize,
 }
 
 /// How a request body is compressed.
@@ -7133,8 +7245,14 @@ async fn decode_otlp_body(
             return Err(refuse(&parse_span, decode_busy(), "decode_busy"));
         }
         let mut prometheus = None;
+        let mut undecodable = Undecodable::default();
         let decoded = match ingress {
-            Ingress::Otlp(_) => decode_otlp_payload(signal, payload_format, &payload),
+            Ingress::Otlp(_) => {
+                decode_otlp_payload(signal, payload_format, &payload).map(|(decoded, lost)| {
+                    undecodable = lost;
+                    decoded
+                })
+            }
             Ingress::VercelLogDrain => decode_vercel_logs(&payload),
             Ingress::VercelAiGatewayDrain => decode_vercel_ai_gateway(&payload),
             Ingress::VercelEventDrain(drain) => decode_vercel_event_drain(drain, &payload),
@@ -7147,6 +7265,7 @@ async fn decode_otlp_body(
         }
         .map_err(|error| refuse(&parse_span, error, "enrich"))?;
         parse_span.record("maple.ingest.item_count", decoded.item_count());
+        parse_span.record("maple.ingest.undecodable_items", undecodable.items);
         // A remote write is metered as the OTLP it becomes. On the wire a series carries
         // its labels once and every stored point carries them, so the wire size would
         // let a series with many samples store far more than it is billed for.
@@ -7154,7 +7273,11 @@ async fn decode_otlp_body(
             (DecodedPayload::Metrics(request), Ingress::PrometheusRemoteWrite) => {
                 request.encoded_len()
             }
-            _ => payload.len(),
+            // Items taken out of the request as undecodable are not metered.
+            _ => payload
+                .len()
+                .saturating_sub(undecodable.bytes)
+                .max(undecodable.kept_bytes),
         };
         // Everything after decoding is sized for a body of at most `max_decoded` bytes,
         // so a write may not fan out into more OTLP than an OTLP request may carry.
@@ -7169,6 +7292,7 @@ async fn decode_otlp_body(
             decoded_bytes,
             memory: reservation,
             prometheus,
+            undecodable: undecodable.items,
         })
     })
     .await
@@ -7221,37 +7345,55 @@ fn decode_otlp_payload(
     signal: Signal,
     payload_format: PayloadFormat,
     payload: &[u8],
-) -> Result<DecodedPayload, ApiError> {
+) -> Result<(DecodedPayload, Undecodable), ApiError> {
+    use opentelemetry_proto::tonic::logs::v1::LogRecord;
+    use opentelemetry_proto::tonic::metrics::v1::Metric;
+    use opentelemetry_proto::tonic::trace::v1::Span as OtlpSpan;
+
+    // Protobuf decodes whole or not at all.
+    let whole = |decoded| Ok((decoded, Undecodable::default()));
     match (signal, payload_format) {
         (Signal::Traces, PayloadFormat::Protobuf) => {
             let request = ExportTraceServiceRequest::decode(payload)
                 .map_err(|e| invalid_payload("traces", "protobuf", e))?;
-            Ok(DecodedPayload::Traces(request))
+            whole(DecodedPayload::Traces(request))
         }
         (Signal::Logs, PayloadFormat::Protobuf) => {
             let request = ExportLogsServiceRequest::decode(payload)
                 .map_err(|e| invalid_payload("logs", "protobuf", e))?;
-            Ok(DecodedPayload::Logs(request))
+            whole(DecodedPayload::Logs(request))
         }
         (Signal::Metrics, PayloadFormat::Protobuf) => {
             let request = ExportMetricsServiceRequest::decode(payload)
                 .map_err(|e| invalid_payload("metrics", "protobuf", e))?;
-            Ok(DecodedPayload::Metrics(request))
+            whole(DecodedPayload::Metrics(request))
         }
         (Signal::Traces, PayloadFormat::Json) => {
-            let request: ExportTraceServiceRequest =
-                decode_otlp_json(payload, "traces", "resourceSpans")?;
-            Ok(DecodedPayload::Traces(request))
+            let (request, lost) = decode_otlp_json::<_, OtlpSpan>(
+                payload,
+                "traces",
+                &otlp_json::SPANS,
+                count_trace_items,
+            )?;
+            Ok((DecodedPayload::Traces(request), lost))
         }
         (Signal::Logs, PayloadFormat::Json) => {
-            let request: ExportLogsServiceRequest =
-                decode_otlp_json(payload, "logs", "resourceLogs")?;
-            Ok(DecodedPayload::Logs(request))
+            let (request, lost) = decode_otlp_json::<_, LogRecord>(
+                payload,
+                "logs",
+                &otlp_json::LOG_RECORDS,
+                count_log_items,
+            )?;
+            Ok((DecodedPayload::Logs(request), lost))
         }
         (Signal::Metrics, PayloadFormat::Json) => {
-            let request: ExportMetricsServiceRequest =
-                decode_otlp_json(payload, "metrics", "resourceMetrics")?;
-            Ok(DecodedPayload::Metrics(request))
+            let (request, lost) = decode_otlp_json::<_, Metric>(
+                payload,
+                "metrics",
+                &otlp_json::METRICS,
+                count_metric_points,
+            )?;
+            Ok((DecodedPayload::Metrics(request), lost))
         }
     }
 }
@@ -7587,11 +7729,20 @@ fn enrich_decoded_payload(
 /// for metrics, silently discards the data points instead of failing. So the
 /// payload goes through `serde_json::Value` first and is normalized onto the
 /// encoding the derives handle. See `otlp_json` for the full list.
-fn decode_otlp_json<T: serde::de::DeserializeOwned>(
+///
+/// One item that does not decode is left out and counted, and the rest is taken.
+/// `Item` is the type at `path`, and `count` what the decoded request holds of it.
+fn decode_otlp_json<T, Item>(
     payload: &[u8],
     signal: &str,
-    root_field: &str,
-) -> Result<T, ApiError> {
+    path: &otlp_json::ItemPath,
+    count: fn(&T) -> usize,
+) -> Result<(T, Undecodable), ApiError>
+where
+    T: serde::de::DeserializeOwned,
+    Item: serde::de::DeserializeOwned,
+{
+    let root_field = path.root;
     let mut json: serde_json::Value =
         serde_json::from_slice(payload).map_err(|e| invalid_payload(signal, "JSON", e))?;
     if let Some(found) = otlp_json::snake_case_root(&json, root_field) {
@@ -7601,7 +7752,51 @@ fn decode_otlp_json<T: serde::de::DeserializeOwned>(
         )));
     }
     otlp_json::normalize(&mut json, root_field);
-    serde_json::from_value(json).map_err(|e| invalid_payload(signal, "JSON", e))
+    let sent = path.count(&json);
+    let (request, sent, dropped, kept_bytes) = match serde_json::from_value::<T>(json) {
+        Ok(request) => (request, sent, otlp_json::Dropped::default(), 0),
+        Err(error) => {
+            let refused = || invalid_payload(signal, "JSON", &error);
+            // The tree went into the failed decode: read it again and leave out the
+            // items that do not decode on their own.
+            let mut json: serde_json::Value =
+                serde_json::from_slice(payload).map_err(|_| refused())?;
+            otlp_json::normalize(&mut json, root_field);
+            let dropped =
+                path.drop_undecodable(&mut json, |item| Item::deserialize(item).is_ok());
+            let sent = path.count(&json);
+            if dropped.removed == 0 || sent == 0 {
+                return Err(refused());
+            }
+            let kept_bytes = json.to_string().len();
+            let request = serde_json::from_value::<T>(json).map_err(|_| refused())?;
+            (request, sent, dropped, kept_bytes)
+        }
+    };
+    // A metric whose data does not decode still decodes, as a metric with no data.
+    let decoded = count(&request);
+    if decoded == 0 && sent > 0 {
+        return Err(ApiError::bad_request(format!(
+            "Invalid OTLP {signal} JSON payload: none of its {sent} {} could be decoded",
+            if path.in_points { "data points" } else { "items" },
+        )));
+    }
+    let undecodable = Undecodable {
+        items: dropped.count + sent.saturating_sub(decoded),
+        bytes: dropped.bytes,
+        kept_bytes,
+    };
+    Ok((request, undecodable))
+}
+
+/// What an OTLP/JSON body carried that did not decode: the items, counted as a
+/// partial success counts them, and the bytes of those left out of the request.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+struct Undecodable {
+    items: usize,
+    bytes: usize,
+    /// Compact size of what was kept: compact refused items can outgrow their raw text.
+    kept_bytes: usize,
 }
 
 /// The parser's own complaint is the only thing that says *which* field a
@@ -7648,6 +7843,26 @@ fn count_metric_items(request: &ExportMetricsServiceRequest) -> usize {
         .iter()
         .flat_map(|rm| &rm.scope_metrics)
         .map(|sm| sm.metrics.len())
+        .sum()
+}
+
+/// Every data point of a metrics export, of every type, stored or not.
+fn count_metric_points(request: &ExportMetricsServiceRequest) -> usize {
+    use opentelemetry_proto::tonic::metrics::v1::metric::Data;
+
+    request
+        .resource_metrics
+        .iter()
+        .flat_map(|resource| &resource.scope_metrics)
+        .flat_map(|scope| &scope.metrics)
+        .map(|metric| match metric.data.as_ref() {
+            Some(Data::Gauge(gauge)) => gauge.data_points.len(),
+            Some(Data::Sum(sum)) => sum.data_points.len(),
+            Some(Data::Histogram(histogram)) => histogram.data_points.len(),
+            Some(Data::ExponentialHistogram(histogram)) => histogram.data_points.len(),
+            Some(Data::Summary(summary)) => summary.data_points.len(),
+            None => 0,
+        })
         .sum()
 }
 
@@ -8360,14 +8575,12 @@ impl IntoResponse for Processed {
 
 /// The reply to a request the gateway took: an OTLP export gets its export response,
 /// a sender with its own format a bare 200.
-fn accepted_response(
-    ingress: Ingress,
-    headers: &HeaderMap,
-    partial: Option<PartialSuccess>,
-) -> Response {
+fn accepted_response(ingress: Ingress, headers: &HeaderMap, rejected: Rejected) -> Response {
     match ingress {
         Ingress::Otlp(signal) => {
-            otlp_export_response(signal.export_kind(), request_is_json(headers), partial)
+            let kind = signal.export_kind();
+            let partial = rejected.partial_success(kind);
+            otlp_export_response(kind, request_is_json(headers), partial)
         }
         Ingress::VercelLogDrain
         | Ingress::VercelAiGatewayDrain
@@ -9420,7 +9633,7 @@ mod tests {
     }
 
     fn decode_json(signal: Signal, payload: &str) -> Result<DecodedPayload, ApiError> {
-        decode_otlp_payload(signal, PayloadFormat::Json, payload.as_bytes()).map(|mut decoded| {
+        decode_otlp_payload(signal, PayloadFormat::Json, payload.as_bytes()).map(|(mut decoded, _)| {
             enrich_decoded_payload(&mut decoded, &test_key(), &[]);
             decoded
         })
@@ -13334,6 +13547,16 @@ mod tests {
                 clickhouse_ready: false,
             },
         );
+        native_test_state_on(store, queue_dir, org_queue_max_bytes).await
+    }
+
+    /// `native_test_state_capped` over a key store the test keeps, to set an org's
+    /// sampling or rules in.
+    async fn native_test_state_on(
+        store: Arc<FakeKeyStore>,
+        queue_dir: &std::path::Path,
+        org_queue_max_bytes: u64,
+    ) -> (AppState, TinybirdImports) {
         let mut state = test_app_state(
             store,
             queue_dir.to_path_buf(),
@@ -22979,6 +23202,312 @@ mod tests {
             }
 
             drop(std::fs::remove_dir_all(&queue_dir));
+        }
+
+        /// Two gauge points and three summary points.
+        fn metrics_with_a_summary() -> ExportMetricsServiceRequest {
+            let point = |value: f64| serde_json::json!({"timeUnixNano": "1", "asDouble": value});
+            let summary = serde_json::json!({"timeUnixNano": "1", "count": "4", "sum": 2.5});
+            serde_json::from_value(serde_json::json!({"resourceMetrics": [{"scopeMetrics": [{
+                "metrics": [
+                    {"name": "queue.depth", "gauge": {"dataPoints": [point(1.0), point(2.0)]}},
+                    {"name": "latency", "summary": {"dataPoints": [summary, summary, summary]}},
+                ],
+            }]}]}))
+            .unwrap()
+        }
+
+        /// One unary OTLP/gRPC export through the router: the response message's bytes.
+        async fn grpc_export(state: &Arc<AppState>, service: &str, key: &str, message: &[u8]) -> Bytes {
+            use tonic::codegen::Service as _;
+
+            let request = Request::builder()
+                .method(Method::POST)
+                .uri(format!("/{service}/Export"))
+                .header(CONTENT_TYPE, "application/grpc")
+                .header(AUTHORIZATION, format!("Bearer {key}"))
+                .body(axum::body::Body::from(grpc_frame(message)))
+                .unwrap();
+            let response = grpc_router(Arc::clone(state)).call(request).await.unwrap();
+            assert_eq!(grpc_header_status(&response), None, "the export succeeded");
+            let frame = axum::body::to_bytes(response.into_body(), usize::MAX)
+                .await
+                .unwrap();
+            frame.slice(5..)
+        }
+
+        /// Summary points are valid data, not a rejection: an export of them is plainly taken.
+        #[tokio::test]
+        async fn summary_points_are_not_a_partial_success() {
+            let queue_dir = unique_main_test_dir("partial-summary");
+            let raw_key = "maple_sk_test_partial_summary";
+            let (state, _imports) =
+                native_test_state(raw_key, "org_partial_summary", &queue_dir).await;
+            let state = Arc::new(state);
+            let metrics = metrics_with_a_summary();
+            let (json, protobuf) = ("application/json", "application/x-protobuf");
+
+            let (status, _, body) =
+                export(&state, raw_key, protobuf, Signal::Metrics, metrics.encode_to_vec()).await;
+            assert_eq!(status, StatusCode::OK);
+            assert_eq!(ExportMetricsServiceResponse::decode(body).unwrap().partial_success, None);
+
+            let as_json = serde_json::to_vec(&metrics).unwrap();
+            let (status, _, body) = export(&state, raw_key, json, Signal::Metrics, as_json).await;
+            assert_eq!((status, body.as_ref()), (StatusCode::OK, b"{}".as_ref()));
+
+            let reply =
+                grpc_export(&state, grpc::GRPC_METRICS_SERVICE, raw_key, &metrics.encode_to_vec()).await;
+            assert_eq!(ExportMetricsServiceResponse::decode(reply).unwrap().partial_success, None);
+
+            drop(std::fs::remove_dir_all(&queue_dir));
+        }
+
+        /// One item that does not decode costs that item, not the export around it.
+        #[tokio::test]
+        async fn malformed_json_items_are_a_partial_success() {
+            let queue_dir = unique_main_test_dir("partial-malformed");
+            let raw_key = "maple_sk_test_partial_malformed";
+            let (state, _imports) =
+                native_test_state(raw_key, "org_partial_malformed", &queue_dir).await;
+            let state = Arc::new(state);
+            let send = |signal: Signal, body: serde_json::Value| {
+                let state = Arc::clone(&state);
+                async move {
+                    let body = serde_json::to_vec(&body).unwrap();
+                    let (status, _, reply) =
+                        export(&state, raw_key, "application/json", signal, body).await;
+                    let reply: serde_json::Value = serde_json::from_slice(&reply).unwrap();
+                    (status, reply)
+                }
+            };
+            let (good, bad) = (
+                serde_json::json!({"timeUnixNano": "1"}),
+                serde_json::json!({"timeUnixNano": "soon"}),
+            );
+            let counted = metrics::data_loss_count("decode_items");
+
+            let logs = |records: serde_json::Value| {
+                serde_json::json!({"resourceLogs": [{"scopeLogs": [{"logRecords": records}]}]})
+            };
+            let (status, reply) =
+                send(Signal::Logs, logs(serde_json::json!([good, bad, good]))).await;
+            assert_eq!(status, StatusCode::OK, "{reply}");
+            assert_eq!(reply["partialSuccess"]["rejectedLogRecords"], "1");
+            let message = reply["partialSuccess"]["errorMessage"].as_str().unwrap();
+            assert!(message.contains("of the export's"), "{message}");
+            assert!(message.contains("could not be decoded"), "{message}");
+
+            let id = serde_json::json!({"traceId": "01".repeat(16), "spanId": "ab".repeat(8)});
+            let mut late = id.clone();
+            late["startTimeUnixNano"] = "soon".into();
+            let spans = serde_json::json!({
+                "resourceSpans": [{"scopeSpans": [{"spans": [id, late]}]}],
+            });
+            let (status, reply) = send(Signal::Traces, spans).await;
+            assert_eq!(status, StatusCode::OK, "{reply}");
+            assert_eq!(reply["partialSuccess"]["rejectedSpans"], "1");
+
+            // A metric whose data does not decode loses every point it carried.
+            let point = serde_json::json!({"timeUnixNano": "1", "asDouble": 1.0});
+            let metrics = |metrics: serde_json::Value| {
+                serde_json::json!({"resourceMetrics": [{"scopeMetrics": [{"metrics": metrics}]}]})
+            };
+            let lost = serde_json::json!({"name": "b", "sum": {"dataPoints": [bad, bad, bad]}});
+            let kept = serde_json::json!({"name": "a", "gauge": {"dataPoints": [point, point]}});
+            let (status, reply) =
+                send(Signal::Metrics, metrics(serde_json::json!([kept, lost]))).await;
+            assert_eq!(status, StatusCode::OK, "{reply}");
+            assert_eq!(reply["partialSuccess"]["rejectedDataPoints"], "3");
+            // Each of the three is on the org's data-loss count, not only in the reply.
+            assert!(metrics::data_loss_count("decode_items") >= counted + 3);
+
+            // Nothing left to take, or a fault outside the items: the export is refused.
+            let mut outside = logs(serde_json::json!([good]));
+            outside["resourceLogs"][0]["resource"] = serde_json::json!({"attributes": "none"});
+            for (signal, body) in [
+                (Signal::Logs, logs(serde_json::json!([bad, bad]))),
+                (Signal::Logs, outside),
+                (Signal::Metrics, metrics(serde_json::json!([lost]))),
+            ] {
+                let (status, reply) = send(signal, body.clone()).await;
+                assert_eq!(status, StatusCode::BAD_REQUEST, "{body} -> {reply}");
+            }
+
+            drop(std::fs::remove_dir_all(&queue_dir));
+        }
+
+        /// What the org's own sampling or ingest rules drop was not rejected.
+        /// A forwarding collector never sees the items the gateway left out, so its reply cannot
+        /// report them: the gateway answers for them itself, and relays the reply otherwise.
+        #[tokio::test]
+        async fn items_left_out_before_a_collector_are_reported_by_the_gateway() {
+            let (forward_url, mut forward_rx) = spawn_capturing_logs_collector().await;
+            let queue_dir = unique_main_test_dir("partial-relayed");
+            let store = Arc::new(FakeKeyStore::default());
+            let raw_key = "maple_src_partial_relayed_key_000000000000000";
+            let source = source_config(Some(r#"["logs"]"#), None, "[]");
+            store.insert_source(raw_key, source_row("org_partial_relayed", source));
+            let state =
+                test_app_state(Arc::clone(&store), queue_dir.clone(), forward_url, Duration::from_secs(30))
+                    .await;
+            let state = Arc::new(state);
+            let logs = |records: serde_json::Value| {
+                let body =
+                    serde_json::json!({"resourceLogs": [{"scopeLogs": [{"logRecords": records}]}]});
+                serde_json::to_vec(&body).unwrap()
+            };
+            let (good, bad) = (
+                serde_json::json!({"timeUnixNano": "1"}),
+                serde_json::json!({"timeUnixNano": "soon"}),
+            );
+            // A JSON export is forwarded as JSON, without the record that did not decode.
+            let forwarded_records = |body: Bytes| {
+                let request: serde_json::Value = serde_json::from_slice(&body).expect("forwarded JSON");
+                let records = &request["resourceLogs"][0]["scopeLogs"][0]["logRecords"];
+                records.as_array().map_or(0, Vec::len)
+            };
+
+            let body = logs(serde_json::json!([good, bad, good]));
+            let (status, _, reply) =
+                export(&state, raw_key, "application/json", Signal::Logs, body).await;
+            assert_eq!(status, StatusCode::OK);
+            let reply: serde_json::Value = serde_json::from_slice(&reply).unwrap();
+            assert_eq!(reply["partialSuccess"]["rejectedLogRecords"], "1", "{reply}");
+            let forwarded = forward_rx.recv().await.expect("the rest is forwarded");
+            assert_eq!(forwarded_records(forwarded), 2);
+
+            // Nothing left out: the collector's own answer (an empty 200 here) is relayed.
+            let body = logs(serde_json::json!([good]));
+            let (status, _, reply) =
+                export(&state, raw_key, "application/json", Signal::Logs, body).await;
+            assert_eq!(status, StatusCode::OK);
+            assert!(reply.is_empty(), "{reply:?}");
+            assert_eq!(forwarded_records(forward_rx.recv().await.unwrap()), 1);
+
+            drop(std::fs::remove_dir_all(&queue_dir));
+        }
+
+        #[tokio::test]
+        async fn chosen_drops_are_not_a_partial_success() {
+            let queue_dir = unique_main_test_dir("partial-chosen");
+            let (raw_key, org) = ("maple_sk_test_partial_chosen", "org_partial_chosen");
+            let store = Arc::new(FakeKeyStore::default());
+            let row = KeyRow {
+                org_id: org.to_owned(),
+                self_managed: false,
+                clickhouse_ready: false,
+            };
+            store.insert_private(raw_key, row);
+            let never = SamplingPolicyRow {
+                trace_sample_ratio: 0.0,
+                always_keep_error_spans: false,
+                always_keep_slow_spans_ms: None,
+            };
+            store.sampling_policies.lock().unwrap().insert(org.to_owned(), never);
+            store.set_ingest_rules(org, &[drop_debug_logs_rule()]);
+            let (state, mut imports) =
+                native_test_state_on(Arc::clone(&store), &queue_dir, 1 << 30).await;
+            let state = Arc::new(with_ingest_rules(state, &store));
+            let protobuf = "application/x-protobuf";
+
+            let span = |id: &str| serde_json::json!({"traceId": id.repeat(16), "spanId": "ab".repeat(8)});
+            let spans: ExportTraceServiceRequest = serde_json::from_value(serde_json::json!({
+                "resourceSpans": [{"scopeSpans": [{"spans": [span("01"), span("02"), span("03")]}]}],
+            }))
+            .unwrap();
+            let (status, _, body) =
+                export(&state, raw_key, protobuf, Signal::Traces, spans.encode_to_vec()).await;
+            assert_eq!(status, StatusCode::OK);
+            assert_eq!(ExportTraceServiceResponse::decode(body).unwrap().partial_success, None);
+
+            let logs = log_request_at("noisy debug line", 5);
+            let (status, _, body) =
+                export(&state, raw_key, protobuf, Signal::Logs, logs.encode_to_vec()).await;
+            assert_eq!(status, StatusCode::OK);
+            assert_eq!(ExportLogsServiceResponse::decode(body).unwrap().partial_success, None);
+
+            // They were dropped, not stored: a kept record is all the warehouse is sent.
+            let kept = log_request_at("kept info line", 9).encode_to_vec();
+            export(&state, raw_key, protobuf, Signal::Logs, kept).await;
+            let rows = exported_rows(&mut imports, 1).await;
+            assert_eq!(rows.len(), 1, "{rows:?}");
+            assert!(rows[0].1.to_string().contains("kept info line"), "{rows:?}");
+            assert!(nothing_is_exported(&mut imports).await);
+
+            drop(std::fs::remove_dir_all(&queue_dir));
+        }
+
+        /// The gateway's own errors on the OTLP paths are a `google.rpc.Status` in the
+        /// request's encoding; the JSON one keeps the gateway's envelope beside it.
+        #[tokio::test]
+        async fn otlp_errors_are_an_rpc_status() {
+            use maple_ingest::rpc_status::{Status as RpcStatus, RETRY_INFO_TYPE_URL};
+
+            let queue_dir = unique_main_test_dir("rpc-status");
+            let raw_key = "maple_sk_test_rpc_status";
+            let (state, _imports) = native_test_state(raw_key, "org_rpc_status", &queue_dir).await;
+            let (protobuf, json) = ("application/x-protobuf", "application/json");
+            let client = Client::new();
+            let post = |base: &str, path: &str, content_type: &'static str, key: &str| {
+                let request = client.post(format!("{base}{path}")).bearer_auth(key);
+                request.header(CONTENT_TYPE, content_type).body("not an export").send()
+            };
+
+            let base = serve_http(state).await;
+            for path in ["/v1/traces", "/v1/logs/", "/v1/profiles"] {
+                let refused = post(&base, path, protobuf, raw_key).await.unwrap();
+                assert_eq!(refused.status(), StatusCode::BAD_REQUEST, "{path}");
+                assert_eq!(refused.headers()[CONTENT_TYPE], protobuf, "{path}");
+                let status = RpcStatus::decode(refused.bytes().await.unwrap()).unwrap();
+                assert_eq!(status.code, 3, "INVALID_ARGUMENT on {path}");
+                assert!(status.message.contains("Invalid"), "{}", status.message);
+            }
+            let unknown = post(&base, "/v1/metrics", protobuf, "maple_sk_nobody").await.unwrap();
+            assert_eq!(unknown.status(), StatusCode::UNAUTHORIZED);
+            let status = RpcStatus::decode(unknown.bytes().await.unwrap()).unwrap();
+            assert_eq!(status.code, 16, "UNAUTHENTICATED");
+            // No content type is decoded as protobuf, so it is answered in protobuf.
+            let bare = client.post(format!("{base}/v1/logs")).bearer_auth(raw_key);
+            let bare = bare.body("not an export").send().await.unwrap();
+            assert_eq!(bare.headers()[CONTENT_TYPE], protobuf);
+            assert_eq!(RpcStatus::decode(bare.bytes().await.unwrap()).unwrap().code, 3);
+
+            let refused = post(&base, "/v1/logs", json, raw_key).await.unwrap();
+            assert_eq!(refused.status(), StatusCode::BAD_REQUEST);
+            assert_eq!(refused.headers()[CONTENT_TYPE], json);
+            let body: serde_json::Value = refused.json().await.unwrap();
+            assert_eq!(body["code"], 3);
+            assert_eq!(body["message"], body["error"]["message"]);
+            assert_eq!(body["error"]["_tag"], "@maple/ingest/BadRequest");
+            assert_eq!(body.get("details"), None);
+
+            // Not OTLP: a remote write keeps the envelope alone, whatever it sends.
+            let write = post(&base, "/v1/prometheus/write", protobuf, "maple_sk_nobody");
+            let write = write.await.unwrap();
+            assert_eq!(write.headers()[CONTENT_TYPE], json);
+            let body: serde_json::Value = write.json().await.unwrap();
+            assert!(body.get("code").is_none() && body["error"]["_tag"].is_string(), "{body}");
+
+            // A retryable refusal says when to retry, as `RetryInfo`.
+            let shed_dir = unique_main_test_dir("rpc-status-shed");
+            let (mut state, _imports) = native_test_state(raw_key, "org_rpc_shed", &shed_dir).await;
+            state.config.max_concurrent_requests = 0;
+            let base = serve_http(state).await;
+            let shed = post(&base, "/v1/traces", protobuf, raw_key).await.unwrap();
+            assert_eq!(shed.status(), StatusCode::SERVICE_UNAVAILABLE);
+            let after: i64 = shed.headers()[RETRY_AFTER].to_str().unwrap().parse().unwrap();
+            let status = RpcStatus::decode(shed.bytes().await.unwrap()).unwrap();
+            assert_eq!((status.code, status.retry_delay_seconds()), (14, Some(after)));
+            let shed = post(&base, "/v1/traces", json, raw_key).await.unwrap();
+            let body: serde_json::Value = shed.json().await.unwrap();
+            assert_eq!(body["code"], 14);
+            assert_eq!(body["details"][0]["@type"], RETRY_INFO_TYPE_URL);
+            assert_eq!(body["details"][0]["retryDelay"], format!("{after}s"));
+            assert_eq!(body["error"]["retry_after_seconds"], after);
+
+            drop(std::fs::remove_dir_all(&queue_dir));
+            drop(std::fs::remove_dir_all(&shed_dir));
         }
 
         /// A browser SDK reads only the response headers CORS exposes.
