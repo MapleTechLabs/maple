@@ -53,6 +53,7 @@ import {
 	type PromqlRow,
 } from "@maple/query-engine"
 import {
+	buildExemplarQueries,
 	buildPushdownQuery,
 	buildSelectorQueries,
 	buildSeriesLabelsQueries,
@@ -64,6 +65,7 @@ import {
 	matchesValue,
 	missingLabelMatchers,
 	resolveSelectorName,
+	selectsTargetInfo,
 	unknownLabelWarning,
 	unknownMetricWarning,
 	prometheusMetadata,
@@ -72,6 +74,7 @@ import {
 	promqlMetadataQuery,
 	promqlIdentityValuesQuery,
 	type PushdownPlan,
+	toExemplarSeries,
 	toPushdownData,
 	toSelectorData,
 	toSeriesLabels,
@@ -295,6 +298,10 @@ const DISCOVERY_NAME_READS = 4
  */
 const IDENTITY_WINDOW_MS = 24 * 3_600_000
 
+/** Exemplars one series returns at most, spread over the range, and series one call returns at most. */
+const EXEMPLARS_PER_SERIES = 100
+const EXEMPLAR_SERIES_LIMIT = 200
+
 /** A label set as one string, NUL-separated: label names never hold NUL, and values practically never do. */
 const seriesKey = (labels: Readonly<Record<string, string>>): string =>
 	Arr.join(
@@ -478,7 +485,9 @@ const make = Effect.gen(function* () {
 				},
 			),
 		)
+		// `target_info` is synthesized, so it is known whatever the catalog holds.
 		const resolves = (entry: (typeof exactNames)[number]) =>
+			selectsTargetInfo(entry.selector.matchers) ||
 			resolveSelectorName(entry.nameMatchers, catalog).length > 0
 		const unknown = Arr.filter(exactNames, (entry) => !resolves(entry))
 		const known = Arr.filter(exactNames, resolves)
@@ -645,6 +654,72 @@ const make = Effect.gen(function* () {
 			unique.size > limit ||
 				Arr.some(read, ({ cut }) => cut) ||
 				Arr.some(selectors, (selector) => namesOmitted(selector.matchers, catalog)),
+		)
+	})
+
+	const exemplars = Effect.fn("PromqlQueryService.exemplars")(function* (
+		tenant: TenantContext,
+		input: DiscoveryWindow & { readonly query: string },
+	) {
+		yield* checkQueryLength(input.query, "query")
+		const window = yield* validateWindow(input)
+		const parsed = parse(input.query)
+		if (Result.isFailure(parsed)) {
+			return yield* new PromqlBadQueryError({
+				message: parsed.failure.message,
+				position: parsed.failure.position,
+			})
+		}
+		// Every selector of the expression; as in Prometheus, `offset` and `@` do not move the range.
+		const at = { startMs: window.endMs, endMs: window.endMs, stepMs: 0 }
+		const selectors = [...planRequests(parsed.success, at).keys()]
+		if (selectors.length > MAX_SELECTORS) {
+			return yield* new PromqlBadQueryError({
+				message: `query reads more than ${MAX_SELECTORS} selectors`,
+			})
+		}
+		const catalog = selectors.length === 0 ? [] : yield* readCatalog(tenant, window)
+		const plans = Arr.flatMap(selectors, (selector) =>
+			Arr.map(
+				buildExemplarQueries(selector.matchers, window, catalog, {
+					orgId: tenant.orgId,
+					perSeries: EXEMPLARS_PER_SERIES,
+					limit: EXEMPLAR_SERIES_LIMIT + 1,
+				}),
+				(plan) => ({ selector, plan }),
+			),
+		)
+		if (Arr.some(plans, ({ plan }) => plan.promNames.size > MAX_METRICS_PER_SELECTOR)) {
+			return yield* new PromqlExecutionError({
+				message: `a selector matches more than ${MAX_METRICS_PER_SELECTOR} metrics; narrow its __name__ matcher`,
+			})
+		}
+		const read = yield* Effect.forEach(
+			plans,
+			({ selector, plan }) =>
+				Effect.map(
+					warehouse.compiledQuery(tenant, plan.compiled, {
+						profile: "discovery",
+						context: "promqlExemplars",
+					}),
+					(rows) => ({
+						found: toExemplarSeries(selector.matchers, [{ plan, rows }]),
+						cut: rows.length > EXEMPLAR_SERIES_LIMIT,
+					}),
+				),
+			{ concurrency: WAREHOUSE_CONCURRENCY },
+		)
+		// Two selectors can read one stored series (`_sum` over `_count`); the first to name it reports it.
+		const found = Arr.flatMap(read, (result) => result.found)
+		const unique = Arr.dedupeWith(found, (a, b) => a.source === b.source)
+		yield* Effect.annotateCurrentSpan({
+			"maple.promql.query_length": input.query.length,
+			"maple.promql.range_ms": window.endMs - window.startMs,
+			"maple.promql.series": unique.length,
+		})
+		return discovered(
+			Arr.take(unique, EXEMPLAR_SERIES_LIMIT),
+			unique.length > EXEMPLAR_SERIES_LIMIT || Arr.some(read, ({ cut }) => cut),
 		)
 	})
 
@@ -869,7 +944,7 @@ const make = Effect.gen(function* () {
 		} satisfies PromqlWidgetResult
 	})
 
-	return { query: query_, series, labelNames, labelValues, metadata, widget }
+	return { query: query_, series, exemplars, labelNames, labelValues, metadata, widget }
 })
 
 export class PromqlQueryService extends Context.Service<PromqlQueryService>()(

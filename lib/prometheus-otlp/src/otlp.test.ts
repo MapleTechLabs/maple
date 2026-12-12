@@ -131,6 +131,79 @@ describe("convertFamiliesToOtlp", () => {
 		expect(point.bucketCounts.length).toBe(point.explicitBounds.length + 1)
 	})
 
+	it("attaches a counter's exemplar to its data point, trace and span ids lifted out of the labels", () => {
+		const metrics = metricsOf(
+			[
+				"# TYPE rpc_calls counter",
+				'rpc_calls_total{method="get"} 17 # {trace_id="4BF92F3577B34DA6A3CE929D0E0E4736",span_id="00f067aa0ba902b7",user="u1"} 0.67 1520879607.789',
+				'rpc_calls_total{method="put"} 3',
+			].join("\n"),
+		)
+		const points = metricByName(metrics, "rpc_calls_total").sum!.dataPoints
+		// The shape the receiving serde types take: every field present, the value nested.
+		expect(at(points, 0).exemplars).toEqual([
+			{
+				filteredAttributes: [{ key: "user", value: { stringValue: "u1" } }],
+				timeUnixNano: "1520879607789000000",
+				spanId: "00f067aa0ba902b7",
+				traceId: "4bf92f3577b34da6a3ce929d0e0e4736",
+				value: { asDouble: 0.67 },
+			},
+		])
+		// A point without an exemplar keeps the shape it always had.
+		expect("exemplars" in at(points, 1)).toBe(false)
+	})
+
+	it("collects a histogram's bucket exemplars on its data point", () => {
+		const metrics = metricsOf(
+			[
+				"# TYPE lat histogram",
+				'lat_bucket{le="0.1"} 1 # {trace_id="4bf92f3577b34da6a3ce929d0e0e4736",span_id="00f067aa0ba902b7"} 0.054 1520879607.5',
+				'lat_bucket{le="1"} 4 # {trace_id="KOO5S4vxi0o"} 0.67',
+				'lat_bucket{le="+Inf"} 10 # {} 9.8',
+				"lat_sum 42.5",
+				"lat_count 10",
+			].join("\n"),
+		)
+		const point = at(metricByName(metrics, "lat").histogram!.dataPoints, 0)
+		expect(point.bucketCounts).toEqual([1, 3, 6])
+		expect(point.exemplars).toEqual([
+			{
+				filteredAttributes: [],
+				timeUnixNano: "1520879607500000000",
+				spanId: "00f067aa0ba902b7",
+				traceId: "4bf92f3577b34da6a3ce929d0e0e4736",
+				value: { asDouble: 0.054 },
+			},
+			{
+				// Not a W3C trace id: it stays a label, and the exemplar takes the scrape's time.
+				filteredAttributes: [{ key: "trace_id", value: { stringValue: "KOO5S4vxi0o" } }],
+				timeUnixNano: "1750000000000000000",
+				spanId: "",
+				traceId: "",
+				value: { asDouble: 0.67 },
+			},
+			{
+				filteredAttributes: [],
+				timeUnixNano: "1750000000000000000",
+				spanId: "",
+				traceId: "",
+				value: { asDouble: 9.8 },
+			},
+		])
+	})
+
+	it("drops an exemplar whose value is not finite and keeps the sample", () => {
+		const metrics = metricsOf(
+			["# TYPE jobs counter", 'jobs_total 5 # {trace_id="4bf92f3577b34da6a3ce929d0e0e4736"} NaN'].join(
+				"\n",
+			),
+		)
+		const point = at(metricByName(metrics, "jobs_total").sum!.dataPoints, 0)
+		expect(point.asDouble).toBe(5)
+		expect("exemplars" in point).toBe(false)
+	})
+
 	it("groups histogram series by label set (minus le) into one metric", () => {
 		const metrics = metricsOf(
 			[

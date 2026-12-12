@@ -64,7 +64,18 @@
 										],
 										"startTimeUnixNano": "0",
 										"timeUnixNano": "1750000000000000000",
-										"asDouble": 100
+										"asDouble": 100,
+										"exemplars": [
+											{
+												"filteredAttributes": [],
+												"timeUnixNano": "1749999990500000000",
+												"spanId": "00f067aa0ba902b7",
+												"traceId": "4bf92f3577b34da6a3ce929d0e0e4736",
+												"value": {
+													"asDouble": 1
+												}
+											}
+										]
 									}
 								],
 								"aggregationTemporality": 2,
@@ -137,7 +148,25 @@
 										"count": 10,
 										"sum": 42.5,
 										"bucketCounts": [1, 9],
-										"explicitBounds": [0.1]
+										"explicitBounds": [0.1],
+										"exemplars": [
+											{
+												"filteredAttributes": [
+													{
+														"key": "route",
+														"value": {
+															"stringValue": "/x"
+														}
+													}
+												],
+												"timeUnixNano": "1750000000000000000",
+												"spanId": "00f067aa0ba902b7",
+												"traceId": "4bf92f3577b34da6a3ce929d0e0e4736",
+												"value": {
+													"asDouble": 0.05
+												}
+											}
+										]
 									}
 								],
 								"aggregationTemporality": 2

@@ -379,11 +379,11 @@ describe("gateway contract fixture", () => {
 			[
 				"# HELP http_requests Total requests.",
 				"# TYPE http_requests counter",
-				'http_requests_total{code="200"} 100',
+				'http_requests_total{code="200"} 100 # {trace_id="4bf92f3577b34da6a3ce929d0e0e4736",span_id="00f067aa0ba902b7"} 1 1749999990.5',
 				"# TYPE up gauge",
 				"up 1",
 				"# TYPE lat histogram",
-				'lat_bucket{le="0.1"} 1',
+				'lat_bucket{le="0.1"} 1 # {trace_id="4bf92f3577b34da6a3ce929d0e0e4736",span_id="00f067aa0ba902b7",route="/x"} 0.05',
 				'lat_bucket{le="+Inf"} 10',
 				"lat_sum 42.5",
 				"lat_count 10",

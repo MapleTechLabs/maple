@@ -7077,6 +7077,20 @@ mod scraper_contract {
         // scrapeTimeMs 1750000000000 in the fixture context.
         assert_eq!(counter["timestamp"], "2025-06-15 15:06:40.000000000");
         assert_eq!(counter["start_timestamp"], "1970-01-01 00:00:00.000000000");
+        // The scraped exemplar keeps its trace link, value and own timestamp.
+        assert_eq!(
+            counter["exemplars_trace_id"],
+            serde_json::json!(["4bf92f3577b34da6a3ce929d0e0e4736"])
+        );
+        assert_eq!(
+            counter["exemplars_span_id"],
+            serde_json::json!(["00f067aa0ba902b7"])
+        );
+        assert_eq!(counter["exemplars_value"], serde_json::json!([1.0]));
+        assert_eq!(
+            counter["exemplars_timestamp"],
+            serde_json::json!(["2025-06-15 15:06:30.500000000"])
+        );
         // org attribution comes from the gateway, never the scraper.
         assert_eq!(
             counter["resource_attributes"]["maple_org_id"],
@@ -7115,6 +7129,15 @@ mod scraper_contract {
         assert_eq!(histogram["sum"], 42.5);
         assert_eq!(histogram["bucket_counts"], serde_json::json!([1, 9]));
         assert_eq!(histogram["explicit_bounds"], serde_json::json!([0.1]));
+        assert_eq!(
+            histogram["exemplars_trace_id"],
+            serde_json::json!(["4bf92f3577b34da6a3ce929d0e0e4736"])
+        );
+        assert_eq!(histogram["exemplars_value"], serde_json::json!([0.05]));
+        assert_eq!(
+            histogram["exemplars_filtered_attributes"],
+            serde_json::json!([{ "route": "/x" }])
+        );
     }
 }
 /// Rows carry `retention_days`, a frame holds one period and an export batch one.
