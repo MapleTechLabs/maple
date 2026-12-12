@@ -41,6 +41,7 @@ export const snapshotFitsCaps = (snapshot: {
  */
 export const IDENTITY_KEYS = [
 	"workerName",
+	"accountId",
 	"scriptName",
 	"bucketName",
 	"queueName",
@@ -165,7 +166,7 @@ const str = (u: unknown): Option.Option<string> =>
 	typeof u === "string" && u.length > 0 ? Option.some(u) : Option.none()
 const field = (u: unknown, key: string): Option.Option<string> => (isRecord(u) ? str(u[key]) : Option.none())
 
-const identityOf = (attr: unknown): Partial<Record<IdentityKey, string>> =>
+const identityOf = (attr: unknown, resourceType: unknown): Partial<Record<IdentityKey, string>> =>
 	isRecord(attr)
 		? Rec.fromEntries(
 				Arr.map(
@@ -173,6 +174,7 @@ const identityOf = (attr: unknown): Partial<Record<IdentityKey, string>> =>
 						Rec.toEntries(attr),
 						([key, value]) =>
 							identityKeySet.has(key) &&
+							(key !== "accountId" || resourceType === "Cloudflare.Worker") &&
 							((typeof value === "string" && value.length > 0) || typeof value === "number"),
 					),
 					([key, value]) => [key, Str.slice(0, 1024)(String(value))] as const,
@@ -247,7 +249,7 @@ export const snapshotFromAlchemyState = (
 			status: Str.slice(0, 64)(Option.getOrElse(str(r.status), () => "unknown")),
 			...Option.match(service, { onNone: () => ({}), onSome: (s) => ({ service: s }) }),
 			...(release !== undefined && fitsLabel(release) ? { release } : undefined),
-			ids: identityOf(r.attr),
+			ids: identityOf(r.attr, r.resourceType),
 		}
 	})
 

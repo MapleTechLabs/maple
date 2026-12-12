@@ -367,12 +367,10 @@ export const detailOf = (
 		props.context.canReadDeployments && props.context.pinnedNamespace === null && queries.recorded
 			? asData(queries.recorded)
 			: AsyncData.Idle()
+	const records = AsyncData.getOrElse(recorded, () => [])
 	const moreSnapshots =
-		resolved && AsyncData.isSuccess(recorded) && recorded.data.length > model.snapshotLimit
-			? Math.max(
-					0,
-					serviceSnapshots(props, recorded.data, resolved.window).length - model.snapshotLimit,
-				)
+		resolved && records.length > model.snapshotLimit
+			? Math.max(0, serviceSnapshots(props, records, resolved.window).length - model.snapshotLimit)
 			: 0
 	return {
 		serviceName: props.serviceName,

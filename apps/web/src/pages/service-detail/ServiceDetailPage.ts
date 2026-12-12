@@ -270,14 +270,13 @@ const ServiceDetailDef = Html.component({
 			queryMany: ReadDeployment,
 			args: (state) =>
 				onTab(state, HEADER_TABS, (window) => {
-					const list = state.queries.recorded
 					if (
 						!state.props.context.canReadDeployments ||
-						state.props.context.pinnedNamespace !== null ||
-						!AsyncResult.isSuccess(list)
+						state.props.context.pinnedNamespace !== null
 					)
 						return []
-					const relevant = serviceSnapshots(state.props, list.value, window)
+					const records = AsyncData.getOrElse(asData(state.queries.recorded), () => [])
+					const relevant = serviceSnapshots(state.props, records, window)
 					return Arr.map(Arr.take(relevant, state.model.snapshotLimit), (d) => ({
 						orgId: state.props.context.orgId,
 						id: d.id,

@@ -77,11 +77,11 @@ const detailData = (answers: DetailAnswers, nowMs: number) =>
 			answer(isBeforeSide(answers, input.endTime) ? answers.deployBefore : answers.deployAfter),
 		),
 		ReadDeployment.toLayer(({ id }) => {
-			const fleet = fleetDeployment()
+			const fleet = fleetDeployment(nowMs)
 			const detail = id === fleet.id ? fleet : deploymentDetail(id)
 			return detail ? Effect.succeed(detail) : Effect.fail(FAILURE)
 		}),
-		ListDeployments.toLayer(() => Effect.succeed([fleetDeployment(), ...deploymentsList])),
+		ListDeployments.toLayer(() => Effect.succeed([fleetDeployment(nowMs), ...deploymentsList])),
 		GetServiceDeploys.toLayer(() => answer(answers.deploys)),
 		GetShippedDeploys.toLayer(() => answer(answers.shipped)),
 		GetServiceUsage.toLayer(() => answer(answers.usage)),

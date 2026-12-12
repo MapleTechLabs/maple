@@ -8,7 +8,7 @@ import { Schema } from "effect"
 import type { MapBundle } from "../pages/service-map/data"
 
 // `/lab/service-map-runtimes`: the fleet topology over one hour. `fleet-web` and `fleet-worker`
-// call `fleet-api` (Google Cloud Run), which reads Postgres. No Kubernetes anywhere.
+// call `fleet-api` (Google Cloud Run), which reads Postgres. The web Worker also calls a gateway.
 
 const DURATION_SECONDS = 3600
 const name = Schema.decodeSync(ServiceName)
@@ -43,7 +43,7 @@ const overview = (serviceName: string, spanCount: number, errorRate: number, p50
 const platform = (
 	serviceName: string,
 	row: Readonly<{
-		platform: "gcp" | "web" | "unknown"
+		platform: MapBundle["platforms"][number]["platform"]
 		cloudPlatform: string
 		cloudProvider: string
 		faasName: string
@@ -64,6 +64,7 @@ const platform = (
 
 export const MAP_RUNTIMES_BUNDLE: MapBundle = {
 	edges: [
+		{ sourceService: "fleet-web", targetService: "fleet-gateway", ...edgeStats(22_400, 18, 8.7, 120) },
 		{ sourceService: "fleet-web", targetService: "fleet-api", ...edgeStats(98_200, 140, 21.4, 920) },
 		{ sourceService: "fleet-worker", targetService: "fleet-api", ...edgeStats(44_100, 52, 28.9, 1_310) },
 	],
@@ -79,6 +80,7 @@ export const MAP_RUNTIMES_BUNDLE: MapBundle = {
 	dbEdgesTimedOut: false,
 	overview: [
 		overview("fleet-web", 128_400, 0.0011, 42),
+		overview("fleet-gateway", 22_400, 0.0008, 7),
 		overview("fleet-api", 151_480, 0.0023, 18),
 		overview("fleet-worker", 61_900, 0.0009, 35),
 	],
@@ -96,19 +98,27 @@ export const MAP_RUNTIMES_BUNDLE: MapBundle = {
 			},
 		}),
 		platform("fleet-worker", {
-			platform: "gcp",
-			cloudPlatform: "gcp_cloud_run",
-			cloudProvider: "gcp",
-			faasName: "fleet-worker",
+			platform: "unknown",
+			cloudPlatform: "aws_ecs",
+			cloudProvider: "aws",
+			faasName: "",
 			runtime: "go",
 			identity: { consumerSpans: 42_000, classifiedSpans: 61_900 },
 		}),
+		platform("fleet-gateway", {
+			platform: "cloudflare",
+			cloudPlatform: "cloudflare_workers",
+			cloudProvider: "cloudflare",
+			faasName: "example-gateway",
+			runtime: "javascript",
+			identity: { serverSpans: 22_400, classifiedSpans: 22_400 },
+		}),
 		platform("fleet-web", {
-			platform: "web",
-			cloudPlatform: "",
-			cloudProvider: "",
-			faasName: "",
-			runtime: "browser",
+			platform: "cloudflare",
+			cloudPlatform: "cloudflare_workers",
+			cloudProvider: "cloudflare",
+			faasName: "example-site",
+			runtime: "javascript",
 			identity: { scopeNames: ["next.js"], serverSpans: 30_000, classifiedSpans: 128_400 },
 		}),
 	],
@@ -128,10 +138,10 @@ export const MAP_RUNTIMES_BUNDLE: MapBundle = {
 		},
 		{
 			serviceName: Schema.decodeSync(ServiceName)("fleet-worker"),
-			kind: "cloudRun",
+			kind: "ecs",
 			account: "fleet-prod",
-			region: "europe-west1",
-			cluster: "",
+			region: "eu-west-1",
+			cluster: "fleet",
 			railwayServiceId: "",
 			railwayEnvironmentId: "",
 			railwayEnvironmentName: "",

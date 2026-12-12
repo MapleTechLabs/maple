@@ -125,9 +125,14 @@ function serviceRow(
 	)
 	const rate = delta(h, metric(r.before, errors), metric(r.after, errors), r.errorsUp)
 	const p95 = delta(h, metric(r.before, latency), metric(r.after, latency), r.slower)
+	const spanCount = formatNumber(r.after.spans)
 	const spans = h.a
-		.attrs({ href: traces(), class: link, "aria-label": "View traces for " + r.service })
-		.children(formatNumber(r.after.spans), compact ? " spans ↗" : " ↗")
+		.attrs({
+			href: traces(),
+			class: link,
+			"aria-label": spanCount + " spans · View traces for " + r.service,
+		})
+		.children(spanCount, compact ? " spans ↗" : " ↗")
 	if (compact)
 		return h.li
 			.key(r.service)
@@ -178,7 +183,7 @@ export function RolloutPanel(
 	if (targets.length > 200) return message("This snapshot exceeds the 200-service verification limit.")
 	const width = w.end - w.finish
 	const refresh = Button(h, { variant: "outline", size: "sm" }, ["Refresh"]).on("click", Msg.ClickedRetry())
-	if (width <= 0 || !AsyncResult.isSuccess(result))
+	if (width <= 0 || !AsyncResult.isSuccess(result) || result.waiting)
 		return Panel(h).children(
 			PanelHeader(h, {
 				title: "Service health",

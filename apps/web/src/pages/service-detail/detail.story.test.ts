@@ -508,7 +508,7 @@ describe("service detail Overview", () => {
 					id: DeploymentId.make("0000000" + i + "-0000-4000-8000-000000000000"),
 					stack: "run-" + i,
 					has_snapshot: i <= 4,
-					resource_count: i <= 4 ? 4 : 0,
+					resource_count: i <= 4 ? 5 : 0,
 					edge_count: i <= 4 ? 2 : 0,
 					started_at: "2026-10-01T10:00:00Z",
 					finished_at: "2026-10-01T10:01:00Z",
@@ -571,6 +571,11 @@ describe("service detail Overview", () => {
 				s.expect(Locator.text("Recorded deploys")).toExist()
 				const key = { orgId: base.context.orgId, id: d.id }
 				s.loaded("snapshots", key, d)
+				s.loadFailed("recorded", toLoadFailure("offline"))
+				s.expect(
+					Locator.text("Couldn't refresh recorded deployments. Showing previous results."),
+				).toExist()
+				s.expect(Locator.text("Cloud Run service · fleet/prd")).toExist()
 				s.loadFailed("snapshots", key, toLoadFailure("offline"))
 				s.expect(
 					Locator.text("Couldn't refresh deployment resources. Showing previous results."),

@@ -68,11 +68,18 @@ describe("deployments page", () => {
 						p95Ms: 35,
 						lastRevision: "prev",
 					}
-					s.loaded("traffic", {
+					const traffic = {
 						before: [baseline],
 						after: [{ ...baseline, errors: 8, errorTypes: ["TimeoutError"], matched: 85 }],
-					})
+					}
+					s.loaded("traffic", traffic, { waiting: true })
+					s.expect(Locator.text("Checking traffic on each service…")).toExist()
+					s.expect(Locator.text("Partial rollout")).toBeAbsent()
+					s.loaded("traffic", traffic)
 					s.expect(Locator.text("Partial rollout")).toExist()
+					s.expect(
+						HtmlLocator.role("link", { name: "100 spans · View traces for shop-api" }),
+					).toExist()
 					s.expect(Locator.text("Errors up")).toExist()
 					s.expect(Locator.text("New · TimeoutError ↗")).toExist()
 					s.expect(Locator.text("1 resource with no recorded runtime binding")).toExist()

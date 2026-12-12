@@ -26,7 +26,7 @@ const MINUTELY_RETENTION_MS = 89 * 24 * 3_600_000
 
 type Version = (typeof ServiceDeploymentsOutput.Type)["versions"][number]
 
-const shortSha = (sha: string) => (sha.length > 12 ? Str.slice(0, 12)(sha) : sha)
+const shortSha = (sha: string) => (/^(?:[a-f0-9]{40}|[a-f0-9]{64})$/i.test(sha) ? Str.slice(0, 12)(sha) : sha)
 
 const groupKey = (v: { readonly service: string; readonly environment: string }) =>
 	`${v.service}\u0000${v.environment}`

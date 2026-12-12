@@ -14,11 +14,12 @@ import {
 	resourceKind,
 } from "../../kit/deployment-resources"
 import { layoutMarkerLabels, markerCount } from "../../kit/service-metrics/marker-layout"
+import { MAP_RUNTIMES_BUNDLE } from "../../lab/service-map-runtimes-fixture"
 import { compareTopology, costOwner, unboundResources } from "../../kit/deployment-topology"
 import { recordedMarkers, serviceRecords } from "../service-detail/recorded-deploys"
 import { rolloutRows, rolloutTargets, rolloutWindow } from "./rollout"
 
-const d = fleetDeployment()
+const d = fleetDeployment(Date.UTC(2026, 9, 24, 15))
 const before = {
 	service: "fleet-api",
 	spans: 100,
@@ -77,6 +78,11 @@ describe("service resource identity", () => {
 })
 
 describe("rollout evidence", () => {
+	it("places the fleet attempt in the rollout lab's current hour", () => {
+		const attempt = fleetDeployment()
+		expect(Date.parse(attempt.started_at ?? "")).toBeGreaterThan(DEPLOYMENTS_NOW_MS - 3_600_000)
+		expect(Date.parse(attempt.finished_at)).toBeLessThan(DEPLOYMENTS_NOW_MS)
+	})
 	it("clips both windows to elapsed time, adjacent retries and overlapping attempts", () => {
 		const [failed] = deploymentsList
 		assert.isDefined(failed)
@@ -171,7 +177,7 @@ describe("rollout evidence", () => {
 			status: "updated",
 			service: "api",
 			fqn: "api",
-			ids: { workerName: "back-api" },
+			ids: { workerName: "back-api", accountId: "account-b" },
 		}
 		const target = { ...d, stack: "backend", snapshot: { ...d.snapshot, resources: [worker], edges: [] } }
 		const source = {
@@ -179,22 +185,55 @@ describe("rollout evidence", () => {
 			stack: "frontend",
 			snapshot: {
 				...d.snapshot,
-				resources: [{ ...worker, fqn: "web", service: "web", ids: { workerName: "front" } }],
+				resources: [
+					{
+						...worker,
+						fqn: "web",
+						service: "web",
+						ids: { workerName: "front", accountId: "account-b" },
+					},
+				],
 				edges: [{ from: "web", to: "external:worker/back-api", kind: "service" as const }],
 			},
 		}
 		const call = { sourceService: "web", targetService: "api" }
+		const other = {
+			...target,
+			snapshot: {
+				...target.snapshot,
+				resources: [{ ...worker, ids: { ...worker.ids, accountId: "account-a" } }],
+			},
+		}
+		const legacy = {
+			...source,
+			snapshot: {
+				...source.snapshot,
+				resources: [{ ...worker, fqn: "web", service: "web", ids: { workerName: "front" } }],
+			},
+		}
+		expect(compareTopology([source, other], [call], []).both).toEqual([])
+		expect(compareTopology([legacy, target], [call], []).both).toEqual([])
+		expect(compareTopology([source, other, target], [call], []).both).toEqual([call])
 		expect(compareTopology([source, target], [call], []).both).toEqual([call])
 		expect(compareTopology([source, { ...target, environment: "staging" }], [call], []).both).toEqual([])
 		expect(compareTopology([source, target, { ...target, stack: "other" }], [call], []).both).toEqual([])
 	})
 	it("separates direct calls from wiring, avoids guessing shared ownership and surfaces unbound storage", () => {
-		const a = { sourceService: "fleet-web", targetService: "fleet-api" }
-		const b = { sourceService: "fleet-worker", targetService: "fleet-api" }
-		expect(compareTopology([d], [a, b], ["fleet-web", "fleet-api", "fleet-worker"])).toEqual({
-			both: [a],
-			idle: [{ sourceService: "fleet-api", targetService: "fleet-search" }],
-			observedOnly: [b],
+		const { edges, overview } = MAP_RUNTIMES_BUNDLE
+		const calls = Arr.map(edges, ({ sourceService, targetService }) => ({ sourceService, targetService }))
+		expect(
+			compareTopology(
+				[d],
+				calls,
+				Arr.map(overview, (s) => s.serviceName),
+			),
+		).toEqual({
+			both: [{ sourceService: "fleet-web", targetService: "fleet-gateway" }],
+			idle: [{ sourceService: "fleet-gateway", targetService: "fleet-search" }],
+			observedOnly: [
+				{ sourceService: "fleet-web", targetService: "fleet-api" },
+				{ sourceService: "fleet-worker", targetService: "fleet-api" },
+			],
 			quiet: ["fleet-search"],
 		})
 		const shop = deploymentDetail(deploymentsList[0]?.id ?? "")

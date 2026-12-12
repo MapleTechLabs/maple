@@ -247,7 +247,7 @@ describe("service_deployments", () => {
 								stage: "prd",
 								environment: "production",
 								services: [i <= 6 ? "checkout" : "checkout-worker"],
-								release: "run-" + i,
+								release: i === 6 ? "release-2026-10-01-green" : "run-" + i,
 							})
 							.pipe(Effect.andThen(TestClock.adjust("1 second"))),
 					{ discard: true },
@@ -261,12 +261,13 @@ describe("service_deployments", () => {
 		})
 		const output = Schema.decodeUnknownSync(ServiceDeploymentsOutput)(result.structuredContent)
 		expect(Arr.map(output.recorded ?? [], (r) => r.release)).toEqual([
-			"run-6",
+			"release-2026-10-01-green",
 			"run-5",
 			"run-4",
 			"run-3",
 			"run-2",
 		])
+		expect(markdown(result)).toContain("release-2026-10-01-green")
 		expect(output.recordedTruncated).toBe(true)
 		expect(markdown(result)).toContain("showing the latest 5 matches")
 	})

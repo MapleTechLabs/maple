@@ -86,7 +86,7 @@ const state = (overrides: { apiVersion?: string; withSandbox?: boolean; webStatu
 		resourceType: "Cloudflare.ApiToken.AccountApiToken",
 		fqn: "token",
 		status: "created",
-		attr: { value: SECRETS.token, tokenId: "t1" },
+		attr: { value: SECRETS.token, tokenId: "t1", accountId: "other-account" },
 	},
 	"app/prd/output": { url: "https://app.example.com" },
 })
@@ -96,10 +96,14 @@ describe("snapshotFromAlchemyState", () => {
 		const out = JSON.stringify(snapshotFromAlchemyState(state()).snapshot)
 		for (const secret of Rec.values(SECRETS)) expect(out).not.toContain(secret)
 		expect(out).not.toContain("STRIPE_KEY")
+		expect(out).not.toContain("other-account")
 	})
 
 	it("resolves Worker bindings and queue consumers to the resources the stack owns", () => {
 		const { snapshot, skipped } = snapshotFromAlchemyState(state())
+		expect(snapshot.resources).toContainEqual(
+			expect.objectContaining({ fqn: "api", ids: expect.objectContaining({ accountId: "acc_1" }) }),
+		)
 		const edges = Arr.filter(snapshot.edges, (e) => e.kind !== "depends_on")
 		expect(edges).toEqual(
 			expect.arrayContaining([

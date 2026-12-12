@@ -70,7 +70,7 @@ const mapData = (answers: MapAnswers) =>
 			Effect.succeed({ window: MAP_WINDOW, facetsWindow: MAP_FACETS_WINDOW, nowMs: MAP_NOW }),
 		),
 		GetServiceMapFacets.toLayer(() => answered(answers.facets, (facets) => facets)),
-		ReadTopology.toLayer(() => Effect.succeed([fleetDeployment()])),
+		ReadTopology.toLayer(() => Effect.succeed([fleetDeployment(MAP_NOW)])),
 		GetServiceMapBundle.toLayer(() => answered(answers.bundle, (bundle) => new MapBundleBox(bundle))),
 		GetServiceMapCloudflare.toLayer(() => Effect.succeed(new CloudflareStatsBox({ services: [] }))),
 		GetServiceMapPlanetScale.toLayer(() => Effect.succeed(new PlanetScaleStatsBox({ databases: [] }))),
