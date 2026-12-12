@@ -370,6 +370,24 @@ fn summary_point_rows(point: &SummaryDataPoint) -> usize {
 
 /// The attribute a quantile's gauge row is told apart by.
 pub(crate) const QUANTILE_ATTR: &str = "quantile";
+
+/// Prometheus's prefix for a label that collides with one it writes itself.
+const EXPORTED_PREFIX: &str = "exported_";
+
+/// The key a summary point's own `quantile` attribute moves to on its quantile rows, so two
+/// points that differ only by it stay apart: `exported_quantile`, prefixed again until it is free.
+/// `None` when the point has no such attribute.
+pub(crate) fn displaced_quantile_key(attributes: &[KeyValue]) -> Option<String> {
+    let taken = |key: &str| attributes.iter().any(|kv| kv.key == key);
+    if !taken(QUANTILE_ATTR) {
+        return None;
+    }
+    let mut key = format!("{EXPORTED_PREFIX}{QUANTILE_ATTR}");
+    while taken(&key) {
+        key.insert_str(0, EXPORTED_PREFIX);
+    }
+    Some(key)
+}
 pub(crate) const SUMMARY_COUNT_SUFFIX: &str = "_count";
 const SUMMARY_SUM_SUFFIX: &str = "_sum";
 
@@ -1062,7 +1080,7 @@ impl<'a> SummaryNames<'a> {
 }
 
 /// A summary point's quantile `index` as a gauge point of the metric itself, told apart by
-/// its `quantile` attribute.
+/// its `quantile` attribute. A `quantile` the sender set is kept under `displaced_quantile_key`.
 fn quantile_row<'a>(
     index: usize,
     point: &'a SummaryDataPoint,
@@ -1072,7 +1090,11 @@ fn quantile_row<'a>(
     let quantile = &point.quantile_values[index];
     let mut row = metric_row(metric, context, &summary_parts(point));
     let label = Value::String(quantile.quantile.to_string());
-    row.metric_attributes.insert(QUANTILE_ATTR.to_owned(), label);
+    let displaced = displaced_quantile_key(point.attributes.as_slice());
+    let own = row.metric_attributes.insert(QUANTILE_ATTR.to_owned(), label);
+    if let (Some(key), Some(own)) = (displaced, own) {
+        row.metric_attributes.insert(key, own);
+    }
     row.value = Some(quantile.value);
     row
 }
@@ -1184,11 +1206,16 @@ pub(super) fn encode_metrics(
                         }
                     }
                     Some(metric::Data::Summary(summary)) => {
-                        let names = SummaryNames::of(metric);
+                        // Built for the first count or sum row of this piece: an empty summary,
+                        // or a piece holding only quantile rows, reserves nothing for them.
+                        let names = std::cell::OnceCell::new();
                         for point in &summary.data_points {
                             for row in range.within(summary_point_rows(point)) {
                                 let (buffer, row) = match row {
-                                    0 | 1 => (&mut sums, names.total_row(row, point, &context)),
+                                    0 | 1 => {
+                                        let names = names.get_or_init(|| SummaryNames::of(metric));
+                                        (&mut sums, names.total_row(row, point, &context))
+                                    }
                                     _ => (&mut gauges, quantile_row(row - 2, point, metric, &context)),
                                 };
                                 buffer.push(&row)?;

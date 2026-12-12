@@ -1127,7 +1127,9 @@ fn a_log_with_only_severity_text_gets_the_number_the_text_names() {
     let request = log_records_request(records.collect());
     let (frames, _) = encode_logs(&test_cfg().datasources, "org_1", &request).unwrap();
 
-    for (row, (_, text, expected)) in log_rows(&frames).iter().zip(cases) {
+    let rows = log_rows(&frames);
+    assert_eq!(rows.len(), cases.len());
+    for (row, (_, text, expected)) in rows.iter().zip(cases) {
         assert_eq!(row["severity_number"], expected, "severity text {text:?}");
         // The text is stored as it was sent.
         assert_eq!(row["severity_text"], text);
@@ -3941,6 +3943,42 @@ fn a_summary_is_stored_whole_however_its_rows_fall_into_pieces() {
     };
     for datasource in ["metrics_sum", "metrics_gauge"] {
         assert_eq!(joined(&split, datasource), joined(&whole, datasource), "{datasource}");
+    }
+}
+
+#[test]
+fn a_summary_points_own_quantile_attribute_is_kept_beside_the_generated_one() {
+    let labelled = |region: &str| {
+        let mut point = summary_point(1, 1.0, &[(0.5, 0.25)]);
+        point.attributes.push(string_kv("quantile", region));
+        point
+    };
+    let request = summary_request(vec![labelled("east"), labelled("west")]);
+    let (frames, _) = encode_metrics(&test_cfg().datasources, "org_1", &request).unwrap();
+    let attributes = |datasource: &str| -> Vec<Value> {
+        let rows = rows_of(&frames, datasource);
+        rows.iter().map(|row| row["metric_attributes"].clone()).collect()
+    };
+    // Two points that differ only by their own `quantile` stay two series.
+    let expected = ["east", "west"]
+        .map(|region| json!({"rpc.method": "Get", "quantile": "0.5", "exported_quantile": region}));
+    assert_eq!(attributes("metrics_gauge"), expected);
+    // The count and the sum get no generated quantile, so theirs stays as sent.
+    let sent = ["east", "east", "west", "west"].map(|region| json!({"rpc.method": "Get", "quantile": region}));
+    assert_eq!(attributes("metrics_sum"), sent);
+
+    // The key it moves to is taken too: prefixed again, and every row still fits its reserve.
+    let quantiles: Vec<(f64, f64)> = (0..200_u32).map(|q| (f64::from(q) / 200.0, 1.0)).collect();
+    let mut crowded = summary_point(1, 1.0, &quantiles);
+    crowded.attributes = vec![string_kv("quantile", "east"), string_kv("exported_quantile", "kept")];
+    let request = summary_request(vec![crowded]);
+    let (frames, _) = encode_metrics(&test_cfg().datasources, "org_1", &request).unwrap();
+    let gauges = rows_of(&frames, "metrics_gauge");
+    assert_eq!(gauges.len(), 200);
+    for row in &gauges {
+        let attributes = &row["metric_attributes"];
+        assert_eq!(attributes["exported_exported_quantile"], "east");
+        assert_eq!(attributes["exported_quantile"], "kept");
     }
 }
 

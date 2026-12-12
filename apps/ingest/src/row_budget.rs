@@ -759,12 +759,16 @@ pub fn metric_plan(
                             let total = row.json + suffix + 1 + FLOAT_JSON + INT_JSON;
                             tally.row(RowKind::Sum, total, work);
                             tally.row(RowKind::Sum, total, work);
+                            // A `quantile` the sender set moves to a second, longer key.
+                            let moved = telemetry::displaced_quantile_key(&data.attributes)
+                                .map(|key| key.len() as u64);
+                            let moved_work = moved.map_or(0, |key| MAP_ENTRY + key + 16);
                             for quantile in &data.quantile_values {
                                 // Its `quantile` attribute: the key, the text and their punctuation.
                                 let label = display_len(quantile.quantile);
                                 let key = telemetry::QUANTILE_ATTR.len() as u64;
-                                let json = row.json + FLOAT_JSON + key + 6 + label;
-                                let work = work + MAP_ENTRY + key + 2 * label + 16;
+                                let json = row.json + FLOAT_JSON + key + 6 + label + moved.unwrap_or(0);
+                                let work = work + MAP_ENTRY + key + 2 * label + 16 + moved_work;
                                 tally.row(RowKind::Gauge, json, work);
                             }
                         }
