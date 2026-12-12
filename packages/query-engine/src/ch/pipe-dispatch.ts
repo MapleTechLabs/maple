@@ -246,6 +246,11 @@ export function compilePipeQuery(
 ): PipeCompiled | undefined {
 	const orgId = params.org_id
 	const str = (key: string) => paramText(params[key])
+	// One namespace as written (a comma in it is not a separator), else the `namespaces` list.
+	const namespacesParam = (): Array<string> | undefined => {
+		const exact = str("service_namespace")
+		return exact === undefined ? splitCsv(str("namespaces")) : [exact]
+	}
 	const rawStartTime = str("start_time")
 	const rawEndTime = str("end_time")
 
@@ -660,7 +665,7 @@ export function compilePipeQuery(
 							serviceOverviewQuery({
 								serviceName: str("service_name"),
 								environments: splitCsv(str("environments")),
-								namespaces: splitCsv(str("namespaces")),
+								namespaces: namespacesParam(),
 								commitShas: splitCsv(str("commit_shas")),
 							}),
 							{ orgId, startTime, endTime },
@@ -676,7 +681,7 @@ export function compilePipeQuery(
 							serviceOverviewQuery({
 								serviceName: str("service_name"),
 								environments: splitCsv(str("environments")),
-								namespaces: splitCsv(str("namespaces")),
+								namespaces: namespacesParam(),
 								commitShas: splitCsv(str("commit_shas")),
 							}),
 							{

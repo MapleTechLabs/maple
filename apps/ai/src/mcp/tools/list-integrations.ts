@@ -81,11 +81,32 @@ const nextFor = (integration: Output["integrations"][number]): ReadonlyArray<Nex
 				),
 			]
 		case "gcp":
-			return [doc.next("list_metrics", {}, "the Cloud Monitoring metrics the connector delivers")]
+			return [
+				doc.next(
+					"list_infra",
+					{ kind: "gcp_workloads" },
+					"Cloud Run, Cloud Functions, GKE, Compute Engine, Cloud SQL, Pub/Sub and load balancer workloads with their metrics",
+				),
+				doc.next("list_metrics", {}, "the Cloud Monitoring metrics the connector delivers"),
+			]
 		case "aws":
-			return [doc.next("list_metrics", {}, "the CloudWatch metrics the metric stream delivers")]
+			return [
+				doc.next(
+					"list_infra",
+					{ kind: "aws_resources" },
+					"ECS, EC2, load balancer, RDS, Lambda and SQS resources, what needs a look first",
+				),
+				doc.next("list_metrics", {}, "the CloudWatch metrics the metric stream delivers"),
+			]
 		case "supabase":
-			return [doc.next("list_metrics", {}, "the project metrics the managed scrape delivers")]
+			return [
+				doc.next(
+					"list_infra",
+					{ kind: "supabase_projects" },
+					"Supabase projects' CPU, memory, data volume, connections and API errors",
+				),
+				doc.next("list_metrics", {}, "the project metrics the managed scrape delivers"),
+			]
 		// Fleet feeds the audit log and Security Center, which are admin pages with no tool.
 		case "fleet":
 		case "chat":

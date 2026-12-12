@@ -1,5 +1,6 @@
 import { afterAll, beforeAll, describe, expect, it } from "vitest"
-import { Schema, Array as Arr, String as Str } from "effect"
+import { Option, Schema, Array as Arr, String as Str } from "effect"
+import { resourceFilterOf, tracesCall } from "../../lib/infra-pivots"
 import { DiagnoseServiceOutput, InspectInfraOutput, ListInfraOutput } from "@maple/domain/mcp-outputs"
 import type { McpToolResult } from "../types"
 import { installFakeWarehouse, restoreWarehouse, type FixtureRule } from "../../__evals__/fake-warehouse"
@@ -169,6 +170,89 @@ describe("inspect_infra", () => {
 		expect(text).toContain("then fell to")
 		expect(text).toContain("OOMKilled")
 		expect(text).not.toContain("the termination reason is not collected")
+	})
+
+	it("offers the traces, services and logs of a pod with its resource filter filled in", async () => {
+		const text = markdown(await call("inspect_infra", { kind: "pod", name: INFRA_WORLD.oomPod }))
+		const filter = `attribute_key="k8s.pod.name" attribute_value="${INFRA_WORLD.oomPod}"`
+		expect(text).toContain(`search_traces ${filter} start_time="${WINDOW.start_time}"`)
+		expect(text).toContain(`query_data source="traces" kind="breakdown" group_by="service" ${filter}`)
+		expect(text).toContain(`query_data source="logs" kind="timeseries" group_by="severity" ${filter}`)
+		// The log entries themselves, on the pod and its namespace.
+		expect(text).toContain(
+			String.raw`search_logs attribute_filters="[{\"key\":\"k8s.pod.name\",\"value\":\"${INFRA_WORLD.oomPod}\",\"scope\":\"resource\"},{\"key\":\"k8s.namespace.name\",\"value\":\"shop\",\"scope\":\"resource\"}]" start_time="${WINDOW.start_time}"`,
+		)
+		// The same pod name can exist in another namespace: the query_data calls add it too.
+		expect(text).toContain(
+			String.raw`attribute_filters="[{\"key\":\"k8s.namespace.name\",\"value\":\"shop\",\"scope\":\"resource\"}]"`,
+		)
+		expect(text).toContain("matches this name in every namespace; the calls below add k8s.namespace.name")
+		// The reason names the peak, so the agent knows which part of the window to read.
+		expect(text).toContain("traces of spans that ran on this pod around the memory % of limit peak")
+	})
+
+	it("names a host, a node and a container by their own resource attribute", async () => {
+		const host = markdown(await call("inspect_infra", { kind: "host", name: INFRA_WORLD.hotHost }))
+		expect(host).toContain(
+			`search_traces attribute_key="host.name" attribute_value="${INFRA_WORLD.hotHost}"`,
+		)
+		const node = markdown(await call("inspect_infra", { kind: "node", name: INFRA_WORLD.hotNode }))
+		expect(node).toContain(
+			`search_traces attribute_key="k8s.node.name" attribute_value="${INFRA_WORLD.hotNode}"`,
+		)
+		expect(node).toContain("services running on this node, by span count")
+		const container = markdown(
+			await call("inspect_infra", { kind: "container", name: INFRA_WORLD.hotContainer }),
+		)
+		// The collector reported this container's id, which does not repeat across hosts as a name does.
+		expect(container).toContain('search_traces attribute_key="container.id" attribute_value="c0ffee9"')
+		expect(container).not.toContain('attribute_key="container.name"')
+	})
+
+	it("falls back to a container's name and host when no id was reported", () => {
+		const named = Option.getOrThrow(
+			resourceFilterOf({ kind: "container", name: "web", host: "docker-01", details: {} }),
+		)
+		expect([named.key, named.value, named.within?.key, named.within?.value]).toEqual([
+			"container.name",
+			"web",
+			"host.name",
+			"docker-01",
+		])
+		const identified = Option.getOrThrow(
+			resourceFilterOf({
+				kind: "container",
+				name: "web",
+				host: "docker-01",
+				details: { "container id": "abc123" },
+			}),
+		)
+		expect([identified.key, identified.value, identified.within]).toEqual([
+			"container.id",
+			"abc123",
+			undefined,
+		])
+	})
+
+	it("offers the traces of the hot pod a list flags, and none in an overview", async () => {
+		const flagged = markdown(await call("list_infra", { kind: "pods", status: "at_limit" }))
+		expect(flagged).toContain(
+			`search_traces attribute_key="k8s.pod.name" attribute_value="${INFRA_WORLD.oomPod}"`,
+		)
+		// A list has no narrowed call after this one, so it points at the tool that has them.
+		expect(flagged).toContain("inspect_infra on it gives calls narrowed by k8s.namespace.name")
+		expect(flagged).not.toContain("the calls below add")
+		// inspect_infra reads a node by name alone, so a node row does not promise its calls narrow.
+		const node = Option.map(
+			resourceFilterOf({ kind: "node", name: INFRA_WORLD.hotNode, cluster: INFRA_WORLD.cluster }),
+			(filter) => tracesCall(filter, WINDOW, "traces").why,
+		)
+		expect(Option.getOrNull(node)).toBe(
+			"traces (matches this name in every cluster; query_data attribute_filters on k8s.cluster.name narrows it)",
+		)
+		expect(markdown(await call("list_infra", { limit: 4 }))).not.toContain("search_traces")
+		// A container row has a name that repeats across hosts and no id: no traces call from the list.
+		expect(markdown(await call("list_infra", { kind: "containers" }))).not.toContain("search_traces")
 	})
 
 	it("points at list_infra when the name does not exist", async () => {

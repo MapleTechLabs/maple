@@ -16,6 +16,7 @@ import { finiteOrZero, isoBucket, leftUTF8 } from "@maple/query-engine/ch/format
 import * as Datasources from "@maple/domain/tinybird/datasources"
 import { orgIdParam, utcSecondsParam } from "@maple/query-engine/ch/tables"
 import type { DateTime } from "effect"
+import { SUPABASE_PROJECT_LIMIT } from "./supabase-infra"
 
 /** The `service.name` on every Supabase log record and scrape target. */
 export const SUPABASE_SERVICE_NAME = "supabase"
@@ -239,7 +240,7 @@ export function supabaseLogsProjectsSummarySQL() {
 		.where(($) => [...supabaseLogsWindow($), projectRefOf($).neq("")])
 		.groupBy("projectRef")
 		.orderBy(["projectRef", "asc"])
-		.limit(1000)
+		.limit(SUPABASE_PROJECT_LIMIT)
 		.format("JSON")
 }
 

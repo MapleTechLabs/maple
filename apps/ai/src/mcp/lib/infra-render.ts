@@ -1,10 +1,10 @@
 /** Markdown for infrastructure rows: one table layout per kind, shared by list_infra and inspect_infra. */
-import type { InfraEntityRow, InfraKind, InfraKindSection } from "@maple/domain/mcp-outputs"
+import type { InfraEntityRow, InfraKind, InfraKindSection, InfraReading } from "@maple/domain/mcp-outputs"
 import { formatDurationFromMs, formatNumber, formatPercent, tableCell } from "./format"
 import { doc, type DocBlock } from "./tool-doc"
 import { HOT_THRESHOLD, LIMIT_THRESHOLD, pressure } from "./infra"
 import { parseWarehouseDateTime } from "@maple/query-engine"
-import { Array as Arr } from "effect"
+import { Array as Arr, Option, String as Str } from "effect"
 
 /** "21:54 to 22:54 UTC (1 hour)": the window with its length, so a default is visible. */
 export const windowText = (range: { readonly start: string; readonly end: string }): string => {
@@ -31,6 +31,9 @@ export const KIND_NOUN = {
 	railway_services: "Railway services",
 	planetscale_databases: "PlanetScale databases",
 	vercel_projects: "Vercel projects",
+	aws_resources: "AWS resources",
+	gcp_workloads: "Google Cloud workloads",
+	supabase_projects: "Supabase projects",
 } as const satisfies Record<InfraKind, string>
 
 /** The `inspect_infra` kind for a `list_infra` kind. */
@@ -45,6 +48,9 @@ export const ENTITY_KIND = {
 	railway_services: "railway_service",
 	planetscale_databases: "planetscale_database",
 	vercel_projects: "vercel_project",
+	aws_resources: "aws_resource",
+	gcp_workloads: "gcp_workload",
+	supabase_projects: "supabase_project",
 } as const satisfies Record<InfraKind, string>
 
 /** Bytes as KiB..TiB, for bandwidth and memory. */
@@ -93,7 +99,7 @@ export const formatUptime = (seconds: number | undefined): string => {
 const pressureText = (kind: InfraKind, resource: string, level: number): string => {
 	if (kind === "hosts")
 		return resource === "disk" ? `disk ${pct(level)} full` : `${resource} ${pct(level)} avg`
-	if (kind === "planetscale_databases")
+	if (kind === "planetscale_databases" || kind === "supabase_projects")
 		return resource === "disk" ? `storage ${pct(level)} full` : `${resource} peaked at ${pct(level)}`
 	const ofLimit = kind === "containers" ? "" : " of limit"
 	return kind === "workloads"
@@ -112,6 +118,8 @@ export const statusOf = (row: InfraEntityRow, kind: InfraKind): string => {
 				? `${what}: ${pct(rate)}`
 				: ""
 	}
+	// AWS rows carry the page's own judgement; Google Cloud rows are not judged.
+	if (kind === "aws_resources" || kind === "gcp_workloads") return row.attention ?? ""
 	if (row.unbounded) return "no limits set"
 	const resources: ReadonlyArray<readonly [string, number | undefined]> = [
 		["memory", row.memoryPeak ?? row.memory],
@@ -133,6 +141,46 @@ export const statusOf = (row: InfraEntityRow, kind: InfraKind): string => {
 		", ",
 	)}${restarts}`
 }
+
+const readingValue = (unit: InfraReading["unit"], value: number): string => {
+	switch (unit) {
+		case "fraction":
+			return pct(value)
+		case "bytes":
+			return formatBytes(value)
+		case "ms":
+			return ms(value)
+		case "seconds":
+			return value < 60 ? ms(value * 1000) : formatUptime(value)
+		case "count":
+			return count(value)
+		case "cores":
+		case "load":
+			return value.toFixed(2)
+	}
+}
+
+/** "aws.rds.cpu_utilization 41.00% (peak 97.00%)": the stored metric name, so it can be charted. */
+export const readingText = (reading: InfraReading): string => {
+	const quantile = reading.quantile === undefined ? "" : ` p${Math.round(Number(reading.quantile) * 100)}`
+	const peak =
+		reading.peak === undefined || reading.peak === reading.value
+			? ""
+			: ` (peak ${readingValue(reading.unit, reading.peak)})`
+	return `${reading.metric}${quantile} ${readingValue(reading.unit, reading.value)}${peak}`
+}
+
+const readings = (row: InfraEntityRow): string => Arr.join(Arr.map(row.readings ?? [], readingText), "; ")
+
+/** Where a cloud resource runs: its cluster, namespace, backend, region and account or project. */
+const whereabouts = (row: InfraEntityRow): string =>
+	Arr.join(
+		Arr.filter(
+			[row.cluster, row.namespace, row.backend, row.region, row.project],
+			(part) => part !== undefined,
+		),
+		" / ",
+	)
 
 const owner = (row: InfraEntityRow): string =>
 	row.workload === undefined ? "" : `${row.workloadKind ?? ""}/${row.workload}`
@@ -342,6 +390,52 @@ export const kindTable = (section: InfraKindSection): DocBlock => {
 					r.lastSeen ?? "",
 				]),
 			)
+		case "aws_resources":
+			return doc.table(
+				["Resource", "Type", "Cluster / region / account", "Metrics", "Status", "Last seen"],
+				Arr.map(rows, (r) => [
+					tableCell(r.name),
+					r.resourceType ?? "",
+					whereabouts(r),
+					readings(r),
+					status(r),
+					r.lastSeen ?? "",
+				]),
+			)
+		case "gcp_workloads":
+			return doc.table(
+				["Workload", "Type", "Cluster / namespace / backend / location / project", "Metrics"],
+				Arr.map(rows, (r) => [tableCell(r.name), r.resourceType ?? "", whereabouts(r), readings(r)]),
+			)
+		case "supabase_projects":
+			return doc.table(
+				[
+					"Project ref",
+					"CPU avg → peak",
+					"Memory avg → peak",
+					"Data volume (fullest)",
+					"Connections avg → peak",
+					"Requests",
+					"5xx",
+					"WARN+ logs",
+					"Status",
+					"Last seen",
+				],
+				Arr.map(rows, (r) => [
+					tableCell(r.name),
+					avgPeak(r.cpu, r.cpuPeak),
+					avgPeak(r.memory, r.memoryPeak),
+					r.disk === undefined ? "unknown" : pct(r.disk),
+					r.connections === undefined
+						? ""
+						: `${r.connections.toFixed(1)} → ${count(r.connectionsPeak)}`,
+					count(r.requests),
+					count(r.errors),
+					count(r.errorLogs),
+					status(r),
+					r.lastSeen ?? "",
+				]),
+			)
 	}
 }
 
@@ -364,6 +458,12 @@ export const KIND_METRICS = {
 		"Metrics: planetscale_pods_cpu_util_percentages, planetscale_pods_mem_util_percentages, planetscale_volume_*_bytes, connection and replica-lag gauges, scraped from PlanetScale's Prometheus endpoint per database and branch.",
 	vercel_projects:
 		"Logs: the Vercel log drain's records (resource cloud.provider=vercel, vercel.project.id, service.name = the project name); a request is a record with http.request.method, its status in http.response.status_code, its cache result in vercel.cache. Read them with search_logs service=<project>.",
+	aws_resources:
+		"Metrics: the aws.* names shown for each resource, from the CloudWatch metric stream (a statistic's mean is a gauge, its sum the .sum counter). Dimensions are point attributes named aws.dimension.<name>; cloud.region and cloud.account.id are resource attributes.",
+	gcp_workloads:
+		"Metrics: the gcp.* names shown for each workload, polled from Cloud Monitoring once a minute. A workload is named by resource attributes (service.name, k8s.container.name, host.name or gcp.resource.labels.*); percentiles are gauges with a quantile attribute.",
+	supabase_projects:
+		"Metrics: node_* and pg_* gauges and counters scraped from each project's metrics endpoint, with the project in the supabase_project_ref attribute. Logs: the polled Supabase logs under service.name=supabase, with the project in the supabase.project.ref resource attribute.",
 } as const satisfies Record<InfraKind, string>
 
 /** What the CPU and memory percentages of a kind are measured against. */
@@ -384,7 +484,32 @@ export const KIND_BASIS = {
 		"CPU and memory are the busiest pod's peak; storage is the fullest branch. Branches include short-lived pr-* ones, so a spike may be one of those.",
 	vercel_projects:
 		"Totals over the window from the Vercel log drain (after its sampling rate); most 5xx first. Status flags a 5xx rate of 1% or more.",
+	aws_resources:
+		"One row per resource, as the AWS page's tabs list them; a counter is its window total, a gauge its mean with the highest point. Status is the page's badge: crit and warn first, idle after.",
+	gcp_workloads:
+		"One row per workload, as the Google Cloud page's tabs list them; a counter is its window total, a gauge its mean, a percentile metric its p95. Not judged against a threshold: inspect_infra shows each metric over time.",
+	supabase_projects:
+		"CPU is the busy share of every core (peak: the busiest five minutes); memory and the data volume are shares in use; status uses the window peak. Requests, 5xx and WARN+ logs are blank when no log record of the project was read in the window (its logs are not polled, or it logged nothing), and 0 when records were read and none counted.",
 } as const satisfies Record<InfraKind, string>
+
+/** Says a cloud fleet was read up to its row limit, so a count or a miss is not the whole fleet. */
+export const fleetCappedLine = (section: InfraKindSection): Option.Option<string> =>
+	Option.map(
+		Option.filter(Option.fromNullishOr(section.fleetCapped), Arr.isReadonlyArrayNonEmpty),
+		(tabs) =>
+			`The read stopped at its row limit for ${Arr.join(tabs, ", ")}: the rows and counts cover part of that fleet, and a name missing here may still exist.`,
+	)
+
+/** A capped fleet with no match gets no section of its own: its warning is still owed. */
+export const cappedWithoutMatch = (sections: ReadonlyArray<InfraKindSection>): Array<string> =>
+	Arr.flatMap(sections, (section) =>
+		section.rows.length > 0
+			? []
+			: Arr.map(
+					Option.toArray(fleetCappedLine(section)),
+					(line) => `No ${KIND_NOUN[section.kind]} matched, but ${Str.uncapitalize(line)}`,
+				),
+	)
 
 export const summaryLine = (section: InfraKindSection, status?: string): string => {
 	const s = section.summary
@@ -408,6 +533,9 @@ export const summaryLine = (section: InfraKindSection, status?: string): string 
 		s?.unbounded === undefined || s.unbounded === 0
 			? undefined
 			: `${formatNumber(s.unbounded)} running with no limits set (status="no_limits" lists them)`,
+		s?.flagged === undefined || s.flagged === 0
+			? undefined
+			: `${formatNumber(s.flagged)} flagged crit or warn (status="hot" lists them)`,
 		s?.stale === undefined || s.stale === 0
 			? undefined
 			: `${formatNumber(s.stale)} stale (no recent scrape)`,
@@ -416,8 +544,12 @@ export const summaryLine = (section: InfraKindSection, status?: string): string 
 			: `${formatNumber(s.ended)} ended in the window (include_ended=true lists them)`,
 	]
 	// A cut list must say whether it cut anything that matters.
-	const flagged = (s?.saturated ?? 0) + (s?.elevated ?? 0) + (s?.unbounded ?? 0)
-	const flaggedShown = Arr.filter(section.rows, (row) => statusOf(row, section.kind) !== "").length
+	const flagged = (s?.saturated ?? 0) + (s?.elevated ?? 0) + (s?.unbounded ?? 0) + (s?.flagged ?? 0)
+	// An AWS row marked idle has a status and is not one the page flags.
+	const flaggedShown = Arr.filter(
+		section.rows,
+		(row) => statusOf(row, section.kind) !== "" && !Str.startsWith("idle")(row.attention ?? ""),
+	).length
 	const coverage =
 		status === undefined && total !== undefined && showing < total && flagged > 0
 			? flaggedShown >= flagged
@@ -429,6 +561,28 @@ export const summaryLine = (section: InfraKindSection, status?: string): string 
 		", ",
 	)}.${coverage} ${KIND_BASIS[section.kind]}`
 }
+
+/** The inspect_infra arguments that pick exactly this cloud resource; none for the other kinds. */
+export const cloudScopeArgs = (kind: InfraKind, row: InfraEntityRow) =>
+	kind === "aws_resources" || kind === "gcp_workloads"
+		? {
+				resource_type: row.resourceType,
+				cluster: row.cluster,
+				region: row.region,
+				project: row.project,
+				backend: row.backend,
+			}
+		: {}
+
+/** Where each cloud kind's rows come from, for a list that came back empty. */
+export const CLOUD_SOURCE = {
+	aws_resources:
+		"AWS resources come from the AWS integration's CloudWatch metric stream; list_integrations shows whether AWS is connected and healthy.",
+	gcp_workloads:
+		"Google Cloud workloads come from the Google Cloud integration's metrics poller; list_integrations shows whether it is connected and healthy.",
+	supabase_projects:
+		"Supabase projects come from the Supabase integration's metrics scrape and log polling; list_integrations shows whether it is connected and healthy.",
+} as const
 
 /** The row an agent should look at first: closest to a limit, when anything is hot. */
 export const hottest = (section: InfraKindSection): InfraEntityRow | undefined =>

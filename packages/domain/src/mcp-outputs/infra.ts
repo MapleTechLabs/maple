@@ -12,6 +12,9 @@ export const InfraKind = Schema.Literals([
 	"railway_services",
 	"planetscale_databases",
 	"vercel_projects",
+	"aws_resources",
+	"gcp_workloads",
+	"supabase_projects",
 ])
 export type InfraKind = typeof InfraKind.Type
 
@@ -26,8 +29,35 @@ export const InfraEntityKind = Schema.Literals([
 	"railway_service",
 	"planetscale_database",
 	"vercel_project",
+	"aws_resource",
+	"gcp_workload",
+	"supabase_project",
 ])
 export type InfraEntityKind = typeof InfraEntityKind.Type
+
+export const InfraSeriesUnit = Schema.Literals([
+	"fraction",
+	"cores",
+	"load",
+	"bytes",
+	"seconds",
+	"count",
+	"ms",
+])
+export type InfraSeriesUnit = typeof InfraSeriesUnit.Type
+
+/** One metric of a cloud resource over the window: a counter's total, a gauge's or percentile's mean. */
+export const InfraReading = Schema.Struct({
+	/** The stored metric name, as query_data takes it. */
+	metric: Schema.String,
+	unit: InfraSeriesUnit,
+	value: Schema.Number,
+	/** The highest point, where the read keeps it (AWS). */
+	peak: Schema.optionalKey(Schema.Number),
+	/** The percentile shown, for a metric stored as percentiles: "0.95". */
+	quantile: Schema.optionalKey(Schema.String),
+})
+export type InfraReading = typeof InfraReading.Type
 
 /**
  * One infrastructure entity, flattened across kinds. Utilization fields are 0..1 fractions;
@@ -65,8 +95,18 @@ export const InfraEntityRow = Schema.Struct({
 	uptimeSeconds: Schema.optionalKey(Schema.Number),
 	/** Container restarts in the window (k8s.container.restarts, or Docker's container.restarts). */
 	restarts: Schema.optionalKey(Schema.Number),
-	/** Railway project, Cloudflare account. */
+	/** Railway project, Cloudflare account, AWS account id, Google Cloud project. */
 	project: Schema.optionalKey(Schema.String),
+	/** AWS and Google Cloud: the page's tab id (ecs, rds, cloudRun, cloudSql, ...). */
+	resourceType: Schema.optionalKey(Schema.String),
+	/** AWS region; Google Cloud region, zone or location. */
+	region: Schema.optionalKey(Schema.String),
+	/** Google Cloud load balancing: the backend behind the URL map. */
+	backend: Schema.optionalKey(Schema.String),
+	/** AWS and Google Cloud: the resource's metrics over the window. */
+	readings: Schema.optionalKey(Schema.Array(InfraReading)),
+	/** AWS: why the resource needs a look, as its page judges it. */
+	attention: Schema.optionalKey(Schema.String),
 	memoryBytes: Schema.optionalKey(Schema.Number),
 	replicas: Schema.optionalKey(Schema.Number),
 	// Traffic kinds (Cloudflare zones and Workers): window totals.
@@ -103,6 +143,8 @@ export const InfraFleetSummary = Schema.Struct({
 	saturated: Schema.optionalKey(Schema.Number),
 	elevated: Schema.optionalKey(Schema.Number),
 	unbounded: Schema.optionalKey(Schema.Number),
+	/** AWS resources: how many the page flags crit or warn, before the list was cut. */
+	flagged: Schema.optionalKey(Schema.Number),
 	stale: Schema.optionalKey(Schema.Number),
 	ended: Schema.optionalKey(Schema.Number),
 })
@@ -112,6 +154,8 @@ export const InfraKindSection = Schema.Struct({
 	summary: Schema.optionalKey(InfraFleetSummary),
 	rows: Schema.Array(InfraEntityRow),
 	truncated: Schema.Boolean,
+	/** Cloud tabs whose fleet read stopped at its row limit: rows and counts cover part of each. */
+	fleetCapped: Schema.optionalKey(Schema.Array(Schema.String)),
 })
 export type InfraKindSection = typeof InfraKindSection.Type
 
@@ -129,7 +173,7 @@ export const ListInfraOutput = Schema.Struct({
 export const InfraSeriesStats = Schema.Struct({
 	/** What the series measures, e.g. "cpu (fraction of limit)". */
 	label: Schema.String,
-	unit: Schema.Literals(["fraction", "cores", "load", "bytes", "seconds", "count", "ms"]),
+	unit: InfraSeriesUnit,
 	/** Series value per bucket for grouped metrics (filesystem by mountpoint, pods of a workload). */
 	group: Schema.optionalKey(Schema.String),
 	min: Schema.Number,
@@ -159,12 +203,16 @@ export const InspectInfraOutput = Schema.Struct({
 	kind: InfraEntityKind,
 	name: Schema.String,
 	found: Schema.Boolean,
+	/** Not found in a fleet read that stopped at its row limit, so it may still exist. */
+	fleetCapped: Schema.optionalKey(Schema.Boolean),
 	/** Width of each series bucket; min/avg/max are over bucket averages, not raw samples. */
 	bucketSeconds: Schema.Number,
 	entity: Schema.optionalKey(InfraEntityRow),
 	firstSeen: Schema.optionalKey(Schema.String),
 	details: Schema.optionalKey(Schema.Record(Schema.String, Schema.String)),
 	series: Schema.Array(InfraSeriesStats),
+	/** Label values left out of `series` by its cap, the quietest of each metric first. */
+	seriesOmitted: Schema.optionalKey(Schema.Number),
 	/** Pods of a workload, or containers on a host, busiest first. */
 	children: Schema.optionalKey(InfraKindSection),
 	/** Services whose spans name this workload (k8sattributes). */

@@ -1,7 +1,24 @@
-import { Array as Arr, Effect, pipe, Record } from "effect"
+import { Array as Arr, Effect, Order, pipe, Record } from "effect"
 import { WarehouseExecutor } from "./WarehouseExecutor"
-import type { ListServicesInput, ServiceSummary } from "./types"
+import type { ListServicesInput, ListedService } from "./types"
 import { aggregateServiceRows, weightedAvg } from "./aggregation"
+
+/**
+ * A service's namespaces, busiest first by the throughput of its rows together. Each row holds
+ * the dominant namespace of one (service, environment), so a second namespace inside one
+ * environment is not listed.
+ */
+const namespacesOf = (
+	rows: ReadonlyArray<{ readonly serviceNamespace: string; readonly throughput: number }>,
+): ReadonlyArray<string> =>
+	pipe(
+		Arr.filter(rows, (row) => row.serviceNamespace !== ""),
+		Arr.groupBy((row) => row.serviceNamespace),
+		Record.map((group) => Arr.reduce(group, 0, (total, row) => total + row.throughput)),
+		Record.toEntries,
+		Arr.sort(Order.mapInput(Order.flip(Order.Number), ([, throughput]: [string, number]) => throughput)),
+		Arr.map(([namespace]) => namespace),
+	)
 
 export const listServices = Effect.fn("Observability.listServices")(function* (input: ListServicesInput) {
 	const executor = yield* WarehouseExecutor
@@ -14,6 +31,7 @@ export const listServices = Effect.fn("Observability.listServices")(function* (i
 			start_time: input.timeRange.startTime,
 			end_time: input.timeRange.endTime,
 			...(input.environment && { environments: input.environment }),
+			...(input.namespace && { service_namespace: input.namespace }),
 		},
 		{ profile: "aggregation" },
 	)
@@ -21,10 +39,11 @@ export const listServices = Effect.fn("Observability.listServices")(function* (i
 	const services = pipe(
 		result.data,
 		Arr.groupBy((r) => r.serviceName),
-		Record.map((group) => aggregateServiceRows(group)),
+		Record.map((group) => ({ ...aggregateServiceRows(group), namespaces: namespacesOf(group) })),
 		Record.toEntries,
-		Arr.map(([name, svc]): ServiceSummary => ({
+		Arr.map(([name, svc]): ListedService => ({
 			name,
+			namespaces: svc.namespaces,
 			throughput: svc.throughput,
 			errorCount: svc.errorCount,
 			errorRate: svc.throughput > 0 ? svc.errorCount / svc.throughput : 0,
@@ -32,7 +51,7 @@ export const listServices = Effect.fn("Observability.listServices")(function* (i
 			p95Ms: weightedAvg(svc.weightedP95, svc.throughput),
 			p99Ms: weightedAvg(svc.weightedP99, svc.throughput),
 		})),
-		Arr.sort((a: ServiceSummary, b: ServiceSummary) =>
+		Arr.sort((a: ListedService, b: ListedService) =>
 			b.throughput > a.throughput ? -1 : b.throughput < a.throughput ? 1 : 0,
 		),
 	)
