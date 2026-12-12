@@ -33,6 +33,8 @@ afterEach(() => cleanupTestDbs(createdDbs))
 interface WarehouseRows {
 	samples: ReadonlyArray<Record<string, unknown>>
 	spans: ReadonlyArray<Record<string, unknown>>
+	/** Every query context the stub was asked, in order. */
+	asked?: Array<string>
 }
 
 const warehouseStub = (rows: WarehouseRows): WarehouseQueryServiceApi =>
@@ -41,8 +43,9 @@ const warehouseStub = (rows: WarehouseRows): WarehouseQueryServiceApi =>
 		rawSqlQuery: () => Effect.succeed([]),
 		crossOrgQuery: () => Effect.die(new Error("unexpected warehouse query")),
 		compiledQuery: fakeCompiledQuery((_tenant, compiled, options) =>
-			Effect.suspend(() =>
-				Effect.orDie(
+			Effect.suspend(() => {
+				rows.asked?.push(options?.context ?? "")
+				return Effect.orDie(
 					compiledQueryOf(compiled).decodeRows(
 						options?.context === "errorGroupingExplainSamples"
 							? rows.samples
@@ -50,8 +53,8 @@ const warehouseStub = (rows: WarehouseRows): WarehouseQueryServiceApi =>
 								? rows.spans
 								: [],
 					),
-				),
-			),
+				)
+			}),
 		),
 		compiledQueryFirst: () => Effect.die(new Error("unexpected warehouse query")),
 		ingest: () => Effect.void,
@@ -246,6 +249,43 @@ describe("ErrorGroupingService.explainIssue", () => {
 				makeLayer({
 					samples: [sample("1001", "a-BaWgZTwa"), sample("1002", "b-VejMLjva")],
 					spans: [span("1001")],
+				}),
+			),
+		)
+	})
+
+	it.effect("explains an issue whose sample names no span, without a span read", () => {
+		const asked: Array<string> = []
+		return Effect.gen(function* () {
+			const grouping = yield* ErrorGroupingService
+			const issue = yield* seedIssue({ fingerprintHash: "3001", exceptionType: "PaymentDeclined" })
+
+			const explained = yield* grouping.explainIssue(ORG, issue)
+
+			// An empty id list is not valid SQL, so the span read must not run at all.
+			assert.deepStrictEqual(asked, ["errorGroupingExplainSamples"])
+			assert.deepStrictEqual(
+				Arr.map(explained.fingerprints, (entry) => [entry.fingerprintHash, entry.rule]),
+				[["3001", null]],
+			)
+		}).pipe(
+			Effect.provide(
+				makeLayer({
+					asked,
+					samples: [
+						{
+							fingerprintHash: "3001",
+							serviceName: "checkout-api",
+							serviceVersion: "",
+							timestamp: formatWarehouseDateTime(Date.now() - 60_000),
+							traceId: "",
+							spanId: "",
+							exceptionType: "PaymentDeclined",
+							statusMessage: "Card declined",
+							exceptionStacktrace: "",
+						},
+					],
+					spans: [],
 				}),
 			),
 		)

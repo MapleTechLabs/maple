@@ -100,8 +100,10 @@ export const V2ErrorIssueTimeseriesPoint = Schema.Struct({
 export type V2ErrorIssueTimeseriesPoint = typeof V2ErrorIssueTimeseriesPoint.Type
 
 export const V2ErrorIssueSampleTrace = Schema.Struct({
-	trace_id: TraceId,
-	span_id: SpanId,
+	/** The occurrence's trace; null when it carried no trace context. */
+	trace_id: Schema.NullOr(TraceId),
+	/** The span it was recorded on; null when it was not recorded on a span. */
+	span_id: Schema.NullOr(SpanId),
 	service_name: Schema.String,
 	timestamp: Timestamp,
 	exception_message: Schema.String,

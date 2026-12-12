@@ -87,7 +87,9 @@ export const resolveQueryDefinitionCache = <Payload, Row>(
 	const policy =
 		typeof definition.cache === "function" ? definition.cache(payload, nowMs) : definition.cache
 	if (policy === undefined || isTimeBucketQueryCachePolicy(policy)) return policy
-	return resolveDirectRouteCachePolicy(policy)
+	const resolved = resolveDirectRouteCachePolicy(policy)
+	// Shifting even one second can replace the first row or break pagination.
+	return definition.profile === "list" ? { ...resolved, snapWindowSeconds: 0 } : resolved
 }
 
 export const queryDefinitionCacheIdentity = <Payload, Row>(

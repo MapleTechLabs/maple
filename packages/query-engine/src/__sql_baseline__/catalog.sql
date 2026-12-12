@@ -1895,6 +1895,24 @@ SELECT
         LIMIT 5
         FORMAT JSON
 
+-- builder:errors:errorDetailSpanlessOccurrencesQuery:default  [66cef9a8]
+SELECT
+          error_events.Timestamp AS timestamp,
+          error_events.TraceId AS traceId,
+          error_events.ServiceName AS serviceName,
+          error_events.ErrorLabel AS errorLabel,
+          error_events.ExceptionType AS exceptionType,
+          error_events.ExceptionMessage AS exceptionMessage
+        FROM error_events
+        WHERE error_events.OrgId = 'org_sql_catalog'
+          AND error_events.FingerprintHash = toUInt64('11640393269246331608')
+          AND error_events.Timestamp >= '2026-01-01 10:30:00'
+          AND error_events.Timestamp <= '2026-01-03 14:15:00'
+          AND toString(error_events.SpanId) = ''
+        ORDER BY timestamp DESC
+        LIMIT 5
+        FORMAT JSON
+
 -- builder:errors:errorFingerprintLineageQuery:default  [531d31bf]
 SELECT
           toString(error_fingerprint_lineage.FingerprintHash) AS fingerprintHash,
@@ -1935,7 +1953,7 @@ SELECT
         LIMIT 1000
         FORMAT JSON
 
--- builder:errors:errorFingerprintSummaryQuery:default  [1673e30a]
+-- builder:errors:errorFingerprintSummaryQuery:default  [35b05345]
 SELECT
           count() AS occurrences,
           min(error_events.Timestamp) AS firstSeen,
@@ -1946,7 +1964,8 @@ SELECT
           argMax(error_events.StatusMessage, error_events.Timestamp) AS statusMessage,
           uniq(error_events.ServiceName) AS serviceCount,
           arraySort(groupUniqArrayIf(5)(error_events.ServiceName, error_events.ServiceName != '')) AS services,
-          countIf(error_events.ExceptionType = '') AS noExceptionCount
+          countIf(error_events.ExceptionType = '') AS noExceptionCount,
+          countIf(toString(error_events.SpanId) = '') AS spanlessCount
         FROM error_events
         WHERE error_events.OrgId = 'org_sql_catalog'
           AND error_events.FingerprintHash = toUInt64('11640393269246331608')
@@ -25880,7 +25899,7 @@ SELECT
         ORDER BY bucket ASC, groupName ASC
         FORMAT JSON
 
--- pipe:error_detail_traces:default:baseline  [15f8e52e]
+-- pipe:error_detail_traces:default:baseline  [6a5922ae]
 SELECT
           traces.TraceId AS traceId,
           min(traces.Timestamp) AS startTime,
@@ -25915,6 +25934,7 @@ SELECT
           AND error_events.FingerprintHash = toUInt64('11640393269246331608')
           AND error_events.Timestamp >= '2026-01-01 10:30:00'
           AND error_events.Timestamp <= '2026-01-03 14:15:00'
+          AND toString(error_events.TraceId) != ''
         GROUP BY TraceId
         ORDER BY lastErrorSeen DESC, TraceId DESC
         LIMIT 10) AS occurrence ON traces.TraceId = occurrence.TraceId
@@ -25939,6 +25959,7 @@ SELECT
           AND error_events.FingerprintHash = toUInt64('11640393269246331608')
           AND error_events.Timestamp >= '2026-01-01 10:30:00'
           AND error_events.Timestamp <= '2026-01-03 14:15:00'
+          AND toString(error_events.TraceId) != ''
         GROUP BY TraceId
         ORDER BY lastErrorSeen DESC, TraceId DESC
         LIMIT 10) AS matching_traces)

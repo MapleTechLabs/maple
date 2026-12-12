@@ -4,12 +4,19 @@ import * as Policy from "@maple/domain/policy"
 // ClickHouse at a tick that is NOT W-aligned and compare it with the window's rows.
 
 import { afterAll, assert, beforeAll, describe, it } from "@effect/vitest"
-import { Effect, Schema, Array as Arr, String as Str } from "effect"
+import { ConfigProvider, Option, Effect, Record as Rec, Schema, Array as Arr, String as Str } from "effect"
 import { MetricName, OrgId, ServiceName, UserId } from "@maple/domain"
-import { baselineWarehouseCapabilities } from "@maple/query-engine"
-import { type QuerySpec } from "@maple/domain/query-engine"
-import { type AlertEvaluateRequest, makeQueryEngineEvaluate } from "@maple/query-engine/runtime"
-import { compiledQueryOf, normalizeSqlForClickHouseClient } from "@maple/query-engine/execution"
+import { makeEdgeCacheService, makeMemoryBackend, EdgeCacheService } from "@maple/cache"
+import { BucketCacheService } from "@maple/query-engine/caching"
+import { fakeCompiledQuery, makeWarehouseServiceStub } from "../../testing/warehouse-test-support"
+import { makeCachedExecute } from "./query-cached-execute"
+import { QueryEngineExecuteRequest, type QuerySpec } from "@maple/domain/query-engine"
+import {
+	type AlertEvaluateRequest,
+	makeQueryEngineEvaluate,
+	withAlertEvaluationScope,
+} from "@maple/query-engine/runtime"
+import { normalizeSqlForClickHouseClient } from "@maple/query-engine/execution"
 import {
 	applyRealMigrations,
 	clickhouseE2eEnabled,
@@ -63,21 +70,31 @@ const runJson = async (sql: string): Promise<ReadonlyArray<Record<string, unknow
 
 const runRows = (sql: string) => Effect.promise(() => runJson(sql))
 
-const evaluate = makeQueryEngineEvaluate({
+const compiledQuery = fakeCompiledQuery((_, compiled) =>
+	runRows(compiled.sql).pipe(
+		Effect.flatMap((rows) => compiled.decodeRows(rows)),
+		Effect.orDie,
+	),
+)
+const warehouse = makeWarehouseServiceStub({
 	rawSqlQuery: (_tenant, sql) => runRows(sql),
-	compiledQuery: (_tenant, compiled) =>
-		runRows(compiledQueryOf(compiled).sql).pipe(
-			Effect.flatMap((rows) => compiledQueryOf(compiled).decodeRows(rows).pipe(Effect.orDie)),
-		),
-	compiledQueryWithCapabilities: (_tenant, compile) =>
-		compile(baselineWarehouseCapabilities()).pipe(
-			Effect.orDie,
-			Effect.flatMap((compiled) =>
-				runRows(compiledQueryOf(compiled).sql).pipe(
-					Effect.flatMap((rows) => compiledQueryOf(compiled).decodeRows(rows).pipe(Effect.orDie)),
-				),
-			),
-		),
+	compiledQuery,
+	compiledQueryWithCapabilities: (reader, compile, options) => compiledQuery(reader, compile, options),
+})
+const evaluate = makeQueryEngineEvaluate(warehouse)
+
+const cachedCharts = Effect.gen(function* () {
+	const edge = makeEdgeCacheService(makeMemoryBackend())
+	const cache = yield* BucketCacheService.make.pipe(
+		Effect.provideService(EdgeCacheService, edge),
+		Effect.provide(ConfigProvider.layer(ConfigProvider.fromUnknown({}))),
+	)
+	return makeCachedExecute(
+		warehouse,
+		{ labelValues: () => Effect.die("unexpected PromQL query") },
+		edge,
+		cache,
+	)
 })
 
 /** The request the scheduler builds at `TICK_MS` for a `windowMinutes` rule. */
@@ -242,6 +259,88 @@ describe.skipIf(!clickhouseE2eEnabled)("alert evaluation at a tick that is not w
 	afterAll(async () => {
 		await clickhouseExec(`DROP DATABASE IF EXISTS ${database}`)
 	}, 30_000)
+
+	// Same seeded data, three different cache histories. Include the turn of
+	// the hour and an exact boundary row, plus counter lookback across a fill.
+	const charts: ReadonlyArray<QuerySpec> = [
+		{ kind: "timeseries", source: "logs", metric: "count", groupBy: ["service"], bucketSeconds: 60 },
+		{
+			kind: "timeseries",
+			source: "traces",
+			metric: "count",
+			allMetrics: true,
+			groupBy: ["service"],
+			bucketSeconds: 60,
+		},
+		{
+			kind: "timeseries",
+			source: "metrics",
+			metric: "increase",
+			filters: { metricName: asMetricName("http.requests"), metricType: "sum" },
+			bucketSeconds: 60,
+		},
+		{ kind: "timeseries", source: "product_events", metric: "users", bucketSeconds: 60 },
+	]
+	for (const query of charts) {
+		it.live(`matches a fresh ${query.source} chart across partial and full hits`, () =>
+			Effect.gen(function* () {
+				const run = yield* cachedCharts
+				const fresh = yield* cachedCharts
+				const request = (start: number, end: number) =>
+					new QueryEngineExecuteRequest({
+						query,
+						startTime: chDateTime(start),
+						endTime: chDateTime(end),
+					})
+				const full = request(at(9, 57), at(10, 4))
+				const expected = yield* fresh(tenant, full)
+				assert.isTrue(
+					expected.result.kind === "timeseries" &&
+						Arr.some(expected.result.data, (p) => Rec.some(p.series, (n) => n > 0)),
+				)
+				yield* run(tenant, request(at(9, 59), at(10, 2)))
+				assert.deepStrictEqual(yield* run(tenant, full), expected)
+				assert.deepStrictEqual(yield* run(tenant, full), expected)
+			}),
+		)
+	}
+
+	it.effect("combines complete log hours with raw edges, including late arrivals on the next tick", () =>
+		Effect.gen(function* () {
+			const query = {
+				kind: "timeseries",
+				source: "logs",
+				metric: "count",
+				bucketSeconds: 7200,
+				groupBy: ["service"],
+			} as const
+			const window = tickRequest(120, query)
+			// A body search forces raw reads. Every seeded log has this body.
+			const raw = tickRequest(120, { ...query, filters: { search: "hello" } })
+			const check = (end: number) =>
+				withAlertEvaluationScope(
+					Effect.gen(function* () {
+						const bounds = { startTime: chDateTime(end - 2 * HOUR_MS), endTime: chDateTime(end) }
+						const actual = yield* evaluate(tenant, { ...window, ...bounds })
+						assert.deepStrictEqual(actual, yield* evaluate(tenant, { ...raw, ...bounds }))
+						return Arr.findFirst(actual, (row) => row.groupKey === "late")
+					}),
+				)
+			assert.deepStrictEqual(yield* check(TICK_MS), Option.none())
+			yield* Effect.promise(() =>
+				clickhouseExec(
+					`INSERT INTO logs (OrgId, Timestamp, TimestampTime, ServiceName, Body)
+				 VALUES (${quote(tenant.orgId)}, ${quote(chDateTime(at(9, 30)))}, ${quote(chDateTime(at(9, 30)))}, 'late', 'hello')`,
+					database,
+				),
+			)
+			assert.deepStrictEqual(
+				yield* check(TICK_MS + MINUTE_MS),
+				Option.some({ groupKey: "late", value: 1, sampleCount: 1, hasData: true }),
+			)
+			yield* check(at(11, 0))
+		}),
+	)
 
 	it.effect("counts every log in a 5-minute window that crosses an epoch bucket", () =>
 		Effect.gen(function* () {

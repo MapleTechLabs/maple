@@ -4865,8 +4865,6 @@
           }
         },
         "required": [
-          "trace_id",
-          "span_id",
           "service_name",
           "timestamp",
           "exception_message",

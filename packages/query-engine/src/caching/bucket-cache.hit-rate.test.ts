@@ -1,6 +1,7 @@
 // BOUNDARY-FILE: Test doubles preserve opaque values so the consuming boundary can be exercised.
 import { assert, describe, expect, it } from "@effect/vitest"
-import { Clock, ConfigProvider, Effect, Layer, Array as Arr } from "effect"
+import { ConfigProvider, Effect, Layer, Array as Arr } from "effect"
+import { TestClock } from "effect/testing"
 import { OrgId } from "@maple/domain"
 import type { TimeseriesPoint } from "@maple/domain/query-engine"
 import { Schema } from "effect"
@@ -180,9 +181,9 @@ const runSequence = (requests: ReadonlyArray<Request>, backend: EdgeCacheBackend
 const oracle = (requests: ReadonlyArray<Request>) =>
 	Arr.map(requests, (r) => warehousePointsFor(r.startMs, r.endMs))
 
-const coverageOf = (outcomes: ReadonlyArray<BucketCacheOutcome>) => {
+const reuseRatio = (outcomes: ReadonlyArray<BucketCacheOutcome>) => {
 	const requested = Arr.reduce(outcomes, 0, (sum, o) => sum + o.requestedBuckets)
-	const hit = Arr.reduce(outcomes, 0, (sum, o) => sum + o.bucketsHit)
+	const hit = Arr.reduce(outcomes, 0, (sum, o) => sum + o.bucketsReused)
 	return requested === 0 ? 1 : hit / requested
 }
 
@@ -201,7 +202,7 @@ const assertMatchesOracle = (
 }
 
 describe("bucket cache hit rate — dashboard access patterns", () => {
-	it.live("keeps a sliding 1h window above 95% coverage once warm", () => {
+	it.live("keeps a sliding 1h window above 95% reuse once warm", () => {
 		// A "last 1h" widget refreshed every 15s for 5 minutes.
 		const windowMs = 60 * MIN
 		const stepMs = 15_000
@@ -221,7 +222,7 @@ describe("bucket cache hit rate — dashboard access patterns", () => {
 			// Skip the cold first request; the steady state is what the user feels.
 			const steady = outcomes.slice(1)
 			const steadyScanned = scannedMsByRequest.slice(1)
-			expect(coverageOf(steady)).toBeGreaterThanOrEqual(0.95)
+			expect(reuseRatio(steady)).toBeGreaterThanOrEqual(0.95)
 
 			// Coalescing must hold without re-scanning the cached interior: each warm
 			// tick costs at most 2 warehouse queries and scans only the unaligned
@@ -235,7 +236,7 @@ describe("bucket cache hit rate — dashboard access patterns", () => {
 		})
 	})
 
-	it.live("stays above 90% coverage while the window crosses a segment boundary", () => {
+	it.live("stays above 90% reuse while the window crosses a segment boundary", () => {
 		// Segments are `bucketSeconds × 120` = 2h here. Start the window so the
 		// sequence walks across a boundary rather than sitting inside one.
 		const segmentMs = BUCKET_MS * 120
@@ -253,7 +254,7 @@ describe("bucket cache hit rate — dashboard access patterns", () => {
 			const { outcomes } = yield* runSequence(requests, backend)
 
 			assertMatchesOracle(outcomes, requests)
-			expect(coverageOf(outcomes.slice(1))).toBeGreaterThanOrEqual(0.9)
+			expect(reuseRatio(outcomes.slice(1))).toBeGreaterThanOrEqual(0.9)
 		})
 	})
 
@@ -291,7 +292,7 @@ describe("bucket cache hit rate — dashboard access patterns", () => {
 			assertMatchesOracle(outcomes, requests)
 			// One cold fill, then nothing.
 			assert.strictEqual(warehouseCalls, 1)
-			expect(coverageOf(outcomes.slice(1))).toBe(1)
+			expect(reuseRatio(outcomes.slice(1))).toBe(1)
 		})
 	})
 
@@ -374,11 +375,12 @@ describe("bucket cache hit rate — dashboard access patterns", () => {
 		}).pipe(Effect.provide(makeTestLive(backend)))
 	})
 
-	it.live("refills from the warehouse after the entries expire", () => {
+	it.effect("refills from the warehouse after the entries expire", () => {
 		const fixed = { startMs: BASE_MS - 4 * MIN, endMs: BASE_MS }
 		const { backend } = makeInstrumentedBackend()
 
 		return Effect.gen(function* () {
+			yield* TestClock.setTime(BASE_MS + MIN)
 			// A 1-second TTL, and the memory backend expires lazily on read.
 			const warm = yield* runSequence(
 				[fixed, fixed],
@@ -389,7 +391,7 @@ describe("bucket cache hit rate — dashboard access patterns", () => {
 			)
 			assert.strictEqual(warm.warehouseCalls, 1)
 
-			yield* Effect.sleep("1100 millis")
+			yield* TestClock.adjust("1 second")
 
 			const afterExpiry = yield* runSequence(
 				[fixed],
@@ -407,15 +409,13 @@ describe("bucket cache hit rate — dashboard access patterns", () => {
 		})
 	})
 
-	it.live("keeps the flux tail live while serving settled buckets from cache", () => {
-		// This one runs against the real clock with a real 60s flux window: the
-		// trailing minute must always be recomputed (it is still being written to),
-		// while everything behind it comes from cache.
+	it.effect("keeps the flux tail live while serving settled buckets from cache", () => {
+		// Pin the clock between boundaries so the trailing minute stays live.
 		const { backend } = makeInstrumentedBackend()
 
 		return Effect.gen(function* () {
-			const nowMs = yield* Clock.currentTimeMillis
-			const endMs = Math.floor(nowMs / BUCKET_MS) * BUCKET_MS
+			const endMs = BASE_MS
+			yield* TestClock.setTime(endMs + MIN / 2)
 			const window = { startMs: endMs - 30 * MIN, endMs }
 
 			const { outcomes } = yield* runSequence(
@@ -428,10 +428,8 @@ describe("bucket cache hit rate — dashboard access patterns", () => {
 
 			const second = outcomes[1]
 			assert.isDefined(second)
-			// Settled buckets are cached...
-			expect(second.bucketsHit).toBeGreaterThan(0)
-			// ...but the live tail is never cached, so a query is still issued.
-			expect(second.warehouseQueryCount).toBeGreaterThanOrEqual(1)
+			expect(second.bucketsReused).toBe(29)
+			expect(second.warehouseQueryCount).toBe(1)
 		})
 	})
 })

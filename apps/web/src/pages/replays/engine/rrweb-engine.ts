@@ -84,7 +84,7 @@ class RrwebEngine implements ReplayEngine {
 			Option.getOrUndefined(
 				Option.map(
 					Option.fromUndefinedOr(offsetMs),
-					(offset) => Math.floor(Math.max(this.firstFrameMs, offset)) + 1,
+					(offsetMs) => Math.floor(Math.max(this.firstFrameMs, offsetMs)) + 1,
 				),
 			),
 		)

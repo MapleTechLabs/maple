@@ -126,7 +126,8 @@ describe("Lightbox island", () => {
 			"Second shot",
 		)
 		expect(dialog()?.getAttribute("aria-label")).toBe("Screenshot gallery")
-		expect(dialog()?.contains(document.activeElement)).toBe(true)
+		// The viewer claims focus after mounting its gesture handlers.
+		await vi.waitFor(() => expect(dialog()?.contains(document.activeElement)).toBe(true))
 		expect(announced()).toBe("2 of 3. Second shot")
 		await vi.waitFor(() => expect(marked("data-lightbox-trigger")).toEqual(["first", "second", "third"]))
 		expect(marked("data-lightbox-origin")).toEqual(["second"])

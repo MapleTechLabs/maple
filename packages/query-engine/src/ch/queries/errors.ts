@@ -21,7 +21,7 @@ import type { ColumnDefs } from "@maple-dev/effect-orm/clickhouse"
 import * as T from "@maple-dev/effect-orm/clickhouse"
 import { unionAll, type CHUnionQuery } from "@maple-dev/effect-orm/clickhouse"
 import type { SpanId, TraceId } from "@maple/domain"
-import { Schema, type DateTime, Array as Arr } from "effect"
+import { Schema, type DateTime, type Option, Array as Arr } from "effect"
 import * as Datasources from "@maple/domain/tinybird/datasources"
 import {
 	asDateTime64,
@@ -44,6 +44,7 @@ import type { AttributeIndexMode } from "../../capabilities"
 import { buildAttrFilterCondition, httpDisplaySpanName } from "../../traces-shared"
 import { CHNumber } from "../schema"
 import { DateTimeUtcFromWarehouse } from "../../datetime"
+import { optionalSpanId, optionalTraceId } from "./optional-id"
 
 function errorEventsTableForRecentScan(opts: {
 	fingerprintHashes?: readonly string[] | undefined
@@ -1443,11 +1444,10 @@ export function errorIssueTimeseriesQuery(opts: IssueFingerprintsOpts) {
 		.format("JSON")
 }
 
-/** `TraceId`/`SpanId` brands come off `error_events`' branded columns: the
- *  derived row schema carries them, so no declared schema is needed. */
+/** The ids decode through `optional-id`: `None` for an occurrence with no trace or no span. */
 export interface ErrorIssueSampleTracesOutput {
-	readonly traceId: TraceId
-	readonly spanId: SpanId
+	readonly traceId: Option.Option<TraceId>
+	readonly spanId: Option.Option<SpanId>
 	readonly serviceName: string
 	readonly timestamp: DateTime.Utc
 	readonly exceptionMessage: string
@@ -1460,8 +1460,8 @@ export function errorIssueSampleTracesQuery(
 ) {
 	return from(Datasources.errorEvents)
 		.select(($) => ({
-			traceId: $.TraceId,
-			spanId: $.SpanId,
+			traceId: optionalTraceId($.TraceId),
+			spanId: optionalSpanId($.SpanId),
 			serviceName: $.ServiceName,
 			timestamp: $.Timestamp,
 			exceptionMessage: $.ExceptionMessage,
@@ -1625,6 +1625,8 @@ export function errorDetailTracesQuery(opts: ErrorDetailTracesOpts) {
 			fingerprintHashEq($.FingerprintHash, opts.fingerprintHash),
 			$.Timestamp.gte(utcSecondsParam("startTime")),
 			$.Timestamp.lte(utcSecondsParam("endTime")),
+			// An occurrence with no trace joins nothing below; it must not take one of the N slots.
+			CH.toString_($.TraceId).neq(""),
 			CH.whenTrue(!!opts.rootOnly, () => $.ParentSpanId.eq("")),
 			opts.services !== undefined && opts.services.length > 0
 				? CH.inList($.ServiceName, opts.services)
@@ -1713,6 +1715,8 @@ export function errorFingerprintSummaryQuery(opts: ErrorFingerprintSummaryOpts) 
 			serviceCount: CH.uniq($.ServiceName),
 			services: CH.arraySort(CH.groupUniqArrayIf(5)($.ServiceName, $.ServiceName.neq(""))),
 			noExceptionCount: CH.countIf($.ExceptionType.eq("")),
+			// Occurrences with no span: the traces read cannot sample them, so the caller reads them apart.
+			spanlessCount: CH.countIf(CH.toString_($.SpanId).eq("")),
 		}))
 		.where(($) => [
 			$.OrgId.eq(orgIdParam),
@@ -1723,6 +1727,37 @@ export function errorFingerprintSummaryQuery(opts: ErrorFingerprintSummaryOpts) 
 				? CH.inList($.ServiceName, opts.services)
 				: undefined,
 		])
+		.format("JSON")
+}
+
+/**
+ * The newest occurrences of one fingerprint that have no span, from `error_events`
+ * alone: `errorDetailTracesQuery` joins `traces` on the occurrence's span and cannot
+ * return them. Sorted `(OrgId, FingerprintHash, Timestamp)`, so the fingerprint seeks.
+ */
+export function errorDetailSpanlessOccurrencesQuery(opts: ErrorFingerprintSummaryOpts & { limit?: number }) {
+	return from(Datasources.errorEvents)
+		.select(($) => ({
+			timestamp: $.Timestamp,
+			// Set when the record carried trace context, without naming a span in it.
+			traceId: optionalTraceId($.TraceId),
+			serviceName: $.ServiceName,
+			errorLabel: $.ErrorLabel,
+			exceptionType: $.ExceptionType,
+			exceptionMessage: $.ExceptionMessage,
+		}))
+		.where(($) => [
+			$.OrgId.eq(orgIdParam),
+			fingerprintHashEq($.FingerprintHash, opts.fingerprintHash),
+			$.Timestamp.gte(utcSecondsParam("startTime")),
+			$.Timestamp.lte(utcSecondsParam("endTime")),
+			CH.toString_($.SpanId).eq(""),
+			opts.services !== undefined && opts.services.length > 0
+				? CH.inList($.ServiceName, opts.services)
+				: undefined,
+		])
+		.orderBy(["timestamp", "desc"])
+		.limit(opts.limit ?? 5)
 		.format("JSON")
 }
 
@@ -1765,8 +1800,9 @@ export function errorFingerprintOccurrencesQuery(opts: { fingerprintHashes: read
 	return from(Datasources.errorEvents)
 		.select(($) => ({
 			fingerprintHash: CH.toString_($.FingerprintHash),
-			traceId: CH.argMax($.TraceId, $.Timestamp),
-			spanId: CH.argMax($.SpanId, $.Timestamp),
+			// `None` when the newest occurrence has no span: there is nothing to label it from.
+			traceId: optionalTraceId(CH.argMax($.TraceId, $.Timestamp)),
+			spanId: optionalSpanId(CH.argMax($.SpanId, $.Timestamp)),
 		}))
 		.where(($) => [
 			$.OrgId.eq(orgIdParam),
@@ -1845,8 +1881,8 @@ export function errorGroupingSamplesQuery(opts: { readonly fingerprintHashes: re
 				// Matches source maps uploaded by service and version, for a stack's frames.
 				serviceVersion: CH.argMax($.ServiceVersion, latest),
 				timestamp: CH.max_($.Timestamp),
-				traceId: CH.argMax($.TraceId, latest),
-				spanId: CH.argMax($.SpanId, latest),
+				traceId: optionalTraceId(CH.argMax($.TraceId, latest)),
+				spanId: optionalSpanId(CH.argMax($.SpanId, latest)),
 				exceptionType: CH.argMax($.ExceptionType, latest),
 				// The view's message precedence: the span's status message, else the event's.
 				statusMessage: CH.argMax(
