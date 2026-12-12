@@ -498,7 +498,8 @@ const redactRecord = (
 }
 
 const SAMPLE_RATE = "SampleRate"
-const FLOAT_TEXT = /^[+-]?(?:\d+\.?\d*|\.\d+)(?:[eE][+-]?\d+)?$/
+// One way to read each digit: a long run of them that ends in junk must fail in linear time.
+const FLOAT_TEXT = /^[+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?$/
 const WEIGHT_CAP = 1e18
 
 const THRESHOLD = /th:([0-9a-f]+)/

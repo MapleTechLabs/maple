@@ -3,6 +3,7 @@ import { compileIngestRegex, INGEST_RULE_LIMITS } from "@maple/domain/ingest-rul
 import { Option, Array as Arr, String as Str } from "effect"
 import { findAll } from "./detectors"
 import { scanCut } from "./engine"
+import { runCase } from "./conformance"
 import { pattern } from "./fuzz-arbitraries"
 
 // The preview, MCP and local mode run patterns on a backtracking engine. Every pattern the
@@ -46,4 +47,34 @@ describe("accepted patterns", () => {
 		},
 		{ timeout: 60_000, arbitrary: { runs: 30 } },
 	)
+})
+
+describe("a carried SampleRate", () => {
+	it("that is a long run of digits ending in junk is read without backtracking", () => {
+		const start = performance.now()
+		const result = runCase({
+			name: "a hostile SampleRate",
+			salt: "fixture-salt",
+			rules: [
+				{
+					signals: ["traces"],
+					conditions: [{ field: "service_name", op: "eq", value: "api" }],
+					action: { _tag: "drop", keepPercent: 50 },
+				},
+			],
+			input: {
+				signal: "traces",
+				resource: { "service.name": "api" },
+				attributes: { SampleRate: `${Str.repeat(32_000)("9")}x` },
+				name: "GET /users",
+				spanKind: "server",
+				spanStatus: "ok",
+				traceId: "a3ce929d0e0e47364bf92f3577b34da6",
+			},
+			expected: {},
+		})
+		// Not a number, so the span carries 1 and the 50% rule doubles it.
+		expect(result).toMatchObject({ dropped: false, attributes: { SampleRate: "2" } })
+		expect(performance.now() - start).toBeLessThan(250)
+	})
 })
