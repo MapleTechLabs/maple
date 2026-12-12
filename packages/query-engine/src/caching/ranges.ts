@@ -7,135 +7,72 @@ import type {
 	SegmentRead,
 } from "./types"
 
-// Full aggregates cannot answer either partial edge of a window.
-export const fullyCovered = (bucket: CachedBucket, startMs: number, endMs: number) =>
-	bucket.startMs >= startMs && bucket.endMs <= endMs
-
 export const alignDown = (epochMs: number, stepMs: number): number => Math.floor(epochMs / stepMs) * stepMs
 
-/** Starts of all buckets or segments intersecting [startMs, endMs). */
-export const alignedStarts = (startMs: number, endMs: number, stepMs: number): number[] => {
-	if (endMs <= startMs) return []
-	const first = alignDown(startMs, stepMs)
-	const last = alignDown(endMs - 1, stepMs)
+// Segments starting in the live window cannot contain settled buckets.
+export const segmentsToRead = ({ startMs, endMs, segmentMs, fluxBoundaryMs }: BucketWindow) => {
 	const starts: number[] = []
-	for (let cursor = first; cursor <= last; cursor += stepMs) starts.push(cursor)
+	if (endMs <= startMs) return starts
+	const stop = Math.min(endMs, fluxBoundaryMs)
+	for (let ms = alignDown(startMs, segmentMs); ms < stop; ms += segmentMs) starts.push(ms)
 	return starts
 }
 
-// A segment starting at or past the flux boundary cannot contain a settled bucket.
-// Skip it without consuming a Worker connection slot.
-export const segmentsToRead = ({ startMs, endMs, segmentMs, fluxBoundaryMs }: BucketWindow) =>
-	Arr.filter(alignedStarts(startMs, endMs, segmentMs), (start) => start < fluxBoundaryMs)
+/** Only whole, settled buckets can answer a request. One entry per start
+ * keeps coverage, point selection and hit counts consistent on duplicate reads. */
+const coverage = (
+	buckets: ReadonlyArray<CachedBucket>,
+	{ startMs, endMs, bucketMs, fluxBoundaryMs }: Omit<BucketWindow, "segmentMs">,
+) => {
+	const byStart = new Map<number, CachedBucket>()
+	const settledEnd = Math.min(endMs, fluxBoundaryMs)
+	for (const bucket of buckets) {
+		if (
+			bucket.startMs >= startMs &&
+			bucket.endMs <= settledEnd &&
+			bucket.startMs % bucketMs === 0 &&
+			bucket.endMs === bucket.startMs + bucketMs
+		) {
+			byStart.set(bucket.startMs, bucket)
+		}
+	}
+	const cached = [...byStart.values()].sort((a, b) => a.startMs - b.startMs)
+	const missing: MissingRange[] = []
+	const gap = (from: number, to: number) => {
+		const split = Math.min(to, fluxBoundaryMs)
+		if (from < split) missing.push({ range: { startMs: from, endMs: split }, cachable: true })
+		const liveStart = Math.max(from, fluxBoundaryMs)
+		if (liveStart < to) missing.push({ range: { startMs: liveStart, endMs: to }, cachable: false })
+	}
 
-/**
- * Walk sorted cached buckets and emit the gaps that must be fetched from
- * source, tagging each gap as cachable or non-cachable based on the flux
- * boundary. A gap whose `endMs` exceeds `fluxBoundaryMs` is split into a
- * cachable head and a non-cachable tail.
- */
+	// Keep the leading partial separate for gap telemetry. The warehouse
+	// can still fetch it together with adjacent misses.
+	let cursor = Math.min(Math.ceil(startMs / bucketMs) * bucketMs, endMs)
+	gap(startMs, cursor)
+	for (const bucket of cached) {
+		gap(cursor, bucket.startMs)
+		cursor = bucket.endMs
+	}
+	gap(cursor, endMs)
+	return { cached, missing }
+}
+
 export const findMissingRanges = (
 	buckets: ReadonlyArray<CachedBucket>,
 	startMs: number,
 	endMs: number,
 	bucketMs: number,
 	fluxBoundaryMs: number,
-): ReadonlyArray<MissingRange> => {
-	if (endMs <= startMs) return []
+): ReadonlyArray<MissingRange> => coverage(buckets, { startMs, endMs, bucketMs, fluxBoundaryMs }).missing
 
-	const sorted = [...buckets].sort((a, b) => a.startMs - b.startMs)
-	return gapsInOrder(sorted, startMs, endMs, bucketMs, fluxBoundaryMs)
-}
+const join = (left: MissingRange, right: MissingRange): MissingRange => ({
+	range: { startMs: left.range.startMs, endMs: Math.max(left.range.endMs, right.range.endMs) },
+	cachable: left.cachable || right.cachable,
+})
 
-const gapsInOrder = (
-	sorted: ReadonlyArray<CachedBucket>,
-	startMs: number,
-	endMs: number,
-	bucketMs: number,
-	fluxBoundaryMs: number,
-): ReadonlyArray<MissingRange> => {
-	const missing: MissingRange[] = []
-
-	const emit = (from: number, to: number) => {
-		if (to <= from) return
-		if (to <= fluxBoundaryMs) {
-			missing.push({ range: { startMs: from, endMs: to }, cachable: true })
-			return
-		}
-		if (from >= fluxBoundaryMs) {
-			missing.push({ range: { startMs: from, endMs: to }, cachable: false })
-			return
-		}
-		missing.push({
-			range: { startMs: from, endMs: fluxBoundaryMs },
-			cachable: true,
-		})
-		missing.push({
-			range: { startMs: fluxBoundaryMs, endMs: to },
-			cachable: false,
-		})
-	}
-
-	let cursor = startMs
-
-	if (cursor % bucketMs !== 0) {
-		const nextAligned = cursor - (cursor % bucketMs) + bucketMs
-		emit(cursor, Math.min(nextAligned, endMs))
-		cursor = nextAligned
-	}
-
-	for (const bucket of sorted) {
-		if (bucket.endMs <= cursor) continue
-		if (bucket.startMs >= endMs) break
-		if (!fullyCovered(bucket, startMs, endMs)) continue
-
-		const alignedStart =
-			bucket.startMs % bucketMs === 0
-				? bucket.startMs
-				: bucket.startMs - (bucket.startMs % bucketMs) + bucketMs
-
-		if (cursor < alignedStart && cursor < endMs) {
-			emit(cursor, Math.min(alignedStart, endMs))
-		}
-
-		let bucketEnd = bucket.endMs
-		if (bucketEnd % bucketMs !== 0 && bucketEnd < endMs) {
-			bucketEnd = bucketEnd - (bucketEnd % bucketMs)
-		}
-		cursor = Math.max(cursor, bucketEnd)
-	}
-
-	if (cursor < endMs) {
-		emit(cursor, endMs)
-	}
-
-	return missing
-}
-
-/**
- * Collapse a gap list into at most `maxRanges` (default 2) warehouse queries
- * without blindly bridging across a large cached interior.
- *
- * Prod telemetry showed per-gap fan-out averaging ~2.9 warehouse queries per
- * request regardless of cache coverage — a request with 90% of its buckets
- * cached issued as many queries as a cold one. Conversely, blindly taking
- * `min(start)..max(end)` per cachability class collapsed a sliding window's
- * unaligned leading partial bucket and trailing new bucket into a full-range
- * re-scan across the entire cached middle.
- *
- * Algorithm:
- * 1. Sort gaps by `startMs`.
- * 2. Merge adjacent gaps whenever the cached span between them
- *    (`next.startMs - prev.endMs`) is at most `bridgeMs = Math.max(2 * bucketMs, 0.1 * spanMs)`.
- *    Touching gaps at the flux boundary have a 0ms bridge, so the settled tail
- *    and live tail merge into a single query.
- * 3. While more than `maxRanges` spans remain, greedily merge the adjacent pair
- *    with the smallest bridge so the warehouse query cap still holds.
- *
- * Write-back safety: a merged span may cross `fluxBoundaryMs`, so the caller
- * runs `pointsToCoveredBuckets` on every filled range — that loop breaks as
- * soon as `endMs > fluxBoundaryMs`, guaranteeing live buckets are never cached.
- */
+/** Bridge short cached stretches to reduce fan-out. When the query cap
+ * still binds, preserve the widest cached interiors to avoid rescanning them.
+ * Write-back checks the live boundary separately for every covered bucket. */
 export const coalesceMissingRanges = (
 	missing: ReadonlyArray<MissingRange>,
 	options: CoalesceMissingRangesOptions,
@@ -154,18 +91,9 @@ export const coalesceMissingRanges = (
 	for (const gap of sorted) {
 		const prev = merged.at(-1)
 		if (prev !== undefined && gap.range.startMs - prev.range.endMs <= bridgeMs) {
-			merged[merged.length - 1] = {
-				range: {
-					startMs: prev.range.startMs,
-					endMs: Math.max(prev.range.endMs, gap.range.endMs),
-				},
-				cachable: prev.cachable || gap.cachable,
-			}
+			merged[merged.length - 1] = join(prev, gap)
 		} else {
-			merged.push({
-				range: { startMs: gap.range.startMs, endMs: gap.range.endMs },
-				cachable: gap.cachable,
-			})
+			merged.push(gap)
 		}
 	}
 
@@ -185,24 +113,29 @@ export const coalesceMissingRanges = (
 		const left = merged[bestIndex]
 		const right = merged[bestIndex + 1]
 		if (left === undefined || right === undefined) break
-		merged.splice(bestIndex, 2, {
-			range: {
-				startMs: left.range.startMs,
-				endMs: Math.max(left.range.endMs, right.range.endMs),
-			},
-			cachable: left.cachable || right.cachable,
-		})
+		merged.splice(bestIndex, 2, join(left, right))
 	}
 
 	return merged
 }
 
 export const planFills = (window: BucketWindow, reads: ReadonlyArray<SegmentRead>) => {
-	const { startMs, endMs, bucketMs, fluxBoundaryMs } = window
-	const cached = Arr.flatMap(reads, (read) => read.buckets).sort((a, b) => a.startMs - b.startMs)
-	const missing = gapsInOrder(cached, startMs, endMs, bucketMs, fluxBoundaryMs)
+	const { startMs, endMs, bucketMs } = window
+	const { cached, missing } = coverage(
+		Arr.flatMap(reads, (read) => read.buckets),
+		window,
+	)
 	const fills = coalesceMissingRanges(missing, { bucketMs, spanMs: endMs - startMs })
-	return { cached, missingRangeCount: missing.length, ranges: Arr.map(fills, (fill) => fill.range) }
+	const ranges = Arr.map(fills, (fill) => fill.range)
+	// Count hits before bridging. A warehouse fill owns its entire span,
+	// including any previously cached bucket for which it returned no rows.
+	const reused = Arr.filter(
+		cached,
+		(bucket) => !Arr.some(ranges, (r) => r.startMs < bucket.endMs && bucket.startMs < r.endMs),
+	)
+	const requestedBuckets =
+		endMs <= startMs ? 0 : Math.ceil(endMs / bucketMs) - Math.floor(startMs / bucketMs)
+	return { reused, requestedBuckets, bucketsHit: cached.length, missingRangeCount: missing.length, ranges }
 }
 
 export type FillPlan = ReturnType<typeof planFills>

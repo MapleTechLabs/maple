@@ -1,11 +1,11 @@
 import type { TimeseriesPoint } from "@maple/domain/query-engine"
 import { parseWarehouseDateTime } from "../datetime"
-import { fullyCovered, alignDown, type FillPlan } from "./ranges"
-import type { BucketCacheOutcome, BucketWindow, CachedBucket, FilledRange, SegmentRead } from "./types"
+import { alignDown, type FillPlan } from "./ranges"
+import type { BucketCacheOutcome, BucketWindow, FilledRange, SegmentRead } from "./types"
 
-export const mergePoints = (
+const mergePoints = (
 	{ startMs, endMs, bucketMs }: BucketWindow,
-	cached: ReadonlyArray<CachedBucket>,
+	{ reused }: FillPlan,
 	fills: ReadonlyArray<FilledRange>,
 ): ReadonlyArray<TimeseriesPoint> => {
 	const byBucket = new Map<string, TimeseriesPoint>()
@@ -16,10 +16,7 @@ export const mergePoints = (
 		}
 	}
 
-	// Both partial edges belong to the fill, even if it returned no points.
-	for (const bucket of cached) {
-		if (fullyCovered(bucket, startMs, endMs)) addPoints(bucket.points, startMs, endMs)
-	}
+	for (const bucket of reused) addPoints(bucket.points, bucket.startMs, bucket.endMs)
 
 	// Keep the leading partial bucket. Clip each fill at its own exclusive end
 	// so an inclusive warehouse result cannot overwrite the next cached bucket.
@@ -37,20 +34,14 @@ export const cacheOutcome = (
 	plan: FillPlan,
 	fills: ReadonlyArray<FilledRange>,
 ): BucketCacheOutcome => {
-	const { startMs, endMs, bucketMs } = window
-	const requestedBuckets =
-		endMs <= startMs ? 0 : Math.ceil(endMs / bucketMs) - Math.floor(startMs / bucketMs)
-	const hits = new Set<number>()
-	for (const bucket of plan.cached) {
-		if (fullyCovered(bucket, startMs, endMs)) hits.add(bucket.startMs)
-	}
+	const { requestedBuckets, bucketsHit } = plan
 	const counts = { hit: 0, miss: 0, timeout: 0, skipped: 0, error: 0 }
 	for (const read of reads) counts[read.status]++
 	return {
-		points: mergePoints(window, plan.cached, fills),
+		points: mergePoints(window, plan, fills),
 		requestedBuckets,
-		bucketsHit: hits.size,
-		bucketsMissed: requestedBuckets - hits.size,
+		bucketsHit,
+		bucketsMissed: requestedBuckets - bucketsHit,
 		missingRangeCount: plan.missingRangeCount,
 		warehouseQueryCount: plan.ranges.length,
 		segmentsHit: counts.hit,
