@@ -116,6 +116,8 @@ export const ListMetricsMetricRow = Schema.Struct({
 	metricType: Schema.String,
 	serviceName: Schema.String,
 	metricUnit: Schema.String,
+	/** What the metric measures, as its instrumentation declared it. Absent when it declared nothing. */
+	metricDescription: Schema.optionalKey(Schema.String),
 	isMonotonic: Schema.Boolean,
 	dataPointCount: Schema.Number,
 	/** The names query_promql reads it by, one per component (`_bucket`, `_count`, `_sum` for a histogram). */
@@ -246,7 +248,10 @@ export const QueryDataUnitSchema = Schema.Literals([
 	"duration_us",
 	"duration_s",
 	"duration_ns",
+	/** A 0 to 1 ratio. */
 	"percent",
+	/** Already a percentage, 0 to 100 (a metric declared in `%`). */
+	"percent_100",
 	"number",
 	"bytes",
 	"requests_per_sec",
@@ -270,6 +275,16 @@ export const QueryDataQueryContextSchema = Schema.Struct({
 	severity: Schema.optionalKey(Schema.String),
 	metricName: Schema.optionalKey(Schema.String),
 	metricType: Schema.optionalKey(Schema.String),
+	/** The unit the metric declares (UCUM: `s`, `By`, `{request}`), as the monitored system sent it. */
+	metricUnit: Schema.optionalKey(Schema.String),
+	/** Other units declared for this metric in range, by any service: some values may be in one of these. */
+	metricUnitsAlsoDeclared: Schema.optionalKey(Schema.Array(Schema.String)),
+	/** True when the declared unit could not be read: the unit shown is a guess, not a confirmed absence. */
+	metricUnitUnread: Schema.optionalKey(Schema.Boolean),
+	/** True with `environments` set: the unit is declared in some environment, not confirmed for those asked for. */
+	metricUnitAcrossEnvironments: Schema.optionalKey(Schema.Boolean),
+	/** metrics on a sum or gauge: how the series of one group were combined. */
+	spaceAggregation: Schema.optionalKey(Schema.String),
 	attributeFilters: Schema.optionalKey(
 		Schema.Array(
 			Schema.Struct({
@@ -296,6 +311,7 @@ export const QueryDataOutput = Schema.Struct({
 	/** Caveats that change how the numbers read (e.g. sum over a cumulative counter). */
 	warnings: Schema.optionalKey(Schema.Array(Schema.String)),
 	queryContext: QueryDataQueryContextSchema,
+	/** `number` also when the metric declares more than one unit in range (`metricUnitsAlsoDeclared`): no scale is claimed. */
 	unit: QueryDataUnitSchema,
 	/**
 	 * product_events timeseries with no group_by: the metric over the whole window. For a distinct

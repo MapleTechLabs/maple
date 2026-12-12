@@ -2,7 +2,7 @@ import type { McpToolRegistrar } from "./types"
 import { queryWarehouse } from "../lib/query-warehouse"
 import { CurrentMcpTenant } from "../tenant"
 import { MCP_DISCOVERY_MAX_HOURS } from "../lib/time"
-import { formatNumber, truncate } from "../lib/format"
+import { formatNumber, truncate, untrustedText } from "../lib/format"
 import * as P from "../lib/params"
 import { doc } from "../lib/tool-doc"
 import { Effect, Schema, Array as Arr } from "effect"
@@ -16,6 +16,7 @@ interface MetricListRow {
 	readonly metricType: string
 	readonly serviceName: string
 	readonly metricUnit: string | null
+	readonly metricDescription: string | null
 	readonly isMonotonic: boolean | number
 	readonly dataPointCount: number | string
 }
@@ -31,7 +32,7 @@ export function registerListMetricsTool(server: McpToolRegistrar) {
 		name: "list_metrics",
 		title: "List Metrics",
 		description:
-			"Discover custom metrics with their type, unit, monotonicity, data volume and PromQL names. Pass a discovered `metric_name` and `metric_type` to query_data source=metrics, or a PromQL name to query_promql.",
+			"Discover custom metrics with their type, unit, description, monotonicity, data volume and PromQL names. Pass a discovered `metric_name` and `metric_type` to query_data source=metrics, or a PromQL name to query_promql.",
 		parameters: Schema.Struct({
 			...WINDOW.fields,
 			service: P.service(),
@@ -98,6 +99,7 @@ export function registerListMetricsTool(server: McpToolRegistrar) {
 					metricType: m.metricType,
 					serviceName: m.serviceName,
 					metricUnit: m.metricUnit || "",
+					...(m.metricDescription ? { metricDescription: m.metricDescription } : undefined),
 					isMonotonic: Boolean(m.isMonotonic),
 					dataPointCount: Number(m.dataPointCount),
 					promqlNames: promqlNamesFor({
@@ -169,7 +171,16 @@ export function registerListMetricsTool(server: McpToolRegistrar) {
 						? []
 						: [
 								doc.table(
-									["Name", "PromQL", "Type", "Monotonic", "Service", "Unit", "Data Points"],
+									[
+										"Name",
+										"PromQL",
+										"Type",
+										"Monotonic",
+										"Service",
+										"Unit",
+										"Data Points",
+										"Description",
+									],
 									Arr.map(output.metrics, (m) => [
 										truncate(m.metricName, 40),
 										m.promqlNames.length === 0
@@ -180,6 +191,9 @@ export function registerListMetricsTool(server: McpToolRegistrar) {
 										m.serviceName,
 										m.metricUnit || "-",
 										formatNumber(m.dataPointCount),
+										m.metricDescription === undefined
+											? "-"
+											: untrustedText(m.metricDescription, 160),
 									]),
 								),
 							]),

@@ -1557,6 +1557,27 @@ const remainderFixtures: ReadonlyArray<BuilderFixture> = [
 				}),
 			),
 	},
+	// query_data's unit line: every unit a metric declared in range, newest first.
+	...Arr.map(
+		[
+			["org-wide", undefined],
+			["one service", "api"],
+		] as const,
+		([label, serviceName]): BuilderFixture => ({
+			module: "metrics",
+			name: "metricDeclaredUnitsQuery",
+			label,
+			compile: () =>
+				CH.compileUnsafe(
+					CH.metricDeclaredUnitsQuery({
+						metricName: "http.server.request.duration",
+						metricType: "histogram",
+						serviceName,
+					}),
+					window,
+				),
+		}),
+	),
 ]
 
 const searchConsoleWindow = {

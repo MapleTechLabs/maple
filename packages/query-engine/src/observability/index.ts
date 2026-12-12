@@ -57,6 +57,7 @@ export {
 	type MetricExemplarsInput,
 	type MetricExemplarsResult,
 } from "./metric-exemplars"
+export { metricDeclaredUnit, type MetricDeclaredUnit, type MetricDeclaredUnitInput } from "./metric-unit"
 export { topOperations, type TopOperation } from "./top-operations"
 export {
 	searchSessions,

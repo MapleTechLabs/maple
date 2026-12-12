@@ -6702,14 +6702,48 @@ SELECT
         WHERE summed.dCount > 0
         ORDER BY bucket ASC
 
--- builder:metrics:metricExemplarsQuery:cell  [e82dc705]
+-- builder:metrics:metricDeclaredUnitsQuery:one service  [f76432c8]
+SELECT
+          metric_catalog.MetricUnit AS metricUnit,
+          max(metric_catalog.LastSeen) AS lastSeen
+        FROM metric_catalog
+        WHERE metric_catalog.OrgId = 'org_sql_catalog'
+          AND metric_catalog.Hour >= toStartOfInterval(toDateTime('2026-01-01 10:30:00'), INTERVAL 3600 SECOND)
+          AND metric_catalog.Hour <= '2026-01-03 14:15:00'
+          AND metric_catalog.MetricType = 'histogram'
+          AND metric_catalog.ServiceName = 'api'
+          AND metric_catalog.MetricName = 'http.server.request.duration'
+          AND metric_catalog.MetricUnit != ''
+        GROUP BY metricUnit
+        ORDER BY lastSeen DESC, metricUnit ASC
+        LIMIT 50
+        FORMAT JSON
+
+-- builder:metrics:metricDeclaredUnitsQuery:org-wide  [7522034b]
+SELECT
+          metric_catalog.MetricUnit AS metricUnit,
+          max(metric_catalog.LastSeen) AS lastSeen
+        FROM metric_catalog
+        WHERE metric_catalog.OrgId = 'org_sql_catalog'
+          AND metric_catalog.Hour >= toStartOfInterval(toDateTime('2026-01-01 10:30:00'), INTERVAL 3600 SECOND)
+          AND metric_catalog.Hour <= '2026-01-03 14:15:00'
+          AND metric_catalog.MetricType = 'histogram'
+          AND metric_catalog.MetricName = 'http.server.request.duration'
+          AND metric_catalog.MetricUnit != ''
+        GROUP BY metricUnit
+        ORDER BY lastSeen DESC, metricUnit ASC
+        LIMIT 50
+        FORMAT JSON
+
+-- builder:metrics:metricExemplarsQuery:cell  [23788966]
 SELECT
           kept.bucket AS bucket,
           kept.timestamp AS timestamp,
           kept.value AS value,
           kept.traceId AS traceId,
           kept.spanId AS spanId,
-          kept.serviceName AS serviceName
+          kept.serviceName AS serviceName,
+          kept.filteredAttributes AS filteredAttributes
         FROM (SELECT
           ranked.bucket AS bucket,
           ranked.timestamp AS timestamp,
@@ -6717,6 +6751,7 @@ SELECT
           ranked.traceId AS traceId,
           ranked.spanId AS spanId,
           ranked.serviceName AS serviceName,
+          ranked.filteredAttributes AS filteredAttributes,
           ranked.exemplarRank AS exemplarRank
         FROM (SELECT
           distinct_exemplars.bucket AS bucket,
@@ -6725,6 +6760,7 @@ SELECT
           distinct_exemplars.traceId AS traceId,
           distinct_exemplars.spanId AS spanId,
           distinct_exemplars.serviceName AS serviceName,
+          distinct_exemplars.filteredAttributes AS filteredAttributes,
           row_number() OVER (PARTITION BY bucket ORDER BY value DESC) AS exemplarRank
         FROM (SELECT
           min(unrolled.exportedAt) AS firstExportedAt,
@@ -6733,7 +6769,8 @@ SELECT
           unrolled.value AS value,
           unrolled.traceId AS traceId,
           unrolled.spanId AS spanId,
-          any(unrolled.serviceName) AS serviceName
+          any(unrolled.serviceName) AS serviceName,
+          argMin(filteredAttributes, (exportedAt, toString(filteredAttributes))) AS filteredAttributes
         FROM (SELECT
           metrics_histogram.TimeUnix AS exportedAt,
           toStartOfInterval(metrics_histogram.TimeUnix, INTERVAL 300 SECOND) AS bucket,
@@ -6742,12 +6779,14 @@ SELECT
           ExemplarsTimestamp[eIdx] AS timestamp,
           ExemplarsValue[eIdx] AS value,
           ExemplarsTraceId[eIdx] AS traceId,
-          ExemplarsSpanId[eIdx] AS spanId
+          ExemplarsSpanId[eIdx] AS spanId,
+          ExemplarsFilteredAttributes[eIdx] AS filteredAttributes
         FROM metrics_histogram
         WHERE metrics_histogram.MetricName = 'http.server.request.duration'
           AND metrics_histogram.OrgId = 'org_sql_catalog'
           AND metrics_histogram.TimeUnix >= '2026-01-01 10:30:00' - INTERVAL 300 SECOND
           AND metrics_histogram.TimeUnix <= '2026-01-03 14:15:00'
+          AND bitAnd(Flags, 1) = 0
           AND notEmpty(ExemplarsTraceId) AND traceId != '' AND isFinite(value)) AS unrolled
         GROUP BY traceId, spanId, timestamp, value) AS distinct_exemplars
         WHERE distinct_exemplars.firstExportedAt >= '2026-01-01 10:30:00'
@@ -6759,21 +6798,23 @@ SELECT
         LIMIT 500) AS kept
         ORDER BY value DESC
 
--- builder:metrics:metricExemplarsQuery:chart  [0ade86a6]
+-- builder:metrics:metricExemplarsQuery:chart  [d0bff93f]
 SELECT
           kept.bucket AS bucket,
           kept.timestamp AS timestamp,
           kept.value AS value,
           kept.traceId AS traceId,
           kept.spanId AS spanId,
-          kept.serviceName AS serviceName
+          kept.serviceName AS serviceName,
+          kept.filteredAttributes AS filteredAttributes
         FROM (SELECT
           covered.bucket AS bucket,
           covered.timestamp AS timestamp,
           covered.value AS value,
           covered.traceId AS traceId,
           covered.spanId AS spanId,
-          covered.serviceName AS serviceName
+          covered.serviceName AS serviceName,
+          covered.filteredAttributes AS filteredAttributes
         FROM (SELECT
           per_bucket.bucket AS bucket,
           per_bucket.timestamp AS timestamp,
@@ -6781,6 +6822,7 @@ SELECT
           per_bucket.traceId AS traceId,
           per_bucket.spanId AS spanId,
           per_bucket.serviceName AS serviceName,
+          per_bucket.filteredAttributes AS filteredAttributes,
           per_bucket.exemplarRank AS exemplarRank,
           row_number() OVER (ORDER BY exemplarRank ASC, value DESC) AS coverRank
         FROM (SELECT
@@ -6790,6 +6832,7 @@ SELECT
           ranked.traceId AS traceId,
           ranked.spanId AS spanId,
           ranked.serviceName AS serviceName,
+          ranked.filteredAttributes AS filteredAttributes,
           ranked.exemplarRank AS exemplarRank
         FROM (SELECT
           distinct_exemplars.bucket AS bucket,
@@ -6798,6 +6841,7 @@ SELECT
           distinct_exemplars.traceId AS traceId,
           distinct_exemplars.spanId AS spanId,
           distinct_exemplars.serviceName AS serviceName,
+          distinct_exemplars.filteredAttributes AS filteredAttributes,
           row_number() OVER (PARTITION BY bucket ORDER BY value DESC) AS exemplarRank
         FROM (SELECT
           min(unrolled.exportedAt) AS firstExportedAt,
@@ -6806,7 +6850,8 @@ SELECT
           unrolled.value AS value,
           unrolled.traceId AS traceId,
           unrolled.spanId AS spanId,
-          any(unrolled.serviceName) AS serviceName
+          any(unrolled.serviceName) AS serviceName,
+          argMin(filteredAttributes, (exportedAt, toString(filteredAttributes))) AS filteredAttributes
         FROM (SELECT
           metrics_histogram.TimeUnix AS exportedAt,
           toStartOfInterval(metrics_histogram.TimeUnix, INTERVAL 300 SECOND) AS bucket,
@@ -6815,12 +6860,14 @@ SELECT
           ExemplarsTimestamp[eIdx] AS timestamp,
           ExemplarsValue[eIdx] AS value,
           ExemplarsTraceId[eIdx] AS traceId,
-          ExemplarsSpanId[eIdx] AS spanId
+          ExemplarsSpanId[eIdx] AS spanId,
+          ExemplarsFilteredAttributes[eIdx] AS filteredAttributes
         FROM metrics_histogram
         WHERE metrics_histogram.MetricName = 'http.server.request.duration'
           AND metrics_histogram.OrgId = 'org_sql_catalog'
           AND metrics_histogram.TimeUnix >= '2026-01-01 10:30:00' - INTERVAL 300 SECOND
           AND metrics_histogram.TimeUnix <= '2026-01-03 14:15:00'
+          AND bitAnd(Flags, 1) = 0
           AND notEmpty(ExemplarsTraceId) AND traceId != '' AND isFinite(value)) AS unrolled
         GROUP BY traceId, spanId, timestamp, value) AS distinct_exemplars
         WHERE distinct_exemplars.firstExportedAt >= '2026-01-01 10:30:00') AS ranked
@@ -31170,7 +31217,7 @@ SELECT
         LIMIT 10000
         FORMAT JSON
 
--- spec:metrics-sparklines:baseline  [ba044f0b]
+-- spec:metrics-sparklines:baseline  [35a9ebc5]
 SELECT
           toStartOfInterval(metrics_sum.TimeUnix, INTERVAL 3600 SECOND) AS bucket,
           metrics_sum.MetricName AS metricName,
@@ -31182,6 +31229,7 @@ SELECT
           AND metrics_sum.OrgId = 'org_sql_catalog'
           AND metrics_sum.TimeUnix >= '2026-01-01 10:30:00'
           AND metrics_sum.TimeUnix <= '2026-01-03 14:15:00'
+          AND bitAnd(Flags, 1) = 0
         GROUP BY bucket, metricName
         ORDER BY bucket ASC
         LIMIT 10000
@@ -31529,7 +31577,7 @@ SELECT
         ORDER BY bucket ASC
         FORMAT JSON
 
--- spec:metrics-timeseries-rate-grouped-by-several-keys:baseline  [8f2f78ce]
+-- spec:metrics-timeseries-rate-grouped-by-several-keys:baseline  [221cd76c]
 SELECT
           per_series.bucket AS bucket,
           per_series.groupName AS groupName,
@@ -31547,6 +31595,7 @@ SELECT
           AND metrics_sum.OrgId = 'org_sql_catalog'
           AND metrics_sum.TimeUnix >= '2026-01-01 10:30:00' - INTERVAL 300 SECOND
           AND metrics_sum.TimeUnix <= '2026-01-03 14:15:00'
+          AND bitAnd(Flags, 1) = 0
 )
 SELECT
           toStartOfInterval(with_deltas.TimeUnix, INTERVAL 300 SECOND) AS bucket,
@@ -31561,7 +31610,7 @@ SELECT
         ORDER BY bucket ASC
         FORMAT JSON
 
--- spec:metrics-timeseries-rate:baseline  [0f1f979f]
+-- spec:metrics-timeseries-rate:baseline  [eafeceef]
 SELECT
           per_series.bucket AS bucket,
           per_series.groupName AS groupName,
@@ -31579,6 +31628,7 @@ SELECT
           AND metrics_sum.OrgId = 'org_sql_catalog'
           AND metrics_sum.TimeUnix >= '2026-01-01 10:30:00' - INTERVAL 3600 SECOND
           AND metrics_sum.TimeUnix <= '2026-01-03 14:15:00'
+          AND bitAnd(Flags, 1) = 0
 )
 SELECT
           toStartOfInterval(with_deltas.TimeUnix, INTERVAL 3600 SECOND) AS bucket,

@@ -3,20 +3,33 @@ import { describeInvalidQuerySpec, resolveTokenAliases, tokensFor } from "../lib
 import { Clock, Effect, Option, Result, Schema, Array as Arr, Record as Rec, String as Str } from "effect"
 import { CurrentMcpTenant } from "../tenant"
 import { QueryEngineService } from "@maple/backend/services/warehouse/QueryEngineService"
-import { productEventsTotal } from "@maple/query-engine/observability"
+import {
+	type MetricDeclaredUnit,
+	metricDeclaredUnit,
+	productEventsTotal,
+} from "@maple/query-engine/observability"
 import { withTenantExecutor } from "../lib/query-warehouse"
 import { orFallback } from "../lib/fallback"
 import { sessionRetentionNote } from "../lib/product-identity"
 import { readHorizonDays } from "../lib/read-horizon"
 import { maxBreakdownRangeSeconds, parseWarehouseDateTime, warehouseDateTime } from "@maple/query-engine"
-import { MetricType, QueryEngineExecuteRequest, QuerySpec } from "@maple/domain/query-engine"
+import {
+	defaultSpaceAggregation,
+	MetricsMetric,
+	MetricsSpaceAggregation,
+	MetricType,
+	QueryEngineExecuteRequest,
+	QuerySpec,
+} from "@maple/domain/query-engine"
 import { describeQuerySpecDecodeError } from "@maple/domain/query-engine"
 import { PRODUCT_EVENTS_NUMERIC_METRICS, ProductEventKind } from "@maple/domain/query-engine"
 import { QueryDataOutput } from "@maple/domain/mcp-outputs"
+import type { QueryDataUnit } from "@maple/domain"
 import {
 	bucketLabels,
 	formatMetricValue,
 	inferQueryDataUnit,
+	metricValueUnit,
 	PARTIAL_BUCKET_NOTE,
 } from "../lib/format-query-result"
 import { warehouseReadToMcpHandlers } from "../lib/map-warehouse-error"
@@ -99,9 +112,17 @@ const queryDataSchema = Schema.Struct({
 		"Traces: count, avg_duration, p50_duration, p95_duration, p99_duration, error_rate (0-1 ratio; for a count of errors use count with status Error, which error_count is read as), " +
 			"apdex (needs apdex_threshold_ms). Logs: count. Product events: count, sessions, persons, users, visitors, groups (distinct accounts), " +
 			"or over a numeric property named by value_attribute: sum, avg, min, max, p50, p95, p99. " +
-			"Metrics: avg, sum, min, max, count, rate, increase. For counters (sum metrics, Prometheus *_total " +
+			"Metrics: avg, sum, min, max, count, latest (each series' last value in the bucket; not on a histogram), rate, increase, " +
+			"and the percentiles p50, p75, p90, p95, p99 (of a histogram's observations; on a sum or gauge, of each series' samples). " +
+			"For counters (sum metrics, Prometheus *_total " +
 			"gauges) use increase (total over the window) or rate (per second); both are per-series and " +
 			"reset-aware. sum adds raw samples. Default: count, or avg for metrics.",
+	),
+	space_aggregation: P.optionalOneOf(
+		MetricsSpaceAggregation.literals,
+		"How the series of one group combine, after `metric` has reduced each series in the bucket (source=metrics, metric_type sum or gauge). " +
+			"Default: the same as `metric` for avg, min and max; avg for percentiles; sum for the rest. " +
+			"E.g. metric=latest space_aggregation=max is the highest current value across pods. A histogram merges its series' buckets instead",
 	),
 	group_by: P.optionalText(
 		"Traces: service, span_name, status_code, http_method, attribute, resource_attribute. " +
@@ -196,7 +217,7 @@ const DEFAULT_METRIC = {
 		"count",
 		"count, sessions, persons, users, visitors, groups, and sum, avg, min, max, p50, p95, p99 with value_attribute",
 	],
-	metrics: ["avg", "avg, sum, min, max, count, rate, increase"],
+	metrics: ["avg", "avg, sum, min, max, count, latest, rate, increase, p50, p75, p90, p95, p99"],
 } as const
 
 const DEFAULT_GROUP_BY = {
@@ -392,6 +413,7 @@ export const buildRawSpec = (params: Params, resolved: ResolvedQuery): Record<st
 		case "metrics":
 			return {
 				...queryFields,
+				...(params.space_aggregation !== undefined && { spaceAggregation: params.space_aggregation }),
 				filters: {
 					metricName: params.metric_name,
 					metricType: params.metric_type,
@@ -406,6 +428,12 @@ export const buildRawSpec = (params: Params, resolved: ResolvedQuery): Record<st
 			}
 	}
 }
+
+const isMetricsMetric = Schema.is(MetricsMetric)
+
+/** A histogram merges its series' buckets; only sum and gauge series are combined one by one. */
+const isHistogramType = (metricType: Params["metric_type"]): boolean =>
+	metricType === "histogram" || metricType === "exponential_histogram"
 
 // Counter names that arrive as gauges from Prometheus-style exporters.
 const COUNTER_NAME = /(_total|_count|_sum|_bucket)$/
@@ -434,7 +462,15 @@ const metricsWarningsFor = (params: Params, metric: string): Array<string> => {
 				"window or metric=rate for per-second throughput. sum is right only for delta-temporality counters.",
 		)
 	}
-	const additive = metric === "sum" || metric === "rate" || metric === "increase"
+	if (params.space_aggregation !== undefined && isHistogramType(params.metric_type)) {
+		warnings.push(
+			"space_aggregation does not apply to a histogram: its series' buckets are merged first, and " +
+				"`metric` is read from the merged distribution.",
+		)
+	}
+	const additive =
+		(metric === "sum" || metric === "rate" || metric === "increase") &&
+		(params.space_aggregation ?? "sum") === "sum"
 	const splitsByEnv =
 		(params.environments !== undefined && params.environments.length > 0) ||
 		params.group_by === "resource_attribute"
@@ -553,11 +589,94 @@ const attributeConditionText = (
 	return filter.negated === true ? `NOT ${body}` : body
 }
 
+const UNIT_WORDS = {
+	duration_s: "seconds",
+	duration_ms: "milliseconds",
+	duration_us: "microseconds",
+	duration_ns: "nanoseconds",
+	bytes: "bytes",
+	percent: "ratio (0 to 1)",
+	percent_100: "percent (0 to 100)",
+	requests_per_sec: "per second",
+	number: undefined,
+} as const satisfies Record<QueryDataUnit, string | undefined>
+
+// Time per second is a ratio (CPU seconds become cores), not a duration: `unit` is `number`.
+const TIME_RATE_WORDS: Rec.ReadonlyRecord<string, string> = {
+	duration_s: "ratio (seconds per second)",
+	duration_ms: "milliseconds per second (1,000 is a ratio of 1)",
+	duration_us: "microseconds per second (1,000,000 is a ratio of 1)",
+	duration_ns: "nanoseconds per second (1,000,000,000 is a ratio of 1)",
+}
+
+/** A metric's declared unit as one call read it; `unread` when the read failed. */
+interface DeclaredUnitRead extends MetricDeclaredUnit {
+	readonly unread: boolean
+}
+
+/** No declared unit, read or not asked for. */
+const NO_DECLARED_UNIT: DeclaredUnitRead = { unit: "", alsoDeclared: [], unread: false }
+
+/** What a metric's values are in: metric values print as bare numbers, so the unit is named once. */
+const metricUnitText = (output: Output): string | undefined => {
+	const ctx = output.queryContext
+	const countsThings = output.metric === "count" || ctx.spaceAggregation === "count"
+	if (ctx.source !== "metrics" || countsThings) return undefined
+	const declared = ctx.metricUnit
+	const valueUnit = metricValueUnit(ctx.metricName, declared)
+	const word = UNIT_WORDS[valueUnit]
+	const isRate = output.metric === "rate"
+	const perSecond = isRate ? " per second" : ""
+	// Another service, or this one earlier in the window, declared another unit: nothing converts them.
+	const others = ctx.metricUnitsAlsoDeclared ?? []
+	const mixed =
+		others.length === 0
+			? ""
+			: ` (also declared for this metric in range: ${Arr.join(
+					Arr.map(others, (unit) => untrustedName(unit, 40)),
+					", ",
+				)}; values may mix units${ctx.serviceName === undefined ? ", pass service to narrow it" : ""})`
+	// The catalog has no environment column: the unit may be one another environment declares.
+	const acrossEnvironments =
+		ctx.metricUnitAcrossEnvironments !== true
+			? ""
+			: ctx.serviceName === undefined
+				? " (declared somewhere in the org: the catalog cannot tell environments apart; pass service to narrow it)"
+				: " (declared by this service in some environment: the catalog cannot tell environments apart)"
+	const unread = declared === undefined && ctx.metricUnitUnread === true
+	if (word !== undefined) {
+		const guessed =
+			declared !== undefined
+				? ""
+				: unread
+					? " (guessed from the metric name; its declared unit could not be read)"
+					: " (guessed from the metric name; it declares no unit)"
+		const measured = Option.getOrElse(
+			Option.filter(Rec.get(TIME_RATE_WORDS, valueUnit), () => isRate),
+			() => `${word}${perSecond}`,
+		)
+		return `${measured}${guessed}${mixed}${acrossEnvironments}`
+	}
+	if (declared === undefined || declared === "1") {
+		// A bare number needs no unit line, unless its unit is unknown or another service's differs.
+		const bare = isRate ? UNIT_WORDS.requests_per_sec : undefined
+		const note = `${unread ? " (its declared unit could not be read)" : ""}${mixed}${acrossEnvironments}`
+		return note === "" ? bare : `${bare ?? (unread ? "unknown" : "no unit")}${note}`
+	}
+	// A unit with no word here (`KiBy`, `{message}`) is shown as the metric sent it.
+	return `${untrustedName(declared, 40)}${perSecond}${mixed}${acrossEnvironments}`
+}
+
 export const renderQueryData = (output: Output): ToolDoc => {
 	const capitalize = (s: string) => Str.toUpperCase(s.charAt(0)) + Str.slice(1)(s)
 	const valueAttribute = output.queryContext.valueAttribute
 	const measured = valueAttribute === undefined ? output.metric : `${output.metric}(${valueAttribute})`
 	const title = `${capitalize(output.queryContext.source)} ${capitalize(output.kind)}: ${measured}`
+	// Metric counts are not sample-weighted, so an averaged one keeps its fraction.
+	const shown = (value: number) =>
+		formatMetricValue(output.metric, value, {
+			fractionalCounts: output.queryContext.source === "metrics",
+		})
 	const conditions = Arr.map(output.queryContext.attributeFilters ?? [], attributeConditionText)
 	const sessions = Arr.map(
 		Rec.toEntries(output.queryContext.sessionFilters ?? {}),
@@ -566,6 +685,8 @@ export const renderQueryData = (output: Output): ToolDoc => {
 	const scope: ToolDoc["scope"] = [
 		["Time range", `${output.timeRange.start} to ${output.timeRange.end}`],
 		["Grouped by", output.groupBy],
+		["Unit", metricUnitText(output)],
+		["Across series", output.queryContext.spaceAggregation],
 		...(conditions.length > 0 ? [["Attributes", Arr.join(conditions, " AND ")] as const] : []),
 		...(sessions.length > 0 ? [["Sessions", Arr.join(sessions, " AND ")] as const] : []),
 	]
@@ -597,8 +718,7 @@ export const renderQueryData = (output: Output): ToolDoc => {
 			output.queryContext.bucketSeconds,
 		)
 		// A bucket with no rows has no value: printing 0 there reads as a measured all-clear.
-		const cell = (value: number | undefined) =>
-			value === undefined ? "-" : formatMetricValue(output.metric, value)
+		const cell = (value: number | undefined) => (value === undefined ? "-" : shown(value))
 		const hasGaps = Arr.some(points, (point) =>
 			Arr.some(seriesKeys, (key) => point.series[key] === undefined),
 		)
@@ -620,7 +740,7 @@ export const renderQueryData = (output: Output): ToolDoc => {
 					? []
 					: [
 							doc.text(
-								`**Whole window: ${formatMetricValue(output.metric, output.total)} ${measured}.** ${
+								`**Whole window: ${shown(output.total)} ${measured}.** ${
 									DISTINCT_METRICS.has(output.metric)
 										? "A distinct count over the window, not the sum of the buckets: the same one can be in several."
 										: "Over every event in the window."
@@ -645,10 +765,7 @@ export const renderQueryData = (output: Output): ToolDoc => {
 			...decisions,
 			doc.table(
 				["Name", isWeightedCount(output) ? "count (estimated)" : measured],
-				Arr.map(items, (item) => [
-					untrustedName(item.name, 200),
-					formatMetricValue(output.metric, item.value),
-				]),
+				Arr.map(items, (item) => [untrustedName(item.name, 200), shown(item.value)]),
 			),
 			...notes,
 		],
@@ -735,6 +852,12 @@ export function registerQueryDataTool(server: McpToolRegistrar) {
 					parameter: eventsOnly.value,
 				})
 			}
+			if (params.space_aggregation !== undefined && params.source !== "metrics") {
+				return yield* new McpInvalidInputError({
+					message: `\`space_aggregation\` applies to source=metrics only: it combines a metric's series. source=${params.source} has one value per group.`,
+					parameter: "space_aggregation",
+				})
+			}
 			if (params.source === "product_events") {
 				const numeric = isNumericMetric(params.metric)
 				if (numeric && params.value_attribute === undefined) {
@@ -783,7 +906,7 @@ export function registerQueryDataTool(server: McpToolRegistrar) {
 			if (badToken !== undefined) {
 				const percentileNote =
 					params.source === "metrics" && /^p\d+/.test(params.metric ?? "")
-						? " Metric percentiles are p50, p75, p90, p95 and p99, on a histogram metric; for request latency use source=traces metric=p95_duration."
+						? " Metric percentiles are p50, p75, p90, p95 and p99; for request latency use source=traces metric=p95_duration."
 						: ""
 				return yield* new McpInvalidInputError({
 					message: badToken.message + percentileNote,
@@ -796,8 +919,7 @@ export function registerQueryDataTool(server: McpToolRegistrar) {
 				})
 			}
 
-			const isHistogram =
-				params.metric_type === "histogram" || params.metric_type === "exponential_histogram"
+			const isHistogram = isHistogramType(params.metric_type)
 			if (
 				params.source === "metrics" &&
 				isHistogram &&
@@ -807,6 +929,14 @@ export function registerQueryDataTool(server: McpToolRegistrar) {
 					message: `metric=${params.metric} needs a counter (metric_type sum or gauge). For a histogram use count (observations per bucket) or avg.`,
 					parameter: "metric",
 					example: `source="metrics" metric_name="${params.metric_name ?? "http.server.duration"}" metric_type="histogram" metric="count"`,
+				})
+			}
+			if (params.source === "metrics" && isHistogram && params.metric === "latest") {
+				return yield* new McpInvalidInputError({
+					message:
+						"metric=latest reads a series' last value, which a histogram does not have. Use avg, a percentile (p50 to p99), or count.",
+					parameter: "metric",
+					example: `source="metrics" metric_name="${params.metric_name ?? "http.server.duration"}" metric_type="histogram" metric="p95"`,
 				})
 			}
 
@@ -838,6 +968,16 @@ export function registerQueryDataTool(server: McpToolRegistrar) {
 			}
 			if (params.group_by === undefined && defaultGroupBy !== "none") {
 				decisions.push(`group_by: defaulted to "${defaultGroupBy}" (available: ${availableGroupBys})`)
+			}
+			const spaceAggregation =
+				params.source !== "metrics" || isHistogram
+					? undefined
+					: (params.space_aggregation ??
+						(isMetricsMetric(metric) ? defaultSpaceAggregation(metric) : undefined))
+			if (spaceAggregation !== undefined && params.space_aggregation === undefined) {
+				decisions.push(
+					`space_aggregation: defaulted to "${spaceAggregation}", how the series of a group combine (available: ${Arr.join(MetricsSpaceAggregation.literals, ", ")})`,
+				)
 			}
 
 			const { userPropertyFilters, groupPropertyFilters } = yield* propertyFiltersOf(params)
@@ -1022,7 +1162,29 @@ export function registerQueryDataTool(server: McpToolRegistrar) {
 				...(userPropertyFilters === undefined ? undefined : { userPropertyFilters }),
 				...(groupPropertyFilters === undefined ? undefined : { groupPropertyFilters }),
 			}
-			let resolved = yield* run(resolvedQuery)
+			// The unit the metric declares, read beside the query: its name is only a guess. A read
+			// that failed is kept apart from a metric that declares none.
+			const declaredUnitOf =
+				params.source === "metrics" &&
+				params.metric_name !== undefined &&
+				params.metric_type !== undefined
+					? withTenantExecutor(
+							metricDeclaredUnit({
+								metricName: params.metric_name,
+								metricType: params.metric_type,
+								...(params.service === undefined ? undefined : { service: params.service }),
+								timeRange: { startTime: st, endTime: et },
+							}),
+						).pipe(
+							Effect.map((found) => ({ ...found, unread: false })),
+							orFallback("metric declared unit", () => ({ ...NO_DECLARED_UNIT, unread: true })),
+						)
+					: Effect.succeed(NO_DECLARED_UNIT)
+			const [firstRead, declared] = yield* Effect.all([run(resolvedQuery), declaredUnitOf], {
+				concurrency: 2,
+			})
+			const declaredUnit = declared.unit
+			let resolved = firstRead
 			// Exact span names are easy to miss (`resetAudienceAssignments` vs the real
 			// `CampaignsV2Handler.resetAudienceAssignments`): retry as a substring, like search_traces.
 			// Not with errorsOnly: an empty count of errors is an answer, not a missed name.
@@ -1061,7 +1223,19 @@ export function registerQueryDataTool(server: McpToolRegistrar) {
 						]
 					: signalHints
 
-			const queryContext = queryContextOf(params, resolvedQuery)
+			const asked = queryContextOf(params, resolvedQuery)
+			const queryContext: Output["queryContext"] = {
+				...asked,
+				...(declaredUnit === "" ? undefined : { metricUnit: declaredUnit }),
+				...(declaredUnit !== "" && (asked.environments?.length ?? 0) > 0
+					? { metricUnitAcrossEnvironments: true }
+					: undefined),
+				...(declared.alsoDeclared.length === 0
+					? undefined
+					: { metricUnitsAlsoDeclared: declared.alsoDeclared }),
+				...(declared.unread ? { metricUnitUnread: true } : undefined),
+				...(spaceAggregation === undefined ? undefined : { spaceAggregation }),
+			}
 			const readsSessions =
 				params.source === "product_events" &&
 				(Rec.keys(sessionFiltersOf(params)).length > 0 ||
@@ -1086,7 +1260,17 @@ export function registerQueryDataTool(server: McpToolRegistrar) {
 				...(decisions.length > 0 ? { decisions } : undefined),
 				...(warnings.length > 0 ? { warnings } : undefined),
 				queryContext,
-				unit: inferQueryDataUnit(params.source, metric, queryContext.metricName),
+				// Two units declared in range: the values read may be in either, so no scale is claimed.
+				unit:
+					declared.alsoDeclared.length > 0
+						? "number"
+						: inferQueryDataUnit(
+								params.source,
+								metric,
+								queryContext.metricName,
+								declaredUnit,
+								spaceAggregation,
+							),
 				...(total === undefined ? undefined : { total }),
 				result: resolved,
 				...(emptyHints.length > 0 ? { emptyHints } : undefined),

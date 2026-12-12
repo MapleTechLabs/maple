@@ -1,7 +1,7 @@
 import { formatDurationFromMs, formatNumber, formatPercent } from "./format"
 import type { QueryDataUnit } from "@maple/domain"
 import { parseWarehouseDateTime } from "@maple/query-engine"
-import { Array as Arr, Option, String as Str } from "effect"
+import { Array as Arr, Option, Record as Rec, String as Str } from "effect"
 
 /** The `HH:mm:ss` of a bucket timestamp, which is all a single-day table row needs. */
 export function formatBucket(bucket: string): string {
@@ -57,29 +57,76 @@ export function bucketLabels(
 export const PARTIAL_BUCKET_NOTE =
 	"(partial): the last bucket runs past end_time and is still filling; spans land when they complete, so it under-reports. Do not read it as a drop."
 
-export function formatMetricValue(metric: string, value: number): string {
+export function formatMetricValue(
+	metric: string,
+	value: number,
+	options?: { readonly fractionalCounts?: boolean },
+): string {
 	if (Str.includes("duration")(metric)) return formatDurationFromMs(value)
 	if (metric === "error_rate") return formatPercent(value)
-	// Trace counts are sample-weighted sums; fractional spans read as noise.
-	if (metric === "count") return formatNumber(Math.round(value))
+	// Trace counts are sample-weighted sums; fractional spans read as noise. A count of metric
+	// samples averaged across series is a real fraction, and is printed as one.
+	if (metric === "count" && options?.fractionalCounts !== true) return formatNumber(Math.round(value))
 	return formatNumber(value)
 }
 
-export function inferQueryDataUnit(source: string, metric: string, metricName?: string): QueryDataUnit {
+// OTel metric units are UCUM codes. A unit outside this table (`KiBy`, `{request}`, `Cel`)
+// reads as a plain number: guessing a scale for it would be off by that scale.
+const DECLARED_UNITS: Rec.ReadonlyRecord<string, QueryDataUnit> = {
+	s: "duration_s",
+	ms: "duration_ms",
+	us: "duration_us",
+	ns: "duration_ns",
+	By: "bytes",
+	"%": "percent_100",
+	"1": "number",
+}
+
+/** The unit a metric's name suggests, for a metric that declares none. */
+const unitFromMetricName = (metricName: string): QueryDataUnit => {
+	const lower = Str.toLowerCase(metricName)
+	if (/\berror[._-]?rate\b/.test(lower)) return "percent"
+	// A name that says percent is almost always 0 to 100 (`disk.used_percent`).
+	if (/(^|[^a-z0-9])(percentage|percent)([^a-z0-9]|$)/.test(lower)) return "percent_100"
+	if (/[._](seconds|s)$/.test(lower) || /\b(duration[._]seconds)\b/.test(lower)) return "duration_s"
+	if (/\b(duration|latency|response[._]time)\b/.test(lower)) return "duration_ms"
+	if (/\b(bytes|memory|size)\b/.test(lower)) return "bytes"
+	return "number"
+}
+
+/**
+ * The unit a metric's own values are in: the one it declares (the stored `MetricUnit`), or the
+ * guess its name gives when it declares none.
+ */
+export const metricValueUnit = (metricName?: string, declaredUnit?: string): QueryDataUnit => {
+	const declared = Str.trim(declaredUnit ?? "")
+	return declared === ""
+		? unitFromMetricName(metricName ?? "")
+		: Option.getOrElse(Rec.get(DECLARED_UNITS, declared), (): QueryDataUnit => "number")
+}
+
+/** The unit of a query_data value: the metric's own unit, as the aggregation leaves it. */
+export function inferQueryDataUnit(
+	source: string,
+	metric: string,
+	metricName?: string,
+	declaredUnit?: string,
+	spaceAggregation?: string,
+): QueryDataUnit {
 	if (source === "traces") {
 		if (metric === "error_rate") return "percent"
 		if (Str.includes("duration")(metric)) return "duration_ms"
 		return "number"
 	}
-	if (source === "logs") return "number"
-	// metrics
-	if (metricName) {
-		const lower = Str.toLowerCase(metricName)
-		if (/\b(error[._-]?rate|percentage|percent)\b/.test(lower)) return "percent"
-		if (/[._](seconds|s)$/.test(lower) || /\b(duration[._]seconds)\b/.test(lower)) return "duration_s"
-		if (/\b(duration|latency|response[._]time)\b/.test(lower)) return "duration_ms"
-		if (/\b(bytes|memory|size)\b/.test(lower)) return "bytes"
-	}
-	if (metric === "rate") return "requests_per_sec"
-	return "number"
+	if (source !== "metrics") return "number"
+	// A count of datapoints, observations or series is a number, whatever they measure.
+	if (metric === "count" || spaceAggregation === "count") return "number"
+	const unit = metricValueUnit(metricName, declaredUnit)
+	if (metric !== "rate") return unit
+	// A rate of a dimensionless counter is per second; `KiBy` per second is not a request rate.
+	const declared = Str.trim(declaredUnit ?? "")
+	const dimensionless = declared === "" || declared === "1" || /^\{.*\}$/.test(declared)
+	if (unit === "number") return dimensionless ? "requests_per_sec" : "number"
+	// Seconds per second is a ratio (CPU time becomes cores), not a duration.
+	return Str.startsWith("duration_")(unit) ? "number" : unit
 }
