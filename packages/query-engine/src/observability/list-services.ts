@@ -1,20 +1,23 @@
-import { Array as Arr, Effect, pipe, Record } from "effect"
+import { Array as Arr, Effect, Order, pipe, Record } from "effect"
 import { WarehouseExecutor } from "./WarehouseExecutor"
 import type { ListServicesInput, ListedService } from "./types"
 import { aggregateServiceRows, weightedAvg } from "./aggregation"
 
 /**
- * A service's namespaces, busiest first. Each row holds the dominant namespace of one
- * (service, environment), so a second namespace inside one environment is not listed.
+ * A service's namespaces, busiest first by the throughput of its rows together. Each row holds
+ * the dominant namespace of one (service, environment), so a second namespace inside one
+ * environment is not listed.
  */
 const namespacesOf = (
 	rows: ReadonlyArray<{ readonly serviceNamespace: string; readonly throughput: number }>,
 ): ReadonlyArray<string> =>
 	pipe(
-		[...rows].sort((a, b) => b.throughput - a.throughput),
-		Arr.map((row) => row.serviceNamespace),
-		Arr.filter((namespace) => namespace !== ""),
-		Arr.dedupe,
+		Arr.filter(rows, (row) => row.serviceNamespace !== ""),
+		Arr.groupBy((row) => row.serviceNamespace),
+		Record.map((group) => Arr.reduce(group, 0, (total, row) => total + row.throughput)),
+		Record.toEntries,
+		Arr.sort(Order.mapInput(Order.flip(Order.Number), ([, throughput]: [string, number]) => throughput)),
+		Arr.map(([namespace]) => namespace),
 	)
 
 export const listServices = Effect.fn("Observability.listServices")(function* (input: ListServicesInput) {

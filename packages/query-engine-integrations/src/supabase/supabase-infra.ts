@@ -10,6 +10,8 @@ import * as Datasources from "@maple/domain/tinybird/datasources"
 import { orgIdParam, utcSecondsParam } from "@maple/query-engine/ch/tables"
 
 export const SUPABASE_PROJECT_REF_ATTRIBUTE = "supabase_project_ref"
+/** The most projects one fleet read returns: a read at this many rows left some out. */
+export const SUPABASE_PROJECT_LIMIT = 1000
 
 const SUPABASE_MEMORY_TOTAL = "node_memory_MemTotal_bytes"
 const SUPABASE_MEMORY_AVAILABLE = "node_memory_MemAvailable_bytes"
@@ -222,7 +224,7 @@ export function supabaseProjectGaugesSQL() {
 		}))
 		.groupBy("projectRef")
 		.orderBy(["projectRef", "asc"])
-		.limit(1000)
+		.limit(SUPABASE_PROJECT_LIMIT)
 		.format("JSON")
 }
 
@@ -263,7 +265,7 @@ export function supabaseProjectCpuSQL() {
 		}))
 		.groupBy("projectRef")
 		.orderBy(["projectRef", "asc"])
-		.limit(1000)
+		.limit(SUPABASE_PROJECT_LIMIT)
 		.format("JSON")
 }
 

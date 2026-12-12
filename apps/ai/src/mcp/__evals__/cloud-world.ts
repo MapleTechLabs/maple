@@ -6,6 +6,7 @@
  */
 import { parseWarehouseDateTime } from "@maple/query-engine"
 import { AWS_INFRA_KINDS, AWS_INFRA_RESOURCE_LIMIT } from "@maple/domain/aws-infra"
+import * as Integrations from "@maple/query-engine-integrations"
 import type { FixtureRule } from "./fake-warehouse"
 import { Array as Arr, String as Str } from "effect"
 
@@ -193,6 +194,42 @@ export const gcpFixtureRules = (): FixtureRule[] => [
 					samples: 30,
 				},
 			]),
+	},
+]
+
+/**
+ * A Supabase fleet at the read's project limit. Its first project stopped sending metrics an hour
+ * before its last log, and its memory total arrived with no usage sample beside it.
+ */
+export const supabaseCappedRules = (): FixtureRule[] => [
+	{
+		match: (sql) => has(sql, "SELECT points.projectRef AS projectRef") && has(sql, " AS memoryAvg"),
+		rows: [
+			{
+				projectRef: "proj-0000",
+				memoryAvg: 0,
+				memoryMax: 0,
+				memoryTotal: 8 * 1024 ** 3,
+				diskUsedMax: 0.4,
+				diskSize: 8 * 1024 ** 3,
+				dbSize: 1024 ** 3,
+				connectionsAvg: 4,
+				connectionsMax: 9,
+				maxConnections: 100,
+				lastSeen: "2026-07-01 10:00:00",
+			},
+		],
+	},
+	{
+		match: (sql) => has(sql, " AS issueCount"),
+		rows: Arr.makeBy(Integrations.SUPABASE_PROJECT_LIMIT, (i) => ({
+			projectRef: `proj-${Str.padStart(4, "0")(String(i))}`,
+			requests: 10,
+			requestsPerMinute: 0.1,
+			errors5xx: 0,
+			issueCount: 0,
+			lastSeen: "2026-07-01 10:59:00",
+		})),
 	},
 ]
 

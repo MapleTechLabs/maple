@@ -251,8 +251,8 @@ const windowParams = (orgId: OrgId, window: InfraWindow) => ({
 interface CloudFetch {
 	readonly rows: ReadonlyArray<CloudRow>
 	readonly reported: boolean
-	/** Tabs whose read came back at its row limit, so more of the fleet exists than was read. */
-	readonly capped: ReadonlyArray<ResourceType>
+	/** Tabs (or `projects`) whose read came back at its row limit: more exists than was read. */
+	readonly capped: ReadonlyArray<string>
 }
 
 /** The tabs of a fleet read that stopped at the limit the shared query sets. */
@@ -458,10 +458,8 @@ const supabaseRow = (
 	cpu: Option.Option<Integrations.SupabaseProjectCpuOutput>,
 	logs: Option.Option<Integrations.SupabaseLogsProjectSummaryOutput>,
 ): CloudRow => {
-	const lastSeen = Option.orElse(
-		Option.map(gauges, (row) => row.lastSeen),
-		() => Option.map(logs, (row) => row.lastSeen),
-	)
+	// Metrics can stop while logs keep arriving, and the other way round: the later of the two.
+	const lastSeen = newest([...Option.toArray(gauges), ...Option.toArray(logs)])
 	const peaks = [
 		...Arr.map(Option.toArray(cpu), (row) => row.cpuMax),
 		...Arr.flatMap(Option.toArray(gauges), (row) => [row.memoryMax, row.diskUsedMax]),
@@ -470,7 +468,7 @@ const supabaseRow = (
 		keys: [projectRef],
 		row: {
 			name: projectRef,
-			...Option.match(lastSeen, { onNone: () => undefined, onSome: (at) => ({ lastSeen: iso(at) }) }),
+			...Option.match(lastSeen, { onNone: () => undefined, onSome: (at) => ({ lastSeen: at }) }),
 			...Option.match(cpu, {
 				onNone: () => undefined,
 				onSome: (row) => ({ cpu: row.cpuAvg, cpuPeak: row.cpuMax }),
@@ -478,11 +476,11 @@ const supabaseRow = (
 			...Option.match(gauges, {
 				onNone: () => undefined,
 				onSome: (row) => ({
-					// No memory or data volume sample means unknown, never 0% in use.
-					...(row.memoryTotal > 0
+					// A size with no usage sample beside it reads 0 used: unknown, never 0% in use.
+					...(row.memoryTotal > 0 && row.memoryMax > 0
 						? { memory: row.memoryAvg, memoryPeak: row.memoryMax }
 						: undefined),
-					...(row.diskSize > 0 ? { disk: row.diskUsedMax } : undefined),
+					...(row.diskSize > 0 && row.diskUsedMax > 0 ? { disk: row.diskUsedMax } : undefined),
 					connections: row.connectionsAvg,
 					connectionsPeak: row.connectionsMax,
 				}),
@@ -530,7 +528,16 @@ const fetchSupabase = (window: InfraWindow) =>
 					Arr.findFirst(logs, (row) => row.projectRef === ref),
 				),
 		)
-		return { rows, reported: rows.length > 0, capped: [] } satisfies CloudFetch
+		// Each read stops at the same number of projects: one at it may have left a project out.
+		const atLimit = Arr.some(
+			[gauges.length, cpu.length, logs.length],
+			(count) => count >= Integrations.SUPABASE_PROJECT_LIMIT,
+		)
+		return {
+			rows,
+			reported: rows.length > 0,
+			capped: atLimit ? ["projects"] : [],
+		} satisfies CloudFetch
 	})
 
 const fetchCloud = (kind: CloudKind, window: InfraWindow, only: ResourceType | undefined) => {
@@ -825,10 +832,10 @@ export const inspectCloud = (target: CloudInspectTarget, window: InfraWindow) =>
 					series: [
 						...rowSeries("CPU busy", "fraction", rates, (r) => r.cpu),
 						...rowSeries("memory used (peak)", "fraction", gauges, (r) =>
-							r.memoryTotal > 0 ? r.memoryMax : undefined,
+							r.memoryTotal > 0 && r.memoryMax > 0 ? r.memoryMax : undefined,
 						),
 						...rowSeries("data volume used", "fraction", gauges, (r) =>
-							r.diskSize > 0 ? r.diskUsed : undefined,
+							r.diskSize > 0 && r.diskUsed > 0 ? r.diskUsed : undefined,
 						),
 						...rowSeries("database size", "bytes", gauges, (r) => r.dbSize),
 						...rowSeries("Postgres connections (peak)", "count", gauges, (r) => r.connectionsMax),

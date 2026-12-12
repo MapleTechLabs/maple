@@ -2,6 +2,7 @@
 
 export {
 	SUPABASE_DATA_MOUNTPOINT,
+	SUPABASE_PROJECT_LIMIT,
 	SUPABASE_PROJECT_REF_ATTRIBUTE,
 	supabaseProjectCpuSQL,
 	supabaseProjectGaugesSQL,

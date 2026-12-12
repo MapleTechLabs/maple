@@ -10,6 +10,7 @@ import {
 	awsCappedSqsRules,
 	awsFixtureRules,
 	gcpFixtureRules,
+	supabaseCappedRules,
 	supabaseFixtureRules,
 } from "../../__evals__/cloud-world"
 
@@ -190,6 +191,30 @@ describe("list_infra cloud kinds", () => {
 		expect(rows[1]?.cpu).toBeUndefined()
 		expect(rows[1]?.requests).toBe(900)
 		expect(markdown(result)).toContain("AT LIMIT: storage 93.00% full")
+	})
+
+	it("reads a Supabase project's newest signal, an unsampled share as unknown, and a capped fleet", async () => {
+		rules.length = 0
+		rules.push(...supabaseCappedRules())
+		const [listed, inspected] = await Promise.all([
+			runToolDirect(rt, "list_infra", {
+				...CAPPED_WINDOW,
+				kind: "supabase_projects",
+				search: "proj-0000",
+			}),
+			runToolDirect(rt, "inspect_infra", { ...CAPPED_WINDOW, kind: "supabase_project", name: "zz" }),
+		])
+		rules.length = 0
+		rules.push(...CONNECTED)
+		const section = decode(ListInfraOutput, listed).sections[0]
+		const row = section?.rows[0]
+		// Logs kept arriving an hour after the last metric.
+		expect(row?.lastSeen).toContain("10:59")
+		// A memory total with no usage sample is not 0% used; the data volume has one.
+		expect([row?.memory, row?.memoryPeak, row?.disk]).toEqual([undefined, undefined, 0.4])
+		expect(section?.fleetCapped).toEqual(["projects"])
+		expect(markdown(listed)).toContain("The read stopped at its row limit for projects")
+		expect(decode(InspectInfraOutput, inspected).fleetCapped).toBe(true)
 	})
 
 	it("answers an org without the integration with an empty list and one hint", async () => {

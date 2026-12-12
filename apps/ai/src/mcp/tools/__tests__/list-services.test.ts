@@ -89,6 +89,10 @@ const OVERVIEW = [
 	overviewRow("ledger", "payments", "production", 9_000),
 	overviewRow("catalog-search", "shop", "production", 4_000),
 	overviewRow("cron-sweeper", "", "production", 12),
+	// One namespace's largest row beats the other's, whose two rows together are busier.
+	overviewRow("mailer", "batch", "production", 100),
+	overviewRow("mailer", "bulk", "staging", 60),
+	overviewRow("mailer", "bulk", "dev", 60),
 ]
 
 /** The services read, honouring its namespace filter as the warehouse would. */
@@ -121,6 +125,7 @@ describe("list_services namespace", () => {
 			[
 				["ledger", ["payments", "canary"]],
 				["catalog-search", ["shop"]],
+				["mailer", ["bulk", "batch"]],
 				["cron-sweeper", undefined],
 			],
 		)
