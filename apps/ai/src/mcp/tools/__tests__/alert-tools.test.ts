@@ -2025,10 +2025,21 @@ describe("alert tools", () => {
 				tiers,
 				[{ severity: "warning", recoveryValue: null }, ...Arr.drop(tiers, 1)],
 				"was cleared",
+				"lt",
 			),
 		).toEqual([
 			"The warning recovery value (0.01) no longer fits the new condition and was cleared. Set it per tier in the rule editor.",
 		])
+
+		// A range has no healthy side, so a switch to one does not ask for a recovery value either.
+		const ranged = await ok(
+			"preview_alert_rule",
+			{ rule_id: RECOVERING_ID, comparator: "between", threshold: 50, threshold_upper: 90, ...window },
+			seen,
+		)
+		expect(seen.previewed?.rule.thresholds?.[0]?.recoveryValue).toBeNull()
+		expect(text(ranged)).toContain("comparator=between takes no recovery value.")
+		expect(text(ranged)).not.toContain("Pass recovery_value")
 	})
 
 	it("list_alert_rules filters by tag, shows the range and a Tags column, and carries N of M", async () => {

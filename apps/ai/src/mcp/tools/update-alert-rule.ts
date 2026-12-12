@@ -504,7 +504,12 @@ export function registerUpdateAlertRuleTool(server: McpToolRegistrar) {
 						...ruleConfigWarnings(rule),
 						// Only an edit that did not name a recovery value can lose one by surprise.
 						...(params.recovery_value === undefined
-							? clearedRecoveryWarnings(current.thresholds, rule.thresholds, "was cleared")
+							? clearedRecoveryWarnings(
+									current.thresholds,
+									rule.thresholds,
+									"was cleared",
+									rule.comparator,
+								)
 							: []),
 					],
 					(w) => (bulk ? `${rule.name}: ${w}` : w),

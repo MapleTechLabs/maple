@@ -67,6 +67,10 @@ const invalidCondition = (message: string, parameter: string, example?: string) 
  * One tier's threshold fields checked against each other before the server sees them, so a
  * failure names the tool parameter instead of the domain field.
  */
+/** A recovery value needs a side to be healthy on: a range, `eq` and `neq` have none. */
+const takesRecoveryValue = (comparator: AlertComparator): boolean =>
+	!isRangeComparator(comparator) && comparator !== "eq" && comparator !== "neq"
+
 export const checkRuleCondition = (input: {
 	readonly comparator: AlertComparator
 	readonly threshold: number
@@ -95,7 +99,7 @@ export const checkRuleCondition = (input: {
 		)
 	}
 	if (recoveryValue === null) return Effect.void
-	if (range || comparator === "eq" || comparator === "neq") {
+	if (!takesRecoveryValue(comparator)) {
 		return invalidCondition(
 			`recovery_value is not supported with comparator=${comparator}; it needs gt, gte, lt or lte.`,
 			"recovery_value",
@@ -141,10 +145,14 @@ export const clearedRecoveryWarnings = (
 	before: ReadonlyArray<{ readonly recoveryValue: number | null }>,
 	after: ReadonlyArray<{ readonly severity: string; readonly recoveryValue: number | null }>,
 	outcome: string,
+	comparator: AlertComparator,
 ): ReadonlyArray<string> => {
-	// The rule tools take one recovery_value, which cannot say which of two tiers it sets.
-	const remedy =
-		before.length > 1 ? "Set it per tier in the rule editor." : "Pass recovery_value to set one."
+	// Only advice the rule tools accept: one recovery_value cannot name a tier, and some comparators take none.
+	const remedy = !takesRecoveryValue(comparator)
+		? `comparator=${comparator} takes no recovery value.`
+		: before.length > 1
+			? "Set it per tier in the rule editor."
+			: "Pass recovery_value to set one."
 	return Arr.flatMap(before, (tier, index) =>
 		Option.match(Arr.get(after, index), {
 			onNone: (): ReadonlyArray<string> => [],

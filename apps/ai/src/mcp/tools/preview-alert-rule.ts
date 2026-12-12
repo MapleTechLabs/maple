@@ -195,6 +195,7 @@ export function registerPreviewAlertRuleTool(server: McpToolRegistrar) {
 								current.thresholds,
 								overlaid.thresholds,
 								"is left out of this replay",
+								overlaid.comparator,
 							)
 						: []
 			} else {
