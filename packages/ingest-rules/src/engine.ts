@@ -513,8 +513,13 @@ const thresholdWeight = (traceState: string): number | null => {
 
 /** The weight a span already carries: its `SampleRate` of 1 or more, else its threshold, else 1. */
 const carriedWeight = (value: AttrValue | undefined, traceState: string): number => {
-	// A bytes value is stored as its hex text, which is what the warehouse then reads.
-	const text = value === undefined ? null : value instanceof Uint8Array ? toHex(value) : comparable(value)
+	// Read as the gateway stores it: printable bytes as their text, binary as hex.
+	const text =
+		value === undefined
+			? null
+			: value instanceof Uint8Array
+				? (printableUtf8(value) ?? toHex(value))
+				: comparable(value)
 	const weight = text !== null && FLOAT_TEXT.test(text) ? Number(text) : 0
 	return Number.isFinite(weight) && weight >= 1 ? weight : (thresholdWeight(traceState) ?? 1)
 }

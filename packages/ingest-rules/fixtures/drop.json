@@ -2818,7 +2818,7 @@
 		}
 	},
 	{
-		"name": "a SampleRate sent as bytes is read as the hex text it is stored as",
+		"name": "a SampleRate sent as binary bytes is read as the hex text it is stored as",
 		"salt": "fixture-salt",
 		"rules": [
 			{
@@ -2858,6 +2858,50 @@
 			},
 			"attributes": {
 				"SampleRate": "40"
+			}
+		}
+	},
+	{
+		"name": "a SampleRate sent as printable bytes is read as the text it is stored as",
+		"salt": "fixture-salt",
+		"rules": [
+			{
+				"signals": ["traces"],
+				"conditions": [
+					{
+						"field": "service_name",
+						"op": "eq",
+						"value": "api"
+					}
+				],
+				"action": {
+					"_tag": "drop",
+					"keepPercent": 50
+				}
+			}
+		],
+		"input": {
+			"signal": "traces",
+			"resource": {
+				"service.name": "api"
+			},
+			"attributes": {
+				"SampleRate": {
+					"$bytes": "35"
+				}
+			},
+			"name": "GET /users",
+			"spanKind": "server",
+			"spanStatus": "ok",
+			"traceId": "a3ce929d0e0e47364bf92f3577b34da6"
+		},
+		"expected": {
+			"dropped": false,
+			"resource": {
+				"service.name": "api"
+			},
+			"attributes": {
+				"SampleRate": "10"
 			}
 		}
 	}

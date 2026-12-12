@@ -181,12 +181,12 @@ Keep `db.system.name`, `messaging.system` and `rpc.system` values spelled the sa
 
 Besides the service map, these attributes drive the log chips and the AI error-debug prompt context.
 
-| Attribute                                   | What Maple does with it                                                                                         |
-| ------------------------------------------- | --------------------------------------------------------------------------------------------------------------- |
+| Attribute                                   | What Maple does with it                                                                                    |
+| ------------------------------------------- | ---------------------------------------------------------------------------------------------------------- |
 | `db.system.name` (legacy `db.system`)       | Scored 70 in log chips; with `db.namespace`, keys the service map database node; highlighted in log chips. |
-| `db.namespace`                              | Names the database node on the service map.                                                                     |
-| `db.query.text` (legacy `db.statement`)     | Scored 70; rendered in span detail; included as context in the error-debug prompt.                              |
-| `db.operation.name` (legacy `db.operation`) | Scored 70 (for example `"SELECT"`, `"INSERT"`).                                                                 |
+| `db.namespace`                              | Names the database node on the service map.                                                                |
+| `db.query.text` (legacy `db.statement`)     | Scored 70; rendered in span detail; included as context in the error-debug prompt.                         |
+| `db.operation.name` (legacy `db.operation`) | Scored 70 (for example `"SELECT"`, `"INSERT"`).                                                            |
 
 ## Caching
 
@@ -222,9 +222,9 @@ For gRPC and other RPC frameworks.
 | Attribute              | What Maple does with it                                                     |
 | ---------------------- | --------------------------------------------------------------------------- |
 | `rpc.system`           | Names RPC dependencies when `rpc.service` is missing.                       |
-| `rpc.service`          | Scored 68 in log chips (highlighted). Names RPC dependencies.                     |
-| `rpc.method`           | Scored 68 in log chips (highlighted).                                             |
-| `rpc.grpc.status_code` | Scored 90 (just below HTTP status). Non-zero values are highlighted in red.       |
+| `rpc.service`          | Scored 68 in log chips (highlighted). Names RPC dependencies.               |
+| `rpc.method`           | Scored 68 in log chips (highlighted).                                       |
+| `rpc.grpc.status_code` | Scored 90 (just below HTTP status). Non-zero values are highlighted in red. |
 
 ## User identity
 
@@ -367,7 +367,7 @@ Resource attributes appear in chips only if they're in the promoted set (`deploy
 
 ## Metrics
 
-Maple accepts OTLP metrics at `/v1/metrics`: sums (counters), gauges, histograms and exponential histograms. A Summary is stored as two sums, `<name>_count` and `<name>_sum`, and a gauge named `<name>` with a `quantile` attribute.
+Maple accepts OTLP metrics at `/v1/metrics`: sums (counters), gauges, histograms and exponential histograms. A Summary is stored as two sums, `<name>_count` and `<name>_sum`, and a gauge named `<name>` with a `quantile` attribute. [Maple Local](/docs/local-mode) drops Summary points.
 
 Every unique combination of attribute values on a metric is its own time series. Keep IDs, raw URLs and other unbounded values off metric attributes; the [metric cardinality guide](/guides/metric-cardinality) shows how to find and fix them.
 
