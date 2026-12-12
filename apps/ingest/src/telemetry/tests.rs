@@ -3967,7 +3967,17 @@ fn a_summary_points_own_quantile_attribute_is_kept_beside_the_generated_one() {
     let sent = ["east", "east", "west", "west"].map(|region| json!({"rpc.method": "Get", "quantile": region}));
     assert_eq!(attributes("metrics_sum"), sent);
 
-    // The key it moves to is taken too: prefixed again, and every row still fits its reserve.
+    // A point whose own key is the one `quantile` moves to: it moves up too, so the two differ.
+    let mut prefixed = summary_point(1, 1.0, &[(0.5, 0.25)]);
+    prefixed.attributes.push(string_kv("exported_quantile", "east"));
+    let request = summary_request(vec![labelled("east"), prefixed]);
+    let (frames, _) = encode_metrics(&test_cfg().datasources, "org_1", &request).unwrap();
+    let gauges = rows_of(&frames, "metrics_gauge");
+    let expected = ["exported_quantile", "exported_exported_quantile"]
+        .map(|key| json!({"rpc.method": "Get", "quantile": "0.5", key: "east"}));
+    assert_eq!(gauges.iter().map(|row| row["metric_attributes"].clone()).collect::<Vec<_>>(), expected);
+
+    // Both keys on one point: each moves up one prefix, and every row still fits its reserve.
     let quantiles: Vec<(f64, f64)> = (0..200_u32).map(|q| (f64::from(q) / 200.0, 1.0)).collect();
     let mut crowded = summary_point(1, 1.0, &quantiles);
     crowded.attributes = vec![string_kv("quantile", "east"), string_kv("exported_quantile", "kept")];
@@ -3977,8 +3987,8 @@ fn a_summary_points_own_quantile_attribute_is_kept_beside_the_generated_one() {
     assert_eq!(gauges.len(), 200);
     for row in &gauges {
         let attributes = &row["metric_attributes"];
-        assert_eq!(attributes["exported_exported_quantile"], "east");
-        assert_eq!(attributes["exported_quantile"], "kept");
+        assert_eq!(attributes["exported_quantile"], "east");
+        assert_eq!(attributes["exported_exported_quantile"], "kept");
     }
 }
 

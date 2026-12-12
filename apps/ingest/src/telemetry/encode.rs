@@ -372,21 +372,16 @@ fn summary_point_rows(point: &SummaryDataPoint) -> usize {
 pub(crate) const QUANTILE_ATTR: &str = "quantile";
 
 /// Prometheus's prefix for a label that collides with one it writes itself.
-const EXPORTED_PREFIX: &str = "exported_";
+pub(crate) const EXPORTED_PREFIX: &str = "exported_";
 
-/// The key a summary point's own `quantile` attribute moves to on its quantile rows, so two
-/// points that differ only by it stay apart: `exported_quantile`, prefixed again until it is free.
-/// `None` when the point has no such attribute.
-pub(crate) fn displaced_quantile_key(attributes: &[KeyValue]) -> Option<String> {
-    let taken = |key: &str| attributes.iter().any(|kv| kv.key == key);
-    if !taken(QUANTILE_ATTR) {
-        return None;
+/// Whether `key` is `quantile` under any number of `exported_` prefixes. A quantile row moves
+/// every such key of the sender's up one prefix, so no two attribute sets land on the same one.
+pub(crate) fn is_quantile_family(key: &str) -> bool {
+    let mut rest = key;
+    while let Some(inner) = rest.strip_prefix(EXPORTED_PREFIX) {
+        rest = inner;
     }
-    let mut key = format!("{EXPORTED_PREFIX}{QUANTILE_ATTR}");
-    while taken(&key) {
-        key.insert_str(0, EXPORTED_PREFIX);
-    }
-    Some(key)
+    rest == QUANTILE_ATTR
 }
 pub(crate) const SUMMARY_COUNT_SUFFIX: &str = "_count";
 const SUMMARY_SUM_SUFFIX: &str = "_sum";
@@ -1080,7 +1075,7 @@ impl<'a> SummaryNames<'a> {
 }
 
 /// A summary point's quantile `index` as a gauge point of the metric itself, told apart by
-/// its `quantile` attribute. A `quantile` the sender set is kept under `displaced_quantile_key`.
+/// its `quantile` attribute. A `quantile` the sender set is kept as `exported_quantile`.
 fn quantile_row<'a>(
     index: usize,
     point: &'a SummaryDataPoint,
@@ -1090,11 +1085,16 @@ fn quantile_row<'a>(
     let quantile = &point.quantile_values[index];
     let mut row = metric_row(metric, context, &summary_parts(point));
     let label = Value::String(quantile.quantile.to_string());
-    let displaced = displaced_quantile_key(point.attributes.as_slice());
-    let own = row.metric_attributes.insert(QUANTILE_ATTR.to_owned(), label);
-    if let (Some(key), Some(own)) = (displaced, own) {
-        row.metric_attributes.insert(key, own);
+    let attributes = &mut row.metric_attributes;
+    let mut family: Vec<String> = attributes.keys().filter(|key| is_quantile_family(key)).cloned().collect();
+    // Longest first, so a key never lands on one that has yet to move.
+    family.sort_unstable_by_key(|key| std::cmp::Reverse(key.len()));
+    for key in family {
+        if let Some(own) = attributes.remove(&key) {
+            attributes.insert(format!("{EXPORTED_PREFIX}{key}"), own);
+        }
     }
+    attributes.insert(QUANTILE_ATTR.to_owned(), label);
     row.value = Some(quantile.value);
     row
 }

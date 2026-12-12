@@ -19,7 +19,7 @@ Metrics arrive over OTLP from an OpenTelemetry SDK or collector, or from a [Prom
 | Histogram             | **Histogram** | Request duration with explicit buckets.         |
 | Exponential histogram | **Exp Hist**  | Request duration with exponential buckets.      |
 
-An OTLP Summary metric has no type of its own. It is stored as two sums, `<name>_count` and `<name>_sum`, and a gauge named `<name>` with one series per `quantile` attribute. A `quantile` attribute the point already carries is kept on those gauge points as `exported_quantile`. The Prometheus scraper stores summaries the same way. [Maple Local](/docs/local-mode) drops OTLP Summary points: convert them to sums and gauges before you send them there.
+An OTLP Summary metric has no type of its own. It is stored as two sums, `<name>_count` and `<name>_sum`, and a gauge named `<name>` with one series per `quantile` attribute. A `quantile` attribute the point already carries is kept on those gauge points as `exported_quantile` (and an `exported_quantile` of its own as `exported_exported_quantile`). The Prometheus scraper stores summaries the same way. [Maple Local](/docs/local-mode) drops OTLP Summary points: convert them to sums and gauges before you send them there.
 
 The **Service** column and the service filter read the `service.name` resource attribute. Data point attributes become the dimensions you can filter and group by.
 
