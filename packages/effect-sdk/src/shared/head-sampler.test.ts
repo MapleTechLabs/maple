@@ -1,5 +1,5 @@
 import { assert, describe, it } from "@effect/vitest"
-import { Effect, Tracer, Array as Arr, Record as Rec, String as Str } from "effect"
+import { Effect, Number as Num, Tracer, Array as Arr, Record as Rec, String as Str } from "effect"
 import { vi } from "vitest"
 import { makeSpanBuffer } from "./flushable-tracer.js"
 import { makeHeadSampler } from "./head-sampler.js"
@@ -11,7 +11,7 @@ const warehouseSampleRate = (traceState: string): number => {
 	const match = /th:([0-9a-f]+)/.exec(traceState)
 	if (match === null || match[1] === undefined) return 1
 	const rejected = Number(BigInt(`0x${Str.padEnd(16, "0")(match[1])}`)) / 2 ** 64
-	return 1 / Math.max(1 - rejected, 0.0001)
+	return Num.divideUnsafe(1, Num.max(Num.subtract(1, rejected), 0.0001))
 }
 
 const traceId = (low56: string) => `${Str.repeat(9)("ab")}${low56}`

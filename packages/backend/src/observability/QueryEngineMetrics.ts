@@ -1,7 +1,7 @@
 import { Metric } from "effect"
 
 export const cacheHitsTotal = Metric.counter("query_engine.cache.hits_total", {
-	description: "Total number of query engine cache hits",
+	description: "Cache requests served without a warehouse fill",
 	incremental: true,
 })
 
@@ -12,6 +12,11 @@ export const cacheMissesTotal = Metric.counter("query_engine.cache.misses_total"
 
 export const bucketCacheBucketsHit = Metric.counter("query_engine.bucket_cache.buckets_hit_total", {
 	description: "Requested buckets already covered by the bucket cache",
+	incremental: true,
+})
+
+export const bucketCacheBucketsReused = Metric.counter("query_engine.bucket_cache.buckets_reused_total", {
+	description: "Buckets served from cache after subtracting ranges re-read by the warehouse",
 	incremental: true,
 })
 
@@ -88,6 +93,6 @@ export const bucketCacheMissingRanges = Metric.histogram("query_engine.bucket_ca
  * request, even at 99% coverage. Chart this instead.
  */
 export const bucketCacheCoverageRatio = Metric.histogram("query_engine.bucket_cache.coverage_ratio", {
-	description: "Fraction of requested buckets served from the bucket cache",
+	description: "Fraction of requested buckets available before coalescing warehouse fills",
 	boundaries: [0, 0.25, 0.5, 0.75, 0.9, 0.99, 1],
 })

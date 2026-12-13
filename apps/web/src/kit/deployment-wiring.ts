@@ -1,4 +1,5 @@
 import type { DeploymentEdge, DeploymentEdgeKind, DeploymentResource } from "@maple/domain/deployments"
+import { resourceKind } from "./deployment-resources"
 import { Array as Arr, Order, String as Str } from "effect"
 
 // The runtime wiring a deploy declared, laid out as two columns: what binds on the left (Workers,
@@ -6,7 +7,7 @@ import { Array as Arr, Order, String as Str } from "effect"
 // nodes (a service binding, a queue to its consumer) is drawn as an arc on the left.
 
 export const WIRING_WIDTH = 450
-const ROW = 22
+const ROW = 36
 const PAD = 8
 const LEFT_X = 128
 const RIGHT_X = 286
@@ -49,6 +50,7 @@ export type WiringNode = Readonly<{
 	y: number
 	external: boolean
 	service: string | null
+	kind: string | null
 }>
 export type WiringPath = Readonly<{ d: string; tone: WiringTone; title: string }>
 export type WiringLayout = Readonly<{
@@ -99,9 +101,11 @@ export const wiringLayout = (
 	edges: ReadonlyArray<DeploymentEdge>,
 ): WiringLayout => {
 	const runtime = runtimeEdges(edges)
-	const serviceOf = new Map(
-		Arr.flatMap(resources, (r) => (r.service === undefined ? [] : [[r.fqn, r.service] as const])),
-	)
+	const byId = new Map(Arr.map(resources, (r) => [r.fqn, r] as const))
+	const kindOf = (id: string) => {
+		const r = byId.get(id)
+		return r ? resourceKind(r.type).label : null
+	}
 	const sourceIds = Arr.sort(Arr.dedupe(Arr.map(runtime, (e) => e.from)), Order.String)
 	const sourceSet = new Set(sourceIds)
 	const targetIds = Arr.sort(
@@ -119,7 +123,8 @@ export const wiringLayout = (
 		label: wiringLabel(id),
 		y: yOf(index),
 		external: Str.startsWith(EXTERNAL)(id),
-		service: serviceOf.get(id) ?? null,
+		service: byId.get(id)?.service ?? null,
+		kind: kindOf(id),
 	})
 	const sources = Arr.map(sourceIds, node)
 	const targets = Arr.map(targetIds, node)

@@ -1,5 +1,6 @@
 // Effect UI is a public preview: every API is experimental by design here.
 // @effect-diagnostics experimentalApiUsage:off
+import { Array as Arr } from "effect"
 import { Component } from "effect/ui"
 import { toLoadFailure } from "@maple/views/data/load-failure"
 import { defineNativePage } from "../../island"
@@ -7,6 +8,7 @@ import { replayDetailPageSpec } from "../../pages/replays"
 import { ReplayDetailPageNoDeps } from "../../pages/replays/detail/ReplayDetailPage"
 import { MANIFEST, REPLAY_SESSION, SESSION_ID, TRANSCRIPT } from "../../pages/replays/fixture-data"
 import { type ReplayDetailFixture, replayDetailIslandLayers } from "../../pages/replays/fixtures"
+import { parseChTimestampMs } from "../../pages/replays/recording/replay-timeline"
 import { AppRoute } from "../../route"
 import type { LabData } from "../lab-state"
 import { nativeShellLab } from "../native-shell-lab"
@@ -38,14 +40,34 @@ const SNAPSHOT = {
 	},
 	initialOffset: { top: 0, left: 0 },
 }
+const startMs = parseChTimestampMs(REPLAY_SESSION.startTime)
 const RANGE_ROWS = [
 	{
 		chunk_seq: 0,
 		events: [
-			{ type: 4, timestamp: 1, data: { width: 1280, height: 720, href: "https://shop.acme.test/" } },
+			{
+				type: 4,
+				timestamp: startMs,
+				data: { width: 1280, height: 720, href: "https://shop.acme.test/" },
+			},
+			{ type: 2, timestamp: startMs + 1, data: SNAPSHOT },
 		],
 	},
-	{ chunk_seq: 1, events: [{ type: 2, timestamp: 2, data: SNAPSHOT }] },
+	{
+		chunk_seq: 1,
+		// A visible clock makes seeking and resuming verifiable in the studio.
+		events: Arr.makeBy(30, (i) => ({
+			type: 3,
+			timestamp: startMs + (i + 1) * 1000,
+			data: {
+				source: 0,
+				adds: [],
+				removes: [],
+				attributes: [],
+				texts: [{ id: 6, value: `Checkout · ${i + 1}s` }],
+			},
+		})),
+	},
 ]
 
 const failure = (data: LabData) =>

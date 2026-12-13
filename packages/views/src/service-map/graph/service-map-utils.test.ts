@@ -63,6 +63,26 @@ const baseOverview = (overrides: Partial<ServiceMapOverviewRow> = {}): ServiceMa
 })
 
 describe("buildFlowElements", () => {
+	it("marks a throughput-weighted mean of environment medians as a combined value", () => {
+		const { nodes } = buildFlowElements({
+			edges: [],
+			durationSeconds: 60,
+			serviceOverviews: [
+				baseOverview({ throughput: 3, p50LatencyMs: 10 }),
+				baseOverview({ throughput: 1, p50LatencyMs: 1000 }),
+				baseOverview({ serviceName: "web" }),
+			],
+		})
+		expect(Arr.findFirst(nodes, (n) => n.id === "api").pipe(Option.getOrThrow).data).toMatchObject({
+			avgLatencyMs: 257.5,
+			hasMultipleEnvironments: true,
+		})
+		expect(Arr.findFirst(nodes, (n) => n.id === "web").pipe(Option.getOrThrow).data).toMatchObject({
+			avgLatencyMs: 5,
+			hasMultipleEnvironments: false,
+		})
+	})
+
 	it("emits a database node and edge when given a db edge", () => {
 		const result = buildFlowElements({
 			edges: [baseEdge()],

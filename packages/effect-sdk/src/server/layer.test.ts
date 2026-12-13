@@ -12,6 +12,7 @@ import {
 } from "effect"
 import { OtlpExporter } from "effect/observability"
 import { afterEach, beforeEach, expect, vi } from "vitest"
+import { Maple } from "./index.js"
 import { layer } from "./layer.js"
 
 interface ExportCall {
@@ -124,6 +125,75 @@ describe("Maple.layer", () => {
 				"\n",
 			),
 		).toContain("401")
+	})
+})
+
+describe("Maple.profilingLayer", () => {
+	const config = {
+		serviceName: "checkout",
+		endpoint: "https://collector.test",
+		ingestKey: "secret",
+		samplingIntervalMicros: 1000,
+	}
+
+	beforeEach(() => {
+		calls.length = 0
+	})
+
+	// Give the inspector time to sample CPU work inside the span.
+	const work = Effect.sync(() => {
+		const until = performance.now() + 100
+		let spins = 0
+		while (performance.now() < until) spins += 1
+		return spins
+	})
+
+	it("links profiles to the configured tracer's spans and preserves its context hook", async () => {
+		let created: Tracer.Span | undefined
+		let active: Tracer.AnySpan | undefined
+		const tracer = Tracer.make({
+			span(options) {
+				const span = Tracer.nativeTracer.span(options)
+				if (options.name === "checkout") created = span
+				return span
+			},
+			context(primitive, fiber) {
+				active = fiber.cache.span
+				return primitive["~effect/Effect/evaluate"](fiber)
+			},
+		})
+		const telemetry = Maple.profilingLayer(config).pipe(
+			Layer.provideMerge(Layer.succeed(Tracer.Tracer, tracer)),
+		)
+		const span = await Effect.runPromise(
+			Effect.gen(function* () {
+				const current = yield* Effect.currentSpan
+				expect(active).toBe(current)
+				yield* work
+				return current
+			}).pipe(Effect.withSpan("checkout"), Effect.provide(telemetry)),
+		)
+
+		expect(span).toBe(created)
+		expect(calls).toHaveLength(1)
+		expect(calls[0]?.url).toBe("https://collector.test/v1development/profiles")
+		expect(calls[0]?.authorization).toBe("Bearer secret")
+		expect(calls[0]?.body).toHaveProperty(
+			"dictionary.linkTable",
+			expect.arrayContaining([{ traceId: span.traceId, spanId: span.spanId }]),
+		)
+	})
+
+	it("exports service profiles and leaves the tracer untouched when span linking is disabled", async () => {
+		const tracer = Tracer.make({ span: (options) => Tracer.nativeTracer.span(options) })
+		const telemetry = Maple.profilingLayer({ ...config, linkSpans: false }).pipe(
+			Layer.provideMerge(Layer.succeed(Tracer.Tracer, tracer)),
+		)
+		const current = await Effect.runPromise(
+			work.pipe(Effect.withSpan("checkout"), Effect.andThen(Effect.tracer), Effect.provide(telemetry)),
+		)
+		expect(current).toBe(tracer)
+		expect(calls[0]?.body).toHaveProperty("dictionary.linkTable", [{}])
 	})
 })
 

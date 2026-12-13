@@ -26,6 +26,17 @@ describe("makeDropReporter", () => {
 		])
 	})
 
+	it("warns once when one batch crosses several thresholds", () => {
+		const warn = vi.spyOn(console, "warn").mockImplementation(() => {})
+		const traces = makeDropReporter({ logPrefix: "[Test]" })("traces")
+		traces(999)
+		expect(warn).toHaveBeenCalledTimes(1)
+		traces(1)
+		expect(warn).toHaveBeenCalledTimes(2)
+		traces(1)
+		expect(warn).toHaveBeenCalledTimes(2)
+	})
+
 	it("hands every drop to the caller's hook instead of warning", () => {
 		const warn = vi.spyOn(console, "warn").mockImplementation(() => {})
 		const drops: Array<ExportDrop> = []

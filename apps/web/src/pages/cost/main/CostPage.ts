@@ -53,6 +53,7 @@ import {
 	sourcesOf,
 	valueOf,
 } from "./def"
+import { ReadTopology } from "../../../queries/deployments"
 import { LinkDialogNoDeps, PutCostServiceLink, RemoveCostServiceLink } from "./link-dialog/LinkDialog"
 import { CostMessage as Msg, ReadCostFilterSections, RemoveCostSource } from "./messages"
 import { costUpdate } from "./update"
@@ -127,10 +128,10 @@ const AddSourceDialog = (
 	}
 }
 
-const LinkDialog = (h: H, model: CostModel, orgId: string) =>
+const LinkDialog = (h: H, model: CostModel, orgId: string, canReadDeployments: boolean) =>
 	LinkDialogNoDeps(h, {
 		key: `link-${model.linkOpening}`,
-		props: { orgId, open: model.linkOpen, target: model.linkTarget },
+		props: { orgId, canReadDeployments, open: model.linkOpen, target: model.linkTarget },
 		onEmit: (event) =>
 			event._tag === "ChangedLinks" ? Msg.ChangedLinks({ toast: event.toast }) : Msg.ClosedLinkDialog(),
 	})
@@ -193,7 +194,12 @@ export const costImpl: Parameters<typeof CostDef.make>[0] = {
 		return CostFrame(h, v, h.queries.sources, railSheetsOf(h.props, Msg.ClosedRailSheet()), [
 			AddSourceDialog(h, model, orgId, v.sources),
 			RemoveSourceDialog(h, v),
-			LinkDialog(h, model, orgId),
+			LinkDialog(
+				h,
+				model,
+				orgId,
+				h.props.context.canReadDeployments === true && h.props.context.pinnedNamespace === null,
+			),
 		])
 	},
 }
@@ -221,6 +227,7 @@ export const costLayers = [
 	ReadPlanetScaleCostStatus.layer,
 	ReadGcpCostStatus.layer,
 	ListRecentServiceNames.layer,
+	ReadTopology.layer,
 	SaveCostCredential.layer,
 	AddGithubCostSource.layer,
 	AddVercelCostSource.layer,

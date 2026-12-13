@@ -23,6 +23,7 @@ import { environmentEntries } from "../../kit/EnvironmentSwitcher"
 import { TimeControls } from "../../kit/TimeControls"
 import { TimeRangePicker, TimeRangePickerEvents } from "../../kit/TimeRangePicker"
 import { asData } from "../overview/derive"
+import { DeclaredBindings } from "./DeclaredBindings"
 import { DatabasePanel } from "./DbPanel"
 import {
 	ALL_ENVIRONMENTS,
@@ -299,6 +300,7 @@ export const ServiceMapView = (
 							.class("contents")
 							.children(
 								dbEdgesTimedOutNotice(h, queries),
+								DeclaredBindings(h, props, queries),
 								h.div
 									.class("-mx-4 -mb-4 h-[calc(100dvh-9rem)]")
 									.children(mapArea(h, model, props, queries)),

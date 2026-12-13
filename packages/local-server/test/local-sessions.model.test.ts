@@ -1,7 +1,7 @@
 import { ok } from "node:assert"
 import { describe, expect, it } from "vitest"
 import { Effect, Option, Schema, Array as Arr, String as Str } from "effect"
-import fc from "fast-check"
+import * as Gen from "@maple/oracle/gen"
 import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs"
 import { homedir, tmpdir } from "node:os"
 import { join } from "node:path"
@@ -150,7 +150,7 @@ const settled = async (world: World) => {
 	throw new Error(`sessions never settled: ${JSON.stringify(last)}\n${Arr.join(logs, "\n")}`)
 }
 
-class Start implements fc.AsyncCommand<{ running: number }, World> {
+class Start {
 	toString = () => "start"
 	check = (model: Readonly<{ running: number }>) => model.running < 3
 	async run(model: { running: number }, world: World) {
@@ -171,7 +171,7 @@ class Start implements fc.AsyncCommand<{ running: number }, World> {
 	}
 }
 
-class Stop implements fc.AsyncCommand<{ running: number }, World> {
+class Stop {
 	constructor(readonly pick: number) {}
 	toString = () => `stop(${this.pick})`
 	check = (model: Readonly<{ running: number }>) => model.running > 0
@@ -191,7 +191,10 @@ class Stop implements fc.AsyncCommand<{ running: number }, World> {
 	}
 }
 
-const commands = [fc.constant(new Start()), fc.nat(5).map((pick) => new Stop(pick))]
+const command = Gen.oneOf(
+	Gen.Constant(new Start()),
+	Gen.map(Gen.int(0, 5), (pick) => new Stop(pick)),
+)
 
 describe.skipIf(skipWithoutChdb)("several alchemy dev sessions on one store", () => {
 	it.each(["foreign-exit", "lost-stdout"])(
@@ -321,12 +324,14 @@ describe.skipIf(skipWithoutChdb)("several alchemy dev sessions on one store", ()
 	}, 60_000)
 
 	it("always have exactly one owner, one live endpoint, and a clean store at the end", async () => {
-		await fc.assert(
-			fc.asyncProperty(fc.commands(commands, { maxCommands: 7 }), async (sequence) => {
+		await Gen.assertAsync(
+			Gen.array(command, { minLength: 1, maxLength: 7 }),
+			async (sequence) => {
 				const root = mkdtempSync(join(tmpdir(), "maple-local-sessions-"))
 				const world: World = { dataDir: join(root, "data"), port: freePort(), sessions: [] }
 				try {
-					await fc.asyncModelRun(() => ({ model: { running: 0 }, real: world }), sequence)
+					const model = { running: 0 }
+					for (const step of sequence) if (step.check(model)) await step.run(model, world)
 					// Stop whoever is left, so the run always ends on a closed store.
 					while (world.sessions.length > 0)
 						await new Stop(0).run({ running: world.sessions.length }, world)
@@ -334,8 +339,8 @@ describe.skipIf(skipWithoutChdb)("several alchemy dev sessions on one store", ()
 					for (const session of world.sessions) session.process.kill("SIGKILL")
 					rmSync(root, { recursive: true, force: true })
 				}
-			}),
-			{ numRuns: 6, endOnFailure: true },
+			},
+			{ runs: 6, maxShrinks: 0 },
 		)
 	}, 600_000)
 })

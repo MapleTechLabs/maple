@@ -13,6 +13,7 @@ import {
 import { parseWarehouseDateTime, relativeRangeSeconds } from "@maple/query-client/datetime"
 import { EMPTY_VALUE } from "@maple/ui/lib/format"
 import { OTHER_LABEL } from "@maple/views/charts/series/bucket-series"
+import { formatShare } from "@maple/views/charts/timeseries-rows"
 import { Array as Arr, Option, Record as Rec, Schema, String as Str } from "effect"
 import { COST_GROUP_BYS, type CostSearch } from "../../../route/search"
 import { accountLabel } from "./marks"
@@ -345,6 +346,63 @@ export const chartRows = (
 		),
 		...(response.estimatedFrom !== null && day >= response.estimatedFrom ? { partial: true } : undefined),
 	}))
+}
+
+/** The plotted response can outlive a filter change while the new totals load. */
+export const averageDailyCost = (response: CostTimeseriesResponse): number | undefined => {
+	const total = Arr.reduce(response.series, 0, (cost, series) => cost + series.total)
+	return response.days.length > 0 && total > 0 ? total / response.days.length : undefined
+}
+
+/** Running cumulative spend per UTC day per series, for the cumulative stacked area view. */
+export const cumulativeChartRows = (
+	response: CostTimeseriesResponse,
+	dimension: CostGroupBy,
+	sources: ReadonlyArray<CostSourceSummary> = [],
+): ReadonlyArray<ChartRow> => {
+	const labels = seriesLabels(dimension, response.series, sources)
+	const running = Arr.makeBy(response.series.length, () => 0)
+	return Arr.map(response.days, (day, index) => ({
+		bucket: `${day}T00:00:00Z`,
+		...Rec.fromEntries(
+			Arr.map(response.series, (series, position) => {
+				const point = series.points[index] ?? 0
+				const next = (running[position] ?? 0) + point
+				running[position] = next
+				return [labels[position] ?? series.key, isNegligible(next) ? 0 : next]
+			}),
+		),
+		...(response.estimatedFrom !== null && day >= response.estimatedFrom ? { partial: true } : undefined),
+	}))
+}
+
+/**
+ * Use the same window and rounding in the legend and the breakdown. The table can be truncated,
+ * and credits reduce the net bill without increasing a charge's share of positive spend.
+ */
+export const shareOfSpend = (response: CostTimeseriesResponse) => {
+	const positive = (cost: number) => (isNegligible(cost) ? 0 : Math.max(0, cost))
+	const total = Arr.reduce(response.series, 0, (sum, series) => sum + positive(series.total))
+	return (cost: number) => formatShare(positive(cost), total)
+}
+
+/** Each positive series’ share of the window’s positive spend, keyed by its chart label (e.g. "46%", "<1%"). */
+export const seriesShares = (
+	response: CostTimeseriesResponse,
+	dimension: CostGroupBy,
+	sources: ReadonlyArray<CostSourceSummary> = [],
+): Readonly<Record<string, string>> => {
+	const labels = seriesLabels(dimension, response.series, sources)
+	const share = shareOfSpend(response)
+	return Rec.fromEntries(
+		Arr.flatMap(response.series, (series, position) => {
+			const label = labels[position] ?? series.key
+			return Option.match(share(series.total), {
+				onNone: () => [],
+				onSome: (percent) => [[label, percent] as const],
+			})
+		}),
+	)
 }
 
 /** No day of the window has cost. */

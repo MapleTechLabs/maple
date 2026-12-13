@@ -505,7 +505,11 @@ describe("trace facets rollup routing", () => {
 			const facets = compileUnionUnsafe(tracesFacetsQuery(opts), baseParams).sql
 			expect(facets, JSON.stringify(opts)).not.toContain("trace_facets_hourly")
 			expect(facets, JSON.stringify(opts)).not.toContain("INTERVAL 1 HOUR")
-			expect(Arr.fromIterable(Str.matchAll(/UNION ALL/g)(facets)), JSON.stringify(opts)).toHaveLength(6)
+			const filtered = "attributeFilterKey" in opts || "resourceFilterKey" in opts
+			expect(
+				Arr.fromIterable(Str.matchAll(/FROM trace_list_mv/g)(facets)),
+				JSON.stringify(opts),
+			).toHaveLength(filtered ? 1 : 7)
 		}
 		const stats = compileUnsafe(tracesDurationStatsQuery({ rawOnly: true }), baseParams).sql
 		expect(stats).not.toContain("trace_facets_hourly")

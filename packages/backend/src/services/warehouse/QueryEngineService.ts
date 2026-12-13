@@ -5,7 +5,7 @@ import type { QueryEngineExecuteRequest, QueryEngineExecuteResponse } from "@map
 import type { QueryEngineTimeoutError, TenantContext } from "@maple/domain/http"
 import { BucketCacheService } from "@maple/query-engine/caching"
 import {
-	makeQueryEngineEvaluate,
+	makeQueryEngineEvaluateWithCache,
 	makeQueryEngineEvaluateSeries,
 	withTimeout,
 	type BucketGroupObs,
@@ -18,6 +18,7 @@ import {
 } from "@maple/query-engine/runtime"
 import { PromqlQueryService } from "../promql/PromqlQueryService"
 import { WarehouseQueryService } from "./WarehouseQueryService"
+import { effectiveDataScopeKey } from "./data-scope"
 import { makeCachedExecute } from "./query-cached-execute"
 import { makeCachedDirect } from "./query-cached-direct"
 
@@ -75,23 +76,28 @@ export class QueryEngineService extends Context.Service<QueryEngineService, Quer
 			const edgeCache = yield* EdgeCacheService
 			const bucketCache = yield* BucketCacheService
 			const promql = yield* PromqlQueryService.make
-			const evaluateImpl = makeQueryEngineEvaluate(warehouse)
+			const evaluateImpl = makeQueryEngineEvaluateWithCache(warehouse)
 			const evaluateSeriesImpl = makeQueryEngineEvaluateSeries(warehouse)
 
-			// Not edge-cached: the window end moves every tick, so a key only repeats
-			// within one tick (1.5% hits) and every miss paid a read and a write.
-			// In-tick sharing is `withAlertEvaluationScope`. The span keeps its name for the
-			// "Query Engine Cache" dashboard; `cache.hit` false makes its hit rate read 0.
+			// A moving alert window only shares work inside its scheduler invocation.
 			const evaluate = Effect.fn("QueryEngineService.cachedEvaluate")(function* (
 				tenant: TenantContext,
 				request: AlertEvaluateRequest,
 			) {
 				yield* Effect.annotateCurrentSpan({
 					orgId: tenant.orgId,
-					"cache.path": "none",
-					"cache.hit": false,
+					"query.sourceKind": request.source.kind,
 				})
-				return yield* withTimeout(evaluateImpl(tenant, request))
+				const scope =
+					request.source.kind === "spec" ? yield* effectiveDataScopeKey(tenant) : undefined
+				const { observations, outcome } = yield* withTimeout(evaluateImpl(tenant, request, scope))
+				yield* Effect.annotateCurrentSpan({
+					"cache.path": outcome === "bypass" ? "none" : "invocation",
+					"cache.outcome": outcome,
+					"cache.hit": outcome === "hit",
+					"cache.warehouse_avoided": outcome === "hit",
+				})
+				return observations
 			})
 
 			// Keep the timeout inside the preview span so it owns the timeout

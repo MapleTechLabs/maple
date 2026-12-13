@@ -2403,6 +2403,17 @@ export const builderFixtures: ReadonlyArray<BuilderFixture> = [
 			CH.compileUnsafe(CH.errorFingerprintSummaryQuery({ fingerprintHash: FINGERPRINT }), window),
 	},
 	{
+		// error_detail (MCP): a fingerprint's occurrences that have no span to sample a trace by.
+		module: "errors",
+		name: "errorDetailSpanlessOccurrencesQuery",
+		label: "default",
+		compile: () =>
+			CH.compileUnsafe(
+				CH.errorDetailSpanlessOccurrencesQuery({ fingerprintHash: FINGERPRINT }),
+				window,
+			),
+	},
+	{
 		// error_detail (MCP): other fingerprints raised inside the sampled traces.
 		module: "errors",
 		name: "errorCooccurringFingerprintsQuery",
@@ -2682,6 +2693,24 @@ export const builderFixtures: ReadonlyArray<BuilderFixture> = [
 		name: "runningCommitsQuery",
 		label: "default",
 		compile: () => CH.compileUnsafe(CH.runningCommitsQuery(), window),
+	},
+
+	{
+		module: "deployment-traffic",
+		name: "deploymentTrafficQuery",
+		label: "regionalRollout",
+		compile: () =>
+			CH.compileUnsafe(
+				CH.deploymentTrafficQuery({
+					environment: "production",
+					region: "eu",
+					targets: [
+						{ service: "api", release: "a123456" },
+						{ service: "web", release: "b123456" },
+					],
+				}),
+				window,
+			),
 	},
 
 	// MCP `service_deployments`, `route_usage` and `ingest_freshness`.

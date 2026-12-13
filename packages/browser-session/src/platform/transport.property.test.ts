@@ -1,4 +1,4 @@
-import fc from "fast-check"
+import * as Gen from "@maple/oracle/gen"
 import * as Arr from "effect/Array"
 import { beforeEach, describe, expect, it } from "vitest"
 import {
@@ -15,22 +15,23 @@ type Op =
 	| { kind: "reserve"; bytes: number; otlp: boolean; requested: boolean }
 	| { kind: "release"; pick: number }
 
-const op: fc.Arbitrary<Op> = fc.oneof(
-	fc.record({
-		kind: fc.constant("reserve" as const),
-		bytes: fc.oneof(fc.nat(2_048), fc.nat(70 * 1024)),
-		otlp: fc.boolean(),
-		requested: fc.boolean(),
+const op: Gen.Arbitrary<Op> = Gen.oneOf(
+	Gen.all({
+		kind: Gen.Constant("reserve" as const),
+		bytes: Gen.oneOf(Gen.int(0, 2_048), Gen.int(0, 70 * 1024)),
+		otlp: Gen.boolean,
+		requested: Gen.boolean,
 	}),
-	fc.record({ kind: fc.constant("release" as const), pick: fc.nat() }),
+	Gen.all({ kind: Gen.Constant("release" as const), pick: Gen.natural }),
 )
 
 describe("reserveKeepalive", () => {
 	beforeEach(() => resetKeepaliveBudgetForTests())
 
 	it("never lets outstanding bytes pass the budget or OTLP's share, never goes negative, and releases once", () => {
-		fc.assert(
-			fc.property(fc.array(op, { maxLength: 80 }), (ops) => {
+		Gen.assert(
+			Gen.array(op, { maxLength: 80 }),
+			(ops) => {
 				resetKeepaliveBudgetForTests()
 				const held: Array<{ bytes: number; otlp: boolean; release: () => void; released: boolean }> =
 					[]
@@ -56,8 +57,8 @@ describe("reserveKeepalive", () => {
 					expect(keepaliveRoom()).toBe(BUDGET - total)
 					expect(otlpKeepaliveRoom()).toBe(Math.min(OTLP_KEEPALIVE_BYTES - otlp, BUDGET - total))
 				}
-			}),
-			{ numRuns: 300 },
+			},
+			{ runs: 300 },
 		)
 	})
 })

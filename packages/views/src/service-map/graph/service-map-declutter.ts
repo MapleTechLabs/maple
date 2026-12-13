@@ -1,6 +1,7 @@
 import type { EdgeBase as Edge, NodeBase as Node } from "@xyflow/system"
 import {
 	edgeIdFor,
+	edgeRate,
 	nodeNamespace,
 	nsAggregateId,
 	type ServiceEdgeData,
@@ -26,8 +27,8 @@ export interface DeclutterFocus {
 
 export interface DeclutterState {
 	/**
-	 * 0 = off. An edge is hidden when its callsPerSecond is below
-	 * `minTrafficPct/100 * max edge callsPerSecond`; nodes whose edges are all
+	 * 0 = off. An edge is hidden when its rate (estimated for sampled traffic) is below
+	 * `minTrafficPct/100 * max edge rate`; nodes whose edges are all
 	 * hidden disappear with them (true isolates stay — zero-traffic services are
 	 * worth seeing).
 	 */
@@ -284,7 +285,7 @@ export function applyDeclutter(
 	if (state.minTrafficPct > 0 && outEdges.length > 0) {
 		let maxCps = 0
 		for (const e of outEdges) {
-			const cps = e.data?.callsPerSecond ?? 0
+			const cps = edgeRate(e.data)
 			if (cps > maxCps) maxCps = cps
 		}
 		const threshold = (state.minTrafficPct / 100) * maxCps
@@ -302,7 +303,7 @@ export function applyDeclutter(
 		// keeping one also keeps its endpoints connected below, never dangling.
 		const keptEdges = Arr.filter(
 			outEdges,
-			(e) => e.data?.relation !== undefined || (e.data?.callsPerSecond ?? 0) >= threshold,
+			(e) => e.data?.relation !== undefined || edgeRate(e.data) >= threshold,
 		)
 		hiddenEdgeCount = outEdges.length - keptEdges.length
 
