@@ -22,6 +22,8 @@ import { Arbitrary, Array as Arr, Effect, Layer, Option, Random, Schema } from "
 import { firstDifference, show, type Same } from "./Diff"
 import * as Work from "./Work"
 
+export { explore, type Model } from "./Explore"
+
 /**
  * A hand-built history for an edge the generator would rarely hit: a fixed `history`, or a `build`
  * that plants the edge into a base. A built edge runs on `histories.base` and on `histories.bases`
