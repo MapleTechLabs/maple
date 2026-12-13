@@ -311,42 +311,47 @@ past it. One agent. The span panel lane and the trace tools lane both build on i
 Lanes 4 and 6 start when 1a merges. Lanes 1 and 2 are the two Rust lanes and share no file. Each
 lane is one implementer and one reviewer, so about forty agent runs for the wave.
 
-#### Wave 1 status (2026-12-12)
+#### Wave 1 status (2026-12-13)
 
-"In review" means the PR is open with its own tests and a cold review done. A row with no PR has
-not started.
+Every lane's PRs are merged. The last column is what each lane left open.
 
-| Lane                         | PRs                            | State     | Still open after these PRs                                                                                     |
-| ---------------------------- | ------------------------------ | --------- | -------------------------------------------------------------------------------------------------------------- |
-| 1a Span detail contract      | #3373                          | in review |                                                                                                                |
-| 1 Ingest protocol            | #3376, #3378                   | merged    | rejected items of a partial success are still metered as raw spans                                             |
-| 2 Ingest encoder             | #3377                          | merged    | the same changes in the Maple Local encoder                                                                    |
-| 3 and 9 Metrics query, tools | #3369, #3416                   | in review | M4; `query_data` still takes one group key; a histogram's unit is not known per environment or label           |
-| 4 Span panel                 | #3403, on #3373                | in review | waterfall search reads the key attributes, not every attribute                                                 |
-| 5 Trace filters              | #3397                          | in review |                                                                                                                |
-| 6 Trace tools                | #3402 on #3373, #3404 on #3397 | in review | a matching span more than an hour outside the window is not seen                                               |
-| 7 Logs explorer              | #3381, then #3388              | in review |                                                                                                                |
-| 8 Logs tools                 | #3371                          | merged    |                                                                                                                |
-| 10 SQL catalog               | #3370                          | merged    |                                                                                                                |
-| 11 Metric page               | #3383                          | merged    |                                                                                                                |
-| 12 Dashboards                | #3407 (merged), #3398          | in review | M6 dashboard source; a tile with two non-adjacent buckets draws a wide deploy marker                           |
-| 13 Query builder             | #3372                          | merged    | B3; `attr.` and `resource.` keys in the web group-by pickers                                                   |
-| 14 Profiles                  | #3384                          | merged    |                                                                                                                |
-| 15 Infra tools               | #3405                          | in review | no deep links from an entity to the dashboard; an entity selector filters after the fleet read, not in its SQL |
-| 16 Alerts                    | #3394, #3396, #3399            | in review | B7 was not a gap (see its row); the rest of A8 and B6                                                          |
-| 17 Collector and onboarding  | #3382, #3386, #3379            | merged    | publish the Helm chart; `install.ps1` is untested on Windows                                                   |
-| 18 Effect SDK                | #3380                          | merged    |                                                                                                                |
-| 19 PromQL                    | #3374                          | in review | `target_info` reads with a full scan; ship it so or split it out is undecided                                  |
-| 20 CLI and v2 parity         | #3417                          | in review | A6, all of it (span events, links and scope wait for #3373); CLI profiles and infra                            |
-
-Merge order where one PR builds on another: #3373 before #3402 and #3403, #3397 before #3404, #3381
-before #3388. #3396 and #3399 both regenerate the tool descriptors, so the second to merge reruns
-`bun run --cwd apps/ai mcp:tools`; #3369 and #3416 regenerate them too. Every PR that adds a chDB
-test edits the same list in `.github/workflows/ci.yml`, so each merge to `main` puts the others in
-conflict there until `main` is merged back in.
+| Lane                         | PRs                 | State  | Still open after these PRs                                                                                                                                   |
+| ---------------------------- | ------------------- | ------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| 1a Span detail contract      | #3373               | merged |                                                                                                                                                              |
+| 1 Ingest protocol            | #3376, #3378        | merged | rejected items of a partial success are still metered as raw spans                                                                                           |
+| 2 Ingest encoder             | #3377               | merged | the same changes in the Maple Local encoder                                                                                                                  |
+| 3 and 9 Metrics query, tools | #3369, #3416        | merged | M4; `query_data` still takes one group key; a histogram's unit is not known per environment or label                                                         |
+| 4 Span panel                 | #3403               | merged | waterfall search reads the key attributes, not every attribute; a linked span the trace did not load gets a notice and is not loaded                         |
+| 5 Trace filters              | #3397               | merged |                                                                                                                                                              |
+| 6 Trace tools                | #3402, #3404        | merged | an any-span condition reads only spans that start within an hour of the window (the tool says so)                                                            |
+| 7 Logs explorer              | #3381, #3388        | merged |                                                                                                                                                              |
+| 8 Logs tools                 | #3371               | merged |                                                                                                                                                              |
+| 10 SQL catalog               | #3370               | merged |                                                                                                                                                              |
+| 11 Metric page               | #3383               | merged |                                                                                                                                                              |
+| 12 Dashboards                | #3407, #3398        | merged | M6 dashboard source; a tile with two non-adjacent buckets draws a wide deploy marker                                                                         |
+| 13 Query builder             | #3372               | merged | B3; `attr.` and `resource.` keys in the web group-by pickers                                                                                                 |
+| 14 Profiles                  | #3384               | merged |                                                                                                                                                              |
+| 15 Infra tools               | #3405               | merged | no deep links from an entity to the dashboard; an entity selector filters after the fleet read, not in its SQL                                               |
+| 16 Alerts                    | #3394, #3396, #3399 | merged | B7 was not a gap (see its row); the rest of A8 and B6                                                                                                        |
+| 17 Collector and onboarding  | #3382, #3386, #3379 | merged | publish the Helm chart; `install.ps1` is untested on Windows                                                                                                 |
+| 18 Effect SDK                | #3380               | merged |                                                                                                                                                              |
+| 19 PromQL                    | #3374               | merged | `target_info` reads with a full scan until its resource attributes have a rollup (a migration, wave 2); an OTLP summary's count and sum have no PromQL names |
+| 20 CLI and v2 parity         | #3417               | merged | A6 span events, links and scope in v2 and the `maple span` table; CLI profiles and infra                                                                     |
 
 One schema change came out of the wave and waits for the train: #3399 wants a
 `last_reported_at` column on `alert_rule_states`.
+
+Decisions taken on 2026-12-13, for the waves that follow:
+
+- `target_info` ships with the full-scan read (#3374). The rollup that replaces it is a wave 2
+  migration.
+- L7, errors from logs: a log with a known severity below ERROR is skipped, and the error-rate
+  numerator stays spans only.
+- T18 and L5, typed attributes: the composite text changes in place for new rows behind a gateway
+  flag. A numeric filter that stops matching non-numeric text is a bug fix and gets a changelog
+  line.
+- #3418 made `sample_traces` ids nullable. Released iOS builds reject a null id, so an iOS release
+  goes out before the PR that writes log-derived rows.
 
 ### Wave 2: schema train
 
