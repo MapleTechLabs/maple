@@ -113,7 +113,9 @@ test("audit the implementation graph, with separate identities for aliases and s
 		])
 		expect(result.findings.at(-2)?.message).toContain("OrderRepository")
 		expect(result.findings.at(-2)?.message).toContain("Orders")
-		expect(run("--tree", "Unrelated").trim().split("\n")).toHaveLength(1)
+		expect(run("--tree", "Unrelated").trim()).toMatch(
+			/^Unrelated at packages\/core\/src\/billing\.ts:[1-9]\d*$/,
+		)
 		expect(() => run("--tree", "Reader")).toThrow("qualified")
 		const output = run("--tree", "packages/core/src/billing.ts#Reader")
 		expect(output).toContain("  BillingService (yield*")
