@@ -64,7 +64,7 @@ export const spanDetailOutput = (result: SpanDetailResult) => {
 	)
 	const sampleRate = Option.filter(
 		Option.fromNullishOr(result.sampleRate),
-		(rate) => rate >= MIN_SAMPLED_RATE,
+		(rate) => rate > MIN_SAMPLED_RATE,
 	)
 	const infra = result.found ? spanInfraTargets(result.resourceAttributes) : []
 	return {

@@ -85,7 +85,7 @@ const HINT_LOOKBACK_SLACK_HOURS = 24
 const HOUR_MS = Num.multiply(Num.multiply(60, 60), 1000)
 /** How far either side of a hinted window the index is checked for more of the trace. */
 const HINT_CHECK_REACH_MS = Num.multiply(24, HOUR_MS)
-/** Below this a weight reads as "1 in 1": the span counts as unsampled. */
+/** Up to and including this a weight reads as "1 in 1": the span counts as unsampled. */
 export const MIN_SAMPLED_RATE = 1.005
 // The wider read and the span count are extras: they share what is left of this budget, so a
 // slow warehouse answers with the spans in hand, not past the caller's deadline (MCP: 120 s).
@@ -346,7 +346,7 @@ export const inspectTrace = Effect.fn("Observability.inspectTrace")(function* (
 		const events = Option.flatMap(signal, eventsSummary)
 		const sampleRate = Option.filter(
 			Option.map(signal, (row) => row.sampleRate),
-			(rate) => rate >= MIN_SAMPLED_RATE,
+			(rate) => rate > MIN_SAMPLED_RATE,
 		)
 		return Option.some({
 			spanId: decoded.value,

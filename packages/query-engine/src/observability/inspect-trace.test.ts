@@ -871,7 +871,7 @@ describe("inspectTrace", () => {
 	it.effect("reads a weight that rounds to 1 in 1 as unsampled", () =>
 		Effect.gen(function* () {
 			const result = yield* run(
-				signalExecutor([spanRow], [{ ...signalRow, sampleRate: 1.0000001 }]),
+				signalExecutor([spanRow], [{ ...signalRow, sampleRate: 1.005 }]),
 				WINDOW,
 			)
 			assert.isUndefined(result.spans[0]?.sampleRate)

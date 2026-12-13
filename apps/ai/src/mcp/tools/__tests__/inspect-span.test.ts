@@ -274,7 +274,7 @@ describe("inspect_span", () => {
 		})
 
 		it("reads a weight that rounds to 1 in 1 as unsampled", () => {
-			const { output, text } = inspect(found({ sampleRate: 1.0000001 }))
+			const { output, text } = inspect(found({ sampleRate: 1.005 }))
 			expect(output).not.toHaveProperty("sampleRate")
 			expect(text).not.toContain("Sampled")
 		})
