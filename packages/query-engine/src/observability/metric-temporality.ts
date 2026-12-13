@@ -1,0 +1,78 @@
+import { Array as Arr, Effect, Number as Num } from "effect"
+import type { MetricType } from "@maple/domain/query-engine"
+import { metricTemporalities, type MetricTemporality } from "@maple/domain/tinybird/metric-temporality"
+import { isMissingWarehouseColumn } from "../capabilities"
+import * as CH from "../ch"
+import { WarehouseExecutor } from "./WarehouseExecutor"
+import type { TimeRange } from "./types"
+
+export interface MetricTemporalityInput {
+	readonly metricName: string
+	readonly metricType: MetricType
+	readonly service?: string
+	readonly timeRange: TimeRange
+}
+
+export interface MetricTemporalityResult {
+	/** Every temporality the metric reported with in range: both when it switched, none for a gauge. */
+	readonly temporalities: ReadonlyArray<MetricTemporality>
+	/** `catalog`: the hourly catalog answered alone. `raw`: some hours predate the column, so the points were read. */
+	readonly source: "catalog" | "raw"
+}
+
+/** Masks are disjoint bits and at most 3, so the union of two is their sum capped at 3. */
+const unionMasks = (masks: ReadonlyArray<number>): number =>
+	Arr.reduce(Arr.dedupe(masks), 0, (union, mask) => Num.ReducerMin.combine(3, Num.sum(union, mask)))
+
+/**
+ * The temporalities one metric reported with. The catalog answers when every hour in range names
+ * one; otherwise (hours written before migration 0080, a cluster without it, a metric the catalog
+ * does not list) the metric's raw points are read too.
+ */
+export const metricTemporality = Effect.fn("Observability.metricTemporality")(function* (
+	input: MetricTemporalityInput,
+) {
+	const executor = yield* WarehouseExecutor
+	yield* Effect.annotateCurrentSpan({ orgId: executor.orgId, "maple.query.metric_name": input.metricName })
+	const { metricType } = input
+	if (metricType === "gauge")
+		return { temporalities: [], source: "catalog" } satisfies MetricTemporalityResult
+	const params = {
+		orgId: executor.orgId,
+		startTime: input.timeRange.startTime,
+		endTime: input.timeRange.endTime,
+	}
+	const catalog = yield* executor
+		.compiledQuery(
+			CH.compile(
+				CH.listMetricsWithTemporalityQuery({
+					exactName: input.metricName,
+					metricType,
+					serviceName: input.service,
+					limit: 500,
+				}),
+				params,
+			),
+			{ profile: "discovery", context: "metricTemporality" },
+		)
+		.pipe(Effect.catchIf(isMissingWarehouseColumn("Temporalities"), () => Effect.succeed([])))
+	const known = unionMasks(Arr.map(catalog, (row) => row.temporalities))
+	// Every hour in range names its temporality: the catalog is the whole answer.
+	if (Arr.isReadonlyArrayNonEmpty(catalog) && Arr.every(catalog, (row) => row.temporalityUnknown === 0)) {
+		return {
+			temporalities: metricTemporalities(known),
+			source: "catalog",
+		} satisfies MetricTemporalityResult
+	}
+	const raw = yield* executor.compiledQuery(
+		CH.compile(CH.metricTemporalityRawQuery({ metricType, serviceName: input.service }), {
+			...params,
+			metricName: input.metricName,
+		}),
+		{ profile: "discovery", context: "metricTemporalityRaw" },
+	)
+	return {
+		temporalities: metricTemporalities(unionMasks([known, ...Arr.map(raw, (row) => row.temporalities)])),
+		source: "raw",
+	} satisfies MetricTemporalityResult
+})

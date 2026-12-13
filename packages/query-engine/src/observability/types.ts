@@ -377,8 +377,11 @@ export interface FindSlowTracesOutput {
 }
 
 export interface ExploreAttributesInput {
-	/** `logs` reads the log record attributes; a log's resource attributes are not catalogued. */
 	readonly source: "traces" | "logs" | "metrics" | "services"
+	/**
+	 * `resource` lists the resource attributes of the source's own rows. Absent or `span`: span
+	 * attributes for traces, log record attributes for logs, datapoint attributes for metrics.
+	 */
 	readonly scope?: "span" | "resource"
 	readonly key?: string
 	readonly service?: string

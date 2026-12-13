@@ -7,7 +7,9 @@ import {
 	metricsBreakdownQuery,
 	metricsSparklinesQuery,
 	listMetricsQuery,
+	listMetricsWithTemporalityQuery,
 	metricExemplarsQuery,
+	metricTemporalityRawQuery,
 	metricsSummaryQuery,
 } from "./metrics"
 import { MetricExemplarsRequest, MetricName, OrgId } from "@maple/domain"
@@ -551,6 +553,36 @@ describe("metricsBreakdownQuery", () => {
 		// ...and drops datapoints missing the label so an empty bucket can't dominate.
 		expect(sql).toContain("Attributes['region'] != ''")
 		expect(sql).toContain("GROUP BY name")
+	})
+})
+
+describe("a metric's temporalities", () => {
+	it("leaves the plain catalog read clear of the column, so a cluster without it still lists", () => {
+		expect(compileUnsafe(listMetricsQuery({}), baseParams).sql).not.toContain("Temporalities")
+	})
+
+	it("merges the catalog mask per metric, and flags rows that name none", () => {
+		const { sql } = compileUnsafe(listMetricsWithTemporalityQuery({ exactName: "jobs" }), baseParams)
+		expect(sql).toContain("groupBitOr(Temporalities) AS temporalities")
+		expect(sql).toContain("toUInt8(countIf(Temporalities = 0) > 0) AS temporalityUnknown")
+		// Otherwise the same read as listMetricsQuery.
+		expect(Str.replace(/,\s+groupBitOr[\s\S]*?AS temporalityUnknown/, "")(sql)).toBe(
+			compileUnsafe(listMetricsQuery({ exactName: "jobs" }), baseParams).sql,
+		)
+	})
+
+	it("reads one metric's raw points as the same mask", () => {
+		const { sql } = compileUnsafe(
+			metricTemporalityRawQuery({ metricType: "histogram", serviceName: "api" }),
+			baseParams,
+		)
+		expect(sql).toContain("FROM metrics_histogram")
+		expect(sql).toContain(
+			"groupBitOr(toUInt8(multiIf(AggregationTemporality = 1, 1, AggregationTemporality = 2, 2, 0)))",
+		)
+		expect(sql).toContain("MetricName = 'cpu.utilization'")
+		expect(sql).toContain("ServiceName = 'api'")
+		expect(sql).toContain("OrgId = 'org_1'")
 	})
 })
 

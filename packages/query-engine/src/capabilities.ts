@@ -246,6 +246,21 @@ export const isMissingWarehouseTable =
 		return Predicate.isString(message) && Arr.some(tables, (table) => Str.includes(table.name)(message))
 	}
 
+/**
+ * True for the schema-drift error whose message names one of `columns`: the table predates them
+ * (an unapplied migration). Every other drift surfaces.
+ */
+export const isMissingWarehouseColumn =
+	(...columns: ReadonlyArray<string>) =>
+	(error: unknown): boolean => {
+		if (!Predicate.isTagged(error, "@maple/http/errors/WarehouseSchemaDriftError")) return false
+		const message = Predicate.hasProperty(error, "message") ? error.message : undefined
+		return (
+			Predicate.isString(message) &&
+			Arr.some(columns, (column) => new RegExp(`\\b${column}\\b`).test(message))
+		)
+	}
+
 export const hasWarehouseFeature = (
 	capabilities: WarehouseCapabilities,
 	feature: WarehouseSearchFeature,

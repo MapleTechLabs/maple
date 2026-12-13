@@ -38,8 +38,18 @@ const metricScopeParams = Effect.fnUntraced(function* (input: ExploreAttributesI
 	return metricType === undefined ? undefined : { metric_name: input.metricName, metric_type: metricType }
 })
 
-/** The window as compile params for the hourly log rollups, which hold no service or resource. */
-const logRollupParams = (executor: WarehouseExecutorApi, input: ExploreAttributesInput) => ({
+/**
+ * The signal whose own resource scope answers: a log's, or a metric's when no one metric is named
+ * (a named metric reads its raw table). Trace resources keep their pipe, which a service can scope.
+ */
+const signalResourceScope = (input: ExploreAttributesInput): "logs" | "metrics" | undefined => {
+	if (input.scope !== "resource") return undefined
+	if (input.source === "logs") return "logs"
+	return input.source === "metrics" && input.metricName === undefined ? "metrics" : undefined
+}
+
+/** The window as compile params for the hourly attribute rollups, which hold no service. */
+const rollupParams = (executor: WarehouseExecutorApi, input: ExploreAttributesInput) => ({
 	orgId: executor.orgId,
 	startTime: input.timeRange.startTime,
 	endTime: input.timeRange.endTime,
@@ -50,13 +60,28 @@ export const exploreAttributeKeys = Effect.fn("Observability.exploreAttributeKey
 ) {
 	const executor = yield* WarehouseExecutor
 
+	const resourceOf = signalResourceScope(input)
+	if (resourceOf !== undefined) {
+		yield* Effect.annotateCurrentSpan({
+			"query.source": resourceOf,
+			"maple.query.attribute_scope": "resource",
+		})
+		const rows = yield* executor.compiledQuery(
+			CH.compile(
+				CH.resourceAttributeKeysQuery({ signal: resourceOf, limit: input.limit ?? 50 }),
+				rollupParams(executor, input),
+			),
+			{ profile: "discovery" },
+		)
+		return Arr.map(rows, (d): AttributeKeyResult => ({ key: d.attributeKey, count: d.usageCount }))
+	}
+
 	if (input.source === "logs") {
-		// The rollup's `log` scope: its `resource` scope is fed by traces, never by logs.
 		yield* Effect.annotateCurrentSpan({ "query.source": "logs", "maple.query.attribute_scope": "log" })
 		const rows = yield* executor.compiledQuery(
 			CH.compile(
 				CH.attributeKeysQuery({ scope: "log", limit: input.limit ?? 50 }),
-				logRollupParams(executor, input),
+				rollupParams(executor, input),
 			),
 			{ profile: "discovery" },
 		)
@@ -129,16 +154,20 @@ export const exploreAttributeValues = Effect.fn("Observability.exploreAttributeV
 ) {
 	const executor = yield* WarehouseExecutor
 
-	if (input.source === "logs") {
+	const resourceOf = signalResourceScope(input)
+	if (resourceOf !== undefined || input.source === "logs") {
+		const values = { attributeKey: input.key, limit: input.limit ?? 50 }
 		yield* Effect.annotateCurrentSpan({
-			"query.source": "logs",
-			"maple.query.attribute_scope": "log",
+			"query.source": input.source,
+			"maple.query.attribute_scope": resourceOf === undefined ? "log" : "resource",
 			"maple.query.attribute_key": input.key,
 		})
 		const rows = yield* executor.compiledQuery(
 			CH.compile(
-				CH.logAttributeValuesQuery({ attributeKey: input.key, limit: input.limit ?? 50 }),
-				logRollupParams(executor, input),
+				resourceOf === undefined
+					? CH.logAttributeValuesQuery(values)
+					: CH.resourceAttributeValuesQuery({ ...values, signal: resourceOf }),
+				rollupParams(executor, input),
 			),
 			{ profile: "discovery" },
 		)

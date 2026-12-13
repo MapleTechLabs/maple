@@ -2153,7 +2153,7 @@ export type MetricsExponentialHistogramRow = InferRow<typeof metricsExponentialH
 export const metricCatalog = defineDatasource("metric_catalog", {
 	tenantColumn: "OrgId",
 	description:
-		"Hourly catalog of distinct metrics (name/type/service) with datapoint counts and first/last-seen. AggregatingMergeTree MV target; powers the Metrics page discovery queries.",
+		"Hourly catalog of distinct metrics (name/type/service) with datapoint counts, first/last-seen and the temporalities reported (Temporalities bits: 1 delta, 2 cumulative). AggregatingMergeTree MV target; powers the Metrics page discovery queries.",
 	jsonPaths: false,
 	schema: {
 		OrgId: t.string().lowCardinality().brand(OrgId),
@@ -2167,6 +2167,9 @@ export const metricCatalog = defineDatasource("metric_catalog", {
 		DataPointCount: t.simpleAggregateFunction("sum", t.uint64()),
 		FirstSeen: t.simpleAggregateFunction("min", utcDateTime()),
 		LastSeen: t.simpleAggregateFunction("max", utcDateTime()),
+		// The OTLP temporalities the hour's points carried, as bits: 1 delta, 2 cumulative, 3 both.
+		// 0: none (a gauge, an unspecified temporality, or an hour written before the column).
+		Temporalities: t.simpleAggregateFunction("groupBitOr", t.uint8()),
 	},
 	...RETENTION_REPARTITION_FORWARD,
 	engine: engine.aggregatingMergeTree({
@@ -2177,6 +2180,56 @@ export const metricCatalog = defineDatasource("metric_catalog", {
 })
 
 export type MetricCatalogRow = InferRow<typeof metricCatalog>
+
+/** A `metric_resources` bucket (`toStartOfFiveMinutes` in its views): PromQL's lookback at most. */
+export const METRIC_RESOURCES_BUCKET_SECONDS = 300
+
+/**
+ * The resources that reported metrics, per 5 minutes: one row per resource, with its first and last
+ * report in the bucket. PromQL's `target_info` reads it in place of every raw point of the range,
+ * and two views fold its keys and values into the attribute rollups (scope `metric_resource`).
+ * Created empty: a read takes raw points before `FirstInsertedAt` (`targetInfoScanQuery`).
+ * Bound: resources x 288 buckets a day. The hour leads the bucket in the key so a resource's
+ * twelve rows of an hour sit together and its map compresses to about one copy.
+ */
+export const metricResources = defineDatasource("metric_resources", {
+	tenantColumn: "OrgId",
+	description:
+		"Resources that reported metrics per 5-minute bucket (service, the job and instance datapoint attributes, resource attributes): datapoint count, first and last report. Populated by materialized views from the four raw metric tables; holds no rows from before it was created.",
+	jsonPaths: false,
+	schema: {
+		OrgId: t.string().lowCardinality().brand(OrgId),
+		Bucket: utcDateTime(),
+		ServiceName: t.string().lowCardinality(),
+		// The datapoint attributes `job` and `instance`, which override the resource's in PromQL labels.
+		Job: t.string(),
+		Instance: t.string(),
+		ResourceAttributes: t.map(t.string().lowCardinality(), t.string()),
+		Samples: t.simpleAggregateFunction("sum", t.uint64()),
+		FirstSeen: t.simpleAggregateFunction("min", utcDateTime64(9)),
+		LastSeen: t.simpleAggregateFunction("max", utcDateTime64(9)),
+		// When a view first wrote the row: coverage starts the bucket after an org's earliest one.
+		// Insert time, not `Bucket`: a late point lands in a bucket whose earlier points predate the views.
+		FirstInsertedAt: t.simpleAggregateFunction("min", utcDateTime()),
+		// The raw points' period, so a bucket of a short-period source expires with its points.
+		RetentionDays: t.uint16().default(DEFAULT_RETENTION_DAYS.metrics),
+	},
+	engine: engine.aggregatingMergeTree({
+		...rowRetentionStorage("Bucket"),
+		sortingKey: [
+			"OrgId",
+			"toStartOfHour(Bucket)",
+			"ServiceName",
+			"Job",
+			"Instance",
+			"ResourceAttributes",
+			"Bucket",
+			"RetentionDays",
+		],
+	}),
+})
+
+export type MetricResourcesRow = InferRow<typeof metricResources>
 
 /**
  * The CloudWatch stream's `aws.*` points per series and hour, from `metrics_sum` and
@@ -2269,12 +2322,15 @@ export const infraMetricsHourly = defineDatasource("infra_metrics_hourly", {
 export type InfraMetricsHourlyRow = InferRow<typeof infraMetricsHourly>
 
 /**
- * Pre-aggregated attribute keys with hourly usage counts.
- * Fed by MVs from traces (span + resource), logs, and metrics tables.
+ * Pre-aggregated attribute keys with hourly usage counts, one `AttributeScope` per signal and map:
+ * `span` and `resource` (traces), `log` and `log_resource` (logs), `metric` (datapoint attributes
+ * of every metric type) and `metric_resource` (from `metric_resources`). `ATTRIBUTE_SCOPES` in
+ * `attribute-scopes.ts` names them for the reads.
  */
 export const attributeKeysHourly = defineDatasource("attribute_keys_hourly", {
 	tenantColumn: "OrgId",
-	description: "Pre-aggregated attribute keys with hourly usage counts from traces, logs, and metrics.",
+	description:
+		"Pre-aggregated attribute keys with hourly usage counts. AttributeScope: span and resource (traces), log and log_resource (logs), metric and metric_resource (metrics).",
 	jsonPaths: false,
 	schema: {
 		OrgId: t.string().lowCardinality().brand(OrgId),
@@ -2296,13 +2352,13 @@ export const attributeKeysHourly = defineDatasource("attribute_keys_hourly", {
 export type AttributeKeysHourlyRow = InferRow<typeof attributeKeysHourly>
 
 /**
- * Pre-aggregated attribute values with hourly usage counts.
- * Fed by MVs from traces for span and resource attribute values.
+ * Pre-aggregated attribute values with hourly usage counts, in the scopes of `attribute_keys_hourly`.
+ * Every view applies `attributeValueCardinalityBound`.
  */
 export const attributeValuesHourly = defineDatasource("attribute_values_hourly", {
 	tenantColumn: "OrgId",
 	description:
-		"Pre-aggregated attribute values with hourly usage counts from trace span and resource attributes.",
+		"Pre-aggregated attribute values with hourly usage counts. AttributeScope: span and resource (traces), log and log_resource (logs), metric and metric_resource (metrics).",
 	jsonPaths: false,
 	schema: {
 		OrgId: t.string().lowCardinality().brand(OrgId),

@@ -7,12 +7,14 @@ import {
 	metricInstrumentationScopesQuery,
 	metricScopedAttributeKeysQuery,
 	metricScopedAttributeValuesQuery,
+	resourceAttributeKeysQuery,
 	resourceAttributeValuesQuery,
 	serviceScopedAttributeKeysQuery,
 	serviceScopedAttributeValuesQuery,
 	spanAttributeValuesQuery,
 } from "./attribute-keys"
 import { OrgId } from "@maple/domain"
+import { Array as Arr, String as Str } from "effect"
 
 const baseParams = {
 	orgId: OrgId.make("org_1"),
@@ -87,6 +89,37 @@ describe("resourceAttributeValuesQuery", () => {
 		expect(sql).toContain("AttributeScope = 'resource'")
 		expect(sql).toContain("AttributeKey = 'host.name'")
 		expect(sql).toContain("GROUP BY attributeValue")
+	})
+})
+
+describe("a signal's resource attributes", () => {
+	it("reads the trace scope as a plain literal, with no probe", () => {
+		const { sql } = compileUnsafe(resourceAttributeKeysQuery({ signal: "traces" }), baseParams)
+		expect(sql).toContain("AttributeScope = 'resource'")
+		expect(sql).not.toContain("SELECT count()")
+		// Values default to traces: the pipe behind `resource_attribute_values` is unchanged.
+		const values = compileUnsafe(resourceAttributeValuesQuery({ attributeKey: "host.name" }), baseParams)
+		expect(values.sql).not.toContain("SELECT count()")
+	})
+
+	it.each([
+		["logs", "log_resource"],
+		["metrics", "metric_resource"],
+	] as const)("reads %s from their own scope, or the trace one where it holds nothing", (signal, scope) => {
+		const keys = compileUnsafe(resourceAttributeKeysQuery({ signal, limit: 20 }), baseParams).sql
+		const values = compileUnsafe(
+			resourceAttributeValuesQuery({ attributeKey: "host.name", signal }),
+			baseParams,
+		).sql
+		for (const sql of [keys, values]) {
+			// The probe is one row of the key rollup, bounded to the org and the window.
+			expect(sql).toContain(`attribute_keys_hourly.AttributeScope = '${scope}'\n        LIMIT 1)`)
+			expect(sql).toContain(`> 0, '${scope}', 'resource'))`)
+			expect(Arr.fromIterable(Str.matchAll(/OrgId = 'org_1'/g)(sql))).toHaveLength(2)
+			expect(sql).not.toMatch(/__PARAM_\w+__/)
+		}
+		expect(keys).toContain("LIMIT 20")
+		expect(values).toContain("AttributeKey = 'host.name'")
 	})
 })
 

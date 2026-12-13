@@ -172,7 +172,13 @@ const TABLE_NOTES: Record<string, ReadonlyArray<string>> = {
 	metric_catalog: [
 		"Where to discover metrics: one row per (`Hour`, `MetricType`, `ServiceName`, `MetricName`). `MetricType` is 'sum', 'gauge', 'histogram' or 'exponential_histogram', and names the table holding the points: `metrics_<MetricType>`.",
 		"One line per metric: `SELECT MetricName, MetricType, anyLast(MetricUnit), anyLast(MetricDescription), max(IsMonotonic), sum(DataPointCount), max(LastSeen) FROM metric_catalog WHERE $__orgFilter AND Hour >= toStartOfHour($__startTime) AND Hour <= $__endTime GROUP BY MetricName, MetricType`. `IsMonotonic` is 1 for a counter (sum metrics only).",
+		"`Temporalities` is a bit mask of the aggregation temporalities the metric reported with that hour: 1 delta, 2 cumulative, 3 both (it switched). Merge with `groupBitOr(Temporalities)`. 0 is a gauge, or an hour written before the column existed: the metric's own table names the temporality of each of its points for those.",
 		"Keeps 90 days at hour grain: `Hour` is the top of the hour, so snap the window start with `toStartOfHour` as above or a window inside one hour reads empty. list_metrics reads it without SQL.",
+	],
+	metric_resources: [
+		"One row per resource that reported metrics and 5-minute `Bucket`: `ServiceName`, the whole `ResourceAttributes` map, and the datapoint attributes `Job` and `Instance` (set on scraped targets). Prefer it over the `metrics_*` tables to list which services, hosts or pods report metrics, or when one last did.",
+		"Aggregate: `sum(Samples)` (points reported), `min(FirstSeen)`, `max(LastSeen)`. No metric names: `metric_catalog` has those. Holds rows only from the day the rollup went live; `min(FirstInsertedAt)` is when.",
+		"Keeps 90 days. Sorting key: `(OrgId, toStartOfHour(Bucket), ServiceName, Job, Instance, ResourceAttributes, Bucket)`: filter on a `Bucket` window, e.g. `$__timeFilter(Bucket)`.",
 	],
 	product_events: [
 		"Event properties live in `Attributes` (Map(String, String)), read with `Attributes['plan']`. There is no `Properties` column.",
@@ -206,12 +212,12 @@ const TABLE_NOTES: Record<string, ReadonlyArray<string>> = {
 		"The time column is `Hour` (a top-of-hour DateTime), NOT `Timestamp`. Use `$__timeFilter(Hour)` and snap range bounds with `toStartOfHour`.",
 		"The count column is `UsageCount` (SimpleAggregateFunction(sum, UInt64)) — aggregate with `sum(UsageCount)`. There is no `Count` column.",
 		"There is NO `ServiceName` column: this rollup is per (org, scope, hour, key) only, so attribute keys cannot be split by service here. Query `traces` / `logs` directly for a per-service breakdown.",
-		"`AttributeScope` values are lowercase: 'span', 'resource', 'log', 'metric'. Filter with `AttributeScope = 'span'` (NOT 'Span').",
+		"`AttributeScope` values are lowercase: 'span' and 'resource' (a trace's span and resource attributes), 'log' and 'log_resource', 'metric' (datapoint attributes of every metric type) and 'metric_resource'. Filter with `AttributeScope = 'span'` (NOT 'Span'). Hours from before 'log_resource' and 'metric_resource' existed hold trace resources only.",
 		"Sorting key: `(OrgId, AttributeScope, Hour, AttributeKey)` — filtering on `AttributeScope` first is what makes this table fast.",
 	],
 	attribute_values_hourly: [
 		"Same shape as `attribute_keys_hourly` one level deeper, adding `AttributeValue`. Time column is `Hour`, count column is `UsageCount`, and there is no `ServiceName`.",
-		"`AttributeScope` values are lowercase: 'span', 'resource', 'log', 'metric'.",
+		"`AttributeScope` values are lowercase: 'span', 'resource' (trace resources), 'log', 'log_resource', 'metric', 'metric_resource'.",
 		"Sorting key: `(OrgId, AttributeScope, AttributeKey, Hour, AttributeValue)` — pin `AttributeKey` to look up one key's values cheaply.",
 	],
 	service_usage: [

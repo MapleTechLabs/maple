@@ -27,6 +27,7 @@ import {
 } from "@maple-dev/effect-orm/clickhouse"
 import { table } from "@maple-dev/effect-orm/clickhouse"
 import * as Datasources from "@maple/domain/tinybird/datasources"
+import { METRIC_TEMPORALITIES_SQL } from "@maple/domain/tinybird/metric-temporality"
 import { likeContains } from "../like"
 import { orgIdParam, utcSecondsParam } from "../tables"
 import { resolveMetricTable, metricsSelectExprs, timeseriesBucket, wholeRangeEnd } from "./query-helpers"
@@ -1772,38 +1773,102 @@ export interface ListMetricsOutput {
 	readonly isMonotonic: boolean | number
 }
 
+type CatalogColumns = ColumnAccessor<typeof Datasources.metricCatalog.columns>
+
+const listMetricsColumns = ($: CatalogColumns) => ({
+	metricName: $.MetricName,
+	metricType: $.MetricType,
+	serviceName: $.ServiceName,
+	// The newest hour that declares one: an hour written without it must not blank it.
+	metricDescription: CH.rawExpr("argMaxIf(MetricDescription, Hour, MetricDescription != '')", T.string),
+	metricUnit: CH.rawExpr("argMaxIf(MetricUnit, Hour, MetricUnit != '')", T.string),
+	dataPointCount: CH.sum($.DataPointCount),
+	firstSeen: CH.min_($.FirstSeen),
+	lastSeen: CH.max_($.LastSeen),
+	isMonotonic: CH.any_($.IsMonotonic),
+})
+
+const listMetricsFilters = (opts: ListMetricsOpts) => ($: CatalogColumns) => [
+	$.OrgId.eq(orgIdParam),
+	// Floor the start bound to the hour so the oldest catalog bucket
+	// (Hour is already hour-truncated) isn't dropped for mid-hour ranges.
+	$.Hour.gte(CH.toStartOfInterval(CH.toDateTime(utcSecondsParam("startTime")), 3600)),
+	$.Hour.lte(utcSecondsParam("endTime")),
+	CH.when(opts.serviceName, (v: string) => $.ServiceName.eq(v)),
+	CH.when(opts.metricType, (v: string) => $.MetricType.eq(v)),
+	CH.when(opts.search, (v: string) => $.MetricName.ilike(likeContains(v))),
+	CH.when(opts.exactName, (v: string) => $.MetricName.eq(v)),
+]
+
 export function listMetricsQuery(opts: ListMetricsOpts) {
 	return from(Datasources.metricCatalog)
-		.select(($) => ({
-			metricName: $.MetricName,
-			metricType: $.MetricType,
-			serviceName: $.ServiceName,
-			// The newest hour that declares one: an hour written without it must not blank it.
-			metricDescription: CH.rawExpr(
-				"argMaxIf(MetricDescription, Hour, MetricDescription != '')",
-				T.string,
-			),
-			metricUnit: CH.rawExpr("argMaxIf(MetricUnit, Hour, MetricUnit != '')", T.string),
-			dataPointCount: CH.sum($.DataPointCount),
-			firstSeen: CH.min_($.FirstSeen),
-			lastSeen: CH.max_($.LastSeen),
-			isMonotonic: CH.any_($.IsMonotonic),
-		}))
-		.where(($) => [
-			$.OrgId.eq(orgIdParam),
-			// Floor the start bound to the hour so the oldest catalog bucket
-			// (Hour is already hour-truncated) isn't dropped for mid-hour ranges.
-			$.Hour.gte(CH.toStartOfInterval(CH.toDateTime(utcSecondsParam("startTime")), 3600)),
-			$.Hour.lte(utcSecondsParam("endTime")),
-			CH.when(opts.serviceName, (v: string) => $.ServiceName.eq(v)),
-			CH.when(opts.metricType, (v: string) => $.MetricType.eq(v)),
-			CH.when(opts.search, (v: string) => $.MetricName.ilike(likeContains(v))),
-			CH.when(opts.exactName, (v: string) => $.MetricName.eq(v)),
-		])
+		.select(listMetricsColumns)
+		.where(listMetricsFilters(opts))
 		.groupBy("metricName", "metricType", "serviceName")
 		.orderBy(["lastSeen", "desc"], ["metricName", "asc"], ["metricType", "asc"], ["serviceName", "asc"])
 		.limit(opts.limit ?? 100)
 		.offset(opts.offset ?? 0)
+		.format("JSON")
+}
+
+export interface ListMetricsWithTemporalityOutput extends ListMetricsOutput {
+	/** `METRIC_TEMPORALITY_BITS` of every temporality reported in range; decode with `metricTemporalities`. */
+	readonly temporalities: number
+	/**
+	 * 1 when a catalog row in range names no temporality, so the mask may miss one: always for a
+	 * gauge, else hours written before migration 0080 (or points that declared none).
+	 */
+	readonly temporalityUnknown: number
+}
+
+/**
+ * `listMetricsQuery` plus each metric's temporalities over the window: delta, cumulative, both, or
+ * none (a gauge, or only hours written before migration 0080; `metricTemporalityRawQuery` then
+ * answers for one metric). A catalog without the column fails with schema drift naming
+ * `Temporalities` (`isMissingWarehouseColumn`): read `listMetricsQuery` then.
+ */
+export function listMetricsWithTemporalityQuery(opts: ListMetricsOpts) {
+	return from(Datasources.metricCatalog)
+		.select(($) => ({
+			...listMetricsColumns($),
+			temporalities: CH.rawExpr("groupBitOr(Temporalities)", T.uint8),
+			temporalityUnknown: CH.rawExpr("toUInt8(countIf(Temporalities = 0) > 0)", T.uint8),
+		}))
+		.where(listMetricsFilters(opts))
+		.groupBy("metricName", "metricType", "serviceName")
+		.orderBy(["lastSeen", "desc"], ["metricName", "asc"], ["metricType", "asc"], ["serviceName", "asc"])
+		.limit(opts.limit ?? 100)
+		.offset(opts.offset ?? 0)
+		.format("JSON")
+}
+
+export interface MetricTemporalityRawOpts {
+	/** A gauge has no temporality, so no raw read. */
+	metricType: Exclude<MetricType, "gauge">
+	serviceName?: string | undefined
+}
+
+export interface MetricTemporalityRawOutput {
+	readonly temporalities: number
+}
+
+/**
+ * One metric's temporalities from its raw points, as the catalog's mask: for a window whose
+ * catalog hours predate the column. Param: `metricName`.
+ */
+export function metricTemporalityRawQuery(opts: MetricTemporalityRawOpts) {
+	const { tbl } = resolveMetricTable(opts.metricType)
+	return from(tbl as typeof Datasources.metricsSum)
+		.select(() => ({
+			temporalities: CH.rawExpr(METRIC_TEMPORALITIES_SQL, T.uint8),
+		}))
+		.where(($) => [
+			$.OrgId.eq(orgIdParam),
+			CH.when(opts.serviceName, (v: string) => $.ServiceName.eq(v)),
+			$.MetricName.eq(param.string("metricName")),
+			$.TimeUnix.gte(param.dateTime("startTime")),
+			$.TimeUnix.lte(param.dateTime("endTime")),
+		])
 		.format("JSON")
 }
 

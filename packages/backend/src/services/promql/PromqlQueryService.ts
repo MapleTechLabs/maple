@@ -77,6 +77,7 @@ import {
 	promqlMetadataQuery,
 	promqlIdentityValuesQuery,
 	type PushdownPlan,
+	type SelectorPlan,
 	toExemplarSeries,
 	toPushdownData,
 	toSelectorData,
@@ -85,6 +86,7 @@ import {
 import type { CatalogMetric } from "@maple/query-engine/promql"
 import type { TenantContext } from "@maple/domain/http"
 import { WarehouseQueryService } from "@maple/backend/services/warehouse/WarehouseQueryService"
+import { isMissingMetricResources } from "@maple/backend/services/warehouse/missing-table"
 
 /** The query is not valid PromQL, or its parameters are out of range. Prometheus' `bad_data`. */
 export class PromqlBadQueryError extends Schema.TaggedError<PromqlBadQueryError>()(
@@ -399,17 +401,26 @@ const make = Effect.gen(function* () {
 				"maple.promql.bucket_ms": request.widthMs,
 				"maple.promql.queries": plans.length,
 			})
+			const read = (compiled: SelectorPlan["compiled"]) =>
+				warehouse.compiledQueryBounded(tenant, compiled, {
+					profile: "aggregation",
+					context: "promqlSelector",
+					responseLimits,
+				})
 			const results = yield* Effect.forEach(
 				plans,
-				(plan) =>
-					Effect.map(
-						warehouse.compiledQueryBounded(tenant, plan.compiled, {
-							profile: "aggregation",
-							context: "promqlSelector",
-							responseLimits,
-						}),
+				(plan) => {
+					const { withoutRollup } = plan
+					return Effect.map(
+						withoutRollup === undefined
+							? read(plan.compiled)
+							: // A cluster without `metric_resources` reads raw points, to the same result.
+								Effect.catchIf(read(plan.compiled), isMissingMetricResources, () =>
+									read(withoutRollup),
+								),
 						(rows) => ({ plan, rows }),
-					),
+					)
+				},
 				{ concurrency: WAREHOUSE_CONCURRENCY },
 			)
 			// A query that hit its LIMIT was cut, maybe before the regex `le` check after it; refuse a partial answer.

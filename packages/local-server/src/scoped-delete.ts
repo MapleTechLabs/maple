@@ -147,6 +147,9 @@ export const TABLE_DELETE_PLAN = {
 	logs: raw("Timestamp"),
 	logs_aggregates_hourly: derived("Hour", { namespace: SERVICE_NAMESPACE }),
 	metric_catalog: derived("Hour", { env: null }),
+	// Namespace and environment are in its resource map, which a merging engine cannot be filtered
+	// on: those deletes recompute it from the raw points, and the two key rollups it feeds after it.
+	metric_resources: derived("Bucket", { env: null }),
 	metrics_exponential_histogram: raw("TimeUnix"),
 	metrics_gauge: raw("TimeUnix"),
 	metrics_histogram: raw("TimeUnix"),

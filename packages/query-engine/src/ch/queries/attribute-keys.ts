@@ -1,7 +1,13 @@
 import type { MetricType } from "@maple/domain/query-engine"
 import * as CH from "@maple-dev/effect-orm/expr"
-import { param } from "@maple-dev/effect-orm/clickhouse"
+import * as T from "@maple-dev/effect-orm/clickhouse"
+import { param, sql, subqueryExpr } from "@maple-dev/effect-orm/clickhouse"
 import { from, fromQuery, type ColumnAccessor } from "@maple-dev/effect-orm/clickhouse"
+import {
+	ATTRIBUTE_SCOPES,
+	RESOURCE_ATTRIBUTE_SCOPES,
+	type AttributeSignal,
+} from "@maple/domain/tinybird/attribute-scopes"
 import * as Datasources from "@maple/domain/tinybird/datasources"
 import { orgIdParam, utcSecondsParam } from "../tables"
 import { resolveMetricTable, utcHourFloor } from "./query-helpers"
@@ -18,8 +24,8 @@ export interface AttributeKeysOutput {
 	readonly usageCount: number
 }
 
-export function attributeKeysQuery(opts: AttributeKeysQueryOpts) {
-	return from(Datasources.attributeKeysHourly)
+const keysQuery = (scope: string | CH.Expr<string>, opts: Omit<AttributeKeysQueryOpts, "scope">) =>
+	from(Datasources.attributeKeysHourly)
 		.select(($) => ({
 			attributeKey: $.AttributeKey,
 			usageCount: CH.sum($.UsageCount),
@@ -28,13 +34,50 @@ export function attributeKeysQuery(opts: AttributeKeysQueryOpts) {
 			$.OrgId.eq(orgIdParam),
 			$.Hour.gte(utcHourFloor("startTime")),
 			$.Hour.lte(utcSecondsParam("endTime")),
-			$.AttributeScope.eq(opts.scope),
+			$.AttributeScope.eq(scope),
 			opts.keys ? CH.inList($.AttributeKey, opts.keys) : undefined,
 		])
 		.groupBy("attributeKey")
 		.orderBy(["usageCount", "desc"])
 		.limit(opts.limit ?? 200)
 		.format("JSON")
+
+export function attributeKeysQuery(opts: AttributeKeysQueryOpts) {
+	return keysQuery(opts.scope, opts)
+}
+
+/**
+ * The scope a signal's resource attributes are read from. Logs and metrics have their own since
+ * migration 0080; a window the own scope holds nothing for (hours from before it, a cluster
+ * without the migration) reads the trace-fed one, as every signal did until then.
+ */
+const resourceScope = (signal: AttributeSignal): string | CH.Expr<string> => {
+	const own = RESOURCE_ATTRIBUTE_SCOPES[signal]
+	if (own === ATTRIBUTE_SCOPES.traceResource) return own
+	const hasOwn = subqueryExpr(
+		from(Datasources.attributeKeysHourly)
+			.select(($) => ({ hour: $.Hour }))
+			.where(($) => [
+				$.OrgId.eq(orgIdParam),
+				$.Hour.gte(utcHourFloor("startTime")),
+				$.Hour.lte(utcSecondsParam("endTime")),
+				$.AttributeScope.eq(own),
+			])
+			.limit(1),
+		T.uint64,
+		(inner) => `(SELECT count() FROM (${inner}))`,
+	)
+	return sql(T.string)`if(${hasOwn} > 0, ${own}, ${ATTRIBUTE_SCOPES.traceResource})`
+}
+
+export interface ResourceAttributeKeysOpts extends Omit<AttributeKeysQueryOpts, "scope"> {
+	/** The signal whose resources are listed: a log's resource keys are not a trace's. */
+	signal: AttributeSignal
+}
+
+/** The resource attribute keys of one signal's rows. */
+export function resourceAttributeKeysQuery(opts: ResourceAttributeKeysOpts) {
+	return keysQuery(resourceScope(opts.signal), opts)
 }
 
 export interface AttributeValuesOpts {
@@ -47,8 +90,8 @@ export interface AttributeValuesOutput {
 	readonly usageCount: number
 }
 
-export function spanAttributeValuesQuery(opts: AttributeValuesOpts) {
-	return from(Datasources.attributeValuesHourly)
+const valuesQuery = (scope: string | CH.Expr<string>, opts: AttributeValuesOpts) =>
+	from(Datasources.attributeValuesHourly)
 		.select(($) => ({
 			attributeValue: $.AttributeValue,
 			usageCount: CH.sum($.UsageCount),
@@ -57,57 +100,36 @@ export function spanAttributeValuesQuery(opts: AttributeValuesOpts) {
 			$.OrgId.eq(orgIdParam),
 			$.Hour.gte(utcHourFloor("startTime")),
 			$.Hour.lte(utcSecondsParam("endTime")),
-			$.AttributeScope.eq("span"),
+			$.AttributeScope.eq(scope),
 			$.AttributeKey.eq(opts.attributeKey),
 		])
 		.groupBy("attributeValue")
 		.orderBy(["usageCount", "desc"])
 		.limit(opts.limit ?? 50)
 		.format("JSON")
+
+export function spanAttributeValuesQuery(opts: AttributeValuesOpts) {
+	return valuesQuery(ATTRIBUTE_SCOPES.span, opts)
 }
 
-export function resourceAttributeValuesQuery(opts: AttributeValuesOpts) {
-	return from(Datasources.attributeValuesHourly)
-		.select(($) => ({
-			attributeValue: $.AttributeValue,
-			usageCount: CH.sum($.UsageCount),
-		}))
-		.where(($) => [
-			$.OrgId.eq(orgIdParam),
-			$.Hour.gte(utcHourFloor("startTime")),
-			$.Hour.lte(utcSecondsParam("endTime")),
-			$.AttributeScope.eq("resource"),
-			$.AttributeKey.eq(opts.attributeKey),
-		])
-		.groupBy("attributeValue")
-		.orderBy(["usageCount", "desc"])
-		.limit(opts.limit ?? 50)
-		.format("JSON")
+export interface ResourceAttributeValuesOpts extends AttributeValuesOpts {
+	/** The signal whose resources are read; traces when absent. */
+	signal?: AttributeSignal | undefined
+}
+
+/** The values of one resource attribute on a signal's rows (see `resourceAttributeKeysQuery`). */
+export function resourceAttributeValuesQuery(opts: ResourceAttributeValuesOpts) {
+	return valuesQuery(resourceScope(opts.signal ?? "traces"), opts)
 }
 
 export function logAttributeValuesQuery(opts: AttributeValuesOpts) {
-	return from(Datasources.attributeValuesHourly)
-		.select(($) => ({
-			attributeValue: $.AttributeValue,
-			usageCount: CH.sum($.UsageCount),
-		}))
-		.where(($) => [
-			$.OrgId.eq(orgIdParam),
-			$.Hour.gte(utcHourFloor("startTime")),
-			$.Hour.lte(utcSecondsParam("endTime")),
-			$.AttributeScope.eq("log"),
-			$.AttributeKey.eq(opts.attributeKey),
-		])
-		.groupBy("attributeValue")
-		.orderBy(["usageCount", "desc"])
-		.limit(opts.limit ?? 50)
-		.format("JSON")
+	return valuesQuery(ATTRIBUTE_SCOPES.log, opts)
 }
 
 // Metric-scoped attribute discovery — reads the raw metric tables so keys and
 // values are filtered to a single metric. The hourly rollups above have no
-// MetricName column (and only materialize from metrics_sum), so per-metric
-// scoping must scan the raw table for the metric's type.
+// MetricName column, so per-metric scoping must scan the raw table for the
+// metric's type.
 
 export interface MetricScopedAttributeKeysOpts {
 	metricType: MetricType
@@ -204,22 +226,7 @@ export function metricScopedAttributeValuesQuery(opts: MetricScopedAttributeValu
 }
 
 export function metricAttributeValuesQuery(opts: AttributeValuesOpts) {
-	return from(Datasources.attributeValuesHourly)
-		.select(($) => ({
-			attributeValue: $.AttributeValue,
-			usageCount: CH.sum($.UsageCount),
-		}))
-		.where(($) => [
-			$.OrgId.eq(orgIdParam),
-			$.Hour.gte(utcHourFloor("startTime")),
-			$.Hour.lte(utcSecondsParam("endTime")),
-			$.AttributeScope.eq("metric"),
-			$.AttributeKey.eq(opts.attributeKey),
-		])
-		.groupBy("attributeValue")
-		.orderBy(["usageCount", "desc"])
-		.limit(opts.limit ?? 50)
-		.format("JSON")
+	return valuesQuery(ATTRIBUTE_SCOPES.metric, opts)
 }
 
 // Service-scoped trace attribute discovery. The hourly rollups carry no
