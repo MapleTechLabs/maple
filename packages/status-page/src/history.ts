@@ -1,5 +1,6 @@
 import type { StatusPageComponentStatus, StatusPageIncidentImpact } from "@maple/primitives"
 import {
+	badChecks,
 	classifyDay,
 	incidentComponentStatus,
 	STATUS_PAGE_HISTORY_DAYS,
@@ -270,7 +271,7 @@ export const barState = (bar: StatusPageDayBar, mark: BarMark | undefined): Stat
  * part of the UTC day the marked incident covered (to `nowMs` while it is ongoing).
  */
 export const dayTroubleShare = (bar: StatusPageDayBar, mark: BarMark | undefined, nowMs: number): number => {
-	const checks = bar.checks === 0 ? 0 : Math.max(bar.failures, bar.downChecks) / bar.checks
+	const checks = bar.checks === 0 ? 0 : badChecks(bar) / bar.checks
 	if (mark === undefined || mark.status === "operational" || mark.status === "maintenance") {
 		return Math.min(1, checks)
 	}
