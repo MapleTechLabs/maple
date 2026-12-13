@@ -204,6 +204,42 @@ describe("convertFamiliesToOtlp", () => {
 		expect("exemplars" in point).toBe(false)
 	})
 
+	it("drops an exemplar that inherits an unusable sample timestamp and keeps the histogram", () => {
+		// The histogram takes its first bucket's time; a later bucket's own time reaches only its exemplar.
+		const metrics = metricsOf(
+			[
+				"# TYPE lat histogram",
+				'lat_bucket{le="0.1"} 1 # {} 0.05',
+				'lat_bucket{le="1"} 1 -5 # {} 0.4',
+				'lat_bucket{le="+Inf"} 2 Infinity # {} 0.5',
+				"lat_count 2",
+			].join("\n"),
+		)
+		const point = at(metricByName(metrics, "lat").histogram!.dataPoints, 0)
+		expect(point.timeUnixNano).toBe("1750000000000000000")
+		expect(point.bucketCounts).toEqual([1, 0, 1])
+		expect(point.exemplars?.map((exemplar) => exemplar.value.asDouble)).toEqual([0.05])
+	})
+
+	it("drops an exemplar whose timestamp is past the nanosecond range and keeps the sample", () => {
+		const metrics = metricsOf(
+			[
+				"# TYPE jobs counter",
+				'jobs_total{queue="a"} 5 # {} 0.5 1e30',
+				'jobs_total{queue="b"} 6 # {} 0.6 18446744073710',
+				'jobs_total{queue="c"} 7 # {} 0.7 18446744073709',
+			].join("\n"),
+		)
+		const points = metricByName(metrics, "jobs_total").sum!.dataPoints
+		expect(points.map((point) => point.asDouble)).toEqual([5, 6, 7])
+		expect("exemplars" in at(points, 0)).toBe(false)
+		expect("exemplars" in at(points, 1)).toBe(false)
+		// The last millisecond whose nanoseconds still fit an unsigned 64-bit field.
+		expect(at(points, 2).exemplars?.map((exemplar) => exemplar.timeUnixNano)).toEqual([
+			"18446744073709000000",
+		])
+	})
+
 	it("groups histogram series by label set (minus le) into one metric", () => {
 		const metrics = metricsOf(
 			[

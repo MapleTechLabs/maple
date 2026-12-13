@@ -131,6 +131,9 @@ const mergeAttributes = (
 const TRACE_ID_RE = /^[0-9a-f]{32}$/i
 const SPAN_ID_RE = /^[0-9a-f]{16}$/i
 
+/** The last epoch millisecond whose nanoseconds fit OTLP's unsigned 64-bit `timeUnixNano`. */
+const MAX_UNIX_NANO_MS = 18_446_744_073_709
+
 /**
  * A sample's exemplar as an OTLP one. `trace_id` and `span_id` labels that are W3C ids become
  * the exemplar's ids, every other label a filtered attribute. An exemplar without a timestamp
@@ -139,6 +142,9 @@ const SPAN_ID_RE = /^[0-9a-f]{16}$/i
 const toExemplars = (ctx: ScrapeOtlpContext, sample: PromSample): ReadonlyArray<OtlpExemplar> => {
 	const exemplar = sample.exemplar
 	if (exemplar === undefined || !Number.isFinite(exemplar.value)) return []
+	// A time with no nanosecond form (its own, or one inherited from the sample) drops the exemplar alone.
+	const timestampMs = exemplar.timestampMs ?? sample.timestampMs ?? ctx.scrapeTimeMs
+	if (!(timestampMs >= 0 && timestampMs <= MAX_UNIX_NANO_MS)) return []
 	const { trace_id: traceLabel = "", span_id: spanLabel = "" } = exemplar.labels
 	const traceId = TRACE_ID_RE.test(traceLabel) ? traceLabel.toLowerCase() : ""
 	const spanId = SPAN_ID_RE.test(spanLabel) ? spanLabel.toLowerCase() : ""
@@ -148,7 +154,7 @@ const toExemplars = (ctx: ScrapeOtlpContext, sample: PromSample): ReadonlyArray<
 	return [
 		{
 			filteredAttributes: kept.map(([key, value]) => ({ key, value: { stringValue: value } })),
-			timeUnixNano: toUnixNano(exemplar.timestampMs ?? sample.timestampMs ?? ctx.scrapeTimeMs),
+			timeUnixNano: toUnixNano(timestampMs),
 			spanId,
 			traceId,
 			value: { asDouble: exemplar.value },
