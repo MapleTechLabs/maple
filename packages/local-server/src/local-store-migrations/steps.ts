@@ -40,6 +40,18 @@ const TRACE_INDEX_BACKFILL = [
 	"INSERT INTO trace_index (OrgId, TraceId, ServiceName, Bucket, MinTimestamp, MaxTimestamp) SELECT OrgId, TraceId, ServiceName, toStartOfFiveMinutes(Timestamp) AS Bucket, min(Timestamp) AS MinTimestamp, max(Timestamp) AS MaxTimestamp FROM traces GROUP BY OrgId, TraceId, ServiceName, Bucket",
 ] as const
 
+/** v72: re-indexes every retained span with its span count and root marker; the truncate makes a resumed step converge. */
+const TRACE_INDEX_SPAN_COUNT_BACKFILL = [
+	"TRUNCATE TABLE IF EXISTS trace_index",
+	"INSERT INTO trace_index (OrgId, TraceId, ServiceName, Bucket, MinTimestamp, MaxTimestamp, RetentionDays, SpanCount, HasRoot) SELECT OrgId, TraceId, ServiceName, toStartOfFiveMinutes(Timestamp) AS Bucket, min(Timestamp) AS MinTimestamp, max(Timestamp) AS MaxTimestamp, RetentionDays, count() AS SpanCount, max(ParentSpanId = '') AS HasRoot FROM traces GROUP BY OrgId, TraceId, ServiceName, Bucket, RetentionDays",
+] as const
+
+/** v72: one row per link of every retained span; the truncate makes a resumed step converge. */
+const SPAN_LINKS_BACKFILL = [
+	"TRUNCATE TABLE IF EXISTS span_links",
+	"INSERT INTO span_links (OrgId, LinkedTraceId, LinkedSpanId, Timestamp, TraceId, SpanId, ServiceName, SpanName, SpanKind, RetentionDays) SELECT OrgId, tupleElement(Link, 1) AS LinkedTraceId, tupleElement(Link, 2) AS LinkedSpanId, Timestamp, TraceId, SpanId, ServiceName, SpanName, SpanKind, RetentionDays FROM traces ARRAY JOIN arraySlice(arrayZip(LinksTraceId, arrayResize(LinksSpanId, length(LinksTraceId))), 1, 128) AS Link WHERE notEmpty(LinksTraceId) AND tupleElement(Link, 1) != ''",
+] as const
+
 /** Existing rollup rows keep what the old view bodies wrote and age out with their TTL. */
 const ERROR_RETENTION = {
 	preservationInterval: "error retention horizon",
@@ -2526,6 +2538,55 @@ const STEP_ROWS: ReadonlyArray<StepRow> = [
 				sourceRetentionDays: 365,
 				targetRetentionDays: 400,
 			},
+		],
+	},
+	{
+		// The index is rebuilt, not altered in place: a local store is small, so every retained
+		// trace gets its span count and root marker and no row reads "unknown" here.
+		slug: "trace-index-rootless-span-count-links",
+		description:
+			"Count spans and mark a stored root per trace_index row, and add span_links, the linked-from locator",
+		clonedBefore: "any DDL runs",
+		beforeBootstrap: [
+			addColumns("trace_index", [
+				["SpanCount", "SimpleAggregateFunction(sum, UInt64)"],
+				["HasRoot", "SimpleAggregateFunction(max, UInt8)"],
+			]),
+			dropViews("trace_index_mv"),
+		],
+		afterBootstrap: [backfill(...TRACE_INDEX_SPAN_COUNT_BACKFILL), backfill(...SPAN_LINKS_BACKFILL)],
+		plan: [
+			[
+				"add-trace-index-span-count",
+				"Add SpanCount and HasRoot to trace_index, recreate trace_index_mv and re-index every retained span from traces",
+			],
+			[
+				"create-span-links",
+				"Create span_links and span_links_mv via the v72 bootstrap and fill it from the links of every retained span",
+			],
+		],
+		dispositions: [
+			{
+				name: "trace_index",
+				classification: "derived",
+				disposition: "rebuild-within-retention-horizon",
+				guarantee:
+					"Rebuilt from every span traces retains, now with each row's span count and root marker; both keep 30 days.",
+				preservationInterval: "source retention horizon",
+				sourceRetentionDays: 30,
+				targetRetentionDays: 30,
+			},
+			{
+				name: "span_links",
+				classification: "derived",
+				disposition: "rebuild-within-retention-horizon",
+				guarantee:
+					"Built from the links of every span traces retains, then filled forward by its view; both keep 30 days.",
+				preservationInterval: "source retention horizon",
+				sourceRetentionDays: 30,
+				targetRetentionDays: 30,
+			},
+			TRACES_UNDER_REPLACED_VIEWS,
 		],
 	},
 	// local-schema:bump appends the next step above this line.
