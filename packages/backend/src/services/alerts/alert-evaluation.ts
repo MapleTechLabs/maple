@@ -96,7 +96,6 @@ const make = Effect.gen(function* () {
 			workerId,
 			orgChSettings,
 			mobilePush,
-			uptimeAlerts,
 			rulePersistence,
 			ruleClaims,
 			evaluator,
