@@ -26,12 +26,23 @@ describe("dependencyDrillWhereClause", () => {
 		])
 	})
 
-	it("drills an rpc service, or the legacy system key when the edge is named by it", () => {
+	// The current rpc semconv has no `rpc.service`: the service is the part of `rpc.method`
+	// before the slash, and the edge is named from either.
+	it("drills an rpc service through rpc.service or the service part of rpc.method", () => {
 		expect(filtersOf("rpc", "checkout.Cart", "grpc").filters.attributeFilters).toEqual([
-			{ key: "rpc.service", value: "checkout.Cart" },
+			{
+				key: "rpc.service",
+				value: "checkout.Cart",
+				or: [{ key: "rpc.method", value: "checkout.Cart/", matchMode: "contains" }],
+			},
 		])
+	})
+
+	it("drills an edge named after its rpc system to the spans that name no service", () => {
+		// Plain clauses parse ahead of groups; all are AND-ed, so the order carries no meaning.
 		expect(filtersOf("rpc", "grpc", "grpc").filters.attributeFilters).toEqual([
 			{ key: "rpc.system", value: "grpc" },
+			{ key: "rpc.method", value: "/", matchMode: "contains", negated: true },
 			{
 				key: "rpc.service",
 				value: "grpc",
@@ -40,13 +51,81 @@ describe("dependencyDrillWhereClause", () => {
 		])
 	})
 
-	it("drills http, database and service edges on their target key", () => {
+	// A JSON-RPC method (`tools/call`) is namespaced with a slash and names no service.
+	it("keeps slashed methods on a JSON-RPC edge, and reads no service out of them", () => {
+		expect(filtersOf("rpc", "jsonrpc", "jsonrpc").filters.attributeFilters).toEqual([
+			{ key: "rpc.system", value: "jsonrpc" },
+			{
+				key: "rpc.service",
+				value: "jsonrpc",
+				or: [{ key: "rpc.service", value: "", matchMode: "exists", negated: true }],
+			},
+		])
+		expect(filtersOf("rpc", "mcp", "jsonrpc").filters.attributeFilters).toEqual([
+			{ key: "rpc.service", value: "mcp" },
+		])
+	})
+
+	it("matches a renamed rpc system under the value a span still sends", () => {
+		expect(filtersOf("rpc", "dubbo", "dubbo").filters.attributeFilters).toContainEqual({
+			key: "rpc.system",
+			value: "dubbo",
+			or: [{ key: "rpc.system", value: "apache_dubbo" }],
+		})
+	})
+
+	// The edge is named from the first of several attributes, with the port and IPv6 brackets
+	// stripped. `server.address` is read under its older keys and `url.full` under `http.url`.
+	it("drills an http target through every attribute that can name it", () => {
 		expect(filtersOf("http", "api.stripe.test", "").filters.attributeFilters).toEqual([
-			{ key: "server.address", value: "api.stripe.test" },
+			{
+				key: "server.address",
+				value: "api.stripe.test",
+				or: [
+					{ key: "http.host", value: "api.stripe.test:", matchMode: "contains" },
+					{ key: "url.full", value: "://api.stripe.test", matchMode: "contains" },
+					{ key: "peer.service", value: "api.stripe.test" },
+				],
+			},
 		])
+		expect(filtersOf("http", "2001:db8::1", "").filters.attributeFilters).toEqual([
+			{
+				key: "server.address",
+				value: "2001:db8::1",
+				or: [
+					{ key: "http.host", value: "[2001:db8::1]:", matchMode: "contains" },
+					{ key: "url.full", value: "://[2001:db8::1]", matchMode: "contains" },
+					{ key: "peer.service", value: "2001:db8::1" },
+				],
+			},
+		])
+	})
+
+	// The edge carries the current system name; spans stored before an SDK upgrade carry an alias.
+	it("drills a database under every spelling of its system", () => {
 		expect(filtersOf("database", "postgresql", "").filters.attributeFilters).toEqual([
-			{ key: "db.system.name", value: "postgresql" },
+			{
+				key: "db.system.name",
+				value: "postgresql",
+				or: [{ key: "db.system.name", value: "postgres" }],
+			},
 		])
+		expect(filtersOf("database", "microsoft.sql_server", "").filters.attributeFilters).toEqual([
+			{
+				key: "db.system.name",
+				value: "microsoft.sql_server",
+				or: [
+					{ key: "db.system.name", value: "mssql" },
+					{ key: "db.system.name", value: "sqlserver" },
+				],
+			},
+		])
+		expect(filtersOf("database", "redis", "").filters.attributeFilters).toEqual([
+			{ key: "db.system.name", value: "redis" },
+		])
+	})
+
+	it("drills a service edge on its address", () => {
 		expect(filtersOf("service", "billing", "").filters.attributeFilters).toEqual([
 			{ key: "server.address", value: "billing", matchMode: "contains" },
 		])
@@ -59,10 +138,15 @@ describe("dependencyDrillWhereClause", () => {
 		for (const [kind, target, system] of [
 			["service", "billing", ""],
 			["database", "postgresql", ""],
+			["database", "microsoft.sql_server", ""],
 			["messaging", "orders", "kafka"],
 			["messaging", "kafka", "kafka"],
 			["rpc", "grpc", "grpc"],
+			["rpc", "checkout.Cart", "grpc"],
+			["rpc", "dubbo", "dubbo"],
+			["rpc", "jsonrpc", "jsonrpc"],
 			["http", "api.stripe.test", ""],
+			["http", "2001:db8::1", ""],
 		] as const) {
 			const { filters, warnings } = filtersOf(kind, target, system)
 			expect(warnings).toEqual([])
