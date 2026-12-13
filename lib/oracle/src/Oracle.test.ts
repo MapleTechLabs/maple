@@ -6,7 +6,7 @@ import { assert, describe, it } from "@effect/vitest"
 import { mkdtempSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
-import { Array as Arr, Clock, ConfigProvider, Effect, Layer, Option, Ref } from "effect"
+import { Array as Arr, Clock, ConfigProvider, Effect, Layer, Option, Ref, String as Str } from "effect"
 import { TestClock } from "effect/testing"
 import * as Gen from "./Gen"
 import * as Oracle from "./Oracle"
@@ -349,6 +349,37 @@ describe("Oracle regression corpus", () => {
 			yield* passing(all, "regression: three")
 		}),
 	)
+
+	it.effect("a history JSON would change gets no corpus entry, and the replay selector is literal", () =>
+		Effect.gen(function* () {
+			const nan = Oracle.law({
+				...doubling,
+				id: "meta (it's NaN)",
+				histories: { ...ints, arbitrary: Gen.pick([Number.NaN]) },
+				run: (n: number) =>
+					Effect.sync(() => {
+						if (Number.isNaN(n)) throw new Error("NaN in")
+						return n * 2
+					}),
+			})
+			const message = yield* failing(plain(nan), "generated: seed 1")
+			assert.include(message, "No corpus entry")
+			assert.notInclude(message, "Keep it")
+			const quoted = Option.getOrThrow(
+				Option.fromNullishOr(/-t ('(?:[^']|'\\'')*')/.exec(message)?.[1]),
+			)
+			const pattern = Str.replaceAll("'\\''", "'")(Str.slice(1, -1)(quoted))
+			assert.isTrue(new RegExp(pattern).test("Oracle > meta (it's NaN) generated: seed 1"))
+		}),
+	)
+
+	it("survivesJson accepts exactly what JSON gives back", () => {
+		Arr.forEach([0, 1.5, "a", true, null, [1, { a: [null] }], { b: "c" }], (v) =>
+			assert.isTrue(Oracle.survivesJson(v), JSON.stringify(v)),
+		)
+		const lossy = [-0, Number.NaN, Infinity, undefined, [undefined], { a: -0 }, new Map(), 1n]
+		Arr.forEach(lossy, (v, i) => assert.isFalse(Oracle.survivesJson(v), `lossy[${i}]`))
+	})
 
 	it.effect("a malformed corpus fails instead of being skipped", () =>
 		Effect.gen(function* () {

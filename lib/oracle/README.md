@@ -99,9 +99,11 @@ A state the random seed misses now and then is rare in the generator: widen the 
 
 A law reads `<test file dir>/<law id>.oracle-regressions.json` when it exists (or the path in
 `{ regressions }`): a JSON array of `{ "name": string, "history": ... }`. Each entry runs first, as a
-constructed test. A failed generated run prints a ready-to-paste entry with the shrunk history. Keep
-histories JSON-representable (no `-0`, `NaN`, `bigint` or class instances): the corpus is taken as
-the law's own histories without decoding. A malformed file fails the suite.
+constructed test. A failed generated run prints a ready-to-paste entry with the shrunk history, unless
+JSON would change it (`-0`, `NaN`, an infinity, `undefined`, `bigint` or a class instance): the corpus
+is taken as the law's own histories without decoding, so such a run says so and leaves its replay
+token instead. Keep such a history as a constructed one. A law id names its corpus file, so keep it
+stable (no per-run seed in it). A malformed file fails the suite.
 
 `Diff` compares observations member by member, using `Object.is` for leaves. Effect's `Equal`
 considers -0 and 0 equal. For computed floats, pass `Diff.near(relative)` to

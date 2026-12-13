@@ -31,9 +31,12 @@ import {
 	Layer,
 	Number as Num,
 	Option,
+	Predicate,
 	Random,
 	Record as Rec,
+	RegExp as RegExpUtil,
 	Schema,
+	String as Str,
 } from "effect"
 import { TestClock, TestConsole } from "effect/testing"
 import { firstDifference, show, type Same } from "./Diff"
@@ -426,6 +429,25 @@ const corpusPath = (id: string, options: TestOptions): Option.Option<string> =>
 const corpusEntry = (name: string, history: unknown): string =>
 	Formatter.formatJson({ name, history }, { space: 2 })
 
+/** An object literal: no class prototype and no symbol keys, which JSON would drop. */
+const isPlainRecord = (value: unknown): value is Readonly<Record<string, unknown>> => {
+	if (!Predicate.isObject(value) || Object.getOwnPropertySymbols(value).length > 0) return false
+	const proto: unknown = Object.getPrototypeOf(value)
+	return proto === Object.prototype || proto === null
+}
+
+/** True when JSON gives back exactly this value: no -0, NaN, infinity, undefined or class instance. @internal */
+export const survivesJson = (value: unknown): boolean =>
+	value === null ||
+	Predicate.isString(value) ||
+	Predicate.isBoolean(value) ||
+	(Predicate.isNumber(value) && Number.isFinite(value) && !Object.is(value, -0)) ||
+	(Arr.isArray(value) && Arr.every(value, survivesJson)) ||
+	(isPlainRecord(value) && Arr.every(Rec.values(value), survivesJson))
+
+/** A shell-quoted Vitest `-t` pattern that matches `name` literally. */
+const testNamePattern = (name: string): string => `'${Str.replaceAll("'", "'\\''")(RegExpUtil.escape(name))}'`
+
 /**
  * Every test of a law's suite, as data: `register` hands them to Vitest, meta-tests run them directly.
  * `once` evaluates one history (with the law's services and a fresh clock). @internal
@@ -506,9 +528,15 @@ export const cases = <H, P, X, O, E, R, F, S>(
 				Arbitrary.formatCheckFailure(result) ?? result._tag,
 				...(result._tag === "Falsified"
 					? [
-							`Reproduce: ORACLE_REPLAY='${result.replay}' with -t '${id} generated: seed', or Oracle.test(law, { replay }).`,
-							`Keep it: add this entry to ${Option.getOrElse(corpus, () => `${id}.oracle-regressions.json`)}:`,
-							corpusEntry(`${heading}, shrunk`, result.shrunkInput),
+							`Reproduce: ORACLE_REPLAY='${result.replay}' with -t ${testNamePattern(`${id} generated: seed`)}, or Oracle.test(law, { replay }).`,
+							...(survivesJson(result.shrunkInput)
+								? [
+										`Keep it: add this entry to ${Option.getOrElse(corpus, () => `${id}.oracle-regressions.json`)}:`,
+										corpusEntry(`${heading}, shrunk`, result.shrunkInput),
+									]
+								: [
+										"No corpus entry: JSON would change this history (-0, NaN, an infinity, undefined or a class instance), so keep it as a constructed history or by its replay token.",
+									]),
 						]
 					: []),
 			],
