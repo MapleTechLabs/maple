@@ -14,11 +14,12 @@ import { HttpRouter, HttpServer } from "effect/http"
 import { HttpApi, HttpApiBuilder } from "effect/http-api"
 import { OrgId, UserId } from "@maple/domain/http"
 import { MapleApiV2, StatusPagePublicId, UptimeMonitorPublicId } from "@maple/domain/http/v2"
-import { UptimeMonitorId, type StatusPageId } from "@maple/primitives"
+import { UptimeMonitorId, StatusPageId } from "@maple/primitives"
 import { StatusPageKeys, statusPageAddress, utcDay } from "@maple/domain/status-page"
 import { cleanupTestDbs, createTestDb, executeSql, type TestDb } from "@maple/backend/testing/test-pglite"
 import { StatusPagePublisher } from "@maple/backend/services/status-pages/StatusPagePublisher"
 import { StatusPageStore } from "@maple/backend/services/status-pages/StatusPageStore"
+import { cleanupRows } from "@maple/backend/services/status-pages/status-page-test-support"
 import { StatusPagePublishDbError } from "@maple/backend/services/status-pages/publish-errors"
 import { Env } from "@maple/backend/platform/Env"
 import { ApiAuthorizationV2Live } from "@maple/backend/services/auth/ApiAuthorizationV2Live"
@@ -170,6 +171,7 @@ const makeHarness = (
 		request,
 		bootstrapKey,
 		auditEntries,
+		cleanups: () => Effect.runPromise(cleanupRows(testDb)),
 		sql,
 		dispose: async () => {
 			await disposeHandler()
@@ -193,28 +195,73 @@ const withHarness = (
 	)
 
 describe("v2 status pages", () => {
-	it("takes a deleted page's address and its pre-per-org slug route off the edge", async () => {
+	it.each([false, true])(
+		"removes only routes still owned by the deleted page (reassigned: %s)",
+		async (reassigned) => {
+			const memory = await Effect.runPromise(StatusPageStore.makeInMemory)
+			await withHarness(
+				async (harness) => {
+					const { secret: token } = await harness.bootstrapKey()
+					const created = await harness.request("POST", "/v2/status_pages", token, {
+						name: "Acme",
+						slug: "acme-edge",
+					})
+					const pageId = Schema.decodeSync(StatusPagePublicId)(created.body.id)
+					const hostname = "status.acme.com"
+					const domain = await harness.request(
+						"PUT",
+						`/v2/status_pages/${created.body.id}/custom_domain`,
+						token,
+						{ hostname },
+					)
+					expect(domain.status).toBe(200)
+					const owner = reassigned ? StatusPageId.make(crypto.randomUUID()) : pageId
+					const address = await Effect.runPromise(statusPageAddress(ORG, "acme-edge"))
+					await Effect.runPromise(
+						Effect.all([
+							memory.api.putSnapshot(pageId, "{}"),
+							memory.api.putRoutes(owner, { address, hostnames: [hostname] }),
+							memory.api.putRoutes(owner, { address: "acme-edge", hostnames: [] }),
+						]),
+					)
+					const removed = await harness.request(
+						"DELETE",
+						`/v2/status_pages/${created.body.id}`,
+						token,
+					)
+					expect(removed.status).toBe(200)
+					const { kv } = await Effect.runPromise(memory.contents)
+					expect(kv.has(StatusPageKeys.snapshot(pageId))).toBe(false)
+					const remaining = reassigned ? owner : undefined
+					expect(kv.get(StatusPageKeys.slug(address))).toBe(remaining)
+					expect(kv.get(StatusPageKeys.slug("acme-edge"))).toBe(remaining)
+					expect(kv.get(StatusPageKeys.host(hostname))).toBe(remaining)
+				},
+				undefined,
+				undefined,
+				Layer.succeed(StatusPageStore, memory.api),
+			)
+		},
+	)
+
+	it("keeps the deletion audited and cleanup queued when the edge is unavailable", async () => {
 		const memory = await Effect.runPromise(StatusPageStore.makeInMemory)
+		await Effect.runPromise(memory.setFailing(true))
 		await withHarness(
 			async (harness) => {
 				const { secret: token } = await harness.bootstrapKey()
 				const created = await harness.request("POST", "/v2/status_pages", token, {
 					name: "Acme",
-					slug: "acme-edge",
+					slug: "acme-queued",
 				})
-				const pageId = Schema.decodeSync(StatusPagePublicId)(created.body.id)
-				const address = await Effect.runPromise(statusPageAddress(ORG, "acme-edge"))
-				await Effect.runPromise(
-					Effect.all([
-						memory.api.putRoutes(pageId, { address, hostnames: [] }),
-						memory.api.putRoutes(pageId, { address: "acme-edge", hostnames: [] }),
-					]),
-				)
-				const removed = await harness.request("DELETE", `/v2/status_pages/${created.body.id}`, token)
-				expect(removed.status).toBe(200)
-				const { kv } = await Effect.runPromise(memory.contents)
-				expect(kv.has(StatusPageKeys.slug(address))).toBe(false)
-				expect(kv.has(StatusPageKeys.slug("acme-edge"))).toBe(false)
+				const id = created.body.id
+				const removed = await harness.request("DELETE", `/v2/status_pages/${id}`, token)
+				expect(removed.body).toEqual({ id, object: "status_page", deleted: true })
+				expect(await harness.cleanups()).toEqual([
+					{ page_id: Schema.decodeSync(StatusPagePublicId)(id), slug: "acme-queued" },
+				])
+				const [entry] = await harness.auditEntries("status_page.deleted")
+				expect(entry?.metadata).toMatchObject({ name: "Acme", slug: "acme-queued" })
 			},
 			undefined,
 			undefined,

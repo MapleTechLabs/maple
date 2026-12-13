@@ -41,8 +41,11 @@ import {
 	calendarEntries,
 	calendarMonthCount,
 	componentMarks,
+	dayTroubleShare,
+	fillClass,
 	monthCells,
 	rangeLabel,
+	troublePercent,
 	windowCount,
 	windowDays,
 } from "./history"
@@ -133,7 +136,32 @@ const pager = (name: "window" | "month", label: string, unit: string): string =>
 const statusName = (name: string, status: StatusPageComponentStatus): string =>
 	`<span class="name"><span class="st" title="${COMPONENT_STATUS_LABEL[status]}">${statusIcon(status)}</span><span>${escapeHtml(name)}</span><span class="sr">: ${COMPONENT_STATUS_LABEL[status]}</span></span>`
 
-const renderBars = (days: ReadonlyArray<StatusPageDayBar>, marks: ReadonlyMap<string, BarMark>): string => {
+/** Days that draw a strip: how much of the day went wrong sets its height. */
+const stripped = (state: string): boolean => state === "degraded" || state === "down"
+
+/** A degraded or outage day's fill class, how much of it went wrong; nothing for other days. */
+const troubleClass = (
+	state: string,
+	bar: StatusPageDayBar,
+	mark: BarMark | undefined,
+	nowMs: number,
+): string => (stripped(state) ? ` ${fillClass(troublePercent(dayTroubleShare(bar, mark, nowMs)))}` : "")
+
+/** One `--f` rule per distinct strip height the page or its paging can draw. */
+const fillStyles = (fills: Readonly<Record<string, Readonly<Record<string, number>>>>): string =>
+	Arr.join(
+		Arr.map(
+			Arr.dedupe(Arr.flatMap(Rec.values(fills), (byDay) => Rec.values(byDay))),
+			(percent) => `.${fillClass(percent)}{--f:${percent}%}`,
+		),
+		"",
+	)
+
+const renderBars = (
+	days: ReadonlyArray<StatusPageDayBar>,
+	marks: ReadonlyMap<string, BarMark>,
+	nowMs: number,
+): string => {
 	const first = days[0]
 	const last = days.at(-1)
 	const label =
@@ -144,7 +172,7 @@ const renderBars = (days: ReadonlyArray<StatusPageDayBar>, marks: ReadonlyMap<st
 		Arr.map(days, (bar) => {
 			const mark = marks.get(bar.day)
 			const state = barState(bar, mark)
-			return `<li class="d-${state}" data-day="${escapeHtml(bar.day)}" data-state="${state}" title="${escapeHtml(dayTitle(bar, mark?.entry))}"></li>`
+			return `<li class="d-${state}${troubleClass(state, bar, mark, nowMs)}" data-day="${escapeHtml(bar.day)}" data-state="${state}" title="${escapeHtml(dayTitle(bar, mark?.entry))}"></li>`
 		}),
 		"",
 	)
@@ -179,7 +207,7 @@ const renderComponent = (
 	const uptime = !showsBars
 		? ""
 		: `<span class="uptime">${percent === null ? "No data" : `${formatPercent(percent)} uptime`}</span>`
-	return `<div class="component" data-component="${escapeHtml(component.id)}"${previewIdAttr(options, "component", component.id)}><div class="row">${statusName(component.name, component.status)}${uptime}</div>${description}${showsBars ? renderBars(days, componentMarks(component.id, bars.entries, bars.nowMs)) : ""}</div>`
+	return `<div class="component" data-component="${escapeHtml(component.id)}"${previewIdAttr(options, "component", component.id)}><div class="row">${statusName(component.name, component.status)}${uptime}</div>${description}${showsBars ? renderBars(days, componentMarks(component.id, bars.entries, bars.nowMs), bars.nowMs) : ""}</div>`
 }
 
 /** The System status panel; with `onlyId`, just that component under its group's head. */
@@ -270,7 +298,8 @@ const renderCalendar = (
 /**
  * What the script pages through. Bars are `[checks, failures, downChecks]`, or 0 for no data;
  * `states` holds each day's state as a letter, decided here so the script never re-derives it;
- * `marks` maps a day's index to the entry marked on it.
+ * `marks` maps a day's index to the entry marked on it; `fills` maps a degraded or outage day's index to
+ * the percentage of it that went wrong.
  */
 const pageData = (
 	snapshot: StatusPagePublicSnapshot,
@@ -319,6 +348,24 @@ const pageData = (
 						return mark === undefined
 							? []
 							: [[String(index), entries.indexOf(mark.entry)] as const]
+					}),
+				),
+			]),
+		),
+		fills: Rec.fromEntries(
+			Arr.map(withMarks, ({ component, marks }) => [
+				component.id,
+				Rec.fromEntries(
+					Arr.flatMap(component.days, (bar, index) => {
+						const mark = marks.get(bar.day)
+						return stripped(barState(bar, mark))
+							? [
+									[
+										String(index),
+										troublePercent(dayTroubleShare(bar, mark, snapshot.generatedAt)),
+									] as const,
+								]
+							: []
 					}),
 				),
 			]),
@@ -476,6 +523,7 @@ export const renderPage = (
 	const days = calendarDays(entries, nowMs)
 	// A page behind a password or sign-in has no feeds to subscribe to and stays out of search.
 	const isPublic = snapshot.page.visibility === "public"
+	const data = pageData(snapshot, today, entries, days)
 
 	const body = Arr.join(
 		[
@@ -518,7 +566,7 @@ export const renderPage = (
 						),
 			),
 			renderFooter(snapshot, freshness, nowMs, options),
-			`<script type="application/json" id="sp-data">${scriptJson(pageData(snapshot, today, entries, days))}</script>`,
+			`<script type="application/json" id="sp-data">${scriptJson(data)}</script>`,
 		],
 		"",
 	)
@@ -530,7 +578,7 @@ export const renderPage = (
 		options,
 		title,
 		description: snapshot.page.description ?? summary,
-		styles: pageStyles,
+		styles: `${pageStyles}${fillStyles(data.fills)}`,
 		body,
 		bodyAttrs: ` data-generated-at="${snapshot.generatedAt}" data-updated-at="${freshness.updatedAt}" data-stale-after="${STATUS_PAGE_STALE_AFTER_MS}" data-freshness="${freshness._tag}"`,
 		// Share tags would show a non-public page's status in link previews.
