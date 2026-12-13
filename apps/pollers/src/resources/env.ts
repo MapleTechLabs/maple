@@ -24,6 +24,8 @@ export const pollersConfiguredEnv = (stage: MapleStage, region: MapleRegion, dom
 		// "1" runs crons on a non-prod stage (which otherwise skips them).
 		optionalPlain("MAPLE_POLLERS_ALLOW_NONPROD"),
 		optionalPlain("MAPLE_ALERTING_ALLOW_NONPROD"),
+		optionalPlain("MAPLE_POST_MERGE_CLUSTER_ORG"),
+		optionalPlain("MAPLE_POST_MERGE_CLUSTER_MODE"),
 		linearOAuthEnv,
 		// `first_data_received` from the first data sweep; unset falls back to MAPLE_INGEST_KEY.
 		Secrets.ProductEventsIngestKey.optional,

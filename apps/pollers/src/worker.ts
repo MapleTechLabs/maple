@@ -19,9 +19,12 @@ import { WorkerTelemetry } from "@maple/infra/worker-telemetry"
 import { bindEmailSender } from "@maple/backend/platform/email-sender"
 import { CHAT_ANTICIPATED_ERROR_IDENTIFIERS } from "@maple/chat-platform/anticipated"
 import { isAnticipatedAlertingFailure } from "@maple/backend/services/alerts/expected-failures"
+import { postMergeWorkflowLayer } from "@maple/backend/services/pr-review/post-merge-workflow"
+import * as AlchemyCloudflareCluster from "@effect/platform-cloudflare/AlchemyCloudflareCluster"
+import { matchesRollout, rolloutFor, seedPostMerge } from "./post-merge-cluster"
 import * as Cloudflare from "@alchemy.run/cloudflare"
 import { makeRandom } from "alchemy/Random"
-import { Cause, Clock, Config, Effect, Option, Ref } from "effect"
+import { Cause, Clock, Config, Effect, Option, Ref, Schema } from "effect"
 import { FetchHttpClient, HttpClient, HttpServerResponse } from "effect/http"
 import { pollersConfiguredEnv } from "./resources/env.ts"
 import { MAX_CONCURRENT_HOPS, POLLERS_CRONS, remainingDeadlineMs, scheduleFor } from "./schedule.ts"
@@ -110,9 +113,53 @@ export default class Pollers extends Cloudflare.Worker<Pollers>()(
 			lookupColo().pipe(Effect.provideService(HttpClient.HttpClient, http)),
 		)
 
+		// Register all four classes even when scheduling is off. Removing a class on
+		// rollback would destroy its namespace. Never read deployment config at plan time.
+		const environment = yield* Cloudflare.WorkerEnvironment
+		const region = globalThis.__ALCHEMY_RUNTIME__
+			? yield* Config.schema(Schema.Literals(["eu", "us"]), "MAPLE_REGION").pipe(
+					// oxlint-disable-next-line effecttsgo/strict-effect-provide -- Worker config boundary
+					Effect.provide(workerEnvLayer(environment)),
+					// oxlint-disable-next-line maple/no-effect-or-die -- invalid region must never create unrestricted objects
+					Effect.orDie,
+				)
+			: undefined
+		// @effect-diagnostics-next-line experimentalApiUsage:off -- Cloudflare adapter pinned alongside Effect
+		const cluster = yield* AlchemyCloudflareCluster.make({
+			entities: [],
+			jurisdiction: region === "eu" ? "eu" : undefined,
+			layer: postMergeWorkflowLayer((wake) =>
+				Effect.gen(function* () {
+					if (!(yield* cronGateFor(environment)).enabled) return null
+					const rollout = yield* rolloutFor(environment)
+					if (!matchesRollout(rollout, wake)) return null
+					const { runPostMergeWake } = yield* scheduled
+					return yield* runPostMergeWake(environment, wake)
+				}).pipe(
+					Effect.timeout("2 minutes"),
+					Effect.catchCause((cause) =>
+						Cause.hasInterruptsOnly(cause)
+							? Effect.interrupt
+							: Effect.logWarning("[PrReviewPostMerge] wake failed, cron will recover").pipe(
+									Effect.annotateLogs({ reviewId: wake.reviewId, mode: wake.mode }),
+									Effect.as(null),
+								),
+					),
+				),
+			),
+		})
+
 		const runTick = (cron: string, lane: string, env: Record<string, unknown>, timeoutMs?: number) =>
 			Effect.gen(function* () {
 				const { runScheduled } = yield* scheduled
+				if (lane === "pr_review_post_merge" && (yield* cronGateFor(env)).enabled) {
+					const rollout = yield* rolloutFor(env)
+					if (Option.isSome(rollout)) {
+						return yield* runScheduled(cron, lane, env, email, timeoutMs, (service) =>
+							cluster.provide(seedPostMerge(rollout.value, service)),
+						)
+					}
+				}
 				yield* runScheduled(cron, lane, env, email, timeoutMs)
 			}).pipe(
 				Effect.catchCause((cause) =>

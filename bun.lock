@@ -299,6 +299,7 @@
       "name": "@maple/pollers",
       "dependencies": {
         "@alchemy.run/cloudflare": "catalog:alchemy",
+        "@effect/platform-cloudflare": "catalog:effect",
         "@maple/backend": "workspace:*",
         "@maple/chat-platform": "workspace:*",
         "@maple/infra": "workspace:*",
@@ -1321,6 +1322,7 @@
       "@effect/ai-openai-compat": "4.2.1",
       "@effect/ai-openrouter": "4.2.1",
       "@effect/platform-bun": "4.2.1",
+      "@effect/platform-cloudflare": "4.2.1",
       "@effect/platform-node": "4.2.1",
       "@effect/vitest": "4.2.1",
       "effect": "4.2.1",
@@ -1544,6 +1546,8 @@
     "@effect/platform-browser": ["@effect/platform-browser@4.2.1", "", { "peerDependencies": { "effect": "^4.2.1" } }, "sha512-fb/98o5bprBBYPA1QmsQs8Ce4r/A0Atlz7p7Z2LqtJ8ZRqAMicGQWzgXOuV6y8Rt9hP8pE1NNanHbYhzBNRRbw=="],
 
     "@effect/platform-bun": ["@effect/platform-bun@4.2.1", "", { "dependencies": { "@effect/platform-node-shared": "4.2.1" }, "peerDependencies": { "effect": "^4.2.1" } }, "sha512-Qlb5gRX487De7gpTTcBkpBhkLqbX2LLF9PXkXDXu1Ayz6FQ7pmWc6396aa/6tGbf1rcOl5ETlprzsGQXMOflMw=="],
+
+    "@effect/platform-cloudflare": ["@effect/platform-cloudflare@4.2.1", "", { "dependencies": { "@cloudflare/workers-types": "^5.20261128.1", "@effect/sql-sqlite-do": "^4.2.1" }, "peerDependencies": { "@alchemy.run/cloudflare": ">=2.0.0-beta.85 <3", "effect": "^4.2.1" }, "optionalPeers": ["@alchemy.run/cloudflare"] }, "sha512-8prl3MPeI9rhCS3/7qagfcsV5+MOV/D42lRR5sckTzoQ5byoU++0W6ZK1LqhBwVYOB2xhbYj5wbOJmfIOOjeGw=="],
 
     "@effect/platform-node": ["@effect/platform-node@4.2.1", "", { "dependencies": { "@effect/platform-node-shared": "4.2.1", "undici": "^8.14.0" }, "peerDependencies": { "effect": "^4.2.1", "redis": ">=5.1.0 <7.0.0" } }, "sha512-CnhbuIoM8oxEzgsRznv7cCyaQtN8XBMoDuUtd7z/V759GlJOBZccu6L84Su5LQb+i1ywoZQ+K2laF8ZX9v7rHQ=="],
 

@@ -30,7 +30,11 @@ import { GcpMetricsService } from "@maple/backend/services/integrations/GcpMetri
 import { DatabasePgLive } from "@maple/backend/platform/DatabasePgLive"
 import { PlanetScaleMetricsService } from "@maple/backend/services/integrations/PlanetScaleMetricsService"
 import { PlanetScaleService } from "@maple/backend/services/integrations/PlanetScaleService"
-import { PrReviewPostMergeService } from "@maple/backend/services/pr-review/PrReviewPostMergeService"
+import type { PostMergeWake } from "@maple/backend/services/pr-review/post-merge-workflow"
+import {
+	PrReviewPostMergeService,
+	type PrReviewPostMergeServiceApi,
+} from "@maple/backend/services/pr-review/PrReviewPostMergeService"
 import { RailwayMetricsService } from "@maple/backend/services/integrations/RailwayMetricsService"
 import { SearchConsoleImportService } from "@maple/backend/services/integrations/SearchConsoleImportService"
 import { AwsConnectionService } from "@maple/backend/services/integrations/AwsConnectionService"
@@ -635,6 +639,18 @@ export const selectLaneProgram = <R>(
 	return withLaneDeadline(cron, lane, clampDeadlineMs(cron, timeoutMs), laneProgram(lane)(ticks))
 }
 
+/** Each alarm gets its own database pool and releases it before the workflow sleeps. */
+export const runPostMergeWake = (env: PollersWorkerEnv, wake: PostMergeWake) =>
+	withPgConnectionScope(PrReviewPostMergeService.use((service) => service.wake(wake))).pipe(
+		// oxlint-disable-next-line effecttsgo/strict-effect-provide -- alarm invocation boundary
+		Effect.provide(layerPollerTick("pr_review_post_merge", env)),
+		Effect.withSpan("pollers.post_merge_wake", {
+			attributes: { "maple.pr_review.id": wake.reviewId, "maple.pr_review.driver": wake.mode },
+		}),
+	)
+
+type SeedPostMerge = (service: PrReviewPostMergeServiceApi) => Effect.Effect<void>
+
 /** Run the exact ticks for `lane` with ONLY `lane`'s services and secret layers. */
 const runLane = (
 	cron: string,
@@ -642,6 +658,7 @@ const runLane = (
 	deadlineMs: number,
 	env: PollersWorkerEnv,
 	email: Option.Option<EmailSenderClient>,
+	seed?: SeedPostMerge,
 ) => {
 	const runWith = <L extends PollerTickLane, R, E>(
 		l: L,
@@ -663,7 +680,12 @@ const runLane = (
 		case "railway_metrics":
 			return runWith(lane, layers.railway_metrics(), scheduledTicks)
 		case "pr_review_post_merge":
-			return runWith(lane, layers.pr_review_post_merge(), scheduledTicks)
+			return runWith(lane, layers.pr_review_post_merge(), {
+				prReviewPostMerge:
+					seed === undefined
+						? prReviewPostMergeTick
+						: Effect.andThen(prReviewPostMergeTick, PrReviewPostMergeService.use(seed)),
+			})
 		case "digest":
 			return runWith(lane, layers.digest(), scheduledTicks)
 		case "aws_connections":
@@ -708,6 +730,7 @@ export const runScheduled = (
 	env: PollersWorkerEnv,
 	email: Option.Option<EmailSenderClient>,
 	timeoutMs?: number,
+	seed?: SeedPostMerge,
 ) => {
 	const schedule = scheduleFor(cron)
 	if (schedule === undefined || !isLaneOf(cron, lane)) {
@@ -715,5 +738,5 @@ export const runScheduled = (
 			Effect.annotateLogs({ cron, lane }),
 		)
 	}
-	return runLane(cron, lane, clampDeadlineMs(cron, timeoutMs), env, email)
+	return runLane(cron, lane, clampDeadlineMs(cron, timeoutMs), env, email, seed)
 }
