@@ -60,6 +60,7 @@ import {
 	ServiceDetailOverviewResponse,
 	ReleasesListResponse,
 	ServiceDeploysResponse,
+	DeploymentTrafficResponse,
 	UptimeChecksResponse,
 	UptimePhaseTimingsResponse,
 	type ReleaseRow,
@@ -1084,6 +1085,21 @@ export const HttpQueryEngineLive = HttpApiBuilder.group(MapleInternalApi, "query
 								(env) => env !== "",
 							),
 						})
+					}),
+				)
+				.handle("deploymentTraffic", ({ payload }) =>
+					Effect.gen(function* () {
+						const tenant = yield* CurrentTenant.Context
+						const length =
+							parseWarehouseDateTime(payload.endTime) -
+							parseWarehouseDateTime(payload.startTime)
+						if (!(length > 0 && length <= 15 * 60_000))
+							return yield* new QueryEngineValidationError({
+								message: "Deployment traffic needs a positive window of at most 15 minutes.",
+								details: [],
+							})
+						const rows = yield* runQuery(Queries.deploymentTraffic, tenant, payload)
+						return new DeploymentTrafficResponse({ rows })
 					}),
 				)
 				.handle("serviceDeploys", ({ payload }) =>
