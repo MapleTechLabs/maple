@@ -255,7 +255,7 @@ comment whose first sentence becomes its line here, and move the existing copies
 - `packages/views/src/kit/heading.helpers.ts` `HEADING_VARIANT`: Framework-free state, ids and helpers the Effect UI kit reads.
 - `packages/views/src/kit/hover-card.helpers.ts` `OPEN_DELAY`: Framework-free state, ids and helpers the Effect UI kit reads.
 - `packages/views/src/kit/http-method-badge.helpers.ts` `HTTP_METHOD_BADGE`: Framework-free state, ids and helpers the Effect UI kit reads.
-- `packages/views/src/kit/icon-node.helpers.ts` `ICON_SIZE_MARK`, `ICON_CLASS_MARK`, `ICON_ID_MARK`: Framework-free state, ids and helpers the Effect UI kit reads.
+- `packages/views/src/kit/icon-node.helpers.ts` `ICON_SIZE_MARK`, `ICON_CLASS_MARK`, `ICON_ID_MARK`, `strokeIcon`: Framework-free state, ids and helpers the Effect UI kit reads.
 - `packages/views/src/kit/icon.helpers.ts` `iconColor`: Framework-free state, ids and helpers the Effect UI kit reads.
 - `packages/views/src/kit/inline-code.helpers.ts` `inlineCodeClassName`, `INLINE_CODE_SIZE`, `INLINE_CODE_TONE`: Framework-free state, ids and helpers the Effect UI kit reads.
 - `packages/views/src/kit/inline-rename-input.helpers.ts` `INLINE_RENAME_BASE`: Framework-free state, ids and helpers the Effect UI kit reads.
@@ -289,6 +289,7 @@ comment whose first sentence becomes its line here, and move the existing copies
 - `packages/views/src/kit/metric-type.helpers.ts` `METRIC_TYPE_COLORS`, `metricTypeLabel`, `metricTypeBadgeConfig`: Framework-free state, ids and helpers the Effect UI kit reads.
 - `packages/views/src/kit/mini-bars.helpers.ts` `miniBarsLayout`, `miniBarsRatio`: Framework-free state, ids and helpers the Effect UI kit reads.
 - `packages/views/src/kit/nav-rail-row.helpers.ts` `navRailRowClass`: Framework-free state, ids and helpers the Effect UI kit reads.
+- `packages/views/src/kit/navigation-icons.ts` `NetworkNodesIcon`, `FileIcon`, `ChartLineIcon`, `CircleXmarkIcon`, `PlayRotateClockwiseIcon`, `BellIcon`, `GlobeIcon`, `SparkleIcon`, `PullRequestIcon`, `BookBookmarkIcon`, `PenWritingIcon`, `CircleHalfDottedClockIcon`, `RoadmapIcon`: The landing navigation imports these trees directly to avoid loading the entire icon registry.
 - `packages/views/src/kit/navigation-menu.helpers.ts` `triggerIdOf`, `viewportId`, `rootId`, `guardId`, `sizePositioner`, `focusGuards`: Framework-free state, ids and helpers the Effect UI kit reads.
 - `packages/views/src/kit/otp-field.helpers.ts` `Validation`, `Model`, `isComplete`, `REJECTED`, `SLOT_PATTERN`, `INPUT_MODE`, `normalize`, `valueOf`, `slotId`, `activeIndex`: Framework-free state, ids and helpers the Effect UI kit reads.
 - `packages/views/src/kit/overlay/anchored.ts` `outsidePresses`, `anchoredPopup`, `unclaimedEscapes`, `strayEscapes`: The Mount body every anchored popup shares (popover, hover card, menus, select, combobox): portal to `<body>`, Base UI's outside marking, optional scroll lock and focus moves, t...
