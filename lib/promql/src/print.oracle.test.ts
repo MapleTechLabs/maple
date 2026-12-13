@@ -56,7 +56,7 @@
  * on integers, three-digit fractions below 2^20 seconds, hex, octal and exponents, where the exact
  * decimal and Go's float reading agree.
  */
-import { Number as Num, Result } from "effect"
+import { Array as Arr, Number as Num, Order, Result } from "effect"
 import { Gen, Oracle } from "@maple/oracle"
 import type {
 	AggregateOp,
@@ -258,7 +258,8 @@ const selector: Gen.Arbitrary<RawSelector> = Gen.all({
 	offsetMs,
 	at,
 })
-const number = Gen.oneOf(Gen.int(-1000, 1000), Gen.number)
+// NaN, the infinities and both zeros get their own branch: Gen.number rarely makes them.
+const number = Gen.oneOf(Gen.int(-1000, 1000), Gen.number, Gen.pick([Number.NaN, Infinity, -Infinity, 0, -0]))
 
 const ARITHMETIC: ReadonlyArray<BinaryOp> = ["+", "-", "*", "/", "%", "^", "atan2"]
 const COMPARISON: ReadonlyArray<BinaryOp> = ["==", "!=", ">", "<", ">=", "<="]
@@ -344,13 +345,24 @@ const branches = (depth: number): Branches => {
 				count: Gen.int(min, max),
 			})
 		})
+	// All functions share one branch, so operators, signs and aggregations are not drowned out by them.
+	const anyCall = (returns: ValueType) => {
+		const all: ReadonlyArray<Gen.Arbitrary<Raw>> = calls(returns)
+		return Arr.isReadonlyArrayNonEmpty(all) ? [Gen.oneOf(...all)] : []
+	}
 	return {
 		scalar: Gen.oneOf(
 			leaves.scalar,
 			binary([...ARITHMETIC, ...COMPARISON], "scalar", "scalar"),
 			unary("scalar"),
+			// `-(1)`: the parentheses keep the sign out of the literal, so the bare tree carries a sign on a number.
+			Gen.all({
+				k: Gen.Constant<"unary">("unary"),
+				op: Gen.pick(["-", "+"]),
+				expr: parenOf(leaves.scalar),
+			}),
 			parenOf(of("scalar")),
-			...calls("scalar"),
+			...anyCall("scalar"),
 		),
 		vector: Gen.oneOf(
 			selector,
@@ -368,7 +380,7 @@ const branches = (depth: number): Branches => {
 				grouping: Gen.array(labelName, { maxLength: 3 }),
 				without: Gen.boolean,
 			}),
-			...calls("vector"),
+			...anyCall("vector"),
 		),
 		matrix: Gen.oneOf(
 			leaves.matrix,
@@ -533,22 +545,79 @@ type Observe = (
 	value: string | null | ReturnType<typeof parsed> | { readonly error: string },
 ) => void
 
-const roundTrip = (expr: Expr, observe: Observe, prefix: string) => {
+const roundTrip = (printer: typeof print, expr: Expr, observe: Observe, prefix: string) => {
 	try {
-		const text = print(expr)
+		const text = printer(expr)
 		observe(`${prefix}print`, text)
 		const back = parsed(text)
 		observe(`${prefix}reparse`, back)
-		observe(`${prefix}reprint`, "expr" in back ? print(back.expr) : null)
+		observe(`${prefix}reprint`, "expr" in back ? printer(back.expr) : null)
 	} catch (error) {
 		observe(`${prefix}print`, errorData(error))
 	}
 }
 
-const driver = (plan: Plan, observe: Observe) => {
-	roundTrip(plan.expr, observe, "")
-	roundTrip(plan.bare, observe, "bare ")
+const driverWith = (printer: typeof print) => (plan: Plan, observe: Observe) => {
+	roundTrip(printer, plan.expr, observe, "")
+	roundTrip(printer, plan.bare, observe, "bare ")
 }
+const driver = driverWith(print)
+
+// ---- planted mutants: print fed a tree changed by one natural slip ----
+
+/** The tree with `f` applied to every node, children first. */
+const mapTree = (e: Expr, f: (e: Expr) => Expr): Expr => {
+	const go = (x: Expr) => mapTree(x, f)
+	switch (e.type) {
+		case "NumberLiteral":
+		case "StringLiteral":
+		case "VectorSelector":
+		case "MatrixSelector":
+			return f(e)
+		case "Paren":
+		case "Unary":
+		case "Subquery":
+			return f({ ...e, expr: go(e.expr) })
+		case "Binary":
+			return f({ ...e, lhs: go(e.lhs), rhs: go(e.rhs) })
+		case "Call":
+			return f({ ...e, args: e.args.map(go) })
+		case "Aggregate":
+			return f({ ...e, expr: go(e.expr), param: e.param === undefined ? undefined : go(e.param) })
+	}
+}
+const sortedMatchers = (s: VectorSelector): VectorSelector => ({
+	...s,
+	matchers: Arr.sort(
+		s.matchers,
+		Order.mapInput(Order.String, (m: LabelMatcher) => m.name),
+	),
+})
+const printMutant = (name: string, change: (e: Expr) => Expr) => ({
+	name,
+	run: Oracle.trace(driverWith((e) => print(mapTree(e, change)))),
+})
+const roundTripMutants = [
+	printMutant("matchers sorted for stable output", (e) =>
+		e.type === "VectorSelector"
+			? sortedMatchers(e)
+			: e.type === "MatrixSelector"
+				? { ...e, vector: sortedMatchers(e.vector) }
+				: e,
+	),
+	printMutant("the tree's own parentheses dropped", (e) => (e.type === "Paren" ? e.expr : e)),
+]
+const groupingMutants = [
+	printMutant("every operator operand parenthesized", (e) =>
+		e.type === "Binary"
+			? {
+					...e,
+					lhs: e.lhs.type === "Binary" ? { type: "Paren", expr: e.lhs } : e.lhs,
+					rhs: e.rhs.type === "Binary" ? { type: "Paren", expr: e.rhs } : e.rhs,
+				}
+			: e,
+	),
+]
 
 // ---- reach ----
 
@@ -827,25 +896,19 @@ const STATES = constructed.flatMap((c) => c.enters).filter((s, i, all) => all.in
 
 const histories = {
 	arbitrary: Gen.oneOf(raw.vector, raw.scalar, raw.matrix, raw.string),
-	runs: 150,
+	runs: 300,
 	seed: 1,
 	bases: 2,
 	states: STATES,
-	// Generated trees miss these on some or all seeds; only their constructed edges reach them.
+	// Generated trees still reach these only now and then; their constructed edges reach them.
 	constructedOnly: [
 		"@ time past 2^51 ms",
 		"parenthesized base of ^",
-		"NaN or infinity",
 		"same operator on the right",
 		"same level on the left",
 		"bare name alone",
 		"zero base of ^",
-		"sign on a number",
-		"group modifier",
-		"aggregation with a parameter",
 		"name matcher after another matcher",
-		"operator inside another",
-		"subquery of an operator",
 	],
 	constructed,
 }
@@ -875,6 +938,7 @@ Oracle.test({
 			Oracle.differs("reparse / round trip", valueAt(trace, "reparse"), { expr: expected.expr }),
 			Oracle.differs("reprint / fixed point", valueAt(trace, "reprint"), valueAt(trace, "print")),
 		),
+	mutants: roundTripMutants,
 	calibrations: [
 		{
 			name: "a matcher dropped on the way back",
@@ -906,6 +970,7 @@ Oracle.test({
 	run: Oracle.trace(driver),
 	check: (_plan, trace: ReadonlyArray<Oracle.Observation>, expected) =>
 		Oracle.differs("bare reparse / grouping", valueAt(trace, "bare reparse"), { expr: expected.expr }),
+	mutants: groupingMutants,
 	calibrations: [
 		{
 			name: "an extra pair of parentheses",

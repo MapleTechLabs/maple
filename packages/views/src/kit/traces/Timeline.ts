@@ -6,6 +6,7 @@ import { summarizeClockSkew } from "@maple/ui/lib/span-tree"
 import { Number as Num, Array as Arr, Option, Schema, Stream, String as Str } from "effect"
 import {
 	collectAllCollapsibleIds,
+	collectAncestorIds,
 	collectDescendantParentIds,
 	computeCollapseOneLevel,
 	computeDefaultExpandedSpanIds,
@@ -24,7 +25,6 @@ import {
 import {
 	type Bar,
 	collectParentIdsByLevel,
-	computeSearchMatches,
 	computeTimeAxisTicks,
 	countSpans,
 	defaultViewport,
@@ -33,6 +33,7 @@ import {
 	virtualRange,
 } from "../../traces/timeline/layout"
 import { Viewport } from "../../traces/timeline/model"
+import { matchAt, searchSpans, stepMatchCursor } from "../../traces/span-search"
 import { SpanEvents, TraceData, toSpanNode, toSpanNodes } from "../../traces/trace-data"
 import {
 	SIDEBAR_WIDTH_DEFAULT,
@@ -40,6 +41,7 @@ import {
 	SIDEBAR_WIDTH_MIN,
 } from "../../traces/trace-timeline-types"
 import { EmptyMessage } from "../Empty"
+import { SpanSearchBar } from "./SpanSearchBar"
 import { Select, selectLabelId, SelectView } from "../Select"
 import { HStack, VStack } from "../Stack"
 import { styleText } from "../style-text"
@@ -47,7 +49,6 @@ import { Typography } from "../Typography"
 import {
 	type TimelineChromeState,
 	TimelineMinimap,
-	TimelineSearchBar,
 	TimelineTimeAxis,
 	TimelineToolbar,
 	type ToolbarIds,
@@ -509,22 +510,25 @@ export const Timeline = TimelineDef.make({
 		PressedSearchKey: ($, { key, isShift }) => {
 			if (key === "Escape") return $.evolve(escapeFields($.model))
 			if (key !== "Enter") return $.model
-			// Enter / Shift+Enter: cycle the matches, focusing each row.
-			const bars = barsFor($)
-			const matches = computeSearchMatches(bars, $.model.searchQuery)
-			const rows = Arr.flatMap(bars, (bar, index) => (matches.has(bar.span.spanId) ? [index] : []))
-			const n = rows.length
-			if (n === 0) return $.model
-			const direction = isShift ? -1 : 1
-			const cursor = $.model.matchCursor
-			const next =
-				cursor === 0
-					? direction === 1
-						? 1
-						: n
-					: Num.increment(Num.remainder(Num.sum(Num.sum(Num.decrement(cursor), direction), n), n))
-			const index = rows[Num.decrement(next)] ?? 0
-			return $.evolve({ matchCursor: next, focusedIndex: index }).run(...focusOn(index))
+			// Enter / Shift+Enter: cycle the trace's matches, opening the parents of a folded one.
+			const { rootSpans } = $.props.trace
+			const matches = searchSpans(rootSpans, $.model.searchQuery)
+			const next = stepMatchCursor($.model.matchCursor, matches.ids.length, isShift)
+			const match = matchAt(matches, next)
+			if (Option.isNone(match)) return $.model
+			const spanId = match.value
+			const open = new Set($.model.expandedSpanIds)
+			const folded = Arr.filter(
+				[...collectAncestorIds(toSpanNodes(rootSpans), spanId)],
+				(id) => !open.has(id),
+			)
+			const expandedSpanIds =
+				folded.length === 0 ? $.model.expandedSpanIds : [...$.model.expandedSpanIds, ...folded]
+			const found = indexIn(barsFor({ model: { ...$.model, expandedSpanIds }, props: $.props }), spanId)
+			const index = found >= 0 ? found : null
+			return $.evolve({ matchCursor: next, focusedIndex: index, expandedSpanIds }).run(
+				...focusOn(index),
+			)
 		},
 		PressedTimelineKey: ($, { key, isShift }) => {
 			const bars = barsFor($)
@@ -646,15 +650,13 @@ export const Timeline = TimelineDef.make({
 		const facts = factsOf(props)
 		const sidebarWidth = effectiveSidebarWidth(model)
 		const bars = barsFor({ model, props })
-		const matches = computeSearchMatches(bars, model.searchQuery)
+		const matches = searchSpans(props.trace.rootSpans, model.searchQuery)
 		const { ticks, intervalMs } = computeTimeAxisTicks(
 			model.viewport,
 			facts.traceStartMs,
 			Num.ReducerMax.combine(0, Num.subtract(model.scrollerWidth, sidebarWidth)),
 		)
 		const chrome: TimelineChromeState = {
-			searchQuery: model.searchQuery,
-			matchCursor: model.matchCursor,
 			rootSpans: props.trace.rootSpans,
 			traceStartMs: facts.traceStartMs,
 			traceEndMs: facts.traceEndMs,
@@ -671,11 +673,22 @@ export const Timeline = TimelineDef.make({
 				),
 			)
 			.children(
-				TimelineSearchBar(h, chrome, matches.size, bars.length, {
-					changedSearch: (query) => TimelineMessage.ChangedSearch({ query }),
-					pressedSearchKey: (key, isShift) => TimelineMessage.PressedSearchKey({ key, isShift }),
-					clickedClearSearch: TimelineMessage.ClickedClearSearch(),
-				}),
+				SpanSearchBar(
+					h,
+					{
+						searchQuery: model.searchQuery,
+						// A trace read again may hold fewer matches than the cursor counted.
+						matchCursor: Num.ReducerMin.combine(model.matchCursor, matches.ids.length),
+						matchCount: matches.ids.length,
+						totalCount: facts.totalSpanCount,
+					},
+					{
+						changedSearch: (query) => TimelineMessage.ChangedSearch({ query }),
+						pressedSearchKey: (key, isShift) =>
+							TimelineMessage.PressedSearchKey({ key, isShift }),
+						clickedClearSearch: TimelineMessage.ClickedClearSearch(),
+					},
+				),
 				TimelineToolbar(
 					h,
 					chrome,
@@ -704,7 +717,7 @@ export const Timeline = TimelineDef.make({
 					"flex-1 min-w-0 relative bg-background",
 					[TimelineTimeAxis(h, chrome, ticks, intervalMs)],
 				),
-				Body(h, model, props, chrome, facts.services, sidebarWidth, bars, matches, ticks),
+				Body(h, model, props, chrome, facts.services, sidebarWidth, bars, matches.set, ticks),
 				TimelineFooter(h, facts.services, TimelineMessage.ClickedShortcuts()),
 				model.isShowingShortcuts && TimelineShortcuts(h, TimelineMessage.ClickedCloseShortcuts()),
 			)

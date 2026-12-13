@@ -70,7 +70,19 @@ const config = resolveConfig({
 	tracing: { instrumentFetch: false, instrumentXhr: false },
 })
 
-async function capture(history: History) {
+/** How the driver grants, revokes and logs: as callers do, or with a planted slip. */
+interface Steps {
+	readonly grant: () => void
+	readonly deny: () => void
+	readonly log: (body: string, attached: boolean) => void
+}
+const callerSteps: Steps = {
+	grant: () => setConsent(true),
+	deny: () => setConsent(false),
+	log: (body) => emitLog({ body, severityNumber: 9, severityText: "INFO" }),
+}
+
+async function capture(history: History, steps: Steps = callerSteps) {
 	const spans: string[] = []
 	const logs: string[] = []
 	const open: Span[] = []
@@ -93,10 +105,10 @@ async function capture(history: History) {
 			for (const [index, action] of history.entries()) {
 				switch (action) {
 					case "grant":
-						setConsent(true)
+						steps.grant()
 						break
 					case "deny":
-						setConsent(false)
+						steps.deny()
 						break
 					case "start":
 						open.push(tracer.startSpan(String(index)))
@@ -108,7 +120,7 @@ async function capture(history: History) {
 						tracer.startSpan(String(index), { startTime: [NOW_SECONDS - 1, 999_999_999] }).end()
 						break
 					case "log":
-						emitLog({ body: String(index), severityNumber: 9, severityText: "INFO" })
+						steps.log(String(index), stopLogs !== undefined)
 						break
 					case "attach":
 						stopLogs ??= startLogs(config)
@@ -136,6 +148,11 @@ async function capture(history: History) {
 		resetConsentForTests()
 	}
 }
+
+const mutant = (name: string, slip: Partial<Steps>) => ({
+	name,
+	run: (history: History) => Effect.promise(() => capture(history, { ...callerSteps, ...slip })),
+})
 
 Oracle.test(
 	Oracle.law({
@@ -172,6 +189,20 @@ Oracle.test(
 		model: expected,
 		run: (history) => Effect.promise(() => capture(history)),
 		check: (_history, actual, model) => Oracle.differs("sent", actual, model),
+		mutants: [
+			mutant("every grant restarts the window", {
+				grant: () => {
+					setConsent(false)
+					setConsent(true)
+				},
+			}),
+			mutant("a revoke ignored", { deny: () => {} }),
+			mutant("logs before the logger attaches dropped", {
+				log: (body, attached) => {
+					if (attached) callerSteps.log(body, attached)
+				},
+			}),
+		],
 		calibrations: [
 			{
 				name: "pre-grant span",

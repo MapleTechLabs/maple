@@ -4,7 +4,11 @@
 // The all-clear model is not mapped yet: its steps sit inside transactions, which one PGlite
 // connection cannot hold open beside another worker's statements.
 import { EmailAlertDestinationConfig, WebhookAlertDestinationConfig } from "@maple/domain/http"
-import { leaseCases, STALLED_TRACE } from "@maple/alerting-core/delivery-lease-oracle-model"
+import {
+	leaseCases,
+	STALLED_LEDGER_TRACE,
+	STALLED_TRACE,
+} from "@maple/alerting-core/delivery-lease-oracle-model"
 import { describe, expect, it } from "@effect/vitest"
 import { Conform, type Oracle } from "@maple/oracle"
 import type { QueryOptions, Results } from "@electric-sql/pglite"
@@ -66,6 +70,8 @@ interface Worker {
 	/** Set when the scheduler tick failed, so a failed drain never reads as an empty one. */
 	failure: Option.Option<string>
 	renew: Option.Option<Held>
+	/** The send ledger write after a landed send. */
+	mark: Option.Option<Held>
 	finalize: Option.Option<Held>
 	renewing: boolean
 	renewalEnded: boolean
@@ -81,9 +87,10 @@ interface Provider {
 }
 
 /** Email has no idempotency key; the webhook receiver dedupes on the key `keyOf` reads. */
-type Destination =
+type Destination = (
 	| { readonly kind: "email" }
 	| { readonly kind: "webhook"; readonly keyOf: (key: string, worker: Worker) => string }
+) & { readonly blindLedger?: boolean }
 
 const HOOK_URL = "https://example.com/maple-hook"
 
@@ -104,6 +111,7 @@ const newWorker = (name: string): Worker => ({
 	done: false,
 	failure: Option.none(),
 	renew: Option.none(),
+	mark: Option.none(),
 	finalize: Option.none(),
 	renewing: false,
 	renewalEnded: false,
@@ -119,18 +127,23 @@ const RENEW = 'UPDATE "alert_delivery_events" SET "claim_expires_at" = $1'
 const CLAIM =
 	'UPDATE "alert_delivery_events" SET "status" = $1, "claimed_at" = $2, "claim_expires_at" = $3, "claimed_by" = $4'
 const FINALIZE = 'UPDATE "alert_delivery_events" SET "attempted_at"'
+const MARK = 'INSERT INTO "alert_delivery_sends"'
+const LEDGER_READ = 'FROM "alert_delivery_sends"'
 
 /**
- * PGlite as one worker sees it: its lease renewals and success writes wait for the path, and
- * every `execute` gets its own client, so a held statement blocks only itself, as a pool would.
+ * PGlite as one worker sees it: its lease renewals, ledger and success writes wait for the path,
+ * and every `execute` gets its own client, so a held statement blocks only itself, as a pool
+ * would. `blindLedger` answers every send ledger read with no rows, as code without the check would.
  */
-const gatedDatabase = (db: TestDb, worker: Worker) => {
+const gatedDatabase = (db: TestDb, worker: Worker, blindLedger: boolean) => {
 	const query = <T>(
 		sql: string,
 		params: Array<string> = [],
 		options?: QueryOptions,
 	): Promise<Results<T>> => {
 		const run = () => db.pglite.query<T>(sql, params, options)
+		if (blindLedger && Str.startsWith("SELECT")(sql) && Str.includes(LEDGER_READ)(sql))
+			return run().then((result) => ({ ...result, rows: [] }))
 		if (Str.startsWith(CLAIM)(sql))
 			return run().then((result) => {
 				if (result.rows.length > 0) {
@@ -143,7 +156,9 @@ const gatedDatabase = (db: TestDb, worker: Worker) => {
 			? "renew"
 			: Str.startsWith(FINALIZE)(sql) && Arr.contains(params, "success")
 				? "finalize"
-				: undefined
+				: Str.startsWith(MARK)(sql)
+					? "mark"
+					: undefined
 		if (kind === undefined) return run()
 		return new Promise<Results<T>>((resolve, reject) => {
 			const held: Held = {
@@ -201,7 +216,7 @@ const landSend = (worker: Worker, provider: Provider, key: Option.Option<string>
 
 const buildWorker = (db: TestDb, worker: Worker, provider: Provider, destination: Destination) => {
 	const warehouse = makeWarehouseStub({ tracesAggregateRows: emptyWarehouseRows })
-	const layer = { ...db, layer: gatedDatabase(db, worker) }
+	const layer = { ...db, layer: gatedDatabase(db, worker, destination.blindLedger === true) }
 	if (destination.kind === "email") {
 		const email = { ...stubEmailService(), send: () => landSend(worker, provider, Option.none()) }
 		return Layer.build(makeLayer(layer, warehouse, {}, email))
@@ -418,7 +433,11 @@ const applyStep = (ctx: Ctx, action: string) =>
 						Effect.provide(context),
 					),
 				)
-				return yield* until(() => w.sending || w.done, `${w.name} to claim and start sending`)
+				// A claim that finds the send in the ledger goes straight to the success write.
+				return yield* until(
+					() => w.sending || w.done || Option.isSome(w.finalize),
+					`${w.name} to claim and start sending`,
+				)
 			}
 			case "RenewOk":
 			case "RenewFail": {
@@ -431,6 +450,14 @@ const applyStep = (ctx: Ctx, action: string) =>
 			case "SendLands": {
 				yield* Deferred.succeed(w.landed, undefined)
 				yield* until(() => w.sent, `${w.name}'s send to land`)
+				return yield* until(
+					() => Option.isSome(w.mark) || Option.isSome(w.finalize) || w.done,
+					`${w.name}'s send ledger write`,
+				)
+			}
+			case "MarkSent": {
+				yield* until(() => Option.isSome(w.mark) || w.done, `${w.name}'s send ledger write`)
+				Option.map(w.mark, (held) => held.release())
 				return yield* until(() => Option.isSome(w.finalize) || w.done, `${w.name}'s success write`)
 			}
 			case "StopSend": {
@@ -457,7 +484,17 @@ const DeliveryRow = Schema.Struct({
 })
 
 const pcOf = (w: Worker): Pc | "claiming" =>
-	!w.forked ? "idle" : w.done ? "done" : w.sent ? "finalize" : w.sending ? "sending" : "claiming"
+	!w.forked
+		? "idle"
+		: w.done
+			? "done"
+			: Option.isSome(w.mark)
+				? "marking"
+				: w.sent || Option.isSome(w.finalize)
+					? "finalize"
+					: w.sending
+						? "sending"
+						: "claiming"
 
 /** The delivery as both sides see it: one key, however many attempt rows the code keeps. */
 const observe = (ctx: Ctx) =>
@@ -471,6 +508,11 @@ const observe = (ctx: Ctx) =>
 			),
 		)
 		const rows = Schema.decodeUnknownSync(Schema.Array(DeliveryRow))(result.rows)
+		const ledger = yield* Effect.promise(() =>
+			ctx.db.pglite.query("select delivery_key from alert_delivery_sends where delivery_key = $1", [
+				DELIVERY_KEY,
+			]),
+		)
 		const holder = Arr.findFirst(rows, (row) => row.status === "processing")
 		const nameOf = (id: string | null) =>
 			Option.getOrElse(
@@ -484,6 +526,7 @@ const observe = (ctx: Ctx) =>
 			now: tickOf(clock),
 			sends: ctx.provider.sends,
 			effects: ctx.provider.effects,
+			marked: ledger.rows.length > 0,
 			status: Arr.some(rows, (row) => row.status === "success")
 				? "success"
 				: Option.isSome(holder)
@@ -526,6 +569,7 @@ const view = (s: LeaseState) => {
 		now: s.now,
 		sends: s.sends,
 		effects: s.effects,
+		marked: s.marked,
 		status: stopped(s) ? "queued" : s.status,
 		claimedBy: held ? s.claimedBy : "none",
 		expires: held ? s.expires : 0,
@@ -556,20 +600,20 @@ describe("AlertDeliveryLease model against AlertsService", () => {
 					{
 						abstraction: view,
 						paths: [
-							words("Claim(w1) SendLands(w1) FinalizeOk(w1) Tick"),
+							words("Claim(w1) SendLands(w1) MarkSent(w1) FinalizeOk(w1) Tick"),
 							words("Claim(w1) Tick RenewFail(w1) Tick RenewFail(w1) StopSend(w1) Tick"),
 							words(
-								"Claim(w1) Tick RenewOk(w1) Tick RenewOk(w1) SendLands(w1) Tick RenewOk(w1) FinalizeOk(w1)",
+								"Claim(w1) Tick RenewOk(w1) Tick RenewOk(w1) SendLands(w1) Tick RenewOk(w1) MarkSent(w1) FinalizeOk(w1)",
 							),
 							words(
-								"Claim(w2) Tick RenewFail(w2) Tick RenewOk(w2) Tick RenewOk(w2) SendLands(w2) FinalizeOk(w2)",
+								"Claim(w2) Tick RenewFail(w2) Tick RenewOk(w2) Tick RenewOk(w2) SendLands(w2) MarkSent(w2) FinalizeOk(w2)",
 							),
 						],
 						depth: 3,
 						walks: { count: 24, length: 14, seed: 20261213 },
 					},
 				)
-				expect(report.paths).toBe(43)
+				expect(report.paths).toBe(44)
 			}),
 		120_000,
 	)
@@ -593,20 +637,11 @@ describe("AlertDeliveryLease known divergences", () => {
 		}),
 	)
 
-	// The success write stalls past the lease, so a second worker claims the row and sends again.
-	const stalled = words(STALLED_TRACE)
+	// The success write stalls past the lease and a second worker claims the row. It finds the
+	// send in the ledger written right after the send, and records it instead of sending again.
+	const stalled = words(STALLED_LEDGER_TRACE)
 
-	it.effect("StalledFinalize: a webhook receiver deduping on idempotency-key shows one alert", () =>
-		Effect.gen(function* () {
-			const report = yield* Conform.check(leaseCases.StalledFinalize.model, webhookDriver, {
-				abstraction: view,
-				paths: [stalled],
-			})
-			expect(report).toEqual({ paths: 1, steps: stalled.length })
-		}),
-	)
-
-	it.effect("StalledFinalize: email has no idempotency key and still mails twice (known open)", () =>
+	it.effect("StalledFinalize: an email destination gets one email from two workers", () =>
 		Effect.gen(function* () {
 			const report = yield* Conform.check(leaseCases.StalledFinalizeNoKey.model, driver, {
 				abstraction: view,
@@ -616,16 +651,63 @@ describe("AlertDeliveryLease known divergences", () => {
 		}),
 	)
 
-	it.effect("calibration: a key that changes with the claim is caught as a second alert", () =>
+	it.effect("StalledFinalize: a webhook gets one send, deduped or not", () =>
 		Effect.gen(function* () {
-			const perClaim = makeDriver({ kind: "webhook", keyOf: (key, worker) => `${key}@${worker.id}` })
+			const report = yield* Conform.check(leaseCases.StalledFinalize.model, webhookDriver, {
+				abstraction: view,
+				paths: [stalled],
+			})
+			expect(report).toEqual({ paths: 1, steps: stalled.length })
+		}),
+	)
+
+	// Residual: the ledger write itself stalls past the lease, so the reclaim misses it and resends.
+	const stalledMark = words(STALLED_TRACE)
+
+	it.effect("StalledMark: a ledger write that outlasts the lease still mails twice (residual)", () =>
+		Effect.gen(function* () {
+			const report = yield* Conform.check(leaseCases.StalledMark.model, driver, {
+				abstraction: view,
+				paths: [stalledMark],
+			})
+			expect(report).toEqual({ paths: 1, steps: stalledMark.length })
+		}),
+	)
+
+	it.effect("StalledMark: a webhook receiver deduping on idempotency-key still shows one alert", () =>
+		Effect.gen(function* () {
+			const report = yield* Conform.check(leaseCases.StalledMarkKeyed.model, webhookDriver, {
+				abstraction: view,
+				paths: [stalledMark],
+			})
+			expect(report).toEqual({ paths: 1, steps: stalledMark.length })
+		}),
+	)
+
+	it.effect("calibration: a reclaim that skips the ledger check is caught sending again", () =>
+		Effect.gen(function* () {
+			const blind = makeDriver({ kind: "email", blindLedger: true })
 			const failure = yield* Effect.flip(
-				Conform.check(leaseCases.StalledFinalize.model, perClaim, {
+				Conform.check(leaseCases.StalledFinalizeNoKey.model, blind, {
 					abstraction: view,
 					paths: [stalled],
 				}),
 			)
-			expect(failure.actions).toEqual(stalled)
+			expect(failure.actions).toEqual(Arr.dropRight(stalled, 1))
+			expect(failure.message).toContain(`the system has "sending", the model "finalize"`)
+		}),
+	)
+
+	it.effect("calibration: a key that changes with the claim is caught as a second alert", () =>
+		Effect.gen(function* () {
+			const perClaim = makeDriver({ kind: "webhook", keyOf: (key, worker) => `${key}@${worker.id}` })
+			const failure = yield* Effect.flip(
+				Conform.check(leaseCases.StalledMarkKeyed.model, perClaim, {
+					abstraction: view,
+					paths: [stalledMark],
+				}),
+			)
+			expect(failure.actions).toEqual(stalledMark)
 			expect(failure.message).toContain("at .effects the system has 2, the model 1")
 		}),
 	)

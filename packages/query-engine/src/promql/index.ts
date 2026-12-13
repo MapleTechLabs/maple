@@ -3,10 +3,13 @@ export * from "./discovery"
 export * from "./labels"
 export * from "./source"
 export {
+	EXEMPLAR_EXPORT_LAG_MS,
 	type PromqlCatalogRow,
 	type PromqlPushdownRow,
 	promqlPushdownRowSchema,
 	promqlCatalogRowSchema,
+	type PromqlExemplarsRow,
+	promqlExemplarsRowSchema,
 	type PromqlMetadataRow,
 	promqlMetadataRowSchema,
 	promqlAttributeValuesQuery,

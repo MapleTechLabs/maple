@@ -2279,6 +2279,20 @@ export const builderFixtures: ReadonlyArray<BuilderFixture> = [
 		compile: () => CH.compileUnsafe(CH.spanEventsByTraceQuery({ traceId: TRACE_ID }), window),
 	},
 	{
+		// inspect-trace: per-span event counts, first exception and sampling weight
+		module: "errors",
+		name: "traceSpanSignalsQuery",
+		label: "default",
+		compile: () => CH.compileUnsafe(CH.traceSpanSignalsQuery({ traceId: TRACE_ID }), { orgId: ORG_ID }),
+	},
+	{
+		module: "errors",
+		name: "traceSpanSignalsQuery",
+		label: "narrowByTime",
+		compile: () =>
+			CH.compileUnsafe(CH.traceSpanSignalsQuery({ traceId: TRACE_ID, narrowByTime: true }), window),
+	},
+	{
 		// ErrorsService errorIssuesScan (the scheduled sweep)
 		module: "errors",
 		name: "errorIssuesQuery",
@@ -4368,6 +4382,26 @@ export const builderFixtures: ReadonlyArray<BuilderFixture> = [
 	},
 	{
 		module: "promql",
+		name: "promqlSelectorQuery",
+		label: "target_info",
+		compile: () =>
+			CH.compileUnsafe(
+				CH.promqlSelectorQuery({
+					table: "target_info",
+					component: "value",
+					targets: [],
+					widthMs: 60_000,
+					needsValues: false,
+					accumulateDeltas: false,
+					limit: 1001,
+					conditions: () => [],
+					boundConditions: () => [],
+				}),
+				PROMQL_SELECTOR_PARAMS,
+			),
+	},
+	{
+		module: "promql",
 		name: "promqlCatalogQuery",
 		label: "default",
 		compile: () => CH.compileUnsafe(CH.promqlCatalogQuery({ limit: 50_000 }), window),
@@ -4438,6 +4472,22 @@ export const builderFixtures: ReadonlyArray<BuilderFixture> = [
 					metrics: [{ metricName: "http.server.requests", unit: "1" }],
 					conditions: () => [],
 					limit: 10_000,
+				}),
+				PROMQL_RANGE_PARAMS,
+			),
+	},
+	{
+		module: "promql",
+		name: "promqlExemplarsQuery",
+		label: "default",
+		compile: () =>
+			CH.compileUnsafe(
+				CH.promqlExemplarsQuery({
+					table: "metrics_histogram",
+					metrics: [{ metricName: "http.server.duration", unit: "s" }],
+					conditions: () => [],
+					slotMs: 12_000,
+					limit: 101,
 				}),
 				PROMQL_RANGE_PARAMS,
 			),
