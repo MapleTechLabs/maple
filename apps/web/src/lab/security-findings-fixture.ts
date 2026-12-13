@@ -1,12 +1,12 @@
 import { SecurityFindingsListResponse } from "@maple/domain/http"
-import { Array as Arr, Schema } from "effect"
+import { Number as Num, Array as Arr, Schema } from "effect"
 
 // Findings for `/security/findings`: one of each source ranked worst first, an org with every
 // source clear, and one whose Cloud read failed and whose Devices are not connected.
 
 type Encoded = typeof SecurityFindingsListResponse.Encoded
 
-const DAY = 24 * 60 * 60 * 1000
+const DAY = Num.multiply(Num.multiply(Num.multiply(24, 60), 60), 1000)
 const TARGET_ID = "5ec0a0d1-0000-4000-8000-000000000001"
 const REPOSITORY_ID = "5ec0a0d1-0000-4000-8000-0000000000aa"
 
@@ -16,7 +16,7 @@ export const findingOwners = [OWNER_ADA, OWNER_GRACE]
 
 const decode = (page: Encoded) => Schema.decodeSync(SecurityFindingsListResponse)(page)
 
-const windowOf = (nowMs: number) => ({ startTime: nowMs - 7 * DAY, endTime: nowMs })
+const windowOf = (nowMs: number) => ({ startTime: Num.subtract(nowMs, Num.multiply(7, DAY)), endTime: nowMs })
 
 const ALL_READ: Encoded["sources"] = [
 	{ source: "code", state: "findings", summary: "2 repositories audited.", matched: 1 },
@@ -39,11 +39,11 @@ export const populatedFindings = (nowMs: number) =>
 				status: "open",
 				detail: "confirmed",
 				services: [{ service: "shop-api", environment: "production" }],
-				firstSeenAt: nowMs - 12 * DAY,
-				lastSeenAt: nowMs - DAY,
+				firstSeenAt: Num.subtract(nowMs, Num.multiply(12, DAY)),
+				lastSeenAt: Num.subtract(nowMs, DAY),
 				link: { _tag: "code", targetId: TARGET_ID, fingerprint: "sqli-orders-export" },
 				owner: { actorId: "5ec0a0d1-0000-4000-8000-0000000000c1", userId: OWNER_ADA.userId },
-				due: { at: nowMs - 5 * DAY, source: "policy" },
+				due: { at: Num.subtract(nowMs, Num.multiply(5, DAY)), source: "policy" },
 				overdue: true,
 				ticket: {
 					provider: "linear",
@@ -62,7 +62,7 @@ export const populatedFindings = (nowMs: number) =>
 				detail: "3 probe requests got a 200; check the path serves nothing sensitive.",
 				services: [{ service: "legacy-admin", environment: "" }],
 				firstSeenAt: null,
-				lastSeenAt: nowMs - 2 * 60 * 60 * 1000,
+				lastSeenAt: Num.subtract(nowMs, Num.multiply(Num.multiply(Num.multiply(2, 60), 60), 1000)),
 				link: { _tag: "exposure" },
 				owner: null,
 				due: null,
@@ -78,8 +78,8 @@ export const populatedFindings = (nowMs: number) =>
 				status: "open",
 				detail: "GuardDuty, us-east-1",
 				services: [],
-				firstSeenAt: nowMs - 3 * DAY,
-				lastSeenAt: nowMs - 4 * 60 * 60 * 1000,
+				firstSeenAt: Num.subtract(nowMs, Num.multiply(3, DAY)),
+				lastSeenAt: Num.subtract(nowMs, Num.multiply(Num.multiply(Num.multiply(4, 60), 60), 1000)),
 				link: {
 					_tag: "cloud",
 					connectionId: "8a3c6f1e-6b8f-4e6b-9a1e-2f4c5d6e7f80",
@@ -88,7 +88,7 @@ export const populatedFindings = (nowMs: number) =>
 					findingId: "9ac3f1",
 				},
 				owner: { actorId: "5ec0a0d1-0000-4000-8000-0000000000c2", userId: OWNER_GRACE.userId },
-				due: { at: nowMs + 10 * DAY, source: "manual" },
+				due: { at: Num.sum(nowMs, Num.multiply(10, DAY)), source: "manual" },
 				overdue: false,
 				ticket: null,
 			},
@@ -101,8 +101,8 @@ export const populatedFindings = (nowMs: number) =>
 				status: "open",
 				detail: "CVE-2025-22150 (GHSA-c76h-2ccp-4975). Transitive: upgrade the package that pulls it in.",
 				services: [{ service: "shop-api", environment: "production" }],
-				firstSeenAt: nowMs - 30 * DAY,
-				lastSeenAt: nowMs - DAY,
+				firstSeenAt: Num.subtract(nowMs, Num.multiply(30, DAY)),
+				lastSeenAt: Num.subtract(nowMs, DAY),
 				link: { _tag: "dependencies", repositoryId: REPOSITORY_ID },
 				owner: null,
 				due: null,
@@ -118,8 +118,8 @@ export const populatedFindings = (nowMs: number) =>
 				status: "open",
 				detail: "Windows TCP/IP, fixed in the August 2024 update.",
 				services: [],
-				firstSeenAt: nowMs - 9 * DAY,
-				lastSeenAt: nowMs - 60 * 60 * 1000,
+				firstSeenAt: Num.subtract(nowMs, Num.multiply(9, DAY)),
+				lastSeenAt: Num.subtract(nowMs, Num.multiply(Num.multiply(60, 60), 1000)),
 				link: { _tag: "devices" },
 				owner: null,
 				due: null,
@@ -136,7 +136,7 @@ export const populatedFindings = (nowMs: number) =>
 				detail: "upgrade to 22.11.0 or a supported cycle",
 				services: [{ service: "checkout", environment: "production" }],
 				firstSeenAt: null,
-				lastSeenAt: nowMs - 10 * 60 * 1000,
+				lastSeenAt: Num.subtract(nowMs, Num.multiply(Num.multiply(10, 60), 1000)),
 				link: { _tag: "runtimes" },
 				owner: null,
 				due: null,

@@ -11,8 +11,18 @@ import { GetCodeReviewAnalytics, ResolveCodeReviewWindow } from "../../../querie
 import { GithubStatus } from "../../../queries/integrations"
 import { NOW, WINDOW } from "../fixture-data"
 import { analyticsImpl } from "./AnalyticsPage"
-import { AnalyticsDef, type AnalyticsModel, ENTRY_MODEL, RefreshCodeReview } from "./def"
-import type { AnalyticsAnswers, Answer } from "./states"
+import * as Policy from "@maple/domain/policy"
+import { ReadSessionGrants } from "../../../queries/session-grants"
+import { TrackCodeReview } from "../kit/Opportunity"
+import {
+	AnalyticsDef,
+	type AnalyticsModel,
+	ENTRY_MODEL,
+	RefreshCodeReview,
+	RefreshLandingGithub,
+	ReviewLandingOpportunity,
+} from "./def"
+import { type AnalyticsAnswers, type Answer, failure } from "./states"
 
 const answer = <A>(given: Answer<A> | undefined) =>
 	given === undefined ? Effect.never : "ok" in given ? Effect.succeed(given.ok) : Effect.fail(given.failed)
@@ -38,6 +48,11 @@ export const analyticsFixtureData = (answers: AnalyticsAnswers, charts: "fixture
 			? ReadThemeColors.layer
 			: ReadThemeColors.toLayer(() => (answers.isChartReady === true ? Stream.make({}) : Stream.never)),
 		RefreshCodeReview.toLayer(() => Effect.void),
+		ReadSessionGrants.toLayer(() => Effect.succeed(Policy.allPermissions)),
+		// The fixture repositories exist nowhere to write to, so the bulk save stays in flight.
+		ReviewLandingOpportunity.toLayer(() => Effect.never),
+		RefreshLandingGithub.toLayer(() => Effect.void),
+		TrackCodeReview.toLayer(() => Effect.void),
 	)
 
 /** Every service the page needs, app requests dropped: no root to answer them. */
@@ -52,13 +67,25 @@ export const analyticsFixtureLayer = (answers: AnalyticsAnswers) =>
 /** The page's props in `orgId` at UTC on a desktop viewport. */
 export const analyticsFixtureProps = (orgId: string, answers: AnalyticsAnswers) => ({
 	search: answers.search ?? {},
-	context: fixtureNativeContext({ orgId, timeZone: "UTC" }),
+	context: { ...fixtureNativeContext({ orgId, timeZone: "UTC" }), aiCardGate: answers.aiCardGate ?? null },
 	media: DESKTOP_MEDIA,
 })
 
 /** The Model the answers leave: Reload's spin still running when they say so. */
-export const analyticsSeed = (answers: AnalyticsAnswers): AnalyticsModel =>
-	answers.isReloading === true ? { ...ENTRY_MODEL, refreshVersion: 1, isReloading: true } : ENTRY_MODEL
+export const analyticsSeed = (answers: AnalyticsAnswers): AnalyticsModel => {
+	const base =
+		answers.isReloading === true ? { ...ENTRY_MODEL, refreshVersion: 1, isReloading: true } : ENTRY_MODEL
+	return answers.opportunity === undefined
+		? base
+		: {
+				...base,
+				opportunity: {
+					...base.opportunity,
+					phase: answers.opportunity,
+					error: answers.opportunity === "failed" ? failure.message : null,
+				},
+			}
+}
 
 /** The page entered over `seed`. */
 export const seededAnalyticsPage = (seed: AnalyticsModel) =>

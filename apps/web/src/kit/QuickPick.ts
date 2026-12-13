@@ -13,7 +13,7 @@ import { ScrollArea } from "@maple/views/kit/ScrollArea"
 import { HStack } from "@maple/views/kit/Stack"
 import { Typography } from "@maple/views/kit/Typography"
 import { anchoredPopupMotion } from "@maple/views/kit/overlay/motion"
-import { Array as Arr, Option, Schema, String as Str } from "effect"
+import { Number as Num, Array as Arr, Option, Schema, String as Str } from "effect"
 import { IssueSeverityIcon } from "./AlertMarks"
 import { SeverityPickerTrigger, StatePickerTrigger } from "./IssueTriage"
 import { WorkflowRingIcon } from "./WorkflowRing"
@@ -125,7 +125,12 @@ export const QuickPick = QuickPickDef.make({
 				if (visible.length === 0) return $.model
 				const delta = key === "ArrowDown" ? 1 : -1
 				const start = $.model.highlighted ?? (delta === 1 ? -1 : visible.length)
-				return $.evolve({ highlighted: Math.min(Math.max(start + delta, 0), visible.length - 1) })
+				return $.evolve({
+					highlighted: Num.ReducerMin.combine(
+						Num.ReducerMax.combine(Num.sum(start, delta), 0),
+						Num.decrement(visible.length),
+					),
+				})
 			}
 			if (key === "Enter") {
 				const item = $.model.highlighted === null ? undefined : visible[$.model.highlighted]

@@ -8,7 +8,7 @@ import {
 	type VcsRepositoryId,
 } from "@maple/domain/http"
 import { compareVersions } from "@maple/lockfiles/versions"
-import { Duration, Option, Array as Arr, String as Str, Order } from "effect"
+import { Number as Num, Duration, Option, Array as Arr, String as Str, Order } from "effect"
 import { AppRoute, hrefOf } from "../../../route"
 import type { SecurityDependenciesSearch } from "../../../route/search"
 import {
@@ -115,7 +115,7 @@ export const openSeverityCounts = (findings: ReadonlyArray<DependencyFindingView
 	Arr.reduce<DependencyFindingView, SeverityCounts>(
 		Arr.filter(findings, (finding) => finding.status === "open"),
 		NO_SEVERITIES,
-		(counts, finding) => ({ ...counts, [finding.severity]: counts[finding.severity] + 1 }),
+		(counts, finding) => ({ ...counts, [finding.severity]: Num.increment(counts[finding.severity]) }),
 	)
 
 export const scannedCount = (repositories: ReadonlyArray<DependencyScanRepository>): number =>
@@ -150,7 +150,10 @@ export const unexpiredScans = (
 	pendingScans: ReadonlyArray<PendingScan>,
 	nowMs: number,
 ): ReadonlyArray<PendingScan> =>
-	Arr.filter(pendingScans, (scan) => nowMs - scan.requestedAtMs < Duration.toMillis(SCAN_POLL_LIMIT))
+	Arr.filter(
+		pendingScans,
+		(scan) => Num.subtract(nowMs, scan.requestedAtMs) < Duration.toMillis(SCAN_POLL_LIMIT),
+	)
 
 export const selectedFindingOf = (
 	model: Pick<ViewState, "findings" | "selectedId">,
@@ -235,7 +238,7 @@ const stepOf = (
 			),
 		),
 	)
-	const services = [...spans.values()].sort((a, b) => b.spanCount - a.spanCount)
+	const services = [...spans.values()].sort((a, b) => Num.subtract(b.spanCount, a.spanCount))
 	return {
 		key,
 		repositoryId,
@@ -262,7 +265,7 @@ const stepOf = (
 			"unknown",
 		),
 		lockfiles: unique(Arr.map(findings, (finding) => finding.lockfilePath)),
-		productionSpans: Arr.reduce(services, 0, (sum, service) => sum + service.spanCount),
+		productionSpans: Arr.reduce(services, 0, (sum, service) => Num.sum(sum, service.spanCount)),
 		services: unique(Arr.map(services, (service) => service.serviceName)),
 	}
 }
@@ -305,10 +308,10 @@ export const planSummaryOf = (plan: ReadonlyArray<UpgradeStep>): PlanSummary =>
 		plan,
 		{ upgrades: 0, fixable: 0, unfixed: 0, open: 0 },
 		(sum, step) => ({
-			upgrades: sum.upgrades + (step.target === null ? 0 : 1),
-			fixable: sum.fixable + step.fixes.length,
-			unfixed: sum.unfixed + step.unfixed.length,
-			open: sum.open + step.fixes.length + step.unfixed.length,
+			upgrades: Num.sum(sum.upgrades, step.target === null ? 0 : 1),
+			fixable: Num.sum(sum.fixable, step.fixes.length),
+			unfixed: Num.sum(sum.unfixed, step.unfixed.length),
+			open: Num.sum(Num.sum(sum.open, step.fixes.length), step.unfixed.length),
 		}),
 	)
 
@@ -367,7 +370,7 @@ const rowOf = (key: string, steps: ReadonlyArray<UpgradeStep>): PackageRow => {
 				? step.target
 				: highest,
 		),
-		productionSpans: Arr.reduce(steps, 0, (sum, step) => sum + step.productionSpans),
+		productionSpans: Arr.reduce(steps, 0, (sum, step) => Num.sum(sum, step.productionSpans)),
 	}
 }
 
@@ -460,7 +463,7 @@ const buildDigest = (
 		ranked,
 		packages: packageMatrixOf(findings),
 		affected: Arr.filter(ranked, (repository) => statsOf(repository.id).open > 0),
-		open: Arr.reduce([...stats.values()], 0, (sum, entry) => sum + entry.open),
+		open: Arr.reduce([...stats.values()], 0, (sum, entry) => Num.sum(sum, entry.open)),
 		worst: worstOpenSeverity(findings),
 	}
 }

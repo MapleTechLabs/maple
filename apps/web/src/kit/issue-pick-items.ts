@@ -6,7 +6,7 @@ import {
 	WORKFLOW_STATE_ORDER,
 	type WorkflowState,
 } from "@maple/domain/http"
-import { Array as Arr } from "effect"
+import { Number as Num, Array as Arr } from "effect"
 import { SEVERITY_LABEL, SEVERITY_ORDER } from "./issue-severity"
 import { WORKFLOW_LABEL } from "./issue-workflow"
 import type { QuickPickItem } from "./QuickPick"
@@ -28,7 +28,7 @@ export const severityPickItems: ReadonlyArray<QuickPickItem> = [
 		value: severity,
 		label: SEVERITY_LABEL[severity],
 		icon: { _tag: "Severity", severity },
-		shortcut: String(index + 1),
+		shortcut: String(Num.increment(index)),
 	})),
 ]
 
@@ -42,7 +42,7 @@ export const statePickItems = (current: WorkflowState): ReadonlyArray<QuickPickI
 		value: state,
 		label: WORKFLOW_LABEL[state],
 		icon: { _tag: "Workflow", state, size: 14 },
-		shortcut: String(index + 1),
+		shortcut: String(Num.increment(index)),
 		isDisabled: state !== current && !allowed.has(state),
 	}))
 }

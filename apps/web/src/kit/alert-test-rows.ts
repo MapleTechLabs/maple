@@ -1,3 +1,5 @@
+import * as DateTime from "effect/DateTime"
+import * as Num from "effect/Number"
 import { UNGROUPED_GROUP_KEY } from "@maple/domain/http"
 import type {
 	AlertDestinationRow,
@@ -21,7 +23,7 @@ export const ORG = "org_acme"
 
 export const NOW = toEpochMs("2026-10-01T12:00:00.000Z")
 
-const iso = (msBefore: number) => new Date(NOW - msBefore).toISOString()
+const iso = (msBefore: number) => DateTime.formatIso(DateTime.makeUnsafe(Num.subtract(NOW, msBefore)))
 
 const MINUTE = 60_000
 
@@ -46,6 +48,15 @@ export const ruleRow = (n: number, fields: Partial<AlertRuleRow> = {}): AlertRul
 	signal_type: "p95_latency",
 	comparator: "gt",
 	threshold: 800,
+	thresholds_json: [
+		{
+			severity: fields.severity ?? "critical",
+			value: fields.threshold ?? 800,
+			upper: fields.threshold_upper ?? null,
+			recoveryValue: null,
+			destinationIds: fields.destination_ids_json ?? [DESTINATION_ID],
+		},
+	],
 	threshold_upper: null,
 	window_minutes: 5,
 	minimum_sample_count: 10,
@@ -62,8 +73,8 @@ export const ruleRow = (n: number, fields: Partial<AlertRuleRow> = {}): AlertRul
 	sample_count_strategy: null,
 	no_data_behavior: "skip",
 	last_scheduled_at: iso(MINUTE),
-	created_at: iso(14 * 24 * 60 * MINUTE),
-	updated_at: iso(3 * 24 * 60 * MINUTE),
+	created_at: iso(Num.multiply(Num.multiply(Num.multiply(14, 24), 60), MINUTE)),
+	updated_at: iso(Num.multiply(Num.multiply(Num.multiply(3, 24), 60), MINUTE)),
 	created_by: "user_ada",
 	updated_by: "user_ada",
 	...fields,
@@ -97,7 +108,7 @@ export const incidentRow = (fields: Partial<AlertIncidentRow> = {}): AlertIncide
 	comparator: "gt",
 	threshold: 800,
 	threshold_upper: null,
-	first_triggered_at: iso(110 * MINUTE),
+	first_triggered_at: iso(Num.multiply(110, MINUTE)),
 	last_triggered_at: iso(MINUTE),
 	resolved_at: null,
 	last_observed_value: 1840.5,
@@ -105,11 +116,11 @@ export const incidentRow = (fields: Partial<AlertIncidentRow> = {}): AlertIncide
 	last_evaluated_at: iso(MINUTE),
 	dedupe_key: "rule-2:all",
 	last_delivered_event_type: "trigger",
-	last_notified_at: iso(50 * MINUTE),
+	last_notified_at: iso(Num.multiply(50, MINUTE)),
 	hold_reason: null,
 	held_since: null,
 	error_issue_id: null,
-	created_at: iso(110 * MINUTE),
+	created_at: iso(Num.multiply(110, MINUTE)),
 	updated_at: iso(MINUTE),
 	...fields,
 })
@@ -121,11 +132,11 @@ export const destinationRow = (fields: Partial<AlertDestinationRow> = {}): Alert
 	type: "webhook",
 	enabled: true,
 	config_json: { summary: "https://hooks.acme.test/maple", channelLabel: null },
-	last_tested_at: iso(5 * 24 * 60 * MINUTE),
+	last_tested_at: iso(Num.multiply(Num.multiply(Num.multiply(5, 24), 60), MINUTE)),
 	last_test_error: null,
 	disabled_at: null,
 	disabled_reason: null,
-	created_at: iso(30 * 24 * 60 * MINUTE),
-	updated_at: iso(5 * 24 * 60 * MINUTE),
+	created_at: iso(Num.multiply(Num.multiply(Num.multiply(30, 24), 60), MINUTE)),
+	updated_at: iso(Num.multiply(Num.multiply(Num.multiply(5, 24), 60), MINUTE)),
 	...fields,
 })

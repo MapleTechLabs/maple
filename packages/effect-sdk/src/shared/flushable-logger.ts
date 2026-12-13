@@ -3,10 +3,21 @@
 // Pure Logger that pushes OTLP-shaped log records into a caller-owned buffer.
 // Same pattern as the tracer — URL/resource/headers are resolved by the caller
 // at flush time, not at construction time.
-import { Array as Arr, Cause, Layer, Logger, type LogLevel, References, Record as Rec } from "effect"
-import * as OtlpResource from "effect/observability/OtlpResource"
 import type { SignalLogRecord } from "@maple/sdk-core"
+import {
+	Array as Arr,
+	Cause,
+	DateTime,
+	Layer,
+	type LogLevel,
+	Logger,
+	Number as Num,
+	Record as Rec,
+	References,
+} from "effect"
+import * as OtlpResource from "effect/observability/OtlpResource"
 import { type CaptureEvent, type CaptureState, holdsItems, nextCapture } from "./capture-state.js"
+import { millisToNanos, nowMillis } from "./time.js"
 
 export interface LogBuffer {
 	readonly loggerLayer: Layer.Layer<never>
@@ -26,7 +37,11 @@ const MAX_BUFFER = 10_000
 
 /** `excludeLogSpans` is forwarded from optional SDK config, so undefined means the default. */
 export const makeLogBuffer = (
-	options: { readonly excludeLogSpans?: boolean | undefined } = {},
+	options: {
+		readonly excludeLogSpans?: boolean | undefined
+		/** Called with the number of records dropped because the buffer was full. */
+		readonly onFull?: ((count: number) => void) | undefined
+	} = {},
 ): LogBuffer => {
 	let buffer: Array<LogRecord> = []
 	let capture: CaptureState = "Open"
@@ -35,13 +50,13 @@ export const makeLogBuffer = (
 		capture = nextCapture(capture, event)
 		if (holdsItems(capture)) return
 		buffer = []
-		epoch += 1
+		epoch = Num.increment(epoch)
 	}
 	const excludeLogSpans = options.excludeLogSpans ?? false
 
 	const logger = Logger.make<unknown, void>((logOptions) => {
 		if (capture !== "Open") return
-		if (buffer.length >= MAX_BUFFER) return
+		if (buffer.length >= MAX_BUFFER) return options.onFull?.(1)
 		buffer.push(makeLogRecord(logOptions, excludeLogSpans))
 	})
 
@@ -55,10 +70,13 @@ export const makeLogBuffer = (
 		epoch: () => epoch,
 		restore: (items, drainedAt) => {
 			if (!holdsItems(capture) || drainedAt !== epoch || items.length === 0) return
-			buffer = [...items, ...buffer].slice(0, MAX_BUFFER)
+			const merged = [...items, ...buffer]
+			buffer = merged.slice(0, MAX_BUFFER)
+			options.onFull?.(Num.subtract(merged.length, buffer.length))
 		},
 		push: (record) => {
-			if (capture !== "Open" || buffer.length >= MAX_BUFFER) return
+			if (capture !== "Open") return
+			if (buffer.length >= MAX_BUFFER) return options.onFull?.(1)
 			buffer.push(fromSignalRecord(record))
 		},
 		setDisabled: (value) => transition(value ? "disable" : "enable"),
@@ -70,8 +88,8 @@ export const makeLogBuffer = (
 // Log record conversion (adapted from `effect/observability/OtlpLogger`)
 
 const makeLogRecord = (logOptions: Logger.Options<unknown>, excludeLogSpans: boolean): LogRecord => {
-	const nowMillis = logOptions.date.getTime()
-	const nanosString = String(BigInt(nowMillis) * 1_000_000n)
+	const timestamp = DateTime.toEpochMillis(DateTime.fromDateUnsafe(logOptions.date))
+	const nanosString = String(millisToNanos(timestamp))
 
 	const attributes = OtlpResource.entriesToAttributes(
 		Rec.toEntries(logOptions.fiber.getRef(References.CurrentLogAnnotations)),
@@ -81,7 +99,7 @@ const makeLogRecord = (logOptions: Logger.Options<unknown>, excludeLogSpans: boo
 		for (const [label, startTime] of logOptions.fiber.getRef(References.CurrentLogSpans)) {
 			attributes.push({
 				key: `logSpan.${label}`,
-				value: { stringValue: `${nowMillis - startTime}ms` },
+				value: { stringValue: `${Num.subtract(timestamp, startTime)}ms` },
 			})
 		}
 	}
@@ -111,7 +129,7 @@ const makeLogRecord = (logOptions: Logger.Options<unknown>, excludeLogSpans: boo
 }
 
 const fromSignalRecord = (record: SignalLogRecord): LogRecord => {
-	const nanos = String(BigInt(Math.round(record.timestamp ?? Date.now())) * 1_000_000n)
+	const nanos = String(millisToNanos(Num.round(record.timestamp ?? nowMillis(), 0)))
 	return {
 		...(record.eventName === undefined ? undefined : { eventName: record.eventName }),
 		severityNumber: record.severityNumber,

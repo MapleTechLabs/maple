@@ -1,4 +1,4 @@
-import { String as Str } from "effect"
+import { Number as Num, String as Str } from "effect"
 
 // Framework-free state, ids and helpers the Effect UI kit reads.
 
@@ -8,7 +8,7 @@ import { String as Str } from "effect"
 export const maskKey = (key: string): string =>
 	key.length <= 18
 		? key
-		: `${Str.slice(0, 14)(key)}${Str.repeat(key.length - 18)("•")}${Str.slice(-4)(key)}`
+		: `${Str.slice(0, 14)(key)}${Str.repeat(Num.subtract(key.length, 18))("•")}${Str.slice(-4)(key)}`
 
 /** `render={<InputGroupButton />}`: the xs input-group size classes join CopyButton's own. */
 export const INPUT_GROUP_COPY_CLASS = "px-[calc(--spacing(2)-1px)] [&_svg:not([class*='size-'])]:size-3"

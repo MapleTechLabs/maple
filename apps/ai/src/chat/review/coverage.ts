@@ -7,7 +7,7 @@
  */
 import { followUpScope, ignoredPathsInKickoff, pathIgnored } from "@maple/backend/services/pr-review/findings"
 import { pathsInDiffAnswer, reviewablePathsInListing } from "../../mcp/tools/pull-request"
-import { Array as Arr } from "effect"
+import { Number as Num, Array as Arr } from "effect"
 
 export interface ReviewCoverage {
 	/** One successful tool answer, by tool name. */
@@ -57,7 +57,7 @@ export const unreadRefusal = (unread: ReadonlyArray<string>): string =>
 	Arr.join(
 		[
 			`You have not read the diff of ${unread.length} reviewed ${unread.length === 1 ? "file" : "files"}: ` +
-				`${Arr.join(unread.slice(0, LISTED_UNREAD), ", ")}${unread.length > LISTED_UNREAD ? `, and ${unread.length - LISTED_UNREAD} more` : ""}.`,
+				`${Arr.join(unread.slice(0, LISTED_UNREAD), ", ")}${unread.length > LISTED_UNREAD ? `, and ${Num.subtract(unread.length, LISTED_UNREAD)} more` : ""}.`,
 			"Read them with pr_file_diff (several per call) or review_files, then call submit_review again. " +
 				"If you left them unread on purpose, call submit_review again now and it will be recorded; say in the summary what was not read.",
 		],

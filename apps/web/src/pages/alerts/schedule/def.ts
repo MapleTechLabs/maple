@@ -6,7 +6,7 @@ import type { V2OnCallSchedule } from "@maple/domain/http/v2"
 import * as Policy from "@maple/domain/policy"
 import { Html } from "effect/ui/html"
 import { zonedDayStart } from "@maple/views/kit/ShiftTimeline"
-import { Option, Schema } from "effect"
+import { Number as Num, Option, Schema } from "effect"
 import { AsyncResult } from "effect/reactivity"
 import { DEFAULT_RANGE_DAYS, RangeDays } from "../model/shared/coverage-preview"
 import { oncallTabHref, scheduleIdFromUrl } from "../model/shared/oncall-schedules"
@@ -46,7 +46,7 @@ export const CALENDAR_SCOPE = "schedule-calendar"
  * The shifts are read this far past either edge: the API clips shifts to the range it is asked,
  * so a shift crossing the week's edge keeps its real bounds (a custom layer's longest is 14 days).
  */
-export const SHIFT_READ_MARGIN_MS = 14 * 86_400_000
+export const SHIFT_READ_MARGIN_MS = Num.multiply(14, 86_400_000)
 
 /** The override form as typed: who, and from when to when on the schedule zone's wall clock. */
 export const OverrideDraft = Schema.Struct({
@@ -94,11 +94,15 @@ export const rangeOf = (
 	schedule === null || model.nowMs === null
 		? null
 		: {
-				fromMs: zonedDayStart(model.nowMs, schedule.time_zone, model.weekOffset * CALENDAR_DAYS),
+				fromMs: zonedDayStart(
+					model.nowMs,
+					schedule.time_zone,
+					Num.multiply(model.weekOffset, CALENDAR_DAYS),
+				),
 				toMs: zonedDayStart(
 					model.nowMs,
 					schedule.time_zone,
-					model.weekOffset * CALENDAR_DAYS + Number(model.rangeDays),
+					Num.sum(Num.multiply(model.weekOffset, CALENDAR_DAYS), Number(model.rangeDays)),
 				),
 			}
 
@@ -107,7 +111,10 @@ export const readRangeOf = (...args: Parameters<typeof rangeOf>) => {
 	const range = rangeOf(...args)
 	return range === null
 		? null
-		: { fromMs: range.fromMs - SHIFT_READ_MARGIN_MS, toMs: range.toMs + SHIFT_READ_MARGIN_MS }
+		: {
+				fromMs: Num.subtract(range.fromMs, SHIFT_READ_MARGIN_MS),
+				toMs: Num.sum(range.toMs, SHIFT_READ_MARGIN_MS),
+			}
 }
 
 export const ScheduleDef = Html.component({

@@ -1,13 +1,13 @@
 // Stored shapes shared by the HTTP contract (`./http/alert-maintenance-windows.ts`) and the Postgres tables.
 
-import { DateTime, Option, Schema } from "effect"
+import { Number as Num, DateTime, Option, Schema } from "effect"
 
 export const MAX_MAINTENANCE_WINDOW_NAME_LENGTH = 120
 export const MAX_MAINTENANCE_WINDOW_REASON_LENGTH = 400
 export const MIN_MAINTENANCE_DURATION_MINUTES = 5
-export const MAX_MAINTENANCE_DURATION_MINUTES = 7 * 24 * 60
+export const MAX_MAINTENANCE_DURATION_MINUTES = Num.multiply(Num.multiply(7, 24), 60)
 /** How far ahead occurrences are written as silences. */
-export const MAINTENANCE_MATERIALIZE_HORIZON_MS = 48 * 60 * 60_000
+export const MAINTENANCE_MATERIALIZE_HORIZON_MS = Num.multiply(Num.multiply(48, 60), 60_000)
 
 export const MAINTENANCE_WEEKDAYS = ["mon", "tue", "wed", "thu", "fri", "sat", "sun"] as const
 

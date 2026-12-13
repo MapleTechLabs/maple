@@ -48,6 +48,9 @@ const ruleRow: AlertRuleRow = {
 	comparator: "gt",
 	threshold: 0.05,
 	threshold_upper: null,
+	thresholds_json: [
+		{ severity: "warning", value: 0.05, upper: null, recoveryValue: null, destinationIds: [DEST_ID] },
+	],
 	window_minutes: 5,
 	minimum_sample_count: 10,
 	consecutive_breaches_required: 2,
@@ -152,7 +155,7 @@ describe("rowToAlertRuleDocument", () => {
 		assert.strictEqual(doc.rawQueryReducer, "sum")
 	})
 
-	it("reads a row written before severity tiers as one tier from its legacy columns", () => {
+	it("reads a migrated single-tier row", () => {
 		const doc = rule(ruleRow, new Map())
 		assert.deepStrictEqual<unknown>(doc.thresholds, [
 			{ severity: "warning", value: 0.05, upper: null, recoveryValue: null, destinationIds: [DEST_ID] },
@@ -200,7 +203,7 @@ describe("rowToAlertRuleDocument", () => {
 	it.each([
 		["signal type", { signal_type: "a_future_signal" }],
 		["comparator", { comparator: "approx" }],
-		["legacy severity", { severity: "page" }],
+		["missing tier list", { thresholds_json: null }],
 		["window", { window_minutes: 0 }],
 		["group by", { group_by: "not json" }],
 	])("drops a row with an unknown %s instead of throwing", (_field, patch) => {

@@ -17,12 +17,12 @@
  * from the SQL under test.
  */
 import { pagePathMatches } from "@maple/query-model"
-import { Array as Arr, Order, Record as Rec, String as Str } from "effect"
+import { Number as Num, DateTime, Array as Arr, Order, Record as Rec, String as Str } from "effect"
 
 export const MINUTE_MS = 60_000
 export const HOUR_MS = 3_600_000
 export const DAY_MS = 86_400_000
-export const WEEK_MS = 7 * DAY_MS
+export const WEEK_MS = Num.multiply(7, DAY_MS)
 
 export const WORLD_WEEKS = 8
 /** Sessions exist for the last three weeks only. */
@@ -95,18 +95,18 @@ export interface World {
 const seeded = (seed: number) => {
 	let state = seed >>> 0
 	const next = (): number => {
-		state = (state + 0x6d2b79f5) >>> 0
+		state = Num.sum(state, 0x6d2b79f5) >>> 0
 		let t = state
 		t = Math.imul(t ^ (t >>> 15), t | 1)
-		t ^= t + Math.imul(t ^ (t >>> 7), t | 61)
-		return ((t ^ (t >>> 14)) >>> 0) / 4294967296
+		t ^= Num.sum(t, Math.imul(t ^ (t >>> 7), t | 61))
+		return Num.divideUnsafe((t ^ (t >>> 14)) >>> 0, 4294967296)
 	}
 	return {
 		next,
-		int: (max: number): number => Math.floor(next() * max),
+		int: (max: number): number => Math.floor(Num.multiply(next(), max)),
 		chance: (probability: number): boolean => next() < probability,
 		pick: <T>(items: readonly [T, ...ReadonlyArray<T>]): T =>
-			items[Math.floor(next() * items.length)] ?? items[0],
+			items[Math.floor(Num.multiply(next(), items.length))] ?? items[0],
 	}
 }
 
@@ -114,9 +114,9 @@ const pad = (value: number, width: number): string => Str.padStart(width, "0")(S
 
 /** The UTC Monday 00:00 at or before `ms`. */
 export const mondayOf = (ms: number): number => {
-	const day = Math.floor(ms / DAY_MS)
+	const day = Math.floor(Num.divideUnsafe(ms, DAY_MS))
 	// 1970-01-01 was a Thursday: day 4 of a Monday-first week is index 3.
-	return (day - ((day + 3) % 7)) * DAY_MS
+	return Num.multiply(Num.subtract(day, Num.remainder(Num.sum(day, 3), 7)), DAY_MS)
 }
 
 const SOURCES = [
@@ -135,8 +135,8 @@ const PLAN_AMOUNT = { pro: "29", team: "99" } as const
 
 export const makeWorld = (nowMs: number): World => {
 	const endMs = mondayOf(nowMs)
-	const startMs = endMs - WORLD_WEEKS * WEEK_MS
-	const sessionsFromMs = endMs - SESSION_WEEKS * WEEK_MS
+	const startMs = Num.subtract(endMs, Num.multiply(WORLD_WEEKS, WEEK_MS))
+	const sessionsFromMs = Num.subtract(endMs, Num.multiply(SESSION_WEEKS, WEEK_MS))
 	const rng = seeded(20_261_122)
 
 	const events: Array<WorldEvent> = []
@@ -158,7 +158,7 @@ export const makeWorld = (nowMs: number): World => {
 			readonly attributes?: Readonly<Record<string, string>>
 		}>,
 	): void => {
-		sessionCount += 1
+		sessionCount = Num.increment(sessionCount)
 		const sessionId = `s_${pad(sessionCount, 5)}`
 		// Where someone is and what they browse on stays theirs across sessions.
 		const profile = profiles.get(who.visitorId) ?? {
@@ -178,13 +178,13 @@ export const makeWorld = (nowMs: number): World => {
 		}
 		let at = startAt
 		Arr.forEach(steps, (step, index) => {
-			at += step.afterMs
+			at = Num.sum(at, step.afterMs)
 			if (at >= endMs) return
 			events.push({
 				atMs: at,
 				source: "browser",
 				sessionId,
-				seq: index + 1,
+				seq: Num.increment(index),
 				visitorId: who.visitorId,
 				userId: who.userId,
 				groupId: who.groupId,
@@ -226,22 +226,31 @@ export const makeWorld = (nowMs: number): World => {
 	Arr.forEach(
 		Arr.makeBy(ACCOUNTS, (index) => index),
 		(index) => {
-			const groupId = `acct_${pad(index + 1, 2)}`
-			const plan = index % 5 === 0 ? "team" : index % 5 <= 2 ? "pro" : "free"
+			const groupId = `acct_${pad(Num.increment(index), 2)}`
+			const plan =
+				Num.remainder(index, 5) === 0 ? "team" : Num.remainder(index, 5) <= 2 ? "pro" : "free"
 			accounts.push({ groupId, plan })
-			const createdWeek = index % 7
-			const createdMs =
-				startMs + createdWeek * WEEK_MS + rng.int(4) * DAY_MS + (9 + rng.int(8)) * HOUR_MS
-			const members = 1 + rng.int(3)
+			const createdWeek = Num.remainder(index, 7)
+			const createdMs = Num.sum(
+				Num.sum(
+					Num.sum(startMs, Num.multiply(createdWeek, WEEK_MS)),
+					Num.multiply(rng.int(4), DAY_MS),
+				),
+				Num.multiply(Num.sum(9, rng.int(8)), HOUR_MS),
+			)
+			const members = Num.sum(1, rng.int(3))
 
 			Arr.forEach(
 				Arr.makeBy(members, (member) => member),
 				(member) => {
-					const userId = `u_${pad(users.length + 1, 3)}`
+					const userId = `u_${pad(Num.increment(users.length), 3)}`
 					const visitorId = `v_${userId}`
 					// The first member creates the account; the others join over the next two days.
-					const signupMs = createdMs + (member === 0 ? 0 : (1 + rng.int(40)) * HOUR_MS)
-					const signupWeek = Math.floor((signupMs - startMs) / WEEK_MS)
+					const signupMs = Num.sum(
+						createdMs,
+						member === 0 ? 0 : Num.multiply(Num.sum(1, rng.int(40)), HOUR_MS),
+					)
+					const signupWeek = Math.floor(Num.divideUnsafe(Num.subtract(signupMs, startMs), WEEK_MS))
 					const role = member === 0 ? "owner" : "member"
 					users.push({ userId, groupId, visitorId, signupMs, signupWeek, role })
 					const acquisition = rng.pick(SOURCES)
@@ -249,12 +258,14 @@ export const makeWorld = (nowMs: number): World => {
 					// The anonymous marketing visit before sign-up: same visitor, no user yet.
 					browse(
 						{ visitorId, userId: "", groupId: "", host: MARKETING_HOST },
-						signupMs - 25 * MINUTE_MS,
+						Num.subtract(signupMs, Num.multiply(25, MINUTE_MS)),
 						acquisition,
 						[
 							{ afterMs: 0, page: "/" },
-							...(rng.chance(0.7) ? [{ afterMs: 3 * MINUTE_MS, page: "/pricing" }] : []),
-							{ afterMs: 4 * MINUTE_MS, page: "/signup" },
+							...(rng.chance(0.7)
+								? [{ afterMs: Num.multiply(3, MINUTE_MS), page: "/pricing" }]
+								: []),
+							{ afterMs: Num.multiply(4, MINUTE_MS), page: "/signup" },
 						],
 					)
 					server(
@@ -267,26 +278,37 @@ export const makeWorld = (nowMs: number): World => {
 					// Onboarding, in the first app session.
 					const createsWorkspace = member === 0 || rng.chance(0.75)
 					const invites = createsWorkspace && rng.chance(0.55)
-					browse({ visitorId, userId, groupId, host: APP_HOST }, signupMs + 2 * MINUTE_MS, DIRECT, [
-						{ afterMs: 0, page: "/welcome" },
-						...(createsWorkspace ? [{ afterMs: 2 * MINUTE_MS, event: "workspace_created" }] : []),
-						...(invites
-							? [{ afterMs: MINUTE_MS, event: "invite_sent" }]
-							: [{ afterMs: MINUTE_MS, page: `/dashboards/d${1 + rng.int(40)}` }]),
-					])
+					browse(
+						{ visitorId, userId, groupId, host: APP_HOST },
+						Num.sum(signupMs, Num.multiply(2, MINUTE_MS)),
+						DIRECT,
+						[
+							{ afterMs: 0, page: "/welcome" },
+							...(createsWorkspace
+								? [{ afterMs: Num.multiply(2, MINUTE_MS), event: "workspace_created" }]
+								: []),
+							...(invites
+								? [{ afterMs: MINUTE_MS, event: "invite_sent" }]
+								: [{ afterMs: MINUTE_MS, page: `/dashboards/d${Num.sum(1, rng.int(40))}` }]),
+						],
+					)
 					// A project follows for most: soon for the majority, after the first week for a few.
 					if (createsWorkspace && rng.chance(0.7)) {
 						const late = rng.chance(0.2)
-						const projectMs =
-							signupMs + (late ? (8 + rng.int(4)) * DAY_MS : (2 + rng.int(60)) * HOUR_MS)
+						const projectMs = Num.sum(
+							signupMs,
+							late
+								? Num.multiply(Num.sum(8, rng.int(4)), DAY_MS)
+								: Num.multiply(Num.sum(2, rng.int(60)), HOUR_MS),
+						)
 						browse(
 							{ visitorId, userId, groupId, host: APP_HOST },
-							projectMs - 2 * MINUTE_MS,
+							Num.subtract(projectMs, Num.multiply(2, MINUTE_MS)),
 							DIRECT,
 							[
 								{ afterMs: 0, page: "/projects" },
 								{
-									afterMs: 2 * MINUTE_MS,
+									afterMs: Num.multiply(2, MINUTE_MS),
 									event: "project_created",
 									attributes: { template: rng.pick(["blank", "blank", "starter"]) },
 								},
@@ -300,20 +322,32 @@ export const makeWorld = (nowMs: number): World => {
 						Arr.makeBy(WORLD_WEEKS, (week) => week),
 						(week) => {
 							if (week <= signupWeek) return
-							if (!rng.chance(base * decay ** (week - signupWeek - 1))) return
+							if (
+								!rng.chance(
+									Num.multiply(
+										base,
+										decay ** Num.decrement(Num.subtract(week, signupWeek)),
+									),
+								)
+							)
+								return
 							Arr.forEach(
-								Arr.makeBy(1 + rng.int(3), (visit) => visit),
+								Arr.makeBy(Num.sum(1, rng.int(3)), (visit) => visit),
 								() => {
-									const at =
-										startMs +
-										week * WEEK_MS +
-										rng.int(7) * DAY_MS +
-										(8 + rng.int(10)) * HOUR_MS +
-										rng.int(50) * MINUTE_MS
+									const at = Num.sum(
+										Num.sum(
+											Num.sum(
+												Num.sum(startMs, Num.multiply(week, WEEK_MS)),
+												Num.multiply(rng.int(7), DAY_MS),
+											),
+											Num.multiply(Num.sum(8, rng.int(10)), HOUR_MS),
+										),
+										Num.multiply(rng.int(50), MINUTE_MS),
+									)
 									const exports = rng.chance(0.5)
 									browse({ visitorId, userId, groupId, host: APP_HOST }, at, DIRECT, [
-										{ afterMs: 0, page: `/dashboards/d${1 + rng.int(40)}` },
-										{ afterMs: 2 * MINUTE_MS, page: "/reports" },
+										{ afterMs: 0, page: `/dashboards/d${Num.sum(1, rng.int(40))}` },
+										{ afterMs: Num.multiply(2, MINUTE_MS), page: "/reports" },
 										...(exports
 											? [
 													{
@@ -330,12 +364,15 @@ export const makeWorld = (nowMs: number): World => {
 					)
 
 					// Billing: the account's first user starts checkout; the webhook reports the plan.
-					if (member === 0 && (plan !== "free" || index % 4 === 3)) {
-						const checkoutMs = createdMs + (2 + rng.int(8)) * DAY_MS + 3 * HOUR_MS
+					if (member === 0 && (plan !== "free" || Num.remainder(index, 4) === 3)) {
+						const checkoutMs = Num.sum(
+							Num.sum(createdMs, Num.multiply(Num.sum(2, rng.int(8)), DAY_MS)),
+							Num.multiply(3, HOUR_MS),
+						)
 						const wanted = plan === "free" ? "pro" : plan
 						browse(
 							{ visitorId, userId, groupId, host: APP_HOST },
-							checkoutMs - MINUTE_MS,
+							Num.subtract(checkoutMs, MINUTE_MS),
 							DIRECT,
 							[
 								{ afterMs: 0, page: "/settings/billing" },
@@ -348,7 +385,7 @@ export const makeWorld = (nowMs: number): World => {
 						)
 						if (plan !== "free" && rng.chance(0.85)) {
 							server(
-								checkoutMs + 5 * MINUTE_MS,
+								Num.sum(checkoutMs, Num.multiply(5, MINUTE_MS)),
 								"plan_started",
 								{ groupId },
 								{ plan, amount: PLAN_AMOUNT[plan], "$group_set.plan": plan },
@@ -364,16 +401,20 @@ export const makeWorld = (nowMs: number): World => {
 	Arr.forEach(
 		Arr.makeBy(ANONYMOUS_VISITORS, (index) => index),
 		(index) => {
-			const visitorId = `v_anon_${pad(index + 1, 3)}`
-			const at =
-				sessionsFromMs +
-				rng.int(SESSION_WEEKS * 7) * DAY_MS +
-				rng.int(24) * HOUR_MS +
-				rng.int(60) * MINUTE_MS
+			const visitorId = `v_anon_${pad(Num.increment(index), 3)}`
+			const at = Num.sum(
+				Num.sum(
+					Num.sum(sessionsFromMs, Num.multiply(rng.int(Num.multiply(SESSION_WEEKS, 7)), DAY_MS)),
+					Num.multiply(rng.int(24), HOUR_MS),
+				),
+				Num.multiply(rng.int(60), MINUTE_MS),
+			)
 			browse({ visitorId, userId: "", groupId: "", host: MARKETING_HOST }, at, rng.pick(SOURCES), [
 				{ afterMs: 0, page: rng.chance(0.3) ? "/blog/launch" : "/" },
-				...(rng.chance(0.4) ? [{ afterMs: 2 * MINUTE_MS, page: "/pricing" }] : []),
-				...(rng.chance(0.25) ? [{ afterMs: 3 * MINUTE_MS, page: "/docs/quickstart" }] : []),
+				...(rng.chance(0.4) ? [{ afterMs: Num.multiply(2, MINUTE_MS), page: "/pricing" }] : []),
+				...(rng.chance(0.25)
+					? [{ afterMs: Num.multiply(3, MINUTE_MS), page: "/docs/quickstart" }]
+					: []),
 			])
 		},
 	)
@@ -398,7 +439,7 @@ const quote = (value: string): string =>
 
 /** `YYYY-MM-DD HH:MM:SS.mmm` in UTC. */
 export const chTimestamp = (ms: number): string =>
-	Str.replace("T", " ")(Str.slice(0, 23)(new Date(ms).toISOString()))
+	Str.replace("T", " ")(Str.slice(0, 23)(DateTime.formatIso(DateTime.makeUnsafe(ms))))
 
 /** `YYYY-MM-DD HH:MM:SS`: how a tool's `start_time` and `end_time` are written. */
 export const toolTime = (ms: number): string => Str.slice(0, 19)(chTimestamp(ms))
@@ -536,16 +577,19 @@ export const funnelCounts = (
 		for (const step of later) {
 			const next = Arr.findFirst(
 				rows,
-				(row) => row.atMs > after && row.atMs <= start.atMs + options.windowMs && step(row),
+				(row) => row.atMs > after && row.atMs <= Num.sum(start.atMs, options.windowMs) && step(row),
 			)
 			if (next._tag === "None") break
 			after = next.value.atMs
-			depth += 1
+			depth = Num.increment(depth)
 		}
 		return depth
 	}
 	const depths = Arr.map(Rec.values(byKey), (rows) =>
-		Math.max(0, ...Arr.map(Arr.filter(rows, first), (start) => depthFrom(rows, start))),
+		Num.ReducerMax.combineAll([
+			0,
+			...Arr.map(Arr.filter(rows, first), (start) => depthFrom(rows, start)),
+		]),
 	)
 	return Arr.map(options.steps, (_, index) => Arr.filter(depths, (depth) => depth > index).length)
 }
@@ -553,12 +597,12 @@ export const funnelCounts = (
 /** The whole weeks of the world as ranges, oldest first. */
 export const weekRanges = (world: World): ReadonlyArray<Range> =>
 	Arr.makeBy(WORLD_WEEKS, (week) => ({
-		fromMs: world.startMs + week * WEEK_MS,
-		toMs: world.startMs + (week + 1) * WEEK_MS,
+		fromMs: Num.sum(world.startMs, Num.multiply(week, WEEK_MS)),
+		toMs: Num.sum(world.startMs, Num.multiply(Num.increment(week), WEEK_MS)),
 	}))
 
 /** The last `weeks` whole weeks of the world. */
 export const lastWeeks = (world: World, weeks: number): Range => ({
-	fromMs: world.endMs - weeks * WEEK_MS,
+	fromMs: Num.subtract(world.endMs, Num.multiply(weeks, WEEK_MS)),
 	toMs: world.endMs,
 })

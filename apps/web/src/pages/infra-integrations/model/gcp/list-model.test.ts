@@ -33,7 +33,7 @@ import {
 } from "./list-model"
 import type { GcpCloudSqlInstance } from "./inventory"
 import { gcpWorkloadId, type GcpMetricPoint } from "./tabs"
-import { Array as Arr, Option, Order, Record as Rec } from "effect"
+import { DateTime, Array as Arr, Option, Order, Record as Rec } from "effect"
 
 const point = (
 	keys: ReadonlyArray<string>,
@@ -524,7 +524,7 @@ describe("projects", () => {
 			scope_id,
 			metrics_enabled: true,
 			security_enabled: false,
-			last_metrics_received_at: new Date(NOW - minutesAgo * 60_000).toISOString(),
+			last_metrics_received_at: DateTime.formatIso(DateTime.makeUnsafe(NOW - minutesAgo * 60_000)),
 			last_metrics_error: null,
 			discovered_project_count: 0,
 			last_resources_error: null,

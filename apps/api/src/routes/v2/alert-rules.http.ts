@@ -34,7 +34,7 @@ import {
 	V2ParameterInvalid,
 } from "@maple/domain/http/v2"
 import { AlertForbiddenError } from "@maple/domain/http"
-import { Array as Arr, DateTime, Effect, Option, Result, Schema, String as Str } from "effect"
+import { Number as Num, Array as Arr, DateTime, Effect, Option, Result, Schema, String as Str } from "effect"
 import { Base64Url } from "effect/encoding"
 import { auditDiff } from "@/routes/v2/audit-changes"
 import { ruleReadFamilies } from "@/routes/v2/alert-rule-read-families"
@@ -651,7 +651,7 @@ export const HttpV2AlertRulesLive = HttpApiBuilder.group(MapleApiV2, "alertRules
 									beforeGroupKey: cursor[1],
 								}
 							: undefined),
-						limit: limit + 1,
+						limit: Num.increment(limit),
 						publicApi: true,
 					})
 

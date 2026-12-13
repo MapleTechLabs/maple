@@ -1,4 +1,4 @@
-import { Effect, Schema, Array as Arr, String as Str } from "effect"
+import { Number as Num, Effect, Schema, Array as Arr, String as Str } from "effect"
 import { SearchConsoleTopQueriesRequest, SearchConsoleOverviewRequest } from "@maple/domain/http"
 import { CH } from "@maple/query-engine"
 import {
@@ -23,7 +23,7 @@ import { doc, type NextCall } from "../lib/tool-doc"
 
 const TOOL = "search_console_queries"
 /** Google's 28-day default. The comparison reads twice the window, so 240 days fits 16 months. */
-const WINDOW = P.timeWindow({ defaultHours: 28 * 24, maxHours: 240 * 24 })
+const WINDOW = P.timeWindow({ defaultHours: Num.multiply(28, 24), maxHours: Num.multiply(240, 24) })
 const MAX_LIMIT = 200
 
 type Output = typeof SearchConsoleQueriesOutput.Type
@@ -159,7 +159,7 @@ export function registerSearchConsoleQueriesTool(server: McpToolRegistrar) {
 							...window,
 							sortBy: sort,
 							// One extra row says whether more exist.
-							limit: params.limit + 1,
+							limit: Num.increment(params.limit),
 							...(params.page === undefined ? undefined : { page: params.page }),
 							...(country === undefined ? undefined : { country }),
 							...(params.device === undefined ? undefined : { device: params.device }),

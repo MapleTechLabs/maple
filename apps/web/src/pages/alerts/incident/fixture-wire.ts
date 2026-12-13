@@ -7,7 +7,7 @@ import {
 	type V2AlertSilence,
 	type V2Investigation,
 } from "@maple/domain/http/v2"
-import { Array as Arr, Schema } from "effect"
+import { Number as Num, DateTime, Array as Arr, Schema } from "effect"
 import { buildAlertsLabFixture } from "../../../lab/alerts-fixture"
 import type { CheckSummary } from "../model/shared/check-summary"
 import { INCIDENT_ID, NOW, ruleRow } from "../../../kit/alert-test-rows"
@@ -30,9 +30,19 @@ export const incidentPreview = (nowMs = NOW): AlertRulePreviewResponse =>
 			{
 				groupKey: "__total__",
 				points: Arr.map(Arr.range(0, 23), (i) => {
-					const value = i < 10 ? 420 + (i % 3) * 20 : 1600 + (i % 4) * 80
+					const value =
+						i < 10
+							? Num.sum(420, Num.multiply(Num.remainder(i, 3), 20))
+							: Num.sum(1600, Num.multiply(Num.remainder(i, 4), 80))
 					return {
-						bucket: new Date(nowMs - (23 - i) * 5 * MINUTE).toISOString(),
+						bucket: DateTime.formatIso(
+							DateTime.makeUnsafe(
+								Num.subtract(
+									nowMs,
+									Num.multiply(Num.multiply(Num.subtract(23, i), 5), MINUTE),
+								),
+							),
+						),
 						value,
 						sampleCount: 300,
 						status: value > 800 ? "breached" : "healthy",
@@ -48,7 +58,9 @@ export const incidentChecks = (nowMs = NOW): CheckSummary => ({
 	bucketSeconds: 300,
 	totals: { total: 30, breached: 20, healthy: 10, skipped: 0, error: 0, transitions: 1 },
 	points: Arr.map([30, 20, 10], (minutesAgo) => ({
-		bucket: new Date(nowMs - minutesAgo * MINUTE).toISOString(),
+		bucket: DateTime.formatIso(
+			DateTime.makeUnsafe(Num.subtract(nowMs, Num.multiply(minutesAgo, MINUTE))),
+		),
 		groupKey: "all",
 		totalCount: 10,
 		breachedCount: minutesAgo > 25 ? 0 : 10,
@@ -68,12 +80,12 @@ export const incidentSilence = (nowMs = NOW): V2AlertSilence => ({
 	reason: "Deploy",
 	matchers: { rule_ids: [Schema.decodeSync(AlertRuleId)(ruleRow(2).id)] },
 	status: "active",
-	starts_at: new Date(nowMs - 10_000).toISOString(),
-	ends_at: new Date(nowMs + 60 * MINUTE).toISOString(),
+	starts_at: DateTime.formatIso(DateTime.makeUnsafe(Num.subtract(nowMs, 10_000))),
+	ends_at: DateTime.formatIso(DateTime.makeUnsafe(Num.sum(nowMs, Num.multiply(60, MINUTE)))),
 	maintenance_window_id: null,
 	created_by: "user_1",
-	created_at: new Date(nowMs).toISOString(),
-	updated_at: new Date(nowMs).toISOString(),
+	created_at: DateTime.formatIso(DateTime.makeUnsafe(nowMs)),
+	updated_at: DateTime.formatIso(DateTime.makeUnsafe(nowMs)),
 })
 
 /** The incident's investigation, as the lab's alerts fixture builds it. */
@@ -97,9 +109,9 @@ export const incidentAnswer = (
 		comparator: "gt",
 		threshold: 1,
 		threshold_upper: null,
-		first_triggered_at: new Date(NOW).toISOString(),
-		last_triggered_at: new Date(NOW).toISOString(),
-		resolved_at: fields.status === "resolved" ? new Date(NOW).toISOString() : null,
+		first_triggered_at: DateTime.formatIso(DateTime.makeUnsafe(NOW)),
+		last_triggered_at: DateTime.formatIso(DateTime.makeUnsafe(NOW)),
+		resolved_at: fields.status === "resolved" ? DateTime.formatIso(DateTime.makeUnsafe(NOW)) : null,
 		last_observed_value: null,
 		last_sample_count: null,
 		dedupe_key: "d",

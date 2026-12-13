@@ -1,5 +1,5 @@
 import { McpQueryError, type McpToolRegistrar } from "./types"
-import { Effect, Option, Schema, Array as Arr, String as Str } from "effect"
+import { Number as Num, DateTime, Effect, Option, Schema, Array as Arr, String as Str } from "effect"
 import { AuditSetupOutput } from "@maple/domain/mcp-outputs"
 import { PublicIdPrefixes, encodePublicId, type PublicIdPrefix } from "@maple/domain/http/v2"
 import { INTEGRATION_PROVIDERS } from "@maple/domain/integration-inventory"
@@ -39,13 +39,16 @@ const FIRST_WITHIN_SEVERITY: ReadonlySet<string> = new Set(["PII-01"])
 
 /** Within a severity, checks naming more broken entities come first; the id keeps runs stable. */
 export const byUrgency = (a: RankedCheck, b: RankedCheck) => {
-	const byStatus = STATUS_RANK[a.status] - STATUS_RANK[b.status]
+	const byStatus = Num.subtract(STATUS_RANK[a.status], STATUS_RANK[b.status])
 	if (byStatus !== 0) return byStatus
-	const bySeverity = SEVERITY_RANK[a.severity] - SEVERITY_RANK[b.severity]
+	const bySeverity = Num.subtract(SEVERITY_RANK[a.severity], SEVERITY_RANK[b.severity])
 	if (bySeverity !== 0) return bySeverity
-	const byPriority = Number(FIRST_WITHIN_SEVERITY.has(b.id)) - Number(FIRST_WITHIN_SEVERITY.has(a.id))
+	const byPriority = Num.subtract(
+		Number(FIRST_WITHIN_SEVERITY.has(b.id)),
+		Number(FIRST_WITHIN_SEVERITY.has(a.id)),
+	)
 	if (byPriority !== 0) return byPriority
-	const byAffected = b.affectedCount - a.affectedCount
+	const byAffected = Num.subtract(b.affectedCount, a.affectedCount)
 	if (byAffected !== 0) return byAffected
 	return Str.localeCompare(b.id)(a.id)
 }
@@ -56,11 +59,13 @@ export const byUrgency = (a: RankedCheck, b: RankedCheck) => {
  */
 export const clipWords = (text: string, max: number): string => {
 	if (text.length <= max) return text
-	const head = Str.slice(0, max - 1)(text)
-	const atLeastHalf = (index: number) => index >= max / 2
+	const head = Str.slice(0, Num.decrement(max))(text)
+	const atLeastHalf = (index: number) => index >= Num.divideUnsafe(max, 2)
 	// A period followed by a capital, so `e.g. trace` is not read as a sentence end.
 	const sentenceEnd = Option.filter(
-		Option.map(Arr.last(Arr.fromIterable(head.matchAll(/\.\s+(?=[A-Z])/g))), (match) => match.index + 1),
+		Option.map(Arr.last(Arr.fromIterable(head.matchAll(/\.\s+(?=[A-Z])/g))), (match) =>
+			Num.increment(match.index),
+		),
 		atLeastHalf,
 	)
 	const cut = Option.getOrElse(
@@ -122,7 +127,7 @@ export const formatAffected = (check: AffectedLike): string => {
 		),
 		"; ",
 	)
-	const hidden = check.affectedCount - named.length
+	const hidden = Num.subtract(check.affectedCount, named.length)
 	return hidden > 0 ? `${shown}; +${hidden} more` : shown
 }
 
@@ -413,7 +418,7 @@ export function registerAuditSetupTool(server: McpToolRegistrar) {
 				blocks: [
 					doc.text(
 						`${summary.critical} critical · ${summary.warn} warn · ${summary.info} info · ${summary.pass} passing · ${summary.skip} skipped${
-							!showAll && summary.pass + summary.skip > 0
+							!showAll && Num.sum(summary.pass, summary.skip) > 0
 								? " (passing and skipped hidden; `include_passing=true` lists them)"
 								: ""
 						}`,
@@ -450,7 +455,7 @@ export function registerAuditSetupTool(server: McpToolRegistrar) {
 }
 
 export const toStructured = (report: SetupAuditReport): typeof AuditSetupOutput.Type => ({
-	generatedAt: new Date(report.generatedAt).toISOString(),
+	generatedAt: DateTime.formatIso(DateTime.makeUnsafe(report.generatedAt)),
 	dataStatus: report.dataStatus,
 	telemetryChecksAvailable: report.warehouseAvailable,
 	summary: report.summary,

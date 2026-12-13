@@ -9,11 +9,13 @@ interface FilterableRepository {
 	readonly id: string
 	readonly fullName: string
 	readonly prReviewEnabled: boolean
+	/** Pull requests opened in the last 7 days; absent counts as none. */
+	readonly pullRequestsOpened7d?: number | undefined
 }
 
 /**
  * The rows the repository list shows: matching the search and review filter, `pinned` first, then
- * by name. Without the toolbar (a short list) there is no control to undo either, so neither applies.
+ * the busiest (most pull requests this week), then by name. Without the toolbar (a short list) there is no control to undo either, so neither applies.
  */
 export function visibleRepositories<R extends FilterableRepository>(
 	repositories: ReadonlyArray<R>,
@@ -29,14 +31,15 @@ export function visibleRepositories<R extends FilterableRepository>(
 				(activeFilter === "all" || repo.prReviewEnabled === (activeFilter === "reviewed")) &&
 				(needle.length === 0 || Str.includes(needle)(Str.toLowerCase(repo.fullName))),
 		),
-		Order.combine(
+		Order.combineAll<R>([
 			Order.flip(Order.mapInput(Order.Number, (repo: R) => Number(pinned.has(repo.id)))),
+			Order.flip(Order.mapInput(Order.Number, (repo: R) => repo.pullRequestsOpened7d ?? 0)),
 			Order.mapInput(
 				Order.make<string>((a, b) =>
 					Str.localeCompare(b, undefined, { numeric: true, sensitivity: "base" })(a),
 				),
 				(repo: R) => repo.fullName,
 			),
-		),
+		]),
 	)
 }

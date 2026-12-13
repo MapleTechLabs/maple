@@ -18,7 +18,7 @@ import { Typography } from "@maple/views/kit/Typography"
 import { formatExactCount } from "@maple/views/lib/locale"
 import { hstackClass, vstackClass } from "@maple/views/kit/stack.helpers"
 import { typographyClass } from "@maple/views/kit/typography.helpers"
-import { Array as Arr, String as Str } from "effect"
+import { Number as Num, Array as Arr, String as Str } from "effect"
 import type { ErrorSignal } from "./model/kit/error-signal"
 import { WORKFLOW_LABEL } from "../../kit/issue-workflow"
 import { AppRoute, hrefOf } from "../../route"
@@ -131,11 +131,11 @@ export const SignalRowSkeleton = (h: H, index: number) =>
 		h.span.class(vstackClass({ gap: "1.5", className: LANE.identity })).children(
 			Skeleton(h, {
 				className: "h-3.5",
-				style: { width: SKELETON_WIDTHS[index % 6] ?? "72%" },
+				style: { width: SKELETON_WIDTHS[Num.remainder(index, 6)] ?? "72%" },
 			}),
 			Skeleton(h, {
 				className: "h-3",
-				style: { width: SKELETON_WIDTHS[(index + 3) % 6] ?? "48%" },
+				style: { width: SKELETON_WIDTHS[Num.remainder(Num.sum(index, 3), 6)] ?? "48%" },
 			}),
 		),
 		ActivityHeader(h),

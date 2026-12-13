@@ -3,7 +3,7 @@
 import { Mount, type View } from "effect/ui"
 import type { Html } from "effect/ui/html"
 import { cn } from "@maple/ui/lib/utils"
-import { Array as Arr, Effect, Stream, String as Str } from "effect"
+import { Number as Num, Array as Arr, Effect, Stream, String as Str } from "effect"
 import * as A from "./autocomplete.styles"
 import { filterItems, itemId, listId } from "./combobox.helpers"
 import { trackCommandMotion } from "./command-motion"
@@ -194,8 +194,8 @@ export const CommandList = <M>(
 	}
 	const rendered = Arr.flatten(
 		Arr.mapAccum(visible, 0, (start, group, groupIndex): [number, ReadonlyArray<Content<M>>] => {
-			const items = Arr.map(group.items, (item, offset) => row(item, start + offset))
-			const next = start + group.items.length
+			const items = Arr.map(group.items, (item, offset) => row(item, Num.sum(start, offset)))
+			const next = Num.sum(start, group.items.length)
 			if (group.label === undefined) return [next, items]
 			const labelId = `${palette.id}-group-${groupIndex}`
 			return [

@@ -3,7 +3,7 @@
 /** The manager's pure steps, as the Foldkit `variables-manager/update`: drafts, the open form, moves. */
 import { toQueryBuilderMetricType } from "@maple/query-model"
 import * as Field from "@maple/views/kit/Field"
-import { Array as Arr, Option, String as Str } from "effect"
+import { Number as Num, Array as Arr, Option, String as Str } from "effect"
 import {
 	draftError,
 	newVariable,
@@ -201,7 +201,7 @@ export const toggledIncludeAll = (model: Model): Model => ({
 
 /** The expanded form follows its draft. */
 export const moved = (model: Model, index: number, delta: -1 | 1): Model => {
-	const target = index + delta
+	const target = Num.sum(index, delta)
 	const draft = model.drafts[index]
 	if (draft === undefined || target < 0 || target >= model.drafts.length) return model
 	const without = Arr.remove(model.drafts, index)
@@ -218,7 +218,8 @@ export const removed = (model: Model, index: number): Model => {
 	return {
 		...model,
 		drafts: Arr.remove(model.drafts, index),
-		editingIndex: current === null || current === index ? null : current > index ? current - 1 : current,
+		editingIndex:
+			current === null || current === index ? null : current > index ? Num.decrement(current) : current,
 	}
 }
 

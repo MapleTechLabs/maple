@@ -16,7 +16,7 @@ import { paneTabs, scopeSwitcher } from "./view-pane"
 import { lockfileIssue, scanButton, scanState, scanSummary, severityTally } from "./view-repositories"
 import { typographyClass } from "@maple/views/kit/typography.helpers"
 import { stripClass } from "@maple/views/kit/rule.helpers"
-import { Array as Arr } from "effect"
+import { Number as Num, Array as Arr } from "effect"
 import { AdvisorySeverityBadge } from "../Parts"
 import type { View } from "effect/ui"
 import type { Html } from "effect/ui/html"
@@ -92,7 +92,9 @@ const runningCell = (h: H, step: UpgradeStep, notRunning: string) => {
 				.attr("title", Arr.join(step.services, ", "))
 				.children(
 					Typography(h, { size: "sm", truncate: true }).children(
-						step.services.length > 1 ? `${busiest} +${step.services.length - 1}` : busiest,
+						step.services.length > 1
+							? `${busiest} +${Num.decrement(step.services.length)}`
+							: busiest,
 					),
 					muted(h, `${formatRate(step.productionSpans)} spans/day`, "tabular-nums"),
 				)
@@ -176,12 +178,12 @@ const stepRow = (h: H, step: UpgradeStep, notRunning: string, isExpanded: boolea
 					.children(
 						MiddleTruncate(h, {
 							text: step.lockfiles[0] ?? "",
-							tail: Math.min(24, step.lockfiles[0]?.length ?? 0),
+							tail: Num.ReducerMin.combine(24, step.lockfiles[0]?.length ?? 0),
 							mono: true,
 							className: typographyClass({ size: "xs", tone: "muted" }),
 						}),
 						step.lockfiles.length > 1
-							? muted(h, `+${countLabel(step.lockfiles.length - 1, "lockfile")}`)
+							? muted(h, `+${countLabel(Num.decrement(step.lockfiles.length), "lockfile")}`)
 							: null,
 					),
 			),

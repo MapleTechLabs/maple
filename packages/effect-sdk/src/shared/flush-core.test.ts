@@ -1,6 +1,6 @@
 import { describe, it } from "@effect/vitest"
 import { afterEach, expect, it as vitestIt, vi } from "vitest"
-import { Clock, DateTime, Effect, Metric, Redacted, Array as Arr, String as Str } from "effect"
+import { Clock, DateTime, Effect, Metric, Number as Num, Redacted, Array as Arr, String as Str } from "effect"
 import {
 	buildResolved,
 	fetchTransport,
@@ -194,7 +194,7 @@ describe("runFlush", () => {
 		errorSpy.mockRestore()
 		expect(Arr.map(signals, (signal) => signal?.aborted)).toEqual([true])
 		expect(spans.size()).toBe(1)
-		expect(tracesState.disabledUntil).toBeGreaterThan(Date.now())
+		expect(tracesState.disabledUntil).toBeGreaterThan(DateTime.toEpochMillis(DateTime.nowUnsafe()))
 	})
 
 	vitestIt("serializes overlapping flush calls", async () => {
@@ -205,10 +205,10 @@ describe("runFlush", () => {
 			release = resolve
 		})
 		const run = makeSerializedFlush(async () => {
-			active += 1
-			peak = Math.max(peak, active)
+			active = Num.increment(active)
+			peak = Num.max(peak, active)
 			await gate
-			active -= 1
+			active = Num.decrement(active)
 		})
 
 		const first = run()

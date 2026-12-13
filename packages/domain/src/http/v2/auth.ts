@@ -1,5 +1,5 @@
 import { HttpApiMiddleware, HttpApiSecurity, OpenApi } from "effect/http-api"
-import { Context as EffectContext, Schema, Array as Arr, String as Str } from "effect"
+import { Number as Num, Context as EffectContext, Schema, Array as Arr, String as Str } from "effect"
 import { ApiKeyLookupPersistenceError, type ApiKeyKind } from "../api-keys"
 import {
 	AuthorizationUnavailableError,
@@ -223,7 +223,7 @@ export const isScopeExemptRoute = (method: string, routePath: string, kind: ApiK
 	if (!SCOPE_EXEMPT_KINDS.has(kind)) return false
 	// A loop, not a regex: the route path is request-derived, and `/\/+$/` backtracks on long runs of `/`.
 	let end = routePath.length
-	while (end > 1 && routePath[end - 1] === "/") end--
+	while (end > 1 && routePath[Num.decrement(end)] === "/") end = Num.decrement(end)
 	return SCOPE_EXEMPT_ROUTES.has(`${method} ${Str.slice(0, end)(routePath)}`)
 }
 

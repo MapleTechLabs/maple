@@ -1,10 +1,10 @@
 import type { V2RetentionPolicy } from "@maple/domain/http/v2"
 import { RETENTION_PERIODS, type RetentionDays, type RetentionSignal } from "@maple/domain/retention"
-import { Array as Arr, Option, String as Str } from "effect"
+import { Number as Num, Array as Arr, Option, String as Str } from "effect"
 
 // What a retention period reads as, and what changing one does, for the Retention tab and a source.
 
-const DAY_MS = 24 * 60 * 60 * 1000
+const DAY_MS = Num.multiply(Num.multiply(Num.multiply(24, 60), 60), 1000)
 
 export const SIGNAL_LABELS = {
 	traces: "Traces",
@@ -91,7 +91,7 @@ export const horizonWith = (
 		!Arr.some(policy.sources, (source) => source.source_id === edit.sourceId)
 			? [edit.days]
 			: []
-	return Arr.reduce([...listed, ...added], organization, Math.max)
+	return Arr.reduce([...listed, ...added], organization, Num.ReducerMax.combine)
 }
 
 /** The clock a sentence dates from: `nowMs` is `null` until it has been read. */
@@ -134,7 +134,7 @@ export const changeSentence = (
 		const history =
 			clock.nowMs === null
 				? ""
-				: ` ${periodLabel(change.to)} of history is there by ${dayLabel(clock.nowMs + change.to * DAY_MS, clock.nowMs, clock.timeZone)}.`
+				: ` ${periodLabel(change.to)} of history is there by ${dayLabel(Num.sum(clock.nowMs, Num.multiply(change.to, DAY_MS)), clock.nowMs, clock.timeZone)}.`
 		return `Applies to ${lower} arriving from a minute after you save.${history}${unaffectedNote(overriding)}`
 	}
 	const before = policy.read_horizon_days[signal]

@@ -1,8 +1,8 @@
 /** Error types, traces, facets and stats for the Local errors page's tests and baselines. */
-import { DateTime } from "effect"
+import { Number as Num, DateTime } from "effect"
 import { TEST_NOW_MS } from "../../testing/context"
 
-const at = (agoMs: number) => DateTime.makeUnsafe(TEST_NOW_MS - agoMs)
+const at = (agoMs: number) => DateTime.makeUnsafe(Num.subtract(TEST_NOW_MS, agoMs))
 
 export const FIXTURE_SUMMARY = { totalErrors: 1204.4, errorRate: 2.37, affectedTracesCount: 311 }
 

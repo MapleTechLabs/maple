@@ -1,8 +1,10 @@
 // SAFETY-FILE: JSON in this test is emitted by the fixture or unit under test before its fields are asserted.
 import { afterAll, assert, beforeAll, describe, it } from "@effect/vitest"
 import { mintOrgReadJwt } from "@maple/backend/services/auth/tinybird-jwt"
-import { Array as Arr, Option, String as Str } from "effect"
+import { DateTime, Context, Random, Array as Arr, Option, String as Str } from "effect"
 import { rowFilterFor } from "./data-scope"
+
+const liveRandom = Context.get(Context.empty(), Random.Random)
 
 // What a namespace-limited role's token does on a real Tinybird: the row filters `rowFilterFor`
 // writes are accepted, hold on every scan, and a datasource left out of the token is refused.
@@ -13,7 +15,7 @@ const apiBase = Str.replace(/\/$/, "")(process.env.TINYBIRD_LOCAL_E2E_URL ?? "ht
 // The ClickHouse-compatible gateway is a separate listener: its cases run when its URL is given.
 const gatewayUrl = process.env.TINYBIRD_LOCAL_E2E_GATEWAY_URL
 const gatewayBase = Str.replace(/\/$/, "")(gatewayUrl ?? "http://127.0.0.1:7182")
-const workspaceName = `DataScopeE2E_${Date.now()}_${Str.slice(2, 8)(Math.random().toString(36))}`
+const workspaceName = `DataScopeE2E_${DateTime.nowUnsafe().epochMilliseconds}_${Str.slice(2, 8)(liveRandom.nextDoubleUnsafe().toString(36))}`
 
 interface LocalTokens {
 	readonly admin_token: string
@@ -187,7 +189,7 @@ const limitedToken = (namespaces: ReadonlyArray<string>, read: "compiled" | "cal
 				),
 			),
 		),
-		nowSeconds: Math.floor(Date.now() / 1000),
+		nowSeconds: Math.floor(DateTime.nowUnsafe().epochMilliseconds / 1000),
 		ttlSeconds: 600,
 	})
 }

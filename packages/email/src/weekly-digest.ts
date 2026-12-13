@@ -28,7 +28,7 @@ import {
 	type DigestTopError,
 	type WeeklyDigestProps,
 } from "./weekly-digest-core"
-import { Array as Arr } from "effect"
+import { Number as Num, Array as Arr } from "effect"
 
 // Re-export the markup-free core so existing importers keep working. New code
 // that only needs types/derivation should import "./weekly-digest-core"
@@ -108,13 +108,22 @@ function sparkline(series: ReadonlyArray<DigestSeriesPoint>): {
 	bars: string
 	labels: string
 } {
-	const maxReq = Math.max(1, ...Arr.map(series, (point) => point.requests))
+	const maxReq = Num.ReducerMax.combineAll([1, ...Arr.map(series, (point) => point.requests)])
 	const bars = Arr.map(series, (point) => {
-		const reqH = point.requests > 0 ? Math.max(2, Math.round((point.requests / maxReq) * MAX_BAR)) : 0
-		let errH = point.requests > 0 ? Math.round((point.errors / point.requests) * reqH) : 0
-		if (point.errors > 0) errH = Math.max(2, errH)
-		errH = Math.min(errH, reqH)
-		const okH = Math.max(0, reqH - errH)
+		const reqH =
+			point.requests > 0
+				? Num.ReducerMax.combine(
+						2,
+						Num.round(Num.multiply(Num.divideUnsafe(point.requests, maxReq), MAX_BAR), 0),
+					)
+				: 0
+		let errH =
+			point.requests > 0
+				? Num.round(Num.multiply(Num.divideUnsafe(point.errors, point.requests), reqH), 0)
+				: 0
+		if (point.errors > 0) errH = Num.ReducerMax.combine(2, errH)
+		errH = Num.ReducerMin.combine(errH, reqH)
+		const okH = Num.ReducerMax.combine(0, Num.subtract(reqH, errH))
 		return fill(
 			FRAGMENTS.sparkBar,
 			{},
@@ -150,7 +159,7 @@ function errorRow(error: DigestTopError, index: number, total: number): string {
 		FRAGMENTS.errorRow,
 		{
 			rowBorder: rowBorder(index, total),
-			index: String(index + 1),
+			index: String(Num.increment(index)),
 			message: truncate(error.message, 64),
 			count: fmtNum(error.count),
 		},
@@ -233,7 +242,7 @@ function serviceRow(
  * of each group) is the one without a separator.
  */
 function servicesSection(groups: ReadonlyArray<DigestEnvironmentGroup>, baseUrl: string): string {
-	const totalRows = Arr.reduce(groups, 0, (sum, group) => sum + group.services.length)
+	const totalRows = Arr.reduce(groups, 0, (sum, group) => Num.sum(sum, group.services.length))
 	if (totalRows === 0) return ""
 
 	const showHeaders = groups.length > 1
@@ -255,7 +264,7 @@ function servicesSection(groups: ReadonlyArray<DigestEnvironmentGroup>, baseUrl:
 		}
 		for (const service of group.services) {
 			rows.push(serviceRow(service, rendered, totalRows, baseUrl, !showHeaders))
-			rendered += 1
+			rendered = Num.increment(rendered)
 		}
 	}
 
@@ -382,20 +391,14 @@ export function renderWeeklyDigest(props: WeeklyDigestProps): string {
 			scopeLine: scopeLabel === null ? "" : fill(FRAGMENTS.scopeLine, { text: scopeLabel }),
 			statusBanner,
 			sparklineSection,
-			summaryRowOne:
-				summaryCard("Requests", fmtNum(summary.requests.value), summary.requests.delta) +
-				summaryCard("Errors", fmtNum(summary.errors.value), summary.errors.delta, true),
-			summaryRowTwo:
-				summaryCard(
-					"P95 Latency",
-					fmtLatency(summary.p95Latency.valueMs),
-					summary.p95Latency.delta,
-					true,
-				) +
-				summaryCard("Data Volume", fmtBytes(summary.dataVolume.valueBytes), summary.dataVolume.delta),
-			breakdownSections:
-				breakdownTable("By environment", breakdown.environments) +
-				breakdownTable("By namespace", breakdown.namespaces),
+			summaryRowOne: `${summaryCard("Requests", fmtNum(summary.requests.value), summary.requests.delta)}${summaryCard("Errors", fmtNum(summary.errors.value), summary.errors.delta, true)}`,
+			summaryRowTwo: `${summaryCard(
+				"P95 Latency",
+				fmtLatency(summary.p95Latency.valueMs),
+				summary.p95Latency.delta,
+				true,
+			)}${summaryCard("Data Volume", fmtBytes(summary.dataVolume.valueBytes), summary.dataVolume.delta)}`,
+			breakdownSections: `${breakdownTable("By environment", breakdown.environments)}${breakdownTable("By namespace", breakdown.namespaces)}`,
 			servicesSection: servicesSection(environmentGroups, props.baseUrl),
 			errorsSection,
 			ingestionCells,

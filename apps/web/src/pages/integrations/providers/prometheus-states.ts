@@ -2,7 +2,7 @@
 import type * as Policy from "@maple/domain/policy"
 import { ScrapeTargetPublicId, V2ScrapeTarget, V2ScrapeTargetCheck } from "@maple/domain/http/v2"
 import { ScrapeTargetId } from "@maple/domain/http"
-import { Schema } from "effect"
+import { DateTime, Number as Num, Schema } from "effect"
 import { FAILURE, MEMBER } from "../detail/piece-states"
 import { INTEGRATIONS_NOW, PROMETHEUS_TARGET } from "../fixture-data"
 
@@ -10,7 +10,7 @@ import { INTEGRATIONS_NOW, PROMETHEUS_TARGET } from "../fixture-data"
 const publicId = (uuid: string) =>
 	Schema.encodeSync(ScrapeTargetPublicId)(Schema.decodeSync(ScrapeTargetId)(uuid))
 
-const at = (msAgo: number) => new Date(INTEGRATIONS_NOW - msAgo).toISOString()
+const at = (msAgo: number) => DateTime.formatIso(DateTime.makeUnsafe(Num.subtract(INTEGRATIONS_NOW, msAgo)))
 
 const target = (fields: Partial<typeof V2ScrapeTarget.Encoded>): V2ScrapeTarget =>
 	Schema.decodeSync(V2ScrapeTarget)({ ...Schema.encodeSync(V2ScrapeTarget)(PROMETHEUS_TARGET), ...fields })

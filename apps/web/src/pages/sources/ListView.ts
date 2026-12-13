@@ -27,7 +27,7 @@ import {
 } from "@maple/views/kit/Table"
 import { Typography } from "@maple/views/kit/Typography"
 import { EmptyValue } from "@maple/views/kit/Values"
-import { Array as Arr } from "effect"
+import { Number as Num, Array as Arr } from "effect"
 import { platformMeta } from "./model/kit/platforms"
 import { sourceHref } from "./model/kit/shared"
 import { rollupLabel } from "./model/kit/status"
@@ -196,10 +196,10 @@ const OrgTotal = (h: H, inputs: ListInputs): Content | null => {
 	const totals = Arr.reduce(inputs.rows, NO_VOLUME, (sum, source) => {
 		const entry = usage.get(source.id) ?? NO_VOLUME
 		return {
-			spans: sum.spans + entry.spans,
-			logs: sum.logs + entry.logs,
-			metrics: sum.metrics + entry.metrics,
-			bytes: sum.bytes + entry.bytes,
+			spans: Num.sum(sum.spans, entry.spans),
+			logs: Num.sum(sum.logs, entry.logs),
+			metrics: Num.sum(sum.metrics, entry.metrics),
+			bytes: Num.sum(sum.bytes, entry.bytes),
 		}
 	})
 	return ToolbarStat(h, { value: volumeSize(totals), label: "stored in the last 24h" }).attr(

@@ -3,7 +3,18 @@
  * the `metrics` query. Every operation here is a read-only query, so each opts in to the kit's
  * transient retry. Failures fold into one {@link RailwayApiError} whose `kind` drives the poller.
  */
-import { Array as Arr, Duration, Effect, Option, Order, Record as Rec, Schema, String as Str } from "effect"
+import {
+	Number as Num,
+	DateTime as DT,
+	Array as Arr,
+	Duration,
+	Effect,
+	Option,
+	Order,
+	Record as Rec,
+	Schema,
+	String as Str,
+} from "effect"
 import type { HttpClient } from "effect/http"
 import { RailwayApiError } from "./errors"
 
@@ -259,7 +270,7 @@ const workspaceProjects = (
 						kind: "upstream",
 						peerService: "railway",
 						operation: "listing projects",
-						detail: `more than ${MAX_PROJECT_PAGES * PROJECT_PAGE_SIZE} projects in one workspace`,
+						detail: `more than ${Num.multiply(MAX_PROJECT_PAGES, PROJECT_PAGE_SIZE)} projects in one workspace`,
 					}),
 				)
 			: query(
@@ -284,7 +295,7 @@ const workspaceProjects = (
 										operation: "listing projects",
 									}),
 								)
-							: page(cursor, all, pages + 1)
+							: page(cursor, all, Num.increment(pages))
 					}),
 				)
 	return page(null, [], 0)
@@ -434,8 +445,8 @@ export const fetchEnvironmentMetrics = (
 		ENVIRONMENT_METRICS,
 		{
 			environmentId: window.environmentId,
-			startDate: new Date(window.startMs).toISOString(),
-			endDate: new Date(window.endMs).toISOString(),
+			startDate: DT.formatIso(DT.makeUnsafe(window.startMs)),
+			endDate: DT.formatIso(DT.makeUnsafe(window.endMs)),
 			sampleRateSeconds: window.sampleRateSeconds,
 			averagingWindowSeconds: window.sampleRateSeconds,
 			groupBy: ["SERVICE_ID", "DEPLOYMENT_INSTANCE_ID"],

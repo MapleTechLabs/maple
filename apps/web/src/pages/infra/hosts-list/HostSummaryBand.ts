@@ -4,6 +4,7 @@
  * The fleet split by busiest resource (Effect UI), as `page/infra/hosts/list/view-band`, with
  * Saturated, Elevated and Stopped reporting as scope buttons.
  */
+import * as Num from "effect/Number"
 import type { Html } from "effect/ui/html"
 import { TONE_FILL } from "@maple/ui/lib/tone"
 import { countHostScopes, type HostScope } from "./derive"
@@ -21,7 +22,10 @@ export type HostSummaryBandOptions<M> = Readonly<{
 
 export const HostSummaryBand = <M>(h: Html.H<M>, options: HostSummaryBandOptions<M>) => {
 	const counts = countHostScopes(options.hosts, options.referenceTime)
-	const healthy = Math.max(counts.total - counts.saturated - counts.elevated, 0)
+	const healthy = Num.ReducerMax.combine(
+		Num.subtract(Num.subtract(counts.total, counts.saturated), counts.elevated),
+		0,
+	)
 	return FleetBand(h, {
 		total: counts.total,
 		noun: "host",

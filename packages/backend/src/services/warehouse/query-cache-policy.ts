@@ -1,4 +1,4 @@
-import { Array as Arr } from "effect"
+import { Number as Num, Array as Arr } from "effect"
 import type { QueryEngineExecuteRequest } from "@maple/domain/query-engine"
 import { computeBucketSeconds, parseWarehouseDateTime } from "@maple/query-engine"
 import {
@@ -36,7 +36,7 @@ export function selectQueryCachePath(
 	}
 	if (!enabled) return { kind: "blob", reason: "bucket_cache_disabled" } as const
 	const bucketSeconds = query.bucketSeconds ?? computeBucketSeconds(startMs, endMs)
-	if (endMs - startMs < bucketSeconds * 1000) {
+	if (Num.subtract(endMs, startMs) < Num.multiply(bucketSeconds, 1000)) {
 		return { kind: "blob", reason: "range_below_one_bucket" } as const
 	}
 
@@ -100,7 +100,9 @@ export function blobCacheOptions(
 	}
 	const registered = forRegisteredQuery(request, (definition, input) => {
 		const declared = resolveQueryDefinitionCache(definition, input, nowMs)
-		const policy = isTimeBucketQueryCachePolicy(declared) ? declared.fallback : declared
+		const policy = isTimeBucketQueryCachePolicy(declared)
+			? { ...declared.fallback, snapWindowSeconds: 0 }
+			: declared
 		if (!policy) return undefined
 		return {
 			key: buildDirectRouteCacheKey(
@@ -117,8 +119,11 @@ export function blobCacheOptions(
 
 	const kind = request.query.kind
 	const policy = kind === "breakdown" || kind === "sparklines" ? timeRangeCache(request, nowMs) : undefined
+	// A shifted window can change the first row or the chart's bucket grid.
+	const snap =
+		kind === "list" || kind === "timeseries" || kind === "sparklines" ? 0 : policy?.snapWindowSeconds
 	return {
-		key: buildCacheKey(orgId, dataScopeKey, request, policy?.snapWindowSeconds),
+		key: buildCacheKey(orgId, dataScopeKey, request, snap),
 		ttlSeconds: policy?.ttlSeconds ?? cacheTtlForQueryKind(kind),
 	}
 }

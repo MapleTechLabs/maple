@@ -5,7 +5,7 @@ import type {
 } from "@maple/web-data/warehouse/cloudflare-infra"
 import { shortId } from "@maple/ui/lib/ids"
 import type { ChartEventMarker } from "./chart-event-marker"
-import { Array as Arr, Order, Record as Rec, String as Str } from "effect"
+import { Number as Num, DateTime, Option, Array as Arr, Order, Record as Rec, String as Str } from "effect"
 
 type StripRow = { bucket: string; attributeValue: string; value: number }
 
@@ -53,16 +53,16 @@ export function workerOutcomeTotals(
 	buckets: ReadonlyArray<CloudflareWorkerOutcomeBucket>,
 ): WorkerOutcomeTotals {
 	const counts = new Map<string, number>()
-	for (const b of buckets) counts.set(b.status, (counts.get(b.status) ?? 0) + b.requests)
+	for (const b of buckets) counts.set(b.status, Num.sum(counts.get(b.status) ?? 0, b.requests))
 	const byStatus = Arr.sort(
 		Arr.map([...counts], ([status, count]) => ({ status, count })),
 		Order.flip(Order.mapInput(Order.Number, (row: { readonly count: number }) => row.count)),
 	)
-	const invocations = Arr.reduce(byStatus, 0, (acc, row) => acc + row.count)
+	const invocations = Arr.reduce(byStatus, 0, (acc, row) => Num.sum(acc, row.count))
 	return {
 		invocations,
 		byStatus,
-		failures: invocations - (counts.get("success") ?? 0),
+		failures: Num.subtract(invocations, counts.get("success") ?? 0),
 		exceptions: counts.get("scriptThrewException") ?? 0,
 	}
 }
@@ -70,7 +70,7 @@ export function workerOutcomeTotals(
 /** All invocations per bucket, one line. */
 export function invocationRows(buckets: ReadonlyArray<CloudflareWorkerOutcomeBucket>): StripRow[] {
 	const totals = new Map<string, number>()
-	for (const b of buckets) totals.set(b.bucket, (totals.get(b.bucket) ?? 0) + b.requests)
+	for (const b of buckets) totals.set(b.bucket, Num.sum(totals.get(b.bucket) ?? 0, b.requests))
 	return Arr.map([...totals], ([bucket, value]) => ({ bucket, attributeValue: "", value }))
 }
 
@@ -131,10 +131,18 @@ export function deployMarkers(
 	windowStartIso: string,
 	bucketSeconds: number,
 ): ChartEventMarker[] {
-	const openedAt = new Date(windowStartIso).getTime() + bucketSeconds * 1000
+	const openedAt = Num.sum(
+		Option.getOrUndefined(DateTime.make(windowStartIso))?.epochMilliseconds ?? Number.NaN,
+		Num.multiply(bucketSeconds, 1000),
+	)
 	return Arr.map(
 		Arr.sort(
-			Arr.filter(releases, (release) => new Date(release.firstSeen).getTime() > openedAt),
+			Arr.filter(
+				releases,
+				(release) =>
+					(Option.getOrUndefined(DateTime.make(release.firstSeen))?.epochMilliseconds ??
+						Number.NaN) > openedAt,
+			),
 			Order.mapInput(
 				Order.make<string>((a, b) => Str.localeCompare(b)(a)),
 				(release: (typeof releases)[number]) => release.firstSeen,
@@ -155,5 +163,5 @@ export function deployMarkers(
  */
 export function untracedExceptions(exceptions: number, tracedErrors: number | null): number | null {
 	if (tracedErrors === null || exceptions === 0) return null
-	return tracedErrors < exceptions / 2 ? exceptions - tracedErrors : null
+	return tracedErrors < Num.divideUnsafe(exceptions, 2) ? Num.subtract(exceptions, tracedErrors) : null
 }

@@ -7,7 +7,17 @@ import { writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { isDeepStrictEqual, parseArgs } from "node:util"
-import { Arbitrary, Effect, Option, Ref, Schema, Array as Arr, String as Str } from "effect"
+import {
+	Number as Num,
+	DateTime,
+	Arbitrary,
+	Effect,
+	Option,
+	Ref,
+	Schema,
+	Array as Arr,
+	String as Str,
+} from "effect"
 import { isJsonObject, member, runCase, type FixtureCase } from "../src/conformance"
 import { fuzzCase } from "../src/fuzz-arbitraries"
 
@@ -38,7 +48,7 @@ const oracle = spawn(oraclePath, { stdio: ["pipe", "pipe", "inherit"] })
 async function* lines(stream: AsyncIterable<string>) {
 	let pending = ""
 	for await (const chunk of stream) {
-		const parts = Str.split("\n")(pending + chunk)
+		const parts = Str.split("\n")(`${pending}${chunk}`)
 		pending = parts.pop() ?? ""
 		yield* parts
 	}
@@ -64,7 +74,7 @@ const clip = (value: Schema.Json | undefined, at = 0) => {
 		typeof value === "string" ? value : Option.getOrElse(encodeJsonOption(value), () => "undefined")
 	return text.length <= 160
 		? text
-		: `…${Str.slice(Math.max(0, at - 60), at + 100)(text)}… (${text.length} chars)`
+		: `…${Str.slice(Num.ReducerMax.combine(0, Num.subtract(at, 60)), Num.sum(at, 100))(text)}… (${text.length} chars)`
 }
 
 /** The first path where the two outcomes differ, with both sides clipped around it. */
@@ -98,12 +108,12 @@ const exercised = (fixture: FixtureCase, outcome: Schema.Json): Exercised => {
 	if (member(outcome, "dropped") === true) return "dropped"
 	return Str.includes("REDACTED")(output) ||
 		Str.includes("hash:")(output) ||
-		output.length < input.length - 60
+		output.length < Num.subtract(input.length, 60)
 		? "redacted"
 		: "untouched"
 }
 
-const seed = args.seed ?? String(Date.now())
+const seed = args.seed ?? String(DateTime.nowUnsafe().epochMilliseconds)
 const runs = Number(args.runs)
 console.log(`ingest rules differential fuzz: ${runs} cases, seed ${seed}`)
 
@@ -119,8 +129,8 @@ const result = await Effect.runPromise(
 				const nearCap = encodeJson(fixture.input).length > 16_000 ? 1 : 0
 				yield* Ref.update(coverage, (counts) => ({
 					...counts,
-					[kind]: counts[kind] + 1,
-					scanCap: counts.scanCap + nearCap,
+					[kind]: Num.increment(counts[kind]),
+					scanCap: Num.sum(counts.scanCap, nearCap),
 				}))
 				return isDeepStrictEqual(remote, ts)
 			}),

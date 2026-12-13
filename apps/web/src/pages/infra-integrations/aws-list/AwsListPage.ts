@@ -11,7 +11,7 @@ import { Icon } from "@maple/views/kit/Icon"
 import { HStack } from "@maple/views/kit/Stack"
 import { Typography } from "@maple/views/kit/Typography"
 import { vstackClass } from "@maple/views/kit/stack.helpers"
-import { Array as Arr } from "effect"
+import { Number as Num, Array as Arr } from "effect"
 import { AsyncResult } from "effect/reactivity"
 import { resourceViews } from "../model/aws/derive"
 import { AppRoute, hrefOf } from "../../../route"
@@ -84,7 +84,7 @@ export const AwsListPageNoDeps = AwsListDef.make({
 		ClickedRetryStatus: ($) => $.run(RetryAwsStatus.make({})),
 		// The window re-reads up to now; a custom range cannot move, so its reads refetch too.
 		ClickedReload: ($) => {
-			const refreshVersion = $.model.refreshVersion + 1
+			const refreshVersion = Num.increment($.model.refreshVersion)
 			return $.evolve({ refreshVersion, isReloading: true })
 				.run(RefreshAwsInfra.make({}))
 				.run(CompleteAwsReloadSpin.make({ version: refreshVersion }))

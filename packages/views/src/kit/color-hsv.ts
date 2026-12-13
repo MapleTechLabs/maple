@@ -1,11 +1,12 @@
-import { Array as Arr, Option, String as Str } from "effect"
+import { Number as Num, Array as Arr, Option, String as Str } from "effect"
 
 /** HSV and `#rrggbb` for the colour picker: hue in degrees 0 to 360, saturation and value 0 to 1. */
 export type Hsv = Readonly<{ hue: number; saturation: number; value: number }>
 
 const HEX = /^#?([0-9a-f]{3}|[0-9a-f]{6})$/i
 
-const clamp = (value: number, min: number, max: number): number => Math.min(max, Math.max(min, value))
+const clamp = (value: number, min: number, max: number): number =>
+	Num.ReducerMin.combine(max, Num.ReducerMax.combine(min, value))
 
 /** `#abc`, `abc` or `#AABBCC` as lower-case `#aabbcc`; anything else is none. */
 export const normalizeHex = (text: string): Option.Option<string> => {
@@ -15,7 +16,7 @@ export const normalizeHex = (text: string): Option.Option<string> => {
 	const full =
 		digits.length === 3
 			? Arr.join(
-					Arr.map(Str.split(digits, ""), (digit) => digit + digit),
+					Arr.map(Str.split(digits, ""), (digit) => `${digit}${digit}`),
 					"",
 				)
 			: digits
@@ -23,15 +24,15 @@ export const normalizeHex = (text: string): Option.Option<string> => {
 }
 
 const channel = (unit: number): string =>
-	Str.padStart(2, "0")(Math.round(clamp(unit, 0, 1) * 255).toString(16))
+	Str.padStart(2, "0")(Num.round(Num.multiply(clamp(unit, 0, 1), 255), 0).toString(16))
 
 export const hsvToHex = ({ hue, saturation, value }: Hsv): string => {
 	const s = clamp(saturation, 0, 1)
 	const v = clamp(value, 0, 1)
-	const sector = (((hue % 360) + 360) % 360) / 60
-	const chroma = v * s
-	const x = chroma * (1 - Math.abs((sector % 2) - 1))
-	const m = v - chroma
+	const sector = Num.divideUnsafe(Num.remainder(Num.sum(Num.remainder(hue, 360), 360), 360), 60)
+	const chroma = Num.multiply(v, s)
+	const x = Num.multiply(chroma, Num.subtract(1, Math.abs(Num.decrement(Num.remainder(sector, 2)))))
+	const m = Num.subtract(v, chroma)
 	const [r, g, b] =
 		sector < 1
 			? [chroma, x, 0]
@@ -44,7 +45,7 @@ export const hsvToHex = ({ hue, saturation, value }: Hsv): string => {
 						: sector < 5
 							? [x, 0, chroma]
 							: [chroma, 0, x]
-	return `#${channel(r + m)}${channel(g + m)}${channel(b + m)}`
+	return `#${channel(Num.sum(r, m))}${channel(Num.sum(g, m))}${channel(Num.sum(b, m))}`
 }
 
 /**
@@ -53,20 +54,24 @@ export const hsvToHex = ({ hue, saturation, value }: Hsv): string => {
  */
 export const hexToHsv = (text: string, previous?: Hsv): Option.Option<Hsv> =>
 	Option.map(normalizeHex(text), (hex) => {
-		const at = (start: number) => Number.parseInt(Str.slice(start, start + 2)(hex), 16) / 255
+		const at = (start: number) =>
+			Num.divideUnsafe(Number.parseInt(Str.slice(start, Num.sum(start, 2))(hex), 16), 255)
 		const r = at(1)
 		const g = at(3)
 		const b = at(5)
-		const max = Math.max(r, g, b)
-		const delta = max - Math.min(r, g, b)
+		const max = Num.ReducerMax.combineAll([r, g, b])
+		const delta = Num.subtract(max, Num.ReducerMin.combineAll([r, g, b]))
 		const hue =
 			delta === 0
 				? (previous?.hue ?? 0)
 				: max === r
-					? (60 * ((g - b) / delta) + 360) % 360
+					? Num.remainder(
+							Num.sum(Num.multiply(60, Num.divideUnsafe(Num.subtract(g, b), delta)), 360),
+							360,
+						)
 					: max === g
-						? 60 * ((b - r) / delta + 2)
-						: 60 * ((r - g) / delta + 4)
-		const saturation = max === 0 ? (previous?.saturation ?? 0) : delta / max
+						? Num.multiply(60, Num.sum(Num.divideUnsafe(Num.subtract(b, r), delta), 2))
+						: Num.multiply(60, Num.sum(Num.divideUnsafe(Num.subtract(r, g), delta), 4))
+		const saturation = max === 0 ? (previous?.saturation ?? 0) : Num.divideUnsafe(delta, max)
 		return { hue, saturation, value: max }
 	})

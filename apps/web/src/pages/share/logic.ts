@@ -8,7 +8,7 @@ import { encodeJson } from "@maple/views/data/request-key"
 import { TimeRangeSchema } from "@maple/domain/http"
 import { resolveTimeRangeWindow } from "@maple/query-client"
 import { presetLabel } from "@maple/ui/lib/time-preset"
-import { Array as Arr, Option, Record as Rec, Schema } from "effect"
+import { Number as Num, Array as Arr, Option, Record as Rec, Schema } from "effect"
 import { resolveRefreshIntervalSeconds, variableValuesFromSearch } from "../../route/dashboard-controls"
 import { validTimeZone } from "../../platform/time-zone"
 import type {
@@ -145,9 +145,12 @@ export const flush = (model: ShareModel, inputs: FlushInputs): Step => {
 				),
 			},
 			queuedBatches: [...liveBatches(model.queuedBatches, requested), ...rest],
-			sentBatchId: first === undefined ? model.sentBatchId : model.sentBatchId + 1,
+			sentBatchId: first === undefined ? model.sentBatchId : Num.increment(model.sentBatchId),
 		},
-		fetch: first === undefined ? null : { token: inputs.token, batchId: model.sentBatchId + 1, ...first },
+		fetch:
+			first === undefined
+				? null
+				: { token: inputs.token, batchId: Num.increment(model.sentBatchId), ...first },
 	}
 }
 
@@ -192,12 +195,12 @@ export const completeBatch = (model: ShareModel, token: string, answer: BatchAns
 		model: {
 			...model,
 			queuedBatches: isCurrent ? rest : model.queuedBatches,
-			sentBatchId: next === undefined ? model.sentBatchId : model.sentBatchId + 1,
+			sentBatchId: next === undefined ? model.sentBatchId : Num.increment(model.sentBatchId),
 			// A batch whose widgets all moved on is skipped whole, its variables included.
 			variables: live.length > 0 && variables !== undefined ? variables : model.variables,
 			failedKeys,
 			states: { ...model.states, ...Rec.fromEntries(live) },
 		},
-		fetch: next === undefined ? null : { token, batchId: model.sentBatchId + 1, ...next },
+		fetch: next === undefined ? null : { token, batchId: Num.increment(model.sentBatchId), ...next },
 	}
 }

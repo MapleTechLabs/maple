@@ -1,5 +1,5 @@
 import { afterEach, assert, describe, it } from "@effect/vitest"
-import { ConfigProvider, Effect, Layer, Schema, String as Str, Clock } from "effect"
+import { DateTime, ConfigProvider, Effect, Layer, Schema, String as Str, Clock } from "effect"
 import { InvestigationFreeformSubject, InvestigationId, OrgId } from "@maple/domain/http"
 import * as PG from "@maple-dev/effect-orm/postgres"
 import { AiTriageSettings, Investigations } from "@maple/db/tables"
@@ -57,7 +57,7 @@ const seedSettings = (maxRunsPerDay: number, maxPassesPerDay: number) =>
 					enabled: true,
 					maxRunsPerDay,
 					maxPassesPerDay,
-					updatedAt: Date.now(),
+					updatedAt: DateTime.nowUnsafe().epochMilliseconds,
 				}),
 			),
 		)

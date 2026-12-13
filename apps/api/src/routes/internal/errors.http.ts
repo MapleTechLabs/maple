@@ -1,6 +1,6 @@
 import { HttpApiBuilder } from "effect/http-api"
 import { CurrentTenant, ErrorForbiddenError, MapleInternalApi } from "@maple/domain/http"
-import { Effect } from "effect"
+import { Number as Num, Effect } from "effect"
 import { ErrorActorsService } from "@maple/backend/services/errors/ErrorActorsService"
 import { ErrorGroupingService } from "@maple/backend/services/errors/ErrorGroupingService"
 import { ErrorIssueMergeService } from "@maple/backend/services/errors/ErrorIssueMergeService"
@@ -55,7 +55,7 @@ export const HttpErrorsLive = HttpApiBuilder.group(MapleInternalApi, "errors", (
 					const actor = yield* actors.ensureUserActor(tenant.orgId, tenant.userId)
 					const leaseDurationMs =
 						payload.leaseDurationSeconds !== undefined
-							? payload.leaseDurationSeconds * 1000
+							? Num.multiply(payload.leaseDurationSeconds, 1000)
 							: undefined
 					yield* Effect.annotateCurrentSpan({
 						orgId: tenant.orgId,

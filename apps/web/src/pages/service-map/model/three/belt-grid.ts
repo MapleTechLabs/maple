@@ -1,4 +1,4 @@
-import { Array as Arr, Order } from "effect"
+import { Number as Num, Array as Arr, Order } from "effect"
 import type { SpatialLayout } from "./spatial-layout"
 import type { RoutingTopology } from "./factory-routing"
 
@@ -8,12 +8,12 @@ function lanes(centres: number[]) {
 	const lines = Arr.sort([...new Set(centres)], Order.Number)
 	const result: number[] = []
 	for (const [i, p] of lines.entries()) {
-		const next = lines[i + 1]
-		if (i === 0) result.push(p - 2.1)
+		const next = lines[Num.increment(i)]
+		if (i === 0) result.push(Num.subtract(p, 2.1))
 		result.push(p)
-		if (next === undefined) result.push(p + 2.1)
-		else if (next - p > 5.85) result.push(p + 2.1, next - 2.1)
-		else if (next - p >= 3.55) result.push((next + p) / 2)
+		if (next === undefined) result.push(Num.sum(p, 2.1))
+		else if (Num.subtract(next, p) > 5.85) result.push(Num.sum(p, 2.1), Num.subtract(next, 2.1))
+		else if (Num.subtract(next, p) >= 3.55) result.push(Num.divideUnsafe(Num.sum(next, p), 2))
 	}
 	return result
 }
@@ -43,8 +43,8 @@ function enqueue(frontier: Visit[], visit: Visit) {
 	let lo = 0,
 		hi = frontier.length
 	while (lo < hi) {
-		const mid = (lo + hi) >>> 1
-		if ((frontier[mid]?.score ?? 0) > visit.score) lo = mid + 1
+		const mid = Num.sum(lo, hi) >>> 1
+		if ((frontier[mid]?.score ?? 0) > visit.score) lo = Num.increment(mid)
 		else hi = mid
 	}
 	frontier.splice(lo, 0, visit)
@@ -60,9 +60,9 @@ export function aisleGrid({ positions, districts }: SpatialLayout) {
 	const floor = (x: number) => {
 		let y = 0
 		heights.forEach((height, cx) => {
-			if (Math.abs(x - cx) <= 2.65) y = Math.max(y, height)
+			if (Math.abs(Num.subtract(x, cx)) <= 2.65) y = Num.ReducerMax.combine(y, height)
 		})
-		return y + 0.15
+		return Num.sum(y, 0.15)
 	}
 	const stops = new Map<number, Stop>()
 	const columns = xs.length
@@ -70,21 +70,38 @@ export function aisleGrid({ positions, districts }: SpatialLayout) {
 	const at = (id: number) => {
 		let stop = stops.get(id)
 		if (!stop) {
-			const i = id % columns
+			const i = Num.remainder(id, columns)
 			stop = {
 				id,
 				fringe: Arr.reduce(districts, 4, (min, d) =>
-					Math.min(
+					Num.ReducerMin.combine(
 						min,
-						Math.max(
+						Num.ReducerMax.combineAll([
 							0,
-							Math.abs((xs[i] ?? 0) - d.position[0]) - d.width / 2 - 1.6,
-							Math.abs((zs[Math.floor(id / columns)] ?? 0) - d.position[2]) - d.depth / 2 - 1.6,
-						),
+							Num.subtract(
+								Num.subtract(
+									Math.abs(Num.subtract(xs[i] ?? 0, d.position[0])),
+									Num.divideUnsafe(d.width, 2),
+								),
+								1.6,
+							),
+							Num.subtract(
+								Num.subtract(
+									Math.abs(
+										Num.subtract(
+											zs[Math.floor(Num.divideUnsafe(id, columns))] ?? 0,
+											d.position[2],
+										),
+									),
+									Num.divideUnsafe(d.depth, 2),
+								),
+								1.6,
+							),
+						]),
 					),
 				),
 				x: xs[i] ?? 0,
-				z: zs[Math.floor(id / columns)] ?? 0,
+				z: zs[Math.floor(Num.divideUnsafe(id, columns))] ?? 0,
 				y: levels[i] ?? 0,
 				turn: false,
 				neighbours: new Set(),
@@ -98,12 +115,13 @@ export function aisleGrid({ positions, districts }: SpatialLayout) {
 	for (const [name, [x, , z]] of nodes) {
 		const col = xs.indexOf(x),
 			row = zs.indexOf(z)
-		centres.set(name, row * columns + col)
+		centres.set(name, Num.sum(Num.multiply(row, columns), col))
 		// Reserve the whole pad, including room for the rails and elbows.
 		for (const [i, cx] of xs.entries()) {
-			if (Math.abs(cx - x) >= 1.76) continue
+			if (Math.abs(Num.subtract(cx, x)) >= 1.76) continue
 			for (const [j, cz] of zs.entries()) {
-				if (Math.abs(cz - z) < 1.76) at(j * columns + i).owner = name
+				if (Math.abs(Num.subtract(cz, z)) < 1.76)
+					at(Num.sum(Num.multiply(j, columns), i)).owner = name
 			}
 		}
 	}
@@ -114,7 +132,14 @@ export function aisleGrid({ positions, districts }: SpatialLayout) {
 		if (start === undefined || end === undefined) return []
 		const a = at(start),
 			b = at(end)
-		if (start === end) return [a, at(start + 1), at(start + 1 + columns), at(start + columns), a]
+		if (start === end)
+			return [
+				a,
+				at(Num.increment(start)),
+				at(Num.sum(Num.increment(start), columns)),
+				at(Num.sum(start, columns)),
+				a,
+			]
 		const frontier: Visit[] = [{ stop: a, previous: null, cost: 0, score: 0 }]
 		const costs = new Map<number, number>()
 
@@ -129,14 +154,16 @@ export function aisleGrid({ positions, districts }: SpatialLayout) {
 				return route.reverse()
 			}
 			const horizontal = previous?.stop.z === stop.z
-			if (cost > (costs.get(2 * id + Number(horizontal)) ?? Infinity)) continue
+			if (cost > (costs.get(Num.sum(Num.multiply(2, id), Number(horizontal))) ?? Infinity)) continue
 			for (const offset of [1, -1, columns, -columns]) {
-				const next = id + offset
+				const next = Num.sum(id, offset)
 				const alongX = Math.abs(offset) === 1
 				if (
 					next < 0 ||
-					next >= columns * zs.length ||
-					(alongX && Math.floor(next / columns) !== Math.floor(id / columns))
+					next >= Num.multiply(columns, zs.length) ||
+					(alongX &&
+						Math.floor(Num.divideUnsafe(next, columns)) !==
+							Math.floor(Num.divideUnsafe(id, columns)))
 				)
 					continue
 				const to = at(next)
@@ -144,7 +171,10 @@ export function aisleGrid({ positions, districts }: SpatialLayout) {
 				if (to.owner !== undefined && to.owner !== edge.source && to.owner !== edge.target) continue
 				const bend = previous !== null && horizontal !== alongX
 				if (bend && stop.owner !== undefined) continue
-				const length = Math.abs(stop.x - to.x) + Math.abs(stop.z - to.z)
+				const length = Num.sum(
+					Math.abs(Num.subtract(stop.x, to.x)),
+					Math.abs(Num.subtract(stop.z, to.z)),
+				)
 				const shared = stop.traffic.get(to)
 				const related =
 					shared !== undefined && (shared.source === edge.source || shared.target === edge.target)
@@ -152,18 +182,26 @@ export function aisleGrid({ positions, districts }: SpatialLayout) {
 				// unrelated lane, and a head-on encounter above either.
 				const rate = related ? 0.55 : to.traffic.has(stop) ? 60 : shared ? 5 : 1
 				const crossing = to !== b && to.neighbours.size > 0 && !to.neighbours.has(stop)
-				const distance =
-					cost + length * (rate + to.fringe * 0.85) + (bend ? 1.18 : 0) + (crossing ? 2.45 : 0)
-				const key = next * 2 + Number(alongX)
+				const distance = Num.sum(
+					Num.sum(
+						Num.sum(cost, Num.multiply(length, Num.sum(rate, Num.multiply(to.fringe, 0.85)))),
+						bend ? 1.18 : 0,
+					),
+					crossing ? 2.45 : 0,
+				)
+				const key = Num.sum(Num.multiply(next, 2), Number(alongX))
 				if (distance >= (costs.get(key) ?? Infinity)) continue
 				costs.set(key, distance)
 
-				const remaining = Math.abs(b.x - to.x) + Math.abs(b.z - to.z)
+				const remaining = Num.sum(
+					Math.abs(Num.subtract(b.x, to.x)),
+					Math.abs(Num.subtract(b.z, to.z)),
+				)
 				enqueue(frontier, {
 					stop: to,
 					previous: current,
 					cost: distance,
-					score: distance + remaining,
+					score: Num.sum(distance, remaining),
 				})
 			}
 		}
@@ -171,13 +209,22 @@ export function aisleGrid({ positions, districts }: SpatialLayout) {
 		// Keep it connected even if the only available path passes under a pad.
 		return a.x === b.x || a.z === b.z
 			? [a, b]
-			: [a, at(Math.floor(start / columns) * columns + (end % columns)), b]
+			: [
+					a,
+					at(
+						Num.sum(
+							Num.multiply(Math.floor(Num.divideUnsafe(start, columns)), columns),
+							Num.remainder(end, columns),
+						),
+					),
+					b,
+				]
 	}
 	return (edge: Edge) => {
 		const route = path(edge)
 		for (const [i, stop] of route.entries()) {
-			const prev = route[i - 1],
-				next = route[i + 1]
+			const prev = route[Num.decrement(i)],
+				next = route[Num.increment(i)]
 			if (prev && next && prev.x !== next.x && prev.z !== next.z) stop.turn = true
 			if (!next) continue
 			stop.neighbours.add(next)

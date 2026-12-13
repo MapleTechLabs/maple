@@ -3,7 +3,7 @@
 /** A panel's scope chips (Effect UI), as the Foldkit `cloudflare/zone/view-scope`. */
 import type { Html } from "effect/ui/html"
 import { HStack } from "@maple/views/kit/Stack"
-import { Array as Arr, String as Str } from "effect"
+import { Number as Num, Array as Arr, String as Str } from "effect"
 import {
 	activeFilterChips,
 	type CloudflareFilterKey,
@@ -16,7 +16,7 @@ import { ScopeChip } from "../../../kit/ScopeChip"
 const listNames = (keys: ReadonlyArray<CloudflareFilterKey>): string => {
 	const names = Arr.map(keys, (key) => Str.toLowerCase(FILTER_SECTION_LABEL[key]))
 	if (names.length <= 1) return names[0] ?? ""
-	return `${Arr.join(names.slice(0, -1), ", ")} and ${names[names.length - 1]}`
+	return `${Arr.join(names.slice(0, -1), ", ")} and ${names[Num.decrement(names.length)]}`
 }
 
 export type PanelScopeOptions = Readonly<{
@@ -51,7 +51,7 @@ export const PanelScope = <M>(h: Html.H<M>, options: PanelScopeOptions) => {
 	const explanation = { id: options.id, text: panelScopeExplanation(options) }
 	if (honored.length === 0) return ScopeChip(h, { tone: "muted", explanation }).children("zone-wide")
 	const shown = honored.slice(0, 2)
-	const extra = honored.length - shown.length
+	const extra = Num.subtract(honored.length, shown.length)
 	return HStack(h, { gap: "1", inline: true, as: "span" }).children(
 		...Arr.map(shown, (chip) =>
 			ScopeChip(h, { className: "max-w-[20ch] truncate" }).children(chip.label),

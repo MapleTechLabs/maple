@@ -56,12 +56,16 @@ export const resize = (
 	delta: number,
 ): ReadonlyArray<number> => {
 	const before = layout[handleIndex]
-	const after = layout[handleIndex + 1]
+	const after = layout[Number.increment(handleIndex)]
 	if (before === undefined || after === undefined) return layout
-	const total = before + after
-	const next = precise(Number.clamp(before + delta, { minimum: 0, maximum: total }))
+	const total = Number.sum(before, after)
+	const next = precise(Number.clamp(Number.sum(before, delta), { minimum: 0, maximum: total }))
 	return Array.map(layout, (size, index) =>
-		index === handleIndex ? next : index === handleIndex + 1 ? precise(total - next) : size,
+		index === handleIndex
+			? next
+			: index === Number.increment(handleIndex)
+				? precise(Number.subtract(total, next))
+				: size,
 	)
 }
 
@@ -127,7 +131,12 @@ export const resizeDrags = (element: Element, orientation: Orientation): Stream.
 					const position = isHorizontal ? event.clientX : event.clientY
 					Queue.offerUnsafe(
 						queue,
-						Message.Dragged({ deltaPercent: ((position - drag.start) / drag.size) * 100 }),
+						Message.Dragged({
+							deltaPercent: Number.multiply(
+								Number.divideUnsafe(Number.subtract(position, drag.start), drag.size),
+								100,
+							),
+						}),
 					)
 				}
 				const onUp = () => {
@@ -143,7 +152,7 @@ export const resizeDrags = (element: Element, orientation: Orientation): Stream.
 					if (handleIndex === -1) return
 					const box = element.getBoundingClientRect()
 					drag.start = isHorizontal ? event.clientX : event.clientY
-					drag.size = Math.max(1, isHorizontal ? box.width : box.height)
+					drag.size = Number.ReducerMax.combine(1, isHorizontal ? box.width : box.height)
 					drag.isActive = true
 					event.preventDefault()
 					Queue.offerUnsafe(queue, Message.StartedDrag({ handleIndex }))

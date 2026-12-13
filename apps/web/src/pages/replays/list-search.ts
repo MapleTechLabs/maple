@@ -1,7 +1,7 @@
 // The `/replays` list's search: the filter inputs its reads send, and the edits its controls make.
 import type { SessionTag } from "@maple/domain/query-engine"
 import { formatCompact } from "@maple/views/kit/filters/range-format"
-import { Array as Arr, String as Str } from "effect"
+import { Number as Num, Array as Arr, String as Str } from "effect"
 import type { TimeWindow } from "../../data/time-range"
 import type { ReplaysSearch } from "../../route/search"
 import { isQualityTier, nextTagSelection, sessionTagsFromSearch } from "./session-tags"
@@ -37,10 +37,10 @@ export const filterInputs = (search: Search, window: TimeWindow) => ({
 	search: search.q,
 	pagePath: search.page,
 	tags: sessionTagsFromSearch(search.tags),
-	durationMinMs: search.durationMin !== undefined ? search.durationMin * 1000 : undefined,
-	durationMaxMs: search.durationMax !== undefined ? search.durationMax * 1000 : undefined,
-	activeTimeMinMs: search.activeMin !== undefined ? search.activeMin * 1000 : undefined,
-	activeTimeMaxMs: search.activeMax !== undefined ? search.activeMax * 1000 : undefined,
+	durationMinMs: search.durationMin !== undefined ? Num.multiply(search.durationMin, 1000) : undefined,
+	durationMaxMs: search.durationMax !== undefined ? Num.multiply(search.durationMax, 1000) : undefined,
+	activeTimeMinMs: search.activeMin !== undefined ? Num.multiply(search.activeMin, 1000) : undefined,
+	activeTimeMaxMs: search.activeMax !== undefined ? Num.multiply(search.activeMax, 1000) : undefined,
 })
 
 const withTags = (search: Search, tags: ReadonlyArray<string>): Search => ({

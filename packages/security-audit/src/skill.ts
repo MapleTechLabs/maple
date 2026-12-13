@@ -5,7 +5,7 @@
  * in bold, or the heading text before any parenthetical qualifier.
  */
 import { SKILL_FILES, type SkillFileName } from "./skill-files.generated"
-import { Array as Arr, Brand, Option, Record as Rec, String as Str } from "effect"
+import { Number as Num, Array as Arr, Brand, Option, Record as Rec, String as Str } from "effect"
 
 export type { SkillFileName }
 
@@ -73,7 +73,7 @@ const ordinaryBlocks = (): ReadonlyArray<SkillBlock> => {
 		ref: SkillBlockRef(`${ATTACK_CLASSES_FILE}#${start.name}`),
 		file: ATTACK_CLASSES_FILE,
 		name: start.name,
-		text: slice(lines, start.index, starts[i + 1]?.index ?? lines.length),
+		text: slice(lines, start.index, starts[Num.increment(i)]?.index ?? lines.length),
 	}))
 }
 
@@ -88,7 +88,7 @@ const companionBlocks = (file: SkillFileName): ReadonlyArray<SkillBlock> => {
 		ref: SkillBlockRef(`${file}#${start.name}`),
 		file,
 		name: start.name,
-		text: slice(lines, start.index, starts[i + 1]?.index ?? lines.length),
+		text: slice(lines, start.index, starts[Num.increment(i)]?.index ?? lines.length),
 	}))
 }
 
@@ -125,7 +125,8 @@ export const companionBlockRefs = (file: SkillFileName): ReadonlyArray<SkillBloc
 const lookupKey = (ref: string): string => {
 	const [file, name] = Option.match(Str.indexOf("#")(ref), {
 		onNone: () => [ref, ""] as const,
-		onSome: (at) => [Str.slice(0, at)(ref), nameBeforeQualifier(Str.slice(at + 1)(ref))] as const,
+		onSome: (at) =>
+			[Str.slice(0, at)(ref), nameBeforeQualifier(Str.slice(Num.increment(at))(ref))] as const,
 	})
 	return Str.toLowerCase(`${Str.trim(file)}#${Str.replace(/\s+/g, " ")(name)}`)
 }
@@ -154,7 +155,7 @@ export const isCompanionRequiredSection = (ref: SkillBlockRef): boolean =>
 
 /** The first `search` in `text` at or after `from`, as an index into the whole of `text`. */
 const indexFrom = (text: string, search: string, from: number): Option.Option<number> =>
-	Option.map(Str.indexOf(search)(Str.slice(from)(text)), (at) => at + from)
+	Option.map(Str.indexOf(search)(Str.slice(from)(text)), (at) => Num.sum(at, from))
 
 /** A companion's `When to use this file` guidance, which reconnaissance selects against. */
 export const companionWhenToUse = (file: SkillFileName): string => {
@@ -175,7 +176,7 @@ export const fencedBlockAfter = (file: SkillFileName, marker: string): string | 
 	if (Option.isNone(open)) return undefined
 	const bodyStart = Option.match(indexFrom(text, "\n", open.value), {
 		onNone: () => 0,
-		onSome: (newline) => newline + 1,
+		onSome: (newline) => Num.increment(newline),
 	})
 	return Option.match(indexFrom(text, "\n```", bodyStart), {
 		onNone: () => undefined,
@@ -191,7 +192,7 @@ export const sectionText = (file: SkillFileName, heading: string): string | unde
 	const at = found.value
 	const level = /^#+/.exec(heading)?.[0].length ?? 2
 	const next = new RegExp(`\\n#{1,${level}} `, "g")
-	next.lastIndex = at + heading.length
+	next.lastIndex = Num.sum(at, heading.length)
 	const match = next.exec(text)
 	return Str.trimEnd(Str.slice(at, match === null ? undefined : match.index)(text))
 }

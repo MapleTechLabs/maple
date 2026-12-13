@@ -4,6 +4,7 @@
 // rendered (services table, infra tables, service map, chat renderers).
 
 /** Emphasis steps, low → high. Warm-only: nothing is colored for being fine. */
+import * as Num from "effect/Number"
 type LatencyLevel = "quiet" | "nominal" | "elevated" | "slow" | "critical"
 
 /**
@@ -48,14 +49,14 @@ export function latencyLevel(ms: number, scale: LatencyScale = "p95", budgetMs?:
 	if (!Number.isFinite(ms) || ms <= 0) return "quiet"
 	const budget = budgetMs ?? BUDGET_MS[scale]
 	if (!Number.isFinite(budget) || budget <= 0) return "quiet"
-	const ratio = ms / budget
+	const ratio = Num.divideUnsafe(ms, budget)
 	// Indexed loop, not `BREAKS.entries()`: this runs per metric cell per frame
 	// (3 calls x 40 nodes on the service map), so it goes hot fast, and the
 	// iterator-plus-array-destructuring form crashes JavaScriptCore's DFG tier
 	// when it does — EXC_BREAKPOINT in VirtualRegisterAllocationPhase, which
 	// takes the whole WebKit content process down. Plain indexing is also less
 	// work per call.
-	for (let i = 0; i < BREAKS.length; i++) {
+	for (let i = 0; i < BREAKS.length; i = Num.increment(i)) {
 		const limit = BREAKS[i]
 		if (limit !== undefined && ratio < limit) return LEVELS[i] ?? "critical"
 	}

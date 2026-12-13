@@ -1,6 +1,8 @@
 # Deployments from Alchemy: topology and releases
 
-Status: plan, nothing built. Written 2026-12-04 against alchemy `2.0.0-beta.84` and
+For the implemented workflow and local demos, see [Deployment verification](deployment-verification.md).
+
+Original plan written 2026-12-04 against alchemy `2.0.0-beta.84` and
 `@maple-dev/alchemy` 0.8.3.
 
 ## Why

@@ -25,7 +25,7 @@ import {
 import type { ToolPart, UIMessage, UIMessagePart } from "./ui-message"
 import { type PanelHost, RunningClock, ToolNodes, ToolStandalone } from "./view-tool"
 import { hstackClass, vstackClass } from "@maple/views/kit/stack.helpers"
-import { Array as Arr, String as Str } from "effect"
+import { Number as Num, Array as Arr, String as Str } from "effect"
 import type { View } from "effect/ui"
 import type { Html } from "effect/ui/html"
 import { Button } from "@maple/views/kit/Button"
@@ -290,7 +290,7 @@ export const Transcript = <M>(
 		return HStack(h, { align: "center", justify: "center", className: "min-h-0 flex-1 px-4 py-6" })
 			.key("transcript-empty")
 			.children(emptyState())
-	const last = messages[messages.length - 1]
+	const last = messages[Num.decrement(messages.length)]
 	const awaitingFirstToken = host.isLoading && last?.role === "user"
 	const rows = buildTranscriptRows(messages)
 	const readOnlyLabel = host.readOnly === null ? undefined : READ_ONLY_LABEL.get(host.readOnly)
@@ -320,7 +320,7 @@ export const Transcript = <M>(
 								: [scrollerItem(h, "__fallback-diagnosis", false, [host.fallback])],
 							Arr.map(rows, (row) => {
 								if (row.kind === "tool-run") {
-									const lastOfRun = row.messages[row.messages.length - 1]
+									const lastOfRun = row.messages[Num.decrement(row.messages.length)]
 									const thinking =
 										lastOfRun !== undefined &&
 										showsThinkingRow(lastOfRun, host.isLoading, lastOfRun.id === last?.id)

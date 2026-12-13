@@ -6,7 +6,7 @@
  */
 import { parseWarehouseDateTime } from "@maple/query-engine"
 import type { FixtureRule } from "./fake-warehouse"
-import { Array as Arr, Option, String as Str } from "effect"
+import { Number as Num, DateTime, Array as Arr, Option, String as Str } from "effect"
 
 export const PROVIDER_WORLD = {
 	failingZone: "api.example.com",
@@ -26,17 +26,21 @@ const windowOf = (sql: string): { start: number; end: number } => {
 		parseWarehouseDateTime(m[1] ?? ""),
 	)
 	const start = stamps[0] ?? parseWarehouseDateTime("2026-10-01 06:00:00")
-	return { start, end: stamps[1] ?? start + 3_600_000 }
+	return { start, end: stamps[1] ?? Num.sum(start, 3_600_000) }
 }
 
 /** Bucket starts across the window, with the shape `t` in 0..1 for curves. */
 const buckets = (sql: string) => {
 	const { start, end } = windowOf(sql)
-	const step = (end - start) / BUCKETS
-	return Array.from({ length: BUCKETS }, (_, i) => ({ at: start + i * step, t: i / BUCKETS }))
+	const step = Num.divideUnsafe(Num.subtract(end, start), BUCKETS)
+	return Array.from({ length: BUCKETS }, (_, i) => ({
+		at: Num.sum(start, Num.multiply(i, step)),
+		t: Num.divideUnsafe(i, BUCKETS),
+	}))
 }
-const isoZ = (ms: number) => `${Str.slice(0, 19)(new Date(ms).toISOString())}Z`
-const wire = (ms: number) => Str.replace("T", " ")(Str.slice(0, 19)(new Date(ms).toISOString()))
+const isoZ = (ms: number) => `${Str.slice(0, 19)(DateTime.formatIso(DateTime.makeUnsafe(ms)))}Z`
+const wire = (ms: number) =>
+	Str.replace("T", " ")(Str.slice(0, 19)(DateTime.formatIso(DateTime.makeUnsafe(ms))))
 
 interface Zone {
 	readonly name: string
@@ -156,10 +160,10 @@ export const providerFixtureRules = (): FixtureRule[] => [
 			projectName: p.name,
 			serviceName: p.name,
 			requests: p.requests,
-			requests4xx: Math.round(p.requests * 0.03),
-			requests5xx: Math.round(p.requests * p.rate5xx),
-			cacheHits: Math.round(p.requests * 0.4),
-			cacheLookups: Math.round(p.requests * 0.8),
+			requests4xx: Num.round(Num.multiply(p.requests, 0.03), 0),
+			requests5xx: Num.round(Num.multiply(p.requests, p.rate5xx), 0),
+			cacheHits: Num.round(Num.multiply(p.requests, 0.4), 0),
+			cacheLookups: Num.round(Num.multiply(p.requests, 0.8), 0),
 			errorLogs: p.errorLogs,
 			lastSeen: "2026-10-01 11:59:00",
 		})),
@@ -203,7 +207,7 @@ export const providerFixtureRules = (): FixtureRule[] => [
 	{
 		match: (sql) => vercelLogs(sql) && has(sql, "spanId"),
 		rows: Arr.map(Arr.range(1, 40), (i) => ({
-			timestamp: `2026-10-01 11:${Str.padStart(2, "0")(String(58 - i))}:00.000000000`,
+			timestamp: `2026-10-01 11:${Str.padStart(2, "0")(String(Num.subtract(58, i)))}:00.000000000`,
 			body: `Error: connect ETIMEDOUT 10.0.4.${i}:5432`,
 			source: "lambda",
 			traceId: "4bf92f3577b34da6a3ce929d0e0e4736",
@@ -216,41 +220,44 @@ export const providerFixtureRules = (): FixtureRule[] => [
 		rows: Arr.map(ZONES, (zone) => ({
 			serviceName: `cloudflare/${zone.name}`,
 			requests: zone.requests,
-			errors5xx: Math.round(zone.requests * zone.rate5xx),
-			errors4xx: Math.round(zone.requests * 0.02),
-			requests2xx: Math.round(zone.requests * 0.9),
-			requests3xx: Math.round(zone.requests * 0.05),
-			cacheHits: Math.round(zone.requests * 0.7 * zone.cacheHit),
-			cacheableRequests: Math.round(zone.requests * 0.7),
-			bytes: zone.requests * 18_000,
-			visits: Math.round(zone.requests * 0.1),
+			errors5xx: Num.round(Num.multiply(zone.requests, zone.rate5xx), 0),
+			errors4xx: Num.round(Num.multiply(zone.requests, 0.02), 0),
+			requests2xx: Num.round(Num.multiply(zone.requests, 0.9), 0),
+			requests3xx: Num.round(Num.multiply(zone.requests, 0.05), 0),
+			cacheHits: Num.round(Num.multiply(Num.multiply(zone.requests, 0.7), zone.cacheHit), 0),
+			cacheableRequests: Num.round(Num.multiply(zone.requests, 0.7), 0),
+			bytes: Num.multiply(zone.requests, 18_000),
+			visits: Num.round(Num.multiply(zone.requests, 0.1), 0),
 		})),
 	},
 	{
 		match: (sql) => has(sql, "ttfbP95Ms") && !bucketed(sql),
 		rows: Arr.map(ZONES, (zone) => ({
 			serviceName: `cloudflare/${zone.name}`,
-			ttfbP50Ms: zone.ttfbP95 / 3,
+			ttfbP50Ms: Num.divideUnsafe(zone.ttfbP95, 3),
 			ttfbP95Ms: zone.ttfbP95,
-			ttfbP99Ms: zone.ttfbP95 * 1.8,
-			originP50Ms: zone.ttfbP95 / 4,
-			originP95Ms: zone.ttfbP95 * 0.8,
-			originP99Ms: zone.ttfbP95 * 1.5,
+			ttfbP99Ms: Num.multiply(zone.ttfbP95, 1.8),
+			originP50Ms: Num.divideUnsafe(zone.ttfbP95, 4),
+			originP95Ms: Num.multiply(zone.ttfbP95, 0.8),
+			originP99Ms: Num.multiply(zone.ttfbP95, 1.5),
 		})),
 	},
 	{
 		match: (sql) => has(sql, "statusClass") && bucketed(sql),
 		rows: (sql) => {
 			const zone = zoneFor(sql)
-			const per = zone.requests / BUCKETS
+			const per = Num.divideUnsafe(zone.requests, BUCKETS)
 			// 5xx climb in the last third: the incident an agent should find.
 			return Arr.flatMap(buckets(sql), ({ at, t }) => [
-				{ bucket: isoZ(at), statusClass: "2xx", requests: Math.round(per * 0.9) },
-				{ bucket: isoZ(at), statusClass: "4xx", requests: Math.round(per * 0.02) },
+				{ bucket: isoZ(at), statusClass: "2xx", requests: Num.round(Num.multiply(per, 0.9), 0) },
+				{ bucket: isoZ(at), statusClass: "4xx", requests: Num.round(Num.multiply(per, 0.02), 0) },
 				{
 					bucket: isoZ(at),
 					statusClass: "5xx",
-					requests: Math.round(per * zone.rate5xx * (t > 0.66 ? 2.5 : 0.25)),
+					requests: Num.round(
+						Num.multiply(Num.multiply(per, zone.rate5xx), t > 0.66 ? 2.5 : 0.25),
+						0,
+					),
 				},
 			])
 		},
@@ -259,15 +266,22 @@ export const providerFixtureRules = (): FixtureRule[] => [
 		match: (sql) => has(sql, "cacheStatus") && bucketed(sql),
 		rows: (sql) => {
 			const zone = zoneFor(sql)
-			const per = zone.requests / BUCKETS
+			const per = Num.divideUnsafe(zone.requests, BUCKETS)
 			return Arr.flatMap(buckets(sql), ({ at }) => [
-				{ bucket: isoZ(at), cacheStatus: "hit", requests: Math.round(per * 0.7 * zone.cacheHit) },
+				{
+					bucket: isoZ(at),
+					cacheStatus: "hit",
+					requests: Num.round(Num.multiply(Num.multiply(per, 0.7), zone.cacheHit), 0),
+				},
 				{
 					bucket: isoZ(at),
 					cacheStatus: "miss",
-					requests: Math.round(per * 0.7 * (1 - zone.cacheHit)),
+					requests: Num.round(
+						Num.multiply(Num.multiply(per, 0.7), Num.subtract(1, zone.cacheHit)),
+						0,
+					),
 				},
-				{ bucket: isoZ(at), cacheStatus: "dynamic", requests: Math.round(per * 0.3) },
+				{ bucket: isoZ(at), cacheStatus: "dynamic", requests: Num.round(Num.multiply(per, 0.3), 0) },
 			])
 		},
 	},
@@ -277,12 +291,12 @@ export const providerFixtureRules = (): FixtureRule[] => [
 			const zone = zoneFor(sql)
 			return Arr.map(buckets(sql), ({ at, t }) => ({
 				bucket: isoZ(at),
-				ttfbP50Ms: zone.ttfbP95 / 3,
-				ttfbP95Ms: zone.ttfbP95 * (t > 0.66 ? 1.6 : 0.8),
-				ttfbP99Ms: zone.ttfbP95 * 2,
-				originP50Ms: zone.ttfbP95 / 4,
-				originP95Ms: zone.ttfbP95 * (t > 0.66 ? 1.4 : 0.7),
-				originP99Ms: zone.ttfbP95 * 1.6,
+				ttfbP50Ms: Num.divideUnsafe(zone.ttfbP95, 3),
+				ttfbP95Ms: Num.multiply(zone.ttfbP95, t > 0.66 ? 1.6 : 0.8),
+				ttfbP99Ms: Num.multiply(zone.ttfbP95, 2),
+				originP50Ms: Num.divideUnsafe(zone.ttfbP95, 4),
+				originP95Ms: Num.multiply(zone.ttfbP95, t > 0.66 ? 1.4 : 0.7),
+				originP99Ms: Num.multiply(zone.ttfbP95, 1.6),
 			}))
 		},
 	},
@@ -317,7 +331,11 @@ export const providerFixtureRules = (): FixtureRule[] => [
 		match: (sql) => has(sql, "action") && has(sql, "events") && bucketed(sql),
 		rows: (sql) =>
 			Arr.flatMap(buckets(sql), ({ at, t }) => [
-				{ bucket: isoZ(at), action: "block", events: Math.round(300 + 600 * t) },
+				{
+					bucket: isoZ(at),
+					action: "block",
+					events: Num.round(Num.sum(300, Num.multiply(600, t)), 0),
+				},
 				{ bucket: isoZ(at), action: "challenge", events: 100 },
 			]),
 	},
@@ -344,7 +362,7 @@ export const providerFixtureRules = (): FixtureRule[] => [
 			accountId: w.accountId,
 			requests: w.requests,
 			errors: w.errors,
-			subrequests: w.requests * 2,
+			subrequests: Num.multiply(w.requests, 2),
 		})),
 	},
 	{
@@ -365,9 +383,9 @@ export const providerFixtureRules = (): FixtureRule[] => [
 		rows: Arr.map(WORKERS, (w) => ({
 			serviceName: `cloudflare-worker/${w.name}`,
 			accountId: w.accountId,
-			cpuP50Ms: w.cpuP99 / 4,
+			cpuP50Ms: Num.divideUnsafe(w.cpuP99, 4),
 			cpuP99Ms: w.cpuP99,
-			durationP50Ms: w.durP99 / 5,
+			durationP50Ms: Num.divideUnsafe(w.durP99, 5),
 			durationP99Ms: w.durP99,
 		})),
 	},
@@ -393,12 +411,15 @@ export const providerFixtureRules = (): FixtureRule[] => [
 			)
 			return Arr.map(buckets(sql), ({ at, t }) => ({
 				bucket: wire(at),
-				cpuAvg: service.cpu * (0.8 + 0.3 * t),
-				cpuMax: Math.min(service.cpuLimit, service.cpuMax * (0.8 + 0.25 * t)),
+				cpuAvg: Num.multiply(service.cpu, Num.sum(0.8, Num.multiply(0.3, t))),
+				cpuMax: Num.ReducerMin.combine(
+					service.cpuLimit,
+					Num.multiply(service.cpuMax, Num.sum(0.8, Num.multiply(0.25, t))),
+				),
 				cpuLimit: service.cpuLimit,
-				memoryAvg: service.memGiB * GiB,
-				memoryMax: service.memGiB * GiB * 1.1,
-				memoryLimit: 4 * GiB,
+				memoryAvg: Num.multiply(service.memGiB, GiB),
+				memoryMax: Num.multiply(Num.multiply(service.memGiB, GiB), 1.1),
+				memoryLimit: Num.multiply(4, GiB),
 				networkRx: 2.4e6,
 				networkTx: 9.1e6,
 				diskVolume: 0,
@@ -419,11 +440,11 @@ export const providerFixtureRules = (): FixtureRule[] => [
 				cpuAvg: s.cpu,
 				cpuMax: s.cpuMax,
 				cpuLimit: s.cpuLimit,
-				memoryAvg: s.memGiB * GiB,
-				memoryMax: s.memGiB * GiB * 1.1,
-				memoryLimit: 4 * GiB,
+				memoryAvg: Num.multiply(s.memGiB, GiB),
+				memoryMax: Num.multiply(Num.multiply(s.memGiB, GiB), 1.1),
+				memoryLimit: Num.multiply(4, GiB),
 				replicas: 2,
-				lastSeen: wire(windowOf(sql).end - 60_000),
+				lastSeen: wire(Num.subtract(windowOf(sql).end, 60_000)),
 			})),
 	},
 	// PlanetScale: the bucketed series first, since it also selects cpuMaxPercent.
@@ -437,10 +458,10 @@ export const providerFixtureRules = (): FixtureRule[] => [
 			return Arr.map(buckets(sql), ({ at, t }) => ({
 				bucket: wire(at),
 				connectionsAvg: db.conns,
-				cpuMaxPercent: db.cpu * (0.7 + 0.4 * t),
+				cpuMaxPercent: Num.multiply(db.cpu, Num.sum(0.7, Num.multiply(0.4, t))),
 				memMaxPercent: db.mem,
 				replicaLagMaxSeconds: db.lag,
-				storageUsedPercent: db.storage - 2 + 2 * t,
+				storageUsedPercent: Num.sum(Num.subtract(db.storage, 2), Num.multiply(2, t)),
 				storageSamples: 4,
 			}))
 		},

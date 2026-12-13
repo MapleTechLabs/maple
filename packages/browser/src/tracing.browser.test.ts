@@ -10,6 +10,9 @@ import {
 	type Tracer,
 	type TracerProvider,
 } from "@opentelemetry/api"
+import { StackContextManager } from "./sdk/context"
+import { W3CTraceContextPropagator } from "./sdk/propagation"
+import { TracerProvider as SdkTracerProvider } from "./sdk/tracer"
 import { TraceState } from "./sdk/trace-state"
 import type { ReadableSpan, Span } from "./sdk/span"
 import { afterEach, describe, expect, it, vi } from "vitest"
@@ -265,6 +268,31 @@ describe("setupTracing unload flush", () => {
 		window.dispatchEvent(new Event("pagehide"))
 		await vi.waitFor(() => expect(exported).toHaveLength(2))
 	})
+
+	it.each([0, 1, 2, 3, 4, 5, 6, 7])(
+		"releases exactly the globals Maple installed (host mask %i)",
+		async (mask) => {
+			const registrations = [
+				() => trace.setGlobalTracerProvider(new SdkTracerProvider()),
+				() => context.setGlobalContextManager(new StackContextManager().enable()),
+				() => propagation.setGlobalPropagator(new W3CTraceContextPropagator()),
+			]
+			const hostOwns = registrations.map((_, index) => (mask & (1 << index)) !== 0)
+			try {
+				for (const [index, register] of registrations.entries()) {
+					if (hostOwns[index]) expect(register()).toBe(true)
+				}
+				const stop = setupTracing(CONFIG)
+				await stop()
+				// Registrations are first-write-wins. Only the slots Maple acquired are free again.
+				expect(registrations.map((register) => register())).toEqual(hostOwns.map((owned) => !owned))
+			} finally {
+				trace.disable()
+				context.disable()
+				propagation.disable()
+			}
+		},
+	)
 
 	it("leaves a host app's earlier provider registration alone on shutdown", async () => {
 		// A host that registered its own provider owns the globals; losing them

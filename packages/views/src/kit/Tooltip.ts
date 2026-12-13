@@ -3,7 +3,17 @@
 import { Command, type Component, Mount, UiSchema } from "effect/ui"
 import { Html } from "effect/ui/html"
 import { cn } from "@maple/ui/lib/utils"
-import { Array as Arr, Duration, Effect, Option, Queue, Record as Rec, Schema, Stream } from "effect"
+import {
+	Number as Num,
+	Array as Arr,
+	Duration,
+	Effect,
+	Option,
+	Queue,
+	Record as Rec,
+	Schema,
+	Stream,
+} from "effect"
 import { iconButtonTooltipStyles } from "./icon-button.styles"
 import { anchoredPopup } from "./overlay/anchored"
 import { fitPositionerToPopup } from "./overlay/auto-resize"
@@ -253,7 +263,7 @@ const TooltipDef = Html.component({
 
 const cancelled = (model: TooltipModel): TooltipModel => ({
 	...model,
-	hoverGeneration: model.hoverGeneration + 1,
+	hoverGeneration: Num.increment(model.hoverGeneration),
 })
 
 /** Closes and drops any pending open. */
@@ -280,7 +290,7 @@ export const Tooltip = TooltipDef.make({
 		EnteredTrigger: ($, { triggerId: nextTriggerId }) => {
 			// Moving between triggers of one open tooltip re-anchors it at once, like a Base UI handle.
 			if ($.model.isOpen) return { ...cancelled($.model), triggerId: nextTriggerId }
-			const generation = $.model.hoverGeneration + 1
+			const generation = Num.increment($.model.hoverGeneration)
 			return $.evolve({ hoverGeneration: generation, triggerId: nextTriggerId }).run(
 				WaitTooltipOpenDelay.make({
 					generation,

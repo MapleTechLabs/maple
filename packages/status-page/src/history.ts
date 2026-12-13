@@ -1,5 +1,6 @@
 import type { StatusPageComponentStatus, StatusPageIncidentImpact } from "@maple/primitives"
 import {
+	badChecks,
 	classifyDay,
 	incidentComponentStatus,
 	STATUS_PAGE_HISTORY_DAYS,
@@ -12,7 +13,7 @@ import {
 	utcDay,
 } from "@maple/domain/status-page"
 import { INCIDENT_STATUS_LABEL, MONTHS } from "./format"
-import { Option, Array as Arr, String as Str } from "effect"
+import { Number as Num, DateTime, Option, Array as Arr, String as Str } from "effect"
 
 // Paging and calendar rules for the page. The inline script mirrors `windowBounds`,
 // `monthCells` and the labels; `script.test.ts` holds the two to the same answers.
@@ -21,15 +22,16 @@ const DAY_MS = 86_400_000
 
 const dayMs = (day: string): number => {
 	const [year, month = 1, date = 1] = Arr.map(Str.split("-")(day), Number)
-	return Date.UTC(year, month - 1, date)
+	return Date.UTC(year, Num.decrement(month), date)
 }
 
-export const shiftDay = (day: string, offset: number): string => utcDay(dayMs(day) + offset * DAY_MS)
+export const shiftDay = (day: string, offset: number): string =>
+	utcDay(Num.sum(dayMs(day), Num.multiply(offset, DAY_MS)))
 
 /** `Oct 2026` for a `YYYY-MM-DD` day. */
 export const monthLabel = (day: string): string => {
 	const [year, month = "1"] = Str.split("-")(day)
-	return `${MONTHS[Number(month) - 1] ?? ""} ${year}`
+	return `${MONTHS[Num.decrement(Number(month))] ?? ""} ${year}`
 }
 
 /** Index range `[from, to)` of window `page` (0 is the latest) in `length` days; `from` may be negative. */
@@ -37,8 +39,8 @@ export const windowBounds = (
 	length: number,
 	page: number,
 ): { readonly from: number; readonly to: number } => {
-	const to = length - page * STATUS_PAGE_WINDOW_DAYS
-	return { from: to - STATUS_PAGE_WINDOW_DAYS, to }
+	const to = Num.subtract(length, Num.multiply(page, STATUS_PAGE_WINDOW_DAYS))
+	return { from: Num.subtract(to, STATUS_PAGE_WINDOW_DAYS), to }
 }
 
 /** The window's bars, padded with empty days before the oldest one the snapshot carries. */
@@ -50,10 +52,10 @@ export const windowDays = (
 	if (last === undefined) return []
 	const { from } = windowBounds(days.length, page)
 	return Array.from({ length: STATUS_PAGE_WINDOW_DAYS }, (_, offset) => {
-		const index = from + offset
+		const index = Num.sum(from, offset)
 		return (
 			days[index] ?? {
-				day: shiftDay(last.day, index - (days.length - 1)),
+				day: shiftDay(last.day, Num.subtract(index, Num.decrement(days.length))),
 				checks: 0,
 				failures: 0,
 				downChecks: 0,
@@ -91,9 +93,16 @@ export const windowCount = (
 			{
 				onNone: () => count,
 				onSome: (oldest) =>
-					Math.max(
+					Num.ReducerMax.combine(
 						count,
-						Math.floor((component.days.length - 1 - oldest) / STATUS_PAGE_WINDOW_DAYS) + 1,
+						Num.increment(
+							Math.floor(
+								Num.divideUnsafe(
+									Num.subtract(Num.decrement(component.days.length), oldest),
+									STATUS_PAGE_WINDOW_DAYS,
+								),
+							),
+						),
 					),
 			},
 		)
@@ -101,11 +110,17 @@ export const windowCount = (
 
 /** Monday-first weeks of a month: day numbers, 0 for the padding cells. `month` is 1 to 12. */
 export const monthCells = (year: number, month: number): ReadonlyArray<number> => {
-	const lead = (new Date(Date.UTC(year, month - 1, 1)).getUTCDay() + 6) % 7
-	const length = new Date(Date.UTC(year, month, 0)).getUTCDate()
-	const cells = Math.ceil((lead + length) / 7) * 7
+	const lead = Num.remainder(
+		Num.sum(
+			DateTime.toDateUtc(DateTime.makeUnsafe(Date.UTC(year, Num.decrement(month), 1))).getUTCDay(),
+			6,
+		),
+		7,
+	)
+	const length = DateTime.toDateUtc(DateTime.makeUnsafe(Date.UTC(year, month, 0))).getUTCDate()
+	const cells = Num.multiply(Math.ceil(Num.divideUnsafe(Num.sum(lead, length), 7)), 7)
 	return Array.from({ length: cells }, (_, index) => {
-		const date = index - lead + 1
+		const date = Num.increment(Num.subtract(index, lead))
 		return date >= 1 && date <= length ? date : 0
 	})
 }
@@ -113,18 +128,20 @@ export const monthCells = (year: number, month: number): ReadonlyArray<number> =
 /** `YYYY-MM` of the month `back` months before the one holding `day`. */
 export const monthBefore = (day: string, back: number): string => {
 	const [year, month = 1] = Arr.map(Str.split("-")(day), Number)
-	const index = year * 12 + (month - 1) - back
-	return `${Math.floor(index / 12)}-${Str.padStart(2, "0")(String((index % 12) + 1))}`
+	const index = Num.subtract(Num.sum(Num.multiply(year, 12), Num.decrement(month)), back)
+	return `${Math.floor(Num.divideUnsafe(index, 12))}-${Str.padStart(2, "0")(String(Num.increment(Num.remainder(index, 12))))}`
 }
 
 /** Months the calendar pages through: back to the one holding the oldest day of history. */
 export const calendarMonthCount = (today: string): number => {
 	const [year, month = 1] = Arr.map(Str.split("-")(today), Number)
 	const [oldYear, oldMonth = 1] = Arr.map(
-		Str.split("-")(shiftDay(today, 1 - STATUS_PAGE_HISTORY_DAYS)),
+		Str.split("-")(shiftDay(today, Num.subtract(1, STATUS_PAGE_HISTORY_DAYS))),
 		Number,
 	)
-	return (year - oldYear) * 12 + (month - oldMonth) + 1
+	return Num.increment(
+		Num.sum(Num.multiply(Num.subtract(year, oldYear), 12), Num.subtract(month, oldMonth)),
+	)
 }
 
 /** How a calendar day is marked: the worst incident impact, else maintenance. */
@@ -193,7 +210,7 @@ export const calendarEntries = (snapshot: StatusPagePublicSnapshot): ReadonlyArr
 		status: INCIDENT_STATUS_LABEL[incident.status],
 	}))
 	return Arr.map(
-		[...fromList, ...fromIndex].sort((a, b) => b.startedAt - a.startedAt),
+		[...fromList, ...fromIndex].sort((a, b) => Num.subtract(b.startedAt, a.startedAt)),
 		(entry) => ({ ...entry, tone: toneOf(entry), listed: listedIds.has(entry.id) }),
 	)
 }
@@ -210,14 +227,20 @@ export const calendarDays = (
 	nowMs: number,
 ): ReadonlyMap<string, CalendarDay> => {
 	// Days as integers while counting, strings only once per distinct day: this runs on every render.
-	const todayN = Math.floor(nowMs / DAY_MS)
-	const oldestN = todayN + 1 - STATUS_PAGE_HISTORY_DAYS
+	const todayN = Math.floor(Num.divideUnsafe(nowMs, DAY_MS))
+	const oldestN = Num.subtract(Num.increment(todayN), STATUS_PAGE_HISTORY_DAYS)
 	const byDay = new Map<number, { tone: CalendarTone; entries: Array<number> }>()
 	Arr.forEach(entries, (entry, index) => {
-		const firstN = Math.max(Math.floor(entry.startedAt / DAY_MS), oldestN)
-		const endN = Math.min(Math.floor(Math.min(entry.resolvedAt ?? nowMs, nowMs) / DAY_MS), todayN)
+		const firstN = Num.ReducerMax.combine(Math.floor(Num.divideUnsafe(entry.startedAt, DAY_MS)), oldestN)
+		const endN = Num.ReducerMin.combine(
+			Math.floor(Num.divideUnsafe(Num.ReducerMin.combine(entry.resolvedAt ?? nowMs, nowMs), DAY_MS)),
+			todayN,
+		)
 		Arr.forEach(
-			Array.from({ length: Math.max(0, endN - firstN + 1) }, (_, offset) => firstN + offset),
+			Array.from(
+				{ length: Num.ReducerMax.combine(0, Num.increment(Num.subtract(endN, firstN))) },
+				(_, offset) => Num.sum(firstN, offset),
+			),
 			(dayN) => {
 				const current = byDay.get(dayN)
 				if (current === undefined) {
@@ -229,7 +252,7 @@ export const calendarDays = (
 			},
 		)
 	})
-	return new Map(Array.from(byDay, ([dayN, day]) => [utcDay(dayN * DAY_MS), day] as const))
+	return new Map(Array.from(byDay, ([dayN, day]) => [utcDay(Num.multiply(dayN, DAY_MS)), day] as const))
 }
 
 /** The worst incident or maintenance on one day of a component's bar, and what it does to the day. */
@@ -264,3 +287,32 @@ export const componentMarks = (
 /** A day's state with the incidents marked on it. */
 export const barState = (bar: StatusPageDayBar, mark: BarMark | undefined): StatusPageDayState =>
 	classifyDay(bar, mark?.status)
+
+/**
+ * How much of a day went wrong, 0 to 1: the larger of the failed share of its checks and the
+ * part of the UTC day the marked incident covered (to `nowMs` while it is ongoing).
+ */
+export const dayTroubleShare = (bar: StatusPageDayBar, mark: BarMark | undefined, nowMs: number): number => {
+	const checks = shareOf(badChecks(bar), bar.checks)
+	if (mark === undefined || mark.status === "operational" || mark.status === "maintenance") {
+		return toShare(checks)
+	}
+	const start = dayMs(bar.day)
+	const from = Num.max(mark.entry.startedAt, start)
+	const to = Num.min(Num.min(mark.entry.resolvedAt ?? nowMs, nowMs), Num.sum(start, DAY_MS))
+	return toShare(Num.max(checks, shareOf(Num.subtract(to, from), DAY_MS)))
+}
+
+/** `part` of `whole`, 0 when the whole is empty. */
+const shareOf = (part: number, whole: number): number => Option.getOrElse(Num.divide(part, whole), () => 0)
+
+const toShare = Num.clamp({ minimum: 0, maximum: 1 })
+
+/**
+ * The class carrying a strip's height. The page's CSP allows no style attributes, so each height
+ * is a rule in the page's stylesheet; the script's `fcls` mirrors this.
+ */
+export const fillClass = (percent: number): string => `f${Str.replace(".", "_")(String(percent))}`
+
+/** A degraded day's trouble share as a CSS percentage, one decimal. */
+export const troublePercent = (share: number): number => Num.round(Num.multiply(share, 100), 1)

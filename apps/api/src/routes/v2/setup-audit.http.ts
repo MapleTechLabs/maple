@@ -3,7 +3,7 @@ import { CurrentTenant } from "@maple/domain/http"
 import { MapleApiV2, PublicIdPrefixes, encodePublicId } from "@maple/domain/http/v2"
 import type { PublicIdPrefix, V2SetupAudit, V2SetupAuditAffectedEntity } from "@maple/domain/http/v2"
 import type { AuditAffectedEntity, AuditCheckResult, SetupAuditReport } from "@maple/domain/setup-audit"
-import { Effect, Array as Arr } from "effect"
+import { DateTime, Effect, Array as Arr } from "effect"
 import { SetupAuditService } from "@maple/backend/services/org/SetupAuditService"
 
 /**
@@ -43,7 +43,7 @@ const toV2Check = (check: AuditCheckResult): V2SetupAudit["checks"][number] => (
 
 const toV2SetupAudit = (report: SetupAuditReport): V2SetupAudit => ({
 	object: "setup_audit",
-	generated_at: new Date(report.generatedAt).toISOString(),
+	generated_at: DateTime.formatIso(DateTime.makeUnsafe(report.generatedAt)),
 	data_status: report.dataStatus,
 	telemetry_checks_available: report.warehouseAvailable,
 	summary: report.summary,

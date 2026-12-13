@@ -52,7 +52,7 @@ import { LogRecord } from "@maple/views/kit/logs/log-row-view"
 import { ToastType } from "@maple/views/kit/toast.helpers"
 import { hstackClass } from "@maple/views/kit/stack.helpers"
 import { typographyClass } from "@maple/views/kit/typography.helpers"
-import { Duration, Effect, Option, Schema, Stream, Queue } from "effect"
+import { Number as Num, Duration, Effect, Option, Schema, Stream, Queue } from "effect"
 import { AsyncResult } from "effect/reactivity"
 import * as AsyncData from "@maple/views/data/async-data"
 import { pollTicks } from "../../data/poll"
@@ -686,20 +686,24 @@ export const LogsListPageNoDeps = LogsListDef.make({
 	init: () => initialLogsListModel,
 	update: {
 		ClickedReload: ($) => {
-			const refreshVersion = $.model.refreshVersion + 1
+			const refreshVersion = Num.increment($.model.refreshVersion)
 			return $.evolve({ refreshVersion, isReloading: true })
 				.run(RefreshLogs.make({}))
 				.run(CompleteLogsReloadSpin.make({ version: refreshVersion }))
 		},
 		TickedAutoRefresh: ($) => {
-			const refreshVersion = $.model.refreshVersion + 1
+			const refreshVersion = Num.increment($.model.refreshVersion)
 			return $.evolve({ refreshVersion, isReloading: true })
 				.run(RefreshLogs.make({}))
 				.run(CompleteLogsReloadSpin.make({ version: refreshVersion }))
 		},
 		ClickedJumpToLatest: ($) => {
-			const refreshVersion = $.model.refreshVersion + 1
-			return $.evolve({ refreshVersion, isReloading: true, latestKey: $.model.latestKey + 1 })
+			const refreshVersion = Num.increment($.model.refreshVersion)
+			return $.evolve({
+				refreshVersion,
+				isReloading: true,
+				latestKey: Num.increment($.model.latestKey),
+			})
 				.run(RefreshLogs.make({}))
 				.run(CompleteLogsReloadSpin.make({ version: refreshVersion }))
 		},
@@ -735,7 +739,7 @@ export const LogsListPageNoDeps = LogsListDef.make({
 				sheetLog: log,
 				sheetIndex: index,
 				isSheetOpen: true,
-				sheetSession: $.model.sheetSession + 1,
+				sheetSession: Num.increment($.model.sheetSession),
 			}),
 		ChangedInspecting: ($, { isInspecting, isScrolledAway }) =>
 			$.evolve({ isInspecting, isScrolledAway }),

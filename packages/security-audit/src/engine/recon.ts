@@ -2,7 +2,7 @@
  * Phase 1: the strict budget gate, reconnaissance, synthesis into `architecture.md` and the seeded
  * ledger, and the prior-run rules that turn earlier ledgers and findings into current work.
  */
-import { Effect, Option, Ref, Array as Arr, Record as Rec } from "effect"
+import { Number as Num, Effect, Option, Ref, Array as Arr, Record as Rec } from "effect"
 import { focusedReconPrompt, RECON_AGENTS, reconPrompt, synthesisPrompt } from "../prompts"
 import { SynthesisResult } from "../results"
 import type { CoverageUnit, Finding, Profile } from "../schema"
@@ -20,7 +20,7 @@ import { type CarriedRecord, type Engine, type PriorRun, rereadPrompt, type Text
 /** The calls the skill reserves before any reconnaissance agent may launch. */
 export const minimumInvocations = (profile: Profile): number =>
 	// 4 baseline reconnaissance + 1 synthesis + 1 hunter + the profile's mandatory critics + 1 verifier.
-	4 + 1 + 1 + (profile === "quick" ? 1 : 2) + 1
+	Num.increment(Num.sum(Num.increment(Num.increment(4)), profile === "quick" ? 1 : 2))
 
 const recordFiles = (record: Finding): ReadonlyArray<string> => [
 	...new Set([...Arr.map(record.trace, (step) => step.file), ...Arr.map(record.evidence, (e) => e.file)]),
@@ -102,7 +102,7 @@ export const planFromPrior = (
 		),
 	)
 	const counts = Arr.reduce<LedgerUnit, Record<string, number>>(units, {}, (acc, unit) => {
-		acc[unit.prior_status] = (acc[unit.prior_status] ?? 0) + 1
+		acc[unit.prior_status] = Num.increment(acc[unit.prior_status] ?? 0)
 		return acc
 	})
 	const summary = `Prior run ${prior.runId} at ${prior.sourceRef}: ${prior.ledger.length} units (${Arr.join(
@@ -158,7 +158,10 @@ export const runReconnaissance = Effect.fn("SecurityAudit.reconnaissance")(funct
 	})
 
 	// After the baseline, one more reconnaissance agent must leave a hunter, critics and a verifier funded.
-	const funded = Effect.map(engine.remaining, (left) => left - 1 >= minimumInvocations(input.profile) - 4)
+	const funded = Effect.map(
+		engine.remaining,
+		(left) => Num.decrement(left) >= Num.subtract(minimumInvocations(input.profile), 4),
+	)
 	/**
 	 * One retry for an agent that answered without reading the repository; a second such answer
 	 * is a disclosed gap. The facts, or undefined.
@@ -204,7 +207,7 @@ export const runReconnaissance = Effect.fn("SecurityAudit.reconnaissance")(funct
 					yield* engine.gap(`focused reconnaissance for ${area.subsystem} not funded by the budget`)
 					return { agent: `focused ${area.subsystem}`, facts: undefined }
 				}
-				const id = `recon-focus-${index + 1}`
+				const id = `recon-focus-${Num.increment(index)}`
 				const prompt = focusedReconPrompt(area.subsystem, area.paths, engine.context(id))
 				const answer = yield* engine.invokeText("recon", id, prompt)
 				return { agent: `focused ${area.subsystem}`, facts: yield* facts(id, prompt, answer) }
@@ -280,7 +283,7 @@ export const runReconnaissance = Effect.fn("SecurityAudit.reconnaissance")(funct
 		(message) => engine.event({ _tag: "Note", message: `seed unit ${message}` }),
 		{ discard: true },
 	)
-	const refusedCount = reviewRefused + ledgerRefused.length
+	const refusedCount = Num.sum(reviewRefused, ledgerRefused.length)
 	yield* Effect.annotateCurrentSpan({
 		"maple.security_audit.proposed_units": synthesis.units.length,
 		"maple.security_audit.refused_units": refusedCount,

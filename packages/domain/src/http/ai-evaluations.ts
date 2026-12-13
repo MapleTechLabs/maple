@@ -1,5 +1,5 @@
 import { HttpApiEndpoint, HttpApiGroup } from "effect/http-api"
-import { Schema } from "effect"
+import { Number as Num, Schema } from "effect"
 import { TinybirdDateTime } from "../query-engine"
 import { BucketSeconds } from "./query-engine"
 import { SessionAuthorization } from "./current-tenant"
@@ -95,7 +95,7 @@ const EvaluationWindow = {
  * The longest evaluator name a read accepts, in UTF-16 units: storage cuts names at
  * `EVALUATION_NAME_MAX` code points, which can be twice as many units (emoji, other astral text).
  */
-export const AI_EVALUATOR_NAME_MAX_UNITS = EVALUATION_NAME_MAX * 2
+export const AI_EVALUATOR_NAME_MAX_UNITS = Num.multiply(EVALUATION_NAME_MAX, 2)
 
 export const AiEvaluatorName = Schema.String.check(
 	Schema.isMinLength(1),

@@ -3,7 +3,7 @@ import type { InspectTraceOutput, TraceSpanOutput } from "@maple/domain/mcp-outp
 import { formatDurationFromMs, logAttributeLines, toSecondTimestamp, untrustedText } from "./format"
 import { selectOverviewSpans, type OverviewOptions } from "./span-tree"
 import { doc, type DocBlock, type ToolDoc } from "./tool-doc"
-import { Array as Arr, Option, Record as Rec, String as Str } from "effect"
+import { Number as Num, Array as Arr, Option, Record as Rec, String as Str } from "effect"
 
 export interface TraceOverviewLog {
 	readonly timestamp: string
@@ -46,13 +46,15 @@ export function rollupSpanNames(roots: ReadonlyArray<SpanNode>): Array<Rollup> {
 		byKey.set(key, {
 			spanName: node.spanName,
 			serviceName: node.serviceName,
-			count: (prev?.count ?? 0) + 1,
-			totalDurationMs: (prev?.totalDurationMs ?? 0) + node.durationMs,
-			maxDurationMs: Math.max(prev?.maxDurationMs ?? 0, node.durationMs),
-			errorCount: (prev?.errorCount ?? 0) + (node.statusCode === "Error" ? 1 : 0),
+			count: Num.increment(prev?.count ?? 0),
+			totalDurationMs: Num.sum(prev?.totalDurationMs ?? 0, node.durationMs),
+			maxDurationMs: Num.ReducerMax.combine(prev?.maxDurationMs ?? 0, node.durationMs),
+			errorCount: Num.sum(prev?.errorCount ?? 0, node.statusCode === "Error" ? 1 : 0),
 		})
 	}
-	return [...byKey.values()].sort((a, b) => b.totalDurationMs - a.totalDurationMs).slice(0, ROLLUP_ROWS)
+	return [...byKey.values()]
+		.sort((a, b) => Num.subtract(b.totalDurationMs, a.totalDurationMs))
+		.slice(0, ROLLUP_ROWS)
 }
 
 /** The tree as a flat pre-order list with depths, so the output's JSON nesting is constant. */
@@ -62,7 +64,7 @@ export function flattenSpanTree(roots: ReadonlyArray<SpanNode>): Array<TraceSpan
 	for (let entry = stack.pop(); entry !== undefined; entry = stack.pop()) {
 		const { children, ...span } = entry.node
 		out.push({ ...span, depth: entry.depth })
-		const depth = entry.depth + 1
+		const depth = Num.increment(entry.depth)
 		stack.push(...Arr.map(children, (node) => ({ node, depth })).reverse())
 	}
 	return out
@@ -79,8 +81,8 @@ export function spanTreeOf(spans: ReadonlyArray<TraceSpanOutput>): Array<TreeNod
 	const path: Array<TreeNode> = []
 	for (const span of spans) {
 		const node: TreeNode = { span, children: [] }
-		path.length = Math.min(span.depth, path.length)
-		const parent = path[path.length - 1]
+		path.length = Num.ReducerMin.combine(span.depth, path.length)
+		const parent = path[Num.decrement(path.length)]
 		if (parent === undefined) roots.push(node)
 		else parent.children.push(node)
 		path.push(node)
@@ -128,7 +130,7 @@ const renderTree = (output: Output): string => {
 		lines.push(
 			`${prefix}${connector}${node.spanName} — ${node.serviceName} (${formatDurationFromMs(node.durationMs)})${status}  span=${node.spanId}`,
 		)
-		const detailPrefix = prefix + (prefix === "" ? "" : isLast ? "    " : "│   ")
+		const detailPrefix = `${prefix}${prefix === "" ? "" : isLast ? "    " : "│   "}`
 		// Filters match the stored name, not the display rewrite. A 0 duration on a
 		// parent is what the SDK reported (e.g. a frozen clock), not a render bug.
 		const notes = [
@@ -165,7 +167,7 @@ const renderTree = (output: Output): string => {
 		}
 		const omitted = omittedByParent.get(node.spanId)
 		Arr.forEach(children, (child, i) => {
-			renderNode(child, detailPrefix, i === children.length - 1 && omitted === undefined)
+			renderNode(child, detailPrefix, i === Num.decrement(children.length) && omitted === undefined)
 		})
 		if (omitted !== undefined) {
 			const omittedConnector = detailPrefix === "" ? "" : "└── "

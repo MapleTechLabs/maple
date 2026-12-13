@@ -35,7 +35,7 @@ import { foldIssues } from "./issue-fold"
 import { MAX_TRACKED_VERSIONS, mergeVersions } from "./issue-versions"
 import { snoozeHolds, SYSTEM_WORKFLOW_MOVES } from "@maple/domain/error-issue-lifecycle"
 import { regressedColumns } from "./issue-reopen"
-import { Array as Arr, Context, Effect, Order, Schema } from "effect"
+import { Number as Num, Array as Arr, Context, Effect, Order, Schema } from "effect"
 
 export interface ErrorTickScanRow {
 	readonly fingerprintHash: string
@@ -122,7 +122,7 @@ export class EarlyPromotionsPerDay extends Context.Reference<number>(
 	"@maple/backend/services/errors/EarlyPromotionsPerDay",
 	{ defaultValue: () => 10 },
 ) {}
-const EARLY_PROMOTION_WINDOW_MS = 24 * 60 * 60 * 1000
+const EARLY_PROMOTION_WINDOW_MS = Num.multiply(Num.multiply(Num.multiply(24, 60), 60), 1000)
 
 /**
  * How long after an issue is resolved before an occurrence counts as a
@@ -130,7 +130,7 @@ const EARLY_PROMOTION_WINDOW_MS = 24 * 60 * 60 * 1000
  * everywhere the same second, and stragglers from the pre-fix build would
  * otherwise reopen the issue immediately.
  */
-const REGRESSION_GRACE_MS = 60 * 60 * 1000
+const REGRESSION_GRACE_MS = Num.multiply(Num.multiply(60, 60), 1000)
 
 /** The handle `persistErrorTickWindow` runs its statements on, inside its transaction. */
 type ErrorTickTransaction = MapleDb
@@ -176,10 +176,13 @@ const earlyPromotions = (
 				.where(($) => [
 					$.orgId.eq(input.orgId),
 					$.kind.eq("error"),
-					$.createdAt.gte(input.windowEndMs - EARLY_PROMOTION_WINDOW_MS),
+					$.createdAt.gte(Num.subtract(input.windowEndMs, EARLY_PROMOTION_WINDOW_MS)),
 				]),
 		)
-		const budget = input.earlyPromotionsPerDay - Number(opened?.count ?? 0) - alsoOpening
+		const budget = Num.subtract(
+			Num.subtract(input.earlyPromotionsPerDay, Number(opened?.count ?? 0)),
+			alsoOpening,
+		)
 		if (budget <= 0) return []
 		return Arr.take(
 			Arr.sort(
@@ -318,7 +321,7 @@ export const isRegression = (
 	if (!Arr.contains(SYSTEM_WORKFLOW_MOVES.regress.from, prior.workflowState)) return false
 
 	const resolvedAtMs = prior.resolvedAt
-	if (resolvedAtMs !== null && row.lastSeenMs < resolvedAtMs + REGRESSION_GRACE_MS) return false
+	if (resolvedAtMs !== null && row.lastSeenMs < Num.sum(resolvedAtMs, REGRESSION_GRACE_MS)) return false
 
 	// A window can carry several builds. It is a regression if ANY of them was
 	// not already running when the issue was resolved — one new build firing is
@@ -370,10 +373,10 @@ const mergeScanRows = (rows: ReadonlyArray<ErrorTickScanRow>): ReadonlyArray<Err
 			prior
 				? {
 						...row,
-						count: prior.count + row.count,
+						count: Num.sum(prior.count, row.count),
 						serviceVersions: mergeVersions(prior.serviceVersions, row.serviceVersions),
-						firstSeenMs: Math.min(prior.firstSeenMs, row.firstSeenMs),
-						lastSeenMs: Math.max(prior.lastSeenMs, row.lastSeenMs),
+						firstSeenMs: Num.ReducerMin.combine(prior.firstSeenMs, row.firstSeenMs),
+						lastSeenMs: Num.ReducerMax.combine(prior.lastSeenMs, row.lastSeenMs),
 					}
 				: row,
 		)
@@ -449,10 +452,10 @@ const REKEY_STATE_RANK = {
 const SETTLED_STATES: ReadonlySet<WorkflowState> = new Set(["wontfix", "done", "cancelled"])
 
 const rekeyOrder = (a: ErrorIssueRow, b: ErrorIssueRow) => {
-	const byState = REKEY_STATE_RANK[a.workflowState] - REKEY_STATE_RANK[b.workflowState]
+	const byState = Num.subtract(REKEY_STATE_RANK[a.workflowState], REKEY_STATE_RANK[b.workflowState])
 	if (byState !== 0) return byState
-	if (b.occurrenceCount !== a.occurrenceCount) return b.occurrenceCount - a.occurrenceCount
-	if (a.firstSeenAt !== b.firstSeenAt) return a.firstSeenAt - b.firstSeenAt
+	if (b.occurrenceCount !== a.occurrenceCount) return Num.subtract(b.occurrenceCount, a.occurrenceCount)
+	if (a.firstSeenAt !== b.firstSeenAt) return Num.subtract(a.firstSeenAt, b.firstSeenAt)
 	return Order.String(a.id, b.id)
 }
 
@@ -539,7 +542,9 @@ const rekeyOwners = (
 				const stray = strayId === undefined ? undefined : survivor(strayId)
 				const strayLast = (issue: ErrorIssueRow) => (issue.id === stray ? 1 : 0)
 				const order = (a: ErrorIssueRow, b: ErrorIssueRow) =>
-					strayLast(a) === strayLast(b) ? rekeyOrder(a, b) : strayLast(a) - strayLast(b)
+					strayLast(a) === strayLast(b)
+						? rekeyOrder(a, b)
+						: Num.subtract(strayLast(a), strayLast(b))
 				const reached = Arr.flatMap(Arr.dedupe(Arr.map(issueIds, survivor)), (id) => {
 					const issue = issueById.get(id)
 					return issue === undefined ? [] : [issue]
@@ -738,8 +743,8 @@ const withBufferedCandidates = (
 				? row
 				: {
 						...row,
-						count: row.count + candidate.occurrenceCount,
-						firstSeenMs: Math.min(row.firstSeenMs, candidate.firstSeenAt),
+						count: Num.sum(row.count, candidate.occurrenceCount),
+						firstSeenMs: Num.ReducerMin.combine(row.firstSeenMs, candidate.firstSeenAt),
 						serviceVersions: mergeVersions(candidate.serviceVersionsJson, row.serviceVersions),
 					}
 		})
@@ -963,7 +968,7 @@ export const applyRegressions = (
 					.returning("id"),
 			),
 		)
-		const lost = issueIds.length - reopened.length
+		const lost = Num.subtract(issueIds.length, reopened.length)
 		if (lost > 0) {
 			yield* Effect.annotateCurrentSpan({ "maple.error_tick.regressions_lost": lost })
 			yield* Effect.logInfo("Regression lost to a concurrent transition").pipe(
@@ -1470,7 +1475,10 @@ export const persistErrorTickWindow = (
 				}
 			}
 
-			const staleBefore = input.windowEndMs - input.autoResolveMinutes * 60_000
+			const staleBefore = Num.subtract(
+				input.windowEndMs,
+				Num.multiply(input.autoResolveMinutes, 60_000),
+			)
 			const staleIncidents = yield* tx.run(
 				PG.from(ErrorIncidents)
 					.select()

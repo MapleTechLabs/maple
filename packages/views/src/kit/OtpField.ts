@@ -4,7 +4,7 @@ import type { View } from "effect/ui"
 import { UiSchema } from "effect/ui"
 import { Html, HtmlCommand } from "effect/ui/html"
 import { cn } from "@maple/ui/lib/utils"
-import { Array as Arr, Option, Schema, String as Str } from "effect"
+import { Number as Num, Array as Arr, Option, Schema, String as Str } from "effect"
 import {
 	activeIndex,
 	INPUT_MODE,
@@ -45,18 +45,25 @@ export const applyOtpEdit = (
 	model: Model,
 	edit: OtpEdit,
 ): Readonly<{ model: Model; focus: Option.Option<number> }> => {
-	const clamp = (index: number) => Math.max(0, Math.min(index, model.slots.length - 1))
+	const clamp = (index: number) =>
+		Num.ReducerMax.combine(0, Num.ReducerMin.combine(index, Num.decrement(model.slots.length)))
 	if (edit._tag === "PressedBackspace") {
 		const { index } = edit
 		if (model.slots[index] !== "" || index === 0) return { model, focus: Option.none() }
 		return {
-			model: { ...model, slots: Arr.map(model.slots, (slot, i) => (i === index - 1 ? "" : slot)) },
-			focus: Option.some(clamp(index - 1)),
+			model: {
+				...model,
+				slots: Arr.map(model.slots, (slot, i) => (i === Num.decrement(index) ? "" : slot)),
+			},
+			focus: Option.some(clamp(Num.decrement(index))),
 		}
 	}
 	const { index, text } = edit
 	const normalized = normalize(model, text)
-	const digits = Arr.take(normalized === "" ? [] : Str.split("")(normalized), model.slots.length - index)
+	const digits = Arr.take(
+		normalized === "" ? [] : Str.split("")(normalized),
+		Num.subtract(model.slots.length, index),
+	)
 	if (digits.length === 0) {
 		return {
 			model: { ...model, slots: Arr.map(model.slots, (slot, i) => (i === index ? "" : slot)) },
@@ -67,10 +74,12 @@ export const applyOtpEdit = (
 		model: {
 			...model,
 			slots: Arr.map(model.slots, (slot, i) =>
-				i >= index && i < index + digits.length ? (digits[i - index] ?? slot) : slot,
+				i >= index && i < Num.sum(index, digits.length)
+					? (digits[Num.subtract(i, index)] ?? slot)
+					: slot,
 			),
 		},
-		focus: Option.some(clamp(index + digits.length)),
+		focus: Option.some(clamp(Num.sum(index, digits.length))),
 	}
 }
 
@@ -156,7 +165,7 @@ export const OtpFieldInput = <M>(
 				...fillAttributes(model, slot !== ""),
 				"data-length": String(length),
 				"data-slot": "otp-field-input",
-				enterkeyhint: index === length - 1 ? "done" : "next",
+				enterkeyhint: index === Num.decrement(length) ? "done" : "next",
 				id: slotId(model.id, index),
 				inputmode: INPUT_MODE[model.validation],
 				maxlength: index === 0 ? String(length) : undefined,

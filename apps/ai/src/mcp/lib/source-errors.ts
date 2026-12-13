@@ -3,7 +3,7 @@
  * requests) and the repository sandbox share one mapping, so the same cause reads the same way
  * whichever tool hit it.
  */
-import { Schema, String as Str } from "effect"
+import { Number as Num, Schema, String as Str } from "effect"
 import {
 	IntegrationsNotConnectedError,
 	IntegrationsPersistenceError,
@@ -103,7 +103,7 @@ export const fromSandboxError =
 				})
 			case "@maple/backend/sandbox/SandboxOutputLimitError":
 				return new McpInvalidInputError({
-					message: `${error.stream} exceeded ${Math.round(error.limit / 1024)} KiB. Narrow the pattern, add a glob or path, or read a smaller range.`,
+					message: `${error.stream} exceeded ${Num.round(Num.divideUnsafe(error.limit, 1024), 0)} KiB. Narrow the pattern, add a glob or path, or read a smaller range.`,
 				})
 			case "@maple/backend/sandbox/SandboxUnsupportedRequestError":
 				return error.feature === "runtime"

@@ -13,7 +13,7 @@ import { Icon } from "@maple/views/kit/Icon"
 import { Meter, SegmentedBar } from "@maple/views/kit/Meter"
 import { HStack, VStack } from "@maple/views/kit/Stack"
 import { Typography } from "@maple/views/kit/Typography"
-import { Array as Arr } from "effect"
+import { Number as Num, Array as Arr } from "effect"
 import type { DetectedModel } from "../model/kit/detected-models"
 import { TOKEN_BUCKETS } from "../model/kit/token-buckets"
 import { SectionHeading } from "../../../kit/SectionHeading"
@@ -41,7 +41,8 @@ const RailSection = <M>(
 		...children,
 	)
 
-const sharePercent = (value: number, total: number): number => (total <= 0 ? 0 : (value / total) * 100)
+const sharePercent = (value: number, total: number): number =>
+	total <= 0 ? 0 : Num.multiply(Num.divideUnsafe(value, total), 100)
 
 const Clock = <M>(h: Html.H<M>, label: string, value: string, className?: string) =>
 	HStack(h, { gap: "1.5", align: "baseline", as: "span" }).children(
@@ -71,8 +72,8 @@ const TimeComposition = <M>(h: Html.H<M>, summary: SessionSummary) => {
 		...segments,
 		...(summary.idleMs > 0 ? [{ kind: "idle" as const, ms: summary.idleMs }] : []),
 	]
-	const total = Math.max(
-		Arr.reduce(bands, 0, (sum, band) => sum + band.ms),
+	const total = Num.ReducerMax.combine(
+		Arr.reduce(bands, 0, (sum, band) => Num.sum(sum, band.ms)),
 		1,
 	)
 	const legend = Arr.filter(
@@ -100,14 +101,17 @@ const TimeComposition = <M>(h: Html.H<M>, summary: SessionSummary) => {
 				AGENT_TIME_ICON[band.kind],
 				AGENT_TIME_TEXT[band.kind],
 				AGENT_TIME_LABEL[band.kind],
-				`${formatSessionDuration(band.ms)} · ${formatPercent(band.percent / 100)}`,
+				`${formatSessionDuration(band.ms)} · ${formatPercent(Num.divideUnsafe(band.percent, 100))}`,
 			),
 		),
 	])
 }
 
 const CostSection = <M>(h: Html.H<M>, summary: SessionSummary, detect: (model: string) => DetectedModel) => {
-	const topModelCost = Math.max(...Arr.map(summary.models, (model) => model.cost ?? 0), 0)
+	const topModelCost = Num.ReducerMax.combineAll([
+		...Arr.map(summary.models, (model) => model.cost ?? 0),
+		0,
+	])
 	return RailSection(
 		h,
 		"Cost by model",

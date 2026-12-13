@@ -3,7 +3,7 @@
  * before any hunter launches; a `deep` run repeats waves until a post-wave critic and a separate
  * final-clean critic both accept no work.
  */
-import { Effect, Option, Ref, Schema, Array as Arr, Record as Rec } from "effect"
+import { Number as Num, Effect, Option, Ref, Schema, Array as Arr, Record as Rec } from "effect"
 import { criticPrompt, hunterPrompt, refusedBlockRefsRepair } from "../prompts"
 import { type Candidate, candidateErrors, CriticResult, HunterResult } from "../results"
 import { ledgerErrors } from "../validators"
@@ -44,9 +44,9 @@ export const strongest = <E extends { readonly candidate: Candidate; readonly ag
 	[...entries].sort((a, b) => {
 		const [x, y] = [candidateRank(a), candidateRank(b)]
 		return x[0] !== y[0]
-			? x[0] - y[0]
+			? Num.subtract(x[0], y[0])
 			: x[1] !== y[1]
-				? x[1] - y[1]
+				? Num.subtract(x[1], y[1])
 				: x[2] < y[2]
 					? -1
 					: x[2] > y[2]
@@ -60,7 +60,10 @@ export const strongest = <E extends { readonly candidate: Candidate; readonly ag
  */
 const validationReserve = (s: EngineState, perCandidate: number, balance: number): number => {
 	const fingerprints = new Set([...s.candidates.keys(), ...Arr.map(s.carried, (c) => c.record.fingerprint)])
-	return Math.max(fingerprints.size * perCandidate, Math.ceil(balance * 0.3))
+	return Num.ReducerMax.combine(
+		Num.multiply(fingerprints.size, perCandidate),
+		Math.ceil(Num.multiply(balance, 0.3)),
+	)
 }
 
 const groupUnits = (
@@ -72,8 +75,8 @@ const groupUnits = (
 		return new Map(acc).set(key, [...(acc.get(key) ?? []), unit])
 	})
 	return Arr.flatMap([...bySubsystem.values()], (group) =>
-		Array.from({ length: Math.ceil(group.length / size) }, (_, i) =>
-			group.slice(i * size, (i + 1) * size),
+		Array.from({ length: Math.ceil(Num.divideUnsafe(group.length, size)) }, (_, i) =>
+			group.slice(Num.multiply(i, size), Num.multiply(Num.increment(i), size)),
 		),
 	)
 }
@@ -224,14 +227,14 @@ const unknownBlocksReview = (
 		const left = yield* engine.remaining
 		const finalCritic = kind === "post-wave" && !quick ? 1 : 0
 		const state = yield* Ref.get(engine.state)
-		const reserve = validationReserve(state, quick ? 1 : 2, left - finalCritic)
-		return left - finalCritic - reserve >= 1
+		const reserve = validationReserve(state, quick ? 1 : 2, Num.subtract(left, finalCritic))
+		return Num.subtract(Num.subtract(left, finalCritic), reserve) >= 1
 	}),
 	score: accepted,
 })
 
 /** The critic's short name for the ledger unit at `index`; `reassign_ids` answers with it. */
-const criticAlias = (index: number) => `U${index + 1}`
+const criticAlias = (index: number) => `U${Num.increment(index)}`
 
 /** Defaults a new unit starts with: the critic reads their absence the same way. */
 const CRITIC_DEFAULTS = new Map<string, unknown>([
@@ -287,7 +290,7 @@ export const criticLedger = (ledger: ReadonlyArray<LedgerUnit>) =>
 const resolveCriticIds = (ledger: ReadonlyArray<LedgerUnit>, ids: ReadonlyArray<string>) =>
 	Arr.map(ids, (id) => {
 		const match = /^U(\d+)$/u.exec(id)
-		const unit = match === null ? undefined : ledger[Number(match[1]) - 1]
+		const unit = match === null ? undefined : ledger[Num.decrement(Number(match[1]))]
 		return unit === undefined ? id : unit.coverage_id
 	})
 
@@ -431,7 +434,7 @@ const runCritic = (
 			(message) => engine.event({ _tag: "Note", message: `critic unit ${message}` }),
 			{ discard: true },
 		)
-		const refusedCount = reviewRefused + outcome.ledgerRefused.length
+		const refusedCount = Num.sum(reviewRefused, outcome.ledgerRefused.length)
 		yield* Effect.annotateCurrentSpan({
 			"maple.security_audit.proposed_units": result.missing_units.length,
 			"maple.security_audit.accepted_units": outcome.accepted,
@@ -479,7 +482,10 @@ export const runHunting = (engine: Engine) =>
 				if (quick || finalSpent) return
 				const s = yield* Ref.get(engine.state)
 				const left = yield* engine.remaining
-				if (input.budget === null || left - validationReserve(s, perCandidate, left) >= 1)
+				if (
+					input.budget === null ||
+					Num.subtract(left, validationReserve(s, perCandidate, left)) >= 1
+				)
 					yield* runCritic(engine, "gap", wave, reason)
 			})
 
@@ -487,13 +493,18 @@ export const runHunting = (engine: Engine) =>
 			Effect.gen(function* () {
 				const s = yield* Ref.get(engine.state)
 				const left = yield* engine.remaining
-				const critics = 1 + finalCriticReserve
+				const critics = Num.sum(1, finalCriticReserve)
 				const groups = groupUnits(planned, size)
 				// Unbudgeted runs fund every group; reserves only bind a finite budget.
 				const allowance =
 					input.budget === null
 						? groups.length
-						: Math.floor(left - critics - validationReserve(s, perCandidate, left - critics))
+						: Math.floor(
+								Num.subtract(
+									Num.subtract(left, critics),
+									validationReserve(s, perCandidate, Num.subtract(left, critics)),
+								),
+							)
 				if (allowance <= 0) return false
 				const launch = groups.slice(0, allowance)
 				const unfunded = new Set(
@@ -506,7 +517,10 @@ export const runHunting = (engine: Engine) =>
 					])
 					yield* engine.gap(BUDGET_DEFER)
 				}
-				const owners = Arr.map(launch, (group, i) => ({ group, agentId: `hunter-w${wave}-${i + 1}` }))
+				const owners = Arr.map(launch, (group, i) => ({
+					group,
+					agentId: `hunter-w${wave}-${Num.increment(i)}`,
+				}))
 				yield* engine.mutate((c) => [
 					undefined,
 					{
@@ -564,14 +578,14 @@ export const runHunting = (engine: Engine) =>
 				if (accepted > 0 || huntable((yield* Ref.get(engine.state)).ledger).length > 0) {
 					return wave >= maxWaves
 						? yield* recordGap(wave, "max_waves_reached", false)
-						: yield* loop(wave + 1)
+						: yield* loop(Num.increment(wave))
 				}
 				const clean = yield* runCritic(engine, "final-clean", wave, undefined)
 				if (clean === undefined) return yield* engine.fail("critic_unavailable: final-clean critic")
 				if (clean === 0) return yield* setClean(true)
 				return wave >= maxWaves
 					? yield* recordGap(wave, "max_waves_reached", true)
-					: yield* loop(wave + 1)
+					: yield* loop(Num.increment(wave))
 			})
 
 		yield* loop(1)

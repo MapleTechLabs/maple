@@ -1,5 +1,6 @@
 // The reads `/product-analytics` makes for a search and a window: the rail's options always, then
 // the tab's own. A read left `undefined` is off (its panel is not on this tab, or has nothing to ask).
+import * as Num from "effect/Number"
 import { previousWindow } from "../analytics/model/previous-window"
 import type { TimeWindow } from "../../data/time-range"
 import type {
@@ -49,7 +50,7 @@ export const readsOf = (search: Search, window: TimeWindow, orgId: string): Read
 	const events = (range: TimeWindow): EventNamesArgs => ({
 		orgId,
 		...range,
-		limit: EVENTS_LIMIT + 1,
+		limit: Num.increment(EVENTS_LIMIT),
 		...population,
 	})
 	const rail: Reads = {

@@ -15,7 +15,7 @@ import {
 	type ExecutorWorkingDirectory,
 } from "@maple/domain/executor"
 import { shellQuote } from "@maple/domain/sandbox"
-import { Option, Schema, Array as Arr, String as Str } from "effect"
+import { Number as Num, Option, Schema, Array as Arr, String as Str } from "effect"
 import { GATEWAY_HOST } from "./executor-probe"
 
 export const CHECKOUT_DIR = "/work/checkout"
@@ -32,7 +32,7 @@ export const PROMOTE_HELPER = "/usr/local/lib/maple/promote.py"
  * (each agent cgroup is one OOM group), not the container and the run's prepared checkout with it.
  */
 const AGENTS_CGROUP = "maple-agents"
-const AGENTS_MEMORY_BYTES = 4608 * 1024 * 1024
+const AGENTS_MEMORY_BYTES = Num.multiply(Num.multiply(4608, 1024), 1024)
 const agentCgroup = (agentId: string) => `${AGENTS_CGROUP}/maple-agent-${agentId}`
 
 /** The uid prepare installs dependencies as. Agents get their own uids from {@link AGENT_UID_BASE}. */
@@ -40,7 +40,7 @@ const PREPARE_UID = 20000
 const AGENT_UID_BASE = 30000
 
 /** The whole prepare's deadline: a fetch and every install. */
-export const PREPARE_TIMEOUT_SECONDS = 20 * 60
+export const PREPARE_TIMEOUT_SECONDS = Num.multiply(20, 60)
 /** At most this many lockfiles are installed, shallowest first. */
 export const MAX_INSTALLS = 8
 
@@ -154,7 +154,7 @@ export const prepareScript = (sha: string): string => {
 	// namespaces (private temporary directories; nothing it starts outlives it), then unprivileged.
 	const jail = `${CGROUP}/maple-prepare/cgroup.procs`
 	const inner = `for d in ${SHARED_DIRS}; do mount -t tmpfs -o size=1g,mode=1777 tmpfs "$d" || exit 1; done; exec "$@"`
-	const asPrepare = `sh -c 'echo $$ > ${jail} && exec "$@"' sh unshare --mount --pid --fork --kill-child --mount-proc -- sh -c ${shellQuote(inner)} sh prlimit --fsize=${2 * 1024 * 1024 * 1024} --nofile=8192 --core=0 -- ${dropTo(String(PREPARE_UID))} env -i ${environment}`
+	const asPrepare = `sh -c 'echo $$ > ${jail} && exec "$@"' sh unshare --mount --pid --fork --kill-child --mount-proc -- sh -c ${shellQuote(inner)} sh prlimit --fsize=${Num.multiply(Num.multiply(Num.multiply(2, 1024), 1024), 1024)} --nofile=8192 --core=0 -- ${dropTo(String(PREPARE_UID))} env -i ${environment}`
 	const registry = shellQuote(GATEWAY_NPM)
 	return Arr.join(
 		[
@@ -163,7 +163,7 @@ export const prepareScript = (sha: string): string => {
 			CGROUP_SETUP,
 			FIND_SHARED_WRITABLE,
 			cgroup("maple-prepare", [
-				["memory.max", String(4 * 1024 * 1024 * 1024)],
+				["memory.max", String(Num.multiply(Num.multiply(Num.multiply(4, 1024), 1024), 1024))],
 				["pids.max", "1024"],
 			]),
 			`mkdir -p ${CHECKOUT_DIR} ${CACHE_DIR}/home || exit 4`,
@@ -340,7 +340,7 @@ export const runScript = (input: RunScriptInput): string => {
 		],
 		"\n",
 	)
-	const seconds = Math.max(1, Math.ceil(input.timeoutMs / 1000))
+	const seconds = Num.ReducerMax.combine(1, Math.ceil(Num.divideUnsafe(input.timeoutMs, 1000)))
 	return Arr.join(
 		[
 			"set -u",
@@ -439,7 +439,9 @@ export const parseRunOutput = (
 	const found = Str.lastIndexOf(RUN_TRAILER)(stdout)
 	if (Option.isNone(found)) return undefined
 	const at = found.value
-	const [state, ...numbers] = Str.split(/\s+/u)(Str.trim(Str.slice(at + RUN_TRAILER.length)(stdout)))
+	const [state, ...numbers] = Str.split(/\s+/u)(
+		Str.trim(Str.slice(Num.sum(at, RUN_TRAILER.length))(stdout)),
+	)
 	const [exitCode, stdoutBytes, stderrBytes] = Arr.map(numbers, Number)
 	if (
 		(state !== "started" &&

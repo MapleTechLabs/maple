@@ -8,6 +8,7 @@ import * as PG from "@maple-dev/effect-orm/postgres"
 import { FleetConnections, type FleetConnectionRow } from "@maple/db/tables"
 import { AuditTrailPersistenceError, IntegrationsPersistenceError } from "@maple/domain/http"
 import {
+	Number as Num,
 	Array as Arr,
 	String as Str,
 	Clock,
@@ -31,9 +32,9 @@ import { type FleetActivity, fleetActivityToEvent } from "./fleet/activities"
 import * as FleetApi from "./fleet/api"
 import { fleetServerName } from "@maple/domain/http"
 
-const LEASE_MS = 4 * 60_000
+const LEASE_MS = Num.multiply(4, 60_000)
 /** How far back a server's first read goes. */
-const FIRST_READ_MS = 7 * 24 * 60 * 60_000
+const FIRST_READ_MS = Num.multiply(Num.multiply(Num.multiply(7, 24), 60), 60_000)
 const PAGE_SIZE = 500
 /** Pages per server per tick; a backlog longer than this drains over the next ticks. */
 const MAX_PAGES = 10
@@ -79,15 +80,17 @@ export const gapsAfter = (
 	// Only ids a later read can still reach are worth remembering. A first read has no cursor:
 	// an id below its lowest may still commit, so the whole reach counts.
 	// Fleet ids start at 1, so nothing below that is a gap.
-	const from = Math.max(
+	const from = Num.ReducerMax.combine(
 		1,
-		cursor === null ? next - OVERLAP_IDS + 1 : Math.max(cursor + 1, next - OVERLAP_IDS + 1),
+		cursor === null
+			? Num.increment(Num.subtract(next, OVERLAP_IDS))
+			: Num.ReducerMax.combine(Num.increment(cursor), Num.increment(Num.subtract(next, OVERLAP_IDS))),
 	)
-	const skipped = from < next ? Arr.range(from, next - 1) : []
+	const skipped = from < next ? Arr.range(from, Num.decrement(next)) : []
 	return new Set(
 		Arr.filter(
 			Arr.appendAll(Arr.fromIterable(gaps), skipped),
-			(id) => !seen.has(id) && id > next - OVERLAP_IDS,
+			(id) => !seen.has(id) && id > Num.subtract(next, OVERLAP_IDS),
 		),
 	)
 }
@@ -181,9 +184,9 @@ export class FleetAuditService extends Context.Service<FleetAuditService, FleetA
 						)
 						const reached =
 							found.length < PAGE_SIZE || Arr.some(found, (activity) => activity.id <= after)
-						return reached || page + 1 >= MAX_PAGES
+						return reached || Num.increment(page) >= MAX_PAGES
 							? Effect.succeed(Arr.reverse(all))
-							: newestBackTo(fleet, after, page + 1, all)
+							: newestBackTo(fleet, after, Num.increment(page), all)
 					}),
 				)
 
@@ -195,7 +198,7 @@ export class FleetAuditService extends Context.Service<FleetAuditService, FleetA
 					account: fleetServerName(row),
 					server: Str.replace(/^https:\/\//, "")(row.baseUrl),
 				}
-				const since = DateTime.formatIso(DateTime.makeUnsafe(now - FIRST_READ_MS))
+				const since = DateTime.formatIso(DateTime.makeUnsafe(Num.subtract(now, FIRST_READ_MS)))
 				const step = (
 					cursor: number | null,
 					gaps: ReadonlySet<number>,
@@ -208,7 +211,10 @@ export class FleetAuditService extends Context.Service<FleetAuditService, FleetA
 					Effect.gen(function* () {
 						if (pages >= MAX_PAGES) return events
 						// Reaching back over the gaps finds an id that committed after a higher one.
-						const after = cursor === null ? null : Math.max(0, cursor - OVERLAP_IDS)
+						const after =
+							cursor === null
+								? null
+								: Num.ReducerMax.combine(0, Num.subtract(cursor, OVERLAP_IDS))
 						const page = yield* FleetApi.listActivities(fleet, {
 							perPage: PAGE_SIZE,
 							...(after === null ? { since } : { after }),
@@ -238,7 +244,7 @@ export class FleetAuditService extends Context.Service<FleetAuditService, FleetA
 						const next =
 							fresh.length === 0
 								? cursor
-								: Math.max(...Arr.map(fresh, (activity) => activity.id))
+								: Num.ReducerMax.combineAll(Arr.map(fresh, (activity) => activity.id))
 						const nextGaps = gapsAfter(gaps, toWrite, cursor, next)
 						const ours = yield* lease.write({
 							activityCursor: next,
@@ -248,8 +254,13 @@ export class FleetAuditService extends Context.Service<FleetAuditService, FleetA
 						// Fleet may leave `meta` out of a cursor read: a full page means there may be more.
 						const more = page.meta?.has_next_results === true || asked.length === PAGE_SIZE
 						if (!ours || fresh.length === 0 || ignoresCursor || !more)
-							return events + toWrite.length
-						return yield* step(next, nextGaps, pages + 1, events + toWrite.length)
+							return Num.sum(events, toWrite.length)
+						return yield* step(
+							next,
+							nextGaps,
+							Num.increment(pages),
+							Num.sum(events, toWrite.length),
+						)
 					})
 				return yield* step(row.activityCursor, new Set(row.activityGaps ?? []), 0, 0)
 			})
@@ -296,7 +307,7 @@ export class FleetAuditService extends Context.Service<FleetAuditService, FleetA
 						yield* lease.holdFor({
 							_tag: "RateLimited",
 							message: failure.message,
-							retryAfterMs: (failure.retryAfterSeconds ?? 0) * 1000,
+							retryAfterMs: Num.multiply(failure.retryAfterSeconds ?? 0, 1000),
 						})
 						return yield* failWith(failure.message)
 					default:
@@ -332,7 +343,7 @@ export class FleetAuditService extends Context.Service<FleetAuditService, FleetA
 				return {
 					connections: polled.length,
 					failedConnections: Arr.filter(polled, (outcome) => outcome.failed).length,
-					events: Arr.reduce(polled, 0, (sum, outcome) => sum + outcome.events),
+					events: Arr.reduce(polled, 0, (sum, outcome) => Num.sum(sum, outcome.events)),
 				} satisfies FleetAuditPollResult
 			}).pipe(Effect.withSpan("FleetAuditService.pollAll"))
 

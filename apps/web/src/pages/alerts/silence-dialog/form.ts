@@ -4,7 +4,7 @@
 import { MAX_ALERT_SILENCE_DURATION_MS } from "@maple/domain/http"
 import { V2AlertSilenceMatchers } from "@maple/domain/http/v2"
 import { zonedDateParts, zonedPartsToEpochMs } from "@maple/query-client/datetime"
-import { Array as Arr, Option, Schema, String as Str } from "effect"
+import { Number as Num, Array as Arr, Option, Schema, String as Str } from "effect"
 import { shortZoneName } from "../../../kit/timezone-zones"
 import { hasMatchers, MatcherField } from "../model/shared/matcher-fields"
 
@@ -43,7 +43,7 @@ export type SilenceForm = Readonly<{
 	isShowingErrors: boolean
 }>
 
-const HOUR_MS = 60 * 60_000
+const HOUR_MS = Num.multiply(60, 60_000)
 const LOCAL_DATE_TIME = /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2})$/
 
 /** A `datetime-local` value read as a wall clock in `timeZone`. */
@@ -71,20 +71,20 @@ export const silenceEndMs = (
 ): Option.Option<number> => {
 	switch (duration) {
 		case "1h":
-			return Option.some(nowMs + HOUR_MS)
+			return Option.some(Num.sum(nowMs, HOUR_MS))
 		case "4h":
-			return Option.some(nowMs + 4 * HOUR_MS)
+			return Option.some(Num.sum(nowMs, Num.multiply(4, HOUR_MS)))
 		case "morning": {
 			// The next 09:00 on the viewer's wall clock: this morning's if it is still ahead.
 			const today = zonedDateParts(nowMs, timeZone)
 			const at = (day: number) =>
 				zonedPartsToEpochMs({ ...today, day, hour: 9, minute: 0, second: 0 }, timeZone)
-			return Option.some(at(today.day) > nowMs ? at(today.day) : at(today.day + 1))
+			return Option.some(at(today.day) > nowMs ? at(today.day) : at(Num.increment(today.day)))
 		}
 		case "custom":
 			return Option.filter(
 				parseLocalDateTime(until, timeZone),
-				(endMs) => endMs > nowMs && endMs - nowMs <= MAX_ALERT_SILENCE_DURATION_MS,
+				(endMs) => endMs > nowMs && Num.subtract(endMs, nowMs) <= MAX_ALERT_SILENCE_DURATION_MS,
 			)
 	}
 }
@@ -114,7 +114,7 @@ export const untilError = (form: SilenceForm): Option.Option<string> => {
 		onSome: (endMs) =>
 			endMs <= form.nowMs
 				? Option.some("Pick a time in the future")
-				: endMs - form.nowMs > MAX_ALERT_SILENCE_DURATION_MS
+				: Num.subtract(endMs, form.nowMs) > MAX_ALERT_SILENCE_DURATION_MS
 					? Option.some("A silence can last at most 30 days")
 					: Option.none(),
 	})

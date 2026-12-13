@@ -213,7 +213,7 @@ describe("alerts hub: anomalies", () => {
 						{
 							...scopedAnomalyRuleRow(9),
 							name: "Search anomalies",
-							thresholds_json: null,
+							thresholds_json: defaultAnomalyRuleRow().thresholds_json,
 							destination_ids_json: [],
 						},
 					])

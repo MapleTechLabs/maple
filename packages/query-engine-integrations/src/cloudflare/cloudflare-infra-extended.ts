@@ -17,10 +17,10 @@ import * as Datasources from "@maple/domain/tinybird/datasources"
 import { orgIdParam } from "@maple/query-engine/ch/tables"
 import { avgWhere, isoBucket } from "@maple/query-engine/ch/format"
 import {
+	CF_ATTR,
 	CF_FILTERABLE,
 	CF_METRIC,
 	cloudflareFilterConditions,
-	cloudflareHostAttr,
 	type CloudflareFilterOpts,
 } from "./cloudflare-infra-filters"
 
@@ -67,7 +67,7 @@ export function cloudflareZoneFirewallTopSQL(opts: CloudflareFilterOpts = {}) {
 			source: $.Attributes.get("firewall.source"),
 			action: $.Attributes.get("firewall.action"),
 			ruleId: $.Attributes.get("firewall.rule_id"),
-			host: cloudflareHostAttr($),
+			host: $.Attributes.get(CF_ATTR.host),
 			events: CH.sum($.Value),
 		}))
 		.where(($) => [

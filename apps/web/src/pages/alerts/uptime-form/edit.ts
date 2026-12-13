@@ -1,6 +1,6 @@
 /** The uptime form's edits as pure steps on the draft, shared by the page's update and its tests. */
 import { encodeJson } from "@maple/views/data/request-key"
-import { Array as Arr } from "effect"
+import { Number as Num, Array as Arr } from "effect"
 import { defaultName, wireConfig } from "../../../kit/uptime/form-derive"
 import {
 	ASSERTION_OPS,
@@ -38,7 +38,7 @@ export const addAssertion = (form: Form): Form =>
 			...form.assertions,
 			{ id: form.nextAssertionId, type: "body", op: "contains", target: "", value: "" },
 		],
-		nextAssertionId: form.nextAssertionId + 1,
+		nextAssertionId: Num.increment(form.nextAssertionId),
 	})
 
 /** A row switched to `type`: its first operator and that type's starting value. */

@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto"
 import { OrgId, UserId } from "@maple/domain/http"
-import { Effect, Schema, Array as Arr, String as Str } from "effect"
+import { DateTime, Number as Num, Effect, Schema, Array as Arr, String as Str } from "effect"
 import type { TestDb } from "./test-pglite"
 
 /**
@@ -43,7 +43,8 @@ const valueFor = (column: ColumnInfo, tag: string): SeedValue => {
 	if (type === "jsonb" || type === "json") return "{}"
 	if (type === "uuid") return randomUUID()
 	if (type === "bytea") return new Uint8Array([0])
-	if (type === "timestamptz" || type === "timestamp" || type === "date") return new Date(0).toISOString()
+	if (type === "timestamptz" || type === "timestamp" || type === "date")
+		return DateTime.formatIso(DateTime.makeUnsafe(0))
 	if (["int2", "int4", "int8", "numeric", "float4", "float8"].includes(type)) return 1
 	return `${tag}:${column.column_name}:${randomUUID()}`
 }
@@ -82,7 +83,7 @@ export const seedOrgRow = (db: TestDb, tableName: string, orgColumn: string, org
 			", ",
 		)
 		const placeholders = Arr.join(
-			Arr.map(required, (_, index) => `$${index + 1}`),
+			Arr.map(required, (_, index) => `$${Num.increment(index)}`),
 			", ",
 		)
 		yield* Effect.acquireUseRelease(

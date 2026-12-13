@@ -4,7 +4,7 @@
  * score evaluates explicit grades, never location overlap.
  */
 import { createHash } from "node:crypto"
-import { Schema, Array as Arr, Record as Rec, String as Str } from "effect"
+import { Number as Num, DateTime, Schema, Array as Arr, Record as Rec, String as Str } from "effect"
 import { PR_REVIEW_SYSTEM_PROMPT } from "@/chat/prompts"
 import { PR_REVIEW_BUDGET } from "@/chat/budgets"
 import { PR_REVIEW_WORKER_PROMPT } from "@/chat/review/fanout"
@@ -57,28 +57,32 @@ interface Finding {
 }
 
 const git = (args: ReadonlyArray<string>): string => {
-	const proc = spawnSync("git", args, { cwd: REPO_ROOT, encoding: "utf8", maxBuffer: 64 * 1024 * 1024 })
+	const proc = spawnSync("git", args, {
+		cwd: REPO_ROOT,
+		encoding: "utf8",
+		maxBuffer: Num.multiply(Num.multiply(64, 1024), 1024),
+	})
 	if (proc.status !== 0) throw new Error(`git ${Arr.join(args, " ")}: ${proc.stderr}`)
 	return proc.stdout
 }
 
 const flags = (argv: ReadonlyArray<string>): Map<string, string> => {
 	const out = new Map<string, string>()
-	for (let i = 0; i < argv.length; i++) {
+	for (let i = 0; i < argv.length; i = Num.increment(i)) {
 		const arg = argv[i] ?? ""
 		if (!Str.startsWith("--")(arg)) continue
 		if (arg === "--allow-exec" || arg === "--dry-run") {
 			out.set(Str.slice(2)(arg), "true")
 			continue
 		}
-		const value = argv[i + 1]
+		const value = argv[Num.increment(i)]
 		// A flag without an operand is an error, never a reason to swallow the next flag.
 		if (value === undefined || Str.startsWith("--")(value)) {
 			console.error(`${arg} needs a value`)
 			process.exit(2)
 		}
 		out.set(Str.slice(2)(arg), value)
-		i++
+		i = Num.increment(i)
 	}
 	return out
 }
@@ -122,7 +126,10 @@ const changedOldRanges = (sha: string): Array<Location> => {
 		// A snapshot or a dependency patch changes with the bug's fix but never contained the bug.
 		if (Str.includes("__sql_baseline__")(path) || Str.endsWith(".patch")(path)) continue
 		if (kind === "source" || kind === "infra" || kind === "config")
-			ranges.push({ path, lines: count === 0 ? [start, start] : [start, start + count - 1] })
+			ranges.push({
+				path,
+				lines: count === 0 ? [start, start] : [start, Num.decrement(Num.sum(start, count))],
+			})
 	}
 	return ranges
 }
@@ -133,7 +140,7 @@ const blameRange = (sha: string, range: Location) => {
 	const blame = spawnSync(
 		"git",
 		["blame", "--porcelain", "-L", `${range.lines[0]},${range.lines[1]}`, `${sha}^`, "--", range.path],
-		{ cwd: REPO_ROOT, encoding: "utf8", maxBuffer: 64 * 1024 * 1024 },
+		{ cwd: REPO_ROOT, encoding: "utf8", maxBuffer: Num.multiply(Num.multiply(64, 1024), 1024) },
 	)
 	// One unreadable range (a path the parser got wrong, a file git cannot follow) skips that range,
 	// not the whole mine.
@@ -165,12 +172,12 @@ const mergeLines = (lines: ReadonlyArray<{ path: string; line: number }>): Array
 	const byPath = new Map<string, Array<number>>()
 	for (const { path, line } of lines) byPath.set(path, [...(byPath.get(path) ?? []), line])
 	return Arr.flatMap([...byPath.entries()], ([path, numbers]) => {
-		const sorted = [...new Set(numbers)].sort((a, b) => a - b)
+		const sorted = [...new Set(numbers)].sort((a, b) => Num.subtract(a, b))
 		const merged: Array<Location> = []
 		for (const n of sorted) {
 			const last = merged.at(-1)
-			if (last !== undefined && n <= last.lines[1] + 1)
-				merged[merged.length - 1] = { path, lines: [last.lines[0], n] }
+			if (last !== undefined && n <= Num.increment(last.lines[1]))
+				merged[Num.decrement(merged.length)] = { path, lines: [last.lines[0], n] }
 			else merged.push({ path, lines: [n, n] })
 		}
 		return merged
@@ -214,7 +221,7 @@ const mine = (argv: ReadonlyArray<string>) => {
 			})
 		}
 		// The pull request that wrote most of the fixed lines is the one that shipped the bug.
-		const top = [...byPr.entries()].sort((a, b) => b[1].lines.length - a[1].lines.length)[0]
+		const top = [...byPr.entries()].sort((a, b) => Num.subtract(b[1].lines.length, a[1].lines.length))[0]
 		if (top === undefined) continue
 		const [number, { commit, lines }] = top
 		const files = Arr.filter(
@@ -239,8 +246,8 @@ const mine = (argv: ReadonlyArray<string>) => {
 
 const overlaps = (finding: Finding, location: Location) =>
 	finding.path === location.path &&
-	finding.line - LINE_TOLERANCE <= location.lines[1] &&
-	(finding.endLine ?? finding.line) + LINE_TOLERANCE >= location.lines[0]
+	Num.subtract(finding.line, LINE_TOLERANCE) <= location.lines[1] &&
+	Num.sum(finding.endLine ?? finding.line, LINE_TOLERANCE) >= location.lines[0]
 
 const hash = (text: string) => createHash("sha256").update(text).digest("hex")
 
@@ -304,7 +311,11 @@ const runEval = async (argv: ReadonlyArray<string>) => {
 		`${cases.length} labels, ${groups.length} unique replays × ${models.length} models × ${prompts.length} prompts × ${codeModes.length} code modes × ${repeats} repeats`,
 	)
 	if (opts.has("dry-run")) return
-	const out = join(SCRIPT_DIR, ".pr-review-evals", Str.replace(/[:.]/g, "-")(new Date().toISOString()))
+	const out = join(
+		SCRIPT_DIR,
+		".pr-review-evals",
+		Str.replace(/[:.]/g, "-")(DateTime.formatIso(DateTime.nowUnsafe())),
+	)
 	mkdirSync(out, { recursive: true })
 	writeFileSync(join(out, "corpus.json"), encodeTabbedJson({ cases }))
 	writeFileSync(join(out, "worker-prompt.txt"), PR_REVIEW_WORKER_PROMPT)
@@ -334,7 +345,10 @@ const runEval = async (argv: ReadonlyArray<string>) => {
 		Arr.flatMap(groups, (range) =>
 			// Variant v of this repeat is variants[(v + repeat) % length].
 			Arr.map(
-				[...variants.slice(repeat % variants.length), ...variants.slice(0, repeat % variants.length)],
+				[
+					...variants.slice(Num.remainder(repeat, variants.length)),
+					...variants.slice(0, Num.remainder(repeat, variants.length)),
+				],
 				(variant) => ({
 					repeat,
 					range,
@@ -394,7 +408,7 @@ const runEval = async (argv: ReadonlyArray<string>) => {
 			// The review_files children's share of `usage`.
 			delegated: report?.usage?.delegated,
 			usage: report?.usage,
-			seconds: report ? report.durationMs / 1000 : null,
+			seconds: report ? Num.divideUnsafe(report.durationMs, 1000) : null,
 			closedOut: report?.closedOut,
 			endReason: report?.endReason,
 			offDiff: report?.offDiff,
@@ -424,7 +438,7 @@ const runEval = async (argv: ReadonlyArray<string>) => {
 	}
 	// After every replay, including failures, in job order whatever finished first.
 	const checkpoint = () => {
-		results.sort((a, b) => Number(a.order) - Number(b.order))
+		results.sort((a, b) => Num.subtract(Number(a.order), Number(b.order)))
 		writeFileSync(join(out, "results.json"), encodeTabbedJson(results))
 		writeFileSync(join(out, "grades.json"), encodeTabbedJson(grades))
 	}
@@ -432,7 +446,8 @@ const runEval = async (argv: ReadonlyArray<string>) => {
 	// once, rate limits fail reviews outright. Their streamed output interleaves on stdout.
 	let next = 0
 	const worker = async (): Promise<void> => {
-		const order = next++
+		const order = next
+		next = Num.increment(next)
 		const job = jobs[order]
 		if (job === undefined) return
 		// A review that threw is a failed result, and the pool goes on to the next job.
@@ -454,7 +469,7 @@ const runEval = async (argv: ReadonlyArray<string>) => {
 		})
 		return worker()
 	}
-	await Promise.all(Array.from({ length: Math.min(concurrency, jobs.length) }, worker))
+	await Promise.all(Array.from({ length: Num.ReducerMin.combine(concurrency, jobs.length) }, worker))
 	console.log(`\nArtifacts: ${out}\nGrade findings in grades.json, then run review:eval score --dir ${out}`)
 	if (Arr.some(results, (r) => r.submitted !== true)) process.exitCode = 1
 }
@@ -522,9 +537,13 @@ const score = (argv: ReadonlyArray<string>) => {
 			pending: Arr.filter(selected, (r) => r.status === "ungraded").length,
 			failed: Arr.filter(selected, (r) => r.status === "failed").length,
 			targetRecall:
-				positives.length > 0 ? positives.filter((r) => r.passed).length / positives.length : null,
+				positives.length > 0
+					? Num.divideUnsafe(positives.filter((r) => r.passed).length, positives.length)
+					: null,
 			controlPassRate:
-				controls.length > 0 ? controls.filter((r) => r.passed).length / controls.length : null,
+				controls.length > 0
+					? Num.divideUnsafe(controls.filter((r) => r.passed).length, controls.length)
+					: null,
 		}
 	})
 	writeFileSync(join(dir, "summary.json"), encodeTabbedJson(summary))

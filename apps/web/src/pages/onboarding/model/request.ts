@@ -19,6 +19,9 @@ export const localeTimeOf = (iso: string): Effect.Effect<string> =>
 	Effect.sync(() =>
 		Option.match(DateTime.make(iso), {
 			onNone: () => "Invalid Date",
-			onSome: (dateTime) => new Date(DateTime.toEpochMillis(dateTime)).toLocaleTimeString(),
+			onSome: (dateTime) =>
+				DateTime.toDateUtc(
+					DateTime.makeUnsafe(DateTime.toEpochMillis(dateTime)),
+				).toLocaleTimeString(),
 		}),
 	)

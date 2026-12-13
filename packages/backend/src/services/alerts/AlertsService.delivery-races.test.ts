@@ -1,5 +1,5 @@
 // SAFETY-FILE: JSON in this test is emitted by the fixture before its fields are asserted.
-// Replays of the counterexamples in specs/tla/alerts/AlertDeliveryLease_*.cfg.
+// Replays of the lease and all-clear counterexamples in packages/alerting-core/src/protocols/.
 import {
 	type AlertDestinationId,
 	AlertIncidentId,
@@ -7,7 +7,7 @@ import {
 	WebhookAlertDestinationConfig,
 } from "@maple/domain/http"
 import { afterEach, assert, describe, it } from "@effect/vitest"
-import { Array as Arr, Duration, Effect, Fiber, Order, Schema } from "effect"
+import { DateTime, Array as Arr, Duration, Effect, Fiber, Order, Schema } from "effect"
 import type { AlertIncidentActor } from "./AlertIncidentAckService"
 import type { WarehouseQueryServiceApi } from "@maple/backend/services/warehouse/WarehouseQueryService"
 import { TestClock } from "effect/testing"
@@ -157,7 +157,69 @@ describe("AlertsService delivery races", () => {
 		}).pipe(Effect.provide(makeLayer(testDb, warehouse(), {}, slowEmail)))
 	})
 
-	// specs/tla/alerts/AlertDeliveryLease_BuggyRenewalLapse.cfg. Three refusals, not the model's two:
+	it.effect("a digest email that outlasts its lease reaches each member once", () => {
+		const testDb = createTestDb(trackedDbs)
+		const sent: Array<string> = []
+		const slowEmail = {
+			...stubEmailService(),
+			send: (to: string) =>
+				Effect.sleep(Duration.seconds(14)).pipe(Effect.andThen(Effect.sync(() => sent.push(to)))),
+		}
+		const otherWorkerTick = Effect.flatMap(alertServices, (alerts) => alerts.runSchedulerTick()).pipe(
+			Effect.provide(makeLayer(testDb, warehouse(), {}, slowEmail)),
+		)
+
+		return Effect.gen(function* () {
+			yield* TestClock.setTime(fixedTime)
+			const alerts = yield* seedQueuedPage(testDb, "digest_lease", emailDestination)
+			// Six more open incidents of the same rule, each with a queued trigger: one digest of seven.
+			yield* Effect.forEach(
+				Arr.range(1, 6),
+				(index) =>
+					Effect.promise(() =>
+						executeSql(
+							testDb,
+							`with page as (select * from alert_delivery_events where id = $1)
+							 , incident as (
+							   insert into alert_incidents (
+							     id, org_id, rule_id, incident_key, rule_name, group_key, signal_type,
+							     severity, status, comparator, threshold, first_triggered_at,
+							     last_triggered_at, dedupe_key, created_at, updated_at
+							   ) select $2, org_id, rule_id, $2, 'Rule', $3, 'error_rate', 'critical', 'open',
+							     'gt', 5, now(), now(), $2, now(), now() from page
+							   returning id
+							 )
+							 insert into alert_delivery_events (
+							   id, org_id, incident_id, rule_id, destination_id, delivery_key, event_type,
+							   attempt_number, status, scheduled_at, payload_json, created_at, updated_at
+							 ) select $4, org_id, $2, rule_id, destination_id, $3, 'trigger', 1, 'queued',
+							   scheduled_at, payload_json, created_at, updated_at from page`,
+							[
+								"00000000-0000-4000-8000-000000000502",
+								`00000000-0000-4000-8000-00000000060${index}`,
+								`digest-${index}`,
+								`00000000-0000-4000-8000-00000000070${index}`,
+							],
+						),
+					),
+				{ discard: true },
+			)
+			const first = yield* Effect.forkChild(alerts.runSchedulerTick())
+			// The digest goes to three members at 14s each, past the lease, while a second worker drains.
+			yield* Effect.forEach(Arr.range(1, 40), () => TestClock.adjust(Duration.seconds(1)))
+			const second = yield* Effect.forkChild(otherWorkerTick)
+			yield* Effect.forEach(Arr.range(1, 120), () => TestClock.adjust(Duration.seconds(1)))
+			yield* Fiber.join(first)
+			yield* Fiber.join(second)
+			assert.deepStrictEqual(Arr.sort(sent, Order.String), [
+				"lead@acme.test",
+				"oncall@acme.test",
+				"ops@acme.test",
+			])
+		}).pipe(Effect.provide(makeLayer(testDb, warehouse(), {}, slowEmail)))
+	})
+
+	// AlertDeliveryLease / BuggyRenewalLapse needs two refusals. Here it takes three because
 	// the test clock gives a failed write no duration, so after two the third renewal lands in time.
 	it.effect(
 		"a worker that cannot renew its claim stops emailing before another worker can take over",
@@ -452,7 +514,10 @@ describe("AlertsService delivery races", () => {
 					executeSql(
 						testDb,
 						"update alert_incidents set last_delivered_event_type = null, last_notified_at = $2 where id = $1",
-						[incidentId, new Date(DEFAULT_CLOCK_EPOCH_MS - 600_000)],
+						[
+							incidentId,
+							DateTime.toDateUtc(DateTime.makeUnsafe(DEFAULT_CLOCK_EPOCH_MS - 600_000)),
+						],
 					),
 				)
 				state.tracesAggregateRows = metricRows(0.5)
@@ -551,8 +616,8 @@ describe("AlertsService hand resolve of an incident that told nobody", () => {
 						incidentId,
 						orgId,
 						rule.id,
-						new Date(fixedTime - 120_000),
-						new Date(fixedTime - 600_000),
+						DateTime.toDateUtc(DateTime.makeUnsafe(fixedTime - 120_000)),
+						DateTime.toDateUtc(DateTime.makeUnsafe(fixedTime - 600_000)),
 					],
 				),
 			)

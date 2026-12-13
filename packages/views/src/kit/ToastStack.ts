@@ -3,7 +3,7 @@
  * UI's limit, timeouts, held timers and enter/exit transitions), with its waits as plain Effects
  * the owner runs. The regions draw from the same Model (`ToastView`).
  */
-import { Array as Arr, Clock, Duration, Effect, Option } from "effect"
+import { Number as Num, Array as Arr, Clock, Duration, Effect, Option } from "effect"
 import {
 	type AddOptions,
 	isExpanded,
@@ -55,7 +55,7 @@ const timerWork = (toast: Toast): ReadonlyArray<Effect.Effect<Message>> => {
 	const { id: toastId, timerGeneration: generation, remainingMs: timeoutMs } = toast
 	return [
 		Effect.map(Clock.currentTimeMillis, (nowMs) =>
-			Message.StartedToastTimer({ toastId, generation, deadlineMs: nowMs + timeoutMs }),
+			Message.StartedToastTimer({ toastId, generation, deadlineMs: Num.sum(nowMs, timeoutMs) }),
 		),
 		Effect.as(
 			Effect.sleep(Duration.millis(timeoutMs)),
@@ -88,7 +88,7 @@ export const addToast = (model: Model, options: AddOptions): ToastStep => {
 		actionLabel: options.actionLabel ?? null,
 	}
 	return stay(
-		{ ...model, nextKey: model.nextKey + 1, toasts: Arr.prepend(model.toasts, toast) },
+		{ ...model, nextKey: Num.increment(model.nextKey), toasts: Arr.prepend(model.toasts, toast) },
 		// Added while the stack is held: the timer starts when the hold ends.
 		[waitForPaint(toast.id), ...(timeoutMs > 0 && !isExpanded(model) ? timerWork(toast) : [])],
 	)
@@ -118,9 +118,9 @@ const pause = (model: Model, nowMs: number): Model => ({
 			? toast
 			: {
 					...toast,
-					remainingMs: Math.max(0, toast.deadlineMs - nowMs),
+					remainingMs: Num.ReducerMax.combine(0, Num.subtract(toast.deadlineMs, nowMs)),
 					deadlineMs: null,
-					timerGeneration: toast.timerGeneration + 1,
+					timerGeneration: Num.increment(toast.timerGeneration),
 				},
 	),
 })
@@ -129,7 +129,7 @@ const pause = (model: Model, nowMs: number): Model => ({
 const resume = (model: Model): ToastStep => {
 	const restarted = Arr.map(
 		Arr.filter(model.toasts, (toast) => isTimed(toast) && toast.deadlineMs === null),
-		(toast) => ({ ...toast, timerGeneration: toast.timerGeneration + 1 }),
+		(toast) => ({ ...toast, timerGeneration: Num.increment(toast.timerGeneration) }),
 	)
 	return stay(
 		Arr.reduce(restarted, model, (next, toast) => withToast(next, toast.id, () => toast)),

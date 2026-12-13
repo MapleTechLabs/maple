@@ -1,7 +1,7 @@
 import { decodePublicId, PublicIdPrefixes, type V2SetupAuditCheck } from "@maple/domain/http/v2"
 import { docsUrl } from "../../../kit/docs"
 import { AppRoute, hrefOf } from "../../../route"
-import { Array as Arr, Option, Order } from "effect"
+import { Number as Num, Array as Arr, Option, Order } from "effect"
 
 // Setup health checks; in-app links are built as hrefs.
 
@@ -156,7 +156,7 @@ export const resolvedChecks = <C extends Pick<V2SetupAuditCheck, "status">>(
 ): { readonly checks: ReadonlyArray<C>; readonly label: string } => {
 	const resolved = Arr.filter(checks, (check) => check.status !== "fail")
 	const skipped = Arr.filter(resolved, (check) => check.status === "skip").length
-	const passed = resolved.length - skipped
+	const passed = Num.subtract(resolved.length, skipped)
 	if (skipped === 0) return { checks: resolved, label: `Passing (${passed})` }
 	if (passed === 0) return { checks: resolved, label: `Skipped (${skipped})` }
 	return { checks: resolved, label: `Passing (${passed}) and skipped (${skipped})` }

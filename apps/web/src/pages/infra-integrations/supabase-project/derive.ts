@@ -1,7 +1,7 @@
 import type { SupabaseApiTrafficBucket, SupabaseCallerMix, SupabaseTopQuery } from "@maple/domain/http"
 import { formatPercent } from "@maple/ui/lib/format"
 import type { SupabaseProjectTimeseriesRow } from "../model/supabase/model"
-import { Array as Arr, Record as Rec, Order } from "effect"
+import { Number as Num, Array as Arr, Record as Rec, Order } from "effect"
 
 type Row = SupabaseProjectTimeseriesRow
 
@@ -17,7 +17,7 @@ const MIX_LABELS: ReadonlyArray<readonly [keyof SupabaseCallerMix, string]> = [
 
 /** "REST 71% · Postgres 29%": a caller's products by share, largest first, at most three. */
 export const callerMixText = (mix: SupabaseCallerMix): string => {
-	const total = Arr.reduce(MIX_LABELS, 0, (sum, [key]) => sum + mix[key])
+	const total = Arr.reduce(MIX_LABELS, 0, (sum, [key]) => Num.sum(sum, mix[key]))
 	if (total <= 0) return ""
 	return Arr.join(
 		Arr.map(
@@ -25,7 +25,7 @@ export const callerMixText = (mix: SupabaseCallerMix): string => {
 				Arr.filter(MIX_LABELS, ([key]) => mix[key] > 0),
 				Order.flip(Order.mapInput(Order.Number, ([key]: (typeof MIX_LABELS)[number]) => mix[key])),
 			).slice(0, 3),
-			([key, label]) => `${label} ${formatPercent(mix[key] / total)}`,
+			([key, label]) => `${label} ${formatPercent(Num.divideUnsafe(mix[key], total))}`,
 		),
 		" · ",
 	)
@@ -56,19 +56,22 @@ export const trafficShares = (
 ): ReadonlyArray<Readonly<{ status: StatusClass; share: number }>> => {
 	const totals = Arr.map(STATUS_CLASSES, (status) => ({
 		status,
-		count: Arr.reduce(buckets, 0, (sum, bucket) => sum + countOf(bucket, status)),
+		count: Arr.reduce(buckets, 0, (sum, bucket) => Num.sum(sum, countOf(bucket, status))),
 	}))
-	const total = Arr.reduce(totals, 0, (sum, entry) => sum + entry.count)
-	return Arr.map(totals, ({ status, count }) => ({ status, share: total > 0 ? count / total : 0 }))
+	const total = Arr.reduce(totals, 0, (sum, entry) => Num.sum(sum, entry.count))
+	return Arr.map(totals, ({ status, count }) => ({
+		status,
+		share: total > 0 ? Num.divideUnsafe(count, total) : 0,
+	}))
 }
 
 /** Each statement's share of the listed statements' total execution time. */
 export const queryShares = (queries: ReadonlyArray<SupabaseTopQuery>): ReadonlyArray<number> => {
-	const total = Arr.reduce(queries, 0, (sum, query) => sum + query.totalExecMs)
-	return Arr.map(queries, (query) => (total > 0 ? query.totalExecMs / total : 0))
+	const total = Arr.reduce(queries, 0, (sum, query) => Num.sum(sum, query.totalExecMs))
+	return Arr.map(queries, (query) => (total > 0 ? Num.divideUnsafe(query.totalExecMs, total) : 0))
 }
 
-const last = <A>(values: ReadonlyArray<A>): A | undefined => values[values.length - 1]
+const last = <A>(values: ReadonlyArray<A>): A | undefined => values[Num.decrement(values.length)]
 
 /** The health strip's figures over the timeseries; `null` without any bucket. */
 export const healthStrip = (rows: ReadonlyArray<Row>) => {
@@ -91,7 +94,10 @@ export const healthStrip = (rows: ReadonlyArray<Row>) => {
 			avg:
 				cpuSamples.length === 0
 					? null
-					: Arr.reduce(cpuSamples, 0, (sum, sample) => sum + sample.cpu) / cpuSamples.length,
+					: Num.divideUnsafe(
+							Arr.reduce(cpuSamples, 0, (sum, sample) => Num.sum(sum, sample.cpu)),
+							cpuSamples.length,
+						),
 			peak: peakCpu,
 			spark: Arr.map(rows, (row) => ({ bucket: row.bucket, value: row.cpu })),
 		},
@@ -113,7 +119,7 @@ export const healthStrip = (rows: ReadonlyArray<Row>) => {
 		},
 		connections: {
 			current: latest.connectionsAvg,
-			peak: Arr.reduce(rows, 0, (max, row) => Math.max(max, row.connectionsMax)),
+			peak: Arr.reduce(rows, 0, (max, row) => Num.ReducerMax.combine(max, row.connectionsMax)),
 			limit: last(limits) ?? null,
 			pooler: latest.poolerClients,
 			spark: Arr.map(rows, (row) => ({ bucket: row.bucket, value: row.connectionsAvg })),
@@ -124,7 +130,7 @@ export const healthStrip = (rows: ReadonlyArray<Row>) => {
 		},
 		dbSize: {
 			bytes: last(sizes) ?? null,
-			growth: sizes.length < 2 ? null : (last(sizes) ?? 0) - (sizes[0] ?? 0),
+			growth: sizes.length < 2 ? null : Num.subtract(last(sizes) ?? 0, sizes[0] ?? 0),
 			spark: Arr.map(rows, (row) => ({
 				bucket: row.bucket,
 				value: row.dbSize > 0 ? row.dbSize : null,
@@ -136,7 +142,7 @@ export type HealthStrip = NonNullable<ReturnType<typeof healthStrip>>
 
 /** The window's rollback share of all transactions; `null` with none. */
 export const rollbackShare = (rows: ReadonlyArray<Row>): number | null => {
-	const commits = Arr.reduce(rows, 0, (sum, row) => sum + (row.commitsPerSecond ?? 0))
-	const rollbacks = Arr.reduce(rows, 0, (sum, row) => sum + (row.rollbacksPerSecond ?? 0))
-	return commits + rollbacks > 0 ? rollbacks / (commits + rollbacks) : null
+	const commits = Arr.reduce(rows, 0, (sum, row) => Num.sum(sum, row.commitsPerSecond ?? 0))
+	const rollbacks = Arr.reduce(rows, 0, (sum, row) => Num.sum(sum, row.rollbacksPerSecond ?? 0))
+	return Num.sum(commits, rollbacks) > 0 ? Num.divideUnsafe(rollbacks, Num.sum(commits, rollbacks)) : null
 }

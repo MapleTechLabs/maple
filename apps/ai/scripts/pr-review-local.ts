@@ -59,6 +59,8 @@ import {
 } from "@maple/backend/services/pr-review/merge-checklist"
 import { privacyFindings, withoutReviewerOverlap } from "@maple/backend/services/pr-review/telemetry/privacy"
 import {
+	Number as Num,
+	DateTime,
 	ConfigProvider,
 	Effect,
 	Option,
@@ -124,7 +126,7 @@ const usage = () => {
 const parseArgs = (argv: ReadonlyArray<string>): Args => {
 	const flags = new Map<string, string>()
 	const positional: Array<string> = []
-	for (let i = 0; i < argv.length; i++) {
+	for (let i = 0; i < argv.length; i = Num.increment(i)) {
 		const arg = argv[i] ?? ""
 		if (
 			arg === "--post" ||
@@ -135,10 +137,10 @@ const parseArgs = (argv: ReadonlyArray<string>): Args => {
 		) {
 			flags.set(Str.slice(2)(arg), "true")
 		} else if (Str.startsWith("--")(arg)) {
-			const value = argv[i + 1]
+			const value = argv[Num.increment(i)]
 			if (value === undefined) usage()
 			flags.set(Str.slice(2)(arg), value ?? "")
-			i++
+			i = Num.increment(i)
 		} else positional.push(arg)
 	}
 	const fromUrl = /github\.com\/([^/]+)\/([^/]+)\/pull\/(\d+)/.exec(positional[0] ?? "")
@@ -186,7 +188,11 @@ const readRules = (dir: string, baseSha: string): ReadonlyArray<RepositoryRuleFi
 
 export const run = (cmd: ReadonlyArray<string>, cwd?: string) => {
 	const [bin = "", ...rest] = cmd
-	const proc = spawnSync(bin, rest, { cwd, encoding: "utf8", maxBuffer: 64 * 1024 * 1024 })
+	const proc = spawnSync(bin, rest, {
+		cwd,
+		encoding: "utf8",
+		maxBuffer: Num.multiply(Num.multiply(64, 1024), 1024),
+	})
 	return {
 		ok: proc.status === 0,
 		code: proc.status,
@@ -215,7 +221,7 @@ const runScript = (cmd: ReadonlyArray<string>, cwd: string) => {
 		cwd,
 		encoding: "utf8",
 		timeout: 30_000,
-		maxBuffer: 8 * 1024 * 1024,
+		maxBuffer: Num.multiply(Num.multiply(8, 1024), 1024),
 		env: { PATH: process.env.PATH ?? "", HOME: cwd },
 	})
 	return { code: proc.status, stdout: proc.stdout ?? "", stderr: proc.stderr ?? "" }
@@ -367,7 +373,8 @@ const readRange = (args: Args, dir: string) => {
 				status: statuses.get(path) ?? "changed",
 				additions: binary ? 0 : Number(added),
 				deletions: binary ? 0 : Number(deleted),
-				patch: binary || hunks < 0 ? null : Str.replace(/\n$/, "")(Str.slice(hunks + 1)(raw)),
+				patch:
+					binary || hunks < 0 ? null : Str.replace(/\n$/, "")(Str.slice(Num.increment(hunks))(raw)),
 			}
 		},
 	)
@@ -624,13 +631,17 @@ export const makeExecutor = (input: {
 		const shown = git(["show", `${ref}:${path}`])
 		if (!shown.ok) return failure(`No file '${path}' exists in '${input.repository}' at '${ref}'.`)
 		const all = Str.split("\n")(shown.stdout)
-		const start = Math.max(1, num(params.start_line) ?? 1)
-		const end = Math.min(all.length, num(params.end_line) ?? start + 399, start + 399)
+		const start = Num.ReducerMax.combine(1, num(params.start_line) ?? 1)
+		const end = Num.ReducerMin.combineAll([
+			all.length,
+			num(params.end_line) ?? Num.sum(start, 399),
+			Num.sum(start, 399),
+		])
 		return text([
 			`## ${input.repository}/${path}`,
 			`Ref: \`${ref}\` · Lines: ${start}-${end}/${all.length}`,
 			"```",
-			...Arr.map(all.slice(start - 1, end), (line, i) => `${start + i}: ${line}`),
+			...Arr.map(all.slice(Num.decrement(start), end), (line, i) => `${Num.sum(start, i)}: ${line}`),
 			"```",
 		])
 	}
@@ -642,7 +653,7 @@ export const makeExecutor = (input: {
 			)
 		const ref = refOf(params)
 		if (typeof ref !== "string") return ref
-		const context = Math.min(5, Math.max(0, num(params.context_lines) ?? 0))
+		const context = Num.ReducerMin.combine(5, Num.ReducerMax.combine(0, num(params.context_lines) ?? 0))
 		const insensitive = params.case_sensitive === false
 		const result = git([
 			"grep",
@@ -935,14 +946,14 @@ const childTranscript = (child: SettledChild, index: number): ReadonlyArray<stri
 		.join("")
 	return [
 		"",
-		`# Child ${index + 1} (review_files call ${child.event.toolCallId}): ${child.event._tag}`,
+		`# Child ${Num.increment(index)} (review_files call ${child.event.toolCallId}): ${child.event._tag}`,
 		...(child.event._tag === "SubagentFailed"
 			? ["", `${child.event.errorTag}: ${child.event.message}`]
 			: []),
 		...(child.history === undefined ? ["", "(history unavailable)"] : []),
 		...childCalls(child).flatMap(({ call, result }, n) => [
 			"",
-			`## ${index + 1}.${n + 1}. ${call.name}${result?.isFailure === true ? " (error)" : ""}`,
+			`## ${Num.increment(index)}.${Num.increment(n)}. ${call.name}${result?.isFailure === true ? " (error)" : ""}`,
 			"```json",
 			text(call.params),
 			"```",
@@ -1039,13 +1050,13 @@ export const reviewLocally = async (
 	let closedOut = false
 	const outcome = makeAutonomousOutcome()
 	const usage = makeRunUsage()
-	const started = Date.now()
+	const started = DateTime.nowUnsafe().epochMilliseconds
 
 	const append = (event: ChatTurnEvent) => {
 		if (event.task !== undefined) return
 		switch (event.type) {
 			case "text-delta":
-				prose += event.text
+				prose = `${prose}${event.text}`
 				process.stdout.write(`\x1b[2m${event.text}\x1b[0m`)
 				return
 			case "tool-call": {
@@ -1142,7 +1153,7 @@ export const reviewLocally = async (
 		)
 	// The transcript the session would hold: the kickoff, then everything the phases said and called.
 	const sessionTranscript = () => {
-		const now = Date.now()
+		const now = DateTime.nowUnsafe().epochMilliseconds
 		return [
 			new ChatMessage({
 				id: "kickoff",
@@ -1207,8 +1218,8 @@ export const reviewLocally = async (
 
 	removeWorktrees()
 
-	const durationMs = Date.now() - started
-	const stamp = Str.replace(/[:.]/g, "-")(new Date(started).toISOString())
+	const durationMs = Num.subtract(DateTime.nowUnsafe().epochMilliseconds, started)
+	const stamp = Str.replace(/[:.]/g, "-")(DateTime.formatIso(DateTime.makeUnsafe(started)))
 	const dir = join(args.out, `${args.owner}__${args.repo}__${args.number}__${stamp}`)
 	mkdirSync(dir, { recursive: true })
 	const header = [
@@ -1218,7 +1229,7 @@ export const reviewLocally = async (
 		"",
 		"| Model | Duration | Tool calls | Input tokens | Output tokens | Cached input | Ended | Close-out |",
 		"| --- | --- | --- | --- | --- | --- | --- | --- |",
-		`| ${model.name} | ${Math.round(durationMs / 1000)} s | ${tools.length} | ${usage.input} | ${usage.output} | ${usage.cacheRead} | ${endReason} | ${closedOut ? "yes" : "no"} |`,
+		`| ${model.name} | ${Num.round(Num.divideUnsafe(durationMs, 1000), 0)} s | ${tools.length} | ${usage.input} | ${usage.output} | ${usage.cacheRead} | ${endReason} | ${closedOut ? "yes" : "no"} |`,
 		...(promptOverride === undefined ? [] : ["", `Prompt override: \`${args.promptFile}\``]),
 		"",
 	]
@@ -1226,7 +1237,7 @@ export const reviewLocally = async (
 		`# Transcript: ${repository}#${args.number}`,
 		"",
 		...Arr.flatMap(tools, (tool, i) => [
-			`## ${i + 1}. ${tool.name}${tool.isError ? " (error)" : ""}`,
+			`## ${Num.increment(i)}. ${tool.name}${tool.isError ? " (error)" : ""}`,
 			"```json",
 			prettyJson(tool.input) ?? "",
 			"```",
@@ -1309,10 +1320,12 @@ export const reviewLocally = async (
 			annotation,
 			onDiff: lines.has(annotation.startLine),
 			context: Arr.flatMap([-2, -1, 0, 1, 2], (d) => {
-				const line = lines.get(annotation.startLine + d)
+				const line = lines.get(Num.sum(annotation.startLine, d))
 				return line === undefined
 					? []
-					: [`${Str.padStart(5)(String(annotation.startLine + d))} ${d === 0 ? ">" : " "}${line}`]
+					: [
+							`${Str.padStart(5)(String(Num.sum(annotation.startLine, d)))} ${d === 0 ? ">" : " "}${line}`,
+						]
 			}),
 		}
 	})
@@ -1382,7 +1395,7 @@ export const reviewLocally = async (
 		console.log(`\nPosted the summary comment: ${url}`)
 	}
 	console.log(
-		`\n\n${Str.split(" · ")(publication.title)[0]} · ${report.verdict} · ${report.findings.length} findings${offDiff.length > 0 ? ` (${offDiff.length} off the diff)` : ""} · ${tools.length} tool calls · ${Math.round(durationMs / 1000)} s`,
+		`\n\n${Str.split(" · ")(publication.title)[0]} · ${report.verdict} · ${report.findings.length} findings${offDiff.length > 0 ? ` (${offDiff.length} off the diff)` : ""} · ${tools.length} tool calls · ${Num.round(Num.divideUnsafe(durationMs, 1000), 0)} s`,
 	)
 	console.log(`Review:     ${join(dir, "review.md")}`)
 	console.log(`Transcript: ${join(dir, "transcript.md")}`)

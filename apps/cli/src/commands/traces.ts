@@ -1,7 +1,7 @@
 import * as Command from "effect/cli/Command"
 import * as Argument from "effect/cli/Argument"
 import * as Flag from "effect/cli/Flag"
-import { Effect, Option, String as Str } from "effect"
+import { Number as Num, Effect, Option, String as Str } from "effect"
 import * as f from "../lib/flags"
 import { CliNotFoundError, CliUsageError } from "../lib/errors"
 import { traceLink, withTraceLinks } from "../lib/local-links"
@@ -41,7 +41,7 @@ export const parseAttrFilter = (raw: string): Effect.Effect<ParsedAttrFilter, Cl
 		onNone: (): ParsedAttrFilter => ({ key: Str.trim(raw), value: "", mode: "exists" }),
 		onSome: (at): ParsedAttrFilter => {
 			const key = Str.trim(Str.slice(0, at)(raw))
-			const value = Str.trim(Str.slice(at + 1)(raw))
+			const value = Str.trim(Str.slice(Num.increment(at))(raw))
 			return value === "" ? { key, value: "", mode: "exists" } : { key, value, mode: "equals" }
 		},
 	})

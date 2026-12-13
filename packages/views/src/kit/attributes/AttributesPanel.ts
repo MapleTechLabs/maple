@@ -3,7 +3,7 @@
 import { Command } from "effect/ui"
 import { Html } from "effect/ui/html"
 import { writeClipboard } from "@maple/ui/lib/clipboard"
-import { Effect, Record as Rec, Schema } from "effect"
+import { Number as Num, Effect, Record as Rec, Schema } from "effect"
 import { init } from "./attributes-panel.helpers"
 import { afterCopyStatusHold } from "../copy-button.helpers"
 import {
@@ -70,7 +70,7 @@ export const AttributesPanel = AttributesPanelDef.make({
 		ToggledCollapsible: ($, { key, defaultOpen }) =>
 			$.evolve({ open: (open) => Rec.set(open, key, !isOpen($.model, key, defaultOpen)) }),
 		ClickedCopy: ($, { copyId, text }) => {
-			const generation = $.model.copy.generation + 1
+			const generation = Num.increment($.model.copy.generation)
 			return $.evolve({ copy: { id: copyId, status: "idle", generation } }).run(
 				WriteAttributeClipboard.make({ text, generation }),
 			)
@@ -118,7 +118,7 @@ export const AttributesTable = Html.component({
 		ToggledCollapsible: ($, { key, defaultOpen }) =>
 			$.evolve({ open: (open) => Rec.set(open, key, !isOpen($.model, key, defaultOpen)) }),
 		ClickedCopy: ($, { copyId, text }) => {
-			const generation = $.model.copy.generation + 1
+			const generation = Num.increment($.model.copy.generation)
 			return $.evolve({ copy: { id: copyId, status: "idle", generation } }).run(
 				WriteAttributeClipboard.make({ text, generation }),
 			)

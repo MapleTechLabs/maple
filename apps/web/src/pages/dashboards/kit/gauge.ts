@@ -1,6 +1,6 @@
 import { EMPTY_VALUE, formatValueByUnit } from "@maple/ui/lib/format"
 import { validateCssColor } from "@maple/ui/lib/sanitizers"
-import { Array as Arr, Order, String as Str, Option } from "effect"
+import { Number as Num, Array as Arr, Order, String as Str, Option } from "effect"
 
 // A 270 degree segmented dial whose viewBox is fitted to what is drawn.
 
@@ -14,7 +14,7 @@ export const R_TICK_INNER = 89
 export const R_TICK_OUTER = 96
 const START_ANGLE = 135
 const SWEEP = 270
-const END_ANGLE = START_ANGLE + SWEEP
+const END_ANGLE = Num.sum(START_ANGLE, SWEEP)
 const SEGMENT_COUNT = 56
 const RIM_SEGMENT_COUNT = 96
 const GAP_RATIO = 0.32
@@ -22,11 +22,11 @@ export const VALUE_Y = 108
 const VALUE_FONT_SIZE = 28
 export const LABEL_FONT_SIZE = 9
 const MONO_ADVANCE = 0.6
-const VALUE_MAX_WIDTH = R_INNER * 2 - 12
+const VALUE_MAX_WIDTH = Num.subtract(Num.multiply(R_INNER, 2), 12)
 const BOUND_LABEL_DROP = 14
 const BOX_PAD = 3
 const MIN_LABEL_GAP_DEG = 16
-export const GAUGE_CENTER = { x: CX, y: CY, holeRadius: R_INNER - 2 }
+export const GAUGE_CENTER = { x: CX, y: CY, holeRadius: Num.subtract(R_INNER, 2) }
 
 const RAMP: ReadonlyArray<readonly [number, number, number, number]> = [
 	[0, 86, 199, 88],
@@ -39,18 +39,29 @@ const rampColor = (fraction: number): string => {
 	const x = fraction < 0 ? 0 : fraction > 1 ? 1 : fraction
 	const index = Arr.findFirstIndex(
 		RAMP,
-		(stop, i) => i < RAMP.length - 1 && x >= stop[0] && x <= (RAMP[i + 1]?.[0] ?? 1),
+		(stop, i) =>
+			i < Num.decrement(RAMP.length) && x >= stop[0] && x <= (RAMP[Num.increment(i)]?.[0] ?? 1),
 	)
 	const lo = RAMP[Option.getOrElse(index, () => 0)] ?? [0, 0, 0, 0]
-	const hi = RAMP[Option.match(index, { onNone: () => RAMP.length - 1, onSome: (at) => at + 1 })] ?? lo
-	const t = (x - lo[0]) / (hi[0] !== lo[0] ? hi[0] - lo[0] : 1)
-	const channel = (i: 1 | 2 | 3) => Math.round(lo[i] + (hi[i] - lo[i]) * t)
+	const hi =
+		RAMP[
+			Option.match(index, {
+				onNone: () => Num.decrement(RAMP.length),
+				onSome: (at) => Num.increment(at),
+			})
+		] ?? lo
+	const t = Num.divideUnsafe(Num.subtract(x, lo[0]), hi[0] !== lo[0] ? Num.subtract(hi[0], lo[0]) : 1)
+	const channel = (i: 1 | 2 | 3) =>
+		Num.round(Num.sum(lo[i], Num.multiply(Num.subtract(hi[i], lo[i]), t)), 0)
 	return `rgb(${channel(1)}, ${channel(2)}, ${channel(3)})`
 }
 
 export const polar = (radius: number, degrees: number): { x: number; y: number } => {
-	const radians = (degrees * Math.PI) / 180
-	return { x: CX + radius * Math.cos(radians), y: CY + radius * Math.sin(radians) }
+	const radians = Num.divideUnsafe(Num.multiply(degrees, Math.PI), 180)
+	return {
+		x: Num.sum(CX, Num.multiply(radius, Math.cos(radians))),
+		y: Num.sum(CY, Num.multiply(radius, Math.sin(radians))),
+	}
 }
 
 const bladePoints = (startDeg: number, endDeg: number): string => {
@@ -70,7 +81,8 @@ const toNumber = (value: unknown): number | null => {
 const scaleLabel = (value: number, unit: string | undefined): string =>
 	Str.replace(/\.0(?=\D*$)/, "")(formatValueByUnit(value, unit))
 
-const textWidth = (text: string, fontSize: number) => text.length * fontSize * MONO_ADVANCE
+const textWidth = (text: string, fontSize: number) =>
+	Num.multiply(Num.multiply(text.length, fontSize), MONO_ADVANCE)
 
 type Threshold = Readonly<{ value: number; color?: string | undefined }>
 
@@ -108,7 +120,7 @@ const bandColor = (
 	thresholds: ReadonlyArray<Readonly<{ value: number; color: string }>>,
 ): string => {
 	if (thresholds.length === 0) return rampColor(fraction)
-	const at = min + fraction * span
+	const at = Num.sum(min, Num.multiply(fraction, span))
 	return Option.match(
 		Arr.findFirst(thresholds, (threshold) => at >= threshold.value),
 		{
@@ -126,24 +138,27 @@ const arcs = (
 	span: number,
 	thresholds: ReadonlyArray<Readonly<{ value: number; color: string }>>,
 ) => {
-	const slotAngle = SWEEP / SEGMENT_COUNT
-	const gapAngle = slotAngle * GAP_RATIO
+	const slotAngle = Num.divideUnsafe(SWEEP, SEGMENT_COUNT)
+	const gapAngle = Num.multiply(slotAngle, GAP_RATIO)
 	const segments = Array.from({ length: SEGMENT_COUNT }, (_, index) => {
-		const slotStart = START_ANGLE + index * slotAngle
-		const mid = (index + 0.5) / SEGMENT_COUNT
+		const slotStart = Num.sum(START_ANGLE, Num.multiply(index, slotAngle))
+		const mid = Num.divideUnsafe(Num.sum(index, 0.5), SEGMENT_COUNT)
 		return {
-			points: bladePoints(slotStart + gapAngle / 2, slotStart + slotAngle - gapAngle / 2),
+			points: bladePoints(
+				Num.sum(slotStart, Num.divideUnsafe(gapAngle, 2)),
+				Num.subtract(Num.sum(slotStart, slotAngle), Num.divideUnsafe(gapAngle, 2)),
+			),
 			filled: value !== null && mid <= fraction,
 			color: bandColor(mid, min, span, thresholds),
 		}
 	})
 	const rim = Array.from({ length: RIM_SEGMENT_COUNT }, (_, index) => {
-		const from = index / RIM_SEGMENT_COUNT
-		const to = (index + 1) / RIM_SEGMENT_COUNT
+		const from = Num.divideUnsafe(index, RIM_SEGMENT_COUNT)
+		const to = Num.divideUnsafe(Num.increment(index), RIM_SEGMENT_COUNT)
 		return {
-			a: polar(R_RIM, START_ANGLE + from * SWEEP),
-			b: polar(R_RIM, START_ANGLE + to * SWEEP),
-			color: bandColor((from + to) / 2, min, span, thresholds),
+			a: polar(R_RIM, Num.sum(START_ANGLE, Num.multiply(from, SWEEP))),
+			b: polar(R_RIM, Num.sum(START_ANGLE, Num.multiply(to, SWEEP))),
+			color: bandColor(Num.divideUnsafe(Num.sum(from, to), 2), min, span, thresholds),
 		}
 	})
 	return { segments, rim }
@@ -151,7 +166,8 @@ const arcs = (
 
 /** Ticks for the bounds and every in-range threshold; labels only where they clear their neighbours. */
 const scale = (min: number, max: number, span: number, options: GaugeOptions) => {
-	const angleFor = (tickValue: number) => START_ANGLE + ((tickValue - min) / span) * SWEEP
+	const angleFor = (tickValue: number) =>
+		Num.sum(START_ANGLE, Num.multiply(Num.divideUnsafe(Num.subtract(tickValue, min), span), SWEEP))
 	const ticks = Arr.map(
 		Arr.dedupeWith(
 			Arr.filter(
@@ -163,12 +179,15 @@ const scale = (min: number, max: number, span: number, options: GaugeOptions) =>
 		(tickValue) => ({ value: tickValue, angle: angleFor(tickValue) }),
 	)
 	const boundLabels: ReadonlyArray<GaugeLabel> = Arr.map([min, max], (boundValue, index) => {
-		const end = polar((R_INNER + R_OUTER) / 2, index === 0 ? START_ANGLE : END_ANGLE)
+		const end = polar(
+			Num.divideUnsafe(Num.sum(R_INNER, R_OUTER), 2),
+			index === 0 ? START_ANGLE : END_ANGLE,
+		)
 		return {
 			value: boundValue,
 			text: scaleLabel(boundValue, options.unit),
 			x: end.x,
-			y: end.y + BOUND_LABEL_DROP,
+			y: Num.sum(end.y, BOUND_LABEL_DROP),
 		}
 	})
 	const labels = Arr.map(
@@ -178,7 +197,7 @@ const scale = (min: number, max: number, span: number, options: GaugeOptions) =>
 			(placed, tick) =>
 				Arr.some(
 					[START_ANGLE, END_ANGLE, ...Arr.map(placed, (p) => p.angle)],
-					(angle) => Math.abs(angle - tick.angle) < MIN_LABEL_GAP_DEG,
+					(angle) => Math.abs(Num.subtract(angle, tick.angle)) < MIN_LABEL_GAP_DEG,
 				)
 					? placed
 					: [...placed, tick],
@@ -196,31 +215,43 @@ export const gaugeGeometry = (rawValue: unknown, options: GaugeOptions) => {
 	const value = toNumber(rawValue)
 	const min = options.min ?? 0
 	const max = options.max ?? 100
-	const span = max - min > 0 ? max - min : 1
-	const fraction = value !== null ? Math.min(1, Math.max(0, (value - min) / span)) : 0
+	const span = Num.subtract(max, min) > 0 ? Num.subtract(max, min) : 1
+	const fraction =
+		value !== null
+			? Num.ReducerMin.combine(
+					1,
+					Num.ReducerMax.combine(0, Num.divideUnsafe(Num.subtract(value, min), span)),
+				)
+			: 0
 	const formattedValue =
 		value !== null
 			? `${options.prefix ?? ""}${formatValueByUnit(value, options.unit)}${options.suffix ?? ""}`
 			: EMPTY_VALUE
-	const valueFontSize = Math.min(VALUE_FONT_SIZE, VALUE_MAX_WIDTH / (formattedValue.length * MONO_ADVANCE))
+	const valueFontSize = Num.ReducerMin.combine(
+		VALUE_FONT_SIZE,
+		Num.divideUnsafe(VALUE_MAX_WIDTH, Num.multiply(formattedValue.length, MONO_ADVANCE)),
+	)
 	const coloredThresholds = coloredThresholdsOf(options.thresholds)
 	const { segments, rim } = arcs(value, fraction, min, span, coloredThresholds)
 	const { ticks, boundLabels, labels } = scale(min, max, span, options)
 	const widestLabel = Arr.reduce(labels, 0, (width, label) =>
-		Math.max(width, textWidth(label.text, LABEL_FONT_SIZE)),
+		Num.ReducerMax.combine(width, textWidth(label.text, LABEL_FONT_SIZE)),
 	)
-	const halfWidth = Math.max(
+	const halfWidth = Num.ReducerMax.combineAll([
 		R_TICK_OUTER,
-		labels.length > 0 ? R_LABEL + widestLabel / 2 : 0,
-		textWidth(formattedValue, valueFontSize) / 2,
+		labels.length > 0 ? Num.sum(R_LABEL, Num.divideUnsafe(widestLabel, 2)) : 0,
+		Num.divideUnsafe(textWidth(formattedValue, valueFontSize), 2),
+	])
+	const top = Num.ReducerMin.combine(
+		Num.subtract(CY, R_TICK_OUTER),
+		labels.length > 0 ? Num.subtract(Num.subtract(CY, R_LABEL), Num.multiply(LABEL_FONT_SIZE, 0.7)) : CY,
 	)
-	const top = Math.min(CY - R_TICK_OUTER, labels.length > 0 ? CY - R_LABEL - LABEL_FONT_SIZE * 0.7 : CY)
-	const bottom = (boundLabels[0]?.y ?? 0) + LABEL_FONT_SIZE * 0.7
+	const bottom = Num.sum(boundLabels[0]?.y ?? 0, Num.multiply(LABEL_FONT_SIZE, 0.7))
 	const box = {
-		x: CX - halfWidth - BOX_PAD,
-		y: top - BOX_PAD,
-		width: halfWidth * 2 + BOX_PAD * 2,
-		height: bottom - top + BOX_PAD * 2,
+		x: Num.subtract(Num.subtract(CX, halfWidth), BOX_PAD),
+		y: Num.subtract(top, BOX_PAD),
+		width: Num.sum(Num.multiply(halfWidth, 2), Num.multiply(BOX_PAD, 2)),
+		height: Num.sum(Num.subtract(bottom, top), Num.multiply(BOX_PAD, 2)),
 	}
 	return { formattedValue, valueFontSize, segments, rim, ticks, labels: [...boundLabels, ...labels], box }
 }

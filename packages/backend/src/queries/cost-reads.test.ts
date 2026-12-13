@@ -11,10 +11,14 @@ import {
 import { OrgId, UserId } from "@maple/primitives"
 import { compiledQueryOf, type CompiledQueryInput } from "@maple/query-engine/execution"
 import { Database } from "@maple/backend/platform/DatabaseLive"
-import type { QueryEngineServiceApi } from "@maple/backend/services/warehouse/QueryEngineService"
+import { WarehouseQueryService } from "@maple/backend/services/warehouse/WarehouseQueryService"
+import {
+	QueryEngineService,
+	type QueryEngineServiceApi,
+} from "@maple/backend/services/warehouse/QueryEngineService"
 import { cleanupTestDbs, createTestDb, executeSql, type TestDb } from "@maple/backend/testing/test-pglite"
 import { makeWarehouseServiceStub } from "@maple/backend/testing/warehouse-test-support"
-import { makeCostReads } from "./cost-reads"
+import { CostReads, makeCostReads } from "./cost-reads"
 
 const trackedDbs: TestDb[] = []
 afterEach(() => cleanupTestDbs(trackedDbs))
@@ -195,8 +199,10 @@ const makeHarness = (testDb: TestDb, rows: Partial<Record<QueryKind, Rows>> = {}
 	Effect.gen(function* () {
 		yield* TestClock.setTime(Date.parse(NOW))
 		const { warehouse, statements } = makeWarehouse(rows)
-		const database = yield* Database
-		const reads = makeCostReads({ warehouse, queryEngine, database })
+		const reads = yield* CostReads.make.pipe(
+			Effect.provideService(WarehouseQueryService, warehouse),
+			Effect.provideService(QueryEngineService, queryEngine),
+		)
 		return { reads, statements }
 	})
 

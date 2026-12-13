@@ -15,7 +15,7 @@ import type {
 	ServiceMapOverviewRow,
 	ServicePlatform,
 } from "./service-map-types"
-import { Array as Arr, String as Str, Option } from "effect"
+import { Number as Num, Array as Arr, String as Str, Option } from "effect"
 
 const nodeById = <N extends { id: string }>(nodes: ReadonlyArray<N>, id: string): N =>
 	Option.getOrThrow(Arr.findFirst(nodes, (n) => n.id === id))
@@ -63,6 +63,26 @@ const baseOverview = (overrides: Partial<ServiceMapOverviewRow> = {}): ServiceMa
 })
 
 describe("buildFlowElements", () => {
+	it("marks a throughput-weighted mean of environment medians as a combined value", () => {
+		const { nodes } = buildFlowElements({
+			edges: [],
+			durationSeconds: 60,
+			serviceOverviews: [
+				baseOverview({ throughput: 3, p50LatencyMs: 10 }),
+				baseOverview({ throughput: 1, p50LatencyMs: 1000 }),
+				baseOverview({ serviceName: "web" }),
+			],
+		})
+		expect(Arr.findFirst(nodes, (n) => n.id === "api").pipe(Option.getOrThrow).data).toMatchObject({
+			avgLatencyMs: 257.5,
+			hasMultipleEnvironments: true,
+		})
+		expect(Arr.findFirst(nodes, (n) => n.id === "web").pipe(Option.getOrThrow).data).toMatchObject({
+			avgLatencyMs: 5,
+			hasMultipleEnvironments: false,
+		})
+	})
+
 	it("emits a database node and edge when given a db edge", () => {
 		const result = buildFlowElements({
 			edges: [baseEdge()],
@@ -485,7 +505,7 @@ describe("computeNodePositions namespace clustering", () => {
 		const pos = computeNodePositions(nodes, edges)
 		const bandOf = (ids: string[]) => {
 			const ys = Arr.map(ids, (id) => pos.get(id)!.y)
-			return { min: Math.min(...ys), max: Math.max(...ys) }
+			return { min: Num.ReducerMin.combineAll(ys), max: Num.ReducerMax.combineAll(ys) }
 		}
 		const backend = bandOf(["api", "auth"])
 		const frontend = bandOf(["web", "cart"])
@@ -515,9 +535,12 @@ describe("computeNodePositions namespace clustering", () => {
 		const backend = ys(["api", "auth", dbNodeId("postgresql", "")])
 		const frontend = ys(["web", "cart"])
 		// The backend lane, database included, does not overlap the frontend lane.
-		const backendMax = Math.max(...backend) + NODE_H
-		const frontendMax = Math.max(...frontend) + NODE_H
-		expect(backendMax <= Math.min(...frontend) || frontendMax <= Math.min(...backend)).toBe(true)
+		const backendMax = Num.ReducerMax.combineAll(backend) + NODE_H
+		const frontendMax = Num.ReducerMax.combineAll(frontend) + NODE_H
+		expect(
+			backendMax <= Num.ReducerMin.combineAll(frontend) ||
+				frontendMax <= Num.ReducerMin.combineAll(backend),
+		).toBe(true)
 	})
 
 	it("lays out a database shared across namespaces below the namespaced clusters", () => {
@@ -536,7 +559,11 @@ describe("computeNodePositions namespace clustering", () => {
 		})
 		const pos = computeNodePositions(nodes, edges)
 		const dbY = pos.get(dbNodeId("postgresql", ""))!.y
-		const maxServiceY = Math.max(pos.get("api")!.y, pos.get("auth")!.y, pos.get("web")!.y)
+		const maxServiceY = Num.ReducerMax.combineAll([
+			pos.get("api")!.y,
+			pos.get("auth")!.y,
+			pos.get("web")!.y,
+		])
 		expect(dbY).toBeGreaterThan(maxServiceY)
 	})
 })

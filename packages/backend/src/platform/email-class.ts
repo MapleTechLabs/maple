@@ -1,4 +1,4 @@
-import { Array as Arr, Option, String as Str } from "effect"
+import { Number as Num, Array as Arr, Option, String as Str } from "effect"
 import { DISPOSABLE_DOMAINS, FREE_MAIL_DOMAINS, FREE_MAIL_PROVIDERS } from "./free-mail-domains"
 
 /** Whether an address is a company mailbox or someone's own inbox. */
@@ -24,7 +24,7 @@ export const emailDomainOf = (address: string | null | undefined): string | unde
 	const email = address ?? ""
 	const at = Str.lastIndexOf("@")(email)
 	if (Option.isNone(at)) return undefined
-	const domain = Str.toLowerCase(Str.trim(Str.slice(at.value + 1)(email)))
+	const domain = Str.toLowerCase(Str.trim(Str.slice(Num.increment(at.value))(email)))
 	return domain.length > 0 ? domain : undefined
 }
 

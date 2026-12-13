@@ -33,7 +33,7 @@ import {
 	type OrgId,
 	type UserId,
 } from "@maple/primitives"
-import { Clock, Context, Effect, Layer, Option, Array as Arr } from "effect"
+import { Number as Num, Clock, Context, Effect, Layer, Option, Array as Arr } from "effect"
 import { isolatePollFailure } from "./poll-fleet"
 import { FetchHttpClient, HttpClient } from "effect/http"
 import { ingestKeyLookupHmacKey } from "@maple/backend/platform/Crypto"
@@ -195,15 +195,15 @@ const unavailable = () =>
 	new AwsIntegrationUnavailableError({ message: "AWS cannot be connected on this Maple deployment." })
 
 /** A sweep checks a connection once its last check is this old. */
-const CHECK_INTERVAL_MS = 55 * 60_000
+const CHECK_INTERVAL_MS = Num.multiply(55, 60_000)
 /** A claimed batch holds its rows for the lane's whole deadline; a stalled sweep's rest is retried. */
-const CHECK_LEASE_MS = 15 * 60_000
+const CHECK_LEASE_MS = Num.multiply(15, 60_000)
 /** A manual check this soon after a good one answers with it. */
 const MANUAL_CHECK_INTERVAL_MS = 5_000
 /** Connections one batch claims; a sweep runs batches until none is full. */
 const SWEEP_LIMIT = 100
 /** A sweep starts no batch past this, inside the lane's 15 minute deadline. */
-const SWEEP_BUDGET_MS = 10 * 60_000
+const SWEEP_BUDGET_MS = Num.multiply(10, 60_000)
 /**
  * A Worker allows six simultaneous connections, shared by the lane's Postgres pool and the AWS
  * fetches; each check holds one of each at most.
@@ -692,7 +692,8 @@ export class AwsConnectionService extends Context.Service<AwsConnectionService, 
 				// seconds of a good check answers with it. A pending one always asks: the stack may be new.
 				const now = yield* Clock.currentTimeMillis
 				const recent =
-					row.lastCheckedAt !== null && now - row.lastCheckedAt < MANUAL_CHECK_INTERVAL_MS
+					row.lastCheckedAt !== null &&
+					Num.subtract(now, row.lastCheckedAt) < MANUAL_CHECK_INTERVAL_MS
 				if (recent && row.verifiedAt !== null && row.lastCheckError === null) {
 					return connectionOf(row)
 				}
@@ -714,7 +715,10 @@ export class AwsConnectionService extends Context.Service<AwsConnectionService, 
 							)
 							.select(($) => ({ id: $.id, lastCheckedAt: $.lastCheckedAt }))
 							.where(($) => [
-								PG.or($.lastCheckedAt.isNull(), $.lastCheckedAt.lt(now - CHECK_INTERVAL_MS)),
+								PG.or(
+									$.lastCheckedAt.isNull(),
+									$.lastCheckedAt.lt(Num.subtract(now, CHECK_INTERVAL_MS)),
+								),
 								leaseClaimable($.checkLeaseUntil, now),
 								PG.or(
 									$.s.pausedAt.isNull(),
@@ -737,7 +741,7 @@ export class AwsConnectionService extends Context.Service<AwsConnectionService, 
 						: yield* dbExecute((db) =>
 								db.run(
 									PG.update(AwsConnections)
-										.set({ checkLeaseUntil: now + CHECK_LEASE_MS })
+										.set({ checkLeaseUntil: Num.sum(now, CHECK_LEASE_MS) })
 										.where(($) => [
 											PG.inList(
 												$.id,
@@ -750,10 +754,11 @@ export class AwsConnectionService extends Context.Service<AwsConnectionService, 
 							)
 				// RETURNING keeps no order: check in the due order, never-checked first.
 				const rank = new Map(Arr.map(due, (row, index) => [row.id, index]))
-				const ordered = [...claimed].sort(
-					(a, b) =>
-						(rank.get(a.id) ?? Number.MAX_SAFE_INTEGER) -
-						(rank.get(b.id) ?? Number.MAX_SAFE_INTEGER),
+				const ordered = [...claimed].sort((a, b) =>
+					Num.subtract(
+						rank.get(a.id) ?? Number.MAX_SAFE_INTEGER,
+						rank.get(b.id) ?? Number.MAX_SAFE_INTEGER,
+					),
 				)
 				const results = yield* Effect.forEach(
 					ordered,
@@ -791,15 +796,15 @@ export class AwsConnectionService extends Context.Service<AwsConnectionService, 
 				startedAt: number,
 				total: AwsCheckSweep,
 			): Effect.Effect<AwsCheckSweep, IntegrationsPersistenceError> =>
-				sweepBatch(signer, startedAt + SWEEP_BUDGET_MS).pipe(
+				sweepBatch(signer, Num.sum(startedAt, SWEEP_BUDGET_MS)).pipe(
 					Effect.flatMap((batch) =>
 						Effect.flatMap(Clock.currentTimeMillis, (now) => {
 							const next = {
-								due: total.due + batch.due,
-								checked: total.checked + batch.checked,
-								failures: total.failures + batch.failures,
+								due: Num.sum(total.due, batch.due),
+								checked: Num.sum(total.checked, batch.checked),
+								failures: Num.sum(total.failures, batch.failures),
 							}
-							return batch.due < SWEEP_LIMIT || now - startedAt >= SWEEP_BUDGET_MS
+							return batch.due < SWEEP_LIMIT || Num.subtract(now, startedAt) >= SWEEP_BUDGET_MS
 								? Effect.succeed(next)
 								: sweepFrom(signer, startedAt, next)
 						}),

@@ -1,3 +1,4 @@
+import * as Num from "effect/Number"
 import { formatWarehouseDateTime, parseWarehouseDateTime } from "@maple/query-client"
 
 /**
@@ -7,9 +8,9 @@ import { formatWarehouseDateTime, parseWarehouseDateTime } from "@maple/query-cl
 export function previousWindow(startTime: string, endTime: string) {
 	const start = parseWarehouseDateTime(startTime)
 	const end = parseWarehouseDateTime(endTime)
-	const span = end - start
+	const span = Num.subtract(end, start)
 	return {
-		startTime: formatWarehouseDateTime(start - span),
+		startTime: formatWarehouseDateTime(Num.subtract(start, span)),
 		endTime: startTime,
 	}
 }

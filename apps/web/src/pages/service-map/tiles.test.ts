@@ -133,7 +133,10 @@ describe("service map tiles drawn", () => {
 						nowMs: MAP_NOW,
 					})
 						.loaded("facets", ["production"])
-						.loaded("bundle", new MapBundleBox(TWO))
+						.loaded(
+							"bundle",
+							new MapBundleBox(TWO, { ...MAP_WINDOW, deploymentEnv: "production" }),
+						)
 						.loaded("cloudflare", new CloudflareStatsBox({ services: [] }))
 						.loaded("planetscaleStats", new PlanetScaleStatsBox({ databases: [] }))
 						.loaded("planetscaleInventory", [])

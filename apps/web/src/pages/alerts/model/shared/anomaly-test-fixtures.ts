@@ -6,12 +6,12 @@ import {
 	V2AnomalyIncidentTimeseries,
 } from "@maple/domain/http/v2"
 import type { AlertIncidentRow, AlertRuleRow } from "@maple/web-data/collections/alerts"
-import { Array as Arr, Schema } from "effect"
+import { DateTime, Number as Num, Array as Arr, Schema } from "effect"
 import { DESTINATION_ID, incidentRow, NOW, ruleId, ruleRow } from "../../../../kit/alert-test-rows"
 
 const MINUTE = 60_000
 
-const iso = (msBefore: number) => new Date(NOW - msBefore).toISOString()
+const iso = (msBefore: number) => DateTime.formatIso(DateTime.makeUnsafe(Num.subtract(NOW, msBefore)))
 
 export const anomalyId = (n: number) =>
 	Schema.decodeSync(AnomalyIncidentId)(`0199a060-0000-7000-8000-00000000000${n}`)
@@ -100,8 +100,8 @@ export const anomalyIncidentRow = (
 		last_observed_value: resolved ? 0 : scenario.severity === "critical" ? 2 : 1,
 		dedupe_key: `anomaly:${anomalyId(scenario.n)}`,
 		status: resolved ? "resolved" : "open",
-		resolved_at: resolved ? iso(20 * MINUTE) : null,
-		first_triggered_at: iso((resolved ? 90 : 42) * MINUTE),
+		resolved_at: resolved ? iso(Num.multiply(20, MINUTE)) : null,
+		first_triggered_at: iso(Num.multiply(resolved ? 90 : 42, MINUTE)),
 		...fields,
 	})
 }
@@ -137,11 +137,11 @@ export const anomalyWire = (
 		severity,
 		opened_value: values.opened,
 		baseline_median: values.baseline,
-		baseline_sigma: values.baseline / 2,
+		baseline_sigma: Num.divideUnsafe(values.baseline, 2),
 		threshold_value: values.threshold,
 		last_observed_value: values.observed,
 		last_sample_count: 3100,
-		first_triggered_at: iso(42 * MINUTE),
+		first_triggered_at: iso(Num.multiply(42, MINUTE)),
 		last_triggered_at: iso(MINUTE),
 		resolved_at: null,
 		resolve_reason: null,
@@ -154,7 +154,7 @@ export const anomalyWire = (
 						opened_value: 96,
 						last_value: 148,
 						severity: "critical",
-						attached_at: iso(42 * MINUTE),
+						attached_at: iso(Num.multiply(42, MINUTE)),
 						resolved_at: null,
 					},
 					{
@@ -163,7 +163,7 @@ export const anomalyWire = (
 						opened_value: 34,
 						last_value: 41,
 						severity: "warning",
-						attached_at: iso(30 * MINUTE),
+						attached_at: iso(Num.multiply(30, MINUTE)),
 						resolved_at: null,
 					},
 				]
@@ -178,10 +178,16 @@ export const anomalyTimeseriesWire = (signal: SignalCase): V2AnomalyIncidentTime
 	const values = SIGNAL_VALUES[signal]
 	const buckets = Arr.makeBy(24, (index) => {
 		const isAnomalous = index >= 16
-		const wobble = 1 + 0.12 * Math.sin(index * 1.7)
+		const wobble = Num.sum(1, Num.multiply(0.12, Math.sin(Num.multiply(index, 1.7))))
 		return {
-			bucket: new Date(NOW - (24 - index) * 5 * MINUTE).toISOString(),
-			value: isAnomalous ? values.observed * (0.85 + 0.03 * (index - 16)) : values.baseline * wobble,
+			bucket: DateTime.formatIso(
+				DateTime.makeUnsafe(
+					Num.subtract(NOW, Num.multiply(Num.multiply(Num.subtract(24, index), 5), MINUTE)),
+				),
+			),
+			value: isAnomalous
+				? Num.multiply(values.observed, Num.sum(0.85, Num.multiply(0.03, Num.subtract(index, 16))))
+				: Num.multiply(values.baseline, wobble),
 			sample_count: 900,
 		}
 	})

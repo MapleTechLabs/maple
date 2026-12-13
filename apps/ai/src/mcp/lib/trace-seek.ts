@@ -1,7 +1,7 @@
 import { TRACE_BUCKET_FN } from "@maple/domain/tinybird/datasources"
 import { MAX_RAW_SQL_LENGTH, maskLiteralsAndComments, rawSqlIssue } from "@maple/domain/raw-sql"
 import { definedNames, referencedTableNames } from "./sql-identifiers"
-import { Array as Arr, Option, String as Str } from "effect"
+import { Number as Num, Array as Arr, Option, String as Str } from "effect"
 import { matchAllIndexed } from "@maple/strings"
 
 const ID = "'[0-9a-fA-F]{16,32}'"
@@ -45,7 +45,7 @@ export const withTraceIndexSeek = (sql: string): string | undefined => {
 		return (
 			Str.startsWith(name, m.index)(masked) &&
 			BEFORE_CONJUNCT.test(Str.slice(0, m.index)(masked)) &&
-			AFTER_CONJUNCT.test(Str.slice(m.index + m[0].length)(masked))
+			AFTER_CONJUNCT.test(Str.slice(Num.sum(m.index, m[0].length))(masked))
 		)
 	})
 	if (hits.length === 0) return undefined
@@ -58,7 +58,7 @@ export const withTraceIndexSeek = (sql: string): string | undefined => {
 		const seek =
 			`(${q}ServiceName, ${TRACE_BUCKET_FN}(${q}Timestamp), ${q}TraceId) IN ` +
 			`(SELECT ServiceName, Bucket, TraceId FROM trace_index WHERE $__orgFilter AND TraceId IN (${ids}))`
-		return `${Str.slice(0, m.index)(text)}(${m[0]} AND ${seek})${Str.slice(m.index + m[0].length)(text)}`
+		return `${Str.slice(0, m.index)(text)}(${m[0]} AND ${seek})${Str.slice(Num.sum(m.index, m[0].length))(text)}`
 	})
 	// The seek adds text; a statement it pushes past the length limit runs as written.
 	return seeked.length > MAX_RAW_SQL_LENGTH ? undefined : seeked

@@ -60,6 +60,7 @@ import {
 	ServiceDetailOverviewResponse,
 	ReleasesListResponse,
 	ServiceDeploysResponse,
+	DeploymentTrafficResponse,
 	UptimeChecksResponse,
 	UptimePhaseTimingsResponse,
 	type ReleaseRow,
@@ -141,7 +142,18 @@ import { AWS_INFRA_KIND_IDS, AWS_INFRA_KINDS } from "@maple/domain/aws-infra"
 import { GCP_INFRA_SERVICE_IDS, gcpInfraMetrics } from "@maple/domain/gcp-infra"
 import { SESSION_LIVE_WINDOW_SECONDS } from "@maple/domain/query-engine"
 import { isAiContentFormat } from "@maple/domain/ai-traffic"
-import { DateTime, Duration, Effect, Option, Order, Schema, Array as Arr, Record as Rec } from "effect"
+import {
+	Number as Num,
+	DateTime,
+	Duration,
+	Effect,
+	Layer,
+	Option,
+	Order,
+	Schema,
+	Array as Arr,
+	Record as Rec,
+} from "effect"
 import { QueryEngineService } from "@maple/backend/services/warehouse/QueryEngineService"
 import {
 	isMissingAwsMetricsHourly,
@@ -184,10 +196,9 @@ import {
 	withServiceApiFallback,
 } from "@maple/backend/queries/dashboard-reads"
 import { makeSearchConsoleReads } from "@maple/backend/queries/search-console-reads"
-import { makeCostReads } from "@maple/backend/queries/cost-reads"
+import { CostReads } from "@maple/backend/queries/cost-reads"
 import { makeProfileReads } from "@maple/backend/queries/profile-reads"
-import { Database } from "@maple/backend/platform/DatabaseLive"
-import { makeServiceMapCloudflareReads } from "@maple/backend/queries/service-map-cloudflare-reads"
+import { ServiceMapCloudflareReads } from "@maple/backend/queries/service-map-cloudflare-reads"
 import { runQueryEngineBatch } from "@/routes/query-engine-batch"
 import { RuntimeAdvisoryCatalog } from "@maple/backend/services/security/RuntimeAdvisoryCatalog"
 import { RuntimeReleaseCatalog } from "@maple/backend/services/security/RuntimeReleaseCatalog"
@@ -337,7 +348,21 @@ const toReleaseRow = (row: CH.ReleasesListOutput): ReleaseRow => {
 		p95LatencyMs: row.p95LatencyMs,
 		p99LatencyMs: row.p99LatencyMs,
 		apdexScore:
-			spanCount > 0 ? Math.round(((satisfied + tolerating * 0.5) / spanCount) * 10_000) / 10_000 : 0,
+			spanCount > 0
+				? Num.divideUnsafe(
+						Num.round(
+							Num.multiply(
+								Num.divideUnsafe(
+									Num.sum(satisfied, Num.multiply(tolerating, 0.5)),
+									spanCount,
+								),
+								10_000,
+							),
+							0,
+						),
+						10_000,
+					)
+				: 0,
 	}
 }
 
@@ -385,11 +410,10 @@ export const HttpQueryEngineLive = HttpApiBuilder.group(MapleInternalApi, "query
 		const { runQuery, runQueryFirst } = reads
 		const serve = makeServeRows(runQuery, runQueryFirst)
 		const searchConsole = makeSearchConsoleReads({ warehouse, queryEngine })
-		const database = yield* Database
-		const cost = makeCostReads({ warehouse, queryEngine, database })
+		const cost = yield* CostReads
 		const profiles = makeProfileReads({ warehouse, queryEngine })
 		const cloudflare = makeCloudflareHandlers(warehouse, runQuery)
-		const cloudflareMap = makeServiceMapCloudflareReads({ warehouse, queryEngine, database })
+		const cloudflareMap = yield* ServiceMapCloudflareReads
 
 		const dbEdgesWithinBudget = <A, P, E extends QueryEngineDirectError, R>(
 			rollup: (tenant: TenantContext, payload: P) => Effect.Effect<ReadonlyArray<A>, E, R>,
@@ -455,7 +479,7 @@ export const HttpQueryEngineLive = HttpApiBuilder.group(MapleInternalApi, "query
 							serviceName: row.serviceName,
 							spanName: row.rawSpanName,
 							startTime: formatWarehouseDateTime(startMs),
-							endTime: formatWarehouseDateTime(startMs + 1000),
+							endTime: formatWarehouseDateTime(Num.sum(startMs, 1000)),
 						}).pipe(
 							Effect.map((raw) => (raw ? parseSpanEvents(raw) : [])),
 							// Events are supplementary; a failed lookup must not hide the attributes.
@@ -1086,6 +1110,22 @@ export const HttpQueryEngineLive = HttpApiBuilder.group(MapleInternalApi, "query
 						})
 					}),
 				)
+				.handle("deploymentTraffic", ({ payload }) =>
+					Effect.gen(function* () {
+						const tenant = yield* CurrentTenant.Context
+						const length = Num.subtract(
+							parseWarehouseDateTime(payload.endTime),
+							parseWarehouseDateTime(payload.startTime),
+						)
+						if (!(length > 0 && length <= Num.multiply(15, 60_000)))
+							return yield* new QueryEngineValidationError({
+								message: "Deployment traffic needs a positive window of at most 15 minutes.",
+								details: [],
+							})
+						const rows = yield* runQuery(Queries.deploymentTraffic, tenant, payload)
+						return new DeploymentTrafficResponse({ rows })
+					}),
+				)
 				.handle("serviceDeploys", ({ payload }) =>
 					Effect.gen(function* () {
 						const tenant = yield* CurrentTenant.Context
@@ -1682,7 +1722,10 @@ export const HttpQueryEngineLive = HttpApiBuilder.group(MapleInternalApi, "query
 											: payload.lifecycle === "ended"
 												? countRow?.endedPods
 												: payload.lifecycle === "all"
-													? (countRow?.livePods ?? 0) + (countRow?.endedPods ?? 0)
+													? Num.sum(
+															countRow?.livePods ?? 0,
+															countRow?.endedPods ?? 0,
+														)
 													: countRow?.livePods,
 								// A failed count must not render as "0 of 0" under a list with rows.
 								rows.length,
@@ -2618,4 +2661,4 @@ export const HttpQueryEngineLive = HttpApiBuilder.group(MapleInternalApi, "query
 				)
 		)
 	}),
-)
+).pipe(Layer.provide(Layer.mergeAll(CostReads.layer, ServiceMapCloudflareReads.layer)))

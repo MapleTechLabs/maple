@@ -5,7 +5,7 @@ import { TraceId } from "@maple/domain"
 import { spanAttributeFilterKey } from "@maple/domain/where-clause"
 import { formatWarehouseDateTime, parseWarehouseDateTime } from "@maple/query-client"
 import { snapTimestamp } from "@maple/web-data/lib/time-range"
-import { Array as Arr, Option, Schema, String as Str } from "effect"
+import { Number as Num, Array as Arr, Option, Schema, String as Str } from "effect"
 import { AppRoute, hrefOf } from "../../route"
 
 /** A pasted id may carry whitespace; anything still undecodable is not found. */
@@ -13,7 +13,7 @@ export const decodeTraceId = (raw: string): Option.Option<TraceId> =>
 	Schema.decodeOption(TraceId)(Str.trim(raw))
 
 /** Logs and product events correlate within the trace's span window plus 5 minutes either side. */
-const WINDOW_MARGIN_MS = 5 * 60 * 1000
+const WINDOW_MARGIN_MS = Num.multiply(Num.multiply(5, 60), 1000)
 
 export const correlationWindow = (
 	traceStartTime: string,
@@ -23,8 +23,10 @@ export const correlationWindow = (
 	return Number.isNaN(startMs)
 		? Option.none()
 		: Option.some({
-				startTime: formatWarehouseDateTime(startMs - WINDOW_MARGIN_MS),
-				endTime: formatWarehouseDateTime(startMs + totalDurationMs + WINDOW_MARGIN_MS),
+				startTime: formatWarehouseDateTime(Num.subtract(startMs, WINDOW_MARGIN_MS)),
+				endTime: formatWarehouseDateTime(
+					Num.sum(Num.sum(startMs, totalDurationMs), WINDOW_MARGIN_MS),
+				),
 			})
 }
 

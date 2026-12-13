@@ -11,7 +11,7 @@ import { tmpdir } from "node:os"
 import { join } from "node:path"
 import schemaSql from "@maple/local-server/schema/local-schema.sql" with { type: "text" }
 import { Chdb } from "@maple/local-server/chdb"
-import { Array as Arr, Option, Order } from "effect"
+import { Number as Num, Array as Arr, Option, Order } from "effect"
 import { describeWithChdb } from "./libchdb-test-support"
 import { seeded } from "./funnel-scenarios-support"
 import {
@@ -682,8 +682,12 @@ describeWithChdb("histogram metrics", () => {
 				)
 				const lowest = sorted[0] ?? Number.NaN
 				const highest = sorted[sorted.length - 1] ?? Number.NaN
-				expect(point.value).toBeGreaterThanOrEqual(Math.max(LAYOUT[index - 1] ?? 0, lowest))
-				expect(point.value).toBeLessThanOrEqual(Math.min(LAYOUT[index] ?? highest, highest))
+				expect(point.value).toBeGreaterThanOrEqual(
+					Num.ReducerMax.combine(LAYOUT[index - 1] ?? 0, lowest),
+				)
+				expect(point.value).toBeLessThanOrEqual(
+					Num.ReducerMin.combine(LAYOUT[index] ?? highest, highest),
+				)
 			}
 		}
 	})

@@ -4,7 +4,7 @@
  * The page's tests, parity baselines and lab read it.
  */
 import { toEpochMs } from "@maple/ui/lib/time-format"
-import { Array as Arr, Order, Record as Rec } from "effect"
+import { Number as Num, DateTime, Array as Arr, Order, Record as Rec } from "effect"
 import type { CheckPoint, CheckSample, CheckStats, PhasePoint, UptimeWindow } from "./stats"
 
 /** The page's bucket width per window: 24 hours read as 15-minute buckets, an hour as 1-minute ones. */
@@ -16,35 +16,36 @@ const WINDOWS = {
 /** A check every 100 s, as a 30 s monitor's spans thin out over a day. */
 export const CHECK_EVERY_MS = 100_000
 /** Checks only started recording phases (and, here, running) 10 hours into the day. */
-const checksStartMs = (nowMs: number) => nowMs - 14 * 3_600_000
+const checksStartMs = (nowMs: number) => Num.subtract(nowMs, Num.multiply(14, 3_600_000))
 
 /** A seeded generator, so the lab draws the same checks on every load. */
 const jitter = (seed: number): number => {
-	const x = Math.sin(seed * 12.9898) * 43758.5453
-	return x - Math.floor(x)
+	const x = Num.multiply(Math.sin(Num.multiply(seed, 12.9898)), 43758.5453)
+	return Num.subtract(x, Math.floor(x))
 }
 
 /** The checker stopped for 90 minutes four hours ago: the chart breaks its line there. */
 const inOutage = (atMs: number, nowMs: number): boolean =>
-	atMs >= nowMs - 4 * 3_600_000 && atMs < nowMs - 2.5 * 3_600_000
+	atMs >= Num.subtract(nowMs, Num.multiply(4, 3_600_000)) &&
+	atMs < Num.subtract(nowMs, Num.multiply(2.5, 3_600_000))
 
 const sampleAt = (atMs: number, index: number, nowMs: number): CheckSample => {
-	const refused = atMs === checksStartMs(nowMs) + 50 * 60_000
+	const refused = atMs === Num.sum(checksStartMs(nowMs), Num.multiply(50, 60_000))
 	// A few 503s, one about 23 minutes ago, so the Checks table's Failed filter has rows in every window.
-	const unavailable = index % 389 === 0 || index === 490
+	const unavailable = Num.remainder(index, 389) === 0 || index === 490
 	const failed = refused || unavailable
-	const spike = index % 97 === 0 ? 3 : 1
+	const spike = Num.remainder(index, 97) === 0 ? 3 : 1
 	const phases = {
-		dnsMs: 4 + jitter(index) * 11,
-		connectMs: 3 + jitter(index + 0.1) * 6,
-		tlsMs: 6 + jitter(index + 0.2) * 9,
-		ttfbMs: (70 + jitter(index + 0.3) * 120) * spike,
-		transferMs: index % 13 === 0 ? jitter(index + 0.4) * 2 : 0,
+		dnsMs: Num.sum(4, Num.multiply(jitter(index), 11)),
+		connectMs: Num.sum(3, Num.multiply(jitter(Num.sum(index, 0.1)), 6)),
+		tlsMs: Num.sum(6, Num.multiply(jitter(Num.sum(index, 0.2)), 9)),
+		ttfbMs: Num.multiply(Num.sum(70, Num.multiply(jitter(Num.sum(index, 0.3)), 120)), spike),
+		transferMs: Num.remainder(index, 13) === 0 ? Num.multiply(jitter(Num.sum(index, 0.4)), 2) : 0,
 	}
-	const total = Arr.reduce(Rec.values(phases), 0, (sum, ms) => sum + ms)
+	const total = Arr.reduce(Rec.values(phases), 0, (sum, ms) => Num.sum(sum, ms))
 	return {
-		at: new Date(atMs).toISOString(),
-		durationMs: failed ? 2_400 : total + 1,
+		at: DateTime.formatIso(DateTime.makeUnsafe(atMs)),
+		durationMs: failed ? 2_400 : Num.increment(total),
 		ok: !failed,
 		statusCode: refused ? null : unavailable ? 503 : 200,
 		error: refused ? "connect ECONNREFUSED" : unavailable ? "Expected status 2xx, got 503" : null,
@@ -54,10 +55,20 @@ const sampleAt = (atMs: number, index: number, nowMs: number): CheckSample => {
 }
 
 const quantile = (sorted: ReadonlyArray<number>, q: number): number =>
-	sorted[Math.min(sorted.length - 1, Math.max(0, Math.ceil(sorted.length * q) - 1))] ?? 0
+	sorted[
+		Num.ReducerMin.combine(
+			Num.decrement(sorted.length),
+			Num.ReducerMax.combine(0, Num.decrement(Math.ceil(Num.multiply(sorted.length, q)))),
+		)
+	] ?? 0
 
 const mean = (values: ReadonlyArray<number>): number =>
-	values.length === 0 ? 0 : Arr.reduce(values, 0, (sum, value) => sum + value) / values.length
+	values.length === 0
+		? 0
+		: Num.divideUnsafe(
+				Arr.reduce(values, 0, (sum, value) => Num.sum(sum, value)),
+				values.length,
+			)
 
 /** The window's checks as the warehouse would answer, ending at `nowMs`. */
 export const checkStatsFixture = (
@@ -66,20 +77,22 @@ export const checkStatsFixture = (
 	checkEveryMs: number = CHECK_EVERY_MS,
 ): CheckStats => {
 	const { windowMs, bucketMs: stepMs } = WINDOWS[window]
-	const startMs = nowMs - windowMs
+	const startMs = Num.subtract(nowMs, windowMs)
 	const firstMs = checksStartMs(nowMs)
-	const checkCount = Math.floor((nowMs - firstMs) / checkEveryMs)
+	const checkCount = Math.floor(Num.divideUnsafe(Num.subtract(nowMs, firstMs), checkEveryMs))
 	const samples = Arr.filter(
 		Array.from({ length: checkCount }, (_, index) =>
-			sampleAt(firstMs + index * checkEveryMs, index, nowMs),
+			sampleAt(Num.sum(firstMs, Num.multiply(index, checkEveryMs)), index, nowMs),
 		),
 		(sample) => toEpochMs(sample.at) >= startMs && !inOutage(toEpochMs(sample.at), nowMs),
 	)
-	const buckets = Array.from({ length: windowMs / stepMs }, (_, index) => startMs + index * stepMs)
+	const buckets = Array.from({ length: Num.divideUnsafe(windowMs, stepMs) }, (_, index) =>
+		Num.sum(startMs, Num.multiply(index, stepMs)),
+	)
 	const inBucket = (bucketMs: number) =>
 		Arr.filter(samples, (sample) => {
 			const at = toEpochMs(sample.at)
-			return at >= bucketMs && at < bucketMs + stepMs
+			return at >= bucketMs && at < Num.sum(bucketMs, stepMs)
 		})
 	// Like the warehouse (`trimSparseLeadingBuckets`), the points start at the first bucket with a check.
 	const firstCheckMs = samples[0] === undefined ? startMs : toEpochMs(samples[0].at)
@@ -89,19 +102,19 @@ export const checkStatsFixture = (
 			Arr.map(checks, (sample) => sample.durationMs),
 			Order.Number,
 		)
-		if (bucketMs + stepMs <= firstCheckMs) return []
+		if (Num.sum(bucketMs, stepMs) <= firstCheckMs) return []
 		return [
 			{
-				bucket: new Date(bucketMs).toISOString(),
+				bucket: DateTime.formatIso(DateTime.makeUnsafe(bucketMs)),
 				errorRate:
 					checks.length === 0
 						? 0
-						: Arr.filter(checks, (sample) => !sample.ok).length / checks.length,
+						: Num.divideUnsafe(Arr.filter(checks, (sample) => !sample.ok).length, checks.length),
 				p50LatencyMs: quantile(sorted, 0.5),
 				p95LatencyMs: quantile(sorted, 0.95),
 				p99LatencyMs: quantile(sorted, 0.99),
 				totalCount: checks.length,
-				partial: bucketMs + stepMs > nowMs,
+				partial: Num.sum(bucketMs, stepMs) > nowMs,
 			},
 		]
 	})
@@ -113,7 +126,7 @@ export const checkStatsFixture = (
 			? []
 			: [
 					{
-						bucket: new Date(bucketMs).toISOString(),
+						bucket: DateTime.formatIso(DateTime.makeUnsafe(bucketMs)),
 						timedChecks: timed.length,
 						dnsMs: mean(Arr.map(timed, (phase) => phase.dnsMs)),
 						connectMs: mean(Arr.map(timed, (phase) => phase.connectMs)),

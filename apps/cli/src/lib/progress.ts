@@ -1,7 +1,19 @@
 // Live step list for long-running commands on stderr. On a TTY the running step
 // is a spinner line (with an optional byte progress bar) redrawn in place and
 // replaced by ✓/✗ when it settles; elsewhere only the settled lines print.
-import { Cause, Clock, Effect, Exit, Fiber, Option, Ref, Schedule, Array as Arr, String as Str } from "effect"
+import {
+	Number as Num,
+	Cause,
+	Clock,
+	Effect,
+	Exit,
+	Fiber,
+	Option,
+	Ref,
+	Schedule,
+	Array as Arr,
+	String as Str,
+} from "effect"
 import { amber, bold, dim, green, red } from "./style"
 
 const SPINNER = ["⠋", "⠙", "⠹", "⠸", "⠼", "⠴", "⠦", "⠧", "⠇", "⠏"] as const
@@ -16,20 +28,21 @@ const SHOW_CURSOR = "\x1b[?25h"
 
 export const formatBytes = (n: number): string => {
 	if (n < 1024) return `${n} B`
-	if (n < 1024 * 1024) return `${(n / 1024).toFixed(1)} KB`
-	return `${(n / (1024 * 1024)).toFixed(1)} MB`
+	if (n < Num.multiply(1024, 1024)) return `${Num.divideUnsafe(n, 1024).toFixed(1)} KB`
+	return `${Num.divideUnsafe(n, Num.multiply(1024, 1024)).toFixed(1)} MB`
 }
 
 /** `█████░░░░` for a 0..1 fraction; partial cells use eighth blocks so slow
  *  downloads still visibly advance. */
 export const progressBar = (fraction: number, width = BAR_WIDTH): string => {
-	const clamped = Math.min(1, Math.max(0, fraction))
-	const eighths = Math.round(clamped * width * 8)
-	const full = Math.floor(eighths / 8)
-	const partial = eighths % 8
-	const partialChar = partial === 0 ? "" : (["▏", "▎", "▍", "▌", "▋", "▊", "▉"][partial - 1] ?? "")
-	const rest = width - full - (partialChar ? 1 : 0)
-	return amber(Str.repeat(full)("█") + partialChar) + dim(Str.repeat(rest)("░"))
+	const clamped = Num.ReducerMin.combine(1, Num.ReducerMax.combine(0, fraction))
+	const eighths = Num.round(Num.multiply(Num.multiply(clamped, width), 8), 0)
+	const full = Math.floor(Num.divideUnsafe(eighths, 8))
+	const partial = Num.remainder(eighths, 8)
+	const partialChar =
+		partial === 0 ? "" : (["▏", "▎", "▍", "▌", "▋", "▊", "▉"][Num.decrement(partial)] ?? "")
+	const rest = Num.subtract(Num.subtract(width, full), partialChar ? 1 : 0)
+	return `${amber(`${Str.repeat(full)("█")}${partialChar}`)}${dim(Str.repeat(rest)("░"))}`
 }
 
 interface Transfer {
@@ -45,12 +58,12 @@ export interface StepHandle {
 /** Transfer suffixes from richest to plainest; the redraw takes the first that
  *  fits, since a wrapped line leaves rows `CLEAR_LINE` cannot reach. */
 const transferSuffixes = (t: Transfer, elapsedMs: number): ReadonlyArray<string> => {
-	const rate = `${formatBytes(Math.round(t.received / (Math.max(1, elapsedMs) / 1000)))}/s`
+	const rate = `${formatBytes(Num.round(Num.divideUnsafe(t.received, Num.divideUnsafe(Num.ReducerMax.combine(1, elapsedMs), 1000)), 0))}/s`
 	if (t.total === undefined || t.total <= 0) {
 		return [`  ${dim(`${formatBytes(t.received)}  ${rate}`)}`, `  ${dim(formatBytes(t.received))}`, ""]
 	}
-	const fraction = t.received / t.total
-	const pct = bold(Str.padStart(4)(`${Math.floor(fraction * 100)}%`))
+	const fraction = Num.divideUnsafe(t.received, t.total)
+	const pct = bold(Str.padStart(4)(`${Math.floor(Num.multiply(fraction, 100))}%`))
 	return [
 		`  ${progressBar(fraction)} ${pct}  ${dim(`${formatBytes(t.received)} / ${formatBytes(t.total)}  ${rate}`)}`,
 		`  ${progressBar(fraction)} ${pct}`,
@@ -68,10 +81,12 @@ export const fitLine = (
 	columns: number,
 ): string => {
 	const base = `${head}${label}`
-	const fit = Arr.findFirst(suffixes, (suffix) => Bun.stringWidth(base + suffix) < columns)
-	if (Option.isSome(fit)) return base + fit.value
-	const room = Math.max(1, columns - 1 - Bun.stringWidth(head))
-	return label.length > room ? `${head}${Str.slice(0, Math.max(0, room - 1))(label)}…` : base
+	const fit = Arr.findFirst(suffixes, (suffix) => Bun.stringWidth(`${base}${suffix}`) < columns)
+	if (Option.isSome(fit)) return `${base}${fit.value}`
+	const room = Num.ReducerMax.combine(1, Num.subtract(Num.decrement(columns), Bun.stringWidth(head)))
+	return label.length > room
+		? `${head}${Str.slice(0, Num.ReducerMax.combine(0, Num.decrement(room)))(label)}…`
+		: base
 }
 
 export interface StepLabels {
@@ -99,11 +114,13 @@ export const step = <A, E, R>(
 
 		const draw = Effect.gen(function* () {
 			const now = yield* Clock.currentTimeMillis
-			const frame = SPINNER[Math.floor(now / FRAME_MS) % SPINNER.length] ?? SPINNER[0]
+			const frame =
+				SPINNER[Num.remainder(Math.floor(Num.divideUnsafe(now, FRAME_MS)), SPINNER.length)] ??
+				SPINNER[0]
 			const current = yield* Ref.get(transfer)
 			const suffixes = Option.match(current, {
 				onNone: () => [""],
-				onSome: (t) => transferSuffixes(t, now - startedAt),
+				onSome: (t) => transferSuffixes(t, Num.subtract(now, startedAt)),
 			})
 			const columns = process.stderr.columns ?? 80
 			yield* write(`${CLEAR_LINE}${fitLine(`  ${amber(frame)} `, label, suffixes, columns)}`)
@@ -126,7 +143,7 @@ export const step = <A, E, R>(
 				const detail = Option.match(finished, {
 					onNone: () => "",
 					onSome: (t) =>
-						` ${dim(`${formatBytes(t.total ?? t.received)} in ${((now - startedAt) / 1000).toFixed(1)}s`)}`,
+						` ${dim(`${formatBytes(t.total ?? t.received)} in ${Num.divideUnsafe(Num.subtract(now, startedAt), 1000).toFixed(1)}s`)}`,
 				})
 				const line = Exit.isSuccess(exit)
 					? `${green("✓")} ${labels.done}${detail}`

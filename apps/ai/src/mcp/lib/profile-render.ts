@@ -4,7 +4,7 @@
 import type { ProfileHotspotsOutput } from "@maple/domain/mcp-outputs"
 import { formatDuration, formatNumber } from "@maple/domain/format"
 import { CH } from "@maple/query-engine"
-import { Array as Arr, Option, Result, String as Str } from "effect"
+import { Number as Num, Array as Arr, Option, Result, String as Str } from "effect"
 import { formatPointsDelta, percentOf, truncate, untrustedText } from "./format"
 import { formatBytes } from "./infra-render"
 import { doc, type DocBlock, type NextCall, type ToolArgValue, type ToolDoc } from "./tool-doc"
@@ -20,7 +20,7 @@ const FRAME_CHARS = 60
 /** A sampled value in its unit: CPU nanoseconds as a duration, allocations as bytes. */
 export const formatProfileValue = (unit: string, value: number): string =>
 	unit === "nanoseconds"
-		? formatDuration(value / 1_000_000)
+		? formatDuration(Num.divideUnsafe(value, 1_000_000))
 		: unit === "bytes"
 			? formatBytes(value)
 			: formatNumber(value)
@@ -34,7 +34,7 @@ const averageCores = (
 	isSlice: boolean,
 ) =>
 	!isSlice && row.sampleType === "cpu" && row.sampleUnit === "nanoseconds" && row.durationNano > 0
-		? Option.some((row.value / row.durationNano).toFixed(2))
+		? Option.some(Num.divideUnsafe(row.value, row.durationNano).toFixed(2))
 		: Option.none<string>()
 
 const location = (frame: { readonly file: string; readonly line: number }) =>
@@ -135,7 +135,7 @@ const stackBlocks = (output: Output, value: (n: number) => string): ReadonlyArra
 	]
 }
 
-const share = (value: number, whole: number) => (whole > 0 ? value / whole : 0)
+const share = (value: number, whole: number) => (whole > 0 ? Num.divideUnsafe(value, whole) : 0)
 
 const diffBlocks = (output: Output, value: (n: number) => string): ReadonlyArray<DocBlock> => {
 	const baseline = output.baseline

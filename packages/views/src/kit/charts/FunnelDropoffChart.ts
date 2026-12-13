@@ -5,7 +5,7 @@ import type { Html } from "effect/ui/html"
 import { EMPTY_VALUE, formatPercent } from "@maple/ui/lib/format"
 import { TONE_TEXT } from "@maple/ui/lib/tone"
 import { cn } from "@maple/ui/lib/utils"
-import { Array as Arr, Option } from "effect"
+import { Number as Num, Array as Arr, Option } from "effect"
 import { Message } from "../../charts/chart"
 import {
 	type ColumnContext,
@@ -87,7 +87,7 @@ const LeaversBlock = <M>(h: Html.H<M>, hovered: Step): ReadonlyArray<View.Conten
 									"absolute inset-y-0 left-0 rounded-sm",
 									entry.ended ? "bg-foreground/25" : "bg-primary",
 								),
-								style: styleText({ width: `${entry.share * 100}%` }),
+								style: styleText({ width: `${Num.multiply(entry.share, 100)}%` }),
 							}),
 						),
 					),
@@ -119,7 +119,7 @@ const Tooltip = <M>(h: Html.H<M>, hovered: Step, prev: Step, left: number, unit:
 			}).children(
 				h.div.attrs({
 					class: "bg-severity-info",
-					style: styleText({ width: `${(hovered.ofPrev ?? 0) * 100}%` }),
+					style: styleText({ width: `${Num.multiply(hovered.ofPrev ?? 0, 100)}%` }),
 				}),
 				h.div.class("flex-1 bg-severity-error/70"),
 			),
@@ -136,7 +136,7 @@ const Tooltip = <M>(h: Html.H<M>, hovered: Step, prev: Step, left: number, unit:
 				Icon(h, "ArrowDownIcon", { size: 12, className: TONE_TEXT.crit }),
 				"dropped",
 				fmtValue(hovered.dropped, unit),
-				prev.value > 0 ? formatPercent(hovered.dropped / prev.value) : EMPTY_VALUE,
+				prev.value > 0 ? formatPercent(Num.divideUnsafe(hovered.dropped, prev.value)) : EMPTY_VALUE,
 				TONE_TEXT.crit,
 			),
 			hovered.p50Ms !== undefined &&
@@ -155,8 +155,11 @@ const GroupBars = <M>(h: Html.H<M>, ctx: ColumnContext, step: Step, index: numbe
 	HStack(h, { gap: "0.5", align: "end", className: "h-full" }).children(
 		Arr.map(step.groups, (group) => {
 			const max = ctx.steps[0]?.value ?? 1
-			const height = group.value / max
-			const capH = Math.max(0, (group.prev - group.value) / max)
+			const height = Num.divideUnsafe(group.value, max)
+			const capH = Num.ReducerMax.combine(
+				0,
+				Num.divideUnsafe(Num.subtract(group.prev, group.value), max),
+			)
 			return h.div
 				.attrs({
 					class: "relative h-full flex-1",
@@ -168,24 +171,28 @@ const GroupBars = <M>(h: Html.H<M>, ctx: ColumnContext, step: Step, index: numbe
 						h.div.attrs({
 							class: cn("absolute inset-x-0 rounded-sm", DROPOFF_LOST_CLASS),
 							style: styleText({
-								bottom: `calc(${height * 100}% + ${BAR_GAP_PX}px)`,
-								height: `max(0px, calc(${capH * 100}% - ${BAR_GAP_PX}px))`,
+								bottom: `calc(${Num.multiply(height, 100)}% + ${BAR_GAP_PX}px)`,
+								height: `max(0px, calc(${Num.multiply(capH, 100)}% - ${BAR_GAP_PX}px))`,
 								"background-image": LOST_HATCH_IMAGE,
 							}),
 						}),
 					h.div.attrs({
 						class: "absolute inset-x-0 bottom-0 rounded-sm rounded-b-2xs",
-						style: styleText({ height: `${height * 100}%`, "background-color": group.color }),
+						style: styleText({
+							height: `${Num.multiply(height, 100)}%`,
+							"background-color": group.color,
+						}),
 					}),
 				)
 		}),
 	)
 
-const barPctOf = (step: Step) => Math.max(step.ofFirst * 100, step.value > 0 ? 1.5 : 0)
+const barPctOf = (step: Step) =>
+	Num.ReducerMax.combine(Num.multiply(step.ofFirst, 100), step.value > 0 ? 1.5 : 0)
 
 const PlainBars = <M>(h: Html.H<M>, step: Step, prev: Step | undefined): ReadonlyArray<View.Content<M>> => {
 	const barPct = barPctOf(step)
-	const capPct = prev !== undefined ? Math.max(0, barPctOf(prev) - barPct) : 0
+	const capPct = prev !== undefined ? Num.ReducerMax.combine(0, Num.subtract(barPctOf(prev), barPct)) : 0
 	return [
 		...(prev !== undefined && capPct > 0
 			? [
@@ -212,7 +219,7 @@ const PlainBars = <M>(h: Html.H<M>, step: Step, prev: Step | undefined): Readonl
 }
 
 const Pill = <M>(h: Html.H<M>, ctx: ColumnContext, step: Step, prev: Step, isLast: boolean) => {
-	const lostShare = prev.value > 0 ? step.dropped / prev.value : 0
+	const lostShare = prev.value > 0 ? Num.divideUnsafe(step.dropped, prev.value) : 0
 	return HStack(h, {
 		gap: "2",
 		align: "center",
@@ -275,7 +282,7 @@ const StepHeader = <M>(
 					numeric: true,
 					className:
 						"flex size-4 shrink-0 items-center justify-center rounded-sm bg-foreground/[0.06]",
-				}).children(String(index + 1)),
+				}).children(String(Num.increment(index))),
 				h.span
 					.attrs({
 						class: cn(
@@ -312,10 +319,10 @@ const StepBarColumn = <M>(
 	index: number,
 	onMessage: (m: Message) => M,
 ) => {
-	const prev = ctx.visible[index - 1]
+	const prev = ctx.visible[Num.decrement(index)]
 	const isHovered = ctx.hover === index
 	const fade = ctx.hover !== null && !isHovered ? 0.42 : 1
-	const isLast = index === ctx.steps.length - 1
+	const isLast = index === Num.decrement(ctx.steps.length)
 	return h.div
 		.attrs({
 			class: cn("relative h-full min-w-0", isHovered && "rounded-sm bg-foreground/[0.035]"),
@@ -337,7 +344,7 @@ const Header = <M>(
 	unit: string | undefined,
 ) => {
 	const first = steps[0]
-	const last = steps[steps.length - 1]
+	const last = steps[Num.decrement(steps.length)]
 	return HStack(h, {
 		gap: "3",
 		align: "baseline",

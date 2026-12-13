@@ -1,4 +1,4 @@
-import { Effect, Schema, Array as Arr, String as Str } from "effect"
+import { Number as Num, DateTime, Effect, Schema, Array as Arr, String as Str } from "effect"
 import { CompareCommitsOutput } from "@maple/domain/mcp-outputs"
 import { VCS_COMMIT_RANGE_COMMITS_MAX } from "@maple/domain/http"
 import { VcsCommitService } from "@maple/backend/services/integrations/vcs/VcsCommitService"
@@ -11,7 +11,7 @@ import * as P from "../lib/params"
 import { doc } from "../lib/tool-doc"
 
 const TOOL = "compare_commits"
-const WINDOW = P.timeWindow({ defaultHours: 14 * 24, maxHours: MCP_DISCOVERY_MAX_HOURS })
+const WINDOW = P.timeWindow({ defaultHours: Num.multiply(14, 24), maxHours: MCP_DISCOVERY_MAX_HOURS })
 const FULL_SHA = /^[0-9a-f]{40}$/
 
 type Output = typeof CompareCommitsOutput.Type
@@ -196,7 +196,7 @@ export function registerCompareCommitsTool(server: McpToolRegistrar) {
 					sha: commit.sha,
 					title: Str.split("\n")(commit.message)[0] ?? "",
 					author: commit.authorLogin ?? commit.authorName,
-					committedAt: new Date(commit.committedAt).toISOString(),
+					committedAt: DateTime.formatIso(DateTime.makeUnsafe(commit.committedAt)),
 					url: commit.htmlUrl,
 				})),
 				...(missing === undefined

@@ -16,7 +16,7 @@ import type {
 } from "@maple/domain/http/v2"
 import type { AlertDestinationRow, AlertRuleRow } from "@maple/web-data/collections/alerts"
 import { describeNode, parseEdge } from "@maple/alerting-core/flows"
-import { Array as Arr, Option, Order, Schema, String as Str } from "effect"
+import { Number as Num, Array as Arr, Option, Order, Schema, String as Str } from "effect"
 import {
 	canPlaceAt,
 	type FlowProblem,
@@ -72,8 +72,8 @@ type Model = EditorState
 
 /** A node with no stored position and no layout yet sits on a plain grid. */
 const gridPosition = (index: number): AlertFlowPosition => ({
-	x: (index % 3) * 260,
-	y: Math.floor(index / 3) * 170,
+	x: Num.multiply(Num.remainder(index, 3), 260),
+	y: Num.multiply(Math.floor(Num.divideUnsafe(index, 3)), 170),
 })
 
 export const positionOf = (
@@ -309,7 +309,7 @@ export const outlineOf = (graph: AlertFlowGraph): ReadonlyArray<OutlineRow> => {
 		depth: number,
 		via: string | null,
 	): OutlineWalk => {
-		const arrivals = (walk.arrived.get(node.id) ?? 0) + 1
+		const arrivals = Num.increment(walk.arrived.get(node.id) ?? 0)
 		const arrived = new Map([...walk.arrived, [node.id, arrivals] as const])
 		if (arrivals < incoming(node.id)) return { rows: walk.rows, arrived }
 		const ports = alertFlowOutputPorts(node)
@@ -325,7 +325,12 @@ export const outlineOf = (graph: AlertFlowGraph): ReadonlyArray<OutlineRow> => {
 					{
 						onNone: () => next,
 						onSome: (child) =>
-							visit(next, child, isDecision ? depth + 1 : depth, isDecision ? edge.port : null),
+							visit(
+								next,
+								child,
+								isDecision ? Num.increment(depth) : depth,
+								isDecision ? edge.port : null,
+							),
 					},
 				),
 		)

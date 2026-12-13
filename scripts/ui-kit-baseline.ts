@@ -10,7 +10,7 @@
  */
 import { readFileSync, writeFileSync } from "node:fs"
 import { join } from "node:path"
-import { Schema, Array as Arr, Record as Rec, String as Str } from "effect"
+import { Schema, Array as Arr, Number as Num, Record as Rec, String as Str } from "effect"
 
 const encodeJsonTabbed = Schema.encodeSync(Schema.fromJsonString(Schema.Unknown, { space: "\t" }))
 
@@ -69,7 +69,7 @@ for (const { code, filename } of diagnostics) {
 	const ruleCounts = rule === undefined ? undefined : counts[rule]
 	if (rule === undefined || !RULES.includes(rule) || ruleCounts === undefined) continue
 	const normalized = filename.replaceAll("\\", "/")
-	ruleCounts[normalized] = (ruleCounts[normalized] ?? 0) + 1
+	ruleCounts[normalized] = Num.increment(ruleCounts[normalized] ?? 0)
 }
 
 const previous = Schema.decodeSync(Schema.fromJsonString(Baseline))(readFileSync(baselineFile, "utf8"))
@@ -87,7 +87,7 @@ if (grew.length > 0 && !allowIncrease) {
 		"These files gained kit-rule violations. Fix them (use the kit component the lint message names) instead of growing the baseline:\n",
 	)
 	for (const line of grew.slice(0, 40)) console.error(line)
-	if (grew.length > 40) console.error(`  … and ${grew.length - 40} more`)
+	if (grew.length > 40) console.error(`  … and ${Num.subtract(grew.length, 40)} more`)
 	process.exit(1)
 }
 
@@ -100,5 +100,5 @@ const sorted = Rec.fromEntries(
 writeFileSync(baselineFile, `${encodeJsonTabbed(sorted)}\n`)
 
 const total = (record: typeof Baseline.Type) =>
-	Arr.reduce(Rec.values(record), 0, (sum, files) => sum + Arr.reduce(Rec.values(files), 0, (a, b) => a + b))
+	Arr.reduce(Rec.values(record), 0, (sum, files) => Num.sum(sum, Num.sumAll(Rec.values(files))))
 console.log(`ui-kit baseline: ${total(previous)} → ${total(sorted)} tolerated violations`)

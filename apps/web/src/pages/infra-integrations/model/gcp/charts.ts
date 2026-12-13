@@ -12,7 +12,7 @@ import {
 	type GcpMetricReader,
 	type GcpMetricValue,
 } from "./tabs"
-import { Array as Arr, Option, String as Str } from "effect"
+import { Number as Num, DateTime, Array as Arr, Option, String as Str } from "effect"
 
 /** A row of the timeseries query: see `gcpInfraTimeseriesSQL`. */
 export interface GcpBucketPoint extends GcpMetricValue {
@@ -43,7 +43,8 @@ export type GcpChart =
 	/** A counter per second, one line per value of its label. */
 	| (GcpChartBase & { readonly kind: "classes"; readonly metric: string })
 
-const scaled = (value: number | undefined, scale: number) => (value === undefined ? undefined : value * scale)
+const scaled = (value: number | undefined, scale: number) =>
+	value === undefined ? undefined : Num.multiply(value, scale)
 
 /** A gauge's or percentile's mean over the bucket. */
 const mean = (name: string, metric: string, label?: string, scale = 1): GcpSeries => ({
@@ -59,7 +60,7 @@ const mean = (name: string, metric: string, label?: string, scale = 1): GcpSerie
 const rate = (name: string, metric: string, label?: string): GcpSeries => ({
 	name,
 	metric,
-	value: (read, seconds) => read.total(metric, label) / seconds,
+	value: (read, seconds) => Num.divideUnsafe(read.total(metric, label), seconds),
 })
 
 /** A counter's sum over the bucket. */
@@ -159,7 +160,9 @@ export const GCP_INFRA_CHARTS: Record<GcpInfraServiceId, ReadonlyArray<GcpChart>
 	],
 	gke: [
 		// A point is the CPU seconds used in one minute.
-		lines("CPU cores", "cores", [mean("Usage", `${CONTAINER}.cpu.time`, undefined, 1 / 60)]),
+		lines("CPU cores", "cores", [
+			mean("Usage", `${CONTAINER}.cpu.time`, undefined, Num.divideUnsafe(1, 60)),
+		]),
 		lines("CPU of limit", "percent", [mean("Usage", `${CONTAINER}.cpu.limit.utilization`)], {
 			...OF_LIMIT,
 			note: "Containers with a CPU limit only.",
@@ -321,10 +324,14 @@ export function gcpBuckets(
 	}
 	if (byTime.size === 0) return []
 	const times = [...byTime.keys()]
-	const last = Math.max(...times)
+	const last = Num.ReducerMax.combineAll(times)
 	const buckets = []
-	for (let at = Math.min(...times); at <= last; at += bucketSeconds * 1000) {
-		buckets.push({ bucket: new Date(at).toISOString(), points: byTime.get(at) ?? [] })
+	for (
+		let at = Num.ReducerMin.combineAll(times);
+		at <= last;
+		at = Num.sum(at, Num.multiply(bucketSeconds, 1000))
+	) {
+		buckets.push({ bucket: DateTime.formatIso(DateTime.makeUnsafe(at)), points: byTime.get(at) ?? [] })
 	}
 	return buckets
 }
@@ -338,8 +345,8 @@ export function gcpWindowPoints(points: ReadonlyArray<GcpBucketPoint>): Readonly
 		folded.set(id, {
 			metric,
 			label,
-			total: (sum?.total ?? 0) + total,
-			samples: (sum?.samples ?? 0) + samples,
+			total: Num.sum(sum?.total ?? 0, total),
+			samples: Num.sum(sum?.samples ?? 0, samples),
 		})
 	}
 	return [...folded.values()]
@@ -357,8 +364,17 @@ interface GcpChartRow {
  */
 const coveredSeconds = (bucket: string, window: GcpChartWindow) => {
 	const from = toEpochMs(bucket)
-	const until = Math.min(from + window.bucketSeconds * 1000, toEpochMs(window.endTime))
-	return Math.max(60, (until - Math.max(from, toEpochMs(window.startTime))) / 1000)
+	const until = Num.ReducerMin.combine(
+		Num.sum(from, Num.multiply(window.bucketSeconds, 1000)),
+		toEpochMs(window.endTime),
+	)
+	return Num.ReducerMax.combine(
+		60,
+		Num.divideUnsafe(
+			Num.subtract(until, Num.ReducerMax.combine(from, toEpochMs(window.startTime))),
+			1000,
+		),
+	)
 }
 
 /** A line chart's rows: one per bucket and series that has a value there. */
@@ -396,15 +412,17 @@ export function gcpClassRows(
 		Arr.map(names, (name) => ({
 			bucket,
 			attributeValue: name,
-			value:
+			value: Num.divideUnsafe(
 				Arr.reduce(
 					Arr.filter(
 						bucketPoints,
 						(point) => point.metric === metric && className(point.label) === name,
 					),
 					0,
-					(sum, point) => sum + point.total,
-				) / coveredSeconds(bucket, window),
+					(sum, point) => Num.sum(sum, point.total),
+				),
+				coveredSeconds(bucket, window),
+			),
 		})),
 	)
 }

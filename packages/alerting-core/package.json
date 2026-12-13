@@ -11,7 +11,8 @@
 		"./flows": "./src/flows.ts",
 		"./flow-backtest": "./src/flow-backtest.ts",
 		"./oncall-ics": "./src/oncall-ics.ts",
-		"./oncall-oracle-model": "./src/oncall.oracle-model.ts"
+		"./oncall-oracle-model": "./src/oncall.oracle-model.ts",
+		"./delivery-lease-oracle-model": "./src/protocols/delivery-lease.oracle-model.ts"
 	},
 	"scripts": {
 		"test": "vitest run",
@@ -25,10 +26,8 @@
 	},
 	"devDependencies": {
 		"@maple/oracle": "workspace:*",
-		"@tanstack/oracles": "0.0.1",
 		"@types/node": "catalog:tooling",
 		"esbuild": "^0.28.0",
-		"fast-check": "^4.11.0",
 		"typescript": "catalog:tooling",
 		"vite": "catalog:",
 		"vitest": "catalog:"

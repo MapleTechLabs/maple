@@ -1,6 +1,6 @@
 import { getViewportForBounds } from "@xyflow/system"
 import type { PlacedNode, Rect, Viewport } from "./geometry"
-import { Array as Arr, Option } from "effect"
+import { Number as Num, Array as Arr, Option } from "effect"
 
 /** `getInternalNodesBounds` over measured nodes; unmeasured nodes are left out, as in React Flow. */
 export const measuredBounds = (nodes: ReadonlyArray<PlacedNode>): Rect | undefined => {
@@ -10,12 +10,14 @@ export const measuredBounds = (nodes: ReadonlyArray<PlacedNode>): Rect | undefin
 	let maxY = Number.NEGATIVE_INFINITY
 	for (const node of nodes) {
 		if (node.measured === undefined) continue
-		minX = Math.min(minX, node.position.x)
-		minY = Math.min(minY, node.position.y)
-		maxX = Math.max(maxX, node.position.x + node.measured.width)
-		maxY = Math.max(maxY, node.position.y + node.measured.height)
+		minX = Num.ReducerMin.combine(minX, node.position.x)
+		minY = Num.ReducerMin.combine(minY, node.position.y)
+		maxX = Num.ReducerMax.combine(maxX, Num.sum(node.position.x, node.measured.width))
+		maxY = Num.ReducerMax.combine(maxY, Num.sum(node.position.y, node.measured.height))
 	}
-	return Number.isFinite(minX) ? { x: minX, y: minY, width: maxX - minX, height: maxY - minY } : undefined
+	return Number.isFinite(minX)
+		? { x: minX, y: minY, width: Num.subtract(maxX, minX), height: Num.subtract(maxY, minY) }
+		: undefined
 }
 
 export interface FitOptions {
@@ -41,8 +43,8 @@ const focusPoint = (nodes: ReadonlyArray<PlacedNode>, focusNodeId: string | unde
 		node.measured === undefined
 			? undefined
 			: {
-					x: node.position.x + node.measured.width / 2,
-					y: node.position.y + node.measured.height / 2,
+					x: Num.sum(node.position.x, Num.divideUnsafe(node.measured.width, 2)),
+					y: Num.sum(node.position.y, Num.divideUnsafe(node.measured.height, 2)),
 				}
 	const point = Option.getOrUndefined(
 		Option.flatMapNullishOr(
@@ -56,8 +58,11 @@ const focusPoint = (nodes: ReadonlyArray<PlacedNode>, focusNodeId: string | unde
 		return c === undefined ? [] : [c]
 	})
 	if (centres.length === 0) return undefined
-	const sum = Arr.reduce(centres, { x: 0, y: 0 }, (acc, c) => ({ x: acc.x + c.x, y: acc.y + c.y }))
-	return { x: sum.x / centres.length, y: sum.y / centres.length }
+	const sum = Arr.reduce(centres, { x: 0, y: 0 }, (acc, c) => ({
+		x: Num.sum(acc.x, c.x),
+		y: Num.sum(acc.y, c.y),
+	}))
+	return { x: Num.divideUnsafe(sum.x, centres.length), y: Num.divideUnsafe(sum.y, centres.length) }
 }
 
 /**
@@ -72,11 +77,24 @@ const readableViewport = (
 	focus: Point,
 ): Viewport => {
 	const place = (start: number, size: number, paneSize: number, at: number) => {
-		const scaled = size * zoom
-		if (scaled <= paneSize) return (paneSize - scaled) / 2 - start * zoom
-		const leading = paneSize * padding - start * zoom
-		const trailing = paneSize * (1 - padding) - (start + size) * zoom
-		return Math.min(leading, Math.max(trailing, paneSize / 2 - at * zoom))
+		const scaled = Num.multiply(size, zoom)
+		if (scaled <= paneSize)
+			return Num.subtract(
+				Num.divideUnsafe(Num.subtract(paneSize, scaled), 2),
+				Num.multiply(start, zoom),
+			)
+		const leading = Num.subtract(Num.multiply(paneSize, padding), Num.multiply(start, zoom))
+		const trailing = Num.subtract(
+			Num.multiply(paneSize, Num.subtract(1, padding)),
+			Num.multiply(Num.sum(start, size), zoom),
+		)
+		return Num.ReducerMin.combine(
+			leading,
+			Num.ReducerMax.combine(
+				trailing,
+				Num.subtract(Num.divideUnsafe(paneSize, 2), Num.multiply(at, zoom)),
+			),
+		)
 	}
 	return {
 		x: place(bounds.x, bounds.width, pane.width, focus.x),
@@ -93,10 +111,10 @@ const cropsCard = (
 ): boolean =>
 	Arr.some(nodes, (node) => {
 		if (node.measured === undefined) return false
-		const left = node.position.x * viewport.zoom + viewport.x
-		const top = node.position.y * viewport.zoom + viewport.y
-		const right = left + node.measured.width * viewport.zoom
-		const bottom = top + node.measured.height * viewport.zoom
+		const left = Num.sum(Num.multiply(node.position.x, viewport.zoom), viewport.x)
+		const top = Num.sum(Num.multiply(node.position.y, viewport.zoom), viewport.y)
+		const right = Num.sum(left, Num.multiply(node.measured.width, viewport.zoom))
+		const bottom = Num.sum(top, Num.multiply(node.measured.height, viewport.zoom))
 		return (left < pane.width && right > pane.width) || (top < pane.height && bottom > pane.height)
 	})
 
@@ -104,8 +122,11 @@ const cropsCard = (
 const nearbyZooms = (zoom: number): ReadonlyArray<number> =>
 	Arr.filter(
 		Array.from({ length: 30 }, (_, i) => {
-			const step = Math.floor(i / 2) + 1
-			return zoom * (1 + (i % 2 === 0 ? -1 : 1) * step * 0.01)
+			const step = Num.increment(Math.floor(Num.divideUnsafe(i, 2)))
+			return Num.multiply(
+				zoom,
+				Num.sum(1, Num.multiply(Num.multiply(Num.remainder(i, 2) === 0 ? -1 : 1, step), 0.01)),
+			)
 		}),
 		(candidate) => candidate >= FIT_ALL_FLOOR,
 	)
@@ -128,9 +149,9 @@ export const fitViewport = (
 	)
 	const readable = options.readableZoom
 	if (readable === undefined) return fit
-	const floor = options.holdReadable === true ? readable : Math.min(readable, FIT_ALL_FLOOR)
+	const floor = options.holdReadable === true ? readable : Num.ReducerMin.combine(readable, FIT_ALL_FLOOR)
 	if (fit.zoom >= floor) return fit
-	const padding = options.padding / 2
+	const padding = Num.divideUnsafe(options.padding, 2)
 	const focus = focusPoint(nodes, options.focusNodeId) ?? { x: bounds.x, y: bounds.y }
 	const first = readableViewport(bounds, pane, readable, padding, focus)
 	if (!cropsCard(nodes, first, pane)) return first
@@ -150,12 +171,19 @@ export const scaleViewport = (
 	pane: { readonly width: number; readonly height: number },
 	limits: { readonly minZoom: number; readonly maxZoom: number },
 ): Viewport => {
-	const zoom = Math.max(limits.minZoom, Math.min(limits.maxZoom, viewport.zoom * factor))
-	const cx = pane.width / 2
-	const cy = pane.height / 2
-	const flowX = (cx - viewport.x) / viewport.zoom
-	const flowY = (cy - viewport.y) / viewport.zoom
-	return { x: cx - flowX * zoom, y: cy - flowY * zoom, zoom }
+	const zoom = Num.ReducerMax.combine(
+		limits.minZoom,
+		Num.ReducerMin.combine(limits.maxZoom, Num.multiply(viewport.zoom, factor)),
+	)
+	const cx = Num.divideUnsafe(pane.width, 2)
+	const cy = Num.divideUnsafe(pane.height, 2)
+	const flowX = Num.divideUnsafe(Num.subtract(cx, viewport.x), viewport.zoom)
+	const flowY = Num.divideUnsafe(Num.subtract(cy, viewport.y), viewport.zoom)
+	return {
+		x: Num.subtract(cx, Num.multiply(flowX, zoom)),
+		y: Num.subtract(cy, Num.multiply(flowY, zoom)),
+		zoom,
+	}
 }
 
 /** The viewport element's transform, exactly as React Flow writes it. */
@@ -168,9 +196,14 @@ export const isRectVisible = (
 	viewport: Viewport,
 	pane: { readonly width: number; readonly height: number },
 ): boolean => {
-	const left = -viewport.x / viewport.zoom
-	const top = -viewport.y / viewport.zoom
-	const right = left + pane.width / viewport.zoom
-	const bottom = top + pane.height / viewport.zoom
-	return rect.x < right && rect.x + rect.width > left && rect.y < bottom && rect.y + rect.height > top
+	const left = Num.divideUnsafe(-viewport.x, viewport.zoom)
+	const top = Num.divideUnsafe(-viewport.y, viewport.zoom)
+	const right = Num.sum(left, Num.divideUnsafe(pane.width, viewport.zoom))
+	const bottom = Num.sum(top, Num.divideUnsafe(pane.height, viewport.zoom))
+	return (
+		rect.x < right &&
+		Num.sum(rect.x, rect.width) > left &&
+		rect.y < bottom &&
+		Num.sum(rect.y, rect.height) > top
+	)
 }

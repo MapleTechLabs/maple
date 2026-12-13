@@ -1,6 +1,6 @@
 // Effect UI is a public preview: every API is experimental by design here.
 // @effect-diagnostics experimentalApiUsage:off
-import { Array as Arr, Option, String as Str } from "effect"
+import { DateTime, Array as Arr, Option, String as Str } from "effect"
 import { defineNativePage } from "../../island"
 import { investigationPageSpec } from "../../pages/investigations/detail"
 import {
@@ -75,14 +75,18 @@ export const lab = nativeShellLab("Investigation", {
 	orgId: "org_lab_investigation",
 	page: (item) => {
 		const answers: InvestigationAnswers = { repo: "acme/checkout", ...answersOf(item) }
-		return defineNativePage("Investigation", investigationIslandFixturePage(answers, Date.now()), {
-			...investigationPageSpec,
-			props: (route, envelope) => ({
-				id: answers.id ?? route.id,
-				search: answers.search ?? route.search,
-				...envelope,
-				context: { ...envelope.context, aiCardGate: answers.aiCardGate ?? null },
-			}),
-		})
+		return defineNativePage(
+			"Investigation",
+			investigationIslandFixturePage(answers, DateTime.nowUnsafe().epochMilliseconds),
+			{
+				...investigationPageSpec,
+				props: (route, envelope) => ({
+					id: answers.id ?? route.id,
+					search: answers.search ?? route.search,
+					...envelope,
+					context: { ...envelope.context, aiCardGate: answers.aiCardGate ?? null },
+				}),
+			},
+		)
 	},
 })

@@ -84,6 +84,16 @@ export const deliveriesFailedTotal = Metric.counter("alerting.deliveries_failed_
 	incremental: true,
 })
 
+export const latePagesRepairedTotal = Metric.counter("alerting.late_pages_repaired_total", {
+	description: "All-clears or pager acks a tick queued for a page that landed late and never got one",
+	incremental: true,
+})
+
+export const latePageRepairsFailedTotal = Metric.counter("alerting.late_page_repairs_failed_total", {
+	description: "Late pages whose missing all-clear or pager ack a tick could not queue",
+	incremental: true,
+})
+
 export const tickDurationMs = Metric.histogram("alerting.tick_duration_ms", {
 	description: "Duration of a full scheduler tick in milliseconds",
 	boundaries: [100, 250, 500, 1000, 2500, 5000, 10000, 30000, 60000],

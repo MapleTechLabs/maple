@@ -36,7 +36,7 @@ import {
 	clickhouseExec,
 	uniqueDatabase,
 } from "../../testing/clickhouse-e2e-support"
-import { Array as Arr, Option, Record as Rec, String as Str } from "effect"
+import { DateTime, Number as Num, Array as Arr, Option, Record as Rec, String as Str } from "effect"
 import { OrgId } from "@maple/primitives"
 
 const database = uniqueDatabase("maple_service_overview_parity_e2e")
@@ -57,10 +57,10 @@ const MINUTE_MS = 60_000
 const SECOND_MS = 1000
 
 const chDateTime = (epochMs: number): string =>
-	Str.slice(0, 19)(Str.replace("T", " ")(new Date(epochMs).toISOString()))
+	Str.slice(0, 19)(Str.replace("T", " ")(DateTime.formatIso(DateTime.makeUnsafe(epochMs))))
 
 /** Midnight, three days back — comfortably inside the TTL horizon on both ends. */
-const BASE_MS = Math.floor((Date.now() - 3 * DAY_MS) / DAY_MS) * DAY_MS
+const BASE_MS = Math.floor((DateTime.nowUnsafe().epochMilliseconds - 3 * DAY_MS) / DAY_MS) * DAY_MS
 
 // The window deliberately straddles BOTH seams at once: it starts at :30:30 and
 // ends at :15:30 several hours later, so the raw edge, the minute tier and the
@@ -414,7 +414,7 @@ describe.skipIf(!clickhouseE2eEnabled)("service overview raw-vs-rollup parity", 
 						for (const field of used) {
 							const expected = num(allRow[field])
 							const tolerance = /^p\d+Duration$/.test(field)
-								? Math.max(Math.abs(expected) * 0.01, 1e-6)
+								? Num.ReducerMax.combine(Math.abs(expected) * 0.01, 1e-6)
 								: 1e-12
 							assert.closeTo(
 								num(selectedRow[field]),
@@ -492,7 +492,7 @@ describe.skipIf(!clickhouseE2eEnabled)("service overview raw-vs-rollup parity", 
 					// merges per-minute and per-hour digests. Merging is lossy at the
 					// margins. Do not "fix" this to a strict equality — it will flake.
 					const expectedP95 = num(expected.p95Duration)
-					const tolerance = Math.max(expectedP95 * 0.01, 1e-6)
+					const tolerance = Num.ReducerMax.combine(expectedP95 * 0.01, 1e-6)
 					assert.closeTo(
 						num(row.p95Duration),
 						expectedP95,
@@ -590,7 +590,7 @@ describe.skipIf(!clickhouseE2eEnabled)("service overview raw-vs-rollup parity", 
 				AND Timestamp >= ${quote(START_TIME)}
 				AND Timestamp <= ${quote(END_TIME)}
 		`)
-		assert.closeTo(mergedP95, num(truth[0]?.p95), Math.max(num(truth[0]?.p95) * 0.01, 1e-6))
+		assert.closeTo(mergedP95, num(truth[0]?.p95), Num.ReducerMax.combine(num(truth[0]?.p95) * 0.01, 1e-6))
 	})
 
 	it("collapses namespace variants into one row per service and environment", async () => {

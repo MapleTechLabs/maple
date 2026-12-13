@@ -22,7 +22,7 @@ import { GridListRow } from "../../../kit/GridListRow"
 import { AlertSeverityBadge } from "../../../kit/AlertMarks"
 import { typographyClass } from "@maple/views/kit/typography.helpers"
 import { stripClass } from "@maple/views/kit/rule.helpers"
-import { Array as Arr } from "effect"
+import { Number as Num, Array as Arr } from "effect"
 import type { Html } from "effect/ui/html"
 import { BorderedBox } from "@maple/views/kit/BorderedBox"
 import { Button } from "@maple/views/kit/Button"
@@ -71,12 +71,12 @@ export const inboxTab = <M>(
 	const lanes = fireLanes(incidents, timelineRange)
 	const held = Arr.filter(sorted, (i) => i.holdReason !== null).length
 	const acknowledged = Arr.filter(sorted, (i) => i.holdReason === null && isAcknowledged(i)).length
-	const firing = sorted.length - held - acknowledged
+	const firing = Num.subtract(Num.subtract(sorted.length, held), acknowledged)
 	const enabledRuleIds = Arr.map(
 		Arr.filter(rules, (r) => r.enabled),
 		(r) => r.id,
 	)
-	const disabled = rules.length - enabledRuleIds.length
+	const disabled = Num.subtract(rules.length, enabledRuleIds.length)
 	const isQuiet = sorted.length === 0
 
 	const summary = Arr.join(

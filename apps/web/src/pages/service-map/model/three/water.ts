@@ -1,3 +1,4 @@
+import * as Num from "effect/Number"
 import * as THREE from "three"
 import { anchorage, SEA, shoreline } from "./coast"
 import type { Meadow } from "./maple-scenery-field"
@@ -8,30 +9,42 @@ const REEF = 9
 /** Distance to the actual beach segments, in world units. Bake it once when
  * the island changes. Only visit texels within the shallow shelf of each edge. */
 export function shoreField(meadow: Meadow) {
-	const extent = Math.max(...meadow.radii) + REEF + 2
-	const size = THREE.MathUtils.clamp(Math.ceil(extent * 20), 256, 1024)
-	const scale = size / (2 * extent)
-	const data = new Uint8Array(size * size).fill(255)
-	const texel = (n: number) => Math.floor((n + extent) * scale)
-	const world = (i: number) => (i + 0.5) / scale - extent
+	const extent = Num.sum(Num.sum(Num.ReducerMax.combineAll(meadow.radii), REEF), 2)
+	const size = THREE.MathUtils.clamp(Math.ceil(Num.multiply(extent, 20)), 256, 1024)
+	const scale = Num.divideUnsafe(size, Num.multiply(2, extent))
+	const data = new Uint8Array(Num.multiply(size, size)).fill(255)
+	const texel = (n: number) => Math.floor(Num.multiply(Num.sum(n, extent), scale))
+	const world = (i: number) => Num.subtract(Num.divideUnsafe(Num.sum(i, 0.5), scale), extent)
 	let [ax, az] = shoreline(meadow, 0)
-	for (let k = 1; k <= meadow.count; k++) {
+	for (let k = 1; k <= meadow.count; k = Num.increment(k)) {
 		const [bx, bz] = shoreline(meadow, k)
-		const dx = bx - ax,
-			dz = bz - az
-		const length2 = dx * dx + dz * dz
-		const x0 = texel(Math.min(ax, bx) - meadow.cx - REEF),
-			x1 = texel(Math.max(ax, bx) - meadow.cx + REEF)
-		const z0 = texel(Math.min(az, bz) - meadow.cz - REEF),
-			z1 = texel(Math.max(az, bz) - meadow.cz + REEF)
-		for (let row = z0; row <= z1; row++) {
-			const z = world(row) + meadow.cz - az
-			for (let col = x0; col <= x1; col++) {
-				const x = world(col) + meadow.cx - ax
-				const t = THREE.MathUtils.clamp((dx * x + dz * z) / length2, 0, 1)
-				const distance = Math.sqrt((x - t * dx) ** 2 + (z - t * dz) ** 2)
-				const index = row * size + col
-				data[index] = Math.min(data[index] ?? 255, Math.round((distance * 255) / REEF))
+		const dx = Num.subtract(bx, ax),
+			dz = Num.subtract(bz, az)
+		const length2 = Num.sum(Num.multiply(dx, dx), Num.multiply(dz, dz))
+		const x0 = texel(Num.subtract(Num.subtract(Num.ReducerMin.combine(ax, bx), meadow.cx), REEF)),
+			x1 = texel(Num.sum(Num.subtract(Num.ReducerMax.combine(ax, bx), meadow.cx), REEF))
+		const z0 = texel(Num.subtract(Num.subtract(Num.ReducerMin.combine(az, bz), meadow.cz), REEF)),
+			z1 = texel(Num.sum(Num.subtract(Num.ReducerMax.combine(az, bz), meadow.cz), REEF))
+		for (let row = z0; row <= z1; row = Num.increment(row)) {
+			const z = Num.subtract(Num.sum(world(row), meadow.cz), az)
+			for (let col = x0; col <= x1; col = Num.increment(col)) {
+				const x = Num.subtract(Num.sum(world(col), meadow.cx), ax)
+				const t = THREE.MathUtils.clamp(
+					Num.divideUnsafe(Num.sum(Num.multiply(dx, x), Num.multiply(dz, z)), length2),
+					0,
+					1,
+				)
+				const distance = Math.sqrt(
+					Num.sum(
+						Num.subtract(x, Num.multiply(t, dx)) ** 2,
+						Num.subtract(z, Num.multiply(t, dz)) ** 2,
+					),
+				)
+				const index = Num.sum(Num.multiply(row, size), col)
+				data[index] = Num.ReducerMin.combine(
+					data[index] ?? 255,
+					Num.round(Num.divideUnsafe(Num.multiply(distance, 255), REEF), 0),
+				)
 			}
 		}
 		ax = bx
@@ -48,7 +61,7 @@ export function shoreField(meadow: Meadow) {
 const WAVE_SIZE = 256
 function makeWaves() {
 	const size = WAVE_SIZE
-	const data = new Uint8Array(size * size * 4)
+	const data = new Uint8Array(Num.multiply(Num.multiply(size, size), 4))
 	const waves = [
 		[1, 4, 0.22],
 		[-1, 5, 0.2],
@@ -66,25 +79,34 @@ function makeWaves() {
 	// The spare channel is a deterministic noise lattice. Its samples are
 	// independent of the wave phases, so calm patches can cross the crests.
 	let seed = 0x4d61706c
-	const phase = (2 * Math.PI) / size
-	for (let i = 0; i < size * size; i++) {
-		const u = (i % size) * phase,
-			v = Math.floor(i / size) * phase
+	const phase = Num.divideUnsafe(Num.multiply(2, Math.PI), size)
+	for (let i = 0; i < Num.multiply(size, size); i = Num.increment(i)) {
+		const u = Num.multiply(Num.remainder(i, size), phase),
+			v = Num.multiply(Math.floor(Num.divideUnsafe(i, size)), phase)
 		let x = 0,
 			y = 0,
 			h = 0
 		for (const [a, b, w] of waves) {
-			const angle = u * a + v * b + a + b * b * 0.37
-			const slope = w * Math.cos(angle)
-			x += (slope * a) / b
-			y += slope
-			h += (Math.sin(angle) * w * 4) / b
+			const angle = Num.sum(
+				Num.sum(Num.sum(Num.multiply(u, a), Num.multiply(v, b)), a),
+				Num.multiply(Num.multiply(b, b), 0.37),
+			)
+			const slope = Num.multiply(w, Math.cos(angle))
+			x = Num.sum(x, Num.divideUnsafe(Num.multiply(slope, a), b))
+			y = Num.sum(y, slope)
+			h = Num.sum(h, Num.divideUnsafe(Num.multiply(Num.multiply(Math.sin(angle), w), 4), b))
 		}
-		data[4 * i] = 128 + THREE.MathUtils.clamp(x * 191, -127, 127)
-		data[4 * i + 1] = 128 + THREE.MathUtils.clamp(y * 93, -127, 127)
-		data[4 * i + 2] = 128 + THREE.MathUtils.clamp(h * 235, -127, 127)
-		seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0
-		data[4 * i + 3] = seed >>> 24
+		data[Num.multiply(4, i)] = Num.sum(128, THREE.MathUtils.clamp(Num.multiply(x, 191), -127, 127))
+		data[Num.increment(Num.multiply(4, i))] = Num.sum(
+			128,
+			THREE.MathUtils.clamp(Num.multiply(y, 93), -127, 127),
+		)
+		data[Num.sum(Num.multiply(4, i), 2)] = Num.sum(
+			128,
+			THREE.MathUtils.clamp(Num.multiply(h, 235), -127, 127),
+		)
+		seed = Num.sum(Math.imul(seed, 1664525), 1013904223) >>> 0
+		data[Num.sum(Num.multiply(4, i), 3)] = seed >>> 24
 	}
 	return data
 }
@@ -193,14 +215,14 @@ export function sea(
 	scope.textures.set("waves", waves)
 	const time = { value: 0 }
 	scope.frames.push((delta) => {
-		if (running()) time.value += Math.min(delta, 0.05)
+		if (running()) time.value = Num.sum(time.value, Num.ReducerMin.combine(delta, 0.05))
 	})
 	const mirror = new THREE.WebGLRenderTarget(1024, 1024)
 	const color = (day: string, dusk: string) => ({ value: new THREE.Color(night ? dusk : day) })
 	const material = new THREE.ShaderMaterial({
 		uniforms: {
 			time,
-			boat: { value: new THREE.Vector2(x - meadow.cx, z - meadow.cz) },
+			boat: { value: new THREE.Vector2(Num.subtract(x, meadow.cx), Num.subtract(z, meadow.cz)) },
 			extent: { value: extent },
 			reef: { value: REEF },
 			beach: { value: texture },
@@ -217,12 +239,16 @@ export function sea(
 	})
 	material.addEventListener("dispose", () => mirror.dispose())
 	const water = new THREE.Mesh(new THREE.PlaneGeometry(2000, 2000), material)
-	water.rotation.x = -Math.PI / 2
+	water.rotation.x = Num.divideUnsafe(-Math.PI, 2)
 	water.position.set(meadow.cx, SEA, meadow.cz)
 	water.onBeforeRender = (renderer) => {
 		water.onBeforeRender = () => {}
 		const camera = new THREE.OrthographicCamera(-extent, extent, extent, -extent, 0.1, 1000)
-		camera.position.set(meadow.cx + 200, SEA - 200 * Math.sqrt(2 / 3), meadow.cz + 200)
+		camera.position.set(
+			Num.sum(meadow.cx, 200),
+			Num.subtract(SEA, Num.multiply(200, Math.sqrt(Num.divideUnsafe(2, 3)))),
+			Num.sum(meadow.cz, 200),
+		)
 		camera.lookAt(meadow.cx, SEA, meadow.cz)
 		const previous = renderer.getRenderTarget()
 		renderer.setRenderTarget(mirror)

@@ -34,7 +34,7 @@ import { deploymentEnvExpr } from "@maple/domain/tinybird/semconv-renames"
 import { buildAttrFilterCondition } from "../../traces-shared"
 import { MAX_SPARKLINES_POINTS, MAX_TIMESERIES_POINTS } from "@maple/query-client"
 import { finalizeTimeseries } from "./series-cap"
-import { Array as Arr } from "effect"
+import { Number as Num, Array as Arr } from "effect"
 
 /**
  * WHERE conditions for `resourceAttributeFilters` — predicates on the
@@ -457,20 +457,11 @@ const asFloats = (counts: string) => `arrayMap(c -> toFloat64(c), ${counts})`
 const downscaledSql = (counts: string, offset: string, shift: string) =>
 	`if(${shift} = 0, ${asFloats(counts)}, arrayPopFront(arrayDifference(arrayPushFront(arrayFilter((c, i, r) -> r = 1 OR bitAnd(toInt64(${offset}) + i, bitShiftLeft(toInt64(1), ${shift}) - 1) = 0, arrayCumSum(${asFloats(counts)}), arrayEnumerate(${counts}), arrayReverse(arrayEnumerate(${counts}))), toFloat64(0)))))`
 
-/**
- * What one sample adds to one range of its series, as the select aliases `<range>Off`
- * and `<range>Inc`: both samples at `bScale`, laid on one bucket index, the previous
- * subtracted and a negative difference read as zero.
- */
-function exponentialRangeIncrease(range: "pos" | "neg") {
+/** Current and previous bucket arrays, each at the common scale. */
+function exponentialRangeAtScale(range: "pos" | "neg") {
 	const previous = range === "pos" ? "prevPos" : "prevNeg"
 	const cur = `${range}Cur`
 	const prev = `${range}Prev`
-	const low = `${range}Low`
-	const span = `${range}Span`
-	// Sizes stay under the cap in every branch, whichever of them ClickHouse evaluates.
-	const aligned = (counts: string) =>
-		`arrayResize(arrayConcat(arrayWithConstant(least(${counts}Off - ${low}, ${EXPONENTIAL_MAX_SPAN}), toFloat64(0)), ${counts}), least(${span}, ${EXPONENTIAL_MAX_SPAN}))`
 	return {
 		[cur]: CH.rawExpr(downscaledSql(range, `${range}Offset`, "curShift"), T.array(T.float64)),
 		[`${cur}Off`]: CH.rawExpr(`bitShiftRight(toInt64(${range}Offset), curShift)`, T.int64),
@@ -479,6 +470,19 @@ function exponentialRangeIncrease(range: "pos" | "neg") {
 			T.array(T.float64),
 		),
 		[`${prev}Off`]: CH.rawExpr(`bitShiftRight(toInt64(${previous}Offset), prevShift)`, T.int64),
+	}
+}
+
+/** Align the two arrays by bucket index before subtracting cumulative counts. */
+function exponentialRangeIncrease(range: "pos" | "neg") {
+	const cur = `${range}Cur`
+	const prev = `${range}Prev`
+	const low = `${range}Low`
+	const span = `${range}Span`
+	// Sizes stay under the cap in every branch, whichever of them ClickHouse evaluates.
+	const aligned = (counts: string) =>
+		`arrayResize(arrayConcat(arrayWithConstant(least(${counts}Off - ${low}, ${EXPONENTIAL_MAX_SPAN}), toFloat64(0)), ${counts}), least(${span}, ${EXPONENTIAL_MAX_SPAN}))`
+	return {
 		[low]: CH.rawExpr(`least(${cur}Off, ${prev}Off)`, T.int64),
 		[span]: CH.rawExpr(
 			`greatest(${cur}Off + toInt64(length(${cur})), ${prev}Off + toInt64(length(${prev}))) - ${low}`,
@@ -504,15 +508,13 @@ const atLowScale = (keys: string) =>
 function exponentialQuantileSql(q: number): string {
 	const rank = `(${q} * bTotal)`
 	const cumulative = "arrayCumSum(wCounts)"
-	const index = `arrayFirstIndex(c -> c >= ${rank}, ${cumulative})`
-	const at = `greatest(${index}, 1)`
-	const inBucket = `wCounts[${at}]`
-	const before = `(${cumulative}[${at}] - ${inBucket})`
+	const inBucket = `wCounts[wAt]`
+	const before = `(${cumulative}[wAt] - ${inBucket})`
 	const fraction = `if(${inBucket} > 0, (${rank} - ${before}) / ${inBucket}, 0)`
 	// Bucket k spans 2^(k / 2^scale) to 2^((k + 1) / 2^scale); a negative one is walked from its far edge.
-	const positive = `exp2((wKeys[${at}] + ${fraction}) * exp2(-bLow))`
-	const negative = `-exp2((wKeys[${at}] + 1 - ${fraction}) * exp2(-bLow))`
-	return `multiIf(bTotal <= 0 OR ${index} = 0, nan, wSigns[${at}] = 0, toFloat64(0), wSigns[${at}] > 0, ${positive}, ${negative})`
+	const positive = `exp2((wKeys[wAt] + ${fraction}) * exp2(-bLow))`
+	const negative = `-exp2((wKeys[wAt] + 1 - ${fraction}) * exp2(-bLow))`
+	return `multiIf(bTotal <= 0 OR wIndex = 0, nan, wSigns[wAt] = 0, toFloat64(0), wSigns[wAt] > 0, ${positive}, ${negative})`
 }
 
 /** One group's bucket with a percentile estimate and the recorded extrema that bound it. */
@@ -583,7 +585,7 @@ function explicitBucketsMerged(samples: HistogramSamples, opts: MetricsTimeserie
 function exponentialBucketsMerged(samples: HistogramSamples, opts: MetricsTimeseriesOpts) {
 	// What each sample adds, at `bScale`: its own scale, or the previous sample's when
 	// that one is coarser and has buckets to subtract.
-	const increases = samples
+	const scaled = samples
 		.select(($) => ({
 			TimeUnix: $.TimeUnix,
 			groupName: $.groupName,
@@ -602,10 +604,26 @@ function exponentialBucketsMerged(samples: HistogramSamples, opts: MetricsTimese
 				"if(whole, toFloat64(zeroCount), greatest(toFloat64(zeroCount) - toFloat64(prevZero), 0))",
 				T.float64,
 			),
-			...exponentialRangeIncrease("pos"),
-			...exponentialRangeIncrease("neg"),
+			...exponentialRangeAtScale("pos"),
+			...exponentialRangeAtScale("neg"),
 		}))
 		.where(($) => [$.TimeUnix.gte(param.dateTime("startTime"))])
+
+	// Keep the scale conversion behind a subquery boundary. In a single SELECT
+	// ClickHouse expands the downscaling lambdas at every reference in the
+	// alignment and subtraction expressions, even for an empty time range.
+	const increases = fromQuery(scaled, "scaled").select(($) => ({
+		TimeUnix: $.TimeUnix,
+		groupName: $.groupName,
+		series: $.series,
+		sMin: $.sMin,
+		sMax: $.sMax,
+		sObservations: $.sObservations,
+		bScale: $.bScale,
+		zeroInc: $.zeroInc,
+		...exponentialRangeIncrease("pos"),
+		...exponentialRangeIncrease("neg"),
+	}))
 
 	// Samples of one scale add up by bucket index; `sumMap` takes the index as its key.
 	const sumByIndex = (range: "pos" | "neg", element: 1 | 2) =>
@@ -757,6 +775,9 @@ function histogramTimeseriesQuery(
 				"arrayConcat(arrayWithConstant(length(negKeys), toInt32(-1)), [toInt32(0)], arrayWithConstant(length(posKeys), toInt32(1)))",
 				T.array(T.int32),
 			),
+			// Compute the rank lookup once for the zero, positive and negative cases.
+			wIndex: CH.rawExpr(`arrayFirstIndex(c -> c >= (${q} * bTotal), arrayCumSum(wCounts))`, T.uint32),
+			wAt: CH.rawExpr("greatest(wIndex, 1)", T.uint32),
 		}))
 		return fromQuery(walk, "walk").select(($) => ({
 			bucket: $.bucket,
@@ -1024,7 +1045,9 @@ export function metricExemplarsQuery(opts: MetricExemplarsOpts) {
 		}))
 		.groupBy("traceId", "spanId", "timestamp", "value")
 	const positiveInt = (value: number | undefined, fallback: number): number =>
-		value !== undefined && Number.isFinite(value) ? Math.max(1, Math.floor(value)) : fallback
+		value !== undefined && Number.isFinite(value)
+			? Num.ReducerMax.combine(1, Math.floor(value))
+			: fallback
 	const sampleBucketSeconds =
 		opts.sampleBucketSeconds !== undefined &&
 		Number.isFinite(opts.sampleBucketSeconds) &&
@@ -1041,7 +1064,7 @@ export function metricExemplarsQuery(opts: MetricExemplarsOpts) {
 	// keeps every partition winner (`exemplarRank = 1`) while preventing unbounded result sets even
 	// if a direct caller passes a large limit or a tiny bucketSeconds over a wide range.
 	const coverLimit = MAX_TIMESERIES_POINTS
-	const coverTarget = Math.min(limit, coverLimit)
+	const coverTarget = Num.ReducerMin.combine(limit, coverLimit)
 	const ranked = fromQuery(distinct, "distinct_exemplars")
 		.select(($) => ({
 			bucket: $.bucket,
@@ -1176,7 +1199,7 @@ function canUseSpanMetricsCallsHourly(opts: MetricsRateTimeseriesOpts): boolean 
 		SPAN_METRICS_CALLS_NAMES.has(opts.metricName) &&
 		opts.bucketSeconds !== undefined &&
 		opts.bucketSeconds >= 3600 &&
-		opts.bucketSeconds % 3600 === 0 &&
+		Num.remainder(opts.bucketSeconds, 3600) === 0 &&
 		(opts.spaceAggregation === undefined || opts.spaceAggregation === "sum") &&
 		(opts.groupByAttributeKey === undefined || opts.groupByAttributeKey === "span.kind") &&
 		(opts.groupByAttributeKeys === undefined ||

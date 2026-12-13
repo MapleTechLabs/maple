@@ -2,7 +2,7 @@
 // check, from runs counted without a cap and the whole tick list kept. It imports no production code,
 // so it shares neither the saturated counters nor the bounded history with `hysteresis.ts`/`tiers.ts`.
 
-import { Array as Arr, Option, Order } from "effect"
+import { Number as Num, Array as Arr, Option, Order } from "effect"
 
 // ---- the anomaly fold ----
 
@@ -61,7 +61,7 @@ export const expectedFold = (plan: FoldPlan): ReadonlyArray<FoldStep> => {
 	let lastResolved = plan.start.lastResolvedAtMs
 	return Arr.map(plan.ticks, (tick): FoldStep => {
 		const wasOpen = open
-		const quietEnds = lastResolved !== null && cooldownMs > 0 ? lastResolved + cooldownMs : null
+		const quietEnds = lastResolved !== null && cooldownMs > 0 ? Num.sum(lastResolved, cooldownMs) : null
 		const cooling =
 			quietEnds !== null && lastResolved !== null && lastResolved <= tick.atMs && tick.atMs < quietEnds
 		if (tick.status === "skipped") {
@@ -75,10 +75,10 @@ export const expectedFold = (plan: FoldPlan): ReadonlyArray<FoldStep> => {
 			}
 		}
 		if (tick.status === "breached") {
-			breaches += 1
+			breaches = Num.increment(breaches)
 			healthy = 0
 		} else {
-			healthy += 1
+			healthy = Num.increment(healthy)
 			breaches = 0
 		}
 		const runOpens = tick.status === "breached" && breaches >= breachesToOpen
@@ -93,8 +93,8 @@ export const expectedFold = (plan: FoldPlan): ReadonlyArray<FoldStep> => {
 				: "noop"
 		// "Counters saturate at their requirement" (hysteresis.ts).
 		stored = {
-			breaches: Math.min(breaches, breachesToOpen),
-			healthy: Math.min(healthy, healthyToResolve),
+			breaches: Num.ReducerMin.combine(breaches, breachesToOpen),
+			healthy: Num.ReducerMin.combine(healthy, healthyToResolve),
 		}
 		if (transition === "open" && !tick.defer) open = true
 		if (transition === "resolve") {
@@ -151,17 +151,19 @@ export const statusOf = (tick: TierTick, severity: Severity): TierStatus =>
  */
 const STATUS_VALUE = { clear: 0, hold: 1, breach: 2 } as const satisfies Record<TierStatus, number>
 export const storedCode = (tick: TierTick): number =>
-	Arr.reduce(tick, 0, (code, level) => code + STATUS_VALUE[level.status] * 4 ** (RANK[level.severity] - 1))
+	Arr.reduce(tick, 0, (code, level) =>
+		Num.sum(code, Num.multiply(STATUS_VALUE[level.status], 4 ** Num.decrement(RANK[level.severity]))),
+	)
 
 const trailing = <A>(items: ReadonlyArray<A>, count: number): ReadonlyArray<A> =>
-	Arr.drop(items, Math.max(0, items.length - count))
+	Arr.drop(items, Num.ReducerMax.combine(0, Num.subtract(items.length, count)))
 
 const trailingRun = (ticks: ReadonlyArray<TierTick>, holds: (tick: TierTick) => boolean): number => {
 	let run = 0
-	for (let i = ticks.length - 1; i >= 0; i--) {
+	for (let i = Num.decrement(ticks.length); i >= 0; i = Num.decrement(i)) {
 		const tick = ticks[i]
 		if (tick === undefined || !holds(tick)) break
-		run += 1
+		run = Num.increment(run)
 	}
 	return run
 }
@@ -175,11 +177,11 @@ const trailingRun = (ticks: ReadonlyArray<TierTick>, holds: (tick: TierTick) => 
  */
 export const expectedTiers = (plan: TierPlan): ReadonlyArray<TierStep> => {
 	const { breachesToOpen, breachWindow, healthyToResolve, severities } = plan
-	const kept = Math.max(breachWindow, breachesToOpen, healthyToResolve)
+	const kept = Num.ReducerMax.combineAll([breachWindow, breachesToOpen, healthyToResolve])
 	const worst = Arr.sort(severities, worstFirst)
 	let current: Severity | null = null
 	return Arr.map(plan.ticks, (_, index): TierStep => {
-		const seen = Arr.take(plan.ticks, index + 1)
+		const seen = Arr.take(plan.ticks, Num.increment(index))
 		const newest = seen[index] ?? []
 		const recent = trailing(seen, breachWindow)
 		const lastR = trailing(seen, healthyToResolve)
@@ -195,11 +197,11 @@ export const expectedTiers = (plan: TierPlan): ReadonlyArray<TierStep> => {
 		current = Option.getOrNull(next)
 		return {
 			severity: current,
-			consecutiveBreaches: Math.min(
+			consecutiveBreaches: Num.ReducerMin.combine(
 				trailingRun(seen, (tick) => Arr.some(tick, (level) => level.status === "breach")),
 				breachesToOpen,
 			),
-			consecutiveHealthy: Math.min(
+			consecutiveHealthy: Num.ReducerMin.combine(
 				trailingRun(seen, (tick) => Arr.every(tick, (level) => level.status === "clear")),
 				healthyToResolve,
 			),
@@ -209,35 +211,6 @@ export const expectedTiers = (plan: TierPlan): ReadonlyArray<TierStep> => {
 }
 
 export const severityRank = (severity: Severity | null): number => (severity === null ? 0 : RANK[severity])
-
-/**
- * The history `seedHistory` owes for a pre-history row: the row's runs as ticks, healthy ones first,
- * then breaching ones (the two cannot both be non-zero), and only the last `kept` of them. The row's
- * counters were capped at the requirements it was written under, `caps`.
- */
-export const expectedSeededHistory = (
-	ticks: ReadonlyArray<TierTick>,
-	severity: Severity,
-	caps: { readonly breaches: number; readonly healthy: number },
-	kept: number,
-): ReadonlyArray<number> => {
-	const breaches = Math.min(
-		trailingRun(ticks, (tick) => Arr.some(tick, (level) => level.status === "breach")),
-		caps.breaches,
-	)
-	const healthy = Math.min(
-		trailingRun(ticks, (tick) => Arr.every(tick, (level) => level.status === "clear")),
-		caps.healthy,
-	)
-	const code = (status: TierStatus) => storedCode([{ severity, status }])
-	return trailing(
-		[
-			...Array.from({ length: healthy }, () => code("clear")),
-			...Array.from({ length: breaches }, () => code("breach")),
-		],
-		kept,
-	)
-}
 
 // ---- one tier's verdict on one value ----
 

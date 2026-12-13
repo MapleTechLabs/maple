@@ -25,7 +25,18 @@ import { hashIngestKey } from "../../platform/credential-tokens"
 import * as Orm from "@maple-dev/effect-orm/database"
 import * as PG from "@maple-dev/effect-orm/postgres"
 import { Sources, type SourceRow } from "@maple/db/tables"
-import { Array as Arr, Clock, Context, Effect, Layer, Order, Schema, String as Str } from "effect"
+import {
+	DateTime,
+	Number as Num,
+	Array as Arr,
+	Clock,
+	Context,
+	Effect,
+	Layer,
+	Order,
+	Schema,
+	String as Str,
+} from "effect"
 import type { SourceHealthResult } from "@maple/domain/source-health"
 import { Database, type DatabaseError } from "@maple/backend/platform/DatabaseLive"
 import { makeDbExecute } from "@maple/backend/platform/db-execute"
@@ -57,13 +68,13 @@ const toPersistenceError = (error: DatabaseError) => new SourcePersistenceError(
 const invalid = (message: string) => new SourceValidationError({ message })
 
 const decodeIsoSync = Schema.decodeUnknownSync(IsoDateTimeString)
-const toIso = (epochMs: number) => decodeIsoSync(new Date(epochMs).toISOString())
+const toIso = (epochMs: number) => decodeIsoSync(DateTime.formatIso(DateTime.makeUnsafe(epochMs)))
 
 // A browser source gets a public token (`maple_src_pk_`), safe in client code; the gateway treats both alike.
 const generateSecret = (platform: SourcePlatform) => {
 	const prefix = sourceTokenPrefix(platform)
 	const secret = `${prefix}${randomBytes(24).toString("base64url")}`
-	return { secret, keyPrefix: Str.slice(0, prefix.length + 5)(secret) }
+	return { secret, keyPrefix: Str.slice(0, Num.sum(prefix.length, 5))(secret) }
 }
 
 const isoOrNull = (epochMs: number | null) => (epochMs === null ? null : toIso(epochMs))

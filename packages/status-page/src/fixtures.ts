@@ -1,4 +1,4 @@
-import { Schema, Array as Arr } from "effect"
+import { Number as Num, Schema, Array as Arr } from "effect"
 import {
 	DEFAULT_STATUS_PAGE_THEME,
 	lastDays,
@@ -55,7 +55,7 @@ export const makeDays = (
 
 export const makeComponent = (index: number, fields: Partial<EncodedComponent> = {}): EncodedComponent => ({
 	id: fixtureComponentId(index),
-	name: `Component ${index + 1}`,
+	name: `Component ${Num.increment(index)}`,
 	description: null,
 	group: null,
 	status: "operational",
@@ -73,7 +73,7 @@ export const makeIncident = (id: string, fields: Partial<EncodedIncident> = {}):
 	title: `Incident ${id}`,
 	impact: "minor",
 	status: "investigating",
-	startedAt: FIXTURE_NOW - 30 * 60_000,
+	startedAt: Num.subtract(FIXTURE_NOW, Num.multiply(30, 60_000)),
 	resolvedAt: null,
 	scheduledStart: null,
 	scheduledEnd: null,
@@ -88,7 +88,7 @@ export const makeSnapshot = (fields: Partial<Encoded> = {}): StatusPageSnapshot 
 		schemaVersion: 1,
 		pageId: FIXTURE_PAGE_ID,
 		revision: 1,
-		generatedAt: FIXTURE_NOW - 60_000,
+		generatedAt: Num.subtract(FIXTURE_NOW, 60_000),
 		page: {
 			name: "Acme",
 			slug: "acme",

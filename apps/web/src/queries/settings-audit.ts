@@ -5,7 +5,7 @@ import { Query } from "effect/ui"
 import { AuditActorType, AuditOutcome } from "@maple/domain/http"
 import { V2AuditLogEntry } from "@maple/domain/http/v2"
 import { LoadFailure, toLoadFailure } from "@maple/views/data/load-failure"
-import { Array as Arr, Clock, DateTime, Effect, Option, Schema } from "effect"
+import { Number as Num, Array as Arr, Clock, DateTime, Effect, Option, Schema } from "effect"
 import { memberDisplayName } from "../pages/settings/shared/members"
 import { MapleApiV2Client } from "../platform/api-clients"
 import { clerkTry, currentClerkOrganization } from "../platform/clerk"
@@ -103,7 +103,9 @@ export class ListAuditEntries extends Query.InfiniteService<ListAuditEntries>()(
 							after !== null
 								? (after.since ?? undefined)
 								: request.presetMs !== undefined
-									? DateTime.formatIso(DateTime.makeUnsafe(nowMs - request.presetMs))
+									? DateTime.formatIso(
+											DateTime.makeUnsafe(Num.subtract(nowMs, request.presetMs)),
+										)
 									: request.since
 						const response = yield* client.auditLog.list({
 							query: pageQuery(request, after, since),

@@ -24,7 +24,7 @@ import {
 import { Icon } from "@maple/views/kit/Icon"
 import { SegmentedSelect } from "@maple/views/kit/SegmentedSelect"
 import { EmptyActions, FilteredEmpty } from "@maple/views/kit/SignalEmptyState"
-import { Array as Arr, Record as Rec, String as Str } from "effect"
+import { Number as Num, Array as Arr, Record as Rec, String as Str } from "effect"
 import { AsyncResult } from "effect/reactivity"
 import { countLabel } from "../model/kit/page-parts"
 import { type SortAccessors, type SortState, sortRowsBy } from "../../../kit/table-sort"
@@ -148,7 +148,10 @@ const WorkloadList = <M>(
 				segments: [
 					{
 						key: "healthy",
-						count: Math.max(workloads.length - saturated - elevated, 0),
+						count: Num.ReducerMax.combine(
+							Num.subtract(Num.subtract(workloads.length, saturated), elevated),
+							0,
+						),
 						className: TONE_FILL.ok,
 					},
 					{ key: "elevated", count: elevated, className: TONE_FILL.warn },

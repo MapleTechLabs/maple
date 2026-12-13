@@ -16,7 +16,7 @@ const inputs = {
 
 describe("overviewOf", () => {
 	test("in the alert flows rollout, no rule is flagged as notifying nobody until the flows are read", () => {
-		const unrouted = { ...inputs, rules: [{ ...ruleRow(1), destination_ids_json: [] }], incidents: [] }
+		const unrouted = { ...inputs, rules: [ruleRow(1, { destination_ids_json: [] })], incidents: [] }
 		const flagged = (routingFlows: RoutingFlows | null) =>
 			Option.map(overviewOf({ ...unrouted, routingFlows }), (overview) =>
 				Arr.some(

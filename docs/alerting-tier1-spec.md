@@ -462,14 +462,11 @@ PRs 3, 4 and 5 are independent of each other once PR 1 lands.
   - Planner transitions (`escalated`, `deescalated`) stay internal.
 - **No `active_severity` column.** The current severity is the open incident's `severity`, so the state
   row only adds `history_json` (jsonb `number[]`, not `int2[]`).
-  - A state row without a history is replayed from its counters inside `planAlertLifecycle` while
-    the rule is still one tier, breaches in a row: an oracle proves the result matches the full
-    history. A rule since edited to N of M or a second tier starts that row over (an open incident
-    stays open until R clear checks).
-- **Legacy columns stay authoritative for pre-tier rows only.** `thresholds_json` is nullable and not
-  backfilled: a null reads as one tier from `severity`/`threshold`/`destination_ids_json`, so an old
-  worker editing a rule mid-deploy cannot leave a stale tier list behind. Writes keep those columns in
-  step, and the drop migration backfills first.
+  - The migration rebuilds missing histories from trailing counters for single-tier rules that count
+    consecutive breaches. A switch to N of M or a second tier starts that window over. Open incidents
+    stay open until R clear checks.
+- **Stored tiers are authoritative.** The migration converts single-threshold rows to one tier and
+  requires `thresholds_json` on new rules. Writes keep the scalar fields in sync for API consumers.
   - `destination_ids_json` holds every tier's destinations, so the "destination in use" check is
     unchanged.
 - **`peak_severity` is not backfilled.** `alert_incidents` is synced with full-row WAL, so rewriting

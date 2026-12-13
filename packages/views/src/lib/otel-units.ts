@@ -1,5 +1,5 @@
 import { scaledUnit } from "@maple/ui/lib/format"
-import { Option, Record as Rec, String as Str } from "effect"
+import { Number as Num, Option, Record as Rec, String as Str } from "effect"
 // OTel metric units are UCUM codes (`By`, `s`, `1`, `{request}`); the chart formatter
 // (`formatValueByUnit` in @maple/ui/lib/format) has its own unit vocabulary.
 
@@ -81,7 +81,7 @@ const readPerTime = (unit: string): Option.Option<UnitReading> =>
 	Option.flatMap(Str.lastIndexOf("/")(unit), (slash) =>
 		Option.zipWith(
 			readSimple(Str.slice(0, slash)(unit)),
-			Rec.get<string, string>(PER_TIME, Str.slice(slash + 1)(unit)),
+			Rec.get<string, string>(PER_TIME, Str.slice(Num.increment(slash))(unit)),
 			(numerator, per) => ({ ...numerator, suffix: `${numerator.suffix}${per}` }),
 		),
 	)

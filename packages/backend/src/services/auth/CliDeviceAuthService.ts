@@ -26,7 +26,7 @@ import {
 	OnboardingAgentRuns,
 	type CliDeviceAuthorizationRow,
 } from "@maple/db/tables"
-import { DateTime, Clock, Context, Effect, Layer, Option, Schema, String as Str } from "effect"
+import { Number as Num, DateTime, Clock, Context, Effect, Layer, Option, Schema, String as Str } from "effect"
 import { Database } from "@maple/backend/platform/DatabaseLive"
 import { makeDbExecute } from "@maple/backend/platform/db-execute"
 import { ingestKeyLookupHmacKey } from "@maple/backend/platform/Crypto"
@@ -37,7 +37,7 @@ import { CliAuthRateLimit } from "@maple/backend/platform/bindings"
 import type * as Policy from "@maple/domain/policy"
 import { pinAuthority } from "./pinned-authority"
 
-const DEVICE_TTL_SECONDS = 15 * 60
+const DEVICE_TTL_SECONDS = Num.multiply(15, 60)
 /**
  * How long the credential `maple auth login` mints is good for.
  *
@@ -46,7 +46,7 @@ const DEVICE_TTL_SECONDS = 15 * 60
  * 90 days matches the MCP grant's absolute ceiling and is long enough that a
  * working developer re-runs `maple auth login` about once a quarter.
  */
-const CLI_KEY_TTL_MS = 90 * 24 * 60 * 60 * 1000
+const CLI_KEY_TTL_MS = Num.multiply(Num.multiply(Num.multiply(Num.multiply(90, 24), 60), 60), 1000)
 const POLL_INTERVAL_SECONDS = 5
 /** Marks a handoff code for people and secret scanners; the whole string is the device code. */
 export const HANDOFF_CODE_PREFIX = "maple_ho_"
@@ -69,8 +69,8 @@ class HandoffRunClosed extends Schema.TaggedError<HandoffRunClosed>()(
 
 const makeUserCode = () => {
 	let value = ""
-	for (let index = 0; index < 8; index += 1) {
-		value += USER_CODE_ALPHABET[randomInt(USER_CODE_ALPHABET.length)]
+	for (let index = 0; index < 8; index = Num.increment(index)) {
+		value = `${value}${USER_CODE_ALPHABET[randomInt(USER_CODE_ALPHABET.length)]}`
 	}
 	return value
 }
@@ -232,7 +232,7 @@ export class CliDeviceAuthService extends Context.Service<
 						userCodeHash: hashLookupToken("cli-device/user-code", userCode, apiKeyHmacKey),
 						deviceName: deviceLabel(deviceName),
 						createdAt: now,
-						expiresAt: now + DEVICE_TTL_SECONDS * 1000,
+						expiresAt: Num.sum(now, Num.multiply(DEVICE_TTL_SECONDS, 1000)),
 					}),
 				),
 			)
@@ -442,7 +442,7 @@ export class CliDeviceAuthService extends Context.Service<
 										: { permissions: [...row.approvedPermissions] }),
 									deviceName: row.deviceName,
 								},
-								expiresAt: now + CLI_KEY_TTL_MS,
+								expiresAt: Num.sum(now, CLI_KEY_TTL_MS),
 								createdAt: now,
 								createdBy: approvedUserId,
 								createdByEmail: row.approvedUserEmail,
@@ -521,7 +521,7 @@ export class CliDeviceAuthService extends Context.Service<
 			const now = yield* Clock.currentTimeMillis
 			yield* purgeExpired(now)
 			const code = `${HANDOFF_CODE_PREFIX}${randomBytes(32).toString("base64url")}`
-			const expiresAt = now + ONBOARDING_HANDOFF_TTL_MS
+			const expiresAt = Num.sum(now, ONBOARDING_HANDOFF_TTL_MS)
 			const codeHash = hashLookupToken("cli-device/device-code", code, apiKeyHmacKey)
 			const pinned = pinAuthority(identity)
 			yield* dbExecute((db) =>

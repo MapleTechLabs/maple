@@ -1,4 +1,4 @@
-import { Duration } from "effect"
+import { Number as Num, Duration } from "effect"
 import type { ScrapeFailureReason } from "./ScrapeError"
 import { codeUnitAt } from "@maple/strings"
 
@@ -47,10 +47,13 @@ export const nextScrapeDelayMs = ({
 	if (failure === null || !shouldBackOff(failure)) return baseMs
 	const retryAfterMs = failure.retryAfterMs ?? 0
 	if (failure.reason === "delivery_blocked") {
-		return Math.max(Duration.toMillis(DELIVERY_BLOCKED_BACKOFF), retryAfterMs)
+		return Num.ReducerMax.combine(Duration.toMillis(DELIVERY_BLOCKED_BACKOFF), retryAfterMs)
 	}
-	const exponential = baseMs * 2 ** consecutiveBackoffs
-	return Math.min(Duration.toMillis(MAX_BACKOFF), Math.max(exponential, retryAfterMs))
+	const exponential = Num.multiply(baseMs, 2 ** consecutiveBackoffs)
+	return Num.ReducerMin.combine(
+		Duration.toMillis(MAX_BACKOFF),
+		Num.ReducerMax.combine(exponential, retryAfterMs),
+	)
 }
 
 export const backoffLogMessage = (reason: ScrapeFailureReason): string => {
@@ -78,9 +81,9 @@ export const backoffLogMessage = (reason: ScrapeFailureReason): string => {
 export const startJitterMs = (key: string, baseMs: number): number => {
 	if (baseMs <= 0) return 0
 	let hash = 0x811c9dc5
-	for (let i = 0; i < key.length; i++) {
+	for (let i = 0; i < key.length; i = Num.increment(i)) {
 		hash ^= codeUnitAt(key, i)
 		hash = Math.imul(hash, 0x01000193)
 	}
-	return (hash >>> 0) % baseMs
+	return Num.remainder(hash >>> 0, baseMs)
 }
