@@ -4,6 +4,7 @@
 import { Number as Num, DateTime, Effect, Option, Array as Arr, String as Str } from "effect"
 import { parseDurationMs, type QueryResult } from "@maple/promql"
 import { PromqlBadQueryError, PromqlExecutionError } from "@maple/backend/services/promql/PromqlQueryService"
+import type { PromqlExemplarSeries } from "@maple/query-engine/promql"
 
 const FLOAT = /^[+-]?(\d+(\.\d*)?|\.\d+)([eE][+-]?\d+)?$/
 const RFC3339 = /^(\d{4})-(\d{2})-(\d{2})[Tt](\d{2}):(\d{2}):(\d{2})(\.\d+)?(?:[Zz]|[+-](\d{2}):(\d{2}))$/
@@ -171,6 +172,20 @@ export const encodeQueryResult = (result: QueryResult) => {
 			}
 	}
 }
+
+/** The `data` of an exemplars response: the trace of each exemplar as its labels, as OTel exports them. */
+export const encodeExemplars = (series: ReadonlyArray<PromqlExemplarSeries>) =>
+	Arr.map(series, ({ labels, exemplars }) => ({
+		seriesLabels: labels,
+		exemplars: Arr.map(exemplars, (exemplar) => ({
+			labels: {
+				trace_id: exemplar.traceId,
+				...(exemplar.spanId === "" ? undefined : { span_id: exemplar.spanId }),
+			},
+			value: formatValue(exemplar.value),
+			timestamp: Num.divideUnsafe(exemplar.timestampMs, 1000),
+		})),
+	}))
 
 export type PrometheusErrorType = "bad_data" | "execution" | "timeout" | "unavailable"
 

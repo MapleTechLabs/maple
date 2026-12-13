@@ -113,8 +113,8 @@ const buildTeamsMessage = (input: RenderInput<Config>) => ({
 	],
 })
 
-// No idempotency: Teams workflow webhooks take no dedup key, so a resend after a stalled success
-// write posts a second card.
+// No idempotency: Teams workflow webhooks take no dedup key. In the alert delivery worker the send
+// ledger stops a resend after a stalled success write, unless the ledger write was lost.
 export const microsoftTeamsTransport: HttpTransport<Config> = {
 	kind: "http",
 	type: "microsoft-teams",

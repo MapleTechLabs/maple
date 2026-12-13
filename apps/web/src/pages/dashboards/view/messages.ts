@@ -27,6 +27,8 @@ export const ViewMessage = UiSchema.TaggedEnum({
 	TickedAutoRefresh: {},
 	CompletedReloadSpin: { version: Schema.Number },
 	ClickedReloadPage: {},
+	/** An exemplar dot on a metric tile: its trace opens. */
+	ClickedExemplar: { traceId: Schema.String, spanId: Schema.String },
 	/** The persistence banner's Try again: editing comes back, the next write tells whether it holds. */
 	ClickedRetryPersistence: {},
 	CameBackOnline: {},
