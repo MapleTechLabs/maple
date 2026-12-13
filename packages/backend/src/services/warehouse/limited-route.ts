@@ -3,7 +3,7 @@ import { WarehouseDataScopeError } from "@maple/domain/http"
 import * as Policy from "@maple/domain/policy"
 import type { ExecutionTenant, RoutePurpose, RouteScope } from "@maple/query-engine/execution"
 import { orgScopedReadsApply } from "@maple/backend/platform/Env"
-import { rowFilterFor, SCOPED_DATASOURCES, type ScopedRead } from "./data-scope"
+import { locatorAnswers, rowFilterFor, SCOPED_DATASOURCES, type ScopedRead } from "./data-scope"
 import { resolveManagedConfig } from "./managed-config"
 import { resolveOverride, scopedReadToken, type RouteCredentials } from "./route-credentials"
 import {
@@ -17,8 +17,8 @@ const outsideScope = (label: string, message: string) =>
 
 /**
  * The row filter of every datasource a read limited to `namespaces` may touch. A compiled
- * statement that names one it cannot keep to them fails here, with a reason, rather than
- * at the database; caller SQL gets a token that leaves those out.
+ * statement that names one it cannot keep to them, or answers with a locator's rows, fails
+ * here, with a reason, rather than at the database; caller SQL gets a token that leaves those out.
  */
 const limitedRowFilters = (
 	everyDatasource: ReadonlyArray<string>,
@@ -27,10 +27,9 @@ const limitedRowFilters = (
 	statement: string | undefined,
 ): Effect.Effect<ReadonlyMap<string, string>, WarehouseDataScopeError> => {
 	const read: ScopedRead = statement === undefined ? "caller-sql" : "compiled"
-	const named =
-		statement === undefined
-			? []
-			: datasourcesMentionedIn(withoutStringLiterals(statement), everyDatasource)
+	// Caller SQL has no statement here: nothing is named, and the token decides what it reads.
+	const bare = withoutStringLiterals(statement ?? "")
+	const named = statement === undefined ? [] : datasourcesMentionedIn(bare, everyDatasource)
 	const filterOf = (name: string) =>
 		Option.map(rowFilterFor(name, namespaces, read), (filter) => [name, filter] as const)
 	const unreadable = Arr.filter(named, (name) => Option.isNone(filterOf(name)))
@@ -39,6 +38,19 @@ const limitedRowFilters = (
 			outsideScope(
 				label,
 				`Your role is limited to some namespaces, and ${Arr.join(unreadable, ", ")} cannot be limited to them.`,
+			),
+		)
+	}
+	// A locator is read unfiltered, which is sound only while its rows never become the answer.
+	const answering = Arr.filter(
+		named,
+		(name) => SCOPED_DATASOURCES.get(name) === "locator" && locatorAnswers(bare, name).length > 0,
+	)
+	if (answering.length > 0) {
+		return Effect.fail(
+			outsideScope(
+				label,
+				`Your role is limited to some namespaces, and this read answers from ${Arr.join(answering, ", ")}, which cannot be limited to them.`,
 			),
 		)
 	}

@@ -1,9 +1,9 @@
 import { isDatasourceDefinition } from "@maple-dev/effect-orm/tinybird"
 import * as Datasources from "@maple/domain/tinybird"
 import { collectQueryCatalog } from "@maple/query-engine/benchmark"
-import { Array as Arr, Effect, Option, Record as Rec, String as Str } from "effect"
+import { Array as Arr, Effect, Option, Order, Record as Rec } from "effect"
 import { describe, expect, it } from "vitest"
-import { rowFilterFor, SCOPED_DATASOURCES } from "./data-scope"
+import { locatorAnswers, rowFilterFor, SCOPED_DATASOURCES } from "./data-scope"
 import { withoutStringLiterals } from "./warehouse-catalog"
 
 const datasources = new Map(
@@ -45,38 +45,51 @@ describe("datasources a namespace-limited role may read", () => {
 		expect(loose).toEqual([])
 	})
 
-	// A locator is not filtered by namespace, so nothing it holds may become an answer: every
-	// compiled read of one either feeds a seek into another table or returns a trace's times only.
-	it("no compiled query answers with a locator's rows", () => {
+	// A locator is not filtered by namespace, so nothing it holds may become a limited role's
+	// answer. Every compiled read of one feeds a seek into another table or returns a trace's
+	// times only, except the ones named here, which `limitedRowFilters` refuses such a role.
+	it("only the listed compiled queries answer with a locator's rows", () => {
 		const locators = Arr.flatMap(Arr.fromIterable(SCOPED_DATASOURCES), ([name, kind]) =>
 			kind === "locator" ? [name] : [],
 		)
-		const timesOnly =
-			/^(?:\s*(?:[a-z_]+\.TraceId AS traceId|min\([a-z_]+\.MinTimestamp\) AS timestamp|max\([a-z_]+\.MaxTimestamp\) AS endTimestamp),?)+\s*$/
-		// Each innermost SELECT of the catalog that reads a locator: whether it feeds a seek, and what it selects.
-		const reads = Arr.flatMap(Effect.runSync(collectQueryCatalog), (entry) =>
-			Arr.flatMap(locators, (locator) =>
-				Arr.map(
-					Arr.fromIterable(
-						Str.matchAll(
-							new RegExp(`(IN \\()?SELECT((?:(?!SELECT)[\\s\\S])*?)FROM ${locator}\\b`, "g"),
-						)(entry.sql),
-					),
-					([, seek, selected]) => ({
-						query: `${entry.source}:${entry.name}`,
-						isSeek: seek !== undefined,
-						selected: selected ?? "",
-					}),
-				),
-			),
+		const catalog = Effect.runSync(collectQueryCatalog)
+		const reads = (pattern: (locator: string) => RegExp) =>
+			Arr.some(catalog, (entry) => Arr.some(locators, (locator) => pattern(locator).test(entry.sql)))
+		// Both safe shapes exist today; with neither found, the patterns have stopped matching.
+		expect(reads((locator) => new RegExp(`IN \\(SELECT(?:(?!SELECT)[\\s\\S])*?FROM ${locator}\\b`))).toBe(
+			true,
 		)
-		const answering = Arr.filter(reads, (read) => !read.isSeek && !timesOnly.test(read.selected))
-		// Both shapes exist today; with neither found, the patterns above have stopped matching.
-		expect(Arr.some(reads, (read) => read.isSeek)).toBe(true)
-		expect(Arr.some(reads, (read) => !read.isSeek)).toBe(true)
-		expect(
-			Arr.dedupe(Arr.map(answering, (read) => `${read.query} selects ${Str.trim(read.selected)}`)),
-		).toEqual([])
+		expect(reads((locator) => new RegExp(`AS endTimestamp\\s+FROM ${locator}\\b`))).toBe(true)
+		const answering = Arr.flatMap(catalog, (entry) =>
+			Arr.some(
+				locators,
+				(locator) => locatorAnswers(withoutStringLiterals(entry.sql), locator).length > 0,
+			)
+				? [`${entry.source}:${entry.name}`]
+				: [],
+		)
+		// The trace list paged over the index (rootless traces, span counts) and the root facet.
+		expect(Arr.sort(Arr.dedupe(answering), Order.String)).toEqual([
+			"builder:traceListQuery",
+			"builder:traceRootFacetQuery",
+			"query-spec:traces.facets",
+			"query-spec:traces.list",
+		])
+	})
+
+	it("tells a seek and a trace's times from an answer", () => {
+		const seek =
+			"SELECT 1 FROM traces WHERE (traces.ServiceName, traces.TraceId) IN (SELECT trace_index.ServiceName AS ServiceName, trace_index.TraceId AS TraceId FROM trace_index WHERE OrgId = 'o')"
+		const times =
+			"SELECT trace_index.TraceId AS traceId, min(trace_index.MinTimestamp) AS timestamp, max(trace_index.MaxTimestamp) AS endTimestamp FROM trace_index WHERE OrgId = 'o' GROUP BY traceId"
+		const counted = "SELECT count() AS traces FROM trace_index WHERE OrgId = 'o'"
+		const paged = `SELECT 1 FROM traces WHERE traces.TraceId IN (SELECT traceId FROM (SELECT trace_index.TraceId AS traceId, sum(trace_index.SpanCount) AS spans FROM trace_index GROUP BY traceId))`
+		expect(locatorAnswers(seek, "trace_index")).toEqual([])
+		expect(locatorAnswers(times, "trace_index")).toEqual([])
+		expect(locatorAnswers(counted, "trace_index")).toEqual(["count() AS traces"])
+		expect(locatorAnswers(paged, "trace_index")).toEqual([
+			"trace_index.TraceId AS traceId, sum(trace_index.SpanCount) AS spans",
+		])
 	})
 })
 

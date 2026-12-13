@@ -15,6 +15,7 @@ import {
 import { OrgId, UserId, WarehouseDataScopeError, type TenantContext } from "@maple/domain/http"
 import * as Policy from "@maple/domain/policy"
 import { FetchHttpClient } from "effect/http"
+import * as CH from "@maple/query-engine/ch"
 import { rawCompiledQuery } from "@maple/query-engine/ch"
 import { unsafePreparedRawSqlForTests } from "@maple/query-engine/testing/raw-sql"
 import { EdgeCacheService, MemoryCacheBackendLive } from "@maple/cache"
@@ -338,6 +339,54 @@ describe("what a read limited to namespaces is refused", () => {
 				),
 				Arr.map(datasources, () => true),
 			)
+			assert.deepStrictEqual(sent, [])
+		}).pipe(Effect.provide(buildLayer()))
+	})
+
+	// The trace index is read unfiltered so a seek can find a trace's spans. A read that answers
+	// from it (the rootless trace list, the span count page, the root facet) would count and
+	// list traces of every namespace.
+	it.effect("a read that answers from the trace index, before anything is sent", () => {
+		const sent = recordSent()
+		const window = { orgId: ORG, startTime: "2026-01-01 00:00:00", endTime: "2026-01-01 06:00:00" }
+		const statements = [
+			CH.compileUnsafe(CH.traceListQuery({ root: "missing" }), window).sql,
+			CH.compileUnsafe(CH.traceListQuery({ sortBy: "spanCount", minSpanCount: 10 }), window).sql,
+			CH.compileUnsafe(CH.traceRootFacetQuery({}), window).sql,
+		]
+		return Effect.gen(function* () {
+			const messages = yield* Effect.forEach(statements, (statement) =>
+				refusal(read(limitedTenant(["checkout"]), statement)),
+			)
+			assert.deepStrictEqual(
+				Arr.map(messages, (message) => Str.includes("answers from trace_index")(message)),
+				[true, true, true],
+			)
+			assert.deepStrictEqual(sent, [])
+			// The default list only seeks through it, so it still runs, filtered.
+			yield* read(limitedTenant(["checkout"]), CH.compileUnsafe(CH.traceListQuery({}), window).sql)
+			assert.strictEqual(sent.length, 1)
+			assert.strictEqual(scopesOf(sent[0]?.secret ?? "")?.trace_index, `${ORG_ONLY} AND (1 = 1)`)
+		}).pipe(Effect.provide(buildLayer()))
+	})
+
+	it.effect("a span link lookup: span_links rows carry no namespace", () => {
+		const sent = recordSent()
+		return Effect.gen(function* () {
+			const message = yield* refusal(
+				read(
+					limitedTenant(["checkout"]),
+					CH.compileUnsafe(
+						CH.spanLinkedFromQuery({ traceId: "0af7651916cd43dd8448eb211c80319c" }),
+						{
+							orgId: ORG,
+							startTime: "2026-01-01 00:00:00",
+							endTime: "2026-01-02 00:00:00",
+						},
+					).sql,
+				),
+			)
+			assert.include(message, "span_links cannot be limited")
 			assert.deepStrictEqual(sent, [])
 		}).pipe(Effect.provide(buildLayer()))
 	})

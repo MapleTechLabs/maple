@@ -1,6 +1,6 @@
 import { escapeClickHouseString } from "@maple-dev/effect-orm/sql"
 import * as Policy from "@maple/domain/policy"
-import { Array as Arr, Context, Effect, Option } from "effect"
+import { Array as Arr, Context, Effect, Option, String as Str } from "effect"
 
 // How a namespace-limited role's reads are kept to its namespaces in the warehouse
 // (`docs/custom-roles.md`). A datasource that is not listed here cannot be read by one at all.
@@ -73,6 +73,27 @@ export const SCOPED_DATASOURCES: ReadonlyMap<string, ScopeColumn> = new Map([
 	]),
 	...column("locator", ["trace_index"]),
 ])
+
+// The only columns a read may answer with from a locator: a trace's id and its first and last span start.
+const LOCATOR_TIMES_ONLY =
+	/^(?:\s*(?:[a-z_]+\.TraceId AS traceId|min\([a-z_]+\.MinTimestamp\) AS timestamp|max\([a-z_]+\.MaxTimestamp\) AS endTimestamp),?)+\s*$/
+
+/**
+ * What a compiled statement answers with from `locator`: the select list of each innermost
+ * SELECT that reads it and is neither a seek into another table (`IN (SELECT … FROM locator`)
+ * nor a trace's times. A locator is not filtered by namespace, so a statement with any is one
+ * a namespace-limited role must not run. Pass the statement without its string literals.
+ */
+export const locatorAnswers = (statement: string, locator: string): ReadonlyArray<string> =>
+	Arr.flatMap(
+		Arr.fromIterable(
+			Str.matchAll(new RegExp(`(IN \\()?SELECT((?:(?!SELECT)[\\s\\S])*?)FROM ${locator}\\b`, "g"))(
+				statement,
+			),
+		),
+		([, seek, selected = ""]) =>
+			seek !== undefined || LOCATOR_TIMES_ONLY.test(selected) ? [] : [Str.trim(selected)],
+	)
 
 const NAMESPACE_SQL = {
 	namespace: "ServiceNamespace",
