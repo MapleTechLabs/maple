@@ -17,6 +17,7 @@ import {
 	spansOf,
 	viewOf,
 	withCard,
+	withOrder,
 } from "./overview-layout"
 
 const day = 86_400_000
@@ -98,6 +99,16 @@ describe("Overview preferences", () => {
 		expect(moveSection(order, "cost", "infra", false)).toBe(order)
 		expect(moveSection(order, "cost", "cost", true)).toBe(order)
 		expect(moveSection(order, "web", "cost", true)).toBe(order)
+	})
+	it("keeps a saved card the viewer may not see when the visible ones are rearranged", () => {
+		const layout = { ...AUTO, order: ["deployments", "cost", "services"] } as const
+		const allowed = ["services", "telemetry", "cost"] as const
+		expect(withOrder(layout, allowed, ["services", "cost"]).order).toEqual([
+			"services",
+			"cost",
+			"deployments",
+		])
+		expect(withOrder(AUTO, allowed, ["cost"]).order).toEqual(["cost"])
 	})
 	it("keeps a card's size and view apart from the order, so automatic ranking survives them", () => {
 		storage()

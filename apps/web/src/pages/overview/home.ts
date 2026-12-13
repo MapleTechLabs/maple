@@ -35,6 +35,8 @@ export const HomeModel = Schema.Struct({
 		// `id` is `null` after going back to the suggested layout.
 		Schema.Struct({ id: Schema.NullOr(SectionId), index: Schema.Number, previous: Layout }),
 	),
+	/** The card an add or Undo just put back; it takes the focus its tile or button gave up. */
+	arrived: Schema.NullOr(SectionId),
 	/** Counts removals, so an older Undo timer cannot expire a newer one. */
 	undoVersion: Schema.Number,
 	explaining: Schema.Boolean,
@@ -48,6 +50,7 @@ export const initHome: HomeModel = {
 	announcement: "",
 	saved: null,
 	removed: null,
+	arrived: null,
 	undoVersion: 0,
 	explaining: false,
 	snoozed: false,
@@ -74,6 +77,15 @@ export const viewerKey = ({ orgId, overviewViewer }: NativePageContext) =>
 const canReadWorkspace = (context: NativePageContext) =>
 	context.overviewViewer?.telemetry === true && context.audience === "operator"
 
+const allowedOf = (context: NativePageContext) =>
+	Arr.filter(
+		SectionId.literals,
+		(id) =>
+			id === "services" ||
+			id === "telemetry" ||
+			(id === "deployments" ? context.overviewViewer?.deployments === true : canReadWorkspace(context)),
+	)
+
 type PreferenceInputs = Pick<Inputs, "props" | "model"> & { queries: Pick<Inputs["queries"], "home"> }
 const preferences = ({ props: { context }, model, queries: q }: PreferenceInputs) => {
 	const key = viewerKey(context)
@@ -95,8 +107,9 @@ export const workspaceArgs = (s: PreferenceInputs, id: "cost" | "reviews") => {
 	const context = s.props.context
 	if (!canReadWorkspace(context)) return undefined
 	const { ready, state } = preferences(s)
-	const { order, suggestions } = state.layout
-	if (!ready || (order !== null && !order.includes(id) && !suggestions)) return undefined
+	// A saved layout with no card this viewer may still see falls back to the suggested one.
+	const picked = Arr.filter(state.layout.order ?? [], (k) => allowedOf(context).includes(k))
+	if (!ready || (picked.length > 0 && !picked.includes(id) && !state.layout.suggestions)) return undefined
 	return { orgId: context.orgId }
 }
 
@@ -141,7 +154,6 @@ export const homeOf = (s: Inputs) => {
 		queries: q,
 	} = s
 	const { key, ready, state } = preferences(s)
-	const viewer = context.overviewViewer
 	const sources = loaded(q.costSources)?.sources ?? []
 	const github = loaded(q.github)
 	const signals = loaded(q.presence)
@@ -157,13 +169,7 @@ export const homeOf = (s: Inputs) => {
 		deployments: activeDays(state, "deployments") > 0,
 		telemetry: true,
 	}
-	const allowed = Arr.filter(
-		SectionId.literals,
-		(id) =>
-			id === "services" ||
-			id === "telemetry" ||
-			(id === "deployments" ? viewer?.deployments === true : canReadWorkspace(context)),
-	)
+	const allowed = allowedOf(context)
 	const available = Arr.filter(allowed, (id) => connected[id])
 	// A new installation still needs the service setup state.
 	if (available.length === 1 && available[0] === "telemetry") available.unshift("services")

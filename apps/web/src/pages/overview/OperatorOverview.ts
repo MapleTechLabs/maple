@@ -115,7 +115,7 @@ import { ListDeployments } from "../../queries/deployments"
 import { ListTopErrors } from "../../queries/analyst-home"
 import { GetAnalyticsSummary } from "../../queries/analytics"
 import { ExpireUndo, SaveLayout } from "./messages"
-import { editSections, moveSection, withCard, type Layout } from "../../data/overview-layout"
+import { editSections, moveSection, withCard, withOrder, type Layout } from "../../data/overview-layout"
 
 import { ReadInfraSurfaces } from "../../app-requests"
 import {
@@ -585,6 +585,7 @@ const stored = (home: HomeModel, key: string, layout: Layout, patch: Partial<Hom
 	...home,
 	...idleDrag,
 	removed: null,
+	arrived: null,
 	saved: { key, layout },
 	...patch,
 })
@@ -613,14 +614,15 @@ export const OperatorOverviewNoDeps = OverviewDef.make({
 	},
 	update: {
 		EditedSection: ($, { id, action }) => {
-			const { key, state, order } = homeOf($)
+			const { key, state, order, allowed } = homeOf($)
 			const next = editSections(order, id, action)
 			if (key === null || next === order) return $.model
-			const layout = { ...state.layout, order: next }
+			const layout = withOrder(state.layout, allowed, next)
 			const title = sections[id][0]
 			if (action !== "remove")
 				return $.evolve({
 					home: stored($.model.home, key, layout, {
+						arrived: action === "add" ? id : null,
 						announcement:
 							action === "add"
 								? `Added ${title}`
@@ -657,6 +659,7 @@ export const OperatorOverviewNoDeps = OverviewDef.make({
 			const layout = removed.previous
 			return $.evolve({
 				home: stored($.model.home, key, layout, {
+					arrived: removed.id,
 					announcement:
 						removed.id === null ? "Restored your layout" : `Restored ${sections[removed.id][0]}`,
 				}),
@@ -678,14 +681,14 @@ export const OperatorOverviewNoDeps = OverviewDef.make({
 			$.model.home.drop?.id === id ? $.evolve({ home: { ...$.model.home, drop: null } }) : $.model,
 		DroppedCard: ($, { target }) => {
 			const { dragging, drop } = $.model.home
-			const { key, state, order } = homeOf($)
+			const { key, state, order, allowed } = homeOf($)
 			const next =
 				dragging === null
 					? order
 					: moveSection(order, dragging, target, drop?.id === target && drop.after)
 			if (key === null || dragging === null || next === order)
 				return $.evolve({ home: { ...$.model.home, ...idleDrag } })
-			const layout = { ...state.layout, order: next }
+			const layout = withOrder(state.layout, allowed, next)
 			return $.evolve({
 				home: stored($.model.home, key, layout, {
 					announcement: `Moved ${sections[dragging][0]} to position ${Num.increment(next.indexOf(dragging))} of ${next.length}`,
@@ -782,13 +785,17 @@ export const OperatorOverviewNoDeps = OverviewDef.make({
 		CompletedSaveFacetsHint: ($) => $.model,
 		ClickedReload: ($) => {
 			const refreshVersion = Num.increment($.model.refreshVersion)
-			return $.evolve({
+			const reloaded = $.evolve({
 				refreshVersion,
 				isReloading: true,
 				setup: $.model.setup === null ? null : { ...$.model.setup, state: null, pollWindow: null },
 			})
 				.run(RefreshOverview.make({}))
 				.run(CompleteOverviewReloadSpin.make({ version: refreshVersion }))
+			// The shell owns the infrastructure probe; a failed one is not among the reads above.
+			return $.props.context.infra?.isPresenceFailed
+				? reloaded.run(ReadInfraSurfaces.make({}))
+				: reloaded
 		},
 		CompletedReloadSpin: ($, { version }) =>
 			version === $.model.refreshVersion ? $.evolve({ isReloading: false }) : $.model,

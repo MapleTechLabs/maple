@@ -51,6 +51,15 @@ export const withCard = (
 		cards: [...Arr.filter(layout.cards ?? [], (card) => card.id !== id), { ...current, ...patch }],
 	}
 }
+/** A new order keeps saved cards this viewer may not see right now, so they return with access. */
+export const withOrder = (
+	layout: Layout,
+	allowed: readonly SectionId[],
+	order: readonly SectionId[],
+): Layout => ({
+	...layout,
+	order: [...order, ...Arr.filter(layout.order ?? [], (id) => !allowed.includes(id))],
+})
 /** A card's size, and whether the user chose it. */
 export const slotOf = (layout: Layout, id: SectionId) => ({
 	size: sizeOf(layout, id),

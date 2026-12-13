@@ -34,7 +34,10 @@ There is no edit mode. The controls sit on the cards and every change saves at o
   (for example **Needs attention**, **Slowest** or **Busiest** services). A view uses
   the data the card already loads.
 - **Remove card** leaves **Undo** where the card was for ten seconds and moves focus
-  to it. The last card cannot be removed.
+  to it. The last card cannot be removed. A card that is added or restored takes the
+  focus on its reorder grip.
+- A saved card the viewer may no longer see stays saved behind the visible ones and
+  returns with the access. When no saved card is visible, the suggested layout shows.
 - Reordering, adding and removing fix the order. Changing only a size or a view keeps
   the automatic ranking. **Go back to suggested** drops the order, sizes and views,
   and offers the same Undo.

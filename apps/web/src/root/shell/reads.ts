@@ -78,12 +78,15 @@ export const readOnCall = (model: ShellState, isForced = false): ShellStep =>
 			]),
 	})
 
-/** `useInfraSurfaces`: the last hour's presence probe and every integration status, once. */
+/**
+ * `useInfraSurfaces`: the last hour's presence probe and every integration status, once. A probe
+ * that failed is asked again, so a page's reload can recover it.
+ */
 export const requestInfraSurfaces = (model: ShellState): ShellStep =>
 	Option.match(model.maybeOrgId, {
 		onNone: () => stayShell(model),
 		onSome: (orgId) =>
-			!AsyncData.isIdle(model.infraPresence)
+			!AsyncData.isIdle(model.infraPresence) && !AsyncData.isFailure(model.infraPresence)
 				? stayShell(model)
 				: stayShell({ ...model, infraPresence: InfraPresenceData.Loading() }, [
 						work("LoadInfraSurfaces", loadInfraSurfaces(orgId)),

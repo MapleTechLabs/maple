@@ -184,8 +184,8 @@ export const ViewSwitch = (h: H, home: Home, id: Viewed) => {
 	})
 }
 
-/** The removed card took the focus with it; Undo is the next thing a keyboard user wants. */
-const FocusUndo = Mount.make("FocusOverviewUndo", {}, (element: HTMLElement) =>
+/** A removed card or a used tile took the focus with it: Undo, or the card that arrived, takes it. */
+export const TakeFocus = Mount.make("FocusOverviewControl", {}, (element: HTMLElement) =>
 	Effect.sync(() => element.focus()).pipe(Effect.as(Component.noop)),
 )
 
@@ -205,7 +205,7 @@ export const UndoSlot = (h: H, id: SectionId | null) =>
 				Icon(h, "UndoIcon", { size: 14 }).attr("data-icon", "inline-start"),
 				"Undo",
 			])
-				.onMount(FocusUndo({}))
+				.onMount(TakeFocus({}))
 				.on("click", Msg.UndidRemove()),
 		)
 

@@ -40,7 +40,16 @@ import { HealthBar } from "../infra/overview/SourcesTable"
 import { sourceStateOf } from "../infra/overview/derive"
 import { OverviewMessage as Msg } from "./messages"
 import { loaded, type Home, type HomeModel } from "./home"
-import { CardMenu, cardView, dragBar, dropsAfter, sections, UndoSlot, ViewSwitch } from "./Customize"
+import {
+	CardMenu,
+	cardView,
+	dragBar,
+	dropsAfter,
+	sections,
+	TakeFocus,
+	UndoSlot,
+	ViewSwitch,
+} from "./Customize"
 import { servicesHref, type SliceSearch } from "./Health"
 import type { Queries } from "./OperatorOverview"
 
@@ -652,20 +661,20 @@ export const Sections = (
 		const [title, icon] = sections[id]
 		const link = id === "telemetry" ? null : links[id]
 		const glyph = Icon(h, icon, { size: 16, className: "shrink-0 text-muted-foreground" })
+		const grip = DragGrip(h, {
+			label: `Reorder ${title}`,
+			onMove: (offset) => Msg.EditedSection({ id, action: offset === -1 ? "earlier" : "later" }),
+			className: cn(
+				"flex size-6 items-center justify-center pointer-coarse:size-11",
+				id !== "telemetry" && "-ml-1.5",
+			),
+		})
 		return HStack(h, { gap: "2", className: "-my-1 min-w-0 shrink-0" })
 			.draggable({ [CARD]: id }, { effectAllowed: "move" })
 			.on("dragstart", () => Msg.StartedCardDrag({ id }))
 			.on("dragend", () => Msg.EndedCardDrag())
 			.children(
-				DragGrip(h, {
-					label: `Reorder ${title}`,
-					onMove: (offset) =>
-						Msg.EditedSection({ id, action: offset === -1 ? "earlier" : "later" }),
-					className: cn(
-						"flex size-6 items-center justify-center pointer-coarse:size-11",
-						id !== "telemetry" && "-ml-1.5",
-					),
-				}),
+				model.arrived === id ? grip.onMount(TakeFocus({})) : grip,
 				Heading(h, { level: 2, variant: "subsection", className: "min-w-0 truncate" }).children(
 					link
 						? TextLink(h, {

@@ -59,6 +59,15 @@ describe("native shell update: sidebar reads", () => {
 		expect(asked.model.hasRequestedSidebarData).toBe(false)
 		expect(names(updateShell(asked.model, ShellMessage.RequestedInfraSurfaces()))).toEqual([])
 	})
+
+	test("a probe that failed is asked again, an answered one is not", () => {
+		const asked = updateShell(signedIn(), ShellMessage.RequestedInfraSurfaces()).model
+		const failed = updateShell(asked, ShellMessage.FailedLoadInfraSurfaces({ orgId: "org_parity" })).model
+		const again = updateShell(failed, ShellMessage.RequestedInfraSurfaces())
+		expect(names(again)).toEqual(["LoadInfraSurfaces"])
+		const answered = updateShell(again.model, surfacesAnswer("org_parity", ["hosts"])).model
+		expect(names(updateShell(answered, ShellMessage.RequestedInfraSurfaces()))).toEqual([])
+	})
 })
 
 describe("native shell update: in-place org change", () => {

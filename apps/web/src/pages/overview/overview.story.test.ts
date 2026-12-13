@@ -16,7 +16,9 @@ import { DEFAULT_QUICK_START_STATE } from "../onboarding/model/quick-start-state
 import { LAB_SOURCES } from "../../lab/cost-fixture"
 import { GITHUB } from "../code-review/fixture-data"
 import { AUTO, homeKey, type Layout } from "../../data/overview-layout"
-import { Navigate, ShowToast } from "../../app-requests"
+import { Navigate, ReadInfraSurfaces, ShowToast } from "../../app-requests"
+import { NO_INTEGRATIONS_CONNECTED } from "../../data/infra-surfaces"
+import { TakeFocus } from "./Customize"
 import { DEFAULT_HINT, type FacetsHint } from "./data"
 import type { Search } from "./derive"
 import { ABSENT, FACETS, OVERVIEW_NOW, PRESENT, SAMPLED_SERIES, SERIES } from "./fixture-data"
@@ -162,6 +164,48 @@ describe("overview reads", () => {
 			),
 		).resolves.toBeUndefined())
 
+	it("reads the probes for a saved layout with no card left to show, and keeps its hidden card", () =>
+		expect(
+			story(
+				Effect.gen(function* () {
+					const layout = { ...AUTO, order: ["deployments"], suggestions: false } as const
+					const home = { layout, visits: [] }
+					const key = homeKey("org_story", "member")
+					const props = overviewFixtureProps("org_story", {}, { home })
+					const s = yield* Story.make(OperatorOverviewNoDeps, {
+						...props,
+						context: {
+							...props.context,
+							overviewViewer: {
+								userId: "member",
+								telemetry: true,
+								deployments: false,
+								budgets: false,
+								reviews: false,
+							},
+						},
+					})
+					s.resolve(LoadChartRuntime, ChartRuntimeMessage.CompletedLoadChartRuntime())
+					s.loaded("entry", { nowMs: OVERVIEW_NOW, hint: DEFAULT_HINT })
+					s.loaded("home", { key, state: home }).pipe(waiting)
+					// Deployments is not allowed, so the suggested layout shows and needs the probes.
+					assert.isTrue(isReading(s, "costSources"))
+					assert.isTrue(isReading(s, "github"))
+					s.loaded("costSources", LAB_SOURCES.synced).pipe(waiting)
+					s.send(OverviewMessage.EditedSection({ id: "telemetry", action: "remove" }))
+						.pipe(waiting)
+						.expectExact(SaveLayout, ExpireUndo)
+					// The card this viewer cannot see stays saved for when access returns.
+					const order = s.model.home.saved?.layout.order ?? []
+					expect(order.at(-1)).toBe("deployments")
+					expect(order).toContain("cost")
+					expect(order).not.toContain("telemetry")
+					s.resolve(SaveLayout, OverviewMessage.StoredLayout({ ok: true }))
+					s.resolve(ExpireUndo, OverviewMessage.ExpiredUndo({ version: 1 }))
+				}),
+			),
+		).resolves.toBeUndefined())
+
 	it("waits for the saved layout, saves each change at once and only loads visible sections", () =>
 		expect(
 			story(
@@ -206,6 +250,8 @@ describe("overview reads", () => {
 						.expectExact(SaveLayout)
 					saved({ order: ["reviews", "telemetry"] })
 					assert.isTrue(isReading(s, "logs"))
+					// The tile it came from is gone, so the new card takes the focus.
+					expect(s.model.home.arrived).toBe("telemetry")
 					s.send(OverviewMessage.EditedSection({ id: "telemetry", action: "remove" }))
 						.pipe(waiting)
 						.expectExact(SaveLayout, ExpireUndo)
@@ -221,12 +267,14 @@ describe("overview reads", () => {
 					for (const name of ["usage", "series", "logs"] as const) s.keepPending(name)
 					saved({ order: ["reviews", "telemetry"] })
 					expect(s.model.home.removed).toBeNull()
+					expect(s.model.home.arrived).toBe("telemetry")
 					assert.isTrue(isReading(s, "logs"))
 					s.resolve(ExpireUndo, OverviewMessage.ExpiredUndo({ version: 1 }))
 					s.send(OverviewMessage.EditedSection({ id: "telemetry", action: "earlier" })).expectExact(
 						SaveLayout,
 					)
 					saved({ order: ["telemetry", "reviews"] })
+					expect(s.model.home.arrived).toBeNull()
 					// The first card cannot move earlier, so nothing is written.
 					s.send(OverviewMessage.EditedSection({ id: "telemetry", action: "earlier" })).expectNone()
 					s.send(OverviewMessage.ToggledSuggestions()).pipe(waiting).expectExact(SaveLayout)
@@ -273,6 +321,7 @@ describe("overview reads", () => {
 					page.click(button("Add Deployments")).keepPending("deployments")
 					page.expect(button("Reorder Deployments")).toExist()
 					page.expect(button("Add Deployments")).toBeAbsent()
+					page.expectMount(TakeFocus({}))
 					page.resolve(SaveLayout, OverviewMessage.StoredLayout({ ok: true }))
 				}),
 			),
@@ -545,6 +594,34 @@ describe("overview retries and reload", () => {
 					assert.isTrue(s.model.isReloading)
 					s.resolve(CompleteOverviewReloadSpin, OverviewMessage.CompletedReloadSpin({ version: 2 }))
 					assert.isFalse(s.model.isReloading)
+				}),
+			),
+		).resolves.toBeUndefined())
+
+	it("Reload asks the shell for a failed infrastructure probe again", () =>
+		expect(
+			story(
+				Effect.gen(function* () {
+					const props = overviewFixtureProps("org_story", {}, {})
+					const s = yield* Story.make(OperatorOverviewNoDeps, {
+						...props,
+						context: {
+							...props.context,
+							infra: {
+								presence: null,
+								isPresenceFailed: true,
+								integrations: NO_INTEGRATIONS_CONNECTED,
+								remembered: null,
+							},
+						},
+					})
+					s.resolve(LoadChartRuntime, ChartRuntimeMessage.CompletedLoadChartRuntime())
+					s.loaded("entry", { nowMs: OVERVIEW_NOW, hint: DEFAULT_HINT }).pipe(waiting)
+					s.send(OverviewMessage.ClickedReload())
+						.pipe(waiting)
+						.expectExact(RefreshOverview, CompleteOverviewReloadSpin, ReadInfraSurfaces)
+					s.resolve(RefreshOverview, Component.noop).resolve(ReadInfraSurfaces, Component.noop)
+					s.resolve(CompleteOverviewReloadSpin, OverviewMessage.CompletedReloadSpin({ version: 1 }))
 				}),
 			),
 		).resolves.toBeUndefined())
