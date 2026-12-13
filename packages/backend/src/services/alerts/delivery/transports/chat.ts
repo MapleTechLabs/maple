@@ -116,6 +116,8 @@ export const buildChatAlertBlocks = (input: ChatAlertCardInput): ReadonlyArray<C
 /**
  * A channel in a chat workspace linked through a chat connector. The connector posts it, with its
  * own HTTP, spans and rate-limit handling; this only says what to post and where.
+ * No idempotency: chat posts (Slack chat.postMessage among them) take no dedup key, so a resend
+ * after a stalled success write posts twice.
  */
 export const chatTransport: EffectTransport<Config> = {
 	kind: "effect",

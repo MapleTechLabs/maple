@@ -269,7 +269,8 @@ export const makeAlertRuleOperations = (options: {
 				enabledDestinations,
 				({ id: destinationId, row: destination }) =>
 					sendImmediateNotification(destination, {
-						deliveryKey: `${orgId}:${destinationId}:rule-test`,
+						// One key per press: a provider deduping on it would swallow a repeated test.
+						deliveryKey: `${orgId}:${destinationId}:rule-test:${makeUuid()}`,
 						ruleId: decodeAlertRuleIdSync(makeUuid()),
 						ruleName: normalized.name,
 						groupKey: null,
