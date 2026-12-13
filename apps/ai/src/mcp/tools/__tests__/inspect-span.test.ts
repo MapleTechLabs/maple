@@ -215,7 +215,7 @@ describe("inspect_span", () => {
 			expect(output.events?.at(-1)?.name).toBe("exception")
 			expect(output.events?.at(0)?.offsetMs).toBe(0)
 			expect(text).toContain(
-				"### Events (20 of 31 shown, 11 later or non-exception events left out; exception events are kept first)",
+				"### Events (20 of 31 shown, 11 events left out; exception events are kept first)",
 			)
 		})
 

@@ -192,7 +192,7 @@ export const eventBlocks = (output: Output): Array<DocBlock> => {
 	const total = output.eventCount ?? events.length
 	const cut = events.length < total ? "; exception events are kept first" : ""
 	return [
-		doc.heading(`Events (${leftOut(events.length, total, "later or non-exception events")}${cut})`),
+		doc.heading(`Events (${leftOut(events.length, total, "events")}${cut})`),
 		doc.untrusted(
 			Arr.join(
 				Arr.flatMap(events, (event) => [
