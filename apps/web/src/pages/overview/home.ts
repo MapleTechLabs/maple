@@ -183,7 +183,7 @@ export const homeOf = (s: Inputs) => {
 	// A saved order with no card this viewer may still see shows the suggested cards, and reads as such.
 	const isArranged =
 		Arr.some(state.layout.order ?? [], (id) => allowed.includes(id)) ||
-		(state.layout.cards?.length ?? 0) > 0
+		Arr.some(state.layout.cards ?? [], (card) => allowed.includes(card.id))
 	const hidden = Arr.filter(allowed, (id) => !order.includes(id))
 	// Without suggestions, a section that needs setup is one more card to add.
 	// So is Code reviews for a viewer who may not set it up: the card says why it is empty.

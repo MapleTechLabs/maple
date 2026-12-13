@@ -190,6 +190,32 @@ describe("personalized overview", () => {
 		expect(text).not.toContain("Your layout, saved in this browser.")
 	})
 
+	it("does not call a size saved for a card the viewer may no longer see their layout", async () => {
+		const layout = {
+			...AUTO,
+			order: ["deployments"],
+			cards: [{ id: "deployments", size: "l", view: null }],
+		} as const
+		const answers = { ...LOADED, home: { layout, visits: [] } } as const
+		const props = overviewFixtureProps("org_view", {}, answers)
+		const viewer = {
+			userId: "member",
+			telemetry: true,
+			deployments: false,
+			budgets: false,
+			reviews: false,
+		}
+		const text = textOf(
+			await componentHtml(
+				OperatorOverviewNoDeps,
+				{ ...props, context: { ...props.context, overviewViewer: viewer } },
+				overviewFixtureLayer(answers),
+			),
+		)
+		expect(text).toContain("Why these sections?")
+		expect(text).not.toContain("Your layout, saved in this browser.")
+	})
+
 	it("keeps Code reviews a card to add for a viewer who may not set it up", async () => {
 		const answers = {
 			...LOADED,

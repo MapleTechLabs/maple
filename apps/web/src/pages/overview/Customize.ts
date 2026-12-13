@@ -212,6 +212,9 @@ export const HoldFocus = Mount.make("HoldOverviewUndoFocus", {}, (element: HTMLE
 )
 const PAGE_MENU = "Overview options"
 
+/** Tells the page its open preview stopped applying; rendered only while that holds. */
+export const DropPreview = Mount.make("DropOverviewPreview", {}, () => Effect.succeed(Msg.LostPreview()))
+
 /** Stays where the card was, so Undo is under the pointer that removed it. */
 export const UndoSlot = (h: H, id: SectionId | null) =>
 	HStack(h, {

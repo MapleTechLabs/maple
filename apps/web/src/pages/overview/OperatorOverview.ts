@@ -773,6 +773,7 @@ export const OperatorOverviewNoDeps = OverviewDef.make({
 					returned: idea === null ? $.model.home.preview : null,
 				},
 			}),
+		LostPreview: ($) => $.evolve({ home: { ...$.model.home, preview: null, returned: null } }),
 		ChangedBudgetPercent: ($, { percent }) =>
 			$.evolve({ home: { ...$.model.home, budgetPercent: percent } }),
 		DismissedIdea: ($, { idea }) => {

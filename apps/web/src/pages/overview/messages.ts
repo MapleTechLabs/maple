@@ -47,6 +47,8 @@ export const OverviewMessage = UiSchema.TaggedEnum({
 	ToggledSuggestions: {},
 	ToggledExplanation: {},
 	PreviewedIdea: { idea: Schema.NullOr(Idea) },
+	/** What the open preview previews no longer applies, so it must not reopen by itself. */
+	LostPreview: {},
 	DismissedIdea: { idea: Idea },
 	ChangedBudgetPercent: { percent: Schema.Number },
 	StoredLayout: { ok: Schema.Boolean },

@@ -19,7 +19,7 @@ import { GITHUB } from "../code-review/fixture-data"
 import { AUTO, homeKey, type Layout } from "../../data/overview-layout"
 import { Navigate, RefreshInfraSurfaces, ShowToast } from "../../app-requests"
 import { NO_INTEGRATIONS_CONNECTED } from "../../data/infra-surfaces"
-import { dropsAfter, HoldFocus, TakeFocus } from "./Customize"
+import { DropPreview, dropsAfter, HoldFocus, TakeFocus } from "./Customize"
 import { DEFAULT_HINT, type FacetsHint } from "./data"
 import type { Search } from "./derive"
 import { ABSENT, FACETS, OVERVIEW_NOW, PRESENT, SAMPLED_SERIES, SERIES, SNAPSHOT } from "./fixture-data"
@@ -354,6 +354,22 @@ describe("overview reads", () => {
 					page.expect(preview).toExist()
 					page.expect(HtmlLocator.role("button", { name: /Preview budget alerts/ })).toBeAbsent()
 					page.keepPending("spend")
+					// The Services card goes, and its preview with it: the page forgets the preview,
+					// so Undo brings the card back with the suggestion closed.
+					page.childEmit(Menu, "card-menu-services", MenuEvents.SelectedItem({ value: "remove" }))
+					page.resolve(SaveLayout, OverviewMessage.StoredLayout({ ok: true })).keepPending(
+						ExpireUndo,
+					)
+					page.mounted(DropPreview({}), OverviewMessage.LostPreview())
+					page.expectMount(HtmlLocator.role("button", { name: "Undo" }), HoldFocus({}))
+					page.click(HtmlLocator.role("button", { name: "Undo" }))
+					page.resolve(SaveLayout, OverviewMessage.StoredLayout({ ok: true }))
+					page.resolve(ExpireUndo, OverviewMessage.ExpiredUndo({ version: 1 }))
+					page.expect(HtmlLocator.role("button", { name: "Reorder Services" })).toExist()
+					page.expect(preview).toBeAbsent()
+					// The restored card takes the focus, and its reads start again.
+					page.expectMount(TakeFocus({}))
+					page.keepPending("anomalies").keepPending("series")
 				}),
 			),
 		).resolves.toBeUndefined())

@@ -44,6 +44,7 @@ import {
 	CardMenu,
 	cardView,
 	dragBar,
+	DropPreview,
 	dropsAfter,
 	HoldFocus,
 	sections,
@@ -793,6 +794,10 @@ export const Sections = (
 	const wide = spansOf(slots, "wide")
 	return h.div.class("min-w-0").children(
 		h.div.attrs({ "aria-live": "polite", class: "sr-only" }).children(model.announcement),
+		// A preview whose suggestion stopped applying is forgotten, or it would reopen and take the focus.
+		home.ready && model.preview !== null && !open.includes(model.preview)
+			? h.span.key("lost-preview").attr("hidden", "").onMount(DropPreview({}))
+			: null,
 		h.div.class("grid min-w-0 grid-cols-12 gap-3").children(
 			Arr.map(items, ({ id, isUndo }, i) => {
 				const span = spanClass(mid[i] ?? 12, wide[i] ?? 12)
