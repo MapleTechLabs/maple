@@ -29,7 +29,7 @@ import { SegmentedSelect } from "@maple/views/kit/SegmentedSelect"
 import { Skeleton } from "@maple/views/kit/Skeleton"
 import { HStack, VStack } from "@maple/views/kit/Stack"
 import { Typography } from "@maple/views/kit/Typography"
-import { Array as Arr } from "effect"
+import { DateTime, Number as Num, Array as Arr } from "effect"
 import { StatRail, StatRailItem, StatRailItemSkeleton } from "../../kit/StatRail"
 import type {
 	RetentionInterval,
@@ -93,7 +93,7 @@ export type AnalyticsOptions<M> = Readonly<{
 const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"]
 
 const dayLabel = (day: string): string => {
-	const date = new Date(dayStartMs(day))
+	const date = DateTime.toDateUtc(DateTime.makeUnsafe(dayStartMs(day)))
 	return `${MONTHS[date.getUTCMonth()] ?? ""} ${date.getUTCDate()}`
 }
 
@@ -191,7 +191,7 @@ const figureTile = (
 const stickinessDelta = (stats: ActiveStats): string | undefined => {
 	const { value, previous } = stats.stickiness
 	if (value === null || previous === null) return undefined
-	const points = Math.round((value - previous) * 100)
+	const points = Num.round(Num.multiply(Num.subtract(value, previous), 100), 0)
 	return points === 0 ? "0 pts" : `${points > 0 ? "+" : ""}${points} pts`
 }
 
@@ -425,7 +425,7 @@ const EngagementPanel = <M>(h: Html.H<M>, options: AnalyticsOptions<M>) => {
 		const bands = engagementBands(activity.engagement)
 		if (Arr.every(bands, (band) => band.users === 0))
 			return Quiet(h, "Nobody was active in these 28 days")
-		const max = Arr.reduce(bands, 0, (most, band) => Math.max(most, band.share))
+		const max = Arr.reduce(bands, 0, (most, band) => Num.ReducerMax.combine(most, band.share))
 		return VStack(h, { gap: "3" }).children(
 			Arr.map(bands, (band) =>
 				h.div

@@ -6,7 +6,7 @@ import {
 	type OrgId,
 	type UserId,
 } from "@maple/domain/http"
-import { Array as Arr, Context, Effect, Layer, Option, Stream } from "effect"
+import { Number as Num, Array as Arr, Context, Effect, Layer, Option, Stream } from "effect"
 import { Env } from "@maple/backend/platform/Env"
 import { type ClerkApi, clerkModeApi } from "@maple/auth"
 
@@ -103,7 +103,7 @@ const make = Effect.gen(function* () {
 								cause,
 							}),
 						onSuccess: (page) => {
-							const next = offset + page.data.length
+							const next = Num.sum(offset, page.data.length)
 							const done = next >= page.total_count || page.data.length === 0
 							return [page.data, done ? Option.none<number>() : Option.some(next)] as const
 						},

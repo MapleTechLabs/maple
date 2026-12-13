@@ -1,5 +1,5 @@
 import { AlertIncidentDocument, AlertRuleDocument } from "@maple/domain/http"
-import { Schema, Array as Arr } from "effect"
+import { DateTime, Schema, Array as Arr } from "effect"
 import { describe, expect, it } from "vitest"
 
 import { defaultRuleForm } from "./form-utils"
@@ -24,7 +24,7 @@ const decodeIncident = Schema.decodeUnknownSync(AlertIncidentDocument)
 
 const NOW = Date.parse("2026-07-06T12:00:00.000Z")
 const HOUR = 60 * 60 * 1000
-const iso = (msAgo: number) => new Date(NOW - msAgo).toISOString()
+const iso = (msAgo: number) => DateTime.formatIso(DateTime.makeUnsafe(NOW - msAgo))
 const RULE_ID = "00000000-0000-4000-8000-000000000000"
 
 function makeRule(overrides: Record<string, unknown> = {}): AlertRuleDocument {

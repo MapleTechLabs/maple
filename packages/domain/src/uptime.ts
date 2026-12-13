@@ -1,4 +1,14 @@
-import { Cron, Option, Result, Schema, Array as Arr, Record as Rec, String as Str } from "effect"
+import {
+	Number as Num,
+	DateTime,
+	Cron,
+	Option,
+	Result,
+	Schema,
+	Array as Arr,
+	Record as Rec,
+	String as Str,
+} from "effect"
 import { OrgId, UptimeIntervalSeconds, UptimeMonitorId, UptimeMonitorStatus } from "@maple/primitives"
 
 // Uptime monitors: the stored config per kind, the probe contract between the API and
@@ -67,21 +77,21 @@ const MultiStepTimeoutMs = Schema.Number.check(
 )
 
 /** Largest request body a check sends, in characters (64 KB). */
-export const UPTIME_MAX_BODY_LENGTH = 64 * 1024
+export const UPTIME_MAX_BODY_LENGTH = Num.multiply(64, 1024)
 /** Longest URL a check requests, in characters. */
 export const UPTIME_MAX_URL_LENGTH = 2048
 /** Most request headers one request carries. */
 export const UPTIME_MAX_HEADERS = 50
 export const UPTIME_MAX_HEADER_NAME_LENGTH = 256
 /** Longest header value, in characters (8 KB). */
-export const UPTIME_MAX_HEADER_VALUE_LENGTH = 8 * 1024
+export const UPTIME_MAX_HEADER_VALUE_LENGTH = Num.multiply(8, 1024)
 /** Most assertions one request is judged by. */
 export const UPTIME_MAX_ASSERTIONS = 20
 /** Most variables one step extracts. */
 export const UPTIME_MAX_EXTRACTIONS = 20
 export const UPTIME_MAX_STEP_NAME_LENGTH = 200
 /** Longest value a step may extract into a variable, in characters (4 KB). */
-export const UPTIME_MAX_VARIABLE_LENGTH = 4 * 1024
+export const UPTIME_MAX_VARIABLE_LENGTH = Num.multiply(4, 1024)
 /** Longest failure sentence a check reports. */
 export const UPTIME_MAX_ERROR_LENGTH = 500
 
@@ -224,12 +234,12 @@ const DAY_MS = 86_400_000
 
 /** True once the certificate is inside the warning window (or already expired). */
 export const isCertificateExpiring = (certificate: UptimeCertificate, nowMs: number): boolean =>
-	certificate.expiresAt - nowMs < UPTIME_CERTIFICATE_WARNING_DAYS * DAY_MS
+	Num.subtract(certificate.expiresAt, nowMs) < Num.multiply(UPTIME_CERTIFICATE_WARNING_DAYS, DAY_MS)
 
 /** `Certificate for api.example.com expires in 9 days (2026-11-24)`, or `... expired 2 days ago (...)`. */
 export const describeCertificateExpiry = (certificate: UptimeCertificate, nowMs: number): string => {
-	const date = Str.slice(0, 10)(new Date(certificate.expiresAt).toISOString())
-	const days = Math.floor(Math.abs(certificate.expiresAt - nowMs) / DAY_MS)
+	const date = Str.slice(0, 10)(DateTime.formatIso(DateTime.makeUnsafe(certificate.expiresAt)))
+	const days = Math.floor(Num.divideUnsafe(Math.abs(Num.subtract(certificate.expiresAt, nowMs)), DAY_MS))
 	const span = days === 1 ? "1 day" : `${days} days`
 	const subject = certificate.subject === "" ? "Certificate" : `Certificate for ${certificate.subject}`
 	if (certificate.expiresAt <= nowMs)
@@ -298,7 +308,9 @@ export interface UptimeHttpObservation {
 }
 
 const statusMatches = (matcher: string, code: number): boolean =>
-	Str.endsWith("xx")(matcher) ? Math.floor(code / 100) === Number(matcher[0]) : code === Number(matcher)
+	Str.endsWith("xx")(matcher)
+		? Math.floor(Num.divideUnsafe(code, 100)) === Number(matcher[0])
+		: code === Number(matcher)
 
 const PATH_TOKEN = /[^.[\]]+|\[(\d+)\]/gu
 const asJsonArray = Schema.decodeUnknownOption(Schema.Array(Schema.Unknown))
@@ -341,7 +353,9 @@ const quoted = (value: string): string =>
 
 /** A check's failure sentence at the length a report and the monitor's state keep. */
 export const capCheckError = (error: string): string =>
-	error.length <= UPTIME_MAX_ERROR_LENGTH ? error : `${Str.slice(0, UPTIME_MAX_ERROR_LENGTH - 3)(error)}...`
+	error.length <= UPTIME_MAX_ERROR_LENGTH
+		? error
+		: `${Str.slice(0, Num.subtract(UPTIME_MAX_ERROR_LENGTH, 3))(error)}...`
 
 const decodeJsonOption = Schema.decodeOption(Schema.fromJsonString(Schema.Unknown))
 
@@ -368,7 +382,7 @@ export const firstFailedAssertion = (
 				return observed.durationMs < assertion.underMs
 					? []
 					: [
-							`Responded in ${Math.round(observed.durationMs)} ms, expected under ${assertion.underMs} ms`,
+							`Responded in ${Num.round(observed.durationMs, 0)} ms, expected under ${assertion.underMs} ms`,
 						]
 			case "body": {
 				const found = observed.body !== null && Str.includes(assertion.value)(observed.body)
@@ -490,8 +504,12 @@ export const applyUptimeCheck = (
 ): UptimeMonitorStateSnapshot => {
 	if (state.status === "paused") return state
 	if (ok)
-		return { status: "up", consecutiveFailures: 0, consecutiveSuccesses: state.consecutiveSuccesses + 1 }
-	const consecutiveFailures = state.consecutiveFailures + 1
+		return {
+			status: "up",
+			consecutiveFailures: 0,
+			consecutiveSuccesses: Num.increment(state.consecutiveSuccesses),
+		}
+	const consecutiveFailures = Num.increment(state.consecutiveFailures)
 	return {
 		status: consecutiveFailures >= failuresToDown ? "down" : state.status,
 		consecutiveFailures,
@@ -516,22 +534,23 @@ export const parseHeartbeatCron = (expression: string, timezone: string): Option
  * or when the monitor started waiting), plus the grace. `None` for an unparsable cron.
  */
 export const heartbeatDeadline = (config: UptimeHeartbeatConfig, anchorMs: number): Option.Option<number> => {
-	const graceMs = config.graceSeconds * 1000
+	const graceMs = Num.multiply(config.graceSeconds, 1000)
 	const schedule = config.schedule
-	if (schedule._tag === "interval") return Option.some(anchorMs + schedule.seconds * 1000 + graceMs)
+	if (schedule._tag === "interval")
+		return Option.some(Num.sum(Num.sum(anchorMs, Num.multiply(schedule.seconds, 1000)), graceMs))
 	// `Cron.next` throws for a schedule with no occurrence, such as `0 0 30 2 *`.
 	return Option.flatMap(parseHeartbeatCron(schedule.expression, schedule.timezone), (cron) =>
-		Option.map(nextCronDate(cron, anchorMs), (next) => next.getTime() + graceMs),
+		Option.map(nextCronDate(cron, anchorMs), (next) => Num.sum(next.getTime(), graceMs)),
 	)
 }
 
 const nextCronDate = Option.liftThrowable(Cron.next)
 
 const relativeAge = (ms: number): string => {
-	const minutes = Math.max(1, Math.round(ms / 60_000))
+	const minutes = Num.ReducerMax.combine(1, Num.round(Num.divideUnsafe(ms, 60_000), 0))
 	if (minutes < 120) return `${minutes} min ago`
-	const hours = Math.round(minutes / 60)
-	return hours < 48 ? `${hours} h ago` : `${Math.round(hours / 24)} days ago`
+	const hours = Num.round(Num.divideUnsafe(minutes, 60), 0)
+	return hours < 48 ? `${hours} h ago` : `${Num.round(Num.divideUnsafe(hours, 24), 0)} days ago`
 }
 
 /** The error an overdue heartbeat records, e.g. `No ping since 2026-10-26 14:03 UTC (3 h ago)`. */
@@ -539,11 +558,11 @@ export const describeMissedHeartbeat = (lastPingAt: number | null, nowMs: number
 	lastPingAt === null ? "No ping received yet" : `No ping since ${sinceText(lastPingAt, nowMs)}`
 
 const sinceText = (at: number, nowMs: number): string =>
-	`${Str.replace("T", " ")(Str.slice(0, 16)(new Date(at).toISOString()))} UTC (${relativeAge(nowMs - at)})`
+	`${Str.replace("T", " ")(Str.slice(0, 16)(DateTime.formatIso(DateTime.makeUnsafe(at))))} UTC (${relativeAge(Num.subtract(nowMs, at))})`
 
 /** How long a probe's last check vouches for it: 3 intervals, and never under 5 minutes. */
 export const probeStaleAfterMs = (intervalSeconds: number): number =>
-	Math.max(3 * intervalSeconds * 1000, 5 * 60_000)
+	Num.ReducerMax.combine(Num.multiply(Num.multiply(3, intervalSeconds), 1000), Num.multiply(5, 60_000))
 
 /** What a probe with no recent check reports, e.g. `No check result since 2026-10-26 14:03 UTC (12 min ago)`. */
 export const describeStaleProbe = (lastCheckAt: number | null, nowMs: number): string =>
@@ -572,7 +591,7 @@ export const interpolate = (
 	const parts = Str.split(template, VARIABLE_PART)
 	return Result.succeed(
 		Arr.join(
-			Arr.map(parts, (part, index) => (index % 2 === 1 ? (variables[part] ?? "") : part)),
+			Arr.map(parts, (part, index) => (Num.remainder(index, 2) === 1 ? (variables[part] ?? "") : part)),
 			"",
 		),
 	)
@@ -595,9 +614,9 @@ export const interpolateWithin = (
 	const missing = Arr.findFirst(variablesIn(template), (name) => !Rec.has(variables, name))
 	if (Option.isSome(missing)) return Result.fail({ _tag: "missing", name: missing.value })
 	const parts = Arr.map(Str.split(template, VARIABLE_PART), (part, index) =>
-		index % 2 === 1 ? (variables[part] ?? "") : part,
+		Num.remainder(index, 2) === 1 ? (variables[part] ?? "") : part,
 	)
-	const length = Arr.reduce(parts, 0, (total, part) => total + part.length)
+	const length = Arr.reduce(parts, 0, (total, part) => Num.sum(total, part.length))
 	return length > maximum ? Result.fail({ _tag: "too_long" }) : Result.succeed(Arr.join(parts, ""))
 }
 
@@ -682,7 +701,7 @@ export const multiStepConfigProblem = (config: UptimeMultiStepConfig): string | 
 	const start: Scan = { known: new Set(), problem: null }
 	const problem = Arr.reduce(config.steps, start, (acc, step, index): Scan => {
 		if (acc.problem !== null) return acc
-		const label = `Step ${index + 1} (${step.name})`
+		const label = `Step ${Num.increment(index)} (${step.name})`
 		// Names identify a step's hidden header values across edits, so two steps never share one.
 		if (Arr.some(config.steps.slice(0, index), (earlier) => earlier.name === step.name))
 			return { ...acc, problem: `${label}: another step already has this name` }
@@ -749,7 +768,7 @@ export const extractVariables = (
 				onSome: (found) =>
 					found.length > UPTIME_MAX_VARIABLE_LENGTH
 						? Result.fail(
-								`${extraction.name} is longer than ${UPTIME_MAX_VARIABLE_LENGTH / 1024} KB, more than a variable holds`,
+								`${extraction.name} is longer than ${Num.divideUnsafe(UPTIME_MAX_VARIABLE_LENGTH, 1024)} KB, more than a variable holds`,
 							)
 						: Result.succeed({ ...values, [extraction.name]: found }),
 			})

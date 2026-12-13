@@ -9,13 +9,13 @@ import {
 	VcsRepositoryId,
 } from "@maple/domain/http"
 import { UserId } from "@maple/primitives"
-import { Array as Arr, Schema, String as Str } from "effect"
+import { Number as Num, Array as Arr, Schema, String as Str } from "effect"
 
 // Fixtures for the Secrets and Infrastructure as code pages, for their labs and scene tests.
 // Built relative to `now` so relative times read the same. No fixture carries a secret value.
 
 const HOUR = 3_600_000
-const DAY = 24 * HOUR
+const DAY = Num.multiply(24, HOUR)
 
 const repositoryId = Schema.decodeSync(VcsRepositoryId)
 const scanId = Schema.decodeSync(RepoScanId)
@@ -69,7 +69,7 @@ const scan = (
 	secretCount: counts.secrets,
 	misconfigurationCount: counts.misconfigurations,
 	error: null,
-	startedAt: finishedAt - 40_000,
+	startedAt: Num.subtract(finishedAt, 40_000),
 	finishedAt,
 	...overrides,
 })
@@ -82,7 +82,7 @@ export const repositoriesOf = (now: number): RepoScanRepositoriesResponse => ({
 			fullName: "acme/payments-api",
 			htmlUrl: "https://github.com/acme/payments-api",
 			trackedBranch: "main",
-			latestScan: scan(SCAN_IDS.payments, SHAS.payments, now - 2 * HOUR, {
+			latestScan: scan(SCAN_IDS.payments, SHAS.payments, Num.subtract(now, Num.multiply(2, HOUR)), {
 				secrets: 2,
 				misconfigurations: 1,
 			}),
@@ -97,7 +97,7 @@ export const repositoriesOf = (now: number): RepoScanRepositoriesResponse => ({
 			latestScan: scan(
 				SCAN_IDS.infra,
 				SHAS.infra,
-				now - 5 * HOUR,
+				Num.subtract(now, Num.multiply(5, HOUR)),
 				{ secrets: 1, misconfigurations: 3 },
 				{ secretMode: "full", trigger: "manual" },
 			),
@@ -109,7 +109,10 @@ export const repositoriesOf = (now: number): RepoScanRepositoriesResponse => ({
 			fullName: "acme/web",
 			htmlUrl: "https://github.com/acme/web",
 			trackedBranch: "production",
-			latestScan: scan(SCAN_IDS.web, SHAS.web, now - DAY, { secrets: 0, misconfigurations: 0 }),
+			latestScan: scan(SCAN_IDS.web, SHAS.web, Num.subtract(now, DAY), {
+				secrets: 0,
+				misconfigurations: 0,
+			}),
 			openSecrets: 0,
 			openMisconfigurations: 0,
 		},
@@ -154,8 +157,8 @@ const base = (
 	statusReason: null,
 	statusChangedBy: null,
 	statusChangedAt: null,
-	createdAt: now - 6 * DAY,
-	updatedAt: now - 2 * HOUR,
+	createdAt: Num.subtract(now, Num.multiply(6, DAY)),
+	updatedAt: Num.subtract(now, Num.multiply(2, HOUR)),
 })
 
 const PAYMENTS = {
@@ -184,7 +187,7 @@ const secret = (
 	description: null,
 	endLine: null,
 	commitSha: SHAS.added,
-	authoredAt: now - 40 * DAY,
+	authoredAt: Num.subtract(now, Num.multiply(40, DAY)),
 	fingerprint: `${SHAS.added}:${overrides.filePath}:${overrides.ruleId}:${overrides.startLine ?? 0}`,
 	resolution: null,
 	resourceType: null,
@@ -235,7 +238,7 @@ export const secretsOf = (now: number): RepoScanFindingsResponse => ({
 			severity: "high",
 			filePath: "services/billing/src/client.ts",
 			startLine: 18,
-			authoredAt: now - 3 * DAY,
+			authoredAt: Num.subtract(now, Num.multiply(3, DAY)),
 		}),
 		secret(
 			now,
@@ -250,7 +253,7 @@ export const secretsOf = (now: number): RepoScanFindingsResponse => ({
 				status: "dismissed",
 				statusReason: "Throwaway key for the TLS test fixtures, never used outside CI.",
 				statusChangedBy: Schema.decodeSync(UserId)("user_2xLab"),
-				statusChangedAt: now - 4 * DAY,
+				statusChangedAt: Num.subtract(now, Num.multiply(4, DAY)),
 			},
 			INFRA,
 		),
@@ -334,7 +337,7 @@ export const unscannedOf = (now: number): RepoScanRepositoriesResponse => {
 	const failedScan: RepoScanSummary = scan(
 		SCAN_IDS.infra,
 		SHAS.infra,
-		now - 5 * HOUR,
+		Num.subtract(now, Num.multiply(5, HOUR)),
 		{ secrets: 0, misconfigurations: 0 },
 		{
 			status: "failed",

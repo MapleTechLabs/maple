@@ -1,5 +1,5 @@
 import { getAutoPlatformAttributes } from "@maple-dev/effect-sdk/server"
-import { Config, Effect, Layer, Option, Redacted, Array as Arr, String as Str } from "effect"
+import { Number as Num, Config, Effect, Layer, Option, Redacted, Array as Arr, String as Str } from "effect"
 import * as SecureRandom from "effect/crypto/SecureRandom"
 import { FetchHttpClient, HttpBody } from "effect/http"
 import { OtlpMetrics, OtlpResource, OtlpSerialization, OtlpTracer } from "effect/observability"
@@ -100,7 +100,7 @@ export const sanitizeArgv = (argv: string): string => {
 			leading = false
 		} else if (leading && commandWords < 2 && /^[a-z][a-z-]*$/.test(token)) {
 			kept.push(token)
-			commandWords++
+			commandWords = Num.increment(commandWords)
 		} else leading = false
 	}
 	return Arr.join(kept, " ")

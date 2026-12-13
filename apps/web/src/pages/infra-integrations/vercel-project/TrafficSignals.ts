@@ -26,16 +26,9 @@ import { RemovableChip } from "@maple/views/kit/RemovableChip"
 import { Skeleton } from "@maple/views/kit/Skeleton"
 import { HStack, VStack } from "@maple/views/kit/Stack"
 import { Typography, type TypographyTone } from "@maple/views/kit/Typography"
-import { Array as Arr } from "effect"
-import {
-	deployedAt,
-	deployLabel,
-	type DeployRegression,
-} from "../model/vercel/deploy-signals"
-import {
-	requestClassRows,
-	vercelProjectTracesWhere,
-} from "../model/vercel/list-model"
+import { Number as Num, Array as Arr } from "effect"
+import { deployedAt, deployLabel, type DeployRegression } from "../model/vercel/deploy-signals"
+import { requestClassRows, vercelProjectTracesWhere } from "../model/vercel/list-model"
 import {
 	cacheHitRows,
 	coldStartRows,
@@ -179,7 +172,7 @@ export const Signals = <M>(h: H<M>, options: SignalsOptions<M>) =>
 			h,
 			options.buckets,
 			options.latency,
-			options.deploys.regressions[options.deploys.regressions.length - 1] ?? null,
+			options.deploys.regressions[Num.decrement(options.deploys.regressions.length)] ?? null,
 			options.edgeP95Ms,
 		),
 		xDomain: Arr.map(options.buckets, (bucket) => bucket.bucket),

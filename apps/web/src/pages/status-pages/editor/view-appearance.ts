@@ -17,7 +17,7 @@ import { Grid } from "@maple/views/kit/Grid"
 import { SegmentedSelect } from "@maple/views/kit/SegmentedSelect"
 import { HStack, VStack } from "@maple/views/kit/Stack"
 import { Typography } from "@maple/views/kit/Typography"
-import { Array as Arr, Option, Schema, String as Str } from "effect"
+import { Number as Num, Array as Arr, Option, Schema, String as Str } from "effect"
 import {
 	type BrandingField,
 	httpsIssue,
@@ -137,7 +137,7 @@ const BRANDING_IMAGES: ReadonlyArray<{
 ]
 
 const IMAGE_ACCEPT = Arr.join(STATUS_PAGE_IMAGE_TYPES, ",")
-const IMAGE_FORMATS = `PNG, JPG, WebP, GIF, SVG or ICO · max ${STATUS_PAGE_MAX_IMAGE_BYTES / 1024} KB`
+const IMAGE_FORMATS = `PNG, JPG, WebP, GIF, SVG or ICO · max ${Num.divideUnsafe(STATUS_PAGE_MAX_IMAGE_BYTES, 1024)} KB`
 
 /** The page's own background behind each logo, so it previews as visitors see it. */
 const logoBackground = (theme: ThemeForm, field: BrandingField): string => {

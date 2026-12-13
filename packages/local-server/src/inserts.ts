@@ -4,7 +4,7 @@
 
 import insertMappings from "./schema/local-inserts.json"
 import { LOCAL_ORG_ID } from "@maple/query-engine/local"
-import { Array as Arr, Record as Rec, String as Str } from "effect"
+import { Number as Num, Array as Arr, Record as Rec, String as Str } from "effect"
 
 interface DatasourceMapping {
 	readonly table: string
@@ -48,7 +48,7 @@ const templates: Map<string, InsertTemplate> = (() => {
  */
 export function buildInsertSql(datasource: string, ndjson: string): string {
 	const template = templateFor(datasource)
-	return template.prefix + escapeSqlLiteral(ndjson) + template.suffix
+	return `${template.prefix}${escapeSqlLiteral(ndjson)}${template.suffix}`
 }
 
 /**
@@ -85,7 +85,7 @@ const escapeLines = (ndjson: string): EscapedLine[] => {
 		// Escaping is per-character, so escaping line-by-line and joining with
 		// "\n" is identical to escaping the whole batch at once.
 		const text = escapeSqlLiteral(line)
-		out.push({ text, bytes: Buffer.byteLength(text, "utf8") + 1 })
+		out.push({ text, bytes: Num.increment(Buffer.byteLength(text, "utf8")) })
 	}
 	return out
 }
@@ -96,14 +96,17 @@ const splitLines = (template: InsertTemplate, lines: ReadonlyArray<EscapedLine>)
 	let chunkBytes = 0
 	const flush = () => {
 		if (chunk.length === 0) return
-		out.push({ sql: template.prefix + Arr.join(chunk, "\n") + template.suffix, rowCount: chunk.length })
+		out.push({
+			sql: `${template.prefix}${Arr.join(chunk, "\n")}${template.suffix}`,
+			rowCount: chunk.length,
+		})
 		chunk = []
 		chunkBytes = 0
 	}
 	for (const line of lines) {
-		if (chunkBytes > 0 && chunkBytes + line.bytes > MAX_ESCAPED_PAYLOAD_BYTES) flush()
+		if (chunkBytes > 0 && Num.sum(chunkBytes, line.bytes) > MAX_ESCAPED_PAYLOAD_BYTES) flush()
 		chunk.push(line.text)
-		chunkBytes += line.bytes
+		chunkBytes = Num.sum(chunkBytes, line.bytes)
 	}
 	flush()
 	return out
@@ -154,7 +157,7 @@ export function buildBatchedInsertStatements<Owner>(
 	let bytes = 0
 	const flush = () => {
 		if (parts.length === 0) return
-		out.push({ sql: template.prefix + Arr.join(data, "\n") + template.suffix, rowCount, parts })
+		out.push({ sql: `${template.prefix}${Arr.join(data, "\n")}${template.suffix}`, rowCount, parts })
 		data = []
 		parts = []
 		rowCount = 0
@@ -163,14 +166,14 @@ export function buildBatchedInsertStatements<Owner>(
 	for (const { owner, ndjson } of batches) {
 		const lines = escapeLines(ndjson)
 		if (lines.length === 0) continue
-		const batchBytes = Arr.reduce(lines, 0, (total, line) => total + line.bytes)
+		const batchBytes = Arr.reduce(lines, 0, (total, line) => Num.sum(total, line.bytes))
 		if (batchBytes > MAX_ESCAPED_PAYLOAD_BYTES) {
 			flush()
 			for (const statement of splitLines(template, lines))
 				out.push({ ...statement, parts: [{ owner, rowCount: statement.rowCount }] })
 			continue
 		}
-		if (bytes + batchBytes > MAX_ESCAPED_PAYLOAD_BYTES) flush()
+		if (Num.sum(bytes, batchBytes) > MAX_ESCAPED_PAYLOAD_BYTES) flush()
 		data.push(
 			Arr.join(
 				Arr.map(lines, (line) => line.text),
@@ -178,8 +181,8 @@ export function buildBatchedInsertStatements<Owner>(
 			),
 		)
 		parts.push({ owner, rowCount: lines.length })
-		rowCount += lines.length
-		bytes += batchBytes
+		rowCount = Num.sum(rowCount, lines.length)
+		bytes = Num.sum(bytes, batchBytes)
 	}
 	flush()
 	return out

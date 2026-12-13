@@ -28,6 +28,7 @@ import {
 	isVisibleQuery,
 	legacyQueryDraft,
 	loadQueryDrafts,
+	type MetricUnits,
 	toSeriesFieldOptions,
 } from "./drafts"
 import {
@@ -48,7 +49,7 @@ import {
 	pathsInitialState,
 	pathsValidationError,
 } from "./lowering-product"
-import { Array as Arr, Option, Record as Rec, Schema, String as Str } from "effect"
+import { Number as Num, Array as Arr, Option, Record as Rec, Schema, String as Str } from "effect"
 
 export type Widget = DashboardDocument["widgets"][number]
 type Display = Widget["display"]
@@ -78,7 +79,7 @@ export const ROW_LIMIT_MAX = 1000
 
 export const parseRowLimit = (raw: string): number | undefined => {
 	const parsed = parsePositiveNumber(raw)
-	return parsed === undefined ? undefined : Math.min(parsed, ROW_LIMIT_MAX)
+	return parsed === undefined ? undefined : Num.ReducerMin.combine(parsed, ROW_LIMIT_MAX)
 }
 
 const parseFiniteNumber = (raw: string): number | undefined => {
@@ -449,7 +450,7 @@ const thresholdsOf = (state: EditorState) =>
 	state.thresholds.length > 0 ? Arr.map(state.thresholds, (threshold) => ({ ...threshold })) : undefined
 
 /** A grouped table's columns come from its group-by; an ungrouped one infers them. */
-const tableColumnsOf = (state: EditorState): Display["columns"] => {
+const tableColumnsOf = (state: EditorState, units: MetricUnits): Display["columns"] => {
 	const found = Arr.findFirst(state.queries, (query) => isVisibleQuery(query) && hasActiveGroupBy(query))
 	if (Option.isNone(found)) return undefined
 	const grouped = found.value
@@ -462,7 +463,7 @@ const tableColumnsOf = (state: EditorState): Display["columns"] => {
 		{
 			field: "value",
 			header: grouped.aggregation,
-			unit: inferDisplayUnitForQuery(grouped) ?? "number",
+			unit: inferDisplayUnitForQuery(grouped, units) ?? "number",
 			align: "right",
 		},
 	]
@@ -490,7 +491,12 @@ const sparklineOf = (widget: Widget, state: EditorState, isSql: boolean): Displa
 }
 
 /** Each type's `buildDisplay` additions; the sparkline re-runs builder queries, so SQL has none. */
-const ownDisplayOf = (widget: Widget, state: EditorState, isSql: boolean): Partial<Display> => {
+const ownDisplayOf = (
+	widget: Widget,
+	state: EditorState,
+	isSql: boolean,
+	units: MetricUnits,
+): Partial<Display> => {
 	switch (panelOf(state)) {
 		case "markdown":
 			return { markdown: { content: state.markdownContent } }
@@ -510,7 +516,7 @@ const ownDisplayOf = (widget: Widget, state: EditorState, isSql: boolean): Parti
 				thresholds: thresholdsOf(state),
 			}
 		case "table":
-			return { columns: tableColumnsOf(state) }
+			return { columns: tableColumnsOf(state, units) }
 		case "heatmap":
 			return {
 				heatmap: {
@@ -543,7 +549,7 @@ const ownDisplayOf = (widget: Widget, state: EditorState, isSql: boolean): Parti
 }
 
 /** The shared base, then the panel type's own keys. */
-const displayOf = (widget: Widget, state: EditorState, isSql: boolean): Display => {
+const displayOf = (widget: Widget, state: EditorState, isSql: boolean, units: MetricUnits): Display => {
 	// A list owns its whole display: nothing of the previous type survives.
 	if (panelOf(state) === "list") return listDisplayOf(state)
 	const showPoints = showPointsFromPointsMode(state.pointsMode)
@@ -577,14 +583,16 @@ const displayOf = (widget: Widget, state: EditorState, isSql: boolean): Display 
 				: undefined),
 		},
 		...(chartId === undefined ? undefined : { chartId }),
-		...ownDisplayOf(widget, state, isSql),
+		...ownDisplayOf(widget, state, isSql, units),
 	}
 }
 
-export const buildDisplay = (widget: Widget, state: EditorState): Display => displayOf(widget, state, false)
+export const buildDisplay = (widget: Widget, state: EditorState, units: MetricUnits = {}): Display =>
+	displayOf(widget, state, false, units)
 
 /** The display a Raw SQL source writes: no builder sparkline, no title derived from builder queries. */
-export const buildSqlDisplay = (widget: Widget, state: EditorState): Display => displayOf(widget, state, true)
+export const buildSqlDisplay = (widget: Widget, state: EditorState): Display =>
+	displayOf(widget, state, true, {})
 
 /** The message that blocks Apply for a query-builder panel, or `null`. */
 export const validationErrorOf = (state: EditorState): string | null => {

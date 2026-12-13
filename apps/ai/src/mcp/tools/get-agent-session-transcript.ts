@@ -1,4 +1,4 @@
-import { Effect, Option, Schema, Array as Arr, String as Str } from "effect"
+import { Number as Num, Effect, Option, Schema, Array as Arr, String as Str } from "effect"
 import { warehouseDateTimeToIso } from "@maple/query-engine"
 import {
 	buildSessionTurns,
@@ -70,7 +70,7 @@ const clip = (text: string, chars: number): string =>
 
 /** The span fields every span row carries. */
 const spanFields = (span: AiSessionSpan, startMs: number, sessionStartMs: number) => ({
-	offsetMs: Math.max(0, startMs - sessionStartMs),
+	offsetMs: Num.ReducerMax.combine(0, Num.subtract(startMs, sessionStartMs)),
 	spanId: span.spanId,
 	traceId: span.traceId,
 	timestamp: warehouseDateTimeToIso(span.timestamp),
@@ -124,7 +124,7 @@ function toRow(
 				...base,
 				kind: "system",
 				...spanFields(row.span, row.startMs, sessionStartMs),
-				text: clip(row.text, Math.min(SYSTEM_CHARS, payloadChars)),
+				text: clip(row.text, Num.ReducerMin.combine(SYSTEM_CHARS, payloadChars)),
 				meta: `sent with ${row.callCount} of ${row.turnCallCount} model calls`,
 			}
 		case "assistant": {
@@ -198,8 +198,8 @@ function toRow(
 			return {
 				...base,
 				kind: "parallel",
-				offsetMs: Math.max(0, row.startMs - sessionStartMs),
-				durationMs: row.endMs - row.startMs,
+				offsetMs: Num.ReducerMax.combine(0, Num.subtract(row.startMs, sessionStartMs)),
+				durationMs: Num.subtract(row.endMs, row.startMs),
 				lanes: Arr.map(row.lanes, (lane) => lane.agentName),
 			}
 		case "parallel-turns": {
@@ -213,8 +213,8 @@ function toRow(
 			return {
 				...base,
 				kind: "parallel",
-				offsetMs: Math.max(0, row.startMs - sessionStartMs),
-				durationMs: row.endMs - row.startMs,
+				offsetMs: Num.ReducerMax.combine(0, Num.subtract(row.startMs, sessionStartMs)),
+				durationMs: Num.subtract(row.endMs, row.startMs),
 				lanes: Arr.map(
 					lanes,
 					(ref) => `turn ${ref.turn.index}${ref.turn.agentName ? ` (${ref.turn.agentName})` : ""}`,
@@ -290,7 +290,7 @@ function failedOnly(rows: ReadonlyArray<Row>): ReadonlyArray<Row> {
 }
 
 /** When a run stopped, from the session's start: the end of its turn. */
-const stoppedAtMs = (row: Row): number => (row.offsetMs ?? 0) + (row.durationMs ?? 0)
+const stoppedAtMs = (row: Row): number => Num.sum(row.offsetMs ?? 0, row.durationMs ?? 0)
 
 /** Failures across every turn in the order they happened, a stopped run at the moment it
  *  stopped: one failure that cascades through a fan-out reads as a sequence, not as a
@@ -304,7 +304,9 @@ export function failureTimeline(rows: ReadonlyArray<Row>): ReadonlyArray<Row> {
 		)
 			// On a tie a run's stop follows the steps that stopped it.
 			.toSorted((a, b) =>
-				at(a) !== at(b) ? at(a) - at(b) : Number(a.kind === "turn") - Number(b.kind === "turn"),
+				at(a) !== at(b)
+					? Num.subtract(at(a), at(b))
+					: Num.subtract(Number(a.kind === "turn"), Number(b.kind === "turn")),
 			)
 	)
 }
@@ -340,10 +342,18 @@ function searchRows(rows: ReadonlyArray<Row>, needle: string): ReadonlyArray<Row
 /** The rows of one page: up to `limit`, and no more than {@link PAGE_CHARS} of rendered text, but
  *  always at least one so a page never stalls. */
 function pageRows(rows: ReadonlyArray<Row>, offset: number, limit: number): ReadonlyArray<Row> {
-	const candidates = rows.slice(offset, offset + limit)
-	const sizes = Arr.map(candidates, (row) => (row.kind === "turn" ? 120 : rowLine(row).length + 1))
-	const running = sizes.reduce<ReadonlyArray<number>>((acc, size) => [...acc, (acc.at(-1) ?? 0) + size], [])
-	return candidates.slice(0, Math.max(1, Arr.filter(running, (total) => total <= PAGE_CHARS).length))
+	const candidates = rows.slice(offset, Num.sum(offset, limit))
+	const sizes = Arr.map(candidates, (row) =>
+		row.kind === "turn" ? 120 : Num.increment(rowLine(row).length),
+	)
+	const running = sizes.reduce<ReadonlyArray<number>>(
+		(acc, size) => [...acc, Num.sum(acc.at(-1) ?? 0, size)],
+		[],
+	)
+	return candidates.slice(
+		0,
+		Num.ReducerMax.combine(1, Arr.filter(running, (total) => total <= PAGE_CHARS).length),
+	)
 }
 
 /** Characters of shared opening below which stripping it would leave too little context. */
@@ -353,12 +363,12 @@ const SHARED_OPENING_MIN = 20
 function sharedPrefix(texts: ReadonlyArray<string>): string {
 	const [first = "", ...rest] = texts
 	const length = Arr.reduce(rest, first.length, (shared, text) => {
-		const limit = Math.min(shared, text.length)
+		const limit = Num.ReducerMin.combine(shared, text.length)
 		const differsAt = Array.from({ length: limit }, (_, i) => i).find((i) => text[i] !== first[i])
 		return differsAt ?? limit
 	})
 	const cut = Str.slice(0, length)(first)
-	return Str.slice(0, Math.max(0, cut.lastIndexOf(" ") + 1))(cut)
+	return Str.slice(0, Num.ReducerMax.combine(0, Num.increment(cut.lastIndexOf(" "))))(cut)
 }
 
 /**
@@ -396,7 +406,7 @@ const turnSummary = (turn: SessionTurn, sessionStartMs: number): Output["turns"]
 		turn: turn.index,
 		anchorKind: turn.anchorKind,
 		...(turn.agentName === undefined ? undefined : { agentName: turn.agentName }),
-		offsetMs: Math.max(0, turn.startMs - sessionStartMs),
+		offsetMs: Num.ReducerMax.combine(0, Num.subtract(turn.startMs, sessionStartMs)),
 		durationMs: turn.durationMs,
 		failed: turn.failed,
 		...(turn.label === undefined ? undefined : { label: turn.label }),
@@ -461,7 +471,7 @@ export function registerGetAgentSessionTranscriptTool(server: McpToolRegistrar) 
 				}
 
 				const turns = buildSessionTurns(loaded.spans)
-				const sessionStartMs = Math.min(...Arr.map(turns, (turn) => turn.startMs))
+				const sessionStartMs = Num.ReducerMin.combineAll(Arr.map(turns, (turn) => turn.startMs))
 				const turnIndex = Arr.map(turns, (turn) => turnSummary(turn, sessionStartMs))
 
 				const wanted = params.turn
@@ -503,7 +513,7 @@ export function registerGetAgentSessionTranscriptTool(server: McpToolRegistrar) 
 						: new Map<number, string>()
 				const page = pageRows(rows, offset, limit)
 				const firstFailure = earliestFailure(rows)
-				const hasMore = offset + page.length < rows.length
+				const hasMore = Num.sum(offset, page.length) < rows.length
 
 				const llmSpans = Arr.filter(
 					Arr.flatMap(selected, (turn) => turn.spans),
@@ -542,7 +552,7 @@ export function registerGetAgentSessionTranscriptTool(server: McpToolRegistrar) 
 						limit,
 						hasMore,
 						total: rows.length,
-						...(hasMore ? { nextOffset: offset + page.length } : undefined),
+						...(hasMore ? { nextOffset: Num.sum(offset, page.length) } : undefined),
 					},
 					capture: { capturedCalls, llmCalls: llmSpans.length },
 					...(firstFailure === undefined ? undefined : { firstFailure }),
@@ -730,7 +740,12 @@ function renderTranscript(output: Output): ToolDoc {
 		next.push(
 			doc.next(
 				"get_agent_session_transcript",
-				{ session_id: output.sessionId, ...windowArgs, ...selectionArgs, turn: selectedTurn + 1 },
+				{
+					session_id: output.sessionId,
+					...windowArgs,
+					...selectionArgs,
+					turn: Num.increment(selectedTurn),
+				},
 				"the next turn",
 			),
 		)

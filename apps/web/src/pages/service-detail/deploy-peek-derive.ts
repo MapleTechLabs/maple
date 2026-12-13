@@ -1,4 +1,4 @@
-import { Array as Arr, Order } from "effect"
+import { Number as Num, Array as Arr, Order } from "effect"
 import { formatWarehouseDateTime } from "@maple/query-client"
 import { type DeployCheck, isErrorRateUp, isP95Up } from "./derive-deploys"
 import type { Operation } from "./data"
@@ -85,20 +85,26 @@ export const afterSeconds = (
 	check: Pick<DeployCheck, "firstSeenMs" | "windowMinutes">,
 	dataEndMs: number,
 ): number => {
-	const deployMs = Math.floor(check.firstSeenMs / MINUTE_MS) * MINUTE_MS
-	const covered = Math.min(dataEndMs, deployMs + check.windowMinutes * MINUTE_MS) - deployMs
-	return Math.max(MIN_AFTER_SECONDS, covered / 1000)
+	const deployMs = Num.multiply(Math.floor(Num.divideUnsafe(check.firstSeenMs, MINUTE_MS)), MINUTE_MS)
+	const covered = Num.subtract(
+		Num.ReducerMin.combine(dataEndMs, Num.sum(deployMs, Num.multiply(check.windowMinutes, MINUTE_MS))),
+		deployMs,
+	)
+	return Num.ReducerMax.combine(MIN_AFTER_SECONDS, Num.divideUnsafe(covered, 1000))
 }
 
 /** The minutes either side of the deploy, cut at the minute the warehouse placed it in. */
 export const sidesOf = (check: Pick<DeployCheck, "firstSeenMs" | "windowMinutes">, dataEndMs: number) => {
-	const deployMs = Math.floor(check.firstSeenMs / MINUTE_MS) * MINUTE_MS
-	const windowMs = check.windowMinutes * MINUTE_MS
+	const deployMs = Num.multiply(Math.floor(Num.divideUnsafe(check.firstSeenMs, MINUTE_MS)), MINUTE_MS)
+	const windowMs = Num.multiply(check.windowMinutes, MINUTE_MS)
 	return {
-		before: { startMs: deployMs - windowMs, endMs: deployMs },
+		before: { startMs: Num.subtract(deployMs, windowMs), endMs: deployMs },
 		after: {
 			startMs: deployMs,
-			endMs: Math.max(deployMs + MINUTE_MS, Math.min(deployMs + windowMs, dataEndMs)),
+			endMs: Num.ReducerMax.combine(
+				Num.sum(deployMs, MINUTE_MS),
+				Num.ReducerMin.combine(Num.sum(deployMs, windowMs), dataEndMs),
+			),
 		},
 	}
 }
@@ -113,6 +119,9 @@ export const deploySideInput = (
 	startTime: formatWarehouseDateTime(side.startMs),
 	endTime: formatWarehouseDateTime(side.endMs),
 	environments: check.environment === "" ? undefined : [check.environment],
-	bucketSeconds: side.endMs - side.startMs >= MINUTE_MS ? (side.endMs - side.startMs) / 1000 : 60,
+	bucketSeconds:
+		Num.subtract(side.endMs, side.startMs) >= MINUTE_MS
+			? Num.divideUnsafe(Num.subtract(side.endMs, side.startMs), 1000)
+			: 60,
 	limit: DEPLOY_OPERATIONS_LIMIT,
 })

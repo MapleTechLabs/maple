@@ -10,7 +10,7 @@ import {
 	scopeAllows,
 } from "@maple/domain/http/v2"
 import type { V2ApiKey, V2ApiKeyMutationResponse, V2ApiKeyWithSecret } from "@maple/domain/http/v2"
-import { Clock, Effect, Option, Array as Arr, String as Str } from "effect"
+import { Number as Num, Clock, Effect, Option, Array as Arr, String as Str } from "effect"
 import { recordHttpAudit } from "@maple/backend/services/audit/AuditLogService"
 import { ApiKeysService } from "@maple/backend/services/org/ApiKeysService"
 import { AuthService } from "@maple/backend/services/auth/AuthService"
@@ -194,7 +194,7 @@ export const HttpV2ApiKeysLive = HttpApiBuilder.group(MapleApiV2, "apiKeys", (ha
 						const now = yield* Clock.currentTimeMillis
 						if (
 							payload.expires_in_seconds === undefined ||
-							now + payload.expires_in_seconds * 1000 > ceiling
+							Num.sum(now, Num.multiply(payload.expires_in_seconds, 1000)) > ceiling
 						) {
 							return yield* V2InsufficientPermissions.make(
 								"A key created with an expiring API key cannot outlive it. Set expires_in_seconds within the calling key's remaining lifetime, or create the key from a signed-in session.",

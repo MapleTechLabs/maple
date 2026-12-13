@@ -122,7 +122,7 @@ const openEpisode = (ruleId: AlertRuleId) =>
 					groupKey: "__total__",
 					consecutiveBreaches: 3,
 					consecutiveHealthy: 0,
-					historyJson: null,
+					historyJson: [],
 					lastStatus: "breached",
 					lastValue: 10,
 					lastSampleCount: 200,

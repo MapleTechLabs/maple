@@ -1,4 +1,4 @@
-import { Array as Arr, Order, String as Str } from "effect"
+import { Number as Num, Array as Arr, Order, String as Str } from "effect"
 
 // Framework-free state, ids and helpers the Effect UI kit reads.
 
@@ -41,7 +41,7 @@ export const visibleFilterOptions = (input: {
 	if (input.search === "") {
 		return {
 			visible: input.isShowingAll ? ordered : ordered.slice(0, input.maxVisible),
-			hasMore: Math.max(0, ordered.length - input.maxVisible),
+			hasMore: Num.ReducerMax.combine(0, Num.subtract(ordered.length, input.maxVisible)),
 			overflowingMatches: 0,
 		}
 	}
@@ -56,6 +56,6 @@ export const visibleFilterOptions = (input: {
 	return {
 		visible: matches.slice(0, MAX_SEARCH_RESULTS),
 		hasMore: 0,
-		overflowingMatches: Math.max(0, matches.length - MAX_SEARCH_RESULTS),
+		overflowingMatches: Num.ReducerMax.combine(0, Num.subtract(matches.length, MAX_SEARCH_RESULTS)),
 	}
 }

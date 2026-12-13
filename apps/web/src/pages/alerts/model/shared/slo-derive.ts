@@ -14,7 +14,7 @@ import {
 	windowLabel,
 } from "@maple/domain/slo"
 import type { Tone } from "@maple/ui/lib/tone"
-import { Array as Arr, Option } from "effect"
+import { Number as Num, Array as Arr, Option } from "effect"
 
 export type Slo = V2Slo
 
@@ -23,7 +23,8 @@ export type SloStatus = V2SloStatus
 export type SloTier = SloBurnTier
 
 /** `1000` as "1 s", `250` as "250 ms": a latency threshold the way the form's ladder names it. */
-export const formatThreshold = (ms: number): string => (ms < 1000 ? `${ms} ms` : `${ms / 1000} s`)
+export const formatThreshold = (ms: number): string =>
+	ms < 1000 ? `${ms} ms` : `${Num.divideUnsafe(ms, 1000)} s`
 
 /** "Availability", or "Latency < 500 ms". */
 export const sliLabel = (sli: V2SloSli): string =>
@@ -44,20 +45,21 @@ export const formatTarget = (slo: Pick<Slo, "target_percent">): string => format
 export const formatWindow = (days: number): string => `${days} days`
 
 /** The SLI as a share, or a dash before any event. */
-export const formatSli = (sli: number | null): string => (sli === null ? "–" : formatPercent(sli * 100))
+export const formatSli = (sli: number | null): string =>
+	sli === null ? "–" : formatPercent(Num.multiply(sli, 100))
 
-export const formatBudget = (budget: number): string => `${Math.round(budget * 100)}%`
+export const formatBudget = (budget: number): string => `${Num.round(Num.multiply(budget, 100), 0)}%`
 
 /** "2.3x", the rate at which the window spends the budget. */
-export const formatBurn = (rate: number): string => `${rate < 10 ? rate.toFixed(1) : Math.round(rate)}x`
+export const formatBurn = (rate: number): string => `${rate < 10 ? rate.toFixed(1) : Num.round(rate, 0)}x`
 
 /** "12.4k" events: counts are sampling-weighted, so they are rounded. */
 export const formatEvents = (count: number): string =>
 	count >= 1_000_000
-		? `${Number((count / 1_000_000).toFixed(1))}M`
+		? `${Number(Num.divideUnsafe(count, 1_000_000).toFixed(1))}M`
 		: count >= 1000
-			? `${Number((count / 1000).toFixed(1))}k`
-			: String(Math.round(count))
+			? `${Number(Num.divideUnsafe(count, 1000).toFixed(1))}k`
+			: String(Num.round(count, 0))
 
 /** "1 event", "12.4k events": the count with its noun, singular only when it reads 1. */
 export const formatEventCount = (count: number): string => {
@@ -75,7 +77,7 @@ export const budgetTone = (budget: number): Tone =>
 	isBudgetSpent(budget) ? "crit" : budget < 0.25 ? "warn" : "ok"
 
 export const sliTone = (slo: Pick<Slo, "target_percent">, sli: number | null): Tone =>
-	sli === null ? "neutral" : sli * 100 >= slo.target_percent ? "ok" : "crit"
+	sli === null ? "neutral" : Num.multiply(sli, 100) >= slo.target_percent ? "ok" : "crit"
 
 /** What a tier reading needs of the SLO: the target sets the burn each tier fires at. */
 export type SloTarget = Pick<Slo, "target_percent">
@@ -87,7 +89,7 @@ export const factorOf = (slo: SloTarget, tier: SloTier): number => tierFactor(ti
 export const isCapped = (slo: SloTarget, tier: SloTier): boolean => factorOf(slo, tier) < tier.factor
 
 /** The highest burn the target can reach: a total outage burns 1 / budget. */
-export const maxBurn = (slo: SloTarget): number => 1 / errorBudgetRatio(slo.target_percent)
+export const maxBurn = (slo: SloTarget): number => Num.divideUnsafe(1, errorBudgetRatio(slo.target_percent))
 
 /** "14.4x", "8x": a tier's factor, without a trailing zero. */
 export const formatFactor = (factor: number): string => `${Number(factor.toFixed(1))}x`
@@ -98,8 +100,8 @@ export const maxBurnLine = (slo: SloTarget): string =>
 
 /** The lowest burn at which a tier of `severity` fires for this SLO. */
 const lowestFactor = (slo: SloTarget, severity: SloSeverity): number =>
-	Math.min(
-		...Arr.map(
+	Num.ReducerMin.combineAll(
+		Arr.map(
 			Arr.filter(SLO_BURN_TIERS, (tier) => tier.severity === severity),
 			(tier) => factorOf(slo, tier),
 		),
@@ -217,7 +219,7 @@ export const holdingLine = (tier: SloTier, reason: HoldReason): string =>
 		: `Holding: too few events or failures in ${windowLabel(tier.longWindowMinutes)} to judge, an open incident stays open`
 
 export const fastestBurn = (status: SloStatus): number =>
-	Arr.reduce(status.burn_windows, 0, (fastest, window) => Math.max(fastest, window.burn_rate))
+	Arr.reduce(status.burn_windows, 0, (fastest, window) => Num.ReducerMax.combine(fastest, window.burn_rate))
 
 export const burnOf = (status: SloStatus, minutes: number): number =>
 	Option.match(

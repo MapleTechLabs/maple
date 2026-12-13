@@ -1,7 +1,7 @@
 import { HttpApiBuilder } from "effect/http-api"
 import { CurrentTenant, DeviceCredentialSessionRequiredError } from "@maple/domain/http"
 import { MapleApiV2, isoTimestamp } from "@maple/domain/http/v2"
-import { Effect } from "effect"
+import { Number as Num, Effect } from "effect"
 import { recordHttpAudit } from "@maple/backend/services/audit/AuditLogService"
 import { ApiKeysService } from "@maple/backend/services/org/ApiKeysService"
 import { AuthService } from "@maple/backend/services/auth/AuthService"
@@ -21,7 +21,7 @@ import { isSignedInPerson } from "./require-person"
  * app re-mints four days ahead (`WidgetCredential.renewalLead` on iOS), on a
  * foreground it was making anyway. Older builds re-mint at seven days, still inside it.
  */
-const WIDGET_CREDENTIAL_TTL_SECONDS = 60 * 60 * 24 * 14
+const WIDGET_CREDENTIAL_TTL_SECONDS = Num.multiply(Num.multiply(Num.multiply(60, 60), 24), 14)
 /**
  * The fence. `requiredScopeForRoute` derives an API key's required scope from
  * the first path segment, so this reaches `/v2/widget_summary` and nothing

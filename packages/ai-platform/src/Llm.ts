@@ -18,6 +18,7 @@ import { EU_DEFAULT_OPENROUTER_MODEL } from "@maple/domain/organization-regions"
 import { DEFAULT_AUDIT_MODELS, securityAuditModelOption } from "@maple/domain/security-audit"
 import { FindingEmbedder, PrReviewEmbeddingError } from "@maple/backend/services/pr-review/FindingEmbedder"
 import {
+	Number as Num,
 	Config,
 	Duration,
 	Effect,
@@ -243,8 +244,8 @@ const MODEL_LIMITS: Record<string, { readonly context: number; readonly output: 
 	"openai/gpt-6-luna": { context: 1_000_000, output: 128_000 },
 	// OpenRouter's catalogue (US and EU): context_length 1_050_000, max_completion_tokens 128_000.
 	"openai/gpt-6.1-sol": { context: 1_000_000, output: 128_000 },
-	// OpenRouter's catalogue (US and EU): context_length 1_050_000, max_completion_tokens 128_000.
-	"openai/gpt-6.2-sol": { context: 1_000_000, output: 128_000 },
+	// OpenRouter's US catalogue: context_length 1_050_000, max_completion_tokens 128_000. Not in the EU one.
+	"openai/gpt-6.3-astra": { context: 1_000_000, output: 128_000 },
 	// OpenRouter's catalogue (US and EU): context_length 1_000_000, max_completion_tokens 128_000.
 	"anthropic/claude-sonnet-5.5": { context: 950_000, output: 128_000 },
 	// OpenRouter's catalogue (US and EU): context_length 1_000_000, max_completion_tokens 128_000.
@@ -438,7 +439,7 @@ const REVIEW_REASONING_EFFORTS = {
 	"openai/gpt-5.6-luna": "high",
 	"openai/gpt-6-luna": "high",
 	"openai/gpt-6.1-sol": "medium",
-	"openai/gpt-6.2-sol": "medium",
+	"openai/gpt-6.3-astra": "medium",
 	"anthropic/claude-sonnet-5.5": "medium",
 	"anthropic/claude-haiku-5.5": "high",
 	"meta/muse-ember-1.1:free": "high",
@@ -456,8 +457,8 @@ const REVIEW_MODEL_FALLBACKS = {
 	"openai/gpt-5.6-luna": "deepseek/deepseek-v4.1-flash-1017:nitro",
 	"openai/gpt-6-luna": "anthropic/claude-haiku-5.5",
 	"openai/gpt-6.1-sol": "anthropic/claude-sonnet-5.5",
-	"openai/gpt-6.2-sol": "anthropic/claude-sonnet-5.5",
-	"anthropic/claude-sonnet-5.5": "openai/gpt-6.2-sol",
+	"openai/gpt-6.3-astra": "openai/gpt-6.1-sol",
+	"anthropic/claude-sonnet-5.5": "openai/gpt-6.1-sol",
 	"anthropic/claude-haiku-5.5": "openai/gpt-6-luna",
 	// The free route rate-limits under a few concurrent reviews (benchmark, 2026-12-09).
 	"meta/muse-ember-1.1:free": "deepseek/deepseek-v4.1-flash-1017:nitro",
@@ -550,10 +551,10 @@ const openRouterModel = (
 		fallback === undefined
 			? limitsFor(name)
 			: {
-					context: Math.min(limitsFor(name).context, limitsFor(fallback).context),
-					output: Math.min(limitsFor(name).output, limitsFor(fallback).output),
+					context: Num.ReducerMin.combine(limitsFor(name).context, limitsFor(fallback).context),
+					output: Num.ReducerMin.combine(limitsFor(name).output, limitsFor(fallback).output),
 				}
-	const maxTokens = Math.min(limits.output, MODEL_CALL_OUTPUT_TOKENS)
+	const maxTokens = Num.ReducerMin.combine(limits.output, MODEL_CALL_OUTPUT_TOKENS)
 	return {
 		provider: "openrouter",
 		name,
@@ -907,8 +908,8 @@ const withInstructionsBreakpoint = (
 	).pipe(Option.getOrElse(() => messages.length))
 	// A system-only request has no conversation after its instructions to separate them from.
 	if (leading === 0 || leading === messages.length) return messages
-	return markCacheBreakpoint(messages[leading - 1], cacheControl, ["system"]).pipe(
-		Option.flatMap((marked) => Arr.replace(messages, leading - 1, marked)),
+	return markCacheBreakpoint(messages[Num.decrement(leading)], cacheControl, ["system"]).pipe(
+		Option.flatMap((marked) => Arr.replace(messages, Num.decrement(leading), marked)),
 		Option.getOrElse(() => messages),
 	)
 }
@@ -924,7 +925,7 @@ const withStableCacheBreakpoint = (body: Record<PropertyKey, unknown>): Record<P
 	if (cacheControl === undefined || !Arr.isArray(messages) || typeof model !== "string") return body
 	if (!CACHES_AT_BREAKPOINTS.test(model)) return body
 	const withInstructions = withInstructionsBreakpoint(messages, cacheControl)
-	const index = messages.length - 2
+	const index = Num.subtract(messages.length, 2)
 	const moved = isRunStatus(messages.at(-1))
 		? markCacheBreakpoint(messages[index], cacheControl).pipe(
 				Option.flatMap((marked) => Arr.replace(withInstructions, index, marked)),

@@ -16,7 +16,7 @@ import {
 import { createHash } from "node:crypto"
 import { serverPidPath, storeMarkerPath, storeOpenMarkerPath } from "@maple/local-server/store-version"
 import { tmpdir } from "node:os"
-import { Schema, Array as Arr, String as Str } from "effect"
+import { DateTime, Schema, Array as Arr, String as Str } from "effect"
 import { join, resolve } from "node:path"
 
 const bundle = resolve(process.argv[2] ?? "dist")
@@ -97,8 +97,8 @@ const exit = async (child: ReturnType<typeof spawn>) => {
 // CI boots six native probes on one runner at once, so a cold chDB start can take well over 20s.
 // A foreground server that dies during startup fails at once instead of at the deadline.
 const healthy = async (server?: ReturnType<typeof Bun.spawn>) => {
-	const deadline = Date.now() + 60_000
-	while (Date.now() < deadline) {
+	const deadline = DateTime.nowUnsafe().epochMilliseconds + 60_000
+	while (DateTime.nowUnsafe().epochMilliseconds < deadline) {
 		ok(server?.exitCode == null, `server exited with ${server?.exitCode} before /health; inspect ${root}`)
 		const response = await fetch(`${url}/health`, { signal: AbortSignal.timeout(1000) }).catch(() => null)
 		if (response?.ok) return
@@ -137,7 +137,7 @@ const projection = {
 	projector: { id: "example.record.observed", version: 1, config: {} },
 	activeFrom: "2000-01-01T00:00:00Z",
 }
-const time = String(BigInt(Date.now()) * 1_000_000n)
+const time = String(BigInt(DateTime.nowUnsafe().epochMilliseconds) * 1_000_000n)
 const ingest = {
 	resourceLogs: [
 		{

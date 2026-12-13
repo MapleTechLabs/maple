@@ -1,4 +1,4 @@
-import { DateTime, Option, Order, Array as Arr, Record as Rec, String as Str } from "effect"
+import { Number as Num, DateTime, Option, Order, Array as Arr, Record as Rec, String as Str } from "effect"
 import { cellText } from "./series/breakdown-rows"
 import { formatNumber, formatValueByUnit } from "@maple/ui/lib/format"
 import { resolveSequentialDomain, type SequentialScaleType } from "./sequential-domain"
@@ -99,23 +99,23 @@ export const buildHeatmapModel = (
 	)
 	const cells = Arr.filter(slots, (slot) => slot.value !== null)
 	const values = Arr.flatMap(cells, (slot) => (slot.value === null ? [] : [slot.value]))
-	const min = values.length > 0 ? Math.min(...values) : 0
-	const max = values.length > 0 ? Math.max(...values) : 1
-	const span = max - min
+	const min = values.length > 0 ? Num.ReducerMin.combineAll(values) : 0
+	const max = values.length > 0 ? Num.ReducerMax.combineAll(values) : 1
+	const span = Num.subtract(max, min)
 	return {
 		xDomain,
 		yDomain,
 		cells,
 		holes: Arr.filter(slots, (slot) => slot.value === null),
-		domain: span > 0 ? [min, max] : [min, min + 1],
+		domain: span > 0 ? [min, max] : [min, Num.increment(min)],
 		span,
-		hiddenX: fullXDomain === undefined && pruned ? xs.length - keptX.length : 0,
-		hiddenY: pruned ? ys.length - keptY.length : 0,
+		hiddenX: fullXDomain === undefined && pruned ? Num.subtract(xs.length, keptX.length) : 0,
+		hiddenY: pruned ? Num.subtract(ys.length, keptY.length) : 0,
 	}
 }
 
 const clamp = (value: number, lo: number, hi: number): number =>
-	Number.isFinite(value) ? Math.max(lo, Math.min(hi, value)) : lo
+	Number.isFinite(value) ? Num.ReducerMax.combine(lo, Num.ReducerMin.combine(hi, value)) : lo
 
 const clamp01 = (value: number): number => clamp(value, 0, 1)
 
@@ -127,7 +127,9 @@ export const valueAtRampPosition = (
 ): number => {
 	const [lo, hi] = resolveSequentialDomain(domain, scaleType)
 	if (hi <= lo) return lo
-	return scaleType === "log" ? lo * (hi / lo) ** clamp01(t) : lo + clamp01(t) * (hi - lo)
+	return scaleType === "log"
+		? Num.multiply(lo, Num.divideUnsafe(hi, lo) ** clamp01(t))
+		: Num.sum(lo, Num.multiply(clamp01(t), Num.subtract(hi, lo)))
 }
 
 export const rampPositionOf = (
@@ -138,8 +140,13 @@ export const rampPositionOf = (
 	const [lo, hi] = resolveSequentialDomain(domain, scaleType)
 	if (hi <= lo) return 0
 	return scaleType === "log"
-		? clamp01(Math.log(Math.max(value, lo) / lo) / Math.log(hi / lo))
-		: clamp01((value - lo) / (hi - lo))
+		? clamp01(
+				Num.divideUnsafe(
+					Math.log(Num.divideUnsafe(Num.ReducerMax.combine(value, lo), lo)),
+					Math.log(Num.divideUnsafe(hi, lo)),
+				),
+			)
+		: clamp01(Num.divideUnsafe(Num.subtract(value, lo), Num.subtract(hi, lo)))
 }
 
 export const formatScalar = (value: number, unit?: string): string =>
@@ -147,11 +154,11 @@ export const formatScalar = (value: number, unit?: string): string =>
 
 /** `roundTick`: integers when the range is integral, three significant figures otherwise. */
 export const roundTick = (value: number, min: number, span: number): number => {
-	if (Number.isInteger(min) && Number.isInteger(min + span)) return Math.round(value)
+	if (Number.isInteger(min) && Number.isInteger(Num.sum(min, span))) return Num.round(value, 0)
 	if (value === 0) return 0
 	const magnitude = Math.floor(Math.log10(Math.abs(value)))
-	const factor = 10 ** (2 - magnitude)
-	return Math.round(value * factor) / factor
+	const factor = 10 ** Num.subtract(2, magnitude)
+	return Num.divideUnsafe(Num.round(Num.multiply(value, factor), 0), factor)
 }
 
 export const ISO_RE = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?Z?$/
@@ -183,7 +190,7 @@ export const timeTooltipLabel = (iso: string, timeZone: string | undefined): str
 		onNone: () => iso,
 		onSome: (date) => {
 			const ms = DateTime.toEpochMillis(date)
-			const withSeconds = Math.floor(ms / 1000) % 60 !== 0
+			const withSeconds = Num.remainder(Math.floor(Num.divideUnsafe(ms, 1000)), 60) !== 0
 			return `${dayLabel(iso, timeZone)} ${new Intl.DateTimeFormat("en-GB", {
 				timeZone,
 				hour: "2-digit",
@@ -241,7 +248,7 @@ const localMinuteOfDay = (ms: number, timeZone: string | undefined): number => {
 				() => "0",
 			),
 		)
-	return part("hour") * 60 + part("minute")
+	return Num.sum(Num.multiply(part("hour"), 60), part("minute"))
 }
 
 /**
@@ -262,31 +269,39 @@ export const timeTickColumns = (
 	// Before the plot is measured there is no width to space labels by.
 	if (!(plotWidth > 0)) return new Set()
 	if (columns.length < 2 || first === undefined || second === undefined) return new Set(columns)
-	const columnMin = (second - first) / 60_000
-	const columnPx = plotWidth / columns.length
-	const longest = Arr.reduce(columns, 0, (max, iso) => Math.max(max, labelOf(iso).length))
-	const needPx = longest * TICK_CHAR_PX + TICK_GAP_PX
+	const columnMin = Num.divideUnsafe(Num.subtract(second, first), 60_000)
+	const columnPx = Num.divideUnsafe(plotWidth, columns.length)
+	const longest = Arr.reduce(columns, 0, (max, iso) => Num.ReducerMax.combine(max, labelOf(iso).length))
+	const needPx = Num.sum(Num.multiply(longest, TICK_CHAR_PX), TICK_GAP_PX)
 	const fitsRight = (index: number) =>
-		(columns.length - index - 0.5) * columnPx >= (labelOf(columns[index] ?? "").length * TICK_CHAR_PX) / 2
+		Num.multiply(Num.subtract(Num.subtract(columns.length, index), 0.5), columnPx) >=
+		Num.divideUnsafe(Num.multiply(labelOf(columns[index] ?? "").length, TICK_CHAR_PX), 2)
 	// Columns on a round local time: whole minutes (sub-minute columns share one), on the step.
 	const onStep = (minutes: number) =>
 		Arr.filter(columns, (_, index) => {
 			const ms = times[index] ?? Number.NaN
-			return ms % 60_000 === 0 && localMinuteOfDay(ms, timeZone) % minutes === 0 && fitsRight(index)
+			return (
+				Num.remainder(ms, 60_000) === 0 &&
+				Num.remainder(localMinuteOfDay(ms, timeZone), minutes) === 0 &&
+				fitsRight(index)
+			)
 		})
 	// The finest round step that fits and that columns land on (a +5:30 zone misses hourly ones).
 	const stepped = Arr.findFirst(TICK_STEPS_MIN, (minutes) => {
-		if (minutes < columnMin || (minutes / columnMin) * columnPx < needPx) return Option.none()
+		if (minutes < columnMin || Num.multiply(Num.divideUnsafe(minutes, columnMin), columnPx) < needPx)
+			return Option.none()
 		const hits = onStep(minutes)
 		return hits.length >= 2 ? Option.some(hits) : Option.none()
 	})
 	// Otherwise (odd widths, offset zones, multi-day windows): every k-th column from the first.
-	const every = Math.max(1, Math.ceil(needPx / columnPx))
+	const every = Num.ReducerMax.combine(1, Math.ceil(Num.divideUnsafe(needPx, columnPx)))
 	const picked = Option.getOrElse(stepped, () =>
-		Arr.filter(columns, (_, index) => index % every === 0 && fitsRight(index)),
+		Arr.filter(columns, (_, index) => Num.remainder(index, every) === 0 && fitsRight(index)),
 	)
 	return new Set(picked)
 }
 
 export const truncateYLabel = (label: string, maxChars: number): string =>
-	label.length <= maxChars ? label : `${Str.slice(0, Math.max(1, maxChars - 1))(label)}…`
+	label.length <= maxChars
+		? label
+		: `${Str.slice(0, Num.ReducerMax.combine(1, Num.decrement(maxChars)))(label)}…`

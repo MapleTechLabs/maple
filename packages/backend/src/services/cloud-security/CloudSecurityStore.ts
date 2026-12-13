@@ -1,3 +1,4 @@
+import type { MapleDb, MapleDbError } from "@maple/db/client"
 import type {
 	AwsFindingSource,
 	CloudComplianceStatus,
@@ -13,6 +14,7 @@ import {
 	CloudSecurityFindings,
 	type CloudSecurityServiceStateRow,
 	CloudSecurityServiceStates,
+	GcpConnectors,
 } from "@maple/db/tables"
 import type {
 	AwsAccountId,
@@ -25,7 +27,18 @@ import type {
 	OrgId,
 } from "@maple/primitives"
 import * as PG from "@maple-dev/effect-orm/postgres"
-import { Array as Arr, Context, Effect, Layer, Option, Record as Rec, Schema, String as Str } from "effect"
+import {
+	Number as Num,
+	Array as Arr,
+	Context,
+	Effect,
+	Layer,
+	Option,
+	Record as Rec,
+	Schema,
+	String as Str,
+	Struct,
+} from "effect"
 import { Database } from "@maple/backend/platform/DatabaseLive"
 import { makeDbExecute, makePersistenceErrorMapper } from "@maple/backend/platform/db-execute"
 import { securityHubCompliance } from "./finding-read"
@@ -51,6 +64,7 @@ export type CloudFeedPlace =
 	| {
 			readonly provider: "gcp"
 			readonly connectionId: GcpConnectorId
+			readonly securityGeneration: number
 			readonly region: GcpLocation
 			readonly source: GcpFindingSource
 	  }
@@ -177,11 +191,24 @@ const SEVERITY_RANK = { critical: 0, high: 1, medium: 2, low: 3, info: 4 } as co
 /** Rows per INSERT: a finding carries a jsonb detail, and Postgres caps one statement's parameters. */
 const UPSERT_CHUNK = 100
 
+/** Never let a stale generation share a lock or compete for deduplication with a fresh one. */
+const connectionKey = (row: CloudFindingWrite) =>
+	`${row.orgId}\n${row.provider}\n${row.connectionId}\n${row.provider === "gcp" ? row.securityGeneration : ""}`
+
+/** A lookup or locked write belongs to one connection even when the caller mixes providers. */
+const connectionChunks = <A extends CloudFindingWrite>(rows: ReadonlyArray<A>) =>
+	Arr.flatMap(Rec.values(Arr.groupBy(rows, connectionKey)), (group) =>
+		group === undefined ? [] : Arr.chunksOf(group, UPSERT_CHUNK),
+	)
+
 /** How long after it closed a resolved finding is still refreshed by id, for a console reopen. */
-const REOPEN_WINDOW_MS = 7 * 24 * 60 * 60 * 1000
+const REOPEN_WINDOW_MS = Num.multiply(Num.multiply(Num.multiply(Num.multiply(7, 24), 60), 60), 1000)
 
 /** A closed finding is kept this long after Maple saw it close. */
-export const CLOSED_FINDING_RETENTION_MS = 90 * 24 * 60 * 60 * 1000
+export const CLOSED_FINDING_RETENTION_MS = Num.multiply(
+	Num.multiply(Num.multiply(Num.multiply(90, 24), 60), 60),
+	1000,
+)
 
 const toPersistenceError = makePersistenceErrorMapper(
 	IntegrationsPersistenceError,
@@ -235,15 +262,20 @@ const failsCompliance = ($: PG.ColumnAccessor<typeof CloudSecurityFindings.colum
 	PG.or($.complianceStatus.eq("FAILED"), PG.and($.complianceStatus.isNull(), $.status.eq("active")))
 
 export interface CloudSecurityStoreApi {
+	/** False if any submitted GCP generation expired, even when all its findings were filtered out. */
 	readonly upsertFindings: (
 		rows: ReadonlyArray<CloudFindingWrite>,
 		syncedAt: number,
-	) => Effect.Effect<void, IntegrationsPersistenceError>
+	) => Effect.Effect<boolean, IntegrationsPersistenceError>
+	/** False if the GCP security generation expired before the state was recorded. */
 	readonly recordServiceState: (
 		state: CloudServiceStateWrite,
-	) => Effect.Effect<void, IntegrationsPersistenceError>
+	) => Effect.Effect<boolean, IntegrationsPersistenceError>
 	/** Marks a feed as receiving events. A feed the poller has not read yet is left to it. */
-	readonly recordPush: (feed: CloudFeedRef, at: number) => Effect.Effect<void, IntegrationsPersistenceError>
+	readonly recordPush: (
+		feed: CloudFeedRef,
+		at: number,
+	) => Effect.Effect<boolean, IntegrationsPersistenceError>
 	readonly serviceStates: (
 		orgId: OrgId,
 		connectionId: CloudConnectionId,
@@ -296,9 +328,9 @@ export interface CloudSecurityStoreApi {
 		},
 		IntegrationsPersistenceError
 	>
-	/** Deletes the org's findings closed (as Maple first saw them closed) before `beforeMs`. */
+	/** Deletes findings closed before `beforeMs` across the org, guarding GCP polls by generation. */
 	readonly pruneClosed: (
-		orgId: OrgId,
+		owner: OrgId | CloudFeedRef,
 		beforeMs: number,
 	) => Effect.Effect<number, IntegrationsPersistenceError>
 	/**
@@ -322,6 +354,27 @@ const decodeStoredCompliance = Schema.decodeUnknownOption(
 /** Rows one backfill batch reads, and batches per call: a poll does a bounded share of the work. */
 export const COMPLIANCE_BACKFILL_BATCH = 500
 export const COMPLIANCE_BACKFILL_BATCHES = 4
+
+/** Run under the connector row lock in the transaction that advances its security generation.
+ * A separate Database.execute would let cleanup commit independently of the flag change. */
+export const clearGcpSecurity = Effect.fnUntraced(function* (
+	db: MapleDb,
+	orgId: OrgId,
+	connectorId: GcpConnectorId,
+) {
+	yield* db.run(
+		PG.deleteFrom(CloudSecurityFindings).where(($) => [
+			$.orgId.eq(orgId),
+			$.gcpConnectorId.eq(connectorId),
+		]),
+	)
+	yield* db.run(
+		PG.deleteFrom(CloudSecurityServiceStates).where(($) => [
+			$.orgId.eq(orgId),
+			$.gcpConnectorId.eq(connectorId),
+		]),
+	)
+})
 
 export class CloudSecurityStore extends Context.Service<CloudSecurityStore, CloudSecurityStoreApi>()(
 	"@maple/backend/services/CloudSecurityStore",
@@ -347,13 +400,8 @@ export class CloudSecurityStore extends Context.Service<CloudSecurityStore, Clou
 			 */
 			const storedClosed = (rows: ReadonlyArray<CloudFindingWrite>, syncedAt: number) => {
 				const closed = Arr.filter(rows, (row) => row.status !== "active")
-				// Each lookup is pinned to one org and connection, whatever mix of rows a caller passes.
-				const groups = Arr.flatMap(
-					Rec.values(Arr.groupBy(closed, (row) => `${row.orgId}\n${row.connectionId}`)),
-					(group) => (group === undefined ? [] : Arr.chunksOf(group, UPSERT_CHUNK)),
-				)
 				return Effect.map(
-					Effect.forEach(groups, (chunk) =>
+					Effect.forEach(connectionChunks(closed), (chunk) =>
 						dbExecute((db) =>
 							db.run(
 								PG.from(CloudSecurityFindings)
@@ -395,6 +443,35 @@ export class CloudSecurityStore extends Context.Service<CloudSecurityStore, Clou
 				)
 			}
 
+			// Disabling security locks the connector before clearing findings and feed states.
+			// Check the generation under that same lock so a later re-enable cannot revive old work.
+			const writeForConnection = <A>(
+				owner: CloudFeedRef | CloudServiceStateWrite,
+				write: (db: MapleDb) => Effect.Effect<A, MapleDbError>,
+			) => {
+				if (owner.provider === "aws") return dbExecute(write)
+				return dbExecute((db) =>
+					db.transaction(
+						Effect.gen(function* () {
+							const [enabled] = yield* db.run(
+								PG.from(GcpConnectors)
+									.select("id")
+									.where(($) => [
+										$.orgId.eq(owner.orgId),
+										$.id.eq(owner.connectionId),
+										$.securityEnabled.eq(true),
+										$.securityGeneration.eq(owner.securityGeneration),
+									])
+									.limit(1)
+									.forShare(),
+							)
+							if (enabled === undefined) return null
+							return yield* write(db)
+						}),
+					),
+				)
+			}
+
 			const upsertFindings = Effect.fn("CloudSecurityStore.upsertFindings")(function* (
 				rows: ReadonlyArray<CloudFindingWrite>,
 				syncedAt: number,
@@ -402,7 +479,7 @@ export class CloudSecurityStore extends Context.Service<CloudSecurityStore, Clou
 				// One row per finding, its newest version: Postgres refuses an upsert that names a key twice.
 				const newest = new Map<string, CloudFindingWrite>()
 				Arr.forEach(rows, (row) => {
-					const key = `${row.orgId}\n${row.connectionId}\n${row.region}\n${row.source}\n${row.findingId}`
+					const key = `${connectionKey(row)}\n${row.region}\n${row.source}\n${row.findingId}`
 					const seen = newest.get(key)
 					if (seen === undefined || seen.providerUpdatedAt <= row.providerUpdatedAt)
 						newest.set(key, row)
@@ -420,64 +497,75 @@ export class CloudSecurityStore extends Context.Service<CloudSecurityStore, Clou
 					"maple.cloud_security.findings": rows.length,
 					"maple.cloud_security.findings_kept": kept.length,
 				})
-				yield* Effect.forEach(
-					Arr.chunksOf(kept, UPSERT_CHUNK),
-					(chunk) =>
-						dbExecute((db) =>
-							db.run(
-								PG.insertInto(CloudSecurityFindings)
-									.values(
-										// Each kept row has its close time set: null while open or for evidence.
-										Arr.map(chunk, (row) => ({
-											...row,
-											...ownerColumns(row),
-											securityControlId: row.securityControlId ?? null,
-											relatedRequirements: row.relatedRequirements ?? [],
-											complianceStatus: row.complianceStatus ?? null,
-											closedAt: row.closedAt,
-											syncedAt,
-										})),
-									)
-									.onConflictDoUpdate({
-										target: ["orgId", "connectionId", "region", "source", "findingId"],
-										// Every column from the new version but closed_at: the first time Maple saw the
-										// finding close stands while it stays closed, and the caller's (null) applies on reopen.
-										set: ($, excluded) => ({
-											// Repairs a row an older writer stored without its owner column.
-											awsConnectionId: excluded.awsConnectionId,
-											gcpConnectorId: excluded.gcpConnectorId,
-											accountId: excluded.accountId,
-											type: excluded.type,
-											title: excluded.title,
-											description: excluded.description,
-											severity: excluded.severity,
-											status: excluded.status,
-											resourceType: excluded.resourceType,
-											resourceId: excluded.resourceId,
-											resourceName: excluded.resourceName,
-											occurrences: excluded.occurrences,
-											firstSeenAt: excluded.firstSeenAt,
-											lastSeenAt: excluded.lastSeenAt,
-											providerUpdatedAt: excluded.providerUpdatedAt,
-											detail: excluded.detail,
-											securityControlId: excluded.securityControlId,
-											relatedRequirements: excluded.relatedRequirements,
-											complianceStatus: excluded.complianceStatus,
-											syncedAt: excluded.syncedAt,
-											closedAt: PG.caseWhen(
-												[[excluded.status.eq("active"), excluded.closedAt]],
-												PG.coalesce($.closedAt, excluded.closedAt),
-											),
-										}),
-										// An older version read late never replaces a newer one; the same time does,
-										// since a console change can leave the service's update time alone.
-										where: (existing, excluded) =>
-											existing.providerUpdatedAt.lte(excluded.providerUpdatedAt),
+				const accepted = yield* Effect.forEach(connectionChunks(kept), (chunk) =>
+					writeForConnection(chunk[0], (db) =>
+						db.run(
+							PG.insertInto(CloudSecurityFindings)
+								.values(
+									// Each kept row has its close time set: null while open or for evidence.
+									Arr.map(chunk, (row) => ({
+										...(row.provider === "gcp"
+											? Struct.omit(row, ["securityGeneration"])
+											: row),
+										...ownerColumns(row),
+										securityControlId: row.securityControlId ?? null,
+										relatedRequirements: row.relatedRequirements ?? [],
+										complianceStatus: row.complianceStatus ?? null,
+										closedAt: row.closedAt,
+										syncedAt,
+									})),
+								)
+								.onConflictDoUpdate({
+									target: ["orgId", "connectionId", "region", "source", "findingId"],
+									// Every column from the new version but closed_at: the first time Maple saw the
+									// finding close stands while it stays closed, and the caller's (null) applies on reopen.
+									set: ($, excluded) => ({
+										// Repairs a row an older writer stored without its owner column.
+										awsConnectionId: excluded.awsConnectionId,
+										gcpConnectorId: excluded.gcpConnectorId,
+										accountId: excluded.accountId,
+										type: excluded.type,
+										title: excluded.title,
+										description: excluded.description,
+										severity: excluded.severity,
+										status: excluded.status,
+										resourceType: excluded.resourceType,
+										resourceId: excluded.resourceId,
+										resourceName: excluded.resourceName,
+										occurrences: excluded.occurrences,
+										firstSeenAt: excluded.firstSeenAt,
+										lastSeenAt: excluded.lastSeenAt,
+										providerUpdatedAt: excluded.providerUpdatedAt,
+										detail: excluded.detail,
+										securityControlId: excluded.securityControlId,
+										relatedRequirements: excluded.relatedRequirements,
+										complianceStatus: excluded.complianceStatus,
+										syncedAt: excluded.syncedAt,
+										closedAt: PG.caseWhen(
+											[[excluded.status.eq("active"), excluded.closedAt]],
+											PG.coalesce($.closedAt, excluded.closedAt),
+										),
 									}),
-							),
+									// An older version read late never replaces a newer one; the same time does,
+									// since a console change can leave the service's update time alone.
+									where: (existing, excluded) =>
+										existing.providerUpdatedAt.lte(excluded.providerUpdatedAt),
+								}),
 						),
-					{ discard: true },
+					),
 				)
+				if (Arr.some(accepted, (result) => result === null)) return false
+				if (kept.length === unique.length) return true
+				// A first-seen closed finding can leave its generation with no INSERT to guard.
+				const unchecked = new Map<string, CloudFindingWrite>()
+				Arr.forEach(unique, (row) => {
+					if (row.provider === "gcp") unchecked.set(connectionKey(row), row)
+				})
+				Arr.forEach(kept, (row) => unchecked.delete(connectionKey(row)))
+				const checks = yield* Effect.forEach(unchecked.values(), (row) =>
+					writeForConnection(row, () => Effect.void),
+				)
+				return Arr.every(checks, (result) => result !== null)
 			})
 
 			const recordServiceState = Effect.fn("CloudSecurityStore.recordServiceState")(function* (
@@ -487,7 +575,7 @@ export class CloudSecurityStore extends Context.Service<CloudSecurityStore, Clou
 				const withCursor = state.cursorAt === null ? base : { ...base, cursorAt: state.cursorAt }
 				const values =
 					state.windowMs === null ? withCursor : { ...withCursor, windowMs: state.windowMs }
-				yield* dbExecute((db) =>
+				const result = yield* writeForConnection(state, (db) =>
 					db.run(
 						PG.insertInto(CloudSecurityServiceStates)
 							.values({
@@ -503,13 +591,14 @@ export class CloudSecurityStore extends Context.Service<CloudSecurityStore, Clou
 							}),
 					),
 				)
+				return result !== null
 			})
 
 			const recordPush = Effect.fn("CloudSecurityStore.recordPush")(function* (
 				feed: CloudFeedRef,
 				at: number,
 			) {
-				yield* dbExecute((db) =>
+				const result = yield* writeForConnection(feed, (db) =>
 					db.run(
 						PG.update(CloudSecurityServiceStates)
 							.set({ pushedAt: at })
@@ -521,6 +610,7 @@ export class CloudSecurityStore extends Context.Service<CloudSecurityStore, Clou
 							]),
 					),
 				)
+				return result !== null
 			})
 
 			const serviceStates = Effect.fn("CloudSecurityStore.serviceStates")(function* (
@@ -574,7 +664,7 @@ export class CloudSecurityStore extends Context.Service<CloudSecurityStore, Clou
 								// A resolved finding is rechecked for a week after it closed, for a console reopen.
 								PG.or(
 									$.status.neq("resolved"),
-									$.closedAt.gte(syncedBefore - REOPEN_WINDOW_MS),
+									$.closedAt.gte(Num.subtract(syncedBefore, REOPEN_WINDOW_MS)),
 								),
 							])
 							.orderBy(($) => [[$.syncedAt, "asc"]])
@@ -590,45 +680,49 @@ export class CloudSecurityStore extends Context.Service<CloudSecurityStore, Clou
 				at: number,
 			) {
 				if ("only" in ids && ids.only.length === 0) return 0
-				// An open finding closes now; an archived one keeps the time it closed. Not the provider
-				// time either: the service may still report this finding, at its own time.
-				const resolveWhere = (
-					from: "active" | "archived" | "resolved",
-					set: { readonly closedAt?: number },
-				) =>
-					dbExecute((db) =>
-						db.run(
-							PG.update(CloudSecurityFindings)
-								.set({ status: "resolved", syncedAt: at, ...set })
-								.where(($) => [
-									$.orgId.eq(feed.orgId),
-									$.connectionId.eq(feed.connectionId),
-									$.region.eq(feed.region),
-									$.source.eq(feed.source),
-									$.status.eq(from),
-									// A finding an event stored after the read began is newer than what the read saw.
-									$.syncedAt.lt(at),
-									...("only" in ids
-										? [PG.inList($.findingId, ids.only)]
-										: ids.except.length === 0
-											? []
-											: [PG.notInList($.findingId, ids.except)]),
-								])
-								.returning(($) => ({ findingId: $.findingId })),
-						),
-					)
-				const opened = yield* resolveWhere("active", { closedAt: at })
-				const archived = yield* resolveWhere("archived", {})
-				// Checked and still gone: a resolved row moves to the back of the recheck queue.
-				if ("only" in ids) yield* resolveWhere("resolved", {})
-				return opened.length + archived.length
+				const resolved = yield* writeForConnection(feed, (db) =>
+					Effect.gen(function* () {
+						// An open finding closes now; an archived one keeps the time it closed. Not the provider
+						// time either: the service may still report this finding, at its own time.
+						const resolveWhere = (
+							from: "active" | "archived" | "resolved",
+							set: { readonly closedAt?: number },
+						) =>
+							db.run(
+								PG.update(CloudSecurityFindings)
+									.set({ status: "resolved", syncedAt: at, ...set })
+									.where(($) => [
+										$.orgId.eq(feed.orgId),
+										$.connectionId.eq(feed.connectionId),
+										$.region.eq(feed.region),
+										$.source.eq(feed.source),
+										$.status.eq(from),
+										// A finding an event stored after the read began is newer than what the read saw.
+										$.syncedAt.lt(at),
+										...("only" in ids
+											? [PG.inList($.findingId, ids.only)]
+											: ids.except.length === 0
+												? []
+												: [PG.notInList($.findingId, ids.except)]),
+									])
+									.returning(($) => ({ findingId: $.findingId })),
+							)
+						const opened = yield* resolveWhere("active", { closedAt: at })
+						const archived = yield* resolveWhere("archived", {})
+						// Checked and still gone: a resolved row moves to the back of the recheck queue.
+						if ("only" in ids) yield* resolveWhere("resolved", {})
+						return Num.sum(opened.length, archived.length)
+					}),
+				)
+				return resolved ?? 0
 			})
 
 			const pruneClosed = Effect.fn("CloudSecurityStore.pruneClosed")(function* (
-				orgId: OrgId,
+				owner: OrgId | CloudFeedRef,
 				beforeMs: number,
 			) {
-				const deleted = yield* dbExecute((db) =>
+				const orgId = typeof owner === "string" ? owner : owner.orgId
+				const remove = (db: MapleDb) =>
 					db.run(
 						PG.deleteFrom(CloudSecurityFindings)
 							.where(($) => [
@@ -654,9 +748,11 @@ export class CloudSecurityStore extends Context.Service<CloudSecurityStore, Clou
 								),
 							])
 							.returning(($) => ({ findingId: $.findingId })),
-					),
-				)
-				return deleted.length
+					)
+				const deleted = yield* typeof owner === "string"
+					? dbExecute(remove)
+					: writeForConnection(owner, remove)
+				return deleted?.length ?? 0
 			})
 
 			const backfillBatch = (orgId: OrgId) =>
@@ -740,9 +836,10 @@ export class CloudSecurityStore extends Context.Service<CloudSecurityStore, Clou
 					total: number,
 				): Effect.Effect<number, IntegrationsPersistenceError> =>
 					Effect.flatMap(backfillBatch(orgId), (read) =>
-						read === COMPLIANCE_BACKFILL_BATCH && batch + 1 < COMPLIANCE_BACKFILL_BATCHES
-							? go(batch + 1, total + read)
-							: Effect.succeed(total + read),
+						read === COMPLIANCE_BACKFILL_BATCH &&
+						Num.increment(batch) < COMPLIANCE_BACKFILL_BATCHES
+							? go(Num.increment(batch), Num.sum(total, read))
+							: Effect.succeed(Num.sum(total, read)),
 					)
 				const filled = yield* go(0, 0)
 				yield* Effect.annotateCurrentSpan({
@@ -813,7 +910,7 @@ export class CloudSecurityStore extends Context.Service<CloudSecurityStore, Clou
 								[$.region, "asc"],
 								[$.source, "asc"],
 							])
-							.limit(page.limit + 1)
+							.limit(Num.increment(page.limit))
 							.offset(page.offset),
 					),
 				)
@@ -861,9 +958,9 @@ export class CloudSecurityStore extends Context.Service<CloudSecurityStore, Clou
 				}
 				const total = Arr.reduce(groups, 0, (sum, group) => {
 					const findings = Number(group.findings)
-					bySeverity[group.severity] += findings
-					bySource[group.source] += findings
-					return sum + findings
+					bySeverity[group.severity] = Num.sum(bySeverity[group.severity], findings)
+					bySource[group.source] = Num.sum(bySource[group.source], findings)
+					return Num.sum(sum, findings)
 				})
 				return { total, bySeverity, bySource } satisfies CloudFindingSummary
 			})

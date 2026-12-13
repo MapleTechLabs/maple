@@ -11,7 +11,18 @@ import { PublicIdPrefixes, encodePublicId } from "@maple/domain/http/v2"
 import { AuthorizationUnavailableError } from "@maple/domain/http"
 import * as Policy from "@maple/domain/policy"
 import { membershipGrants } from "@maple/auth"
-import { Cause, Clock, Context, Duration, Effect, Layer, Option, Array as Arr, String as Str } from "effect"
+import {
+	Number as Num,
+	Cause,
+	Clock,
+	Context,
+	Duration,
+	Effect,
+	Layer,
+	Option,
+	Array as Arr,
+	String as Str,
+} from "effect"
 import { ApnsClient, type ApnsAlert, type ApnsPush } from "@maple/backend/platform/Apns"
 import { summarizeCause } from "@maple/backend/platform/describe-cause"
 import {
@@ -246,16 +257,16 @@ const LIVE_ACTIVITY_ATTRIBUTES_TYPE = "IncidentActivityAttributes"
  * the numbers, which is the honest rendering: alert checks run on a schedule,
  * and a value nobody has refreshed in 20 minutes is not "now".
  */
-const LIVE_ACTIVITY_STALE_SECONDS = 20 * 60
+const LIVE_ACTIVITY_STALE_SECONDS = Num.multiply(20, 60)
 
 /**
  * How long after a critical incident opens its own card may still be on the way to a phone. The
  * first page goes out in the same tick, before the phone has reported the card it was sent.
  */
-const TRIGGER_START_IN_FLIGHT_MS = 2 * 60_000
+const TRIGGER_START_IN_FLIGHT_MS = Num.multiply(2, 60_000)
 
 /** A resolved incident stays on the Lock Screen briefly, then clears itself. */
-const LIVE_ACTIVITY_DISMISS_SECONDS = 5 * 60
+const LIVE_ACTIVITY_DISMISS_SECONDS = Num.multiply(5, 60)
 
 const wantsEvent = (device: MobileDevice, event: IncidentPushEvent): boolean => {
 	switch (event.eventType) {
@@ -292,10 +303,15 @@ const RENOTIFY_ESCALATION_MINUTES = [30, 60, 120, 240, 480] as const
 const RENOTIFY_TAIL_INTERVAL_MINUTES = 720
 
 const escalationRungsBelow = (openForMs: number): number => {
-	const minutes = openForMs / 60_000
+	const minutes = Num.divideUnsafe(openForMs, 60_000)
 	const last = Arr.lastNonEmpty(RENOTIFY_ESCALATION_MINUTES)
 	const rungs = Arr.filter(RENOTIFY_ESCALATION_MINUTES, (rung) => minutes >= rung).length
-	return minutes >= last ? rungs + Math.floor((minutes - last) / RENOTIFY_TAIL_INTERVAL_MINUTES) : rungs
+	return minutes >= last
+		? Num.sum(
+				rungs,
+				Math.floor(Num.divideUnsafe(Num.subtract(minutes, last), RENOTIFY_TAIL_INTERVAL_MINUTES)),
+			)
+		: rungs
 }
 
 /**
@@ -331,13 +347,13 @@ const describeHoldForPush = (reason: AlertIncidentHoldReason): string => {
 }
 
 const humanDuration = (ms: number): string => {
-	const minutes = Math.max(1, Math.round(ms / 60_000))
+	const minutes = Num.ReducerMax.combine(1, Num.round(Num.divideUnsafe(ms, 60_000), 0))
 	if (minutes < 60) return `${minutes}m`
-	const hours = Math.floor(minutes / 60)
-	const rest = minutes % 60
+	const hours = Math.floor(Num.divideUnsafe(minutes, 60))
+	const rest = Num.remainder(minutes, 60)
 	if (hours < 24) return rest === 0 ? `${hours}h` : `${hours}h ${rest}m`
-	const days = Math.floor(hours / 24)
-	return `${days}d ${hours % 24}h`
+	const days = Math.floor(Num.divideUnsafe(hours, 24))
+	return `${days}d ${Num.remainder(hours, 24)}h`
 }
 
 /**
@@ -361,7 +377,7 @@ export const renderIncidentPush = (
 			? null
 			: event.serviceNames.length === 1
 				? firstService
-				: `${firstService} +${event.serviceNames.length - 1}`)
+				: `${firstService} +${Num.decrement(event.serviceNames.length)}`)
 	const severity = event.severity === "critical" ? "Critical" : "Warning"
 	const observed = formatObservedSummary({
 		signalType: event.signalType,
@@ -560,10 +576,10 @@ export const renderLiveActivityAttributes = (
 		(event.serviceNames.length === 1
 			? event.serviceNames[0]
 			: event.serviceNames.length > 1
-				? `${event.serviceNames[0]} +${event.serviceNames.length - 1}`
+				? `${event.serviceNames[0]} +${Num.decrement(event.serviceNames.length)}`
 				: null),
 	signal_label: event.signalDisplay.label,
-	started_at: Math.floor((nowMs - (event.openForMs ?? 0)) / 1000),
+	started_at: Math.floor(Num.divideUnsafe(Num.subtract(nowMs, event.openForMs ?? 0), 1000)),
 	// Which organization the incident belongs to, so a tap on the Lock Screen
 	// opens it in that org rather than in whichever one the app happens to be
 	// showing. Optional on the client (`IncidentActivityAttributes`): an
@@ -611,7 +627,7 @@ export const renderLiveActivityState = (
 		thresholdUpper: event.thresholdUpper,
 	}),
 	status: event.eventType === "resolve" ? "resolved" : "firing",
-	updated_at: Math.floor(nowMs / 1000),
+	updated_at: Math.floor(Num.divideUnsafe(nowMs, 1000)),
 	series,
 	// The raw number, not the formatted string: the sparkline draws the
 	// threshold as a dashed rule in the same units as the series.
@@ -935,7 +951,7 @@ export class MobilePushService extends Context.Service<MobilePushService, Mobile
 				// ladder still updates the Lock Screen below, but sends no banner.
 				const escalates = event.eventType !== "renotify" || shouldPushRenotify(event)
 				const targets = escalates ? Arr.filter(registered, (device) => wantsEvent(device, event)) : []
-				const skipped = listed.length - targets.length
+				const skipped = Num.subtract(listed.length, targets.length)
 				yield* Effect.annotateCurrentSpan({ "maple.push.escalates": escalates })
 				if (targets.length === 0) {
 					// Nobody wants the banner, but an activity already on someone's
@@ -1384,7 +1400,7 @@ export class MobilePushService extends Context.Service<MobilePushService, Mobile
 						? device.preferences.criticalIncidents
 						: device.preferences.warningIncidents,
 				)
-				const skipped = listed.length - targets.length
+				const skipped = Num.subtract(listed.length, targets.length)
 				if (targets.length === 0) return { ...empty, skipped }
 
 				const rendered = renderDigestPush(event)
@@ -1420,7 +1436,12 @@ export class MobilePushService extends Context.Service<MobilePushService, Mobile
 				)
 				const sent = Arr.filter(results, (outcome) => outcome === "sent").length
 				const unregistered = Arr.filter(results, (outcome) => outcome === "unregistered").length
-				return { sent, failed: results.length - sent - unregistered, unregistered, skipped }
+				return {
+					sent,
+					failed: Num.subtract(Num.subtract(results.length, sent), unregistered),
+					unregistered,
+					skipped,
+				}
 			})
 
 			return {

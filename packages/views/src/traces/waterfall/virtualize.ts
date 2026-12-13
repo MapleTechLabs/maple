@@ -1,5 +1,5 @@
 import { Virtualizer } from "@tanstack/virtual-core"
-import { type Stream, Array as Arr, Option } from "effect"
+import { Number as Num, type Stream, Array as Arr, Option } from "effect"
 import {
 	batchedOnChange,
 	DOM_OPTIONS,
@@ -47,26 +47,30 @@ const scrollToSelected = (
 			const row = Option.getOrUndefined(
 				Arr.findFirst(instance.getVirtualItems(), (item) => item.index === index),
 			)
-			const start = row?.start ?? index * ROW_HEIGHT
-			const end = row?.end ?? start + ROW_HEIGHT
+			const start = row?.start ?? Num.multiply(index, ROW_HEIGHT)
+			const end = row?.end ?? Num.sum(start, ROW_HEIGHT)
 			const viewTop = scroller.scrollTop
-			const viewBottom = viewTop + scroller.clientHeight
-			const isComfortablyVisible = start >= viewTop + ROW_HEIGHT && end <= viewBottom - ROW_HEIGHT
+			const viewBottom = Num.sum(viewTop, scroller.clientHeight)
+			const isComfortablyVisible =
+				start >= Num.sum(viewTop, ROW_HEIGHT) && end <= Num.subtract(viewBottom, ROW_HEIGHT)
 			if (row !== undefined && isComfortablyVisible) return onLatch()
-			const target = Math.max(
+			const target = Num.ReducerMax.combine(
 				0,
-				Math.min(
-					start - (scroller.clientHeight - (end - start)) / 2,
-					scroller.scrollHeight - scroller.clientHeight,
+				Num.ReducerMin.combine(
+					Num.subtract(
+						start,
+						Num.divideUnsafe(Num.subtract(scroller.clientHeight, Num.subtract(end, start)), 2),
+					),
+					Num.subtract(scroller.scrollHeight, scroller.clientHeight),
 				),
 			)
-			if (Math.abs(viewTop - target) <= 1) {
+			if (Math.abs(Num.subtract(viewTop, target)) <= 1) {
 				if (row !== undefined) return onLatch()
 			} else {
 				scroller.scrollTop = target
 			}
 		}
-		state.attempts += 1
+		state.attempts = Num.increment(state.attempts)
 		if (state.attempts < MAX_SCROLL_ATTEMPTS) setHandle(requestAnimationFrame(attempt))
 	}
 	attempt()

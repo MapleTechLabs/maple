@@ -1,6 +1,6 @@
 import { describe, it } from "@effect/vitest"
 import { afterEach, expect, it as vitestIt, vi } from "vitest"
-import { Clock, DateTime, Effect, Metric, Redacted, Array as Arr, String as Str } from "effect"
+import { Clock, DateTime, Effect, Metric, Number as Num, Redacted, Array as Arr, String as Str } from "effect"
 import {
 	buildResolved,
 	fetchTransport,
@@ -50,6 +50,30 @@ describe("buildResolved", () => {
 		const local = buildResolved(keylessTo("http://localhost:4318"), policy)
 		expect(local.noOp).toBe(false)
 		expect(local.headers).not.toHaveProperty("authorization")
+	})
+
+	vitestIt("merges extra headers under the SDK's own, and counts their Authorization as a key", () => {
+		const policy = { userAgent: "test", keyless: "disable-at-maple-ingest" } as const
+		const extra = { "x-scope-orgid": "team-a", "content-type": "text/plain", authorization: "Bearer env" }
+		const keyless = buildResolved({ ...keylessTo("https://ingest.maple.dev"), headers: extra }, policy)
+		expect(keyless.noOp).toBe(false)
+		expect(keyless.headers.authorization).toBe("Bearer env")
+		expect(keyless.headers["x-scope-orgid"]).toBe("team-a")
+		expect(keyless.headers["content-type"]).toBe("application/json")
+		const keyed = buildResolved(
+			{
+				...keylessTo("https://ingest.maple.dev"),
+				ingestKey: Redacted.make("test-key"),
+				headers: extra,
+			},
+			policy,
+		)
+		expect(keyed.headers.authorization).toBe("Bearer test-key")
+		// The gateway's own key header counts too; a header that is no credential does not.
+		const keyHeader = { ...keylessTo("https://ingest.maple.dev"), headers: { "x-maple-ingest-key": "k" } }
+		expect(buildResolved(keyHeader, policy).noOp).toBe(false)
+		const noCredential = { ...keylessTo("https://ingest.maple.dev"), headers: { "x-scope-orgid": "a" } }
+		expect(buildResolved(noCredential, policy).noOp).toBe(true)
 	})
 
 	vitestIt("sends keyless writes without Authorization under the send policy", () => {
@@ -170,7 +194,7 @@ describe("runFlush", () => {
 		errorSpy.mockRestore()
 		expect(Arr.map(signals, (signal) => signal?.aborted)).toEqual([true])
 		expect(spans.size()).toBe(1)
-		expect(tracesState.disabledUntil).toBeGreaterThan(Date.now())
+		expect(tracesState.disabledUntil).toBeGreaterThan(DateTime.toEpochMillis(DateTime.nowUnsafe()))
 	})
 
 	vitestIt("serializes overlapping flush calls", async () => {
@@ -181,10 +205,10 @@ describe("runFlush", () => {
 			release = resolve
 		})
 		const run = makeSerializedFlush(async () => {
-			active += 1
-			peak = Math.max(peak, active)
+			active = Num.increment(active)
+			peak = Num.max(peak, active)
 			await gate
-			active -= 1
+			active = Num.decrement(active)
 		})
 
 		const first = run()

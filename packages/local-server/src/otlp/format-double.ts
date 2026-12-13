@@ -1,4 +1,4 @@
-import { Option, String as Str } from "effect"
+import { Number as Num, Option, String as Str } from "effect"
 
 /**
  * Format a double the way Rust's `f64::to_string()` (the `Display` impl) does:
@@ -30,7 +30,7 @@ export function formatDouble(num: number): string {
 
 function expandExponential(s: string, eIndex: number): string {
 	let mantissa = Str.slice(0, eIndex)(s)
-	const exp = parseInt(Str.slice(eIndex + 1)(s), 10)
+	const exp = parseInt(Str.slice(Num.increment(eIndex))(s), 10)
 
 	let sign = ""
 	if (Str.startsWith("-")(mantissa)) {
@@ -48,26 +48,26 @@ function expandExponential(s: string, eIndex: number): string {
 		fracPart = ""
 	} else {
 		intPart = Str.slice(0, dot.value)(mantissa)
-		fracPart = Str.slice(dot.value + 1)(mantissa)
+		fracPart = Str.slice(Num.increment(dot.value))(mantissa)
 	}
 
 	// Combine into a single digit string with a tracked decimal-point position.
-	const digits = intPart + fracPart
+	const digits = `${intPart}${fracPart}`
 	// Position of the decimal point measured from the start of `digits`.
-	let pointPos = intPart.length + exp
+	let pointPos = Num.sum(intPart.length, exp)
 
 	let result: string
 	if (pointPos <= 0) {
-		result = "0." + Str.repeat(-pointPos)("0") + digits
+		result = `0.${Str.repeat(-pointPos)("0")}${digits}`
 	} else if (pointPos >= digits.length) {
-		result = digits + Str.repeat(pointPos - digits.length)("0")
+		result = `${digits}${Str.repeat(Num.subtract(pointPos, digits.length))("0")}`
 	} else {
-		result = Str.slice(0, pointPos)(digits) + "." + Str.slice(pointPos)(digits)
+		result = `${Str.slice(0, pointPos)(digits)}.${Str.slice(pointPos)(digits)}`
 	}
 
 	// Trim redundant trailing zeros in any fractional part and a dangling dot.
 	if (Str.includes(".")(result)) {
 		result = Str.replace(/\.$/, "")(Str.replace(/0+$/, "")(result))
 	}
-	return sign + result
+	return `${sign}${result}`
 }

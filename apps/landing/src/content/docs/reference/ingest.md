@@ -116,7 +116,7 @@ For compression, send `Content-Encoding: gzip`. Omit the header (or send `identi
 
 ## Profiles
 
-`/v1/profiles` (also served at `/v1development/profiles`) takes the OTLP profiles signal, which OpenTelemetry still marks as in development. Send protobuf or JSON, optionally gzip, with the same keys as other signals. If the sender sets the `otlp-profiles-development-version` header, it must be `1`; any other version gets `400`. An organization whose plan does not include profiles gets `402`. The Profiles tabs in the dashboard are in early access; contact support to turn them on.
+`/v1/profiles` (also served at `/v1development/profiles`) takes the OTLP profiles signal, which OpenTelemetry still marks as in development. Send protobuf or JSON, optionally gzip, with the same keys as other signals. If the sender sets the `otlp-profiles-development-version` header, it must be `1`; any other version gets `400`. An organization whose plan does not include profiles gets `402`. See [Continuous profiling](/docs/explore/profiles) for SDK and Collector setup. The Profiles tabs in the dashboard are in early access; contact support to turn them on.
 
 ## Browsers
 

@@ -11,7 +11,7 @@ import {
 	FilterSectionsModel,
 	ReadRememberedFilterSections,
 } from "@maple/views/kit/filters/FilterSections"
-import { Array as Arr, Effect, Schema, String as Str } from "effect"
+import { Number as Num, Array as Arr, Effect, Schema, String as Str } from "effect"
 import { AsyncResult } from "effect/reactivity"
 import { bucketSecondsForRange } from "../kit/constants"
 import { InfraKubernetesPodsSearch } from "../../../route/search"
@@ -174,7 +174,10 @@ export const PodsListDef = Html.component({
 					lifecycle,
 					...sortOf(props.search),
 					limit: PAGE_SIZE,
-					offset: pageIndexOf(model.page, props.search, model.debouncedQuery) * PAGE_SIZE,
+					offset: Num.multiply(
+						pageIndexOf(model.page, props.search, model.debouncedQuery),
+						PAGE_SIZE,
+					),
 				}
 			},
 		},

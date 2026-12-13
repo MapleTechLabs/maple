@@ -6,15 +6,15 @@ import type {
 	CloudflareZoneRow,
 } from "@maple/web-data/warehouse/cloudflare-infra"
 import { mergeWorkerRows, sortWorkersByAttention, workerHealth, zoneHealth } from "./list-model"
-import { Array as Arr } from "effect"
+import { Number as Num, Array as Arr } from "effect"
 
 const zone = (requests: number, errorRate: number, clientErrorRate: number): CloudflareZoneRow => ({
 	serviceName: "cloudflare/z",
 	zoneName: "z",
 	requests,
-	errors5xx: Math.round(requests * errorRate),
+	errors5xx: Num.round(requests * errorRate, 0),
 	errorRate,
-	errors4xx: Math.round(requests * clientErrorRate),
+	errors4xx: Num.round(requests * clientErrorRate, 0),
 	clientErrorRate,
 	requests2xx: 0,
 	requests3xx: 0,
@@ -42,7 +42,7 @@ const worker = (
 	accountId,
 	scriptName,
 	requests,
-	errors: Math.round(requests * errorRate),
+	errors: Num.round(requests * errorRate, 0),
 	errorRate,
 	subrequests: 0,
 	cpuP50Ms: 1,
@@ -61,7 +61,7 @@ const durable = (
 	accountId,
 	scriptName,
 	requests,
-	errors: Math.round(requests * errorRate),
+	errors: Num.round(requests * errorRate, 0),
 	errorRate,
 })
 

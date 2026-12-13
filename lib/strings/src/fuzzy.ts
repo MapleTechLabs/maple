@@ -1,6 +1,6 @@
 // Ranked fuzzy search over a list: weighted keys, a typo budget, stable order. Exact matches rank
 // by where they land (whole field, prefix, word start, mid-word); typos fall back to edit distance.
-import { Array as Arr, Option, Order, String as Str } from "effect"
+import { Number as Num, Array as Arr, Option, Order, String as Str } from "effect"
 
 export interface FuzzyKey<A> {
 	/** The text this key matches against; several values match as the best of them. */
@@ -38,7 +38,7 @@ const normalize = (text: string): string => Str.trim(Str.toLowerCase(text))
 const charsOf = (text: string): ReadonlyArray<string> => Arr.fromIterable(text)
 const isWordChar = (char: string | undefined): boolean => char !== undefined && /[\p{L}\p{N}]/u.test(char)
 const isWordStart = (chars: ReadonlyArray<string>, index: number): boolean =>
-	index === 0 || !isWordChar(chars[index - 1])
+	index === 0 || !isWordChar(chars[Num.decrement(index)])
 
 interface Field {
 	readonly text: string
@@ -50,7 +50,7 @@ const fieldOf = (text: string): Field => {
 	const normalized = normalize(text)
 	const chars = charsOf(normalized)
 	const wordCount = Arr.filter(
-		Arr.range(0, chars.length - 1),
+		Arr.range(0, Num.decrement(chars.length)),
 		(index) => isWordChar(chars[index]) && isWordStart(chars, index),
 	).length
 	return { text: normalized, chars, wordCount }
@@ -73,21 +73,21 @@ const typoMatch = (
 	maxErrors: number,
 ): Option.Option<Typo> => {
 	// Each field letter covers at most one query letter; the rest are edits whatever the alignment.
-	if (query.length - field.length > maxErrors) return Option.none()
+	if (Num.subtract(query.length, field.length) > maxErrors) return Option.none()
 	// Row i holds, per field position j, the cheapest alignment of query[0, i) ending at j, and
 	// where in the field that alignment starts. Row 0 is free anywhere: the match may start there.
 	let before: Array<number> = []
 	let beforeStart: Array<number> = []
-	let previous: Array<number> = Arr.makeBy(field.length + 1, () => 0)
-	let previousStart: Array<number> = Arr.makeBy(field.length + 1, (j) => j)
-	for (let i = 1; i <= query.length; i++) {
+	let previous: Array<number> = Arr.makeBy(Num.increment(field.length), () => 0)
+	let previousStart: Array<number> = Arr.makeBy(Num.increment(field.length), (j) => j)
+	for (let i = 1; i <= query.length; i = Num.increment(i)) {
 		const cost = [i]
 		const start = [0]
-		const q = query[i - 1]
-		for (let j = 1; j <= field.length; j++) {
-			const f = field[j - 1]
-			let best = cell(previous, j - 1) + (q === f ? 0 : 1)
-			let from = cell(previousStart, j - 1)
+		const q = query[Num.decrement(i)]
+		for (let j = 1; j <= field.length; j = Num.increment(j)) {
+			const f = field[Num.decrement(j)]
+			let best = Num.sum(cell(previous, Num.decrement(j)), q === f ? 0 : 1)
+			let from = cell(previousStart, Num.decrement(j))
 			// An equally cheap alignment that starts a word wins, so "onde" keeps the swap to "node".
 			const consider = (candidate: number, candidateStart: number) => {
 				const isBetter =
@@ -97,10 +97,13 @@ const typoMatch = (
 				best = candidate
 				from = candidateStart
 			}
-			consider(cell(previous, j) + 1, cell(previousStart, j))
-			consider(cell(cost, j - 1) + 1, cell(start, j - 1))
-			if (i > 1 && j > 1 && q === field[j - 2] && query[i - 2] === f)
-				consider(cell(before, j - 2) + 1, cell(beforeStart, j - 2))
+			consider(Num.increment(cell(previous, j)), cell(previousStart, j))
+			consider(Num.increment(cell(cost, Num.decrement(j))), cell(start, Num.decrement(j)))
+			if (i > 1 && j > 1 && q === field[Num.subtract(j, 2)] && query[Num.subtract(i, 2)] === f)
+				consider(
+					Num.increment(cell(before, Num.subtract(j, 2))),
+					cell(beforeStart, Num.subtract(j, 2)),
+				)
 			cost.push(best)
 			start.push(from)
 		}
@@ -109,7 +112,7 @@ const typoMatch = (
 		previous = cost
 		previousStart = start
 	}
-	const errors = Math.min(...previous)
+	const errors = Num.ReducerMin.combineAll(previous)
 	if (errors > maxErrors) return Option.none()
 	const atWordStart = Arr.some(
 		Arr.range(0, field.length),
@@ -121,8 +124,8 @@ const typoMatch = (
 /** Whether `needle` occurs in `text` at the start of a word. */
 const occursAtWordStart = (text: string, needle: string): boolean =>
 	Arr.some(
-		Arr.range(0, text.length - 1),
-		(index) => !isWordChar(text[index - 1]) && Str.startsWith(needle, index)(text),
+		Arr.range(0, Num.decrement(text.length)),
+		(index) => !isWordChar(text[Num.decrement(index)]) && Str.startsWith(needle, index)(text),
 	)
 
 interface Query {
@@ -140,10 +143,11 @@ const scoreField = (query: Query, field: Field): Option.Option<number> => {
 	if (query.words.length > 1 && Arr.every(query.words, (word) => occursAtWordStart(field.text, word)))
 		return Option.some(ALL_WORDS)
 	if (Str.includes(text)(field.text)) return Option.some(SUBSTRING)
-	return Option.map(
-		typoMatch(query.field.chars, field.chars, query.maxErrors),
-		({ errors, atWordStart }) =>
-			TYPO + (0.4 * errors) / query.field.chars.length + (atWordStart ? 0 : 0.05),
+	return Option.map(typoMatch(query.field.chars, field.chars, query.maxErrors), ({ errors, atWordStart }) =>
+		Num.sum(
+			Num.sum(TYPO, Num.divideUnsafe(Num.multiply(0.4, errors), query.field.chars.length)),
+			atWordStart ? 0 : 0.05,
+		),
 	)
 }
 
@@ -173,10 +177,14 @@ const scoreItem = (
 				Arr.sort(
 					Arr.getSomes(
 						Arr.map(fields, (field) =>
-							Option.map(
-								scoreField(query, field),
-								(score) =>
-									score + penalty + Math.min(MAX_WORD_NUDGE, field.wordCount * WORD_NUDGE),
+							Option.map(scoreField(query, field), (score) =>
+								Num.sum(
+									Num.sum(score, penalty),
+									Num.ReducerMin.combine(
+										MAX_WORD_NUDGE,
+										Num.multiply(field.wordCount, WORD_NUDGE),
+									),
+								),
 							),
 						),
 					),
@@ -188,11 +196,18 @@ const scoreItem = (
 	const [best, ...others] = Arr.sort(perKey, Order.Number)
 	if (best === undefined) return Option.none()
 	return Option.some(
-		best -
-			Math.min(
+		Num.subtract(
+			best,
+			Num.ReducerMin.combine(
 				MAX_OTHER_KEY_NUDGE,
-				OTHER_KEY_NUDGE * Arr.reduce(others, 0, (sum, other) => sum + Math.max(0, 1 - other)),
+				Num.multiply(
+					OTHER_KEY_NUDGE,
+					Arr.reduce(others, 0, (sum, other) =>
+						Num.sum(sum, Num.ReducerMax.combine(0, Num.subtract(1, other))),
+					),
+				),
 			),
+		),
 	)
 }
 
@@ -208,23 +223,23 @@ export const makeFuzzySearch = <A>(
 	items: ReadonlyArray<A>,
 	options: FuzzyOptions<A>,
 ): ((query: string, limit?: number) => Array<FuzzyMatch<A>>) => {
-	const heaviest = Math.max(...Arr.map(options.keys, (key) => key.weight))
+	const heaviest = Num.ReducerMax.combineAll(Arr.map(options.keys, (key) => key.weight))
 	const prepared = Arr.map(items, (item, refIndex) => ({
 		item,
 		refIndex,
 		keys: Arr.map(options.keys, (key) => ({
-			penalty: (1 - key.weight / heaviest) * KEY_SPREAD,
+			penalty: Num.multiply(Num.subtract(1, Num.divideUnsafe(key.weight, heaviest)), KEY_SPREAD),
 			fields: Arr.map(valuesOf(key.get(item)), fieldOf),
 		})),
 	}))
-	const minQueryLength = Math.max(1, options.minQueryLength ?? 1)
+	const minQueryLength = Num.ReducerMax.combine(1, options.minQueryLength ?? 1)
 	return (rawQuery, limit = Number.POSITIVE_INFINITY) => {
 		const field = fieldOf(Str.replace(/\s+/g, " ")(rawQuery))
 		if (field.chars.length < minQueryLength) return []
 		const query: Query = {
 			field,
 			words: Str.split(" ")(field.text),
-			maxErrors: Math.floor(options.threshold * field.chars.length),
+			maxErrors: Math.floor(Num.multiply(options.threshold, field.chars.length)),
 		}
 		const matches = Arr.getSomes(
 			Arr.map(prepared, ({ item, refIndex, keys }) =>

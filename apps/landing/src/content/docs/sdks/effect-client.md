@@ -106,11 +106,11 @@ import { setConsent } from "@maple-dev/effect-sdk/client"
 setConsent(true)
 ```
 
-With `requireConsent`, `Maple.layer` does not export metrics, because it cannot separate values recorded before consent was granted. Use [`MapleFlush.make`](#mapleflushmake) if you need browser metrics after consent.
+With `requireConsent`, a span that started before consent was granted is never exported, and metrics count only what was recorded after the grant.
 
 ## MapleFlush.make
 
-Use `MapleFlush.make` in most browser SPAs when you want Web Vitals, global error capture, unload flushing, or consent-gated metrics; use `Maple.layer` when you only need a minimal Effect Layer. `MapleFlush.make` buffers spans, logs, and metrics in memory and sends them on a timer, on demand with `flush()`, and before the tab goes away. It returns the layer together with the controls:
+Both presets run the same engine: telemetry goes out on a timer and when the tab is hidden or closes. `Maple.layer` scopes it to the layer and leaves the page alone. Use `MapleFlush.make` when you want Web Vitals, global error capture, or to call `flush()` and `captureException()` from outside Effect. `MapleFlush.make` buffers spans, logs, and metrics in memory and sends them on a timer, on demand with `flush()`, and before the tab goes away. It returns the layer together with the controls:
 
 ```typescript
 import { MapleFlush } from "@maple-dev/effect-sdk/client"

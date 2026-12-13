@@ -6,7 +6,7 @@
  * primary slot, or in the v2 envelope for a slot that now binds its destination
  * (docs/secret-encryption.md).
  */
-import { Array as Arr, Context, Effect, Layer, Option, Record as Rec } from "effect"
+import { Number as Num, Array as Arr, Context, Effect, Layer, Option, Record as Rec } from "effect"
 import { Database } from "@maple/backend/platform/DatabaseLive"
 import { makeDbExecute, makePersistenceErrorMapper } from "@maple/backend/platform/db-execute"
 import { Env } from "@maple/backend/platform/Env"
@@ -29,9 +29,9 @@ const MAX_PAGES_PER_TARGET = 10
 const emptySweep: SecretResealSweep = { resealed: 0, failed: 0, remaining: 0 }
 
 const addSweeps = (a: SecretResealSweep, b: SecretResealSweep): SecretResealSweep => ({
-	resealed: a.resealed + b.resealed,
-	failed: a.failed + b.failed,
-	remaining: a.remaining + b.remaining,
+	resealed: Num.sum(a.resealed, b.resealed),
+	failed: Num.sum(a.failed, b.failed),
+	remaining: Num.sum(a.remaining, b.remaining),
 })
 
 const toPersistenceError = makePersistenceErrorMapper(SecretResealError, "Secret reseal database error")
@@ -79,7 +79,7 @@ export class SecretResealService extends Context.Service<SecretResealService>()(
 					const last = Arr.last(rows)
 					return rows.length < PAGE_SIZE || pagesLeft <= 1 || Option.isNone(last)
 						? total
-						: yield* resealPages(target, last.value.keys, pagesLeft - 1, total)
+						: yield* resealPages(target, last.value.keys, Num.decrement(pagesLeft), total)
 				})
 
 			/** One column. A database failure here is logged and leaves the other columns their pass. */

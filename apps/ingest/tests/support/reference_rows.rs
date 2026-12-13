@@ -20,7 +20,7 @@ use opentelemetry_proto::tonic::collector::trace::v1::ExportTraceServiceRequest;
 use opentelemetry_proto::tonic::common::v1::{any_value, AnyValue, KeyValue};
 use opentelemetry_proto::tonic::logs::v1::LogRecord;
 use opentelemetry_proto::tonic::metrics::v1::{
-    metric, number_data_point, Exemplar, NumberDataPoint,
+    metric, number_data_point, Exemplar, Metric, NumberDataPoint, SummaryDataPoint,
 };
 use opentelemetry_proto::tonic::trace::v1::{span, status, Span};
 use serde::Serialize;
@@ -73,11 +73,7 @@ pub(crate) fn encode_traces(
         let resource_attrs = resource
             .map(|resource| attr_map(&resource.attributes))
             .unwrap_or_default();
-        let service_name = resource_attrs
-            .get("service.name")
-            .and_then(Value::as_str)
-            .unwrap_or("")
-            .to_owned();
+        let service_name = service_name(&resource_attrs);
 
         for scope_spans in &resource_spans.scope_spans {
             let scope = scope_spans.scope.as_ref();
@@ -99,13 +95,11 @@ pub(crate) fn encode_traces(
                 }
 
                 let mut span_attrs = attr_map(&span.attributes);
-                if sample_ratio < 1.0
-                    && !span_attrs.contains_key("SampleRate")
-                    && !span.trace_state.contains("th:")
-                {
+                if sample_ratio < 1.0 && !always_kept(span, policy) {
+                    let weight = carried_weight(&span_attrs, &span.trace_state) * sample_rate;
                     span_attrs.insert(
                         "SampleRate".to_owned(),
-                        json!(format_sample_rate(sample_rate)),
+                        json!(format_sample_rate(weight.min(1e18))),
                     );
                 }
                 apply_attribute_mappings(attribute_mappings, &resource_attrs, &mut span_attrs);
@@ -184,6 +178,7 @@ pub(crate) fn encode_logs(
     datasources: &DatasourceNames,
     org_id: &str,
     request: &ExportLogsServiceRequest,
+    received_unix_nano: u64,
 ) -> Result<Frames, String> {
     let mut rows = Vec::new();
     let mut routing_key = hash64(org_id);
@@ -193,11 +188,7 @@ pub(crate) fn encode_logs(
         let resource_attrs = resource
             .map(|resource| attr_map(&resource.attributes))
             .unwrap_or_default();
-        let service_name = resource_attrs
-            .get("service.name")
-            .and_then(Value::as_str)
-            .unwrap_or("")
-            .to_owned();
+        let service_name = service_name(&resource_attrs);
 
         for scope_logs in &resource_logs.scope_logs {
             let scope = scope_logs.scope.as_ref();
@@ -214,6 +205,7 @@ pub(crate) fn encode_logs(
                 }
                 rows.push(encode_log_row(
                     log,
+                    received_unix_nano,
                     &service_name,
                     &resource_logs.schema_url,
                     &resource_attrs,
@@ -232,6 +224,7 @@ pub(crate) fn encode_logs(
 
 fn encode_log_row(
     log: &LogRecord,
+    received_unix_nano: u64,
     service_name: &str,
     resource_schema_url: &str,
     resource_attrs: &Map<String, Value>,
@@ -240,13 +233,22 @@ fn encode_log_row(
     scope_version: &str,
     scope_attrs: &Map<String, Value>,
 ) -> Result<Vec<u8>, String> {
+    // The first time the timestamp column can hold: the record's, the observer's, the gateway's.
+    let storable = |time: u64| time != 0 && i64::try_from(time).is_ok();
+    let time = if storable(log.time_unix_nano) {
+        log.time_unix_nano
+    } else if storable(log.observed_time_unix_nano) {
+        log.observed_time_unix_nano
+    } else {
+        received_unix_nano
+    };
     json_line(json!({
-        "timestamp": format_timestamp_nano(if log.time_unix_nano != 0 { log.time_unix_nano } else { log.observed_time_unix_nano }),
+        "timestamp": format_timestamp_nano(time),
         "trace_id": bytes_hex(&log.trace_id),
         "span_id": bytes_hex(&log.span_id),
         "flags": log.flags,
         "severity_text": if log.severity_text.is_empty() { severity_number_to_text(log.severity_number) } else { log.severity_text.as_str() },
-        "severity_number": log.severity_number,
+        "severity_number": if log.severity_number == 0 { severity_text_to_number(&log.severity_text) } else { log.severity_number },
         "service_name": service_name,
         "body": log.body.as_ref().map(any_value_string).unwrap_or_default(),
         "resource_schema_url": resource_schema_url,
@@ -273,11 +275,7 @@ pub(crate) fn encode_metrics(
         let resource_attrs = resource
             .map(|resource| attr_map(&resource.attributes))
             .unwrap_or_default();
-        let service_name = resource_attrs
-            .get("service.name")
-            .and_then(Value::as_str)
-            .unwrap_or("")
-            .to_owned();
+        let service_name = service_name(&resource_attrs);
 
         for scope_metrics in &resource_metrics.scope_metrics {
             let scope = scope_metrics.scope.as_ref();
@@ -404,7 +402,34 @@ pub(crate) fn encode_metrics(
                             )?;
                         }
                     }
-                    Some(metric::Data::Summary(_)) | None => {}
+                    Some(metric::Data::Summary(summary)) => {
+                        // A summary is stored as the plain metrics Prometheus names: per point
+                        // `<name>_count`, `<name>_sum` and `<name>` once per quantile.
+                        for point in &summary.data_points {
+                            for (target, expanded, shape) in summary_point_metrics(metric, point) {
+                                let datasource = match target {
+                                    Target::Sum => &datasources.metrics_sum,
+                                    Target::Gauge => &datasources.metrics_gauge,
+                                };
+                                push_metric_number_row(
+                                    &mut by_datasource,
+                                    datasource,
+                                    &expanded.1,
+                                    &expanded.0,
+                                    &service_name,
+                                    &resource_metrics.schema_url,
+                                    &resource_attrs,
+                                    &scope_metrics.schema_url,
+                                    scope_name,
+                                    scope_version,
+                                    &scope_attrs,
+                                    shape.map(|_| 2),
+                                    shape,
+                                )?;
+                            }
+                        }
+                    }
+                    None => {}
                 }
             }
         }
@@ -579,22 +604,8 @@ fn should_keep_trace(org_id: &str, trace_id: &str, span: &Span, policy: &Samplin
     if ratio >= 1.0 {
         return true;
     }
-    if policy.always_keep_error_spans
-        && span
-            .status
-            .as_ref()
-            .is_some_and(|status| status.code == status::StatusCode::Error as i32)
-    {
+    if always_kept(span, policy) {
         return true;
-    }
-    if let Some(ms) = policy.always_keep_slow_spans_ms {
-        let duration_ms = span
-            .end_time_unix_nano
-            .saturating_sub(span.start_time_unix_nano)
-            / 1_000_000;
-        if duration_ms >= ms {
-            return true;
-        }
     }
     let key = if trace_id.is_empty() {
         format!("{org_id}:{}", bytes_hex(&span.span_id))
@@ -612,6 +623,116 @@ fn should_keep_trace(org_id: &str, trace_id: &str, span: &Span, policy: &Samplin
     hash64(&key) <= threshold
 }
 
+enum Target {
+    Sum,
+    Gauge,
+}
+
+type Expanded = (Target, (Metric, NumberDataPoint), Option<bool>);
+
+/// One summary point as the number points it is stored as, in the order they are written.
+/// The last member is a sum's monotonicity, `None` for a gauge.
+fn summary_point_metrics(metric: &Metric, point: &SummaryDataPoint) -> Vec<Expanded> {
+    let named = |name: String, unit: &str| Metric {
+        name,
+        description: metric.description.clone(),
+        unit: unit.to_owned(),
+        data: None,
+        metadata: Vec::new(),
+    };
+    let number = |attributes: Vec<KeyValue>, value: f64| NumberDataPoint {
+        attributes,
+        start_time_unix_nano: point.start_time_unix_nano,
+        time_unix_nano: point.time_unix_nano,
+        exemplars: Vec::new(),
+        flags: point.flags,
+        value: Some(number_data_point::Value::AsDouble(value)),
+    };
+    let own = || point.attributes.clone();
+    let count = named(format!("{}_count", metric.name), "1");
+    let sum = named(format!("{}_sum", metric.name), &metric.unit);
+    #[expect(clippy::cast_precision_loss, reason = "the value column is a float")]
+    let observations = point.count as f64;
+    let mut expanded = vec![
+        (Target::Sum, (count, number(own(), observations)), Some(true)),
+        (Target::Sum, (sum, number(own(), point.sum)), Some(false)),
+    ];
+    for quantile in &point.quantile_values {
+        let mut attributes = own();
+        attributes.push(KeyValue {
+            key: "quantile".to_owned(),
+            value: Some(AnyValue {
+                value: Some(any_value::Value::StringValue(quantile.quantile.to_string())),
+            }),
+            ..Default::default()
+        });
+        let gauge = named(metric.name.clone(), &metric.unit);
+        expanded.push((Target::Gauge, (gauge, number(attributes, quantile.value)), None));
+    }
+    expanded
+}
+
+/// The resource's service name, or the OTel fallback for a resource that names none.
+fn service_name(resource_attrs: &Map<String, Value>) -> String {
+    let named = |key: &str| match resource_attrs.get(key) {
+        Some(Value::String(text)) if !text.is_empty() => Some(text.as_str()),
+        _ => None,
+    };
+    if let Some(name) = named("service.name") {
+        return name.to_owned();
+    }
+    match named("process.executable.name") {
+        Some(executable) => format!("unknown_service:{executable}"),
+        None => "unknown_service".to_owned(),
+    }
+}
+
+/// An error or slow span the policy keeps whatever the ratio says: stored with no weight.
+fn always_kept(span: &Span, policy: &SamplingPolicy) -> bool {
+    let error = span
+        .status
+        .as_ref()
+        .is_some_and(|status| status.code == status::StatusCode::Error as i32);
+    let duration_ms = span
+        .end_time_unix_nano
+        .saturating_sub(span.start_time_unix_nano)
+        / 1_000_000;
+    (policy.always_keep_error_spans && error)
+        || policy
+            .always_keep_slow_spans_ms
+            .is_some_and(|ms| duration_ms >= ms)
+}
+
+/// The weight a span arrives with: its own `SampleRate` of one or more, else its tracestate
+/// `th:` threshold as a rejected fraction of 2^64, else one.
+fn carried_weight(span_attrs: &Map<String, Value>, trace_state: &str) -> f64 {
+    let own = span_attrs
+        .get("SampleRate")
+        .and_then(Value::as_str)
+        .and_then(|text| text.parse::<f64>().ok())
+        .filter(|weight| weight.is_finite() && *weight >= 1.0);
+    own.or_else(|| threshold_weight(trace_state)).unwrap_or(1.0)
+}
+
+fn threshold_weight(trace_state: &str) -> Option<f64> {
+    let mut rest = trace_state;
+    loop {
+        rest = &rest[rest.find("th:")? + 3..];
+        let digits: String = rest
+            .chars()
+            .take_while(|c| matches!(c, '0'..='9' | 'a'..='f'))
+            .take(16)
+            .collect();
+        if digits.is_empty() {
+            continue;
+        }
+        let threshold = u64::from_str_radix(&format!("{digits:0<16}"), 16).ok()?;
+        #[expect(clippy::cast_precision_loss, reason = "a fraction of 2^64, as the warehouse reads it")]
+        let rejected = threshold as f64 / 18_446_744_073_709_551_616.0;
+        return Some(1.0 / (1.0 - rejected).max(0.0001));
+    }
+}
+
 fn format_sample_rate(sample_rate: f64) -> String {
     if sample_rate.fract() == 0.0 {
         #[expect(
@@ -623,7 +744,15 @@ fn format_sample_rate(sample_rate: f64) -> String {
         let whole = sample_rate as u64;
         format!("{whole}")
     } else {
-        format!("{sample_rate:.6}")
+        // Millionths with halves rounded up, as the rule engines agree to write a weight.
+        #[expect(
+            clippy::cast_possible_truncation,
+            clippy::cast_sign_loss,
+            reason = "a rate with a fraction is far below the integer's range"
+        )]
+        let scaled = (sample_rate * 1_000_000.0).round() as u128;
+        let (whole, part) = (scaled / 1_000_000, scaled % 1_000_000);
+        format!("{whole}.{part:06}")
             .trim_end_matches('0')
             .trim_end_matches('.')
             .to_owned()
@@ -709,6 +838,23 @@ fn status_code(code: i32) -> &'static str {
         x if x == status::StatusCode::Error as i32 => "Error",
         _ => "Unset",
     }
+}
+
+/// The number a severity text names by its first letters, 0 when it names none.
+fn severity_text_to_number(text: &str) -> i32 {
+    let lower = text.to_ascii_lowercase();
+    let levels = [
+        ("trace", 1),
+        ("debug", 5),
+        ("info", 9),
+        ("warn", 13),
+        ("err", 17),
+        ("fatal", 21),
+        ("crit", 21),
+        ("emerg", 21),
+    ];
+    let named = levels.iter().find(|(prefix, _)| lower.starts_with(prefix));
+    named.map_or(0, |(_, number)| *number)
 }
 
 fn severity_number_to_text(n: i32) -> &'static str {

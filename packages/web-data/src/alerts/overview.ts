@@ -7,9 +7,9 @@ import {
 
 import type { AlertRuleStateRow } from "../collections/alerts"
 import { deriveRuleStatus, type DerivedRuleStatus, needsAttention } from "./rule-status"
-import { Array as Arr } from "effect"
+import { Number as Num, Array as Arr } from "effect"
 
-const DAY_MS = 24 * 60 * 60 * 1000
+const DAY_MS = Num.multiply(Num.multiply(Num.multiply(24, 60), 60), 1000)
 
 /**
  * Oldest resolved incident the overview still processes — the widest window any
@@ -19,7 +19,7 @@ const DAY_MS = 24 * 60 * 60 * 1000
  * gradually locked up the tab during long firing stretches. Open incidents are
  * always kept.
  */
-const INCIDENT_WINDOW_MS = 30 * DAY_MS
+const INCIDENT_WINDOW_MS = Num.multiply(30, DAY_MS)
 
 export interface AlertsHealthCounts {
 	firing: number
@@ -75,7 +75,7 @@ export const deriveOverview = (inputs: OverviewInputs): AlertsOverviewReady => {
 	const rules = Arr.filter(inputs.rules, (rule) => !isManagedSignalType(rule.signalType)).sort((a, b) =>
 		byIsoDesc(a.updatedAt, b.updatedAt),
 	)
-	const incidentCutoff = now - INCIDENT_WINDOW_MS
+	const incidentCutoff = Num.subtract(now, INCIDENT_WINDOW_MS)
 	const incidents = Arr.filter(
 		inputs.incidents,
 		(incident) => incident.status === "open" || Date.parse(incident.lastTriggeredAt) >= incidentCutoff,
@@ -107,10 +107,10 @@ export const deriveOverview = (inputs: OverviewInputs): AlertsOverviewReady => {
 				inputs.isFlowRoutingUnknown === true || (inputs.flowRoutedRuleIds?.has(rule.id) ?? false),
 		})
 		derivedByRuleId.set(rule.id, derived)
-		if (derived.status === "firing") healthCounts.firing++
-		else if (derived.status === "healthy") healthCounts.healthy++
-		else if (derived.status === "disabled") healthCounts.disabled++
-		if (needsAttention(derived)) healthCounts.attention++
+		if (derived.status === "firing") healthCounts.firing = Num.increment(healthCounts.firing)
+		else if (derived.status === "healthy") healthCounts.healthy = Num.increment(healthCounts.healthy)
+		else if (derived.status === "disabled") healthCounts.disabled = Num.increment(healthCounts.disabled)
+		if (needsAttention(derived)) healthCounts.attention = Num.increment(healthCounts.attention)
 	}
 
 	return {
@@ -122,6 +122,6 @@ export const deriveOverview = (inputs: OverviewInputs): AlertsOverviewReady => {
 		incidentsByRule,
 		derivedByRuleId,
 		healthCounts,
-		timelineRange: { min: now - DAY_MS, max: now },
+		timelineRange: { min: Num.subtract(now, DAY_MS), max: now },
 	}
 }

@@ -1,5 +1,5 @@
 import { afterAll, beforeAll, describe, expect, it } from "vitest"
-import { Array as Arr, Effect } from "effect"
+import { DateTime, Array as Arr, Effect } from "effect"
 import { ExternalDataSourceService } from "@maple/backend/services/data-sources/ExternalDataSourceService"
 import { makeEvalRuntime, type EvalRuntime } from "../eval-runtime"
 import { EVAL_TENANT } from "../utils"
@@ -11,7 +11,7 @@ const orgId = EVAL_TENANT.orgId
 const agent = { agent: true }
 // The world is queried the way Maple's own investigation would: no person, the agent audience.
 const UNATTENDED = { kind: "unattended" } as const
-const now = Date.now()
+const now = DateTime.nowUnsafe().epochMilliseconds
 // ClickHouse is off here: catalogs and Clerk work without Docker; SQL gets a connection error.
 const state = makeDataSourceWorldState(now, false)
 

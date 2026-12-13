@@ -1,4 +1,4 @@
-import { Array as Arr, Clock, DateTime, Effect, Option, Order, String as Str } from "effect"
+import { Number as Num, Array as Arr, Clock, DateTime, Effect, Option, Order, String as Str } from "effect"
 import { CH } from "@maple/query-engine"
 import { WarehouseExecutor } from "@maple/query-engine/observability"
 import { parseWarehouseDateTime, warehouseDateTime, type WarehouseDateTime } from "@maple/query-engine"
@@ -7,7 +7,7 @@ import { warehouseToMcpHandlers } from "./map-warehouse-error"
 import { withTenantExecutor } from "./query-warehouse"
 
 const HOUR_MS = 3_600_000
-const DEPLOY_LOOKBACK_MS = 14 * 24 * HOUR_MS
+const DEPLOY_LOOKBACK_MS = Num.multiply(Num.multiply(14, 24), HOUR_MS)
 /** A version first seen this close to the lookback start was already running before it. */
 const LOOKBACK_EDGE_MS = HOUR_MS
 /** How long after a deploy before its after window holds enough to compare. */
@@ -76,7 +76,7 @@ export const deployWindows = Effect.fn("McpTool.deployWindows")(function* (
 	environment: string | undefined,
 ) {
 	const now = yield* Clock.currentTimeMillis
-	const lookbackStart = now - DEPLOY_LOOKBACK_MS
+	const lookbackStart = Num.subtract(now, DEPLOY_LOOKBACK_MS)
 	const deploys = yield* serviceDeploysNewestFirst(
 		tool,
 		`${tool}.deploys`,
@@ -95,22 +95,31 @@ export const deployWindows = Effect.fn("McpTool.deployWindows")(function* (
 		)
 	const [newest, previous] = Arr.filter(deploys, (row) => row.environment === env)
 	const boundaryMs = newest === undefined ? 0 : DateTime.toEpochMillis(newest.firstSeen)
-	if (newest === undefined || previous === undefined || boundaryMs - lookbackStart < LOOKBACK_EDGE_MS) {
+	if (
+		newest === undefined ||
+		previous === undefined ||
+		Num.subtract(boundaryMs, lookbackStart) < LOOKBACK_EDGE_MS
+	) {
 		return yield* new McpInvalidInputError({
 			message: `${service} shows no deploy in the last 14 days${env === undefined ? "" : ` in ${env}`}: it needs two versions (vcs.ref.head.revision) with the newer one first seen inside that window. service_deployments lists the versions it reports; otherwise pass around_time with the deploy time.`,
 			parameter: "service",
 		})
 	}
-	if (now - boundaryMs < MIN_AFTER_MS) {
+	if (Num.subtract(now, boundaryMs) < MIN_AFTER_MS) {
 		return yield* new McpNotReadyError({
 			message: `${service}'s newest deploy (${Str.slice(0, 7)(newest.commitSha)}) is under a minute old; its after window has nothing to compare yet.`,
-			retryAfterSeconds: Math.ceil((MIN_AFTER_MS - (now - boundaryMs)) / 1000),
+			retryAfterSeconds: Math.ceil(
+				Num.divideUnsafe(Num.subtract(MIN_AFTER_MS, Num.subtract(now, boundaryMs)), 1000),
+			),
 		})
 	}
 	const boundary = warehouseDateTime(boundaryMs)
-	const currentEndMs = Math.min(now, boundaryMs + HOUR_MS)
+	const currentEndMs = Num.ReducerMin.combine(now, Num.sum(boundaryMs, HOUR_MS))
 	return {
-		previous: { st: warehouseDateTime(2 * boundaryMs - currentEndMs), et: boundary },
+		previous: {
+			st: warehouseDateTime(Num.subtract(Num.multiply(2, boundaryMs), currentEndMs)),
+			et: boundary,
+		},
 		current: { st: boundary, et: warehouseDateTime(currentEndMs) },
 		deploy: {
 			service: newest.serviceName,
@@ -121,7 +130,7 @@ export const deployWindows = Effect.fn("McpTool.deployWindows")(function* (
 	} satisfies DeployWindows
 })
 
-const HALF_WINDOW_MS = 30 * 60 * 1000
+const HALF_WINDOW_MS = Num.multiply(Num.multiply(30, 60), 1000)
 
 /**
  * Two periods to compare: the half hours either side of `around_time`, or the current period
@@ -138,13 +147,17 @@ export const resolveComparisonWindows = (params: {
 		if (params.around_time !== undefined) {
 			const center = parseWarehouseDateTime(params.around_time)
 			return {
-				previous: { st: warehouseDateTime(center - HALF_WINDOW_MS), et: params.around_time },
-				current: { st: params.around_time, et: warehouseDateTime(center + HALF_WINDOW_MS) },
+				previous: {
+					st: warehouseDateTime(Num.subtract(center, HALF_WINDOW_MS)),
+					et: params.around_time,
+				},
+				current: { st: params.around_time, et: warehouseDateTime(Num.sum(center, HALF_WINDOW_MS)) },
 			}
 		}
 		const now = yield* Clock.currentTimeMillis
 		const ce = params.current_end ?? warehouseDateTime(now)
-		const cs = params.current_start ?? warehouseDateTime(parseWarehouseDateTime(ce) - HOUR_MS)
+		const cs =
+			params.current_start ?? warehouseDateTime(Num.subtract(parseWarehouseDateTime(ce), HOUR_MS))
 		if (parseWarehouseDateTime(cs) > parseWarehouseDateTime(ce)) {
 			return yield* new McpInvalidInputError({
 				message: `current_start (${cs}) is after current_end (${ce}).`,
@@ -155,7 +168,10 @@ export const resolveComparisonWindows = (params: {
 		const ps =
 			params.previous_start ??
 			warehouseDateTime(
-				parseWarehouseDateTime(pe) - (parseWarehouseDateTime(ce) - parseWarehouseDateTime(cs)),
+				Num.subtract(
+					parseWarehouseDateTime(pe),
+					Num.subtract(parseWarehouseDateTime(ce), parseWarehouseDateTime(cs)),
+				),
 			)
 		if (parseWarehouseDateTime(ps) > parseWarehouseDateTime(pe)) {
 			return yield* new McpInvalidInputError({
@@ -201,24 +217,24 @@ export const trimComparisonWindows = (
 	readonly windows: { readonly previous: Period; readonly current: Period }
 	readonly trimmed: ReadonlyArray<string>
 } => {
-	const maxMs = maxHours * HOUR_MS
-	const lengthOf = (p: Period) => parseWarehouseDateTime(p.et) - parseWarehouseDateTime(p.st)
+	const maxMs = Num.multiply(maxHours, HOUR_MS)
+	const lengthOf = (p: Period) => Num.subtract(parseWarehouseDateTime(p.et), parseWarehouseDateTime(p.st))
 	const previousTooLong = lengthOf(windows.previous) > maxMs
 	const currentTooLong = lengthOf(windows.current) > maxMs
 	const previous = previousTooLong
 		? {
-				st: warehouseDateTime(parseWarehouseDateTime(windows.previous.et) - maxMs),
+				st: warehouseDateTime(Num.subtract(parseWarehouseDateTime(windows.previous.et), maxMs)),
 				et: windows.previous.et,
 			}
 		: windows.previous
 	const current = currentTooLong
 		? {
 				st: windows.current.st,
-				et: warehouseDateTime(parseWarehouseDateTime(windows.current.st) + maxMs),
+				et: warehouseDateTime(Num.sum(parseWarehouseDateTime(windows.current.st), maxMs)),
 			}
 		: windows.current
 	const note = (name: string, p: Period, from: Period) =>
-		`The ${name} period spanned ${Math.round(lengthOf(from) / HOUR_MS)} hours; each covers at most ${maxHours}, so it was cut to ${p.st} to ${p.et}.`
+		`The ${name} period spanned ${Num.round(Num.divideUnsafe(lengthOf(from), HOUR_MS), 0)} hours; each covers at most ${maxHours}, so it was cut to ${p.st} to ${p.et}.`
 	return {
 		windows: { previous, current },
 		trimmed: [
@@ -239,7 +255,7 @@ export const checkComparisonWindows = (
 			["current", windows.current],
 		] as const,
 		([name, p]) => {
-			const ms = parseWarehouseDateTime(p.et) - parseWarehouseDateTime(p.st)
+			const ms = Num.subtract(parseWarehouseDateTime(p.et), parseWarehouseDateTime(p.st))
 			if (ms <= 0)
 				return Effect.fail(
 					new McpInvalidInputError({
@@ -247,10 +263,10 @@ export const checkComparisonWindows = (
 						parameter: `${name}_start`,
 					}),
 				)
-			if (ms > maxHours * HOUR_MS)
+			if (ms > Num.multiply(maxHours, HOUR_MS))
 				return Effect.fail(
 					new McpInvalidInputError({
-						message: `The ${name} period spans ${Math.round(ms / HOUR_MS)} hours; each period covers at most ${maxHours}.`,
+						message: `The ${name} period spans ${Num.round(Num.divideUnsafe(ms, HOUR_MS), 0)} hours; each period covers at most ${maxHours}.`,
 						parameter: `${name}_start`,
 					}),
 				)

@@ -1,4 +1,4 @@
-import { Array as Arr, Order, Record as Rec, String as Str } from "effect"
+import { Number as Num, Array as Arr, Order, Record as Rec, String as Str } from "effect"
 import type {
 	CatalogEntryView,
 	DataSourceEnvironment,
@@ -141,47 +141,48 @@ export const searchCatalogs = (
 			for (const word of contentWords) {
 				let matched = false
 				if (matchesAny(entryWords, word)) {
-					score += SCORE.entryName
+					score = Num.sum(score, SCORE.entryName)
 					reasons.push(`name matches "${word}"`)
 					matched = true
 				}
 				for (const field of entry.fields) {
 					if (matchesAny(words(field.name), word)) {
-						score += SCORE.fieldName
+						score = Num.sum(score, SCORE.fieldName)
 						matchedFields.add(field.name)
 						matched = true
 					} else if (matchesAny(words(field.note ?? ""), word)) {
-						score += SCORE.note
+						score = Num.sum(score, SCORE.note)
 						matchedFields.add(field.name)
 						matched = true
 					} else if (
 						Arr.some(field.sampleValues ?? [], (value) => matchesAny(words(value), word))
 					) {
-						score += SCORE.sample
+						score = Num.sum(score, SCORE.sample)
 						matchedFields.add(field.name)
 						reasons.push(`${field.name} has values like "${word}"`)
 						matched = true
 					}
 				}
 				if (matchesAny(noteWords, word)) {
-					score += SCORE.note
+					score = Num.sum(score, SCORE.note)
 					reasons.push(`note mentions "${word}"`)
 					matched = true
 				}
-				if (!matched && matchesAny(sourceWords, word)) sourceScore += SCORE.sourceText
+				if (!matched && matchesAny(sourceWords, word))
+					sourceScore = Num.sum(sourceScore, SCORE.sourceText)
 			}
 			// The source's description only ranks entries that matched on their own; its name lists them all.
 			if (score === 0 && !namesSource) return []
 			if (score === 0) reasons.push(`in data source ${source.name}`)
-			if (namesSource) score += SCORE.sourceName
+			if (namesSource) score = Num.sum(score, SCORE.sourceName)
 			const baseWords = words(Arr.lastNonEmpty(Str.split(".")(entry.name)))
 			if (
 				baseWords.length > 0 &&
 				Arr.every(baseWords, (base) => Arr.some(contentWords, (word) => matchesAny([base], word)))
 			) {
-				score += SCORE.wholeName
+				score = Num.sum(score, SCORE.wholeName)
 			}
-			score += sourceScore
+			score = Num.sum(score, sourceScore)
 			if (matchedFields.size > 0 && reasons.length === 0) {
 				reasons.push(`fields ${Arr.join(Arr.take(Arr.fromIterable(matchedFields), 4), ", ")}`)
 			}
@@ -194,7 +195,7 @@ export const searchCatalogs = (
 					entry: entry.name,
 					matchedFields: Arr.take(Arr.fromIterable(matchedFields), 8),
 					reason: Arr.join(Arr.take(Arr.dedupe(reasons), 3), "; "),
-					score: score + environmentScore,
+					score: Num.sum(score, environmentScore),
 				},
 			]
 		})

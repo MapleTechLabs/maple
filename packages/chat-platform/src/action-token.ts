@@ -17,7 +17,7 @@
  * it cannot name a verdict.
  */
 import { CHAT_PROPOSAL_DECISIONS, type ChatProposalDecision } from "@maple/domain/chat-session"
-import { Array as Arr, Option, Schema, String as Str } from "effect"
+import { Number as Num, Array as Arr, Option, Schema, String as Str } from "effect"
 
 export const ChatActionToken = Schema.String.pipe(Schema.brand("@maple/ChatActionToken"))
 export type ChatActionToken = typeof ChatActionToken.Type
@@ -63,7 +63,7 @@ export interface ChatActionRequest extends ChatAction {
 export const decodeChatActionControlId = (raw: string): Option.Option<ChatActionRequest> =>
 	Option.flatMap(chatActionDecision(raw), (decision) =>
 		Option.map(
-			decodeChatActionToken(Str.slice(decision.length + DECISION_SEPARATOR.length)(raw)),
+			decodeChatActionToken(Str.slice(Num.sum(decision.length, DECISION_SEPARATOR.length))(raw)),
 			(action) => ({ ...action, decision }),
 		),
 	)

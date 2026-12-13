@@ -86,7 +86,7 @@ const state = (overrides: { apiVersion?: string; withSandbox?: boolean; webStatu
 		resourceType: "Cloudflare.ApiToken.AccountApiToken",
 		fqn: "token",
 		status: "created",
-		attr: { value: SECRETS.token, tokenId: "t1" },
+		attr: { value: SECRETS.token, tokenId: "t1", accountId: "other-account" },
 	},
 	"app/prd/output": { url: "https://app.example.com" },
 })
@@ -96,10 +96,14 @@ describe("snapshotFromAlchemyState", () => {
 		const out = JSON.stringify(snapshotFromAlchemyState(state()).snapshot)
 		for (const secret of Rec.values(SECRETS)) expect(out).not.toContain(secret)
 		expect(out).not.toContain("STRIPE_KEY")
+		expect(out).not.toContain("other-account")
 	})
 
 	it("resolves Worker bindings and queue consumers to the resources the stack owns", () => {
 		const { snapshot, skipped } = snapshotFromAlchemyState(state())
+		expect(snapshot.resources).toContainEqual(
+			expect.objectContaining({ fqn: "api", ids: expect.objectContaining({ accountId: "acc_1" }) }),
+		)
 		const edges = Arr.filter(snapshot.edges, (e) => e.kind !== "depends_on")
 		expect(edges).toEqual(
 			expect.arrayContaining([
@@ -197,6 +201,41 @@ describe("diffSnapshots", () => {
 			{ from: "api", to: "external:worker/app-sandbox", kind: "service", via: "SANDBOX" },
 		])
 		expect(diff.edgesRemoved).toEqual([])
+	})
+
+	it("compares known fields across parser upgrades without inventing account or release changes", () => {
+		const current = snapshotFromAlchemyState(state(), new Map(), {
+			releases: new Map([["api", "blue"]]),
+		}).snapshot
+		const api = Arr.findFirst(current.resources, (r) => r.fqn === "api").pipe(Option.getOrThrow)
+		const next = { ...current, resources: [api] }
+		const legacy = {
+			...next,
+			parser: 1,
+			resources: [
+				{
+					fqn: api.fqn,
+					type: api.type,
+					status: api.status,
+					service: "api",
+					ids: { workerName: "app-api", versionId: "v1" },
+				},
+			],
+		}
+		expect(diffSnapshots(legacy, next).changed).toEqual([])
+		expect(diffSnapshots(next, legacy).changed).toEqual([])
+		const moved = {
+			...next,
+			resources: [
+				{ ...api, release: "green", ids: { ...api.ids, accountId: "acc_2", versionId: "v2" } },
+			],
+		}
+		expect(diffSnapshots(legacy, moved).changed).toEqual([
+			{ fqn: "api", type: api.type, keys: ["versionId"] },
+		])
+		expect(diffSnapshots(next, moved).changed).toEqual([
+			{ fqn: "api", type: api.type, keys: ["accountId", "versionId", "release"] },
+		])
 	})
 
 	it("reports a resource whose declared service name changed", () => {

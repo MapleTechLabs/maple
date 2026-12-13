@@ -1,4 +1,4 @@
-import { Array as Arr, Option, Schema } from "effect"
+import { Number as Num, Array as Arr, Option, Schema } from "effect"
 import { defineMessageUnion } from "@maple/views/data/tagged-union"
 
 // Framework-free state, ids and helpers the Effect UI kit reads.
@@ -11,10 +11,12 @@ export const Message = /* @__PURE__ */ defineMessageUnion({
 export type Message = typeof Message.Type
 
 export const arrowTarget = (key: string, index: number, count: number): Option.Option<number> => {
-	if (key === "ArrowRight" || key === "ArrowDown") return Option.some((index + 1) % count)
-	if (key === "ArrowLeft" || key === "ArrowUp") return Option.some((index - 1 + count) % count)
+	if (key === "ArrowRight" || key === "ArrowDown")
+		return Option.some(Num.remainder(Num.increment(index), count))
+	if (key === "ArrowLeft" || key === "ArrowUp")
+		return Option.some(Num.remainder(Num.sum(Num.decrement(index), count), count))
 	if (key === "Home") return Option.some(0)
-	if (key === "End") return Option.some(count - 1)
+	if (key === "End") return Option.some(Num.decrement(count))
 	return Option.none()
 }
 

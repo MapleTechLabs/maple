@@ -12,7 +12,7 @@ import {
 import { countOf, formatDurationFromMs, formatNumber, formatPercent, truncate } from "../lib/format"
 import * as P from "../lib/params"
 import { doc } from "../lib/tool-doc"
-import { Effect, Schema, Array as Arr, String as Str } from "effect"
+import { Number as Num, Effect, Schema, Array as Arr, String as Str } from "effect"
 import { CompareOperationsOutput } from "@maple/domain/mcp-outputs"
 import { compareOperations } from "@maple/query-engine/observability"
 
@@ -176,7 +176,7 @@ export function registerCompareOperationsTool(server: McpToolRegistrar) {
 									environment: output.environment,
 									span_name: lead.operation,
 									...(Arr.contains(lead.flags, "slower")
-										? { min_duration_ms: Math.round(lead.after.p95Ms) }
+										? { min_duration_ms: Num.round(lead.after.p95Ms, 0) }
 										: undefined),
 									...(Arr.contains(lead.flags, "errors_up")
 										? { has_error: true }

@@ -12,7 +12,7 @@ import {
 } from "@maple/domain/http"
 import * as PG from "@maple-dev/effect-orm/postgres"
 import { Actors, type ActorInsert, type ActorRow } from "@maple/db/tables"
-import { Clock, Context, Effect, Layer, Option, Schema, Array as Arr, String as Str } from "effect"
+import { DateTime, Clock, Context, Effect, Layer, Option, Schema, Array as Arr, String as Str } from "effect"
 import { Database } from "@maple/backend/platform/DatabaseLive"
 import { isReservedAgentName, SYSTEM_ERRORS_AGENT_NAME } from "@maple/domain/system-agents"
 import { makeErrorDatabaseExecute } from "./error-persistence"
@@ -40,7 +40,7 @@ export const actorRowToDocument = (row: ActorRow): ActorDocument =>
 		lastActiveAt:
 			row.lastActiveAt == null
 				? null
-				: decodeActorDateTimeSync(new Date(row.lastActiveAt).toISOString()),
+				: decodeActorDateTimeSync(DateTime.formatIso(DateTime.makeUnsafe(row.lastActiveAt))),
 	})
 
 export interface ErrorActorsPublicApi {

@@ -2,6 +2,7 @@ import * as os from "node:os"
 import * as Command from "effect/cli/Command"
 import * as Flag from "effect/cli/Flag"
 import {
+	Number as Num,
 	Clock,
 	Config,
 	Console,
@@ -333,7 +334,8 @@ const loginHandler = Effect.fnUntraced(function* (a: {
 
 /** Poll until the browser approves, denies, or the code expires. */
 const pollDeviceToken = Effect.fnUntraced(function* (apiUrl: string, started: DeviceStart) {
-	const deadline = (yield* Clock.currentTimeMillis) + started.expiresIn * 1000
+	const currentTimeMs = yield* Clock.currentTimeMillis
+	const deadline = Num.sum(currentTimeMs, Num.multiply(started.expiresIn, 1000))
 	const expired = new CliLoginRefusedError({
 		message: "CLI login code expired; run maple auth login again",
 	})
@@ -351,14 +353,14 @@ const pollDeviceToken = Effect.fnUntraced(function* (apiUrl: string, started: De
 			}).pipe(Effect.option)
 			if (Option.isNone(result)) return yield* poll(interval)
 			if (result.value.status === "pending")
-				return yield* poll(Math.max(interval, result.value.interval))
+				return yield* poll(Num.ReducerMax.combine(interval, result.value.interval))
 			if (result.value.status === "denied") {
 				return yield* new CliLoginRefusedError({ message: "CLI login was denied in the browser" })
 			}
 			if (result.value.status === "expired") return yield* expired
 			return result.value.token
 		})
-	return yield* poll(Math.max(1, started.interval))
+	return yield* poll(Num.ReducerMax.combine(1, started.interval))
 })
 
 const makeLogin = (name: string) =>

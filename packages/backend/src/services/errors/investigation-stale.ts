@@ -9,10 +9,10 @@ import type { MapleDb, MapleDbError } from "@maple/db/client"
 import { Investigations, type InvestigationRow } from "@maple/db/tables"
 import type { InvestigationStatus, OrgId } from "@maple/domain/http"
 import { INVESTIGATION_TRANSITIONS } from "@maple/domain/investigation-lifecycle"
-import { Array as Arr, Effect, Option, Schema } from "effect"
+import { Number as Num, Array as Arr, Effect, Option, Schema } from "effect"
 
 /** One agent pass. If it has not answered in this long, it is not going to. */
-export const STALE_MS = 15 * 60 * 1000
+export const STALE_MS = Num.multiply(Num.multiply(15, 60), 1000)
 
 /**
  * How long a run may go without recording a step before its heartbeat stops meaning "alive".
@@ -29,7 +29,7 @@ export const STALE_MS = 15 * 60 * 1000
  * row, since the `startedAt` floor still has to be crossed first, so being generous here cannot
  * leave a dead row investigating forever.
  */
-export const PROGRESS_HEARTBEAT_STALE_MS = 5 * 60 * 1000
+export const PROGRESS_HEARTBEAT_STALE_MS = Num.multiply(Num.multiply(5, 60), 1000)
 
 const decodeHeartbeat = Schema.decodeUnknownOption(Schema.Struct({ updatedAt: Schema.Number }))
 
@@ -41,7 +41,7 @@ export const storedProgressJson = ($: PG.ColumnAccessor<typeof Investigations.co
 	PG.undecoded($.progressJson)
 
 export const staleTimeoutMessage = (budgetMs: number): string =>
-	`diagnosis_timeout: no diagnosis was submitted within ${Math.round(budgetMs / 60_000)} minutes; retry`
+	`diagnosis_timeout: no diagnosis was submitted within ${Num.round(Num.divideUnsafe(budgetMs, 60_000), 0)} minutes; retry`
 
 /** True when this row has outlived the pass budget and is not still reporting steps. */
 export const isInvestigationStale = (
@@ -54,9 +54,9 @@ export const isInvestigationStale = (
 	nowMs: number,
 ): boolean => {
 	if (!Arr.contains(INVESTIGATION_TRANSITIONS.fail.from, row.status)) return false
-	if (row.startedAt === null || row.startedAt >= nowMs - STALE_MS) return false
+	if (row.startedAt === null || row.startedAt >= Num.subtract(nowMs, STALE_MS)) return false
 	const heartbeat = Option.getOrUndefined(decodeHeartbeat(row.progressJson))?.updatedAt
-	return heartbeat === undefined || heartbeat < nowMs - PROGRESS_HEARTBEAT_STALE_MS
+	return heartbeat === undefined || heartbeat < Num.subtract(nowMs, PROGRESS_HEARTBEAT_STALE_MS)
 }
 
 /**
@@ -93,11 +93,11 @@ export const sweepAbandonedInvestigations = (
 			.where(($) => [
 				orgId === undefined ? undefined : $.orgId.eq(orgId),
 				$.status.in_(...INVESTIGATION_TRANSITIONS.fail.from),
-				$.startedAt.lt(nowMs - STALE_MS),
+				$.startedAt.lt(Num.subtract(nowMs, STALE_MS)),
 				PG.or(
 					$.progressJson.isNull(),
 					PG.sql
-						.cond`coalesce((${$.progressJson}->>'updatedAt')::bigint, 0) < ${nowMs - PROGRESS_HEARTBEAT_STALE_MS}`,
+						.cond`coalesce((${$.progressJson}->>'updatedAt')::bigint, 0) < ${Num.subtract(nowMs, PROGRESS_HEARTBEAT_STALE_MS)}`,
 				),
 			])
 			.returning("incidentKind", "incidentId"),

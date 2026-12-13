@@ -2,7 +2,7 @@
 // @effect-diagnostics experimentalApiUsage:off
 import { formatPercent } from "@maple/ui/lib/format"
 import { cn } from "@maple/ui/lib/utils"
-import { Array as Arr, Schema } from "effect"
+import { Number as Num, Array as Arr, Schema } from "effect"
 import { makeStaticIsland } from "../../effect-island/island"
 import { type BreakdownRow, costView, CURRENCY, DAYS, formatMoney, WINDOW_TEXT } from "./live-cost-data"
 import type { Html } from "effect/ui/html"
@@ -37,7 +37,7 @@ const line = (h: H, entry: BreakdownRow, total: number) =>
 				tone: "muted",
 				numeric: true,
 				className: "w-12 shrink-0 text-right",
-			}).children(formatPercent(entry.cost / total, { floor: 0.001 })),
+			}).children(formatPercent(Num.divideUnsafe(entry.cost, total), { floor: 0.001 })),
 			Typography(h, { size: "sm", numeric: true, className: "w-24 shrink-0 text-right" }).children(
 				formatMoney(entry.cost),
 			),
@@ -76,7 +76,8 @@ const view = (_props: Readonly<{}>, h: H) => {
 					label: `Cost by provider: ${Arr.join(
 						Arr.map(
 							data.rows,
-							(entry) => `${entry.label} ${formatPercent(entry.cost / data.cost)}`,
+							(entry) =>
+								`${entry.label} ${formatPercent(Num.divideUnsafe(entry.cost, data.cost))}`,
 						),
 						", ",
 					)}`,

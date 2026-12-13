@@ -27,7 +27,7 @@ import type {
 	ErrorIssueTransitionError,
 	ErrorValidationError,
 } from "@maple/domain/http"
-import { Effect, Schema, Array as Arr, String as Str } from "effect"
+import { Number as Num, Effect, Option, Schema, Array as Arr, String as Str } from "effect"
 import { ErrorActorsService } from "@maple/backend/services/errors/ErrorActorsService"
 import { ErrorIssueReadModelsService } from "@maple/backend/services/errors/ErrorIssueReadModelsService"
 import { ErrorIssueMergeService } from "@maple/backend/services/errors/ErrorIssueMergeService"
@@ -101,8 +101,8 @@ export const toV2IssueDetail = (detail: ErrorIssueDetailResponse): V2ErrorIssueD
 		count: point.count,
 	})),
 	sample_traces: Arr.map(detail.sampleTraces, (trace) => ({
-		trace_id: trace.traceId,
-		span_id: trace.spanId,
+		trace_id: Option.getOrNull(trace.traceId),
+		span_id: Option.getOrNull(trace.spanId),
 		service_name: trace.serviceName,
 		timestamp: trace.timestamp,
 		exception_message: trace.exceptionMessage,
@@ -273,7 +273,7 @@ export const HttpV2ErrorIssuesLive = HttpApiBuilder.group(MapleApiV2, "errorIssu
 					const leaseMs =
 						payload.lease_duration_seconds === undefined
 							? undefined
-							: payload.lease_duration_seconds * 1000
+							: Num.multiply(payload.lease_duration_seconds, 1000)
 					const issue = yield* errors.claimIssue(orgId, actorId, params.id, leaseMs)
 					return toV2Issue(issue)
 				}).pipe(

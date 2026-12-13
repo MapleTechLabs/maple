@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest"
-import { Array as Arr, Option } from "effect"
+import { Number as Num, Array as Arr, Option } from "effect"
 import {
 	budgetHistory,
 	budgetRemaining,
@@ -54,7 +54,7 @@ describe("burn windows and tiers", () => {
 			99.9,
 		)
 		expect(
-			Arr.map(windows, (window) => [window.windowMinutes, Math.round(window.burnRate * 10) / 10]),
+			Arr.map(windows, (window) => [window.windowMinutes, Num.round(window.burnRate * 10, 0) / 10]),
 		).toEqual([
 			[5, 20],
 			[30, 20],
@@ -189,9 +189,9 @@ describe("budgetHistory", () => {
 		expect(points[points.length - 1]?.budgetRemaining).toBeCloseTo(1 - 50 / 240)
 		// The bad hour's own point burns 5% / 1% = 5x.
 		const badPoint = Arr.findFirst(points, (point) => point.atMs === Date.UTC(2026, 10, 6, 11))
-		expect(Option.map(badPoint, (point) => [Math.round(point.burnRate * 100) / 100, point.sli])).toEqual(
-			Option.some([5, 0.95]),
-		)
+		expect(
+			Option.map(badPoint, (point) => [Num.round(point.burnRate * 100, 0) / 100, point.sli]),
+		).toEqual(Option.some([5, 0.95]))
 	})
 })
 

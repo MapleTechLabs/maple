@@ -1,4 +1,13 @@
-import { Clock, Effect, Order, Schema, Array as Arr, Record as Rec, String as Str } from "effect"
+import {
+	Number as Num,
+	Clock,
+	Effect,
+	Order,
+	Schema,
+	Array as Arr,
+	Record as Rec,
+	String as Str,
+} from "effect"
 import {
 	DEFAULT_PATHS_DEPTH,
 	FunnelKeyBy,
@@ -28,8 +37,8 @@ import { sessionRetentionNote } from "../lib/product-identity"
 import { readHorizonDays } from "../lib/read-horizon"
 
 const TOOL = "query_paths"
-const WINDOW = P.timeWindow({ defaultHours: 7 * 24, maxHours: MCP_PRODUCT_EVENTS_MAX_HOURS })
-const DEFAULT_WINDOW_SECONDS = 24 * 3600
+const WINDOW = P.timeWindow({ defaultHours: Num.multiply(7, 24), maxHours: MCP_PRODUCT_EVENTS_MAX_HOURS })
+const DEFAULT_WINDOW_SECONDS = Num.multiply(24, 3600)
 /** A table has room for more branches than a chart's four. */
 const DEFAULT_BRANCHES = 6
 /** Transitions shown per hop past the first; the structured output keeps all of them. */
@@ -66,7 +75,9 @@ export const pathHops = (
 	const hops = Arr.map(Arr.sort(Arr.dedupe(Arr.map(rows, (row) => row.hop)), Order.Number), (hop): Hop => {
 		const edges = byHop[String(hop)] ?? []
 		const reached = new Map<string, number>()
-		Arr.forEach(edges, (edge) => reached.set(edge.toNode, (reached.get(edge.toNode) ?? 0) + edge.count))
+		Arr.forEach(edges, (edge) =>
+			reached.set(edge.toNode, Num.sum(reached.get(edge.toNode) ?? 0, edge.count)),
+		)
 		return {
 			hop,
 			nodes: Arr.sort(
@@ -85,7 +96,7 @@ export const pathHops = (
 	const first = hops[0]
 	return {
 		hops,
-		total: first === undefined ? 0 : Arr.reduce(first.nodes, 0, (sum, node) => sum + node.count),
+		total: first === undefined ? 0 : Arr.reduce(first.nodes, 0, (sum, node) => Num.sum(sum, node.count)),
 	}
 }
 
@@ -251,7 +262,8 @@ export function registerQueryPathsTool(server: McpToolRegistrar) {
 			const window = { start_time: output.timeRange.start, end_time: output.timeRange.end }
 			const anchorJson = stringifyJson(output.anchor)
 			const noun = output.keyBy === "person" ? "persons" : `${output.keyBy}s`
-			const share = (count: number): string => (total === 0 ? "-" : formatPercent(count / total))
+			const share = (count: number): string =>
+				total === 0 ? "-" : formatPercent(Num.divideUnsafe(count, total))
 			const blocks: Array<DocBlock> = Arr.flatMap(output.hops, (hop) => [
 				doc.heading(`${hop.hop} ${hop.hop === 1 ? "step" : "steps"} ${direction}`),
 				doc.table(

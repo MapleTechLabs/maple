@@ -1,7 +1,7 @@
 import type { CodeReviewTeamMember } from "@maple/domain/http"
 import type { CodeReviewTeamSearch, CodeReviewTeamSort } from "../../../route/search"
 import type { Score } from "./score"
-import { Array as Arr, String as Str, Order } from "effect"
+import { Number as Num, Array as Arr, String as Str, Order } from "effect"
 import { medianOf } from "@maple/ui/lib/number"
 
 /** Ranked view: people with fewer reviewed pull requests than this are left out. */
@@ -19,7 +19,7 @@ export const sortOf = (search: typeof CodeReviewTeamSearch.Type): CodeReviewTeam
 	search.sort ?? DEFAULT_SORT
 export const isRanked = (search: typeof CodeReviewTeamSearch.Type): boolean => search.ranked ?? true
 
-const ratio = (part: number, whole: number) => (whole === 0 ? null : part / whole)
+const ratio = (part: number, whole: number) => (whole === 0 ? null : Num.divideUnsafe(part, whole))
 
 export type TeamScores = ReadonlyMap<string, Score>
 
@@ -33,7 +33,10 @@ export const metricOf = (member: CodeReviewTeamMember, metric: Metric, scores: T
 		case "mergeTime":
 			return member.medianMergeSeconds
 		case "fixRate":
-			return ratio(member.resolvedFindings, member.resolvedFindings + member.openAtMergeFindings)
+			return ratio(
+				member.resolvedFindings,
+				Num.sum(member.resolvedFindings, member.openAtMergeFindings),
+			)
 		case "criticalPerPr":
 			return ratio(member.criticalFindings, member.pullRequests)
 		case "firstTryGreen":
@@ -41,7 +44,7 @@ export const metricOf = (member: CodeReviewTeamMember, metric: Metric, scores: T
 		case "rerunRate":
 			return ratio(member.reruns, member.ciRuns)
 		case "shippedClean":
-			return ratio(member.shippedClean, member.shippedClean + member.shippedRegressed)
+			return ratio(member.shippedClean, Num.sum(member.shippedClean, member.shippedRegressed))
 		case "ciTime":
 			return member.ciRuns === 0 ? null : member.runnerMs
 	}
@@ -114,7 +117,7 @@ export const scorecardRows = (
 	return Arr.map(ordered, (member, index) => {
 		const value = metricOf(member, metric, scores)
 		if (value === null) return { member, rank: null }
-		if (value !== previous) rank = index + 1
+		if (value !== previous) rank = Num.increment(index)
 		previous = value
 		return { member, rank }
 	})

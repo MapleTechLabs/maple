@@ -3,7 +3,7 @@
  * dependencies, served scanner probes, runtimes, cloud and device findings rank against each other.
  * Pure: `SecurityFindingsService` reads the sources and hands their reads here.
  */
-import { DateTime, Option, Order, Array as Arr, String as Str } from "effect"
+import { Number as Num, DateTime, Option, Order, Array as Arr, String as Str } from "effect"
 import type { SecurityAuditFindingRow, SecurityAuditRunRow, SecurityAuditTargetRow } from "@maple/db/tables"
 import type {
 	DependencyFindingView,
@@ -30,7 +30,7 @@ import type { CH } from "@maple/query-engine"
 import { FINDINGS_LIMIT } from "@maple/backend/services/dependency-scan/DependencyScanService"
 
 export const truncate = (text: string, max = 80): string =>
-	text.length <= max ? text : `${Str.slice(0, max - 3)(text)}...`
+	text.length <= max ? text : `${Str.slice(0, Num.subtract(max, 3))(text)}...`
 
 /**
  * A row with what the dashboard and later triage need beside the MCP row: a key unique per org and
@@ -65,7 +65,7 @@ export type AreaGate =
 	| { readonly _tag: "not_connected"; readonly message: string }
 	| { readonly _tag: "unavailable"; readonly message: string }
 
-const isoOf = (ms: number): string => new Date(ms).toISOString()
+const isoOf = (ms: number): string => DateTime.formatIso(DateTime.makeUnsafe(ms))
 const isoUtc = (value: DateTime.Utc): string => DateTime.formatIso(value)
 
 export const SEVERITY_RANK = {
@@ -325,7 +325,7 @@ export const catchAllServices = (signatures: ReadonlyArray<SignatureRow>): Reado
 				(row) => row.signature,
 			),
 		).size
-		return answered >= CATCH_ALL_MIN_ANSWERED && answered / probed >= CATCH_ALL_SHARE
+		return answered >= CATCH_ALL_MIN_ANSWERED && Num.divideUnsafe(answered, probed) >= CATCH_ALL_SHARE
 			? [{ service, answered, probed }]
 			: []
 	})
@@ -390,21 +390,24 @@ export const exposureCategories = (read: ExposureRead, service?: string): Readon
 			: Arr.filter(read.signatures, (row) => row.service === service)
 	const summarize = (label: string, rows: ReadonlyArray<SignatureRow>, probes = true): ExposureCategory => {
 		const bySignature = Arr.reduce(rows, new Map<string, number>(), (acc, row) =>
-			acc.set(row.signature, (acc.get(row.signature) ?? 0) + row.requests),
+			acc.set(row.signature, Num.sum(acc.get(row.signature) ?? 0, row.requests)),
 		)
 		return {
 			label,
-			requests: Arr.reduce(rows, 0, (sum, row) => sum + row.requests),
+			requests: Arr.reduce(rows, 0, (sum, row) => Num.sum(sum, row.requests)),
 			answered: probes
 				? Arr.reduce(
 						Arr.filter(rows, (row) => !catchAll.has(row.service)),
 						0,
-						(sum, row) => sum + row.answered,
+						(sum, row) => Num.sum(sum, row.answered),
 					)
 				: null,
 			services: new Set(Arr.map(rows, (row) => row.service)).size,
 			topPaths: Arr.filter(
-				Arr.map([...bySignature].sort((a, b) => b[1] - a[1]).slice(0, 3), ([signature]) => signature),
+				Arr.map(
+					[...bySignature].sort((a, b) => Num.subtract(b[1], a[1])).slice(0, 3),
+					([signature]) => signature,
+				),
 				(signature) => signature !== "",
 			),
 		}
@@ -685,7 +688,7 @@ export const dependencyArea = (read: DependencyRead): AreaResult => {
 		state: stateOf(rows),
 		summary: Arr.join(
 			[
-				`${read.repositories.length - unscanned.length} of ${plural(read.repositories.length, "repository")} scanned${unscanned.length === 0 ? "" : ` (never scanned: ${Arr.join(unscanned, ", ")})`};`,
+				`${Num.subtract(read.repositories.length, unscanned.length)} of ${plural(read.repositories.length, "repository")} scanned${unscanned.length === 0 ? "" : ` (never scanned: ${Arr.join(unscanned, ", ")})`};`,
 				read.productionKnown
 					? `${inProduction} open ${inProduction === 1 ? "finding is" : "findings are"} in a commit a production service runs.`
 					: "production telemetry could not be joined, so no finding says which services run it.",
@@ -723,7 +726,7 @@ export const exposureArea = (read: ExposureRead | AreaGate): AreaResult => {
 		}
 	}
 	const probes = Arr.filter(read.signatures, (row) => row.signature !== "")
-	const requests = Arr.reduce(probes, 0, (n, row) => n + row.requests)
+	const requests = Arr.reduce(probes, 0, (n, row) => Num.sum(n, row.requests))
 	const rows = exposureRows(read)
 	const sources = read.sources.length >= SOURCES_LIMIT ? `${SOURCES_LIMIT}+` : String(read.sources.length)
 	return {

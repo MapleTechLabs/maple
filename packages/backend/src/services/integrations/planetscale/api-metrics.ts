@@ -14,7 +14,7 @@
  * A connection is either scraped (service token) or polled, never both, so a shared name never
  * holds two sources for one branch.
  */
-import { Schema } from "effect"
+import { Number as Num, Schema } from "effect"
 import {
 	fmtMetricTs,
 	type MetricAttrs,
@@ -103,7 +103,7 @@ const row = (
 	value: number,
 	extra: MetricAttrs,
 ): MetricGaugeRow => {
-	const ts = fmtMetricTs(timestampSeconds * 1000)
+	const ts = fmtMetricTs(Num.multiply(timestampSeconds, 1000))
 	return {
 		timestamp: ts,
 		start_timestamp: ts,
@@ -163,10 +163,16 @@ export const apiMetricRows = (
 	for (const [timestamp, percent] of usedPercent) {
 		const used = usedBytes.get(timestamp)
 		if (used === undefined || percent <= 0) continue
-		const capacity = used / (percent / 100)
+		const capacity = Num.divideUnsafe(used, Num.divideUnsafe(percent, 100))
 		rows.push(row(branch, "planetscale_volume_capacity_bytes", timestamp, capacity, {}))
 		rows.push(
-			row(branch, "planetscale_volume_available_bytes", timestamp, Math.max(capacity - used, 0), {}),
+			row(
+				branch,
+				"planetscale_volume_available_bytes",
+				timestamp,
+				Num.ReducerMax.combine(Num.subtract(capacity, used), 0),
+				{},
+			),
 		)
 	}
 	return rows

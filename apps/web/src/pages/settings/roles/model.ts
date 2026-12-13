@@ -5,7 +5,7 @@ import type { RoleListResponse, RoleMembersResponse } from "@maple/domain/http"
 import * as Policy from "@maple/domain/policy"
 import { UiSchema } from "effect/ui"
 import type { LoadFailure } from "@maple/views/data/load-failure"
-import { Array as Arr, Option, Schema, String as Str } from "effect"
+import { Number as Num, Array as Arr, Option, Schema, String as Str } from "effect"
 import { AsyncResult } from "effect/reactivity"
 import {
 	builtInEntries,
@@ -107,7 +107,7 @@ const COPY_SUFFIX = " copy"
 
 /** "<name> copy", the name cut so the whole fits a role name. */
 export const copyName = (name: string): string =>
-	`${Str.trimEnd(Str.slice(0, Policy.CUSTOM_ROLE_NAME_MAX - COPY_SUFFIX.length)(name))}${COPY_SUFFIX}`
+	`${Str.trimEnd(Str.slice(0, Num.subtract(Policy.CUSTOM_ROLE_NAME_MAX, COPY_SUFFIX.length))(name))}${COPY_SUFFIX}`
 
 /** The permissions the new role starts with: those the template holds that a custom role may. */
 export const startingPermissions = (

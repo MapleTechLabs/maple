@@ -26,7 +26,7 @@ import type { ManagedWarehouseError } from "@maple/domain/http"
 import * as PG from "@maple-dev/effect-orm/postgres"
 import { AlertRules } from "@maple/db/tables"
 import { CH } from "@maple/query-engine"
-import { Array as Arr, Context, DateTime, Effect, Layer, Option, Schema } from "effect"
+import { Number as Num, Array as Arr, Context, DateTime, Effect, Layer, Option, Schema } from "effect"
 import { Database } from "@maple/backend/platform/DatabaseLive"
 import { makeDbExecute } from "@maple/backend/platform/db-execute"
 import { WarehouseQueryService } from "@maple/backend/services/warehouse/WarehouseQueryService"
@@ -100,7 +100,9 @@ export class AlertFlowBacktestService extends Context.Service<
 						CH.releasesListQuery(anyService ? {} : { serviceNames: named }),
 						{
 							orgId,
-							startTime: DateTime.makeUnsafe(DateTime.toEpochMillis(since) - DEPLOY_HISTORY_MS),
+							startTime: DateTime.makeUnsafe(
+								Num.subtract(DateTime.toEpochMillis(since), DEPLOY_HISTORY_MS),
+							),
 							endTime: until,
 						},
 						{ rowSchema: CH.releasesListRowSchema },
@@ -137,7 +139,10 @@ export class AlertFlowBacktestService extends Context.Service<
 			graph: AlertFlowGraph,
 			days: number = DEFAULT_BACKTEST_DAYS,
 		) {
-			const window = Math.min(Math.max(1, Math.floor(days)), MAX_BACKTEST_DAYS)
+			const window = Num.ReducerMin.combine(
+				Num.ReducerMax.combine(1, Math.floor(days)),
+				MAX_BACKTEST_DAYS,
+			)
 			yield* Effect.annotateCurrentSpan({
 				orgId,
 				"maple.alert_flow.nodes": graph.nodes.length,
@@ -152,7 +157,7 @@ export class AlertFlowBacktestService extends Context.Service<
 
 			const ruleIds = flowRuleIds(graph)
 			const nowMs = yield* runtime.now
-			const since = DateTime.makeUnsafe(nowMs - window * DAY_MS)
+			const since = DateTime.makeUnsafe(Num.subtract(nowMs, Num.multiply(window, DAY_MS)))
 			const until = DateTime.makeUnsafe(nowMs)
 
 			const rules = yield* dbExecute((db) =>

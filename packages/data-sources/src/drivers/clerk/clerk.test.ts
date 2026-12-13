@@ -1,5 +1,5 @@
 import { describe, expect, it } from "@effect/vitest"
-import { Array as Arr, Effect, String as Str } from "effect"
+import { DateTime, Array as Arr, Effect, String as Str } from "effect"
 import { DAY_MS, END_MS, START_MS, SECRET, budget, prepare, request, run } from "./clerk.test-support"
 import { makeFakeClerk, seedClerkUsers } from "./testing"
 
@@ -29,7 +29,10 @@ describe("Clerk count plans", () => {
 				{ name: "count", type: "number" },
 			])
 			expect(table.rows).toHaveLength(30)
-			expect(table.rows[0]).toEqual({ bucket: new Date(START_MS).toISOString(), count: 10 })
+			expect(table.rows[0]).toEqual({
+				bucket: DateTime.formatIso(DateTime.makeUnsafe(START_MS)),
+				count: 10,
+			})
 			expect(Arr.every(table.rows, (row) => row.count === 10)).toBe(true)
 		}),
 	)

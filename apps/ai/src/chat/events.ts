@@ -11,7 +11,7 @@
 import type { ChatEvent, ChatTaskRef } from "@maple/domain/chat-session"
 import type * as RunEvent from "@yielded/agent/run-event"
 import { APPROVAL_REQUIRED, type ToolUiPayload, type UiSource } from "../mcp/tools/llm-tools"
-import { Array as Arr, Option, String as Str } from "effect"
+import { Number as Num, Array as Arr, Option, String as Str } from "effect"
 import { indexOfFrom } from "@maple/strings"
 
 /** Events the session log accepts. `seq` belongs to the Durable Object, which owns the ordering. */
@@ -100,11 +100,15 @@ const HIDDEN_BLOCKS: ReadonlyArray<{
 	{ open: "<|tool_call_begin|>", close: "<|tool_call_end|>", leak: true },
 ]
 
-const LONGEST_OPEN = Math.max(...Arr.map(HIDDEN_BLOCKS, ({ open }) => open.length))
+const LONGEST_OPEN = Num.ReducerMax.combineAll(Arr.map(HIDDEN_BLOCKS, ({ open }) => open.length))
 
 /** How much of the tail could still grow into an opener, and so must not be emitted yet. */
 const heldTail = (text: string): number => {
-	for (let size = Math.min(LONGEST_OPEN - 1, text.length); size > 0; size--) {
+	for (
+		let size = Num.ReducerMin.combine(Num.decrement(LONGEST_OPEN), text.length);
+		size > 0;
+		size = Num.decrement(size)
+	) {
 		const tail = Str.slice(-size)(text)
 		if (Arr.some(HIDDEN_BLOCKS, ({ open }) => Str.startsWith(tail)(open))) return size
 	}
@@ -145,13 +149,13 @@ export const makeTextSanitizer = (): TextSanitizer => {
 			return held
 		},
 		strip: (text) => {
-			buffer += text
+			buffer = `${buffer}${text}`
 			let out = ""
 			// Where to resume looking: past any opener the model merely quoted.
 			let from = 0
 			const emit = (value: string) => {
 				if (value === "") return
-				out += value
+				out = `${out}${value}`
 				previous = Str.slice(-1)(value)
 			}
 			for (;;) {
@@ -161,10 +165,15 @@ export const makeTextSanitizer = (): TextSanitizer => {
 					// the turn never closes takes the rest of the turn's text with it, which is what
 					// an unparsed tool call at the end of a reply deserves.
 					if (Option.isNone(end)) {
-						buffer = Str.slice(Math.max(0, buffer.length - closing.close.length + 1))(buffer)
+						buffer = Str.slice(
+							Num.ReducerMax.combine(
+								0,
+								Num.increment(Num.subtract(buffer.length, closing.close.length)),
+							),
+						)(buffer)
 						return out
 					}
-					buffer = Str.slice(end.value + closing.close.length)(buffer)
+					buffer = Str.slice(Num.sum(end.value, closing.close.length))(buffer)
 					closing = undefined
 					from = 0
 					continue
@@ -175,26 +184,26 @@ export const makeTextSanitizer = (): TextSanitizer => {
 						block,
 					})),
 					({ at }) => at !== -1,
-				).sort((left, right) => left.at - right.at)[0]
+				).sort((left, right) => Num.subtract(left.at, right.at))[0]
 				if (opened === undefined) {
 					const held = heldTail(buffer)
-					emit(Str.slice(0, buffer.length - held)(buffer))
-					buffer = Str.slice(buffer.length - held)(buffer)
+					emit(Str.slice(0, Num.subtract(buffer.length, held))(buffer))
+					buffer = Str.slice(Num.subtract(buffer.length, held))(buffer)
 					return out
 				}
 				// A tag in a code span is the model talking ABOUT markup, which is prose — and the
 				// style rules invite exactly that. Swallowing the rest of a reply over it would
 				// turn a mention into the very silence this guards against.
-				if ((opened.at === 0 ? previous : buffer[opened.at - 1]) === "`") {
-					from = opened.at + opened.block.open.length
+				if ((opened.at === 0 ? previous : buffer[Num.decrement(opened.at)]) === "`") {
+					from = Num.sum(opened.at, opened.block.open.length)
 					continue
 				}
 				// The text before the block keeps its own held tail rather than being flushed
 				// whole, so cutting out what sits between two halves of a tag cannot splice them
 				// into a complete one on the way out.
 				const before = Str.slice(0, opened.at)(buffer)
-				emit(Str.slice(0, before.length - heldTail(before))(before))
-				buffer = Str.slice(opened.at + opened.block.open.length)(buffer)
+				emit(Str.slice(0, Num.subtract(before.length, heldTail(before)))(before))
+				buffer = Str.slice(Num.sum(opened.at, opened.block.open.length))(buffer)
 				from = 0
 				closing = opened.block
 				if (opened.block.leak) leaked ??= opened.block.open

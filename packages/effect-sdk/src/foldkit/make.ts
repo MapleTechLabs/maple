@@ -1,20 +1,25 @@
 import { scrubUrl } from "@maple/browser-session"
-import { Effect, Layer, Predicate, Tracer, Array as Arr, Record as Rec, String as Str } from "effect"
+import {
+	Array as Arr,
+	BigInt as Big,
+	Effect,
+	Layer,
+	Predicate,
+	Record as Rec,
+	String as Str,
+	Tracer,
+} from "effect"
+import { withIntegration } from "../client/flushable-integration.js"
 import {
 	type FlushableTelemetry,
 	type MapleClientFlushableConfig,
 	make as makeFlushable,
 } from "../client/flushable.js"
-import { withIntegration } from "../client/flushable-integration.js"
+import { bootTiming, documentStartNanos } from "../client/navigation-timing.js"
+import { millisToNanos, nowNanos } from "../shared/time.js"
 import { type CommandArgsPolicy, makeArgsScrubber } from "./args.js"
 import { makeRecentMessages, messageTag } from "./message.js"
-import {
-	documentStartNanos,
-	type FoldkitTracing,
-	makeFoldkitTracing,
-	NAVIGATION_ARG,
-	nowNanos,
-} from "./tracer.js"
+import { type FoldkitTracing, makeFoldkitTracing, NAVIGATION_ARG } from "./tracer.js"
 
 // Foldkit is typed structurally so the SDK has no dependency on it: these are
 // the parts of `Runtime.makeApplication`'s config the instrumentation reads.
@@ -171,27 +176,6 @@ const makeNavigationMarks = () => {
 	}
 }
 
-// Not `instanceof`: test DOMs and older engines have no `PerformanceNavigationTiming` global.
-const isNavigationTiming = (entry: PerformanceEntry | undefined): entry is PerformanceNavigationTiming =>
-	entry?.entryType === "navigation"
-
-/**
- * Where the page load's time went before `init`, in ms since navigation start: the document's
- * first and last byte, then `init` itself (the app's scripts downloaded and evaluated).
- */
-const bootTiming = (): Record<string, number> => {
-	if (typeof performance === "undefined" || typeof performance.getEntriesByType !== "function") return {}
-	const entry = performance.getEntriesByType("navigation")[0]
-	const document =
-		isNavigationTiming(entry) && entry.responseEnd > 0
-			? {
-					"maple.pageload.response_start_ms": Math.round(entry.responseStart),
-					"maple.pageload.response_end_ms": Math.round(entry.responseEnd),
-				}
-			: undefined
-	return { ...document, "maple.pageload.init_ms": Math.round(performance.now()) }
-}
-
 const isUpdateReturn = (value: unknown): value is FoldkitUpdateReturn => Predicate.hasProperty(value, "model")
 
 /**
@@ -330,7 +314,7 @@ export const make = (config: MapleFoldkitConfig): MapleFoldkit => {
 		// A hidden tab is throttled or frozen by the browser, so its wall-clock phases measure that, not the app.
 		if (isTabHidden()) return
 		const endTime = nowNanos()
-		const startTime = endTime - BigInt(Math.round(context.durationMs * 1_000_000))
+		const startTime = Big.subtract(endTime, millisToNanos(context.durationMs))
 		const message =
 			context._tag === "Update"
 				? context.message

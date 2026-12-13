@@ -16,7 +16,7 @@ import {
 	MAX_ISSUE_MERGE_SOURCES,
 	type OrgId,
 } from "@maple/domain/http"
-import { Clock, Context, Effect, Layer, Option, Array as Arr } from "effect"
+import { Number as Num, Clock, Context, Effect, Layer, Option, Array as Arr } from "effect"
 import type { MapleDb } from "@maple/db/client"
 import { Database } from "@maple/backend/platform/DatabaseLive"
 import { ErrorIssueWorkflowService } from "./ErrorIssueWorkflowService"
@@ -217,9 +217,9 @@ const make: Effect.Effect<ErrorIssueMergeServiceApi, never, Database | ErrorIssu
 							yield* db.run(
 								PG.update(ErrorIssues)
 									.set({
-										occurrenceCount: Math.max(
+										occurrenceCount: Num.ReducerMax.combine(
 											0,
-											target.value.occurrenceCount - issue.occurrenceCount,
+											Num.subtract(target.value.occurrenceCount, issue.occurrenceCount),
 										),
 										updatedAt: timestamp,
 									})

@@ -12,7 +12,7 @@
  * proposal's new merges and splits are labelled before it is scored.
  */
 import { createHash } from "node:crypto"
-import { Array as Arr, Order, Schema, String as Str } from "effect"
+import { Number as Num, Array as Arr, Order, Schema, String as Str } from "effect"
 
 import type { ReplayEvent } from "./candidate"
 
@@ -61,8 +61,8 @@ const tokens = (text: string) =>
 	new Set(Arr.filter(Str.split(/[^A-Za-z]+/)(Str.toLowerCase(text)), (t) => t.length > 2))
 const jaccard = (a: Set<string>, b: Set<string>) => {
 	const inter = Arr.filter([...a], (t) => b.has(t)).length
-	const union = a.size + b.size - inter
-	return union === 0 ? 1 : inter / union
+	const union = Num.subtract(Num.sum(a.size, b.size), inter)
+	return union === 0 ? 1 : Num.divideUnsafe(inter, union)
 }
 
 /**
@@ -87,7 +87,7 @@ export const drawPairs = (
 		const heads = Arr.map(Object.values(Arr.groupBy(group, key)), (g) => g[0])
 		if (heads.length < 2) return []
 		const scored = Arr.flatMap(heads, (a, i) =>
-			Arr.map(heads.slice(i + 1, i + 6), (b) => ({
+			Arr.map(heads.slice(Num.increment(i), Num.sum(i, 6)), (b) => ({
 				a,
 				b,
 				sim: jaccard(tokens(a.statusMessage), tokens(b.statusMessage)),
@@ -109,8 +109,8 @@ export const drawPairs = (
 	const rest = Arr.filter(acrossPairs, (p) => p.why === "across")
 	return [
 		...pick(withinPairs, within, "within"),
-		...pick(similar, Math.ceil(across / 2), "similar"),
-		...pick(rest, Math.floor(across / 2), "across"),
+		...pick(similar, Math.ceil(Num.divideUnsafe(across, 2)), "similar"),
+		...pick(rest, Math.floor(Num.divideUnsafe(across, 2)), "across"),
 	]
 }
 
@@ -128,11 +128,11 @@ export const drawChangedPairs = (
 		})
 	const merges = pairsOf(candidate, current, "merge")
 	const splits = pairsOf(current, candidate, "split")
-	const half = Math.ceil(limit / 2)
+	const half = Math.ceil(Num.divideUnsafe(limit, 2))
 	const seed = (p: Pair) => pairKey(variantId(p.a), variantId(p.b))
 	return [
 		...seeded(merges, seed, "merge").slice(0, half),
-		...seeded(splits, seed, "split").slice(0, limit - half),
+		...seeded(splits, seed, "split").slice(0, Num.subtract(limit, half)),
 	]
 }
 
@@ -159,13 +159,19 @@ export const score = (
 	const tp = Arr.filter(seen, (s) => s.same && s.grouped).length
 	const fp = Arr.filter(seen, (s) => !s.same && s.grouped).length
 	const fn = Arr.filter(seen, (s) => s.same && !s.grouped).length
-	const precision = tp + fp === 0 ? 1 : tp / (tp + fp)
-	const recall = tp + fn === 0 ? 1 : tp / (tp + fn)
+	const precision = Num.sum(tp, fp) === 0 ? 1 : Num.divideUnsafe(tp, Num.sum(tp, fp))
+	const recall = Num.sum(tp, fn) === 0 ? 1 : Num.divideUnsafe(tp, Num.sum(tp, fn))
 	return {
 		labelled: seen.length,
 		precision,
 		recall,
-		f1: precision + recall === 0 ? 0 : (2 * precision * recall) / (precision + recall),
+		f1:
+			Num.sum(precision, recall) === 0
+				? 0
+				: Num.divideUnsafe(
+						Num.multiply(Num.multiply(2, precision), recall),
+						Num.sum(precision, recall),
+					),
 		falseMerges: fp,
 		falseSplits: fn,
 	}

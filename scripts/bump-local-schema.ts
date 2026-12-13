@@ -13,7 +13,7 @@
  *   bun run local-schema:bump <slug> [--description "..."]
  *   bun run local-schema:bump --control
  */
-import { Schema, String as Str } from "effect"
+import { Number as Num, Schema, String as Str } from "effect"
 import { execFileSync } from "node:child_process"
 import { existsSync, readFileSync, writeFileSync } from "node:fs"
 import { schemaDigest, schemaFingerprint } from "../packages/local-server/src/store-version"
@@ -50,7 +50,7 @@ interface PlannedWrite {
 const plan = (path: string, edits: ReadonlyArray<readonly [string, string]>): PlannedWrite => {
 	let source = read(path)
 	for (const [needle, replacement] of edits) {
-		const matches = Str.split(needle)(source).length - 1
+		const matches = Num.decrement(Str.split(needle)(source).length)
 		if (matches !== 1)
 			fail(
 				`${path}: anchor matched ${matches} times, expected exactly one, so the bump was not applied:\n  ${needle}`,
@@ -70,12 +70,12 @@ if (process.argv.includes("--control")) {
 const args = process.argv.slice(2)
 const encodeJsonString = Schema.encodeSync(Schema.fromJsonString(Schema.String))
 const descriptionIndex = args.findIndex((arg) => arg === "--description")
-const description = descriptionIndex === -1 ? undefined : args[descriptionIndex + 1]
+const description = descriptionIndex === -1 ? undefined : args[Num.increment(descriptionIndex)]
 // Guard the -1 case: with no `--description`, `descriptionIndex + 1` is 0, which
 // would skip the slug itself.
 const slug = args.find(
 	(arg, index) =>
-		!Str.startsWith("--")(arg) && !(descriptionIndex !== -1 && index === descriptionIndex + 1),
+		!Str.startsWith("--")(arg) && !(descriptionIndex !== -1 && index === Num.increment(descriptionIndex)),
 )
 
 if (!slug || !/^[a-z][a-z0-9]*(-[a-z0-9]+)*$/.test(slug))
@@ -87,7 +87,7 @@ const versionSource = read(`${SERVER_DIR}/local-schema-version.ts`)
 const versionMatch = /export const LOCAL_SCHEMA_VERSION = (\d+) as const/.exec(versionSource)
 if (!versionMatch) fail("could not read LOCAL_SCHEMA_VERSION")
 const from = Number(versionMatch[1])
-const to = from + 1
+const to = Num.increment(from)
 
 const snapshotPath = `${SNAPSHOT_DIR}/local-schema-v${to}.sql`
 if (existsSync(snapshotPath)) fail(`${snapshotPath} already exists; v${to} looks already bumped`)

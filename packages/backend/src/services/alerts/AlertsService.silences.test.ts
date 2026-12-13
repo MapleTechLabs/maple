@@ -1,5 +1,5 @@
 import { afterEach, assert, describe, it } from "@effect/vitest"
-import { Clock, Duration, Effect, Exit, Layer, Array as Arr } from "effect"
+import { DateTime, Clock, Duration, Effect, Exit, Layer, Array as Arr } from "effect"
 import { TestClock } from "effect/testing"
 import {
 	AlertForbiddenError,
@@ -21,7 +21,8 @@ import {
 } from "@maple/backend/testing/test-pglite"
 import { AlertSilencesService } from "./AlertSilencesService"
 import { AlertIncidentAckService } from "./AlertIncidentAckService"
-import { type AlertServices,
+import {
+	type AlertServices,
 	DEFAULT_CLOCK_EPOCH_MS,
 	adminGrants,
 	asOrgId,
@@ -41,7 +42,7 @@ afterEach(() => cleanupTestDbs(trackedDbs))
 
 const iso = Schema.decodeUnknownSync(IsoDateTimeString)
 const asRuleId = Schema.decodeUnknownSync(AlertRuleId)
-const at = (ms: number) => iso(new Date(ms).toISOString())
+const at = (ms: number) => iso(DateTime.formatIso(DateTime.makeUnsafe(ms)))
 
 const errorRateRows = (errorRate: number) => [
 	tracesRow({
@@ -192,7 +193,9 @@ describe("alert silences", () => {
 				// A delivery finishing out of order stamped the incident ahead of the next tick.
 				const later = (yield* Clock.currentTimeMillis) + 10 * 60_000
 				yield* Effect.promise(() =>
-					executeSql(testDb, "update alert_incidents set last_notified_at = $1", [new Date(later)]),
+					executeSql(testDb, "update alert_incidents set last_notified_at = $1", [
+						DateTime.toDateUtc(DateTime.makeUnsafe(later)),
+					]),
 				)
 				yield* tick(alerts)
 

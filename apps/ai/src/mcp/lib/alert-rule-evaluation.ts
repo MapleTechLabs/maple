@@ -1,5 +1,5 @@
 /** What a rule write can tell the caller about its first evaluation, from a short preview. */
-import { Clock, DateTime, Effect, Option, Schema, Array as Arr, String as Str } from "effect"
+import { Number as Num, Clock, DateTime, Effect, Option, Schema, Array as Arr, String as Str } from "effect"
 import { IsoDateTimeString } from "@maple/domain"
 import * as Policy from "@maple/domain/policy"
 import {
@@ -34,14 +34,15 @@ export const minSampleCountWarning = (
 	const below = Arr.filter(withData, (p) => p.sampleCount < minimumSampleCount)
 	if (below.length < withData.length) return null
 	const counts = Arr.map(withData, (p) => p.sampleCount)
-	const lo = Math.min(...counts)
-	const hi = Math.max(...counts)
+	const lo = Num.ReducerMin.combineAll(counts)
+	const hi = Num.ReducerMax.combineAll(counts)
 	const seen = lo === hi ? `${lo}` : `${lo}-${hi}`
 	return `minimum_sample_count is ${minimumSampleCount} but recent windows saw only ${seen} samples, so every check is skipped (below_min_samples) and the rule can never fire. Lower minimum_sample_count to ${hi} or less, or widen window_minutes.`
 }
 
 const decodeIso = Schema.decodeUnknownSync(IsoDateTimeString)
-const isoAt = (ms: number) => decodeIso(Str.replace(/\.\d{3}Z$/, "Z")(new Date(ms).toISOString()))
+const isoAt = (ms: number) =>
+	decodeIso(Str.replace(/\.\d{3}Z$/, "Z")(DateTime.formatIso(DateTime.makeUnsafe(ms))))
 const decodePreviewRequest = Schema.decodeUnknownEffect(AlertRulePreviewRequest)
 
 type PreviewOutcome = { readonly error: string } | { readonly response: AlertRulePreviewResponse }
@@ -67,7 +68,12 @@ export const firstEvaluation = Effect.fn("McpTool.alertFirstEvaluation")(functio
 	const now = yield* Clock.currentTimeMillis
 	const nextEvaluationAt = enabled
 		? DateTime.formatIso(
-				DateTime.makeUnsafe(Math.ceil((now + 1) / SCHEDULER_TICK_MS) * SCHEDULER_TICK_MS),
+				DateTime.makeUnsafe(
+					Num.multiply(
+						Math.ceil(Num.divideUnsafe(Num.increment(now), SCHEDULER_TICK_MS)),
+						SCHEDULER_TICK_MS,
+					),
+				),
 			)
 		: null
 	// An anomaly rule reads the detector's open incidents, not a query, so there is nothing to preview.
@@ -89,11 +95,11 @@ export const firstEvaluation = Effect.fn("McpTool.alertFirstEvaluation")(functio
 		}
 		return { evaluation, warnings: noWarnings }
 	}
-	const lookbackMs = Math.max(rule.windowMinutes * 6, 60) * 60_000
+	const lookbackMs = Num.multiply(Num.ReducerMax.combine(Num.multiply(rule.windowMinutes, 6), 60), 60_000)
 
 	const preview = yield* decodePreviewRequest({
 		rule,
-		startTime: isoAt(now - lookbackMs),
+		startTime: isoAt(Num.subtract(now, lookbackMs)),
 		endTime: isoAt(now),
 	}).pipe(
 		Effect.flatMap((request) => alerts.previewRule(tenant.orgId, tenant.permissions, request)),

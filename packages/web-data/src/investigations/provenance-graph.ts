@@ -24,7 +24,7 @@ import {
 	type ActionTarget,
 } from "./action-target"
 import { formatTimeInTimezone } from "@maple/ui/lib/timezone-format"
-import { Array as Arr, Option, String as Str } from "effect"
+import { Number as Num, Array as Arr, Option, String as Str } from "effect"
 
 /* -------------------------------------------------------------------------------------------------
  * Geometry
@@ -451,10 +451,10 @@ export function buildProvenanceGraph(investigation: V2Investigation, timeZone = 
 				height: ACTION_HEIGHT,
 				data: {
 					index,
-					ordinal: Str.padStart(2, "0")(String(index + 1)),
+					ordinal: Str.padStart(2, "0")(String(Num.increment(index))),
 					text: action,
 					...classifyAction(action, routingContextFromInvestigation(investigation)),
-					promise: index === actions.length - 1 ? "PULL REQ · SOON" : "AUTOFIX · SOON",
+					promise: index === Num.decrement(actions.length) ? "PULL REQ · SOON" : "AUTOFIX · SOON",
 				},
 			})),
 			ACTION_WIDTH,
@@ -491,13 +491,11 @@ export function buildProvenanceGraph(investigation: V2Investigation, timeZone = 
 	}
 	const columnHeight = (column: { nodes: Array<ProvenanceNode> }): number => {
 		const gap = isActionColumn(column) ? ACTION_GAP : COLUMN_GAP
-		return Arr.reduce(
-			column.nodes,
-			0,
-			(total, node, index) => total + node.height + (index > 0 ? gap : 0),
+		return Arr.reduce(column.nodes, 0, (total, node, index) =>
+			Num.sum(Num.sum(total, node.height), index > 0 ? gap : 0),
 		)
 	}
-	const height = Math.max(0, ...Arr.map(columns, columnHeight))
+	const height = Num.ReducerMax.combineAll([0, ...Arr.map(columns, columnHeight)])
 
 	const actionHeading = proposing
 		? `PROPOSES · ${countLabel(actions.length, "ACTION", "ACTIONS")} BY IMPACT`
@@ -511,11 +509,11 @@ export function buildProvenanceGraph(investigation: V2Investigation, timeZone = 
 	let x = 0
 	for (const column of columns) {
 		const gap = isActionColumn(column) ? ACTION_GAP : COLUMN_GAP
-		const top = (height - columnHeight(column)) / 2
+		const top = Num.divideUnsafe(Num.subtract(height, columnHeight(column)), 2)
 		let y = top
 		for (const node of column.nodes) {
 			;(node as { position: XY }).position = { x, y }
-			y += node.height + gap
+			y = Num.sum(y, Num.sum(node.height, gap))
 		}
 		// The actions column carries its count as a heading; the spine columns say
 		// what they are on the node itself.
@@ -525,13 +523,13 @@ export function buildProvenanceGraph(investigation: V2Investigation, timeZone = 
 			headings.push({
 				id: `heading-${kind}`,
 				type: "heading",
-				position: { x, y: top - HEADING_OFFSET },
+				position: { x, y: Num.subtract(top, HEADING_OFFSET) },
 				width: column.width,
 				height: HEADING_HEIGHT,
 				data: { text },
 			})
 		}
-		x += column.width + GUTTER
+		x = Num.sum(x, Num.sum(column.width, GUTTER))
 	}
 
 	const openedMs = toEpochMs(investigation.created_at)
@@ -539,7 +537,7 @@ export function buildProvenanceGraph(investigation: V2Investigation, timeZone = 
 	return {
 		nodes: [...headings, ...Arr.flatMap(columns, (column) => column.nodes)],
 		edges: Arr.map(edges, (edge) => (liveIds.has(edge.target) ? { ...edge, live: true } : edge)),
-		width: Math.max(0, x - GUTTER),
+		width: Num.ReducerMax.combine(0, Num.subtract(x, GUTTER)),
 		height,
 		actionHeading,
 		caption: caption(investigation, timeZone),
@@ -611,7 +609,7 @@ const elapsedLabel = (investigation: V2Investigation): string | null => {
 	if (!endedAt) return null
 	const endMs = toEpochMs(endedAt)
 	if (!Number.isFinite(openedMs) || !Number.isFinite(endMs) || endMs < openedMs) return null
-	const elapsed = splitDuration(endMs - openedMs)
+	const elapsed = splitDuration(Num.subtract(endMs, openedMs))
 	return `${elapsed.value}${elapsed.unit}`
 }
 

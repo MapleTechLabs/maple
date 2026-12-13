@@ -12,11 +12,11 @@ import {
 	mapGcpTimeSeries,
 	type GcpTopGroup,
 } from "./mapping"
-import { Array as Arr, Option } from "effect"
+import { DateTime, Array as Arr, Option } from "effect"
 
 const startMs = Date.UTC(2026, 9, 8, 12, 0, 0)
 const endMs = startMs + 5 * 60_000
-const at = (minutes: number) => new Date(startMs + minutes * 60_000).toISOString()
+const at = (minutes: number) => DateTime.formatIso(DateTime.makeUnsafe(startMs + minutes * 60_000))
 
 const find = (type: string): { readonly group: GcpMetricGroup; readonly metric: GcpMetric } => {
 	for (const group of GCP_METRIC_GROUPS) {

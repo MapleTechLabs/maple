@@ -11,17 +11,17 @@ import {
 	type FunnelSessionDimension as FunnelSessionDimensionType,
 	type FunnelStep as FunnelStepType,
 } from "@maple/query-model"
-import { Array as Arr, String as Str } from "effect"
+import { Number as Num, Array as Arr, String as Str } from "effect"
 
 export const DEFAULT_FUNNEL_KEY_BY: FunnelKeyByType = "person"
 
-export const DEFAULT_FUNNEL_WINDOW_SECONDS = 24 * 3600
+export const DEFAULT_FUNNEL_WINDOW_SECONDS = Num.multiply(24, 3600)
 
 export const FUNNEL_WINDOW_OPTIONS: ReadonlyArray<{ readonly value: number; readonly label: string }> = [
 	{ value: 3600, label: "1 hour" },
-	{ value: 24 * 3600, label: "24 hours" },
-	{ value: 7 * 24 * 3600, label: "7 days" },
-	{ value: 30 * 24 * 3600, label: "30 days" },
+	{ value: Num.multiply(24, 3600), label: "24 hours" },
+	{ value: Num.multiply(Num.multiply(7, 24), 3600), label: "7 days" },
+	{ value: Num.multiply(Num.multiply(30, 24), 3600), label: "30 days" },
 ]
 
 export const FUNNEL_KEY_BY_OPTIONS: ReadonlyArray<{

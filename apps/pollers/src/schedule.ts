@@ -1,4 +1,4 @@
-import { Array as Arr, Duration, Record as Rec } from "effect"
+import { Number as Num, Array as Arr, Duration, Record as Rec } from "effect"
 
 /**
  * The third-party integration poller, sync and digest schedule. Split out of `apps/alerting`
@@ -98,7 +98,7 @@ export const clampDeadlineMs = (cron: string, requestedMs: number | undefined): 
 	const maxMs = deadlineMsFor(cron)
 	if (requestedMs === undefined) return maxMs
 	if (!Number.isFinite(requestedMs)) return 0
-	return Math.max(0, Math.min(maxMs, Math.floor(requestedMs)))
+	return Num.ReducerMax.combine(0, Num.ReducerMin.combine(maxMs, Math.floor(requestedMs)))
 }
 
 /**
@@ -109,6 +109,9 @@ export const clampDeadlineMs = (cron: string, requestedMs: number | undefined): 
 export const remainingDeadlineMs = (cron: string, fireStartedAtMs: number, nowMs: number): number => {
 	const maxMs = deadlineMsFor(cron)
 	if (maxMs <= 0) return 0
-	const elapsedMs = Math.max(0, nowMs - fireStartedAtMs)
-	return Math.max(0, Math.min(maxMs, Math.floor(maxMs - elapsedMs)))
+	const elapsedMs = Num.ReducerMax.combine(0, Num.subtract(nowMs, fireStartedAtMs))
+	return Num.ReducerMax.combine(
+		0,
+		Num.ReducerMin.combine(maxMs, Math.floor(Num.subtract(maxMs, elapsedMs))),
+	)
 }

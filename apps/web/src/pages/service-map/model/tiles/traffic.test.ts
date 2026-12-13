@@ -1,4 +1,4 @@
-import { Array as Arr } from "effect"
+import { Number as Num, Array as Arr } from "effect"
 import * as THREE from "three"
 import { describe, expect, it } from "vitest"
 import { tilePalette } from "./palette"
@@ -30,7 +30,7 @@ const whereOn = (fleet: ReturnType<typeof makeTraffic>, linkId: string, z: numbe
 	)
 
 const runFor = (fleet: ReturnType<typeof makeTraffic>, seconds: number) =>
-	Arr.forEach(Arr.range(1, Math.round(seconds / 0.05)), () => fleet.frame(0.05, true))
+	Arr.forEach(Arr.range(1, Num.round(seconds / 0.05, 0)), () => fleet.frame(0.05, true))
 
 describe("traffic", () => {
 	const traffic = () => makeTraffic([route("a>b", "cart", 0), route("c>d", "train", 5)], tilePalette(false))
@@ -80,13 +80,13 @@ describe("a round trip", () => {
 			return at
 		})
 		expect(Arr.every(seen, (at) => at.length > 0)).toBe(true)
-		const farthest = Math.max(...Arr.flatMap(seen, (at) => [...at]))
+		const farthest = Num.ReducerMax.combineAll(Arr.flatMap(seen, (at) => [...at]))
 		expect(farthest).toBeGreaterThan(9.5)
 		// It is back where it started after a lap, without jumping there.
 		const steps = Arr.map(Arr.zip(seen, Arr.drop(seen, 1)), ([before, after]) =>
 			Math.abs((before[0] ?? 0) - (after[0] ?? 0)),
 		)
-		expect(Math.max(...steps)).toBeLessThan(1.5)
+		expect(Num.ReducerMax.combineAll(steps)).toBeLessThan(1.5)
 	})
 
 	it("runs a train to the far station and back again in reverse, never gone", () => {
@@ -100,19 +100,19 @@ describe("a round trip", () => {
 				atBuffer.ever = atBuffer.ever || fleet.under(down(10, 5)) !== null
 				runFor(fleet, 0.25)
 			})
-			return Math.max(...at, -1)
+			return Num.ReducerMax.combineAll([...at, -1])
 		})
 		expect(Arr.every(noses, (nose) => nose >= 0)).toBe(true)
 		// It pulls up short of the far buffer instead of running into it.
 		expect(atBuffer.ever).toBe(false)
-		const turned = noses.indexOf(Math.max(...noses))
-		expect(Math.max(...noses)).toBeGreaterThan(9.5)
+		const turned = noses.indexOf(Num.ReducerMax.combineAll(noses))
+		expect(Num.ReducerMax.combineAll(noses)).toBeGreaterThan(9.5)
 		// After the far station it comes home, and it never jumps: it tops out at a unit a second.
-		expect(Math.min(...Arr.drop(noses, turned))).toBeLessThan(2.5)
+		expect(Num.ReducerMin.combineAll(Arr.drop(noses, turned))).toBeLessThan(2.5)
 		const steps = Arr.map(Arr.zip(noses, Arr.drop(noses, 1)), ([before, after]) =>
 			Math.abs(before - after),
 		)
-		expect(Math.max(...steps)).toBeLessThan(1.5)
+		expect(Num.ReducerMax.combineAll(steps)).toBeLessThan(1.5)
 	})
 
 	it("keeps its trains where they are when only the selection changes", () => {
@@ -121,7 +121,9 @@ describe("a round trip", () => {
 		const before = whereOn(fleet, "c>d", 5)
 		fleet.setRunning(() => false)
 		fleet.frame(0.05, true)
-		expect(Math.abs(Math.max(...whereOn(fleet, "c>d", 5)) - Math.max(...before))).toBeLessThan(0.2)
+		expect(
+			Math.abs(Num.ReducerMax.combineAll(whereOn(fleet, "c>d", 5)) - Num.ReducerMax.combineAll(before)),
+		).toBeLessThan(0.2)
 	})
 
 	it("holds one train at its signal while another is on the track they share", () => {
@@ -151,7 +153,9 @@ describe("a round trip", () => {
 		const fleet = makeTraffic([route("c>d", "train", 5, 3)], tilePalette(false))
 		const at = whereOn(fleet, "c>d", 5)
 		// Engine and three wagons span three couplings.
-		expect(Math.max(...at) - Math.min(...at)).toBeGreaterThan(COUPLING * 3 - 0.1)
+		expect(Num.ReducerMax.combineAll(at) - Num.ReducerMin.combineAll(at)).toBeGreaterThan(
+			COUPLING * 3 - 0.1,
+		)
 	})
 
 	it("leaves a line too short for its train without one", () => {

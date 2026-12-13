@@ -27,7 +27,7 @@ import { ControlledToggleGroup, type ControlledToggleGroupItem } from "@maple/vi
 import { Typography } from "@maple/views/kit/Typography"
 import type { IconName } from "@maple/views/kit/icon.helpers"
 import { typographyClass } from "@maple/views/kit/typography.helpers"
-import { Array as Arr, Record as Rec, String as Str } from "effect"
+import { Number as Num, Array as Arr, Record as Rec, String as Str } from "effect"
 import * as AsyncData from "@maple/views/data/async-data"
 import { AppRoute, hrefOf } from "../../../route"
 import { MARKER_SOFT, MARKER_TEXT } from "../recording/replay-meta"
@@ -462,7 +462,7 @@ const traceListRow = (h: H, model: RailView, summary: TraceSummary) => {
 							isError ? "font-semibold text-severity-error" : "text-muted-foreground",
 						),
 					)
-					.children(formatNetDuration(Math.round(summary.durationMs))),
+					.children(formatNetDuration(Num.round(summary.durationMs, 0))),
 			),
 			HStack(h, { gap: "2", align: "center", className: "pl-12.5" }).children(
 				Typography(h, { size: "2xs", tone: "muted", truncate: true, className: "min-w-0" }).children(
@@ -542,7 +542,7 @@ const railView = (h: H, model: RailView, session: ReplayDetail) =>
 		.class(
 			cn(
 				"flex min-h-0 flex-col overflow-hidden border-border bg-card",
-				"shrink-0 border-t max-lg:h-96 lg:w-84 lg:border-t-0 lg:border-l",
+				"shrink-0 border-t max-lg:h-[min(36dvh,24rem)] lg:w-84 lg:border-t-0 lg:border-l",
 			),
 		)
 		.children(

@@ -3,7 +3,7 @@
 import type { Html } from "effect/ui/html"
 import { TONE_FILL } from "@maple/ui/lib/tone"
 import { cn } from "@maple/ui/lib/utils"
-import { Array as Arr } from "effect"
+import { Number as Num, Array as Arr } from "effect"
 import {
 	type BarSegment,
 	type LevelRamp,
@@ -37,7 +37,7 @@ export { barFillClass, type BarSegment, type LevelRamp, type MeterOptions } from
 
 export const Meter = <M>(h: Html.H<M>, options: MeterOptions) => {
 	const max = options.max ?? 1
-	const fraction = max > 0 ? options.value / max : 0
+	const fraction = max > 0 ? Num.divideUnsafe(options.value, max) : 0
 	const label = options.label
 	const isNamed = label !== undefined && label !== ""
 	return h.div
@@ -83,7 +83,9 @@ export type SegmentedBarOptions = Readonly<{
 
 /** Stacked composition bar: each segment's width is its share of the total. */
 export const SegmentedBar = <M>(h: Html.H<M>, options: SegmentedBarOptions) => {
-	const sum = options.total ?? Arr.reduce(options.segments, 0, (acc, s) => acc + Math.max(0, s.value))
+	const sum =
+		options.total ??
+		Arr.reduce(options.segments, 0, (acc, s) => Num.sum(acc, Num.ReducerMax.combine(0, s.value)))
 	const label = options.label
 	const isNamed = label !== undefined && label !== ""
 	return h.div
@@ -118,7 +120,7 @@ export const BackdropBar = <M>(
 	}>,
 ) => {
 	const max = options.max ?? 1
-	const width = widthPercent(max > 0 ? options.value / max : 0, 0)
+	const width = widthPercent(max > 0 ? Num.divideUnsafe(options.value, max) : 0, 0)
 	if (width === 0) return null
 	return h.div.attrs({
 		"aria-hidden": "true",

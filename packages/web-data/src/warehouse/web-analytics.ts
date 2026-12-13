@@ -3,7 +3,7 @@
 // packages/query-engine/src/ch/queries/web-analytics.ts for why the page reads
 // two tables and what each half covers.
 
-import { Effect, Schema } from "effect"
+import { Number as Num, Effect, Schema } from "effect"
 import {
 	WebAnalyticsAiCrawlersRequest,
 	WebAnalyticsAiReferralsRequest,
@@ -200,7 +200,7 @@ export interface WebAnalyticsBreakdowns {
 }
 
 const ratio = (numerator: number, denominator: number): number =>
-	denominator > 0 ? numerator / denominator : 0
+	denominator > 0 ? Num.divideUnsafe(numerator, denominator) : 0
 
 export function getWebAnalyticsSummary({ data }: { data: GetWebAnalyticsSummaryInput }) {
 	return getWebAnalyticsSummaryEffect({ data })
@@ -227,7 +227,8 @@ const getWebAnalyticsSummaryEffect = Effect.fn("QueryEngine.getWebAnalyticsSumma
 	return {
 		...row,
 		coverage: ratio(row.identifiedSessions, row.sessions),
-		bounceRate: row.identifiedSessions > 0 ? row.bouncedSessions / row.identifiedSessions : null,
+		bounceRate:
+			row.identifiedSessions > 0 ? Num.divideUnsafe(row.bouncedSessions, row.identifiedSessions) : null,
 		botShare: partitioned ? null : ratio(row.botSessions, row.sessions),
 	} satisfies WebAnalyticsSummary
 })

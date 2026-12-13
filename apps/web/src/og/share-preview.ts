@@ -19,7 +19,7 @@
  * generic Maple card is a worse preview; a rewrite that throws is a broken
  * dashboard, and the page is what people actually came for.
  */
-import { Effect, Option, Schema, Stream, Array as Arr, String as Str } from "effect"
+import { Number as Num, Effect, Option, Schema, Stream, Array as Arr, String as Str } from "effect"
 import { type HttpClient, HttpClientResponse } from "effect/http"
 import { ShareOgCardResponse, ShareOgMetaResponse } from "@maple/domain/http"
 import { ogCardNode } from "./card"
@@ -220,7 +220,7 @@ export const shareOgMetaRewriter = (meta: ShareOgMeta, origin: string): Rewriter
 }
 
 /** Big enough for a 30px avatar at 2×; anything larger is not a logo. */
-const MAX_LOGO_BYTES = 512 * 1024
+const MAX_LOGO_BYTES = Num.multiply(512, 1024)
 
 const tooLarge = () => new OrgLogoRejectedError({ message: `The org logo is over ${MAX_LOGO_BYTES} bytes` })
 
@@ -230,10 +230,10 @@ const readCapped = <E>(body: Stream.Stream<Uint8Array, E>, limit: number) =>
 		body,
 		() => ({ total: 0, chunks: Arr.empty<Uint8Array>() }),
 		(acc, chunk) =>
-			acc.total + chunk.byteLength > limit
+			Num.sum(acc.total, chunk.byteLength) > limit
 				? Effect.fail(tooLarge())
 				: Effect.succeed({
-						total: acc.total + chunk.byteLength,
+						total: Num.sum(acc.total, chunk.byteLength),
 						chunks: Arr.append(acc.chunks, chunk),
 					}),
 	).pipe(
@@ -241,7 +241,7 @@ const readCapped = <E>(body: Stream.Stream<Uint8Array, E>, limit: number) =>
 			const data = new Uint8Array(total)
 			Arr.reduce(chunks, 0, (offset, chunk) => {
 				data.set(chunk, offset)
-				return offset + chunk.byteLength
+				return Num.sum(offset, chunk.byteLength)
 			})
 			return data
 		}),

@@ -15,7 +15,7 @@ import { HStack } from "@maple/views/kit/Stack"
 import { StatusDot } from "@maple/views/kit/StatusDot"
 import { Typography } from "@maple/views/kit/Typography"
 import { styleText } from "@maple/views/kit/style-text"
-import { Array as Arr, Option } from "effect"
+import { Number as Num, Array as Arr, Option } from "effect"
 import type { AccountTone, CloudflareAccount } from "../model/cloudflare/accounts"
 import { heroFieldChipClass } from "../../infra/model/kit/hero-chip"
 import { HeroFieldChipParts } from "../../../kit/InfraIntegrationParts"
@@ -132,7 +132,7 @@ export const AccountsStrip = <M>(
 						h.span.class("block h-full rounded-full bg-foreground-subtle").attr(
 							"style",
 							styleText({
-								width: `${Math.max(fraction * 100, fraction > 0 ? 1.5 : 0)}%`,
+								width: `${Num.ReducerMax.combine(Num.multiply(fraction, 100), fraction > 0 ? 1.5 : 0)}%`,
 							}),
 						),
 					),

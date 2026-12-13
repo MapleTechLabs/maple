@@ -9,7 +9,7 @@ import { InlineCode } from "@maple/views/kit/InlineCode"
 import { Skeleton } from "@maple/views/kit/Skeleton"
 import { VStack } from "@maple/views/kit/Stack"
 import { styleText } from "@maple/views/kit/style-text"
-import { Array as Arr, String as Str } from "effect"
+import { Number as Num, Array as Arr, String as Str } from "effect"
 import { DashboardPage } from "../../../kit/DashboardPage"
 import { DetailTitle, DetailTitleSkeleton } from "../../../kit/DetailHeader"
 import { ResourceNotFound } from "../../../kit/ResourceNotFound"
@@ -36,7 +36,7 @@ const editorSkeleton = (h: H) =>
 				VStack(h, { gap: "4", className: "max-w-md" }).children(
 					Arr.map([1, 2, 3, 4], (index) =>
 						VStack(h, { gap: "1.5", className: "animate-tile-in motion-reduce:animate-none" })
-							.attr("style", styleText({ animationDelay: `${index * 40}ms` }))
+							.attr("style", styleText({ animationDelay: `${Num.multiply(index, 40)}ms` }))
 							.children(
 								Skeleton(h, { className: "h-3 w-20" }),
 								Skeleton(h, { className: "h-9 w-full" }),

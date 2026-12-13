@@ -9,7 +9,7 @@ import { formatExactCount } from "@maple/views/lib/locale"
 import { StatRail, StatRailItem } from "../../kit/StatRail"
 import { IssueMessage } from "./messages"
 import type { IssueModel } from "./messages"
-import { Array as Arr, Option, String as Str } from "effect"
+import { Number as Num, Array as Arr, Option, String as Str } from "effect"
 import { stripClass } from "@maple/views/kit/rule.helpers"
 import { DisclosureStrip, MonospaceBlock } from "../../kit/DisclosureStrip"
 import type { SymbolicatedStack } from "@maple/domain/errors/js-stack"
@@ -254,7 +254,7 @@ const stamp = <M>(h: Html.H<M>, iso: string, inputs: StatInputs) =>
 /** Below this the window's tail has dropped to under half its usual rate. */
 const FADE_THRESHOLD = 0.5
 
-const about = (value: number): string => `~${formatNumber(Math.max(1, Math.round(value)))}`
+const about = (value: number): string => `~${formatNumber(Num.ReducerMax.combine(1, Num.round(value, 0)))}`
 
 /**
  * A surge in counts: the recent rate against the window's average. The header's badge already
@@ -262,8 +262,8 @@ const about = (value: number): string => `~${formatNumber(Math.max(1, Math.round
  */
 const surgeLine = (inputs: StatInputs, surge: number): string => {
 	if (inputs.buckets === null || inputs.buckets.count === 0) return `${surge.toFixed(1)}x the usual rate`
-	const usual = inputs.buckets.total / inputs.buckets.count
-	return `${about(usual * surge)}/${inputs.buckets.label} now, ${about(usual)} usual`
+	const usual = Num.divideUnsafe(inputs.buckets.total, inputs.buckets.count)
+	return `${about(Num.multiply(usual, surge))}/${inputs.buckets.label} now, ${about(usual)} usual`
 }
 
 /** What the window's tail says about the trend; nothing when there is too little to say. */

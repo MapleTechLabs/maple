@@ -43,4 +43,11 @@ describe("hysteresisConfigFor", () => {
 	it("still resolves a recovered outage on the first healthy tick, even after reopens", () => {
 		for (const reopens of [0, 1, 5]) expect(healthyTicksToResolve("throughput", reopens)).toBe(1)
 	})
+
+	it("holds re-opens off for three hours after a resolve", () => {
+		// One blip stays in the 60-minute window for an hour; a one-hour cooldown reopened a third of incidents.
+		for (const signal of ["latency_p95", "throughput"] as const) {
+			expect(hysteresisConfigFor(signal, 0).cooldownMs).toBe(3 * 60 * 60 * 1000)
+		}
+	})
 })

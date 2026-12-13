@@ -1,7 +1,7 @@
 // Effect UI is a public preview: every API is experimental by design here.
 // @effect-diagnostics experimentalApiUsage:off
 /** `/quick-start`'s props and Model, and the progress rules its update follows. */
-import { Array as Arr, Schema } from "effect"
+import { Number as Num, Array as Arr, Schema } from "effect"
 import {
 	isQuickStartFinished,
 	QuickStartState,
@@ -148,7 +148,7 @@ export const needsOwnServices = (
 	isTracing(connect) &&
 	!hasConnectArrived(connect, live, platforms) &&
 	// Only the first read skips the interval: one in flight or failed waits its turn like any other.
-	(AsyncData.isIdle(live) || connect.polls % OWN_SERVICES_EVERY === 0)
+	(AsyncData.isIdle(live) || Num.remainder(connect.polls, OWN_SERVICES_EVERY) === 0)
 
 /** Polls a first read may take before the step stops waiting on it (about ten seconds). */
 const PENDING_POLLS = 3

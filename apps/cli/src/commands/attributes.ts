@@ -1,7 +1,7 @@
 import * as Command from "effect/cli/Command"
 import * as Argument from "effect/cli/Argument"
 import * as Flag from "effect/cli/Flag"
-import { Effect, Option } from "effect"
+import { Effect } from "effect"
 import * as f from "../lib/flags"
 import { printResult } from "../lib/output"
 import { describeWindow, resolveRangeChecked } from "../core/time"
@@ -40,8 +40,8 @@ const keys = Command.make("keys", {
 			const range = yield* resolveRangeChecked(a)
 			const result = yield* Ops.attributeKeys({
 				source: a.source,
-				scope: Option.getOrUndefined(a.scope),
-				service: Option.getOrUndefined(a.service),
+				scope: a.scope,
+				service: a.service,
 				range,
 				limit: a.limit,
 			})
@@ -71,8 +71,8 @@ const values = Command.make("values", {
 			const result = yield* Ops.attributeValues({
 				key: a.key,
 				source: a.source,
-				scope: Option.getOrUndefined(a.scope),
-				service: Option.getOrUndefined(a.service),
+				scope: a.scope,
+				service: a.service,
 				range,
 				limit: a.limit,
 			})

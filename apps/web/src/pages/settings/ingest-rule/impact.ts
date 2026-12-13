@@ -1,6 +1,6 @@
 import type { V2IngestRule, V2IngestRuleStats } from "@maple/domain/http/v2"
 import { formatNumber, formatStorageBytes } from "@maple/ui/lib/format"
-import { Array as Arr, DateTime, Option, Schema } from "effect"
+import { Number as Num, Array as Arr, DateTime, Option, Schema } from "effect"
 
 // What a rule did, in words and per hour, from the gateway's per-rule counts.
 
@@ -15,7 +15,7 @@ const HOUR_MS = 3_600_000
 const hourOf = (timestamp: string): number =>
 	Option.match(DateTime.make(timestamp), {
 		onNone: () => Number.NaN,
-		onSome: (time) => Math.floor(DateTime.toEpochMillis(time) / HOUR_MS),
+		onSome: (time) => Math.floor(Num.divideUnsafe(DateTime.toEpochMillis(time), HOUR_MS)),
 	})
 
 export type Effect = "drop" | "redact" | "parse"
@@ -76,13 +76,15 @@ export const detail = (effect: Effect, counts: RuleCounts): string => {
 
 /** Sums of `size` consecutive values: 168 hours as 28 six-hour bars. */
 export const bucketed = (values: ReadonlyArray<number>, size: number): ReadonlyArray<number> =>
-	Arr.map(Arr.chunksOf(values, size), (chunk) => Arr.reduce(chunk, 0, (total, value) => total + value))
+	Arr.map(Arr.chunksOf(values, size), (chunk) =>
+		Arr.reduce(chunk, 0, (total, value) => Num.sum(total, value)),
+	)
 
 /** The UTC hour holding the last instant before an exclusive end. */
 const lastHourOf = (timestamp: string): number =>
 	Option.match(DateTime.make(timestamp), {
 		onNone: () => Number.NaN,
-		onSome: (time) => Math.floor((DateTime.toEpochMillis(time) - 1) / HOUR_MS),
+		onSome: (time) => Math.floor(Num.divideUnsafe(Num.decrement(DateTime.toEpochMillis(time)), HOUR_MS)),
 	})
 
 /**
@@ -90,10 +92,12 @@ const lastHourOf = (timestamp: string): number =>
  * that starts mid-hour would leave out that hour's bucket entirely.
  */
 export const hourWindow = (nowMs: number, hours: number) => {
-	const endMs = (Math.floor(nowMs / HOUR_MS) + 1) * HOUR_MS
+	const endMs = Num.multiply(Num.increment(Math.floor(Num.divideUnsafe(nowMs, HOUR_MS))), HOUR_MS)
 	return {
-		start_time: new Date(endMs - hours * HOUR_MS).toISOString(),
-		end_time: new Date(endMs).toISOString(),
+		start_time: DateTime.formatIso(
+			DateTime.makeUnsafe(Num.subtract(endMs, Num.multiply(hours, HOUR_MS))),
+		),
+		end_time: DateTime.formatIso(DateTime.makeUnsafe(endMs)),
 	}
 }
 
@@ -112,7 +116,10 @@ export const hourlySeries = (
 			(entry) => [hourOf(entry.bucket), pick(entry)],
 		),
 	)
-	return Arr.makeBy(hours, (index) => byHour.get(lastHour - hours + 1 + index) ?? 0)
+	return Arr.makeBy(
+		hours,
+		(index) => byHour.get(Num.sum(Num.increment(Num.subtract(lastHour, hours)), index)) ?? 0,
+	)
 }
 
 export const ImpactWindow = Schema.Literals(["24h", "7d"])

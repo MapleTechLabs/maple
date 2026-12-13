@@ -209,7 +209,7 @@ export class InvestigationService extends Context.Service<InvestigationService, 
 
 			const dbExecute = makeDbExecute(database, "InvestigationService", makePersistenceError)
 
-			const iso = (ms: number) => decodeIsoSync(new Date(ms).toISOString())
+			const iso = (ms: number) => decodeIsoSync(DateTime.formatIso(DateTime.makeUnsafe(ms)))
 
 			const fallbackSnapshot = (subject: InvestigationSubject) =>
 				new InvestigationSubjectSnapshot({

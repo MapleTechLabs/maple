@@ -17,7 +17,7 @@ import {
 	V2ErrorIssueDetail,
 	type V2Investigation,
 } from "@maple/domain/http/v2"
-import { Array as Arr, Schema, String as Str } from "effect"
+import { Number as Num, DateTime, Array as Arr, Schema, String as Str } from "effect"
 import { anomalyIncident } from "../anomalies/fixture-wire"
 import { hubInvestigation } from "../errors/hub-fixture-wire"
 
@@ -26,21 +26,27 @@ export const ISSUE_ID = Schema.decodeSync(ErrorIssueId)(ISSUE_UUID)
 export const ISSUE_PUBLIC_ID = encodePublicId("iss", ISSUE_UUID)
 /** 2026-11-01 12:00 UTC: the window's end and the page's clock. */
 export const ISSUE_NOW = Date.UTC(2026, 10, 1, 12)
-const WINDOW_MS = 12 * 60 * 60 * 1000
+const WINDOW_MS = Num.multiply(Num.multiply(Num.multiply(12, 60), 60), 1000)
 const BUCKETS = 48
-const BUCKET_MS = WINDOW_MS / BUCKETS
+const BUCKET_MS = Num.divideUnsafe(WINDOW_MS, BUCKETS)
 
-const warehouseTime = (ms: number) => Str.replace("T", " ")(Str.slice(0, 19)(new Date(ms).toISOString()))
+const warehouseTime = (ms: number) =>
+	Str.replace("T", " ")(Str.slice(0, 19)(DateTime.formatIso(DateTime.makeUnsafe(ms))))
 /** The default 12h window, in warehouse format (UTC). */
 export const ISSUE_WINDOW = {
-	startTime: warehouseTime(ISSUE_NOW - WINDOW_MS),
+	startTime: warehouseTime(Num.subtract(ISSUE_NOW, WINDOW_MS)),
 	endTime: warehouseTime(ISSUE_NOW),
 }
 
 /** A low steady rate that climbs into a surge over the last two hours. */
 const timeseries = Arr.makeBy(BUCKETS, (i) => ({
-	bucket: new Date(ISSUE_NOW - WINDOW_MS + i * BUCKET_MS).toISOString(),
-	count: i < 40 ? 4 + ((i * 7) % 9) : 30 + (i - 40) * 22,
+	bucket: DateTime.formatIso(
+		DateTime.makeUnsafe(Num.sum(Num.subtract(ISSUE_NOW, WINDOW_MS), Num.multiply(i, BUCKET_MS))),
+	),
+	count:
+		i < 40
+			? Num.sum(4, Num.remainder(Num.multiply(i, 7), 9))
+			: Num.sum(30, Num.multiply(Num.subtract(i, 40), 22)),
 }))
 
 const SAMPLE_USERS = ["usr_8f2k1", "usr_02mxq", null, "usr_tl91c", "usr_8f2k1"]
@@ -81,15 +87,17 @@ const BASE = {
 	merged_pull_request_count: 0,
 	timeseries,
 	sample_traces: Arr.map([3, 9, 14, 26, 41, 55, 63], (minutesAgo, i) => ({
-		trace_id: `4bf92f3577b34da6a3ce929d0e0e47${Str.padStart(2, "0")(String(36 + i))}`,
+		trace_id: `4bf92f3577b34da6a3ce929d0e0e47${Str.padStart(2, "0")(String(Num.sum(36, i)))}`,
 		span_id: `00f067aa0ba902b${i}`,
 		service_name: "subscriptions-api",
-		timestamp: new Date(ISSUE_NOW - minutesAgo * 60_000).toISOString(),
+		timestamp: DateTime.formatIso(
+			DateTime.makeUnsafe(Num.subtract(ISSUE_NOW, Num.multiply(minutesAgo, 60_000))),
+		),
 		exception_message: "Cannot read properties of undefined (reading 'plan')",
-		duration_micros: 18_400 + i * 2_100,
+		duration_micros: Num.sum(18_400, Num.multiply(i, 2_100)),
 		deployment_environment: i === 3 ? "staging" : "production",
 		service_version: i < 3 ? "2026.11.01-4f1c2a9" : "2026.10.30-b81e0d4",
-		user_id: SAMPLE_USERS[i % SAMPLE_USERS.length] ?? null,
+		user_id: SAMPLE_USERS[Num.remainder(i, SAMPLE_USERS.length)] ?? null,
 	})),
 	incidents: [
 		{
@@ -329,8 +337,8 @@ export const AFFECTED_USERS = new ErrorIssueAffectedUsersResponse({
 	hits: 1_200,
 	users: Arr.map(["usr_8f2k1", "usr_02mxq", "usr_tl91c"], (userId, i) => ({
 		userId,
-		hits: 42 - i * 11,
-		lastSeenMs: ISSUE_NOW - (i + 1) * 300_000,
+		hits: Num.subtract(42, Num.multiply(i, 11)),
+		lastSeenMs: Num.subtract(ISSUE_NOW, Num.multiply(Num.increment(i), 300_000)),
 	})),
 	attributed: true,
 })
@@ -522,6 +530,7 @@ const repository = (name: string, index: number) => ({
 	trackedBranch: "main",
 	branches: [{ name: "main", isDefault: true }],
 	prReviewEnabled: false,
+	pullRequestsOpened7d: 0,
 })
 
 export const GITHUB_CONNECTED = Schema.decodeUnknownSync(GithubIntegrationStatus)({
@@ -562,7 +571,7 @@ export const VCS_PULL_REQUESTS = Schema.decodeSync(VcsPullRequestsResponse)({
 			headRef: "fix/trial-plan",
 			baseRef: "main",
 			isDraft: false,
-			updatedAtMs: ISSUE_NOW - 3_600_000,
+			updatedAtMs: Num.subtract(ISSUE_NOW, 3_600_000),
 			mergedAtMs: null,
 			mergeCommitSha: null,
 		},
@@ -575,8 +584,8 @@ export const VCS_PULL_REQUESTS = Schema.decodeSync(VcsPullRequestsResponse)({
 			headRef: "perf/catalog-cache",
 			baseRef: "main",
 			isDraft: false,
-			updatedAtMs: ISSUE_NOW - 86_400_000,
-			mergedAtMs: ISSUE_NOW - 86_400_000,
+			updatedAtMs: Num.subtract(ISSUE_NOW, 86_400_000),
+			mergedAtMs: Num.subtract(ISSUE_NOW, 86_400_000),
 			mergeCommitSha: "4f1c2a9",
 		},
 	],

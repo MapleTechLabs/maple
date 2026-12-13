@@ -2,7 +2,7 @@ import { readFileSync } from "node:fs"
 import { deserialize } from "node:v8"
 import { PGlite } from "@electric-sql/pglite"
 import { EdgeCacheService, makeEdgeCacheService, makeMemoryBackend } from "@maple/cache"
-import { Effect, Layer, Option, Schema, Tracer, Array as Arr, String as Str } from "effect"
+import { Number as Num, Effect, Layer, Option, Schema, Tracer, Array as Arr, String as Str } from "effect"
 import * as SecureRandom from "effect/crypto/SecureRandom"
 import { inject } from "vitest"
 
@@ -51,7 +51,7 @@ const assertNoDateParams = (sql: string, params: unknown[] | undefined): void =>
 	const index = Arr.findFirstIndex(params ?? [], (param) => param instanceof Date)
 	if (Option.isNone(index)) return
 	throw new Error(
-		`Bound a Date as param $${index.value + 1}: raw \`sql\` fragments have no column type to serialize it. ` +
+		`Bound a Date as param $${Num.increment(index.value)}: raw \`sql\` fragments have no column type to serialize it. ` +
 			`Interpolate an ISO string (msToSqlTimestamp) into raw \`sql\` templates instead.\n${sql}`,
 	)
 }
@@ -153,7 +153,7 @@ export const makeSwitchableDatabase = (db: TestDb) => {
 		Database,
 		Effect.map(Database, (real): DatabaseApi => ({
 			execute: (fn) => {
-				state.calls += 1
+				state.calls = Num.increment(state.calls)
 				const call = state.calls
 				if (state.stalled) return Effect.never
 				return state.down

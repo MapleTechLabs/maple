@@ -1,4 +1,4 @@
-import { Array as Arr, Effect } from "effect"
+import { Number as Num, Array as Arr, Effect } from "effect"
 import { DataSourceLimitError, type QueryPlanSummary } from "@maple/domain/data-sources"
 import { MAX_TIME_BUCKETS } from "../limits"
 import type { QueryRequest } from "../port"
@@ -102,13 +102,16 @@ export const planResourceQuery = (
 		}
 		const bucketCalls = buckets
 		const width = describeGranularity(window.granularitySeconds)
-		const scanPages = Math.max(
+		const scanPages = Num.ReducerMax.combine(
 			0,
-			Math.min(limits.maxCalls - 1, Math.ceil(limits.maxScanRows / def.pageSize)),
+			Num.ReducerMin.combine(
+				Num.decrement(limits.maxCalls),
+				Math.ceil(Num.divideUnsafe(limits.maxScanRows, def.pageSize)),
+			),
 		)
-		const countsFit = bucketCalls <= limits.maxCalls - 1
+		const countsFit = bucketCalls <= Num.decrement(limits.maxCalls)
 		if (!countsFit && scanPages < 1) return Effect.fail(tooManyBuckets(query, request, bucketCalls))
-		const calls = 1 + (countsFit ? bucketCalls : scanPages)
+		const calls = Num.sum(1, countsFit ? bucketCalls : scanPages)
 		return Effect.succeed({
 			plan: {
 				_tag: "count",
@@ -120,7 +123,7 @@ export const planResourceQuery = (
 				_tag: "resource",
 				strategy: "count",
 				calls,
-				maxRows: scanPages * def.pageSize,
+				maxRows: Num.multiply(scanPages, def.pageSize),
 				description:
 					`One total call over the window, then whichever needs fewer calls: reading the matching ${def.noun.many} ` +
 					`(up to ${scanPages} pages) and grouping them per ${width} in Maple, or one total call per ${width} bucket of ` +
@@ -130,11 +133,11 @@ export const planResourceQuery = (
 	}
 	// List mode with only server filters reads just enough pages for `limit`.
 	if (query.measure === null && query.clientFilters.length === 0) {
-		const pages = Math.ceil(query.limit / def.pageSize)
+		const pages = Math.ceil(Num.divideUnsafe(query.limit, def.pageSize))
 		// A limit that fills whole pages needs one row past it to know whether more exist.
-		const calls = pages + (query.limit % def.pageSize === 0 ? 1 : 0)
+		const calls = Num.sum(pages, Num.remainder(query.limit, def.pageSize) === 0 ? 1 : 0)
 		if (calls > limits.maxCalls) {
-			const fits = Math.max(1, (limits.maxCalls - 1) * def.pageSize)
+			const fits = Num.ReducerMax.combine(1, Num.multiply(Num.decrement(limits.maxCalls), def.pageSize))
 			return Effect.fail(
 				new DataSourceLimitError({
 					message: `Listing ${query.limit} ${def.noun.many} needs ${calls} API calls, over the budget of ${limits.maxCalls}. Fix: set limit to ${fits} or fewer, or filter on ${serverFieldList(query)}.`,
@@ -155,9 +158,9 @@ export const planResourceQuery = (
 	const estimate = def.count !== undefined
 	// Without a total, an aggregate keeps one call to prove the last full page was the end.
 	const probe = !estimate && query.measure !== null ? 1 : 0
-	const pageBudget = Math.min(
-		limits.maxCalls - (estimate ? 1 : 0) - probe,
-		Math.ceil(limits.maxScanRows / def.pageSize),
+	const pageBudget = Num.ReducerMin.combine(
+		Num.subtract(Num.subtract(limits.maxCalls, estimate ? 1 : 0), probe),
+		Math.ceil(Num.divideUnsafe(limits.maxScanRows, def.pageSize)),
 	)
 	if (pageBudget < 1) {
 		return Effect.fail(
@@ -178,8 +181,8 @@ export const planResourceQuery = (
 		summary: {
 			_tag: "resource",
 			strategy: "scan",
-			calls: pageBudget + (estimate ? 1 : 0) + probe,
-			maxRows: Math.min(limits.maxScanRows, pageBudget * def.pageSize),
+			calls: Num.sum(Num.sum(pageBudget, estimate ? 1 : 0), probe),
+			maxRows: Num.ReducerMin.combine(limits.maxScanRows, Num.multiply(pageBudget, def.pageSize)),
 			description:
 				`Reads ${def.noun.many} the API filters (${estimate ? "after a total call to size the scan" : "no total available"}), ` +
 				`then ${clientSide === "" ? "groups" : `filters on ${clientSide} and groups`} them in Maple. Refused if more than ${limits.maxScanRows} rows match.`,

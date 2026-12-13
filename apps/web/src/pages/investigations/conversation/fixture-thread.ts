@@ -1,6 +1,6 @@
 /** A chat thread with every kind of row, for the chat's tests and lab entries. */
 import { wrapChatContext } from "@maple/domain/chat-preamble"
-import { Array as Arr } from "effect"
+import { Number as Num, Array as Arr } from "effect"
 import type { ToolPart, UIMessage } from "./ui-message"
 
 export const THREAD_START_MS = Date.UTC(2026, 9, 1, 11, 40)
@@ -46,7 +46,7 @@ export const FIXTURE_THREAD: ReadonlyArray<UIMessage> = [
 	{
 		id: "m2",
 		role: "assistant",
-		createdAt: THREAD_START_MS + 4_000,
+		createdAt: Num.sum(THREAD_START_MS, 4_000),
 		parts: [
 			tool("t1", "query_data"),
 			tool("t2", "search_logs", { state: "output-error", errorText: "timeout", output: undefined }),

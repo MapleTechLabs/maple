@@ -38,7 +38,7 @@ import { Waterfall, WaterfallEvents } from "@maple/views/kit/traces/Waterfall"
 import { findSpanById } from "@maple/views/service-map/trace-flow/flow-graph"
 import type { SpanEvents, SpanNodeData, TraceData } from "@maple/views/traces/trace-data"
 import { vstackClass } from "@maple/views/kit/stack.helpers"
-import { Array as Arr, Effect, Option, Queue, Schema, Stream } from "effect"
+import { Number as Num, Array as Arr, Effect, Option, Queue, Schema, Stream } from "effect"
 import { AsyncResult } from "effect/reactivity"
 import { isDialogOpen, isEditableTarget } from "@maple/ui/lib/keyboard"
 import { Subscription } from "effect/ui"
@@ -168,10 +168,10 @@ const HANDLE_PX = 1
 export const splitLayout = (panelCount: number, groupWidth: number | null): ReadonlyArray<number> => {
 	if (panelCount < 2) return [100]
 	if (groupWidth === null) return [60, 40]
-	const available = groupWidth - HANDLE_PX
-	const defaults = Arr.map(DEFAULT_PX, (px) => round3((px / available) * 100))
-	const sum = Arr.reduce(defaults, 0, (total, size) => total + size)
-	return Arr.map(defaults, (size) => round3((100 / sum) * size))
+	const available = Num.subtract(groupWidth, HANDLE_PX)
+	const defaults = Arr.map(DEFAULT_PX, (px) => round3(Num.multiply(Num.divideUnsafe(px, available), 100)))
+	const sum = Arr.reduce(defaults, 0, (total, size) => Num.sum(total, size))
+	return Arr.map(defaults, (size) => round3(Num.multiply(Num.divideUnsafe(100, sum), size)))
 }
 
 /** Reports the split group's content width whenever it changes. */

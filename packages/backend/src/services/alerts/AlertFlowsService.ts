@@ -43,7 +43,7 @@ import {
 	type AlertFlowRunStepRow,
 } from "@maple/db/tables"
 import type { MapleDb } from "@maple/db/client"
-import { Array as Arr, Context, Effect, Layer, Option, Order, Schema } from "effect"
+import { DateTime, Number as Num, Array as Arr, Context, Effect, Layer, Option, Order, Schema } from "effect"
 import { Database } from "@maple/backend/platform/DatabaseLive"
 import { makeDbExecute } from "@maple/backend/platform/db-execute"
 import { OrganizationFeatureFlagsService } from "@maple/backend/services/org/OrganizationFeatureFlagsService"
@@ -58,7 +58,7 @@ export const MAX_RUNS_PER_PAGE = 100
 
 const decodeFlowIdSync = Schema.decodeUnknownSync(AlertFlowIdSchema)
 const decodeIsoSync = Schema.decodeUnknownSync(IsoDateTimeString)
-const iso = (ms: number) => decodeIsoSync(new Date(ms).toISOString())
+const iso = (ms: number) => decodeIsoSync(DateTime.formatIso(DateTime.makeUnsafe(ms)))
 const isoOrNull = (ms: number | null) => (ms === null ? null : iso(ms))
 
 type FlowsError = AlertPersistenceError | AlertFlowsDisabledError
@@ -590,7 +590,7 @@ export class AlertFlowsService extends Context.Service<AlertFlowsService, AlertF
 								? yield* requireValid(db, orgId, graph)
 								: yield* loadNames(db, orgId, graph)
 							const version =
-								request.graph === undefined ? current.version : current.version + 1
+								request.graph === undefined ? current.version : Num.increment(current.version)
 							const [row] = yield* db.run(
 								PG.update(AlertFlows)
 									.set({
@@ -698,7 +698,7 @@ export class AlertFlowsService extends Context.Service<AlertFlowsService, AlertF
 								.select()
 								.where(($) => [$.orgId.eq(orgId), $.flowId.eq(flowId)])
 								.orderBy(["startedAt", "desc"], ["id", "desc"])
-								.limit(Math.min(page.limit, MAX_RUNS_PER_PAGE + 1))
+								.limit(Num.ReducerMin.combine(page.limit, Num.increment(MAX_RUNS_PER_PAGE)))
 								.offset(page.offset),
 						)
 						const steps = yield* stepsOf(
@@ -778,7 +778,7 @@ export class AlertFlowsService extends Context.Service<AlertFlowsService, AlertF
 												? {
 														nextWakeAt: nowMs,
 														claimedAt: null,
-														attempt: before.attempt + 1,
+														attempt: Num.increment(before.attempt),
 														updatedAt: nowMs,
 													}
 												: {
@@ -786,7 +786,7 @@ export class AlertFlowsService extends Context.Service<AlertFlowsService, AlertF
 														endedAt: nowMs,
 														nextWakeAt: null,
 														claimedAt: null,
-														attempt: before.attempt + 1,
+														attempt: Num.increment(before.attempt),
 														updatedAt: nowMs,
 													},
 										)
@@ -813,7 +813,7 @@ export class AlertFlowsService extends Context.Service<AlertFlowsService, AlertF
 						)
 					})
 					return fenceOnce.pipe(
-						Effect.repeat({ until: (res) => res.done, times: CANCEL_TRIES - 1 }),
+						Effect.repeat({ until: (res) => res.done, times: Num.decrement(CANCEL_TRIES) }),
 					)
 				})
 				if (!fenced.done) {
@@ -846,7 +846,9 @@ export class AlertFlowsService extends Context.Service<AlertFlowsService, AlertF
 									claimedAt: null,
 									// Only bump attempt a second time if a tick claimed the run during step 2.
 									attempt:
-										current.claimedAt === null ? current.attempt : current.attempt + 1,
+										current.claimedAt === null
+											? current.attempt
+											: Num.increment(current.attempt),
 									updatedAt: nowMs,
 								})
 								.where(($) => [
@@ -862,7 +864,7 @@ export class AlertFlowsService extends Context.Service<AlertFlowsService, AlertF
 					return Effect.gen(function* () {
 						if (hasAlerts && !fenced.alreadyTerminal) {
 							yield* finalizeOnce.pipe(
-								Effect.repeat({ until: (done) => done, times: CANCEL_TRIES - 1 }),
+								Effect.repeat({ until: (done) => done, times: Num.decrement(CANCEL_TRIES) }),
 							)
 						}
 						const run = yield* findRun(db, orgId, runId)

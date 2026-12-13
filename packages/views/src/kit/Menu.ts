@@ -2,7 +2,7 @@
 // @effect-diagnostics experimentalApiUsage:off
 import { Command, Component, Mount, UiSchema } from "effect/ui"
 import { Html, HtmlCommand } from "effect/ui/html"
-import { Array as Arr, Duration, Effect, Option, Schema, Stream, String as Str } from "effect"
+import { Number as Num, Array as Arr, Duration, Effect, Option, Schema, Stream, String as Str } from "effect"
 import { ItemRef, itemId, Submenu, subPopupId, subPortalId } from "./menu.helpers"
 import { popupId, triggerId } from "./overlay/popup-state.helpers"
 import { anchoredPopup } from "./overlay/anchored"
@@ -151,11 +151,13 @@ export const typeaheadMatch = (
 	const lower = (text: string | undefined) => Str.toLowerCase(text ?? "")
 	const startsWith = (prefix: string) => (label: string | undefined) =>
 		label !== undefined && Str.startsWith(prefix)(lower(label))
-	const extended = buffer + Str.toLowerCase(key)
+	const extended = `${buffer}${Str.toLowerCase(key)}`
 	const typed = Arr.some(labels, startsWith(extended)) ? extended : Str.toLowerCase(key)
 	const from = highlighted ?? -1
 	const isRepeat = typed.length === 1
-	const order = Arr.map(Arr.range(1, labels.length), (offset) => (from + offset) % labels.length)
+	const order = Arr.map(Arr.range(1, labels.length), (offset) =>
+		Num.remainder(Num.sum(from, offset), labels.length),
+	)
 	const ordered = isRepeat || highlighted === null ? order : [highlighted, ...order]
 	const index = Arr.findFirst(ordered, (at) => startsWith(typed)(labels[at]))
 	return { buffer: Option.isSome(index) ? typed : "", index }
@@ -198,7 +200,7 @@ const close = (model: MenuModel): Step =>
 			...model,
 			highlighted: null,
 			submenu: null,
-			submenuGeneration: model.submenuGeneration + 1,
+			submenuGeneration: Num.increment(model.submenuGeneration),
 			typeahead: "",
 			...closing(model),
 		}),
@@ -219,7 +221,7 @@ const openSubmenu = (model: MenuModel, index: number, value: string, isKeyboard:
 			...model,
 			highlighted: index,
 			submenu: { index, value, side: "right", align: "start", highlighted: isKeyboard ? 0 : null },
-			submenuGeneration: model.submenuGeneration + 1,
+			submenuGeneration: Num.increment(model.submenuGeneration),
 		},
 		isKeyboard ? [focusSubItem(0)] : [],
 	)
@@ -272,7 +274,7 @@ const pressMenuKey = (model: MenuModel, key: string, items: ReadonlyArray<MenuIt
 	return Option.match(match.index, {
 		onNone: () => step({ ...model, typeahead: "" }),
 		onSome: (index) => {
-			const generation = model.typeaheadGeneration + 1
+			const generation = Num.increment(model.typeaheadGeneration)
 			const next = highlight(
 				{ ...model, submenu: null, typeahead: match.buffer, typeaheadGeneration: generation },
 				index,
@@ -303,7 +305,7 @@ const pressSubmenuKey = (model: MenuModel, key: string, values: ReadonlyArray<st
 /** Hovering a submenu trigger schedules its submenu; hovering any other item closes it. */
 const hoverItem = (model: MenuModel, index: number, item: ItemRef): Step => {
 	if (model.highlighted === index && (item.kind !== "Submenu" || model.submenu !== null)) return step(model)
-	const generation = model.submenuGeneration + 1
+	const generation = Num.increment(model.submenuGeneration)
 	const isOwnSubmenuOpen = model.submenu !== null && model.submenu.index === index
 	const next = highlight(
 		{ ...model, submenu: isOwnSubmenuOpen ? model.submenu : null, submenuGeneration: generation },
@@ -322,7 +324,11 @@ export const menuStep = (model: MenuModel, message: MenuMessage): Step =>
 	MenuMessage.match(message, {
 		ClickedTrigger: () => (isPopupOpen(model.phase) ? close(model) : open(model, null)),
 		PressedTriggerKey: ({ key, count }) =>
-			key === "ArrowDown" ? open(model, 0) : key === "ArrowUp" ? open(model, count - 1) : step(model),
+			key === "ArrowDown"
+				? open(model, 0)
+				: key === "ArrowUp"
+					? open(model, Num.decrement(count))
+					: step(model),
 		PressedOutside: () => close(model),
 		PressedMenuKey: ({ key, items }) => pressMenuKey(model, key, items),
 		HoveredItem: ({ index, item }) => hoverItem(model, index, item),

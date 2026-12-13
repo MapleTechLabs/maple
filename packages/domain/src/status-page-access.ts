@@ -1,4 +1,4 @@
-import { Effect, Option, Result, Array as Arr, String as Str } from "effect"
+import { Number as Num, Effect, Option, Result, Array as Arr, String as Str } from "effect"
 import { Base64Url } from "effect/encoding"
 import { codeUnitAt } from "@maple/strings"
 
@@ -19,7 +19,7 @@ const SALT_BYTES = 16
 
 /** The access cookie: one per page path, so two pages on Maple's shared host never share one. */
 export const STATUS_PAGE_ACCESS_COOKIE = "maple_status_access"
-export const STATUS_PAGE_ACCESS_MAX_AGE_SECONDS = 30 * 24 * 60 * 60
+export const STATUS_PAGE_ACCESS_MAX_AGE_SECONDS = Num.multiply(Num.multiply(Num.multiply(30, 24), 60), 60)
 
 const encoder = new TextEncoder()
 
@@ -27,7 +27,7 @@ const encoder = new TextEncoder()
 export const constantTimeEqual = (a: string, b: string): boolean =>
 	Arr.reduce(
 		Array.from(
-			{ length: Math.max(a.length, b.length) },
+			{ length: Num.ReducerMax.combine(a.length, b.length) },
 			(_, index) => codeUnitAt(a, index) ^ codeUnitAt(b, index),
 		),
 		a.length ^ b.length,
@@ -43,7 +43,7 @@ const derive = (password: string, salt: Uint8Array<ArrayBuffer>, iterations: num
 				crypto.subtle.deriveBits(
 					{ name: "PBKDF2", hash: "SHA-256", salt, iterations },
 					key,
-					KEY_BYTES * 8,
+					Num.multiply(KEY_BYTES, 8),
 				),
 			),
 		),
@@ -136,7 +136,7 @@ export const verifyStatusPageAccess = (
 	if (
 		signature === undefined ||
 		expiresAtMs <= nowMs ||
-		expiresAtMs > nowMs + STATUS_PAGE_ACCESS_MAX_AGE_SECONDS * 1000
+		expiresAtMs > Num.sum(nowMs, Num.multiply(STATUS_PAGE_ACCESS_MAX_AGE_SECONDS, 1000))
 	)
 		return Effect.succeed(false)
 	return accessSignature(stored, pageId, expiresAtMs).pipe(

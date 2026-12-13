@@ -47,8 +47,9 @@ function coerce(value: unknown): string | undefined {
 			return capText(value, MAX_PROP_VALUE_LENGTH)
 		case "number":
 		case "boolean":
-		case "bigint":
 			return String(value)
+		case "bigint":
+			return capText(String(value), MAX_PROP_VALUE_LENGTH)
 		case "function":
 		case "symbol":
 			return undefined

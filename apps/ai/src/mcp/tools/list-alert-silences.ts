@@ -1,5 +1,5 @@
 import type { McpToolRegistrar } from "./types"
-import { Array as Arr, Effect, Schema } from "effect"
+import { Number as Num, Array as Arr, Effect, Schema } from "effect"
 import { AlertSilencesService } from "@maple/backend/services/alerts/AlertSilencesService"
 import { CurrentMcpTenant } from "../tenant"
 import { toMcpHttpError } from "../lib/map-http-error"
@@ -37,7 +37,7 @@ export function registerListAlertSilencesTool(server: McpToolRegistrar) {
 				silences
 					.list(tenant.orgId, {
 						status,
-						limit: params.limit + 1,
+						limit: Num.increment(params.limit),
 						// Paging is for one status; the default view shares one window between two.
 						...(params.status === undefined ? undefined : { offset: params.offset }),
 					})
@@ -46,12 +46,18 @@ export function registerListAlertSilencesTool(server: McpToolRegistrar) {
 			// Both statuses share the window: a full page of active silences must not hide every
 			// scheduled one, so scheduled keeps at least half of it when it has that many.
 			const [first = [], second = []] = Arr.map(pages, (page) => page.silences)
-			const secondShare = Math.min(
+			const secondShare = Num.ReducerMin.combine(
 				second.length,
-				Math.max(params.limit - first.length, Math.floor(params.limit / 2)),
+				Num.ReducerMax.combine(
+					Num.subtract(params.limit, first.length),
+					Math.floor(Num.divideUnsafe(params.limit, 2)),
+				),
 			)
-			const shown = [...first.slice(0, params.limit - secondShare), ...second.slice(0, secondShare)]
-			const total = first.length + second.length
+			const shown = [
+				...first.slice(0, Num.subtract(params.limit, secondShare)),
+				...second.slice(0, secondShare),
+			]
+			const total = Num.sum(first.length, second.length)
 
 			yield* Effect.annotateCurrentSpan({
 				orgId: tenant.orgId,
@@ -113,7 +119,7 @@ export function registerListAlertSilencesTool(server: McpToolRegistrar) {
 											{
 												status: output.status,
 												limit: output.limit,
-												offset: (output.offset ?? 0) + output.silences.length,
+												offset: Num.sum(output.offset ?? 0, output.silences.length),
 											},
 											"the next page",
 										),

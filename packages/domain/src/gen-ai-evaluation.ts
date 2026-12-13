@@ -6,6 +6,7 @@
 // and `ai_evaluations_span_events_mv` project both into `ai_evaluations`.
 
 /** The OTel event name (semantic-conventions-genai `gen_ai-events.md`, Development). */
+import * as Num from "effect/Number"
 export const GEN_AI_EVALUATION_EVENT = "gen_ai.evaluation.result"
 
 /** Attributes the OTel convention defines for the event. */
@@ -52,7 +53,7 @@ export const MAPLE_EVALUATION_ATTRS = {
 
 /** How far past a session's last span its scores are read: judges, people and batch jobs score
  *  after the run ends, often hours later. */
-export const EVALUATION_SESSION_SCORES_TAIL_MS = 24 * 3_600_000
+export const EVALUATION_SESSION_SCORES_TAIL_MS = Num.multiply(24, 3_600_000)
 
 /** Longest evaluator name kept, in characters; the read APIs accept names up to this length. */
 export const EVALUATION_NAME_MAX = 200

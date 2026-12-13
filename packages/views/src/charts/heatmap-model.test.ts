@@ -1,4 +1,4 @@
-import { Array as Arr } from "effect"
+import { DateTime, Array as Arr } from "effect"
 import { describe, expect, it } from "vitest"
 import { buildHeatmapModel, timeColumnLabeler, timeTickColumns, timeTooltipLabel } from "./heatmap-model"
 
@@ -47,7 +47,9 @@ describe("heatmap time columns", () => {
 
 	it("tick at an even clock step that fits, never cut off at the right edge", () => {
 		// An hour of minute columns: 61 columns, 14:00 to 15:00.
-		const hour = Arr.makeBy(61, (i) => new Date(Date.UTC(2026, 10, 22, 14, i)).toISOString())
+		const hour = Arr.makeBy(61, (i) =>
+			DateTime.formatIso(DateTime.makeUnsafe(Date.UTC(2026, 10, 22, 14, i))),
+		)
 		const label = timeColumnLabeler(hour, "UTC")
 		const ticks = (width: number) =>
 			Arr.map(
@@ -74,7 +76,9 @@ describe("heatmap time columns", () => {
 	})
 
 	it("tick on round times in the viewer's zone", () => {
-		const columns = Arr.makeBy(13, (i) => new Date(Date.UTC(2026, 10, 22, 13, 15 + i * 15)).toISOString())
+		const columns = Arr.makeBy(13, (i) =>
+			DateTime.formatIso(DateTime.makeUnsafe(Date.UTC(2026, 10, 22, 13, 15 + i * 15))),
+		)
 		const label = timeColumnLabeler(columns, "Asia/Kolkata")
 		const picked = Arr.filter(columns, (x) => timeTickColumns(columns, 260, label, "Asia/Kolkata").has(x))
 		// UTC+5:30: on-the-hour local times fall on :30 UTC.
@@ -88,7 +92,9 @@ describe("heatmap time columns", () => {
 
 	it("fall back to every few columns when a zone's offset misses every round step", () => {
 		// Hourly columns on the UTC hour read as :30 in Kolkata, so no column is on the hour there.
-		const columns = Arr.makeBy(24, (i) => new Date(Date.UTC(2026, 10, 22, i)).toISOString())
+		const columns = Arr.makeBy(24, (i) =>
+			DateTime.formatIso(DateTime.makeUnsafe(Date.UTC(2026, 10, 22, i))),
+		)
 		const label = timeColumnLabeler(columns, "Asia/Kolkata")
 		const picked = timeTickColumns(columns, 800, label, "Asia/Kolkata")
 		expect(picked.size).toBeGreaterThan(3)
@@ -96,7 +102,9 @@ describe("heatmap time columns", () => {
 	})
 
 	it("label one column per minute when columns are shorter than a minute", () => {
-		const columns = Arr.makeBy(20, (i) => new Date(Date.UTC(2026, 10, 22, 0, 0, i * 30)).toISOString())
+		const columns = Arr.makeBy(20, (i) =>
+			DateTime.formatIso(DateTime.makeUnsafe(Date.UTC(2026, 10, 22, 0, 0, i * 30))),
+		)
 		const label = timeColumnLabeler(columns, "UTC")
 		const labels = Arr.map(
 			Arr.filter(columns, (x) => timeTickColumns(columns, 2000, label, "UTC").has(x)),

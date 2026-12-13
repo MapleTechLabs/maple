@@ -34,12 +34,9 @@ describe("cloudflareFilterConditions", () => {
 		expect(sql).toContain("cache.status'] IN ('miss')")
 	})
 
-	it("routes the host filter through the same transitional coalesce as the grouping key", () => {
-		// A host read off a chart built on pre-rename rows must still filter to those rows.
+	it("filters hosts by server.address", () => {
 		const { sql } = compileUnsafe(cloudflareZoneFirewallTopSQL({ hosts: ["a.example.com"] }), zoneParams)
-		expect(sql).toContain(
-			"if(metrics_sum.Attributes['server.address'] != '', metrics_sum.Attributes['server.address'], metrics_sum.Attributes['http.host']) IN ('a.example.com')",
-		)
+		expect(sql).toContain("metrics_sum.Attributes['server.address'] IN ('a.example.com')")
 	})
 
 	it("compiles pathContains to a case-insensitive substring match", () => {

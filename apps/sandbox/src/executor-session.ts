@@ -25,7 +25,7 @@ import {
 	ExecutorUnavailable,
 } from "@maple/domain/executor"
 import { boundMessage, redactSecret } from "@maple/domain/sandbox"
-import { Effect, Schema, Array as Arr, String as Str } from "effect"
+import { Number as Num, Effect, Schema, Array as Arr, String as Str } from "effect"
 import type { GatewayProps } from "./executor-gateway"
 import {
 	parsePrepareStatus,
@@ -158,7 +158,7 @@ export const run = (
 				cwd: request.cwd,
 				timeoutMs: request.timeoutMs,
 			}),
-			request.timeoutMs + RUN_HEADROOM_MS,
+			Num.sum(request.timeoutMs, RUN_HEADROOM_MS),
 		)
 		const parsed = parseRunOutput(result.stdout)
 		if (parsed === undefined)

@@ -1,3 +1,4 @@
+import * as Num from "effect/Number"
 import type { AtModifier, Expr, MatrixSelector, SubqueryExpr, VectorSelector } from "../ast"
 import {
 	LOOKBACK_MS,
@@ -31,7 +32,7 @@ export interface TimeGrid {
 export const gridTimes = (grid: TimeGrid): number[] => {
 	const out: number[] = []
 	if (grid.stepMs <= 0) return [grid.startMs]
-	for (let t = grid.startMs; t <= grid.endMs; t += grid.stepMs) out.push(t)
+	for (let t = grid.startMs; t <= grid.endMs; t = Num.sum(t, grid.stepMs)) out.push(t)
 	return out
 }
 
@@ -53,7 +54,7 @@ const COUNTER_RATE_FUNCTIONS: ReadonlySet<string> = new Set(["rate", "increase",
 /** Default subquery resolution when the query has no step (Prometheus' evaluation interval). */
 const DEFAULT_SUBQUERY_STEP_MS = 60_000
 
-const gcd = (a: number, b: number): number => (b === 0 ? a : gcd(b, a % b))
+const gcd = (a: number, b: number): number => (b === 0 ? a : gcd(b, Num.remainder(a, b)))
 
 export const resolveAt = (at: AtModifier | undefined, params: QueryParams): number | undefined => {
 	if (at === undefined) return undefined
@@ -72,10 +73,10 @@ export const subqueryGrid = (sub: SubqueryExpr, grid: TimeGrid, params: QueryPar
 	const outer = pinned(grid, resolveAt(sub.at, params))
 	// Prometheus' default is the evaluation interval, never the query step.
 	const stepMs = sub.stepMs ?? DEFAULT_SUBQUERY_STEP_MS
-	const earliest = outer.startMs - sub.offsetMs - sub.rangeMs
+	const earliest = Num.subtract(Num.subtract(outer.startMs, sub.offsetMs), sub.rangeMs)
 	// Windows are left-open, so a point exactly on `earliest` is excluded.
-	const startMs = (Math.floor(earliest / stepMs) + 1) * stepMs
-	return { startMs, endMs: outer.endMs - sub.offsetMs, stepMs }
+	const startMs = Num.multiply(Num.increment(Math.floor(Num.divideUnsafe(earliest, stepMs))), stepMs)
+	return { startMs, endMs: Num.subtract(outer.endMs, sub.offsetMs), stepMs }
 }
 
 const unparen = (expr: Expr): Expr => (expr.type === "Paren" ? unparen(expr.expr) : expr)
@@ -93,15 +94,23 @@ const request = (
 ): SelectorRequest => {
 	const g = pinned(grid, resolveAt(selector.at, params))
 	const last =
-		g.stepMs > 0 ? g.startMs + Math.floor((g.endMs - g.startMs) / g.stepMs) * g.stepMs : g.startMs
-	const originMs = g.startMs - selector.offsetMs
+		g.stepMs > 0
+			? Num.sum(
+					g.startMs,
+					Num.multiply(
+						Math.floor(Num.divideUnsafe(Num.subtract(g.endMs, g.startMs), g.stepMs)),
+						g.stepMs,
+					),
+				)
+			: g.startMs
+	const originMs = Num.subtract(g.startMs, selector.offsetMs)
 	let widthMs = g.stepMs > 0 && g.endMs > g.startMs ? gcd(g.stepMs, windowMs) : windowMs
 	if (raw || widthMs < MIN_BUCKET_MS) widthMs = 0
 	return {
 		metricName: selector.name,
 		matchers: selector.matchers,
-		startMs: originMs - windowMs,
-		endMs: last - selector.offsetMs,
+		startMs: Num.subtract(originMs, windowMs),
+		endMs: Num.subtract(last, selector.offsetMs),
 		originMs,
 		widthMs,
 		needsValues: raw,
@@ -199,7 +208,11 @@ export const planPushdowns = (expr: Expr, params: QueryParams): Map<Expr, Pushdo
 	const out = new Map<Expr, PushdownCandidate>()
 	const lookback = params.lookbackMs ?? LOOKBACK_MS
 	const instant = isInstant(params) || params.stepMs <= 0
-	const steps = instant ? 1 : Math.floor((params.endMs - params.startMs) / params.stepMs) + 1
+	const steps = instant
+		? 1
+		: Num.increment(
+				Math.floor(Num.divideUnsafe(Num.subtract(params.endMs, params.startMs), params.stepMs)),
+			)
 	const offer = (
 		node: Expr,
 		inner: { selector: VectorSelector; func: PushdownFunction; rangeMs: number },
@@ -276,7 +289,10 @@ export const MAX_POINTS_PER_SERIES = 11_000
  * after its selectors were read.
  */
 export const resolutionError = (expr: Expr, params: QueryParams): string | undefined => {
-	const points = (g: TimeGrid) => (g.stepMs > 0 ? Math.floor((g.endMs - g.startMs) / g.stepMs) + 1 : 1)
+	const points = (g: TimeGrid) =>
+		g.stepMs > 0
+			? Num.increment(Math.floor(Num.divideUnsafe(Num.subtract(g.endMs, g.startMs), g.stepMs)))
+			: 1
 	const instant = isInstant(params)
 	const top: TimeGrid = instant
 		? { startMs: params.startMs, endMs: params.startMs, stepMs: 0 }
@@ -285,7 +301,11 @@ export const resolutionError = (expr: Expr, params: QueryParams): string | undef
 		return "zero or negative query resolution step widths are not accepted. Try a positive integer"
 	}
 	// Prometheus' API counts intervals, not points: 11,000 steps (11,001 points) still pass.
-	if (!instant && Math.floor((params.endMs - params.startMs) / params.stepMs) > MAX_POINTS_PER_SERIES) {
+	if (
+		!instant &&
+		Math.floor(Num.divideUnsafe(Num.subtract(params.endMs, params.startMs), params.stepMs)) >
+			MAX_POINTS_PER_SERIES
+	) {
 		return `exceeded maximum resolution of ${MAX_POINTS_PER_SERIES.toLocaleString("en-US")} points per timeseries. Try decreasing the query resolution (?step=XX)`
 	}
 	const walk = (node: Expr, grid: TimeGrid): string | undefined => {

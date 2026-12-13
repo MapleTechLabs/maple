@@ -10,7 +10,7 @@
 // so it can be consumed from web and React Native alike.
 
 import { httpStatusTone } from "./http"
-import { Array as Arr, Option, Record as Rec, String as Str } from "effect"
+import { Number as Num, Array as Arr, Option, Record as Rec, String as Str } from "effect"
 
 /** Status members share `Tone`'s names; `emphasis`/`muted` are plain-chip weights, not statuses. */
 export type ChipTone = "crit" | "warn" | "emphasis" | "muted"
@@ -186,10 +186,12 @@ export function pickImportantAttributes(log: LogLike, limit = 4): PickedAttribut
 		if (shouldSkip(key)) continue
 		if (!PROMOTED_RESOURCE_KEYS.has(key)) continue
 		if (Str.toLowerCase(value) === serviceNameLower) continue
-		scored.push({ key, value, score: scoreKey(key) - 10, source: "resource" })
+		scored.push({ key, value, score: Num.subtract(scoreKey(key), 10), source: "resource" })
 	}
 
-	scored.sort((a, b) => (b.score !== a.score ? b.score - a.score : Str.localeCompare(b.key)(a.key)))
+	scored.sort((a, b) =>
+		b.score !== a.score ? Num.subtract(b.score, a.score) : Str.localeCompare(b.key)(a.key),
+	)
 
 	return Arr.map(scored.slice(0, limit), ({ key, value, source }) => ({
 		key,

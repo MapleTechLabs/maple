@@ -1,4 +1,4 @@
-import { Array as Arr, Option } from "effect"
+import { DateTime, Array as Arr, Option } from "effect"
 import { describe, expect, test } from "vitest"
 import type { ChartSpec } from "../chart-spec"
 import { buildAnalyticsTraffic } from "./analytics-traffic"
@@ -26,7 +26,7 @@ const spec = (
 /** The tooltip's rows for the one bucket, as `[label, value]`. */
 const hover = (traffic: TrafficSpec) => {
 	const built = buildAnalyticsTraffic(traffic)
-	const date = new Date(BUCKET)
+	const date = DateTime.toDateUtc(DateTime.makeUnsafe(BUCKET))
 	const tooltip = Option.getOrUndefined(
 		built.tooltipOf([
 			{

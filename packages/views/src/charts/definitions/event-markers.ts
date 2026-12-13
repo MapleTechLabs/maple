@@ -2,7 +2,7 @@ import { rect, ruleX, text } from "@tanstack/charts"
 import { decorative } from "@tanstack/charts/mark/decorative"
 import { toEpochMs } from "@maple/ui/lib/time-format"
 import { type ChartEventMarker, EventTone, type MarkerColors } from "../event-marker-spec"
-import { Array as Arr, Order } from "effect"
+import { Number as Num, DateTime, Array as Arr, Order } from "effect"
 
 // Chart event marker marks and their placement in the window, colours resolved by the page.
 
@@ -31,26 +31,32 @@ export const placeMarkersInWindow = (
 		Order.Number,
 	)
 	const first = times[0]
-	const last = times[times.length - 1]
+	const last = times[Num.decrement(times.length)]
 	if (first === undefined || last === undefined) return []
-	const width = times.length > 1 ? (times[1] ?? first) - first : 0
+	const width = times.length > 1 ? Num.subtract(times[1] ?? first, first) : 0
 	const lo = extent?.startMs ?? first
-	const hi = extent?.endMs ?? last + width
+	const hi = extent?.endMs ?? Num.sum(last, width)
 	const inWindow = (t: number) => Number.isFinite(t) && t >= lo && t <= hi
 	return Arr.flatMap(markers, (marker): ReadonlyArray<PlacedMarker> => {
 		const at = toEpochMs(marker.at)
 		const until = marker.endsAt === undefined ? Number.NaN : toEpochMs(marker.endsAt)
 		if (Number.isFinite(at) && Number.isFinite(until) && until > at) {
-			const from = Math.max(at, lo)
-			const to = Math.min(until, hi)
+			const from = Num.ReducerMax.combine(at, lo)
+			const to = Num.ReducerMin.combine(until, hi)
 			// A window with no width (one bucket) keeps an overlapping band as a line.
 			return to > from
-				? [{ marker, x: new Date(from), x2: new Date(to) }]
+				? [
+						{
+							marker,
+							x: DateTime.toDateUtc(DateTime.makeUnsafe(from)),
+							x2: DateTime.toDateUtc(DateTime.makeUnsafe(to)),
+						},
+					]
 				: to === from
-					? [{ marker, x: new Date(from) }]
+					? [{ marker, x: DateTime.toDateUtc(DateTime.makeUnsafe(from)) }]
 					: []
 		}
-		return inWindow(at) ? [{ marker, x: new Date(at) }] : []
+		return inWindow(at) ? [{ marker, x: DateTime.toDateUtc(DateTime.makeUnsafe(at)) }] : []
 	})
 }
 

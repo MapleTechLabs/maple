@@ -31,14 +31,14 @@
 
 import { spawnSync } from "node:child_process"
 import { join } from "node:path"
-import { Option, Schema, Array as Arr } from "effect"
+import { Number as Num, Option, Schema, Array as Arr } from "effect"
 import { parsePreviewResourceName } from "../packages/infra/src/cloudflare/stage.ts"
 import { fetchPreviewState, hasActivePreviewRun, hasPrStateCredentials } from "./lib/pr-state.ts"
 
 const FAILURE = 1
 const DRY_RUN = process.argv.includes("--dry-run")
 const REPO_ROOT = join(import.meta.dirname, "..")
-const DESTROY_TIMEOUT_MS = 30 * 60 * 1000
+const DESTROY_TIMEOUT_MS = Num.multiply(Num.multiply(30, 60), 1000)
 
 // JSON.stringify printed "undefined" for an absent field; keep that in diagnostics.
 const encodeJson = Schema.encodeOption(Schema.fromJsonString(Schema.Unknown))
@@ -145,7 +145,7 @@ const listPreviewWorkers = async (token: string, accountId: string, candidates: 
 	for (const script of scripts) {
 		const preview = parsePreviewResourceName(script.id ?? "")
 		if (Option.isNone(preview)) continue
-		matched++
+		matched = Num.increment(matched)
 		addCandidate(candidates, preview.value.prNumber, script.id as string)
 	}
 	console.log(`Found ${scripts.length} Worker script(s), ${matched} maple-*-pr-*`)
@@ -167,7 +167,7 @@ const listReplayBuckets = async (token: string, accountId: string, candidates: C
 	for (const bucket of buckets as ReadonlyArray<R2Bucket>) {
 		const prNumber = replayBucketPr(bucket.name ?? "")
 		if (Option.isNone(prNumber)) continue
-		matched++
+		matched = Num.increment(matched)
 		addCandidate(candidates, prNumber.value, bucket.name as string)
 	}
 	console.log(`Found ${matched} maple-replay-blobs-pr-* R2 bucket(s)`)
@@ -238,7 +238,7 @@ const emptyAndDeleteBucket = async (token: string, accountId: string, bucket: st
 	const objectsPath = `/accounts/${accountId}/r2/buckets/${bucket}/objects`
 	let deleted = 0
 	// Each pass re-lists from the start: deleted keys drop out, so no cursor is needed.
-	for (let page = 0; page < 10_000; page++) {
+	for (let page = 0; page < 10_000; page = Num.increment(page)) {
 		const listed = await cfRequest(token, `${objectsPath}?per_page=1000`)
 		if (listed.status === 404) return true
 		if (!listed.ok || !Arr.isArray(listed.result)) {
@@ -259,7 +259,7 @@ const emptyAndDeleteBucket = async (token: string, accountId: string, bucket: st
 			)
 			return false
 		}
-		deleted += keys.length
+		deleted = Num.sum(deleted, keys.length)
 	}
 	if (deleted > 0) console.log(`… deleted ${deleted} object(s) from ${bucket}`)
 	const removed = await cfRequest(token, `/accounts/${accountId}/r2/buckets/${bucket}`, {
@@ -294,7 +294,7 @@ const main = async (): Promise<void> => {
 		console.log("⚠ NEON_API_KEY / NEON_PROJECT_ID unset: skipping Neon branch discovery and cleanup")
 	}
 
-	const prNumbers = [...candidates.keys()].sort((a, b) => Number(a) - Number(b))
+	const prNumbers = [...candidates.keys()].sort((a, b) => Num.subtract(Number(a), Number(b)))
 	console.log(
 		`Candidate preview stage(s): ${
 			Arr.join(

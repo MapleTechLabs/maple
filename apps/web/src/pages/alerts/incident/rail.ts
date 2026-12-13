@@ -21,14 +21,14 @@ import { StatusDot } from "@maple/views/kit/StatusDot"
 import { TextLink } from "@maple/views/kit/TextLink"
 import { Typography } from "@maple/views/kit/Typography"
 import { typographyClass } from "@maple/views/kit/typography.helpers"
-import { Array as Arr, Order } from "effect"
+import { Number as Num, Array as Arr, Order } from "effect"
 import { AsyncResult } from "effect/reactivity"
 import { AppRoute, hrefOf } from "../../../route"
 import { createHref, incidentHref, ruleHref } from "../../../kit/alert-links"
 import { routingTabHref, runView } from "../model/shared/escalation-chains"
 
 const GROUP_ROW_LIMIT = 8
-const DAY_MS = 24 * 60 * 60 * 1000
+const DAY_MS = Num.multiply(Num.multiply(Num.multiply(24, 60), 60), 1000)
 
 const RailSection = <M>(
 	h: Html.H<M>,
@@ -102,7 +102,7 @@ const GroupsSection = <M>(
 		),
 		rows.length > GROUP_ROW_LIMIT &&
 			Typography(h, { size: "xs", tone: "muted", as: "p" }).children(
-				String(rows.length - GROUP_ROW_LIMIT),
+				String(Num.subtract(rows.length, GROUP_ROW_LIMIT)),
 				" more groups",
 			),
 	])
@@ -182,14 +182,19 @@ const RuleSection = <M>(
 	ruleIncidents: ReadonlyArray<AlertIncidentDocument>,
 	now: number,
 ) => {
-	const recent = Arr.filter(ruleIncidents, (i) => now - toEpochMs(i.firstTriggeredAt) <= 30 * DAY_MS)
+	const recent = Arr.filter(
+		ruleIncidents,
+		(i) => Num.subtract(now, toEpochMs(i.firstTriggeredAt)) <= Num.multiply(30, DAY_MS),
+	)
 	const durations = Arr.sort(
 		Arr.flatMap(recent, (i) =>
-			i.resolvedAt != null ? [toEpochMs(i.resolvedAt) - toEpochMs(i.firstTriggeredAt)] : [],
+			i.resolvedAt != null
+				? [Num.subtract(toEpochMs(i.resolvedAt), toEpochMs(i.firstTriggeredAt))]
+				: [],
 		),
 		Order.Number,
 	)
-	const median = Arr.get(durations, Math.floor(durations.length / 2))
+	const median = Arr.get(durations, Math.floor(Num.divideUnsafe(durations.length, 2)))
 	const scope = Arr.filter(
 		[
 			rule.groupBy != null && rule.groupBy.length > 0
@@ -244,7 +249,7 @@ const RuleSection = <M>(
 					pluralize(recent.length, "time"),
 					" in 30d",
 					median._tag === "Some"
-						? ` · median ${Math.max(1, Math.round(median.value / 60_000))}m`
+						? ` · median ${Num.ReducerMax.combine(1, Num.round(Num.divideUnsafe(median.value, 60_000), 0))}m`
 						: "",
 				),
 			),

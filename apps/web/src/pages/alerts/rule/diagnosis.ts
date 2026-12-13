@@ -29,7 +29,7 @@ import { HStack } from "@maple/views/kit/Stack"
 import { TextLinkButton } from "@maple/views/kit/TextLink"
 import { Typography } from "@maple/views/kit/Typography"
 import { typographyClass } from "@maple/views/kit/typography.helpers"
-import { Array as Arr } from "effect"
+import { Number as Num, Array as Arr } from "effect"
 import { alertsHref } from "../../../kit/alert-links"
 import { RuleMessage as Msg } from "./messages"
 import type { RuleModel } from "./model"
@@ -79,7 +79,7 @@ const StageRow = (h: H, model: RuleModel, stage: DiagnosisStage) => {
 	const showEvidence = isOpen && stage.evidence.length > 0
 	const isEvidenceExpanded = model.stageEvidenceExpanded.includes(stage.id)
 	const evidence = isEvidenceExpanded ? stage.evidence : stage.evidence.slice(0, EVIDENCE_CAP)
-	const hiddenEvidence = stage.evidence.length - evidence.length
+	const hiddenEvidence = Num.subtract(stage.evidence.length, evidence.length)
 	return h.li
 		.key(stage.id)
 		.class(
@@ -147,7 +147,7 @@ export const DiagnosisPanel = (h: H, model: RuleModel, inputs: DiagnosisInputs) 
 	const hasHiddenSteps = hasProblems && problemStages.length < stages.length
 	const visibleStages = model.isShowingAllStages || !hasProblems ? stages : problemStages
 	const passingCount = Arr.filter(stages, (s) => s.status === "pass").length
-	const hiddenCount = stages.length - problemStages.length
+	const hiddenCount = Num.subtract(stages.length, problemStages.length)
 
 	return Card(h, "overflow-hidden").children(
 		Pressable(h, { className: "flex w-full items-center justify-between gap-3 px-4 py-2.5 text-left" })

@@ -128,6 +128,7 @@ import { PlanetScaleWebhookQueue } from "@maple/backend/services/integrations/pl
 import { CancellationReviewQueue } from "@maple/backend/services/cancellation-review/CancellationReviewQueue"
 import { VcsCommitService } from "@maple/backend/services/integrations/vcs/VcsCommitService"
 import { VcsSyncQueue } from "@maple/backend/services/integrations/vcs/VcsSyncQueue"
+import { VcsWebhookDedupeService } from "@maple/backend/services/integrations/vcs/VcsWebhookDedupeService"
 import { GithubConnectService } from "@maple/backend/services/integrations/vcs/vendor/github/GithubConnectService"
 import { ApiKeysService } from "@maple/backend/services/org/ApiKeysService"
 import { DemoService } from "@maple/backend/services/org/DemoService"
@@ -215,6 +216,7 @@ export const HttpServicesLive = Layer.mergeAll(
 	PlanetScaleDiscoveryService.layer,
 	PlanetScaleOAuthService.layer,
 	VcsSyncQueue.layer,
+	VcsWebhookDedupeService.layer,
 	AuthService.layer,
 	ApiKeysService.layer,
 	CliDeviceAuthService.layer,

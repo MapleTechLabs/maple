@@ -6,6 +6,9 @@ current.
 
 ## Architecture and reference
 
+Start with the [backend domain map](backend-domain-map.md) to trace a capability to its services,
+HTTP contracts and Postgres schemas, or find overlapping business rules and cleanup candidates.
+
 | Area                   | Doc                                                                                                                                                                                                                                                                      |
 | ---------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
 | Infrastructure, deploy | [infra.md](infra.md), [backup-and-recovery.md](backup-and-recovery.md), [pr-previews.md](pr-previews.md), [tinybird-pr-branches.md](tinybird-pr-branches.md)                                                                                                             |

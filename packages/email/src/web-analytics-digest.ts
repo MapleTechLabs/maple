@@ -23,7 +23,7 @@ import {
 	type WebAnalyticsDigestProps,
 	type WebAnalyticsRankRow,
 } from "./web-analytics-digest-core"
-import { Array as Arr } from "effect"
+import { Number as Num, Array as Arr } from "effect"
 
 export {
 	deriveWebAnalyticsHeadline,
@@ -79,7 +79,7 @@ function rankTable(
 	rows: ReadonlyArray<WebAnalyticsRankRow>,
 ): string {
 	if (rows.length === 0) return ""
-	const top = Math.max(1, ...Arr.map(rows, (row) => row.value))
+	const top = Num.ReducerMax.combineAll([1, ...Arr.map(rows, (row) => row.value)])
 	return fill(
 		FRAGMENTS.rankTable,
 		{ valueHeading: columns.value, asideHeading: columns.aside },
@@ -93,7 +93,12 @@ function rankTable(
 							rowBorder: rowBorder(index, rows.length),
 							label: truncate(row.label, 36),
 							// Relative to the list's leader, so the bars read as a ranking.
-							barWidth: String(Math.max(2, Math.round((row.value / top) * 100))),
+							barWidth: String(
+								Num.ReducerMax.combine(
+									2,
+									Num.round(Num.multiply(Num.divideUnsafe(row.value, top), 100), 0),
+								),
+							),
 							value: fmtNum(row.value),
 							...aside(row),
 						},
@@ -211,23 +216,19 @@ export function renderWebAnalyticsDigest(props: WebAnalyticsDigestProps): string
 		{
 			preheaderPad: escapeHtml(preheaderPadding(previewText)),
 			highlightBanner,
-			summaryRowOne:
-				statCard("visitors", "Visitors", fmtNum(summary.visitors.value), summary.visitors.delta) +
-				statCard("pageviews", "Page views", fmtNum(summary.pageViews.value), summary.pageViews.delta),
-			summaryRowTwo:
-				statCard(
-					"bounce",
-					"Bounce rate",
-					summary.bounceRate.value === null ? "n/a" : `${summary.bounceRate.value.toFixed(1)}%`,
-					summary.bounceRate.delta,
-					true,
-				) +
-				statCard(
-					"session",
-					"Avg. visit",
-					fmtDuration(summary.avgSessionMs.value),
-					summary.avgSessionMs.delta,
-				),
+			summaryRowOne: `${statCard("visitors", "Visitors", fmtNum(summary.visitors.value), summary.visitors.delta)}${statCard("pageviews", "Page views", fmtNum(summary.pageViews.value), summary.pageViews.delta)}`,
+			summaryRowTwo: `${statCard(
+				"bounce",
+				"Bounce rate",
+				summary.bounceRate.value === null ? "n/a" : `${summary.bounceRate.value.toFixed(1)}%`,
+				summary.bounceRate.delta,
+				true,
+			)}${statCard(
+				"session",
+				"Avg. visit",
+				fmtDuration(summary.avgSessionMs.value),
+				summary.avgSessionMs.delta,
+			)}`,
 			pagesSection: rankTable(
 				sectionHead("page", "Top pages", "Your most viewed pages this week", {
 					href: props.analyticsUrl,

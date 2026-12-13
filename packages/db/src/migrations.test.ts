@@ -70,6 +70,107 @@ describe("migrations", () => {
 			)
 		).rows[0]?.count
 
+	it("migrates alert tiers and bounded histories once, without crossing tenants or rewriting current histories", async () => {
+		const pg = new PGlite()
+		try {
+			const name = "require_alert_tiers_and_history"
+			await pg.exec(readMigrationSqlBefore(name))
+			await pg.exec(`
+				INSERT INTO alert_rules (
+					id, org_id, name, severity, signal_type, comparator, threshold, threshold_upper, window_minutes,
+					consecutive_breaches_required, consecutive_healthy_required, breaches_out_of,
+					destination_ids_json, thresholds_json, reducer, no_data_behavior, created_at, updated_at, created_by, updated_by
+				)
+				SELECT id, 'org', id, severity, 'error_rate', 'between', 0.1, 0.8, 5, 2, 3, m,
+				    '["b","a"]'::jsonb, tiers::jsonb, 'avg', 'skip', now(), now(), 'user', 'user'
+				FROM (VALUES
+					('warn', 'warning', NULL, NULL),
+					('crit', 'critical', NULL, NULL),
+					('window', 'warning', 4, NULL),
+					('multi', 'critical', NULL, '[{"severity":"warning"},{"severity":"critical"}]'),
+					('edited', 'critical', NULL, '[{"severity":"warning","value":12}]')
+				) AS rules(id, severity, m, tiers);
+				INSERT INTO alert_rule_states (org_id,rule_id,group_key,consecutive_breaches,consecutive_healthy,history_json,updated_at)
+				VALUES ('org','warn','a',1,0,NULL,now()),
+				       ('org','crit','b',2,0,NULL,now()),
+				       ('org','crit','c',0,75,NULL,now()),
+				       ('org','crit','d',0,0,NULL,now()),
+				       ('org','window','e',1,0,NULL,now()),
+				       ('org','multi','f',0,1,NULL,now()),
+				       ('org','multi','g',0,1,'[10,5,0]',now()),
+				       ('other','crit','h',1,0,NULL,now()),
+				       ('org','edited','i',1,0,NULL,now());
+			`)
+			const migration = readMigrationSql(name)
+			await pg.exec(migration)
+			await pg.exec(migration)
+			await pg.exec(
+				"INSERT INTO alert_rule_states (org_id,rule_id,group_key,updated_at) VALUES ('org','crit','j',now())",
+			)
+			const tiers = await pg.query(
+				"SELECT thresholds_json FROM alert_rules WHERE id IN ('warn','edited') ORDER BY id",
+			)
+			expect(tiers.rows).toEqual([
+				{ thresholds_json: [{ severity: "warning", value: 12 }] },
+				{
+					thresholds_json: [
+						{
+							severity: "warning",
+							value: 0.1,
+							upper: 0.8,
+							recoveryValue: null,
+							destinationIds: ["b", "a"],
+						},
+					],
+				},
+			])
+			const states = await pg.query<{ state: unknown }>(
+				"SELECT jsonb_build_array(consecutive_breaches, consecutive_healthy, history_json) AS state FROM alert_rule_states ORDER BY group_key",
+			)
+			expect(Arr.map(states.rows, (row) => row.state)).toEqual([
+				[1, 0, [2]],
+				[2, 0, [8, 8]],
+				[0, 75, [0, 0, 0]],
+				[0, 0, []],
+				[0, 0, []],
+				[0, 0, []],
+				[0, 1, [10, 5, 0]],
+				[1, 0, []],
+				[1, 0, [2]],
+				[0, 0, []],
+			])
+			await expect(pg.exec("UPDATE alert_rules SET thresholds_json = NULL")).rejects.toThrow("not-null")
+			await expect(pg.exec("UPDATE alert_rule_states SET history_json = NULL")).rejects.toThrow(
+				"not-null",
+			)
+		} finally {
+			await pg.close()
+		}
+	})
+
+	it("requires token runs to finish before defaulting new alert flows to the workflow engine", async () => {
+		const pg = new PGlite()
+		try {
+			const sql = readMigrationSql("alert_flow_workflow_default")
+			await pg.exec(`
+				CREATE TABLE alert_flow_runs (status text NOT NULL, engine_version int NOT NULL DEFAULT 1);
+				INSERT INTO alert_flow_runs (status) VALUES ('running'), ('incident_open');
+			`)
+			await expect(pg.exec(sql)).rejects.toThrow("Finish active token-based alert flows")
+			await pg.exec("UPDATE alert_flow_runs SET status = 'completed' WHERE status = 'running'")
+			await expect(pg.exec(sql)).rejects.toThrow("Finish active token-based alert flows")
+			await pg.exec("UPDATE alert_flow_runs SET status = 'completed'")
+			await pg.exec(sql)
+			await pg.exec("INSERT INTO alert_flow_runs (status) VALUES ('running')")
+			const result = await pg.query(
+				"SELECT engine_version FROM alert_flow_runs ORDER BY engine_version",
+			)
+			expect(result.rows).toEqual([{ engine_version: 1 }, { engine_version: 1 }, { engine_version: 2 }])
+		} finally {
+			await pg.close()
+		}
+	})
+
 	it("upgrades a database at the incident-hold head to receipts and safely re-runs", async () => {
 		// A database migrated up to `alert_incident_hold`, then with the full folder: the
 		// receipts table and its predecessors land, a row written between the two runs

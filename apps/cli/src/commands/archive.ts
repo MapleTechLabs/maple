@@ -1,4 +1,4 @@
-import { Effect, Option, Array as Arr, String as Str } from "effect"
+import { Number as Num, Effect, Option, Array as Arr, String as Str } from "effect"
 import * as Command from "effect/cli/Command"
 import * as Flag from "effect/cli/Flag"
 import * as Argument from "effect/cli/Argument"
@@ -217,15 +217,16 @@ export const archiveCreate = Command.make("create", {
 			}
 			yield* Effect.sync(() =>
 				process.stdout.write(
-					`${green("✓")} archive generation sealed\n` +
+					`${
+						`${green("✓")} archive generation sealed\n` +
 						`  ${dim("signal")}       ${result.signal}\n` +
 						`  ${dim("range")}        ${result.rangeStart}\n` +
 						`  ${dim("generation")}   ${result.generationId}\n` +
 						`  ${dim("shards")}       ${result.shardCount}\n` +
 						`  ${dim("rows")}         ${result.archivedRowCount}\n` +
 						`  ${dim("archive-dir")}  ${prettyPath(archiveDir)}\n` +
-						`  ${dim("scratch-root")} ${prettyPath(scratchRoot)}\n` +
-						(result.superseded ? `  ${dim("superseded")} ${result.superseded}\n` : ""),
+						`  ${dim("scratch-root")} ${prettyPath(scratchRoot)}\n`
+					}${result.superseded ? `  ${dim("superseded")} ${result.superseded}\n` : ""}`,
 				),
 			)
 		}),
@@ -496,10 +497,12 @@ export const archiveGc = Command.make("gc", {
 			if (dryRun) {
 				yield* Effect.sync(() =>
 					process.stdout.write(
-						`${amber("◌")} dry-run gc: would delete ${plan.deleteSet.length} generation(s), ` +
+						`${
+							`${amber("◌")} dry-run gc: would delete ${plan.deleteSet.length} generation(s), ` +
 							`reclaim ${formatBytes(plan.reclaimableBytes)}\n` +
-							`  ${dim("keep")}        ${plan.keep} newest superseded per range\n` +
-							(plan.deleteSet.length === 0
+							`  ${dim("keep")}        ${plan.keep} newest superseded per range\n`
+						}${
+							plan.deleteSet.length === 0
 								? `  ${dim("note")}      nothing to reclaim\n`
 								: Arr.join(
 										Arr.map(
@@ -508,13 +511,16 @@ export const archiveGc = Command.make("gc", {
 												`  ${dim("delete")}    ${c.signal}/${c.rangeStart}/${c.generationId} (${formatBytes(c.bytes)})`,
 										),
 										"\n",
-									) + "\n") +
-							(plan.excludedSignals.length + plan.excludedRanges.length === 0
+									) + "\n"
+						}${
+							Num.sum(plan.excludedSignals.length, plan.excludedRanges.length) === 0
 								? ""
-								: `${red("!")} ${plan.excludedSignals.length + plan.excludedRanges.length} range(s)/signal(s) excluded (over-retained)\n`) +
-							(plan.deleteSet.length === 0 || a.dryRun
+								: `${red("!")} ${Num.sum(plan.excludedSignals.length, plan.excludedRanges.length)} range(s)/signal(s) excluded (over-retained)\n`
+						}${
+							plan.deleteSet.length === 0 || a.dryRun
 								? ""
-								: `  ${dim("next")}      re-run with ${bold("--apply")} to delete them\n`),
+								: `  ${dim("next")}      re-run with ${bold("--apply")} to delete them\n`
+						}`,
 					),
 				)
 				return
@@ -606,9 +612,10 @@ export const archiveRetireLive = Command.make("retire-live", {
 
 const formatBytes = (bytes: number): string => {
 	if (bytes < 1024) return `${bytes} B`
-	if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KiB`
-	if (bytes < 1024 * 1024 * 1024) return `${(bytes / (1024 * 1024)).toFixed(1)} MiB`
-	return `${(bytes / (1024 * 1024 * 1024)).toFixed(2)} GiB`
+	if (bytes < Num.multiply(1024, 1024)) return `${Num.divideUnsafe(bytes, 1024).toFixed(1)} KiB`
+	if (bytes < Num.multiply(Num.multiply(1024, 1024), 1024))
+		return `${Num.divideUnsafe(bytes, Num.multiply(1024, 1024)).toFixed(1)} MiB`
+	return `${Num.divideUnsafe(bytes, Num.multiply(Num.multiply(1024, 1024), 1024)).toFixed(2)} GiB`
 }
 
 export const archive = Command.make("archive").pipe(

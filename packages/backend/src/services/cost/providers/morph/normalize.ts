@@ -1,5 +1,5 @@
 // Morph usage as `cost_daily` rows: one per day and model.
-import { Array as Arr } from "effect"
+import { Number as Num, Array as Arr } from "effect"
 import type { CostPullRow, CostPullWindow } from "../../CostProvider"
 import type { DayUsage, ModelUsage } from "./morph-usage-api"
 
@@ -38,7 +38,7 @@ export const toCostRows = (
 				billedCost: model.spend,
 				effectiveCost: model.spend,
 				listCost: model.spend,
-				consumedQuantity: model.inputTokens + model.outputTokens,
+				consumedQuantity: Num.sum(model.inputTokens, model.outputTokens),
 				consumedUnit: "tokens",
 				tags: {},
 				estimated: day.date >= openDay,

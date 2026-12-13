@@ -1,7 +1,7 @@
 // Google Cloud connector rules shared by the card, the hub and the Infrastructure page: what
 // each capability is doing, what a connection asks of its owner, what a change to its configuration
 // does and when, and the add form's validation.
-import { Option, Schema, Array as Arr, String as Str } from "effect"
+import { Number as Num, Option, Schema, Array as Arr, String as Str } from "effect"
 import { V2GcpCreateConnectorRequest, type V2GcpConnector } from "@maple/domain/http/v2"
 import { GcpProjectId, GcpResourceNumber, type GcpLogRuntime, type GcpScopeType } from "@maple/primitives"
 import type { Tone } from "@maple/ui/lib/tone"
@@ -9,34 +9,34 @@ import type { Tone } from "@maple/ui/lib/tone"
 const MINUTE_MS = 60_000
 
 /** A log or read this recent proves the setup is in place, whatever the script reported. */
-const FRESH_MS = 15 * MINUTE_MS
+const FRESH_MS = Num.multiply(15, MINUTE_MS)
 
 /** Past this without a log, the detail turns to "no logs in 24 hours". */
-const IDLE_LOG_MS = 24 * 60 * MINUTE_MS
+const IDLE_LOG_MS = Num.multiply(Num.multiply(24, 60), MINUTE_MS)
 
 /** A confirmed sink that stays silent this long gets a test command. */
-const OVERDUE_LOG_MS = 20 * MINUTE_MS
+const OVERDUE_LOG_MS = Num.multiply(20, MINUTE_MS)
 
 /** Confirmed access that stays unread this long stops promising the first read. */
-const OVERDUE_READ_MS = 15 * MINUTE_MS
+const OVERDUE_READ_MS = Num.multiply(15, MINUTE_MS)
 
 /** Two missed reads: an error with nothing read since means the reads fail. */
-const FAILED_READ_MS = 10 * MINUTE_MS
+const FAILED_READ_MS = Num.multiply(10, MINUTE_MS)
 
 /** Six missed reads: the numbers on screen are no longer current. */
-const STALE_READ_MS = 30 * MINUTE_MS
+const STALE_READ_MS = Num.multiply(30, MINUTE_MS)
 
 /** A new grant needs up to two minutes to work and the first read follows about five minutes later. */
-const GRANT_GRACE_MS = 10 * MINUTE_MS
+const GRANT_GRACE_MS = Num.multiply(10, MINUTE_MS)
 
 /** A run's sections report seconds apart. A report this recent is a run that may still be going. */
-const RUNNING_MS = 2 * MINUTE_MS
+const RUNNING_MS = Num.multiply(2, MINUTE_MS)
 
 /** A script run takes about a minute. Past this the setup panel says what to check. */
-const SCRIPT_OVERDUE_MS = 5 * MINUTE_MS
+const SCRIPT_OVERDUE_MS = Num.multiply(5, MINUTE_MS)
 
 const ageMs = (iso: string | null, nowMs: number) =>
-	iso === null ? Number.POSITIVE_INFINITY : nowMs - Date.parse(iso)
+	iso === null ? Number.POSITIVE_INFINITY : Num.subtract(nowMs, Date.parse(iso))
 
 /**
  * Whether the script still has to set a switched-on capability up: a run reported it removed, or
@@ -140,7 +140,7 @@ export function gcpMetricsState(connector: MetricsFields, nowMs: number): GcpMet
 		error !== null &&
 		lastMetricsReceivedAt === null &&
 		// From the connection's creation, or a run that reported since: its grant is new too.
-		Math.min(ageMs(connector.created_at, nowMs), ageMs(reportedAt, nowMs)) > GRANT_GRACE_MS
+		Num.ReducerMin.combine(ageMs(connector.created_at, nowMs), ageMs(reportedAt, nowMs)) > GRANT_GRACE_MS
 	) {
 		return { kind: "failing", error, lastMetricsReceivedAt }
 	}
@@ -274,8 +274,10 @@ export const gcpScriptOverdue = (
 	openedAtMs: number,
 	nowMs: number,
 ): boolean =>
-	nowMs - (connector.setup_reported_at === null ? Date.parse(connector.created_at) : openedAtMs) >
-	SCRIPT_OVERDUE_MS
+	Num.subtract(
+		nowMs,
+		connector.setup_reported_at === null ? Date.parse(connector.created_at) : openedAtMs,
+	) > SCRIPT_OVERDUE_MS
 
 /** The page header and the hub row name a connection's state in these words. */
 export const GCP_CONNECTION_LABEL = {

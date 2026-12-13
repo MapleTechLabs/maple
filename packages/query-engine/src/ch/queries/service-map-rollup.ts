@@ -12,7 +12,7 @@
 // test in `service-map.test.ts` asserts the alias set — so rows flow straight
 // into `ingest` with no reshaping.
 
-import { Schema, Effect, Array as Arr } from "effect"
+import { Number as Num, Schema, Effect, Array as Arr } from "effect"
 import type { CompiledQuery } from "@maple-dev/effect-orm/clickhouse"
 import { compile } from "@maple-dev/effect-orm/clickhouse"
 import { utcAsWireString } from "./utc-bridge"
@@ -42,7 +42,7 @@ export const serviceMapRollupCandidateHours = (
 	currentHourMs: number,
 ): ReadonlyArray<number> => {
 	const hours: number[] = []
-	for (let h = oldestHourMs; h < currentHourMs; h += SERVICE_MAP_ROLLUP_HOUR_MS) hours.push(h)
+	for (let h = oldestHourMs; h < currentHourMs; h = Num.sum(h, SERVICE_MAP_ROLLUP_HOUR_MS)) hours.push(h)
 	return hours
 }
 
@@ -50,7 +50,8 @@ export const serviceMapRollupCandidateHours = (
 export const serviceMapHourSet = (rows: ReadonlyArray<ServiceMapEdgesExistingHour>): ReadonlySet<number> =>
 	new Set(Arr.map(rows, (row) => row.hourTs))
 
-const hasHour = (hours: ReadonlySet<number>, hourMs: number): boolean => hours.has(Math.floor(hourMs / 1000))
+const hasHour = (hours: ReadonlySet<number>, hourMs: number): boolean =>
+	hours.has(Math.floor(Num.divideUnsafe(hourMs, 1000)))
 
 /** Candidates not yet sealed in `service_map_edges_hourly`. */
 export const serviceMapRollupMissingHours = (
@@ -70,7 +71,7 @@ export const serviceMapResolutionRepairHours = (
 export const serviceMapRollupHourParams = (orgId: OrgId, hourMs: number): ServiceMapEdgesRollupParams => ({
 	orgId,
 	hourStart: formatWarehouseDateTime(hourMs),
-	hourEnd: formatWarehouseDateTime(hourMs + SERVICE_MAP_ROLLUP_HOUR_MS),
+	hourEnd: formatWarehouseDateTime(Num.sum(hourMs, SERVICE_MAP_ROLLUP_HOUR_MS)),
 })
 
 /** Params for the existing-hours probes over `[oldestHourMs, currentHourMs)`. */

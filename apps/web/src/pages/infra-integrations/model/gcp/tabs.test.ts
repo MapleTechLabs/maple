@@ -22,7 +22,7 @@ import {
 	type GcpMetricPoint,
 	type GcpMetricReader,
 } from "./tabs"
-import { Array as Arr, Record as Rec } from "effect"
+import { DateTime, Array as Arr, Record as Rec } from "effect"
 
 const point = (
 	keys: ReadonlyArray<string>,
@@ -256,7 +256,7 @@ describe("formatGcpValue", () => {
 
 describe("gcpInfraNotice", () => {
 	const NOW = Date.parse("2026-10-08T12:00:00.000Z")
-	const ago = (minutes: number) => new Date(NOW - minutes * 60_000).toISOString()
+	const ago = (minutes: number) => DateTime.formatIso(DateTime.makeUnsafe(NOW - minutes * 60_000))
 	const connector = (over: Partial<Parameters<typeof gcpInfraNotice>[0][number]> = {}) => ({
 		scope_type: "project" as const,
 		metrics_enabled: true,

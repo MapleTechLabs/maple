@@ -2,7 +2,7 @@
 // kept, past a monthly allowance per signal. Pure, so the web app can price a retention period
 // before it is saved.
 
-import { Record as Rec, Schema } from "effect"
+import { Number as Num, DateTime, Record as Rec, Schema } from "effect"
 
 /** The signals billed per GB at ingest, so stored per GB. Named as their Autumn ingest features. */
 export const STORAGE_SIGNALS = ["traces", "logs", "metrics", "profiles"] as const
@@ -57,23 +57,26 @@ export const INGEST_RATES_PER_GB = {
 } as const satisfies Record<StorageSignal, number>
 
 /** The mean length of a month, so a period's monthly cost does not depend on the calendar. */
-export const DAYS_PER_MONTH = 365.25 / 12
+export const DAYS_PER_MONTH = Num.divideUnsafe(365.25, 12)
 
 /**
  * What keeping a signal for `days` costs a month once the period is full: the GB stored then
  * (each day's ingest, kept `days` days) at `rate` per GB-month.
  */
 export const estimateMonthlyStorageCost = (avgDailyGb: number, days: number, rate: number): number =>
-	Math.max(0, avgDailyGb) * Math.max(0, days) * rate
+	Num.multiply(Num.multiply(Num.ReducerMax.combine(0, avgDailyGb), Num.ReducerMax.combine(0, days)), rate)
 
 /** Days in the UTC month holding `epochMs`. */
 export const daysInUtcMonth = (epochMs: number): number => {
-	const date = new Date(epochMs)
-	return new Date(Date.UTC(date.getUTCFullYear(), date.getUTCMonth() + 1, 0)).getUTCDate()
+	const date = DateTime.toDateUtc(DateTime.makeUnsafe(epochMs))
+	return DateTime.toDateUtc(
+		DateTime.makeUnsafe(Date.UTC(date.getUTCFullYear(), Num.increment(date.getUTCMonth()), 0)),
+	).getUTCDate()
 }
 
 /** One day's share of a month's storage: GB stored that day, in GB-months. */
-export const dailyGbMonths = (storedGb: number, epochMs: number): number => storedGb / daysInUtcMonth(epochMs)
+export const dailyGbMonths = (storedGb: number, epochMs: number): number =>
+	Num.divideUnsafe(storedGb, daysInUtcMonth(epochMs))
 
 export const StorageSignalUsage = Schema.Struct({
 	signal: StorageSignal,

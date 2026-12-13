@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it } from "vitest"
 import * as BunServices from "@effect/platform-bun/BunServices"
-import { Effect, Exit, Option, Array as Arr } from "effect"
+import { Number as Num, Effect, Exit, Option, Array as Arr } from "effect"
 import { existsSync, mkdtempSync, rmSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
@@ -49,7 +49,7 @@ describe("decideStartFailure", () => {
 		}
 		expect(Arr.every(reports, (report) => !report)).toBe(true)
 		expect(backoffs.slice(0, 4)).toEqual([0, 1_000, 2_000, 4_000])
-		expect(Math.max(...backoffs)).toBe(MAX_BACKOFF_MS)
+		expect(Num.ReducerMax.combineAll(backoffs)).toBe(MAX_BACKOFF_MS)
 	})
 
 	it("reports again once the interval has passed, while the loop continues", () => {

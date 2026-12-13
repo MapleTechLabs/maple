@@ -415,6 +415,15 @@ describe("tool families", () => {
 		expect(readToolCall("manage_slo", { action: "archive", slo: "Checkout" })?.decodes).toBe(false)
 	})
 
+	it("read a relative window bound against the clock it is given", () => {
+		const call = { start_time: "-15m", end_time: "now" }
+		const read = readToolCall("find_errors", call, Date.parse("2026-08-20T17:04:05Z"))
+		expect(read?.decodes).toBe(true)
+		expect(read?.args).toEqual({ start_time: "2026-08-20 16:49:05", end_time: "2026-08-20 17:04:05" })
+		// No clock, nothing to resolve against: the bound stays as sent and does not decode.
+		expect(readToolCall("find_errors", call)?.decodes).toBe(false)
+	})
+
 	it("report a parameter of another action as one this action does not take", () => {
 		const call = readToolCall("manage_slo", {
 			action: "delete",

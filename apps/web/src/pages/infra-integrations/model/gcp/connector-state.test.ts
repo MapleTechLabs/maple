@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest"
 
-import { Option, Array as Arr } from "effect"
+import { DateTime, Option, Array as Arr } from "effect"
 import { GcpLogRuntime } from "@maple/primitives"
 import {
 	GCP_LOG_RUNTIMES,
@@ -27,7 +27,7 @@ import {
 } from "./connector-state"
 
 const NOW = Date.parse("2026-10-08T12:00:00.000Z")
-const ago = (minutes: number) => new Date(NOW - minutes * 60_000).toISOString()
+const ago = (minutes: number) => DateTime.formatIso(DateTime.makeUnsafe(NOW - minutes * 60_000))
 
 /** A project connection whose script ran an hour ago and that delivers both. */
 const connector = (over: Partial<Parameters<typeof gcpDraftEffect>[0]> = {}) => ({

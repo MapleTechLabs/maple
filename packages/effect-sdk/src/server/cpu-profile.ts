@@ -1,8 +1,9 @@
 // A V8-format CPU profile (what `node:inspector`'s `Profiler.stop` returns on Node and Bun)
 // as an OTLP profiles export: samples folded per call stack and per span, in the pprof-shaped
 // `v1development` dictionary form.
-import { Array as Arr, String as Str } from "effect"
+import { Array as Arr, BigInt as Big, Number as Num, String as Str } from "effect"
 import { type SpanEvents, spanAt } from "../shared/span-timeline.js"
+import { millisToNanos } from "../shared/time.js"
 
 /** The inspector protocol's `Profiler.Profile`, as far as this reads it. */
 export interface CpuProfile {
@@ -53,7 +54,8 @@ const FILE_SCHEME = "file://"
 const isFileUrl = Str.startsWith(FILE_SCHEME)
 const withoutFileScheme = Str.slice(FILE_SCHEME.length)
 
-const nanos = (epochMs: number): string => (BigInt(Math.round(epochMs * 1000)) * 1000n).toString()
+const microsToMillis = (micros: number): number => Num.divideUnsafe(micros, 1_000)
+const microsToNanos = (micros: number): bigint => millisToNanos(microsToMillis(micros))
 
 class Interner<T> {
 	readonly table: Array<T>
@@ -77,8 +79,8 @@ class Interner<T> {
 interface Group {
 	readonly nodeId: number
 	readonly linkIndex: number
-	valueNanos: number
-	firstEpochMs: number
+	valueMicros: number
+	firstOffsetMicros: number
 }
 
 /**
@@ -109,7 +111,7 @@ export const encodeCpuProfile = (
 		if (frame === undefined || frame.functionName === ROOT) return undefined
 		const file = isFileUrl(frame.url) ? withoutFileScheme(frame.url) : frame.url
 		// V8 lines are zero-based; -1 marks a frame with no source position.
-		const line = frame.lineNumber >= 0 ? frame.lineNumber + 1 : 0
+		const line = frame.lineNumber >= 0 ? Num.increment(frame.lineNumber) : 0
 		const key = `${frame.functionName}\u0000${file}\u0000${line}`
 		return locations.intern(key, () => ({
 			lines: [
@@ -140,22 +142,18 @@ export const encodeCpuProfile = (
 			return { locationIndices }
 		})
 
-	const maxSampleMicros = options.samplingIntervalMicros
+	const clampSample = Num.clamp({ minimum: 0, maximum: options.samplingIntervalMicros })
 	const groups = new Map<string, Group>()
 	let elapsedMicros = 0
-	for (let index = 0; index < samples.length; index++) {
-		elapsedMicros += deltas[index] ?? 0
+	for (let index = 0; index < samples.length; index = Num.increment(index)) {
+		elapsedMicros = Num.sum(elapsedMicros, deltas[index] ?? 0)
 		const nodeId = samples[index]
 		if (nodeId === undefined || nodes.get(nodeId)?.callFrame.functionName === IDLE) continue
-		const valueMicros = Math.min(
-			Math.max(deltas[index + 1] ?? options.samplingIntervalMicros, 0),
-			maxSampleMicros,
-		)
-		const offsetMs = elapsedMicros / 1000
+		const valueMicros = clampSample(deltas[Num.increment(index)] ?? options.samplingIntervalMicros)
 		const span =
 			options.spanEvents === undefined
 				? undefined
-				: spanAt(options.spanEvents, options.startedAtPerfMs + offsetMs)
+				: spanAt(options.spanEvents, Num.sum(options.startedAtPerfMs, microsToMillis(elapsedMicros)))
 		const linkIndex =
 			span === undefined
 				? 0
@@ -166,19 +164,21 @@ export const encodeCpuProfile = (
 			groups.set(key, {
 				nodeId,
 				linkIndex,
-				valueNanos: valueMicros * 1000,
-				firstEpochMs: options.startedAtEpochMs + offsetMs,
+				valueMicros,
+				firstOffsetMicros: elapsedMicros,
 			})
-		else group.valueNanos += valueMicros * 1000
+		else group.valueMicros = Num.sum(group.valueMicros, valueMicros)
 	}
 	if (groups.size === 0) return undefined
 
 	const cpu = { typeStrindex: string("cpu"), unitStrindex: string("nanoseconds") }
+	// Keep microsecond offsets separate from the large epoch until both are integer nanoseconds.
+	const startedAtNanos = millisToNanos(options.startedAtEpochMs)
 	const profileSamples = Arr.map([...groups.values()], (group) => ({
 		stackIndex: stackOf(group.nodeId),
 		linkIndex: group.linkIndex,
-		values: [String(group.valueNanos)],
-		timestampsUnixNano: [nanos(group.firstEpochMs)],
+		values: [String(microsToNanos(group.valueMicros))],
+		timestampsUnixNano: [String(Big.sum(startedAtNanos, microsToNanos(group.firstOffsetMicros)))],
 	}))
 
 	return {
@@ -192,10 +192,10 @@ export const encodeCpuProfile = (
 							{
 								sampleType: cpu,
 								samples: profileSamples,
-								timeUnixNano: nanos(options.startedAtEpochMs),
-								durationNano: String(Math.round(options.durationMs * 1_000_000)),
+								timeUnixNano: String(startedAtNanos),
+								durationNano: String(millisToNanos(options.durationMs)),
 								periodType: cpu,
-								period: String(options.samplingIntervalMicros * 1000),
+								period: String(microsToNanos(options.samplingIntervalMicros)),
 								profileId: options.profileId,
 							},
 						],

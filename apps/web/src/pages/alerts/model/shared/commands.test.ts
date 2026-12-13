@@ -1,7 +1,7 @@
 import { describe, it } from "@effect/vitest"
 import { encodePublicId, MapleApiV2 } from "@maple/domain/http/v2"
 import { AlertIncidentId } from "@maple/primitives"
-import { Effect, Layer, Option, Ref, Schema, Array as Arr, String as Str } from "effect"
+import { Number as Num, Effect, Layer, Option, Ref, Schema, Array as Arr, String as Str } from "effect"
 import { HttpClient, HttpClientResponse, UrlParams } from "effect/http"
 import { HttpApiClient } from "effect/http-api"
 import { expect } from "vitest"
@@ -44,7 +44,10 @@ const clientOver = (
 			Effect.map((index) =>
 				HttpClientResponse.fromWeb(
 					request,
-					Response.json({ object: "list", ...pages[Math.min(index, pages.length - 1)] }),
+					Response.json({
+						object: "list",
+						...pages[Num.ReducerMin.combine(index, pages.length - 1)],
+					}),
 				),
 			),
 		),

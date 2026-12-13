@@ -5,7 +5,7 @@ import type { MapleDb } from "@maple/db/client"
 import { UptimeMonitorPersistenceError } from "@maple/domain/http"
 import type { OrgId, UptimeMonitorId, UptimeMonitorStatus } from "@maple/primitives"
 import { appendRecentCheck, type UptimeRecentCheck } from "@maple/domain/uptime"
-import { Effect } from "effect"
+import { Number as Num, Effect } from "effect"
 import { bumpPagesForMonitors } from "@maple/backend/services/status-pages/outbox"
 import { countOne, upsertDailyCounts } from "./uptime-daily"
 
@@ -29,8 +29,8 @@ export const heartbeatCheckState = (before: StateBefore, at: number, ok: boolean
 	const status: UptimeMonitorStatus = ok ? "up" : "down"
 	return {
 		status,
-		consecutiveFailures: ok ? 0 : before.consecutiveFailures + 1,
-		consecutiveSuccesses: ok ? before.consecutiveSuccesses + 1 : 0,
+		consecutiveFailures: ok ? 0 : Num.increment(before.consecutiveFailures),
+		consecutiveSuccesses: ok ? Num.increment(before.consecutiveSuccesses) : 0,
 		statusChangedAt: status === before.status ? before.statusChangedAt : at,
 		lastCheckJson: { at, ok, durationMs: null, statusCode: null, error, traceId: null },
 		recentJson: appendRecentCheck(before.recentJson, { at, ok, durationMs: null }),

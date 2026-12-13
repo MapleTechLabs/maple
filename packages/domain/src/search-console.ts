@@ -1,5 +1,5 @@
 // Google Search Console's calendar: Google reports days in Pacific time, as YYYY-MM-DD.
-import { DateTime, String as Str } from "effect"
+import { Number as Num, DateTime, String as Str } from "effect"
 
 const pacificDay = new Intl.DateTimeFormat("en-CA", {
 	timeZone: "America/Los_Angeles",
@@ -19,7 +19,8 @@ export const SEARCH_TYPE_WEB = "web"
 export const SEARCH_TYPE_WEB_COMPLETE = "web:complete"
 
 /** The YYYY-MM-DD it is in Pacific time at `epochMs`: Google's "today". */
-export const pacificToday = (epochMs: number): string => pacificDay.format(new Date(epochMs))
+export const pacificToday = (epochMs: number): string =>
+	pacificDay.format(DateTime.toDateUtc(DateTime.makeUnsafe(epochMs)))
 
 /** `day` moved by `days` (negative for earlier). */
 export const addDays = (day: string, days: number): string =>
@@ -61,11 +62,20 @@ export const searchConsoleWindowDays = (window: {
 		window.completeThrough !== undefined && window.completeThrough < uncapped
 			? window.completeThrough
 			: uncapped
-	const days = Math.max(
+	const days = Num.ReducerMax.combine(
 		0,
-		Math.round(
-			(DateTime.toEpochMillis(dayStart(endDay)) - DateTime.toEpochMillis(dayStart(startDay))) / DAY_MS,
-		) + 1,
+		Num.increment(
+			Num.round(
+				Num.divideUnsafe(
+					Num.subtract(
+						DateTime.toEpochMillis(dayStart(endDay)),
+						DateTime.toEpochMillis(dayStart(startDay)),
+					),
+					DAY_MS,
+				),
+				0,
+			),
+		),
 	)
 	return { startDay, endDay, previousStartDay: addDays(startDay, -days) }
 }

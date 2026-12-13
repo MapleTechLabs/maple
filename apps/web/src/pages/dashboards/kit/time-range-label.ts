@@ -1,3 +1,5 @@
+import * as Num from "effect/Number"
+import * as DateTime from "effect/DateTime"
 import type { TimeRange } from "@maple/widgets/dashboard"
 import { formatTimestampInTimezone } from "@maple/ui/lib/timezone-format"
 import { pluralize } from "@maple/ui/lib/format"
@@ -24,20 +26,26 @@ export const timeRangeDisplay = (
 	const start = epochOf(startTime)
 	const end = epochOf(endTime)
 	if (start === null || end === null) return `${startTime} - ${endTime}`
-	const diffMs = end - start
-	if (Math.abs(end - nowMs) < MINUTE) {
-		const minutes = Math.round(diffMs / MINUTE)
-		const hours = Math.round(diffMs / (60 * MINUTE))
-		const days = Math.round(diffMs / (24 * 60 * MINUTE))
-		const weeks = Math.round(diffMs / (7 * 24 * 60 * MINUTE))
+	const diffMs = Num.subtract(end, start)
+	if (Math.abs(Num.subtract(end, nowMs)) < MINUTE) {
+		const minutes = Num.round(Num.divideUnsafe(diffMs, MINUTE), 0)
+		const hours = Num.round(Num.divideUnsafe(diffMs, Num.multiply(60, MINUTE)), 0)
+		const days = Num.round(Num.divideUnsafe(diffMs, Num.multiply(Num.multiply(24, 60), MINUTE)), 0)
+		const weeks = Num.round(
+			Num.divideUnsafe(diffMs, Num.multiply(Num.multiply(Num.multiply(7, 24), 60), MINUTE)),
+			0,
+		)
 		if (minutes < 60) return lastSpan(minutes, "minute")
 		if (hours < 24) return lastSpan(hours, "hour")
 		if (days < 7) return lastSpan(days, "day")
 		if (weeks < 5) return lastSpan(weeks, "week")
-		return lastSpan(Math.round(days / 30), "month")
+		return lastSpan(Num.round(Num.divideUnsafe(days, 30), 0), "month")
 	}
 	const format = (epochMs: number) =>
-		formatTimestampInTimezone(new Date(epochMs), { timeZone, style: "range" })
+		formatTimestampInTimezone(DateTime.toDateUtc(DateTime.makeUnsafe(epochMs)), {
+			timeZone,
+			style: "range",
+		})
 	return `${format(start)} - ${format(end)}`
 }
 

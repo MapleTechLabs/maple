@@ -1,6 +1,7 @@
 // Effect UI is a public preview: every API is experimental by design here.
 // @effect-diagnostics experimentalApiUsage:off
 /** An error signal row's pieces: its spark, its activity marks and when it was last seen. */
+import * as Num from "effect/Number"
 import { zonedDateParts } from "@maple/query-client/datetime"
 import { countLabel } from "@maple/ui/lib/format"
 import { formatRelativeShortFrom, toEpochMs } from "@maple/ui/lib/time-format"
@@ -16,7 +17,7 @@ import { densifySpark, type ErrorSignal, surgeRatio } from "./model/kit/error-si
 import { SEVERITY_TOKEN } from "../../kit/issue-severity"
 import { InvestigationChip } from "../../kit/IssueTriage"
 
-const WEEK_MS = 7 * 24 * 60 * 60 * 1000
+const WEEK_MS = Num.multiply(Num.multiply(Num.multiply(Num.multiply(7, 24), 60), 60), 1000)
 /** A burst this far above the window's own average tail is worth calling out. */
 export const SURGE_THRESHOLD = 2.5
 /** Type names that say nothing on their own; the message makes a better row title. */
@@ -29,7 +30,7 @@ export const formatLastSeen = (iso: string, timeZone: string, nowMs: number): st
 	const ms = toEpochMs(iso)
 	if (Number.isNaN(ms)) return iso
 	if (ms > nowMs) return "now"
-	if (nowMs - ms < WEEK_MS) return formatRelativeShortFrom(ms, nowMs)
+	if (Num.subtract(nowMs, ms) < WEEK_MS) return formatRelativeShortFrom(ms, nowMs)
 	const sameYear = zonedDateParts(ms, timeZone).year === zonedDateParts(nowMs, timeZone).year
 	return dateFormat(timeZone, sameYear).format(ms)
 }
@@ -105,9 +106,9 @@ export const SignalSpark = <M>(
 			: `var(${SEVERITY_TOKEN[signal.severity]})`
 	return MiniBars(h, {
 		values,
-		floor: Math.max(...values) > 0 ? 5 : 0,
+		floor: Num.ReducerMax.combineAll(values) > 0 ? 5 : 0,
 		minHeight: 12.5,
-		gap: 100 / (values.length * 3 - 1),
+		gap: Num.divideUnsafe(100, Num.decrement(Num.multiply(values.length, 3))),
 		tail: 0.2,
 		className: "h-5 w-full overflow-visible",
 		color,
@@ -149,7 +150,7 @@ const CountMark = <M>(
 export const hasActivity = (signal: ErrorSignal): boolean =>
 	signal.investigation !== null ||
 	signal.commentCount > 0 ||
-	signal.openPullRequestCount + signal.mergedPullRequestCount > 0
+	Num.sum(signal.openPullRequestCount, signal.mergedPullRequestCount) > 0
 
 /** The investigation, comment and PR slots; an empty slot keeps its width. */
 export const SignalActivity = <M>(
@@ -158,7 +159,7 @@ export const SignalActivity = <M>(
 	className: string,
 	onOpenInvestigation: (id: string) => M,
 ) => {
-	const prCount = signal.openPullRequestCount + signal.mergedPullRequestCount
+	const prCount = Num.sum(signal.openPullRequestCount, signal.mergedPullRequestCount)
 	const merged = signal.mergedPullRequestCount
 	return h.span.class(className).children(
 		h.span.class(ACTIVITY_SLOT.investigation).children(

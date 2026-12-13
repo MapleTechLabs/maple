@@ -4,14 +4,14 @@
 import { Query } from "effect/ui"
 import { LoadFailure } from "@maple/views/data/load-failure"
 import { getSecurityExposure, getSecurityRuntimes } from "@maple/web-data/warehouse/security-telemetry"
-import { Clock, Effect, Schema } from "effect"
+import { Number as Num, Clock, Effect, Schema } from "effect"
 import { currentWindow } from "../data/time-range"
 import { Exposure, Runtimes } from "../pages/security/telemetry/derive"
 import { warehouseRead } from "./warehouse"
 
 export const WINDOW_PRESET = "7d"
 /** Six-hour buckets: 28 bars over the week, the stat rail's spark length. */
-export const TIMELINE_BUCKET_SECONDS = 6 * 3600
+export const TIMELINE_BUCKET_SECONDS = Num.multiply(6, 3600)
 
 /** Both tabs' reads and their clock; Try again invalidates them together. */
 export const SecurityTelemetryTag = Query.Tag("securityTelemetry")

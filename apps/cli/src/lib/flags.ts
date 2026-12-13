@@ -1,5 +1,9 @@
 import * as Flag from "effect/cli/Flag"
-import { Array as Arr, String as Str } from "effect"
+import { Array as Arr, Option, String as Str } from "effect"
+
+/** An optional text flag. An empty value counts as not given, so no filter is ever blank. */
+export const optionalText = (flag: Flag.Flag<string>) =>
+	Flag.map(Flag.optional(flag), Option.filter(Str.isNonEmpty))
 
 export const since = Flag.String("since").pipe(
 	Flag.withDescription("Relative window ending now: 30m, 6h, 7d, 2w (default: 6h)"),
@@ -18,11 +22,11 @@ export const end = Flag.optional(
 	Flag.String("end").pipe(Flag.withDescription("Window end, same formats as --start (default: now)")),
 )
 
-export const service = Flag.optional(
+export const service = optionalText(
 	Flag.String("service").pipe(Flag.withAlias("s"), Flag.withDescription("Filter by service name")),
 )
 
-export const environment = Flag.optional(
+export const environment = optionalText(
 	Flag.String("env").pipe(
 		Flag.withAlias("e"),
 		Flag.withDescription("Filter by deployment environment (e.g. production, staging)"),
@@ -57,7 +61,7 @@ export const hasError = Flag.Boolean("errors").pipe(
 	Flag.withDefault(false),
 )
 
-export const search = Flag.optional(
+export const search = optionalText(
 	Flag.String("search").pipe(Flag.withAlias("q"), Flag.withDescription("Search text (substring match)")),
 )
 
@@ -75,4 +79,4 @@ export const severity = Flag.optional(
 	),
 )
 
-export const traceId = Flag.optional(Flag.String("trace-id").pipe(Flag.withDescription("Filter by trace ID")))
+export const traceId = optionalText(Flag.String("trace-id").pipe(Flag.withDescription("Filter by trace ID")))

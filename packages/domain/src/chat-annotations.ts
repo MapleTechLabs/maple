@@ -11,7 +11,7 @@
  * rather than crashing the transcript. The *values* are still whatever the model wrote: a trace
  * id that decodes here may well name no trace.
  */
-import { Option, Schema, String as Str } from "effect"
+import { Number as Num, Option, Schema, String as Str } from "effect"
 
 export const InlineTraceData = Schema.Struct({
 	id: Schema.String,
@@ -82,7 +82,7 @@ function scanJsonObject(text: string, start: number): number | null {
 	let inString = false
 	let escaped = false
 
-	for (let i = start; i < text.length; i++) {
+	for (let i = start; i < text.length; i = Num.increment(i)) {
 		const ch = text[i]
 		if (escaped) {
 			escaped = false
@@ -97,10 +97,10 @@ function scanJsonObject(text: string, start: number): number | null {
 			continue
 		}
 		if (inString) continue
-		if (ch === "{") depth++
+		if (ch === "{") depth = Num.increment(depth)
 		else if (ch === "}") {
-			depth--
-			if (depth === 0) return i + 1
+			depth = Num.decrement(depth)
+			if (depth === 0) return Num.increment(i)
 		}
 	}
 	return null
@@ -139,8 +139,8 @@ export function parseAnnotations(text: string): AnnotationSegment[] {
 
 	const pushText = (content: string) => {
 		if (!content) return
-		const previous = segments[segments.length - 1]
-		if (previous?.type === "text") previous.content += content
+		const previous = segments[Num.decrement(segments.length)]
+		if (previous?.type === "text") previous.content = `${previous.content}${content}`
 		else segments.push({ type: "text", content })
 	}
 
@@ -148,7 +148,7 @@ export function parseAnnotations(text: string): AnnotationSegment[] {
 	let match: RegExpExecArray | null = OPENER_RE.exec(text)
 	while (match !== null) {
 		const matchStart = match.index
-		const jsonStart = matchStart + match[0].length
+		const jsonStart = Num.sum(matchStart, match[0].length)
 		const jsonEnd = scanJsonObject(text, jsonStart)
 
 		if (jsonEnd === null) {
@@ -160,7 +160,7 @@ export function parseAnnotations(text: string): AnnotationSegment[] {
 		}
 
 		let end = jsonEnd
-		while (text[end] === ">") end++
+		while (text[end] === ">") end = Num.increment(end)
 		const segment = decodeSegment(match[1] ?? "", Str.slice(jsonStart, jsonEnd)(text))
 
 		if (segment === null) {
@@ -172,7 +172,7 @@ export function parseAnnotations(text: string): AnnotationSegment[] {
 			segments.push(segment)
 			// Swallow one trailing newline so a card on its own line leaves no empty
 			// paragraph behind it.
-			if (text[end] === "\n") end++
+			if (text[end] === "\n") end = Num.increment(end)
 		}
 
 		lastIndex = end

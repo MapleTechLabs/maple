@@ -8,7 +8,7 @@ import {
 	type StatusPageIncidentId,
 	StatusPageIncidentUpdateId,
 } from "@maple/primitives"
-import { Effect, Array as Arr } from "effect"
+import { Number as Num, Effect, Array as Arr } from "effect"
 import { bumpPage } from "./outbox"
 
 // Scheduled maintenance follows its window on its own: at the start it moves to in progress, at
@@ -80,7 +80,7 @@ export const advanceMaintenance = Effect.fnUntraced(function* (db: MapleDb, at: 
 				)
 				// A millisecond early, so a window missed whole lists its start before its completion.
 				yield* Effect.forEach(started, (incident) =>
-					announce(db, row.orgId, incident, "in_progress", at - 1),
+					announce(db, row.orgId, incident, "in_progress", Num.decrement(at)),
 				)
 				const completed = yield* db.run(
 					PG.update(StatusPageIncidents)
@@ -97,9 +97,9 @@ export const advanceMaintenance = Effect.fnUntraced(function* (db: MapleDb, at: 
 				yield* Effect.forEach(completed, (incident) =>
 					announce(db, row.orgId, incident, "completed", at),
 				)
-				return started.length + completed.length > 0 ? 1 : 0
+				return Num.sum(started.length, completed.length) > 0 ? 1 : 0
 			}),
 		),
 	)
-	return Arr.reduce(counts, 0, (sum, n) => sum + n)
+	return Arr.reduce(counts, 0, (sum, n) => Num.sum(sum, n))
 })

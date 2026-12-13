@@ -1,7 +1,7 @@
 // Time-range resolution for the CLI commands. Every bound leaves here as a
 // ClickHouse-style `YYYY-MM-DD HH:mm:ss` UTC string, whatever the user typed.
 
-import { Clock, Effect, Option, Result, Schema, String as Str } from "effect"
+import { Number as Num, DateTime, Clock, Effect, Option, Result, Schema, String as Str } from "effect"
 
 export interface Range {
 	readonly startTime: string
@@ -17,11 +17,12 @@ export class TimeRangeError extends Schema.TaggedError<TimeRangeError>()("@maple
 const pad = (n: number): string => Str.padStart(2, "0")(String(n))
 
 export const formatDateTimeUTC = (d: Date): string =>
-	`${d.getUTCFullYear()}-${pad(d.getUTCMonth() + 1)}-${pad(d.getUTCDate())} ` +
+	`${d.getUTCFullYear()}-${pad(Num.increment(d.getUTCMonth()))}-${pad(d.getUTCDate())} ` +
 	`${pad(d.getUTCHours())}:${pad(d.getUTCMinutes())}:${pad(d.getUTCSeconds())}`
 
 /** `formatDateTimeUTC` for an epoch-millisecond instant. */
-export const formatEpochMsUTC = (ms: number): string => formatDateTimeUTC(new Date(ms))
+export const formatEpochMsUTC = (ms: number): string =>
+	formatDateTimeUTC(DateTime.toDateUtc(DateTime.makeUnsafe(ms)))
 
 const SINCE_RE = /^(\d+)(m|h|d|w)$/
 const UNIT_MS = { m: 60_000, h: 3_600_000, d: 86_400_000, w: 604_800_000 } as const
@@ -33,7 +34,9 @@ export const sinceToMs = (since: string): number | null => {
 	const match = parsed.value
 	const unit = match[2]
 	const n = Number(match[1])
-	return unit === "m" || unit === "h" || unit === "d" || unit === "w" ? n * UNIT_MS[unit] : null
+	return unit === "m" || unit === "h" || unit === "d" || unit === "w"
+		? Num.multiply(n, UNIT_MS[unit])
+		: null
 }
 
 // `YYYY-MM-DD`, optionally followed by ` HH:mm[:ss[.fff]]` or `THH:mm[:ss[.fff]]`
@@ -46,7 +49,13 @@ const zoneOffsetMs = (zone: string | undefined): number => {
 	if (zone === undefined || zone === "Z" || zone === "z") return 0
 	const sign = Str.startsWith("-")(zone) ? -1 : 1
 	const digits = Str.replace(":", "")(Str.slice(1)(zone))
-	return sign * (Number(Str.slice(0, 2)(digits)) * 60 + Number(Str.slice(2, 4)(digits))) * 60_000
+	return Num.multiply(
+		Num.multiply(
+			sign,
+			Num.sum(Num.multiply(Number(Str.slice(0, 2)(digits)), 60), Number(Str.slice(2, 4)(digits))),
+		),
+		60_000,
+	)
 }
 
 /**
@@ -64,12 +73,12 @@ export const parseTimestampMs = (input: string): number | null => {
 	const hour = Number(h)
 	const minute = Number(mi)
 	const second = Number(s)
-	const utc = Date.UTC(year, month - 1, day, hour, minute, second)
+	const utc = Date.UTC(year, Num.decrement(month), day, hour, minute, second)
 	// Date.UTC rolls 2026-02-31 over to March; a round trip catches that.
-	const check = new Date(utc)
+	const check = DateTime.toDateUtc(DateTime.makeUnsafe(utc))
 	if (
 		check.getUTCFullYear() !== year ||
-		check.getUTCMonth() !== month - 1 ||
+		check.getUTCMonth() !== Num.decrement(month) ||
 		check.getUTCDate() !== day ||
 		check.getUTCHours() !== hour ||
 		check.getUTCMinutes() !== minute ||
@@ -77,7 +86,7 @@ export const parseTimestampMs = (input: string): number | null => {
 	) {
 		return null
 	}
-	return utc - zoneOffsetMs(zone)
+	return Num.subtract(utc, zoneOffsetMs(zone))
 }
 
 /** Normalize one `--start`/`--end` value to the ClickHouse UTC form. */
@@ -133,7 +142,7 @@ export const resolveRangeChecked = (a: {
 			const nowMs = yield* Clock.currentTimeMillis
 			const endMs = end === undefined ? nowMs : (parseTimestampMs(end) ?? nowMs)
 			range = {
-				startTime: start ?? formatEpochMsUTC(endMs - ms),
+				startTime: start ?? formatEpochMsUTC(Num.subtract(endMs, ms)),
 				endTime: end ?? formatEpochMsUTC(nowMs),
 			}
 		}

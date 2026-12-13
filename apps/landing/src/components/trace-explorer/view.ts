@@ -4,7 +4,7 @@ import type { Html } from "effect/ui/html"
 import { TraceFlow } from "@maple/views/kit/flow/TraceFlow"
 import { styleText } from "@maple/views/kit/style-text"
 import { Flamegraph } from "@maple/views/kit/traces/Flamegraph"
-import { Array as Arr } from "effect"
+import { Number as Num, DateTime, Option, Array as Arr } from "effect"
 import { BASE_TIME, SERVICES, TOTAL_DURATION_MS, TRACE_ID, WATERFALL_ROWS } from "./fixture"
 import { flameProps, flowProps, type Message, type Model, type Tab, TraceExplorerMessage } from "./model"
 
@@ -21,7 +21,8 @@ const SERVICE_TEXT = [CHART_TEXT[1], CHART_TEXT[2], CHART_TEXT[3], CHART_TEXT[4]
 const STATUS_CHIP = "bg-[color:var(--severity-info)]/10 text-[color:var(--severity-info)]"
 const AXIS = ["0ms", "50ms", "100ms", "150ms", "203ms"] as const
 
-const formatMs = (ms: number): string => (ms < 1000 ? `${ms.toFixed(1)}ms` : `${(ms / 1000).toFixed(2)}s`)
+const formatMs = (ms: number): string =>
+	ms < 1000 ? `${ms.toFixed(1)}ms` : `${Num.divideUnsafe(ms, 1000).toFixed(2)}s`
 
 const summary = (h: H) =>
 	h.div.class("px-4 py-3 border-b border-border bg-background").children(
@@ -66,9 +67,17 @@ const tabBar = (h: H, current: Tab) =>
 
 const waterfallRow = (h: H, row: (typeof WATERFALL_ROWS)[number], selected: string | null) => {
 	const { span, color } = row
-	const startPct =
-		((new Date(span.startTime).getTime() - new Date(BASE_TIME).getTime()) / TOTAL_DURATION_MS) * 100
-	const widthPct = (span.durationMs / TOTAL_DURATION_MS) * 100
+	const startPct = Num.multiply(
+		Num.divideUnsafe(
+			Num.subtract(
+				Option.getOrUndefined(DateTime.make(span.startTime))?.epochMilliseconds ?? Number.NaN,
+				Option.getOrUndefined(DateTime.make(BASE_TIME))?.epochMilliseconds ?? Number.NaN,
+			),
+			TOTAL_DURATION_MS,
+		),
+		100,
+	)
+	const widthPct = Num.multiply(Num.divideUnsafe(span.durationMs, TOTAL_DURATION_MS), 100)
 	const isSelected = selected === span.spanId
 	// Row fill only: selection is carried by tone, never a coloured left stripe (DESIGN.md §6).
 	const tone = isSelected ? "bg-primary/10" : "hover:bg-muted/20"
@@ -89,7 +98,7 @@ const waterfallRow = (h: H, row: (typeof WATERFALL_ROWS)[number], selected: stri
 			h.div
 				.attrs({
 					class: "w-28 md:w-36 shrink-0 flex items-center gap-1",
-					style: styleText({ "padding-left": `${span.depth * 12}px` }),
+					style: styleText({ "padding-left": `${Num.multiply(span.depth, 12)}px` }),
 				})
 				.children(
 					span.depth > 0 && h.span.class("text-muted-foreground/30").children("└"),

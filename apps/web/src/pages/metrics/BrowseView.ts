@@ -34,7 +34,7 @@ import { Typography } from "@maple/views/kit/Typography"
 import { EmptyValue } from "@maple/views/kit/Values"
 import { ROW_LINK_LIFT } from "@maple/views/kit/table.helpers"
 import { typographyClass } from "@maple/views/kit/typography.helpers"
-import { Array as Arr, Option } from "effect"
+import { Number as Num, Array as Arr, Option } from "effect"
 import {
 	entryKey,
 	FOOTER_CLASS,
@@ -60,13 +60,13 @@ export const typeItem =
 			rows === undefined
 				? undefined
 				: option.value === "all"
-					? Arr.reduce(rows, 0, (total, next) => total + next.metricCount)
+					? Arr.reduce(rows, 0, (total, next) => Num.sum(total, next.metricCount))
 					: Option.match(row, { onNone: () => 0, onSome: (found) => found.metricCount })
 		const dataPoints =
 			option.value === "all"
 				? rows === undefined
 					? undefined
-					: Arr.reduce(rows, 0, (total, next) => total + next.dataPointCount)
+					: Arr.reduce(rows, 0, (total, next) => Num.sum(total, next.dataPointCount))
 				: Option.getOrUndefined(Option.map(row, (found) => found.dataPointCount))
 		return [
 			HStack(h, { gap: "6", align: "center", justify: "between", as: "span", className: "w-full" })
@@ -187,7 +187,7 @@ const PreviewCard = <M>(
 /** The loaded grid: every mounted page of cards, then the footer. */
 export const PreviewGrid = <M>(h: Html.H<M>, options: GridOptions<M>) => {
 	const entries = toEntries(options.rows)
-	const shown = Math.min(options.visiblePages * PAGE_SIZE, entries.length)
+	const shown = Num.ReducerMin.combine(Num.multiply(options.visiblePages, PAGE_SIZE), entries.length)
 	const pages = gridPages(entries, options.visiblePages)
 	return h.div.class("space-y-3").children(
 		h.div.class(GRID_CLASS).children(

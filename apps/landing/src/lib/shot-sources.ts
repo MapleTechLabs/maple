@@ -1,6 +1,6 @@
 import { existsSync, readFileSync } from "node:fs"
 import { join } from "node:path"
-import { Option, Schema } from "effect"
+import { Number as Num, Option, Schema } from "effect"
 import { SHOT_VARIANTS_MANIFEST, SHOT_VARIANT_DIR } from "./shot-variants-config"
 
 /**
@@ -44,7 +44,7 @@ export const shotSourcesIn =
 		)
 		return {
 			srcset: [...narrower, `${src} ${entry.width}w`].join(", "),
-			sizes: `auto, ${Math.round(Math.max(1, zoom) * 100)}vw`,
+			sizes: `auto, ${Num.round(Num.multiply(Num.ReducerMax.combine(1, zoom), 100), 0)}vw`,
 		}
 	}
 

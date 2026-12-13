@@ -1,0 +1,1272 @@
+<!doctype html>
+<html lang="en">
+	<head>
+		<meta charset="utf-8" />
+		<meta name="viewport" content="width=device-width, initial-scale=1" />
+		<title>Maple · Effect audit</title>
+		<style>
+			:root {
+				color-scheme: light dark;
+				--ink: var(--foreground, light-dark(#202431, #e6e9f1));
+				--sub: var(--muted-foreground, light-dark(#636b7a, #a5aab8));
+				--line: var(--border, light-dark(#dee2ea, #363945));
+				--paper: var(--card, light-dark(#fff, #20232c));
+				--violet: light-dark(#6552ce, #b2a1ff);
+				--teal: light-dark(#077e78, #53cec1);
+				--gold: light-dark(#a85b09, #ffbe68);
+				--soft: color-mix(in srgb, var(--violet) 8%, transparent);
+				--mono: var(--font-mono, ui-monospace, monospace);
+			}
+			* {
+				box-sizing: border-box;
+			}
+			body {
+				margin: 0;
+				color: var(--ink);
+				font: 14px/1.45 var(--font-sans, system-ui, sans-serif);
+				font-variant-numeric: tabular-nums;
+			}
+			main {
+				max-width: 1080px;
+				margin: auto;
+				overflow-wrap: anywhere;
+			}
+			@media (min-width: 1080px) {
+				main {
+					margin-block: 28px;
+				}
+			}
+			button,
+			input,
+			select {
+				font: inherit;
+				color: inherit;
+				background: transparent;
+				padding: 6px 10px;
+				border: 1px solid var(--line);
+				border-radius: 8px;
+				min-width: 0;
+			}
+			button,
+			select {
+				cursor: pointer;
+			}
+			button:disabled {
+				opacity: 0.4;
+				cursor: default;
+			}
+			button:hover:enabled,
+			button:focus-visible {
+				background: var(--soft);
+				border-color: var(--violet);
+			}
+			small,
+			.muted,
+			code {
+				font-size: 12px;
+				color: var(--sub);
+			}
+			code {
+				font-family: var(--mono);
+			}
+			header,
+			nav,
+			footer,
+			.row,
+			.node,
+			.legend,
+			.lane,
+			.tools {
+				display: flex;
+				align-items: center;
+				gap: 8px;
+			}
+			header,
+			nav,
+			footer {
+				justify-content: space-between;
+				flex-wrap: wrap;
+			}
+			header {
+				margin-bottom: 16px;
+			}
+			h1 {
+				font-size: 19px;
+				font-weight: 650;
+				letter-spacing: -0.5px;
+				margin: 0 0 2px;
+			}
+			form {
+				display: flex;
+				gap: 6px;
+				align-items: center;
+			}
+			input {
+				width: clamp(150px, 30vw, 320px);
+			}
+			#map {
+				border-radius: 12px;
+				border: 1px solid var(--line);
+				padding: 14px;
+				background:
+					radial-gradient(color-mix(in srgb, var(--sub) 17%, transparent) 0.8px, transparent 0.9px)
+						center / 15px 15px,
+					color-mix(in srgb, var(--sub) 3%, transparent);
+			}
+			.columns {
+				display: grid;
+				grid-template-columns: 28% 30% 28%;
+				justify-content: space-between;
+				align-items: center;
+			}
+			.lane {
+				justify-content: space-between;
+				font-size: 12px;
+				color: var(--sub);
+				gap: 3px;
+			}
+			.lane button,
+			footer button {
+				line-height: 1;
+				padding: 4px 7px;
+				font-size: 16px;
+				background: var(--paper);
+			}
+			.lane span:first-child {
+				margin-right: auto;
+			}
+			#left,
+			#callers {
+				--hue: var(--teal);
+			}
+			#right,
+			#dependencies {
+				--hue: var(--violet);
+			}
+			.lane b {
+				font-weight: 600;
+				color: var(--hue);
+			}
+			#graph {
+				position: relative;
+				min-height: 176px;
+				margin-bottom: 13px;
+				grid-template-areas: "left . right" "callers focus dependencies";
+				row-gap: 13px;
+				grid-template-rows: auto 1fr;
+			}
+			#left {
+				grid-area: left;
+			}
+			#right {
+				grid-area: right;
+			}
+			#callers {
+				grid-area: callers;
+			}
+			#dependencies {
+				grid-area: dependencies;
+			}
+			#focus {
+				grid-area: focus;
+			}
+			#links {
+				position: absolute;
+				width: 100%;
+				height: 100%;
+				inset: 0;
+				pointer-events: none;
+			}
+			#links path {
+				fill: none;
+				stroke-width: 1.5;
+				opacity: 0.6;
+			}
+			#links path.active {
+				stroke-width: 2.5;
+				opacity: 1;
+			}
+			.stack {
+				display: grid;
+				gap: 8px;
+			}
+			.node,
+			#focus {
+				position: relative;
+				background: var(--paper);
+				border: 1px solid var(--line);
+				box-shadow: 0 2px 3px #00000008;
+				border-radius: 8px;
+				padding: 9px;
+				font-size: 12px;
+				line-height: 1.35;
+				font-weight: 550;
+				text-align: left;
+			}
+			.node {
+				width: 100%;
+				min-height: 39px;
+			}
+			.node:hover:enabled,
+			.node:focus-visible {
+				border-color: var(--hue);
+				background: color-mix(in srgb, var(--hue) 6%, var(--paper));
+			}
+			.node::before,
+			#focus::before {
+				content: "";
+				flex: none;
+				width: 8px;
+				height: 8px;
+				border-radius: 50%;
+				box-shadow: inset 0 0 0 2px var(--hue);
+				background: color-mix(in srgb, var(--hue) 15%, transparent);
+			}
+			.node.flag::after {
+				content: "◆";
+				margin-left: auto;
+				color: var(--gold);
+				font-size: 10px;
+			}
+			#focus {
+				--hue: var(--violet);
+				text-align: center;
+				font-size: 15px;
+				padding: 15px 6px;
+				border-color: var(--violet);
+				background: color-mix(in srgb, var(--violet) 7%, var(--paper));
+				box-shadow: 0 0 0 4px var(--soft);
+			}
+			#focus::before {
+				display: block;
+				margin: 0 auto 7px;
+				width: 11px;
+				height: 11px;
+				background: var(--violet);
+			}
+			#focus small {
+				display: block;
+				margin-top: 5px;
+				font-weight: 400;
+			}
+			#focus .flag {
+				color: var(--gold);
+				font-weight: 550;
+			}
+			#source {
+				display: block;
+				min-height: 18px;
+				text-align: center;
+				font-size: 11.5px;
+			}
+			.legend {
+				justify-content: center;
+				flex-wrap: wrap;
+				margin-top: 8px;
+				gap: 14px;
+			}
+			.legend b {
+				color: var(--gold);
+				font-size: 10px;
+			}
+			nav {
+				margin: 18px 0 8px;
+				border-bottom: 1px solid var(--line);
+				gap: 4px;
+			}
+			nav button {
+				border: none;
+				padding: 9px 5px;
+				border-radius: 0;
+				font-size: 13px;
+			}
+			nav button[aria-pressed="true"] {
+				box-shadow: inset 0 -2px var(--violet);
+				color: var(--violet);
+				font-weight: 600;
+			}
+			select {
+				font-size: 12px;
+				margin: 3px 0;
+				padding: 5px 6px;
+				background: var(--paper);
+			}
+			#rows {
+				display: grid;
+			}
+			.row {
+				padding: 9px 6px;
+				border: 1px solid transparent;
+				border-bottom-color: var(--line);
+				border-radius: 0;
+				text-align: left;
+				font-size: 13px;
+				justify-content: space-between;
+			}
+			.row[aria-current="true"] {
+				background: var(--soft);
+				color: var(--violet);
+			}
+			.row small,
+			.row code {
+				display: block;
+				margin-top: 3px;
+				font-weight: 400;
+			}
+			.row strong {
+				font-weight: 550;
+			}
+			.split {
+				display: grid;
+				grid-template-columns: 48% 1fr 74px 64px;
+				text-align: right;
+			}
+			.split strong {
+				text-align: left;
+			}
+			.track {
+				background: color-mix(in srgb, var(--sub) 10%, transparent);
+				height: 6px;
+				border-radius: 4px;
+				overflow: hidden;
+			}
+			.track span {
+				display: block;
+				background: var(--violet);
+				height: 100%;
+				border-radius: inherit;
+			}
+			footer {
+				margin-top: 10px;
+			}
+			footer small {
+				flex: 1;
+			}
+			@media (max-width: 620px) {
+				form,
+				input {
+					flex: 1;
+				}
+				form {
+					flex-basis: 100%;
+				}
+				#map {
+					padding: 10px;
+				}
+				.columns {
+					grid-template-columns: 48% 48%;
+					align-items: start;
+				}
+				#graph {
+					grid-template-areas: "focus focus" "left right" "callers dependencies";
+					grid-template-rows: auto auto auto;
+					min-height: 0;
+					row-gap: 9px;
+					padding: 0 12px;
+				}
+				#focus {
+					margin: 0 auto;
+					padding: 9px;
+					width: 88%;
+				}
+				#focus::before {
+					display: none;
+				}
+				.node {
+					padding: 6px;
+					gap: 5px;
+					min-height: 44px;
+				}
+				.lane {
+					flex-wrap: wrap;
+				}
+				.tools {
+					gap: 2px;
+					flex-wrap: wrap;
+				}
+				.split {
+					grid-template-columns: 1fr 68px 60px;
+				}
+				.track {
+					display: none;
+				}
+				.row {
+					font-size: 12px;
+				}
+				input {
+					font-size: 16px;
+				}
+				nav button {
+					font-size: 12px;
+					padding-inline: 3px;
+				}
+			}
+			[hidden] {
+				display: none !important;
+			}
+			#views {
+				display: flex;
+				gap: 3px;
+				padding: 3px;
+				border-radius: 9px;
+				background: color-mix(in srgb, var(--sub) 10%, transparent);
+			}
+			#views button {
+				border: none;
+				padding: 6px 12px;
+				font-size: 13px;
+				color: var(--sub);
+			}
+			#views [aria-pressed="true"] {
+				background: var(--paper);
+				color: var(--ink);
+				box-shadow: 0 1px 3px #0001;
+				font-weight: 550;
+			}
+			#location,
+			#crumbs {
+				display: flex;
+				gap: 6px;
+				align-items: center;
+				flex-wrap: wrap;
+			}
+			#location {
+				justify-content: space-between;
+				margin-block: 10px;
+			}
+			#crumbs button {
+				padding: 3px 0;
+				border: none;
+				font-weight: 550;
+				color: var(--violet);
+			}
+			#crumbs {
+				font-weight: 550;
+			}
+			#atlas {
+				position: relative;
+				height: 380px;
+			}
+			[data-family="apps"] {
+				--family: var(--teal);
+			}
+			[data-family="packages"] {
+				--family: var(--violet);
+			}
+			[data-family="lib"] {
+				--family: light-dark(#a15a16, #ffad58);
+			}
+			[data-family="other"] {
+				--family: light-dark(#4a638d, #88b0e6);
+			}
+			.tile {
+				position: absolute;
+				border: 0;
+				border-radius: 6px;
+				overflow: hidden;
+				padding: 0;
+				background: color-mix(in srgb, var(--family) var(--tint), var(--paper));
+				text-align: left;
+				font-size: 13px;
+				font-weight: 600;
+				color: var(--ink);
+				display: flex;
+				flex-direction: column;
+				align-items: flex-start;
+				justify-content: center;
+			}
+			.tile:hover:enabled,
+			.tile:focus-visible {
+				background: color-mix(in srgb, var(--family) 35%, var(--paper));
+				box-shadow: inset 0 0 0 2px var(--family);
+			}
+			.tile span {
+				display: block;
+				padding: 0 8px;
+				max-width: 100%;
+				overflow: hidden;
+				white-space: nowrap;
+				text-overflow: ellipsis;
+			}
+			.tile .count {
+				font-size: 12px;
+				font-weight: 400;
+			}
+			.tile.large {
+				font-size: 17px;
+				justify-content: space-between;
+				padding: 12px 6px;
+			}
+			.tile.large .count {
+				font-size: 14px;
+			}
+			.tile .mark {
+				color: var(--gold);
+				font-size: 12px;
+			}
+			#coverage {
+				display: block;
+				margin-top: 9px;
+				text-align: center;
+				min-height: 18px;
+			}
+			.swatch::before {
+				content: "";
+				display: inline-block;
+				width: 9px;
+				height: 9px;
+				margin-right: 5px;
+				background: var(--family);
+				border-radius: 2px;
+			}
+			#breakdown {
+				display: grid;
+			}
+			#scope-tabs {
+				flex-wrap: wrap;
+			}
+			#scope-filter {
+				width: 160px;
+				font-size: 12px;
+				margin-bottom: 5px;
+			}
+			.entry {
+				display: grid;
+				grid-template-columns: minmax(0, 1fr) repeat(4, 12%);
+				text-align: right;
+			}
+			.entry :first-child {
+				text-align: left;
+			}
+			.entry strong {
+				font-weight: 550;
+			}
+			.entry .has-issues {
+				color: var(--gold);
+			}
+			.entry .primary {
+				font-weight: 600;
+			}
+			#entries-label {
+				color: var(--sub);
+				font-size: 12px;
+				padding-block: 4px;
+			}
+			#legend {
+				margin-top: 5px;
+			}
+			@media (max-width: 620px) {
+				#views {
+					width: 100%;
+				}
+				#views button {
+					flex: 1;
+				}
+				#scope-filter {
+					flex: 1 1 100%;
+					width: 100%;
+					font-size: 16px;
+				}
+				.entry {
+					gap: 4px;
+					grid-template-columns: minmax(0, 1fr) repeat(3, 12%) 17%;
+				}
+				#atlas {
+					height: 340px;
+				}
+				.tile.large {
+					font-size: 14px;
+					padding: 6px 0;
+				}
+				.tile span {
+					padding: 0 4px;
+				}
+				#legend {
+					gap: 8px;
+				}
+			}
+		</style>
+	</head>
+	<body>
+		<main>
+			<header>
+				<div>
+					<h1>Effect audit</h1>
+					<div id="summary" class="muted"></div>
+				</div>
+				<div id="views" role="group" aria-label="View">
+					<button id="show-code">Codebase</button><button id="show-service">Service graph</button>
+				</div>
+			</header>
+			<section id="code" aria-label="Codebase map">
+				<div id="location">
+					<div id="crumbs" aria-label="Current path"></div>
+					<label class="muted"
+						>Size by
+						<select id="measure">
+							<option value="files">Files</option>
+							<option value="keys">Effect keys</option>
+							<option value="reads">Service reads</option>
+							<option value="issues">Findings</option>
+						</select></label
+					>
+				</div>
+				<div id="atlas" role="group" aria-label="Area by folder or file"></div>
+				<div class="legend muted" id="legend">
+					<span class="swatch" data-family="apps">Apps</span>
+					<span class="swatch" data-family="packages">Packages</span>
+					<span class="swatch" data-family="lib">Lib</span>
+					<span class="swatch" data-family="other">Other</span>
+					<span><b>◆</b> Findings</span>
+				</div>
+				<small id="coverage" aria-live="polite"></small>
+				<nav aria-label="Selected path details">
+					<div id="scope-tabs" class="tools"></div>
+					<input
+						type="search"
+						id="scope-filter"
+						placeholder="Filter results…"
+						aria-label="Filter results"
+					/>
+				</nav>
+				<div id="breakdown" aria-live="polite"></div>
+				<footer id="code-pages"></footer>
+			</section>
+			<section id="explorer" hidden>
+				<header>
+					<div class="muted" id="graph-summary"></div>
+					<form id="search">
+						<button
+							type="button"
+							id="back"
+							aria-label="Previous service"
+							title="Previous service"
+						>
+							←
+						</button>
+						<input
+							type="search"
+							aria-label="Find a service"
+							list="services"
+							placeholder="Find a service…"
+							required
+							autocomplete="off"
+						/>
+						<datalist id="services"></datalist>
+						<button>Go</button>
+					</form>
+				</header>
+				<section id="map" aria-label="Service dependency map">
+					<div id="graph" class="columns">
+						<div class="lane" id="left"></div>
+						<div class="lane" id="right"></div>
+						<svg id="links" aria-hidden="true"></svg>
+						<div class="stack" id="callers"></div>
+						<div id="focus" aria-live="polite"></div>
+						<div class="stack" id="dependencies"></div>
+					</div>
+					<code id="source"></code>
+				</section>
+				<div class="legend muted">
+					<span>Caller → service → dependency</span><span><b>◆</b> Review candidate</span>
+				</div>
+				<nav aria-label="Audit details">
+					<div class="tools" id="tabs"></div>
+					<select id="rule" aria-label="Finding category"></select>
+				</nav>
+				<div id="rows" aria-live="polite"></div>
+				<footer id="pages"></footer>
+			</section>
+		</main>
+		<script type="application/json" id="report"><!--audit-data--></script>
+		<script>
+			const { files, services, consumers, writes, findings, root, scanned, otherFiles } = JSON.parse(
+				document.getElementById("report").textContent,
+			)
+			const byId = new Map(services.map((service) => [service.id, service]))
+			const labels = {
+				split: "Split candidates",
+				"shared-write": "Shared writes",
+				"direct-storage": "Direct storage",
+				"repository-dependency": "Repository dependencies",
+				cycle: "Cycles",
+			}
+			const $ = (id) => document.getElementById(id)
+			const format = (n) => n.toLocaleString("en-US")
+			const locationOf = (site) => site.file + ":" + site.line
+			const element = (tag, text, className = "") => {
+				const item = document.createElement(tag)
+				item.className = className
+				item.textContent = text
+				return item
+			}
+			function button(label, action, className = "") {
+				const b = element("button", label, className)
+				b.type = "button"
+				b.onclick = action
+				return b
+			}
+			const named = (name) => name.replace(/([a-z])([A-Z])/g, "$1\u200b$2")
+			const names = new Map()
+			const input = $("search").querySelector("input")
+			for (const s of services) {
+				s.callers = new Map()
+				s.dependencies = new Map()
+				s.largest = s.implementations.toSorted((a, b) => b.lines - a.lines)[0]
+				s.issues = findings.filter((f) => f.serviceId === s.id)
+				names.set(s.name, names.has(s.name) ? null : s)
+			}
+			let edges = 0
+			for (const s of services.toSorted((a, b) => a.name.localeCompare(b.name))) {
+				$("services").append(new Option(s.file, names.get(s.name) ? s.name : s.id))
+				for (const access of s.accesses) {
+					if (s.dependencies.has(access.target)) continue
+					s.dependencies.set(access.target, access)
+					byId.get(access.target).callers.set(s.id, access)
+					edges++
+				}
+			}
+			$("graph-summary").textContent =
+				format(services.length) + " keys · " + format(edges) + " dependencies"
+			const groups = new Map()
+			for (const [rule, label] of Object.entries(labels)) {
+				const matches = findings.filter((f) => f.rule === rule)
+				if (!matches.length) continue
+				groups.set(rule, matches)
+				$("rule").append(new Option(label + " (" + matches.length + ")", rule))
+			}
+			const size = (f) => byId.get(f.serviceId).largest.lines
+			const splits = groups.get("split") || []
+			splits.sort((a, b) => size(b) - size(a))
+			const pageSize = 6
+			const trail = []
+			let current,
+				selectedSite,
+				tab = "Findings",
+				page = 0
+			function visit(id, site, remember = true) {
+				if (remember && current && current.id !== id) trail.push(current.id)
+				current = byId.get(id)
+				selectedSite = site
+				if (site?.rule) {
+					tab = "Findings"
+					$("rule").value = site.rule
+					const index = groups.get(site.rule).indexOf(site)
+					page = index - (index % pageSize)
+				}
+				$("back").disabled = trail.length === 0
+				input.value = ""
+				const focus = $("focus")
+				focus.replaceChildren(element("div", named(current.name)))
+				if (current.largest) focus.append(element("small", format(current.largest.lines) + " lines"))
+				if (current.issues.length)
+					focus.append(
+						element(
+							"small",
+							"◆ " +
+								(current.issues.some((f) => f.rule === "split")
+									? "Split candidate"
+									: "Review candidate"),
+							"flag",
+						),
+					)
+				source()
+				lane("left", "callers", "Used by", 0)
+				lane("right", "dependencies", "Depends on", 0)
+				if (tab !== "Findings") page = 0
+				details()
+				draw()
+			}
+			function source(access) {
+				const site = access || selectedSite || current.largest || current
+				$("source").textContent = (site.via ? site.via + " · " : "") + locationOf(site)
+			}
+			function pager(target, offset, step, count, update, label) {
+				if (count <= step) return
+				for (const [delta, title, mark] of [
+					[-step, "Previous ", "‹"],
+					[step, "Next ", "›"],
+				]) {
+					const next = offset + delta
+					const b = button(mark, () => update(next))
+					b.disabled = next < 0 || next >= count
+					b.setAttribute("aria-label", title + label)
+					target.append(b)
+				}
+			}
+			function lane(side, id, label, offset) {
+				const entries = [...current[id]]
+				const header = $(side),
+					stack = $(id)
+				const title = element("span", label + " ")
+				title.append(element("b", entries.length))
+				header.replaceChildren(title)
+				pager(
+					header,
+					offset,
+					7,
+					entries.length,
+					(n) => {
+						lane(side, id, label, n)
+						draw()
+					},
+					id,
+				)
+				stack.replaceChildren()
+				if (!entries.length) stack.append(element("small", "No service " + id))
+				for (const [key, access] of entries.slice(offset, offset + 7)) {
+					const s = byId.get(key)
+					const b = button(named(s.name), () => visit(key), "node")
+					b.title = s.id + "\n" + access.via + " · " + locationOf(access)
+					b.setAttribute("aria-label", s.name + " in " + s.file)
+					if (s.issues.length) b.classList.add("flag")
+					b.onpointerenter = b.onfocus = () => {
+						source(access)
+						draw(b)
+					}
+					b.onpointerleave = b.onblur = () => {
+						source()
+						draw()
+					}
+					stack.append(b)
+				}
+			}
+			// Route edges between the actual button bounds, including wrapped names and resized windows.
+			function draw(active) {
+				const svg = $("links")
+				if (!svg.clientWidth) return
+				const parent = svg.getBoundingClientRect()
+				const focus = $("focus").getBoundingClientRect()
+				svg.replaceChildren()
+				for (const node of $("graph").querySelectorAll(".node")) {
+					const rect = node.getBoundingClientRect()
+					const incoming = node.parentElement.id === "callers"
+					const [from, to] = incoming ? [rect, focus] : [focus, rect]
+					const stacked =
+						rect.top >= focus.bottom && rect.left < focus.right && rect.right > focus.left
+					const x = (stacked && incoming ? from.left : from.right) - parent.left
+					const end = (stacked && !incoming ? to.right : to.left) - parent.left
+					const y = from.top + from.height / 2 - parent.top
+					const top = to.top + to.height / 2 - parent.top
+					const mid = stacked ? (incoming ? 1 : parent.width - 1) : (x + end) / 2
+					const curve = stacked
+						? `H${mid} V${top} H${end}`
+						: `C${mid},${y} ${mid},${top} ${end},${top}`
+					const tip = stacked && !incoming ? 5 : -5
+					const line = document.createElementNS(svg.namespaceURI, "path")
+					line.setAttribute("d", `M${x},${y} ${curve} m${tip},-3 l${-tip},3 ${tip},3`)
+					line.style.stroke = getComputedStyle(node).getPropertyValue("--hue")
+					if (node === active) line.classList.add("active")
+					svg.append(line)
+				}
+			}
+			new ResizeObserver(() => draw()).observe($("graph"))
+			$("back").onclick = () => visit(trail.pop(), undefined, false)
+			input.oninput = () => input.setCustomValidity("")
+			$("search").onsubmit = (event) => {
+				event.preventDefault()
+				const term = input.value.trim()
+				const service = byId.get(term) || names.get(term)
+				if (service) return visit(service.id)
+				input.setCustomValidity("Choose a service from the list or enter its file#name.")
+				input.reportValidity()
+			}
+			function details() {
+				const rule = $("rule").value
+				const reads = [
+					...current.accesses.map((a) => ({
+						...a,
+						serviceId: a.target,
+						title: "→ " + byId.get(a.target).name,
+					})),
+					...services.flatMap((s) =>
+						s.accesses
+							.filter((a) => a.target === current.id)
+							.map((a) => ({ ...a, serviceId: s.id, title: "← " + s.name })),
+					),
+					...consumers
+						.filter((a) => a.target === current.id)
+						.map((a) => ({ ...a, title: "← External read" })),
+				]
+				const mutations = writes.filter((w) => w.owner === current.id)
+				const sets = { Findings: findings, Reads: reads, Writes: mutations }
+				$("tabs").replaceChildren()
+				for (const [key, items] of Object.entries(sets)) {
+					const b = button(key + " " + items.length, () => {
+						tab = key
+						page = 0
+						details()
+					})
+					b.setAttribute("aria-pressed", tab === key)
+					$("tabs").append(b)
+				}
+				$("rule").hidden = tab !== "Findings" || !groups.size
+				const list = tab === "Findings" ? groups.get(rule) || [] : sets[tab]
+				const rows = $("rows")
+				rows.replaceChildren()
+				if (!list.length) rows.append(element("p", "No " + tab.toLowerCase() + " found.", "muted"))
+				for (const item of list.slice(page, page + pageSize)) {
+					const s = byId.get(item.serviceId)
+					const row = s ? button("", () => visit(s.id, item), "row") : element("div", "", "row")
+					if (item.rule && (selectedSite?.rule ? selectedSite === item : s === current))
+						row.setAttribute("aria-current", "true")
+					if (item.rule === "split") {
+						row.classList.add("split")
+						const track = element("span", "", "track")
+						const bar = element("span", "")
+						bar.style.width = (100 * size(item)) / size(splits[0]) + "%"
+						track.append(bar)
+						const count = s.dependencies.size
+						row.append(
+							element("strong", named(s.name)),
+							track,
+							element("span", format(size(item)) + " lines"),
+							element("span", count + (count === 1 ? " dep" : " deps")),
+						)
+						row.title = locationOf(item)
+					} else {
+						const body = element(
+							"span",
+							item.message ||
+								(item.via
+									? item.title + " · " + item.via
+									: item.operation + " · " + item.table),
+						)
+						body.append(element("code", locationOf(item)))
+						row.append(body)
+					}
+					rows.append(row)
+				}
+				const footer = $("pages")
+				const hint =
+					tab === "Findings" && rule === "split" ? " · 1,000+ lines or 10+ dependencies" : ""
+				footer.replaceChildren(
+					element(
+						"small",
+						list.length
+							? `${page + 1}–${Math.min(page + pageSize, list.length)} of ${list.length}${hint}`
+							: "",
+					),
+				)
+				pager(
+					footer,
+					page,
+					pageSize,
+					list.length,
+					(n) => {
+						page = n
+						details()
+					},
+					"rows",
+				)
+			}
+			$("rule").onchange = () => {
+				page = 0
+				details()
+			}
+			visit(root || splits[0]?.serviceId || findings[0]?.serviceId || services[0].id)
+			// Aggregate by source location. A read belongs to the code that performed it, even outside a factory.
+			const paths = new Map()
+			function pathInfo(path) {
+				if (!paths.has(path)) {
+					const slash = path.lastIndexOf("/")
+					const parent = path ? pathInfo(path.slice(0, Math.max(0, slash))) : null
+					const node = {
+						path,
+						name: path.slice(slash + 1),
+						parent,
+						children: [],
+						files: 0,
+						scanned: 0,
+						keys: [],
+						reads: [],
+						issues: [],
+					}
+					paths.set(path, node)
+					if (parent) parent.children.push(node)
+				}
+				return paths.get(path)
+			}
+			function record(path, add) {
+				for (let node = pathInfo(path); node; node = node.parent) add(node)
+			}
+			for (const path of otherFiles) record(path, (n) => n.files++)
+			for (const path of scanned)
+				record(path, (n) => {
+					n.files++
+					n.scanned++
+				})
+			for (const service of services) record(service.file, (n) => n.keys.push(service))
+			for (const read of [...consumers, ...services.flatMap((s) => s.accesses)])
+				record(read.file, (n) => n.reads.push(read))
+			for (const finding of findings) record(finding.file, (n) => n.issues.push(finding))
+
+			const repo = pathInfo("")
+			const families = ["apps", "packages", "lib"]
+			const family = (n) => families.find((f) => n.path === f || n.path.startsWith(f + "/")) || "other"
+			const metrics = { files: "Files", keys: "Keys", reads: "Reads", issues: "Findings" }
+			const value = (n, metric) => (metric === "files" ? n.files : n[metric].length)
+			const weight = (n) => value(n, $("measure").value)
+			function summary(n) {
+				const files = format(n.files) + (n.files === 1 ? " file" : " files")
+				if (!n.scanned) return files + " · Outside the Effect scan"
+				return [
+					files,
+					format(n.scanned) + " scanned",
+					format(n.keys.length) + " keys",
+					format(n.reads.length) + " reads",
+					n.issues.length + " findings",
+				].join(" · ")
+			}
+			let scope = repo,
+				category = "files",
+				offset = 0,
+				entries = []
+			function showView(code) {
+				$("code").hidden = !code
+				$("explorer").hidden = code
+				$("show-code").setAttribute("aria-pressed", code)
+				$("show-service").setAttribute("aria-pressed", !code)
+				if (code) drawMap()
+				else draw()
+			}
+			$("show-code").onclick = () => showView(true)
+			$("show-service").onclick = () => showView(false)
+			function selectPath(n) {
+				scope = n
+				const trail = []
+				for (let p = n.parent; p; p = p.parent) {
+					const parent = p
+					trail.unshift(
+						button(p.name || "Repository", () => selectPath(parent)),
+						element("span", "/", "muted"),
+					)
+				}
+				$("crumbs").replaceChildren(
+					...trail,
+					element("span", n.name || (otherFiles.length ? "Repository" : "Scanned files")),
+				)
+				// At the root, surface individual workspaces instead of two enormous apps/ and packages/ tiles.
+				entries =
+					n === repo
+						? n.children.flatMap((child) =>
+								families.includes(child.path) && child.children.length
+									? child.children
+									: [child],
+							)
+						: [...n.children]
+				for (const option of $("measure").options) option.disabled = !value(n, option.value)
+				if (!weight(n)) $("measure").value = "files"
+				$("measure").disabled = entries.length === 0
+				$("atlas").hidden = $("legend").hidden = entries.length === 0
+				$("coverage").textContent = summary(n)
+				sizeMap()
+				showRows(
+					entries.length
+						? "files"
+						: n.keys.length
+							? "keys"
+							: n.reads.length
+								? "reads"
+								: n.issues.length
+									? "issues"
+									: "files",
+				)
+			}
+			function sizeMap() {
+				entries.sort(
+					(a, b) => weight(b) - weight(a) || b.files - a.files || a.path.localeCompare(b.path),
+				)
+				drawMap()
+			}
+			$("measure").onchange = () => {
+				sizeMap()
+				renderRows()
+			}
+			function drawMap() {
+				const box = $("atlas")
+				if (!box.clientWidth) return
+				box.replaceChildren()
+				// Bisect the longer axis near half the weight, keeping each tile proportional to its metric.
+				function place(items, total, x, y, w, h) {
+					if (items.length > 1) {
+						let cut = 1,
+							sum = weight(items[0])
+						while (cut < items.length - 1 && 2 * sum + weight(items[cut]) < total)
+							sum += weight(items[cut++])
+						const dx = w >= h ? (w * sum) / total : 0
+						const dy = w >= h ? 0 : (h * sum) / total
+						place(items.slice(0, cut), sum, x, y, dx || w, dy || h)
+						place(items.slice(cut), total - sum, x + dx, y + dy, w - dx, h - dy)
+						return
+					}
+					const n = items[0]
+					const large = w > 135 && h > 92
+					const tile = button("", () => selectPath(n), large ? "tile large" : "tile")
+					tile.dataset.family = family(n)
+					tile.style.cssText = `left:${x + 1}px;top:${y + 1}px;width:${Math.max(0, w - 2)}px;height:${Math.max(0, h - 2)}px;--tint:${16 + Math.min(18, Math.round(45 * Math.sqrt(total / weight(scope))))}%`
+					const label = n.path + " · " + summary(n)
+					tile.title = label
+					tile.setAttribute("aria-label", label)
+					const wrapped =
+						w > 55 &&
+						h > 46 &&
+						n.name.includes("-") &&
+						n.name.split("-").every((part) => part.length * 7 + 10 < w)
+					if (w > 38 && h > 22 && (w > 86 || n.name.length * 7 + 17 < w || wrapped)) {
+						const name = element("span", n.name)
+						if (wrapped && w < 105) {
+							name.style.whiteSpace = "normal"
+							name.style.paddingInline = "4px"
+						}
+						tile.append(name)
+						if (h > (wrapped ? 68 : 46))
+							tile.append(
+								element(
+									"span",
+									format(total) +
+										(w > 90
+											? " " +
+												metrics[$("measure").value]
+													.toLowerCase()
+													.replace(/s$/, total === 1 ? "" : "s")
+											: ""),
+									"count",
+								),
+							)
+					}
+					if (
+						n.issues.length &&
+						h > (wrapped ? 88 : 68) &&
+						w > 70 &&
+						$("measure").value !== "issues"
+					)
+						tile.append(
+							element("span", "◆ " + n.issues.length + (w > 124 ? " to review" : ""), "mark"),
+						)
+					tile.onfocus = tile.onpointerenter = () => ($("coverage").textContent = label)
+					tile.onblur = tile.onpointerleave = () => ($("coverage").textContent = summary(scope))
+					box.append(tile)
+				}
+				const visible = entries.filter((n) => weight(n) > 0)
+				if (visible.length) place(visible, weight(scope), 0, 0, box.clientWidth, box.clientHeight)
+				else
+					box.append(
+						element("p", "No " + metrics[$("measure").value].toLowerCase() + " here.", "muted"),
+					)
+			}
+			new ResizeObserver(drawMap).observe($("atlas"))
+			function showRows(key) {
+				category = key
+				offset = 0
+				$("scope-filter").value = ""
+				$("scope-tabs").replaceChildren()
+				for (const [id, label] of Object.entries(metrics)) {
+					const b = button(
+						(id === "files" ? "Paths" : label) +
+							" " +
+							format(id === "files" ? entries.length : scope[id].length),
+						() => showRows(id),
+					)
+					b.setAttribute("aria-pressed", key === id)
+					$("scope-tabs").append(b)
+				}
+				renderRows()
+			}
+			$("scope-filter").oninput = () => {
+				offset = 0
+				renderRows()
+			}
+			function renderRows() {
+				const query = $("scope-filter").value.toLowerCase()
+				const rows = $("breakdown")
+				rows.replaceChildren()
+				const isPath = category === "files"
+				const list = (isPath ? entries : scope[category]).filter(
+					(n) =>
+						!query ||
+						[n.path, n.name, n.file, n.target, n.message].some((s) =>
+							s?.toLowerCase().includes(query),
+						),
+				)
+				if (!list.length) {
+					rows.append(
+						element(
+							"p",
+							query
+								? "No matches."
+								: isPath
+									? scope.scanned
+										? "Scanned source file."
+										: "Outside the Effect scan."
+									: "No " + metrics[category].toLowerCase() + " here.",
+							"muted",
+						),
+					)
+				} else if (isPath) {
+					const head = element("div", "", "entry row")
+					head.id = "entries-label"
+					for (const text of ["Path", ...Object.values(metrics)]) head.append(element("span", text))
+					rows.append(head)
+				}
+				for (const n of list.slice(offset, offset + pageSize)) {
+					if (isPath) {
+						const row = button("", () => selectPath(n), "entry row")
+						row.append(element("strong", scope === repo ? n.path : n.name))
+						for (const field of Object.keys(metrics)) {
+							const cell = element("span", format(value(n, field)))
+							if (field === $("measure").value) cell.className = "primary"
+							if (field === "issues" && n.issues.length) cell.classList.add("has-issues")
+							if (field !== "files" && !n.scanned) cell.textContent = "—"
+							row.append(cell)
+						}
+						rows.append(row)
+					} else {
+						const service = byId.get(n.id || n.target || n.serviceId)
+						const row = button(
+							"",
+							() => {
+								visit(service.id, n)
+								showView(false)
+							},
+							"row",
+						)
+						const body = element("span", n.message || service.name + (n.via ? " · " + n.via : ""))
+						body.append(element("code", locationOf(n)))
+						row.append(body, element("span", "→"))
+						rows.append(row)
+					}
+				}
+				const footer = $("code-pages")
+				footer.replaceChildren(
+					element(
+						"small",
+						list.length
+							? `${offset + 1}–${Math.min(offset + pageSize, list.length)} of ${format(list.length)}`
+							: "",
+					),
+				)
+				pager(
+					footer,
+					offset,
+					pageSize,
+					list.length,
+					(next) => {
+						offset = next
+						renderRows()
+					},
+					"results",
+				)
+			}
+			$("summary").textContent =
+				format(repo.files) +
+				" files · " +
+				format(files) +
+				" scanned · " +
+				format(findings.length) +
+				" findings"
+			selectPath(repo)
+			showView(!root)
+		</script>
+	</body>
+</html>

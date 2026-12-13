@@ -19,7 +19,7 @@
  * minutes/hours: other spans in the edge buckets lose their aggregates too.
  */
 import { setTimeout as sleep } from "node:timers/promises"
-import { Option, Schema, Array as Arr, Record as Rec, String as Str } from "effect"
+import { Number as Num, DateTime, Option, Schema, Array as Arr, Record as Rec, String as Str } from "effect"
 import * as Materializations from "../packages/domain/src/tinybird/materializations"
 
 type Grain = "raw" | "minute" | "hour" | "day" | "month"
@@ -100,7 +100,7 @@ const KEPT = new Set(["service_usage", "source_usage_hourly"])
 const JOB_FED = new Set(["service_map_edges_hourly", "service_address_resolutions_hourly"])
 
 const POLL_MS = 5_000
-const JOB_TIMEOUT_MS = 2 * 60 * 60 * 1_000
+const JOB_TIMEOUT_MS = Num.multiply(Num.multiply(Num.multiply(2, 60), 60), 1_000)
 
 const fail = (message: string): never => {
 	console.error(`✗ ${message}`)
@@ -109,7 +109,7 @@ const fail = (message: string): never => {
 
 const arg = (flag: string): string | undefined => {
 	const i = process.argv.indexOf(flag)
-	return i === -1 ? undefined : process.argv[i + 1]
+	return i === -1 ? undefined : process.argv[Num.increment(i)]
 }
 
 const parseInstant = (flag: string): Date => {
@@ -117,9 +117,9 @@ const parseInstant = (flag: string): Date => {
 	// Require an explicit zone: a bare local time would silently shift the range.
 	if (!/(Z|[+-]\d{2}:\d{2})$/.test(value))
 		fail(`${flag} needs an explicit timezone (Z or ±hh:mm): ${value}`)
-	const date = new Date(value)
-	if (Number.isNaN(date.getTime())) fail(`${flag} is not a valid timestamp: ${value}`)
-	return date
+	const date = DateTime.make(value)
+	if (Option.isNone(date)) return fail(`${flag} is not a valid timestamp: ${value}`)
+	return DateTime.toDateUtc(date.value)
 }
 
 const decodeMvLineage = Schema.decodeUnknownOption(
@@ -163,16 +163,27 @@ const GRAIN_MS = { raw: 1, minute: 60_000, hour: 3_600_000, day: 86_400_000 } sa
 >
 
 const monthStart = (date: Date, months: number) =>
-	new Date(Date.UTC(date.getUTCFullYear(), date.getUTCMonth() + months, 1))
+	DateTime.toDateUtc(
+		DateTime.makeUnsafe(Date.UTC(date.getUTCFullYear(), Num.sum(date.getUTCMonth(), months), 1)),
+	)
 
 const floorTo = (date: Date, grain: Grain) =>
 	grain === "month"
 		? monthStart(date, 0)
-		: new Date(Math.floor(date.getTime() / GRAIN_MS[grain]) * GRAIN_MS[grain])
+		: DateTime.toDateUtc(
+				DateTime.makeUnsafe(
+					Num.multiply(
+						Math.floor(Num.divideUnsafe(date.getTime(), GRAIN_MS[grain])),
+						GRAIN_MS[grain],
+					),
+				),
+			)
 const ceilTo = (date: Date, grain: Grain) => {
 	const floor = floorTo(date, grain)
 	if (floor.getTime() === date.getTime()) return date
-	return grain === "month" ? monthStart(date, 1) : new Date(floor.getTime() + GRAIN_MS[grain])
+	return grain === "month"
+		? monthStart(date, 1)
+		: DateTime.toDateUtc(DateTime.makeUnsafe(Num.sum(floor.getTime(), GRAIN_MS[grain])))
 }
 
 const chTime = (date: Date) =>
@@ -228,8 +239,8 @@ const deleteRows = async (target: Target, condition: string) => {
 		method: "POST",
 		body: new URLSearchParams({ delete_condition: condition }),
 	})
-	const deadline = Date.now() + JOB_TIMEOUT_MS
-	while (Date.now() < deadline) {
+	const deadline = Num.sum(DateTime.nowUnsafe().epochMilliseconds, JOB_TIMEOUT_MS)
+	while (DateTime.nowUnsafe().epochMilliseconds < deadline) {
 		await sleep(POLL_MS)
 		const { status, error } = await tinybird(JobStatus, job.job_url)
 		if (status === "done") return
@@ -237,7 +248,9 @@ const deleteRows = async (target: Target, condition: string) => {
 			fail(`Delete job ${job.job_id} on ${target.name} ended "${status}"${error ? `: ${error}` : ""}`)
 		}
 	}
-	fail(`Delete job ${job.job_id} on ${target.name} still running after ${JOB_TIMEOUT_MS / 60_000} min`)
+	fail(
+		`Delete job ${job.job_id} on ${target.name} still running after ${Num.divideUnsafe(JOB_TIMEOUT_MS, 60_000)} min`,
+	)
 }
 
 const orgId = arg("--org") ?? fail("Missing --org <orgId>")
@@ -260,7 +273,7 @@ const plan: Array<{ target: Target; condition: string; rows: number }> = []
 for (const target of TARGETS) {
 	const condition = conditionFor(target, orgId, from, to)
 	const rows = await countRows(target, condition)
-	total += rows
+	total = Num.sum(total, rows)
 	plan.push({ target, condition, rows })
 	console.log(
 		`${Str.padEnd(36)(target.name)} ${Str.padStart(12)(String(rows))}  ${target.grain === "raw" ? "" : `(whole ${target.grain}s)`}`,
@@ -282,6 +295,6 @@ for (const { target, condition, rows } of plan) {
 }
 console.log("\nVerifying…")
 let remaining = 0
-for (const { target, condition } of plan) remaining += await countRows(target, condition)
+for (const { target, condition } of plan) remaining = Num.sum(remaining, await countRows(target, condition))
 if (remaining > 0) fail(`${remaining} matching rows remain (ingest may have written into the range); re-run.`)
 console.log(`✓ Purged ${total} rows for ${orgId} on ${host}`)

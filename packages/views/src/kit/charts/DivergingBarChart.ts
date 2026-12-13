@@ -4,7 +4,7 @@ import { Mount, type View } from "effect/ui"
 import type { Html } from "effect/ui/html"
 import { formatNumber } from "@maple/ui/lib/format"
 import { cn } from "@maple/ui/lib/utils"
-import { Array as Arr, Option } from "effect"
+import { Number as Num, Array as Arr, Option } from "effect"
 import { Message } from "../../charts/chart"
 import {
 	axisLabelAnchor,
@@ -179,7 +179,7 @@ const Stack = <M>(
 		})
 		.children(
 			Arr.flatMap(series, (entry, index) => {
-				const value = Math.max(0, values[index] ?? 0)
+				const value = Num.ReducerMax.combine(0, values[index] ?? 0)
 				if (value <= 0) return []
 				const isDimmed = Option.isSome(focusedSeries) && focusedSeries.value !== entry.key
 				return [
@@ -202,8 +202,12 @@ const Stack = <M>(
 		)
 
 const minStackHeightPx = (seriesCount: number, values: ReadonlyArray<number>): number => {
-	const visible = Arr.reduce(values.slice(0, seriesCount), 0, (count, value) => count + (value > 0 ? 1 : 0))
-	return visible <= 0 ? 0 : visible * MIN_SEGMENT_PX + (visible - 1) * SEGMENT_GAP_PX
+	const visible = Arr.reduce(values.slice(0, seriesCount), 0, (count, value) =>
+		Num.sum(count, value > 0 ? 1 : 0),
+	)
+	return visible <= 0
+		? 0
+		: Num.sum(Num.multiply(visible, MIN_SEGMENT_PX), Num.multiply(Num.decrement(visible), SEGMENT_GAP_PX))
 }
 
 const Column = <M>(
@@ -239,7 +243,7 @@ const Column = <M>(
 					options.up,
 					column.up,
 					{
-						bottom: `calc(${100 - zero}% + ${SEGMENT_GAP_PX}px)`,
+						bottom: `calc(${Num.subtract(100, zero)}% + ${SEGMENT_GAP_PX}px)`,
 						height: `max(${upMinPx}px, calc(${valueHeight(scale, upTotal)}% - ${SEGMENT_GAP_PX}px))`,
 					},
 					barWidth,
@@ -290,7 +294,7 @@ const seriesRows = <M>(
 	sign: "" | "-",
 ) => {
 	const rows = Arr.map(series, (entry, index) => {
-		const value = Math.max(0, values[index] ?? 0)
+		const value = Num.ReducerMax.combine(0, values[index] ?? 0)
 		return TipRow(
 			h,
 			Swatch(h, { color: entry.color, round: true, ariaHidden: true, className: "size-1.5" }),
@@ -328,7 +332,9 @@ const Tooltip = <M>(
 			class: "pointer-events-none absolute top-1/2 z-20 -translate-y-1/2 rounded-lg border bg-popover px-3 py-2.5 text-2xs shadow-popup",
 			style: styleText({
 				width: `min(${TIP_WIDTH}px, 100%)`,
-				...(isRight ? { left: besideColumn(center) } : { right: besideColumn(100 - center) }),
+				...(isRight
+					? { left: besideColumn(center) }
+					: { right: besideColumn(Num.subtract(100, center)) }),
 			}),
 			"data-slot": "diverging-tooltip",
 		})
@@ -353,7 +359,7 @@ const XAxis = <M>(h: Html.H<M>, columns: ReadonlyArray<DivergingColumn>, plotWid
 	const every = axisLabelEvery(columns.length, plotWidth)
 	return h.div.attrs({ class: "relative h-6 shrink-0", "aria-hidden": "true" }).children(
 		Arr.flatMap(columns, (column, index) => {
-			if (index % every !== 0) return []
+			if (Num.remainder(index, every) !== 0) return []
 			const center = columnCenter(index, columns.length)
 			const anchor = axisLabelAnchor(center, columns.length)
 			const left = anchor === "start" ? "0%" : anchor === "end" ? "100%" : `${center}%`
@@ -395,7 +401,7 @@ const DataTable = <M>(h: Html.H<M>, options: DivergingBarChartInputs) => {
 					Arr.map([...Arr.reverse(column.up), ...column.down], (value, index) =>
 						h.td
 							.key(series[index]?.key ?? String(index))
-							.children(formatNumber(Math.max(0, value))),
+							.children(formatNumber(Num.ReducerMax.combine(0, value))),
 					),
 				),
 			),
@@ -408,7 +414,10 @@ export const DivergingBarChart = <M>(
 	options: ChartViewOptions<M> & DivergingBarChartInputs,
 ) => {
 	const { model, onMessage, columns } = options
-	if (columns.length === 0 || Arr.every(columns, (column) => columnUp(column) + columnDown(column) <= 0))
+	if (
+		columns.length === 0 ||
+		Arr.every(columns, (column) => Num.sum(columnUp(column), columnDown(column)) <= 0)
+	)
 		return ChartNoData(h, { className: options.className })
 	const scale = divergingScale(columns)
 	const barWidth = columnBarWidth(columns.length)
@@ -486,7 +495,7 @@ export const DivergingBarChart = <M>(
 			),
 			h.div
 				.attrs({ style: styleText({ "padding-left": `${AXIS_WIDTH}px` }) })
-				.children(XAxis(h, columns, model.containerWidth - AXIS_WIDTH)),
+				.children(XAxis(h, columns, Num.subtract(model.containerWidth, AXIS_WIDTH))),
 			DataTable(h, options),
 		)
 }

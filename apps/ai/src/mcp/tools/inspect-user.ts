@@ -1,4 +1,4 @@
-import { Effect, Schema, Array as Arr } from "effect"
+import { Number as Num, Effect, Schema, Array as Arr } from "effect"
 import { UserDetailRequest, type UserIssueItem, type UserProfileItem } from "@maple/domain/http"
 import { formatWarehouseDateTime } from "@maple/query-engine"
 import { UsersReadService } from "@maple/backend/services/users/UsersReadService"
@@ -13,7 +13,7 @@ import * as P from "../lib/params"
 import { doc, type DocBlock, type NextCall } from "../lib/tool-doc"
 
 const TOOL = "inspect_user"
-const WINDOW = P.timeWindow({ defaultHours: 24 * 7, maxHours: MCP_DISCOVERY_MAX_HOURS })
+const WINDOW = P.timeWindow({ defaultHours: Num.multiply(24, 7), maxHours: MCP_DISCOVERY_MAX_HOURS })
 /** Rows each section shows; the structured output keeps every row the reads returned. */
 const SECTION_ROWS = 10
 /** A timeline is read in order, so it shows more rows than a ranked section does. */
@@ -96,7 +96,7 @@ export const noFailedRequestsText = (
 ): string => {
 	if (profile === null || profile.requests === null || profile.failedRate === null)
 		return "No failed requests among the timeline's most recent rows."
-	const failed = Math.round(profile.requests * profile.failedRate)
+	const failed = Num.round(Num.multiply(profile.requests, profile.failedRate), 0)
 	return failed === 0
 		? "No failed requests in the window."
 		: `${formatNumber(failed)} failed ${failed === 1 ? "request" : "requests"} in the window, none among the timeline's most recent rows.`
