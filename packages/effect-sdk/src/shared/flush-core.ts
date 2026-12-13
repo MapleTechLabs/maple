@@ -17,6 +17,7 @@ import {
 	Result,
 	String as Str,
 } from "effect"
+import * as OtlpResource from "effect/observability/OtlpResource"
 import type { LogBuffer, LogRecord } from "./flushable-logger.js"
 import type { MetricBuffer } from "./flushable-metrics.js"
 import type { OtlpSpan, SpanBuffer } from "./flushable-tracer.js"
@@ -163,7 +164,7 @@ const makeOtlpResource = (resource: {
 }): OtlpResourceLike => {
 	const attrs: Array<{ readonly key: string; readonly value: unknown }> = []
 	for (const [key, value] of Rec.toEntries(resource.attributes)) {
-		attrs.push({ key, value: anyValue(value) })
+		attrs.push({ key, value: OtlpResource.unknownToAttributeValue(value) })
 	}
 	attrs.push({ key: "service.name", value: { stringValue: resource.serviceName } })
 	if (resource.serviceVersion) {
@@ -172,20 +173,14 @@ const makeOtlpResource = (resource: {
 	return { attributes: attrs, droppedAttributesCount: 0 }
 }
 
-const anyValue = (value: unknown): unknown => {
-	if (Arr.isArray(value)) return { arrayValue: { values: Arr.map(value, anyValue) } }
-	switch (typeof value) {
-		case "string":
-			return { stringValue: value }
-		case "boolean":
-			return { boolValue: value }
-		case "number":
-			return Number.isInteger(value) ? { intValue: value } : { doubleValue: value }
-		case "bigint":
-			return { intValue: Number(value) }
-		default:
-			return { stringValue: String(value) }
-	}
+// OTLP/JSON writes non-finite numbers as strings; plain JSON would write `null`.
+const otlpJsonReplacer = (_key: string, value: unknown): unknown =>
+	typeof value === "number" && !Number.isFinite(value) ? String(value) : value
+
+/** An OTLP/JSON request body, as Effect's `OtlpSerialization.layerJson` writes it. */
+export const encodeOtlpJson = (body: unknown): string => {
+	const json = JSON.stringify(body)
+	return Str.includes("null")(json) ? JSON.stringify(body, otlpJsonReplacer) : json
 }
 
 /** Plain `fetch` POST. Throws on non-2xx so {@link flushSignal} records a cooldown. */
@@ -195,7 +190,7 @@ const send = async (
 	body: unknown,
 	signal: AbortSignal,
 ): Promise<void> => {
-	const res = await fetch(url, { method: "POST", headers, body: JSON.stringify(body), signal })
+	const res = await fetch(url, { method: "POST", headers, body: encodeOtlpJson(body), signal })
 	if (!res.ok) {
 		throw new Error(`OTLP ${res.status} ${res.statusText}`)
 	}
@@ -301,7 +296,7 @@ const newestFirst = <A>(
 	maxBytes: number,
 ): Array<ReadonlyArray<A>> => {
 	const encoder = new TextEncoder()
-	const size = (chunk: ReadonlyArray<A>) => encoder.encode(JSON.stringify(body(chunk))).byteLength
+	const size = (chunk: ReadonlyArray<A>) => encoder.encode(encodeOtlpJson(body(chunk))).byteLength
 	const envelope = size([])
 	let start = items.length
 	let bytes = envelope
@@ -479,7 +474,7 @@ export const runFlush = async (args: {
 				url: r.metricsUrl,
 				headers: r.headers,
 				buffer: metrics,
-				body: (items) => makeMetricsBody(items, r),
+				body: (items) => makeMetricsBody(items, r, metrics.startTimeUnixNano),
 				state: metricsState,
 				signal: "metrics",
 				transport,
@@ -512,70 +507,81 @@ const makeLogsBody = (logs: ReadonlyArray<LogRecord>, r: Resolved) => ({
 
 type MetricSnapshot = ReturnType<MetricBuffer["drain"]>[number]
 
-const metricAttributes = (
-	attributes: Readonly<Record<string, string>> | undefined,
-	extra?: readonly [string, string],
-) => [
-	...Arr.map(Rec.toEntries(attributes ?? {}), ([key, value]) => ({
-		key,
-		value: anyValue(value),
-	})),
-	...(extra ? [{ key: extra[0], value: anyValue(extra[1]) }] : []),
-]
+const metricAttributes = (attributes: Readonly<Record<string, string>> | undefined) =>
+	OtlpResource.entriesToAttributes(Rec.toEntries(attributes ?? {}))
 
-const makeMetricsBody = (snapshots: ReadonlyArray<MetricSnapshot>, r: Resolved) => {
-	const timestamp = String(millisToNanos(nowMillis()))
+// Matches Effect's `OtlpMetrics` so both engines report the same units.
+const ucumUnits: ReadonlyMap<string, string> = new Map([
+	["nanoseconds", "ns"],
+	["microseconds", "us"],
+	["milliseconds", "ms"],
+	["seconds", "s"],
+	["bytes", "By"],
+])
+const unitOf = (attributes: Readonly<Record<string, string>> | undefined): string => {
+	const unit = attributes?.["unit"] ?? attributes?.["time_unit"] ?? ""
+	return ucumUnits.get(unit) ?? unit
+}
+
+/** A counter or gauge value: bigints stay integers (as a decimal string past 2^53). */
+const numberValue = (value: number | bigint) =>
+	typeof value === "bigint"
+		? { asInt: Number.isSafeInteger(Number(value)) ? Number(value) : value.toString() }
+		: { asDouble: value }
+
+const makeMetricsBody = (
+	snapshots: ReadonlyArray<MetricSnapshot>,
+	r: Resolved,
+	startTimeUnixNano: string,
+) => {
+	const timeUnixNano = String(millisToNanos(nowMillis()))
+	const times = { startTimeUnixNano, timeUnixNano }
+	// One metric per name, its series as data points, as Effect's exporter groups them.
+	const byName = new Map<string, Record<string, unknown> & { readonly points: Array<unknown> }>()
 	const metrics: Array<Record<string, unknown>> = []
-
-	for (const snapshot of snapshots) {
-		const base = {
+	const add = (
+		snapshot: MetricSnapshot,
+		kind: string,
+		data: Record<string, unknown>,
+		points: Array<unknown>,
+	) => {
+		const existing = byName.get(snapshot.id)
+		if (existing !== undefined) {
+			existing.points.push(...points)
+			return
+		}
+		const entry = { points }
+		byName.set(snapshot.id, entry)
+		metrics.push({
 			name: snapshot.id,
 			...(snapshot.description ? { description: snapshot.description } : undefined),
-		}
+			unit: unitOf(snapshot.attributes),
+			[kind]: { ...data, dataPoints: points },
+		})
+	}
+
+	for (const snapshot of snapshots) {
+		const attributes = metricAttributes(snapshot.attributes)
 		switch (snapshot.type) {
 			case "Counter":
-				metrics.push({
-					...base,
-					sum: {
-						aggregationTemporality: 2,
-						isMonotonic: snapshot.state.incremental,
-						dataPoints: [
-							{
-								attributes: metricAttributes(snapshot.attributes),
-								timeUnixNano: timestamp,
-								asDouble: Number(snapshot.state.count),
-							},
-						],
-					},
-				})
+				add(snapshot, "sum", { aggregationTemporality: 2, isMonotonic: snapshot.state.incremental }, [
+					{ attributes, ...times, ...numberValue(snapshot.state.count) },
+				])
 				break
 			case "Gauge":
-				metrics.push({
-					...base,
-					gauge: {
-						dataPoints: [
-							{
-								attributes: metricAttributes(snapshot.attributes),
-								timeUnixNano: timestamp,
-								asDouble: Number(snapshot.state.value),
-							},
-						],
-					},
-				})
+				add(snapshot, "gauge", {}, [{ attributes, ...times, ...numberValue(snapshot.state.value) }])
 				break
 			case "Frequency":
-				metrics.push({
-					...base,
-					sum: {
-						aggregationTemporality: 2,
-						isMonotonic: true,
-						dataPoints: Arr.map([...snapshot.state.occurrences], ([value, count]) => ({
-							attributes: metricAttributes(snapshot.attributes, ["value", value]),
-							timeUnixNano: timestamp,
-							asDouble: count,
-						})),
-					},
-				})
+				add(
+					snapshot,
+					"sum",
+					{ aggregationTemporality: 2, isMonotonic: true },
+					Arr.map([...snapshot.state.occurrences], ([key, count]) => ({
+						attributes: [...attributes, { key: "key", value: { stringValue: key } }],
+						...times,
+						asInt: count,
+					})),
+				)
 				break
 			case "Histogram": {
 				let previous = 0
@@ -583,46 +589,35 @@ const makeMetricsBody = (snapshots: ReadonlyArray<MetricSnapshot>, r: Resolved) 
 				const bucketCounts = Arr.map(finiteBuckets, ([, cumulative]) => {
 					const count = Num.subtract(cumulative, previous)
 					previous = cumulative
-					return String(count)
+					return count
 				})
-				bucketCounts.push(String(Num.subtract(snapshot.state.count, previous)))
-				metrics.push({
-					...base,
-					histogram: {
-						aggregationTemporality: 2,
-						dataPoints: [
-							{
-								attributes: metricAttributes(snapshot.attributes),
-								timeUnixNano: timestamp,
-								count: String(snapshot.state.count),
-								sum: snapshot.state.sum,
-								min: snapshot.state.min,
-								max: snapshot.state.max,
-								explicitBounds: Arr.map(finiteBuckets, ([bound]) => bound),
-								bucketCounts,
-							},
-						],
+				bucketCounts.push(Num.subtract(snapshot.state.count, previous))
+				add(snapshot, "histogram", { aggregationTemporality: 2 }, [
+					{
+						attributes,
+						...times,
+						count: snapshot.state.count,
+						sum: snapshot.state.sum,
+						min: snapshot.state.min,
+						max: snapshot.state.max,
+						explicitBounds: Arr.map(finiteBuckets, ([bound]) => bound),
+						bucketCounts,
 					},
-				})
+				])
 				break
 			}
 			case "Summary":
-				metrics.push({
-					...base,
-					summary: {
-						dataPoints: [
-							{
-								attributes: metricAttributes(snapshot.attributes),
-								timeUnixNano: timestamp,
-								count: String(snapshot.state.count),
-								sum: snapshot.state.sum,
-								quantileValues: Arr.flatMap(snapshot.state.quantiles, ([quantile, value]) =>
-									value === undefined ? [] : [{ quantile, value }],
-								),
-							},
-						],
+				add(snapshot, "summary", {}, [
+					{
+						attributes,
+						...times,
+						count: snapshot.state.count,
+						sum: snapshot.state.sum,
+						quantileValues: Arr.flatMap(snapshot.state.quantiles, ([quantile, value]) =>
+							value === undefined ? [] : [{ quantile, value }],
+						),
 					},
-				})
+				])
 				break
 		}
 	}

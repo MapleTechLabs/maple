@@ -1,8 +1,11 @@
 import { Context, Layer, Metric } from "effect"
 import { constVoid } from "effect/Function"
+import { millisToNanos, nowMillis } from "./time.js"
 
 export interface MetricBuffer {
 	readonly layer: Layer.Layer<never>
+	/** When the cumulative registry began, as OTLP `startTimeUnixNano`. */
+	readonly startTimeUnixNano: string
 	readonly drain: () => Array<Metric.Metric.Snapshot>
 	/** Always 0: a revoke is terminal, so no purge can precede a restore. */
 	readonly epoch: () => number
@@ -33,6 +36,8 @@ type MetricsState =
  */
 export const makeMetricBuffer = (): MetricBuffer => {
 	let state: MetricsState = { _tag: "Uncaptured", disabled: false }
+	// Same clock and precision as the export time, so the start never lands after it.
+	const startTimeUnixNano = String(millisToNanos(nowMillis()))
 	const isDisabled = (): boolean =>
 		state._tag === "Sealed" || (state._tag !== "Capturing" && state.disabled)
 	const onUpdate = (): void => {
@@ -74,6 +79,7 @@ export const makeMetricBuffer = (): MetricBuffer => {
 	const snapshotContext = Context.make(Metric.MetricRegistry, registry)
 	return {
 		layer: Layer.succeed(Metric.MetricRegistry, registry),
+		startTimeUnixNano,
 		drain: () => {
 			// Before any sample the registry holds nothing cumulative, so a consented drain may read observables.
 			if (state._tag === "Uncaptured")

@@ -31,6 +31,7 @@ import {
 	regularFlush,
 	runFlush,
 	makeSignalState,
+	encodeOtlpJson,
 } from "../shared/flush-core.js"
 import { type LogBuffer, makeLogBuffer } from "../shared/flushable-logger.js"
 import { makeMetricBuffer } from "../shared/flushable-metrics.js"
@@ -171,7 +172,7 @@ export interface FlushableTelemetry {
 
 /** Keepalive-budgeted POST (see file header), aborted when it takes too long. */
 const postOtlp = (url: string, headers: Record<string, string>, body: unknown) => {
-	const json = JSON.stringify(body)
+	const json = encodeOtlpJson(body)
 	const timeoutMs = Num.sum(
 		POST_TIMEOUT_MS,
 		Num.multiply(Num.divideUnsafe(json.length, 1024), POST_TIMEOUT_MS_PER_KIB),
