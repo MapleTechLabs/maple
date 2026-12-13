@@ -1,4 +1,4 @@
-import { Match, Array as Arr, Option, String as Str } from "effect"
+import { Number as Num, Match, Array as Arr, Option, String as Str } from "effect"
 import {
 	type AttributeFilterEntry,
 	type AttributeMaps,
@@ -80,7 +80,10 @@ export function parseLogsWhereClause(whereClause: string | undefined): {
 						return parsed
 					},
 					// Clauses are ANDed, so of two floors the higher one holds.
-					onSome: (floor) => ({ ...parsed, minSeverity: Math.max(floor, parsed.minSeverity ?? 0) }),
+					onSome: (floor) => ({
+						...parsed,
+						minSeverity: Num.ReducerMax.combine(floor, parsed.minSeverity ?? 0),
+					}),
 				})
 			if (key === "severity" && !isEquality) {
 				unsupported("=, !=, >= and >")

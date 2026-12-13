@@ -1,4 +1,4 @@
-import { Array as Arr, Option, Record as Rec, String as Str } from "effect"
+import { Number as Num, Array as Arr, Option, Record as Rec, String as Str } from "effect"
 
 // A severity floor ("WARN and above") compares the OTel severity number: each level owns four
 // numbers and starts at the one below. A log that carries only a severity text has number 0 and is
@@ -41,7 +41,7 @@ export const severityRank = (level: string): number => Option.getOrElse(levelFlo
 
 /** Whether a floor leaves a whole level out: its last number is under the floor. */
 export const isLevelBelowFloor = (level: string, floor: number): boolean =>
-	Option.exists(levelFloor(level), (first) => first + NUMBERS_PER_LEVEL - 1 < floor)
+	Option.exists(levelFloor(level), (first) => Num.decrement(Num.sum(first, NUMBERS_PER_LEVEL)) < floor)
 
 const isSeverityNumber = (value: number): boolean =>
 	Number.isInteger(value) && value >= 1 && value <= MAX_SEVERITY_NUMBER
@@ -63,8 +63,8 @@ const numberFloor = (text: string): Option.Option<number> =>
 export const severityFloorOf = (text: string, isStrict: boolean): Option.Option<number> =>
 	Option.filter(
 		Option.orElse(
-			Option.map(levelFloor(text), (floor) => (isStrict ? floor + NUMBERS_PER_LEVEL : floor)),
-			() => Option.map(numberFloor(text), (floor) => (isStrict ? floor + 1 : floor)),
+			Option.map(levelFloor(text), (floor) => (isStrict ? Num.sum(floor, NUMBERS_PER_LEVEL) : floor)),
+			() => Option.map(numberFloor(text), (floor) => (isStrict ? Num.increment(floor) : floor)),
 		),
 		// Nothing is above FATAL: a strict floor past the last number is not a floor.
 		isSeverityNumber,
