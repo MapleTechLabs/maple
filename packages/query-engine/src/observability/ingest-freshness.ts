@@ -1,4 +1,4 @@
-import { Array as Arr, Effect, Option, Schema } from "effect"
+import { Array as Arr, Effect, Number as Num, Option, Schema } from "effect"
 import * as CH from "../ch"
 import { formatWarehouseDateTime, parseWarehouseDateTime } from "../datetime"
 import { WarehouseExecutor } from "./WarehouseExecutor"
@@ -7,7 +7,7 @@ import type { TimeRange } from "./types"
 /** Trailing slice read for exact timestamps; older activity comes from the hourly usage rollup. */
 const PROBE_MS = 3_600_000
 /** Widest window the read is offered over. The hosted tool and the CLI share it, so neither narrows. */
-export const INGEST_FRESHNESS_MAX_HOURS = 30 * 24
+export const INGEST_FRESHNESS_MAX_HOURS = Num.multiply(30, 24)
 /** A newest event older than this, but inside the probe, reads as delayed. */
 const RECEIVING_MAX_LAG_SECONDS = 600
 
@@ -68,7 +68,10 @@ export const freshnessRow = (
 	)
 	return Option.match(probed, {
 		onSome: ({ lastSeen, ms }): IngestFreshnessRow => {
-			const lagSeconds = Math.max(0, Math.round((endMs - ms) / 1000))
+			const lagSeconds = Num.ReducerMax.combine(
+				0,
+				Num.round(Num.divideUnsafe(Num.subtract(endMs, ms), 1000), 0),
+			)
 			return {
 				signal,
 				status: lagSeconds <= RECEIVING_MAX_LAG_SECONDS ? "receiving" : "delayed",
@@ -98,7 +101,9 @@ export const ingestFreshness = Effect.fn("Observability.ingestFreshness")(functi
 	yield* Effect.annotateCurrentSpan({ orgId: executor.orgId })
 	const { startTime, endTime } = input.timeRange
 	const endMs = parseWarehouseDateTime(endTime)
-	const probeStart = formatWarehouseDateTime(Math.max(parseWarehouseDateTime(startTime), endMs - PROBE_MS))
+	const probeStart = formatWarehouseDateTime(
+		Num.ReducerMax.combine(parseWarehouseDateTime(startTime), Num.subtract(endMs, PROBE_MS)),
+	)
 	const probeParams = { orgId: executor.orgId, startTime: probeStart, endTime }
 
 	const [rollupProbe, logsProbe, history] = yield* Effect.all(

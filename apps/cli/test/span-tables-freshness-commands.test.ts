@@ -5,7 +5,7 @@ import { afterAll, beforeAll, describe, expect, test } from "bun:test"
 import { mkdtempSync, rmSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
-import { Array as Arr, Effect, Option, Record as Rec, Schema, String as Str } from "effect"
+import { Array as Arr, DateTime, Effect, Option, Record as Rec, Schema, String as Str } from "effect"
 import schemaSql from "@maple/local-server/schema/local-schema.sql" with { type: "text" }
 import { OrgId, UserId } from "@maple/primitives"
 import { Chdb } from "@maple/local-server/chdb"
@@ -27,11 +27,12 @@ const ORG = "org_cli_span_freshness"
 const TRACE = "7f3a4b5c6d7e8f901234567890abcdef"
 const SPAN = "c1c1c1c1c1c1c1c1"
 /** An hour ago on the minute: recent, so the tables' TTL keeps it. */
-const AT_MS = Math.floor(Date.now() / 60_000) * 60_000 - 3_600_000
+const AT_MS = Math.floor(DateTime.nowUnsafe().epochMilliseconds / 60_000) * 60_000 - 3_600_000
 const HOUR_MS = 3_600_000
 
 /** `YYYY-MM-DD HH:MM:SS.mmm`, UTC. */
-const ts = (ms: number) => Str.slice(0, 23)(Str.replace("T", " ")(new Date(ms).toISOString()))
+const ts = (ms: number) =>
+	Str.slice(0, 23)(Str.replace("T", " ")(DateTime.formatIso(DateTime.makeUnsafe(ms))))
 const seconds = (ms: number) => Str.slice(0, 19)(ts(ms))
 
 const map = (entries: Readonly<Record<string, string>>) =>
@@ -132,7 +133,11 @@ describeWithChdb("span and freshness reads on chDB", () => {
 		const at = seconds(AT_MS - 48 * HOUR_MS)
 		const output = toSpanInspectOutput(
 			await onStore(
-				spanDetail({ traceId: TRACE, spanId: SPAN, timestampHint: new Date(AT_MS - 48 * HOUR_MS) }),
+				spanDetail({
+					traceId: TRACE,
+					spanId: SPAN,
+					timestampHint: DateTime.toDateUtc(DateTime.makeUnsafe(AT_MS - 48 * HOUR_MS)),
+				}),
 			),
 			Option.some(at),
 		)

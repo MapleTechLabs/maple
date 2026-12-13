@@ -332,8 +332,8 @@ const lagText = (seconds: number): string =>
 	seconds < 120
 		? `${seconds}s`
 		: seconds < 7200
-			? `${Math.round(seconds / 60)}m`
-			: `${Math.round(seconds / 3600)}h`
+			? `${Num.round(Num.divideUnsafe(seconds, 60), 0)}m`
+			: `${Num.round(Num.divideUnsafe(seconds, 3600), 0)}h`
 
 /** One row per signal. Never empty: a signal with no data is a row that says so. */
 export const freshnessView: View<IngestFreshness> = {

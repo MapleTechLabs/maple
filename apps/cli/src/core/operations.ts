@@ -428,9 +428,9 @@ export const inspectSpan = (p: { traceId: string; spanId: string; at: Option.Opt
 				spanId: p.spanId,
 				...Option.match(Option.flatMapNullishOr(p.at, parseTimestampMs), {
 					onNone: () => undefined,
-					onSome: (ms) => ({ timestampHint: new Date(ms) }),
+					onSome: (ms) => ({ timestampHint: DateTime.toDateUtc(DateTime.makeUnsafe(ms)) }),
 				}),
-				lookbackHours: TRACE_LOOKBACK_DAYS * 24,
+				lookbackHours: Num.multiply(TRACE_LOOKBACK_DAYS, 24),
 			}),
 			(result) => toSpanInspectOutput(result, p.at),
 		),
@@ -505,10 +505,11 @@ export const ingestFreshness = (p: { range: Range }) =>
 		const startMs = parseTimestampMs(p.range.startTime) ?? 0
 		const endMs = parseTimestampMs(p.range.endTime) ?? startMs
 		// The hosted tool moves the start of a longer window forward without saying so; refuse it in both modes.
-		if (endMs - startMs > INGEST_FRESHNESS_MAX_HOURS * 3_600_000) {
+		if (Num.subtract(endMs, startMs) > Num.multiply(INGEST_FRESHNESS_MAX_HOURS, 3_600_000)) {
+			const maxDays = Num.divideUnsafe(INGEST_FRESHNESS_MAX_HOURS, 24)
 			return yield* new CliUsageError({
-				message: `freshness covers at most ${INGEST_FRESHNESS_MAX_HOURS / 24}d`,
-				hint: `use --since ${INGEST_FRESHNESS_MAX_HOURS / 24}d or a shorter --start/--end`,
+				message: `freshness covers at most ${maxDays}d`,
+				hint: `use --since ${maxDays}d or a shorter --start/--end`,
 			})
 		}
 		return yield* dispatch(
