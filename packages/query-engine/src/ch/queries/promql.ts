@@ -409,11 +409,37 @@ const keyedQuery = (opts: PromqlSelectorOpts) =>
 		.where(($) => (opts.component === "bucket" ? opts.boundConditions(sql(T.float64)`${$.pair}[1]`) : []))
 
 /**
+ * `target_info` reports whose raw maps differ but resolve to one label set (two spellings of a key,
+ * an empty value) are one sample per timestamp: the scan dedupes maps, this the series they key to.
+ */
+const targetInfoKeyedQuery = (opts: PromqlSelectorOpts) =>
+	fromQuery(keyedQuery(opts), "reported")
+		.select(($) => ({
+			sk: $.sk,
+			MetricName: CH.any_($.MetricName),
+			ServiceName: CH.any_($.ServiceName),
+			Attributes: CH.any_($.Attributes),
+			ResourceAttributes: CH.any_($.ResourceAttributes),
+			t: $.t,
+			isDelta: CH.any_($.isDelta),
+			stale: CH.any_($.stale),
+			le: CH.any_($.le),
+			raw: CH.any_($.raw),
+		}))
+		.groupBy("sk", "t")
+
+/** The keyed samples, from stored rows as they are or from synthesized reports: the same columns. */
+const keyedRows = (opts: PromqlSelectorOpts) =>
+	opts.table === TARGET_INFO_NAME
+		? fromQuery(targetInfoKeyedQuery(opts), "keyed")
+		: fromQuery(keyedQuery(opts), "keyed")
+
+/**
  * Each sample's value, the series' previous sample and the first stale marker after it. Stale
  * markers are their own partition for the previous sample, add nothing to the counter, and drop after.
  */
 const windowedQuery = (opts: PromqlSelectorOpts) =>
-	fromQuery(keyedQuery(opts), "keyed").select(($) => {
+	keyedRows(opts).select(($) => {
 		const lag = CH.windowSpec({
 			partitionBy: [$.sk, $.stale],
 			orderBy: [[$.t, "asc"]],

@@ -537,6 +537,9 @@ const targetInfoSeries: ReadonlyArray<ExpectedSeries> = [
 	},
 ]
 
+/** One target whose reports spell its resource attributes differently. */
+const ORG_DUP = "org_promql_target_info_spellings"
+
 /** Series whose `le` is a plain attribute: no bucket bound stands behind it. */
 const ORG_LE = "org_promql_attribute_le"
 
@@ -1192,6 +1195,33 @@ describeWithChdb("PromQL selector source", () => {
 			["/a", [0.9]],
 			["/b", [3]],
 		])
+	})
+
+	test("target_info reports that resolve to one label set are one sample per timestamp", () => {
+		const report = (
+			resource: Readonly<Record<string, string>>,
+			minutes: ReadonlyArray<number>,
+		): SumSeries => ({
+			...gauge,
+			org: ORG_DUP,
+			metric: "dup.gauge",
+			attributes: {},
+			resource: { "service.name": "dup", "service.instance.id": "i1", ...resource },
+			samples: ones(Arr.map(minutes, (m) => m * MINUTE_MS)),
+		})
+		// Two spellings of one label, and an empty value that is no label: three maps, one label set.
+		insertValues(db, report({ "deployment.zone": "west" }, [1, 2]))
+		insertValues(db, report({ deployment_zone: "west" }, [2, 3]))
+		insertValues(db, report({ "deployment.zone": "west", region: "" }, [3, 4]))
+		const raw = request("target_info", [], { widthMs: 0, needsValues: true })
+		expect(selected(db, ORG_DUP, raw)).toEqual(
+			expected(raw, [
+				{
+					labels: { __name__: "target_info", job: "dup", instance: "i1", deployment_zone: "west" },
+					samples: ones(Arr.map([1, 2, 3, 4], (m) => m * MINUTE_MS)),
+				},
+			]),
+		)
 	})
 
 	test("an le matcher on a series without bucket bounds filters before the series cap", () => {
