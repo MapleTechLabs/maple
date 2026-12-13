@@ -101,8 +101,10 @@ const BUDGET = {
 	 * ids on every exception event, on the capture path) adds ~0.2 kB.
 	 * 36 since 2026-11: main measured 35.31 kB; the session event sink lifecycle (rotation
 	 * handoff, per-part upload outcomes) and the offline queue stop add ~0.48 kB.
+	 * 36.25 since 2026-12: main measured 36.00 kB; the shared ingest transport returning
+	 * `Retry-After`, so the Effect SDK backs off for as long as ingest asks, adds ~0.01 kB.
 	 */
-	firstParty: 36,
+	firstParty: 36.25,
 }
 
 /** How close to a ceiling counts as worth warning about. */
