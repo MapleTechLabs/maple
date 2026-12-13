@@ -676,6 +676,7 @@ export const makeAlertScheduler = (options: {
 						timestamp,
 						prefetch.openIncidentsForRule(row.orgId, row.id),
 						pushBudget,
+						{ ruleId: row.id, claimedAt: timestamp, ruleUpdatedAt: row.updatedAt },
 					)
 					yield* Metric.update(AlertingMetrics.ruleEvaluationDurationMs, (yield* now) - ruleStart)
 					return
@@ -815,6 +816,7 @@ export const makeAlertScheduler = (options: {
 						timestamp,
 						prefetch.openIncidentsForRule(row.orgId, row.id),
 						pushBudget,
+						{ ruleId: row.id, claimedAt: timestamp, ruleUpdatedAt: row.updatedAt },
 					)
 				}
 
