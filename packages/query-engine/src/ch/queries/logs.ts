@@ -18,7 +18,7 @@ import { parseUtc } from "../../datetime"
 import { finalizeTimeseries } from "./series-cap"
 import type { AttributeFilter, AttributeFilterLeaf } from "@maple/domain/query-engine"
 import { deploymentEnvExpr } from "@maple/domain/tinybird/semconv-renames"
-import { buildAttrFilterCondition } from "../../traces-shared"
+import { buildAttrFilterCondition, valueCondition } from "../../traces-shared"
 import type { AttributeIndexMode, LogBodySearchMode } from "../../capabilities"
 import { edgeCondition, utcInteriorConditions } from "./rollup-splice"
 import {
@@ -72,22 +72,9 @@ const scopeColumnOf = (key: string): Option.Option<CH.Expr<string>> =>
 
 /** One predicate on a scope column: the map builder's modes, with no map index to prefilter on. */
 const scopeColumnCondition = (column: CH.Expr<string>, af: AttributeFilterLeaf): CH.Condition => {
-	const value = af.value ?? ""
-	const present = column.neq("")
-	const numeric = CH.toFloat64OrZero(column)
-	const positive = ((): CH.Condition => {
-		if (af.mode === "exists") return present
-		if (af.mode === "contains") return CH.positionCaseInsensitive(column, CH.lit(value)).gt(0)
-		if (af.mode === "in") {
-			const values = af.values ?? []
-			return values.length === 0 ? CH.rawCond("0") : CH.inList(column, values)
-		}
-		if (af.mode === "gt") return present.and(numeric.gt(Number(value)))
-		if (af.mode === "gte") return present.and(numeric.gte(Number(value)))
-		if (af.mode === "lt") return present.and(numeric.lt(Number(value)))
-		if (af.mode === "lte") return present.and(numeric.lte(Number(value)))
-		return column.eq(value)
-	})()
+	// A column holds one value, so membership is equality, as it is for a span field.
+	const scalar: AttributeFilterLeaf = af.mode === "has" ? { ...af, mode: "equals" } : af
+	const positive = scalar.mode === "exists" ? column.neq("") : valueCondition(column, scalar)
 	return af.negated ? CH.not(positive) : positive
 }
 

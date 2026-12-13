@@ -137,7 +137,7 @@ export const jsonArrayElements = (value: CH.Expr<string>): CH.Expr<ReadonlyArray
 	)`arrayMap(x -> if(startsWith(x, '"'), JSONExtractString(x), x), JSONExtractArrayRaw(${value}))`
 
 /** The predicate a filter puts on one string value. `exists` depends on where the value lives. */
-function valueCondition(colExpr: CH.Expr<string>, af: AttributeFilter): CH.Condition {
+export function valueCondition(colExpr: CH.Expr<string>, af: AttributeFilter): CH.Condition {
 	const value = af.value ?? ""
 	if (af.mode === "contains") return CH.positionCaseInsensitive(colExpr, CH.lit(value)).gt(0)
 	if (af.mode === "has") return CH.has(jsonArrayElements(colExpr), CH.lit(value))
