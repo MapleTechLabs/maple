@@ -1226,7 +1226,7 @@ export function serviceExternalEdgesSQL(
 		.groupBy("sourceService", "targetType", "targetSystem", "targetName")
 
 	// Recent branch: raw `traces` for the two PARTIAL hours at the ends of the
-	// window — the exact complement of the hourly interior above. Type, system and
+	// window, the exact complement of the hourly interior above. Type, system and
 	// name are the view's own SQL text (`external-edge-sql.ts`), so both branches
 	// produce identical row shapes for the same span.
 	const recentEdges = from(Datasources.traces)
@@ -1289,7 +1289,7 @@ export function serviceExternalEdgesSQL(
 
 	// Internal-service overlap suppression: drop HTTP rows whose `targetName`
 	// resolves to a known internal service in the same window, by address or by
-	// name — those already appear under "Services" via `serviceDependenciesSQL`.
+	// name: those already appear under "Services" via `serviceDependenciesSQL`.
 	// A matched server span is the strongest signal a call has. Messaging and RPC
 	// pass through unchanged (a queue or RPC service is never the same identity
 	// as an internal service name).
