@@ -193,6 +193,8 @@ describe("overview reads", () => {
 					assert.isTrue(isReading(s, "costSources"))
 					assert.isTrue(isReading(s, "github"))
 					s.loaded("costSources", LAB_SOURCES.synced).pipe(waiting)
+					// Over the suggested cards a reset has nothing to go back from, and writes nothing.
+					s.send(OverviewMessage.RestoredDefaults()).expectNone()
 					s.send(OverviewMessage.EditedSection({ id: "telemetry", action: "remove" }))
 						.pipe(waiting)
 						.expectExact(SaveLayout, ExpireUndo)

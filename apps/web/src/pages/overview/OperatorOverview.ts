@@ -732,8 +732,9 @@ export const OperatorOverviewNoDeps = OverviewDef.make({
 				? $.model
 				: $.evolve({ home: { ...$.model.home, ...idleDrag } }),
 		RestoredDefaults: ($) => {
-			const { key, state } = homeOf($)
-			if (key === null) return $.model
+			const { key, state, isArranged } = homeOf($)
+			// Over the suggested cards a reset would only drop an order kept for when access returns.
+			if (key === null || !isArranged) return $.model
 			const { dismissed, suggestions } = state.layout
 			const layout = { order: null, dismissed, suggestions }
 			const undoVersion = Num.increment($.model.home.undoVersion)

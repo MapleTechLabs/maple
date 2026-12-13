@@ -179,13 +179,12 @@ describe("personalized overview", () => {
 			budgets: false,
 			reviews: false,
 		}
-		const text = textOf(
-			await componentHtml(
-				OperatorOverviewNoDeps,
-				{ ...props, context: { ...props.context, overviewViewer: viewer } },
-				overviewFixtureLayer(answers),
-			),
+		const html = await componentHtml(
+			OperatorOverviewNoDeps,
+			{ ...props, context: { ...props.context, overviewViewer: viewer } },
+			overviewFixtureLayer(answers),
 		)
+		const text = textOf(html)
 		expect(text).toContain("Why these sections?")
 		expect(text).not.toContain("Your layout, saved in this browser.")
 	})

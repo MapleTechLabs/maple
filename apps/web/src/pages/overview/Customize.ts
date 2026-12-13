@@ -18,15 +18,7 @@ import { RowActionsMenu } from "@maple/views/kit/RowActionsMenu"
 import { TextLink, TextLinkButton } from "@maple/views/kit/TextLink"
 import { cn } from "@maple/ui/lib/utils"
 import type { NativePageContext } from "../../context"
-import {
-	activeDays,
-	CardSize,
-	EditAction,
-	isCustom,
-	sizeOf,
-	viewOf,
-	type SectionId,
-} from "../../data/overview-layout"
+import { activeDays, CardSize, EditAction, sizeOf, viewOf, type SectionId } from "../../data/overview-layout"
 import { AppRoute, hrefOf } from "../../route"
 import { OverviewMessage as Msg } from "./messages"
 import type { Home, HomeModel } from "./home"
@@ -354,7 +346,9 @@ export const PageMenu = (h: H, home: Home) => {
 				value: "reset",
 				label: "Go back to suggested layout",
 				icon: "ArrowRotateAnticlockwiseIcon",
-				isDisabled: !isCustom(home.state.layout),
+				// One rule with the caption: over the suggested cards a reset would only drop an
+				// order kept for when access returns.
+				isDisabled: !home.isArranged,
 			},
 		],
 		onEmit: (event) =>
