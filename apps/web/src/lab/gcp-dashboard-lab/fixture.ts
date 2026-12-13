@@ -1,6 +1,6 @@
+import { gcpTemplate } from "@maple/backend/dashboard-templates/infrastructure/gcp"
 import { DashboardDocument } from "@maple/domain/http"
 import type { VariableValues } from "@maple/query-client"
-import fixture from "../gcp-dashboard-fixture.json"
 import {
 	DateTime,
 	Number as Num,
@@ -17,8 +17,8 @@ import {
 
 export const DASHBOARD_ID = "gcp-lab"
 
-export const DASHBOARD = Schema.decodeUnknownSync(DashboardDocument)({
-	...fixture,
+export const DASHBOARD = Schema.decodeSync(DashboardDocument)({
+	...gcpTemplate.build({}),
 	id: DASHBOARD_ID,
 	createdAt: "2026-10-01T00:00:00.000Z",
 	updatedAt: "2026-10-01T00:00:00.000Z",
