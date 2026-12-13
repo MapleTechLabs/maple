@@ -1667,7 +1667,7 @@ export function tracesRootListQuery(opts: TracesRootListOpts) {
 			ts: $.Timestamp,
 		}))
 		.where(($) => [...baseWhere($), ...anySpanConditions(anySpanFilters, opts.attributeIndexMode)])
-		.orderBy(["ts", "desc"])
+		.orderBy(["ts", "desc"], ["traceId", "desc"])
 		.limit(limit)
 	const page = anySpanFilters.length > 0 ? (offset > 0 ? pageKeys.offset(offset) : pageKeys) : undefined
 

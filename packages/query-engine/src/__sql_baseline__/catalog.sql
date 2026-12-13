@@ -26816,7 +26816,7 @@ SELECT
         OFFSET 0
         FORMAT JSON
 
--- pipe:list_traces:any-span:baseline  [da7b80d2]
+-- pipe:list_traces:any-span:baseline  [4d1af729]
 SELECT
           traces.TraceId AS traceId,
           traces.Timestamp AS startTime,
@@ -26881,14 +26881,14 @@ SELECT
           AND traces.Timestamp >= subtractHours(toDateTime('2026-01-01 10:30:00'), 1)
           AND traces.Timestamp <= addHours(toDateTime('2026-01-03 14:15:00'), 1)
           AND ResourceAttributes['k8s.pod.name'] = 'pay-1')
-        ORDER BY ts DESC
+        ORDER BY ts DESC, traceId DESC
         LIMIT 20
         OFFSET 20))
         ORDER BY startTime DESC
         LIMIT 20
         FORMAT JSON
 
--- pipe:list_traces:any-span:bloom  [db1ecaea]
+-- pipe:list_traces:any-span:bloom  [12954101]
 SELECT
           traces.TraceId AS traceId,
           traces.Timestamp AS startTime,
@@ -26953,14 +26953,14 @@ SELECT
           AND traces.Timestamp >= subtractHours(toDateTime('2026-01-01 10:30:00'), 1)
           AND traces.Timestamp <= addHours(toDateTime('2026-01-03 14:15:00'), 1)
           AND ((has(mapKeys(ResourceAttributes), 'k8s.pod.name') AND has(mapValues(ResourceAttributes), 'pay-1')) AND ResourceAttributes['k8s.pod.name'] = 'pay-1'))
-        ORDER BY ts DESC
+        ORDER BY ts DESC, traceId DESC
         LIMIT 20
         OFFSET 20))
         ORDER BY startTime DESC
         LIMIT 20
         FORMAT JSON
 
--- pipe:list_traces:any-span:text  [c7d5d38e]
+-- pipe:list_traces:any-span:text  [ef04bf25]
 SELECT
           traces.TraceId AS traceId,
           traces.Timestamp AS startTime,
@@ -27025,7 +27025,7 @@ SELECT
           AND traces.Timestamp >= subtractHours(toDateTime('2026-01-01 10:30:00'), 1)
           AND traces.Timestamp <= addHours(toDateTime('2026-01-03 14:15:00'), 1)
           AND (has(ResourceAttributeItems, concat('k8s.pod.name', char(31), 'pay-1')) AND ResourceAttributes['k8s.pod.name'] = 'pay-1'))
-        ORDER BY ts DESC
+        ORDER BY ts DESC, traceId DESC
         LIMIT 20
         OFFSET 20))
         ORDER BY startTime DESC
