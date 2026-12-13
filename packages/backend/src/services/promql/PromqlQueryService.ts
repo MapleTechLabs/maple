@@ -65,6 +65,7 @@ import {
 	keysForLabel,
 	labelNamesFrom,
 	matchesValue,
+	mergeExemplarSeries,
 	missingLabelMatchers,
 	resolveSelectorName,
 	selectsTargetInfo,
@@ -723,7 +724,12 @@ const make = Effect.gen(function* () {
 		)
 		// Two selectors can read one stored series (`_sum` over `_count`); the first to name it reports it.
 		const found = Arr.flatMap(read, (result) => result.found)
-		const unique = Arr.dedupeWith(found, (a, b) => a.source === b.source)
+		// Two stored metrics can share a Prometheus name and labels: one series, as Prometheus would hold it.
+		const unique = mergeExemplarSeries(
+			Arr.dedupeWith(found, (a, b) => a.source === b.source),
+			window,
+			EXEMPLARS_PER_SERIES,
+		)
 		yield* Effect.annotateCurrentSpan({
 			"maple.promql.query_length": input.query.length,
 			"maple.promql.range_ms": Num.subtract(window.endMs, window.startMs),

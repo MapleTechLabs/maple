@@ -3,7 +3,14 @@ import { Array as Arr, Effect } from "effect"
 import { describe, expect, it } from "vitest"
 import { OrgId } from "@maple/primitives"
 import type { CatalogMetric } from "./names"
-import { buildExemplarQueries, buildPushdownQuery, buildSelectorQueries, selectsTargetInfo } from "./source"
+import {
+	buildExemplarQueries,
+	buildPushdownQuery,
+	buildSelectorQueries,
+	mergeExemplarSeries,
+	type PromqlExemplar,
+	selectsTargetInfo,
+} from "./source"
 
 const name = (op: LabelMatcher["op"], value: string): LabelMatcher => ({ name: "__name__", op, value })
 
@@ -119,5 +126,36 @@ describe("an le matcher", () => {
 		const [bounded = ""] = exemplarSql("rpc_duration_seconds_bucket", [histogram])
 		expect(bounded).toContain("FROM metrics_histogram")
 		expect(bounded).not.toMatch(ATTRIBUTE_LE)
+	})
+})
+
+describe("mergeExemplarSeries", () => {
+	const exemplar = (timestampMs: number, value: number, traceId: string): PromqlExemplar => ({
+		timestampMs,
+		value,
+		traceId,
+		spanId: "",
+	})
+	const series = (source: string, route: string, exemplars: ReadonlyArray<PromqlExemplar>) => ({
+		source,
+		labels: { __name__: "calls_total", job: "api", route },
+		exemplars,
+	})
+	// Ten slots of 100 ms over the window.
+	const window = { startMs: 1_000, endMs: 1_999 }
+
+	it("joins series of one label set, one exemplar per slot, and leaves the others alone", () => {
+		const a = series("dotted", "/a", [exemplar(1_010, 5, "a1"), exemplar(1_950, 1, "a2")])
+		const b = series("other", "/b", [exemplar(1_020, 9, "b1"), exemplar(1_030, 9, "b2")])
+		const c = series("underscored", "/a", [exemplar(1_090, 5, "c1"), exemplar(1_500, 2, "c2")])
+		expect(mergeExemplarSeries([a, b, c], window, 10)).toEqual([
+			// The first slot holds two of equal value: the later one, as the read's own pick.
+			series("dotted", "/a", [
+				exemplar(1_090, 5, "c1"),
+				exemplar(1_500, 2, "c2"),
+				exemplar(1_950, 1, "a2"),
+			]),
+			b,
+		])
 	})
 })

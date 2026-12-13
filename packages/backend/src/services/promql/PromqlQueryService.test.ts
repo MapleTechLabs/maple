@@ -397,10 +397,13 @@ const EXEMPLARS_ROW = {
 }
 
 /** Answers each warehouse read by the table it reads, recording the SQL that ran. */
-const recordingWarehouse = (catalog?: ReadonlyArray<Record<string, unknown>>) => {
+const recordingWarehouse = (
+	catalog?: ReadonlyArray<Record<string, unknown>>,
+	exemplarRows: ReadonlyArray<Record<string, unknown>> = [EXEMPLARS_ROW],
+) => {
 	const statements: Array<string> = []
 	const rowsFor = (sql: string): ReadonlyArray<Record<string, unknown>> => {
-		if (Str.includes("ExemplarsTraceId")(sql)) return [EXEMPLARS_ROW]
+		if (Str.includes("ExemplarsTraceId")(sql)) return exemplarRows
 		if (Str.includes("AS labelKey")(sql)) {
 			if (!Str.includes("FROM metrics_sum")(sql) && !Str.includes("FROM metrics_gauge")(sql)) return []
 			return catalog === undefined
@@ -820,6 +823,47 @@ describe("PromqlQueryService warnings", () => {
 				...window,
 			})
 			expect(other.data).toEqual([])
+		}).pipe(Effect.provide(layer))
+	})
+
+	it.effect("exemplars: two stored metrics behind one label set report as one series", () => {
+		// A dotted and an underscored name of one unit are one Prometheus name.
+		const dotted = {
+			...EXEMPLARS_ROW,
+			timestamps: [T0 - 10_000, T0 - 100_000],
+			values: [0.9, 0.2],
+		}
+		const underscored = {
+			...EXEMPLARS_ROW,
+			metricName: `http_duration${METRIC_UNIT_SEPARATOR}s`,
+			labelKey: "2",
+			timestamps: [T0 - 12_000, T0 - 2_000_000],
+			values: [0.5, 0.7],
+			traceIds: [hexId("c", 32), hexId("d", 32)],
+		}
+		const { layer } = recordingWarehouse(
+			[
+				{ metricName: "http.duration", metricType: "histogram", unit: "s", isMonotonic: 0 },
+				{ metricName: "http_duration", metricType: "histogram", unit: "s", isMonotonic: 0 },
+			],
+			[dotted, underscored],
+		)
+		return Effect.gen(function* () {
+			const service = yield* PromqlQueryService
+			const answer = yield* service.exemplars(tenant, {
+				query: "http_duration_seconds_bucket",
+				...window,
+			})
+			expect(Arr.map(answer.data, (found) => found.labels)).toEqual([
+				{ __name__: "http_duration_seconds_bucket", job: "api", http_route: "/checkout" },
+			])
+			// An hour in 100 slots: the two observations 2 s apart share one, which keeps the higher.
+			expect(Arr.map(answer.data[0]?.exemplars ?? [], (e) => [e.timestampMs, e.value])).toEqual([
+				[T0 - 2_000_000, 0.7],
+				[T0 - 100_000, 0.2],
+				[T0 - 10_000, 0.9],
+			])
+			expect(answer.warnings).toEqual([])
 		}).pipe(Effect.provide(layer))
 	})
 

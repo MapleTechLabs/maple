@@ -562,6 +562,15 @@ export interface ExemplarsOptions {
 	readonly limit: number
 }
 
+/** The slot width that leaves a series at most `perSeries` exemplars over the window. */
+const exemplarSlotMs = (window: { readonly startMs: number; readonly endMs: number }, perSeries: number) =>
+	Math.ceil(
+		Num.divideUnsafe(
+			Num.increment(Num.subtract(window.endMs, window.startMs)),
+			Num.ReducerMax.combine(1, perSeries),
+		),
+	)
+
 /** Tables whose bucket bound is a column: `le` is not a label of their exemplar series. */
 const hasBucketBounds = (table: MetricTable) =>
 	table === "metrics_histogram" || table === "metrics_exponential_histogram"
@@ -583,12 +592,7 @@ const compileExemplars = (
 					Arr.filter(matchers, (m) => m.name !== "__name__"),
 					(m) => (hasBucketBounds(table) ? matcherCondition($, m) : unboundedCondition($, m)),
 				),
-			slotMs: Math.ceil(
-				Num.divideUnsafe(
-					Num.increment(Num.subtract(window.endMs, window.startMs)),
-					Num.ReducerMax.combine(1, options.perSeries),
-				),
-			),
+			slotMs: exemplarSlotMs(window, options.perSeries),
 			limit: options.limit,
 		}),
 		{ orgId: options.orgId, startMs: window.startMs, endMs: window.endMs },
@@ -676,3 +680,51 @@ export const toExemplarSeries = (
 			]
 		})
 	})
+
+/** The read's pick within a slot: the highest value, then the latest, then by its ids. */
+const byPick = Order.combine(
+	Order.combine(
+		Order.mapInput(Order.Number, (e: PromqlExemplar) => e.value),
+		Order.mapInput(Order.Number, (e: PromqlExemplar) => e.timestampMs),
+	),
+	Order.combine(
+		Order.mapInput(Order.String, (e: PromqlExemplar) => e.traceId),
+		Order.mapInput(Order.String, (e: PromqlExemplar) => e.spanId),
+	),
+)
+
+/**
+ * Series that report one label set (two stored metrics behind one Prometheus name) as one series,
+ * each slot keeping its highest value as one stored series' read does. The first one's place stands.
+ */
+export const mergeExemplarSeries = (
+	series: ReadonlyArray<PromqlExemplarSeries>,
+	window: { readonly startMs: number; readonly endMs: number },
+	perSeries: number,
+): ReadonlyArray<PromqlExemplarSeries> => {
+	const slotMs = exemplarSlotMs(window, perSeries)
+	const slotOf = (e: PromqlExemplar) =>
+		String(Math.floor(Num.divideUnsafe(Num.subtract(e.timestampMs, window.startMs), slotMs)))
+	// seriesLabels sorts its names, and neither names nor values hold NUL in practice.
+	const groups = Arr.groupBy(series, (s) =>
+		Arr.join(
+			Arr.map(Rec.toEntries(s.labels), ([name, value]) => `${name}\u0000${value}`),
+			"\u0000",
+		),
+	)
+	return Arr.map(Rec.values(groups), (same) => {
+		const [first, ...rest] = same
+		if (rest.length === 0) return first
+		const slots = Arr.groupBy(
+			Arr.flatMap(same, (s) => s.exemplars),
+			slotOf,
+		)
+		return {
+			...first,
+			exemplars: Arr.sort(
+				Arr.map(Rec.values(slots), (slot) => Arr.max(slot, byPick)),
+				Order.mapInput(Order.Number, (e: PromqlExemplar) => e.timestampMs),
+			),
+		}
+	})
+}
