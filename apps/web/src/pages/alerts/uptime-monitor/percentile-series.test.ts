@@ -1,10 +1,10 @@
 import { describe, expect, test } from "vitest"
 import type { CheckPoint } from "./stats"
 import { percentileSeries } from "./view-response"
-import { Array as Arr } from "effect"
+import { DateTime, Array as Arr } from "effect"
 
 const bucket = (index: number, totalCount: number): CheckPoint => ({
-	bucket: new Date(Date.UTC(2026, 9, 27, 13, index)).toISOString(),
+	bucket: DateTime.formatIso(DateTime.makeUnsafe(Date.UTC(2026, 9, 27, 13, index))),
 	errorRate: 0,
 	p50LatencyMs: 100,
 	p95LatencyMs: 200,

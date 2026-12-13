@@ -21,7 +21,7 @@ import { SelectableRow } from "@maple/views/kit/SelectableRow"
 import { HStack } from "@maple/views/kit/Stack"
 import { Typography } from "@maple/views/kit/Typography"
 import { typographyClass } from "@maple/views/kit/typography.helpers"
-import { Array as Arr, Option } from "effect"
+import { Number as Num, Array as Arr, Option } from "effect"
 import { AsyncResult } from "effect/reactivity"
 import { docsUrl } from "../../../kit/docs"
 import type { TimeSearch } from "../../../kit/view-tabs"
@@ -196,8 +196,8 @@ export const PodDistribution = <M>(
 				const node = pod.nodeName || "unknown"
 				const existing = map.get(node) ?? { count: 0, worst: 0 }
 				return map.set(node, {
-					count: existing.count + 1,
-					worst: Math.max(existing.worst, pod.saturation),
+					count: Num.increment(existing.count),
+					worst: Num.ReducerMax.combine(existing.worst, pod.saturation),
 				})
 			}).entries(),
 		],

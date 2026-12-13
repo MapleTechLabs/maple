@@ -5,7 +5,7 @@
  */
 import { isDialogOpen, isEditableTarget, pressedKey } from "@maple/ui/lib/keyboard"
 import { eventsFilterMap, eventsFilterMapPreventDefault } from "@maple/views/lib/dom-events"
-import { Clock, Duration, Effect, Option, Stream, String as Str } from "effect"
+import { Number as Num, Clock, Duration, Effect, Option, Stream, String as Str } from "effect"
 import { ONCALL_CHANGED_EVENT } from "../../pages/alerts/model/shared/oncall-schedules"
 import { SAVE_SHORTCUT_ATTRIBUTE } from "../../kit/save-bar"
 import { DASHBOARD_FAVORITES_EVENT, readDashboardFavorites } from "./favorites"
@@ -103,7 +103,7 @@ export const onCallTimer = (atMs: number): Stream.Stream<ShellMessage> =>
 	Stream.fromEffect(
 		Effect.gen(function* () {
 			const now = yield* Clock.currentTimeMillis
-			yield* Effect.sleep(Duration.millis(Math.max(0, atMs - now)))
+			yield* Effect.sleep(Duration.millis(Num.ReducerMax.combine(0, Num.subtract(atMs, now))))
 			return ShellMessage.ElapsedOnCallTimer({ nowMs: yield* Clock.currentTimeMillis })
 		}),
 	)

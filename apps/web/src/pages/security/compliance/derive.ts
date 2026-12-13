@@ -13,7 +13,7 @@ import type {
 	ComplianceSummaryResponse,
 } from "@maple/domain/http"
 import { type LoadFailure, toLoadFailure } from "@maple/views/data/load-failure"
-import { Array as Arr, Option } from "effect"
+import { Number as Num, Array as Arr, Option } from "effect"
 import { AsyncResult } from "effect/reactivity"
 import { AppRoute, hrefOf } from "../../../route"
 
@@ -158,7 +158,7 @@ export const isNothingConnected = (summary: Summary): boolean =>
 
 /** "12 of 40": controls with evidence of passing out of those Maple can speak to. */
 export const readinessOf = (framework: ComplianceFrameworkSummary): string =>
-	`${framework.passing} of ${framework.total - framework.notCovered}`
+	`${framework.passing} of ${Num.subtract(framework.total, framework.notCovered)}`
 
 /** "3 resources" or "1 resource". */
 export const resourcesLabel = (count: number): string => `${count} ${count === 1 ? "resource" : "resources"}`

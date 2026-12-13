@@ -1,12 +1,18 @@
+import { fractionalPart } from "@maple/ui/lib/number"
 import * as THREE from "three"
 import { FACE_TONE } from "./appearance"
 import type { Vec3 } from "./types"
-import { Array as Arr, Record as Rec } from "effect"
+import { Number as Num, Array as Arr, Record as Rec } from "effect"
 
 // The pure half of the scenery kit, so the drawings can be shared outside the 3D scene.
 
 /** Seeded noise in [0, 1): a layout always grows the same forest. */
-export const hash = (x: number, z: number) => Math.abs(Math.sin(x * 12.9898 + z * 78.233) * 43758.5453) % 1
+export const hash = (x: number, z: number) =>
+	fractionalPart(
+		Math.abs(
+			Num.multiply(Math.sin(Num.sum(Num.multiply(x, 12.9898), Num.multiply(z, 78.233))), 43758.5453),
+		),
+	)
 
 /** The districts' bounding box, plus the ground level outside every zone. */
 export interface Bounds {
@@ -22,6 +28,8 @@ export interface Pose {
 	rotation?: Vec3
 	scale?: Vec3 | number
 	color: string
+	/** Fine relief gets its contrast from adjacent faces, without extra ink. */
+	outline?: boolean
 }
 
 const toneOf = (x: number, y: number, z: number) =>
@@ -39,43 +47,66 @@ export function createSketch() {
 			new THREE.Quaternion().setFromEuler(new THREE.Euler(...rotation)),
 			typeof scale === "number" ? new THREE.Vector3(scale, scale, scale) : new THREE.Vector3(...scale),
 		)
+	// Transform directly into the batch. A workshop has hundreds of small
+	// fittings, so avoid cloning a geometry and computing its normals per fitting.
+	const a = new THREE.Vector3(),
+		b = new THREE.Vector3(),
+		c = new THREE.Vector3()
+	const ab = new THREE.Vector3(),
+		ac = new THREE.Vector3()
 	const solid = (geometry: THREE.BufferGeometry, pose: Pose) => {
 		const matrix = matrixOf(pose)
-		const shell = (geometry.index ? geometry.toNonIndexed() : geometry.clone()).applyMatrix4(matrix)
-		shell.computeVertexNormals()
-		const position = shell.getAttribute("position")
-		const normal = shell.getAttribute("normal")
+		const positions = geometry.getAttribute("position")
+		const index = geometry.index
+		const count = index?.count ?? positions.count
+		const read = (v: THREE.Vector3, i: number) =>
+			v.fromBufferAttribute(positions, index?.getX(i) ?? i).applyMatrix4(matrix)
 		tint.set(pose.color)
-		for (let i = 0; i < position.count; i++) {
-			const tone = toneOf(normal.getX(i), normal.getY(i), normal.getZ(i))
-			faces.push(position.getX(i), position.getY(i), position.getZ(i))
-			colors.push(tint.r * tone, tint.g * tone, tint.b * tone)
+		for (let i = 0; i < count; i = Num.sum(i, 3)) {
+			read(a, i)
+			read(b, Num.increment(i))
+			read(c, Num.sum(i, 2))
+			const n = ab.subVectors(b, a).cross(ac.subVectors(c, a)).normalize()
+			const tone = toneOf(n.x, n.y, n.z)
+			faces.push(a.x, a.y, a.z, b.x, b.y, b.z, c.x, c.y, c.z)
+			for (let j = 0; j < 3; j = Num.increment(j))
+				colors.push(
+					Num.multiply(tint.r, tone),
+					Num.multiply(tint.g, tone),
+					Num.multiply(tint.b, tone),
+				)
 		}
+		if (pose.outline === false || geometry instanceof THREE.IcosahedronGeometry) return
 		const edges = new THREE.EdgesGeometry(geometry, 20).applyMatrix4(matrix)
 		ink.push(...edges.getAttribute("position").array)
-		shell.dispose()
 		edges.dispose()
 	}
 	/** Flat triangles facing the sky, e.g. water, already in world space. */
 	const flat = (triangles: number[], color: string) => {
 		tint.set(color)
 		faces.push(...triangles)
-		for (let i = 0; i < triangles.length / 3; i++) colors.push(tint.r, tint.g, tint.b)
+		for (let i = 0; i < Num.divideUnsafe(triangles.length, 3); i = Num.increment(i))
+			colors.push(tint.r, tint.g, tint.b)
 	}
 	/** World-space triangles shaded by their own facing, for terrain walls. */
 	const facets = (triangles: number[], color: string) => {
 		tint.set(color)
-		for (let i = 0; i + 8 < triangles.length; i += 9) {
+		for (let i = 0; Num.sum(i, 8) < triangles.length; i = Num.sum(i, 9)) {
 			const [ax = 0, ay = 0, az = 0, bx = 0, by = 0, bz = 0, cx = 0, cy = 0, cz = 0] = triangles.slice(
 				i,
-				i + 9,
+				Num.sum(i, 9),
 			)
-			const normal = new THREE.Vector3(bx - ax, by - ay, bz - az)
-				.cross(new THREE.Vector3(cx - ax, cy - ay, cz - az))
+			const normal = new THREE.Vector3(Num.subtract(bx, ax), Num.subtract(by, ay), Num.subtract(bz, az))
+				.cross(new THREE.Vector3(Num.subtract(cx, ax), Num.subtract(cy, ay), Num.subtract(cz, az)))
 				.normalize()
 			const tone = toneOf(normal.x, normal.y, normal.z)
 			faces.push(ax, ay, az, bx, by, bz, cx, cy, cz)
-			for (let k = 0; k < 3; k++) colors.push(tint.r * tone, tint.g * tone, tint.b * tone)
+			for (let k = 0; k < 3; k = Num.increment(k))
+				colors.push(
+					Num.multiply(tint.r, tone),
+					Num.multiply(tint.g, tone),
+					Num.multiply(tint.b, tone),
+				)
 		}
 	}
 	const lines = (points: number[]) => ink.push(...points)

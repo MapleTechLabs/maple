@@ -7,7 +7,18 @@ import { UserId } from "@maple/primitives"
 import * as PG from "@maple-dev/effect-orm/postgres"
 import { ErrorIssuePullRequests, ErrorIssues, type ErrorIssueVerificationRow } from "@maple/db/tables"
 import { CH } from "@maple/query-engine"
-import { Cause, Clock, Context, DateTime, Effect, Layer, Option, Schema, Array as Arr } from "effect"
+import {
+	Number as Num,
+	Cause,
+	Clock,
+	Context,
+	DateTime,
+	Effect,
+	Layer,
+	Option,
+	Schema,
+	Array as Arr,
+} from "effect"
 import { InvestigationStarter } from "@maple/backend/services/errors/InvestigationStarter"
 import { Database } from "@maple/backend/platform/DatabaseLive"
 import { summarizeCause } from "@maple/backend/platform/describe-cause"
@@ -57,14 +68,14 @@ export const splitVersionRows = (
 	let staleClients = 0
 	let unattributed = 0
 	for (const entry of rows) {
-		if (entry.serviceVersion === "") unattributed += entry.count
-		else if (baseline.has(entry.serviceVersion)) staleClients += entry.count
-		else postMerge += entry.count
+		if (entry.serviceVersion === "") unattributed = Num.sum(unattributed, entry.count)
+		else if (baseline.has(entry.serviceVersion)) staleClients = Num.sum(staleClients, entry.count)
+		else postMerge = Num.sum(postMerge, entry.count)
 	}
 	// A full page means versions beyond the cap were dropped, and any one of
 	// them could be decisive. Marked unattributed so the verdict cannot claim
 	// the window was clean.
-	if (rows.length >= scanLimit) unattributed += 1
+	if (rows.length >= scanLimit) unattributed = Num.increment(unattributed)
 	return { postMerge, staleClients, unattributed }
 }
 
@@ -387,7 +398,7 @@ const make: Effect.Effect<
 				// was only ever going to corroborate it. Recorded as a verdict so the
 				// timeline says what happened and why.
 				const fallbackVerdict: VerificationVerdict =
-					row.attempt + 1 >= MAX_VERIFICATION_ATTEMPTS || hadUsableRate
+					Num.increment(row.attempt) >= MAX_VERIFICATION_ATTEMPTS || hadUsableRate
 						? "verified"
 						: "inconclusive"
 				// A verdict, and the riskiest one in the tick — it can auto-close without
@@ -409,8 +420,11 @@ const make: Effect.Effect<
 		const investigationsStarted = countOutcome("started")
 		const skipped = countOutcome("skipped")
 		const abandoned = countOutcome("abandoned")
-		const verdictsApplied = Arr.filter(settledApplied, Boolean).length + countOutcome("verdict")
-		const failedRows = Arr.filter(settledApplied, (applied) => !applied).length + countOutcome("failed")
+		const verdictsApplied = Num.sum(Arr.filter(settledApplied, Boolean).length, countOutcome("verdict"))
+		const failedRows = Num.sum(
+			Arr.filter(settledApplied, (applied) => !applied).length,
+			countOutcome("failed"),
+		)
 
 		yield* Effect.annotateCurrentSpan({
 			"maple.verification.examined": due.length,

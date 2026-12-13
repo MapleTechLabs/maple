@@ -1,5 +1,5 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "@effect/vitest"
-import { Array as Arr, Schema, String as Str } from "effect"
+import { DateTime, Array as Arr, Schema, String as Str } from "effect"
 import { formatWarehouseDateTime } from "@maple/query-engine"
 import {
 	DiagnoseServiceOutput,
@@ -17,7 +17,7 @@ import { makeEvalRuntime, markdown, runToolDirect, type EvalRuntime } from "../.
 const TRACE_ID = "4bf92f3577b34da6a3ce929d0e0e4736"
 const SPAN_ID = "00f067aa0ba902b7"
 const chTime = formatWarehouseDateTime
-const TRACE_MS = Date.now() - 2 * 3_600_000
+const TRACE_MS = DateTime.nowUnsafe().epochMilliseconds - 2 * 3_600_000
 
 let seen: Array<string> = []
 /** span_search rows per call: exact predicates get `exactRows`, substring ones `containsRows`. */

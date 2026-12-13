@@ -18,7 +18,7 @@ export class TemplateMiner {
 
 	constructor(config?: TemplateMinerConfig) {
 		const cfg = config ?? new TemplateMinerConfig()
-		const paramStr = cfg.maskPrefix + "*" + cfg.maskSuffix
+		const paramStr = `${cfg.maskPrefix}*${cfg.maskSuffix}`
 
 		const maskingInstructions = Arr.map(
 			cfg.maskingInstructions,

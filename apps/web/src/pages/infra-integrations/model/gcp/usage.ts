@@ -2,7 +2,7 @@
 // the log volume chart's query, the Infrastructure fleet and the resource inventory. Pure.
 import type { GcpInfraServiceId } from "@maple/domain/gcp-infra"
 import { toIsoBucket } from "@maple/web-data/warehouse/timeseries-utils"
-import { Array as Arr, Record as Rec } from "effect"
+import { Number as Num, Array as Arr, Record as Rec } from "effect"
 
 const HOUR_MS = 3_600_000
 
@@ -26,20 +26,30 @@ export function gcpLogVolume(
 	readonly warnings: number
 	readonly hourly: ReadonlyArray<number>
 } {
-	const first = Math.ceil(startMs / HOUR_MS) * HOUR_MS
-	const hourly = Array.from({ length: Math.max(1, Math.floor((endMs - first) / HOUR_MS) + 1) }, () => 0)
+	const first = Num.multiply(Math.ceil(Num.divideUnsafe(startMs, HOUR_MS)), HOUR_MS)
+	const hourly = Array.from(
+		{
+			length: Num.ReducerMax.combine(
+				1,
+				Num.increment(Math.floor(Num.divideUnsafe(Num.subtract(endMs, first), HOUR_MS))),
+			),
+		},
+		() => 0,
+	)
 	let errors = 0
 	let warnings = 0
 	for (const point of points) {
-		const hour = Math.floor((Date.parse(toIsoBucket(point.bucket)) - first) / HOUR_MS)
+		const hour = Math.floor(
+			Num.divideUnsafe(Num.subtract(Date.parse(toIsoBucket(point.bucket)), first), HOUR_MS),
+		)
 		if (hour < 0 || hour >= hourly.length) continue
 		for (const [severity, entries] of Rec.toEntries(point.series)) {
-			hourly[hour] = (hourly[hour] ?? 0) + entries
-			if (ERROR_SEVERITY.test(severity)) errors += entries
-			else if (WARNING_SEVERITY.test(severity)) warnings += entries
+			hourly[hour] = Num.sum(hourly[hour] ?? 0, entries)
+			if (ERROR_SEVERITY.test(severity)) errors = Num.sum(errors, entries)
+			else if (WARNING_SEVERITY.test(severity)) warnings = Num.sum(warnings, entries)
 		}
 	}
-	return { total: Arr.reduce(hourly, 0, (sum, entries) => sum + entries), errors, warnings, hourly }
+	return { total: Arr.reduce(hourly, 0, (sum, entries) => Num.sum(sum, entries)), errors, warnings, hourly }
 }
 
 /** The services with a workload that reported in the window, most workloads first. */
@@ -52,4 +62,4 @@ export const gcpWorkloadCounts = (
 	Arr.filter(
 		Arr.map(fleet, ({ service, workloads }) => ({ service, count: workloads.length })),
 		({ count }) => count > 0,
-	).sort((a, b) => b.count - a.count)
+	).sort((a, b) => Num.subtract(b.count, a.count))

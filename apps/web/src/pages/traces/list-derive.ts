@@ -2,7 +2,7 @@
 // @effect-diagnostics experimentalApiUsage:off
 /** The traces list's URL filters: the facets in both polarities, the chips, and the search edits. */
 import { encodeJson } from "@maple/views/data/request-key"
-import { Array as Arr, String as Str, Option, Schema } from "effect"
+import { Number as Num, Array as Arr, String as Str, Option, Schema } from "effect"
 import { attributeChipText } from "@maple/views/lib/where-clause-filters"
 import { AppRoute, hrefOf } from "../../route"
 import type { TracesSearch } from "../../route/search"
@@ -208,7 +208,7 @@ const printTraceHref = (
 	const page = hrefOf(AppRoute.Trace({ traceId, search: { t, spanId } }))
 	const listQuery = Option.match(Str.indexOf("?")(list), {
 		onNone: () => "",
-		onSome: (question) => Str.slice(question + 1)(list),
+		onSome: (question) => Str.slice(Num.increment(question))(list),
 	})
 	const [path, pageQuery = ""] = Str.split("?")(page)
 	const query = Arr.join(

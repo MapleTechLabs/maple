@@ -1,4 +1,4 @@
-import { Schema } from "effect"
+import { Number as Num, Schema } from "effect"
 
 /**
  * A slot index that no longer holds an entry. The list, the free list, and the
@@ -133,7 +133,7 @@ export class LruCache<V> {
 			return slot
 		}
 		this.entries.push(entry)
-		return this.entries.length - 1
+		return Num.decrement(this.entries.length)
 	}
 
 	private unlink(slot: number): void {

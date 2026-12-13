@@ -18,7 +18,7 @@ import type { SourceResourceCount } from "@maple/domain/source-health"
 import { SourcePublicId } from "@maple/domain/http/v2"
 import type { OrgId, PullSourcePlatform, SourceId } from "@maple/primitives"
 import * as PG from "@maple-dev/effect-orm/postgres"
-import { Array as Arr, Effect, Schema, Record as Rec } from "effect"
+import { Number as Num, Array as Arr, Effect, Schema, Record as Rec } from "effect"
 import {
 	isPausedAt,
 	newSourceId,
@@ -157,7 +157,7 @@ export const pollReportDue = (
 	now: number,
 ) =>
 	current.lastPollAt === null ||
-	current.lastPollAt < now - POLL_REPORT_INTERVAL_MS ||
+	current.lastPollAt < Num.subtract(now, POLL_REPORT_INTERVAL_MS) ||
 	(outcome._tag === "Disconnected") !== (current.disconnectedAt !== null) ||
 	pollError(outcome) !== current.lastPollError
 
@@ -180,7 +180,7 @@ export const reportPoll = (db: MapleDb, sourceId: SourceId | null, outcome: Poll
 					$.id.eq(sourceId),
 					PG.or(
 						$.lastPollAt.isNull(),
-						$.lastPollAt.lt(now - POLL_REPORT_INTERVAL_MS),
+						$.lastPollAt.lt(Num.subtract(now, POLL_REPORT_INTERVAL_MS)),
 						outcome._tag === "Disconnected"
 							? $.disconnectedAt.isNull()
 							: $.disconnectedAt.isNotNull(),
@@ -207,8 +207,8 @@ const scrapeOverrides = (
 	return enabled.length === 0
 		? { turnedOff: SCRAPING_OFF }
 		: {
-				staleAfterMs: Math.max(
-					...Arr.map(enabled, (target) => scrapeStaleAfterMs(target.scrapeIntervalSeconds)),
+				staleAfterMs: Num.ReducerMax.combineAll(
+					Arr.map(enabled, (target) => scrapeStaleAfterMs(target.scrapeIntervalSeconds)),
 				),
 			}
 }

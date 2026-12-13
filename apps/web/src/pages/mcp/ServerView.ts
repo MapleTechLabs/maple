@@ -19,7 +19,7 @@ import { TONE_FILL } from "@maple/ui/lib/tone"
 import { columnClass } from "@maple/views/kit/column.helpers"
 import { typographyClass } from "@maple/views/kit/typography.helpers"
 import { errorRate, formatDurationNs } from "@maple/web-data/lib/tool-analytics"
-import { Array as Arr, Option, Schema, String as Str } from "effect"
+import { Number as Num, Array as Arr, Option, Schema, String as Str } from "effect"
 import { formatClock } from "../../kit/timezone-zones"
 import type { ToolPercentile } from "../../kit/tools/model"
 import { durationSeries } from "../../kit/tools/plot"
@@ -122,7 +122,7 @@ const MetricStrip = <M>(h: Html.H<M>, data: McpServerOverview, options: ServerBo
 	const callers = Arr.filter(data.clients, (client) => client.calls > 0)
 	const topClient = callers[0]
 	// The share is of the listed clients' calls: a tool search can empty the totals.
-	const clientCalls = Arr.reduce(callers, 0, (sum, client) => sum + client.calls)
+	const clientCalls = Arr.reduce(callers, 0, (sum, client) => Num.sum(sum, client.calls))
 	const clientsPerBucket = Arr.map(
 		data.series,
 		(point) =>
@@ -203,7 +203,7 @@ const MetricStrip = <M>(h: Html.H<M>, data: McpServerOverview, options: ServerBo
 					: Subline(
 							h,
 							topClient.name,
-							`${Math.round((topClient.calls / Math.max(clientCalls, 1)) * 100)}% of calls`,
+							`${Num.round(Num.multiply(Num.divideUnsafe(topClient.calls, Num.ReducerMax.combine(clientCalls, 1)), 100), 0)}% of calls`,
 						),
 			isSelected: options.metric === "clients",
 			onSelect: options.onSelectMetric("clients"),
@@ -341,7 +341,7 @@ const ToolRow = <M>(
 }
 
 const ToolsSection = <M>(h: Html.H<M>, data: McpServerOverview, options: ServerBodyOptions<M>) => {
-	const maxRate = Math.max(...Arr.map(data.tools, errorRate), 0.0001)
+	const maxRate = Num.ReducerMax.combineAll([...Arr.map(data.tools, errorRate), 0.0001])
 	return h.section
 		.attrs({ "aria-label": "Tools", class: "@container/panel min-w-0 px-6 pt-5 pb-6" })
 		.children(
@@ -407,7 +407,7 @@ const ToolsSection = <M>(h: Html.H<M>, data: McpServerOverview, options: ServerB
 
 const ErrorsSection = <M>(h: Html.H<M>, data: McpServerOverview, options: ServerBodyOptions<M>) => {
 	if (data.errorGroups.length === 0) return null
-	const total = Math.max(data.totals.errors, 1)
+	const total = Num.ReducerMax.combine(data.totals.errors, 1)
 	return h.section
 		.attrs({
 			"aria-label": "Errors",
@@ -443,7 +443,7 @@ const ErrorsSection = <M>(h: Html.H<M>, data: McpServerOverview, options: Server
 				),
 				ToolTableBody(h).children(
 					Arr.map(data.errorGroups, (group) => {
-						const share = group.count / total
+						const share = Num.divideUnsafe(group.count, total)
 						const href = options.tracesHref({
 							tool: group.tool,
 							errorType: group.errorType,
@@ -653,7 +653,9 @@ const FailureRow = <M>(h: Html.H<M>, row: McpFailureKind, calls: number, options
 		),
 		NumberCell(
 			h,
-			row.count === 0 ? EMPTY_VALUE : formatErrorRate(row.count / Math.max(calls, 1)),
+			row.count === 0
+				? EMPTY_VALUE
+				: formatErrorRate(Num.divideUnsafe(row.count, Num.ReducerMax.combine(calls, 1))),
 			"w-14 text-muted-foreground",
 		),
 	]
@@ -752,7 +754,7 @@ const ExternalLink = <M>(h: Html.H<M>, label: string, href: string) =>
 
 /** Every tool error read off the span status: all Ok, some Ok, or none. */
 const statusNote = (errors: number, statusErrors: number): string | undefined => {
-	const ok = Math.max(errors - statusErrors, 0)
+	const ok = Num.ReducerMax.combine(Num.subtract(errors, statusErrors), 0)
 	if (errors === 0 || ok === 0) return undefined
 	const reading = ok === errors ? "reads 0% failed" : "undercounts them"
 	const lead =
@@ -778,7 +780,7 @@ const ClientsHalf = <M>(h: Html.H<M>, data: McpServerOverview, options: ServerBo
 	// Without any `clientInfo` there is nothing to switch to.
 	const toggle = data.clientInfo.length === 0 ? undefined : options.clientToggle
 	if (options.clientIdentity === "info" && toggle !== undefined) {
-		const max = Math.max(...Arr.map(data.clientInfo, (entry) => entry.count), 1)
+		const max = Num.ReducerMax.combineAll([...Arr.map(data.clientInfo, (entry) => entry.count), 1])
 		return Half(h, "Clients", toggle, [
 			...Arr.map(data.clientInfo, (entry) => ClientInfoRow(h, entry, max)),
 			Note(
@@ -794,14 +796,14 @@ const ClientsHalf = <M>(h: Html.H<M>, data: McpServerOverview, options: ServerBo
 	}
 	const callers = Arr.filter(data.clients, (client) => client.calls > 0)
 	const quiet = Arr.filter(data.clients, (client) => client.calls === 0)
-	const max = Math.max(...Arr.map(callers, (client) => client.calls), 1)
+	const max = Num.ReducerMax.combineAll([...Arr.map(callers, (client) => client.calls), 1])
 	const shown = Arr.take(callers, CLIENT_ROWS)
 	const hidden = Arr.drop(callers, CLIENT_ROWS)
 	const named = Arr.join(
 		Arr.map(Arr.take(data.clientInfo, 3), (entry) => `${entry.name} ${entry.count}`),
 		" · ",
 	)
-	const rest = data.clientInfo.length - 3
+	const rest = Num.subtract(data.clientInfo.length, 3)
 	return Half(h, "Clients", toggle, [
 		h.div
 			.class("@container/panel")
@@ -811,7 +813,7 @@ const ClientsHalf = <M>(h: Html.H<M>, data: McpServerOverview, options: ServerBo
 				hidden.length > 0 &&
 					Note(h, [
 						`${hidden.length} more ${pluralize(hidden.length, "client")} · ${formatNumber(
-							Arr.reduce(hidden, 0, (sum, client) => sum + client.calls),
+							Arr.reduce(hidden, 0, (sum, client) => Num.sum(sum, client.calls)),
 						)} calls`,
 					]),
 				quiet.length > 0 && ClientGroupLabel(h, `Connected, no tool calls · ${quiet.length}`),
@@ -862,7 +864,10 @@ const DetailGrid = <M>(h: Html.H<M>, data: McpServerOverview, options: ServerBod
 			"Protocol methods",
 			toolCalls === 0 || handshakes === 0
 				? undefined
-				: HeadingNote(h, `${(handshakes / toolCalls).toFixed(2)} initialize per tool call`),
+				: HeadingNote(
+						h,
+						`${Num.divideUnsafe(handshakes, toolCalls).toFixed(2)} initialize per tool call`,
+					),
 			[MethodsHead(h), ...Arr.map(data.methods, (row) => MethodRow(h, row, options))],
 		),
 		Half(

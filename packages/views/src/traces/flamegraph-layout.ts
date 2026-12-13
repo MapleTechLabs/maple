@@ -1,6 +1,6 @@
 import { spanStartMs } from "@maple/ui/lib/span-tree"
 import type { SpanNode } from "@maple/ui/lib/types"
-import { Array as Arr, Option } from "effect"
+import { DateTime, Number as Num, Array as Arr, Option } from "effect"
 
 // The bar geometry of the flamegraph and its minimap.
 
@@ -26,21 +26,27 @@ const walk = (node: SpanNode, visit: (node: SpanNode) => void): void => {
 
 /** Bars relative to the focused span (or the whole trace), one lane per depth before packing. */
 const barsOf = (input: FlamegraphInput, focused: SpanNode | undefined): ReadonlyArray<FlamegraphBar> => {
-	const refStartMs = focused === undefined ? new Date(input.traceStartTime).getTime() : spanStartMs(focused)
+	const refStartMs =
+		focused === undefined
+			? (Option.getOrUndefined(DateTime.make(input.traceStartTime))?.epochMilliseconds ?? Number.NaN)
+			: spanStartMs(focused)
 	const refDurationMs = focused === undefined ? input.totalDurationMs : focused.durationMs
 	const bars: Array<FlamegraphBar> = []
 	const visit = (node: SpanNode): void => {
-		const leftPercent = ((spanStartMs(node) - refStartMs) / refDurationMs) * 100
-		const widthPercent = (node.durationMs / refDurationMs) * 100
-		if (leftPercent + widthPercent < 0 || leftPercent > 100) return
-		const depth = focused === undefined ? node.depth : node.depth - focused.depth
-		const left = Math.max(0, leftPercent)
+		const leftPercent = Num.multiply(
+			Num.divideUnsafe(Num.subtract(spanStartMs(node), refStartMs), refDurationMs),
+			100,
+		)
+		const widthPercent = Num.multiply(Num.divideUnsafe(node.durationMs, refDurationMs), 100)
+		if (Num.sum(leftPercent, widthPercent) < 0 || leftPercent > 100) return
+		const depth = focused === undefined ? node.depth : Num.subtract(node.depth, focused.depth)
+		const left = Num.ReducerMax.combine(0, leftPercent)
 		bars.push({
 			span: node,
 			depth,
 			lane: depth,
 			leftPercent: left,
-			widthPercent: Math.min(widthPercent, 100 - left),
+			widthPercent: Num.ReducerMin.combine(widthPercent, Num.subtract(100, left)),
 		})
 		Arr.forEach(node.children, visit)
 	}
@@ -53,23 +59,23 @@ const barsOf = (input: FlamegraphInput, focused: SpanNode | undefined): Readonly
 const packLanes = (
 	bars: ReadonlyArray<FlamegraphBar>,
 ): { bars: ReadonlyArray<FlamegraphBar>; totalLanes: number } => {
-	const depths = [...new Set(Arr.map(bars, (bar) => bar.depth))].sort((a, b) => a - b)
+	const depths = [...new Set(Arr.map(bars, (bar) => bar.depth))].sort((a, b) => Num.subtract(a, b))
 	const packed: Array<FlamegraphBar> = []
 	let laneOffset = 0
 	Arr.forEach(depths, (depth) => {
 		const lanes: Array<number> = []
-		const group = Arr.filter(bars, (bar) => bar.depth === depth).sort(
-			(a, b) => a.leftPercent - b.leftPercent,
+		const group = Arr.filter(bars, (bar) => bar.depth === depth).sort((a, b) =>
+			Num.subtract(a.leftPercent, b.leftPercent),
 		)
 		Arr.forEach(group, (bar) => {
 			const index = Option.getOrElse(
 				Arr.findFirstIndex(lanes, (end) => bar.leftPercent >= end),
 				() => lanes.length,
 			)
-			lanes[index] = bar.leftPercent + bar.widthPercent
-			packed.push({ ...bar, lane: laneOffset + index })
+			lanes[index] = Num.sum(bar.leftPercent, bar.widthPercent)
+			packed.push({ ...bar, lane: Num.sum(laneOffset, index) })
 		})
-		laneOffset += lanes.length
+		laneOffset = Num.sum(laneOffset, lanes.length)
 	})
 	return { bars: packed, totalLanes: laneOffset }
 }
@@ -110,24 +116,31 @@ export interface MinimapLayout {
 export const minimapBars = (input: FlamegraphInput): MinimapLayout => {
 	const cached = minimaps.get(input)
 	if (cached !== undefined) return cached
-	const traceStartMs = new Date(input.traceStartTime).getTime()
+	const traceStartMs =
+		Option.getOrUndefined(DateTime.make(input.traceStartTime))?.epochMilliseconds ?? Number.NaN
 	const bars: Array<MinimapBar> = []
 	Arr.forEach(input.rootSpans, (root) =>
 		walk(root, (node) => {
-			const leftPercent = Math.max(
+			const leftPercent = Num.ReducerMax.combine(
 				0,
-				((spanStartMs(node) - traceStartMs) / input.totalDurationMs) * 100,
+				Num.multiply(
+					Num.divideUnsafe(Num.subtract(spanStartMs(node), traceStartMs), input.totalDurationMs),
+					100,
+				),
 			)
-			const widthPercent = (node.durationMs / input.totalDurationMs) * 100
+			const widthPercent = Num.multiply(Num.divideUnsafe(node.durationMs, input.totalDurationMs), 100)
 			bars.push({
 				span: node,
 				depth: node.depth,
 				leftPercent,
-				widthPercent: Math.min(widthPercent, 100 - leftPercent),
+				widthPercent: Num.ReducerMin.combine(widthPercent, Num.subtract(100, leftPercent)),
 			})
 		}),
 	)
-	const layout = { bars, maxDepth: Arr.reduce(bars, 0, (max, bar) => Math.max(max, bar.depth)) }
+	const layout = {
+		bars,
+		maxDepth: Arr.reduce(bars, 0, (max, bar) => Num.ReducerMax.combine(max, bar.depth)),
+	}
 	minimaps.set(input, layout)
 	return layout
 }
@@ -137,7 +150,7 @@ export const spanAtMinimapPercent = (input: FlamegraphInput, percent: number): S
 	Arr.reduce(
 		Arr.filter(
 			minimapBars(input).bars,
-			(bar) => percent >= bar.leftPercent && percent <= bar.leftPercent + bar.widthPercent,
+			(bar) => percent >= bar.leftPercent && percent <= Num.sum(bar.leftPercent, bar.widthPercent),
 		),
 		undefined,
 		(deepest: MinimapBar | undefined, bar) =>

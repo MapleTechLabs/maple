@@ -1,7 +1,7 @@
 // Effect UI is a public preview: every API is experimental by design here.
 // @effect-diagnostics experimentalApiUsage:off
 /** Share steps: writes never stack, one runs at a time, and each success reads the list again. */
-import { Array as Arr, Option } from "effect"
+import { Number as Num, Array as Arr, Option } from "effect"
 import { AsyncResult } from "effect/reactivity"
 import {
 	type Access,
@@ -98,7 +98,7 @@ export const shareUpdate = {
 		const queued = $.model.queuedChart
 		if (error !== null)
 			return $.evolve({ isShareBusy: false, shareError: error, pendingAccess: null, queuedChart: null })
-		const reread = { sharesGeneration: $.model.sharesGeneration + 1 }
+		const reread = { sharesGeneration: Num.increment($.model.sharesGeneration) }
 		return queued === null
 			? $.evolve({ ...reread, isShareBusy: false })
 			: $.evolve({ ...reread, queuedChart: null }).run(

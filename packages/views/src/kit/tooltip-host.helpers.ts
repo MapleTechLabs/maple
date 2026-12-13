@@ -1,7 +1,9 @@
-import { Option, Schema, Array as Arr, Record as Rec, String as Str } from "effect"
+import { DateTime, Context, Random, Option, Schema, Array as Arr, Record as Rec, String as Str } from "effect"
 import { Side } from "./overlay/position"
 import { ICON_TREES, type IconName } from "./icons.generated"
 import { TONE_SOFT, type Tone } from "@maple/ui/lib/tone"
+
+const liveRandom = Context.get(Context.empty(), Random.Random)
 
 // Framework-free state, ids and helpers the Effect UI kit reads.
 
@@ -110,7 +112,7 @@ export const openableTrigger = (target: EventTarget | null): Option.Option<HTMLE
 const anchorIdOf = (trigger: HTMLElement): string => {
 	if (trigger.id === "")
 		// @effect-diagnostics-next-line globalRandom:off -- a DOM id suffix, not a seeded value
-		trigger.id = `${ID_PREFIX}${Date.now().toString(36)}-${Str.slice(2)(Math.random().toString(36))}`
+		trigger.id = `${ID_PREFIX}${DateTime.nowUnsafe().epochMilliseconds.toString(36)}-${Str.slice(2)(liveRandom.nextDoubleUnsafe().toString(36))}`
 	return trigger.id
 }
 
@@ -119,7 +121,7 @@ const decodeSide = Schema.decodeUnknownOption(Side)
 const instantOf = (trigger: HTMLElement): Option.Option<typeof Instant.Type> => {
 	const epochMs = Number(trigger.getAttribute(INSTANT_ATTRIBUTE) ?? Number.NaN)
 	const pageNowMs = Number(trigger.getAttribute(NOW_ATTRIBUTE) ?? Number.NaN)
-	const nowMs = Number.isFinite(pageNowMs) ? pageNowMs : Date.now()
+	const nowMs = Number.isFinite(pageNowMs) ? pageNowMs : DateTime.nowUnsafe().epochMilliseconds
 	return Number.isFinite(epochMs)
 		? Option.some({ epochMs, timeZone: trigger.getAttribute(ZONE_ATTRIBUTE) ?? "", nowMs })
 		: Option.none()

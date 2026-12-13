@@ -8,7 +8,7 @@ import type {
 } from "@maple/domain/http"
 import { frameFunction } from "@maple/domain/tinybird/grouping"
 import { formatNumber } from "@maple/ui/lib/format"
-import { Array as Arr, String as Str } from "effect"
+import { Number as Num, Array as Arr, String as Str } from "effect"
 import { AsyncResult } from "effect/reactivity"
 import { type LoadFailure, toLoadFailure } from "@maple/views/data/load-failure"
 import { hstackClass } from "@maple/views/kit/stack.helpers"
@@ -258,7 +258,7 @@ const fingerprintsBody = (h: H, view: GroupingView, response: ErrorIssueGrouping
 					: [],
 			)
 
-const similarityPercent = (similarity: number): string => `${Math.round(similarity * 100)}%`
+const similarityPercent = (similarity: number): string => `${Num.round(Num.multiply(similarity, 100), 0)}%`
 
 const mergeButton = (h: H, view: GroupingView, similar: ErrorIssueSimilarIssue) =>
 	Gated(h, view, (isLocked) =>

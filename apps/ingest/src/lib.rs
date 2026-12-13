@@ -19,6 +19,7 @@ pub mod prometheus_remote_write;
 pub mod r2;
 pub mod retention;
 pub mod row_budget;
+pub mod rpc_status;
 pub mod session_analytics;
 pub mod telemetry;
 pub mod usage_metrics;

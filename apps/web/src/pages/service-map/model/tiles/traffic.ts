@@ -1,4 +1,5 @@
-import { Array as Arr, Option, Order, Record as Rec } from "effect"
+import { fractionalPart } from "@maple/ui/lib/number"
+import { Number as Num, Array as Arr, Option, Order, Record as Rec } from "effect"
 import * as THREE from "three"
 import type { TilePalette } from "./palette"
 import type { Block } from "./rails"
@@ -91,12 +92,13 @@ const legsOf = (points: ReadonlyArray<THREE.Vector3>): ReadonlyArray<Leg> => {
 	const state = { travelled: 0 }
 	return Arr.map(Arr.zip(points, Arr.drop(points, 1)), ([from, to]) => {
 		const leg = { from, to, start: state.travelled, length: from.distanceTo(to) }
-		state.travelled += leg.length
+		state.travelled = Num.sum(state.travelled, leg.length)
 		return leg
 	})
 }
 
-const lengthOf = (legs: ReadonlyArray<Leg>): number => Arr.reduce(legs, 0, (sum, leg) => sum + leg.length)
+const lengthOf = (legs: ReadonlyArray<Leg>): number =>
+	Arr.reduce(legs, 0, (sum, leg) => Num.sum(sum, leg.length))
 
 /** A cart's round: out along the right of the road from `from` to `to`, about in the far square,
  * back along the other side and about again. Closed, so a cart that finishes it starts over. */
@@ -108,17 +110,17 @@ const cartRound = (
 	const right = new THREE.Vector3(-ahead.z, 0, ahead.x)
 	const about = (centre: THREE.Vector3, sign: number) =>
 		Arr.map([-60, -30, 0, 30, 60], (degrees) => {
-			const angle = (degrees * Math.PI) / 180
+			const angle = Num.divideUnsafe(Num.multiply(degrees, Math.PI), 180)
 			return centre
 				.clone()
-				.addScaledVector(ahead, sign * LANE * Math.cos(angle))
-				.addScaledVector(right, -sign * LANE * Math.sin(angle))
+				.addScaledVector(ahead, Num.multiply(Num.multiply(sign, LANE), Math.cos(angle)))
+				.addScaledVector(right, Num.multiply(Num.multiply(-sign, LANE), Math.sin(angle)))
 		})
 	const out = [from.clone().addScaledVector(right, LANE), to.clone().addScaledVector(right, LANE)]
 	const back = [to.clone().addScaledVector(right, -LANE), from.clone().addScaledVector(right, -LANE)]
 	const round = [...out, ...about(to, 1), ...back, ...about(from, -1), out[0] ?? from]
 	// The load comes off halfway round the far square.
-	return { round, loaded: from.distanceTo(to) + (LANE * Math.PI) / 2 }
+	return { round, loaded: Num.sum(from.distanceTo(to), Num.divideUnsafe(Num.multiply(LANE, Math.PI), 2)) }
 }
 
 /** One instance: which mesh and slot, how far behind the vehicle's nose it rides, and whether
@@ -171,9 +173,13 @@ const cartLoad = (): THREE.BufferGeometry => new THREE.BoxGeometry(0.17, 0.1, 0.
 const engineGeometry = (palette: TilePalette): THREE.BufferGeometry =>
 	fuse([
 		part(new THREE.BoxGeometry(0.62, 0.07, 0.2), palette.steel, { position: [0, 0.035, 0] }),
-		part(new THREE.CylinderGeometry(0.085, 0.085, 0.36, 8).rotateZ(Math.PI / 2), palette.dome, {
-			position: [0.1, 0.16, 0],
-		}),
+		part(
+			new THREE.CylinderGeometry(0.085, 0.085, 0.36, 8).rotateZ(Num.divideUnsafe(Math.PI, 2)),
+			palette.dome,
+			{
+				position: [0.1, 0.16, 0],
+			},
+		),
 		part(new THREE.BoxGeometry(0.2, 0.24, 0.2), palette.dome, { position: [-0.19, 0.19, 0] }),
 		part(new THREE.BoxGeometry(0.24, 0.03, 0.24), palette.steel, { position: [-0.19, 0.325, 0] }),
 		part(new THREE.CylinderGeometry(0.04, 0.03, 0.14, 6), palette.steel, { position: [0.21, 0.3, 0] }),
@@ -192,12 +198,12 @@ const wagonLoad = (): THREE.BufferGeometry => new THREE.BoxGeometry(0.42, 0.13, 
 export const makeTraffic = (routes: ReadonlyArray<Route>, palette: TilePalette): Traffic => {
 	const root = new THREE.Group()
 	const total = (kind: Route["kind"], per: (route: Route) => number) =>
-		Arr.reduce(routes, 0, (sum, route) => sum + (route.kind === kind ? per(route) : 0))
+		Arr.reduce(routes, 0, (sum, route) => Num.sum(sum, route.kind === kind ? per(route) : 0))
 	const fleet = (geometry: THREE.BufferGeometry, vertexColors: boolean, size: number) => {
 		const mesh = new THREE.InstancedMesh(
 			geometry,
 			new THREE.MeshLambertMaterial({ vertexColors, flatShading: true }),
-			Math.max(1, size),
+			Num.ReducerMax.combine(1, size),
 		)
 		mesh.count = size
 		mesh.castShadow = true
@@ -224,22 +230,23 @@ export const makeTraffic = (routes: ReadonlyArray<Route>, palette: TilePalette):
 			transparent: true,
 			opacity: 0.9,
 		}),
-		Math.max(1, trains * PUFFS),
+		Num.ReducerMax.combine(1, Num.multiply(trains, PUFFS)),
 	)
-	steam.count = trains * PUFFS
+	steam.count = Num.multiply(trains, PUFFS)
 	steam.frustumCulled = false
 	root.add(steam)
 	const next = { cart: 0, engine: 0, wagon: 0 }
 	const white = new THREE.Color("white")
 	const cartsOn = (route: Route): Array<Cart> => {
-		const [first, last] = [route.points[0], route.points[route.points.length - 1]]
+		const [first, last] = [route.points[0], route.points[Num.decrement(route.points.length)]]
 		if (first === undefined || last === undefined) return []
 		const { round, loaded } = cartRound(new THREE.Vector3(...first), new THREE.Vector3(...last))
 		const legs = legsOf(round)
 		const trip = lengthOf(legs)
 		if (trip === 0) return []
 		return Arr.makeBy(route.count, (index) => {
-			const slot = next.cart++
+			const slot = next.cart
+			next.cart = Num.increment(next.cart)
 			meshes.cart.setColorAt(slot, new THREE.Color(route.color))
 			meshes.cartLoad.setColorAt(slot, new THREE.Color(route.load))
 			const cart: Cart = {
@@ -248,8 +255,8 @@ export const makeTraffic = (routes: ReadonlyArray<Route>, palette: TilePalette):
 				legs,
 				trip,
 				whereabouts: () => ({
-					along: (cart.progress % 1) * trip,
-					loaded: (cart.progress % 1) * trip < loaded,
+					along: Num.multiply(fractionalPart(cart.progress), trip),
+					loaded: Num.multiply(fractionalPart(cart.progress), trip) < loaded,
 				}),
 				speed: route.speed,
 				running: route.running,
@@ -260,7 +267,10 @@ export const makeTraffic = (routes: ReadonlyArray<Route>, palette: TilePalette):
 					{ mesh: meshes.cartLoad, index: slot, behind: 0, isLoad: true },
 				],
 				// Spread round the road, then nudged so two roads never march in step.
-				progress: (index + ((slot * 0.37) % 1)) / route.count,
+				progress: Num.divideUnsafe(
+					Num.sum(index, fractionalPart(Num.multiply(slot, 0.37))),
+					route.count,
+				),
 			}
 			return cart
 		})
@@ -274,18 +284,20 @@ export const makeTraffic = (routes: ReadonlyArray<Route>, palette: TilePalette):
 			blocks: route.blocks ?? [],
 		}
 		// Trains leave their stations one after another, not all on the first tick.
-		const train = makeTrain(line, (next.engine * 1.3) % 4)
+		const train = makeTrain(line, Num.remainder(Num.multiply(next.engine, 1.3), 4))
 		if (train === null) return []
-		const slot = next.engine++
+		const slot = next.engine
+		next.engine = Num.increment(next.engine)
 		meshes.engine.setColorAt(slot, new THREE.Color(route.color))
 		// The train may be shorter than asked: it sheds wagons to stand clear at its stations.
 		const drawn = Arr.flatMap(wagonsOf(train), (wagon): Array<Body> => {
-			const at = next.wagon++
+			const at = next.wagon
+			next.wagon = Num.increment(next.wagon)
 			meshes.wagon.setColorAt(at, white)
 			meshes.wagonLoad.setColorAt(at, new THREE.Color(route.load))
 			return [
-				{ mesh: meshes.wagon, index: at, behind: wagon * COUPLING, isLoad: false },
-				{ mesh: meshes.wagonLoad, index: at, behind: wagon * COUPLING, isLoad: true },
+				{ mesh: meshes.wagon, index: at, behind: Num.multiply(wagon, COUPLING), isLoad: false },
+				{ mesh: meshes.wagonLoad, index: at, behind: Num.multiply(wagon, COUPLING), isLoad: true },
 			]
 		})
 		return [
@@ -296,7 +308,7 @@ export const makeTraffic = (routes: ReadonlyArray<Route>, palette: TilePalette):
 				train,
 				whereabouts: () => ({ along: train.along, loaded: isLoaded(train) }),
 				running: route.running,
-				steam: slot * PUFFS,
+				steam: Num.multiply(slot, PUFFS),
 				pokedAt: -Infinity,
 				bodies: [{ mesh: meshes.engine, index: slot, behind: 0, isLoad: false }, ...drawn],
 			},
@@ -318,10 +330,10 @@ export const makeTraffic = (routes: ReadonlyArray<Route>, palette: TilePalette):
 	meshes.engine.count = next.engine
 	meshes.wagon.count = next.wagon
 	meshes.wagonLoad.count = next.wagon
-	steam.count = next.engine * PUFFS
+	steam.count = Num.multiply(next.engine, PUFFS)
 	const box = makeSignalBox(Arr.map(engines, (engine) => engine.train))
 	const pose = new THREE.Object3D()
-	const now = () => performance.now() / 1000
+	const now = () => Num.divideUnsafe(performance.now(), 1000)
 	const clock = { puffed: 0 }
 	/** Poses `pose` on the mover's line `along` units from its start; `false` when it has no legs. */
 	const stand = (mover: Pick<Mover, "legs">, along: number): boolean => {
@@ -331,14 +343,20 @@ export const makeTraffic = (routes: ReadonlyArray<Route>, palette: TilePalette):
 		)
 		if (Option.isNone(leg)) return false
 		const { from, to, start, length } = leg.value
-		pose.position.lerpVectors(from, to, length === 0 ? 0 : Math.max(0, along - start) / length)
-		pose.rotation.set(0, -Math.atan2(to.z - from.z, to.x - from.x), 0)
+		pose.position.lerpVectors(
+			from,
+			to,
+			length === 0
+				? 0
+				: Num.divideUnsafe(Num.ReducerMax.combine(0, Num.subtract(along, start)), length),
+		)
+		pose.rotation.set(0, -Math.atan2(Num.subtract(to.z, from.z), Num.subtract(to.x, from.x)), 0)
 		return true
 	}
 	const settle = (mover: Mover, t: number) => {
 		const { along, loaded } = mover.whereabouts()
 		Arr.forEach(mover.bodies, (body) => {
-			if (!stand(mover, along - body.behind)) return
+			if (!stand(mover, Num.subtract(along, body.behind))) return
 			pose.scale.setScalar(body.isLoad && !loaded ? 0.001 : 1)
 			pose.updateMatrix()
 			body.mesh.setMatrixAt(body.index, pose.matrix)
@@ -348,19 +366,38 @@ export const makeTraffic = (routes: ReadonlyArray<Route>, palette: TilePalette):
 		const heading = -pose.rotation.y
 		const funnel = pose.position
 			.clone()
-			.add(new THREE.Vector3(Math.cos(heading) * 0.21, 0.38, Math.sin(heading) * 0.21))
-		const blast = t - mover.pokedAt < DASH ? 2.4 : 1
-		Arr.forEach(Arr.range(0, PUFFS - 1), (puff) => {
-			const u = (clock.puffed * 0.8 + puff / PUFFS + mover.steam * 0.13) % 1
+			.add(
+				new THREE.Vector3(
+					Num.multiply(Math.cos(heading), 0.21),
+					0.38,
+					Num.multiply(Math.sin(heading), 0.21),
+				),
+			)
+		const blast = Num.subtract(t, mover.pokedAt) < DASH ? 2.4 : 1
+		Arr.forEach(Arr.range(0, Num.decrement(PUFFS)), (puff) => {
+			const u = fractionalPart(
+				Num.sum(
+					Num.sum(Num.multiply(clock.puffed, 0.8), Num.divideUnsafe(puff, PUFFS)),
+					Num.multiply(mover.steam, 0.13),
+				),
+			)
 			pose.position.set(
-				funnel.x - Math.cos(heading) * u * 0.4,
-				funnel.y + u * 0.55 * blast,
-				funnel.z - Math.sin(heading) * u * 0.4,
+				Num.subtract(funnel.x, Num.multiply(Num.multiply(Math.cos(heading), u), 0.4)),
+				Num.sum(funnel.y, Num.multiply(Num.multiply(u, 0.55), blast)),
+				Num.subtract(funnel.z, Num.multiply(Num.multiply(Math.sin(heading), u), 0.4)),
 			)
 			pose.rotation.set(0, 0, 0)
-			pose.scale.setScalar(Math.max(0.001, Math.sin(Math.PI * u) * (0.5 + u * 0.7) * blast))
+			pose.scale.setScalar(
+				Num.ReducerMax.combine(
+					0.001,
+					Num.multiply(
+						Num.multiply(Math.sin(Num.multiply(Math.PI, u)), Num.sum(0.5, Num.multiply(u, 0.7))),
+						blast,
+					),
+				),
+			)
 			pose.updateMatrix()
-			steam.setMatrixAt(mover.steam + puff, pose.matrix)
+			steam.setMatrixAt(Num.sum(mover.steam, puff), pose.matrix)
 		})
 		pose.scale.setScalar(1)
 	}
@@ -370,12 +407,18 @@ export const makeTraffic = (routes: ReadonlyArray<Route>, palette: TilePalette):
 			stand(engine, signal.along)
 			const heading = -pose.rotation.y
 			// To the right of a train coming up to it.
-			const aside = SIGNAL_ASIDE * signal.side
+			const aside = Num.multiply(SIGNAL_ASIDE, signal.side)
 			return {
 				...signal,
 				at: pose.position
 					.clone()
-					.add(new THREE.Vector3(-Math.sin(heading) * aside, 0, Math.cos(heading) * aside)),
+					.add(
+						new THREE.Vector3(
+							Num.multiply(-Math.sin(heading), aside),
+							0,
+							Num.multiply(Math.cos(heading), aside),
+						),
+					),
 			}
 		}),
 	)
@@ -385,13 +428,13 @@ export const makeTraffic = (routes: ReadonlyArray<Route>, palette: TilePalette):
 			part(new THREE.BoxGeometry(0.1, 0.16, 0.05), palette.steel, { position: [0, 0.4, 0] }),
 		]),
 		new THREE.MeshLambertMaterial({ vertexColors: true, flatShading: true }),
-		Math.max(1, signals.length),
+		Num.ReducerMax.combine(1, signals.length),
 	)
 	// The lamp is unlit, so it glows the same by day and by night.
 	const lamps = new THREE.InstancedMesh(
 		new THREE.SphereGeometry(0.045, 8, 6),
 		new THREE.MeshBasicMaterial(),
-		Math.max(1, signals.length),
+		Num.ReducerMax.combine(1, signals.length),
 	)
 	posts.count = signals.length
 	lamps.count = signals.length
@@ -402,7 +445,7 @@ export const makeTraffic = (routes: ReadonlyArray<Route>, palette: TilePalette):
 		pose.scale.setScalar(1)
 		pose.updateMatrix()
 		posts.setMatrixAt(index, pose.matrix)
-		pose.position.setY(signal.at.y + 0.4)
+		pose.position.setY(Num.sum(signal.at.y, 0.4))
 		pose.updateMatrix()
 		lamps.setMatrixAt(index, pose.matrix)
 	})
@@ -439,8 +482,8 @@ export const makeTraffic = (routes: ReadonlyArray<Route>, palette: TilePalette):
 				const { along } = mover.whereabouts()
 				// An engine or any of its wagons will do.
 				return Arr.flatMap(Arr.dedupe(Arr.map(mover.bodies, (body) => body.behind)), (behind) => {
-					if (!stand(mover, along - behind)) return []
-					const at = pose.position.clone().setY(pose.position.y + 0.12)
+					if (!stand(mover, Num.subtract(along, behind))) return []
+					const at = pose.position.clone().setY(Num.sum(pose.position.y, 0.12))
 					return ray.distanceToPoint(at) < REACH
 						? [{ index, far: ray.origin.distanceTo(at), mover }]
 						: []
@@ -462,11 +505,16 @@ export const makeTraffic = (routes: ReadonlyArray<Route>, palette: TilePalette):
 		},
 		frame: (delta, moving) => {
 			const t = now()
-			const step = Math.min(delta, 0.05)
-			const isDashing = (mover: Mover) => t - mover.pokedAt < DASH
+			const step = Num.ReducerMin.combine(delta, 0.05)
+			const isDashing = (mover: Mover) => Num.subtract(t, mover.pokedAt) < DASH
 			Arr.forEach(roadGoing, (cart) => {
 				const pace = isDashing(cart) ? DASH_PACE : moving && cart.running ? 1 : 0
-				cart.progress = (cart.progress + (step * cart.speed * pace) / cart.trip) % 1
+				cart.progress = fractionalPart(
+					Num.sum(
+						cart.progress,
+						Num.divideUnsafe(Num.multiply(Num.multiply(step, cart.speed), pace), cart.trip),
+					),
+				)
 			})
 			box.step(
 				step,
@@ -478,7 +526,7 @@ export const makeTraffic = (routes: ReadonlyArray<Route>, palette: TilePalette):
 				(index) => engines[index]?.running === true,
 			)
 			const busy = Arr.some(movers, isDashing)
-			if (moving || busy) clock.puffed += step
+			if (moving || busy) clock.puffed = Num.sum(clock.puffed, step)
 			place()
 			return busy
 		},

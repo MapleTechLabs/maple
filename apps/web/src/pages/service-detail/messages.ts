@@ -1,6 +1,7 @@
 // Effect UI is a public preview: every API is experimental by design here.
 // @effect-diagnostics experimentalApiUsage:off
 /** `/services/$serviceName`'s messages, and the Commands that answer with them. */
+import { DeploymentsTag } from "../../queries/deployments"
 import { Command, UiSchema } from "effect/ui"
 import * as Chart from "@maple/views/charts/chart"
 import { LinkedCursorMessage } from "@maple/views/charts/linked-cursor"
@@ -12,6 +13,7 @@ import { RetryTags, ServiceDetailTag } from "../../queries/service-detail"
 import { SortTable } from "./data"
 import { ServiceTab } from "./derive"
 import { ENDPOINT_FILTERS } from "./derive-api"
+import { PROFILE_DIMENSIONS } from "./profile-filters"
 
 export const RetryTarget = Schema.Literals([
 	"Overview",
@@ -40,6 +42,7 @@ export const ServiceDetailMessage = UiSchema.TaggedEnum({
 	PickedEnvironment: { value: Schema.String },
 	ClickedTab: { tab: ServiceTab },
 	ClickedToggleDeploys: {},
+	ClickedMoreSnapshots: {},
 	ClickedSort: { table: SortTable, key: Schema.String },
 	/** An Operations or API row: the span name's spans in /traces. */
 	ClickedOperation: { spanName: Schema.String },
@@ -65,6 +68,15 @@ export const ServiceDetailMessage = UiSchema.TaggedEnum({
 	GotChart: { chartId: Schema.String, message: Chart.Message },
 	GotLinkedCursor: { message: LinkedCursorMessage },
 	PickedProfileScope: { scope: FrameScope },
+	/** The Profiles tab's sample type picker: one row of the window's types. */
+	PickedProfileType: { sampleType: Schema.String, sampleUnit: Schema.String },
+	/** A Profiles filter select; an empty value is every process, pod or thread. */
+	PickedProfileFilter: { dimension: Schema.Literals(PROFILE_DIMENSIONS), value: Schema.String },
+	/** The attribute box once typing pauses: `key=value`, or empty for none. */
+	ChangedProfileAttribute: { value: Schema.String },
+	/** The URL's attribute text, each time it changes: Back or a shared link can change it. */
+	ReadProfileAttribute: { value: Schema.String },
+	ClickedClearProfileFilters: {},
 })
 export type ServiceDetailMessage = typeof ServiceDetailMessage.Type
 
@@ -78,7 +90,7 @@ export const CompleteServiceDetailReloadSpin = Command.make(
 
 /** Reload: every windowed read asks again (a custom range's window cannot move). */
 export class RefreshServiceDetail extends Command.Service<RefreshServiceDetail>()("service-detail/Refresh", {
-	invalidates: () => [ServiceDetailTag],
+	invalidates: () => [ServiceDetailTag, DeploymentsTag],
 }) {
 	static readonly layer = this.toLayer(() => Effect.void)
 }

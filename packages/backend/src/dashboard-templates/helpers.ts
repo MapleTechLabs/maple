@@ -130,9 +130,16 @@ export function chartDisplayForMetric(aggregation: string): WidgetDisplay {
 		return CHART_DISPLAY_AREA
 	}
 	if (
-		["avg_duration", "p50_duration", "p95_duration", "p99_duration", "avg", "max", "min"].includes(
-			aggregation,
-		) ||
+		[
+			"avg_duration",
+			"p50_duration",
+			"p95_duration",
+			"p99_duration",
+			"apdex",
+			"avg",
+			"max",
+			"min",
+		].includes(aggregation) ||
 		aggregation in METRICS_PERCENTILES
 	) {
 		return CHART_DISPLAY_LINE

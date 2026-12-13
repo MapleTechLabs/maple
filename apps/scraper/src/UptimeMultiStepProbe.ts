@@ -1,5 +1,6 @@
 import { randomBytes } from "node:crypto"
 import {
+	Number as Num,
 	Clock,
 	Context,
 	Effect,
@@ -191,7 +192,7 @@ export class UptimeMultiStepProbe extends Context.Service<UptimeMultiStepProbe, 
 			const probe = (config: UptimeMultiStepConfig, trace: CheckTraceContext) =>
 				Effect.gen(function* () {
 					const startedAt = yield* Clock.currentTimeMillis
-					const deadline = startedAt + config.timeoutMs
+					const deadline = Num.sum(startedAt, config.timeoutMs)
 					const start: Progress = { variables: {}, runs: [], failedAt: null }
 					const progress = yield* Effect.reduce(
 						config.steps,
@@ -199,7 +200,8 @@ export class UptimeMultiStepProbe extends Context.Service<UptimeMultiStepProbe, 
 						(acc, step, index) =>
 							Effect.gen(function* () {
 								if (acc.failedAt !== null) return acc
-								const remainingMs = deadline - (yield* Clock.currentTimeMillis)
+								const currentTimeMs = yield* Clock.currentTimeMillis
+								const remainingMs = Num.subtract(deadline, currentTimeMs)
 								if (remainingMs <= 0) {
 									const now = yield* Clock.currentTimeMillis
 									const run: UptimeStepRun = {
@@ -231,8 +233,9 @@ export class UptimeMultiStepProbe extends Context.Service<UptimeMultiStepProbe, 
 								}
 							}),
 					)
-					const durationMs = (yield* Clock.currentTimeMillis) - startedAt
-					const last = progress.runs[progress.runs.length - 1]
+					const currentTimeMs = yield* Clock.currentTimeMillis
+					const durationMs = Num.subtract(currentTimeMs, startedAt)
+					const last = progress.runs[Num.decrement(progress.runs.length)]
 					const certificate = progress.runs[0]?.outcome.certificate
 					const base =
 						progress.failedAt === null || last === undefined
@@ -240,7 +243,7 @@ export class UptimeMultiStepProbe extends Context.Service<UptimeMultiStepProbe, 
 							: failed(
 									durationMs,
 									last.outcome.errorType ?? "assertion",
-									`Step ${progress.failedAt + 1} (${last.name}): ${last.outcome.error ?? "failed"}`,
+									`Step ${Num.increment(progress.failedAt)} (${last.name}): ${last.outcome.error ?? "failed"}`,
 									last.outcome.statusCode,
 								)
 					return {

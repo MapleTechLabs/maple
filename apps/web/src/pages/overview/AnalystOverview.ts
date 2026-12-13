@@ -25,7 +25,7 @@ import { TextLink } from "@maple/views/kit/TextLink"
 import { Typography } from "@maple/views/kit/Typography"
 import { formatAlertDuration } from "@maple/web-data/alerts/form-utils"
 import { incidentSubline, incidentTitle } from "@maple/web-data/alerts/overview-derive"
-import { Array as Arr, Effect, Option, Schema } from "effect"
+import { Number as Num, Array as Arr, Effect, Option, Schema } from "effect"
 import { AsyncResult } from "effect/reactivity"
 import * as AsyncData from "@maple/views/data/async-data"
 import { resolveWindow } from "../../data/time-range"
@@ -252,7 +252,7 @@ const LoadingRows = (h: H, label: string) =>
 				.key(String(index))
 				.children(
 					VStack(h, { gap: "2", className: "py-1" }).children(
-						SkeletonLine(h, { width: SKELETON_WIDTHS[index % 3] ?? "44" }),
+						SkeletonLine(h, { width: SKELETON_WIDTHS[Num.remainder(index, 3)] ?? "44" }),
 						SkeletonLine(h, { width: "28" }),
 					),
 				),
@@ -505,7 +505,7 @@ export const AnalystOverviewNoDeps = AnalystDef.make({
 	init: () => ({ visit: 0, refreshVersion: 0, isReloading: false }),
 	update: {
 		ClickedReload: ($) => {
-			const refreshVersion = $.model.refreshVersion + 1
+			const refreshVersion = Num.increment($.model.refreshVersion)
 			return $.evolve({ refreshVersion, isReloading: true })
 				.run(RefreshAnalystHome.make({}))
 				.run(CompleteAnalystReloadSpin.make({ version: refreshVersion }))
@@ -515,7 +515,7 @@ export const AnalystOverviewNoDeps = AnalystDef.make({
 		ClickedRetry: ($, { target }) => $.run(RetryAnalystRead.make({ target })),
 		// The last answers stay on screen while every read is asked again.
 		Revived: ($) =>
-			$.evolve({ visit: $.model.visit + 1, refreshVersion: 0, isReloading: false }).run(
+			$.evolve({ visit: Num.increment($.model.visit), refreshVersion: 0, isReloading: false }).run(
 				RefreshAnalystHome.make({}),
 			),
 	},

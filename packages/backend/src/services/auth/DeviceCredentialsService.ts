@@ -15,7 +15,17 @@ import {
 	type UserId,
 } from "@maple/domain/http"
 import { DeviceCredentialId } from "@maple/primitives"
-import { Clock, Context, Effect, Layer, Option, Schema, Array as Arr, String as Str } from "effect"
+import {
+	Number as Num,
+	Clock,
+	Context,
+	Effect,
+	Layer,
+	Option,
+	Schema,
+	Array as Arr,
+	String as Str,
+} from "effect"
 import { Database } from "@maple/backend/platform/DatabaseLive"
 import { makeDbExecute, makePersistenceErrorMapper } from "@maple/backend/platform/db-execute"
 import { postgresSqlState } from "@maple/backend/platform/postgres-errors"
@@ -49,13 +59,13 @@ export const deviceCredentialScopes = (permissions: Policy.Grants): ReadonlyArra
 	Policy.can(permissions, "incidents:respond")
 		? ["widget_summary:read", "widget_summary:write"]
 		: ["widget_summary:read"]
-const ROLLING_TTL_MS = 30 * 24 * 60 * 60 * 1000
-const HARD_CAP_MS = 90 * 24 * 60 * 60 * 1000
-export const DEVICE_TOKEN_TTL_SECONDS = 60 * 60
-const CHALLENGE_TTL_SECONDS = 5 * 60
+const ROLLING_TTL_MS = Num.multiply(Num.multiply(Num.multiply(Num.multiply(30, 24), 60), 60), 1000)
+const HARD_CAP_MS = Num.multiply(Num.multiply(Num.multiply(Num.multiply(90, 24), 60), 60), 1000)
+export const DEVICE_TOKEN_TTL_SECONDS = Num.multiply(60, 60)
+const CHALLENGE_TTL_SECONDS = Num.multiply(5, 60)
 /** A proof's jti stays recorded until no proof with that iat could be accepted any more. */
-const REPLAY_RETENTION_SECONDS = DPOP_MAX_SKEW_SECONDS * 2
-const LAST_USED_HEARTBEAT_MS = 5 * 60_000
+const REPLAY_RETENTION_SECONDS = Num.multiply(DPOP_MAX_SKEW_SECONDS, 2)
+const LAST_USED_HEARTBEAT_MS = Num.multiply(5, 60_000)
 /** Bound on the per-isolate last-used memo; the oldest entry goes first. */
 const LAST_USED_MEMO_MAX = 10_000
 /** SQLSTATE `unique_violation`: a concurrent registration won the live-installation or jkt index. */
@@ -211,7 +221,10 @@ export class DeviceCredentialsService extends Context.Service<DeviceCredentialsS
 						)
 					return {
 						challenge,
-						expiresAt: Math.floor(now / 1000) * 1000 + CHALLENGE_TTL_SECONDS * 1000,
+						expiresAt: Num.sum(
+							Num.multiply(Math.floor(Num.divideUnsafe(now, 1000)), 1000),
+							Num.multiply(CHALLENGE_TTL_SECONDS, 1000),
+						),
 					}
 				},
 			)
@@ -277,7 +290,7 @@ export class DeviceCredentialsService extends Context.Service<DeviceCredentialsS
 				// that fails afterwards (key in use, installation taken) does not burn it.
 				return {
 					challengeKey: replayKey("attest", claims.value.jti),
-					challengeExpiresAt: claims.value.exp * 1000,
+					challengeExpiresAt: Num.multiply(claims.value.exp, 1000),
 					metadata: {
 						keyId: attestation.keyId,
 						environment: result.environment,
@@ -396,8 +409,8 @@ export class DeviceCredentialsService extends Context.Service<DeviceCredentialsS
 									const [refreshed] = yield* db.run(
 										PG.update(DeviceCredentials)
 											.set({
-												expiresAt: Math.min(
-													now + ROLLING_TTL_MS,
+												expiresAt: Num.ReducerMin.combine(
+													Num.sum(now, ROLLING_TTL_MS),
 													existing.hardExpiresAt,
 												),
 												...pinnedColumns,
@@ -462,8 +475,8 @@ export class DeviceCredentialsService extends Context.Service<DeviceCredentialsS
 											attestation: attestation?.metadata ?? null,
 											createdAt: now,
 											lastUsedAt: null,
-											expiresAt: now + ROLLING_TTL_MS,
-											hardExpiresAt: now + HARD_CAP_MS,
+											expiresAt: Num.sum(now, ROLLING_TTL_MS),
+											hardExpiresAt: Num.sum(now, HARD_CAP_MS),
 											revokedAt: null,
 										})
 										.returning(),
@@ -575,7 +588,7 @@ export class DeviceCredentialsService extends Context.Service<DeviceCredentialsS
 			const consumeProof = (proof: VerifiedDpopProof) =>
 				consumeOnce(
 					replayKey("dpop", proof.jkt, proof.jti),
-					(proof.iat + REPLAY_RETENTION_SECONDS) * 1000,
+					Num.multiply(Num.sum(proof.iat, REPLAY_RETENTION_SECONDS), 1000),
 				).pipe(
 					Effect.flatMap((fresh) =>
 						fresh
@@ -605,7 +618,7 @@ export class DeviceCredentialsService extends Context.Service<DeviceCredentialsS
 
 			const touchLastUsed = (row: DeviceCredentialRow, now: number) => {
 				const touched = lastUsedMemo.get(row.id) ?? row.lastUsedAt ?? 0
-				if (touched > now - LAST_USED_HEARTBEAT_MS) return Effect.void
+				if (touched > Num.subtract(now, LAST_USED_HEARTBEAT_MS)) return Effect.void
 				lastUsedMemo.delete(row.id)
 				if (lastUsedMemo.size >= LAST_USED_MEMO_MAX) {
 					const oldest = lastUsedMemo.keys().next()
@@ -618,7 +631,10 @@ export class DeviceCredentialsService extends Context.Service<DeviceCredentialsS
 							.set({ lastUsedAt: now })
 							.where(($) => [
 								$.id.eq(row.id),
-								PG.or($.lastUsedAt.isNull(), $.lastUsedAt.lt(now - LAST_USED_HEARTBEAT_MS)),
+								PG.or(
+									$.lastUsedAt.isNull(),
+									$.lastUsedAt.lt(Num.subtract(now, LAST_USED_HEARTBEAT_MS)),
+								),
 							]),
 					),
 				).pipe(Effect.ignore)

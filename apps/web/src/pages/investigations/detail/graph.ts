@@ -1,4 +1,5 @@
 /** The provenance graph's placement: pure arithmetic over the investigation and the pane. */
+import * as Num from "effect/Number"
 import type { V2Investigation } from "@maple/domain/http/v2"
 import type { Model as CanvasModel } from "@maple/views/service-map/xyflow/canvas"
 import { buildProvenanceGraph, type ProvenanceGraph } from "@maple/web-data/investigations/provenance-graph"
@@ -23,7 +24,18 @@ export const graphOf = (investigation: V2Investigation, timeZone: string): Prove
 
 /** The zoom the placement settles on for a pane this wide; floored so the verdict words stay words. */
 export const fitScale = (paneWidth: number, graph: ProvenanceGraph): number =>
-	paneWidth > 0 ? Math.min(1, Math.max(MIN_FIT, (paneWidth * (1 - FIT_PADDING * 2)) / graph.width)) : 1
+	paneWidth > 0
+		? Num.ReducerMin.combine(
+				1,
+				Num.ReducerMax.combine(
+					MIN_FIT,
+					Num.divideUnsafe(
+						Num.multiply(paneWidth, Num.subtract(1, Num.multiply(FIT_PADDING, 2))),
+						graph.width,
+					),
+				),
+			)
+		: 1
 
 /**
  * `place()`: centre the graph, or anchor it left once the zoom clamps so the cause stays on screen.
@@ -33,12 +45,15 @@ export const placeCanvas = (canvas: CanvasModel, graph: ProvenanceGraph): Canvas
 	if (canvas.movedByUser || canvas.pane.width <= 0) return canvas
 	const width = canvas.pane.width
 	const zoom = fitScale(width, graph)
-	const drawn = graph.width * zoom
+	const drawn = Num.multiply(graph.width, zoom)
 	return {
 		...canvas,
 		viewport: {
-			x: drawn > width ? width * FIT_PADDING : (width - drawn) / 2,
-			y: HEADING_GUTTER * zoom,
+			x:
+				drawn > width
+					? Num.multiply(width, FIT_PADDING)
+					: Num.divideUnsafe(Num.subtract(width, drawn), 2),
+			y: Num.multiply(HEADING_GUTTER, zoom),
 			zoom,
 		},
 	}

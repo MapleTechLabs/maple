@@ -13,7 +13,7 @@ import { StatusLabel } from "@maple/views/kit/StatusLabel"
 import { HStack } from "@maple/views/kit/Stack"
 import { Typography } from "@maple/views/kit/Typography"
 import type { TypographyTone } from "@maple/views/kit/typography.helpers"
-import { Array as Arr } from "effect"
+import { Number as Num, Array as Arr } from "effect"
 import { ALERT_SEVERITY_LABEL, type AlertStatusState } from "../pages/alerts/model/shared/badges"
 import type { AlertIncidentRow } from "@maple/web-data/collections/alerts"
 import { Option } from "effect"
@@ -89,7 +89,7 @@ export const BudgetBar = <M>(
 	const tone = options.tone ?? budgetTone(budget)
 	return HStack(h, { gap: "2", className }).children(
 		Meter(h, {
-			value: Math.max(0, Math.min(1, budget)),
+			value: Num.ReducerMax.combine(0, Num.ReducerMin.combine(1, budget)),
 			tone,
 			minVisible: 0,
 			label: `${formatBudget(budget)} of the error budget left`,

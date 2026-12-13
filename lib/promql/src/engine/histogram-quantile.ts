@@ -1,4 +1,5 @@
-import { Result } from "effect"
+import { goDivide } from "./binary"
+import { Number as Num, Result } from "effect"
 import { ensureUniqueLabelsets, type EvalError, labelsKey, makeLabels, METRIC_NAME } from "./labels"
 import type { InstantVector, Labels, Sample } from "./types"
 import { lookup } from "../lookup"
@@ -24,10 +25,10 @@ export const parseGoFloat = (text: string): number | undefined => {
 const almostEqual = (a: number, b: number, epsilon: number): boolean => {
 	if (Number.isNaN(a) && Number.isNaN(b)) return true
 	if (a === b) return true
-	const absSum = Math.abs(a) + Math.abs(b)
-	const diff = Math.abs(a - b)
-	if (a === 0 || b === 0 || absSum < MIN_NORMAL) return diff < epsilon * MIN_NORMAL
-	return diff / Math.min(absSum, Number.MAX_VALUE) < epsilon
+	const absSum = Num.sum(Math.abs(a), Math.abs(b))
+	const diff = Math.abs(Num.subtract(a, b))
+	if (a === 0 || b === 0 || absSum < MIN_NORMAL) return diff < Num.multiply(epsilon, MIN_NORMAL)
+	return Num.divideUnsafe(diff, Num.ReducerMin.combine(absSum, Number.MAX_VALUE)) < epsilon
 }
 
 const sortByUpperBound = (input: ReadonlyArray<Bucket>): Bucket[] =>
@@ -36,8 +37,8 @@ const sortByUpperBound = (input: ReadonlyArray<Bucket>): Bucket[] =>
 const coalesce = (buckets: ReadonlyArray<Bucket>): Bucket[] => {
 	const out: Bucket[] = []
 	for (const b of buckets) {
-		const last = out[out.length - 1]
-		if (last !== undefined && last.upperBound === b.upperBound) last.count += b.count
+		const last = out[Num.decrement(out.length)]
+		if (last !== undefined && last.upperBound === b.upperBound) last.count = Num.sum(last.count, b.count)
 		else out.push({ upperBound: b.upperBound, count: b.count })
 	}
 	return out
@@ -63,32 +64,35 @@ export const bucketQuantile = (q: number, input: ReadonlyArray<Bucket>): number 
 	if (q < 0) return -Infinity
 	if (q > 1) return Infinity
 	const sorted = sortByUpperBound(input)
-	if (sorted[sorted.length - 1]?.upperBound !== Infinity) return Number.NaN
+	if (sorted[Num.decrement(sorted.length)]?.upperBound !== Infinity) return Number.NaN
 	const buckets = coalesce(sorted)
 	ensureMonotonic(buckets)
 	if (buckets.length < 2) return Number.NaN
-	const observations = buckets[buckets.length - 1]?.count ?? 0
+	const observations = buckets[Num.decrement(buckets.length)]?.count ?? 0
 	if (observations === 0) return Number.NaN
-	let rank = q * observations
+	let rank = Num.multiply(q, observations)
 	// sort.Search over all but the +Inf bucket.
-	let b = buckets.length - 1
-	for (let i = 0; i < buckets.length - 1; i++) {
+	let b = Num.decrement(buckets.length)
+	for (let i = 0; i < Num.decrement(buckets.length); i = Num.increment(i)) {
 		if ((buckets[i]?.count ?? 0) >= rank) {
 			b = i
 			break
 		}
 	}
 	const at = (i: number): Bucket => buckets[i] ?? { upperBound: Number.NaN, count: Number.NaN }
-	if (b === buckets.length - 1) return at(buckets.length - 2).upperBound
+	if (b === Num.decrement(buckets.length)) return at(Num.subtract(buckets.length, 2)).upperBound
 	if (b === 0 && at(0).upperBound <= 0) return at(0).upperBound
 	let bucketStart = 0
 	let count = at(b).count
 	if (b > 0) {
-		bucketStart = at(b - 1).upperBound
-		count -= at(b - 1).count
-		rank -= at(b - 1).count
+		bucketStart = at(Num.decrement(b)).upperBound
+		count = Num.subtract(count, at(Num.decrement(b)).count)
+		rank = Num.subtract(rank, at(Num.decrement(b)).count)
 	}
-	return bucketStart + (at(b).upperBound - bucketStart) * (rank / count)
+	return Num.sum(
+		bucketStart,
+		Num.multiply(Num.subtract(at(b).upperBound, bucketStart), goDivide(rank, count)),
+	)
 }
 
 interface MetricWithBuckets {
@@ -99,9 +103,9 @@ interface MetricWithBuckets {
 /** Prometheus' BucketFraction: the share of observations between `lower` and `upper`. */
 export const bucketFraction = (lower: number, upper: number, input: ReadonlyArray<Bucket>): number => {
 	const sorted = sortByUpperBound(input)
-	if (sorted[sorted.length - 1]?.upperBound !== Infinity) return Number.NaN
+	if (sorted[Num.decrement(sorted.length)]?.upperBound !== Infinity) return Number.NaN
 	const buckets = coalesce(sorted)
-	const count = buckets[buckets.length - 1]?.count ?? 0
+	const count = buckets[Num.decrement(buckets.length)]?.count ?? 0
 	if (count === 0 || Number.isNaN(lower) || Number.isNaN(upper)) return Number.NaN
 	if (lower >= upper) return 0
 	let rank = 0
@@ -111,11 +115,17 @@ export const bucketFraction = (lower: number, upper: number, input: ReadonlyArra
 	// contributes its whole count instead of interpolating Inf/Inf.
 	const firstLowerBound = (buckets[0]?.upperBound ?? 0) <= 0 ? -Infinity : 0
 	for (const [i, b] of buckets.entries()) {
-		const lowerBound = i > 0 ? (buckets[i - 1]?.upperBound ?? -Infinity) : firstLowerBound
+		const lowerBound = i > 0 ? (buckets[Num.decrement(i)]?.upperBound ?? -Infinity) : firstLowerBound
 		const interpolate = (v: number) =>
 			lowerBound === -Infinity
 				? b.count
-				: rank + ((b.count - rank) * (v - lowerBound)) / (b.upperBound - lowerBound)
+				: Num.sum(
+						rank,
+						Num.divideUnsafe(
+							Num.multiply(Num.subtract(b.count, rank), Num.subtract(v, lowerBound)),
+							Num.subtract(b.upperBound, lowerBound),
+						),
+					)
 		if (lowerRank === undefined && lowerBound >= lower) lowerRank = rank
 		if (upperRank === undefined && lowerBound >= upper) upperRank = rank
 		if (lowerRank !== undefined && upperRank !== undefined) break
@@ -128,7 +138,7 @@ export const bucketFraction = (lower: number, upper: number, input: ReadonlyArra
 	}
 	const lo = lowerRank === undefined || lowerRank > count ? count : lowerRank
 	const hi = upperRank === undefined || upperRank > count ? count : upperRank
-	return (hi - lo) / count
+	return Num.divideUnsafe(Num.subtract(hi, lo), count)
 }
 
 /** Groups classic `le` buckets by every other label and reduces each group to one sample. */

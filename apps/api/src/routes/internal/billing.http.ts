@@ -1,5 +1,5 @@
 import { HttpApiBuilder } from "effect/http-api"
-import { Clock, Effect, Option, Schema, Array as Arr } from "effect"
+import { DateTime, Number as Num, Clock, Effect, Option, Schema, Array as Arr } from "effect"
 import { EdgeCacheService, sharedAcrossPartitions } from "@maple/cache"
 import {
 	AttachResult,
@@ -129,11 +129,11 @@ export const resolveCycleWindow = (
 	) {
 		return { startMs: active.value.currentPeriodStart, endMs: active.value.currentPeriodEnd, nowMs }
 	}
-	const now = new Date(nowMs)
+	const now = DateTime.toDateUtc(DateTime.makeUnsafe(nowMs))
 	return {
 		startMs: Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), 1),
 		// End of the calendar month, so a planless org still gets a full axis.
-		endMs: Date.UTC(now.getUTCFullYear(), now.getUTCMonth() + 1, 1) - 1,
+		endMs: Num.decrement(Date.UTC(now.getUTCFullYear(), Num.increment(now.getUTCMonth()), 1)),
 		nowMs,
 	}
 }
@@ -153,12 +153,12 @@ export const sumDailySpend = (
 					? sum
 					: new DailyVolume({
 							date: day.date,
-							logsGB: sum.logsGB + next.logsGB,
-							tracesGB: sum.tracesGB + next.tracesGB,
-							metricsGB: sum.metricsGB + next.metricsGB,
-							profilesGB: (sum.profilesGB ?? 0) + (next.profilesGB ?? 0),
-							browserSessions: sum.browserSessions + next.browserSessions,
-							productEvents: (sum.productEvents ?? 0) + (next.productEvents ?? 0),
+							logsGB: Num.sum(sum.logsGB, next.logsGB),
+							tracesGB: Num.sum(sum.tracesGB, next.tracesGB),
+							metricsGB: Num.sum(sum.metricsGB, next.metricsGB),
+							profilesGB: Num.sum(sum.profilesGB ?? 0, next.profilesGB ?? 0),
+							browserSessions: Num.sum(sum.browserSessions, next.browserSessions),
+							productEvents: Num.sum(sum.productEvents ?? 0, next.productEvents ?? 0),
 						})
 			}),
 		),
@@ -167,12 +167,12 @@ export const sumDailySpend = (
 const orgUsageTotals = (orgId: OrgId, spend: DailySpendResponse) =>
 	new BillingAccountOrgUsage({
 		orgId,
-		logsGB: Arr.reduce(spend.days, 0, (sum, day) => sum + day.logsGB),
-		tracesGB: Arr.reduce(spend.days, 0, (sum, day) => sum + day.tracesGB),
-		metricsGB: Arr.reduce(spend.days, 0, (sum, day) => sum + day.metricsGB),
-		profilesGB: Arr.reduce(spend.days, 0, (sum, day) => sum + (day.profilesGB ?? 0)),
-		browserSessions: Arr.reduce(spend.days, 0, (sum, day) => sum + day.browserSessions),
-		productEvents: Arr.reduce(spend.days, 0, (sum, day) => sum + (day.productEvents ?? 0)),
+		logsGB: Arr.reduce(spend.days, 0, (sum, day) => Num.sum(sum, day.logsGB)),
+		tracesGB: Arr.reduce(spend.days, 0, (sum, day) => Num.sum(sum, day.tracesGB)),
+		metricsGB: Arr.reduce(spend.days, 0, (sum, day) => Num.sum(sum, day.metricsGB)),
+		profilesGB: Arr.reduce(spend.days, 0, (sum, day) => Num.sum(sum, day.profilesGB ?? 0)),
+		browserSessions: Arr.reduce(spend.days, 0, (sum, day) => Num.sum(sum, day.browserSessions)),
+		productEvents: Arr.reduce(spend.days, 0, (sum, day) => Num.sum(sum, day.productEvents ?? 0)),
 	})
 
 // Only the email: the rest of a customer read is decoded where it is used.

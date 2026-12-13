@@ -1,4 +1,4 @@
-import { Schema, Array as Arr, String as Str } from "effect"
+import { Number as Num, Schema, Array as Arr, String as Str } from "effect"
 
 /** Humans grade meaning, not proximity. An unmatched finding may be another real bug. */
 export const Grade = Schema.Struct({
@@ -42,6 +42,6 @@ export const scoreGrade = (grade: Grade, findingCount: number, expected: "presen
 			(f) => f.verdict === "false_positive" || (expected === "absent" && f.verdict === "target"),
 		).length,
 		duplicates: Arr.filter(grade.findings, (f) => f.verdict === "duplicate").length,
-		precision: findingCount === 0 ? null : valid / findingCount,
+		precision: findingCount === 0 ? null : Num.divideUnsafe(valid, findingCount),
 	}
 }

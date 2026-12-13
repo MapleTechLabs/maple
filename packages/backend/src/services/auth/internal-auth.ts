@@ -1,4 +1,4 @@
-import { Option, String as Str } from "effect"
+import { Number as Num, Option, String as Str } from "effect"
 import { secretsEqual } from "./secret-equal"
 
 /**
@@ -15,6 +15,6 @@ export const isValidInternalBearer = (
 	if (Option.isNone(space)) return false
 	const scheme = Str.slice(0, space.value)(authorizationHeader)
 	if (Str.toLowerCase(scheme) !== "bearer") return false
-	const token = Str.trim(Str.slice(space.value + 1)(authorizationHeader))
+	const token = Str.trim(Str.slice(Num.increment(space.value))(authorizationHeader))
 	return token.length > 0 && secretsEqual(token, internalToken)
 }

@@ -1,6 +1,7 @@
 // SAFETY-FILE: JSON in this test is emitted by the fixture or unit under test before its fields are asserted.
 // TEST-SEAM: This focused test replaces process-global modules that have no instance-level injection seam.
 // BOUNDARY-FILE: Test doubles mirror intentionally untyped external callbacks.
+import * as DateTime from "effect/DateTime"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import * as Arr from "effect/Array"
 
@@ -433,7 +434,7 @@ describe("startRecording", () => {
 
 		it("is dropped by a recorder of another session, endpoint or ingest key", async () => {
 			// Before this module loaded: stored by an earlier page of the tab.
-			vi.setSystemTime(Date.now() - 60 * 60_000)
+			vi.setSystemTime(DateTime.nowUnsafe().epochMilliseconds - 60 * 60_000)
 			unloadFlush("session-1", 7)
 			await nextStart("session-2")
 			expect(stored()).toBeUndefined()
@@ -466,7 +467,7 @@ describe("startRecording", () => {
 
 		it("is sent only if it was recorded after consent was last withdrawn on this origin", async () => {
 			// A revoke on another page of the origin, which no recorder of this tab saw.
-			const revokedAt = Date.now()
+			const revokedAt = DateTime.nowUnsafe().epochMilliseconds
 			vi.stubGlobal("localStorage", { getItem: () => String(revokedAt) })
 			unloadFlush("session-1", 7)
 			await nextStart()
@@ -481,7 +482,7 @@ describe("startRecording", () => {
 
 		it("is discarded when an earlier page stored it more than ten minutes ago", async () => {
 			// Before this module loaded: stored by an earlier page of the tab.
-			vi.setSystemTime(Date.now() - 60 * 60_000)
+			vi.setSystemTime(DateTime.nowUnsafe().epochMilliseconds - 60 * 60_000)
 			unloadFlush("session-1", 7)
 			await vi.advanceTimersByTimeAsync(9 * 60_000)
 			await nextStart()
@@ -710,7 +711,7 @@ describe("startRecording stream integrity", () => {
 		"re-snapshots after a %s chunk and keeps nothing that depends on it",
 		async (outcome) => {
 			const recorder = startRecording(CONFIG, "session-1")
-			takeFullSnapshot.mockImplementation(() => snapshot(Date.now()))
+			takeFullSnapshot.mockImplementation(() => snapshot(DateTime.nowUnsafe().epochMilliseconds))
 			snapshot(1_000)
 			outcomes.push(outcome)
 			await recorder.flush()
@@ -776,7 +777,7 @@ describe("startRecording stream integrity", () => {
 
 		it("cuts no later chunk, so one that loses its snapshot sends nothing built on it", async () => {
 			const recorder = startRecording(CONFIG, "session-1")
-			takeFullSnapshot.mockImplementation(() => snapshot(Date.now()))
+			takeFullSnapshot.mockImplementation(() => snapshot(DateTime.nowUnsafe().epochMilliseconds))
 			snapshot(1_000)
 			void recorder.flush()
 			await vi.advanceTimersByTimeAsync(0)
@@ -835,8 +836,8 @@ describe("startRecording stream integrity", () => {
 		const recorder = startRecording(CONFIG, "session-1")
 		const snapshotsAt: number[] = []
 		takeFullSnapshot.mockImplementation(() => {
-			snapshotsAt.push(Date.now())
-			snapshot(Date.now())
+			snapshotsAt.push(DateTime.nowUnsafe().epochMilliseconds)
+			snapshot(DateTime.nowUnsafe().epochMilliseconds)
 		})
 		snapshot(1_000)
 		// An endpoint that never recovers (offline, a 404), flushed every second for five minutes.
@@ -946,7 +947,7 @@ describe("startRecording stream integrity", () => {
 		snapshot(1_000)
 		void recorder.flush()
 		await vi.advanceTimersByTimeAsync(1)
-		const revokedAt = Date.now()
+		const revokedAt = DateTime.nowUnsafe().epochMilliseconds
 		vi.stubGlobal("localStorage", { getItem: () => String(revokedAt) })
 		finish()
 		await vi.advanceTimersByTimeAsync(0)

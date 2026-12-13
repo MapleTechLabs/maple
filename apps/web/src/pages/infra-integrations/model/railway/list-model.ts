@@ -1,6 +1,6 @@
 import type { RailwayEnvironmentStatus } from "@maple/domain/http"
 import type { RailwayServiceRow } from "@maple/web-data/warehouse/railway-infra"
-import { Array as Arr } from "effect"
+import { Number as Num, Array as Arr } from "effect"
 
 /** Where a group's poller stands, read off the integration status for its environment. */
 export type RailwaySync =
@@ -34,7 +34,7 @@ function syncOf(environment: RailwayEnvironmentStatus | undefined, authFailed: b
 }
 
 const sumMemory = (services: ReadonlyArray<RailwayServiceRow>) =>
-	Arr.reduce(services, 0, (total, row) => total + row.memoryAvg)
+	Arr.reduce(services, 0, (total, row) => Num.sum(total, row.memoryAvg))
 
 /** Groups by environment (ids are unique across projects), heaviest group first. */
 export function groupRailwayServices<R extends RailwayServiceRow>(
@@ -61,7 +61,7 @@ export function groupRailwayServices<R extends RailwayServiceRow>(
 			memoryAvg: sumMemory(rows),
 			sync: syncOf(status, authFailed),
 		}
-	}).sort((a, b) => b.memoryAvg - a.memoryAvg)
+	}).sort((a, b) => Num.subtract(b.memoryAvg, a.memoryAvg))
 }
 
 /**
@@ -85,8 +85,8 @@ export function fleetSync(
 	let lastSyncedAt: number | null = null
 	for (const environment of environments) {
 		const sync = syncOf(environment, authFailed)
-		if (sync.kind === "failing" || sync.kind === "paused") failing += 1
-		if (sync.kind === "pending") pending += 1
+		if (sync.kind === "failing" || sync.kind === "paused") failing = Num.increment(failing)
+		if (sync.kind === "pending") pending = Num.increment(pending)
 		if (
 			environment.lastSyncedAt !== null &&
 			(lastSyncedAt === null || environment.lastSyncedAt > lastSyncedAt)

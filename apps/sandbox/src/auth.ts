@@ -1,3 +1,4 @@
+import * as Num from "effect/Number"
 import { codeUnitAt } from "@maple/strings"
 /**
  * The sandbox Worker's bearer check.
@@ -11,7 +12,7 @@ import { codeUnitAt } from "@maple/strings"
 export const tokenMatches = (presented: string, expected: string): boolean => {
 	if (presented.length !== expected.length) return false
 	let diff = 0
-	for (let index = 0; index < presented.length; index++)
+	for (let index = 0; index < presented.length; index = Num.increment(index))
 		diff |= codeUnitAt(presented, index) ^ codeUnitAt(expected, index)
 	return diff === 0
 }

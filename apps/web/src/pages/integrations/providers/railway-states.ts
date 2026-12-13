@@ -1,6 +1,6 @@
 /** Railway's card states: the Foldkit baselines, the Effect UI parity test and the lab draw each. */
 import { RailwayIntegrationStatus } from "@maple/domain/http"
-import { Schema } from "effect"
+import { Number as Num, Schema } from "effect"
 import { FAILURE, RAILWAY_CONNECTED } from "../detail/piece-states"
 import { ABSENT, INTEGRATIONS_NOW } from "../fixture-data"
 
@@ -26,7 +26,7 @@ const withStatus = (fields: Partial<typeof RailwayIntegrationStatus.Encoded>) =>
 /** Three environments: synced, failing, and waiting for a first sync. */
 export const RAILWAY_ENVIRONMENTS = withStatus({
 	environments: [
-		environment("production", { lastSyncedAt: INTEGRATIONS_NOW - 300_000, lastError: null }),
+		environment("production", { lastSyncedAt: Num.subtract(INTEGRATIONS_NOW, 300_000), lastError: null }),
 		environment("staging", { lastSyncedAt: null, lastError: "Railway answered 403 for this project" }),
 		environment("preview", { lastSyncedAt: null, lastError: null }),
 	],
@@ -36,7 +36,9 @@ export const RAILWAY_LAST_ERROR = withStatus({ lastError: "Railway's API timed o
 
 export const RAILWAY_AUTH_FAILED = withStatus({
 	authFailed: true,
-	environments: [environment("production", { lastSyncedAt: INTEGRATIONS_NOW - 300_000, lastError: null })],
+	environments: [
+		environment("production", { lastSyncedAt: Num.subtract(INTEGRATIONS_NOW, 300_000), lastError: null }),
+	],
 })
 
 export const RAILWAY_TOKEN = "rw_live_0123456789abcdef"

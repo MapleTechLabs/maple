@@ -9,7 +9,7 @@ import {
 	relativeParts,
 	toEpochMs,
 } from "../time-format"
-import { Array as Arr } from "effect"
+import { DateTime as DT, Array as Arr } from "effect"
 
 // A fixed "now" everywhere: these formatters take `nowMs` precisely so the suite
 // never needs fake timers and never goes flaky at a boundary.
@@ -35,7 +35,7 @@ describe("toEpochMs", () => {
 	})
 
 	it("accepts Date and epoch-ms unchanged", () => {
-		expect(toEpochMs(new Date(NOW))).toBe(NOW)
+		expect(toEpochMs(DT.toDateUtc(DT.makeUnsafe(NOW)))).toBe(NOW)
 		expect(toEpochMs(NOW)).toBe(NOW)
 	})
 
@@ -44,7 +44,12 @@ describe("toEpochMs", () => {
 	})
 
 	it("agrees across every input input for the same instant", () => {
-		const inputs = ["2026-05-24 14:30:00", "2026-05-24T14:30:00Z", new Date(NOW), NOW] as const
+		const inputs = [
+			"2026-05-24 14:30:00",
+			"2026-05-24T14:30:00Z",
+			DT.toDateUtc(DT.makeUnsafe(NOW)),
+			NOW,
+		] as const
 		const rendered = Arr.map(inputs, (input) => formatRelativeTime(input, NOW + HOUR))
 		expect(new Set(rendered).size).toBe(1)
 		expect(rendered[0]).toBe("1h ago")

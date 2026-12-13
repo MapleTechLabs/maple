@@ -99,10 +99,6 @@ export class HttpStatusExporter implements SpanExporter {
 		)
 	}
 
-	forceFlush(): Promise<void> {
-		return this.inner.forceFlush?.() ?? Promise.resolve()
-	}
-
 	shutdown(): Promise<void> {
 		return this.inner.shutdown()
 	}

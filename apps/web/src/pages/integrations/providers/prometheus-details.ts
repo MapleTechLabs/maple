@@ -27,7 +27,7 @@ import { tooltipTrigger } from "@maple/views/kit/TooltipTrigger"
 import { Typography } from "@maple/views/kit/Typography"
 import { hstackClass } from "@maple/views/kit/stack.helpers"
 import { typographyClass } from "@maple/views/kit/typography.helpers"
-import { Array as Arr } from "effect"
+import { Number as Num, Array as Arr } from "effect"
 import * as AsyncData from "@maple/views/data/async-data"
 import { diagnoseScrapeError } from "../model/scrape-error-diagnosis"
 import { GatedControl } from "../../../kit/GatedControl"
@@ -40,8 +40,9 @@ import { AUTH_TYPE_LABELS, labelEntries, statusFromChecks, toneBadge } from "./p
 type H = Html.H<Msg>
 type Props = PrometheusCardProps
 
-const durationOf = (value: number | null) => (value === null ? EMPTY_VALUE : formatDuration(value * 1000))
-const countOf = (value: number | null) => (value === null ? EMPTY_VALUE : formatNumber(Math.round(value)))
+const durationOf = (value: number | null) =>
+	value === null ? EMPTY_VALUE : formatDuration(Num.multiply(value, 1000))
+const countOf = (value: number | null) => (value === null ? EMPTY_VALUE : formatNumber(Num.round(value, 0)))
 
 const metricBox = (h: H, label: string, value: string) =>
 	Panel(h, { tone: "background", className: "px-3 py-2" }).children(

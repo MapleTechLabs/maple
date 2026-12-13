@@ -10,7 +10,7 @@ import {
 } from "@maple/domain/alert-flows"
 import * as Canvas from "@maple/views/service-map/xyflow/canvas"
 import { rowToAlertRuleDocument } from "@maple/web-data/collections/alerts"
-import { Array as Arr, Option, Record as Rec, String as Str } from "effect"
+import { Number as Num, Array as Arr, Option, Record as Rec, String as Str } from "effect"
 import { flowHref, flowsHref } from "../../model/flows/data"
 import {
 	bestPickerKind,
@@ -172,7 +172,12 @@ export const openingModel = (
 
 /** A graph edit: the API's last answer no longer describes it, so ask again after a pause. */
 const edited = (model: FlowEditorModel, graph: AlertFlowGraph): Step => {
-	const next: FlowEditorModel = { ...model, graph, validationSeq: model.validationSeq + 1, notice: null }
+	const next: FlowEditorModel = {
+		...model,
+		graph,
+		validationSeq: Num.increment(model.validationSeq),
+		notice: null,
+	}
 	const isComplete = graph.nodes.length > 0 && unsetProblems(graph).length === 0
 	return {
 		model: next,
@@ -231,7 +236,7 @@ const DROP_OFFSETS: ReadonlyArray<readonly [number, number]> = Arr.flatMap(Arr.r
 		? [[0, 0] as const]
 		: Arr.flatMap(Arr.range(-ring, ring), (dy) =>
 				Arr.flatMap(Arr.range(-ring, ring), (dx) =>
-					Math.max(Math.abs(dx), Math.abs(dy)) === ring ? [[dx, dy] as const] : [],
+					Num.ReducerMax.combine(Math.abs(dx), Math.abs(dy)) === ring ? [[dx, dy] as const] : [],
 				),
 			),
 )
@@ -246,14 +251,14 @@ const freeSpotNear = (model: FlowEditorModel, center: { readonly x: number; read
 		!Arr.some(
 			cards,
 			({ position, size }) =>
-				point.x < position.x + size.width + DROP_GAP &&
-				point.x + CARD_SIZE.width + DROP_GAP > position.x &&
-				point.y < position.y + size.height + DROP_GAP &&
-				point.y + CARD_SIZE.height + DROP_GAP > position.y,
+				point.x < Num.sum(Num.sum(position.x, size.width), DROP_GAP) &&
+				Num.sum(Num.sum(point.x, CARD_SIZE.width), DROP_GAP) > position.x &&
+				point.y < Num.sum(Num.sum(position.y, size.height), DROP_GAP) &&
+				Num.sum(Num.sum(point.y, CARD_SIZE.height), DROP_GAP) > position.y,
 		)
 	const candidates = Arr.map(DROP_OFFSETS, ([dx, dy]) => ({
-		x: center.x + dx * (CARD_SIZE.width + DROP_GAP),
-		y: center.y + dy * (CARD_SIZE.height + DROP_GAP),
+		x: Num.sum(center.x, Num.multiply(dx, Num.sum(CARD_SIZE.width, DROP_GAP))),
+		y: Num.sum(center.y, Num.multiply(dy, Num.sum(CARD_SIZE.height, DROP_GAP))),
 	}))
 	return Option.getOrElse(Arr.findFirst(candidates, isFree), () => center)
 }
@@ -262,8 +267,20 @@ const freeSpotNear = (model: FlowEditorModel, center: { readonly x: number; read
 const dropPoint = (model: FlowEditorModel) => {
 	const { viewport, pane } = model.canvas
 	return freeSpotNear(model, {
-		x: Math.round((pane.width / 2 - viewport.x) / viewport.zoom - CARD_SIZE.width / 2),
-		y: Math.round((pane.height / 2 - viewport.y) / viewport.zoom - CARD_SIZE.height / 2),
+		x: Num.round(
+			Num.subtract(
+				Num.divideUnsafe(Num.subtract(Num.divideUnsafe(pane.width, 2), viewport.x), viewport.zoom),
+				Num.divideUnsafe(CARD_SIZE.width, 2),
+			),
+			0,
+		),
+		y: Num.round(
+			Num.subtract(
+				Num.divideUnsafe(Num.subtract(Num.divideUnsafe(pane.height, 2), viewport.y), viewport.zoom),
+				Num.divideUnsafe(CARD_SIZE.height, 2),
+			),
+			0,
+		),
 	})
 }
 
@@ -295,19 +312,28 @@ const below = (model: FlowEditorModel, anchor: StepAnchor): AlertFlowPosition | 
 	const from = positionOf(model, source, sourceIndex)
 	const height = model.canvas.measured[source.id]?.height ?? CARD_SIZE.height
 	return {
-		x: Math.round(from.x + (index - (ports.length - 1) / 2) * (CARD_SIZE.width + 24)),
-		y: Math.round(from.y + height + ROW_GAP),
+		x: Num.round(
+			Num.sum(
+				from.x,
+				Num.multiply(
+					Num.subtract(index, Num.divideUnsafe(Num.decrement(ports.length), 2)),
+					Num.sum(CARD_SIZE.width, 24),
+				),
+			),
+			0,
+		),
+		y: Num.round(Num.sum(Num.sum(from.y, height), ROW_GAP), 0),
 	}
 }
 
 /** Pans down just enough that a card at `position` is in view; the zoom stays. */
 const revealed = (canvas: Canvas.Model, position: AlertFlowPosition): Canvas.Model => {
 	const { viewport, pane } = canvas
-	const bottom = (position.y + CARD_SIZE.height) * viewport.zoom + viewport.y
-	const over = bottom + 48 - pane.height
+	const bottom = Num.sum(Num.multiply(Num.sum(position.y, CARD_SIZE.height), viewport.zoom), viewport.y)
+	const over = Num.subtract(Num.sum(bottom, 48), pane.height)
 	return pane.height === 0 || over <= 0
 		? canvas
-		: { ...canvas, viewport: { ...viewport, y: viewport.y - over } }
+		: { ...canvas, viewport: { ...viewport, y: Num.subtract(viewport.y, over) } }
 }
 
 /** Centres the camera on a card the pane does not show whole; one already in view stays put. */
@@ -316,21 +342,33 @@ const shown = (model: FlowEditorModel, nodeId: string): Canvas.Model => {
 	const placed = Arr.findFirst(placedNodes(model), (node) => node.id === nodeId)
 	if (Option.isNone(placed) || pane.width === 0) return model.canvas
 	const size = model.canvas.measured[nodeId] ?? CARD_SIZE
-	const left = placed.value.position.x * viewport.zoom + viewport.x
-	const top = placed.value.position.y * viewport.zoom + viewport.y
+	const left = Num.sum(Num.multiply(placed.value.position.x, viewport.zoom), viewport.x)
+	const top = Num.sum(Num.multiply(placed.value.position.y, viewport.zoom), viewport.y)
 	const isWhole =
 		left >= 0 &&
 		top >= 0 &&
-		left + size.width * viewport.zoom <= pane.width &&
-		top + size.height * viewport.zoom <= pane.height
+		Num.sum(left, Num.multiply(size.width, viewport.zoom)) <= pane.width &&
+		Num.sum(top, Num.multiply(size.height, viewport.zoom)) <= pane.height
 	return isWhole
 		? model.canvas
 		: {
 				...model.canvas,
 				viewport: {
 					...viewport,
-					x: pane.width / 2 - (placed.value.position.x + size.width / 2) * viewport.zoom,
-					y: pane.height / 2 - (placed.value.position.y + size.height / 2) * viewport.zoom,
+					x: Num.subtract(
+						Num.divideUnsafe(pane.width, 2),
+						Num.multiply(
+							Num.sum(placed.value.position.x, Num.divideUnsafe(size.width, 2)),
+							viewport.zoom,
+						),
+					),
+					y: Num.subtract(
+						Num.divideUnsafe(pane.height, 2),
+						Num.multiply(
+							Num.sum(placed.value.position.y, Num.divideUnsafe(size.height, 2)),
+							viewport.zoom,
+						),
+					),
 				},
 			}
 }
@@ -347,7 +385,7 @@ const addedAt = (model: FlowEditorModel, kind: AlertFlowNodeKind, anchor: StepAn
 	const isPlaced = source.position !== undefined
 	const pushed =
 		isPlaced && target?.position !== undefined
-			? shiftDownstream(model.graph, target.id, CARD_SIZE.height + ROW_GAP)
+			? shiftDownstream(model.graph, target.id, Num.sum(CARD_SIZE.height, ROW_GAP))
 			: model.graph
 	// Inserted on an edge it takes its target's place (the rest moves down); after an output, free space.
 	const position = isPlaced ? (target?.position ?? freeSpotNear(model, spot)) : undefined

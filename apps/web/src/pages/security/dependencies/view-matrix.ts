@@ -25,7 +25,7 @@ import { cleanState, findingsSection, productionHint, readEverything } from "./v
 import { paneTabs, scopeSwitcher } from "./view-pane"
 import { advisoryDot, repositoriesPanel, severityTally } from "./view-repositories"
 import { firstScan } from "./view-states"
-import { Array as Arr, String as Str, Option } from "effect"
+import { Number as Num, Array as Arr, String as Str, Option } from "effect"
 import type { View } from "effect/ui"
 import type { Html } from "effect/ui/html"
 import { EmptyMessage } from "@maple/views/kit/Empty"
@@ -44,16 +44,19 @@ type H = Html.H<Message>
 type Clock = Readonly<{ nowMs: number; timeZone: string }>
 
 const shortName = (fullName: string): string =>
-	Str.slice(Option.match(Str.indexOf("/")(fullName), { onNone: () => 0, onSome: (slash) => slash + 1 }))(
-		fullName,
-	)
+	Str.slice(
+		Option.match(Str.indexOf("/")(fullName), {
+			onNone: () => 0,
+			onSome: (slash) => Num.increment(slash),
+		}),
+	)(fullName)
 
 /** Production can only fade a dot when some service reports the commit it runs. */
 const isReachKnown = (production: DependencyProductionCoverage): boolean =>
 	production.available && production.linkedServices > 0
 
 const advisoryCount = (step: UpgradeStep): string =>
-	countLabel(step.fixes.length + step.unfixed.length, "advisory", "advisories")
+	countLabel(Num.sum(step.fixes.length, step.unfixed.length), "advisory", "advisories")
 
 const reachOf = (step: UpgradeStep): string =>
 	step.services.length === 0 ? "not seen running" : `runs in ${Arr.join(step.services, ", ")}`
@@ -192,7 +195,7 @@ const columnHead = (h: H, repository: DependencyScanRepository) =>
 const matrixTable = (h: H, model: Model, digest: Digest, reachKnown: boolean) => {
 	const columns = digest.affected.slice(0, MATRIX_COLUMNS)
 	const byId = new Map(Arr.map(digest.repositories, (repository) => [repository.id, repository] as const))
-	const span = columns.length + (reachKnown ? 4 : 3)
+	const span = Num.sum(columns.length, reachKnown ? 4 : 3)
 	return Table(h, { variant: "bare", ariaLabel: "Vulnerable packages by repository" }).children(
 		TableHeader(h).children(
 			TableRow(h).children(
@@ -268,7 +271,7 @@ const matrixPanel = (h: H, model: Model, digest: Digest, production: DependencyP
 	return Panel(h, { className: "overflow-hidden" }).children(
 		...productionHint(h, production),
 		h.div.class("overflow-x-auto").children(matrixTable(h, model, digest, reachKnown)),
-		...legend(h, reachKnown, digest.affected.length - MATRIX_COLUMNS),
+		...legend(h, reachKnown, Num.subtract(digest.affected.length, MATRIX_COLUMNS)),
 	)
 }
 

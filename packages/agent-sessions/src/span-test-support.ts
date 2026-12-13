@@ -8,12 +8,12 @@
 
 import type { AiSessionGenAiValues, AiSessionSpan } from "@maple/domain/http/ai-sessions"
 import { formatWarehouseDateTimeMs } from "@maple/query-engine"
-import { Array as Arr } from "effect"
+import { Number as Num, Array as Arr } from "effect"
 
 /** Session start, fixed so offsets in the tests read as seconds into the session. */
 export const T0 = Date.UTC(2026, 7, 19, 10, 0, 0)
 
-const at = (offsetMs: number): string => formatWarehouseDateTimeMs(T0 + offsetMs)
+const at = (offsetMs: number): string => formatWarehouseDateTimeMs(Num.sum(T0, offsetMs))
 
 /** Builder input: a field left undefined takes the default below, as tests pass maybe-values through. */
 interface SpanInput {
@@ -139,15 +139,15 @@ export function langGraphThreadSpans(prompts: readonly string[]): readonly AiSes
 	const user = (content: string): OtelMessage => ({ role: "user", parts: [{ type: "text", content }] })
 	const reply = (turn: number): OtelMessage => ({
 		role: "assistant",
-		parts: [{ type: "text", content: `answer ${turn + 1}` }],
+		parts: [{ type: "text", content: `answer ${Num.increment(turn)}` }],
 	})
 	return Arr.flatMap(prompts, (prompt, turn) => {
-		const traceId = `trace-${turn + 1}`
-		const startMs = turn * 10_000
+		const traceId = `trace-${Num.increment(turn)}`
+		const startMs = Num.multiply(turn, 10_000)
 		const history = Arr.flatMap(prompts.slice(0, turn), (earlier, i) => [user(earlier), reply(i)])
 		return [
 			agentSpan({
-				spanId: `agent-${turn + 1}`,
+				spanId: `agent-${Num.increment(turn)}`,
 				traceId,
 				spanName: "ReAct Agent",
 				startMs,
@@ -157,21 +157,21 @@ export function langGraphThreadSpans(prompts: readonly string[]): readonly AiSes
 				genAi: turn === 0 ? {} : { inputMessages: [user(Arr.getUnsafe(prompts, 0))] },
 			}),
 			makeSpan({
-				spanId: `call-model-${turn + 1}`,
-				parentSpanId: `agent-${turn + 1}`,
+				spanId: `call-model-${Num.increment(turn)}`,
+				parentSpanId: `agent-${Num.increment(turn)}`,
 				traceId,
 				spanName: "call_model",
-				startMs: startMs + 1,
+				startMs: Num.increment(startMs),
 				durationMs: 2_000,
 				vendorId: "langchain",
 				genAi: { operationName: "invoke_workflow", mapleLlmCall: 0 },
 			}),
 			llmSpan({
-				spanId: `chat-${turn + 1}`,
-				parentSpanId: `call-model-${turn + 1}`,
+				spanId: `chat-${Num.increment(turn)}`,
+				parentSpanId: `call-model-${Num.increment(turn)}`,
 				traceId,
 				spanName: "ChatOpenAI",
-				startMs: startMs + 200,
+				startMs: Num.sum(startMs, 200),
 				durationMs: 1_500,
 				vendorId: "langchain",
 				model: "openai/gpt-5-mini",

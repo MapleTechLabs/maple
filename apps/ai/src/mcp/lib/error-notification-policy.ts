@@ -2,7 +2,7 @@
  * The error notification policy as the get and update tools report it: destinations joined to
  * their names, both id forms, and the occurrence count a new error's first notification waits for.
  */
-import { Effect, Option, Array as Arr } from "effect"
+import { Number as Num, Effect, Option, Array as Arr } from "effect"
 import type { ErrorNotificationPolicyDocument, OrgId } from "@maple/domain/http"
 import { encodePublicId, PublicIdPrefixes } from "@maple/domain/http/v2"
 import type { ErrorNotificationPolicyOutput } from "@maple/domain/mcp-outputs"
@@ -100,7 +100,7 @@ export const renderPolicy = (title: string, output: PolicyOutput): ToolDoc => ({
 			],
 		]),
 		doc.text(
-			`A new error becomes an issue on its first occurrence while the org has opened fewer than ${EarlyPromotionsPerDay.defaultValue()} error issues in the last day; past that, only after ${PROMOTION_MIN_OCCURRENCES} occurrences, whatever this policy says. min_occurrence_count is checked once, against the occurrences an incident opens with: a first-seen notification needs at least ${output.firstNotificationThreshold} (at least ${Math.max(PROMOTION_MIN_OCCURRENCES, output.firstNotificationThreshold)} once the day's early promotions are spent), and an incident that opens with fewer sends none (later occurrences do not send it). For a regression the count applies as set.`,
+			`A new error becomes an issue on its first occurrence while the org has opened fewer than ${EarlyPromotionsPerDay.defaultValue()} error issues in the last day; past that, only after ${PROMOTION_MIN_OCCURRENCES} occurrences, whatever this policy says. min_occurrence_count is checked once, against the occurrences an incident opens with: a first-seen notification needs at least ${output.firstNotificationThreshold} (at least ${Num.ReducerMax.combine(PROMOTION_MIN_OCCURRENCES, output.firstNotificationThreshold)} once the day's early promotions are spent), and an incident that opens with fewer sends none (later occurrences do not send it). For a regression the count applies as set.`,
 		),
 	],
 })

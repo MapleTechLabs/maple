@@ -1,7 +1,7 @@
 /** The sessions list's states, as answers both page versions are drawn from (the lab's rows). */
 import type { AiEvaluatorSummary, AiSessionDetailsItem } from "@maple/domain/http"
 import type { SignalPresences } from "@maple/views/data/signal-presence"
-import { Array as Arr } from "effect"
+import { Number as Num, Array as Arr } from "effect"
 import { resolveWindow } from "../../../data/time-range"
 import { EVALS_NOW_MS, EVALUATORS } from "../../../lab/agent-evals-fixture"
 import { buildRows } from "../../../lab/agent-sessions-rows"
@@ -22,7 +22,7 @@ export const LIST_ROWS: ReadonlyArray<SessionRow> = buildRows(LIST_NOW)
 
 /** A full first page (50 rows), so the list has a next page. */
 export const FULL_PAGE: ReadonlyArray<SessionRow> = Arr.flatMap(Arr.range(0, 49), (index) => {
-	const row = LIST_ROWS[index % LIST_ROWS.length]
+	const row = LIST_ROWS[Num.remainder(index, LIST_ROWS.length)]
 	return row === undefined ? [] : [{ ...row, sessionId: `${row.sessionId}-${index}` }]
 })
 
@@ -45,7 +45,10 @@ export const LIST_FACETS: Facets = {
 }
 
 const spread = (floors: ReadonlyArray<number>, p50: number, p95: number) => ({
-	buckets: Arr.map(floors, (floor, index) => ({ floor, count: 3 + ((index * 7) % 11) })),
+	buckets: Arr.map(floors, (floor, index) => ({
+		floor,
+		count: Num.sum(3, Num.remainder(Num.multiply(index, 7), 11)),
+	})),
 	p50,
 	p95,
 })
@@ -64,7 +67,7 @@ export const TAB_SELECTION = toolSelection({}, LIST_TAB_WINDOW)
 /** Each row's details: every span of its traces, so the counts grow past the index's. */
 export const detailsOf = (row: SessionRow): AiSessionDetailsItem => ({
 	sessionId: row.sessionId,
-	spanCount: row.spanCount + 12,
+	spanCount: Num.sum(row.spanCount, 12),
 	errorSpanCount: row.errorSpanCount,
 	serviceNames: [...row.serviceNames, "postgres"],
 	startTime: row.startTime,
@@ -96,7 +99,7 @@ export const LIST_EVALUATORS: ReadonlyArray<AiEvaluatorSummary> = EVALUATORS
 
 /** No sessions in the window, and a week since the last trace. */
 export const NO_TRACES: SignalPresences = {
-	traces: { status: "present", lastSeenMs: LIST_NOW - 7 * 86_400_000 },
+	traces: { status: "present", lastSeenMs: Num.subtract(LIST_NOW, Num.multiply(7, 86_400_000)) },
 }
 export const TRACES_ABSENT: SignalPresences = { traces: { status: "absent", lastSeenMs: null } }
 

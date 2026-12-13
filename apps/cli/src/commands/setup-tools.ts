@@ -1,7 +1,7 @@
 import * as Argument from "effect/cli/Argument"
 import * as Command from "effect/cli/Command"
 import * as Flag from "effect/cli/Flag"
-import { Config, Console, Effect, Option, Schema, String as Str } from "effect"
+import { Number as Num, DateTime, Config, Console, Effect, Option, Schema, String as Str } from "effect"
 import { FileSystem } from "effect/FileSystem"
 import { HttpClient, HttpClientRequest } from "effect/http"
 import * as crypto from "node:crypto"
@@ -62,7 +62,7 @@ export const inferServiceName = (cwd: string = process.cwd()): string => {
 		const matched = Str.match(/^module\s+(\S+)/m)(goModText.value)
 		if (Option.isSome(matched) && matched.value[1]) {
 			const parts = Str.split("/")(matched.value[1])
-			const last = parts[parts.length - 1]
+			const last = parts[Num.decrement(parts.length)]
 			if (last) return last
 		}
 	}
@@ -89,7 +89,7 @@ export const buildTestTracePayload = (serviceName: string) => {
 	const traceId = crypto.randomBytes(16).toString("hex")
 	const spanId = crypto.randomBytes(8).toString("hex")
 	const childSpanId = crypto.randomBytes(8).toString("hex")
-	const nowMs = Date.now()
+	const nowMs = DateTime.nowUnsafe().epochMilliseconds
 	return {
 		traceId,
 		payload: {
@@ -107,7 +107,7 @@ export const buildTestTracePayload = (serviceName: string) => {
 									spanId,
 									name: "GET /test",
 									kind: 2,
-									startTimeUnixNano: `${nowMs - 45}000000`,
+									startTimeUnixNano: `${Num.subtract(nowMs, 45)}000000`,
 									endTimeUnixNano: `${nowMs}000000`,
 									attributes: [
 										{ key: "http.request.method", value: { stringValue: "GET" } },
@@ -122,8 +122,8 @@ export const buildTestTracePayload = (serviceName: string) => {
 									parentSpanId: spanId,
 									name: "SELECT healthcheck",
 									kind: 3,
-									startTimeUnixNano: `${nowMs - 30}000000`,
-									endTimeUnixNano: `${nowMs - 10}000000`,
+									startTimeUnixNano: `${Num.subtract(nowMs, 30)}000000`,
+									endTimeUnixNano: `${Num.subtract(nowMs, 10)}000000`,
 									attributes: [
 										{ key: "db.system.name", value: { stringValue: "postgresql" } },
 									],

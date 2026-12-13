@@ -3,7 +3,7 @@
  * recorded. Provide it with `layer` (it replaces `FetchHttpClient.Fetch`). A route answering
  * `undefined` passes the request to the next route; nothing matching answers 404.
  */
-import { Effect, Fiber, Layer, Schema } from "effect"
+import { Number as Num, Effect, Fiber, Layer, Schema } from "effect"
 import { FetchHttpClient } from "effect/http"
 import { TestClock } from "effect/testing"
 
@@ -64,7 +64,7 @@ const answer = async (
 	const route = routes[index]
 	if (route === undefined) return json({ message: "Not found" }, 404)
 	const reply = matches(route, request) ? await route.respond(request) : undefined
-	return reply ?? answer(routes, request, index + 1)
+	return reply ?? answer(routes, request, Num.increment(index))
 }
 
 export const make = (options: { readonly routes: ReadonlyArray<VendorFakeRoute> }): VendorFake => {

@@ -17,7 +17,17 @@ import {
 	type TenantContext,
 } from "@maple/domain/http"
 import { MCP_CLIENT_KINDS, UNKNOWN_MCP_CLIENT } from "@maple/domain/mcp-clients"
-import { Array as Arr, DateTime, Effect, Option, Order, pipe, Record as Rec, String as Str } from "effect"
+import {
+	Number as Num,
+	Array as Arr,
+	DateTime,
+	Effect,
+	Option,
+	Order,
+	pipe,
+	Record as Rec,
+	String as Str,
+} from "effect"
 import { CH, formatWarehouseDateTime, parseWarehouseDateTime } from "@maple/query-engine"
 import * as Integrations from "@maple/query-engine-integrations"
 import { timestampMs } from "@maple/backend/platform/time"
@@ -34,32 +44,46 @@ const MCP_READ_CONCURRENCY = 4
 const MAX_BUCKETS = 500
 
 /** Epoch ms of a warehouse DateTime, `0` for the empty aggregate over no rows. */
-const toMs = (value: DateTime.Utc): number => Math.max(0, DateTime.toEpochMillis(value))
+const toMs = (value: DateTime.Utc): number => Num.ReducerMax.combine(0, DateTime.toEpochMillis(value))
 
 /** The request's window with its bucket widened to at most {@link MAX_BUCKETS}, minute-aligned. */
 const windowOf = (payload: Window): Window => {
-	const span = (parseWarehouseDateTime(payload.endTime) - parseWarehouseDateTime(payload.startTime)) / 1000
-	const floor = Math.ceil(Math.max(0, span) / MAX_BUCKETS / 60) * 60
+	const span = Num.divideUnsafe(
+		Num.subtract(parseWarehouseDateTime(payload.endTime), parseWarehouseDateTime(payload.startTime)),
+		1000,
+	)
+	const floor = Num.multiply(
+		Math.ceil(Num.divideUnsafe(Num.divideUnsafe(Num.ReducerMax.combine(0, span), MAX_BUCKETS), 60)),
+		60,
+	)
 	return {
 		startTime: payload.startTime,
 		endTime: payload.endTime,
-		bucketSeconds: Math.max(payload.bucketSeconds, floor),
+		bucketSeconds: Num.ReducerMax.combine(payload.bucketSeconds, floor),
 	}
 }
 
 /** The window's buckets, epoch-aligned like `toStartOfInterval`. */
 const bucketsOf = (window: Window): ReadonlyArray<number> => {
-	const step = window.bucketSeconds * 1000
-	const first = Math.floor(parseWarehouseDateTime(window.startTime) / step) * step
+	const step = Num.multiply(window.bucketSeconds, 1000)
+	const first = Num.multiply(
+		Math.floor(Num.divideUnsafe(parseWarehouseDateTime(window.startTime), step)),
+		step,
+	)
 	const end = parseWarehouseDateTime(window.endTime)
 	return Array.from(
-		{ length: Math.max(0, Math.floor((end - first) / step) + 1) },
-		(_, i) => first + i * step,
+		{
+			length: Num.ReducerMax.combine(
+				0,
+				Num.increment(Math.floor(Num.divideUnsafe(Num.subtract(end, first), step))),
+			),
+		},
+		(_, i) => Num.sum(first, Num.multiply(i, step)),
 	)
 }
 
 const sumBy = <A>(rows: ReadonlyArray<A>, read: (row: A) => number) =>
-	Arr.reduce(rows, 0, (total, row) => total + read(row))
+	Arr.reduce(rows, 0, (total, row) => Num.sum(total, read(row)))
 
 type MergedRow = Readonly<{
 	bucket: string
@@ -245,12 +269,12 @@ export const readMcpServers = Effect.fn("McpReads.servers")(function* (
 				p95: row.p95,
 				tools: row.tools,
 				topClient: top.client,
-				topClientShare: top.calls / row.calls,
+				topClientShare: Num.divideUnsafe(top.calls, row.calls),
 				lastCallMs: toMs(row.lastCall),
 				spark: Arr.map(buckets, (bucket) => spark.get(bucket) ?? 0),
 			}
 		},
-	).sort((a, b) => b.calls - a.calls)
+	).sort((a, b) => Num.subtract(b.calls, a.calls))
 	return new McpServersResponse({ servers })
 })
 
@@ -364,7 +388,7 @@ export const readMcpOverview = Effect.fn("McpReads.overview")(function* (
 		Arr.map(summary, (row) => toMs(row.firstSpan)),
 		(ms) => ms > 0,
 	)
-	const firstInWindow = firstSpans.length === 0 ? 0 : Math.min(...firstSpans)
+	const firstInWindow = firstSpans.length === 0 ? 0 : Num.ReducerMin.combineAll(firstSpans)
 	// The rollup knows calls before the window; within it, the window's own first span is exact.
 	const firstHour = toMs(firstSeen[0]?.firstHour ?? DateTime.makeUnsafe(0))
 	const firstSpanMs =
@@ -433,7 +457,7 @@ export const readMcpOverview = Effect.fn("McpReads.overview")(function* (
 		failures: Arr.map(Rec.toEntries(failures), ([errorType, rows]) => ({
 			errorType,
 			count: sumBy(rows, (row) => row.count),
-		})).sort((a, b) => b.count - a.count),
+		})).sort((a, b) => Num.subtract(b.count, a.count)),
 		errorGroups: Arr.map(Arr.take(toolErrors, 50), (row) => ({
 			tool: row.tool === "" ? null : row.tool,
 			errorType: row.errorType,
@@ -600,14 +624,14 @@ const AGENT_TURN_LEAD_MS = 3_600_000
 /** How far past its start a user session's page looks for the rest of it. */
 const USER_SESSION_LOOKAHEAD_MS = 86_400_000
 /** A user's stateless requests from one client this far apart start a new session. */
-export const USER_SESSION_GAP_MS = 30 * 60_000
+export const USER_SESSION_GAP_MS = Num.multiply(30, 60_000)
 
 const USER_SESSION_PREFIX = "user:"
 /**
  * The latest key start a page can read: a day before 9999-12-31T23:59:59.999Z, the last instant a
  * four-digit-year warehouse time holds, so the start and its lookahead both format.
  */
-const LATEST_KEY_START_MS = 253_402_300_799_999 - USER_SESSION_LOOKAHEAD_MS
+const LATEST_KEY_START_MS = Num.subtract(253_402_300_799_999, USER_SESSION_LOOKAHEAD_MS)
 
 /** base64url: no `/`, `:` or `%`, which the key's separator and the route path would trip on. */
 const toKeyPart = (value: string): string =>
@@ -701,18 +725,18 @@ export const stitchUserSessions = (
 					open !== undefined &&
 					open.user === row.user &&
 					open.client === row.client &&
-					firstMs - open.lastSeenMs < gapMs
+					Num.subtract(firstMs, open.lastSeenMs) < gapMs
 				) {
 					const toolSet = new Set([...open.toolSet, ...tools])
-					sessions[sessions.length - 1] = {
+					sessions[Num.decrement(sessions.length)] = {
 						...open,
 						userName: open.userName ?? (row.userName === "" ? null : row.userName),
-						requests: open.requests + row.requests,
-						calls: open.calls + row.calls,
-						errors: open.errors + row.errors,
+						requests: Num.sum(open.requests, row.requests),
+						calls: Num.sum(open.calls, row.calls),
+						errors: Num.sum(open.errors, row.errors),
 						tools: toolSet.size,
 						toolSet,
-						lastSeenMs: Math.max(open.lastSeenMs, lastMs),
+						lastSeenMs: Num.ReducerMax.combine(open.lastSeenMs, lastMs),
 					}
 					return sessions
 				}
@@ -878,7 +902,7 @@ export const readMcpSessions = Effect.fn("McpReads.sessions")(function* (
 			),
 			warehouse.compiledQuery(
 				tenant,
-				CH.compile(CH.mcpUserActivityQuery(selection, USER_ACTIVITY_LIMIT + 1), params),
+				CH.compile(CH.mcpUserActivityQuery(selection, Num.increment(USER_ACTIVITY_LIMIT)), params),
 				{ ...aggregate, context: "mcpUserActivity" },
 			),
 			warehouse.compiledQuery(tenant, CH.compile(CH.mcpSessionActivityQuery(selection), params), {
@@ -897,11 +921,11 @@ export const readMcpSessions = Effect.fn("McpReads.sessions")(function* (
 		...Arr.map(issued, issuedSession),
 		...(payload.failingOnly === true ? failingUserSessions : userSessions),
 	]
-		.sort((a, b) => b.lastSeenMs - a.lastSeenMs)
+		.sort((a, b) => Num.subtract(b.lastSeenMs, a.lastSeenMs))
 		.slice(0, SESSION_LIST_LIMIT)
 	const activeBy = new Map(Arr.map(activity, (row) => [timestampMs(row.bucket), row]))
 	yield* Effect.annotateCurrentSpan({
-		"maple.mcp.sessions": (total?.sessions ?? 0) + userSessions.length,
+		"maple.mcp.sessions": Num.sum(total?.sessions ?? 0, userSessions.length),
 		"maple.mcp.user_sessions": userSessions.length,
 		"maple.mcp.user_activity_rows": activityRows.length,
 	})
@@ -909,8 +933,8 @@ export const readMcpSessions = Effect.fn("McpReads.sessions")(function* (
 	return new McpSessionsResponse({
 		service: payload.service,
 		totals: {
-			sessions: (total?.sessions ?? 0) + userSessions.length,
-			failingSessions: (total?.failingSessions ?? 0) + failingUserSessions.length,
+			sessions: Num.sum(total?.sessions ?? 0, userSessions.length),
+			failingSessions: Num.sum(total?.failingSessions ?? 0, failingUserSessions.length),
 			users: total?.users ?? 0,
 			calls: total?.calls ?? 0,
 			errors: total?.errors ?? 0,
@@ -970,7 +994,10 @@ const userSessionBounds = Effect.fn("McpReads.userSessionBounds")(function* (
 			startTime: formatWarehouseDateTime(key.startMs),
 			// A link can carry a window that ends before the session it names: read on past it.
 			endTime: formatWarehouseDateTime(
-				Math.max(parseWarehouseDateTime(window.endTime), key.startMs + USER_SESSION_LOOKAHEAD_MS),
+				Num.ReducerMax.combine(
+					parseWarehouseDateTime(window.endTime),
+					Num.sum(key.startMs, USER_SESSION_LOOKAHEAD_MS),
+				),
 			),
 		}),
 		{ profile: "list", context: "mcpUserSessionBounds" },
@@ -1000,7 +1027,7 @@ export const readMcpSession = Effect.fn("McpReads.session")(function* (
 		userKey === undefined || Option.isNone(bounds)
 			? yield* warehouse.compiledQuery(
 					tenant,
-					CH.compile(CH.mcpSessionRequestsQuery(SESSION_REQUEST_LIMIT + 1), {
+					CH.compile(CH.mcpSessionRequestsQuery(Num.increment(SESSION_REQUEST_LIMIT)), {
 						orgId: tenant.orgId,
 						serviceName: payload.service,
 						sessionId: payload.sessionId,
@@ -1010,14 +1037,14 @@ export const readMcpSession = Effect.fn("McpReads.session")(function* (
 				)
 			: yield* warehouse.compiledQuery(
 					tenant,
-					CH.compile(CH.mcpUserSessionRequestsQuery(SESSION_REQUEST_LIMIT + 1), {
+					CH.compile(CH.mcpUserSessionRequestsQuery(Num.increment(SESSION_REQUEST_LIMIT)), {
 						orgId: tenant.orgId,
 						serviceName: payload.service,
 						userId: userKey.user,
 						client: userKey.client,
 						// Whole seconds around the session's own first and last request.
 						startTime: formatWarehouseDateTime(bounds.value.firstSeenMs),
-						endTime: formatWarehouseDateTime(bounds.value.lastSeenMs + 1_000),
+						endTime: formatWarehouseDateTime(Num.sum(bounds.value.lastSeenMs, 1_000)),
 					}),
 					{ profile: "list", context: "mcpUserSessionRequests" },
 				)
@@ -1033,10 +1060,13 @@ export const readMcpSession = Effect.fn("McpReads.session")(function* (
 					tenant,
 					CH.compile(Integrations.aiSessionsOfTracesQuery(traceIds), {
 						orgId: tenant.orgId,
-						startTime: formatWarehouseDateTime(firstMs - AGENT_TURN_LEAD_MS),
+						startTime: formatWarehouseDateTime(Num.subtract(firstMs, AGENT_TURN_LEAD_MS)),
 						// A user session is read past the window's end; its callers' traces run as far.
 						endTime: formatWarehouseDateTime(
-							Math.max(parseWarehouseDateTime(window.endTime), lastMs + 1_000),
+							Num.ReducerMax.combine(
+								parseWarehouseDateTime(window.endTime),
+								Num.sum(lastMs, 1_000),
+							),
 						),
 					}),
 					{ profile: "list", context: "mcpSessionAgentSessions" },

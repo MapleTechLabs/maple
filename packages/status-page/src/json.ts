@@ -6,7 +6,7 @@ import {
 	type StatusPageSnapshotIncident,
 } from "@maple/domain/status-page"
 import { activeIncidents } from "./select"
-import { Array as Arr } from "effect"
+import { DateTime, Array as Arr } from "effect"
 
 /** statuspage.io's page indicator for the overall status. */
 export const STATUS_INDICATOR = {
@@ -25,7 +25,8 @@ const COMPONENT_STATUS = {
 	major_outage: "major_outage",
 } as const satisfies Record<StatusPageComponentStatus, string>
 
-const iso = (ms: number | null): string | null => (ms === null ? null : new Date(ms).toISOString())
+const iso = (ms: number | null): string | null =>
+	ms === null ? null : DateTime.formatIso(DateTime.makeUnsafe(ms))
 
 const incidentJson = (incident: StatusPageSnapshotIncident) => ({
 	id: incident.id,

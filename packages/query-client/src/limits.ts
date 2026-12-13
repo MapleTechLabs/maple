@@ -12,13 +12,14 @@
 // The relative-shorthand *grammar* lives in `./datetime` alongside the rest of
 // the date math; this module only decides what is too wide.
 
+import * as Num from "effect/Number"
 import { relativeRangeSeconds } from "./datetime"
 
 /**
  * The dashboard's "1mo" preset is a calendar month on the viewer's wall clock: up to 31 days, plus
  * an hour when it crosses a DST change. Raw tables keep 30 days, so the slack reads no more data.
  */
-const ONE_MONTH_PRESET_SECONDS = 60 * 60 * 24 * 32
+const ONE_MONTH_PRESET_SECONDS = Num.multiply(Num.multiply(Num.multiply(60, 60), 24), 32)
 
 /** Widest window any query kind may span, timeseries aside. */
 export const MAX_QUERY_RANGE_SECONDS = ONE_MONTH_PRESET_SECONDS
@@ -27,19 +28,19 @@ export const MAX_QUERY_RANGE_SECONDS = ONE_MONTH_PRESET_SECONDS
  * Timeseries read the 365-day hourly rollups, and the service pages offer presets up to 12 months
  * (a calendar year, a leap day and a DST hour included). Raw tables keep 30 days, which bounds the rest.
  */
-export const MAX_TIMESERIES_RANGE_SECONDS = 60 * 60 * 24 * 367
+export const MAX_TIMESERIES_RANGE_SECONDS = Num.multiply(Num.multiply(Num.multiply(60, 60), 24), 367)
 
 /**
  * The widest window one PromQL query may read once range selectors, `offset`, `@` and subqueries
  * are applied: past the longest metric retention (365-day rollups) plus a lookback margin.
  */
-export const MAX_PROMQL_READ_WINDOW_SECONDS = 60 * 60 * 24 * 400
+export const MAX_PROMQL_READ_WINDOW_SECONDS = Num.multiply(Num.multiply(Num.multiply(60, 60), 24), 400)
 
 /**
  * List queries (recent traces/logs tiles) scan raw rows rather than a rollup,
  * so they carry a much tighter ceiling than charts.
  */
-export const MAX_LIST_RANGE_SECONDS = 60 * 60 * 24 * 7
+export const MAX_LIST_RANGE_SECONDS = Num.multiply(Num.multiply(Num.multiply(60, 60), 24), 7)
 
 /** Breakdown queries (pie/bar/heatmap/funnel) aggregate across a whole window. */
 export const MAX_BREAKDOWN_RANGE_SECONDS = ONE_MONTH_PRESET_SECONDS
@@ -48,7 +49,10 @@ export const MAX_BREAKDOWN_RANGE_SECONDS = ONE_MONTH_PRESET_SECONDS
  * Product events are orders of magnitude fewer than spans, and product questions (which plan
  * converts, which source retains) are asked over a quarter.
  */
-export const MAX_PRODUCT_EVENTS_BREAKDOWN_RANGE_SECONDS = 60 * 60 * 24 * 93
+export const MAX_PRODUCT_EVENTS_BREAKDOWN_RANGE_SECONDS = Num.multiply(
+	Num.multiply(Num.multiply(60, 60), 24),
+	93,
+)
 
 /** The widest window a breakdown over `source` may cover. */
 export const maxBreakdownRangeSeconds = (source: string): number =>
@@ -59,7 +63,7 @@ export const maxBreakdownRangeSeconds = (source: string): number =>
  * gets a far tighter ceiling than a filtered one. Product events are exempt: an
  * org's whole event table over a quarter is a smaller read than a day of spans.
  */
-export const MAX_UNFILTERED_BREAKDOWN_RANGE_SECONDS = 60 * 60 * 24
+export const MAX_UNFILTERED_BREAKDOWN_RANGE_SECONDS = Num.multiply(Num.multiply(60, 60), 24)
 
 /**
  * Most stored spans a breakdown may read from raw `traces`: ~15s at the ~12M spans/s
@@ -68,7 +72,7 @@ export const MAX_UNFILTERED_BREAKDOWN_RANGE_SECONDS = 60 * 60 * 24
 export const MAX_RAW_BREAKDOWN_SPANS = 200_000_000
 
 /** At or under this, even the heaviest org (~31M spans/hour) fits the span budget. */
-export const MIN_SPAN_ESTIMATE_RANGE_SECONDS = 60 * 60 * 3
+export const MIN_SPAN_ESTIMATE_RANGE_SECONDS = Num.multiply(Num.multiply(60, 60), 3)
 
 /** Point budget for a single timeseries response. */
 export const MAX_TIMESERIES_POINTS = 1_500
@@ -95,10 +99,10 @@ export const LIST_ENDPOINTS: ReadonlySet<string> = new Set([
  * Attribute/metric discovery reads pre-aggregated hourly rollups, so it can
  * span wider than the raw-row list cap.
  */
-export const MAX_DISCOVERY_RANGE_SECONDS = 60 * 60 * 24 * 30
+export const MAX_DISCOVERY_RANGE_SECONDS = Num.multiply(Num.multiply(Num.multiply(60, 60), 24), 30)
 
 /** Log-pattern mining clusters raw message bodies — expensive, keep it short. */
-export const MAX_LOG_PATTERN_RANGE_SECONDS = 60 * 60 * 24
+export const MAX_LOG_PATTERN_RANGE_SECONDS = Num.multiply(Num.multiply(60, 60), 24)
 
 export type QueryRangeKind = "timeseries" | "list" | "breakdown"
 
@@ -127,12 +131,12 @@ export function timeWindowViolation(
 	maxSeconds: number,
 ): TimeWindowViolation | undefined {
 	if (!(endMs > startMs)) return "empty"
-	if ((endMs - startMs) / 1000 > maxSeconds) return "too_wide"
+	if (Num.divideUnsafe(Num.subtract(endMs, startMs), 1000) > maxSeconds) return "too_wide"
 	return undefined
 }
 
 const SECONDS_PER_HOUR = 3600
-const SECONDS_PER_DAY = SECONDS_PER_HOUR * 24
+const SECONDS_PER_DAY = Num.multiply(SECONDS_PER_HOUR, 24)
 
 /**
  * Render a duration as human copy for error messages — "7 days", "24 hours".
@@ -140,15 +144,15 @@ const SECONDS_PER_DAY = SECONDS_PER_HOUR * 24
  * changing a limit can never leave stale copy behind.
  */
 export function formatRangeSeconds(seconds: number): string {
-	if (seconds >= SECONDS_PER_DAY && seconds % SECONDS_PER_DAY === 0) {
-		const days = seconds / SECONDS_PER_DAY
+	if (seconds >= SECONDS_PER_DAY && Num.remainder(seconds, SECONDS_PER_DAY) === 0) {
+		const days = Num.divideUnsafe(seconds, SECONDS_PER_DAY)
 		return `${days} day${days === 1 ? "" : "s"}`
 	}
-	if (seconds >= SECONDS_PER_HOUR && seconds % SECONDS_PER_HOUR === 0) {
-		const hours = seconds / SECONDS_PER_HOUR
+	if (seconds >= SECONDS_PER_HOUR && Num.remainder(seconds, SECONDS_PER_HOUR) === 0) {
+		const hours = Num.divideUnsafe(seconds, SECONDS_PER_HOUR)
 		return `${hours} hour${hours === 1 ? "" : "s"}`
 	}
-	const minutes = Math.round(seconds / 60)
+	const minutes = Num.round(Num.divideUnsafe(seconds, 60), 0)
 	return `${minutes} minute${minutes === 1 ? "" : "s"}`
 }
 

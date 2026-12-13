@@ -1,6 +1,6 @@
 import { readJwtExpMs } from "./auth-headers"
 import { isClerkAuthEnabled } from "./auth-mode"
-import { Clock, Context, Duration, Effect, Layer, Option, Semaphore } from "effect"
+import { Number as Num, Clock, Context, Duration, Effect, Layer, Option, Semaphore } from "effect"
 import {
 	announceSessionTokenChanged,
 	clearSessionToken,
@@ -55,7 +55,10 @@ function makeSelfHosted() {
 				const expiresAt = readJwtExpMs(token)
 				const now = yield* Clock.currentTimeMillis
 				// A token without `exp` predates expiring sessions: it has no deadline to renew ahead of.
-				if (expiresAt === undefined || expiresAt - now > Duration.toMillis(RENEW_AHEAD)) {
+				if (
+					expiresAt === undefined ||
+					Num.subtract(expiresAt, now) > Duration.toMillis(RENEW_AHEAD)
+				) {
 					return Option.some(token)
 				}
 				return yield* renew(token)

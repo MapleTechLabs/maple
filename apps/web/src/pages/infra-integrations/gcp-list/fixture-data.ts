@@ -2,7 +2,7 @@
 import { GcpResourcesResponse } from "@maple/domain/http"
 import { encodePublicId, PublicIdPrefixes, V2GcpIntegration } from "@maple/domain/http/v2"
 import type { LoadFailure } from "@maple/views/data/load-failure"
-import { Array as Arr, Schema, String as Str } from "effect"
+import { DateTime, Option, Number as Num, Array as Arr, Schema, String as Str } from "effect"
 import type { FleetRead, GcpStatus, Resources, SparkRead } from "../model/gcp/data"
 import type { InfraGcpSearch } from "../../../route/search"
 import { CLOUD_SQL_INSTANCES, END, FLEET, SPARKLINE_READS } from "../../../lab/gcp-infra-fixture"
@@ -13,9 +13,10 @@ export { type Answer, FAILURE }
 export type GcpSearch = typeof InfraGcpSearch.Type
 
 /** The fixture's window ends now. */
-export const NOW = new Date(`${Str.replace(" ", "T")(END)}Z`).getTime()
+export const NOW =
+	Option.getOrUndefined(DateTime.make(`${Str.replace(" ", "T")(END)}Z`))?.epochMilliseconds ?? Number.NaN
 
-const iso = (ms: number) => new Date(ms).toISOString()
+const iso = (ms: number) => DateTime.formatIso(DateTime.makeUnsafe(ms))
 
 type ConnectorOverrides = Readonly<Record<string, unknown>>
 
@@ -28,13 +29,13 @@ const connector = (index: number, overrides: ConnectorOverrides = {}) => ({
 	logs_enabled: true,
 	metrics_enabled: true,
 	security_enabled: false,
-	created_at: iso(NOW - 86_400_000 * 7),
-	last_log_received_at: iso(NOW - 60_000),
+	created_at: iso(Num.subtract(NOW, Num.multiply(86_400_000, 7))),
+	last_log_received_at: iso(Num.subtract(NOW, 60_000)),
 	last_log_error: null,
 	applied_logs_enabled: true,
 	applied_metrics_enabled: true,
-	setup_reported_at: iso(NOW - 86_400_000 * 6),
-	last_metrics_received_at: iso(NOW - 60_000),
+	setup_reported_at: iso(Num.subtract(NOW, Num.multiply(86_400_000, 6))),
+	last_metrics_received_at: iso(Num.subtract(NOW, 60_000)),
 	last_metrics_error: null,
 	discovered_project_count: 3,
 	last_resources_error: null,
@@ -46,7 +47,9 @@ export const gcpStatus = (connectors: ReadonlyArray<ConnectorOverrides | null>):
 	Schema.decodeUnknownSync(V2GcpIntegration)({
 		object: "gcp_integration",
 		metrics_available: true,
-		connectors: Arr.map(connectors, (overrides, index) => connector(index + 1, overrides ?? {})),
+		connectors: Arr.map(connectors, (overrides, index) =>
+			connector(Num.increment(index), overrides ?? {}),
+		),
 	})
 
 export const CONNECTED = gcpStatus([null])
@@ -161,7 +164,7 @@ export const GCP_LIST_STATES: ReadonlyArray<readonly [string, GcpListAnswers]> =
 				ok: gcpStatus([
 					{
 						setup_reported_at: null,
-						created_at: iso(NOW - 60_000),
+						created_at: iso(Num.subtract(NOW, 60_000)),
 						last_metrics_received_at: null,
 						applied_metrics_enabled: false,
 					},
@@ -188,7 +191,9 @@ export const GCP_LIST_STATES: ReadonlyArray<readonly [string, GcpListAnswers]> =
 		"waiting",
 		{
 			status: {
-				ok: gcpStatus([{ last_metrics_received_at: null, setup_reported_at: iso(NOW - 60_000) }]),
+				ok: gcpStatus([
+					{ last_metrics_received_at: null, setup_reported_at: iso(Num.subtract(NOW, 60_000)) },
+				]),
 			},
 			fleet: { ok: [] },
 		},

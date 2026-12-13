@@ -1,7 +1,12 @@
-import { Array as Arr, Record as Rec } from "effect"
+import { Array as Arr, Option, Record as Rec } from "effect"
 import type { Model } from "./chart"
 import { type ChartHostName } from "./chart-mounts"
-import { hiddenChartKeys, type SeriesMark, type TimeseriesLegendInputs } from "./timeseries-legend"
+import {
+	focusedChartKey,
+	hiddenChartKeys,
+	type SeriesMark,
+	type TimeseriesLegendInputs,
+} from "./timeseries-legend"
 import { bucketTimeseries, MAX_BAR_SERIES, OTHER_LABEL } from "./series/bucket-series"
 import { ChartSpec, rowsCache, specCache, type TimeseriesAxisSpec } from "./chart-spec"
 import { muteColor } from "./oklch"
@@ -26,6 +31,9 @@ export const BAR_CHART_TOKENS = [
 	"var(--severity-fatal)",
 	"var(--muted-foreground)",
 	"--card",
+	"--border",
+	"--background",
+	"--foreground",
 ]
 
 export interface BarChartInputs {
@@ -42,10 +50,17 @@ export interface BarChartInputs {
 	readonly className?: string | undefined
 	readonly showTooltip?: boolean | undefined
 	readonly axis?: TimeseriesAxisSpec | undefined
-	readonly legend?: "hidden" | "visible" | "right" | undefined
+	readonly legend?: "hidden" | "visible" | "right" | "top" | undefined
+	readonly legendClickAction?: "hide" | "isolate" | undefined
 	readonly seriesStats?: boolean | undefined
 	/** A mark beside each series' name in the compact legend, by the series' label. */
 	readonly seriesMarks?: Readonly<Record<string, SeriesMark>> | undefined
+	/** Optional compact secondary text beside each series' name (e.g. share "%"). */
+	readonly seriesSecondary?: Readonly<Record<string, string>> | undefined
+	/** Label shown in the tooltip heading for partial/in-flight buckets (defaults to "so far"). */
+	readonly partialBadge?: string | undefined
+	/** Optional benchmark value shown as a delta line in the tooltip summary (e.g. daily average). */
+	readonly referenceAvg?: number | undefined
 	/** A named chart host that draws only this chart (`"bar"`); the full host when absent. */
 	readonly host?: ChartHostName | undefined
 }
@@ -98,19 +113,49 @@ export const barChartParts = (model: Model, inputs: BarChartInputs) => {
 		label: definition.rawKey,
 		color: colors[definition.chartKey] ?? SERIES_FALLBACK_COLOR,
 		mark: inputs.seriesMarks?.[definition.rawKey],
+		secondary: inputs.seriesSecondary?.[definition.rawKey],
 	}))
 	const hidden = hiddenChartKeys(model.hiddenKeys, definitions)
+	const focusedKey = focusedChartKey(model, definitions)
+	const foreground = resolveColor(inputs.theme, "--foreground", "")
+	const border = resolveColor(inputs.theme, "--border", "")
+	const background = resolveColor(inputs.theme, "--background", "")
+	const hasChrome = foreground !== "" || border !== "" || background !== ""
 	const spec = barSpec(data, {
 		colors,
 		fallbackColor: SERIES_FALLBACK_COLOR,
+		...(hasChrome
+			? {
+					chrome: {
+						border: border || SERIES_FALLBACK_COLOR,
+						background: background || SERIES_FALLBACK_COLOR,
+						...(foreground === "" ? undefined : { foreground }),
+					},
+				}
+			: undefined),
+		...(focusedKey === null ? undefined : { focusedKey }),
+		...Option.match(Option.fromUndefinedOr(inputs.partialBadge), {
+			onNone: () => undefined,
+			onSome: (partialBadge) => ({ partialBadge }),
+		}),
+		...Option.match(Option.fromUndefinedOr(inputs.referenceAvg), {
+			onNone: () => undefined,
+			onSome: (referenceAvg) => ({ referenceAvg }),
+		}),
 		unit: inputs.unit ?? null,
-		...(inputs.rateBasis === undefined ? undefined : { rateBasis: inputs.rateBasis }),
+		...Option.match(Option.fromUndefinedOr(inputs.rateBasis), {
+			onNone: () => undefined,
+			onSome: (rateBasis) => ({ rateBasis }),
+		}),
 		timeZone: inputs.timeZone ?? null,
 		nowMs: inputs.nowMs,
 		stacked: inputs.stacked ?? false,
 		showTooltip: inputs.showTooltip ?? true,
 		...(hidden.length === 0 ? undefined : { hidden }),
-		...(inputs.axis === undefined ? undefined : { axis: inputs.axis }),
+		...Option.match(Option.fromUndefinedOr(inputs.axis), {
+			onNone: () => undefined,
+			onSome: (axis) => ({ axis }),
+		}),
 	})
 	const legend: TimeseriesLegendInputs = {
 		series,
@@ -121,6 +166,7 @@ export const barChartParts = (model: Model, inputs: BarChartInputs) => {
 		nowMs: inputs.nowMs,
 		legend: inputs.legend,
 		seriesStats: inputs.seriesStats === true,
+		clickAction: inputs.legendClickAction,
 	}
 	return { legend, spec }
 }

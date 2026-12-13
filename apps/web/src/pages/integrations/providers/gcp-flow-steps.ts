@@ -14,7 +14,7 @@ import { Heading } from "@maple/views/kit/Heading"
 import { Icon } from "@maple/views/kit/Icon"
 import { VStack } from "@maple/views/kit/Stack"
 import { ToggleGroup } from "@maple/views/kit/ToggleGroup"
-import { Array as Arr, Option, String as Str } from "effect"
+import { Number as Num, Array as Arr, Option, String as Str } from "effect"
 import {
 	GCP_SCOPE_NAMES,
 	gcpOverlapNote,
@@ -147,7 +147,7 @@ const ScopeFields = (h: H, draft: GcpDraft, existing: ReadonlyArray<V2GcpConnect
 		hostProjectId.length > 0 &&
 		!isGcpProjectId(hostProjectId)
 	const overlap = gcpOverlapNote(draft.scopeType, existing)
-	const selected = Math.max(0, SCOPE_TYPES.indexOf(draft.scopeType))
+	const selected = Num.ReducerMax.combine(0, SCOPE_TYPES.indexOf(draft.scopeType))
 	return [
 		VStack(h, { gap: "2" }).children(
 			Heading(h, { level: 3, variant: "subsection" }).children("What should Maple watch?"),

@@ -1,4 +1,4 @@
-import { Array as Arr, pipe } from "effect"
+import { Number as Num, Array as Arr, pipe } from "effect"
 import type { ServiceOverviewRow } from "../ch/pipe-rows"
 
 export interface AggregatedService {
@@ -48,15 +48,16 @@ export const aggregateServiceRows = (
 			(acc, r) => {
 				const tp = r.throughput
 				return {
-					throughput: acc.throughput + tp,
-					errorCount: acc.errorCount + r.errorCount,
-					weightedP50: acc.weightedP50 + r.p50LatencyMs * tp,
-					weightedP95: acc.weightedP95 + r.p95LatencyMs * tp,
-					weightedP99: acc.weightedP99 + r.p99LatencyMs * tp,
+					throughput: Num.sum(acc.throughput, tp),
+					errorCount: Num.sum(acc.errorCount, r.errorCount),
+					weightedP50: Num.sum(acc.weightedP50, Num.multiply(r.p50LatencyMs, tp)),
+					weightedP95: Num.sum(acc.weightedP95, Num.multiply(r.p95LatencyMs, tp)),
+					weightedP99: Num.sum(acc.weightedP99, Num.multiply(r.p99LatencyMs, tp)),
 				}
 			},
 		),
 	)
 }
 
-export const weightedAvg = (weighted: number, total: number): number => (total > 0 ? weighted / total : 0)
+export const weightedAvg = (weighted: number, total: number): number =>
+	total > 0 ? Num.divideUnsafe(weighted, total) : 0

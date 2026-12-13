@@ -1,7 +1,7 @@
 import { assert, describe, it } from "@effect/vitest"
 import { makeMaplePgClient } from "@maple/db/client"
 import * as Orm from "@maple-dev/effect-orm/database"
-import { Effect, Schema, Tracer, Array as Arr, String as Str } from "effect"
+import { Number as Num, DateTime, Effect, Schema, Tracer, Array as Arr, String as Str } from "effect"
 import * as Reactivity from "effect/reactivity/Reactivity"
 import { forkRequestScoped } from "@maple/backend/platform/fork-request-scoped"
 import {
@@ -205,8 +205,8 @@ describe.skipIf(PG_URL === undefined)("PgConnectionScope against a real Postgres
 
 		// Serialized, each statement starts after the previous one ended. Overlapped,
 		// every statement is running at once: the last start precedes the first end.
-		const lastStart = Math.max(...Arr.map(windows, (w) => w.started_ms))
-		const firstEnd = Math.min(...Arr.map(windows, (w) => w.ended_ms))
+		const lastStart = Num.ReducerMax.combineAll(Arr.map(windows, (w) => w.started_ms))
+		const firstEnd = Num.ReducerMin.combineAll(Arr.map(windows, (w) => w.ended_ms))
 		assert.isBelow(lastStart, firstEnd)
 		assert.isAtMost((await backends()) - baseline, MAX_CONNECTIONS)
 
@@ -217,7 +217,7 @@ describe.skipIf(PG_URL === undefined)("PgConnectionScope against a real Postgres
 	it("runs a transaction and lets queued executes through beside it", async () => {
 		const baseline = await settle()
 		const scope = makePgConnectionScope(url)
-		const table = `scope_txn_${Date.now()}`
+		const table = `scope_txn_${DateTime.nowUnsafe().epochMilliseconds}`
 
 		await Effect.runPromise(
 			scope.run((db) =>
@@ -298,8 +298,8 @@ describe.skipIf(PG_URL === undefined)("PgConnectionScope against a real Postgres
 		// A deferred foreign key is checked
 		// only there, so every statement succeeds and the commit fails.
 		const scope = makePgConnectionScope(url)
-		const parent = `scope_commit_parent_${Date.now()}`
-		const child = `scope_commit_child_${Date.now()}`
+		const parent = `scope_commit_parent_${DateTime.nowUnsafe().epochMilliseconds}`
+		const child = `scope_commit_child_${DateTime.nowUnsafe().epochMilliseconds}`
 		const { spans, tracer } = makeRecordingTracer()
 		try {
 			await Effect.runPromise(
@@ -352,7 +352,7 @@ describe.skipIf(PG_URL === undefined)("PgConnectionScope against a real Postgres
 		// draining, the forked statement was still queued when the request Scope
 		// interrupted it and never ran — with or without a warm connection.
 		const setup = makePgConnectionScope(url)
-		const table = `scope_fork_${Date.now()}`
+		const table = `scope_fork_${DateTime.nowUnsafe().epochMilliseconds}`
 		await Effect.runPromise(
 			setup.run((db) => db.execute(Orm.sql`create table ${Orm.sql.identifier(table)} (tag text)`)),
 		)

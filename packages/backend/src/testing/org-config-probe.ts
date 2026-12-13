@@ -1,5 +1,5 @@
 import { CacheBackend, EdgeCacheService, makeMemoryBackend, type EdgeCacheBackend } from "@maple/cache"
-import { Effect, Layer, Ref } from "effect"
+import { Number as Num, Effect, Layer, Ref } from "effect"
 import type { OrgId } from "@maple/domain/http"
 import {
 	ORG_CH_CONFIG_CACHE_BUCKET,
@@ -21,7 +21,9 @@ export const makeOrgConfigProbe = Effect.gen(function* () {
 		...inner,
 		put: (bucket, hash, value, ttlSeconds, nowMs) =>
 			Effect.andThen(
-				bucket === ORG_CH_CONFIG_CACHE_BUCKET ? Ref.update(computes, (n) => n + 1) : Effect.void,
+				bucket === ORG_CH_CONFIG_CACHE_BUCKET
+					? Ref.update(computes, (n) => Num.increment(n))
+					: Effect.void,
 				inner.put(bucket, hash, value, ttlSeconds, nowMs),
 			),
 	}

@@ -1,4 +1,4 @@
-import { Array as Arr, String as Str } from "effect"
+import { Number as Num, Array as Arr, String as Str } from "effect"
 // Synchronous SHA-256 and HMAC-SHA256. WebCrypto is async-only, and the rule engine must run
 // inline in the browser preview, the API worker and local mode.
 
@@ -13,31 +13,36 @@ const K = Uint32Array.from([
 	0x748f82ee, 0x78a5636f, 0x84c87814, 0x8cc70208, 0x90befffa, 0xa4506ceb, 0xbef9a3f7, 0xc67178f2,
 ])
 
-const rotr = (x: number, n: number) => (x >>> n) | (x << (32 - n))
+const rotr = (x: number, n: number) => (x >>> n) | (x << Num.subtract(32, n))
 
 // Indices stay in range; a miss would read as 0 under `>>>` anyway, so `?? 0` keeps the arithmetic.
 const word = (words: Uint32Array, i: number): number => words[i] ?? 0
 
 export const sha256 = (message: Uint8Array): Uint8Array => {
-	const bitLength = message.length * 8
-	const padded = new Uint8Array(((message.length + 9 + 63) >> 6) << 6)
+	const bitLength = Num.multiply(message.length, 8)
+	const padded = new Uint8Array((Num.sum(Num.sum(message.length, 9), 63) >> 6) << 6)
 	padded.set(message)
 	padded[message.length] = 0x80
 	const view = new DataView(padded.buffer)
-	view.setUint32(padded.length - 8, Math.floor(bitLength / 2 ** 32))
-	view.setUint32(padded.length - 4, bitLength >>> 0)
+	view.setUint32(Num.subtract(padded.length, 8), Math.floor(Num.divideUnsafe(bitLength, 2 ** 32)))
+	view.setUint32(Num.subtract(padded.length, 4), bitLength >>> 0)
 	const h = Uint32Array.from([
 		0x6a09e667, 0xbb67ae85, 0x3c6ef372, 0xa54ff53a, 0x510e527f, 0x9b05688c, 0x1f83d9ab, 0x5be0cd19,
 	])
 	const w = new Uint32Array(64)
-	for (let offset = 0; offset < padded.length; offset += 64) {
-		for (let i = 0; i < 16; i++) w[i] = view.getUint32(offset + i * 4)
-		for (let i = 16; i < 64; i++) {
-			const w15 = word(w, i - 15)
-			const w2 = word(w, i - 2)
+	for (let offset = 0; offset < padded.length; offset = Num.sum(offset, 64)) {
+		for (let i = 0; i < 16; i = Num.increment(i))
+			w[i] = view.getUint32(Num.sum(offset, Num.multiply(i, 4)))
+		for (let i = 16; i < 64; i = Num.increment(i)) {
+			const w15 = word(w, Num.subtract(i, 15))
+			const w2 = word(w, Num.subtract(i, 2))
 			const s0 = rotr(w15, 7) ^ rotr(w15, 18) ^ (w15 >>> 3)
 			const s1 = rotr(w2, 17) ^ rotr(w2, 19) ^ (w2 >>> 10)
-			w[i] = (word(w, i - 16) + s0 + word(w, i - 7) + s1) >>> 0
+			w[i] =
+				Num.sum(
+					Num.sum(Num.sum(word(w, Num.subtract(i, 16)), s0), word(w, Num.subtract(i, 7))),
+					s1,
+				) >>> 0
 		}
 		let a = word(h, 0)
 		let b = word(h, 1)
@@ -47,36 +52,37 @@ export const sha256 = (message: Uint8Array): Uint8Array => {
 		let f = word(h, 5)
 		let g = word(h, 6)
 		let hh = word(h, 7)
-		for (let i = 0; i < 64; i++) {
+		for (let i = 0; i < 64; i = Num.increment(i)) {
 			const t1 =
-				(hh +
-					(rotr(e, 6) ^ rotr(e, 11) ^ rotr(e, 25)) +
-					((e & f) ^ (~e & g)) +
-					word(K, i) +
-					word(w, i)) >>>
-				0
-			const t2 = ((rotr(a, 2) ^ rotr(a, 13) ^ rotr(a, 22)) + ((a & b) ^ (a & c) ^ (b & c))) >>> 0
+				Num.sum(
+					Num.sum(
+						Num.sum(Num.sum(hh, rotr(e, 6) ^ rotr(e, 11) ^ rotr(e, 25)), (e & f) ^ (~e & g)),
+						word(K, i),
+					),
+					word(w, i),
+				) >>> 0
+			const t2 = Num.sum(rotr(a, 2) ^ rotr(a, 13) ^ rotr(a, 22), (a & b) ^ (a & c) ^ (b & c)) >>> 0
 			hh = g
 			g = f
 			f = e
-			e = (d + t1) >>> 0
+			e = Num.sum(d, t1) >>> 0
 			d = c
 			c = b
 			b = a
-			a = (t1 + t2) >>> 0
+			a = Num.sum(t1, t2) >>> 0
 		}
-		h[0] = (word(h, 0) + a) >>> 0
-		h[1] = (word(h, 1) + b) >>> 0
-		h[2] = (word(h, 2) + c) >>> 0
-		h[3] = (word(h, 3) + d) >>> 0
-		h[4] = (word(h, 4) + e) >>> 0
-		h[5] = (word(h, 5) + f) >>> 0
-		h[6] = (word(h, 6) + g) >>> 0
-		h[7] = (word(h, 7) + hh) >>> 0
+		h[0] = Num.sum(word(h, 0), a) >>> 0
+		h[1] = Num.sum(word(h, 1), b) >>> 0
+		h[2] = Num.sum(word(h, 2), c) >>> 0
+		h[3] = Num.sum(word(h, 3), d) >>> 0
+		h[4] = Num.sum(word(h, 4), e) >>> 0
+		h[5] = Num.sum(word(h, 5), f) >>> 0
+		h[6] = Num.sum(word(h, 6), g) >>> 0
+		h[7] = Num.sum(word(h, 7), hh) >>> 0
 	}
 	const out = new Uint8Array(32)
 	const outView = new DataView(out.buffer)
-	h.forEach((word, i) => outView.setUint32(i * 4, word))
+	h.forEach((word, i) => outView.setUint32(Num.multiply(i, 4), word))
 	return out
 }
 
@@ -85,8 +91,8 @@ const encoder = new TextEncoder()
 export const hmacSha256 = (key: Uint8Array, message: Uint8Array): Uint8Array => {
 	const block = new Uint8Array(64)
 	block.set(key.length > 64 ? sha256(key) : key)
-	const inner = new Uint8Array(64 + message.length)
-	const outer = new Uint8Array(64 + 32)
+	const inner = new Uint8Array(Num.sum(64, message.length))
+	const outer = new Uint8Array(Num.sum(64, 32))
 	block.forEach((byte, i) => {
 		inner[i] = byte ^ 0x36
 		outer[i] = byte ^ 0x5c

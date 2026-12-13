@@ -1,10 +1,11 @@
 import { Headers, HttpRouter, type HttpServerRequest } from "effect/http"
 import { OrgId } from "@maple/domain/http"
-import { Clock, Effect, Option, Result, Schema } from "effect"
+import { Number as Num, Clock, Effect, Option, Result, Schema } from "effect"
 import { readBoundedText } from "@maple/backend/http/bounded-body"
 import { PlanetScaleConnectionService } from "@maple/backend/services/integrations/PlanetScaleConnectionService"
 import { PlanetScaleWebhookService } from "@maple/backend/services/integrations/PlanetScaleWebhookService"
 import {
+	checkPlanetScaleWebhookTimestamp,
 	classifyPlanetScaleEvent,
 	decodePlanetScaleWebhookPayload,
 	projectPlanetScaleWebhookEvent,
@@ -29,7 +30,7 @@ import { textResponse } from "./responses"
 const ROUTE = "/api/integrations/planetscale/webhook/:connectionId"
 
 /** A delivery is a few kilobytes; this is read before the signature can be checked. */
-const PLANETSCALE_WEBHOOK_MAX_BYTES = 1024 * 1024
+const PLANETSCALE_WEBHOOK_MAX_BYTES = Num.multiply(1024, 1024)
 
 const decodeOrgIdSync = Schema.decodeUnknownSync(OrgId)
 
@@ -131,6 +132,15 @@ export const PlanetScaleWebhookRouter = HttpRouter.use((router) =>
 				return yield* reject(400, "parse_rejected", "Unrecognized payload")
 			}
 			const payload = payloadResult.value
+			const now = yield* Clock.currentTimeMillis
+			// Missing or stale signed timestamps are replays: 400 (permanent), never 5xx.
+			const timestampCheck = checkPlanetScaleWebhookTimestamp(payload, now)
+			if (timestampCheck._tag === "missing") {
+				return yield* reject(400, "missing_timestamp", "Missing or invalid webhook timestamp")
+			}
+			if (timestampCheck._tag === "stale") {
+				return yield* reject(400, "stale_timestamp", "Webhook timestamp outside tolerance")
+			}
 
 			// Events switched off: acknowledged so PlanetScale stops retrying, and dropped.
 			if (!connection.eventsEnabled) {
@@ -160,7 +170,6 @@ export const PlanetScaleWebhookRouter = HttpRouter.use((router) =>
 				})
 				return textResponse("ok", 200)
 			}
-			const now = yield* Clock.currentTimeMillis
 			const event = yield* Effect.fromResult(
 				projectPlanetScaleWebhookEvent({
 					orgId,

@@ -4,14 +4,26 @@
 // deploy and endpoint drawers, the tabs, the tables and the URL writes.
 import { Component } from "effect/ui"
 import { HtmlLocator, HtmlScene } from "effect/ui/html/testing"
-import { Locator, Story } from "effect/ui/testing"
+import { Locator, Scene, Story } from "effect/ui/testing"
 import { toEpochMs } from "@maple/ui/lib/time-format"
 import { toLoadFailure } from "@maple/views/data/load-failure"
-import { Array as Arr, Effect, Option, Schema, type Scope, String as Str } from "effect"
+import {
+	DateTime,
+	Number as Num,
+	Array as Arr,
+	Effect,
+	Option,
+	Schema,
+	type Scope,
+	String as Str,
+} from "effect"
 import { assert, describe, expect, it } from "vitest"
+import { DeploymentId } from "@maple/primitives"
 import { V2SourceMap } from "@maple/domain/http/v2"
+import { fleetDeployment } from "../../lab/deployments-fixture"
 import { SERVICE_SOURCE_MAPS_LIMIT } from "../../kit/source-maps"
 import { downMonitor, httpMonitor } from "../../kit/uptime/test-monitors"
+import { DebouncedSearchInput, DebouncedSearchInputProps } from "@maple/views/kit/DebouncedSearchInput"
 import { Navigate } from "../../app-requests"
 import type { Endpoint, Operation, OverviewData, ServiceDeploys } from "./data"
 import { serviceDetailFixtureProps } from "./fixtures"
@@ -22,7 +34,7 @@ import {
 	ServiceDetailMessage as Msg,
 } from "./messages"
 import { ServiceDetailPageNoDeps } from "./ServiceDetailPage"
-import { initialModel, profileInput, type Search } from "./state"
+import { initialModel, profileInput, type Search, tabSearch } from "./state"
 import { tabOf } from "./derive"
 import { MountLinkedZoom } from "@maple/views/kit/charts/LinkedCursor"
 
@@ -139,9 +151,9 @@ const deploy = (commitSha: string, minutesAgo: number, afterRate = 0.01) => ({
 	serviceName: "payment-svc",
 	environment: "production",
 	commitSha,
-	firstSeen: new Date(NOW - minutesAgo * 60_000).toISOString(),
+	firstSeen: DateTime.formatIso(DateTime.makeUnsafe(NOW - minutesAgo * 60_000)),
 	afterSpans: 1000,
-	afterErrors: Math.round(1000 * afterRate),
+	afterErrors: Num.round(1000 * afterRate, 0),
 	afterP95Ms: 80,
 	beforeSpans: 1000,
 	beforeErrors: 10,
@@ -424,8 +436,8 @@ describe("service detail Overview", () => {
 		title: "deadlock detected",
 		severity: "high",
 		occurrenceCount: 12,
-		firstSeenAt: new Date(NOW - 50 * 60_000).toISOString(),
-		lastSeenAt: new Date(NOW - 60_000).toISOString(),
+		firstSeenAt: DateTime.formatIso(DateTime.makeUnsafe(NOW - 50 * 60_000)),
+		lastSeenAt: DateTime.formatIso(DateTime.makeUnsafe(NOW - 60_000)),
 	}
 
 	it("a deploy whose errors went up leads the page and tags the issue that arrived with it", () =>
@@ -453,7 +465,7 @@ describe("service detail Overview", () => {
 					...ISSUE_NEW,
 					id: "iss_old",
 					title: "an old timeout",
-					firstSeenAt: new Date(NOW - 3 * 86_400_000).toISOString(),
+					firstSeenAt: DateTime.formatIso(DateTime.makeUnsafe(NOW - 3 * 86_400_000)),
 				}
 				const s = yield* drawn(
 					{},
@@ -468,8 +480,8 @@ describe("service detail Overview", () => {
 		ok(
 			Effect.gen(function* () {
 				const s = yield* drawn({}, { deploys: deploys([]) })
-				s.expect(Locator.text("No new version deployed in this window")).toExist()
-				s.expect(Locator.text("Deploy tracking needs spans", { exact: false })).toBeAbsent()
+				s.expect(Locator.text("No new version appeared in traffic in this window")).toExist()
+				s.expect(Locator.text("To identify a revision, spans need", { exact: false })).toBeAbsent()
 			}),
 		))
 
@@ -489,6 +501,99 @@ describe("service detail Overview", () => {
 				const s = yield* drawn({}, { deploys: deploys([deploy("v1.9.0", 300)]) })
 				s.expect(Locator.text("Clean")).toExist()
 				s.expect(HtmlLocator.role("status")).toBeAbsent()
+			}),
+		))
+
+	it("makes every recorded run reachable when more than five deployments match", () =>
+		ok(
+			Effect.gen(function* () {
+				const base = props({}, { serviceName: "fleet-api" })
+				const s = yield* HtmlScene.make(ServiceDetailPageNoDeps, {
+					...base,
+					context: { ...base.context, canReadDeployments: true },
+				})
+				const runs = Arr.map(Arr.range(1, 7), (i) => ({
+					...fleetDeployment(),
+					id: DeploymentId.make("0000000" + i + "-0000-4000-8000-000000000000"),
+					stack: "run-" + i,
+					has_snapshot: i <= 4,
+					resource_count: i <= 4 ? 5 : 0,
+					edge_count: i <= 4 ? 2 : 0,
+					started_at: "2026-10-01T10:00:00Z",
+					finished_at: "2026-10-01T10:01:00Z",
+				}))
+				const given = {
+					window: { window: WINDOW, nowMs: NOW },
+					themeColors: {},
+					overview: OVERVIEW,
+					recorded: runs,
+				}
+				s.given(initialModel, given)
+				keepRest(s, given)
+				s.expectMount(MountLinkedZoom({ timeZone: "UTC" }))
+				s.expect(Locator.and(Locator.tag("summary"), Locator.text("+2 more"))).toExist()
+				s.expect(HtmlLocator.role("link", { name: /run-5\/prd/ })).toExist()
+				s.expect(HtmlLocator.role("link", { name: /run-7\/prd/ })).toBeAbsent()
+				s.expect(HtmlLocator.role("link", { name: /run-7\/prd/, hidden: true })).toExist()
+				for (const d of Arr.take(runs, 3))
+					s.loaded("snapshots", { orgId: base.context.orgId, id: d.id }, d)
+				s.click(HtmlLocator.role("button", { name: "Load 1 more snapshot" }))
+				const fourth = runs[3]
+				assert.isDefined(fourth)
+				s.loaded("snapshots", { orgId: base.context.orgId, id: fourth.id }, fourth)
+				s.expect(Locator.text("Cloud Run service · run-4/prd")).toExist()
+				s.expect(Locator.text("Load 1 more snapshot")).toBeAbsent()
+				s.loaded("recorded", Arr.take(runs, 5))
+				s.expect(Locator.text("+2 more")).toBeAbsent()
+			}),
+		))
+
+	it("distinguishes failed recorded deployments and snapshots from an empty history", () =>
+		ok(
+			Effect.gen(function* () {
+				const base = props({}, { serviceName: "fleet-api" })
+				const s = yield* HtmlScene.make(ServiceDetailPageNoDeps, {
+					...base,
+					context: { ...base.context, canReadDeployments: true },
+				})
+				const given = { window: { window: WINDOW, nowMs: NOW }, themeColors: {}, overview: OVERVIEW }
+				s.given(initialModel, given)
+				keepRest(s, given)
+				s.expectMount(MountLinkedZoom({ timeZone: "UTC" }))
+				s.expect(Locator.text("Loading recorded deployments…")).toExist()
+				s.loadFailed("recorded", toLoadFailure("offline"))
+				s.expect(Locator.text("Couldn't load recorded deployments. Reload to try again.")).toExist()
+				s.loaded("recorded", [])
+				s.expect(
+					Locator.text("Couldn't load recorded deployments. Reload to try again."),
+				).toBeAbsent()
+				const d = {
+					...fleetDeployment(),
+					started_at: "2026-10-01T10:00:00Z",
+					finished_at: "2026-10-01T10:01:00Z",
+				}
+				s.loaded("recorded", [d])
+				s.loadFailed("snapshots", { orgId: base.context.orgId, id: d.id }, toLoadFailure("offline"))
+				s.expect(
+					Locator.text("Couldn't load all deployment resources. Reload to try again."),
+				).toExist()
+				s.expect(Locator.text("Recorded deploys")).toExist()
+				const key = { orgId: base.context.orgId, id: d.id }
+				s.loaded("snapshots", key, d)
+				s.loadFailed("recorded", toLoadFailure("offline"))
+				s.expect(
+					Locator.text("Couldn't refresh recorded deployments. Showing previous results."),
+				).toExist()
+				s.expect(Locator.text("Cloud Run service · fleet/prd")).toExist()
+				s.loadFailed("snapshots", key, toLoadFailure("offline"))
+				s.expect(
+					Locator.text("Couldn't refresh deployment resources. Showing previous results."),
+				).toExist()
+				s.expect(
+					Locator.text("Couldn't load all deployment resources. Reload to try again."),
+				).toBeAbsent()
+				s.expect(Locator.text("Cloud Run service · fleet/prd")).toExist()
+				s.expectMount(MountLinkedZoom({ timeZone: "UTC" }))
 			}),
 		))
 
@@ -515,6 +620,20 @@ describe("service detail Overview", () => {
 			}),
 		))
 
+	it("counts a version once while keeping each environment check available", () =>
+		ok(
+			Effect.gen(function* () {
+				const rows = Arr.flatMap(Arr.range(1, 5), (i) => [
+					deploy("v" + i, i * 60),
+					{ ...deploy("v" + i, i * 60 + 15), environment: "staging" },
+				])
+				const s = yield* drawn({}, { overview: OVERVIEW, deploys: deploys(rows) })
+				s.expect(Locator.text("5 versions across 2 environments in this window")).toExist()
+				s.click(HtmlLocator.role("button", { name: "Show all 10 checks" }))
+				s.expect(HtmlLocator.role("button", { name: "Show fewer" })).toExist()
+			}),
+		))
+
 	it("more than eight deploys list eight until Show all", () =>
 		ok(
 			Effect.gen(function* () {
@@ -522,9 +641,9 @@ describe("service detail Overview", () => {
 					deploy(`v1.0.${index}`, 600 - index * 60),
 				)
 				const s = yield* drawn({}, { overview: OVERVIEW, deploys: deploys(rows) })
-				s.expect(Locator.text("10 deploys", { exact: false })).toExist()
+				s.expect(Locator.text("10 versions", { exact: false })).toExist()
 				s.expect(Locator.text("v1.0.1")).toBeAbsent()
-				s.click(HtmlLocator.role("button", { name: "Show all 10 deploys" }))
+				s.click(HtmlLocator.role("button", { name: "Show all 10 versions" }))
 				s.expect(Locator.text("v1.0.1")).toExist()
 				s.expect(HtmlLocator.role("button", { name: "Show fewer" })).toExist()
 			}),
@@ -547,6 +666,8 @@ describe("service detail Overview", () => {
 			Effect.gen(function* () {
 				const s = yield* drawn({}, { overview: OVERVIEW, runtimes: [CLOUD_RUN], workloads: [] })
 				s.expect(Locator.text("Runs on")).toExist()
+				s.expect(Locator.text("Cloud Run service")).toExist()
+				s.expect(Locator.text("Declared in Alchemy")).toBeAbsent()
 				s.expect(
 					Locator.and(
 						HtmlLocator.role("link", { name: /payment-svc/ }),
@@ -1004,8 +1125,14 @@ describe("service detail, Profiles tab", () => {
 				value: 3000 * MS,
 			},
 		],
+		sampleTypes: [
+			{ sampleType: "cpu", sampleUnit: "nanoseconds", value: 9000 * MS },
+			{ sampleType: "alloc_space", sampleUnit: "bytes", value: 512_000_000 },
+		],
+		dimensions: { instances: ["i-1", "i-2"], pods: [], threads: ["main", "worker-1"] },
 	}
 	const CHECKOUT = { serviceName: "checkout-api" }
+	const PROFILES_URL = "/services/checkout-api?tab=profiles"
 
 	it("another environment names another profile, which opens whole; the same read keeps the view", () => {
 		const key = (search: Search) => profileInput("checkout-api", search, WINDOW)
@@ -1091,12 +1218,208 @@ describe("service detail, Profiles tab", () => {
 		ok(
 			Effect.gen(function* () {
 				const s = yield* drawn({ tab: "profiles" }, { profile: PROFILE }, CHECKOUT)
-				s.expect(HtmlLocator.role("heading", { name: "Profile: cpu" })).toExist()
+				s.expect(HtmlLocator.role("heading", { name: "Profile" })).toExist()
+				// The picker names the sample type on screen with its unit.
+				s.expect(Locator.text("cpu (nanoseconds)")).toExist()
 				s.expect(Locator.text("9.00s on CPU, 0.15 cores on average, 2 distinct stacks")).toExist()
 				s.expect(HtmlLocator.role("table", { name: "Top functions" })).toExist()
 				s.expect(Locator.text("levenshtein")).toExist()
 				s.expect(Locator.text("priceCart")).toExist()
 				s.expect(Locator.text("No profiles in this window")).toBeAbsent()
+			}),
+		))
+
+	it("picking a sample type puts it in the URL, and the URL's type and filters go into the read", () =>
+		ok(
+			Effect.gen(function* () {
+				const s = yield* story({ tab: "profiles" }, { profile: PROFILE }, CHECKOUT)
+				s.send(Msg.PickedProfileType({ sampleType: "alloc_space", sampleUnit: "bytes" }))
+				expect(navigated(s)).toEqual([
+					{ url: `${PROFILES_URL}&profileType=alloc_space&profileUnit=bytes`, isReplace: true },
+				])
+				const filtered = yield* story(
+					{
+						tab: "profiles",
+						profileType: "alloc_space",
+						profileUnit: "bytes",
+						profileInstance: "i-2",
+						profilePod: "api-7d9f",
+						profileThread: "worker-1",
+						profileAttr: "host.name = node-3",
+					},
+					{},
+					CHECKOUT,
+				)
+				assert.deepStrictEqual(argsOf(filtered, "profile", WithInput)?.input, {
+					serviceName: "checkout-api",
+					startTime: WINDOW.startTime,
+					endTime: WINDOW.endTime,
+					sampleType: "alloc_space",
+					sampleUnit: "bytes",
+					serviceInstanceId: "i-2",
+					attributes: [
+						{ key: "k8s.pod.name", value: "api-7d9f" },
+						{ key: "thread.name", value: "worker-1" },
+						{ key: "host.name", value: "node-3" },
+					],
+				})
+			}),
+		))
+
+	it("offers a filter for each dimension the window reported, and each pick goes to the URL", () =>
+		ok(
+			Effect.gen(function* () {
+				const s = yield* drawn({ tab: "profiles" }, { profile: PROFILE }, CHECKOUT)
+				s.expect(HtmlLocator.label("Instance")).toExist()
+				s.expect(HtmlLocator.label("Thread")).toExist()
+				// No pod reported in this window: no pod filter.
+				s.expect(HtmlLocator.label("Pod")).toBeAbsent()
+				// The attribute box is its own component: the page hands it the URL's pair.
+				const box = Scene.children(s.view, DebouncedSearchInput)[0]
+				expect(Schema.decodeUnknownSync(DebouncedSearchInputProps)(box?.props)).toMatchObject({
+					value: "",
+					placeholder: "attribute=value",
+				})
+				s.expect(HtmlLocator.role("button", { name: "Clear filters" })).toBeAbsent()
+			}),
+		))
+
+	it("each filter pick goes to the URL, the attribute box as typed", () =>
+		ok(
+			Effect.gen(function* () {
+				const s = yield* story({ tab: "profiles" }, { profile: PROFILE }, CHECKOUT)
+				s.send(Msg.PickedProfileFilter({ dimension: "thread", value: "worker-1" }))
+				expect(navigated(s)).toEqual([
+					{ url: `${PROFILES_URL}&profileThread=worker-1`, isReplace: true },
+				])
+				s.send(Msg.ChangedProfileAttribute({ value: "host.name" }))
+				expect(navigated(s)).toEqual([
+					{ url: `${PROFILES_URL}&profileAttr=host.name`, isReplace: true },
+				])
+				s.send(Msg.ChangedProfileAttribute({ value: "host.name=node-3" }))
+				expect(navigated(s)).toEqual([
+					{ url: `${PROFILES_URL}&profileAttr=host.name=node-3`, isReplace: true },
+				])
+			}),
+		))
+
+	it("the attribute box is re-keyed by a URL change it did not make, never by its own echo", () =>
+		ok(
+			Effect.gen(function* () {
+				const s = yield* story({ tab: "profiles" }, { profile: PROFILE }, CHECKOUT)
+				s.send(Msg.ChangedProfileAttribute({ value: "host.name=node-3" }))
+				expect(navigated(s)).toHaveLength(1)
+				s.send(Msg.ReadProfileAttribute({ value: "host.name=node-3" }))
+				assert.strictEqual(s.model.profileFilterResets, 0)
+				// Back to an earlier entry: the URL holds a text the box did not send.
+				s.send(Msg.ReadProfileAttribute({ value: "host.name=node-1" }))
+				assert.strictEqual(s.model.profileFilterResets, 1)
+				s.send(Msg.ClickedClearProfileFilters())
+				expect(navigated(s)).toHaveLength(1)
+				s.send(Msg.ReadProfileAttribute({ value: "" }))
+				assert.strictEqual(s.model.profileFilterResets, 2)
+			}),
+		))
+
+	it("a half-typed or over-long filter in the URL narrows nothing, and can still be cleared", () =>
+		ok(
+			Effect.gen(function* () {
+				const search = {
+					tab: "profiles",
+					profileAttr: "host.name=",
+					profileInstance: Str.repeat(600)("i"),
+				}
+				const s = yield* story(search, { profile: PROFILE }, CHECKOUT)
+				assert.deepStrictEqual(argsOf(s, "profile", WithInput)?.input, {
+					serviceName: "checkout-api",
+					startTime: WINDOW.startTime,
+					endTime: WINDOW.endTime,
+				})
+				const view = yield* drawn(search, { profile: PROFILE }, CHECKOUT)
+				view.expect(HtmlLocator.role("button", { name: "Clear filters" })).toExist()
+				view.expect(HtmlLocator.role("table", { name: "Top functions" })).toExist()
+			}),
+		))
+
+	it("filters that match nothing keep the controls and offer to clear them", () =>
+		ok(
+			Effect.gen(function* () {
+				const search = { tab: "profiles", profileThread: "worker-1", profileType: "cpu" }
+				const none = { ...PROFILE, totalValue: 0, totalStacks: 0, durationNano: 0, stacks: [] }
+				const s = yield* drawn(search, { profile: none }, CHECKOUT)
+				s.expect(Locator.text("No samples match these filters")).toExist()
+				s.expect(HtmlLocator.label("Thread")).toExist()
+				s.expect(Locator.text("0 distinct stacks", { exact: false })).toBeAbsent()
+				s.expect(HtmlLocator.role("table", { name: "Top functions" })).toBeAbsent()
+				s.expect(Locator.text("profiling: true")).toBeAbsent()
+				s.expect(HtmlLocator.role("button", { name: "Clear filters" })).toExist()
+				const sent = yield* story(search, { profile: none }, CHECKOUT)
+				sent.send(Msg.ClickedClearProfileFilters())
+				// The sample type is not a filter: it stays.
+				expect(navigated(sent)).toEqual([{ url: `${PROFILES_URL}&profileType=cpu`, isReplace: true }])
+			}),
+		))
+
+	it("a click on the Profiles tab while on it keeps its sample type and filters", () =>
+		ok(
+			Effect.gen(function* () {
+				const search = { tab: "profiles", profileType: "wall", profileThread: "main" }
+				const s = yield* story(search, {}, CHECKOUT)
+				s.send(Msg.ClickedTab({ tab: "profiles" }))
+				expect(navigated(s)).toEqual([
+					{ url: `${PROFILES_URL}&profileType=wall&profileThread=main`, isReplace: true },
+				])
+			}),
+		))
+
+	it("leaving the tab takes its sample type and filters out of the URL", () => {
+		expect(
+			tabSearch(
+				{ tab: "profiles", profileType: "wall", profileThread: "main", timePreset: "1h" },
+				"api",
+			),
+		).toStrictEqual({
+			tab: "api",
+			timePreset: "1h",
+			endpoint: undefined,
+			deploy: undefined,
+			deployEnv: undefined,
+			profileType: undefined,
+			profileUnit: undefined,
+			profileInstance: undefined,
+			profilePod: undefined,
+			profileThread: undefined,
+			profileAttr: undefined,
+		})
+	})
+
+	it.each([
+		["not_on_plan", "Continuous profiling is not on your plan", "View plans"],
+		["used_up", "The profile allowance is used up", "Manage plan"],
+	] as const)(
+		"a plan that refuses profiles (%s) says so and links to billing, not to setup",
+		(access, title, action) =>
+			ok(
+				Effect.gen(function* () {
+					const s = yield* drawn({ tab: "profiles" }, { profile: null }, CHECKOUT)
+					s.props((p) => ({ ...p, context: { ...p.context, profilesAccess: access } }))
+					s.expect(Locator.text(title)).toExist()
+					s.expect(HtmlLocator.role("link", { name: action })).toHaveAttribute(
+						"href",
+						"/settings/billing",
+					)
+					s.expect(Locator.text("telemetry.ts")).toBeAbsent()
+				}),
+			),
+	)
+
+	it("a plan that includes profiling says nothing arrived, and shows the setting", () =>
+		ok(
+			Effect.gen(function* () {
+				const s = yield* drawn({ tab: "profiles" }, { profile: null }, CHECKOUT)
+				s.props((p) => ({ ...p, context: { ...p.context, profilesAccess: "allowed" } }))
+				s.expect(Locator.text("Your plan includes continuous profiling", { exact: false })).toExist()
+				s.expect(Locator.text("telemetry.ts")).toExist()
 			}),
 		))
 

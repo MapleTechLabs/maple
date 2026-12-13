@@ -7,7 +7,7 @@ import { AlertComparator, type AlertDestinationId, type AlertRuleId, type OrgId 
 import * as PG from "@maple-dev/effect-orm/postgres"
 import type { MapleDb } from "@maple/db/client"
 import { AlertDeliveryEvents, AlertIncidents, type AlertDeliveryEventRow } from "@maple/db/tables"
-import { Array as Arr, DateTime, Effect, Option, Result, Schema, Struct } from "effect"
+import { Number as Num, Array as Arr, DateTime, Effect, Option, Result, Schema, Struct } from "effect"
 import { randomUUID } from "node:crypto"
 import { queuedDeliveryEventRow, SKIPPED_POST_PREFIX } from "../alert-delivery-rows"
 import { DELETED_RULE_RESOLVE_DETAIL } from "./resolution-notes"
@@ -147,7 +147,7 @@ export const deletedRuleResolveRows = (db: MapleDb, orgId: OrgId, ruleId: AlertR
 			const incidentId = page.incidentId
 			if (incidentId === null) return []
 			const destinationId: AlertDestinationId = page.destinationId
-			const scheduledAt = isInFlight(page) ? nowMs + DELETED_RULE_IN_FLIGHT_DELAY_MS : nowMs
+			const scheduledAt = isInFlight(page) ? Num.sum(nowMs, DELETED_RULE_IN_FLIGHT_DELAY_MS) : nowMs
 			return Option.match(deletedRuleResolvePayload(orgId, page.payloadJson, nowMs), {
 				onNone: () => [],
 				onSome: (payload) => [

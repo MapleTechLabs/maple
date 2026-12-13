@@ -1,6 +1,6 @@
 // OpenAI's daily costs as `cost_daily` rows: one per day, model (or product) and line item, per
 // project. The `openai/` service prefix is what the Cost page shows the OpenAI logo for.
-import { DateTime, Option, Array as Arr, Record as Rec, Result, String as Str } from "effect"
+import { Number as Num, DateTime, Option, Array as Arr, Record as Rec, Result, String as Str } from "effect"
 import type { CostPullRow, CostPullWindow } from "../../CostProvider"
 import type { CostBucket } from "./openai-costs-api"
 
@@ -22,13 +22,13 @@ export const serviceOf = (lineItem: string | null): string => {
 }
 
 const dayOf = (unixSeconds: number): string =>
-	DateTime.formatIsoDateUtc(DateTime.makeUnsafe(unixSeconds * 1000))
+	DateTime.formatIsoDateUtc(DateTime.makeUnsafe(Num.multiply(unixSeconds, 1000)))
 
 // NUL cannot be in a day, a name or an id, so the key keeps the parts apart.
 const keyOf = (parts: ReadonlyArray<string>): string => Arr.join(parts, "\u0000")
 
 const sum = <A>(items: ReadonlyArray<A>, of: (item: A) => number): number =>
-	Arr.reduce(items, 0, (total, item) => total + of(item))
+	Arr.reduce(items, 0, (total, item) => Num.sum(total, of(item)))
 
 interface Charge {
 	readonly day: string

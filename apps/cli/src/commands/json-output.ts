@@ -1,4 +1,4 @@
-import { Effect } from "effect"
+import { Number as Num, Effect } from "effect"
 import { encodeJsonPrettyEffect } from "@maple/local-server/json"
 
 /**
@@ -10,7 +10,7 @@ import { encodeJsonPrettyEffect } from "@maple/local-server/json"
  */
 export const jsonFormatRequested = (argv: ReadonlyArray<string> = process.argv): boolean => {
 	const index = argv.indexOf("--format")
-	return (index >= 0 && argv[index + 1] === "json") || argv.includes("--format=json")
+	return (index >= 0 && argv[Num.increment(index)] === "json") || argv.includes("--format=json")
 }
 
 export const writeJson = (value: unknown): Effect.Effect<void> =>

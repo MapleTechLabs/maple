@@ -1,5 +1,6 @@
 import { afterEach, assert, describe, it } from "@effect/vitest"
 import {
+	Number as Num,
 	ConfigProvider,
 	DateTime,
 	Effect,
@@ -171,7 +172,7 @@ const fakeGoogle = (options: FakeGoogleOptions) => {
 					})),
 				})
 			}
-			const end = Math.min(total, body.startRow + body.rowLimit)
+			const end = Num.ReducerMin.combine(total, body.startRow + body.rowLimit)
 			return VendorFake.json({
 				rows:
 					body.startRow >= end

@@ -7,7 +7,7 @@
  */
 import { Command, type Query } from "effect/ui"
 import { DashboardWidgetSchema } from "@maple/domain/http"
-import { Array as Arr, Clock, Duration, Effect, Option, Schema } from "effect"
+import { Number as Num, Array as Arr, Clock, Duration, Effect, Option, Schema } from "effect"
 import { BillingCustomerCache } from "../data/billing-customer"
 import { identifySession } from "../data/analytics"
 import { OrgCollections } from "../data/collections/org-collections"
@@ -171,7 +171,7 @@ class ParkedWork {
 	private next = 0
 
 	park(name: string, effect: RootEffect): string {
-		this.next += 1
+		this.next = Num.increment(this.next)
 		const id = `${name}:${this.next}`
 		this.parked.set(id, effect)
 		return id

@@ -1,7 +1,7 @@
 // A fake Cloudflare for tests: the accounts, billable usage and subscription calls answered from
 // a mutable world, with every call recorded. Usage is served the way the real API was seen to:
 // a billing period's days before `to`, and only when the period starts inside `[from, to)`.
-import { DateTime, Layer, Array as Arr, String as Str } from "effect"
+import { Number as Num, DateTime, Layer, Array as Arr, String as Str } from "effect"
 import { FetchHttpClient } from "effect/http"
 import { Env } from "@maple/backend/platform/Env"
 import type { TestDb } from "@maple/backend/testing/test-pglite"
@@ -120,7 +120,7 @@ const usageAnswer = (world: FakeCloudflare, params: URLSearchParams): Response =
 	const from = params.get("from") ?? ""
 	const to = params.get("to") ?? ""
 	// The real API refuses an empty range and one over 90 days.
-	const days = (dayMs(to) - dayMs(from)) / DAY_MS
+	const days = Num.divideUnsafe(Num.subtract(dayMs(to), dayMs(from)), DAY_MS)
 	if (!(days >= 1 && days <= 90)) return refused(400)
 	if (typeof world.usage === "string") return new Response(world.usage, { status: 200 })
 	return envelope(
@@ -135,8 +135,8 @@ const usageAnswer = (world: FakeCloudflare, params: URLSearchParams): Response =
 const subscriptionsAnswer = (world: FakeCloudflare, params: URLSearchParams): Response => {
 	const page = Number(params.get("page") ?? "1")
 	const size = world.subscriptionsPageSize
-	const total = world.subscriptions.length + world.subscriptionsNeverReturned
-	const result = Arr.take(Arr.drop(world.subscriptions, (page - 1) * size), size)
+	const total = Num.sum(world.subscriptions.length, world.subscriptionsNeverReturned)
+	const result = Arr.take(Arr.drop(world.subscriptions, Num.multiply(Num.decrement(page), size)), size)
 	const count = { page, per_page: size, total_count: total }
 	return world.subscriptionsInfo === "none"
 		? Response.json({ success: true, errors: [], messages: [], result })
@@ -144,7 +144,10 @@ const subscriptionsAnswer = (world: FakeCloudflare, params: URLSearchParams): Re
 				result,
 				world.subscriptionsInfo === "count"
 					? count
-					: { ...count, total_pages: Math.max(1, Math.ceil(total / size)) },
+					: {
+							...count,
+							total_pages: Num.ReducerMax.combine(1, Math.ceil(Num.divideUnsafe(total, size))),
+						},
 			)
 }
 

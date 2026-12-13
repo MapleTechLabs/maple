@@ -1,4 +1,4 @@
-import { Effect } from "effect"
+import { Number as Num, Effect } from "effect"
 import { HttpClient, HttpClientError, HttpClientResponse } from "effect/http"
 import { describe, expect, it } from "vitest"
 import { fetchLogo, imagePixels, inlineLogo, LOGO_MAX_BYTES } from "./og-logo"
@@ -13,7 +13,7 @@ const chunked = (total: number) => {
 			const sent = pulled.count * CHUNK
 			if (sent >= total) return controller.close()
 			pulled.count++
-			const chunk = new Uint8Array(Math.min(CHUNK, total - sent)).fill(7)
+			const chunk = new Uint8Array(Num.ReducerMin.combine(CHUNK, total - sent)).fill(7)
 			// A real image header up front, so the body passes as a small PNG.
 			if (sent === 0) chunk.set(png(600, 160))
 			controller.enqueue(chunk)

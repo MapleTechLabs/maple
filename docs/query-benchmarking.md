@@ -80,6 +80,67 @@ The CLI does not create tables, seed data, deploy schema changes, or flush globa
 caches/logs. A benchmark against empty tables is not performance evidence; zero-row
 reads produce a warning (they can also be legitimate optimized metadata reads).
 
+## Check the dashboard's 500 ms budget
+
+The [dashboard suite](../apps/api/scripts/bench-suites/dashboard.ts) measures the
+seven Operator Overview warehouse reads and two widget queries, filtered trace
+facets and an exponential histogram percentile. It uses a 24-hour chart window,
+the preceding day for usage comparison and 30 days for signal presence.
+
+Use a populated ClickHouse snapshot with the connection settings above. Set
+`BENCH_ORG` and `BENCH_END` (UTC, `YYYY-MM-DD HH:MM:SS`) to a fixed window.
+Choose a `BENCH_ENVIRONMENT`, a `BENCH_HOST` with GET spans and a
+`BENCH_METRIC` recorded as an exponential histogram. Include a SpanMetrics
+calls counter for the optional sampling query.
+
+```sh
+dir=apps/api/scripts/.bench
+bun run bench:queries catalog --suite apps/api/scripts/bench-suites/dashboard.ts \
+  --out "$dir/dashboard.json" &&
+bun run bench:queries run "$dir/dashboard.json" --dataset dashboard-snapshot \
+  --runs 10 --warmup 1 --threads 2 --out "$dir/dashboard-results.json" &&
+jq -e --slurpfile suite "$dir/dashboard.json" '
+  .runsPerQuery as $n |
+  ($n > 0) and
+  ([.results[].id] | sort) == ([$suite[0].samples[].id] | sort) and
+  all(.results[];
+    .id as $id |
+    .error == null and (.runs | length) == $n and
+    all(.runs[];
+      .readRows > 0 and
+      .resultRows > (if $id == "widgets/trace-facets" then 1 else 0 end) and
+      (.wallMs | type == "number" and . >= 0 and . < 500)))
+' "$dir/dashboard-results.json"
+```
+
+The check fails on any measured response at or above 500 ms, a missing or
+incomplete case, or an unpopulated read. An empty trace filter still emits one
+error-count row. The timings cover isolated ClickHouse HTTP requests. Measure
+API overhead, concurrent dashboard loads and rendering separately.
+
+## Check dashboard, API and MCP requests
+
+The [shared telemetry fixture](../packages/backend/src/testing/telemetry-workload.ts)
+seeds two services, a second tenant, out-of-window records and sparse histogram
+buckets. CI checks the returned data and warehouse read counts. To enforce the
+500 ms limit on each request, run these suites separately on an idle machine.
+The first needs a disposable ClickHouse server with database creation rights.
+The second uses the local CLI's libchdb.
+
+```sh
+MAPLE_CHECK_QUERY_LATENCY=1 CLICKHOUSE_E2E=1 CLICKHOUSE_E2E_URL=http://127.0.0.1:8123 \
+  bun run --cwd apps/api test -- src/routes/v2/telemetry.http.test.ts \
+  -t 'v2 telemetry on ClickHouse' --silent=false
+
+MAPLE_CHECK_QUERY_LATENCY=1 MAPLE_REQUIRE_LIBCHDB=1 MAPLE_TELEMETRY=off \
+  bun run --cwd apps/ai test -- src/evals/product/telemetry.test.ts --silent=false
+```
+
+These timings cover the in-process HTTP handler through response decoding or
+the direct MCP tool call, including warehouse reads. They exclude seeding,
+dashboard creation, client network latency and browser rendering. Keep the
+populated snapshot run above for testing data volume.
+
 ## Select the workload
 
 ```sh
@@ -160,7 +221,7 @@ trace files remain valid input; old unversioned **run reports** must be regenera
   compiled before runtime profile selection: apply the production settings in a
   custom suite when profile fidelity matters. Captured SQL already contains them.
 - `inspect` accepts either a suite or a run report. It saves `EXPLAIN indexes = 1,
-projections = 1`, `EXPLAIN PIPELINE`, and database table definitions, ordering
+  projections = 1`, `EXPLAIN PIPELINE`, and database table definitions, ordering
   keys, partition keys, and row/byte metadata. Prefer run reports for plans using
   the settings actually measured. Failed plans are saved and exit nonzero.
 

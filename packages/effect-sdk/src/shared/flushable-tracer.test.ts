@@ -497,7 +497,8 @@ describe("makeSpanBuffer raw HTTP client spans", () => {
 describe("makeSpanBuffer restore", () => {
 	it.effect("keeps older failed telemetry and discards newest overflow", () =>
 		Effect.gen(function* () {
-			const buffer = makeSpanBuffer()
+			const dropped: Array<number> = []
+			const buffer = makeSpanBuffer({ onFull: (count) => dropped.push(count) })
 			yield* runSpan(buffer, Effect.succeed("old"))
 			const [oldest] = buffer.drain()
 			yield* Effect.undefined.pipe(Effect.withSpan("newest"), Effect.provide(buffer.tracerLayer))
@@ -510,6 +511,7 @@ describe("makeSpanBuffer restore", () => {
 			assert.strictEqual(restored.length, 10_000)
 			assert.strictEqual(restored[0]?.name, "http.server GET")
 			assert.strictEqual(restored.at(-1)?.name, "newest")
+			assert.deepStrictEqual(dropped, [1])
 		}),
 	)
 })
@@ -579,6 +581,41 @@ describe("makeSpanBuffer captureException", () => {
 		buffer.captureException(new Error("boom"))
 		assert.strictEqual(buffer.size(), 0)
 	})
+})
+
+describe("makeSpanBuffer consent window", () => {
+	const spanAcross = (buffer: ReturnType<typeof makeSpanBuffer>, during: () => void) =>
+		Effect.sync(during).pipe(Effect.withSpan("crosses.consent"), Effect.provide(buffer.tracerLayer))
+
+	it.effect("drops a span that started before consent was granted", () =>
+		Effect.gen(function* () {
+			const buffer = makeSpanBuffer()
+			buffer.setDisabled(true)
+			yield* spanAcross(buffer, () => buffer.setDisabled(false))
+			assert.strictEqual(buffer.size(), 0)
+		}),
+	)
+
+	it.effect("drops a span that lived through a revoke and a new grant", () =>
+		Effect.gen(function* () {
+			const buffer = makeSpanBuffer()
+			yield* spanAcross(buffer, () => {
+				buffer.setDisabled(true)
+				buffer.setDisabled(false)
+			})
+			assert.strictEqual(buffer.size(), 0)
+		}),
+	)
+
+	it.effect("keeps spans that start after the grant", () =>
+		Effect.gen(function* () {
+			const buffer = makeSpanBuffer()
+			buffer.setDisabled(true)
+			buffer.setDisabled(false)
+			yield* spanAcross(buffer, () => {})
+			assert.strictEqual(buffer.size(), 1)
+		}),
+	)
 })
 
 describe("makeSpanBuffer span dropping", () => {

@@ -19,7 +19,7 @@
 
 import { escapeClickHouseString } from "./escape"
 import { parseWhereClause, splitWhereClause } from "@maple/domain/where-clause"
-import { Option, Schema, Array as Arr, Record as Rec, String as Str, Predicate } from "effect"
+import { Number as Num, Option, Schema, Array as Arr, Record as Rec, String as Str, Predicate } from "effect"
 import { replaceWith } from "@maple/strings"
 import { collectPromqlVariableRefs, interpolatePromqlVariables } from "../promql-widget/variables"
 
@@ -93,12 +93,12 @@ function interpolateSql(input: string, values: VariableValues): string {
 
 	while (i < n) {
 		const ch = input[i]
-		const next = input[i + 1]
+		const next = input[Num.increment(i)]
 
 		if (ch === "-" && next === "-") {
 			flushCode(i)
-			const nl = Option.getOrUndefined(Str.indexOf("\n")(Str.slice(i + 2)(input)))
-			const end = nl === undefined ? n : i + 2 + nl + 1
+			const nl = Option.getOrUndefined(Str.indexOf("\n")(Str.slice(Num.sum(i, 2))(input)))
+			const end = nl === undefined ? n : Num.increment(Num.sum(Num.sum(i, 2), nl))
 			out.push(Str.slice(i, end)(input))
 			i = end
 			codeStart = i
@@ -107,8 +107,8 @@ function interpolateSql(input: string, values: VariableValues): string {
 
 		if (ch === "/" && next === "*") {
 			flushCode(i)
-			const close = Option.getOrUndefined(Str.indexOf("*/")(Str.slice(i + 2)(input)))
-			const end = close === undefined ? n : i + 2 + close + 2
+			const close = Option.getOrUndefined(Str.indexOf("*/")(Str.slice(Num.sum(i, 2))(input)))
+			const end = close === undefined ? n : Num.sum(Num.sum(Num.sum(i, 2), close), 2)
 			out.push(Str.slice(i, end)(input))
 			i = end
 			codeStart = i
@@ -119,26 +119,26 @@ function interpolateSql(input: string, values: VariableValues): string {
 			flushCode(i)
 			const quote = ch
 			out.push(quote)
-			i += 1
+			i = Num.increment(i)
 			while (i < n) {
 				const c = input[i]
-				if (c === "\\" && i + 1 < n) {
-					out.push(Str.slice(i, i + 2)(input))
-					i += 2
+				if (c === "\\" && Num.increment(i) < n) {
+					out.push(Str.slice(i, Num.sum(i, 2))(input))
+					i = Num.sum(i, 2)
 					continue
 				}
-				if (c === quote && input[i + 1] === quote) {
-					out.push(quote + quote)
-					i += 2
+				if (c === quote && input[Num.increment(i)] === quote) {
+					out.push(`${quote}${quote}`)
+					i = Num.sum(i, 2)
 					continue
 				}
 				if (c === quote) {
 					out.push(quote)
-					i += 1
+					i = Num.increment(i)
 					break
 				}
 				out.push(c ?? "")
-				i += 1
+				i = Num.increment(i)
 			}
 			codeStart = i
 			continue
@@ -147,22 +147,22 @@ function interpolateSql(input: string, values: VariableValues): string {
 		if (ch === "'") {
 			flushCode(i)
 			out.push("'")
-			i += 1
+			i = Num.increment(i)
 			while (i < n) {
 				const c = input[i]
-				if (c === "\\" && i + 1 < n) {
-					out.push(Str.slice(i, i + 2)(input))
-					i += 2
+				if (c === "\\" && Num.increment(i) < n) {
+					out.push(Str.slice(i, Num.sum(i, 2))(input))
+					i = Num.sum(i, 2)
 					continue
 				}
-				if (c === "'" && input[i + 1] === "'") {
+				if (c === "'" && input[Num.increment(i)] === "'") {
 					out.push("''")
-					i += 2
+					i = Num.sum(i, 2)
 					continue
 				}
 				if (c === "'") {
 					out.push("'")
-					i += 1
+					i = Num.increment(i)
 					break
 				}
 				if (c === "$") {
@@ -172,18 +172,18 @@ function interpolateSql(input: string, values: VariableValues): string {
 						const name = match[1] ?? match[2] ?? ""
 						const variable = lookupVariable(values, name)
 						out.push(variable === undefined ? match[0] : sqlStringFragment(variable))
-						i += match[0].length
+						i = Num.sum(i, match[0].length)
 						continue
 					}
 				}
 				out.push(c ?? "")
-				i += 1
+				i = Num.increment(i)
 			}
 			codeStart = i
 			continue
 		}
 
-		i += 1
+		i = Num.increment(i)
 	}
 
 	flushCode(n)
@@ -259,7 +259,7 @@ const CLAUSE_AFTER = "maple.next exists"
 /** No quote or parenthesis is left open, so a clause joined after this one still splits off on its own. */
 const closesCleanly = (text: string): boolean => {
 	const parts = splitWhereClause(`${text} AND ${CLAUSE_AFTER}`)
-	return parts[parts.length - 1] === CLAUSE_AFTER
+	return parts[Num.decrement(parts.length)] === CLAUSE_AFTER
 }
 
 /** `$filter` alone: the value is the clause, so only its closing is checked. */

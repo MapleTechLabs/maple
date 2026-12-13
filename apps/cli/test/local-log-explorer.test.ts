@@ -5,7 +5,7 @@ import { afterAll, beforeAll, expect, test } from "bun:test"
 import { mkdtempSync, rmSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
-import { Array as Arr, Effect, Option, Record as Rec, Result, Schema, String as Str } from "effect"
+import { DateTime, Array as Arr, Effect, Option, Record as Rec, Result, Schema, String as Str } from "effect"
 import schemaSql from "@maple/local-server/schema/local-schema.sql" with { type: "text" }
 import { Chdb } from "@maple/local-server/chdb"
 import { prepareLocalQuery } from "@maple/local-server/query-guard"
@@ -24,9 +24,9 @@ import { describeWithChdb } from "./libchdb-test-support"
 const HOUR_MS = 3_600_000
 const DAY_MS = 24 * HOUR_MS
 /** Anchored to now: the tables' TTL drops rows older than their horizon at insert. */
-const BASE_MS = Math.floor((Date.now() - 2 * DAY_MS) / DAY_MS) * DAY_MS
+const BASE_MS = Math.floor((DateTime.nowUnsafe().epochMilliseconds - 2 * DAY_MS) / DAY_MS) * DAY_MS
 const at = (hours: number, nanos = "000000000"): string =>
-	`${Str.slice(0, 19)(Str.replace("T", " ")(new Date(BASE_MS + hours * HOUR_MS).toISOString()))}.${nanos}`
+	`${Str.slice(0, 19)(Str.replace("T", " ")(DateTime.formatIso(DateTime.makeUnsafe(BASE_MS + hours * HOUR_MS))))}.${nanos}`
 const window = { startTime: Str.slice(0, 19)(at(0)), endTime: Str.slice(0, 19)(at(24)) }
 const params = { orgId: LOCAL_ORG_ID, ...window }
 

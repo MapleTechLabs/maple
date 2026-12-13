@@ -17,6 +17,7 @@ import * as PG from "@maple-dev/effect-orm/postgres"
 import { AlertRules, Dashboards, ErrorIssues, VcsCommits } from "@maple/db/tables"
 import { CH } from "@maple/query-engine"
 import {
+	Number as Num,
 	Context,
 	DateTime,
 	Duration,
@@ -211,12 +212,13 @@ export class PrReviewTelemetryService extends Context.Service<
 				],
 				{ concurrency: "unbounded" },
 			)
-			const logCount = Arr.reduce(usage, 0, (sum, row) => sum + row.totalLogCount)
-			const logBytes = Arr.reduce(usage, 0, (sum, row) => sum + row.totalLogSizeBytes)
+			const logCount = Arr.reduce(usage, 0, (sum, row) => Num.sum(sum, row.totalLogCount))
+			const logBytes = Arr.reduce(usage, 0, (sum, row) => Num.sum(sum, row.totalLogSizeBytes))
 			const attributeKeys = Arr.reduce(
 				[...spanKeys, ...resourceKeys],
 				new Map<string, number>(),
-				(keys, row) => keys.set(row.attributeKey, (keys.get(row.attributeKey) ?? 0) + row.usageCount),
+				(keys, row) =>
+					keys.set(row.attributeKey, Num.sum(keys.get(row.attributeKey) ?? 0, row.usageCount)),
 			)
 			const catalog: TelemetryCatalog = {
 				windowDays: TELEMETRY_WINDOW_DAYS,
@@ -231,7 +233,8 @@ export class PrReviewTelemetryService extends Context.Service<
 				metricNames: new Map(
 					Arr.map(metrics, (row) => [row.metricName, row.dataPointCount] as const),
 				),
-				bytesPerLogRecord: logCount > 0 ? logBytes / logCount : DEFAULT_BYTES_PER_LOG_RECORD,
+				bytesPerLogRecord:
+					logCount > 0 ? Num.divideUnsafe(logBytes, logCount) : DEFAULT_BYTES_PER_LOG_RECORD,
 			}
 			return catalog
 		})

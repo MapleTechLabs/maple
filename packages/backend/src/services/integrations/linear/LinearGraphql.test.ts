@@ -1,5 +1,5 @@
 import { assert, describe, it } from "@effect/vitest"
-import { Effect, Layer, Array as Arr, String as Str } from "effect"
+import { Number as Num, Effect, Layer, Array as Arr, String as Str } from "effect"
 import { FetchHttpClient, HttpClient } from "effect/http"
 import * as VendorFake from "@maple/backend/testing/vendor-fake"
 import { isNotFound, linearGraphql } from "./LinearGraphql"
@@ -16,7 +16,7 @@ const linear = (replies: ReadonlyArray<() => Response>) => {
 			{
 				path: "/graphql",
 				respond: () => {
-					const reply = replies[Math.min(served, replies.length - 1)]
+					const reply = replies[Num.ReducerMin.combine(served, replies.length - 1)]
 					served++
 					return reply?.()
 				},

@@ -1,4 +1,4 @@
-import { Array as Arr, Option, Record as Rec, Schema } from "effect"
+import { Number as Num, Array as Arr, Option, Record as Rec, Schema } from "effect"
 import { decodeLogAttributeFilter, logAttributeQueryFilters } from "../../lib/log-attribute-filters"
 import { attributeChipText, toQueryAttributeFilter } from "../../lib/where-clause-filters"
 import { facetChipsOf } from "../../kit/filters/facet-lists"
@@ -133,25 +133,27 @@ export const facetFiltersOf = (query: LogsQuery, pinnedNamespace: string | null)
 
 /** How many filters narrow the stream: each non-empty facet or attribute list, the floor, the search, the trace scope. */
 export const activeFilterCount = (query: LogsQuery): number =>
-	Arr.filter(
-		[
-			query.services,
-			query.severities,
-			query.deploymentEnvs,
-			query.namespaces,
-			query.excludedServices,
-			query.excludedSeverities,
-			query.excludedDeploymentEnvs,
-			query.excludedNamespaces,
-			query.attrs,
-			query.attributeFilters,
-			query.resourceAttributeFilters,
-		],
-		(values) => (values?.length ?? 0) > 0,
-	).length +
-	Arr.fromOption(validSeverityFloor(query.minSeverity)).length +
-	(query.search ? 1 : 0) +
-	(query.traceId ? 1 : 0)
+	Num.sumAll([
+		Arr.filter(
+			[
+				query.services,
+				query.severities,
+				query.deploymentEnvs,
+				query.namespaces,
+				query.excludedServices,
+				query.excludedSeverities,
+				query.excludedDeploymentEnvs,
+				query.excludedNamespaces,
+				query.attrs,
+				query.attributeFilters,
+				query.resourceAttributeFilters,
+			],
+			(values) => (values?.length ?? 0) > 0,
+		).length,
+		Arr.fromOption(validSeverityFloor(query.minSeverity)).length,
+		query.search ? 1 : 0,
+		query.traceId ? 1 : 0,
+	])
 
 /** Any filter narrowing the stream, the search and trace scope included. */
 export const hasActiveFilters = (query: LogsQuery): boolean => activeFilterCount(query) > 0

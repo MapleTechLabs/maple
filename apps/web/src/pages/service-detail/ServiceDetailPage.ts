@@ -1,6 +1,8 @@
 // Effect UI is a public preview: every API is experimental by design here.
 // @effect-diagnostics experimentalApiUsage:off
 /** `/services/$serviceName`: one instance per service; tab, environment and window changes arrive as props. */
+import { serviceRuntimeTitle } from "./Footprint"
+import { ListDeployments, ReadDeployment } from "../../queries/deployments"
 import { Component, Subscription } from "effect/ui"
 import { Html } from "effect/ui/html"
 import * as Chart from "@maple/views/charts/chart"
@@ -9,7 +11,7 @@ import { LinkButton } from "@maple/views/kit/Button"
 import { Icon } from "@maple/views/kit/Icon"
 import { HStack } from "@maple/views/kit/Stack"
 import { ServiceDot } from "@maple/views/kit/Values"
-import { Array as Arr, Option, Stream, String as Str } from "effect"
+import { Number as Num, Array as Arr, Option, Stream, String as Str } from "effect"
 import { AsyncResult } from "effect/reactivity"
 import * as AsyncData from "@maple/views/data/async-data"
 import { zoomSearchPatch } from "../../kit/chart-zoom"
@@ -58,6 +60,7 @@ import {
 	apiBucketSeconds,
 	DEFAULT_PRESET,
 	environmentsOf,
+	SERVICE_TABS,
 	serviceTabs,
 	tabOf,
 } from "./derive"
@@ -72,6 +75,7 @@ import {
 } from "./messages"
 import { operationsTab } from "./OperationsTab"
 import { overviewTab, THEME_TOKENS } from "./Overview"
+import { withoutProfileFilters, withProfileDimension } from "./profile-filters"
 import { profilesTab } from "./ProfilesTab"
 import {
 	apiOverviewInput,
@@ -95,6 +99,8 @@ import {
 	searchHref,
 	seriesSpanNames,
 	ServiceDetailModel,
+	SNAPSHOT_BATCH,
+	serviceSnapshots,
 	ServiceDetailProps,
 	tableRows,
 	tabSearch,
@@ -164,6 +170,7 @@ const onTab = <A>(
 		: args(resolved.window)
 }
 
+const HEADER_TABS = Arr.map(SERVICE_TABS, (tab) => tab.value)
 const OVERVIEW = ["overview"] as const
 
 const ServiceDetailDef = Html.component({
@@ -186,7 +193,7 @@ const ServiceDetailDef = Html.component({
 		overview: {
 			query: GetServiceDetailOverview,
 			args: (state) =>
-				onTab(state, ["overview", "api", "operations", "dependencies", "profiles"], (window) => ({
+				onTab(state, HEADER_TABS, (window) => ({
 					orgId: state.props.context.orgId,
 					input: detailInput(state.props.serviceName, state.props.search, window),
 				})),
@@ -223,7 +230,7 @@ const ServiceDetailDef = Html.component({
 		runtimes: {
 			query: GetServiceRuntimes,
 			args: (state) =>
-				onTab(state, OVERVIEW, (window) => ({
+				onTab(state, HEADER_TABS, (window) => ({
 					orgId: state.props.context.orgId,
 					input: workloadsInput(state.props.serviceName, window),
 				})),
@@ -251,6 +258,30 @@ const ServiceDetailDef = Html.component({
 					orgId: state.props.context.orgId,
 					input: dependenciesInput(state.props.serviceName, state.props.search, window),
 				})),
+		},
+		recorded: {
+			query: ListDeployments,
+			args: (state) =>
+				state.props.context.canReadDeployments && state.props.context.pinnedNamespace === null
+					? onTab(state, HEADER_TABS, () => ({ orgId: state.props.context.orgId }))
+					: undefined,
+		},
+		snapshots: {
+			queryMany: ReadDeployment,
+			args: (state) =>
+				onTab(state, HEADER_TABS, (window) => {
+					if (
+						!state.props.context.canReadDeployments ||
+						state.props.context.pinnedNamespace !== null
+					)
+						return []
+					const records = AsyncData.getOrElse(asData(state.queries.recorded), () => [])
+					const relevant = serviceSnapshots(state.props, records, window)
+					return Arr.map(Arr.take(relevant, state.model.snapshotLimit), (d) => ({
+						orgId: state.props.context.orgId,
+						id: d.id,
+					}))
+				}) ?? [],
 		},
 		deploys: {
 			query: GetServiceDeploys,
@@ -459,7 +490,7 @@ const stepTarget = (detail: Detail, step: 1 | -1): string | undefined => {
 	const rows = tableRows(detail, detail.expandedEndpointGroups)
 	return Option.match(
 		Arr.findFirstIndex(rows, (row) => row.spanName === detail.search.endpoint),
-		{ onNone: () => undefined, onSome: (index) => rows[index + step]?.spanName },
+		{ onNone: () => undefined, onSome: (index) => rows[Num.sum(index, step)]?.spanName },
 	)
 }
 
@@ -569,7 +600,7 @@ export const ServiceDetailPageNoDeps = ServiceDetailDef.make({
 	init: ($) => $.set(initialModel),
 	update: {
 		ClickedReload: ($) => {
-			const refreshVersion = $.model.refreshVersion + 1
+			const refreshVersion = Num.increment($.model.refreshVersion)
 			return $.evolve({ refreshVersion, isReloading: true })
 				.run(RefreshServiceDetail.make({}))
 				.run(CompleteServiceDetailReloadSpin.make({ version: refreshVersion }))
@@ -609,6 +640,8 @@ export const ServiceDetailPageNoDeps = ServiceDetailDef.make({
 			)
 		},
 		ClickedTab: ($, { tab }) => $.run(navigateTo($.props, tabSearch($.props.search, tab), true)),
+		ClickedMoreSnapshots: ($) =>
+			$.evolve({ snapshotLimit: Num.sum($.model.snapshotLimit, SNAPSHOT_BATCH) }),
 		ClickedToggleDeploys: ($) => $.evolve({ isDeploysExpanded: !$.model.isDeploysExpanded }),
 		ClickedSort: ($, { table, key }) =>
 			$.evolve({ sorts: { ...$.model.sorts, [table]: nextSort(table, $.model.sorts[table], key) } }),
@@ -710,6 +743,40 @@ export const ServiceDetailPageNoDeps = ServiceDetailDef.make({
 					$.run(navigateTo($.props, { ...$.props.search, ...zoomSearchPatch(range) }, false)),
 			}),
 		PickedProfileScope: ($, { scope }) => $.evolve({ profileScope: scope }),
+		PickedProfileType: ($, { sampleType, sampleUnit }) =>
+			$.run(
+				navigateTo(
+					$.props,
+					{ ...$.props.search, profileType: sampleType, profileUnit: sampleUnit },
+					true,
+				),
+			),
+		PickedProfileFilter: ($, { dimension, value }) =>
+			$.run(navigateTo($.props, withProfileDimension($.props.search, dimension, value), true)),
+		// The URL holds the box's text as typed, less the outer spaces the input trims, so the two
+		// never disagree on the filter: a half-typed pair is in the URL and filters nothing until
+		// both sides are there.
+		ChangedProfileAttribute: ($, { value }) =>
+			$.evolve({ profileAttrSent: value }).run(
+				navigateTo(
+					$.props,
+					{ ...$.props.search, profileAttr: value === "" ? undefined : value },
+					true,
+				),
+			),
+		// The box's own echo leaves it alone; any other text (Back, a link) re-keys it to show that.
+		ReadProfileAttribute: ($, { value }) =>
+			value === $.model.profileAttrSent
+				? $.model
+				: $.evolve({
+						profileAttrSent: value,
+						profileFilterResets: Num.increment($.model.profileFilterResets),
+					}),
+		ClickedClearProfileFilters: ($) =>
+			$.evolve({
+				profileAttrSent: "",
+				profileFilterResets: Num.increment($.model.profileFilterResets),
+			}).run(navigateTo($.props, withoutProfileFilters($.props.search), true)),
 	},
 	subscriptions: ($) => {
 		const detail = detailOf($.props, $.model, $.queries)
@@ -731,6 +798,9 @@ export const ServiceDetailPageNoDeps = ServiceDetailDef.make({
 							),
 			),
 			// A `?deploy=` the window no longer holds leaves the URL, so it cannot reopen on its own later.
+			Subscription.make("service-profile-attribute", $.props.search.profileAttr ?? "", (value) =>
+				Stream.make(Msg.ReadProfileAttribute({ value })),
+			),
 			Subscription.make("service-deploy-stale", isStale, (stale) =>
 				stale ? Stream.make(Msg.ClearedStaleDrawer({ param: "deploy" })) : Stream.empty,
 			),
@@ -743,7 +813,7 @@ export const ServiceDetailPageNoDeps = ServiceDetailDef.make({
 				h,
 				{
 					titleContent: DetailTitle(h, {
-						kind: ["Service"],
+						kind: ["Service", serviceRuntimeTitle(h, detail)],
 						leading: ServiceDot(h, { serviceName: detail.serviceName, size: "lg" }),
 						title: [detail.serviceName],
 					}),
@@ -764,6 +834,8 @@ export const serviceDetailLayers = [
 	GetServiceOperations.layer,
 	GetDeployOperations.layer,
 	GetServiceDeploys.layer,
+	ListDeployments.layer,
+	ReadDeployment.layer,
 	GetShippedDeploys.layer,
 	GetServiceUsage.layer,
 	GetServiceWorkloads.layer,

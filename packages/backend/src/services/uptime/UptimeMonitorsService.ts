@@ -4,8 +4,6 @@ import { randomBytes, randomUUID } from "node:crypto"
 import * as Orm from "@maple-dev/effect-orm/database"
 import * as PG from "@maple-dev/effect-orm/postgres"
 import {
-	AlertDestinations,
-	AlertRuleClaims,
 	AlertRules,
 	UptimeMonitorStates,
 	UptimeMonitors,
@@ -53,6 +51,7 @@ import {
 } from "@maple/domain/uptime"
 import { urlHoldsRedaction } from "@maple/domain/url-redaction"
 import {
+	Number as Num,
 	Array as Arr,
 	Clock,
 	Context,
@@ -79,14 +78,10 @@ import { msToSqlTimestamp } from "@maple/backend/platform/time"
 import { Env } from "@maple/backend/platform/Env"
 import { secretKeyringFromEnv } from "@maple/backend/platform/SecretBox"
 import { ensureWithinLimit, UptimeMonitorAllowance } from "./UptimeMonitorAllowance"
-import {
-	hasUnsealedBody,
-	openConfigSecrets,
-	sealConfigSecrets,
-	type StoredUptimeHeaders,
-} from "./uptime-headers"
+import { openConfigSecrets, sealConfigSecrets, type StoredUptimeHeaders } from "./uptime-headers"
 import { countCheck, upsertDailyCounts, type UptimeDailyCount } from "./uptime-daily"
 import { heartbeatCheckState, recordHeartbeatCheck, toUptimePersistenceError } from "./uptime-state"
+import { makeManagedRuleWriter } from "../alerts/managed-rule-write"
 import { lockOrgAlertRules } from "@maple/backend/services/alerts/alert-persistence"
 import { bumpPagesForMonitors } from "@maple/backend/services/status-pages/outbox"
 import { uptimeRuleFields } from "@maple/backend/services/alerts/AlertRuleModel"
@@ -106,6 +101,11 @@ export class UptimeHeartbeatNotFound extends Schema.TaggedError<UptimeHeartbeatN
 	"@maple/backend/uptime/HeartbeatNotFound",
 	{ message: Schema.String },
 ) {}
+
+const writeUptimeRule = makeManagedRuleWriter(
+	(message) => new UptimeMonitorValidationError({ message }),
+	(name) => `An alert rule or monitor named '${name}' already exists; pick another name`,
+)
 
 export interface UptimeMonitorStateView {
 	readonly status: UptimeMonitorStatus
@@ -236,7 +236,7 @@ const DEFAULT_INTERVAL_SECONDS = UptimeIntervalSeconds.make(60)
 const DEFAULT_FAILURES_TO_DOWN = 2
 const MAX_FAILURES_TO_DOWN = 10
 /** Body read to evaluate a test's assertions; only `TEST_BODY_PREFIX_CHARS` of it is returned. */
-const TEST_BODY_READ_BYTES = 64 * 1024
+const TEST_BODY_READ_BYTES = Num.multiply(64, 1024)
 const TEST_BODY_PREFIX_CHARS = 2048
 const HOST_PATTERN = /^[A-Za-z0-9.:-]+$/u
 const IPV4_PATTERN = /^\d{1,3}(\.\d{1,3}){3}$/u
@@ -316,7 +316,9 @@ const validateConfig = Effect.fnUntraced(function* (kind: UptimeMonitorKind, raw
 								Str.replace(/\{\{[^}]*\}\}/gu, "")(value),
 							)
 							const issue = headersProblem(literal)
-							return issue === null ? null : `Step ${index + 1} (${step.name}): ${issue}`
+							return issue === null
+								? null
+								: `Step ${Num.increment(index)} (${step.name}): ${issue}`
 						}),
 						(issue): issue is string => issue !== null,
 					),
@@ -419,7 +421,11 @@ const keepRedacted = (current: UptimeMonitorConfig, next: UptimeMonitorConfig) =
 						).pipe(Option.getOrUndefined)
 				return Effect.all({
 					headers: keepRedactedIn(stored?.headers ?? {}, step.headers),
-					body: keepRedactedBody(stored?.body, step.body, `Step ${index + 1} (${step.name})`),
+					body: keepRedactedBody(
+						stored?.body,
+						step.body,
+						`Step ${Num.increment(index)} (${step.name})`,
+					),
 				}).pipe(
 					Effect.map(({ headers, body }) => ({
 						...step,
@@ -810,40 +816,6 @@ export class UptimeMonitorsService extends Context.Service<UptimeMonitorsService
 			})
 
 			/**
-			 * Checks a backing-rule write; the caller holds the org lock (`lockOrgMonitors`), which
-			 * rule writes and destination deletes also take: its destinations exist, its name is free.
-			 */
-			const claimRuleWrite = Effect.fnUntraced(function* (
-				db: MapleDb,
-				orgId: OrgId,
-				ruleId: AlertRuleId,
-				rule: { readonly name: string; readonly destinationIds: ReadonlyArray<AlertDestinationId> },
-			) {
-				if (rule.destinationIds.length > 0) {
-					const found = yield* db.run(
-						PG.from(AlertDestinations)
-							.select("id")
-							.where(($) => [$.orgId.eq(orgId), $.id.in_(...rule.destinationIds)]),
-					)
-					const known = new Set(Arr.map(found, (row) => row.id))
-					const missing = Arr.findFirst(rule.destinationIds, (id) => !known.has(id))
-					if (Option.isSome(missing))
-						return yield* invalid(`Unknown alert destination ${missing.value}`)
-				}
-				const sameName = yield* db.run(
-					PG.from(AlertRules)
-						.select("id")
-						.where(($) => [$.orgId.eq(orgId), $.name.eq(rule.name), $.id.neq(ruleId)])
-						.limit(1),
-				)
-				if (sameName.length > 0) {
-					return yield* invalid(
-						`An alert rule or monitor named '${rule.name}' already exists; pick another name`,
-					)
-				}
-			})
-
-			/**
 			 * The per-org lock monitor creates (and alert rule writes) take inside their transaction,
 			 * so two concurrent creates cannot both pass a full plan.
 			 */
@@ -925,19 +897,14 @@ export class UptimeMonitorsService extends Context.Service<UptimeMonitorsService
 									? expectedLimit
 									: yield* allowance.limit(pooled.payer)
 							yield* ensureWithinLimit(limit, pooled.count)
-							yield* claimRuleWrite(db, orgId, ruleId, { name, destinationIds })
-							yield* db.run(
-								PG.insertInto(AlertRules).values({
-									id: ruleId,
-									orgId,
-									...uptimeRuleFields({ name, serviceName, enabled, destinationIds }),
-									lastScheduledAt: null,
-									createdAt: now,
-									updatedAt: now,
-									createdBy: input.createdBy,
-									updatedBy: input.createdBy,
-								}),
-							)
+							yield* writeUptimeRule(db, {
+								orgId,
+								id: ruleId,
+								fields: uptimeRuleFields({ name, serviceName, enabled, destinationIds }),
+								actor: input.createdBy,
+								now,
+								operation: "insert",
+							})
 							yield* db.run(
 								PG.insertInto(UptimeMonitors).values({
 									id,
@@ -1043,8 +1010,10 @@ export class UptimeMonitorsService extends Context.Service<UptimeMonitorsService
 										: Arr.dedupe(input.destinationIds),
 							}
 							// The backing rule is written only when it changes: alert_rules is Electric-synced.
+							const ruleMissing =
+								locked.alertRuleId === null || lockedRow.destinationIdsJson === null
 							const ruleChanged =
-								locked.alertRuleId === null ||
+								ruleMissing ||
 								rule.name !== locked.name ||
 								rule.serviceName !== locked.serviceName ||
 								rule.enabled !== locked.enabled ||
@@ -1054,48 +1023,19 @@ export class UptimeMonitorsService extends Context.Service<UptimeMonitorsService
 									(id, index) => id !== locked.destinationIds[index],
 								)
 							const ruleId = locked.alertRuleId ?? AlertRuleId.make(randomUUID())
-							// A body saved before bodies were sealed leaves `config_json` on any write to its row.
-							const sealed =
-								stored ??
-								(hasUnsealedBody(lockedRow.configJson)
-									? yield* sealHeaders(orgId, monitorId, locked.config)
-									: undefined)
 							const enabledChange =
 								input.enabled !== undefined && input.enabled !== locked.enabled
 									? Option.some(input.enabled)
 									: Option.none<boolean>()
 							if (ruleChanged) {
-								yield* claimRuleWrite(db, orgId, ruleId, rule)
-								yield* locked.alertRuleId === null
-									? db.run(
-											PG.insertInto(AlertRules).values({
-												id: ruleId,
-												orgId,
-												...uptimeRuleFields(rule),
-												lastScheduledAt: null,
-												createdAt: now,
-												updatedAt: now,
-												createdBy: input.updatedBy,
-												updatedBy: input.updatedBy,
-											}),
-										)
-									: Effect.andThen(
-											// Ends a tick's claim on the old config, as a rule edit does.
-											db.run(
-												PG.deleteFrom(AlertRuleClaims).where(($) => [
-													$.ruleId.eq(ruleId),
-												]),
-											),
-											db.run(
-												PG.update(AlertRules)
-													.set({
-														...uptimeRuleFields(rule),
-														updatedAt: now,
-														updatedBy: input.updatedBy,
-													})
-													.where(($) => [$.orgId.eq(orgId), $.id.eq(ruleId)]),
-											),
-										)
+								yield* writeUptimeRule(db, {
+									orgId,
+									id: ruleId,
+									fields: uptimeRuleFields(rule),
+									actor: input.updatedBy,
+									now,
+									operation: ruleMissing ? "insert" : "update",
+								})
 							}
 							yield* db.run(
 								PG.update(UptimeMonitors)
@@ -1104,7 +1044,7 @@ export class UptimeMonitorsService extends Context.Service<UptimeMonitorsService
 											? { alertRuleId: ruleId }
 											: undefined),
 										...(name === undefined ? undefined : { name }),
-										...sealed,
+										...stored,
 										...(input.intervalSeconds === undefined
 											? undefined
 											: { intervalSeconds: input.intervalSeconds }),
@@ -1505,7 +1445,8 @@ export class UptimeMonitorsService extends Context.Service<UptimeMonitorsService
 					.pipe(
 						Effect.flatMap((response) =>
 							Effect.gen(function* () {
-								const durationMs = (yield* Clock.currentTimeMillis) - started
+								const currentTimeMs = yield* Clock.currentTimeMillis
+								const durationMs = Num.subtract(currentTimeMs, started)
 								const body =
 									config.method === "HEAD"
 										? Option.none<{
@@ -1557,10 +1498,11 @@ export class UptimeMonitorsService extends Context.Service<UptimeMonitorsService
 					outcome.body !== null &&
 					Str.trim(outcome.body) === "error code: 1016"
 				if (outcome._tag === "failed" || unreachable) {
+					const currentTimeMs = yield* Clock.currentTimeMillis
 					return {
 						ok: false,
 						statusCode: null,
-						durationMs: (yield* Clock.currentTimeMillis) - started,
+						durationMs: Num.subtract(currentTimeMs, started),
 						failedAssertion: null,
 						error:
 							outcome._tag === "failed"

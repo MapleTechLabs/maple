@@ -10,7 +10,7 @@ import {
 } from "./ai-traffic-model"
 import { DEFAULT_TRAFFIC, hasActiveFilters } from "./model/filters"
 import { EMPTY_VALUE, formatNumber, formatPercent, pluralize } from "@maple/ui/lib/format"
-import { Option, Array as Arr } from "effect"
+import { Number as Num, Option, Array as Arr } from "effect"
 import * as AsyncData from "@maple/views/data/async-data"
 import { DocsLink } from "@maple/views/kit/DocsLink"
 import { docsUrl } from "../../kit/docs"
@@ -160,7 +160,7 @@ export const AiTab = (h: H, model: Model, timeZone: string) => {
 								product,
 								referrals?.get(product.id),
 								crawls?.get(product.id),
-								(index % 3) * 60,
+								Num.multiply(Num.remainder(index, 3), 60),
 								clock,
 							),
 						),
@@ -225,8 +225,8 @@ const rankingPanel = (h: H, ranks: ReturnType<typeof rankReferrals>) => {
 }
 
 const crawlersPanel = (h: H, data: AiCrawlers, clock: Readonly<{ nowMs: number; timeZone: string }>) => {
-	const requests = Arr.reduce(data.crawlers, 0, (sum, row) => sum + row.requests)
-	const failed = Arr.reduce(data.crawlers, 0, (sum, row) => sum + row.failedRequests)
+	const requests = Arr.reduce(data.crawlers, 0, (sum, row) => Num.sum(sum, row.requests))
+	const failed = Arr.reduce(data.crawlers, 0, (sum, row) => Num.sum(sum, row.failedRequests))
 	const options = {
 		title: "AI crawlers",
 		hint: "Pages served to each crawler. Error responses are not counted as reads.",
@@ -240,7 +240,10 @@ const crawlersPanel = (h: H, data: AiCrawlers, clock: Readonly<{ nowMs: number; 
 					"title",
 					"User agents are easy to spoof: scanners borrow crawler names and mostly get 404s.",
 				)
-				.children(formatPercent(failed / Math.max(requests, 1)), " of fetches failed"),
+				.children(
+					formatPercent(Num.divideUnsafe(failed, Num.ReducerMax.combine(requests, 1))),
+					" of fetches failed",
+				),
 		}),
 		expand: {
 			id: "ai-crawlers",
@@ -290,25 +293,32 @@ const aiKpis = (
 	crawlers: AiCrawlers | undefined,
 ) => {
 	const summaries = referrals === undefined ? [] : [...referrals.values()]
-	const visits = Arr.reduce(summaries, 0, (sum, summary) => sum + summary.visits)
+	const visits = Arr.reduce(summaries, 0, (sum, summary) => Num.sum(sum, summary.visits))
 	const products = Arr.filter(summaries, (summary) => summary.visits > 0).length
 	const spark = Arr.reduce<(typeof summaries)[number], ReadonlyArray<number>>(
 		summaries,
 		[],
-		(total, summary) => Arr.map(summary.spark, (value, i) => value + (total[i] ?? 0)),
+		(total, summary) => Arr.map(summary.spark, (value, i) => Num.sum(value, total[i] ?? 0)),
 	)
 	const previousVisits =
 		previousTotals === undefined
 			? undefined
-			: Arr.reduce([...previousTotals.values()], 0, (a, b) => a + b)
+			: Arr.reduce([...previousTotals.values()], 0, (a, b) => Num.sum(a, b))
 	const change =
-		previousVisits !== undefined && previousVisits > 0 ? (visits - previousVisits) / previousVisits : null
+		previousVisits !== undefined && previousVisits > 0
+			? Num.divideUnsafe(Num.subtract(visits, previousVisits), previousVisits)
+			: null
 	const sessions = dataOf(model.summary)?.sessions
 	const fetches =
-		crawlers === undefined ? 0 : Arr.reduce(crawlers.crawlers, 0, (sum, row) => sum + row.requests)
+		crawlers === undefined
+			? 0
+			: Arr.reduce(crawlers.crawlers, 0, (sum, row) => Num.sum(sum, row.requests))
 	const failed =
-		crawlers === undefined ? 0 : Arr.reduce(crawlers.crawlers, 0, (sum, row) => sum + row.failedRequests)
-	const pages = crawlers === undefined ? 0 : Arr.reduce(crawlers.formats, 0, (sum, row) => sum + row.pages)
+		crawlers === undefined
+			? 0
+			: Arr.reduce(crawlers.crawlers, 0, (sum, row) => Num.sum(sum, row.failedRequests))
+	const pages =
+		crawlers === undefined ? 0 : Arr.reduce(crawlers.formats, 0, (sum, row) => Num.sum(sum, row.pages))
 	return StatRail(h, {}).children([
 		StatRailItem(h, {
 			eyebrow: "AI visits",
@@ -326,7 +336,7 @@ const aiKpis = (
 			eyebrow: "Share of sessions",
 			value:
 				referrals !== undefined && sessions !== undefined && sessions > 0
-					? formatPercent(visits / sessions)
+					? formatPercent(Num.divideUnsafe(visits, sessions))
 					: EMPTY_VALUE,
 			subline: sessions === undefined ? undefined : `of ${formatNumber(sessions)} sessions`,
 		}),
@@ -338,7 +348,10 @@ const aiKpis = (
 		StatRailItem(h, {
 			eyebrow: "Crawler fetches",
 			value: crawlers === undefined ? EMPTY_VALUE : formatNumber(fetches),
-			tone: crawlers !== undefined && fetches > 0 && failed / fetches > 0.5 ? "warn" : "neutral",
+			tone:
+				crawlers !== undefined && fetches > 0 && Num.divideUnsafe(failed, fetches) > 0.5
+					? "warn"
+					: "neutral",
 			subline:
 				crawlers === undefined
 					? undefined

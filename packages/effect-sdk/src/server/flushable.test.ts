@@ -629,3 +629,41 @@ describe("MapleFlush.make (server) with profiling", () => {
 		expect(calls).toEqual([])
 	})
 })
+
+describe("MapleFlush.make (server) head sampling", () => {
+	let restore: () => void
+
+	afterEach(() => {
+		restore?.()
+		vi.stubEnv("OTEL_TRACES_SAMPLER", undefined)
+		vi.stubEnv("OTEL_TRACES_SAMPLER_ARG", undefined)
+	})
+
+	const exportedNames = async (config: Parameters<typeof make>[0]): Promise<Array<string>> => {
+		const { calls, restore: r } = setupFetch()
+		restore = r
+		const telemetry = make(config)
+		await Effect.runPromise(Effect.void.pipe(Effect.withSpan("op"), Effect.provide(telemetry.layer)))
+		await telemetry.flush()
+		return spanNamesOf(traceCallsOf(calls))
+	}
+
+	it("samples every trace by default", async () => {
+		expect(await exportedNames(baseConfig)).toEqual(["op"])
+	})
+
+	it("drops the traces the traceSampleRate option rejects", async () => {
+		expect(await exportedNames({ ...baseConfig, traceSampleRate: 0 })).toEqual([])
+	})
+
+	it("takes the sampler from OTEL_TRACES_SAMPLER when the option is unset", async () => {
+		vi.stubEnv("OTEL_TRACES_SAMPLER", "parentbased_traceidratio")
+		vi.stubEnv("OTEL_TRACES_SAMPLER_ARG", "0")
+		expect(await exportedNames(baseConfig)).toEqual([])
+	})
+
+	it("lets the traceSampleRate option win over OTEL_TRACES_SAMPLER", async () => {
+		vi.stubEnv("OTEL_TRACES_SAMPLER", "always_off")
+		expect(await exportedNames({ ...baseConfig, traceSampleRate: 1 })).toEqual(["op"])
+	})
+})

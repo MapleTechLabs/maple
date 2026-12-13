@@ -5,7 +5,7 @@ import { Html as EffectHtml } from "effect/ui/html"
 import { EdgesLayer, FlowCanvas, FlowNode, NodesLayer } from "@maple/views/kit/flow/FlowCanvas"
 import { styleText } from "@maple/views/kit/style-text"
 import * as Canvas from "@maple/views/service-map/xyflow/canvas"
-import { Array as Arr, Effect, Option, Schema } from "effect"
+import { Number as Num, Array as Arr, Effect, Option, Schema } from "effect"
 import { DashboardPage } from "../kit/DashboardPage"
 import {
 	edgeLabel,
@@ -66,7 +66,13 @@ export const NodesLab = EffectHtml.component({
 							),
 					),
 				h.div
-					.attr("style", styleText({ height: `${CATALOGUE.height + PAD * 2}px`, width: "100%" }))
+					.attr(
+						"style",
+						styleText({
+							height: `${Num.sum(CATALOGUE.height, Num.multiply(PAD, 2))}px`,
+							width: "100%",
+						}),
+					)
 					.children(
 						FlowCanvas(h, {
 							model: model.canvas,

@@ -5,7 +5,7 @@
  */
 import type { SecurityFindingEntry } from "@maple/domain/http"
 import type { AlertDestinationId, OrgId } from "@maple/primitives"
-import { Array as Arr, Clock, Context, DateTime, Effect, Layer } from "effect"
+import { Number as Num, Array as Arr, Clock, Context, DateTime, Effect, Layer } from "effect"
 import { OrgProductService } from "@maple/backend/services/org/OrgProductService"
 import { NotificationDispatcher } from "@maple/backend/services/alerts/NotificationDispatcher"
 import { ALERTING_SYSTEM_USER_ID, systemTenant } from "@maple/backend/services/auth/system-tenant"
@@ -125,7 +125,7 @@ export class SecurityFindingOverdueService extends Context.Service<
 				{ concurrency: 4 },
 			)
 			const notified = Arr.filter(sent, (one) => one.sent).length
-			const failedDeliveries = Arr.reduce(sent, 0, (sum, one) => sum + one.failed)
+			const failedDeliveries = Arr.reduce(sent, 0, (sum, one) => Num.sum(sum, one.failed))
 			yield* Effect.annotateCurrentSpan({
 				"maple.security.overdue": overdue.length,
 				"maple.security.notified": notified,
@@ -188,10 +188,12 @@ export class SecurityFindingOverdueService extends Context.Service<
 			return {
 				skipped: false,
 				orgs: policies.length,
-				notified: Arr.reduce(results, 0, (sum, result) => sum + result.notified),
+				notified: Arr.reduce(results, 0, (sum, result) => Num.sum(sum, result.notified)),
 				orgFailures: Arr.filter(results, (result) => result.failed).length,
 				orgsDisabled: Arr.filter(results, (result) => result.disabled).length,
-				failedDeliveries: Arr.reduce(results, 0, (sum, result) => sum + result.failedDeliveries),
+				failedDeliveries: Arr.reduce(results, 0, (sum, result) =>
+					Num.sum(sum, result.failedDeliveries),
+				),
 			}
 		})
 

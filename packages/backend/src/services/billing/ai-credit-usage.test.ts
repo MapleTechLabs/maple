@@ -1,4 +1,4 @@
-import { Array as Arr, Schema } from "effect"
+import { Number as Num, Array as Arr, Schema } from "effect"
 import { describe, expect, it } from "vitest"
 import { aiCreditUsageOf, AutumnGroupedAggregate } from "./ai-credit-usage"
 import { camelizeKeys } from "./autumn-http"
@@ -86,7 +86,7 @@ describe("aiCreditUsageOf", () => {
 			},
 		)
 		expect(
-			Arr.map(usage.byModel, (entry) => [entry.model, Math.round(entry.credits * 100) / 100]),
+			Arr.map(usage.byModel, (entry) => [entry.model, Num.round(entry.credits * 100, 0) / 100]),
 		).toEqual([
 			["openrouter/a/small", 0.8],
 			["openrouter/b/large", 0.5],

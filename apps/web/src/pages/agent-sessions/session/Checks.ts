@@ -23,7 +23,7 @@ import { StatusDot } from "@maple/views/kit/StatusDot"
 import { TextLinkButton } from "@maple/views/kit/TextLink"
 import { Typography } from "@maple/views/kit/Typography"
 import { vstackClass } from "@maple/views/kit/stack.helpers"
-import { Array as Arr, Option, String as Str } from "effect"
+import { Number as Num, Array as Arr, Option, String as Str } from "effect"
 import { SectionHeading } from "../../../kit/SectionHeading"
 import { CoverageLine } from "./Coverage"
 import { DisclosureChevron, openSpan } from "./Kit"
@@ -46,9 +46,11 @@ const STATUS_TEXT = {
 const withCode = (h: H, text: string): ReadonlyArray<View.Content<Msg> | string> => {
 	const parts = Str.split(/`([^`]+)`/)(text)
 	const ticks = Option.match(Str.match(/`/g)(text), { onNone: () => 0, onSome: (found) => found.length })
-	if (parts.length === 1 || ticks % 2 === 1) return [text]
+	if (parts.length === 1 || Num.remainder(ticks, 2) === 1) return [text]
 	return Arr.map(parts, (part, index) =>
-		index % 2 === 1 ? InlineCode(h, { variant: "plain", tone: "parent" }).children(part) : part,
+		Num.remainder(index, 2) === 1
+			? InlineCode(h, { variant: "plain", tone: "parent" }).children(part)
+			: part,
 	)
 }
 

@@ -1,6 +1,6 @@
 import { relativeRangeSeconds } from "@maple/query-client/datetime"
 import { isDialogOpen, isEditableTarget, pressedKey } from "@maple/ui/lib/keyboard"
-import { Option, type Stream, Array as Arr, String as Str } from "effect"
+import { Number as Num, Option, type Stream, Array as Arr, String as Str } from "effect"
 import { eventsFilterMap } from "@maple/views/lib/dom-events"
 import { LONG_RANGE_PRESET_VALUES, PRESET_VALUES } from "./time-controls"
 
@@ -21,8 +21,8 @@ const windowIdentity = (shorthand: string): string | null => {
 	const match = matched.value
 	const amount = Number.parseInt(match[1] ?? "0", 10)
 	const unit = match[2]
-	if (unit === "m" || unit === "h") return `rolling:${unit === "h" ? amount * 60 : amount}`
-	if (unit === "d" || unit === "w") return `days:${unit === "w" ? amount * 7 : amount}`
+	if (unit === "m" || unit === "h") return `rolling:${unit === "h" ? Num.multiply(amount, 60) : amount}`
+	if (unit === "d" || unit === "w") return `days:${unit === "w" ? Num.multiply(amount, 7) : amount}`
 	return `months:${amount}`
 }
 

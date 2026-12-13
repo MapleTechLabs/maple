@@ -14,7 +14,7 @@ import { ConfirmDialog } from "@maple/views/kit/ConfirmDialog"
 import { ErrorState } from "@maple/views/kit/ErrorState"
 import { LoadChartRuntime, ResolveThemeColors } from "@maple/views/kit/charts/ChartEnv"
 import { Skeleton } from "@maple/views/kit/Skeleton"
-import { Clock, Duration, Effect, Option, Schema, Stream } from "effect"
+import { Number as Num, Clock, Duration, Effect, Option, Schema, Stream } from "effect"
 import { AsyncResult } from "effect/reactivity"
 import { anomalyIncidentFromV2 } from "../../data/anomaly-incidents"
 import { pollTicks } from "../../data/poll"
@@ -226,7 +226,8 @@ export const anomalyPageImpl: Parameters<typeof AnomalyDef.make>[0] = {
 			$.evolve({ busy: null, resolveOpen: false }).run(toast("success", "Anomaly resolved")),
 		FailedResolve: ($, { failure }) =>
 			$.evolve({ busy: null }).run(toast("error", "Resolve failed", failure.message)),
-		ClickedLinkIssue: ($) => $.evolve({ linkOpen: true, linkQuery: "", linkOpening: (n) => n + 1 }),
+		ClickedLinkIssue: ($) =>
+			$.evolve({ linkOpen: true, linkQuery: "", linkOpening: (n) => Num.increment(n) }),
 		ClosedLinkDialog: ($) => $.evolve({ linkOpen: false }),
 		TypedLinkQuery: ($, { query }) => $.evolve({ linkQuery: query }),
 		ToggledLinkScope: ($) => $.evolve({ linkAllServices: (all) => !all }),

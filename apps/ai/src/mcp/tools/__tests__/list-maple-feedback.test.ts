@@ -7,6 +7,7 @@ import { cleanupTestDbs, createTestDb, type TestDb } from "@maple/backend/testin
 import { AgentFeedbackService } from "@maple/backend/services/feedback/AgentFeedbackService"
 import { type AuditActorInfo, CurrentAuditActor } from "@maple/backend/services/auth/audit-actor"
 import { testEnv } from "@maple/backend/services/integrations/vcs/__tests__/harness"
+import { UNTRUSTED_TELEMETRY_NOTICE } from "../../lib/tool-doc"
 import { CurrentMcpTenant } from "../../tenant"
 import { executeRegisteredMcpToolUnscoped } from "../registry"
 
@@ -96,7 +97,22 @@ describe("list_maple_feedback", () => {
 				expect(Arr.map(output.reports, (report) => report.orgId).sort()).toEqual(
 					[CUSTOMER, INTERNAL].sort(),
 				)
-				expect(result.success.content[0]?.text).toContain("Secret customer context")
+				const text = result.success.content[0]?.text ?? ""
+				expect(text).toContain("Secret customer context")
+				expect(text).toContain(UNTRUSTED_TELEMETRY_NOTICE)
+				expect(text).toContain("```telemetry\nSecret customer context\n```")
+			}
+		}).pipe(Effect.provide(layer(INTERNAL))),
+	)
+
+	it.effect("omits the untrusted notice when no feedback matches", () =>
+		Effect.gen(function* () {
+			const result = yield* call({})
+			expect(Result.isSuccess(result)).toBe(true)
+			if (Result.isSuccess(result)) {
+				const text = result.success.content[0]?.text ?? ""
+				expect(text).toContain("No feedback matches these filters.")
+				expect(text).not.toContain(UNTRUSTED_TELEMETRY_NOTICE)
 			}
 		}).pipe(Effect.provide(layer(INTERNAL))),
 	)

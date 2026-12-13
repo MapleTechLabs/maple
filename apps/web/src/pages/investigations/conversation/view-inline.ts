@@ -1,7 +1,7 @@
 // Effect UI is a public preview: every API is experimental by design here.
 // @effect-diagnostics experimentalApiUsage:off
 import { encodeJson } from "@maple/views/data/request-key"
-import { Array as Arr, String as Str } from "effect"
+import { Number as Num, Array as Arr, String as Str } from "effect"
 import type {
 	AnnotationSegment,
 	InlineErrorData,
@@ -77,7 +77,7 @@ const serviceChips = <M>(h: Html.H<M>, services: ReadonlyArray<string>): Readonl
 			? [
 					Typography(h, { size: "2xs", tone: "subtle", className: "shrink-0" }).children(
 						"+",
-						String(services.length - shown.length),
+						String(Num.subtract(services.length, shown.length)),
 					),
 				]
 			: []),
@@ -122,9 +122,9 @@ const inlineService = <M>(h: Html.H<M>, data: InlineServiceData) =>
 							{
 								width: "min-w-14",
 								unit: "err",
-								tone: errorRateClass(data.errorRate / 100),
+								tone: errorRateClass(Num.divideUnsafe(data.errorRate, 100)),
 							},
-							[formatErrorRate(data.errorRate / 100)],
+							[formatErrorRate(Num.divideUnsafe(data.errorRate, 100))],
 						),
 					],
 			data.p99Ms != null

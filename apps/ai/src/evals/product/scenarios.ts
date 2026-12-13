@@ -6,7 +6,7 @@
  * many calls. `product.eval.ts` gives a model only the question and grades its answer on the same
  * facts. A scenario with no `golden` has no direct tool path yet; the eval still asks it.
  */
-import { Array as Arr, Option, Order, Record as Rec, String as Str } from "effect"
+import { Number as Num, Array as Arr, Option, Order, Record as Rec, String as Str } from "effect"
 import { stringifyJson } from "../../mcp/lib/json"
 import type { EvalTask } from "../runner"
 import { answerDuration, answerMentions, answerNumber, type Check } from "../targets"
@@ -50,7 +50,7 @@ export interface Scenario extends EvalTask {
 
 /** "between 2026-10-26 and 2026-11-22 (UTC, both days included)". */
 const span = (range: Range): string =>
-	`between ${dayOf(range.fromMs)} and ${dayOf(range.toMs - DAY_MS)} (UTC, both days included)`
+	`between ${dayOf(range.fromMs)} and ${dayOf(Num.subtract(range.toMs, DAY_MS))} (UTC, both days included)`
 
 const window = (range: Range) => ({ start_time: toolTime(range.fromMs), end_time: toolTime(range.toMs) })
 
@@ -75,14 +75,14 @@ const top = (counts: ReadonlyMap<string, number>): readonly [string, number] =>
 
 const tally = (values: ReadonlyArray<string>): ReadonlyMap<string, number> => {
 	const counts = new Map<string, number>()
-	Arr.forEach(values, (value) => counts.set(value, (counts.get(value) ?? 0) + 1))
+	Arr.forEach(values, (value) => counts.set(value, Num.increment(counts.get(value) ?? 0)))
 	return counts
 }
 
 const median = (values: ReadonlyArray<number>): number => {
 	const sorted = Arr.sort(values, Order.Number)
-	const mid = (sorted.length - 1) / 2
-	return ((sorted[Math.floor(mid)] ?? 0) + (sorted[Math.ceil(mid)] ?? 0)) / 2
+	const mid = Num.divideUnsafe(Num.decrement(sorted.length), 2)
+	return Num.divideUnsafe(Num.sum(sorted[Math.floor(mid)] ?? 0, sorted[Math.ceil(mid)] ?? 0), 2)
 }
 
 export const productScenarios = (world: World): ReadonlyArray<Scenario> => {
@@ -90,7 +90,7 @@ export const productScenarios = (world: World): ReadonlyArray<Scenario> => {
 	const threeWeeks = lastWeeks(world, 3)
 	const twoWeeks = lastWeeks(world, 2)
 	const lastWeek = lastWeeks(world, 1)
-	const weekBefore = { fromMs: lastWeek.fromMs - WEEK_MS, toMs: lastWeek.fromMs }
+	const weekBefore = { fromMs: Num.subtract(lastWeek.fromMs, WEEK_MS), toMs: lastWeek.fromMs }
 	const whole = { fromMs: world.startMs, toMs: world.endMs }
 	const sessionOf = new Map(Arr.map(world.sessions, (row) => [row.sessionId, row]))
 
@@ -121,7 +121,7 @@ export const productScenarios = (world: World): ReadonlyArray<Scenario> => {
 	const onboarding = funnelCounts(world, {
 		steps: [named("signup_completed"), named("workspace_created"), named("project_created")],
 		keyBy: "user",
-		windowMs: 7 * DAY_MS,
+		windowMs: Num.multiply(7, DAY_MS),
 		range: fourWeeks,
 	})
 
@@ -172,7 +172,7 @@ export const productScenarios = (world: World): ReadonlyArray<Scenario> => {
 
 	// 10. A sum over a numeric property.
 	const plans = rowsWhere(world, named("plan_started"), inRange(whole))
-	const revenue = Arr.reduce(plans, 0, (sum, row) => sum + Number(row.attributes.amount ?? 0))
+	const revenue = Arr.reduce(plans, 0, (sum, row) => Num.sum(sum, Number(row.attributes.amount ?? 0)))
 
 	// 11. Retention of one sign-up week. The cohort is who signed up that week, whenever they return.
 	const weeks = weekRanges(world)
@@ -198,7 +198,7 @@ export const productScenarios = (world: World): ReadonlyArray<Scenario> => {
 				(row) =>
 					row.userId === created.userId &&
 					row.atMs > created.atMs &&
-					row.atMs <= created.atMs + DAY_MS,
+					row.atMs <= Num.sum(created.atMs, DAY_MS),
 			)
 			return Option.match(next, {
 				onNone: () => [],
@@ -217,9 +217,9 @@ export const productScenarios = (world: World): ReadonlyArray<Scenario> => {
 				(row) =>
 					row.userId === signup.userId &&
 					row.atMs > signup.atMs &&
-					row.atMs <= signup.atMs + 7 * DAY_MS,
+					row.atMs <= Num.sum(signup.atMs, Num.multiply(7, DAY_MS)),
 			),
-			{ onNone: () => [], onSome: (row) => [row.atMs - signup.atMs] },
+			{ onNone: () => [], onSome: (row) => [Num.subtract(row.atMs, signup.atMs)] },
 		),
 	)
 
@@ -235,7 +235,7 @@ export const productScenarios = (world: World): ReadonlyArray<Scenario> => {
 	})
 
 	// 15. One user's recent history: the user whose last event is the latest export.
-	const lastExport = exports[exports.length - 1]
+	const lastExport = exports[Num.decrement(exports.length)]
 	const timelineUser = lastExport?.userId ?? ""
 	const timeline = Arr.takeRight(
 		Arr.filter(world.events, (row) => row.userId === timelineUser),
@@ -263,7 +263,7 @@ export const productScenarios = (world: World): ReadonlyArray<Scenario> => {
 			(row) =>
 				named("project_created")(row) &&
 				row.atMs > created.value.atMs &&
-				row.atMs <= created.value.atMs + 7 * DAY_MS,
+				row.atMs <= Num.sum(created.value.atMs, Num.multiply(7, DAY_MS)),
 		)
 		if (project._tag === "None") return false
 		return !Arr.some(
@@ -327,7 +327,7 @@ export const productScenarios = (world: World): ReadonlyArray<Scenario> => {
 		scenario(
 			"weekly-actives",
 			["counts"],
-			`How many distinct users were active in the app (host ${APP_HOST}) ${span(lastWeek)}, and how many in the week before (${dayOf(weekBefore.fromMs)} to ${dayOf(weekBefore.toMs - DAY_MS)})?`,
+			`How many distinct users were active in the app (host ${APP_HOST}) ${span(lastWeek)}, and how many in the week before (${dayOf(weekBefore.fromMs)} to ${dayOf(Num.subtract(weekBefore.toMs, DAY_MS))})?`,
 			[
 				answerNumber("last week", activeUsers(lastWeek)),
 				answerNumber("week before", activeUsers(weekBefore)),
@@ -361,7 +361,7 @@ export const productScenarios = (world: World): ReadonlyArray<Scenario> => {
 						{ kind: "event", eventName: "project_created" },
 					],
 					fourWeeks,
-					{ window_seconds: 7 * 86_400 },
+					{ window_seconds: Num.multiply(7, 86_400) },
 				),
 			],
 		),
@@ -497,8 +497,8 @@ export const productScenarios = (world: World): ReadonlyArray<Scenario> => {
 			`Take the users who signed up (signup_completed) in the week starting ${dayOf(cohortStart)} (Monday, UTC). How many are there, how many of them did anything at all in the following week, and how many in the fourth week after their sign-up week?`,
 			[
 				answerNumber("cohort", cohort.length),
-				answerNumber("returned the next week", returnedIn(cohortWeek + 1)),
-				answerNumber("returned four weeks later", returnedIn(cohortWeek + 4)),
+				answerNumber("returned the next week", returnedIn(Num.increment(cohortWeek))),
+				answerNumber("returned four weeks later", returnedIn(Num.sum(cohortWeek, 4))),
 			],
 			[
 				{
@@ -509,7 +509,7 @@ export const productScenarios = (world: World): ReadonlyArray<Scenario> => {
 						interval: "week",
 						periods: 4,
 						start_time: toolTime(cohortStart),
-						end_time: toolTime(cohortStart + WEEK_MS),
+						end_time: toolTime(Num.sum(cohortStart, WEEK_MS)),
 					},
 				},
 			],
@@ -543,7 +543,7 @@ export const productScenarios = (world: World): ReadonlyArray<Scenario> => {
 						{ kind: "event", eventName: "project_created" },
 					],
 					fourWeeks,
-					{ window_seconds: 7 * 86_400, details: true },
+					{ window_seconds: Num.multiply(7, 86_400), details: true },
 				),
 			],
 		),
@@ -611,7 +611,7 @@ export const productScenarios = (world: World): ReadonlyArray<Scenario> => {
 					],
 					fourWeeks,
 					{
-						window_seconds: 7 * 86_400,
+						window_seconds: Num.multiply(7, 86_400),
 						key_by: "user",
 						exclusions_json: stringifyJson([
 							{ step: { kind: "event", eventName: "invite_sent" } },

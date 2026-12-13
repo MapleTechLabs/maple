@@ -28,7 +28,7 @@ import {
 	type EscalationChainRow,
 } from "@maple/db/tables"
 import type { MapleDb } from "@maple/db/client"
-import { Array as Arr, Context, Effect, Layer, Option, Result, Schema } from "effect"
+import { DateTime, Array as Arr, Context, Effect, Layer, Option, Result, Schema } from "effect"
 import { Database } from "@maple/backend/platform/DatabaseLive"
 import { makeDbExecute } from "@maple/backend/platform/db-execute"
 import { OrgMembersService } from "@maple/backend/services/org/OrgMembersService"
@@ -90,7 +90,7 @@ export interface EscalationChainsServiceApi {
 }
 
 const decodeIsoSync = Schema.decodeUnknownSync(IsoDateTimeString)
-const iso = (ms: number) => decodeIsoSync(new Date(ms).toISOString())
+const iso = (ms: number) => decodeIsoSync(DateTime.formatIso(DateTime.makeUnsafe(ms)))
 
 interface RuleRef {
 	readonly id: AlertRuleId
@@ -103,7 +103,7 @@ const ruleRefsByChain = (db: MapleDb, orgId: OrgId) =>
 		.run(
 			PG.from(AlertRules)
 				.select(($) => ({ id: $.id, name: $.name, thresholdsJson: PG.undecoded($.thresholdsJson) }))
-				.where(($) => [$.orgId.eq(orgId), $.thresholdsJson.isNotNull()]),
+				.where(($) => [$.orgId.eq(orgId)]),
 		)
 		.pipe(
 			Effect.map((rows) => {

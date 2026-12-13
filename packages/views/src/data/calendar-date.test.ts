@@ -1,3 +1,4 @@
+import * as DateTime from "effect/DateTime"
 import { describe, expect, it } from "vitest"
 import * as CalendarDate from "./calendar-date"
 import { modifyFields } from "./struct"
@@ -39,7 +40,7 @@ describe("CalendarDate", () => {
 	})
 
 	it("reads the date in a time zone", () => {
-		const instant = new Date(Date.UTC(2026, 11, 2, 23, 30))
+		const instant = DateTime.toDateUtc(DateTime.makeUnsafe(Date.UTC(2026, 11, 2, 23, 30)))
 		expect(CalendarDate.fromDateInZone(instant, "UTC")).toEqual(d(2026, 12, 2))
 		expect(CalendarDate.fromDateInZone(instant, "Asia/Tokyo")).toEqual(d(2026, 12, 3))
 	})

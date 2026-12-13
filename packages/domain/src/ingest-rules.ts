@@ -1,4 +1,4 @@
-import { Array as Arr, Option, Order, Record as Rec, Schema, String as Str } from "effect"
+import { Number as Num, Array as Arr, Option, Order, Record as Rec, Schema, String as Str } from "effect"
 import { IngestRuleId } from "@maple/primitives"
 import { RE2JS } from "re2js"
 import { expandGrok, type ExpandedGrok } from "./ingest-grok"
@@ -19,7 +19,7 @@ export const INGEST_RULE_LIMITS = {
 	/** Highest `position` a rule can have. */
 	maxPosition: 10_000,
 	/** Detectors and patterns read at most this many bytes of one string value. */
-	scanBytes: 16 * 1024,
+	scanBytes: Num.multiply(16, 1024),
 	/**
 	 * Estimated MiB of compiled regex (`regexBudgetCost`) across all of an org's rules. The
 	 * gateway refuses an org whose regexes really compile past 16 MiB, so this keeps headroom.
@@ -31,13 +31,13 @@ export const INGEST_RULE_LIMITS = {
 	/** A parse regex or grok pattern as written; grok expands past it. */
 	parsePatternLength: 1024,
 	/** JSON parsing reads at most this many UTF-8 bytes; a longer value fails. */
-	jsonBytes: 64 * 1024,
+	jsonBytes: Num.multiply(64, 1024),
 	/** Deeper JSON or structured bodies fail rather than flatten. */
 	jsonDepth: 16,
 	/** A JSON step writes at most this many attributes; more fails and writes none. */
 	jsonFields: 128,
 	/** A step writes at most this many bytes of keys and values (`parseOutputSize`); more fails and writes none. */
-	parseOutputBytes: 64 * 1024,
+	parseOutputBytes: Num.multiply(64, 1024),
 } as const
 
 /** Log attribute a failed parse step sets, e.g. `regex: no match`. A rule keeps its first failure. */
@@ -258,15 +258,18 @@ const hasSurrogateEscape = (pattern: string): boolean => {
 	let at = 0
 	while (at < pattern.length) {
 		if (pattern[at] !== "\\") {
-			at += 1
+			at = Num.increment(at)
 			continue
 		}
 		let slashes = 0
-		while (pattern[at + slashes] === "\\") slashes += 1
-		if (slashes % 2 === 1 && SURROGATE_ESCAPE_AT.test(Str.slice(at + slashes)(pattern))) {
+		while (pattern[Num.sum(at, slashes)] === "\\") slashes = Num.increment(slashes)
+		if (
+			Num.remainder(slashes, 2) === 1 &&
+			SURROGATE_ESCAPE_AT.test(Str.slice(Num.sum(at, slashes))(pattern))
+		) {
 			return true
 		}
-		at += slashes
+		at = Num.sum(at, slashes)
 	}
 	return false
 }
@@ -279,7 +282,7 @@ interface Quantifier {
 
 /** The quantifier at `at`, if any (`*`, `+`, `?`, `{n}`, `{n,}`, `{n,m}`, each optionally lazy). */
 const quantifierAt = (pattern: string, at: number): Quantifier | null => {
-	const lazy = (length: number) => (pattern[at + length] === "?" ? length + 1 : length)
+	const lazy = (length: number) => (pattern[Num.sum(at, length)] === "?" ? Num.increment(length) : length)
 	const char = pattern[at]
 	if (char === "*") return { min: 0, max: Infinity, length: lazy(1) }
 	if (char === "+") return { min: 1, max: Infinity, length: lazy(1) }
@@ -299,7 +302,7 @@ const quantifierAt = (pattern: string, at: number): Quantifier | null => {
 export const hasRepeatedVariableGroup = (pattern: string): boolean => {
 	const stack: Array<{ variable: boolean }> = [{ variable: false }]
 	let at = 0
-	const top = () => stack[stack.length - 1] ?? { variable: false }
+	const top = () => stack[Num.decrement(stack.length)] ?? { variable: false }
 	/** Applies the quantifier after an atom; returns false when a variable group repeats. */
 	const afterAtom = (atomVariable: boolean): boolean => {
 		const quantifier = quantifierAt(pattern, at)
@@ -307,7 +310,7 @@ export const hasRepeatedVariableGroup = (pattern: string): boolean => {
 			if (atomVariable) top().variable = true
 			return true
 		}
-		at += quantifier.length
+		at = Num.sum(at, quantifier.length)
 		if (atomVariable && quantifier.max > 1) return false
 		if (atomVariable || quantifier.min !== quantifier.max) top().variable = true
 		return true
@@ -318,29 +321,33 @@ export const hasRepeatedVariableGroup = (pattern: string): boolean => {
 			at = atomEnd(pattern, at)
 			if (!afterAtom(false)) return true
 		} else if (char === "[") {
-			at += pattern[at + 1] === "]" ? 2 : 1
-			while (at < pattern.length && pattern[at] !== "]") at += pattern[at] === "\\" ? 2 : 1
-			at += 1
+			at = Num.sum(at, pattern[Num.increment(at)] === "]" ? 2 : 1)
+			while (at < pattern.length && pattern[at] !== "]") at = Num.sum(at, pattern[at] === "\\" ? 2 : 1)
+			at = Num.increment(at)
 			if (!afterAtom(false)) return true
 		} else if (char === "(") {
-			at += 1
+			at = Num.increment(at)
 			if (pattern[at] === "?") {
-				at += 1
-				if (pattern[at] === "<" && pattern[at + 1] !== "=" && pattern[at + 1] !== "!") {
-					while (at < pattern.length && pattern[at] !== ">") at += 1
+				at = Num.increment(at)
+				if (
+					pattern[at] === "<" &&
+					pattern[Num.increment(at)] !== "=" &&
+					pattern[Num.increment(at)] !== "!"
+				) {
+					while (at < pattern.length && pattern[at] !== ">") at = Num.increment(at)
 				}
-				at += 1
+				at = Num.increment(at)
 			}
 			stack.push({ variable: false })
 		} else if (char === ")") {
-			at += 1
+			at = Num.increment(at)
 			const group = stack.length > 1 ? stack.pop() : undefined
 			if (!afterAtom(group?.variable ?? false)) return true
 		} else if (char === "|") {
-			at += 1
+			at = Num.increment(at)
 			top().variable = true
 		} else {
-			at += 1
+			at = Num.increment(at)
 			if (!afterAtom(false)) return true
 		}
 	}
@@ -385,8 +392,8 @@ export const portableRegexSource = (source: string): string | null => {
 	while (at < source.length) {
 		const char = source[at] ?? ""
 		if (char === "\\") {
-			const next = source[at + 1] ?? ""
-			if (Str.includes(next)("pPux") && source[at + 2] === "{") {
+			const next = source[Num.increment(at)] ?? ""
+			if (Str.includes(next)("pPux") && source[Num.sum(at, 2)] === "{") {
 				const end = closingBraceEnd(source, at)
 				out.push(Str.slice(at, end)(source))
 				at = end
@@ -395,15 +402,15 @@ export const portableRegexSource = (source: string): string | null => {
 			const replacement = (inClass ? CLASS_SHORTHANDS : SHORTHANDS).get(next)
 			if (inClass && replacement === undefined && Str.includes(next)("DWSbB") && next !== "")
 				return null
-			out.push(replacement ?? char + next)
-			at += 2
+			out.push(replacement ?? `${char}${next}`)
+			at = Num.sum(at, 2)
 			continue
 		}
 		if (inClass && char === "[") return null
 		if (char === "[") inClass = true
 		else if (char === "]") inClass = false
 		out.push(!inClass && char === "." ? "[^\\n]" : char)
-		at += 1
+		at = Num.increment(at)
 	}
 	return Arr.join(out, "")
 }
@@ -424,16 +431,16 @@ const topLevelBranches = (source: string): Array<string> => {
 	let depth = 0
 	let inClass = false
 	let start = 0
-	for (let at = 0; at < source.length; at += 1) {
+	for (let at = 0; at < source.length; at = Num.increment(at)) {
 		const char = source[at]
-		if (char === "\\") at += 1
+		if (char === "\\") at = Num.increment(at)
 		else if (inClass) inClass = char !== "]"
 		else if (char === "[") inClass = true
-		else if (char === "(") depth += 1
-		else if (char === ")") depth -= 1
+		else if (char === "(") depth = Num.increment(depth)
+		else if (char === ")") depth = Num.decrement(depth)
 		else if (char === "|" && depth === 0) {
 			branches.push(Str.slice(start, at)(source))
-			start = at + 1
+			start = Num.increment(at)
 		}
 	}
 	branches.push(Str.slice(start)(source))
@@ -444,49 +451,52 @@ const topLevelBranches = (source: string): Array<string> => {
 const closingBraceEnd = (source: string, at: number): number =>
 	Option.match(Str.indexOf("}")(Str.slice(at)(source)), {
 		onNone: () => source.length,
-		onSome: (offset) => at + offset + 1,
+		onSome: (offset) => Num.increment(Num.sum(at, offset)),
 	})
 
 /** The end of the atom at `at`: an escape, a class, a group or one character. */
 const atomEnd = (source: string, at: number): number => {
 	const char = source[at]
 	if (char === "\\") {
-		const kind = source[at + 1] ?? ""
-		if (Str.includes(kind)("pPux") && source[at + 2] === "{") {
+		const kind = source[Num.increment(at)] ?? ""
+		if (Str.includes(kind)("pPux") && source[Num.sum(at, 2)] === "{") {
 			// An unclosed `\p{` runs to the end; returning 0 would restart the scan forever.
 			return closingBraceEnd(source, at)
 		}
 		// `\xHH` and `\uHHHH` are one atom; a quantifier after them repeats the whole escape.
-		if (kind === "x") return at + 4
-		if (kind === "u") return at + 6
-		return at + 2
+		if (kind === "x") return Num.sum(at, 4)
+		if (kind === "u") return Num.sum(at, 6)
+		return Num.sum(at, 2)
 	}
 	if (char === "[") {
-		let end = source[at + 1] === "^" ? at + 2 : at + 1
-		while (end < source.length && source[end] !== "]") end += source[end] === "\\" ? 2 : 1
-		return end + 1
+		let end = source[Num.increment(at)] === "^" ? Num.sum(at, 2) : Num.increment(at)
+		while (end < source.length && source[end] !== "]") end = Num.sum(end, source[end] === "\\" ? 2 : 1)
+		return Num.increment(end)
 	}
 	if (char === "(") {
 		let depth = 0
 		let end = at
 		while (end < source.length) {
 			const inner = source[end]
-			if (inner === "\\") end += 1
-			else if (inner === "[") end = atomEnd(source, end) - 1
-			else if (inner === "(") depth += 1
-			else if (inner === ")" && --depth === 0) return end + 1
-			end += 1
+			if (inner === "\\") end = Num.increment(end)
+			else if (inner === "[") end = Num.decrement(atomEnd(source, end))
+			else if (inner === "(") depth = Num.increment(depth)
+			else if (inner === ")" && (depth = Num.decrement(depth)) === 0) return Num.increment(end)
+			end = Num.increment(end)
 		}
 		return source.length
 	}
-	return at + 1
+	return Num.increment(at)
 }
 
 /** The inside of a group atom: `(a)`, `(?:a)` and `(?<name>a)` all give `a`. */
 const groupBody = (atom: string): string =>
 	Str.slice(
 		Str.startsWith("(?")(atom)
-			? Math.max(2, Option.getOrElse(Str.indexOf(atom[2] === "<" ? ">" : ":")(atom), () => -1) + 1)
+			? Num.ReducerMax.combine(
+					2,
+					Num.increment(Option.getOrElse(Str.indexOf(atom[2] === "<" ? ">" : ":")(atom), () => -1)),
+				)
 			: 1,
 		-1,
 	)(atom)
@@ -496,19 +506,19 @@ const groupBody = (atom: string): string =>
  * repetitions the `regex` crate compiles: `\w` and the worst `\p{...}` 20, `\d` 204, `.` 1048.
  */
 const ESCAPE_WEIGHTS = new Map([
-	["p", 1 / 20],
-	["P", 1 / 20],
-	["w", 1 / 20],
-	["W", 1 / 20],
-	["D", 1 / 82],
-	["d", 1 / 204],
-	["S", 1 / 544],
-	["s", 1 / 1541],
+	["p", Num.divideUnsafe(1, 20)],
+	["P", Num.divideUnsafe(1, 20)],
+	["w", Num.divideUnsafe(1, 20)],
+	["W", Num.divideUnsafe(1, 20)],
+	["D", Num.divideUnsafe(1, 82)],
+	["d", Num.divideUnsafe(1, 204)],
+	["S", Num.divideUnsafe(1, 544)],
+	["s", Num.divideUnsafe(1, 1541)],
 	["b", 0],
 	["B", 0],
 ])
-const LITERAL_WEIGHT = 1 / 10_000
-const ANY_WEIGHT = 1 / 1048
+const LITERAL_WEIGHT = Num.divideUnsafe(1, 10_000)
+const ANY_WEIGHT = Num.divideUnsafe(1, 1048)
 
 /** Code points of `\\x{..}`, `\\xHH`, `\\u{..}` and `\\uHHHH` escapes, in order. */
 const escapedCodePoints = (text: string): Array<number> =>
@@ -533,7 +543,7 @@ const hasNonAscii = (atom: string): boolean =>
 
 /** `(?i)` turns a literal into a class of its case forms; classes already hold them. */
 const atomWeight = (atom: string, ignoreCase: boolean): number => {
-	const literal = LITERAL_WEIGHT * literalBytes(atom) * (ignoreCase ? 3 : 1)
+	const literal = Num.multiply(Num.multiply(LITERAL_WEIGHT, literalBytes(atom)), ignoreCase ? 3 : 1)
 	if (Str.startsWith("\\")(atom)) return ESCAPE_WEIGHTS.get(atom[1] ?? "") ?? literal
 	if (atom === ".") return ANY_WEIGHT
 	if (!Str.startsWith("[")(atom)) return literal
@@ -546,7 +556,10 @@ const atomWeight = (atom: string, ignoreCase: boolean): number => {
 			letter === Str.toLowerCase(letter) ? Str.toUpperCase(letter) : Str.toLowerCase(letter)
 		return ESCAPE_WEIGHTS.get(negated ? complement : letter) ?? 0
 	})
-	return Math.max(negated || hasNonAscii(atom) ? ANY_WEIGHT : 1 / 3000, ...members)
+	return Num.ReducerMax.combineAll([
+		negated || hasNonAscii(atom) ? ANY_WEIGHT : Num.divideUnsafe(1, 3000),
+		...members,
+	])
 }
 
 /** Estimated share of the gateway's compiled-regex limit; copies add up, counted repeats multiply. */
@@ -557,28 +570,36 @@ export const compiledRegexWeight = (source: string, ignoreCase = false): number 
 		while (at < branch.length) {
 			const char = branch[at] ?? ""
 			if (char === "^" || char === "$") {
-				at += 1
+				at = Num.increment(at)
 				continue
 			}
 			const end = atomEnd(branch, at)
 			const atom = Str.slice(at, end)(branch)
 			const quantifier = quantifierAt(branch, end)
-			at = end + (quantifier?.length ?? 0)
+			at = Num.sum(end, quantifier?.length ?? 0)
 			const copies =
-				quantifier === null ? 1 : quantifier.max === Infinity ? quantifier.min + 1 : quantifier.max
-			weight +=
-				copies *
-				(char === "("
-					? compiledRegexWeight(groupBody(atom), ignoreCase)
-					: atomWeight(atom, ignoreCase))
+				quantifier === null
+					? 1
+					: quantifier.max === Infinity
+						? Num.increment(quantifier.min)
+						: quantifier.max
+			weight = Num.sum(
+				weight,
+				Num.multiply(
+					copies,
+					char === "("
+						? compiledRegexWeight(groupBody(atom), ignoreCase)
+						: atomWeight(atom, ignoreCase),
+				),
+			)
 		}
-		return total + weight
+		return Num.sum(total, weight)
 	})
 
 /** A regex's estimated compiled size in MiB, for the per-org budget; each costs at least 16 KiB. */
 export const regexBudgetCost = (pattern: string): number => {
 	const { source, ignoreCase } = splitRegexFlags(pattern)
-	return Math.max(compiledRegexWeight(source, ignoreCase), 1 / 64)
+	return Num.ReducerMax.combine(compiledRegexWeight(source, ignoreCase), Num.divideUnsafe(1, 64))
 }
 
 /** The atoms of one branch with their repetition; unquantified plain groups are flattened. */
@@ -587,15 +608,15 @@ const repetitions = (branch: string): Array<Repetition> => {
 	let at = 0
 	while (at < branch.length) {
 		const char = branch[at] ?? ""
-		const next = branch[at + 1] ?? ""
+		const next = branch[Num.increment(at)] ?? ""
 		if (char === "^" || char === "$" || (char === "\\" && Str.includes(next)("bBAz"))) {
-			at += char === "\\" ? 2 : 1
+			at = Num.sum(at, char === "\\" ? 2 : 1)
 			continue
 		}
 		const end = atomEnd(branch, at)
 		const atom = Str.slice(at, end)(branch)
 		const quantifier = quantifierAt(branch, end)
-		at = end + (quantifier?.length ?? 0)
+		at = Num.sum(end, quantifier?.length ?? 0)
 		if (char === "(") {
 			const body = groupBody(atom)
 			const plain = quantifier === null && topLevelBranches(body).length === 1
@@ -619,7 +640,7 @@ const repetitions = (branch: string): Array<Repetition> => {
 
 /** Characters tried against atoms to decide whether two of them can match the same text. */
 const PROBES = [
-	...Array.from({ length: 95 }, (_, index) => String.fromCharCode(32 + index)),
+	...Array.from({ length: 95 }, (_, index) => String.fromCharCode(Num.sum(32, index))),
 	...Array.from("\t\n\r  \u0085éßжΣſKİ日٣²😀́‍"),
 ]
 
@@ -641,7 +662,7 @@ export const hasAmbiguousRepetition = (pattern: string): boolean => {
 	}
 	const overlap = (left: Repetition, right: Repetition) =>
 		Arr.some(PROBES, (char) => matcher(left.atom)(char) && matcher(right.atom)(char))
-	const wide = (item: Repetition) => item.max === Infinity || item.max - item.min > 32
+	const wide = (item: Repetition) => item.max === Infinity || Num.subtract(item.max, item.min) > 32
 	return Arr.some(topLevelBranches(source), (branch) => {
 		let open: Array<Repetition> = []
 		return Arr.some(repetitions(branch), (item) => {
@@ -659,20 +680,20 @@ export const hasAmbiguousRepetition = (pattern: string): boolean => {
  */
 const hasRepeatedAssertion = (pattern: string): boolean => {
 	let inClass = false
-	for (let at = 0; at < pattern.length; at += 1) {
+	for (let at = 0; at < pattern.length; at = Num.increment(at)) {
 		const char = pattern[at]
 		const quantified = (offset: number) => {
-			const next = pattern[at + offset]
+			const next = pattern[Num.sum(at, offset)]
 			return next !== undefined && Str.includes(next)("*+?{")
 		}
 		if (char === "\\") {
-			if (!inClass && Str.includes(pattern[at + 1] ?? "")("bB") && quantified(2)) return true
-			at += 1
+			if (!inClass && Str.includes(pattern[Num.increment(at)] ?? "")("bB") && quantified(2)) return true
+			at = Num.increment(at)
 		} else if (inClass) inClass = char !== "]"
 		else if (char === "[") {
 			inClass = true
-			if (pattern[at + 1] === "^") at += 1
-			if (pattern[at + 1] === "]") at += 1
+			if (pattern[Num.increment(at)] === "^") at = Num.increment(at)
+			if (pattern[Num.increment(at)] === "]") at = Num.increment(at)
 		} else if ((char === "^" || char === "$") && quantified(1)) return true
 	}
 	return false
@@ -681,15 +702,15 @@ const hasRepeatedAssertion = (pattern: string): boolean => {
 /** True when a class starts with a literal `]` (`[]...]`, `[^]...]`), which the engines read differently. */
 const opensClassWithBracket = (source: string): boolean => {
 	let inClass = false
-	for (let at = 0; at < source.length; at += 1) {
+	for (let at = 0; at < source.length; at = Num.increment(at)) {
 		const char = source[at]
-		if (char === "\\") at += 1
+		if (char === "\\") at = Num.increment(at)
 		else if (inClass) inClass = char !== "]"
 		else if (char === "[") {
-			const next = source[at + 1] === "^" ? at + 2 : at + 1
+			const next = source[Num.increment(at)] === "^" ? Num.sum(at, 2) : Num.increment(at)
 			if (source[next] === "]") return true
 			inClass = true
-			at = next - 1
+			at = Num.decrement(next)
 		}
 	}
 	return false
@@ -822,12 +843,14 @@ const ruleRegexes = (spec: IngestRuleSpec): ReadonlyArray<string> => [
 
 /** Estimated MiB of compiled regex the rules need together; see `regexBudgetCost`. */
 export const regexBudgetUsed = (specs: ReadonlyArray<IngestRuleSpec>): number =>
-	Arr.reduce(Arr.flatMap(specs, ruleRegexes), 0, (total, pattern) => total + regexBudgetCost(pattern))
+	Arr.reduce(Arr.flatMap(specs, ruleRegexes), 0, (total, pattern) =>
+		Num.sum(total, regexBudgetCost(pattern)),
+	)
 
 const regexBudgetProblem = (specs: ReadonlyArray<IngestRuleSpec>, subject: string): string | null => {
 	const used = regexBudgetUsed(specs)
 	if (used <= INGEST_RULE_LIMITS.regexBudgetPerOrg) return null
-	const percent = Math.ceil((used / INGEST_RULE_LIMITS.regexBudgetPerOrg) * 100)
+	const percent = Math.ceil(Num.multiply(Num.divideUnsafe(used, INGEST_RULE_LIMITS.regexBudgetPerOrg), 100))
 	return `${subject} too large to compile together (${percent}% of the limit); shorten counted repeats like \\d{100} or \\w{10}, or remove patterns or regex conditions`
 }
 
@@ -896,7 +919,7 @@ export const ingestRuleProblems = (spec: IngestRuleSpec): ReadonlyArray<string> 
 		problems.push(`at most ${INGEST_RULE_LIMITS.conditionsPerRule} conditions`)
 	Arr.forEach(spec.conditions, (condition, index) => {
 		const problem = conditionProblem(condition, spec.signals)
-		if (problem !== null) problems.push(`condition ${index + 1}: ${problem}`)
+		if (problem !== null) problems.push(`condition ${Num.increment(index)}: ${problem}`)
 	})
 	const budget = regexBudgetProblem([spec], "this rule's regexes are")
 	if (budget !== null) problems.push(budget)
@@ -909,7 +932,7 @@ export const ingestRuleProblems = (spec: IngestRuleSpec): ReadonlyArray<string> 
 			problems.push(`at most ${INGEST_RULE_LIMITS.parseSteps} steps`)
 		Arr.forEach(action.steps, (step, index) => {
 			const problem = parseStepProblem(step)
-			if (problem !== null) problems.push(`step ${index + 1}: ${problem}`)
+			if (problem !== null) problems.push(`step ${Num.increment(index)}: ${problem}`)
 		})
 		return problems
 	}
@@ -921,7 +944,7 @@ export const ingestRuleProblems = (spec: IngestRuleSpec): ReadonlyArray<string> 
 			problems.push("metrics can only be dropped entirely (keep 0%)")
 		return problems
 	}
-	if (action.keys.length + action.detectors.length + action.patterns.length === 0)
+	if (Num.sum(Num.sum(action.keys.length, action.detectors.length), action.patterns.length) === 0)
 		problems.push("redact at least one key, detector or pattern")
 	if (action.keys.length > INGEST_RULE_LIMITS.keysPerRule)
 		problems.push(`at most ${INGEST_RULE_LIMITS.keysPerRule} keys`)
@@ -936,7 +959,7 @@ export const ingestRuleProblems = (spec: IngestRuleSpec): ReadonlyArray<string> 
 		problems.push(`at most ${INGEST_RULE_LIMITS.patternsPerRule} patterns`)
 	Arr.forEach(action.patterns, (pattern, index) => {
 		const problem = regexProblem(pattern)
-		if (problem !== null) problems.push(`pattern ${index + 1}: ${problem}`)
+		if (problem !== null) problems.push(`pattern ${Num.increment(index)}: ${problem}`)
 	})
 	if (action.scopes.length === 0) problems.push("pick at least one place to redact")
 	if (action.scopes.includes("body") && !spec.signals.includes("logs"))

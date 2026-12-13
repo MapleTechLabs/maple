@@ -36,6 +36,8 @@ describe("math functions", () => {
 	it("round uses floor(v*inv + 0.5)/inv, so halves round up", () => {
 		expect(values("round", [2.5, -2.5, 1.24])).toEqual([3, -2, 1])
 		expect(values("round", [1.26, 7], [0.5])).toEqual([1.5, 7])
+		expect(values("round", [1], [0])).toEqual([Number.NaN])
+		expect(values("round", [1], [Infinity])).toEqual([Number.NaN])
 	})
 
 	it("clamp, clamp_min and clamp_max", () => {

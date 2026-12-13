@@ -2,6 +2,7 @@
  * Delta and palette helpers shared by the email renderers. Markup-free: each
  * renderer feeds the parts into its own compiled fragments.
  */
+import * as Num from "effect/Number"
 import { deltaArrow, fmtDeltaAbs, type Delta } from "./weekly-digest-core"
 
 export const C = {
@@ -62,5 +63,5 @@ export function trendColor(delta: Delta): string {
 }
 
 export function rowBorder(index: number, total: number): string {
-	return index < total - 1 ? `1px solid ${C.borderSubtle}` : "none"
+	return index < Num.decrement(total) ? `1px solid ${C.borderSubtle}` : "none"
 }

@@ -1,7 +1,7 @@
 // Non-formatting helpers for the session-replay surfaces, shared by the web app
 // and the local-mode UI.
 
-import { Option, Schema, String as Str } from "effect"
+import { Number as Num, Option, Schema, String as Str } from "effect"
 import { codeUnitAt } from "@maple/strings"
 
 const decodeUrl = Schema.decodeUnknownOption(Schema.URLFromString)
@@ -28,8 +28,9 @@ const AVATAR_GRADIENTS: readonly [string, ...string[]] = [
 /** Deterministic avatar gradient for a session, keyed by a stable seed. */
 export function gradientFor(seed: string): string {
 	let hash = 0
-	for (let i = 0; i < seed.length; i++) hash = (hash * 31 + codeUnitAt(seed, i)) >>> 0
-	return AVATAR_GRADIENTS[hash % AVATAR_GRADIENTS.length] ?? AVATAR_GRADIENTS[0]
+	for (let i = 0; i < seed.length; i = Num.increment(i))
+		hash = Num.sum(Num.multiply(hash, 31), codeUnitAt(seed, i)) >>> 0
+	return AVATAR_GRADIENTS[Num.remainder(hash, AVATAR_GRADIENTS.length)] ?? AVATAR_GRADIENTS[0]
 }
 
 /** `true` for handheld device-type strings as reported by the browser SDK. */

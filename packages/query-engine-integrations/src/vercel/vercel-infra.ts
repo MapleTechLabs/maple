@@ -5,6 +5,7 @@
 // a request when it carries `http.request.method`. The trace drain's spans keep
 // Vercel's own resource attributes (`vercel.projectId`).
 
+import * as Num from "effect/Number"
 import * as CH from "@maple-dev/effect-orm/expr"
 import { from, param, type ColumnAccessor } from "@maple-dev/effect-orm/clickhouse"
 import * as Datasources from "@maple/domain/tinybird/datasources"
@@ -46,7 +47,7 @@ const isRequest = ($: LogColumns) => $.LogAttributes.get("http.request.method").
 const statusCode = ($: LogColumns) => CH.toUInt16OrZero($.LogAttributes.get("http.response.status_code"))
 
 const requestsInClass = ($: LogColumns, low: number) =>
-	CH.countIf(isRequest($).and(statusCode($).between(low, low + 99)))
+	CH.countIf(isRequest($).and(statusCode($).between(low, Num.sum(low, 99))))
 
 const vercelLogsWhere = ($: LogColumns) => [
 	$.OrgId.eq(orgIdParam),

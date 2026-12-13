@@ -1,4 +1,4 @@
-import { Array as Arr } from "effect"
+import { Number as Num, Array as Arr } from "effect"
 import { describe, expect, it } from "vitest"
 import type { Link } from "./board"
 import { type Cell, cellToPoint, HEX_SIZE, type Point } from "./hex"
@@ -47,12 +47,12 @@ describe("networkOf", () => {
 	it("tells each tile which ways its roads and railways leave", () => {
 		const { corridors } = networkOf(links, cells, null)
 		// `b` has a road east and a road west; `a` has its road east and a track to a corner.
-		expect(Arr.map(corridors.get("b") ?? [], (angle) => Math.round((angle * 180) / Math.PI))).toEqual([
+		expect(Arr.map(corridors.get("b") ?? [], (angle) => Num.round((angle * 180) / Math.PI, 0))).toEqual([
 			180, 0,
 		])
 		const [road, rail] = corridors.get("a") ?? []
 		expect(road).toBeCloseTo(0)
-		expect(Math.abs(Math.round(((rail ?? 0) * 180) / Math.PI))).toBe(30)
+		expect(Math.abs(Num.round(((rail ?? 0) * 180) / Math.PI, 0))).toBe(30)
 	})
 
 	it("leaves a tile in hand out, with every link that touches it", () => {

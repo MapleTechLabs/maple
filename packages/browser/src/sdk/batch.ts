@@ -60,8 +60,11 @@ export class BatchQueue<T> {
 	shutdown(): Promise<void> {
 		this.shutdownPromise ??= Promise.resolve().then(async () => {
 			if (this.listening) document.removeEventListener("visibilitychange", this.onHidden)
-			await this.flushAll()
-			await this.exporter.shutdown()
+			try {
+				await this.flushAll()
+			} finally {
+				await this.exporter.shutdown()
+			}
 		})
 		return this.shutdownPromise
 	}
@@ -77,13 +80,13 @@ export class BatchQueue<T> {
 		this.clearTimer()
 		if (this.queue.length === 0) return Promise.resolve()
 		const batch = this.queue.splice(0, MAX_BATCH)
+		let timer: ReturnType<typeof setTimeout> | undefined
 		const exported = new Promise<void>((resolve, reject) => {
-			const timer = setTimeout(() => reject(new Error("Timeout")), EXPORT_TIMEOUT_MS)
+			timer = setTimeout(() => reject(new Error("Timeout")), EXPORT_TIMEOUT_MS)
 			// The exporter's own request must not be traced.
 			const run = (): void =>
 				context.with(suppressTracing(context.active()), () =>
 					this.exporter.export(batch, (result) => {
-						clearTimeout(timer)
 						if (result.code === ExportResultCode.SUCCESS) resolve()
 						else reject(result.error ?? new Error("export failed"))
 					}),
@@ -92,18 +95,12 @@ export class BatchQueue<T> {
 			// microtask later, as the OTel logs processor did, so a page's exit flush
 			// sends its spans first and the logs take the keepalive room they leave.
 			if (this.strict) run()
-			else {
-				// An exporter that throws (a cyclic log body) fails this export now, as one that reports failure.
-				Promise.resolve()
-					.then(run)
-					.catch((error: unknown) => {
-						clearTimeout(timer)
-						reject(error)
-					})
-			}
+			else Promise.resolve().then(run).catch(reject)
 		})
 		this.inflight.add(exported)
 		const settled = (): void => {
+			// A synchronous serialization failure never invokes the exporter callback.
+			clearTimeout(timer)
 			this.inflight.delete(exported)
 		}
 		exported.then(settled, settled)

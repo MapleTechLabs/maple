@@ -1,7 +1,7 @@
 import type { SessionTag } from "@maple/domain/query-engine"
 import type { SessionRow } from "../../pages/replays/session-row"
 import type { ReplaysFacets } from "../../queries/replays-list"
-import { Array as Arr, String as Str } from "effect"
+import { DateTime, Number as Num, Array as Arr, String as Str } from "effect"
 
 // The replays list fixture: a real day of the
 // dogfood org: mostly bots, bounces and idle tabs, plus an errored bot and a live bounce.
@@ -176,15 +176,16 @@ const FIXTURES: ReadonlyArray<Fixture> = [
 
 /** `buildRows`: the fixture placed relative to the lab's clock. */
 export const labSessions = (nowMs: number): ReadonlyArray<SessionRow> => {
-	const iso = (ms: number) => Str.replace("Z", "")(Str.replace("T", " ")(new Date(ms).toISOString()))
+	const iso = (ms: number) =>
+		Str.replace("Z", "")(Str.replace("T", " ")(DateTime.formatIso(DateTime.makeUnsafe(ms))))
 	return Arr.map(FIXTURES, ({ minutesAgo, ...fixture }, index) => {
-		const start = nowMs - minutesAgo * 60_000
+		const start = Num.subtract(nowMs, Num.multiply(minutesAgo, 60_000))
 		return {
 			...BASE,
 			...fixture,
-			sessionId: `${(0x3d7f797c + index * 0x1f3a1).toString(16)}-lab`,
+			sessionId: `${Num.sum(0x3d7f797c, Num.multiply(index, 0x1f3a1)).toString(16)}-lab`,
 			startTime: iso(start),
-			lastActivityAt: iso(start + (fixture.durationMs ?? 0)),
+			lastActivityAt: iso(Num.sum(start, fixture.durationMs ?? 0)),
 		}
 	})
 }
@@ -208,7 +209,7 @@ export const LAB_FACETS: ReplaysFacets = {
 		item("/service-map", 37),
 		item("/blog/react-to-foldkit/", 30),
 		item("/alerts", 18),
-		...Arr.makeBy(155, (i) => item(`/docs/page-${i}`, 17 - (i % 17))),
+		...Arr.makeBy(155, (i) => item(`/docs/page-${i}`, Num.subtract(17, Num.remainder(i, 17)))),
 	],
 	services: [item("maple-landing", 385), item("maple-web", 299), item("maple-ios", 45)],
 	browsers: [

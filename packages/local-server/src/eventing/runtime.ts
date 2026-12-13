@@ -1,5 +1,6 @@
 // BOUNDARY-FILE: activation candidates and decoded OTLP bodies arrive unparsed; this runtime decodes them.
 import {
+	Number as Num,
 	Context,
 	DateTime,
 	Duration,
@@ -322,7 +323,7 @@ export class LocalEventingRuntime extends Context.Service<LocalEventingRuntime, 
 									activeSourceKinds: new Set(
 										Arr.map(activation.next, ({ sourceKind }) => sourceKind),
 									),
-									generation: state.generation + 1,
+									generation: Num.increment(state.generation),
 								} satisfies RegistryState,
 							]),
 			)

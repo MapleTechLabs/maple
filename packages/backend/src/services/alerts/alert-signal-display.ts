@@ -75,6 +75,7 @@ const PRODUCT_EVENTS_AGGREGATION_LABELS = new Map([
 const tracesAggregationUnit = (aggregation: string): SignalUnit => {
 	if (Str.endsWith("_duration")(aggregation)) return "ms"
 	if (aggregation === "error_rate") return "ratio"
+	if (aggregation === "apdex") return "apdex"
 	if (aggregation === "count") return "count"
 	return "plain"
 }
@@ -83,7 +84,7 @@ const tracesAggregationUnit = (aggregation: string): SignalUnit => {
 const humanize = (value: string): string => {
 	const words = Str.trim(Str.replace(/[_-]+/g, " ")(value))
 	if (words.length === 0) return "Signal"
-	return Str.toUpperCase(Str.slice(0, 1)(words)) + Str.slice(1)(words)
+	return `${Str.toUpperCase(Str.slice(0, 1)(words))}${Str.slice(1)(words)}`
 }
 
 const call = (fn: string, arg: string | undefined): string =>

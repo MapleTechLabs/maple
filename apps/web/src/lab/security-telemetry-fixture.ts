@@ -1,15 +1,16 @@
 import type { Exposure, Runtimes } from "../pages/security/telemetry/derive"
-import { Array as Arr } from "effect"
+import { Number as Num, DateTime, Array as Arr } from "effect"
 
 // Fixtures for the Security Center's Exposure and Runtimes tabs, for `/lab/security` and the page's
 // scene tests. Built relative to `now` so relative times read the same.
 
 const MINUTE = 60_000
-const HOUR = 60 * MINUTE
-const DAY = 24 * HOUR
-const SIX_HOURS = 6 * HOUR
+const HOUR = Num.multiply(60, MINUTE)
+const DAY = Num.multiply(24, HOUR)
+const SIX_HOURS = Num.multiply(6, HOUR)
 
-const at = (nowMs: number, agoMs: number): string => new Date(nowMs - agoMs).toISOString()
+const at = (nowMs: number, agoMs: number): string =>
+	DateTime.formatIso(DateTime.makeUnsafe(Num.subtract(nowMs, agoMs)))
 
 export const SAMPLE_TRACE_ID = "4bf92f3577b34da6a3ce929d0e0e4736"
 
@@ -31,7 +32,7 @@ export const catchAllExposureOf = (nowMs: number): Exposure => {
 				inPath: 30,
 				answered: 30,
 				sources: 3,
-				lastSeen: at(nowMs, 20 * MINUTE),
+				lastSeen: at(nowMs, Num.multiply(20, MINUTE)),
 			})),
 		],
 		exposed: [
@@ -43,7 +44,7 @@ export const catchAllExposureOf = (nowMs: number): Exposure => {
 				signature: "/.env",
 				httpStatus: 200,
 				requests: 30,
-				lastSeen: at(nowMs, 20 * MINUTE),
+				lastSeen: at(nowMs, Num.multiply(20, MINUTE)),
 				sampleTraceId: SAMPLE_TRACE_ID,
 			},
 		],
@@ -59,7 +60,7 @@ export const exposureOf = (nowMs: number): Exposure => ({
 			inPath: 412,
 			answered: 0,
 			sources: 9,
-			lastSeen: at(nowMs, 12 * MINUTE),
+			lastSeen: at(nowMs, Num.multiply(12, MINUTE)),
 		},
 		{
 			signature: "/.env",
@@ -68,7 +69,7 @@ export const exposureOf = (nowMs: number): Exposure => ({
 			inPath: 120,
 			answered: 120,
 			sources: 4,
-			lastSeen: at(nowMs, 2 * HOUR),
+			lastSeen: at(nowMs, Num.multiply(2, HOUR)),
 		},
 		{
 			signature: "/.git/",
@@ -77,7 +78,7 @@ export const exposureOf = (nowMs: number): Exposure => ({
 			inPath: 96,
 			answered: 0,
 			sources: 5,
-			lastSeen: at(nowMs, 3 * HOUR),
+			lastSeen: at(nowMs, Num.multiply(3, HOUR)),
 		},
 		{
 			signature: "/.aws/",
@@ -86,7 +87,7 @@ export const exposureOf = (nowMs: number): Exposure => ({
 			inPath: 41,
 			answered: 0,
 			sources: 3,
-			lastSeen: at(nowMs, 5 * HOUR),
+			lastSeen: at(nowMs, Num.multiply(5, HOUR)),
 		},
 		{
 			signature: "/id_rsa",
@@ -104,7 +105,7 @@ export const exposureOf = (nowMs: number): Exposure => ({
 			inPath: 33,
 			answered: 2,
 			sources: 2,
-			lastSeen: at(nowMs, 40 * MINUTE),
+			lastSeen: at(nowMs, Num.multiply(40, MINUTE)),
 		},
 		{
 			signature: "../",
@@ -113,7 +114,7 @@ export const exposureOf = (nowMs: number): Exposure => ({
 			inPath: 18,
 			answered: 0,
 			sources: 2,
-			lastSeen: at(nowMs, 2 * DAY),
+			lastSeen: at(nowMs, Num.multiply(2, DAY)),
 		},
 		{
 			signature: "/wp-login.php",
@@ -122,7 +123,7 @@ export const exposureOf = (nowMs: number): Exposure => ({
 			inPath: 210,
 			answered: 210,
 			sources: 6,
-			lastSeen: at(nowMs, 30 * MINUTE),
+			lastSeen: at(nowMs, Num.multiply(30, MINUTE)),
 		},
 		{
 			signature: "/xmlrpc.php",
@@ -131,7 +132,7 @@ export const exposureOf = (nowMs: number): Exposure => ({
 			inPath: 64,
 			answered: 64,
 			sources: 3,
-			lastSeen: at(nowMs, 4 * HOUR),
+			lastSeen: at(nowMs, Num.multiply(4, HOUR)),
 		},
 		{
 			signature: "",
@@ -140,7 +141,7 @@ export const exposureOf = (nowMs: number): Exposure => ({
 			inPath: 0,
 			answered: 602,
 			sources: 5,
-			lastSeen: at(nowMs, 8 * MINUTE),
+			lastSeen: at(nowMs, Num.multiply(8, MINUTE)),
 		},
 	],
 	exposed: [
@@ -151,7 +152,7 @@ export const exposureOf = (nowMs: number): Exposure => ({
 			signature: "/.env",
 			httpStatus: 200,
 			requests: 120,
-			lastSeen: at(nowMs, 2 * HOUR),
+			lastSeen: at(nowMs, Num.multiply(2, HOUR)),
 			sampleTraceId: SAMPLE_TRACE_ID,
 		},
 		{
@@ -161,7 +162,7 @@ export const exposureOf = (nowMs: number): Exposure => ({
 			signature: "/actuator/env",
 			httpStatus: 200,
 			requests: 2,
-			lastSeen: at(nowMs, 40 * MINUTE),
+			lastSeen: at(nowMs, Num.multiply(40, MINUTE)),
 			sampleTraceId: "0af7651916cd43dd8448eb211c80319c",
 		},
 	],
@@ -172,7 +173,7 @@ export const exposureOf = (nowMs: number): Exposure => ({
 			signatures: 0,
 			scanner: "ARTEX",
 			userAgent: "artex-enrich/1.0",
-			lastSeen: at(nowMs, 20 * MINUTE),
+			lastSeen: at(nowMs, Num.multiply(20, MINUTE)),
 			stages: [],
 			agent: "ARTEX",
 		},
@@ -182,7 +183,7 @@ export const exposureOf = (nowMs: number): Exposure => ({
 			signatures: 1,
 			scanner: "ZGrab",
 			userAgent: "Mozilla/5.0 zgrab/0.x",
-			lastSeen: at(nowMs, 8 * MINUTE),
+			lastSeen: at(nowMs, Num.multiply(8, MINUTE)),
 			stages: [],
 		},
 		{
@@ -192,7 +193,7 @@ export const exposureOf = (nowMs: number): Exposure => ({
 			scanner: "",
 			userAgent:
 				"Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36",
-			lastSeen: at(nowMs, 12 * MINUTE),
+			lastSeen: at(nowMs, Num.multiply(12, MINUTE)),
 			stages: ["sweep", "exploit", "persisted"],
 		},
 		{
@@ -202,7 +203,7 @@ export const exposureOf = (nowMs: number): Exposure => ({
 			scanner: "Nuclei",
 			userAgent:
 				"Mozilla/5.0 (compatible; Nuclei - Open-source project (github.com/projectdiscovery/nuclei))",
-			lastSeen: at(nowMs, 30 * MINUTE),
+			lastSeen: at(nowMs, Num.multiply(30, MINUTE)),
 			stages: ["sweep"],
 		},
 		{
@@ -211,7 +212,7 @@ export const exposureOf = (nowMs: number): Exposure => ({
 			signatures: 2,
 			scanner: "Censys",
 			userAgent: "Mozilla/5.0 (compatible; CensysInspect/1.1; +https://about.censys.io/)",
-			lastSeen: at(nowMs, 2 * HOUR),
+			lastSeen: at(nowMs, Num.multiply(2, HOUR)),
 			stages: [],
 		},
 		{
@@ -220,21 +221,24 @@ export const exposureOf = (nowMs: number): Exposure => ({
 			signatures: 2,
 			scanner: "ffuf",
 			userAgent: "Fuzz Faster U Fool v2.1.0-dev",
-			lastSeen: at(nowMs, 2 * DAY),
+			lastSeen: at(nowMs, Num.multiply(2, DAY)),
 			stages: [],
 		},
 	],
 	timeline: Arr.map(
 		Arr.filter(
 			Array.from({ length: 28 }, (_, index) => index),
-			(index) => index % 3 !== 1,
+			(index) => Num.remainder(index, 3) !== 1,
 		),
 		(index) => {
-			const bucket = Math.floor(nowMs / SIX_HOURS) * SIX_HOURS - (27 - index) * SIX_HOURS
+			const bucket = Num.subtract(
+				Num.multiply(Math.floor(Num.divideUnsafe(nowMs, SIX_HOURS)), SIX_HOURS),
+				Num.multiply(Num.subtract(27, index), SIX_HOURS),
+			)
 			return {
-				bucket: new Date(bucket).toISOString(),
-				requests: 20 + ((index * 37) % 90),
-				answered: (index * 11) % 20,
+				bucket: DateTime.formatIso(DateTime.makeUnsafe(bucket)),
+				requests: Num.sum(20, Num.remainder(Num.multiply(index, 37), 90)),
+				answered: Num.remainder(Num.multiply(index, 11), 20),
 			}
 		},
 	),
@@ -253,7 +257,7 @@ export const runtimesOf = (nowMs: number): Runtimes => ({
 			sdkName: "@microlabs/otel-cf-workers",
 			sdkVersion: "1.0.0",
 			spans: 90_000,
-			lastSeen: at(nowMs, 2 * MINUTE),
+			lastSeen: at(nowMs, Num.multiply(2, MINUTE)),
 		},
 		{
 			service: "billing-worker",
@@ -265,7 +269,7 @@ export const runtimesOf = (nowMs: number): Runtimes => ({
 			sdkName: "opentelemetry",
 			sdkVersion: "1.27.0",
 			spans: 12_000,
-			lastSeen: at(nowMs, 5 * MINUTE),
+			lastSeen: at(nowMs, Num.multiply(5, MINUTE)),
 		},
 		{
 			service: "payments",
@@ -289,7 +293,7 @@ export const runtimesOf = (nowMs: number): Runtimes => ({
 			sdkName: "opentelemetry",
 			sdkVersion: "1.31.0",
 			spans: 31_000,
-			lastSeen: at(nowMs, 3 * MINUTE),
+			lastSeen: at(nowMs, Num.multiply(3, MINUTE)),
 		},
 		{
 			service: "checkout-api",
@@ -313,7 +317,7 @@ export const runtimesOf = (nowMs: number): Runtimes => ({
 			sdkName: "opentelemetry",
 			sdkVersion: "1.42.1",
 			spans: 22_000,
-			lastSeen: at(nowMs, 4 * MINUTE),
+			lastSeen: at(nowMs, Num.multiply(4, MINUTE)),
 		},
 		{
 			service: "search",
@@ -325,7 +329,7 @@ export const runtimesOf = (nowMs: number): Runtimes => ({
 			sdkName: "",
 			sdkVersion: "",
 			spans: 4_000,
-			lastSeen: at(nowMs, 20 * MINUTE),
+			lastSeen: at(nowMs, Num.multiply(20, MINUTE)),
 		},
 		{
 			service: "notifications",
@@ -337,7 +341,7 @@ export const runtimesOf = (nowMs: number): Runtimes => ({
 			sdkName: "opentelemetry",
 			sdkVersion: "1.27.0",
 			spans: 2_000,
-			lastSeen: at(nowMs, 9 * MINUTE),
+			lastSeen: at(nowMs, Num.multiply(9, MINUTE)),
 		},
 		{
 			service: "realtime",
@@ -349,7 +353,7 @@ export const runtimesOf = (nowMs: number): Runtimes => ({
 			sdkName: "opentelemetry",
 			sdkVersion: "1.26.0",
 			spans: 8_000,
-			lastSeen: at(nowMs, 6 * MINUTE),
+			lastSeen: at(nowMs, Num.multiply(6, MINUTE)),
 		},
 		{
 			service: "scraper",
@@ -361,7 +365,7 @@ export const runtimesOf = (nowMs: number): Runtimes => ({
 			sdkName: "@maple-dev/effect-sdk",
 			sdkVersion: "0.9.0",
 			spans: 26_000,
-			lastSeen: at(nowMs, 2 * MINUTE),
+			lastSeen: at(nowMs, Num.multiply(2, MINUTE)),
 		},
 		// Upgraded off the vulnerable Bun three hours ago: the old version is history, not a finding.
 		{
@@ -374,7 +378,7 @@ export const runtimesOf = (nowMs: number): Runtimes => ({
 			sdkName: "@maple-dev/effect-sdk",
 			sdkVersion: "0.9.0",
 			spans: 70_000,
-			lastSeen: at(nowMs, 3 * HOUR),
+			lastSeen: at(nowMs, Num.multiply(3, HOUR)),
 		},
 		{
 			service: "crawler",
@@ -386,7 +390,7 @@ export const runtimesOf = (nowMs: number): Runtimes => ({
 			sdkName: "@maple-dev/effect-sdk",
 			sdkVersion: "0.9.0",
 			spans: 9_000,
-			lastSeen: at(nowMs, 4 * MINUTE),
+			lastSeen: at(nowMs, Num.multiply(4, MINUTE)),
 		},
 	],
 	// Java is absent: its release data could not be read.

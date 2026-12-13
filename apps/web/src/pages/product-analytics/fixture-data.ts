@@ -1,5 +1,5 @@
 // The product analytics pages' fixture data, shared by the parity baselines, the tests and the lab.
-import { Array as Arr } from "effect"
+import { Number as Num, Array as Arr } from "effect"
 import type { FunnelStep } from "@maple/query-model"
 import type {
 	AttributeKeyRow,
@@ -28,12 +28,12 @@ export const EVENTS: ReadonlyArray<EventRow> = [
 
 export const PREVIOUS: ReadonlyArray<EventRow> = Arr.map(EVENTS, (row) => ({
 	...row,
-	count: Math.round(row.count * 0.89),
+	count: Num.round(Num.multiply(row.count, 0.89), 0),
 }))
 
 const MINUTE = 60_000
-const HOUR = 60 * MINUTE
-const DAY = 24 * HOUR
+const HOUR = Num.multiply(60, MINUTE)
+const DAY = Num.multiply(24, HOUR)
 
 // The leavers agree with PATHS below: nobody leaves by a route the paths chart does not draw.
 export const FUNNEL: ReadonlyArray<FunnelRow> = [
@@ -41,10 +41,10 @@ export const FUNNEL: ReadonlyArray<FunnelRow> = [
 	{
 		name: "signup_completed",
 		value: 742,
-		p50Ms: 3 * MINUTE,
-		p90Ms: 24 * MINUTE,
-		sinceStartP50Ms: 3 * MINUTE,
-		sinceStartP90Ms: 24 * MINUTE,
+		p50Ms: Num.multiply(3, MINUTE),
+		p90Ms: Num.multiply(24, MINUTE),
+		sinceStartP50Ms: Num.multiply(3, MINUTE),
+		sinceStartP90Ms: Num.multiply(24, MINUTE),
 		leavers: [
 			{ name: "docs_opened", count: 210 },
 			{ name: "", count: 152 },
@@ -55,10 +55,10 @@ export const FUNNEL: ReadonlyArray<FunnelRow> = [
 	{
 		name: "onboarding_connected",
 		value: 388,
-		p50Ms: 112 * MINUTE,
-		p90Ms: 26 * HOUR,
-		sinceStartP50Ms: 2 * HOUR,
-		sinceStartP90Ms: 27 * HOUR,
+		p50Ms: Num.multiply(112, MINUTE),
+		p90Ms: Num.multiply(26, HOUR),
+		sinceStartP50Ms: Num.multiply(2, HOUR),
+		sinceStartP90Ms: Num.multiply(27, HOUR),
 		leavers: [
 			{ name: "dashboard_viewed", count: 130 },
 			{ name: "onboarding_viewed", count: 96 },
@@ -69,10 +69,10 @@ export const FUNNEL: ReadonlyArray<FunnelRow> = [
 	{
 		name: "plan_started",
 		value: 61,
-		p50Ms: 2 * DAY + 3 * HOUR,
-		p90Ms: 6 * DAY,
-		sinceStartP50Ms: 2 * DAY + 6 * HOUR,
-		sinceStartP90Ms: 6 * DAY + 8 * HOUR,
+		p50Ms: Num.sum(Num.multiply(2, DAY), Num.multiply(3, HOUR)),
+		p90Ms: Num.multiply(6, DAY),
+		sinceStartP50Ms: Num.sum(Num.multiply(2, DAY), Num.multiply(6, HOUR)),
+		sinceStartP90Ms: Num.sum(Num.multiply(6, DAY), Num.multiply(8, HOUR)),
 		leavers: [
 			{ name: "dashboard_created", count: 140 },
 			{ name: "alert_created", count: 58 },
@@ -193,7 +193,7 @@ export const BREAKDOWNS: Breakdowns = {
 }
 
 /** A paid plan starts days after signup, so the fixture funnel runs with the 7-day window. */
-export const WITHIN_SECONDS = 7 * 24 * 3600
+export const WITHIN_SECONDS = Num.multiply(Num.multiply(7, 24), 3600)
 
 export const SIGNUP_TO_PAID: ReadonlyArray<FunnelStep> = Arr.map(FUNNEL, (row) => ({
 	kind: "event",

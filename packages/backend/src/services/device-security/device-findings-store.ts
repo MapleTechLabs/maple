@@ -12,7 +12,7 @@ import {
 } from "@maple/db/tables"
 import type { DeviceSourceKind } from "@maple/domain/device-security"
 import type { DeviceSource, IntegrationsPersistenceError, OrgId } from "@maple/domain/http"
-import { Array as Arr, Effect, Order } from "effect"
+import { Number as Num, Array as Arr, Effect, Order } from "effect"
 
 export interface DeviceFindingsScope {
 	readonly orgId: OrgId
@@ -35,7 +35,7 @@ export interface DeviceFindingsSnapshot {
 }
 
 /** How long a partial read keeps a CVE it did not reach before taking it as gone. */
-const UNREACHED_KEPT_MS = 24 * 60 * 60_000
+const UNREACHED_KEPT_MS = Num.multiply(Num.multiply(24, 60), 60_000)
 
 /** Rows per INSERT: Postgres binds at most 65535 values a statement, and effect-orm never splits. */
 const ROWS_PER_INSERT = 1_000
@@ -122,7 +122,9 @@ export const replaceDeviceFindings = (
 				$.orgId.eq(scope.orgId),
 				$.source.eq(scope.source),
 				$.connectionId.eq(scope.connectionId),
-				$.lastSeenAt.lt(snapshot.vulnerabilitiesComplete ? now : now - UNREACHED_KEPT_MS),
+				$.lastSeenAt.lt(
+					snapshot.vulnerabilitiesComplete ? now : Num.subtract(now, UNREACHED_KEPT_MS),
+				),
 			]),
 		)
 	})

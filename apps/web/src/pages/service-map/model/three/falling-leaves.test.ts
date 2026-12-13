@@ -1,4 +1,4 @@
-import { Array as Arr } from "effect"
+import { Number as Num, Array as Arr } from "effect"
 import { describe, expect, it } from "vitest"
 import type { District } from "./spatial-layout"
 import { groundAt, type LeafWorld, leafPose } from "./falling-leaves"
@@ -24,7 +24,7 @@ const zoneAt = (x: number): District => ({
 
 const LEAVES = Arr.makeBy(36, (i) => i)
 const FRAME = 1 / 60
-const frames = (seconds: number) => Arr.makeBy(Math.round(seconds / FRAME), (n) => n * FRAME)
+const frames = (seconds: number) => Arr.makeBy(Num.round(seconds / FRAME, 0), (n) => n * FRAME)
 
 describe("leafPose", () => {
 	it("never jumps between frames while visible: no leaf pops from the ground back to the crown", () => {

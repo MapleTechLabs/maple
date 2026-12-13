@@ -7,6 +7,7 @@
 // line), longer code is split into nowrap pieces at its separators, text
 // fences get one nowrap span per word, and table cells and headers get
 // sizing classes the docs CSS reads.
+import * as Num from "effect/Number"
 const SHORT_CODE = 30
 const SHORT_CELL = 12
 const SHORT_HEADER_WORDS = 3
@@ -124,9 +125,14 @@ const markProseColumn = (table) => {
 	const headers = rows.length ? elementsOf(rows[0], "th") : []
 	const lengths = headers.map((_, i) => {
 		const cells = rows.map((row) => elementsOf(row, "td")[i]).filter(Boolean)
-		return cells.length ? cells.reduce((sum, cell) => sum + textOf(cell).length, 0) / cells.length : 0
+		return cells.length
+			? Num.divideUnsafe(
+					cells.reduce((sum, cell) => Num.sum(sum, textOf(cell).length), 0),
+					cells.length,
+				)
+			: 0
 	})
-	const widest = lengths.indexOf(Math.max(...lengths))
+	const widest = lengths.indexOf(Num.ReducerMax.combineAll(lengths))
 	if (headers.length > 2 && lengths[widest] > 40) addClass(headers[widest], "is-prose")
 }
 
@@ -145,14 +151,14 @@ const alignRepeatedTables = (tables) => {
 		const columns = elementsOf(group[0], "th").length
 		const cellText = (row, i) => textOf(row.children.filter((c) => c.type === "element")[i] ?? text(""))
 		const longest = Array.from({ length: columns }, (_, i) =>
-			Math.max(
+			Num.ReducerMax.combineAll([
 				8,
 				...group.flatMap((table) =>
-					elementsOf(table, "tr").map((row) => Math.min(60, cellText(row, i).length)),
+					elementsOf(table, "tr").map((row) => Num.ReducerMin.combine(60, cellText(row, i).length)),
 				),
-			),
+			]),
 		)
-		const total = longest.reduce((sum, n) => sum + n, 0)
+		const total = longest.reduce((sum, n) => Num.sum(sum, n), 0)
 		for (const table of group) {
 			table.children.unshift(
 				el(
@@ -160,7 +166,9 @@ const alignRepeatedTables = (tables) => {
 					undefined,
 					longest.map((n) => ({
 						...el("col"),
-						properties: { style: `width:${((n / total) * 100).toFixed(1)}%` },
+						properties: {
+							style: `width:${Num.multiply(Num.divideUnsafe(n, total), 100).toFixed(1)}%`,
+						},
 					})),
 				),
 			)

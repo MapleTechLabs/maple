@@ -1,4 +1,4 @@
-import { Array as Arr } from "effect"
+import { Number as Num, Array as Arr } from "effect"
 import type { SparklinePoint } from "../../queries/metrics"
 import type { MetricRow } from "./shared"
 
@@ -52,8 +52,16 @@ export const gridPages = (
 	visiblePages: number,
 ): ReadonlyArray<ReadonlyArray<PreviewEntry>> =>
 	Array.from(
-		{ length: Math.ceil(Math.min(visiblePages * PAGE_SIZE, entries.length) / PAGE_SIZE) },
-		(_, page) => entries.slice(page * PAGE_SIZE, page * PAGE_SIZE + PAGE_SIZE),
+		{
+			length: Math.ceil(
+				Num.divideUnsafe(
+					Num.ReducerMin.combine(Num.multiply(visiblePages, PAGE_SIZE), entries.length),
+					PAGE_SIZE,
+				),
+			),
+		},
+		(_, page) =>
+			entries.slice(Num.multiply(page, PAGE_SIZE), Num.sum(Num.multiply(page, PAGE_SIZE), PAGE_SIZE)),
 	)
 
 export const namesOfType = (
