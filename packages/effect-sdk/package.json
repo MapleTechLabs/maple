@@ -70,6 +70,7 @@
 	"devDependencies": {
 		"@effect/vitest": "catalog:effect",
 		"@maple/browser-session": "workspace:*",
+		"@maple/oracle": "workspace:*",
 		"@maple/sdk-core": "workspace:*",
 		"@types/node": "catalog:tooling",
 		"effect": "catalog:effect",
