@@ -1,5 +1,5 @@
 import { beforeAll, describe, expect, it } from "@effect/vitest"
-import { Array as Arr, Effect, Exit, Option, Redacted } from "effect"
+import { DateTime as DT, Array as Arr, Effect, Exit, Option, Redacted } from "effect"
 import { Base64 } from "effect/encoding"
 import { FetchHttpClient, HttpClient, HttpClientRequest } from "effect/http"
 import { DEFAULT_LIMITS } from "../../limits"
@@ -36,7 +36,7 @@ const as = (user: string, password: string) => ({
 const reader = as("reader", "readerpw")
 const writer = as("writer", "writerpw")
 const roProfile = as("roprofile", "ropw")
-const now = Date.now()
+const now = DT.nowUnsafe().epochMilliseconds
 const request = {
 	window: { startMs: now - 86_400_000, endMs: now + 60_000, granularitySeconds: 3600 },
 	limits: DEFAULT_LIMITS.interactive,

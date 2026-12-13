@@ -14,7 +14,7 @@ import {
 	SPAN_CALL,
 	STRING_LITERAL,
 } from "./diff"
-import { Array as Arr, Option, String as Str } from "effect"
+import { Number as Num, Array as Arr, Option, String as Str } from "effect"
 
 export type PrivacyKind = "secret" | "government_id" | "payment" | "contact" | "network" | "payload"
 
@@ -230,11 +230,15 @@ const lastMatch = (words: ReadonlyArray<string>) => {
 		)
 			best = { kind, start, end }
 	}
-	for (let start = 0; start < words.length; start++) {
+	for (let start = 0; start < words.length; start = Num.increment(start)) {
 		for (const span of [3, 2])
-			if (start + span <= words.length)
-				consider(COMPOUNDS.get(Arr.join(words.slice(start, start + span), "")), start, start + span)
-		consider(WORDS.get(words[start] ?? ""), start, start + 1)
+			if (Num.sum(start, span) <= words.length)
+				consider(
+					COMPOUNDS.get(Arr.join(words.slice(start, Num.sum(start, span)), "")),
+					start,
+					Num.sum(start, span),
+				)
+		consider(WORDS.get(words[start] ?? ""), start, Num.increment(start))
 	}
 	return best
 }
@@ -281,12 +285,13 @@ const CARD_CANDIDATE = /\b(?:\d[ -]?){13,19}\b/g
 const CARD_ISSUER = /^(?:4|5[1-5]|2[2-7]|3[47]|6011|65)/
 
 const luhn = (digits: string): boolean =>
-	Arr.reduce(Array.from(digits).reverse(), 0, (sum, char, i) => {
-		const doubled = Number(char) * (i % 2 === 1 ? 2 : 1)
-		return sum + (doubled > 9 ? doubled - 9 : doubled)
-	}) %
-		10 ===
-	0
+	Num.remainder(
+		Arr.reduce(Array.from(digits).reverse(), 0, (sum, char, i) => {
+			const doubled = Num.multiply(Number(char), Num.remainder(i, 2) === 1 ? 2 : 1)
+			return Num.sum(sum, doubled > 9 ? Num.subtract(doubled, 9) : doubled)
+		}),
+		10,
+	) === 0
 
 const hasCardNumber = (text: string): boolean =>
 	Arr.some([...Str.matchAll(CARD_CANDIDATE)(text)], (match) => {
@@ -325,8 +330,11 @@ const blankLiterals = (text: string) => {
 	const code = text.replace(
 		STRING_LITERAL,
 		(whole: string, quote: string, value: string, offset: number) => {
-			const before = Str.slice(Math.max(0, offset - 200), offset)(text)
-			const after = Str.slice(offset + whole.length, offset + whole.length + 4)(text)
+			const before = Str.slice(Num.ReducerMax.combine(0, Num.subtract(offset, 200)), offset)(text)
+			const after = Str.slice(
+				Num.sum(offset, whole.length),
+				Num.sum(Num.sum(offset, whole.length), 4),
+			)(text)
 			// A key leads its value: `"k": v`, `set("k", v)`, Go's `slog.Info("msg", "k", v)`, or a
 			// key alone on its line inside a call opened above.
 			const key = SPAN_CALL.test(before)
@@ -347,13 +355,16 @@ const blankLiterals = (text: string) => {
 			const blank = Array.from({ length: whole.length }, () => " ")
 			for (const match of pattern === undefined ? [] : Str.matchAll(pattern)(value)) {
 				const inner = match[1] ?? ""
-				const at = 1 + (match.index ?? 0) + Option.getOrElse(Str.indexOf(inner)(match[0]), () => -1)
+				const at = Num.sum(
+					Num.sum(1, match.index ?? 0),
+					Option.getOrElse(Str.indexOf(inner)(match[0]), () => -1),
+				)
 				blank.splice(
 					at,
 					inner.length,
 					...Array.from({ length: inner.length }, (_, i) => inner[i] ?? ""),
 				)
-				interpolations.push([offset + at, offset + at + inner.length])
+				interpolations.push([Num.sum(offset, at), Num.sum(Num.sum(offset, at), inner.length)])
 			}
 			return Arr.join(blank, "")
 		},
@@ -364,7 +375,7 @@ const blankLiterals = (text: string) => {
 /** The comma-separated entries of a line's code, as `[start, end)` offsets. */
 const segmentsOf = (code: string): ReadonlyArray<readonly [number, number]> => {
 	const bounds = [-1, ...Arr.map([...Str.matchAll(/,/g)(code)], (match) => match.index ?? 0), code.length]
-	return Arr.map(bounds.slice(1), (end, i) => [(bounds[i] ?? -1) + 1, end] as const)
+	return Arr.map(bounds.slice(1), (end, i) => [Num.increment(bounds[i] ?? -1), end] as const)
 }
 
 /**
@@ -395,12 +406,17 @@ const chainsOf = (code: string): ReadonlyArray<{ readonly chain: string; readonl
 	Arr.map(
 		Arr.filter([...Str.matchAll(IDENTIFIER_CHAIN)(code)], (match) => {
 			const at = match.index ?? 0
-			const after = Str.slice(at + match[0].length, at + match[0].length + 8)(code)
+			const after = Str.slice(
+				Num.sum(at, match[0].length),
+				Num.sum(Num.sum(at, match[0].length), 8),
+			)(code)
 			if (/^\s*\(/.test(after)) return /(?:^|\.)get[A-Z]\w*$/.test(match[0])
 			// One indexed entry (`headers["x-github-event"]`), not the whole container.
 			if (/^\s*\[/.test(after)) return false
 			// An argument to a function that derives something from it (`fingerprintSql(body)`).
-			const callee = /([\w$.]+)\(\s*$/.exec(Str.slice(Math.max(0, at - 200), at)(code))?.[1]
+			const callee = /([\w$.]+)\(\s*$/.exec(
+				Str.slice(Num.ReducerMax.combine(0, Num.subtract(at, 200)), at)(code),
+			)?.[1]
 			return callee === undefined || sinkIn(`${callee}(`) !== undefined || PASS_THROUGH.test(callee)
 		}),
 		(match) => ({ chain: match[0], offset: match.index ?? 0 }),
@@ -422,13 +438,17 @@ const sinkOf = (lines: ReadonlyArray<DiffLine>, index: number): Sink | undefined
 	const direct = sinkIn(line.text)
 	if (direct !== undefined) return direct
 	let depth = 0
-	for (let i = index - 1; i >= Math.max(0, index - 8); i--) {
+	for (
+		let i = Num.decrement(index);
+		i >= Num.ReducerMax.combine(0, Num.subtract(index, 8));
+		i = Num.decrement(i)
+	) {
 		const above = lines[i]
 		if (above === undefined || above.hunk !== line.hunk || above.text.length > MAX_LINE_CHARS)
 			return undefined
 		if (above.kind === "del") continue
 		const opened = blankLiterals(above.text).code
-		depth += matchCount(/[({[]/g, opened) - matchCount(/[)}\]]/g, opened)
+		depth = Num.sum(depth, Num.subtract(matchCount(/[({[]/g, opened), matchCount(/[)}\]]/g, opened)))
 		if (depth > 0) return sinkIn(above.text)
 	}
 	return undefined
@@ -476,14 +496,15 @@ export const privacyHitAt = (lines: ReadonlyArray<DiffLine>, index: number): Pri
 	const blanked: ReadonlyArray<readonly [number, number]> = [
 		...Arr.map(
 			Arr.filter(literals, (literal) => literal.key !== undefined),
-			(literal) => [literal.offset, literal.offset + literal.value.length + 2] as const,
+			(literal) => [literal.offset, Num.sum(Num.sum(literal.offset, literal.value.length), 2)] as const,
 		),
 		...interpolations,
 	]
 	const values = Arr.reduce(
 		blanked,
 		text,
-		(acc, [start, end]) => Str.slice(0, start)(acc) + Str.repeat(end - start)(" ") + Str.slice(end)(acc),
+		(acc, [start, end]) =>
+			`${Str.slice(0, start)(acc)}${Str.repeat(Num.subtract(end, start))(" ")}${Str.slice(end)(acc)}`,
 	)
 	const segmentText = (start: number, end: number) => Str.trim(Str.slice(start, end)(values))
 	const derived = Arr.map(segments, ([start, end]) => DERIVED_VALUE.test(segmentText(start, end)))
@@ -502,7 +523,7 @@ export const privacyHitAt = (lines: ReadonlyArray<DiffLine>, index: number): Pri
 		}
 		const at = segmentAt(offset)
 		const derivedAt = (i: number) => derived[i] === true || (prefixOk && shortPrefix[i] === true)
-		return derivedAt(at) || (valueFollows && derivedAt(at + 1))
+		return derivedAt(at) || (valueFollows && derivedAt(Num.increment(at)))
 	}
 
 	const named: Array<{ readonly kind: PrivacyKind; readonly subject: string; readonly offset: number }> = []
@@ -536,13 +557,13 @@ export const privacyHitAt = (lines: ReadonlyArray<DiffLine>, index: number): Pri
 	const ownerSegments = new Set(
 		Arr.flatMap(ownerLiterals, (literal) => {
 			const at = segmentAt(literal.offset)
-			return literal.key === "argument" ? [at, at + 1] : [at]
+			return literal.key === "argument" ? [at, Num.increment(at)] : [at]
 		}),
 	)
 	const [worst] = Arr.filter(
 		named,
 		(hit) => hit.kind !== "contact" || !ownerSegments.has(segmentAt(hit.offset)),
-	).sort((a, b) => KIND_RANK[a.kind] - KIND_RANK[b.kind])
+	).sort((a, b) => Num.subtract(KIND_RANK[a.kind], KIND_RANK[b.kind]))
 	return worst === undefined
 		? undefined
 		: { kind: worst.kind, subject: worst.subject, sink, byValue: false }
@@ -608,7 +629,7 @@ const MAX_PRIVACY_FINDINGS = 10
 const otherLines = (lines: ReadonlyArray<number>) =>
 	lines.length === 0
 		? ""
-		: ` Also on ${lines.length === 1 ? "line" : "lines"} ${Arr.join(Arr.map(lines.slice(0, 5), String), ", ")}${lines.length > 5 ? ` and ${lines.length - 5} more` : ""}.`
+		: ` Also on ${lines.length === 1 ? "line" : "lines"} ${Arr.join(Arr.map(lines.slice(0, 5), String), ", ")}${lines.length > 5 ? ` and ${Num.subtract(lines.length, 5)} more` : ""}.`
 
 const scannedFile = (file: PullRequestFile) =>
 	file.patch !== null &&
@@ -678,7 +699,7 @@ export const privacyFindings = (files: ReadonlyArray<PullRequestFile>): Readonly
 				}),
 		)
 	})
-		.sort((a, b) => SEVERITY_RANK[b.severity] - SEVERITY_RANK[a.severity])
+		.sort((a, b) => Num.subtract(SEVERITY_RANK[b.severity], SEVERITY_RANK[a.severity]))
 		.slice(0, MAX_PRIVACY_FINDINGS)
 
 /** Whether a finding is one this scan filed, by its check id and the shape of its title. */

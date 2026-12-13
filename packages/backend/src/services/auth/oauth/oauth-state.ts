@@ -2,7 +2,7 @@ import { randomBytes } from "node:crypto"
 import { IntegrationsValidationError, type OrgId, type UserId } from "@maple/domain/http"
 import * as PG from "@maple-dev/effect-orm/postgres"
 import { OAuthAuthStates, type OAuthAuthStateRow } from "@maple/db/tables"
-import { Clock, Effect } from "effect"
+import { Number as Num, Clock, Effect } from "effect"
 import type { DatabaseApi, DatabaseError } from "@maple/backend/platform/DatabaseLive"
 import { makeDbExecute } from "@maple/backend/platform/db-execute"
 import { OAuthStatePrefix } from "@maple/backend/platform/app-origins"
@@ -25,7 +25,7 @@ export interface ConsumeOAuthStateParams {
 }
 
 /** How long a minted state redeems: one trip through the provider's consent screen. */
-export const OAUTH_STATE_TTL_MS = 10 * 60_000
+export const OAUTH_STATE_TTL_MS = Num.multiply(10, 60_000)
 
 /** A fresh state, marked with the product whose app started the flow (`OAuthStatePrefix`). */
 export const newOAuthState = Effect.gen(function* () {
@@ -72,7 +72,7 @@ export const makeOAuthStateStore = <E>(database: DatabaseApi, mapError: (error: 
 					githubInstallationIds:
 						params.githubInstallationIds === undefined ? null : [...params.githubInstallationIds],
 					createdAt: now,
-					expiresAt: now + OAUTH_STATE_TTL_MS,
+					expiresAt: Num.sum(now, OAUTH_STATE_TTL_MS),
 				}),
 			),
 		)

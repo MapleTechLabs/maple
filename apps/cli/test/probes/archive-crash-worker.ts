@@ -1,4 +1,4 @@
-import { Effect } from "effect"
+import { DateTime, Effect } from "effect"
 // Crash-injection child worker for the archive generation lifecycle (Gate 3).
 //
 // This is a committed TEST SEAM, not production code. The parent crash harness
@@ -74,7 +74,10 @@ const BLOCK = (ms: number): Promise<void> =>
 
 const writeMarker = (markerDir: string, boundary: string): void => {
 	mkdirSync(markerDir, { recursive: true })
-	writeFileSync(join(markerDir, "paused"), `${boundary}\n${process.pid}\n${new Date().toISOString()}\n`)
+	writeFileSync(
+		join(markerDir, "paused"),
+		`${boundary}\n${process.pid}\n${DateTime.formatIso(DateTime.nowUnsafe())}\n`,
+	)
 }
 
 const buildFaults = (args: Args): ArchiveGenerationFaults => {

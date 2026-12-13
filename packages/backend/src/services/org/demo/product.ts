@@ -1,6 +1,6 @@
 import { randomBytes } from "node:crypto"
 import { fmtMetricTs } from "@maple/backend/services/warehouse/metric-rows"
-import { Array as Arr } from "effect"
+import { Number as Num, DateTime, Array as Arr } from "effect"
 
 // Demo browser sessions and product events: `session_replays` rows (what web analytics and the
 // funnel population filters read) and the `product_events` page views and track() calls inside
@@ -77,7 +77,7 @@ const SIDE_EVENTS = [
 type Rand = () => number
 
 const pick = <A extends readonly [unknown, ...ReadonlyArray<unknown>]>(rand: Rand, items: A): A[number] =>
-	items[Math.floor(rand() * items.length)] ?? items[0]
+	items[Math.floor(Num.multiply(rand(), items.length))] ?? items[0]
 const id = (prefix: string) => `${prefix}_${randomBytes(8).toString("hex")}`
 
 export interface DemoProductRows {
@@ -94,9 +94,9 @@ export const generateDemoProductRows = (input: {
 	readonly random: Rand
 }): DemoProductRows => {
 	const rand = input.random
-	const nowMs = input.nowMs ?? Date.now()
-	const windowMs = input.hours * 3600_000
-	const visitors = Math.max(1, Math.round(input.hours * input.visitorsPerHour))
+	const nowMs = input.nowMs ?? DateTime.nowUnsafe().epochMilliseconds
+	const windowMs = Num.multiply(input.hours, 3600_000)
+	const visitors = Num.ReducerMax.combine(1, Num.round(Num.multiply(input.hours, input.visitorsPerHour), 0))
 	const sessionRows: Array<Record<string, unknown>> = []
 	const eventRows: Array<Record<string, unknown>> = []
 
@@ -106,7 +106,7 @@ export const generateDemoProductRows = (input: {
 		const referral = pick(rand, REFERRERS)
 		const client = pick(rand, CLIENTS)
 		const country = pick(rand, COUNTRIES)
-		const startMs = nowMs - rand() * windowMs * 0.95
+		const startMs = Num.subtract(nowMs, Num.multiply(Num.multiply(rand(), windowMs), 0.95))
 		let atMs = startMs
 		let seq = 0
 		let userId = ""
@@ -118,12 +118,12 @@ export const generateDemoProductRows = (input: {
 			pagePath: string,
 			attributes: Readonly<Record<string, string>> = {},
 		) => {
-			atMs += 5_000 + rand() * 90_000
-			seq += 1
+			atMs = Num.sum(atMs, Num.sum(5_000, Num.multiply(rand(), 90_000)))
+			seq = Num.increment(seq)
 			if (kind === "navigation") pages.push(pagePath)
 			eventRows.push({
 				org_id: input.orgId,
-				timestamp: fmtMetricTs(Math.min(atMs, nowMs)),
+				timestamp: fmtMetricTs(Num.ReducerMin.combine(atMs, nowMs)),
 				source: "browser",
 				session_id: sessionId,
 				seq,
@@ -143,7 +143,7 @@ export const generateDemoProductRows = (input: {
 		visit("/")
 		if (rand() < 0.5) visit("/pricing")
 		Arr.every(FUNNEL, (step) => {
-			if (rand() >= Math.min(0.95, step.chance * referral.lift)) {
+			if (rand() >= Num.ReducerMin.combine(0.95, Num.multiply(step.chance, referral.lift))) {
 				if (rand() < 0.6) {
 					const side = pick(rand, SIDE_EVENTS)
 					visit(side.page)
@@ -162,13 +162,13 @@ export const generateDemoProductRows = (input: {
 			return true
 		})
 
-		const endMs = Math.min(atMs + 10_000, nowMs)
+		const endMs = Num.ReducerMin.combine(Num.sum(atMs, 10_000), nowMs)
 		sessionRows.push({
 			org_id: input.orgId,
 			session_id: sessionId,
 			start_time: fmtMetricTs(startMs),
 			end_time: fmtMetricTs(endMs),
-			duration_ms: Math.round(endMs - startMs),
+			duration_ms: Num.round(Num.subtract(endMs, startMs), 0),
 			status: "ended",
 			user_id: userId,
 			url_initial: `https://${HOST}/`,
@@ -179,7 +179,7 @@ export const generateDemoProductRows = (input: {
 			country,
 			service_name: "demo-frontend",
 			page_views: pages.length,
-			click_count: pages.length * 3,
+			click_count: Num.multiply(pages.length, 3),
 			error_count: 0,
 			trace_ids: [],
 			resource_attributes: {},

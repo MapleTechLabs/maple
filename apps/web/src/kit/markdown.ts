@@ -1,4 +1,4 @@
-import { Effect, Option, Schema, Array as Arr, String as Str } from "effect"
+import { Number as Num, Effect, Option, Schema, Array as Arr, String as Str } from "effect"
 import { MarkdownDocument } from "./markdown-document"
 
 // The one markdown parse every page uses (chat, agent sessions). The pipeline (`./markdown-parse`)
@@ -20,7 +20,7 @@ const FENCE = /^ {0,3}(`{3,}|~{3,})/
 const escapeLine = (line: string): string =>
 	Arr.join(
 		Arr.map(Str.split(/(`+[^`]*`+)/)(line), (piece, index) =>
-			index % 2 === 1 ? piece : Str.replace(/:(?=[\p{L}\p{N}_])/gu, "\\:")(piece),
+			Num.remainder(index, 2) === 1 ? piece : Str.replace(/:(?=[\p{L}\p{N}_])/gu, "\\:")(piece),
 		),
 		"",
 	)

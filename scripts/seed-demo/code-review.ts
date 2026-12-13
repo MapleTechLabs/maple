@@ -61,6 +61,7 @@ import {
 } from "@maple/domain/http"
 import * as PG from "@maple-dev/effect-orm/postgres"
 import {
+	Number as Num,
 	Clock,
 	Config,
 	Console,
@@ -87,8 +88,8 @@ class SeedCodeReviewError extends Schema.TaggedError<SeedCodeReviewError>()(
 ) {}
 
 const MIN = 60_000
-const HOUR = 60 * MIN
-const DAY = 24 * HOUR
+const HOUR = Num.multiply(60, MIN)
+const DAY = Num.multiply(24, HOUR)
 
 const orgId = Schema.decodeSync(OrgId)(DEMO_ORG)
 const toReviewId = Schema.decodeUnknownSync(PrReviewId)
@@ -1105,14 +1106,18 @@ const buildWorld = (now: number) => {
 	}) => {
 		const id = toReviewId(uuid(ids))
 		const headSha = sha()
-		const startedAt = input.status === "skipped" ? null : input.createdAt + rng.int(4, 20) * 1000
+		const startedAt =
+			input.status === "skipped" ? null : Num.sum(input.createdAt, Num.multiply(rng.int(4, 20), 1000))
 		const runSeconds = rng.int(60, 360)
 		const finishedAt =
 			startedAt === null
-				? input.createdAt + 2_000
+				? Num.sum(input.createdAt, 2_000)
 				: input.status === "running"
 					? null
-					: startedAt + (input.status === "failed" ? rng.int(240, 900) : runSeconds) * 1000
+					: Num.sum(
+							startedAt,
+							Num.multiply(input.status === "failed" ? rng.int(240, 900) : runSeconds, 1000),
+						)
 		const ran = input.status !== "skipped"
 		const url = `${input.repo.htmlUrl}/pull/${input.number}`
 		const posted = input.status === "completed"
@@ -1136,7 +1141,7 @@ const buildWorld = (now: number) => {
 			commentUrl: posted ? `${url}#issuecomment-${commentId}` : null,
 			reviewUrl:
 				posted && (input.report?.findings.length ?? 0) > 0
-					? `${url}#pullrequestreview-${commentId + 17}`
+					? `${url}#pullrequestreview-${Num.sum(commentId, 17)}`
 					: null,
 			error: input.error ?? null,
 			model: ran ? (input.model ?? model()) : null,
@@ -1222,7 +1227,12 @@ const buildWorld = (now: number) => {
 	type FindingRow = ReturnType<typeof findingRow>
 
 	const mergedAtFor = (spec: { readonly merged?: boolean }, lastReviewAt: number) =>
-		spec.merged === true ? Math.min(lastReviewAt + rng.int(2, 30) * HOUR, now - 25 * MIN) : null
+		spec.merged === true
+			? Num.ReducerMin.combine(
+					Num.sum(lastReviewAt, Num.multiply(rng.int(2, 30), HOUR)),
+					Num.subtract(now, Num.multiply(25, MIN)),
+				)
+			: null
 
 	const reportOf = (spec: PrSpec) =>
 		settle({
@@ -1242,7 +1252,9 @@ const buildWorld = (now: number) => {
 				([unit, kind, instrumented, evidence]) =>
 					new PrReviewCoverageUnit({ unit, kind, instrumented, evidence }),
 			),
-			findings: Arr.map(spec.findings ?? [], (finding, index) => toFinding(finding, `F${index + 1}`)),
+			findings: Arr.map(spec.findings ?? [], (finding, index) =>
+				toFinding(finding, `F${Num.increment(index)}`),
+			),
 		})
 
 	/** Every review and finding one spec produces. */
@@ -1250,7 +1262,7 @@ const buildWorld = (now: number) => {
 		spec: PrSpec,
 	): { readonly reviews: ReadonlyArray<ReviewRow>; readonly findings: ReadonlyArray<FindingRow> } => {
 		const repo = repoOf(spec.repo)
-		const createdAt = Math.round(now - spec.daysAgo * DAY)
+		const createdAt = Num.round(Num.subtract(now, Num.multiply(spec.daysAgo, DAY)), 0)
 		const base = { repo, number: spec.number, title: spec.title, author: spec.author }
 		if (spec.outcome !== undefined) {
 			const outcome = spec.outcome
@@ -1270,13 +1282,13 @@ const buildWorld = (now: number) => {
 			}
 		}
 		const report = reportOf(spec)
-		const fixAt = createdAt + rng.int(3, 9) * HOUR
+		const fixAt = Num.sum(createdAt, Num.multiply(rng.int(3, 9), HOUR))
 		const mergedAt = mergedAtFor(spec, spec.fixedOnPush === true ? fixAt : createdAt)
 		const supersededRow = spec.superseded
 			? [
 					reviewRow({
 						...base,
-						createdAt: createdAt - rng.int(4, 12) * MIN,
+						createdAt: Num.subtract(createdAt, Num.multiply(rng.int(4, 12), MIN)),
 						status: "skipped",
 						skipReason: "superseded",
 						mergedAt,
@@ -1315,7 +1327,7 @@ const buildWorld = (now: number) => {
 			findings: Arr.map(spec.findings ?? [], (finding, index) =>
 				findingRow({
 					review: first,
-					handle: `F${index + 1}`,
+					handle: `F${Num.increment(index)}`,
 					spec: finding,
 					status: finding.status ?? (fix === undefined ? "open" : "resolved"),
 					resolvedSha:
@@ -1328,8 +1340,8 @@ const buildWorld = (now: number) => {
 	}
 
 	const buildFeatured = (repo: Repo) => {
-		const createdAt = Math.round(now - FEATURED.daysAgo * DAY)
-		const mergedAt = createdAt + 9 * HOUR + 12 * MIN
+		const createdAt = Num.round(Num.subtract(now, Num.multiply(FEATURED.daysAgo, DAY)), 0)
+		const mergedAt = Num.sum(Num.sum(createdAt, Num.multiply(9, HOUR)), Num.multiply(12, MIN))
 		const mergeCommitSha = rng.hex(20)
 		const base = { repo, number: FEATURED.number, title: FEATURED.title, author: FEATURED.author }
 
@@ -1407,7 +1419,7 @@ const buildWorld = (now: number) => {
 					path: "services/checkout-api/src/retries/schedule.ts",
 					topFrame: "scheduleRetry (services/checkout-api/src/retries/schedule.ts:52:11)",
 					occurrences: 2_314,
-					lastSeenAt: createdAt - 26 * MIN,
+					lastSeenAt: Num.subtract(createdAt, Num.multiply(26, MIN)),
 				}),
 			],
 			costNotes: [
@@ -1520,7 +1532,9 @@ const buildWorld = (now: number) => {
 							"Increments checkout.retry.dead_lettered with the failure reason before publishing to checkout.retries.dlq",
 					}),
 				],
-				findings: Arr.map(FEATURED_FINDINGS, (finding, index) => toFinding(finding, `F${index + 1}`)),
+				findings: Arr.map(FEATURED_FINDINGS, (finding, index) =>
+					toFinding(finding, `F${Num.increment(index)}`),
+				),
 				telemetry,
 				beforeMerge: Arr.map(
 					steps,
@@ -1538,7 +1552,7 @@ const buildWorld = (now: number) => {
 
 		const superseded = reviewRow({
 			...base,
-			createdAt: createdAt - 7 * MIN,
+			createdAt: Num.subtract(createdAt, Num.multiply(7, MIN)),
 			status: "skipped",
 			skipReason: "superseded",
 			mergedAt,
@@ -1552,7 +1566,7 @@ const buildWorld = (now: number) => {
 			model: "anthropic/claude-sonnet-5.5",
 			telemetry,
 		})
-		const firstSeen = mergedAt + 23 * MIN
+		const firstSeen = Num.sum(mergedAt, Num.multiply(23, MIN))
 		const postMerge = new PrReviewPostMerge({
 			deploy: {
 				service: "checkout-api",
@@ -1602,13 +1616,13 @@ const buildWorld = (now: number) => {
 					postMergeStatus: "reported" as const,
 					postMergeAfter: null,
 					postMergeJson: encodePostMerge(postMerge),
-					updatedAt: firstSeen + 61 * MIN,
+					updatedAt: Num.sum(firstSeen, Num.multiply(61, MIN)),
 				},
 			],
 			findings: Arr.map(FEATURED_FINDINGS, (finding, index) =>
 				findingRow({
 					review,
-					handle: `F${index + 1}`,
+					handle: `F${Num.increment(index)}`,
 					spec: finding,
 					status: finding.status,
 					resolvedSha: null,
@@ -1626,7 +1640,7 @@ const buildWorld = (now: number) => {
 				path: step.path ?? null,
 				status: done ? ("done" as const) : ("open" as const),
 				doneBy: doneBy ?? null,
-				doneAt: done ? createdAt + rng.int(1, 6) * HOUR : null,
+				doneAt: done ? Num.sum(createdAt, Num.multiply(rng.int(1, 6), HOUR)) : null,
 				remindedAt: done ? null : mergedAt,
 				firstReviewId: review.id,
 				lastReviewId: review.id,
@@ -1654,8 +1668,8 @@ const buildWorld = (now: number) => {
 			suspendedAt: null,
 			ciTracesEnabled: true,
 			installedByUserId: Schema.decodeSync(UserId)("user_3AcmeShopDemoAdmin0000000"),
-			createdAt: now - 41 * DAY,
-			updatedAt: now - 41 * DAY,
+			createdAt: Num.subtract(now, Num.multiply(41, DAY)),
+			updatedAt: Num.subtract(now, Num.multiply(41, DAY)),
 		},
 		repositories: Arr.map(repos, (repo) => ({
 			id: repo.id,
@@ -1673,12 +1687,12 @@ const buildWorld = (now: number) => {
 			isArchived: false,
 			status: "active" as const,
 			syncStatus: "ready" as const,
-			lastSyncedAt: now - rng.int(3, 40) * MIN,
+			lastSyncedAt: Num.subtract(now, Num.multiply(rng.int(3, 40), MIN)),
 			lastSyncError: null,
 			prReviewEnabled: repo.reviewed,
 			prReviewConfig: repo.config,
-			createdAt: now - 41 * DAY,
-			updatedAt: now - 2 * DAY,
+			createdAt: Num.subtract(now, Num.multiply(41, DAY)),
+			updatedAt: Num.subtract(now, Num.multiply(2, DAY)),
 		})),
 		branches: Arr.flatMap(repos, (repo) =>
 			Arr.map(["main", ...(repo.key === "web" ? ["release/2026.10"] : [])], (name) => ({
@@ -1689,8 +1703,8 @@ const buildWorld = (now: number) => {
 				name,
 				isDefault: name === "main",
 				headSha: sha(),
-				createdAt: now - 41 * DAY,
-				updatedAt: now - rng.int(1, 30) * HOUR,
+				createdAt: Num.subtract(now, Num.multiply(41, DAY)),
+				updatedAt: Num.subtract(now, Num.multiply(rng.int(1, 30), HOUR)),
 			})),
 		),
 		reviews: [...Arr.flatMap(built, (item) => item.reviews), ...featured.reviews],

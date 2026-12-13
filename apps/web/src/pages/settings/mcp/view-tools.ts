@@ -15,7 +15,7 @@ import { FilteredEmpty } from "@maple/views/kit/SignalEmptyState"
 import { SkeletonList } from "@maple/views/kit/Skeleton"
 import { Typography } from "@maple/views/kit/Typography"
 import { typographyClass } from "@maple/views/kit/typography.helpers"
-import { Array as Arr, String as Str } from "effect"
+import { Number as Num, Array as Arr, String as Str } from "effect"
 import { AsyncResult } from "effect/reactivity"
 import { groupMcpTools, type McpToolGroup } from "./mcp-tool-groups"
 import { SectionNote, SettingsSection } from "../../../kit/SettingsSection"
@@ -46,7 +46,9 @@ const toolRow = (h: H, tool: McpToolCatalogEntry) =>
 		)
 
 const toolGroup = (h: H, group: McpToolGroup, isOpen: boolean, isShowingAll: boolean) => {
-	const hidden = isShowingAll ? 0 : Math.max(0, group.tools.length - PREVIEW_ROWS)
+	const hidden = isShowingAll
+		? 0
+		: Num.ReducerMax.combine(0, Num.subtract(group.tools.length, PREVIEW_ROWS))
 	const rows = hidden === 0 ? group.tools : Arr.take(group.tools, PREVIEW_ROWS)
 	return CollapsibleView(
 		h,

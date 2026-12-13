@@ -12,12 +12,12 @@ import {
 	type V2StatusPageComponent,
 	type V2StatusPageIncident,
 } from "@maple/domain/http/v2"
-import { Schema, Array as Arr } from "effect"
+import { DateTime, Number as Num, Schema, Array as Arr } from "effect"
 import { NOW } from "../../../../kit/alert-test-rows"
 
 // Status pages as the v2 API decodes them, for the scene tests.
 
-const iso = (msBefore: number) => new Date(NOW - msBefore).toISOString()
+const iso = (msBefore: number) => DateTime.formatIso(DateTime.makeUnsafe(Num.subtract(NOW, msBefore)))
 
 const MINUTE = 60_000
 
@@ -55,10 +55,10 @@ export const statusPage = (fields: Partial<V2StatusPage> = {}): V2StatusPage => 
 	break_glass_token_suffix: null,
 	revision: 3,
 	published_revision: 3,
-	published_at: iso(5 * MINUTE),
+	published_at: iso(Num.multiply(5, MINUTE)),
 	last_publish_error: null,
-	created_at: iso(60 * MINUTE),
-	updated_at: iso(5 * MINUTE),
+	created_at: iso(Num.multiply(60, MINUTE)),
+	updated_at: iso(Num.multiply(5, MINUTE)),
 	...fields,
 })
 
@@ -69,12 +69,12 @@ export const component = (n: number, fields: Partial<V2StatusPageComponent> = {}
 	name: `Component ${n}`,
 	description: null,
 	group: null,
-	position: n - 1,
+	position: Num.decrement(n),
 	monitor_id: null,
 	manual_status: null,
 	show_uptime: true,
-	created_at: iso(60 * MINUTE),
-	updated_at: iso(60 * MINUTE),
+	created_at: iso(Num.multiply(60, MINUTE)),
+	updated_at: iso(Num.multiply(60, MINUTE)),
 	...fields,
 })
 
@@ -90,7 +90,7 @@ export const incident = (n: number, fields: Partial<V2StatusPageIncident> = {}):
 	scheduled_start: null,
 	scheduled_end: null,
 	auto_complete: true,
-	started_at: iso(10 * MINUTE),
+	started_at: iso(Num.multiply(10, MINUTE)),
 	resolved_at: null,
 	component_ids: [componentId(1)],
 	updates: [
@@ -99,11 +99,11 @@ export const incident = (n: number, fields: Partial<V2StatusPageIncident> = {}):
 			status: "investigating",
 			body: "We are looking into elevated error rates.",
 			source: "dashboard",
-			created_at: iso(10 * MINUTE),
+			created_at: iso(Num.multiply(10, MINUTE)),
 		},
 	],
-	created_at: iso(10 * MINUTE),
-	updated_at: iso(10 * MINUTE),
+	created_at: iso(Num.multiply(10, MINUTE)),
+	updated_at: iso(Num.multiply(10, MINUTE)),
 	...fields,
 })
 

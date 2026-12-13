@@ -8,7 +8,7 @@
  */
 import { getCollection, type CollectionEntry } from "astro:content"
 import { SECTIONS, groupRank, sectionForGroup } from "./docs-nav"
-import { Array as Arr, String as Str } from "effect"
+import { Number as Num, Array as Arr, String as Str } from "effect"
 
 export type Doc = CollectionEntry<"docs">
 
@@ -25,13 +25,15 @@ export async function getDocGroups(): Promise<{ group: string; docs: Doc[] }[]> 
 
 	return Arr.map(
 		[...groups.entries()].sort(([a], [b]) =>
-			groupRank(a) !== groupRank(b) ? groupRank(a) - groupRank(b) : Str.localeCompare(b)(a),
+			groupRank(a) !== groupRank(b)
+				? Num.subtract(groupRank(a), groupRank(b))
+				: Str.localeCompare(b)(a),
 		),
 		([group, items]) => ({
 			group,
 			docs: items.sort((a, b) =>
 				a.data.order !== b.data.order
-					? a.data.order - b.data.order
+					? Num.subtract(a.data.order, b.data.order)
 					: a.data.title.localeCompare(b.data.title),
 			),
 		}),

@@ -1,5 +1,5 @@
 import { McpInvalidInputError, type McpToolRegistrar } from "./types"
-import { Array as Arr, Effect, Option, Schema, String as Str } from "effect"
+import { Number as Num, Array as Arr, Effect, Option, Schema, String as Str } from "effect"
 import { toMcpHttpError } from "../lib/map-http-error"
 import { CurrentMcpTenant } from "../tenant"
 import { AlertsService } from "@maple/backend/services/alerts/AlertsService"
@@ -81,7 +81,7 @@ export const UpdateAlertRuleParameters = Schema.Struct({
 	comparator: P.optionalOneOf(ALERT_COMPARATORS, "How the observed value is compared with threshold"),
 	group_by: P.optionalList(
 		"Dimensions to evaluate the alert per-group (replaces the current grouping; an empty list removes it). " +
-			"Built-in tokens: service.name, span.name, status.code, http.method, severity. Attribute keys: attr.<key>.",
+			"Built-in tokens: service.name, span.name, status.code, http.method, severity. Attribute keys: attr.<key>. One resource attribute key: resource.<key>.",
 	),
 	minimum_sample_count: P.optionalNumber(
 		"Skip evaluation below this many samples in the window. For raw_query it sums the `samples` column; without one each returned row counts as 1.",
@@ -292,7 +292,7 @@ const withEscalationChain = <T extends { readonly severity: AlertThreshold["seve
 	}
 	if (chain === null) return Effect.succeed(Arr.map(tiers, (t) => ({ ...t, escalationChainId: null })))
 	const critical = Arr.findLastIndex(tiers, (t) => t.severity === "critical")
-	const target = tiers.length === 1 ? 0 : Option.getOrElse(critical, () => tiers.length - 1)
+	const target = tiers.length === 1 ? 0 : Option.getOrElse(critical, () => Num.decrement(tiers.length))
 	return Effect.succeed(
 		Arr.map(tiers, (t, index) => (index === target ? { ...t, escalationChainId: chain } : t)),
 	)

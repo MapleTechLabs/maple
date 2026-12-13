@@ -27,7 +27,7 @@ import { InlineRenameInput } from "@maple/views/kit/InlineRenameInput"
 import { Skeleton } from "@maple/views/kit/Skeleton"
 import { HStack, VStack } from "@maple/views/kit/Stack"
 import { Typography } from "@maple/views/kit/Typography"
-import { Array as Arr, String as Str } from "effect"
+import { Number as Num, Array as Arr, String as Str } from "effect"
 import { AppRoute, hrefOf } from "../../../route"
 import { DetailEyebrow, DetailTitle } from "../../../kit/DetailHeader"
 import { GatedControl } from "../../../kit/GatedControl"
@@ -38,7 +38,7 @@ import { PageDocsLink } from "../../../kit/SignalEmptyState"
 export const ViewSkeleton = <M>(h: Html.H<M>) => {
 	const ghost = (index: number, className: string, variant: ChartSkeletonVariant) =>
 		Card(h, `overflow-hidden animate-tile-in motion-reduce:animate-none ${className}`)
-			.attr("style", `animation-delay: ${index * 40}ms`)
+			.attr("style", `animation-delay: ${Num.multiply(index, 40)}ms`)
 			.children(
 				HStack(h, { align: "center", className: "px-3 pt-2.5 pb-1.5" }).children(
 					Skeleton(h, { className: "h-3 w-24" }),
@@ -185,7 +185,7 @@ export const BoardTitle = <M>(
 	const description = Str.trim(options.description ?? "")
 	const tags = options.tags ?? []
 	const shownTags = tags.slice(0, MAX_VISIBLE_TAGS)
-	const overflowTags = tags.length - shownTags.length
+	const overflowTags = Num.subtract(tags.length, shownTags.length)
 	const meta =
 		tags.length === 0
 			? undefined

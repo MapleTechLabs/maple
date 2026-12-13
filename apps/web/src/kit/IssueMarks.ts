@@ -6,7 +6,7 @@ import { cn } from "@maple/ui/lib/utils"
 import { Badge } from "@maple/views/kit/Display"
 import { StatusLabel } from "@maple/views/kit/StatusLabel"
 import { Typography } from "@maple/views/kit/Typography"
-import { Array as Arr } from "effect"
+import { Number as Num, Array as Arr } from "effect"
 import type { SignalState } from "../pages/errors/model/kit/error-signal"
 import { SEVERITY_LABEL, SEVERITY_TONE } from "./issue-severity"
 import { WORKFLOW_LABEL } from "./issue-workflow"
@@ -47,7 +47,9 @@ export const PRIORITY_LABEL = {
 const LEVELS: ReadonlyArray<PriorityLevel> = [0, 1, 2, 3, 4]
 
 export const clampPriority = (value: number): PriorityLevel =>
-	Number.isFinite(value) ? (LEVELS[Math.min(4, Math.max(0, Math.trunc(value)))] ?? 0) : 0
+	Number.isFinite(value)
+		? (LEVELS[Num.ReducerMin.combine(4, Num.ReducerMax.combine(0, Math.trunc(value)))] ?? 0)
+		: 0
 
 const BARS = [
 	{ x: 3, h: 7 },
@@ -90,7 +92,7 @@ export const PriorityBarsIcon = <M>(h: Html.H<M>, level: PriorityLevel, size = 1
 		Arr.map(BARS, (bar, index) =>
 			h.rect.attrs({
 				x: String(bar.x),
-				y: String(20 - bar.h),
+				y: String(Num.subtract(20, bar.h)),
 				width: "4",
 				height: String(bar.h),
 				rx: "1",

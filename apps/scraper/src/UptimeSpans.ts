@@ -1,4 +1,12 @@
-import { Array as Arr, Option, Record as Rec, String as Str } from "effect"
+import {
+	Number as Num,
+	BigInt as Big,
+	DateTime,
+	Array as Arr,
+	Option,
+	Record as Rec,
+	String as Str,
+} from "effect"
 import {
 	MAPLE_SERVICES_NAMESPACE,
 	UPTIME_MONITOR_ID_ATTRIBUTE,
@@ -67,7 +75,8 @@ const keyValues = (attributes: Readonly<Record<string, string | number | boolean
 	Arr.map(Rec.toEntries(attributes), ([key, value]): OtlpKeyValue => ({ key, value: anyValue(value) }))
 
 /** Epoch ms as the decimal-string nanos OTLP/JSON uses; BigInt because ns overflow 2^53. */
-export const toUnixNano = (ms: number): string => (BigInt(Math.round(ms)) * 1_000_000n).toString()
+export const toUnixNano = (ms: number): string =>
+	Big.multiply(BigInt(Num.round(ms, 0)), 1_000_000n).toString()
 
 const parseUrl = (raw: string): Option.Option<URL> => Option.liftThrowable(() => new URL(raw))()
 
@@ -129,7 +138,14 @@ export const timingAttributes = (timings: PhaseTimings | undefined): Record<stri
 	Rec.fromEntries(
 		Arr.flatMap(PHASE_FIELDS, (field) => {
 			const value = timings?.[field] ?? null
-			return value === null ? [] : [[UPTIME_TIMING_ATTRIBUTES[field], Math.round(value * 10) / 10]]
+			return value === null
+				? []
+				: [
+						[
+							UPTIME_TIMING_ATTRIBUTES[field],
+							Num.divideUnsafe(Num.round(Num.multiply(value, 10), 0), 10),
+						],
+					]
 		}),
 	)
 
@@ -138,7 +154,7 @@ export const certificateAttributes = (certificate: ProbeOutcome["certificate"]):
 	certificate === undefined
 		? {}
 		: {
-				"tls.server.not_after": new Date(certificate.expiresAt).toISOString(),
+				"tls.server.not_after": DateTime.formatIso(DateTime.makeUnsafe(certificate.expiresAt)),
 				...(certificate.subject === ""
 					? undefined
 					: { "tls.server.subject": `CN=${certificate.subject}` }),
@@ -180,7 +196,7 @@ export const toStepSpan = (check: UptimeCheckSpan, step: UptimeStepRun, index: n
 			...stepTarget(step.url),
 			"http.request.method": step.method,
 			"maple.uptime.step.name": step.name,
-			"maple.uptime.step.index": index + 1,
+			"maple.uptime.step.index": Num.increment(index),
 			"maple.uptime.ok": outcome.ok,
 			...(outcome.statusCode === null
 				? undefined
@@ -219,6 +235,9 @@ export const toOtlpSpan = (check: UptimeCheckSpan): OtlpSpan => {
 				: { "http.response.status_code": outcome.statusCode }),
 			...(outcome.errorType === null ? undefined : { "error.type": outcome.errorType }),
 			...(outcome.error === null ? undefined : { "maple.uptime.failure": outcome.error }),
+			...(outcome.retriedAfter === undefined
+				? undefined
+				: { "maple.uptime.retried_after": outcome.retriedAfter }),
 			...timingAttributes(outcome.timings),
 			...certificateAttributes(outcome.certificate),
 		}),

@@ -14,7 +14,7 @@ import {
 import * as Policy from "@maple/domain/policy"
 import type { LoadFailure } from "@maple/views/data/load-failure"
 import { ReadRememberedFilterSections } from "@maple/views/kit/filters/FilterSections"
-import { Array as Arr, Effect, Option, Schema } from "effect"
+import { Number as Num, Array as Arr, Effect, Option, Schema } from "effect"
 import { urlToAppRoute } from "../../../route"
 import { fromString } from "@/route/url"
 import { Navigate } from "../../../app-requests"
@@ -46,7 +46,7 @@ export const source = (over: Partial<SourceWire> = {}): SourceWire => ({
 	watermarkDate: "2026-11-09",
 	backfillDate: "2025-10-01",
 	historyComplete: true,
-	lastSyncedAt: NOW - 3_600_000,
+	lastSyncedAt: Num.subtract(NOW, 3_600_000),
 	lastError: null,
 	lastErrorReason: null,
 	requestsThisMonth: 86,

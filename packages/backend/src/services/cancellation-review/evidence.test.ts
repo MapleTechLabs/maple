@@ -151,7 +151,7 @@ describe("audit entries", () => {
 		action,
 		actorType: "user",
 		outcome: "allowed",
-		occurredAt: new Date("2026-10-06T10:00:00Z"),
+		occurredAt: DateTime.toDateUtc(DateTime.makeUnsafe("2026-10-06T10:00:00Z")),
 	})
 
 	it("names the actor's kind, never the person", () => {

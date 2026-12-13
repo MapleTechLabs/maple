@@ -18,7 +18,7 @@ import type { PullSourcePlatform, SourceId } from "@maple/primitives"
 import type { MapleDb } from "@maple/db/client"
 import * as PG from "@maple-dev/effect-orm/postgres"
 import { OAuthConnections, type OAuthConnectionInsert, type OAuthConnectionRow } from "@maple/db/tables"
-import { Clock, Effect, Option, Redacted, Schedule, Schema, Semaphore } from "effect"
+import { Number as Num, Clock, Effect, Option, Redacted, Schedule, Schema, Semaphore } from "effect"
 import { HttpClient, HttpClientRequest } from "effect/http"
 import type { EncryptedValue } from "@maple/backend/platform/Crypto"
 import { openSecret, sealSecret, secretKeyringFromEnv } from "@maple/backend/platform/SecretBox"
@@ -549,7 +549,9 @@ export const makeOAuthConnectionHelpers = (options: MakeOAuthConnectionHelpersOp
 				: null
 			const currentTime = yield* Clock.currentTimeMillis
 			const expiresAt =
-				tokenResponse.expires_in != null ? currentTime + tokenResponse.expires_in * 1000 : null
+				tokenResponse.expires_in != null
+					? Num.sum(currentTime, Num.multiply(tokenResponse.expires_in, 1000))
+					: null
 			yield* dbExecute((db) =>
 				db.run(
 					PG.update(OAuthConnections)
@@ -582,7 +584,7 @@ export const makeOAuthConnectionHelpers = (options: MakeOAuthConnectionHelpersOp
 		})
 
 		const rowIsValid = (row: OAuthConnectionRow, currentTime: number) =>
-			row.expiresAt === null || row.expiresAt - currentTime > OAUTH_REFRESH_LEEWAY_MS
+			row.expiresAt === null || Num.subtract(row.expiresAt, currentTime) > OAUTH_REFRESH_LEEWAY_MS
 
 		const accessTokenFromRow = (row: OAuthConnectionRow) =>
 			openAccessToken(row.orgId, {
@@ -734,7 +736,7 @@ export const makeOAuthConnectionHelpers = (options: MakeOAuthConnectionHelpersOp
 				const row = yield* requireConnection(orgId)
 				yield* usable(row)
 				if (rowIsValid(row, nowMs)) {
-					connectionMemo.set(orgId, { row, expiresAt: nowMs + CONNECTION_MEMO_TTL_MS })
+					connectionMemo.set(orgId, { row, expiresAt: Num.sum(nowMs, CONNECTION_MEMO_TTL_MS) })
 					return yield* accessTokenFromRow(row)
 				}
 				// Deliberately not memoized. `refreshWithSingleFlight` resolves to the

@@ -1,5 +1,5 @@
 import type { V2ApiKey } from "@maple/domain/http/v2"
-import { Array as Arr, Order, String as Str } from "effect"
+import { Number as Num, Array as Arr, Order, String as Str } from "effect"
 
 /**
  * A key has exactly one status. "Expiring" still works, so it lists under Active, but it carries a
@@ -10,7 +10,7 @@ export type KeyStatusFilter = "active" | "expired" | "revoked"
 export type KeyTypeFilter = "all" | "api" | "mcp"
 export type KeyType = "api" | "mcp"
 
-const EXPIRING_WINDOW_MS = 7 * 86_400_000
+const EXPIRING_WINDOW_MS = Num.multiply(7, 86_400_000)
 
 /** `now` is passed in so every row in a render agrees on where the expiry boundary falls. */
 export function apiKeyStatus(apiKey: Pick<V2ApiKey, "revoked" | "expires_at">, now: number): ApiKeyStatus {
@@ -18,7 +18,7 @@ export function apiKeyStatus(apiKey: Pick<V2ApiKey, "revoked" | "expires_at">, n
 	const expiresAt = apiKey.expires_at === null ? null : Date.parse(apiKey.expires_at)
 	if (expiresAt === null || !Number.isFinite(expiresAt)) return "active"
 	if (expiresAt <= now) return "expired"
-	return expiresAt - now < EXPIRING_WINDOW_MS ? "expiring" : "active"
+	return Num.subtract(expiresAt, now) < EXPIRING_WINDOW_MS ? "expiring" : "active"
 }
 
 export interface KeyRow {
@@ -111,7 +111,11 @@ export function filterKeyRows(
 				(row) => needle.length === 0 || Str.includes(needle)(searchText(row)),
 			),
 			(row, index) => ({ row, index }),
-		).sort((a, b) => (rank(a.row) !== rank(b.row) ? rank(a.row) - rank(b.row) : a.index - b.index)),
+		).sort((a, b) =>
+			rank(a.row) !== rank(b.row)
+				? Num.subtract(rank(a.row), rank(b.row))
+				: Num.subtract(a.index, b.index),
+		),
 		({ row }) => row,
 	)
 	const count = (type: KeyTypeFilter) => Arr.filter(inStatus, (row) => typeMatches(row, type)).length

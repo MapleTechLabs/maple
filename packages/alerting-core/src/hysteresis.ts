@@ -1,4 +1,4 @@
-import { Effect } from "effect"
+import { Number as Num, Effect } from "effect"
 
 /**
  * Anomaly-detector hysteresis, folded once per cron tick: open on N breaching ticks, resolve on M
@@ -36,7 +36,9 @@ export interface HysteresisOutcome {
 
 /** Whether a resolve at `lastResolvedAtMs` still suppresses re-opens at `nowMs`. */
 const cooling = (row: HysteresisRow, config: HysteresisConfig, nowMs: number): boolean =>
-	row.lastResolvedAtMs !== null && config.cooldownMs > 0 && nowMs < row.lastResolvedAtMs + config.cooldownMs
+	row.lastResolvedAtMs !== null &&
+	config.cooldownMs > 0 &&
+	nowMs < Num.sum(row.lastResolvedAtMs, config.cooldownMs)
 
 /**
  * Counters saturate at their requirement because they are only ever compared
@@ -61,13 +63,19 @@ const fold = (
 		if (status === "breached") {
 			return {
 				transition: "continue",
-				consecutiveBreaches: Math.min(row.consecutiveBreaches + 1, breachesToOpen),
+				consecutiveBreaches: Num.ReducerMin.combine(
+					Num.increment(row.consecutiveBreaches),
+					breachesToOpen,
+				),
 				consecutiveHealthy: 0,
 			}
 		}
 		// A healthy window clears the breach run even while the incident stands:
 		// the run that opened it is over, and a later re-breach counts from one.
-		const consecutiveHealthy = Math.min(row.consecutiveHealthy + 1, healthyToResolve)
+		const consecutiveHealthy = Num.ReducerMin.combine(
+			Num.increment(row.consecutiveHealthy),
+			healthyToResolve,
+		)
 		return {
 			transition: consecutiveHealthy < healthyToResolve ? "noop" : "resolve",
 			consecutiveBreaches: 0,
@@ -83,14 +91,14 @@ const fold = (
 		return { transition: "noop", consecutiveBreaches: priorBreaches, consecutiveHealthy: priorHealthy }
 	}
 	if (status === "breached") {
-		const consecutiveBreaches = Math.min(priorBreaches + 1, breachesToOpen)
+		const consecutiveBreaches = Num.ReducerMin.combine(Num.increment(priorBreaches), breachesToOpen)
 		const opens = consecutiveBreaches >= breachesToOpen && !cooling(row, config, nowMs)
 		return { transition: opens ? "open" : "noop", consecutiveBreaches, consecutiveHealthy: 0 }
 	}
 	return {
 		transition: "noop",
 		consecutiveBreaches: 0,
-		consecutiveHealthy: Math.min(priorHealthy + 1, healthyToResolve),
+		consecutiveHealthy: Num.ReducerMin.combine(Num.increment(priorHealthy), healthyToResolve),
 	}
 }
 

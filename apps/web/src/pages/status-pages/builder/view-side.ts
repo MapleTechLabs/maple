@@ -24,7 +24,7 @@ import { SegmentedSelect } from "@maple/views/kit/SegmentedSelect"
 import { HStack, VStack } from "@maple/views/kit/Stack"
 import { TextLink } from "@maple/views/kit/TextLink"
 import { Typography } from "@maple/views/kit/Typography"
-import { Array as Arr, Option, Schema, String as Str } from "effect"
+import { Number as Num, Array as Arr, Option, Schema, String as Str } from "effect"
 import { docsUrl } from "../../../kit/docs"
 import { claudeCodeCommand, cursorInstallUrl, vscodeInstallUrl } from "../../../kit/mcp-client-config"
 import { monitorStatusOf } from "../model/shared/derive"
@@ -48,7 +48,7 @@ const decodeStatus = Schema.decodeUnknownOption(StatusPageComponentStatus)
 const DRAFT_PAGE_ID = Schema.decodeSync(StatusPageId)("00000000-0000-4000-8000-000000000000")
 const draftComponentId = (index: number) =>
 	Schema.decodeSync(StatusPageComponentId)(
-		`00000000-0000-4000-8000-${Str.padStart(12, "0")(String(index + 1))}`,
+		`00000000-0000-4000-8000-${Str.padStart(12, "0")(String(Num.increment(index)))}`,
 	)
 
 /** The draft as the public renderer draws it, with the monitors' history from the last preview. */

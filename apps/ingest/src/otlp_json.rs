@@ -2,8 +2,8 @@
 //!
 //! `opentelemetry-proto`'s serde derives are stricter than the OTLP/JSON spec
 //! requires a *receiver* to be, and the gap is not academic — an exporter that
-//! stays inside the spec can still be refused wholesale. Two failure modes,
-//! both silent from the sender's point of view:
+//! stays inside the spec can still be refused wholesale. Three failure modes,
+//! all silent from the sender's point of view:
 //!
 //! * **Logs / traces reject the whole request.** `time_unix_nano` and friends
 //!   deserialize with `deserialize_string_to_u64`, so a JSON *number* is a hard
@@ -15,6 +15,10 @@
 //! * **Metrics silently drop the data.** `Metric.data` is a `#[serde(flatten)]`
 //!   oneof, so the same errors resolve to `None` instead of failing: the request
 //!   is accepted, billed, and forwarded with zero data points.
+//!
+//! * **Protobuf field names decode as nothing.** A payload keyed `resource_spans`
+//!   has no key the derives know, so it is an empty request: `snake_case_root`
+//!   names it and the request is refused instead of acknowledged.
 //!
 //! So we normalize the parsed JSON tree before handing it to the generated
 //! types. Every rewrite here maps a spec-legal (or proto-default-equivalent)
@@ -122,6 +126,118 @@ pub fn normalize(value: &mut Value, root_field: &str) {
         if !map.contains_key(root_field) {
             map.insert(root_field.to_owned(), Value::Array(Vec::new()));
         }
+    }
+}
+
+/// The key a payload names its root by when it is written with the protobuf field
+/// names (`resource_spans`) instead of OTLP/JSON's lowerCamelCase ones. The derives
+/// ignore such keys, so it would decode as an empty request and be acknowledged.
+pub fn snake_case_root(value: &Value, root_field: &str) -> Option<String> {
+    let map = value.as_object()?;
+    let holds_items = |key: &str| {
+        let items = map.get(key).and_then(Value::as_array);
+        items.is_some_and(|items| !items.is_empty())
+    };
+    if holds_items(root_field) {
+        return None;
+    }
+    let mut snake = String::with_capacity(root_field.len() + 1);
+    for letter in root_field.chars() {
+        if letter.is_ascii_uppercase() {
+            snake.push('_');
+        }
+        snake.push(letter.to_ascii_lowercase());
+    }
+    // A null or empty right root beside a snake_case one that holds data would lose that data too.
+    let named = if map.contains_key(root_field) {
+        holds_items(&snake)
+    } else {
+        map.contains_key(&snake)
+    };
+    named.then_some(snake)
+}
+
+/// Where a signal's items sit in an export: `root[].scopes[].items[]`.
+pub struct ItemPath {
+    pub root: &'static str,
+    pub scopes: &'static str,
+    pub items: &'static str,
+    /// Items are counted in the data points they carry, as metrics are.
+    pub in_points: bool,
+}
+
+pub const SPANS: ItemPath = ItemPath::new("resourceSpans", "scopeSpans", "spans", false);
+pub const LOG_RECORDS: ItemPath = ItemPath::new("resourceLogs", "scopeLogs", "logRecords", false);
+pub const METRICS: ItemPath = ItemPath::new("resourceMetrics", "scopeMetrics", "metrics", true);
+
+/// The keys a metric holds its data under.
+const METRIC_DATA: &[&str] = &["gauge", "sum", "histogram", "exponentialHistogram", "summary"];
+
+/// What `drop_undecodable` took out of an export.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Dropped {
+    /// Objects taken out of the export.
+    pub removed: usize,
+    /// Items, or data points for metrics; a metric with no points adds none.
+    pub count: usize,
+    /// Their size as compact JSON.
+    pub bytes: usize,
+}
+
+fn entries<'a>(value: &'a Value, key: &'static str) -> impl Iterator<Item = &'a Value> {
+    value.get(key).and_then(Value::as_array).into_iter().flatten()
+}
+
+fn entries_mut<'a>(value: &'a mut Value, key: &'static str) -> impl Iterator<Item = &'a mut Value> {
+    let list = value.get_mut(key).and_then(Value::as_array_mut);
+    list.into_iter().flatten()
+}
+
+impl ItemPath {
+    const fn new(root: &'static str, scopes: &'static str, items: &'static str, in_points: bool) -> Self {
+        Self { root, scopes, items, in_points }
+    }
+
+    fn item_lists<'a>(&self, value: &'a mut Value) -> impl Iterator<Item = &'a mut Vec<Value>> {
+        let (scopes, items) = (self.scopes, self.items);
+        entries_mut(value, self.root)
+            .flat_map(move |resource| entries_mut(resource, scopes))
+            .filter_map(move |scope| scope.get_mut(items)?.as_array_mut())
+    }
+
+    /// How much one item counts for: its data points, or itself.
+    fn weight(&self, item: &Value) -> usize {
+        if !self.in_points {
+            return 1;
+        }
+        let points = |key: &&str| item.get(key)?.get("dataPoints")?.as_array().map(Vec::len);
+        METRIC_DATA.iter().filter_map(points).sum()
+    }
+
+    /// The items `value` carries, in the unit a partial success counts them in.
+    pub fn count(&self, value: &Value) -> usize {
+        entries(value, self.root)
+            .flat_map(|resource| entries(resource, self.scopes))
+            .flat_map(|scope| entries(scope, self.items))
+            .map(|item| self.weight(item))
+            .sum()
+    }
+
+    /// Removes the items `decodes` refuses, so the rest of the export can be taken.
+    pub fn drop_undecodable(&self, value: &mut Value, decodes: impl Fn(&Value) -> bool) -> Dropped {
+        let mut dropped = Dropped::default();
+        for items in self.item_lists(value) {
+            items.retain(|item| {
+                let keep = decodes(item);
+                if !keep {
+                    dropped.removed += 1;
+                    dropped.count += self.weight(item);
+                    dropped.bytes += item.to_string().len();
+                }
+                keep
+            });
+        }
+        dropped
     }
 }
 
@@ -358,6 +474,59 @@ mod tests {
             norm(r#"{"resourceLogs":{"a":1}}"#),
             serde_json::json!({"resourceLogs": {"a": 1}})
         );
+    }
+
+    #[test]
+    fn a_snake_case_root_is_named() {
+        let parse = |json: &str| serde_json::from_str::<Value>(json).unwrap();
+        assert_eq!(
+            snake_case_root(&parse(r#"{"resource_spans":[]}"#), "resourceSpans").as_deref(),
+            Some("resource_spans")
+        );
+        assert_eq!(
+            snake_case_root(&parse(r#"{"resource_metrics":[]}"#), "resourceMetrics").as_deref(),
+            Some("resource_metrics")
+        );
+        // The right root wins, and an empty or unrelated object is not a snake_case one.
+        let both = parse(r#"{"resourceLogs":[],"resource_logs":[]}"#);
+        assert_eq!(snake_case_root(&both, "resourceLogs"), None);
+        assert_eq!(snake_case_root(&parse(r"{}"), "resourceLogs"), None);
+        assert_eq!(snake_case_root(&parse(r#"{"other":1}"#), "resourceLogs"), None);
+        assert_eq!(snake_case_root(&parse(r"[]"), "resourceLogs"), None);
+        // A null or empty right root does not hide records sent under the snake_case one.
+        for right in ["null", "[]"] {
+            let mixed = parse(&format!(r#"{{"resourceLogs":{right},"resource_logs":[{{}}]}}"#));
+            assert_eq!(snake_case_root(&mixed, "resourceLogs").as_deref(), Some("resource_logs"));
+        }
+        let stored = parse(r#"{"resourceLogs":[{}],"resource_logs":[{}]}"#);
+        assert_eq!(snake_case_root(&stored, "resourceLogs"), None);
+    }
+
+    #[test]
+    fn refused_items_are_dropped_and_counted_in_their_unit() {
+        let mut logs: Value = serde_json::from_str(
+            r#"{"resourceLogs":[{"scopeLogs":[{"logRecords":[{"a":1},{"bad":true},{"a":2}]}]}]}"#,
+        )
+        .unwrap();
+        assert_eq!(LOG_RECORDS.count(&logs), 3);
+        let dropped = LOG_RECORDS.drop_undecodable(&mut logs, |item| item.get("bad").is_none());
+        assert_eq!(
+            (dropped.removed, dropped.count, dropped.bytes),
+            (1, 1, r#"{"bad":true}"#.len())
+        );
+        assert_eq!(LOG_RECORDS.count(&logs), 2);
+
+        // A metric counts for its data points; one with none is removed but adds no count.
+        let mut metrics: Value = serde_json::from_str(
+            r#"{"resourceMetrics":[{"scopeMetrics":[{"metrics":[
+                {"sum":{"dataPoints":[{},{},{}]}},{"gauge":{"dataPoints":[{}]}},{"name":"empty"}
+            ]}]}]}"#,
+        )
+        .unwrap();
+        assert_eq!(METRICS.count(&metrics), 4);
+        let dropped = METRICS.drop_undecodable(&mut metrics, |item| item.get("gauge").is_some());
+        assert_eq!((dropped.removed, dropped.count), (2, 3));
+        assert_eq!(METRICS.count(&metrics), 1);
     }
 
     #[test]

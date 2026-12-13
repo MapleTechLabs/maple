@@ -2,7 +2,7 @@
 // formatting, CSV/JSON export and the starter queries.
 
 import { LocalQueryFailed, LocalQueryUnreachable, type LocalQueryRow } from "@maple/query-engine/local"
-import { Formatter, Option, Schema, Array as Arr, Record as Rec, String as Str } from "effect"
+import { Number as Num, Formatter, Option, Schema, Array as Arr, Record as Rec, String as Str } from "effect"
 import { LOCAL_ORG_ID } from "./constants"
 
 const encodeJson = Schema.encodeOption(Schema.fromJsonString(Schema.Unknown))
@@ -165,5 +165,5 @@ export function describeQueryError(error: unknown): QueryErrorDescription {
 }
 
 export function formatElapsed(ms: number): string {
-	return ms < 1000 ? `${Math.round(ms)} ms` : `${(ms / 1000).toFixed(2)} s`
+	return ms < 1000 ? `${Num.round(ms, 0)} ms` : `${Num.divideUnsafe(ms, 1000).toFixed(2)} s`
 }

@@ -8,7 +8,7 @@ import * as CE from "@distilled.cloud/aws/cost-explorer"
 import * as Credentials from "@distilled.cloud/aws/Credentials"
 import { UnknownAwsError } from "@distilled.cloud/aws/Errors"
 import * as Retry from "@distilled.cloud/aws/Retry"
-import { Duration, Effect, Option, Ref, Result, Array as Arr, String as Str } from "effect"
+import { Number as Num, Duration, Effect, Option, Ref, Result, Array as Arr, String as Str } from "effect"
 import { HttpClient } from "effect/http"
 import type { AwsRoleSession } from "../../../integrations/aws/api"
 import { type CostPullRow, type CostPullWindow, CostProviderError } from "../../CostProvider"
@@ -28,7 +28,7 @@ const REQUEST_TIMEOUT = Duration.seconds(20)
 // instead of billing on.
 const MIN_PAGE_CAP = 20
 const PAGES_PER_DAY = 2
-const pageCap = (days: number) => Math.max(MIN_PAGE_CAP, days * PAGES_PER_DAY)
+const pageCap = (days: number) => Num.ReducerMax.combine(MIN_PAGE_CAP, Num.multiply(days, PAGES_PER_DAY))
 const METRICS = ["UnblendedCost", "AmortizedCost", "UsageQuantity"]
 
 // The SDK's default patience (8 retries, about 20s) outlasts the timeout, and a retry is a request.
@@ -85,7 +85,7 @@ export const pullCostExplorer = (
 			)
 		const counting = HttpClient.mapRequestEffect(httpClient, (request) =>
 			Effect.as(
-				Ref.update(sent, (count) => count + 1),
+				Ref.update(sent, (count) => Num.increment(count)),
 				request,
 			),
 		)
@@ -132,7 +132,7 @@ export const pullCostExplorer = (
 				if (next === undefined || next === "") return Effect.succeed(results)
 				return page >= maxPages
 					? fail("too_large", "This account has more cost rows a day than one pull reads.")
-					: pages({ ...input, NextPageToken: next }, results, page + 1)
+					: pages({ ...input, NextPageToken: next }, results, Num.increment(page))
 			})
 
 		const groupsOf = (input: CE.GetCostAndUsageRequest) =>
@@ -181,6 +181,6 @@ export const pullCostExplorer = (
 			),
 			requests,
 			detailedRegions: regions,
-			unreconciledRegions: candidates.length - regions.length,
+			unreconciledRegions: Num.subtract(candidates.length, regions.length),
 		}
 	})

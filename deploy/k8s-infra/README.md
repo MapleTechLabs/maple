@@ -64,11 +64,21 @@ For a self-hosted Maple deployment, add `--set maple.ingest.endpoint=https://you
 ## Defaults
 
 - Host metrics (including swap/paging), kubelet metrics, cluster metrics, and OTLP receiving are enabled.
-- Pod logs, Kubernetes events, Fargate metrics, GKE Autopilot mode, NVIDIA GPU/DCGM metrics, and collector self-telemetry are disabled by default to keep ingestion volume and RBAC least-privilege predictable.
+- Pod logs, Kubernetes events, Fargate metrics, GKE Autopilot mode, NVIDIA GPU/DCGM metrics, and collector self-telemetry are disabled by default to keep ingestion volume and RBAC least-privilege predictable. Each is one flag (see [Optional signals](#optional-signals)). From chart `0.7.1`, the install notes print whether pod logs, Kubernetes events and collector self-telemetry are on.
 - `/var/log` and `/var/lib/docker/containers` `hostPath` volumes are mounted on the DaemonSet **only** when `presets.podLogs.enabled=true` (and `presets.gkeAutopilot.enabled=false`).
 - `otlphttp/maple` enables `retry_on_failure` (exponential backoff up to 5m) and an in-memory `sending_queue` (`queue_size: 10000`) to buffer transient ingest outages.
 - The cluster collector runs one replica by default to avoid duplicate cluster-wide metrics.
 - The DaemonSet exposes host ports `4317` and `4318` by default for node-local application OTLP.
+
+## Optional signals
+
+| Signal | Flag | What it costs |
+| ------ | ---- | ------------- |
+| Pod logs | `--set presets.podLogs.enabled=true` | Usually the largest source of ingest volume. Mounts `/var/log` on each node. |
+| Kubernetes events | `--set presets.k8sEvents.enabled=true` | Low volume. Adds a cluster-wide read of `events.k8s.io` to the cluster collector's ClusterRole. |
+| Collector self-telemetry | `--set presets.collectorSelfTelemetry.enabled=true` | Low volume: one small set of `otelcol_*` series per collector pod. No extra RBAC. |
+
+Pod logs stay off on GKE Autopilot even when the flag is set, because Autopilot forbids the `/var/log` mount.
 
 ## Useful Overrides
 

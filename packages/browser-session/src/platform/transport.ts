@@ -203,7 +203,7 @@ export async function postToIngest(
 		/** See {@link reserveKeepalive}. */
 		readonly otlp?: boolean | undefined
 	} = {},
-): Promise<{ readonly ok: boolean; readonly status: number }> {
+): Promise<{ readonly ok: boolean; readonly status: number; readonly retryAfter: string | null }> {
 	// `length` never exceeds the byte size, so a body already past the budget is
 	// not encoded only to be refused.
 	const release =
@@ -220,7 +220,8 @@ export async function postToIngest(
 		})
 		// Nothing reads ingest's body; ending it here is what ends the request.
 		await response.body?.cancel().catch(() => {})
-		return { ok: response.ok, status: response.status }
+		// Ingest exposes `Retry-After` to pages (CORS), so a rate limit can set the back-off.
+		return { ok: response.ok, status: response.status, retryAfter: response.headers.get("retry-after") }
 	} finally {
 		release?.()
 	}

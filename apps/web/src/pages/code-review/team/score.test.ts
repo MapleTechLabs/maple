@@ -2,7 +2,7 @@ import { CodeReviewTeamMember } from "@maple/domain/http"
 import { describe, expect, test } from "vitest"
 import { teamScores } from "./score"
 import { member } from "./team-member.fixture"
-import { Array as Arr } from "effect"
+import { Number as Num, Array as Arr } from "effect"
 
 /**
  * Someone with `pullRequests` merged pull requests and every rate at `quality` (0-1): that share of
@@ -16,15 +16,15 @@ const steady = (login: string, pullRequests: number, quality: number, mergeSecon
 		mergedPullRequests: pullRequests,
 		medianMergeSeconds: mergeSeconds,
 		findings,
-		criticalFindings: Math.round(pullRequests * (1 - quality)),
-		resolvedFindings: Math.round(findings * quality),
-		openAtMergeFindings: findings - Math.round(findings * quality),
-		shippedClean: Math.round(pullRequests * quality),
-		shippedRegressed: pullRequests - Math.round(pullRequests * quality),
+		criticalFindings: Num.round(pullRequests * (1 - quality), 0),
+		resolvedFindings: Num.round(findings * quality, 0),
+		openAtMergeFindings: findings - Num.round(findings * quality, 0),
+		shippedClean: Num.round(pullRequests * quality, 0),
+		shippedRegressed: pullRequests - Num.round(pullRequests * quality, 0),
 		ciRuns: runs,
 		firstTryRuns: runs,
-		firstTryGreen: Math.round(runs * quality),
-		reruns: Math.round(runs * (1 - quality)),
+		firstTryGreen: Num.round(runs * quality, 0),
+		reruns: Num.round(runs * (1 - quality), 0),
 	})
 }
 
@@ -52,7 +52,7 @@ describe("teamScores", () => {
 	test("a couple of flawless pull requests do not top the team", () => {
 		const members = [...team, flawless("newcomer", 2)]
 		const others = Arr.map(team, (m) => scoreOf(members, m.login))
-		expect(scoreOf(members, "newcomer")).toBeLessThan(Math.max(...others))
+		expect(scoreOf(members, "newcomer")).toBeLessThan(Num.ReducerMax.combineAll(others))
 	})
 
 	test("a slightly better record over a fraction of the team's merges does not top those who carry it", () => {

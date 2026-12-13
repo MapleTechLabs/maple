@@ -1,4 +1,4 @@
-import { Effect, Schema, Array as Arr, String as Str } from "effect"
+import { Number as Num, Effect, Schema, Array as Arr, String as Str } from "effect"
 import { ProductEventKind } from "@maple/domain/mcp-outputs"
 import { productEventNames } from "@maple/query-engine/observability"
 import type { McpToolRegistrar } from "./types"
@@ -12,7 +12,7 @@ import * as P from "../lib/params"
 import { doc } from "../lib/tool-doc"
 
 const TOOL = "list_product_events"
-const WINDOW = P.timeWindow({ defaultHours: 7 * 24, maxHours: MCP_PRODUCT_EVENTS_MAX_HOURS })
+const WINDOW = P.timeWindow({ defaultHours: Num.multiply(7, 24), maxHours: MCP_PRODUCT_EVENTS_MAX_HOURS })
 
 /** The query's own cap: a kind or name filter applies after it, so a narrowed read fetches all of it. */
 const QUERY_MAX = 200
@@ -116,7 +116,7 @@ export function registerListProductEventsTool(server: McpToolRegistrar) {
 			// Sent for the account alone, as a billing webhook does: no person key will ever count these.
 			const accountOnly = Arr.filter(events, (event) => event.persons === 0 && event.groups > 0)
 			// Every event on one "person" across many sessions means the identity keys are empty.
-			const maxSessions = Math.max(0, ...Arr.map(events, (event) => event.sessions))
+			const maxSessions = Num.ReducerMax.combineAll([0, ...Arr.map(events, (event) => event.sessions)])
 			const collapsed = maxSessions > 1 && Arr.every(events, (event) => event.persons <= 1)
 			return {
 				...(collapsed

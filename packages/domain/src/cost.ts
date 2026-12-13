@@ -1,4 +1,4 @@
-import { Schema, String as Str } from "effect"
+import { Number as Num, Schema, String as Str } from "effect"
 
 /**
  * `ChargeCategory` of the zero row the sync writes for a day a pull returned nothing for. It is
@@ -91,7 +91,7 @@ export const COST_SERVICE_LINKS_MAX = 500
  * The most an org's links may take in a read's SQL, escaped (`costServiceLinkBytes`): 96 KiB, so
  * with the filters a read also inlines it stays well under ClickHouse's 256 KiB `max_query_size`.
  */
-export const COST_SERVICE_LINKS_MAX_BYTES = 96 * 1024
+export const COST_SERVICE_LINKS_MAX_BYTES = Num.multiply(96, 1024)
 
 /**
  * The longest service name a link takes, in UTF-8 bytes. With `COST_SERVICE_LINKS_MAX` values of
@@ -107,13 +107,18 @@ const utf8 = new TextEncoder()
  * query builder's escaping (`\\` and `'` take a byte more, `;` and `__PARAM_` three more).
  */
 export const sqlLiteralBytes = (text: string): number =>
-	utf8.encode(text).length +
-	Str.split("\\")(text).length -
-	1 +
-	Str.split("'")(text).length -
-	1 +
-	3 * (Str.split(";")(text).length - 1) +
-	3 * (Str.split("__PARAM_")(text).length - 1)
+	Num.sum(
+		Num.sum(
+			Num.decrement(
+				Num.sum(
+					Num.decrement(Num.sum(utf8.encode(text).length, Str.split("\\")(text).length)),
+					Str.split("'")(text).length,
+				),
+			),
+			Num.multiply(3, Num.decrement(Str.split(";")(text).length)),
+		),
+		Num.multiply(3, Num.decrement(Str.split("__PARAM_")(text).length)),
+	)
 
 /**
  * A link's text: at most `maxBytes` once escaped into the SQL, and no NUL, which Postgres `text`
@@ -128,7 +133,7 @@ export const costLinkText = (maxBytes: number) =>
 
 /** What one link takes in a read's SQL: its value and service as escaped literals, quotes and separators. */
 export const costServiceLinkBytes = (link: Readonly<{ value: string; serviceName: string }>): number =>
-	sqlLiteralBytes(link.value) + sqlLiteralBytes(link.serviceName) + 8
+	Num.sum(Num.sum(sqlLiteralBytes(link.value), sqlLiteralBytes(link.serviceName)), 8)
 
 /** A telemetry service as `cost_daily` and the trace tables name it. */
 export const CostServiceName = Schema.Trim.check(

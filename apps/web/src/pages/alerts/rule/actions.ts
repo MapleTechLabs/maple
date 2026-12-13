@@ -1,6 +1,7 @@
 // Effect UI is a public preview: every API is experimental by design here.
 // @effect-diagnostics experimentalApiUsage:off
 /** What the rule page's actions send: an investigation's seed, a silence's scope, a rail bucket's span. */
+import * as Num from "effect/Number"
 import type { AlertIncidentDocument, AlertRuleDocument } from "@maple/domain/http"
 import type { V2InvestigationCreateParams } from "@maple/domain/http/v2"
 import { formatSignalValue, signalLabels } from "@maple/web-data/alerts/form-utils"
@@ -51,10 +52,10 @@ export const ruleSilenceScope = (rule: AlertRuleDocument): FixedScope => ({
 
 /** Bucket `index` of the rail's cells over `range`. */
 export const bucketSpan = (index: number, range: Readonly<{ min: number; max: number }>) => {
-	const width = Math.max(1, range.max - range.min)
+	const width = Num.ReducerMax.combine(1, Num.subtract(range.max, range.min))
 	return {
 		index,
-		start: range.min + (index / RAIL_CELLS) * width,
-		end: range.min + ((index + 1) / RAIL_CELLS) * width,
+		start: Num.sum(range.min, Num.multiply(Num.divideUnsafe(index, RAIL_CELLS), width)),
+		end: Num.sum(range.min, Num.multiply(Num.divideUnsafe(Num.increment(index), RAIL_CELLS), width)),
 	}
 }

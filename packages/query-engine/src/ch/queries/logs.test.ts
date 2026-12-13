@@ -323,6 +323,49 @@ describe("logsTimeseriesQuery MV routing", () => {
 	})
 })
 
+describe("logsTimeseriesQuery attribute group-by", () => {
+	it("groups by a LogAttributes key on raw logs, never the hourly rollup", () => {
+		const opts = { groupBy: ["attribute"], groupByAttributeKey: "http.route", bucketSeconds: 3600 }
+		expect(canUseLogsAggregatesHourly(opts, 3600)).toBe(false)
+		const { sql } = compileUnsafe(logsTimeseriesQuery(opts), baseParams)
+		expect(sql).toContain("FROM logs")
+		expect(sql).not.toContain("logs_aggregates_hourly")
+		expect(sql).toContain("LogAttributes['http.route']")
+		expect(sql).toContain("OrgId = 'org_1'")
+		expect(sql).toContain("GROUP BY bucket, groupName")
+	})
+
+	it("groups by a ResourceAttributes key beside a built-in dimension", () => {
+		const { sql } = compileUnsafe(
+			logsTimeseriesQuery({
+				groupBy: ["service", "resource_attribute"],
+				groupByResourceAttributeKey: "k8s.pod.name",
+			}),
+			baseParams,
+		)
+		expect(sql).toContain("toString(logs.ServiceName)")
+		expect(sql).toContain("ResourceAttributes['k8s.pod.name']")
+		expect(sql).toContain("arrayStringConcat")
+	})
+
+	it("reads no map for a key whose dimension is not grouped", () => {
+		const { sql } = compileUnsafe(
+			logsTimeseriesQuery({ groupBy: ["service"], groupByAttributeKey: "http.route" }),
+			baseParams,
+		)
+		expect(sql).not.toContain("LogAttributes['http.route']")
+	})
+
+	it("caps an attribute group-by to the top series", () => {
+		const { sql } = compileUnsafe(
+			logsTimeseriesQuery({ groupBy: ["attribute"], groupByAttributeKey: "tenantId", seriesLimit: 5 }),
+			baseParams,
+		)
+		expect(sql).toContain("dense_rank()")
+		expect(sql).toContain("LogAttributes['tenantId']")
+	})
+})
+
 describe("logsBreakdownQuery", () => {
 	it("uses the hourly aggregate for full interior hours when grouping by service", () => {
 		const q = logsBreakdownQuery({ groupBy: "service" })

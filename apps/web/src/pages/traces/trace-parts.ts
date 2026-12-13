@@ -30,7 +30,7 @@ import { computeServiceShares, type ServiceShare } from "@maple/views/traces/ser
 import { collectTraceErrors, spanHttpStatus, type TraceErrors } from "@maple/views/traces/trace-errors"
 import { type SpanNodeData, toSpanNodes, type TraceData } from "@maple/views/traces/trace-data"
 import { typographyClass } from "@maple/views/kit/typography.helpers"
-import { Array as Arr, Option, Record as Rec } from "effect"
+import { Number as Num, Array as Arr, Option, Record as Rec } from "effect"
 import { docsUrl } from "../../kit/docs"
 import { AppRoute, hrefOf } from "../../route"
 import { DetailTitle } from "../../kit/DetailHeader"
@@ -226,7 +226,7 @@ export const AnatomyStrip = <M>(h: Html.H<M>, input: AnatomyInput<M>) => {
 			Arr.map(shares, (share) =>
 				ServiceLabel(h, { serviceName: share.serviceName, dot: "sm", size: "xs", truncate: "none" }, [
 					Typography(h, { size: "3xs", tone: "muted", numeric: true }).children(
-						formatPercent(share.percent / 100),
+						formatPercent(Num.divideUnsafe(share.percent, 100)),
 					),
 				]),
 			),

@@ -7,7 +7,7 @@ import {
 import type { Edge3D, Node3D } from "./types"
 import { computeTiers } from "./graph"
 import type { Vec3 } from "./types"
-import { Array as Arr, Option, Order, String as Str } from "effect"
+import { Number as Num, Array as Arr, Option, Order, String as Str } from "effect"
 
 export interface SpatialTopology {
 	nodes: ReadonlyArray<Pick<Node3D, "id" | "namespace">>
@@ -47,29 +47,32 @@ export function spatialLayout(topology: SpatialTopology, view: SpatialView): Spa
 					Order.mapInput(byLocale, (node: SpatialNode) => node.id),
 				),
 			)
-			const columns = Math.max(1, Math.ceil(Math.sqrt(nodes.length)))
+			const columns = Num.ReducerMax.combine(1, Math.ceil(Math.sqrt(nodes.length)))
 			return {
 				namespace,
 				nodes,
 				columns,
-				width: columns * 4.2 + 0.7,
-				depth: Math.ceil(nodes.length / columns) * 4.2 + 1.1,
-				tier: Math.min(...Arr.map(nodes, (node) => tiers.get(node.id) ?? 0)),
+				width: Num.sum(Num.multiply(columns, 4.2), 0.7),
+				depth: Num.sum(Num.multiply(Math.ceil(Num.divideUnsafe(nodes.length, columns)), 4.2), 1.1),
+				tier: Num.ReducerMin.combineAll(Arr.map(nodes, (node) => tiers.get(node.id) ?? 0)),
 			}
 		}).sort((a, b) => {
-			const byArea = b.width * b.depth - a.width * a.depth
+			const byArea = Num.subtract(Num.multiply(b.width, b.depth), Num.multiply(a.width, a.depth))
 			if (byArea !== 0) return byArea
-			if (a.tier !== b.tier) return a.tier - b.tier
+			if (a.tier !== b.tier) return Num.subtract(a.tier, b.tier)
 			return Str.localeCompare(b.namespace)(a.namespace)
 		})
 		const gap = 2.8
 		// Balance namespace stacks across columns so a large team doesn't leave
 		// an entire empty row beside the smaller database / service groups.
-		const columns = Array.from({ length: Math.max(1, Math.ceil(Math.sqrt(groups.length))) }, () => ({
-			groups: [] as typeof groups,
-			width: 0,
-			depth: 0,
-		}))
+		const columns = Array.from(
+			{ length: Num.ReducerMax.combine(1, Math.ceil(Math.sqrt(groups.length))) },
+			() => ({
+				groups: [] as typeof groups,
+				width: 0,
+				depth: 0,
+			}),
+		)
 		for (const group of groups) {
 			const shallowest = Arr.head(
 				Arr.sort(
@@ -80,24 +83,47 @@ export function spatialLayout(topology: SpatialTopology, view: SpatialView): Spa
 			if (Option.isNone(shallowest)) continue
 			const column = shallowest.value
 			column.groups.push(group)
-			column.width = Math.max(column.width, group.width)
-			column.depth += group.depth + gap
+			column.width = Num.ReducerMax.combine(column.width, group.width)
+			column.depth = Num.sum(column.depth, Num.sum(group.depth, gap))
 		}
-		const totalDepth = Math.max(0, ...Arr.map(columns, (column) => column.depth - gap))
+		const totalDepth = Num.ReducerMax.combineAll([
+			0,
+			...Arr.map(columns, (column) => Num.subtract(column.depth, gap)),
+		])
 		let x = 0
 		for (const column of columns) {
-			let z = (totalDepth - (column.depth - gap)) / 2
+			let z = Num.divideUnsafe(Num.subtract(totalDepth, Num.subtract(column.depth, gap)), 2)
 			for (const group of column.groups) {
-				const cx = x + column.width / 2,
-					cz = z + group.depth / 2
+				const cx = Num.sum(x, Num.divideUnsafe(column.width, 2)),
+					cz = Num.sum(z, Num.divideUnsafe(group.depth, 2))
 				Arr.forEach(group.nodes, (node, index) =>
 					positions.set(node.id, [
-						cx + ((index % group.columns) - (group.columns - 1) / 2) * 4.2,
-						0,
-						cz +
-							(Math.floor(index / group.columns) -
-								(Math.ceil(group.nodes.length / group.columns) - 1) / 2) *
+						Num.sum(
+							cx,
+							Num.multiply(
+								Num.subtract(
+									Num.remainder(index, group.columns),
+									Num.divideUnsafe(Num.decrement(group.columns), 2),
+								),
 								4.2,
+							),
+						),
+						0,
+						Num.sum(
+							cz,
+							Num.multiply(
+								Num.subtract(
+									Math.floor(Num.divideUnsafe(index, group.columns)),
+									Num.divideUnsafe(
+										Num.decrement(
+											Math.ceil(Num.divideUnsafe(group.nodes.length, group.columns)),
+										),
+										2,
+									),
+								),
+								4.2,
+							),
+						),
 					]),
 				)
 				districts.push({
@@ -107,14 +133,14 @@ export function spatialLayout(topology: SpatialTopology, view: SpatialView): Spa
 					width: group.width,
 					depth: group.depth,
 				})
-				z += group.depth + gap
+				z = Num.sum(z, Num.sum(group.depth, gap))
 			}
-			x += column.width + gap
+			x = Num.sum(x, Num.sum(column.width, gap))
 		}
 	} else {
 		const tiers = computeTiers(topology.nodes, topology.edges)
-		const count = Math.max(0, ...tiers.values()) + 1
-		for (let tier = 0; tier < count; tier++) {
+		const count = Num.increment(Num.ReducerMax.combineAll([0, ...tiers.values()]))
+		for (let tier = 0; tier < count; tier = Num.increment(tier)) {
 			const group = Arr.sort(
 				Arr.filter(topology.nodes, (node) => tiers.get(node.id) === tier),
 				Order.combine(
@@ -123,33 +149,55 @@ export function spatialLayout(topology: SpatialTopology, view: SpatialView): Spa
 				),
 			)
 			if (group.length === 0) continue
-			const x = (tier - (count - 1) / 2) * 5.2
-			const y = (count - 1 - tier) * 0.75
+			const x = Num.multiply(Num.subtract(tier, Num.divideUnsafe(Num.decrement(count), 2)), 5.2)
+			const y = Num.multiply(Num.subtract(Num.decrement(count), tier), 0.75)
 			Arr.forEach(group, (node, index) =>
-				positions.set(node.id, [x, y, (index - (group.length - 1) / 2) * 4.3]),
+				positions.set(node.id, [
+					x,
+					y,
+					Num.multiply(Num.subtract(index, Num.divideUnsafe(Num.decrement(group.length), 2)), 4.3),
+				]),
 			)
 			districts.push({
 				id: `tier-${tier}`,
 				label: tier === 0 ? "entry" : `depth ${tier}`,
-				position: [x, y - 0.16, 0],
+				position: [x, Num.subtract(y, 0.16), 0],
 				width: 4.3,
-				depth: group.length * 4.3 + 0.7,
+				depth: Num.sum(Num.multiply(group.length, 4.3), 0.7),
 			})
 		}
 	}
 	if (districts.length > 0) {
-		const cx =
-			(Math.min(...Arr.map(districts, (d) => d.position[0] - d.width / 2)) +
-				Math.max(...Arr.map(districts, (d) => d.position[0] + d.width / 2))) /
-			2
-		const cz =
-			(Math.min(...Arr.map(districts, (d) => d.position[2] - d.depth / 2)) +
-				Math.max(...Arr.map(districts, (d) => d.position[2] + d.depth / 2))) /
-			2
+		const cx = Num.divideUnsafe(
+			Num.sum(
+				Num.ReducerMin.combineAll(
+					Arr.map(districts, (d) => Num.subtract(d.position[0], Num.divideUnsafe(d.width, 2))),
+				),
+				Num.ReducerMax.combineAll(
+					Arr.map(districts, (d) => Num.sum(d.position[0], Num.divideUnsafe(d.width, 2))),
+				),
+			),
+			2,
+		)
+		const cz = Num.divideUnsafe(
+			Num.sum(
+				Num.ReducerMin.combineAll(
+					Arr.map(districts, (d) => Num.subtract(d.position[2], Num.divideUnsafe(d.depth, 2))),
+				),
+				Num.ReducerMax.combineAll(
+					Arr.map(districts, (d) => Num.sum(d.position[2], Num.divideUnsafe(d.depth, 2))),
+				),
+			),
+			2,
+		)
 		for (const [id, position] of positions)
-			positions.set(id, [position[0] - cx, position[1], position[2] - cz])
+			positions.set(id, [Num.subtract(position[0], cx), position[1], Num.subtract(position[2], cz)])
 		for (const district of districts)
-			district.position = [district.position[0] - cx, district.position[1], district.position[2] - cz]
+			district.position = [
+				Num.subtract(district.position[0], cx),
+				district.position[1],
+				Num.subtract(district.position[2], cz),
+			]
 	}
 	return { positions, districts }
 }

@@ -1,15 +1,15 @@
-import { Array as Arr, String as Str } from "effect"
+import { Number as Num, BigInt as Big, Array as Arr, String as Str } from "effect"
 /** Decimal strings bounded without rounding through a JavaScript number. */
 const magnitudePattern = (maximum: bigint): string => {
 	const digits = maximum.toString()
-	const alternatives = ["0", `[1-9][0-9]{0,${digits.length - 2}}`]
+	const alternatives = ["0", `[1-9][0-9]{0,${Num.subtract(digits.length, 2)}}`]
 	// For equal-length strings, the first differing digit must be smaller.
-	for (let index = 0; index < digits.length; index++) {
+	for (let index = 0; index < digits.length; index = Num.increment(index)) {
 		const minimumDigit = index === 0 ? 1 : 0
-		const lastDigit = Number(digits[index]) - 1
+		const lastDigit = Num.decrement(Number(digits[index]))
 		if (lastDigit < minimumDigit) continue
 		const digit = lastDigit === minimumDigit ? String(lastDigit) : `[${minimumDigit}-${lastDigit}]`
-		const remaining = digits.length - index - 1
+		const remaining = Num.decrement(Num.subtract(digits.length, index))
 		alternatives.push(
 			`${Str.slice(0, index)(digits)}${digit}${remaining === 0 ? "" : `[0-9]{${remaining}}`}`,
 		)
@@ -19,7 +19,7 @@ const magnitudePattern = (maximum: bigint): string => {
 }
 
 export const INT64_MIN = -(1n << 63n)
-export const INT64_MAX = (1n << 63n) - 1n
+export const INT64_MAX = Big.decrement(1n << 63n)
 // Preserve the existing spelling of zero, including -0; reject leading zeroes.
 export const DECIMAL_INT64_PATTERN = new RegExp(
 	`^(?:${magnitudePattern(INT64_MAX)}|-${magnitudePattern(-INT64_MIN)})$`,

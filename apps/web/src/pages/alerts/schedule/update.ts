@@ -3,7 +3,7 @@
 /** The schedule page's update: the clock, the calendar, overrides and the calendar feed. */
 import type { OnCallScheduleId } from "@maple/domain/http"
 import type { V2OnCallSchedule } from "@maple/domain/http/v2"
-import { Option } from "effect"
+import { Number as Num, Option } from "effect"
 import { CALENDAR_FEED_EXISTS_CODE } from "../model/shared/oncall-schedules"
 import { localInputOf } from "../model/shared/schedule-draft"
 import { toast } from "../../../app-requests"
@@ -51,8 +51,8 @@ export const scheduleUpdate: Update = {
 	ClickedRetry: ($) => $.run(RefreshScheduleHeader.make({})),
 	ClickedRetryShifts: ($) => $.run(RefreshScheduleShifts.make({})),
 	ClickedRetryOverrides: ($) => $.run(RefreshAfterOverrideWrite.make({})),
-	ClickedPreviousWeek: ($) => $.evolve({ weekOffset: $.model.weekOffset - 1 }),
-	ClickedNextWeek: ($) => $.evolve({ weekOffset: $.model.weekOffset + 1 }),
+	ClickedPreviousWeek: ($) => $.evolve({ weekOffset: Num.decrement($.model.weekOffset) }),
+	ClickedNextWeek: ($) => $.evolve({ weekOffset: Num.increment($.model.weekOffset) }),
 	ClickedThisWeek: ($) => $.evolve({ weekOffset: 0 }),
 	PickedRange: ($, { days }) => $.evolve({ rangeDays: days }),
 	ClickedGap: ($, { index }) => $.run(FocusCoverageGap.make({ scope: CALENDAR_SCOPE, index })),
@@ -65,10 +65,10 @@ export const scheduleUpdate: Update = {
 	},
 	ClickedNewOverride: ($) => {
 		const schedule = scheduleValueOf($.queries.schedule)
-		const start = Math.ceil(($.model.nowMs ?? 0) / HOUR_MS) * HOUR_MS
+		const start = Num.multiply(Math.ceil(Num.divideUnsafe($.model.nowMs ?? 0, HOUR_MS)), HOUR_MS)
 		return schedule === null
 			? $.model
-			: $.evolve(openedOverride($.model, schedule, start, start + 8 * HOUR_MS))
+			: $.evolve(openedOverride($.model, schedule, start, Num.sum(start, Num.multiply(8, HOUR_MS))))
 	},
 	// Escape and Cancel are ignored while the create runs.
 	RequestedCloseOverrideDialog: ($) =>
@@ -191,7 +191,7 @@ export const scheduleUpdate: Update = {
 /** The override dialog opened over a range: a clicked shift's, or the next hour's. */
 const openedOverride = (model: ScheduleModel, schedule: V2OnCallSchedule, startMs: number, endMs: number) => {
 	// An override cannot lie wholly in the past: one over a running shift starts now.
-	const fromMs = Math.max(startMs, model.nowMs ?? startMs)
+	const fromMs = Num.ReducerMax.combine(startMs, model.nowMs ?? startMs)
 	return {
 		isOverrideOpen: true,
 		overrideDraft: {
@@ -203,7 +203,7 @@ const openedOverride = (model: ScheduleModel, schedule: V2OnCallSchedule, startM
 		},
 		isShowingOverrideErrors: false,
 		overrideError: null,
-		overrideOpenCount: model.overrideOpenCount + 1,
+		overrideOpenCount: Num.increment(model.overrideOpenCount),
 	}
 }
 

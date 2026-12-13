@@ -8,6 +8,7 @@ import {
 import type { WarehouseQuerySettings } from "@maple/query-engine/profiles"
 import { afterEach, assert, describe, it } from "@effect/vitest"
 import {
+	Number as Num,
 	Fiber,
 	Array as Arr,
 	Cause,
@@ -29,12 +30,7 @@ import {
 import { TestClock } from "effect/testing"
 import { AlertRuleUpsertRequest, OrgId } from "@maple/domain/http"
 import type { WarehouseQueryServiceApi } from "@maple/backend/services/warehouse/WarehouseQueryService"
-import {
-	baselineWarehouseCapabilities,
-	formatWarehouseDateTime,
-	isAlertRuleDue,
-	snapAlertWindowEndMs,
-} from "@maple/query-engine"
+import { baselineWarehouseCapabilities, formatWarehouseDateTime } from "@maple/query-engine"
 import {
 	cleanupTestDbs,
 	createTestDb,
@@ -50,6 +46,7 @@ import {
 	type AlertServices,
 	tracesRow,
 	makeWarehouseStub,
+	makeUuidSequence,
 	DEFAULT_CLOCK_EPOCH_MS,
 	makeLayer,
 	asOrgId,
@@ -61,7 +58,12 @@ import {
 	alertServices,
 	emptyWarehouseRows,
 } from "./alerts-service-test-support"
-import { aroundWarehouseQueries, decodeIngestedRow, stubCompiledQuery } from "./alerts-warehouse-test-support"
+import {
+	aroundWarehouseQueries,
+	decodeIngestedRow,
+	stubCompiledQuery,
+	stubWarehouseRows,
+} from "./alerts-warehouse-test-support"
 
 const trackedDbs: TestDb[] = []
 
@@ -123,6 +125,75 @@ describe("AlertsService evaluation cadence", () => {
 		}).pipe(Effect.provide(makeLayer(testDb, makeWarehouseStub({}), { fetch: okFetch })))
 	})
 
+	it.effect("shares each fresh window across two rules and applies their own thresholds", () => {
+		const testDb = createTestDb(trackedDbs)
+		const checks: Array<Record<string, unknown>> = []
+		let reads = 0
+		const warehouse: WarehouseQueryServiceApi = {
+			...makeWarehouseStub({}),
+			...stubWarehouseRows((options) =>
+				Effect.sync(() => {
+					if (options?.context !== "tracesAlertEval") return []
+					reads++
+					return [tracesRow({ count: 100, errorRate: reads === 1 ? 10 : 0 })]
+				}),
+			),
+			ingest: (_tenant, datasource, rows) =>
+				Effect.sync(() => {
+					if (datasource === "alert_checks")
+						checks.push(...Arr.map(rows, (row) => decodeIngestedRow(row)))
+				}),
+		}
+		return Effect.gen(function* () {
+			yield* TestClock.setTime(DEFAULT_CLOCK_EPOCH_MS)
+			const alerts = yield* alertServices
+			const orgId = asOrgId("org_shared_phase")
+			const userId = asUserId("user_shared_phase")
+			const destination = yield* createWebhookDestination(alerts, orgId, userId)
+			const rules = yield* Effect.forEach([5, 15], (threshold) =>
+				alerts.createRule(
+					orgId,
+					userId,
+					adminGrants,
+					new AlertRuleUpsertRequest({
+						name: `Errors above ${threshold}`,
+						severity: "warning",
+						enabled: true,
+						signalType: "error_rate",
+						comparator: "gt",
+						threshold,
+						windowMinutes: 30,
+						evaluationIntervalMinutes: 5,
+						destinationIds: [destination.id],
+					}),
+				),
+			)
+			const { tracer, spans } = makeRecordingTracer()
+			const counts = yield* tickEveryMinute(alerts, 6).pipe(Effect.withTracer(tracer))
+			assert.deepStrictEqual(
+				Arr.filter(counts, (n) => n > 0),
+				[2, 2],
+			)
+			assert.strictEqual(reads, 2)
+			assert.lengthOf(checks, 4)
+			for (const rule of rules) {
+				const outcomes = Arr.map(
+					Arr.filter(checks, (row) => row.RuleId === rule.id),
+					(row) => row.Status,
+				)
+				const status = rule.threshold === 5 ? "breached" : "healthy"
+				assert.deepStrictEqual(outcomes, [status, "healthy"])
+			}
+			assert.lengthOf(
+				Arr.filter(
+					spansNamed(spans, "AlertsService.evaluateScheduledRules"),
+					(span) => span.attributes.get("maple.alerting.duplicate_multiminute_queries_due") === 1,
+				),
+				2,
+			)
+		}).pipe(Effect.provide(makeLayer(testDb, warehouse, { fetch: okFetch, ...makeUuidSequence() })))
+	})
+
 	it.effect("checks an edited rule on the next tick instead of waiting for its slot", () => {
 		const testDb = createTestDb(trackedDbs)
 		return Effect.gen(function* () {
@@ -130,25 +201,13 @@ describe("AlertsService evaluation cadence", () => {
 			const alerts = yield* alertServices
 			const orgId = asOrgId("org_cadence_edit")
 			const rule = yield* createCadenceRule(alerts, orgId, 30)
-			const claimedAt = yield* Clock.currentTimeMillis
 			yield* alerts.runSchedulerTick()
-
-			// One of the next two minutes is off the rule's every-fifth-minute phase.
-			const idle = Option.getOrUndefined(
-				Arr.findFirst(
-					[1, 2],
-					(n) =>
-						!isAlertRuleDue({
-							ruleId: rule.id,
-							intervalMinutes: 5,
-							updatedAt: claimedAt,
-							lastClaimedAt: claimedAt,
-							windowEndMs: snapAlertWindowEndMs(claimedAt + n * 60_000),
-						}),
-				),
-			)!
-			yield* TestClock.adjust(Duration.minutes(idle))
-			// Back on an idle minute: an edit makes the rule due there.
+			// Observe an idle minute on the rule's actual schedule, then edit it.
+			yield* TestClock.adjust(Duration.minutes(1))
+			if ((yield* alerts.runSchedulerTick()).evaluatedCount === 1) {
+				yield* TestClock.adjust(Duration.minutes(1))
+				assert.strictEqual((yield* alerts.runSchedulerTick()).evaluatedCount, 0)
+			}
 			yield* alerts.updateRule(
 				orgId,
 				asUserId("user_cadence"),
@@ -642,7 +701,10 @@ describe("AlertsService scheduler pool", () => {
 
 			assert.strictEqual(tick.evaluatedCount, RULE_COUNT)
 			assert.strictEqual(tick.deferredCount, 0)
-			assert.isBelow(Math.max(...offsets) - Math.min(...offsets), roomMs + 500)
+			assert.isBelow(
+				Num.ReducerMax.combineAll(offsets) - Num.ReducerMin.combineAll(offsets),
+				roomMs + 500,
+			)
 			// The tick span reports the spread it actually used, not the configured 60 s.
 			const [reported] = Arr.map(spansNamed(spans, "AlertsService.evaluateScheduledRules"), (span) =>
 				span.attributes.get("maple.alerting.spread_ms"),
@@ -750,7 +812,7 @@ describe("AlertsService scheduler pool", () => {
 		const tracked = <A, E, R>(effect: Effect.Effect<A, E, R>) =>
 			Effect.acquireUseRelease(
 				Ref.updateAndGet(inFlight, (n) => n + 1).pipe(
-					Effect.tap((n) => Ref.update(peak, (max) => Math.max(max, n))),
+					Effect.tap((n) => Ref.update(peak, (max) => Num.ReducerMax.combine(max, n))),
 				),
 				() => effect,
 				() => Ref.update(inFlight, (n) => n - 1),
@@ -1228,7 +1290,7 @@ describe("AlertsService post-evaluation writes", () => {
 									span?.name === "AlertsService.flushRuleStates" &&
 									(yield* Ref.modify(flushFailures, (left) => [
 										left > 0,
-										Math.max(0, left - 1),
+										Num.ReducerMax.combine(0, left - 1),
 									]))
 								if (fail) {
 									return yield* new DatabaseError({
@@ -1458,7 +1520,7 @@ describe("AlertsService investigation starts", () => {
 						const states = yield* committedStates(rule.id)
 						yield* Ref.update(statesAtFirstCall, (seen) => seen ?? states)
 						const current = yield* Ref.updateAndGet(inFlight, (n) => n + 1)
-						yield* Ref.update(peakInFlight, (peak) => Math.max(peak, current))
+						yield* Ref.update(peakInFlight, (peak) => Num.ReducerMax.combine(peak, current))
 						yield* Effect.yieldNow.pipe(Effect.repeat({ times: 5 }))
 						yield* Ref.update(inFlight, (n) => n - 1)
 						return null

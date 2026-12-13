@@ -4,7 +4,7 @@ import type {
 	CloudflareZoneStatusBucket,
 } from "@maple/web-data/warehouse/cloudflare-infra"
 import { EDGE_SERVED_STATUSES } from "@maple/views/lib/cloudflare-constants"
-import { Array as Arr } from "effect"
+import { Number as Num, Array as Arr } from "effect"
 
 type StripRow = { bucket: string; attributeValue: string; value: number }
 
@@ -16,7 +16,7 @@ const UNCACHEABLE = new Set(["none", "dynamic", "bypass", "unknown"])
 
 const sumBy = <T>(rows: ReadonlyArray<T>, key: (row: T) => string, value: (row: T) => number) => {
 	const out = new Map<string, number>()
-	for (const row of rows) out.set(key(row), (out.get(key(row)) ?? 0) + value(row))
+	for (const row of rows) out.set(key(row), Num.sum(out.get(key(row)) ?? 0, value(row)))
 	return out
 }
 
@@ -43,7 +43,7 @@ export function zoneSignalTotals(
 		(b) => b.statusClass,
 		(b) => b.requests,
 	)
-	const requests = Arr.reduce([...byClass.values()], 0, (a, b) => a + b)
+	const requests = Arr.reduce([...byClass.values()], 0, (a, b) => Num.sum(a, b))
 	const clientErrors = byClass.get("4xx") ?? 0
 	const serverErrors = byClass.get("5xx") ?? 0
 
@@ -56,20 +56,20 @@ export function zoneSignalTotals(
 	let served = 0
 	let cacheTotal = 0
 	for (const [status, count] of byCache) {
-		cacheTotal += count
+		cacheTotal = Num.sum(cacheTotal, count)
 		if (UNCACHEABLE.has(status)) continue
-		cacheable += count
-		if (EDGE_SERVED.has(status)) served += count
+		cacheable = Num.sum(cacheable, count)
+		if (EDGE_SERVED.has(status)) served = Num.sum(served, count)
 	}
 
 	return {
 		requests,
 		clientErrors,
 		serverErrors,
-		clientErrorRate: requests > 0 ? clientErrors / requests : 0,
-		serverErrorRate: requests > 0 ? serverErrors / requests : 0,
-		cacheHitRate: cacheable > 0 ? served / cacheable : null,
-		cacheableShare: cacheTotal > 0 ? cacheable / cacheTotal : 0,
+		clientErrorRate: requests > 0 ? Num.divideUnsafe(clientErrors, requests) : 0,
+		serverErrorRate: requests > 0 ? Num.divideUnsafe(serverErrors, requests) : 0,
+		cacheHitRate: cacheable > 0 ? Num.divideUnsafe(served, cacheable) : null,
+		cacheableShare: cacheTotal > 0 ? Num.divideUnsafe(cacheable, cacheTotal) : 0,
 	}
 }
 
@@ -90,17 +90,17 @@ export function errorShareRows(statusBuckets: ReadonlyArray<CloudflareZoneStatus
 	const buckets = new Map<string, { total: number; client: number; server: number }>()
 	for (const b of statusBuckets) {
 		const entry = buckets.get(b.bucket) ?? { total: 0, client: 0, server: 0 }
-		entry.total += b.requests
-		if (b.statusClass === "4xx") entry.client += b.requests
-		if (b.statusClass === "5xx") entry.server += b.requests
+		entry.total = Num.sum(entry.total, b.requests)
+		if (b.statusClass === "4xx") entry.client = Num.sum(entry.client, b.requests)
+		if (b.statusClass === "5xx") entry.server = Num.sum(entry.server, b.requests)
 		buckets.set(b.bucket, entry)
 	}
 	return Arr.flatMap([...buckets], ([bucket, { total, client, server }]) =>
 		total === 0
 			? []
 			: [
-					{ bucket, attributeValue: "4xx", value: client / total },
-					{ bucket, attributeValue: "5xx", value: server / total },
+					{ bucket, attributeValue: "4xx", value: Num.divideUnsafe(client, total) },
+					{ bucket, attributeValue: "5xx", value: Num.divideUnsafe(server, total) },
 				],
 	)
 }
@@ -111,12 +111,12 @@ export function cacheHitRows(cacheBuckets: ReadonlyArray<CloudflareZoneCacheBuck
 	for (const b of cacheBuckets) {
 		if (UNCACHEABLE.has(b.cacheStatus)) continue
 		const entry = buckets.get(b.bucket) ?? { cacheable: 0, served: 0 }
-		entry.cacheable += b.requests
-		if (EDGE_SERVED.has(b.cacheStatus)) entry.served += b.requests
+		entry.cacheable = Num.sum(entry.cacheable, b.requests)
+		if (EDGE_SERVED.has(b.cacheStatus)) entry.served = Num.sum(entry.served, b.requests)
 		buckets.set(b.bucket, entry)
 	}
 	return Arr.flatMap([...buckets], ([bucket, { cacheable, served }]) =>
-		cacheable === 0 ? [] : [{ bucket, attributeValue: "", value: served / cacheable }],
+		cacheable === 0 ? [] : [{ bucket, attributeValue: "", value: Num.divideUnsafe(served, cacheable) }],
 	)
 }
 

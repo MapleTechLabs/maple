@@ -21,6 +21,7 @@ import * as Orm from "@maple-dev/effect-orm/database"
 import * as PG from "@maple-dev/effect-orm/postgres"
 import { Array as Arr, Clock, Context, Effect, Layer, Option, Schema, String as Str } from "effect"
 import * as SecureRandom from "effect/crypto/SecureRandom"
+import { abandonedScan, failedScan, makeScanLifecycle, newerCompletedScan } from "../security/scan-lifecycle"
 import { Database } from "@maple/backend/platform/DatabaseLive"
 import { makeDbExecute, makePersistenceErrorMapper } from "@maple/backend/platform/db-execute"
 import type { MisconfigurationResult, SecretResult } from "@maple/domain/repo-scan-reports"
@@ -91,8 +92,6 @@ export interface RepoScanOpenCount {
 	readonly kind: RepoScanFindingKind
 	readonly count: number
 }
-
-const ABANDONED_SCAN_ERROR = "The scan stopped before it finished"
 
 export interface RepoScanStoreApi {
 	/** Fails with `RepoScanAlreadyRunningError` while another scan of the repository runs. */
@@ -207,6 +206,13 @@ const findingIdOf = (orgId: OrgId, repositoryId: VcsRepositoryId, key: string) =
 
 type FindingInsert = PG.InsertRowOf<typeof RepoScanFindings>
 
+const { runningRow, settledRow } = makeScanLifecycle(
+	"Repository",
+	RepoScanNotFoundError,
+	RepoScanNotRunningError,
+	RepoScanPersistenceError,
+)
+
 const lockRunningScan = (db: MapleDb, orgId: OrgId, scanId: RepoScanId) =>
 	Effect.gen(function* () {
 		const rows = yield* db.run(
@@ -216,24 +222,8 @@ const lockRunningScan = (db: MapleDb, orgId: OrgId, scanId: RepoScanId) =>
 				.limit(1)
 				.forUpdate(),
 		)
-		const row = rows[0]
-		if (row === undefined)
-			return yield* new RepoScanNotFoundError({
-				message: `Repository scan ${scanId} not found`,
-				scanId,
-			})
-		if (row.status !== "running")
-			return yield* new RepoScanNotRunningError({
-				message: `Repository scan ${scanId} already ${row.status}`,
-				scanId,
-			})
-		return row
+		return yield* runningRow(rows, scanId)
 	})
-
-const settledRow = (rows: ReadonlyArray<RepoScanRow>, scanId: RepoScanId) =>
-	rows[0] === undefined
-		? Effect.fail(new RepoScanPersistenceError({ message: `Repository scan ${scanId} was not updated` }))
-		: Effect.succeed(rows[0])
 
 /**
  * Inserts or refreshes findings. A `fixed` one that is reported again reopens; a dismissed or
@@ -428,16 +418,10 @@ export class RepoScanStore extends Context.Service<RepoScanStore, RepoScanStoreA
 									).values(),
 								)
 								yield* upsertFindings(db, orgId, unique)
-								// A slower scan of an older head must not undo what a newer one settled.
 								const newer = yield* db.run(
 									PG.from(RepoScans)
 										.select("id")
-										.where(($) => [
-											$.orgId.eq(orgId),
-											$.repositoryId.eq(scan.repositoryId),
-											$.status.eq("completed"),
-											$.startedAt.gt(scan.startedAt),
-										])
+										.where(($) => newerCompletedScan($, scan))
 										.limit(1),
 								)
 								// Each scan reads the whole tree for misconfigurations, so one it no longer
@@ -513,7 +497,7 @@ export class RepoScanStore extends Context.Service<RepoScanStore, RepoScanStoreA
 								yield* lockRunningScan(db, input.orgId, input.scanId)
 								const rows = yield* db.run(
 									PG.update(RepoScans)
-										.set({ status: "failed", error: input.error, finishedAt: now })
+										.set(failedScan(now, input.error))
 										.where(($) => [$.orgId.eq(input.orgId), $.id.eq(input.scanId)])
 										.returning(),
 								)
@@ -531,13 +515,8 @@ export class RepoScanStore extends Context.Service<RepoScanStore, RepoScanStoreA
 				const failed = yield* dbExecute((db) =>
 					db.run(
 						PG.update(RepoScans)
-							.set({ status: "failed", error: ABANDONED_SCAN_ERROR, finishedAt: now })
-							.where(($) => [
-								$.orgId.eq(input.orgId),
-								$.repositoryId.eq(input.repositoryId),
-								$.status.eq("running"),
-								$.startedAt.lt(input.startedBefore),
-							])
+							.set(failedScan(now))
+							.where(($) => abandonedScan($, input))
 							.returning("id"),
 					),
 				)

@@ -1,18 +1,14 @@
-import type { Duration } from "effect"
-import { type MapleRegion, resolveIngestEndpoint, warnIfKeylessMapleIngest } from "@maple/browser-session"
-import { isCommitSha } from "@maple/browser-session/commit-sha"
-import { Effect, Layer } from "effect"
-import { type ExportDrop, makeOtlpLayer } from "../shared/otlp-layer.js"
+import type { MapleRegion } from "@maple/browser-session"
+import { Array as Arr, Duration, Effect, Layer, Number as Num } from "effect"
+import { OtlpExporter } from "effect/observability"
+import type { DropOptions } from "../shared/export-drop.js"
 import type { MapleSpanOptions } from "../shared/span-options.js"
-import { browserResourceAttributes } from "./browser-globals.js"
-import { consentHttpClientLayer } from "./consent-http-client.js"
-import { type ClientReplayConfig, startClientSession } from "./replay-loader.js"
-import { withSessionLink } from "./session-link.js"
+import { makeWith } from "./flushable.js"
+import type { ClientReplayConfig } from "./replay-loader.js"
 import { type IdentifyInput, type PrivacyOptions, type TrackProps, track as trackEvent } from "./track.js"
 import { clearIdentity as clearIdentityUser, identify as identifyUser } from "./user.js"
-import { CLIENT_SDK_HINT } from "../version.js"
 
-export interface MapleClientConfig extends MapleSpanOptions {
+export interface MapleClientConfig extends MapleSpanOptions, DropOptions {
 	/** The service name reported in traces, logs, and metrics. */
 	readonly serviceName: string
 	/**
@@ -54,29 +50,38 @@ export interface MapleClientConfig extends MapleSpanOptions {
 	 * email reaches the warehouse. Defaults capture everything except where a
 	 * browser signals otherwise: Global Privacy Control suppresses the
 	 * persistent visitor id (capture itself continues, anonymously).
-	 * With `requireConsent`, this built-in OTLP layer suppresses cumulative
-	 * metrics because it cannot separate pre-grant values; use `MapleFlush.make`
-	 * when post-grant browser metrics are required.
 	 */
 	readonly privacy?: PrivacyOptions | undefined
 	/** Skip Effect log spans in OTLP log attributes. Default `false`. */
 	readonly excludeLogSpans?: boolean | undefined
+	/** @deprecated The browser engine sends at most 1000 items per request; this is ignored. */
 	readonly maxBatchSize?: number | undefined
-	/**
-	 * Spans and log records waiting to export, per signal, before new ones are dropped.
-	 * Default `2048`, or `maxBatchSize` if larger. The queue fills only while exports
-	 * fail or fall behind, for example when the ingest endpoint is unreachable.
-	 */
+	/** @deprecated The browser engine buffers up to 10,000 items per signal; this is ignored. */
 	readonly maxQueueSize?: number | undefined
 	/**
-	 * Called when the export queue drops telemetry. Without it the SDK warns on `console`
-	 * when a signal's dropped total reaches 1, 10, 100, ...
+	 * How often spans and logs are sent. With both set, the shorter one is used for
+	 * both. Default 5 seconds. Pending telemetry is also sent when the page is hidden
+	 * or unloads.
 	 */
-	readonly onDrop?: ((drop: ExportDrop) => void) | undefined
-	readonly loggerExportInterval?: Duration.Input | undefined
-	readonly metricsExportInterval?: Duration.Input | undefined
 	readonly tracerExportInterval?: Duration.Input | undefined
+	/** See `tracerExportInterval`. */
+	readonly loggerExportInterval?: Duration.Input | undefined
+	/** @deprecated Metrics go out with spans and logs, every `tracerExportInterval`. */
+	readonly metricsExportInterval?: Duration.Input | undefined
+	/** Longest the final flush may take when the layer is released. Default: 3 seconds. */
 	readonly shutdownTimeout?: Duration.Input | undefined
+}
+
+const DEFAULT_EXPORT_INTERVAL_MS = 5_000
+const DEFAULT_SHUTDOWN_TIMEOUT = Duration.seconds(3)
+
+const exportIntervalMs = (config: MapleClientConfig): number => {
+	const intervals = Arr.flatMap([config.tracerExportInterval, config.loggerExportInterval], (input) =>
+		input === undefined ? [] : [Duration.toMillis(Duration.fromInputUnsafe(input))],
+	)
+	return Arr.isReadonlyArrayNonEmpty(intervals)
+		? Num.max(1, Arr.min(intervals, Num.Order))
+		: DEFAULT_EXPORT_INTERVAL_MS
 }
 
 /**
@@ -85,6 +90,11 @@ export interface MapleClientConfig extends MapleSpanOptions {
  *
  * Unlike the server layer, all configuration must be provided programmatically
  * since browsers don't have access to environment variables.
+ *
+ * It runs the same engine as `MapleFlush.make`, scoped to the layer: telemetry is
+ * sent on an interval and when the page is hidden or unloads, and the rest is sent
+ * when the layer is released. Unlike `MapleFlush.make` it leaves the page's global
+ * error handlers and Web Vitals alone. `OtlpExporter.Flusher` sends what is pending.
  *
  * @example
  * ```typescript
@@ -101,79 +111,42 @@ export interface MapleClientConfig extends MapleSpanOptions {
  * Effect.runPromise(program.pipe(Effect.provide(TracerLive)))
  * ```
  */
-export const layer = (config: MapleClientConfig) => {
-	const attributes: Record<string, unknown> = {
-		...browserResourceAttributes(),
-		"maple.sdk.type": "client",
-	} satisfies Record<string, unknown>
-	if (config.environment) {
-		// Dual-emit: legacy key (pre-extracted by Tinybird MVs) + the canonical
-		// resource attribute. Keep both until the MVs coalesce them.
-		attributes["deployment.environment"] = config.environment
-		attributes["deployment.environment.name"] = config.environment
-	}
-	// `serviceVersion` may be a semver release string, which belongs in
-	// `service.version` but not in `vcs.*` — only a SHA-shaped value is stamped.
-	if (isCommitSha(config.serviceVersion)) {
-		attributes["vcs.ref.head.revision"] = config.serviceVersion
-	}
-	if (config.serviceNamespace) attributes["service.namespace"] = config.serviceNamespace
-	if (config.attributes) Object.assign(attributes, config.attributes)
-
-	const endpoint = resolveIngestEndpoint({ endpoints: [config.endpoint], regions: [config.region] })
-	warnIfKeylessMapleIngest({
-		logPrefix: "[MapleClientSDK]",
-		endpoint,
-		hasIngestKey: Boolean(config.ingestKey),
-		hint: "Pass `ingestKey`, or point `endpoint` at a proxy that adds it.",
-	})
-	const clientSessionConfig = {
-		endpoint,
-		ingestKey: config.ingestKey,
-		serviceName: config.serviceName,
-		environment: config.environment,
-		serviceVersion: config.serviceVersion,
-		replay: config.replay,
-		emitSessionMeta: config.emitSessionMeta,
-		privacy: config.privacy,
-	} as const
-
-	const base = makeOtlpLayer({
-		baseUrl: endpoint,
-		resource: {
-			serviceName: config.serviceName,
-			serviceVersion: config.serviceVersion,
-			attributes,
-		},
-		headers: {
-			// A page cannot set `user-agent`; ingest reads the SDK and its version from this.
-			"x-maple-sdk": CLIENT_SDK_HINT,
-			...(config.ingestKey ? { Authorization: `Bearer ${config.ingestKey}` } : undefined),
-		},
-		maxBatchSize: config.maxBatchSize,
-		maxQueueSize: config.maxQueueSize,
-		onDrop: config.onDrop,
-		logPrefix: "[MapleClientSDK]",
-		loggerExportInterval: config.loggerExportInterval,
-		metricsExportInterval: config.metricsExportInterval,
-		tracerExportInterval: config.tracerExportInterval,
-		shutdownTimeout: config.shutdownTimeout,
-		loggerExcludeLogSpans: config.excludeLogSpans,
-		// Matches the stock `OtlpTracer` this layer used before (fingerprint parity).
-		spans: { ...config, includeCauseInStack: true },
-	}).pipe(Layer.provide(consentHttpClientLayer(config.privacy?.requireConsent ?? false)))
-
-	const lifecycle = Layer.effectDiscard(
+export const layer = (config: MapleClientConfig): Layer.Layer<OtlpExporter.Flusher> =>
+	Layer.unwrap(
 		Effect.acquireRelease(
-			Effect.sync(() => startClientSession(clientSessionConfig)),
-			// `Effect.promise` turns a rejection into a defect, and this runs during
-			// `ManagedRuntime.dispose()` — a transport that starts throwing would
-			// crash teardown rather than lose a beacon. Shutdown is best-effort.
-			(clientSession) => Effect.promise(() => clientSession.stop().catch(() => undefined)),
+			Effect.sync(() =>
+				makeWith(
+					{
+						...config,
+						autoFlushInterval: exportIntervalMs(config),
+						captureGlobalErrors: false,
+						webVitals: false,
+					},
+					// Matches the stock `OtlpTracer` this layer used before, so existing stack
+					// traces (and the error fingerprints hashed from them) don't move.
+					{ includeCauseInStack: true },
+				),
+			),
+			(telemetry) => {
+				// Best-effort: teardown must not crash on a session transport, nor wait on a slow collector.
+				const dispose = Effect.promise(() => telemetry.dispose().catch(() => undefined))
+				// Effect's exporters capped teardown at 3s; keep that bound unless the caller raises it.
+				return Effect.asVoid(
+					Effect.timeoutOption(dispose, config.shutdownTimeout ?? DEFAULT_SHUTDOWN_TIMEOUT),
+				)
+			},
+		).pipe(
+			Effect.map((telemetry) =>
+				Layer.merge(
+					telemetry.layer,
+					Layer.succeed(OtlpExporter.Flusher, {
+						flush: Effect.promise(() => telemetry.flush()),
+						register: () => Effect.void,
+					}),
+				),
+			),
 		),
 	)
-	return withSessionLink(Layer.merge(base, lifecycle))
-}
 
 /**
  * Effect-idiomatic form of `identify` — attach (or replace) the end-user

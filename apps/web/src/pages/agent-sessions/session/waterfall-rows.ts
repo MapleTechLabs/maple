@@ -9,7 +9,7 @@ import {
 	toolSpanIssuers,
 } from "@maple/agent-sessions"
 import { filterSpans } from "../model/kit/span-filters"
-import { Option, Schema, Array as Arr, String as Str } from "effect"
+import { Number as Num, Option, Schema, Array as Arr, String as Str } from "effect"
 import type { SessionData } from "./data"
 import type { SessionModel as Model } from "./messages"
 
@@ -58,7 +58,7 @@ const orderByTree = (
 		depth: number,
 	): ReadonlyArray<Readonly<{ span: AiSessionSpan; depth: number }>> => [
 		{ span, depth },
-		...Arr.flatMap(childrenOf(span.spanId), (child) => walk(child, depth + 1)),
+		...Arr.flatMap(childrenOf(span.spanId), (child) => walk(child, Num.increment(depth))),
 	]
 	const roots = Arr.filter(spans, (span) => parentOf(span) === undefined)
 	return Arr.flatMap(roots, (root) => walk(root, 0))
@@ -143,7 +143,7 @@ const MAX_TARGET_LENGTH = 120
 const clipTarget = (value: string): string | undefined => {
 	const text = Str.replace(/\s+/g, " ")(Str.trim(value))
 	if (text.length === 0) return undefined
-	return text.length > MAX_TARGET_LENGTH ? `${Str.slice(0, MAX_TARGET_LENGTH - 1)(text)}…` : text
+	return text.length > MAX_TARGET_LENGTH ? `${Str.slice(0, Num.decrement(MAX_TARGET_LENGTH))(text)}…` : text
 }
 
 /** Vendor JSON: the arguments as one string, or an object whose string fields may name a target. */

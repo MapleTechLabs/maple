@@ -2,7 +2,7 @@
  * An invented account for the cost tests: two regions with real spend, one with fractions of a
  * cent, a global charge, tax with no region and a free usage type. No figure here is anyone's bill.
  */
-import { Array as Arr } from "effect"
+import { Number as Num, Array as Arr } from "effect"
 import type { FakeCostItem } from "./fake-cost-explorer"
 
 export const FIXTURE_WINDOW = { startDay: "2026-02-27", endDay: "2026-03-01" }
@@ -17,9 +17,9 @@ const daily = (day: string, scale: number): ReadonlyArray<FakeCostItem> => [
 		service: COMPUTE,
 		region: "eu-central-1",
 		usageType: "EUC1-BoxUsage:m7g.large",
-		cost: 4.8 * scale,
+		cost: Num.multiply(4.8, scale),
 		// A commitment covers part of it: what it costs differs from what the day billed.
-		amortized: 3.6 * scale,
+		amortized: Num.multiply(3.6, scale),
 		quantity: 48,
 		unit: "Hrs",
 	},
@@ -28,7 +28,7 @@ const daily = (day: string, scale: number): ReadonlyArray<FakeCostItem> => [
 		service: STORAGE,
 		region: "eu-central-1",
 		usageType: "EUC1-TimedStorage-ByteHrs",
-		cost: 0.75 * scale,
+		cost: Num.multiply(0.75, scale),
 		quantity: 32.5,
 		unit: "GB-Mo",
 	},
@@ -37,7 +37,7 @@ const daily = (day: string, scale: number): ReadonlyArray<FakeCostItem> => [
 		service: STORAGE,
 		region: "eu-central-1",
 		usageType: "EUC1-Requests-Tier1",
-		cost: 0.05 * scale,
+		cost: Num.multiply(0.05, scale),
 		quantity: 10000,
 		unit: "Requests",
 	},
@@ -55,7 +55,7 @@ const daily = (day: string, scale: number): ReadonlyArray<FakeCostItem> => [
 		service: "AWS Lambda",
 		region: "us-east-1",
 		usageType: "Lambda-GB-Second",
-		cost: 1.25 * scale,
+		cost: Num.multiply(1.25, scale),
 		quantity: 75000,
 		unit: "Lambda-GB-Second",
 	},
@@ -64,7 +64,7 @@ const daily = (day: string, scale: number): ReadonlyArray<FakeCostItem> => [
 		service: "AWS Lambda",
 		region: "us-east-1",
 		usageType: "Request",
-		cost: 0.2 * scale,
+		cost: Num.multiply(0.2, scale),
 		quantity: 1000000,
 		unit: "Requests",
 	},
@@ -80,7 +80,7 @@ const daily = (day: string, scale: number): ReadonlyArray<FakeCostItem> => [
 ]
 
 export const FIXTURE_ITEMS: ReadonlyArray<FakeCostItem> = [
-	...Arr.flatMap(FIXTURE_DAYS, (day, index) => daily(day, 1 + index / 4)),
+	...Arr.flatMap(FIXTURE_DAYS, (day, index) => daily(day, Num.sum(1, Num.divideUnsafe(index, 4)))),
 	{
 		day: "2026-02-28",
 		service: "Amazon Route 53",

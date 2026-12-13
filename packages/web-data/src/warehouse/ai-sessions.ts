@@ -1,4 +1,4 @@
-import { Clock, Effect, Schema } from "effect"
+import { Number as Num, Clock, Effect, Schema } from "effect"
 import {
 	AI_SESSION_DETAILS_MAX_SESSIONS,
 	AiEvaluationFilter,
@@ -51,7 +51,9 @@ export type ListAiSessionsInput = typeof ListAiSessionsInput.Type
 
 const defaultTimeRange = (nowMs: number) => {
 	return {
-		startTime: formatWarehouseDateTime(nowMs - 24 * 60 * 60 * 1000),
+		startTime: formatWarehouseDateTime(
+			Num.subtract(nowMs, Num.multiply(Num.multiply(Num.multiply(24, 60), 60), 1000)),
+		),
 		endTime: formatWarehouseDateTime(nowMs),
 	}
 }

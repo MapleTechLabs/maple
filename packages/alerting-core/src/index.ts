@@ -1,4 +1,4 @@
-import { Effect, Result, Schema, Array as Arr } from "effect"
+import { Number as Num, DateTime, Effect, Result, Schema, Array as Arr } from "effect"
 import {
 	appendTick,
 	classifyTier,
@@ -7,7 +7,6 @@ import {
 	maxSeverity,
 	nearestSeverity,
 	resolveActiveSeverity,
-	seedHistory,
 	type AlertThresholdTier,
 	type AlertTierLevel,
 	type TieredHysteresisPolicy,
@@ -66,7 +65,7 @@ export const evaluateAlertObservation = (
 ): AlertEvaluation => {
 	// Sample-weighted counts can be fractional while durable alert state commonly
 	// stores an integer. Normalize at the host-neutral boundary.
-	const sampleCount = Math.round(observation.sampleCount)
+	const sampleCount = Num.round(observation.sampleCount, 0)
 	const value = observation.hasData
 		? observation.value !== null && Number.isFinite(observation.value)
 			? observation.value
@@ -225,7 +224,7 @@ export const projectAlertLifecycleEvent = (
 					}),
 			),
 		)
-		const occurredAtDate = new Date(occurredAtMs)
+		const occurredAtDate = DateTime.toDateUtc(DateTime.makeUnsafe(occurredAtMs))
 		const occurredAt = occurredAtDate.toISOString()
 		const occurrenceId = `${input.incidentId ?? input.ruleId}:${input.eventType}:${input.occurredAtMs}`
 		return yield* makeCloudEvent({
@@ -284,13 +283,8 @@ export const projectAlertLifecycleEvent = (
 export interface AlertLifecycleInput {
 	readonly policy: AlertLifecyclePolicy
 	readonly evaluation: AlertEvaluation
-	/**
-	 * Null for a group never evaluated. A null `history` (pre-tier row) is replayed from its counters
-	 * when the rule is still one tier in a row, and starts over otherwise.
-	 */
-	readonly state:
-		| (Omit<AlertLifecycleState, "history"> & { readonly history?: ReadonlyArray<number> | null })
-		| null
+	/** Null for a group never evaluated. */
+	readonly state: AlertLifecycleState | null
 	readonly openIncident: AlertLifecycleIncident | null
 	readonly nowMs: number
 	/** Most recent notification for a resolved incident with the same rule and group. */
@@ -329,7 +323,7 @@ export interface AlertDeliveryRetryPolicy {
 export const DEFAULT_ALERT_DELIVERY_RETRY_POLICY: AlertDeliveryRetryPolicy = {
 	maxAttempts: 5,
 	baseDelayMs: 60_000,
-	maxDelayMs: 15 * 60_000,
+	maxDelayMs: Num.multiply(15, 60_000),
 }
 
 /** Stable idempotency key shared by every alert delivery adapter. */
@@ -352,9 +346,12 @@ export const alertDeliveryRetryDelayMs = (
 	jitterMs: number,
 	policy: AlertDeliveryRetryPolicy = DEFAULT_ALERT_DELIVERY_RETRY_POLICY,
 ): number => {
-	const exponent = Math.max(0, attemptNumber - 1)
-	const base = Math.min(policy.baseDelayMs * Math.pow(2, exponent), policy.maxDelayMs)
-	return base + Math.max(0, Math.floor(jitterMs))
+	const exponent = Num.ReducerMax.combine(0, Num.decrement(attemptNumber))
+	const base = Num.ReducerMin.combine(
+		Num.multiply(policy.baseDelayMs, Math.pow(2, exponent)),
+		policy.maxDelayMs,
+	)
+	return Num.sum(base, Num.ReducerMax.combine(0, Math.floor(jitterMs)))
 }
 
 const noTransition = (
@@ -407,26 +404,10 @@ export const planAlertLifecycle = (input: AlertLifecycleInput): Effect.Effect<Al
 			breachWindow: policy.breachWindow,
 			healthyToResolve: policy.consecutiveHealthyRequired,
 		}
-		// A row from before histories (#1509) replays only for the rules that existed then: one tier,
-		// breaches in a row. A rule since edited to more starts that row over.
-		const replayable =
-			input.state?.history != null ||
-			(policy.severities.length <= 1 && policy.breachWindow <= policy.consecutiveBreachesRequired)
-		const counters =
-			input.state !== null && replayable
-				? input.state
-				: { consecutiveBreaches: 0, consecutiveHealthy: 0, history: [] }
-		const seedSeverity =
-			current ??
-			Arr.reduce<AlertSeverity, AlertSeverity>(
-				policy.severities,
-				"warning",
-				(highest, s) => maxSeverity(highest, s) ?? s,
-			)
-		const previous: AlertLifecycleState = {
-			consecutiveBreaches: counters.consecutiveBreaches,
-			consecutiveHealthy: counters.consecutiveHealthy,
-			history: counters.history ?? seedHistory(counters, seedSeverity, hysteresis),
+		const previous: AlertLifecycleState = input.state ?? {
+			consecutiveBreaches: 0,
+			consecutiveHealthy: 0,
+			history: [],
 		}
 
 		if (evaluation.status === "skipped") {
@@ -457,7 +438,10 @@ export const planAlertLifecycle = (input: AlertLifecycleInput): Effect.Effect<Al
 				!worsened &&
 				previousNotificationAtMs != null &&
 				previousNotificationAtMs >=
-					nowMs - (input.flapWindowMinutes ?? policy.renotifyIntervalMinutes) * 60_000
+					Num.subtract(
+						nowMs,
+						Num.multiply(input.flapWindowMinutes ?? policy.renotifyIntervalMinutes, 60_000),
+					)
 			return {
 				state,
 				transition: "opened",
@@ -499,9 +483,10 @@ export const planAlertLifecycle = (input: AlertLifecycleInput): Effect.Effect<Al
 		}
 
 		if (evaluation.status === "breached") {
-			const renotifyDueAt =
-				(openIncident.lastNotifiedAtMs ?? openIncident.firstTriggeredAtMs) +
-				policy.renotifyIntervalMinutes * 60_000
+			const renotifyDueAt = Num.sum(
+				openIncident.lastNotifiedAtMs ?? openIncident.firstTriggeredAtMs,
+				Num.multiply(policy.renotifyIntervalMinutes, 60_000),
+			)
 			const renotifyDue = !acknowledged && renotifyDueAt <= nowMs
 			return {
 				state,
@@ -538,7 +523,7 @@ export const interleaveAlertRulesByTenant = <T>(
 			const row = queue[index]
 			if (row !== undefined) fair.push(row)
 		}
-		index += 1
+		index = Num.increment(index)
 	}
 	return fair
 }

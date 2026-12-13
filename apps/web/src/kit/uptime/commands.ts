@@ -7,7 +7,7 @@ import {
 	V2UptimeMonitorTestParams,
 	V2UptimeMonitorUpdateParams,
 } from "@maple/domain/http/v2"
-import { Effect, Option, Ref, Schema } from "effect"
+import { Number as Num, Effect, Option, Ref, Schema } from "effect"
 import { toLoadFailure } from "@maple/views/data/load-failure"
 import { MapleApiV2Client } from "../../platform/api-clients"
 import { AppRoute, hrefOf } from "../../route/index"
@@ -36,8 +36,12 @@ export const listMonitors = Effect.gen(function* () {
 			query: { limit: UPTIME_LIST_LIMIT, ...(cursor === null ? undefined : { cursor }) },
 		})
 		const next = response.has_more ? response.next_cursor : null
-		yield* Ref.set(progress, { rows: [...rows, ...response.data], cursor: next, pages: pages + 1 })
-		return next !== null && pages + 1 < MAX_LIST_PAGES
+		yield* Ref.set(progress, {
+			rows: [...rows, ...response.data],
+			cursor: next,
+			pages: Num.increment(pages),
+		})
+		return next !== null && Num.increment(pages) < MAX_LIST_PAGES
 	})
 	yield* readPage.pipe(Effect.repeat({ while: (hasMore) => hasMore }))
 	return (yield* Ref.get(progress)).rows

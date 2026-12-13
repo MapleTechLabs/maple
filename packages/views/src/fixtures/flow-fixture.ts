@@ -1,14 +1,15 @@
-import { Schema, Array as Arr } from "effect"
+import { DateTime, Option, Number as Num, Schema, Array as Arr } from "effect"
 import { buildTraceDetail, type SpanHierarchyRow } from "@maple/ui/lib/span-tree"
 import { formatWarehouseDateTimeMs } from "@maple/query-client"
 
 const encodeJson = Schema.encodeSync(Schema.fromJsonString(Schema.Unknown))
 
-const T0_MS = new Date("2026-07-21T10:00:00.000Z").getTime()
+const T0_MS =
+	Option.getOrUndefined(DateTime.make("2026-07-21T10:00:00.000Z"))?.epochMilliseconds ?? Number.NaN
 
 /** Trace-relative start time so edges get realistic "+Nms" start offsets. */
 function at(offsetMs: number): string {
-	return formatWarehouseDateTimeMs(T0_MS + offsetMs)
+	return formatWarehouseDateTimeMs(Num.sum(T0_MS, offsetMs))
 }
 
 function row(overrides: Partial<SpanHierarchyRow> & { spanId: string; spanName: string }): SpanHierarchyRow {
@@ -162,12 +163,12 @@ const ROWS: SpanHierarchyRow[] = [
 	...Arr.map([1, 2, 3], (i) =>
 		row({
 			spanId: `events-${i}`,
-			startTime: at(440 + i * 20),
+			startTime: at(Num.sum(440, Num.multiply(i, 20))),
 			parentSpanId: "consume",
 			spanName: "INSERT events",
 			serviceName: "email-worker",
 			spanKind: "Client",
-			durationMs: 9 + i * 4,
+			durationMs: Num.sum(9, Num.multiply(i, 4)),
 			spanAttributes: encodeJson({
 				"db.system.name": "clickhouse",
 				"db.operation.name": "INSERT",

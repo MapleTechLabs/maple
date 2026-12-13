@@ -1,6 +1,6 @@
 import { isDialogOpen, isEditableTarget, pressedKey } from "@maple/ui/lib/keyboard"
 import { LIST_ROW_SELECTOR } from "@maple/views/kit/row-focus.helpers"
-import { Array as Arr, Option, type Stream } from "effect"
+import { Number as Num, Array as Arr, Option, type Stream } from "effect"
 import { eventsFilterMapPreventDefault } from "@maple/views/lib/dom-events"
 
 // Keyboard row navigation for a list page: the document key stream (J, K, the arrows, Enter and Escape), the focus step and the scroll that keeps the focused row in view.
@@ -66,7 +66,7 @@ export const listStepOf = (key: string): 1 | -1 | null =>
 export const steppedFocus = (current: number | null, step: 1 | -1, count: number): number | null => {
 	if (count <= 0) return current
 	if (current === null || current < 0) return 0
-	return Math.max(0, Math.min(current + step, count - 1))
+	return Num.ReducerMax.combine(0, Num.ReducerMin.combine(Num.sum(current, step), Num.decrement(count)))
 }
 
 /** What a list key asks of the page that pressed it. */

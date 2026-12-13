@@ -1,6 +1,6 @@
 import { Timestamp } from "./timestamp"
 export { Timestamp } from "./timestamp"
-import { Effect, Schema } from "effect"
+import { DateTime, Number as Num, Effect, Schema } from "effect"
 import { V2ParameterInvalid } from "./errors"
 
 /**
@@ -31,7 +31,8 @@ export const timestampOrNull = (value: string | null | undefined): Timestamp | n
 	value == null ? null : timestamp(value)
 
 /** Convert service-layer epoch-ms to the v2 wire timestamp. */
-export const isoTimestamp = (epochMs: number): Timestamp => timestamp(new Date(epochMs).toISOString())
+export const isoTimestamp = (epochMs: number): Timestamp =>
+	timestamp(DateTime.formatIso(DateTime.makeUnsafe(epochMs)))
 
 export const isoTimestampOrNull = (epochMs: number | null | undefined): Timestamp | null =>
 	epochMs == null ? null : isoTimestamp(epochMs)
@@ -135,7 +136,7 @@ export const pageFromLookahead = <T>(items: ReadonlyArray<T>, page: OffsetPage) 
 	return {
 		data: hasMore ? items.slice(0, page.limit) : items,
 		has_more: hasMore,
-		next_cursor: hasMore ? encodeOffsetCursor(page.offset + page.limit) : null,
+		next_cursor: hasMore ? encodeOffsetCursor(Num.sum(page.offset, page.limit)) : null,
 	}
 }
 
@@ -153,7 +154,7 @@ export const paginateOffsetQuery = <T, E, R>(
 ) =>
 	Effect.gen(function* () {
 		const page = yield* decodeOffsetPage(query)
-		const items = yield* fetch({ limit: page.limit + 1, offset: page.offset })
+		const items = yield* fetch({ limit: Num.increment(page.limit), offset: page.offset })
 		return pageFromLookahead(items, page)
 	})
 
@@ -164,11 +165,11 @@ export const paginateArray = <T>(
 ) =>
 	Effect.map(decodeOffsetPage(query), (page) => {
 		const { limit, offset } = page
-		const data = items.slice(offset, offset + limit)
-		const hasMore = offset + limit < items.length
+		const data = items.slice(offset, Num.sum(offset, limit))
+		const hasMore = Num.sum(offset, limit) < items.length
 		return {
 			data,
 			has_more: hasMore,
-			next_cursor: hasMore ? encodeOffsetCursor(offset + limit) : null,
+			next_cursor: hasMore ? encodeOffsetCursor(Num.sum(offset, limit)) : null,
 		}
 	})

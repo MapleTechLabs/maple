@@ -26,7 +26,7 @@ import type { ChatConversation, InboundEvent } from "@maple/chat-platform"
 import { summarizeCause } from "@maple/backend/platform/describe-cause"
 import * as Alchemy from "alchemy"
 import * as Cloudflare from "@alchemy.run/cloudflare"
-import { Array as Arr, Clock, Context, Effect, Result, Schema } from "effect"
+import { Number as Num, DateTime, Array as Arr, Clock, Context, Effect, Result, Schema } from "effect"
 import { ConversationNotRecorded, FOLLOW_UP_WINDOW_MS } from "./conversation.ts"
 import type { RelayTurnCheckpoint, SettleOutcome } from "./settle.ts"
 import { connectorConversationRelayName, connectorRelayByName } from "./stub.ts"
@@ -76,13 +76,13 @@ const openedKey = (conversationKey: string): string => `${OPENED_PREFIX}${conver
  * A marker holds when it was last written and lapses after this long. Reads refresh it, so only a
  * conversation nobody has spoken in unaddressed for a week stops being the bot's.
  */
-export const OPENED_MARKER_TTL_MS = 7 * FOLLOW_UP_WINDOW_MS
+export const OPENED_MARKER_TTL_MS = Num.multiply(7, FOLLOW_UP_WINDOW_MS)
 /** A live marker is rewritten at most this often, so a busy thread is not a write per message. */
 const OPENED_MARKER_REFRESH_MS = FOLLOW_UP_WINDOW_MS
 
 /** When a marker was written; `true` is a marker from before markers held a time. */
 const markerAge = (marker: unknown, now: number): number | "legacy" | undefined =>
-	marker === true ? "legacy" : typeof marker === "number" ? now - marker : undefined
+	marker === true ? "legacy" : typeof marker === "number" ? Num.subtract(now, marker) : undefined
 
 /** One checkpoint per turn: a channel whose threads are conversations can relay several at once. */
 export const TURN_PREFIX = "turn:"
@@ -113,13 +113,13 @@ export interface ConnectorRelayPorts {
  * off mid-answer. A due job is that incoming event, and it is the same 30 seconds the chat session
  * itself uses for the same reason.
  */
-export const KEEP_ALIVE_MS = 30 * 1000
+export const KEEP_ALIVE_MS = Num.multiply(30, 1000)
 
 /** The heavy half, loaded on first use (see `run`); a parameter so a test can stand in for it. */
 export type ConnectorRelayRuntime = Pick<typeof import("./run.ts"), "runInboundEvent" | "settleInboundTurn">
 
 /** How long a workspace that nobody has linked goes unmentioned in this conversation. */
-const UNLINKED_NOTICE_INTERVAL_MS = 60 * 60 * 1000
+const UNLINKED_NOTICE_INTERVAL_MS = Num.multiply(Num.multiply(60, 60), 1000)
 
 /** A Durable Object storage call that rejected. */
 export class ConnectorRelayStorageError extends Schema.TaggedError<ConnectorRelayStorageError>()(
@@ -217,7 +217,7 @@ export class ConnectorRelay {
 	 */
 	deliver(event: InboundEvent): Effect.Effect<void> {
 		return Effect.sync(() => {
-			this.live += 1
+			this.live = Num.increment(this.live)
 			if (!this.keepingAlive) {
 				this.keepingAlive = true
 				this.ctx.waitUntil(Effect.runPromise(this.armKeepAlive))
@@ -407,7 +407,7 @@ export class ConnectorRelay {
 			),
 			Effect.ensuring(
 				Effect.suspend(() => (recorded === undefined ? Effect.void : this.forgetTurn(recorded))).pipe(
-					Effect.andThen(Effect.sync(() => (this.live -= 1))),
+					Effect.andThen(Effect.sync(() => (this.live = Num.decrement(this.live)))),
 				),
 			),
 		)
@@ -475,10 +475,10 @@ export class ConnectorRelay {
 	 * mention.
 	 */
 	private takeUnlinkedNotice(): boolean {
-		const now = Date.now()
+		const now = DateTime.nowUnsafe().epochMilliseconds
 		if (
 			this.unlinkedNoticeAt !== undefined &&
-			now - this.unlinkedNoticeAt < UNLINKED_NOTICE_INTERVAL_MS
+			Num.subtract(now, this.unlinkedNoticeAt) < UNLINKED_NOTICE_INTERVAL_MS
 		) {
 			return false
 		}

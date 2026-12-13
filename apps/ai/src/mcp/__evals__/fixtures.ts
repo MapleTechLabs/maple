@@ -3,7 +3,7 @@ import type {
 	ListLogsRow as ListLogsOutput,
 } from "@maple/query-engine/ch"
 import { FIXTURES } from "./utils"
-import { String as Str } from "effect"
+import { Number as Num, String as Str } from "effect"
 
 const hex = (n: number): string => Str.padStart(16, "0")(n.toString(16))
 
@@ -36,17 +36,17 @@ export const makeLargeTraceSpans = (count = LARGE_TRACE_SPAN_COUNT): SpanHierarc
 			relationship: "related",
 		},
 	]
-	for (let i = 0; i < count - 1; i++) {
+	for (let i = 0; i < Num.decrement(count); i = Num.increment(i)) {
 		const isError = i === 7
 		rows.push({
 			traceId,
-			spanId: hex(0x1000 + i),
+			spanId: hex(Num.sum(0x1000, i)),
 			parentSpanId: rootId,
 			spanName: isError ? "db.query users" : `op-${i}`,
 			rawSpanName: isError ? "db.query users" : `op-${i}`,
-			serviceName: i % 3 === 0 ? "db" : FIXTURES.service,
+			serviceName: Num.remainder(i, 3) === 0 ? "db" : FIXTURES.service,
 			spanKind: "Internal",
-			durationMs: isError ? 120 : (i % 10) + 1,
+			durationMs: isError ? 120 : Num.increment(Num.remainder(i, 10)),
 			startTime: "2026-06-02 10:00:00",
 			statusCode: isError ? "Error" : "Ok",
 			statusMessage: isError ? "connection reset by peer" : "",
@@ -91,7 +91,7 @@ export const makeSmallTraceSpans = (): SpanHierarchyOutput[] => {
 		rawSpanName: `step-${i}`,
 		serviceName: FIXTURES.service,
 		spanKind: "Internal",
-		durationMs: i + 1,
+		durationMs: Num.increment(i),
 		startTime: "2026-06-02 10:00:00",
 		statusCode: "Ok",
 		statusMessage: "",
@@ -109,15 +109,15 @@ export const DEEP_TRACE_DEPTH = 60
 export const makeDeepTraceSpans = (): SpanHierarchyOutput[] =>
 	Array.from({ length: DEEP_TRACE_DEPTH }, (_, i): SpanHierarchyOutput => ({
 		traceId: DEEP_TRACE_ID,
-		spanId: hex(0xd000 + i),
-		parentSpanId: i === 0 ? "" : hex(0xd000 + i - 1),
+		spanId: hex(Num.sum(0xd000, i)),
+		parentSpanId: i === 0 ? "" : hex(Num.decrement(Num.sum(0xd000, i))),
 		spanName: `level-${i}`,
 		rawSpanName: `level-${i}`,
 		serviceName: FIXTURES.service,
 		spanKind: i === 0 ? "Server" : "Internal",
-		durationMs: DEEP_TRACE_DEPTH - i,
+		durationMs: Num.subtract(DEEP_TRACE_DEPTH, i),
 		startTime: "2026-06-02 10:00:00",
-		statusCode: i === DEEP_TRACE_DEPTH - 1 ? "Error" : "Ok",
+		statusCode: i === Num.decrement(DEEP_TRACE_DEPTH) ? "Error" : "Ok",
 		statusMessage: "",
 		spanAttributes: JSON.stringify({ "app.level": String(i) }),
 		resourceAttributes: "{}",

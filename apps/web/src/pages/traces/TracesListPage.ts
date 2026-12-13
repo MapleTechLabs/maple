@@ -53,7 +53,7 @@ import {
 import { formatValue, parseRange } from "@maple/views/kit/filters/range-format"
 import type { RangePreset } from "@maple/views/kit/filters/range-distribution"
 import { ToastType } from "@maple/views/kit/toast.helpers"
-import { Array as Arr, Effect, Option, Schema, Stream, String as Str } from "effect"
+import { Number as Num, Array as Arr, Effect, Option, Schema, Stream, String as Str } from "effect"
 import { AsyncResult } from "effect/reactivity"
 import * as AsyncData from "@maple/views/data/async-data"
 import { lookupField, names } from "../../kit/autocomplete-lookups"
@@ -338,7 +338,9 @@ const rowsOf = (list: ListResult): ReadonlyArray<TraceRow> => {
 }
 
 const hiddenCountOf = (list: ListResult): number =>
-	AsyncResult.isSuccess(list) ? Arr.reduce(list.value.pages, 0, (sum, page) => sum + page.hiddenCount) : 0
+	AsyncResult.isSuccess(list)
+		? Arr.reduce(list.value.pages, 0, (sum, page) => Num.sum(sum, page.hiddenCount))
+		: 0
 
 /** The last warehouse page came back full before the noise filter, so more rows may follow. */
 const isLastPageFull = (list: ListResult): boolean =>
@@ -352,7 +354,7 @@ const isLastPageFull = (list: ListResult): boolean =>
 const isCappedOf = (list: ListResult): boolean =>
 	rowsOf(list).length >= MAX_RETAINED_TRACES ||
 	(AsyncResult.isSuccess(list) &&
-		list.value.pages.length * PAGE_SIZE > MAX_TRACES_LIST_OFFSET &&
+		Num.multiply(list.value.pages.length, PAGE_SIZE) > MAX_TRACES_LIST_OFFSET &&
 		isLastPageFull(list))
 
 const hasNextPageOf = (list: ListResult): boolean =>
@@ -427,8 +429,8 @@ const FacetFilter = (
 
 /** p50 and p95 presets from the facet stats, then "> 1s". */
 const durationPresets = (stats: TracesFacets["durationStats"]): ReadonlyArray<RangePreset> => {
-	const p50 = Math.round(stats.p50DurationMs)
-	const p95 = Math.round(stats.p95DurationMs)
+	const p50 = Num.round(stats.p50DurationMs, 0)
+	const p95 = Num.round(stats.p95DurationMs, 0)
 	return [
 		...(stats.p50DurationMs > 0
 			? [{ key: "p50", label: "> p50", value: formatValue(p50, "ms"), min: p50 }]
@@ -730,12 +732,12 @@ const PeekFooter = (h: H, search: Search, rows: ReadonlyArray<TraceRow>) => {
 				h,
 				"Next trace",
 				"ArrowDownIcon",
-				position !== null && position.index < position.count - 1,
+				position !== null && position.index < Num.decrement(position.count),
 				1,
 			),
 			position !== null &&
 				Typography(h, { size: "2xs", tone: "muted", numeric: true, className: "ml-1" }).children(
-					String(position.index + 1),
+					String(Num.increment(position.index)),
 					" of ",
 					String(position.count),
 				),
@@ -942,7 +944,7 @@ export const TracesListPageNoDeps = TracesListDef.make({
 			return $.evolve({ sections: next.model }).run(...next.commands)
 		},
 		ClickedReload: ($) => {
-			const refreshVersion = $.model.refreshVersion + 1
+			const refreshVersion = Num.increment($.model.refreshVersion)
 			return $.evolve({ refreshVersion, isReloading: true })
 				.run(RefreshTraces.make({}))
 				.run(CompleteReloadSpin.make({ version: refreshVersion }))
@@ -1005,7 +1007,7 @@ export const TracesListPageNoDeps = TracesListDef.make({
 		ClickedClearSidebarFilters: ($) =>
 			$.run(navigate({ startTime: $.props.search.startTime, endTime: $.props.search.endTime })),
 		ChangedDurationDraft: ($, { min, max }) => {
-			const durationVersion = $.model.durationVersion + 1
+			const durationVersion = Num.increment($.model.durationVersion)
 			return $.evolve({
 				durationDraft: { min, max },
 				durationFor: durationKey($.props.search),
@@ -1032,7 +1034,7 @@ export const TracesListPageNoDeps = TracesListDef.make({
 			return $.evolve({
 				durationDraft: shown,
 				durationFor: durationKey(next),
-				durationVersion: $.model.durationVersion + 1,
+				durationVersion: Num.increment($.model.durationVersion),
 			}).run(navigate(next, true))
 		},
 		AppliedDurationRange: ($, { min, max }) => {
@@ -1040,7 +1042,7 @@ export const TracesListPageNoDeps = TracesListDef.make({
 			return $.evolve({
 				durationDraft: durationDraftOf(next),
 				durationFor: durationKey(next),
-				durationVersion: $.model.durationVersion + 1,
+				durationVersion: Num.increment($.model.durationVersion),
 			}).run(navigate(next, true))
 		},
 		CommittedSpanSearch: ($, { text }) => {
@@ -1130,7 +1132,7 @@ export const TracesListPageNoDeps = TracesListDef.make({
 		ClickedPeekStep: ($, { step }) => {
 			const rows = rowsOf($.queries.list)
 			const position = peekPositionOf($.props.search, rows)
-			const next = position === null ? undefined : rows[position.index + step]
+			const next = position === null ? undefined : rows[Num.sum(position.index, step)]
 			return next === undefined ? $.model : $.run(navigate(peekSearchFor($.props.search, next), true))
 		},
 		// Escape, the backdrop or the close button: the peek params leave the URL, replacing history.
@@ -1147,7 +1149,7 @@ export const TracesListPageNoDeps = TracesListDef.make({
 			if ($.props.search.peek !== undefined && !isMobile) {
 				if (step !== null) {
 					const position = peekPositionOf($.props.search, rows)
-					const next = position === null ? undefined : rows[position.index + step]
+					const next = position === null ? undefined : rows[Num.sum(position.index, step)]
 					return next === undefined
 						? $.model
 						: $.run(navigate(peekSearchFor($.props.search, next), true))

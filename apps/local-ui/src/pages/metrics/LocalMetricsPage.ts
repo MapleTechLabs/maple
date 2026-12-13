@@ -19,7 +19,7 @@ import {
 } from "@maple/views/kit/filters/FilterSections"
 import { SkeletonList } from "@maple/views/kit/Skeleton"
 import { METRIC_TYPE_COLORS, metricTypeLabel } from "@maple/views/kit/metric-type.helpers"
-import { Array as Arr, Option, Order, Stream, String as Str } from "effect"
+import { Number as Num, Array as Arr, Option, Order, Stream, String as Str } from "effect"
 import { AsyncResult } from "effect/reactivity"
 import { WIDEST_RANGE } from "../../lib/time"
 import { hasNewDataSince, type NativePageProps, presenceOf, rangeOf } from "../../context"
@@ -191,7 +191,7 @@ export const LocalMetricsView = (
 	const totalDataPoints = Arr.reduce(
 		Option.getOrElse(AsyncResult.value(queries.summary), () => []),
 		0,
-		(sum, row) => sum + row.dataPointCount,
+		(sum, row) => Num.sum(sum, row.dataPointCount),
 	)
 	const windowNowMs = AsyncResult.isSuccess(queries.window) ? queries.window.value.nowMs : 0
 	return h.div.class("contents").children(
@@ -232,7 +232,7 @@ export const LocalMetricsView = (
 }
 
 const typed = (model: LocalMetricsModel, text: string) => {
-	const searchVersion = model.searchVersion + 1
+	const searchVersion = Num.increment(model.searchVersion)
 	return {
 		next: { searchText: text, searchVersion },
 		wait: WaitMetricsSearch.make({ version: searchVersion }),
@@ -275,7 +275,7 @@ export const LocalMetricsPageNoDeps = LocalMetricsDef.make({
 	update: {
 		ClickedRefresh: ($) => {
 			if ($.model.isReloading) return $.model
-			const refreshVersion = $.model.refreshVersion + 1
+			const refreshVersion = Num.increment($.model.refreshVersion)
 			return $.evolve({ refreshVersion, isReloading: true })
 				.run(RefreshMetrics.make({}))
 				.run(RefetchedInPlace.make({}))

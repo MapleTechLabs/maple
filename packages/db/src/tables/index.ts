@@ -139,6 +139,7 @@ import {
 	VcsRepositories,
 	VcsCommits,
 	VcsRepositoryBranches,
+	VcsRepositoryPrActivity,
 	PrReviews,
 	PrReviewFindings,
 	PrReviewFindingEmbeddings,
@@ -146,6 +147,7 @@ import {
 	PrReviewReplies,
 	PrReviewEdits,
 	PrReviewSettings,
+	VcsWebhookDeliveries,
 } from "./vcs"
 import { VercelConnections, VercelDeployments, VercelProjects } from "./vercel"
 
@@ -392,6 +394,7 @@ export const allTables: ReadonlyArray<PgSchemaTable<string, ColumnDefs>> = [
 	VcsRepositories,
 	VcsCommits,
 	VcsRepositoryBranches,
+	VcsRepositoryPrActivity,
 	PrReviews,
 	PrReviewFindings,
 	PrReviewFindingEmbeddings,
@@ -399,6 +402,7 @@ export const allTables: ReadonlyArray<PgSchemaTable<string, ColumnDefs>> = [
 	PrReviewReplies,
 	PrReviewEdits,
 	PrReviewSettings,
+	VcsWebhookDeliveries,
 	VercelConnections,
 	VercelProjects,
 	VercelDeployments,

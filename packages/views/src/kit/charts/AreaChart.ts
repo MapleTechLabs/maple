@@ -31,7 +31,8 @@ export const AreaChart = <M>(h: Html.H<M>, options: ChartViewOptions<M> & AreaCh
 				onMessage,
 				// A hoisted legend renders nothing here, but the plot frame still gets its box.
 				legend: TimeseriesLegend(h, model, parts.legend, onMessage),
-				legendPlacement: options.legend === "right" ? "right" : "bottom",
+				legendPlacement:
+					options.legend === "right" ? "right" : options.legend === "top" ? "top" : "bottom",
 				tooltipBody: BucketTooltipOf(h, model.tooltip),
 			}),
 		)

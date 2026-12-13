@@ -1,4 +1,4 @@
-import { Effect, Schema, Array as Arr } from "effect"
+import { Number as Num, Effect, Schema, Array as Arr } from "effect"
 import type { McpToolRegistrar } from "./types"
 import { warehouseToMcpHandlers } from "../lib/map-warehouse-error"
 import { withTenantExecutor } from "../lib/query-warehouse"
@@ -128,6 +128,7 @@ export function registerListInfraTool(server: McpToolRegistrar) {
 			limit: P.limit({ default: 20, max: 200, noun: "rows per kind" }),
 			...WINDOW.fields,
 		}),
+		untrustedOutput: true,
 		hints: { readOnly: true },
 		permission: "telemetry:read",
 		phrases: ["Listing infrastructure", "Checking hosts, pods, containers and providers"],
@@ -164,7 +165,9 @@ export function registerListInfraTool(server: McpToolRegistrar) {
 							? []
 							: yield* infraPresence(window)
 					const limit =
-						params.kind === undefined ? Math.min(params.limit, OVERVIEW_ROWS) : params.limit
+						params.kind === undefined
+							? Num.ReducerMin.combine(params.limit, OVERVIEW_ROWS)
+							: params.limit
 					const collectorKinds =
 						params.kind === undefined
 							? Arr.filter(collectorReporting, supports(filters))
@@ -197,7 +200,7 @@ export function registerListInfraTool(server: McpToolRegistrar) {
 			).pipe(Effect.catchTags(warehouseToMcpHandlers(TOOL)))
 			yield* Effect.annotateCurrentSpan(
 				"result.rowCount",
-				Arr.reduce(sections, 0, (sum, section) => sum + section.rows.length),
+				Arr.reduce(sections, 0, (sum, section) => Num.sum(sum, section.rows.length)),
 			)
 
 			return {

@@ -1,4 +1,4 @@
-import { Effect, Schema, Array as Arr } from "effect"
+import { Number as Num, Effect, Schema, Array as Arr } from "effect"
 import { GetAiEvaluatorRequest, ListAiEvaluatorsRequest } from "@maple/domain/http"
 import { AI_EVALUATOR_NAME_MAX_UNITS } from "@maple/domain/http"
 import type { AiEvaluationMeasures, AiEvaluationScore } from "@maple/domain/http"
@@ -11,7 +11,7 @@ import { warehouseReadToMcpHandlers } from "../lib/map-warehouse-error"
 import * as P from "../lib/params"
 import { doc } from "../lib/tool-doc"
 
-const WINDOW = P.timeWindow({ defaultHours: 24 * 7, maxHours: 24 * 30 })
+const WINDOW = P.timeWindow({ defaultHours: Num.multiply(24, 7), maxHours: Num.multiply(24, 30) })
 
 /** The org is outside the `llmEvals` rollout: the tools have nothing to read. */
 const refuseDisabled = (tool: string) => ({
@@ -25,14 +25,16 @@ const refuseDisabled = (tool: string) => ({
 })
 
 const passRate = (m: AiEvaluationMeasures): string => {
-	const judged = m.passCount + m.failCount
+	const judged = Num.sum(m.passCount, m.failCount)
 	return judged === 0
 		? "-"
-		: `${Math.round((m.passCount / judged) * 1000) / 10}% of ${formatNumber(judged)}`
+		: `${Num.divideUnsafe(Num.round(Num.multiply(Num.divideUnsafe(m.passCount, judged), 1000), 0), 10)}% of ${formatNumber(judged)}`
 }
 
 const meanScore = (m: AiEvaluationMeasures): string =>
-	m.valueCount === 0 ? "-" : `${Math.round(m.avgValue * 1000) / 1000} (${formatNumber(m.valueCount)})`
+	m.valueCount === 0
+		? "-"
+		: `${Num.divideUnsafe(Num.round(Num.multiply(m.avgValue, 1000), 0), 1000)} (${formatNumber(m.valueCount)})`
 
 const scoreText = (score: AiEvaluationScore): string =>
 	score.value !== undefined ? String(score.value) : score.label || "-"

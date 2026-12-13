@@ -1,4 +1,9 @@
-import { alertQueryLimits, alertRuleIntervalMinutes, alertWindowBucketSeconds } from "@maple/query-engine"
+import {
+	alertQueryLimits,
+	alertRuleIntervalMinutes,
+	alertWindowBucketSeconds,
+	canonicalJSON,
+} from "@maple/query-engine"
 import {
 	CompiledAlertQueryPlan,
 	QueryEngineAlertReducer,
@@ -17,7 +22,6 @@ import {
 	AlertNotificationTemplate,
 	AlertRuleDocument,
 	AlertRuleStoredConfigInvalidError,
-	AlertSeverity as AlertSeveritySchema,
 	AlertSignalType as AlertSignalTypeSchema,
 	AlertThresholds as AlertThresholdsSchema,
 	AlertValidationError,
@@ -45,7 +49,7 @@ import { AuditDetectionFilters } from "@maple/domain/audit-trail"
 import { StoredCostBudget } from "@maple/domain/cost-budget"
 import * as PG from "@maple-dev/effect-orm/postgres"
 import { AlertRules, type AlertRuleRow } from "@maple/db/tables"
-import { DateTime, Array as Arr, Effect, Match, Result, Schema, String as Str } from "effect"
+import { DateTime, Array as Arr, Effect, Match, Option, Order, Result, Schema, String as Str } from "effect"
 import type { AlertRuntimeApi } from "./AlertRuntime"
 import { anyTierRouted, validateBreachWindow, validateThresholds } from "./alert-thresholds"
 import { ANOMALY_RULE_DEFAULTS, anomalySeverityCode, isDefaultAnomalyScope } from "./anomaly/anomaly-rule"
@@ -162,7 +166,7 @@ export const normalizedRuleToDocument = (
 		readonly txid?: AlertRuleDocument["txid"]
 	},
 ): AlertRuleDocument => {
-	const timestamp = decodeIsoDateTimeStringSync(new Date(options.timestamp).toISOString())
+	const timestamp = decodeIsoDateTimeStringSync(DateTime.formatIso(DateTime.makeUnsafe(options.timestamp)))
 	return new AlertRuleDocument({
 		id: rule.id,
 		name: rule.name,
@@ -473,6 +477,7 @@ export const compileRulePlan = Effect.fn("AlertRuleModel.compileRulePlan")(funct
 		{
 			readonly tokens: ReadonlyArray<string>
 			readonly attributeKeys: ReadonlyArray<string>
+			readonly resourceAttributeKey: string | undefined
 		} | null,
 		AlertValidationError
 	> => {
@@ -488,7 +493,17 @@ export const compileRulePlan = Effect.fn("AlertRuleModel.compileRulePlan")(funct
 				makeAlertValidationError("groupBy did not resolve to any usable dimension for traces"),
 			)
 		}
-		return Effect.succeed({ tokens: resolved.tokens, attributeKeys: resolved.attributeKeys })
+		// The traces spec groups by one resource key.
+		if (resolved.resourceAttributeKeys.length > 1) {
+			return Effect.fail(
+				makeAlertValidationError("groupBy supports a single resource.* key for traces alerts"),
+			)
+		}
+		return Effect.succeed({
+			tokens: resolved.tokens,
+			attributeKeys: resolved.attributeKeys,
+			resourceAttributeKey: resolved.resourceAttributeKeys[0],
+		})
 	}
 
 	let query: QuerySpec
@@ -502,6 +517,9 @@ export const compileRulePlan = Effect.fn("AlertRuleModel.compileRulePlan")(funct
 		} satisfies Record<string, unknown>
 		if (groupResolved && groupResolved.attributeKeys.length > 0) {
 			filters.groupByAttributeKeys = [...groupResolved.attributeKeys]
+		}
+		if (groupResolved?.resourceAttributeKey !== undefined) {
+			filters.groupByResourceAttributeKey = groupResolved.resourceAttributeKey
 		}
 		query = decodeQuerySpecSync({
 			kind: "timeseries",
@@ -523,7 +541,8 @@ export const compileRulePlan = Effect.fn("AlertRuleModel.compileRulePlan")(funct
 				...built.warnings,
 			])
 		}
-		query = decodeQuerySpecSync({ ...built.query, bucketSeconds })
+		// A chart's top-N cap would hide the groups an alert has to see, so a rule evaluates them all.
+		query = decodeQuerySpecSync({ ...built.query, bucketSeconds, seriesLimit: undefined })
 		sampleCountStrategy = Match.value(rule.queryBuilderDraft.dataSource).pipe(
 			Match.when("logs", (): QueryEngineSampleCountStrategy => "log_count"),
 			Match.when("metrics", (): QueryEngineSampleCountStrategy => "metric_data_points"),
@@ -566,6 +585,38 @@ export const compileRulePlan = Effect.fn("AlertRuleModel.compileRulePlan")(funct
 		noDataBehavior,
 	})
 })
+
+const decodePhaseQuery = Schema.decodeUnknownOption(QuerySpec)
+const isServiceList = Schema.is(StringArraySchema)
+
+/** Match the input to the tick's bucket memo, before reducers and thresholds.
+ * Invalid plans keep their own phase so normalization can report the error per rule. */
+export const alertQueryPhaseKey = (
+	row: Pick<
+		StoredAlertRuleRow,
+		"orgId" | "signalType" | "windowMinutes" | "querySpecJson" | "serviceNamesJson"
+	>,
+	intervalMinutes: number,
+): string | undefined => {
+	// A late chunk can claim in the minute after its evaluated window. Keep
+	// the original phase when there is no overlap to absorb that transition.
+	if (intervalMinutes <= 1 || intervalMinutes >= row.windowMinutes) return undefined
+	if (row.signalType === "raw_query" || row.signalType === "anomaly" || isManagedSignalType(row.signalType))
+		return undefined
+	const query = decodePhaseQuery(row.querySpecJson)
+	if (Option.isNone(query) || query.value.kind !== "timeseries") return undefined
+	// Multi-service rules expand the stored unscoped spec once per service.
+	const services = row.serviceNamesJson
+	return canonicalJSON({
+		orgId: row.orgId,
+		windowMinutes: row.windowMinutes,
+		query: query.value,
+		services:
+			row.signalType !== "builder_query" && isServiceList(services) && services.length > 1
+				? Arr.sort(services, Order.String)
+				: undefined,
+	})
+}
 
 const parseCompiledPlan = (
 	row: Pick<
@@ -621,7 +672,7 @@ const parseCompiledPlan = (
 type IsoDateTimeValue = typeof AlertDestinationDocument.fields.createdAt.Type
 
 const toIso = (value: number | null | undefined): IsoDateTimeValue | null =>
-	value == null ? null : decodeIsoDateTimeStringSync(new Date(value).toISOString())
+	value == null ? null : decodeIsoDateTimeStringSync(DateTime.formatIso(DateTime.makeUnsafe(value)))
 
 type StoredRuleComponent = AlertRuleStoredConfigInvalidError["component"]
 
@@ -713,32 +764,17 @@ export const decodeStoredAlertRuleDestinationIds = (
 		),
 	)
 
-/** The rule's tiers; a pre-tier row (`thresholds_json` null) is one tier from its legacy columns. */
 const decodeStoredAlertRuleThresholds = (
 	row: StoredAlertRuleRow,
-	destinationIds: ReadonlyArray<AlertDestinationId>,
 ): Effect.Effect<AlertThresholds, AlertRuleStoredConfigInvalidError> =>
-	row.thresholdsJson === null
-		? decodeStoredRuleComponent(row.id, "thresholds", AlertSeveritySchema, row.severity).pipe(
-				Effect.map((severity) =>
-					Arr.of(
-						legacyAlertThreshold({
-							severity,
-							threshold: row.threshold,
-							thresholdUpper: row.thresholdUpper,
-							destinationIds,
-						}),
-					),
-				),
-			)
-		: decodeStoredRuleComponent(row.id, "thresholds", AlertThresholdsSchema, row.thresholdsJson).pipe(
-				Effect.map(sortAlertThresholds),
-			)
+	decodeStoredRuleComponent(row.id, "thresholds", AlertThresholdsSchema, row.thresholdsJson).pipe(
+		Effect.map(sortAlertThresholds),
+	)
 
 /** The stored condition ticks are judged against; none when the row no longer decodes. */
 export const storedRuleCondition = (row: StoredAlertRuleRow) =>
 	decodeStoredAlertRuleDestinationIds(row.id, row.destinationIdsJson).pipe(
-		Effect.flatMap((destinationIds) => decodeStoredAlertRuleThresholds(row, destinationIds)),
+		Effect.andThen(decodeStoredAlertRuleThresholds(row)),
 		Effect.map((thresholds) => ({ comparator: row.comparator, thresholds })),
 		Effect.option,
 	)
@@ -749,8 +785,8 @@ export const rowToRuleDocument = (
 ): Effect.Effect<AlertRuleDocument, AlertRuleStoredConfigInvalidError> =>
 	Effect.gen(function* () {
 		const stored = yield* decodeStoredAlertRuleMetadata(row)
-		const destinationIds = yield* decodeStoredAlertRuleDestinationIds(row.id, row.destinationIdsJson)
-		const thresholds = yield* decodeStoredAlertRuleThresholds(row, destinationIds)
+		yield* decodeStoredAlertRuleDestinationIds(row.id, row.destinationIdsJson)
+		const thresholds = yield* decodeStoredAlertRuleThresholds(row)
 		const legacy = alertThresholdLegacyFields(thresholds)
 		return yield* Effect.try({
 			try: () => {
@@ -852,8 +888,8 @@ export const makeAlertRuleNormalizer = (runtime: AlertRuntimeApi) => {
 					cause,
 				}),
 		})
-		const destinationIds = yield* decodeStoredAlertRuleDestinationIds(row.id, row.destinationIdsJson)
-		const thresholds = yield* decodeStoredAlertRuleThresholds(row, destinationIds)
+		yield* decodeStoredAlertRuleDestinationIds(row.id, row.destinationIdsJson)
+		const thresholds = yield* decodeStoredAlertRuleThresholds(row)
 		const legacy = alertThresholdLegacyFields(thresholds)
 		const auditFilters = yield* decodeStoredAuditFilters(row)
 		const costBudget = yield* decodeStoredCostBudget(row)

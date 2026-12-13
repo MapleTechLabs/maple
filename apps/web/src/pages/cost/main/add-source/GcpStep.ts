@@ -14,7 +14,7 @@ import { Icon } from "@maple/views/kit/Icon"
 import { ListRow } from "@maple/views/kit/ListRow"
 import { VStack } from "@maple/views/kit/Stack"
 import { TextLink } from "@maple/views/kit/TextLink"
-import { Array as Arr, Effect, Option, Schema, String as Str } from "effect"
+import { Number as Num, Array as Arr, Effect, Option, Schema, String as Str } from "effect"
 import { MapleInternalApiClient } from "../../../../platform/api-clients"
 import { CodeBlock } from "../../../../kit/CodeBlock"
 import { ReadGcpCostStatus } from "../../../../queries/cost-page"
@@ -93,7 +93,10 @@ export const GcpStepDef = Html.component({
 	queries: {
 		status: {
 			query: ReadGcpCostStatus,
-			args: ({ props, model }) => ({ orgId: props.orgId, opening: props.opening * 1000 + model.read }),
+			args: ({ props, model }) => ({
+				orgId: props.orgId,
+				opening: Num.sum(Num.multiply(props.opening, 1000), model.read),
+			}),
 		},
 	},
 })
@@ -235,7 +238,7 @@ const primary = (model: StepModel, status: GcpCostStatus): ConnectionStepAction<
 export const gcpStepImpl: Parameters<typeof GcpStepDef.make>[0] = {
 	init: ($) => $.set({ read: 0, connectorId: null, table: Field.init(), error: null, isSaving: false }),
 	update: {
-		ClickedRetry: ($) => $.evolve({ read: $.model.read + 1 }),
+		ClickedRetry: ($) => $.evolve({ read: Num.increment($.model.read) }),
 		PickedConnector: ($, { connectorId }) => $.evolve({ connectorId }),
 		ChangedTable: ($, { value }) =>
 			$.model.isSaving
@@ -264,7 +267,7 @@ export const gcpStepImpl: Parameters<typeof GcpStepDef.make>[0] = {
 		// A refused add keeps the reason under the field, and reads the connections again: one deleted
 		// or switched off since is no longer offered.
 		FailedAdd: ($, { message }) =>
-			$.evolve({ isSaving: false, error: message, read: $.model.read + 1 }).emit(
+			$.evolve({ isSaving: false, error: message, read: Num.increment($.model.read) }).emit(
 				StepEvents.ChangedSaving({ isSaving: false }),
 			),
 	},

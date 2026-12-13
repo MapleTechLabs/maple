@@ -16,7 +16,7 @@ import * as AgentRuntime from "@yielded/agent/agent-runtime"
 import * as InMemory from "@yielded/agent/in-memory"
 import * as Output from "@yielded/agent/output"
 import type { RunBudgetHook, RunUsageDelta } from "@yielded/agent/run-options"
-import { Cause, type Duration, Effect, Exit, Layer, Ref, Schema, String as Str } from "effect"
+import { Number as Num, Cause, type Duration, Effect, Exit, Layer, Ref, Schema, String as Str } from "effect"
 import {
 	liveContextLimit,
 	MODEL_RETRIES,
@@ -140,9 +140,9 @@ const trackUsage = (accrued: AccruedUsage): RunBudgetHook => ({
 				return
 			}
 			accrued.hasUsage = true
-			accrued.inputTokens += delta.inputTokens
-			accrued.outputTokens += delta.outputTokens
-			accrued.costMicrousd += delta.costMicrousd
+			accrued.inputTokens = Num.sum(accrued.inputTokens, delta.inputTokens)
+			accrued.outputTokens = Num.sum(accrued.outputTokens, delta.outputTokens)
+			accrued.costMicrousd = Num.sum(accrued.costMicrousd, delta.costMicrousd)
 		}),
 })
 
@@ -172,7 +172,7 @@ export const makeAuditAgents = (
 			return Effect.gen(function* () {
 				// Counted per invocation: an answer given without one tool call read nothing.
 				const calls = yield* Ref.make(0)
-				const counted = Ref.update(calls, (n) => n + 1)
+				const counted = Ref.update(calls, (n) => Num.increment(n))
 				// What the parent promoted during this invocation: the only artifacts a `local` check may cite.
 				const promoted = yield* Ref.make<ReadonlyArray<string>>([])
 				// A retried attempt gets its own uid and scratch: it never sees the failed attempt's files.
@@ -222,14 +222,14 @@ export const makeAuditAgents = (
 					? {
 							inputTokens: accrued.inputTokens,
 							outputTokens: accrued.outputTokens,
-							costUsd: accrued.costMicrousd / 1_000_000,
+							costUsd: Num.divideUnsafe(accrued.costMicrousd, 1_000_000),
 						}
 					: result.usage === undefined
 						? undefined
 						: {
 								inputTokens: result.usage.inputTokens,
 								outputTokens: result.usage.outputTokens,
-								costUsd: result.usage.costMicrousd / 1_000_000,
+								costUsd: Num.divideUnsafe(result.usage.costMicrousd, 1_000_000),
 							}
 				return {
 					text: result.output,
@@ -285,7 +285,7 @@ export const makeAuditAgents = (
 						agentOptions?.onFailureSpend !== undefined
 							? agentOptions.onFailureSpend(
 									invocation.agentId,
-									accrued.costMicrousd / 1_000_000,
+									Num.divideUnsafe(accrued.costMicrousd, 1_000_000),
 								)
 							: Effect.void,
 					),

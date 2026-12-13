@@ -1,6 +1,6 @@
 // Grafana grid (24 columns, 30px rows) to Maple's (12 columns, 60px rows). Pure.
 import { DASHBOARD_GRID_COLS } from "@maple/domain/http"
-import { Array as Arr, Option, Order } from "effect"
+import { Number as Num, Array as Arr, Option, Order } from "effect"
 import { asFiniteNumber, asRecord, type DashboardWidget } from "./dashboard-import-shared"
 
 export interface GrafanaGridPos {
@@ -19,14 +19,14 @@ const DEFAULT_GRID_POS = { x: 0, w: 12, h: 8 } as const
 export function readGridPos(panel: unknown, fallbackY: number): GrafanaGridPos {
 	const pos = asRecord(asRecord(panel)?.gridPos)
 	return {
-		x: Math.max(0, asFiniteNumber(pos?.x) ?? DEFAULT_GRID_POS.x),
-		y: Math.max(0, asFiniteNumber(pos?.y) ?? fallbackY),
-		w: Math.max(1, asFiniteNumber(pos?.w) ?? DEFAULT_GRID_POS.w),
-		h: Math.max(1, asFiniteNumber(pos?.h) ?? DEFAULT_GRID_POS.h),
+		x: Num.ReducerMax.combine(0, asFiniteNumber(pos?.x) ?? DEFAULT_GRID_POS.x),
+		y: Num.ReducerMax.combine(0, asFiniteNumber(pos?.y) ?? fallbackY),
+		w: Num.ReducerMax.combine(1, asFiniteNumber(pos?.w) ?? DEFAULT_GRID_POS.w),
+		h: Num.ReducerMax.combine(1, asFiniteNumber(pos?.h) ?? DEFAULT_GRID_POS.h),
 	}
 }
 
-const half = (edge: number) => Math.round(edge / 2)
+const half = (edge: number) => Num.round(Num.divideUnsafe(edge, 2), 0)
 
 /**
  * Converts by edges, so two Grafana panels that share an edge still share one:
@@ -37,20 +37,35 @@ export function convertGridPos(
 	originY: number,
 	minimum: { readonly minW: number; readonly minH: number },
 ): { readonly layout: Layout; readonly grown: boolean } {
-	const left = Math.min(DASHBOARD_GRID_COLS - 1, half(Math.min(pos.x, 24)))
-	const right = Math.min(DASHBOARD_GRID_COLS, half(Math.min(pos.x + pos.w, 24)))
-	const top = half(Math.max(0, pos.y - originY))
-	const bottom = half(Math.max(0, pos.y + pos.h - originY))
-	const w = Math.min(DASHBOARD_GRID_COLS, Math.max(minimum.minW, right - left, 1))
-	const h = Math.max(minimum.minH, bottom - top, 1)
+	const left = Num.ReducerMin.combine(
+		Num.decrement(DASHBOARD_GRID_COLS),
+		half(Num.ReducerMin.combine(pos.x, 24)),
+	)
+	const right = Num.ReducerMin.combine(
+		DASHBOARD_GRID_COLS,
+		half(Num.ReducerMin.combine(Num.sum(pos.x, pos.w), 24)),
+	)
+	const top = half(Num.ReducerMax.combine(0, Num.subtract(pos.y, originY)))
+	const bottom = half(Num.ReducerMax.combine(0, Num.subtract(Num.sum(pos.y, pos.h), originY)))
+	const w = Num.ReducerMin.combine(
+		DASHBOARD_GRID_COLS,
+		Num.ReducerMax.combineAll([minimum.minW, Num.subtract(right, left), 1]),
+	)
+	const h = Num.ReducerMax.combineAll([minimum.minH, Num.subtract(bottom, top), 1])
 	return {
-		layout: { x: Math.min(left, DASHBOARD_GRID_COLS - w), y: top, w, h, ...minimum },
-		grown: w !== right - left || h !== bottom - top,
+		layout: {
+			x: Num.ReducerMin.combine(left, Num.subtract(DASHBOARD_GRID_COLS, w)),
+			y: top,
+			w,
+			h,
+			...minimum,
+		},
+		grown: w !== Num.subtract(right, left) || h !== Num.subtract(bottom, top),
 	}
 }
 
 const overlaps = (a: Layout, b: Layout) =>
-	a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h
+	a.x < Num.sum(b.x, b.w) && b.x < Num.sum(a.x, a.w) && a.y < Num.sum(b.y, b.h) && b.y < Num.sum(a.y, a.h)
 
 interface Tile {
 	readonly layout: Layout
@@ -84,7 +99,7 @@ export function resolveOverlaps(
 		let current = layout
 		let blocker = Arr.findFirst(placed, (other) => overlaps(current, other))
 		while (Option.isSome(blocker)) {
-			current = { ...current, y: blocker.value.y + blocker.value.h }
+			current = { ...current, y: Num.sum(blocker.value.y, blocker.value.h) }
 			blocker = Arr.findFirst(placed, (other) => overlaps(current, other))
 		}
 		placed.push(current)

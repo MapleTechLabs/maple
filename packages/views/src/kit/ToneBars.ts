@@ -3,7 +3,7 @@
 import type { Html } from "effect/ui/html"
 import { TONE_FILL, type Tone } from "@maple/ui/lib/tone"
 import { cn } from "@maple/ui/lib/utils"
-import { Array as Arr } from "effect"
+import { Number as Num, Array as Arr } from "effect"
 import { styleText } from "./style-text"
 
 // `ToneBars` (Effect UI): a row of bars scaled to the tallest, each in its own tone.
@@ -18,7 +18,7 @@ export const ToneBars = <M>(
 	h: Html.H<M>,
 	options: Readonly<{ bars: ReadonlyArray<ToneBar>; label: string; className?: string | undefined }>,
 ) => {
-	const max = Math.max(0, ...Arr.map(options.bars, (bar) => bar.value))
+	const max = Num.ReducerMax.combineAll([0, ...Arr.map(options.bars, (bar) => bar.value)])
 	return h.div
 		.attrs({
 			role: "img",
@@ -31,7 +31,7 @@ export const ToneBars = <M>(
 					title: bar.title,
 					class: cn("min-w-0 flex-1 rounded-2xs", TONE_FILL[bar.tone]),
 					style: styleText({
-						height: `${Math.max(max > 0 ? (bar.value / max) * 100 : 0, MIN_HEIGHT_PERCENT)}%`,
+						height: `${Num.ReducerMax.combine(max > 0 ? Num.multiply(Num.divideUnsafe(bar.value, max), 100) : 0, MIN_HEIGHT_PERCENT)}%`,
 					}),
 				}),
 			),

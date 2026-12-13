@@ -3,7 +3,7 @@
 import type { View } from "effect/ui"
 import type { Html } from "effect/ui/html"
 import { cn } from "@maple/ui/lib/utils"
-import { Array as Arr } from "effect"
+import { Number as Num, Array as Arr } from "effect"
 import { Badge, Separator } from "../Display"
 import { Icon, type IconName } from "../Icon"
 import { Pressable } from "../Pressable"
@@ -96,7 +96,8 @@ const CONNECTABLE = "cursor-crosshair hover:bg-primary! active:bg-primary!"
 const TAKEN = "bg-primary!"
 
 /** Where the n-th of `count` outputs sits along the bottom edge, as a percentage. */
-export const outputOffset = (index: number, count: number): string => `${((index + 1) * 100) / (count + 1)}%`
+export const outputOffset = (index: number, count: number): string =>
+	`${Num.divideUnsafe(Num.multiply(Num.increment(index), 100), Num.increment(count))}%`
 
 const ADD_BUTTON =
 	"nodrag nopan relative grid size-5 place-items-center rounded-full border border-border-strong bg-card text-muted-foreground after:absolute after:-inset-1.5 pointer-coarse:after:min-h-11 pointer-coarse:after:min-w-11 hover:border-primary-a4 hover:text-primary active:border-primary-a4 active:text-primary"
@@ -159,7 +160,11 @@ const ProblemLine = <M>(h: Html.H<M>, problem: NonNullable<PortNodeCardOptions<M
 		className: "line-clamp-2",
 	})
 		.attr("data-slot", "port-node-problem")
-		.children(problem.count > 1 ? `${problem.message} (+${problem.count - 1} more)` : problem.message)
+		.children(
+			problem.count > 1
+				? `${problem.message} (+${Num.decrement(problem.count)} more)`
+				: problem.message,
+		)
 
 /** The `FlowNode` children for one card. */
 export const PortNodeCard = <M>(h: Html.H<M>, card: PortNodeCardOptions<M>): View.Children<M, never> => {

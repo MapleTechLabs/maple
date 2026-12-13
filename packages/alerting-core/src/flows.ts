@@ -15,7 +15,7 @@ import {
 	isAlertFlowIncidentKind,
 } from "@maple/domain/alert-flows"
 import type { AlertRuleId } from "@maple/primitives"
-import { Array as Arr, DateTime, Option, Record as Rec, String as Str } from "effect"
+import { Number as Num, Array as Arr, DateTime, Option, Record as Rec, String as Str } from "effect"
 
 // ---- Edges -------------------------------------------------------------------------------------
 
@@ -176,15 +176,15 @@ export const validateFlowGraph = (graph: AlertFlowGraph): FlowValidation => {
 
 	// Cycles: Kahn's algorithm over the valid edges.
 	const indegree = new Map<string, number>(Arr.map(graph.nodes, (node) => [node.id, 0] as const))
-	for (const edge of valid) indegree.set(edge.to, (indegree.get(edge.to) ?? 0) + 1)
+	for (const edge of valid) indegree.set(edge.to, Num.increment(indegree.get(edge.to) ?? 0))
 	// Seeded from the unique ids: a duplicated id must not be counted twice and hide a loop.
 	const queue = Arr.flatMap([...indegree.entries()], ([id, degree]) => (degree === 0 ? [id] : []))
 	let ordered = 0
 	for (let id = queue.shift(); id !== undefined; id = queue.shift()) {
-		ordered++
+		ordered = Num.increment(ordered)
 		for (const edge of valid)
 			if (edge.from === id) {
-				const left = (indegree.get(edge.to) ?? 0) - 1
+				const left = Num.decrement(indegree.get(edge.to) ?? 0)
 				indegree.set(edge.to, left)
 				if (left === 0) queue.push(edge.to)
 			}
@@ -440,10 +440,11 @@ const correlationMet = (
 	if (mode === "any") return Arr.some(starts, (start) => start !== null)
 	const values = Arr.flatMap(starts, (start) => (start === null ? [] : [start]))
 	if (values.length !== starts.length || !Arr.isReadonlyArrayNonEmpty(values)) return false
-	if (Math.max(...values) - Math.min(...values) > windowMs) return false
+	if (Num.subtract(Num.ReducerMax.combineAll(values), Num.ReducerMin.combineAll(values)) > windowMs)
+		return false
 	return (
 		mode === "all" ||
-		Arr.every(values, (start, index) => index === 0 || start >= (values[index - 1] ?? 0))
+		Arr.every(values, (start, index) => index === 0 || start >= (values[Num.decrement(index)] ?? 0))
 	)
 }
 
@@ -458,8 +459,8 @@ export const decideCorrelate = (
 	runStartedAtMs: number,
 	nowMs: number,
 ): NodeDecision => {
-	const windowMs = node.within_minutes * 60_000
-	const deadline = runStartedAtMs + windowMs
+	const windowMs = Num.multiply(node.within_minutes, 60_000)
+	const deadline = Num.sum(runStartedAtMs, windowMs)
 	// A breach that began after the deadline does not count, however late this decision runs.
 	const starts = Arr.map(inputs, (input) =>
 		input.breachedSinceMs !== null && input.breachedSinceMs <= deadline ? input.breachedSinceMs : null,
@@ -506,7 +507,7 @@ export const insideWeeklyWindow = (
 	startHour < endHour
 		? Arr.contains(days, at.day) && at.hour >= startHour && at.hour < endHour
 		: (Arr.contains(days, at.day) && at.hour >= startHour) ||
-			(Arr.contains(days, (at.day + 6) % 7) && at.hour < endHour)
+			(Arr.contains(days, Num.remainder(Num.sum(at.day, 6), 7)) && at.hour < endHour)
 
 type GateCondition = AlertFlowNodeOf<"gate">["conditions"][number]
 
@@ -555,7 +556,7 @@ export const decideWait = (
 	nowMs: number,
 	stillBreaching: boolean,
 ): NodeDecision => {
-	const untilMs = enteredAtMs + node.minutes * 60_000
+	const untilMs = Num.sum(enteredAtMs, Num.multiply(node.minutes, 60_000))
 	if (nowMs < untilMs) return { kind: "wait", untilMs }
 	if (!node.recheck) return { kind: "take", port: "out" }
 	return { kind: "take", port: stillBreaching ? "holds" : "recovered" }
@@ -571,7 +572,7 @@ export const decideInvestigate = (
 	nowMs: number,
 	landedAtMs: number | null,
 ): NodeDecision => {
-	const untilMs = enteredAtMs + node.timeout_minutes * 60_000
+	const untilMs = Num.sum(enteredAtMs, Num.multiply(node.timeout_minutes, 60_000))
 	if (landedAtMs !== null && landedAtMs <= untilMs) return { kind: "take", port: "diagnosis" }
 	return nowMs >= untilMs ? { kind: "take", port: "timeout" } : { kind: "wait", untilMs }
 }
@@ -609,14 +610,6 @@ export const takePort = (
 	return { tokens: Arr.appendAll(remaining, next), visited }
 }
 
-/** The node is waiting: keep its token, sleeping until `untilMs`. */
-export const sleepToken = (state: FlowTokenState, nodeId: string, untilMs: number): FlowTokenState => ({
-	...state,
-	tokens: Arr.map(state.tokens, (token) =>
-		token.nodeId === nodeId ? { ...token, wakeAtMs: untilMs } : token,
-	),
-})
-
 /** A run's first state: a token on the signal node that fired. */
 export const startTokens = (signalNodeId: AlertFlowNodeId, nowMs: number): FlowTokenState => ({
 	tokens: [{ nodeId: signalNodeId, enteredAtMs: nowMs, wakeAtMs: nowMs }],
@@ -628,14 +621,6 @@ export const startLifecycleToken = (state: FlowTokenState, nodeId: string, nowMs
 	Arr.contains(state.visited, nodeId) || Arr.some(state.tokens, (token) => token.nodeId === nodeId)
 		? state
 		: { ...state, tokens: Arr.append(state.tokens, { nodeId, enteredAtMs: nowMs, wakeAtMs: nowMs }) }
-
-export const dueTokens = (state: FlowTokenState, nowMs: number): ReadonlyArray<FlowToken> =>
-	Arr.filter(state.tokens, (token) => token.wakeAtMs <= nowMs)
-
-export const nextWakeAt = (state: FlowTokenState): number | null =>
-	Arr.isReadonlyArrayNonEmpty(state.tokens)
-		? Math.min(...Arr.map(state.tokens, (token) => token.wakeAtMs))
-		: null
 
 /** Signal nodes in the flow for a rule. */
 export const signalNodesForRule = (
@@ -782,7 +767,7 @@ export const summarizeFlow = (graph: AlertFlowGraph, names: FlowNames = {}): str
 		const ports = alertFlowOutputPorts(node)
 		for (const port of ports)
 			for (const next of successors(graph, id, port))
-				walk(next, depth + 1, ports.length > 1 ? port : null)
+				walk(next, Num.increment(depth), ports.length > 1 ? port : null)
 	}
 	for (const node of graph.nodes)
 		if (isAlertFlowEntryKind(node.kind) && !printed.has(node.id)) walk(node.id, 0, null)

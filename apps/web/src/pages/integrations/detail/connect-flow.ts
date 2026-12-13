@@ -4,7 +4,7 @@
  * the page runs as Commands. The popup itself is `ConnectWindow`'s.
  */
 import { GithubInstallationSelection } from "@maple/domain/http"
-import { Array as Arr, Schema } from "effect"
+import { Number as Num, Array as Arr, Schema } from "effect"
 import type { IntegrationId } from "../model/catalog"
 import {
 	type ConnectAttempt,
@@ -121,7 +121,7 @@ const isCurrent = (state: DetailState, attempt: number): ConnectAttempt | null =
 /** A connect of `provider` succeeded: its card hears it through `connected`. */
 const bumped = (state: DetailState, provider: ConnectProvider): DetailState => ({
 	...state,
-	connected: { ...state.connected, [provider]: (state.connected[provider] ?? 0) + 1 },
+	connected: { ...state.connected, [provider]: Num.increment(state.connected[provider] ?? 0) },
 })
 
 /** The header or card Connect: a new popup attempt for the page's provider. */
@@ -139,7 +139,7 @@ export const clickedConnect = (
 		return none(state)
 	if ((integration === "linear" || integration === "google-search-console") && !canManage)
 		return none(state)
-	const attempt = state.connect.attempts + 1
+	const attempt = Num.increment(state.connect.attempts)
 	const active = { provider: integration, attempt }
 	return none(
 		withConnect(state, {

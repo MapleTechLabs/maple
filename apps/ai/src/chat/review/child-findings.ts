@@ -10,7 +10,7 @@ import {
 	type PrReviewFinding,
 	type PrReviewFindingSubmission,
 } from "@maple/domain/http"
-import { Array as Arr, Option, String as Str } from "effect"
+import { Number as Num, Array as Arr, Option, String as Str } from "effect"
 
 export interface ChildFindings {
 	/** One child's answer, as the parent received it. */
@@ -85,7 +85,7 @@ const near = (a: { path: string; line: number }, b: { path?: string | null; line
 	typeof b.path === "string" &&
 	canonicalPath(a.path) === canonicalPath(b.path) &&
 	typeof b.line === "number" &&
-	Math.abs(a.line - b.line) <= LINE_SLACK
+	Math.abs(Num.subtract(a.line, b.line)) <= LINE_SLACK
 
 const sameChildFinding = (a: PrReviewFindingSubmission, b: PrReviewFindingSubmission) =>
 	typeof a.line === "number" &&

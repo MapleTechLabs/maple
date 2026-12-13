@@ -5,7 +5,7 @@ import type {
 	IngestRuleSignal,
 } from "@maple/domain/ingest-rules"
 import { FIELD_LABELS, isKeyed, OP_LABELS, STEP_LABELS } from "./form"
-import { Array as Arr, String as Str } from "effect"
+import { Number as Num, Array as Arr, String as Str } from "effect"
 
 // A rule as one plain sentence; `code` parts render as inline code (keys and values).
 
@@ -38,7 +38,7 @@ const joined = (
 	last = " and ",
 ): ReadonlyArray<SummaryPart> =>
 	Arr.flatMap(parts, (part, index) =>
-		index === 0 ? part : [text(index === parts.length - 1 ? last : ", "), ...part],
+		index === 0 ? part : [text(index === Num.decrement(parts.length) ? last : ", "), ...part],
 	)
 
 const conditionParts = (condition: IngestRuleCondition): ReadonlyArray<SummaryPart> => {

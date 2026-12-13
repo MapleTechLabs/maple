@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, test } from "bun:test"
-import { Effect, String as Str } from "effect"
+import { Effect, Option, String as Str } from "effect"
 import {
 	buildDeleteRequest,
 	parseBefore,
@@ -61,7 +61,12 @@ describe("--before", () => {
 })
 
 describe("delete request", () => {
-	const flags = { service: undefined, namespace: undefined, env: undefined, beforeMs: undefined }
+	const flags = {
+		service: Option.none<string>(),
+		namespace: Option.none<string>(),
+		env: Option.none<string>(),
+		beforeMs: Option.none<number>(),
+	}
 	const build = (input: Parameters<typeof buildDeleteRequest>[0]) =>
 		Effect.runPromise(
 			Effect.match(buildDeleteRequest(input), {
@@ -72,23 +77,34 @@ describe("delete request", () => {
 
 	test("needs a service or a namespace", async () => {
 		expect(await build(flags)).toEqual({ error: "pass --service, --namespace, or both" })
-		expect(await build({ ...flags, service: "  ", env: "prod" })).toEqual({
+		expect(await build({ ...flags, service: Option.some("  "), env: Option.some("prod") })).toEqual({
 			error: "pass --service, --namespace, or both",
 		})
 	})
 
 	test("reports an out-of-range value as invalid, not as a missing selector", async () => {
-		expect(await build({ ...flags, service: Str.repeat(513)("a") })).toEqual({
+		expect(await build({ ...flags, service: Option.some(Str.repeat(513)("a")) })).toEqual({
 			error: "invalid delete flags",
 		})
-		expect(await build({ ...flags, namespace: "pr-42", beforeMs: -1 })).toEqual({
-			error: "invalid delete flags",
-		})
+		expect(await build({ ...flags, namespace: Option.some("pr-42"), beforeMs: Option.some(-1) })).toEqual(
+			{
+				error: "invalid delete flags",
+			},
+		)
 	})
 
 	test("accepts a namespace alone or with a service, env and cutoff", async () => {
-		expect(await build({ ...flags, namespace: "pr-42" })).toEqual({ request: { namespace: "pr-42" } })
-		expect(await build({ service: " api ", namespace: "pr-42", env: "", beforeMs: 1_000.7 })).toEqual({
+		expect(await build({ ...flags, namespace: Option.some("pr-42") })).toEqual({
+			request: { namespace: "pr-42" },
+		})
+		expect(
+			await build({
+				service: Option.some(" api "),
+				namespace: Option.some("pr-42"),
+				env: Option.some(""),
+				beforeMs: Option.some(1_000.7),
+			}),
+		).toEqual({
 			request: { service: "api", namespace: "pr-42", env: "", beforeMs: 1_000 },
 		})
 	})

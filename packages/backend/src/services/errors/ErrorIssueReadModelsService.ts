@@ -28,7 +28,18 @@ import * as PG from "@maple-dev/effect-orm/postgres"
 import type { ErrorIncidentId } from "@maple/primitives"
 import { ErrorIncidents, type ErrorIncidentRow, ErrorIssueFingerprints, ErrorIssues } from "@maple/db/tables"
 import { CH, formatWarehouseDateTime, parseWarehouseDateTime } from "@maple/query-engine"
-import { Clock, Context, DateTime, Effect, Layer, Option, Schema, Array as Arr, String as Str } from "effect"
+import {
+	Number as Num,
+	Clock,
+	Context,
+	DateTime,
+	Effect,
+	Layer,
+	Option,
+	Schema,
+	Array as Arr,
+	String as Str,
+} from "effect"
 import { Database } from "@maple/backend/platform/DatabaseLive"
 import { WarehouseQueryService } from "@maple/backend/services/warehouse/WarehouseQueryService"
 import { isMissingErrorEventsUserId } from "@maple/backend/services/warehouse/missing-table"
@@ -50,12 +61,15 @@ const decodeIsoDateTimeStringSync = Schema.decodeUnknownSync(ErrorIssueDocument.
 const decodeUserIdSync = Schema.decodeUnknownSync(UserIdSchema)
 const SYSTEM_USER_ID = decodeUserIdSync("system-errors")
 
-const DEFAULT_DETAIL_WINDOW_MS = 24 * 60 * 60 * 1000
+const DEFAULT_DETAIL_WINDOW_MS = Num.multiply(Num.multiply(Num.multiply(24, 60), 60), 1000)
 /** error_events keeps whole seconds; the span behind an occurrence starts within its second. */
 const LATEST_SPAN_WINDOW_MS = 60_000
 /** Fallback fingerprint-scan window for the issue list's env filter when the
  * caller provides no time range (30d ≈ the issue-list retention horizon). */
-const ENV_FINGERPRINT_DEFAULT_WINDOW_MS = 30 * 24 * 60 * 60 * 1000
+const ENV_FINGERPRINT_DEFAULT_WINDOW_MS = Num.multiply(
+	Num.multiply(Num.multiply(Num.multiply(30, 24), 60), 60),
+	1000,
+)
 /** Most-recent fingerprints the env filter keeps; past it, older issues drop out of the filtered list. */
 const ENV_FINGERPRINT_LIMIT = 1000
 export const ACTIONABLE_WORKFLOW_STATES: ReadonlyArray<WorkflowState> = [
@@ -95,7 +109,7 @@ const ownsAnyHash = ($: IssueColumns, orgId: OrgId, hashes: ReadonlyArray<string
 			)
 
 /** The UI's critical-first issue order: 0 for critical through 3 for low, 4 for unset. */
-const severitySortRank = (severity: IssueSeverity | null): number => 4 - severityRank(severity)
+const severitySortRank = (severity: IssueSeverity | null): number => Num.subtract(4, severityRank(severity))
 
 const SEVERITIES_BY_RANK: ReadonlyArray<IssueSeverity> = ["critical", "high", "medium", "low"]
 
@@ -229,7 +243,7 @@ export const affectedUsersResponse = (
 		users: Arr.map(users.value, (row) => ({
 			userId: row.userId,
 			hits: row.hits,
-			lastSeenMs: Math.max(0, DateTime.toEpochMillis(row.lastSeen)),
+			lastSeenMs: Num.ReducerMax.combine(0, DateTime.toEpochMillis(row.lastSeen)),
 		})),
 		attributed: true,
 	})
@@ -281,8 +295,8 @@ const make: Effect.Effect<
 					}),
 					{
 						orgId,
-						startTime: DateTime.makeUnsafe(atMs - LATEST_SPAN_WINDOW_MS),
-						endTime: DateTime.makeUnsafe(atMs + LATEST_SPAN_WINDOW_MS),
+						startTime: DateTime.makeUnsafe(Num.subtract(atMs, LATEST_SPAN_WINDOW_MS)),
+						endTime: DateTime.makeUnsafe(Num.sum(atMs, LATEST_SPAN_WINDOW_MS)),
 					},
 				),
 				{ profile: "list", context: "errorIssueLatestStackSpan" },
@@ -357,12 +371,16 @@ const make: Effect.Effect<
 			issueId: row.issueId,
 			status: row.status,
 			reason: row.reason,
-			firstTriggeredAt: decodeIsoDateTimeStringSync(new Date(row.firstTriggeredAt).toISOString()),
-			lastTriggeredAt: decodeIsoDateTimeStringSync(new Date(row.lastTriggeredAt).toISOString()),
+			firstTriggeredAt: decodeIsoDateTimeStringSync(
+				DateTime.formatIso(DateTime.makeUnsafe(row.firstTriggeredAt)),
+			),
+			lastTriggeredAt: decodeIsoDateTimeStringSync(
+				DateTime.formatIso(DateTime.makeUnsafe(row.lastTriggeredAt)),
+			),
 			resolvedAt:
 				row.resolvedAt == null
 					? null
-					: decodeIsoDateTimeStringSync(new Date(row.resolvedAt).toISOString()),
+					: decodeIsoDateTimeStringSync(DateTime.formatIso(DateTime.makeUnsafe(row.resolvedAt))),
 			occurrenceCount: row.occurrenceCount,
 		})
 
@@ -375,13 +393,13 @@ const make: Effect.Effect<
 			const scanEndMs = Number.isFinite(endMs) ? endMs : nowMs
 			const scanStartMs = Number.isFinite(startMs)
 				? startMs
-				: scanEndMs - ENV_FINGERPRINT_DEFAULT_WINDOW_MS
+				: Num.subtract(scanEndMs, ENV_FINGERPRINT_DEFAULT_WINDOW_MS)
 			const compiled = CH.compile(
 				CH.errorFingerprintsQuery({
 					...(opts.service ? { services: [opts.service] } : undefined),
 					deploymentEnvs: [deploymentEnv],
 					// One extra row tells a full set from a truncated one.
-					limit: ENV_FINGERPRINT_LIMIT + 1,
+					limit: Num.increment(ENV_FINGERPRINT_LIMIT),
 				}),
 				{
 					orgId,
@@ -399,7 +417,10 @@ const make: Effect.Effect<
 			)
 			const truncated = fingerprintRows.length > ENV_FINGERPRINT_LIMIT
 			yield* Effect.annotateCurrentSpan({
-				"maple.errors.env_fingerprint_count": Math.min(fingerprintRows.length, ENV_FINGERPRINT_LIMIT),
+				"maple.errors.env_fingerprint_count": Num.ReducerMin.combine(
+					fingerprintRows.length,
+					ENV_FINGERPRINT_LIMIT,
+				),
 				"maple.errors.env_fingerprints_truncated": truncated,
 			})
 			if (truncated) {
@@ -505,7 +526,7 @@ const make: Effect.Effect<
 							: seenBefore
 					}
 
-		const limit = Math.min(Math.max(opts.limit ?? 100, 1), 500)
+		const limit = Num.ReducerMin.combine(Num.ReducerMax.combine(opts.limit ?? 100, 1), 500)
 		const fetched = yield* dbExecute((db) => {
 			const query = PG.from(ErrorIssues)
 				.select()
@@ -521,7 +542,7 @@ const make: Effect.Effect<
 							[$.lastSeenAt, "desc"],
 							[$.id, "desc"],
 						])
-				).limit(limit + 1),
+				).limit(Num.increment(limit)),
 			)
 		})
 		const hasMore = fetched.length > limit
@@ -593,7 +614,7 @@ const make: Effect.Effect<
 		const endMs = opts.endTime ? parseWarehouseDateTime(opts.endTime) : yield* Clock.currentTimeMillis
 		const startMs = opts.startTime
 			? parseWarehouseDateTime(opts.startTime)
-			: endMs - DEFAULT_DETAIL_WINDOW_MS
+			: Num.subtract(endMs, DEFAULT_DETAIL_WINDOW_MS)
 		const bucketSeconds = opts.bucketSeconds ?? 3600
 		const sampleLimit = opts.sampleLimit ?? 25
 		const tenant = systemTenant(orgId, SYSTEM_USER_ID)

@@ -21,7 +21,7 @@ import type { IconName } from "@maple/views/kit/icon.helpers"
 import type { FilterOption } from "@maple/views/kit/filters/filter-section.helpers"
 import { percentilePresets, toLogBuckets } from "@maple/views/kit/filters/range-distribution"
 import type { RangePreset } from "@maple/views/kit/filters/range-distribution"
-import { Array as Arr, Option, Record as Rec, String as Str } from "effect"
+import { Number as Num, Array as Arr, Option, Record as Rec, String as Str } from "effect"
 import { AsyncResult } from "effect/reactivity"
 import {
 	asSessionTag,
@@ -68,7 +68,7 @@ const ACTIVE_TIME_PRESETS: ReadonlyArray<RangePreset> = [
 
 const sessionLengthPresets = (p50Ms: number, p95Ms: number): ReadonlyArray<RangePreset> => [
 	{ key: "bounced", label: "Bounced", value: "<10s", max: 10 },
-	...percentilePresets(p50Ms / 1000, p95Ms / 1000, "s"),
+	...percentilePresets(Num.divideUnsafe(p50Ms, 1000), Num.divideUnsafe(p95Ms, 1000), "s"),
 ]
 
 const tagOptions = (facets: ReplaysFacets, selected: ReadonlyArray<string>): ReadonlyArray<FilterOption> => {
@@ -139,7 +139,7 @@ const RangeSection = (
 				? undefined
 				: toLogBuckets(
 						Arr.map(config.facets.durationBuckets, (item) => ({
-							floor: Number(item.name) / 1000,
+							floor: Num.divideUnsafe(Number(item.name), 1000),
 							count: item.count,
 						})),
 						2,

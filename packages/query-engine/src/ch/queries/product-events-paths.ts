@@ -21,7 +21,7 @@ import * as CH from "@maple-dev/effect-orm/expr"
 import { param, from, fromQuery, inSubquery } from "@maple-dev/effect-orm/clickhouse"
 import type { CHQuery, ColumnDefs } from "@maple-dev/effect-orm/clickhouse"
 import * as T from "@maple-dev/effect-orm/clickhouse"
-import { Result, Schema, Array as Arr, String as Str } from "effect"
+import { Number as Num, Result, Schema, Array as Arr, String as Str } from "effect"
 import * as Datasources from "@maple/domain/tinybird/datasources"
 import type { AttributeFilter } from "@maple/domain/query-engine"
 import { orgIdParam } from "../tables"
@@ -46,9 +46,14 @@ import {
 	type ProductEventsFilters,
 } from "./product-events"
 
-export type PathsDirection = "after" | "before"
-/** Which rows take part in a sequence: page views, custom events, or both. */
-export type PathsInclude = "all" | "events" | "pages"
+import {
+	PATHS_MAX_DEPTH,
+	PATHS_MAX_BRANCHES,
+	PATHS_OTHER,
+	type PathsDirection,
+	type PathsInclude,
+} from "@maple/query-model"
+export { PATHS_MAX_DEPTH, PATHS_MAX_BRANCHES, PATHS_OTHER, type PathsDirection, type PathsInclude }
 
 export type PathsAnchor = Extract<FunnelStep, { kind: "event" | "page" }>
 
@@ -70,11 +75,6 @@ export interface ProductEventsPathsOpts {
 	readonly userPropertyFilters?: ReadonlyArray<AttributeFilter>
 	readonly groupPropertyFilters?: ReadonlyArray<AttributeFilter>
 }
-
-export const PATHS_MAX_DEPTH = 5
-export const PATHS_MAX_BRANCHES = 10
-/** The folded remainder of a column, on the wire. */
-export const PATHS_OTHER = "$other"
 
 export const productEventsPathsRowSchema = Schema.Struct({
 	/** 1-based: `fromNode` sits in column `hop - 1`, `toNode` in column `hop`. */
@@ -142,7 +142,7 @@ function pathEventsBranch(opts: ProductEventsPathsOpts, filters: ProductEventsFi
 	const include = opts.include ?? "all"
 	const exclude = opts.exclude ?? []
 	const forward = opts.direction === "after"
-	const windowMs = opts.windowSeconds * 1000
+	const windowMs = Num.multiply(opts.windowSeconds, 1000)
 
 	const withIdentity = (): OpenJoinQuery<typeof Datasources.productEvents.columns> => {
 		const base: OpenJoinQuery<typeof Datasources.productEvents.columns> = from(
@@ -256,7 +256,7 @@ export function productEventsPathsQuery(
 			key: $.key,
 			anchorIdx: CH.rawExpr<number>(`arrayFirstIndex(x -> x.4 = 1, ${ordered})`, T.uint32),
 			seq: CH.rawExpr<ReadonlyArray<string>>(
-				`arraySlice(arrayCompact(arrayMap(x -> x.3, arraySlice(${ordered}, anchorIdx))), 1, ${opts.depth + 1})`,
+				`arraySlice(arrayCompact(arrayMap(x -> x.3, arraySlice(${ordered}, anchorIdx))), 1, ${Num.increment(opts.depth)})`,
 				T.array(T.string),
 			),
 		}))

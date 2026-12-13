@@ -45,7 +45,7 @@ import {
 	utcHourFloor,
 	wholeRangeEnd,
 } from "./query-helpers"
-import { Array as Arr, String as Str, Record as Rec } from "effect"
+import { Number as Num, Array as Arr, String as Str, Record as Rec } from "effect"
 
 /**
  * The two t-digest state types the timeseries branches must agree on.
@@ -209,6 +209,18 @@ function aggregateNumeric(
 	}
 }
 
+/** The `attribute` group's values: the resource key first, then each span attribute key. */
+function attributeGroupParts(
+	$: ColumnAccessor<typeof Datasources.traces.columns>,
+	groupByAttributeKeys: readonly string[] | undefined,
+	groupByResourceAttributeKey: string | undefined,
+): CH.Expr<string>[] {
+	return [
+		...(groupByResourceAttributeKey ? [$.ResourceAttributes.get(groupByResourceAttributeKey)] : []),
+		...Arr.map(groupByAttributeKeys ?? [], (key) => $.SpanAttributes.get(key)),
+	]
+}
+
 function buildGroupNameExpr(
 	$: ColumnAccessor<typeof Datasources.traces.columns>,
 	groupBy: readonly string[] | undefined,
@@ -235,19 +247,13 @@ function buildGroupNameExpr(
 				parts.push(CH.toString_(httpRequestMethodExpr($.SpanAttributes)))
 				break
 			case "attribute":
-				if (groupByResourceAttributeKey) {
-					parts.push(CH.toString_($.ResourceAttributes.get(groupByResourceAttributeKey)))
-				} else if (groupByAttributeKeys !== undefined && groupByAttributeKeys.length > 0) {
-					const keys: CH.Expr<string>[] = Arr.map(groupByAttributeKeys, (k) =>
-						CH.toString_($.SpanAttributes.get(k)),
-					)
-					const soleKey = soleValue(keys)
-					if (soleKey !== undefined) {
-						parts.push(soleKey)
-					} else {
-						parts.push(CH.arrayStringConcat(keys, " \u00b7 "))
-					}
-				}
+				// Each key is its own part, so a span without one leaves no dangling separator.
+				parts.push(
+					...Arr.map(
+						attributeGroupParts($, groupByAttributeKeys, groupByResourceAttributeKey),
+						(value) => CH.toString_(value),
+					),
+				)
 				break
 			case "none":
 				break
@@ -334,7 +340,7 @@ function buildAggregatesGroupNameExpr(
 function buildBreakdownGroupExpr(
 	$: ColumnAccessor<typeof Datasources.traces.columns>,
 	groupBy: string,
-	groupByAttributeKey: string | undefined,
+	groupByAttributeKeys: readonly string[],
 	groupByResourceAttributeKey?: string,
 ): CH.Expr<string> {
 	switch (groupBy) {
@@ -360,9 +366,15 @@ function buildBreakdownGroupExpr(
 			return $.StatusCode
 		case "http_method":
 			return httpRequestMethodExpr($.SpanAttributes)
-		case "attribute":
-			if (groupByResourceAttributeKey) return $.ResourceAttributes.get(groupByResourceAttributeKey)
-			return groupByAttributeKey ? $.SpanAttributes.get(groupByAttributeKey) : $.ServiceName
+		case "attribute": {
+			// Named as the timeseries beside it names its series.
+			const keys = attributeGroupParts($, groupByAttributeKeys, groupByResourceAttributeKey)
+			if (keys.length === 0) return $.ServiceName
+			return (
+				soleValue(keys) ??
+				CH.arrayStringConcat(CH.arrayFilter("x -> x != ''", CH.arrayOf(...keys)), " \u00b7 ")
+			)
+		}
 		default:
 			return $.ServiceName
 	}
@@ -515,7 +527,9 @@ const OVERVIEW_ROLLUP_GROUP_KEYS: ReadonlySet<string> = new Set(["service", "non
 export function canUseAnnualServiceOverview(opts: TracesTimeseriesOpts): boolean {
 	const bucketSeconds = opts.bucketSeconds ?? 0
 	const tierIsAvailable =
-		opts.overviewTiers === "hour" ? bucketSeconds % 3600 === 0 : bucketSeconds % 60 === 0
+		opts.overviewTiers === "hour"
+			? Num.remainder(bucketSeconds, 3600) === 0
+			: Num.remainder(bucketSeconds, 60) === 0
 
 	// A single-metric caller on an hour-multiple bucket is better served by
 	// `traces_aggregates_hourly` (the next branch): it stores sample-WEIGHTED
@@ -523,7 +537,7 @@ export function canUseAnnualServiceOverview(opts: TracesTimeseriesOpts): boolean
 	// and claim only the sub-hour case, where the alternative is a per-span scan
 	// of `service_overview_spans`. `allMetrics` callers stay here at every bucket
 	// because that route cannot serve them at all.
-	const prefersAggregatesHourly = opts.allMetrics !== true && bucketSeconds % 3600 === 0
+	const prefersAggregatesHourly = opts.allMetrics !== true && Num.remainder(bucketSeconds, 3600) === 0
 
 	return (
 		opts.numericAggregation === undefined &&
@@ -577,7 +591,7 @@ export function tracesTimeseriesQuery(
 			CH.rawExpr(wantsQuantiles ? sql : "''", wantsQuantiles ? DURATION_STATE : T.string)
 		// An hour-multiple bucket can be placed inside the hourly tier; anything
 		// finer must stop at the minute tier (and is bounded by its 90d retention).
-		const includeHourly = (opts.bucketSeconds ?? 0) % 3600 === 0
+		const includeHourly = Num.remainder(opts.bucketSeconds ?? 0, 3600) === 0
 		// `"hour"` is the degraded retry for a cluster without migration 0015.
 		const includeMinutely = opts.overviewTiers !== "hour"
 
@@ -938,6 +952,8 @@ export interface TracesBreakdownOpts extends TracesQueryOpts {
 	metric: TracesMetric
 	groupBy: string
 	groupByAttributeKey?: string | undefined
+	/** Several span attribute keys, joined into one name; supersedes `groupByAttributeKey`. */
+	groupByAttributeKeys?: readonly string[] | undefined
 	groupByResourceAttributeKey?: string | undefined
 	limit?: number | undefined
 	apdexThresholdMs?: number | undefined
@@ -1010,7 +1026,10 @@ export function tracesBreakdownQuery(opts: TracesBreakdownOpts) {
 				name: buildBreakdownGroupExpr(
 					$,
 					opts.groupBy,
-					opts.groupByAttributeKey,
+					// The engine sends every key; the pipe route sends one.
+					opts.groupByAttributeKeys !== undefined && opts.groupByAttributeKeys.length > 0
+						? opts.groupByAttributeKeys
+						: Arr.fromNullishOr(opts.groupByAttributeKey),
 					opts.groupByResourceAttributeKey,
 				),
 				...metrics,
@@ -1129,7 +1148,7 @@ export function tracesListQuery(opts: TracesListOpts) {
 				.select((c) => ({ d: c.Duration, ts: c.Timestamp }))
 				.where(baseWhere)
 				.orderBy(["d", sortDir], ["ts", sortDir])
-				.limit(limit + offset)
+				.limit(Num.sum(limit, offset))
 			// Descending reads from the largest tuple down, so the cutoff is the
 			// smallest tuple in the slice — and vice versa. ClickHouse 24.8 lacks
 			// Nullable(Tuple), so guard empty stage 1 with an unreachable sentinel
@@ -1151,7 +1170,7 @@ export function tracesListQuery(opts: TracesListOpts) {
 			.select((c) => ({ ts: c.Timestamp }))
 			.where(baseWhere)
 			.orderBy(["ts", sortDir])
-			.limit(limit + offset)
+			.limit(Num.sum(limit, offset))
 		const agg = sortDir === "desc" ? "minOrNull" : "maxOrNull"
 		const cutoff = subqueryExpr(
 			cutoffInner,
@@ -1378,7 +1397,7 @@ export function spanSearchQuery(opts: SpanSearchOpts) {
 			services === undefined ? undefined : inSubquery($.ServiceName, services),
 		])
 		.orderBy(["ts", "desc"])
-		.limit(limit + offset)
+		.limit(Num.sum(limit, offset))
 	const cutoff = subqueryExpr(
 		cutoffInner,
 		T.nullable(T.dateTime64),
@@ -1541,7 +1560,7 @@ export function traceSummariesQuery(opts: TraceSummariesOpts) {
 							afterCursor($.Timestamp, $.TraceId),
 						])
 						.orderBy(["ts", "desc"], ["traceId", "desc"])
-						.limit(limit + offset)
+						.limit(Num.sum(limit, offset))
 				: from(Datasources.traces)
 						.select(($) => ({ ts: CH.toDateTime($.Timestamp), traceId: $.TraceId }))
 						.where(($) => [
@@ -1550,7 +1569,7 @@ export function traceSummariesQuery(opts: TraceSummariesOpts) {
 							afterCursor(CH.toDateTime($.Timestamp), $.TraceId),
 						])
 						.orderBy(["ts", "desc"], ["traceId", "desc"])
-						.limit(limit + offset)
+						.limit(Num.sum(limit, offset))
 			: undefined
 	const matchingTraceIds =
 		page === undefined
@@ -1627,7 +1646,7 @@ export function tracesRootListQuery(opts: TracesRootListOpts) {
 		.select(($) => ({ ts: $.Timestamp }))
 		.where(baseWhere)
 		.orderBy(["ts", "desc"])
-		.limit(limit + offset)
+		.limit(Num.sum(limit, offset))
 	const cutoff = subqueryExpr(
 		cutoffInner,
 		T.nullable(T.dateTime64),
@@ -1798,10 +1817,10 @@ function traceListMvWhereConditions(
 	]
 
 	if (opts.minDurationMs != null) {
-		conditions.push($.Duration.gte(opts.minDurationMs * 1000000))
+		conditions.push($.Duration.gte(Num.multiply(opts.minDurationMs, 1000000)))
 	}
 	if (opts.maxDurationMs != null) {
-		conditions.push($.Duration.lte(opts.maxDurationMs * 1000000))
+		conditions.push($.Duration.lte(Num.multiply(opts.maxDurationMs, 1000000)))
 	}
 	if (opts.environments !== undefined && opts.environments.length > 0) {
 		conditions.push(

@@ -6,7 +6,7 @@ import {
 	type VcsSyncJob,
 } from "@maple/domain/http"
 import { githubAuditCategoryEnabled } from "@maple/domain/github-audit"
-import { Context, Effect, Layer, Array as Arr } from "effect"
+import { Number as Num, Context, Effect, Layer, Array as Arr } from "effect"
 import { VcsRepository } from "./VcsRepository"
 import { VcsSyncQueue } from "./VcsSyncQueue"
 
@@ -68,7 +68,7 @@ export class VcsScheduledSyncService extends Context.Service<
 			const result: VcsScheduledSyncResult = {
 				installationsTotal: installations.length,
 				enqueued: jobs.length,
-				skipped: installations.length - jobs.length,
+				skipped: Num.subtract(installations.length, jobs.length),
 			}
 			yield* Effect.annotateCurrentSpan({
 				"vcs.scheduled.installations_total": result.installationsTotal,

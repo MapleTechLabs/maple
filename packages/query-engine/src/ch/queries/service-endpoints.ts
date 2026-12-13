@@ -16,7 +16,7 @@ import {
 	type ServiceEndpointsWithHttpOpts,
 	type ServiceEndpointsWithHttpOutput,
 } from "./service-api"
-import { String as Str, Option } from "effect"
+import { Number as Num, String as Str, Option } from "effect"
 
 export type ServiceEndpointsSummaryOpts = Omit<ServiceEndpointsWithHttpOpts, "tiers">
 
@@ -57,7 +57,7 @@ export function splitEndpointName(spanName: string): EndpointName {
 			onNone: () => ({ method: "", route: spanName }),
 			onSome: (separator) => ({
 				method: Str.slice(0, separator)(spanName),
-				route: Str.slice(separator + 1)(spanName),
+				route: Str.slice(Num.increment(separator))(spanName),
 			}),
 		},
 	)

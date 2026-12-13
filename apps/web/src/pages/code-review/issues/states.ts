@@ -1,6 +1,6 @@
 /** The Issues tab's states, as answers both page versions are drawn from. */
 import { type CodeReviewFindingsResponse, CodeReviewFindingsResponse as Findings } from "@maple/domain/http"
-import { Array as Arr, Schema, String as Str } from "effect"
+import { Number as Num, Array as Arr, Schema, String as Str } from "effect"
 import type { CodeReviewIssuesSearch } from "../../../route/search"
 import { type Answer, failure } from "../analytics/states"
 import { CHECKOUT, NOW, PAYMENTS } from "../fixture-data"
@@ -14,28 +14,29 @@ const STATUSES = ["open", "resolved", "dismissed"] as const
 
 const finding = (index: number) => ({
 	id: `finding-${index}`,
-	reviewId: index === 0 ? REVIEW : `00000c02-0000-4000-8000-0000000001${Str.padStart(2, "0")(String(index))}`,
-	repositoryId: index % 2 === 0 ? PAYMENTS : CHECKOUT,
-	repositoryFullName: index % 2 === 0 ? "acme-shop/payments" : "acme-shop/checkout",
-	number: 7 + index,
+	reviewId:
+		index === 0 ? REVIEW : `00000c02-0000-4000-8000-0000000001${Str.padStart(2, "0")(String(index))}`,
+	repositoryId: Num.remainder(index, 2) === 0 ? PAYMENTS : CHECKOUT,
+	repositoryFullName: Num.remainder(index, 2) === 0 ? "acme-shop/payments" : "acme-shop/checkout",
+	number: Num.sum(7, index),
 	pullRequestTitle: `Change ${index}`,
-	pullRequestUrl: `https://github.com/acme-shop/payments/pull/${7 + index}`,
-	handle: `F${index + 1}`,
+	pullRequestUrl: `https://github.com/acme-shop/payments/pull/${Num.sum(7, index)}`,
+	handle: `F${Num.increment(index)}`,
 	path:
 		index === 1
 			? "packages/backend/src/services/payments/capture/retry/a-very-long-directory-name/handler.ts"
 			: `src/file-${index}.ts`,
-	line: 10 + index,
-	category: CATEGORIES[index % CATEGORIES.length],
-	severity: SEVERITIES[index % SEVERITIES.length],
+	line: Num.sum(10, index),
+	category: CATEGORIES[Num.remainder(index, CATEGORIES.length)],
+	severity: SEVERITIES[Num.remainder(index, SEVERITIES.length)],
 	title:
 		index === 2
 			? "A finding whose title runs long enough to need truncating in the row"
 			: `Issue ${index}`,
-	status: STATUSES[index % STATUSES.length],
+	status: STATUSES[Num.remainder(index, STATUSES.length)],
 	reactionsUp: 0,
 	reactionsDown: 0,
-	createdAt: NOW - (index + 1) * HOUR,
+	createdAt: Num.subtract(NOW, Num.multiply(Num.increment(index), HOUR)),
 })
 
 const decode = Schema.decodeUnknownSync(Findings)

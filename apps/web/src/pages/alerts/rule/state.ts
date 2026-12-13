@@ -23,7 +23,7 @@ import {
 	rowsToAlertIncidentDocuments,
 	rowToAlertRuleDocument,
 } from "@maple/web-data/collections/alerts"
-import { Array as Arr, Option } from "effect"
+import { DateTime, Number as Num, Array as Arr, Option } from "effect"
 import { AsyncResult } from "effect/reactivity"
 import { summaryChecksOf } from "../model/shared/check-summary"
 import { previewPayload } from "../model/shared/preview"
@@ -67,7 +67,8 @@ const isUnavailable = <A>(live: Live<A>): boolean =>
 
 const valueOr = <A>(read: Read<A>, fallback: A): A => (AsyncResult.isSuccess(read) ? read.value : fallback)
 
-const isoTime = (iso: string | null): number => (iso ? new Date(iso).getTime() : 0)
+const isoTime = (iso: string | null): number =>
+	iso ? (Option.getOrUndefined(DateTime.make(iso))?.epochMilliseconds ?? Number.NaN) : 0
 
 export type PageState = Readonly<{
 	/** The rules' sync stalled before it delivered any rows. */
@@ -128,7 +129,7 @@ export const stateOf = ($: StateInputs): PageState => {
 		rule,
 		incidents: [
 			...rowsToAlertIncidentDocuments(Arr.filter(incidentRows ?? [], (row) => row.rule_id === ruleId)),
-		].sort((a, b) => isoTime(b.lastTriggeredAt) - isoTime(a.lastTriggeredAt)),
+		].sort((a, b) => Num.subtract(isoTime(b.lastTriggeredAt), isoTime(a.lastTriggeredAt))),
 		destinations: rowsToAlertDestinationDocuments(valueOr($.queries.destinations, [])),
 		deliveries: Arr.filter(valueOr($.queries.deliveries, []), (event) => event.ruleId === ruleId),
 		page: $.queries.checks === undefined ? null : valueOr($.queries.checks, null),
@@ -136,13 +137,13 @@ export const stateOf = ($: StateInputs): PageState => {
 }
 
 export const isoOf = (warehouseTime: string): IsoDateTimeString =>
-	IsoDateTimeString.make(new Date(normalizeTimestampInput(warehouseTime)).toISOString())
+	IsoDateTimeString.make(DateTime.formatIso(DateTime.makeUnsafe(normalizeTimestampInput(warehouseTime))))
 
 export const formatBucketSpan = (seconds: number): string => {
-	if (seconds < 60) return `${Math.round(seconds)}s`
-	const minutes = Math.round(seconds / 60)
+	if (seconds < 60) return `${Num.round(seconds, 0)}s`
+	const minutes = Num.round(Num.divideUnsafe(seconds, 60), 0)
 	if (minutes < 60) return `${minutes}m`
-	const hours = minutes / 60
+	const hours = Num.divideUnsafe(minutes, 60)
 	return `${Number.isInteger(hours) ? hours : hours.toFixed(1)}h`
 }
 
@@ -171,8 +172,12 @@ export const timelineRangeOf = (window: RuleWindow["window"] | null) =>
 	window === null
 		? { min: 0, max: 0 }
 		: {
-				min: new Date(normalizeTimestampInput(window.startTime)).getTime(),
-				max: new Date(normalizeTimestampInput(window.endTime)).getTime(),
+				min:
+					Option.getOrUndefined(DateTime.make(normalizeTimestampInput(window.startTime)))
+						?.epochMilliseconds ?? Number.NaN,
+				max:
+					Option.getOrUndefined(DateTime.make(normalizeTimestampInput(window.endTime)))
+						?.epochMilliseconds ?? Number.NaN,
 			}
 
 export const breadcrumbsOf = (state: PageState): ReadonlyArray<BreadcrumbEntry> => [

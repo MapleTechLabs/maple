@@ -42,7 +42,7 @@ const groupTotals = (aggregate: AutumnGroupedAggregate): ReadonlyMap<string, num
 	const totals = new Map<string, number>()
 	Arr.forEach(aggregate.list, (entry) =>
 		Arr.forEach(Rec.toEntries(entry.groupedValues?.[AI_CREDITS_FEATURE_ID] ?? {}), ([group, credits]) =>
-			totals.set(group, (totals.get(group) ?? 0) + credits),
+			totals.set(group, Num.sum(totals.get(group) ?? 0, credits)),
 		),
 	)
 	return totals
@@ -64,7 +64,7 @@ export const aiCreditUsageOf = (
 	const sources = new Map<Source, number>()
 	Arr.forEach(Arr.fromIterable(groupTotals(bySourceAggregate)), ([raw, credits]) => {
 		const source = sourceOf(raw)
-		sources.set(source, (sources.get(source) ?? 0) + credits)
+		sources.set(source, Num.sum(sources.get(source) ?? 0, credits))
 	})
 	return new AiCreditUsageResponse({
 		cycleStartMs: cycle.start,

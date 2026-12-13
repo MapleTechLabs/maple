@@ -27,7 +27,7 @@
 import { container, image, text, type Node } from "@takumi-rs/helpers"
 import type { ShareOgCardTile } from "@maple/domain/http"
 import { OG_IMAGE_HEIGHT, OG_IMAGE_WIDTH } from "./share-links"
-import { Array as Arr, Option, String as Str } from "effect"
+import { Number as Num, Array as Arr, Option, String as Str } from "effect"
 
 /** The card is exactly the size the `og:image:*` tags advertise. */
 export const CARD_WIDTH = OG_IMAGE_WIDTH
@@ -157,8 +157,8 @@ const groupRows = (group: Group): ReadonlyArray<Row> => [
 const columns = (rows: ReadonlyArray<Row>): readonly [ReadonlyArray<Row>, ReadonlyArray<Row>] => {
 	if (rows.length <= MIN_ROWS_FOR_SPLIT) return [rows, []]
 
-	const balanced = Math.ceil(rows.length / 2)
-	const split = rows[balanced - 1]?.kind === "section" ? balanced - 1 : balanced
+	const balanced = Math.ceil(Num.divideUnsafe(rows.length, 2))
+	const split = rows[Num.decrement(balanced)]?.kind === "section" ? Num.decrement(balanced) : balanced
 	return [rows.slice(0, split), rows.slice(split)]
 }
 
@@ -249,13 +249,13 @@ const columnNode = (rows: ReadonlyArray<Row>, overflow: string | undefined): Nod
  */
 const capRows = (rows: ReadonlyArray<Row>): ReadonlyArray<Row> => {
 	if (rows.length <= MAX_ROWS) return rows
-	const kept = rows.slice(0, MAX_ROWS - 1)
+	const kept = rows.slice(0, Num.decrement(MAX_ROWS))
 	return kept.at(-1)?.kind === "section" ? kept.slice(0, -1) : kept
 }
 
 /** What the two columns could not name. Counted, never implied. */
 const overflowLabel = (shown: number, total: number | undefined): string | undefined =>
-	total === undefined || total <= shown ? undefined : `+${total - shown} more`
+	total === undefined || total <= shown ? undefined : `+${Num.subtract(total, shown)} more`
 
 /**
  * The org's own mark, or its initial.

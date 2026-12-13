@@ -1,6 +1,6 @@
 // Moves a build's source maps out of its deployed output, so they are never served, and records
 // which JS file each belongs to. `Maple.SourceMaps` and `@maple-dev/vite` upload from there.
-import { Array as Arr, Effect, Option, Schema, String as Str } from "effect"
+import { Number as Num, Array as Arr, Effect, Option, Schema, String as Str } from "effect"
 import { FileSystem } from "effect/FileSystem"
 import { Path } from "effect/Path"
 import { fileError, injectDirectory, type InjectResult, listFiles } from "./inject.ts"
@@ -126,7 +126,7 @@ export const relocateMaps = (mapsDir: string, outputs: ReadonlyArray<BuildOutput
 		yield* fs
 			.writeFileString(manifestPath, manifest)
 			.pipe(Effect.mapError(fileError(manifestPath, "write")))
-		return { moved: Arr.reduce(moved, 0, (sum, n) => sum + n), files }
+		return { moved: Arr.reduce(moved, 0, (sum, n) => Num.sum(sum, n)), files }
 	})
 
 /** What one build did: the outputs processed, where their maps went, and how many. */

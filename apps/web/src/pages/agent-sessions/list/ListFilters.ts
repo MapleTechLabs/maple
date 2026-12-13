@@ -36,7 +36,7 @@ import { percentilePresets, toLogBuckets } from "@maple/views/kit/filters/range-
 import type { RangePreset } from "@maple/views/kit/filters/range-distribution"
 import type { RangeUnit } from "@maple/views/kit/filters/range-format"
 import type { RangeBucket } from "@maple/views/kit/filters/range-distribution"
-import { Array as Arr, Order } from "effect"
+import { Number as Num, Array as Arr, Order } from "effect"
 import { AsyncResult } from "effect/reactivity"
 import type { DetectedModel } from "../model/kit/detected-models"
 import {
@@ -71,14 +71,18 @@ const distributionControls = (
 		: {
 				histogram: toLogBuckets(
 					Arr.map(distribution.buckets, (bucket) => ({
-						floor: bucket.floor * scale,
+						floor: Num.multiply(bucket.floor, scale),
 						count: bucket.count,
 					})),
 					stepsPerOctave,
 				),
 				presets: [
 					...intents,
-					...percentilePresets(distribution.p50 * scale, distribution.p95 * scale, unit),
+					...percentilePresets(
+						Num.multiply(distribution.p50, scale),
+						Num.multiply(distribution.p95, scale),
+						unit,
+					),
 				],
 			}
 
@@ -94,7 +98,8 @@ const RANGES: ReadonlyArray<RangeSpec> = [
 	{
 		range: "duration",
 		title: "Session length",
-		controls: (d) => distributionControls(d?.durationMs, "s", 2, [QUICK_PRESET], 1 / 1000),
+		controls: (d) =>
+			distributionControls(d?.durationMs, "s", 2, [QUICK_PRESET], Num.divideUnsafe(1, 1000)),
 	},
 	{
 		range: "cost",

@@ -8,6 +8,7 @@ import {
 	mapToObject,
 } from "@maple/query-client/log-patterns"
 import { WarehouseExecutor } from "./WarehouseExecutor"
+import { logFilterParams } from "./search-logs"
 import type { MineLogPatternsInput } from "./types"
 
 export {
@@ -37,20 +38,13 @@ export const mineLogPatterns = Effect.fn("Observability.mineLogPatterns")(functi
 	const sampleSize = input.sampleSize ?? DEFAULT_SAMPLE_SIZE
 	const limit = input.limit ?? DEFAULT_LIMIT
 
-	const optionalParams: Record<string, unknown> = {
-		...(input.service && { service: input.service }),
-		...(input.severity && { severity: input.severity }),
-		...(input.search && { search: input.search }),
-		...(input.traceId && { trace_id: input.traceId }),
-	} satisfies Record<string, unknown>
-
 	const result = yield* executor.query(
 		"list_log_pattern_samples",
 		{
 			start_time: input.timeRange.startTime,
 			end_time: input.timeRange.endTime,
 			limit: sampleSize,
-			...optionalParams,
+			...logFilterParams(input),
 		},
 		{ profile: "list" },
 	)

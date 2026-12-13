@@ -3,7 +3,7 @@
  * document is decoded through its real domain schema, so the fixture cannot
  * drift from the wire format, and the overview runs through `deriveOverview`.
  */
-import { Option, Order, Schema, Array as Arr, String as Str } from "effect"
+import { Number as Num, DateTime, Option, Order, Schema, Array as Arr, String as Str } from "effect"
 
 import {
 	AlertDeliveryEventDocument,
@@ -29,8 +29,8 @@ const decodePreview = Schema.decodeUnknownSync(AlertRulePreviewResponse)
 const decodeInvestigation = Schema.decodeUnknownSync(Schema.toType(V2Investigation))
 
 const MIN = 60_000
-const HOUR = 60 * MIN
-const DAY = 24 * HOUR
+const HOUR = Num.multiply(60, MIN)
+const DAY = Num.multiply(24, HOUR)
 const ORG = "org_lab_alerts"
 
 const uuid = (n: number): string => `00000000-0000-4000-8000-${Str.padStart(12, "0")(String(n))}`
@@ -46,19 +46,19 @@ const DEST = {
 } as const
 
 const destinationsAt = (nowMs: number): AlertDestinationDocument[] => {
-	const iso = (ms: number) => new Date(ms).toISOString()
+	const iso = (ms: number) => DateTime.formatIso(DateTime.makeUnsafe(ms))
 	const base = {
 		enabled: true,
 		channelLabel: null,
 		memberUserIds: null,
-		lastTestedAt: iso(nowMs - 9 * DAY),
+		lastTestedAt: iso(Num.subtract(nowMs, Num.multiply(9, DAY))),
 		lastTestError: null,
 		consecutiveFailures: 0,
 		lastFailureAt: null,
 		disabledAt: null,
 		disabledReason: null,
-		createdAt: iso(nowMs - 120 * DAY),
-		updatedAt: iso(nowMs - 9 * DAY),
+		createdAt: iso(Num.subtract(nowMs, Num.multiply(120, DAY))),
+		updatedAt: iso(Num.subtract(nowMs, Num.multiply(9, DAY))),
 	}
 	return [
 		decodeDestination({
@@ -89,7 +89,7 @@ const destinationsAt = (nowMs: number): AlertDestinationDocument[] => {
 			name: "status-bridge",
 			type: "webhook",
 			summary: "POST https://status.maple.dev/hooks/alerts",
-			lastFailureAt: iso(nowMs - 22 * MIN),
+			lastFailureAt: iso(Num.subtract(nowMs, Num.multiply(22, MIN))),
 		}),
 		decodeDestination({
 			...base,
@@ -99,8 +99,8 @@ const destinationsAt = (nowMs: number): AlertDestinationDocument[] => {
 			summary: "POST https://ops-legacy.internal/alert",
 			enabled: false,
 			consecutiveFailures: 12,
-			lastFailureAt: iso(nowMs - 3 * DAY),
-			disabledAt: iso(nowMs - 3 * DAY),
+			lastFailureAt: iso(Num.subtract(nowMs, Num.multiply(3, DAY))),
+			disabledAt: iso(Num.subtract(nowMs, Num.multiply(3, DAY))),
 			disabledReason: "HTTP 410 Gone on 12 consecutive attempts",
 			lastTestError: "HTTP 410 Gone",
 		}),
@@ -199,7 +199,7 @@ const RULE_SPECS: ReadonlyArray<RuleSpec> = [
 		tags: ["platform"],
 		services: ["maple-alerting"],
 		destinations: [DEST.discord],
-		lastEvaluatedAgoMs: 2 * DAY,
+		lastEvaluatedAgoMs: Num.multiply(2, DAY),
 		updatedAgoDays: 30,
 	},
 	{
@@ -275,7 +275,7 @@ const RULE_SPECS: ReadonlyArray<RuleSpec> = [
 ]
 
 const ruleFrom = (spec: RuleSpec, nowMs: number): AlertRuleDocument => {
-	const iso = (ms: number) => new Date(ms).toISOString()
+	const iso = (ms: number) => DateTime.formatIso(DateTime.makeUnsafe(ms))
 	return decodeRule({
 		id: spec.id,
 		name: spec.name,
@@ -318,10 +318,10 @@ const ruleFrom = (spec: RuleSpec, nowMs: number): AlertRuleDocument => {
 		lastEvaluationErrorKind: null,
 		slowedIntervalMinutes: null,
 		slowedAt: null,
-		lastEvaluatedAt: iso(nowMs - (spec.lastEvaluatedAgoMs ?? MIN)),
-		lastScheduledAt: iso(nowMs - (spec.lastEvaluatedAgoMs ?? MIN)),
-		createdAt: iso(nowMs - 90 * DAY),
-		updatedAt: iso(nowMs - spec.updatedAgoDays * DAY),
+		lastEvaluatedAt: iso(Num.subtract(nowMs, spec.lastEvaluatedAgoMs ?? MIN)),
+		lastScheduledAt: iso(Num.subtract(nowMs, spec.lastEvaluatedAgoMs ?? MIN)),
+		createdAt: iso(Num.subtract(nowMs, Num.multiply(90, DAY))),
+		updatedAt: iso(Num.subtract(nowMs, Num.multiply(spec.updatedAgoDays, DAY))),
 		createdBy: "user_lab",
 		updatedBy: "user_lab",
 	})
@@ -337,7 +337,7 @@ const state = (
 	value: number | null,
 	opts: { agoMs?: number; error?: string; samples?: number } = {},
 ): AlertRuleStateRow => {
-	const at = new Date(nowMs - (opts.agoMs ?? MIN)).toISOString()
+	const at = DateTime.formatIso(DateTime.makeUnsafe(Num.subtract(nowMs, opts.agoMs ?? MIN)))
 	return {
 		org_id: ORG,
 		rule_id: ruleId,
@@ -362,7 +362,7 @@ const statesAt = (nowMs: number): AlertRuleStateRow[] => [
 	state(nowMs, RULE.slowApi, "maple-api", "breached", 1920),
 	state(nowMs, RULE.ingestSilent, "__total__", "skipped", null, { samples: 0 }),
 	state(nowMs, RULE.scraper, "__total__", "healthy", null, { error: "unknown column ScrapeTarget" }),
-	state(nowMs, RULE.errorTick, "__total__", "healthy", 8_400, { agoMs: 2 * DAY }),
+	state(nowMs, RULE.errorTick, "__total__", "healthy", 8_400, { agoMs: Num.multiply(2, DAY) }),
 	state(nowMs, RULE.checkoutDrop, "__total__", "skipped", null, { samples: 37 }),
 	state(nowMs, RULE.pgPermission, "__total__", "healthy", 0),
 	state(nowMs, RULE.alertingP99, "__total__", "healthy", 1_840),
@@ -398,7 +398,7 @@ const OPEN_INCIDENTS: ReadonlyArray<IncidentSpec> = [
 		id: INCIDENT.chat,
 		ruleId: RULE.errorRate,
 		groupKey: "maple-chat",
-		startAgo: 23 * MIN,
+		startAgo: Num.multiply(23, MIN),
 		endAgo: null,
 		value: 0.084,
 	},
@@ -406,16 +406,16 @@ const OPEN_INCIDENTS: ReadonlyArray<IncidentSpec> = [
 		id: INCIDENT.slowApi,
 		ruleId: RULE.slowApi,
 		groupKey: "maple-api",
-		startAgo: 41 * MIN,
+		startAgo: Num.multiply(41, MIN),
 		endAgo: null,
 		value: 1920,
-		ackedAgo: 33 * MIN,
+		ackedAgo: Num.multiply(33, MIN),
 	},
 	{
 		id: INCIDENT.ingest,
 		ruleId: RULE.ingestSilent,
 		groupKey: null,
-		startAgo: 72 * MIN,
+		startAgo: Num.multiply(72, MIN),
 		endAgo: null,
 		value: 3,
 		held: true,
@@ -428,104 +428,104 @@ const RESOLVED_INCIDENTS: ReadonlyArray<IncidentSpec> = [
 		id: uuid(311),
 		ruleId: RULE.errorRate,
 		groupKey: "maple-api",
-		startAgo: 19 * HOUR,
-		endAgo: 18.4 * HOUR,
+		startAgo: Num.multiply(19, HOUR),
+		endAgo: Num.multiply(18.4, HOUR),
 		value: 0.061,
-		firstAckedAfter: 4 * MIN,
+		firstAckedAfter: Num.multiply(4, MIN),
 	},
 	{
 		id: uuid(312),
 		ruleId: RULE.errorRate,
 		groupKey: "maple-chat",
-		startAgo: 7 * HOUR,
-		endAgo: 6.2 * HOUR,
+		startAgo: Num.multiply(7, HOUR),
+		endAgo: Num.multiply(6.2, HOUR),
 		value: 0.072,
-		firstAckedAfter: 12 * MIN,
+		firstAckedAfter: Num.multiply(12, MIN),
 	},
 	{
 		id: uuid(313),
 		ruleId: RULE.slowApi,
 		groupKey: "maple-api",
-		startAgo: 13 * HOUR,
-		endAgo: 12.1 * HOUR,
+		startAgo: Num.multiply(13, HOUR),
+		endAgo: Num.multiply(12.1, HOUR),
 		value: 1710,
 	},
 	{
 		id: uuid(314),
 		ruleId: RULE.walBacklog,
 		groupKey: null,
-		startAgo: 10 * HOUR,
-		endAgo: 9.7 * HOUR,
+		startAgo: Num.multiply(10, HOUR),
+		endAgo: Num.multiply(9.7, HOUR),
 		value: 3100,
 	},
 	{
 		id: uuid(321),
 		ruleId: RULE.errorRate,
 		groupKey: "maple-ingest",
-		startAgo: 2.3 * DAY,
-		endAgo: 2.25 * DAY,
+		startAgo: Num.multiply(2.3, DAY),
+		endAgo: Num.multiply(2.25, DAY),
 		value: 0.058,
 	},
 	{
 		id: uuid(322),
 		ruleId: RULE.slowApi,
 		groupKey: "maple-api",
-		startAgo: 3.1 * DAY,
-		endAgo: 3 * DAY,
+		startAgo: Num.multiply(3.1, DAY),
+		endAgo: Num.multiply(3, DAY),
 		value: 1640,
 	},
 	{
 		id: uuid(323),
 		ruleId: RULE.slowApi,
 		groupKey: "maple-api",
-		startAgo: 5.4 * DAY,
-		endAgo: 5.3 * DAY,
+		startAgo: Num.multiply(5.4, DAY),
+		endAgo: Num.multiply(5.3, DAY),
 		value: 2050,
 	},
 	{
 		id: uuid(324),
 		ruleId: RULE.walBacklog,
 		groupKey: null,
-		startAgo: 4.2 * DAY,
-		endAgo: 4.1 * DAY,
+		startAgo: Num.multiply(4.2, DAY),
+		endAgo: Num.multiply(4.1, DAY),
 		value: 2900,
 	},
 	{
 		id: uuid(325),
 		ruleId: RULE.alertingP99,
 		groupKey: null,
-		startAgo: 6.2 * DAY,
-		endAgo: 6.1 * DAY,
+		startAgo: Num.multiply(6.2, DAY),
+		endAgo: Num.multiply(6.1, DAY),
 		value: 4800,
 	},
 	{
 		id: uuid(326),
 		ruleId: RULE.ingestSilent,
 		groupKey: null,
-		startAgo: 1.8 * DAY,
-		endAgo: 1.75 * DAY,
+		startAgo: Num.multiply(1.8, DAY),
+		endAgo: Num.multiply(1.75, DAY),
 		value: 0,
 	},
 	{
 		id: uuid(327),
 		ruleId: RULE.tinybirdMirror,
 		groupKey: null,
-		startAgo: 4.6 * DAY,
-		endAgo: 3.9 * DAY,
+		startAgo: Num.multiply(4.6, DAY),
+		endAgo: Num.multiply(3.9, DAY),
 		value: 48_000,
 	},
 	{
 		id: uuid(328),
 		ruleId: RULE.apdex,
 		groupKey: null,
-		startAgo: 6.6 * DAY,
-		endAgo: 6.55 * DAY,
+		startAgo: Num.multiply(6.6, DAY),
+		endAgo: Num.multiply(6.55, DAY),
 		value: 0.79,
 	},
 ]
 
 const incidentFrom = (spec: IncidentSpec, rule: AlertRuleDocument, nowMs: number): AlertIncidentDocument => {
-	const iso = (ms: number) => new Date(ms).toISOString()
+	const iso = (ms: number) => DateTime.formatIso(DateTime.makeUnsafe(ms))
 	const open = spec.endAgo === null
 	return decodeIncident({
 		id: spec.id,
@@ -539,26 +539,28 @@ const incidentFrom = (spec: IncidentSpec, rule: AlertRuleDocument, nowMs: number
 		threshold: rule.threshold,
 		thresholdUpper: rule.thresholdUpper,
 		peakSeverity: null,
-		firstTriggeredAt: iso(nowMs - spec.startAgo),
-		lastTriggeredAt: iso(nowMs - (spec.held ? 58 * MIN : (spec.endAgo ?? 0) + MIN)),
-		resolvedAt: open ? null : iso(nowMs - (spec.endAgo ?? 0)),
+		firstTriggeredAt: iso(Num.subtract(nowMs, spec.startAgo)),
+		lastTriggeredAt: iso(
+			Num.subtract(nowMs, spec.held ? Num.multiply(58, MIN) : Num.sum(spec.endAgo ?? 0, MIN)),
+		),
+		resolvedAt: open ? null : iso(Num.subtract(nowMs, spec.endAgo ?? 0)),
 		lastObservedValue: spec.value,
 		lastSampleCount: spec.held ? 12 : 6_750,
 		dedupeKey: `${rule.id}:${spec.groupKey ?? "__total__"}`,
 		lastDeliveredEventType: open ? "renotify" : "resolve",
-		lastNotifiedAt: iso(nowMs - (open ? 8 * MIN : (spec.endAgo ?? 0))),
+		lastNotifiedAt: iso(Num.subtract(nowMs, open ? Num.multiply(8, MIN) : (spec.endAgo ?? 0))),
 		holdReason: spec.held ? "volume_collapsed" : null,
-		heldSince: spec.held ? iso(nowMs - 58 * MIN) : null,
-		acknowledgedAt: spec.ackedAgo === undefined ? null : iso(nowMs - spec.ackedAgo),
+		heldSince: spec.held ? iso(Num.subtract(nowMs, Num.multiply(58, MIN))) : null,
+		acknowledgedAt: spec.ackedAgo === undefined ? null : iso(Num.subtract(nowMs, spec.ackedAgo)),
 		acknowledgedByUserId: null,
 		acknowledgedByName: spec.ackedAgo === undefined ? null : "Dana Kim",
 		acknowledgedVia: spec.ackedAgo === undefined ? null : "slack",
 		firstAcknowledgedAt:
 			spec.firstAckedAfter !== undefined
-				? iso(nowMs - spec.startAgo + spec.firstAckedAfter)
+				? iso(Num.sum(Num.subtract(nowMs, spec.startAgo), spec.firstAckedAfter))
 				: spec.ackedAgo === undefined
 					? null
-					: iso(nowMs - spec.ackedAgo),
+					: iso(Num.subtract(nowMs, spec.ackedAgo)),
 		errorIssueId: null,
 		silenceId: null,
 		silencedAt: null,
@@ -590,9 +592,9 @@ interface DeliverySpec {
 const deliveryFrom = (spec: DeliverySpec, n: number): AlertDeliveryEventDocument => {
 	const meta = DESTINATION_META[spec.destination]
 	const destinationId = DEST[spec.destination]
-	const at = new Date(spec.atMs).toISOString()
+	const at = DateTime.formatIso(DateTime.makeUnsafe(spec.atMs))
 	return decodeDelivery({
-		id: uuid(5000 + n),
+		id: uuid(Num.sum(5000, n)),
 		incidentId: spec.incidentId,
 		ruleId: spec.ruleId,
 		destinationId,
@@ -613,48 +615,58 @@ const deliveryFrom = (spec: DeliverySpec, n: number): AlertDeliveryEventDocument
 
 /** The critical maple-chat incident's own delivery story. */
 const chatIncidentDeliveries = (nowMs: number): DeliverySpec[] => {
-	const opened = nowMs - 23 * MIN
+	const opened = Num.subtract(nowMs, Num.multiply(23, MIN))
 	const base = { ruleId: RULE.errorRate, incidentId: INCIDENT.chat }
 	return [
-		{ ...base, destination: "discord", eventType: "trigger", atMs: opened + 20_000 },
-		{ ...base, destination: "pagerduty", eventType: "trigger", atMs: opened + 22_000 },
+		{ ...base, destination: "discord", eventType: "trigger", atMs: Num.sum(opened, 20_000) },
+		{ ...base, destination: "pagerduty", eventType: "trigger", atMs: Num.sum(opened, 22_000) },
 		{
 			...base,
 			destination: "bridge",
 			eventType: "trigger",
-			atMs: opened + 24_000,
+			atMs: Num.sum(opened, 24_000),
 			failed: { code: 502, message: "HTTP 502 Bad Gateway" },
 		},
-		{ ...base, destination: "bridge", eventType: "trigger", atMs: opened + 84_000, attempt: 2 },
-		{ ...base, destination: "discord", eventType: "renotify", atMs: opened + 15 * MIN + 20_000 },
-		{ ...base, destination: "pagerduty", eventType: "renotify", atMs: opened + 15 * MIN + 22_000 },
+		{ ...base, destination: "bridge", eventType: "trigger", atMs: Num.sum(opened, 84_000), attempt: 2 },
+		{
+			...base,
+			destination: "discord",
+			eventType: "renotify",
+			atMs: Num.sum(Num.sum(opened, Num.multiply(15, MIN)), 20_000),
+		},
+		{
+			...base,
+			destination: "pagerduty",
+			eventType: "renotify",
+			atMs: Num.sum(Num.sum(opened, Num.multiply(15, MIN)), 22_000),
+		},
 	]
 }
 
 const allDeliveries = (nowMs: number): AlertDeliveryEventDocument[] => {
 	const specs = chatIncidentDeliveries(nowMs)
 	const history: ReadonlyArray<[DestKey, string, number]> = [
-		["discord", RULE.slowApi, 41 * MIN],
-		["pagerduty", RULE.ingestSilent, 72 * MIN],
-		["discord", RULE.errorRate, 7 * HOUR],
-		["pagerduty", RULE.errorRate, 7 * HOUR],
-		["bridge", RULE.errorRate, 7 * HOUR],
-		["pagerduty", RULE.walBacklog, 10 * HOUR],
-		["email", RULE.walBacklog, 10 * HOUR],
-		["discord", RULE.slowApi, 13 * HOUR],
-		["discord", RULE.errorRate, 19 * HOUR],
-		["pagerduty", RULE.errorRate, 19 * HOUR],
-		["bridge", RULE.errorRate, 19 * HOUR],
-		["email", RULE.walBacklog, 4.2 * DAY],
-		["email", RULE.scraper, 5 * DAY],
-		["discord", RULE.alertingP99, 6.2 * DAY],
+		["discord", RULE.slowApi, Num.multiply(41, MIN)],
+		["pagerduty", RULE.ingestSilent, Num.multiply(72, MIN)],
+		["discord", RULE.errorRate, Num.multiply(7, HOUR)],
+		["pagerduty", RULE.errorRate, Num.multiply(7, HOUR)],
+		["bridge", RULE.errorRate, Num.multiply(7, HOUR)],
+		["pagerduty", RULE.walBacklog, Num.multiply(10, HOUR)],
+		["email", RULE.walBacklog, Num.multiply(10, HOUR)],
+		["discord", RULE.slowApi, Num.multiply(13, HOUR)],
+		["discord", RULE.errorRate, Num.multiply(19, HOUR)],
+		["pagerduty", RULE.errorRate, Num.multiply(19, HOUR)],
+		["bridge", RULE.errorRate, Num.multiply(19, HOUR)],
+		["email", RULE.walBacklog, Num.multiply(4.2, DAY)],
+		["email", RULE.scraper, Num.multiply(5, DAY)],
+		["discord", RULE.alertingP99, Num.multiply(6.2, DAY)],
 	]
 	const routine = Arr.map(history, ([destination, ruleId, ago]): DeliverySpec => ({
 		destination,
 		ruleId,
 		incidentId: null,
 		eventType: "trigger",
-		atMs: nowMs - ago,
+		atMs: Num.subtract(nowMs, ago),
 	}))
 	// The legacy webhook failed until Maple auto-disabled it.
 	const legacy = Array.from({ length: 8 }, (_, i): DeliverySpec => ({
@@ -662,7 +674,7 @@ const allDeliveries = (nowMs: number): AlertDeliveryEventDocument[] => {
 		ruleId: RULE.tinybirdMirror,
 		incidentId: null,
 		eventType: i === 0 ? "trigger" : "renotify",
-		atMs: nowMs - 4.6 * DAY + i * 2 * HOUR,
+		atMs: Num.sum(Num.subtract(nowMs, Num.multiply(4.6, DAY)), Num.multiply(Num.multiply(i, 2), HOUR)),
 		failed: { code: 410, message: "HTTP 410 Gone" },
 	}))
 	return Arr.map(
@@ -677,23 +689,29 @@ const allDeliveries = (nowMs: number): AlertDeliveryEventDocument[] => {
 /* Incident page --------------------------------------------------------------------------- */
 
 const chatPreview = (nowMs: number, range: { start: number; end: number }): AlertRulePreviewResponse => {
-	const opened = nowMs - 23 * MIN
-	const buckets = Math.floor((range.end - range.start) / MIN)
+	const opened = Num.subtract(nowMs, Num.multiply(23, MIN))
+	const buckets = Math.floor(Num.divideUnsafe(Num.subtract(range.end, range.start), MIN))
 	const points = Array.from({ length: buckets }, (_, i) => {
-		const t = range.start + i * MIN
-		const wobble = Math.sin(i * 1.7) * 0.003 + Math.cos(i * 0.6) * 0.002
+		const t = Num.sum(range.start, Num.multiply(i, MIN))
+		const wobble = Num.sum(
+			Num.multiply(Math.sin(Num.multiply(i, 1.7)), 0.003),
+			Num.multiply(Math.cos(Num.multiply(i, 0.6)), 0.002),
+		)
 		const value =
-			t < opened - 4 * MIN
-				? 0.009 + wobble
+			t < Num.subtract(opened, Num.multiply(4, MIN))
+				? Num.sum(0.009, wobble)
 				: t < opened
-					? 0.03 + (i % 3) * 0.008
-					: 0.074 + wobble * 3 + (t > opened + 15 * MIN ? 0.006 : 0)
+					? Num.sum(0.03, Num.multiply(Num.remainder(i, 3), 0.008))
+					: Num.sum(
+							Num.sum(0.074, Num.multiply(wobble, 3)),
+							t > Num.sum(opened, Num.multiply(15, MIN)) ? 0.006 : 0,
+						)
 		return {
-			bucket: new Date(t).toISOString(),
+			bucket: DateTime.formatIso(DateTime.makeUnsafe(t)),
 			value,
-			sampleCount: 260 + (i % 7) * 12,
+			sampleCount: Num.sum(260, Num.multiply(Num.remainder(i, 7), 12)),
 			status: value > 0.05 ? "breached" : "healthy",
-			provisional: i === buckets - 1,
+			provisional: i === Num.decrement(buckets),
 		}
 	})
 	return decodePreview({
@@ -713,15 +731,15 @@ const chatPreview = (nowMs: number, range: { start: number; end: number }): Aler
 
 const chatInvestigation = (nowMs: number): V2Investigation => {
 	const base = Arr.getUnsafe(VERDICT_LAB_CASES, 0).investigation
-	const opened = nowMs - 23 * MIN
-	const iso = (ms: number) => new Date(ms).toISOString()
+	const opened = Num.subtract(nowMs, Num.multiply(23, MIN))
+	const iso = (ms: number) => DateTime.formatIso(DateTime.makeUnsafe(ms))
 	return decodeInvestigation({
 		...base,
 		subject: { type: "incident", incident_kind: "alert", incident_id: INCIDENT.chat, issue_id: null },
-		created_at: iso(opened + MIN),
-		started_at: iso(opened + MIN),
-		diagnosed_at: iso(opened + 5 * MIN),
-		updated_at: iso(opened + 5 * MIN),
+		created_at: iso(Num.sum(opened, MIN)),
+		started_at: iso(Num.sum(opened, MIN)),
+		diagnosed_at: iso(Num.sum(opened, Num.multiply(5, MIN))),
+		updated_at: iso(Num.sum(opened, Num.multiply(5, MIN))),
 		report: {
 			...base.report,
 			headline:
@@ -767,8 +785,8 @@ export function buildAlertsLabFixture(nowMs: number): AlertsLabFixture {
 	const quietIncidents = incidentsOf([
 		...Arr.map(OPEN_INCIDENTS, (spec) => ({
 			...spec,
-			startAgo: spec.startAgo + 3 * HOUR,
-			endAgo: 2 * HOUR,
+			startAgo: Num.sum(spec.startAgo, Num.multiply(3, HOUR)),
+			endAgo: Num.multiply(2, HOUR),
 			held: false,
 		})),
 		...RESOLVED_INCIDENTS,
@@ -787,7 +805,7 @@ export function buildAlertsLabFixture(nowMs: number): AlertsLabFixture {
 		() => Arr.getUnsafe(incidents, 0),
 	)
 	const opened = Date.parse(chat.firstTriggeredAt)
-	const range = { start: opened - 30 * MIN, end: nowMs }
+	const range = { start: Num.subtract(opened, Num.multiply(30, MIN)), end: nowMs }
 
 	return {
 		overview,

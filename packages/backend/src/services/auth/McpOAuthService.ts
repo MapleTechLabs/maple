@@ -14,12 +14,9 @@ import {
 import * as PG from "@maple-dev/effect-orm/postgres"
 import { generateApiKey, hashApiKey, hashLookupToken } from "../../platform/credential-tokens"
 import { ApiKeys, McpOAuthAuthorizations, McpOAuthClients, McpOAuthRefreshTokens } from "@maple/db/tables"
+import { lockRefreshFamily, REFRESH_FAMILY_ABSOLUTE_TTL_MS, revokeRefreshFamily } from "./mcp-oauth-family"
 import {
-	lockRefreshFamily,
-	REFRESH_FAMILY_ABSOLUTE_TTL_MS,
-	revokeRefreshFamily,
-} from "./mcp-oauth-family"
-import {
+	Number as Num,
 	DateTime,
 	Clock,
 	Context,
@@ -40,10 +37,10 @@ import { ingestKeyLookupHmacKey } from "@maple/backend/platform/Crypto"
 import type * as Policy from "@maple/domain/policy"
 import { pinAuthority } from "./pinned-authority"
 
-const AUTHORIZATION_REQUEST_TTL_MS = 10 * 60 * 1000
-const AUTHORIZATION_CODE_TTL_MS = 5 * 60 * 1000
-const ACCESS_TOKEN_TTL_MS = 60 * 60 * 1000
-const REFRESH_TOKEN_TTL_MS = 30 * 24 * 60 * 60 * 1000
+const AUTHORIZATION_REQUEST_TTL_MS = Num.multiply(Num.multiply(10, 60), 1000)
+const AUTHORIZATION_CODE_TTL_MS = Num.multiply(Num.multiply(5, 60), 1000)
+const ACCESS_TOKEN_TTL_MS = Num.multiply(Num.multiply(60, 60), 1000)
+const REFRESH_TOKEN_TTL_MS = Num.multiply(Num.multiply(Num.multiply(Num.multiply(30, 24), 60), 60), 1000)
 const MCP_SCOPE = "mcp:tools"
 export class McpOAuthProtocolError extends Schema.TaggedError<McpOAuthProtocolError>()(
 	"@maple/backend/errors/McpOAuthProtocolError",
@@ -194,14 +191,17 @@ const parseLoopbackRedirectUri = (value: string) =>
 	Option.map(decodeLoopbackMcpOAuthRedirectUri(value), (url) => {
 		// RFC 8252 permits only the port to vary. Keep the original suffix so path and query
 		// matching does not inherit URL parser normalization.
-		const authorityStart = Option.getOrElse(Str.indexOf("//")(value), () => -1) + 2
+		const authorityStart = Num.sum(
+			Option.getOrElse(Str.indexOf("//")(value), () => -1),
+			2,
+		)
 		const suffixOffset = Str.search(/[/?]/)(Str.slice(authorityStart)(value))
 		return {
 			protocol: url.protocol,
 			hostname: url.hostname,
 			suffix: Option.match(suffixOffset, {
 				onNone: () => "",
-				onSome: (offset) => Str.slice(authorityStart + offset)(value),
+				onSome: (offset) => Str.slice(Num.sum(authorityStart, offset))(value),
 			}),
 		}
 	})
@@ -398,7 +398,7 @@ export class McpOAuthService extends Context.Service<
 				)
 				return {
 					client_id: clientId,
-					client_id_issued_at: Math.floor(now / 1000),
+					client_id_issued_at: Math.floor(Num.divideUnsafe(now, 1000)),
 					client_name: clientName,
 					...(input.clientUri ? { client_uri: input.clientUri } : undefined),
 					redirect_uris: redirectUris,
@@ -473,7 +473,7 @@ export class McpOAuthService extends Context.Service<
 							scopes,
 							codeChallenge: input.codeChallenge,
 							createdAt: now,
-							expiresAt: now + AUTHORIZATION_REQUEST_TTL_MS,
+							expiresAt: Num.sum(now, AUTHORIZATION_REQUEST_TTL_MS),
 						}),
 					),
 				)
@@ -572,7 +572,7 @@ export class McpOAuthService extends Context.Service<
 							approvedPermissions: pinned.permissions ?? null,
 							approvedUserEmail: identity.userEmail,
 							approvedAt: now,
-							expiresAt: now + AUTHORIZATION_CODE_TTL_MS,
+							expiresAt: Num.sum(now, AUTHORIZATION_CODE_TTL_MS),
 						})
 						.where(($) => [
 							$.requestIdHash.eq(row.requestIdHash),
@@ -650,7 +650,7 @@ export class McpOAuthService extends Context.Service<
 		const tokenResponse = (accessToken: string, refreshToken: string, scopes: ReadonlyArray<string>) => ({
 			access_token: accessToken,
 			token_type: "Bearer" as const,
-			expires_in: ACCESS_TOKEN_TTL_MS / 1000,
+			expires_in: Num.divideUnsafe(ACCESS_TOKEN_TTL_MS, 1000),
 			refresh_token: refreshToken,
 			scope: Arr.join(scopes, " "),
 		})
@@ -736,7 +736,7 @@ export class McpOAuthService extends Context.Service<
 										row.clientId,
 										row.resource,
 									),
-									expiresAt: now + ACCESS_TOKEN_TTL_MS,
+									expiresAt: Num.sum(now, ACCESS_TOKEN_TTL_MS),
 									createdAt: now,
 									createdBy: approvedUserId,
 									createdByEmail: row.approvedUserEmail,
@@ -761,8 +761,8 @@ export class McpOAuthService extends Context.Service<
 									userEmail: row.approvedUserEmail,
 									accessKeyId: values.accessKeyId,
 									createdAt: now,
-									expiresAt: now + REFRESH_TOKEN_TTL_MS,
-									familyExpiresAt: now + REFRESH_FAMILY_ABSOLUTE_TTL_MS,
+									expiresAt: Num.sum(now, REFRESH_TOKEN_TTL_MS),
+									familyExpiresAt: Num.sum(now, REFRESH_FAMILY_ABSOLUTE_TTL_MS),
 								}),
 							)
 							return true
@@ -812,7 +812,7 @@ export class McpOAuthService extends Context.Service<
 				// A pre-column row is anchored from the row in hand (at most one
 				// rotation window old) rather than being grandfathered in forever.
 				const familyExpiresAtMs =
-					row.familyExpiresAt ?? row.createdAt + REFRESH_FAMILY_ABSOLUTE_TTL_MS
+					row.familyExpiresAt ?? Num.sum(row.createdAt, REFRESH_FAMILY_ABSOLUTE_TTL_MS)
 				if (familyExpiresAtMs <= now) {
 					yield* dbExecute((db) => db.transaction(revokeRefreshFamily(db, row.familyId, now)))
 					return yield* protocolError(
@@ -903,7 +903,7 @@ export class McpOAuthService extends Context.Service<
 										row.clientId,
 										row.resource,
 									),
-									expiresAt: now + ACCESS_TOKEN_TTL_MS,
+									expiresAt: Num.sum(now, ACCESS_TOKEN_TTL_MS),
 									createdAt: now,
 									createdBy: row.userId,
 									createdByEmail: row.userEmail,
@@ -930,7 +930,10 @@ export class McpOAuthService extends Context.Service<
 									createdAt: now,
 									// Never extended past the rotating token's own window: the
 									// grant dies at whichever of the two comes first.
-									expiresAt: Math.min(now + REFRESH_TOKEN_TTL_MS, familyExpiresAtMs),
+									expiresAt: Num.ReducerMin.combine(
+										Num.sum(now, REFRESH_TOKEN_TTL_MS),
+										familyExpiresAtMs,
+									),
 									familyExpiresAt: familyExpiresAtMs,
 								}),
 							)

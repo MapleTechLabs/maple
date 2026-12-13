@@ -1,5 +1,5 @@
 import { splitTerminalClauses } from "@maple-dev/effect-orm/sql"
-import { Array as Arr, String as Str } from "effect"
+import { Number as Num, Array as Arr, String as Str } from "effect"
 import { codeUnitAt, indexOfFrom } from "@maple/strings"
 
 /**
@@ -28,13 +28,13 @@ const isNumberChar = (c: number): boolean => isIdentStart(c) || c === 46
 /** Past a quoted run opened at `i`: `\` escapes and a doubled quote stay inside; unclosed runs to the end. */
 const quotedEnd = (sql: string, i: number, quoteCode: number): number => {
 	const len = sql.length
-	let j = i + 1
+	let j = Num.increment(i)
 	while (j < len) {
 		const c = codeUnitAt(sql, j)
-		if (c === 92 /* \ */) j += 2
-		else if (c === quoteCode && codeUnitAt(sql, j + 1) === quoteCode) j += 2
-		else if (c === quoteCode) return j + 1
-		else j++
+		if (c === 92 /* \ */) j = Num.sum(j, 2)
+		else if (c === quoteCode && codeUnitAt(sql, Num.increment(j)) === quoteCode) j = Num.sum(j, 2)
+		else if (c === quoteCode) return Num.increment(j)
+		else j = Num.increment(j)
 	}
 	return len
 }
@@ -43,17 +43,17 @@ const quotedEnd = (sql: string, i: number, quoteCode: number): number => {
 const blockCommentEnd = (sql: string, i: number): number => {
 	const len = sql.length
 	let depth = 1
-	let j = i + 2
+	let j = Num.sum(i, 2)
 	while (j < len && depth > 0) {
 		const c = codeUnitAt(sql, j)
-		const next = codeUnitAt(sql, j + 1)
+		const next = codeUnitAt(sql, Num.increment(j))
 		if (c === 47 /* / */ && next === 42 /* * */) {
-			depth++
-			j += 2
+			depth = Num.increment(depth)
+			j = Num.sum(j, 2)
 		} else if (c === 42 /* * */ && next === 47 /* / */) {
-			depth--
-			j += 2
-		} else j++
+			depth = Num.decrement(depth)
+			j = Num.sum(j, 2)
+		} else j = Num.increment(j)
 	}
 	return depth > 0 ? len : j
 }
@@ -80,7 +80,7 @@ export const redactSqlLiterals = (sql: string): string => {
 
 	while (i < len) {
 		const c = codeUnitAt(sql, i)
-		const next = codeUnitAt(sql, i + 1)
+		const next = codeUnitAt(sql, Num.increment(i))
 		if (c === 45 /* - */ && next === 45 /* - */) {
 			const nl = indexOfFrom(sql, "\n", i)
 			replace(nl === -1 ? len : nl, "--")
@@ -97,38 +97,38 @@ export const redactSqlLiterals = (sql: string): string => {
 		} else if (c === 34 /* " */ || c === 96 /* ` */) {
 			i = quotedEnd(sql, i, c)
 		} else if (c === 36 /* $ */) {
-			const tagLimit = Math.min(len, i + MAX_TAG)
-			let k = i + 1
-			while (k < tagLimit && isIdentStart(codeUnitAt(sql, k))) k++
+			const tagLimit = Num.ReducerMin.combine(len, Num.sum(i, MAX_TAG))
+			let k = Num.increment(i)
+			while (k < tagLimit && isIdentStart(codeUnitAt(sql, k))) k = Num.increment(k)
 			if (k < tagLimit && codeUnitAt(sql, k) === 36 /* $ */) {
-				const tagEnd = k + 1
+				const tagEnd = Num.increment(k)
 				const tag = Str.slice(i, tagEnd)(sql)
 				const close = indexOfFrom(sql, tag, tagEnd)
-				replace(close === -1 ? len : close + tag.length, "?")
+				replace(close === -1 ? len : Num.sum(close, tag.length), "?")
 			} else {
-				i++
+				i = Num.increment(i)
 			}
 		} else if (isDigit(c)) {
 			// Hex and binary have no exponent, so their `e` is a digit, never a sign's anchor.
 			const radix = c === 48 /* 0 */ && (next === 120 || next === 88 || next === 98 || next === 66)
-			let j = i + 1
+			let j = Num.increment(i)
 			while (j < len) {
 				const d = codeUnitAt(sql, j)
-				const prev = codeUnitAt(sql, j - 1)
+				const prev = codeUnitAt(sql, Num.decrement(j))
 				const exponentSign =
 					!radix &&
 					(d === 43 /* + */ || d === 45) /* - */ &&
 					(prev === 101 /* e */ || prev === 69) /* E */
-				if (isNumberChar(d) || exponentSign) j++
+				if (isNumberChar(d) || exponentSign) j = Num.increment(j)
 				else break
 			}
 			replace(j, "?")
 		} else if (isIdentStart(c)) {
-			let j = i + 1
-			while (j < len && isIdentPart(codeUnitAt(sql, j))) j++
+			let j = Num.increment(i)
+			while (j < len && isIdentPart(codeUnitAt(sql, j))) j = Num.increment(j)
 			i = j
 		} else {
-			i++
+			i = Num.increment(i)
 		}
 	}
 
@@ -144,7 +144,7 @@ export const redactSqlLiterals = (sql: string): string => {
 export const fingerprintSql = (s: string): string => {
 	const normalized = Str.replace(/\b\d+\b/g, "?")(Str.replace(/'[^']*'/g, "'?'")(s))
 	let h = 0x811c9dc5
-	for (let i = 0; i < normalized.length; i++) {
+	for (let i = 0; i < normalized.length; i = Num.increment(i)) {
 		h ^= codeUnitAt(normalized, i)
 		h = Math.imul(h, 0x01000193)
 	}

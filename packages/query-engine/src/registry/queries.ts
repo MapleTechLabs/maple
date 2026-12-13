@@ -44,6 +44,7 @@ import type {
 	ServiceOverviewRequest,
 	ReleasesListRequest,
 	ServiceDeploysRequest,
+	DeploymentTrafficRequest,
 	UptimeChecksRequest,
 	UptimePhaseTimingsRequest,
 	WorkloadDetailSummaryRequest,
@@ -59,7 +60,7 @@ import type {
 	SecurityExposureRequest,
 	SecurityRuntimesRequest,
 } from "@maple/domain/http/query-engine"
-import { Match, String as Str } from "effect"
+import { Number as Num, DateTime, Match } from "effect"
 import { SESSION_LIVE_WINDOW_SECONDS } from "@maple/domain/query-engine"
 import { MAX_TIMESERIES_POINTS } from "@maple/query-client"
 import { formatWarehouseDateTime, parseWarehouseDateTime } from "../datetime"
@@ -228,14 +229,7 @@ export const listLogs = defineQuery({
 	profile: "list",
 	// TS resolves this before inferring Payload from the three-argument compile.
 	settings: (payload: ListLogsRequest) => (payload.search ? LOGS_BODY_SEARCH_SETTINGS : undefined),
-	// Log-context panels pass the selected log's exact sub-second timestamp as one bound;
-	// snapping it would collide neighboring logs onto the same cached page.
-	cache: (payload: ListLogsRequest, nowMs: number) => {
-		const policy = timeRangeCache(payload, nowMs)
-		return Str.includes(".")(payload.startTime) || Str.includes(".")(payload.endTime)
-			? { ...policy, snapWindowSeconds: 0 }
-			: policy
-	},
+	cache: timeRangeCache,
 	capabilityAware: true,
 	compile: (payload: ListLogsRequest, orgId: OrgId, capabilities) =>
 		CH.compile(
@@ -298,6 +292,7 @@ export const listMetrics = defineQuery({
 				serviceName: payload.service,
 				metricType: payload.metricType,
 				search: payload.search,
+				exactName: payload.exactName,
 				limit: payload.limit,
 				offset: payload.offset,
 			}),
@@ -341,22 +336,29 @@ export const metricDistribution = defineQuery({
 })
 
 const effectiveExemplarsBucketSeconds = (payload: MetricExemplarsRequest): number => {
-	const requested = Math.max(1, Math.floor(payload.bucketSeconds))
+	const requested = Num.ReducerMax.combine(1, Math.floor(payload.bucketSeconds))
 	if (payload.cell !== undefined) return requested
 	const startMs = parseWarehouseDateTime(payload.startTime)
 	const endMs = parseWarehouseDateTime(payload.endTime)
 	if (Number.isNaN(startMs) || Number.isNaN(endMs) || endMs <= startMs) return requested
-	const bucketMs = requested * 1000
-	const alignedBuckets = Math.floor(endMs / bucketMs) - Math.floor(startMs / bucketMs) + 1
+	const bucketMs = Num.multiply(requested, 1000)
+	const alignedBuckets = Num.increment(
+		Num.subtract(
+			Math.floor(Num.divideUnsafe(endMs, bucketMs)),
+			Math.floor(Num.divideUnsafe(startMs, bucketMs)),
+		),
+	)
 	if (alignedBuckets <= MAX_TIMESERIES_POINTS) return requested
 	// Coarsen sampling buckets upward to an integer multiple of `requested` so every requested
 	// bucket stays inside a single sample partition and `coverBuckets` stays inside `coverLimit`.
-	const spanSeconds = Math.ceil((endMs - startMs) / 1000)
-	const minSampleSeconds = Math.max(
+	const spanSeconds = Math.ceil(Num.divideUnsafe(Num.subtract(endMs, startMs), 1000))
+	const minSampleSeconds = Num.ReducerMax.combine(
 		requested,
-		Math.ceil(spanSeconds / Math.max(1, MAX_TIMESERIES_POINTS - 1)),
+		Math.ceil(
+			Num.divideUnsafe(spanSeconds, Num.ReducerMax.combine(1, Num.decrement(MAX_TIMESERIES_POINTS))),
+		),
 	)
-	return Math.ceil(minSampleSeconds / requested) * requested
+	return Num.multiply(Math.ceil(Num.divideUnsafe(minSampleSeconds, requested)), requested)
 }
 
 export const metricExemplars = defineQuery({
@@ -364,7 +366,7 @@ export const metricExemplars = defineQuery({
 	profile: "list",
 	cache: timeRangeCache,
 	compile: (payload: MetricExemplarsRequest, orgId: OrgId) => {
-		const requestedBucketSeconds = Math.max(1, Math.floor(payload.bucketSeconds))
+		const requestedBucketSeconds = Num.ReducerMax.combine(1, Math.floor(payload.bucketSeconds))
 		const effectiveBucketSeconds = effectiveExemplarsBucketSeconds(payload)
 		return CH.compile(
 			CH.metricExemplarsQuery({
@@ -562,7 +564,7 @@ export const uptimeChecks = defineQuery({
  * a deploy just inside the window still has its minutes before. A service quiet for this whole lead
  * (a cron, say) has its next version taken for a deploy all the same.
  */
-const SERVICE_DEPLOYS_LEAD_SECONDS = 2 * CH.DEPLOY_VERIFY_WINDOW_SECONDS
+const SERVICE_DEPLOYS_LEAD_SECONDS = Num.multiply(2, CH.DEPLOY_VERIFY_WINDOW_SECONDS)
 
 export const commitServices = defineQuery({
 	id: "commitServices",
@@ -571,6 +573,16 @@ export const commitServices = defineQuery({
 	compile: (payload: ServiceDeploysRequest & { readonly commitSha: string }, orgId: OrgId) =>
 		CH.compile(CH.commitServicesQuery(payload.commitSha), windowParams(payload, orgId), {
 			rowSchema: CH.commitServicesRowSchema,
+		}),
+})
+
+export const deploymentTraffic = defineQuery({
+	id: "deploymentTraffic",
+	profile: "aggregation",
+	cache: (payload, now) => ({ ...timeRangeCache(payload, now), snapWindowSeconds: 0 }),
+	compile: (payload: DeploymentTrafficRequest, orgId: OrgId) =>
+		CH.compile(CH.deploymentTrafficQuery(payload), windowParams(payload, orgId), {
+			rowSchema: CH.deploymentTrafficRowSchema,
 		}),
 })
 
@@ -591,7 +603,10 @@ export const serviceDeploys = defineQuery({
 				...windowParams(
 					{
 						startTime: formatWarehouseDateTime(
-							parseWarehouseDateTime(payload.startTime) - SERVICE_DEPLOYS_LEAD_SECONDS * 1000,
+							Num.subtract(
+								parseWarehouseDateTime(payload.startTime),
+								Num.multiply(SERVICE_DEPLOYS_LEAD_SECONDS, 1000),
+							),
 						),
 						endTime: payload.endTime,
 					},
@@ -723,6 +738,9 @@ const profileScope = (payload: ProfileSampleTypesRequest): CH.ProfileScopeOpts =
 	environment: payload.deploymentEnv !== undefined,
 	trace: payload.traceId !== undefined,
 	...(payload.spanIds !== undefined && { spanIds: payload.spanIds }),
+	serviceVersion: payload.serviceVersion !== undefined,
+	instance: payload.serviceInstanceId !== undefined,
+	...(payload.attributes !== undefined && { attributes: payload.attributes }),
 })
 
 const profileParams = (payload: ProfileSampleTypesRequest, orgId: OrgId) => ({
@@ -730,6 +748,8 @@ const profileParams = (payload: ProfileSampleTypesRequest, orgId: OrgId) => ({
 	...(payload.serviceName !== undefined && { serviceName: payload.serviceName }),
 	...(payload.deploymentEnv !== undefined && { environment: payload.deploymentEnv }),
 	...(payload.traceId !== undefined && { traceId: payload.traceId }),
+	...(payload.serviceVersion !== undefined && { serviceVersion: payload.serviceVersion }),
+	...(payload.serviceInstanceId !== undefined && { serviceInstanceId: payload.serviceInstanceId }),
 })
 
 /** The sample types a service or a trace's spans sent, a row per unit, heaviest first. */
@@ -754,14 +774,25 @@ export const profileStacks = defineQuery({
 			CH.profileStacksQuery({
 				...profileScope(payload),
 				unit: true,
+				function: payload.functionName !== undefined,
 				...(payload.limit !== undefined && { limit: payload.limit }),
 			}),
 			{
 				...profileParams(payload, orgId),
 				sampleType: payload.sampleType,
 				sampleUnit: payload.sampleUnit,
+				...(payload.functionName !== undefined && { functionName: payload.functionName }),
 			},
 		),
+})
+
+/** The processes, pods and threads a scope's samples came from: what its filters offer. */
+export const profileDimensions = defineQuery({
+	id: "profileDimensions",
+	profile: "aggregation",
+	cache: timeRangeCache,
+	compile: (payload: ProfileSampleTypesRequest, orgId: OrgId) =>
+		CH.compile(CH.profileDimensionsQuery(profileScope(payload)), profileParams(payload, orgId)),
 })
 
 export const servicePlatforms = defineQuery({
@@ -895,7 +926,7 @@ const webAnalyticsLiveDef = (useProductEvents: boolean) => ({
 	profile: "aggregation" as const,
 	cache: 15,
 	compile: (payload: WebAnalyticsLiveRequest, orgId: OrgId) => {
-		const now = Date.now()
+		const now = DateTime.nowUnsafe().epochMilliseconds
 		return CH.compile(
 			CH.webAnalyticsLiveQuery({
 				...webAnalyticsFilters(payload, useProductEvents),
@@ -903,7 +934,9 @@ const webAnalyticsLiveDef = (useProductEvents: boolean) => ({
 			}),
 			{
 				orgId,
-				startTime: formatWarehouseDateTime(now - LIVE_LOOKBACK_SECONDS * 1000),
+				startTime: formatWarehouseDateTime(
+					Num.subtract(now, Num.multiply(LIVE_LOOKBACK_SECONDS, 1000)),
+				),
 				endTime: formatWarehouseDateTime(now),
 			},
 		)
@@ -984,11 +1017,11 @@ export const webAnalyticsEventsRaw = defineQuery(webAnalyticsEventsDef(false))
 const webAnalyticsBreakdownsDef = (useProductEvents: boolean) => ({
 	id: "webAnalyticsBreakdowns" as const,
 	profile: "aggregation" as const,
-	// Bound memory across the UNION fan-out.
+	// Bound memory across the per-facet fan-out.
 	settings: { maxThreads: 4 },
 	cache: timeRangeCache,
 	compile: (payload: WebAnalyticsBreakdownsRequest, orgId: OrgId) =>
-		CH.compileUnion(
+		CH.compile(
 			CH.webAnalyticsBreakdownsQuery({
 				...webAnalyticsFilters(payload, useProductEvents),
 				limitPerDimension: payload.limitPerDimension,
@@ -1087,8 +1120,19 @@ export const scannerSources = defineQuery({
  */
 export const scannerTimelineBucketSeconds = (payload: SecurityExposureRequest): number => {
 	const requested = payload.bucketSeconds ?? 3600
-	const windowMs = parseWarehouseDateTime(payload.endTime) - parseWarehouseDateTime(payload.startTime)
-	return Math.max(requested, Math.ceil(windowMs / 1000 / (CH.SCANNER_TIMELINE_MAX_BUCKETS - 1)))
+	const windowMs = Num.subtract(
+		parseWarehouseDateTime(payload.endTime),
+		parseWarehouseDateTime(payload.startTime),
+	)
+	return Num.ReducerMax.combine(
+		requested,
+		Math.ceil(
+			Num.divideUnsafe(
+				Num.divideUnsafe(windowMs, 1000),
+				Num.decrement(CH.SCANNER_TIMELINE_MAX_BUCKETS),
+			),
+		),
+	)
 }
 
 export const scannerTimeline = defineQuery({
@@ -1322,7 +1366,7 @@ export const spanHierarchy = defineQuery({
 				spanId: payload.spanId,
 				narrowByTime,
 				// One sentinel row past the cap, so callers can tell a truncated trace.
-				limit: CH.SPAN_HIERARCHY_MAX_SPANS + 1,
+				limit: Num.increment(CH.SPAN_HIERARCHY_MAX_SPANS),
 			}),
 			narrowByTime ? { orgId, startTime: payload.startTime, endTime: payload.endTime } : { orgId },
 		)

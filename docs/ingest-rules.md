@@ -79,6 +79,19 @@ Values are compared as strings. An attribute value becomes a string as follows:
   % 100 < keepPercent`. Every span and log of a trace therefore gets the same answer.
 - A record without a trace id is kept at random. The fixtures do not exercise that case.
 - Metric drops are always 0.
+- A span that sampling rules kept is stored with a weight, so throughput, error rate and SLO
+  counts still cover the spans the rules dropped. The weight is `100 / keepPercent` of the
+  strictest sampling rule that matched (they all draw from one bucket), multiplied into the weight
+  the span already carried, and written as the span attribute `SampleRate` after redaction. The
+  carried weight is read before redaction, so a rule that removes or masks `SampleRate` does not
+  reset it. A carried weight is the span's own `SampleRate` when it reads as a finite number of 1 or more
+  (a bytes value reads as its text when it is printable UTF-8, so the bytes `5` carry 5, and as its
+  hex text when it is binary), else its tracestate `th:` threshold (the first run of
+  lowercase hex digits after `th:`, cut or zero-padded on the right to 16, as the rejected share of
+  2^64, with the weight capped at 10000), else 1. Whole weights are written plain (`4`), others in
+  millionths with a half rounded up and trailing zeros trimmed (`1.111111`), never above 1e18.
+  Logs carry no weight. The weight's bytes are not billed, the bytes it can add to the length
+  prefixes of the span, its scope and its resource included.
 
 ### Redaction
 
@@ -310,10 +323,10 @@ source fails the step.
   The ingestion settings list shows each rule's last 24 whole UTC hours (records and bytes dropped,
   or values redacted) with an hourly sparkline; a saved rule's page shows the same over 24 hours or
   7 days, with a row per signal, and both effects when the rule changed action in the window.
-  - `matched - dropped` is not what a rule kept: a record several drop rules match is credited to
-    the first that drops it.
-  - `dropped_bytes` is the dropped records' encoded size, which the UI shows as bytes dropped;
-    the billed reduction is that share of the original request (see above).
+    - `matched - dropped` is not what a rule kept: a record several drop rules match is credited to
+      the first that drops it.
+    - `dropped_bytes` is the dropped records' encoded size, which the UI shows as bytes dropped;
+      the billed reduction is that share of the original request (see above).
 
 ## Dry run
 

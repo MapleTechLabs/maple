@@ -1,4 +1,4 @@
-import { Effect } from "effect"
+import { DateTime, Effect } from "effect"
 import { browserStorage, captureOAuthReturn } from "./oauth-return-stash"
 
 // Imported first by `entry.ts`, so an OAuth return's fragment (it carries an authorization code)
@@ -6,7 +6,7 @@ import { browserStorage, captureOAuthReturn } from "./oauth-return-stash"
 Effect.runSync(
 	captureOAuthReturn({
 		hash: window.location.hash,
-		now: Date.now(),
+		now: DateTime.nowUnsafe().epochMilliseconds,
 		storage: browserStorage,
 		stripHash: () =>
 			window.history.replaceState(

@@ -1,4 +1,4 @@
-import { Array as Arr, Effect, Record as Rec, Schema } from "effect"
+import { Number as Num, Array as Arr, Effect, Record as Rec, Schema } from "effect"
 import { AccessSink } from "./access-sink"
 import { type Permission, permissions } from "./permissions"
 import { builtInRoles, NO_ROLE_PERMISSIONS, permissionsOfRole } from "./roles"
@@ -111,7 +111,7 @@ export interface Denial {
 const sentenceList = (items: ReadonlyArray<string>): string =>
 	items.length <= 1
 		? Arr.join(items, "")
-		: `${Arr.join(items.slice(0, -1), ", ")} and ${items[items.length - 1]}`
+		: `${Arr.join(items.slice(0, -1), ", ")} and ${items[Num.decrement(items.length)]}`
 
 export const denialFor = (permission: Permission): Denial => {
 	const { label, action } = permissions[permission]

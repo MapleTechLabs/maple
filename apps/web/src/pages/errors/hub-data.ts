@@ -6,16 +6,12 @@ import {
 	type V2ErrorIssueListQuery,
 } from "@maple/domain/http/v2"
 import { toEpochMs } from "@maple/ui/lib/time-format"
-import { Array as Arr, Order, Schema, String as Str } from "effect"
+import { Number as Num, Array as Arr, Order, Schema, String as Str } from "effect"
 import { errorIssueFromV2 } from "../../data/error-issues"
 import type { TimeWindow } from "../../data/time-range"
 import { severityRank } from "../../kit/issue-severity"
 import type { ErrorsSearch } from "../../route/search"
-import {
-	buildErrorSignals,
-	type ErrorSignal,
-	indexInvestigationsByIssue,
-} from "./model/kit/error-signal"
+import { buildErrorSignals, type ErrorSignal, indexInvestigationsByIssue } from "./model/kit/error-signal"
 import {
 	DEFAULT_HUB_SORT,
 	DEFAULT_SEVERITY_FILTER,
@@ -182,7 +178,10 @@ export const bucketSecondsOf = (window: TimeWindow): number => {
 	const startMs = warehouseMs(window.startTime)
 	const endMs = warehouseMs(window.endTime)
 	if (startMs === null || endMs === null || endMs <= startMs) return 3600
-	return Math.max(60, Math.round((endMs - startMs) / 1000 / SPARK_BUCKETS))
+	return Num.ReducerMax.combine(
+		60,
+		Num.round(Num.divideUnsafe(Num.divideUnsafe(Num.subtract(endMs, startMs), 1000), SPARK_BUCKETS), 0),
+	)
 }
 
 export const sparkWindowOf = (window: TimeWindow | null) =>
@@ -191,7 +190,7 @@ export const sparkWindowOf = (window: TimeWindow | null) =>
 		: {
 				startMs: warehouseMs(window.startTime) ?? 0,
 				endMs: warehouseMs(window.endTime) ?? 0,
-				bucketMs: bucketSecondsOf(window) * 1000,
+				bucketMs: Num.multiply(bucketSecondsOf(window), 1000),
 			}
 
 /** The loaded pages' issues, as documents, narrowed to the view. */

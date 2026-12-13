@@ -1,6 +1,6 @@
 import { stripChatContext } from "@maple/domain/chat-preamble"
 import { parseDiagnosisMarker } from "./diagnosis-marker"
-import { String as Str, Array as Arr, Option } from "effect"
+import { Number as Num, String as Str, Array as Arr, Option } from "effect"
 import type { ToolPart, UIMessage, UIMessagePart } from "./ui-message"
 
 export type ToolStatus = "running" | "completed" | "error" | "stopped"
@@ -35,8 +35,8 @@ export type TranscriptRow =
 export const buildTranscriptRows = (messages: ReadonlyArray<UIMessage>): ReadonlyArray<TranscriptRow> => {
 	const seed: ReadonlyArray<ReadonlyArray<UIMessage>> = []
 	const runs = Arr.reduce(messages, seed, (acc, message) => {
-		const last = acc[acc.length - 1]
-		const lastMessage = last?.[last.length - 1]
+		const last = acc[Num.decrement(acc.length)]
+		const lastMessage = last?.[Num.decrement(last.length)]
 		return last !== undefined &&
 			lastMessage !== undefined &&
 			isToolOnlyMessage(lastMessage) &&
@@ -95,7 +95,7 @@ export const findDiagnosisMessageId = (messages: ReadonlyArray<UIMessage>): stri
  */
 export const showsThinkingRow = (message: UIMessage, isLoading: boolean, isLastMessage: boolean): boolean => {
 	if (!isLoading || !isLastMessage || message.role !== "assistant") return false
-	const last = message.parts[message.parts.length - 1]
+	const last = message.parts[Num.decrement(message.parts.length)]
 	if (last === undefined) return true
 	if (last._tag === "text" && last.state === "streaming") return false
 	return !Arr.some(

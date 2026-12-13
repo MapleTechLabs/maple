@@ -4,8 +4,9 @@
 // lines, what an analyst is and is not offered, the stack trace's toggles, and the helpers the
 // occurrences table, the rail and the attach dialog read.
 import { ErrorIssueFingerprintGrouping, ErrorIssueSampleTrace } from "@maple/domain/http"
+import { EMPTY_VALUE } from "@maple/ui/lib/format"
 import { componentHtml, effectUiHtml } from "@maple/views/testing/render"
-import { Array as Arr, Schema, String as Str } from "effect"
+import { Array as Arr, Option, Schema, String as Str } from "effect"
 import { describe, expect, it } from "vitest"
 import { errorIssueDetailFromV2 } from "../../data/error-issues"
 import { githubOf, typedPullRequestUrl } from "./AttachDialog"
@@ -16,7 +17,7 @@ import { coverageOf, affectedUserHref } from "./view-affected-users"
 import { occurrencePointsOf } from "./view-chart"
 import { ruleLabel } from "./view-grouping"
 import { IssueStats, type StatInputs, stackIdentityOf } from "./view-overview"
-import { occurrenceColumnsOf } from "./view-tables"
+import { occurrenceColumnsOf, OccurrencesTable } from "./view-tables"
 
 /** The rendered text, tags dropped and runs of space folded. */
 const textOf = (html: string) => Str.trim(Str.replace(/\s+/g, " ")(Str.replace(/<[^>]*>/g, " ")(html)))
@@ -178,6 +179,77 @@ describe("occurrences", () => {
 			release: true,
 			user: true,
 		})
+	})
+
+	const tableHtml = (traces: ReadonlyArray<ErrorIssueSampleTrace>) =>
+		effectUiHtml((h) =>
+			OccurrencesTable(
+				h,
+				traces,
+				{ nowMs: Date.UTC(2026, 10, 1, 12, 5), timeZone: "UTC" },
+				{ columns: occurrenceColumnsOf(traces), userHref: (userId) => `/users/${userId}` },
+			),
+		)
+	/** The body rows' HTML, the header row dropped. */
+	const rowsOf = (html: string) =>
+		Arr.drop(
+			Option.getOrElse(Str.match(/<tr[\s\S]*?<\/tr>/g)(html), (): ReadonlyArray<string> => []),
+			1,
+		)
+
+	it("a sample with no span shows no trace link and no duration, beside one that has both", async () => {
+		const onSpan = sample({})
+		// What an exception recorded on a log leaves: no span, with or without a trace id.
+		const noSpan = sample({ spanId: null, durationMicros: 0 })
+		const noTrace = sample({ traceId: null, spanId: null, durationMicros: 0 })
+		const [spanRow = "", noSpanRow = "", noTraceRow = ""] = rowsOf(
+			await tableHtml([onSpan, noSpan, noTrace]),
+		)
+
+		expect(spanRow).toContain('aria-label="Open trace 4bf92f3577b34da6a3ce929d0e0e4736"')
+		expect(textOf(spanRow)).toContain("1.5ms")
+		// The row recorded on a span renders as it does in a table of such rows alone.
+		expect(rowsOf(await tableHtml([onSpan]))).toEqual([spanRow])
+
+		for (const row of [noSpanRow, noTraceRow]) {
+			expect(row).not.toBe("")
+			expect(row).not.toContain("<a")
+			expect(row).not.toContain("Open trace")
+			expect(row).not.toContain("cursor-pointer")
+			expect(textOf(row)).not.toMatch(/\d\s?(ms|s|µs)\b/)
+			// Time, then the muted empty mark in both the Duration and the Trace cell.
+			expect(Str.endsWith(`ago ${EMPTY_VALUE} ${EMPTY_VALUE}`)(textOf(row))).toBe(true)
+		}
+	})
+
+	it("a v2 sample with null ids reads as no trace and no span", () => {
+		const wire = {
+			service_name: "checkout-api",
+			timestamp: "2026-11-01T12:00:00.000Z",
+			exception_message: "upstream timed out",
+		}
+		const detail = errorIssueDetailFromV2(
+			issueDetail({
+				sample_traces: [
+					{
+						...wire,
+						trace_id: "4bf92f3577b34da6a3ce929d0e0e4736",
+						span_id: "00f067aa0ba902b7",
+						duration_micros: 1500,
+					},
+					{ ...wire, trace_id: null, span_id: null, duration_micros: 0 },
+				],
+			}),
+		)
+		expect(
+			Arr.map(detail.sampleTraces, (trace) => [
+				Option.getOrNull(trace.traceId),
+				Option.getOrNull(trace.spanId),
+			]),
+		).toEqual([
+			["4bf92f3577b34da6a3ce929d0e0e4736", "00f067aa0ba902b7"],
+			[null, null],
+		])
 	})
 
 	const window = {

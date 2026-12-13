@@ -1,4 +1,4 @@
-import { Array as Arr, Option, String as Str } from "effect"
+import { Number as Num, Array as Arr, Option, String as Str } from "effect"
 import * as THREE from "three"
 import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js"
 import type { Point } from "./hex"
@@ -19,19 +19,23 @@ export const seeded = (seed: string): (() => number) => {
 		),
 	}
 	return () => {
-		state.value = (state.value + 0x6d2b79f5) >>> 0
+		state.value = Num.sum(state.value, 0x6d2b79f5) >>> 0
 		const mixed = Math.imul(state.value ^ (state.value >>> 15), 1 | state.value)
-		const again = (mixed + Math.imul(mixed ^ (mixed >>> 7), 61 | mixed)) ^ mixed
-		return ((again ^ (again >>> 14)) >>> 0) / 4294967296
+		const again = Num.sum(mixed, Math.imul(mixed ^ (mixed >>> 7), 61 | mixed)) ^ mixed
+		return Num.divideUnsafe((again ^ (again >>> 14)) >>> 0, 4294967296)
 	}
 }
 
 export const pickFrom = <A>(items: ReadonlyArray<A>, random: () => number, fallback: A): A =>
-	items[Math.floor(random() * items.length)] ?? fallback
+	items[Math.floor(Num.multiply(random(), items.length))] ?? fallback
 
 /** `color` a touch lighter or darker, so a row of roofs is not one flat tone. */
 export const vary = (color: string, random: () => number, amount = 0.05): THREE.Color =>
-	new THREE.Color(color).offsetHSL((random() - 0.5) * 0.02, 0, (random() - 0.5) * 2 * amount)
+	new THREE.Color(color).offsetHSL(
+		Num.multiply(Num.subtract(random(), 0.5), 0.02),
+		0,
+		Num.multiply(Num.multiply(Num.subtract(random(), 0.5), 2), amount),
+	)
 
 export interface Placing {
 	readonly position?: Vec3
@@ -59,8 +63,9 @@ export const part = (
 	flat.applyMatrix4(matrixOf(placing))
 	const tone = typeof color === "string" ? new THREE.Color(color) : color
 	const count = flat.getAttribute("position").count
-	const colors = new Float32Array(count * 3)
-	for (let index = 0; index < count; index++) colors.set([tone.r, tone.g, tone.b], index * 3)
+	const colors = new Float32Array(Num.multiply(count, 3))
+	for (let index = 0; index < count; index = Num.increment(index))
+		colors.set([tone.r, tone.g, tone.b], Num.multiply(index, 3))
 	flat.setAttribute("color", new THREE.BufferAttribute(colors, 3))
 	if (flat.getAttribute("normal") === undefined) flat.computeVertexNormals()
 	return flat
@@ -100,7 +105,7 @@ const triangle = (
 	const normal = new THREE.Vector3().subVectors(b, a).cross(new THREE.Vector3().subVectors(c, a))
 	const [second, third] = normal.dot(outward) >= 0 ? [b, c] : [c, b]
 	mesh.positions.push(a.x, a.y, a.z, second.x, second.y, second.z, third.x, third.y, third.z)
-	for (let index = 0; index < 3; index++) mesh.colors.push(color.r, color.g, color.b)
+	for (let index = 0; index < 3; index = Num.increment(index)) mesh.colors.push(color.r, color.g, color.b)
 }
 
 const finish = (mesh: Mesh): THREE.BufferGeometry => {
@@ -132,19 +137,19 @@ export const loft = (
 ): THREE.BufferGeometry => {
 	const mesh: Mesh = { positions: [], colors: [] }
 	const at = (level: Level, index: number): THREE.Vector3 => {
-		const [x, z] = outline[index % outline.length] ?? [0, 0]
-		return new THREE.Vector3(x * level.scale, level.y, z * level.scale)
+		const [x, z] = outline[Num.remainder(index, outline.length)] ?? [0, 0]
+		return new THREE.Vector3(Num.multiply(x, level.scale), level.y, Num.multiply(z, level.scale))
 	}
 	Arr.forEach(Arr.zip(levels, Arr.drop(levels, 1)), ([lower, upper]) => {
 		const color = new THREE.Color(upper.color)
 		Arr.forEach(outline, ([x, z], index) => {
 			const outward = new THREE.Vector3(x, 0, z).normalize()
 			// A band that widens upward is an overhang and faces down; one that narrows faces up.
-			outward.y = Math.sign(lower.scale - upper.scale) * 0.5
+			outward.y = Num.multiply(Num.sign(Num.subtract(lower.scale, upper.scale)), 0.5)
 			const [a, b, c, d] = [
 				at(lower, index),
-				at(lower, index + 1),
-				at(upper, index + 1),
+				at(lower, Num.increment(index)),
+				at(upper, Num.increment(index)),
 				at(upper, index),
 			]
 			triangle(mesh, a, b, c, outward, color)
@@ -156,10 +161,10 @@ export const loft = (
 		const centre = new THREE.Vector3(0, level.y, 0)
 		const tone = new THREE.Color(color)
 		Arr.forEach(outline, (_, index) =>
-			triangle(mesh, centre, at(level, index), at(level, index + 1), facing, tone),
+			triangle(mesh, centre, at(level, index), at(level, Num.increment(index)), facing, tone),
 		)
 	}
-	cap(levels[levels.length - 1], caps.lid, UP)
+	cap(levels[Num.decrement(levels.length)], caps.lid, UP)
 	cap(levels[0], caps.floor, DOWN)
 	return finish(mesh)
 }
@@ -189,14 +194,30 @@ export const ribbon = (
 	const mesh: Mesh = { positions: [], colors: [] }
 	const tone = new THREE.Color(color)
 	const edges = Arr.map(points, ([x, z], index) => {
-		const before = points[Math.max(0, index - 1)] ?? [x, z]
-		const after = points[Math.min(points.length - 1, index + 1)] ?? [x, z]
+		const before = points[Num.ReducerMax.combine(0, Num.decrement(index))] ?? [x, z]
+		const after = points[Num.ReducerMin.combine(Num.decrement(points.length), Num.increment(index))] ?? [
+			x,
+			z,
+		]
 		// Two points on one spot give no direction: any unit length keeps the strip finite.
-		const length = Math.max(1e-6, Math.hypot(after[0] - before[0], after[1] - before[1]))
-		const across: Point = [-(after[1] - before[1]) / length, (after[0] - before[0]) / length]
+		const length = Num.ReducerMax.combine(
+			1e-6,
+			Math.hypot(Num.subtract(after[0], before[0]), Num.subtract(after[1], before[1])),
+		)
+		const across: Point = [
+			Num.divideUnsafe(-Num.subtract(after[1], before[1]), length),
+			Num.divideUnsafe(Num.subtract(after[0], before[0]), length),
+		]
 		const side = (distance: number) =>
-			new THREE.Vector3(x + across[0] * distance, y, z + across[1] * distance)
-		return { left: side(offset - width / 2), right: side(offset + width / 2) }
+			new THREE.Vector3(
+				Num.sum(x, Num.multiply(across[0], distance)),
+				y,
+				Num.sum(z, Num.multiply(across[1], distance)),
+			)
+		return {
+			left: side(Num.subtract(offset, Num.divideUnsafe(width, 2))),
+			right: side(Num.sum(offset, Num.divideUnsafe(width, 2))),
+		}
 	})
 	Arr.forEach(Arr.zip(edges, Arr.drop(edges, 1)), ([a, b]) => {
 		triangle(mesh, a.left, a.right, b.right, UP, tone)
@@ -213,7 +234,7 @@ export const gable = (
 	color: THREE.Color,
 ): THREE.BufferGeometry => {
 	const mesh: Mesh = { positions: [], colors: [] }
-	const [w, d] = [width / 2, depth / 2]
+	const [w, d] = [Num.divideUnsafe(width, 2), Num.divideUnsafe(depth, 2)]
 	const corner = (x: number, y: number, z: number) => new THREE.Vector3(x, y, z)
 	const [a, b, c, e] = [corner(-w, 0, -d), corner(w, 0, -d), corner(w, 0, d), corner(-w, 0, d)]
 	const [back, front] = [corner(0, height, -d), corner(0, height, d)]

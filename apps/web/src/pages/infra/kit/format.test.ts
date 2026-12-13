@@ -12,10 +12,10 @@ import {
 	formatUtilizationPercent,
 	severityLevel,
 } from "./format"
-import { Array as Arr } from "effect"
+import { DateTime, Option, Array as Arr } from "effect"
 
 describe("deriveHostStatus", () => {
-	const now = new Date("2026-04-24T12:00:00Z").getTime()
+	const now = Option.getOrUndefined(DateTime.make("2026-04-24T12:00:00Z"))?.epochMilliseconds ?? Number.NaN
 
 	it("returns active for recent last-seen (under 60s)", () => {
 		expect(deriveHostStatus("2026-04-24T11:59:45Z", now)).toBe("active")

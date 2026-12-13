@@ -16,7 +16,7 @@ import {
 } from "@maple/domain/http"
 import * as PG from "@maple-dev/effect-orm/postgres"
 import { OrgIngestAttributeMappings, type OrgIngestAttributeMappingRow } from "@maple/db/tables"
-import { Array, Clock, Context, Effect, Layer, Option, Schema, String as Str } from "effect"
+import { DateTime, Array, Clock, Context, Effect, Layer, Option, Schema, String as Str } from "effect"
 import { Database, DatabaseError } from "@maple/backend/platform/DatabaseLive"
 import { makeDbExecute } from "@maple/backend/platform/db-execute"
 
@@ -69,8 +69,8 @@ const rowToResponse = (row: MappingRow): IngestAttributeMapping =>
 		targetKey: row.targetKey,
 		operation: decodeOperationSync(row.operation),
 		enabled: row.enabled,
-		createdAt: decodeIsoDateTimeStringSync(new Date(row.createdAt).toISOString()),
-		updatedAt: decodeIsoDateTimeStringSync(new Date(row.updatedAt).toISOString()),
+		createdAt: decodeIsoDateTimeStringSync(DateTime.formatIso(DateTime.makeUnsafe(row.createdAt))),
+		updatedAt: decodeIsoDateTimeStringSync(DateTime.formatIso(DateTime.makeUnsafe(row.updatedAt))),
 	})
 
 const validateRule = Effect.fnUntraced(function* (rule: {

@@ -6,7 +6,7 @@
  */
 import type { CloudFindingSeverity, CloudFindingStatus } from "@maple/domain/cloud-security"
 import { GcpLocation, GcpProjectId, GcpResourceNumber } from "@maple/primitives"
-import { Array as Arr, Option, Schema, String as Str } from "effect"
+import { Number as Num, Array as Arr, Option, Schema, String as Str } from "effect"
 import { type FindingRead, msOf, readFinding } from "./finding-read"
 
 const OptionalString = Schema.optionalKey(Schema.String)
@@ -143,7 +143,11 @@ export const readSccFinding = (
 		const eventAt = msOf(finding.eventTime)
 		const mutedAt = msOf(finding.muteUpdateTime)
 		const updatedAt =
-			eventAt === undefined ? mutedAt : mutedAt === undefined ? eventAt : Math.max(eventAt, mutedAt)
+			eventAt === undefined
+				? mutedAt
+				: mutedAt === undefined
+					? eventAt
+					: Num.ReducerMax.combine(eventAt, mutedAt)
 		const detail = Option.getOrElse(decodeRecord(raw), () => ({}))
 		return Option.map(
 			readFinding(

@@ -3,7 +3,7 @@ import { mkdtempSync, rmSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import schemaSql from "@maple/local-server/schema/local-schema.sql" with { type: "text" }
-import { Effect, Result, Array as Arr, String as Str } from "effect"
+import { DateTime, Effect, Result, Array as Arr, String as Str } from "effect"
 import { Chdb } from "@maple/local-server/chdb"
 import { type InsertBatch, InsertBatcher } from "@maple/local-server/insert-batcher"
 import { MAX_ESCAPED_PAYLOAD_BYTES } from "@maple/local-server/inserts"
@@ -170,7 +170,9 @@ describeWithChdb("InsertBatcher against the engine", () => {
 						{
 							logRecords: [
 								{
-									timeUnixNano: String(BigInt(Date.now()) * 1_000_000n),
+									timeUnixNano: String(
+										BigInt(DateTime.nowUnsafe().epochMilliseconds) * 1_000_000n,
+									),
 									body: { stringValue: body },
 								},
 							],

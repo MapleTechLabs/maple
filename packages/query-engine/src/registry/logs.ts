@@ -1,4 +1,6 @@
 import type { LogsCountQuery, LogsFilters, LogsTimeseriesQuery } from "@maple/domain/query-engine"
+import { Number as Num, String as Str } from "effect"
+import { parseWarehouseDateTime } from "../datetime"
 import { logsQueryOptions } from "../logs-filters"
 import { attributeIndexMode, logBodySearchMode } from "../capabilities"
 import * as CH from "../ch"
@@ -18,6 +20,7 @@ export interface LogsTimeseriesInput extends LogsCountInput {
 	readonly groupBy?: LogsTimeseriesQuery["groupBy"]
 	readonly seriesLimit?: number | undefined
 	readonly wholeRange?: boolean
+	readonly hourlyInterior?: boolean
 }
 
 export const toLogsCountInput = (
@@ -64,6 +67,30 @@ export const logsCount = defineQuery({
 		),
 })
 
+// Scheduler bounds have whole seconds. A fractional first second must not
+// be rounded down onto an hour boundary by the SQL splice expressions.
+export const canUseLogsAlertRollup = ({
+	startTime,
+	endTime,
+	wholeRange,
+	filters,
+	groupBy,
+}: LogsTimeseriesInput) => {
+	const hour = 3_600_000
+	return (
+		wholeRange === true &&
+		// Before migration 0020, hourly rows omitted deployment.environment.name.
+		// Existing data was never backfilled, even on upgraded clusters.
+		(filters?.environments?.length ?? 0) === 0 &&
+		(filters?.excludedEnvironments?.length ?? 0) === 0 &&
+		!Str.includes(startTime, ".") &&
+		!Str.includes(endTime, ".") &&
+		Math.ceil(Num.divideUnsafe(parseWarehouseDateTime(startTime), hour)) <
+			Math.floor(Num.divideUnsafe(parseWarehouseDateTime(endTime), hour)) &&
+		CH.canRollUpLogsSeries({ ...logsQueryOptions(filters), groupBy })
+	)
+}
+
 export const logsTimeseries = defineQuery({
 	id: "logsTimeseries",
 	revision: 1,
@@ -86,9 +113,12 @@ export const logsTimeseries = defineQuery({
 				attributeIndexMode: attributeIndexMode(capabilities, "logs"),
 				bodySearchMode: logBodySearchMode(capabilities),
 				groupBy: input.groupBy,
+				groupByAttributeKey: input.filters?.groupByAttributeKey,
+				groupByResourceAttributeKey: input.filters?.groupByResourceAttributeKey,
 				bucketSeconds: input.bucketSeconds,
 				seriesLimit: input.seriesLimit,
 				wholeRange: input.wholeRange,
+				hourlyInterior: input.hourlyInterior,
 			}),
 			{
 				orgId,

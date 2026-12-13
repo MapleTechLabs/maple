@@ -1,4 +1,4 @@
-import { Context, Effect, Array as Arr, Record as Rec } from "effect"
+import { Number as Num, Context, Effect, Array as Arr, Record as Rec } from "effect"
 import type { UptimeCertificate } from "@maple/domain/uptime"
 
 /** Where an HTTP check spent its time, in ms; null for a phase that never happened (TLS on http://). */
@@ -19,7 +19,7 @@ export const NO_PHASES: PhaseTimings = {
 }
 
 const plus = (a: number | null, b: number | null | undefined): number | null =>
-	b === null || b === undefined ? a : (a ?? 0) + b
+	b === null || b === undefined ? a : Num.sum(a ?? 0, b)
 
 /** Phases summed across hops, so a redirect's DNS, connect and wait count toward the check. */
 export const addPhases = (total: PhaseTimings, hop: Partial<PhaseTimings>): PhaseTimings => ({
@@ -54,10 +54,7 @@ export const recordPhases = Effect.fnUntraced(function* (phases: Partial<PhaseTi
  */
 export const CertificateRecorder = Context.Reference<
 	(certificate: UptimeCertificate | null) => Effect.Effect<void>
->(
-	"@maple/scraper/CertificateRecorder",
-	{ defaultValue: () => () => Effect.void },
-)
+>("@maple/scraper/CertificateRecorder", { defaultValue: () => () => Effect.void })
 
 export const recordCertificate = Effect.fnUntraced(function* (certificate: UptimeCertificate | null) {
 	const record = yield* CertificateRecorder

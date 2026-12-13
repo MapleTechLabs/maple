@@ -17,7 +17,7 @@ import schemaSql from "@maple/local-server/schema/local-schema.sql" with { type:
 import { Chdb } from "@maple/local-server/chdb"
 import { OrgId } from "@maple/domain"
 import { QueryEngineExecuteRequest } from "@maple/domain/query-engine"
-import { Array as Arr, Effect, Exit, Order, Record as Rec, Schema, String as Str } from "effect"
+import { DateTime, Array as Arr, Effect, Exit, Order, Record as Rec, Schema, String as Str } from "effect"
 import { describeWithChdb } from "./libchdb-test-support"
 
 const ORG = "org_numeric"
@@ -25,8 +25,9 @@ const tenant = { orgId: Schema.decodeSync(OrgId)(ORG) }
 
 // Now-relative so the tables' TTL keeps the rows; one whole hour, two hours back.
 const HOUR_MS = 3_600_000
-const START_MS = Math.floor(Date.now() / HOUR_MS) * HOUR_MS - 2 * HOUR_MS
-const chDateTime = (ms: number): string => Str.slice(0, 19)(Str.replace("T", " ")(new Date(ms).toISOString()))
+const START_MS = Math.floor(DateTime.nowUnsafe().epochMilliseconds / HOUR_MS) * HOUR_MS - 2 * HOUR_MS
+const chDateTime = (ms: number): string =>
+	Str.slice(0, 19)(Str.replace("T", " ")(DateTime.formatIso(DateTime.makeUnsafe(ms))))
 
 interface SpanSeed {
 	readonly org?: string

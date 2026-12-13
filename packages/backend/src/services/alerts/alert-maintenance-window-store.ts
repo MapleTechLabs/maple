@@ -10,15 +10,15 @@ import {
 import * as PG from "@maple-dev/effect-orm/postgres"
 import { AlertMaintenanceWindows, AlertSilences, type AlertMaintenanceWindowRow } from "@maple/db/tables"
 import type { MapleDb, MapleDbError } from "@maple/db/client"
-import { Array as Arr, Effect, Option, Schema } from "effect"
+import { DateTime, Number as Num, Array as Arr, Effect, Option, Schema } from "effect"
 import type { BaselineExclusion } from "./anomaly/detection"
 
 const decodeMatchers = Schema.decodeUnknownOption(AlertSilenceMatchers)
 const decodeSchedule = Schema.decodeUnknownOption(StoredAlertMaintenanceSchedule)
 const decodeDocument = Schema.decodeUnknownOption(AlertMaintenanceWindowDocument)
 
-const iso = (ms: number) => new Date(ms).toISOString()
-const NEXT_OCCURRENCE_LOOKAHEAD_MS = 8 * 24 * 60 * 60_000
+const iso = (ms: number) => DateTime.formatIso(DateTime.makeUnsafe(ms))
+const NEXT_OCCURRENCE_LOOKAHEAD_MS = Num.multiply(Num.multiply(Num.multiply(8, 24), 60), 60_000)
 
 /** A window row with its JSON left undecoded, so an old or newer shape cannot fail the read. */
 export type StoredMaintenanceWindowRow = Omit<AlertMaintenanceWindowRow, "matchersJson" | "scheduleJson"> & {
@@ -52,8 +52,8 @@ const nextOccurrence = (window: DecodedMaintenanceWindow, nowMs: number) => {
 	if (!window.row.enabled) return null
 	const toMs =
 		window.schedule._tag === "once"
-			? Math.max(window.schedule.endsAt, nowMs) + 1
-			: nowMs + NEXT_OCCURRENCE_LOOKAHEAD_MS
+			? Num.increment(Num.ReducerMax.combine(window.schedule.endsAt, nowMs))
+			: Num.sum(nowMs, NEXT_OCCURRENCE_LOOKAHEAD_MS)
 	return Option.match(Arr.head(maintenanceOccurrences(window.schedule, nowMs, toMs)), {
 		onNone: () => null,
 		onSome: (occurrence) => ({ startsAt: iso(occurrence.startsAtMs), endsAt: iso(occurrence.endsAtMs) }),
@@ -112,7 +112,7 @@ export const selectBaselineExclusions = (
 					Option.match(decodeMatchers(row.matchersJson), {
 						onNone: () => [],
 						onSome: (matchers) =>
-							(matchers.services?.length ?? 0) + (matchers.environments?.length ?? 0) === 0
+							Num.sum(matchers.services?.length ?? 0, matchers.environments?.length ?? 0) === 0
 								? []
 								: [
 										{
@@ -125,7 +125,7 @@ export const selectBaselineExclusions = (
 											ranges: [
 												{
 													startsAtMs: row.startsAt,
-													endsAtMs: Math.min(row.endsAt, nowMs),
+													endsAtMs: Num.ReducerMin.combine(row.endsAt, nowMs),
 												},
 											],
 										},

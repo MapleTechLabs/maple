@@ -21,15 +21,19 @@ import {
 	Number as Num,
 	String as Str,
 } from "effect"
-import { Database } from "@maple/backend/platform/DatabaseLive"
+import { Database, type DatabaseApi } from "@maple/backend/platform/DatabaseLive"
 import { makeDbExecute, makePersistenceErrorMapper } from "@maple/backend/platform/db-execute"
 import { ALERTING_SYSTEM_USER_ID, systemTenant } from "@maple/backend/services/auth/system-tenant"
 import { WarehouseQueryService } from "@maple/backend/services/warehouse/WarehouseQueryService"
-import { leaseClaimable, leaseStillOurs } from "../integrations/lease"
+import { leaseClaimable, leaseStillOurs, nextImportBackoffMs } from "../integrations/lease"
 import { pollFleet } from "../integrations/poll-fleet"
 import type { CostProviderAdapter, CostProviderError } from "./CostProvider"
 import { reconcileAwsCostSources } from "./aws-cost-sources"
-import { COST_CONNECTION_PROVIDERS, reconcileCostConnectionSources } from "./cost-connection-sources"
+import {
+	type CostConnectionProvider,
+	COST_CONNECTION_PROVIDERS,
+	reconcileCostConnectionSources,
+} from "./cost-connection-sources"
 import { reconcileGithubCostSources } from "./github-cost-sources"
 import { reconcileOpenRouterCostSources } from "./openrouter-cost-sources"
 import { reconcilePlanetScaleCostSources } from "./planetscale-cost-sources"
@@ -64,18 +68,15 @@ import {
 } from "./sync-plan"
 
 /** Longer than the lane's 270-second deadline, so a live tick never loses its claim. */
-const LEASE_MS = 20 * 60_000
-/** Backoff after a claim: doubles per consecutive failure, up to a day. */
-const BACKOFF_BASE_MS = 15 * 60_000
-const BACKOFF_MAX_MS = 24 * 60 * 60_000
+const LEASE_MS = Num.multiply(20, 60_000)
 /** `not_ready` and `auth` need the customer to change something: the source sits out at least this long. */
-const SETUP_HOLD_MS = 6 * 60 * 60_000
+const SETUP_HOLD_MS = Num.multiply(Num.multiply(6, 60), 60_000)
 /** A throttled provider sits the source out at least this long. */
-const RATE_LIMIT_HOLD_MS = 60 * 60_000
+const RATE_LIMIT_HOLD_MS = Num.multiply(60, 60_000)
 /** A pull too large to read fails the same way on a retry, and bills again: one try a day. */
-const TOO_LARGE_HOLD_MS = 24 * 60 * 60_000
+const TOO_LARGE_HOLD_MS = Num.multiply(Num.multiply(24, 60), 60_000)
 /** A source whose history waits on the month's request budget is looked at again this much later at most. */
-const BACKFILL_BUDGET_HOLD_MS = 24 * 60 * 60_000
+const BACKFILL_BUDGET_HOLD_MS = Num.multiply(Num.multiply(24, 60), 60_000)
 const BUDGET_MESSAGE = "This month's provider request budget is spent; pulls resume next month."
 /** A tick that starts a little early still picks up a backoff that ends on its schedule. */
 const TICK_SLACK_MS = 60_000
@@ -145,10 +146,6 @@ interface SyncProgress {
 	readonly leaseLost: boolean
 }
 
-/** The backoff a claim sets: 15 minutes doubled per consecutive failure, capped at a day. */
-const nextBackoffMs = (consecutiveFailures: number): number =>
-	Math.min(BACKOFF_MAX_MS, BACKOFF_BASE_MS * 2 ** Math.min(consecutiveFailures, 16))
-
 /** How long a failure holds the source at least; the claim's backoff stands when it is longer. */
 const holdMs = (reason: FailureReason): number =>
 	reason === "not_ready" || reason === "auth"
@@ -162,11 +159,51 @@ const holdMs = (reason: FailureReason): number =>
 const SKIPPED: SourceOutcome = { status: "skipped", rowsWritten: 0, requests: 0 }
 const FAILED: SourceOutcome = { status: "failed", rowsWritten: 0, requests: 0 }
 
+const makeCostDbExecute = (database: DatabaseApi) =>
+	makeDbExecute(
+		database,
+		"CostSyncService",
+		makePersistenceErrorMapper(IntegrationsPersistenceError, "Cost sync database error"),
+	)
+
+class CostConnectionProviders extends Context.Service<CostConnectionProviders>()(
+	"@maple/backend/services/CostConnectionProviders",
+	{
+		make: Effect.gen(function* () {
+			const database = yield* Database
+			const dbExecute = makeCostDbExecute(database)
+			const adapters = {
+				cloudflare: yield* CloudflareCostProvider,
+				anthropic: yield* AnthropicCostProvider,
+				openai: yield* OpenAiCostProvider,
+				morph: yield* MorphCostProvider,
+			} satisfies Record<CostConnectionProvider, CostProviderAdapter>
+			/** The sources of every provider read with a pasted credential, in step with `cost_connections`. */
+			const reconcileConnections = Effect.fn("CostSyncService.reconcileConnections")(function* (
+				now: number,
+			) {
+				const reconciled = yield* dbExecute((db) =>
+					Effect.forEach(COST_CONNECTION_PROVIDERS, (provider) =>
+						reconcileCostConnectionSources(db, now, provider),
+					),
+				)
+				yield* Effect.annotateCurrentSpan({
+					"maple.cost.sources_created": Num.sumAll(Arr.map(reconciled, (entry) => entry.created)),
+					"maple.cost.sources_removed": Num.sumAll(Arr.map(reconciled, (entry) => entry.removed)),
+				})
+			})
+			return { adapters, reconcileConnections }
+		}),
+	},
+) {}
+
 export class CostSyncService extends Context.Service<CostSyncService, CostSyncServiceApi>()(
 	"@maple/backend/services/cost/CostSyncService",
 	{
 		make: Effect.gen(function* () {
 			const database = yield* Database
+			const dbExecute = makeCostDbExecute(database)
+			const connections = yield* CostConnectionProviders.make
 			const warehouse = yield* WarehouseQueryService
 			// One adapter per provider literal: a new provider does not compile until it has one.
 			const adapters = {
@@ -174,26 +211,18 @@ export class CostSyncService extends Context.Service<CostSyncService, CostSyncSe
 				openrouter: yield* OpenRouterCostProvider,
 				github: yield* GithubCostProvider,
 				vercel: yield* VercelCostProvider,
-				cloudflare: yield* CloudflareCostProvider,
 				planetscale: yield* PlanetScaleCostProvider,
-				anthropic: yield* AnthropicCostProvider,
-				openai: yield* OpenAiCostProvider,
 				gcp: yield* GcpCostProvider,
-				morph: yield* MorphCostProvider,
+				...connections.adapters,
 			} satisfies Record<CostProvider, CostProviderAdapter>
-			const dbExecute = makeDbExecute(
-				database,
-				"CostSyncService",
-				makePersistenceErrorMapper(IntegrationsPersistenceError, "Cost sync database error"),
-			)
 
 			const leaseFree = ($: PG.ColumnAccessor<typeof CostSources.columns>, now: number) =>
 				// A live lease never reaches past now + LEASE_MS; anything further is a corrupt value.
-				leaseClaimable($.leaseUntil, now, 2 * LEASE_MS)
+				leaseClaimable($.leaseUntil, now, Num.multiply(2, LEASE_MS))
 
 			/** No hold or backoff stands on the row, give or take the tick's slack. */
 			const attemptDue = ($: PG.ColumnAccessor<typeof CostSources.columns>, now: number) =>
-				PG.or($.nextAttemptAt.isNull(), $.nextAttemptAt.lte(now + TICK_SLACK_MS))
+				PG.or($.nextAttemptAt.isNull(), $.nextAttemptAt.lte(Num.sum(now, TICK_SLACK_MS)))
 
 			/** AWS sources in step with every org's connections (see `reconcileAwsCostSources`). */
 			const reconcileAws = Effect.fn("CostSyncService.reconcileAws")(function* (now: number) {
@@ -237,21 +266,6 @@ export class CostSyncService extends Context.Service<CostSyncService, CostSyncSe
 				})
 			})
 
-			/** The sources of every provider read with a pasted credential, in step with `cost_connections`. */
-			const reconcileConnections = Effect.fn("CostSyncService.reconcileConnections")(function* (
-				now: number,
-			) {
-				const reconciled = yield* dbExecute((db) =>
-					Effect.forEach(COST_CONNECTION_PROVIDERS, (provider) =>
-						reconcileCostConnectionSources(db, now, provider),
-					),
-				)
-				yield* Effect.annotateCurrentSpan({
-					"maple.cost.sources_created": Num.sumAll(Arr.map(reconciled, (entry) => entry.created)),
-					"maple.cost.sources_removed": Num.sumAll(Arr.map(reconciled, (entry) => entry.removed)),
-				})
-			})
-
 			/** PlanetScale sources whose connection is gone or reads another organization by now. */
 			const reconcilePlanetScale = Effect.fn("CostSyncService.reconcilePlanetScale")(function* () {
 				const reconciled = yield* dbExecute((db) => reconcilePlanetScaleCostSources(db))
@@ -278,7 +292,7 @@ export class CostSyncService extends Context.Service<CostSyncService, CostSyncSe
 						reconcileOpenRouter(now),
 						reconcileGithub(),
 						reconcileVercel(),
-						reconcileConnections(now),
+						connections.reconcileConnections(now),
 						reconcilePlanetScale(),
 						reconcileGcp(),
 					],
@@ -304,7 +318,7 @@ export class CostSyncService extends Context.Service<CostSyncService, CostSyncSe
 									$.watermarkDate.isNull(),
 									$.lastSyncedAt.isNull(),
 									// A head due.
-									$.lastSyncedAt.lte(now - HEAD_INTERVAL_MS),
+									$.lastSyncedAt.lte(Num.subtract(now, HEAD_INTERVAL_MS)),
 									// History left to walk, down to each provider's own floor.
 									...Arr.map(CostProvider.literals, (provider) =>
 										PG.and(
@@ -337,9 +351,12 @@ export class CostSyncService extends Context.Service<CostSyncService, CostSyncSe
 					db.run(
 						PG.update(CostSources)
 							.set({
-								leaseUntil: now + LEASE_MS,
-								nextAttemptAt: now + nextBackoffMs(candidate.consecutiveFailures),
-								consecutiveFailures: candidate.consecutiveFailures + 1,
+								leaseUntil: Num.sum(now, LEASE_MS),
+								nextAttemptAt: Num.sum(
+									now,
+									nextImportBackoffMs(candidate.consecutiveFailures),
+								),
+								consecutiveFailures: Num.increment(candidate.consecutiveFailures),
 								updatedAt: now,
 							})
 							.where(($) => [
@@ -433,7 +450,7 @@ export class CostSyncService extends Context.Service<CostSyncService, CostSyncSe
 				return {
 					requestsMonth: month,
 					requestsCount:
-						source.requestsMonth === month ? source.requestsCount + requests : requests,
+						source.requestsMonth === month ? Num.sum(source.requestsCount, requests) : requests,
 				}
 			}
 
@@ -467,8 +484,8 @@ export class CostSyncService extends Context.Service<CostSyncService, CostSyncSe
 				const done = (set: Partial<SyncProgress>): SyncProgress => ({
 					...progress,
 					source: { ...source, ...counted },
-					steps: progress.steps + 1,
-					requests: progress.requests + requests,
+					steps: Num.increment(progress.steps),
+					requests: Num.sum(progress.requests, requests),
 					...set,
 				})
 				// Doubles as the lease check before anything reaches the warehouse.
@@ -519,14 +536,14 @@ export class CostSyncService extends Context.Service<CostSyncService, CostSyncSe
 				}
 				yield* Effect.annotateCurrentSpan("maple.cost.rows_written", rows.length)
 				const advanced = advanceCostSync(source, step, now)
-				const rowsWritten = progress.rowsWritten + rows.length
+				const rowsWritten = Num.sum(progress.rowsWritten, rows.length)
 				if (!(yield* updateLeased(source, advanced, now)))
 					return done({ rowsWritten, leaseLost: true })
 				const next = { ...source, ...counted, ...advanced }
 				return done({
 					source: next,
 					rowsWritten,
-					advanced: progress.advanced + 1,
+					advanced: Num.increment(progress.advanced),
 					plan: planCostSync(next, now),
 				})
 			})
@@ -581,15 +598,18 @@ export class CostSyncService extends Context.Service<CostSyncService, CostSyncSe
 					// first is not a failing source: its count starts over and the rest waits the base backoff.
 					const progressed = progress.advanced > 0
 					const backoffUntil = progressed
-						? now + BACKOFF_BASE_MS
-						: (source.nextAttemptAt ?? now + BACKOFF_BASE_MS)
+						? Num.sum(now, nextImportBackoffMs(0))
+						: (source.nextAttemptAt ?? Num.sum(now, nextImportBackoffMs(0)))
 					yield* finish(
 						source,
 						{
 							lastError: Str.slice(0, LAST_ERROR_MAX_CHARS)(failure.message),
 							lastErrorReason: failure.reason,
 							// Some reasons wait longer than the backoff.
-							nextAttemptAt: Math.max(backoffUntil, now + holdMs(failure.reason)),
+							nextAttemptAt: Num.ReducerMax.combine(
+								backoffUntil,
+								Num.sum(now, holdMs(failure.reason)),
+							),
 							consecutiveFailures: progressed ? 0 : source.consecutiveFailures,
 						},
 						now,
@@ -598,7 +618,10 @@ export class CostSyncService extends Context.Service<CostSyncService, CostSyncSe
 				}
 				const stepped = progress.steps > 0
 				// A budget hold is not a failure: a claim that only met it leaves the count as it found it.
-				const failuresBeforeClaim = Math.max(0, source.consecutiveFailures - 1)
+				const failuresBeforeClaim = Num.ReducerMax.combine(
+					0,
+					Num.decrement(source.consecutiveFailures),
+				)
 				if (budget === "monthly") {
 					yield* Effect.logWarning("cost sync held by the monthly request budget").pipe(
 						Effect.annotateLogs({
@@ -625,11 +648,11 @@ export class CostSyncService extends Context.Service<CostSyncService, CostSyncSe
 				// History waits for next month: look again when the head is next due, a day on at most.
 				const heldUntil =
 					budget === "backfill"
-						? Math.min(
-								now + BACKFILL_BUDGET_HOLD_MS,
+						? Num.ReducerMin.combine(
+								Num.sum(now, BACKFILL_BUDGET_HOLD_MS),
 								source.lastSyncedAt === null
-									? now + BACKFILL_BUDGET_HOLD_MS
-									: source.lastSyncedAt + HEAD_INTERVAL_MS,
+									? Num.sum(now, BACKFILL_BUDGET_HOLD_MS)
+									: Num.sum(source.lastSyncedAt, HEAD_INTERVAL_MS),
 							)
 						: null
 				if (!stepped) {
@@ -690,8 +713,10 @@ export class CostSyncService extends Context.Service<CostSyncService, CostSyncSe
 						synced: count("synced"),
 						skipped: count("skipped"),
 						failures: count("failed"),
-						rowsWritten: Arr.reduce(outcomes, 0, (sum, outcome) => sum + outcome.rowsWritten),
-						requests: Arr.reduce(outcomes, 0, (sum, outcome) => sum + outcome.requests),
+						rowsWritten: Arr.reduce(outcomes, 0, (sum, outcome) =>
+							Num.sum(sum, outcome.rowsWritten),
+						),
+						requests: Arr.reduce(outcomes, 0, (sum, outcome) => Num.sum(sum, outcome.requests)),
 					} satisfies CostSyncSummary
 					yield* Effect.annotateCurrentSpan({
 						"maple.cost.synced_sources": summary.synced,

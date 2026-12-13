@@ -11,7 +11,7 @@ import { failureMessage, toLoadFailure } from "@maple/views/data/load-failure"
 import { Badge } from "@maple/views/kit/Display"
 import { ListRow } from "@maple/views/kit/ListRow"
 import { TextLink } from "@maple/views/kit/TextLink"
-import { Effect, Schema } from "effect"
+import { Number as Num, Effect, Schema } from "effect"
 import { MapleInternalApiClient } from "../../../../platform/api-clients"
 import { ReadVercelCostStatus } from "../../../../queries/cost-page"
 import { COST_PROVIDERS } from "../../shared/providers"
@@ -98,7 +98,10 @@ export const VercelStepDef = Html.component({
 	queries: {
 		status: {
 			query: ReadVercelCostStatus,
-			args: ({ props, model }) => ({ orgId: props.orgId, opening: props.opening * 1000 + model.read }),
+			args: ({ props, model }) => ({
+				orgId: props.orgId,
+				opening: Num.sum(Num.multiply(props.opening, 1000), model.read),
+			}),
 		},
 	},
 })
@@ -176,7 +179,7 @@ const primary = (isSaving: boolean, step: VercelStepState): ConnectionStepAction
 export const vercelStepImpl: Parameters<typeof VercelStepDef.make>[0] = {
 	init: ($) => $.set({ read: 0, isSaving: false, error: null }),
 	update: {
-		ClickedRetry: ($) => $.evolve({ read: $.model.read + 1, error: null }),
+		ClickedRetry: ($) => $.evolve({ read: Num.increment($.model.read), error: null }),
 		ClickedBack: ($) => ($.model.isSaving ? $.model : $.emit(StepEvents.ClickedBack())),
 		RequestedClose: ($) => ($.model.isSaving ? $.model : $.emit(StepEvents.RequestedClose())),
 		ClickedAdd: ($) => {
@@ -203,7 +206,7 @@ export const vercelStepImpl: Parameters<typeof VercelStepDef.make>[0] = {
 			$.evolve({
 				isSaving: false,
 				error: message,
-				read: isConnectionChanged ? $.model.read + 1 : $.model.read,
+				read: isConnectionChanged ? Num.increment($.model.read) : $.model.read,
 			}).emit(StepEvents.ChangedSaving({ isSaving: false })),
 	},
 	view: (h, model) =>

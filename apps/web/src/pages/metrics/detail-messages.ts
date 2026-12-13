@@ -3,7 +3,7 @@
 /** `/metrics/$metricName`'s messages, and the Commands that answer with them. */
 import { Command, UiSchema } from "effect/ui"
 import { defaultWidgetLayout, TimeRangeSchema } from "@maple/domain/http"
-import { MetricsQueryDraftSchema } from "@maple/query-model"
+import { MetricsQueryDraftSchema, QueryComparisonSchema } from "@maple/query-model"
 import { writeClipboard } from "@maple/ui/lib/clipboard"
 import * as Chart from "@maple/views/charts/chart"
 import { LoadFailure, settleTo } from "@maple/views/data/load-failure"
@@ -30,6 +30,8 @@ export const MetricDetailMessage = UiSchema.TaggedEnum({
 	ReadRoute: { href: Schema.String, where: Schema.String, step: Schema.String },
 	PickedAggregation: { value: Schema.String },
 	PickedGroupBy: { value: Schema.String },
+	/** The chart's comparison: `previous_period`, or anything else for none. */
+	PickedComparison: { value: Schema.String },
 	PickedBreakdownKey: { value: Schema.String },
 	/** The where field asks for new text: typed, or a suggestion applied. */
 	RequestedWhere: { expression: Schema.String },
@@ -169,6 +171,8 @@ const widgetArgs = {
 	draft: MetricsQueryDraftSchema,
 	/** The catalog's OTel unit for the metric (`ms`, `By`, `1`), `""` when none is declared. */
 	declaredUnit: Schema.String,
+	/** The chart's comparison, saved with the widget so it draws what the page drew. */
+	comparison: Schema.optional(QueryComparisonSchema),
 }
 
 /** The explorer's query as a chart widget on an existing dashboard; the write is awaited. */
@@ -180,14 +184,14 @@ export class AddMetricWidget extends Command.Service<AddMetricWidget>()("metric/
 		Effect.map(
 			Effect.context<OrgCollections | SecureRandom.SecureRandom>(),
 			(context) =>
-				({ orgId, dashboardId, draft, declaredUnit }) =>
+				({ orgId, dashboardId, draft, declaredUnit, comparison }) =>
 					Effect.gen(function* () {
 						const nowMs = yield* Clock.currentTimeMillis
 						const random = yield* Random.next
 						const id = generateWidgetId(nowMs, random)
 						const secureRandom = yield* SecureRandom.SecureRandom
 						const queryId = yield* secureRandom.uuidV4()
-						const widget = widgetOf(draft, declaredUnit, queryId)
+						const widget = widgetOf(draft, declaredUnit, queryId, comparison)
 						// A failed persist keeps the dialog open with its error, never a navigation.
 						return yield* mutateDashboard(orgId, dashboardId, (document, nowIso) =>
 							withAddedWidget(
@@ -216,12 +220,12 @@ export class CreateMetricDashboard extends Command.Service<CreateMetricDashboard
 		Effect.map(
 			Effect.all([MapleApiV2Client, Effect.context<OrgCollections | SecureRandom.SecureRandom>()]),
 			([client, context]) =>
-				({ orgId, name, draft, declaredUnit, timeRange }) =>
+				({ orgId, name, draft, declaredUnit, timeRange, comparison }) =>
 					Effect.gen(function* () {
 						const random = yield* SecureRandom.SecureRandom
 						const widgetId = yield* random.uuidV4()
 						const queryId = yield* random.uuidV4()
-						const widget = { id: widgetId, ...widgetOf(draft, declaredUnit, queryId) }
+						const widget = { id: widgetId, ...widgetOf(draft, declaredUnit, queryId, comparison) }
 						const created = yield* client.dashboards.create({
 							payload: yield* createPayload({
 								name,

@@ -19,7 +19,7 @@ import { TextLinkButton } from "@maple/views/kit/TextLink"
 import { Typography } from "@maple/views/kit/Typography"
 import { typographyClass } from "@maple/views/kit/typography.helpers"
 import { vstackClass } from "@maple/views/kit/stack.helpers"
-import { Array as Arr, String as Str } from "effect"
+import { Number as Num, Array as Arr, String as Str } from "effect"
 import type { ZoneChoice } from "../../infra-integrations/model/cloudflare/integration/cloudflare"
 import { type CloudflareCardModel, CloudflareCardMessage as Msg } from "./cloudflare-model"
 
@@ -109,7 +109,7 @@ const AccountSection = (h: H, account: ZoneChoice, query: string, isMulti: boole
 export const ZonesDialog = (h: H, model: CloudflareCardModel) => {
 	const query = Str.toLowerCase(Str.trim(model.zoneDraftSearch))
 	const isMulti = model.zoneDraft.length > 1
-	const zoneCount = Arr.reduce(model.zoneDraft, 0, (sum, account) => sum + account.zones.length)
+	const zoneCount = Arr.reduce(model.zoneDraft, 0, (sum, account) => Num.sum(sum, account.zones.length))
 	return FormDialog(h, {
 		id: "cloudflare-zones",
 		open: model.isZonesOpen,

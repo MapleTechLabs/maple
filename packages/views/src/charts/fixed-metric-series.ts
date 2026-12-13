@@ -4,14 +4,16 @@ import { bucketIntervalLabel, inferBucketSeconds, inferRangeMs, parseBucketMs } 
 // The series model of the fixed metric charts. No `@tanstack/charts` import: views read this too.
 
 import { rowsDomainMs, type TimeseriesAxisContext, type TimeseriesRow } from "./timeseries-rows"
-import { Array as Arr } from "effect"
+import { DateTime, Number as Num, Array as Arr } from "effect"
 
 /** `normaliseFixedRows`: rows with their bucket parsed; a row with no parseable bucket is dropped. */
 export const normaliseFixedRows = (data: ReadonlyArray<Record<string, unknown>>): Array<TimeseriesRow> =>
 	Arr.flatMap(data, (row) => {
 		const bucket = typeof row.bucket === "string" ? row.bucket : ""
 		const epochMs = parseBucketMs(bucket)
-		return epochMs == null ? [] : [{ ...row, bucket, date: new Date(epochMs) }]
+		return epochMs == null
+			? []
+			: [{ ...row, bucket, date: DateTime.toDateUtc(DateTime.makeUnsafe(epochMs)) }]
 	})
 
 /** `reportedNothingPredicate`: a bucket with `totalCount === 0` reported nothing. */
@@ -77,13 +79,13 @@ export const deriveThroughputRows = (
 		const errorRate = typeof row.errorRate === "number" ? row.errorRate : 0
 		const rawThroughput = row[THROUGHPUT_KEY]
 		const rawTraced = row[TRACED_KEY]
-		const throughput = typeof rawThroughput === "number" ? rawThroughput / divisor : null
-		const traced = typeof rawTraced === "number" ? rawTraced / divisor : null
+		const throughput = typeof rawThroughput === "number" ? Num.divideUnsafe(rawThroughput, divisor) : null
+		const traced = typeof rawTraced === "number" ? Num.divideUnsafe(rawTraced, divisor) : null
 		return {
 			...row,
 			[THROUGHPUT_KEY]: throughput,
 			[TRACED_KEY]: traced,
-			[ERROR_KEY]: throughput == null ? null : throughput * errorRate,
+			[ERROR_KEY]: throughput == null ? null : Num.multiply(throughput, errorRate),
 		}
 	})
 

@@ -13,7 +13,7 @@ import {
 } from "@maple/views/kit/CopyButton"
 import { Icon } from "@maple/views/kit/Icon"
 import { CopyStatus } from "@maple/views/kit/copy-button.helpers"
-import { Array as Arr, Schema } from "effect"
+import { Number as Num, Array as Arr, Schema } from "effect"
 import { AGENT_LABELS, AGENT_MARKS } from "./guided-setup"
 
 // maple.dev's "Build with your agent" (Effect UI), as `page/kit/guided-setup`'s
@@ -67,7 +67,7 @@ export const AgentPromptButton = AgentPromptButtonDef.make({
 	init: () => ({ status: "idle", generation: 0 }),
 	update: {
 		ClickedCopy: ($) => {
-			const generation = $.model.generation + 1
+			const generation = Num.increment($.model.generation)
 			return $.evolve({ generation }).run(WriteClipboard.make({ text: $.props.prompt, generation }))
 		},
 		// A result shows only when it is the latest copy's; its hold starts with it.

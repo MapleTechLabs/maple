@@ -23,7 +23,7 @@ import { type Busy, IssueMessage } from "./messages"
 import { AffectedUsersGroup } from "./view-affected-users"
 import { canTriage as canTriageOf, type IssueView } from "./view-context"
 import { LeaseHud } from "./view-lease"
-import { Array as Arr, Option } from "effect"
+import { Number as Num, Array as Arr, Option } from "effect"
 import { shortIssueId } from "@maple/ui/lib/ids"
 import type { View } from "effect/ui"
 import type { Html } from "effect/ui/html"
@@ -164,11 +164,11 @@ const ENVIRONMENT_ROWS_SHOWN = 4
  */
 const environmentValue = (h: H, environments: ReadonlyArray<ErrorIssueEnvironment>, windowCount: number) => {
 	if (environments.length === 0) return Typography(h, { size: "xs", tone: "muted" }).children(EMPTY_VALUE)
-	const named = Arr.reduce(environments, 0, (sum, env) => sum + env.count)
-	const total = Math.max(named, windowCount)
+	const named = Arr.reduce(environments, 0, (sum, env) => Num.sum(sum, env.count))
+	const total = Num.ReducerMax.combine(named, windowCount)
 	const showShare = environments.length > 1 || total > named
 	const shown = environments.slice(0, ENVIRONMENT_ROWS_SHOWN)
-	const hidden = environments.length - shown.length
+	const hidden = Num.subtract(environments.length, shown.length)
 	return VStack(h, { gap: "2", align: "stretch", shrink: true, as: "ul", className: "w-full" }).children(
 		Arr.map(shown, (env) =>
 			VStack(h, { gap: "1", align: "stretch", shrink: true, as: "li" }).children(
@@ -181,7 +181,9 @@ const environmentValue = (h: H, environments: ReadonlyArray<ErrorIssueEnvironmen
 						className: "shrink-0",
 					}).children(
 						formatNumber(env.count),
-						showShare && total > 0 ? [` · ${formatPercent(env.count / total)}`] : [],
+						showShare && total > 0
+							? [` · ${formatPercent(Num.divideUnsafe(env.count, total))}`]
+							: [],
 					),
 				),
 				showShare ? [Meter(h, { value: env.count, max: total, className: "h-1" })] : [],

@@ -9,6 +9,7 @@ import {
 	type UserId,
 } from "@maple/domain/http"
 import {
+	Number as Num,
 	Clock,
 	Context,
 	Duration,
@@ -47,7 +48,7 @@ const unreachable = () =>
 /** Each closed day's spend, in micro-dollars: what two keys of one account answer alike. */
 const fingerprint = (usage: MorphUsage.AccountUsage): string =>
 	Arr.join(
-		Arr.map(usage.days, (day) => `${day.date}=${Math.round(day.spend * 1_000_000)}`),
+		Arr.map(usage.days, (day) => `${day.date}=${Num.round(Num.multiply(day.spend, 1_000_000), 0)}`),
 		",",
 	)
 
@@ -96,7 +97,7 @@ export class MorphCostConnectionService extends Context.Service<
 			}
 			const now = yield* Clock.currentTimeMillis
 			const yesterday = addDays(utcToday(now), -1)
-			const range = { start: addDays(yesterday, 1 - FINGERPRINT_DAYS), end: yesterday }
+			const range = { start: addDays(yesterday, Num.subtract(1, FINGERPRINT_DAYS)), end: yesterday }
 			const read = (key: Redacted.Redacted) =>
 				MorphUsage.getUsage(httpClient, key, range).pipe(
 					Effect.timeoutOrElse({

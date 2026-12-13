@@ -34,6 +34,37 @@ export interface SourceRemoval {
 	readonly cleanupScript: string | null
 }
 
+class OrgIntegrationDisconnects extends Context.Service<OrgIntegrationDisconnects>()(
+	"@maple/backend/services/OrgIntegrationDisconnects",
+	{
+		make: Effect.gen(function* () {
+			const cloudflare = yield* CloudflareOAuthService
+			const railway = yield* RailwayMetricsService
+			const planetscale = yield* PlanetScaleConnectionService
+			const supabase = yield* SupabaseConnectionService
+			const vercel = yield* VercelIntegrationService
+
+			/** A one-per-org integration, disconnected only while it still sends as the source. */
+			const whileLinked =
+				<E extends { readonly message: string }>(
+					disconnect: (orgId: OrgId) => Effect.Effect<unknown, E>,
+				) =>
+				(orgId: OrgId, source: Source) =>
+					source.integrationId === null
+						? Effect.succeed(null)
+						: disconnect(orgId).pipe(Effect.as(null), disconnectFailed)
+
+			return {
+				cloudflare: whileLinked(cloudflare.disconnect),
+				railway: whileLinked(railway.disconnect),
+				planetscale: whileLinked(planetscale.disconnect),
+				supabase: whileLinked(supabase.disconnect),
+				vercel: whileLinked(vercel.disconnect),
+			}
+		}),
+	},
+) {}
+
 /**
  * Deletes any source but the default one. An integration source is deleted by disconnecting the
  * integration it stands for, so its credential, upstream setup and polling go with it; deleting
@@ -49,11 +80,7 @@ export class SourceRemovalService extends Context.Service<SourceRemovalService>(
 			const scrapeTargets = yield* ScrapeTargetsService
 			const gcp = yield* GcpConnectorService
 			const aws = yield* AwsConnectionService
-			const cloudflare = yield* CloudflareOAuthService
-			const railway = yield* RailwayMetricsService
-			const planetscale = yield* PlanetScaleConnectionService
-			const supabase = yield* SupabaseConnectionService
-			const vercel = yield* VercelIntegrationService
+			const orgDisconnects = yield* OrgIntegrationDisconnects.make
 			const vcs = yield* VcsRepository
 
 			const scrapeTargetsOf = (orgId: OrgId, sourceId: SourceId) =>
@@ -92,16 +119,6 @@ export class SourceRemovalService extends Context.Service<SourceRemovalService>(
 			/** The first cleanup script of several removed records; Google Cloud and AWS answer with one. */
 			const firstScript = (scripts: ReadonlyArray<string | null>) =>
 				Option.getOrNull(Arr.findFirst(scripts, (script) => script !== null))
-
-			/** A one-per-org integration, disconnected only while it still sends as the source. */
-			const whileLinked =
-				<E extends { readonly message: string }>(
-					disconnect: (orgId: OrgId) => Effect.Effect<unknown, E>,
-				) =>
-				(orgId: OrgId, source: Source) =>
-					source.integrationId === null
-						? Effect.succeed(null)
-						: disconnect(orgId).pipe(Effect.as(null), disconnectFailed)
 
 			/**
 			 * How each platform's source is disconnected, answering with a cleanup script or null. Keyed by
@@ -171,11 +188,7 @@ export class SourceRemovalService extends Context.Service<SourceRemovalService>(
 						Effect.as(null),
 						disconnectFailed,
 					),
-				cloudflare: whileLinked(cloudflare.disconnect),
-				railway: whileLinked(railway.disconnect),
-				planetscale: whileLinked(planetscale.disconnect),
-				supabase: whileLinked(supabase.disconnect),
-				vercel: whileLinked(vercel.disconnect),
+				...orgDisconnects,
 			} satisfies Record<
 				PullSourcePlatform,
 				(orgId: OrgId, source: Source) => Effect.Effect<string | null, SourcePersistenceError>

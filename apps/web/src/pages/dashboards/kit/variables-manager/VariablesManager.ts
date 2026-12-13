@@ -13,7 +13,7 @@ import { InlineCode } from "@maple/views/kit/InlineCode"
 import { Item, ItemActions, ItemContent, ItemDescription, ItemTitle } from "@maple/views/kit/Item"
 import { VStack } from "@maple/views/kit/Stack"
 import { Typography } from "@maple/views/kit/Typography"
-import { Array as Arr } from "effect"
+import { Number as Num, Array as Arr } from "effect"
 import { draftError, sourceSummary, TYPE_LABELS } from "./derive"
 import {
 	type H,
@@ -97,7 +97,7 @@ const Row = (h: H, id: string, model: Model, draft: Variable, index: number) => 
 						"Move down",
 						"ArrowDownIcon",
 						Msg.ClickedMove({ index, delta: 1 }),
-						index === model.drafts.length - 1,
+						index === Num.decrement(model.drafts.length),
 					),
 					Action(h, "Edit variable", "PencilIcon", Msg.ClickedEdit({ index })),
 					Action(h, "Delete variable", "TrashIcon", Msg.ClickedDelete({ index })),

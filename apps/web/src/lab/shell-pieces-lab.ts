@@ -11,7 +11,7 @@ import { EmptyMessage } from "@maple/views/kit/Empty"
 import { Eyebrow } from "@maple/views/kit/Eyebrow"
 import { Icon } from "@maple/views/kit/Icon"
 import { HStack, VStack } from "@maple/views/kit/Stack"
-import { Array as Arr, Schema } from "effect"
+import { Number as Num, Array as Arr, Schema } from "effect"
 import type { OnCallStatus } from "../root/shell/oncall"
 import { BillingBanners } from "../shell/BillingBanners"
 import { CHECKLIST_STATES, NOW_MS as CHECKLIST_NOW_MS } from "../shell/checklist-fixtures"
@@ -26,12 +26,22 @@ const NOOP: typeof Noop.Type = "noop"
 const DAY = 86_400_000
 const BANNERS_NOW_MS = Date.UTC(2026, 10, 25, 12)
 
-const balance = (usage: number) => ({ granted: 100, usage, remaining: Math.max(0, 100 - usage) })
+const balance = (usage: number) => ({
+	granted: 100,
+	usage,
+	remaining: Num.ReducerMax.combine(0, Num.subtract(100, usage)),
+})
 
 const onTrial = (daysLeft: number, usage: { logs: number; traces: number; metrics: number }) =>
 	Schema.decodeSync(BillingCustomer)({
 		id: "org_lab",
-		subscriptions: [{ planId: "trial", status: "active", trialEndsAt: BANNERS_NOW_MS + daysLeft * DAY }],
+		subscriptions: [
+			{
+				planId: "trial",
+				status: "active",
+				trialEndsAt: Num.sum(BANNERS_NOW_MS, Num.multiply(daysLeft, DAY)),
+			},
+		],
 		balances: {
 			logs: balance(usage.logs),
 			traces: balance(usage.traces),

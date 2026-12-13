@@ -2,13 +2,11 @@
 // existing dashboard, or on a new one created with it.
 import { TimeRangeSchema } from "@maple/domain/http"
 import { resolveRelativeRangeToWarehouse } from "@maple/query-client"
-import type { MetricsQueryDraftSchema } from "@maple/query-model"
+import type { MetricsQueryDraftSchema, QueryComparisonSchema } from "@maple/query-model"
 import { LoadFailure } from "@maple/views/data/load-failure"
-import { chartUnitFromOtel } from "@maple/views/lib/otel-units"
 import { makeQueryDataSource } from "@maple/widgets/dashboard"
 import { Option, Schema } from "effect"
 import { inferDisplayUnitForQuery } from "../dashboards/widget/drafts"
-import { keepsMetricUnit } from "./detail-derive"
 
 /** One write at a time; while one is out the dialog stays open, so its answer never navigates a dismissed one. */
 export const Busy = Schema.Union([
@@ -55,21 +53,27 @@ export const explorerTimeRangeOf = (
 		() => ({ type: "relative", value: readablePreset(search.timePreset) ?? defaultPreset }),
 	)
 
-/** The declared OTel unit when the aggregation keeps it and the chart can read it, else the inferred one. */
+/** The widget editor's own rule, so the saved unit is the one the editor would pick for this metric. */
 const displayUnitOf = (draft: typeof MetricsQueryDraftSchema.Type, declaredUnit: string) =>
-	(keepsMetricUnit(draft.aggregation) ? chartUnitFromOtel(declaredUnit, draft.metricName) : undefined) ??
-	inferDisplayUnitForQuery(draft)
+	inferDisplayUnitForQuery(draft, {
+		[`${draft.metricName ?? ""}::${draft.metricType ?? ""}`]: declaredUnit,
+	})
 
 /** The chart widget with a fresh query id, never the explorer's own. */
 export const widgetOf = (
 	draft: typeof MetricsQueryDraftSchema.Type,
 	declaredUnit: string,
 	queryId: string,
+	comparison?: typeof QueryComparisonSchema.Type,
 ) => {
 	const unit = displayUnitOf(draft, declaredUnit)
 	return {
 		visualization: "chart" as const,
-		dataSource: makeQueryDataSource({ resultShape: "timeseries", queries: [{ ...draft, id: queryId }] }),
+		dataSource: makeQueryDataSource({
+			resultShape: "timeseries",
+			queries: [{ ...draft, id: queryId }],
+			comparison,
+		}),
 		display: {
 			title: draft.metricName,
 			chartId: "query-builder-area",

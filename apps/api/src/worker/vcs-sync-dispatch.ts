@@ -10,7 +10,7 @@ import type { Message } from "@cloudflare/workers-types"
 // The subpath, not the barrel: this module loads with the Worker.
 import { VcsSyncJob } from "@maple/domain/http/vcs"
 import { eventTelemetry } from "@maple/infra/worker-telemetry"
-import { Effect, Schema, Array as Arr } from "effect"
+import { Number as Num, Effect, Schema, Array as Arr } from "effect"
 import { HttpClientRequest, HttpIncomingMessage, HttpServerRequest } from "effect/http"
 
 /**
@@ -34,7 +34,10 @@ const VCS_SYNC_BATCH_URL = `https://maple-api.internal${VCS_SYNC_BATCH_PATH}`
 export const VCS_SYNC_BATCH_SIZE = 10
 export const VCS_SYNC_MAX_RETRIES = 3
 /** A full batch of messages at the queue's 128 KB message limit, plus the envelope. */
-export const VCS_SYNC_BATCH_MAX_BYTES = VCS_SYNC_BATCH_SIZE * 128 * 1024 + 16 * 1024
+export const VCS_SYNC_BATCH_MAX_BYTES = Num.sum(
+	Num.multiply(Num.multiply(VCS_SYNC_BATCH_SIZE, 128), 1024),
+	Num.multiply(16, 1024),
+)
 
 /** A queue message as it crosses the hop: the parts processing reads. */
 export const PlacedMessage = Schema.Struct({

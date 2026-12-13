@@ -1,4 +1,4 @@
-import { Option, Schema, Array as Arr } from "effect"
+import { Number as Num, Option, Schema, Array as Arr } from "effect"
 import { defineMessageUnion } from "../../data/tagged-union"
 import { modifyFields } from "../../data/struct"
 import { INITIAL_VIEWPORT, MeasuredNode, type PlacedNode, Point, Viewport } from "./geometry"
@@ -67,7 +67,8 @@ export type Model = typeof Model.Type
  * it measures handles relative to the zoom of that moment; hosts that do so call this to land on
  * the same sub-pixel handle positions.
  */
-export const remeasure = (model: Model): Model => modifyFields(model, { measureEpoch: (epoch) => epoch + 1 })
+export const remeasure = (model: Model): Model =>
+	modifyFields(model, { measureEpoch: (epoch) => Num.increment(epoch) })
 
 export const init = (config: {
 	readonly minZoom: number
@@ -144,17 +145,17 @@ export const requestFit = (model: Model, nodes: ReadonlyArray<PlacedNode>, reque
 		return modifyFields(model, {
 			animation: (animation) =>
 				Option.some({
-					seq: Option.match(animation, { onNone: () => 1, onSome: (a) => a.seq + 1 }),
+					seq: Option.match(animation, { onNone: () => 1, onSome: (a) => Num.increment(a.seq) }),
 					target: viewport,
 					duration,
 				}),
 			pendingFit: () => Option.none(),
-			fitsApplied: (count) => count + 1,
+			fitsApplied: (count) => Num.increment(count),
 		})
 	return modifyFields(model, {
 		viewport: () => viewport ?? model.viewport,
 		pendingFit: () => Option.none(),
-		fitsApplied: (count) => count + 1,
+		fitsApplied: (count) => Num.increment(count),
 	})
 }
 
@@ -204,7 +205,8 @@ export const update = (
 			}),
 		ClickedZoomOut: () =>
 			modifyFields(model, {
-				viewport: () => scaleViewport(model.viewport, 1 / ZOOM_STEP, model.extent, model),
+				viewport: () =>
+					scaleViewport(model.viewport, Num.divideUnsafe(1, ZOOM_STEP), model.extent, model),
 			}),
 		ClickedFitView: () =>
 			requestFit(model, [...placed(model, nodes), ...extra(model)], {

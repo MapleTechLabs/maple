@@ -18,9 +18,11 @@ import { Field, FieldDescription, FieldError, type FieldIds, FieldLabel } from "
 import { FormDialog } from "@maple/views/kit/FormDialog"
 import { inputId } from "@maple/views/kit/combobox.helpers"
 import type { FieldState } from "@maple/views/kit/field.helpers"
-import { Effect, Result, Schema, String as Str } from "effect"
+import { Number as Num, Effect, Result, Schema, String as Str } from "effect"
 import { AsyncResult } from "effect/reactivity"
 import { MapleInternalApiClient } from "../../../../platform/api-clients"
+import { ReadTopology } from "../../../../queries/deployments"
+import { costOwner } from "../../../../kit/deployment-topology"
 import { ListRecentServiceNames } from "../../../../queries/cost-page"
 import { LinkTarget } from "./target"
 
@@ -29,6 +31,7 @@ const SERVICE_ID = `${LINK_DIALOG_ID}-service`
 
 export const LinkDialogProps = Schema.Struct({
 	orgId: Schema.String,
+	canReadDeployments: Schema.optionalKey(Schema.Boolean),
 	open: Schema.Boolean,
 	target: Schema.NullOr(LinkTarget),
 })
@@ -44,6 +47,7 @@ const Write = Schema.Literals(["Idle", "Saving", "Removing"])
 
 const Msg = UiSchema.TaggedEnum({
 	ChangedService: { value: Schema.String },
+	PickedOwner: { value: Schema.String },
 	RequestedClose: {},
 	ClickedSave: {},
 	SucceededSave: { link: CostServiceLink },
@@ -95,6 +99,8 @@ export class RemoveCostServiceLink extends Command.Service<RemoveCostServiceLink
 const LinkDialogModel = Schema.Struct({
 	/** The service as typed. */
 	draft: Schema.String,
+	picked: Schema.optionalKey(Schema.String),
+	pickCount: Schema.optionalKey(Schema.Number),
 	write: Write,
 	/** Why the last save or removal failed, shown until the dialog opens again. */
 	error: Schema.NullOr(Schema.String),
@@ -108,6 +114,16 @@ export const LinkDialogDef = Html.component({
 	message: Msg,
 	events: LinkDialogEvents,
 	queries: {
+		topology: {
+			query: ReadTopology,
+			args: ({ props }) =>
+				props.canReadDeployments &&
+				props.open &&
+				props.target?.match === "resource" &&
+				!props.target.link
+					? { orgId: props.orgId }
+					: undefined,
+		},
 		// Read the first time it opens, and kept: a failed read is asked again on the next opening.
 		services: {
 			query: ListRecentServiceNames,
@@ -174,13 +190,13 @@ const ServiceField = (
 	const items = AsyncResult.isSuccess(services) ? services.value : []
 	const problem = draftProblemOf(model) ?? model.error
 	return Combobox(h, {
-		key: SERVICE_ID,
+		key: `${SERVICE_ID}${model.pickCount ?? ""}`,
 		props: {
 			id: SERVICE_ID,
 			mode: "autocomplete",
 			items,
 			selected: [],
-			initialInput: props.target?.link?.serviceName ?? "",
+			initialInput: model.picked ?? props.target?.link?.serviceName ?? "",
 		},
 		onEmit: (event) =>
 			event._tag === "ChangedInput" || event._tag === "ChangedValue"
@@ -213,6 +229,8 @@ const ServiceField = (
 export const linkDialogImpl: Parameters<typeof LinkDialogDef.make>[0] = {
 	init: ($) => $.set({ draft: $.props.target?.link?.serviceName ?? "", write: "Idle", error: null }),
 	update: {
+		PickedOwner: ($, { value }) =>
+			$.evolve({ draft: value, picked: value, pickCount: Num.increment($.model.pickCount ?? 0) }),
 		ChangedService: ($, { value }) => $.evolve({ draft: value }),
 		// A write in flight keeps the dialog: its answer decides whether it closes.
 		RequestedClose: ($) =>
@@ -254,6 +272,10 @@ export const linkDialogImpl: Parameters<typeof LinkDialogDef.make>[0] = {
 		const props = h.props
 		const target = props.target
 		const link = target?.link ?? null
+		const owner =
+			target && !link && AsyncResult.isSuccess(h.queries.topology)
+				? costOwner(h.queries.topology.value, target.value)
+				: undefined
 		return FormDialog(h, {
 			id: LINK_DIALOG_ID,
 			open: props.open,
@@ -280,7 +302,16 @@ export const linkDialogImpl: Parameters<typeof LinkDialogDef.make>[0] = {
 							},
 							["Remove link"],
 						).on("click", Msg.ClickedRemove()),
-			fields: [ServiceField(h, model, props, h.queries.services)],
+			fields: [
+				ServiceField(h, model, props, h.queries.services),
+				...(owner && model.draft !== owner
+					? [
+							Button(h, { variant: "outline", size: "sm", type: "button" }, [
+								"Use " + owner + " from deployment wiring",
+							]).on("click", Msg.PickedOwner({ value: owner })),
+						]
+					: []),
+			],
 		})
 	},
 }
