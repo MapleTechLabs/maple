@@ -139,10 +139,10 @@ describe("personalized overview", () => {
 		expect(textOf(await withInfra([], true))).toContain("Connect infrastructure")
 	})
 
-	it("says so when an empty infrastructure answer is one a failed lookup left standing", async () => {
+	it("says what the infrastructure discovery could not tell, and waits for it over a remembered list", async () => {
 		const answers = { ...LOADED, home: { layout: { ...AUTO, order: ["infra"] }, visits: [] } } as const
 		const props = overviewFixtureProps("org_view", {}, answers)
-		const card = async (isConfirmed: boolean) =>
+		const card = async (presence: ReadonlyArray<"hosts"> | null, isConfirmed: boolean) =>
 			textOf(
 				await componentHtml(
 					OperatorOverviewNoDeps,
@@ -151,19 +151,30 @@ describe("personalized overview", () => {
 						context: {
 							...props.context,
 							infra: {
-								presence: [],
+								presence,
 								isPresenceFailed: false,
 								isConfirmed,
 								integrations: NO_INTEGRATIONS_CONNECTED,
-								remembered: null,
+								remembered: [],
 							},
 						},
 					},
 					overviewFixtureLayer(answers),
 				),
 			)
-		expect(await card(false)).toContain("Couldn't check every infrastructure source.")
-		expect(await card(true)).toContain("No infrastructure sources reported in the last hour.")
+		const partial = "Couldn't check every infrastructure source."
+		const none = "No infrastructure sources reported in the last hour."
+		expect(await card([], false)).toContain(partial)
+		expect(await card([], true)).toContain(none)
+		// The empty list is only what the last visit remembered: the probe has not answered.
+		const waiting = await card(null, false)
+		expect(waiting).not.toContain(none)
+		expect(waiting).not.toContain(partial)
+		// Hosts answered, but a status lookup beside them failed.
+		const some = await card(["hosts"], false)
+		expect(some).toContain("Hosts")
+		expect(some).toContain(partial)
+		expect(await card(["hosts"], true)).not.toContain(partial)
 	})
 
 	it("explains the suggested cards when the saved order names none this viewer may see", async () => {

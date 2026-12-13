@@ -2,7 +2,7 @@
 // @effect-diagnostics experimentalApiUsage:off
 /** The Overview's layout controls. They sit on the cards themselves: there is no edit mode. */
 import { Component, Mount } from "effect/ui"
-import { Array as Arr, Effect, Number as Num, Option } from "effect"
+import { Array as Arr, Effect, Number as Num, Option, Schema } from "effect"
 import { HStack, VStack } from "@maple/views/kit/Stack"
 import { Typography } from "@maple/views/kit/Typography"
 import type { Html } from "effect/ui/html"
@@ -184,6 +184,13 @@ export const TakeFocus = Mount.make("FocusOverviewControl", {}, (element: HTMLEl
 	Effect.sync(() => element.focus()).pipe(Effect.as(Component.noop)),
 )
 
+/** Focus a removed element held is lost; the control named `to` takes it. */
+const handFocus = (element: HTMLElement, to: string) => {
+	const active = document.activeElement
+	if (active === null || active === document.body || element.contains(active))
+		document.querySelector<HTMLElement>(`[aria-label="${to}"]`)?.focus()
+}
+
 /**
  * Undo and an open preview take the focus what they replaced gave up. When one goes while holding
  * it (the timer ran out, a read took the preview away), the page menu takes it; a restored card or
@@ -192,15 +199,20 @@ export const TakeFocus = Mount.make("FocusOverviewControl", {}, (element: HTMLEl
 export const HoldFocus = Mount.make("HoldOverviewUndoFocus", {}, (element: HTMLElement) =>
 	Effect.gen(function* () {
 		element.focus()
-		yield* Effect.addFinalizer(() =>
-			Effect.sync(() => {
-				const active = document.activeElement
-				if (active === null || active === document.body || element.contains(active))
-					document.querySelector<HTMLElement>(`[aria-label="${PAGE_MENU}"]`)?.focus()
-			}),
-		)
+		yield* Effect.addFinalizer(() => Effect.sync(() => handFocus(element, PAGE_MENU)))
 		return Component.noop
 	}),
+)
+
+/** When its element goes while holding the focus, the control labelled `to` takes it. */
+export const HandFocus = Mount.make(
+	"HandOverviewFocus",
+	{ args: { to: Schema.String } },
+	(element: HTMLElement, { to }) =>
+		Effect.gen(function* () {
+			yield* Effect.addFinalizer(() => Effect.sync(() => handFocus(element, to)))
+			return Component.noop
+		}),
 )
 const PAGE_MENU = "Overview options"
 

@@ -5,7 +5,14 @@ import { Array as Arr, Option, Record as Rec } from "effect"
 import { describe, expect, test } from "vitest"
 import { ShellMessage } from "./message"
 import { enterOrg, type ShellStep } from "./reads"
-import { DashboardsData, initShell, NamespacesData, shellProbe, type ShellState } from "./state"
+import {
+	DashboardsData,
+	InfraPresenceData,
+	initShell,
+	NamespacesData,
+	shellProbe,
+	type ShellState,
+} from "./state"
 import { updateShell } from "./update"
 
 const flags = { isMobile: false, theme: "dark", pinnedNamespaces: {}, dashboardFavorites: [] } as const
@@ -160,6 +167,24 @@ describe("native shell update: infra surfaces", () => {
 		).model
 		expect(probeFailed.infraPresence._tag).toBe("Failure")
 		expect(probeFailed.integrations.cloudflare).toBe(true)
+	})
+
+	test("a retry that fails keeps the statuses an earlier read answered", () => {
+		const probeFailed = updateShell(
+			signedIn(),
+			ShellMessage.SucceededLoadInfraSurfaces({
+				orgId: "org_parity",
+				maybeSurfaces: Option.none(),
+				integrations: statuses({ cloudflare: true }),
+				isComplete: false,
+			}),
+		).model
+		// Reload reads a failed probe again from scratch, so it is loading, not refreshing.
+		const retried = updateShell(
+			{ ...probeFailed, infraPresence: InfraPresenceData.Loading() },
+			ShellMessage.FailedLoadInfraSurfaces({ orgId: "org_parity" }),
+		).model
+		expect(retried.integrations.cloudflare).toBe(true)
 	})
 
 	test("only an answer in full confirms the surfaces, and a failed read after it takes that back", () => {

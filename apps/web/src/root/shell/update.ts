@@ -7,7 +7,7 @@ import * as AsyncData from "@maple/views/data/async-data"
 import { Array as Arr, Option, Record as Rec, Struct } from "effect"
 import { isClerkAuthEnabled } from "../../platform/auth-mode"
 import { isSameMenu, type Menu, popupIdOf, triggerIdOf } from "../../shell/menu"
-import { NO_INTEGRATIONS_CONNECTED } from "../../data/infra-surfaces"
+import { integrationsAnswered, NO_INTEGRATIONS_CONNECTED } from "../../data/infra-surfaces"
 import {
 	checkDeployedCommit,
 	focusElement,
@@ -221,7 +221,8 @@ const fold = (model: ShellState, message: ShellMessage): ShellStep => {
 			return surfacesAnswered(model, message.orgId, (current) => ({
 				...current,
 				infraPresence: failedPresence(current),
-				integrations: AsyncData.isRefreshing(current.infraPresence)
+				// Statuses an earlier read answered stand, whatever became of the probe beside them.
+				integrations: integrationsAnswered(current.integrations)
 					? current.integrations
 					: NO_INTEGRATIONS_CONNECTED,
 				isInfraConfirmed: false,

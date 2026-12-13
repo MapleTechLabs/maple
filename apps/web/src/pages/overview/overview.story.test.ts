@@ -5,9 +5,10 @@
 import { Component } from "effect/ui"
 import { HtmlScene, HtmlLocator } from "effect/ui/html/testing"
 import { THEME_TOKENS } from "./Metrics"
-import { Story } from "effect/ui/testing"
+import { Locator, Story } from "effect/ui/testing"
 import * as Chart from "@maple/views/charts/chart"
 import { ChartRuntimeMessage, LoadChartRuntime, ResolveThemeColors } from "@maple/views/kit/charts/ChartEnv"
+import { CostTotalsResponse } from "@maple/domain/http"
 import { toLoadFailure } from "@maple/views/data/load-failure"
 import { Menu, MenuEvents } from "@maple/views/kit/Menu"
 import { Array as Arr, Effect, Option, type Scope, Predicate } from "effect"
@@ -19,7 +20,7 @@ import { GITHUB } from "../code-review/fixture-data"
 import { AUTO, homeKey, type Layout } from "../../data/overview-layout"
 import { Navigate, RefreshInfraSurfaces, ShowToast } from "../../app-requests"
 import { NO_INTEGRATIONS_CONNECTED } from "../../data/infra-surfaces"
-import { DropPreview, dropsAfter, HoldFocus, TakeFocus } from "./Customize"
+import { DropPreview, dropsAfter, HandFocus, HoldFocus, TakeFocus } from "./Customize"
 import { DEFAULT_HINT, type FacetsHint } from "./data"
 import type { Search } from "./derive"
 import { ABSENT, FACETS, OVERVIEW_NOW, PRESENT, SAMPLED_SERIES, SERIES, SNAPSHOT } from "./fixture-data"
@@ -298,7 +299,7 @@ describe("overview reads", () => {
 		expect(
 			story(
 				Effect.gen(function* () {
-					const layout = { ...AUTO, order: ["reviews", "deployments"] } as const
+					const layout = { ...AUTO, order: ["reviews", "deployments", "telemetry"] } as const
 					const home = { layout, visits: [] }
 					const key = homeKey("org_story", "user_fixture")
 					const s = yield* Story.make(
@@ -315,11 +316,22 @@ describe("overview reads", () => {
 					s.send(OverviewMessage.Revived()).pipe(waiting)
 					expect(s.model.home.removed).toBeNull()
 					expect(s.model.home.undoVersion).toBe(1)
-					s.resolve(RetryOverviewReads, Component.noop)
-						.resolve(ExpireUndo, OverviewMessage.ExpiredUndo({ version: 1 }))
-						.pipe(waiting)
+					s.resolve(RetryOverviewReads, Component.noop).pipe(waiting)
 					// Until the layout is read again the page reads for every card, the removed one included.
 					s.keepPending("deployments")
+					const after = {
+						layout: { ...layout, order: ["reviews", "telemetry"] },
+						visits: [],
+					} as const
+					s.loaded("home", { key, state: after }).pipe(waiting)
+					// A second removal after the return: the first removal's timer fires and leaves its Undo.
+					s.send(OverviewMessage.EditedSection({ id: "telemetry", action: "remove" })).pipe(waiting)
+					expect(s.model.home.undoVersion).toBe(2)
+					s.resolve(SaveLayout, OverviewMessage.StoredLayout({ ok: true })).keepPending(ExpireUndo)
+					s.resolve(ExpireUndo, OverviewMessage.ExpiredUndo({ version: 1 })).keepPending(ExpireUndo)
+					expect(s.model.home.removed).not.toBeNull()
+					s.resolve(ExpireUndo, OverviewMessage.ExpiredUndo({ version: 2 }))
+					expect(s.model.home.removed).toBeNull()
 				}),
 			),
 		).resolves.toBeUndefined())
@@ -346,7 +358,10 @@ describe("overview reads", () => {
 						if (args !== undefined && !loadedNow.includes(name)) page.keepPending(name as never)
 					page.expectMount(ResolveThemeColors({ tokens: THEME_TOKENS }))
 					const preview = HtmlLocator.role("group", { name: "Preview" })
-					page.click(HtmlLocator.role("button", { name: /Explore the service map/ }))
+					const mapLink = HtmlLocator.role("button", { name: /Explore the service map/ })
+					// The suggestion hands the focus to its card's menu if it goes while holding it.
+					page.expectMount(HandFocus({ to: "Services options" }))
+					page.click(mapLink)
 					page.expectMount(HoldFocus({}))
 					page.expect(preview).toExist()
 					// Spend with no budget lands: the budget suggestion would lead, but the open preview stays.
@@ -354,8 +369,17 @@ describe("overview reads", () => {
 					page.loaded("totals", { key: "0:", value: labTotals({ days: 14, filters: undefined }) })
 					page.loaded("budgets", { budgets: [] })
 					page.expect(preview).toExist()
-					page.expect(HtmlLocator.role("button", { name: /Preview budget alerts/ })).toBeAbsent()
+					const budgetLink = HtmlLocator.role("button", { name: /Preview budget alerts/ })
+					page.expect(budgetLink).toBeAbsent()
 					page.keepPending("spend")
+					// Closed, its link comes back to take the focus, ahead of the suggestion that would lead.
+					page.click(HtmlLocator.role("button", { name: "Close preview" }))
+					page.expect(mapLink).toExist()
+					page.expect(budgetLink).toBeAbsent()
+					page.expectMount(TakeFocus({}))
+					page.expectMount(HandFocus({ to: "Services options" }))
+					page.click(mapLink)
+					page.expectMount(HoldFocus({}))
 					// The Services card goes, and its preview with it: the page forgets the preview,
 					// so Undo brings the card back with the suggestion closed.
 					page.childEmit(Menu, "card-menu-services", MenuEvents.SelectedItem({ value: "remove" }))
@@ -363,6 +387,8 @@ describe("overview reads", () => {
 						ExpireUndo,
 					)
 					page.mounted(DropPreview({}), OverviewMessage.LostPreview())
+					// With the preview forgotten, the suggestion that leads shows on its own card.
+					page.expectMount(HandFocus({ to: "Cloud cost options" }))
 					page.expectMount(HtmlLocator.role("button", { name: "Undo" }), HoldFocus({}))
 					page.click(HtmlLocator.role("button", { name: "Undo" }))
 					page.resolve(SaveLayout, OverviewMessage.StoredLayout({ ok: true }))
@@ -372,6 +398,36 @@ describe("overview reads", () => {
 					// The restored card takes the focus, and its reads start again.
 					page.expectMount(TakeFocus({}))
 					page.keepPending("anomalies").keepPending("series")
+				}),
+			),
+		).resolves.toBeUndefined())
+
+	it("does not compare cost periods billed in more than one currency", () =>
+		expect(
+			story(
+				Effect.gen(function* () {
+					const layout = { ...AUTO, order: ["cost", "reviews"] } as const
+					const home = { layout, visits: [] }
+					const key = homeKey("org_story", "user_fixture")
+					const page = yield* HtmlScene.make(
+						OperatorOverviewNoDeps,
+						overviewFixtureProps("org_story", {}, { home }),
+					)
+					page.resolve(LoadChartRuntime, ChartRuntimeMessage.CompletedLoadChartRuntime())
+					page.loaded("entry", { nowMs: OVERVIEW_NOW, hint: DEFAULT_HINT })
+					page.loaded("home", { key, state: home })
+					page.loaded("costSources", LAB_SOURCES.synced)
+					const totals = labTotals({ days: 14, filters: undefined })
+					page.loaded("totals", {
+						key: "0:",
+						value: new CostTotalsResponse({ ...totals, currencies: ["EUR", "USD"] }),
+					})
+					const loadedNow = ["entry", "home", "costSources", "totals"]
+					for (const { name, args } of page.queryInfo)
+						if (args !== undefined && !loadedNow.includes(name)) page.keepPending(name as never)
+					page.expectMount(ResolveThemeColors({ tokens: THEME_TOKENS }))
+					page.expect(Locator.text("Previous period not compared")).toExist()
+					page.expect(Locator.text("vs previous")).toBeAbsent()
 				}),
 			),
 		).resolves.toBeUndefined())

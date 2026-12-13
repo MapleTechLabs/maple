@@ -46,6 +46,7 @@ import {
 	dragBar,
 	DropPreview,
 	dropsAfter,
+	HandFocus,
 	HoldFocus,
 	sections,
 	TakeFocus,
@@ -252,25 +253,30 @@ const cost = (h: H, q: Queries, startTime: string | undefined, view: string) =>
 						),
 					)
 				}),
-				comparison
-					? note(
-							h,
-							`${formatMoneyChange(Num.subtract(totals.cost, totals.previousCost), currency)} vs previous ${countLabel(days, "day")}`,
-						)
-					: note(h, "Previous period unavailable until billing history is complete."),
+				// Amounts in another currency are left out of both periods, so their difference says nothing.
+				totals.currencies.length > 1
+					? note(h, "Previous period not compared: spend was billed in more than one currency.")
+					: comparison
+						? note(
+								h,
+								`${formatMoneyChange(Num.subtract(totals.cost, totals.previousCost), currency)} vs previous ${countLabel(days, "day")}`,
+							)
+						: note(h, "Previous period unavailable until billing history is complete."),
 			)
 		})
 	})
 
 const infra = (h: H, home: Home, q: Queries, context: NativePageContext, view: string) => {
 	if (home.infra === null) return loading(h)
+	const probe = context.infra
+	// A lookup or a refresh failed, so the answer that stands is not the whole one.
+	const isPartial = probe !== null && probe.presence !== null && !probe.isConfirmed
+	const partial = isPartial ? note(h, "Couldn't check every infrastructure source.") : null
 	if (home.infra.length === 0) {
-		const probe = context.infra
 		if (probe?.isPresenceFailed) return note(h, "Couldn't check infrastructure sources.")
-		// A lookup or a refresh failed, so the empty answer that stands is not the last word.
-		return probe && probe.presence !== null && !probe.isConfirmed
-			? note(h, "Couldn't check every infrastructure source.")
-			: note(h, "No infrastructure sources reported in the last hour.")
+		// An empty list remembered from the last visit is not an answer about now.
+		if (probe !== null && probe.presence === null) return loading(h)
+		return partial ?? note(h, "No infrastructure sources reported in the last hour.")
 	}
 	const rows = Arr.map(home.infra, (id) => ({ id, state: sourceStateOf(q[id]) }))
 	const time = { timePreset: "1h" }
@@ -295,7 +301,12 @@ const infra = (h: H, home: Home, q: Queries, context: NativePageContext, view: s
 		const empty = Arr.some(rows, ({ state }) => state.status === "loading")
 			? loading(h)
 			: unchecked.length === 0
-				? note(h, "No findings in the last hour.")
+				? note(
+						h,
+						isPartial
+							? "No findings from the sources that were checked."
+							: "No findings in the last hour.",
+					)
 				: null
 		return h.div.class("space-y-3").children(
 			ranked.length > 0
@@ -310,6 +321,7 @@ const infra = (h: H, home: Home, q: Queries, context: NativePageContext, view: s
 							", ",
 						)}.`,
 					),
+			partial,
 		)
 	}
 	const worst = ranked.slice(0, 2)
@@ -337,6 +349,7 @@ const infra = (h: H, home: Home, q: Queries, context: NativePageContext, view: s
 				),
 		),
 		worst.length > 0 ? h.div.class("divide-y border-t").children(Arr.map(worst, finding)) : null,
+		partial,
 	)
 }
 
@@ -622,19 +635,24 @@ const suggestion = (h: H, idea: Idea, isReturned: boolean) => {
 	const open = TextLinkButton(h, { size: "xs", tone: "primary", className: "py-1" })
 		.children(ideas[idea][2], " →")
 		.on("click", Msg.PreviewedIdea({ idea }))
-	return HStack(h, {
-		align: "center",
-		justify: "between",
-		gap: "2",
-		className: "mt-auto border-t pt-2",
-	}).children(
-		// Closing the preview brings the focus back to the link that opened it.
-		h.div.children(note(h, ideas[idea][1]), isReturned ? open.onMount(TakeFocus({})) : open),
-		Button(h, { variant: "ghost", size: "sm", className: "size-8 p-0" }, [
-			Icon(h, "XmarkIcon", { size: 14 }),
-		])
-			.attr("aria-label", "Dismiss suggestion")
-			.on("click", Msg.DismissedIdea({ idea })),
+	return (
+		HStack(h, {
+			align: "center",
+			justify: "between",
+			gap: "2",
+			className: "mt-auto border-t pt-2",
+		})
+			// Dismissed while focused, it hands the focus to its card's menu.
+			.onMount(HandFocus({ to: `${sections[ideas[idea][0]][0]} options` }))
+			.children(
+				// Closing the preview brings the focus back to the link that opened it.
+				h.div.children(note(h, ideas[idea][1]), isReturned ? open.onMount(TakeFocus({})) : open),
+				Button(h, { variant: "ghost", size: "sm", className: "size-8 p-0" }, [
+					Icon(h, "XmarkIcon", { size: 14 }),
+				])
+					.attr("aria-label", "Dismiss suggestion")
+					.on("click", Msg.DismissedIdea({ idea })),
+			)
 	)
 }
 
@@ -675,7 +693,10 @@ export const Sections = (
 		? null
 		: model.preview !== null && open.includes(model.preview)
 			? model.preview
-			: (open[0] ?? null)
+			: // A closed preview's link is where the focus goes back to, so it stays the one shown.
+				model.returned !== null && open.includes(model.returned)
+				? model.returned
+				: (open[0] ?? null)
 	const links = {
 		services: [servicesHref(slice), Arr.join(slice.environments ?? [], ", ") || "All environments"],
 		cost: [hrefOf(AppRoute.Cost({ search: { groupBy: "provider", timePreset: "2w" } })), "Last 2 weeks"],
