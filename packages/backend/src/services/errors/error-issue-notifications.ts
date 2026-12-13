@@ -1,15 +1,16 @@
+import { Database } from "@maple/backend/platform/DatabaseLive"
 import { type ActorId, type OrgId, type WorkflowState } from "@maple/domain/http"
 import { type ErrorIssueRow } from "@maple/db/tables"
-import { Effect } from "effect"
+import { Context, Effect } from "effect"
 import { Env } from "@maple/backend/platform/Env"
 import { NotificationDispatcher } from "@maple/backend/services/alerts/NotificationDispatcher"
 import { ErrorPolicyService } from "./ErrorPolicyService"
-import type { makeErrorDatabaseExecute } from "./error-persistence"
+import { makeErrorDatabaseExecute } from "./error-persistence"
 import { makeErrorNotificationOutbox } from "./error-notification-outbox"
 
-export const makeErrorIssueNotifications = Effect.fnUntraced(function* (
-	dbExecute: ReturnType<typeof makeErrorDatabaseExecute>,
-) {
+const make = Effect.gen(function* () {
+	const database = yield* Database
+	const dbExecute = makeErrorDatabaseExecute(database, "ErrorsService")
 	const policies = yield* ErrorPolicyService
 	const loadPolicyRow = policies.loadNotificationPolicyRow
 	const parsePolicyDestinations = policies.parseNotificationDestinationIds
@@ -95,3 +96,8 @@ export const makeErrorIssueNotifications = Effect.fnUntraced(function* (
 
 	return { maybeNotifyClaim, maybeNotifyTransition, processNotificationOutbox }
 })
+
+export class ErrorIssueNotifications extends Context.Service<ErrorIssueNotifications>()(
+	"@maple/backend/services/ErrorIssueNotifications",
+	{ make },
+) {}

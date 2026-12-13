@@ -1,18 +1,30 @@
+import { Database } from "@maple/backend/platform/DatabaseLive"
 import { type OrgId } from "@maple/domain/http"
 import * as PG from "@maple-dev/effect-orm/postgres"
 import { ErrorIssues, ErrorIssueStates, OrgClickHouseSettings, OrgIngestKeys } from "@maple/db/tables"
 import { CH } from "@maple/query-engine"
-import { Array as Arr, Cause, Clock, DateTime, Duration, Number as Num, Effect, Option, Ref } from "effect"
+import {
+	Array as Arr,
+	Cause,
+	Clock,
+	DateTime,
+	Duration,
+	Number as Num,
+	Context,
+	Effect,
+	Option,
+	Ref,
+} from "effect"
 import { STALE_MS, sweepAbandonedInvestigations } from "@maple/backend/services/errors/investigation-stale"
 import { selectDistinctOrgIds } from "@maple/backend/platform/distinct-org-ids"
 import { WarehouseQueryService } from "@maple/backend/services/warehouse/WarehouseQueryService"
 import { OrgClickHouseSettingsService } from "@maple/backend/services/org/OrgClickHouseSettingsService"
 import { EdgeCacheService } from "@maple/cache"
 import { runWarehouseOrgTurn } from "@maple/backend/services/warehouse/warehouse-org-quarantine"
-import type { makeErrorDatabaseExecute } from "./error-persistence"
+import { makeErrorDatabaseExecute } from "./error-persistence"
 import { summarizeCause } from "@maple/backend/platform/describe-cause"
 import { systemTenant } from "@maple/backend/services/auth/system-tenant"
-import type { makeErrorNotificationOutbox } from "./error-notification-outbox"
+import { ErrorIssueNotifications } from "./error-issue-notifications"
 import { makeAdvanceIdleCursors } from "./error-idle-cursors"
 import { makeErrorOrgEvaluation } from "./error-org-evaluation"
 import { SYSTEM_USER_ID, TICK_MINUTE_MS, ERROR_ACTIVE_DISCOVERY_WINDOW_MS } from "./error-tick-window"
@@ -39,10 +51,10 @@ const ACTIVE_ORGS_CACHE_TTL_S = Duration.toSeconds(Duration.hours(6))
 const RETENTION_PHASE_PERIOD_MS = 60_000
 const RETENTION_PHASE_EVERY_N_TICKS = 60
 
-export const makeErrorTick = Effect.fnUntraced(function* (
-	dbExecute: ReturnType<typeof makeErrorDatabaseExecute>,
-	processNotificationOutbox: ReturnType<typeof makeErrorNotificationOutbox>,
-) {
+const make = Effect.gen(function* () {
+	const database = yield* Database
+	const dbExecute = makeErrorDatabaseExecute(database, "ErrorsService")
+	const { processNotificationOutbox } = yield* ErrorIssueNotifications
 	const warehouse = yield* WarehouseQueryService
 	const orgChSettings = yield* OrgClickHouseSettingsService
 	const edgeCache = yield* EdgeCacheService
@@ -298,3 +310,5 @@ export const makeErrorTick = Effect.fnUntraced(function* (
 
 	return { runTick }
 })
+
+export class ErrorTick extends Context.Service<ErrorTick>()("@maple/backend/services/ErrorTick", { make }) {}

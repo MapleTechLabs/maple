@@ -31,8 +31,8 @@ import { ErrorIssueWorkflowService, leaseConflict } from "./ErrorIssueWorkflowSe
 import { IssueFixVerificationService } from "./IssueFixVerificationService"
 import { ErrorPolicyService } from "./ErrorPolicyService"
 import { makeErrorDatabaseExecute } from "./error-persistence"
-import { makeErrorTick } from "./error-tick"
-import { makeErrorIssueNotifications } from "./error-issue-notifications"
+import { ErrorTick } from "./error-tick"
+import { ErrorIssueNotifications } from "./error-issue-notifications"
 
 export { CANDIDATE_RETENTION_MS, NOTIFICATION_DELIVERY_PRUNE_BATCH } from "./error-org-evaluation"
 
@@ -137,9 +137,11 @@ const make: Effect.Effect<
 	const fixVerification = yield* IssueFixVerificationService
 	const dbExecute = makeErrorDatabaseExecute(database, "ErrorsService")
 
-	const { maybeNotifyClaim, maybeNotifyTransition, processNotificationOutbox } =
-		yield* makeErrorIssueNotifications(dbExecute)
-	const { runTick } = yield* makeErrorTick(dbExecute, processNotificationOutbox)
+	const notifications = yield* ErrorIssueNotifications.make
+	const { maybeNotifyClaim, maybeNotifyTransition } = notifications
+	const { runTick } = yield* ErrorTick.make.pipe(
+		Effect.provideService(ErrorIssueNotifications, notifications),
+	)
 
 	const { touchActor } = actorService
 	const { requireIssue, hydrateIssue, recordEvent, applyTransition } = workflow
