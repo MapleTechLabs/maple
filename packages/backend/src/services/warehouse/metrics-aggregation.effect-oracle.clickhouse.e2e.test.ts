@@ -4,11 +4,13 @@ import * as Policy from "@maple/domain/policy"
 // and every bucket and group must equal a plain TypeScript reference of "reduce each series in
 // time, then combine the series of a group".
 //
-// The world is random per run; replay one with METRICS_FUZZ_SEED=<the seed in the law's name>.
+// The world is random per run; replay one with METRICS_FUZZ_SEED=<the world seed in the failure>.
 // A failing query prints its own seed and replay token (see @maple/oracle's README).
 
 import { assert, describe, layer } from "@effect/vitest"
 import {
+	DateTime,
+	Number as Num,
 	Arbitrary,
 	Array as Arr,
 	Context,
@@ -26,7 +28,7 @@ import {
 	type MetricsSpaceAggregation,
 	type QuerySpec,
 } from "@maple/domain/query-engine"
-import { Diff, Gen, Oracle } from "@maple/oracle"
+import { Gen, Oracle } from "@maple/oracle"
 import { baselineWarehouseCapabilities } from "@maple/query-engine"
 import { makeQueryEngineExecute } from "@maple/query-engine/runtime"
 import { compiledQueryOf, normalizeSqlForClickHouseClient } from "@maple/query-engine/execution"
@@ -38,8 +40,15 @@ import {
 } from "../../testing/clickhouse-e2e-support"
 import { defined } from "../../testing/defined"
 import type { TenantContext } from "@maple/domain/http"
+import {
+	type Buckets,
+	checkBreakdown,
+	checkSeries,
+	type ObservedBreakdown,
+	type ObservedSeries,
+} from "./metrics-aggregation.oracle-checks"
 
-const WORLD_SEED = Number(process.env.METRICS_FUZZ_SEED || Date.now() % 2 ** 31)
+const WORLD_SEED = Number(process.env.METRICS_FUZZ_SEED || DateTime.nowUnsafe().epochMilliseconds % 2 ** 31)
 
 const tenant: TenantContext = {
 	orgId: Schema.decodeSync(OrgId)("org_metrics_fuzz"),
@@ -50,15 +59,21 @@ const tenant: TenantContext = {
 }
 
 const MINUTE_MS = 60_000
-// Second-aligned, now-relative (the tables enforce a TTL at insert time) and
-// deliberately not minute-aligned, so edge buckets are partial.
-// Aligned to 1800 s, the least common multiple of the fuzzed bucket widths, so a
-// replayed seed sees the same bucket phase.
-const WINDOW_START_MS = Math.floor((Date.now() - 6 * 60 * MINUTE_MS) / 1_800_000) * 1_800_000 + 17_000
+const GRID_MS = 1_800_000
+const WEEK_MS = 7 * 24 * 60 * MINUTE_MS
+// The seed places the window on the 1800 s grid every fuzzed bucket width divides, 17 s past a
+// line so edge buckets are partial. Only the week comes from the clock (the tables' TTL keeps
+// rows near now); a week is whole grid steps, so a replayed seed sees the same buckets.
+const WINDOW_START_MS =
+	Math.floor(DateTime.nowUnsafe().epochMilliseconds / WEEK_MS) * WEEK_MS -
+	WEEK_MS +
+	(WORLD_SEED % 96) * GRID_MS +
+	17_000
 const WINDOW_MS = 90 * MINUTE_MS
 
-const chDateTime = (ms: number): string => Str.slice(0, 19)(Str.replace("T", " ")(new Date(ms).toISOString()))
-const iso = (ms: number): string => new Date(ms).toISOString()
+const chDateTime = (ms: number): string =>
+	Str.slice(0, 19)(Str.replace("T", " ")(DateTime.formatIso(DateTime.makeUnsafe(ms))))
+const iso = (ms: number): string => DateTime.formatIso(DateTime.makeUnsafe(ms))
 const quote = (value: string): string => `'${Str.replace(/[\\']/g, "\\$&")(value)}'`
 
 interface Point {
@@ -86,20 +101,27 @@ const prng = (seed: number) => {
 	}
 }
 
+const SERVICES = ["api", "worker", "web"] as const
+const HOSTS = ["h1", "h2", "h3", "h4"] as const
+
 const buildWorld = (seed: number, kind: "gauge" | "counter"): World => {
 	const rand = prng(seed + (kind === "gauge" ? 1 : 2))
 	const pick = <A>(items: ReadonlyArray<A>): A => defined(items[Math.floor(rand() * items.length)])
-	const generated = Arr.makeBy(24, (): Series => {
+	const generated = Arr.makeBy(24, (i): Series => {
+		// The first four are witnesses every calibration needs, whatever the seed: each service
+		// and host, a namespace, and samples across the whole window.
+		const witness = i < HOSTS.length
 		const intervalMs = pick([5_000, 10_000, 15_000, 30_000, 60_000])
 		// Series start before the window (counters need a previous sample) and some stop early.
 		const firstMs = WINDOW_START_MS - pick([0, 60_000, 300_000]) + Math.floor(rand() * 5) * 1000
-		const lastMs = WINDOW_START_MS + WINDOW_MS * (rand() < 0.2 ? rand() : 1.05)
+		const stopsEarly = rand() < 0.2 && !witness
+		const lastMs = WINDOW_START_MS + WINDOW_MS * (stopsEarly ? rand() : 1.05)
 		const points: Point[] = []
 		let startMs = firstMs - 3_600_000
 		let total = Math.floor(rand() * 1000)
 		for (let ms = firstMs; ms < lastMs; ms += intervalMs) {
 			if (kind === "gauge") {
-				points.push({ ms, startMs, value: Math.round((rand() * 200 - 50) * 100) / 100 })
+				points.push({ ms, startMs, value: Num.round((rand() * 200 - 50) * 100, 0) / 100 })
 				continue
 			}
 			const reset = rand() < 0.01
@@ -110,18 +132,21 @@ const buildWorld = (seed: number, kind: "gauge" | "counter"): World => {
 			} else total += Math.floor(rand() * 20)
 			points.push({ ms, startMs, value: total })
 		}
+		const service = pick(SERVICES)
+		const namespace = pick(["prod", "staging", ""])
+		const host = pick(HOSTS)
 		return {
-			service: pick(["api", "worker", "web"]),
+			service: witness ? defined(SERVICES[i % SERVICES.length]) : service,
 			attributes: Rec.fromEntries(
 				Arr.filter(
 					[
-						["namespace", pick(["prod", "staging", ""])],
+						["namespace", witness ? (i % 2 === 0 ? "prod" : "staging") : namespace],
 						["job", pick(["scrape", "push"])],
 					] as const,
 					([, v]) => v !== "",
 				),
 			),
-			resource: { "host.name": pick(["h1", "h2", "h3", "h4"]) },
+			resource: { "host.name": witness ? defined(HOSTS[i]) : host },
 			points,
 		}
 	})
@@ -178,9 +203,9 @@ const combine = (values: ReadonlyArray<number>, space: MetricsSpaceAggregation):
 		case "avg":
 			return total(values) / values.length
 		case "min":
-			return Math.min(...values)
+			return Num.ReducerMin.combineAll(values)
 		case "max":
-			return Math.max(...values)
+			return Num.ReducerMax.combineAll(values)
 		case "count":
 			return values.length
 	}
@@ -194,9 +219,9 @@ const reduceInTime = (points: ReadonlyArray<Point>, metric: MetricsMetric): numb
 		case "sum":
 			return total(values)
 		case "min":
-			return Math.min(...values)
+			return Num.ReducerMin.combineAll(values)
 		case "max":
-			return Math.max(...values)
+			return Num.ReducerMax.combineAll(values)
 		case "count":
 			return values.length
 		default:
@@ -218,9 +243,6 @@ const deltasOf = (points: ReadonlyArray<Point>, fromMs: number): ReadonlyArray<P
 
 const defaultSpace = (metric: MetricsMetric): MetricsSpaceAggregation =>
 	metric === "avg" || metric === "min" || metric === "max" ? metric : "sum"
-
-/** Buckets (ISO start) to groups to values; a bucket with no group is left out. */
-type Buckets = Readonly<Record<string, Readonly<Record<string, number>>>>
 
 interface ExpectedSeries {
 	readonly kind: "timeseries"
@@ -261,7 +283,9 @@ const referenceSeries = (world: World, q: MetricsQuery): ExpectedSeries => {
 	const out = new Map<number, Map<string, number>>()
 	for (const [bucket, groups] of cells) {
 		const covered =
-			(Math.min(bucket + bucketMs, Math.floor(endMs / 1000) * 1000) - Math.max(bucket, startMs)) / 1000
+			(Num.ReducerMin.combine(bucket + bucketMs, Math.floor(endMs / 1000) * 1000) -
+				Num.ReducerMax.combine(bucket, startMs)) /
+			1000
 		const row = new Map<string, number>()
 		for (const [group, values] of groups) {
 			const combined = combine(values, space)
@@ -277,7 +301,8 @@ const referenceSeries = (world: World, q: MetricsQuery): ExpectedSeries => {
 	if (q.seriesLimit !== null && grouped) {
 		const peaks = new Map<string, number>()
 		for (const row of out.values())
-			for (const [group, value] of row) peaks.set(group, Math.max(peaks.get(group) ?? -Infinity, value))
+			for (const [group, value] of row)
+				peaks.set(group, Num.ReducerMax.combine(peaks.get(group) ?? -Infinity, value))
 		const kept = new Set(
 			Arr.map(
 				[...peaks]
@@ -528,30 +553,46 @@ const query = (overrides: Partial<MetricsQuery>): MetricsQuery => ({
 	...overrides,
 })
 
-const NEAR = Diff.near(1e-6)
+type SeriesRows = ObservedSeries["rows"]
 
-/** The first bucket and group of `buckets`, with `change` applied to its value. */
-const withFirstValue = (buckets: Buckets, change: (value: number) => number): Buckets =>
-	Option.match(Arr.head(Rec.toEntries(buckets)), {
-		onNone: () => buckets,
-		onSome: ([bucket, groups]) =>
-			Option.match(Arr.head(Rec.toEntries(groups)), {
-				onNone: () => buckets,
-				onSome: ([group, value]) => ({ ...buckets, [bucket]: { ...groups, [group]: change(value) } }),
+/** The first group of the first non-empty bucket, with `change` applied to its value. */
+const withFirstValue = (rows: SeriesRows, change: (value: number) => number): SeriesRows =>
+	Option.match(
+		Arr.findFirstIndex(rows, ([, groups]) => !Rec.isEmptyRecord(groups)),
+		{
+			onNone: () => rows,
+			onSome: (index) =>
+				Arr.map(rows, ([bucket, groups], i) =>
+					i !== index
+						? ([bucket, groups] as const)
+						: Option.match(Arr.head(Rec.toEntries(groups)), {
+								onNone: () => [bucket, groups] as const,
+								onSome: ([group, value]) =>
+									[bucket, { ...groups, [group]: change(value) }] as const,
+							}),
+				),
+		},
+	)
+
+/** The world seed rides on every violation, so a failure names the world to replay. */
+const inWorld = (verdict: Option.Option<Oracle.Violation>): Option.Option<Oracle.Violation> =>
+	Option.map(
+		verdict,
+		(v) =>
+			new Oracle.Violation({
+				label: v.label,
+				path: `${v.path} (world seed ${WORLD_SEED}, METRICS_FUZZ_SEED replays it)`,
+				actual: v.actual,
+				expected: v.expected,
 			}),
-	})
+	)
 
 // ---------------------------------------------------------------------------------------------
 // Laws
 // ---------------------------------------------------------------------------------------------
 
-interface ObservedSeries {
-	readonly kind: string
-	readonly buckets: Buckets
-}
-
 const timeseries = Oracle.law({
-	id: `metrics-timeseries (world seed ${WORLD_SEED})`,
+	id: "metrics-timeseries",
 	statement:
 		"For every metrics timeseries query over gauges or counters, each bucket holds, per group, the series reduced in time (counters as reset-aware increases, rate per covered second) and then combined across the group's series; a series limit keeps the groups with the highest peaks.",
 	authority: "The metrics builder's two-stage aggregation (packages/query-engine) and its docs",
@@ -606,23 +647,16 @@ const timeseries = Oracle.law({
 		).pipe(
 			Effect.map((response): ObservedSeries => ({
 				kind: response.result.kind,
-				buckets:
+				rows:
 					response.result.kind === "timeseries"
-						? Rec.fromEntries(
-								Arr.flatMap(response.result.data, (point) =>
-									Rec.isEmptyRecord(point.series)
-										? []
-										: [[iso(Date.parse(point.bucket)), point.series] as const],
-								),
+						? Arr.map(
+								response.result.data,
+								(point) => [iso(Date.parse(point.bucket)), point.series] as const,
 							)
-						: {},
+						: [],
 			})),
 		),
-	check: (_plan, observed, expected) =>
-		Oracle.first(
-			Oracle.differs("kind", observed.kind, expected.kind),
-			Oracle.differs("buckets", observed.buckets, expected.buckets, NEAR),
-		),
+	check: (_plan, observed, expected) => inWorld(checkSeries(observed, expected)),
 	reached: (plan, _observed, expected) => [
 		plan.query.kind,
 		...(plan.query.groupService || plan.query.attributeKeys.length + plan.query.resourceKeys.length > 0
@@ -637,7 +671,7 @@ const timeseries = Oracle.law({
 			history: "increase of one service by host",
 			corrupt: (observed) => ({
 				...observed,
-				buckets: withFirstValue(observed.buckets, (v) => v * 1.001 + 0.001),
+				rows: withFirstValue(observed.rows, (v) => v * 1.001 + 0.001),
 			}),
 		},
 		{
@@ -645,8 +679,10 @@ const timeseries = Oracle.law({
 			history: "rate counted per group, not divided",
 			corrupt: (observed) => ({
 				...observed,
-				buckets: Rec.map(observed.buckets, (groups) =>
-					Rec.fromEntries(Arr.drop(Rec.toEntries(groups), 1)),
+				rows: Arr.map(
+					observed.rows,
+					([bucket, groups]) =>
+						[bucket, Rec.fromEntries(Arr.drop(Rec.toEntries(groups), 1))] as const,
 				),
 			}),
 		},
@@ -655,7 +691,19 @@ const timeseries = Oracle.law({
 			history: "counter rate in one bucket wider than the window",
 			corrupt: (observed) => ({
 				...observed,
-				buckets: withFirstValue(observed.buckets, (v) => v * 120),
+				rows: withFirstValue(observed.rows, (v) => v * 120),
+			}),
+		},
+		{
+			name: "a bucket returned twice",
+			label: "distinct buckets",
+			history: "increase of one service by host",
+			corrupt: (observed) => ({
+				...observed,
+				rows: Option.match(Arr.head(observed.rows), {
+					onNone: () => observed.rows,
+					onSome: (row) => [row, ...observed.rows],
+				}),
 			}),
 		},
 	],
@@ -673,23 +721,8 @@ interface ExpectedBreakdown {
 	readonly limit: number
 }
 
-interface ObservedBreakdown {
-	readonly kind: string
-	readonly rows: ReadonlyArray<{ readonly name: string; readonly value: number }>
-}
-
-/** The returned rows are the top ones: no group left out holds more than the lowest returned. */
-const leftOutAbove = (rows: ObservedBreakdown["rows"], groups: Readonly<Record<string, number>>) => {
-	const returned = new Set(Arr.map(rows, (row) => row.name))
-	const floor = Math.min(...Arr.map(rows, (row) => row.value))
-	return Arr.findFirst(
-		Rec.toEntries(groups),
-		([name, value]) => !returned.has(name) && value > floor && !NEAR(value, floor),
-	)
-}
-
 const breakdown = Oracle.law({
-	id: `metrics-breakdown (world seed ${WORLD_SEED})`,
+	id: "metrics-breakdown",
 	statement:
 		"For every metrics breakdown over gauges or counters, the response holds the top `limit` groups of the window, each the series reduced over the half-open window (counters against a sample up to 600 s back) and combined across the group; a group with an empty label is left out.",
 	authority: "The metrics breakdown builder (packages/query-engine) and its docs",
@@ -744,31 +777,7 @@ const breakdown = Oracle.law({
 						: [],
 			})),
 		),
-	check: (_plan, observed, expected) =>
-		Oracle.first(
-			Oracle.differs("kind", observed.kind, expected.kind),
-			Oracle.differs(
-				"row count",
-				observed.rows.length,
-				Math.min(expected.limit, Rec.size(expected.groups)),
-			),
-			Oracle.differs(
-				"rows",
-				Rec.fromEntries(Arr.map(observed.rows, (row) => [row.name, row.value] as const)),
-				Rec.filter(expected.groups, (_, name) => Arr.some(observed.rows, (row) => row.name === name)),
-				NEAR,
-			),
-			Option.map(
-				leftOutAbove(observed.rows, expected.groups),
-				([name, value]) =>
-					new Oracle.Violation({
-						label: "left out",
-						path: `.${name}`,
-						actual: "not returned",
-						expected: `returned, at ${value}`,
-					}),
-			),
-		),
+	check: (_plan, observed, expected) => inWorld(checkBreakdown(observed, expected)),
 	reached: (plan, _observed, expected) => [
 		plan.query.kind,
 		Rec.size(expected.groups) > expected.limit ? "cut by the limit" : "every group returned",
@@ -788,6 +797,18 @@ const breakdown = Oracle.law({
 			name: "one row too few",
 			history: "empty namespace labels left out",
 			corrupt: (observed) => ({ ...observed, rows: Arr.dropRight(observed.rows, 1) }),
+		},
+		{
+			name: "the top row returned twice in place of the second",
+			label: "distinct names",
+			history: "top two hosts of four",
+			corrupt: (observed) => ({
+				...observed,
+				rows: Option.match(Arr.head(observed.rows), {
+					onNone: () => observed.rows,
+					onSome: (top) => [top, top, ...Arr.drop(observed.rows, 2)],
+				}),
+			}),
 		},
 		{
 			name: "the top row swapped for a group left out",
@@ -811,9 +832,13 @@ const breakdown = Oracle.law({
 })
 
 describe.skipIf(!clickhouseE2eEnabled)("metrics aggregation oracle", () => {
-	// One seeded warehouse for both laws: the migrations dominate the suite's time.
-	layer(warehouseLayer, { timeout: 240_000 })("on one seeded warehouse", (it) => {
-		Oracle.testIn(it, timeseries, { timeout: 240_000 })
-		Oracle.testIn(it, breakdown, { timeout: 240_000 })
-	})
+	// One seeded warehouse for both laws: the migrations dominate the suite's time. The block
+	// name carries the world seed, so every failure (calibrations too) can be replayed.
+	layer(warehouseLayer, { timeout: 240_000 })(
+		`on a warehouse seeded with METRICS_FUZZ_SEED=${WORLD_SEED}`,
+		(it) => {
+			Oracle.testIn(it, timeseries, { timeout: 240_000 })
+			Oracle.testIn(it, breakdown, { timeout: 240_000 })
+		},
+	)
 })

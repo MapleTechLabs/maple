@@ -6,6 +6,7 @@
  */
 import type { BillingProfile, CancellationCompanyEvidence as Section } from "@maple/domain/http"
 import {
+	Number as Num,
 	Cause,
 	Context,
 	Duration,
@@ -64,7 +65,10 @@ export class CancellationHomepageError extends Schema.TaggedError<CancellationHo
 ) {}
 
 const text = (value: string | null | undefined): string | null => {
-	const cleaned = redactText(Str.replaceAll(/\s+/g, " ")(Str.slice(0, 4 * TEXT_MAX)(value ?? "")), TEXT_MAX)
+	const cleaned = redactText(
+		Str.replaceAll(/\s+/g, " ")(Str.slice(0, Num.multiply(4, TEXT_MAX))(value ?? "")),
+		TEXT_MAX,
+	)
 	return cleaned === "" ? null : cleaned
 }
 
@@ -90,7 +94,7 @@ const isReserved = (domain: string): boolean =>
 
 /** Where an address's domain starts: after its last `@`, or the whole string without one. */
 const afterAt = (email: string): number =>
-	Option.match(Str.lastIndexOf("@")(email), { onNone: () => 0, onSome: (at) => at + 1 })
+	Option.match(Str.lastIndexOf("@")(email), { onNone: () => 0, onSome: (at) => Num.increment(at) })
 
 /** Maple's own staff, whose other orgs are the customers they help. */
 export const isMapleStaff = (email: string): boolean =>
@@ -116,11 +120,11 @@ export const emailDomainsOf = (members: ReadonlyArray<{ readonly email: string }
 			isReserved(domain) ||
 			Str.includes("+clerk_test")(Str.slice(0, at.value)(email))
 		) {
-			testMembers++
+			testMembers = Num.increment(testMembers)
 		} else if (isFreeMail(domain)) {
-			freeMailMembers++
+			freeMailMembers = Num.increment(freeMailMembers)
 		} else {
-			company.set(domain, (company.get(domain) ?? 0) + 1)
+			company.set(domain, Num.increment(company.get(domain) ?? 0))
 		}
 	}
 	return {
@@ -216,12 +220,12 @@ export const homepageOf = (domain: string, page: string, finalHost: string): Hom
 		0,
 		Option.match(Str.search(/<\/head>/i)(page), {
 			onNone: () => HEADLESS_MAX_CHARS,
-			onSome: (headEnd) => Math.min(headEnd, HEAD_MAX_CHARS),
+			onSome: (headEnd) => Num.ReducerMin.combine(headEnd, HEAD_MAX_CHARS),
 		}),
 	)(page)
 	const meta = metaOf(html)
 	const field = (value: string | undefined) =>
-		text(value === undefined ? null : decodeEntities(Str.slice(0, 4 * TEXT_MAX)(value)))
+		text(value === undefined ? null : decodeEntities(Str.slice(0, Num.multiply(4, TEXT_MAX))(value)))
 	return {
 		domain,
 		title: field(/<title\b[^>]{0,500}>([^<]{0,2000})<\/title>/i.exec(html)?.[1]),
@@ -237,21 +241,21 @@ export const homepageOf = (domain: string, page: string, finalHost: string): Hom
  */
 export const peopleOf = (atMs: number, members: ReadonlyArray<MemberActivity>): People => {
 	const known = (ms: number | null): ReadonlyArray<number> =>
-		ms !== null && knownAtCancel(atMs, ms) ? [Math.max(0, daysBeforeCancel(atMs, ms))] : []
+		ms !== null && knownAtCancel(atMs, ms) ? [Num.ReducerMax.combine(0, daysBeforeCancel(atMs, ms))] : []
 	const joined = Arr.flatMap(members, (member) => known(member.joinedAtMs))
 	const lastSeen = Arr.flatMap(members, (member) => {
 		const seen = [...known(member.lastSignInAtMs), ...known(member.lastActiveAtMs)]
-		return seen.length === 0 ? [] : [Math.min(...seen)]
+		return seen.length === 0 ? [] : [Num.ReducerMin.combineAll(seen)]
 	})
 	return {
 		members: members.length,
 		admins: Arr.filter(members, (member) => member.role === "org:admin").length,
 		joinedLast30Days: Arr.filter(joined, (days) => days < 30).length,
-		firstJoinedDaysBeforeCancel: joined.length === 0 ? null : Math.max(...joined),
-		latestJoinedDaysBeforeCancel: joined.length === 0 ? null : Math.min(...joined),
+		firstJoinedDaysBeforeCancel: joined.length === 0 ? null : Num.ReducerMax.combineAll(joined),
+		latestJoinedDaysBeforeCancel: joined.length === 0 ? null : Num.ReducerMin.combineAll(joined),
 		activeLast14Days: Arr.filter(lastSeen, (days) => days < 14).length,
 		activeLast30Days: Arr.filter(lastSeen, (days) => days < 30).length,
-		lastActiveDaysBeforeCancel: lastSeen.length === 0 ? null : Math.min(...lastSeen),
+		lastActiveDaysBeforeCancel: lastSeen.length === 0 ? null : Num.ReducerMin.combineAll(lastSeen),
 	}
 }
 
@@ -291,7 +295,9 @@ export const memberNameWords = (
 	for (const email of emails) {
 		const domainStart = afterAt(email)
 		const domainWords = new Set(wordsOf(Str.slice(domainStart)(email)))
-		for (const word of wordsOf(Str.slice(0, Math.max(domainStart - 1, 0))(email))) {
+		for (const word of wordsOf(
+			Str.slice(0, Num.ReducerMax.combine(Num.decrement(domainStart), 0))(email),
+		)) {
 			if (!ROLE_ADDRESSES.has(word) && !domainWords.has(word)) words.add(word)
 		}
 	}
@@ -397,7 +403,7 @@ export const fetchHomepage = (client: HttpClient.HttpClient, domain: string) => 
 				let size = 0
 				const decoder = new TextDecoder()
 				const chunks = yield* response.stream.pipe(
-					Stream.takeUntil((chunk) => (size += chunk.length) >= HOMEPAGE_MAX_BYTES),
+					Stream.takeUntil((chunk) => (size = Num.sum(size, chunk.length)) >= HOMEPAGE_MAX_BYTES),
 					Stream.runCollect,
 				)
 				// The last chunk can run past the limit.
@@ -423,7 +429,7 @@ export const fetchHomepage = (client: HttpClient.HttpClient, domain: string) => 
 					return Effect.succeed(homepageOf(domain, result.html, url.hostname))
 				return redirects >= HOMEPAGE_MAX_REDIRECTS
 					? Effect.fail(new CancellationHomepageError({ message: "too many redirects" }))
-					: get(result.to, redirects + 1)
+					: get(result.to, Num.increment(redirects))
 			}),
 		)
 	return get(new URL(`https://${domain}/`), 0).pipe(

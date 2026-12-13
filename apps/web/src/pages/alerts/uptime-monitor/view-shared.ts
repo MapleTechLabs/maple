@@ -1,6 +1,7 @@
 // Effect UI is a public preview: every API is experimental by design here.
 // @effect-diagnostics experimentalApiUsage:off
 /** What every uptime monitor panel reads, and the pieces several of them draw. */
+import * as Num from "effect/Number"
 import type * as Policy from "@maple/domain/policy"
 import { cn } from "@maple/ui/lib/utils"
 import type { View } from "effect/ui"
@@ -55,7 +56,7 @@ export const timeLabel = (window: UptimeWindow, iso: string, timeZone: string): 
 	window === "1h" ? formatAlertTime(iso, timeZone) : formatAlertDateTime(iso, timeZone)
 
 /** The monitor's check interval, which sets where the response time line breaks. */
-export const checkIntervalMs = (v: UptimeView): number => v.monitor.interval_seconds * 1000
+export const checkIntervalMs = (v: UptimeView): number => Num.multiply(v.monitor.interval_seconds, 1000)
 
 /** A label and its value in one row of a facts panel. */
 export const Fact = (h: H, label: string, value: View.Content<Msg> | string, valueClass?: string) =>

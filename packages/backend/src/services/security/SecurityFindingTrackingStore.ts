@@ -19,7 +19,7 @@ import {
 } from "@maple/domain/http"
 import type { SecurityArea } from "@maple/domain/mcp-outputs"
 import type { ActorId, AlertDestinationId, OrgId, UserId } from "@maple/primitives"
-import { Array as Arr, Clock, Context, Effect, Layer } from "effect"
+import { Number as Num, Array as Arr, Clock, Context, Effect, Layer } from "effect"
 import { Database } from "@maple/backend/platform/DatabaseLive"
 
 export interface TrackedFinding {
@@ -335,7 +335,7 @@ export class SecurityFindingTrackingStore extends Context.Service<
 								ticketUrl: null,
 								ticketState: null,
 								ticketStateCheckedAt: null,
-								ticketGeneration: current.row.ticketGeneration + 1,
+								ticketGeneration: Num.increment(current.row.ticketGeneration),
 								updatedAt: now,
 								updatedBy: by,
 							})

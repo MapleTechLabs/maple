@@ -16,7 +16,7 @@ import {
 	clickhouseExec,
 	uniqueDatabase,
 } from "../../testing/clickhouse-e2e-support"
-import { Array as Arr, Option, String as Str } from "effect"
+import { DateTime, Array as Arr, Option, String as Str } from "effect"
 import { OrgId } from "@maple/primitives"
 
 const database = uniqueDatabase("maple_trace_facets_e2e")
@@ -24,10 +24,10 @@ const ORG_ID = OrgId.make("org_trace_facets_e2e")
 
 // Anchored to now: `traces` carries a 30-day TTL enforced at insert.
 const HOUR_MS = 3_600_000
-const BASE_MS = Math.floor((Date.now() - 4 * HOUR_MS) / HOUR_MS) * HOUR_MS
+const BASE_MS = Math.floor((DateTime.nowUnsafe().epochMilliseconds - 4 * HOUR_MS) / HOUR_MS) * HOUR_MS
 
 const chDateTime = (epochMs: number): string =>
-	Str.slice(0, 19)(Str.replace("T", " ")(new Date(epochMs).toISOString()))
+	Str.slice(0, 19)(Str.replace("T", " ")(DateTime.formatIso(DateTime.makeUnsafe(epochMs))))
 
 interface SeedSpan {
 	readonly traceId: string
@@ -73,7 +73,7 @@ const insert = async (spans: ReadonlyArray<SeedSpan>): Promise<void> => {
 		Arr.map(
 			spans,
 			(span, index) =>
-				`('${ORG_ID}', '${chDateTime(span.ms)}', '${span.traceId}', 'span-${span.traceId}-${index}', '${span.parentSpanId ?? ""}', 'op', 'Server', '${span.service}', ${span.durationNs}, '${span.status ?? "Ok"}', '', 1, map(), map('deployment.environment.name', '${span.env ?? ""}'))`,
+				`('${ORG_ID}', '${chDateTime(span.ms)}', '${span.traceId}', 'span-${span.traceId}-${index}', '${span.parentSpanId ?? ""}', 'op', 'Server', '${span.service}', ${span.durationNs}, '${span.status ?? "Ok"}', '', 1, map('test.role', '${span.parentSpanId ? "child" : "root"}'), map('deployment.environment.name', '${span.env ?? ""}'))`,
 		),
 		"\n,",
 	)
@@ -143,6 +143,43 @@ describe.skipIf(!clickhouseE2eEnabled)("trace_facets_hourly materialization", ()
 		await clickhouseExec("TRUNCATE TABLE trace_facets_hourly", database)
 		await clickhouseExec(renderStatementFull(backfill, database), database)
 		assert.deepStrictEqual(await fromRollup(), expected)
+	})
+
+	it("counts filtered roots once when the two attributes match different spans", async () => {
+		const window = {
+			orgId: ORG_ID,
+			startTime: chDateTime(BASE_MS),
+			endTime: chDateTime(BASE_MS + 3 * HOUR_MS),
+		}
+		const read = async (filters: CH.TracesFacetsOpts) =>
+			runJson(
+				normalizeSqlForClickHouseClient(
+					CH.compileUnionUnsafe(CH.tracesFacetsQuery(filters), window).sql,
+				),
+			)
+		const filters = {
+			attributeFilterKey: "test.role",
+			attributeFilterValue: "child",
+			resourceFilterKey: "deployment.environment.name",
+			resourceFilterValue: "production",
+		}
+		const none = [{ facetType: "errorCount", name: "error", count: 0 }]
+		assert.deepStrictEqual(await read(filters), [
+			{ facetType: "service", name: "api", count: 1 },
+			{ facetType: "spanName", name: "op", count: 1 },
+			{ facetType: "deploymentEnv", name: "production", count: 1 },
+			...none,
+		])
+		assert.deepStrictEqual(await read({ ...filters, resourceFilterValue: "staging" }), none)
+		const all = await read({ attributeFilterKey: "test.role", attributeFilterValue: "root" })
+		assert.deepStrictEqual(
+			Option.getOrThrow(Arr.findFirst(all, (row) => row.facetType === "errorCount")),
+			{
+				facetType: "errorCount",
+				name: "error",
+				count: 2,
+			},
+		)
 	})
 
 	// Starts mid-hour after t1 and ends mid-hour between t7 and t8, so both raw

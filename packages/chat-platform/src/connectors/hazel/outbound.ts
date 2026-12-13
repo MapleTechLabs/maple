@@ -22,7 +22,17 @@
  * live socket.
  */
 import { ChatConversationKey } from "@maple/primitives"
-import { Array as Arr, Clock, Duration, Effect, Option, Redacted, Schema, String as Str } from "effect"
+import {
+	Number as Num,
+	Array as Arr,
+	Clock,
+	Duration,
+	Effect,
+	Option,
+	Redacted,
+	Schema,
+	String as Str,
+} from "effect"
 import { HttpClient, HttpClientRequest, type HttpClientResponse } from "effect/http"
 import type { ConnectorConfig, InboundAction, InboundMessage } from "../../ingress"
 import {
@@ -58,7 +68,7 @@ const botToken = (config: ConnectorConfig): Redacted.Redacted =>
 	Redacted.make(config.get(BOT_TOKEN_CONFIG) ?? "")
 
 /** Under the renderer's own clamp, so a connector's decoration has somewhere to go. */
-const MAX_MESSAGE_CHARS = MAX_CONTENT_CHARS - 400
+const MAX_MESSAGE_CHARS = Num.subtract(MAX_CONTENT_CHARS, 400)
 
 /**
  * Hazel allows a bot 120 message writes a minute, edits included, shared by every conversation it
@@ -515,7 +525,7 @@ export const hazelOutbound: ChatOutbound<HttpClient.HttpClient | ConnectorCreden
 				target: ChatTarget,
 				options: { readonly limit: number; readonly before: string },
 			) {
-				const limit = Math.min(options.limit, MAX_HISTORY_LIMIT)
+				const limit = Num.ReducerMin.combine(options.limit, MAX_HISTORY_LIMIT)
 				const response = yield* send(
 					"history",
 					"/messages",
@@ -665,5 +675,5 @@ export const headerRetryAfter = (value: string | undefined, now: number): Durati
 	if (trimmed === "") return DEFAULT_RETRY_AFTER
 	if (/^\d+$/u.test(trimmed)) return Duration.seconds(Number(trimmed))
 	const at = Date.parse(trimmed)
-	return Number.isNaN(at) || at <= now ? DEFAULT_RETRY_AFTER : Duration.millis(at - now)
+	return Number.isNaN(at) || at <= now ? DEFAULT_RETRY_AFTER : Duration.millis(Num.subtract(at, now))
 }

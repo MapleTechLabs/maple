@@ -1,5 +1,5 @@
 import { McpInvalidInputError, type McpToolRegistrar } from "./types"
-import { Array as Arr, Effect, Option, Schema, String as Str } from "effect"
+import { Number as Num, Array as Arr, Effect, Option, Schema, String as Str } from "effect"
 import { toMcpHttpError } from "../lib/map-http-error"
 import { CurrentMcpTenant } from "../tenant"
 import { AlertsService } from "@maple/backend/services/alerts/AlertsService"
@@ -363,7 +363,7 @@ const withEscalationChain = <T extends { readonly severity: AlertThreshold["seve
 	}
 	if (chain === null) return Effect.succeed(Arr.map(tiers, (t) => ({ ...t, escalationChainId: null })))
 	const critical = Arr.findLastIndex(tiers, (t) => t.severity === "critical")
-	const target = tiers.length === 1 ? 0 : Option.getOrElse(critical, () => tiers.length - 1)
+	const target = tiers.length === 1 ? 0 : Option.getOrElse(critical, () => Num.decrement(tiers.length))
 	return Effect.succeed(
 		Arr.map(tiers, (t, index) => (index === target ? { ...t, escalationChainId: chain } : t)),
 	)

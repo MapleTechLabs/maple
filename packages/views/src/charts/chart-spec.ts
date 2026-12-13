@@ -132,7 +132,15 @@ export const ChartSpec = UiSchema.TaggedEnum({
 		/** Tooltip names by series key, when the key is an identity ("A") rather than text to show. */
 		seriesLabels: Schema.optionalKey(Schema.Record(Schema.String, Schema.String)),
 		fallbackColor: Schema.String,
-		chrome: Schema.Struct({ border: Schema.String, background: Schema.String }),
+		chrome: Schema.Struct({
+			border: Schema.String,
+			background: Schema.String,
+			foreground: Schema.optionalKey(Schema.String),
+		}),
+		/** Chart key emphasized by legend/table hover or pin; other series dim without rescaling y. */
+		focusedKey: Schema.optionalKey(Schema.NullOr(Schema.String)),
+		/** Label shown in the tooltip heading for partial/in-flight buckets (defaults to "so far"). */
+		partialBadge: Schema.optionalKey(Schema.String),
 		unit: Nullable(Schema.String),
 		timeZone: Nullable(Schema.String),
 		nowMs: Schema.Number,
@@ -161,6 +169,19 @@ export const ChartSpec = UiSchema.TaggedEnum({
 		),
 		colors: Schema.Record(Schema.String, Schema.String),
 		fallbackColor: Schema.String,
+		chrome: Schema.optionalKey(
+			Schema.Struct({
+				border: Schema.String,
+				background: Schema.String,
+				foreground: Schema.optionalKey(Schema.String),
+			}),
+		),
+		/** Chart key emphasized by legend/table hover or pin; other series dim without rescaling y. */
+		focusedKey: Schema.optionalKey(Schema.NullOr(Schema.String)),
+		/** Label shown in the tooltip heading for partial/in-flight buckets (defaults to "so far"). */
+		partialBadge: Schema.optionalKey(Schema.String),
+		/** Optional benchmark value shown as a delta line in the tooltip summary (e.g. daily average). */
+		referenceAvg: Schema.optionalKey(Schema.NullOr(Schema.Number)),
 		unit: Nullable(Schema.String),
 		timeZone: Nullable(Schema.String),
 		nowMs: Schema.Number,
@@ -579,7 +600,9 @@ export const ChartTooltip = UiSchema.TaggedEnum({
 	/** A fixed-metric chart's tooltip: the bucket heading and one formatted row per series. */
 	Bucket: {
 		heading: Schema.String,
-		/** The row the tooltip emphasises: the series nearest the cursor. */
+		/** Optional pill next to the heading (e.g. "so far", "estimated" on a partial bucket). */
+		badge: Schema.optionalKey(Schema.String),
+		/** The row the tooltip emphasises: the series nearest the cursor or focused in the legend. */
 		highlighted: Schema.optionalKey(Schema.String),
 		rows: Schema.Array(
 			Schema.Struct({
@@ -587,10 +610,18 @@ export const ChartTooltip = UiSchema.TaggedEnum({
 				color: Schema.String,
 				dashed: Schema.Boolean,
 				value: Schema.String,
+				/** Optional quiet styling for zero values. */
+				quiet: Schema.optionalKey(Schema.Boolean),
+				/** Optional secondary figure beside value (e.g. "% of bucket"). */
+				secondary: Schema.optionalKey(Schema.String),
 			}),
 		),
-		/** A closing total row under the series (the lab's stacked bar). */
+		/** A closing total row under the series (stacked charts). */
 		total: Schema.optionalKey(Schema.String),
+		/** Optional derived summary rows under the total (e.g. "vs daily avg"). */
+		summary: Schema.optionalKey(
+			Schema.Array(Schema.Struct({ label: Schema.String, value: Schema.String })),
+		),
 	},
 })
 export type ChartTooltip = typeof ChartTooltip.Type

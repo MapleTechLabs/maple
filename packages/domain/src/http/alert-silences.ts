@@ -1,4 +1,4 @@
-import { Array as Arr, Schema } from "effect"
+import { Number as Num, Array as Arr, Schema } from "effect"
 import {
 	AlertMaintenanceWindowId,
 	AlertRuleId,
@@ -10,7 +10,7 @@ import { HttpTaggedError } from "./error-policy"
 import { UNGROUPED_GROUP_KEY, type AlertGroupBy } from "./alerts"
 
 /** Longest a silence may run, so a forgotten one cannot mute a rule for good. */
-export const MAX_ALERT_SILENCE_DURATION_MS = 30 * 24 * 60 * 60_000
+export const MAX_ALERT_SILENCE_DURATION_MS = Num.multiply(Num.multiply(Num.multiply(30, 24), 60), 60_000)
 export const MAX_ALERT_SILENCE_MATCHER_VALUES = 50
 export const MAX_ALERT_SILENCE_REASON_LENGTH = 500
 
@@ -32,11 +32,13 @@ export const AlertSilenceMatchers = Schema.Struct({
 	.check(
 		Schema.makeFilter(
 			(matchers) =>
-				(matchers.ruleIds?.length ?? 0) +
-					(matchers.tags?.length ?? 0) +
-					(matchers.services?.length ?? 0) +
-					(matchers.environments?.length ?? 0) >
-					0 || "A silence needs at least one rule, tag, service or environment",
+				Num.sum(
+					Num.sum(
+						Num.sum(matchers.ruleIds?.length ?? 0, matchers.tags?.length ?? 0),
+						matchers.services?.length ?? 0,
+					),
+					matchers.environments?.length ?? 0,
+				) > 0 || "A silence needs at least one rule, tag, service or environment",
 		),
 	)
 	.annotate({ identifier: "@maple/AlertSilenceMatchers", title: "Alert Silence Matchers" })

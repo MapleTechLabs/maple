@@ -1,11 +1,11 @@
-import { Array as Arr, Option } from "effect"
+import { Number as Num, Array as Arr, Option } from "effect"
 
 // An invented week of a SaaS signup flow, the same numbers as the dashboard's
 // `/lab/product-analytics` fixtures, so the landing's funnel and paths agree with its screenshots.
 
 const MINUTE = 60_000
-const HOUR = 60 * MINUTE
-const DAY = 24 * HOUR
+const HOUR = Num.multiply(60, MINUTE)
+const DAY = Num.multiply(24, HOUR)
 
 export type FunnelStep = Readonly<{
 	name: string
@@ -22,10 +22,10 @@ export const FUNNEL: ReadonlyArray<FunnelStep> = [
 	{
 		name: "signup_completed",
 		value: 742,
-		p50Ms: 3 * MINUTE,
-		p90Ms: 24 * MINUTE,
-		sinceStartP50Ms: 3 * MINUTE,
-		sinceStartP90Ms: 24 * MINUTE,
+		p50Ms: Num.multiply(3, MINUTE),
+		p90Ms: Num.multiply(24, MINUTE),
+		sinceStartP50Ms: Num.multiply(3, MINUTE),
+		sinceStartP90Ms: Num.multiply(24, MINUTE),
 		leavers: [
 			{ name: "docs_opened", count: 210 },
 			{ name: "", count: 152 },
@@ -36,10 +36,10 @@ export const FUNNEL: ReadonlyArray<FunnelStep> = [
 	{
 		name: "onboarding_connected",
 		value: 388,
-		p50Ms: 112 * MINUTE,
-		p90Ms: 26 * HOUR,
-		sinceStartP50Ms: 2 * HOUR,
-		sinceStartP90Ms: 27 * HOUR,
+		p50Ms: Num.multiply(112, MINUTE),
+		p90Ms: Num.multiply(26, HOUR),
+		sinceStartP50Ms: Num.multiply(2, HOUR),
+		sinceStartP90Ms: Num.multiply(27, HOUR),
 		leavers: [
 			{ name: "", count: 190 },
 			{ name: "docs_opened", count: 96 },
@@ -50,10 +50,10 @@ export const FUNNEL: ReadonlyArray<FunnelStep> = [
 	{
 		name: "plan_started",
 		value: 61,
-		p50Ms: 2 * DAY + 3 * HOUR,
-		p90Ms: 6 * DAY,
-		sinceStartP50Ms: 2 * DAY + 6 * HOUR,
-		sinceStartP90Ms: 6 * DAY + 8 * HOUR,
+		p50Ms: Num.sum(Num.multiply(2, DAY), Num.multiply(3, HOUR)),
+		p90Ms: Num.multiply(6, DAY),
+		sinceStartP50Ms: Num.sum(Num.multiply(2, DAY), Num.multiply(6, HOUR)),
+		sinceStartP90Ms: Num.sum(Num.multiply(6, DAY), Num.multiply(8, HOUR)),
 		leavers: [
 			{ name: "dashboard_created", count: 140 },
 			{ name: "query_run", count: 88 },
@@ -73,7 +73,7 @@ export const biggestDrop = (
 		(best, step, index) => {
 			const previous = steps[index]?.value ?? 0
 			if (previous <= 0) return best
-			const share = 1 - step.value / previous
+			const share = Num.subtract(1, Num.divideUnsafe(step.value, previous))
 			return Option.isSome(best) && best.value.share >= share
 				? best
 				: Option.some({ name: step.name, share })
@@ -115,5 +115,5 @@ export const PATHS: ReadonlyArray<PathHop> = [
 export const pathsTotal = Arr.reduce(
 	Arr.filter(PATHS, (row) => row.hop === 1),
 	0,
-	(sum, row) => sum + row.count,
+	(sum, row) => Num.sum(sum, row.count),
 )

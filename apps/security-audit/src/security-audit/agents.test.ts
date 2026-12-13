@@ -14,7 +14,7 @@ import {
 } from "./agents"
 import type { SourceReaderApi } from "./source"
 import { AGENT_STEP } from "./workflow.run"
-import { Array as Arr, Duration, Effect, Exit, Layer, Record as Rec, Stream } from "effect"
+import { Number as Num, Array as Arr, Duration, Effect, Exit, Layer, Record as Rec, Stream } from "effect"
 import { LanguageModel } from "effect/ai"
 import type { Response } from "effect/ai"
 import * as AiModel from "effect/ai/Model"
@@ -146,7 +146,7 @@ const scriptedSequenceModel = (
 					generateText: () => Effect.die("audit agents stream; generateText is never called"),
 					streamText: () =>
 						Stream.suspend(() => {
-							const turn = turns[Math.min(calls.count, turns.length - 1)] ?? []
+							const turn = turns[Num.ReducerMin.combine(calls.count, turns.length - 1)] ?? []
 							calls.count++
 							return Stream.fromIterable(turn)
 						}),

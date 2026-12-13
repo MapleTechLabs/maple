@@ -1,5 +1,5 @@
 import type { McpToolRegistrar } from "./types"
-import { Effect, Schema, Array as Arr } from "effect"
+import { Number as Num, Effect, Schema, Array as Arr } from "effect"
 import { CurrentMcpTenant } from "../tenant"
 import { resolveActorId } from "../lib/resolve-actor"
 import * as P from "../lib/params"
@@ -44,7 +44,7 @@ export function registerTransitionErrorIssuesTool(server: McpToolRegistrar) {
 			return {
 				toState: params.to_state,
 				succeeded,
-				failed: results.length - succeeded,
+				failed: Num.subtract(results.length, succeeded),
 				results,
 				...(params.note === undefined ? undefined : { note: params.note }),
 			}

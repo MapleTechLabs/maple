@@ -11,7 +11,7 @@ import { HStack, VStack } from "@maple/views/kit/Stack"
 import { Tooltip, TooltipPortal } from "@maple/views/kit/Tooltip"
 import { Typography } from "@maple/views/kit/Typography"
 import { typographyClass } from "@maple/views/kit/typography.helpers"
-import { Array as Arr } from "effect"
+import { Number as Num, Array as Arr } from "effect"
 import { describeRuleCondition, saveIssues } from "./derive"
 import { alertsHref } from "../../../kit/alert-links"
 import { DottedLinkButton } from "../../../kit/QuietButtons"
@@ -49,7 +49,7 @@ const IssueLink = (h: H, issue: string) =>
 const ValidationSummary = (h: H, issues: ReadonlyArray<string>, isClean: boolean) => {
 	if (issues.length > 0) {
 		const visible = issues.slice(0, MAX_VISIBLE_ISSUES)
-		const hiddenCount = issues.length - visible.length
+		const hiddenCount = Num.subtract(issues.length, visible.length)
 		return HStack(h, {
 			align: "center",
 			wrap: true,
@@ -60,7 +60,7 @@ const ValidationSummary = (h: H, issues: ReadonlyArray<string>, isClean: boolean
 			Typography(h, { size: "xs", tone: "muted" }).children("Fix before saving:"),
 			...Arr.flatMap(visible, (issue, index) => [
 				IssueLink(h, issue),
-				...(index < visible.length - 1
+				...(index < Num.decrement(visible.length)
 					? [
 							Typography(h, { size: "xs", tone: "muted", className: "-ml-1.5" })
 								.attr("aria-hidden", "true")

@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest"
 import { certificateSummary, checkHealth, formatMs, formatShare, requestLine, targetLine } from "./derive"
 import { httpMonitor } from "./test-monitors"
-import { Array as Arr } from "effect"
+import { DateTime, Array as Arr } from "effect"
 
 describe("checkHealth", () => {
 	const ok = (latencyMs: number | null) => checkHealth({ total: 10, failed: 0, latencyMs }, 200)
@@ -52,7 +52,7 @@ describe("certificateSummary", () => {
 		const monitor = httpMonitor()
 		const last = monitor.state.last_check
 		if (last === null || days === null) return monitor
-		const expires_at = new Date(now + days * 86_400_000).toISOString()
+		const expires_at = DateTime.formatIso(DateTime.makeUnsafe(now + days * 86_400_000))
 		return httpMonitor({
 			state: {
 				...monitor.state,

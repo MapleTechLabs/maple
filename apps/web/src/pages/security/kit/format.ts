@@ -14,7 +14,7 @@ import {
 } from "@maple/domain/security-audit"
 import type { Tone } from "@maple/ui/lib/tone"
 import { shortId as shortDisplayId } from "@maple/ui/lib/ids"
-import { DateTime, Array as Arr, String as Str } from "effect"
+import { Number as Num, DateTime, Array as Arr, String as Str } from "effect"
 import type { LoadFailure } from "@maple/views/data/load-failure"
 
 // Labels, tones and small derivations every Security Center view shares.
@@ -113,7 +113,7 @@ export const formatUsd = (usd: number | null): string => (usd === null ? "not re
 
 /** What a run charged in AI credits so far, models and sandbox; null while it has charged nothing. */
 export const runTotalUsd = (run: Pick<SecurityAuditRun, "costUsd" | "sandboxUsd">): number | null =>
-	run.costUsd === null && run.sandboxUsd === 0 ? null : (run.costUsd ?? 0) + run.sandboxUsd
+	run.costUsd === null && run.sandboxUsd === 0 ? null : Num.sum(run.costUsd ?? 0, run.sandboxUsd)
 
 /** The engine's run id is long; the first block is what people say out loud. */
 export const shortId = (id: string): string => Str.slice(0, 8)(Str.replace(/^run[_-]/u, "")(id))
@@ -160,16 +160,16 @@ export const incompleteReasonLabel = (reason: string | null): string =>
 
 /** `1h 12m`, `3h 41m`, `48s`: how long a run has taken (or took). */
 export const formatElapsed = (ms: number): string => {
-	const seconds = Math.max(0, Math.round(ms / 1000))
+	const seconds = Num.ReducerMax.combine(0, Num.round(Num.divideUnsafe(ms, 1000), 0))
 	if (seconds < 60) return `${seconds}s`
-	const minutes = Math.floor(seconds / 60)
+	const minutes = Math.floor(Num.divideUnsafe(seconds, 60))
 	if (minutes < 60) return `${minutes}m`
-	const hours = Math.floor(minutes / 60)
-	return `${hours}h ${Str.padStart(2, "0")(String(minutes % 60))}m`
+	const hours = Math.floor(Num.divideUnsafe(minutes, 60))
+	return `${hours}h ${Str.padStart(2, "0")(String(Num.remainder(minutes, 60)))}m`
 }
 
 export const runElapsed = (run: SecurityAuditRun, nowMs: number): number =>
-	(run.finishedAt ?? nowMs) - run.startedAt
+	Num.subtract(run.finishedAt ?? nowMs, run.startedAt)
 
 /** Where a finding's code lives: the first trace step, else the first evidence line. */
 export const locationOf = (record: FindingRecord): string | null => {

@@ -5,6 +5,7 @@ import {
 	errorSpikeBaselineKey,
 	evaluateErrorSpike,
 	excludeMaintenanceHours,
+	maintenanceWindowsDropped,
 	isBaselineHourExcluded,
 	evaluateGoldenSignals,
 	evaluateLogVolume,
@@ -142,9 +143,9 @@ describe("evaluateGoldenSignals — p95 latency", () => {
 		expect(byKey(evals, "latency_p95").status).toBe("healthy")
 	})
 
-	it("breaches on a sustained 2x p95 regression", () => {
+	it("breaches on a sustained 3x p95 regression", () => {
 		const evals = evaluateGoldenSignals(
-			goldenSeries({ requestCount: 3000, errorCount: 30, p95Ms: 450 }),
+			goldenSeries({ requestCount: 3000, errorCount: 30, p95Ms: 600 }),
 			normalConfig,
 		)
 		const e = byKey(evals, "latency_p95")
@@ -160,9 +161,30 @@ describe("evaluateGoldenSignals — p95 latency", () => {
 		expect(byKey(evals, "latency_p95").severity).toBe("critical")
 	})
 
-	it("ignores a rise under 100ms however large the ratio", () => {
+	it("ignores a rise under 250ms however large the ratio", () => {
 		const evals = evaluateGoldenSignals(
-			goldenSeries({ requestCount: 3000, errorCount: 30, p95Ms: 110 }, goldenBaseline({ p95Ms: 20 })),
+			goldenSeries({ requestCount: 3000, errorCount: 30, p95Ms: 260 }, goldenBaseline({ p95Ms: 20 })),
+			normalConfig,
+		)
+		expect(byKey(evals, "latency_p95").status).toBe("healthy")
+	})
+
+	it("ignores a 2x rise at normal sensitivity", () => {
+		const evals = evaluateGoldenSignals(
+			goldenSeries({ requestCount: 3000, errorCount: 30, p95Ms: 1000 }, goldenBaseline({ p95Ms: 500 })),
+			normalConfig,
+		)
+		expect(byKey(evals, "latency_p95").status).toBe("healthy")
+	})
+
+	it("does not flag a p95 a baseline window already came close to", () => {
+		// Heavy tails: one slow window in the week makes 800 ms ordinary, though the median is 200 ms.
+		const baseline = [
+			...goldenBaseline().slice(0, 20),
+			{ requestCount: 6000, errorCount: 60, p95Ms: 900 },
+		]
+		const evals = evaluateGoldenSignals(
+			goldenSeries({ requestCount: 3000, errorCount: 30, p95Ms: 800 }, baseline),
 			normalConfig,
 		)
 		expect(byKey(evals, "latency_p95").status).toBe("healthy")
@@ -172,7 +194,7 @@ describe("evaluateGoldenSignals — p95 latency", () => {
 		const e = byKey(
 			evaluateGoldenSignals(
 				goldenSeries(
-					{ requestCount: 3000, errorCount: 30, p95Ms: 300 },
+					{ requestCount: 3000, errorCount: 30, p95Ms: 350 },
 					goldenBaseline({ p95Ms: 50 }),
 				),
 				normalConfig,
@@ -224,6 +246,35 @@ describe("evaluateGoldenSignals — throughput", () => {
 			)
 			expect(byKey(evals, "throughput").status).toBe("healthy")
 		}
+	})
+
+	it("needs traffic in every baseline window", () => {
+		const evals = evaluateGoldenSignals(
+			goldenSeries({ requestCount: 0, errorCount: 0, p95Ms: 0 }, goldenBaseline().slice(0, 20)),
+			normalConfig,
+		)
+		expect(byKey(evals, "throughput").status).toBe("healthy")
+	})
+
+	it("counts windows dropped for maintenance as covered", () => {
+		const evals = evaluateGoldenSignals(
+			{
+				...goldenSeries({ requestCount: 0, errorCount: 0, p95Ms: 0 }, goldenBaseline().slice(0, 19)),
+				maintenanceWindows: 2,
+			},
+			normalConfig,
+		)
+		expect(byKey(evals, "throughput").status).toBe("breached")
+	})
+
+	it("stays healthy above half the quietest baseline window", () => {
+		// A usage-driven lull: one window this week ran at 1/min, so 0.67/min is not an outage.
+		const baseline = [...goldenBaseline().slice(0, 20), { requestCount: 60, errorCount: 0, p95Ms: 200 }]
+		const evals = evaluateGoldenSignals(
+			goldenSeries({ requestCount: 40, errorCount: 0, p95Ms: 200 }, baseline),
+			normalConfig,
+		)
+		expect(byKey(evals, "throughput").status).toBe("healthy")
 	})
 
 	it("does not treat an intermittent baseline as an always-on service", () => {
@@ -320,6 +371,30 @@ describe("evaluateErrorSpike", () => {
 		expect(e.status).toBe("breached")
 	})
 
+	it("averages a young fingerprint over the hours its baseline covers, not the whole week", () => {
+		// 60 per half hour for the 48 half hours since its first event: steady, not a spike.
+		const firstHourMs = nowMs - 48 * 30 * 60 * 1000
+		const e = evaluateErrorSpike(observation(60), { totalCount: 60 * 48, firstHourMs }, spikeConfig)
+		expect(e.baselineMedian).toBe(60)
+		expect(e.status).toBe("healthy")
+		// The same history read over a whole week would have breached.
+		expect(evaluateErrorSpike(observation(60), { totalCount: 60 * 48 }, spikeConfig).status).toBe(
+			"breached",
+		)
+	})
+
+	it("spans the warehouse history even when the issue is younger than it", () => {
+		// A week of 100 per half hour under an issue a 1-day bootstrap created: still a 100 baseline.
+		const dayOldIssue = new Map([["fp1", nowMs - 25 * 60 * 60 * 1000]])
+		const e = evaluateErrorSpike(
+			observation(500),
+			{ totalCount: 33_600, firstHourMs: nowMs - 7 * 24 * 60 * 60 * 1000 },
+			{ ...spikeConfig, issueFirstSeenAt: dayOldIssue },
+		)
+		expect(e.baselineMedian).toBe(100)
+		expect(e.status).toBe("breached")
+	})
+
 	it("needs 20 occurrences in the window before it can open", () => {
 		expect(evaluateErrorSpike(observation(8), { totalCount: 10 }, spikeConfig).status).toBe("skipped")
 		expect(evaluateErrorSpike(observation(15), { totalCount: 10 }, spikeConfig).status).toBe("skipped")
@@ -401,6 +476,16 @@ describe("rekeyedErrorSpikeBaselines", () => {
 		]),
 		nowMs,
 	}
+	it("starts a re-keyed baseline at its earliest predecessor's first hour", () => {
+		const weekAgo = nowMs - 7 * 24 * 60 * 60 * 1000
+		const rows = [
+			{ ...row("old", 33_400), firstHourMs: weekAgo },
+			{ ...row("new", 200), firstHourMs: nowMs - 60 * 60 * 1000 },
+		]
+		const baselines = rekeyedErrorSpikeBaselines([observed("new", 100)], rows, previousByHash)
+		expect(baselineOf(baselines, "new")).toEqual({ totalCount: 33_600, firstHourMs: weekAgo })
+	})
+
 	const evaluate = (count: number) => {
 		const observation = observed("new", count)
 		const baselines = rekeyedErrorSpikeBaselines([observation], rekeyedRows, previousByHash)
@@ -625,7 +710,7 @@ describe("windowBaseline", () => {
 })
 
 describe("latency baseline across hours with different distributions", () => {
-	it("keeps each window's p95 a real hourly p95, so a 2x regression still breaches", () => {
+	it("keeps each window's p95 a real hourly p95, so a clear regression still breaches", () => {
 		// Every previous day: 100 ms at 08:00 and 09:00, 1,000 ms at 10:00 and 11:00. At 10:30 the
 		// windows' true p95s are about 100, 1,000 and 1,000 ms; averaging would invent 550 ms samples.
 		const now = Date.parse("2026-11-10T10:30:00Z")
@@ -652,7 +737,7 @@ describe("latency baseline across hours with different distributions", () => {
 				{
 					serviceName: "api",
 					deploymentEnv: "production",
-					current: { requestCount: 6000, errorCount: 0, p95Ms: 2000 },
+					current: { requestCount: 6000, errorCount: 0, p95Ms: 2500 },
 					baseline: all,
 					sameTime,
 				},
@@ -661,6 +746,28 @@ describe("latency baseline across hours with different distributions", () => {
 			"latency_p95",
 		)
 		expect(e.status).toBe("breached")
+	})
+})
+
+describe("maintenanceWindowsDropped", () => {
+	it("counts the baseline windows one excluded hour removes", () => {
+		const HOUR = 60 * 60 * 1000
+		const now = Date.parse("2026-11-10T10:30:00Z")
+		const hourStart = Math.floor(now / HOUR) * HOUR
+		const all = new Map(Arr.map(Arr.range(1, 8 * 24), (h) => [hourStart - h * HOUR, 1] as const))
+		const maintenance = hourStart - 24 * HOUR
+		const kept = excludeMaintenanceHours(
+			Arr.map([...all.keys()], (hourMs) => ({
+				hourMs,
+				serviceName: "api",
+				deploymentEnv: "production",
+			})),
+			[{ covers: () => true, ranges: [{ startsAtMs: maintenance, endsAtMs: maintenance + HOUR }] }],
+		)
+		const keptHours = new Map(Arr.map(kept, (row) => [row.hourMs, 1] as const))
+		expect(windowBaseline(all, now, (a) => a).all.length).toBe(21)
+		expect(maintenanceWindowsDropped(all, keptHours, now)).toBe(2)
+		expect(maintenanceWindowsDropped(all, all, now)).toBe(0)
 	})
 })
 

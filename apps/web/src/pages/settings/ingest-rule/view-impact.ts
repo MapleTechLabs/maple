@@ -3,7 +3,7 @@
 import type { V2IngestRule, V2IngestRuleStats } from "@maple/domain/http/v2"
 import { formatNumber, formatStorageBytes } from "@maple/ui/lib/format"
 import { SettingsSection } from "../../../kit/SettingsSection"
-import { Array as Arr, Option } from "effect"
+import { Number as Num, Array as Arr, Option } from "effect"
 import {
 	bucketed,
 	type Effect,
@@ -41,7 +41,7 @@ const WINDOW_LABELS = { "24h": "last 24 hours", "7d": "last 7 days" } as const s
 const ZERO: RuleCounts = { matched: 0, dropped: 0, dropped_bytes: 0, redacted_values: 0 }
 
 const percent = (part: number, whole: number): string =>
-	whole > 0 ? `${Math.round((part / whole) * 100)}%` : "0%"
+	whole > 0 ? `${Num.round(Num.multiply(Num.divideUnsafe(part, whole), 100), 0)}%` : "0%"
 
 interface Tile {
 	readonly label: string
@@ -123,7 +123,7 @@ const signalRows = (h: H, rule: V2IngestRule, effect: Effect, totals: Totals) =>
 						Typography(h, { size: "ui", weight: "medium" }).children(SIGNAL_LABELS[entry.signal]),
 						Meter(h, {
 							value: effectCount(effect, entry),
-							max: Math.max(effectCount(effect, totals), 1),
+							max: Num.ReducerMax.combine(effectCount(effect, totals), 1),
 							tone: "live",
 							label: `${SIGNAL_LABELS[entry.signal]}: share of the rule's ${EFFECT_UNITS[effect]}`,
 							className: "col-span-2 h-1.5 max-sm:order-last sm:col-span-1",
@@ -169,7 +169,7 @@ const body = (h: H, v: V, rule: V2IngestRule, stats: V2IngestRuleStats) => {
 		),
 		IMPACT_BAR_HOURS[v.model.impactWindow],
 	)
-	const peak = Arr.reduce(bars, 0, (max, value) => Math.max(max, value))
+	const peak = Arr.reduce(bars, 0, (max, value) => Num.ReducerMax.combine(max, value))
 	const side = sideTiles(effect, totals, peak, perBar)
 	return VStack(h, { gap: "6", className: "px-4 pb-4" }).children(
 		h.div

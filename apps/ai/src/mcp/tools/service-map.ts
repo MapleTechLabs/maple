@@ -4,14 +4,14 @@ import { formatNumber, formatDurationFromMs, formatPercent } from "../lib/format
 import { toMcpQueryError } from "../lib/map-warehouse-error"
 import * as P from "../lib/params"
 import { doc } from "../lib/tool-doc"
-import { Effect, Schema, Array as Arr } from "effect"
+import { Number as Num, Effect, Schema, Array as Arr } from "effect"
 import { serviceMap } from "@maple/query-engine/observability"
 import { provideWarehouseExecutorFromTenant } from "@maple/backend/services/warehouse/WarehouseQueryService"
 
 const WINDOW = P.timeWindow({ defaultHours: 6 })
 
 const errorRateOf = (edge: { readonly callCount: number; readonly errorCount: number }): number =>
-	edge.callCount > 0 ? edge.errorCount / edge.callCount : 0
+	edge.callCount > 0 ? Num.divideUnsafe(edge.errorCount, edge.callCount) : 0
 
 export function registerServiceMapTool(server: McpToolRegistrar) {
 	server.define({
@@ -81,7 +81,7 @@ export function registerServiceMapTool(server: McpToolRegistrar) {
 				Arr.map(output.edges, (e) => ({ service: e.targetService, errorRate: errorRateOf(e) })),
 				(e) => e.errorRate > 0.01,
 			)
-				.sort((a, b) => b.errorRate - a.errorRate)
+				.sort((a, b) => Num.subtract(b.errorRate, a.errorRate))
 				.slice(0, 2)
 			return {
 				title: "Service Map",

@@ -14,7 +14,7 @@ import { Skeleton, SkeletonSlowNote } from "@maple/views/kit/Skeleton"
 import { HStack, VStack } from "@maple/views/kit/Stack"
 import { Typography } from "@maple/views/kit/Typography"
 import { typographyClass } from "@maple/views/kit/typography.helpers"
-import { Array as Arr, String as Str } from "effect"
+import { Number as Num, Array as Arr, String as Str } from "effect"
 import { AppRoute, hrefOf } from "../../../route"
 import { RelativeTime } from "../../../kit/RelativeTime"
 import { displayName, type ListDashboard } from "./data"
@@ -42,7 +42,7 @@ const MAX_ROW_TAGS = 3
 const RowTags = (h: H, tags: ReadonlyArray<string>) => {
 	if (tags.length === 0) return null
 	const shown = tags.slice(0, MAX_ROW_TAGS)
-	const overflow = tags.length - shown.length
+	const overflow = Num.subtract(tags.length, shown.length)
 	return HStack(h, {
 		gap: "1",
 		align: "center",
@@ -208,7 +208,7 @@ export const ListSkeleton = (h: H) =>
 					className:
 						"h-13 border-b border-border last:border-b-0 animate-tile-in motion-reduce:animate-none",
 				})
-					.attrs({ style: `animation-delay: ${index * 40}ms` })
+					.attrs({ style: `animation-delay: ${Num.multiply(index, 40)}ms` })
 					.children(
 						h.span.class("w-0.5 shrink-0"),
 						ghost(h, "ml-3 size-5.5 shrink-0 rounded-sm"),

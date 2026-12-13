@@ -1,4 +1,4 @@
-import { Array as Arr, Option, String as Str } from "effect"
+import { Number as Num, DateTime, Array as Arr, Option, String as Str } from "effect"
 /**
  * Chart rendering with no DOM, no React and no chart library — for images that
  * are rasterised server-side and pasted into Slack, Discord or an email.
@@ -178,8 +178,10 @@ const round = (n: number, digits = 1): string => {
 	// reading "0.01%". Below that floor, decimals are added until the first
 	// significant digit shows, capped so a denormal cannot mint a 300-character
 	// label.
-	if (abs !== 0 && abs <= 0.5 / 10 ** digits) {
-		return String(Number(n.toFixed(Math.min(MAX_DIGITS, Math.ceil(-Math.log10(abs)) + 1))))
+	if (abs !== 0 && abs <= Num.divideUnsafe(0.5, 10 ** digits)) {
+		return String(
+			Number(n.toFixed(Num.ReducerMin.combine(MAX_DIGITS, Num.increment(Math.ceil(-Math.log10(abs)))))),
+		)
 	}
 	const s = n.toFixed(digits)
 	return Str.endsWith(".0")(s) ? Str.slice(0, -2)(s) : s
@@ -200,22 +202,22 @@ export function formatValue(value: number, unit: ChartUnit, digits?: number): st
 			// and `4%` rather than as `0.00%` under them.
 			return `${round(value, digits ?? (value !== 0 && Math.abs(value) < 1 ? 2 : 1))}%`
 		case "duration_ms":
-			if (Math.abs(value) >= 60_000) return `${round(value / 60_000, digits)} min`
-			if (Math.abs(value) >= 1000) return `${round(value / 1000, digits)} s`
+			if (Math.abs(value) >= 60_000) return `${round(Num.divideUnsafe(value, 60_000), digits)} min`
+			if (Math.abs(value) >= 1000) return `${round(Num.divideUnsafe(value, 1000), digits)} s`
 			return `${round(value, digits)} ms`
 		case "bytes": {
 			const abs = Math.abs(value)
-			if (abs >= 1024 ** 3) return `${round(value / 1024 ** 3, digits)} GiB`
-			if (abs >= 1024 ** 2) return `${round(value / 1024 ** 2, digits)} MiB`
-			if (abs >= 1024) return `${round(value / 1024, digits)} KiB`
+			if (abs >= 1024 ** 3) return `${round(Num.divideUnsafe(value, 1024 ** 3), digits)} GiB`
+			if (abs >= 1024 ** 2) return `${round(Num.divideUnsafe(value, 1024 ** 2), digits)} MiB`
+			if (abs >= 1024) return `${round(Num.divideUnsafe(value, 1024), digits)} KiB`
 			return `${round(value, digits)} B`
 		}
 		case "requests_per_sec":
 			return `${formatValue(value, "number", digits)}/s`
 		case "number": {
 			const abs = Math.abs(value)
-			if (abs >= 1_000_000) return `${round(value / 1_000_000, digits)}M`
-			if (abs >= 1000) return `${round(value / 1000, digits)}k`
+			if (abs >= 1_000_000) return `${round(Num.divideUnsafe(value, 1_000_000), digits)}M`
+			if (abs >= 1000) return `${round(Num.divideUnsafe(value, 1000), digits)}k`
 			return round(value, digits ?? (abs < 10 && !Number.isInteger(value) ? 1 : 0))
 		}
 	}
@@ -224,30 +226,30 @@ export function formatValue(value: number, unit: ChartUnit, digits?: number): st
 const pad2 = (n: number): string => Str.padStart(2, "0")(String(n))
 
 export function formatTimestamp(ms: number, rangeMs: number): string {
-	const d = new Date(ms)
+	const d = DateTime.toDateUtc(DateTime.makeUnsafe(ms))
 	const hhmm = `${pad2(d.getUTCHours())}:${pad2(d.getUTCMinutes())}`
-	if (rangeMs <= 36 * 3_600_000) return hhmm
-	return `${d.getUTCMonth() + 1}/${d.getUTCDate()} ${hhmm}`
+	if (rangeMs <= Num.multiply(36, 3_600_000)) return hhmm
+	return `${Num.increment(d.getUTCMonth())}/${d.getUTCDate()} ${hhmm}`
 }
 
 /** "Nice" tick values covering [0|min, max] — the grid, and the y domain. */
 export function niceTicks(min: number, max: number, count = 4): number[] {
-	const lo = Math.min(0, min)
-	const hi = max <= lo ? lo + 1 : max
-	const rawStep = (hi - lo) / count
+	const lo = Num.ReducerMin.combine(0, min)
+	const hi = max <= lo ? Num.increment(lo) : max
+	const rawStep = Num.divideUnsafe(Num.subtract(hi, lo), count)
 	const mag = 10 ** Math.floor(Math.log10(rawStep))
 	const step = Option.getOrElse(
 		Arr.findFirst(
-			Arr.map([1, 2, 2.5, 5, 10], (m) => m * mag),
+			Arr.map([1, 2, 2.5, 5, 10], (m) => Num.multiply(m, mag)),
 			(s) => s >= rawStep,
 		),
-		() => 10 * mag,
+		() => Num.multiply(10, mag),
 	)
 	const ticks: number[] = []
-	const start = Math.floor(lo / step) * step
-	const end = Math.ceil(hi / step) * step
-	for (let t = start; t <= end + step * 1e-9; t += step) {
-		ticks.push(Math.abs(t) < step * 1e-9 ? 0 : t)
+	const start = Num.multiply(Math.floor(Num.divideUnsafe(lo, step)), step)
+	const end = Num.multiply(Math.ceil(Num.divideUnsafe(hi, step)), step)
+	for (let t = start; t <= Num.sum(end, Num.multiply(step, 1e-9)); t = Num.sum(t, step)) {
+		ticks.push(Math.abs(t) < Num.multiply(step, 1e-9) ? 0 : t)
 	}
 	return ticks
 }
@@ -276,7 +278,7 @@ const AXIS_LABELS = 4
  * themselves are the test: widen until they differ.
  */
 const axisDigits = (ticks: ReadonlyArray<number>, unit: ChartUnit): number => {
-	for (let digits = 0; digits < MAX_DIGITS; digits += 1) {
+	for (let digits = 0; digits < MAX_DIGITS; digits = Num.increment(digits)) {
 		const labels = Arr.map(ticks, (tick) => formatValue(tick, unit, digits))
 		if (new Set(labels).size === labels.length) return digits
 	}
@@ -285,8 +287,11 @@ const axisDigits = (ticks: ReadonlyArray<number>, unit: ChartUnit): number => {
 
 /** The grid ticks that get a label: every one, thinned to {@link AXIS_LABELS}. */
 const labelledTicks = (ticks: ReadonlyArray<number>): ReadonlyArray<number> => {
-	const stride = Math.max(1, Math.ceil((ticks.length - 1) / (AXIS_LABELS - 1)))
-	const kept = Arr.filter(ticks, (_, index) => index % stride === 0)
+	const stride = Num.ReducerMax.combine(
+		1,
+		Math.ceil(Num.divideUnsafe(Num.decrement(ticks.length), Num.decrement(AXIS_LABELS))),
+	)
+	const kept = Arr.filter(ticks, (_, index) => Num.remainder(index, stride) === 0)
 	const top = ticks.at(-1)
 	// The top of the domain is the one tick a reader needs most; the stride only
 	// lands on it when it divides evenly.
@@ -303,16 +308,16 @@ const labelledTicks = (ticks: ReadonlyArray<number>): ReadonlyArray<number> => {
 const timeAxis = (tMin: number, tMax: number, tRange: number): ReadonlyArray<TimeLabel> => {
 	const count = tMax === tMin ? 1 : AXIS_LABELS
 	const labels: Array<TimeLabel> = []
-	for (let i = 0; i < count; i += 1) {
-		const xFraction = count === 1 ? 0 : i / (count - 1)
-		const text = formatTimestamp(tMin + xFraction * (tMax - tMin), tRange)
+	for (let i = 0; i < count; i = Num.increment(i)) {
+		const xFraction = count === 1 ? 0 : Num.divideUnsafe(i, Num.decrement(count))
+		const text = formatTimestamp(Num.sum(tMin, Num.multiply(xFraction, Num.subtract(tMax, tMin))), tRange)
 		if (labels.at(-1)?.text !== text) {
 			labels.push({ text, xFraction })
 			continue
 		}
 		// A repeat slides right rather than being dropped where it stands, so the
 		// label that ends the axis is always the one at the end of the range.
-		if (i === count - 1) labels[labels.length - 1] = { text, xFraction }
+		if (i === Num.decrement(count)) labels[Num.decrement(labels.length)] = { text, xFraction }
 	}
 	const last = labels.at(-1)
 	if (last === undefined) return labels
@@ -320,7 +325,7 @@ const timeAxis = (tMin: number, tMax: number, tRange: number): ReadonlyArray<Tim
 	// names no end — there is one time on the chart — so it sits at the left,
 	// where the first label always does, whether it got there by collapse or by
 	// the series holding a single instant.
-	labels[labels.length - 1] = {
+	labels[Num.decrement(labels.length)] = {
 		text: `${last.text} UTC`,
 		xFraction: labels.length === 1 ? 0 : last.xFraction,
 	}
@@ -343,17 +348,17 @@ export function downsample(
 	breachSide: BreachSide = "above",
 ): ReadonlyArray<ChartPoint> {
 	if (points.length <= max || max < 3) return points
-	const sorted = [...points].sort((a, b) => a[0] - b[0])
+	const sorted = [...points].sort((a, b) => Num.subtract(a[0], b[0]))
 	const first = sorted[0]
 	const last = sorted.at(-1)
 	// `points.length <= max` returned above and `max >= 3`, so both ends exist.
 	if (first === undefined || last === undefined) return points
 	const inner = sorted.slice(1, -1)
-	const buckets = max - 2
-	const size = Math.ceil(inner.length / buckets)
+	const buckets = Num.subtract(max, 2)
+	const size = Math.ceil(Num.divideUnsafe(inner.length, buckets))
 	const kept: ChartPoint[] = [first]
-	for (let i = 0; i < inner.length; i += size) {
-		const slice = inner.slice(i, i + size)
+	for (let i = 0; i < inner.length; i = Num.sum(i, size)) {
+		const slice = inner.slice(i, Num.sum(i, size))
 		if (!Arr.isReadonlyArrayNonEmpty(slice)) continue
 		const pick = Arr.reduce(slice, Arr.headNonEmpty(slice), (best, p) =>
 			breachSide === "below" ? (p[1] < best[1] ? p : best) : p[1] > best[1] ? p : best,
@@ -375,15 +380,25 @@ interface PlotScales {
 }
 
 const plotScales = (domain: ReadonlyArray<number>, tMin: number, tRange: number): PlotScales => {
-	const ticks = niceTicks(Math.min(...domain), Math.max(...domain))
+	const ticks = niceTicks(Num.ReducerMin.combineAll(domain), Num.ReducerMax.combineAll(domain))
 	// `niceTicks` always returns at least a `[min, max]` pair.
 	const yMin = ticks[0] ?? 0
 	const yMax = ticks.at(-1) ?? yMin
-	const plotW = PLOT_WIDTH - PLOT_PAD * 2
-	const plotH = PLOT_HEIGHT - PLOT_PAD * 2
+	const plotW = Num.subtract(PLOT_WIDTH, Num.multiply(PLOT_PAD, 2))
+	const plotH = Num.subtract(PLOT_HEIGHT, Num.multiply(PLOT_PAD, 2))
 	return {
-		x: (t) => PLOT_PAD + ((t - tMin) / tRange) * plotW,
-		y: (v) => PLOT_PAD + plotH - ((v - yMin) / Math.max(1e-9, yMax - yMin)) * plotH,
+		x: (t) => Num.sum(PLOT_PAD, Num.multiply(Num.divideUnsafe(Num.subtract(t, tMin), tRange), plotW)),
+		y: (v) =>
+			Num.subtract(
+				Num.sum(PLOT_PAD, plotH),
+				Num.multiply(
+					Num.divideUnsafe(
+						Num.subtract(v, yMin),
+						Num.ReducerMax.combine(1e-9, Num.subtract(yMax, yMin)),
+					),
+					plotH,
+				),
+			),
 		ticks,
 		yMin,
 		plotW,
@@ -396,7 +411,7 @@ const SVG_OPEN = [
 	// Card canvas: --radius 8px + hairline --border, like a dashboard widget. A
 	// chat client composes PNGs on light and dark backdrops alike; the border
 	// keeps the card edge legible on both.
-	`<rect x="0.5" y="0.5" width="${PLOT_WIDTH - 1}" height="${PLOT_HEIGHT - 1}" rx="8" fill="${COLORS.surface}" stroke="${COLORS.border}"/>`,
+	`<rect x="0.5" y="0.5" width="${Num.decrement(PLOT_WIDTH)}" height="${Num.decrement(PLOT_HEIGHT)}" rx="8" fill="${COLORS.surface}" stroke="${COLORS.border}"/>`,
 ] as const
 
 /**
@@ -415,7 +430,7 @@ const gridLines = (scales: PlotScales): ReadonlyArray<string> =>
 	Arr.map(scales.ticks, (tick) => {
 		const ty = scales.y(tick)
 		const isBaseline = tick === scales.yMin
-		return `<line x1="${PLOT_PAD}" y1="${ty}" x2="${PLOT_WIDTH - PLOT_PAD}" y2="${ty}" stroke="${COLORS.border}"${isBaseline ? "" : ' stroke-opacity="0.5"'} stroke-width="1"/>`
+		return `<line x1="${PLOT_PAD}" y1="${ty}" x2="${Num.subtract(PLOT_WIDTH, PLOT_PAD)}" y2="${ty}" stroke="${COLORS.border}"${isBaseline ? "" : ' stroke-opacity="0.5"'} stroke-width="1"/>`
 	})
 
 /**
@@ -435,16 +450,22 @@ const barMarks = (
 	scales: PlotScales,
 	placement: BarPlacement,
 ): ReadonlyArray<string> => {
-	const slot = scales.plotW / placement.slots
-	const band = slot / placement.bands
-	const barW = Math.max(1, Math.min(band - 2, 40))
+	const slot = Num.divideUnsafe(scales.plotW, placement.slots)
+	const band = Num.divideUnsafe(slot, placement.bands)
+	const barW = Num.ReducerMax.combine(1, Num.ReducerMin.combine(Num.subtract(band, 2), 40))
 	const baseline = scales.y(scales.yMin)
 	return Arr.map(bars, ({ slot: index, value }) => {
-		const bx = PLOT_PAD + slot * index + band * (placement.band + 0.5) - barW / 2
-		const by = scales.y(Math.max(value, scales.yMin))
-		const bh = Math.max(1, baseline - by)
-		const r = Math.min(4, barW / 2, bh)
-		return `<path d="M ${bx.toFixed(1)} ${(by + bh).toFixed(1)} V ${(by + r).toFixed(1)} Q ${bx.toFixed(1)} ${by.toFixed(1)} ${(bx + r).toFixed(1)} ${by.toFixed(1)} H ${(bx + barW - r).toFixed(1)} Q ${(bx + barW).toFixed(1)} ${by.toFixed(1)} ${(bx + barW).toFixed(1)} ${(by + r).toFixed(1)} V ${(by + bh).toFixed(1)} Z" fill="${color}"/>`
+		const bx = Num.subtract(
+			Num.sum(
+				Num.sum(PLOT_PAD, Num.multiply(slot, index)),
+				Num.multiply(band, Num.sum(placement.band, 0.5)),
+			),
+			Num.divideUnsafe(barW, 2),
+		)
+		const by = scales.y(Num.ReducerMax.combine(value, scales.yMin))
+		const bh = Num.ReducerMax.combine(1, Num.subtract(baseline, by))
+		const r = Num.ReducerMin.combineAll([4, Num.divideUnsafe(barW, 2), bh])
+		return `<path d="M ${bx.toFixed(1)} ${Num.sum(by, bh).toFixed(1)} V ${Num.sum(by, r).toFixed(1)} Q ${bx.toFixed(1)} ${by.toFixed(1)} ${Num.sum(bx, r).toFixed(1)} ${by.toFixed(1)} H ${Num.subtract(Num.sum(bx, barW), r).toFixed(1)} Q ${Num.sum(bx, barW).toFixed(1)} ${by.toFixed(1)} ${Num.sum(bx, barW).toFixed(1)} ${Num.sum(by, r).toFixed(1)} V ${Num.sum(by, bh).toFixed(1)} Z" fill="${color}"/>`
 	})
 }
 
@@ -490,7 +511,7 @@ const lineMarks = (
 	]
 }
 
-const byTime = (a: ChartPoint, b: ChartPoint): number => a[0] - b[0]
+const byTime = (a: ChartPoint, b: ChartPoint): number => Num.subtract(a[0], b[0])
 
 /**
  * A chart as an SVG string, plus the type the caller has to draw.
@@ -520,10 +541,10 @@ export function renderChartSvg(spec: ChartSpec): ChartRender {
 				name: series.name,
 				points,
 				latest: last[1],
-				peak: Arr.reduce(points, 0, (max, [, v]) => Math.max(max, Math.abs(v))),
+				peak: Arr.reduce(points, 0, (max, [, v]) => Num.ReducerMax.combine(max, Math.abs(v))),
 			},
 		]
-	}).sort((a, b) => b.peak - a.peak)
+	}).sort((a, b) => Num.subtract(b.peak, a.peak))
 
 	const drawn = Arr.map(ranked.slice(0, MAX_PLOT_SERIES), (series, index) => ({
 		...series,
@@ -532,9 +553,9 @@ export function renderChartSvg(spec: ChartSpec): ChartRender {
 	if (drawn.length === 0) throw new Error("renderChartSvg needs at least one data point.")
 
 	const times = Arr.flatMap(drawn, (series) => Arr.map(series.points, (point) => point[0]))
-	const tMin = Math.min(...times)
-	const tMax = Math.max(...times)
-	const tRange = Math.max(1, tMax - tMin)
+	const tMin = Num.ReducerMin.combineAll(times)
+	const tMax = Num.ReducerMax.combineAll(times)
+	const tRange = Num.ReducerMax.combine(1, Num.subtract(tMax, tMin))
 	// The threshold joins the domain so its rule is always on the canvas — a
 	// chart whose breach line sits off the top edge is worse than no chart.
 	const values = Arr.flatMap(drawn, (series) => Arr.map(series.points, (point) => point[1]))
@@ -542,7 +563,7 @@ export function renderChartSvg(spec: ChartSpec): ChartRender {
 
 	// Bars stand side by side inside one bucket, so every series has to agree on
 	// what the buckets are — the union of the times drawn, left to right.
-	const buckets = [...new Set(times)].sort((a, b) => a - b)
+	const buckets = [...new Set(times)].sort((a, b) => Num.subtract(a, b))
 	const slotOf = new Map(Arr.map(buckets, (time, index) => [time, index]))
 
 	const parts: string[] = [...SVG_OPEN]
@@ -565,7 +586,9 @@ export function renderChartSvg(spec: ChartSpec): ChartRender {
 		const ty = scales.y(threshold)
 		const bandTop = breachSide === "above" ? PLOT_PAD : ty
 		const bandHeight =
-			breachSide === "above" ? Math.max(0, ty - PLOT_PAD) : Math.max(0, PLOT_PAD + scales.plotH - ty)
+			breachSide === "above"
+				? Num.ReducerMax.combine(0, Num.subtract(ty, PLOT_PAD))
+				: Num.ReducerMax.combine(0, Num.subtract(Num.sum(PLOT_PAD, scales.plotH), ty))
 		if (bandHeight > 0) {
 			parts.push(
 				`<rect x="${PLOT_PAD}" y="${bandTop.toFixed(1)}" width="${scales.plotW}" height="${bandHeight.toFixed(1)}" fill="${COLORS.danger}" fill-opacity="0.06"/>`,
@@ -595,7 +618,7 @@ export function renderChartSvg(spec: ChartSpec): ChartRender {
 	if (threshold !== null) {
 		const ty = scales.y(threshold)
 		parts.push(
-			`<line x1="${PLOT_PAD}" y1="${ty.toFixed(1)}" x2="${PLOT_WIDTH - PLOT_PAD}" y2="${ty.toFixed(1)}" stroke="${COLORS.danger}" stroke-width="1.5" stroke-dasharray="6 4"/>`,
+			`<line x1="${PLOT_PAD}" y1="${ty.toFixed(1)}" x2="${Num.subtract(PLOT_WIDTH, PLOT_PAD)}" y2="${ty.toFixed(1)}" stroke="${COLORS.danger}" stroke-width="1.5" stroke-dasharray="6 4"/>`,
 		)
 	}
 
@@ -608,7 +631,7 @@ export function renderChartSvg(spec: ChartSpec): ChartRender {
 	const digits = axisDigits(ticks, spec.unit)
 	const yAxis = Arr.map(ticks, (tick) => ({
 		text: formatValue(tick, spec.unit, digits),
-		yFraction: (scales.y(tick) - PLOT_PAD) / scales.plotH,
+		yFraction: Num.divideUnsafe(Num.subtract(scales.y(tick), PLOT_PAD), scales.plotH),
 	})).reverse()
 
 	return {
@@ -618,13 +641,16 @@ export function renderChartSvg(spec: ChartSpec): ChartRender {
 			color: series.color,
 			latest: formatValue(series.latest, spec.unit),
 		})),
-		hidden: ranked.length - drawn.length,
+		hidden: Num.subtract(ranked.length, drawn.length),
 		threshold:
 			threshold === null
 				? null
 				: {
 						text: formatValue(threshold, spec.unit),
-						yFraction: (scales.y(threshold) - PLOT_PAD) / scales.plotH,
+						yFraction: Num.divideUnsafe(
+							Num.subtract(scales.y(threshold), PLOT_PAD),
+							scales.plotH,
+						),
 					},
 		yAxis,
 		xAxis: timeAxis(tMin, tMax, tRange),
@@ -642,20 +668,33 @@ const SPARK_LEVELS = ["▁", "▂", "▃", "▄", "▅", "▆", "▇", "█"] as
 export function sparkline(values: readonly number[], maxBuckets = 24): string {
 	if (values.length === 0) return ""
 	const buckets: number[] = []
-	const size = Math.ceil(values.length / maxBuckets)
-	for (let i = 0; i < values.length; i += size) {
-		const slice = values.slice(i, i + size)
-		buckets.push(Arr.reduce(slice, 0, (a, b) => a + b) / slice.length)
+	const size = Math.ceil(Num.divideUnsafe(values.length, maxBuckets))
+	for (let i = 0; i < values.length; i = Num.sum(i, size)) {
+		const slice = values.slice(i, Num.sum(i, size))
+		buckets.push(
+			Num.divideUnsafe(
+				Arr.reduce(slice, 0, (a, b) => Num.sum(a, b)),
+				slice.length,
+			),
+		)
 	}
-	const min = Math.min(...buckets)
-	const max = Math.max(...buckets)
-	const range = max - min
+	const min = Num.ReducerMin.combineAll(buckets)
+	const max = Num.ReducerMax.combineAll(buckets)
+	const range = Num.subtract(max, min)
 	return Arr.join(
 		Arr.map(buckets, (v) => {
 			const idx =
 				range === 0
 					? 3
-					: Math.min(SPARK_LEVELS.length - 1, Math.floor(((v - min) / range) * SPARK_LEVELS.length))
+					: Num.ReducerMin.combine(
+							Num.decrement(SPARK_LEVELS.length),
+							Math.floor(
+								Num.multiply(
+									Num.divideUnsafe(Num.subtract(v, min), range),
+									SPARK_LEVELS.length,
+								),
+							),
+						)
 			return SPARK_LEVELS[idx] ?? ""
 		}),
 		"",

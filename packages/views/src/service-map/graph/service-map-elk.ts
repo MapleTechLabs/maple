@@ -10,7 +10,7 @@ import {
 	type ServiceEdgeData,
 	type ServiceNodeData,
 } from "./service-map-utils"
-import { Array as Arr } from "effect"
+import { Number as Num, Array as Arr } from "effect"
 
 export type { PreviousPositions }
 
@@ -102,7 +102,7 @@ function seedablePositions(
 		const at = previous.get(node.id)
 		if (at) known.set(node.id, at)
 	}
-	return known.size / nodes.length >= MIN_SEED_COVERAGE ? known : undefined
+	return Num.divideUnsafe(known.size, nodes.length) >= MIN_SEED_COVERAGE ? known : undefined
 }
 
 /**
@@ -143,6 +143,14 @@ export function buildElkGraph(
 		return at ? { ...base, x: at.x, y: at.y } : base
 	}
 
+	// Compound nodes run their own layered layout. Without these options a namespace
+	// falls back to ELK's 20px column gap, leaving no room for rates or arrows.
+	const spacing = {
+		"elk.layered.spacing.nodeNodeBetweenLayers": String(
+			Num.ReducerMax.combine(96, Num.subtract(config.layerGapX, config.nodeWidth)),
+		),
+		"elk.spacing.nodeNode": String(config.nodeGapY),
+	}
 	const children: ElkNode[] = []
 	for (const ns of Array.from(lanes.keys()).sort()) {
 		const laneNodes = lanes.get(ns)
@@ -151,8 +159,12 @@ export function buildElkGraph(
 			id: `${ELK_CONTAINER_PREFIX}${ns}`,
 			children: Arr.map(laneNodes, toElkNode),
 			layoutOptions: {
+				...spacing,
+				// Balance fan-in and fan-out around the centre of each group.
+				"elk.edgeRouting": "POLYLINE",
+				"elk.layered.nodePlacement.strategy": "BRANDES_KOEPF",
 				// Reserve room at the top for the namespace label chip.
-				"elk.padding": `[top=${NS_LABEL_HEIGHT + NS_PADDING_Y},left=${NS_PADDING_X},bottom=${NS_PADDING_Y},right=${NS_PADDING_X}]`,
+				"elk.padding": `[top=${Num.sum(NS_LABEL_HEIGHT, NS_PADDING_Y)},left=${NS_PADDING_X},bottom=${NS_PADDING_Y},right=${NS_PADDING_X}]`,
 			},
 		})
 	}
@@ -167,17 +179,9 @@ export function buildElkGraph(
 	const layoutOptions: Record<string, string> = {
 		"elk.algorithm": "layered",
 		"elk.direction": "RIGHT",
-		// Edges are rendered as smooth-step curves by ReactFlow (matching the
-		// non-namespaced flat layout), not from ELK routes — so use POLYLINE here,
-		// which reserves far less inter-node space than ORTHOGONAL and keeps the
-		// graph compact instead of sprawling into long rectangular detours.
+		// The view draws its own curves. Reserve space for labels, not ELK's orthogonal routes.
 		"elk.edgeRouting": "POLYLINE",
-		// Tighter layer gap: ORTHOGONAL routing needed wide channels; with curved
-		// edges we can pack columns much closer.
-		"elk.layered.spacing.nodeNodeBetweenLayers": String(
-			Math.max(70, Math.round((config.layerGapX - config.nodeWidth) * 0.6)),
-		),
-		"elk.spacing.nodeNode": String(config.nodeGapY),
+		...spacing,
 		"elk.spacing.edgeNode": "12",
 		"elk.layered.spacing.edgeNodeBetweenLayers": "12",
 		// Deterministic cycle breaking that follows the (sorted) model order, so
@@ -217,7 +221,9 @@ export function buildElkGraph(
 		// Keep cross-namespace edges flowing left→right with the rest of the graph.
 		layoutOptions["elk.hierarchyHandling"] = "INCLUDE_CHILDREN"
 		// Pack namespace containers close together.
-		layoutOptions["elk.spacing.componentComponent"] = String(Math.round(config.componentGapY * 0.6))
+		layoutOptions["elk.spacing.componentComponent"] = String(
+			Num.round(Num.multiply(config.componentGapY, 0.6), 0),
+		)
 	} else {
 		// Flat graph: let ELK lay out each connected component independently and
 		// pack them into a viewport-shaped block instead of one tall stack.
@@ -240,9 +246,8 @@ export function buildElkGraph(
  * Lay the service map out with ELK's layered algorithm (in a web worker; see
  * {@link getElk} for the fallback ladder).
  *
- * Only node POSITIONS are returned — edges are rendered as ReactFlow smooth-step
- * curves. ELK's own orthogonal edge routing is intentionally not used: it turned
- * long cross-namespace edges into a sprawl of rectangular detours.
+ * Only node POSITIONS are returned — the view draws the curves between measured cards.
+ * Using ELK's orthogonal routes here gave long cross-namespace edges rectangular detours.
  *
  * Deterministic: ELK layered uses no randomness, so the same topology yields the
  * same layout (callers memoize on a topology key). Passing `previous` anchors
@@ -275,8 +280,8 @@ export async function layoutServiceMapWithElk(
 	// positions; container nodes are synthetic (recurse into them).
 	const walk = (node: ElkNode, offsetX: number, offsetY: number) => {
 		for (const child of node.children ?? []) {
-			const ax = offsetX + (child.x ?? 0)
-			const ay = offsetY + (child.y ?? 0)
+			const ax = Num.sum(offsetX, child.x ?? 0)
+			const ay = Num.sum(offsetY, child.y ?? 0)
 			if (child.children && child.children.length > 0) {
 				walk(child, ax, ay)
 			} else {

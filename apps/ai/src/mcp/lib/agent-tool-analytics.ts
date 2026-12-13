@@ -3,7 +3,7 @@ import type { AgentToolSelection } from "@maple/domain/mcp-outputs"
 import { formatDurationFromMs, tableCell, truncate } from "./format"
 import { MCP_SEARCH_MAX_HOURS } from "./time"
 import * as P from "./params"
-import { Schema, Array as Arr, String as Str } from "effect"
+import { Number as Num, Schema, Array as Arr, String as Str } from "effect"
 import { parseWarehouseDateTime } from "@maple/query-engine"
 
 // What `get_agent_tools_overview` and `get_agent_tool_error` share: the window,
@@ -92,7 +92,7 @@ export const describeSelection = (selection: typeof AgentToolSelection.Type): st
 export const decodeFingerprint = Schema.decodeUnknownOption(AiToolErrorFingerprint)
 
 /** Every AI duration on the wire is nanoseconds; every rendered one is ms. */
-export const formatNanos = (ns: number): string => formatDurationFromMs(ns / 1_000_000)
+export const formatNanos = (ns: number): string => formatDurationFromMs(Num.divideUnsafe(ns, 1_000_000))
 
 /** A value the emitter left empty reads as `—`, not as a blank cell; anything
  *  else is collapsed and pipe-escaped, so captured text cannot shift a column. */
@@ -123,12 +123,14 @@ export const compactTrend = (
 	points: ReadonlyArray<{ readonly bucket: string; readonly calls: number }>,
 	opts: { readonly startMs: number; readonly endMs: number; readonly bucketSeconds: number },
 ): ReadonlyArray<number> => {
-	const width = opts.bucketSeconds * 1000
-	const gridStart = Math.floor(opts.startMs / width) * width
-	const spanned = Math.ceil((opts.endMs - gridStart) / width)
-	const buckets = Array.from<number>({ length: Math.min(spanned, TREND_BUCKETS) }).fill(0)
+	const width = Num.multiply(opts.bucketSeconds, 1000)
+	const gridStart = Num.multiply(Math.floor(Num.divideUnsafe(opts.startMs, width)), width)
+	const spanned = Math.ceil(Num.divideUnsafe(Num.subtract(opts.endMs, gridStart), width))
+	const buckets = Array.from<number>({ length: Num.ReducerMin.combine(spanned, TREND_BUCKETS) }).fill(0)
 	for (const point of points) {
-		const index = Math.floor((parseWarehouseDateTime(point.bucket) - gridStart) / width)
+		const index = Math.floor(
+			Num.divideUnsafe(Num.subtract(parseWarehouseDateTime(point.bucket), gridStart), width),
+		)
 		if (index >= 0 && index < buckets.length) buckets[index] = point.calls
 	}
 	return buckets

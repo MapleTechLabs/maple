@@ -13,6 +13,7 @@
  *   - {@link evaluateIncidentGate} turns the decision model's verdict (see
  *     `incident-triage.ts` in the domain) into a start or a refusal.
  */
+import * as Num from "effect/Number"
 import type {
 	AiTriageIncidentKind,
 	IncidentTriageVerdict,
@@ -48,9 +49,9 @@ export const PRIOR_MATCH_FLOOR = 0.85
  * same rule firing on a different day is often a different cause.
  */
 export const REINVESTIGATE_AFTER_MS = {
-	error: 7 * 24 * 60 * 60 * 1000,
-	alert: 24 * 60 * 60 * 1000,
-	anomaly: 24 * 60 * 60 * 1000,
+	error: Num.multiply(Num.multiply(Num.multiply(Num.multiply(7, 24), 60), 60), 1000),
+	alert: Num.multiply(Num.multiply(Num.multiply(24, 60), 60), 1000),
+	anomaly: Num.multiply(Num.multiply(Num.multiply(24, 60), 60), 1000),
 } satisfies Record<AiTriageIncidentKind, number>
 
 /**
@@ -132,7 +133,10 @@ export const evaluateIssueGate = (input: {
 	if (input.reason === "regression") return { kind: "investigate" }
 
 	const answered = latest.status === "diagnosed" || latest.status === "inconclusive"
-	if (answered && latest.createdAtMs >= input.nowMs - REINVESTIGATE_AFTER_MS[input.incidentKind]) {
+	if (
+		answered &&
+		latest.createdAtMs >= Num.subtract(input.nowMs, REINVESTIGATE_AFTER_MS[input.incidentKind])
+	) {
 		return { kind: "skip", reason: "recently_diagnosed", priorInvestigationId: latest.id }
 	}
 	return { kind: "investigate" }

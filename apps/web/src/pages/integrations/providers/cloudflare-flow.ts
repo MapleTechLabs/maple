@@ -17,7 +17,7 @@ import { HStack, VStack } from "@maple/views/kit/Stack"
 import { OutlinedBox } from "../../../kit/ConnectFlowParts"
 import { TruncatedText } from "@maple/views/kit/TruncatedText"
 import { Typography } from "@maple/views/kit/Typography"
-import { Array as Arr } from "effect"
+import { Number as Num, Array as Arr } from "effect"
 import {
 	accountErrorOf,
 	type ConnectedAccountEntry,
@@ -93,7 +93,7 @@ export const cloudflareFlowSpec = (inputs: CloudflareFlowInputs): FlowSpec => {
 	const status = inputs.status
 	const isConnected = status !== null && status.connected
 	const connected = isConnected ? reachOf(status) : null
-	const accounts = isConnected ? Math.max(connectedAccountsOf(status).length, 1) : 0
+	const accounts = isConnected ? Num.ReducerMax.combine(connectedAccountsOf(status).length, 1) : 0
 	const live = liveOf(status, phaseOf(inputs))
 	const on = isConnected ? featuresOn(inputs.model, status) : 0
 	return {
@@ -217,7 +217,7 @@ const AccountList = (h: H, accounts: ReadonlyArray<ConnectedAccountEntry>) =>
 
 /** "2 accounts, 12 zones and 7 Workers": Workers come from the usage read once it lands. */
 const foundLine = (status: CloudflareIntegrationStatus, usage: CloudflareUsageResponse | null): string => {
-	const accounts = Math.max(connectedAccountsOf(status).length, 1)
+	const accounts = Num.ReducerMax.combine(connectedAccountsOf(status).length, 1)
 	const workers = workerServicesOf(usage).length
 	const parts = [
 		countLabel(accounts, "account"),

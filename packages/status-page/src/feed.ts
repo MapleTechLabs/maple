@@ -3,9 +3,9 @@ import { escapeHtml } from "@maple/strings"
 import { escapeXml } from "./escape"
 import { INCIDENT_STATUS_LABEL, pageTitle } from "./format"
 import { latestActivityAt } from "./select"
-import { Array as Arr, String as Str } from "effect"
+import { DateTime, Number as Num, Array as Arr, String as Str } from "effect"
 
-const iso = (ms: number): string => new Date(ms).toISOString()
+const iso = (ms: number): string => DateTime.formatIso(DateTime.makeUnsafe(ms))
 
 /** Callers pass an origin plus base path; one trailing slash at most, trimmed without a regex. */
 const trimBase = (pageUrl: string): string =>
@@ -24,7 +24,7 @@ const feedItems = (snapshot: StatusPagePublicSnapshot, base: string): ReadonlyAr
 	Arr.map(
 		Arr.flatMap(snapshot.incidents, (incident) =>
 			Arr.map(incident.updates, (update) => ({ incident, update })),
-		).sort((a, b) => b.update.at - a.update.at),
+		).sort((a, b) => Num.subtract(b.update.at, a.update.at)),
 		({ incident, update }) => ({
 			id: `urn:maple:status:${snapshot.pageId}:${incident.id}:${update.id}`,
 			title: `${incident.title}: ${INCIDENT_STATUS_LABEL[update.status]}`,
@@ -49,7 +49,7 @@ export const renderAtomFeed = (snapshot: StatusPagePublicSnapshot, pageUrl: stri
 }
 
 /** RFC 822 date, as RSS 2.0 requires. */
-const rfc822 = (ms: number): string => new Date(ms).toUTCString()
+const rfc822 = (ms: number): string => DateTime.toDateUtc(DateTime.makeUnsafe(ms)).toUTCString()
 
 /** RSS 2.0 feed with the same items as the Atom feed. `pageUrl` is the page's absolute URL. */
 export const renderRssFeed = (snapshot: StatusPagePublicSnapshot, pageUrl: string): string => {

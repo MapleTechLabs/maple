@@ -2,7 +2,7 @@
 // with it and reports each setup stage, and the connect step shows those stages live.
 // Self-reported by the agent: progress only, never the basis of a reward or a permission.
 
-import { Array as Arr, Schema } from "effect"
+import { Number as Num, Array as Arr, Schema } from "effect"
 import { HttpTaggedError } from "./http/error-policy"
 
 /** The stages in the order the setup guide walks them. */
@@ -51,7 +51,7 @@ export type OnboardingAgentRunStatus = typeof OnboardingAgentRunStatus.Type
  * How long the handoff code signs a CLI in. Longer than a typed device login's 15 minutes: the
  * prompt often waits in an agent's chat while the user does something else, and the code is single use.
  */
-export const ONBOARDING_HANDOFF_TTL_MS = 60 * 60 * 1000
+export const ONBOARDING_HANDOFF_TTL_MS = Num.multiply(Num.multiply(60, 60), 1000)
 /**
  * The handoff experiment: `handoff` orgs get a code in the agent prompt (live progress), `control`
  * orgs the same prompt without one. Compare the arms on `first_data_received`.
@@ -64,11 +64,14 @@ export const ONBOARDING_HANDOFF_ROLLOUT_PERCENT = 50
 
 /** 32-bit FNV-1a of the org id's UTF-8 bytes, out of 100: an org stays in one arm, and analysts can recompute it. */
 const orgBucket = (orgId: string): number =>
-	Arr.reduce(
-		Array.from(new TextEncoder().encode(orgId)),
-		0x811c9dc5,
-		(hash, byte) => Math.imul(hash ^ byte, 0x01000193) >>> 0,
-	) % 100
+	Num.remainder(
+		Arr.reduce(
+			Array.from(new TextEncoder().encode(orgId)),
+			0x811c9dc5,
+			(hash, byte) => Math.imul(hash ^ byte, 0x01000193) >>> 0,
+		),
+		100,
+	)
 
 /** The org's arm of the handoff experiment. */
 export const onboardingHandoffArm = (
@@ -77,7 +80,7 @@ export const onboardingHandoffArm = (
 ): OnboardingHandoffArm => (orgBucket(orgId) < percent ? "handoff" : "control")
 
 /** How long a run takes reports. An agent setup that outlives a day starts a new run. */
-export const ONBOARDING_AGENT_RUN_TTL_MS = 24 * 60 * 60 * 1000
+export const ONBOARDING_AGENT_RUN_TTL_MS = Num.multiply(Num.multiply(Num.multiply(24, 60), 60), 1000)
 export const ONBOARDING_AGENT_NOTE_MAX = 200
 /** A reported `service.name`: any printable text (spaces and Unicode too), no control characters. */
 export const ONBOARDING_SERVICE_NAME_PATTERN = /^[^\p{Cc}\p{Cf}]+$/u

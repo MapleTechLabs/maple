@@ -17,7 +17,7 @@ import {
 	type AnomalyIncidentStatus,
 	type AnomalyResolveReason,
 } from "@maple/domain/http"
-import { Array as Arr, Option, Schema } from "effect"
+import { Number as Num, Array as Arr, Option, Schema } from "effect"
 
 const encodeJson = Schema.encodeSync(Schema.fromJsonString(Schema.Unknown))
 
@@ -26,10 +26,10 @@ const encodeJson = Schema.encodeSync(Schema.fromJsonString(Schema.Unknown))
  * of the incident's own onset (or latest reopen) — co-onset on the same
  * service+env is the "same underlying issue" evidence.
  */
-export const SPIKE_ATTACH_WINDOW_MS = 30 * 60 * 1000
+export const SPIKE_ATTACH_WINDOW_MS = Num.multiply(Num.multiply(30, 60), 1000)
 
 /** Re-breach within this span of a resolve reopens the prior incident. */
-export const REOPEN_WINDOW_MS = 6 * 60 * 60 * 1000
+export const REOPEN_WINDOW_MS = Num.multiply(Num.multiply(Num.multiply(6, 60), 60), 1000)
 
 /** Entry-list cap; later fingerprints still share the incident untracked. */
 export const MAX_FINGERPRINT_ENTRIES = 50
@@ -142,8 +142,8 @@ export function canAttach(
 	incident: { readonly firstTriggeredAt: number; readonly lastReopenedAt: number | null },
 	nowMs: number,
 ): boolean {
-	const onset = Math.max(incident.firstTriggeredAt, incident.lastReopenedAt ?? 0)
-	return nowMs - onset <= SPIKE_ATTACH_WINDOW_MS
+	const onset = Num.ReducerMax.combine(incident.firstTriggeredAt, incident.lastReopenedAt ?? 0)
+	return Num.subtract(nowMs, onset) <= SPIKE_ATTACH_WINDOW_MS
 }
 
 /**
@@ -159,7 +159,7 @@ export function shouldReopen(
 	if (prior.status !== "resolved") return false
 	if (prior.resolveReason !== "returned_to_baseline" && prior.resolveReason !== "no_data") return false
 	if (lastResolvedAt === null) return false
-	return nowMs - lastResolvedAt <= REOPEN_WINDOW_MS
+	return Num.subtract(nowMs, lastResolvedAt) <= REOPEN_WINDOW_MS
 }
 
 export const attachKeyFor = (serviceName: string, deploymentEnv: string): string =>

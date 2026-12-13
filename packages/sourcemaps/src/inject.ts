@@ -2,7 +2,17 @@
 // backend can pick each file's source map by id. Shared by `maple sourcemaps` and the Vite plugin.
 
 import { createHash } from "node:crypto"
-import { Array as Arr, Effect, Option, Order, Predicate, Result, Schema, String as Str } from "effect"
+import {
+	Number as Num,
+	Array as Arr,
+	Effect,
+	Option,
+	Order,
+	Predicate,
+	Result,
+	Schema,
+	String as Str,
+} from "effect"
 import { FileSystem } from "effect/FileSystem"
 import { Path } from "effect/Path"
 
@@ -109,13 +119,13 @@ const startsWithString = (code: string): boolean => {
 	if (Str.startsWith("//")(rest)) {
 		return Option.match(Str.indexOf("\n")(rest), {
 			onNone: () => false,
-			onSome: (end) => startsWithString(Str.slice(end + 1)(rest)),
+			onSome: (end) => startsWithString(Str.slice(Num.increment(end))(rest)),
 		})
 	}
 	if (Str.startsWith("/*")(rest)) {
 		return Option.match(Str.indexOf("*/")(Str.slice(2)(rest)), {
 			onNone: () => false,
-			onSome: (end) => startsWithString(Str.slice(end + 4)(rest)),
+			onSome: (end) => startsWithString(Str.slice(Num.sum(end, 4))(rest)),
 		})
 	}
 	return Str.startsWith('"')(rest) || Str.startsWith("'")(rest)
@@ -283,7 +293,7 @@ export const mapUsers = (files: ReadonlyArray<JsWithMap>): ReadonlyMap<string, n
 	Arr.reduce(
 		Arr.getSomes(Arr.map(files, (js) => js.mapPath)),
 		new Map<string, number>(),
-		(users, mapPath) => users.set(mapPath, (users.get(mapPath) ?? 0) + 1),
+		(users, mapPath) => users.set(mapPath, Num.increment(users.get(mapPath) ?? 0)),
 	)
 
 // ---------------------------------------------------------------------------

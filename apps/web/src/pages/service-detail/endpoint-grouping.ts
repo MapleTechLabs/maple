@@ -3,7 +3,7 @@
 // endpoints, and it is the longest common prefix: `/v2/organizations/{orgId}/subscriptions`, not `/v2`.
 
 import type { ServiceEndpoint } from "@maple/web-data/warehouse/service-endpoints"
-import { Array as Arr, Option, String as Str } from "effect"
+import { Number as Num, Array as Arr, Option, String as Str } from "effect"
 
 type SortDir = "asc" | "desc"
 
@@ -129,11 +129,11 @@ function buildTrie<E extends GroupableEndpoint>(endpoints: readonly E[]): TrieNo
 	const root = emptyNode<E>("")
 	for (const endpoint of endpoints) {
 		let node = root
-		node.count += 1
+		node.count = Num.increment(node.count)
 		for (const segment of segments(endpoint.route)) {
 			const next = node.children.get(segment) ?? emptyNode<E>(segment)
 			node.children.set(segment, next)
-			next.count += 1
+			next.count = Num.increment(next.count)
 			node = next
 		}
 		node.terminal.push(endpoint)
@@ -148,14 +148,14 @@ function subtreeEndpoints<E>(node: TrieNode<E>): E[] {
 }
 
 function totalsFor(endpoints: readonly GroupableEndpoint[]): EndpointGroup["totals"] {
-	const estimatedSpanCount = Arr.reduce(endpoints, 0, (sum, e) => sum + e.estimatedSpanCount)
-	const estimatedErrorCount = Arr.reduce(endpoints, 0, (sum, e) => sum + e.estimatedErrorCount)
+	const estimatedSpanCount = Arr.reduce(endpoints, 0, (sum, e) => Num.sum(sum, e.estimatedSpanCount))
+	const estimatedErrorCount = Arr.reduce(endpoints, 0, (sum, e) => Num.sum(sum, e.estimatedErrorCount))
 	return {
 		estimatedSpanCount,
-		errorRate: estimatedSpanCount > 0 ? estimatedErrorCount / estimatedSpanCount : 0,
-		p50DurationMs: Arr.reduce(endpoints, 0, (worst, e) => Math.max(worst, e.p50DurationMs)),
-		p95DurationMs: Arr.reduce(endpoints, 0, (worst, e) => Math.max(worst, e.p95DurationMs)),
-		p99DurationMs: Arr.reduce(endpoints, 0, (worst, e) => Math.max(worst, e.p99DurationMs)),
+		errorRate: estimatedSpanCount > 0 ? Num.divideUnsafe(estimatedErrorCount, estimatedSpanCount) : 0,
+		p50DurationMs: Arr.reduce(endpoints, 0, (worst, e) => Num.ReducerMax.combine(worst, e.p50DurationMs)),
+		p95DurationMs: Arr.reduce(endpoints, 0, (worst, e) => Num.ReducerMax.combine(worst, e.p95DurationMs)),
+		p99DurationMs: Arr.reduce(endpoints, 0, (worst, e) => Num.ReducerMax.combine(worst, e.p99DurationMs)),
 	}
 }
 
@@ -279,8 +279,8 @@ export function groupEndpoints<E extends GroupableEndpoint>(
 	const sign = dir === "asc" ? 1 : -1
 	const leafSort =
 		sort === "path"
-			? (a: E, b: E) => sign * byPath(a, b)
-			: (a: E, b: E) => sign * (leafMetric(a, sort) - leafMetric(b, sort))
+			? (a: E, b: E) => Num.multiply(sign, byPath(a, b))
+			: (a: E, b: E) => Num.multiply(sign, Num.subtract(leafMetric(a, sort), leafMetric(b, sort)))
 	for (const group of groups) group.endpoints.sort(leafSort)
 
 	const groupPath = (group: EndpointGroup<E>) => group.stem || (group.endpoints[0]?.route ?? "")
@@ -290,8 +290,8 @@ export function groupEndpoints<E extends GroupableEndpoint>(
 	}
 	groups.sort(
 		sort === "path"
-			? (a, b) => sign * Str.localeCompare(groupPath(b))(groupPath(a))
-			: (a, b) => sign * (leading(a) - leading(b)),
+			? (a, b) => Num.multiply(sign, Str.localeCompare(groupPath(b))(groupPath(a)))
+			: (a, b) => Num.multiply(sign, Num.subtract(leading(a), leading(b))),
 	)
 
 	if (unrouted.length > 0) {

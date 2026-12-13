@@ -1,6 +1,6 @@
 // Effect UI is a public preview: every API is experimental by design here.
 // @effect-diagnostics experimentalApiUsage:off
-import { Array as Arr, Schema } from "effect"
+import { Number as Num, Array as Arr, Schema } from "effect"
 import { makeStaticIsland } from "../../effect-island/island"
 import { formatMoney } from "./live-cost-data"
 import type { Html } from "effect/ui/html"
@@ -74,7 +74,8 @@ const BUDGETS: ReadonlyArray<Budget> = [
 type H = Html.H<never>
 
 /** A share of a budget, rounded down: 99.6% must not read as reached. */
-const percentText = (budget: Budget): string => `${Math.floor((budget.spent / budget.amount) * 100)}%`
+const percentText = (budget: Budget): string =>
+	`${Math.floor(Num.multiply(Num.divideUnsafe(budget.spent, budget.amount), 100))}%`
 
 /** The fill takes the tone of what is reached, so a bar over budget reads at a glance. */
 const spentCell = (h: H, budget: Budget) =>
@@ -84,7 +85,7 @@ const spentCell = (h: H, budget: Budget) =>
 		),
 		HStack(h, { gap: "2", align: "center" }).children(
 			Meter(h, {
-				value: Math.min(budget.spent, budget.amount),
+				value: Num.ReducerMin.combine(budget.spent, budget.amount),
 				max: budget.amount,
 				label: `${budget.name}: ${percentText(budget)} of the budget spent`,
 				...(budget.reached === null

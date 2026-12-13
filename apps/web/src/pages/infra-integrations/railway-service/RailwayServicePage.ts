@@ -5,7 +5,7 @@ import { Component, UiSchema } from "effect/ui"
 import { Html } from "effect/ui/html"
 import * as Chart from "@maple/views/charts/chart"
 import { chartBucketSeconds, INFRA_CHART_TOKENS } from "@maple/views/charts/infra-metric-series"
-import { Array as Arr, Option, Predicate, Schema } from "effect"
+import { Number as Num, Array as Arr, Option, Predicate, Schema } from "effect"
 import { AsyncResult } from "effect/reactivity"
 import type { RailwayServiceRow } from "../model/railway/model"
 import { PROVIDERS } from "../../../kit/providers"
@@ -95,7 +95,10 @@ const RailwayServiceDef = Html.component({
 					...windowFields(props, window),
 					environmentId: props.search.environmentId,
 					serviceId: props.serviceId,
-					bucketSeconds: Math.max(60, chartBucketSeconds(window.startTime, window.endTime)),
+					bucketSeconds: Num.ReducerMax.combine(
+						60,
+						chartBucketSeconds(window.startTime, window.endTime),
+					),
 				}
 			},
 		},
@@ -141,7 +144,7 @@ export const RailwayServicePageNoDeps = RailwayServiceDef.make({
 		ClickedRetryTimeseries: ($) => $.run(RefreshRailway.make({})),
 		// The window re-reads up to now; a custom range cannot move, so its reads refetch too.
 		ClickedReload: ($) => {
-			const refreshVersion = $.model.refreshVersion + 1
+			const refreshVersion = Num.increment($.model.refreshVersion)
 			return $.evolve({ refreshVersion, isReloading: true })
 				.run(RefreshRailway.make({}))
 				.run(CompleteRailwayServiceReloadSpin.make({ version: refreshVersion }))

@@ -5,7 +5,7 @@ import {
 	CostBudgetAlert,
 	CostBudgetCreateRequest,
 } from "@maple/domain/http"
-import { Array as Arr, Option, Record as Rec, Schema, String as Str } from "effect"
+import { Number as Num, Array as Arr, Option, Record as Rec, Schema, String as Str } from "effect"
 import { COST_GROUP_BYS, type CostBudgetNewSearch } from "../../../route/search"
 import { type CostGroupBy, perDimension } from "../shared/derive"
 import { BUDGET_DIMENSIONS } from "../shared/budget-format"
@@ -154,6 +154,6 @@ export const scopeItemOf = (
 	Option.flatMap(Str.indexOf(":")(picked), (at) => {
 		const dimension = Str.slice(0, at)(picked)
 		return isDimension(dimension)
-			? Option.some({ dimension, value: Str.slice(at + 1)(picked) })
+			? Option.some({ dimension, value: Str.slice(Num.increment(at))(picked) })
 			: Option.none()
 	})

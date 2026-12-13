@@ -4,6 +4,9 @@
 
 import { ProjectorRegistry } from "@maple/eventing-core"
 import {
+	Number as Num,
+	BigInt as Big,
+	DateTime,
 	Clock,
 	Config,
 	Context,
@@ -375,7 +378,7 @@ export const describeThrown = (error: unknown): string => {
 type Signal = "traces" | "logs" | "metrics"
 
 /** Decompressed OTLP bodies above this are refused, so a gzip bomb cannot exhaust memory. */
-export const MAX_DECOMPRESSED_OTLP_BYTES = 256 * 1024 * 1024
+export const MAX_DECOMPRESSED_OTLP_BYTES = Num.multiply(Num.multiply(256, 1024), 1024)
 
 class OtlpBodyTooLarge extends Schema.TaggedError<OtlpBodyTooLarge>()("@maple/cli/OtlpBodyTooLarge", {
 	message: Schema.String,
@@ -565,7 +568,7 @@ const ingest = (
 			catch: (error) =>
 				stopIngest(text(`decode ${signal}: ${describeThrown(error)}`, 400), requestBytes),
 		})
-		if (ruled.dropped + ruled.redactedValues > 0)
+		if (Num.sum(ruled.dropped, ruled.redactedValues) > 0)
 			yield* Effect.annotateCurrentSpan({
 				"maple.ingest.rules.dropped_items": ruled.dropped,
 				"maple.ingest.rules.redacted_values": ruled.redactedValues,
@@ -612,7 +615,7 @@ const ingest = (
 		let rejected = 0
 		batches = Arr.map(batches, (batch) => {
 			const filtered = authority.filterBatch(batch.datasource, batch.ndjson)
-			rejected += filtered.rejected
+			rejected = Num.sum(rejected, filtered.rejected)
 			return { ...batch, ndjson: filtered.ndjson, rowCount: filtered.accepted }
 		})
 		const readyEventIds = [...evaluation.recoveredEventIds, ...staged.eventIds]
@@ -721,7 +724,13 @@ const ingestProfiles = (
 		)
 		const nowMs = yield* Clock.currentTimeMillis
 		const { batches } = yield* Effect.try({
-			try: () => encodeProfiles(decoded, BigInt(nowMs) * 1_000_000n, randomProfileId, maximumRowBytes),
+			try: () =>
+				encodeProfiles(
+					decoded,
+					Big.multiply(BigInt(nowMs), 1_000_000n),
+					randomProfileId,
+					maximumRowBytes,
+				),
 			catch: (error) => {
 				if (Schema.is(OtlpFieldError)(error))
 					return stopIngest(text(`decode profiles: ${error.message}`, 400), requestBytes)
@@ -789,7 +798,7 @@ async function handleQuery(
 	const finish = (response: Response, sqlLength: number | undefined, rowCount = 0): QueryResult => ({
 		response,
 		rowCount,
-		durationMs: Math.round(performance.now() - started),
+		durationMs: Num.round(Num.subtract(performance.now(), started), 0),
 		sqlLength,
 	})
 	const body = await readBoundedJsonResult(req, MAX_QUERY_SIZE_BYTES)
@@ -1091,14 +1100,14 @@ export class RequestQuiescenceGate {
 	/** Admit work; with its `fiber`, shutdown interrupts it instead of waiting for it. */
 	enter(fiber?: Fiber.Fiber<unknown, unknown>): (() => void) | null {
 		if (this.#maintenance || this.#shuttingDown) return null
-		this.#active++
+		this.#active = Num.increment(this.#active)
 		if (fiber !== undefined) this.#fibers.add(fiber)
 		let released = false
 		return () => {
 			if (released) return
 			released = true
 			if (fiber !== undefined) this.#fibers.delete(fiber)
-			this.#active--
+			this.#active = Num.decrement(this.#active)
 			if (this.#active === 0) {
 				for (const resolve of this.#drained.splice(0)) resolve()
 			}
@@ -1228,7 +1237,7 @@ const readBoundedBytes = async (
 			reader.releaseLock()
 			return Result.fail(new InvalidJsonBody({ message: "read request body: chunk is not bytes" }))
 		}
-		total += value.byteLength
+		total = Num.sum(total, value.byteLength)
 		if (total > maximumBytes) {
 			await reader.cancel().catch(() => undefined)
 			reader.releaseLock()
@@ -1320,7 +1329,7 @@ class ReadinessRecovery implements ReadinessRetry {
 			if (leave === null) return this.retry(eventIds, attempt)
 			const marked = Result.try(() => this.#markReady(eventIds))
 			leave()
-			if (Result.isFailure(marked)) this.retry(eventIds, attempt + 1)
+			if (Result.isFailure(marked)) this.retry(eventIds, Num.increment(attempt))
 		}, delay)
 		this.#timers.set(timer, eventIds.length)
 	}
@@ -1381,11 +1390,11 @@ class EventingStartupError extends Schema.TaggedError<EventingStartupError>()(
 ) {}
 
 const CHECKPOINT_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i
-const MAX_CHECKPOINT_BODY_BYTES = 4 * 1024
-const MAX_PROJECTION_BODY_BYTES = 512 * 1024
-const MAX_CONSUMER_BODY_BYTES = 16 * 1024
-const MAX_RETIREMENT_BODY_BYTES = 16 * 1024
-const MAX_DELETE_BODY_BYTES = 16 * 1024
+const MAX_CHECKPOINT_BODY_BYTES = Num.multiply(4, 1024)
+const MAX_PROJECTION_BODY_BYTES = Num.multiply(512, 1024)
+const MAX_CONSUMER_BODY_BYTES = Num.multiply(16, 1024)
+const MAX_RETIREMENT_BODY_BYTES = Num.multiply(16, 1024)
+const MAX_DELETE_BODY_BYTES = Num.multiply(16, 1024)
 
 const ScopedDeleteBody = Schema.Struct({ ...ScopedDeleteRequest.fields, dryRun: Schema.Boolean })
 
@@ -1781,7 +1790,7 @@ const handleEventingRead = (
 	})
 }
 
-const MAX_LOGIN_BODY_BYTES = 4 * 1024
+const MAX_LOGIN_BODY_BYTES = Num.multiply(4, 1024)
 
 const authRejections = Metric.counter("maple.local.auth_rejections_total", {
 	description:
@@ -1791,7 +1800,7 @@ const authRejections = Metric.counter("maple.local.auth_rejections_total", {
 
 /** `GET /login`: the sign-in page, or home for a browser already signed in. */
 const signInPage = (auth: RemoteAuth, req: Request, url: URL): Response => {
-	if (auth.accessToken === undefined || hasValidSession(auth, req, Date.now()))
+	if (auth.accessToken === undefined || hasValidSession(auth, req, DateTime.nowUnsafe().epochMilliseconds))
 		return new Response(null, { status: 303, headers: { location: "/" } })
 	return loginPage({ next: safeNextPath(url.searchParams.get("next")) })
 }
@@ -1912,7 +1921,7 @@ const makeFetch =
 			{ maintenanceToken, consumerToken },
 			req,
 			url,
-			Date.now(),
+			DateTime.nowUnsafe().epochMilliseconds,
 			attempts,
 		)
 		if (denied !== null) {

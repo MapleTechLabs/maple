@@ -4,7 +4,7 @@
  */
 import { describe, expect, it } from "vitest"
 import * as Policy from "@maple/domain/policy"
-import { Context, Effect, Layer, Option, Order, Schema, Array as Arr, String as Str } from "effect"
+import { DateTime, Context, Effect, Layer, Option, Order, Schema, Array as Arr, String as Str } from "effect"
 import {
 	AlertChecksListResponse,
 	AlertDestinationsListResponse,
@@ -1167,7 +1167,7 @@ describe("alert tools", () => {
 				incident({
 					id: "33333333-2222-4333-8444-555555555555",
 					status: "resolved",
-					resolvedAt: new Date().toISOString(),
+					resolvedAt: DateTime.formatIso(DateTime.nowUnsafe()),
 				}),
 				incident({
 					id: "44444444-2222-4333-8444-555555555555",

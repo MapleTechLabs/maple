@@ -1,7 +1,7 @@
 import { spanStartMs } from "@maple/ui/lib/span-tree"
 import type { SpanNode } from "@maple/ui/lib/types"
 import { describeSpan } from "./span-category"
-import { Array as Arr, String as Str } from "effect"
+import { Number as Num, Array as Arr, String as Str } from "effect"
 
 // The trace flow graph: nodes and edges from a trace's spans, typed locally.
 
@@ -73,7 +73,7 @@ function computeStartOffsetMs(parentSpan: SpanNode, spans: SpanNode[]): number |
 		if (Number.isFinite(t) && t < earliest) earliest = t
 	}
 	if (!Number.isFinite(earliest)) return undefined
-	const offset = earliest - parentStart
+	const offset = Num.subtract(earliest, parentStart)
 	return offset >= 0 ? offset : undefined
 }
 
@@ -112,7 +112,7 @@ function createCombinedNode(spans: Arr.NonEmptyArray<SpanNode>): CombinedNode {
 	for (const span of spans) {
 		allChildren.push(...span.children)
 	}
-	allChildren.sort((a, b) => spanStartMs(a) - spanStartMs(b))
+	allChildren.sort((a, b) => Num.subtract(spanStartMs(a), spanStartMs(b)))
 
 	const combinedChildren = combineConsecutiveDuplicates(allChildren)
 
@@ -127,7 +127,7 @@ function calculateAggregatedDuration(spans: SpanNode[]): AggregatedDuration {
 	let min = Infinity
 	let max = -Infinity
 	for (const s of spans) {
-		total += s.durationMs
+		total = Num.sum(total, s.durationMs)
 		if (s.durationMs < min) min = s.durationMs
 		if (s.durationMs > max) max = s.durationMs
 	}
@@ -137,7 +137,7 @@ function calculateAggregatedDuration(spans: SpanNode[]): AggregatedDuration {
 		total,
 		min,
 		max,
-		avg: spans.length > 0 ? total / spans.length : 0,
+		avg: spans.length > 0 ? Num.divideUnsafe(total, spans.length) : 0,
 	}
 }
 
@@ -209,7 +209,13 @@ export function transformSpansToFlow(
 					durationMs: aggregatedDuration.total,
 					minMs: aggregatedDuration.min,
 					maxMs: aggregatedDuration.max,
-					share: totalDurationMs > 0 ? Math.min(1, aggregatedDuration.total / totalDurationMs) : 0,
+					share:
+						totalDurationMs > 0
+							? Num.ReducerMin.combine(
+									1,
+									Num.divideUnsafe(aggregatedDuration.total, totalDurationMs),
+								)
+							: 0,
 					...(startOffsetMs === undefined ? undefined : { startOffsetMs }),
 					isError: hasAnyError(spans),
 					isMissing,
@@ -266,7 +272,7 @@ function buildLayoutTree(nodes: FlowNode[], edges: FlowEdge[]): LayoutNode[] {
 		const childIds = childrenMap.get(id) || []
 		return {
 			id,
-			children: Arr.map(childIds, (childId) => buildNode(childId, depth + 1)),
+			children: Arr.map(childIds, (childId) => buildNode(childId, Num.increment(depth))),
 		}
 	}
 
@@ -291,12 +297,10 @@ export function getLayoutedElements(
 		if (node.children.length === 0) {
 			value = NODE_WIDTH
 		} else {
-			const childrenWidth = Arr.reduce(
-				node.children,
-				-HORIZONTAL_SPACING,
-				(sum, child) => sum + getSubtreeWidth(child) + HORIZONTAL_SPACING,
+			const childrenWidth = Arr.reduce(node.children, -HORIZONTAL_SPACING, (sum, child) =>
+				Num.sum(Num.sum(sum, getSubtreeWidth(child)), HORIZONTAL_SPACING),
 			)
-			value = Math.max(NODE_WIDTH, childrenWidth)
+			value = Num.ReducerMax.combine(NODE_WIDTH, childrenWidth)
 		}
 		subtreeWidthCache.set(node.id, value)
 		return value
@@ -304,18 +308,18 @@ export function getLayoutedElements(
 
 	function positionNode(node: LayoutNode, x: number, y: number) {
 		const subtreeWidth = getSubtreeWidth(node)
-		const nodeX = x + (subtreeWidth - NODE_WIDTH) / 2
+		const nodeX = Num.sum(x, Num.divideUnsafe(Num.subtract(subtreeWidth, NODE_WIDTH), 2))
 
 		nodePositions.set(node.id, { x: nodeX, y })
 
 		if (node.children.length > 0) {
 			let childX = x
-			const childY = y + NODE_HEIGHT + VERTICAL_SPACING
+			const childY = Num.sum(Num.sum(y, NODE_HEIGHT), VERTICAL_SPACING)
 
 			for (const child of node.children) {
 				const childWidth = getSubtreeWidth(child)
 				positionNode(child, childX, childY)
-				childX += childWidth + HORIZONTAL_SPACING
+				childX = Num.sum(childX, Num.sum(childWidth, HORIZONTAL_SPACING))
 			}
 		}
 	}
@@ -323,7 +327,7 @@ export function getLayoutedElements(
 	let currentX = 0
 	for (const root of layoutRoots) {
 		positionNode(root, currentX, 0)
-		currentX += getSubtreeWidth(root) + HORIZONTAL_SPACING * 2
+		currentX = Num.sum(currentX, Num.sum(getSubtreeWidth(root), Num.multiply(HORIZONTAL_SPACING, 2)))
 	}
 
 	const layoutedNodes = Arr.map(nodes, (node) => {

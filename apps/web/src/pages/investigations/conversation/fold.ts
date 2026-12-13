@@ -6,7 +6,7 @@ import {
 	type ChatToolCall,
 	delegatedAgentOf,
 } from "@maple/domain/chat-session"
-import { Array, Option, Predicate, Schema, String as Str } from "effect"
+import { Number as Num, Array, Option, Predicate, Schema, String as Str } from "effect"
 import {
 	type LeafPart,
 	type SubMessage,
@@ -150,7 +150,10 @@ const interleave = <Call extends { readonly textOffset?: number }, Part>(
 ): Array<Part | ReturnType<typeof TextPart.make>> => {
 	const seed: Interleaved<Part> = { parts: [], cursor: 0 }
 	const { parts, cursor } = Array.reduce(calls, seed, (acc, call) => {
-		const offset = Math.min(Math.max(call.textOffset ?? text.length, acc.cursor), text.length)
+		const offset = Num.ReducerMin.combine(
+			Num.ReducerMax.combine(call.textOffset ?? text.length, acc.cursor),
+			text.length,
+		)
 		const chunk = Str.slice(acc.cursor, offset)(text)
 		const prose = chunk === "" ? [] : [TextPart.make({ text: chunk, state: "done" })]
 		return { parts: [...acc.parts, ...prose, toPart(call)], cursor: offset }
@@ -182,13 +185,14 @@ const ensureAssistant = (messages: Messages, id: string, nowMs: number): Message
 const updateMessage = (messages: Messages, id: string, change: (message: UIMessage) => UIMessage): Messages =>
 	Array.map(messages, (message) => (message.id === id ? change(message) : message))
 
-const lastPart = (message: UIMessage): UIMessagePart | undefined => message.parts[message.parts.length - 1]
+const lastPart = (message: UIMessage): UIMessagePart | undefined =>
+	message.parts[Num.decrement(message.parts.length)]
 
 /** A trailing `streaming` text part absorbs the delta; anything else starts a new one. */
 const appendTextDelta = (message: UIMessage, delta: string): UIMessage => {
 	const last = lastPart(message)
 	return last !== undefined && last._tag === "text" && last.state === "streaming"
-		? { ...message, parts: [...message.parts.slice(0, -1), { ...last, text: last.text + delta }] }
+		? { ...message, parts: [...message.parts.slice(0, -1), { ...last, text: `${last.text}${delta}` }] }
 		: { ...message, parts: [...message.parts, TextPart.make({ text: delta, state: "streaming" })] }
 }
 
@@ -228,7 +232,7 @@ const stopUnfinished = (message: UIMessage): UIMessage => ({
 const retractText = (message: UIMessage, chars: number): UIMessage => {
 	const last = lastPart(message)
 	if (last === undefined || last._tag !== "text") return message
-	const text = Str.slice(0, Math.max(0, last.text.length - chars))(last.text)
+	const text = Str.slice(0, Num.ReducerMax.combine(0, Num.subtract(last.text.length, chars)))(last.text)
 	return { ...message, parts: [...message.parts.slice(0, -1), ...(text === "" ? [] : [{ ...last, text }])] }
 }
 

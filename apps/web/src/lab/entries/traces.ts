@@ -1,7 +1,7 @@
 // Effect UI is a public preview: every API is experimental by design here.
 // @effect-diagnostics experimentalApiUsage:off
 import { Component } from "effect/ui"
-import { Array as Arr, String as Str } from "effect"
+import { Number as Num, Array as Arr, String as Str } from "effect"
 import { defineNativePage } from "../../island"
 import {
 	EMPTY_PAGE,
@@ -30,6 +30,7 @@ const ITEMS = [
 	"empty",
 	"never-received",
 	"failed",
+	"rollout",
 	"filtered",
 	"peek",
 	"advanced",
@@ -40,7 +41,7 @@ const ROWS = Arr.map(Arr.range(1, 60), (i) => fixtureRow(i))
 
 /** A root span name as long as a route can get, and a trace through every service. */
 const WORST_ROWS = Arr.map(ROWS, (row, index) =>
-	index % 3 === 0
+	Num.remainder(index, 3) === 0
 		? {
 				...row,
 				rootName: `GET /api/v2/organizations/${Str.repeat(6)("acme-production-eu-")}/checkout`,
@@ -68,6 +69,28 @@ const stateOf = (item: Item, data: LabData): State => {
 				search: {},
 				fixture: { list: { fail: FIXTURE_FAILURE }, facets: { fail: FIXTURE_FAILURE } },
 			}
+		case "rollout": {
+			const params = new URLSearchParams(window.location.search)
+			const service = params.get("service") ?? "shop-api"
+			const error = params.has("error")
+			const samples = Arr.map(Arr.range(1, 12), (i) => {
+				const failed = error || i === 2
+				return fixtureRow(i, {
+					services: [service],
+					hasError: failed,
+					httpStatusCode: failed ? 504 : 200,
+					rootAttributes: failed ? { "error.type": "TimeoutError" } : {},
+				})
+			})
+			return {
+				search: {
+					services: [service],
+					deploymentEnvs: ["production"],
+					attributeFilters: error ? [{ key: "error.type", value: "TimeoutError" }] : undefined,
+				},
+				fixture: { list: { ok: { rows: samples, scannedCount: samples.length, hiddenCount: 0 } } },
+			}
+		}
 		case "filtered":
 			return {
 				search: {

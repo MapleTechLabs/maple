@@ -1,6 +1,6 @@
 /** The Cloudflare zone page's fixture reads and states, shared by its baselines (and, once ported, parity, stories and lab). */
 import { CloudflareAnalyticsZoneStatus, CloudflareInfraZoneFacetsResponse } from "@maple/domain/http"
-import { Array as Arr } from "effect"
+import { Number as Num, Array as Arr } from "effect"
 import type {
 	Status,
 	TopTraffic,
@@ -77,7 +77,7 @@ export const SECURITY: ZoneSecurity = {
 }
 
 const facet = (names: ReadonlyArray<string>) =>
-	Arr.map(names, (name, index) => ({ name, count: 100 - index * 10 }))
+	Arr.map(names, (name, index) => ({ name, count: Num.subtract(100, Num.multiply(index, 10)) }))
 
 export const FACETS: ZoneFacets = new CloudflareInfraZoneFacetsResponse({
 	data: {

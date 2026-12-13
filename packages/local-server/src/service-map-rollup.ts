@@ -3,7 +3,17 @@
 // fills that table, so without it every complete hour drops off the map.
 
 import * as CH from "@maple/query-engine/ch"
-import { Clock, Duration, Effect, Option, Schema, Array as Arr, String as Str } from "effect"
+import {
+	Number as Num,
+	DateTime,
+	Clock,
+	Duration,
+	Effect,
+	Option,
+	Schema,
+	Array as Arr,
+	String as Str,
+} from "effect"
 import type { Chdb } from "./chdb"
 import { decodeJsonEachRow } from "./chdb-rows"
 import { LOCAL_ORG_ID } from "@maple/query-engine/local"
@@ -13,14 +23,14 @@ const HOUR_MS = CH.SERVICE_MAP_ROLLUP_HOUR_MS
 /** Lets exporters flush spans buffered while the server was down before hours seal. */
 export const ROLLUP_INITIAL_DELAY = Duration.seconds(60)
 /** An hour seals only this long after it ends, so late export batches land in it first. */
-export const ROLLUP_SETTLE_MS = 2 * 60_000
+export const ROLLUP_SETTLE_MS = Num.multiply(2, 60_000)
 export const ROLLUP_INTERVAL = Duration.minutes(5)
 /** Faster cadence while startup catch-up still has hours left. */
 export const ROLLUP_CATCH_UP_INTERVAL = Duration.seconds(30)
 /** chDB blocks the JS thread, so one tick joins at most this many hours. */
 export const MAX_HOURS_PER_TICK = 12
 /** Startup catch-up never reaches further back than this. */
-export const CATCH_UP_MAX_HOURS = 7 * 24
+export const CATCH_UP_MAX_HOURS = Num.multiply(7, 24)
 
 export class LocalServiceMapRollupError extends Schema.TaggedError<LocalServiceMapRollupError>()(
 	"@maple/cli/LocalServiceMapRollupError",
@@ -103,9 +113,9 @@ const decodePresenceRows = decodeJsonEachRow(
 const decodeRows = <A>(decode: (text: string) => A, text: string, label: string) =>
 	Effect.try({ try: () => decode(text), catch: fail(`decode ${label}`) })
 
-const hourFloor = (ms: number): number => Math.floor(ms / HOUR_MS) * HOUR_MS
+const hourFloor = (ms: number): number => Num.multiply(Math.floor(Num.divideUnsafe(ms, HOUR_MS)), HOUR_MS)
 
-const utcDate = (hourMs: number): string => Str.slice(0, 10)(new Date(hourMs).toISOString())
+const utcDate = (hourMs: number): string => Str.slice(0, 10)(DateTime.formatIso(DateTime.makeUnsafe(hourMs)))
 
 /** Start of the first hour with traces since `sinceMs`, read from the hourly usage rollup. */
 const firstTraceHourMs = (db: LocalServiceMapRollupDeps["db"], sinceMs: number, nowMs: number) =>
@@ -195,16 +205,25 @@ export const runLocalServiceMapRollupTick = (
 	nowMs: number,
 ): Effect.Effect<LocalServiceMapRollupTick, LocalServiceMapRollupError> =>
 	Effect.gen(function* () {
-		const currentHourMs = hourFloor(nowMs - ROLLUP_SETTLE_MS)
-		const steadyOldest = currentHourMs - CH.SERVICE_MAP_ROLLUP_LOOKBACK_HOURS * HOUR_MS
+		const currentHourMs = hourFloor(Num.subtract(nowMs, ROLLUP_SETTLE_MS))
+		const steadyOldest = Num.subtract(
+			currentHourMs,
+			Num.multiply(CH.SERVICE_MAP_ROLLUP_LOOKBACK_HOURS, HOUR_MS),
+		)
 		if (state.catchUp === undefined) {
-			const limit = currentHourMs - CATCH_UP_MAX_HOURS * HOUR_MS
+			const limit = Num.subtract(currentHourMs, Num.multiply(CATCH_UP_MAX_HOURS, HOUR_MS))
 			const first = yield* firstTraceHourMs(deps.db, limit, nowMs)
-			state.catchUp = { cursorMs: steadyOldest, floorMs: Math.min(steadyOldest, first ?? steadyOldest) }
+			state.catchUp = {
+				cursorMs: steadyOldest,
+				floorMs: Num.ReducerMin.combine(steadyOldest, first ?? steadyOldest),
+			}
 		}
 		const catchUp = state.catchUp
-		const chunkStart = Math.max(catchUp.floorMs, catchUp.cursorMs - MAX_HOURS_PER_TICK * HOUR_MS)
-		const oldest = Math.min(steadyOldest, chunkStart)
+		const chunkStart = Num.ReducerMax.combine(
+			catchUp.floorMs,
+			Num.subtract(catchUp.cursorMs, Num.multiply(MAX_HOURS_PER_TICK, HOUR_MS)),
+		)
+		const oldest = Num.ReducerMin.combine(steadyOldest, chunkStart)
 		const sealed = yield* sealedHours(deps.db, oldest, currentHourMs)
 		const missing = Arr.filter(
 			CH.serviceMapRollupMissingHours(CH.serviceMapRollupCandidateHours(oldest, currentHourMs), sealed),
@@ -228,7 +247,7 @@ export const runLocalServiceMapRollupTick = (
 								rolled
 									? // Let queued ingest and queries run between hours.
 										Effect.as(Effect.sleep(Duration.millis(1)), {
-											hoursRolledUp: acc.hoursRolledUp + 1,
+											hoursRolledUp: Num.increment(acc.hoursRolledUp),
 											admitted: true,
 											cursorMs: hourMs < catchUp.cursorMs ? hourMs : acc.cursorMs,
 										})
@@ -240,7 +259,9 @@ export const runLocalServiceMapRollupTick = (
 		const { hoursRolledUp, admitted } = progress
 		// The whole chunk was handled (rolled up, sealed, or retired): move past it.
 		const cursorMs =
-			admitted && work.length === steady.length + pending.length ? chunkStart : progress.cursorMs
+			admitted && work.length === Num.sum(steady.length, pending.length)
+				? chunkStart
+				: progress.cursorMs
 		state.catchUp = { ...catchUp, cursorMs }
 		return { hoursRolledUp, admitted, catchUpPending: cursorMs > catchUp.floorMs }
 	})

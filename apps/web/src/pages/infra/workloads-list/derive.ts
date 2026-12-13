@@ -1,5 +1,5 @@
 /** The workloads list's kinds, scopes and filters: pure, shared by the page, its parts and tests. */
-import { Array as Arr, Option, Record as Rec, Schema } from "effect"
+import { Number as Num, Array as Arr, Option, Record as Rec, Schema } from "effect"
 import { deriveHostStatus, severityLevel } from "../kit/format"
 import type { InfraKubernetesWorkloadsSearch } from "../../../route/search"
 import type { NativeInfraSurfaces } from "../../../context"
@@ -51,7 +51,7 @@ export const hasFilters = (search: Search): boolean =>
 /** The worst pod's peak decides, so one pod at its limit marks the whole workload. */
 export const scopeOf = (workload: WorkloadRow, referenceTime: string): WorkloadScope | null => {
 	if (deriveHostStatus(workload.lastSeen, referenceTime) === "ended") return "stale"
-	const level = severityLevel(Math.max(workload.peakCpuLimitPct, workload.peakMemoryLimitPct))
+	const level = severityLevel(Num.ReducerMax.combine(workload.peakCpuLimitPct, workload.peakMemoryLimitPct))
 	if (level === "crit") return "saturated"
 	if (level === "warn") return "elevated"
 	return null

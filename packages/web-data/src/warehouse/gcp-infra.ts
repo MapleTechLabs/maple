@@ -1,4 +1,4 @@
-import { Effect, Schema, Array as Arr } from "effect"
+import { Number as Num, Effect, Schema, Array as Arr } from "effect"
 import { GCP_INFRA_SERVICE_IDS, GCP_INFRA_SOURCE_IDS } from "@maple/domain/gcp-infra"
 import {
 	GcpCloudSqlInstanceRequest,
@@ -237,6 +237,9 @@ export const getGcpCloudSqlTraceSide = Effect.fn("QueryEngine.getGcpCloudSqlTrac
 	return {
 		databases,
 		tracedQueries: Arr.flatMap(summaries, (summary) => summary.topQueries),
-		services: Math.max(0, ...Arr.map(summaries, (summary) => summary.summary?.activeServiceCount ?? 0)),
+		services: Num.ReducerMax.combineAll([
+			0,
+			...Arr.map(summaries, (summary) => summary.summary?.activeServiceCount ?? 0),
+		]),
 	}
 })

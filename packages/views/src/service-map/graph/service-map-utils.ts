@@ -23,7 +23,7 @@ import {
 	type HyperdriveConfigInput,
 	type HyperdriveNodeInfo,
 } from "./service-map-hyperdrive"
-import { Array as Arr, Option, String as Str } from "effect"
+import { Number as Num, Array as Arr, Option, String as Str } from "effect"
 
 interface ServiceNodeInfra {
 	podCount: number
@@ -77,6 +77,7 @@ export interface ServiceNodeData {
 	samplingWeight: number
 	errorRate: number
 	avgLatencyMs: number
+	hasMultipleEnvironments?: boolean
 	/**
 	 * A real merged-tDigest p95: from `serviceOverview` on a service node, from the
 	 * edge rollup's digest on a database node. Undefined on a database node whose
@@ -92,7 +93,7 @@ export interface ServiceNodeData {
 	maxLatencyMs?: number | undefined
 	selected: boolean
 	infra?: ServiceNodeInfra | undefined
-	/** The platform resource the service runs as ("Cloud Run"); the card then drops its pods cell. */
+	/** The platform resource the service runs as ("Cloud Run"). */
 	runsOn?: string | undefined
 	platform?: ServicePlatform | undefined
 	runtime?: string | undefined
@@ -143,7 +144,7 @@ export function getHealthColor(errorRate: number): string {
 }
 
 /**
- * Color used for a service-map node's accent stripe / minimap fill / legend swatch.
+ * Color used for a service-map node's throughput bar / minimap fill / legend swatch.
  *
  * Database nodes always use their per-system brand color regardless of mode —
  * the "color by" affordance is for slicing service nodes only.
@@ -195,6 +196,12 @@ export interface ServiceEdgeData {
 	[key: string]: unknown
 }
 
+/** Use the same sampling correction as the card. Window totals change with the time picker. */
+export const edgeRate = (data: ServiceEdgeData | undefined): number =>
+	data === undefined || data.relation !== undefined
+		? 0
+		: Num.ReducerMax.combine(0, data.hasSampling ? data.estimatedCallsPerSecond : data.callsPerSecond)
+
 export const DB_NODE_PREFIX = "db:"
 const EDGE_ID_PREFIX = "edge:"
 
@@ -223,16 +230,16 @@ export const parseDbNodeId = (id: string): { dbSystem: string; dbNamespace: stri
 		onNone: () => ({ dbSystem: decodeURIComponent(rest), dbNamespace: "" }),
 		onSome: (sep) => ({
 			dbSystem: decodeURIComponent(Str.slice(0, sep)(rest)),
-			dbNamespace: decodeURIComponent(Str.slice(sep + 1)(rest)),
+			dbNamespace: decodeURIComponent(Str.slice(Num.increment(sep))(rest)),
 		}),
 	})
 }
 
 export const DEFAULT_LAYOUT_CONFIG = {
-	nodeWidth: 220,
+	nodeWidth: 224,
 	// A service card with its identity line; the layout spaces nodes by this, not the measured card.
-	nodeHeight: 88,
-	layerGapX: 350,
+	nodeHeight: 112,
+	layerGapX: 380,
 	nodeGapY: 40,
 	componentGapY: 60,
 	disconnectedGapX: 40,
@@ -266,20 +273,22 @@ function deriveServiceList(
 	return Array.from(services).sort()
 }
 
+export type AggregatedOverview<T> = T & { readonly hasMultipleEnvironments?: true }
+
 /**
  * One row per service across its environment rows ("All environments" yields several).
  * Rates sum; error rate and p50 are throughput-weighted; p95 takes the worst row.
  */
 export function aggregateServiceOverviews<T extends ServiceMapOverviewRow & { p95LatencyMs?: number }>(
 	rows: ReadonlyArray<T>,
-): Map<string, T> {
+): Map<string, AggregatedOverview<T>> {
 	const groups = new Map<string, T[]>()
 	for (const row of rows) {
 		const group = groups.get(row.serviceName)
 		if (group) group.push(row)
 		else groups.set(row.serviceName, [row])
 	}
-	const out = new Map<string, T>()
+	const out = new Map<string, AggregatedOverview<T>>()
 	for (const [name, group] of groups) {
 		if (!Arr.isReadonlyArrayNonEmpty(group)) continue
 		const top = Arr.reduce(group, Arr.headNonEmpty(group), (a, b) =>
@@ -289,23 +298,26 @@ export function aggregateServiceOverviews<T extends ServiceMapOverviewRow & { p9
 			out.set(name, top)
 			continue
 		}
-		const throughput = Arr.reduce(group, 0, (sum, r) => sum + r.throughput)
+		const throughput = Arr.reduce(group, 0, (sum, r) => Num.sum(sum, r.throughput))
 		const weighted = (pick: (r: T) => number) =>
 			throughput > 0
-				? Arr.reduce(group, 0, (sum, r) => sum + pick(r) * r.throughput) / throughput
+				? Num.divideUnsafe(
+						Arr.reduce(group, 0, (sum, r) => Num.sum(sum, Num.multiply(pick(r), r.throughput))),
+						throughput,
+					)
 				: pick(top)
 		const p95s = Arr.flatMap(group, (r) => (r.p95LatencyMs === undefined ? [] : [r.p95LatencyMs]))
 		const merged: T = {
 			...top,
 			throughput,
-			tracedThroughput: Arr.reduce(group, 0, (sum, r) => sum + r.tracedThroughput),
+			tracedThroughput: Arr.reduce(group, 0, (sum, r) => Num.sum(sum, r.tracedThroughput)),
 			hasSampling: Arr.some(group, (r) => r.hasSampling),
-			samplingWeight: Math.max(...Arr.map(group, (r) => r.samplingWeight)),
+			samplingWeight: Num.ReducerMax.combineAll(Arr.map(group, (r) => r.samplingWeight)),
 			errorRate: weighted((r) => r.errorRate),
 			p50LatencyMs: weighted((r) => r.p50LatencyMs),
 		}
-		if (p95s.length > 0) merged.p95LatencyMs = Math.max(...p95s)
-		out.set(name, merged)
+		if (p95s.length > 0) merged.p95LatencyMs = Num.ReducerMax.combineAll(p95s)
+		out.set(name, { ...merged, hasMultipleEnvironments: true })
 	}
 	return out
 }
@@ -375,8 +387,8 @@ export function buildFlowElements({
 	const infraMap = new Map<string, ServiceNodeInfra>()
 	for (const wl of serviceWorkloads) {
 		const existing = infraMap.get(wl.serviceName) ?? { podCount: 0, workloadCount: 0 }
-		existing.podCount += wl.podCount
-		existing.workloadCount += 1
+		existing.podCount = Num.sum(existing.podCount, wl.podCount)
+		existing.workloadCount = Num.increment(existing.workloadCount)
 		infraMap.set(wl.serviceName, existing)
 	}
 
@@ -412,26 +424,26 @@ export function buildFlowElements({
 			hasSampling: false,
 			samplingWeight: 1,
 		}
-		existing.callCount += e.callCount
-		existing.estimatedCallCount += e.estimatedCallCount
-		existing.errorCount += e.errorCount
-		existing.durationSumMs += e.avgDurationMs * e.callCount
-		existing.maxLatencyMs = Math.max(existing.maxLatencyMs, e.maxDurationMs)
+		existing.callCount = Num.sum(existing.callCount, e.callCount)
+		existing.estimatedCallCount = Num.sum(existing.estimatedCallCount, e.estimatedCallCount)
+		existing.errorCount = Num.sum(existing.errorCount, e.errorCount)
+		existing.durationSumMs = Num.sum(existing.durationSumMs, Num.multiply(e.avgDurationMs, e.callCount))
+		existing.maxLatencyMs = Num.ReducerMax.combine(existing.maxLatencyMs, e.maxDurationMs)
 		// The WORST CALLER's p95, not the node's true p95 — merging the callers'
 		// t-digests is a server-side operation and this is a client-side fold. It is
 		// an upper bound on the real figure and is itself a p95, so it stays the same
 		// KIND of number; the exact node-level p95, merged across every caller, is
 		// what the detail panel shows when you open the node. Most database nodes
 		// have one or two callers, where the two coincide.
-		existing.p95LatencyMs = Math.max(existing.p95LatencyMs, e.p95DurationMs)
+		existing.p95LatencyMs = Num.ReducerMax.combine(existing.p95LatencyMs, e.p95DurationMs)
 		// One sampled caller makes the node's number an estimate. The weight shown
 		// is the heaviest contributing edge's, which is what the "~" prefix means.
 		existing.hasSampling = existing.hasSampling || e.hasSampling
-		existing.samplingWeight = Math.max(existing.samplingWeight, e.samplingWeight)
+		existing.samplingWeight = Num.ReducerMax.combine(existing.samplingWeight, e.samplingWeight)
 		dbAgg.set(nodeId, existing)
 	}
 
-	const safeDuration = Math.max(durationSeconds, 1)
+	const safeDuration = Num.ReducerMax.combine(durationSeconds, 1)
 
 	const flowNodes: Node<ServiceNodeData>[] = Arr.map(services, (service) => {
 		const overview = overviewMap.get(service)
@@ -449,6 +461,7 @@ export function buildFlowElements({
 				samplingWeight: overview?.samplingWeight ?? 1,
 				errorRate: overview?.errorRate ?? 0,
 				avgLatencyMs: overview?.p50LatencyMs ?? 0,
+				hasMultipleEnvironments: overview?.hasMultipleEnvironments === true,
 				selected: false,
 				infra,
 				runsOn: serviceRunsOn?.get(service),
@@ -505,12 +518,12 @@ export function buildFlowElements({
 				// RAW count and hardcoded `hasSampling: false`, so at a sample rate of
 				// 10 the node read 3k/s under a drill-down panel reading 30k/s off the
 				// same edges — the panel had always used the estimate.
-				throughput: agg.estimatedCallCount / safeDuration,
-				tracedThroughput: agg.callCount / safeDuration,
+				throughput: Num.divideUnsafe(agg.estimatedCallCount, safeDuration),
+				tracedThroughput: Num.divideUnsafe(agg.callCount, safeDuration),
 				hasSampling: agg.hasSampling,
 				samplingWeight: agg.samplingWeight,
-				errorRate: agg.callCount > 0 ? agg.errorCount / agg.callCount : 0,
-				avgLatencyMs: agg.callCount > 0 ? agg.durationSumMs / agg.callCount : 0,
+				errorRate: agg.callCount > 0 ? Num.divideUnsafe(agg.errorCount, agg.callCount) : 0,
+				avgLatencyMs: agg.callCount > 0 ? Num.divideUnsafe(agg.durationSumMs, agg.callCount) : 0,
 				// Both, because they answer different questions and because the p95 is
 				// unavailable for windows sealed before migration 0022 — the card falls
 				// back to the max and relabels itself rather than showing one as the
@@ -558,8 +571,8 @@ export function buildFlowElements({
 		type: "serviceEdge",
 		data: {
 			callCount: edge.callCount,
-			callsPerSecond: edge.callCount / safeDuration,
-			estimatedCallsPerSecond: edge.estimatedCallCount / safeDuration,
+			callsPerSecond: Num.divideUnsafe(edge.callCount, safeDuration),
+			estimatedCallsPerSecond: Num.divideUnsafe(edge.estimatedCallCount, safeDuration),
 			errorCount: edge.errorCount,
 			errorRate: edge.errorRate,
 			avgDurationMs: edge.avgDurationMs,
@@ -577,8 +590,8 @@ export function buildFlowElements({
 			type: "serviceEdge",
 			data: {
 				callCount: e.callCount,
-				callsPerSecond: e.callCount / safeDuration,
-				estimatedCallsPerSecond: e.estimatedCallCount / safeDuration,
+				callsPerSecond: Num.divideUnsafe(e.callCount, safeDuration),
+				estimatedCallsPerSecond: Num.divideUnsafe(e.estimatedCallCount, safeDuration),
 				errorCount: e.errorCount,
 				errorRate: e.errorRate,
 				avgDurationMs: e.avgDurationMs,
@@ -686,7 +699,8 @@ function findConnectedComponents(nodes: Node<ServiceNodeData>[], edges: Edge<Ser
 		visited.add(n.id)
 		let head = 0
 		while (head < queue.length) {
-			const current = queue[head++]
+			const current = queue[head]
+			head = Num.increment(head)
 			if (current === undefined) break
 			component.push(current)
 			for (const neighbor of undirected.get(current) ?? []) {
@@ -699,7 +713,7 @@ function findConnectedComponents(nodes: Node<ServiceNodeData>[], edges: Edge<Ser
 		components.push(component)
 	}
 
-	components.sort((a, b) => b.length - a.length)
+	components.sort((a, b) => Num.subtract(b.length, a.length))
 	return components
 }
 
@@ -723,7 +737,7 @@ function computeLayers(
 	for (const e of edges) {
 		adjacency.get(e.source)?.push(e.target)
 		reverseAdj.get(e.target)?.push(e.source)
-		inDegree.set(e.target, (inDegree.get(e.target) ?? 0) + 1)
+		inDegree.set(e.target, Num.increment(inDegree.get(e.target) ?? 0))
 	}
 
 	// Alphabetical ordering makes equal graphs deterministic.
@@ -737,7 +751,7 @@ function computeLayers(
 		const sorted = [...nodes].sort((a, b) => {
 			const da = inDegree.get(a.id) ?? 0
 			const db = inDegree.get(b.id) ?? 0
-			return da !== db ? da - db : Str.localeCompare(b.id)(a.id)
+			return da !== db ? Num.subtract(da, db) : Str.localeCompare(b.id)(a.id)
 		})
 		roots = sorted[0] === undefined ? [] : [sorted[0].id]
 	}
@@ -751,13 +765,14 @@ function computeLayers(
 
 	let head = 0
 	while (head < queue.length) {
-		const next = queue[head++]
+		const next = queue[head]
+		head = Num.increment(head)
 		if (next === undefined) break
 		const { id, layer } = next
 		for (const child of adjacency.get(id) ?? []) {
 			if (!layerMap.has(child)) {
-				layerMap.set(child, layer + 1)
-				queue.push({ id: child, layer: layer + 1 })
+				layerMap.set(child, Num.increment(layer))
+				queue.push({ id: child, layer: Num.increment(layer) })
 			}
 		}
 	}
@@ -769,7 +784,7 @@ function computeLayers(
 	}
 	for (const n of nodes) {
 		if (!layerMap.has(n.id)) {
-			layerMap.set(n.id, maxDepth + 1)
+			layerMap.set(n.id, Num.increment(maxDepth))
 		}
 	}
 
@@ -785,7 +800,7 @@ function computeLayers(
 
 	// Barycenter ordering: sort nodes within each layer by the median position
 	// of their neighbors in adjacent layers to minimize edge crossings
-	const layerIndices = Array.from(layerGroups.keys()).sort((a, b) => a - b)
+	const layerIndices = Array.from(layerGroups.keys()).sort((a, b) => Num.subtract(a, b))
 	const positionOf = new Map<string, number>()
 
 	function updatePositions() {
@@ -808,25 +823,27 @@ function computeLayers(
 			if (positions.length === 0) {
 				barycenters.set(id, i)
 			} else {
-				positions.sort((a, b) => a - b)
-				const mid = Math.floor(positions.length / 2)
+				positions.sort((a, b) => Num.subtract(a, b))
+				const mid = Math.floor(Num.divideUnsafe(positions.length, 2))
 				const upper = positions[mid] ?? 0
 				const median =
-					positions.length % 2 === 1 ? upper : ((positions[mid - 1] ?? upper) + upper) / 2
+					Num.remainder(positions.length, 2) === 1
+						? upper
+						: Num.divideUnsafe(Num.sum(positions[Num.decrement(mid)] ?? upper, upper), 2)
 				barycenters.set(id, median)
 			}
 		}
 		layer.sort((a, b) => {
 			const ba = barycenters.get(a) ?? 0
 			const bb = barycenters.get(b) ?? 0
-			return ba !== bb ? ba - bb : Str.localeCompare(b)(a)
+			return ba !== bb ? Num.subtract(ba, bb) : Str.localeCompare(b)(a)
 		})
 	}
 
 	updatePositions()
-	for (let sweep = 0; sweep < 2; sweep++) {
+	for (let sweep = 0; sweep < 2; sweep = Num.increment(sweep)) {
 		// Left-to-right: order by neighbors in previous layer
-		for (let li = 1; li < layerIndices.length; li++) {
+		for (let li = 1; li < layerIndices.length; li = Num.increment(li)) {
 			const layerIndex = layerIndices[li]
 			const group = layerIndex === undefined ? undefined : layerGroups.get(layerIndex)
 			if (!group) continue
@@ -834,7 +851,7 @@ function computeLayers(
 			updatePositions()
 		}
 		// Right-to-left: order by neighbors in next layer
-		for (let li = layerIndices.length - 2; li >= 0; li--) {
+		for (let li = Num.subtract(layerIndices.length, 2); li >= 0; li = Num.decrement(li)) {
 			const layerIndex = layerIndices[li]
 			const group = layerIndex === undefined ? undefined : layerGroups.get(layerIndex)
 			if (!group) continue
@@ -862,18 +879,18 @@ function computeLayers(
 				const known = priorY.get(id)
 				if (known !== undefined) return known
 				const i = baryIndex.get(id) ?? 0
-				for (let step = 1; step < group.length; step++) {
-					const before = priorY.get(group[i - step] ?? "")
-					if (before !== undefined) return before + 0.5
-					const after = priorY.get(group[i + step] ?? "")
-					if (after !== undefined) return after - 0.5
+				for (let step = 1; step < group.length; step = Num.increment(step)) {
+					const before = priorY.get(group[Num.subtract(i, step)] ?? "")
+					if (before !== undefined) return Num.sum(before, 0.5)
+					const after = priorY.get(group[Num.sum(i, step)] ?? "")
+					if (after !== undefined) return Num.subtract(after, 0.5)
 				}
 				return 0
 			}
 			group.sort((a, b) =>
 				sortKey(a) !== sortKey(b)
-					? sortKey(a) - sortKey(b)
-					: (baryIndex.get(a) ?? 0) - (baryIndex.get(b) ?? 0),
+					? Num.subtract(sortKey(a), sortKey(b))
+					: Num.subtract(baryIndex.get(a) ?? 0, baryIndex.get(b) ?? 0),
 			)
 		}
 	}
@@ -915,8 +932,8 @@ function priorCentroidY(ids: string[], previous: PreviousPositions): number | un
 		if (at) ys.push(at.y)
 	}
 	if (ys.length === 0) return undefined
-	ys.sort((a, b) => a - b)
-	return ys[Math.floor(ys.length / 2)]
+	ys.sort((a, b) => Num.subtract(a, b))
+	return ys[Math.floor(Num.divideUnsafe(ys.length, 2))]
 }
 
 export function computeFlatPositions(
@@ -972,7 +989,9 @@ export function computeFlatPositions(
 		const rankOf = (c: string[]) => rank.get(c) ?? Number.POSITIVE_INFINITY
 		const orderOf = (c: string[]) => traversalOrder.get(c) ?? 0
 		connectedComponents.sort((a, b) =>
-			rankOf(a) !== rankOf(b) ? rankOf(a) - rankOf(b) : orderOf(a) - orderOf(b),
+			rankOf(a) !== rankOf(b)
+				? Num.subtract(rankOf(a), rankOf(b))
+				: Num.subtract(orderOf(a), orderOf(b)),
 		)
 	}
 
@@ -991,40 +1010,46 @@ export function computeFlatPositions(
 
 		let maxLayerSize = 0
 		for (const { layerSize } of layers.values()) {
-			maxLayerSize = Math.max(maxLayerSize, layerSize)
+			maxLayerSize = Num.ReducerMax.combine(maxLayerSize, layerSize)
 		}
 
-		const cellHeight = nodeHeight + nodeGapY
-		const componentHeight = maxLayerSize * cellHeight
+		const cellHeight = Num.sum(nodeHeight, nodeGapY)
+		const componentHeight = Num.multiply(maxLayerSize, cellHeight)
 
 		for (const [id, assignment] of layers) {
-			const x = assignment.layer * layerGapX
-			const layerHeight = assignment.layerSize * cellHeight
-			const layerOffsetY = (componentHeight - layerHeight) / 2
-			const y = currentYOffset + layerOffsetY + assignment.indexInLayer * cellHeight
+			const x = Num.multiply(assignment.layer, layerGapX)
+			const layerHeight = Num.multiply(assignment.layerSize, cellHeight)
+			const layerOffsetY = Num.divideUnsafe(Num.subtract(componentHeight, layerHeight), 2)
+			const y = Num.sum(
+				Num.sum(currentYOffset, layerOffsetY),
+				Num.multiply(assignment.indexInLayer, cellHeight),
+			)
 			positions.set(id, { x, y })
 		}
 
-		currentYOffset += componentHeight + componentGapY
+		currentYOffset = Num.sum(currentYOffset, Num.sum(componentHeight, componentGapY))
 	}
 
 	// Place isolates in a horizontal row below the connected graph
 	if (isolates.length > 0) {
-		const rowY = currentYOffset + disconnectedMarginY
-		const totalWidth = isolates.length * nodeWidth + (isolates.length - 1) * disconnectedGapX
+		const rowY = Num.sum(currentYOffset, disconnectedMarginY)
+		const totalWidth = Num.sum(
+			Num.multiply(isolates.length, nodeWidth),
+			Num.multiply(Num.decrement(isolates.length), disconnectedGapX),
+		)
 
 		let minX = Infinity
 		let maxX = -Infinity
 		for (const { x } of positions.values()) {
-			minX = Math.min(minX, x)
-			maxX = Math.max(maxX, x + nodeWidth)
+			minX = Num.ReducerMin.combine(minX, x)
+			maxX = Num.ReducerMax.combine(maxX, Num.sum(x, nodeWidth))
 		}
-		const graphCenterX = positions.size > 0 ? (minX + maxX) / 2 : 0
-		const startX = graphCenterX - totalWidth / 2
+		const graphCenterX = positions.size > 0 ? Num.divideUnsafe(Num.sum(minX, maxX), 2) : 0
+		const startX = Num.subtract(graphCenterX, Num.divideUnsafe(totalWidth, 2))
 
 		for (const [i, isolate] of isolates.entries()) {
 			positions.set(isolate, {
-				x: startX + i * (nodeWidth + disconnectedGapX),
+				x: Num.sum(startX, Num.multiply(i, Num.sum(nodeWidth, disconnectedGapX))),
 				y: rowY,
 			})
 		}
@@ -1057,7 +1082,7 @@ export function computeNodePositions(
 	if (!hasNamespaces) return computeFlatPositions(nodes, edges, config, previous)
 
 	const { nodeHeight, layerGapX, nodeGapY } = config
-	const cellHeight = nodeHeight + nodeGapY
+	const cellHeight = Num.sum(nodeHeight, nodeGapY)
 
 	// One global layering over the WHOLE graph → shared column (x) per node, plus a
 	// crossing-minimized within-column order (indexInLayer) we reuse inside lanes.
@@ -1093,18 +1118,21 @@ export function computeNodePositions(
 		}
 		let maxColumnCount = 0
 		for (const group of byColumn.values()) {
-			group.sort(
-				(a, b) => (layers.get(a.id)?.indexInLayer ?? 0) - (layers.get(b.id)?.indexInLayer ?? 0),
+			group.sort((a, b) =>
+				Num.subtract(layers.get(a.id)?.indexInLayer ?? 0, layers.get(b.id)?.indexInLayer ?? 0),
 			)
-			maxColumnCount = Math.max(maxColumnCount, group.length)
+			maxColumnCount = Num.ReducerMax.combine(maxColumnCount, group.length)
 		}
-		const laneHeight = Math.max(1, maxColumnCount) * cellHeight
+		const laneHeight = Num.multiply(Num.ReducerMax.combine(1, maxColumnCount), cellHeight)
 		for (const [col, group] of byColumn) {
-			const columnOffset = (laneHeight - group.length * cellHeight) / 2
+			const columnOffset = Num.divideUnsafe(
+				Num.subtract(laneHeight, Num.multiply(group.length, cellHeight)),
+				2,
+			)
 			Arr.forEach(group, (node, i) => {
 				positions.set(node.id, {
-					x: NS_PADDING_X + col * layerGapX,
-					y: top + columnOffset + i * cellHeight,
+					x: Num.sum(NS_PADDING_X, Num.multiply(col, layerGapX)),
+					y: Num.sum(Num.sum(top, columnOffset), Num.multiply(i, cellHeight)),
 				})
 			})
 		}
@@ -1127,21 +1155,23 @@ export function computeNodePositions(
 			)
 		}
 		const rankOf = (ns: string) => rank.get(ns) ?? Number.POSITIVE_INFINITY
-		laneOrder.sort((a, b) => (rankOf(a) !== rankOf(b) ? rankOf(a) - rankOf(b) : Str.localeCompare(b)(a)))
+		laneOrder.sort((a, b) =>
+			rankOf(a) !== rankOf(b) ? Num.subtract(rankOf(a), rankOf(b)) : Str.localeCompare(b)(a),
+		)
 	}
 
 	let yOffset = 0
 	for (const ns of laneOrder) {
 		const laneNodes = lanes.get(ns)
 		if (!laneNodes) continue
-		const laneTop = yOffset + NS_LABEL_HEIGHT + NS_PADDING_Y
+		const laneTop = Num.sum(Num.sum(yOffset, NS_LABEL_HEIGHT), NS_PADDING_Y)
 		const laneHeight = placeLane(laneNodes, laneTop)
-		yOffset = laneTop + laneHeight + NS_PADDING_Y + NS_CLUSTER_GAP
+		yOffset = Num.sum(Num.sum(Num.sum(laneTop, laneHeight), NS_PADDING_Y), NS_CLUSTER_GAP)
 	}
 
 	// Ungrouped (namespace-less services and databases) below all lanes, no box.
 	if (ungrouped.length > 0) {
-		placeLane(ungrouped, yOffset + NS_CLUSTER_GAP)
+		placeLane(ungrouped, Num.sum(yOffset, NS_CLUSTER_GAP))
 	}
 
 	return positions

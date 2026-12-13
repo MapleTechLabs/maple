@@ -25,7 +25,7 @@ import { HStack, VStack } from "@maple/views/kit/Stack"
 import { Typography } from "@maple/views/kit/Typography"
 import { columnClass } from "@maple/views/kit/column.helpers"
 import { typographyClass } from "@maple/views/kit/typography.helpers"
-import { Array as Arr } from "effect"
+import { Number as Num, Array as Arr } from "effect"
 import { ListToolbar } from "../../kit/ListToolbar"
 import { ListRelativeTime } from "../../kit/RelativeTime"
 import { StatRail, StatRailItem, StatRailItemSkeleton } from "../../kit/StatRail"
@@ -201,7 +201,7 @@ type SummaryItem = Readonly<{ eyebrow: string; value: number; subline: string; t
 
 /** `24% of users`, or the fallback when there are none to divide by. */
 const shareOf = (count: number, of: number, noun: string, fallback: string): string =>
-	of === 0 ? fallback : `${formatPercentColumn(count / of)} of ${noun}`
+	of === 0 ? fallback : `${formatPercentColumn(Num.divideUnsafe(count, of))} of ${noun}`
 
 const groupSummaryItems = (summary: UsersGroupSummary): ReadonlyArray<SummaryItem> => [
 	{ eyebrow: "Users in group", value: summary.users, subline: summary.label },
@@ -222,7 +222,7 @@ const groupSummaryItems = (summary: UsersGroupSummary): ReadonlyArray<SummaryIte
 		subline:
 			summary.users === 0
 				? "recorded sessions"
-				: `${perUserText(summary.sessions / summary.users)} per user`,
+				: `${perUserText(Num.divideUnsafe(summary.sessions, summary.users))} per user`,
 	},
 ]
 
@@ -555,7 +555,9 @@ const GroupNameBlock = <M>(h: Html.H<M>, row: UsersGroupRow) =>
 const ShareCell = <M>(h: Html.H<M>, count: number, of: number, className: string, tone?: "error") =>
 	NumberCell(
 		h,
-		count === 0 ? "0" : `${formatNumber(count)} · ${formatPercentColumn(count / Math.max(1, of))}`,
+		count === 0
+			? "0"
+			: `${formatNumber(count)} · ${formatPercentColumn(Num.divideUnsafe(count, Num.ReducerMax.combine(1, of)))}`,
 		className,
 		count === 0 ? "subtle" : tone,
 	)

@@ -624,10 +624,7 @@ CloudEvent and routing metadata form the durable queue body. When the provider
 omits its timestamp, projection uses the request's `receivedAt` value. The
 complete serialized job is checked against a 120 KiB cap
 (`MAX_PLANETSCALE_WEBHOOK_QUEUE_BYTES`) before send. An oversized body gets a
-deterministic `413`, not a retryable queue failure. During rolling upgrades,
-consumers accept both the new event-only body and the legacy payload-only body
-(`LegacyPlanetScaleWebhookJob`). Legacy jobs without a provider timestamp are
-projected with their stored `receivedAt`.
+deterministic `413`, not a retryable queue failure.
 
 Current queue jobs decode as one relational contract: the event tenant, source,
 embedded connection, type, schema, and timestamp must agree with the bounded
@@ -996,10 +993,8 @@ The TypeScript reference implementation settles the remaining host choices:
   projector before queueing. Test, ignore, and log dispositions are acknowledged
   inline. The dedicated Cloudflare Queue carries
   `dev.maple.planetscale.webhook.received.v1` without duplicating the provider
-  payload. Consumers support the new event-only body and the legacy
-  payload-only body during rolling upgrades. Missing timestamps use `receivedAt`.
-  Legacy jobs use the value stored in their queue body, so queue retries keep
-  the same projected identity.
+  payload. When the provider omits its timestamp, projection uses `receivedAt`
+  before enqueueing so retries keep the same event identity.
 - Hosted query-alert delivery rows remain that producer's durable outbox. Their
   payload includes an additive deterministic
   `dev.maple.alert.lifecycle.{trigger,resolve,renotify,test}.v1` CloudEvent and

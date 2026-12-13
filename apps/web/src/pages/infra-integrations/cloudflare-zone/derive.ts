@@ -1,7 +1,7 @@
 /** The zone page's derived data (as the Foldkit `cloudflare/zone/derive`), over plain read values. */
 import type { Tone } from "@maple/ui/lib/tone"
 import { chartBucketSeconds } from "@maple/views/charts/infra-metric-series"
-import { Array as Arr, Option, String as Str } from "effect"
+import { DateTime, Number as Num, Array as Arr, Option, String as Str } from "effect"
 import type {
 	BreakdownDimension,
 	Status,
@@ -102,7 +102,8 @@ export const detailFields = (zoneName: string, search: ZoneSearch, window: Windo
 	...filterFields(filtersOf(search)),
 })
 
-export const warehouseTimeToMs = (value: string) => new Date(`${Str.replace(" ", "T")(value)}Z`).getTime()
+export const warehouseTimeToMs = (value: string) =>
+	Option.getOrUndefined(DateTime.make(`${Str.replace(" ", "T")(value)}Z`))?.epochMilliseconds ?? Number.NaN
 
 export type ZoneRailDns = Readonly<{ queries: number; alwaysNxdomain: number }>
 
@@ -110,14 +111,14 @@ export type ZoneRailDns = Readonly<{ queries: number; alwaysNxdomain: number }>
 export const dnsSummaryOf = (dns: ZoneDns | null): ZoneRailDns | null => {
 	if (dns === null || (dns.names.length === 0 && dns.buckets.length === 0)) return null
 	return {
-		queries: Arr.reduce(dns.buckets, 0, (acc, b) => acc + b.queries),
+		queries: Arr.reduce(dns.buckets, 0, (acc, b) => Num.sum(acc, b.queries)),
 		alwaysNxdomain: Arr.filter(dns.names, (n) => n.queries > 0 && n.nxdomain >= n.queries).length,
 	}
 }
 
 /** Null while loading; zero means the dataset is live but quiet. */
 export const firewallEventsOf = (security: ZoneSecurity | null): number | null =>
-	security === null ? null : Arr.reduce(security.buckets, 0, (acc, b) => acc + b.events)
+	security === null ? null : Arr.reduce(security.buckets, 0, (acc, b) => Num.sum(acc, b.events))
 
 export type ZoneTabOption = Readonly<{ value: ZoneTab; label: string }>
 

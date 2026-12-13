@@ -13,6 +13,7 @@
  * every tool executes under exactly the org the run was started for.
  */
 import {
+	Number as Num,
 	Cause,
 	Effect,
 	MutableHashMap,
@@ -192,7 +193,7 @@ interface CallKey {
 }
 
 const repeats = (dispatched: MutableHashMap.MutableHashMap<CallKey, number>, key: CallKey): number => {
-	const seen = Option.getOrElse(MutableHashMap.get(dispatched, key), () => 0) + 1
+	const seen = Num.increment(Option.getOrElse(MutableHashMap.get(dispatched, key), () => 0))
 	MutableHashMap.set(dispatched, key, seen)
 	return seen
 }

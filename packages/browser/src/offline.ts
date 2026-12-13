@@ -1,7 +1,8 @@
 // The eager half of the offline queue: span batches the exporter gave up on
 // (after its own retries) are handed to the deferred chunk, which stores them
 // and sends them again once the browser is back online.
-import { ExportResultCode, type ReadableSpan, type SpanExporter } from "./sdk/span"
+import { currentConsentGrant } from "@maple/browser-session"
+import type { ReadableSpan } from "./sdk/span"
 
 type SpanStash = (spans: ReadableSpan[]) => void
 
@@ -20,32 +21,15 @@ export function attachSpanStash(next: SpanStash | undefined): void {
 	}
 	const pending = held
 	held = []
-	for (const spans of pending) next(spans)
+	const grant = currentConsentGrant()
+	for (const spans of pending) if (grant?.has(spans)) next(spans)
 }
 
-export class OfflineSpanExporter implements SpanExporter {
-	constructor(private readonly inner: SpanExporter) {}
-
-	export(spans: ReadableSpan[], callback: (result: { code: number; error?: Error }) => void): void {
-		this.inner.export(spans, (result) => {
-			if (result.code !== ExportResultCode.SUCCESS) {
-				if (stash) stash(spans)
-				else {
-					held.push(spans)
-					if (held.length > MAX_HELD) held.shift()
-				}
-			}
-			callback(result)
-		})
-	}
-
-	forceFlush(): Promise<void> {
-		return this.inner.forceFlush?.() ?? Promise.resolve()
-	}
-
-	shutdown(): Promise<void> {
-		return this.inner.shutdown()
-	}
+export function stashSpans(spans: ReadableSpan[]): void {
+	if (stash) return stash(spans)
+	currentConsentGrant()?.add(spans)
+	held.push(spans)
+	if (held.length > MAX_HELD) held.shift()
 }
 
 /** Test seam. */

@@ -26,7 +26,7 @@ import type { ArchiveGenerationManifest } from "@maple/local-server/archives/man
 import { CHDB_VERSION, MAPLE_VERSION } from "@maple/local-server/version"
 import { RequestQuiescenceGate } from "@maple/local-server/serve"
 import { SCHEMA_FINGERPRINT } from "@maple/local-server/schema-identity"
-import { Effect, Option, Array as Arr, Record as Rec, String as Str } from "effect"
+import { DateTime, Effect, Option, Array as Arr, Record as Rec, String as Str } from "effect"
 
 const sha256 = (value: string): string => createHash("sha256").update(value).digest("hex")
 
@@ -47,7 +47,7 @@ const seed = (archiveDir: string, signal: ArchiveSignalName, date: string): stri
 		rangeEndExclusive: nextMidnightUtc(date),
 		checkpointId: randomUUID(),
 		checkpointManifestFingerprint: "checkpoint:test:4",
-		createdAt: new Date().toISOString(),
+		createdAt: DateTime.formatIso(DateTime.nowUnsafe()),
 		mapleVersion: MAPLE_VERSION,
 		chdbVersion: CHDB_VERSION,
 		schemaFingerprint: SCHEMA_FINGERPRINT,
@@ -82,7 +82,7 @@ const seed = (archiveDir: string, signal: ArchiveSignalName, date: string): stri
 	)
 	writeFileSync(
 		activePointerPath(archiveDir, signal, date),
-		`${JSON.stringify({ formatVersion: 1, generationId, signal, rangeStart: date, selectedAt: new Date().toISOString() })}\n`,
+		`${JSON.stringify({ formatVersion: 1, generationId, signal, rangeStart: date, selectedAt: DateTime.formatIso(DateTime.nowUnsafe()) })}\n`,
 	)
 	return generationId
 }

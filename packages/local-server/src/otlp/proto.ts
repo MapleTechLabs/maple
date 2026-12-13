@@ -1,5 +1,5 @@
 // BOUNDARY-FILE: This module intentionally carries opaque values; callers decode them before domain use.
-import { Array as Arr, Order, Result, Schema, String as Str } from "effect"
+import { Number as Num, Array as Arr, Order, Result, Schema, String as Str } from "effect"
 
 /**
  * Dependency-free OTLP protobuf codec for the request and response messages the local server
@@ -181,13 +181,14 @@ class WireReader {
 	/** A varint as uint32: bits past 32 are dropped, at most 10 bytes. */
 	uint32(): number {
 		let value = 0
-		for (let i = 0; i < 10; i++) {
+		for (let i = 0; i < 10; i = Num.increment(i)) {
 			if (this.pos >= this.limit) {
 				this.fail("index out of range: truncated varint")
 				return 0
 			}
-			const b = this.buf[this.pos++] ?? 0
-			if (i < 4) value |= (b & 127) << (i * 7)
+			const b = this.buf[this.pos] ?? 0
+			this.pos = Num.increment(this.pos)
+			if (i < 4) value |= (b & 127) << Num.multiply(i, 7)
 			else if (i === 4) value |= (b & 15) << 28
 			if (b < 128) return value >>> 0
 		}
@@ -198,17 +199,18 @@ class WireReader {
 	/** A tag or a length: at most 5 bytes, and the 5th may not exceed `fifthMax`. */
 	private varint5(fifthMax: number, what: string): number {
 		let value = 0
-		for (let i = 0; i < 5; i++) {
+		for (let i = 0; i < 5; i = Num.increment(i)) {
 			if (this.pos >= this.limit) {
 				this.fail(`index out of range: truncated ${what}`)
 				return 0
 			}
-			const b = this.buf[this.pos++] ?? 0
+			const b = this.buf[this.pos] ?? 0
+			this.pos = Num.increment(this.pos)
 			if (i === 4) {
 				if (b > fifthMax) break
 				return (value | (b << 28)) >>> 0
 			}
-			value |= (b & 127) << (i * 7)
+			value |= (b & 127) << Num.multiply(i, 7)
 			if (b < 128) return value >>> 0
 		}
 		this.fail(`invalid ${what} encoding`)
@@ -218,7 +220,7 @@ class WireReader {
 	tag(): number {
 		const b = this.buf[this.pos] ?? 128
 		if (b < 128 && this.pos < this.limit) {
-			this.pos++
+			this.pos = Num.increment(this.pos)
 			return b
 		}
 		return this.varint5(15, "tag")
@@ -227,7 +229,7 @@ class WireReader {
 	size(): number {
 		const b = this.buf[this.pos] ?? 128
 		if (b < 128 && this.pos < this.limit) {
-			this.pos++
+			this.pos = Num.increment(this.pos)
 			return b
 		}
 		return this.varint5(7, "length")
@@ -237,17 +239,18 @@ class WireReader {
 	varint64(): void {
 		let lo = 0
 		let hi = 0
-		for (let i = 0; i < 10; i++) {
+		for (let i = 0; i < 10; i = Num.increment(i)) {
 			if (this.pos >= this.limit) {
 				this.fail("index out of range: truncated varint")
 				return
 			}
-			const b = this.buf[this.pos++] ?? 0
-			if (i < 4) lo |= (b & 127) << (i * 7)
+			const b = this.buf[this.pos] ?? 0
+			this.pos = Num.increment(this.pos)
+			if (i < 4) lo |= (b & 127) << Num.multiply(i, 7)
 			else if (i === 4) {
 				lo |= (b & 127) << 28
 				hi |= (b & 127) >> 4
-			} else hi |= (b & 127) << ((i - 5) * 7 + 3)
+			} else hi |= (b & 127) << Num.sum(Num.multiply(Num.subtract(i, 5), 7), 3)
 			if (b < 128) {
 				this.lo = lo >>> 0
 				this.hi = hi >>> 0
@@ -259,12 +262,13 @@ class WireReader {
 
 	bool(): boolean {
 		let value = false
-		for (let i = 0; i < 10; i++) {
+		for (let i = 0; i < 10; i = Num.increment(i)) {
 			if (this.pos >= this.limit) {
 				this.fail("index out of range: truncated varint")
 				return false
 			}
-			const b = this.buf[this.pos++] ?? 0
+			const b = this.buf[this.pos] ?? 0
+			this.pos = Num.increment(this.pos)
 			if ((b & 127) !== 0) value = true
 			if (b < 128) return value
 		}
@@ -275,11 +279,11 @@ class WireReader {
 	/** Reserves `n` bytes and returns their offset, or -1 when the input ends first. */
 	private take(n: number): number {
 		const start = this.pos
-		if (start + n > this.limit) {
+		if (Num.sum(start, n) > this.limit) {
 			this.fail(`index out of range: ${n} bytes past the end`)
 			return -1
 		}
-		this.pos = start + n
+		this.pos = Num.sum(start, n)
 		return start
 	}
 
@@ -291,7 +295,7 @@ class WireReader {
 	fixed64(): void {
 		const at = this.take(8)
 		this.lo = at < 0 ? 0 : this.view.getUint32(at, true)
-		this.hi = at < 0 ? 0 : this.view.getUint32(at + 4, true)
+		this.hi = at < 0 ? 0 : this.view.getUint32(Num.sum(at, 4), true)
 	}
 
 	double(): number {
@@ -310,17 +314,17 @@ class WireReader {
 		const start = this.delimited()
 		const end = this.pos
 		if (start < 0 || end === start) return ""
-		if (end - start < 32) {
+		if (Num.subtract(end, start) < 32) {
 			// Short ASCII (most keys and names) is cheaper to build by hand than through TextDecoder.
 			let ascii = ""
-			for (let i = start; i < end; i++) {
+			for (let i = start; i < end; i = Num.increment(i)) {
 				const c = this.buf[i] ?? 0
 				if (c >= 128) {
 					ascii = ""
 					break
 				}
-				ascii += String.fromCharCode(c)
-				if (i === end - 1) return ascii
+				ascii = `${ascii}${String.fromCharCode(c)}`
+				if (i === Num.decrement(end)) return ascii
 			}
 		}
 		const text = looseUtf8.decode(this.buf.subarray(start, end))
@@ -335,22 +339,24 @@ class WireReader {
 	bytesBase64(): string {
 		const start = this.delimited()
 		if (start < 0 || this.pos === start) return ""
-		if (this.pos - start > 48)
-			return Buffer.from(this.buf.buffer, this.buf.byteOffset + start, this.pos - start).toString(
-				"base64",
-			)
+		if (Num.subtract(this.pos, start) > 48)
+			return Buffer.from(
+				this.buf.buffer,
+				Num.sum(this.buf.byteOffset, start),
+				Num.subtract(this.pos, start),
+			).toString("base64")
 		// Ids (16 and 8 bytes) dominate; encoding them by hand skips a Buffer per field.
 		let out = ""
-		for (let i = start; i < this.pos; i += 3) {
-			const left = this.pos - i
+		for (let i = start; i < this.pos; i = Num.sum(i, 3)) {
+			const left = Num.subtract(this.pos, i)
 			const n =
 				((this.buf[i] ?? 0) << 16) |
-				((left > 1 ? (this.buf[i + 1] ?? 0) : 0) << 8) |
-				(left > 2 ? (this.buf[i + 2] ?? 0) : 0)
-			out += BASE64[(n >> 18) & 63] ?? ""
-			out += BASE64[(n >> 12) & 63] ?? ""
-			out += left > 1 ? (BASE64[(n >> 6) & 63] ?? "") : "="
-			out += left > 2 ? (BASE64[n & 63] ?? "") : "="
+				((left > 1 ? (this.buf[Num.increment(i)] ?? 0) : 0) << 8) |
+				(left > 2 ? (this.buf[Num.sum(i, 2)] ?? 0) : 0)
+			out = `${out}${BASE64[(n >> 18) & 63] ?? ""}`
+			out = `${out}${BASE64[(n >> 12) & 63] ?? ""}`
+			out = `${out}${left > 1 ? (BASE64[(n >> 6) & 63] ?? "") : "="}`
+			out = `${out}${left > 2 ? (BASE64[n & 63] ?? "") : "="}`
 		}
 		return out
 	}
@@ -363,7 +369,9 @@ class WireReader {
 			case 0:
 				while (this.error === undefined) {
 					if (this.pos >= this.limit) return this.fail("index out of range: truncated varint")
-					if (((this.buf[this.pos++] ?? 0) & 128) === 0) return
+					const byte = this.buf[this.pos] ?? 0
+					this.pos = Num.increment(this.pos)
+					if ((byte & 128) === 0) return
 				}
 				return
 			case 1:
@@ -385,7 +393,7 @@ class WireReader {
 						if (nested !== fieldNo) this.fail("invalid end group tag")
 						return
 					}
-					this.skip(tag & 7, nested, depth + 1)
+					this.skip(tag & 7, nested, Num.increment(depth))
 				}
 				return
 			default:
@@ -395,8 +403,8 @@ class WireReader {
 }
 
 const sameBytes = (a: Uint8Array, buf: Uint8Array, start: number, end: number): boolean => {
-	if (a.length !== end - start) return false
-	for (let i = 0; i < a.length; i++) if (a[i] !== buf[start + i]) return false
+	if (a.length !== Num.subtract(end, start)) return false
+	for (let i = 0; i < a.length; i = Num.increment(i)) if (a[i] !== buf[Num.sum(start, i)]) return false
 	return true
 }
 
@@ -404,7 +412,9 @@ const TWO_POW_32 = 4294967296
 
 const unsignedDecimal = (lo: number, hi: number): string =>
 	// Below 2^53 a double is exact; above, BigInt keeps every digit.
-	hi < 0x200000 ? String(hi * TWO_POW_32 + lo) : ((BigInt(hi) << 32n) | BigInt(lo)).toString()
+	hi < 0x200000
+		? String(Num.sum(Num.multiply(hi, TWO_POW_32), lo))
+		: ((BigInt(hi) << 32n) | BigInt(lo)).toString()
 
 const signedDecimal = (lo: number, hi: number): string =>
 	hi < 0x80000000 ? unsignedDecimal(lo, hi) : BigInt.asIntN(64, (BigInt(hi) << 32n) | BigInt(lo)).toString()
@@ -459,7 +469,7 @@ const listOf = (target: Record<string, unknown>, name: string): Array<unknown> =
 const withinLength = (r: WireReader, body: (end: number) => void): void => {
 	const length = r.size()
 	if (r.error !== undefined) return
-	const end = r.pos + length
+	const end = Num.sum(r.pos, length)
 	if (end > r.limit) return r.fail("index out of range: length past the end")
 	const outer = r.limit
 	r.limit = end
@@ -511,7 +521,7 @@ const readValue = (r: WireReader, field: Field, existing: unknown, depth: number
 	const type = field.message?.()
 	if (type === undefined) return null
 	const target = isRecord(existing) ? existing : type.create()
-	withinLength(r, () => decodeFields(r, type, target, depth + 1))
+	withinLength(r, () => decodeFields(r, type, target, Num.increment(depth)))
 	return target
 }
 
@@ -886,8 +896,9 @@ class WireWriter {
 	}
 
 	fixed(value: bigint, bytes: 4 | 8): void {
-		const rest = BigInt.asUintN(bytes * 8, value)
-		for (let i = 0; i < bytes; i++) this.out.push(Number((rest >> BigInt(i * 8)) & 255n))
+		const rest = BigInt.asUintN(Num.multiply(bytes, 8), value)
+		for (let i = 0; i < bytes; i = Num.increment(i))
+			this.out.push(Number((rest >> BigInt(Num.multiply(i, 8))) & 255n))
 	}
 
 	raw(payload: ReadonlyArray<number> | Uint8Array): void {

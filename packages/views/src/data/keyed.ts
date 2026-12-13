@@ -1,4 +1,4 @@
-import { Option, Record as Rec, Result, Schema, String as Str } from "effect"
+import { Number as Num, Option, Record as Rec, Result, Schema, String as Str } from "effect"
 import * as AsyncData from "@maple/views/data/async-data"
 import { orgOfKey, type RequestKey } from "./request-key"
 
@@ -135,7 +135,7 @@ export const forgetFailure = <A, E>(slot: Keyed<A, E>): Keyed<A, E> =>
 export const supersede = <A, E>(slot: Keyed<A, E>, key: RequestKey): Requested<A, E> => {
 	const base = baseKey(key)
 	const isSame = slot.key !== null && baseKey(slot.key) === base
-	const generation = isSame ? generationOf(slot.key) + 1 : 1
+	const generation = isSame ? Num.increment(generationOf(slot.key)) : 1
 	// A read in flight keeps its state; the new generation's answer is the one that lands.
 	const requested = Option.getOrElse(request(slot, base, "Refresh"), () => slot)
 	return { ...requested, key: `${base}${GENERATION_SEPARATOR}${generation}` }

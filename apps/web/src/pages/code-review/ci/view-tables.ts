@@ -23,7 +23,7 @@ import {
 import { TruncatedId } from "@maple/views/kit/TruncatedId"
 import { Typography } from "@maple/views/kit/Typography"
 import { typographyClass } from "@maple/views/kit/typography.helpers"
-import { Array as Arr } from "effect"
+import { Number as Num, DateTime, Array as Arr } from "effect"
 import { failRate } from "../model/kit/ci-format"
 import { formatSpan } from "../model/kit/code-review-format"
 import { AppRoute, hrefOf } from "../../../route"
@@ -34,7 +34,7 @@ import { CiMessage as Msg, type H } from "./def"
 export type TimeContext = Readonly<{ nowMs: number; timeZone: string }>
 
 const rateOf = (rate: number | null) => (rate === null ? EMPTY_VALUE : formatPercent(rate))
-const ciTimeOf = (ms: number) => formatSpan(ms / 1000)
+const ciTimeOf = (ms: number) => formatSpan(Num.divideUnsafe(ms, 1000))
 
 /** `owner/name`, as GitHub writes it; a repository without an owner is just its name. */
 const repositoryLabel = (row: { readonly owner: string; readonly repository: string }) =>
@@ -65,7 +65,10 @@ const Meta = (h: H, title: string, children: ReadonlyArray<string>) =>
 /** Where the streak began and the commit that last passed. */
 const RedStreakLine = (h: H, red: CodeReviewCiRedStreak, time: TimeContext) => {
 	const traceHref = hrefOf(
-		AppRoute.Trace({ traceId: red.firstFailedTraceId, search: { t: new Date(red.since).toISOString() } }),
+		AppRoute.Trace({
+			traceId: red.firstFailedTraceId,
+			search: { t: DateTime.formatIso(DateTime.makeUnsafe(red.since)) },
+		}),
 	)
 	const revision = TruncatedId(h, { value: red.firstFailedRevision, kind: "sha" })
 	return HStack(h, {

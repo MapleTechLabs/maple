@@ -17,7 +17,7 @@ import { Select, type SelectOption, SelectView } from "@maple/views/kit/Select"
 import { HStack, VStack } from "@maple/views/kit/Stack"
 import { Typography } from "@maple/views/kit/Typography"
 import { typographyClass } from "@maple/views/kit/typography.helpers"
-import { Array as Arr, Option } from "effect"
+import { Number as Num, Array as Arr, Option } from "effect"
 import { FUNNEL_SESSION_DIMENSIONS } from "../pages/dashboards/model/kit/funnel-definition"
 import {
 	type StepDraft,
@@ -178,7 +178,7 @@ const TextField = <M>(
 /** The step's value inputs: an event name, a page path and host, or a session dimension and value. */
 const ValueInputs = <M>(h: Html.H<M>, options: StepBuilderOptions<M>, step: StepDraft, index: number) => {
 	const { scope } = options
-	const label = `Step ${index + 1}`
+	const label = `Step ${Num.increment(index)}`
 	const text = (field: "host" | "value") => (value: string) =>
 		options.onEdit(StepEdit.ChangedText({ index, field, value }), false)
 	switch (step.kind) {
@@ -258,9 +258,11 @@ const RowActions = <M>(h: Html.H<M>, options: StepBuilderOptions<M>, index: numb
 		IconButton(h, { label: "Move step up", size: "icon-xs", isDisabled: index === 0 }, [
 			Icon(h, "ArrowUpIcon"),
 		]).on("click", options.onEdit(StepEdit.Moved({ index, delta: -1 }), false)),
-		IconButton(h, { label: "Move step down", size: "icon-xs", isDisabled: index === total - 1 }, [
-			Icon(h, "ArrowDownIcon"),
-		]).on("click", options.onEdit(StepEdit.Moved({ index, delta: 1 }), false)),
+		IconButton(
+			h,
+			{ label: "Move step down", size: "icon-xs", isDisabled: index === Num.decrement(total) },
+			[Icon(h, "ArrowDownIcon")],
+		).on("click", options.onEdit(StepEdit.Moved({ index, delta: 1 }), false)),
 		IconButton(h, { label: "Remove step", size: "icon-xs" }, [Icon(h, "XmarkIcon")]).on(
 			"click",
 			options.onEdit(StepEdit.Removed({ index }), false),
@@ -278,9 +280,9 @@ const StepRow = <M>(h: Html.H<M>, options: StepBuilderOptions<M>, step: StepDraf
 				h.span
 					.attrs({
 						class: "grid shrink-0 place-items-center rounded-sm bg-muted text-3xs tabular-nums text-muted-foreground size-5",
-						"aria-label": `Step ${index + 1}`,
+						"aria-label": `Step ${Num.increment(index)}`,
 					})
-					.children(String(index + 1)),
+					.children(String(Num.increment(index))),
 			StepSelect(
 				h,
 				options,
@@ -320,7 +322,7 @@ const FILTER_INPUT = {
 } as const
 
 const filterInput = <M>(h: Html.H<M>, options: StepFilterLineOptions<M>) => {
-	const ariaLabel = `Step ${options.index + 1} attribute filter`
+	const ariaLabel = `Step ${Num.increment(options.index)} attribute filter`
 	const isInvalid = options.error !== undefined
 	return options.completes === true
 		? WhereFieldWithoutLookups(h, {

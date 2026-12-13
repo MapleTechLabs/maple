@@ -149,6 +149,35 @@ const TracerLive = Maple.layer({
 
 The profiler uses `node:inspector` with no native addon, exports OTLP profiles every 60 seconds (100 Hz by default), and links each sample to the active Effect span so spans show a **Profile** tab in traces. Pass `{ window, samplingIntervalMicros, linkSpans }` to customize it. It also works with `MapleFlush.make({ profiling: true })`, and turns itself off with a one-time warning on runtimes without an inspector. See [Continuous profiling](/docs/explore/profiles) for every option and how to read flame graphs.
 
+### Profile with a custom tracer
+
+Use `Maple.profilingLayer()` if your app already sets up an OpenTelemetry provider. It exports only CPU profiles. Your provider keeps control of span creation, context propagation, sampling and trace export. You can leave its global configuration in place.
+
+The profiler reads Effect's `Tracer.Tracer` at startup. If you register a global OpenTelemetry provider, make sure your Effect layer exposes its tracer. Here, `MyTracerLive` is that layer and `program` is your application.
+
+```typescript
+import { Maple } from "@maple-dev/effect-sdk/server"
+import { Effect, Layer } from "effect"
+import { program } from "./app.js"
+import { MyTracerLive } from "./telemetry.js"
+
+const TelemetryLive = Maple.profilingLayer({
+	serviceName: "checkout",
+	window: "30 seconds",
+}).pipe(Layer.provideMerge(MyTracerLive))
+
+Effect.runPromise(program.pipe(Effect.provide(TelemetryLive)))
+```
+
+Build `TelemetryLive` once at the application root. `Layer.provideMerge` gives the profiler access to your tracer and keeps the other services from `MyTracerLive` available to your app. A plain `Layer.merge` builds the two layers independently, so the profiler can miss your tracer.
+
+Match `serviceName` and `environment` to the values on your traces. The profiler reads the [server environment variables](#environment-variables) independently of your provider.
+
+- **Shared collector.** If your collector accepts OTLP profiles over HTTP, the profiler can use the existing `OTEL_EXPORTER_OTLP_ENDPOINT`. The SDK appends `/v1development/profiles` to the base URL.
+- **Separate destination.** If that endpoint sends traces to another vendor, set `endpoint` on `Maple.profilingLayer()` to your Maple ingest URL (`https://ingest.maple.dev` or `https://ingest.eu.maple.dev`) and set `MAPLE_INGEST_KEY` to your private key. This leaves your provider's trace destination unchanged.
+
+Pass the [profiling options](/docs/explore/profiles#profiling-options) directly to `Maple.profilingLayer()`. Set `linkSpans: false` to collect service profiles without wrapping your tracer. If you already enable profiling through `Maple.layer` or `MapleFlush.make`, use that profiler on its own.
+
 ## Server-side `track()`
 
 Some funnel steps only happen on the backend: a `signup_completed` in a webhook handler, a `plan_started` when billing confirms a subscription. `MapleEvents` posts those to Maple's [product events endpoint](/docs/product-events/api) so they land next to the browser SDK's `track()` calls, keyed to the same person.

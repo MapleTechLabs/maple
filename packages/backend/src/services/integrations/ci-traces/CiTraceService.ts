@@ -8,7 +8,7 @@ import type { WorkflowJobJob, WorkflowRunJob } from "@maple/domain/http"
 import { type OrgId, UserId } from "@maple/primitives"
 import { VcsInstallations } from "@maple/db/tables"
 import * as PG from "@maple-dev/effect-orm/postgres"
-import { Clock, Duration, Effect, Layer, Option, Schedule, Schema, Stream } from "effect"
+import { Number as Num, Clock, Duration, Effect, Layer, Option, Schedule, Schema, Stream } from "effect"
 import { FetchHttpClient } from "effect/http"
 import { summarizeCause } from "@maple/backend/platform/describe-cause"
 import { Database } from "@maple/backend/platform/DatabaseLive"
@@ -60,7 +60,11 @@ const make = Effect.gen(function* () {
 		})
 	const hold = (orgId: OrgId, publicKey: string, error: IngestSendError) =>
 		Effect.flatMap(Clock.currentTimeMillis, (now) =>
-			refusals.set(orgId, { publicKey, message: error.message }, now + Duration.toMillis(REFUSAL_HOLD)),
+			refusals.set(
+				orgId,
+				{ publicKey, message: error.message },
+				Num.sum(now, Duration.toMillis(REFUSAL_HOLD)),
+			),
 		)
 	const holdRefused = (orgId: OrgId, error: IngestSendError) =>
 		Effect.gen(function* () {
@@ -214,7 +218,7 @@ const make = Effect.gen(function* () {
 					() => 0,
 					(count, batch) =>
 						postAs(orgId, workflowJobLogsToOtlp(job, batch, source.stamped)).pipe(
-							Effect.as(count + batch.length),
+							Effect.as(Num.sum(count, batch.length)),
 						),
 				),
 			)

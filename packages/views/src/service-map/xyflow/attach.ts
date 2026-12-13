@@ -1,5 +1,5 @@
 import * as XYSystem from "@xyflow/system"
-import { Option, Schema, Array as Arr, String as Str } from "effect"
+import { Number as Num, Option, Schema, Array as Arr, String as Str } from "effect"
 import { Message } from "./canvas"
 import { type DroppedConnection, droppedConnection, FLOW_ID, nodeLookupOf } from "./connect"
 import type { HandleBounds, MeasuredNode, Viewport, XY } from "./geometry"
@@ -77,8 +77,8 @@ const measureNode = (node: HTMLElement, zoom: number): MeasuredNode | undefined 
 			const bounds: HandleBounds = {
 				type: handle.classList.contains("source") ? "source" : "target",
 				position,
-				x: (rect.left - nodeRect.left) / zoom,
-				y: (rect.top - nodeRect.top) / zoom,
+				x: Num.divideUnsafe(Num.subtract(rect.left, nodeRect.left), zoom),
+				y: Num.divideUnsafe(Num.subtract(rect.top, nodeRect.top), zoom),
 				width: handle.offsetWidth,
 				height: handle.offsetHeight,
 			}
@@ -325,8 +325,14 @@ const attachNodeDrag = (renderer: HTMLElement, emit: (message: MountMessage) => 
 		const viewport = readViewport(renderer) ?? { x: 0, y: 0, zoom: 1 }
 		const bounds = container.getBoundingClientRect()
 		return {
-			x: (event.clientX - bounds.left - viewport.x) / viewport.zoom,
-			y: (event.clientY - bounds.top - viewport.y) / viewport.zoom,
+			x: Num.divideUnsafe(
+				Num.subtract(Num.subtract(event.clientX, bounds.left), viewport.x),
+				viewport.zoom,
+			),
+			y: Num.divideUnsafe(
+				Num.subtract(Num.subtract(event.clientY, bounds.top), viewport.y),
+				viewport.zoom,
+			),
 		}
 	}
 	const drag = windowDrag(window)
@@ -354,16 +360,24 @@ const attachNodeDrag = (renderer: HTMLElement, emit: (message: MountMessage) => 
 				state.moved || moveEvent.clientX !== event.clientX || moveEvent.clientY !== event.clientY
 			// The threshold is in client pixels; the drag starts from where the pointer crossed it.
 			if (!state.dragging) {
-				if (Math.hypot(moveEvent.clientX - event.clientX, moveEvent.clientY - event.clientY) <= 1)
+				if (
+					Math.hypot(
+						Num.subtract(moveEvent.clientX, event.clientX),
+						Num.subtract(moveEvent.clientY, event.clientY),
+					) <= 1
+				)
 					return
 				state.dragging = true
-				state.grab = { x: pointer.x - origin.x, y: pointer.y - origin.y }
+				state.grab = { x: Num.subtract(pointer.x, origin.x), y: Num.subtract(pointer.y, origin.y) }
 				state.last = pointer
 				return
 			}
 			if (pointer.x === state.last.x && pointer.y === state.last.y) return
 			state.last = pointer
-			state.position = { x: pointer.x - state.grab.x, y: pointer.y - state.grab.y }
+			state.position = {
+				x: Num.subtract(pointer.x, state.grab.x),
+				y: Num.subtract(pointer.y, state.grab.y),
+			}
 			emit(Message.DraggedNode({ id, position: state.position }))
 		}
 		const up = () => {

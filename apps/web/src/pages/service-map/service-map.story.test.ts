@@ -58,7 +58,7 @@ type Steps = Effect.Success<ReturnType<typeof entered>>
 /** The bundle and every overlay in, the stored prefs read: the source Subscription builds the map. */
 const withMap = (s: Steps, bundle = MAP_RUNTIMES_BUNDLE) => {
 	s.loaded("facets", ["production", "staging"])
-		.loaded("bundle", new MapBundleBox(bundle))
+		.loaded("bundle", new MapBundleBox(bundle, { ...MAP_WINDOW, deploymentEnv: "production" }))
 		.loaded("cloudflare", new CloudflareStatsBox({ services: [] }))
 		.loaded("planetscaleStats", new PlanetScaleStatsBox({ databases: [] }))
 		.loaded("planetscaleInventory", [])

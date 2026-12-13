@@ -5,7 +5,7 @@
 import type { MapleDb } from "@maple/db/client"
 import type { SourceId } from "@maple/primitives"
 import * as PG from "@maple-dev/effect-orm/postgres"
-import { Effect, Option, Ref, String as Str } from "effect"
+import { Number as Num, Effect, Option, Ref, String as Str } from "effect"
 import { isSourcePaused, type PollOutcome, reportPoll } from "./integration-sources"
 import { leaseClaimable } from "./lease"
 
@@ -28,8 +28,8 @@ export type PollFailure =
  */
 export const POLL_FAILURE_POLICY = {
 	Rejected: { holdMs: 0, report: "disconnected" },
-	RateLimited: { holdMs: 15 * MINUTE_MS, report: "keep" },
-	IngestRefused: { holdMs: 60 * MINUTE_MS, report: "failed" },
+	RateLimited: { holdMs: Num.multiply(15, MINUTE_MS), report: "keep" },
+	IngestRefused: { holdMs: Num.multiply(60, MINUTE_MS), report: "failed" },
 	Upstream: { holdMs: 0, report: "failed" },
 } as const satisfies Record<
 	PollFailure["_tag"],
@@ -37,7 +37,7 @@ export const POLL_FAILURE_POLICY = {
 >
 
 /** The longest hold any failure sets; a hold further ahead than twice this is a corrupt value. */
-export const MAX_POLL_HOLD_MS = 60 * MINUTE_MS
+export const MAX_POLL_HOLD_MS = Num.multiply(60, MINUTE_MS)
 
 export const pollFailureMessage = (failure: PollFailure) =>
 	failure._tag === "Rejected" ? failure.reason : failure.message
@@ -47,8 +47,8 @@ export const pollFailureHoldUntil = (failure: PollFailure, now: number): number 
 	const base = POLL_FAILURE_POLICY[failure._tag].holdMs
 	// A longer Retry-After is honoured, up to the longest hold.
 	const asked = failure._tag === "RateLimited" ? (failure.retryAfterMs ?? 0) : 0
-	const holdMs = Math.min(MAX_POLL_HOLD_MS, Math.max(base, asked))
-	return holdMs === 0 ? null : now + holdMs
+	const holdMs = Num.ReducerMin.combine(MAX_POLL_HOLD_MS, Num.ReducerMax.combine(base, asked))
+	return holdMs === 0 ? null : Num.sum(now, holdMs)
 }
 
 /** What the source records for `failure`; null leaves its last report. */
@@ -77,8 +77,12 @@ export const leaseFree = <P>(
 	leaseMs: number,
 ) =>
 	PG.and(
-		leaseClaimable(leaseUntil, now, 2 * leaseMs),
-		PG.or(holdUntil.isNull(), holdUntil.lte(now), holdUntil.gt(now + 2 * MAX_POLL_HOLD_MS)),
+		leaseClaimable(leaseUntil, now, Num.multiply(2, leaseMs)),
+		PG.or(
+			holdUntil.isNull(),
+			holdUntil.lte(now),
+			holdUntil.gt(Num.sum(now, Num.multiply(2, MAX_POLL_HOLD_MS))),
+		),
 	)
 
 export interface LeaseSpec<Row, Set, E> {
@@ -114,14 +118,14 @@ export const withLease = <Row, Set, E, A, E2, R>(
 	now: number,
 	body: (lease: Lease<Row, Set, E>) => Effect.Effect<A, E2, R>,
 ): Effect.Effect<Option.Option<A>, E | E2, R> =>
-	Effect.flatMap(spec.claim(now + spec.leaseMs, now), (row) => {
+	Effect.flatMap(spec.claim(Num.sum(now, spec.leaseMs), now), (row) => {
 		if (row === null) return Effect.succeedNone
 		return Effect.flatMap(Ref.make<number | null>(null), (holdRef) => {
 			const hold = (untilMs: number | null) =>
 				untilMs === null
 					? Effect.void
 					: Ref.update(holdRef, (current) =>
-							current === null ? untilMs : Math.max(current, untilMs),
+							current === null ? untilMs : Num.ReducerMax.combine(current, untilMs),
 						)
 			const lease: Lease<Row, Set, E> = {
 				row,

@@ -1,7 +1,7 @@
 /** The containers list's fixture rows and states, shared by its baselines, parity, story tests and lab. */
 import type { ContainerFacetsResponse, ListContainersResponse } from "@maple/domain/http"
 import { type LoadFailure, toLoadFailure } from "@maple/views/data/load-failure"
-import { Array as Arr } from "effect"
+import { Number as Num, Array as Arr } from "effect"
 import type { InfraContainersSearch } from "../../../route/search"
 
 export type ContainerRow = ListContainersResponse["data"][number]
@@ -31,14 +31,14 @@ export const container = (
 	runtime: "docker",
 	environment: "ci",
 	lastSeen: "2026-10-01 12:00:00",
-	cpuPct: saturation / 2,
+	cpuPct: Num.divideUnsafe(saturation, 2),
 	memoryPct: 0.2,
 	cpuPctPeak: saturation,
 	memoryPctPeak: 0.3,
 	cpuLimitCores: 1,
 	// A 512 MiB limit: the peak bytes are the peak share of it.
-	memoryLimitBytes: 512 * 1024 ** 2,
-	memoryBytesPeak: (overrides.memoryPctPeak ?? 0.3) * 512 * 1024 ** 2,
+	memoryLimitBytes: Num.multiply(512, 1024 ** 2),
+	memoryBytesPeak: Num.multiply(Num.multiply(overrides.memoryPctPeak ?? 0.3, 512), 1024 ** 2),
 	uptimeSeconds: 600,
 	saturation,
 	...overrides,
@@ -99,7 +99,7 @@ const ALL = { containers: { ok: PAGE }, summary: { ok: COUNTS }, facets: { ok: F
 
 /** A long fleet: page 2 of 120. */
 const SECOND_PAGE: ContainersPage = {
-	data: Arr.makeBy(50, (index) => container(`job-${index + 51}`, 0.5)),
+	data: Arr.makeBy(50, (index) => container(`job-${Num.sum(index, 51)}`, 0.5)),
 	totalCount: 120,
 }
 

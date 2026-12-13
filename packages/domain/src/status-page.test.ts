@@ -1,9 +1,10 @@
-import { Effect, Option, Result, Schema, Array as Arr, String as Str } from "effect"
+import { Number as Num, Effect, Option, Result, Schema, Array as Arr, String as Str } from "effect"
 import { assert, describe, expect, it } from "vitest"
 import { StatusPageComponentId, StatusPageId } from "@maple/primitives"
 import {
 	applyOverlay,
 	incidentTransitionIssue,
+	statusFitsKind,
 	isStatusPageImageDataUrl,
 	STATUS_PAGE_MAX_IMAGE_BYTES,
 	contrastRatio,
@@ -173,13 +174,15 @@ describe("bars", () => {
 		expect(classifyDay(day, incident)).toBe(expected)
 	})
 
-	it("reports uptime as the share of checks not down", () => {
+	it("reports uptime as the share of checks that neither failed nor ran while down", () => {
 		expect(
 			uptimePercent([
 				{ day: "2026-10-27", checks: 100, failures: 0, downChecks: 0 },
 				{ day: "2026-10-28", checks: 100, failures: 2, downChecks: 1 },
 			]),
-		).toBe(99.5)
+		).toBe(99)
+		// A passing check taken while the monitor recovers still counts against the day.
+		expect(uptimePercent([{ day: "2026-10-28", checks: 100, failures: 1, downChecks: 4 }])).toBe(96)
 		expect(uptimePercent([])).toBeNull()
 	})
 
@@ -437,7 +440,7 @@ describe("resolveStatusPageTheme", () => {
 				contrastRatio(tokens.primaryFg, tokens.primary),
 			)
 		})
-		expect(Math.min(...fills)).toBeGreaterThanOrEqual(4.5)
+		expect(Num.ReducerMin.combineAll(fills)).toBeGreaterThanOrEqual(4.5)
 	})
 
 	it("fills the brand colour with a custom accent, with readable text on it", () => {
@@ -576,11 +579,14 @@ describe("theme readability", () => {
 			const resolved = resolveStatusPageTheme(theme({ preset }))
 			return Arr.flatMap([resolved.light, resolved.dark], (tokens) =>
 				Arr.map([tokens.ok, tokens.degraded, tokens.partial, tokens.major], (colour) =>
-					Math.min(contrastRatio(colour, tokens.bg), contrastRatio(colour, tokens.card)),
+					Num.ReducerMin.combine(
+						contrastRatio(colour, tokens.bg),
+						contrastRatio(colour, tokens.card),
+					),
 				),
 			)
 		})
-		expect(Math.min(...worst)).toBeGreaterThanOrEqual(4.5)
+		expect(Num.ReducerMin.combineAll(worst)).toBeGreaterThanOrEqual(4.5)
 	})
 })
 
@@ -741,6 +747,19 @@ describe("slugFromName", () => {
 	it("collapses punctuation and trims hyphens at the ends", () => {
 		expect(slugFromName("  Acme Status! ")).toBe("acme-status")
 	})
+})
+
+it.each([
+	["investigating", true],
+	["identified", true],
+	["monitoring", true],
+	["resolved", true],
+	["scheduled", false],
+	["in_progress", false],
+	["completed", false],
+] as const)("assigns %s to exactly one status page lifecycle", (status, incident) => {
+	expect(statusFitsKind("incident", status)).toBe(incident)
+	expect(statusFitsKind("maintenance", status)).toBe(!incident)
 })
 
 describe("incidentTransitionIssue", () => {

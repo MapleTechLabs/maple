@@ -1,7 +1,7 @@
 // A fake PlanetScale for tests: the OAuth token endpoint, and the invoice API answered in pages
 // from a mutable world, with every call recorded.
 import { type OrgId, UserId } from "@maple/domain/http"
-import { Effect, Layer, Schema, Array as Arr, Option, String as Str } from "effect"
+import { Number as Num, Effect, Layer, Schema, Array as Arr, Option, String as Str } from "effect"
 import { FetchHttpClient } from "effect/http"
 import { EnvTestLive } from "@maple/backend/testing/env-test-support"
 import { PlanetScaleOAuthService } from "@maple/backend/services/auth/PlanetScaleOAuthService"
@@ -112,18 +112,18 @@ const refused = (status: number) =>
 		: Response.json({ code: status === 404 ? "not_found" : `status_${status}` }, { status })
 
 const page = (items: ReadonlyArray<unknown>, url: URL, maxPerPage: number) => {
-	const perPage = Math.min(Number(url.searchParams.get("per_page") ?? "25"), maxPerPage)
+	const perPage = Num.ReducerMin.combine(Number(url.searchParams.get("per_page") ?? "25"), maxPerPage)
 	const current = Number(url.searchParams.get("page") ?? "1")
-	const more = current * perPage < items.length
+	const more = Num.multiply(current, perPage) < items.length
 	return Response.json({
 		type: "list",
 		current_page: current,
 		per_page: perPage,
-		next_page: more ? current + 1 : null,
-		next_page_url: more ? `${url.origin}${url.pathname}?page=${current + 1}` : null,
-		prev_page: current > 1 ? current - 1 : null,
+		next_page: more ? Num.increment(current) : null,
+		next_page_url: more ? `${url.origin}${url.pathname}?page=${Num.increment(current)}` : null,
+		prev_page: current > 1 ? Num.decrement(current) : null,
 		prev_page_url: null,
-		data: Arr.take(Arr.drop(items, (current - 1) * perPage), perPage),
+		data: Arr.take(Arr.drop(items, Num.multiply(Num.decrement(current), perPage)), perPage),
 	})
 }
 
@@ -174,7 +174,7 @@ export const fakePlanetScaleFetch =
 		}
 		if (world.lineItemsStatus !== 200) return refused(world.lineItemsStatus)
 		if (typeof world.lineItems === "string") return new Response(world.lineItems, { status: 200 })
-		const invoiceId = Str.replace("/line-items", "")(Str.slice(base.length + 1)(url.pathname))
+		const invoiceId = Str.replace("/line-items", "")(Str.slice(Num.increment(base.length))(url.pathname))
 		return Option.match(Option.fromNullishOr(world.lineItems[invoiceId]), {
 			onNone: () => refused(404),
 			onSome: (items) => page(items, url, world.maxPerPage),

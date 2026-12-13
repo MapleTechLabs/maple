@@ -1,6 +1,6 @@
 // Effect UI is a public preview: every API is experimental by design here.
 // @effect-diagnostics experimentalApiUsage:off
-import { Schema, Array as Arr } from "effect"
+import { Number as Num, Schema, Array as Arr } from "effect"
 import { formatBytes, formatNumber } from "@maple/ui/lib/format"
 import { cn } from "@maple/ui/lib/utils"
 import {
@@ -57,7 +57,12 @@ const notRecorded = (h: H, what: "arguments" | "result") =>
 const payloadLineView = (h: H, line: PayloadLine) =>
 	h.div
 		.class(cn("pr-3.5", line.highlight && "border-l-2 border-l-severity-error bg-severity-error-a2"))
-		.attr("style", styleText({ "padding-left": `${14 + line.depth * 16 - (line.highlight ? 2 : 0)}px` }))
+		.attr(
+			"style",
+			styleText({
+				"padding-left": `${Num.subtract(Num.sum(14, Num.multiply(line.depth, 16)), line.highlight ? 2 : 0)}px`,
+			}),
+		)
 		.children(
 			line.missingKey !== undefined
 				? HStack(h, {
@@ -131,7 +136,7 @@ const argumentsBlock = (h: H, model: Model, row: ToolErrorOccurrenceRow, message
 	const note = isTruncatedByRead
 		? `The first ${formatNumber(row.arguments.length)} characters of ${formatBytes(row.argumentsBytes)}`
 		: lines !== undefined && !isFull
-			? `Showing ${formatBytes(Math.min(payloadLinesBytes(lines), row.argumentsBytes))} of ${formatBytes(row.argumentsBytes)} · long strings shortened around the error path`
+			? `Showing ${formatBytes(Num.ReducerMin.combine(payloadLinesBytes(lines), row.argumentsBytes))} of ${formatBytes(row.argumentsBytes)} · long strings shortened around the error path`
 			: undefined
 	return VStack(h, { gap: "2", shrink: true, className: "w-0 grow max-lg:w-full" }).children(
 		payloadHead(h, {

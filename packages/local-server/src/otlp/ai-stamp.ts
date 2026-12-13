@@ -11,7 +11,7 @@ import {
 	MAPLE_GENAI_MODEL_DURATION_MS_ATTR,
 	MAPLE_NATIVE_TURN_ID_ATTR,
 } from "@maple/domain/gen-ai"
-import { Array as Arr, Record as Rec, String as Str } from "effect"
+import { Number as Num, Array as Arr, Record as Rec, String as Str } from "effect"
 import { formatDouble } from "./format-double"
 
 type Attrs = Record<string, string>
@@ -119,7 +119,7 @@ const KNOWN_OPS: ReadonlySet<string> = new Set([
 
 /** Index of the first key holding a non-empty value, or -1. */
 function firstIndex(attrs: Attrs, keys: readonly string[]): number {
-	for (let i = 0; i < keys.length; i++) {
+	for (let i = 0; i < keys.length; i = Num.increment(i)) {
 		const value = attrs[keys[i] ?? ""]
 		if (value !== undefined && value !== "") return i
 	}
@@ -163,8 +163,8 @@ function truncate(text: string, max: number): string {
 	let count = 0
 	for (const char of text) {
 		if (count === max) return Str.slice(0, end)(text)
-		end += char.length
-		count++
+		end = Num.sum(end, char.length)
+		count = Num.increment(count)
 	}
 	return text
 }
@@ -176,11 +176,16 @@ const allDigits = (part: string | undefined, len: number) =>
 function stripDate(name: string): string | undefined {
 	const parts = Str.split("-")(name)
 	const n = parts.length
-	if (n >= 4 && allDigits(parts[n - 1], 2) && allDigits(parts[n - 2], 2) && allDigits(parts[n - 3], 4)) {
-		return Arr.join(Arr.take(parts, n - 3), "-")
+	if (
+		n >= 4 &&
+		allDigits(parts[Num.decrement(n)], 2) &&
+		allDigits(parts[Num.subtract(n, 2)], 2) &&
+		allDigits(parts[Num.subtract(n, 3)], 4)
+	) {
+		return Arr.join(Arr.take(parts, Num.subtract(n, 3)), "-")
 	}
-	const tail = parts[n - 1]
-	return n >= 2 && allDigits(tail, 8) ? Arr.join(Arr.take(parts, n - 1), "-") : undefined
+	const tail = parts[Num.decrement(n)]
+	return n >= 2 && allDigits(tail, 8) ? Arr.join(Arr.take(parts, Num.decrement(n)), "-") : undefined
 }
 
 /** facts.rs `same_model`: equal without provider prefix, dots, and an unpinned request's date. */
@@ -257,15 +262,18 @@ function stampUsage(attrs: Attrs, out: Attrs): void {
 	const cacheWrite = count(CACHE_WRITE_KEYS) ?? 0
 	const completion = count(OUTPUT_KEYS) ?? 0
 	// An inclusive prompt cannot be smaller than the cache it contains.
-	const cache = cacheRead + cacheWrite
+	const cache = Num.sum(cacheRead, cacheWrite)
 	const excludesCache = cache > prompt
 	// The completion contains the reasoning, clamped to it.
-	const reasoning = Math.min(count(REASONING_KEYS) ?? 0, completion)
+	const reasoning = Num.ReducerMin.combine(count(REASONING_KEYS) ?? 0, completion)
 	const buckets: ReadonlyArray<readonly [string, number]> = [
-		[STAMP.inputTokens, count(UNCACHED_INPUT_KEYS) ?? (excludesCache ? prompt : prompt - cache)],
+		[
+			STAMP.inputTokens,
+			count(UNCACHED_INPUT_KEYS) ?? (excludesCache ? prompt : Num.subtract(prompt, cache)),
+		],
 		[STAMP.cacheReadTokens, cacheRead],
 		[STAMP.cacheWriteTokens, cacheWrite],
-		[STAMP.outputTokens, count(VISIBLE_OUTPUT_KEYS) ?? completion - reasoning],
+		[STAMP.outputTokens, count(VISIBLE_OUTPUT_KEYS) ?? Num.subtract(completion, reasoning)],
 		[STAMP.reasoningTokens, reasoning],
 	]
 	for (const [key, value] of buckets) {

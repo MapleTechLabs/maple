@@ -4,7 +4,7 @@ import { RemovableChip } from "@maple/views/kit/RemovableChip"
 import { ListEmpty } from "../../../kit/ListEmpty"
 import type { AlertMaintenanceWindowId } from "@maple/domain/http"
 import type { V2AlertMaintenanceWindow, V2AlertSilence } from "@maple/domain/http/v2"
-import { Option, Array as Arr } from "effect"
+import { Number as Num, Option, Array as Arr } from "effect"
 import { windowIdOfParam } from "../model/shared/maintenance-windows"
 import {
 	endsAtMs,
@@ -35,7 +35,7 @@ import { Typography } from "@maple/views/kit/Typography"
 type H = Html.H<Message>
 
 /** Ended silences stay listed for a week, so a recent maintenance window is still visible. */
-const ENDED_VISIBLE_MS = 7 * 24 * 60 * 60_000
+const ENDED_VISIBLE_MS = Num.multiply(Num.multiply(Num.multiply(7, 24), 60), 60_000)
 
 const silencesEmptyState = (h: H) =>
 	ListEmpty(h, {
@@ -206,7 +206,10 @@ const loaded = (
 	})
 	const byStatus = (status: V2AlertSilence["status"]) =>
 		Arr.filter(shown, (silence) => silenceStatusAt(silence, nowMs) === status)
-	const ended = Arr.filter(byStatus("ended"), (silence) => endsAtMs(silence) > nowMs - ENDED_VISIBLE_MS)
+	const ended = Arr.filter(
+		byStatus("ended"),
+		(silence) => endsAtMs(silence) > Num.subtract(nowMs, ENDED_VISIBLE_MS),
+	)
 	const active = byStatus("active")
 	const scheduled = byStatus("scheduled")
 	const chip = Option.map(filter, (id) =>
@@ -217,7 +220,7 @@ const loaded = (
 			}),
 		),
 	)
-	if (active.length + scheduled.length + ended.length === 0)
+	if (Num.sum(Num.sum(active.length, scheduled.length), ended.length) === 0)
 		return Option.match(chip, {
 			onNone: () => silencesEmptyState(h),
 			onSome: (row) => VStack(h, { gap: "4" }).children(row, windowOccurrencesEmpty(h)),

@@ -16,7 +16,7 @@ import { typographyClass } from "@maple/views/kit/typography.helpers"
 import { vstackClass } from "@maple/views/kit/stack.helpers"
 import { formatAlertDateTime } from "@maple/web-data/alerts/form-utils"
 import { styleText } from "@maple/views/kit/style-text"
-import { Array as Arr, Option } from "effect"
+import { Number as Num, DateTime, Array as Arr, Option } from "effect"
 import { traceHref } from "../../../kit/uptime/commands"
 import { formatMs } from "../../../kit/uptime/derive"
 import { CHECK_HEALTH_FILL } from "../../../kit/uptime/view"
@@ -30,33 +30,47 @@ import { type H, PartError, statsOf, type UptimeView, WINDOW_LABEL } from "./vie
 type Domain = Readonly<{ startMs: number; endMs: number }>
 
 const share = (ms: number, domain: Domain) => xShare(ms, domain.startMs, domain.endMs)
-const yShare = (ms: number, yMax: number): number => Math.min(1, ms / yMax)
+const yShare = (ms: number, yMax: number): number => Num.ReducerMin.combine(1, Num.divideUnsafe(ms, yMax))
 
 /** 1, 2 or 5 times a power of ten, at or above `value`. */
 const niceCeil = (value: number): number => {
-	const power = 10 ** Math.floor(Math.log10(Math.max(1, value)))
+	const power = 10 ** Math.floor(Math.log10(Num.ReducerMax.combine(1, value)))
 	const step = Option.getOrElse(
-		Arr.findFirst([1, 2, 5, 10], (candidate) => candidate * power >= value),
+		Arr.findFirst([1, 2, 5, 10], (candidate) => Num.multiply(candidate, power) >= value),
 		() => 10,
 	)
-	return step * power
+	return Num.multiply(step, power)
 }
 
 /** The y range: the checks' p99 with headroom, so one timeout does not flatten the rest; slower checks sit on the top edge. */
 const scatterMax = (samples: ReadonlyArray<CheckSample>): number => {
-	const sorted = Arr.map(samples, (sample) => sample.durationMs).sort((a, b) => a - b)
-	const p99 = sorted[Math.min(sorted.length - 1, Math.ceil(sorted.length * 0.99) - 1)] ?? 1
-	return niceCeil(p99 * 1.15)
+	const sorted = Arr.map(samples, (sample) => sample.durationMs).sort((a, b) => Num.subtract(a, b))
+	const p99 =
+		sorted[
+			Num.ReducerMin.combine(
+				Num.decrement(sorted.length),
+				Num.decrement(Math.ceil(Num.multiply(sorted.length, 0.99))),
+			)
+		] ?? 1
+	return niceCeil(Num.multiply(p99, 1.15))
 }
 
 /** Round clock ticks in the viewer's zone, short labels; the end ones kept inside the plot. */
 const scatterTimeTicks = (domain: Domain, window: UptimeWindow, timeZone: string) => {
-	const context = { rangeMs: domain.endMs - domain.startMs, bucketSeconds: undefined, timeZone }
+	const context = {
+		rangeMs: Num.subtract(domain.endMs, domain.startMs),
+		bucketSeconds: undefined,
+		timeZone,
+	}
 	return Arr.filter(
 		Arr.map(
-			bucketTimeScale([new Date(domain.startMs), new Date(domain.endMs)], timeZone).ticks(
-				window === "7d" ? 7 : 4,
-			),
+			bucketTimeScale(
+				[
+					DateTime.toDateUtc(DateTime.makeUnsafe(domain.startMs)),
+					DateTime.toDateUtc(DateTime.makeUnsafe(domain.endMs)),
+				],
+				timeZone,
+			).ticks(window === "7d" ? 7 : 4),
 			(date) => ({
 				share: share(date.getTime(), domain),
 				label: formatBucketLabel(date.toISOString(), context, "tick"),
@@ -85,7 +99,7 @@ const barSegments = (sample: CheckSample): ReadonlyArray<{ key: string; ms: numb
 /** One column per check, its full height a link to its trace; failures red, a check past the axis capped with a caret. */
 const CheckBars = (h: H, samples: ReadonlyArray<CheckSample>, domain: Domain, yMax: number) => {
 	// Bars thin out as checks pile up, never under a pixel or over 6; the width keeps a 30% gap, so no inset.
-	const width = `max(1px, min(6px, ${(70 / Math.max(1, samples.length)).toFixed(3)}%))`
+	const width = `max(1px, min(6px, ${Num.divideUnsafe(70, Num.ReducerMax.combine(1, samples.length)).toFixed(3)}%))`
 	const bar = (sample: CheckSample, index: number) =>
 		SelectableRow(h, {
 			href: traceHref(sample.traceId),
@@ -96,7 +110,10 @@ const CheckBars = (h: H, samples: ReadonlyArray<CheckSample>, domain: Domain, yM
 			.key(`${sample.traceId}-${index}`)
 			.attr("tabindex", "-1")
 			.on("pointerenter", Msg.HoveredCheck({ index }))
-			.attr("style", styleText({ left: `${share(toEpochMs(sample.at), domain) * 100}%`, width }))
+			.attr(
+				"style",
+				styleText({ left: `${Num.multiply(share(toEpochMs(sample.at), domain), 100)}%`, width }),
+			)
 			.children(
 				h.span
 					.class(
@@ -105,7 +122,10 @@ const CheckBars = (h: H, samples: ReadonlyArray<CheckSample>, domain: Domain, yM
 							!sample.ok && CHECK_HEALTH_FILL.mostlyFailed,
 						),
 					)
-					.attr("style", styleText({ height: `${yShare(sample.durationMs, yMax) * 100}%` }))
+					.attr(
+						"style",
+						styleText({ height: `${Num.multiply(yShare(sample.durationMs, yMax), 100)}%` }),
+					)
 					.children(
 						sample.ok
 							? Arr.map(barSegments(sample), (segment) =>
@@ -154,7 +174,7 @@ const formatPhaseMs = (ms: number): string => (ms < 10 ? `${ms.toFixed(1)} ms` :
 
 /** The hovered check's card: when, what it returned, and where its time went. */
 const HoverCard = (h: H, sample: CheckSample, domain: Domain, timeZone: string) => {
-	const left = share(toEpochMs(sample.at), domain) * 100
+	const left = Num.multiply(share(toEpochMs(sample.at), domain), 100)
 	const result = sample.statusCode === null ? (sample.ok ? "Passed" : "Failed") : String(sample.statusCode)
 	return h.div
 		.class(
@@ -281,8 +301,8 @@ export const ChecksScatterPanel = (h: H, v: UptimeView) => {
 									h.span
 										.key(String(at))
 										.class("absolute right-2 translate-y-1/2")
-										.attr("style", styleText({ bottom: `${at * 100}%` }))
-										.children(at === 0 ? "0" : formatMs(yMax * at)),
+										.attr("style", styleText({ bottom: `${Num.multiply(at, 100)}%` }))
+										.children(at === 0 ? "0" : formatMs(Num.multiply(yMax, at))),
 								),
 							),
 						h.div
@@ -304,7 +324,7 @@ export const ChecksScatterPanel = (h: H, v: UptimeView) => {
 													: "border-dashed border-border-subtle",
 											),
 										})
-										.attr("style", styleText({ bottom: `${at * 100}%` })),
+										.attr("style", styleText({ bottom: `${Num.multiply(at, 100)}%` })),
 								),
 								CheckBars(h, stats.samples, domain, yMax),
 								hovered !== undefined && HoverCard(h, hovered, domain, v.timeZone),
@@ -320,7 +340,7 @@ export const ChecksScatterPanel = (h: H, v: UptimeView) => {
 								h.span
 									.key(tick.label)
 									.class(cn("absolute top-0 whitespace-nowrap", tickAnchor(tick.share)))
-									.attr("style", styleText({ left: `${tick.share * 100}%` }))
+									.attr("style", styleText({ left: `${Num.multiply(tick.share, 100)}%` }))
 									.children(tick.label),
 							),
 						),

@@ -1,4 +1,5 @@
 /** The pods list's fixture rows and states, shared by its baselines, parity, stories and lab. */
+import * as Num from "effect/Number"
 import type { PodDetailSummaryResponse, PodFacetsResponse, PodRestartsResponse } from "@maple/domain/http"
 import type { InfraKubernetesPodsSearch } from "../../../route/search"
 import {
@@ -95,11 +96,11 @@ export const PEEK_SUMMARY: NonNullable<PodSummary> = {
 	memoryRequestPct: 0.6,
 	// 0.4 cores is 95% of its limit (shown as share × limit) and 120% of a 1/3-core request;
 	// 0.45 of a 1 GiB limit and 0.6 of a 768 MiB request.
-	cpuLimitCores: 0.4 / 0.95,
-	cpuRequestCores: 1 / 3,
+	cpuLimitCores: Num.divideUnsafe(0.4, 0.95),
+	cpuRequestCores: Num.divideUnsafe(1, 3),
 	memoryLimitBytes: 1024 ** 3,
-	memoryRequestBytes: 768 * 1024 ** 2,
-	memoryUsage: 0.45 * 1024 ** 3,
+	memoryRequestBytes: Num.multiply(768, 1024 ** 2),
+	memoryUsage: Num.multiply(0.45, 1024 ** 3),
 }
 
 export const PEEK_SERIES: SeriesData = seriesOf("api-7f9c8d6b5-xk2lp")

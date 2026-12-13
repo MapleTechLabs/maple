@@ -1,42 +1,32 @@
 import {
-	type GithubConnectionState,
 	GithubInstallationChoice,
 	GithubInstallationSelection,
-	type VcsRepositoryDiscovery,
 	IntegrationsPersistenceError,
 	IntegrationsUpstreamError,
 	IntegrationsValidationError,
-	isInstallationProcessable,
 	type OrgId,
 	PrReviewOrgSettings,
 	PrReviewRepositoryConfig,
 	type UserId,
 	type VcsAccountType,
-	type VcsInstallationId,
 	type VcsRepoSelection,
 	type VcsRepositoryId,
-	type VcsRepoStatus,
-	type VcsRepoSyncStatus,
-	type VcsSyncJob,
 } from "@maple/domain/http"
 import { Clock, Context, Effect, Layer, Option, Array as Arr, String as Str } from "effect"
-import {
-	GITHUB_AUDIT_CATEGORIES,
-	type GithubAuditCategoryChanges,
-	type GithubAuditCategoryStates,
-	githubAuditCategoryStates,
-} from "@maple/domain/github-audit"
+import { type GithubAuditCategoryChanges, type GithubAuditCategoryStates } from "@maple/domain/github-audit"
 import * as SecureRandom from "effect/crypto/SecureRandom"
 import type { OAuthAuthStateRow } from "@maple/db/tables"
 import { Env } from "@maple/backend/platform/Env"
 import { OAuthStateRepository } from "@maple/backend/services/auth/OAuthStateRepository"
 import type { OAuthFlowInitiator } from "@maple/backend/services/auth/oauth/oauth-state"
 import { VcsRepository } from "@maple/backend/services/integrations/vcs/VcsRepository"
-import { BACKFILL_WINDOW_MS } from "@maple/backend/services/integrations/vcs/VcsSyncService"
 import { VcsSyncQueue } from "@maple/backend/services/integrations/vcs/VcsSyncQueue"
 import { GithubAppClient, type GithubAppError } from "./GithubAppClient"
 import { githubWebBaseUrl } from "./github-hosts"
 import { newOAuthState } from "@maple/backend/services/auth/oauth/oauth-state"
+import { GITHUB_PROVIDER, asPersistence } from "./github-connection"
+import { type GithubConnectStatus, makeInstallationSettings } from "./github-installation-settings"
+import { makeReviewSettings } from "./github-review-settings"
 
 // The dashboard connect flow for the GitHub App. Bridges a real GitHub
 // installation into a `vcs_installations` row owned by a Maple org, then hands
@@ -56,43 +46,8 @@ import { newOAuthState } from "@maple/backend/services/auth/oauth/oauth-state"
 // `code` must show the user can manage that installation, and (2) we never bind an
 // installation that already belongs to a different org.
 
-const GITHUB_PROVIDER = "github" as const
 const AUTHORIZE_PROVIDER = "github-authorize"
 const SELECTION_PROVIDER = "github-selection"
-
-interface GithubBranchStatus {
-	readonly name: string
-	readonly isDefault: boolean
-}
-
-interface GithubRepoStatus {
-	readonly id: VcsRepositoryId
-	readonly fullName: string
-	readonly htmlUrl: string
-	readonly isPrivate: boolean
-	readonly status: VcsRepoStatus
-	readonly syncStatus: VcsRepoSyncStatus
-	readonly lastSyncedAt: number | null
-	readonly lastSyncError: string | null
-	/** The single branch this repo tracks (falls back to its default branch). */
-	readonly trackedBranch: string | null
-	readonly prReviewEnabled: boolean
-	/** All branch names the user can choose to track, for the picker. */
-	readonly branches: ReadonlyArray<GithubBranchStatus>
-}
-
-interface GithubConnectStatus {
-	readonly connected: boolean
-	readonly state: GithubConnectionState
-	readonly accountLogin: string | null
-	readonly accountType: VcsAccountType | null
-	readonly repositorySelection: VcsRepoSelection | null
-	readonly ciTracesEnabled: boolean
-	readonly auditLogEnabled: boolean
-	readonly auditCategories: GithubAuditCategoryStates
-	readonly repositoryDiscovery: VcsRepositoryDiscovery | null
-	readonly repositories: ReadonlyArray<GithubRepoStatus>
-}
 
 export interface GithubConnectServiceApi {
 	/**
@@ -210,10 +165,27 @@ export interface GithubConnectServiceApi {
 		{ readonly enabled: boolean },
 		IntegrationsPersistenceError | IntegrationsValidationError
 	>
+	/**
+	 * The opt-in for several repositories at once. Ids outside the org are skipped, and so are
+	 * removed repositories when switching on. Answers the repositories that changed.
+	 */
+	readonly setPrReviewEnabledMany: (
+		orgId: OrgId,
+		repositoryIds: Arr.NonEmptyReadonlyArray<VcsRepositoryId>,
+		enabled: boolean,
+	) => Effect.Effect<
+		{ readonly repositoryIds: ReadonlyArray<VcsRepositoryId> },
+		IntegrationsPersistenceError
+	>
 	readonly getPrReviewConfig: (
 		orgId: OrgId,
 		repositoryId: VcsRepositoryId,
 	) => Effect.Effect<PrReviewRepositoryConfig, IntegrationsPersistenceError | IntegrationsValidationError>
+	/** Several repositories' review settings in one read; ids outside the org are absent. */
+	readonly getPrReviewConfigs: (
+		orgId: OrgId,
+		repositoryIds: ReadonlyArray<VcsRepositoryId>,
+	) => Effect.Effect<ReadonlyMap<VcsRepositoryId, PrReviewRepositoryConfig>, IntegrationsPersistenceError>
 	readonly setPrReviewConfig: (
 		orgId: OrgId,
 		repositoryId: VcsRepositoryId,
@@ -232,13 +204,6 @@ export interface GithubConnectServiceApi {
 		updatedBy: UserId,
 	) => Effect.Effect<PrReviewOrgSettings, IntegrationsPersistenceError | IntegrationsValidationError>
 }
-
-// Repo / queue / state errors all carry a `message`; collapse them to the
-// integration persistence error the HTTP layer speaks.
-const asPersistence = <A, E extends { readonly message: string }>(
-	eff: Effect.Effect<A, E>,
-): Effect.Effect<A, IntegrationsPersistenceError> =>
-	eff.pipe(Effect.mapError((error) => new IntegrationsPersistenceError({ message: error.message })))
 
 // A gone/missing installation is a user-actionable validation error; anything
 // else from GitHub is an upstream failure.
@@ -268,46 +233,6 @@ const refuseConnect = (orgId: OrgId, outcome: string, reason: string, message: s
 		)
 		return yield* new IntegrationsValidationError({ message })
 	})
-
-/** Trims and de-duplicates a review config, dropping empty fields so a later default reaches it. */
-const cleanPrReviewConfig = Effect.fn("GithubConnectService.cleanPrReviewConfig")(function* (
-	config: PrReviewRepositoryConfig,
-) {
-	const ignorePaths = [
-		...new Set(
-			Arr.filter(
-				Arr.map(config.ignorePaths ?? [], (p) => Str.trim(p)),
-				(p) => p !== "",
-			),
-		),
-	]
-	if (ignorePaths.length > 50)
-		return yield* new IntegrationsValidationError({ message: "At most 50 ignored paths." })
-	const instructions = config.instructions === undefined ? undefined : Str.trim(config.instructions)
-	return new PrReviewRepositoryConfig({
-		...(instructions ? { instructions } : undefined),
-		...(ignorePaths.length > 0 ? { ignorePaths } : undefined),
-		...(config.categories === undefined ? undefined : { categories: config.categories }),
-		...(config.minInlineSeverity === undefined
-			? undefined
-			: { minInlineSeverity: config.minInlineSeverity }),
-		...(config.reviewDrafts === undefined ? undefined : { reviewDrafts: config.reviewDrafts }),
-		...(config.reviewExternalContributors === undefined
-			? undefined
-			: { reviewExternalContributors: config.reviewExternalContributors }),
-		...(config.mapleToolAccess === undefined ? undefined : { mapleToolAccess: config.mapleToolAccess }),
-		...(config.dailyLimit === undefined ? undefined : { dailyLimit: config.dailyLimit }),
-		...(config.automaticReviewLimit === undefined
-			? undefined
-			: { automaticReviewLimit: config.automaticReviewLimit }),
-		...(config.feedbackScope === undefined ? undefined : { feedbackScope: config.feedbackScope }),
-		...(config.blockOnContractBreaks === undefined
-			? undefined
-			: { blockOnContractBreaks: config.blockOnContractBreaks }),
-		...(config.postMergeCheck === undefined ? undefined : { postMergeCheck: config.postMergeCheck }),
-		...(config.autoApprove === undefined ? undefined : { autoApprove: config.autoApprove }),
-	})
-})
 
 export class GithubConnectService extends Context.Service<GithubConnectService, GithubConnectServiceApi>()(
 	"@maple/backend/services/vcs/vendor/github/GithubConnectService",
@@ -422,9 +347,10 @@ export class GithubConnectService extends Context.Service<GithubConnectService, 
 						initiator: { orgId: row.orgId, userId: row.userId },
 						redirectUri: row.redirectUri,
 						returnTo: row.returnTo,
-						...(row.githubInstallationIds === undefined
-							? undefined
-							: { githubInstallationIds: row.githubInstallationIds }),
+						...Option.match(Option.fromUndefinedOr(row.githubInstallationIds), {
+							onNone: () => undefined,
+							onSome: (githubInstallationIds) => ({ githubInstallationIds }),
+						}),
 					}),
 				)
 				return state
@@ -792,529 +718,13 @@ export class GithubConnectService extends Context.Service<GithubConnectService, 
 				return { connected: true }
 			})
 
-			// Resolve an installation's repositories into the dashboard summary shape
-			// (one branch query per repo, bounded-concurrent so status loads do not scale
-			// with repo count). "all" scope: surface provider-removed repos too.
-			const repositoriesOf = Effect.fn("GithubConnectService.repositoriesOf")(function* (installation: {
-				readonly id: VcsInstallationId
-			}) {
-				const repos = yield* asPersistence(
-					repo.listRepositoriesByInstallation(installation.id, "all"),
-				)
-				return yield* Effect.forEach(
-					repos,
-					(r) =>
-						Effect.gen(function* () {
-							const branches = yield* asPersistence(repo.listBranchesByRepository(r.id))
-							return {
-								id: r.id,
-								fullName: r.fullName,
-								htmlUrl: r.htmlUrl,
-								isPrivate: r.isPrivate,
-								status: r.status,
-								syncStatus: r.syncStatus,
-								lastSyncedAt: r.lastSyncedAt,
-								lastSyncError: r.lastSyncError,
-								// Fall back to the default for a legacy row whose tracked branch
-								// was never set, mirroring the sync engine's resolution.
-								trackedBranch: r.trackedBranch ?? r.defaultBranch,
-								prReviewEnabled: r.prReviewEnabled,
-								branches: Arr.map(branches, (b) => ({
-									name: b.name,
-									isDefault: b.isDefault,
-								})),
-							}
-						}),
-					// Below the request's Postgres pool (5), so a GitHub or Clerk call still gets a socket.
-					{ concurrency: 4 },
-				)
-			})
-
-			const getStatus = Effect.fn("GithubConnectService.getStatus")(function* (orgId: OrgId) {
-				const allInstallations = yield* asPersistence(repo.listInstallationsByOrg(orgId))
-				const installations = Arr.filter(allInstallations, (i) => i.provider === GITHUB_PROVIDER)
-				const active = Option.getOrUndefined(
-					Arr.findFirst(installations, (i) => i.status === "active"),
-				)
-				if (active) {
-					const repositories = yield* repositoriesOf(active)
-					yield* Effect.annotateCurrentSpan({
-						orgId,
-						"vcs.status.outcome": "ok",
-						"vcs.status.state": "connected",
-						"vcs.status.connected": true,
-						"vcs.account.type": active.accountType,
-						"vcs.repository.selection": active.repositorySelection,
-						"vcs.repository.count": repositories.length,
-					})
-					return {
-						connected: true,
-						state: "connected",
-						accountLogin: active.accountLogin,
-						accountType: active.accountType,
-						repositorySelection: active.repositorySelection,
-						ciTracesEnabled: active.ciTracesEnabled,
-						auditLogEnabled: active.auditLogEnabled,
-						auditCategories: githubAuditCategoryStates(active.auditCategories),
-						repositoryDiscovery: active.repositoryDiscovery,
-						repositories,
-					} satisfies GithubConnectStatus
-				}
-
-				// No active installation. Rather than reverting to the pristine "never
-				// connected" screen (which makes a deactivated integration look deleted),
-				// surface the most-recently-touched deactivated row so the dashboard can
-				// explain it was uninstalled/suspended on GitHub and offer a reconnect.
-				// Installation rows are never auto-deleted, so one is here whenever the org
-				// has connected before. Its repos/commits are kept too — shown read-only.
-				const deactivated = [...installations].sort((a, b) => b.updatedAt - a.updatedAt)[0]
-				if (deactivated === undefined) {
-					yield* Effect.annotateCurrentSpan({
-						orgId,
-						"vcs.status.outcome": "ok",
-						"vcs.status.state": "not_connected",
-						"vcs.status.connected": false,
-					})
-					return {
-						connected: false,
-						state: "not_connected",
-						accountLogin: null,
-						accountType: null,
-						repositorySelection: null,
-						ciTracesEnabled: true,
-						auditLogEnabled: true,
-						auditCategories: githubAuditCategoryStates({}),
-						repositoryDiscovery: null,
-						repositories: [],
-					} satisfies GithubConnectStatus
-				}
-
-				const state = deactivated.status === "suspended" ? "suspended" : "disconnected"
-				const repositories = yield* repositoriesOf(deactivated)
-				yield* Effect.annotateCurrentSpan({
-					orgId,
-					"vcs.status.outcome": "ok",
-					"vcs.status.state": state,
-					"vcs.status.connected": false,
-					"vcs.installation.status": deactivated.status,
-					"vcs.account.type": deactivated.accountType,
-					"vcs.repository.count": repositories.length,
-				})
-				return {
-					connected: false,
-					state,
-					accountLogin: deactivated.accountLogin,
-					accountType: deactivated.accountType,
-					repositorySelection: deactivated.repositorySelection,
-					ciTracesEnabled: deactivated.ciTracesEnabled,
-					auditLogEnabled: deactivated.auditLogEnabled,
-					auditCategories: githubAuditCategoryStates(deactivated.auditCategories),
-					repositoryDiscovery: deactivated.repositoryDiscovery,
-					repositories,
-				} satisfies GithubConnectStatus
-			})
-
-			const disconnect = Effect.fn("GithubConnectService.disconnect")(function* (orgId: OrgId) {
-				const installations = yield* asPersistence(repo.listInstallationsByOrg(orgId))
-				const targets = Arr.filter(installations, (i) => i.provider === GITHUB_PROVIDER)
-				// Fully remove each installation and its repos/commits — a disconnect
-				// must not strand the org's VCS data. Deleting the row (rather than only
-				// flipping its status to "disconnected") also lets a later reconnect
-				// re-sync cleanly: upsertInstallation never resets status on conflict, so
-				// a lingering "disconnected" row would gate the reconnected installation
-				// out of the sync engine.
-				yield* Effect.forEach(targets, (i) => asPersistence(repo.purgeInstallation(orgId, i.id)), {
-					discard: true,
-				})
-				const disconnected = targets.length > 0
-				yield* Effect.annotateCurrentSpan({
-					orgId,
-					"vcs.disconnect.outcome": disconnected ? "disconnected" : "nothing_to_disconnect",
-					"vcs.disconnect.installation_count": targets.length,
-				})
-				return { disconnected }
-			})
-
-			const deleteRepository = Effect.fn("GithubConnectService.deleteRepository")(function* (
-				orgId: OrgId,
-				repositoryId: VcsRepositoryId,
-			) {
-				// Deletion is only for repos whose provider access was already removed
-				// (the dashboard shows the button only on those). Enforce it server-side
-				// too: purging an *active* repo is both wrong (active repos are managed
-				// via GitHub access, not deleted) and futile — the next installation-sync
-				// re-adds and re-backfills it. The lookup is org-scoped, so an id from
-				// another tenant reads as absent and an absent repo is treated as
-				// already-deleted (idempotent).
-				const existing = yield* asPersistence(repo.getRepositoryById(orgId, repositoryId))
-				if (Option.isNone(existing)) {
-					yield* Effect.annotateCurrentSpan({
-						orgId,
-						"vcs.repository.id": repositoryId,
-						"vcs.delete_repository.outcome": "not_found",
-						"vcs.delete_repository.reason": "absent for org — treated as idempotent delete",
-					})
-					return { deleted: false }
-				}
-				if (existing.value.status !== "removed") {
-					yield* Effect.annotateCurrentSpan({
-						orgId,
-						"vcs.repository.id": repositoryId,
-						"vcs.delete_repository.outcome": "still_active_rejected",
-						"vcs.delete_repository.reason": `repo status "${existing.value.status}" != "removed"`,
-					})
-					return yield* new IntegrationsValidationError({
-						message:
-							"This repository is still active. Remove its access in GitHub first — only repositories whose access was removed can be deleted from Maple.",
-					})
-				}
-				const deleted = yield* asPersistence(repo.purgeRepository(orgId, repositoryId))
-				yield* Effect.annotateCurrentSpan({
-					orgId,
-					"vcs.repository.id": repositoryId,
-					"vcs.delete_repository.outcome": "deleted",
-				})
-				return { deleted }
-			})
-
-			const setTrackedBranch = Effect.fn("GithubConnectService.setTrackedBranch")(function* (
-				orgId: OrgId,
-				repositoryId: VcsRepositoryId,
-				trackedBranch: string,
-			) {
-				const existing = yield* asPersistence(repo.getRepositoryById(orgId, repositoryId))
-				if (Option.isNone(existing)) {
-					yield* Effect.annotateCurrentSpan({
-						orgId,
-						"vcs.repository.id": repositoryId,
-						"vcs.set_tracked_branch.outcome": "repository_not_found",
-						"vcs.set_tracked_branch.reason": "absent for org",
-					})
-					return yield* new IntegrationsValidationError({ message: "Repository not found" })
-				}
-				const repository = existing.value
-
-				const installationOpt = yield* asPersistence(
-					repo.getInstallationById(orgId, repository.installationId),
-				)
-				// Check the installation exists BEFORE wiping commits. If it's gone we
-				// can't re-sync the new branch, so we'd leave the repo empty — reject instead.
-				if (Option.isNone(installationOpt)) {
-					yield* Effect.annotateCurrentSpan({
-						orgId,
-						"vcs.repository.id": repositoryId,
-						"vcs.set_tracked_branch.outcome": "installation_missing",
-						"vcs.set_tracked_branch.reason":
-							"installation row absent — refusing destructive branch change",
-					})
-					return yield* new IntegrationsValidationError({
-						message:
-							"This repository's GitHub installation is no longer connected. Reconnect GitHub before changing the tracked branch.",
-					})
-				}
-				const installation = installationOpt.value
-				if (!isInstallationProcessable(installation)) {
-					yield* Effect.annotateCurrentSpan({
-						orgId,
-						"vcs.repository.id": repositoryId,
-						"vcs.set_tracked_branch.outcome": "installation_suspended",
-						"vcs.set_tracked_branch.reason": "installation not processable (suspended)",
-					})
-					return yield* new IntegrationsValidationError({
-						message:
-							"This integration is suspended. Reactivate it on GitHub before changing the tracked branch.",
-					})
-				}
-
-				// The chosen branch must be one the repo actually knows about (the picker's
-				// list), so we don't point the tracker at a non-existent ref.
-				const branches = yield* asPersistence(repo.listBranchesByRepository(repositoryId))
-				if (!Arr.some(branches, (b) => b.name === trackedBranch)) {
-					yield* Effect.annotateCurrentSpan({
-						orgId,
-						"vcs.repository.id": repositoryId,
-						"vcs.set_tracked_branch.outcome": "unknown_branch",
-						"vcs.set_tracked_branch.reason":
-							"requested branch not in repository's known branches",
-					})
-					return yield* new IntegrationsValidationError({
-						message: `Branch "${trackedBranch}" is not a known branch of this repository.`,
-					})
-				}
-
-				const current = repository.trackedBranch ?? repository.defaultBranch
-				// No-op when unchanged: don't wipe + resync for a redundant selection.
-				if (trackedBranch === current) {
-					yield* Effect.annotateCurrentSpan({
-						orgId,
-						"vcs.repository.id": repositoryId,
-						"vcs.set_tracked_branch.outcome": "unchanged_noop",
-						"vcs.set_tracked_branch.reason": "requested branch equals current tracked branch",
-						"vcs.branches.tracked": trackedBranch,
-						"vcs.branches.changed": false,
-					})
-					return { trackedBranch, backfillQueued: false }
-				}
-
-				// Change is destructive: point the tracker at the new branch AND wipe the
-				// repo's stored (old-branch) commits, then backfill the new branch so the
-				// stored set reflects exactly the current tracked branch.
-				yield* asPersistence(repo.changeTrackedBranch(orgId, repositoryId, trackedBranch))
-
-				const sinceMs = (yield* Clock.currentTimeMillis) - BACKFILL_WINDOW_MS
-				yield* asPersistence(
-					queue.send({
-						kind: "sync-commits",
-						provider: GITHUB_PROVIDER,
-						externalInstallationId: installation.externalInstallationId,
-						externalRepoId: repository.externalRepoId,
-						owner: repository.owner,
-						name: repository.name,
-						branch: trackedBranch,
-						sinceMs,
-					} satisfies VcsSyncJob),
-				)
-				yield* Effect.annotateCurrentSpan({
-					orgId,
-					"vcs.repository.id": repositoryId,
-					"vcs.set_tracked_branch.outcome": "changed",
-					"vcs.set_tracked_branch.reason": "branch changed; backfill enqueued",
-					"vcs.set_tracked_branch.installation_missing": false,
-					"vcs.branches.tracked": trackedBranch,
-					"vcs.branches.changed": true,
-					"vcs.branches.backfill_queued": true,
-				})
-				return { trackedBranch, backfillQueued: true }
-			})
-
-			const setCiTracesEnabled = Effect.fn("GithubConnectService.setCiTracesEnabled")(function* (
-				orgId: OrgId,
-				enabled: boolean,
-			) {
-				const installations = yield* asPersistence(repo.listInstallationsByOrg(orgId))
-				const active = Option.getOrUndefined(
-					Arr.findFirst(
-						installations,
-						(i) => i.provider === GITHUB_PROVIDER && i.status === "active",
-					),
-				)
-				if (active === undefined) {
-					yield* Effect.annotateCurrentSpan({ orgId, "vcs.set_ci_traces.outcome": "not_connected" })
-					return yield* new IntegrationsValidationError({ message: "GitHub is not connected." })
-				}
-				yield* asPersistence(repo.setCiTracesEnabled(orgId, active.id, enabled))
-				yield* Effect.annotateCurrentSpan({
-					orgId,
-					"vcs.set_ci_traces.outcome": "changed",
-					"vcs.ci_traces.enabled": enabled,
-				})
-				return { enabled }
-			})
-
-			const setAuditLogEnabled = Effect.fn("GithubConnectService.setAuditLogEnabled")(function* (
-				orgId: OrgId,
-				enabled: boolean,
-			) {
-				const installations = yield* asPersistence(repo.listInstallationsByOrg(orgId))
-				const active = Option.getOrUndefined(
-					Arr.findFirst(
-						installations,
-						(i) => i.provider === GITHUB_PROVIDER && i.status === "active",
-					),
-				)
-				if (active === undefined) {
-					yield* Effect.annotateCurrentSpan({ orgId, "vcs.set_audit_log.outcome": "not_connected" })
-					return yield* new IntegrationsValidationError({ message: "GitHub is not connected." })
-				}
-				const changed = yield* asPersistence(repo.setAuditLogEnabled(orgId, active.id, enabled))
-				if (!changed) {
-					yield* Effect.annotateCurrentSpan({ orgId, "vcs.set_audit_log.outcome": "not_connected" })
-					return yield* new IntegrationsValidationError({ message: "GitHub is not connected." })
-				}
-				yield* Effect.annotateCurrentSpan({
-					orgId,
-					"vcs.set_audit_log.outcome": "changed",
-					"vcs.audit_log.enabled": enabled,
-				})
-				return { enabled }
-			})
-
-			const setAuditCategories = Effect.fn("GithubConnectService.setAuditCategories")(function* (
-				orgId: OrgId,
-				changes: GithubAuditCategoryChanges,
-			) {
-				const notConnected = Effect.annotateCurrentSpan({
-					orgId,
-					"vcs.set_audit_categories.outcome": "not_connected",
-				}).pipe(
-					Effect.andThen(new IntegrationsValidationError({ message: "GitHub is not connected." })),
-				)
-				const installations = yield* asPersistence(repo.listInstallationsByOrg(orgId))
-				const active = Option.getOrUndefined(
-					Arr.findFirst(
-						installations,
-						(i) => i.provider === GITHUB_PROVIDER && i.status === "active",
-					),
-				)
-				if (active === undefined) return yield* notConnected
-				// The stored row after the write also holds concurrent saves of other categories.
-				const stored = yield* asPersistence(repo.setAuditCategories(orgId, active.id, changes))
-				if (Option.isNone(stored)) return yield* notConnected
-				const categories = githubAuditCategoryStates(stored.value)
-				yield* Effect.annotateCurrentSpan({
-					orgId,
-					"vcs.set_audit_categories.outcome": "changed",
-					"vcs.audit_categories.changed": Arr.join(
-						Arr.map(
-							Arr.filter(GITHUB_AUDIT_CATEGORIES, (spec) => changes[spec.id] !== undefined),
-							(spec) => spec.id,
-						),
-						",",
-					),
-				})
-				return { categories }
-			})
-
-			const setPrReviewEnabled = Effect.fn("GithubConnectService.setPrReviewEnabled")(function* (
-				orgId: OrgId,
-				repositoryId: VcsRepositoryId,
-				enabled: boolean,
-			) {
-				const existing = yield* asPersistence(repo.getRepositoryById(orgId, repositoryId))
-				if (Option.isNone(existing)) {
-					yield* Effect.annotateCurrentSpan({
-						orgId,
-						"vcs.repository.id": repositoryId,
-						"vcs.set_pr_review.outcome": "repository_not_found",
-					})
-					return yield* new IntegrationsValidationError({ message: "Repository not found" })
-				}
-				if (enabled && existing.value.status !== "active") {
-					yield* Effect.annotateCurrentSpan({
-						orgId,
-						"vcs.repository.id": repositoryId,
-						"vcs.set_pr_review.outcome": "repository_removed",
-					})
-					return yield* new IntegrationsValidationError({
-						message:
-							"This repository is no longer accessible to the GitHub installation. Grant access on GitHub before enabling reviews.",
-					})
-				}
-				yield* asPersistence(repo.setPrReviewEnabled(orgId, repositoryId, enabled))
-				yield* Effect.annotateCurrentSpan({
-					orgId,
-					"vcs.repository.id": repositoryId,
-					"vcs.set_pr_review.outcome": "changed",
-					"vcs.pr_review.enabled": enabled,
-				})
-				return { enabled }
-			})
-
-			const requireRepository = (orgId: OrgId, repositoryId: VcsRepositoryId) =>
-				asPersistence(repo.getRepositoryById(orgId, repositoryId)).pipe(
-					Effect.flatMap((existing) =>
-						Effect.fromOption(
-							existing,
-							() => new IntegrationsValidationError({ message: "Repository not found" }),
-						),
-					),
-				)
-
-			const getPrReviewConfig = Effect.fn("GithubConnectService.getPrReviewConfig")(function* (
-				orgId: OrgId,
-				repositoryId: VcsRepositoryId,
-			) {
-				yield* requireRepository(orgId, repositoryId)
-				return yield* asPersistence(repo.getPrReviewConfig(orgId, repositoryId))
-			})
-
-			// Trimmed and de-duplicated on the way in, so the kickoff and the enforcement read the same list.
-			const setPrReviewConfig = Effect.fn("GithubConnectService.setPrReviewConfig")(function* (
-				orgId: OrgId,
-				repositoryId: VcsRepositoryId,
-				config: PrReviewRepositoryConfig,
-			) {
-				const repository = yield* requireRepository(orgId, repositoryId)
-				// A public repository's review is world-readable, so its agent never reads telemetry. A
-				// value saved while it was private stays (reviews ignore it), so its other rules still save.
-				if (
-					!repository.isPrivate &&
-					config.mapleToolAccess === true &&
-					(yield* asPersistence(repo.getPrReviewConfig(orgId, repositoryId))).mapleToolAccess !==
-						true
-				) {
-					return yield* new IntegrationsValidationError({
-						message: "Maple tools cannot be turned on for a public repository.",
-					})
-				}
-				const cleaned = yield* cleanPrReviewConfig(config)
-				const ignorePaths = cleaned.ignorePaths ?? []
-				const instructions = cleaned.instructions
-				yield* asPersistence(repo.setPrReviewConfig(orgId, repositoryId, cleaned))
-				yield* Effect.annotateCurrentSpan({
-					orgId,
-					"vcs.repository.id": repositoryId,
-					"vcs.pr_review.ignore_paths": ignorePaths.length,
-					"vcs.pr_review.has_instructions": instructions !== undefined && instructions !== "",
-				})
-				return cleaned
-			})
-
-			const getPrReviewSettings = Effect.fn("GithubConnectService.getPrReviewSettings")(function* (
-				orgId: OrgId,
-			) {
-				return yield* asPersistence(repo.getPrReviewSettings(orgId))
-			})
-
-			const anyReviewedRepositoryAutoApproves = Effect.fn(
-				"GithubConnectService.anyReviewedRepositoryAutoApproves",
-			)(function* (orgId: OrgId) {
-				return yield* asPersistence(repo.anyReviewedRepositoryAutoApproves(orgId))
-			})
-
-			const setPrReviewSettings = Effect.fn("GithubConnectService.setPrReviewSettings")(function* (
-				orgId: OrgId,
-				settings: PrReviewOrgSettings,
-				updatedBy: UserId,
-			) {
-				const defaults =
-					settings.defaults === undefined
-						? undefined
-						: yield* cleanPrReviewConfig(settings.defaults)
-				const cleaned = new PrReviewOrgSettings({
-					...(settings.model === undefined ? undefined : { model: settings.model }),
-					// @effect-diagnostics-next-line preferEffectRecord:off -- not a record type; Rec.keys would need a cast
-					...(defaults === undefined || Object.keys(defaults).length === 0
-						? undefined
-						: { defaults }),
-				})
-				yield* asPersistence(repo.setPrReviewSettings(orgId, cleaned, updatedBy))
-				yield* Effect.annotateCurrentSpan({
-					orgId,
-					"vcs.pr_review.model": cleaned.model ?? "default",
-					"vcs.pr_review.has_defaults": cleaned.defaults !== undefined,
-				})
-				return cleaned
-			})
-
 			return {
 				startConnect,
 				completeConnect,
 				discoverInstallations,
 				selectInstallation,
-				getStatus,
-				disconnect,
-				deleteRepository,
-				setTrackedBranch,
-				setCiTracesEnabled,
-				setAuditLogEnabled,
-				setAuditCategories,
-				setPrReviewEnabled,
-				getPrReviewConfig,
-				getPrReviewSettings,
-				anyReviewedRepositoryAutoApproves,
-				setPrReviewSettings,
-				setPrReviewConfig,
+				...makeInstallationSettings(repo, queue),
+				...makeReviewSettings(repo),
 			} satisfies GithubConnectServiceApi
 		}),
 	},

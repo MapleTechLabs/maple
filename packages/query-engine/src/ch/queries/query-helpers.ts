@@ -15,7 +15,7 @@ import { deploymentEnvExpr } from "@maple/domain/tinybird/semconv-renames"
 import { buildAttrFilterCondition, httpDisplaySpanName } from "../../traces-shared"
 import type { AttributeIndexMode } from "../../capabilities"
 import * as T from "@maple-dev/effect-orm/clickhouse"
-import { Array as Arr, String as Str } from "effect"
+import { Number as Num, Array as Arr, String as Str } from "effect"
 
 /**
  * A timeseries row's bucket. `wholeRange` keys every row at `startTime`, so the
@@ -65,7 +65,7 @@ export function apdexExprs(
 	errorCondition?: CH.Condition,
 ) {
 	const satisfiedLatency = durationMs.lt(thresholdMs)
-	const toleratingLatency = durationMs.gte(thresholdMs).and(durationMs.lt(thresholdMs * 4))
+	const toleratingLatency = durationMs.gte(thresholdMs).and(durationMs.lt(Num.multiply(thresholdMs, 4)))
 	// Gate the latency buckets on "not an error" so failed requests fall through
 	// to frustrated. `total` still counts every span, so errors pull the score down.
 	const satisfiedCond = errorCondition ? CH.not(errorCondition).and(satisfiedLatency) : satisfiedLatency
@@ -269,7 +269,7 @@ export function severitySpellings(level: string): readonly string[] {
 	if (trimmed === "") return []
 	const upper = Str.toUpperCase(trimmed)
 	const lower = Str.toLowerCase(trimmed)
-	const title = Str.slice(0, 1)(upper) + Str.slice(1)(lower)
+	const title = `${Str.slice(0, 1)(upper)}${Str.slice(1)(lower)}`
 	return [...new Set([upper, title, lower])]
 }
 
@@ -330,7 +330,7 @@ type TracesBaseWhereColumns = Pick<
  */
 export const rawSpanNameCandidates = (name: string): ReadonlyArray<string> => [
 	name,
-	...Arr.flatMap(Arr.range(0, name.length - 1), (i) =>
+	...Arr.flatMap(Arr.range(0, Num.decrement(name.length)), (i) =>
 		name[i] === " " ? [Str.slice(0, i)(name), `http.server ${Str.slice(0, i)(name)}`] : [],
 	),
 ]
@@ -386,10 +386,10 @@ export function tracesBaseWhereConditions(
 	]
 
 	if (opts.minDurationMs != null) {
-		conditions.push($.Duration.gte(opts.minDurationMs * 1000000))
+		conditions.push($.Duration.gte(Num.multiply(opts.minDurationMs, 1000000)))
 	}
 	if (opts.maxDurationMs != null) {
-		conditions.push($.Duration.lte(opts.maxDurationMs * 1000000))
+		conditions.push($.Duration.lte(Num.multiply(opts.maxDurationMs, 1000000)))
 	}
 
 	if (opts.environments !== undefined && opts.environments.length > 0) {
@@ -520,10 +520,10 @@ export function serviceOverviewWhereConditions(
 	]
 
 	if (opts.minDurationMs != null) {
-		conditions.push($.Duration.gte(opts.minDurationMs * 1000000))
+		conditions.push($.Duration.gte(Num.multiply(opts.minDurationMs, 1000000)))
 	}
 	if (opts.maxDurationMs != null) {
-		conditions.push($.Duration.lte(opts.maxDurationMs * 1000000))
+		conditions.push($.Duration.lte(Num.multiply(opts.maxDurationMs, 1000000)))
 	}
 
 	if (opts.environments !== undefined && opts.environments.length > 0) {

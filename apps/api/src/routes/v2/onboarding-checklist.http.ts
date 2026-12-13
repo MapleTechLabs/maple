@@ -19,6 +19,7 @@ const STEP_PRESENTATION = {
 	add_card: { title: "Add a card", href: "/settings/billing" },
 	send_telemetry: { title: "Send your first telemetry", href: "/settings/ingestion" },
 	connect_github: { title: "Connect GitHub", href: "/sources/new?integration=github" },
+	review_pull_requests: { title: "Review pull requests", href: "/code-review/settings" },
 	create_alert_rule: { title: "Create an alert with a destination", href: "/alerts" },
 	invite_teammate: { title: "Invite a teammate", href: "/settings/members" },
 	connect_mcp_agent: { title: "Connect an MCP agent", href: "/settings/mcp" },

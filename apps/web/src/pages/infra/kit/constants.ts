@@ -1,5 +1,5 @@
 import { toEpochMs } from "@maple/ui/lib/time-format"
-import { Array as Arr, Option } from "effect"
+import { Number as Num, Array as Arr, Option } from "effect"
 
 /**
  * Bucket widths a kubelet-sampled series can honestly be drawn at. The floor is
@@ -25,8 +25,11 @@ const BUCKET_LADDER: ReadonlyArray<number> = [
  * the ladder, so a custom range in the URL needs no preset to look up.
  */
 export function bucketSecondsForRange(startTime: string, endTime: string): number {
-	const windowSeconds = Math.max((toEpochMs(endTime) - toEpochMs(startTime)) / 1000, 60)
-	const target = windowSeconds / 100
+	const windowSeconds = Num.ReducerMax.combine(
+		Num.divideUnsafe(Num.subtract(toEpochMs(endTime), toEpochMs(startTime)), 1000),
+		60,
+	)
+	const target = Num.divideUnsafe(windowSeconds, 100)
 	return Option.getOrElse(
 		Arr.findFirst(BUCKET_LADDER, (width) => width >= target),
 		() => BUCKET_CEILING,

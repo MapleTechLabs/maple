@@ -1,5 +1,5 @@
 import { HttpRouter, HttpServerRequest, HttpServerResponse } from "effect/http"
-import { Array as Arr, Effect, Option, Redacted, Result, Schema } from "effect"
+import { Number as Num, Array as Arr, Effect, Option, Redacted, Result, Schema } from "effect"
 import {
 	InternalScrapeTarget,
 	ScrapeIntervalSeconds,
@@ -31,7 +31,7 @@ const decodeTargetTypeSync = Schema.decodeUnknownSync(ScrapeTargetType)
 const SCRAPER_SYSTEM_USER = Schema.decodeSync(UserId)("system-prometheus-scraper")
 const decodeScrapeResultsEffect = Schema.decodeUnknownEffect(Schema.fromJsonString(ScrapeResultReportList))
 /** A batch is at most 1,000 reports; this leaves ~16 KB each for uncapped failure messages. */
-const MAX_SCRAPE_RESULTS_BYTES = 16 * 1024 * 1024
+const MAX_SCRAPE_RESULTS_BYTES = Num.multiply(Num.multiply(16, 1024), 1024)
 const decodeLabelsEffect = Schema.decodeUnknownEffect(Schema.Record(Schema.String, Schema.String))
 const EMPTY_LABELS = Schema.decodeSync(Schema.Record(Schema.String, Schema.String))({})
 /** PlanetScale's data plane authenticates with the signed URL, never a header. */

@@ -6,7 +6,7 @@ import { V2AlertRuleCreateParams, V2AlertRuleTestParams, V2ChatConnector } from 
 import { Command, Component, UiSchema } from "effect/ui"
 import * as Chart from "@maple/views/charts/chart"
 import { displayError } from "@maple/web-data/lib/error-messages"
-import { Clock, Effect, Exit, Layer, Schema, String as Str } from "effect"
+import { Number as Num, Clock, Effect, Exit, Layer, Schema, String as Str } from "effect"
 import * as SecureRandom from "effect/crypto/SecureRandom"
 import { HttpClientError } from "effect/http"
 import { trackProduct } from "../../../data/analytics"
@@ -148,8 +148,8 @@ export const InsertSqlToken = Command.make(
 			const start = textarea?.selectionStart ?? sql.length
 			const end = textarea?.selectionEnd ?? start
 			return Msg.CompletedInsertSqlToken({
-				sql: Str.slice(0, start)(sql) + token + Str.slice(end)(sql),
-				caret: start + token.length,
+				sql: `${Str.slice(0, start)(sql)}${token}${Str.slice(end)(sql)}`,
+				caret: Num.sum(start, token.length),
 			})
 		}),
 )

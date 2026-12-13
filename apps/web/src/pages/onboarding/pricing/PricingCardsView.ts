@@ -19,7 +19,7 @@ import { HStack } from "@maple/views/kit/Stack"
 import { Typography } from "@maple/views/kit/Typography"
 import { eyebrowVariants } from "@maple/views/kit/eyebrow.helpers"
 import { typographyClass } from "@maple/views/kit/typography.helpers"
-import { Array as Arr } from "effect"
+import { Number as Num, Array as Arr } from "effect"
 import { getPlanDescription, getPlanFeatures } from "../../../kit/billing/plans"
 import { ENTERPRISE_CONTACT_URL } from "../model/pricing-cards"
 import {
@@ -219,7 +219,7 @@ export const PlanCards = (
 	loadingPlanId: string | null,
 	offer: Offer,
 ) => {
-	const totalCards = plans.length + 1
+	const totalCards = Num.increment(plans.length)
 	return h.div
 		.class(
 			cn(

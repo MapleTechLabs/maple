@@ -9,7 +9,7 @@ import * as PG from "@maple-dev/effect-orm/postgres"
 import { leaseStillOurs } from "../lease"
 import { leaseFree, type LeaseSpec } from "../poller"
 import { PlanetscalePollState } from "@maple/db/tables"
-import { Duration, Effect, Array as Arr } from "effect"
+import { Number as Num, Duration, Effect, Array as Arr } from "effect"
 import type { DatabaseApi } from "@maple/backend/platform/DatabaseLive"
 import { makeDbExecute, makePersistenceErrorMapper } from "@maple/backend/platform/db-execute"
 
@@ -87,7 +87,8 @@ export const makePlanetScalePollState = (database: DatabaseApi, service: string)
 			Effect.map(([row]): UnclaimedReason => {
 				if (row === undefined) return "lease_held"
 				if (!row.enabled) return "disabled"
-				if (row.lastSuccessAt !== null && now - row.lastSuccessAt < freshMs) return "fresh"
+				if (row.lastSuccessAt !== null && Num.subtract(now, row.lastSuccessAt) < freshMs)
+					return "fresh"
 				if (row.holdUntil !== null && row.holdUntil > now) return "held"
 				return "lease_held"
 			}),
@@ -131,7 +132,10 @@ export const makePlanetScalePollState = (database: DatabaseApi, service: string)
 								$.dataset.eq(dataset),
 								$.databaseId.eq(databaseId),
 								$.enabled.eq(true),
-								PG.or($.lastSuccessAt.isNull(), $.lastSuccessAt.lte(now - freshMs)),
+								PG.or(
+									$.lastSuccessAt.isNull(),
+									$.lastSuccessAt.lte(Num.subtract(now, freshMs)),
+								),
 								leaseFree($.leaseUntil, $.holdUntil, now, LEASE_MS),
 							])
 							.returning(),

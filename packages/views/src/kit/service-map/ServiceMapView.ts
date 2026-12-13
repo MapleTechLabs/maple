@@ -34,8 +34,10 @@ export type ServiceMapViewOptions<M, R = never> = Readonly<{
 }>
 
 // `h.lazy` adapters: the first argument names the layer, so the four never share a cache key.
-const edgesLayer = <M>(h: Html.H<M>, _key: "edges", ...args: LayerArgs) => MapEdgesLayer(h, ...args)
-const particleLayer = <M>(h: Html.H<M>, _key: "particles", ...args: LayerArgs) => MapParticleLayer(h, ...args)
+const edgesLayer = <M>(h: Html.H<M>, _key: "edges", ...args: [...LayerArgs, ColorMode]) =>
+	MapEdgesLayer(h, ...args)
+const particleLayer = <M>(h: Html.H<M>, _key: "particles", ...args: [...LayerArgs, ColorMode]) =>
+	MapParticleLayer(h, ...args)
 const nodesLayer = <M>(
 	h: Html.H<M>,
 	_key: "nodes",
@@ -105,7 +107,7 @@ const canvasArea = <M>(h: Html.H<M>, model: Model, toMessage: (message: Message)
 	return FlowCanvas(h, {
 		model: model.canvas,
 		toMessage: toCanvas,
-		edges: [h.lazy(edgesLayer, "edges", graph, positions, measured)],
+		edges: [h.lazy(edgesLayer, "edges", graph, positions, measured, colorMode)],
 		nodes: [
 			h.lazy(
 				nodesLayer,
@@ -121,7 +123,9 @@ const canvasArea = <M>(h: Html.H<M>, model: Model, toMessage: (message: Message)
 		],
 		onPaneClick: toMessage(Message.ClickedPane()),
 		panels: [
-			model.reducedMotion ? null : h.lazy(particleLayer, "particles", graph, positions, measured),
+			model.reducedMotion
+				? null
+				: h.lazy(particleLayer, "particles", graph, positions, measured, colorMode),
 			ServiceMapControls(h, model.canvas, toCanvas),
 			ServiceMapMiniMap(
 				h,

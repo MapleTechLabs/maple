@@ -5,7 +5,7 @@
  * (or `routes`, to serve more hosts); tests steer it by mutating `state` between steps.
  */
 import { createHash, randomUUID } from "node:crypto"
-import { Order, Schema, Array as Arr, String as Str } from "effect"
+import { Number as Num, Order, Schema, Array as Arr, String as Str } from "effect"
 import * as VendorFake from "@maple/backend/testing/vendor-fake"
 
 export const FAKE_CLIENT_ID = "6f1c1d1e-0b7a-4d8e-9a51-3c2b1a0f9e88"
@@ -187,7 +187,7 @@ export const makeFakeSupabase = (initial: Partial<FakeSupabaseState> = {}) => {
 	}
 
 	const issueTokens = () => {
-		state.issued += 1
+		state.issued = Num.increment(state.issued)
 		const accessToken = `sbp_oauth_access_${state.issued}`
 		if (!state.rejectIssuedTokens) state.validAccessTokens.add(accessToken)
 		const tokens = { access_token: accessToken, expires_in: state.expiresIn, token_type: "Bearer" }

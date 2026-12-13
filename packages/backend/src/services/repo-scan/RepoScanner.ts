@@ -10,6 +10,7 @@ import type {
 } from "@maple/domain/http"
 import { SandboxRunCheckoutPending } from "@maple/domain/sandbox"
 import {
+	Number as Num,
 	Array as Arr,
 	Cause,
 	Clock,
@@ -61,7 +62,7 @@ export const GITLEAKS_TIMEOUT_SECONDS = 300
 export const GITLEAKS_FULL_TIMEOUT_SECONDS = 420
 export const TRIVY_TIMEOUT_SECONDS = 180
 /** After a secret scan ran out of time, pushes and schedules skip it this long; Scan now still runs it. */
-export const SECRET_TIMEOUT_BACKOFF_MS = 24 * 60 * 60 * 1000
+export const SECRET_TIMEOUT_BACKOFF_MS = Num.multiply(Num.multiply(Num.multiply(24, 60), 60), 1000)
 /** A manual scan of a head scanned this recently is not run again. */
 export const MANUAL_SCAN_COOLDOWN_MS = REPO_SCAN_MANUAL_COOLDOWN_MS
 const CALL_SLACK_SECONDS = 30
@@ -153,7 +154,7 @@ export class RepoScanner extends Context.Service<RepoScanner, RepoScannerApi>()(
 						{
 							command: "sh",
 							args,
-							timeoutSeconds: timeoutSeconds + CALL_SLACK_SECONDS,
+							timeoutSeconds: Num.sum(timeoutSeconds, CALL_SLACK_SECONDS),
 							maxOutputBytes: SANDBOX_REPORT_MAX_OUTPUT_BYTES,
 						},
 					)
@@ -234,7 +235,7 @@ export class RepoScanner extends Context.Service<RepoScanner, RepoScannerApi>()(
 						.failAbandonedScans({
 							orgId,
 							repositoryId: repository.id,
-							startedBefore: now - ABANDONED_AFTER_MS,
+							startedBefore: Num.subtract(now, ABANDONED_AFTER_MS),
 						})
 						.pipe(Effect.mapError(scanError("Could not settle abandoned scans")))
 					const newest = yield* store
@@ -248,7 +249,9 @@ export class RepoScanner extends Context.Service<RepoScanner, RepoScannerApi>()(
 					// Several Scan now clicks queue several jobs; the first scans, the rest find it fresh.
 					const justScanned = Option.exists(
 						completed,
-						(row) => row.commitSha === commitSha && now - row.startedAt < MANUAL_SCAN_COOLDOWN_MS,
+						(row) =>
+							row.commitSha === commitSha &&
+							Num.subtract(now, row.startedAt) < MANUAL_SCAN_COOLDOWN_MS,
 					)
 					// A manual request rescans the head (new rules, new Trivy checks); nothing rescans a running one.
 					if (running || justScanned || (headScanned && trigger !== "manual")) {
@@ -278,7 +281,7 @@ export class RepoScanner extends Context.Service<RepoScanner, RepoScannerApi>()(
 							lastAttempt,
 							(row) =>
 								row.secretStatus === "timed_out" &&
-								now - row.startedAt < SECRET_TIMEOUT_BACKOFF_MS,
+								Num.subtract(now, row.startedAt) < SECRET_TIMEOUT_BACKOFF_MS,
 						)
 					const gitleaksSeconds =
 						base === null ? GITLEAKS_FULL_TIMEOUT_SECONDS : GITLEAKS_TIMEOUT_SECONDS
@@ -309,7 +312,7 @@ export class RepoScanner extends Context.Service<RepoScanner, RepoScannerApi>()(
 						(scanner: string, output: SandboxCommandResult) => (error: { message: string }) =>
 							new ScannerFailed({
 								message: output.truncated
-									? `The ${scanner} report was larger than the ${SANDBOX_REPORT_MAX_OUTPUT_BYTES / 1024 / 1024} MiB a scan reads`
+									? `The ${scanner} report was larger than the ${Num.divideUnsafe(Num.divideUnsafe(SANDBOX_REPORT_MAX_OUTPUT_BYTES, 1024), 1024)} MiB a scan reads`
 									: error.message,
 								checkoutPending: false,
 							})
@@ -350,7 +353,7 @@ export class RepoScanner extends Context.Service<RepoScanner, RepoScannerApi>()(
 										: []),
 									...(report.total > MAX_FINDINGS_PER_KIND
 										? [
-												`${report.total - MAX_FINDINGS_PER_KIND} secrets past the ${MAX_FINDINGS_PER_KIND} a scan keeps were left out; the next scan reads these commits again`,
+												`${Num.subtract(report.total, MAX_FINDINGS_PER_KIND)} secrets past the ${MAX_FINDINGS_PER_KIND} a scan keeps were left out; the next scan reads these commits again`,
 											]
 										: []),
 								]
@@ -378,7 +381,7 @@ export class RepoScanner extends Context.Service<RepoScanner, RepoScannerApi>()(
 						const cut = (kind: string, total: number) =>
 							total > MAX_FINDINGS_PER_KIND
 								? [
-										`${total - MAX_FINDINGS_PER_KIND} ${kind} past the ${MAX_FINDINGS_PER_KIND} a scan keeps were left out`,
+										`${Num.subtract(total, MAX_FINDINGS_PER_KIND)} ${kind} past the ${MAX_FINDINGS_PER_KIND} a scan keeps were left out`,
 									]
 								: []
 						const notes = [...secrets.notes, ...cut("misconfigurations", misconfigurations.total)]
@@ -473,7 +476,7 @@ export const RepoScanSinkLive = Layer.effect(
 					if (outcome._tag !== "CheckoutPending" || waits >= MAX_CHECKOUT_WAITS) return Effect.void
 					return queue
 						.send(
-							{ ...job, checkoutWaits: waits + 1 },
+							{ ...job, checkoutWaits: Num.increment(waits) },
 							{ delaySeconds: CHECKOUT_RETRY_DELAY_SECONDS },
 						)
 						.pipe(

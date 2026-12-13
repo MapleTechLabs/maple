@@ -14,7 +14,7 @@ import { PanelHeader } from "@maple/views/kit/Panel"
 import { Typography } from "@maple/views/kit/Typography"
 import { vstackClass } from "@maple/views/kit/stack.helpers"
 import { metricValue, toolChartTitle, toolMetricLabel } from "@maple/web-data/lib/tool-analytics"
-import { Array as Arr, Order } from "effect"
+import { Number as Num, Array as Arr, Order } from "effect"
 import type { ToolMetric, ToolPercentile, ToolSeriesPoint } from "./tools/model"
 import { durationSeries } from "./tools/plot"
 import { SeriesLegend } from "./SeriesLegend"
@@ -33,7 +33,9 @@ const seriesFor = (metric: ToolMetric, percentile: ToolPercentile) =>
 
 /** "1h" / "5m": the bucket width, as a chart note. */
 const bucketLabel = (ms: number): string =>
-	ms >= 3_600_000 ? `${Math.round(ms / 3_600_000)}h` : `${Math.round(ms / 60_000)}m`
+	ms >= 3_600_000
+		? `${Num.round(Num.divideUnsafe(ms, 3_600_000), 0)}h`
+		: `${Num.round(Num.divideUnsafe(ms, 60_000), 0)}m`
 
 export type SeriesChartOptions<M> = Readonly<{
 	chartId: string

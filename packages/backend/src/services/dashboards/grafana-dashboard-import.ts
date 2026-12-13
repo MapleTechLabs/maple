@@ -7,7 +7,7 @@ import {
 } from "@maple/domain/http"
 import { MAX_QUERY_RANGE_SECONDS, validateRelativeRange } from "@maple/query-engine"
 import { MAX_IMPORT_REPORT_ITEMS } from "@maple/widgets/dashboard"
-import { Effect, Schema, Array as Arr, Order, String as Str } from "effect"
+import { Number as Num, Effect, Schema, Array as Arr, Order, String as Str } from "effect"
 import {
 	type DashboardWidget,
 	type UnknownRecord,
@@ -96,7 +96,7 @@ function refreshInterval(dashboard: UnknownRecord) {
 	const seconds = intervalSeconds(dashboard.refresh)
 	if (seconds === undefined) return undefined
 	return Arr.reduce(REFRESH_STEPS, 900 satisfies DashboardRefreshIntervalSeconds, (best, step) =>
-		Math.abs(step - seconds) < Math.abs(best - seconds) ? step : best,
+		Math.abs(Num.subtract(step, seconds)) < Math.abs(Num.subtract(best, seconds)) ? step : best,
 	)
 }
 
@@ -133,7 +133,7 @@ function positioned(panels: ReadonlyArray<unknown>) {
 		const panel = asRecord(item)
 		if (panel === null) return []
 		const pos = readGridPos(panel, bottom)
-		bottom = Math.max(bottom, pos.y + pos.h)
+		bottom = Num.ReducerMax.combine(bottom, Num.sum(pos.y, pos.h))
 		return [{ panel, pos }]
 	})
 	return Arr.sort(
@@ -169,7 +169,7 @@ function placePanels(panels: ReadonlyArray<unknown>, warnings: string[]) {
 				...(panel.collapsed === true ? { collapsed: true } : undefined),
 				tabs: [{ id: `${id}-tab`, title }],
 			})
-			current = { sectionId: id, originY: pos.y + 1 }
+			current = { sectionId: id, originY: Num.increment(pos.y) }
 		}
 		if (asString(panel.repeat) !== undefined) {
 			warnings.push(
@@ -207,7 +207,11 @@ function convertPanels(placed: ReadonlyArray<PlacedPanel>, context: PanelContext
 	const placeholders = Arr.filter(converted, (entry) => entry.placeholder).length
 	return {
 		widgets,
-		stats: { panels: converted.length, converted: converted.length - placeholders, placeholders },
+		stats: {
+			panels: converted.length,
+			converted: Num.subtract(converted.length, placeholders),
+			placeholders,
+		},
 	}
 }
 
@@ -216,8 +220,8 @@ const reportItems = (warnings: ReadonlyArray<string>): ReadonlyArray<string> =>
 	warnings.length <= MAX_IMPORT_REPORT_ITEMS
 		? warnings
 		: [
-				...warnings.slice(0, MAX_IMPORT_REPORT_ITEMS - 1),
-				`${warnings.length - MAX_IMPORT_REPORT_ITEMS + 1} more items are not listed here.`,
+				...warnings.slice(0, Num.decrement(MAX_IMPORT_REPORT_ITEMS)),
+				`${Num.increment(Num.subtract(warnings.length, MAX_IMPORT_REPORT_ITEMS))} more items are not listed here.`,
 			]
 
 // Returns the validation error rather than failing; unexpected throws are caught by the caller.

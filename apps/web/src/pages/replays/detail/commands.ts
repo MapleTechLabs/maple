@@ -197,18 +197,6 @@ export const ResolveReplayClock = Command.make("replay/ResolveClock", {}, () =>
 	Effect.map(Clock.currentTimeMillis, (nowMs) => Msg.CompletedResolveClock({ nowMs })),
 )
 
-/** Where a press landed along a scrub surface, as a 0 to 1 share. */
-export const MeasureReplayScrub = Command.make(
-	"replay/MeasureScrub",
-	{ args: { surface: Schema.String, clientX: Schema.Number } },
-	({ surface, clientX }) =>
-		Effect.sync(() => {
-			const rect = document.querySelector(`[data-replay-scrub="${surface}"]`)?.getBoundingClientRect()
-			const ratio = rect === undefined || rect.width <= 0 ? 0 : (clientX - rect.left) / rect.width
-			return Msg.MeasuredScrub({ ratio: Math.max(0, Math.min(1, ratio)) })
-		}),
-)
-
 /** The figure enters or leaves fullscreen; `fullscreenchange` reports the result. */
 export const ToggleReplayFullscreen = Command.make("replay/ToggleFullscreen", {}, () =>
 	Effect.sync(() => {
@@ -237,5 +225,4 @@ export type ReplayDetailCommand =
 	| ReturnType<typeof FetchReplayRange.make>
 	| ReturnType<typeof FetchReplayTraceSpans.make>
 	| ReturnType<typeof ResolveReplayClock.make>
-	| ReturnType<typeof MeasureReplayScrub.make>
 	| ReturnType<typeof ToggleReplayFullscreen.make>

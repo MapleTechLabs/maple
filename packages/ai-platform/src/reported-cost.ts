@@ -1,5 +1,5 @@
 import type { RunCostEstimator } from "@yielded/agent/run-options"
-import { Effect } from "effect"
+import { Number as Num, Effect } from "effect"
 import { reportedCostOf } from "./genai-spans"
 
 /**
@@ -12,6 +12,9 @@ export const reportedCost: RunCostEstimator = (request) => {
 	return Effect.succeed(
 		cost === undefined
 			? { costMicrousd: 0, pricingStatus: "unknown" as const }
-			: { costMicrousd: Math.round(cost * 1_000_000), pricingStatus: "estimated" as const },
+			: {
+					costMicrousd: Num.round(Num.multiply(cost, 1_000_000), 0),
+					pricingStatus: "estimated" as const,
+				},
 	)
 }

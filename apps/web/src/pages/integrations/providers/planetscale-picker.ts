@@ -23,7 +23,7 @@ import { InlineCode } from "@maple/views/kit/InlineCode"
 import { Skeleton } from "@maple/views/kit/Skeleton"
 import { VStack } from "@maple/views/kit/Stack"
 import { Typography } from "@maple/views/kit/Typography"
-import { Array as Arr } from "effect"
+import { Number as Num, Array as Arr } from "effect"
 import * as AsyncData from "@maple/views/data/async-data"
 import { isExcluded } from "../../infra-integrations/model/planetscale/branch-selection"
 import { parsePatternList } from "../../infra-integrations/model/planetscale/integration/planetscale"
@@ -109,7 +109,7 @@ export const branchPreviewOf = (model: PlanetscaleCardModel, databases: V2Planet
 	const include = parsePatternList(model.includeBranches.value)
 	const exclude = parsePatternList(model.excludeBranches.value)
 	const dropped = Arr.filter(names, (name) => isExcluded(name, include, exclude))
-	return { total: names.length, kept: names.length - dropped.length, dropped }
+	return { total: names.length, kept: Num.subtract(names.length, dropped.length), dropped }
 }
 
 const BranchPreview = (h: H, preview: NonNullable<ReturnType<typeof branchPreviewOf>>) =>
@@ -124,7 +124,7 @@ const BranchPreview = (h: H, preview: NonNullable<ReturnType<typeof branchPrevie
 		preview.dropped.length > 0 && [
 			", skipping ",
 			Typography(h, { mono: true }).children(Arr.join(preview.dropped.slice(0, 6), ", ")),
-			preview.dropped.length > 6 ? ` and ${preview.dropped.length - 6} more` : "",
+			preview.dropped.length > 6 ? ` and ${Num.subtract(preview.dropped.length, 6)} more` : "",
 		],
 	)
 

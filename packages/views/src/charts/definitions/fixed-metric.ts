@@ -4,7 +4,7 @@ import { focusCrosshair, focusDot } from "../plot/plot-focus"
 import { findFirstPartialIndex, splitAtFirstPartial } from "../plot/partial-buckets"
 import { seriesRuns, silenceBridges } from "../plot/series-gaps"
 import { formatBucketLabel, formatErrorRate, formatLatency, formatThroughput } from "@maple/ui/lib/format"
-import { Option, Array as Arr } from "effect"
+import { Number as Num, Option, Array as Arr } from "effect"
 import { ChartTooltip, type ChartSpec } from "../chart-spec"
 import {
 	ERROR_KEY,
@@ -251,7 +251,7 @@ const errorRateCeiling = (rows: ReadonlyArray<Record<string, unknown>>): number 
 		const value = row.errorRate
 		return typeof value === "number" && Number.isFinite(value) && value > max ? value : max
 	})
-	return Math.min(1, Math.max(dataMax * 1.2, 0.01))
+	return Num.ReducerMin.combine(1, Num.ReducerMax.combine(Num.multiply(dataMax, 1.2), 0.01))
 }
 
 const errorRateChart = (spec: FixedMetricSpec): BuiltChart<TimeseriesRow, ChartValue, number> => {
@@ -334,7 +334,10 @@ const splitRunAt = (run: ReadonlyArray<TimeseriesRow>, partialFromMs: number | n
 			: Arr.findFirstIndex(run, (row) => row.date.getTime() >= partialFromMs)
 	return Option.match(first, {
 		onNone: () => ({ solid: run, dashed: [] }),
-		onSome: (index) => ({ solid: run.slice(0, index), dashed: run.slice(Math.max(0, index - 1)) }),
+		onSome: (index) => ({
+			solid: run.slice(0, index),
+			dashed: run.slice(Num.ReducerMax.combine(0, Num.decrement(index))),
+		}),
 	})
 }
 
@@ -388,7 +391,7 @@ const latencyChart = (spec: FixedMetricSpec): BuiltChart<TimeseriesRow, ChartVal
 				dot(lone, {
 					x: at,
 					y: gapValueOf(entry.key),
-					r: STROKE_WIDTH + 1,
+					r: Num.increment(STROKE_WIDTH),
 					fill: entry.color,
 				}),
 			),
@@ -426,7 +429,18 @@ export const apdexAxisFloor = (rows: ReadonlyArray<TimeseriesRow>): number => {
 		(score): score is number => typeof score === "number" && Number.isFinite(score),
 	)
 	if (scores.length === 0) return 0
-	return Math.max(0, Math.floor(Math.round((Math.min(...scores) - 0.1) * 1000) / 100) / 10)
+	return Num.ReducerMax.combine(
+		0,
+		Num.divideUnsafe(
+			Math.floor(
+				Num.divideUnsafe(
+					Num.round(Num.multiply(Num.subtract(Num.ReducerMin.combineAll(scores), 0.1), 1000), 0),
+					100,
+				),
+			),
+			10,
+		),
+	)
 }
 
 /** The apdex chart: the band and its top edge on an axis zoomed to the scores, the in-flight tail dashed. */

@@ -26,10 +26,11 @@ import { resolveDbNodeStyle, withAlpha } from "@maple/views/service-map/graph/se
 import { DB_ICON } from "@maple/views/service-map/map/node-card"
 import { healthTone } from "@maple/views/service-map/panel/kit"
 import { typographyClass } from "@maple/views/kit/typography.helpers"
-import { Array as Arr } from "effect"
+import { Number as Num, Array as Arr } from "effect"
 import type { LocalServiceMapData } from "./data"
 
-const sum = (values: ReadonlyArray<number>): number => Arr.reduce(values, 0, (total, value) => total + value)
+const sum = (values: ReadonlyArray<number>): number =>
+	Arr.reduce(values, 0, (total, value) => Num.sum(total, value))
 
 export const DatabasePanel = <M>(
 	h: Html.H<M>,
@@ -50,12 +51,17 @@ export const DatabasePanel = <M>(
 	const totalCalls = sum(Arr.map(callers, (e) => e.callCount))
 	const totalErrors = sum(Arr.map(callers, (e) => e.errorCount))
 	const estimatedCalls = sum(Arr.map(callers, (e) => e.estimatedCallCount))
-	const errorRate = totalCalls > 0 ? totalErrors / totalCalls : 0
+	const errorRate = totalCalls > 0 ? Num.divideUnsafe(totalErrors, totalCalls) : 0
 	const avgLatencyMs =
-		totalCalls > 0 ? sum(Arr.map(callers, (e) => e.avgDurationMs * e.callCount)) / totalCalls : 0
+		totalCalls > 0
+			? Num.divideUnsafe(
+					sum(Arr.map(callers, (e) => Num.multiply(e.avgDurationMs, e.callCount))),
+					totalCalls,
+				)
+			: 0
 	// The worst caller's p95 (a real p95); the max stands in, labelled as one, when no digest exists.
-	const p95 = Arr.reduce(callers, 0, (worst, e) => Math.max(worst, e.p95DurationMs))
-	const max = Arr.reduce(callers, 0, (worst, e) => Math.max(worst, e.maxDurationMs))
+	const p95 = Arr.reduce(callers, 0, (worst, e) => Num.ReducerMax.combine(worst, e.p95DurationMs))
+	const max = Arr.reduce(callers, 0, (worst, e) => Num.ReducerMax.combine(worst, e.maxDurationMs))
 	const hasSampling = Arr.some(callers, (e) => e.hasSampling)
 	const db = resolveDbNodeStyle(options.dbSystem, options.dbNamespace)
 	const subtitle = HStack(h, {
@@ -125,7 +131,12 @@ export const DatabasePanel = <M>(
 									undefined,
 									sampled(
 										hasSampling,
-										formatRate(estimatedCalls / Math.max(durationSeconds, 1)),
+										formatRate(
+											Num.divideUnsafe(
+												estimatedCalls,
+												Num.ReducerMax.combine(durationSeconds, 1),
+											),
+										),
 									),
 								),
 								["calls/s"],

@@ -6,8 +6,12 @@ import { CostServiceLinkListResponse } from "@maple/domain/http"
 import { CostServiceLinkId } from "@maple/primitives"
 import { toLoadFailure } from "@maple/views/data/load-failure"
 import { Combobox } from "@maple/views/kit/Combobox"
-import { Effect, Schema, String as Str } from "effect"
+import { Array as Arr, Effect, Option, Schema, String as Str } from "effect"
 import { describe, expect, it } from "vitest"
+import { fleetDeployment } from "../../../../lab/deployments-fixture"
+import { costFixtureProps } from "../fixtures"
+import { nativeStateOf } from "../native-states"
+import { COST_STATES } from "../states"
 import { RefreshCostAfterLink, RetryCostReads } from "../../../../queries/cost-page"
 import { ShowToast } from "../../../../app-requests"
 import { breakdown, button, given, link, run, sources, table, text, NOW } from "../scene"
@@ -80,6 +84,30 @@ const typed = (s: Effect.Success<ReturnType<typeof dialog>>, value: string) =>
 	s.childEmit(Combobox, SERVICE, { _tag: "ChangedInput", value })
 
 describe("the link dialog", () => {
+	it.each(["link-service", "link-saving", "link-failed"])(
+		"keeps the deployment owner suggestion in the %s lab state",
+		async (name) => {
+			const [, state] = Option.getOrThrow(Arr.findFirst(COST_STATES, ([item]) => item === name))
+			const { answers, seed, step } = nativeStateOf(state)
+			const { context } = costFixtureProps(answers)
+			expect(context.canReadDeployments).toBe(true)
+			await run(
+				Effect.gen(function* () {
+					const s = yield* HtmlScene.make(LinkDialogNoDeps, {
+						orgId: context.orgId,
+						canReadDeployments: context.canReadDeployments,
+						open: seed.linkOpen ?? false,
+						target: seed.linkTarget ?? null,
+					})
+					if (step?._tag === "Link")
+						s.given({ draft: "another-service", write: step.write, error: step.error })
+					s.loaded("services", ["fleet-web"]).loaded("topology", [fleetDeployment(NOW)])
+					s.expect(button("Use fleet-web from deployment wiring")).toExist()
+				}),
+			)
+		},
+	)
+
 	it("saving sends the link for the row, and tells the page what changed", async () => {
 		await expect(
 			run(

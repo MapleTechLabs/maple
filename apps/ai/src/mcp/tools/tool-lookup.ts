@@ -1,9 +1,11 @@
 import type { McpToolSurface } from "@maple/domain/mcp-manifest"
 import { cachedRecoverable } from "@maple/infra/cached-recoverable"
-import { Effect, Array as Arr } from "effect"
+import { Context, Random, Number as Num, Effect, Array as Arr } from "effect"
 import { MCP_TOOL_MODULES } from "../tool-modules.generated"
 import { surfaceAdmits } from "./types"
 import { collectToolDefinitions, type McpToolLookup, type McpToolModule } from "./registry-core"
+
+const liveRandom = Context.get(Context.empty(), Random.Random)
 
 const modulesByName: ReadonlyMap<string, McpToolModule> = new Map(
 	Arr.map(MCP_TOOL_MODULES, (entry) => [entry.name, entry]),
@@ -25,7 +27,7 @@ export const mcpToolTitle = (name: string): string | undefined => {
 export const mcpToolPhrase = (name: string): string | undefined => {
 	const entry = modulesByName.get(name)
 	if (entry === undefined || entry.tool !== name) return undefined
-	return entry.phrases[Math.floor(Math.random() * entry.phrases.length)]
+	return entry.phrases[Math.floor(Num.multiply(liveRandom.nextDoubleUnsafe(), entry.phrases.length))]
 }
 
 /** Imports one tool's module and defines that tool alone, through the registry's `define`. */

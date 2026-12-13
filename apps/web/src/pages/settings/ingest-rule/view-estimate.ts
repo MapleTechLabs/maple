@@ -2,7 +2,7 @@
 // @effect-diagnostics experimentalApiUsage:off
 import type { V2IngestRulePreviewSignal } from "@maple/domain/http/v2"
 import { formatNumber, formatStorageBytes } from "@maple/ui/lib/format"
-import { Array as Arr } from "effect"
+import { Number as Num, Array as Arr } from "effect"
 import { estimateParamsOf } from "./estimate"
 import { IngestRuleMessage as Message, matchRead } from "./model"
 import type { H, V } from "./view-form"
@@ -18,12 +18,14 @@ const NOUNS = { logs: "logs", traces: "spans" } as const
 const TOP_SERVICES = 3
 
 const scannedLabel = (minutes: number) =>
-	minutes % 60 === 0
-		? `${minutes / 60} ${minutes === 60 ? "hour" : "hours"}`
+	Num.remainder(minutes, 60) === 0
+		? `${Num.divideUnsafe(minutes, 60)} ${minutes === 60 ? "hour" : "hours"}`
 		: `${minutes} ${minutes === 1 ? "minute" : "minutes"}`
 
 const share = (part: number, total: number) =>
-	total === 0 ? "0%" : `${Math.round((part / total) * 1000) / 10}%`
+	total === 0
+		? "0%"
+		: `${Num.divideUnsafe(Num.round(Num.multiply(Num.divideUnsafe(part, total), 1000), 0), 10)}%`
 
 const signalLine = (h: H, entry: V2IngestRulePreviewSignal, isDrop: boolean) => {
 	const noun = NOUNS[entry.signal]
@@ -41,7 +43,7 @@ const signalLine = (h: H, entry: V2IngestRulePreviewSignal, isDrop: boolean) => 
 					),
 				]
 			: [],
-		entry.scanned_minutes < 24 * 60
+		entry.scanned_minutes < Num.multiply(24, 60)
 			? [
 					Typography(h, { size: "xs", tone: "muted", as: "p" }).children(
 						`Rates from the last ${scannedLabel(entry.scanned_minutes)}, applied to the day`,

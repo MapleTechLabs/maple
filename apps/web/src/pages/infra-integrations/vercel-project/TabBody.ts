@@ -1,6 +1,7 @@
 // Effect UI is a public preview: every API is experimental by design here.
 // @effect-diagnostics experimentalApiUsage:off
 /** The Vercel project page's active tab (Effect UI), as the Foldkit page's `tabBody`. */
+import * as Num from "effect/Number"
 import type { View } from "effect/ui"
 import type { Html } from "effect/ui/html"
 import type {
@@ -132,7 +133,7 @@ const TrafficSignals = <M>(h: H<M>, inputs: TabBodyInputs<M>): ReadonlyArray<Con
 	const series = seriesInput(inputs.window)
 	const buckets = fillBuckets(raw, series, zeroRequestBucket)
 	const deploys = projectDeploySignals(buckets, valueOf(reads.deployments) ?? [], series)
-	const regression = deploys.regressions[deploys.regressions.length - 1]
+	const regression = deploys.regressions[Num.decrement(deploys.regressions.length)]
 	return [
 		regression === undefined ? null : RegressionCallout(h, regression, inputs.projectId),
 		RequestScope(h, filter, messages.onBreakdownRow(null)),

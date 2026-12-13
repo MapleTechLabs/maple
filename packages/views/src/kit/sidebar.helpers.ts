@@ -1,5 +1,5 @@
 import { ROW_LANE } from "./list-row.styles"
-import { Array as Arr, String as Str } from "effect"
+import { Number as Num, Array as Arr, String as Str } from "effect"
 
 // Framework-free state, ids and helpers the Effect UI kit reads.
 
@@ -12,7 +12,10 @@ export const sidebarMenuSubMarkerOffset = (
 	rows: ReadonlyArray<Readonly<{ startsGroup?: boolean | undefined }>>,
 	activeIndex: number,
 ): string => {
-	const gaps = Arr.filter(rows.slice(1, activeIndex + 1), (row) => row.startsGroup === true).length
+	const gaps = Arr.filter(
+		rows.slice(1, Num.increment(activeIndex)),
+		(row) => row.startsGroup === true,
+	).length
 	return `calc(var(--sub-row) * ${activeIndex} + var(--sub-group-gap) * ${gaps} + (var(--sub-row) - var(--sub-marker-h)) / 2)`
 }
 

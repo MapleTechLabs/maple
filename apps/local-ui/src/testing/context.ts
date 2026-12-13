@@ -1,11 +1,12 @@
 /** Local's root facts for page tests and parity: one `NativeContext` per test. */
+import * as Num from "effect/Number"
 import type { PresenceState } from "@maple/views/data/signal-presence"
 import type { NativeContext } from "../context"
 
 /** The fixtures' clock: 2026-10-01 12:00:30 UTC. */
 export const TEST_NOW_MS = 1790856030000
 
-const PRESENT: PresenceState = { status: "present", lastSeenMs: TEST_NOW_MS - 3_600_000 }
+const PRESENT: PresenceState = { status: "present", lastSeenMs: Num.subtract(TEST_NOW_MS, 3_600_000) }
 
 /** Local at `path?search`, every signal present, last seen an hour before the clock. */
 export const testContext = (

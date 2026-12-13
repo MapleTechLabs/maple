@@ -5,7 +5,7 @@ import type {
 	VercelSettingsRequest,
 } from "@maple/domain/http"
 import { countLabel } from "@maple/ui/lib/format"
-import { Array as Arr, String as Str } from "effect"
+import { Number as Num, Array as Arr, String as Str } from "effect"
 
 /** What the drains forward: the editable part of a connection. */
 export interface VercelDraft {
@@ -54,7 +54,7 @@ export const DEFAULT_VERCEL_DRAFT: VercelDraft = {
 export const VERCEL_SAMPLING_RATES = [1, 0.5, 0.25, 0.1, 0.05, 0.01] as const
 
 export const samplingLabel = (rate: number): string =>
-	rate >= 1 ? "Everything" : `${Math.round(rate * 100)}% of events`
+	rate >= 1 ? "Everything" : `${Num.round(Num.multiply(rate, 100), 0)}% of events`
 
 export const draftOf = (status: VercelIntegrationStatus): VercelDraft => ({
 	projectScope: status.projectScope,
@@ -127,7 +127,7 @@ export function stoppedByDraft(
 		}
 	}
 	if (draft.samplingRate < saved.samplingRate) {
-		stops.push(`Sampling drops to ${Math.round(draft.samplingRate * 100)}% of events`)
+		stops.push(`Sampling drops to ${Num.round(Num.multiply(draft.samplingRate, 100), 0)}% of events`)
 	}
 	return stops
 }
@@ -296,4 +296,4 @@ export const deploymentStateLabel = (state: string): string =>
 
 /** Share as a percentage, or null without a denominator. */
 export const percentOf = (part: number, whole: number): number | null =>
-	whole > 0 ? (part / whole) * 100 : null
+	whole > 0 ? Num.multiply(Num.divideUnsafe(part, whole), 100) : null

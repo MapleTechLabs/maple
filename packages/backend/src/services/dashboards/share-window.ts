@@ -27,7 +27,7 @@ import { MAX_QUERY_RANGE_SECONDS, formatRangeSeconds, parseWarehouseDateTime } f
  */
 const SHARE_MAX_RANGE_SECONDS = MAX_QUERY_RANGE_SECONDS
 import { ShareRangeInvalidError } from "@maple/domain/http"
-import { Clock, Effect } from "effect"
+import { Number as Num, Clock, Effect } from "effect"
 
 /** `YYYY-MM-DD HH:MM:SS`, the warehouse datetime format. */
 const WAREHOUSE_DATETIME = /^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}$/
@@ -37,7 +37,7 @@ const WAREHOUSE_DATETIME = /^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}$/
  * slack keeps "now" from being rejected on a machine running slightly fast,
  * while still refusing a window pointed at next year.
  */
-const FUTURE_SKEW_SECONDS = 5 * 60
+const FUTURE_SKEW_SECONDS = Num.multiply(5, 60)
 
 const invalid = (message: string) => Effect.fail(new ShareRangeInvalidError({ message }))
 
@@ -65,11 +65,11 @@ export const resolveShareWindow = Effect.fn("ShareWindow.resolveShareWindow")(fu
 	}
 
 	const nowMs = yield* Clock.currentTimeMillis
-	if (end > nowMs + FUTURE_SKEW_SECONDS * 1000) {
+	if (end > Num.sum(nowMs, Num.multiply(FUTURE_SKEW_SECONDS, 1000))) {
 		return yield* invalid("Time range must not end in the future.")
 	}
 
-	const spanSeconds = (end - start) / 1000
+	const spanSeconds = Num.divideUnsafe(Num.subtract(end, start), 1000)
 	if (spanSeconds > SHARE_MAX_RANGE_SECONDS) {
 		// Rejected, not clamped. A board-wide range is the viewer's explicit
 		// choice, and silently serving them a different window than their picker

@@ -4,7 +4,7 @@
 // and shape the wire model; this owns the queries, their profiles and contexts.
 // Aggregations that go through the query engine stay on `QueryEngineService`.
 
-import { Context, Effect, Layer, Schema, Array as Arr } from "effect"
+import { Number as Num, Context, Effect, Layer, Schema, Array as Arr } from "effect"
 import {
 	ServiceHealthBaselineRequest,
 	ServiceHealthSnapshotRequest,
@@ -28,11 +28,11 @@ export interface TelemetryWindow {
 	readonly endTime: string
 }
 
-const HOUR_MS = 60 * 60 * 1000
+const HOUR_MS = Num.multiply(Num.multiply(60, 60), 1000)
 const PARTITION_HINT_RADIUS_MS = HOUR_MS
 // The latency baseline covers the seven days BEFORE the window being judged,
 // so a regression that is still running can't raise the bar it is measured against.
-const BASELINE_WINDOW_MS = 7 * 24 * HOUR_MS
+const BASELINE_WINDOW_MS = Num.multiply(Num.multiply(7, 24), HOUR_MS)
 
 /**
  * The trailing p95 a service is judged against, keyed by service name. The
@@ -112,8 +112,8 @@ const make = Effect.gen(function* () {
 		const ms = parseWarehouseDateTime(key.timestamp)
 		const compiled = CH.compile(CH.getLogByKeyQuery({ recordIdentity: key.recordIdentity }), {
 			orgId: tenant.orgId,
-			startTime: formatWarehouseDateTimeMs(ms - PARTITION_HINT_RADIUS_MS),
-			endTime: formatWarehouseDateTimeMs(ms + PARTITION_HINT_RADIUS_MS),
+			startTime: formatWarehouseDateTimeMs(Num.subtract(ms, PARTITION_HINT_RADIUS_MS)),
+			endTime: formatWarehouseDateTimeMs(Num.sum(ms, PARTITION_HINT_RADIUS_MS)),
 			timestamp: key.timestamp,
 		})
 		return yield* warehouse.compiledQueryFirst(tenant, compiled, { profile: "list", context: "v2GetLog" })
@@ -142,9 +142,9 @@ const make = Effect.gen(function* () {
 	) =>
 		Effect.gen(function* () {
 			// Hour-floored, like the dashboard's, so a drifting client window keeps one cache entry.
-			const endMs = Math.floor(windowStartMs / HOUR_MS) * HOUR_MS
+			const endMs = Num.multiply(Math.floor(Num.divideUnsafe(windowStartMs, HOUR_MS)), HOUR_MS)
 			const request = yield* Schema.decodeEffect(ServiceHealthBaselineRequest)({
-				startTime: formatWarehouseDateTime(endMs - BASELINE_WINDOW_MS),
+				startTime: formatWarehouseDateTime(Num.subtract(endMs, BASELINE_WINDOW_MS)),
 				endTime: formatWarehouseDateTime(endMs),
 				environments: filters.deploymentEnvironment ? [filters.deploymentEnvironment] : undefined,
 				namespaces: filters.serviceNamespace ? [filters.serviceNamespace] : undefined,

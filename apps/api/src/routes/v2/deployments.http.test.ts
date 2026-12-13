@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it } from "@effect/vitest"
 import {
+	DateTime,
 	Array as Arr,
 	ConfigProvider,
 	Context,
@@ -12,7 +13,7 @@ import {
 import { HttpRouter, HttpServer } from "effect/http"
 import { HttpApi, HttpApiBuilder } from "effect/http-api"
 import { OrgId, UserId } from "@maple/domain/http"
-import { MapleApiV2 } from "@maple/domain/http/v2"
+import { LIST_LIMIT_MAX, MapleApiV2 } from "@maple/domain/http/v2"
 import { Env } from "@maple/backend/platform/Env"
 import { ApiAuthorizationV2Live } from "@maple/backend/services/auth/ApiAuthorizationV2Live"
 import { AuditLogService } from "@maple/backend/services/audit/AuditLogService"
@@ -192,6 +193,99 @@ const alchemyState = (apiVersion: string) => ({
 })
 
 describe("v2 deployments over HTTP", () => {
+	it("filters historical snapshots by environment and stack before paginating", async () => {
+		const harness = makeHarness()
+		const key = await harness.createKey({ scopes: ["deployments:write"] })
+		const now = DateTime.nowUnsafe().epochMilliseconds
+		const at = (minutes: number) => DateTime.formatIso(DateTime.makeUnsafe(now - minutes * 60_000))
+		const post = async (stack: string, environment: string, minutes: number, graph = true) => {
+			const result = await harness.request(
+				"POST",
+				"/v2/deployments",
+				key.secret,
+				json({
+					stack,
+					stage: "prd",
+					environment,
+					finished_at: at(minutes),
+					...(graph ? { snapshot: snapshotFromAlchemyState({}).snapshot } : { services: ["api"] }),
+				}),
+			)
+			expect(result.status).toBe(200)
+			return result.body.id
+		}
+		const quiet = await post("quiet", "production", 60)
+		const latest = await post("busy", "production", 30)
+		await post("busy", "production", 40)
+		await post("release-only", "production", 35, false)
+		await post("preview", "staging", 32)
+		await post("busy", "production", 10)
+		// A newer staging snapshot must not hide production. Across the first cursor
+		// boundary, zeta precedes busy by finish time despite sorting after it by name.
+		const newest = await post("zeta", "production", 25)
+		const staging = await post("busy", "staging", 15)
+		const filtered =
+			"/v2/deployments?limit=1&latest_snapshots=true&environment=production&finished_to=" +
+			encodeURIComponent(at(15))
+		const first = await harness.request("GET", filtered, key.secret)
+		expect(first.body.data).toMatchObject([{ id: newest }])
+		expect(first.body.has_more).toBe(true)
+		const second = await harness.request(
+			"GET",
+			filtered + "&cursor=" + encodeURIComponent(first.body.next_cursor),
+			key.secret,
+		)
+		expect(second.body.data).toMatchObject([{ id: latest }])
+		const path =
+			"/v2/deployments?limit=2&latest_snapshots=true&environment=production&finished_to=" +
+			encodeURIComponent(at(30))
+		const page = await harness.request("GET", path, key.secret)
+		expect(page.status).toBe(200)
+		expect(page.body.data).toMatchObject([{ id: latest }, { id: quiet }])
+		expect(page.body.has_more).toBe(false)
+		const both = await harness.request(
+			"GET",
+			"/v2/deployments?environment=production&environment=staging&finished_to=" +
+				encodeURIComponent(at(15)) +
+				"&limit=1",
+			key.secret,
+		)
+		expect(both.body.data).toMatchObject([{ id: staging }])
+		await harness.dispose()
+	})
+
+	it("bounds repeated deployment environment filters", async () => {
+		const harness = makeHarness()
+		const key = await harness.createKey({ scopes: ["deployments:read"] })
+		const filters = Arr.join(
+			Arr.makeBy(LIST_LIMIT_MAX, (i) => "environment=e" + i),
+			"&",
+		)
+		const path = "/v2/deployments?" + filters
+		expect((await harness.request("GET", path, key.secret)).status).toBe(200)
+		expect((await harness.request("GET", path + "&environment=extra", key.secret)).status).toBe(400)
+		await harness.dispose()
+	})
+
+	it("distinguishes cleared graphs from release-only records in the deployment list", async () => {
+		const harness = makeHarness()
+		const key = await harness.createKey({ scopes: ["deployments:write"] })
+		for (const fields of [{ snapshot: snapshotFromAlchemyState({}).snapshot }, { services: ["api"] }]) {
+			const result = await harness.request(
+				"POST",
+				"/v2/deployments",
+				key.secret,
+				json({ stack: "empty", stage: "prd", ...fields }),
+			)
+			expect(result.status).toBe(200)
+		}
+		const listed = await harness.request("GET", "/v2/deployments?stack=empty", key.secret)
+		expect(listed.body.data).toMatchObject([
+			{ has_snapshot: false, resource_count: 0 },
+			{ has_snapshot: true, resource_count: 0 },
+		])
+	})
+
 	it("records two deploys of a stack and diffs the second against the first when read", async () => {
 		const harness = makeHarness()
 		const key = await harness.createKey({ scopes: ["deployments:write"] })
@@ -205,7 +299,10 @@ describe("v2 deployments over HTTP", () => {
 					stage: "prd",
 					release,
 					environment: "production",
-					snapshot: snapshotFromAlchemyState(alchemyState(apiVersion)).snapshot,
+					snapshot: snapshotFromAlchemyState(alchemyState(apiVersion), new Map(), {
+						region: "eu",
+						releases: new Map([["api", "independent"]]),
+					}).snapshot,
 				}),
 			)
 
@@ -220,6 +317,7 @@ describe("v2 deployments over HTTP", () => {
 			resource_count: 3,
 			edge_count: 2,
 		})
+		expect(first.body.services).toEqual(["api"])
 		expect(first.body.id).toMatch(/^depl_/)
 		const second = await record("v2", "bbb222")
 		expect(second.status).toBe(200)
@@ -229,6 +327,10 @@ describe("v2 deployments over HTTP", () => {
 
 		const detail = await harness.request("GET", `/v2/deployments/${second.body.id}`, key.secret)
 		expect(detail.status).toBe(200)
+		expect(detail.body.snapshot.region).toBe("eu")
+		expect(detail.body.snapshot.resources).toContainEqual(
+			expect.objectContaining({ service: "api", release: "independent" }),
+		)
 		expect(detail.body.previous_id).toBe(first.body.id)
 		expect(detail.body.diff).toEqual({
 			added: [],
@@ -308,6 +410,24 @@ describe("v2 deployments over HTTP", () => {
 			json({ stack: "a", stage: "b", snapshot: leaky }),
 		)
 		expect(refused.status).toBe(400)
+		const withAccount = (type: string) =>
+			harness.request(
+				"POST",
+				"/v2/deployments",
+				key.secret,
+				json({
+					stack: "a",
+					stage: "b",
+					snapshot: {
+						...snapshot,
+						resources: Arr.map(snapshot.resources, (r) =>
+							r.type === type ? { ...r, ids: { ...r.ids, accountId: "account-1" } } : r,
+						),
+					},
+				}),
+			)
+		expect((await withAccount("Cloudflare.Worker")).status).toBe(200)
+		expect((await withAccount("Cloudflare.R2.Bucket")).status).toBe(400)
 		const extra = await harness.request(
 			"POST",
 			"/v2/deployments",
@@ -361,7 +481,8 @@ describe("v2 deployments over HTTP", () => {
 				json({ stack: "a", stage: "b", services: ["x"], ...times }),
 			)
 		// An hour ago, so it stays inside the 90-day window whenever the test runs.
-		const minutesAgo = (m: number) => new Date(Date.now() - m * 60_000).toISOString()
+		const minutesAgo = (m: number) =>
+			DateTime.formatIso(DateTime.makeUnsafe(DateTime.nowUnsafe().epochMilliseconds - m * 60_000))
 		const start = minutesAgo(60)
 		const finish = minutesAgo(56)
 
@@ -422,7 +543,7 @@ describe("v2 deployments over HTTP", () => {
 			database.execute((db) =>
 				db.run(
 					PG.update(Deployments)
-						.set({ createdAt: Date.now() - 91 * 86_400_000 })
+						.set({ createdAt: DateTime.nowUnsafe().epochMilliseconds - 91 * 86_400_000 })
 						.where(($) => [$.stack.eq("retired")]),
 				),
 			),

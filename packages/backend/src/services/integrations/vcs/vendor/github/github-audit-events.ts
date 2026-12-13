@@ -7,7 +7,16 @@ import type {
 } from "@maple/domain/audit-trail"
 import type { GithubAuditWebhookEvent } from "@maple/domain/github-audit"
 import type { VcsRepositoryRef } from "@maple/domain/http"
-import { Array as Arr, Option, Predicate, Record as Rec, Schema, String as Str } from "effect"
+import {
+	Number as Num,
+	BigInt as Big,
+	Array as Arr,
+	Option,
+	Predicate,
+	Record as Rec,
+	Schema,
+	String as Str,
+} from "effect"
 import { timestampMs } from "@maple/backend/platform/time"
 
 // A GitHub webhook as an audit trail event: who changed the organization's people, access,
@@ -479,7 +488,7 @@ const UUID_EPOCH_OFFSET = 122_192_928_000_000_000n
  * How far a delivery id's time may sit from receipt before it is not trusted. Wider than the three
  * days GitHub keeps deliveries for redelivery, so every redelivery keeps the original time.
  */
-const DELIVERY_TIME_TOLERANCE_MS = 7 * 86_400_000
+const DELIVERY_TIME_TOLERANCE_MS = Num.multiply(7, 86_400_000)
 
 /** When GitHub sent the delivery, from a v1 delivery id; `receivedAtMs` when the id has no usable time. */
 export const deliveryTimeMs = (deliveryId: string, receivedAtMs: number): number => {
@@ -487,12 +496,12 @@ export const deliveryTimeMs = (deliveryId: string, receivedAtMs: number): number
 	if (match === null) return receivedAtMs
 	const [, low = "", mid = "", high = ""] = match
 	const ticks = BigInt(`0x${high}${mid}${low}`)
-	const ms = Number((ticks - UUID_EPOCH_OFFSET) / 10_000n)
-	return Math.abs(ms - receivedAtMs) <= DELIVERY_TIME_TOLERANCE_MS ? ms : receivedAtMs
+	const ms = Number(Big.divideUnsafe(Big.subtract(ticks, UUID_EPOCH_OFFSET), 10_000n))
+	return Math.abs(Num.subtract(ms, receivedAtMs)) <= DELIVERY_TIME_TOLERANCE_MS ? ms : receivedAtMs
 }
 
 /** The most of a payload the trail keeps; a larger one loses the objects the event's fields came from. */
-const RAW_LIMIT_BYTES = 32 * 1024
+const RAW_LIMIT_BYTES = Num.multiply(32, 1024)
 const encodeJson = Schema.encodeSync(Schema.fromJsonString(Schema.Unknown))
 const sizeOf = (value: Json) => new TextEncoder().encode(encodeJson(value)).length
 const BULKY = [

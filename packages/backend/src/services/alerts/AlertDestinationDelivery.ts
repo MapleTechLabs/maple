@@ -13,7 +13,7 @@ import {
 } from "@maple/domain/http"
 import { MAPLE_PRODUCT_ID, type ProductId } from "@maple/domain/product"
 import { projectAlertLifecycleEvent } from "@maple/alerting-core"
-import { Effect, Result, Schema } from "effect"
+import { DateTime, Array as Arr, Effect, Result, Schema } from "effect"
 import { HttpClient } from "effect/http"
 import type { EnvApi } from "@maple/backend/platform/Env"
 import { secretKeyringFromEnv, type SecretKeyring } from "@maple/backend/platform/SecretBox"
@@ -24,6 +24,9 @@ import { emailBrandOf, type OrgProductServiceApi } from "@maple/backend/services
 import type { ChatAlertPosterApi } from "./ChatAlertPoster"
 import { buildAlertRuleUrl, type DispatchContext as DeliveryDispatchContext } from "./AlertDeliveryDispatch"
 import { dispatchDelivery as dispatchDeliveryImpl } from "./delivery/dispatch"
+import { buildAlertDigestEmailContent } from "./alert-email"
+import type { ChatDigestItem } from "./delivery/chat-digest"
+import { emailMembers } from "./delivery/transports/email"
 import type { DispatchDestination, DispatchResult } from "./delivery/context"
 import type { LinearDeliveryPort, WithinLease } from "./delivery/Transport"
 import { hydrateDestinationRow, type StoredDestinationConfig } from "./AlertDestinationHydration"
@@ -154,6 +157,35 @@ export const makeAlertDestinationDelivery = (options: {
 			).pipe(Effect.provideService(HttpClient.HttpClient, options.httpClient))
 		})
 
+	/**
+	 * One digest email for a burst of `ruleId`'s alerts to an email destination, sent to each of
+	 * its members like a single alert, each send bounded by `withinLease`. A deleted rule's digest
+	 * links to the alerts list, as its single all-clears do.
+	 */
+	const dispatchEmailDigest = (
+		destination: { readonly orgId: OrgId },
+		members: ReadonlyArray<{ readonly email: string }>,
+		ruleId: AlertRuleId,
+		ruleName: string,
+		isRuleDeleted: boolean,
+		items: Arr.NonEmptyReadonlyArray<ChatDigestItem>,
+		withinLease: WithinLease = (effect) => effect,
+	): Effect.Effect<DispatchResult, AlertDeliveryFailure> =>
+		Effect.gen(function* () {
+			const links = yield* orgLinks(destination.orgId)
+			const ruleUrl = isRuleDeleted
+				? links.rebase(composeLinkUrl(null))
+				: composeRuleUrl({ ruleId, eventType: "trigger" }, links.baseUrl)
+			const { subject, html } = yield* buildAlertDigestEmailContent(
+				ruleName,
+				items,
+				ruleUrl,
+				emailBrandOf(links),
+			)
+			const send = emailDeliverySender(options.email, links.fromName)
+			return yield* emailMembers(members, subject, html, (to, s, h) => withinLease(send(to, s, h)))
+		})
+
 	const buildPayloadValue = (
 		context: AlertDeliveryPayloadContext,
 		tenantId: string,
@@ -222,7 +254,7 @@ export const makeAlertDestinationDelivery = (options: {
 						: null,
 				linkUrl: links.rebase(context.linkUrl),
 				chatUrl: composeRuleUrl(context, links.baseUrl),
-				sentAt: new Date(context.sentAtMs).toISOString(),
+				sentAt: DateTime.formatIso(DateTime.makeUnsafe(context.sentAtMs)),
 				// A product org's alert names its product, so a card redrawn later (an ack) keeps it.
 				...(links.productId === MAPLE_PRODUCT_ID ? undefined : { product: { name: links.name } }),
 			} satisfies {
@@ -291,6 +323,7 @@ export const makeAlertDestinationDelivery = (options: {
 		hydrateDestination,
 		composeLinkUrl,
 		dispatchDelivery,
+		dispatchEmailDigest,
 		buildPayload,
 		sendImmediateNotification,
 	} as const

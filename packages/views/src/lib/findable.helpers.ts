@@ -1,4 +1,4 @@
-import { Option, Schema } from "effect"
+import { Number as Num, Option, Schema } from "effect"
 import type { Instance } from "./virtualizer.helpers"
 
 // Framework-free state, ids and helpers the Effect UI kit reads.
@@ -51,7 +51,7 @@ export const bindFindable = (
 		// A row the virtualizer has not counted yet has no offset to scroll to.
 		const item = virtualizer.measurementsCache[index]
 		if (item === undefined) return
-		target.style.top = `${item.start - virtualizer.options.scrollMargin}px`
+		target.style.top = `${Num.subtract(item.start, virtualizer.options.scrollMargin)}px`
 		target.style.height = `${item.size}px`
 		onMatch({ index, side })
 	}

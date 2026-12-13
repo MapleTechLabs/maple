@@ -6,7 +6,7 @@ import * as Policy from "@maple/domain/policy"
 import { Component } from "effect/ui"
 import { HtmlLocator } from "effect/ui/html/testing"
 import { Locator } from "effect/ui/testing"
-import { Effect, Schema } from "effect"
+import { DateTime, Effect, Schema } from "effect"
 import { describe, expect, it } from "vitest"
 import { type HubAt, NOW, ruleRow } from "../../../kit/alert-test-rows"
 import { ShowToast } from "../../../app-requests"
@@ -20,7 +20,7 @@ import { SilenceDialogNoDeps } from "../silence-dialog/SilenceDialog"
 
 const asSilenceId = Schema.decodeSync(AlertSilenceId)
 const asRuleId = Schema.decodeSync(AlertRuleId)
-const iso = (ms: number) => new Date(ms).toISOString()
+const iso = (ms: number) => DateTime.formatIso(DateTime.makeUnsafe(ms))
 const SILENCE_ID = asSilenceId("22222222-2222-4222-8222-222222222222")
 const SILENCES_URL = "/alerts/silences"
 

@@ -1,11 +1,12 @@
-import { Array as Arr, Option, Order } from "effect"
+import { Number as Num, Array as Arr, Option, Order } from "effect"
 import { type Cell, cellToPoint, corners, disc, hexDistance, type Point } from "./hex"
 
 // Railway lines. Two tiles that do not touch are joined by rail, and the track is laid along the
 // borders between tiles: it follows hex sides from a corner of one tile to a corner of the other,
 // so it never cuts through a village.
 
-export const cornerKey = ([x, z]: Point): string => `${Math.round(x * 100)},${Math.round(z * 100)}`
+export const cornerKey = ([x, z]: Point): string =>
+	`${Num.round(Num.multiply(x, 100), 0)},${Num.round(Num.multiply(z, 100), 0)}`
 
 export interface Borders {
 	readonly points: ReadonlyMap<string, Point>
@@ -24,7 +25,7 @@ export const bordersOf = (cells: ReadonlyArray<Cell>): Borders => {
 	Arr.forEach(cells, (cell) => {
 		const ring = corners(cell)
 		Arr.forEach(ring, (point, index) => {
-			const following = ring[(index + 1) % ring.length]
+			const following = ring[Num.remainder(Num.increment(index), ring.length)]
 			if (following === undefined) return
 			const a = cornerKey(point)
 			const b = cornerKey(following)
@@ -37,7 +38,8 @@ export const bordersOf = (cells: ReadonlyArray<Cell>): Borders => {
 	return { points, next }
 }
 
-const distance = (a: Point, b: Point): number => Math.hypot(a[0] - b[0], a[1] - b[1])
+const distance = (a: Point, b: Point): number =>
+	Math.hypot(Num.subtract(a[0], b[0]), Num.subtract(a[1], b[1]))
 
 /** The corners at each end that other lines of the same two tiles already end at. */
 export interface Taken {
@@ -74,7 +76,7 @@ const runBetween = (
 	const cameFrom = new Map<string, string | null>(Arr.map(sources, (corner) => [corner.key, null]))
 	const queue = Arr.map(sources, (corner) => corner.key)
 	const reached = { key: Option.none<string>() }
-	for (let index = 0; index < queue.length && Option.isNone(reached.key); index++) {
+	for (let index = 0; index < queue.length && Option.isNone(reached.key); index = Num.increment(index)) {
 		const key = queue[index]
 		if (key === undefined) break
 		if (goals.has(key)) {

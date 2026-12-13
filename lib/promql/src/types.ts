@@ -1,3 +1,4 @@
+import * as Num from "effect/Number"
 import { COMPARISON_OPS, type Expr, PARAM_AGGREGATES, SET_OPS, type ValueType } from "./ast"
 import { functionSignature } from "./functions"
 
@@ -91,7 +92,7 @@ export const checkTypes = (expr: Expr): PromqlTypeError | undefined => {
 			if (signature === undefined) return error(`unknown function "${expr.func}"`)
 			const { args, optional } = signature
 			// A variadic last argument may appear zero times.
-			const min = optional === -1 ? args.length - 1 : args.length - optional
+			const min = optional === -1 ? Num.decrement(args.length) : Num.subtract(args.length, optional)
 			const max = optional === -1 ? Number.POSITIVE_INFINITY : args.length
 			if (expr.args.length < min || expr.args.length > max) {
 				const expected =
@@ -101,7 +102,7 @@ export const checkTypes = (expr: Expr): PromqlTypeError | undefined => {
 				)
 			}
 			for (const [index, arg] of expr.args.entries()) {
-				const want = args[Math.min(index, args.length - 1)] ?? "vector"
+				const want = args[Num.ReducerMin.combine(index, Num.decrement(args.length))] ?? "vector"
 				const argError = expect(arg, [want], `call to function "${expr.func}"`)
 				if (argError !== undefined) return argError
 			}

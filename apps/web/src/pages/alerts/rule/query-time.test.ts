@@ -1,5 +1,5 @@
 import { AlertCheckDocument } from "@maple/domain/http"
-import { Schema, Array as Arr } from "effect"
+import { DateTime, Schema, Array as Arr } from "effect"
 import { describe, expect, it } from "vitest"
 import { checkTimesOf } from "./query-time"
 
@@ -7,7 +7,7 @@ const NOW = Date.parse("2026-10-22T12:00:00.000Z")
 
 const check = (minutesAgo: number, durationMs: number) =>
 	Schema.decodeSync(AlertCheckDocument)({
-		timestamp: new Date(NOW - minutesAgo * 60_000).toISOString(),
+		timestamp: DateTime.formatIso(DateTime.makeUnsafe(NOW - minutesAgo * 60_000)),
 		groupKey: "__total__",
 		status: "healthy",
 		skipReason: null,
@@ -18,8 +18,8 @@ const check = (minutesAgo: number, durationMs: number) =>
 		observedValue: 1,
 		sampleCount: 1,
 		windowMinutes: 5,
-		windowStart: new Date(NOW - (minutesAgo + 5) * 60_000).toISOString(),
-		windowEnd: new Date(NOW - minutesAgo * 60_000).toISOString(),
+		windowStart: DateTime.formatIso(DateTime.makeUnsafe(NOW - (minutesAgo + 5) * 60_000)),
+		windowEnd: DateTime.formatIso(DateTime.makeUnsafe(NOW - minutesAgo * 60_000)),
 		consecutiveBreaches: 0,
 		consecutiveHealthy: 1,
 		incidentId: null,
