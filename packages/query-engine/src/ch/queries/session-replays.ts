@@ -859,22 +859,6 @@ export interface SessionReplayChunkIndexOpts {
 	endTime?: DateTime.Utc
 }
 
-export interface SessionReplayChunkIndexOutput {
-	readonly chunkSeq: number
-	/**
-	 * Gateway receipt time — the chunk's position on the playback timeline.
-	 *
-	 * It trails the recording's own clock by the upload latency, which is well
-	 * inside one chunk's duration, so it resolves a seek to the right chunk. The
-	 * exact offset within that chunk comes from its rrweb events once loaded.
-	 */
-	readonly timestamp: DateTime.Utc
-	readonly durationMs: number
-	readonly eventCount: number
-	readonly byteSize: number
-	readonly isCheckpoint: number
-}
-
 /**
  * Every chunk of a session EXCEPT its payload — the playback timeline and byte
  * budget in one cheap read.
@@ -927,19 +911,6 @@ export interface SessionReplayEventsOpts {
 	unstampedPeriods?: boolean
 }
 
-export interface SessionReplayEventsOutput {
-	readonly chunkSeq: number
-	readonly timestamp: DateTime.Utc
-	readonly durationMs: number
-	readonly eventCount: number
-	readonly byteSize: number
-	/** The rrweb event array for this chunk, serialized as a JSON string. */
-	readonly events: string
-	readonly isCheckpoint: number
-	/** The row's stamped period: names the R2 key prefix a blob-backed chunk sits under. */
-	readonly retentionDays: number
-}
-
 export function sessionReplayEventsQuery(opts: SessionReplayEventsOpts = {}) {
 	const query = from(Datasources.sessionReplayEvents)
 		.select(($) => ({
@@ -974,12 +945,6 @@ export interface SessionsForTraceOpts {
 	traceId: string
 	limit?: number
 	offset?: number
-}
-
-export interface SessionsForTraceOutput {
-	readonly sessionId: string
-	readonly startTime: DateTime.Utc
-	readonly durationMs: number | null
 }
 
 export function sessionsForTraceQuery(opts: SessionsForTraceOpts) {

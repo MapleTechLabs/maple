@@ -118,8 +118,6 @@ export const runningCommitsRowSchema = Schema.Struct({
 	spanCount: CHNumber,
 })
 
-export type RunningCommitsOutput = typeof runningCommitsRowSchema.Type
-
 /** The releases list without its latency and error columns, ordered by traffic. */
 export function runningCommitsQuery() {
 	return serviceOverviewWindows({})

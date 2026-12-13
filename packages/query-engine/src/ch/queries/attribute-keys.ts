@@ -13,11 +13,6 @@ export interface AttributeKeysQueryOpts {
 	keys?: readonly string[]
 }
 
-export interface AttributeKeysOutput {
-	readonly attributeKey: string
-	readonly usageCount: number
-}
-
 export function attributeKeysQuery(opts: AttributeKeysQueryOpts) {
 	return from(Datasources.attributeKeysHourly)
 		.select(($) => ({
@@ -40,11 +35,6 @@ export function attributeKeysQuery(opts: AttributeKeysQueryOpts) {
 export interface AttributeValuesOpts {
 	attributeKey: string
 	limit?: number | undefined
-}
-
-export interface AttributeValuesOutput {
-	readonly attributeValue: string
-	readonly usageCount: number
 }
 
 export function spanAttributeValuesQuery(opts: AttributeValuesOpts) {

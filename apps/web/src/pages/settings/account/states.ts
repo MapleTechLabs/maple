@@ -1,6 +1,5 @@
 // Effect UI is a public preview: every API is experimental by design here.
 // @effect-diagnostics experimentalApiUsage:off
-/** The /account states the Foldkit baselines were drawn in, as answers and seeds for the native page. */
 import { DigestSubscriptionId, DigestSubscriptionResponse } from "@maple/domain/http"
 import { toLoadFailure } from "@maple/views/data/load-failure"
 import * as Draft from "../shared/draft"
@@ -10,8 +9,6 @@ import type { AccountAnswers, AccountSeeds } from "./fixtures"
 import { ADA, ADA_SECURED, SESSIONS, SUBSCRIPTION_FIELDS } from "./fixture-account"
 import type { AccountTab } from "./nav"
 import type { AccountUser } from "./user"
-
-export const ORG = "org_parity"
 
 const at = (
 	tab: AccountTab,

@@ -2,12 +2,12 @@
 // @effect-diagnostics experimentalApiUsage:off
 /** The workloads list on fixture data, for its tests and lab entries: no API, no writes. */
 import { Effect, Layer } from "effect"
-import { appRequestsLayer, ReadInfraSurfaces } from "../../../app-requests"
+import { appRequestsLayer } from "../../../app-requests"
 import { DESKTOP_MEDIA, fixtureNativeContext } from "../../../context"
 import { RefreshInfra } from "../../../queries/infra"
 import { ListInfraWorkloads, ListWorkloadFacets, RetryInfraWorkloads } from "../../../queries/kubernetes"
 import { answerEffect } from "../containers-list/fixtures"
-import { fixtureInfraWindow, fixtureIngestKey, silentRequests } from "../hosts-list/fixtures"
+import { fixtureInfraWindow, fixtureIngestKey } from "../hosts-list/fixtures"
 import { infraSurfacesOf, type WorkloadsAnswers } from "./fixture-data"
 
 /** The reads on `answers`. */
@@ -19,14 +19,6 @@ export const workloadsData = (answers: WorkloadsAnswers) =>
 		fixtureIngestKey,
 		RefreshInfra.toLayer(() => Effect.void),
 		RetryInfraWorkloads.toLayer(() => Effect.void),
-	)
-
-/** Every service the workloads list needs, app requests dropped. */
-export const workloadsFixtureLayer = (answers: WorkloadsAnswers) =>
-	Layer.mergeAll(
-		workloadsData(answers),
-		silentRequests,
-		ReadInfraSurfaces.toLayer(() => Effect.void),
 	)
 
 /** The reads with the real app requests, for the shell lab's island. */

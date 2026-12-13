@@ -18,9 +18,8 @@ import { Array as Arr, Effect, Layer, Schema } from "effect"
 import { AsyncResult } from "effect/reactivity"
 import { downMonitor, httpMonitor } from "../../../kit/uptime/test-monitors"
 import { component, statusPage, statusPageConfig } from "../model/shared/test-pages"
-import { appRequestsLayer, CloseRailSheet, Navigate, ShowToast } from "../../../app-requests"
+import { appRequestsLayer } from "../../../app-requests"
 import { DESKTOP_MEDIA, fixtureNativeContext } from "../../../context"
-import { Outbox } from "../../../outbox"
 import { ListMonitors } from "../../../queries/alerts-core"
 import { ReadSessionGrants } from "../../../queries/session-grants"
 import {
@@ -168,16 +167,6 @@ const fixtureData = (reads: EditorReads) =>
 		W.SetEditorCustomDomain.toLayer(() => Effect.never),
 		W.CheckEditorCustomDomain.toLayer(() => Effect.never),
 		W.RemoveEditorCustomDomain.toLayer(() => Effect.never),
-	)
-
-/** Every service the page needs, app requests dropped: no root to answer them. */
-export const editorFixtureLayer = (reads: EditorReads) =>
-	Layer.mergeAll(
-		fixtureData(reads),
-		ShowToast.toLayer(() => Effect.void),
-		Navigate.toLayer(() => Effect.void),
-		CloseRailSheet.toLayer(() => Effect.void),
-		Outbox.silent,
 	)
 
 /** The editor's props in `orgId` at UTC on a desktop viewport, at the case's address. */

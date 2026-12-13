@@ -178,8 +178,6 @@ export const sloTotalsRowSchema = Schema.Struct({
 	samples: CHNumber,
 })
 
-export type SloTotalsOutput = typeof sloTotalsRowSchema.Type
-
 /** Good and total events over `[startTime, endTime]`, one row. */
 export function sloTotalsQuery(opts: SloSliQueryOpts) {
 	return sloBuckets(scopeOf(opts), "window")
@@ -227,8 +225,6 @@ export const sloTotalsByServiceRowSchema = Schema.Struct({
 	environment: Schema.String,
 	...sloTotalsRowSchema.fields,
 })
-
-export type SloTotalsByServiceOutput = typeof sloTotalsByServiceRowSchema.Type
 
 /** `sloTotalsQuery` for many services in one read: the SLOs tab sums the rows each SLO counts. */
 export function sloTotalsByServiceQuery(opts: SloGroupQueryOpts) {

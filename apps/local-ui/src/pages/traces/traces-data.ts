@@ -1,4 +1,4 @@
-/** Trace rows and facets for the Local traces list's tests and baselines. */
+/** Trace rows and facets for the Local traces list's tests. */
 import { Number as Num, Array as Arr, DateTime, Option, String as Str } from "effect"
 import { TEST_NOW_MS } from "../../testing/context"
 import type { TraceFacets, TraceRow } from "./rows"
@@ -26,9 +26,6 @@ const row = (index: number): TraceRow => ({
 
 /** A full first page (25 rows), so the list offers more. */
 export const FIXTURE_PAGE = Arr.makeBy(25, row)
-
-/** A short page: the list ends. */
-export const FIXTURE_SHORT_PAGE = Arr.take(FIXTURE_PAGE, 5)
 
 export const FIXTURE_FACETS: TraceFacets = {
 	services: [

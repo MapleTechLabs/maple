@@ -8,7 +8,7 @@ import { RefreshInfra } from "../../../queries/infra"
 import { ReadPodRestarts, ReadPodSeries, ReadPodSummary, RetryPodSummary } from "../../../queries/kubernetes"
 import { fixtureChartEnv } from "../container-detail/fixtures"
 import { answerEffect } from "../containers-list/fixtures"
-import { fixtureInfraWindow, silentRequests } from "../hosts-list/fixtures"
+import { fixtureInfraWindow } from "../hosts-list/fixtures"
 import { POD_NAME, type PodDetailAnswers, type PodDetailSearch } from "./fixture-data"
 
 const detailData = (answers: PodDetailAnswers) =>
@@ -21,10 +21,6 @@ const detailData = (answers: PodDetailAnswers) =>
 		RefreshInfra.toLayer(() => Effect.void),
 		RetryPodSummary.toLayer(() => Effect.void),
 	)
-
-/** Every service the pod detail needs, app requests dropped. */
-export const podDetailFixtureLayer = (answers: PodDetailAnswers) =>
-	Layer.mergeAll(detailData(answers), silentRequests)
 
 /** The reads with the real app requests, for the shell lab's island. */
 export const podDetailIslandLayers = (answers: PodDetailAnswers) =>

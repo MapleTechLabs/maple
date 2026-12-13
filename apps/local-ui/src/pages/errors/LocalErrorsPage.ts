@@ -40,7 +40,6 @@ import {
 import {
 	CompleteErrorsReloadSpin,
 	errorsArgsOf,
-	type ErrorTypeRow,
 	LocalErrorsDef,
 	type LocalErrorsModel,
 	LocalErrorsMessage,
@@ -55,9 +54,6 @@ import { replaceHash as replace } from "../page-helpers"
 
 type Queries = Parameters<Parameters<typeof LocalErrorsDef.view>[0]>[0]["queries"]
 type H = Html.H<LocalErrorsMessage>
-
-/** The card component a row draws with: the page's own, or an opened one in parity. */
-export type CardFor = (row: ErrorTypeRow, index: number) => typeof ErrorTypeCard
 
 const Rail = (
 	h: H,
@@ -104,13 +100,7 @@ const Rail = (
 	)
 }
 
-const Content = (
-	h: H,
-	props: NativePageProps,
-	queries: Queries,
-	activeFilterCount: number,
-	cardFor: CardFor,
-) => {
+const Content = (h: H, props: NativePageProps, queries: Queries, activeFilterCount: number) => {
 	const byType = queries.byType
 	if (AsyncResult.isInitial(byType) || (byType.waiting && Option.isNone(AsyncResult.value(byType))))
 		return SkeletonList(h, { rows: 6, gap: "2", className: "p-4", rowClassName: "h-[68px] rounded-md" })
@@ -144,8 +134,8 @@ const Content = (
 	const windowNowMs = AsyncResult.isSuccess(queries.window) ? queries.window.value.nowMs : 0
 	const args = errorsArgsOf(props, queries.window) ?? null
 	return h.div.class(cn("space-y-2 p-4", byType.waiting && "opacity-60 transition-opacity")).children(
-		Arr.map(rows, (row, index) =>
-			cardFor(row, index)(h, {
+		Arr.map(rows, (row) =>
+			ErrorTypeCard(h, {
 				key: row.fingerprintHash,
 				props: {
 					row,
@@ -159,13 +149,7 @@ const Content = (
 	)
 }
 
-export const LocalErrorsView = (
-	h: H,
-	model: LocalErrorsModel,
-	props: NativePageProps,
-	queries: Queries,
-	cardFor: CardFor = () => ErrorTypeCard,
-) => {
+const LocalErrorsView = (h: H, model: LocalErrorsModel, props: NativePageProps, queries: Queries) => {
 	const filters = errorsFiltersOf(searchParamsOf(props))
 	const activeFilterCount = Arr.filter([filters.service, filters.env, filters.rootOnly], Boolean).length
 	const stats = Option.getOrNull(Option.flatMap(AsyncResult.value(queries.summary), Option.fromNullishOr))
@@ -209,7 +193,7 @@ export const LocalErrorsView = (
 			onOpenFilters: LocalErrorsMessage.ClickedOpenFilters(),
 			onCloseFilters: LocalErrorsMessage.ClosedFilters(),
 		},
-		Content(h, props, queries, activeFilterCount, cardFor),
+		Content(h, props, queries, activeFilterCount),
 	)
 }
 
@@ -273,14 +257,6 @@ export const LocalErrorsPageNoDeps = LocalErrorsDef.make({
 	subscriptions: () => [onRefreshRequested(LocalErrorsMessage.ClickedRefresh())],
 	view: (h, model) => LocalErrorsView(h, model, h.props, h.queries),
 })
-
-/** The page with its cards drawn by `cardFor`: parity draws one open. */
-export const localErrorsProbe = (cardFor: CardFor) =>
-	LocalErrorsDef.make({
-		init: ($) => $.set(initialLocalErrorsModel).run(ReadErrorsSections()),
-		update,
-		view: (h, model) => LocalErrorsView(h, model, h.props, h.queries, cardFor),
-	})
 
 export const LocalErrorsPage = LocalErrorsPageNoDeps.pipe(
 	Component.provide([...localErrorsDataLayers, ...localRequestsLayer]),

@@ -97,12 +97,6 @@ export const SCOPES = [
 	{ name: "", version: "", count: 20 },
 ]
 
-export const TIMESERIES = [
-	{ bucket: "2026-10-01 11:00:00", value: 0.21 },
-	{ bucket: "2026-10-01 11:01:00", value: 0.34 },
-	{ bucket: "2026-10-01 11:02:00", value: 0.18 },
-]
-
 export const BREAKDOWN = [
 	{ name: "payment-svc", value: 0.171 },
 	{ name: "checkout-api", value: 0.092 },

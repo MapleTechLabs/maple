@@ -12,7 +12,7 @@ import { appRequestsLayer } from "../../../app-requests"
 import type { NativePageEnvelope } from "../../../context"
 import { ListSecurityFindings, ListSecurityTargets } from "../../../queries/security-code"
 import { ReadSessionGrants } from "../../../queries/session-grants"
-import { SECURITY_NOW_MS, securityFixtureEnvelope, silentAppRequests } from "../fixtures"
+import { SECURITY_NOW_MS, securityFixtureEnvelope } from "../fixtures"
 import { makeFindingPage } from "./FindingPage"
 import { type FindingModel, RetryFinding, UpdateFindingStatus } from "./messages"
 
@@ -41,9 +41,6 @@ const fixtureData = (fixture: FindingFixture) =>
 		UpdateFindingStatus.toLayer(() => Effect.never),
 	)
 
-export const findingFixtureLayer = (fixture: FindingFixture) =>
-	Layer.mergeAll(fixtureData(fixture), silentAppRequests)
-
 export const findingFixturePage = (fixture: FindingFixture, isClockFixed = false) =>
 	makeFindingPage({ nowMs: now, ...fixture.seed }, isClockFixed)
 
@@ -62,7 +59,6 @@ export const findingFixtureProps = (
 
 const CRITICAL = { targetId: TARGET_IDS.gateway, fingerprint: "exports-tenant-body-8b9e" }
 
-/** Each state the page draws, as the lab and the baselines name it. */
 export const FINDING_STATES: ReadonlyArray<readonly [string, FindingFixture]> = [
 	["finding", CRITICAL],
 	// Dismiss picked and submitted without a reason.

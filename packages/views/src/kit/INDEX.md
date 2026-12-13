@@ -20,7 +20,6 @@ comment whose first sentence becomes its line here, and move the existing copies
 - `packages/views/src/kit/Breadcrumb.ts` `Breadcrumb`, `BreadcrumbList`, `BreadcrumbItem`, `BreadcrumbLink`, `BreadcrumbPage`, `BreadcrumbSeparator`, `BreadcrumbEllipsis`: A breadcrumb trail (Effect UI): list, items, links, the current page, separators and an ellipsis, as `../ui/breadcrumb`.
 - `packages/views/src/kit/Bubble.ts` `BubbleGroup`, `Bubble`, `BubbleContent`: `Bubble` (Effect UI): a chat bubble, its content and its group, as the chat thread.
 - `packages/views/src/kit/Button.ts` `Button`, `LinkButton`: `Button` and `LinkButton` (Effect UI): `../ui/button`'s look.
-- `packages/views/src/kit/Calendar.ts` `CalendarProps`, `CalendarModel`, `CalendarMessage`, `CalendarEvents`, `CalendarDayRef`, `Calendar`: The single-date month calendar (Effect UI), drawn as `../ui/calendar-view` draws it, with react-day-picker's rdp-* classes, labels and keyboard moves.
 - `packages/views/src/kit/Card.ts` `Card`, `CardHeader`, `CardTitle`, `CardDescription`, `CardPanel`, `CardFooter`, `CardAction`: `Card` (Effect UI): a bordered surface with header, title, description, panel, footer and action slots, as `../ui/card`.
 - `packages/views/src/kit/CardButton.ts` `CardButton`, `CardLink`: `CardButton` (Effect UI): a whole card as one click target, as `../ui/card-button`; chain `.on("click", message)`.
 - `packages/views/src/kit/ChartFrame.ts` `ChartNoData`: A chart's box and its "No data" message (Effect UI), as `../ui/chart-frame` draws them.
@@ -178,8 +177,6 @@ comment whose first sentence becomes its line here, and move the existing copies
 - `packages/views/src/kit/avatar-tone.ts` `warmAvatarTone`: Warm tiles for initials avatars, near the primary orange, so an org or a user without an image gets the same colour wherever their avatar is drawn.
 - `packages/views/src/kit/bare-input.helpers.ts` `BARE_INPUT_BASE`: Framework-free state, ids and helpers the Effect UI kit reads.
 - `packages/views/src/kit/bordered-box.helpers.ts` `borderedBoxClass`: Framework-free state, ids and helpers the Effect UI kit reads.
-- `packages/views/src/kit/calendar-view.helpers.ts` `DAY_NAMES`, `MONTH_NAMES`, `dayLabel`, `dayCellClass`: Framework-free state, ids and helpers the Effect UI kit reads.
-- `packages/views/src/kit/calendar.helpers.ts` `CalendarDate`, `Model`, `DayKey`, `isoDay`, `moveFocus`, `firstOfView`, `gridWeeks`, `isInGrid`, `tabbableDay`: Framework-free state, ids and helpers the Effect UI kit reads.
 - `packages/views/src/kit/card-button.helpers.ts` `cardButtonClass`: Framework-free state, ids and helpers the Effect UI kit reads.
 - `packages/views/src/kit/chart-frame.helpers.ts` `chartFrameClass`: Framework-free state, ids and helpers the Effect UI kit reads.
 - `packages/views/src/kit/charts/AreaChart.ts` `AreaChart`: The query-builder area chart (Effect UI), as `../../charts/area-chart`: the plot with a hidden, bottom or right legend.
@@ -536,7 +533,6 @@ comment whose first sentence becomes its line here, and move the existing copies
 - `apps/web/src/kit/billing/usage.ts` `formatUsage`, `formatUsageAgainst`, `formatCount`, `quoteUnits`, `formatQuoteUnits`, `formatCredits`: Usage and credit amounts as billing shows them: GB, counts, quote units and credits.
 - `apps/web/src/kit/chart-card.ts` `CHART_HEIGHT`: The card a chart sits in: an optional header (title, legend, scope) over the plot area.
 - `apps/web/src/kit/chart-zoom.ts` `zoomSearchPatch`: A span dragged across a chart as the URL's absolute window: whole seconds, at least a minute, no preset.
-- `apps/web/src/kit/checkout-return.ts` `Model`: Back from Stripe (`?checkout=complete`), a page waits on the Autumn sync.
 - `apps/web/src/kit/clipboard.ts` `copiedTitle`, `copyFailedTitle`: A finished copy's toast title, sentence case: `message` reads "Message copied".
 - `apps/web/src/kit/collection-load.ts` `COLLECTION_LOAD_TIMEOUT_MS`, `ENRICHMENT_LOAD_TIMEOUT_MS`, `collectionLoadFailed`: Whether a collection a page is still waiting on failed to load.
 - `apps/web/src/kit/commit-card.ts` `isResolvableSha`, `firstLine`, `CommitDetail`, `CommitFailure`, `commitDetailsKey`, `readCommitDetail`, `readCommitDetails`, `loadCommitDetail`: The commit SHA hover card: its state machine (arm, lookup, settle), the body it renders once the lookup settles, and the lookup itself.
@@ -555,11 +551,11 @@ comment whose first sentence becomes its line here, and move the existing copies
 - `apps/web/src/kit/destination-dialog/def.ts` `DestinationDialogDef`, `entryModel`: The destination dialog's component: props, Model and reads.
 - `apps/web/src/kit/destination-dialog/email.ts` `MEMBER_COMBOBOX_ID`, `memberOptionsOf`, `visibleMemberIds`, `EmailFields`: An `email` destination's member picker (Effect UI), as `page/alerts/destination/email-fields-view`.
 - `apps/web/src/kit/destination-dialog/fields.ts` `idsOf`, `stateOf`, `TextInput`, `FieldBlock`, `ConnectionFields`: Each provider's connection fields (Effect UI), as `page/alerts/destination/view`'s.
-- `apps/web/src/kit/destination-dialog/fixtures.ts` `destinationFixtureLayer`, `destinationFixtureProps`, `destinationSeed`, `seededDestinationDialog`: The destination dialog on fixture reads, for its parity and behaviour tests and the lab: no API, no writes.
+- `apps/web/src/kit/destination-dialog/fixtures.ts` `destinationFixtureLayer`, `destinationFixtureProps`: The destination dialog on fixture reads, for its behaviour tests.
 - `apps/web/src/kit/destination-dialog/form.ts` `DestinationForm`, `toFormState`, `TextField`, `isValidPagerDutyKey`, `isValidTelegramToken`, `isValidGoogleChatWebhookUrl`, `isFormReady`, `createRequest`, `updateRequest`: The destination dialog's form: its Model data, the checks before a save, and the requests it sends.
 - `apps/web/src/kit/destination-dialog/linear.ts` `TEAM_SELECT_ID`, `LinearFields`: A `linear` destination's fields (Effect UI), as `page/alerts/destination/linear-fields-view`.
 - `apps/web/src/kit/destination-dialog/messages.ts` `DestinationDialogProps`, `LinearConnectNote`, `DestinationDialogModel`, `DestinationDialogMessage`, `DestinationDialogEvents`, `destinationWriteLayers`: The destination dialog's props, Model, messages, events and the writes it sends.
-- `apps/web/src/kit/destination-dialog/states.ts` `DIALOG_ID`, `ENGINEER`, `MEMBER`, `failure`, `notConnected`, `forbidden`, `EDITED_ID`, `workspaceIdOf`, `connector`, `slackLinked`, `slackTwo`, `slackUnlinked`, `teamsUnlinked`, `discordLinked`, `channels`, `TOKEN`, `chats`, `EMAIL_STATES`, `DESTINATION_STATES`: The destination dialog's states, as answers and edits both dialog versions are drawn from.
+- `apps/web/src/kit/destination-dialog/states.ts` `DIALOG_ID`, `ENGINEER`, `MEMBER`, `failure`, `EDITED_ID`, `workspaceIdOf`, `connector`, `slackLinked`, `slackUnlinked`, `teamsUnlinked`, `channels`, `TOKEN`: Form values and read responses for the destination dialog tests.
 - `apps/web/src/kit/destination-dialog/update.ts` `destinationUpdate`, `destinationSubscriptions`: The destination dialog's update: provider picks, field edits, the chat and Linear connects, and the save.
 - `apps/web/src/kit/destination-dialog/view.ts` `DestinationDialogView`: The destination dialog's view (Effect UI), as `page/alerts/destination/view`.
 - `apps/web/src/kit/docs.ts` `DOCS`, `docsUrl`: Every docs page the app links to from an empty state, as a path under maple.dev.
@@ -611,12 +607,10 @@ comment whose first sentence becomes its line here, and move the existing copies
 - `apps/web/src/kit/query-builder/where.ts` `whereTextareaId`: The where editor's element ids.
 - `apps/web/src/kit/query-panel/QueryPanel.ts` `QueryPanelDef`, `QueryBadge`, `panelWarningsOf`, `QueryPanelView`, `queryPanelImpl`, `QueryPanelNoDeps`, `QueryPanel`: One query's builder panel (Effect UI), as `page/kit/query-builder/view` + `panel`: its source, where clause (condition rows or text), aggregation and add-ons.
 - `apps/web/src/kit/query-panel/conditions.ts` `conditionPickerId`, `operatorSelectId`, `ConditionBuilder`: The where clause as `[field] [operator] [values]` rows (Effect UI), AND-ed, each picked from the query's own vocabulary, as `page/kit/query-builder/condition-builder-view`.
-- `apps/web/src/kit/query-panel/fixtures.ts` `panelFixtureProps`, `panelSeed`, `seededQueryPanel`, `panelFixtureLayer`: The query panel on a state's draft, for its parity and behaviour tests and the lab.
 - `apps/web/src/kit/query-panel/messages.ts` `WhereMode`, `QueryPanelProps`, `QueryPanelModel`, `PanelSelect`, `QueryPanelMessage`, `QueryPanelEvents`, `ENTRY_MODEL`: One query's builder panel (Effect UI): its props, Model, messages and events.
 - `apps/web/src/kit/query-panel/metrics.ts` `MetricsBody`: A metrics query's body (Effect UI), as `page/kit/query-builder/metrics-body`: the metric picker, the where clause, and the two aggregation stages.
 - `apps/web/src/kit/query-panel/parts.ts` `ADD_ON_KEYS`, `WhereClauseEditor`, `TextInput`, `AddOnToggles`, `AddOnSections`: The pieces of a query panel body (Effect UI), as `page/kit/query-builder/parts`.
 - `apps/web/src/kit/query-panel/select.ts` `PanelSelectView`: One of the query panel's selects (Effect UI), as `page/kit/query-builder/panel-select`.
-- `apps/web/src/kit/query-panel/states.ts` `PANEL_STATES`: The query panel's states, as drafts and panel state both panel versions are drawn from.
 - `apps/web/src/kit/query-panel/update.ts` `whereModeOf`, `conditionRowsOf`, `typedInTextEditor`, `selectChange`, `holdsManyValues`, `addedCondition`, `removedCondition`, `pickedField`, `changedOperator`, `changedValues`: The query panel's update.
 - `apps/web/src/kit/recommendations.ts` `listRecommendations`, `listAttributeMappings`, `RECOMMENDATION_KIND_LABEL`, `RECOMMENDATION_STATUS_LABEL`: Instrumentation recommendations, as the recommendation page and Settings > Ingestion both show them: the reads and the kind and status words.
 - `apps/web/src/kit/refresh-controls.ts` `formatRefreshInterval`: Reload joined to the auto-refresh cadence menu.
