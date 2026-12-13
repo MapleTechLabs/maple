@@ -26,15 +26,20 @@ const corpus = Schema.decodeUnknownSync(Schema.Array(Entry))(corpusJson)
 let root = ""
 let db: Chdb
 
+interface Offence {
+	readonly reason: string
+	readonly tableFunction?: string
+}
 type Reference =
 	| { readonly _tag: "Unparseable" }
 	| { readonly _tag: "Allowed" }
-	| { readonly _tag: "Forbidden"; readonly reason: string; readonly tableFunction?: string }
+	| { readonly _tag: "Forbidden"; readonly offences: Arr.NonEmptyReadonlyArray<Offence> }
 
 const unparseable: Reference = { _tag: "Unparseable" }
 const allowed: Reference = { _tag: "Allowed" }
-const forbidden = (reason: string, tableFunction?: string): Reference =>
-	tableFunction === undefined ? { _tag: "Forbidden", reason } : { _tag: "Forbidden", reason, tableFunction }
+const offenceOf = (reason: string, tableFunction?: string): Offence =>
+	tableFunction === undefined ? { reason } : { reason, tableFunction }
+const forbidden = (reason: string): Reference => ({ _tag: "Forbidden", offences: [offenceOf(reason)] })
 
 // The policy's tables, restated here; only the detection is the reference's own.
 const ALLOWED_TABLE_FUNCTIONS = new Set(["numbers", "generateseries"])
@@ -127,18 +132,18 @@ const canonicalCode = (formatted: string) =>
 	Str.replaceAll(/'(?:\\.|[^'\\])*'|`(?:\\.|[^`\\])*`/gs, " ")(formatted)
 const SYSTEM_QUALIFIER_RE = /(?<![\w.$])(system|information_schema|tinybird|organization)\s*\./gi
 
-const offence = (node: AstNode): Result.Result<Reference, void> => {
+const offence = (node: AstNode): Result.Result<Offence, void> => {
 	const name = Str.toLowerCase(node.text)
-	if (node.kind === "Set") return Result.succeed(forbidden("SETTINGS clause"))
+	if (node.kind === "Set") return Result.succeed(offenceOf("SETTINGS clause"))
 	if (node.kind === "Literal" && node.parent === "SelectWithUnionQuery")
-		return Result.succeed(forbidden("INTO OUTFILE"))
+		return Result.succeed(offenceOf("INTO OUTFILE"))
 	if (node.kind !== "Function") return Result.failVoid
 	if (node.parent === "TableExpression" && !ALLOWED_TABLE_FUNCTIONS.has(name)) {
-		return Result.succeed(forbidden(`table function ${node.text}`, name))
+		return Result.succeed(offenceOf(`table function ${node.text}`, name))
 	}
 	// A dotted name (`a.dictGet`) names no function the server has, so it can only fail.
 	return !Str.includes(".")(name) && isForbiddenFunction(name)
-		? Result.succeed(forbidden(`function ${node.text}`))
+		? Result.succeed(offenceOf(`function ${node.text}`))
 		: Result.failVoid
 }
 
@@ -157,13 +162,18 @@ const reference = (sql: string): Reference => {
 	const nodes = parseAst(explain.success)
 	const top = nodes[0]
 	if (top?.kind !== "SelectWithUnionQuery") return forbidden(`statement ${top?.kind ?? "none"}`)
-	const found = Arr.filterMap(nodes, offence)[0]
-	if (found !== undefined) return found
-	const system = Arr.findFirst(
+	// Every offence, not the first: a caller may excuse some, and the rest must still count.
+	const systems = Arr.filterMap(
 		Arr.fromIterable(Str.matchAll(SYSTEM_QUALIFIER_RE)(canonicalCode(canonical))),
-		(match) => SYSTEM_DATABASES.has(Str.toLowerCase(match[1] ?? "")),
+		(match) => {
+			const database = match[1] ?? ""
+			return SYSTEM_DATABASES.has(Str.toLowerCase(database))
+				? Result.succeed(offenceOf(`system database ${database}`))
+				: Result.failVoid
+		},
 	)
-	return system._tag === "Some" ? forbidden(`system database ${system.value[1] ?? ""}`) : allowed
+	const offences = [...Arr.filterMap(nodes, offence), ...systems]
+	return Arr.isReadonlyArrayNonEmpty(offences) ? { _tag: "Forbidden", offences } : allowed
 }
 
 const ORG = OrgId.make("org_gate_reference")
@@ -319,8 +329,8 @@ const decodeTableFunctionRow = Schema.decodeSync(
 // Pinned in packages/domain/src/raw-sql-gate-corpus.test.ts: the gate misses some calls in a table
 // position, which ClickHouse parses as table functions. Only names it has no table function for are
 // known; a real one still fails the property.
-const isKnownFailure = (verdict: { readonly tableFunction?: string }) =>
-	verdict.tableFunction !== undefined && !realTableFunctions.has(verdict.tableFunction)
+const isKnownFailure = (found: Offence) =>
+	found.tableFunction !== undefined && !realTableFunctions.has(found.tableFunction)
 
 interface Tally {
 	gateAllowed: number
@@ -343,8 +353,14 @@ const checkMutants = (
 			if (serverSql === null) return
 			const verdict = reference(serverSql)
 			if (verdict._tag === "Allowed") tally.parsed++
-			if (verdict._tag === "Forbidden" && isKnownFailure(verdict)) return
-			expect(verdict._tag === "Forbidden" ? `${verdict.reason} in ${serverSql}` : null).toBeNull()
+			// Only the excused offences are skipped; anything else in the statement still fails.
+			const real =
+				verdict._tag === "Forbidden" ? Arr.filter(verdict.offences, (o) => !isKnownFailure(o)) : []
+			const reasons = Arr.join(
+				Arr.map(real, (o) => o.reason),
+				", ",
+			)
+			expect(Arr.isArrayNonEmpty(real) ? `${reasons} in ${serverSql}` : null).toBeNull()
 		},
 		options,
 	)

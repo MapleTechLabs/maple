@@ -155,7 +155,8 @@ struct Model {
     next_id: u32,
     /// The true payload of every record a write ever started, acknowledged or not.
     written: BTreeMap<u32, Vec<u8>>,
-    acked: BTreeSet<u32>,
+    /// Acknowledged records and where delivery said each landed: (segment, start, end).
+    acked: BTreeMap<u32, (u64, u64, u64)>,
     /// The oracle: acknowledged and not yet exported, in acknowledgement order.
     owed: Vec<u32>,
     exported: BTreeSet<u32>,
@@ -173,9 +174,15 @@ impl Model {
     }
 }
 
+/// How many bytes the frame holding `payload` takes in a segment.
+fn frame_len(payload: &[u8]) -> u64 {
+    encode_wal_frame(&frame(payload)).map_or(0, |bytes| bytes.len() as u64)
+}
+
 /// The recovery law. Acknowledged records come back exactly once, in order, and only
 /// while unexported; any other record was written in full (an unacknowledged write
-/// may survive a crash: at-least-once) and is byte for byte what was written.
+/// may survive a crash: at-least-once) and is byte for byte what was written. Each
+/// spans exactly one frame, and an acknowledged one sits where delivery reported it.
 fn check_recovery(model: &Model, replayed: &[Replayed]) -> Result<(), String> {
     let mut seen = BTreeSet::new();
     let mut acked_order = Vec::new();
@@ -196,7 +203,19 @@ fn check_recovery(model: &Model, replayed: &[Replayed]) -> Result<(), String> {
         if model.exported.contains(&id) {
             return Err(format!("record {id} replayed after it was exported"));
         }
-        if model.acked.contains(&id) {
+        if record.end.checked_sub(record.start) != Some(frame_len(&record.payload)) {
+            return Err(format!(
+                "record {id} replayed at {}..{}, not one frame",
+                record.start, record.end
+            ));
+        }
+        if let Some(at) = model.acked.get(&id) {
+            let replayed_at = (record.seq, record.start, record.end);
+            if replayed_at != *at {
+                return Err(format!(
+                    "record {id} replayed at {replayed_at:?}, acknowledged at {at:?}"
+                ));
+            }
             acked_order.push(id);
         }
     }
@@ -231,16 +250,24 @@ fn real_recovery(lane: &WalLane, _cursor: Option<SegmentCursor>) -> Result<Vec<R
         .collect())
 }
 
-/// Removes the lane directory however the case ends.
+/// A lane directory this case created, so it starts empty; removed however the case ends.
 struct TempLane(PathBuf);
 
 impl TempLane {
-    fn new() -> Self {
+    fn new() -> Result<Self, TestCaseError> {
         static NEXT: AtomicU64 = AtomicU64::new(0);
-        let n = NEXT.fetch_add(1, Ordering::Relaxed);
-        Self(
-            std::env::temp_dir().join(format!("maple-ingest-wal-crash-{}-{n}", std::process::id())),
-        )
+        // `create_dir` fails on an existing path, so a leftover from an earlier run is skipped.
+        for _ in 0..1000 {
+            let n = NEXT.fetch_add(1, Ordering::Relaxed);
+            let path = std::env::temp_dir()
+                .join(format!("maple-ingest-wal-crash-{}-{n}", std::process::id()));
+            match std::fs::create_dir(&path) {
+                Ok(()) => return Ok(Self(path)),
+                Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => continue,
+                Err(e) => return Err(TestCaseError::fail(e.to_string())),
+            }
+        }
+        Err(TestCaseError::fail("no free lane directory name"))
     }
 }
 
@@ -381,7 +408,7 @@ impl Harness {
 
     fn run(history: &History, recover: Recover) -> Result<(), TestCaseError> {
         let harness = Self {
-            dir: TempLane::new(),
+            dir: TempLane::new()?,
             segment_max_bytes: history.segment_max_bytes,
             fail_sync: Arc::new(AtomicBool::new(false)),
             recover,
@@ -393,7 +420,7 @@ impl Harness {
                 Op::Append { len } => {
                     let (id, (seq, start, end)) = Self::append(&lane, &mut model, *len)?
                         .ok_or_else(|| TestCaseError::fail("a healthy append was refused"))?;
-                    model.acked.insert(id);
+                    model.acked.insert(id, (seq, start, end));
                     model.owed.push(id);
                     model.held.push(Held {
                         id,
@@ -610,19 +637,25 @@ fn calibration_rejects_a_recovery_that_stops_at_a_torn_segment() {
     );
 }
 
+/// Acknowledged records at their acknowledged place; others alone in segment 1.
 fn replayed(model: &Model, ids: &[u32]) -> Vec<Replayed> {
     ids.iter()
-        .map(|id| Replayed {
-            seq: 0,
-            start: 0,
-            end: 0,
-            org_id: ORG.to_owned(),
-            datasource: DATASOURCE.to_owned(),
-            payload: model
+        .map(|id| {
+            let payload = model
                 .written
                 .get(id)
                 .cloned()
-                .unwrap_or_else(|| payload(*id, 3)),
+                .unwrap_or_else(|| payload(*id, 3));
+            let acked_at = model.acked.get(id).copied();
+            let (seq, start, end) = acked_at.unwrap_or((1, 0, frame_len(&payload)));
+            Replayed {
+                seq,
+                start,
+                end,
+                org_id: ORG.to_owned(),
+                datasource: DATASOURCE.to_owned(),
+                payload,
+            }
         })
         .collect()
 }
@@ -630,10 +663,13 @@ fn replayed(model: &Model, ids: &[u32]) -> Vec<Replayed> {
 #[test]
 fn calibration_check_rejects_each_wrong_replay() {
     let mut model = Model::default();
+    let mut offset = 0;
     for len in [0, 5, 9, 2] {
-        let (id, _) = model.new_record(len);
-        model.acked.insert(id);
+        let (id, bytes) = model.new_record(len);
+        let end = offset + frame_len(&bytes);
+        model.acked.insert(id, (0, offset, end));
         model.owed.push(id);
+        offset = end;
     }
     // Record 4 was written but never acknowledged; record 0 was exported.
     model.new_record(7);
@@ -667,4 +703,16 @@ fn calibration_check_rejects_each_wrong_replay() {
         check_recovery(&model, &corrupt).is_err(),
         "accepted a corrupt record"
     );
+    // A second record that claims to start at 0 would debit its predecessor's bytes again.
+    let mut misplaced = replayed(&model, &[1, 2, 3]);
+    misplaced[1].start = 0;
+    let mut shifted = replayed(&model, &[1, 2, 3]);
+    shifted[1].start += 1;
+    shifted[1].end += 1;
+    for (name, records) in [("misplaced", misplaced), ("shifted", shifted)] {
+        assert!(
+            check_recovery(&model, &records).is_err(),
+            "accepted a {name} record"
+        );
+    }
 }
