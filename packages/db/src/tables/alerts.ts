@@ -385,6 +385,29 @@ export const AlertDeliveryEvents = PG.table("alert_delivery_events", {
 	tenantColumn: "orgId",
 })
 
+/**
+ * Notifications a provider accepted, written right after the send and apart from the delivery's
+ * own success write, so a worker that reclaims a stalled delivery does not send it again. Keyed
+ * like the delivery's idempotency key; rows are pruned after a week.
+ */
+export const AlertDeliverySends = PG.table("alert_delivery_sends", {
+	columns: {
+		orgId: PG.column(PG.brand(PG.text, OrgId), { name: "org_id" }),
+		destinationId: PG.column(PG.brand(PG.text, AlertDestinationId), { name: "destination_id" }),
+		deliveryKey: PG.column(PG.text, { name: "delivery_key" }),
+		sentAt: PG.column(PG.timestamptzMillis, { name: "sent_at" }),
+		providerMessage: PG.column(PG.text, { name: "provider_message" }),
+		providerReference: PG.column(PG.nullable(PG.text), { name: "provider_reference" }),
+		responseCode: PG.column(PG.nullable(PG.int4), { name: "response_code" }),
+	},
+	primaryKey: {
+		columns: ["orgId", "destinationId", "deliveryKey"],
+		name: "alert_delivery_sends_pk",
+	},
+	indexes: [PG.index("alert_delivery_sends_sent_idx", ["sentAt"])],
+	tenantColumn: "orgId",
+})
+
 const StoredSilenceMatchers = Schema.Struct({
 	ruleIds: Schema.optionalKey(Schema.Array(Schema.String)),
 	tags: Schema.optionalKey(Schema.Array(Schema.String)),
@@ -508,5 +531,6 @@ export type AlertRuleRow = PG.SelectRowOf<typeof AlertRules>
 export type AlertRuleStateRow = PG.SelectRowOf<typeof AlertRuleStates>
 export type AlertIncidentRow = PG.SelectRowOf<typeof AlertIncidents>
 export type AlertDeliveryEventRow = PG.SelectRowOf<typeof AlertDeliveryEvents>
+export type AlertDeliverySendRow = PG.SelectRowOf<typeof AlertDeliverySends>
 export type AlertSilenceRow = PG.SelectRowOf<typeof AlertSilences>
 export type AlertMaintenanceWindowRow = PG.SelectRowOf<typeof AlertMaintenanceWindows>

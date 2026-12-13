@@ -1,0 +1,124 @@
+import { AlertDestinationId, OrgId } from "@maple/domain/http"
+import { afterEach, assert, describe, it } from "@effect/vitest"
+import { Duration, Effect, Schema } from "effect"
+import { Database } from "@maple/backend/platform/DatabaseLive"
+import { makeDbExecute } from "@maple/backend/platform/db-execute"
+import { cleanupTestDbs, createTestDb, queryFirstRow, type TestDb } from "@maple/backend/testing/test-pglite"
+import { makePersistenceError } from "../alert-persistence"
+import { refuseLedgerWrites } from "./delivery-test-support"
+import { makeDeliverySendLedger, SEND_LEDGER_RETENTION_MS } from "./send-ledger"
+
+const trackedDbs: TestDb[] = []
+afterEach(() => cleanupTestDbs(trackedDbs))
+
+const NOW = 1_710_000_500_000
+const orgA = Schema.decodeSync(OrgId)("org_ledger_a")
+const orgB = Schema.decodeSync(OrgId)("org_ledger_b")
+const destination = Schema.decodeSync(AlertDestinationId)("00000000-0000-4000-8000-000000000901")
+const sent = { providerMessage: "Emailed 3 members", providerReference: null, responseCode: null }
+
+const withLedger = <A, E>(
+	testDb: TestDb,
+	use: (ledger: ReturnType<typeof makeDeliverySendLedger>) => Effect.Effect<A, E>,
+) =>
+	Effect.gen(function* () {
+		const database = yield* Database
+		return yield* use(
+			makeDeliverySendLedger(makeDbExecute(database, "AlertsService", makePersistenceError)),
+		)
+	}).pipe(Effect.provide(testDb.layer))
+
+const countRows = (testDb: TestDb) =>
+	Effect.promise(() =>
+		queryFirstRow<{ n: number }>(testDb, "select count(*)::int as n from alert_delivery_sends"),
+	).pipe(Effect.map((row) => row?.n ?? -1))
+
+describe("send ledger", () => {
+	it.effect("reads back what was recorded, for its own org and destination only", () => {
+		const testDb = createTestDb(trackedDbs)
+		return withLedger(testDb, (ledger) =>
+			Effect.gen(function* () {
+				yield* ledger.recordSent(
+					{ orgId: orgA, destinationId: destination, deliveryKeys: ["k1", "k2"] },
+					NOW,
+					sent,
+				)
+				const own = yield* ledger.sentFor({
+					orgId: orgA,
+					destinationId: destination,
+					deliveryKeys: ["k1", "k3"],
+				})
+				assert.deepStrictEqual([...own.keys()], ["k1"])
+				assert.strictEqual(own.get("k1")?.providerMessage, "Emailed 3 members")
+				assert.strictEqual(own.get("k1")?.sentAt, NOW)
+				const otherOrg = yield* ledger.sentFor({
+					orgId: orgB,
+					destinationId: destination,
+					deliveryKeys: ["k1"],
+				})
+				assert.strictEqual(otherOrg.size, 0)
+			}),
+		)
+	})
+
+	it.effect("keeps the first send when a delivery is recorded twice", () => {
+		const testDb = createTestDb(trackedDbs)
+		return withLedger(testDb, (ledger) =>
+			Effect.gen(function* () {
+				const target = { orgId: orgA, destinationId: destination, deliveryKeys: ["k1"] } as const
+				yield* ledger.recordSent(target, NOW, sent)
+				yield* ledger.recordSent(target, NOW + 5_000, { ...sent, providerMessage: "second" })
+				const rows = yield* ledger.sentFor(target)
+				assert.strictEqual(rows.get("k1")?.providerMessage, "Emailed 3 members")
+				assert.strictEqual(yield* countRows(testDb), 1)
+			}),
+		)
+	})
+
+	it.effect("never fails when the write is refused: the send already landed", () => {
+		const testDb = createTestDb(trackedDbs)
+		return Effect.gen(function* () {
+			yield* Effect.promise(() => refuseLedgerWrites(testDb))
+			yield* withLedger(testDb, (ledger) =>
+				ledger.recordSent(
+					{ orgId: orgA, destinationId: destination, deliveryKeys: ["k1"] },
+					NOW,
+					sent,
+				),
+			)
+			assert.strictEqual(yield* countRows(testDb), 0)
+		})
+	})
+
+	it.effect("prunes rows past the retention and keeps newer ones", () => {
+		const testDb = createTestDb(trackedDbs)
+		return withLedger(testDb, (ledger) =>
+			Effect.gen(function* () {
+				const old = NOW - SEND_LEDGER_RETENTION_MS - Duration.toMillis(Duration.minutes(1))
+				yield* ledger.recordSent(
+					{ orgId: orgA, destinationId: destination, deliveryKeys: ["old"] },
+					old,
+					sent,
+				)
+				yield* ledger.recordSent(
+					{ orgId: orgB, destinationId: destination, deliveryKeys: ["old"] },
+					old,
+					sent,
+				)
+				yield* ledger.recordSent(
+					{ orgId: orgA, destinationId: destination, deliveryKeys: ["recent"] },
+					NOW - Duration.toMillis(Duration.days(1)),
+					sent,
+				)
+				assert.strictEqual(yield* ledger.prune(NOW), 2)
+				const left = yield* ledger.sentFor({
+					orgId: orgA,
+					destinationId: destination,
+					deliveryKeys: ["old", "recent"],
+				})
+				assert.deepStrictEqual([...left.keys()], ["recent"])
+				assert.strictEqual(yield* ledger.prune(NOW), 0)
+			}),
+		)
+	})
+})
