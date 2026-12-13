@@ -153,39 +153,7 @@ describe("severity tiers", () => {
 		expect(classifyTier(2.01, "lt", warnAt(0, 2))).toBe("clear")
 	})
 
-	it("starts a pre-history row over once the rule is no longer one tier in a row", () => {
-		const row = { consecutiveBreaches: 1, consecutiveHealthy: 0, history: null }
-		const input = (
-			tiers: ReadonlyArray<AlertThresholdTier>,
-			n: number,
-			m: number,
-		): AlertLifecycleInput => ({
-			policy: {
-				consecutiveBreachesRequired: n,
-				breachWindow: m,
-				consecutiveHealthyRequired: 1,
-				renotifyIntervalMinutes: 10,
-				severities: Arr.map(tiers, (tier) => tier.severity),
-			},
-			evaluation: evaluate(tiers, 30),
-			state: row,
-			openIncident: null,
-			nowMs: 0,
-		})
-		// Still one tier in a row: the stored breach counts, so the second one opens.
-		expect(plan(input([warnAt(10)], 2, 2))).toMatchObject({ transition: "opened" })
-		// Edited to N of M, or to two tiers: the window the row stood for is unknown, so count afresh.
-		expect(plan(input([warnAt(10)], 2, 3))).toMatchObject({
-			transition: "none",
-			state: { consecutiveBreaches: 1, history: [2] },
-		})
-		expect(plan(input([warnAt(10), critAt(20)], 2, 2))).toMatchObject({
-			transition: "none",
-			state: { consecutiveBreaches: 1 },
-		})
-	})
-
-	it("keeps an open incident through a started-over pre-history row until R clear checks", () => {
+	it("keeps an open incident after a history reset until R clear checks", () => {
 		const tiers = [warnAt(10), critAt(20)]
 		const step = (state: AlertLifecycleInput["state"], value: number) =>
 			plan({
@@ -206,7 +174,7 @@ describe("severity tiers", () => {
 				},
 				nowMs: 1_000,
 			})
-		const first = step({ consecutiveBreaches: 0, consecutiveHealthy: 1, history: null }, 5)
+		const first = step({ consecutiveBreaches: 0, consecutiveHealthy: 0, history: [] }, 5)
 		expect(first).toMatchObject({ transition: "none", state: { consecutiveHealthy: 1, history: [0] } })
 		expect(step(first.state, 5)).toMatchObject({ transition: "resolved" })
 	})
@@ -246,7 +214,7 @@ describe("severity tiers", () => {
 				severities: ["critical"],
 			},
 			evaluation: evaluate([critAt(10)], 15),
-			state: { consecutiveBreaches: 2, consecutiveHealthy: 0, history: null },
+			state: { consecutiveBreaches: 2, consecutiveHealthy: 0, history: [8, 8] },
 			openIncident: {
 				severity: "warning",
 				firstTriggeredAtMs: 0,
@@ -340,7 +308,7 @@ describe("single-tier rules behave exactly as the consecutive-count machine did"
 		).toEqual(Arr.map(legacy, (o) => [o.consecutiveBreaches, o.consecutiveHealthy]))
 	})
 
-	it("replays a pre-history state row from its counters", () => {
+	it("counts a migrated critical breach toward the next transition", () => {
 		// One breach recorded by the old machine; the next breach must open (N = 2).
 		const next = plan({
 			policy: {
@@ -351,7 +319,7 @@ describe("single-tier rules behave exactly as the consecutive-count machine did"
 				severities: ["critical"],
 			},
 			evaluation: evaluate([critAt(10)], 15),
-			state: { consecutiveBreaches: 1, consecutiveHealthy: 0, history: null },
+			state: { consecutiveBreaches: 1, consecutiveHealthy: 0, history: [8] },
 			openIncident: null,
 			nowMs: 0,
 		})
@@ -379,7 +347,11 @@ describe("acknowledged incidents", () => {
 		plan({
 			policy: tieredPolicy,
 			evaluation: evaluate(tiers, value),
-			state: { consecutiveBreaches: 1, consecutiveHealthy: 0 },
+			state: {
+				consecutiveBreaches: 1,
+				consecutiveHealthy: 0,
+				history: [incident.severity === "critical" ? 10 : 2],
+			},
 			openIncident: incident,
 			// Well past the 10-minute reminder interval.
 			nowMs: 60 * 60_000,
