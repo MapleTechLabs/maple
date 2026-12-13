@@ -644,9 +644,6 @@ export const runPostMergeWake = (env: PollersWorkerEnv, wake: PostMergeWake) =>
 	withPgConnectionScope(PrReviewPostMergeService.use((service) => service.wake(wake))).pipe(
 		// oxlint-disable-next-line effecttsgo/strict-effect-provide -- alarm invocation boundary
 		Effect.provide(layerPollerTick("pr_review_post_merge", env)),
-		Effect.withSpan("pollers.post_merge_wake", {
-			attributes: { "maple.pr_review.id": wake.reviewId, "maple.pr_review.driver": wake.mode },
-		}),
 	)
 
 type SeedPostMerge = (service: PrReviewPostMergeServiceApi) => Effect.Effect<void>

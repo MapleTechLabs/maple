@@ -16,10 +16,14 @@ import { WORKER_PURE_OPTIONS, WORKER_SOURCE_MAP_OUTPUT } from "@maple/infra/work
 import { isolateColoCache, lookupColo } from "@maple/infra/worker-colo"
 import { workerEnvLayer } from "@maple/infra/worker-runtime"
 import { eventTelemetry, WorkerTelemetry } from "@maple/infra/worker-telemetry"
+import { summarizeCause } from "@maple/backend/platform/describe-cause"
 import { bindEmailSender } from "@maple/backend/platform/email-sender"
 import { CHAT_ANTICIPATED_ERROR_IDENTIFIERS } from "@maple/chat-platform/anticipated"
 import { isAnticipatedAlertingFailure } from "@maple/backend/services/alerts/expected-failures"
-import { postMergeWorkflowLayer } from "@maple/backend/services/pr-review/post-merge-workflow"
+import {
+	postMergeWorkflowLayer,
+	type PostMergeWake,
+} from "@maple/backend/services/pr-review/post-merge-workflow"
 import * as AlchemyCloudflareCluster from "@effect/platform-cloudflare/AlchemyCloudflareCluster"
 import { matchesRollout, rolloutFor, seedPostMerge } from "./post-merge-cluster"
 import * as Cloudflare from "@alchemy.run/cloudflare"
@@ -97,6 +101,13 @@ const cronGateFor = (env: Record<string, unknown>) =>
 		Effect.provide(workerEnvLayer(env)),
 	)
 
+const logWakeFailure = (wake: PostMergeWake, retrying: boolean, cause?: string) =>
+	Effect.logWarning(
+		retrying
+			? "[PrReviewPostMerge] wake retry failed, leaving review to cron"
+			: "[PrReviewPostMerge] wake failed, retrying in one minute",
+	).pipe(Effect.annotateLogs({ reviewId: wake.reviewId, mode: wake.mode, cause }))
+
 const telemetryOptions = {
 	serviceName: "pollers",
 	anticipatedErrorIdentifiers: CHAT_ANTICIPATED_ERROR_IDENTIFIERS,
@@ -145,17 +156,21 @@ export default class Pollers extends Cloudflare.Worker<Pollers>()(
 					return yield* runPostMergeWake(environment, wake)
 				}).pipe(
 					Effect.timeout("2 minutes"),
-					Effect.catchCause((cause) =>
-						Cause.hasInterruptsOnly(cause) ? Effect.interrupt : Effect.succeed("retry" as const),
-					),
+					Effect.withSpan("pollers.post_merge_wake", {
+						attributes: {
+							"maple.pr_review.id": wake.reviewId,
+							"maple.pr_review.driver": wake.mode,
+						},
+					}),
 					Effect.tap((result) =>
-						result === "retry"
-							? Effect.logWarning(
-									retrying
-										? "[PrReviewPostMerge] wake retry failed, leaving review to cron"
-										: "[PrReviewPostMerge] wake failed, retrying in one minute",
-								).pipe(Effect.annotateLogs({ reviewId: wake.reviewId, mode: wake.mode }))
-							: Effect.void,
+						result === "retry" ? logWakeFailure(wake, retrying) : Effect.void,
+					),
+					Effect.catchCause((cause) =>
+						Cause.hasInterruptsOnly(cause)
+							? Effect.interrupt
+							: logWakeFailure(wake, retrying, summarizeCause(cause)).pipe(
+									Effect.as("retry" as const),
+								),
 					),
 					// oxlint-disable-next-line effecttsgo/strict-effect-provide -- Durable Object activity boundary
 					Effect.provide(wakeTelemetry),
