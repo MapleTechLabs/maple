@@ -23,6 +23,13 @@ export { searchTraces } from "./search-traces"
 export { inspectTrace, isRedundantTreeAttribute } from "./inspect-trace"
 export { locateTrace } from "./locate-trace"
 export { spanDetail, type SpanDetailInput, type SpanDetailResult } from "./span-detail"
+export {
+	freshnessRow,
+	INGEST_FRESHNESS_MAX_HOURS,
+	ingestFreshness,
+	type IngestFreshnessOutput,
+	type IngestFreshnessRow,
+} from "./ingest-freshness"
 export { findErrors, findErrorsTotals } from "./find-errors"
 export {
 	isUnlabelledError,
@@ -51,6 +58,14 @@ export { compareOperations, diffOperations } from "./compare-operations"
 export { exploreAttributeKeys, exploreAttributeValues } from "./explore-attributes"
 export { serviceMap } from "./service-map"
 export { findSlowTraces } from "./find-slow-traces"
+export {
+	metricDistribution,
+	type HistogramMetricType,
+	type MetricDistributionBucket,
+	type MetricDistributionInput,
+	type MetricDistributionResult,
+	type MetricDistributionSlice,
+} from "./metric-distribution"
 export {
 	metricExemplars,
 	type MetricExemplar,

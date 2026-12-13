@@ -116,7 +116,7 @@ export const buildChatAlertBlocks = (input: ChatAlertCardInput): ReadonlyArray<C
 /**
  * A channel in a chat workspace linked through a chat connector. The connector posts it, with its
  * own HTTP, spans and rate-limit handling; this only says what to post and where.
- * No idempotency: chat posts (Slack chat.postMessage among them) take no dedup key. In the alert
+ * No idempotency: chat platform posts take no dedup key. In the alert
  * delivery worker the send ledger stops a resend after a stalled success write, unless the ledger
  * write was lost (see send-ledger.ts).
  */

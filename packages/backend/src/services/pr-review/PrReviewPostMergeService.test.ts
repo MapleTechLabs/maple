@@ -14,6 +14,8 @@ import * as PG from "@maple-dev/effect-orm/postgres"
 import { PrReviews } from "@maple/db/tables"
 import { DateTime, Effect, Layer, Option, Schema, Stream } from "effect"
 import { TestClock } from "effect/testing"
+import { WorkflowEngine } from "effect/workflow"
+import { PostMergeWorkflow, postMergeWorkflowLayer } from "./post-merge-workflow"
 import { Database } from "@maple/backend/platform/DatabaseLive"
 import { cleanupTestDbs, createTestDb, executeSql, type TestDb } from "@maple/backend/testing/test-pglite"
 import {
@@ -344,5 +346,108 @@ describe("PrReviewPostMergeService.runTick, settle", () => {
 			assert.equal(result.waiting, 0)
 			assert.deepStrictEqual(yield* rowState, { status: "reported", after: null })
 		}).pipe(Effect.provide(layerFor(testDb, posted, { failOperations: false }, noDeployYet)))
+	})
+})
+
+describe("post-merge workflow wakes", () => {
+	const wake = { orgId, reviewId, commentAttempt: 0, dueAt: MERGED_AT, mode: "active" } as const
+
+	it.effect("seeds global and scoped deadlines and ignores stale or early alarms", () => {
+		const testDb = createTestDb(trackedDbs)
+		const posted: Array<string> = []
+		return Effect.gen(function* () {
+			yield* seedDueReview
+			const service = yield* PrReviewPostMergeService
+			const other = asOrgId("org_other")
+			yield* TestClock.setTime(MERGED_AT - 6 * 60_000)
+			assert.deepStrictEqual(yield* service.upcoming(orgId), [])
+			yield* TestClock.setTime(MERGED_AT - 60_000)
+			assert.deepStrictEqual(yield* service.upcoming(other), [])
+			assert.deepStrictEqual(yield* service.upcoming(), [
+				{ orgId, reviewId, commentAttempt: 0, dueAt: MERGED_AT },
+			])
+			assert.deepStrictEqual(yield* service.upcoming(orgId), [
+				{ orgId, reviewId, commentAttempt: 0, dueAt: MERGED_AT },
+			])
+			assert.equal(yield* service.wake(wake), MERGED_AT)
+			yield* TestClock.setTime(DEPLOYED_AT + 70 * 60_000)
+			assert.deepStrictEqual(yield* service.upcoming(orgId), [])
+			assert.isNull(yield* service.wake({ ...wake, orgId: other }))
+			assert.isNull(yield* service.wake({ ...wake, commentAttempt: 1 }))
+			assert.deepStrictEqual(yield* rowState, { status: "waiting", after: MERGED_AT })
+			assert.lengthOf(posted, 0)
+		}).pipe(Effect.provide(layerFor(testDb, posted, { failOperations: false })))
+	})
+
+	it.effect("shadow predicts rollup readiness without claiming, settling, or posting", () => {
+		const testDb = createTestDb(trackedDbs)
+		const posted: Array<string> = []
+		return Effect.gen(function* () {
+			yield* seedDueReview
+			const service = yield* PrReviewPostMergeService
+			const shadow = { ...wake, mode: "shadow" } as const
+			yield* TestClock.setTime(DEPLOYED_AT)
+			const readable = DEPLOYED_AT + 65 * 60_000
+			assert.equal(yield* service.wake(shadow), readable)
+			assert.deepStrictEqual(yield* rowState, { status: "waiting", after: MERGED_AT })
+			yield* TestClock.setTime(readable)
+			assert.isNull(yield* service.wake({ ...shadow, dueAt: readable }))
+			assert.deepStrictEqual(yield* rowState, { status: "waiting", after: MERGED_AT })
+			assert.lengthOf(posted, 0)
+			yield* service.runTick
+			assert.lengthOf(posted, 1)
+		}).pipe(Effect.provide(layerFor(testDb, posted, { failOperations: false })))
+	})
+
+	it.effect("the active workflow retries a missing deploy and reports after rollups without cron", () => {
+		const testDb = createTestDb(trackedDbs)
+		const posted: Array<string> = []
+		const fake = telemetryFake({ failOperations: false })
+		const telemetry: PrReviewTelemetryServiceApi = {
+			...fake,
+			deploymentsSince: (org, services, since, now) =>
+				DateTime.toEpochMillis(now) < DEPLOYED_AT
+					? Effect.succeed([])
+					: fake.deploymentsSince(org, services, since, now),
+		}
+		return Effect.gen(function* () {
+			yield* seedDueReview
+			const service = yield* PrReviewPostMergeService
+			const layer = postMergeWorkflowLayer((input) => service.wake(input).pipe(Effect.orDie)).pipe(
+				Layer.provideMerge(WorkflowEngine.layerMemory),
+			)
+			yield* TestClock.setTime(MERGED_AT)
+			yield* Effect.gen(function* () {
+				yield* PostMergeWorkflow.execute(wake, { discard: true })
+				yield* TestClock.adjust("1 minute")
+				assert.equal((yield* rowState)?.after, MERGED_AT + 30 * 60_000)
+				yield* TestClock.adjust("30 minutes")
+				assert.equal((yield* rowState)?.after, DEPLOYED_AT + 65 * 60_000)
+				assert.lengthOf(posted, 0)
+				yield* TestClock.adjust("55 minutes")
+				yield* PostMergeWorkflow.execute(wake)
+				assert.equal((yield* rowState)?.status, "reported")
+				assert.lengthOf(posted, 1)
+			}).pipe(Effect.provide(layer))
+		}).pipe(Effect.provide(layerFor(testDb, posted, { failOperations: false }, telemetry)))
+	})
+
+	it.effect("a workflow can wait, report and replay without duplicating a cron comment", () => {
+		const testDb = createTestDb(trackedDbs)
+		const posted: Array<string> = []
+		return Effect.gen(function* () {
+			yield* seedDueReview
+			const service = yield* PrReviewPostMergeService
+			yield* TestClock.setTime(DEPLOYED_AT)
+			const readable = DEPLOYED_AT + 65 * 60_000
+			assert.equal(yield* service.wake(wake), readable)
+			assert.deepStrictEqual(yield* rowState, { status: "waiting", after: readable })
+			yield* TestClock.setTime(readable)
+			const timer = service.wake({ ...wake, dueAt: readable })
+			yield* Effect.all([timer, service.runTick, timer], { concurrency: 3 })
+			assert.isNull(yield* timer)
+			assert.lengthOf(posted, 1)
+			assert.equal((yield* rowState)?.status, "reported")
+		}).pipe(Effect.provide(layerFor(testDb, posted, { failOperations: false })))
 	})
 })
