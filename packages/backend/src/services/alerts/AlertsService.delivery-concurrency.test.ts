@@ -24,6 +24,7 @@ import {
 	makeWarehouseStub,
 	stubEmailService,
 } from "./alerts-service-test-support"
+import { alertAccentColor } from "./alert-formatting"
 
 const trackedDbs: Array<TestDb> = []
 
@@ -401,6 +402,43 @@ describe("AlertsService email digests", () => {
 			const html = all[0]?.html ?? ""
 			assert.include(html, 'href="http://127.0.0.1:3471/alerts"')
 			assert.notInclude(html, "http://127.0.0.1:3471/alerts/")
+		})
+	})
+
+	it.effect("shows each trigger at the severity it was raised at, as a single email does", () => {
+		const testDb = createTestDb(trackedDbs)
+		return Effect.gen(function* () {
+			const sends = yield* Ref.make<ReadonlyArray<Send>>([])
+			yield* TestClock.setTime(fixedTime)
+			yield* Effect.gen(function* () {
+				const alerts = yield* seed(testDb, 6, triggers(6))
+				// Raised critical; the incidents have since de-escalated to warning.
+				yield* Effect.promise(() =>
+					executeSql(
+						testDb,
+						`update alert_delivery_events
+						 set payload_json = jsonb_set(payload_json, '{rule}', '{"severity":"critical"}')`,
+					),
+				)
+				yield* Effect.promise(() =>
+					executeSql(testDb, "update alert_incidents set severity = 'warning'"),
+				)
+				yield* runTick(alerts)
+			}).pipe(
+				Effect.provide(
+					makeLayer(
+						testDb,
+						makeWarehouseStub({ tracesAggregateRows: emptyWarehouseRows }),
+						{},
+						timedEmail(sends),
+					),
+				),
+			)
+			const all = yield* Ref.get(sends)
+			assert.lengthOf(all, 1)
+			const html = all[0]?.html ?? ""
+			assert.include(html, alertAccentColor("trigger", "critical"))
+			assert.notInclude(html, alertAccentColor("trigger", "warning"))
 		})
 	})
 

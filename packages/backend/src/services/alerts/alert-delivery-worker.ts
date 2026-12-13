@@ -1199,37 +1199,46 @@ export const makeAlertDeliveryWorker = (options: {
 			)
 		})
 
-		const digestItem = Effect.fnUntraced(function* (row: AlertDeliveryEventRow) {
-			const incident = incidentFor(row) ?? null
-			const ruleRow = ruleFor(row) ?? null
-			// Best effort per line: one unreadable payload must not sink the whole digest.
-			const parsedPayload = yield* Effect.option(parseDeliveryPayload(row.payloadJson))
-			const payloadRule = Option.getOrUndefined(parsedPayload)?.rule
-			const storedRule =
-				ruleRow === null
-					? null
-					: yield* Effect.option(decodeStoredAlertRuleMetadata(ruleRow)).pipe(
-							Effect.map(Option.getOrNull),
-						)
-			const groupKey = incident?.groupKey ?? payloadRule?.groupKey ?? null
-			const signalType = ruleRow?.signalType ?? incident?.signalType ?? payloadRule?.signalType
-			return {
-				ruleName: ruleRow?.name ?? payloadRule?.name ?? "Alert",
-				eventType: row.eventType,
-				severity: decodeAlertSeveritySync(incident?.severity ?? payloadRule?.severity ?? "warning"),
-				groupKey,
-				groupLabel: payloadRule?.groupLabel ?? incident?.groupLabel ?? null,
-				...(signalType === undefined ? undefined : { signalType }),
-				linkUrl: resolveNotificationLinkUrl(
-					{
-						serviceNames: storedRule?.serviceNames ?? [],
-						groupBy: storedRule?.groupBy ?? null,
-					},
+		// A chat digest shows where each incident stands now; an email digest, like a single
+		// alert email, the severity its event was raised at.
+		const digestItemAt = (severityOf: "incident" | "event") =>
+			Effect.fnUntraced(function* (row: AlertDeliveryEventRow) {
+				const incident = incidentFor(row) ?? null
+				const ruleRow = ruleFor(row) ?? null
+				// Best effort per line: one unreadable payload must not sink the whole digest.
+				const parsedPayload = yield* Effect.option(parseDeliveryPayload(row.payloadJson))
+				const payloadRule = Option.getOrUndefined(parsedPayload)?.rule
+				const storedRule =
+					ruleRow === null
+						? null
+						: yield* Effect.option(decodeStoredAlertRuleMetadata(ruleRow)).pipe(
+								Effect.map(Option.getOrNull),
+							)
+				const groupKey = incident?.groupKey ?? payloadRule?.groupKey ?? null
+				const signalType = ruleRow?.signalType ?? incident?.signalType ?? payloadRule?.signalType
+				return {
+					ruleName: ruleRow?.name ?? payloadRule?.name ?? "Alert",
+					eventType: row.eventType,
+					severity: decodeAlertSeveritySync(
+						(severityOf === "incident"
+							? (incident?.severity ?? payloadRule?.severity)
+							: (payloadRule?.severity ?? incident?.severity)) ?? "warning",
+					),
 					groupKey,
-					incident === null ? null : row.incidentId,
-				),
-			} satisfies ChatDigestItem
-		})
+					groupLabel: payloadRule?.groupLabel ?? incident?.groupLabel ?? null,
+					...(signalType === undefined ? undefined : { signalType }),
+					linkUrl: resolveNotificationLinkUrl(
+						{
+							serviceNames: storedRule?.serviceNames ?? [],
+							groupBy: storedRule?.groupBy ?? null,
+						},
+						groupKey,
+						incident === null ? null : row.incidentId,
+					),
+				} satisfies ChatDigestItem
+			})
+		const chatDigestItem = digestItemAt("incident")
+		const emailDigestItem = digestItemAt("event")
 
 		const finalizeDigest = Effect.fnUntraced(function* (
 			destinationRow: AlertDestinationRow,
@@ -1295,7 +1304,7 @@ export const makeAlertDeliveryWorker = (options: {
 						message: "Chat destination has a non-chat config",
 						details: [],
 					})
-				const items = yield* Effect.forEach(sendable, digestItem)
+				const items = yield* Effect.forEach(sendable, chatDigestItem)
 				const posted = yield* chatAlertPoster.post({
 					orgId: destinationRow.orgId,
 					workspaceId: config.workspaceId,
@@ -1313,13 +1322,13 @@ export const makeAlertDeliveryWorker = (options: {
 			})
 
 		/**
-		 * One email for a burst of one rule's opens and resolves, to each member. The claims are
-		 * renewed together while it goes out, and each member's send stops before they lapse.
+		 * One email for a burst of one rule's opens and resolves, to each member. Each member's
+		 * send stops before `leaseUntil`, which `processDigest` keeps renewing.
 		 */
 		const sendEmailDigest = (
 			destinationRow: AlertDestinationRow,
 			sendable: Arr.NonEmptyReadonlyArray<AlertDeliveryEventRow>,
-			claimTime: number,
+			leaseUntil: Ref.Ref<number>,
 		) =>
 			Effect.gen(function* () {
 				const hydrated = yield* hydrateDestination(destinationRow)
@@ -1329,14 +1338,7 @@ export const makeAlertDeliveryWorker = (options: {
 						message: "Email destination has a non-email config",
 						details: [],
 					})
-				const leaseUntil = yield* Ref.make(Num.sum(claimTime, DELIVERY_LEASE_TTL_MS))
-				yield* Effect.forkScoped(
-					keepDeliveryLease(
-						Arr.map(sendable, (row) => row.id),
-						leaseUntil,
-					),
-				)
-				const items = yield* Effect.forEach(sendable, digestItem)
+				const items = yield* Effect.forEach(sendable, emailDigestItem)
 				const first = sendable[0]
 				const result = yield* dispatchEmailDigest(
 					destinationRow,
@@ -1352,7 +1354,7 @@ export const makeAlertDeliveryWorker = (options: {
 					providerReference: null,
 					posted: true,
 				}
-			}).pipe(Effect.scoped)
+			})
 
 		// One message for a burst to one destination; each row still finalizes on its own.
 		const processDigest = Effect.fn("AlertsService.processDigest")(function* (
@@ -1387,9 +1389,19 @@ export const makeAlertDeliveryWorker = (options: {
 				"maple.delivery.destination_type": destinationRow.type,
 				"maple.delivery.digest_size": sendable.length,
 			})
+			// An email digest's claims are renewed together until every row has its outcome, so
+			// no other worker can reclaim a row between the send and its finalize.
+			const leaseUntil = yield* Ref.make(Num.sum(claimTime, DELIVERY_LEASE_TTL_MS))
+			if (destinationRow.type === "email")
+				yield* Effect.forkScoped(
+					keepDeliveryLease(
+						Arr.map(sendable, (row) => row.id),
+						leaseUntil,
+					),
+				)
 			const send =
 				destinationRow.type === "email"
-					? sendEmailDigest(destinationRow, sendable, claimTime)
+					? sendEmailDigest(destinationRow, sendable, leaseUntil)
 					: sendChatDigest(destinationRow, sendable, claimTime)
 			yield* send.pipe(
 				Effect.matchEffect({
@@ -1420,7 +1432,7 @@ export const makeAlertDeliveryWorker = (options: {
 					),
 				),
 			)
-		})
+		}, Effect.scoped)
 
 		const isDigestible = (row: AlertDeliveryEventRow) => destinationFor(row)?.enabled === true
 		// Bursts of more than CHAT_DIGEST_THRESHOLD for one enabled chat destination.
