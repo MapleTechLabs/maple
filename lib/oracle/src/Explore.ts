@@ -254,11 +254,14 @@ const liveness = <S>(
 ): Result<S> | undefined => {
 	const bad = Arr.map(nodes, (node) => !reached(node.state))
 	if (!at(bad, 0)) return undefined
-	const succ = (i: number): ReadonlyArray<Edge> => Arr.filter(at(nodes, i).edges, ([, to]) => at(bad, to))
+	// Precomputed once: the edges among failing states, their targets and each state's enabled names.
+	const failing = Arr.map(nodes, (node) => Arr.filter(node.edges, ([, to]) => at(bad, to)))
+	const targets = Arr.map(failing, (edges) => Arr.map(edges, ([, to]) => to))
+	const succ = (i: number): ReadonlyArray<Edge> => at(failing, i)
 	const component = components(
 		nodes.length,
 		(i) => at(bad, i),
-		(i) => Arr.map(succ(i), ([, to]) => to),
+		(i) => at(targets, i),
 	)
 	const members = Arr.groupBy(
 		Arr.filter(
@@ -267,7 +270,8 @@ const liveness = <S>(
 		),
 		(i) => String(at(component, i)),
 	)
-	const enabled = (i: number) => new Set(Arr.map(at(nodes, i).edges, ([action]) => action))
+	const enabledNames = Arr.map(nodes, (node) => new Set(Arr.map(node.edges, ([action]) => action)))
+	const enabled = (i: number) => at(enabledNames, i)
 	const internal = (c: number) => (edge: Edge) => at(component, edge[1]) === c
 	const names = (c: number) =>
 		Arr.dedupe(
@@ -280,12 +284,15 @@ const liveness = <S>(
 		)
 	const everywhere = (c: number, action: string) =>
 		Arr.every(members[String(c)] ?? [], (i) => enabled(i).has(action))
+	const verdicts = new Map<number, boolean>()
 	const hasFairCycle = (c: number) => {
+		const known = verdicts.get(c)
+		if (known !== undefined) return known
 		const inner = Arr.flatMap(members[String(c)] ?? [], (i) => Arr.filter(succ(i), internal(c)))
-		return (
-			inner.length > 0 &&
-			Arr.every(names(c), (a) => !everywhere(c, a) || Arr.some(inner, ([action]) => action === a))
-		)
+		const taken = new Set(Arr.map(inner, ([action]) => action))
+		const verdict = inner.length > 0 && Arr.every(names(c), (a) => taken.has(a) || !everywhere(c, a))
+		verdicts.set(c, verdict)
+		return verdict
 	}
 
 	// Breadth first through failing states, so the trace to the dead end or cycle is shortest.
