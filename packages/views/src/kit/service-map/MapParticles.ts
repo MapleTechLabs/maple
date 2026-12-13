@@ -17,12 +17,12 @@ export const AnimateParticles = Mount.make("AnimateParticles", {}, (canvas: HTML
 	).pipe(Effect.andThen(Effect.never), Effect.scoped, Effect.as(Component.noop)),
 )
 
-/** The particle canvas over the map; `tracks` is the serialized edge geometry. */
+/** The particle canvas below the renderer, so pulses pass behind labels and cards; `tracks` is the serialized edge geometry. */
 export const ParticleCanvas = <M>(h: Html.H<M>, tracks: string) =>
 	h.canvas
 		.attrs({
 			class: "pointer-events-none absolute inset-0 h-full w-full",
-			style: styleText({ "z-index": "4" }),
+			style: styleText({ "z-index": "3", color: "var(--foreground)" }),
 			[TRACKS_ATTRIBUTE]: tracks,
 		})
 		.onMount(AnimateParticles())

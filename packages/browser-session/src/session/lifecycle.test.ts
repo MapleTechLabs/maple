@@ -1,3 +1,4 @@
+import * as DateTime from "effect/DateTime"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import {
 	getSession,
@@ -104,7 +105,7 @@ const setVisibility = (state: "visible" | "hidden"): void => {
 
 beforeEach(() => {
 	vi.useFakeTimers()
-	vi.setSystemTime(new Date("2026-05-22T12:00:00Z"))
+	vi.setSystemTime(DateTime.toDateUtc(DateTime.makeUnsafe("2026-05-22T12:00:00Z")))
 	posted = []
 	documentListeners = new Listeners()
 	windowListeners = new Listeners()

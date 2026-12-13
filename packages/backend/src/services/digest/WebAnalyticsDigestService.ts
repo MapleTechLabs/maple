@@ -10,7 +10,17 @@ import {
 } from "@maple/domain/http"
 import { AI_CRAWLERS, AI_PRODUCTS, aiProductById } from "@maple/domain/ai-traffic"
 import { WEB_ANALYTICS_UNSET } from "@maple/domain/query-engine"
-import { Array as Arr, Clock, Context, DateTime, Effect, Layer, Redacted, String as Str } from "effect"
+import {
+	Number as Num,
+	Array as Arr,
+	Clock,
+	Context,
+	DateTime,
+	Effect,
+	Layer,
+	Redacted,
+	String as Str,
+} from "effect"
 import {
 	aiProductIcon,
 	computeDelta,
@@ -42,7 +52,7 @@ import { OrgMembershipService } from "@maple/backend/services/auth/OrgMembership
 import { systemTenant } from "@maple/backend/services/auth/system-tenant"
 import { runWeeklyDigestTick } from "./weekly-digest-tick"
 
-const DAY_MS = 24 * 60 * 60 * 1000
+const DAY_MS = Num.multiply(Num.multiply(Num.multiply(24, 60), 60), 1000)
 /** The email is a glance: three rows per list, the app has the rest. */
 const TOP_ROWS = 3
 /** Deep enough that a page in this week's top five almost always finds its previous-week row. */
@@ -78,14 +88,17 @@ function sourceIcon(referrerHost: string): string {
 function rateDelta(current: number | null, previous: number | null, previousBase: number): Delta {
 	if (current === null || previous === null || previousBase < RATE_MIN_BASE || previous <= 0)
 		return { kind: "none" }
-	return { kind: "pct", value: ((current - previous) / previous) * 100 }
+	return {
+		kind: "pct",
+		value: Num.multiply(Num.divideUnsafe(Num.subtract(current, previous), previous), 100),
+	}
 }
 
 function withShares(
 	rows: ReadonlyArray<{ icon: string | null; label: string; value: number; delta?: Delta }>,
 	total: number,
 ): Array<WebAnalyticsRankRow> {
-	return Arr.map(rows, (row) => ({ ...row, share: total > 0 ? row.value / total : 0 }))
+	return Arr.map(rows, (row) => ({ ...row, share: total > 0 ? Num.divideUnsafe(row.value, total) : 0 }))
 }
 
 /** `/pricing`, or `docs.acme.com/pricing` once more than one host is in the list. */
@@ -120,19 +133,19 @@ export class WebAnalyticsDigestService extends Context.Service<WebAnalyticsDiges
 				// Day-aligned to UTC midnight like the ops digest, so both weeks are
 				// whole days and the daily page-view buckets split cleanly.
 				const now = yield* Clock.currentTimeMillis
-				const todayStartMs = Math.floor(now / DAY_MS) * DAY_MS
-				const currentStartMs = todayStartMs - 7 * DAY_MS
-				const previousStartMs = todayStartMs - 14 * DAY_MS
+				const todayStartMs = Num.multiply(Math.floor(Num.divideUnsafe(now, DAY_MS)), DAY_MS)
+				const currentStartMs = Num.subtract(todayStartMs, Num.multiply(7, DAY_MS))
+				const previousStartMs = Num.subtract(todayStartMs, Num.multiply(14, DAY_MS))
 
 				const current = {
 					orgId,
 					startTime: formatWarehouseDateTime(currentStartMs),
-					endTime: formatWarehouseDateTime(todayStartMs - 1000),
+					endTime: formatWarehouseDateTime(Num.subtract(todayStartMs, 1000)),
 				}
 				const previous = {
 					orgId,
 					startTime: formatWarehouseDateTime(previousStartMs),
-					endTime: formatWarehouseDateTime(currentStartMs - 1000),
+					endTime: formatWarehouseDateTime(Num.subtract(currentStartMs, 1000)),
 				}
 				const fortnight = { ...current, startTime: previous.startTime }
 				const currentStartDate = Str.slice(0, 10)(current.startTime)
@@ -260,7 +273,10 @@ export class WebAnalyticsDigestService extends Context.Service<WebAnalyticsDiges
 						sessions: row?.sessions ?? 0,
 						identified,
 						// Bounce is only measurable over sessions that report page views.
-						bounceRate: identified > 0 ? ((row?.bouncedSessions ?? 0) / identified) * 100 : null,
+						bounceRate:
+							identified > 0
+								? Num.multiply(Num.divideUnsafe(row?.bouncedSessions ?? 0, identified), 100)
+								: null,
 						avgDurationMs: row?.avgDurationMs ?? 0,
 					}
 				}
@@ -270,7 +286,7 @@ export class WebAnalyticsDigestService extends Context.Service<WebAnalyticsDiges
 				const inCurrentWeek = (row: (typeof pageviewSeries)[number]) =>
 					Str.slice(0, 10)(DateTime.formatIso(row.bucket)) >= currentStartDate
 				const sumViews = (rows: ReadonlyArray<(typeof pageviewSeries)[number]>) =>
-					Arr.reduce(rows, 0, (sum, row) => sum + row.pageViews)
+					Arr.reduce(rows, 0, (sum, row) => Num.sum(sum, row.pageViews))
 				const curPageViews = sumViews(Arr.filter(pageviewSeries, inCurrentWeek))
 				const prevPageViews = sumViews(Arr.filter(pageviewSeries, (row) => !inCurrentWeek(row)))
 
@@ -312,7 +328,7 @@ export class WebAnalyticsDigestService extends Context.Service<WebAnalyticsDiges
 							value: row.count,
 						}),
 					)
-						.sort((a, b) => b.value - a.value)
+						.sort((a, b) => Num.subtract(b.value, a.value))
 						.slice(0, TOP_ROWS),
 					cur.sessions,
 				)
@@ -326,13 +342,13 @@ export class WebAnalyticsDigestService extends Context.Service<WebAnalyticsDiges
 							inCurrent
 						)
 							continue
-						totals.set(row.product, (totals.get(row.product) ?? 0) + row.sessions)
+						totals.set(row.product, Num.sum(totals.get(row.product) ?? 0, row.sessions))
 					}
 					return totals
 				}
 				const curReferrals = referralsBy(true)
 				const prevReferrals = referralsBy(false)
-				const sum = (values: Iterable<number>) => Arr.reduce([...values], 0, (a, b) => a + b)
+				const sum = (values: Iterable<number>) => Arr.reduce([...values], 0, (a, b) => Num.sum(a, b))
 				const curReferralTotal = sum(curReferrals.values())
 				const byProduct = withShares(
 					Arr.map([...curReferrals.entries()], ([product, sessions]) => ({
@@ -341,7 +357,7 @@ export class WebAnalyticsDigestService extends Context.Service<WebAnalyticsDiges
 						value: sessions,
 						delta: computeDelta(sessions, prevReferrals.get(product) ?? 0),
 					}))
-						.sort((a, b) => b.value - a.value)
+						.sort((a, b) => Num.subtract(b.value, a.value))
 						.slice(0, TOP_ROWS),
 					curReferralTotal,
 				)
@@ -364,7 +380,7 @@ export class WebAnalyticsDigestService extends Context.Service<WebAnalyticsDiges
 				}
 
 				const formatDate = (ms: number) =>
-					new Date(ms).toLocaleDateString("en-US", {
+					DateTime.toDateUtc(DateTime.makeUnsafe(ms)).toLocaleDateString("en-US", {
 						month: "short",
 						day: "numeric",
 						timeZone: "UTC",
@@ -380,7 +396,10 @@ export class WebAnalyticsDigestService extends Context.Service<WebAnalyticsDiges
 
 				const props: WebAnalyticsDigestProps = {
 					orgName: yield* resolveOrgName(env, orgId),
-					dateRange: { start: formatDate(currentStartMs), end: formatDate(todayStartMs - DAY_MS) },
+					dateRange: {
+						start: formatDate(currentStartMs),
+						end: formatDate(Num.subtract(todayStartMs, DAY_MS)),
+					},
 					summary: {
 						visitors: { value: cur.visitors, delta: computeDelta(cur.visitors, prev.visitors) },
 						pageViews: { value: curPageViews, delta: computeDelta(curPageViews, prevPageViews) },

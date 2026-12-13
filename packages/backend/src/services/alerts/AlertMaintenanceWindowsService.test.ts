@@ -1,5 +1,5 @@
 import { afterEach, assert, describe, it } from "@effect/vitest"
-import { Array as Arr, Clock, Duration, Effect, Exit, Order, Schema } from "effect"
+import { DateTime, Array as Arr, Clock, Duration, Effect, Exit, Order, Schema } from "effect"
 import { TestClock } from "effect/testing"
 import {
 	AlertForbiddenError,
@@ -31,7 +31,7 @@ const trackedDbs: TestDb[] = []
 afterEach(() => cleanupTestDbs(trackedDbs))
 
 const iso = Schema.decodeUnknownSync(IsoDateTimeString)
-const at = (ms: number) => iso(new Date(ms).toISOString())
+const at = (ms: number) => iso(DateTime.formatIso(DateTime.makeUnsafe(ms)))
 const orgId = asOrgId("org_maintenance")
 const otherOrgId = asOrgId("org_maintenance_other")
 const userId = asUserId("user_maintenance")

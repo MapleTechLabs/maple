@@ -9,7 +9,7 @@ import { Empty, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from "@m
 import { Icon } from "@maple/views/kit/Icon"
 import { Label } from "@maple/views/kit/Label"
 import { SwitchControl } from "@maple/views/kit/Switch"
-import { Array as Arr, Option, String as Str } from "effect"
+import { Number as Num, Array as Arr, Option, String as Str } from "effect"
 import type { ZoneRow } from "../model/cloudflare/data"
 import type { CloudflareIngestPhase } from "../model/cloudflare/ingest-phase"
 import {
@@ -52,7 +52,10 @@ const ZoneBand = (h: H, zones: ReadonlyArray<ZoneRow>, activeScope: ZoneScope | 
 		segments: [
 			{
 				key: "healthy",
-				count: zones.length - serving5xx - mostly4xx - lowVolume,
+				count: Num.subtract(
+					Num.subtract(Num.subtract(zones.length, serving5xx), mostly4xx),
+					lowVolume,
+				),
 				className: TONE_FILL.ok,
 			},
 			{ key: "mostly 4xx", count: mostly4xx, className: TONE_FILL.warn },
@@ -96,7 +99,11 @@ const WorkerBand = (h: H, rows: ReadonlyArray<WorkerListRow>, activeScope: Worke
 		noun: "Worker",
 		caption: "each Worker by its worst signal: errors, then p99 duration",
 		segments: [
-			{ key: "healthy", count: rows.length - erroring - slow, className: TONE_FILL.ok },
+			{
+				key: "healthy",
+				count: Num.subtract(Num.subtract(rows.length, erroring), slow),
+				className: TONE_FILL.ok,
+			},
 			{ key: "slow", count: slow, className: TONE_FILL.warn },
 			{ key: "erroring", count: erroring, className: TONE_FILL.crit },
 		],

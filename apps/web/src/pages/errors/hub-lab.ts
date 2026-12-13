@@ -3,7 +3,7 @@
 /** The errors hub's lab states: what each one's reads answer and the Model it opens on. */
 import type { V2ErrorIssue } from "@maple/domain/http/v2"
 import { toLoadFailure } from "@maple/views/data/load-failure"
-import { Array as Arr, Effect, String as Str } from "effect"
+import { Number as Num, Array as Arr, Effect, String as Str } from "effect"
 import type { ErrorsSearch } from "../../route/search"
 import type { HubAnswers, HubSeed } from "./hub-fixtures"
 import {
@@ -50,7 +50,7 @@ const worstIssues: ReadonlyArray<V2ErrorIssue> = Arr.map(Arr.range(0, 3), (index
 		service_name: `payments-reconciliation-worker-eu-central-${index}-canary-${LONG}`,
 		exception_type: "UnhandledPromiseRejectionWarningFromDeeplyNestedAsyncGenerator",
 		exception_message: `${Str.repeat(3)("connection to upstream postgres://reconciliation-primary.internal:5432 refused ")}${Str.repeat(8)("0123456789abcdef")}`,
-		occurrence_count: 98_765_432 + index,
+		occurrence_count: Num.sum(98_765_432, index),
 		comment_count: 1_204,
 		open_pull_request_count: 37,
 	}),

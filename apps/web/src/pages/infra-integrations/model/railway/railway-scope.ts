@@ -1,11 +1,11 @@
 import type { RailwayServiceRow } from "@maple/web-data/warehouse/railway-infra"
 import { severityLevel } from "../../../infra/kit/format"
-import { Array as Arr } from "effect"
+import { Number as Num, Array as Arr } from "effect"
 
 export type RailwayScope = "saturated" | "elevated" | "unbounded"
 
 /** Peak use against the service's own limit, 0..1, or NaN when Railway reported no limit. */
-const ofLimit = (peak: number, limit: number) => (limit > 0 ? peak / limit : Number.NaN)
+const ofLimit = (peak: number, limit: number) => (limit > 0 ? Num.divideUnsafe(peak, limit) : Number.NaN)
 
 export interface RailwayRowView extends RailwayServiceRow {
 	readonly cpuOfLimit: number
@@ -22,7 +22,7 @@ export function toView(row: RailwayServiceRow): RailwayRowView {
 		...row,
 		cpuOfLimit,
 		memoryOfLimit,
-		peakOfLimit: finite.length > 0 ? Math.max(...finite) : 0,
+		peakOfLimit: finite.length > 0 ? Num.ReducerMax.combineAll(finite) : 0,
 		displayName: row.serviceName || row.serviceId,
 	}
 }

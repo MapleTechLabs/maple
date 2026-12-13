@@ -8,14 +8,9 @@ import { TONE_FILL } from "@maple/ui/lib/tone"
 import { Icon } from "@maple/views/kit/Icon"
 import { HStack } from "@maple/views/kit/Stack"
 import { StatusDot } from "@maple/views/kit/StatusDot"
-import { Array as Arr, String as Str } from "effect"
+import { Number as Num, Array as Arr, String as Str } from "effect"
 import { drainState, VERCEL_DRAINS } from "../model/vercel/integration/vercel-model"
-import {
-	inScope,
-	type ProjectHealth,
-	problemsFirst,
-	projectHealth,
-} from "../model/vercel/overview-model"
+import { inScope, type ProjectHealth, problemsFirst, projectHealth } from "../model/vercel/overview-model"
 import type { Clock } from "../model/vercel/view-parts"
 import type { TimeSearch } from "../../../kit/view-tabs"
 import type { VercelProjectScope } from "../../../route/search"
@@ -97,8 +92,11 @@ export const Band = <M>(
 	const erroring = count(healths, "erroring")
 	const failed = count(healths, "failedDeploy")
 	const idle = count(healths, "idle")
-	const degraded = count(healths, "slow") + count(healths, "coldStarts")
-	const healthy = rows.length - erroring - failed - degraded - idle
+	const degraded = Num.sum(count(healths, "slow"), count(healths, "coldStarts"))
+	const healthy = Num.subtract(
+		Num.subtract(Num.subtract(Num.subtract(rows.length, erroring), failed), degraded),
+		idle,
+	)
 	return FleetBand<VercelProjectScope, M>(h, {
 		total: rows.length,
 		noun: "project",

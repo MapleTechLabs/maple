@@ -1,5 +1,5 @@
 import { WORLD_OPS_MAX, WorldDocument, WorldEntity, WorldOp } from "@maple/domain/http"
-import { Option, Result, Schema, Array as Arr } from "effect"
+import { Number as Num, Option, Result, Schema, Array as Arr } from "effect"
 import { defineMessageUnion } from "@maple/views/data/tagged-union"
 import { LoadFailure } from "@maple/views/data/load-failure"
 import * as ToggleGroup from "@maple/views/kit/toggle-group.helpers"
@@ -298,7 +298,7 @@ export const update = (model: Model, message: Message): Step =>
 		}),
 		ClickedTraffic: ({ isFlowing }) => ({ model: { ...model, traffic: !isFlowing } }),
 		ClickedCamera: ({ action }) => ({
-			model: { ...model, command: { action, serial: model.command.serial + 1 } },
+			model: { ...model, command: { action, serial: Num.increment(model.command.serial) } },
 		}),
 		PickedNode: ({ nodeId }) => ({ model, outMessage: OutMessage.Selected({ nodeId }) }),
 		FailedScene: () => ({ model: { ...model, flight: null, isFailed: true } }),
@@ -365,7 +365,7 @@ const flush = (model: Model): Step => {
 	const ops = outstandingOps(model.world.value)
 	if (model.worldState !== "ready" || model.isSaving || model.isSaveFailed || ops.length === 0)
 		return { model }
-	const batch = model.batch + 1
+	const batch = Num.increment(model.batch)
 	return {
 		model: { ...model, isSaving: true, batch },
 		outMessage: OutMessage.SavedWorldOps({ batch, ops: Arr.take(ops, WORLD_OPS_MAX) }),

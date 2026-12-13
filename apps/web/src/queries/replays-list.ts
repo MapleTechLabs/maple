@@ -7,7 +7,7 @@
 import { Query } from "effect/ui"
 import { LoadFailure } from "@maple/views/data/load-failure"
 import { getReplaysFacets, listReplays } from "@maple/web-data/warehouse/replays"
-import { Array as Arr, Clock, Effect, Option, Schema } from "effect"
+import { Number as Num, Array as Arr, Clock, Effect, Option, Schema } from "effect"
 import { resolveWindow, TimeWindow } from "../data/time-range"
 import { SessionRow } from "../pages/replays/session-row"
 import { ReplaysSearch } from "../route/search"
@@ -106,7 +106,7 @@ export const nextReplaysCursor = (
 	lastPage: ReplaysPage,
 	allPages: ReadonlyArray<ReplaysPage>,
 ): Option.Option<string> => {
-	const rows = Arr.reduce(allPages, 0, (sum, page) => sum + page.rows.length)
+	const rows = Arr.reduce(allPages, 0, (sum, page) => Num.sum(sum, page.rows.length))
 	const cursor = lastPage.nextCursor
 	if (!lastPage.hasMore || cursor === null || rows >= MAX_RETAINED_REPLAYS) return Option.none()
 	const earlier = Arr.dropRight(allPages, 1)

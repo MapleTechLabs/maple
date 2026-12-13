@@ -26,13 +26,13 @@ import {
 	vendorCaveat,
 	vendorConfigs,
 } from "../../lib/vendor-pricing"
-import { Array as Arr, String as Str } from "effect"
+import { DateTime, Number as Num, Array as Arr, String as Str } from "effect"
 
 export const getStaticPaths: GetStaticPaths = () =>
 	Arr.map(competitors, (competitor) => ({ params: { slug: competitor.slug }, props: { competitor } }))
 
 const monthLabel = (checked: string) =>
-	new Date(`${checked}-15T00:00:00Z`).toLocaleDateString("en-US", {
+	DateTime.toDateUtc(DateTime.makeUnsafe(`${checked}-15T00:00:00Z`)).toLocaleDateString("en-US", {
 		month: "long",
 		year: "numeric",
 		timeZone: "UTC",
@@ -58,7 +58,7 @@ export const GET = ({ props, site }: Pick<APIContext<{ competitor: Competitor }>
 			(row) => [
 				cell(row.topic()),
 				cell(row.maple()),
-				cell(row.competitor()) + (row.source !== undefined ? ` [${row.source + 1}]` : ""),
+				`${cell(row.competitor())}${row.source !== undefined ? ` [${Num.increment(row.source)}]` : ""}`,
 				edgeLabel(row.edge),
 			],
 		)
@@ -98,7 +98,7 @@ export const GET = ({ props, site }: Pick<APIContext<{ competitor: Competitor }>
 	const config = vendorConfigs[competitor.vendor]
 	const maple = estimateMaple(competitor.vendor, values)
 	const theirs = estimateVendor(competitor.vendor, values)
-	const delta = theirs.total - maple.total
+	const delta = Num.subtract(theirs.total, maple.total)
 	const receipt = (label: string, estimate: typeof maple) =>
 		table(
 			[label, "Amount"],
@@ -128,7 +128,10 @@ export const GET = ({ props, site }: Pick<APIContext<{ competitor: Competitor }>
 		`## ${m.cmp_migration_title({ name })}`,
 		m.cmp_migration_lede(),
 		Arr.join(
-			Arr.map(competitor.migration, (step, i) => `${i + 1}. **${step.title()}** ${step.body()}`),
+			Arr.map(
+				competitor.migration,
+				(step, i) => `${Num.increment(i)}. **${step.title()}** ${step.body()}`,
+			),
 			"\n",
 		),
 		`\`\`\`yaml\n# otel-collector.yaml. ${m.cmp_migration_diff_caption()}\n${competitor.migrationDiff}\n\`\`\``,
@@ -146,7 +149,7 @@ export const GET = ({ props, site }: Pick<APIContext<{ competitor: Competitor }>
 			Arr.map(
 				competitor.sources,
 				(s, i) =>
-					`${i + 1}. [${s.label}](${s.url}), ${m.cmp_sources_checked({ date: monthLabel(s.checked) })}`,
+					`${Num.increment(i)}. [${s.label}](${s.url}), ${m.cmp_sources_checked({ date: monthLabel(s.checked) })}`,
 			),
 			"\n",
 		),

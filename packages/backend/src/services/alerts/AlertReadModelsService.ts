@@ -41,7 +41,17 @@ import {
 	type AlertIncidentRow,
 } from "@maple/db/tables"
 import type { UserId } from "@maple/primitives"
-import { Array as Arr, Context, DateTime, Duration, Effect, Layer, Option, Schema } from "effect"
+import {
+	Number as Num,
+	Array as Arr,
+	Context,
+	DateTime,
+	Duration,
+	Effect,
+	Layer,
+	Option,
+	Schema,
+} from "effect"
 import { Database } from "@maple/backend/platform/DatabaseLive"
 import { makeDbExecute } from "@maple/backend/platform/db-execute"
 import { makePersistenceError } from "./alert-persistence"
@@ -180,7 +190,7 @@ const decodeAlertIncidentAckSource = Schema.decodeUnknownOption(AlertIncidentAck
 type IsoDateTimeValue = typeof AlertDestinationDocument.fields.createdAt.Type
 
 const toIso = (value: number | null | undefined): IsoDateTimeValue | null =>
-	value == null ? null : decodeIsoDateTimeStringSync(new Date(value).toISOString())
+	value == null ? null : decodeIsoDateTimeStringSync(DateTime.formatIso(DateTime.makeUnsafe(value)))
 
 const makeValidationError = (message: string) => new AlertValidationError({ message, details: [] })
 
@@ -197,8 +207,12 @@ export const rowToIncidentDocument = (row: AlertIncidentRow) =>
 		comparator: decodeAlertComparatorSync(row.comparator),
 		threshold: row.threshold,
 		thresholdUpper: row.thresholdUpper,
-		firstTriggeredAt: decodeIsoDateTimeStringSync(new Date(row.firstTriggeredAt).toISOString()),
-		lastTriggeredAt: decodeIsoDateTimeStringSync(new Date(row.lastTriggeredAt).toISOString()),
+		firstTriggeredAt: decodeIsoDateTimeStringSync(
+			DateTime.formatIso(DateTime.makeUnsafe(row.firstTriggeredAt)),
+		),
+		lastTriggeredAt: decodeIsoDateTimeStringSync(
+			DateTime.formatIso(DateTime.makeUnsafe(row.lastTriggeredAt)),
+		),
 		resolvedAt: toIso(row.resolvedAt),
 		lastObservedValue: row.lastObservedValue,
 		lastSampleCount: row.lastSampleCount,
@@ -416,7 +430,7 @@ export class AlertReadModelsService extends Context.Service<
 
 			const clamp = (n: number | undefined, min: number, max: number, fallback: number) => {
 				if (n == null || Number.isNaN(n)) return fallback
-				return Math.min(max, Math.max(min, Math.trunc(n)))
+				return Num.ReducerMin.combine(max, Num.ReducerMax.combine(min, Math.trunc(n)))
 			}
 			const limit = clamp(options.limit, 1, 2000, 500)
 
@@ -475,7 +489,7 @@ export class AlertReadModelsService extends Context.Service<
 					? [explicitSince]
 					: Option.match(reachesCreation, {
 							onNone: () => windows,
-							onSome: (index) => Arr.take(windows, index + 1),
+							onSome: (index) => Arr.take(windows, Num.increment(index)),
 						})
 			const rows = yield* firstFullPage(sinces, limit, readSince)
 
@@ -551,7 +565,7 @@ export class AlertReadModelsService extends Context.Service<
 
 			const since = optionalInstant(options.since)
 			const until = optionalInstant(options.until)
-			const maxRangeMs = 365 * 24 * 60 * 60 * 1000
+			const maxRangeMs = Num.multiply(Num.multiply(Num.multiply(Num.multiply(365, 24), 60), 60), 1000)
 			const rangeMs =
 				since != null && until != null
 					? Duration.toMillis(DateTime.distance(since, until))
@@ -564,7 +578,13 @@ export class AlertReadModelsService extends Context.Service<
 
 			// At most 720 time buckets; minute alignment keeps the boundaries
 			// stable across refreshes and matches alert evaluation granularity.
-			const bucketSeconds = Math.max(1, Math.ceil(rangeMs / 1000 / 720 / 60)) * 60
+			const bucketSeconds = Num.multiply(
+				Num.ReducerMax.combine(
+					1,
+					Math.ceil(Num.divideUnsafe(Num.divideUnsafe(Num.divideUnsafe(rangeMs, 1000), 720), 60)),
+				),
+				60,
+			)
 			const tenant = systemTenant(orgId, ALERTING_SYSTEM_USER_ID)
 			const groupRows = yield* warehouse.compiledQuery(
 				tenant,
@@ -605,12 +625,12 @@ export class AlertReadModelsService extends Context.Service<
 				points,
 				{ total: 0, breached: 0, healthy: 0, skipped: 0, error: 0, transitions: 0 },
 				(acc, point) => ({
-					total: acc.total + point.totalCount,
-					breached: acc.breached + point.breachedCount,
-					healthy: acc.healthy + point.healthyCount,
-					skipped: acc.skipped + point.skippedCount,
-					error: acc.error + point.errorCount,
-					transitions: acc.transitions + point.transitionCount,
+					total: Num.sum(acc.total, point.totalCount),
+					breached: Num.sum(acc.breached, point.breachedCount),
+					healthy: Num.sum(acc.healthy, point.healthyCount),
+					skipped: Num.sum(acc.skipped, point.skippedCount),
+					error: Num.sum(acc.error, point.errorCount),
+					transitions: Num.sum(acc.transitions, point.transitionCount),
 				}),
 			)
 			return { bucketSeconds, topGroupKeys, points, totals } satisfies AlertChecksSummary
@@ -663,7 +683,9 @@ export class AlertReadModelsService extends Context.Service<
 					eventType: decodeAlertEventTypeSync(row.eventType),
 					attemptNumber: row.attemptNumber,
 					status: decodeAlertDeliveryStatusSync(row.status),
-					scheduledAt: decodeIsoDateTimeStringSync(new Date(row.scheduledAt).toISOString()),
+					scheduledAt: decodeIsoDateTimeStringSync(
+						DateTime.formatIso(DateTime.makeUnsafe(row.scheduledAt)),
+					),
 					attemptedAt: toIso(row.attemptedAt),
 					providerMessage: row.providerMessage,
 					providerReference: row.providerReference,

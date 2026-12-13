@@ -1,4 +1,5 @@
 import {
+	Number as Num,
 	Array as Arr,
 	Clock,
 	Effect,
@@ -81,9 +82,9 @@ const decodeSpanId = Schema.decodeUnknownOption(SpanId)
 const DEFAULT_RANGE_HOURS = 1
 /** How far below a hint the trace index is searched when the hint misses. */
 const HINT_LOOKBACK_SLACK_HOURS = 24
-const HOUR_MS = 60 * 60 * 1000
+const HOUR_MS = Num.multiply(Num.multiply(60, 60), 1000)
 /** How far either side of a hinted window the index is checked for more of the trace. */
-const HINT_CHECK_REACH_MS = 24 * HOUR_MS
+const HINT_CHECK_REACH_MS = Num.multiply(24, HOUR_MS)
 /** Below this a weight reads as "1 in 1": the span counts as unsampled. */
 export const MIN_SAMPLED_RATE = 1.005
 // The wider read and the span count are extras: they share what is left of this budget, so a
@@ -96,8 +97,8 @@ interface QueryRange {
 }
 
 const windowAround = (centerMs: number, halfWidthHours: number): QueryRange => ({
-	start_time: formatWarehouseDateTime(centerMs - halfWidthHours * HOUR_MS),
-	end_time: formatWarehouseDateTime(centerMs + halfWidthHours * HOUR_MS),
+	start_time: formatWarehouseDateTime(Num.subtract(centerMs, Num.multiply(halfWidthHours, HOUR_MS))),
+	end_time: formatWarehouseDateTime(Num.sum(centerMs, Num.multiply(halfWidthHours, HOUR_MS))),
 })
 
 const queryRangeToScan = (range: QueryRange) => ({ startTime: range.start_time, endTime: range.end_time })
@@ -173,9 +174,9 @@ export const inspectTrace = Effect.fn("Observability.inspectTrace")(function* (
 	const rangeHours = options?.rangeHours ?? DEFAULT_RANGE_HOURS
 	const hintMs = options?.timestampHint?.getTime()
 	const widenedHours = options?.widenedLookbackHours ?? TRACE_LOOKUP_MAX_HOURS
-	const oldestMs = Math.min(
-		nowMs - widenedHours * HOUR_MS,
-		hintMs === undefined ? nowMs : hintMs - HINT_LOOKBACK_SLACK_HOURS * HOUR_MS,
+	const oldestMs = Num.ReducerMin.combine(
+		Num.subtract(nowMs, Num.multiply(widenedHours, HOUR_MS)),
+		hintMs === undefined ? nowMs : Num.subtract(hintMs, Num.multiply(HINT_LOOKBACK_SLACK_HOURS, HOUR_MS)),
 	)
 	const probed = { startTime: formatWarehouseDateTime(oldestMs), endTime: formatWarehouseDateTime(nowMs) }
 	yield* Effect.annotateCurrentSpan(
@@ -201,8 +202,12 @@ export const inspectTrace = Effect.fn("Observability.inspectTrace")(function* (
 				case "Found":
 					return read(
 						{
-							start_time: formatWarehouseDateTime(found.bounds.startMs - rangeHours * HOUR_MS),
-							end_time: formatWarehouseDateTime(found.bounds.endMs + rangeHours * HOUR_MS),
+							start_time: formatWarehouseDateTime(
+								Num.subtract(found.bounds.startMs, Num.multiply(rangeHours, HOUR_MS)),
+							),
+							end_time: formatWarehouseDateTime(
+								Num.sum(found.bounds.endMs, Num.multiply(rangeHours, HOUR_MS)),
+							),
 						},
 						widened,
 					)
@@ -216,7 +221,10 @@ export const inspectTrace = Effect.fn("Observability.inspectTrace")(function* (
 		const startMs = parseWarehouseDateTime(range.start_time)
 		const endMs = parseWarehouseDateTime(range.end_time)
 		const hinted = { startMs, endMs }
-		const reach = { startMs: startMs - HINT_CHECK_REACH_MS, endMs: endMs + HINT_CHECK_REACH_MS }
+		const reach = {
+			startMs: Num.subtract(startMs, HINT_CHECK_REACH_MS),
+			endMs: Num.sum(endMs, HINT_CHECK_REACH_MS),
+		}
 		const fits = (bounds: TraceBounds) => bounds.startMs >= startMs && bounds.endMs <= endMs
 		return traceBoundsWithin(traceId, reach).pipe(
 			Effect.flatMap(({ bounds, checked }) =>
@@ -234,10 +242,16 @@ export const inspectTrace = Effect.fn("Observability.inspectTrace")(function* (
 					(past) => ({
 						range: Option.map(past, (whole): QueryRange => ({
 							start_time: formatWarehouseDateTime(
-								Math.min(startMs, whole.startMs - rangeHours * HOUR_MS),
+								Num.ReducerMin.combine(
+									startMs,
+									Num.subtract(whole.startMs, Num.multiply(rangeHours, HOUR_MS)),
+								),
 							),
 							end_time: formatWarehouseDateTime(
-								Math.max(endMs, whole.endMs + rangeHours * HOUR_MS),
+								Num.ReducerMax.combine(
+									endMs,
+									Num.sum(whole.endMs, Num.multiply(rangeHours, HOUR_MS)),
+								),
 							),
 						})),
 						checked,
@@ -253,7 +267,9 @@ export const inspectTrace = Effect.fn("Observability.inspectTrace")(function* (
 	const withinBudget = <A, E, R>(extra: Effect.Effect<Option.Option<A>, E, R>, step: string) =>
 		Effect.flatMap(Clock.currentTimeMillis, (currentMs) =>
 			extra.pipe(
-				Effect.timeoutOption(Math.max(0, nowMs + EXTRAS_DEADLINE_MS - currentMs)),
+				Effect.timeoutOption(
+					Num.ReducerMax.combine(0, Num.subtract(Num.sum(nowMs, EXTRAS_DEADLINE_MS), currentMs)),
+				),
 				Effect.tap((answer) =>
 					Option.isNone(answer) ? Effect.logWarning(`${step} ran out of time`) : Effect.void,
 				),

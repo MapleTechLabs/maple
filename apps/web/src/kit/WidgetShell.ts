@@ -11,7 +11,7 @@ import { HStack } from "@maple/views/kit/Stack"
 import { Swatch } from "@maple/views/kit/Swatch"
 import { TextLink } from "@maple/views/kit/TextLink"
 import { Typography } from "@maple/views/kit/Typography"
-import { Array as Arr } from "effect"
+import { Number as Num, Array as Arr } from "effect"
 
 // A read-only widget shell (Effect UI), as `page/kit/widget-shell`: title, hint, hoisted legend
 // chips, headline value, content and footer.
@@ -25,7 +25,7 @@ const HeaderLegend = <M>(
 ): ReadonlyArray<View.Content<M>> => {
 	if (items.length < 2) return []
 	const visible = Arr.take(items, MAX_HEADER_ITEMS)
-	const overflow = items.length - visible.length
+	const overflow = Num.subtract(items.length, visible.length)
 	return [
 		h.div
 			.class(

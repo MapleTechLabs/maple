@@ -8,6 +8,7 @@ import {
 	SupportChannelUnavailableError,
 } from "@maple/domain/support-channel"
 import {
+	Number as Num,
 	Array as Arr,
 	Clock,
 	Context,
@@ -50,15 +51,15 @@ export const supportChannelName = (orgName: string | null, orgId: string, attemp
 		),
 	)
 	const base = `maple-${slug.length > 0 ? slug : Str.replace(/[^a-z0-9_-]+/g, "")(Str.toLowerCase(orgId))}`
-	const suffix = attempt === 0 ? "" : `-${attempt + 1}`
-	return `${Str.replace(/-$/, "")(Str.slice(0, 80 - suffix.length)(base))}${suffix}`
+	const suffix = attempt === 0 ? "" : `-${Num.increment(attempt)}`
+	return `${Str.replace(/-$/, "")(Str.slice(0, Num.subtract(80, suffix.length))(base))}${suffix}`
 }
 
 /** How long a creation may sit unfinished before another request may take it over. */
-export const CREATE_LEASE_MS = 2 * 60 * 1000
+export const CREATE_LEASE_MS = Num.multiply(Num.multiply(2, 60), 1000)
 
 /** Upper bound on the Slack side of creation; must stay well under the lease. */
-const CREATE_TIMEOUT_MS = 60 * 1000
+const CREATE_TIMEOUT_MS = Num.multiply(60, 1000)
 
 /** `name_taken` retries before giving up; each adds a numeric suffix. */
 const MAX_NAME_ATTEMPTS = 5
@@ -201,7 +202,7 @@ const make = Effect.gen(function* () {
 					.where(($) => [
 						$.orgId.eq(orgId),
 						$.slackChannelId.isNull(),
-						PG.or($.reservedAt.isNull(), $.reservedAt.lt(now - CREATE_LEASE_MS)),
+						PG.or($.reservedAt.isNull(), $.reservedAt.lt(Num.subtract(now, CREATE_LEASE_MS))),
 					])
 					.returning("orgId"),
 			),
@@ -256,10 +257,11 @@ const make = Effect.gen(function* () {
 						(channel) => channel.name === name && channel.creator === botUserId,
 					)
 					const next = response.response_metadata?.next_cursor ?? ""
-					const more = Option.isNone(found) && next !== "" && page + 1 < MAX_CHANNEL_PAGES
+					const more =
+						Option.isNone(found) && next !== "" && Num.increment(page) < MAX_CHANNEL_PAGES
 					return [
 						Option.toArray(found),
-						more ? Option.some({ page: page + 1, cursor: next }) : Option.none(),
+						more ? Option.some({ page: Num.increment(page), cursor: next }) : Option.none(),
 					] as const
 				}),
 			)

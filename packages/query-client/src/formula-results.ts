@@ -1,4 +1,4 @@
-import { Array as Arr, Record as Rec, String as Str } from "effect"
+import { Number as Num, Array as Arr, Record as Rec, String as Str } from "effect"
 // Pure formula evaluation over query-builder timeseries results. Lives in
 // @maple/query-engine (no React/DOM deps) so both the web renderer and the
 // server-side widget inspector evaluate `formulas[]` identically — keeping the
@@ -191,7 +191,7 @@ function compileFormula(expression: string): {
 			}
 
 			while (operatorStack.length > 0) {
-				const top = operatorStack[operatorStack.length - 1]
+				const top = operatorStack[Num.decrement(operatorStack.length)]
 				if (top === undefined) break
 				if (top.type === "unary") {
 					emitTop()
@@ -287,17 +287,17 @@ function evaluateCompiledFormula(
 		const left = stack.pop() ?? 0
 
 		if (token.value === "+") {
-			stack.push(left + right)
+			stack.push(Num.sum(left, right))
 			continue
 		}
 
 		if (token.value === "-") {
-			stack.push(left - right)
+			stack.push(Num.subtract(left, right))
 			continue
 		}
 
 		if (token.value === "*") {
-			stack.push(left * right)
+			stack.push(Num.multiply(left, right))
 			continue
 		}
 
@@ -309,7 +309,7 @@ function evaluateCompiledFormula(
 			}
 		}
 
-		stack.push(left / right)
+		stack.push(Num.divideUnsafe(left, right))
 	}
 
 	const [value] = stack
@@ -332,10 +332,8 @@ function aggregateByBucket(points: TimeseriesPoint[]): Map<string, number> {
 			continue
 		}
 
-		const total = Arr.reduce(
-			Rec.values(point.series),
-			0,
-			(sum, value) => sum + (Number.isFinite(value) ? value : 0),
+		const total = Arr.reduce(Rec.values(point.series), 0, (sum, value) =>
+			Num.sum(sum, Number.isFinite(value) ? value : 0),
 		)
 		aggregated.set(point.bucket, total)
 	}
@@ -374,7 +372,7 @@ function formatBucketWarning(reason: string, buckets: string[]): string {
 	const sample = buckets.slice(0, WARNING_BUCKET_SAMPLE_SIZE)
 	const suffix =
 		buckets.length > WARNING_BUCKET_SAMPLE_SIZE
-			? ` (examples: ${Arr.join(sample, ", ")}, +${buckets.length - sample.length} more)`
+			? ` (examples: ${Arr.join(sample, ", ")}, +${Num.subtract(buckets.length, sample.length)} more)`
 			: ` (bucket${sample.length === 1 ? "" : "s"}: ${Arr.join(sample, ", ")})`
 
 	return `Skipped ${buckets.length} ${buckets.length === 1 ? "bucket" : "buckets"} due to ${reason}${suffix}`

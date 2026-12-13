@@ -3,7 +3,7 @@
  * replaces. Set BENCH_ORG and BENCH_SERVICE to a busy service; windows end at BENCH_END
  * (`YYYY-MM-DD HH:MM:SS`, default now) so the splice edges are partial minutes and hours.
  */
-import { Effect, Array as Arr, String as Str } from "effect"
+import { DateTime, Number as Num, Effect, Array as Arr, String as Str } from "effect"
 import * as CH from "@maple/query-engine/ch"
 import * as Datasources from "@maple/domain/tinybird/datasources"
 import * as E from "@maple-dev/effect-orm/expr"
@@ -19,10 +19,12 @@ const SERVICES = Arr.filter(Str.split(",")(process.env.BENCH_SERVICES ?? SERVICE
 const DAY_MS = 86_400_000
 const HOUR_MS = 3_600_000
 
-const END_MS = process.env.BENCH_END ? parseWarehouseDateTime(process.env.BENCH_END) : Date.now()
+const END_MS = process.env.BENCH_END
+	? parseWarehouseDateTime(process.env.BENCH_END)
+	: DateTime.nowUnsafe().epochMilliseconds
 const window = (spanMs: number) => ({
 	orgId: ORG,
-	startTime: formatWarehouseDateTime(END_MS - spanMs),
+	startTime: formatWarehouseDateTime(Num.subtract(END_MS, spanMs)),
 	endTime: formatWarehouseDateTime(END_MS),
 })
 
@@ -34,7 +36,7 @@ const totals = (id: string, sli: SloSli) =>
 	Bench.query({
 		id,
 		inputs: {
-			...window(30 * DAY_MS),
+			...window(Num.multiply(30, DAY_MS)),
 			sli: sli._tag === "latency" ? `latency-${sli.thresholdMs}` : sli._tag,
 		},
 		compile: ({ orgId, startTime, endTime }) =>
@@ -64,7 +66,7 @@ const burnBatch = (id: string, spanMs: number) =>
 const totalsBatch = (id: string) =>
 	Bench.query({
 		id,
-		inputs: window(30 * DAY_MS),
+		inputs: window(Num.multiply(30, DAY_MS)),
 		compile: (inputs) =>
 			CH.compile(CH.sloTotalsByServiceQuery({ serviceNames: SERVICES, sli: AVAILABILITY }), inputs),
 		results: "unordered",
@@ -73,7 +75,7 @@ const totalsBatch = (id: string) =>
 /** What the splice replaces: one scan of every entry-point span in the window. */
 const flatScan = Bench.query({
 	id: "baseline/30d/flat-scan-availability",
-	inputs: window(30 * DAY_MS),
+	inputs: window(Num.multiply(30, DAY_MS)),
 	compile: (inputs) =>
 		CH.compile(
 			CH.from(Datasources.serviceOverviewSpans)
@@ -100,13 +102,13 @@ export default Bench.defineSuite({
 		[
 			totals("totals/30d/availability", AVAILABILITY),
 			totals("totals/30d/latency-500ms", LATENCY_500),
-			buckets("burn/6h/minute-60s", "minute", 60, 6 * HOUR_MS),
-			buckets("burn/24h/minute-60s", "minute", 60, 24 * HOUR_MS),
+			buckets("burn/6h/minute-60s", "minute", 60, Num.multiply(6, HOUR_MS)),
+			buckets("burn/24h/minute-60s", "minute", 60, Num.multiply(24, HOUR_MS)),
 			// The lookback before the slow tier, for comparison with the one that runs now.
-			burnBatch("alert-tick/burn-batch/6h", 6 * HOUR_MS),
-			burnBatch("alert-tick/burn-batch/24h", 24 * HOUR_MS),
+			burnBatch("alert-tick/burn-batch/6h", Num.multiply(6, HOUR_MS)),
+			burnBatch("alert-tick/burn-batch/24h", Num.multiply(24, HOUR_MS)),
 			totalsBatch("alert-tick/totals-batch/30d"),
-			buckets("history/60d/hour-3600s", "hour", 3600, 60 * DAY_MS),
+			buckets("history/60d/hour-3600s", "hour", 3600, Num.multiply(60, DAY_MS)),
 			flatScan,
 		],
 		// `defineSuite` takes one error type; a compile failure is a broken suite.

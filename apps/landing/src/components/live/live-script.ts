@@ -2,7 +2,7 @@
 // @effect-diagnostics experimentalApiUsage:off
 import { Mount, type View } from "effect/ui"
 import type { Html } from "effect/ui/html"
-import { Effect, Queue, Schema, Stream, Array as Arr } from "effect"
+import { Number as Num, Effect, Queue, Schema, Stream, Array as Arr } from "effect"
 
 /**
  * What the scripted chart frames share: the clock their example data moves on, the noise it is
@@ -34,12 +34,12 @@ export const RunClock = Mount.makeStream(
 								clock.frame = 0
 								// A frame left on screen for minutes has told its story: it rests.
 								if (!clock.onScreen || clock.spentMs >= forMs) return
-								const byMs = clock.last === 0 ? 0 : now - clock.last
+								const byMs = clock.last === 0 ? 0 : Num.subtract(now, clock.last)
 								if (clock.last === 0 || byMs >= everyMs) {
 									clock.last = now
 									if (byMs > 0) {
-										const passed = Math.min(LONGEST_FRAME_MS, byMs)
-										clock.spentMs += passed
+										const passed = Num.ReducerMin.combine(LONGEST_FRAME_MS, byMs)
+										clock.spentMs = Num.sum(clock.spentMs, passed)
 										Queue.offerUnsafe(queue, passed)
 									}
 								}
@@ -70,8 +70,11 @@ const HALF_LIFE_MS = 90
 
 /** `shown` a frame closer to `target`: fast at first, settling, the same at any frame rate. */
 export const follow = (shown: number, target: number, byMs: number): number => {
-	const next = target - (target - shown) * 0.5 ** (byMs / HALF_LIFE_MS)
-	return Math.abs(target - next) < 0.01 ? target : next
+	const next = Num.subtract(
+		target,
+		Num.multiply(Num.subtract(target, shown), 0.5 ** Num.divideUnsafe(byMs, HALF_LIFE_MS)),
+	)
+	return Math.abs(Num.subtract(target, next)) < 0.01 ? target : next
 }
 
 /**
@@ -79,19 +82,23 @@ export const follow = (shown: number, target: number, byMs: number): number => {
  * so arrivals bunch and pause the way traffic does.
  */
 export const gapMs = (index: number, quick: number, slow: number): number =>
-	quick + noise(index + 7) ** 2 * (slow - quick)
+	Num.sum(quick, Num.multiply(noise(Num.sum(index, 7)) ** 2, Num.subtract(slow, quick)))
 
 /** The same value for the same seed, in [0, 1): the server and the browser draw one frame. */
 export const noise = (seed: number): number => {
-	const x = Math.sin(seed * 9301 + 49297) * 233280
-	return x - Math.floor(x)
+	const x = Num.multiply(Math.sin(Num.sum(Num.multiply(seed, 9301), 49297)), 233280)
+	return Num.subtract(x, Math.floor(x))
 }
 
 /** `values` as a path across a 100 by 100 box, `max` at the top. */
 const linePath = (values: ReadonlyArray<number>, max: number): string =>
 	Arr.map(values, (value, index) => {
-		const x = values.length < 2 ? 0 : (index / (values.length - 1)) * 100
-		const y = 100 - (value / Math.max(1, max)) * 100
+		const x =
+			values.length < 2 ? 0 : Num.multiply(Num.divideUnsafe(index, Num.decrement(values.length)), 100)
+		const y = Num.subtract(
+			100,
+			Num.multiply(Num.divideUnsafe(value, Num.ReducerMax.combine(1, max)), 100),
+		)
 		return `${index === 0 ? "M" : "L"}${x.toFixed(2)} ${y.toFixed(2)}`
 	}).join(" ")
 
@@ -104,7 +111,10 @@ export const LinePreview = <M>(
 	lines: ReadonlyArray<Readonly<{ values: ReadonlyArray<number>; color: string }>>,
 	className: string,
 ) => {
-	const max = Math.max(1, ...Arr.flatMap(lines, (line) => line.values)) * 1.1
+	const max = Num.multiply(
+		Num.ReducerMax.combineAll([1, ...Arr.flatMap(lines, (line) => line.values)]),
+		1.1,
+	)
 	return h.svg
 		.attrs({
 			"aria-hidden": "true",

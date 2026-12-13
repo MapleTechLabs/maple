@@ -19,7 +19,7 @@ import {
 	organizationRegionsFrom,
 	organizationServedIn,
 } from "@maple/domain/organization-regions"
-import { Clock, Context, Effect, Fiber, HashMap, Layer, Option, Ref, Schema } from "effect"
+import { Number as Num, Clock, Context, Effect, Fiber, HashMap, Layer, Option, Ref, Schema } from "effect"
 import { Env } from "@maple/backend/platform/Env"
 import type { ClerkRequestError } from "@maple/auth"
 import { clerkModeApi } from "@maple/auth"
@@ -29,7 +29,7 @@ import { clerkModeApi } from "@maple/auth"
  * enforced where the choice is written), so long reuse is safe. At a minute for both tiers, about
  * one region read in seven still went to Clerk (2026-11).
  */
-const SETTLED_TTL_MS = { isolate: 10 * 60_000, edge: 60 * 60_000 } as const
+const SETTLED_TTL_MS = { isolate: Num.multiply(10, 60_000), edge: Num.multiply(60, 60_000) } as const
 /**
  * An organization still inside its choice window may pick EU in onboarding, after which this
  * instance must stop serving it. Short enough to close that window.
@@ -90,7 +90,7 @@ const answer = (entry: RegionRead, layer: RegionAnswer["layer"]): RegionAnswer =
 // The TTL is picked as of the read: an entry read while the choice window was open must not
 // become a settled answer when the window closes.
 const isFresh = (entry: RegionRead, nowMs: number, tier: Tier): boolean =>
-	nowMs - entry.readAtMs < regionTtlMs(entry, entry.readAtMs, tier)
+	Num.subtract(nowMs, entry.readAtMs) < regionTtlMs(entry, entry.readAtMs, tier)
 
 /** An answer this isolate holds, and since when: an edge hit counts from when it arrived here. */
 interface Held {
@@ -101,7 +101,7 @@ interface Held {
 /** Within the isolate tier from arrival, and never past the answer's own edge age. */
 const isHeldFresh = (held: Held, nowMs: number): boolean =>
 	isFresh(held.entry, nowMs, "edge") &&
-	nowMs - held.heldAtMs < regionTtlMs(held.entry, held.entry.readAtMs, "isolate")
+	Num.subtract(nowMs, held.heldAtMs) < regionTtlMs(held.entry, held.entry.readAtMs, "isolate")
 
 /** The organization fields a region decision needs, as the directory returns them. */
 export interface DirectoryOrganization {
@@ -206,7 +206,12 @@ export const makeOrganizationRegionService = Effect.fnUntraced(function* (
 									REGIONS_CACHE_BUCKET,
 									orgId,
 									entry.value,
-									Math.ceil(regionTtlMs(entry.value, entry.value.readAtMs, "edge") / 1000),
+									Math.ceil(
+										Num.divideUnsafe(
+											regionTtlMs(entry.value, entry.value.readAtMs, "edge"),
+											1000,
+										),
+									),
 								)
 								.pipe(
 									Effect.catch((error) =>
@@ -298,7 +303,8 @@ export const makeOrganizationRegionService = Effect.fnUntraced(function* (
 				HashMap.get(state.running, orgId),
 				(entry) => entry.id === leader.id,
 			)
-			const expired = (yield* Clock.currentTimeMillis) - leader.startedAtMs >= FOLLOWER_WAIT_MS
+			const currentTimeMs = yield* Clock.currentTimeMillis
+			const expired = Num.subtract(currentTimeMs, leader.startedAtMs) >= FOLLOWER_WAIT_MS
 			if (!running || expired) return Option.none()
 			yield* Effect.sleep(FOLLOWER_POLL_MS)
 			return yield* awaitLeader(orgId, leader)
@@ -337,12 +343,12 @@ export const makeOrganizationRegionService = Effect.fnUntraced(function* (
 			yield* Effect.annotateCurrentSpan({ "cache.hit": true, "cache.layer": "isolate" })
 			return found(local.value.entry.metadata)
 		}
-		const id = yield* Ref.updateAndGet(readIds, (n) => n + 1)
+		const id = yield* Ref.updateAndGet(readIds, (n) => Num.increment(n))
 		// Claim the read, or learn which read is already running. No yield between check and set.
 		const leader = yield* Ref.modify(coalescing, (state) => {
 			const current = Option.filter(
 				HashMap.get(state.running, orgId),
-				(entry) => nowMs - entry.startedAtMs < FOLLOWER_WAIT_MS,
+				(entry) => Num.subtract(nowMs, entry.startedAtMs) < FOLLOWER_WAIT_MS,
 			)
 			return Option.isSome(current)
 				? [current, state]
@@ -399,7 +405,7 @@ export const makeOrganizationRegionService = Effect.fnUntraced(function* (
 	const forget: OrganizationRegionServiceApi["forget"] = Effect.fn("OrganizationRegionService.forget")(
 		function* (orgId) {
 			yield* Ref.update(generations, (map) =>
-				HashMap.set(map, orgId, Option.getOrElse(HashMap.get(map, orgId), () => 0) + 1),
+				HashMap.set(map, orgId, Num.increment(Option.getOrElse(HashMap.get(map, orgId), () => 0))),
 			)
 			yield* Ref.update(remembered, HashMap.remove(orgId))
 			// A read started before the write must not hand its answer to anyone after it.

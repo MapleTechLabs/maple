@@ -1,6 +1,6 @@
 import { HttpApiEndpoint, HttpApiGroup } from "effect/http-api"
 import { ServiceIdentity } from "../service-identity"
-import { Effect, Schema, String as Str } from "effect"
+import { DateTime as DT, Effect, Option, Schema, String as Str } from "effect"
 import { AWS_INFRA_KIND_IDS } from "../aws-infra"
 import { CostCurrency, CostDimension, CostFilters, CostMetric, CostProvider } from "../cost"
 import { GCP_INFRA_SERVICE_IDS, GCP_INFRA_SOURCE_IDS } from "../gcp-infra"
@@ -1679,6 +1679,39 @@ export class ServiceDeploysRequest extends Schema.Class<ServiceDeploysRequest>("
 	),
 ) {}
 
+/** One side of a recorded deployment, bounded even when the deployment took hours. */
+export class DeploymentTrafficRequest extends Schema.Class<DeploymentTrafficRequest>(
+	"DeploymentTrafficRequest",
+)({
+	startTime: TinybirdDateTime,
+	endTime: TinybirdDateTime,
+	targets: Schema.Array(
+		Schema.Struct({
+			service: Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(256)),
+			release: Schema.String.check(Schema.isMaxLength(256)),
+		}),
+	).check(Schema.isMinLength(1), Schema.isMaxLength(200)),
+	environment: Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(256)),
+	region: Schema.optionalKey(Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(256))),
+}) {}
+
+export const DeploymentTrafficRow = Schema.Struct({
+	errorTypes: Schema.Array(Schema.String),
+	service: Schema.String,
+	spans: Schema.Number,
+	errors: Schema.Number,
+	p95Ms: Schema.Number,
+	versioned: Schema.Number,
+	matched: Schema.Number,
+	lastRevision: Schema.String,
+})
+export type DeploymentTrafficRow = typeof DeploymentTrafficRow.Type
+export class DeploymentTrafficResponse extends Schema.Class<DeploymentTrafficResponse>(
+	"DeploymentTrafficResponse",
+)({
+	rows: Schema.Array(DeploymentTrafficRow),
+}) {}
+
 export class ServiceDeploysResponse extends Schema.Class<ServiceDeploysResponse>("ServiceDeploysResponse")({
 	/** Versions first seen inside the window, newest first. */
 	deploys: Schema.Array(DeployVerificationRow),
@@ -3174,8 +3207,8 @@ export class WebAnalyticsAiCrawlersResponse extends Schema.Class<WebAnalyticsAiC
 
 /** A real calendar day: `2026-02-31` round-trips through UTC to another date, so it is rejected. */
 const isCalendarDay = (value: string): boolean => {
-	const date = new Date(`${value}T00:00:00Z`)
-	return Number.isFinite(date.getTime()) && Str.startsWith(`${value}T`)(date.toISOString())
+	const date = DT.make(`${value}T00:00:00Z`)
+	return Option.isSome(date) && DT.formatIsoDateUtc(date.value) === value
 }
 
 /** A Google (Pacific) day, `YYYY-MM-DD`. */
@@ -3357,9 +3390,9 @@ const COST_WINDOW_MAX_YEAR = 2100
 const CostWindowDateTime = TinybirdDateTime.check(
 	Schema.makeFilter((value: string) => {
 		const instant = `${Str.slice(0, 10)(value)}T${Str.slice(11, 19)(value)}`
-		const date = new Date(`${instant}Z`)
+		const date = DT.make(`${instant}Z`)
 		return (
-			(Number.isFinite(date.getTime()) && Str.startsWith(instant)(date.toISOString())) ||
+			(Option.isSome(date) && Str.startsWith(instant)(DT.formatIso(date.value))) ||
 			"Expected a real calendar date and time"
 		)
 	}),
@@ -4824,6 +4857,13 @@ export class QueryEngineApiGroup extends HttpApiGroup.make("queryEngine")
 			payload: ServiceDetailOverviewRequest,
 			success: ServiceDetailOverviewResponse,
 			// Embeds an `execute` sub-query, so it can also surface QueryEngineValidationError.
+			error: validatedQueryEndpointErrors,
+		}).annotate(ScopedTelemetry, true),
+	)
+	.add(
+		HttpApiEndpoint.post("deploymentTraffic", "/deployment-traffic", {
+			payload: DeploymentTrafficRequest,
+			success: DeploymentTrafficResponse,
 			error: validatedQueryEndpointErrors,
 		}).annotate(ScopedTelemetry, true),
 	)

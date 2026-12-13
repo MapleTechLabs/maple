@@ -1,5 +1,5 @@
 import type { SpanNode } from "@maple/query-engine/observability"
-import { Array as Arr } from "effect"
+import { Number as Num, Array as Arr } from "effect"
 
 /**
  * A trace can contain thousands of spans (the underlying SQL fetches up to
@@ -63,7 +63,7 @@ function forEachNode(
 /** Total spans in a subtree, including the node itself. */
 function subtreeSize(node: SpanNode): number {
 	let count = 1
-	for (const child of node.children) count += subtreeSize(child)
+	for (const child of node.children) count = Num.sum(count, subtreeSize(child))
 	return count
 }
 
@@ -88,7 +88,7 @@ export function selectOverviewSpans(
 	let totalCount = 0
 	const parentOf = new Map<string, SpanNode | null>()
 	forEachNode(roots, (node, parent) => {
-		totalCount += 1
+		totalCount = Num.increment(totalCount)
 		parentOf.set(key(node), parent)
 	})
 
@@ -121,7 +121,7 @@ export function selectOverviewSpans(
 
 	// 2. Fill remaining budget by score, highest first.
 	if (!options.errorsOnly) {
-		candidates.sort((a, b) => score(b) - score(a))
+		candidates.sort((a, b) => Num.subtract(score(b), score(a)))
 		for (const node of candidates) {
 			if (selected.size >= budget) break
 			addWithAncestors(node)
@@ -138,8 +138,8 @@ export function selectOverviewSpans(
 			if (selected.has(key(child))) {
 				keptChildren.push(rebuild(child))
 			} else {
-				omittedCount += subtreeSize(child)
-				omittedDurationMs += child.durationMs
+				omittedCount = Num.sum(omittedCount, subtreeSize(child))
+				omittedDurationMs = Num.sum(omittedDurationMs, child.durationMs)
 			}
 		}
 		if (omittedCount > 0) {
@@ -163,10 +163,11 @@ export function selectOverviewSpans(
 }
 
 function score(node: SpanNode): number {
-	return (
-		node.durationMs +
-		(subtreeSize(node) - 1) * DESCENDANT_WEIGHT +
-		(isEntry(node) ? ENTRY_BOOST : 0) +
-		((node.events?.exceptionCount ?? 0) > 0 ? EXCEPTION_BOOST : 0)
+	return Num.sum(
+		Num.sum(
+			Num.sum(node.durationMs, Num.multiply(Num.decrement(subtreeSize(node)), DESCENDANT_WEIGHT)),
+			isEntry(node) ? ENTRY_BOOST : 0,
+		),
+		(node.events?.exceptionCount ?? 0) > 0 ? EXCEPTION_BOOST : 0,
 	)
 }

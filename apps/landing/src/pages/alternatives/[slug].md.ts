@@ -7,13 +7,13 @@ import type { APIContext, GetStaticPaths } from "astro"
 import { type AlternativesPage, alternativesPages } from "../../lib/alternatives"
 import { comparePath } from "../../lib/competitors"
 import { absolute, blocks, docHeader, markdown, table } from "../../lib/page-markdown"
-import { Array as Arr, String as Str } from "effect"
+import { DateTime, Number as Num, Array as Arr, String as Str } from "effect"
 
 export const getStaticPaths: GetStaticPaths = () =>
 	Arr.map(alternativesPages, (page) => ({ params: { slug: page.slug }, props: { page } }))
 
 const monthLabel = (iso: string) =>
-	new Date(`${iso.slice(0, 7)}-15T00:00:00Z`).toLocaleDateString("en-US", {
+	DateTime.toDateUtc(DateTime.makeUnsafe(`${iso.slice(0, 7)}-15T00:00:00Z`)).toLocaleDateString("en-US", {
 		month: "long",
 		year: "numeric",
 		timeZone: "UTC",
@@ -87,7 +87,7 @@ export const GET = ({ props, site }: Pick<APIContext<{ page: AlternativesPage }>
 				Arr.map(
 					page.sources,
 					(source, i) =>
-						`${i + 1}. [${source.label}](${source.url}), checked ${monthLabel(source.checked)}`,
+						`${Num.increment(i)}. [${source.label}](${source.url}), checked ${monthLabel(source.checked)}`,
 				),
 				"\n",
 			),

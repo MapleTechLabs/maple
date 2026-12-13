@@ -1,7 +1,16 @@
 import { DashboardDocument } from "@maple/domain/http"
 import type { VariableValues } from "@maple/query-client"
 import fixture from "../gcp-dashboard-fixture.json"
-import { Option, Order, Schema, Array as Arr, Record as Rec, String as Str } from "effect"
+import {
+	DateTime,
+	Number as Num,
+	Option,
+	Order,
+	Schema,
+	Array as Arr,
+	Record as Rec,
+	String as Str,
+} from "effect"
 
 // The series fixture (WORKLOADS, GROUPS, OPTIONS,
 // `fixtureRows`), over the template document as the dashboards view reads it.
@@ -106,14 +115,17 @@ const RANGES = new Map<string, readonly [number, number]>([
 	["duration_s", [0.05, 2]],
 ])
 
-const BUCKETS = Array.from({ length: 48 }, (_, i) => new Date(Date.UTC(2026, 9, 14, 0, i * 30)).toISOString())
+const BUCKETS = Array.from({ length: 48 }, (_, i) =>
+	DateTime.formatIso(DateTime.makeUnsafe(Date.UTC(2026, 9, 14, 0, Num.multiply(i, 30)))),
+)
 
 const hash = (text: string): number =>
-	(Arr.reduce(Array.from(text), 2166136261, (h, char) =>
-		Math.imul(h ^ Option.getOrElse(Str.charCodeAt(char, 0), () => 0), 16777619),
-	) >>>
-		0) /
-	4294967296
+	Num.divideUnsafe(
+		Arr.reduce(Array.from(text), 2166136261, (h, char) =>
+			Math.imul(h ^ Option.getOrElse(Str.charCodeAt(char, 0), () => 0), 16777619),
+		) >>> 0,
+		4294967296,
+	)
 
 /** `fixtureRows`: a resource passes a variable only when the widget's where clause filters on it. */
 export const fixtureRows = (
@@ -145,8 +157,26 @@ export const fixtureRows = (
 		...Rec.fromEntries(
 			Arr.map(series, (name) => {
 				const seed = hash(`${widget.id}/${name}`)
-				const wave = 0.5 + 0.35 * Math.sin(i / 5 + seed * 6) + 0.15 * (hash(`${seed}/${i}`) - 0.5)
-				return [name, low + (high - low) * Math.min(1, Math.max(0, wave * (0.4 + seed)))]
+				const wave = Num.sum(
+					Num.sum(
+						0.5,
+						Num.multiply(0.35, Math.sin(Num.sum(Num.divideUnsafe(i, 5), Num.multiply(seed, 6)))),
+					),
+					Num.multiply(0.15, Num.subtract(hash(`${seed}/${i}`), 0.5)),
+				)
+				return [
+					name,
+					Num.sum(
+						low,
+						Num.multiply(
+							Num.subtract(high, low),
+							Num.ReducerMin.combine(
+								1,
+								Num.ReducerMax.combine(0, Num.multiply(wave, Num.sum(0.4, seed))),
+							),
+						),
+					),
+				]
 			}),
 		),
 	}))

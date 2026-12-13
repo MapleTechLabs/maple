@@ -1,5 +1,5 @@
 import { formatValue, type RangeUnit } from "./range-format"
-import { Array as Arr, Option } from "effect"
+import { Number as Num, Array as Arr, Option } from "effect"
 
 /** A preset range a range filter offers. */
 export type RangePreset = Readonly<{ key: string; label: string; value?: string; min?: number; max?: number }>
@@ -26,33 +26,35 @@ export const toLogBuckets = (
 	const counts = new Map(
 		Arr.map(
 			Arr.filter(raw, (item) => Number.isFinite(item.floor) && item.floor > 0),
-			(item) => [Math.round(Math.log2(item.floor) * stepsPerOctave), item.count] as const,
+			(item) =>
+				[Num.round(Num.multiply(Math.log2(item.floor), stepsPerOctave), 0), item.count] as const,
 		),
 	)
 	if (counts.size === 0) return []
 	const steps = [...counts.keys()]
-	const low = Math.min(...steps)
+	const low = Num.ReducerMin.combineAll(steps)
 	const buckets: ReadonlyArray<RangeBucket> = Array.from(
-		{ length: Math.max(...steps) - low + 1 },
+		{ length: Num.increment(Num.subtract(Num.ReducerMax.combineAll(steps), low)) },
 		(_, offset) => ({
-			from: 2 ** ((low + offset) / stepsPerOctave),
-			to: 2 ** ((low + offset + 1) / stepsPerOctave),
-			count: counts.get(low + offset) ?? 0,
+			from: 2 ** Num.divideUnsafe(Num.sum(low, offset), stepsPerOctave),
+			to: 2 ** Num.divideUnsafe(Num.increment(Num.sum(low, offset)), stepsPerOctave),
+			count: counts.get(Num.sum(low, offset)) ?? 0,
 		}),
 	)
-	const total = Arr.reduce(buckets, 0, (sum, bucket) => sum + bucket.count)
+	const total = Arr.reduce(buckets, 0, (sum, bucket) => Num.sum(sum, bucket.count))
 	if (total === 0) return buckets
 	const found = Arr.findFirstIndex(
 		buckets,
 		(_, index) =>
-			Arr.reduce(buckets.slice(0, index + 1), 0, (sum, bucket) => sum + bucket.count) >=
-			total * AXIS_COVERAGE,
+			Arr.reduce(buckets.slice(0, Num.increment(index)), 0, (sum, bucket) =>
+				Num.sum(sum, bucket.count),
+			) >= Num.multiply(total, AXIS_COVERAGE),
 	)
 	if (Option.isNone(found)) return buckets
 	const covering = found.value
-	const tail = buckets.slice(covering + 1)
-	const tailCount = Arr.reduce(tail, 0, (sum, bucket) => sum + bucket.count)
-	const head = buckets.slice(0, covering + 1)
+	const tail = buckets.slice(Num.increment(covering))
+	const tailCount = Arr.reduce(tail, 0, (sum, bucket) => Num.sum(sum, bucket.count))
+	const head = buckets.slice(0, Num.increment(covering))
 	const firstTail = tail[0]
 	return tailCount === 0 || firstTail === undefined
 		? head
@@ -62,9 +64,10 @@ export const toLogBuckets = (
 const MIN_THRESHOLD = { ms: 1, s: 1, count: 2, usd: 0.0001 } satisfies Record<RangeUnit, number>
 
 const roundThreshold = (value: number, unit: RangeUnit): number => {
-	if (unit === "s") return value < 60 ? Math.round(value) : Math.round(value / 60) * 60
+	if (unit === "s")
+		return value < 60 ? Num.round(value, 0) : Num.multiply(Num.round(Num.divideUnsafe(value, 60), 0), 60)
 	const rounded = Number(value.toPrecision(2))
-	return unit === "count" ? Math.round(rounded) : rounded
+	return unit === "count" ? Num.round(rounded, 0) : rounded
 }
 
 /** "> p50" and "> p95" shortcuts, each carrying the threshold it resolves to. */

@@ -2,7 +2,7 @@
 // @effect-diagnostics experimentalApiUsage:off
 import type { Html } from "effect/ui/html"
 import { cn } from "@maple/ui/lib/utils"
-import { Array as Arr } from "effect"
+import { Number as Num, Array as Arr } from "effect"
 import { Button } from "../Button"
 
 // `ExcludedEmptyHint` (Effect UI), as `../../ui/filters/excluded-empty-hint`: why an empty list
@@ -18,7 +18,7 @@ export const ExcludedEmptyHint = <M>(
 	const { excluded } = options
 	if (excluded.length === 0) return null
 	const named = Arr.join(excluded.slice(0, MAX_NAMED_VALUES), ", ")
-	const rest = excluded.length - MAX_NAMED_VALUES
+	const rest = Num.subtract(excluded.length, MAX_NAMED_VALUES)
 	const summary = rest > 0 ? `${named} +${rest} more` : named
 	return h.div
 		.class(

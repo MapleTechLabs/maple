@@ -2,7 +2,17 @@ import * as PG from "@maple-dev/effect-orm/postgres"
 import { SourceMapFiles, type SourceMapFileRow } from "@maple/db/tables"
 import { SourceMapStorageError } from "@maple/domain/http"
 import type { OrgId, SourceMapFileId } from "@maple/primitives"
-import { Array as Arr, Clock, Context, Duration, Effect, Layer, Option, String as Str } from "effect"
+import {
+	Number as Num,
+	Array as Arr,
+	Clock,
+	Context,
+	Duration,
+	Effect,
+	Layer,
+	Option,
+	String as Str,
+} from "effect"
 import { type ObjectStoreError, SourceMapReadBucket } from "@maple/backend/platform/bindings"
 import { Database, type DatabaseError } from "@maple/backend/platform/DatabaseLive"
 import { describeCause } from "@maple/backend/platform/describe-cause"
@@ -151,7 +161,7 @@ export class SourceMapReader extends Context.Service<SourceMapReader, SourceMapR
 			) {
 				if (ids.length === 0) return
 				const now = yield* Clock.currentTimeMillis
-				const staleBefore = now - Duration.toMillis(SOURCE_MAP_TOUCH_INTERVAL)
+				const staleBefore = Num.subtract(now, Duration.toMillis(SOURCE_MAP_TOUCH_INTERVAL))
 				yield* dbExecute((db) =>
 					db.run(
 						PG.update(SourceMapFiles)

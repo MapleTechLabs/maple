@@ -1,4 +1,4 @@
-import { Option, Schema, Array as Arr } from "effect"
+import { Number as Num, DateTime, Option, Schema, Array as Arr } from "effect"
 import { TraceId, SpanId } from "@maple/domain"
 import type { Span, SpanNode } from "./types"
 
@@ -127,7 +127,7 @@ export function buildSpanTree(spans: Span[]): SpanNode[] {
 	function setDepth(node: SpanNode, depth: number) {
 		node.depth = depth
 		for (const child of node.children) {
-			setDepth(child, depth + 1)
+			setDepth(child, Num.increment(depth))
 		}
 	}
 
@@ -141,14 +141,14 @@ export function buildSpanTree(spans: Span[]): SpanNode[] {
 	const epochOf = (node: SpanNode): number => {
 		let epoch = epochs.get(node)
 		if (epoch === undefined) {
-			epoch = new Date(node.startTime).getTime()
+			epoch = Option.getOrUndefined(DateTime.make(node.startTime))?.epochMilliseconds ?? Number.NaN
 			epochs.set(node, epoch)
 		}
 		return epoch
 	}
 
 	function sortChildren(node: SpanNode) {
-		node.children.sort((a, b) => epochOf(a) - epochOf(b))
+		node.children.sort((a, b) => Num.subtract(epochOf(a), epochOf(b)))
 		for (const child of node.children) {
 			sortChildren(child)
 		}
@@ -158,7 +158,7 @@ export function buildSpanTree(spans: Span[]): SpanNode[] {
 		sortChildren(root)
 	}
 
-	rootSpans.sort((a, b) => epochOf(a) - epochOf(b))
+	rootSpans.sort((a, b) => Num.subtract(epochOf(a), epochOf(b)))
 	// After ordering, not before: the sort reflects what each service reported,
 	// and the correction is a rendering concern layered on top of it.
 	adjustClockSkew(rootSpans)
@@ -172,7 +172,10 @@ export function buildSpanTree(spans: Span[]): SpanNode[] {
  * from being drawn back at its raw, impossible position.
  */
 export function spanStartMs(span: Pick<SpanNode, "startTime" | "clockSkewMs">): number {
-	return new Date(span.startTime).getTime() + (span.clockSkewMs ?? 0)
+	return Num.sum(
+		Option.getOrUndefined(DateTime.make(span.startTime))?.epochMilliseconds ?? Number.NaN,
+		span.clockSkewMs ?? 0,
+	)
 }
 
 /**
@@ -206,28 +209,28 @@ export function adjustClockSkew(rootSpans: SpanNode[]): { adjustedCount: number;
 	let maxSkewMs = 0
 
 	const shiftSubtree = (node: SpanNode, skewMs: number): void => {
-		node.clockSkewMs = (node.clockSkewMs ?? 0) + skewMs
+		node.clockSkewMs = Num.sum(node.clockSkewMs ?? 0, skewMs)
 		for (const child of node.children) shiftSubtree(child, skewMs)
 	}
 
 	const visit = (parent: SpanNode): void => {
 		const parentStart = spanStartMs(parent)
-		const parentEnd = parentStart + parent.durationMs
+		const parentEnd = Num.sum(parentStart, parent.durationMs)
 		for (const child of parent.children) {
 			if (child.serviceName === parent.serviceName) {
 				visit(child)
 				continue
 			}
 			const childStart = spanStartMs(child)
-			const childEnd = childStart + child.durationMs
+			const childEnd = Num.sum(childStart, child.durationMs)
 			const fits = childStart >= parentStart && childEnd <= parentEnd
-			const slackMs = parent.durationMs - child.durationMs
+			const slackMs = Num.subtract(parent.durationMs, child.durationMs)
 			if (!fits && slackMs >= 0) {
-				const skewMs = parentStart + slackMs / 2 - childStart
+				const skewMs = Num.subtract(Num.sum(parentStart, Num.divideUnsafe(slackMs, 2)), childStart)
 				// One correction per boundary crossed, not per span moved: the
 				// descendants ride along on their parent's clock, they were not
 				// each independently misplaced.
-				adjustedCount++
+				adjustedCount = Num.increment(adjustedCount)
 				if (Math.abs(skewMs) > Math.abs(maxSkewMs)) maxSkewMs = skewMs
 				shiftSubtree(child, skewMs)
 			}
@@ -251,7 +254,7 @@ export function summarizeClockSkew(
 	const visit = (node: SpanNode, parentSkewMs: number): void => {
 		const skewMs = node.clockSkewMs ?? 0
 		if (skewMs !== parentSkewMs) {
-			adjustedCount++
+			adjustedCount = Num.increment(adjustedCount)
 			if (Math.abs(skewMs) > Math.abs(maxSkewMs)) maxSkewMs = skewMs
 		}
 		for (const child of node.children) visit(child, skewMs)
@@ -273,17 +276,23 @@ export interface TraceDetail {
  * which understates any trace whose async or orphaned spans run past the root.
  */
 export function traceWallClockMs(spans: ReadonlyArray<Pick<Span, "startTime" | "durationMs">>): number {
-	const longest = Arr.reduce(spans, 0, (max, span) => Math.max(max, span.durationMs))
+	const longest = Arr.reduce(spans, 0, (max, span) => Num.ReducerMax.combine(max, span.durationMs))
 	const bounds = Arr.reduce(
 		spans,
 		{ start: Number.POSITIVE_INFINITY, end: Number.NEGATIVE_INFINITY },
 		(acc, span) => {
-			const start = new Date(span.startTime).getTime()
+			const start =
+				Option.getOrUndefined(DateTime.make(span.startTime))?.epochMilliseconds ?? Number.NaN
 			if (!Number.isFinite(start)) return acc
-			return { start: Math.min(acc.start, start), end: Math.max(acc.end, start + span.durationMs) }
+			return {
+				start: Num.ReducerMin.combine(acc.start, start),
+				end: Num.ReducerMax.combine(acc.end, Num.sum(start, span.durationMs)),
+			}
 		},
 	)
-	return Number.isFinite(bounds.start) ? Math.max(longest, bounds.end - bounds.start) : longest
+	return Number.isFinite(bounds.start)
+		? Num.ReducerMax.combine(longest, Num.subtract(bounds.end, bounds.start))
+		: longest
 }
 
 /**
@@ -302,10 +311,10 @@ export function buildTraceDetail(rows: ReadonlyArray<SpanHierarchyRow>): TraceDe
 			),
 		),
 	)
-	let traceStartTime = spans[0]?.startTime ?? new Date().toISOString()
-	let earliestEpoch = new Date(traceStartTime).getTime()
+	let traceStartTime = spans[0]?.startTime ?? DateTime.formatIso(DateTime.nowUnsafe())
+	let earliestEpoch = Option.getOrUndefined(DateTime.make(traceStartTime))?.epochMilliseconds ?? Number.NaN
 	for (const span of spans) {
-		const epoch = new Date(span.startTime).getTime()
+		const epoch = Option.getOrUndefined(DateTime.make(span.startTime))?.epochMilliseconds ?? Number.NaN
 		if (epoch < earliestEpoch) {
 			earliestEpoch = epoch
 			traceStartTime = span.startTime

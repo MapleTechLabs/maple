@@ -11,7 +11,7 @@
 import { matchesGlob } from "@maple/domain/glob"
 import type { V2PlanetScaleBranch } from "@maple/domain/http/v2"
 import type { PlanetScaleBranchStat } from "@maple/web-data/warehouse/service-map"
-import { Array as Arr, Option, String as Str } from "effect"
+import { Number as Num, Array as Arr, Option, String as Str } from "effect"
 
 export { matchesGlob }
 
@@ -102,14 +102,14 @@ export function defaultBranch(
 		// the anomaly.
 		const branch = [...production].sort((a, b) =>
 			connectionsOf(b) !== connectionsOf(a)
-				? connectionsOf(b) - connectionsOf(a)
+				? Num.subtract(connectionsOf(b), connectionsOf(a))
 				: Str.localeCompare(b.name)(a.name),
 		)[0]
 		if (branch !== undefined) return { branch, role: "production" }
 	}
 	const branch = [...candidates].sort((a, b) =>
 		connectionsOf(b) !== connectionsOf(a)
-			? connectionsOf(b) - connectionsOf(a)
+			? Num.subtract(connectionsOf(b), connectionsOf(a))
 			: Str.localeCompare(b.name)(a.name),
 	)[0]
 	return branch === undefined ? null : { branch, role: "busiest" }
@@ -159,7 +159,7 @@ export function absenceReason(candidate: BranchCandidate): "excluded" | "no-data
 export function orderBranches(candidates: ReadonlyArray<BranchCandidate>): ReadonlyArray<BranchCandidate> {
 	return [...candidates].sort((a, b) => {
 		if (a.production !== b.production) return a.production ? -1 : 1
-		const diff = connectionsOf(b) - connectionsOf(a)
+		const diff = Num.subtract(connectionsOf(b), connectionsOf(a))
 		if (diff !== 0) return diff
 		return Str.localeCompare(b.name)(a.name)
 	})

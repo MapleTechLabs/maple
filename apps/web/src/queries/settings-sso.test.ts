@@ -1,5 +1,5 @@
 import { assert, describe, it } from "@effect/vitest"
-import { Array as Arr, Effect } from "effect"
+import { Number as Num, Array as Arr, Effect } from "effect"
 import { fetchAllMembers } from "./settings-sso"
 
 /** `total` memberships served 100 per page, recording which pages were asked for. */
@@ -9,7 +9,7 @@ const org = (total: number, asked: Array<number>) => (initialPage: number) =>
 		const start = (initialPage - 1) * 100
 		return {
 			total_count: total,
-			data: Arr.map(Arr.range(start, Math.min(start + 100, total) - 1), (i) => ({
+			data: Arr.map(Arr.range(start, Num.ReducerMin.combine(start + 100, total) - 1), (i) => ({
 				publicUserData: {
 					userId: `user_${i}`,
 					identifier: `u${i}@acme.com`,

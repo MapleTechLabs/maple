@@ -5,7 +5,7 @@
 // string; this turns them into one record per event with its offset from the
 // span start. Driver-free so the API, MCP and web can share it.
 
-import { Option, Schema, Array as Arr, String as Str } from "effect"
+import { Number as Num, Option, Schema, Array as Arr, String as Str } from "effect"
 import { parseWarehouseDateTime, warehouseDateTimeToIso } from "./datetime"
 
 export interface SpanEvent {
@@ -60,7 +60,10 @@ const parseNanos = (value: string): Option.Option<{ readonly ms: number; readonl
 	const seconds = parseWarehouseDateTime(`${date} ${time}`)
 	if (Number.isNaN(seconds)) return Option.none()
 	const nanos = Number(Str.padEnd(9, "0")(fraction))
-	return Option.some({ ms: seconds + Math.floor(nanos / 1e6), subMsNanos: nanos % 1e6 })
+	return Option.some({
+		ms: Num.sum(seconds, Math.floor(Num.divideUnsafe(nanos, 1e6))),
+		subMsNanos: Num.remainder(nanos, 1e6),
+	})
 }
 
 /**
@@ -82,11 +85,15 @@ export const parseSpanEvents = (raw: RawSpanEvents): ReadonlyArray<SpanEvent> =>
 					timestamp: warehouseDateTimeToIso(value),
 					offsetMs: Option.match(start, {
 						onNone: () => 0,
-						onSome: (s) => at.ms - s.ms + (at.subMsNanos - s.subMsNanos) / 1e6,
+						onSome: (s) =>
+							Num.sum(
+								Num.subtract(at.ms, s.ms),
+								Num.divideUnsafe(Num.subtract(at.subMsNanos, s.subMsNanos), 1e6),
+							),
 					}),
 					attributes: attributes[index] ?? {},
 				},
 			],
 		}),
-	).sort((a, b) => a.offsetMs - b.offsetMs)
+	).sort((a, b) => Num.subtract(a.offsetMs, b.offsetMs))
 }

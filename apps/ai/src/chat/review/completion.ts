@@ -20,7 +20,7 @@ import {
 	SubmitPrReviewRequest,
 } from "@maple/domain/http"
 import { mergeSavedFindings } from "@maple/backend/services/pr-review/findings"
-import { Array as Arr, Effect, Schema } from "effect"
+import { Number as Num, Array as Arr, Effect, Schema } from "effect"
 import { Tool, Toolkit } from "effect/ai"
 import { MapleToolFailure, summarizeToolFailure } from "../../mcp/tools/llm-tools"
 import { toolHandlersWithContent } from "@maple/ai-platform/genai-spans"
@@ -319,7 +319,10 @@ const buildReviewCompletion = (
 						"maple.pr_review.child_findings": childFindings.all().length,
 						"maple.pr_review.child_findings_filed_unaccounted": childPosted,
 						// Unpostable, or cut by the report's finding cap.
-						"maple.pr_review.child_findings_dropped": unaccounted.length - childPosted,
+						"maple.pr_review.child_findings_dropped": Num.subtract(
+							unaccounted.length,
+							childPosted,
+						),
 						"maple.pr_review.child_dismissals": normalized.childDismissals.length,
 						// The reasons quote the customer's code: only Maple's own org records them.
 						...(normalized.childDismissals.length > 0 && content === "record"
@@ -360,7 +363,7 @@ const buildReviewCompletion = (
 			}
 			const overlong = overlongFinding(finding)
 			if (overlong !== undefined && lengthRefusals < MAX_LENGTH_REFUSALS) {
-				lengthRefusals++
+				lengthRefusals = Num.increment(lengthRefusals)
 				return Effect.annotateCurrentSpan("maple.pr_review.record_outcome", "overlong").pipe(
 					Effect.andThen(
 						Effect.fail(new MapleToolFailure({ message: overlongRefusal([overlong]) })),
@@ -403,7 +406,7 @@ const withSavedFindings = (
 	if (saved.length === 0 && unreviewed.length === 0) return report
 	// Stable, so saved findings stay ahead of submitted ones of the same severity.
 	const findings = [...mergeSavedFindings(saved, report.findings)]
-		.sort((a, b) => SEVERITY_RANK[b.severity] - SEVERITY_RANK[a.severity])
+		.sort((a, b) => Num.subtract(SEVERITY_RANK[b.severity], SEVERITY_RANK[a.severity]))
 		.slice(0, PR_REVIEW_MAX_FINDINGS)
 	return new PrReviewReport({
 		...report,

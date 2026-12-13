@@ -21,7 +21,7 @@ import { TruncatedText } from "@maple/views/kit/TruncatedText"
 import { Typography } from "@maple/views/kit/Typography"
 import { ListRowItem } from "@maple/views/kit/ListRow"
 import { typographyClass } from "@maple/views/kit/typography.helpers"
-import { Array as Arr, Option } from "effect"
+import { Number as Num, Array as Arr, Option } from "effect"
 import { AppRoute, hrefOf } from "../../../route"
 import { ConfidenceMeter, InvestigationStatusBadge, KindMarker } from "../../../kit/InvestigationMarks"
 import { SeverityBadge } from "../../../kit/IssueSeverity"
@@ -105,7 +105,8 @@ export type ToolbarOptions = Readonly<{
 export const Toolbar = (h: H, options: ToolbarOptions) => {
 	const { all, visible, isKnown } = options
 	const activeCount = Arr.filter(all, isActive).length
-	const countOf = (value: string) => (value === "active" ? activeCount : all.length - activeCount)
+	const countOf = (value: string) =>
+		value === "active" ? activeCount : Num.subtract(all.length, activeCount)
 	const stats = triageStatsOf(all, options.nowMs)
 	return ListToolbar(h, {
 		leading: TabsView(h, {

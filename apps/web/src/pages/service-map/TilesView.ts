@@ -4,16 +4,10 @@ import { formatErrorRate } from "@maple/ui/lib/format"
 import { encodeJson } from "@maple/views/data/request-key"
 import { Layer } from "@maple/views/kit/Layer"
 import { styleText } from "@maple/views/kit/style-text"
-import { Array as Arr, Option, Order, String as Str } from "effect"
+import { Number as Num, Array as Arr, Option, Order, String as Str } from "effect"
 import { Mount } from "effect/ui"
 import { MountTilesScene, WatchSceneTheme, WatchTilesClock } from "./SceneMounts"
-import {
-	connectedIds,
-	formatRate,
-	health,
-	HEALTH_COLOR,
-	HEALTH_LABEL,
-} from "./model/three/spatial-layout"
+import { connectedIds, formatRate, health, HEALTH_COLOR, HEALTH_LABEL } from "./model/three/spatial-layout"
 import type { Node3D, Topology3D } from "./model/three/types"
 import { type Biome, biomeOf, biomesFor } from "./model/tiles/biome"
 import {
@@ -259,11 +253,15 @@ const scorePanel = <M>(h: Html.H<M>, model: Model, board: Board, cells: Placemen
 				),
 			),
 			VStack(h, { gap: "1.5", className: "hidden @xl/page:flex" }).children(
-				Meter(h, { value: score.roads, max: Math.max(1, score.total), label: "Connections by road" }),
+				Meter(h, {
+					value: score.roads,
+					max: Num.ReducerMax.combine(1, score.total),
+					label: "Connections by road",
+				}),
 				Typography(h, { size: "2xs", tone: "muted", as: "p" }).children(
 					score.waiting > 0
 						? `${model.stack.length} tiles in the stack · ${score.rails} by rail`
-						: `${score.rails} by rail · ${Math.round(score.roadTraffic * 100)}% of traffic goes by road`,
+						: `${score.rails} by rail · ${Num.round(Num.multiply(score.roadTraffic, 100), 0)}% of traffic goes by road`,
 				),
 			),
 		)

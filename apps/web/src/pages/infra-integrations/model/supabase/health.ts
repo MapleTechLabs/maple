@@ -3,7 +3,7 @@ import type { Tone } from "@maple/ui/lib/tone"
 import * as AsyncData from "@maple/views/data/async-data"
 import type { SupabaseProjectRow } from "./model"
 import { formatBytesOfAllocatable } from "../../../infra/kit/format"
-import { Array as Arr, String as Str } from "effect"
+import { Number as Num, Array as Arr, String as Str } from "effect"
 
 // One verdict per project, shared by the overview, the project page and the integration card.
 
@@ -27,7 +27,7 @@ const sentenceCase = (status: string): string => {
 		Arr.filter(Str.split("_")(Str.toLowerCase(status)), (word) => word !== ""),
 		" ",
 	)
-	return Str.toUpperCase(Str.slice(0, 1)(sentence)) + Str.slice(1)(sentence)
+	return `${Str.toUpperCase(Str.slice(0, 1)(sentence))}${Str.slice(1)(sentence)}`
 }
 
 export const lifecycleOf = (status: string): Lifecycle => {
@@ -51,14 +51,17 @@ export type ProjectHealth =
 
 /** " (7.4 GB / 8 GB)" after a share of a known size; nothing without one. */
 export const ofSize = (share: number, size: number): string =>
-	size > 0 && Number.isFinite(share) ? ` (${formatBytesOfAllocatable(share * size, size)})` : ""
+	size > 0 && Number.isFinite(share)
+		? ` (${formatBytesOfAllocatable(Num.multiply(share, size), size)})`
+		: ""
 
 /** Why a running project is degraded, worst signal first; `null` when nothing crosses a limit. */
 export const degradedReason = (row: SupabaseProjectRow): string | null => {
 	const limit = row.maxConnections
-	if (limit !== null && row.connectionsMax >= limit * SATURATION) return "near its connection limit"
-	if (row.requests >= MIN_REQUESTS && row.errors5xx / row.requests >= ERROR_RATE_LIMIT)
-		return `${formatPercent(row.errors5xx / row.requests)} of API requests fail with 5xx`
+	if (limit !== null && row.connectionsMax >= Num.multiply(limit, SATURATION))
+		return "near its connection limit"
+	if (row.requests >= MIN_REQUESTS && Num.divideUnsafe(row.errors5xx, row.requests) >= ERROR_RATE_LIMIT)
+		return `${formatPercent(Num.divideUnsafe(row.errors5xx, row.requests))} of API requests fail with 5xx`
 	if (row.cpuMax >= SATURATION) return `CPU peaked at ${formatPercent(row.cpuMax)}`
 	if (row.memoryMax >= SATURATION)
 		return `memory peaked at ${formatPercent(row.memoryMax)}${ofSize(row.memoryMax, row.memoryTotal)}`

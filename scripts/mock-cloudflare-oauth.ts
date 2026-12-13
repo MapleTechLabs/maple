@@ -11,7 +11,9 @@
  *   MAPLE_CLOUDFLARE_API_BASE_URL=http://127.0.0.1:9781
  */
 import { createHash } from "node:crypto"
-import { Schema, Array as Arr, String as Str } from "effect"
+import { Context, Random, Number as Num, DateTime, Schema, Array as Arr, String as Str } from "effect"
+
+const liveRandom = Context.get(Context.empty(), Random.Random)
 
 const decodeGraphqlBody = Schema.decodeUnknownSync(
 	Schema.Struct({
@@ -44,7 +46,7 @@ Bun.serve({
 			if (!challenge || method !== "S256") {
 				return new Response("PKCE S256 code_challenge required", { status: 400 })
 			}
-			const code = `mock-code-${Str.slice(2, 10)(Math.random().toString(36))}`
+			const code = `mock-code-${Str.slice(2, 10)(liveRandom.nextDoubleUnsafe().toString(36))}`
 			issuedCodes.set(code, { challenge })
 			const target = new URL(redirectUri)
 			target.searchParams.set("code", code)
@@ -89,7 +91,7 @@ Bun.serve({
 		}
 
 		if (url.pathname === "/oauth2/revoke" && req.method === "POST") {
-			revoked += 1
+			revoked = Num.increment(revoked)
 			console.log(`[mock-cf] token revoked (total ${revoked})`)
 			return new Response(null, { status: 200 })
 		}
@@ -187,11 +189,17 @@ const bucketsInWindow = (variables: Record<string, unknown> | undefined): string
 	const rawEnd = variables?.end
 	const parsedStart = typeof rawStart === "string" ? Date.parse(rawStart) : NaN
 	const parsedEnd = typeof rawEnd === "string" ? Date.parse(rawEnd) : NaN
-	const start = Number.isNaN(parsedStart) ? Date.now() - 30 * 60_000 : parsedStart
-	const end = Number.isNaN(parsedEnd) ? Date.now() : parsedEnd
+	const start = Number.isNaN(parsedStart)
+		? Num.subtract(DateTime.nowUnsafe().epochMilliseconds, Num.multiply(30, 60_000))
+		: parsedStart
+	const end = Number.isNaN(parsedEnd) ? DateTime.nowUnsafe().epochMilliseconds : parsedEnd
 	const out: string[] = []
-	for (let t = Math.ceil(start / 300_000) * 300_000; t < end; t += 300_000) {
-		out.push(Str.replace(".000Z", "Z")(new Date(t).toISOString()))
+	for (
+		let t = Num.multiply(Math.ceil(Num.divideUnsafe(start, 300_000)), 300_000);
+		t < end;
+		t = Num.sum(t, 300_000)
+	) {
+		out.push(Str.replace(".000Z", "Z")(DateTime.formatIso(DateTime.makeUnsafe(t))))
 	}
 	return out.slice(0, 288)
 }
@@ -199,7 +207,7 @@ const bucketsInWindow = (variables: Record<string, unknown> | undefined): string
 const jitter = (bucket: string, salt: number, max: number) => {
 	// Deterministic per (bucket, salt) so repeated polls of a window return identical data.
 	const h = createHash("sha256").update(`${bucket}:${salt}`).digest()
-	return h.readUInt16BE(0) % max
+	return Num.remainder(h.readUInt16BE(0), max)
 }
 
 const httpAnalyticsData = (variables: Record<string, unknown> | undefined) => {
@@ -211,11 +219,11 @@ const httpAnalyticsData = (variables: Record<string, unknown> | undefined) => {
 				zoneTag,
 				groups: Arr.flatMap(buckets, (bucket) => [
 					{
-						count: 40 + jitter(bucket, zi, 30),
+						count: Num.sum(40, jitter(bucket, zi, 30)),
 						avg: { sampleInterval: 10 },
 						sum: {
-							edgeResponseBytes: 800_000 + jitter(bucket, zi + 10, 400_000),
-							visits: 25 + jitter(bucket, zi + 20, 20),
+							edgeResponseBytes: Num.sum(800_000, jitter(bucket, Num.sum(zi, 10), 400_000)),
+							visits: Num.sum(25, jitter(bucket, Num.sum(zi, 20), 20)),
 						},
 						dimensions: {
 							datetimeFiveMinutes: bucket,
@@ -224,11 +232,11 @@ const httpAnalyticsData = (variables: Record<string, unknown> | undefined) => {
 						},
 					},
 					{
-						count: 12 + jitter(bucket, zi + 30, 10),
+						count: Num.sum(12, jitter(bucket, Num.sum(zi, 30), 10)),
 						avg: { sampleInterval: 10 },
 						sum: {
-							edgeResponseBytes: 300_000 + jitter(bucket, zi + 40, 150_000),
-							visits: 8 + jitter(bucket, zi + 50, 6),
+							edgeResponseBytes: Num.sum(300_000, jitter(bucket, Num.sum(zi, 40), 150_000)),
+							visits: Num.sum(8, jitter(bucket, Num.sum(zi, 50), 6)),
 						},
 						dimensions: {
 							datetimeFiveMinutes: bucket,
@@ -237,7 +245,7 @@ const httpAnalyticsData = (variables: Record<string, unknown> | undefined) => {
 						},
 					},
 					{
-						count: 1 + jitter(bucket, zi + 60, 3),
+						count: Num.sum(1, jitter(bucket, Num.sum(zi, 60), 3)),
 						avg: { sampleInterval: 10 },
 						sum: { edgeResponseBytes: 20_000, visits: 1 },
 						dimensions: {
@@ -250,12 +258,12 @@ const httpAnalyticsData = (variables: Record<string, unknown> | undefined) => {
 				latency: Arr.map(buckets, (bucket) => ({
 					count: 50,
 					quantiles: {
-						edgeTimeToFirstByteMsP50: 35 + jitter(bucket, zi + 70, 20),
-						edgeTimeToFirstByteMsP95: 140 + jitter(bucket, zi + 80, 80),
-						edgeTimeToFirstByteMsP99: 380 + jitter(bucket, zi + 90, 200),
-						originResponseDurationMsP50: 18 + jitter(bucket, zi + 100, 12),
-						originResponseDurationMsP95: 95 + jitter(bucket, zi + 110, 60),
-						originResponseDurationMsP99: 260 + jitter(bucket, zi + 120, 150),
+						edgeTimeToFirstByteMsP50: Num.sum(35, jitter(bucket, Num.sum(zi, 70), 20)),
+						edgeTimeToFirstByteMsP95: Num.sum(140, jitter(bucket, Num.sum(zi, 80), 80)),
+						edgeTimeToFirstByteMsP99: Num.sum(380, jitter(bucket, Num.sum(zi, 90), 200)),
+						originResponseDurationMsP50: Num.sum(18, jitter(bucket, Num.sum(zi, 100), 12)),
+						originResponseDurationMsP95: Num.sum(95, jitter(bucket, Num.sum(zi, 110), 60)),
+						originResponseDurationMsP99: Num.sum(260, jitter(bucket, Num.sum(zi, 120), 150)),
 					},
 					dimensions: { datetimeFiveMinutes: bucket },
 				})),
@@ -273,13 +281,13 @@ const workersAnalyticsData = (variables: Record<string, unknown> | undefined) =>
 					invocations: Arr.flatMap(buckets, (bucket) => [
 						{
 							sum: {
-								requests: 120 + jitter(bucket, 200, 60),
+								requests: Num.sum(120, jitter(bucket, 200, 60)),
 								errors: jitter(bucket, 210, 4),
 								subrequests: 40,
 							},
 							quantiles: {
-								cpuTimeP50: 1200 + jitter(bucket, 220, 800),
-								cpuTimeP99: 8000 + jitter(bucket, 230, 4000),
+								cpuTimeP50: Num.sum(1200, jitter(bucket, 220, 800)),
+								cpuTimeP99: Num.sum(8000, jitter(bucket, 230, 4000)),
 								durationP50: 0.004,
 								durationP99: 0.06,
 							},

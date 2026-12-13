@@ -5,7 +5,7 @@ import type {
 	SearchConsolePoint,
 	SearchConsoleQueryRow,
 } from "@maple/domain/http"
-import { Array as Arr, String as Str } from "effect"
+import { Number as Num, DateTime, Array as Arr, String as Str } from "effect"
 import type { SearchMetrics } from "../pages/analytics/search-metrics"
 
 type QueryRow = typeof SearchConsoleQueryRow.Type
@@ -22,7 +22,7 @@ type StatusWire = typeof SearchConsoleIntegrationStatus.Encoded
 const metrics = (clicks: number, impressions: number, position: number): SearchMetrics => ({
 	clicks,
 	impressions,
-	ctr: impressions === 0 ? 0 : clicks / impressions,
+	ctr: impressions === 0 ? 0 : Num.divideUnsafe(clicks, impressions),
 	position,
 })
 
@@ -144,31 +144,51 @@ export const SEARCH_LANDING: ReadonlyArray<SearchConsoleLandingPage> = Arr.map(
 
 /** A seeded wobble, so the lab draws the same month on every load. */
 const wobble = (seed: number): number => {
-	const x = Math.sin(seed * 12.9898) * 43758.5453
-	return x - Math.floor(x)
+	const x = Num.multiply(Math.sin(Num.multiply(seed, 12.9898)), 43758.5453)
+	return Num.subtract(x, Math.floor(x))
 }
 
 const DAY_MS = 86_400_000
 const FIRST_DAY_MS = Date.UTC(2026, 9, 14)
 
 export const SEARCH_TIMESERIES: ReadonlyArray<Point> = Arr.makeBy(28, (index) => {
-	const impressions = Math.round(18 + index * 1.4 + wobble(index) * 22)
-	const clicks = Math.round(wobble(index + 0.5) * 2.4 + index / 20)
+	const impressions = Num.round(
+		Num.sum(Num.sum(18, Num.multiply(index, 1.4)), Num.multiply(wobble(index), 22)),
+		0,
+	)
+	const clicks = Num.round(
+		Num.sum(Num.multiply(wobble(Num.sum(index, 0.5)), 2.4), Num.divideUnsafe(index, 20)),
+		0,
+	)
 	return {
-		date: Str.slice(0, 10)(new Date(FIRST_DAY_MS + index * DAY_MS).toISOString()),
-		...metrics(clicks, impressions, 9.4 - index * 0.12 + wobble(index + 0.2) * 2),
+		date: Str.slice(
+			0,
+			10,
+		)(DateTime.formatIso(DateTime.makeUnsafe(Num.sum(FIRST_DAY_MS, Num.multiply(index, DAY_MS))))),
+		...metrics(
+			clicks,
+			impressions,
+			Num.sum(
+				Num.subtract(9.4, Num.multiply(index, 0.12)),
+				Num.multiply(wobble(Num.sum(index, 0.2)), 2),
+			),
+		),
 	}
 })
 
 const totalOf = (pick: (point: Point) => number): number =>
-	Arr.reduce(SEARCH_TIMESERIES, 0, (sum, point) => sum + pick(point))
+	Arr.reduce(SEARCH_TIMESERIES, 0, (sum, point) => Num.sum(sum, pick(point)))
 
 const CLICKS = totalOf((point) => point.clicks)
 const IMPRESSIONS = totalOf((point) => point.impressions)
 
 export const SEARCH_OVERVIEW: SearchConsoleOverview = {
 	...metrics(CLICKS, IMPRESSIONS, 6.4),
-	previous: metrics(Math.round(CLICKS * 0.7), Math.round(IMPRESSIONS * 0.82), 8.1),
+	previous: metrics(
+		Num.round(Num.multiply(CLICKS, 0.7), 0),
+		Num.round(Num.multiply(IMPRESSIONS, 0.82), 0),
+		8.1,
+	),
 }
 
 export const SEARCH_EVENTS = [
@@ -218,16 +238,19 @@ export const OVERVIEW_SUMMARY = {
 }
 
 const bucketOf = (index: number): string =>
-	`${Str.slice(0, 10)(new Date(FIRST_DAY_MS + index * DAY_MS).toISOString())} 00:00:00`
+	`${Str.slice(0, 10)(DateTime.formatIso(DateTime.makeUnsafe(Num.sum(FIRST_DAY_MS, Num.multiply(index, DAY_MS)))))} 00:00:00`
 
 export const OVERVIEW_TIMESERIES = Arr.makeBy(28, (index) => {
-	const sessions = Math.round(12 + index * 0.5 + wobble(index + 0.7) * 14)
+	const sessions = Num.round(
+		Num.sum(Num.sum(12, Num.multiply(index, 0.5)), Num.multiply(wobble(Num.sum(index, 0.7)), 14)),
+		0,
+	)
 	return {
 		bucket: bucketOf(index),
-		visitors: Math.round(sessions * 0.91),
+		visitors: Num.round(Num.multiply(sessions, 0.91), 0),
 		sessions,
-		newSessions: Math.round(sessions * 0.73),
-		bouncedSessions: Math.round(sessions * 0.39),
+		newSessions: Num.round(Num.multiply(sessions, 0.73), 0),
+		bouncedSessions: Num.round(Num.multiply(sessions, 0.39), 0),
 		identifiedSessions: sessions,
 		unknownHistorySessions: 0,
 		avgDurationMs: 148_000,
@@ -236,13 +259,13 @@ export const OVERVIEW_TIMESERIES = Arr.makeBy(28, (index) => {
 
 export const OVERVIEW_PAGEVIEWS = Arr.map(OVERVIEW_TIMESERIES, (point) => ({
 	bucket: point.bucket,
-	pageViews: Math.round(point.sessions * 2.3),
+	pageViews: Num.round(Num.multiply(point.sessions, 2.3), 0),
 	sessions: point.sessions,
 }))
 
 export const OVERVIEW_PAGES = Arr.map(SEARCH_LANDING, (row) => ({
 	host: row.host,
 	pagePath: row.path,
-	pageViews: Math.round(row.sessions * 1.8),
+	pageViews: Num.round(Num.multiply(row.sessions, 1.8), 0),
 	sessions: row.sessions,
 }))

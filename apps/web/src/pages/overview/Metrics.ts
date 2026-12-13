@@ -35,7 +35,7 @@ import { HStack, VStack } from "@maple/views/kit/Stack"
 import { styleText } from "@maple/views/kit/style-text"
 import { Typography } from "@maple/views/kit/Typography"
 import { mergeExactThroughput } from "@maple/web-data/warehouse/custom-charts"
-import { Array as Arr, Option, Record as Rec, String as Str } from "effect"
+import { Number as Num, Array as Arr, Option, Record as Rec, String as Str } from "effect"
 import * as AsyncData from "@maple/views/data/async-data"
 import { WidgetShell } from "../../kit/WidgetShell"
 import type { OverviewPoint, RefinementPoint } from "./data"
@@ -263,7 +263,7 @@ const gridItem = <M>(
 									numeric: true,
 								}).children(
 									formatNumber(
-										Arr.reduce(points, 0, (sum, point) => sum + point.throughput),
+										Arr.reduce(points, 0, (sum, point) => Num.sum(sum, point.throughput)),
 									),
 								),
 							],
@@ -273,8 +273,10 @@ const gridItem = <M>(
 				: base
 		}
 		case "error-rate": {
-			const total = Arr.reduce(points, 0, (sum, point) => sum + point.throughput)
-			const errors = Arr.reduce(points, 0, (sum, point) => sum + point.throughput * point.errorRate)
+			const total = Arr.reduce(points, 0, (sum, point) => Num.sum(sum, point.throughput))
+			const errors = Arr.reduce(points, 0, (sum, point) =>
+				Num.sum(sum, Num.multiply(point.throughput, point.errorRate)),
+			)
 			const base: GridItem<M> = {
 				id,
 				title: "Error rate",
@@ -298,7 +300,7 @@ const gridItem = <M>(
 						...base,
 						headerValue: h.span
 							.class("text-chart-error")
-							.children(formatErrorRate(total > 0 ? errors / total : 0)),
+							.children(formatErrorRate(total > 0 ? Num.divideUnsafe(errors, total) : 0)),
 					}
 				: base
 		}

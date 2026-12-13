@@ -10,7 +10,7 @@
 import type { ChatHistoryMessage, InboundMessage } from "@maple/chat-platform"
 import { CHAT_CONTEXT_CLOSE, CHAT_CONTEXT_OPEN, wrapChatContext } from "@maple/domain/chat-preamble"
 import { ChatConversationKey } from "@maple/domain/chat-session"
-import { Schema, Array as Arr, String as Str } from "effect"
+import { Number as Num, DateTime, Schema, Array as Arr, String as Str } from "effect"
 
 /**
  * The bot opened a conversation and could not record that it had.
@@ -45,10 +45,10 @@ const CONTEXT_MAX_MESSAGE_CHARS = 400
  * Long enough that coming back after a night still continues the same exchange, short enough that
  * a thread nobody has touched since does not wake up and answer a passing remark.
  */
-export const FOLLOW_UP_WINDOW_MS = 24 * 60 * 60 * 1000
+export const FOLLOW_UP_WINDOW_MS = Num.multiply(Num.multiply(Num.multiply(24, 60), 60), 1000)
 
 /** UTC to the second. Milliseconds say nothing about when somebody spoke. */
-const instant = (at: number): string => `${Str.slice(0, 19)(new Date(at).toISOString())}Z`
+const instant = (at: number): string => `${Str.slice(0, 19)(DateTime.formatIso(DateTime.makeUnsafe(at)))}Z`
 
 /**
  * Take the fence's own markers out of anything a stranger wrote.
@@ -92,7 +92,7 @@ const contextLines = (recent: ReadonlyArray<ChatHistoryMessage>, seenUpTo: numbe
 		if (Str.trim(message.text) === "") continue
 		const rendered = line(message)
 		if (rendered.length > budget) break
-		budget -= rendered.length
+		budget = Num.subtract(budget, rendered.length)
 		lines.push(rendered)
 	}
 	return lines.reverse()
@@ -158,4 +158,4 @@ export const couldAnswerUnaddressed = (message: InboundMessage, ownsConversation
  * rather than a remark in a thread that went quiet days ago.
  */
 export const conversationStillLive = (lastReplyAt: number, now: number): boolean =>
-	lastReplyAt > 0 && now - lastReplyAt <= FOLLOW_UP_WINDOW_MS
+	lastReplyAt > 0 && Num.subtract(now, lastReplyAt) <= FOLLOW_UP_WINDOW_MS

@@ -1,7 +1,7 @@
 // SAFETY-FILE: JSON rows here come from fixed internal formats and are validated before domain use.
 // Backfill SQL and the custom steps that `steps.ts` references. Each projection
 // is frozen byte-for-byte to the view body its snapshot installs, so backfilled and live rows agree.
-import { Option, Schema, Array as Arr, String as Str } from "effect"
+import { Number as Num, Option, Schema, Array as Arr, String as Str } from "effect"
 import { applyRawTelemetryRetentionFloor, type Chdb } from "../chdb"
 import { decodeJsonEachRow, decodeRowCounts } from "../chdb-rows"
 import { localSchemaSnapshot } from "../local-schema-history"
@@ -167,7 +167,7 @@ const rekeyStaging = (rekey: SortKeyRekey) => `${rekey.table}_v${rekey.version}_
 
 const rekeyFailure = (rekey: SortKeyRekey, message: string): never => {
 	throw new LocalMigrationStepError({
-		message: `v${rekey.version - 1} -> v${rekey.version} ${message}`,
+		message: `v${Num.decrement(rekey.version)} -> v${rekey.version} ${message}`,
 		moduleId: rekey.moduleId,
 	})
 }

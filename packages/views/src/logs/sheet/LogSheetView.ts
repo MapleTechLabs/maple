@@ -14,7 +14,7 @@ import { shortId } from "@maple/ui/lib/ids"
 import { getSeverityColor, getSeverityInk, SEVERITY_COLORS } from "@maple/ui/lib/severity"
 import { formatCompactTimeInTimezone, formatTimestampInTimezone } from "@maple/ui/lib/timezone-format"
 import { cn } from "@maple/ui/lib/utils"
-import { Array as Arr, Effect, Option, String as Str } from "effect"
+import { Number as Num, Array as Arr, Effect, Option, String as Str } from "effect"
 import { AsyncResult } from "effect/reactivity"
 import type { LoadFailure } from "../../data/load-failure"
 import { BorderedBox } from "../../kit/BorderedBox"
@@ -353,7 +353,11 @@ export const ErrorBanner = <M>(h: Html.H<M>, state: SheetState<M>, tooltip: Shee
 export const CenterContextRow = Mount.make("CenterLogContextRow", {}, (element: HTMLElement) =>
 	Effect.sync(() => {
 		const list = element.parentElement
-		if (list !== null) list.scrollTop = element.offsetTop - (list.clientHeight - element.offsetHeight) / 2
+		if (list !== null)
+			list.scrollTop = Num.subtract(
+				element.offsetTop,
+				Num.divideUnsafe(Num.subtract(list.clientHeight, element.offsetHeight), 2),
+			)
 		return Component.noop
 	}),
 )
@@ -544,8 +548,8 @@ const TimelineRows = <M>(h: Html.H<M>, state: SheetState<M>, data: ReadonlyArray
 	return BorderedBox(h, { overflow: "hidden" }).children(
 		Arr.map(logs, (log, index) => {
 			const isCurrent = isCurrentLog(log, current)
-			const relativeMs = timestampMs(log.timestamp) - traceStart
-			const previous = index > 0 ? logs[index - 1] : undefined
+			const relativeMs = Num.subtract(timestampMs(log.timestamp), traceStart)
+			const previous = index > 0 ? logs[Num.decrement(index)] : undefined
 			const spanChanged =
 				previous !== undefined && previous.spanId !== log.spanId ? log.spanId : undefined
 			const row = h.div

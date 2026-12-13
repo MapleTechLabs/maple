@@ -23,7 +23,7 @@ import {
 } from "./mcp"
 import { utcHourFloor } from "./query-helpers"
 import { serviceOverviewWindows } from "./services"
-import { Array as Arr, type DateTime } from "effect"
+import { Number as Num, Array as Arr, type DateTime } from "effect"
 import type { AttributeFilter } from "@maple/domain/query-engine"
 import { propertyFilterCondition } from "./person-properties"
 
@@ -335,7 +335,7 @@ export function usersMcpNamesQuery(
 				: undefined,
 		])
 		.groupBy("userId")
-		.limit(Math.max(1, userIds.length))
+		.limit(Num.ReducerMax.combine(1, userIds.length))
 		.format("JSON")
 }
 
@@ -362,7 +362,7 @@ export function usersGroupNamesQuery(groupIds: ReadonlyArray<string>, scope?: Us
 			scope === undefined ? undefined : serviceScope($.ServiceName, scope),
 		])
 		.groupBy("groupId")
-		.limit(Math.max(1, groupIds.length))
+		.limit(Num.ReducerMax.combine(1, groupIds.length))
 		.format("JSON")
 }
 

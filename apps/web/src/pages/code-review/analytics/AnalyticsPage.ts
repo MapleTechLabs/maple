@@ -1,18 +1,20 @@
 // Effect UI is a public preview: every API is experimental by design here.
 // @effect-diagnostics experimentalApiUsage:off
 /** `/code-review`: AI review analytics over a window, by repository and author. */
-import { type CodeReviewAnalytics, VcsRepositoryId } from "@maple/domain/http"
+import type { AiCardGate } from "@maple/domain/billing"
+import { type CodeReviewAnalytics, type GithubIntegrationStatus, VcsRepositoryId } from "@maple/domain/http"
 import { Component } from "effect/ui"
 import { presetSpanLabel } from "@maple/ui/lib/time-preset"
 import * as Chart from "@maple/views/charts/chart"
 import { type LoadFailure, toLoadFailure } from "@maple/views/data/load-failure"
-import { Empty, EmptyDescription, EmptyHeader, EmptyTitle } from "@maple/views/kit/Empty"
+import { LinkButton } from "@maple/views/kit/Button"
+import { Empty, EmptyContent, EmptyDescription, EmptyHeader, EmptyTitle } from "@maple/views/kit/Empty"
 import { ErrorState } from "@maple/views/kit/ErrorState"
 import { Grid } from "@maple/views/kit/Grid"
 import { FilteredEmpty } from "@maple/views/kit/SignalEmptyState"
 import { VStack } from "@maple/views/kit/Stack"
 import { emptyFrameClass } from "@maple/views/kit/empty.helpers"
-import { Array as Arr, Record as Rec, Schema } from "effect"
+import { Number as Num, Array as Arr, Record as Rec, Schema } from "effect"
 import { AsyncResult } from "effect/reactivity"
 import * as TimeRangePickerModel from "../../../kit/time-range-picker"
 import { AppRoute, hrefOf } from "../../../route"
@@ -22,6 +24,9 @@ import { rejectedRangeTitle } from "../../../kit/TimeRangePicker"
 import { LoadChartRuntime, ReadThemeColors } from "../../../queries/chart-env"
 import { GetCodeReviewAnalytics, ResolveCodeReviewWindow } from "../../../queries/code-review"
 import { GithubStatus } from "../../../queries/integrations"
+import { ReadSessionGrants } from "../../../queries/session-grants"
+import { canManage } from "../settings/model"
+import { OpportunityCard, opportunityOf, TrackCodeReview } from "../kit/Opportunity"
 import { ALL, CodeReviewFilters } from "../kit/Filters"
 import { breadcrumbsOf, CodeReviewLayout } from "../kit/Layout"
 import { AnalyticsSkeleton } from "../kit/Skeletons"
@@ -36,12 +41,15 @@ import {
 	type H,
 	type Queries,
 	RefreshCodeReview,
+	RefreshLandingGithub,
+	ReviewLandingOpportunity,
 	type Search,
 } from "./def"
 import { type ChartEnv, IssuesCard, VolumeCard } from "./view-charts"
 import { AuthorsCard, CategoriesCard, OutcomesCard } from "./view-lists"
 import { HEADLINE_LABELS, HeadlineStrip, SECONDARY_LABELS, SecondaryStats } from "./view-stats"
 import { successValueOf as valueOf } from "../../../queries/result"
+import { isUnexpectedError } from "@maple/web-data/lib/error-messages"
 
 const failureOf = (result: AsyncResult.AsyncResult<unknown, LoadFailure>): LoadFailure | null =>
 	AsyncResult.matchWithError(result, {
@@ -56,22 +64,64 @@ const Loading = (h: H) =>
 
 const isFiltered = (search: Search) => search.repo !== undefined || search.author !== undefined
 
-const NoReviews = (h: H, search: Search) =>
-	isFiltered(search)
-		? FilteredEmpty(h, {
-				noun: "reviews",
-				description: "Widen the window or clear the filters.",
-				onClear: Msg.ClickedClearFilters(),
-				className: emptyFrameClass("dashed"),
-			})
-		: Empty(h, emptyFrameClass("dashed")).children(
-				EmptyHeader(h).children(
-					EmptyTitle(h).children("No reviews in this window"),
-					EmptyDescription(h).children(
-						"Turn on reviews for a repository in Settings, then open a pull request against it.",
-					),
+/** No reviews: the filters to clear, GitHub to connect, or repositories to choose (the card covers the rest). */
+const NoReviews = (h: H, search: Search, status: GithubIntegrationStatus | null) => {
+	if (isFiltered(search))
+		return FilteredEmpty(h, {
+			noun: "reviews",
+			description: "Widen the window or clear the filters.",
+			onClear: Msg.ClickedClearFilters(),
+			className: emptyFrameClass("dashed"),
+		})
+	if (opportunityOf(status) !== null) return false
+	if (status !== null && !status.connected)
+		return Empty(h, emptyFrameClass("dashed")).children(
+			EmptyHeader(h).children(
+				EmptyTitle(h).children("Connect GitHub to review pull requests"),
+				EmptyDescription(h).children(
+					"Maple reviews pull requests through its GitHub App. Install it on the repositories you want reviewed.",
 				),
-			)
+			),
+			EmptyContent(h).children(
+				LinkButton(
+					h,
+					{ size: "sm", href: hrefOf(AppRoute.SourcesNew({ search: { integration: "github" } })) },
+					["Connect GitHub"],
+				),
+			),
+		)
+	return Empty(h, emptyFrameClass("dashed")).children(
+		EmptyHeader(h).children(
+			EmptyTitle(h).children("No reviews in this window"),
+			EmptyDescription(h).children(
+				"Turn on reviews for a repository in Settings, then open a pull request against it.",
+			),
+		),
+		status !== null &&
+			EmptyContent(h).children(
+				LinkButton(
+					h,
+					{ size: "sm", variant: "outline", href: hrefOf(AppRoute.CodeReviewSettings()) },
+					["Choose repositories"],
+				),
+			),
+	)
+}
+
+/** The opportunity card over the page's content, while some repositories open pull requests unreviewed. */
+const Opportunity = (h: H, model: AnalyticsModel, queries: Queries, aiCardGate: AiCardGate | null) => {
+	const opportunity = opportunityOf(valueOf(queries.github))
+	return (
+		opportunity !== null &&
+		OpportunityCard(h, {
+			opportunity,
+			state: model.opportunity,
+			aiCardGate,
+			canEdit: canManage(queries),
+			onReview: Msg.ClickedReviewOpportunity(),
+		})
+	)
+}
 
 const Loaded = (
 	h: H,
@@ -109,7 +159,8 @@ const Content = (h: H, model: AnalyticsModel, search: Search, queries: Queries, 
 		})
 	const analytics = valueOf(queries.analytics)
 	if (analytics === null) return Loading(h)
-	if (analytics.current.reviews === 0 && analytics.current.findings === 0) return NoReviews(h, search)
+	if (analytics.current.reviews === 0 && analytics.current.findings === 0)
+		return NoReviews(h, search, valueOf(queries.github))
 	const theme = AsyncResult.isSuccess(queries.chartRuntime) ? valueOf(queries.themeColors) : null
 	const window = valueOf(queries.window)
 	if (theme === null || window === null) return Loading(h)
@@ -151,7 +202,7 @@ export const analyticsImpl: Parameters<typeof AnalyticsDef.make>[0] = {
 				}),
 			),
 		ClickedReload: ($) => {
-			const refreshVersion = $.model.refreshVersion + 1
+			const refreshVersion = Num.increment($.model.refreshVersion)
 			return $.evolve({ refreshVersion, isReloading: true }).run(
 				CompleteAnalyticsReloadSpin.make({ version: refreshVersion }),
 			)
@@ -160,6 +211,51 @@ export const analyticsImpl: Parameters<typeof AnalyticsDef.make>[0] = {
 			version === $.model.refreshVersion ? $.evolve({ isReloading: false }) : $.model,
 		PickedVolumeMetric: ($, { value }) => $.evolve({ volumeMetric: value }),
 		PickedSeverity: ($, { value }) => $.evolve({ severity: value }),
+		ArrivedGithub: ($, { status }) => {
+			const card = $.model.opportunity
+			const opportunity = opportunityOf(status)
+			const next = $.evolve({
+				opportunity: {
+					...card,
+					// The re-read after a bulk save settles the card.
+					phase: card.phase === "saved" ? "idle" : card.phase,
+					isShown: card.isShown || opportunity !== null,
+				},
+			})
+			return card.isShown || opportunity === null
+				? next
+				: next.run(
+						TrackCodeReview.make({
+							event: "code_review_opportunity_shown",
+							props: {
+								surface: "landing",
+								repos: opportunity.repositoryIds.length,
+								pull_requests: opportunity.pullRequests,
+							},
+						}),
+					)
+		},
+		ClickedReviewOpportunity: ($) => {
+			const opportunity = opportunityOf(valueOf($.queries.github))
+			const { phase } = $.model.opportunity
+			if (opportunity === null || phase === "saving" || phase === "saved" || !canManage($.queries))
+				return $.model
+			return $.evolve({ opportunity: { ...$.model.opportunity, phase: "saving", error: null } }).run(
+				ReviewLandingOpportunity.make({ repositoryIds: [...opportunity.repositoryIds] }),
+			)
+		},
+		SettledReviewOpportunity: ($, { failure }) =>
+			failure === null
+				? $.evolve({ opportunity: { ...$.model.opportunity, phase: "saved", error: null } }).run(
+						RefreshLandingGithub.make({}),
+					)
+				: $.evolve({
+						opportunity: {
+							...$.model.opportunity,
+							phase: "failed",
+							error: isUnexpectedError(failure) ? null : failure.message,
+						},
+					}),
 		GotChartMessage: ($, { chart, message }) =>
 			chart === "volume"
 				? $.evolve({ volumeChart: Chart.update($.model.volumeChart, message) })
@@ -190,15 +286,21 @@ export const analyticsImpl: Parameters<typeof AnalyticsDef.make>[0] = {
 			onResetWindow: Msg.ClickedResetTimeRange(),
 			onReload: Msg.ClickedReload(),
 		})
-		return h.div
-			.class("contents")
-			.children(
-				CodeReviewLayout(
-					h,
-					{ active: "analytics", search, toolbar: filters.actions, filters: filters.filters },
-					[Content(h, model, search, queries, context.timeZone)],
-				),
-			)
+		return h.div.class("contents").children(
+			CodeReviewLayout(
+				h,
+				{ active: "analytics", search, toolbar: filters.actions, filters: filters.filters },
+				[
+					// `contents`: the card and the content stay the page's own items, spaced by its gap.
+					h.div
+						.class("contents")
+						.children(
+							Opportunity(h, model, queries, context.aiCardGate),
+							Content(h, model, search, queries, context.timeZone),
+						),
+				],
+			),
+		)
 	},
 }
 
@@ -208,10 +310,14 @@ export const AnalyticsPage = AnalyticsPageNoDeps.pipe(
 	Component.provide([
 		ResolveCodeReviewWindow.layer,
 		GithubStatus.layer,
+		ReadSessionGrants.layer,
 		GetCodeReviewAnalytics.layer,
 		LoadChartRuntime.layer,
 		ReadThemeColors.layer,
 		RefreshCodeReview.layer,
+		ReviewLandingOpportunity.layer,
+		RefreshLandingGithub.layer,
+		TrackCodeReview.layer,
 		...appRequestsLayer,
 	]),
 )

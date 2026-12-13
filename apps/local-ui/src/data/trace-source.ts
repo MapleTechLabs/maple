@@ -11,7 +11,7 @@ import {
 	spanLogsWindowMs,
 	TraceSource,
 } from "@maple/views/traces/trace-source"
-import { Effect, Layer, Option, Array as Arr } from "effect"
+import { Number as Num, Effect, Layer, Option, Array as Arr } from "effect"
 import { HttpClient } from "effect/http"
 import { readLocalEnv } from "../env"
 import { LocalLog, logKey, normalizeLog } from "../lib/log-shape"
@@ -68,8 +68,10 @@ const fetchSpanProfile = (request: SpanProfileRequest, apiBase: string) =>
 		const params = {
 			orgId: LOCAL_ORG_ID,
 			traceId: request.traceId,
-			startTime: toClickHouseDateTime(startMs - PROFILE_PAD_MS),
-			endTime: toClickHouseDateTime(startMs + Math.max(0, request.durationMs) + PROFILE_PAD_MS),
+			startTime: toClickHouseDateTime(Num.subtract(startMs, PROFILE_PAD_MS)),
+			endTime: toClickHouseDateTime(
+				Num.sum(Num.sum(startMs, Num.ReducerMax.combine(0, request.durationMs)), PROFILE_PAD_MS),
+			),
 		}
 		const scope = { trace: true, spanIds: request.spanIds }
 		const types = yield* queryRowsIfTableExists(

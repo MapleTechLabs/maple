@@ -5,11 +5,8 @@ import {
 	SupabaseProjectInsights,
 } from "@maple/domain/http"
 import { type LoadFailure, toLoadFailure } from "@maple/views/data/load-failure"
-import { Schema } from "effect"
-import type {
-	SupabaseFleetInsights,
-	SupabaseProjectRow,
-} from "../model/supabase/model"
+import { Number as Num, Schema } from "effect"
+import type { SupabaseFleetInsights, SupabaseProjectRow } from "../model/supabase/model"
 import type { InfraSupabaseSearch } from "../../../route/search"
 
 export type SupabaseSearch = typeof InfraSupabaseSearch.Type
@@ -129,11 +126,11 @@ export const insights = (projectRef: string, checked = true) =>
 export const issues = (count: number) =>
 	Schema.decodeSync(SupabaseLogIssuesResponse)({
 		issues: Array.from({ length: count }, (_, index) => ({
-			projectRef: index % 2 === 0 ? "storefrontaaaaaaaaaa" : "newprojectaaaaaaaaaa",
-			source: index % 3 === 0 ? "postgres_logs" : "edge_logs",
+			projectRef: Num.remainder(index, 2) === 0 ? "storefrontaaaaaaaaaa" : "newprojectaaaaaaaaaa",
+			source: Num.remainder(index, 3) === 0 ? "postgres_logs" : "edge_logs",
 			message: `relation "orders_${index}" does not exist`,
 			maxSeverity: index === 0 ? 17 : 13,
-			count: 120 - index * 10,
+			count: Num.subtract(120, Num.multiply(index, 10)),
 			lastSeen: "2026-10-01 11:59:00",
 		})),
 	})

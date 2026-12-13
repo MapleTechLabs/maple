@@ -1,4 +1,4 @@
-import { Array, Option } from "effect"
+import { Number as Num, Array, Option } from "effect"
 
 /**
  * Base UI's list navigation for menus and listboxes: arrows move the highlight and wrap
@@ -24,8 +24,11 @@ export const nextIndex = (
 		case "End":
 			return Array.last(indices)
 		case "ArrowDown":
-			return Array.get(indices, position === -1 || position === indices.length - 1 ? 0 : position + 1)
+			return Array.get(
+				indices,
+				position === -1 || position === Num.decrement(indices.length) ? 0 : Num.increment(position),
+			)
 		case "ArrowUp":
-			return Array.get(indices, position <= 0 ? indices.length - 1 : position - 1)
+			return Array.get(indices, position <= 0 ? Num.decrement(indices.length) : Num.decrement(position))
 	}
 }

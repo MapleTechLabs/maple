@@ -5,7 +5,7 @@ import { MCP_SEARCH_MAX_HOURS } from "../lib/time"
 import { formatNumber, logAttributeLines, toSecondTimestamp, untrustedText } from "../lib/format"
 import * as P from "../lib/params"
 import { doc } from "../lib/tool-doc"
-import { Effect, Schema, Array as Arr, Record as Rec, String as Str } from "effect"
+import { Number as Num, Effect, Schema, Array as Arr, Record as Rec, String as Str } from "effect"
 import { searchLogs } from "@maple/query-engine/observability"
 import {
 	LOG_ATTRIBUTE_FIELDS,
@@ -68,7 +68,7 @@ export function registerSearchLogsTool(server: McpToolRegistrar) {
 			const tenant = yield* CurrentMcpTenant
 			const resolved = yield* resolveLogFilters(params, { startTime: st, endTime: et })
 			const fullRecords = params.include_attributes === true
-			const limit = fullRecords ? Math.min(params.limit, FULL_RECORD_LIMIT) : params.limit
+			const limit = fullRecords ? Num.ReducerMin.combine(params.limit, FULL_RECORD_LIMIT) : params.limit
 			const decisions = [
 				...resolved.decisions,
 				...(limit < params.limit
@@ -124,7 +124,7 @@ export function registerSearchLogsTool(server: McpToolRegistrar) {
 					limit,
 					hasMore,
 					total: result.total,
-					...(hasMore ? { nextOffset: params.offset + result.logs.length } : undefined),
+					...(hasMore ? { nextOffset: Num.sum(params.offset, result.logs.length) } : undefined),
 				},
 				logs: Arr.map(result.logs, (l) => ({
 					timestamp: l.timestamp,

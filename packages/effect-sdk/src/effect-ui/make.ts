@@ -1,17 +1,18 @@
 // Effect UI is a public preview: every API is experimental by design here.
 // @effect-diagnostics experimentalApiUsage:off
-import { MessageLog, Renderer } from "effect/ui"
 import { scrubUrl } from "@maple/browser-session"
 import { Duration, Effect, Layer, Tracer } from "effect"
+import { MessageLog, Renderer } from "effect/ui"
+import { withIntegration } from "../client/flushable-integration.js"
 import {
 	type FlushableTelemetry,
 	type MapleClientFlushableConfig,
 	make as makeFlushable,
 } from "../client/flushable.js"
-import { withIntegration } from "../client/flushable-integration.js"
+import { bootTiming, documentStartNanos } from "../client/navigation-timing.js"
 import { type CommandArgsPolicy, makeArgsScrubber } from "../foldkit/args.js"
 import type { CaptureExceptionOptions } from "../shared/flushable-tracer.js"
-import { documentStartNanos, nowNanos } from "../foldkit/tracer.js"
+import { nowNanos } from "../shared/time.js"
 import { makeNavigations, type Navigations } from "./navigation.js"
 import { makeEffectUiTracing } from "./tracing.js"
 
@@ -58,24 +59,6 @@ export interface MapleEffectUi extends FlushableTelemetry {
 	readonly layer: Layer.Layer<never>
 	/** The app moved to `pathname` (a link, Back or Forward): a `navigate <route>` span starts. */
 	readonly navigated: (pathname: string) => void
-}
-
-// Not `instanceof`: test DOMs and older engines have no `PerformanceNavigationTiming` global.
-const isNavigationTiming = (entry: PerformanceEntry | undefined): entry is PerformanceNavigationTiming =>
-	entry?.entryType === "navigation"
-
-/** Where the page load's time went before the app started, in ms since navigation start. */
-const bootTiming = (): Record<string, number> => {
-	if (typeof performance === "undefined" || typeof performance.getEntriesByType !== "function") return {}
-	const entry = performance.getEntriesByType("navigation")[0]
-	const document =
-		isNavigationTiming(entry) && entry.responseEnd > 0
-			? {
-					"maple.pageload.response_start_ms": Math.round(entry.responseStart),
-					"maple.pageload.response_end_ms": Math.round(entry.responseEnd),
-				}
-			: undefined
-	return { ...document, "maple.pageload.init_ms": Math.round(performance.now()) }
 }
 
 const DEFAULT_SLOW = { Update: 16, View: 50, Flush: 50 } satisfies Record<SlowPhase, number>

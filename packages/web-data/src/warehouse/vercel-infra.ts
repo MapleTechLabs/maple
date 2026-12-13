@@ -1,4 +1,4 @@
-import { Clock, Effect, Schema } from "effect"
+import { Number as Num, Clock, Effect, Schema } from "effect"
 import {
 	VercelInfraBreakdownDimension,
 	VercelInfraBreakdownRequest,
@@ -88,7 +88,11 @@ const resolveRange = (
 	input: { startTime?: string | undefined; endTime?: string | undefined },
 	nowMillis: number,
 ) => ({
-	startTime: input.startTime ?? formatWarehouseDateTime(nowMillis - 24 * 60 * 60 * 1000),
+	startTime:
+		input.startTime ??
+		formatWarehouseDateTime(
+			Num.subtract(nowMillis, Num.multiply(Num.multiply(Num.multiply(24, 60), 60), 1000)),
+		),
 	endTime: input.endTime ?? formatWarehouseDateTime(nowMillis),
 })
 

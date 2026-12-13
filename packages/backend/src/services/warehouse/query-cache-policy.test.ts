@@ -1,4 +1,5 @@
 import { assert, describe, it } from "@effect/vitest"
+import { MetricName } from "@maple/domain"
 import { QueryEngineExecuteRequest, type QuerySpec } from "@maple/domain/query-engine"
 import { parseWarehouseDateTime } from "@maple/query-engine"
 import {
@@ -109,6 +110,30 @@ describe("registry cache identity", () => {
 		assert.include(first.key, ":logsTimeseries:")
 		assert.strictEqual(first.ttlSeconds, 15)
 		assert.notStrictEqual(first.key, second.key)
+	})
+
+	it("keys whole chart responses and list pages exactly, even inside a live snap interval", () => {
+		for (const query of [
+			logs,
+			traces,
+			{ kind: "list", source: "traces" },
+			{
+				kind: "sparklines",
+				source: "metrics",
+				metricType: "gauge",
+				metricNames: [MetricName.make("cpu")],
+				bucketSeconds: 5,
+			},
+		] as const) {
+			const first = blobCacheOptions("org", "all", request(query), now)
+			const shifted = blobCacheOptions(
+				"org",
+				"all",
+				request(query, { ...window, endTime: "2026-01-01 01:00:00.001" }),
+				now,
+			)
+			assert.notStrictEqual(first.key, shifted.key)
+		}
 	})
 
 	it("uses the log-count policy with the current time and isolates readers", () => {

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "@effect/vitest"
-import { Effect, Schema, Array as Arr, String as Str } from "effect"
+import { DateTime, Effect, Schema, Array as Arr, String as Str } from "effect"
 import { OrgId } from "@maple/primitives"
 import { compilePipeQuery as lowerPipeQuery } from "./pipe-dispatch"
 import { baselineWarehouseCapabilities } from "../capabilities"
@@ -531,10 +531,10 @@ describe("pipe parameter validation and bounds", () => {
 		"rejects stale or future start_time without end_time, and accepts recent starts ending at now",
 		() =>
 			Effect.gen(function* () {
-				const nowMs = Date.now()
+				const nowMs = DateTime.nowUnsafe().epochMilliseconds
 				const pad = (n: number) => Str.padStart(2, "0")(String(n))
 				const fmt = (ms: number) => {
-					const d = new Date(ms)
+					const d = DateTime.toDateUtc(DateTime.makeUnsafe(ms))
 					return `${d.getUTCFullYear()}-${pad(d.getUTCMonth() + 1)}-${pad(d.getUTCDate())} ${pad(d.getUTCHours())}:${pad(d.getUTCMinutes())}:${pad(d.getUTCSeconds())}`
 				}
 				const nowMinute = Str.slice(0, 16)(fmt(nowMs))

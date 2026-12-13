@@ -15,7 +15,7 @@ import {
 import type { ReadinessFilter } from "./data"
 import { TemplatesMessage } from "./messages"
 import { typographyClass } from "@maple/views/kit/typography.helpers"
-import { Array as Arr, String as Str } from "effect"
+import { Number as Num, Array as Arr, String as Str } from "effect"
 import type { View } from "effect/ui"
 import type { Html } from "effect/ui/html"
 import { Button } from "@maple/views/kit/Button"
@@ -219,7 +219,8 @@ export const templateList = (
 	const needsSetup = inputs.filter === "ready" ? [] : Arr.filter(searched, (template) => !isReady(template))
 	const isSearching = Str.trim(inputs.query).length > 0
 	const isNothingMatched = !isLoading && searched.length === 0
-	const isFilterHidingAll = !isLoading && searched.length > 0 && ready.length + needsSetup.length === 0
+	const isFilterHidingAll =
+		!isLoading && searched.length > 0 && Num.sum(ready.length, needsSetup.length) === 0
 	return VStack(h, { className: "min-h-0 overflow-hidden" }).children(
 		h.div
 			.class(

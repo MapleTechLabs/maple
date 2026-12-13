@@ -10,7 +10,7 @@
  * and a run whose last step is old enough to read as stalled.
  */
 import { V2Investigation } from "@maple/domain/http/v2"
-import { Schema, Array as Arr, String as Str } from "effect"
+import { DateTime, Number as Num, Schema, Array as Arr, String as Str } from "effect"
 
 /**
  * Fixtures are decoded, not asserted.
@@ -30,7 +30,8 @@ const CREATED_AT = "2026-09-18T09:00:00.000Z"
  * from something. A fixed timestamp reads "<1s" forever, which is the one number
  * on those cards that is supposed to be alive.
  */
-const startedRecently = () => new Date(Date.now() - 254_000).toISOString()
+const startedRecently = () =>
+	DateTime.formatIso(DateTime.makeUnsafe(Num.subtract(DateTime.nowUnsafe().epochMilliseconds, 254_000)))
 
 const base = (overrides: Record<string, unknown>): V2Investigation =>
 	decode({
@@ -76,7 +77,7 @@ const steps = (labels: ReadonlyArray<string>, lastAt: number) =>
 	Arr.map(labels, (label, index) => ({
 		tool: Str.toLowerCase(Str.split(" ")(label)[0]),
 		label,
-		at: lastAt - (labels.length - 1 - index) * 9_000,
+		at: Num.subtract(lastAt, Num.multiply(Num.subtract(Num.decrement(labels.length), index), 9_000)),
 	}))
 
 const WALKTHROUGH = [
@@ -168,8 +169,8 @@ export const VERDICT_LAB_CASES: ReadonlyArray<VerdictLabCase> = [
 			started_at: startedRecently(),
 			progress: {
 				stepCount: WALKTHROUGH.length,
-				steps: steps(WALKTHROUGH, Date.now() - 4_000),
-				updatedAt: Date.now() - 4_000,
+				steps: steps(WALKTHROUGH, Num.subtract(DateTime.nowUnsafe().epochMilliseconds, 4_000)),
+				updatedAt: Num.subtract(DateTime.nowUnsafe().epochMilliseconds, 4_000),
 			},
 		}),
 	},
@@ -184,8 +185,11 @@ export const VERDICT_LAB_CASES: ReadonlyArray<VerdictLabCase> = [
 			started_at: startedRecently(),
 			progress: {
 				stepCount: 3,
-				steps: steps(WALKTHROUGH.slice(0, 3), Date.now() - 240_000),
-				updatedAt: Date.now() - 240_000,
+				steps: steps(
+					WALKTHROUGH.slice(0, 3),
+					Num.subtract(DateTime.nowUnsafe().epochMilliseconds, 240_000),
+				),
+				updatedAt: Num.subtract(DateTime.nowUnsafe().epochMilliseconds, 240_000),
 			},
 		}),
 	},
@@ -209,8 +213,11 @@ export const VERDICT_LAB_CASES: ReadonlyArray<VerdictLabCase> = [
 			confidence: "low",
 			progress: {
 				stepCount: 6,
-				steps: steps(WALKTHROUGH.slice(0, 6), Date.now() - 600_000),
-				updatedAt: Date.now() - 600_000,
+				steps: steps(
+					WALKTHROUGH.slice(0, 6),
+					Num.subtract(DateTime.nowUnsafe().epochMilliseconds, 600_000),
+				),
+				updatedAt: Num.subtract(DateTime.nowUnsafe().epochMilliseconds, 600_000),
 			},
 			report: {
 				headline: "No single cause established for the 08:51 timeout spike",
@@ -246,8 +253,11 @@ export const VERDICT_LAB_CASES: ReadonlyArray<VerdictLabCase> = [
 			error: 'LanguageModel.streamText: Invalid output: Missing key at [2]["params"]["suspectedCause"]',
 			progress: {
 				stepCount: 5,
-				steps: steps(WALKTHROUGH.slice(0, 5), Date.now() - 900_000),
-				updatedAt: Date.now() - 900_000,
+				steps: steps(
+					WALKTHROUGH.slice(0, 5),
+					Num.subtract(DateTime.nowUnsafe().epochMilliseconds, 900_000),
+				),
+				updatedAt: Num.subtract(DateTime.nowUnsafe().epochMilliseconds, 900_000),
 			},
 		}),
 	},

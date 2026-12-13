@@ -18,7 +18,7 @@ import {
 	ReviewSignalCase,
 	snapshotComment,
 } from "@maple/backend/services/pr-review/review-signal-corpus"
-import { Option, Schema, Array as Arr, String as Str } from "effect"
+import { Number as Num, Option, Schema, Array as Arr, String as Str } from "effect"
 import { run } from "./pr-review-local"
 
 const CORPUS_DIR = fileURLToPath(
@@ -100,7 +100,7 @@ export const snapshotRange = (argv: ReadonlyArray<string>) => {
 		return process.exit(1)
 	}
 	const written = Arr.filter(
-		Array.from({ length: last - first + 1 }, (_, i) => first + i),
+		Array.from({ length: Num.increment(Num.subtract(last, first)) }, (_, i) => Num.sum(first, i)),
 		(number) => snapshot(owner, repo, number),
 	)
 	console.log(`${written.length} cases in ${CORPUS_DIR}`)

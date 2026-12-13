@@ -1,4 +1,4 @@
-import { Array as Arr, Effect, pipe, Record } from "effect"
+import { Number as Num, Array as Arr, Effect, pipe, Record } from "effect"
 import { WarehouseExecutor } from "./WarehouseExecutor"
 import type { ListServicesInput, ServiceSummary } from "./types"
 import { aggregateServiceRows, weightedAvg } from "./aggregation"
@@ -27,7 +27,7 @@ export const listServices = Effect.fn("Observability.listServices")(function* (i
 			name,
 			throughput: svc.throughput,
 			errorCount: svc.errorCount,
-			errorRate: svc.throughput > 0 ? svc.errorCount / svc.throughput : 0,
+			errorRate: svc.throughput > 0 ? Num.divideUnsafe(svc.errorCount, svc.throughput) : 0,
 			p50Ms: weightedAvg(svc.weightedP50, svc.throughput),
 			p95Ms: weightedAvg(svc.weightedP95, svc.throughput),
 			p99Ms: weightedAvg(svc.weightedP99, svc.throughput),

@@ -7,7 +7,7 @@ import { cn } from "@maple/ui/lib/utils"
 import { Icon } from "@maple/views/kit/Icon"
 import { VStack } from "@maple/views/kit/Stack"
 import { Typography } from "@maple/views/kit/Typography"
-import { Array as Arr, String as Str } from "effect"
+import { Number as Num, Array as Arr, String as Str } from "effect"
 import { gcpMessageParts } from "../model/gcp/connector-state"
 import { NOTE_LIST } from "../model/gcp/integration/gcp-classes"
 import { AppRoute, hrefOf } from "../../../route"
@@ -36,7 +36,7 @@ const ExternalLink = <M>(h: Html.H<M>, href: string, text: string) =>
 
 const linked = <M>(h: Html.H<M>, text: string): ReadonlyArray<View.Content<M> | string> =>
 	Arr.map(Str.split(LINK_PATTERN)(text), (part, index) =>
-		index % 2 === 0
+		Num.remainder(index, 2) === 0
 			? part
 			: part === BILLING_PAGE
 				? h.a

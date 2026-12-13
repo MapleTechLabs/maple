@@ -14,7 +14,18 @@ import {
 	type ProjectionFailure,
 	type SignalProjectionSpec,
 } from "@maple/eventing-core"
-import { Context, Effect, Layer, Result, Schema, type Scope, Array as Arr, String as Str } from "effect"
+import {
+	Number as Num,
+	DateTime,
+	Context,
+	Effect,
+	Layer,
+	Result,
+	Schema,
+	type Scope,
+	Array as Arr,
+	String as Str,
+} from "effect"
 import { encodeJson } from "../json"
 import {
 	durableWritePromise as durableWrite,
@@ -28,7 +39,7 @@ const MAX_FAILURES_PER_TENANT = 10_000
 const stagedSourceKindKey = (tenantId: string, sourceKind: string): string =>
 	encodeJson([tenantId, sourceKind])
 export const DEFAULT_MAX_OUTBOX_EVENTS = 10_000
-export const DEFAULT_MAX_OUTBOX_BYTES = 256 * 1024 * 1024
+export const DEFAULT_MAX_OUTBOX_BYTES = Num.multiply(Num.multiply(256, 1024), 1024)
 export const DEFAULT_RETAIN_ACKNOWLEDGED_READY_EVENTS = 1_000
 
 export const eventingControlDirectory = (dataDir: string): string => join(resolve(dataDir), CONTROL_DIRECTORY)
@@ -466,7 +477,7 @@ const validateConsumerId = (consumerId: string): string => {
 
 const canonicalInstant = (value: string, label: string): number => {
 	const milliseconds = Date.parse(value)
-	if (Number.isNaN(milliseconds) || new Date(milliseconds).toISOString() !== value)
+	if (Number.isNaN(milliseconds) || DateTime.formatIso(DateTime.makeUnsafe(milliseconds)) !== value)
 		throw EventConsumerInputError.create(`${label} must be canonical ISO-8601`)
 	return milliseconds
 }
@@ -608,7 +619,7 @@ export interface LocalEventingControlStoreApi {
 	) => Effect.Effect<EventingControlSnapshotValidation, EventingControlStoreError>
 }
 
-const now = (): string => new Date().toISOString()
+const now = (): string => DateTime.formatIso(DateTime.nowUnsafe())
 
 /** Opens, migrates, and validates the database; a failure here closes the handle it opened. */
 const openDatabase = (path: string): Effect.Effect<Database, EventingControlStoreError> =>
@@ -655,6 +666,460 @@ const closeDatabase = (db: Database): Effect.Effect<void> =>
 		catch: (cause) =>
 			new EventingControlStoreError({ message: "failed to close eventing control store", cause }),
 	}).pipe(Effect.catchTag("@maple/cli/eventing/ControlStoreFailed", (error) => Effect.logError(error)))
+
+/** All consumer transactions share the outbox's scoped SQLite connection. */
+const makeEventConsumers = (
+	db: Database,
+	limits: ResolvedLocalEventingControlLimits,
+	readDeliveryGap: (tenantId: string) => DeliveryGap,
+) => {
+	const consumerRow = (tenantId: string, consumerId: string): ConsumerRow | null =>
+		db
+			.query<ConsumerRow, [string, string]>(
+				`SELECT consumer_id, tenant_id, active, last_acked_sequence, accepted_gap_generation, lease_token_hash,
+				        lease_expires_at, claimed_through_sequence, registered_at, disabled_at
+				 FROM event_consumers
+				 WHERE tenant_id = ? AND consumer_id = ?`,
+			)
+			.get(tenantId, consumerId)
+	const consumerLag = (tenantId: string, lastAcknowledgedSequence: number): number => {
+		const latest = db
+			.query<SequenceRow, [string]>(
+				`SELECT max(readiness.sequence) AS sequence
+				 FROM outbox_ready_events AS readiness
+				 INNER JOIN outbox_events AS event ON event.event_id = readiness.event_id
+				 WHERE event.tenant_id = ? AND event.state = 'ready'`,
+			)
+			.get(tenantId)
+		return Num.ReducerMax.combine(
+			0,
+			Num.subtract(latest?.sequence == null ? 0 : asNumber(latest.sequence), lastAcknowledgedSequence),
+		)
+	}
+	const pruneAcknowledgedReady = (tenantId: string): number => {
+		const boundary = db
+			.query<SequenceRow, [string]>(
+				"SELECT min(last_acked_sequence) AS sequence FROM event_consumers WHERE tenant_id = ? AND active = 1",
+			)
+			.get(tenantId)
+		if (boundary?.sequence == null) return 0
+		const rows = db
+			.query<EventIdRow, [string, number]>(
+				`SELECT readiness.event_id
+				 FROM outbox_ready_events AS readiness
+				 INNER JOIN outbox_events AS event ON event.event_id = readiness.event_id
+				 WHERE event.tenant_id = ? AND readiness.sequence <= ?
+				 ORDER BY readiness.sequence`,
+			)
+			.all(tenantId, asNumber(boundary.sequence))
+		const pruneCount = Num.ReducerMax.combine(
+			0,
+			Num.subtract(rows.length, limits.retainAcknowledgedReadyEvents),
+		)
+		for (const { event_id } of rows.slice(0, pruneCount)) {
+			db.run("DELETE FROM outbox_ready_events WHERE event_id = ?", [event_id])
+			db.run("DELETE FROM outbox_events WHERE event_id = ? AND state = 'ready'", [event_id])
+		}
+		return pruneCount
+	}
+	const acceptDeliveryGap: LocalEventingControlStoreApi["acceptDeliveryGap"] = (
+		tenantId,
+		consumerId,
+		generation,
+	) =>
+		Effect.try({
+			try: () => {
+				validateConsumerId(consumerId)
+				return db
+					.transaction(() => {
+						const consumer = consumerRow(tenantId, consumerId)
+						if (consumer === null)
+							throw EventConsumerNotFoundError.create(
+								`event consumer not found: ${consumerId}`,
+								consumerId,
+							)
+						const gap = readDeliveryGap(tenantId)
+						if (
+							!Number.isSafeInteger(generation) ||
+							generation < 1 ||
+							generation !== gap.generation
+						)
+							throw EventConsumerConflictError.create(
+								"delivery gap generation changed; inspect current health before accepting",
+								consumerId,
+							)
+						db.run(
+							"UPDATE event_consumers SET accepted_gap_generation = ? WHERE tenant_id = ? AND consumer_id = ?",
+							[generation, tenantId, consumerId],
+						)
+						return gap
+					})
+					.immediate()
+			},
+			catch: consumerFailure,
+		})
+
+	const listConsumers: LocalEventingControlStoreApi["listConsumers"] = (tenantId) =>
+		Effect.try({
+			try: () =>
+				Arr.map(
+					db
+						.query<ConsumerRow, [string]>(
+							`SELECT consumer_id, tenant_id, active, last_acked_sequence, accepted_gap_generation, lease_token_hash,
+				        lease_expires_at, claimed_through_sequence, registered_at, disabled_at
+				 FROM event_consumers
+				 WHERE tenant_id = ?
+				 ORDER BY consumer_id`,
+						)
+						.all(tenantId),
+					decodeConsumer,
+				),
+			catch: storeFailure,
+		})
+
+	const registerConsumer: LocalEventingControlStoreApi["registerConsumer"] = (
+		tenantId,
+		consumerId,
+		startAt,
+		registeredAt = now(),
+	) =>
+		Effect.try({
+			try: () => {
+				validateConsumerId(consumerId)
+				if (startAt !== "beginning" && startAt !== "latest")
+					throw EventConsumerInputError.create("startAt must be beginning or latest")
+				canonicalInstant(registeredAt, "event consumer registeredAt")
+				return db
+					.transaction(() => {
+						const existing = consumerRow(tenantId, consumerId)
+						if (existing)
+							throw EventConsumerConflictError.create(
+								`event consumer already exists: ${consumerId}`,
+								consumerId,
+							)
+						const boundary = db
+							.query<SequenceRow, [string]>(
+								startAt === "latest"
+									? `SELECT max(readiness.sequence) AS sequence
+							   FROM outbox_ready_events AS readiness
+							   INNER JOIN outbox_events AS event ON event.event_id = readiness.event_id
+							   WHERE event.tenant_id = ?`
+									: `SELECT min(readiness.sequence) AS sequence
+							   FROM outbox_ready_events AS readiness
+							   INNER JOIN outbox_events AS event ON event.event_id = readiness.event_id
+							   WHERE event.tenant_id = ?`,
+							)
+							.get(tenantId)
+						const sequence = boundary?.sequence == null ? 0 : asNumber(boundary.sequence)
+						const lastAcknowledged =
+							startAt === "beginning"
+								? Num.ReducerMax.combine(0, Num.decrement(sequence))
+								: sequence
+						db.run(
+							"INSERT INTO event_consumers (consumer_id, tenant_id, active, last_acked_sequence, registered_at) VALUES (?, ?, 1, ?, ?)",
+							[consumerId, tenantId, lastAcknowledged, registeredAt],
+						)
+						if (startAt === "latest")
+							db.run(
+								"UPDATE event_consumers SET accepted_gap_generation = ? WHERE tenant_id = ? AND consumer_id = ?",
+								[readDeliveryGap(tenantId).generation, tenantId, consumerId],
+							)
+						const updated = consumerRow(tenantId, consumerId)
+						if (updated === null)
+							throw EventConsumerNotFoundError.create(
+								`event consumer not found: ${consumerId}`,
+								consumerId,
+							)
+						return decodeConsumer(updated)
+					})
+					.immediate()
+			},
+			catch: consumerFailure,
+		})
+
+	const disableConsumer: LocalEventingControlStoreApi["disableConsumer"] = (
+		tenantId,
+		consumerId,
+		disabledAt = now(),
+	) =>
+		Effect.try({
+			try: () => {
+				validateConsumerId(consumerId)
+				canonicalInstant(disabledAt, "event consumer disabledAt")
+				return db
+					.transaction(() => {
+						const existing = consumerRow(tenantId, consumerId)
+						if (!existing)
+							throw EventConsumerNotFoundError.create(
+								`unknown event consumer: ${consumerId}`,
+								consumerId,
+							)
+						if (asNumber(existing.active) === 0) return decodeConsumer(existing)
+						db.run(
+							`UPDATE event_consumers
+					 SET active = 0, lease_token_hash = NULL, lease_expires_at = NULL,
+					     claimed_through_sequence = NULL, disabled_at = ?
+					 WHERE tenant_id = ? AND consumer_id = ?`,
+							[disabledAt, tenantId, consumerId],
+						)
+						pruneAcknowledgedReady(tenantId)
+						const updated = consumerRow(tenantId, consumerId)
+						if (updated === null)
+							throw EventConsumerNotFoundError.create(
+								`event consumer not found: ${consumerId}`,
+								consumerId,
+							)
+						return decodeConsumer(updated)
+					})
+					.immediate()
+			},
+			catch: consumerFailure,
+		})
+
+	const observeConsumerFailure = (
+		operation: "consumer_claim" | "consumer_ack",
+		error: EventConsumerFailure,
+	) =>
+		Effect.all(
+			[
+				observeEventing({ operation, outcome: "failure" }),
+				error._tag === "@maple/cli/eventing/EventConsumerLeaseConflict"
+					? observeEventing({ operation: "consumer_lease", outcome: "failure" })
+					: Effect.void,
+			],
+			{ discard: true },
+		)
+
+	const claimReady: LocalEventingControlStoreApi["claimReady"] = (
+		tenantId,
+		consumerId,
+		limit,
+		leaseSeconds,
+		claimedAt = now(),
+	) =>
+		Effect.try({
+			try: () => {
+				validateConsumerId(consumerId)
+				if (!Number.isSafeInteger(limit) || limit < 1 || limit > 1_000)
+					throw EventConsumerInputError.create("claim limit must be between 1 and 1000")
+				if (!Number.isSafeInteger(leaseSeconds) || leaseSeconds < 5 || leaseSeconds > 300)
+					throw EventConsumerInputError.create("leaseSeconds must be between 5 and 300")
+				const nowMilliseconds = canonicalInstant(claimedAt, "claim time")
+				return db
+					.transaction(() => {
+						const consumer = consumerRow(tenantId, consumerId)
+						if (!consumer)
+							throw EventConsumerNotFoundError.create(
+								`unknown event consumer: ${consumerId}`,
+								consumerId,
+							)
+						const gap = readDeliveryGap(tenantId)
+						if (gap.generation > asNumber(consumer.accepted_gap_generation))
+							throw new EventConsumerDeliveryGapError({
+								message:
+									"Event delivery has a gap; an operator must acknowledge the reported generation before claiming more events",
+								consumerId,
+								generation: gap.generation,
+								droppedEvents: gap.droppedEvents,
+							})
+						if (asNumber(consumer.active) === 0)
+							throw EventConsumerConflictError.create(
+								`event consumer is disabled: ${consumerId}`,
+								consumerId,
+							)
+						if (
+							consumer.lease_expires_at !== null &&
+							canonicalInstant(consumer.lease_expires_at, "event consumer leaseExpiresAt") >
+								nowMilliseconds
+						)
+							throw EventConsumerLeaseError.create(
+								`event consumer already has an active lease: ${consumerId}`,
+								consumerId,
+								consumer.lease_expires_at,
+							)
+						const reclaimedExpiredLease = consumer.lease_expires_at !== null
+						const lag = consumerLag(tenantId, asNumber(consumer.last_acked_sequence))
+
+						const rows = db
+							.query<EventJsonRow, [string, number, number]>(
+								`SELECT readiness.sequence, event.event_json, event.staged_at, readiness.ready_at
+						 FROM outbox_ready_events AS readiness
+						 INNER JOIN outbox_events AS event ON event.event_id = readiness.event_id
+						 WHERE event.tenant_id = ? AND event.state = 'ready' AND readiness.sequence > ?
+						 ORDER BY readiness.sequence
+						 LIMIT ?`,
+							)
+							.all(tenantId, asNumber(consumer.last_acked_sequence), limit)
+						if (rows.length === 0) {
+							db.run(
+								"UPDATE event_consumers SET lease_token_hash = NULL, lease_expires_at = NULL, claimed_through_sequence = NULL WHERE tenant_id = ? AND consumer_id = ?",
+								[tenantId, consumerId],
+							)
+							const claim: EventConsumerClaim = {
+								consumerId,
+								leaseToken: null,
+								leaseExpiresAt: null,
+								throughSequence: null,
+								events: [],
+							}
+							return { claim, lag, reclaimedExpiredLease }
+						}
+
+						const leaseToken = randomBytes(32).toString("hex")
+						const leaseExpiresAt = DateTime.formatIso(
+							DateTime.makeUnsafe(Num.sum(nowMilliseconds, Num.multiply(leaseSeconds, 1_000))),
+						)
+						const last = rows.at(-1)
+						if (last === undefined)
+							throw EventConsumerConflictError.create("empty claim", consumerId)
+						const throughSequence = asNumber(last.sequence)
+						db.run(
+							`UPDATE event_consumers
+					 SET lease_token_hash = ?, lease_expires_at = ?, claimed_through_sequence = ?
+					 WHERE tenant_id = ? AND consumer_id = ?`,
+							[tokenHash(leaseToken), leaseExpiresAt, throughSequence, tenantId, consumerId],
+						)
+						const claim: EventConsumerClaim = {
+							consumerId,
+							leaseToken,
+							leaseExpiresAt,
+							throughSequence,
+							events: Arr.map(rows, ({ sequence, event_json, staged_at, ready_at }) => ({
+								sequence: asNumber(sequence),
+								event: decodeEvent(event_json),
+								stagedAt: staged_at,
+								readyAt: ready_at,
+							})),
+						}
+						return { claim, lag, reclaimedExpiredLease }
+					})
+					.immediate()
+			},
+			catch: consumerFailure,
+		}).pipe(
+			Effect.tapError((error) => observeConsumerFailure("consumer_claim", error)),
+			Effect.tap(({ claim, lag, reclaimedExpiredLease }) =>
+				Effect.all(
+					[
+						observeEventing({
+							operation: "consumer_claim",
+							outcome: claim.events.length === 0 ? "empty" : "success",
+							count: Num.ReducerMax.combine(1, claim.events.length),
+						}),
+						observeEventing({ operation: "consumer_lag", outcome: "observed", lag }),
+						reclaimedExpiredLease
+							? observeEventing({ operation: "consumer_lease", outcome: "reclaimed" })
+							: Effect.void,
+					],
+					{ discard: true },
+				),
+			),
+			Effect.map(({ claim }) => claim),
+		)
+
+	const acknowledgeClaim: LocalEventingControlStoreApi["acknowledgeClaim"] = (
+		tenantId,
+		consumerId,
+		leaseToken,
+		throughSequence,
+		acknowledgedAt = now(),
+	) =>
+		Effect.try({
+			try: () => {
+				validateConsumerId(consumerId)
+				if (!Number.isSafeInteger(throughSequence) || throughSequence < 1)
+					throw EventConsumerInputError.create("throughSequence must be a positive safe integer")
+				const nowMilliseconds = canonicalInstant(acknowledgedAt, "acknowledgement time")
+				return db
+					.transaction((): EventConsumerAcknowledgement => {
+						const consumer = consumerRow(tenantId, consumerId)
+						if (!consumer)
+							throw EventConsumerNotFoundError.create(
+								`unknown event consumer: ${consumerId}`,
+								consumerId,
+							)
+						if (asNumber(consumer.active) === 0)
+							throw EventConsumerConflictError.create(
+								`event consumer is disabled: ${consumerId}`,
+								consumerId,
+							)
+						if (
+							consumer.lease_token_hash === null ||
+							consumer.lease_expires_at === null ||
+							consumer.claimed_through_sequence === null
+						)
+							throw EventConsumerLeaseError.create(
+								`event consumer has no active lease: ${consumerId}`,
+								consumerId,
+								consumer.lease_expires_at,
+							)
+						if (
+							canonicalInstant(consumer.lease_expires_at, "event consumer leaseExpiresAt") <=
+							nowMilliseconds
+						)
+							throw EventConsumerLeaseError.create(
+								`event consumer lease has expired: ${consumerId}`,
+								consumerId,
+								consumer.lease_expires_at,
+							)
+						if (!tokenHashMatches(consumer.lease_token_hash, leaseToken))
+							throw EventConsumerLeaseError.create(
+								"event consumer lease token does not match",
+								consumerId,
+								consumer.lease_expires_at,
+							)
+						const claimedThrough = asNumber(consumer.claimed_through_sequence)
+						if (throughSequence !== claimedThrough)
+							throw EventConsumerLeaseError.create(
+								`acknowledgement must cover the complete claimed batch through sequence ${claimedThrough}`,
+								consumerId,
+								consumer.lease_expires_at,
+							)
+						db.run(
+							`UPDATE event_consumers
+					 SET last_acked_sequence = ?, lease_token_hash = NULL, lease_expires_at = NULL,
+					     claimed_through_sequence = NULL
+					 WHERE tenant_id = ? AND consumer_id = ?`,
+							[throughSequence, tenantId, consumerId],
+						)
+						return {
+							consumerId,
+							acknowledgedThrough: throughSequence,
+							prunedEvents: pruneAcknowledgedReady(tenantId),
+						}
+					})
+					.immediate()
+			},
+			catch: consumerFailure,
+		}).pipe(
+			Effect.tap((acknowledgement) =>
+				Effect.try({
+					try: () => consumerLag(tenantId, acknowledgement.acknowledgedThrough),
+					catch: storeFailure,
+				}).pipe(
+					Effect.tap((lag) =>
+						Effect.all(
+							[
+								observeEventing({ operation: "consumer_ack", outcome: "success" }),
+								observeEventing({ operation: "consumer_lag", outcome: "observed", lag }),
+							],
+							{ discard: true },
+						),
+					),
+				),
+			),
+			Effect.tapError((error) => observeConsumerFailure("consumer_ack", error)),
+		)
+
+	return {
+		acceptDeliveryGap,
+		listConsumers,
+		registerConsumer,
+		disableConsumer,
+		claimReady,
+		acknowledgeClaim,
+	}
+}
 
 export class LocalEventingControlStore extends Context.Service<
 	LocalEventingControlStore,
@@ -735,52 +1200,6 @@ export class LocalEventingControlStore extends Context.Service<
 				statement.finalize()
 			}
 		}
-		const consumerRow = (tenantId: string, consumerId: string): ConsumerRow | null =>
-			db
-				.query<ConsumerRow, [string, string]>(
-					`SELECT consumer_id, tenant_id, active, last_acked_sequence, accepted_gap_generation, lease_token_hash,
-				        lease_expires_at, claimed_through_sequence, registered_at, disabled_at
-				 FROM event_consumers
-				 WHERE tenant_id = ? AND consumer_id = ?`,
-				)
-				.get(tenantId, consumerId)
-		const consumerLag = (tenantId: string, lastAcknowledgedSequence: number): number => {
-			const latest = db
-				.query<SequenceRow, [string]>(
-					`SELECT max(readiness.sequence) AS sequence
-				 FROM outbox_ready_events AS readiness
-				 INNER JOIN outbox_events AS event ON event.event_id = readiness.event_id
-				 WHERE event.tenant_id = ? AND event.state = 'ready'`,
-				)
-				.get(tenantId)
-			return Math.max(
-				0,
-				(latest?.sequence == null ? 0 : asNumber(latest.sequence)) - lastAcknowledgedSequence,
-			)
-		}
-		const pruneAcknowledgedReady = (tenantId: string): number => {
-			const boundary = db
-				.query<SequenceRow, [string]>(
-					"SELECT min(last_acked_sequence) AS sequence FROM event_consumers WHERE tenant_id = ? AND active = 1",
-				)
-				.get(tenantId)
-			if (boundary?.sequence == null) return 0
-			const rows = db
-				.query<EventIdRow, [string, number]>(
-					`SELECT readiness.event_id
-				 FROM outbox_ready_events AS readiness
-				 INNER JOIN outbox_events AS event ON event.event_id = readiness.event_id
-				 WHERE event.tenant_id = ? AND readiness.sequence <= ?
-				 ORDER BY readiness.sequence`,
-				)
-				.all(tenantId, asNumber(boundary.sequence))
-			const pruneCount = Math.max(0, rows.length - limits.retainAcknowledgedReadyEvents)
-			for (const { event_id } of rows.slice(0, pruneCount)) {
-				db.run("DELETE FROM outbox_ready_events WHERE event_id = ?", [event_id])
-				db.run("DELETE FROM outbox_events WHERE event_id = ? AND state = 'ready'", [event_id])
-			}
-			return pruneCount
-		}
 		const listOutbox = (
 			state: "ready" | "staged",
 			limit = 100,
@@ -803,7 +1222,7 @@ export class LocalEventingControlStore extends Context.Service<
 							 ORDER BY readiness.sequence
 							 LIMIT ?`,
 									)
-									.all(after, limit + 1)
+									.all(after, Num.increment(limit))
 							: db
 									.query<EventJsonRow, [number, number]>(
 										`SELECT sequence, event_json, staged_at, ready_at
@@ -812,7 +1231,7 @@ export class LocalEventingControlStore extends Context.Service<
 							 ORDER BY sequence
 							 LIMIT ?`,
 									)
-									.all(after, limit + 1)
+									.all(after, Num.increment(limit))
 					const hasMore = rows.length > limit
 					const pageRows = hasMore ? rows.slice(0, limit) : rows
 					const page = Arr.map(pageRows, ({ sequence, event_json, staged_at, ready_at }) => ({
@@ -876,7 +1295,7 @@ export class LocalEventingControlStore extends Context.Service<
 								)
 							return
 						} else {
-							const expected = latestRevision === null ? 1 : latestRevision + 1
+							const expected = latestRevision === null ? 1 : Num.increment(latestRevision)
 							if (decoded.revision !== expected)
 								throw storeError(
 									`projection revision must be ${expected}: ${decoded.tenantId}:${decoded.id}@${decoded.revision}`,
@@ -1010,16 +1429,16 @@ export class LocalEventingControlStore extends Context.Service<
 										throw storeError(
 											`staged event has no recovery fingerprint: ${event.id}`,
 										)
-									deduplicated += 1
+									deduplicated = Num.increment(deduplicated)
 								} else {
 									if (
-										outboxEvents + 1 > limits.maxOutboxEvents ||
-										outboxBytes + eventBytes > limits.maxOutboxBytes
+										Num.increment(outboxEvents) > limits.maxOutboxEvents ||
+										Num.sum(outboxBytes, eventBytes) > limits.maxOutboxBytes
 									) {
-										dropped += 1
+										dropped = Num.increment(dropped)
 										droppedByTenant.set(
 											event.tenantid,
-											(droppedByTenant.get(event.tenantid) ?? 0) + 1,
+											Num.increment(droppedByTenant.get(event.tenantid) ?? 0),
 										)
 										continue
 									}
@@ -1038,9 +1457,9 @@ export class LocalEventingControlStore extends Context.Service<
 											stagedAt,
 										],
 									)
-									inserted += 1
-									outboxEvents += 1
-									outboxBytes += eventBytes
+									inserted = Num.increment(inserted)
+									outboxEvents = Num.increment(outboxEvents)
+									outboxBytes = Num.sum(outboxBytes, eventBytes)
 								}
 								eventIds.push(event.id)
 							}
@@ -1079,43 +1498,6 @@ export class LocalEventingControlStore extends Context.Service<
 
 		const deliveryGap: LocalEventingControlStoreApi["deliveryGap"] = (tenantId) =>
 			Effect.try({ try: () => readDeliveryGap(tenantId), catch: storeFailure })
-
-		const acceptDeliveryGap: LocalEventingControlStoreApi["acceptDeliveryGap"] = (
-			tenantId,
-			consumerId,
-			generation,
-		) =>
-			Effect.try({
-				try: () => {
-					validateConsumerId(consumerId)
-					return db
-						.transaction(() => {
-							const consumer = consumerRow(tenantId, consumerId)
-							if (consumer === null)
-								throw EventConsumerNotFoundError.create(
-									`event consumer not found: ${consumerId}`,
-									consumerId,
-								)
-							const gap = readDeliveryGap(tenantId)
-							if (
-								!Number.isSafeInteger(generation) ||
-								generation < 1 ||
-								generation !== gap.generation
-							)
-								throw EventConsumerConflictError.create(
-									"delivery gap generation changed; inspect current health before accepting",
-									consumerId,
-								)
-							db.run(
-								"UPDATE event_consumers SET accepted_gap_generation = ? WHERE tenant_id = ? AND consumer_id = ?",
-								[generation, tenantId, consumerId],
-							)
-							return gap
-						})
-						.immediate()
-				},
-				catch: consumerFailure,
-			})
 
 		const abandonEvents: LocalEventingControlStoreApi["abandonEvents"] = (tenantId, eventIds) =>
 			Effect.try({
@@ -1243,7 +1625,7 @@ export class LocalEventingControlStore extends Context.Service<
 									"UPDATE outbox_events SET state = 'ready', ready_at = ? WHERE event_id = ? AND state = 'staged'",
 									[readyAt, eventId],
 								)
-								markedReady += 1
+								markedReady = Num.increment(markedReady)
 							}
 							return markedReady
 						})
@@ -1255,366 +1637,6 @@ export class LocalEventingControlStore extends Context.Service<
 				Effect.flatMap((markedReady) =>
 					observeEventing({ operation: "outbox_ready", outcome: "success", count: markedReady }),
 				),
-			)
-
-		const listConsumers: LocalEventingControlStoreApi["listConsumers"] = (tenantId) =>
-			Effect.try({
-				try: () =>
-					Arr.map(
-						db
-							.query<ConsumerRow, [string]>(
-								`SELECT consumer_id, tenant_id, active, last_acked_sequence, accepted_gap_generation, lease_token_hash,
-				        lease_expires_at, claimed_through_sequence, registered_at, disabled_at
-				 FROM event_consumers
-				 WHERE tenant_id = ?
-				 ORDER BY consumer_id`,
-							)
-							.all(tenantId),
-						decodeConsumer,
-					),
-				catch: storeFailure,
-			})
-
-		const registerConsumer: LocalEventingControlStoreApi["registerConsumer"] = (
-			tenantId,
-			consumerId,
-			startAt,
-			registeredAt = now(),
-		) =>
-			Effect.try({
-				try: () => {
-					validateConsumerId(consumerId)
-					if (startAt !== "beginning" && startAt !== "latest")
-						throw EventConsumerInputError.create("startAt must be beginning or latest")
-					canonicalInstant(registeredAt, "event consumer registeredAt")
-					return db
-						.transaction(() => {
-							const existing = consumerRow(tenantId, consumerId)
-							if (existing)
-								throw EventConsumerConflictError.create(
-									`event consumer already exists: ${consumerId}`,
-									consumerId,
-								)
-							const boundary = db
-								.query<SequenceRow, [string]>(
-									startAt === "latest"
-										? `SELECT max(readiness.sequence) AS sequence
-							   FROM outbox_ready_events AS readiness
-							   INNER JOIN outbox_events AS event ON event.event_id = readiness.event_id
-							   WHERE event.tenant_id = ?`
-										: `SELECT min(readiness.sequence) AS sequence
-							   FROM outbox_ready_events AS readiness
-							   INNER JOIN outbox_events AS event ON event.event_id = readiness.event_id
-							   WHERE event.tenant_id = ?`,
-								)
-								.get(tenantId)
-							const sequence = boundary?.sequence == null ? 0 : asNumber(boundary.sequence)
-							const lastAcknowledged =
-								startAt === "beginning" ? Math.max(0, sequence - 1) : sequence
-							db.run(
-								"INSERT INTO event_consumers (consumer_id, tenant_id, active, last_acked_sequence, registered_at) VALUES (?, ?, 1, ?, ?)",
-								[consumerId, tenantId, lastAcknowledged, registeredAt],
-							)
-							if (startAt === "latest")
-								db.run(
-									"UPDATE event_consumers SET accepted_gap_generation = ? WHERE tenant_id = ? AND consumer_id = ?",
-									[readDeliveryGap(tenantId).generation, tenantId, consumerId],
-								)
-							const updated = consumerRow(tenantId, consumerId)
-							if (updated === null)
-								throw EventConsumerNotFoundError.create(
-									`event consumer not found: ${consumerId}`,
-									consumerId,
-								)
-							return decodeConsumer(updated)
-						})
-						.immediate()
-				},
-				catch: consumerFailure,
-			})
-
-		const disableConsumer: LocalEventingControlStoreApi["disableConsumer"] = (
-			tenantId,
-			consumerId,
-			disabledAt = now(),
-		) =>
-			Effect.try({
-				try: () => {
-					validateConsumerId(consumerId)
-					canonicalInstant(disabledAt, "event consumer disabledAt")
-					return db
-						.transaction(() => {
-							const existing = consumerRow(tenantId, consumerId)
-							if (!existing)
-								throw EventConsumerNotFoundError.create(
-									`unknown event consumer: ${consumerId}`,
-									consumerId,
-								)
-							if (asNumber(existing.active) === 0) return decodeConsumer(existing)
-							db.run(
-								`UPDATE event_consumers
-					 SET active = 0, lease_token_hash = NULL, lease_expires_at = NULL,
-					     claimed_through_sequence = NULL, disabled_at = ?
-					 WHERE tenant_id = ? AND consumer_id = ?`,
-								[disabledAt, tenantId, consumerId],
-							)
-							pruneAcknowledgedReady(tenantId)
-							const updated = consumerRow(tenantId, consumerId)
-							if (updated === null)
-								throw EventConsumerNotFoundError.create(
-									`event consumer not found: ${consumerId}`,
-									consumerId,
-								)
-							return decodeConsumer(updated)
-						})
-						.immediate()
-				},
-				catch: consumerFailure,
-			})
-
-		const observeConsumerFailure = (
-			operation: "consumer_claim" | "consumer_ack",
-			error: EventConsumerFailure,
-		) =>
-			Effect.all(
-				[
-					observeEventing({ operation, outcome: "failure" }),
-					error._tag === "@maple/cli/eventing/EventConsumerLeaseConflict"
-						? observeEventing({ operation: "consumer_lease", outcome: "failure" })
-						: Effect.void,
-				],
-				{ discard: true },
-			)
-
-		const claimReady: LocalEventingControlStoreApi["claimReady"] = (
-			tenantId,
-			consumerId,
-			limit,
-			leaseSeconds,
-			claimedAt = now(),
-		) =>
-			Effect.try({
-				try: () => {
-					validateConsumerId(consumerId)
-					if (!Number.isSafeInteger(limit) || limit < 1 || limit > 1_000)
-						throw EventConsumerInputError.create("claim limit must be between 1 and 1000")
-					if (!Number.isSafeInteger(leaseSeconds) || leaseSeconds < 5 || leaseSeconds > 300)
-						throw EventConsumerInputError.create("leaseSeconds must be between 5 and 300")
-					const nowMilliseconds = canonicalInstant(claimedAt, "claim time")
-					return db
-						.transaction(() => {
-							const consumer = consumerRow(tenantId, consumerId)
-							if (!consumer)
-								throw EventConsumerNotFoundError.create(
-									`unknown event consumer: ${consumerId}`,
-									consumerId,
-								)
-							const gap = readDeliveryGap(tenantId)
-							if (gap.generation > asNumber(consumer.accepted_gap_generation))
-								throw new EventConsumerDeliveryGapError({
-									message:
-										"Event delivery has a gap; an operator must acknowledge the reported generation before claiming more events",
-									consumerId,
-									generation: gap.generation,
-									droppedEvents: gap.droppedEvents,
-								})
-							if (asNumber(consumer.active) === 0)
-								throw EventConsumerConflictError.create(
-									`event consumer is disabled: ${consumerId}`,
-									consumerId,
-								)
-							if (
-								consumer.lease_expires_at !== null &&
-								canonicalInstant(consumer.lease_expires_at, "event consumer leaseExpiresAt") >
-									nowMilliseconds
-							)
-								throw EventConsumerLeaseError.create(
-									`event consumer already has an active lease: ${consumerId}`,
-									consumerId,
-									consumer.lease_expires_at,
-								)
-							const reclaimedExpiredLease = consumer.lease_expires_at !== null
-							const lag = consumerLag(tenantId, asNumber(consumer.last_acked_sequence))
-
-							const rows = db
-								.query<EventJsonRow, [string, number, number]>(
-									`SELECT readiness.sequence, event.event_json, event.staged_at, readiness.ready_at
-						 FROM outbox_ready_events AS readiness
-						 INNER JOIN outbox_events AS event ON event.event_id = readiness.event_id
-						 WHERE event.tenant_id = ? AND event.state = 'ready' AND readiness.sequence > ?
-						 ORDER BY readiness.sequence
-						 LIMIT ?`,
-								)
-								.all(tenantId, asNumber(consumer.last_acked_sequence), limit)
-							if (rows.length === 0) {
-								db.run(
-									"UPDATE event_consumers SET lease_token_hash = NULL, lease_expires_at = NULL, claimed_through_sequence = NULL WHERE tenant_id = ? AND consumer_id = ?",
-									[tenantId, consumerId],
-								)
-								const claim: EventConsumerClaim = {
-									consumerId,
-									leaseToken: null,
-									leaseExpiresAt: null,
-									throughSequence: null,
-									events: [],
-								}
-								return { claim, lag, reclaimedExpiredLease }
-							}
-
-							const leaseToken = randomBytes(32).toString("hex")
-							const leaseExpiresAt = new Date(
-								nowMilliseconds + leaseSeconds * 1_000,
-							).toISOString()
-							const last = rows.at(-1)
-							if (last === undefined)
-								throw EventConsumerConflictError.create("empty claim", consumerId)
-							const throughSequence = asNumber(last.sequence)
-							db.run(
-								`UPDATE event_consumers
-					 SET lease_token_hash = ?, lease_expires_at = ?, claimed_through_sequence = ?
-					 WHERE tenant_id = ? AND consumer_id = ?`,
-								[
-									tokenHash(leaseToken),
-									leaseExpiresAt,
-									throughSequence,
-									tenantId,
-									consumerId,
-								],
-							)
-							const claim: EventConsumerClaim = {
-								consumerId,
-								leaseToken,
-								leaseExpiresAt,
-								throughSequence,
-								events: Arr.map(rows, ({ sequence, event_json, staged_at, ready_at }) => ({
-									sequence: asNumber(sequence),
-									event: decodeEvent(event_json),
-									stagedAt: staged_at,
-									readyAt: ready_at,
-								})),
-							}
-							return { claim, lag, reclaimedExpiredLease }
-						})
-						.immediate()
-				},
-				catch: consumerFailure,
-			}).pipe(
-				Effect.tapError((error) => observeConsumerFailure("consumer_claim", error)),
-				Effect.tap(({ claim, lag, reclaimedExpiredLease }) =>
-					Effect.all(
-						[
-							observeEventing({
-								operation: "consumer_claim",
-								outcome: claim.events.length === 0 ? "empty" : "success",
-								count: Math.max(1, claim.events.length),
-							}),
-							observeEventing({ operation: "consumer_lag", outcome: "observed", lag }),
-							reclaimedExpiredLease
-								? observeEventing({ operation: "consumer_lease", outcome: "reclaimed" })
-								: Effect.void,
-						],
-						{ discard: true },
-					),
-				),
-				Effect.map(({ claim }) => claim),
-			)
-
-		const acknowledgeClaim: LocalEventingControlStoreApi["acknowledgeClaim"] = (
-			tenantId,
-			consumerId,
-			leaseToken,
-			throughSequence,
-			acknowledgedAt = now(),
-		) =>
-			Effect.try({
-				try: () => {
-					validateConsumerId(consumerId)
-					if (!Number.isSafeInteger(throughSequence) || throughSequence < 1)
-						throw EventConsumerInputError.create(
-							"throughSequence must be a positive safe integer",
-						)
-					const nowMilliseconds = canonicalInstant(acknowledgedAt, "acknowledgement time")
-					return db
-						.transaction((): EventConsumerAcknowledgement => {
-							const consumer = consumerRow(tenantId, consumerId)
-							if (!consumer)
-								throw EventConsumerNotFoundError.create(
-									`unknown event consumer: ${consumerId}`,
-									consumerId,
-								)
-							if (asNumber(consumer.active) === 0)
-								throw EventConsumerConflictError.create(
-									`event consumer is disabled: ${consumerId}`,
-									consumerId,
-								)
-							if (
-								consumer.lease_token_hash === null ||
-								consumer.lease_expires_at === null ||
-								consumer.claimed_through_sequence === null
-							)
-								throw EventConsumerLeaseError.create(
-									`event consumer has no active lease: ${consumerId}`,
-									consumerId,
-									consumer.lease_expires_at,
-								)
-							if (
-								canonicalInstant(
-									consumer.lease_expires_at,
-									"event consumer leaseExpiresAt",
-								) <= nowMilliseconds
-							)
-								throw EventConsumerLeaseError.create(
-									`event consumer lease has expired: ${consumerId}`,
-									consumerId,
-									consumer.lease_expires_at,
-								)
-							if (!tokenHashMatches(consumer.lease_token_hash, leaseToken))
-								throw EventConsumerLeaseError.create(
-									"event consumer lease token does not match",
-									consumerId,
-									consumer.lease_expires_at,
-								)
-							const claimedThrough = asNumber(consumer.claimed_through_sequence)
-							if (throughSequence !== claimedThrough)
-								throw EventConsumerLeaseError.create(
-									`acknowledgement must cover the complete claimed batch through sequence ${claimedThrough}`,
-									consumerId,
-									consumer.lease_expires_at,
-								)
-							db.run(
-								`UPDATE event_consumers
-					 SET last_acked_sequence = ?, lease_token_hash = NULL, lease_expires_at = NULL,
-					     claimed_through_sequence = NULL
-					 WHERE tenant_id = ? AND consumer_id = ?`,
-								[throughSequence, tenantId, consumerId],
-							)
-							return {
-								consumerId,
-								acknowledgedThrough: throughSequence,
-								prunedEvents: pruneAcknowledgedReady(tenantId),
-							}
-						})
-						.immediate()
-				},
-				catch: consumerFailure,
-			}).pipe(
-				Effect.tap((acknowledgement) =>
-					Effect.try({
-						try: () => consumerLag(tenantId, acknowledgement.acknowledgedThrough),
-						catch: storeFailure,
-					}).pipe(
-						Effect.tap((lag) =>
-							Effect.all(
-								[
-									observeEventing({ operation: "consumer_ack", outcome: "success" }),
-									observeEventing({ operation: "consumer_lag", outcome: "observed", lag }),
-								],
-								{ discard: true },
-							),
-						),
-					),
-				),
-				Effect.tapError((error) => observeConsumerFailure("consumer_ack", error)),
 			)
 
 		const outboxCapacity: LocalEventingControlStoreApi["outboxCapacity"] = Effect.try({
@@ -1669,7 +1691,10 @@ export class LocalEventingControlStore extends Context.Service<
 					schemaVersion: asNumber(version?.user_version ?? 0),
 					projectionRevisions: count("SELECT count(*) AS count FROM projection_revisions"),
 					projectionFailures: count("SELECT count(*) AS count FROM projection_failures"),
-					stagedEvents: count("SELECT count FROM outbox_usage WHERE singleton = 1") - readyEvents,
+					stagedEvents: Num.subtract(
+						count("SELECT count FROM outbox_usage WHERE singleton = 1"),
+						readyEvents,
+					),
 					readyEvents,
 				}
 			},
@@ -1677,12 +1702,12 @@ export class LocalEventingControlStore extends Context.Service<
 		})
 
 		return {
+			...makeEventConsumers(db, limits, readDeliveryGap),
 			path,
 			saveProjection,
 			loadEnabledProjections,
 			stageEvents,
 			deliveryGap,
-			acceptDeliveryGap,
 			abandonEvents,
 			hasStagedSourceKind,
 			hasStagedSourceOccurrence,
@@ -1690,11 +1715,6 @@ export class LocalEventingControlStore extends Context.Service<
 			markReady,
 			listReady: (limit, after) => listOutbox("ready", limit, after),
 			listStaged: (limit, after) => listOutbox("staged", limit, after),
-			listConsumers,
-			registerConsumer,
-			disableConsumer,
-			claimReady,
-			acknowledgeClaim,
 			outboxCapacity,
 			recordProjectionFailures,
 			validate: Effect.try({ try: () => validateOpenDatabase(db), catch: storeFailure }),

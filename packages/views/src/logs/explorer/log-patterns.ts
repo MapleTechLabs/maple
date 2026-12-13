@@ -3,7 +3,7 @@
 
 import { LOG_TEMPLATE_MASKS } from "@maple/query-client/log-patterns"
 import { compareSeverity } from "@maple/ui/lib/severity"
-import { Array as Arr, Record as Rec, String as Str } from "effect"
+import { Number as Num, Array as Arr, Record as Rec, String as Str } from "effect"
 
 export interface TemplateSegment {
 	readonly text: string
@@ -26,7 +26,7 @@ export function splitTemplate(template: string): ReadonlyArray<TemplateSegment> 
 		const index = match.index ?? 0
 		if (index > last) segments.push({ text: Str.slice(last, index)(template), variable: false })
 		segments.push({ text: match[0], variable: true })
-		last = index + match[0].length
+		last = Num.sum(index, match[0].length)
 	}
 	if (last < template.length) segments.push({ text: Str.slice(last)(template), variable: false })
 	return segments
@@ -55,7 +55,7 @@ export interface CountEntry {
 /** Count map entries, largest first, ties by name. */
 export function rankCounts(counts: Readonly<Record<string, number>>): ReadonlyArray<CountEntry> {
 	return Arr.map(Rec.toEntries(counts), ([name, count]) => ({ name, count })).sort((a, b) =>
-		b.count !== a.count ? b.count - a.count : Str.localeCompare(b.name)(a.name),
+		b.count !== a.count ? Num.subtract(b.count, a.count) : Str.localeCompare(b.name)(a.name),
 	)
 }
 

@@ -1,7 +1,7 @@
 // Effect UI is a public preview: every API is experimental by design here.
 // @effect-diagnostics experimentalApiUsage:off
 import type { V2DataSource, V2DataSourceTestResult } from "@maple/domain/http/v2"
-import { Array as Arr, Option } from "effect"
+import { Number as Num, Array as Arr, Option } from "effect"
 import { ConfirmDialog } from "@maple/views/kit/ConfirmDialog"
 import { SettingsSection, SettingsSections } from "../../../kit/SettingsSection"
 import { type DsCtx, DataSourcesTabMessage as Msg } from "./model"
@@ -50,7 +50,7 @@ export const testResult = (h: H, result: V2DataSourceTestResult) =>
 	result.ok
 		? Alert(h, { variant: result.warnings.length > 0 ? "warn" : "info", role: "status" }).children(
 				Icon(h, result.warnings.length > 0 ? "CircleWarningIcon" : "CircleCheckIcon"),
-				AlertTitle(h).children(`Connected in ${Math.round(result.latency_ms)} ms`),
+				AlertTitle(h).children(`Connected in ${Num.round(result.latency_ms, 0)} ms`),
 				result.warnings.length === 0
 					? []
 					: [

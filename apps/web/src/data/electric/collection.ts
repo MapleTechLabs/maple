@@ -5,7 +5,16 @@ import { BTreeIndex } from "@tanstack/db"
 import type { ElectricCollectionUtils, Txid } from "@tanstack/electric-db-collection"
 import { electricCollectionOptions } from "@tanstack/electric-db-collection"
 import { createCollection as tanstackCreateCollection } from "@tanstack/db"
-import { Array as Arr, Effect, type ManagedRuntime, Random, Schema, String as Str, Struct } from "effect"
+import {
+	Number as Num,
+	Array as Arr,
+	Effect,
+	type ManagedRuntime,
+	Random,
+	Schema,
+	String as Str,
+	Struct,
+} from "effect"
 import { AwaitTxIdError, InvalidTxIdError, TxIdTimeoutError } from "./errors"
 import { convertDeleteHandler, convertInsertHandler, convertUpdateHandler } from "./handlers"
 import type { BackoffConfig, EffectElectricCollectionConfig } from "./types"
@@ -152,7 +161,7 @@ export function createSyncBackoff(
 		if (credit === "requested") redeem()
 		credit = "none"
 		if (state._tag === "Stopped") return
-		const retryCount = state.retryCount + 1
+		const retryCount = Num.increment(state.retryCount)
 		state = { ...state, retryCount }
 
 		// A 401 (stale stream token) or a schema mismatch (a pre-deploy shape) will not heal
@@ -195,12 +204,14 @@ export function createSyncBackoff(
 
 		const baseDelay = state.delayMs
 		const delay = backoffConfig.jitter
-			? await Effect.runPromise(Effect.map(Random.next, (r) => baseDelay * (0.5 + r)))
+			? await Effect.runPromise(
+					Effect.map(Random.next, (r) => Num.multiply(baseDelay, Num.sum(0.5, r))),
+				)
 			: baseDelay
 
 		logVia(runtime, Effect.logWarning("Connection error, retrying"), {
 			collectionId,
-			delayMs: Math.round(delay),
+			delayMs: Num.round(delay, 0),
 			retryCount,
 			maxRetries:
 				backoffConfig.maxRetries === Number.POSITIVE_INFINITY ? "∞" : backoffConfig.maxRetries,
@@ -211,7 +222,10 @@ export function createSyncBackoff(
 
 		// Another error may have stopped the stream during the sleep.
 		if (current()._tag === "Stopped") return
-		const delayMs = Math.min(state.delayMs * backoffConfig.multiplier, backoffConfig.maxDelayMs)
+		const delayMs = Num.ReducerMin.combine(
+			Num.multiply(state.delayMs, backoffConfig.multiplier),
+			backoffConfig.maxDelayMs,
+		)
 		state = { ...state, delayMs }
 		scheduleReset()
 

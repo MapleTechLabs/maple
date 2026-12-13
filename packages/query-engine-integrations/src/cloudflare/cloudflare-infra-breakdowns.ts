@@ -20,7 +20,6 @@ import {
 	CF_FILTERABLE,
 	CF_METRIC,
 	cloudflareFilterConditions,
-	cloudflareHostAttr,
 	type CfFilterKey,
 	type CloudflareFilterOpts,
 	type CloudflareMetricsAccessor,
@@ -112,9 +111,8 @@ export const cloudflareBreakdownMetrics = (
 	)
 }
 
-/** The attribute a dimension groups by — `host` goes through the transitional coalesce. */
 const keyExpr = ($: CloudflareMetricsAccessor, dimension: CloudflareBreakdownDimension) =>
-	dimension === "host" ? cloudflareHostAttr($) : $.Attributes.get(CF_ATTR[BREAKDOWNS[dimension].filterKey])
+	$.Attributes.get(CF_ATTR[BREAKDOWNS[dimension].filterKey])
 
 const measures = ($: CloudflareMetricsAccessor, spec: BreakdownSpec) => ({
 	requests: CH.sumIf($.Value, $.MetricName.eq(spec.requestsMetric)),
@@ -277,7 +275,7 @@ const makeCfFacet = (
 ) =>
 	from(Datasources.metricsSum)
 		.select(($) => ({
-			name: key === "host" ? cloudflareHostAttr($) : $.Attributes.get(CF_ATTR[key]),
+			name: $.Attributes.get(CF_ATTR[key]),
 			count: CH.sum($.Value),
 			facetType: CH.lit(facetType),
 		}))
@@ -287,7 +285,7 @@ const makeCfFacet = (
 			$.MetricName.eq(metricName),
 			$.TimeUnix.gte(param.dateTime("startTime")),
 			$.TimeUnix.lte(param.dateTime("endTime")),
-			(key === "host" ? cloudflareHostAttr($) : $.Attributes.get(CF_ATTR[key])).neq(""),
+			$.Attributes.get(CF_ATTR[key]).neq(""),
 			...cloudflareFilterConditions($, opts, CF_FILTERABLE[metricName] ?? [], key),
 		])
 		.groupBy("name")

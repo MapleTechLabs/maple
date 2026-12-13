@@ -1,6 +1,6 @@
 import { trackOutboundSlot } from "@maple/cache"
 import { RawSqlValidationError, WarehouseQueryError } from "@maple/domain/http/warehouse-errors"
-import { Clock, Effect, Option, Result, Schema, String as Str } from "effect"
+import { Number as Num, Clock, Effect, Option, Result, Schema, String as Str } from "effect"
 import { RAW_SQL_ROW_CAP_MESSAGE, type PreparedRawSqlSql } from "../runtime/raw-sql"
 import type { GetClient } from "./client-cache"
 import { findIngestPinnedTable } from "./datasource-routing"
@@ -131,14 +131,14 @@ export const makeSqlExecutor = (
 		// Count actual executions, including a failed final attempt. This state belongs to this span.
 		let attempts = 0
 		const attempt = Effect.suspend(() => {
-			attempts++
+			attempts = Num.increment(attempts)
 			return query
 		})
 		const sqlStartedMs = yield* Clock.currentTimeMillis
 		const result = yield* retryRead(attempt, pipe, prepared.attemptTimeoutMs).pipe(
 			Effect.tapError((error) =>
 				Effect.gen(function* () {
-					const retries = Math.max(0, attempts - 1)
+					const retries = Num.ReducerMax.combine(0, Num.decrement(attempts))
 					const durationMs = yield* recordTiming(startedAtMs, sqlStartedMs, retries)
 					yield* trace.failure(error, durationMs, retries)
 				}),
@@ -153,7 +153,7 @@ export const makeSqlExecutor = (
 		}
 
 		yield* trace.success(result.data.length, result.responseBytes)
-		yield* recordTiming(startedAtMs, sqlStartedMs, attempts - 1)
+		yield* recordTiming(startedAtMs, sqlStartedMs, Num.decrement(attempts))
 		return Result.succeed(result.data)
 	})
 

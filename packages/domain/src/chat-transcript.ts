@@ -18,7 +18,7 @@
  */
 import { ChatToolCall } from "./chat-session"
 import type { ChatEvent, ChatMessage, ChatTaskRef, ChatTaskState } from "./chat-session"
-import { Array as Arr, Option, String as Str } from "effect"
+import { Number as Num, Array as Arr, Option, String as Str } from "effect"
 
 /**
  * A transcript being folded, event by event.
@@ -219,7 +219,8 @@ const foldInto = (
 			// object no longer in `messages`, so the *next* delta opened a brand-new assistant
 			// message — a 400-token reply folded into ~400 one-token messages, in what the browser
 			// rendered and in what the model was replayed on the next turn.
-			open(event.messageId).text += event.text
+			const message = open(event.messageId)
+			message.text = `${message.text}${event.text}`
 			break
 		}
 		case "tool-call": {
@@ -270,7 +271,10 @@ const foldInto = (
 			// the retraction that accounts for it, so `retractChars` can legitimately exceed what
 			// actually landed.
 			const message = open(event.messageId)
-			message.text = Str.slice(0, Math.max(0, message.text.length - event.retractChars))(message.text)
+			message.text = Str.slice(
+				0,
+				Num.ReducerMax.combine(0, Num.subtract(message.text.length, event.retractChars)),
+			)(message.text)
 			break
 		}
 		case "turn-end":

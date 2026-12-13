@@ -7,7 +7,7 @@ import { MCP_SEARCH_MAX_HOURS } from "../lib/time"
 import { toSecondTimestamp, truncate } from "../lib/format"
 import * as P from "../lib/params"
 import { doc } from "../lib/tool-doc"
-import { Effect, Schema, Array as Arr } from "effect"
+import { Number as Num, Effect, Schema, Array as Arr } from "effect"
 import { MetricType } from "@maple/domain/query-engine"
 import { computeBucketSecondsForRange } from "@maple/query-engine"
 import { metricExemplars } from "@maple/query-engine/observability"
@@ -63,7 +63,7 @@ export function registerGetMetricExemplarsTool(server: McpToolRegistrar) {
 			const bucketSeconds =
 				params.bucket_seconds === undefined
 					? computeBucketSecondsForRange(st, et, "chart", 30)
-					: Math.max(1, Math.round(params.bucket_seconds))
+					: Num.ReducerMax.combine(1, Num.round(params.bucket_seconds, 0))
 			yield* Effect.annotateCurrentSpan({
 				orgId: tenant.orgId,
 				"maple.ai.metric_name": params.metric_name,
@@ -94,19 +94,21 @@ export function registerGetMetricExemplarsTool(server: McpToolRegistrar) {
 					timeRange: { startTime: st, endTime: et },
 					bucketSeconds,
 					perBucket: params.per_bucket,
-					limit: params.limit + 1,
+					limit: Num.increment(params.limit),
 				}),
 			).pipe(Effect.catchTags(warehouseToMcpHandlers(TOOL)))
 
 			if (result._tag === "missing") {
 				const similar = Arr.take(result.similar, 5)
 				return yield* new McpInvalidInputError({
-					message:
+					message: `${
 						`No metric named "${params.metric_name}" in ${st} to ${et}` +
-						(params.service === undefined ? "" : ` for service ${params.service}`) +
-						(similar.length === 0
+						(params.service === undefined ? "" : ` for service ${params.service}`)
+					}${
+						similar.length === 0
 							? ". Find the name with list_metrics."
-							: `. Similar names: ${Arr.join(similar, ", ")}.`),
+							: `. Similar names: ${Arr.join(similar, ", ")}.`
+					}`,
 					parameter: "metric_name",
 					example: 'metric_name="http.server.request.duration"',
 				})

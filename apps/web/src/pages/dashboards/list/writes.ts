@@ -2,7 +2,7 @@
 // @effect-diagnostics experimentalApiUsage:off
 /** The dashboards list's writes: create, duplicate, export, import, delete and tags. */
 import { Command } from "effect/ui"
-import { Effect, Option, Schema } from "effect"
+import { Number as Num, Effect, Option, Schema } from "effect"
 import { trackProduct } from "../../../data/analytics"
 import {
 	createPayload,
@@ -48,7 +48,7 @@ const isRefusalEnvelope = Schema.is(
 export const refusalMessageOf = (error: unknown, depth = 0): Option.Option<string> => {
 	if (depth > 5 || typeof error !== "object" || error === null) return Option.none()
 	if (isRefusalEnvelope(error)) return Option.some(error.error.message)
-	return "cause" in error ? refusalMessageOf(error.cause, depth + 1) : Option.none()
+	return "cause" in error ? refusalMessageOf(error.cause, Num.increment(depth)) : Option.none()
 }
 
 /** The API refused this write (anywhere down the `cause` chain): the store itself is still healthy. */
@@ -60,7 +60,7 @@ export const isRejected = (error: unknown, depth = 0): boolean => {
 		isRefusalEnvelope(error)
 	)
 		return true
-	return "cause" in error && isRejected(error.cause, depth + 1)
+	return "cause" in error && isRejected(error.cause, Num.increment(depth))
 }
 
 export const writeFailureOf = (error: unknown): WriteFailure => ({

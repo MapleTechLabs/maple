@@ -1,4 +1,4 @@
-import { Schema } from "effect"
+import { Number as Num, Schema } from "effect"
 import { nonZeroOr } from "@maple/ui/lib/number"
 
 /**
@@ -53,7 +53,8 @@ const isVertical = (side: Side) => side === "top" || side === "bottom"
 const opposite = (side: Side): Side =>
 	side === "top" ? "bottom" : side === "bottom" ? "top" : side === "left" ? "right" : "left"
 
-const clamp = (min: number, value: number, max: number) => Math.max(min, Math.min(value, max))
+const clamp = (min: number, value: number, max: number) =>
+	Num.ReducerMax.combine(min, Num.ReducerMin.combine(value, max))
 
 /** `computeCoordsFromPlacement` plus the offset middleware. */
 const coordsFor = (input: PositionInput, side: Side, align: Align) => {
@@ -62,36 +63,41 @@ const coordsFor = (input: PositionInput, side: Side, align: Align) => {
 	const crossLength = isVertical(side) ? anchor.width : anchor.height
 	const popupCross = isVertical(side) ? popup.width : popup.height
 	const alignOffset = align === "end" ? -input.alignOffset : input.alignOffset
-	const cross =
-		(align === "start"
+	const cross = Num.sum(
+		align === "start"
 			? crossStart
 			: align === "end"
-				? crossStart + crossLength - popupCross
-				: crossStart + crossLength / 2 - popupCross / 2) + alignOffset
+				? Num.subtract(Num.sum(crossStart, crossLength), popupCross)
+				: Num.subtract(
+						Num.sum(crossStart, Num.divideUnsafe(crossLength, 2)),
+						Num.divideUnsafe(popupCross, 2),
+					),
+		alignOffset,
+	)
 	const main =
 		side === "top"
-			? anchor.y - popup.height - input.sideOffset
+			? Num.subtract(Num.subtract(anchor.y, popup.height), input.sideOffset)
 			: side === "bottom"
-				? anchor.y + anchor.height + input.sideOffset
+				? Num.sum(Num.sum(anchor.y, anchor.height), input.sideOffset)
 				: side === "left"
-					? anchor.x - popup.width - input.sideOffset
-					: anchor.x + anchor.width + input.sideOffset
+					? Num.subtract(Num.subtract(anchor.x, popup.width), input.sideOffset)
+					: Num.sum(Num.sum(anchor.x, anchor.width), input.sideOffset)
 	return isVertical(side) ? { x: cross, y: main } : { x: main, y: cross }
 }
 
 /** How far the popup crosses the viewport edge `edge`, with that edge's padding. */
 const overflow = (input: PositionInput, at: { x: number; y: number }, edge: Side, padding: number) =>
 	edge === "top"
-		? padding - at.y
+		? Num.subtract(padding, at.y)
 		: edge === "bottom"
-			? at.y + input.popup.height - (input.viewport.height - padding)
+			? Num.subtract(Num.sum(at.y, input.popup.height), Num.subtract(input.viewport.height, padding))
 			: edge === "left"
-				? padding - at.x
-				: at.x + input.popup.width - (input.viewport.width - padding)
+				? Num.subtract(padding, at.x)
+				: Num.subtract(Num.sum(at.x, input.popup.width), Num.subtract(input.viewport.width, padding))
 
 /** Flip's padding: collision padding + 1, + 1 more on the edge opposite the requested side. */
 const flipPadding = (input: PositionInput, edge: Side) =>
-	PADDING + 1 + (edge === opposite(input.side) ? 1 : 0)
+	Num.sum(Num.increment(PADDING), edge === opposite(input.side) ? 1 : 0)
 
 const alignEdge = (side: Side, align: Align): Side | undefined =>
 	align === "center"
@@ -128,7 +134,8 @@ const flipped = (input: PositionInput): { side: Side; align: Align } => {
 	return { side, align: alignOverflow > 0 && otherOverflow < alignOverflow ? otherAlign : input.align }
 }
 
-const roundByDpr = (value: number, dpr: number) => Math.round(value * dpr) / dpr
+const roundByDpr = (value: number, dpr: number) =>
+	Num.divideUnsafe(Num.round(Num.multiply(value, dpr), 0), dpr)
 
 export const computePosition = (input: PositionInput): PopupPosition => {
 	const { side, align } = flipped(input)
@@ -140,22 +147,26 @@ export const computePosition = (input: PositionInput): PopupPosition => {
 	const anchorLength = vertical ? input.anchor.width : input.anchor.height
 	const viewportCross = vertical ? input.viewport.width : input.viewport.height
 	const shiftedCross = clamp(
-		anchorStart - popupCross,
-		clamp(PADDING, cross, viewportCross - PADDING - popupCross),
-		anchorStart + anchorLength,
+		Num.subtract(anchorStart, popupCross),
+		clamp(PADDING, cross, Num.subtract(Num.subtract(viewportCross, PADDING), popupCross)),
+		Num.sum(anchorStart, anchorLength),
 	)
 	const at = vertical ? { x: shiftedCross, y: base.y } : { x: base.x, y: shiftedCross }
-	const shift = shiftedCross - cross
+	const shift = Num.subtract(shiftedCross, cross)
 	const mainEdgeSpace = (edge: Side) =>
-		(vertical ? input.popup.height : input.popup.width) - overflow(input, at, edge, PADDING)
-	const availableWidth = vertical ? input.viewport.width - 2 * PADDING : mainEdgeSpace(side)
-	const availableHeight = vertical ? mainEdgeSpace(side) : input.viewport.height - 2 * PADDING
+		Num.subtract(vertical ? input.popup.height : input.popup.width, overflow(input, at, edge, PADDING))
+	const availableWidth = vertical
+		? Num.subtract(input.viewport.width, Num.multiply(2, PADDING))
+		: mainEdgeSpace(side)
+	const availableHeight = vertical
+		? mainEdgeSpace(side)
+		: Num.subtract(input.viewport.height, Num.multiply(2, PADDING))
 	const crossOrigin =
 		align !== "center" && Math.abs(shift) <= 1
 			? align === "start"
 				? "0%"
 				: "100%"
-			: `${clamp(0, anchorStart + anchorLength / 2 - shiftedCross, popupCross)}px`
+			: `${clamp(0, Num.subtract(Num.sum(anchorStart, Num.divideUnsafe(anchorLength, 2)), shiftedCross), popupCross)}px`
 	const sideOrigin =
 		side === "top" || side === "left" ? `calc(100% + ${input.sideOffset}px)` : `${-input.sideOffset}px`
 	const { x, y, width, height } = input.anchor
@@ -166,8 +177,20 @@ export const computePosition = (input: PositionInput): PopupPosition => {
 		y: roundByDpr(at.y, input.dpr),
 		availableWidth,
 		availableHeight,
-		anchorWidth: (Math.round((x + width) * input.dpr) - Math.round(x * input.dpr)) / input.dpr,
-		anchorHeight: (Math.round((y + height) * input.dpr) - Math.round(y * input.dpr)) / input.dpr,
+		anchorWidth: Num.divideUnsafe(
+			Num.subtract(
+				Num.round(Num.multiply(Num.sum(x, width), input.dpr), 0),
+				Num.round(Num.multiply(x, input.dpr), 0),
+			),
+			input.dpr,
+		),
+		anchorHeight: Num.divideUnsafe(
+			Num.subtract(
+				Num.round(Num.multiply(Num.sum(y, height), input.dpr), 0),
+				Num.round(Num.multiply(y, input.dpr), 0),
+			),
+			input.dpr,
+		),
 		transformOrigin: vertical ? `${crossOrigin} ${sideOrigin}` : `${sideOrigin} ${crossOrigin}`,
 		anchor: input.anchor,
 	}
@@ -176,7 +199,13 @@ export const computePosition = (input: PositionInput): PopupPosition => {
 // MEASURE (Mount-only: reads layout)
 
 const dprRounded = (start: number, length: number, dpr: number) =>
-	(Math.round((start + length) * dpr) - Math.round(start * dpr)) / dpr
+	Num.divideUnsafe(
+		Num.subtract(
+			Num.round(Num.multiply(Num.sum(start, length), dpr), 0),
+			Num.round(Num.multiply(start, dpr), 0),
+		),
+		dpr,
+	)
 
 /**
  * Measures the trigger and the positioner and computes the position. The positioner gets the

@@ -10,7 +10,7 @@ import { ListAiSessionsRequest, type OrgId } from "@maple/domain/http"
 import type { AiSessionListItem as AiSessionListItemSchema } from "@maple/domain/http"
 import { UserId } from "@maple/primitives"
 import { formatWarehouseDateTime, parseWarehouseDateTime } from "@maple/query-engine"
-import { Array as Arr, Clock, Context, Effect, Layer, Option, Order, Schema } from "effect"
+import { Number as Num, Array as Arr, Clock, Context, Effect, Layer, Option, Order, Schema } from "effect"
 import { FetchHttpClient } from "effect/http"
 import { Database } from "@maple/backend/platform/DatabaseLive"
 import { makeDbExecute } from "@maple/backend/platform/db-execute"
@@ -23,19 +23,19 @@ import { OrgIngestKeysService } from "@maple/backend/services/org/OrgIngestKeysS
 import { sessionCheckScoresToOtlp } from "./session-check-scores"
 
 /** A session idle this long is finished; one that resumes later is scored again, replacing it. */
-export const SESSION_IDLE_MS = 15 * 60_000
+export const SESSION_IDLE_MS = Num.multiply(15, 60_000)
 /** How far back a newly enrolled org's first tick scores. */
 export const ENROLL_LOOKBACK_MS = 3_600_000
 /** Sessions one org scores per tick; past it the rest of the window is skipped and counted. */
 export const SESSIONS_PER_TICK = 300
 /** The oldest session end a tick looks at: a cursor stuck further back (flag off, a long outage)
  *  resumes from here instead of listing everything since. */
-export const MAX_CURSOR_LAG_MS = 6 * 3_600_000
+export const MAX_CURSOR_LAG_MS = Num.multiply(6, 3_600_000)
 /** How far before the cursor the list starts: it lists by span START, so a session whose last
  *  span started before the cursor but ended after it is still found. */
 export const LIST_LOOKBACK_MS = 3_600_000
 /** A tick starts no new org past this, well inside the lane's 10-minute deadline. */
-export const TICK_BUDGET_MS = 8 * 60_000
+export const TICK_BUDGET_MS = Num.multiply(8, 60_000)
 const LIST_PAGE = 100
 /** Sessions one tick lists, scored or not; past it the cursor stops where the list did. */
 const LIST_MAX_ROWS = 2_000
@@ -109,7 +109,7 @@ export class SessionCheckScoresService extends Context.Service<SessionCheckScore
 							.values({
 								orgId,
 								scorer: SCORER,
-								cursorAt: now - ENROLL_LOOKBACK_MS,
+								cursorAt: Num.subtract(now, ENROLL_LOOKBACK_MS),
 								createdAt: now,
 							})
 							.onConflictDoNothing(),
@@ -128,7 +128,7 @@ export class SessionCheckScoresService extends Context.Service<SessionCheckScore
 					reads.list(
 						tenant,
 						new ListAiSessionsRequest({
-							startTime: formatWarehouseDateTime(cursorMs - LIST_LOOKBACK_MS),
+							startTime: formatWarehouseDateTime(Num.subtract(cursorMs, LIST_LOOKBACK_MS)),
 							endTime: formatWarehouseDateTime(nowMs),
 							limit: LIST_PAGE,
 							offset,
@@ -150,7 +150,7 @@ export class SessionCheckScoresService extends Context.Service<SessionCheckScore
 								return Effect.succeed({ rows, complete: true })
 							return rows.length >= LIST_MAX_ROWS
 								? Effect.succeed({ rows, complete: false })
-								: pages(offset + LIST_PAGE, rows)
+								: pages(Num.sum(offset, LIST_PAGE), rows)
 						}),
 					)
 				return yield* pages(0, [])
@@ -210,8 +210,11 @@ export class SessionCheckScoresService extends Context.Service<SessionCheckScore
 				const flags = yield* featureFlags.flags(orgId)
 				if (!flags.llmEvals) return { ...empty, outcome: "flag_off" } satisfies SessionCheckOrgResult
 				const nowMs = yield* Clock.currentTimeMillis
-				const upperMs = nowMs - SESSION_IDLE_MS
-				const cursorMs = Math.max(storedCursorMs, nowMs - MAX_CURSOR_LAG_MS)
+				const upperMs = Num.subtract(nowMs, SESSION_IDLE_MS)
+				const cursorMs = Num.ReducerMax.combine(
+					storedCursorMs,
+					Num.subtract(nowMs, MAX_CURSOR_LAG_MS),
+				)
 				if (upperMs <= cursorMs)
 					return { ...empty, outcome: "not_due" } satisfies SessionCheckOrgResult
 
@@ -229,19 +232,19 @@ export class SessionCheckScoresService extends Context.Service<SessionCheckScore
 					? upperMs
 					: Option.match(Arr.last(listed.rows), {
 							onNone: () => upperMs,
-							onSome: (row) => parseWarehouseDateTime(row.startTime) - 1,
+							onSome: (row) => Num.decrement(parseWarehouseDateTime(row.startTime)),
 						})
 				// A list cut before the cursor means the lookback alone overflowed it: holding the cursor
 				// would list the same rows forever, so the tick moves on and says what it skipped.
 				const overflowed = listCutMs <= cursorMs
-				const nextCursorMs = Math.min(
+				const nextCursorMs = Num.ReducerMin.combineAll([
 					upperMs,
 					Option.match(Arr.get(finished, SESSIONS_PER_TICK), {
 						onNone: () => upperMs,
-						onSome: (row) => parseWarehouseDateTime(row.endTime) - 1,
+						onSome: (row) => Num.decrement(parseWarehouseDateTime(row.endTime)),
 					}),
 					overflowed ? upperMs : listCutMs,
-				)
+				])
 				const ingestKey = (yield* ingestKeys.getOrCreate(orgId, SYSTEM_USER_ID)).publicKey
 				const outcomes = yield* Effect.forEach(
 					batch,
@@ -258,8 +261,8 @@ export class SessionCheckScoresService extends Context.Service<SessionCheckScore
 					outcomes,
 					(outcome) => outcome._tag === "Success" && outcome.success,
 				)
-				const skipped = outcomes.length - failed.length - scored.length
-				const capped = finished.length - batch.length
+				const skipped = Num.subtract(Num.subtract(outcomes.length, failed.length), scored.length)
+				const capped = Num.subtract(finished.length, batch.length)
 				yield* Effect.annotateCurrentSpan({
 					"maple.evals.sessions_finished": finished.length,
 					"maple.evals.sessions_scored": scored.length,
@@ -333,7 +336,7 @@ export class SessionCheckScoresService extends Context.Service<SessionCheckScore
 					due,
 					(row) =>
 						Effect.flatMap(Clock.currentTimeMillis, (nowMs) =>
-							nowMs - startedMs > TICK_BUDGET_MS
+							Num.subtract(nowMs, startedMs) > TICK_BUDGET_MS
 								? Effect.succeed(deferred(row.orgId))
 								: scoreOrg(row.orgId, row.cursorAt),
 						).pipe(
@@ -355,7 +358,7 @@ export class SessionCheckScoresService extends Context.Service<SessionCheckScore
 				)
 				return {
 					orgs: results.length,
-					sessionsScored: Arr.reduce(results, 0, (sum, result) => sum + result.scored),
+					sessionsScored: Arr.reduce(results, 0, (sum, result) => Num.sum(sum, result.scored)),
 					orgsFailed: Arr.filter(results, (result) => result.outcome === "failed").length,
 					orgsDeferred: Arr.filter(results, (result) => result.outcome === "deferred").length,
 				}

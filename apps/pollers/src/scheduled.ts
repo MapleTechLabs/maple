@@ -49,7 +49,7 @@ import { makeScheduledTicks } from "@maple/backend/platform/scheduled-tick"
 import { withPgConnectionScope } from "@maple/backend/platform/pg-connection-scope"
 import { EmailSender, type EmailSenderClient, type MapleDbConnection } from "@maple/backend/platform/bindings"
 import { envPorts } from "@maple/backend/platform/env-ports"
-import { Duration, Effect, Layer, Option, Record as Rec } from "effect"
+import { Number as Num, Duration, Effect, Layer, Option, Record as Rec } from "effect"
 import { FetchHttpClient } from "effect/http"
 import { clampDeadlineMs, isLaneOf, scheduleFor, type PollerTickLane } from "./schedule.ts"
 import type { PollersWorkerEnv } from "./worker.ts"
@@ -232,7 +232,7 @@ const gcpMetricsTick = makeTick(
 	GcpMetricsService.use((gcp) => gcp.pollAll),
 	"gcp_metrics",
 	(result) =>
-		result.polled + result.deferred > 0
+		Num.sum(result.polled, result.deferred) > 0
 			? {
 					polled: result.polled,
 					deferred: result.deferred,

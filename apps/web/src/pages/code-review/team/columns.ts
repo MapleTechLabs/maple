@@ -1,4 +1,5 @@
 /** The Team scorecard's columns, the ranked titles and the headline labels, with their formats. */
+import * as Num from "effect/Number"
 import type { CodeReviewTeamMember } from "@maple/domain/http"
 import { countLabel, EMPTY_VALUE, formatNumber, formatPercent } from "@maple/ui/lib/format"
 import { formatExactCount } from "@maple/views/lib/locale"
@@ -9,7 +10,9 @@ export const rateOf = (rate: number | null) => (rate === null ? EMPTY_VALUE : fo
 export const spanOf = (seconds: number | null) => (seconds === null ? EMPTY_VALUE : formatSpan(seconds))
 /** Runner time in hours past the first: days of CI read as a calendar span, not as work. */
 export const runnerTimeOf = (ms: number) =>
-	ms < 3_600_000 ? formatSpan(ms / 1000) : `${formatExactCount(Math.round(ms / 3_600_000))}h`
+	ms < 3_600_000
+		? formatSpan(Num.divideUnsafe(ms, 1000))
+		: `${formatExactCount(Num.round(Num.divideUnsafe(ms, 3_600_000), 0))}h`
 
 export type Column = Readonly<{
 	metric: Metric
@@ -28,12 +31,12 @@ export const COLUMNS: ReadonlyArray<Column> = [
 		label: "Score",
 		hint: "Quality and merged volume in one 0-100 score, the team at about 50: 80% quality (findings merged unfixed, critical findings, first-try CI failures, each against the team), 20% merged pull requests against the team median. Few pull requests read close to the team until there is more to judge",
 		className: "w-20",
-		format: (value) => (value === null ? EMPTY_VALUE : formatNumber(Math.round(value))),
+		format: (value) => (value === null ? EMPTY_VALUE : formatNumber(Num.round(value, 0))),
 		detail: (member, scores) => {
 			const score = scores.get(member.login)
 			return score === undefined
 				? "No merged pull request to score"
-				: `Quality ${Math.round(score.quality * 100)} of 100, volume ${Math.round(score.volume * 100)} of 100 over ${member.mergedPullRequests} merged pull requests`
+				: `Quality ${Num.round(Num.multiply(score.quality, 100), 0)} of 100, volume ${Num.round(Num.multiply(score.volume, 100), 0)} of 100 over ${member.mergedPullRequests} merged pull requests`
 		},
 	},
 	{

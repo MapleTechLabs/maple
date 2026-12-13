@@ -5,7 +5,7 @@ import {
 	type AuditDetectionListResponse,
 } from "@maple/domain/http"
 import type { AlertDestinationRow } from "@maple/web-data/collections/alerts"
-import { Array as Arr, Schema } from "effect"
+import { DateTime, Number as Num, Array as Arr, Schema } from "effect"
 
 // Audit log detections for the Security hub's lab and scene tests: the shapes the list has to
 // draw (an exact action, no filters at all, one switched off, one that notifies nobody).
@@ -34,8 +34,12 @@ export const detectionDestinationsOf = (orgId: string, nowMs: number): ReadonlyA
 			last_test_error: null,
 			disabled_at: null,
 			disabled_reason: null,
-			created_at: new Date(nowMs - 30 * 24 * HOUR).toISOString(),
-			updated_at: new Date(nowMs - 30 * 24 * HOUR).toISOString(),
+			created_at: DateTime.formatIso(
+				DateTime.makeUnsafe(Num.subtract(nowMs, Num.multiply(Num.multiply(30, 24), HOUR))),
+			),
+			updated_at: DateTime.formatIso(
+				DateTime.makeUnsafe(Num.subtract(nowMs, Num.multiply(Num.multiply(30, 24), HOUR))),
+			),
 		}),
 	)
 
@@ -86,11 +90,11 @@ const SEEDS: ReadonlyArray<Seed> = [
 /** The detections of an org that set a few up, newest first. */
 export const detectionsOf = (nowMs: number): AuditDetectionListResponse => ({
 	detections: Arr.map(SEEDS, (seed, index) => ({
-		id: ruleId(`0199b002-0000-7000-8000-00000000000${index + 1}`),
+		id: ruleId(`0199b002-0000-7000-8000-00000000000${Num.increment(index)}`),
 		enabled: true,
 		destinationIds: [SECURITY_CHANNEL_ID],
-		createdAt: nowMs - (index + 1) * 26 * HOUR,
-		updatedAt: nowMs - (index + 1) * 5 * HOUR,
+		createdAt: Num.subtract(nowMs, Num.multiply(Num.multiply(Num.increment(index), 26), HOUR)),
+		updatedAt: Num.subtract(nowMs, Num.multiply(Num.multiply(Num.increment(index), 5), HOUR)),
 		...seed,
 	})),
 })

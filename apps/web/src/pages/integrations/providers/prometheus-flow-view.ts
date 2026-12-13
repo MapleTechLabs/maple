@@ -4,7 +4,7 @@
 import type { Html } from "effect/ui/html"
 import type { V2ScrapeTarget, V2ScrapeTargetCheck } from "@maple/domain/http/v2"
 import { formatDuration, formatNumber } from "@maple/ui/lib/format"
-import { Array as Arr } from "effect"
+import { Number as Num, Array as Arr } from "effect"
 import { FlowColumns } from "../../../kit/ConnectFlow"
 import { type CheckRow, LiveChecklist } from "../../../kit/LiveChecklist"
 import { RelativeTime } from "../../../kit/RelativeTime"
@@ -68,7 +68,7 @@ const liveRows = (
 									: `Last scrape read ${formatNumber(latest.samples_scraped)} samples`,
 								latest.duration_seconds === null
 									? ""
-									: ` in ${formatDuration(latest.duration_seconds * 1000)}`,
+									: ` in ${formatDuration(Num.multiply(latest.duration_seconds, 1000))}`,
 							],
 							"",
 						),

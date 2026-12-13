@@ -1,5 +1,5 @@
 import { assert, describe, it } from "@effect/vitest"
-import { Deferred, Effect, Fiber, Array as Arr, String as Str } from "effect"
+import { DateTime, Deferred, Effect, Fiber, Array as Arr, String as Str } from "effect"
 import { TestClock } from "effect/testing"
 import { inspectTrace } from "./inspect-trace"
 import { traceProbeWindows } from "./locate-trace"
@@ -42,7 +42,7 @@ const spanRow = {
 
 /** The end of the hour around the hint the widening tests pass (12:00). */
 const HINTED_END = "2026-04-09 13:00:00"
-const LONG_TRACE_HINT = { timestampHint: new Date("2026-04-09T12:00:00Z") }
+const LONG_TRACE_HINT = { timestampHint: DateTime.toDateUtc(DateTime.makeUnsafe("2026-04-09T12:00:00Z")) }
 /** Index rows of a trace that ran hours past that hinted hour. */
 const LONG_TRACE_ROWS = ["2026-04-09 11:50:00", "2026-04-09 15:30:00"]
 
@@ -171,7 +171,7 @@ const hierarchyCalls = (captured: Captured) =>
 	Arr.filter(captured.pipeCalls, (c) => c.pipe === "span_hierarchy")
 
 /** A timestamp hint far from where the fixture trace actually is. */
-const STALE_HINT = new Date("2026-04-05T12:00:00Z")
+const STALE_HINT = DateTime.toDateUtc(DateTime.makeUnsafe("2026-04-05T12:00:00Z"))
 
 describe("inspectTrace", () => {
 	it.effect("locates a recent trace in the last day's partitions, then reads only its own hours", () =>
@@ -374,7 +374,7 @@ describe("inspectTrace", () => {
 					window: { start: "2026-04-09 12:00:00", end: "2026-04-09 12:00:00" },
 					indexRows: ["2026-04-09 11:58:00", "2026-04-09 12:20:00"],
 				}),
-				{ timestampHint: new Date("2026-04-09T12:00:00Z") },
+				{ timestampHint: DateTime.toDateUtc(DateTime.makeUnsafe("2026-04-09T12:00:00Z")) },
 			)
 			assert.strictEqual(result.spanCount, 1)
 			assert.lengthOf(captured.probes, 1)
@@ -394,7 +394,7 @@ describe("inspectTrace", () => {
 					anyWindow: true,
 					indexRows: ["2026-04-09 11:50:00", "2026-04-09 15:30:00"],
 				}),
-				{ timestampHint: new Date("2026-04-09T12:00:00Z") },
+				{ timestampHint: DateTime.toDateUtc(DateTime.makeUnsafe("2026-04-09T12:00:00Z")) },
 			)
 			assert.strictEqual(result.spanCount, 1)
 			// One index check: the day it reaches past the hint runs up to now, so nothing is walked.
@@ -440,7 +440,7 @@ describe("inspectTrace", () => {
 					anyWindow: true,
 					indexRows: ["2026-04-06 11:50:00", "2026-04-07 10:00:00", "2026-04-08 09:00:00"],
 				}),
-				{ timestampHint: new Date("2026-04-06T12:00:00Z") },
+				{ timestampHint: DateTime.toDateUtc(DateTime.makeUnsafe("2026-04-06T12:00:00Z")) },
 			)
 			// The check, the next day that holds the trace, and the empty day that ends the walk.
 			assert.lengthOf(captured.probes, 3)

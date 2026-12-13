@@ -8,7 +8,7 @@
  */
 import type { ChatMessage } from "@maple/domain/chat-session"
 import { summarizeCause } from "@maple/backend/platform/describe-cause"
-import { Cause, Clock, Duration, Effect } from "effect"
+import { Number as Num, Cause, Clock, Duration, Effect } from "effect"
 import type { AgentCompletion, AgentDefinition } from "./agents"
 import type { AutonomousOutcome, PhaseKind } from "./autonomous-outcome"
 import { CLOSE_OUT_MAX_DURATION } from "./budgets"
@@ -17,7 +17,7 @@ import { providerErrorDetails, reviewFailureReason } from "./review/failure"
 import type { ChatRunOutcome } from "./run"
 
 /** A phase with less than this much of the pass's clock left is not started. */
-const MIN_CONTINUE_MS = 2 * 60 * 1000
+const MIN_CONTINUE_MS = Num.multiply(Num.multiply(2, 60), 1000)
 
 /** The session's agent on the close-out's own clock, so a long pass cannot push the turn past its watchdog. */
 export const closeOutAgent = (agent: AgentDefinition): AgentDefinition => ({
@@ -94,12 +94,14 @@ export const runAutonomousPhases = <E, R>(input: AutonomousPhasesInput<E, R>): E
 		)
 
 	return Effect.gen(function* () {
-		const passDeadline =
-			(yield* Clock.currentTimeMillis) +
-			Duration.toMillis(Duration.fromInputUnsafe(agent.budget.maxDuration))
+		const currentTimeMs = yield* Clock.currentTimeMillis
+		const passDeadline = Num.sum(
+			currentTimeMs,
+			Duration.toMillis(Duration.fromInputUnsafe(agent.budget.maxDuration)),
+		)
 		/** What is left of the pass's clock, or `undefined` when too little is left to start a phase. */
 		const remainingAgent = Effect.map(Clock.currentTimeMillis, (now): AgentDefinition | undefined => {
-			const remaining = passDeadline - now
+			const remaining = Num.subtract(passDeadline, now)
 			return remaining < MIN_CONTINUE_MS
 				? undefined
 				: { ...agent, budget: { ...agent.budget, maxDuration: Duration.millis(remaining) } }

@@ -3,6 +3,7 @@
  * the highlighted option (`command-motion.css` draws it), and the list easing to its new height
  * as the results change. Returns its cleanup.
  */
+import * as Num from "effect/Number"
 export const trackCommandMotion = (
 	viewport: HTMLElement,
 	isResizing: (value: boolean) => void,
@@ -46,9 +47,11 @@ export const trackCommandMotion = (
 	const fitHeight = () => {
 		if (root === null || popup === null || list === null) return
 		const maxHeight = Number.parseFloat(getComputedStyle(popup).maxHeight)
-		const others = popup.offsetHeight - root.offsetHeight
-		const available = Number.isFinite(maxHeight) ? maxHeight - others : Number.POSITIVE_INFINITY
-		const height = `${Math.max(0, Math.min(list.offsetHeight, available))}px`
+		const others = Num.subtract(popup.offsetHeight, root.offsetHeight)
+		const available = Number.isFinite(maxHeight)
+			? Num.subtract(maxHeight, others)
+			: Number.POSITIVE_INFINITY
+		const height = `${Num.ReducerMax.combine(0, Num.ReducerMin.combine(list.offsetHeight, available))}px`
 		if (root.style.height !== height) root.style.height = height
 	}
 

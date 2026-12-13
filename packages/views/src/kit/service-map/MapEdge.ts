@@ -1,155 +1,120 @@
 // Effect UI is a public preview: every API is experimental by design here.
 // @effect-diagnostics experimentalApiUsage:off
+import { Number as Num, Array as Arr } from "effect"
 import type { View } from "effect/ui"
 import type { Html } from "effect/ui/html"
-import { errorRateClass } from "@maple/ui/lib/error-rate"
+import { errorRateClass, errorRateLevel } from "@maple/ui/lib/error-rate"
 import { formatErrorRate, formatNumber } from "@maple/ui/lib/format"
-import { String as Str } from "effect"
-import type { ServiceEdgeData } from "../../service-map/graph/service-map-utils"
-import { edgeGeometry, edgeIntensity, endpointColor } from "../../service-map/map/edge"
 import type { XY } from "../../service-map/xyflow/geometry"
-import { HStack } from "../Stack"
+import type { DrawableEdge } from "../../service-map/map/layers"
+import { arrowBase, arrowPath, arrowColor, trafficAccent } from "../../service-map/map/edge"
+import { rateText } from "../../service-map/map/node-card"
 import { styleText } from "../style-text"
 
-// The service map's edges (Effect UI), as `service-map/map/edge`, which keeps their geometry:
-// filter-free SVG tubes with a rate label.
+// Service map connections with directional arrows and per-second traffic labels.
 
-const SAMPLED_TITLE = "Based on traced requests. Actual rate may be higher with sampling enabled"
-
-const gradient = <M>(h: Html.H<M>, id: string, source: XY, target: XY, from: string, to: string) =>
-	h.defs(
-		h.linearGradient
-			.attrs({
-				gradientUnits: "userSpaceOnUse",
-				id,
-				x1: String(source.x),
-				x2: String(target.x),
-				y1: String(source.y),
-				y2: String(target.y),
-			})
-			.children(
-				h.stop.attrs({ offset: "0%", "stop-color": from }),
-				h.stop.attrs({ offset: "100%", "stop-color": to }),
-			),
-	)
-
-type Tube = Readonly<{ stroke: string; width: string; opacity: string; isRound?: boolean }>
-
-const tubePath = <M>(h: Html.H<M>, d: string, tube: Tube) =>
-	h.path.attrs({
-		d,
-		fill: "none",
-		stroke: tube.stroke,
-		"stroke-width": tube.width,
-		"stroke-opacity": tube.opacity,
-		"stroke-linecap": tube.isRound === true ? "round" : undefined,
-	})
-
-const edgeLabel = <M>(h: Html.H<M>, data: ServiceEdgeData | undefined, x: number, y: number) => {
-	const callCount = data?.callCount ?? 0
-	const hasSampling = data?.hasSampling ?? false
-	const errorRate = data?.errorRate ?? 0
-	const estimated = hasSampling
-		? Math.round(
-				(data?.estimatedCallsPerSecond ?? 0) *
-					(callCount / Math.max(data?.callsPerSecond ?? 1, 0.001)),
-			)
-		: callCount
-	return h.foreignObject
+/** Four bars compare call rates even when motion is disabled. */
+const signal = <M>(h: Html.H<M>, relativeRate: number, color: string) => {
+	const active =
+		relativeRate > 0 ? Num.ReducerMax.combine(1, Num.round(Num.multiply(relativeRate, 4), 0)) : 0
+	return h.svg
 		.attrs({
-			class: "overflow-visible pointer-events-none",
-			height: "24",
-			width: "80",
-			x: String(x - 40),
-			y: String(y),
+			style: styleText({ position: "static" }),
+			"aria-hidden": "true",
+			width: "13",
+			height: "11",
+			viewBox: "0 0 13 11",
+			fill: trafficAccent(color),
 		})
 		.children(
-			HStack(h, { align: "center", justify: "center" })
-				.attr("title", hasSampling ? SAMPLED_TITLE : undefined)
-				.children(
-					h.span
-						.class(
-							"rounded-sm bg-surface-float backdrop-blur-sm px-1.5 py-0.5 text-3xs font-medium text-muted-foreground border border-border-subtle whitespace-nowrap tabular-nums",
-						)
-						.children(
-							hasSampling ? "~" : null,
-							formatNumber(hasSampling ? estimated : callCount),
-							errorRate > 0
-								? h.span
-										.class(errorRateClass(errorRate, { neutral: "" }))
-										.children(" ", formatErrorRate(errorRate))
-								: null,
-						),
-				),
+			Arr.map([3, 5.5, 8, 10.5], (height, index) =>
+				h.rect.attrs({
+					x: String(Num.multiply(index, 3.5)),
+					y: String(Num.subtract(11, height)),
+					width: "2",
+					height: String(height),
+					rx: "0.8",
+					opacity: index < active ? "1" : "0.23",
+				}),
+			),
 		)
 }
 
-export type MapEdgeInput = Readonly<{
-	id: string
-	source: string
-	target: string
-	data: ServiceEdgeData | undefined
-}>
+export const ServiceMapEdgeLabel = <M>(h: Html.H<M>, link: DrawableEdge, label: XY) => {
+	const { edge, rate } = link
+	const sampled = edge.data?.hasSampling ?? false
+	const errorRate = edge.data?.errorRate ?? 0
+	const errors = formatErrorRate(errorRate)
+	const rateLabel = rateText(rate, sampled)
+	const total = formatNumber(edge.data?.callCount ?? 0)
+	return h.span
+		.key(`label-${edge.id}`)
+		.class(
+			"absolute pointer-events-auto cursor-default -translate-x-1/2 -translate-y-1/2 text-2xs font-medium text-secondary-foreground whitespace-nowrap tabular-nums",
+		)
+		.attrs({
+			style: styleText({ left: `${label.x}px`, top: `${label.y}px` }),
+			title: `${link.sourceLabel} → ${link.targetLabel}\n${rateLabel} calls/s${sampled ? " (estimated)" : ""}\n${total} traced calls · ${errors} errors`,
+		})
+		.children(
+			h.span
+				.class("flex items-center justify-center gap-1.5")
+				.children(
+					signal(h, link.relativeRate, link.sourceColor),
+					h.span
+						.class("font-mono tracking-tight")
+						.children(rateLabel, h.span.class("text-muted-foreground").children("/s")),
+				),
+			errorRateLevel(errorRate) === "neutral"
+				? null
+				: h.span.class(`block text-center text-3xs ${errorRateClass(errorRate)}`).children(errors),
+		)
+}
 
-/** The edge's `<g>` children; `index` keeps gradient ids unique. */
+/** The arrow stays visible for reduced motion and structural links remain dashed. */
 export const ServiceMapEdge = <M>(
 	h: Html.H<M>,
-	edge: MapEdgeInput,
-	source: XY,
-	target: XY,
-	index: number,
-): ReadonlyArray<View.Content<M>> => {
-	const data = edge.data
-	const geometry = edgeGeometry(edge, source, target)
-	const targetColor = endpointColor(edge.target)
-	const dimmed = data?.dimmed === true
-	const i = dimmed ? 0 : edgeIntensity(data?.callsPerSecond ?? 0)
-	const dim = dimmed ? 0.18 : 1
-	const sw = geometry.strokeWidth
-	const gradientId = Str.replace(/[^a-zA-Z0-9-_]/g, "_")(`grad-${edge.id}-${index}`)
-	const stroke = `url(#${gradientId})`
-	const defs = gradient(h, gradientId, source, target, geometry.sourceColor, targetColor)
-	if (data?.relation !== undefined) {
-		return [
-			defs,
-			h.path.class("react-flow__edge-path").attrs({
-				d: geometry.path,
-				fill: "none",
-				stroke,
-				"stroke-dasharray": "4 4",
-				"stroke-linecap": "round",
-				"stroke-opacity": String(0.55 * dim),
-				"stroke-width": "1.5",
-			}),
-		]
-	}
+	link: DrawableEdge,
+): ReadonlyArray<View.Content<M> | null> => {
+	const { edge, source, target, path } = link
+	const relation = edge.data?.relation !== undefined
+	const dimmed = edge.data?.dimmed === true
+	const stroke = "var(--muted-foreground)"
+	const opacity = dimmed ? "0.18" : "0.82"
 	return [
-		defs,
-		tubePath(h, geometry.path, {
-			stroke,
-			width: String(sw * 3 + 12),
-			opacity: String((0.03 + i * 0.05) * dim),
-			isRound: true,
-		}),
-		tubePath(h, geometry.path, {
-			stroke,
-			width: String(sw + 4),
-			opacity: String((0.12 + i * 0.15) * dim),
-		}),
 		h.path.class("react-flow__edge-path").attrs({
-			d: geometry.path,
-			fill: "none",
-			"stroke-opacity": String((0.5 + i * 0.2) * dim),
-			"stroke-width": String(sw),
-			style: styleText({ stroke: "var(--service-map-edge-core, var(--background))" }),
+			d: path,
+			"stroke-linecap": relation ? "round" : "butt",
+			"stroke-dasharray": relation ? "4 5" : undefined,
+			"stroke-opacity": dimmed ? "0.15" : relation ? "0.55" : "0.58",
+			style: styleText({ stroke, strokeWidth: "1.25" }),
 		}),
-		tubePath(h, geometry.path, {
-			stroke,
-			width: String(Math.max(1, sw * 0.4)),
-			opacity: String((0.15 + i * 0.25) * dim),
-		}),
-		...(dimmed
-			? []
-			: [edgeLabel(h, data, geometry.labelX, geometry.labelY + (target.y > source.y ? -16 : 4) - 12)]),
+		relation
+			? null
+			: h.path.attrs({
+					d: arrowPath(arrowBase(target)),
+					fill: arrowColor,
+					opacity,
+				}),
+		relation || dimmed
+			? null
+			: h.circle.attrs({
+					cx: String(Num.sum(source.x, 3)),
+					cy: String(source.y),
+					r: "6.5",
+					fill: link.sourceColor,
+					opacity: "0.19",
+				}),
+		relation
+			? null
+			: h.circle.attrs({
+					cx: String(Num.sum(source.x, 3)),
+					cy: String(source.y),
+					r: "3",
+					fill: `color-mix(in oklab, ${link.sourceColor} 22%, var(--card))`,
+					stroke: trafficAccent(link.sourceColor),
+					"stroke-width": "1.6",
+					opacity: dimmed ? "0.18" : "1",
+				}),
 	]
 }

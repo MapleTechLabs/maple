@@ -2,11 +2,11 @@ import { formatBucketLabel } from "@maple/ui/lib/format"
 import { toEpochMs } from "@maple/ui/lib/time-format"
 import { bucketTimeScale } from "./plot-scales"
 import { dailyBucketContext, timeseriesXAxis, type TimeseriesAxisContext } from "./timeseries-axis"
-import { Array as Arr } from "effect"
+import { DateTime, Number as Num, Array as Arr } from "effect"
 
 /** A warehouse bucket as an instant: tz-less buckets are read as UTC, never as local time. */
 export function bucketDate(iso: string): Date {
-	return new Date(toEpochMs(iso))
+	return DateTime.toDateUtc(DateTime.makeUnsafe(toEpochMs(iso)))
 }
 
 /**
@@ -29,9 +29,9 @@ export function makeBucketAxis(bucketIsos: ReadonlyArray<string>, timeZone?: str
 	const epochs = Arr.filter(
 		Arr.map(bucketIsos, (iso) => toEpochMs(iso)),
 		(ms) => Number.isFinite(ms),
-	).sort((a, b) => a - b)
+	).sort((a, b) => Num.subtract(a, b))
 	const first = epochs[0]
-	const last = epochs[epochs.length - 1]
+	const last = epochs[Num.decrement(epochs.length)]
 	const domainMs: readonly [number, number] | undefined =
 		first !== undefined && last !== undefined ? [first, last] : undefined
 
@@ -40,15 +40,15 @@ export function makeBucketAxis(bucketIsos: ReadonlyArray<string>, timeZone?: str
 	let stepMs: number | undefined
 	let previous: number | undefined
 	for (const epoch of epochs) {
-		const gap = previous === undefined ? 0 : epoch - previous
+		const gap = previous === undefined ? 0 : Num.subtract(epoch, previous)
 		if (gap > 0 && (stepMs === undefined || gap < stepMs)) stepMs = gap
 		previous = epoch
 	}
 
 	// The zone the labels name each bucket's own day in; UTC for UTC-midnight daily buckets.
 	const context: TimeseriesAxisContext = dailyBucketContext({
-		rangeMs: domainMs ? domainMs[1] - domainMs[0] : 0,
-		bucketSeconds: stepMs === undefined ? undefined : stepMs / 1000,
+		rangeMs: domainMs ? Num.subtract(domainMs[1], domainMs[0]) : 0,
+		bucketSeconds: stepMs === undefined ? undefined : Num.divideUnsafe(stepMs, 1000),
 		domainMs,
 		...(timeZone === undefined ? undefined : { timeZone }),
 	})
@@ -61,7 +61,10 @@ export function makeBucketAxis(bucketIsos: ReadonlyArray<string>, timeZone?: str
 				? {
 						...axis,
 						scale: bucketTimeScale(
-							[new Date(domainMs[0]), new Date(domainMs[1])],
+							[
+								DateTime.toDateUtc(DateTime.makeUnsafe(domainMs[0])),
+								DateTime.toDateUtc(DateTime.makeUnsafe(domainMs[1])),
+							],
 							context.timeZone,
 						),
 					}
@@ -76,7 +79,16 @@ export function makeBucketAxis(bucketIsos: ReadonlyArray<string>, timeZone?: str
 				? {
 						...axis,
 						scale: bucketTimeScale(
-							[new Date(domainMs[0] - stepMs / 2), new Date(domainMs[1] + stepMs / 2)],
+							[
+								DateTime.toDateUtc(
+									DateTime.makeUnsafe(
+										Num.subtract(domainMs[0], Num.divideUnsafe(stepMs, 2)),
+									),
+								),
+								DateTime.toDateUtc(
+									DateTime.makeUnsafe(Num.sum(domainMs[1], Num.divideUnsafe(stepMs, 2))),
+								),
+							],
 							context.timeZone,
 						),
 					}
@@ -97,9 +109,15 @@ export function makeBucketAxis(bucketIsos: ReadonlyArray<string>, timeZone?: str
  * extent, for charts stacked over one window that must put an instant at one x.
  */
 export function pinnedTimeXAxis(context: TimeseriesAxisContext, domainMs: readonly [number, number]) {
-	const pinned = { ...context, domainMs, rangeMs: domainMs[1] - domainMs[0] }
+	const pinned = { ...context, domainMs, rangeMs: Num.subtract(domainMs[1], domainMs[0]) }
 	return {
 		...timeseriesXAxis(pinned),
-		scale: bucketTimeScale([new Date(domainMs[0]), new Date(domainMs[1])], context.timeZone),
+		scale: bucketTimeScale(
+			[
+				DateTime.toDateUtc(DateTime.makeUnsafe(domainMs[0])),
+				DateTime.toDateUtc(DateTime.makeUnsafe(domainMs[1])),
+			],
+			context.timeZone,
+		),
 	}
 }

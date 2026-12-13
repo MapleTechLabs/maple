@@ -1,4 +1,6 @@
 /** The incident page's states, as the answers its reads give; the parity test draws each one. */
+import * as DateTime from "effect/DateTime"
+import * as Num from "effect/Number"
 import type { AlertDeliveryEventDocument, AlertRulePreviewResponse } from "@maple/domain/http"
 import type {
 	V2AlertIncidentEscalation,
@@ -64,7 +66,8 @@ export const ADMIN = Policy.grantsOf(["org:admin"])
 
 const ok = <A>(value: A) => ({ ok: value })
 const failed = { failed: "The API is down" }
-const minutesAgo = (minutes: number) => new Date(NOW - minutes * 60_000).toISOString()
+const minutesAgo = (minutes: number) =>
+	DateTime.formatIso(DateTime.makeUnsafe(Num.subtract(NOW, Num.multiply(minutes, 60_000))))
 
 /** Everything about the open p95 incident on rule 2 answered. */
 export const LOADED: IncidentAnswers = {

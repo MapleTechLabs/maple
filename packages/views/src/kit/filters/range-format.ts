@@ -1,5 +1,5 @@
 import { formatDuration } from "@maple/ui/lib/format"
-import { Array as Arr, String as Str } from "effect"
+import { Number as Num, Array as Arr, String as Str } from "effect"
 
 // Parsing and formatting of a range filter's bounds.
 
@@ -33,27 +33,28 @@ export const parseRange = (text: string, unit: RangeUnit): number | undefined =>
 	if (/^\d+(\.\d+)?$/.test(trimmed)) {
 		const bare = Number(trimmed)
 		if (!Number.isFinite(bare) || bare < 0) return undefined
-		return unit === "count" ? Math.round(bare) : bare
+		return unit === "count" ? Num.round(bare, 0) : bare
 	}
 	if (unit === "usd") return undefined
 	if (unit === "count") {
 		const scaled = /^(\d+(?:\.\d+)?)\s*([kmb])$/.exec(trimmed)
 		if (scaled === null) return undefined
-		return Math.round(Number(scaled[1]) * (COUNT_MULTIPLIERS.get(scaled[2] ?? "") ?? 1))
+		return Num.round(Num.multiply(Number(scaled[1]), COUNT_MULTIPLIERS.get(scaled[2] ?? "") ?? 1), 0)
 	}
 	if (!/^(\d+(\.\d+)?\s*(ms|s|m|h)\s*)+$/.test(trimmed)) return undefined
 	const totalMs = Arr.reduce(
 		Str.matchAll(/(\d+(?:\.\d+)?)\s*(ms|s|m|h)/g)(trimmed),
 		0,
-		(sum, [, amount, suffix]) => sum + Number(amount) * (UNIT_MS.get(suffix ?? "") ?? 0),
+		(sum, [, amount, suffix]) =>
+			Num.sum(sum, Num.multiply(Number(amount), UNIT_MS.get(suffix ?? "") ?? 0)),
 	)
-	return unit === "ms" ? totalMs : totalMs / 1000
+	return unit === "ms" ? totalMs : Num.divideUnsafe(totalMs, 1000)
 }
 
 /** "120k", "1.5M", "2B", and the bare number under a thousand. */
 export const formatCount = (value: number): string => {
 	const scaled = (divisor: number, suffix: string) => {
-		const n = value / divisor
+		const n = Num.divideUnsafe(value, divisor)
 		return `${Number.isInteger(n) ? n : n.toFixed(1)}${suffix}`
 	}
 	if (value >= 1_000_000_000) return scaled(1_000_000_000, "B")
@@ -67,14 +68,14 @@ export const formatUsd = (value: number): string =>
 	value > 0 && value < 0.01 ? `$${value.toFixed(4)}` : `$${value.toFixed(2)}`
 
 export const formatSeconds = (seconds: number): string => {
-	if (seconds < 60) return `${Math.round(seconds * 10) / 10}s`
+	if (seconds < 60) return `${Num.divideUnsafe(Num.round(Num.multiply(seconds, 10), 0), 10)}s`
 	if (seconds < 3600) {
-		const minutes = Math.floor(seconds / 60)
-		const rest = Math.round(seconds % 60)
+		const minutes = Math.floor(Num.divideUnsafe(seconds, 60))
+		const rest = Num.round(Num.remainder(seconds, 60), 0)
 		return rest === 0 ? `${minutes}m` : `${minutes}m ${rest}s`
 	}
-	const hours = Math.floor(seconds / 3600)
-	const restMinutes = Math.round((seconds % 3600) / 60)
+	const hours = Math.floor(Num.divideUnsafe(seconds, 3600))
+	const restMinutes = Num.round(Num.divideUnsafe(Num.remainder(seconds, 3600), 60), 0)
 	return restMinutes === 0 ? `${hours}h` : `${hours}h ${restMinutes}m`
 }
 

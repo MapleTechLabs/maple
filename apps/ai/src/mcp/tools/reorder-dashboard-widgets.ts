@@ -1,5 +1,5 @@
 import { McpInvalidInputError, type McpToolRegistrar } from "./types"
-import { Effect, Schema, Array as Arr, String as Str } from "effect"
+import { Number as Num, Effect, Schema, Array as Arr, String as Str } from "effect"
 import { toDashboardRow, withDashboardMutation } from "../lib/dashboard-mutations"
 import * as P from "../lib/params"
 import { doc } from "../lib/tool-doc"
@@ -48,7 +48,7 @@ const validateLayoutGeometry = (entries: ReadonlyArray<LayoutEntry>): string[] =
 			Number.isInteger(entry.w) &&
 			entry.x >= 0 &&
 			entry.w >= 1 &&
-			entry.x + entry.w > GRID_COLS
+			Num.sum(entry.x, entry.w) > GRID_COLS
 		) {
 			errors.push(
 				`${entry.widget_id}: x+w must not exceed ${GRID_COLS} (got x=${entry.x} w=${entry.w})`,

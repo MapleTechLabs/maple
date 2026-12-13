@@ -1,7 +1,7 @@
 import { StatusPageId, UptimeMonitorId } from "@maple/domain"
 import type { V2StatusPage } from "@maple/domain/http/v2"
 import { DEFAULT_STATUS_PAGE_THEME, type StatusPagePublicSnapshot } from "@maple/domain/status-page"
-import { Schema, Array as Arr } from "effect"
+import { DateTime, Number as Num, Schema, Array as Arr } from "effect"
 import { makeComponent, makeDays, makeSnapshot } from "@maple/status-page/fixtures"
 import { type StatusPageSummary, summarizePage } from "../pages/status-pages/model/shared/derive"
 import { incident } from "../pages/status-pages/model/shared/test-pages"
@@ -22,7 +22,7 @@ const LAB_FAVICON_TOOLS =
 export const LAB_NOW_MS = Date.UTC(2026, 9, 1, 12, 0)
 
 const MINUTE = 60_000
-const iso = (msBefore: number) => new Date(LAB_NOW_MS - msBefore).toISOString()
+const iso = (msBefore: number) => DateTime.formatIso(DateTime.makeUnsafe(Num.subtract(LAB_NOW_MS, msBefore)))
 
 const page = (n: number, fields: Partial<V2StatusPage>): V2StatusPage => ({
 	id: Schema.decodeSync(StatusPageId)(`0199a010-0000-7000-8000-00000000000${n}`),
@@ -46,10 +46,10 @@ const page = (n: number, fields: Partial<V2StatusPage>): V2StatusPage => ({
 	break_glass_token_suffix: null,
 	revision: 3,
 	published_revision: 3,
-	published_at: iso(5 * MINUTE),
+	published_at: iso(Num.multiply(5, MINUTE)),
 	last_publish_error: null,
-	created_at: iso(60 * MINUTE),
-	updated_at: iso(5 * MINUTE),
+	created_at: iso(Num.multiply(60, MINUTE)),
+	updated_at: iso(Num.multiply(5, MINUTE)),
 	...fields,
 })
 
@@ -71,7 +71,10 @@ const monitorsOf = (snapshot: StatusPagePublicSnapshot) =>
 const labPage = (input: Omit<Parameters<typeof summarizePage>[0], "components">): StatusPageSummary =>
 	summarizePage({ ...input, components: monitorsOf(input.snapshot) })
 
-const hoursFromNow = (hours: number) => new Date(LAB_NOW_MS + hours * 60 * MINUTE).toISOString()
+const hoursFromNow = (hours: number) =>
+	DateTime.formatIso(
+		DateTime.makeUnsafe(Num.sum(LAB_NOW_MS, Num.multiply(Num.multiply(hours, 60), MINUTE))),
+	)
 
 export const LAB_PAGES: ReadonlyArray<StatusPageSummary> = [
 	labPage({

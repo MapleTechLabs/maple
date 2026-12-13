@@ -1,5 +1,5 @@
 /** Pieces the on-call schedule MCP tools share: rows, rotation text, schedule lookup and error mapping. */
-import { Array as Arr, DateTime, Effect, Option, Schema, String as Str } from "effect"
+import { Number as Num, Array as Arr, DateTime, Effect, Option, Schema, String as Str } from "effect"
 import { MAX_ONCALL_REPORTED_GAPS, ONCALL_GAP_LOOKAHEAD_MS } from "@maple/domain/http"
 import type {
 	AlertForbiddenError,
@@ -145,7 +145,7 @@ export const formatOnCallNow = (schedule: ScheduleRow): string =>
  * 2026-11-14T16:00:00.000Z to 2026-11-16T08:00:00.000Z; left the org: Ben Brook (user_ben)`.
  */
 /** How far ahead the server reports gaps, in days: the text names the window it was given. */
-const GAP_LOOKAHEAD_DAYS = Math.round(ONCALL_GAP_LOOKAHEAD_MS / 86_400_000)
+const GAP_LOOKAHEAD_DAYS = Num.round(Num.divideUnsafe(ONCALL_GAP_LOOKAHEAD_MS, 86_400_000), 0)
 
 /** "1 gap", "3 gaps", or "20 or more gaps" when the list was cut at its cap. */
 const gapCount = (count: number): string =>
@@ -177,7 +177,7 @@ export const formatLayers = (schedule: ScheduleRow): string =>
 			)
 			const windows =
 				layer.restrictions.length === 0 ? "" : ` (only ${Arr.join(layer.restrictions, "; ")})`
-			return `${index + 1}. ${layer.name}: ${layer.rotation}${windows}, from ${layer.startsAt} · ${people}`
+			return `${Num.increment(index)}. ${layer.name}: ${layer.rotation}${windows}, from ${layer.startsAt} · ${people}`
 		}),
 		"\n",
 	)

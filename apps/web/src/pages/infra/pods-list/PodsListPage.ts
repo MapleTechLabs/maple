@@ -10,7 +10,7 @@ import {
 	withRemembered,
 } from "@maple/views/kit/filters/FilterSections"
 import { editFacet, excludedValue, onlyValue, toggledValue } from "@maple/views/kit/filters/facet-lists"
-import { Stream } from "effect"
+import { Number as Num, Stream } from "effect"
 import { AsyncResult } from "effect/reactivity"
 import { podKey } from "../model/kubernetes/pod-restarts"
 import { KUBERNETES_DESCRIPTION, kubernetesBreadcrumbs, pickTimeSearch } from "../../../kit/view-tabs"
@@ -103,9 +103,9 @@ export const PodsListPageNoDeps = PodsListDef.make({
 			$.evolve({
 				page: {
 					resetKey: resetKeyOf($.props.search, $.model.debouncedQuery),
-					index: Math.max(
+					index: Num.ReducerMax.combine(
 						0,
-						pageIndexOf($.model.page, $.props.search, $.model.debouncedQuery) + direction,
+						Num.sum(pageIndexOf($.model.page, $.props.search, $.model.debouncedQuery), direction),
 					),
 				},
 			}),
@@ -114,7 +114,7 @@ export const PodsListPageNoDeps = PodsListDef.make({
 		StepPeek: ($, { step }) => {
 			const pods = valueOf($.queries.pods)?.data ?? []
 			const peek = resolvePeek(pods, $.props.search.peek)
-			const next = peek === null ? undefined : pods[peek.index + step]
+			const next = peek === null ? undefined : pods[Num.sum(peek.index, step)]
 			return next === undefined
 				? $.model
 				: $.run(navigate({ ...$.props.search, peek: podKey(next) }, true))
@@ -137,7 +137,7 @@ export const PodsListPageNoDeps = PodsListDef.make({
 			$.evolve({ filterSections: withRemembered($.model.filterSections, remembered) }),
 		// The window re-reads up to now; a custom range cannot move, so its reads refetch too.
 		ClickedReload: ($) => {
-			const refreshVersion = $.model.refreshVersion + 1
+			const refreshVersion = Num.increment($.model.refreshVersion)
 			return $.evolve({ refreshVersion, isReloading: true })
 				.run(RefreshInfra.make({}))
 				.run(CompletePodsReloadSpin.make({ version: refreshVersion }))

@@ -15,7 +15,7 @@ import {
 	type SandboxError,
 	type SandboxEvent,
 } from "@maple/backend/services/sandbox/contract"
-import { Context, Duration, Effect, Layer, Stream, Array as Arr, String as Str } from "effect"
+import { Number as Num, Context, Duration, Effect, Layer, Stream, Array as Arr, String as Str } from "effect"
 import {
 	NETWORK_DISABLED,
 	REPO_MOUNT_TARGET,
@@ -25,12 +25,12 @@ import {
 } from "./repo-mount"
 
 /** Under the tool-output cap (50 KiB), so a full answer is never truncated a second time downstream. */
-export const SANDBOX_MAX_OUTPUT_BYTES = 48 * 1024
+export const SANDBOX_MAX_OUTPUT_BYTES = Num.multiply(48, 1024)
 export const SANDBOX_DEFAULT_TIMEOUT_SECONDS = 30
 export const SANDBOX_MAX_TIMEOUT_SECONDS = 120
 /** A scanner's report (`report`) may run this long and print this much: one machine-read JSON report. */
 export const SANDBOX_REPORT_MAX_TIMEOUT_SECONDS = 600
-export const SANDBOX_REPORT_MAX_OUTPUT_BYTES = 8 * 1024 * 1024
+export const SANDBOX_REPORT_MAX_OUTPUT_BYTES = Num.multiply(Num.multiply(8, 1024), 1024)
 /**
  * Cloudflare's sandbox image ships git but not ripgrep, and the checkout is a
  * real clone — so `git grep` and `git ls-files` are both what is available and
@@ -137,7 +137,7 @@ export interface MissedFile {
 
 const afterMarker = (lines: ReadonlyArray<string>, marker: string): ReadonlyArray<string> =>
 	Arr.flatMap(lines, (line) =>
-		Str.startsWith(`${marker} `)(line) ? [Str.slice(marker.length + 1)(line)] : [],
+		Str.startsWith(`${marker} `)(line) ? [Str.slice(Num.increment(marker.length))(line)] : [],
 	)
 
 /** Reads the stdout of a `readFile` that exited 1; undefined when it carries no account of the miss. */
@@ -268,8 +268,8 @@ const drain = (
 				case "SandboxOutput": {
 					const truncated = result.truncated || event.truncated
 					return event.stream === "stdout"
-						? { ...result, stdout: result.stdout + event.text, truncated }
-						: { ...result, stderr: result.stderr + event.text, truncated }
+						? { ...result, stdout: `${result.stdout}${event.text}`, truncated }
+						: { ...result, stderr: `${result.stderr}${event.text}`, truncated }
 				}
 				case "SandboxExited":
 					return {
@@ -380,9 +380,9 @@ export class RepoSandboxService extends Context.Service<RepoSandboxService, Repo
 			const exec: RepoSandboxServiceApi["exec"] = Effect.fn("RepoSandboxService.exec")(
 				function* (orgId, target, options) {
 					yield* rejectUnsafePath("cwd", options.cwd)
-					const timeout = Math.min(
+					const timeout = Num.ReducerMin.combine(
 						SANDBOX_MAX_TIMEOUT_SECONDS,
-						Math.max(1, options.timeoutSeconds ?? SANDBOX_DEFAULT_TIMEOUT_SECONDS),
+						Num.ReducerMax.combine(1, options.timeoutSeconds ?? SANDBOX_DEFAULT_TIMEOUT_SECONDS),
 					)
 					return yield* run(orgId, target, options.command, options.args, options.cwd, timeout)
 				},
@@ -390,13 +390,13 @@ export class RepoSandboxService extends Context.Service<RepoSandboxService, Repo
 
 			const report: RepoSandboxServiceApi["report"] = Effect.fn("RepoSandboxService.report")(
 				function* (orgId, target, options) {
-					const timeout = Math.min(
+					const timeout = Num.ReducerMin.combine(
 						SANDBOX_REPORT_MAX_TIMEOUT_SECONDS,
-						Math.max(1, options.timeoutSeconds),
+						Num.ReducerMax.combine(1, options.timeoutSeconds),
 					)
-					const bytes = Math.min(
+					const bytes = Num.ReducerMin.combine(
 						SANDBOX_REPORT_MAX_OUTPUT_BYTES,
-						Math.max(1, options.maxOutputBytes),
+						Num.ReducerMax.combine(1, options.maxOutputBytes),
 					)
 					return yield* run(orgId, target, options.command, options.args, undefined, timeout, bytes)
 				},

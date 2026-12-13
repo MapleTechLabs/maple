@@ -1,4 +1,5 @@
 import {
+	Number as Num,
 	Clock,
 	Effect,
 	Exit,
@@ -211,13 +212,18 @@ function applyReduceToValue(
 
 	switch (aggregate) {
 		case "sum":
-			return { value: Arr.reduce(values, 0, (a, b) => a + b) }
+			return { value: Arr.reduce(values, 0, (a, b) => Num.sum(a, b)) }
 		case "avg":
-			return { value: Arr.reduce(values, 0, (a, b) => a + b) / values.length }
+			return {
+				value: Num.divideUnsafe(
+					Arr.reduce(values, 0, (a, b) => Num.sum(a, b)),
+					values.length,
+				),
+			}
 		case "min":
-			return { value: Math.min(...values) }
+			return { value: Num.ReducerMin.combineAll(values) }
 		case "max":
-			return { value: Math.max(...values) }
+			return { value: Num.ReducerMax.combineAll(values) }
 		case "first":
 			return { value: values[0] ?? null }
 		case "count":
@@ -484,7 +490,8 @@ const inspectRawSqlWidget = Effect.fn("McpInspectWidget.inspectRawSqlWidget")(fu
 		} satisfies InspectionOutcome
 	}
 
-	const durationMs = (yield* Clock.currentTimeMillis) - startedAt
+	const currentTimeMs = yield* Clock.currentTimeMillis
+	const durationMs = Num.subtract(currentTimeMs, startedAt)
 	const rendered = result.value.rows.slice(0, RAW_SQL_INSPECT_ROWS)
 	return {
 		kind: "raw_sql",
@@ -963,7 +970,10 @@ export function summarizeOutcome(widget: DashboardWidget, outcome: InspectionOut
 		const isBreakdown = dataSourceQuerySet(widget.dataSource)?.resultShape === "breakdown"
 		const seriesCount = Arr.reduce(outcome.data.queries, 0, (largest, query) =>
 			query.status === "ok"
-				? Math.max(largest, isBreakdown ? query.stats.rowCount : query.stats.seriesCount)
+				? Num.ReducerMax.combine(
+						largest,
+						isBreakdown ? query.stats.rowCount : query.stats.seriesCount,
+					)
 				: largest,
 		)
 		return {
@@ -1017,7 +1027,7 @@ export function summarizeOutcome(widget: DashboardWidget, outcome: InspectionOut
 					? (unresolvedVariablesNote(outcome.variables) ??
 						"Raw SQL returned no rows for this window.")
 					: slow
-						? `Raw SQL took ${(durationMs / 1000).toFixed(1)}s on its own; with every tile loading at once it may time out. Aggregate less raw data (a rollup table, fewer columns) or narrow the window.`
+						? `Raw SQL took ${Num.divideUnsafe(durationMs, 1000).toFixed(1)}s on its own; with every tile loading at once it may time out. Aggregate less raw data (a rollup table, fewer columns) or narrow the window.`
 						: `Raw SQL returned ${outcome.data.rowCount} row(s).`
 		return {
 			widgetId: widget.id,
@@ -1148,7 +1158,10 @@ export const inspectWidgetsAfterMutation = Effect.fn("McpInspectWidget.inspectWi
 		const healthyCount = countVerdict("looks_healthy")
 		const suspiciousCount = countVerdict("suspicious")
 		const brokenCount = countVerdict("broken")
-		const skippedCount = inspected.length - healthyCount - suspiciousCount - brokenCount
+		const skippedCount = Num.subtract(
+			Num.subtract(Num.subtract(inspected.length, healthyCount), suspiciousCount),
+			brokenCount,
+		)
 
 		const summary: WidgetInspectionSummary = {
 			ran: true,

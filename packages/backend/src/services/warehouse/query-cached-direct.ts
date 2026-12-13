@@ -54,7 +54,7 @@ export const makeCachedDirect = (
 				yield* Effect.annotateCurrentSpan({
 					"cache.hit": hit,
 					"cache.policy_version": policy.version,
-					"cache.snap_window_seconds": policy.snapWindowSeconds,
+					"cache.configured_snap_window_seconds": policy.snapWindowSeconds,
 					"cache.ttlSeconds": policy.ttlSeconds,
 				})
 				yield* recordExecuteDuration(startMs)

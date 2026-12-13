@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest"
 import { resolveDashboardTimeRange, validateDashboardTimeRange } from "./resolve-dashboard-time-range"
-import { String as Str } from "effect"
+import { DateTime, String as Str } from "effect"
 
 describe("validateDashboardTimeRange", () => {
 	it("accepts ranges the old {1h, 6h, 24h, 7d} whitelist rejected", () => {
@@ -57,10 +57,13 @@ describe("resolveDashboardTimeRange", () => {
 		// Worker local is UTC so this renders as 00:00:00, but the assertion is
 		// written against the runtime's zone so it holds on a developer machine
 		// with a UTC offset too.
-		const localMidnight = new Date()
+		const localMidnight = DateTime.toDateUtc(DateTime.nowUnsafe())
 		localMidnight.setHours(0, 0, 0, 0)
 		expect(resolved!.startTime).toBe(
-			Str.slice(0, 19)(Str.replace("T", " ")(new Date(localMidnight.getTime()).toISOString())),
+			Str.slice(
+				0,
+				19,
+			)(Str.replace("T", " ")(DateTime.formatIso(DateTime.makeUnsafe(localMidnight.getTime())))),
 		)
 	})
 

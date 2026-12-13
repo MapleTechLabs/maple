@@ -8,7 +8,7 @@ import {
 	withRemembered,
 } from "@maple/views/kit/filters/FilterSections"
 import { editFacet, excludedValue, onlyValue, toggledValue } from "@maple/views/kit/filters/facet-lists"
-import { Stream } from "effect"
+import { Number as Num, Stream } from "effect"
 import { AsyncResult } from "effect/reactivity"
 import { AppRoute, hrefOf } from "../../../route"
 import { appRequestsLayer, CloseRailSheet, Navigate, ShowToast } from "../../../app-requests"
@@ -95,9 +95,9 @@ export const ContainersListPageNoDeps = ContainersListDef.make({
 			$.evolve({
 				page: {
 					resetKey: resetKeyOf($.props.search, $.model.debouncedQuery),
-					index: Math.max(
+					index: Num.ReducerMax.combine(
 						0,
-						pageIndexOf($.model.page, $.props.search, $.model.debouncedQuery) + direction,
+						Num.sum(pageIndexOf($.model.page, $.props.search, $.model.debouncedQuery), direction),
 					),
 				},
 			}),
@@ -110,7 +110,7 @@ export const ContainersListPageNoDeps = ContainersListDef.make({
 			$.evolve({ filterSections: withRemembered($.model.filterSections, remembered) }),
 		// The window re-reads up to now; a custom range cannot move, so its reads refetch too.
 		ClickedReload: ($) => {
-			const refreshVersion = $.model.refreshVersion + 1
+			const refreshVersion = Num.increment($.model.refreshVersion)
 			return $.evolve({ refreshVersion, isReloading: true })
 				.run(RefreshInfra.make({}))
 				.run(CompleteContainersReloadSpin.make({ version: refreshVersion }))

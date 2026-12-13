@@ -4,6 +4,7 @@
  * Infra list cells and footers (Effect UI), as `page/infra/kit/avg-peak` and `offset-pager`: the
  * `avg → peak` cell and the offset pager under a server-paged table.
  */
+import * as Num from "effect/Number"
 import type { Html } from "effect/ui/html"
 import { Button } from "@maple/views/kit/Button"
 import { ListFooter } from "@maple/views/kit/ListFooter"
@@ -18,7 +19,7 @@ const count = (value: number) => value.toLocaleString("en-US")
 export const pageRangeLabel = (offset: number, shown: number, total: number, noun: string): string =>
 	shown === 0
 		? `0 of ${count(total)} ${noun}`
-		: `${count(offset + 1)}-${count(offset + shown)} of ${count(total)} ${noun}`
+		: `${count(Num.increment(offset))}-${count(Num.sum(offset, shown))} of ${count(total)} ${noun}`
 
 export type AvgPeakOptions = Readonly<{
 	avg: number
@@ -76,10 +77,10 @@ export type OffsetPagerOptions<M> = Readonly<{
 /** Previous and Next under a server-paged table; `null` when every row fits one page. */
 export const OffsetPager = <M>(h: Html.H<M>, options: OffsetPagerOptions<M>) => {
 	const hasPrevious = options.offset > 0
-	const hasNext = options.offset + options.shown < options.total
+	const hasNext = Num.sum(options.offset, options.shown) < options.total
 	if (!hasPrevious && !hasNext) return null
-	const page = Math.floor(options.offset / options.pageSize) + 1
-	const pages = Math.max(1, Math.ceil(options.total / options.pageSize))
+	const page = Num.increment(Math.floor(Num.divideUnsafe(options.offset, options.pageSize)))
+	const pages = Num.ReducerMax.combine(1, Math.ceil(Num.divideUnsafe(options.total, options.pageSize)))
 	return ListFooter(h, {
 		align: "start",
 		className: "px-0 py-1",

@@ -9,7 +9,7 @@ import * as CH from "@maple/query-engine/ch"
 import { normalizeSqlForClickHouseClient } from "@maple/query-engine/execution"
 import { compileUnsafe } from "@maple-dev/effect-orm/clickhouse"
 import { OrgId } from "@maple/domain"
-import { Effect, Schema, Array as Arr, String as Str } from "effect"
+import { DateTime, Effect, Schema, Array as Arr, String as Str } from "effect"
 import { CommitSha, ServiceName } from "@maple/primitives"
 import { ServiceDeploysRequest } from "@maple/domain/http/query-engine"
 import { Queries } from "@maple/query-engine/registry"
@@ -22,9 +22,10 @@ import { describeWithChdb } from "./libchdb-test-support"
 const ORG = "org_verify"
 const MINUTE_MS = 60_000
 /** Three hours ago on the hour: recent, so the raw table's TTL keeps it. */
-const DEPLOY_MS = Math.floor(Date.now() / 3_600_000) * 3_600_000 - 3 * 3_600_000
+const DEPLOY_MS = Math.floor(DateTime.nowUnsafe().epochMilliseconds / 3_600_000) * 3_600_000 - 3 * 3_600_000
 
-const ts = (ms: number) => Str.replace("Z", "")(Str.replace("T", " ")(new Date(ms).toISOString()))
+const ts = (ms: number) =>
+	Str.replace("Z", "")(Str.replace("T", " ")(DateTime.formatIso(DateTime.makeUnsafe(ms))))
 const seconds = (ms: number) => Str.slice(0, 19)(ts(ms))
 
 interface Minute {

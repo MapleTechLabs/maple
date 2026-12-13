@@ -4,7 +4,17 @@ import {
 	isNsAggregateId,
 	NS_AGGREGATE_PREFIX,
 } from "../graph/service-map-utils"
-import { Effect, Option, Queue, Schema, Stream, Array as Arr, Record as Rec, String as Str } from "effect"
+import {
+	Number as Num,
+	Effect,
+	Option,
+	Queue,
+	Schema,
+	Stream,
+	Array as Arr,
+	Record as Rec,
+	String as Str,
+} from "effect"
 import { modifyFields } from "../../data/struct"
 import { defineMessageUnion, defineTaggedUnion } from "../../data/tagged-union"
 import * as Resizable from "../../kit/resizable.helpers"
@@ -61,7 +71,7 @@ export const Model = Schema.Struct({
 	snapshots: Schema.Array(Snapshot),
 	/** The first automatic fit snaps; every later one animates. */
 	hasFitted: Schema.Boolean,
-	/** The host frames its first reveal even with namespace boxes (apps/local-ui does). */
+	/** Whether to frame the first reveal when namespace boxes are present. */
 	isFirstBoxedFitKept: Schema.Boolean,
 	/** The live signature had a saved camera when it became live: no auto-fit. */
 	hasSavedCamera: Schema.Boolean,
@@ -160,8 +170,8 @@ export const reducedMotionChanges: Stream.Stream<Message> = Stream.callback<Mess
 	).pipe(Effect.flatMap(() => Effect.never)),
 )
 
-/** Default `fitView()` of the map: padding 0.1 inside the canvas's zoom range. */
-export const MAP_FIT: Canvas.FitRequest = { padding: 0.1, minZoom: 0.05, maxZoom: 2 }
+/** XYFlow takes numeric padding in pixels. Leave space around the outermost cards and groups. */
+export const MAP_FIT: Canvas.FitRequest = { padding: 36, minZoom: 0.05, maxZoom: 2 }
 
 export class ElkLayoutError extends Schema.TaggedError<ElkLayoutError>()("@maple/web/ElkLayoutError", {
 	message: Schema.String,
@@ -226,13 +236,12 @@ const requestMapFit = (model: Model, isAnimated: boolean): Model =>
 const FIT_DURATION_MS = 300
 
 /**
- * When the map first appears with namespace boxes, its first fit is skipped: the camera stays at
- * 0,0,1. Later layouts mount their boxes while bridged, so fit.
+ * The first fit of a grouped graph includes the surrounding namespace boxes.
  */
 export const hasNamespaceBoxes = (graph: EffectiveGraph): boolean =>
 	Arr.some(graph.nodes, (node) => Boolean(node.data.namespace))
 
-/** The automatic fit of a new layout: skipped for a saved camera and for the first boxed reveal. */
+/** The automatic fit of a new layout: preserve saved cameras and explicit first-fit opt-outs. */
 const autoFit = (model: Model, isFirstReveal: boolean): Model => {
 	if (model.hasSavedCamera) return model
 	const fitted = { ...model, hasFitted: true }
@@ -352,7 +361,7 @@ export interface MapConfig {
 	readonly collapsedNamespaces?: ReadonlyArray<string>
 	/** Persisted drags and cameras. */
 	readonly snapshots?: ReadonlyArray<Snapshot>
-	/** Fit the first reveal even with namespace boxes (see `hasNamespaceBoxes`); default false. */
+	/** Fit the first reveal even with namespace boxes (see `hasNamespaceBoxes`); default true. */
 	readonly isFirstBoxedFitKept?: boolean
 }
 
@@ -382,7 +391,7 @@ export const init = (source: SourceGraph, config: MapConfig): Return => {
 		}),
 		snapshots,
 		hasFitted: false,
-		isFirstBoxedFitKept: config.isFirstBoxedFitKept ?? false,
+		isFirstBoxedFitKept: config.isFirstBoxedFitKept ?? true,
 		hasSavedCamera: Option.isSome(savedCamera),
 		positions: {},
 		drag: Option.none(),
@@ -466,7 +475,7 @@ const canvasMessage = (model: Model, message: Canvas.Message): Return =>
 		},
 		ClickedZoomIn: () => passToCanvas(model, message),
 		ClickedZoomOut: () => passToCanvas(model, message),
-		ClickedFitView: () => passToCanvas(model, message),
+		ClickedFitView: () => ({ model: requestMapFit(model, false) }),
 		// The map's handles are not connectable.
 		MovedConnection: () => ({ model }),
 		EndedConnection: () => ({ model }),
@@ -493,7 +502,7 @@ const passToCanvas = (model: Model, message: Canvas.Message): Return => ({
 
 /** `onMoveEnd`: the last camera of a burst is written 400 ms later. */
 const scheduleCameraWrite = (result: Return): Return => {
-	const version = result.model.cameraWrite + 1
+	const version = Num.increment(result.model.cameraWrite)
 	return {
 		model: { ...result.model, cameraWrite: version },
 		effects: [...(result.effects ?? []), MapEffect.WaitCameraWrite({ version })],

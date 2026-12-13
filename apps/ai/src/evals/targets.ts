@@ -6,7 +6,7 @@
  * dispatcher would make of it. Expectations list every acceptable answer (BFCL's per-argument
  * value lists), and a call anywhere in the trajectory can satisfy them, not only the first.
  */
-import { Option, Schema, Array as Arr, Record as Rec, String as Str } from "effect"
+import { Number as Num, DateTime, Option, Schema, Array as Arr, Record as Rec, String as Str } from "effect"
 import { stringifyJson } from "../mcp/lib/json"
 import { readToolCall } from "../mcp/tools/registry"
 
@@ -125,22 +125,23 @@ export const durationsIn = (text: string): ReadonlyArray<number> => {
 		const size = Arr.findFirst(UNIT_MS, ([pattern]) => pattern.test(unit))
 		const start = match.index ?? 0
 		return {
-			ms:
-				Number(match[1]) *
+			ms: Num.multiply(
+				Number(match[1]),
 				Option.getOrElse(
 					Option.map(size, ([, ms]) => ms),
 					() => 0,
 				),
+			),
 			start,
-			end: start + match[0].length,
+			end: Num.sum(start, match[0].length),
 		}
 	})
 	const totals: Array<number> = []
 	let previousEnd = -1
 	Arr.forEach(parts, (part) => {
-		const last = totals.length - 1
+		const last = Num.decrement(totals.length)
 		if (last >= 0 && previousEnd >= 0 && JOINER.test(Str.slice(previousEnd, part.start)(text))) {
-			totals[last] = (totals[last] ?? 0) + part.ms
+			totals[last] = Num.sum(totals[last] ?? 0, part.ms)
 		} else {
 			totals.push(part.ms)
 		}
@@ -161,7 +162,7 @@ export interface ObservedCall {
 }
 
 export const observeCall = (tool: string, raw: unknown, isError: boolean): ObservedCall => {
-	const read = readToolCall(tool, raw, Date.now())
+	const read = readToolCall(tool, raw, DateTime.nowUnsafe().epochMilliseconds)
 	if (read === undefined) return { tool, raw, args: {}, invalid: true, isError }
 	// The registry resolves a family's `action` away; a target names it like any other argument.
 	const args = read.action === undefined ? read.args : { action: read.action, ...read.args }
@@ -258,13 +259,16 @@ export const runCheck = (
 		}
 		case "answer-number": {
 			const { plain, percents } = numbersIn(answer)
-			const wanted = check.percent === true ? check.value * 100 : check.value
+			const wanted = check.percent === true ? Num.multiply(check.value, 100) : check.value
 			const pass =
 				check.percent === true
 					? // A share rounded to a whole percent is still the right share.
-						Arr.some(percents, (stated) => Math.abs(stated - wanted) <= 0.5)
+						Arr.some(percents, (stated) => Math.abs(Num.subtract(stated, wanted)) <= 0.5)
 					: Arr.some(plain, (stated) => stated === wanted)
-			const shown = check.percent === true ? `${Math.round(wanted * 100) / 100}%` : String(wanted)
+			const shown =
+				check.percent === true
+					? `${Num.divideUnsafe(Num.round(Num.multiply(wanted, 100), 0), 100)}%`
+					: String(wanted)
 			return {
 				pass,
 				detail: pass
@@ -275,9 +279,10 @@ export const runCheck = (
 		case "answer-duration": {
 			const pass = Arr.some(
 				durationsIn(answer),
-				(stated) => Math.abs(stated - check.ms) <= check.ms * check.tolerance,
+				(stated) =>
+					Math.abs(Num.subtract(stated, check.ms)) <= Num.multiply(check.ms, check.tolerance),
 			)
-			const shown = `${Math.round(check.ms / 1_000)}s`
+			const shown = `${Num.round(Num.divideUnsafe(check.ms, 1_000), 0)}s`
 			return {
 				pass,
 				detail: pass
@@ -306,7 +311,7 @@ export const grade = (
 	const made = observed.length === 0 ? "no calls" : Arr.join(Arr.map(observed, describeCall), "; ")
 	return {
 		pass: passed === results.length,
-		score: results.length === 0 ? 1 : passed / results.length,
+		score: results.length === 0 ? 1 : Num.divideUnsafe(passed, results.length),
 		checks: results,
 		explanation: `${Arr.join(
 			Arr.map(results, (result) => `${result.pass ? "ok" : "FAIL"}: ${result.detail}`),

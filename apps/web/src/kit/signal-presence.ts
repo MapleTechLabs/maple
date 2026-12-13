@@ -2,7 +2,7 @@
 // Effect UI is a public preview: every API is experimental by design here.
 // @effect-diagnostics experimentalApiUsage:off
 import { Query } from "effect/ui"
-import { Clock, DateTime, Effect, Option, Schema, Array as Arr, Record as Rec } from "effect"
+import { Number as Num, Clock, DateTime, Effect, Option, Schema, Array as Arr, Record as Rec } from "effect"
 import { LoadFailure, settled, toLoadFailure } from "@maple/views/data/load-failure"
 import { readQuery } from "../queries/define"
 import { type SignalPresence, SignalPresences, UNKNOWN_PRESENCE } from "@maple/views/data/signal-presence"
@@ -49,5 +49,8 @@ export class GetSignalPresences extends Query.Service<GetSignalPresences>()("map
  */
 export const loadSignalPresences = (orgId: string) =>
 	Effect.flatMap(Clock.currentTimeMillis, (nowMs) =>
-		readQuery(GetSignalPresences, { orgId, bucket: Math.floor(nowMs / PRESENCE_BUCKET_MS) }),
+		readQuery(GetSignalPresences, {
+			orgId,
+			bucket: Math.floor(Num.divideUnsafe(nowMs, PRESENCE_BUCKET_MS)),
+		}),
 	).pipe(settled)

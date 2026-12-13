@@ -7,7 +7,7 @@ import {
 	clickHouseDriver,
 } from "@maple/data-sources/clickhouse"
 import type { CatalogEntry, SourceCatalog } from "@maple/domain/data-sources"
-import { Array as Arr, Effect, Layer, Option, String as Str } from "effect"
+import { DateTime, Array as Arr, Effect, Layer, Option, String as Str } from "effect"
 import { FetchHttpClient, HttpClient } from "effect/http"
 import {
 	DataSourceCallBudget,
@@ -78,7 +78,7 @@ export interface DataSourceWorldState {
 }
 
 export const makeDataSourceWorldState = (
-	now: number = Date.now(),
+	now: number = DateTime.nowUnsafe().epochMilliseconds,
 	clickHouse: boolean = process.env.PLAYGROUND_CH === "1",
 ): DataSourceWorldState => ({
 	clerkProd: makeFakeClerk({ secretKey: CLERK_PROD_KEY, users: clerkProdUsers(now) }),

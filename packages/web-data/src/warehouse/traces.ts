@@ -1,4 +1,4 @@
-import { Clock, Effect, Option, Schema, Array as Arr, Record as Rec } from "effect"
+import { Number as Num, DateTime, Clock, Effect, Option, Schema, Array as Arr, Record as Rec } from "effect"
 import {
 	CHNumber,
 	formatWarehouseDateTime,
@@ -498,7 +498,7 @@ const listTracesEffect = Effect.fn("QueryEngine.listTraces")(function* ({ data }
 			limit,
 			offset,
 			scannedCount: scanned.length,
-			hiddenCount: scanned.length - traces.length,
+			hiddenCount: Num.subtract(scanned.length, traces.length),
 		},
 	}
 })
@@ -546,7 +546,8 @@ export const earliestStartTime = (spans: ReadonlyArray<Pick<Span, "startTime">>)
 		spans,
 		{ startTime: undefined, epochMs: Number.POSITIVE_INFINITY },
 		(earliest: { startTime: string | undefined; epochMs: number }, span) => {
-			const epochMs = new Date(span.startTime).getTime()
+			const epochMs =
+				Option.getOrUndefined(DateTime.make(span.startTime))?.epochMilliseconds ?? Number.NaN
 			return earliest.startTime === undefined || epochMs < earliest.epochMs
 				? { startTime: span.startTime, epochMs }
 				: earliest
@@ -852,8 +853,10 @@ const getTraceSpanEventsEffect = Effect.fn("QueryEngine.getTraceSpanEvents")(fun
 			return yield* client.queryEngine.traceSpanEvents({
 				payload: new TraceSpanEventsRequest({
 					traceId: input.traceId,
-					startTime: formatWarehouseDateTime(startMs - TRACE_EVENTS_SLACK_MS),
-					endTime: formatWarehouseDateTime(startMs + input.totalDurationMs + TRACE_EVENTS_SLACK_MS),
+					startTime: formatWarehouseDateTime(Num.subtract(startMs, TRACE_EVENTS_SLACK_MS)),
+					endTime: formatWarehouseDateTime(
+						Num.sum(Num.sum(startMs, input.totalDurationMs), TRACE_EVENTS_SLACK_MS),
+					),
 				}),
 			})
 		}),

@@ -23,6 +23,7 @@ import { denialReason } from "../../../kit/session-grants"
 import { AiCardNotice } from "../../../kit/AiCardGate"
 import { SettingsSection, SettingsSections } from "../../../kit/SettingsSection"
 import { CodeReviewLayout } from "../kit/Layout"
+import { OpportunityCard, opportunityOf } from "../kit/Opportunity"
 import { Bar } from "../kit/Skeletons"
 import { viewOf } from "../rules-form/form"
 import { RulesForm } from "../rules-form/RulesForm"
@@ -184,8 +185,9 @@ type SectionBodies<R> = Readonly<{
 }>
 
 /** The page's three sections at the settings column width, filled with content or its skeleton. */
-const Sections = <R>(h: H, bodies: SectionBodies<R>) =>
+const Sections = <R>(h: H, bodies: SectionBodies<R>, lead?: View.Content<SettingsMessage, R> | false) =>
 	h.div.class("max-w-4xl").children(
+		lead,
 		SettingsSections(h, [
 			SettingsSection(
 				h,
@@ -222,7 +224,23 @@ const Sections = <R>(h: H, bodies: SectionBodies<R>) =>
 		]),
 	)
 
-const Content = (h: H, model: SettingsModel, queries: Queries) => {
+/** The opportunity card once the repositories are in and some open pull requests unreviewed. */
+const Opportunity = (h: H, model: SettingsModel, queries: Queries, aiCardGate: AiCardGate | null) => {
+	const opportunity = opportunityOf(statusOf(queries))
+	return (
+		opportunity !== null &&
+		OpportunityCard(h, {
+			opportunity,
+			state: model.opportunity,
+			aiCardGate,
+			canEdit: canManage(queries),
+			onReview: Msg.ClickedReviewOpportunity(),
+			className: "mb-6",
+		})
+	)
+}
+
+const Content = (h: H, model: SettingsModel, queries: Queries, aiCardGate: AiCardGate | null) => {
 	const failure = failureOf(queries.settings)
 	if (failure !== null)
 		return ErrorState(h, {
@@ -242,18 +260,22 @@ const Content = (h: H, model: SettingsModel, queries: Queries) => {
 			defaults: [RulesFormSkeleton(h, "organization")],
 			repositories: [RepositoryListSkeleton(h, ManageAccessLink(h), true)],
 		})
-	return Sections(h, {
-		reviewer: [ModelSetting(h, model, queries)],
-		defaults: [
-			RulesForm(
-				h,
-				viewOf(model.defaultsForm, defaultsOf(queries) ?? EMPTY_CONFIG, null),
-				{ canEdit: canManage(queries), canAutoApprove: canAutoApprove(queries) },
-				(message) => Msg.GotDefaultsForm({ message }),
-			),
-		],
-		repositories: [Repositories(h, model, queries)],
-	})
+	return Sections(
+		h,
+		{
+			reviewer: [ModelSetting(h, model, queries)],
+			defaults: [
+				RulesForm(
+					h,
+					viewOf(model.defaultsForm, defaultsOf(queries) ?? EMPTY_CONFIG, null),
+					{ canEdit: canManage(queries), canAutoApprove: canAutoApprove(queries) },
+					(message) => Msg.GotDefaultsForm({ message }),
+				),
+			],
+			repositories: [Repositories(h, model, queries)],
+		},
+		Opportunity(h, model, queries, aiCardGate),
+	)
 }
 
 export const settingsView = (h: H, model: SettingsModel, queries: Queries, aiCardGate: AiCardGate | null) =>
@@ -265,5 +287,5 @@ export const settingsView = (h: H, model: SettingsModel, queries: Queries, aiCar
 			notice: aiCardGate === null ? undefined : AiCardNotice(h, aiCardGate),
 			overlay: RepoDialog(h, model, queries),
 		},
-		[Content(h, model, queries)],
+		[Content(h, model, queries, aiCardGate)],
 	)

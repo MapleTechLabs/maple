@@ -17,7 +17,18 @@ import type {
 	CancellationTelemetryEvidence as TelemetryEvidence,
 } from "@maple/domain/http"
 import { CH, formatWarehouseDateTime } from "@maple/query-engine"
-import { Cause, Context, DateTime, Effect, Layer, Option, Order, Array as Arr, String as Str } from "effect"
+import {
+	Number as Num,
+	Cause,
+	Context,
+	DateTime,
+	Effect,
+	Layer,
+	Option,
+	Order,
+	Array as Arr,
+	String as Str,
+} from "effect"
 import { summarizeCause } from "@maple/backend/platform/describe-cause"
 import { ALERTING_SYSTEM_USER_ID, systemTenant } from "@maple/backend/services/auth/system-tenant"
 import { WarehouseQueryService } from "@maple/backend/services/warehouse/WarehouseQueryService"
@@ -32,7 +43,7 @@ export const ALERT_ERROR_CLASSES_SHOWN = 10
 export const ERROR_WEEKS = 8
 export const PRODUCT_EVENTS_SHOWN = 25
 /** Name and source pairs read; a name recorded as both server and trace is two rows. */
-const PRODUCT_EVENT_ROWS_READ = PRODUCT_EVENTS_SHOWN * 2
+const PRODUCT_EVENT_ROWS_READ = Num.multiply(PRODUCT_EVENTS_SHOWN, 2)
 export const AUDIT_ACTIONS_SHOWN = 25
 export const TOOL_CALLS_SHOWN = 15
 /** Service names, attribute values, event and tool names are cut to this. */
@@ -46,9 +57,10 @@ const cut = (name: string): string => Str.slice(0, NAME_CHARS)(name)
 const byLocale: Order.Order<string> = (self, that) => Str.localeCompare(that)(self)
 
 /** Three significant figures: a 2 MB service stays visible, a 40 GB one loses nothing that matters. */
-const gb = (bytes: number): number => Number((bytes / BYTES_PER_GB).toPrecision(3))
+const gb = (bytes: number): number => Number(Num.divideUnsafe(bytes, BYTES_PER_GB).toPrecision(3))
 
-const share = (part: number, whole: number): number => Math.round((part / whole) * 1000) / 1000
+const share = (part: number, whole: number): number =>
+	Num.divideUnsafe(Num.round(Num.multiply(Num.divideUnsafe(part, whole), 1000), 0), 1000)
 
 export interface ServiceUsageRow {
 	readonly serviceName: string
@@ -118,7 +130,10 @@ export const resourceAttributesOf = (
 	return Arr.map(RESOURCE_SOURCES, ([key, sources]) => {
 		const byValue = new Map<string, number>()
 		for (const row of Arr.filter(rows, (row) => sources.includes(row.attributeKey))) {
-			byValue.set(row.attributeValue, Math.max(byValue.get(row.attributeValue) ?? 0, row.spans))
+			byValue.set(
+				row.attributeValue,
+				Num.ReducerMax.combine(byValue.get(row.attributeValue) ?? 0, row.spans),
+			)
 		}
 		const values = Arr.sort(
 			[...byValue],
@@ -127,12 +142,12 @@ export const resourceAttributesOf = (
 				Order.mapInput(byLocale, ([value]: readonly [string, number]) => value),
 			),
 		)
-		const set = Arr.reduce(values, 0, (sum, [, count]) => sum + count)
+		const set = Arr.reduce(values, 0, (sum, [, count]) => Num.sum(sum, count))
 		// The rollup counts the keys apart; never let one exceed the whole.
-		const whole = Math.max(spans, set)
+		const whole = Num.ReducerMax.combine(spans, set)
 		return {
 			key,
-			notSetShare: share(whole - set, whole),
+			notSetShare: share(Num.subtract(whole, set), whole),
 			values: Arr.map(values.slice(0, RESOURCE_VALUES_SHOWN), ([value, count]) => ({
 				value: cut(value),
 				share: share(count, whole),
@@ -151,12 +166,12 @@ export interface AlertCheckRow {
 
 export const alertChecksOf = (rows: ReadonlyArray<AlertCheckRow>): CancellationAlertChecks => {
 	const sum = (match: (row: AlertCheckRow) => boolean) =>
-		Arr.reduce(Arr.filter(rows, match), 0, (total, row) => total + row.checks)
+		Arr.reduce(Arr.filter(rows, match), 0, (total, row) => Num.sum(total, row.checks))
 	const skipped = (reason: string) => sum((row) => row.status === "skipped" && row.skipReason === reason)
 	const errors = new Map<string, number>()
 	for (const row of Arr.filter(rows, (row) => row.status === "error")) {
 		const category = row.errorCategory === "" ? "unknown" : row.errorCategory
-		errors.set(category, (errors.get(category) ?? 0) + row.checks)
+		errors.set(category, Num.sum(errors.get(category) ?? 0, row.checks))
 	}
 	const rulesOf = (match: (row: AlertCheckRow) => boolean) =>
 		new Set(Arr.flatMap(Arr.filter(rows, match), (row: AlertCheckRow) => row.ruleIds)).size
@@ -187,15 +202,18 @@ export const errorVolumeOf = (
 	atMs: number,
 ): CancellationErrorVolume => {
 	const weekOf = (day: DateTime.Utc) =>
-		Math.min(
-			Math.max(Math.floor(daysBeforeCancel(atMs, DateTime.toEpochMillis(day)) / 7), 0),
-			ERROR_WEEKS - 1,
+		Num.ReducerMin.combine(
+			Num.ReducerMax.combine(
+				Math.floor(Num.divideUnsafe(daysBeforeCancel(atMs, DateTime.toEpochMillis(day)), 7)),
+				0,
+			),
+			Num.decrement(ERROR_WEEKS),
 		)
 	const perWeek = Array.from({ length: ERROR_WEEKS }, (_, week) =>
 		Arr.reduce(
 			Arr.filter(days, (row) => weekOf(row.day) === week),
 			0,
-			(sum, row) => sum + row.errors,
+			(sum, row) => Num.sum(sum, row.errors),
 		),
 	)
 	return { perWeek, ...fingerprints }
@@ -224,9 +242,9 @@ export const productEventsOf = (
 		const lastMs = DateTime.toEpochMillis(row.lastAt)
 		const seen = byName.get(row.eventName)
 		byName.set(row.eventName, {
-			recent: Math.max(seen?.recent ?? 0, row.recent),
-			prior: Math.max(seen?.prior ?? 0, row.prior),
-			lastMs: Math.max(seen?.lastMs ?? lastMs, lastMs),
+			recent: Num.ReducerMax.combine(seen?.recent ?? 0, row.recent),
+			prior: Num.ReducerMax.combine(seen?.prior ?? 0, row.prior),
+			lastMs: Num.ReducerMax.combine(seen?.lastMs ?? lastMs, lastMs),
 		})
 	}
 	return Arr.map(
@@ -236,7 +254,7 @@ export const productEventsOf = (
 				Order.mapInput(
 					Order.flip(Order.Number),
 					([, event]: readonly [string, { readonly recent: number; readonly prior: number }]) =>
-						event.recent + event.prior,
+						Num.sum(event.recent, event.prior),
 				),
 				Order.mapInput(byLocale, ([name]: readonly [string, unknown]) => name),
 			),
@@ -291,14 +309,18 @@ export class CancellationTelemetryEvidenceReader extends Context.Service<
 			const tenant = systemTenant(orgId, ALERTING_SYSTEM_USER_ID)
 			const window = {
 				orgId,
-				startTime: formatWarehouseDateTime(atMs - WINDOW_DAYS * 2 * DAY_MS),
-				splitTime: formatWarehouseDateTime(atMs - WINDOW_DAYS * DAY_MS),
+				startTime: formatWarehouseDateTime(
+					Num.subtract(atMs, Num.multiply(Num.multiply(WINDOW_DAYS, 2), DAY_MS)),
+				),
+				splitTime: formatWarehouseDateTime(Num.subtract(atMs, Num.multiply(WINDOW_DAYS, DAY_MS))),
 				endTime: formatWarehouseDateTime(atMs),
 			}
 			const recentOnly = { orgId, startTime: window.splitTime, endTime: window.endTime }
 			const weeks = {
 				orgId,
-				startTime: formatWarehouseDateTime(atMs - ERROR_WEEKS * 7 * DAY_MS),
+				startTime: formatWarehouseDateTime(
+					Num.subtract(atMs, Num.multiply(Num.multiply(ERROR_WEEKS, 7), DAY_MS)),
+				),
 				endTime: window.endTime,
 			}
 			const options = (context: string) => ({ profile: "list" as const, context })

@@ -1,4 +1,4 @@
-import { Array as Arr } from "effect"
+import { Number as Num, Array as Arr } from "effect"
 /**
  * Drives the live trace waterfall animation with the Web Animations API. Cycle structure:
  *
@@ -45,8 +45,8 @@ export function startWaterfall(root: HTMLElement) {
 		return {
 			row,
 			bar,
-			startMs: (leftPct / 100) * totalMs,
-			durationMs: (widthPct / 100) * totalMs,
+			startMs: Num.multiply(Num.divideUnsafe(leftPct, 100), totalMs),
+			durationMs: Num.multiply(Num.divideUnsafe(widthPct, 100), totalMs),
 		}
 	})
 	if (rows.length === 0) return
@@ -59,7 +59,7 @@ export function startWaterfall(root: HTMLElement) {
 		if (!firstTrack) return
 		const sR = stage.getBoundingClientRect()
 		const tR = firstTrack.getBoundingClientRect()
-		trackOffsetX = tR.left - sR.left
+		trackOffsetX = Num.subtract(tR.left, sR.left)
 		trackWidth = tR.width
 	}
 	measureTrack()
@@ -96,20 +96,26 @@ export function startWaterfall(root: HTMLElement) {
 	}
 
 	const playOnce = (myGen: number) => {
-		const playSec = (totalMs * speedDivisor) / 1000
+		const playSec = Num.divideUnsafe(Num.multiply(totalMs, speedDivisor), 1000)
 
 		const barAnims: Animation[] = []
 		Arr.forEach(rows, (r) => {
-			const startSec = (r.startMs * speedDivisor) / 1000
-			const durSec = Math.max(0.01, (r.durationMs * speedDivisor) / 1000)
+			const startSec = Num.divideUnsafe(Num.multiply(r.startMs, speedDivisor), 1000)
+			const durSec = Num.ReducerMax.combine(
+				0.01,
+				Num.divideUnsafe(Num.multiply(r.durationMs, speedDivisor), 1000),
+			)
 
-			window.setTimeout(() => {
-				if (gen === myGen) r.row.classList.add("is-active")
-			}, startSec * 1000)
+			window.setTimeout(
+				() => {
+					if (gen === myGen) r.row.classList.add("is-active")
+				},
+				Num.multiply(startSec, 1000),
+			)
 
 			const a = r.bar.animate([{ transform: "scaleX(0)" }, { transform: "scaleX(1)" }], {
-				duration: durSec * 1000,
-				delay: startSec * 1000,
+				duration: Num.multiply(durSec, 1000),
+				delay: Num.multiply(startSec, 1000),
 				easing: "linear",
 				fill: "both",
 			})
@@ -127,9 +133,9 @@ export function startWaterfall(root: HTMLElement) {
 			cursorAnim = cursor.animate(
 				[
 					{ transform: `translate3d(${trackOffsetX}px, 0, 0)` },
-					{ transform: `translate3d(${trackOffsetX + trackWidth}px, 0, 0)` },
+					{ transform: `translate3d(${Num.sum(trackOffsetX, trackWidth)}px, 0, 0)` },
 				],
-				{ duration: playSec * 1000, easing: "linear", fill: "both" },
+				{ duration: Num.multiply(playSec, 1000), easing: "linear", fill: "both" },
 			)
 		}
 
@@ -144,7 +150,7 @@ export function startWaterfall(root: HTMLElement) {
 		})
 
 	const cycle = async () => {
-		const myGen = ++gen
+		const myGen = (gen = Num.increment(gen))
 		while (gen === myGen) {
 			armRows()
 			await playOnce(myGen)
@@ -171,7 +177,7 @@ export function startWaterfall(root: HTMLElement) {
 				}
 			} else if (isVisible) {
 				isVisible = false
-				gen++
+				gen = Num.increment(gen)
 				stopInflight()
 				clearPhaseTimers()
 			}

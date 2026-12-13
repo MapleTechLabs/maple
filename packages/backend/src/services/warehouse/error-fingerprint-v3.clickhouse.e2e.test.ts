@@ -4,7 +4,7 @@
 
 import { afterAll, assert, beforeAll, describe, it } from "@effect/vitest"
 import { computeFingerprintInputs } from "@maple/domain/tinybird/fingerprint"
-import { Schema, Array as Arr, String as Str } from "effect"
+import { DateTime, Schema, Array as Arr, String as Str } from "effect"
 import { msToDate } from "../../platform/time"
 import {
 	applyRealMigrations,
@@ -18,7 +18,10 @@ const ORG_ID = "org_error_fingerprint_v3"
 const SERVICE = "api"
 
 /** Now-relative: the tables enforce a TTL at insert time. */
-const SEED_TS = Str.slice(0, 19)(Str.replace("T", " ")(msToDate(Date.now() - 60 * 60 * 1000).toISOString()))
+const SEED_TS = Str.slice(
+	0,
+	19,
+)(Str.replace("T", " ")(msToDate(DateTime.nowUnsafe().epochMilliseconds - 60 * 60 * 1000).toISOString()))
 
 const quote = (value: string): string => `'${Str.replace(/[\\']/g, "\\$&")(value)}'`
 

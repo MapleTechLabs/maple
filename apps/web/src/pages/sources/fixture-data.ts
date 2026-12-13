@@ -7,7 +7,7 @@ import {
 	V2SourceUsage,
 	V2SourceUsageSummary,
 } from "@maple/domain/http/v2"
-import { Array as Arr, Schema, String as Str } from "effect"
+import { Number as Num, DateTime, Array as Arr, Schema, String as Str } from "effect"
 
 /** The fixtures' clock: 2026-11-06 12:00 UTC. */
 export const SOURCES_NOW = Date.UTC(2026, 10, 6, 12)
@@ -152,10 +152,10 @@ export const SOURCES_SUMMARY = Schema.decodeSync(V2SourceUsageSummary)({
 		const megabytes = VOLUME_MB[index] ?? 0
 		return {
 			source_id: encodeSourceId(row.id),
-			spans: megabytes * 780,
-			logs: megabytes * 210,
+			spans: Num.multiply(megabytes, 780),
+			logs: Num.multiply(megabytes, 210),
 			metrics: megabytes === 0 ? 0 : 14_400,
-			bytes: megabytes * 1_000_000,
+			bytes: Num.multiply(megabytes, 1_000_000),
 		}
 	}),
 })
@@ -166,10 +166,10 @@ export const SOURCE_USAGE = Schema.decodeSync(V2SourceUsage)({
 	window_start: "2026-11-05T13:00:00.000Z",
 	window_end: "2026-11-06T12:00:00.000Z",
 	buckets: Arr.map(Arr.range(0, 23), (hour) => ({
-		hour: new Date(Date.UTC(2026, 10, 5, 13 + hour)).toISOString(),
-		spans: 4_000 + ((hour * 937) % 2_500),
-		logs: 1_200 + ((hour * 421) % 900),
+		hour: DateTime.formatIso(DateTime.makeUnsafe(Date.UTC(2026, 10, 5, Num.sum(13, hour)))),
+		spans: Num.sum(4_000, Num.remainder(Num.multiply(hour, 937), 2_500)),
+		logs: Num.sum(1_200, Num.remainder(Num.multiply(hour, 421), 900)),
 		metrics: 600,
-		bytes: 2_400_000 + ((hour * 91_000) % 800_000),
+		bytes: Num.sum(2_400_000, Num.remainder(Num.multiply(hour, 91_000), 800_000)),
 	})),
 })

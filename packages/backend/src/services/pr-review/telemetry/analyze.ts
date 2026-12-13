@@ -25,7 +25,7 @@ import {
 	parsePatch,
 } from "./diff"
 import { escapeRegExp, referencesFor, type ReferenceSource } from "./references"
-import { Array as Arr, Option, String as Str } from "effect"
+import { Number as Num, Array as Arr, Option, String as Str } from "effect"
 
 /** One production operation over the catalog window. */
 export interface CatalogOperation {
@@ -133,7 +133,8 @@ const UNIVERSAL_RESOURCE_KEYS: ReadonlySet<string> = new Set([
 	"telemetry.sdk.version",
 ])
 
-const perDay = (count: number, windowDays: number) => Math.round(count / Math.max(1, windowDays))
+const perDay = (count: number, windowDays: number) =>
+	Num.round(Num.divideUnsafe(count, Num.ReducerMax.combine(1, windowDays)), 0)
 
 /** The operations a literal names: a span name exactly, or a route (`/checkout`) inside `POST /checkout`. */
 const operationsNamed = (value: string, operations: ReadonlyArray<CatalogOperation>) =>
@@ -155,7 +156,7 @@ export const analyzeTelemetry = (input: AnalyzeTelemetryInput): PrReviewTelemetr
 	const { catalog } = input
 	const spanCounts = new Map<string, number>()
 	for (const operation of catalog.operations) {
-		spanCounts.set(operation.spanName, (spanCounts.get(operation.spanName) ?? 0) + operation.count)
+		spanCounts.set(operation.spanName, Num.sum(spanCounts.get(operation.spanName) ?? 0, operation.count))
 	}
 	const kindOf = (value: string): { kind: PrReviewTelemetryKind; count: number } | undefined => {
 		const span = spanCounts.get(value)
@@ -207,14 +208,14 @@ export const analyzeTelemetry = (input: AnalyzeTelemetryInput): PrReviewTelemetr
 		for (const line of file.lines) {
 			if (line.kind !== "del" || !isCompleteLogCall(line.text)) continue
 			const key = Str.trim(line.text)
-			movedLogLines.set(key, (movedLogLines.get(key) ?? 0) + 1)
+			movedLogLines.set(key, Num.increment(movedLogLines.get(key) ?? 0))
 		}
 	}
 	const takeMovedLog = (text: string): boolean => {
 		const key = Str.trim(text)
 		const left = movedLogLines.get(key) ?? 0
 		if (left === 0) return false
-		movedLogLines.set(key, left - 1)
+		movedLogLines.set(key, Num.decrement(left))
 		return true
 	}
 
@@ -281,13 +282,16 @@ export const analyzeTelemetry = (input: AnalyzeTelemetryInput): PrReviewTelemetr
 						service: operation.service,
 						spanName: operation.spanName,
 						perDay: perDay(operation.count, catalog.windowDays),
-						errorRate: operation.count === 0 ? 0 : operation.errorCount / operation.count,
-						p95Ms: Math.round(operation.p95Ms),
+						errorRate:
+							operation.count === 0
+								? 0
+								: Num.divideUnsafe(operation.errorCount, operation.count),
+						p95Ms: Num.round(operation.p95Ms, 0),
 					}),
 			),
 			(operation) => operation.perDay > 0,
-		).sort((a, b) => b.perDay - a.perDay)
-		const filePerDay = Arr.reduce(traffic, 0, (sum, operation) => sum + operation.perDay)
+		).sort((a, b) => Num.subtract(b.perDay, a.perDay))
+		const filePerDay = Arr.reduce(traffic, 0, (sum, operation) => Num.sum(sum, operation.perDay))
 		if (traffic.length > 0) {
 			hotFiles.push(
 				new PrReviewHotFile({
@@ -326,14 +330,17 @@ export const analyzeTelemetry = (input: AnalyzeTelemetryInput): PrReviewTelemetr
 			// Consumed in every file, busy or not, so an extra copy elsewhere is still costed.
 			const moved = isCompleteLogCall(line.text) && takeMovedLog(line.text)
 			if (filePerDay > 0 && isLogCall(line.text) && !moved) {
-				const gbPerMonth = (filePerDay * 30 * catalog.bytesPerLogRecord) / 1e9
+				const gbPerMonth = Num.divideUnsafe(
+					Num.multiply(Num.multiply(filePerDay, 30), catalog.bytesPerLogRecord),
+					1e9,
+				)
 				if (gbPerMonth >= COST_NOTE_MIN_GB) {
 					costNotes.push(
 						new PrReviewCostNote({
 							path: file.path,
 							line: line.newLine,
 							kind: "log",
-							gbPerMonth: Math.round(gbPerMonth * 10) / 10,
+							gbPerMonth: Num.divideUnsafe(Num.round(Num.multiply(gbPerMonth, 10), 0), 10),
 							note: `If this logs once per call, about ${formatGb(gbPerMonth)}/month: the file's operations run ${formatCount(filePerDay)} times a day.`,
 						}),
 					)
@@ -358,15 +365,16 @@ export const analyzeTelemetry = (input: AnalyzeTelemetryInput): PrReviewTelemetr
 	const issuesPerService = new Map<string, number>()
 	const matchesPerFile = new Map<string, number>()
 	for (const { issue, file, byName } of matched) {
-		issuesPerService.set(issue.service, (issuesPerService.get(issue.service) ?? 0) + 1)
+		issuesPerService.set(issue.service, Num.increment(issuesPerService.get(issue.service) ?? 0))
 		if (file === undefined || !byName) continue
 		const key = `${issue.service}\u0000${file.path}`
-		matchesPerFile.set(key, (matchesPerFile.get(key) ?? 0) + 1)
+		matchesPerFile.set(key, Num.increment(matchesPerFile.get(key) ?? 0))
 	}
 	const isCatchAll = (service: string, path: string) => {
 		const count = matchesPerFile.get(`${service}\u0000${path}`) ?? 0
 		return (
-			count >= CATCH_ALL_MIN_ISSUES && count >= CATCH_ALL_SHARE * (issuesPerService.get(service) ?? 0)
+			count >= CATCH_ALL_MIN_ISSUES &&
+			count >= Num.multiply(CATCH_ALL_SHARE, issuesPerService.get(service) ?? 0)
 		)
 	}
 
@@ -386,10 +394,10 @@ export const analyzeTelemetry = (input: AnalyzeTelemetryInput): PrReviewTelemetr
 					}),
 				],
 	)
-		.sort((a, b) => b.occurrences - a.occurrences)
+		.sort((a, b) => Num.subtract(b.occurrences, a.occurrences))
 		.slice(0, MAX_ISSUES)
 
-	hotFiles.sort((a, b) => b.perDay - a.perDay)
+	hotFiles.sort((a, b) => Num.subtract(b.perDay, a.perDay))
 	const services = [
 		...new Set(
 			Arr.flatMap(hotFiles, (file) => Arr.map(file.operations, (operation) => operation.service)),
@@ -402,18 +410,21 @@ export const analyzeTelemetry = (input: AnalyzeTelemetryInput): PrReviewTelemetr
 		// Alerts first: a silent alert is worse than an empty chart.
 		contractBreaks: breaks
 			.sort((a, b) => {
-				const byAlert =
-					Number(Arr.some(b.references, (ref) => ref.kind === "alert")) -
-					Number(Arr.some(a.references, (ref) => ref.kind === "alert"))
-				return byAlert !== 0 ? byAlert : (b.perDay ?? 0) - (a.perDay ?? 0)
+				const byAlert = Num.subtract(
+					Number(Arr.some(b.references, (ref) => ref.kind === "alert")),
+					Number(Arr.some(a.references, (ref) => ref.kind === "alert")),
+				)
+				return byAlert !== 0 ? byAlert : Num.subtract(b.perDay ?? 0, a.perDay ?? 0)
 			})
 			.slice(0, MAX_BREAKS),
 		hotFiles: hotFiles.slice(0, MAX_HOT_FILES),
 		linkedIssues,
 		costNotes: costNotes
-			.sort(
-				(a, b) =>
-					(b.gbPerMonth ?? Number.POSITIVE_INFINITY) - (a.gbPerMonth ?? Number.POSITIVE_INFINITY),
+			.sort((a, b) =>
+				Num.subtract(
+					b.gbPerMonth ?? Number.POSITIVE_INFINITY,
+					a.gbPerMonth ?? Number.POSITIVE_INFINITY,
+				),
 			)
 			.slice(0, MAX_COST_NOTES),
 		added: added.slice(0, MAX_CHANGES),
@@ -426,7 +437,10 @@ const isCompleteLogCall = (text: string) => isLogCall(text) && /\)[;,]?\s*$/.tes
 const nearbyText = (lines: ReadonlyArray<DiffLine>, index: number) =>
 	Arr.join(
 		Arr.map(
-			Arr.filter(lines.slice(Math.max(0, index - 4), index), (line) => line.kind !== "del"),
+			Arr.filter(
+				lines.slice(Num.ReducerMax.combine(0, Num.subtract(index, 4)), index),
+				(line) => line.kind !== "del",
+			),
 			(line) => line.text,
 		),
 		"\n",
@@ -436,7 +450,10 @@ const nearbyText = (lines: ReadonlyArray<DiffLine>, index: number) =>
 const oldNearbyText = (lines: ReadonlyArray<DiffLine>, index: number) =>
 	Arr.join(
 		Arr.map(
-			Arr.filter(lines.slice(Math.max(0, index - 4), index), (line) => line.kind !== "add"),
+			Arr.filter(
+				lines.slice(Num.ReducerMax.combine(0, Num.subtract(index, 4)), index),
+				(line) => line.kind !== "add",
+			),
 			(line) => line.text,
 		),
 		"\n",
@@ -452,14 +469,14 @@ const templatedSpanNote = (path: string, line: number, value: string) =>
 
 export const formatCount = (value: number): string =>
 	value >= 1_000_000
-		? `${(value / 1_000_000).toFixed(1)}M`
+		? `${Num.divideUnsafe(value, 1_000_000).toFixed(1)}M`
 		: value >= 1_000
-			? `${(value / 1_000).toFixed(value >= 10_000 ? 0 : 1)}k`
-			: String(Math.round(value))
+			? `${Num.divideUnsafe(value, 1_000).toFixed(value >= 10_000 ? 0 : 1)}k`
+			: String(Num.round(value, 0))
 
 export const formatGb = (value: number): string =>
 	value >= 10
-		? `${Math.round(value)} GB`
+		? `${Num.round(value, 0)} GB`
 		: value >= 1
 			? `${value.toFixed(1)} GB`
-			: `${Math.round(value * 1000)} MB`
+			: `${Num.round(Num.multiply(value, 1000), 0)} MB`

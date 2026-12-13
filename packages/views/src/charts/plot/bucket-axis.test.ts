@@ -1,10 +1,10 @@
 import { describe, expect, it } from "vitest"
-import { Array as Arr } from "effect"
+import { DateTime, Array as Arr } from "effect"
 import { makeBucketAxis } from "./bucket-axis"
 import { formatBucketLabel } from "@maple/ui/lib/format"
 
 const days = (count: number) =>
-	Arr.makeBy(count, (index) => new Date(Date.UTC(2026, 10, 1 + index)).toISOString())
+	Arr.makeBy(count, (index) => DateTime.formatIso(DateTime.makeUnsafe(Date.UTC(2026, 10, 1 + index))))
 
 const tickLabels = (bucketIsos: ReadonlyArray<string>) => {
 	const axis = makeBucketAxis(bucketIsos, "UTC")
@@ -28,7 +28,9 @@ describe("makeBucketAxis daily ticks", () => {
 
 	it("leaves long daily runs and hourly buckets to the scale", () => {
 		expect(makeBucketAxis(days(60), "UTC").x.axis.ticks).toMatchObject({ spacing: 104 })
-		const hours = Arr.makeBy(48, (index) => new Date(Date.UTC(2026, 10, 1, index)).toISOString())
+		const hours = Arr.makeBy(48, (index) =>
+			DateTime.formatIso(DateTime.makeUnsafe(Date.UTC(2026, 10, 1, index))),
+		)
 		expect(makeBucketAxis(hours, "UTC").x.axis.ticks).toMatchObject({ spacing: 104 })
 	})
 
@@ -41,11 +43,17 @@ describe("makeBucketAxis daily ticks", () => {
 	})
 
 	it("keeps labelling hourly buckets on the viewer's clock", () => {
-		const hours = Arr.makeBy(48, (index) => new Date(Date.UTC(2026, 9, 20, index)).toISOString())
+		const hours = Arr.makeBy(48, (index) =>
+			DateTime.formatIso(DateTime.makeUnsafe(Date.UTC(2026, 9, 20, index))),
+		)
 		const axis = makeBucketAxis(hours, "America/Los_Angeles")
 		// 07:00 UTC is midnight in Los Angeles (PDT); UTC midnight is still the evening before.
-		expect(axis.x.axis.ticks.format(new Date(Date.UTC(2026, 9, 20, 7)))).toBe("Oct 20")
-		expect(axis.x.axis.ticks.format(new Date(Date.UTC(2026, 9, 20, 0)))).toMatch(/Oct 19/)
+		expect(
+			axis.x.axis.ticks.format(DateTime.toDateUtc(DateTime.makeUnsafe(Date.UTC(2026, 9, 20, 7)))),
+		).toBe("Oct 20")
+		expect(
+			axis.x.axis.ticks.format(DateTime.toDateUtc(DateTime.makeUnsafe(Date.UTC(2026, 9, 20, 0)))),
+		).toMatch(/Oct 19/)
 	})
 
 	// The chart throws (and draws nothing) when an axis sets more than one tick policy.

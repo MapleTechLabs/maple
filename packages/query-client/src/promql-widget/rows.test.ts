@@ -1,10 +1,10 @@
 import type { QueryResult } from "@maple/promql"
-import { Array as Arr, Record as Rec } from "effect"
+import { DateTime, Array as Arr, Record as Rec } from "effect"
 import { describe, expect, it } from "vitest"
 import { formatPromqlLegend, promqlRowsForDisplay, promqlStepSeconds } from "./rows"
 
 const t0 = Date.UTC(2026, 0, 1)
-const iso = (offsetS: number) => new Date(t0 + offsetS * 1000).toISOString()
+const iso = (offsetS: number) => DateTime.formatIso(DateTime.makeUnsafe(t0 + offsetS * 1000))
 
 const webSeries = {
 	labels: { __name__: "up", job: "web", instance: "b" },

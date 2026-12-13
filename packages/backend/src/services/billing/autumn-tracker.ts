@@ -12,6 +12,7 @@
  * {@link trackTokenUsage} keeps the legacy raw token counts for comparison.
  */
 import {
+	Number as Num,
 	Cause,
 	Config,
 	Duration,
@@ -251,12 +252,13 @@ export const trackTokenUsage = Effect.fn("AutumnTracker.trackTokenUsage")(functi
 })
 
 const spendsAnything = (spend: AiModelSpend) =>
-	spend.inputTokens +
-		spend.outputTokens +
-		spend.cacheReadTokens +
-		spend.cacheWriteTokens +
-		spend.reasoningTokens >
-	0
+	Num.sum(
+		Num.sum(
+			Num.sum(Num.sum(spend.inputTokens, spend.outputTokens), spend.cacheReadTokens),
+			spend.cacheWriteTokens,
+		),
+		spend.reasoningTokens,
+	) > 0
 
 /** One charge as the request that bills it: the provider's cost when known, else its tokens. */
 const creditRequest = (
@@ -266,7 +268,7 @@ const creditRequest = (
 	key: string,
 ): ReadonlyArray<UsageRequest> => {
 	if (spend.providerCostMicrousd !== undefined) {
-		const providerUsd = spend.providerCostMicrousd / 1_000_000
+		const providerUsd = Num.divideUnsafe(spend.providerCostMicrousd, 1_000_000)
 		if (!(providerUsd > 0)) return []
 		return [
 			{

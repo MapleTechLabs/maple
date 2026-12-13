@@ -1,10 +1,10 @@
-import fc from "fast-check"
+import * as Gen from "@maple/oracle/gen"
 import { describe, expect, it } from "vitest"
 import { asError, stackWithCauses } from "./errors"
 
 /**
  * A Proxy whose traps throw: reading anything off it is an error of its own.
- * Symbol keys pass through, since fast-check probes those on every value.
+ * Symbol keys pass through, so inspection can read the value’s tags.
  */
 const hostileProxy = <T extends Error | Record<string, never>>(target: T): T =>
 	new Proxy(target, {
@@ -27,7 +27,7 @@ const hostileProxy = <T extends Error | Record<string, never>>(target: T): T =>
 		},
 	})
 
-const throwingGetters = fc.constantFrom("message", "name", "stack", "cause", "errors").map((key) => {
+const throwingGetters = Gen.map(Gen.pick(["message", "name", "stack", "cause", "errors"]), (key) => {
 	const value = { message: "m" }
 	Object.defineProperty(value, key, {
 		enumerable: true,
@@ -39,22 +39,22 @@ const throwingGetters = fc.constantFrom("message", "name", "stack", "cause", "er
 })
 
 /** Anything JavaScript can throw, including the hostile shapes. */
-const thrown: fc.Arbitrary<unknown> = fc.oneof(
-	fc.anything(),
-	fc.string().map((message) => new Error(message)),
-	fc.string().map((message) => ({ message })),
-	fc.constant(Object.create(null)),
-	fc.constant(hostileProxy({})),
-	fc.constant(hostileProxy(new Error("inner"))),
+const thrown: Gen.Arbitrary<unknown> = Gen.oneOf(
+	Gen.unknownValue,
+	Gen.map(Gen.text(), (message) => new Error(message)),
+	Gen.map(Gen.text(), (message) => ({ message })),
+	Gen.Constant(Object.create(null)),
+	Gen.Constant(hostileProxy({})),
+	Gen.Constant(hostileProxy(new Error("inner"))),
 	throwingGetters,
-	fc.bigInt().map((n) => n),
-	fc.constant(Symbol("thrown")),
+	Gen.bigint,
+	Gen.Constant(Symbol("thrown")),
 )
 
 /** An error with a chain of causes, some of them cyclic or hostile. */
-const chained: fc.Arbitrary<Error> = fc
-	.tuple(fc.array(thrown, { maxLength: 12 }), fc.boolean(), fc.array(thrown, { maxLength: 200 }))
-	.map(([causes, cycle, aggregate]) => {
+const chained: Gen.Arbitrary<Error> = Gen.map(
+	Gen.all([Gen.array(thrown, { maxLength: 12 }), Gen.boolean, Gen.array(thrown, { maxLength: 200 })]),
+	([causes, cycle, aggregate]) => {
 		const root = new Error("root")
 		let tail: Error = root
 		for (const cause of causes) {
@@ -64,58 +64,47 @@ const chained: fc.Arbitrary<Error> = fc
 		}
 		if (cycle) Object.defineProperty(tail, "cause", { value: root, configurable: true })
 		return Object.assign(root, { errors: aggregate })
-	})
+	},
+)
 
 describe("asError", () => {
 	it("is total: any thrown value becomes an Error whose fields are plain strings", () => {
-		fc.assert(
-			fc.property(thrown, (value) => {
-				const error = asError(value)
-				expect(error).toBeInstanceOf(Error)
-				expect(typeof error.name).toBe("string")
-				expect(typeof error.message).toBe("string")
-				expect(error.stack === undefined || typeof error.stack === "string").toBe(true)
-			}),
-		)
+		Gen.assert(thrown, (value) => {
+			const error = asError(value)
+			expect(error).toBeInstanceOf(Error)
+			expect(typeof error.name).toBe("string")
+			expect(typeof error.message).toBe("string")
+			expect(error.stack === undefined || typeof error.stack === "string").toBe(true)
+		})
 	})
 
 	it("returns a well-formed Error itself, so its identity and extra fields survive", () => {
-		fc.assert(
-			fc.property(fc.string(), (message) => {
-				const error = new RangeError(message)
-				expect(asError(error)).toBe(error)
-			}),
-		)
+		Gen.assert(Gen.text(), (message) => {
+			const error = new RangeError(message)
+			expect(asError(error)).toBe(error)
+		})
 	})
 
 	it("never gives a value thrown elsewhere a stack made inside the SDK", () => {
-		fc.assert(
-			fc.property(
-				fc.oneof(fc.string(), fc.integer(), fc.dictionary(fc.string(), fc.jsonValue())),
-				(value) => {
-					expect(asError(value).stack).toBeUndefined()
-				},
-			),
-		)
+		Gen.assert(Gen.oneOf(Gen.text(), Gen.integer, Gen.dictionary(Gen.text(), Gen.jsonValue)), (value) => {
+			expect(asError(value).stack).toBeUndefined()
+		})
 	})
 
 	it("summarises a plain object by its fields, bounded, never as [object Object]", () => {
-		fc.assert(
-			fc.property(
-				fc.dictionary(
-					fc.string({ minLength: 1 }),
-					fc.oneof(fc.string(), fc.integer(), fc.boolean()),
-					{
-						minKeys: 1,
-					},
-				),
-				(value) => {
-					fc.pre(!("message" in value))
-					const message = asError(value).message
-					expect(message).not.toBe("[object Object]")
-					expect(message.length).toBeLessThanOrEqual(301)
+		Gen.assert(
+			Gen.dictionary(
+				Gen.filter(Gen.text({ minLength: 1 }), (key) => key !== "message"),
+				Gen.oneOf(Gen.text(), Gen.integer, Gen.boolean),
+				{
+					minKeys: 1,
 				},
 			),
+			(value) => {
+				const message = asError(value).message
+				expect(message).not.toBe("[object Object]")
+				expect(message.length).toBeLessThanOrEqual(301)
+			},
 		)
 		expect(asError({ code: 1, reason: "busy" }).message).toBe('{"code":1,"reason":"busy"}')
 	})
@@ -123,23 +112,19 @@ describe("asError", () => {
 
 describe("stackWithCauses", () => {
 	it("is total over cause cycles, hostile causes and huge aggregates, with a bounded chain", () => {
-		fc.assert(
-			fc.property(chained, (error) => {
-				const stack = stackWithCauses(error) ?? ""
-				expect((stack.match(/^Caused by:/gm) ?? []).length).toBeLessThanOrEqual(5)
-			}),
-		)
+		Gen.assert(chained, (error) => {
+			const stack = stackWithCauses(error) ?? ""
+			expect((stack.match(/^Caused by:/gm) ?? []).length).toBeLessThanOrEqual(5)
+		})
 	})
 
 	it("is total when the error itself is a hostile Proxy", () => {
-		fc.assert(
-			fc.property(fc.string(), (message) => {
-				const proxy = hostileProxy(new Error(message))
-				const error = asError(proxy)
-				// A copy, not the Proxy (compared by identity: vitest would read the Proxy to print it).
-				expect(error === proxy).toBe(false)
-				expect(typeof (stackWithCauses(error) ?? "")).toBe("string")
-			}),
-		)
+		Gen.assert(Gen.text(), (message) => {
+			const proxy = hostileProxy(new Error(message))
+			const error = asError(proxy)
+			// A copy, not the Proxy (compared by identity: vitest would read the Proxy to print it).
+			expect(error === proxy).toBe(false)
+			expect(typeof (stackWithCauses(error) ?? "")).toBe("string")
+		})
 	})
 })

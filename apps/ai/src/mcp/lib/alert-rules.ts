@@ -1,5 +1,5 @@
 /** Pieces the alert MCP tools share: parameter vocabularies, rule rows, and error mapping. */
-import { Effect, Option, Schema, Array as Arr, Record as Rec, String as Str } from "effect"
+import { Number as Num, Effect, Option, Schema, Array as Arr, Record as Rec, String as Str } from "effect"
 import type { AlertRuleFirstEvaluation, AlertRuleRow } from "@maple/domain/mcp-outputs"
 import {
 	AlertCheckStatus,
@@ -80,7 +80,7 @@ const isAnomalySignal = Schema.is(AnomalySignalType)
 const joinWithAnd = (items: ReadonlyArray<string>): string =>
 	items.length <= 2
 		? Arr.join(items, " and ")
-		: `${Arr.join(items.slice(0, -1), ", ")} and ${items[items.length - 1]}`
+		: `${Arr.join(items.slice(0, -1), ", ")} and ${items[Num.decrement(items.length)]}`
 
 /**
  * What an anomaly rule pages on, in one phrase: "checkout, production, error rate and p95 latency",
@@ -253,9 +253,10 @@ export const defaultAnomalyRuleRefused = (
 	const hasScope = Arr.some(Rec.values(scoped), (values) => values !== undefined)
 	return new McpInvalidInputError({
 		message:
-			`Rule ${rule.id} is the org's default anomaly rule (isDefault in list_alert_rules), which Maple keeps enabled, unscoped and of the anomaly type, so it cannot be ${attempted === "delete" ? "deleted" : attempted === "disable" ? "disabled" : hasScope ? "scoped" : "changed to another signal type"}. ` +
-			"To page on some services, environments or signals only, create a scoped anomaly rule with create_alert_rule" +
-			(hasScope ? ". " : ", giving at least one of services, environments or anomaly_signals. ") +
+			`${
+				`Rule ${rule.id} is the org's default anomaly rule (isDefault in list_alert_rules), which Maple keeps enabled, unscoped and of the anomaly type, so it cannot be ${attempted === "delete" ? "deleted" : attempted === "disable" ? "disabled" : hasScope ? "scoped" : "changed to another signal type"}. ` +
+				"To page on some services, environments or signals only, create a scoped anomaly rule with create_alert_rule"
+			}${hasScope ? ". " : ", giving at least one of services, environments or anomaly_signals. "}` +
 			"To stop the default rule notifying anyone, update it with remove_destination_ids listing the destinations it routes to (this keeps both tiers; scoped anomaly rules still page).",
 		parameter:
 			attempted === "delete"

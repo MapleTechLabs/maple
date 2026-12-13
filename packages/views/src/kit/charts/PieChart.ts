@@ -4,7 +4,7 @@ import { Mount } from "effect/ui"
 import type { Html } from "effect/ui/html"
 import { formatPercent } from "@maple/ui/lib/format"
 import { cn } from "@maple/ui/lib/utils"
-import { Option } from "effect"
+import { Number as Num, Option } from "effect"
 import type { Model } from "../../charts/chart"
 import type { ChartTooltip } from "../../charts/chart-spec"
 import {
@@ -78,7 +78,7 @@ const DonutCenterTotal = <M>(
 						.attr(
 							"style",
 							styleText({
-								"font-size": `${Math.min(22, holeRadius * 0.6)}px`,
+								"font-size": `${Num.ReducerMin.combine(22, Num.multiply(holeRadius, 0.6))}px`,
 								"letter-spacing": "-0.02em",
 							}),
 						)
@@ -87,7 +87,7 @@ const DonutCenterTotal = <M>(
 						.attrs({
 							class: "pt-1 text-muted-foreground uppercase",
 							style: styleText({
-								"font-size": `${Math.min(10, holeRadius * 0.28)}px`,
+								"font-size": `${Num.ReducerMin.combine(10, Num.multiply(holeRadius, 0.28))}px`,
 								"letter-spacing": "0.04em",
 							}),
 						})

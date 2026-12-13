@@ -21,7 +21,7 @@ import {
 	CloudflareInfraPlatformResourcesResponse,
 	CloudflareInfraWorkersResponse,
 } from "@maple/domain/http"
-import { Effect, Option, Array as Arr } from "effect"
+import { Number as Num, Effect, Option, Array as Arr } from "effect"
 import { toCloudflareFilters } from "@maple/backend/queries/query-helpers"
 import { Queries } from "@maple/backend/queries/registry"
 import * as Integrations from "@maple/query-engine-integrations"
@@ -221,7 +221,10 @@ export const makeCloudflareHandlers = (
 			)
 			// Breakdown metrics are a per-window top-N fold of what Cloudflare returned, so
 			// they can only ever undercount the zone. Clamp rather than surface a negative.
-			const unattributed = Math.max(0, zoneRequests - (coverage?.attributedRequests ?? 0))
+			const unattributed = Num.ReducerMax.combine(
+				0,
+				Num.subtract(zoneRequests, coverage?.attributedRequests ?? 0),
+			)
 			return new CloudflareInfraZoneBreakdownResponse({
 				totals: Arr.map(totalRows, (row) => ({ ...row })),
 				buckets: Arr.map(bucketRows, (row) => ({ ...row })),

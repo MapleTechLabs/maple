@@ -1,24 +1,30 @@
-import { Array as Arr, DateTime, Effect, Option } from "effect"
+import { Number as Num, Array as Arr, DateTime, Effect, Option } from "effect"
 import { MAX_RETENTION_DAYS } from "@maple/domain/retention"
 import * as CH from "../ch"
 import { formatWarehouseDateTime } from "../datetime"
 import { WarehouseExecutor, type WarehouseExecutorError } from "./WarehouseExecutor"
 
-const HOUR_MS = 60 * 60 * 1000
+const HOUR_MS = Num.multiply(Num.multiply(60, 60), 1000)
 
 /**
  * How far back a trace lookup reaches when its caller does not know the org's traces read
  * horizon: the longest any source can keep traces. A miss costs one probe per tier.
  */
-export const TRACE_LOOKUP_MAX_HOURS = MAX_RETENTION_DAYS * 24
+export const TRACE_LOOKUP_MAX_HOURS = Num.multiply(MAX_RETENTION_DAYS, 24)
 
 /**
  * Probe tier edges, newest first: most lookups land in the last day or week, and no older tier
  * spans more than about a year, so a miss is several bounded probes rather than one ~2-year scan.
  */
-const PROBE_TIER_HOURS = [24, 7 * 24, 30 * 24, 90 * 24, 365 * 24] as const
+const PROBE_TIER_HOURS = [
+	24,
+	Num.multiply(7, 24),
+	Num.multiply(30, 24),
+	Num.multiply(90, 24),
+	Num.multiply(365, 24),
+] as const
 
-const DAY_MS = 24 * HOUR_MS
+const DAY_MS = Num.multiply(24, HOUR_MS)
 
 export interface ProbeWindow {
 	readonly startMs: number
@@ -36,14 +42,14 @@ export const traceProbeWindows = (opts: {
 }): ReadonlyArray<ProbeWindow> => {
 	const starts = [
 		...Arr.filter(
-			Arr.map(PROBE_TIER_HOURS, (hours) => opts.nowMs - hours * HOUR_MS),
+			Arr.map(PROBE_TIER_HOURS, (hours) => Num.subtract(opts.nowMs, Num.multiply(hours, HOUR_MS))),
 			(edge) => edge > opts.oldestMs,
 		),
 		opts.oldestMs,
 	]
 	return Arr.map(starts, (startMs, index) => ({
 		startMs,
-		endMs: index === 0 ? undefined : starts[index - 1],
+		endMs: index === 0 ? undefined : starts[Num.decrement(index)],
 	}))
 }
 
@@ -107,8 +113,8 @@ export const traceBoundsWithin = (
 	)
 
 const merge = (newer: TraceBounds, older: TraceBounds): TraceBounds => ({
-	startMs: Math.min(older.startMs, newer.startMs),
-	endMs: Math.max(older.endMs, newer.endMs),
+	startMs: Num.ReducerMin.combine(older.startMs, newer.startMs),
+	endMs: Num.ReducerMax.combine(older.endMs, newer.endMs),
 })
 
 /**
@@ -125,7 +131,7 @@ const extendBack = (
 	oldestMs: number,
 ): Effect.Effect<TraceBounds, WarehouseExecutorError, WarehouseExecutor> => {
 	if (edgeMs <= oldestMs) return Effect.succeed(bounds)
-	const below = { startMs: Math.max(oldestMs, edgeMs - DAY_MS), endMs: edgeMs }
+	const below = { startMs: Num.ReducerMax.combine(oldestMs, Num.subtract(edgeMs, DAY_MS)), endMs: edgeMs }
 	return probeWithinBudget(traceId, below).pipe(
 		Effect.flatMap((hit) =>
 			hit === OVER_BUDGET
@@ -149,7 +155,7 @@ const extendForward = (
 	newestMs: number,
 ): Effect.Effect<TraceBounds, WarehouseExecutorError, WarehouseExecutor> => {
 	if (edgeMs >= newestMs) return Effect.succeed(bounds)
-	const above = { startMs: edgeMs, endMs: Math.min(newestMs, edgeMs + DAY_MS) }
+	const above = { startMs: edgeMs, endMs: Num.ReducerMin.combine(newestMs, Num.sum(edgeMs, DAY_MS)) }
 	return probeWithinBudget(traceId, above).pipe(
 		Effect.flatMap((hit) =>
 			hit === OVER_BUDGET

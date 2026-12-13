@@ -5,6 +5,7 @@
  */
 import * as PlanetScale from "@distilled.cloud/planetscale"
 import {
+	Number as Num,
 	type Duration,
 	Effect,
 	Layer,
@@ -210,7 +211,7 @@ const readPages = <A>(
 					? Effect.fail(
 							failed("too_large", 200, `PlanetScale has more ${what} than one read takes.`),
 						)
-					: from(page + 1, items)
+					: from(Num.increment(page), items)
 			}),
 		)
 	return from(1, [])

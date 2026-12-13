@@ -5,6 +5,7 @@ import { DashboardDocument, RawSqlDisplayType } from "@maple/domain/http"
 import { parseWarehouseDateTime, promqlRowsForDisplay } from "@maple/query-client"
 import { Component } from "effect/ui"
 import {
+	Number as Num,
 	Array as Arr,
 	Effect,
 	Layer,
@@ -90,7 +91,7 @@ const PreviewParams = Schema.Struct({
 /** A query whose parentheses do not balance reads as the parser's refusal. */
 const isBalanced = (query: string): boolean =>
 	Arr.reduce(Str.split(query, ""), 0, (depth, char) =>
-		depth < 0 ? depth : char === "(" ? depth + 1 : char === ")" ? depth - 1 : depth,
+		depth < 0 ? depth : char === "(" ? Num.increment(depth) : char === ")" ? Num.decrement(depth) : depth,
 	) === 0
 
 const REFUSED = {

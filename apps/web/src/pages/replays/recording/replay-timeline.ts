@@ -1,5 +1,5 @@
 import { parseWarehouseDateTime } from "@maple/query-client/datetime"
-import { String as Str } from "effect"
+import { Number as Num, String as Str } from "effect"
 // Span ⇄ recording alignment
 //
 // Backend spans carry an absolute start timestamp; the recording's playhead is
@@ -46,10 +46,10 @@ export function spanRange(args: {
 	if (Number.isNaN(spanStartEpochMs)) {
 		return { realOffsetMs: 0, startMs: 0, endMs: 0, outOfRange: true }
 	}
-	const realOffsetMs = spanStartEpochMs - args.recordingStartEpochMs
-	const realEndMs = realOffsetMs + Math.max(0, args.durationMs)
+	const realOffsetMs = Num.subtract(spanStartEpochMs, args.recordingStartEpochMs)
+	const realEndMs = Num.sum(realOffsetMs, Num.ReducerMax.combine(0, args.durationMs))
 	const outOfRange = realOffsetMs < 0 || realOffsetMs > args.realTotalMs
 	// Skewed spans pin to the nearest edge.
-	const clamp = (ms: number) => Math.max(0, Math.min(ms, args.realTotalMs))
+	const clamp = (ms: number) => Num.ReducerMax.combine(0, Num.ReducerMin.combine(ms, args.realTotalMs))
 	return { realOffsetMs, startMs: clamp(realOffsetMs), endMs: clamp(realEndMs), outOfRange }
 }

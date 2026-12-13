@@ -7,7 +7,17 @@
 // returning a narrower answer; a partially-correct observability answer is
 // worse than a refusal, because nothing about the output says it was partial.
 
-import { Effect, Option, Predicate, Schema, Array as Arr, Record as Rec, String as Str } from "effect"
+import {
+	Number as Num,
+	DateTime,
+	Effect,
+	Option,
+	Predicate,
+	Schema,
+	Array as Arr,
+	Record as Rec,
+	String as Str,
+} from "effect"
 import { MetricName, ServiceName, SpanId, TraceId } from "@maple/domain"
 import { MAX_LIST_RANGE_SECONDS } from "@maple/query-engine"
 import { clusterLogPatterns } from "@maple/query-engine/observability"
@@ -34,7 +44,7 @@ import { type MapleV2Client, toV2Window, unsupportedInRemote } from "./v2-client
  */
 const V2_LIST_MAX = 100
 
-const clampListLimit = (limit: number): number => Math.min(limit, V2_LIST_MAX)
+const clampListLimit = (limit: number): number => Num.ReducerMin.combine(limit, V2_LIST_MAX)
 
 /** v2 filters take branded ids; decode rather than cast so a bad value fails here. */
 const serviceName = (value: string) => Schema.decodeSync(ServiceName)(value)
@@ -242,7 +252,7 @@ const buildSpanTree = (
 
 const TRACE_NOT_FOUND_TAG = "@maple/http/v2/TraceNotFoundError"
 
-const SEARCH_CAP_MS = MAX_LIST_RANGE_SECONDS * 1000
+const SEARCH_CAP_MS = Num.multiply(MAX_LIST_RANGE_SECONDS, 1000)
 
 /**
  * The log search windows covering a trace's own bounds, oldest first. The trace
@@ -256,12 +266,12 @@ export const traceLogWindows = (
 	start: string,
 	end: string,
 ): ReadonlyArray<{ readonly start_time: string; readonly end_time: string }> => {
-	const endMs = Date.parse(end) + 1
+	const endMs = Num.increment(Date.parse(end))
 	const from = (startMs: number): ReadonlyArray<{ start_time: string; end_time: string }> => {
-		const windowEndMs = Math.min(startMs + SEARCH_CAP_MS, endMs)
+		const windowEndMs = Num.ReducerMin.combine(Num.sum(startMs, SEARCH_CAP_MS), endMs)
 		const window = {
-			start_time: new Date(startMs).toISOString(),
-			end_time: new Date(windowEndMs).toISOString(),
+			start_time: DateTime.formatIso(DateTime.makeUnsafe(startMs)),
+			end_time: DateTime.formatIso(DateTime.makeUnsafe(windowEndMs)),
 		}
 		return windowEndMs >= endMs ? [window] : [window, ...from(windowEndMs)]
 	}
@@ -394,10 +404,11 @@ export const searchLogs = (
 			],
 			{ concurrency: 2 },
 		)
-		const total = Arr.reduce(
-			series.series,
-			0,
-			(sum, s) => sum + Arr.reduce(s.points, 0, (acc, pt) => acc + pt.value),
+		const total = Arr.reduce(series.series, 0, (sum, s) =>
+			Num.sum(
+				sum,
+				Arr.reduce(s.points, 0, (acc, pt) => Num.sum(acc, pt.value)),
+			),
 		)
 		return {
 			timeRange: p.range,

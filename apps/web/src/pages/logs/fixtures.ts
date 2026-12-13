@@ -6,7 +6,7 @@ import type { LoadFailure } from "@maple/views/data/load-failure"
 import { type LogFixtureAnswers, logFixtureLayer } from "@maple/views/logs/fixture-layers"
 import type { LogRecord } from "@maple/views/kit/logs/log-row-view"
 import { FIXTURE_NOW_MS, FIXTURE_WINDOW } from "@maple/views/logs/fixtures"
-import { Array as Arr, Effect, Layer, Result } from "effect"
+import { Number as Num, Array as Arr, Effect, Layer, Result } from "effect"
 import type { SavedView } from "../../kit/saved-views/model"
 import { appRequestsLayer, CloseRailSheet, Navigate, PinNamespace, ShowToast } from "../../app-requests"
 import {
@@ -75,7 +75,7 @@ const presenceOf = (presence: LogsListFixture["presence"]) =>
 				logs:
 					presence === "absent"
 						? { status: "absent" as const, lastSeenMs: null }
-						: { status: "present" as const, lastSeenMs: FIXTURE_NOW_MS - 3_600_000 },
+						: { status: "present" as const, lastSeenMs: Num.subtract(FIXTURE_NOW_MS, 3_600_000) },
 			})
 
 /** The list page's reads: the fixture window and clock, the explorer's answers, no writes. */

@@ -8,7 +8,7 @@
  * step's `sql` in order; the Workflow additionally wraps each in a durable
  * `step.do(step.name, …)` for resumability + progress.
  */
-import { Effect, Option, Schema, Array as Arr, String as Str } from "effect"
+import { Number as Num, DateTime, Effect, Option, Schema, Array as Arr, String as Str } from "effect"
 
 import {
 	compileBackfillChunk,
@@ -86,7 +86,7 @@ export const defaultRestored = (restore: RestoreDefault, response: string): bool
 export type ExecFn<E = never, R = never> = (sql: string) => Effect.Effect<string, E, R>
 
 /** Smallest backfill chunk window. One day comfortably fits the Worker cap. */
-const DAY_SECONDS = 24 * 60 * 60
+const DAY_SECONDS = Num.multiply(Num.multiply(24, 60), 60)
 
 /**
  * Upper bound on chunks per backfill. Keeps a workflow under Cloudflare's
@@ -98,16 +98,16 @@ const MAX_CHUNKS = 400
 
 const chunkWindowSeconds = (spanSeconds: number): number => {
 	if (spanSeconds <= 0) return DAY_SECONDS
-	const days = Math.ceil(spanSeconds / MAX_CHUNKS / DAY_SECONDS)
-	return Math.max(1, days) * DAY_SECONDS
+	const days = Math.ceil(Num.divideUnsafe(Num.divideUnsafe(spanSeconds, MAX_CHUNKS), DAY_SECONDS))
+	return Num.multiply(Num.ReducerMax.combine(1, days), DAY_SECONDS)
 }
 
 const ident = (db: string, name: string): string => `\`${db}\`.\`${name}\``
 
 const toChDateTime = (unixSeconds: number): string => {
-	const d = new Date(unixSeconds * 1000)
+	const d = DateTime.toDateUtc(DateTime.makeUnsafe(Num.multiply(unixSeconds, 1000)))
 	const p = (n: number): string => Str.padStart(2, "0")(String(n))
-	return `${d.getUTCFullYear()}-${p(d.getUTCMonth() + 1)}-${p(d.getUTCDate())} ${p(d.getUTCHours())}:${p(d.getUTCMinutes())}:${p(d.getUTCSeconds())}`
+	return `${d.getUTCFullYear()}-${p(Num.increment(d.getUTCMonth()))}-${p(d.getUTCDate())} ${p(d.getUTCHours())}:${p(d.getUTCMinutes())}:${p(d.getUTCSeconds())}`
 }
 
 const decodeJsonRow = Schema.decodeUnknownOption(
@@ -164,14 +164,14 @@ const backfillChunks = (
 		]
 	}
 
-	const start = Math.floor(lo / DAY_SECONDS) * DAY_SECONDS
-	const windowSeconds = chunkWindowSeconds(hi - start)
-	const count = Math.floor((hi - start) / windowSeconds) + 1
+	const start = Num.multiply(Math.floor(Num.divideUnsafe(lo, DAY_SECONDS)), DAY_SECONDS)
+	const windowSeconds = chunkWindowSeconds(Num.subtract(hi, start))
+	const count = Num.increment(Math.floor(Num.divideUnsafe(Num.subtract(hi, start), windowSeconds)))
 	if (count <= 0) return []
 	return Arr.makeBy(count, (i) => {
-		const w = start + i * windowSeconds
+		const w = Num.sum(start, Num.multiply(i, windowSeconds))
 		const from = toChDateTime(w)
-		const to = toChDateTime(w + windowSeconds)
+		const to = toChDateTime(Num.sum(w, windowSeconds))
 		return {
 			name: `backfill:${spec.target}:${Str.slice(0, 10)(from)}`,
 			sql: compileBackfillChunk(spec, database, from, to),
@@ -278,12 +278,12 @@ const restartMergesOnFailure = (
 		const step = Arr.getUnsafe(steps, index)
 		const stopped = Option.fromNullishOr(STOP_MERGES.exec(Str.trim(step.sql))?.[1])
 		out.push(step)
-		index += 1
+		index = Num.increment(index)
 		if (Option.isNone(stopped)) continue
 		const restart = `SYSTEM START MERGES ${stopped.value}`
 		const end = Option.getOrElse(
 			Arr.findFirstIndex(Arr.drop(steps, index), (candidate) => Str.trim(candidate.sql) === restart),
-			() => steps.length - index,
+			() => Num.subtract(steps.length, index),
 		)
 		const pair = Arr.take(Arr.drop(steps, index), end)
 		const restore = restoreFor(pair, restart, database)
@@ -293,7 +293,7 @@ const restartMergesOnFailure = (
 					? { ...inside, onFailure: restart }
 					: { ...inside, onFailure: restart, restoreBeforeRestart: restore },
 			)
-		index += end
+		index = Num.sum(index, end)
 	}
 	return out
 }

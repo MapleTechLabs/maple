@@ -1,4 +1,4 @@
-import { Result } from "effect"
+import { DateTime, Result } from "effect"
 import type { MessageBatch } from "@cloudflare/workers-types"
 import { afterEach, assert, describe, it } from "@effect/vitest"
 import { OrgId } from "@maple/domain/http"
@@ -49,7 +49,7 @@ const makeBatch = (body: unknown) => {
 	let retried = false
 	const message: Message = {
 		id: "message_1",
-		timestamp: new Date(1_000),
+		timestamp: DateTime.toDateUtc(DateTime.makeUnsafe(1_000)),
 		body,
 		attempts: 1,
 		ack: () => {
@@ -73,14 +73,14 @@ const makeBatch = (body: unknown) => {
 }
 
 describe("PlanetScale webhook queue consumer", () => {
-	it.effect("isolates an invalid projection from a valid sibling message", () => {
+	it.effect("isolates a payload-only message from a valid sibling event", () => {
 		const testDb = createTestDb(trackedDbs)
 		const bad = makeBatch({
 			kind: "planetscale-webhook",
 			orgId,
 			connectionId: "connection_1",
 			payload: basePayload,
-			receivedAt: Number.MAX_SAFE_INTEGER,
+			receivedAt: 1_000,
 		})
 		const good = makeBatch(job)
 		return Effect.gen(function* () {
@@ -185,53 +185,21 @@ describe("PlanetScale webhook queue consumer", () => {
 		}).pipe(Effect.provide(testDb.layer))
 	})
 
-	it.effect("processes the exact pre-event-envelope queue body during rolling upgrades", () => {
+	it.effect("uses the receipt time for events without a provider timestamp", () => {
 		const testDb = createTestDb(trackedDbs)
-		const legacyJob = {
-			kind: "planetscale-webhook",
-			orgId,
-			connectionId: "connection_1",
-			payload: basePayload,
-			receivedAt: 1_000,
-		}
-		const delivery = makeBatch(legacyJob)
+		const delivery = makeBatch(makeJob({ ...basePayload, timestamp: null }))
 		return Effect.gen(function* () {
 			yield* processPlanetScaleWebhookBatch(delivery.batch)
 			assert.isTrue(delivery.acknowledged())
 			assert.isFalse(delivery.retried())
 			const row = yield* Effect.promise(() =>
-				queryFirstRow<{ workflow_state: string; occurrence_count: number }>(
+				queryFirstRow<{ received: boolean }>(
 					testDb,
-					"SELECT workflow_state, occurrence_count FROM error_issues WHERE org_id = $1",
-					["org_1"],
-				),
-			)
-			assert.strictEqual(row?.workflow_state, "triage")
-			assert.strictEqual(row?.occurrence_count, 1)
-		}).pipe(Effect.provide(testDb.layer))
-	})
-
-	it.effect("processes timestamp-less legacy queue bodies using their durable receipt time", () => {
-		const testDb = createTestDb(trackedDbs)
-		const delivery = makeBatch({
-			kind: "planetscale-webhook",
-			orgId,
-			connectionId: "connection_1",
-			payload: { ...basePayload, timestamp: null },
-			receivedAt: 1_000,
-		})
-		return Effect.gen(function* () {
-			yield* processPlanetScaleWebhookBatch(delivery.batch)
-			assert.isTrue(delivery.acknowledged())
-			assert.isFalse(delivery.retried())
-			const row = yield* Effect.promise(() =>
-				queryFirstRow<{ count: number }>(
-					testDb,
-					"SELECT count(*)::int AS count FROM error_issues WHERE org_id = $1",
+					"SELECT occurred_at = to_timestamp(1) AS received FROM planetscale_events WHERE org_id = $1",
 					[orgId],
 				),
 			)
-			assert.strictEqual(row?.count, 1)
+			assert.isTrue(row?.received)
 		}).pipe(Effect.provide(testDb.layer))
 	})
 

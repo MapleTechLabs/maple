@@ -4,7 +4,7 @@
 // in the live join and the rollup alike; an ordinary Server→Server parent stays no edge.
 
 import { afterAll, assert, beforeAll, describe, it } from "@effect/vitest"
-import { Effect, Array as Arr, String as Str } from "effect"
+import { DateTime, Effect, Array as Arr, String as Str } from "effect"
 import { OrgId } from "@maple/domain"
 import * as CH from "@maple/query-engine/ch"
 import { normalizeSqlForClickHouseClient } from "@maple/query-engine/execution"
@@ -25,9 +25,9 @@ const HOUR_MS = 3_600_000
 const MINUTE_MS = 60_000
 
 const chDateTime = (epochMs: number): string =>
-	Str.slice(0, 19)(Str.replace("T", " ")(new Date(epochMs).toISOString()))
+	Str.slice(0, 19)(Str.replace("T", " ")(DateTime.formatIso(DateTime.makeUnsafe(epochMs))))
 
-const BASE_MS = Math.floor((Date.now() - 3 * DAY_MS) / DAY_MS) * DAY_MS
+const BASE_MS = Math.floor((DateTime.nowUnsafe().epochMilliseconds - 3 * DAY_MS) / DAY_MS) * DAY_MS
 // One partial hour, one sealed hour, one partial hour.
 const START_MS = BASE_MS + 10 * HOUR_MS + 30 * MINUTE_MS
 const SEALED_HOUR_MS = BASE_MS + 11 * HOUR_MS

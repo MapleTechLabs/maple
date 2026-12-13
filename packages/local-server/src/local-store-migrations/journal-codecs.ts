@@ -1,6 +1,6 @@
 // Shared helpers for the local-store migration steps: journal decoding, the
 // raw-telemetry row counts every step preserves, and the clone into staging.
-import { Option, Schema, Array as Arr, Record as Rec, String as Str } from "effect"
+import { Number as Num, Option, Schema, Array as Arr, Record as Rec, String as Str } from "effect"
 import { cp, mkdir, rm } from "node:fs/promises"
 import { dirname, join, sep } from "node:path"
 import { RAW_TELEMETRY_TTL_COLUMNS, type Chdb } from "../chdb"
@@ -79,7 +79,7 @@ export const retainedRawRowCounts = (
 			const retained =
 				days === null
 					? ""
-					: ` WHERE toDate(${column}) >= toDate('${countedOn}') - ${Math.max(days - RETAINED_MARGIN_DAYS, 0)}`
+					: ` WHERE toDate(${column}) >= toDate('${countedOn}') - ${Num.ReducerMax.combine(Num.subtract(days, RETAINED_MARGIN_DAYS), 0)}`
 			const rows = decodeRowCounts(
 				db.query(`SELECT toString(count()) AS rowCount FROM ${table}${retained}`),
 			)

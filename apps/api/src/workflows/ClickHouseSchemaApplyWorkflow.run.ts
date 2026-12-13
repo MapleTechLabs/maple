@@ -43,6 +43,7 @@ import {
 import { OrgId } from "@maple/domain/http"
 import * as Cloudflare from "@alchemy.run/cloudflare"
 import {
+	Number as Num,
 	Cause,
 	Clock,
 	Config,
@@ -201,7 +202,7 @@ const toClickHouseExecError = (cause: unknown): ClickHouseExecError =>
 		? cause
 		: new ClickHouseExecError({ message: cause instanceof Error ? cause.message : String(cause) })
 
-const CLICKHOUSE_ERROR_PREFIX_BYTES = 16 * 1024
+const CLICKHOUSE_ERROR_PREFIX_BYTES = Num.multiply(16, 1024)
 
 /** The one ClickHouse HTTP implementation; redirects are refused, never followed. */
 export const execClickHouse = (
@@ -944,7 +945,7 @@ const applySchema = (fence: RunFence) =>
 												fence,
 												cfg,
 												{
-													phase: `performance migration ${migration.version} · ${index + 1}/${steps.length}`,
+													phase: `performance migration ${migration.version} · ${Num.increment(index)}/${steps.length}`,
 													currentMigration: migration.version,
 													stepsTotal: steps.length,
 													stepsDone: index,
@@ -1048,12 +1049,12 @@ const applySchema = (fence: RunFence) =>
 									feature.statements,
 									(statement, index) =>
 										durableStep(
-											`feature-${feature.id}:${index + 1}`,
+											`feature-${feature.id}:${Num.increment(index)}`,
 											fencedExec(
 												fence,
 												cfg,
 												{
-													phase: `feature ${feature.id} · ${index + 1}/${feature.statements.length}`,
+													phase: `feature ${feature.id} · ${Num.increment(index)}/${feature.statements.length}`,
 												},
 												statement,
 											),

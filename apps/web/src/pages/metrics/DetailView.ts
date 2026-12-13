@@ -52,7 +52,7 @@ import { chartUnitFromOtel } from "@maple/views/lib/otel-units"
 import { chartFrameClass } from "@maple/views/kit/chart-frame.helpers"
 import { hstackClass } from "@maple/views/kit/stack.helpers"
 import { typographyClass } from "@maple/views/kit/typography.helpers"
-import { Array as Arr, Option, Record as Rec, String as Str } from "effect"
+import { Number as Num, Array as Arr, Option, Record as Rec, String as Str } from "effect"
 import { AsyncResult } from "effect/reactivity"
 import { AppRoute, hrefOf } from "../../route"
 import { WhereFieldEvents, WhereFieldNoDeps } from "../../kit/WhereField"
@@ -349,12 +349,12 @@ const lineMax = (state: DetailState): number =>
 	Option.match(dataOf(state.timeseries), {
 		onNone: () => 0,
 		onSome: ({ rows }) =>
-			Math.max(
+			Num.ReducerMax.combineAll([
 				0,
 				...Arr.flatMap(rows, (row) =>
 					Arr.filter(Rec.values(row), (value): value is number => typeof value === "number"),
 				),
-			),
+			]),
 	})
 
 /** How far above the line the axis stretches for exemplars; higher ones pin to the top edge. */
@@ -371,13 +371,13 @@ const exemplarAxis = (
 ): TimeseriesAxisSpec | undefined => {
 	const rows = exemplarRows(state)
 	if (rows.length === 0 || !exemplarsFitChart(aggregation, metricType)) return undefined
-	const highest = Math.max(...Arr.map(rows, (row) => row.value))
+	const highest = Num.ReducerMax.combineAll(Arr.map(rows, (row) => row.value))
 	const top = lineMax(state)
 	return {
 		thresholds: [],
 		logScale: false,
 		softMin: null,
-		softMax: top > 0 ? Math.min(highest, top * STRETCH_OVER_LINE) : highest,
+		softMax: top > 0 ? Num.ReducerMin.combine(highest, Num.multiply(top, STRETCH_OVER_LINE)) : highest,
 		fitYAxisToData: false,
 	}
 }
@@ -660,7 +660,7 @@ const BreakdownBars = (h: H, state: DetailState, filterKey: string, format: (val
 		onData: (rows) => {
 			if (rows.length === 0)
 				return EmptyMessage(h).children("No values for this attribute in this window")
-			const max = Math.max(...Arr.map(rows, (row) => row.value), 1)
+			const max = Num.ReducerMax.combineAll([...Arr.map(rows, (row) => row.value), 1])
 			return h.div.class("space-y-1").children(
 				Arr.map(rows, (row) =>
 					Pressable(h, {
@@ -789,7 +789,7 @@ const ScopesList = (h: H, state: DetailState) =>
 					.children(Arr.map(shown, (row) => MetadataRow(h, row.name, row.version))),
 				named.length > shown.length &&
 					Typography(h, { size: "xs", tone: "muted", as: "p" }).children(
-						`and ${countLabel(named.length - shown.length, "more scope")}`,
+						`and ${countLabel(Num.subtract(named.length, shown.length), "more scope")}`,
 					),
 			)
 		},

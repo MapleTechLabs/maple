@@ -1,9 +1,11 @@
-import { Array as Arr, Effect } from "effect"
+import { Array as Arr, Context, Effect, Layer } from "effect"
 import * as PG from "@maple-dev/effect-orm/postgres"
 import { OAuthConnections } from "@maple/db/tables"
 import type { ServiceCloudflareStatsRequest, TenantContext } from "@maple/domain/http"
 import type { OrgId } from "@maple/primitives"
-import type { DatabaseApi } from "@maple/backend/platform/DatabaseLive"
+import { QueryEngineService } from "@maple/backend/services/warehouse/QueryEngineService"
+import { WarehouseQueryService } from "@maple/backend/services/warehouse/WarehouseQueryService"
+import { Database, type DatabaseApi } from "@maple/backend/platform/DatabaseLive"
 import { Queries } from "@maple/backend/queries/registry"
 import { makeQueryRunners, type QueryRunnerDeps } from "@maple/backend/queries/query-runner"
 
@@ -73,4 +75,19 @@ export const makeServiceMapCloudflareReads = (deps: ServiceMapCloudflareReadsDep
 	})
 
 	return { serviceCloudflareStats }
+}
+
+export class ServiceMapCloudflareReads extends Context.Service<ServiceMapCloudflareReads>()(
+	"@maple/backend/queries/ServiceMapCloudflareReads",
+	{
+		make: Effect.gen(function* () {
+			return makeServiceMapCloudflareReads({
+				warehouse: yield* WarehouseQueryService,
+				queryEngine: yield* QueryEngineService,
+				database: yield* Database,
+			})
+		}),
+	},
+) {
+	static readonly layer = Layer.effect(this, this.make)
 }
