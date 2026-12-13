@@ -56,7 +56,9 @@ export interface MapleClientConfig extends MapleSpanOptions {
 	 * persistent visitor id (capture itself continues, anonymously).
 	 * With `requireConsent`, this built-in OTLP layer suppresses cumulative
 	 * metrics because it cannot separate pre-grant values; use `MapleFlush.make`
-	 * when post-grant browser metrics are required.
+	 * when post-grant browser metrics are required. This layer also drops spans
+	 * and logs timestamped in the millisecond consent changes to allowed, as
+	 * serialized records cannot distinguish the two sides of that transition.
 	 */
 	readonly privacy?: PrivacyOptions | undefined
 	/** Skip Effect log spans in OTLP log attributes. Default `false`. */

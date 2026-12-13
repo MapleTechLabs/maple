@@ -15,6 +15,7 @@ import { AlertFlowBacktestService } from "@maple/backend/services/alerts/AlertFl
 import { AlertMaintenanceWindowsService } from "@maple/backend/services/alerts/AlertMaintenanceWindowsService"
 import { OnCallSchedulesService } from "@maple/backend/services/alerts/OnCallSchedulesService"
 import { AlertSilencesService } from "@maple/backend/services/alerts/AlertSilencesService"
+import { DeploymentsService } from "@maple/backend/services/deployments/DeploymentsService"
 import { DashboardPersistenceService } from "@maple/backend/services/dashboards/DashboardPersistenceService"
 import { ErrorActorsService } from "@maple/backend/services/errors/ErrorActorsService"
 import { ErrorIssueReadModelsService } from "@maple/backend/services/errors/ErrorIssueReadModelsService"
@@ -74,6 +75,7 @@ export const unimplementedMcpToolServices = Layer.mergeAll(
 	Layer.mock(OnCallSchedulesService)({}),
 	Layer.mock(AlertSilencesService)({}),
 	Layer.mock(DashboardPersistenceService)({}),
+	Layer.mock(DeploymentsService)({}),
 	Layer.mock(ErrorActorsService)({}),
 	Layer.mock(ErrorIssueReadModelsService)({}),
 	ErrorIssueWorkflowService.layer,

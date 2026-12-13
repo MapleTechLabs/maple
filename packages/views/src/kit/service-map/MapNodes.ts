@@ -7,10 +7,9 @@ import {
 } from "../../service-map/graph/service-map-db-style"
 import { getServiceMapNodeColor, type ServiceNodeData } from "../../service-map/graph/service-map-utils"
 import { errorRateLevel } from "@maple/ui/lib/error-rate"
-import { EMPTY_VALUE, formatRate } from "@maple/ui/lib/format"
+import { formatRate, formatLatency } from "@maple/ui/lib/format"
 import { formatLag } from "../../charts/planetscale-metric-series"
 import { latencyToneClass } from "@maple/ui/lib/latency-tone"
-import { formatLatency } from "@maple/ui/lib/format"
 import { utilizationLevel } from "@maple/ui/lib/utilization"
 import { cn } from "@maple/ui/lib/utils"
 import { FlowHandle } from "../flow/FlowCanvas"
@@ -53,23 +52,48 @@ const tintedCard = (color: string, tint: number, border: number, selected: boole
 	return selected ? { ...base, "box-shadow": `0 0 0 3px ${withAlpha(color, 0.16)}` } : base
 }
 
-const podsCell = <M>(h: Html.H<M>, data: ServiceNodeData) =>
-	VStack(h, { align: "end", className: "ml-auto gap-px" }).children(
-		Eyebrow(h, { variant: "mono", className: "text-4xs" }, ["pods"]),
-		data.infra
-			? CardTooltipTrigger(h, [
-					HStack(h, {
-						gap: "1",
-						align: "center",
-						as: "span",
-						className: "text-2xs font-medium tabular-nums text-secondary-foreground",
-					}).children(
-						Icon(h, "CubeIcon", { size: 10, className: "text-foreground-subtle" }),
-						String(data.infra.podCount),
-					),
-				])
-			: Typography(h, { size: "2xs", tone: "faint", numeric: true }).children(EMPTY_VALUE),
-	)
+type Throughput = Pick<ServiceNodeData, "kind" | "throughput" | "hasSampling">
+
+const rateUnit = (data: Throughput) => (data.kind === "database" ? "calls/s" : "req/s")
+
+const throughputRow = <M>(h: Html.H<M>, data: ServiceNodeData, peak: Throughput | undefined) => {
+	if (!peak || peak.throughput <= 0) {
+		return Typography(h, { size: "2xs", tone: "muted" }).children("No traffic in this window")
+	}
+	const color = getServiceMapNodeColor(data, data.colorMode ?? "service")
+	const fraction = Math.max(0, data.throughput) / peak.throughput
+	const value = rateText(data.throughput, data.hasSampling)
+	const unit = rateUnit(data)
+	const peakText = `${rateText(peak.throughput, peak.hasSampling)} ${rateUnit(peak)}`
+	return HStack(h, { gap: "2", justify: "between" })
+		.attrs({
+			title:
+				data.kind === "namespaceAggregate"
+					? undefined
+					: `${data.hasSampling ? "Estimated throughput" : "Throughput"} · busiest node on this map ${peakText}`,
+		})
+		.children(
+			HStack(h, { align: "baseline", gap: "1", className: "whitespace-nowrap" }).children(
+				h.span.class("text-sm font-semibold tabular-nums text-foreground").children(value),
+				h.span.class("text-2xs text-muted-foreground").children(unit),
+			),
+			h.div
+				.class("w-24 h-1.5 rounded-full overflow-hidden bg-foreground/10")
+				.attrs({
+					role: "meter",
+					"aria-label": "Throughput relative to the busiest node",
+					"aria-valuemin": "0",
+					"aria-valuemax": String(peak.throughput),
+					"aria-valuenow": String(data.throughput),
+					"aria-valuetext": `${value} ${unit}, busiest node ${peakText}`,
+				})
+				.children(
+					h.div
+						.class("h-full rounded-full motion-safe:transition-[width] motion-safe:duration-200")
+						.attr("style", styleText({ width: `${fraction * 100}%`, backgroundColor: color })),
+				),
+		)
+}
 
 /** What kind of service this is and its framework, under the name; the service panel shows why. */
 const identityLine = <M>(h: Html.H<M>, data: ServiceNodeData): ReadonlyArray<View.Content<M>> => {
@@ -84,97 +108,57 @@ const identityLine = <M>(h: Html.H<M>, data: ServiceNodeData): ReadonlyArray<Vie
 			]
 }
 
-const serviceNode = <M>(h: Html.H<M>, id: string, data: ServiceNodeData): ReadonlyArray<View.Content<M>> => {
-	const {
-		label,
-		throughput,
-		hasSampling,
-		errorRate,
-		avgLatencyMs,
-		selected,
-		platform,
-		runtime,
-		colorMode,
-	} = data
+const serviceHeader = <M>(h: Html.H<M>, data: ServiceNodeData) => {
+	const { label, errorRate, platform, runtime } = data
 	const runtimeInfo = formatRuntime(runtime, platform)
-	const accentColor = getServiceMapNodeColor(
-		{ label, kind: "service", errorRate, platform },
-		colorMode ?? "service",
-	)
 	const platformIcon = PLATFORM_ICON[platform ?? "none"]
-	return [
-		...handles(h, id),
-		h.div
-			.class(
-				cn(
-					"flex w-56 cursor-pointer overflow-hidden rounded-r-lg border bg-card transition-shadow duration-150",
-					selected
-						? selectedBorderClass(errorRate)
-						: "border-border hover:border-border-strong active:border-border-strong",
-				),
-			)
-			.children(
-				h.div.class("w-[3px] shrink-0").attr("style", styleText({ backgroundColor: accentColor })),
-				VStack(h, { gap: "2", shrink: true, grow: true, className: "px-3 py-2.5" }).children(
-					VStack(h, { gap: "0.5" }).children(
-						HStack(h, { gap: "1.5" }).children(
-							StatusDot(h, { tone: HEALTH_TONE[errorRateLevel(errorRate)] }),
-							CardTooltipTrigger(h, [
-								Icon(h, platformIcon.icon, {
-									size: 12,
-									className: cn(
-										"shrink-0",
-										!platformIcon.branded && "text-foreground-subtle",
-									),
-								}),
-							]),
-							MiddleTruncate(h, {
-								text: label,
-								tail: 12,
-								className: typographyClass({
-									size: "xs",
-									tone: "foreground",
-									weight: "medium",
-								}),
-							}),
-							runtimeInfo === null
-								? []
-								: [
-										runtimeInfo.icon === null
-											? Eyebrow(
-													h,
-													{
-														variant: "mono",
-														className: "shrink-0 text-4xs",
-													},
-													[runtimeInfo.short],
-												)
-											: CardTooltipTrigger(h, [
-													Icon(h, runtimeInfo.icon, {
-														size: 12,
-														className: "shrink-0 text-foreground-subtle",
-													}),
-												]),
-									],
-						),
-						identityLine(h, data),
-					),
-					HStack(h, { gap: "4", align: "stretch" }).children(
-						CardTooltipTrigger(h, [MetricCell(h, "req/s", rateText(throughput, hasSampling))]),
-						ErrCell(h, errorRate),
-						AvgCell(h, avgLatencyMs),
-						data.infra === undefined && data.runsOn !== undefined ? [] : [podsCell(h, data)],
-					),
-				),
-			),
-	]
+	return VStack(h, { gap: "0.5" }).children(
+		HStack(h, { gap: "1.5" }).children(
+			StatusDot(h, { tone: HEALTH_TONE[errorRateLevel(errorRate)] }),
+			CardTooltipTrigger(h, [
+				Icon(h, platformIcon.icon, {
+					size: 12,
+					className: cn("shrink-0", !platformIcon.branded && "text-foreground-subtle"),
+				}),
+			]),
+			MiddleTruncate(h, {
+				text: label,
+				tail: 12,
+				className: typographyClass({
+					size: "xs",
+					tone: "foreground",
+					weight: "medium",
+				}),
+			}),
+			runtimeInfo === null
+				? []
+				: [
+						runtimeInfo.icon === null
+							? Eyebrow(
+									h,
+									{
+										variant: "mono",
+										className: "shrink-0 text-4xs",
+									},
+									[runtimeInfo.short],
+								)
+							: CardTooltipTrigger(h, [
+									Icon(h, runtimeInfo.icon, {
+										size: 12,
+										className: "shrink-0 text-foreground-subtle",
+									}),
+								]),
+					],
+		),
+		identityLine(h, data),
+	)
 }
 
 const planetscaleRow = <M>(
 	h: Html.H<M>,
 	stats: NonNullable<NonNullable<ServiceNodeData["planetscale"]>["stats"]>,
 ) =>
-	HStack(h, { gap: "4", align: "stretch" }).children(
+	HStack(h, { gap: "2", wrap: true }).children(
 		MetricCell(h, "conns", formatRate(stats.connectionsAvg)),
 		MetricCell(
 			h,
@@ -194,120 +178,130 @@ const planetscaleRow = <M>(
 		),
 	)
 
-const databaseNode = <M>(h: Html.H<M>, id: string, data: ServiceNodeData): ReadonlyArray<View.Content<M>> => {
+const cardClass = "w-56 cursor-pointer overflow-hidden rounded-xl border bg-card px-3 py-2.5 shadow-raised"
+
+const card = <M>(h: Html.H<M>, data: ServiceNodeData, peak: Throughput | undefined) => {
 	const {
-		throughput,
-		hasSampling,
 		errorRate,
 		avgLatencyMs,
-		maxLatencyMs,
-		p95LatencyMs,
+		selected,
 		dbSystem,
 		dbNamespace,
-		selected,
 		planetscale,
+		p95LatencyMs,
+		maxLatencyMs,
 	} = data
-	const style = planetscale
-		? resolvePlanetScaleDbStyle(dbSystem, dbNamespace, planetscale.kind)
-		: resolveDbNodeStyle(dbSystem, dbNamespace)
-	const { title, badge, color, branded } = style
-	const tail = p95LatencyMs ?? maxLatencyMs ?? 0
-	return [
-		...handles(h, id),
-		HStack(h, {
-			align: "stretch",
-			className:
-				"w-56 cursor-pointer overflow-hidden rounded-r-lg border bg-card transition-shadow duration-150",
-		})
-			.attr("style", styleText(tintedCard(color, 0.12, 0.4, selected)))
-			.children(
-				h.div.class("w-[3px] shrink-0").attr("style", styleText({ backgroundColor: color })),
-				VStack(h, { gap: "2", shrink: true, grow: true, className: "px-3 py-2.5" }).children(
-					HStack(h, { gap: "1.5" }).children(
-						StatusDot(h, { tone: HEALTH_TONE[errorRateLevel(errorRate)] }),
-						CardTooltipTrigger(h, [
-							Icon(h, DB_ICON[style.icon], {
-								size: 12,
-								className: "shrink-0",
-								style: branded ? undefined : { color },
-							}),
-						]),
-						Typography(h, { size: "xs", tone: "foreground", weight: "medium", truncate: true })
-							.attr("title", title)
-							.children(title),
-						h.span
-							.class("ml-auto shrink-0 text-4xs font-semibold uppercase tracking-caption")
-							.attr("style", styleText({ color }))
-							.children(badge),
-					),
-					HStack(h, { gap: "4", align: "stretch" }).children(
-						MetricCell(h, "calls/s", rateText(throughput, hasSampling)),
-						ErrCell(h, errorRate),
-						AvgCell(h, avgLatencyMs),
-						MetricCell(
+	const health = StatusDot(h, { tone: HEALTH_TONE[errorRateLevel(errorRate)] })
+	const rate = throughputRow(h, data, peak)
+	const metrics = (extra?: View.Content<M> | null) =>
+		HStack(h, { gap: "2.5", wrap: true, className: "whitespace-nowrap" }).children(
+			ErrCell(h, errorRate),
+			data.kind !== "service"
+				? AvgCell(h, avgLatencyMs)
+				: data.hasMultipleEnvironments === true
+					? MetricCell(
 							h,
-							p95LatencyMs === undefined ? "max" : "p95",
-							formatLatency(tail),
-							latencyToneClass(tail, "p95"),
+							"wtd avg p50",
+							formatLatency(avgLatencyMs),
+							latencyToneClass(avgLatencyMs, "p50"),
+						).attr("title", "Throughput-weighted average of environment medians")
+					: MetricCell(
+							h,
+							"p50",
+							formatLatency(avgLatencyMs),
+							latencyToneClass(avgLatencyMs, "p50"),
 						),
-					),
-					planetscale?.stats ? [planetscaleRow(h, planetscale.stats)] : [],
+			extra,
+		)
+	if (data.kind === "database") {
+		const style = planetscale
+			? resolvePlanetScaleDbStyle(dbSystem, dbNamespace, planetscale.kind)
+			: resolveDbNodeStyle(dbSystem, dbNamespace)
+		const { title, badge, color, branded } = style
+		const tail = p95LatencyMs ?? maxLatencyMs ?? 0
+		return VStack(h, { gap: "2", className: cardClass })
+			.attr("style", styleText(tintedCard(color, 0.06, 0.35, selected)))
+			.children(
+				HStack(h, { gap: "1.5" }).children(
+					health,
+					Icon(h, DB_ICON[style.icon], {
+						size: 14,
+						className: "shrink-0",
+						style: branded ? undefined : { color },
+					}),
+					Typography(h, { size: "xs", tone: "foreground", weight: "medium", truncate: true })
+						.attr("title", title)
+						.children(title),
+					h.span
+						.class(
+							"ml-auto shrink-0 text-4xs font-semibold uppercase tracking-caption text-muted-foreground",
+						)
+						.children(badge),
 				),
-			),
-	]
-}
-
-const namespaceAggregateNode = <M>(
-	h: Html.H<M>,
-	id: string,
-	data: ServiceNodeData,
-): ReadonlyArray<View.Content<M>> => {
-	const { label, throughput, errorRate, avgLatencyMs, selected, nsMemberCount, colorMode } = data
-	const color = getServiceMapNodeColor(data, colorMode ?? "service")
-	return [
-		...handles(h, id),
-		HStack(h, {
-			align: "stretch",
-			className:
-				"w-56 cursor-pointer overflow-hidden rounded-r-lg border border-dashed bg-card transition-shadow duration-150",
-		})
+				rate,
+				metrics(
+					MetricCell(
+						h,
+						p95LatencyMs === undefined ? "max" : "p95",
+						formatLatency(tail),
+						latencyToneClass(tail, "p95"),
+					),
+				),
+				planetscale?.stats ? [planetscaleRow(h, planetscale.stats)] : [],
+			)
+	}
+	if (data.kind === "namespaceAggregate") {
+		const color = getServiceMapNodeColor(data, data.colorMode ?? "service")
+		return VStack(h, { gap: "2", className: cn(cardClass, "border-dashed") })
 			.attr("title", "Collapsed namespace. Click to expand")
 			.attr("style", styleText(tintedCard(color, 0.1, 0.55, selected)))
 			.children(
-				h.div.class("w-[3px] shrink-0").attr("style", styleText({ backgroundColor: color })),
-				VStack(h, { gap: "2", shrink: true, grow: true, className: "px-3 py-2.5" }).children(
-					HStack(h, { gap: "1.5" }).children(
-						StatusDot(h, { tone: HEALTH_TONE[errorRateLevel(errorRate)] }),
-						Typography(h, {
-							size: "xs",
-							tone: "foreground",
-							weight: "semibold",
-							truncate: true,
-							className: "uppercase tracking-caption",
-						}).children(label),
-						h.span
-							.class("ml-auto shrink-0 text-4xs font-semibold uppercase tracking-caption")
-							.attr("style", styleText({ color }))
-							.children(String(nsMemberCount ?? 0), " services"),
-					),
-					HStack(h, { gap: "4", align: "stretch" }).children(
-						MetricCell(h, "req/s", formatRate(throughput)),
-						ErrCell(h, errorRate),
-						AvgCell(h, avgLatencyMs),
-					),
+				HStack(h, { gap: "1.5" }).children(
+					health,
+					Typography(h, {
+						size: "xs",
+						tone: "foreground",
+						weight: "semibold",
+						truncate: true,
+						className: "uppercase tracking-caption",
+					}).children(data.label),
+					h.span
+						.class("ml-auto shrink-0 text-4xs font-semibold uppercase tracking-caption")
+						.attr("style", styleText({ color }))
+						.children(String(data.nsMemberCount ?? 0), " services"),
 				),
-			),
-	]
+				rate,
+				metrics(),
+			)
+	}
+	return VStack(h, {
+		gap: "2",
+		className: cn(
+			cardClass,
+			selected
+				? selectedBorderClass(errorRate)
+				: "border-border hover:border-border-strong active:border-border-strong",
+		),
+	}).children(
+		serviceHeader(h, data),
+		rate,
+		metrics(
+			data.infra
+				? HStack(h, { gap: "1", className: "ml-auto text-2xs tabular-nums text-muted-foreground" })
+						.attr("title", "Pods")
+						.children(Icon(h, "CubeIcon", { size: 11 }), String(data.infra.podCount))
+				: null,
+		),
+	)
 }
 
-/** The card for the node's kind inside the focus-dim wrapper (Effect UI), as `service-map/map/nodes`. */
-export const ServiceMapNode = <M>(h: Html.H<M>, id: string, data: ServiceNodeData) =>
+/** The card for the node's kind inside the focus-dim wrapper. */
+export const ServiceMapNode = <M>(
+	h: Html.H<M>,
+	id: string,
+	data: ServiceNodeData,
+	peak: Throughput | undefined,
+) =>
 	h.div
 		.class(cn("transition-opacity duration-200", data.dimmed && "opacity-25"))
-		.children(
-			data.kind === "database"
-				? databaseNode(h, id, data)
-				: data.kind === "namespaceAggregate"
-					? namespaceAggregateNode(h, id, data)
-					: serviceNode(h, id, data),
-		)
+		.children(...handles(h, id), card(h, data, peak))

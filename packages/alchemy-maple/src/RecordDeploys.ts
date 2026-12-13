@@ -46,6 +46,10 @@ import { DEFAULT_BASE_URL, MapleEnvironment } from "./MapleEnvironment"
 export interface RecordDeploysOptions {
 	/** `service.name` for resources that declare none, by FQN. Wins over a declared name. */
 	readonly services?: Readonly<Record<string, string>>
+	/** Expected revision per resource FQN for components built separately from the stack. */
+	readonly releases?: Readonly<Record<string, string>>
+	/** Scope verification to this maple.region resource attribute. */
+	readonly region?: string | ((stage: string) => string | undefined)
 	/**
 	 * The deployment environment a stage runs as: one name for every recorded stage, or a function
 	 * of the stage, e.g. `(stage) => (stage === "prd" ? "production" : undefined)`.
@@ -125,7 +129,10 @@ const recordSession = (
 				),
 			)
 		}).pipe(Effect.timeout(READ_TIMEOUT))
-		const built = snapshotFromAlchemyState(state, new Map(Rec.toEntries(options.services ?? {})))
+		const built = snapshotFromAlchemyState(state, new Map(Rec.toEntries(options.services ?? {})), {
+			releases: new Map(Rec.toEntries(options.releases ?? {})),
+			region: typeof options.region === "function" ? options.region(stage) : options.region,
+		})
 		const tooLarge = !snapshotFitsCaps(built.snapshot)
 		if (tooLarge)
 			yield* Effect.logWarning(

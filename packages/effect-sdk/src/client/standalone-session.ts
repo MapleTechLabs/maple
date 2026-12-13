@@ -7,8 +7,9 @@ import {
 	startMetadataSession,
 	type MetadataSessionHandle,
 } from "@maple/browser-session"
-import { getCurrentIdentity } from "./user.js"
+import { Number as Num } from "effect"
 import { CLIENT_SDK_HINT } from "../version.js"
+import { getCurrentIdentity } from "./user.js"
 
 /** Trace ids observed per standalone session — attached to its ended row. */
 const observedBySession = new Map<string, Set<string>>()
@@ -47,7 +48,7 @@ let current: { handle: MetadataSessionHandle; references: number } | undefined
  */
 const leaseCurrent = (): MetadataSessionHandle | undefined => {
 	if (!current) return undefined
-	current.references++
+	current.references = Num.increment(current.references)
 	const owned = current.handle
 	let released = false
 	return {
@@ -61,7 +62,7 @@ const leaseCurrent = (): MetadataSessionHandle | undefined => {
 			if (released) return
 			released = true
 			if (!current || current.handle !== owned) return
-			current.references--
+			current.references = Num.decrement(current.references)
 			if (current.references > 0) return
 			current = undefined
 			await owned.shutdown(options)

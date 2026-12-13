@@ -1,4 +1,4 @@
-import fc from "fast-check"
+import * as Gen from "@maple/oracle/gen"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { parseJsonObject } from "../platform/json"
 import { resetPersistenceForTests } from "../platform/persistence"
@@ -61,26 +61,27 @@ type Step =
 	| { kind: "chunk" | "meta"; past: number | undefined }
 	| { kind: "rotate" | "idle" | "reload" | "clear" | "wait" }
 
-const step: fc.Arbitrary<Step> = fc.oneof(
-	fc.record({
-		kind: fc.constantFrom("chunk" as const, "meta" as const),
-		past: fc.option(fc.nat(5), { nil: undefined }),
+const step: Gen.Arbitrary<Step> = Gen.oneOf(
+	Gen.all({
+		kind: Gen.pick(["chunk" as const, "meta" as const]),
+		past: Gen.optional(Gen.int(0, 5)),
 	}),
-	fc.record({
-		kind: fc.constantFrom(
+	Gen.all({
+		kind: Gen.pick([
 			"rotate" as const,
 			"idle" as const,
 			"reload" as const,
 			"clear" as const,
 			"wait" as const,
-		),
+		]),
 	}),
 )
 
 describe("session counters", () => {
 	it("strictly increase per session id under any interleaving of rotation, reloads and storage clears", () => {
-		fc.assert(
-			fc.property(fc.array(step, { maxLength: 60 }), (steps) => {
+		Gen.assert(
+			Gen.array(step, { maxLength: 60 }),
+			(steps) => {
 				resetSessionStorageStateForTests()
 				resetTabLeaseForTests()
 				storage.clear()
@@ -132,16 +133,17 @@ describe("session counters", () => {
 					for (let i = 1; i < versions.length; i++)
 						expect(versions[i]).toBeGreaterThan(Arr.getUnsafe(versions, i - 1))
 				}
-			}),
-			{ numRuns: 300 },
+			},
+			{ runs: 300 },
 		)
 	})
 })
 
 describe("stored session record decoding", () => {
 	it("never throws on any JSON in storage, and yields only well-typed records", () => {
-		fc.assert(
-			fc.property(fc.oneof(fc.json(), fc.string()), (raw) => {
+		Gen.assert(
+			Gen.oneOf(Gen.json, Gen.text()),
+			(raw) => {
 				resetSessionStorageStateForTests()
 				storage.setItem("maple.session", raw)
 				const record = peekSession()
@@ -164,50 +166,50 @@ describe("stored session record decoding", () => {
 					"number",
 					"number",
 				])
-			}),
-			{ numRuns: 500 },
+			},
+			{ runs: 500 },
 		)
 	})
 
-	const record: fc.Arbitrary<SessionRecord> = fc.record(
+	const record: Gen.Arbitrary<SessionRecord> = Gen.partial(
 		{
-			id: fc.string({ minLength: 1 }),
-			startedAt: fc.integer(),
-			lastActivityAt: fc.integer(),
-			chunkSeq: fc.nat(),
-			metaVersion: fc.nat(),
-			billable: fc.boolean(),
-			entryUrl: fc.string(),
-			entryReferrer: fc.string(),
-			utm: fc.dictionary(fc.string(), fc.string()),
-			visitorIsNew: fc.boolean(),
-			lastUrl: fc.string(),
-			pageViews: fc.nat(),
-			clickCount: fc.nat(),
-			errorCount: fc.nat(),
-			replaySampled: fc.boolean(),
-			replayBuffered: fc.boolean(),
-			replayTrigger: fc.constant("error" as const),
-			replayHalted: fc.boolean(),
+			id: Gen.text({ minLength: 1 }),
+			startedAt: Gen.integer,
+			lastActivityAt: Gen.integer,
+			chunkSeq: Gen.natural,
+			metaVersion: Gen.natural,
+			billable: Gen.boolean,
+			entryUrl: Gen.text(),
+			entryReferrer: Gen.text(),
+			utm: Gen.dictionary(Gen.text(), Gen.text()),
+			visitorIsNew: Gen.boolean,
+			lastUrl: Gen.text(),
+			pageViews: Gen.natural,
+			clickCount: Gen.natural,
+			errorCount: Gen.natural,
+			replaySampled: Gen.boolean,
+			replayBuffered: Gen.boolean,
+			replayTrigger: Gen.Constant("error" as const),
+			replayHalted: Gen.boolean,
 		},
-		{ requiredKeys: ["id", "startedAt", "lastActivityAt", "chunkSeq"] },
+		["id", "startedAt", "lastActivityAt", "chunkSeq"],
 	)
 
 	it("reads back exactly what was stored, ignoring keys a newer SDK added", () => {
-		fc.assert(
-			fc.property(
+		Gen.assert(
+			Gen.all([
 				record,
-				fc.dictionary(
-					fc.string().map((key) => `future_${key}`),
-					fc.jsonValue(),
+				Gen.dictionary(
+					Gen.map(Gen.text(), (key) => `future_${key}`),
+					Gen.jsonValue,
 				),
-				(stored, extra) => {
-					resetSessionStorageStateForTests()
-					storage.setItem("maple.session", JSON.stringify({ ...extra, ...stored }))
-					expect(peekSession()).toEqual(stored)
-				},
-			),
-			{ numRuns: 300 },
+			]),
+			([stored, extra]) => {
+				resetSessionStorageStateForTests()
+				storage.setItem("maple.session", JSON.stringify({ ...extra, ...stored }))
+				expect(peekSession()).toEqual(stored)
+			},
+			{ runs: 300 },
 		)
 	})
 })

@@ -17,7 +17,6 @@ import {
 	FetchReplayTraceSpans,
 	FetchReplayTraceSummaries,
 	FetchReplayTranscript,
-	MeasureReplayScrub,
 	type ReplayDetailCommand,
 	ResolveReplayClock,
 	ToggleReplayFullscreen,
@@ -47,7 +46,7 @@ const PLAYING: Playback = { _tag: "Playing" }
 const FINISHED: Playback = { _tag: "Finished" }
 
 const initialPlayer: Player = {
-	playback: PAUSED,
+	playback: { _tag: "Buffering", resumeAfter: false },
 	currentMs: 0,
 	totalMs: 0,
 	speed: 1,
@@ -202,51 +201,68 @@ const isReady = (model: Model): boolean => {
 	return session !== undefined && playerStatus(model, session).status === "ready"
 }
 
-const togglePlay = (model: Model): Model => {
-	if (!isReady(model)) return model
+const togglePlay = (model: Model, context: Context): Return => {
+	if (!isReady(model)) return { model }
 	switch (model.player.playback._tag) {
 		case "Finished":
-			return instruct(model, "replay", undefined, { currentMs: 0, playback: PLAYING })
+			// A later checkpoint may have evicted the beginning of the recording.
+			return seekTo(model, context, 0, true)
 		case "Playing":
-			return instruct(model, "pause", undefined, { playback: PAUSED })
+			return { model: instruct(model, "pause", undefined, { playback: PAUSED }) }
 		case "Paused":
-			return instruct(model, "resume", undefined, { playback: PLAYING })
+			return { model: instruct(model, "resume", undefined, { playback: PLAYING }) }
+		case "Scrubbing":
 		case "Buffering":
-			return model
+			return { model }
 	}
 }
 
-/** Playing now, or about to once a rebuild is ready. */
-const isPlayingThrough = (playback: Playback): boolean =>
-	playback._tag === "Playing" || (playback._tag === "Buffering" && playback.resumeAfter)
-
 /** Rebuild outside the loaded span, else drive the engine. */
-const seekTo = (model: Model, context: Context, offsetMs: number): Return => {
-	if (!isReady(model)) return { model }
+const seekTo = (model: Model, context: Context, offsetMs: number, replay = false): Return => {
 	const { player } = model
-	const clamped = Math.max(0, Math.min(offsetMs, player.totalMs))
-	const isPlaying = isPlayingThrough(player.playback)
+	if (!isReady(model) || player.playback._tag === "Scrubbing" || player.playback._tag === "Buffering")
+		return { model }
+	const currentMs = Math.max(0, Math.min(offsetMs, player.totalMs))
+	const atEnd = currentMs === player.totalMs
+	const play = !atEnd && (replay || player.playback._tag === "Playing")
 	const placed: Model = {
 		...model,
-		player: {
-			...player,
-			currentMs: clamped,
-			playback:
-				player.playback._tag === "Finished" && clamped < player.totalMs ? PAUSED : player.playback,
-		},
+		loader: { ...model.loader, playheadMs: currentMs, isStarved: false },
+		player: { ...player, currentMs, playback: atEnd ? FINISHED : play ? PLAYING : PAUSED },
 	}
-	return Option.match(requestSeek(placed, clamped, isPlaying), {
+	return Option.match(requestSeek(placed, currentMs, play), {
 		onSome: (rebuilt) => syncRange(rebuilt, context),
 		onNone: () => ({
-			model:
-				isPlaying && clamped < player.totalMs
-					? instruct(placed, "play", clamped, { playback: PLAYING })
-					: instruct(placed, "pause", clamped, {
-							playback:
-								placed.player.playback._tag === "Finished" ? placed.player.playback : PAUSED,
-						}),
+			model: replay ? instruct(placed, "replay") : instruct(placed, play ? "play" : "pause", currentMs),
 		}),
 	})
+}
+
+const positionAt = (model: Model, ratio: number) =>
+	Math.round(Math.max(0, Math.min(1, ratio)) * model.player.totalMs)
+
+/** Only the preview moves during a drag. A seek can fetch chunks and rebuild the entire DOM. */
+const startScrub = (model: Model, ratio: number): Model => {
+	const previous = model.player.playback
+	if (
+		previous._tag === "Buffering" ||
+		previous._tag === "Scrubbing" ||
+		model.player.totalMs <= 0 ||
+		!isReady(model)
+	)
+		return model
+	const playback: Playback = { _tag: "Scrubbing", previous, previewMs: positionAt(model, ratio) }
+	return previous._tag === "Playing"
+		? instruct(model, "pause", undefined, { playback })
+		: { ...model, player: { ...model.player, playback } }
+}
+
+const endScrub = (model: Model, context: Context, ratio?: number): Return => {
+	const { playback } = model.player
+	if (playback._tag !== "Scrubbing") return { model }
+	const restored = { ...model, player: { ...model.player, playback: playback.previous } }
+	if (ratio !== undefined) return seekTo(restored, context, positionAt(model, ratio))
+	return { model: playback.previous._tag === "Playing" ? instruct(restored, "resume") : restored }
 }
 
 export const init = (route: Route, context: Context): Return => {
@@ -277,6 +293,12 @@ export const routeChanged = (model: Model, search: Model["search"], context: Con
 
 const accept = (context: Context, next: Model): Return =>
 	detailOf(next) === undefined ? { model: next } : requestStudio(next, context)
+
+/** While the user or a new seed owns the clock, the old engine can still have events in flight. */
+const acceptsClock = (model: Model, seedVersion: number) =>
+	seedVersion === model.loader.seedVersion &&
+	model.player.playback._tag !== "Scrubbing" &&
+	model.player.playback._tag !== "Buffering"
 
 export const update = (model: Model, message: Message, context: Context): Return =>
 	Message.match(message, {
@@ -334,18 +356,23 @@ export const update = (model: Model, message: Message, context: Context): Return
 		}),
 		ReadiedEngine: ({ seedVersion, totalMs }) => {
 			// The seed version moves only once a rebuild's window is cut: until then it is the old engine.
-			if (seedVersion !== model.loader.seedVersion || model.loader.seek?.isLoading === true)
+			if (
+				seedVersion !== model.loader.seedVersion ||
+				model.loader.seek?.isLoading === true ||
+				model.player.playback._tag === "Scrubbing"
+			)
 				return { model }
 			const startMs = model.loader.seek?.targetMs ?? 0
 			const { playback } = model.player
+			const duration = nonZeroOr(manifestTotalMs(model), totalMs)
 			const ready: Model = {
 				...model,
 				player: {
 					...model.player,
 					// rrweb only knows the loaded seed; the manifest knows the whole recording.
-					totalMs: nonZeroOr(manifestTotalMs(model), totalMs),
+					totalMs: duration,
 					currentMs: startMs,
-					playback: PAUSED,
+					playback: duration > 0 && startMs >= duration ? FINISHED : PAUSED,
 				},
 			}
 			// A seek or window slide that interrupted playback carries on in the new engine.
@@ -357,29 +384,46 @@ export const update = (model: Model, message: Message, context: Context): Return
 			}
 		},
 		TickedEngine: ({ seedVersion, currentMs }) =>
-			seedVersion !== model.loader.seedVersion
+			!acceptsClock(model, seedVersion)
 				? { model }
 				: syncRange(
 						reportProgress({ ...model, player: { ...model.player, currentMs } }, currentMs),
 						context,
 					),
 		StarvedEngine: ({ seedVersion, currentMs }) =>
-			seedVersion !== model.loader.seedVersion
+			!acceptsClock(model, seedVersion)
 				? { model }
 				: syncRange(
 						reportProgress({ ...model, player: { ...model.player, currentMs } }, currentMs, true),
 						context,
 					),
 		FinishedEngine: ({ seedVersion }) =>
-			seedVersion !== model.loader.seedVersion
+			!acceptsClock(model, seedVersion)
 				? { model }
-				: { model: { ...model, player: { ...model.player, playback: FINISHED } } },
-		ClickedPlay: () => ({ model: togglePlay(model) }),
-		PressedScrubber: ({ surface, clientX }) => ({
-			model,
-			commands: [MeasureReplayScrub.make({ surface, clientX })],
-		}),
-		MeasuredScrub: ({ ratio }) => seekTo(model, context, ratio * model.player.totalMs),
+				: {
+						model: {
+							...model,
+							player: { ...model.player, currentMs: model.player.totalMs, playback: FINISHED },
+						},
+					},
+		ClickedPlay: () => togglePlay(model, context),
+		StartedScrub: ({ ratio }) => ({ model: startScrub(model, ratio) }),
+		MovedScrub: ({ ratio }) => {
+			const { playback } = model.player
+			if (playback._tag !== "Scrubbing") return { model }
+			return {
+				model: {
+					...model,
+					player: {
+						...model.player,
+						playback: { ...playback, previewMs: positionAt(model, ratio) },
+					},
+				},
+			}
+		},
+		CommittedScrub: ({ ratio }) => endScrub(model, context, ratio),
+		CancelledScrub: () => endScrub(model, context),
+		RequestedSeekRatio: ({ ratio }) => seekTo(model, context, positionAt(model, ratio)),
 		RequestedSeek: ({ offsetMs }) => seekTo(model, context, offsetMs),
 		RequestedSeekBy: ({ deltaMs }) => seekTo(model, context, model.player.currentMs + deltaMs),
 		RequestedSeekToTimestamp: ({ timestamp }) => {

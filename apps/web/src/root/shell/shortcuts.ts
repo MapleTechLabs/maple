@@ -47,9 +47,21 @@ export const SHORTCUTS: ReadonlyArray<ShortcutDef> = [
 	{ label: "Traces view", group: "Agent sessions", combo: key("2") },
 	{ label: "Flow view", group: "Agent sessions", combo: key("3") },
 	{ label: "Transcript view", group: "Agent sessions", combo: key("4") },
-	{ label: "Play / pause replay", group: "Session replay", combo: key("Space") },
+	{ label: "Play / pause replay", group: "Session replay", combo: key("Space"), aliases: [key("K")] },
 	{ label: "Seek back 5s", group: "Session replay", combo: key("ArrowLeft") },
 	{ label: "Seek forward 5s", group: "Session replay", combo: key("ArrowRight") },
+	{
+		label: "Seek back or forward 1s",
+		group: "Session replay",
+		combo: { modifiers: ["Shift"], key: "ArrowLeft" },
+		aliases: [{ modifiers: ["Shift"], key: "ArrowRight" }],
+	},
+	{ label: "Seek back 10s", group: "Session replay", combo: key("J") },
+	{ label: "Seek forward 10s", group: "Session replay", combo: key("L") },
+	{ label: "Jump to start or end", group: "Session replay", combo: key("Home"), aliases: [key("End")] },
+	{ label: "Jump to 0–90%", group: "Session replay", combo: key("0–9") },
+	{ label: "Toggle fullscreen", group: "Session replay", combo: key("F") },
+	{ label: "Cancel drag", group: "Session replay", combo: key("Escape") },
 ]
 
 /** Display symbols for the keys the registry binds. */

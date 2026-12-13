@@ -1,8 +1,9 @@
 import { ENGINE_UNGROUPED_GROUP_KEY } from "@maple/query-client"
 import { Effect } from "effect"
-import { attributeIndexMode } from "../capabilities"
+import * as Datasources from "@maple/domain/tinybird/datasources"
+import { attributeIndexMode, isMissingWarehouseTable } from "../capabilities"
 import * as CH from "../ch"
-import { logsTimeseries, toLogsTimeseriesInput } from "../registry/logs"
+import { canUseLogsAlertRollup, logsTimeseries, toLogsTimeseriesInput } from "../registry/logs"
 import { productEventsTimeseries, toProductEventsTimeseriesInput } from "../registry/product-events"
 import { executeMetricsTimeseriesRows } from "./metrics"
 import type { AlertBucketRequest, BucketGroupObs, QueryEngineWarehouse, QueryTenant } from "./ports"
@@ -88,19 +89,27 @@ export const computeAlertBuckets = Effect.fnUntraced(function* <T extends QueryT
 			})
 		}
 	} else if (query.source === "logs") {
+		const input = toLogsTimeseriesInput(
+			request.startTime,
+			request.endTime,
+			query,
+			bucketSeconds,
+			request.wholeRange,
+		)
+		const run = (hourlyInterior: boolean) =>
+			runQueryDefinition(warehouse, logsTimeseries, tenant, { ...input, hourlyInterior })
+		const rollup = canUseLogsAlertRollup(input)
+		yield* Effect.annotateCurrentSpan("query.logs_hourly_interior", rollup)
 		const rows = yield* annotateWarehouseError(
-			runQueryDefinition(
-				warehouse,
-				logsTimeseries,
-				tenant,
-				toLogsTimeseriesInput(
-					request.startTime,
-					request.endTime,
-					query,
-					bucketSeconds,
-					request.wholeRange,
-				),
-			),
+			rollup
+				? run(true).pipe(
+						Effect.catchIf(isMissingWarehouseTable(Datasources.logsAggregatesHourly), () =>
+							Effect.annotateCurrentSpan("query.rollup.fallback", true).pipe(
+								Effect.andThen(run(false)),
+							),
+						),
+					)
+				: run(false),
 			logsTimeseries.id,
 		)
 		for (const row of rows) {

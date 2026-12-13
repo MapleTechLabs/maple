@@ -1,8 +1,8 @@
-import { consentAllowedSince, hasConsent } from "@maple/browser-session"
-import { Effect, Layer, Array as Arr, String as Str } from "effect"
-
-import { trySyncOrUndefined } from "../shared/try-sync.js"
+import { consentAllowedSince, hasConsent, requiresConsent } from "@maple/browser-session"
+import { Array as Arr, Effect, Layer, Number as Num, String as Str } from "effect"
 import { FetchHttpClient, HttpBody, HttpClient, HttpClientRequest, HttpClientResponse } from "effect/http"
+import { millisToNanos } from "../shared/time.js"
+import { trySyncOrUndefined } from "../shared/try-sync.js"
 
 /**
  * Only timestamps are modeled; all other OTLP fields pass through via spreads.
@@ -85,7 +85,7 @@ export const filterOtlpRequestForConsent = (
 	requireConsent: boolean,
 ): HttpClientRequest.HttpClientRequest | undefined => {
 	if (!hasConsent()) return undefined
-	if (!requireConsent) return request
+	if (!requireConsent && !requiresConsent()) return request
 	if (Str.endsWith("/v1/metrics")(request.url)) return undefined
 	if (request.body._tag !== "Uint8Array") return undefined
 	// Bound before the closure: narrowing on `request.body` does not survive into one.
@@ -99,7 +99,10 @@ export const filterOtlpRequestForConsent = (
 	return trySyncOrUndefined(() => {
 		// SAFETY: The SDK's OTLP encoder created this body; malformed shapes throw here and fail closed.
 		const decoded = JSON.parse(new TextDecoder().decode(body.body)) as OtlpBody
-		const threshold = BigInt(Math.trunc(since)) * 1_000_000n
+		// These records are already serialized. A timestamp within the grant's
+		// millisecond could be from either side of the transition. Zero means
+		// capture was allowed from startup and no transition has occurred.
+		const threshold = since === 0 ? 0n : millisToNanos(Num.increment(since))
 		const filtered = Str.endsWith("/v1/traces")(request.url)
 			? pruneTraces(decoded, threshold)
 			: Str.endsWith("/v1/logs")(request.url)

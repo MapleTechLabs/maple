@@ -60,7 +60,7 @@ export const ServiceMapControls = <M>(h: Html.H<M>, model: Model, toMessage: (me
 			),
 		)
 
-const GAP = 16
+const GAP = 20
 const DOT_SIZE = 1
 const PATTERN_ID = "service-map-dot-pattern"
 
@@ -87,17 +87,17 @@ export const ServiceMapBackground = <M>(h: Html.H<M>, model: Model) => {
 				})
 				.children(
 					h.circle
-						.class("react-flow__background-pattern dots")
+						.class("react-flow__background-pattern dots opacity-40")
 						.attrs({ cx: String(radius), cy: String(radius), r: String(radius) }),
 				),
 			h.rect.attrs({ x: "0", y: "0", width: "100%", height: "100%", fill: `url(#${PATTERN_ID})` }),
 		)
 }
 
-const MINIMAP_WIDTH = 200
-const MINIMAP_HEIGHT = 150
+const MINIMAP_WIDTH = 156
+const MINIMAP_HEIGHT = 104
 const MINIMAP_OFFSET = 5
-const MINIMAP_MASK = "oklch(0.15 0 0 / 0.8)"
+const MINIMAP_MASK = "color-mix(in oklab, var(--background) 78%, transparent)"
 
 /** The minimap's node rects; memoized by the caller so camera moves only touch the viewBox and mask. */
 export const MiniMapRects = <M>(h: Html.H<M>, nodes: ReadonlyArray<MiniMapNode>) =>
@@ -157,7 +157,7 @@ export const ServiceMapMiniMap = <M>(
 	const y = content.y - (viewHeight - content.height) / 2
 	return h.div
 		.class(
-			"react-flow__panel bottom right react-flow__minimap pointer-events-none !bg-surface-sunken !border-border max-sm:hidden",
+			"react-flow__panel bottom right react-flow__minimap pointer-events-none overflow-hidden rounded-lg border !bg-card !border-border max-sm:hidden",
 		)
 		.attr("style", styleText({ "--xy-minimap-mask-background-color-props": MINIMAP_MASK }))
 		.children(
@@ -177,7 +177,7 @@ export const ServiceMapMiniMap = <M>(
 						"fill-rule": "evenodd",
 						d: `M${x},${y}h${viewWidth}v${viewHeight}h${-viewWidth}z M${view.x},${view.y}h${view.width}v${view.height}h${-view.width}z`,
 					}),
-					h.rect.class("fill-none stroke-foreground/60").attrs({
+					h.rect.class("fill-none stroke-foreground/35").attrs({
 						x: String(view.x),
 						y: String(view.y),
 						width: String(view.width),

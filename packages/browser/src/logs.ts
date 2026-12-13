@@ -1,7 +1,7 @@
 // The eager half of the logs pipeline. Records queue here, stamped and linked
 // to the active span at emit time, until the deferred chunk attaches the
 // logger provider that exports them.
-import { hasConsent, readSessionSink } from "@maple/browser-session"
+import { currentConsentGrant, readSessionSink } from "@maple/browser-session"
 import type { LogAttributeValue, SignalLogRecord, SpanLink } from "@maple/sdk-core"
 import { context, trace } from "@opentelemetry/api"
 
@@ -24,7 +24,8 @@ let sink: LogSink | undefined
 let getUserId: () => string | undefined = () => undefined
 
 export function emitLog(record: SignalLogRecord): void {
-	if (!hasConsent()) return
+	const grant = currentConsentGrant()
+	if (!grant) return
 	const sessionId = readSessionSink()?.sessionId
 	const userId = getUserId()
 	const attributes = {
@@ -42,6 +43,7 @@ export function emitLog(record: SignalLogRecord): void {
 		sink(queued)
 		return
 	}
+	grant.add(queued)
 	queue.push(queued)
 	if (queue.length > MAX_QUEUED) queue.shift()
 }
@@ -56,7 +58,8 @@ export function attachLogSink(next: LogSink): void {
 	sink = next
 	const pending = queue
 	queue = []
-	for (const record of pending) next(record)
+	const grant = currentConsentGrant()
+	for (const record of pending) if (grant?.has(record)) next(record)
 }
 
 export function detachLogSink(): void {

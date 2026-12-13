@@ -32,7 +32,7 @@ import { parseChTimestampMs } from "../recording/replay-timeline"
 import { detailOf, durationOf, isActive, labelOf, playerStatus } from "./derive"
 import { ReplayDetailMessage as Message } from "./messages"
 import type { Model, ReplayDetail } from "./model"
-import { WatchReplayPlayerKeys } from "./mounts"
+import { WatchReplayPlayer } from "./mounts"
 import { replaySurface, replayTransport } from "./view-player"
 import { sessionRail } from "./view-rail"
 import { copy } from "./view-session"
@@ -139,7 +139,13 @@ const studio = (h: H, model: Model, session: ReplayDetail, timeZone: string) => 
 	const transport = replayTransport(h, model, status)
 	return h.div
 		.class("flex min-h-0 flex-1 flex-col lg:flex-row")
-		.onMount(WatchReplayPlayerKeys())
+		.attrs({
+			"data-replay-ready":
+				status === "ready" && model.player.playback._tag !== "Buffering" && model.player.totalMs > 0
+					? ""
+					: undefined,
+		})
+		.onMount(WatchReplayPlayer())
 		.children(
 			VStack(h, { shrink: true, grow: true, className: "gap-3.5 overflow-y-auto p-4" }).children(
 				reveal(h, 0, identityBar(h, model, session, timeZone)),

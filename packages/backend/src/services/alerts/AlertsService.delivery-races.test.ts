@@ -1,5 +1,5 @@
 // SAFETY-FILE: JSON in this test is emitted by the fixture before its fields are asserted.
-// Replays of the counterexamples in specs/tla/alerts/AlertDeliveryLease_*.cfg.
+// Replays of the lease and all-clear counterexamples in packages/alerting-core/src/protocols/.
 import {
 	type AlertDestinationId,
 	AlertIncidentId,
@@ -157,7 +157,7 @@ describe("AlertsService delivery races", () => {
 		}).pipe(Effect.provide(makeLayer(testDb, warehouse(), {}, slowEmail)))
 	})
 
-	// specs/tla/alerts/AlertDeliveryLease_BuggyRenewalLapse.cfg. Three refusals, not the model's two:
+	// AlertDeliveryLease / BuggyRenewalLapse needs two refusals. Here it takes three because
 	// the test clock gives a failed write no duration, so after two the third renewal lands in time.
 	it.effect(
 		"a worker that cannot renew its claim stops emailing before another worker can take over",

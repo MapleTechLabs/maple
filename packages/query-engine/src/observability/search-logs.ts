@@ -107,6 +107,12 @@ export const searchLogs = Effect.fn("Observability.searchLogs")(function* (input
 		total,
 		...(countResult === undefined ? { totalIsLowerBound: true } : undefined),
 		logs,
-		pagination: { offset, limit, hasMore: logs.length === limit },
+		pagination: {
+			offset,
+			limit,
+			// A full final page needs no follow-up unless the count timed out.
+			hasMore:
+				logs.length === limit && (countResult === undefined || offset + logs.length < countResult),
+		},
 	}
 })
