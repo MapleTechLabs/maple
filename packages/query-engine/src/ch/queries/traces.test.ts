@@ -314,7 +314,9 @@ describe("tracesRootListQuery", () => {
 		const q = tracesRootListQuery({
 			limit: 50,
 			offset: 50,
-			anySpanFilters: [{ scope: "span", filter: { key: "db.system", value: "postgres" } }],
+			anySpanFilters: [
+				{ scope: "span", filter: { key: "db.system", value: "postgres", mode: "equals" } },
+			],
 		})
 		const { sql } = compileUnsafe(q, baseParams)
 		expect(sql).toMatch(/ORDER BY ts DESC, traceId DESC\s+LIMIT 50\s+OFFSET 50/)
