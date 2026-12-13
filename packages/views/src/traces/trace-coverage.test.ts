@@ -1,7 +1,7 @@
 import { Array as Arr, Option } from "effect"
 import { describe, expect, it } from "vitest"
 import { spanNode, traceOf } from "../fixtures/trace-fixture"
-import { hasLoadedSpan, missingSpanLabel, sampledLabel, truncationLabel } from "./trace-coverage"
+import { hasLoadedSpan, namesUnloadedSpan, sampledLabel, truncationLabel } from "./trace-coverage"
 
 const CAPPED = traceOf([
 	spanNode(
@@ -64,22 +64,18 @@ describe("hasLoadedSpan", () => {
 	})
 })
 
-describe("missingSpanLabel", () => {
+describe("namesUnloadedSpan", () => {
 	const root = spanNode("r", 0)
-	const whole = { rootSpans: [root], truncated: false }
 
-	it("says nothing with no span named, or a loaded one", () => {
-		expect(missingSpanLabel(whole, undefined)).toEqual(Option.none())
-		expect(missingSpanLabel(whole, "")).toEqual(Option.none())
-		expect(missingSpanLabel(whole, root.spanId)).toEqual(Option.none())
+	it("is false with no span named, or a loaded one", () => {
+		expect(namesUnloadedSpan([root], undefined)).toBe(false)
+		expect(namesUnloadedSpan([root], "")).toBe(false)
+		expect(namesUnloadedSpan([root], root.spanId)).toBe(false)
 	})
 
-	it("tells a span past the cap from one that was never stored", () => {
-		expect(missingSpanLabel({ ...whole, truncated: true }, "ffffffffffffffff")).toEqual(
-			Option.some("It is not among the spans this view loaded for the trace."),
-		)
-		expect(missingSpanLabel(whole, "ffffffffffffffff")).toEqual(
-			Option.some("No span with that id is stored for this trace."),
-		)
+	it("is true for an id the tree does not hold, false for an absent parent's placeholder", () => {
+		const gap = { ...spanNode("gap", 0, [root]), isMissing: true }
+		expect(namesUnloadedSpan([root], "ffffffffffffffff")).toBe(true)
+		expect(namesUnloadedSpan([gap], gap.spanId)).toBe(false)
 	})
 })

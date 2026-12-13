@@ -307,7 +307,7 @@ describe("trace page", () => {
 		assert.include(uncounted, "Showing 4 spans of a larger trace")
 	})
 
-	it("a URL naming a span the trace did not load says so, past the cap or never stored", async () => {
+	it("a URL naming a span the trace did not load says so, cut at the cap or not", async () => {
 		const at = (spanId: string | undefined, truncated: boolean) =>
 			componentHtml(
 				TracePageNoDeps,
@@ -323,7 +323,7 @@ describe("trace page", () => {
 		assert.notInclude(none, "The linked span is not shown")
 		assert.notInclude(loadedSpan, "The linked span is not shown")
 		assert.include(cut, "It is not among the spans this view loaded for the trace.")
-		assert.include(absent, "No span with that id is stored for this trace.")
+		assert.include(absent, "It is not among the spans this view loaded for the trace.")
 	})
 
 	it("below md the selected span opens in a bottom sheet instead of the split", async () => {

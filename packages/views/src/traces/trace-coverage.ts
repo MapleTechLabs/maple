@@ -52,17 +52,10 @@ export const hasLoadedSpan = (rootSpans: ReadonlyArray<SpanNodeData>, spanId: st
 }
 
 /**
- * What a trace says when the span its URL names is not among the loaded ones: past the span cap
- * of a cut trace, or never stored. None when no span is named or the named one is loaded.
+ * Whether the URL names a span the loaded tree does not hold: past the span cap, outside the read,
+ * or never stored. An absent parent's placeholder counts as held: its own panel says it is missing.
  */
-export const missingSpanLabel = (
-	trace: Pick<TraceData, "rootSpans" | "truncated">,
+export const namesUnloadedSpan = (
+	rootSpans: ReadonlyArray<SpanNodeData>,
 	spanId: string | undefined,
-): Option.Option<string> =>
-	spanId === undefined || spanId === "" || findSpanById(trace.rootSpans, spanId) !== undefined
-		? Option.none()
-		: Option.some(
-				trace.truncated === true
-					? "It is not among the spans this view loaded for the trace."
-					: "No span with that id is stored for this trace.",
-			)
+): boolean => spanId !== undefined && spanId !== "" && findSpanById(rootSpans, spanId) === undefined
