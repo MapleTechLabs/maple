@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test"
 import { spawnSync } from "node:child_process"
-import { copyFileSync, mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node:fs"
+import { copyFileSync, cpSync, mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join, resolve } from "node:path"
 
@@ -20,6 +20,8 @@ const lint = (source: string): ReadonlyArray<string> => {
 				"maple/no-yield-in-loop": "error",
 				"maple/no-throw-in-effect": "error",
 				"maple/no-native-arithmetic": "error",
+				"maple/no-native-date": "error",
+				"maple/no-native-math": "error",
 				"maple/ch-row-number": "error",
 			},
 		}),
@@ -35,9 +37,10 @@ const lint = (source: string): ReadonlyArray<string> => {
 const rulesOf = (reports: ReadonlyArray<string>) =>
 	reports.map((line) => /maple\(([a-z-]+)\)/.exec(line)?.[1])
 
-describe("Effect SDK clocks and arithmetic", () => {
+describe("Effect clocks and arithmetic", () => {
 	test("flags numeric operators, compound assignments and updates", () => {
 		const source = [
+			'import * as Num from "effect/Number"',
 			"const nanos = (BigInt(ms) + 1n) * 1_000_000n",
 			"const delta = end - start",
 			"const ratio = a / b",
@@ -52,6 +55,7 @@ describe("Effect SDK clocks and arithmetic", () => {
 
 	test("allows Effect helpers, negative literals, comparisons, bit shifts and string literals", () => {
 		const source = [
+			'import { Number as Num, BigInt as Big } from "effect"',
 			"const delta = Num.subtract(end, start)",
 			"const limit = Big.sum(start, duration)",
 			"const valid = delta > -1 && limit !== 0n",
@@ -62,46 +66,103 @@ describe("Effect SDK clocks and arithmetic", () => {
 		expect(lint(source)).toEqual([])
 	})
 
-	test("the CI config enforces SDK boundaries even outside Effect generators", () => {
-		// Mirror paths in a temporary project so the real overrides run without writing to the SDK.
-		const dir = mkdtempSync(join(tmpdir(), "maple-sdk-lint-"))
-		for (const name of ["node_modules", "scripts", "lib"]) {
+	test("recognizes global accesses and leaves shadowed names and monotonic clocks alone", () => {
+		const source = [
+			'import { Effect } from "effect"',
+			'const ms = globalThis.Date["now"]()',
+			"const { now: read } = Date",
+			"const timestamp = new Date()",
+			"const { min } = Math",
+			"const rounded = window.Math.round(ms)",
+			"const shadow = (Date, Math) => Math.round(Date.now())",
+			"const custom = obj.Math.round(obj.Date.now())",
+			"const start = performance.now()",
+		].join("\n")
+		expect(rulesOf(lint(source)).sort()).toEqual([
+			"no-native-date",
+			"no-native-date",
+			"no-native-date",
+			"no-native-math",
+			"no-native-math",
+		])
+	})
+
+	test("the CI config covers workspace helpers and direct imports, with separate allowances per rule", () => {
+		// Isolate the fixture and its baseline from the working tree.
+		const dir = mkdtempSync(join(tmpdir(), "maple-effect-lint-"))
+		for (const name of ["node_modules", "lib"]) {
 			symlinkSync(join(ROOT, name), join(dir, name), "dir")
 		}
 		for (const name of [".oxlintrc.json", ".oxlintrc.effect.json"]) {
 			copyFileSync(join(ROOT, name), join(dir, name))
 		}
-		writeFileSync(join(dir, "tsconfig.json"), JSON.stringify({ include: ["packages/**/*.ts"] }))
-		const source = "export const stamp = () => Math.round(Date.now()) + 1"
-		for (const path of ["effect-sdk/src", "effect-sdk/bench", "browser/src"]) {
-			const folder = join(dir, "packages", path)
-			mkdirSync(folder, { recursive: true })
-			writeFileSync(join(folder, "stamp.ts"), source)
+		const write = (file: string, text: string) => {
+			mkdirSync(join(dir, file, ".."), { recursive: true })
+			writeFileSync(join(dir, file), text)
 		}
-		writeFileSync(join(dir, "packages/effect-sdk/src/stamp.test.ts"), source)
+		// The plugin resolves its baseline relative to itself.
+		cpSync(join(ROOT, "scripts/oxlint-plugins"), join(dir, "scripts/oxlint-plugins"), { recursive: true })
+		write(
+			"scripts/oxlint-plugins/effect-numbers-baseline.json",
+			JSON.stringify({
+				"no-native-date": {
+					"apps/api/src/legacy.ts": 1,
+					"apps/api/src/cleaned.ts": 1,
+					"apps/api/src/increased.ts": 1,
+				},
+				"no-native-math": { "apps/api/src/legacy.ts": 1 },
+			}),
+		)
+		mkdirSync(join(dir, "packages/ui/src/styles"), { recursive: true })
+		write("tsconfig.json", JSON.stringify({ include: ["**/*.ts"] }))
+		write("apps/api/package.json", JSON.stringify({ dependencies: { effect: "*" } }))
+		write("packages/effect-sdk/package.json", JSON.stringify({ peerDependencies: { effect: "*" } }))
+		write("packages/browser/package.json", JSON.stringify({ devDependencies: { effect: "*" } }))
+		const source = "export const stamp = () => Math.round(Date.now()) + 1"
+		for (const path of [
+			"apps/api/src",
+			"packages/effect-sdk/src",
+			"packages/effect-sdk/bench",
+			"packages/browser/src",
+		]) {
+			write(`${path}/stamp.ts`, source)
+		}
+		write("apps/api/src/legacy.ts", source)
+		write("apps/api/src/cleaned.ts", "export const value = 1")
+		write("apps/api/src/increased.ts", "export const times = [Date.now(), Date.now()]")
+		write("packages/effect-sdk/src/stamp.test.ts", source)
+		write("scripts/check.ts", 'import { Effect } from "effect"\n' + source)
 		const run = spawnSync(
 			OXLINT,
-			["-c", ".oxlintrc.effect.json", "--quiet", "--format", "unix", "packages"],
-			{
-				cwd: dir,
-				encoding: "utf8",
-			},
+			[
+				"-c",
+				".oxlintrc.effect.json",
+				"--quiet",
+				"--format",
+				"unix",
+				"apps",
+				"packages",
+				"scripts/check.ts",
+			],
+			{ cwd: dir, encoding: "utf8" },
 		)
 		rmSync(dir, { recursive: true, force: true })
-		const reports = run.stdout
-			.split("\n")
-			.filter((line) =>
-				/\[Error\/(?:effecttsgo\(global-date\)|eslint\(no-restricted-globals\)|maple\(no-native-arithmetic\))\]/.test(
-					line,
-				),
-			)
-		expect(reports).toHaveLength(5)
-		for (const file of ["stamp.ts", "stamp.test.ts"]) {
-			const errors = reports.filter((line) => line.includes(`effect-sdk/src/${file}:`)).join("\n")
-			expect(errors).toContain("effecttsgo(global-date)")
-			expect(errors).toContain("eslint(no-restricted-globals)")
-			expect(errors.includes("maple(no-native-arithmetic)")).toBe(file === "stamp.ts")
+		const reports = run.stdout.split("\n").filter((line) => line.includes("maple(no-native-"))
+		const rules = (file: string) => rulesOf(reports.filter((line) => line.includes(`${file}:`))).sort()
+		for (const file of [
+			"apps/api/src/stamp.ts",
+			"packages/effect-sdk/src/stamp.ts",
+			"scripts/check.ts",
+		]) {
+			expect(rules(file)).toEqual(["no-native-arithmetic", "no-native-date", "no-native-math"])
 		}
+		expect(rules("apps/api/src/legacy.ts")).toEqual(["no-native-arithmetic"])
+		expect(rules("apps/api/src/increased.ts")).toEqual(["no-native-date", "no-native-date"])
+		expect(rules("apps/api/src/cleaned.ts")).toEqual(["no-native-date"])
+		expect(run.stdout).toContain("bun run lint:effect-numbers-baseline")
+		expect(rules("packages/effect-sdk/src/stamp.test.ts")).toEqual(["no-native-date", "no-native-math"])
+		expect(rules("packages/effect-sdk/bench/stamp.ts")).toEqual([])
+		expect(rules("packages/browser/src/stamp.ts")).toEqual([])
 	})
 })
 
