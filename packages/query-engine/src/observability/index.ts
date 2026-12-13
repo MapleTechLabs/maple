@@ -21,7 +21,7 @@ export { aggregateServiceRows, weightedAvg } from "./aggregation"
 export { listServices } from "./list-services"
 export { MAX_ANY_SPAN_WINDOW_HOURS, searchTraces } from "./search-traces"
 export { MAX_ANY_SPAN_FILTERS } from "../ch/queries/traces"
-export { inspectTrace, isRedundantTreeAttribute } from "./inspect-trace"
+export { MIN_SAMPLED_RATE, inspectTrace, isRedundantTreeAttribute } from "./inspect-trace"
 export { locateTrace } from "./locate-trace"
 export { spanDetail, type SpanDetailInput, type SpanDetailResult } from "./span-detail"
 export {

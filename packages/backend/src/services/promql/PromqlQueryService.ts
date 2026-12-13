@@ -54,17 +54,21 @@ import {
 	type PromqlRow,
 } from "@maple/query-engine"
 import {
+	buildExemplarQueries,
 	buildPushdownQuery,
 	buildSelectorQueries,
 	buildSeriesLabelsQueries,
 	canonicalPromNames,
 	catalogFromRows,
 	catalogQuery,
+	EXEMPLAR_EXPORT_LAG_MS,
 	keysForLabel,
 	labelNamesFrom,
 	matchesValue,
+	mergeExemplarSeries,
 	missingLabelMatchers,
 	resolveSelectorName,
+	selectsTargetInfo,
 	unknownLabelWarning,
 	unknownMetricWarning,
 	prometheusMetadata,
@@ -73,6 +77,7 @@ import {
 	promqlMetadataQuery,
 	promqlIdentityValuesQuery,
 	type PushdownPlan,
+	toExemplarSeries,
 	toPushdownData,
 	toSelectorData,
 	toSeriesLabels,
@@ -301,6 +306,10 @@ const DISCOVERY_NAME_READS = 4
  */
 const IDENTITY_WINDOW_MS = Num.multiply(24, 3_600_000)
 
+/** Exemplars one series returns at most, spread over the range, and series one call returns at most. */
+const EXEMPLARS_PER_SERIES = 100
+const EXEMPLAR_SERIES_LIMIT = 200
+
 /** A label set as one string, NUL-separated: label names never hold NUL, and values practically never do. */
 const seriesKey = (labels: Readonly<Record<string, string>>): string =>
 	Arr.join(
@@ -484,7 +493,9 @@ const make = Effect.gen(function* () {
 				},
 			),
 		)
+		// `target_info` is synthesized, so it is known whatever the catalog holds.
 		const resolves = (entry: (typeof exactNames)[number]) =>
+			selectsTargetInfo(entry.selector.matchers) ||
 			resolveSelectorName(entry.nameMatchers, catalog).length > 0
 		const unknown = Arr.filter(exactNames, (entry) => !resolves(entry))
 		const known = Arr.filter(exactNames, resolves)
@@ -654,6 +665,83 @@ const make = Effect.gen(function* () {
 			unique.size > limit ||
 				Arr.some(read, ({ cut }) => cut) ||
 				Arr.some(selectors, (selector) => namesOmitted(selector.matchers, catalog)),
+		)
+	})
+
+	const exemplars = Effect.fn("PromqlQueryService.exemplars")(function* (
+		tenant: TenantContext,
+		input: DiscoveryWindow & { readonly query: string },
+	) {
+		yield* checkQueryLength(input.query, "query")
+		const window = yield* validateWindow(input)
+		const parsed = parse(input.query)
+		if (Result.isFailure(parsed)) {
+			return yield* new PromqlBadQueryError({
+				message: parsed.failure.message,
+				position: parsed.failure.position,
+			})
+		}
+		// Every selector of the expression; as in Prometheus, `offset` and `@` do not move the range.
+		const at = { startMs: window.endMs, endMs: window.endMs, stepMs: 0 }
+		const selectors = [...planRequests(parsed.success, at).keys()]
+		if (selectors.length > MAX_SELECTORS) {
+			return yield* new PromqlBadQueryError({
+				message: `query reads more than ${MAX_SELECTORS} selectors`,
+			})
+		}
+		// The read scans datapoints exported up to the lag after the range; a metric first seen there resolves too.
+		const scanned = { startMs: window.startMs, endMs: Num.sum(window.endMs, EXEMPLAR_EXPORT_LAG_MS) }
+		const catalog = selectors.length === 0 ? [] : yield* readCatalog(tenant, scanned)
+		const planned = Arr.map(selectors, (selector) => {
+			const queries = buildExemplarQueries(selector.matchers, window, catalog, {
+				orgId: tenant.orgId,
+				perSeries: EXEMPLARS_PER_SERIES,
+				limit: Num.increment(EXEMPLAR_SERIES_LIMIT),
+			})
+			// As in `query`: a selector's metrics count once, over every table it reads.
+			const metrics = new Set(Arr.flatMap(queries, (plan) => [...plan.promNames.keys()])).size
+			return { selector, queries, metrics }
+		})
+		const widest = Num.ReducerMax.combineAll(Arr.map(planned, ({ metrics }) => metrics))
+		if (widest > MAX_METRICS_PER_SELECTOR) {
+			return yield* new PromqlExecutionError({
+				message: `a selector matches ${widest} metrics, at most ${MAX_METRICS_PER_SELECTOR}; narrow its __name__ matcher`,
+			})
+		}
+		const plans = Arr.flatMap(planned, ({ selector, queries }) =>
+			Arr.map(queries, (plan) => ({ selector, plan })),
+		)
+		const read = yield* Effect.forEach(
+			plans,
+			({ selector, plan }) =>
+				Effect.map(
+					warehouse.compiledQuery(tenant, plan.compiled, {
+						profile: "discovery",
+						context: "promqlExemplars",
+					}),
+					(rows) => ({
+						found: toExemplarSeries(selector.matchers, [{ plan, rows }]),
+						cut: rows.length > EXEMPLAR_SERIES_LIMIT,
+					}),
+				),
+			{ concurrency: WAREHOUSE_CONCURRENCY },
+		)
+		// Two selectors can read one stored series (`_sum` over `_count`); the first to name it reports it.
+		const found = Arr.flatMap(read, (result) => result.found)
+		// Two stored metrics can share a Prometheus name and labels: one series, as Prometheus would hold it.
+		const unique = mergeExemplarSeries(
+			Arr.dedupeWith(found, (a, b) => a.source === b.source),
+			window,
+			EXEMPLARS_PER_SERIES,
+		)
+		yield* Effect.annotateCurrentSpan({
+			"maple.promql.query_length": input.query.length,
+			"maple.promql.range_ms": Num.subtract(window.endMs, window.startMs),
+			"maple.promql.series": unique.length,
+		})
+		return discovered(
+			Arr.take(unique, EXEMPLAR_SERIES_LIMIT),
+			unique.length > EXEMPLAR_SERIES_LIMIT || Arr.some(read, ({ cut }) => cut),
 		)
 	})
 
@@ -881,7 +969,7 @@ const make = Effect.gen(function* () {
 		} satisfies PromqlWidgetResult
 	})
 
-	return { query: query_, series, labelNames, labelValues, metadata, widget }
+	return { query: query_, series, exemplars, labelNames, labelValues, metadata, widget }
 })
 
 export class PromqlQueryService extends Context.Service<PromqlQueryService>()(

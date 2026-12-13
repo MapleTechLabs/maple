@@ -1,6 +1,11 @@
 import { describe, expect, it } from "vitest"
 
-import { collectDescendantParentIds, computeCollapseOneLevel, computeExpandOneLevel } from "./auto-collapse"
+import {
+	collectAncestorIds,
+	collectDescendantParentIds,
+	computeCollapseOneLevel,
+	computeExpandOneLevel,
+} from "./auto-collapse"
 import type { SpanNode } from "@maple/ui/lib/types"
 import * as Arr from "effect/Array"
 
@@ -88,5 +93,26 @@ describe("collectDescendantParentIds", () => {
 
 	it("returns nothing for a leaf", () => {
 		expect(collectDescendantParentIds(node("leaf", 0))).toEqual([])
+	})
+})
+
+describe("collectAncestorIds", () => {
+	it("names every ancestor of a span, none for a root", () => {
+		const tree = [
+			node("root", 0, [
+				{ ...node("a", 1, [{ ...node("b", 2), parentSpanId: "a" }]), parentSpanId: "root" },
+			]),
+		]
+		expect([...collectAncestorIds(tree, "b")]).toEqual(["a", "root"])
+		expect([...collectAncestorIds(tree, "root")]).toEqual([])
+	})
+
+	it("ends on a span that is its own parent and on a parent cycle", () => {
+		// The tree builder shows both as roots but keeps the parent id they carry.
+		const selfParent = [{ ...node("self", 0), parentSpanId: "self" }]
+		expect([...collectAncestorIds(selfParent, "self")]).toEqual([])
+		const cycle = [{ ...node("x", 0, [{ ...node("y", 1), parentSpanId: "x" }]), parentSpanId: "y" }]
+		expect([...collectAncestorIds(cycle, "y")]).toEqual(["x"])
+		expect([...collectAncestorIds(cycle, "x")]).toEqual(["y"])
 	})
 })
