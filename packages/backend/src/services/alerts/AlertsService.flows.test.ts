@@ -1138,6 +1138,82 @@ describe("alert flow investigate, branch and lifecycle", () => {
 })
 
 describe("alert flow investigation retries", () => {
+	for (const engineVersion of [1, 2]) {
+		it.effect(
+			engineVersion === 1
+				? "legacy runs keep polling failed investigations until their deadline"
+				: "durable runs take the timeout path as soon as the investigation fails",
+			() => {
+				const state = { tracesAggregateRows: errorRateRows(10) }
+				return Effect.gen(function* () {
+					const alerts = yield* alertServices
+					const flows = yield* AlertFlowsService
+					const database = yield* Database
+					const destination = yield* createWebhookDestination(alerts, orgId, userId)
+					const rule = yield* createErrorRateRule(alerts, orgId, userId, destination.id)
+					const flow = yield* flows.create(
+						orgId,
+						userId,
+						adminGrants,
+						new AlertFlowUpsertRequest({
+							mode: "live",
+							name: "Investigation failure",
+							graph: decodeGraph({
+								nodes: [
+									{ id: "errors", kind: "signal", rule_id: rule.id },
+									{ id: "inv", kind: "investigate", timeout_minutes: 10 },
+									{
+										id: "tell",
+										kind: "notify",
+										destination_ids: [destination.id],
+										severity: "critical",
+									},
+								],
+								edges: [
+									{ from: "errors", to: "inv" },
+									{ from: "inv.timeout", to: "tell" },
+								],
+							}),
+						}),
+					)
+					yield* Effect.forEach(
+						Arr.range(1, 2),
+						() =>
+							Effect.andThen(TestClock.adjust(Duration.minutes(1)), alerts.runSchedulerTick()),
+						{ discard: true },
+					)
+					yield* database.execute((db) =>
+						db.run(
+							PG.update(AlertFlowRuns)
+								.set({ engineVersion })
+								.where(($) => [$.orgId.eq(orgId), $.flowId.eq(flow.id)]),
+						),
+					)
+					const runner = yield* AlertFlowRunner
+					yield* runner.runTick
+					const failed = yield* database.execute((db) =>
+						db.run(
+							PG.update(Investigations)
+								.set({ status: "failed" })
+								.where(($) => [$.orgId.eq(orgId)])
+								.returning("id"),
+						),
+					)
+					assert.lengthOf(failed, 1)
+					yield* minute
+					const sent = Effect.map(runSteps, (steps) =>
+						Arr.some(steps, (step) => step.nodeId === "tell" && step.outcome === "sent"),
+					)
+					assert.strictEqual(yield* sent, engineVersion === 2)
+					if (engineVersion === 1) {
+						yield* minutes(10)
+						assert.isTrue(yield* sent)
+					}
+				}).pipe(Effect.provide(setup(state, undefined, stubChatSessions())))
+			},
+		)
+	}
+
 	it.effect(
 		"a tick whose run write fails after starting an investigation leaves the next tick polling it",
 		() => {
