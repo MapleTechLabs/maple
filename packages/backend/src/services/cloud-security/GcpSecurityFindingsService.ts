@@ -191,6 +191,8 @@ export class GcpSecurityFindingsService extends Context.Service<
 						readStartedAt,
 					)
 				: 0
+			// A failed cleanup must leave the poll due, even when push delivery is healthy.
+			yield* store.pruneClosed(feed, now - CLOSED_FINDING_RETENTION_MS)
 			const cursorAt = Arr.reduce(writes, 0, (max, write) => Math.max(max, write.providerUpdatedAt))
 			const recorded = yield* record(
 				"enabled",
@@ -198,7 +200,6 @@ export class GcpSecurityFindingsService extends Context.Service<
 				complete ? null : `Read the first ${MAX_PAGES} pages only.`,
 			)
 			if (!recorded) return null
-			yield* store.pruneClosed(row.orgId, now - CLOSED_FINDING_RETENTION_MS)
 			yield* Effect.annotateCurrentSpan({
 				"maple.cloud_security.findings": writes.length,
 				"maple.cloud_security.resolved": resolved,

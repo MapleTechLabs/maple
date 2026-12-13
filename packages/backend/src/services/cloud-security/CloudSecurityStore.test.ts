@@ -304,7 +304,11 @@ describe("CloudSecurityStore", () => {
 				[["aws", "Refreshed"]],
 			)
 			yield* gcp.update(orgId, connector.id, { securityEnabled: true })
+			const closed = { ...scc, findingId: "never-opened", status: "resolved" as const }
+			assert.isFalse(yield* store.upsertFindings([closed], 3))
+			assert.isTrue(yield* store.upsertFindings([{ ...closed, securityGeneration: 1 }], 3))
 			const fresh = { ...scc, securityGeneration: 1, title: "Fresh" }
+			assert.isFalse(yield* store.upsertFindings([fresh, closed], 3))
 			// A stale copy of the same finding cannot displace the new one, even in one batch.
 			assert.isFalse(yield* store.upsertFindings([fresh, scc], 3))
 			assert.isTrue(yield* store.recordServiceState({ ...state, securityGeneration: 1, checkedAt: 3 }))
@@ -321,6 +325,11 @@ describe("CloudSecurityStore", () => {
 				Arr.map(active.rows, (row) => row.title),
 				["Fresh"],
 			)
+			const currentFeed = { ...feed, securityGeneration: 1 }
+			yield* store.upsertFindings([{ ...fresh, findingId: "to-prune" }], 4)
+			assert.strictEqual(yield* store.resolve(currentFeed, { only: ["to-prune"] }, 5), 1)
+			assert.strictEqual(yield* store.pruneClosed(feed, 6), 0)
+			assert.strictEqual(yield* store.pruneClosed(currentFeed, 6), 1)
 			yield* gcp.delete(orgId, connector.id)
 			assert.deepStrictEqual(yield* store.serviceStates(orgId, connector.id), [])
 			const rows = yield* Effect.promise(() =>

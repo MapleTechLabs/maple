@@ -13,6 +13,7 @@ import {
 } from "effect"
 import { TestClock } from "effect/testing"
 import { FetchHttpClient } from "effect/http"
+import { IntegrationsPersistenceError } from "@maple/domain/http"
 import { GcpConnectorId, GcpProjectId, OrgId } from "@maple/primitives"
 import { EnvTestLive } from "@maple/backend/testing/env-test-support"
 import {
@@ -310,6 +311,35 @@ describe("GcpSecurityFindingsService", () => {
 			}).pipe(Effect.provide(world(testDb, fetch)))
 		},
 	)
+
+	it.effect("retries a pushed feed on the next tick when cleanup fails", () => {
+		const testDb = createTestDb(trackedDbs)
+		const calls: Calls = { impersonated: [], listed: [] }
+		const fetch = stubFetch(calls, () => json({}))
+		return Effect.gen(function* () {
+			yield* TestClock.setTime(NOW)
+			yield* insertConnector(testDb)
+			const service = yield* GcpSecurityFindingsService
+			yield* service.pollAll
+			const events = yield* GcpSecurityEventsService
+			const receipt = yield* events.accept(CONNECTOR, GOOD_TOKEN, JSON.stringify(sccResult("pushed")))
+			assert.strictEqual(receipt.outcome, "stored")
+			yield* TestClock.adjust("30 minutes")
+			const failing = yield* GcpSecurityFindingsService.make.pipe(
+				Effect.updateService(CloudSecurityStore, (store) => ({
+					...store,
+					pruneClosed: () =>
+						Effect.fail(new IntegrationsPersistenceError({ message: "cleanup failed" })),
+				})),
+			)
+			assert.strictEqual((yield* failing.pollAll).failedConnectors, 1)
+			const [state] = yield* (yield* CloudSecurityStore).orgServiceStates(ORG)
+			assert.strictEqual(state?.checkedAt, NOW)
+			yield* TestClock.adjust("5 minutes")
+			assert.strictEqual((yield* service.pollAll).connectors, 1)
+			assert.lengthOf(calls.listed, 3)
+		}).pipe(Effect.provide(world(testDb, fetch)))
+	})
 
 	it.effect("records a refused read as denied and stores nothing", () => {
 		const testDb = createTestDb(trackedDbs)

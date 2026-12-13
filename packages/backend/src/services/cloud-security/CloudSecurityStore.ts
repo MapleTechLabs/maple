@@ -258,7 +258,7 @@ const failsCompliance = ($: PG.ColumnAccessor<typeof CloudSecurityFindings.colum
 	PG.or($.complianceStatus.eq("FAILED"), PG.and($.complianceStatus.isNull(), $.status.eq("active")))
 
 export interface CloudSecurityStoreApi {
-	/** False if any writes belonged to an expired GCP security generation. */
+	/** False if any submitted GCP generation expired, even when all its findings were filtered out. */
 	readonly upsertFindings: (
 		rows: ReadonlyArray<CloudFindingWrite>,
 		syncedAt: number,
@@ -324,9 +324,9 @@ export interface CloudSecurityStoreApi {
 		},
 		IntegrationsPersistenceError
 	>
-	/** Deletes the org's findings closed (as Maple first saw them closed) before `beforeMs`. */
+	/** Deletes findings closed before `beforeMs` across the org, guarding GCP polls by generation. */
 	readonly pruneClosed: (
-		orgId: OrgId,
+		owner: OrgId | CloudFeedRef,
 		beforeMs: number,
 	) => Effect.Effect<number, IntegrationsPersistenceError>
 	/**
@@ -529,7 +529,18 @@ export class CloudSecurityStore extends Context.Service<CloudSecurityStore, Clou
 						),
 					),
 				)
-				return Arr.every(accepted, (result) => result !== null)
+				if (Arr.some(accepted, (result) => result === null)) return false
+				if (kept.length === unique.length) return true
+				// A first-seen closed finding can leave its generation with no INSERT to guard.
+				const unchecked = new Map<string, CloudFindingWrite>()
+				Arr.forEach(unique, (row) => {
+					if (row.provider === "gcp") unchecked.set(connectionKey(row), row)
+				})
+				Arr.forEach(kept, (row) => unchecked.delete(connectionKey(row)))
+				const checks = yield* Effect.forEach(unchecked.values(), (row) =>
+					writeForConnection(row, () => Effect.void),
+				)
+				return Arr.every(checks, (result) => result !== null)
 			})
 
 			const recordServiceState = Effect.fn("CloudSecurityStore.recordServiceState")(function* (
@@ -682,10 +693,11 @@ export class CloudSecurityStore extends Context.Service<CloudSecurityStore, Clou
 			})
 
 			const pruneClosed = Effect.fn("CloudSecurityStore.pruneClosed")(function* (
-				orgId: OrgId,
+				owner: OrgId | CloudFeedRef,
 				beforeMs: number,
 			) {
-				const deleted = yield* dbExecute((db) =>
+				const orgId = typeof owner === "string" ? owner : owner.orgId
+				const remove = (db: MapleDb) =>
 					db.run(
 						PG.deleteFrom(CloudSecurityFindings)
 							.where(($) => [
@@ -711,9 +723,11 @@ export class CloudSecurityStore extends Context.Service<CloudSecurityStore, Clou
 								),
 							])
 							.returning(($) => ({ findingId: $.findingId })),
-					),
-				)
-				return deleted.length
+					)
+				const deleted = yield* typeof owner === "string"
+					? dbExecute(remove)
+					: writeForConnection(owner, remove)
+				return deleted?.length ?? 0
 			})
 
 			const backfillBatch = (orgId: OrgId) =>
