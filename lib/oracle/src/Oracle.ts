@@ -31,9 +31,12 @@ import {
 	Layer,
 	Number as Num,
 	Option,
+	Predicate,
 	Random,
 	Record as Rec,
+	RegExp as RegExpUtil,
 	Schema,
+	String as Str,
 } from "effect"
 import { TestClock, TestConsole } from "effect/testing"
 import { firstDifference, show, type Same } from "./Diff"
@@ -252,7 +255,10 @@ export const testLayer = <H, P, X, O, E, R, LE>(
 	)
 
 export interface TestInOptions<R> extends TestOptions {
-	/** A digest of the shared services, compared before and after each evaluation: drift fails the history. */
+	/**
+	 * A digest of the shared services, compared before and after each evaluation: drift fails the
+	 * history. Plain data (primitives, arrays, plain records), copied before the evaluation runs.
+	 */
 	readonly fingerprint?: Effect.Effect<unknown, never, R>
 }
 
@@ -314,13 +320,28 @@ export const shared =
 		fingerprint === undefined
 			? isolated(definition)(history)
 			: Effect.gen(function* () {
-					const before = yield* fingerprint
+					// A copy, so a fingerprint the evaluation changes in place still shows the drift.
+					const current = yield* fingerprint
+					const before = snapshot(current)
 					const evaluation = yield* isolated(definition)(history)
 					const after = yield* fingerprint
 					return {
 						...evaluation,
 						verdict: Option.orElse(evaluation.verdict, () =>
-							differs("fingerprint drift: the shared services", after, before),
+							Option.match(before, {
+								onNone: () =>
+									Option.some(
+										new Violation({
+											label: "fingerprint",
+											path: "",
+											actual: after,
+											expected:
+												"plain data (primitives, arrays, plain records) without cycles",
+										}),
+									),
+								onSome: (copy) =>
+									differs("fingerprint drift: the shared services", after, copy),
+							}),
 						),
 					}
 				})
@@ -459,6 +480,58 @@ export type Wiring<H, P, X, O, E, R, F, S> = (
 ) => (history: H) => Effect.Effect<Evaluation<P, X, O>, F, S>
 
 /**
+ * A deep copy of the arrays and plain records `Diff` walks, for comparing a value before and after a
+ * change made in place. None for a cycle or another object (class instance, Map, Date), which `Diff`
+ * compares by reference, so no copy could show its change. @internal
+ */
+// BOUNDARY: snapshots any observed value; `Diff` compares it as unknown.
+export const snapshot = (value: unknown): Option.Option<unknown> => copyOf(value, new Set())
+
+const copyOf = (value: unknown, ancestors: ReadonlySet<object>): Option.Option<unknown> => {
+	if (!Predicate.isObjectOrArray(value)) return Option.some(value)
+	if (ancestors.has(value)) return Option.none()
+	const within = new Set([...ancestors, value])
+	if (Arr.isArray(value)) return Option.all(Arr.map(value, (v) => copyOf(v, within)))
+	return Object.getPrototypeOf(value) === Object.prototype
+		? Option.all(Rec.map(value, (v) => copyOf(v, within)))
+		: Option.none()
+}
+
+/** An object literal: no class prototype and no symbol keys, which JSON would drop. */
+const isPlainRecord = (value: unknown): value is Readonly<Record<string, unknown>> => {
+	if (!Predicate.isObject(value) || Object.getOwnPropertySymbols(value).length > 0) return false
+	const proto: unknown = Object.getPrototypeOf(value)
+	return proto === Object.prototype || proto === null
+}
+
+/** A dense array with no extra properties: JSON writes a hole as null and drops anything else. */
+const isDenseArray = (value: ReadonlyArray<unknown>): boolean =>
+	Object.getPrototypeOf(value) === Array.prototype &&
+	Object.getOwnPropertySymbols(value).length === 0 &&
+	// Own names are the indices and `length`, so any extra property makes one too many.
+	Object.getOwnPropertyNames(value).length === Num.increment(value.length) &&
+	Arr.every(Arr.fromIterable(value.keys()), (i) => i in value)
+
+/**
+ * True when JSON gives back exactly this value: no -0, NaN, infinity, undefined, class instance,
+ * sparse array or cycle. @internal
+ */
+export const survivesJson = (value: unknown): boolean => jsonSafe(value, new Set())
+
+const jsonSafe = (value: unknown, ancestors: ReadonlySet<object>): boolean => {
+	if (value === null || Predicate.isString(value) || Predicate.isBoolean(value)) return true
+	if (Predicate.isNumber(value)) return Number.isFinite(value) && !Object.is(value, -0)
+	if (!Predicate.isObjectOrArray(value) || ancestors.has(value)) return false
+	const within = new Set([...ancestors, value])
+	return Arr.isArray(value)
+		? isDenseArray(value) && Arr.every(value, (v) => jsonSafe(v, within))
+		: isPlainRecord(value) && Arr.every(Rec.values(value), (v) => jsonSafe(v, within))
+}
+
+/** A shell-quoted Vitest `-t` pattern that matches `name` literally. */
+const testNamePattern = (name: string): string => `'${Str.replaceAll("'", "'\\''")(RegExpUtil.escape(name))}'`
+
+/**
  * Every test of a law's suite, as data: `register` hands them to Vitest, meta-tests run them directly.
  * `wire` evaluates one history of the law, or of the law with a mutant's `run`. @internal
  */
@@ -541,9 +614,15 @@ export const cases = <H, P, X, O, E, R, F, S>(
 				Arbitrary.formatCheckFailure(result) ?? result._tag,
 				...(result._tag === "Falsified"
 					? [
-							`Reproduce: ORACLE_REPLAY='${result.replay}' with -t '${id} generated: seed', or Oracle.test(law, { replay }).`,
-							`Keep it: add this entry to ${Option.getOrElse(corpus, () => `${id}.oracle-regressions.json`)}:`,
-							corpusEntry(`${heading}, shrunk`, result.shrunkInput),
+							`Reproduce: ORACLE_REPLAY='${result.replay}' with -t ${testNamePattern(`${id} generated: seed`)}, or Oracle.test(law, { replay }).`,
+							...(survivesJson(result.shrunkInput)
+								? [
+										`Keep it: add this entry to ${Option.getOrElse(corpus, () => `${id}.oracle-regressions.json`)}:`,
+										corpusEntry(`${heading}, shrunk`, result.shrunkInput),
+									]
+								: [
+										"No corpus entry: JSON would change this history (-0, NaN, an infinity, undefined, a class instance, a sparse array or a cycle), so keep it as a constructed history or by its replay token.",
+									]),
 						]
 					: []),
 			],
@@ -631,14 +710,17 @@ export const cases = <H, P, X, O, E, R, F, S>(
 			),
 		)
 	/** A built edge planted into sampled bases, checked so a failure shrinks its base. */
-	const onBases = (edge: Constructed<H> & { readonly build: (base: H) => H }, runSeed: number) =>
-		Effect.flatMap(
+	const onBases = (edge: Constructed<H> & { readonly build: (base: H) => H }, runSeed: number) => {
+		const bases = histories.bases ?? DEFAULT_BASES
+		// The checker refuses zero runs, and zero bases asks for none.
+		if (bases === 0) return Effect.void
+		return Effect.flatMap(
 			Arbitrary.checkEffect(Arbitrary.map(histories.arbitrary, edge.build), edgeHolds(edge), {
-				runs: histories.bases ?? DEFAULT_BASES,
+				runs: bases,
 				seed: runSeed,
 			}),
 			(result) =>
-				result._tag === "Passed" || (histories.bases ?? DEFAULT_BASES) === 0
+				result._tag === "Passed"
 					? Effect.void
 					: Effect.fail(
 							failure(
@@ -652,6 +734,7 @@ export const cases = <H, P, X, O, E, R, F, S>(
 							),
 						),
 		)
+	}
 
 	/** A planted wrong `run`, on the law's own runs and fixed seed (never `ORACLE_*`), so it is a fixed proof. */
 	const mutantCase = (mutant: Mutant<P, O, E, R>): Case<S> => {
@@ -849,17 +932,15 @@ export const cases = <H, P, X, O, E, R, F, S>(
 						`calibration history "${calibration.history}" already breaks the law: ${verdict.value.message}`,
 					)
 				}
-				// A snapshot, so a corruption made in place still counts as a change.
-				const before = Option.getOrElse(
-					Option.liftThrowable(structuredClone<O>)(observed),
-					() => observed,
-				)
+				// A copy, so a corruption made in place still counts as a change. With no faithful copy
+				// (a class instance, a cycle) the check alone judges the corruption.
+				const before = snapshot(observed)
 				const corrupted = yield* Effect.try({
 					try: () => calibration.corrupt(observed, plan),
 					catch: (e) =>
 						failure(`calibration "${calibration.name}": corrupt threw ${Formatter.format(e)}`),
 				})
-				if (Option.isNone(firstDifference(corrupted, before))) {
+				if (Option.exists(before, (copy) => Option.isNone(firstDifference(corrupted, copy)))) {
 					return yield* failure(
 						`ineffective calibration "${calibration.name}": corrupt returned a value equal to the observation, so it plants no wrong answer`,
 					)

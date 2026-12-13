@@ -3,10 +3,20 @@
  * advice its message promises. Cases run directly (`Oracle.cases`), not through Vitest registration.
  */
 import { assert, describe, it } from "@effect/vitest"
-import { mkdtempSync, writeFileSync } from "node:fs"
+import { mkdtempSync, readFileSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
-import { Array as Arr, Clock, ConfigProvider, Context, Effect, Layer, Option, Ref } from "effect"
+import {
+	Array as Arr,
+	Clock,
+	ConfigProvider,
+	Context,
+	Effect,
+	Layer,
+	Option,
+	Ref,
+	String as Str,
+} from "effect"
 import { TestClock } from "effect/testing"
 import * as Gen from "./Gen"
 import * as Oracle from "./Oracle"
@@ -172,6 +182,43 @@ describe("Oracle runner", () => {
 		),
 	)
 
+	it.effect("a corruption in place of an observation structuredClone refuses is still judged", () =>
+		passing(
+			plain({
+				...basics,
+				histories: ints,
+				resolve: identity,
+				run: (n: number) => Effect.sync(() => ({ value: n * 2, f: () => 0 })),
+				model: (n: number) => n * 2,
+				check: (_n: number, observed: { value: number }, expected: number) =>
+					Oracle.differs("double", observed.value, expected),
+				calibrations: [
+					{
+						name: "bumped",
+						history: "zero",
+						corrupt: (o: { value: number; f: () => number }) => {
+							o.value += 1
+							return o
+						},
+					},
+				],
+			}),
+			"calibration: bumped",
+		),
+	)
+
+	it("snapshot copies arrays and plain records, and refuses what it cannot copy faithfully", () => {
+		const live = { rows: [{ n: 1 }], f: identity }
+		const copy = Option.getOrThrow(Oracle.snapshot(live))
+		live.rows[0] = { n: 2 }
+		assert.deepStrictEqual(copy, { rows: [{ n: 1 }], f: identity })
+		const cyclic: Record<string, unknown> = {}
+		cyclic["self"] = cyclic
+		Arr.forEach([cyclic, new Map(), [new Set([1])]], (v, i) =>
+			assert.isTrue(Option.isNone(Oracle.snapshot(v)), `refused[${i}]`),
+		)
+	})
+
 	it.effect("a calibration label names the check that must reject", () =>
 		Effect.gen(function* () {
 			const message = yield* failing(
@@ -260,25 +307,31 @@ describe("Oracle reach", () => {
 describe("Oracle sampled bases", () => {
 	it.effect("a built edge failing on a sampled base shrinks and shows the seed", () =>
 		Effect.gen(function* () {
-			const law = Oracle.law({
-				...throwing,
-				histories: {
-					...ints,
-					base: 0,
-					constructed: [{ name: "shifted", build: (n: number) => n }],
-				},
-				run: (n: number) =>
-					Effect.sync(() => {
-						if (n >= 1) throw new Error(`boom at ${n}`)
-						return n * 2
-					}),
-				calibrations: [{ name: "off by one", history: "shifted", corrupt: (o: number) => o + 1 }],
-			})
+			// 3 is the default count of sampled bases.
+			const shifted = (bases = 3) =>
+				Oracle.law({
+					...throwing,
+					histories: {
+						...ints,
+						base: 0,
+						bases,
+						constructed: [{ name: "shifted", build: (n: number) => n }],
+					},
+					run: (n: number) =>
+						Effect.sync(() => {
+							if (n >= 1) throw new Error(`boom at ${n}`)
+							return n * 2
+						}),
+					calibrations: [{ name: "off by one", history: "shifted", corrupt: (o: number) => o + 1 }],
+				})
+			const law = shifted()
 			yield* passing(plain(law), "constructed: shifted")
 			const message = yield* failing(plain(law), "constructed: shifted, on sampled bases")
 			assert.include(message, "on sampled bases, seed 1")
 			assert.include(message, "Shrunk input: 1")
 			assert.include(message, "boom at 1")
+			// Zero bases asks for no sampled base, where the checker would refuse zero runs.
+			yield* passing(plain(shifted(0)), "constructed: shifted, on sampled bases")
 		}),
 	)
 })
@@ -329,7 +382,46 @@ describe("Oracle isolation", () => {
 			)
 		}),
 	)
+
+	it.effect("a fingerprint changed in place still shows the drift", () =>
+		Effect.gen(function* () {
+			const rows: Array<number> = []
+			const leaky = Oracle.law({
+				...doubling,
+				run: (n: number) =>
+					Effect.sync(() => {
+						rows.push(n)
+						return n * 2
+					}),
+			})
+			// The same live array before and after: only a copy taken first can see the push.
+			const message = yield* failing(
+				Oracle.cases(leaky, (d) => Oracle.shared(d, Effect.succeed(rows)), NO_CORPUS),
+				"generated: seed 1",
+			)
+			assert.include(message, "fingerprint drift")
+			const opaque = yield* failing(
+				Oracle.cases(
+					doubling,
+					(d) =>
+						Oracle.shared(
+							d,
+							Effect.sync(() => new Map()),
+						),
+					NO_CORPUS,
+				),
+				"generated: seed 1",
+			)
+			assert.include(opaque, "plain data")
+		}),
+	)
 })
+
+/** A history that holds itself, which JSON cannot write. */
+interface Cyclic {
+	readonly n: number
+	self?: Cyclic
+}
 
 describe("Oracle regression corpus", () => {
 	it.effect("entries replay first as constructed tests", () =>
@@ -347,6 +439,84 @@ describe("Oracle regression corpus", () => {
 			const message = yield* failing(all, "regression: eleven")
 			assert.include(message, "boom at 11")
 			yield* passing(all, "regression: three")
+		}),
+	)
+
+	it.effect("a history JSON would change gets no corpus entry, and the replay selector is literal", () =>
+		Effect.gen(function* () {
+			const nan = Oracle.law({
+				...doubling,
+				id: "meta (it's NaN)",
+				histories: { ...ints, arbitrary: Gen.pick([Number.NaN]) },
+				run: (n: number) =>
+					Effect.sync(() => {
+						if (Number.isNaN(n)) throw new Error("NaN in")
+						return n * 2
+					}),
+			})
+			const message = yield* failing(plain(nan), "generated: seed 1")
+			assert.include(message, "No corpus entry")
+			assert.notInclude(message, "Keep it")
+			const quoted = Option.getOrThrow(
+				Option.fromNullishOr(/-t ('(?:[^']|'\\'')*')/.exec(message)?.[1]),
+			)
+			const pattern = Str.replaceAll("'\\''", "'")(Str.slice(1, -1)(quoted))
+			assert.isTrue(new RegExp(pattern).test("Oracle > meta (it's NaN) generated: seed 1"))
+		}),
+	)
+
+	it("survivesJson accepts exactly what JSON gives back", () => {
+		Arr.forEach([0, 1.5, "a", true, null, [1, { a: [null] }], { b: "c" }], (v) =>
+			assert.isTrue(Oracle.survivesJson(v), JSON.stringify(v)),
+		)
+		const shared = { a: 1 }
+		assert.isTrue(Oracle.survivesJson([shared, shared]), "a shared, acyclic member")
+		const sparse: Array<number> = []
+		sparse[1] = 1
+		const extra = Object.assign([1], { note: "x" })
+		const cyclic: Record<string, unknown> = {}
+		cyclic["self"] = cyclic
+		const lossy = [
+			-0,
+			Number.NaN,
+			Infinity,
+			undefined,
+			[undefined],
+			{ a: -0 },
+			new Map(),
+			1n,
+			sparse,
+			extra,
+			cyclic,
+		]
+		Arr.forEach(lossy, (v, i) => assert.isFalse(Oracle.survivesJson(v), `lossy[${i}]`))
+	})
+
+	it.effect("a cyclic failing history keeps its report and replay token, with no corpus entry", () =>
+		Effect.gen(function* () {
+			const cyclicOf = (n: number): Cyclic => {
+				const h: Cyclic = { n }
+				h.self = h
+				return h
+			}
+			const law = Oracle.law({
+				...doubling,
+				histories: {
+					...ints,
+					arbitrary: Gen.map(Gen.int(0, 100), cyclicOf),
+					constructed: [{ name: "zero", history: cyclicOf(0) }],
+				},
+				resolve: (h: { n: number }) => h.n,
+				run: (n: number) =>
+					Effect.sync(() => {
+						if (n > 10) throw new Error(`boom at ${n}`)
+						return n * 2
+					}),
+			})
+			const message = yield* failing(plain(law), "generated: seed 1")
+			assert.include(message, "boom at 11")
+			assert.include(message, "ORACLE_REPLAY=")
+			assert.include(message, "No corpus entry")
 		}),
 	)
 
@@ -488,18 +658,22 @@ describe("Oracle work bound", () => {
 			}),
 		work: { ratio: 1 },
 	})
-	const underMutant = <A, E>(effect: Effect.Effect<A, E>) =>
-		Effect.acquireUseRelease(
-			Effect.sync(() => {
-				ns.activeMutant = "1"
-				globalThis.__stryker__ = ns
-			}),
-			() => effect,
-			() =>
+	const withStryker =
+		(activeMutant: string | undefined) =>
+		<A, E>(effect: Effect.Effect<A, E>) =>
+			Effect.acquireUseRelease(
 				Effect.sync(() => {
-					globalThis.__stryker__ = undefined
+					ns.activeMutant = activeMutant
+					globalThis.__stryker__ = ns
 				}),
-		)
+				() => effect,
+				() =>
+					Effect.sync(() => {
+						globalThis.__stryker__ = undefined
+					}),
+			)
+	const underMutant = withStryker("1")
+	const asDryRun = withStryker(undefined)
 
 	it.effect(
 		"a mutant doing more work than the dry run fails, and a missing or malformed record fails closed",
@@ -526,5 +700,27 @@ describe("Oracle work bound", () => {
 				)
 				assert.include(missing, "work file is missing")
 			}),
+	)
+
+	it.effect("a key with a tab or newline records as one two-field line and reads back", () =>
+		Effect.gen(function* () {
+			const file = join(scratch, "work-keys.tsv")
+			writeFileSync(file, "")
+			const values = { MAPLE_ORACLE_WORK_FILE: file }
+			const name = "a\tb\nc"
+			const all = plain(
+				Oracle.law({
+					...working,
+					histories: { ...ints, runs: 3, constructed: [{ name, history: 0 }] },
+					calibrations: [{ name: "off by one", history: name, corrupt: (o: number) => o + 1 }],
+				}),
+			)
+			// The dry run reads `currentTestId` three times per site, a mutant run once.
+			sites = 15
+			yield* asDryRun(passing(all, `constructed: ${name}`, values))
+			assert.strictEqual(readFileSync(file, "utf8"), "meta-work > constructed: a%09b%0Ac\t5\n")
+			sites = 5
+			yield* underMutant(passing(all, `constructed: ${name}`, values))
+		}),
 	)
 })

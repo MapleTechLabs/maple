@@ -4,7 +4,7 @@ import * as Policy from "@maple/domain/policy"
 // and every bucket and group must equal a plain TypeScript reference of "reduce each series in
 // time, then combine the series of a group".
 //
-// The world is random per run; replay one with METRICS_FUZZ_SEED=<the seed in the law's name>.
+// The world is random per run; replay one with METRICS_FUZZ_SEED=<the world seed in the failure>.
 // A failing query prints its own seed and replay token (see @maple/oracle's README).
 
 import { assert, describe, layer } from "@effect/vitest"
@@ -551,7 +551,7 @@ interface ObservedSeries {
 }
 
 const timeseries = Oracle.law({
-	id: `metrics-timeseries (world seed ${WORLD_SEED})`,
+	id: "metrics-timeseries",
 	statement:
 		"For every metrics timeseries query over gauges or counters, each bucket holds, per group, the series reduced in time (counters as reset-aware increases, rate per covered second) and then combined across the group's series; a series limit keeps the groups with the highest peaks.",
 	authority: "The metrics builder's two-stage aggregation (packages/query-engine) and its docs",
@@ -689,7 +689,7 @@ const leftOutAbove = (rows: ObservedBreakdown["rows"], groups: Readonly<Record<s
 }
 
 const breakdown = Oracle.law({
-	id: `metrics-breakdown (world seed ${WORLD_SEED})`,
+	id: "metrics-breakdown",
 	statement:
 		"For every metrics breakdown over gauges or counters, the response holds the top `limit` groups of the window, each the series reduced over the half-open window (counters against a sample up to 600 s back) and combined across the group; a group with an empty label is left out.",
 	authority: "The metrics breakdown builder (packages/query-engine) and its docs",
@@ -811,9 +811,13 @@ const breakdown = Oracle.law({
 })
 
 describe.skipIf(!clickhouseE2eEnabled)("metrics aggregation oracle", () => {
-	// One seeded warehouse for both laws: the migrations dominate the suite's time.
-	layer(warehouseLayer, { timeout: 240_000 })("on one seeded warehouse", (it) => {
-		Oracle.testIn(it, timeseries, { timeout: 240_000 })
-		Oracle.testIn(it, breakdown, { timeout: 240_000 })
-	})
+	// One seeded warehouse for both laws: the migrations dominate the suite's time. The block
+	// name carries the world seed, so every failure (calibrations too) can be replayed.
+	layer(warehouseLayer, { timeout: 240_000 })(
+		`on a warehouse seeded with METRICS_FUZZ_SEED=${WORLD_SEED}`,
+		(it) => {
+			Oracle.testIn(it, timeseries, { timeout: 240_000 })
+			Oracle.testIn(it, breakdown, { timeout: 240_000 })
+		},
+	)
 })

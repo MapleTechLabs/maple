@@ -579,12 +579,14 @@
 			"rules": { "maple/no-weakened-oracle": "error" }
 		},
 		// A model says what the law owes on its own: it may borrow types, never the code under test.
+		// This replaces the root rule's options, so the root `paths` are repeated here.
 		{
 			"files": ["**/*.oracle-model.ts"],
 			"rules": {
 				"no-restricted-imports": [
 					"error",
 					{
+						"paths": [{ "name": "zod", "message": "Use Effect Schema." }],
 						"patterns": [
 							{
 								"group": ["./**", "../**", "!**/*.oracle-model"],

@@ -30,6 +30,8 @@ jobs:
                   ORACLE_RUNS: ${{ inputs.runs || '10x' }}
                   # Same zone as the CI test lanes, so zone-less timestamps fail here too.
                   TZ: Asia/Kathmandu
+              # GitHub's bash runs with pipefail, so a failing vitest is not masked by tee.
+              shell: bash
               run: |
                   out="$RUNNER_TEMP/oracle-soak"
                   mkdir -p "$out"

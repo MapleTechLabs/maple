@@ -894,7 +894,6 @@ const histories = {
 	seed: 1,
 	bases: 2,
 	states: STATES,
-	// Generated trees miss these on some or all seeds; only their constructed edges reach them.
 	// Generated trees still reach these only now and then; their constructed edges reach them.
 	constructedOnly: [
 		"@ time past 2^51 ms",

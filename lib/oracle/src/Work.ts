@@ -22,6 +22,7 @@ import {
 	Effect,
 	Number as Num,
 	Option,
+	pipe,
 	Record as Rec,
 	Schema,
 	String as Str,
@@ -78,7 +79,17 @@ export class WorkBaselineError extends Schema.TaggedError<WorkBaselineError>()(
 
 const COUNT = /^\d+(\.\d+)?$/
 
-/** The dry run's record: one `key<TAB>work` line per judged test, the last line per key winning. */
+/** A key as the work file writes it: `%`, tab, CR and newline percent-encoded, so a line stays two fields. */
+export const encodeKey = (key: string): string =>
+	pipe(
+		key,
+		Str.replaceAll("%", "%25"),
+		Str.replaceAll("\t", "%09"),
+		Str.replaceAll("\n", "%0A"),
+		Str.replaceAll("\r", "%0D"),
+	)
+
+/** The dry run's record: one `key<TAB>work` line per judged test (keys as `encodeKey` writes them), the last line per key winning. */
 export const parseBaselines = (
 	text: string,
 ): Effect.Effect<Readonly<Record<string, number>>, WorkBaselineError> =>
@@ -110,7 +121,7 @@ export const parseBaselines = (
 const baselineOf = (path: string, key: string): Effect.Effect<number, WorkBaselineError> =>
 	existsSync(path)
 		? Effect.flatMap(parseBaselines(readFileSync(path, "utf8")), (all) =>
-				Effect.fromOption(Rec.get(all, key)).pipe(
+				Effect.fromOption(Rec.get(all, encodeKey(key))).pipe(
 					Effect.mapError(
 						() => new WorkBaselineError({ message: `the dry run recorded no work for "${key}"` }),
 					),
@@ -147,7 +158,7 @@ export const bounded = <A, E, R>(
 			return Effect.flatMap(effect, (a) => {
 				const work = evaluations(ns, dry) - start
 				if (dry) {
-					appendFileSync(path.value, `${key}\t${work}\n`)
+					appendFileSync(path.value, `${encodeKey(key)}\t${work}\n`)
 					return Effect.succeed([a, { _tag: "Recorded", work }] as const)
 				}
 				return Effect.map(baselineOf(path.value, key), (baseline): readonly [A, Judgement] => [
