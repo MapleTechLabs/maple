@@ -759,7 +759,7 @@ const attributeFilterParamFields = {
 	key: Schema.String,
 	value: Schema.String,
 	// Inside a JSON param: an unset key is absent, never undefined.
-	matchMode: Schema.optionalKey(Schema.Literals(["contains", "exists", "gt", "gte", "lt", "lte"])),
+	matchMode: Schema.optionalKey(Schema.Literals(["contains", "has", "exists", "gt", "gte", "lt", "lte"])),
 	negated: Schema.optionalKey(Schema.Union([Schema.Boolean, BooleanFromStringParam])),
 }
 
@@ -779,6 +779,8 @@ export const LogsSearch = Schema.Struct({
 	excludedSeverities: OptionalStringArrayParam,
 	excludedDeploymentEnvs: OptionalStringArrayParam,
 	excludedNamespaces: OptionalStringArrayParam,
+	/** A severity floor: only logs whose severity number is this or above. */
+	minSeverity: NumberParam,
 	attrs: OptionalStringArrayParam,
 	/** The advanced filter's clause; the facet params it sets are synced into their own params. */
 	whereClause: StringParam,

@@ -8,7 +8,7 @@ import {
 	type AlertSignalType,
 	type OrgId,
 } from "@maple/domain/http"
-import { DateTime, Clock, Context, Effect, Layer, Option, Schema, Array as Arr } from "effect"
+import { DateTime, Context, Effect, Layer, Option, Schema, Array as Arr } from "effect"
 import { HttpClient } from "effect/http"
 import { dispatchDelivery as dispatchDeliveryImpl } from "./delivery/dispatch"
 import type { DispatchContext } from "./delivery/context"
@@ -59,6 +59,11 @@ export interface NotificationRequest {
 	readonly value: number | null
 	readonly sampleCount: number | null
 	readonly linkUrl: string
+	/**
+	 * Epoch ms fixed when the notification was queued, sent as `sentAt`: every attempt of one
+	 * `deliveryKey` then has the same body, which a receiver binding its idempotency key to the body needs.
+	 */
+	readonly occurredAtMs: number
 	/**
 	 * Triage-escalation extension: merged into the outbound JSON payload (and
 	 * flips its eventType to "escalation") so a customer's agent/webhook gets
@@ -169,7 +174,6 @@ const make: Effect.Effect<
 		const linkUrl = rebaseAppUrl(request.linkUrl, env.MAPLE_APP_BASE_URL, links.baseUrl)
 		// Every request here is an error issue or its escalation, which no alert incident or rule page has.
 		const chatUrl = linkUrl
-		const sentAtMs = yield* Clock.currentTimeMillis
 		const payloadJson = yield* encodeJson({
 			eventType: request.escalation ? "escalation" : request.eventType,
 			...(request.escalation ? { escalation: request.escalation } : undefined),
@@ -193,7 +197,7 @@ const make: Effect.Effect<
 			},
 			linkUrl,
 			chatUrl,
-			sentAt: DateTime.formatIso(DateTime.makeUnsafe(sentAtMs)),
+			sentAt: DateTime.formatIso(DateTime.makeUnsafe(request.occurredAtMs)),
 		}).pipe(
 			Effect.mapError(
 				(cause) =>

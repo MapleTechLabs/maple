@@ -8,6 +8,7 @@
 	},
 	"dependencies": {
 		"@alchemy.run/cloudflare": "catalog:alchemy",
+		"@effect/platform-cloudflare": "catalog:effect",
 		"@maple/backend": "workspace:*",
 		"@maple/chat-platform": "workspace:*",
 		"@maple/infra": "workspace:*",

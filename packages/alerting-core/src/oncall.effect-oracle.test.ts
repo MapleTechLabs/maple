@@ -54,10 +54,18 @@
  * `rangeLimitMs`, which no caller passes it; the 5,000-shift cap is reached only by a one-hour
  * rotation over 220 days. `absentParticipants` is not owned here.
  */
-import { Number as Num, Arbitrary, Array as Arr, Effect, Option, Schema, String as Str } from "effect"
+import { Arbitrary, Array as Arr, Effect, Number as Num, Option, Order, Schema, String as Str } from "effect"
 import { Gen, Oracle } from "@maple/oracle"
 import { OnCallOverride, OnCallScheduleConfig } from "@maple/domain/http/oncall-schedules"
-import { onCallAt, renderOnCall, uncoveredIntervals } from "./oncall"
+import {
+	ONCALL_LOOKAROUND_MS,
+	onCallAt,
+	renderOnCall,
+	uncoveredIntervals,
+	type Interval,
+	type OnCallOptions,
+	type OnCallShift,
+} from "./oncall"
 import {
 	DAY_MS,
 	expectedGaps,
@@ -132,15 +140,21 @@ const layerArbitrary: Arbitrary.Arbitrary<LayerHistory> = Arbitrary.all({
 	participants: Arbitrary.array(user, { minLength: 1, maxLength: 3 }),
 	kind: Gen.pick(["daily", "weekly", "custom"]),
 	weekday: Gen.pick(WEEKDAYS),
-	handoff: Gen.oneOf(time, Arbitrary.all([Gen.pick([0, 1, 2, 3]), Gen.pick([0, 30])])),
+	// Hours where DST changes happen (Santiago's at midnight, so 23 too).
+	handoff: Gen.oneOf(time, Arbitrary.all([Gen.pick([0, 1, 2, 3, 23]), Gen.pick([0, 30])])),
 	lengthHours: Gen.oneOf(Gen.pick([1, 5, 24, 25, 168, 336]), Gen.int(1, 336)),
 	startHours: Gen.int(-240, 240),
 	restrictions: Arbitrary.array(
-		Arbitrary.all({
-			weekdays: Gen.uniqueArray(Gen.pick(WEEKDAYS), { minLength: 1, maxLength: 7 }),
-			start: time,
-			end: time,
-		}),
+		// One window in six lasts a whole day (start = end).
+		Arbitrary.map(
+			Arbitrary.all({
+				weekdays: Gen.uniqueArray(Gen.pick(WEEKDAYS), { minLength: 1, maxLength: 7 }),
+				start: time,
+				end: time,
+				allDay: Gen.int(0, 5),
+			}),
+			(r) => ({ weekdays: r.weekdays, start: r.start, end: r.allDay === 0 ? r.start : r.end }),
+		),
 		{ maxLength: 2 },
 	),
 })
@@ -151,7 +165,7 @@ const overrideArbitrary: Arbitrary.Arbitrary<OverrideHistory> = Arbitrary.all({
 	lengthHours: Gen.oneOf(Gen.int(1, 72), Gen.int(72, 2160)),
 	createdAt: Gen.int(0, 3),
 })
-const arbitrary: Arbitrary.Arbitrary<History> = Arbitrary.all({
+const anyHistory: Arbitrary.Arbitrary<History> = Arbitrary.all({
 	zone: Gen.pick(ZONES),
 	base: Gen.pick(BASES),
 	layers: Arbitrary.array(layerArbitrary, { minLength: 1, maxLength: 3 }),
@@ -162,6 +176,97 @@ const arbitrary: Arbitrary.Arbitrary<History> = Arbitrary.all({
 	rangeLimitHours: Gen.option(Gen.int(1, 5280)),
 	atHours: Arbitrary.array(Gen.int(-480, 480), { minLength: 1, maxLength: 3 }),
 })
+
+// Each zone with a week holding its own DST change, and a wall time that change skips or repeats.
+const DST_WEEKS: ReadonlyArray<readonly [string, number, Time]> = [
+	["Europe/Berlin", SPRING_2026, [2, 30]],
+	["Europe/Berlin", AUTUMN_2026, [2, 30]],
+	["America/New_York", Date.UTC(2026, 2, 5), [2, 30]],
+	["America/New_York", Date.UTC(2026, 9, 29), [1, 30]],
+	["America/Santiago", Date.UTC(2026, 3, 2), [23, 30]],
+	["America/Santiago", Date.UTC(2026, 8, 3), [0, 30]],
+	["Australia/Lord_Howe", Date.UTC(2026, 3, 2), [1, 45]],
+	["Australia/Lord_Howe", Date.UTC(2026, 9, 1), [2, 15]],
+	["Pacific/Apia", Date.UTC(2011, 11, 26), [9, 0]],
+]
+
+/** A long override around the first instant, cut by a newer one more than the lookaround after it. */
+interface Cut {
+	readonly before: number
+	readonly length: number
+	readonly after: number
+	readonly span: number
+}
+const cutArbitrary: Arbitrary.Arbitrary<Cut> = Arbitrary.all({
+	before: Gen.int(0, 300),
+	length: Gen.int(1000, 2100),
+	after: Gen.int(370, 560),
+	span: Gen.int(1, 72),
+})
+
+/**
+ * Edges 0 to 2 put the first override's end on the range start, its start on the range end, or the
+ * first layer's start there; edge 3 plants a cut past the lookaround. Other edges keep the history.
+ */
+const snapToEdge = (h: History, edge: number, cut: Cut): History => {
+	const end = h.fromHours + h.spanHours
+	const at = h.atHours[0] ?? 0
+	const [first, ...rest] = h.overrides
+	if (edge === 0 && first !== undefined)
+		return {
+			...h,
+			overrides: [{ ...first, startHalfHours: 2 * (h.fromHours - first.lengthHours) }, ...rest],
+		}
+	if (edge === 1 && first !== undefined)
+		return { ...h, overrides: [{ ...first, startHalfHours: 2 * end }, ...rest] }
+	if (edge === 2)
+		return { ...h, layers: Arr.map(h.layers, (l, i) => (i === 0 ? { ...l, startHours: end } : l)) }
+	if (edge === 3)
+		return {
+			...h,
+			overrides: [
+				{
+					userId: "ben",
+					startHalfHours: 2 * (at - cut.before),
+					lengthHours: cut.length,
+					createdAt: 0,
+				},
+				{ userId: "cara", startHalfHours: 2 * (at + cut.after), lengthHours: cut.span, createdAt: 1 },
+				...Arr.take(h.overrides, 2),
+			],
+		}
+	return h
+}
+
+const inDstWeek = (
+	h: History,
+	[zone, base, handoff]: (typeof DST_WEEKS)[number],
+	onChange: boolean,
+): History => ({
+	...h,
+	zone,
+	base,
+	layers: onChange
+		? Arr.map(h.layers, (l, i) => (i === 0 ? { ...l, kind: "daily" as const, handoff } : l))
+		: h.layers,
+})
+
+const arbitrary: Arbitrary.Arbitrary<History> = Arbitrary.map(
+	Arbitrary.all({
+		history: anyHistory,
+		// One history in three moves to a DST week, so the other zones (the unknown one too) stay common.
+		dstWeek: Gen.weighted(
+			{ arbitrary: Arbitrary.Constant(null), weight: 2 },
+			{ arbitrary: Gen.pick(DST_WEEKS), weight: 1 },
+		),
+		// Half the DST-week histories hand the first layer off daily at the changing wall time.
+		onChange: Gen.boolean,
+		edge: Gen.int(0, 11),
+		cut: cutArbitrary,
+	}),
+	({ history, dstWeek, onChange, edge, cut }) =>
+		snapToEdge(dstWeek === null ? history : inDstWeek(history, dstWeek, onChange), edge, cut),
+)
 
 // ---- plan ----
 
@@ -248,31 +353,139 @@ interface Observed {
 	readonly onCallAt: ReadonlyArray<Outcome<{ readonly atMs: number; readonly shift: ModelShift | null }>>
 }
 
-/** Calls production as a caller does: no presence callback when nobody left, as self-hosted runs. */
-const run = (plan: Plan): Effect.Effect<Observed> => {
-	const presence =
-		plan.schedule.absent.length === 0
-			? {}
-			: { isPresent: (userId: string) => !Arr.contains(plan.schedule.absent, userId) }
-	const options =
-		plan.rangeLimitMs === undefined ? presence : { ...presence, rangeLimitMs: plan.rangeLimitMs }
-	return Effect.all({
-		render: attempt(() => {
-			const render = renderOnCall(plan.config, plan.overrides, plan.fromMs, plan.toMs, options)
-			return {
-				effective: Arr.map(render.effective, shiftData),
-				final: Arr.map(render.final, shiftData),
-				layers: Arr.map(render.layers, (layer) => Arr.map(layer, shiftData)),
-			}
-		}),
-		onCallAt: Effect.forEach(plan.instants, (atMs) =>
-			attempt(() => {
-				const shift = onCallAt(plan.config, plan.overrides, atMs, presence)
-				return { atMs, shift: shift === null ? null : shiftData(shift) }
-			}),
-		),
-	})
+/** The functions a law calls: production's, or a planted mutant's. */
+interface OnCallCode {
+	readonly renderOnCall: typeof renderOnCall
+	readonly onCallAt: typeof onCallAt
 }
+const production: OnCallCode = { renderOnCall, onCallAt }
+
+/** Calls the code as a caller does: no presence callback when nobody left, as self-hosted runs. */
+const runWith =
+	(code: OnCallCode) =>
+	(plan: Plan): Effect.Effect<Observed> => {
+		const presence =
+			plan.schedule.absent.length === 0
+				? {}
+				: { isPresent: (userId: string) => !Arr.contains(plan.schedule.absent, userId) }
+		const options =
+			plan.rangeLimitMs === undefined ? presence : { ...presence, rangeLimitMs: plan.rangeLimitMs }
+		return Effect.all({
+			render: attempt(() => {
+				const render = code.renderOnCall(plan.config, plan.overrides, plan.fromMs, plan.toMs, options)
+				return {
+					effective: Arr.map(render.effective, shiftData),
+					final: Arr.map(render.final, shiftData),
+					layers: Arr.map(render.layers, (layer) => Arr.map(layer, shiftData)),
+				}
+			}),
+			onCallAt: Effect.forEach(plan.instants, (atMs) =>
+				attempt(() => {
+					const shift = code.onCallAt(plan.config, plan.overrides, atMs, presence)
+					return { atMs, shift: shift === null ? null : shiftData(shift) }
+				}),
+			),
+		})
+	}
+
+const run = runWith(production)
+
+// ---- planted mutants: natural slips, wrapped around the real functions ----
+
+const mutant = (name: string, code: Partial<OnCallCode>) => ({
+	name,
+	run: runWith({ ...production, ...code }),
+})
+/** The options without the presence callback or the range limit. */
+const withoutPresence = (options: OnCallOptions | undefined): OnCallOptions => {
+	const { isPresent: _, ...rest } = options ?? {}
+	return rest
+}
+const withoutLimit = (options: OnCallOptions | undefined): OnCallOptions => {
+	const { rangeLimitMs: _, ...rest } = options ?? {}
+	return rest
+}
+
+/** Tied overrides broken by the lower id: ids reversed going in, and mapped back coming out. */
+const swappedTieBreak: typeof renderOnCall = (config, overrides, fromMs, toMs, options) => {
+	const ids = Arr.map(overrides, (o) => o.id)
+	const flip = (id: OnCallOverride["id"]) =>
+		Option.getOrElse(Arr.get(ids, ids.length - 1 - ids.indexOf(id)), () => id)
+	const render = renderOnCall(
+		config,
+		Arr.map(overrides, (o) => ({ ...o, id: flip(o.id) })),
+		fromMs,
+		toMs,
+		options,
+	)
+	const back = (s: OnCallShift): OnCallShift =>
+		s.source.kind === "override"
+			? { ...s, source: { kind: "override", overrideId: flip(s.source.overrideId) } }
+			: s
+	return {
+		layers: render.layers,
+		effective: Arr.map(render.effective, back),
+		final: Arr.map(render.final, back),
+	}
+}
+
+/** onCallAt as one render of the lookaround, clipped to it. */
+const naiveAt = (
+	config: OnCallScheduleConfig,
+	overrides: ReadonlyArray<OnCallOverride>,
+	atMs: number,
+	options: OnCallOptions | undefined,
+) =>
+	Arr.findFirst(
+		renderOnCall(config, overrides, atMs - ONCALL_LOOKAROUND_MS, atMs + ONCALL_LOOKAROUND_MS, {
+			...options,
+			rangeLimitMs: 2 * ONCALL_LOOKAROUND_MS,
+		}).effective,
+		(s) => s.startMs <= atMs && atMs < s.endMs,
+	)
+const clippedAt: typeof onCallAt = (config, overrides, atMs, options) =>
+	Option.getOrNull(naiveAt(config, overrides, atMs, options))
+/** The bug this oracle first caught: a long override cut at the lookaround takes its own bounds. */
+const ownBoundsAt: typeof onCallAt = (config, overrides, atMs, options) =>
+	Option.getOrNull(
+		Option.map(naiveAt(config, overrides, atMs, options), (s) => {
+			const source = s.source
+			const own =
+				source.kind === "override"
+					? Arr.findFirst(overrides, (o) => o.id === source.overrideId)
+					: Option.none()
+			const clipped =
+				s.startMs === atMs - ONCALL_LOOKAROUND_MS || s.endMs === atMs + ONCALL_LOOKAROUND_MS
+			return Option.match(
+				Option.filter(own, () => clipped),
+				{
+					onNone: () => s,
+					onSome: (o) => ({ ...s, startMs: o.startsAt, endMs: o.endsAt }),
+				},
+			)
+		}),
+	)
+
+/** uncoveredIntervals re-implemented with one slip. */
+const byStart = Order.mapInput(Order.Number, (i: Interval) => i.startMs)
+const gapsWith =
+	(slip: "keeps empty intervals" | "gap of zero length" | "assumes sorted input") =>
+	(shifts: ReadonlyArray<Interval>, fromMs: number, toMs: number): ReadonlyArray<Interval> => {
+		if (toMs <= fromMs) return []
+		const ordered = slip === "assumes sorted input" ? shifts : Arr.sort(shifts, byStart)
+		const { gaps, cursor } = Arr.reduce(
+			ordered,
+			{ gaps: Arr.empty<Interval>(), cursor: fromMs },
+			({ gaps, cursor }, shift) => {
+				const empty = slip !== "keeps empty intervals" && shift.endMs <= shift.startMs
+				if (shift.endMs <= cursor || shift.startMs >= toMs || empty) return { gaps, cursor }
+				const opens = slip === "gap of zero length" ? shift.startMs >= cursor : shift.startMs > cursor
+				const next = opens ? [...gaps, { startMs: cursor, endMs: shift.startMs }] : gaps
+				return { gaps: next, cursor: Num.max(cursor, shift.endMs) }
+			},
+		)
+		return cursor < toMs ? [...gaps, { startMs: cursor, endMs: toMs }] : gaps
+	}
 
 // ---- model and reach ----
 
@@ -565,8 +778,10 @@ const histories = {
 	constructed,
 	base,
 	bases: 2,
-	runs: 40,
+	runs: 100,
 	states: [...Arr.map(constructed, (c) => c.name), "nobody left"],
+	// 5,000 one-hour shifts need a 220-day range, too slow to generate often; its constructed edge reaches it.
+	constructedOnly: ["shift cap"],
 }
 
 const renderPart =
@@ -602,6 +817,27 @@ Oracle.test(
 		limits: "Seven zones around four DST weeks; up to three layers, four overrides and two restrictions per layer.",
 		owns: ["src/oncall.ts#renderOnCall"],
 		check: renderPart("effective"),
+		mutants: [
+			mutant("tied overrides broken by the lower id", { renderOnCall: swappedTieBreak }),
+			mutant("people who left still paged", {
+				renderOnCall: (config, overrides, fromMs, toMs, options) =>
+					renderOnCall(config, overrides, fromMs, toMs, withoutPresence(options)),
+			}),
+			mutant("an override that started before the range dropped", {
+				renderOnCall: (config, overrides, fromMs, toMs, options) =>
+					renderOnCall(
+						config,
+						Arr.filter(overrides, (o) => o.startsAt >= fromMs),
+						fromMs,
+						toMs,
+						options,
+					),
+			}),
+			mutant("the range limit ignored", {
+				renderOnCall: (config, overrides, fromMs, toMs, options) =>
+					renderOnCall(config, overrides, fromMs, toMs, withoutLimit(options)),
+			}),
+		],
 		calibrations: [
 			{
 				name: "a handoff one minute late",
@@ -625,6 +861,14 @@ Oracle.test(
 		limits: "As oncall-effective.",
 		owns: ["src/oncall.ts#renderOnCall"],
 		check: renderPart("final"),
+		mutants: [
+			mutant("final shifts never joined", {
+				renderOnCall: (config, overrides, fromMs, toMs, options) => {
+					const render = renderOnCall(config, overrides, fromMs, toMs, options)
+					return { ...render, final: render.effective }
+				},
+			}),
+		],
 		calibrations: [
 			{
 				name: "a final shift split in two",
@@ -656,6 +900,20 @@ Oracle.test(
 		limits: "As oncall-effective.",
 		owns: ["src/oncall.ts#renderOnCall"],
 		check: renderPart("layers"),
+		mutants: [
+			mutant("a layer's own view ignores its windows", {
+				renderOnCall: (config, overrides, fromMs, toMs, options) => ({
+					...renderOnCall(config, overrides, fromMs, toMs, options),
+					layers: renderOnCall(
+						{ ...config, layers: Arr.map(config.layers, (l) => ({ ...l, restrictions: [] })) },
+						overrides,
+						fromMs,
+						toMs,
+						options,
+					).layers,
+				}),
+			}),
+		],
 		calibrations: [
 			{
 				name: "a layer shift given to the wrong person",
@@ -684,6 +942,13 @@ Oracle.test(
 		owns: ["src/oncall.ts#onCallAt"],
 		check: (_plan, observed, expected) =>
 			Oracle.differs("onCallAt", observed.onCallAt, expected.onCallAt),
+		mutants: [
+			mutant("clipped to the lookaround", { onCallAt: clippedAt }),
+			mutant("a long override's own end", { onCallAt: ownBoundsAt }),
+			mutant("people who left still on call", {
+				onCallAt: (config, overrides, atMs) => onCallAt(config, overrides, atMs),
+			}),
+		],
 		calibrations: [
 			{
 				// The bug this oracle first caught: inside a long override, its own end, not the newer override's start.
@@ -727,6 +992,14 @@ const gapHistory = (intervals: GapHistory["intervals"], from: number, span: numb
 	from,
 	span,
 })
+
+const gapsRun = (gaps: typeof uncoveredIntervals) => (plan: GapPlan) =>
+	attempt((): Gaps =>
+		Arr.map(gaps(plan.intervals, plan.fromMs, plan.toMs), (g) => ({
+			startMs: g.startMs,
+			endMs: g.endMs,
+		})),
+	)
 
 Oracle.test(
 	Oracle.law({
@@ -773,19 +1046,17 @@ Oracle.test(
 			toMs: (h.from + h.span) * HOUR_MS,
 		}),
 		model: (plan): Gaps => expectedGaps(plan.intervals, plan.fromMs, plan.toMs),
-		run: (plan) =>
-			attempt((): Gaps =>
-				Arr.map(uncoveredIntervals(plan.intervals, plan.fromMs, plan.toMs), (g) => ({
-					startMs: g.startMs,
-					endMs: g.endMs,
-				})),
-			),
+		run: gapsRun(uncoveredIntervals),
 		reached: (plan, _observed, expected) => [
 			...(plan.toMs <= plan.fromMs ? ["empty range"] : []),
 			...(plan.toMs > plan.fromMs && expected.length === 0 ? ["covered"] : []),
 			...(expected.length > 0 ? ["uncovered"] : []),
 		],
 		check: (_plan, observed, expected) => Oracle.differs("gaps", observed, expected),
+		mutants: Arr.map(
+			["keeps empty intervals", "gap of zero length", "assumes sorted input"] as const,
+			(slip) => ({ name: slip, run: gapsRun(gapsWith(slip)) }),
+		),
 		calibrations: [
 			{
 				name: "a gap one hour short",

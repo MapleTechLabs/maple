@@ -21,7 +21,7 @@ import type { ColumnDefs } from "@maple-dev/effect-orm/clickhouse"
 import * as T from "@maple-dev/effect-orm/clickhouse"
 import { unionAll, type CHUnionQuery } from "@maple-dev/effect-orm/clickhouse"
 import type { SpanId, TraceId } from "@maple/domain"
-import { Number as Num, Schema, type DateTime, type Option, Array as Arr, Record as Rec } from "effect"
+import { Number as Num, Option, Schema, type DateTime, Array as Arr, Record as Rec } from "effect"
 import * as Datasources from "@maple/domain/tinybird/datasources"
 import {
 	asDateTime64,
@@ -40,6 +40,7 @@ import {
 } from "./query-helpers"
 import { deploymentEnvExpr } from "@maple/domain/tinybird/semconv-renames"
 import type { AttributeFilter } from "@maple/domain/query-engine"
+import { spanFieldOf } from "@maple/domain/where-clause"
 import type { AttributeIndexMode } from "../../capabilities"
 import { buildAttrFilterCondition, httpDisplaySpanName } from "../../traces-shared"
 import { CHNumber } from "../schema"
@@ -385,8 +386,6 @@ export const SPAN_HIERARCHY_MAX_SPANS = 5_000
 export interface SpanHierarchyOpts {
 	traceId: string
 	spanId?: string | undefined
-	/** Override the default cap for callers that fetch one sentinel row. */
-	limit?: number
 	/**
 	 * When true, the generated SQL adds `Timestamp BETWEEN startTime AND endTime`
 	 * filters using parameter placeholders. Callers must then pass `startTime`
@@ -462,9 +461,32 @@ export function spanHierarchyQuery(opts: SpanHierarchyOpts) {
 			// ORDER BY + LIMIT bounds pathological traces — the earliest spans keep
 			// the root subtree connected. buildSpanTree (web) re-sorts children anyway.
 			.orderBy(["startTime", "asc"])
-			.limit(opts.limit ?? SPAN_HIERARCHY_MAX_SPANS)
+			// One sentinel row past the cap: a reader that gets it trims it and knows the trace was cut.
+			.limit(Num.increment(SPAN_HIERARCHY_MAX_SPANS))
 			.format("JSON")
 	)
+}
+
+export interface TraceSpanCountOutput {
+	readonly spanCount: number
+}
+
+/**
+ * How many spans a trace stores, for a hierarchy read that hit `SPAN_HIERARCHY_MAX_SPANS`.
+ * Seeked like `spanHierarchyQuery` and reads only key columns, so it stays cheap on a
+ * trace too wide to return.
+ */
+export function traceSpanCountQuery(opts: Pick<SpanHierarchyOpts, "traceId" | "narrowByTime">) {
+	return from(Datasources.traces)
+		.select(() => ({ spanCount: CH.count() }))
+		.where(($) => [
+			$.TraceId.eq(opts.traceId),
+			$.OrgId.eq(orgIdParam),
+			inTraces((id) => id.eq(opts.traceId), opts.narrowByTime ? paramTraceWindow() : undefined),
+			CH.whenTrue(!!opts.narrowByTime, () => $.Timestamp.gte(param.dateTime("startTime"))),
+			CH.whenTrue(!!opts.narrowByTime, () => $.Timestamp.lte(param.dateTime("endTime"))),
+		])
+		.format("JSON")
 }
 
 export interface SpanDetailOpts {
@@ -483,7 +505,7 @@ export interface SpanDetailOutput {
 	readonly spanId: string
 	readonly parentSpanId: string
 	readonly spanName: string
-	/** The stored `SpanName`, before the HTTP display rewrite. Keys `spanEventsQuery`. */
+	/** The stored `SpanName`, before the HTTP display rewrite. */
 	readonly rawSpanName: string
 	readonly serviceName: string
 	readonly spanKind: string
@@ -493,13 +515,32 @@ export interface SpanDetailOutput {
 	readonly statusMessage: string
 	readonly spanAttributes: string
 	readonly resourceAttributes: string
+	/** W3C `tracestate` of the span's own context. */
+	readonly traceState: string
+	/** How many population spans this stored row stands for (1 when unsampled). */
+	readonly sampleRate: number
+	readonly resourceSchemaUrl: string
+	readonly scopeSchemaUrl: string
+	readonly scopeName: string
+	readonly scopeVersion: string
+	readonly scopeAttributes: string
+	/** The span's own start, rendered like the event timestamps so offsets keep ns precision. */
+	readonly spanStart: string
+	/** Parallel JSON arrays, one entry per event: zip with `parseSpanEvents`. */
+	readonly eventsTimestamp: string
+	readonly eventsName: string
+	readonly eventsAttributes: string
+	/** Parallel JSON arrays, one entry per link: zip with `parseSpanLinks`. */
+	readonly linksTraceId: string
+	readonly linksSpanId: string
+	readonly linksTraceState: string
+	readonly linksAttributes: string
 }
 
 /**
- * Point lookup for one span's full attribute maps, seeked through
- * `trace_index` like the hierarchy. Used by the trace
- * detail panel to lazily load the attributes the trimmed `spanHierarchyQuery`
- * intentionally omits.
+ * Point lookup for everything one span stores that the trimmed `spanHierarchyQuery`
+ * leaves out: the full attribute maps, its events and links, scope and sampling.
+ * Seeked through `trace_index` like the hierarchy, so the row is read once.
  */
 export function spanDetailQuery(opts: SpanDetailOpts) {
 	return from(Datasources.traces)
@@ -521,6 +562,21 @@ export function spanDetailQuery(opts: SpanDetailOpts) {
 			statusMessage: $.StatusMessage,
 			spanAttributes: CH.toJSONString($.SpanAttributes),
 			resourceAttributes: CH.toJSONString($.ResourceAttributes),
+			traceState: $.TraceState,
+			sampleRate: $.SampleRate,
+			resourceSchemaUrl: $.ResourceSchemaUrl,
+			scopeSchemaUrl: $.ScopeSchemaUrl,
+			scopeName: $.ScopeName,
+			scopeVersion: $.ScopeVersion,
+			scopeAttributes: CH.toJSONString($.ScopeAttributes),
+			spanStart: CH.toString_($.Timestamp),
+			eventsTimestamp: CH.toJSONString($.EventsTimestamp),
+			eventsName: CH.toJSONString($.EventsName),
+			eventsAttributes: CH.toJSONString($.EventsAttributes),
+			linksTraceId: CH.toJSONString($.LinksTraceId),
+			linksSpanId: CH.toJSONString($.LinksSpanId),
+			linksTraceState: CH.toJSONString($.LinksTraceState),
+			linksAttributes: CH.toJSONString($.LinksAttributes),
 		}))
 		.where(($) => [
 			$.TraceId.eq(opts.traceId),
@@ -529,48 +585,6 @@ export function spanDetailQuery(opts: SpanDetailOpts) {
 			inTraces((id) => id.eq(opts.traceId), opts.narrowByTime ? paramTraceWindow() : undefined),
 			CH.whenTrue(!!opts.narrowByTime, () => $.Timestamp.gte(param.dateTime("startTime"))),
 			CH.whenTrue(!!opts.narrowByTime, () => $.Timestamp.lte(param.dateTime("endTime"))),
-		])
-		.limit(1)
-		.format("JSON")
-}
-
-export interface SpanEventsOpts {
-	traceId: string
-	spanId: string
-	serviceName: string
-	/** The stored `SpanName` (`SpanDetailOutput.rawSpanName`), not the display name. */
-	spanName: string
-}
-
-export interface SpanEventsOutput {
-	/** The span's own start, rendered like the event timestamps so offsets keep ns precision. */
-	readonly spanStart: string
-	readonly eventsTimestamp: string
-	readonly eventsName: string
-	readonly eventsAttributes: string
-}
-
-/**
- * Events for one span. `traces` sorts by `(OrgId, ServiceName, 5-minute bucket,
- * TraceId)`, so the span's service, exact start second (`startTime` and `endTime`
- * one second apart) and trace id seek a handful of granules.
- */
-export function spanEventsQuery(opts: SpanEventsOpts) {
-	return from(Datasources.traces)
-		.select(($) => ({
-			spanStart: CH.toString_($.Timestamp),
-			eventsTimestamp: CH.toJSONString($.EventsTimestamp),
-			eventsName: CH.toJSONString($.EventsName),
-			eventsAttributes: CH.toJSONString($.EventsAttributes),
-		}))
-		.where(($) => [
-			$.OrgId.eq(orgIdParam),
-			$.ServiceName.eq(opts.serviceName),
-			$.SpanName.eq(opts.spanName),
-			$.Timestamp.gte(param.dateTime("startTime")),
-			$.Timestamp.lte(param.dateTime("endTime")),
-			$.TraceId.eq(opts.traceId),
-			$.SpanId.eq(opts.spanId),
 		])
 		.limit(1)
 		.format("JSON")
@@ -588,7 +602,7 @@ const notEmpty = defineCondFn<[CH.Expr<ReadonlyArray<string>>]>("notEmpty")
 
 /**
  * Event times and names for the spans of one trace that recorded any, for the
- * timeline markers. Attributes stay on `spanEventsQuery`, loaded per span.
+ * timeline markers. Attributes stay on `spanDetailQuery`, loaded per span.
  * Seeked through `trace_index`; the trace's own `startTime`/`endTime` window
  * also prunes partitions.
  */
@@ -615,6 +629,67 @@ export function spanEventsByTraceQuery(opts: { traceId: string; limit?: number }
 			.limit(opts.limit ?? SPAN_HIERARCHY_MAX_SPANS)
 			.format("JSON")
 	)
+}
+
+/** Event names kept per span by {@link traceSpanSignalsQuery}; `eventCount` still counts all. */
+export const TRACE_SIGNALS_EVENT_NAMES = 8
+/** Characters kept of each of those names. */
+export const TRACE_SIGNALS_EVENT_NAME_CHARS = 120
+/** Characters kept of an exception event's type and message. */
+export const TRACE_SIGNALS_EXCEPTION_CHARS = 300
+
+export interface TraceSpanSignalsOutput {
+	readonly spanId: string
+	/** The span's own start; only orders the rows like `spanHierarchyQuery`. */
+	readonly spanStart: string
+	/** How many population spans the stored row stands for; 1 when unsampled. */
+	readonly sampleRate: number
+	readonly eventCount: number
+	/** JSON array of the first {@link TRACE_SIGNALS_EVENT_NAMES} event names, in stored order. */
+	readonly eventNames: string
+	readonly exceptionCount: number
+	/** `exception.type` and `exception.message` of the first exception event, clipped; empty when none. */
+	readonly exceptionType: string
+	readonly exceptionMessage: string
+}
+
+const firstExceptionAttribute = (key: string) =>
+	CH.rawExpr<string>(
+		`substring(arrayFirst((a, n) -> n = 'exception', EventsAttributes, EventsName)['${key}'], 1, ${TRACE_SIGNALS_EXCEPTION_CHARS})`,
+		T.string,
+	)
+
+/**
+ * What the trimmed `spanHierarchyQuery` leaves out and an agent needs per span: how many
+ * events it recorded, its first exception, and its sampling weight. One row per span that
+ * has events or was sampled, seeked, ordered and capped like the hierarchy.
+ */
+export function traceSpanSignalsQuery(opts: Pick<SpanHierarchyOpts, "traceId" | "narrowByTime">) {
+	return from(Datasources.traces)
+		.select(($) => ({
+			spanId: $.SpanId,
+			spanStart: CH.toString_($.Timestamp),
+			sampleRate: $.SampleRate,
+			eventCount: CH.rawExpr<number>("toUInt32(length(EventsName))", T.uint32),
+			eventNames: CH.rawExpr<string>(
+				`toJSONString(arrayMap(n -> substring(n, 1, ${TRACE_SIGNALS_EVENT_NAME_CHARS}), arraySlice(EventsName, 1, ${TRACE_SIGNALS_EVENT_NAMES})))`,
+				T.string,
+			),
+			exceptionCount: CH.rawExpr<number>("toUInt32(countEqual(EventsName, 'exception'))", T.uint32),
+			exceptionType: firstExceptionAttribute("exception.type"),
+			exceptionMessage: firstExceptionAttribute("exception.message"),
+		}))
+		.where(($) => [
+			$.TraceId.eq(opts.traceId),
+			$.OrgId.eq(orgIdParam),
+			inTraces((id) => id.eq(opts.traceId), opts.narrowByTime ? paramTraceWindow() : undefined),
+			CH.whenTrue(!!opts.narrowByTime, () => $.Timestamp.gte(param.dateTime("startTime"))),
+			CH.whenTrue(!!opts.narrowByTime, () => $.Timestamp.lte(param.dateTime("endTime"))),
+			CH.or(notEmpty($.EventsName), $.SampleRate.gt(1)),
+		])
+		.orderBy(["spanStart", "asc"])
+		.limit(Num.increment(SPAN_HIERARCHY_MAX_SPANS))
+		.format("JSON")
 }
 
 export interface TraceTimeProbeOutput {
@@ -696,6 +771,9 @@ export interface TracesDurationStatsOpts {
 		| undefined
 	/** Read only `trace_list_mv`: for clusters that have not applied migration 0034. */
 	rawOnly?: boolean
+	/** The root span's kind and status code, in the stored spelling (`Client`, `Error`). */
+	rootSpanKind?: string | undefined
+	rootStatusCode?: string | undefined
 }
 
 /** The facet dimensions, spelled the same on `trace_list_mv` and `trace_facets_hourly`. */
@@ -753,6 +831,9 @@ export function canUseTraceFacetsRollup(
 ): boolean {
 	return (
 		!opts.rawOnly &&
+		// The rollup keeps neither the root's kind nor its status code.
+		opts.rootSpanKind === undefined &&
+		opts.rootStatusCode === undefined &&
 		opts.minDurationMs == null &&
 		opts.maxDurationMs == null &&
 		!opts.attributeFilterKey &&
@@ -782,6 +863,8 @@ function traceListWindowConditions(
 		...traceFacetDimensionConditions($, opts),
 		CH.when(opts.minDurationMs, (v: number) => $.Duration.gte(Num.multiply(v, 1000000))),
 		CH.when(opts.maxDurationMs, (v: number) => $.Duration.lte(Num.multiply(v, 1000000))),
+		CH.when(opts.rootSpanKind, (v: string) => $.SpanKind.eq(v)),
+		CH.when(opts.rootStatusCode, (v: string) => $.StatusCode.eq(v)),
 		CH.whenTrue(canUseTraceFacetsRollup(opts), traceFacetsRawEdgeCondition),
 	]
 }
@@ -909,16 +992,20 @@ export function tracesFacetsQuery(opts: TracesFacetsOpts): CHUnionQuery<TracesFa
 		map: "SpanAttributes" | "ResourceAttributes",
 		filter: AttributeFilter,
 		resourceIds?: CHQuery<ColumnDefs, { traceId: string }>,
-	) =>
-		from(Datasources.traces)
+	) => {
+		// A span field (kind, status) is the root's, as in the trace list the counts sit above.
+		const rootField = map === "SpanAttributes" && Option.isSome(spanFieldOf(filter.key))
+		return from(Datasources.traces)
 			.select((t) => ({ traceId: t.TraceId }))
 			.where((t) => [
 				t.OrgId.eq(orgIdParam),
 				t.Timestamp.gte(param.dateTime("startTime")),
 				t.Timestamp.lte(param.dateTime("endTime")),
 				buildAttrFilterCondition(filter, map, opts.attributeIndexMode),
+				rootField ? t.ParentSpanId.eq("") : undefined,
 				resourceIds && inSubquery(t.TraceId, resourceIds),
 			])
+	}
 
 	const resourceIds = opts.resourceFilterKey
 		? attributeIds("ResourceAttributes", {

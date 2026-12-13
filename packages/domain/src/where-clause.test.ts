@@ -1,5 +1,7 @@
 import { describe, expect, it } from "vitest"
 import {
+	attributeOfFilterKey,
+	spanAttributeFilterKey,
 	normalizeKey,
 	parseBoolean,
 	parseNumber,
@@ -103,6 +105,20 @@ describe("parseWhereClause", () => {
 			{ key: "service.name", rawKey: "service.name", operator: "=", value: "api" },
 		])
 		expect(result.warnings).toEqual([])
+	})
+
+	it("keeps the spaces inside a quoted comparison value and ignores the ones around it", () => {
+		const padded = parseWhereClause('status.message  =  " timeout "')
+		expect(padded.clauses).toEqual([
+			{ key: "status.message", rawKey: "status.message", operator: "=", value: " timeout " },
+		])
+		const plain = parseWhereClause('status.message = "timeout"')
+		expect(Arr.getUnsafe(plain.clauses, 0).value).toBe("timeout")
+	})
+
+	it("keeps the spaces inside a quoted contains value, as a comparison does", () => {
+		const result = parseWhereClause('status.message contains " timeout " AND span.name !contains " x"')
+		expect(Arr.map(result.clauses, (clause) => clause.value)).toEqual([" timeout ", " x"])
 	})
 
 	it("parses single-quoted values", () => {
@@ -214,6 +230,10 @@ describe("parseWhereClause operator coverage", () => {
 		["attr.userId <= 1", "<=", "1"],
 		['attr.userId contains "a"', "contains", "a"],
 		['attr.userId !contains "a"', "!contains", "a"],
+		['attr.userId has "a"', "has", "a"],
+		["attr.userId HAS a", "has", "a"],
+		['attr.userId !has "a b"', "!has", "a b"],
+		["attr.userId ! has 'a'", "!has", "a"],
 		["attr.userId exists", "exists", ""],
 		["attr.userId !exists", "!exists", ""],
 	])("%s", (expression, operator, value) => {
@@ -313,5 +333,47 @@ describe("OR groups", () => {
 		const result = parseWhereClause("(a = 1) AND (b = 2)", orGroups)
 		expect(result.warnings).toEqual([])
 		expect(Arr.map(result.clauses, (c) => c.key)).toEqual(["a", "b"])
+	})
+})
+
+describe("array membership values", () => {
+	it("keeps the spaces inside a quoted element, which is compared whole", () => {
+		const result = parseWhereClause(`attr.tags has " blue " AND attr.tags !has ' red'`)
+		expect(result.warnings).toEqual([])
+		expect(Arr.map(result.clauses, (clause) => clause.value)).toEqual([" blue ", " red"])
+	})
+
+	it.each(['attr.tags has "blue', "attr.tags !has 'blue"])("warns on the unclosed quote in %s", (text) => {
+		const result = parseWhereClause(text)
+		expect(result.clauses).toEqual([])
+		expect(Arr.map(result.warnings, (warning) => warning.message)).toEqual([
+			`Unclosed quote in clause: ${text}`,
+		])
+	})
+})
+
+describe("a span attribute named like a span field", () => {
+	it("keeps its attr. prefix as a filter key, and reads back as the attribute", () => {
+		expect(spanAttributeFilterKey("span.kind")).toBe("attr.span.kind")
+		expect(attributeOfFilterKey("attr.span.kind")).toBe("span.kind")
+		expect(attributeOfFilterKey("attr.status.message")).toBe("status.message")
+	})
+
+	it("keeps an attribute already stored under such a name apart from both", () => {
+		// Three different things: the span's kind, the attribute `span.kind`, the attribute `attr.span.kind`.
+		const literal = spanAttributeFilterKey("attr.span.kind")
+		expect(literal).toBe("attr.attr.span.kind")
+		expect(attributeOfFilterKey(literal)).toBe("attr.span.kind")
+		expect(attributeOfFilterKey(spanAttributeFilterKey("attr.attr.status.code"))).toBe(
+			"attr.attr.status.code",
+		)
+	})
+
+	it("leaves every other key alone, attr. prefix included", () => {
+		expect(spanAttributeFilterKey("user.id")).toBe("user.id")
+		expect(spanAttributeFilterKey("Span.Kind")).toBe("Span.Kind")
+		expect(attributeOfFilterKey("user.id")).toBe("user.id")
+		expect(attributeOfFilterKey("attr.user.id")).toBe("attr.user.id")
+		expect(attributeOfFilterKey("span.kind")).toBe("span.kind")
 	})
 })

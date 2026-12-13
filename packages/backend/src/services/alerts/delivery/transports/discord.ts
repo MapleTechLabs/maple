@@ -7,6 +7,8 @@ const encodeJson = Schema.encodeSync(Schema.fromJsonString(Schema.Unknown))
 
 type Config = SecretConfigOf<"discord">
 
+// No idempotency: Discord webhook executes take no dedup key. In the alert delivery worker the send
+// ledger stops a resend after a stalled success write, unless the ledger write was lost.
 export const discordTransport: HttpTransport<Config> = {
 	kind: "http",
 	type: "discord",

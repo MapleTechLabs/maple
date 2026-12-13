@@ -21,6 +21,8 @@ export const LogRecord = Schema.Struct({
 	body: Schema.String,
 	traceId: Schema.UndefinedOr(TraceId),
 	spanId: Schema.UndefinedOr(SpanId),
+	scopeName: Schema.optionalKey(Schema.UndefinedOr(Schema.String)),
+	scopeVersion: Schema.optionalKey(Schema.UndefinedOr(Schema.String)),
 	logAttributes: Schema.Record(Schema.String, Schema.String),
 	resourceAttributes: Schema.Record(Schema.String, Schema.String),
 })
@@ -124,9 +126,9 @@ export const logTimeFormat = (timeZone: string): LogTimeFormat => ({
 const formatWith = (formatter: Intl.DateTimeFormat, epochMs: number): string =>
 	Number.isNaN(epochMs) ? EMPTY_VALUE : formatter.format(epochMs)
 
-/** Where a row links: the app's trace page, and its standalone log page if it has one. */
+/** Where a row links: the app's trace page (at the log's span), and its standalone log page if it has one. */
 export interface LogRowLinks {
-	readonly trace: (traceId: string) => string
+	readonly trace: (traceId: string, spanId: string | undefined) => string
 	readonly log: Option.Option<(logKey: string) => string>
 }
 
@@ -180,7 +182,8 @@ export const toLogRowView = (
 		firstLine: lines[0] ?? "",
 		hiddenLinesLabel: lines.length > 1 ? countLabel(Num.decrement(lines.length), "line") : "",
 		rawBody: log.body,
-		traceHref: log.traceId === undefined || log.traceId === "" ? "" : links.trace(log.traceId),
+		traceHref:
+			log.traceId === undefined || log.traceId === "" ? "" : links.trace(log.traceId, log.spanId),
 		logHref: Option.match(links.log, { onNone: () => "", onSome: (href) => href(encodeLogKey(log)) }),
 		pinned: Arr.map(pinnedColumns, (key) => {
 			const value = log.logAttributes[key] ?? log.resourceAttributes[key] ?? EMPTY_VALUE

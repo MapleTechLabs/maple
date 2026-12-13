@@ -2238,7 +2238,7 @@ SELECT
         LIMIT 1
         FORMAT JSON
 
--- builder:errors:spanDetailQuery:default  [93123089]
+-- builder:errors:spanDetailQuery:default  [c73c0002]
 SELECT
           traces.TraceId AS traceId,
           traces.SpanId AS spanId,
@@ -2252,7 +2252,22 @@ SELECT
           traces.StatusCode AS statusCode,
           traces.StatusMessage AS statusMessage,
           toJSONString(traces.SpanAttributes) AS spanAttributes,
-          toJSONString(traces.ResourceAttributes) AS resourceAttributes
+          toJSONString(traces.ResourceAttributes) AS resourceAttributes,
+          traces.TraceState AS traceState,
+          traces.SampleRate AS sampleRate,
+          traces.ResourceSchemaUrl AS resourceSchemaUrl,
+          traces.ScopeSchemaUrl AS scopeSchemaUrl,
+          traces.ScopeName AS scopeName,
+          traces.ScopeVersion AS scopeVersion,
+          toJSONString(traces.ScopeAttributes) AS scopeAttributes,
+          toString(traces.Timestamp) AS spanStart,
+          toJSONString(traces.EventsTimestamp) AS eventsTimestamp,
+          toJSONString(traces.EventsName) AS eventsName,
+          toJSONString(traces.EventsAttributes) AS eventsAttributes,
+          toJSONString(traces.LinksTraceId) AS linksTraceId,
+          toJSONString(traces.LinksSpanId) AS linksSpanId,
+          toJSONString(traces.LinksTraceState) AS linksTraceState,
+          toJSONString(traces.LinksAttributes) AS linksAttributes
         FROM traces
         WHERE traces.TraceId = '0af7651916cd43dd8448eb211c80319c'
           AND traces.SpanId = 'b7ad6b7169203331'
@@ -2267,7 +2282,7 @@ SELECT
         LIMIT 1
         FORMAT JSON
 
--- builder:errors:spanDetailQuery:narrowByTime  [42a87429]
+-- builder:errors:spanDetailQuery:narrowByTime  [097c9142]
 SELECT
           traces.TraceId AS traceId,
           traces.SpanId AS spanId,
@@ -2281,7 +2296,22 @@ SELECT
           traces.StatusCode AS statusCode,
           traces.StatusMessage AS statusMessage,
           toJSONString(traces.SpanAttributes) AS spanAttributes,
-          toJSONString(traces.ResourceAttributes) AS resourceAttributes
+          toJSONString(traces.ResourceAttributes) AS resourceAttributes,
+          traces.TraceState AS traceState,
+          traces.SampleRate AS sampleRate,
+          traces.ResourceSchemaUrl AS resourceSchemaUrl,
+          traces.ScopeSchemaUrl AS scopeSchemaUrl,
+          traces.ScopeName AS scopeName,
+          traces.ScopeVersion AS scopeVersion,
+          toJSONString(traces.ScopeAttributes) AS scopeAttributes,
+          toString(traces.Timestamp) AS spanStart,
+          toJSONString(traces.EventsTimestamp) AS eventsTimestamp,
+          toJSONString(traces.EventsName) AS eventsName,
+          toJSONString(traces.EventsAttributes) AS eventsAttributes,
+          toJSONString(traces.LinksTraceId) AS linksTraceId,
+          toJSONString(traces.LinksSpanId) AS linksSpanId,
+          toJSONString(traces.LinksTraceState) AS linksTraceState,
+          toJSONString(traces.LinksAttributes) AS linksAttributes
         FROM traces
         WHERE traces.TraceId = '0af7651916cd43dd8448eb211c80319c'
           AND traces.SpanId = 'b7ad6b7169203331'
@@ -2323,23 +2353,6 @@ SELECT
           AND notEmpty(traces.EventsName)
         ORDER BY spanStart ASC
         LIMIT 5000
-        FORMAT JSON
-
--- builder:errors:spanEventsQuery:default  [9e3ce44c]
-SELECT
-          toString(traces.Timestamp) AS spanStart,
-          toJSONString(traces.EventsTimestamp) AS eventsTimestamp,
-          toJSONString(traces.EventsName) AS eventsName,
-          toJSONString(traces.EventsAttributes) AS eventsAttributes
-        FROM traces
-        WHERE traces.OrgId = 'org_sql_catalog'
-          AND traces.ServiceName = 'api'
-          AND traces.SpanName = 'GET'
-          AND traces.Timestamp >= '2026-01-01 10:30:00'
-          AND traces.Timestamp <= '2026-01-03 14:15:00'
-          AND traces.TraceId = '0af7651916cd43dd8448eb211c80319c'
-          AND traces.SpanId = 'b7ad6b7169203331'
-        LIMIT 1
         FORMAT JSON
 
 -- builder:errors:tracesDurationStatsQuery:rollup  [85d9e34b]
@@ -2590,6 +2603,94 @@ SELECT
           AND trace_facets_hourly.HasError = 1
 ) AS errorCount_tiers
 FORMAT JSON
+
+-- builder:errors:traceSpanCountQuery:default  [36b3ad7b]
+SELECT
+          count() AS spanCount
+        FROM traces
+        WHERE traces.TraceId = '0af7651916cd43dd8448eb211c80319c'
+          AND traces.OrgId = 'org_sql_catalog'
+          AND (traces.ServiceName, toStartOfFiveMinutes(traces.Timestamp), traces.TraceId) IN (SELECT
+          trace_index.ServiceName AS ServiceName,
+          trace_index.Bucket AS Bucket,
+          trace_index.TraceId AS TraceId
+        FROM trace_index
+        WHERE trace_index.OrgId = 'org_sql_catalog'
+          AND trace_index.TraceId = '0af7651916cd43dd8448eb211c80319c')
+        FORMAT JSON
+
+-- builder:errors:traceSpanCountQuery:narrowByTime  [74ab14df]
+SELECT
+          count() AS spanCount
+        FROM traces
+        WHERE traces.TraceId = '0af7651916cd43dd8448eb211c80319c'
+          AND traces.OrgId = 'org_sql_catalog'
+          AND (traces.ServiceName, toStartOfFiveMinutes(traces.Timestamp), traces.TraceId) IN (SELECT
+          trace_index.ServiceName AS ServiceName,
+          trace_index.Bucket AS Bucket,
+          trace_index.TraceId AS TraceId
+        FROM trace_index
+        WHERE trace_index.OrgId = 'org_sql_catalog'
+          AND trace_index.TraceId = '0af7651916cd43dd8448eb211c80319c'
+          AND trace_index.Bucket >= toStartOfFiveMinutes(toDateTime64('2026-01-01 10:30:00', 9))
+          AND trace_index.Bucket <= toDateTime64('2026-01-03 14:15:00', 9))
+          AND traces.Timestamp >= '2026-01-01 10:30:00'
+          AND traces.Timestamp <= '2026-01-03 14:15:00'
+        FORMAT JSON
+
+-- builder:errors:traceSpanSignalsQuery:default  [0721685e]
+SELECT
+          traces.SpanId AS spanId,
+          toString(traces.Timestamp) AS spanStart,
+          traces.SampleRate AS sampleRate,
+          toUInt32(length(EventsName)) AS eventCount,
+          toJSONString(arrayMap(n -> substring(n, 1, 120), arraySlice(EventsName, 1, 8))) AS eventNames,
+          toUInt32(countEqual(EventsName, 'exception')) AS exceptionCount,
+          substring(arrayFirst((a, n) -> n = 'exception', EventsAttributes, EventsName)['exception.type'], 1, 300) AS exceptionType,
+          substring(arrayFirst((a, n) -> n = 'exception', EventsAttributes, EventsName)['exception.message'], 1, 300) AS exceptionMessage
+        FROM traces
+        WHERE traces.TraceId = '0af7651916cd43dd8448eb211c80319c'
+          AND traces.OrgId = 'org_sql_catalog'
+          AND (traces.ServiceName, toStartOfFiveMinutes(traces.Timestamp), traces.TraceId) IN (SELECT
+          trace_index.ServiceName AS ServiceName,
+          trace_index.Bucket AS Bucket,
+          trace_index.TraceId AS TraceId
+        FROM trace_index
+        WHERE trace_index.OrgId = 'org_sql_catalog'
+          AND trace_index.TraceId = '0af7651916cd43dd8448eb211c80319c')
+          AND (notEmpty(traces.EventsName) OR traces.SampleRate > 1)
+        ORDER BY spanStart ASC
+        LIMIT 5001
+        FORMAT JSON
+
+-- builder:errors:traceSpanSignalsQuery:narrowByTime  [261eacbe]
+SELECT
+          traces.SpanId AS spanId,
+          toString(traces.Timestamp) AS spanStart,
+          traces.SampleRate AS sampleRate,
+          toUInt32(length(EventsName)) AS eventCount,
+          toJSONString(arrayMap(n -> substring(n, 1, 120), arraySlice(EventsName, 1, 8))) AS eventNames,
+          toUInt32(countEqual(EventsName, 'exception')) AS exceptionCount,
+          substring(arrayFirst((a, n) -> n = 'exception', EventsAttributes, EventsName)['exception.type'], 1, 300) AS exceptionType,
+          substring(arrayFirst((a, n) -> n = 'exception', EventsAttributes, EventsName)['exception.message'], 1, 300) AS exceptionMessage
+        FROM traces
+        WHERE traces.TraceId = '0af7651916cd43dd8448eb211c80319c'
+          AND traces.OrgId = 'org_sql_catalog'
+          AND (traces.ServiceName, toStartOfFiveMinutes(traces.Timestamp), traces.TraceId) IN (SELECT
+          trace_index.ServiceName AS ServiceName,
+          trace_index.Bucket AS Bucket,
+          trace_index.TraceId AS TraceId
+        FROM trace_index
+        WHERE trace_index.OrgId = 'org_sql_catalog'
+          AND trace_index.TraceId = '0af7651916cd43dd8448eb211c80319c'
+          AND trace_index.Bucket >= toStartOfFiveMinutes(toDateTime64('2026-01-01 10:30:00', 9))
+          AND trace_index.Bucket <= toDateTime64('2026-01-03 14:15:00', 9))
+          AND traces.Timestamp >= '2026-01-01 10:30:00'
+          AND traces.Timestamp <= '2026-01-03 14:15:00'
+          AND (notEmpty(traces.EventsName) OR traces.SampleRate > 1)
+        ORDER BY spanStart ASC
+        LIMIT 5001
+        FORMAT JSON
 
 -- builder:errors:traceTimeProbeQuery:default  [12f190a8]
 SELECT
@@ -5807,7 +5908,7 @@ SELECT
           AND service_operations_minutely.DeploymentEnv = 'production'
         FORMAT JSON
 
--- builder:logs:getLogByKeyQuery:byRecordIdentity  [08558874]
+-- builder:logs:getLogByKeyQuery:byRecordIdentity  [e7f4f22c]
 SELECT
           logs.Timestamp AS timestamp,
           toString(logs.Timestamp) AS exactTimestamp,
@@ -5817,6 +5918,8 @@ SELECT
           logs.Body AS body,
           logs.TraceId AS traceId,
           logs.SpanId AS spanId,
+          logs.ScopeName AS scopeName,
+          logs.ScopeVersion AS scopeVersion,
           hex(MD5(toJSONString(tuple(logs.Timestamp, logs.TraceId, logs.SpanId, logs.TraceFlags, logs.SeverityText, logs.SeverityNumber, logs.ServiceName, logs.Body, logs.ResourceSchemaUrl, logs.ResourceAttributes, logs.ScopeSchemaUrl, logs.ScopeName, logs.ScopeVersion, logs.ScopeAttributes, logs.LogAttributes)))) AS recordIdentity,
           toJSONString(logs.LogAttributes) AS logAttributes,
           toJSONString(logs.ResourceAttributes) AS resourceAttributes
@@ -5829,7 +5932,7 @@ SELECT
         LIMIT 1
         FORMAT JSON
 
--- builder:logs:getLogByKeyQuery:bySpan  [8c492059]
+-- builder:logs:getLogByKeyQuery:bySpan  [f5ef3ca1]
 SELECT
           logs.Timestamp AS timestamp,
           toString(logs.Timestamp) AS exactTimestamp,
@@ -5839,6 +5942,8 @@ SELECT
           logs.Body AS body,
           logs.TraceId AS traceId,
           logs.SpanId AS spanId,
+          logs.ScopeName AS scopeName,
+          logs.ScopeVersion AS scopeVersion,
           hex(MD5(toJSONString(tuple(logs.Timestamp, logs.TraceId, logs.SpanId, logs.TraceFlags, logs.SeverityText, logs.SeverityNumber, logs.ServiceName, logs.Body, logs.ResourceSchemaUrl, logs.ResourceAttributes, logs.ScopeSchemaUrl, logs.ScopeName, logs.ScopeVersion, logs.ScopeAttributes, logs.LogAttributes)))) AS recordIdentity,
           toJSONString(logs.LogAttributes) AS logAttributes,
           toJSONString(logs.ResourceAttributes) AS resourceAttributes
@@ -6749,6 +6854,22 @@ SELECT
         GROUP BY bucket, dLo, dUp) AS summed
         WHERE summed.dCount > 0
         ORDER BY bucket ASC
+
+-- builder:metrics:histogramUnitsQuery:filtered  [1a8ded89]
+SELECT
+          metrics_histogram.MetricUnit AS unit,
+          max(metrics_histogram.TimeUnix) AS lastSeen
+        FROM metrics_histogram
+        WHERE metrics_histogram.MetricName = 'http.server.request.duration'
+          AND metrics_histogram.OrgId = 'org_sql_catalog'
+          AND metrics_histogram.TimeUnix >= '2026-01-01 10:30:00'
+          AND metrics_histogram.TimeUnix <= '2026-01-03 14:15:00'
+          AND metrics_histogram.ServiceName = 'api'
+          AND coalesce(nullIf(metrics_histogram.ResourceAttributes['deployment.environment.name'], ''), metrics_histogram.ResourceAttributes['deployment.environment']) IN ('production')
+          AND bitAnd(Flags, 1) = 0
+        GROUP BY unit
+        ORDER BY lastSeen DESC
+        FORMAT JSON
 
 -- builder:metrics:metricExemplarsQuery:cell  [e82dc705]
 SELECT
@@ -8704,6 +8825,53 @@ SELECT
         LIMIT 50000
         FORMAT JSON
 
+-- builder:promql:promqlExemplarsQuery:default  [a4211bc0]
+SELECT
+          slotted.metricName AS metricName,
+          (toString(slotted.labelKey)) AS labelKey,
+          any(slotted.serviceName) AS serviceName,
+          any(slotted.attributes) AS attributes,
+          any(slotted.resourceAttributes) AS resourceAttributes,
+          (groupArray(toFloat64(slotted.pickedAt))) AS timestamps,
+          (groupArray(slotted.pickedValue)) AS values,
+          (groupArray(slotted.pickedTraceId)) AS traceIds,
+          (groupArray(slotted.pickedSpanId)) AS spanIds
+        FROM (SELECT
+          exemplars.metricName AS metricName,
+          exemplars.labelKey AS labelKey,
+          (intDiv(exemplars.at - (1767263400000), 12000)) AS slot,
+          any(exemplars.serviceName) AS serviceName,
+          any(exemplars.attributes) AS attributes,
+          any(exemplars.resourceAttributes) AS resourceAttributes,
+          (argMax(exemplars.at, (exemplars.value, exemplars.at, exemplars.traceId, exemplars.spanId))) AS pickedAt,
+          (argMax(exemplars.value, (exemplars.value, exemplars.at, exemplars.traceId, exemplars.spanId))) AS pickedValue,
+          (argMax(exemplars.traceId, (exemplars.value, exemplars.at, exemplars.traceId, exemplars.spanId))) AS pickedTraceId,
+          (argMax(exemplars.spanId, (exemplars.value, exemplars.at, exemplars.traceId, exemplars.spanId))) AS pickedSpanId
+        FROM (SELECT
+          (concat(metrics_histogram.MetricName, '', metrics_histogram.MetricUnit)) AS metricName,
+          (cityHash64(((if((arrayFirst(_t -> _t.1 = 'job', (arrayFilter((_t, _u) -> _u = 1 AND _t.5 != '', (arraySort(arrayFilter(_t -> NOT (_t.1 = '__name__' OR (_t.2 = 1 AND _t.1 IN ('job', 'instance'))), arrayConcat((arrayMap((_n, _k, _v, _i) -> (_n, (toUInt8(0)), _k != _n, _i, _v), arrayMap(_k -> if(match(_k, '^[a-zA-Z][a-zA-Z0-9]*([._][a-zA-Z0-9]+)*$'), replaceAll(_k, '.', '_'), concat(if(substring(_k, 1, 1) BETWEEN '0' AND '9', '_', ''), replaceRegexpAll(_k, '[^a-zA-Z0-9]+', '_'))), mapKeys(metrics_histogram.Attributes)), mapKeys(metrics_histogram.Attributes), mapValues(metrics_histogram.Attributes), arrayEnumerate(mapKeys(metrics_histogram.Attributes)))), (arrayMap((_n, _k, _v, _i) -> (_n, (toUInt8(1)), _k != _n, _i, _v), arrayMap(_k -> if(match(_k, '^[a-zA-Z][a-zA-Z0-9]*([._][a-zA-Z0-9]+)*$'), replaceAll(_k, '.', '_'), concat(if(substring(_k, 1, 1) BETWEEN '0' AND '9', '_', ''), replaceRegexpAll(_k, '[^a-zA-Z0-9]+', '_'))), mapKeys((mapFilter((_k, _v) -> NOT (startsWith(_k, 'maple_') OR startsWith(_k, 'maple.') OR startsWith(_k, 'telemetry.') OR startsWith(_k, 'service.') OR startsWith(_k, 'process.command')), metrics_histogram.ResourceAttributes)))), mapKeys((mapFilter((_k, _v) -> NOT (startsWith(_k, 'maple_') OR startsWith(_k, 'maple.') OR startsWith(_k, 'telemetry.') OR startsWith(_k, 'service.') OR startsWith(_k, 'process.command')), metrics_histogram.ResourceAttributes))), mapValues((mapFilter((_k, _v) -> NOT (startsWith(_k, 'maple_') OR startsWith(_k, 'maple.') OR startsWith(_k, 'telemetry.') OR startsWith(_k, 'service.') OR startsWith(_k, 'process.command')), metrics_histogram.ResourceAttributes))), arrayEnumerate(mapKeys((mapFilter((_k, _v) -> NOT (startsWith(_k, 'maple_') OR startsWith(_k, 'maple.') OR startsWith(_k, 'telemetry.') OR startsWith(_k, 'service.') OR startsWith(_k, 'process.command')), metrics_histogram.ResourceAttributes)))))))))), arrayEnumerateUniq(arrayMap(_t -> _t.1, (arraySort(arrayFilter(_t -> NOT (_t.1 = '__name__' OR (_t.2 = 1 AND _t.1 IN ('job', 'instance'))), arrayConcat((arrayMap((_n, _k, _v, _i) -> (_n, (toUInt8(0)), _k != _n, _i, _v), arrayMap(_k -> if(match(_k, '^[a-zA-Z][a-zA-Z0-9]*([._][a-zA-Z0-9]+)*$'), replaceAll(_k, '.', '_'), concat(if(substring(_k, 1, 1) BETWEEN '0' AND '9', '_', ''), replaceRegexpAll(_k, '[^a-zA-Z0-9]+', '_'))), mapKeys(metrics_histogram.Attributes)), mapKeys(metrics_histogram.Attributes), mapValues(metrics_histogram.Attributes), arrayEnumerate(mapKeys(metrics_histogram.Attributes)))), (arrayMap((_n, _k, _v, _i) -> (_n, (toUInt8(1)), _k != _n, _i, _v), arrayMap(_k -> if(match(_k, '^[a-zA-Z][a-zA-Z0-9]*([._][a-zA-Z0-9]+)*$'), replaceAll(_k, '.', '_'), concat(if(substring(_k, 1, 1) BETWEEN '0' AND '9', '_', ''), replaceRegexpAll(_k, '[^a-zA-Z0-9]+', '_'))), mapKeys((mapFilter((_k, _v) -> NOT (startsWith(_k, 'maple_') OR startsWith(_k, 'maple.') OR startsWith(_k, 'telemetry.') OR startsWith(_k, 'service.') OR startsWith(_k, 'process.command')), metrics_histogram.ResourceAttributes)))), mapKeys((mapFilter((_k, _v) -> NOT (startsWith(_k, 'maple_') OR startsWith(_k, 'maple.') OR startsWith(_k, 'telemetry.') OR startsWith(_k, 'service.') OR startsWith(_k, 'process.command')), metrics_histogram.ResourceAttributes))), mapValues((mapFilter((_k, _v) -> NOT (startsWith(_k, 'maple_') OR startsWith(_k, 'maple.') OR startsWith(_k, 'telemetry.') OR startsWith(_k, 'service.') OR startsWith(_k, 'process.command')), metrics_histogram.ResourceAttributes))), arrayEnumerate(mapKeys((mapFilter((_k, _v) -> NOT (startsWith(_k, 'maple_') OR startsWith(_k, 'maple.') OR startsWith(_k, 'telemetry.') OR startsWith(_k, 'service.') OR startsWith(_k, 'process.command')), metrics_histogram.ResourceAttributes))))))))))), arrayMap(_t -> _t.2, (arraySort(arrayFilter(_t -> NOT (_t.1 = '__name__' OR (_t.2 = 1 AND _t.1 IN ('job', 'instance'))), arrayConcat((arrayMap((_n, _k, _v, _i) -> (_n, (toUInt8(0)), _k != _n, _i, _v), arrayMap(_k -> if(match(_k, '^[a-zA-Z][a-zA-Z0-9]*([._][a-zA-Z0-9]+)*$'), replaceAll(_k, '.', '_'), concat(if(substring(_k, 1, 1) BETWEEN '0' AND '9', '_', ''), replaceRegexpAll(_k, '[^a-zA-Z0-9]+', '_'))), mapKeys(metrics_histogram.Attributes)), mapKeys(metrics_histogram.Attributes), mapValues(metrics_histogram.Attributes), arrayEnumerate(mapKeys(metrics_histogram.Attributes)))), (arrayMap((_n, _k, _v, _i) -> (_n, (toUInt8(1)), _k != _n, _i, _v), arrayMap(_k -> if(match(_k, '^[a-zA-Z][a-zA-Z0-9]*([._][a-zA-Z0-9]+)*$'), replaceAll(_k, '.', '_'), concat(if(substring(_k, 1, 1) BETWEEN '0' AND '9', '_', ''), replaceRegexpAll(_k, '[^a-zA-Z0-9]+', '_'))), mapKeys((mapFilter((_k, _v) -> NOT (startsWith(_k, 'maple_') OR startsWith(_k, 'maple.') OR startsWith(_k, 'telemetry.') OR startsWith(_k, 'service.') OR startsWith(_k, 'process.command')), metrics_histogram.ResourceAttributes)))), mapKeys((mapFilter((_k, _v) -> NOT (startsWith(_k, 'maple_') OR startsWith(_k, 'maple.') OR startsWith(_k, 'telemetry.') OR startsWith(_k, 'service.') OR startsWith(_k, 'process.command')), metrics_histogram.ResourceAttributes))), mapValues((mapFilter((_k, _v) -> NOT (startsWith(_k, 'maple_') OR startsWith(_k, 'maple.') OR startsWith(_k, 'telemetry.') OR startsWith(_k, 'service.') OR startsWith(_k, 'process.command')), metrics_histogram.ResourceAttributes))), arrayEnumerate(mapKeys((mapFilter((_k, _v) -> NOT (startsWith(_k, 'maple_') OR startsWith(_k, 'maple.') OR startsWith(_k, 'telemetry.') OR startsWith(_k, 'service.') OR startsWith(_k, 'process.command')), metrics_histogram.ResourceAttributes))))))))))))))).5) != '', (arrayFirst(_t -> _t.1 = 'job', (arrayFilter((_t, _u) -> _u = 1 AND _t.5 != '', (arraySort(arrayFilter(_t -> NOT (_t.1 = '__name__' OR (_t.2 = 1 AND _t.1 IN ('job', 'instance'))), arrayConcat((arrayMap((_n, _k, _v, _i) -> (_n, (toUInt8(0)), _k != _n, _i, _v), arrayMap(_k -> if(match(_k, '^[a-zA-Z][a-zA-Z0-9]*([._][a-zA-Z0-9]+)*$'), replaceAll(_k, '.', '_'), concat(if(substring(_k, 1, 1) BETWEEN '0' AND '9', '_', ''), replaceRegexpAll(_k, '[^a-zA-Z0-9]+', '_'))), mapKeys(metrics_histogram.Attributes)), mapKeys(metrics_histogram.Attributes), mapValues(metrics_histogram.Attributes), arrayEnumerate(mapKeys(metrics_histogram.Attributes)))), (arrayMap((_n, _k, _v, _i) -> (_n, (toUInt8(1)), _k != _n, _i, _v), arrayMap(_k -> if(match(_k, '^[a-zA-Z][a-zA-Z0-9]*([._][a-zA-Z0-9]+)*$'), replaceAll(_k, '.', '_'), concat(if(substring(_k, 1, 1) BETWEEN '0' AND '9', '_', ''), replaceRegexpAll(_k, '[^a-zA-Z0-9]+', '_'))), mapKeys((mapFilter((_k, _v) -> NOT (startsWith(_k, 'maple_') OR startsWith(_k, 'maple.') OR startsWith(_k, 'telemetry.') OR startsWith(_k, 'service.') OR startsWith(_k, 'process.command')), metrics_histogram.ResourceAttributes)))), mapKeys((mapFilter((_k, _v) -> NOT (startsWith(_k, 'maple_') OR startsWith(_k, 'maple.') OR startsWith(_k, 'telemetry.') OR startsWith(_k, 'service.') OR startsWith(_k, 'process.command')), metrics_histogram.ResourceAttributes))), mapValues((mapFilter((_k, _v) -> NOT (startsWith(_k, 'maple_') OR startsWith(_k, 'maple.') OR startsWith(_k, 'telemetry.') OR startsWith(_k, 'service.') OR startsWith(_k, 'process.command')), metrics_histogram.ResourceAttributes))), arrayEnumerate(mapKeys((mapFilter((_k, _v) -> NOT (startsWith(_k, 'maple_') OR startsWith(_k, 'maple.') OR startsWith(_k, 'telemetry.') OR startsWith(_k, 'service.') OR startsWith(_k, 'process.command')), metrics_histogram.ResourceAttributes)))))))))), arrayEnumerateUniq(arrayMap(_t -> _t.1, (arraySort(arrayFilter(_t -> NOT (_t.1 = '__name__' OR (_t.2 = 1 AND _t.1 IN ('job', 'instance'))), arrayConcat((arrayMap((_n, _k, _v, _i) -> (_n, (toUInt8(0)), _k != _n, _i, _v), arrayMap(_k -> if(match(_k, '^[a-zA-Z][a-zA-Z0-9]*([._][a-zA-Z0-9]+)*$'), replaceAll(_k, '.', '_'), concat(if(substring(_k, 1, 1) BETWEEN '0' AND '9', '_', ''), replaceRegexpAll(_k, '[^a-zA-Z0-9]+', '_'))), mapKeys(metrics_histogram.Attributes)), mapKeys(metrics_histogram.Attributes), mapValues(metrics_histogram.Attributes), arrayEnumerate(mapKeys(metrics_histogram.Attributes)))), (arrayMap((_n, _k, _v, _i) -> (_n, (toUInt8(1)), _k != _n, _i, _v), arrayMap(_k -> if(match(_k, '^[a-zA-Z][a-zA-Z0-9]*([._][a-zA-Z0-9]+)*$'), replaceAll(_k, '.', '_'), concat(if(substring(_k, 1, 1) BETWEEN '0' AND '9', '_', ''), replaceRegexpAll(_k, '[^a-zA-Z0-9]+', '_'))), mapKeys((mapFilter((_k, _v) -> NOT (startsWith(_k, 'maple_') OR startsWith(_k, 'maple.') OR startsWith(_k, 'telemetry.') OR startsWith(_k, 'service.') OR startsWith(_k, 'process.command')), metrics_histogram.ResourceAttributes)))), mapKeys((mapFilter((_k, _v) -> NOT (startsWith(_k, 'maple_') OR startsWith(_k, 'maple.') OR startsWith(_k, 'telemetry.') OR startsWith(_k, 'service.') OR startsWith(_k, 'process.command')), metrics_histogram.ResourceAttributes))), mapValues((mapFilter((_k, _v) -> NOT (startsWith(_k, 'maple_') OR startsWith(_k, 'maple.') OR startsWith(_k, 'telemetry.') OR startsWith(_k, 'service.') OR startsWith(_k, 'process.command')), metrics_histogram.ResourceAttributes))), arrayEnumerate(mapKeys((mapFilter((_k, _v) -> NOT (startsWith(_k, 'maple_') OR startsWith(_k, 'maple.') OR startsWith(_k, 'telemetry.') OR startsWith(_k, 'service.') OR startsWith(_k, 'process.command')), metrics_histogram.ResourceAttributes))))))))))), arrayMap(_t -> _t.2, (arraySort(arrayFilter(_t -> NOT (_t.1 = '__name__' OR (_t.2 = 1 AND _t.1 IN ('job', 'instance'))), arrayConcat((arrayMap((_n, _k, _v, _i) -> (_n, (toUInt8(0)), _k != _n, _i, _v), arrayMap(_k -> if(match(_k, '^[a-zA-Z][a-zA-Z0-9]*([._][a-zA-Z0-9]+)*$'), replaceAll(_k, '.', '_'), concat(if(substring(_k, 1, 1) BETWEEN '0' AND '9', '_', ''), replaceRegexpAll(_k, '[^a-zA-Z0-9]+', '_'))), mapKeys(metrics_histogram.Attributes)), mapKeys(metrics_histogram.Attributes), mapValues(metrics_histogram.Attributes), arrayEnumerate(mapKeys(metrics_histogram.Attributes)))), (arrayMap((_n, _k, _v, _i) -> (_n, (toUInt8(1)), _k != _n, _i, _v), arrayMap(_k -> if(match(_k, '^[a-zA-Z][a-zA-Z0-9]*([._][a-zA-Z0-9]+)*$'), replaceAll(_k, '.', '_'), concat(if(substring(_k, 1, 1) BETWEEN '0' AND '9', '_', ''), replaceRegexpAll(_k, '[^a-zA-Z0-9]+', '_'))), mapKeys((mapFilter((_k, _v) -> NOT (startsWith(_k, 'maple_') OR startsWith(_k, 'maple.') OR startsWith(_k, 'telemetry.') OR startsWith(_k, 'service.') OR startsWith(_k, 'process.command')), metrics_histogram.ResourceAttributes)))), mapKeys((mapFilter((_k, _v) -> NOT (startsWith(_k, 'maple_') OR startsWith(_k, 'maple.') OR startsWith(_k, 'telemetry.') OR startsWith(_k, 'service.') OR startsWith(_k, 'process.command')), metrics_histogram.ResourceAttributes))), mapValues((mapFilter((_k, _v) -> NOT (startsWith(_k, 'maple_') OR startsWith(_k, 'maple.') OR startsWith(_k, 'telemetry.') OR startsWith(_k, 'service.') OR startsWith(_k, 'process.command')), metrics_histogram.ResourceAttributes))), arrayEnumerate(mapKeys((mapFilter((_k, _v) -> NOT (startsWith(_k, 'maple_') OR startsWith(_k, 'maple.') OR startsWith(_k, 'telemetry.') OR startsWith(_k, 'service.') OR startsWith(_k, 'process.command')), metrics_histogram.ResourceAttributes))))))))))))))).5), if((metrics_histogram.ResourceAttributes['service.namespace']) != '', concat((metrics_histogram.ResourceAttributes['service.namespace']), '/', (if(metrics_histogram.ResourceAttributes['service.name'] != '', metrics_histogram.ResourceAttributes['service.name'], metrics_histogram.ServiceName))), (if(metrics_histogram.ResourceAttributes['service.name'] != '', metrics_histogram.ResourceAttributes['service.name'], metrics_histogram.ServiceName))))), (if((arrayFirst(_t -> _t.1 = 'instance', (arrayFilter((_t, _u) -> _u = 1 AND _t.5 != '', (arraySort(arrayFilter(_t -> NOT (_t.1 = '__name__' OR (_t.2 = 1 AND _t.1 IN ('job', 'instance'))), arrayConcat((arrayMap((_n, _k, _v, _i) -> (_n, (toUInt8(0)), _k != _n, _i, _v), arrayMap(_k -> if(match(_k, '^[a-zA-Z][a-zA-Z0-9]*([._][a-zA-Z0-9]+)*$'), replaceAll(_k, '.', '_'), concat(if(substring(_k, 1, 1) BETWEEN '0' AND '9', '_', ''), replaceRegexpAll(_k, '[^a-zA-Z0-9]+', '_'))), mapKeys(metrics_histogram.Attributes)), mapKeys(metrics_histogram.Attributes), mapValues(metrics_histogram.Attributes), arrayEnumerate(mapKeys(metrics_histogram.Attributes)))), (arrayMap((_n, _k, _v, _i) -> (_n, (toUInt8(1)), _k != _n, _i, _v), arrayMap(_k -> if(match(_k, '^[a-zA-Z][a-zA-Z0-9]*([._][a-zA-Z0-9]+)*$'), replaceAll(_k, '.', '_'), concat(if(substring(_k, 1, 1) BETWEEN '0' AND '9', '_', ''), replaceRegexpAll(_k, '[^a-zA-Z0-9]+', '_'))), mapKeys((mapFilter((_k, _v) -> NOT (startsWith(_k, 'maple_') OR startsWith(_k, 'maple.') OR startsWith(_k, 'telemetry.') OR startsWith(_k, 'service.') OR startsWith(_k, 'process.command')), metrics_histogram.ResourceAttributes)))), mapKeys((mapFilter((_k, _v) -> NOT (startsWith(_k, 'maple_') OR startsWith(_k, 'maple.') OR startsWith(_k, 'telemetry.') OR startsWith(_k, 'service.') OR startsWith(_k, 'process.command')), metrics_histogram.ResourceAttributes))), mapValues((mapFilter((_k, _v) -> NOT (startsWith(_k, 'maple_') OR startsWith(_k, 'maple.') OR startsWith(_k, 'telemetry.') OR startsWith(_k, 'service.') OR startsWith(_k, 'process.command')), metrics_histogram.ResourceAttributes))), arrayEnumerate(mapKeys((mapFilter((_k, _v) -> NOT (startsWith(_k, 'maple_') OR startsWith(_k, 'maple.') OR startsWith(_k, 'telemetry.') OR startsWith(_k, 'service.') OR startsWith(_k, 'process.command')), metrics_histogram.ResourceAttributes)))))))))), arrayEnumerateUniq(arrayMap(_t -> _t.1, (arraySort(arrayFilter(_t -> NOT (_t.1 = '__name__' OR (_t.2 = 1 AND _t.1 IN ('job', 'instance'))), arrayConcat((arrayMap((_n, _k, _v, _i) -> (_n, (toUInt8(0)), _k != _n, _i, _v), arrayMap(_k -> if(match(_k, '^[a-zA-Z][a-zA-Z0-9]*([._][a-zA-Z0-9]+)*$'), replaceAll(_k, '.', '_'), concat(if(substring(_k, 1, 1) BETWEEN '0' AND '9', '_', ''), replaceRegexpAll(_k, '[^a-zA-Z0-9]+', '_'))), mapKeys(metrics_histogram.Attributes)), mapKeys(metrics_histogram.Attributes), mapValues(metrics_histogram.Attributes), arrayEnumerate(mapKeys(metrics_histogram.Attributes)))), (arrayMap((_n, _k, _v, _i) -> (_n, (toUInt8(1)), _k != _n, _i, _v), arrayMap(_k -> if(match(_k, '^[a-zA-Z][a-zA-Z0-9]*([._][a-zA-Z0-9]+)*$'), replaceAll(_k, '.', '_'), concat(if(substring(_k, 1, 1) BETWEEN '0' AND '9', '_', ''), replaceRegexpAll(_k, '[^a-zA-Z0-9]+', '_'))), mapKeys((mapFilter((_k, _v) -> NOT (startsWith(_k, 'maple_') OR startsWith(_k, 'maple.') OR startsWith(_k, 'telemetry.') OR startsWith(_k, 'service.') OR startsWith(_k, 'process.command')), metrics_histogram.ResourceAttributes)))), mapKeys((mapFilter((_k, _v) -> NOT (startsWith(_k, 'maple_') OR startsWith(_k, 'maple.') OR startsWith(_k, 'telemetry.') OR startsWith(_k, 'service.') OR startsWith(_k, 'process.command')), metrics_histogram.ResourceAttributes))), mapValues((mapFilter((_k, _v) -> NOT (startsWith(_k, 'maple_') OR startsWith(_k, 'maple.') OR startsWith(_k, 'telemetry.') OR startsWith(_k, 'service.') OR startsWith(_k, 'process.command')), metrics_histogram.ResourceAttributes))), arrayEnumerate(mapKeys((mapFilter((_k, _v) -> NOT (startsWith(_k, 'maple_') OR startsWith(_k, 'maple.') OR startsWith(_k, 'telemetry.') OR startsWith(_k, 'service.') OR startsWith(_k, 'process.command')), metrics_histogram.ResourceAttributes))))))))))), arrayMap(_t -> _t.2, (arraySort(arrayFilter(_t -> NOT (_t.1 = '__name__' OR (_t.2 = 1 AND _t.1 IN ('job', 'instance'))), arrayConcat((arrayMap((_n, _k, _v, _i) -> (_n, (toUInt8(0)), _k != _n, _i, _v), arrayMap(_k -> if(match(_k, '^[a-zA-Z][a-zA-Z0-9]*([._][a-zA-Z0-9]+)*$'), replaceAll(_k, '.', '_'), concat(if(substring(_k, 1, 1) BETWEEN '0' AND '9', '_', ''), replaceRegexpAll(_k, '[^a-zA-Z0-9]+', '_'))), mapKeys(metrics_histogram.Attributes)), mapKeys(metrics_histogram.Attributes), mapValues(metrics_histogram.Attributes), arrayEnumerate(mapKeys(metrics_histogram.Attributes)))), (arrayMap((_n, _k, _v, _i) -> (_n, (toUInt8(1)), _k != _n, _i, _v), arrayMap(_k -> if(match(_k, '^[a-zA-Z][a-zA-Z0-9]*([._][a-zA-Z0-9]+)*$'), replaceAll(_k, '.', '_'), concat(if(substring(_k, 1, 1) BETWEEN '0' AND '9', '_', ''), replaceRegexpAll(_k, '[^a-zA-Z0-9]+', '_'))), mapKeys((mapFilter((_k, _v) -> NOT (startsWith(_k, 'maple_') OR startsWith(_k, 'maple.') OR startsWith(_k, 'telemetry.') OR startsWith(_k, 'service.') OR startsWith(_k, 'process.command')), metrics_histogram.ResourceAttributes)))), mapKeys((mapFilter((_k, _v) -> NOT (startsWith(_k, 'maple_') OR startsWith(_k, 'maple.') OR startsWith(_k, 'telemetry.') OR startsWith(_k, 'service.') OR startsWith(_k, 'process.command')), metrics_histogram.ResourceAttributes))), mapValues((mapFilter((_k, _v) -> NOT (startsWith(_k, 'maple_') OR startsWith(_k, 'maple.') OR startsWith(_k, 'telemetry.') OR startsWith(_k, 'service.') OR startsWith(_k, 'process.command')), metrics_histogram.ResourceAttributes))), arrayEnumerate(mapKeys((mapFilter((_k, _v) -> NOT (startsWith(_k, 'maple_') OR startsWith(_k, 'maple.') OR startsWith(_k, 'telemetry.') OR startsWith(_k, 'service.') OR startsWith(_k, 'process.command')), metrics_histogram.ResourceAttributes))))))))))))))).5) != '', (arrayFirst(_t -> _t.1 = 'instance', (arrayFilter((_t, _u) -> _u = 1 AND _t.5 != '', (arraySort(arrayFilter(_t -> NOT (_t.1 = '__name__' OR (_t.2 = 1 AND _t.1 IN ('job', 'instance'))), arrayConcat((arrayMap((_n, _k, _v, _i) -> (_n, (toUInt8(0)), _k != _n, _i, _v), arrayMap(_k -> if(match(_k, '^[a-zA-Z][a-zA-Z0-9]*([._][a-zA-Z0-9]+)*$'), replaceAll(_k, '.', '_'), concat(if(substring(_k, 1, 1) BETWEEN '0' AND '9', '_', ''), replaceRegexpAll(_k, '[^a-zA-Z0-9]+', '_'))), mapKeys(metrics_histogram.Attributes)), mapKeys(metrics_histogram.Attributes), mapValues(metrics_histogram.Attributes), arrayEnumerate(mapKeys(metrics_histogram.Attributes)))), (arrayMap((_n, _k, _v, _i) -> (_n, (toUInt8(1)), _k != _n, _i, _v), arrayMap(_k -> if(match(_k, '^[a-zA-Z][a-zA-Z0-9]*([._][a-zA-Z0-9]+)*$'), replaceAll(_k, '.', '_'), concat(if(substring(_k, 1, 1) BETWEEN '0' AND '9', '_', ''), replaceRegexpAll(_k, '[^a-zA-Z0-9]+', '_'))), mapKeys((mapFilter((_k, _v) -> NOT (startsWith(_k, 'maple_') OR startsWith(_k, 'maple.') OR startsWith(_k, 'telemetry.') OR startsWith(_k, 'service.') OR startsWith(_k, 'process.command')), metrics_histogram.ResourceAttributes)))), mapKeys((mapFilter((_k, _v) -> NOT (startsWith(_k, 'maple_') OR startsWith(_k, 'maple.') OR startsWith(_k, 'telemetry.') OR startsWith(_k, 'service.') OR startsWith(_k, 'process.command')), metrics_histogram.ResourceAttributes))), mapValues((mapFilter((_k, _v) -> NOT (startsWith(_k, 'maple_') OR startsWith(_k, 'maple.') OR startsWith(_k, 'telemetry.') OR startsWith(_k, 'service.') OR startsWith(_k, 'process.command')), metrics_histogram.ResourceAttributes))), arrayEnumerate(mapKeys((mapFilter((_k, _v) -> NOT (startsWith(_k, 'maple_') OR startsWith(_k, 'maple.') OR startsWith(_k, 'telemetry.') OR startsWith(_k, 'service.') OR startsWith(_k, 'process.command')), metrics_histogram.ResourceAttributes)))))))))), arrayEnumerateUniq(arrayMap(_t -> _t.1, (arraySort(arrayFilter(_t -> NOT (_t.1 = '__name__' OR (_t.2 = 1 AND _t.1 IN ('job', 'instance'))), arrayConcat((arrayMap((_n, _k, _v, _i) -> (_n, (toUInt8(0)), _k != _n, _i, _v), arrayMap(_k -> if(match(_k, '^[a-zA-Z][a-zA-Z0-9]*([._][a-zA-Z0-9]+)*$'), replaceAll(_k, '.', '_'), concat(if(substring(_k, 1, 1) BETWEEN '0' AND '9', '_', ''), replaceRegexpAll(_k, '[^a-zA-Z0-9]+', '_'))), mapKeys(metrics_histogram.Attributes)), mapKeys(metrics_histogram.Attributes), mapValues(metrics_histogram.Attributes), arrayEnumerate(mapKeys(metrics_histogram.Attributes)))), (arrayMap((_n, _k, _v, _i) -> (_n, (toUInt8(1)), _k != _n, _i, _v), arrayMap(_k -> if(match(_k, '^[a-zA-Z][a-zA-Z0-9]*([._][a-zA-Z0-9]+)*$'), replaceAll(_k, '.', '_'), concat(if(substring(_k, 1, 1) BETWEEN '0' AND '9', '_', ''), replaceRegexpAll(_k, '[^a-zA-Z0-9]+', '_'))), mapKeys((mapFilter((_k, _v) -> NOT (startsWith(_k, 'maple_') OR startsWith(_k, 'maple.') OR startsWith(_k, 'telemetry.') OR startsWith(_k, 'service.') OR startsWith(_k, 'process.command')), metrics_histogram.ResourceAttributes)))), mapKeys((mapFilter((_k, _v) -> NOT (startsWith(_k, 'maple_') OR startsWith(_k, 'maple.') OR startsWith(_k, 'telemetry.') OR startsWith(_k, 'service.') OR startsWith(_k, 'process.command')), metrics_histogram.ResourceAttributes))), mapValues((mapFilter((_k, _v) -> NOT (startsWith(_k, 'maple_') OR startsWith(_k, 'maple.') OR startsWith(_k, 'telemetry.') OR startsWith(_k, 'service.') OR startsWith(_k, 'process.command')), metrics_histogram.ResourceAttributes))), arrayEnumerate(mapKeys((mapFilter((_k, _v) -> NOT (startsWith(_k, 'maple_') OR startsWith(_k, 'maple.') OR startsWith(_k, 'telemetry.') OR startsWith(_k, 'service.') OR startsWith(_k, 'process.command')), metrics_histogram.ResourceAttributes))))))))))), arrayMap(_t -> _t.2, (arraySort(arrayFilter(_t -> NOT (_t.1 = '__name__' OR (_t.2 = 1 AND _t.1 IN ('job', 'instance'))), arrayConcat((arrayMap((_n, _k, _v, _i) -> (_n, (toUInt8(0)), _k != _n, _i, _v), arrayMap(_k -> if(match(_k, '^[a-zA-Z][a-zA-Z0-9]*([._][a-zA-Z0-9]+)*$'), replaceAll(_k, '.', '_'), concat(if(substring(_k, 1, 1) BETWEEN '0' AND '9', '_', ''), replaceRegexpAll(_k, '[^a-zA-Z0-9]+', '_'))), mapKeys(metrics_histogram.Attributes)), mapKeys(metrics_histogram.Attributes), mapValues(metrics_histogram.Attributes), arrayEnumerate(mapKeys(metrics_histogram.Attributes)))), (arrayMap((_n, _k, _v, _i) -> (_n, (toUInt8(1)), _k != _n, _i, _v), arrayMap(_k -> if(match(_k, '^[a-zA-Z][a-zA-Z0-9]*([._][a-zA-Z0-9]+)*$'), replaceAll(_k, '.', '_'), concat(if(substring(_k, 1, 1) BETWEEN '0' AND '9', '_', ''), replaceRegexpAll(_k, '[^a-zA-Z0-9]+', '_'))), mapKeys((mapFilter((_k, _v) -> NOT (startsWith(_k, 'maple_') OR startsWith(_k, 'maple.') OR startsWith(_k, 'telemetry.') OR startsWith(_k, 'service.') OR startsWith(_k, 'process.command')), metrics_histogram.ResourceAttributes)))), mapKeys((mapFilter((_k, _v) -> NOT (startsWith(_k, 'maple_') OR startsWith(_k, 'maple.') OR startsWith(_k, 'telemetry.') OR startsWith(_k, 'service.') OR startsWith(_k, 'process.command')), metrics_histogram.ResourceAttributes))), mapValues((mapFilter((_k, _v) -> NOT (startsWith(_k, 'maple_') OR startsWith(_k, 'maple.') OR startsWith(_k, 'telemetry.') OR startsWith(_k, 'service.') OR startsWith(_k, 'process.command')), metrics_histogram.ResourceAttributes))), arrayEnumerate(mapKeys((mapFilter((_k, _v) -> NOT (startsWith(_k, 'maple_') OR startsWith(_k, 'maple.') OR startsWith(_k, 'telemetry.') OR startsWith(_k, 'service.') OR startsWith(_k, 'process.command')), metrics_histogram.ResourceAttributes))))))))))))))).5), metrics_histogram.ResourceAttributes['service.instance.id'])), arrayMap(_t -> (_t.1, _t.5), (arrayFilter((_t, _u) -> _u = 1 AND _t.1 NOT IN ('job', 'instance'), (arrayFilter((_t, _u) -> _u = 1 AND _t.5 != '', (arraySort(arrayFilter(_t -> NOT (_t.1 = '__name__' OR (_t.2 = 1 AND _t.1 IN ('job', 'instance'))), arrayConcat((arrayMap((_n, _k, _v, _i) -> (_n, (toUInt8(0)), _k != _n, _i, _v), arrayMap(_k -> if(match(_k, '^[a-zA-Z][a-zA-Z0-9]*([._][a-zA-Z0-9]+)*$'), replaceAll(_k, '.', '_'), concat(if(substring(_k, 1, 1) BETWEEN '0' AND '9', '_', ''), replaceRegexpAll(_k, '[^a-zA-Z0-9]+', '_'))), mapKeys(metrics_histogram.Attributes)), mapKeys(metrics_histogram.Attributes), mapValues(metrics_histogram.Attributes), arrayEnumerate(mapKeys(metrics_histogram.Attributes)))), (arrayMap((_n, _k, _v, _i) -> (_n, (toUInt8(1)), _k != _n, _i, _v), arrayMap(_k -> if(match(_k, '^[a-zA-Z][a-zA-Z0-9]*([._][a-zA-Z0-9]+)*$'), replaceAll(_k, '.', '_'), concat(if(substring(_k, 1, 1) BETWEEN '0' AND '9', '_', ''), replaceRegexpAll(_k, '[^a-zA-Z0-9]+', '_'))), mapKeys((mapFilter((_k, _v) -> NOT (startsWith(_k, 'maple_') OR startsWith(_k, 'maple.') OR startsWith(_k, 'telemetry.') OR startsWith(_k, 'service.') OR startsWith(_k, 'process.command')), metrics_histogram.ResourceAttributes)))), mapKeys((mapFilter((_k, _v) -> NOT (startsWith(_k, 'maple_') OR startsWith(_k, 'maple.') OR startsWith(_k, 'telemetry.') OR startsWith(_k, 'service.') OR startsWith(_k, 'process.command')), metrics_histogram.ResourceAttributes))), mapValues((mapFilter((_k, _v) -> NOT (startsWith(_k, 'maple_') OR startsWith(_k, 'maple.') OR startsWith(_k, 'telemetry.') OR startsWith(_k, 'service.') OR startsWith(_k, 'process.command')), metrics_histogram.ResourceAttributes))), arrayEnumerate(mapKeys((mapFilter((_k, _v) -> NOT (startsWith(_k, 'maple_') OR startsWith(_k, 'maple.') OR startsWith(_k, 'telemetry.') OR startsWith(_k, 'service.') OR startsWith(_k, 'process.command')), metrics_histogram.ResourceAttributes)))))))))), arrayEnumerateUniq(arrayMap(_t -> _t.1, (arraySort(arrayFilter(_t -> NOT (_t.1 = '__name__' OR (_t.2 = 1 AND _t.1 IN ('job', 'instance'))), arrayConcat((arrayMap((_n, _k, _v, _i) -> (_n, (toUInt8(0)), _k != _n, _i, _v), arrayMap(_k -> if(match(_k, '^[a-zA-Z][a-zA-Z0-9]*([._][a-zA-Z0-9]+)*$'), replaceAll(_k, '.', '_'), concat(if(substring(_k, 1, 1) BETWEEN '0' AND '9', '_', ''), replaceRegexpAll(_k, '[^a-zA-Z0-9]+', '_'))), mapKeys(metrics_histogram.Attributes)), mapKeys(metrics_histogram.Attributes), mapValues(metrics_histogram.Attributes), arrayEnumerate(mapKeys(metrics_histogram.Attributes)))), (arrayMap((_n, _k, _v, _i) -> (_n, (toUInt8(1)), _k != _n, _i, _v), arrayMap(_k -> if(match(_k, '^[a-zA-Z][a-zA-Z0-9]*([._][a-zA-Z0-9]+)*$'), replaceAll(_k, '.', '_'), concat(if(substring(_k, 1, 1) BETWEEN '0' AND '9', '_', ''), replaceRegexpAll(_k, '[^a-zA-Z0-9]+', '_'))), mapKeys((mapFilter((_k, _v) -> NOT (startsWith(_k, 'maple_') OR startsWith(_k, 'maple.') OR startsWith(_k, 'telemetry.') OR startsWith(_k, 'service.') OR startsWith(_k, 'process.command')), metrics_histogram.ResourceAttributes)))), mapKeys((mapFilter((_k, _v) -> NOT (startsWith(_k, 'maple_') OR startsWith(_k, 'maple.') OR startsWith(_k, 'telemetry.') OR startsWith(_k, 'service.') OR startsWith(_k, 'process.command')), metrics_histogram.ResourceAttributes))), mapValues((mapFilter((_k, _v) -> NOT (startsWith(_k, 'maple_') OR startsWith(_k, 'maple.') OR startsWith(_k, 'telemetry.') OR startsWith(_k, 'service.') OR startsWith(_k, 'process.command')), metrics_histogram.ResourceAttributes))), arrayEnumerate(mapKeys((mapFilter((_k, _v) -> NOT (startsWith(_k, 'maple_') OR startsWith(_k, 'maple.') OR startsWith(_k, 'telemetry.') OR startsWith(_k, 'service.') OR startsWith(_k, 'process.command')), metrics_histogram.ResourceAttributes))))))))))), arrayMap(_t -> _t.2, (arraySort(arrayFilter(_t -> NOT (_t.1 = '__name__' OR (_t.2 = 1 AND _t.1 IN ('job', 'instance'))), arrayConcat((arrayMap((_n, _k, _v, _i) -> (_n, (toUInt8(0)), _k != _n, _i, _v), arrayMap(_k -> if(match(_k, '^[a-zA-Z][a-zA-Z0-9]*([._][a-zA-Z0-9]+)*$'), replaceAll(_k, '.', '_'), concat(if(substring(_k, 1, 1) BETWEEN '0' AND '9', '_', ''), replaceRegexpAll(_k, '[^a-zA-Z0-9]+', '_'))), mapKeys(metrics_histogram.Attributes)), mapKeys(metrics_histogram.Attributes), mapValues(metrics_histogram.Attributes), arrayEnumerate(mapKeys(metrics_histogram.Attributes)))), (arrayMap((_n, _k, _v, _i) -> (_n, (toUInt8(1)), _k != _n, _i, _v), arrayMap(_k -> if(match(_k, '^[a-zA-Z][a-zA-Z0-9]*([._][a-zA-Z0-9]+)*$'), replaceAll(_k, '.', '_'), concat(if(substring(_k, 1, 1) BETWEEN '0' AND '9', '_', ''), replaceRegexpAll(_k, '[^a-zA-Z0-9]+', '_'))), mapKeys((mapFilter((_k, _v) -> NOT (startsWith(_k, 'maple_') OR startsWith(_k, 'maple.') OR startsWith(_k, 'telemetry.') OR startsWith(_k, 'service.') OR startsWith(_k, 'process.command')), metrics_histogram.ResourceAttributes)))), mapKeys((mapFilter((_k, _v) -> NOT (startsWith(_k, 'maple_') OR startsWith(_k, 'maple.') OR startsWith(_k, 'telemetry.') OR startsWith(_k, 'service.') OR startsWith(_k, 'process.command')), metrics_histogram.ResourceAttributes))), mapValues((mapFilter((_k, _v) -> NOT (startsWith(_k, 'maple_') OR startsWith(_k, 'maple.') OR startsWith(_k, 'telemetry.') OR startsWith(_k, 'service.') OR startsWith(_k, 'process.command')), metrics_histogram.ResourceAttributes))), arrayEnumerate(mapKeys((mapFilter((_k, _v) -> NOT (startsWith(_k, 'maple_') OR startsWith(_k, 'maple.') OR startsWith(_k, 'telemetry.') OR startsWith(_k, 'service.') OR startsWith(_k, 'process.command')), metrics_histogram.ResourceAttributes)))))))))))))), arrayEnumerateUniq(arrayMap(_t -> _t.1, (arrayFilter((_t, _u) -> _u = 1 AND _t.5 != '', (arraySort(arrayFilter(_t -> NOT (_t.1 = '__name__' OR (_t.2 = 1 AND _t.1 IN ('job', 'instance'))), arrayConcat((arrayMap((_n, _k, _v, _i) -> (_n, (toUInt8(0)), _k != _n, _i, _v), arrayMap(_k -> if(match(_k, '^[a-zA-Z][a-zA-Z0-9]*([._][a-zA-Z0-9]+)*$'), replaceAll(_k, '.', '_'), concat(if(substring(_k, 1, 1) BETWEEN '0' AND '9', '_', ''), replaceRegexpAll(_k, '[^a-zA-Z0-9]+', '_'))), mapKeys(metrics_histogram.Attributes)), mapKeys(metrics_histogram.Attributes), mapValues(metrics_histogram.Attributes), arrayEnumerate(mapKeys(metrics_histogram.Attributes)))), (arrayMap((_n, _k, _v, _i) -> (_n, (toUInt8(1)), _k != _n, _i, _v), arrayMap(_k -> if(match(_k, '^[a-zA-Z][a-zA-Z0-9]*([._][a-zA-Z0-9]+)*$'), replaceAll(_k, '.', '_'), concat(if(substring(_k, 1, 1) BETWEEN '0' AND '9', '_', ''), replaceRegexpAll(_k, '[^a-zA-Z0-9]+', '_'))), mapKeys((mapFilter((_k, _v) -> NOT (startsWith(_k, 'maple_') OR startsWith(_k, 'maple.') OR startsWith(_k, 'telemetry.') OR startsWith(_k, 'service.') OR startsWith(_k, 'process.command')), metrics_histogram.ResourceAttributes)))), mapKeys((mapFilter((_k, _v) -> NOT (startsWith(_k, 'maple_') OR startsWith(_k, 'maple.') OR startsWith(_k, 'telemetry.') OR startsWith(_k, 'service.') OR startsWith(_k, 'process.command')), metrics_histogram.ResourceAttributes))), mapValues((mapFilter((_k, _v) -> NOT (startsWith(_k, 'maple_') OR startsWith(_k, 'maple.') OR startsWith(_k, 'telemetry.') OR startsWith(_k, 'service.') OR startsWith(_k, 'process.command')), metrics_histogram.ResourceAttributes))), arrayEnumerate(mapKeys((mapFilter((_k, _v) -> NOT (startsWith(_k, 'maple_') OR startsWith(_k, 'maple.') OR startsWith(_k, 'telemetry.') OR startsWith(_k, 'service.') OR startsWith(_k, 'process.command')), metrics_histogram.ResourceAttributes)))))))))), arrayEnumerateUniq(arrayMap(_t -> _t.1, (arraySort(arrayFilter(_t -> NOT (_t.1 = '__name__' OR (_t.2 = 1 AND _t.1 IN ('job', 'instance'))), arrayConcat((arrayMap((_n, _k, _v, _i) -> (_n, (toUInt8(0)), _k != _n, _i, _v), arrayMap(_k -> if(match(_k, '^[a-zA-Z][a-zA-Z0-9]*([._][a-zA-Z0-9]+)*$'), replaceAll(_k, '.', '_'), concat(if(substring(_k, 1, 1) BETWEEN '0' AND '9', '_', ''), replaceRegexpAll(_k, '[^a-zA-Z0-9]+', '_'))), mapKeys(metrics_histogram.Attributes)), mapKeys(metrics_histogram.Attributes), mapValues(metrics_histogram.Attributes), arrayEnumerate(mapKeys(metrics_histogram.Attributes)))), (arrayMap((_n, _k, _v, _i) -> (_n, (toUInt8(1)), _k != _n, _i, _v), arrayMap(_k -> if(match(_k, '^[a-zA-Z][a-zA-Z0-9]*([._][a-zA-Z0-9]+)*$'), replaceAll(_k, '.', '_'), concat(if(substring(_k, 1, 1) BETWEEN '0' AND '9', '_', ''), replaceRegexpAll(_k, '[^a-zA-Z0-9]+', '_'))), mapKeys((mapFilter((_k, _v) -> NOT (startsWith(_k, 'maple_') OR startsWith(_k, 'maple.') OR startsWith(_k, 'telemetry.') OR startsWith(_k, 'service.') OR startsWith(_k, 'process.command')), metrics_histogram.ResourceAttributes)))), mapKeys((mapFilter((_k, _v) -> NOT (startsWith(_k, 'maple_') OR startsWith(_k, 'maple.') OR startsWith(_k, 'telemetry.') OR startsWith(_k, 'service.') OR startsWith(_k, 'process.command')), metrics_histogram.ResourceAttributes))), mapValues((mapFilter((_k, _v) -> NOT (startsWith(_k, 'maple_') OR startsWith(_k, 'maple.') OR startsWith(_k, 'telemetry.') OR startsWith(_k, 'service.') OR startsWith(_k, 'process.command')), metrics_histogram.ResourceAttributes))), arrayEnumerate(mapKeys((mapFilter((_k, _v) -> NOT (startsWith(_k, 'maple_') OR startsWith(_k, 'maple.') OR startsWith(_k, 'telemetry.') OR startsWith(_k, 'service.') OR startsWith(_k, 'process.command')), metrics_histogram.ResourceAttributes))))))))))), arrayMap(_t -> _t.2, (arraySort(arrayFilter(_t -> NOT (_t.1 = '__name__' OR (_t.2 = 1 AND _t.1 IN ('job', 'instance'))), arrayConcat((arrayMap((_n, _k, _v, _i) -> (_n, (toUInt8(0)), _k != _n, _i, _v), arrayMap(_k -> if(match(_k, '^[a-zA-Z][a-zA-Z0-9]*([._][a-zA-Z0-9]+)*$'), replaceAll(_k, '.', '_'), concat(if(substring(_k, 1, 1) BETWEEN '0' AND '9', '_', ''), replaceRegexpAll(_k, '[^a-zA-Z0-9]+', '_'))), mapKeys(metrics_histogram.Attributes)), mapKeys(metrics_histogram.Attributes), mapValues(metrics_histogram.Attributes), arrayEnumerate(mapKeys(metrics_histogram.Attributes)))), (arrayMap((_n, _k, _v, _i) -> (_n, (toUInt8(1)), _k != _n, _i, _v), arrayMap(_k -> if(match(_k, '^[a-zA-Z][a-zA-Z0-9]*([._][a-zA-Z0-9]+)*$'), replaceAll(_k, '.', '_'), concat(if(substring(_k, 1, 1) BETWEEN '0' AND '9', '_', ''), replaceRegexpAll(_k, '[^a-zA-Z0-9]+', '_'))), mapKeys((mapFilter((_k, _v) -> NOT (startsWith(_k, 'maple_') OR startsWith(_k, 'maple.') OR startsWith(_k, 'telemetry.') OR startsWith(_k, 'service.') OR startsWith(_k, 'process.command')), metrics_histogram.ResourceAttributes)))), mapKeys((mapFilter((_k, _v) -> NOT (startsWith(_k, 'maple_') OR startsWith(_k, 'maple.') OR startsWith(_k, 'telemetry.') OR startsWith(_k, 'service.') OR startsWith(_k, 'process.command')), metrics_histogram.ResourceAttributes))), mapValues((mapFilter((_k, _v) -> NOT (startsWith(_k, 'maple_') OR startsWith(_k, 'maple.') OR startsWith(_k, 'telemetry.') OR startsWith(_k, 'service.') OR startsWith(_k, 'process.command')), metrics_histogram.ResourceAttributes))), arrayEnumerate(mapKeys((mapFilter((_k, _v) -> NOT (startsWith(_k, 'maple_') OR startsWith(_k, 'maple.') OR startsWith(_k, 'telemetry.') OR startsWith(_k, 'service.') OR startsWith(_k, 'process.command')), metrics_histogram.ResourceAttributes)))))))))))))))))))))) AS labelKey,
+          metrics_histogram.ServiceName AS serviceName,
+          metrics_histogram.Attributes AS attributes,
+          metrics_histogram.ResourceAttributes AS resourceAttributes,
+          (arrayJoin(arrayEnumerate(ExemplarsTraceId))) AS eIdx,
+          (toUnixTimestamp64Milli(ExemplarsTimestamp[eIdx])) AS eAt,
+          (if(eAt > 0, eAt, toUnixTimestamp64Milli(metrics_histogram.TimeUnix))) AS at,
+          (ExemplarsValue[eIdx]) AS value,
+          (ExemplarsTraceId[eIdx]) AS traceId,
+          (ExemplarsSpanId[eIdx]) AS spanId
+        FROM metrics_histogram
+        WHERE metrics_histogram.OrgId = 'org_sql_catalog'
+          AND (metrics_histogram.MetricName IN ('http.server.duration') AND ((metrics_histogram.MetricName, metrics_histogram.MetricUnit) IN ((('http.server.duration', 's')))))
+          AND (metrics_histogram.TimeUnix >= fromUnixTimestamp64Milli(toInt64((1767263400000))))
+          AND (metrics_histogram.TimeUnix <= fromUnixTimestamp64Milli(toInt64((1767449700000) + 300000)))
+          AND (notEmpty(ExemplarsTraceId) AND traceId != '' AND isFinite(value))
+          AND (at >= (1767263400000) AND at <= (1767449700000))) AS exemplars
+        GROUP BY metricName, labelKey, slot) AS slotted
+        GROUP BY metricName, labelKey
+        ORDER BY metricName ASC, labelKey ASC
+        LIMIT 101
+        FORMAT JSON
+
 -- builder:promql:promqlIdentityValuesQuery:default  [3b900682]
 SELECT
           (if((metrics_sum.Attributes['job']) != '', (metrics_sum.Attributes['job']), if((metrics_sum.ResourceAttributes['service.namespace']) != '', concat((metrics_sum.ResourceAttributes['service.namespace']), '/', (if(metrics_sum.ResourceAttributes['service.name'] != '', metrics_sum.ResourceAttributes['service.name'], metrics_sum.ServiceName))), (if(metrics_sum.ResourceAttributes['service.name'] != '', metrics_sum.ResourceAttributes['service.name'], metrics_sum.ServiceName))))) AS value
@@ -9295,6 +9463,192 @@ SELECT
           AND ((metrics_sum.MetricName, metrics_sum.MetricUnit) IN ((('http.server.requests', '1'))))
           AND (metrics_sum.TimeUnix > fromUnixTimestamp64Milli(toInt64((1767263400000))))
           AND (metrics_sum.TimeUnix <= fromUnixTimestamp64Milli(toInt64((1767449700000))))) AS scan) AS sampled) AS keyed) AS windowed
+        WHERE windowed.stale = 0) AS placed
+        GROUP BY sk, end) AS buckets
+        GROUP BY series
+        LIMIT 1001
+        FORMAT JSON
+
+-- builder:promql:promqlSelectorQuery:target_info  [2e8cc18d]
+SELECT
+          (toString(buckets.sk)) AS series,
+          any(buckets.MetricName) AS metricName,
+          any(buckets.ServiceName) AS serviceName,
+          any(buckets.Attributes) AS attributes,
+          any(buckets.ResourceAttributes) AS resourceAttributes,
+          (toString(any(buckets.le))) AS le,
+          (groupArray(toFloat64(buckets.end))) AS end,
+          (groupArray(toFloat64(buckets.firstT))) AS firstT,
+          (groupArray(toString(toFloat64(buckets.firstV)))) AS firstV,
+          (groupArray(toFloat64(buckets.lastT))) AS lastT,
+          (groupArray(toString(toFloat64(buckets.lastV)))) AS lastV,
+          (groupArray(toFloat64(buckets.prevT))) AS prevT,
+          (groupArray(toString(toFloat64(buckets.prevV)))) AS prevV,
+          (groupArray(toFloat64(buckets.count))) AS count,
+          (groupArray(toString(toFloat64(buckets.sum)))) AS sum,
+          (groupArray(toString(toFloat64(buckets.min)))) AS min,
+          (groupArray(toString(toFloat64(buckets.max)))) AS max,
+          (groupArray(toString(toFloat64(buckets.sumSquares)))) AS sumSquares,
+          (groupArray(toString(toFloat64(buckets.resetSum)))) AS resetSum,
+          (groupArray(toFloat64(buckets.resets))) AS resets,
+          (groupArray(toFloat64(buckets.changes))) AS changes,
+          (groupArray(toFloat64(buckets.sumT))) AS sumT,
+          (groupArray(toFloat64(buckets.sumTT))) AS sumTT,
+          (groupArray(toString(toFloat64(buckets.sumTV)))) AS sumTV,
+          (groupArray(toFloat64(buckets.staleT))) AS staleT,
+          (groupArray(arrayMap(x -> toString(x), buckets.values))) AS values
+        FROM (SELECT
+          placed.sk AS sk,
+          placed.end AS end,
+          any(placed.MetricName) AS MetricName,
+          any(placed.ServiceName) AS ServiceName,
+          any(placed.Attributes) AS Attributes,
+          any(placed.ResourceAttributes) AS ResourceAttributes,
+          any(placed.le) AS le,
+          min(placed.t) AS firstT,
+          argMin(placed.v, placed.t) AS firstV,
+          max(placed.t) AS lastT,
+          argMax(placed.v, placed.t) AS lastV,
+          (if(count() >= 2, argMax(placed.pt, placed.t), max(placed.t))) AS prevT,
+          (if(count() >= 2, argMax(placed.pv, placed.t), argMax(placed.v, placed.t))) AS prevV,
+          count() AS count,
+          sum(placed.v) AS sum,
+          (if(countIf(NOT isNaN(placed.v)) = 0, nan, minIf(placed.v, NOT isNaN(placed.v)))) AS min,
+          (if(countIf(NOT isNaN(placed.v)) = 0, nan, maxIf(placed.v, NOT isNaN(placed.v)))) AS max,
+          (sum(placed.v * placed.v)) AS sumSquares,
+          (sumIf(placed.pv, placed.pairIn = 1 AND placed.v < placed.pv)) AS resetSum,
+          (countIf(placed.pairIn = 1 AND placed.v < placed.pv)) AS resets,
+          (countIf(placed.pairIn = 1 AND (NOT (placed.v = placed.pv OR (isNaN(placed.v) AND isNaN(placed.pv)))))) AS changes,
+          argMax(placed.staleT, placed.t) AS staleT,
+          (sum(placed.ts)) AS sumT,
+          (sum(placed.ts * placed.ts)) AS sumTT,
+          (sum(placed.ts * placed.v)) AS sumTV,
+          (emptyArrayFloat64()) AS values
+        FROM (SELECT
+          windowed.sk AS sk,
+          windowed.MetricName AS MetricName,
+          windowed.ServiceName AS ServiceName,
+          windowed.Attributes AS Attributes,
+          windowed.ResourceAttributes AS ResourceAttributes,
+          windowed.le AS le,
+          windowed.t AS t,
+          windowed.v AS v,
+          windowed.pv AS pv,
+          windowed.pt AS pt,
+          windowed.staleT AS staleT,
+          ((1767263400000) + toInt64(ceil((windowed.t - (1767263400000)) / 60000)) * 60000) AS end,
+          (windowed.n = 2 AND ((1767263400000) + toInt64(ceil((windowed.pt - (1767263400000)) / 60000)) * 60000) = ((1767263400000) + toInt64(ceil((windowed.t - (1767263400000)) / 60000)) * 60000)) AS pairIn,
+          ((windowed.t - (1767263400000)) / 1000) AS ts
+        FROM (SELECT
+          keyed.sk AS sk,
+          keyed.MetricName AS MetricName,
+          keyed.ServiceName AS ServiceName,
+          keyed.Attributes AS Attributes,
+          keyed.ResourceAttributes AS ResourceAttributes,
+          keyed.le AS le,
+          keyed.t AS t,
+          keyed.stale AS stale,
+          (if(lagInFrame(keyed.stale, 1, keyed.stale) OVER (PARTITION BY keyed.sk ORDER BY keyed.t DESC ROWS BETWEEN 1 PRECEDING AND CURRENT ROW) = 1, toFloat64(lagInFrame(keyed.t, 1, keyed.t) OVER (PARTITION BY keyed.sk ORDER BY keyed.t DESC ROWS BETWEEN 1 PRECEDING AND CURRENT ROW)), 0)) AS staleT,
+          (if((0) = 1, (sum((if(keyed.stale = 1, 0, keyed.raw))) OVER (PARTITION BY keyed.sk ORDER BY keyed.t ASC ROWS BETWEEN UNBOUNDED PRECEDING AND CURRENT ROW) + (2 * sum(abs((if(keyed.stale = 1, 0, keyed.raw)))) OVER (PARTITION BY keyed.sk))), keyed.raw)) AS v,
+          (if((0) = 1, (sum((if(keyed.stale = 1, 0, keyed.raw))) OVER (PARTITION BY keyed.sk ORDER BY keyed.t ASC ROWS BETWEEN UNBOUNDED PRECEDING AND CURRENT ROW) + (2 * sum(abs((if(keyed.stale = 1, 0, keyed.raw)))) OVER (PARTITION BY keyed.sk))) - keyed.raw, lagInFrame(keyed.raw, 1, keyed.raw) OVER (PARTITION BY keyed.sk, keyed.stale ORDER BY keyed.t ASC ROWS BETWEEN 1 PRECEDING AND CURRENT ROW))) AS pv,
+          lagInFrame(keyed.t, 1, keyed.t) OVER (PARTITION BY keyed.sk, keyed.stale ORDER BY keyed.t ASC ROWS BETWEEN 1 PRECEDING AND CURRENT ROW) AS pt,
+          count() OVER (PARTITION BY keyed.sk, keyed.stale ORDER BY keyed.t ASC ROWS BETWEEN 1 PRECEDING AND CURRENT ROW) AS n
+        FROM (SELECT
+          reported.sk AS sk,
+          any(reported.MetricName) AS MetricName,
+          any(reported.ServiceName) AS ServiceName,
+          any(reported.Attributes) AS Attributes,
+          any(reported.ResourceAttributes) AS ResourceAttributes,
+          reported.t AS t,
+          any(reported.isDelta) AS isDelta,
+          any(reported.stale) AS stale,
+          any(reported.le) AS le,
+          any(reported.raw) AS raw
+        FROM (SELECT
+          (cityHash64(sampled.MetricName, ((if((arrayFirst(_t -> _t.1 = 'job', (arrayFilter((_t, _u) -> _u = 1 AND _t.5 != '', (arraySort(arrayFilter(_t -> NOT (_t.1 = '__name__' OR (_t.2 = 1 AND _t.1 IN ('job', 'instance'))), arrayConcat((arrayMap((_n, _k, _v, _i) -> (_n, (toUInt8(0)), _k != _n, _i, _v), arrayMap(_k -> if(match(_k, '^[a-zA-Z][a-zA-Z0-9]*([._][a-zA-Z0-9]+)*$'), replaceAll(_k, '.', '_'), concat(if(substring(_k, 1, 1) BETWEEN '0' AND '9', '_', ''), replaceRegexpAll(_k, '[^a-zA-Z0-9]+', '_'))), mapKeys(sampled.Attributes)), mapKeys(sampled.Attributes), mapValues(sampled.Attributes), arrayEnumerate(mapKeys(sampled.Attributes)))), (arrayMap((_n, _k, _v, _i) -> (_n, (toUInt8(1)), _k != _n, _i, _v), arrayMap(_k -> if(match(_k, '^[a-zA-Z][a-zA-Z0-9]*([._][a-zA-Z0-9]+)*$'), replaceAll(_k, '.', '_'), concat(if(substring(_k, 1, 1) BETWEEN '0' AND '9', '_', ''), replaceRegexpAll(_k, '[^a-zA-Z0-9]+', '_'))), mapKeys((mapFilter((_k, _v) -> NOT (startsWith(_k, 'maple_') OR startsWith(_k, 'maple.') OR startsWith(_k, 'telemetry.') OR startsWith(_k, 'service.') OR startsWith(_k, 'process.command')), sampled.ResourceAttributes)))), mapKeys((mapFilter((_k, _v) -> NOT (startsWith(_k, 'maple_') OR startsWith(_k, 'maple.') OR startsWith(_k, 'telemetry.') OR startsWith(_k, 'service.') OR startsWith(_k, 'process.command')), sampled.ResourceAttributes))), mapValues((mapFilter((_k, _v) -> NOT (startsWith(_k, 'maple_') OR startsWith(_k, 'maple.') OR startsWith(_k, 'telemetry.') OR startsWith(_k, 'service.') OR startsWith(_k, 'process.command')), sampled.ResourceAttributes))), arrayEnumerate(mapKeys((mapFilter((_k, _v) -> NOT (startsWith(_k, 'maple_') OR startsWith(_k, 'maple.') OR startsWith(_k, 'telemetry.') OR startsWith(_k, 'service.') OR startsWith(_k, 'process.command')), sampled.ResourceAttributes)))))))))), arrayEnumerateUniq(arrayMap(_t -> _t.1, (arraySort(arrayFilter(_t -> NOT (_t.1 = '__name__' OR (_t.2 = 1 AND _t.1 IN ('job', 'instance'))), arrayConcat((arrayMap((_n, _k, _v, _i) -> (_n, (toUInt8(0)), _k != _n, _i, _v), arrayMap(_k -> if(match(_k, '^[a-zA-Z][a-zA-Z0-9]*([._][a-zA-Z0-9]+)*$'), replaceAll(_k, '.', '_'), concat(if(substring(_k, 1, 1) BETWEEN '0' AND '9', '_', ''), replaceRegexpAll(_k, '[^a-zA-Z0-9]+', '_'))), mapKeys(sampled.Attributes)), mapKeys(sampled.Attributes), mapValues(sampled.Attributes), arrayEnumerate(mapKeys(sampled.Attributes)))), (arrayMap((_n, _k, _v, _i) -> (_n, (toUInt8(1)), _k != _n, _i, _v), arrayMap(_k -> if(match(_k, '^[a-zA-Z][a-zA-Z0-9]*([._][a-zA-Z0-9]+)*$'), replaceAll(_k, '.', '_'), concat(if(substring(_k, 1, 1) BETWEEN '0' AND '9', '_', ''), replaceRegexpAll(_k, '[^a-zA-Z0-9]+', '_'))), mapKeys((mapFilter((_k, _v) -> NOT (startsWith(_k, 'maple_') OR startsWith(_k, 'maple.') OR startsWith(_k, 'telemetry.') OR startsWith(_k, 'service.') OR startsWith(_k, 'process.command')), sampled.ResourceAttributes)))), mapKeys((mapFilter((_k, _v) -> NOT (startsWith(_k, 'maple_') OR startsWith(_k, 'maple.') OR startsWith(_k, 'telemetry.') OR startsWith(_k, 'service.') OR startsWith(_k, 'process.command')), sampled.ResourceAttributes))), mapValues((mapFilter((_k, _v) -> NOT (startsWith(_k, 'maple_') OR startsWith(_k, 'maple.') OR startsWith(_k, 'telemetry.') OR startsWith(_k, 'service.') OR startsWith(_k, 'process.command')), sampled.ResourceAttributes))), arrayEnumerate(mapKeys((mapFilter((_k, _v) -> NOT (startsWith(_k, 'maple_') OR startsWith(_k, 'maple.') OR startsWith(_k, 'telemetry.') OR startsWith(_k, 'service.') OR startsWith(_k, 'process.command')), sampled.ResourceAttributes))))))))))), arrayMap(_t -> _t.2, (arraySort(arrayFilter(_t -> NOT (_t.1 = '__name__' OR (_t.2 = 1 AND _t.1 IN ('job', 'instance'))), arrayConcat((arrayMap((_n, _k, _v, _i) -> (_n, (toUInt8(0)), _k != _n, _i, _v), arrayMap(_k -> if(match(_k, '^[a-zA-Z][a-zA-Z0-9]*([._][a-zA-Z0-9]+)*$'), replaceAll(_k, '.', '_'), concat(if(substring(_k, 1, 1) BETWEEN '0' AND '9', '_', ''), replaceRegexpAll(_k, '[^a-zA-Z0-9]+', '_'))), mapKeys(sampled.Attributes)), mapKeys(sampled.Attributes), mapValues(sampled.Attributes), arrayEnumerate(mapKeys(sampled.Attributes)))), (arrayMap((_n, _k, _v, _i) -> (_n, (toUInt8(1)), _k != _n, _i, _v), arrayMap(_k -> if(match(_k, '^[a-zA-Z][a-zA-Z0-9]*([._][a-zA-Z0-9]+)*$'), replaceAll(_k, '.', '_'), concat(if(substring(_k, 1, 1) BETWEEN '0' AND '9', '_', ''), replaceRegexpAll(_k, '[^a-zA-Z0-9]+', '_'))), mapKeys((mapFilter((_k, _v) -> NOT (startsWith(_k, 'maple_') OR startsWith(_k, 'maple.') OR startsWith(_k, 'telemetry.') OR startsWith(_k, 'service.') OR startsWith(_k, 'process.command')), sampled.ResourceAttributes)))), mapKeys((mapFilter((_k, _v) -> NOT (startsWith(_k, 'maple_') OR startsWith(_k, 'maple.') OR startsWith(_k, 'telemetry.') OR startsWith(_k, 'service.') OR startsWith(_k, 'process.command')), sampled.ResourceAttributes))), mapValues((mapFilter((_k, _v) -> NOT (startsWith(_k, 'maple_') OR startsWith(_k, 'maple.') OR startsWith(_k, 'telemetry.') OR startsWith(_k, 'service.') OR startsWith(_k, 'process.command')), sampled.ResourceAttributes))), arrayEnumerate(mapKeys((mapFilter((_k, _v) -> NOT (startsWith(_k, 'maple_') OR startsWith(_k, 'maple.') OR startsWith(_k, 'telemetry.') OR startsWith(_k, 'service.') OR startsWith(_k, 'process.command')), sampled.ResourceAttributes))))))))))))))).5) != '', (arrayFirst(_t -> _t.1 = 'job', (arrayFilter((_t, _u) -> _u = 1 AND _t.5 != '', (arraySort(arrayFilter(_t -> NOT (_t.1 = '__name__' OR (_t.2 = 1 AND _t.1 IN ('job', 'instance'))), arrayConcat((arrayMap((_n, _k, _v, _i) -> (_n, (toUInt8(0)), _k != _n, _i, _v), arrayMap(_k -> if(match(_k, '^[a-zA-Z][a-zA-Z0-9]*([._][a-zA-Z0-9]+)*$'), replaceAll(_k, '.', '_'), concat(if(substring(_k, 1, 1) BETWEEN '0' AND '9', '_', ''), replaceRegexpAll(_k, '[^a-zA-Z0-9]+', '_'))), mapKeys(sampled.Attributes)), mapKeys(sampled.Attributes), mapValues(sampled.Attributes), arrayEnumerate(mapKeys(sampled.Attributes)))), (arrayMap((_n, _k, _v, _i) -> (_n, (toUInt8(1)), _k != _n, _i, _v), arrayMap(_k -> if(match(_k, '^[a-zA-Z][a-zA-Z0-9]*([._][a-zA-Z0-9]+)*$'), replaceAll(_k, '.', '_'), concat(if(substring(_k, 1, 1) BETWEEN '0' AND '9', '_', ''), replaceRegexpAll(_k, '[^a-zA-Z0-9]+', '_'))), mapKeys((mapFilter((_k, _v) -> NOT (startsWith(_k, 'maple_') OR startsWith(_k, 'maple.') OR startsWith(_k, 'telemetry.') OR startsWith(_k, 'service.') OR startsWith(_k, 'process.command')), sampled.ResourceAttributes)))), mapKeys((mapFilter((_k, _v) -> NOT (startsWith(_k, 'maple_') OR startsWith(_k, 'maple.') OR startsWith(_k, 'telemetry.') OR startsWith(_k, 'service.') OR startsWith(_k, 'process.command')), sampled.ResourceAttributes))), mapValues((mapFilter((_k, _v) -> NOT (startsWith(_k, 'maple_') OR startsWith(_k, 'maple.') OR startsWith(_k, 'telemetry.') OR startsWith(_k, 'service.') OR startsWith(_k, 'process.command')), sampled.ResourceAttributes))), arrayEnumerate(mapKeys((mapFilter((_k, _v) -> NOT (startsWith(_k, 'maple_') OR startsWith(_k, 'maple.') OR startsWith(_k, 'telemetry.') OR startsWith(_k, 'service.') OR startsWith(_k, 'process.command')), sampled.ResourceAttributes)))))))))), arrayEnumerateUniq(arrayMap(_t -> _t.1, (arraySort(arrayFilter(_t -> NOT (_t.1 = '__name__' OR (_t.2 = 1 AND _t.1 IN ('job', 'instance'))), arrayConcat((arrayMap((_n, _k, _v, _i) -> (_n, (toUInt8(0)), _k != _n, _i, _v), arrayMap(_k -> if(match(_k, '^[a-zA-Z][a-zA-Z0-9]*([._][a-zA-Z0-9]+)*$'), replaceAll(_k, '.', '_'), concat(if(substring(_k, 1, 1) BETWEEN '0' AND '9', '_', ''), replaceRegexpAll(_k, '[^a-zA-Z0-9]+', '_'))), mapKeys(sampled.Attributes)), mapKeys(sampled.Attributes), mapValues(sampled.Attributes), arrayEnumerate(mapKeys(sampled.Attributes)))), (arrayMap((_n, _k, _v, _i) -> (_n, (toUInt8(1)), _k != _n, _i, _v), arrayMap(_k -> if(match(_k, '^[a-zA-Z][a-zA-Z0-9]*([._][a-zA-Z0-9]+)*$'), replaceAll(_k, '.', '_'), concat(if(substring(_k, 1, 1) BETWEEN '0' AND '9', '_', ''), replaceRegexpAll(_k, '[^a-zA-Z0-9]+', '_'))), mapKeys((mapFilter((_k, _v) -> NOT (startsWith(_k, 'maple_') OR startsWith(_k, 'maple.') OR startsWith(_k, 'telemetry.') OR startsWith(_k, 'service.') OR startsWith(_k, 'process.command')), sampled.ResourceAttributes)))), mapKeys((mapFilter((_k, _v) -> NOT (startsWith(_k, 'maple_') OR startsWith(_k, 'maple.') OR startsWith(_k, 'telemetry.') OR startsWith(_k, 'service.') OR startsWith(_k, 'process.command')), sampled.ResourceAttributes))), mapValues((mapFilter((_k, _v) -> NOT (startsWith(_k, 'maple_') OR startsWith(_k, 'maple.') OR startsWith(_k, 'telemetry.') OR startsWith(_k, 'service.') OR startsWith(_k, 'process.command')), sampled.ResourceAttributes))), arrayEnumerate(mapKeys((mapFilter((_k, _v) -> NOT (startsWith(_k, 'maple_') OR startsWith(_k, 'maple.') OR startsWith(_k, 'telemetry.') OR startsWith(_k, 'service.') OR startsWith(_k, 'process.command')), sampled.ResourceAttributes))))))))))), arrayMap(_t -> _t.2, (arraySort(arrayFilter(_t -> NOT (_t.1 = '__name__' OR (_t.2 = 1 AND _t.1 IN ('job', 'instance'))), arrayConcat((arrayMap((_n, _k, _v, _i) -> (_n, (toUInt8(0)), _k != _n, _i, _v), arrayMap(_k -> if(match(_k, '^[a-zA-Z][a-zA-Z0-9]*([._][a-zA-Z0-9]+)*$'), replaceAll(_k, '.', '_'), concat(if(substring(_k, 1, 1) BETWEEN '0' AND '9', '_', ''), replaceRegexpAll(_k, '[^a-zA-Z0-9]+', '_'))), mapKeys(sampled.Attributes)), mapKeys(sampled.Attributes), mapValues(sampled.Attributes), arrayEnumerate(mapKeys(sampled.Attributes)))), (arrayMap((_n, _k, _v, _i) -> (_n, (toUInt8(1)), _k != _n, _i, _v), arrayMap(_k -> if(match(_k, '^[a-zA-Z][a-zA-Z0-9]*([._][a-zA-Z0-9]+)*$'), replaceAll(_k, '.', '_'), concat(if(substring(_k, 1, 1) BETWEEN '0' AND '9', '_', ''), replaceRegexpAll(_k, '[^a-zA-Z0-9]+', '_'))), mapKeys((mapFilter((_k, _v) -> NOT (startsWith(_k, 'maple_') OR startsWith(_k, 'maple.') OR startsWith(_k, 'telemetry.') OR startsWith(_k, 'service.') OR startsWith(_k, 'process.command')), sampled.ResourceAttributes)))), mapKeys((mapFilter((_k, _v) -> NOT (startsWith(_k, 'maple_') OR startsWith(_k, 'maple.') OR startsWith(_k, 'telemetry.') OR startsWith(_k, 'service.') OR startsWith(_k, 'process.command')), sampled.ResourceAttributes))), mapValues((mapFilter((_k, _v) -> NOT (startsWith(_k, 'maple_') OR startsWith(_k, 'maple.') OR startsWith(_k, 'telemetry.') OR startsWith(_k, 'service.') OR startsWith(_k, 'process.command')), sampled.ResourceAttributes))), arrayEnumerate(mapKeys((mapFilter((_k, _v) -> NOT (startsWith(_k, 'maple_') OR startsWith(_k, 'maple.') OR startsWith(_k, 'telemetry.') OR startsWith(_k, 'service.') OR startsWith(_k, 'process.command')), sampled.ResourceAttributes))))))))))))))).5), if((sampled.ResourceAttributes['service.namespace']) != '', concat((sampled.ResourceAttributes['service.namespace']), '/', (if(sampled.ResourceAttributes['service.name'] != '', sampled.ResourceAttributes['service.name'], sampled.ServiceName))), (if(sampled.ResourceAttributes['service.name'] != '', sampled.ResourceAttributes['service.name'], sampled.ServiceName))))), (if((arrayFirst(_t -> _t.1 = 'instance', (arrayFilter((_t, _u) -> _u = 1 AND _t.5 != '', (arraySort(arrayFilter(_t -> NOT (_t.1 = '__name__' OR (_t.2 = 1 AND _t.1 IN ('job', 'instance'))), arrayConcat((arrayMap((_n, _k, _v, _i) -> (_n, (toUInt8(0)), _k != _n, _i, _v), arrayMap(_k -> if(match(_k, '^[a-zA-Z][a-zA-Z0-9]*([._][a-zA-Z0-9]+)*$'), replaceAll(_k, '.', '_'), concat(if(substring(_k, 1, 1) BETWEEN '0' AND '9', '_', ''), replaceRegexpAll(_k, '[^a-zA-Z0-9]+', '_'))), mapKeys(sampled.Attributes)), mapKeys(sampled.Attributes), mapValues(sampled.Attributes), arrayEnumerate(mapKeys(sampled.Attributes)))), (arrayMap((_n, _k, _v, _i) -> (_n, (toUInt8(1)), _k != _n, _i, _v), arrayMap(_k -> if(match(_k, '^[a-zA-Z][a-zA-Z0-9]*([._][a-zA-Z0-9]+)*$'), replaceAll(_k, '.', '_'), concat(if(substring(_k, 1, 1) BETWEEN '0' AND '9', '_', ''), replaceRegexpAll(_k, '[^a-zA-Z0-9]+', '_'))), mapKeys((mapFilter((_k, _v) -> NOT (startsWith(_k, 'maple_') OR startsWith(_k, 'maple.') OR startsWith(_k, 'telemetry.') OR startsWith(_k, 'service.') OR startsWith(_k, 'process.command')), sampled.ResourceAttributes)))), mapKeys((mapFilter((_k, _v) -> NOT (startsWith(_k, 'maple_') OR startsWith(_k, 'maple.') OR startsWith(_k, 'telemetry.') OR startsWith(_k, 'service.') OR startsWith(_k, 'process.command')), sampled.ResourceAttributes))), mapValues((mapFilter((_k, _v) -> NOT (startsWith(_k, 'maple_') OR startsWith(_k, 'maple.') OR startsWith(_k, 'telemetry.') OR startsWith(_k, 'service.') OR startsWith(_k, 'process.command')), sampled.ResourceAttributes))), arrayEnumerate(mapKeys((mapFilter((_k, _v) -> NOT (startsWith(_k, 'maple_') OR startsWith(_k, 'maple.') OR startsWith(_k, 'telemetry.') OR startsWith(_k, 'service.') OR startsWith(_k, 'process.command')), sampled.ResourceAttributes)))))))))), arrayEnumerateUniq(arrayMap(_t -> _t.1, (arraySort(arrayFilter(_t -> NOT (_t.1 = '__name__' OR (_t.2 = 1 AND _t.1 IN ('job', 'instance'))), arrayConcat((arrayMap((_n, _k, _v, _i) -> (_n, (toUInt8(0)), _k != _n, _i, _v), arrayMap(_k -> if(match(_k, '^[a-zA-Z][a-zA-Z0-9]*([._][a-zA-Z0-9]+)*$'), replaceAll(_k, '.', '_'), concat(if(substring(_k, 1, 1) BETWEEN '0' AND '9', '_', ''), replaceRegexpAll(_k, '[^a-zA-Z0-9]+', '_'))), mapKeys(sampled.Attributes)), mapKeys(sampled.Attributes), mapValues(sampled.Attributes), arrayEnumerate(mapKeys(sampled.Attributes)))), (arrayMap((_n, _k, _v, _i) -> (_n, (toUInt8(1)), _k != _n, _i, _v), arrayMap(_k -> if(match(_k, '^[a-zA-Z][a-zA-Z0-9]*([._][a-zA-Z0-9]+)*$'), replaceAll(_k, '.', '_'), concat(if(substring(_k, 1, 1) BETWEEN '0' AND '9', '_', ''), replaceRegexpAll(_k, '[^a-zA-Z0-9]+', '_'))), mapKeys((mapFilter((_k, _v) -> NOT (startsWith(_k, 'maple_') OR startsWith(_k, 'maple.') OR startsWith(_k, 'telemetry.') OR startsWith(_k, 'service.') OR startsWith(_k, 'process.command')), sampled.ResourceAttributes)))), mapKeys((mapFilter((_k, _v) -> NOT (startsWith(_k, 'maple_') OR startsWith(_k, 'maple.') OR startsWith(_k, 'telemetry.') OR startsWith(_k, 'service.') OR startsWith(_k, 'process.command')), sampled.ResourceAttributes))), mapValues((mapFilter((_k, _v) -> NOT (startsWith(_k, 'maple_') OR startsWith(_k, 'maple.') OR startsWith(_k, 'telemetry.') OR startsWith(_k, 'service.') OR startsWith(_k, 'process.command')), sampled.ResourceAttributes))), arrayEnumerate(mapKeys((mapFilter((_k, _v) -> NOT (startsWith(_k, 'maple_') OR startsWith(_k, 'maple.') OR startsWith(_k, 'telemetry.') OR startsWith(_k, 'service.') OR startsWith(_k, 'process.command')), sampled.ResourceAttributes))))))))))), arrayMap(_t -> _t.2, (arraySort(arrayFilter(_t -> NOT (_t.1 = '__name__' OR (_t.2 = 1 AND _t.1 IN ('job', 'instance'))), arrayConcat((arrayMap((_n, _k, _v, _i) -> (_n, (toUInt8(0)), _k != _n, _i, _v), arrayMap(_k -> if(match(_k, '^[a-zA-Z][a-zA-Z0-9]*([._][a-zA-Z0-9]+)*$'), replaceAll(_k, '.', '_'), concat(if(substring(_k, 1, 1) BETWEEN '0' AND '9', '_', ''), replaceRegexpAll(_k, '[^a-zA-Z0-9]+', '_'))), mapKeys(sampled.Attributes)), mapKeys(sampled.Attributes), mapValues(sampled.Attributes), arrayEnumerate(mapKeys(sampled.Attributes)))), (arrayMap((_n, _k, _v, _i) -> (_n, (toUInt8(1)), _k != _n, _i, _v), arrayMap(_k -> if(match(_k, '^[a-zA-Z][a-zA-Z0-9]*([._][a-zA-Z0-9]+)*$'), replaceAll(_k, '.', '_'), concat(if(substring(_k, 1, 1) BETWEEN '0' AND '9', '_', ''), replaceRegexpAll(_k, '[^a-zA-Z0-9]+', '_'))), mapKeys((mapFilter((_k, _v) -> NOT (startsWith(_k, 'maple_') OR startsWith(_k, 'maple.') OR startsWith(_k, 'telemetry.') OR startsWith(_k, 'service.') OR startsWith(_k, 'process.command')), sampled.ResourceAttributes)))), mapKeys((mapFilter((_k, _v) -> NOT (startsWith(_k, 'maple_') OR startsWith(_k, 'maple.') OR startsWith(_k, 'telemetry.') OR startsWith(_k, 'service.') OR startsWith(_k, 'process.command')), sampled.ResourceAttributes))), mapValues((mapFilter((_k, _v) -> NOT (startsWith(_k, 'maple_') OR startsWith(_k, 'maple.') OR startsWith(_k, 'telemetry.') OR startsWith(_k, 'service.') OR startsWith(_k, 'process.command')), sampled.ResourceAttributes))), arrayEnumerate(mapKeys((mapFilter((_k, _v) -> NOT (startsWith(_k, 'maple_') OR startsWith(_k, 'maple.') OR startsWith(_k, 'telemetry.') OR startsWith(_k, 'service.') OR startsWith(_k, 'process.command')), sampled.ResourceAttributes))))))))))))))).5) != '', (arrayFirst(_t -> _t.1 = 'instance', (arrayFilter((_t, _u) -> _u = 1 AND _t.5 != '', (arraySort(arrayFilter(_t -> NOT (_t.1 = '__name__' OR (_t.2 = 1 AND _t.1 IN ('job', 'instance'))), arrayConcat((arrayMap((_n, _k, _v, _i) -> (_n, (toUInt8(0)), _k != _n, _i, _v), arrayMap(_k -> if(match(_k, '^[a-zA-Z][a-zA-Z0-9]*([._][a-zA-Z0-9]+)*$'), replaceAll(_k, '.', '_'), concat(if(substring(_k, 1, 1) BETWEEN '0' AND '9', '_', ''), replaceRegexpAll(_k, '[^a-zA-Z0-9]+', '_'))), mapKeys(sampled.Attributes)), mapKeys(sampled.Attributes), mapValues(sampled.Attributes), arrayEnumerate(mapKeys(sampled.Attributes)))), (arrayMap((_n, _k, _v, _i) -> (_n, (toUInt8(1)), _k != _n, _i, _v), arrayMap(_k -> if(match(_k, '^[a-zA-Z][a-zA-Z0-9]*([._][a-zA-Z0-9]+)*$'), replaceAll(_k, '.', '_'), concat(if(substring(_k, 1, 1) BETWEEN '0' AND '9', '_', ''), replaceRegexpAll(_k, '[^a-zA-Z0-9]+', '_'))), mapKeys((mapFilter((_k, _v) -> NOT (startsWith(_k, 'maple_') OR startsWith(_k, 'maple.') OR startsWith(_k, 'telemetry.') OR startsWith(_k, 'service.') OR startsWith(_k, 'process.command')), sampled.ResourceAttributes)))), mapKeys((mapFilter((_k, _v) -> NOT (startsWith(_k, 'maple_') OR startsWith(_k, 'maple.') OR startsWith(_k, 'telemetry.') OR startsWith(_k, 'service.') OR startsWith(_k, 'process.command')), sampled.ResourceAttributes))), mapValues((mapFilter((_k, _v) -> NOT (startsWith(_k, 'maple_') OR startsWith(_k, 'maple.') OR startsWith(_k, 'telemetry.') OR startsWith(_k, 'service.') OR startsWith(_k, 'process.command')), sampled.ResourceAttributes))), arrayEnumerate(mapKeys((mapFilter((_k, _v) -> NOT (startsWith(_k, 'maple_') OR startsWith(_k, 'maple.') OR startsWith(_k, 'telemetry.') OR startsWith(_k, 'service.') OR startsWith(_k, 'process.command')), sampled.ResourceAttributes)))))))))), arrayEnumerateUniq(arrayMap(_t -> _t.1, (arraySort(arrayFilter(_t -> NOT (_t.1 = '__name__' OR (_t.2 = 1 AND _t.1 IN ('job', 'instance'))), arrayConcat((arrayMap((_n, _k, _v, _i) -> (_n, (toUInt8(0)), _k != _n, _i, _v), arrayMap(_k -> if(match(_k, '^[a-zA-Z][a-zA-Z0-9]*([._][a-zA-Z0-9]+)*$'), replaceAll(_k, '.', '_'), concat(if(substring(_k, 1, 1) BETWEEN '0' AND '9', '_', ''), replaceRegexpAll(_k, '[^a-zA-Z0-9]+', '_'))), mapKeys(sampled.Attributes)), mapKeys(sampled.Attributes), mapValues(sampled.Attributes), arrayEnumerate(mapKeys(sampled.Attributes)))), (arrayMap((_n, _k, _v, _i) -> (_n, (toUInt8(1)), _k != _n, _i, _v), arrayMap(_k -> if(match(_k, '^[a-zA-Z][a-zA-Z0-9]*([._][a-zA-Z0-9]+)*$'), replaceAll(_k, '.', '_'), concat(if(substring(_k, 1, 1) BETWEEN '0' AND '9', '_', ''), replaceRegexpAll(_k, '[^a-zA-Z0-9]+', '_'))), mapKeys((mapFilter((_k, _v) -> NOT (startsWith(_k, 'maple_') OR startsWith(_k, 'maple.') OR startsWith(_k, 'telemetry.') OR startsWith(_k, 'service.') OR startsWith(_k, 'process.command')), sampled.ResourceAttributes)))), mapKeys((mapFilter((_k, _v) -> NOT (startsWith(_k, 'maple_') OR startsWith(_k, 'maple.') OR startsWith(_k, 'telemetry.') OR startsWith(_k, 'service.') OR startsWith(_k, 'process.command')), sampled.ResourceAttributes))), mapValues((mapFilter((_k, _v) -> NOT (startsWith(_k, 'maple_') OR startsWith(_k, 'maple.') OR startsWith(_k, 'telemetry.') OR startsWith(_k, 'service.') OR startsWith(_k, 'process.command')), sampled.ResourceAttributes))), arrayEnumerate(mapKeys((mapFilter((_k, _v) -> NOT (startsWith(_k, 'maple_') OR startsWith(_k, 'maple.') OR startsWith(_k, 'telemetry.') OR startsWith(_k, 'service.') OR startsWith(_k, 'process.command')), sampled.ResourceAttributes))))))))))), arrayMap(_t -> _t.2, (arraySort(arrayFilter(_t -> NOT (_t.1 = '__name__' OR (_t.2 = 1 AND _t.1 IN ('job', 'instance'))), arrayConcat((arrayMap((_n, _k, _v, _i) -> (_n, (toUInt8(0)), _k != _n, _i, _v), arrayMap(_k -> if(match(_k, '^[a-zA-Z][a-zA-Z0-9]*([._][a-zA-Z0-9]+)*$'), replaceAll(_k, '.', '_'), concat(if(substring(_k, 1, 1) BETWEEN '0' AND '9', '_', ''), replaceRegexpAll(_k, '[^a-zA-Z0-9]+', '_'))), mapKeys(sampled.Attributes)), mapKeys(sampled.Attributes), mapValues(sampled.Attributes), arrayEnumerate(mapKeys(sampled.Attributes)))), (arrayMap((_n, _k, _v, _i) -> (_n, (toUInt8(1)), _k != _n, _i, _v), arrayMap(_k -> if(match(_k, '^[a-zA-Z][a-zA-Z0-9]*([._][a-zA-Z0-9]+)*$'), replaceAll(_k, '.', '_'), concat(if(substring(_k, 1, 1) BETWEEN '0' AND '9', '_', ''), replaceRegexpAll(_k, '[^a-zA-Z0-9]+', '_'))), mapKeys((mapFilter((_k, _v) -> NOT (startsWith(_k, 'maple_') OR startsWith(_k, 'maple.') OR startsWith(_k, 'telemetry.') OR startsWith(_k, 'service.') OR startsWith(_k, 'process.command')), sampled.ResourceAttributes)))), mapKeys((mapFilter((_k, _v) -> NOT (startsWith(_k, 'maple_') OR startsWith(_k, 'maple.') OR startsWith(_k, 'telemetry.') OR startsWith(_k, 'service.') OR startsWith(_k, 'process.command')), sampled.ResourceAttributes))), mapValues((mapFilter((_k, _v) -> NOT (startsWith(_k, 'maple_') OR startsWith(_k, 'maple.') OR startsWith(_k, 'telemetry.') OR startsWith(_k, 'service.') OR startsWith(_k, 'process.command')), sampled.ResourceAttributes))), arrayEnumerate(mapKeys((mapFilter((_k, _v) -> NOT (startsWith(_k, 'maple_') OR startsWith(_k, 'maple.') OR startsWith(_k, 'telemetry.') OR startsWith(_k, 'service.') OR startsWith(_k, 'process.command')), sampled.ResourceAttributes))))))))))))))).5), sampled.ResourceAttributes['service.instance.id'])), arrayMap(_t -> (_t.1, _t.5), (arrayFilter((_t, _u) -> _u = 1 AND _t.1 NOT IN ('job', 'instance'), (arrayFilter((_t, _u) -> _u = 1 AND _t.5 != '', (arraySort(arrayFilter(_t -> NOT (_t.1 = '__name__' OR (_t.2 = 1 AND _t.1 IN ('job', 'instance'))), arrayConcat((arrayMap((_n, _k, _v, _i) -> (_n, (toUInt8(0)), _k != _n, _i, _v), arrayMap(_k -> if(match(_k, '^[a-zA-Z][a-zA-Z0-9]*([._][a-zA-Z0-9]+)*$'), replaceAll(_k, '.', '_'), concat(if(substring(_k, 1, 1) BETWEEN '0' AND '9', '_', ''), replaceRegexpAll(_k, '[^a-zA-Z0-9]+', '_'))), mapKeys(sampled.Attributes)), mapKeys(sampled.Attributes), mapValues(sampled.Attributes), arrayEnumerate(mapKeys(sampled.Attributes)))), (arrayMap((_n, _k, _v, _i) -> (_n, (toUInt8(1)), _k != _n, _i, _v), arrayMap(_k -> if(match(_k, '^[a-zA-Z][a-zA-Z0-9]*([._][a-zA-Z0-9]+)*$'), replaceAll(_k, '.', '_'), concat(if(substring(_k, 1, 1) BETWEEN '0' AND '9', '_', ''), replaceRegexpAll(_k, '[^a-zA-Z0-9]+', '_'))), mapKeys((mapFilter((_k, _v) -> NOT (startsWith(_k, 'maple_') OR startsWith(_k, 'maple.') OR startsWith(_k, 'telemetry.') OR startsWith(_k, 'service.') OR startsWith(_k, 'process.command')), sampled.ResourceAttributes)))), mapKeys((mapFilter((_k, _v) -> NOT (startsWith(_k, 'maple_') OR startsWith(_k, 'maple.') OR startsWith(_k, 'telemetry.') OR startsWith(_k, 'service.') OR startsWith(_k, 'process.command')), sampled.ResourceAttributes))), mapValues((mapFilter((_k, _v) -> NOT (startsWith(_k, 'maple_') OR startsWith(_k, 'maple.') OR startsWith(_k, 'telemetry.') OR startsWith(_k, 'service.') OR startsWith(_k, 'process.command')), sampled.ResourceAttributes))), arrayEnumerate(mapKeys((mapFilter((_k, _v) -> NOT (startsWith(_k, 'maple_') OR startsWith(_k, 'maple.') OR startsWith(_k, 'telemetry.') OR startsWith(_k, 'service.') OR startsWith(_k, 'process.command')), sampled.ResourceAttributes)))))))))), arrayEnumerateUniq(arrayMap(_t -> _t.1, (arraySort(arrayFilter(_t -> NOT (_t.1 = '__name__' OR (_t.2 = 1 AND _t.1 IN ('job', 'instance'))), arrayConcat((arrayMap((_n, _k, _v, _i) -> (_n, (toUInt8(0)), _k != _n, _i, _v), arrayMap(_k -> if(match(_k, '^[a-zA-Z][a-zA-Z0-9]*([._][a-zA-Z0-9]+)*$'), replaceAll(_k, '.', '_'), concat(if(substring(_k, 1, 1) BETWEEN '0' AND '9', '_', ''), replaceRegexpAll(_k, '[^a-zA-Z0-9]+', '_'))), mapKeys(sampled.Attributes)), mapKeys(sampled.Attributes), mapValues(sampled.Attributes), arrayEnumerate(mapKeys(sampled.Attributes)))), (arrayMap((_n, _k, _v, _i) -> (_n, (toUInt8(1)), _k != _n, _i, _v), arrayMap(_k -> if(match(_k, '^[a-zA-Z][a-zA-Z0-9]*([._][a-zA-Z0-9]+)*$'), replaceAll(_k, '.', '_'), concat(if(substring(_k, 1, 1) BETWEEN '0' AND '9', '_', ''), replaceRegexpAll(_k, '[^a-zA-Z0-9]+', '_'))), mapKeys((mapFilter((_k, _v) -> NOT (startsWith(_k, 'maple_') OR startsWith(_k, 'maple.') OR startsWith(_k, 'telemetry.') OR startsWith(_k, 'service.') OR startsWith(_k, 'process.command')), sampled.ResourceAttributes)))), mapKeys((mapFilter((_k, _v) -> NOT (startsWith(_k, 'maple_') OR startsWith(_k, 'maple.') OR startsWith(_k, 'telemetry.') OR startsWith(_k, 'service.') OR startsWith(_k, 'process.command')), sampled.ResourceAttributes))), mapValues((mapFilter((_k, _v) -> NOT (startsWith(_k, 'maple_') OR startsWith(_k, 'maple.') OR startsWith(_k, 'telemetry.') OR startsWith(_k, 'service.') OR startsWith(_k, 'process.command')), sampled.ResourceAttributes))), arrayEnumerate(mapKeys((mapFilter((_k, _v) -> NOT (startsWith(_k, 'maple_') OR startsWith(_k, 'maple.') OR startsWith(_k, 'telemetry.') OR startsWith(_k, 'service.') OR startsWith(_k, 'process.command')), sampled.ResourceAttributes))))))))))), arrayMap(_t -> _t.2, (arraySort(arrayFilter(_t -> NOT (_t.1 = '__name__' OR (_t.2 = 1 AND _t.1 IN ('job', 'instance'))), arrayConcat((arrayMap((_n, _k, _v, _i) -> (_n, (toUInt8(0)), _k != _n, _i, _v), arrayMap(_k -> if(match(_k, '^[a-zA-Z][a-zA-Z0-9]*([._][a-zA-Z0-9]+)*$'), replaceAll(_k, '.', '_'), concat(if(substring(_k, 1, 1) BETWEEN '0' AND '9', '_', ''), replaceRegexpAll(_k, '[^a-zA-Z0-9]+', '_'))), mapKeys(sampled.Attributes)), mapKeys(sampled.Attributes), mapValues(sampled.Attributes), arrayEnumerate(mapKeys(sampled.Attributes)))), (arrayMap((_n, _k, _v, _i) -> (_n, (toUInt8(1)), _k != _n, _i, _v), arrayMap(_k -> if(match(_k, '^[a-zA-Z][a-zA-Z0-9]*([._][a-zA-Z0-9]+)*$'), replaceAll(_k, '.', '_'), concat(if(substring(_k, 1, 1) BETWEEN '0' AND '9', '_', ''), replaceRegexpAll(_k, '[^a-zA-Z0-9]+', '_'))), mapKeys((mapFilter((_k, _v) -> NOT (startsWith(_k, 'maple_') OR startsWith(_k, 'maple.') OR startsWith(_k, 'telemetry.') OR startsWith(_k, 'service.') OR startsWith(_k, 'process.command')), sampled.ResourceAttributes)))), mapKeys((mapFilter((_k, _v) -> NOT (startsWith(_k, 'maple_') OR startsWith(_k, 'maple.') OR startsWith(_k, 'telemetry.') OR startsWith(_k, 'service.') OR startsWith(_k, 'process.command')), sampled.ResourceAttributes))), mapValues((mapFilter((_k, _v) -> NOT (startsWith(_k, 'maple_') OR startsWith(_k, 'maple.') OR startsWith(_k, 'telemetry.') OR startsWith(_k, 'service.') OR startsWith(_k, 'process.command')), sampled.ResourceAttributes))), arrayEnumerate(mapKeys((mapFilter((_k, _v) -> NOT (startsWith(_k, 'maple_') OR startsWith(_k, 'maple.') OR startsWith(_k, 'telemetry.') OR startsWith(_k, 'service.') OR startsWith(_k, 'process.command')), sampled.ResourceAttributes)))))))))))))), arrayEnumerateUniq(arrayMap(_t -> _t.1, (arrayFilter((_t, _u) -> _u = 1 AND _t.5 != '', (arraySort(arrayFilter(_t -> NOT (_t.1 = '__name__' OR (_t.2 = 1 AND _t.1 IN ('job', 'instance'))), arrayConcat((arrayMap((_n, _k, _v, _i) -> (_n, (toUInt8(0)), _k != _n, _i, _v), arrayMap(_k -> if(match(_k, '^[a-zA-Z][a-zA-Z0-9]*([._][a-zA-Z0-9]+)*$'), replaceAll(_k, '.', '_'), concat(if(substring(_k, 1, 1) BETWEEN '0' AND '9', '_', ''), replaceRegexpAll(_k, '[^a-zA-Z0-9]+', '_'))), mapKeys(sampled.Attributes)), mapKeys(sampled.Attributes), mapValues(sampled.Attributes), arrayEnumerate(mapKeys(sampled.Attributes)))), (arrayMap((_n, _k, _v, _i) -> (_n, (toUInt8(1)), _k != _n, _i, _v), arrayMap(_k -> if(match(_k, '^[a-zA-Z][a-zA-Z0-9]*([._][a-zA-Z0-9]+)*$'), replaceAll(_k, '.', '_'), concat(if(substring(_k, 1, 1) BETWEEN '0' AND '9', '_', ''), replaceRegexpAll(_k, '[^a-zA-Z0-9]+', '_'))), mapKeys((mapFilter((_k, _v) -> NOT (startsWith(_k, 'maple_') OR startsWith(_k, 'maple.') OR startsWith(_k, 'telemetry.') OR startsWith(_k, 'service.') OR startsWith(_k, 'process.command')), sampled.ResourceAttributes)))), mapKeys((mapFilter((_k, _v) -> NOT (startsWith(_k, 'maple_') OR startsWith(_k, 'maple.') OR startsWith(_k, 'telemetry.') OR startsWith(_k, 'service.') OR startsWith(_k, 'process.command')), sampled.ResourceAttributes))), mapValues((mapFilter((_k, _v) -> NOT (startsWith(_k, 'maple_') OR startsWith(_k, 'maple.') OR startsWith(_k, 'telemetry.') OR startsWith(_k, 'service.') OR startsWith(_k, 'process.command')), sampled.ResourceAttributes))), arrayEnumerate(mapKeys((mapFilter((_k, _v) -> NOT (startsWith(_k, 'maple_') OR startsWith(_k, 'maple.') OR startsWith(_k, 'telemetry.') OR startsWith(_k, 'service.') OR startsWith(_k, 'process.command')), sampled.ResourceAttributes)))))))))), arrayEnumerateUniq(arrayMap(_t -> _t.1, (arraySort(arrayFilter(_t -> NOT (_t.1 = '__name__' OR (_t.2 = 1 AND _t.1 IN ('job', 'instance'))), arrayConcat((arrayMap((_n, _k, _v, _i) -> (_n, (toUInt8(0)), _k != _n, _i, _v), arrayMap(_k -> if(match(_k, '^[a-zA-Z][a-zA-Z0-9]*([._][a-zA-Z0-9]+)*$'), replaceAll(_k, '.', '_'), concat(if(substring(_k, 1, 1) BETWEEN '0' AND '9', '_', ''), replaceRegexpAll(_k, '[^a-zA-Z0-9]+', '_'))), mapKeys(sampled.Attributes)), mapKeys(sampled.Attributes), mapValues(sampled.Attributes), arrayEnumerate(mapKeys(sampled.Attributes)))), (arrayMap((_n, _k, _v, _i) -> (_n, (toUInt8(1)), _k != _n, _i, _v), arrayMap(_k -> if(match(_k, '^[a-zA-Z][a-zA-Z0-9]*([._][a-zA-Z0-9]+)*$'), replaceAll(_k, '.', '_'), concat(if(substring(_k, 1, 1) BETWEEN '0' AND '9', '_', ''), replaceRegexpAll(_k, '[^a-zA-Z0-9]+', '_'))), mapKeys((mapFilter((_k, _v) -> NOT (startsWith(_k, 'maple_') OR startsWith(_k, 'maple.') OR startsWith(_k, 'telemetry.') OR startsWith(_k, 'service.') OR startsWith(_k, 'process.command')), sampled.ResourceAttributes)))), mapKeys((mapFilter((_k, _v) -> NOT (startsWith(_k, 'maple_') OR startsWith(_k, 'maple.') OR startsWith(_k, 'telemetry.') OR startsWith(_k, 'service.') OR startsWith(_k, 'process.command')), sampled.ResourceAttributes))), mapValues((mapFilter((_k, _v) -> NOT (startsWith(_k, 'maple_') OR startsWith(_k, 'maple.') OR startsWith(_k, 'telemetry.') OR startsWith(_k, 'service.') OR startsWith(_k, 'process.command')), sampled.ResourceAttributes))), arrayEnumerate(mapKeys((mapFilter((_k, _v) -> NOT (startsWith(_k, 'maple_') OR startsWith(_k, 'maple.') OR startsWith(_k, 'telemetry.') OR startsWith(_k, 'service.') OR startsWith(_k, 'process.command')), sampled.ResourceAttributes))))))))))), arrayMap(_t -> _t.2, (arraySort(arrayFilter(_t -> NOT (_t.1 = '__name__' OR (_t.2 = 1 AND _t.1 IN ('job', 'instance'))), arrayConcat((arrayMap((_n, _k, _v, _i) -> (_n, (toUInt8(0)), _k != _n, _i, _v), arrayMap(_k -> if(match(_k, '^[a-zA-Z][a-zA-Z0-9]*([._][a-zA-Z0-9]+)*$'), replaceAll(_k, '.', '_'), concat(if(substring(_k, 1, 1) BETWEEN '0' AND '9', '_', ''), replaceRegexpAll(_k, '[^a-zA-Z0-9]+', '_'))), mapKeys(sampled.Attributes)), mapKeys(sampled.Attributes), mapValues(sampled.Attributes), arrayEnumerate(mapKeys(sampled.Attributes)))), (arrayMap((_n, _k, _v, _i) -> (_n, (toUInt8(1)), _k != _n, _i, _v), arrayMap(_k -> if(match(_k, '^[a-zA-Z][a-zA-Z0-9]*([._][a-zA-Z0-9]+)*$'), replaceAll(_k, '.', '_'), concat(if(substring(_k, 1, 1) BETWEEN '0' AND '9', '_', ''), replaceRegexpAll(_k, '[^a-zA-Z0-9]+', '_'))), mapKeys((mapFilter((_k, _v) -> NOT (startsWith(_k, 'maple_') OR startsWith(_k, 'maple.') OR startsWith(_k, 'telemetry.') OR startsWith(_k, 'service.') OR startsWith(_k, 'process.command')), sampled.ResourceAttributes)))), mapKeys((mapFilter((_k, _v) -> NOT (startsWith(_k, 'maple_') OR startsWith(_k, 'maple.') OR startsWith(_k, 'telemetry.') OR startsWith(_k, 'service.') OR startsWith(_k, 'process.command')), sampled.ResourceAttributes))), mapValues((mapFilter((_k, _v) -> NOT (startsWith(_k, 'maple_') OR startsWith(_k, 'maple.') OR startsWith(_k, 'telemetry.') OR startsWith(_k, 'service.') OR startsWith(_k, 'process.command')), sampled.ResourceAttributes))), arrayEnumerate(mapKeys((mapFilter((_k, _v) -> NOT (startsWith(_k, 'maple_') OR startsWith(_k, 'maple.') OR startsWith(_k, 'telemetry.') OR startsWith(_k, 'service.') OR startsWith(_k, 'process.command')), sampled.ResourceAttributes)))))))))))))))))))), sampled.pair[1])) AS sk,
+          sampled.MetricName AS MetricName,
+          sampled.ServiceName AS ServiceName,
+          sampled.Attributes AS Attributes,
+          sampled.ResourceAttributes AS ResourceAttributes,
+          sampled.t AS t,
+          sampled.isDelta AS isDelta,
+          sampled.stale AS stale,
+          (sampled.pair[1]) AS le,
+          (sampled.pair[2]) AS raw
+        FROM (SELECT
+          scan.MetricName AS MetricName,
+          scan.ServiceName AS ServiceName,
+          scan.Attributes AS Attributes,
+          scan.ResourceAttributes AS ResourceAttributes,
+          scan.t AS t,
+          scan.isDelta AS isDelta,
+          scan.stale AS stale,
+          scan.pair AS pair
+        FROM (SELECT
+          ('target_info') AS MetricName,
+          reports.service AS ServiceName,
+          reports.labels AS Attributes,
+          (CAST(map(), 'Map(String, String)')) AS ResourceAttributes,
+          reports.at AS t,
+          (0) AS isDelta,
+          (0) AS stale,
+          ([toFloat64(0), toFloat64(1)]) AS pair,
+          (toInt64(0)) AS scale,
+          (toInt64(0)) AS offset,
+          (emptyArrayFloat64()) AS counts,
+          (toFloat64(0)) AS below,
+          (toInt64(0)) AS m,
+          (toFloat64(0)) AS lowExp,
+          (toFloat64(0)) AS highExp,
+          (emptyArrayFloat64()) AS bounds,
+          (emptyArrayFloat64()) AS seriesBounds
+        FROM (
+SELECT
+          (if(metrics_sum.ResourceAttributes['service.name'] != '', metrics_sum.ResourceAttributes['service.name'], metrics_sum.ServiceName)) AS service,
+          (mapFromArrays(arrayConcat(['job', 'instance'], mapKeys((mapSort(mapFilter((_k, _v) -> NOT (startsWith(_k, 'maple_') OR startsWith(_k, 'maple.') OR _k IN ('service.name', 'service.namespace', 'service.instance.id', 'job', 'instance')), metrics_sum.ResourceAttributes))))), arrayConcat([(if((metrics_sum.Attributes['job']) != '', (metrics_sum.Attributes['job']), if((metrics_sum.ResourceAttributes['service.namespace']) != '', concat((metrics_sum.ResourceAttributes['service.namespace']), '/', (if(metrics_sum.ResourceAttributes['service.name'] != '', metrics_sum.ResourceAttributes['service.name'], metrics_sum.ServiceName))), (if(metrics_sum.ResourceAttributes['service.name'] != '', metrics_sum.ResourceAttributes['service.name'], metrics_sum.ServiceName))))), (if((metrics_sum.Attributes['instance']) != '', (metrics_sum.Attributes['instance']), metrics_sum.ResourceAttributes['service.instance.id']))], mapValues((mapSort(mapFilter((_k, _v) -> NOT (startsWith(_k, 'maple_') OR startsWith(_k, 'maple.') OR _k IN ('service.name', 'service.namespace', 'service.instance.id', 'job', 'instance')), metrics_sum.ResourceAttributes))))))) AS labels,
+          (toUnixTimestamp64Milli(metrics_sum.TimeUnix)) AS at
+        FROM metrics_sum
+        WHERE metrics_sum.OrgId = 'org_sql_catalog'
+          AND (metrics_sum.TimeUnix > fromUnixTimestamp64Milli(toInt64((1767263400000))))
+          AND (metrics_sum.TimeUnix <= fromUnixTimestamp64Milli(toInt64((1767449700000))))
+          AND (bitAnd(Flags, 1) = 0)
+          AND (arrayExists(_k -> NOT (startsWith(_k, 'maple_') OR startsWith(_k, 'maple.') OR _k IN ('service.name', 'service.namespace', 'service.instance.id', 'job', 'instance')), mapKeys(metrics_sum.ResourceAttributes)))
+UNION ALL
+SELECT
+          (if(metrics_gauge.ResourceAttributes['service.name'] != '', metrics_gauge.ResourceAttributes['service.name'], metrics_gauge.ServiceName)) AS service,
+          (mapFromArrays(arrayConcat(['job', 'instance'], mapKeys((mapSort(mapFilter((_k, _v) -> NOT (startsWith(_k, 'maple_') OR startsWith(_k, 'maple.') OR _k IN ('service.name', 'service.namespace', 'service.instance.id', 'job', 'instance')), metrics_gauge.ResourceAttributes))))), arrayConcat([(if((metrics_gauge.Attributes['job']) != '', (metrics_gauge.Attributes['job']), if((metrics_gauge.ResourceAttributes['service.namespace']) != '', concat((metrics_gauge.ResourceAttributes['service.namespace']), '/', (if(metrics_gauge.ResourceAttributes['service.name'] != '', metrics_gauge.ResourceAttributes['service.name'], metrics_gauge.ServiceName))), (if(metrics_gauge.ResourceAttributes['service.name'] != '', metrics_gauge.ResourceAttributes['service.name'], metrics_gauge.ServiceName))))), (if((metrics_gauge.Attributes['instance']) != '', (metrics_gauge.Attributes['instance']), metrics_gauge.ResourceAttributes['service.instance.id']))], mapValues((mapSort(mapFilter((_k, _v) -> NOT (startsWith(_k, 'maple_') OR startsWith(_k, 'maple.') OR _k IN ('service.name', 'service.namespace', 'service.instance.id', 'job', 'instance')), metrics_gauge.ResourceAttributes))))))) AS labels,
+          (toUnixTimestamp64Milli(metrics_gauge.TimeUnix)) AS at
+        FROM metrics_gauge
+        WHERE metrics_gauge.OrgId = 'org_sql_catalog'
+          AND (metrics_gauge.TimeUnix > fromUnixTimestamp64Milli(toInt64((1767263400000))))
+          AND (metrics_gauge.TimeUnix <= fromUnixTimestamp64Milli(toInt64((1767449700000))))
+          AND (bitAnd(Flags, 1) = 0)
+          AND (arrayExists(_k -> NOT (startsWith(_k, 'maple_') OR startsWith(_k, 'maple.') OR _k IN ('service.name', 'service.namespace', 'service.instance.id', 'job', 'instance')), mapKeys(metrics_gauge.ResourceAttributes)))
+UNION ALL
+SELECT
+          (if(metrics_histogram.ResourceAttributes['service.name'] != '', metrics_histogram.ResourceAttributes['service.name'], metrics_histogram.ServiceName)) AS service,
+          (mapFromArrays(arrayConcat(['job', 'instance'], mapKeys((mapSort(mapFilter((_k, _v) -> NOT (startsWith(_k, 'maple_') OR startsWith(_k, 'maple.') OR _k IN ('service.name', 'service.namespace', 'service.instance.id', 'job', 'instance')), metrics_histogram.ResourceAttributes))))), arrayConcat([(if((metrics_histogram.Attributes['job']) != '', (metrics_histogram.Attributes['job']), if((metrics_histogram.ResourceAttributes['service.namespace']) != '', concat((metrics_histogram.ResourceAttributes['service.namespace']), '/', (if(metrics_histogram.ResourceAttributes['service.name'] != '', metrics_histogram.ResourceAttributes['service.name'], metrics_histogram.ServiceName))), (if(metrics_histogram.ResourceAttributes['service.name'] != '', metrics_histogram.ResourceAttributes['service.name'], metrics_histogram.ServiceName))))), (if((metrics_histogram.Attributes['instance']) != '', (metrics_histogram.Attributes['instance']), metrics_histogram.ResourceAttributes['service.instance.id']))], mapValues((mapSort(mapFilter((_k, _v) -> NOT (startsWith(_k, 'maple_') OR startsWith(_k, 'maple.') OR _k IN ('service.name', 'service.namespace', 'service.instance.id', 'job', 'instance')), metrics_histogram.ResourceAttributes))))))) AS labels,
+          (toUnixTimestamp64Milli(metrics_histogram.TimeUnix)) AS at
+        FROM metrics_histogram
+        WHERE metrics_histogram.OrgId = 'org_sql_catalog'
+          AND (metrics_histogram.TimeUnix > fromUnixTimestamp64Milli(toInt64((1767263400000))))
+          AND (metrics_histogram.TimeUnix <= fromUnixTimestamp64Milli(toInt64((1767449700000))))
+          AND (bitAnd(Flags, 1) = 0)
+          AND (arrayExists(_k -> NOT (startsWith(_k, 'maple_') OR startsWith(_k, 'maple.') OR _k IN ('service.name', 'service.namespace', 'service.instance.id', 'job', 'instance')), mapKeys(metrics_histogram.ResourceAttributes)))
+UNION ALL
+SELECT
+          (if(metrics_exponential_histogram.ResourceAttributes['service.name'] != '', metrics_exponential_histogram.ResourceAttributes['service.name'], metrics_exponential_histogram.ServiceName)) AS service,
+          (mapFromArrays(arrayConcat(['job', 'instance'], mapKeys((mapSort(mapFilter((_k, _v) -> NOT (startsWith(_k, 'maple_') OR startsWith(_k, 'maple.') OR _k IN ('service.name', 'service.namespace', 'service.instance.id', 'job', 'instance')), metrics_exponential_histogram.ResourceAttributes))))), arrayConcat([(if((metrics_exponential_histogram.Attributes['job']) != '', (metrics_exponential_histogram.Attributes['job']), if((metrics_exponential_histogram.ResourceAttributes['service.namespace']) != '', concat((metrics_exponential_histogram.ResourceAttributes['service.namespace']), '/', (if(metrics_exponential_histogram.ResourceAttributes['service.name'] != '', metrics_exponential_histogram.ResourceAttributes['service.name'], metrics_exponential_histogram.ServiceName))), (if(metrics_exponential_histogram.ResourceAttributes['service.name'] != '', metrics_exponential_histogram.ResourceAttributes['service.name'], metrics_exponential_histogram.ServiceName))))), (if((metrics_exponential_histogram.Attributes['instance']) != '', (metrics_exponential_histogram.Attributes['instance']), metrics_exponential_histogram.ResourceAttributes['service.instance.id']))], mapValues((mapSort(mapFilter((_k, _v) -> NOT (startsWith(_k, 'maple_') OR startsWith(_k, 'maple.') OR _k IN ('service.name', 'service.namespace', 'service.instance.id', 'job', 'instance')), metrics_exponential_histogram.ResourceAttributes))))))) AS labels,
+          (toUnixTimestamp64Milli(metrics_exponential_histogram.TimeUnix)) AS at
+        FROM metrics_exponential_histogram
+        WHERE metrics_exponential_histogram.OrgId = 'org_sql_catalog'
+          AND (metrics_exponential_histogram.TimeUnix > fromUnixTimestamp64Milli(toInt64((1767263400000))))
+          AND (metrics_exponential_histogram.TimeUnix <= fromUnixTimestamp64Milli(toInt64((1767449700000))))
+          AND (bitAnd(Flags, 1) = 0)
+          AND (arrayExists(_k -> NOT (startsWith(_k, 'maple_') OR startsWith(_k, 'maple.') OR _k IN ('service.name', 'service.namespace', 'service.instance.id', 'job', 'instance')), mapKeys(metrics_exponential_histogram.ResourceAttributes)))
+) AS reports
+        GROUP BY ServiceName, Attributes, t) AS scan) AS sampled) AS reported
+        GROUP BY sk, t) AS keyed) AS windowed
         WHERE windowed.stale = 0) AS placed
         GROUP BY sk, end) AS buckets
         GROUP BY series
@@ -26573,7 +26927,7 @@ SELECT
         LIMIT 1000
         FORMAT JSON
 
--- pipe:list_logs:default:baseline  [874573ce]
+-- pipe:list_logs:default:baseline  [5fe1ebb6]
 SELECT
           logs.Timestamp AS timestamp,
           toString(logs.Timestamp) AS exactTimestamp,
@@ -26583,6 +26937,8 @@ SELECT
           logs.Body AS body,
           logs.TraceId AS traceId,
           logs.SpanId AS spanId,
+          logs.ScopeName AS scopeName,
+          logs.ScopeVersion AS scopeVersion,
           hex(MD5(toJSONString(tuple(logs.Timestamp, logs.TraceId, logs.SpanId, logs.TraceFlags, logs.SeverityText, logs.SeverityNumber, logs.ServiceName, logs.Body, logs.ResourceSchemaUrl, logs.ResourceAttributes, logs.ScopeSchemaUrl, logs.ScopeName, logs.ScopeVersion, logs.ScopeAttributes, logs.LogAttributes)))) AS recordIdentity,
           toJSONString(logs.LogAttributes) AS logAttributes,
           toJSONString(logs.ResourceAttributes) AS resourceAttributes
@@ -26606,7 +26962,7 @@ SELECT
         LIMIT 50
         FORMAT JSON
 
--- pipe:list_logs:default:bloom  [874573ce]
+-- pipe:list_logs:default:bloom  [5fe1ebb6]
 SELECT
           logs.Timestamp AS timestamp,
           toString(logs.Timestamp) AS exactTimestamp,
@@ -26616,6 +26972,8 @@ SELECT
           logs.Body AS body,
           logs.TraceId AS traceId,
           logs.SpanId AS spanId,
+          logs.ScopeName AS scopeName,
+          logs.ScopeVersion AS scopeVersion,
           hex(MD5(toJSONString(tuple(logs.Timestamp, logs.TraceId, logs.SpanId, logs.TraceFlags, logs.SeverityText, logs.SeverityNumber, logs.ServiceName, logs.Body, logs.ResourceSchemaUrl, logs.ResourceAttributes, logs.ScopeSchemaUrl, logs.ScopeName, logs.ScopeVersion, logs.ScopeAttributes, logs.LogAttributes)))) AS recordIdentity,
           toJSONString(logs.LogAttributes) AS logAttributes,
           toJSONString(logs.ResourceAttributes) AS resourceAttributes
@@ -26639,7 +26997,7 @@ SELECT
         LIMIT 50
         FORMAT JSON
 
--- pipe:list_logs:default:text  [874573ce]
+-- pipe:list_logs:default:text  [5fe1ebb6]
 SELECT
           logs.Timestamp AS timestamp,
           toString(logs.Timestamp) AS exactTimestamp,
@@ -26649,6 +27007,8 @@ SELECT
           logs.Body AS body,
           logs.TraceId AS traceId,
           logs.SpanId AS spanId,
+          logs.ScopeName AS scopeName,
+          logs.ScopeVersion AS scopeVersion,
           hex(MD5(toJSONString(tuple(logs.Timestamp, logs.TraceId, logs.SpanId, logs.TraceFlags, logs.SeverityText, logs.SeverityNumber, logs.ServiceName, logs.Body, logs.ResourceSchemaUrl, logs.ResourceAttributes, logs.ScopeSchemaUrl, logs.ScopeName, logs.ScopeVersion, logs.ScopeAttributes, logs.LogAttributes)))) AS recordIdentity,
           toJSONString(logs.LogAttributes) AS logAttributes,
           toJSONString(logs.ResourceAttributes) AS resourceAttributes
@@ -26672,7 +27032,7 @@ SELECT
         LIMIT 50
         FORMAT JSON
 
--- pipe:list_logs:searched:baseline  [c13e7b4c]
+-- pipe:list_logs:searched:baseline  [2fd4fc94]
 SELECT
           logs.Timestamp AS timestamp,
           toString(logs.Timestamp) AS exactTimestamp,
@@ -26682,6 +27042,8 @@ SELECT
           logs.Body AS body,
           logs.TraceId AS traceId,
           logs.SpanId AS spanId,
+          logs.ScopeName AS scopeName,
+          logs.ScopeVersion AS scopeVersion,
           hex(MD5(toJSONString(tuple(logs.Timestamp, logs.TraceId, logs.SpanId, logs.TraceFlags, logs.SeverityText, logs.SeverityNumber, logs.ServiceName, logs.Body, logs.ResourceSchemaUrl, logs.ResourceAttributes, logs.ScopeSchemaUrl, logs.ScopeName, logs.ScopeVersion, logs.ScopeAttributes, logs.LogAttributes)))) AS recordIdentity,
           toJSONString(logs.LogAttributes) AS logAttributes,
           toJSONString(logs.ResourceAttributes) AS resourceAttributes
@@ -26713,7 +27075,7 @@ SELECT
         LIMIT 50
         FORMAT JSON
 
--- pipe:list_logs:searched:bloom  [6f15929c]
+-- pipe:list_logs:searched:bloom  [b490d9a4]
 SELECT
           logs.Timestamp AS timestamp,
           toString(logs.Timestamp) AS exactTimestamp,
@@ -26723,6 +27085,8 @@ SELECT
           logs.Body AS body,
           logs.TraceId AS traceId,
           logs.SpanId AS spanId,
+          logs.ScopeName AS scopeName,
+          logs.ScopeVersion AS scopeVersion,
           hex(MD5(toJSONString(tuple(logs.Timestamp, logs.TraceId, logs.SpanId, logs.TraceFlags, logs.SeverityText, logs.SeverityNumber, logs.ServiceName, logs.Body, logs.ResourceSchemaUrl, logs.ResourceAttributes, logs.ScopeSchemaUrl, logs.ScopeName, logs.ScopeVersion, logs.ScopeAttributes, logs.LogAttributes)))) AS recordIdentity,
           toJSONString(logs.LogAttributes) AS logAttributes,
           toJSONString(logs.ResourceAttributes) AS resourceAttributes
@@ -26754,7 +27118,7 @@ SELECT
         LIMIT 50
         FORMAT JSON
 
--- pipe:list_logs:searched:text  [1062ed9c]
+-- pipe:list_logs:searched:text  [00076a44]
 SELECT
           logs.Timestamp AS timestamp,
           toString(logs.Timestamp) AS exactTimestamp,
@@ -26764,6 +27128,8 @@ SELECT
           logs.Body AS body,
           logs.TraceId AS traceId,
           logs.SpanId AS spanId,
+          logs.ScopeName AS scopeName,
+          logs.ScopeVersion AS scopeVersion,
           hex(MD5(toJSONString(tuple(logs.Timestamp, logs.TraceId, logs.SpanId, logs.TraceFlags, logs.SeverityText, logs.SeverityNumber, logs.ServiceName, logs.Body, logs.ResourceSchemaUrl, logs.ResourceAttributes, logs.ScopeSchemaUrl, logs.ScopeName, logs.ScopeVersion, logs.ScopeAttributes, logs.LogAttributes)))) AS recordIdentity,
           toJSONString(logs.LogAttributes) AS logAttributes,
           toJSONString(logs.ResourceAttributes) AS resourceAttributes
@@ -26814,6 +27180,222 @@ SELECT
         ORDER BY lastSeen DESC, metricName ASC, metricType ASC, serviceName ASC
         LIMIT 100
         OFFSET 0
+        FORMAT JSON
+
+-- pipe:list_traces:any-span:baseline  [a6088d31]
+SELECT
+          traces.TraceId AS traceId,
+          traces.Timestamp AS startTime,
+          traces.Timestamp AS endTime,
+          intDiv(traces.Duration, 1000) AS durationMicros,
+          toUInt64(1) AS spanCount,
+          [traces.ServiceName] AS services,
+          traces.SpanId AS rootSpanId,
+          traces.SpanName AS rootSpanName,
+          traces.SpanKind AS rootSpanKind,
+          traces.StatusCode AS rootSpanStatusCode,
+          traces.StatusMessage AS rootSpanStatusMessage,
+          if(traces.SpanAttributes['http.method'] != '', traces.SpanAttributes['http.method'], traces.SpanAttributes['http.request.method']) AS rootHttpMethod,
+          traces.SpanAttributes['http.route'] AS rootHttpRoute,
+          if(traces.SpanAttributes['http.status_code'] != '', traces.SpanAttributes['http.status_code'], traces.SpanAttributes['http.response.status_code']) AS rootHttpStatusCode,
+          toJSONString(map('http.method', SpanAttributes['http.method'], 'http.request.method', SpanAttributes['http.request.method'], 'http.route', SpanAttributes['http.route'], 'http.target', SpanAttributes['http.target'], 'http.status_code', SpanAttributes['http.status_code'], 'http.response.status_code', SpanAttributes['http.response.status_code'], 'http.url', SpanAttributes['http.url'], 'url.full', SpanAttributes['url.full'], 'url.path', SpanAttributes['url.path'], 'url.template', SpanAttributes['url.template'], 'maple.redacted.keys', SpanAttributes['maple.redacted.keys'], 'server.address', SpanAttributes['server.address'], 'net.peer.name', SpanAttributes['net.peer.name'], 'screen.name', SpanAttributes['screen.name'])) AS rootSpanAttributes,
+          coalesce(nullIf(traces.ResourceAttributes['deployment.environment.name'], ''), traces.ResourceAttributes['deployment.environment']) AS rootDeploymentEnv,
+          traces.ResourceAttributes['service.version'] AS rootServiceVersion,
+          if(traces.StatusCode = 'Error', 1, 0) AS hasError
+        FROM traces
+        WHERE traces.OrgId = 'org_sql_catalog'
+          AND traces.Timestamp >= '2026-01-01 10:30:00'
+          AND traces.Timestamp <= '2026-01-03 14:15:00'
+          AND (traces.ServiceName, toStartOfFiveMinutes(traces.Timestamp), traces.TraceId, traces.SpanId) IN (SELECT service, bucket, traceId, spanId FROM (SELECT
+          traces.ServiceName AS service,
+          toStartOfFiveMinutes(traces.Timestamp) AS bucket,
+          traces.TraceId AS traceId,
+          traces.SpanId AS spanId,
+          traces.Timestamp AS ts
+        FROM traces
+        WHERE traces.OrgId = 'org_sql_catalog'
+          AND traces.Timestamp >= '2026-01-01 10:30:00'
+          AND traces.Timestamp <= '2026-01-03 14:15:00'
+          AND traces.ServiceName = 'api'
+          AND (traces.SpanKind IN ('Server', 'Consumer') OR traces.ParentSpanId = '')
+          AND SpanKind = 'Server'
+          AND TraceId IN (SELECT
+          traces.TraceId AS traceId
+        FROM traces
+        WHERE traces.OrgId = 'org_sql_catalog'
+          AND traces.Timestamp >= subtractHours(toDateTime('2026-01-01 10:30:00'), 1)
+          AND traces.Timestamp <= addHours(toDateTime('2026-01-03 14:15:00'), 1)
+          AND if(SpanAttributes['db.system'] != '', SpanAttributes['db.system'], SpanAttributes['db.system.name']) = 'postgresql')
+          AND TraceId NOT IN (SELECT
+          traces.TraceId AS traceId
+        FROM traces
+        WHERE traces.OrgId = 'org_sql_catalog'
+          AND traces.Timestamp >= subtractHours(toDateTime('2026-01-01 10:30:00'), 1)
+          AND traces.Timestamp <= addHours(toDateTime('2026-01-03 14:15:00'), 1)
+          AND (mapContains(SpanAttributes, 'cache.hit') AND SpanAttributes['cache.hit'] != '')
+          AND TraceId IN (SELECT
+          traces.TraceId AS traceId
+        FROM traces
+        WHERE traces.OrgId = 'org_sql_catalog'
+          AND traces.Timestamp >= subtractHours(toDateTime('2026-01-01 10:30:00'), 1)
+          AND traces.Timestamp <= addHours(toDateTime('2026-01-03 14:15:00'), 1)
+          AND if(SpanAttributes['db.system'] != '', SpanAttributes['db.system'], SpanAttributes['db.system.name']) = 'postgresql'))
+          AND TraceId IN (SELECT
+          traces.TraceId AS traceId
+        FROM traces
+        WHERE traces.OrgId = 'org_sql_catalog'
+          AND traces.Timestamp >= subtractHours(toDateTime('2026-01-01 10:30:00'), 1)
+          AND traces.Timestamp <= addHours(toDateTime('2026-01-03 14:15:00'), 1)
+          AND ResourceAttributes['k8s.pod.name'] = 'pay-1')
+        ORDER BY ts DESC, traceId DESC, spanId DESC
+        LIMIT 20
+        OFFSET 20))
+        ORDER BY startTime DESC
+        LIMIT 20
+        FORMAT JSON
+
+-- pipe:list_traces:any-span:bloom  [bc0ffae9]
+SELECT
+          traces.TraceId AS traceId,
+          traces.Timestamp AS startTime,
+          traces.Timestamp AS endTime,
+          intDiv(traces.Duration, 1000) AS durationMicros,
+          toUInt64(1) AS spanCount,
+          [traces.ServiceName] AS services,
+          traces.SpanId AS rootSpanId,
+          traces.SpanName AS rootSpanName,
+          traces.SpanKind AS rootSpanKind,
+          traces.StatusCode AS rootSpanStatusCode,
+          traces.StatusMessage AS rootSpanStatusMessage,
+          if(traces.SpanAttributes['http.method'] != '', traces.SpanAttributes['http.method'], traces.SpanAttributes['http.request.method']) AS rootHttpMethod,
+          traces.SpanAttributes['http.route'] AS rootHttpRoute,
+          if(traces.SpanAttributes['http.status_code'] != '', traces.SpanAttributes['http.status_code'], traces.SpanAttributes['http.response.status_code']) AS rootHttpStatusCode,
+          toJSONString(map('http.method', SpanAttributes['http.method'], 'http.request.method', SpanAttributes['http.request.method'], 'http.route', SpanAttributes['http.route'], 'http.target', SpanAttributes['http.target'], 'http.status_code', SpanAttributes['http.status_code'], 'http.response.status_code', SpanAttributes['http.response.status_code'], 'http.url', SpanAttributes['http.url'], 'url.full', SpanAttributes['url.full'], 'url.path', SpanAttributes['url.path'], 'url.template', SpanAttributes['url.template'], 'maple.redacted.keys', SpanAttributes['maple.redacted.keys'], 'server.address', SpanAttributes['server.address'], 'net.peer.name', SpanAttributes['net.peer.name'], 'screen.name', SpanAttributes['screen.name'])) AS rootSpanAttributes,
+          coalesce(nullIf(traces.ResourceAttributes['deployment.environment.name'], ''), traces.ResourceAttributes['deployment.environment']) AS rootDeploymentEnv,
+          traces.ResourceAttributes['service.version'] AS rootServiceVersion,
+          if(traces.StatusCode = 'Error', 1, 0) AS hasError
+        FROM traces
+        WHERE traces.OrgId = 'org_sql_catalog'
+          AND traces.Timestamp >= '2026-01-01 10:30:00'
+          AND traces.Timestamp <= '2026-01-03 14:15:00'
+          AND (traces.ServiceName, toStartOfFiveMinutes(traces.Timestamp), traces.TraceId, traces.SpanId) IN (SELECT service, bucket, traceId, spanId FROM (SELECT
+          traces.ServiceName AS service,
+          toStartOfFiveMinutes(traces.Timestamp) AS bucket,
+          traces.TraceId AS traceId,
+          traces.SpanId AS spanId,
+          traces.Timestamp AS ts
+        FROM traces
+        WHERE traces.OrgId = 'org_sql_catalog'
+          AND traces.Timestamp >= '2026-01-01 10:30:00'
+          AND traces.Timestamp <= '2026-01-03 14:15:00'
+          AND traces.ServiceName = 'api'
+          AND (traces.SpanKind IN ('Server', 'Consumer') OR traces.ParentSpanId = '')
+          AND SpanKind = 'Server'
+          AND TraceId IN (SELECT
+          traces.TraceId AS traceId
+        FROM traces
+        WHERE traces.OrgId = 'org_sql_catalog'
+          AND traces.Timestamp >= subtractHours(toDateTime('2026-01-01 10:30:00'), 1)
+          AND traces.Timestamp <= addHours(toDateTime('2026-01-03 14:15:00'), 1)
+          AND (((has(mapKeys(SpanAttributes), 'db.system') OR has(mapKeys(SpanAttributes), 'db.system.name')) AND has(mapValues(SpanAttributes), 'postgresql')) AND if(SpanAttributes['db.system'] != '', SpanAttributes['db.system'], SpanAttributes['db.system.name']) = 'postgresql'))
+          AND TraceId NOT IN (SELECT
+          traces.TraceId AS traceId
+        FROM traces
+        WHERE traces.OrgId = 'org_sql_catalog'
+          AND traces.Timestamp >= subtractHours(toDateTime('2026-01-01 10:30:00'), 1)
+          AND traces.Timestamp <= addHours(toDateTime('2026-01-03 14:15:00'), 1)
+          AND (has(mapKeys(SpanAttributes), 'cache.hit') AND (mapContains(SpanAttributes, 'cache.hit') AND SpanAttributes['cache.hit'] != ''))
+          AND TraceId IN (SELECT
+          traces.TraceId AS traceId
+        FROM traces
+        WHERE traces.OrgId = 'org_sql_catalog'
+          AND traces.Timestamp >= subtractHours(toDateTime('2026-01-01 10:30:00'), 1)
+          AND traces.Timestamp <= addHours(toDateTime('2026-01-03 14:15:00'), 1)
+          AND (((has(mapKeys(SpanAttributes), 'db.system') OR has(mapKeys(SpanAttributes), 'db.system.name')) AND has(mapValues(SpanAttributes), 'postgresql')) AND if(SpanAttributes['db.system'] != '', SpanAttributes['db.system'], SpanAttributes['db.system.name']) = 'postgresql')))
+          AND TraceId IN (SELECT
+          traces.TraceId AS traceId
+        FROM traces
+        WHERE traces.OrgId = 'org_sql_catalog'
+          AND traces.Timestamp >= subtractHours(toDateTime('2026-01-01 10:30:00'), 1)
+          AND traces.Timestamp <= addHours(toDateTime('2026-01-03 14:15:00'), 1)
+          AND ((has(mapKeys(ResourceAttributes), 'k8s.pod.name') AND has(mapValues(ResourceAttributes), 'pay-1')) AND ResourceAttributes['k8s.pod.name'] = 'pay-1'))
+        ORDER BY ts DESC, traceId DESC, spanId DESC
+        LIMIT 20
+        OFFSET 20))
+        ORDER BY startTime DESC
+        LIMIT 20
+        FORMAT JSON
+
+-- pipe:list_traces:any-span:text  [df364efd]
+SELECT
+          traces.TraceId AS traceId,
+          traces.Timestamp AS startTime,
+          traces.Timestamp AS endTime,
+          intDiv(traces.Duration, 1000) AS durationMicros,
+          toUInt64(1) AS spanCount,
+          [traces.ServiceName] AS services,
+          traces.SpanId AS rootSpanId,
+          traces.SpanName AS rootSpanName,
+          traces.SpanKind AS rootSpanKind,
+          traces.StatusCode AS rootSpanStatusCode,
+          traces.StatusMessage AS rootSpanStatusMessage,
+          if(traces.SpanAttributes['http.method'] != '', traces.SpanAttributes['http.method'], traces.SpanAttributes['http.request.method']) AS rootHttpMethod,
+          traces.SpanAttributes['http.route'] AS rootHttpRoute,
+          if(traces.SpanAttributes['http.status_code'] != '', traces.SpanAttributes['http.status_code'], traces.SpanAttributes['http.response.status_code']) AS rootHttpStatusCode,
+          toJSONString(map('http.method', SpanAttributes['http.method'], 'http.request.method', SpanAttributes['http.request.method'], 'http.route', SpanAttributes['http.route'], 'http.target', SpanAttributes['http.target'], 'http.status_code', SpanAttributes['http.status_code'], 'http.response.status_code', SpanAttributes['http.response.status_code'], 'http.url', SpanAttributes['http.url'], 'url.full', SpanAttributes['url.full'], 'url.path', SpanAttributes['url.path'], 'url.template', SpanAttributes['url.template'], 'maple.redacted.keys', SpanAttributes['maple.redacted.keys'], 'server.address', SpanAttributes['server.address'], 'net.peer.name', SpanAttributes['net.peer.name'], 'screen.name', SpanAttributes['screen.name'])) AS rootSpanAttributes,
+          coalesce(nullIf(traces.ResourceAttributes['deployment.environment.name'], ''), traces.ResourceAttributes['deployment.environment']) AS rootDeploymentEnv,
+          traces.ResourceAttributes['service.version'] AS rootServiceVersion,
+          if(traces.StatusCode = 'Error', 1, 0) AS hasError
+        FROM traces
+        WHERE traces.OrgId = 'org_sql_catalog'
+          AND traces.Timestamp >= '2026-01-01 10:30:00'
+          AND traces.Timestamp <= '2026-01-03 14:15:00'
+          AND (traces.ServiceName, toStartOfFiveMinutes(traces.Timestamp), traces.TraceId, traces.SpanId) IN (SELECT service, bucket, traceId, spanId FROM (SELECT
+          traces.ServiceName AS service,
+          toStartOfFiveMinutes(traces.Timestamp) AS bucket,
+          traces.TraceId AS traceId,
+          traces.SpanId AS spanId,
+          traces.Timestamp AS ts
+        FROM traces
+        WHERE traces.OrgId = 'org_sql_catalog'
+          AND traces.Timestamp >= '2026-01-01 10:30:00'
+          AND traces.Timestamp <= '2026-01-03 14:15:00'
+          AND traces.ServiceName = 'api'
+          AND (traces.SpanKind IN ('Server', 'Consumer') OR traces.ParentSpanId = '')
+          AND SpanKind = 'Server'
+          AND TraceId IN (SELECT
+          traces.TraceId AS traceId
+        FROM traces
+        WHERE traces.OrgId = 'org_sql_catalog'
+          AND traces.Timestamp >= subtractHours(toDateTime('2026-01-01 10:30:00'), 1)
+          AND traces.Timestamp <= addHours(toDateTime('2026-01-03 14:15:00'), 1)
+          AND ((has(SpanAttributeItems, concat('db.system', char(31), 'postgresql')) OR has(SpanAttributeItems, concat('db.system.name', char(31), 'postgresql'))) AND if(SpanAttributes['db.system'] != '', SpanAttributes['db.system'], SpanAttributes['db.system.name']) = 'postgresql'))
+          AND TraceId NOT IN (SELECT
+          traces.TraceId AS traceId
+        FROM traces
+        WHERE traces.OrgId = 'org_sql_catalog'
+          AND traces.Timestamp >= subtractHours(toDateTime('2026-01-01 10:30:00'), 1)
+          AND traces.Timestamp <= addHours(toDateTime('2026-01-03 14:15:00'), 1)
+          AND (has(mapKeys(SpanAttributes), 'cache.hit') AND (mapContains(SpanAttributes, 'cache.hit') AND SpanAttributes['cache.hit'] != ''))
+          AND TraceId IN (SELECT
+          traces.TraceId AS traceId
+        FROM traces
+        WHERE traces.OrgId = 'org_sql_catalog'
+          AND traces.Timestamp >= subtractHours(toDateTime('2026-01-01 10:30:00'), 1)
+          AND traces.Timestamp <= addHours(toDateTime('2026-01-03 14:15:00'), 1)
+          AND ((has(SpanAttributeItems, concat('db.system', char(31), 'postgresql')) OR has(SpanAttributeItems, concat('db.system.name', char(31), 'postgresql'))) AND if(SpanAttributes['db.system'] != '', SpanAttributes['db.system'], SpanAttributes['db.system.name']) = 'postgresql')))
+          AND TraceId IN (SELECT
+          traces.TraceId AS traceId
+        FROM traces
+        WHERE traces.OrgId = 'org_sql_catalog'
+          AND traces.Timestamp >= subtractHours(toDateTime('2026-01-01 10:30:00'), 1)
+          AND traces.Timestamp <= addHours(toDateTime('2026-01-03 14:15:00'), 1)
+          AND (has(ResourceAttributeItems, concat('k8s.pod.name', char(31), 'pay-1')) AND ResourceAttributes['k8s.pod.name'] = 'pay-1'))
+        ORDER BY ts DESC, traceId DESC, spanId DESC
+        LIMIT 20
+        OFFSET 20))
+        ORDER BY startTime DESC
+        LIMIT 20
         FORMAT JSON
 
 -- pipe:list_traces:contains-match:baseline  [746c8cd3]
@@ -28983,6 +29565,25 @@ SELECT
         LIMIT 10
         FORMAT JSON
 
+-- pipe:slow_traces:kind-status:baseline  [89986220]
+SELECT
+          trace_list_mv.TraceId AS traceId,
+          trace_list_mv.SpanName AS spanName,
+          trace_list_mv.ServiceName AS serviceName,
+          trace_list_mv.Duration / 1000000 AS durationMs,
+          trace_list_mv.StatusCode AS statusCode,
+          trace_list_mv.Timestamp AS timestamp
+        FROM trace_list_mv
+        WHERE trace_list_mv.OrgId = 'org_sql_catalog'
+          AND trace_list_mv.Timestamp >= '2026-01-01 10:30:00'
+          AND trace_list_mv.Timestamp <= '2026-01-03 14:15:00'
+          AND trace_list_mv.ServiceName = 'api'
+          AND trace_list_mv.SpanKind = 'Server'
+          AND trace_list_mv.StatusCode = 'Error'
+        ORDER BY durationMs DESC
+        LIMIT 10
+        FORMAT JSON
+
 -- pipe:span_attribute_keys:default:baseline  [6cac4985]
 SELECT
           attribute_keys_hourly.AttributeKey AS attributeKey,
@@ -29097,7 +29698,7 @@ SELECT
         WHERE trace_index.OrgId = 'org_sql_catalog'
           AND trace_index.TraceId = '0af7651916cd43dd8448eb211c80319c')
         ORDER BY startTime ASC
-        LIMIT 5000
+        LIMIT 5001
         FORMAT JSON
 
 -- pipe:span_hierarchy:windowed:baseline  [bdb69317]
@@ -29131,7 +29732,7 @@ SELECT
           AND traces.Timestamp >= '2026-01-01 10:30:00'
           AND traces.Timestamp <= '2026-01-03 14:15:00'
         ORDER BY startTime ASC
-        LIMIT 5000
+        LIMIT 5001
         FORMAT JSON
 
 -- pipe:span_search:default:baseline  [426274b8]
@@ -29354,6 +29955,28 @@ SELECT
         WHERE trace_list_mv.OrgId = 'org_sql_catalog'
           AND trace_list_mv.Timestamp >= '2026-01-01 10:30:00'
           AND trace_list_mv.Timestamp <= '2026-01-03 14:15:00'
+) AS duration_tiers
+        FORMAT JSON
+
+-- pipe:traces_duration_stats:kind-status:baseline  [c97b2c91]
+SELECT
+          minIf(durationMin, traceCount > 0) / 1000000 AS minDurationMs,
+          maxIf(durationMax, traceCount > 0) / 1000000 AS maxDurationMs,
+          ifNull(ifNotFinite(arrayElement(quantilesTDigestMerge(0.5, 0.95)(durationQuantiles), 1) / 1000000, 0), 0) AS p50DurationMs,
+          ifNull(ifNotFinite(arrayElement(quantilesTDigestMerge(0.5, 0.95)(durationQuantiles), 2) / 1000000, 0), 0) AS p95DurationMs
+        FROM (
+SELECT
+          count() AS traceCount,
+          min(trace_list_mv.Duration) AS durationMin,
+          max(trace_list_mv.Duration) AS durationMax,
+          quantilesTDigestState(0.5, 0.95)(Duration) AS durationQuantiles
+        FROM trace_list_mv
+        WHERE trace_list_mv.OrgId = 'org_sql_catalog'
+          AND trace_list_mv.Timestamp >= '2026-01-01 10:30:00'
+          AND trace_list_mv.Timestamp <= '2026-01-03 14:15:00'
+          AND trace_list_mv.ServiceName = 'api'
+          AND trace_list_mv.SpanKind = 'Server'
+          AND trace_list_mv.StatusCode = 'Error'
 ) AS duration_tiers
         FORMAT JSON
 
@@ -32326,7 +32949,7 @@ SELECT
 ) AS errorCount_tiers
 FORMAT JSON
 
--- spec:traces-list-grouped-attr-fallback:baseline  [1b847137]
+-- spec:traces-list-grouped-attr-fallback:baseline  [47544c74]
 SELECT
           traces.TraceId AS traceId,
           argMin(traces.Timestamp, (if(ParentSpanId = '', 0, 1), Timestamp)) AS startTime,
@@ -32364,7 +32987,7 @@ SELECT
           AND traces.Timestamp <= '2026-01-03 14:15:00'
           AND traces.ServiceName = 'api'
           AND coalesce(nullIf(traces.ResourceAttributes['deployment.environment.name'], ''), traces.ResourceAttributes['deployment.environment']) IN ('production')
-          AND SpanAttributes['user.id'] = 'u1'
+          AND if(SpanAttributes['user.id'] != '', SpanAttributes['user.id'], SpanAttributes['enduser.id']) = 'u1'
           AND traces.ParentSpanId = ''
         ORDER BY ts DESC, traceId DESC
         LIMIT 50))
@@ -32375,7 +32998,7 @@ SELECT
         LIMIT 50
         FORMAT JSON
 
--- spec:traces-list-grouped-attr-fallback:bloom  [680841f5]
+-- spec:traces-list-grouped-attr-fallback:bloom  [1fd68786]
 SELECT
           traces.TraceId AS traceId,
           argMin(traces.Timestamp, (if(ParentSpanId = '', 0, 1), Timestamp)) AS startTime,
@@ -32413,7 +33036,7 @@ SELECT
           AND traces.Timestamp <= '2026-01-03 14:15:00'
           AND traces.ServiceName = 'api'
           AND coalesce(nullIf(traces.ResourceAttributes['deployment.environment.name'], ''), traces.ResourceAttributes['deployment.environment']) IN ('production')
-          AND ((has(mapKeys(SpanAttributes), 'user.id') AND has(mapValues(SpanAttributes), 'u1')) AND SpanAttributes['user.id'] = 'u1')
+          AND (((has(mapKeys(SpanAttributes), 'user.id') OR has(mapKeys(SpanAttributes), 'enduser.id')) AND has(mapValues(SpanAttributes), 'u1')) AND if(SpanAttributes['user.id'] != '', SpanAttributes['user.id'], SpanAttributes['enduser.id']) = 'u1')
           AND traces.ParentSpanId = ''
         ORDER BY ts DESC, traceId DESC
         LIMIT 50))
@@ -32424,7 +33047,7 @@ SELECT
         LIMIT 50
         FORMAT JSON
 
--- spec:traces-list-grouped-attr-fallback:text  [34338b59]
+-- spec:traces-list-grouped-attr-fallback:text  [8c287b9a]
 SELECT
           traces.TraceId AS traceId,
           argMin(traces.Timestamp, (if(ParentSpanId = '', 0, 1), Timestamp)) AS startTime,
@@ -32462,7 +33085,7 @@ SELECT
           AND traces.Timestamp <= '2026-01-03 14:15:00'
           AND traces.ServiceName = 'api'
           AND coalesce(nullIf(traces.ResourceAttributes['deployment.environment.name'], ''), traces.ResourceAttributes['deployment.environment']) IN ('production')
-          AND (has(SpanAttributeItems, concat('user.id', char(31), 'u1')) AND SpanAttributes['user.id'] = 'u1')
+          AND ((has(SpanAttributeItems, concat('user.id', char(31), 'u1')) OR has(SpanAttributeItems, concat('enduser.id', char(31), 'u1'))) AND if(SpanAttributes['user.id'] != '', SpanAttributes['user.id'], SpanAttributes['enduser.id']) = 'u1')
           AND traces.ParentSpanId = ''
         ORDER BY ts DESC, traceId DESC
         LIMIT 50))

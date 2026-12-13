@@ -109,7 +109,8 @@ const attributeFilterFields = {
 	value: Schema.optional(Schema.String),
 	/** Candidate set for `mode: "in"`. Ignored by every other mode, which read `value`. */
 	values: Schema.optional(Schema.Array(Schema.String)),
-	mode: Schema.Literals(["equals", "exists", "gt", "gte", "lt", "lte", "contains", "in"]),
+	/** `has` matches when the JSON array stored in the attribute contains `value`. */
+	mode: Schema.Literals(["equals", "exists", "gt", "gte", "lt", "lte", "contains", "in", "has"]),
 	negated: Schema.optional(Schema.Boolean),
 }
 
@@ -166,6 +167,10 @@ export const TracesFilters = Schema.Struct({
 	serviceNames: Schema.optional(Schema.Array(ServiceName)),
 	spanNames: Schema.optional(Schema.Array(SpanName)),
 	statusCode: Schema.optional(Schema.Literals(StatusCode.literals)),
+	/**
+	 * Entry spans only: `SpanKind IN ('Server', 'Consumer') OR ParentSpanId = ''`, the
+	 * `IsEntryPoint` set the rollups store. Not trace roots only; the name is historical.
+	 */
 	rootSpansOnly: Schema.optional(Schema.Boolean),
 	environments: Schema.optional(Schema.Array(DeploymentEnvironment)),
 	namespaces: Schema.optional(Schema.Array(ServiceNamespace)),

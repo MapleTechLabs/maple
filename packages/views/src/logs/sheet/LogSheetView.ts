@@ -296,6 +296,16 @@ export const MetaStrip = <M>(
 			Typography(h, { size: "2xs", tone: "muted", mono: true, className: "shrink-0" }).children(
 				Copyable(h, state, "meta-span", log.spanId, ["span:", shortId(log.spanId, "span")]),
 			),
+		// The instrumentation scope (library or logger) that emitted the record, with its version.
+		log.scopeName !== undefined &&
+			log.scopeName !== "" &&
+			Typography(h, { size: "2xs", tone: "muted", mono: true, className: "min-w-0 truncate" }).children(
+				Copyable(h, state, "meta-scope", log.scopeName, [
+					"scope:",
+					log.scopeName,
+					log.scopeVersion === undefined || log.scopeVersion === "" ? "" : ` ${log.scopeVersion}`,
+				]),
+			),
 		HStack(h, { gap: "0.5", align: "center", className: "ml-auto shrink-0" }).children(
 			state.logPagePath === null
 				? []

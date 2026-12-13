@@ -224,6 +224,8 @@ export const serviceDbEdgesForServiceRaw = defineQuery(serviceDbEdgesForServiceD
 /** Capability-aware so dashboard search uses the same bloom/tokenbf plan as the CLI. */
 export const listLogs = defineQuery({
 	id: "listLogs",
+	// 2: rows carry the scope name and version; a page cached before that would show none.
+	revision: 2,
 	profile: "list",
 	// TS resolves this before inferring Payload from the three-argument compile.
 	settings: (payload: ListLogsRequest) => (payload.search ? LOGS_BODY_SEARCH_SETTINGS : undefined),
@@ -1327,11 +1329,25 @@ export const spanHierarchyProbeRecent = defineQuery({
 	id: "spanHierarchyProbeRecent",
 	profile: "discovery",
 	cache: undefined,
-	compile: (payload: { readonly traceId: string; readonly startTime: string }, orgId: OrgId) =>
-		CH.compile(CH.recentTraceTimeProbeQuery({ traceId: payload.traceId }), {
-			orgId,
-			startTime: payload.startTime,
-		}),
+	// With `endTime`, the probe sees only the index rows between the two bounds.
+	compile: (
+		payload: {
+			readonly traceId: string
+			readonly startTime: string
+			readonly endTime?: string | undefined
+		},
+		orgId: OrgId,
+	) =>
+		payload.endTime === undefined
+			? CH.compile(CH.recentTraceTimeProbeQuery({ traceId: payload.traceId }), {
+					orgId,
+					startTime: payload.startTime,
+				})
+			: CH.compile(CH.recentTraceTimeProbeQuery({ traceId: payload.traceId, endBounded: true }), {
+					orgId,
+					startTime: payload.startTime,
+					endTime: payload.endTime,
+				}),
 })
 
 export const spanHierarchyProbe = defineQuery({
@@ -1363,9 +1379,28 @@ export const spanHierarchy = defineQuery({
 				traceId: payload.traceId,
 				spanId: payload.spanId,
 				narrowByTime,
-				// One sentinel row past the cap, so callers can tell a truncated trace.
-				limit: Num.increment(CH.SPAN_HIERARCHY_MAX_SPANS),
 			}),
+			narrowByTime ? { orgId, startTime: payload.startTime, endTime: payload.endTime } : { orgId },
+		)
+	},
+})
+
+/** The stored span count of a trace whose hierarchy read hit the cap, over the same window. */
+export const spanHierarchyCount = defineQuery({
+	id: "spanHierarchyCount",
+	profile: "list",
+	cache: undefined,
+	compile: (
+		payload: {
+			readonly traceId: string
+			readonly startTime?: string | undefined
+			readonly endTime?: string | undefined
+		},
+		orgId: OrgId,
+	) => {
+		const narrowByTime = payload.startTime != null && payload.endTime != null
+		return CH.compile(
+			CH.traceSpanCountQuery({ traceId: payload.traceId, narrowByTime }),
 			narrowByTime ? { orgId, startTime: payload.startTime, endTime: payload.endTime } : { orgId },
 		)
 	},

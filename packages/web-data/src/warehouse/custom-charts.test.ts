@@ -16,6 +16,7 @@ vi.mock("./effect-utils", () => ({
 
 import {
 	fillServiceDetailPoints,
+	getCustomChartTimeSeries,
 	getServiceDetailThroughputRefinement,
 	mergeExactThroughput,
 } from "./custom-charts"
@@ -82,6 +83,34 @@ describe("getServiceDetailThroughputRefinement", () => {
 			})
 
 			assert.strictEqual(spanMetricsCallsOf().length, 0)
+		}).pipe(mockedWarehouse),
+	)
+})
+
+describe("getCustomChartTimeSeries", () => {
+	beforeEach(() => {
+		executeQueryEngineMock.mockReset()
+		executeQueryEngineMock.mockImplementation(() =>
+			Effect.succeed({ result: { kind: "timeseries", data: [] } }),
+		)
+	})
+
+	it.effect("sends the logs body search and severity floor to the engine", () =>
+		Effect.gen(function* () {
+			yield* getCustomChartTimeSeries({
+				data: {
+					source: "logs",
+					metric: "count",
+					groupBy: "severity",
+					startTime: "2026-02-01 00:00:00",
+					endTime: "2026-02-01 01:00:00",
+					filters: { search: "timeout", minSeverity: 13 },
+				},
+			})
+
+			const request = Arr.getUnsafe(Arr.getUnsafe(executeQueryEngineMock.mock.calls, 0), 1)
+			assert.strictEqual(request.query.filters.search, "timeout")
+			assert.strictEqual(request.query.filters.minSeverity, 13)
 		}).pipe(mockedWarehouse),
 	)
 })

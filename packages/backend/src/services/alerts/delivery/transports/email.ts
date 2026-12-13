@@ -12,6 +12,9 @@ type Config = SecretConfigOf<"email">
  * Custom notification templates are deliberately not consulted — HTML email
  * cannot safely render arbitrary user Markdown — so email always uses the
  * built-in format.
+ *
+ * No idempotency: the Cloudflare email binding takes no dedup key. In the alert delivery worker the
+ * send ledger stops a resend after a stalled success write, unless the ledger write was lost.
  */
 export const emailTransport: EffectTransport<Config> = {
 	kind: "effect",

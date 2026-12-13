@@ -1526,6 +1526,21 @@ const remainderFixtures: ReadonlyArray<BuilderFixture> = [
 			),
 	})),
 	{
+		// observability metricDistribution: the units of the datapoints a distribution read.
+		module: "metrics",
+		name: "histogramUnitsQuery",
+		label: "filtered",
+		compile: () =>
+			CH.compileUnsafe(
+				CH.histogramUnitsQuery({
+					metricType: "histogram",
+					serviceName: "api",
+					environments: ["production"],
+				}),
+				{ ...window, metricName: "http.server.request.duration" },
+			),
+	},
+	{
 		// apps/api route `metricExemplars`: the traces behind the metric chart.
 		module: "metrics",
 		name: "metricExemplarsQuery",
@@ -2221,7 +2236,7 @@ export const builderFixtures: ReadonlyArray<BuilderFixture> = [
 
 	// Error fixtures reached through ErrorsService, v2 telemetry, and observability.
 	{
-		// telemetry.http.ts v2GetSpan / observability/span-detail.ts
+		// telemetry.http.ts v2GetSpan / query-engine.http.ts spanDetail / observability/span-detail.ts
 		module: "errors",
 		name: "spanDetailQuery",
 		label: "default",
@@ -2239,20 +2254,22 @@ export const builderFixtures: ReadonlyArray<BuilderFixture> = [
 			),
 	},
 	{
-		// query-engine.http.ts spanDetail, after the detail row resolves the span's keys
+		// dashboard-reads spanHierarchy / inspect-trace, counting a trace past the span cap
 		module: "errors",
-		name: "spanEventsQuery",
+		name: "traceSpanCountQuery",
 		label: "default",
+		compile: () => viaRegistry(Queries.spanHierarchyCount, { traceId: TRACE_ID }),
+	},
+	{
+		module: "errors",
+		name: "traceSpanCountQuery",
+		label: "narrowByTime",
 		compile: () =>
-			CH.compileUnsafe(
-				CH.spanEventsQuery({
-					traceId: TRACE_ID,
-					spanId: SPAN_ID,
-					serviceName: "api",
-					spanName: "GET",
-				}),
-				window,
-			),
+			viaRegistry(Queries.spanHierarchyCount, {
+				traceId: TRACE_ID,
+				startTime: START_TIME,
+				endTime: END_TIME,
+			}),
 	},
 	{
 		// query-engine.http.ts traceSpanEvents, the trace timeline's event markers
@@ -2260,6 +2277,20 @@ export const builderFixtures: ReadonlyArray<BuilderFixture> = [
 		name: "spanEventsByTraceQuery",
 		label: "default",
 		compile: () => CH.compileUnsafe(CH.spanEventsByTraceQuery({ traceId: TRACE_ID }), window),
+	},
+	{
+		// inspect-trace: per-span event counts, first exception and sampling weight
+		module: "errors",
+		name: "traceSpanSignalsQuery",
+		label: "default",
+		compile: () => CH.compileUnsafe(CH.traceSpanSignalsQuery({ traceId: TRACE_ID }), { orgId: ORG_ID }),
+	},
+	{
+		module: "errors",
+		name: "traceSpanSignalsQuery",
+		label: "narrowByTime",
+		compile: () =>
+			CH.compileUnsafe(CH.traceSpanSignalsQuery({ traceId: TRACE_ID, narrowByTime: true }), window),
 	},
 	{
 		// ErrorsService errorIssuesScan (the scheduled sweep)
@@ -4351,6 +4382,26 @@ export const builderFixtures: ReadonlyArray<BuilderFixture> = [
 	},
 	{
 		module: "promql",
+		name: "promqlSelectorQuery",
+		label: "target_info",
+		compile: () =>
+			CH.compileUnsafe(
+				CH.promqlSelectorQuery({
+					table: "target_info",
+					component: "value",
+					targets: [],
+					widthMs: 60_000,
+					needsValues: false,
+					accumulateDeltas: false,
+					limit: 1001,
+					conditions: () => [],
+					boundConditions: () => [],
+				}),
+				PROMQL_SELECTOR_PARAMS,
+			),
+	},
+	{
+		module: "promql",
 		name: "promqlCatalogQuery",
 		label: "default",
 		compile: () => CH.compileUnsafe(CH.promqlCatalogQuery({ limit: 50_000 }), window),
@@ -4421,6 +4472,22 @@ export const builderFixtures: ReadonlyArray<BuilderFixture> = [
 					metrics: [{ metricName: "http.server.requests", unit: "1" }],
 					conditions: () => [],
 					limit: 10_000,
+				}),
+				PROMQL_RANGE_PARAMS,
+			),
+	},
+	{
+		module: "promql",
+		name: "promqlExemplarsQuery",
+		label: "default",
+		compile: () =>
+			CH.compileUnsafe(
+				CH.promqlExemplarsQuery({
+					table: "metrics_histogram",
+					metrics: [{ metricName: "http.server.duration", unit: "s" }],
+					conditions: () => [],
+					slotMs: 12_000,
+					limit: 101,
 				}),
 				PROMQL_RANGE_PARAMS,
 			),

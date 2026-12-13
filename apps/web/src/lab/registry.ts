@@ -494,6 +494,14 @@ export const LAB_ENTRIES: ReadonlyArray<LabEntry> = [
 		session: "none",
 	},
 	{
+		path: "/lab/dashboard-overlays",
+		title: "Dashboard overlays",
+		description:
+			"What a board's timeseries tiles draw over their plots, over fixture series: deploy markers on tiles scoped to one service (none on a tile across services), and exemplar dots on a metric tile that asked for them (`?item=`). A dot's trace link goes nowhere.",
+		kind: "lab",
+		session: "none",
+	},
+	{
 		path: "/lab/dashboard-view",
 		title: "Dashboard view",
 		description:
