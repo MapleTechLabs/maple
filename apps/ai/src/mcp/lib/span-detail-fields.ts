@@ -6,7 +6,7 @@
 import type { InspectSpanOutput } from "@maple/domain/mcp-outputs"
 import { formatWarehouseDateTime, parseWarehouseDateTime } from "@maple/query-engine"
 import type { SpanDetailResult } from "@maple/query-engine/observability"
-import { Array as Arr, Option, Order, Record as Rec, String as Str } from "effect"
+import { Array as Arr, Number as Num, Option, Order, Record as Rec, String as Str } from "effect"
 import { formatDurationFromMs, untrustedText } from "./format"
 import { doc, type DocBlock, type NextCall } from "./tool-doc"
 
@@ -30,14 +30,14 @@ const MAX_ENTITY_NAME_CHARS = 253
 
 const EXCEPTION_EVENT = "exception"
 /** How far either side of the span the suggested infrastructure read looks. */
-const INFRA_WINDOW_PAD_MS = 15 * 60_000
+const INFRA_WINDOW_PAD_MS = Num.multiply(15, 60_000)
 
 /** A sampling weight as "1 in N", to two decimals: a threshold rarely lands on a whole number. */
 export const oneIn = (sampleRate: number): string => `1 in ${Number(sampleRate.toFixed(2))}`
 
 /** The text cut to `max` characters, saying how many it lost. */
 export const clipText = (value: string, max: number): string =>
-	value.length <= max ? value : `${Str.slice(0, max)(value)}… (+${value.length - max} chars)`
+	value.length <= max ? value : `${Str.slice(0, max)(value)}… (+${Num.subtract(value.length, max)} chars)`
 
 const isExceptionKey = Str.startsWith("exception.")
 
@@ -50,7 +50,7 @@ const byAttributeKey = Order.combine(
 /** At most `maxKeys` attributes, keys and values clipped, with the count left out. */
 const boundAttributes = (attributes: Attributes, maxKeys: number, maxChars: number) => {
 	const entries = Arr.sort(Rec.toEntries(attributes), byAttributeKey)
-	const omitted = entries.length - Math.min(entries.length, maxKeys)
+	const omitted = Num.subtract(entries.length, Num.ReducerMin.combine(entries.length, maxKeys))
 	return {
 		attributes: Rec.fromEntries(
 			Arr.map(
@@ -146,9 +146,9 @@ export const infraNextCalls = (output: Output): ReadonlyArray<NextCall> => {
 	const window = Number.isNaN(startMs)
 		? undefined
 		: {
-				start_time: formatWarehouseDateTime(startMs - INFRA_WINDOW_PAD_MS),
+				start_time: formatWarehouseDateTime(Num.subtract(startMs, INFRA_WINDOW_PAD_MS)),
 				end_time: formatWarehouseDateTime(
-					startMs + Math.ceil(output.durationMs ?? 0) + INFRA_WINDOW_PAD_MS,
+					Num.sum(Num.sum(startMs, Math.ceil(output.durationMs ?? 0)), INFRA_WINDOW_PAD_MS),
 				),
 			}
 	return Arr.map(output.infra ?? [], (target) =>
@@ -169,7 +169,7 @@ const attributeLines = (attributes: Attributes, omitted: number | undefined, ind
 	...Arr.map(
 		Rec.toEntries(attributes),
 		([key, value]) =>
-			`${indent}${untrustedText(key, MAX_NAME_CHARS + 40)}: ${untrustedText(value, MAX_EVENT_ATTRIBUTE_CHARS + 40)}`,
+			`${indent}${untrustedText(key, Num.sum(MAX_NAME_CHARS, 40))}: ${untrustedText(value, Num.sum(MAX_EVENT_ATTRIBUTE_CHARS, 40))}`,
 	),
 	...(omitted === undefined
 		? []
@@ -181,7 +181,9 @@ const offsetText = (offsetMs: number): string =>
 	`${offsetMs < 0 ? "-" : "+"}${formatDurationFromMs(Math.abs(offsetMs))}`
 
 const leftOut = (shown: number, total: number, noun: string): string =>
-	shown < total ? `${shown} of ${total} shown, ${total - shown} ${noun} left out` : String(total)
+	shown < total
+		? `${shown} of ${total} shown, ${Num.subtract(total, shown)} ${noun} left out`
+		: String(total)
 
 /** The events as one telemetry block: offset from the span start, name, then the attributes. */
 export const eventBlocks = (output: Output): Array<DocBlock> => {
@@ -194,7 +196,7 @@ export const eventBlocks = (output: Output): Array<DocBlock> => {
 		doc.untrusted(
 			Arr.join(
 				Arr.flatMap(events, (event) => [
-					`${offsetText(event.offsetMs)} ${untrustedText(event.name, MAX_NAME_CHARS + 40)}`,
+					`${offsetText(event.offsetMs)} ${untrustedText(event.name, Num.sum(MAX_NAME_CHARS, 40))}`,
 					...attributeLines(event.attributes, event.omittedAttributes, "    "),
 				]),
 				"\n",

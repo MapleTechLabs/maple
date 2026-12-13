@@ -687,7 +687,7 @@ export function traceSpanSignalsQuery(opts: Pick<SpanHierarchyOpts, "traceId" | 
 			CH.or(notEmpty($.EventsName), $.SampleRate.gt(1)),
 		])
 		.orderBy(["spanStart", "asc"])
-		.limit(SPAN_HIERARCHY_MAX_SPANS + 1)
+		.limit(Num.increment(SPAN_HIERARCHY_MAX_SPANS))
 		.format("JSON")
 }
 

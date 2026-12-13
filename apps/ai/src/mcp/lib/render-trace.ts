@@ -97,13 +97,13 @@ export function traceMarks(roots: ReadonlyArray<SpanNode>): TraceMarks {
 		stack.push(...node.children)
 		const rate = node.sampleRate
 		marks = {
-			spans: marks.spans + 1,
-			eventSpans: marks.eventSpans + (node.events === undefined ? 0 : 1),
-			events: marks.events + (node.events?.count ?? 0),
-			exceptions: marks.exceptions + (node.events?.exceptionCount ?? 0),
-			sampled: marks.sampled + (rate === undefined ? 0 : 1),
-			minRate: rate === undefined ? marks.minRate : Math.min(marks.minRate, rate),
-			maxRate: rate === undefined ? marks.maxRate : Math.max(marks.maxRate, rate),
+			spans: Num.increment(marks.spans),
+			eventSpans: Num.sum(marks.eventSpans, node.events === undefined ? 0 : 1),
+			events: Num.sum(marks.events, node.events?.count ?? 0),
+			exceptions: Num.sum(marks.exceptions, node.events?.exceptionCount ?? 0),
+			sampled: Num.sum(marks.sampled, rate === undefined ? 0 : 1),
+			minRate: rate === undefined ? marks.minRate : Num.ReducerMin.combine(marks.minRate, rate),
+			maxRate: rate === undefined ? marks.maxRate : Num.ReducerMax.combine(marks.maxRate, rate),
 		}
 	}
 	return marks

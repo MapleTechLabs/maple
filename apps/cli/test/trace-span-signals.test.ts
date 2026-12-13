@@ -6,7 +6,7 @@ import { afterAll, beforeAll, expect, test } from "bun:test"
 import { mkdtempSync, rmSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
-import { Array as Arr, Effect, Record as Rec, Schema, String as Str } from "effect"
+import { Array as Arr, DateTime, Effect, Record as Rec, Schema, String as Str } from "effect"
 import schemaSql from "@maple/local-server/schema/local-schema.sql" with { type: "text" }
 import { OrgId, UserId } from "@maple/primitives"
 import { Chdb } from "@maple/local-server/chdb"
@@ -31,10 +31,11 @@ const ROOTED_TRACE = "51a9a1000000000000000000000000bb"
 const MISSING_ROOT = "51a9a100000000ff"
 const BATCH_SPAN = "51a9a10000000002"
 /** An hour ago on the second: recent, so the table's TTL keeps it. */
-const AT_MS = Math.floor(Date.now() / 1000) * 1000 - 3_600_000
+const AT_MS = Math.floor(DateTime.nowUnsafe().epochMilliseconds / 1000) * 1000 - 3_600_000
 
 /** `YYYY-MM-DD HH:MM:SS.mmm`, UTC. */
-const ts = (ms: number) => Str.slice(0, 23)(Str.replace("T", " ")(new Date(ms).toISOString()))
+const ts = (ms: number) =>
+	Str.slice(0, 23)(Str.replace("T", " ")(DateTime.formatIso(DateTime.makeUnsafe(ms))))
 const seconds = (ms: number) => Str.slice(0, 19)(ts(ms))
 const window = { startTime: seconds(AT_MS - 60_000), endTime: seconds(AT_MS + 60_000) }
 

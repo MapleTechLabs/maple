@@ -7,7 +7,17 @@
  * `TRACE_INSPECT_SHOW=1` prints both pages.
  */
 import { afterAll, beforeAll, describe, expect, it } from "vitest"
-import { Array as Arr, Effect, Exit, Option, Record as Rec, Schema, Scope, String as Str } from "effect"
+import {
+	Array as Arr,
+	DateTime,
+	Effect,
+	Exit,
+	Option,
+	Record as Rec,
+	Schema,
+	Scope,
+	String as Str,
+} from "effect"
 import { FetchHttpClient } from "effect/http"
 import { InspectSpanOutput, InspectTraceOutput } from "@maple/domain/mcp-outputs"
 import { makeEvalRuntime, markdown, runToolDirect, type EvalRuntime } from "../../mcp/__evals__/eval-runtime"
@@ -20,10 +30,11 @@ const LINKED_TRACE = "7e57ace000000000000000000000beef"
 const MISSING_ROOT = "7e57ace0000000ff"
 const BATCH_SPAN = "7e57ace000000002"
 /** An hour ago on the second: recent, so the table's TTL keeps it. */
-const AT_MS = Math.floor(Date.now() / 1000) * 1000 - 3_600_000
+const AT_MS = Math.floor(DateTime.nowUnsafe().epochMilliseconds / 1000) * 1000 - 3_600_000
 
 /** `YYYY-MM-DD HH:MM:SS.mmm`, UTC. */
-const ts = (ms: number) => Str.slice(0, 23)(Str.replace("T", " ")(new Date(ms).toISOString()))
+const ts = (ms: number) =>
+	Str.slice(0, 23)(Str.replace("T", " ")(DateTime.formatIso(DateTime.makeUnsafe(ms))))
 const quote = (value: string) => `'${Str.replace(/[\\']/g, "\\$&")(value)}'`
 const map = (entries: Readonly<Record<string, string>>) =>
 	`map(${Arr.join(
