@@ -1,5 +1,5 @@
 /** Shared Effect arbitraries. This entry point also works outside a Vitest worker. */
-import { Arbitrary, Array as Arr, Option, Record as Rec, Schema } from "effect"
+import { Arbitrary, Array as Arr, Number as Num, Option, Record as Rec, Schema } from "effect"
 import type { Arbitrary as Arb } from "effect/Arbitrary"
 
 export { all, Constant, filter, flatMap, map, schema, type Arbitrary } from "effect/Arbitrary"
@@ -38,11 +38,31 @@ export const oneOf = <G extends Arr.NonEmptyReadonlyArray<Arb<unknown>>>(
 ): Arb<Value<G[number]>> => Arbitrary.flatMap(pick(items), (item) => item as Arb<Value<G[number]>>)
 
 type Weighted = { readonly arbitrary: Arb<unknown>; readonly weight: number }
+const weightSteps = 1_073_741_824
+/** Pick a branch with probability proportional to its weight, shrinking toward the first
+ * positive branch. Weights are finite and non-negative, a zero weight is never picked. */
 export const weighted = <G extends Arr.NonEmptyReadonlyArray<Weighted>>(
 	...items: G
 ): Arb<Value<G[number]["arbitrary"]>> => {
-	const choices = Arr.flatMap(items, ({ arbitrary, weight }) => Arr.replicate(arbitrary, weight))
-	return Arbitrary.flatMap(pick(choices), (item) => item as Arb<Value<G[number]["arbitrary"]>>)
+	if (!Arr.every(items, ({ weight }) => Number.isFinite(weight) && weight >= 0))
+		throw new RangeError("Gen.weighted requires finite, non-negative weights")
+	const positive = Arr.filter(items, ({ weight }) => weight > 0)
+	const cumulative = Arr.scan(positive, 0, (sum, { weight }) => Num.sum(sum, weight)).slice(1)
+	const total = Option.getOrElse(Arr.last(cumulative), () => 0)
+	if (!(total > 0) || !Number.isFinite(total))
+		throw new RangeError("Gen.weighted requires at least one positive weight and a finite total")
+	const choose = (step: number) => {
+		const point = Num.multiply(Num.divideUnsafe(step, weightSteps), total)
+		const index = Option.getOrElse(
+			Arr.findFirstIndex(cumulative, (bound) => point < bound),
+			() => Num.decrement(positive.length),
+		)
+		return Option.getOrThrow(Arr.get(positive, index)).arbitrary
+	}
+	return Arbitrary.flatMap(
+		int(0, Num.decrement(weightSteps)),
+		(step) => choose(step) as Arb<Value<G[number]["arbitrary"]>>,
+	)
 }
 
 export const option = <A>(item: Arb<A>) => oneOf(Arbitrary.Constant(null), item)

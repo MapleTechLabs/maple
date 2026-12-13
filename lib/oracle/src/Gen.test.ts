@@ -61,4 +61,32 @@ describe("generators", () => {
 	it("rejects an empty set of choices before sampling", () => {
 		expect(() => Gen.pick([])).toThrow(RangeError)
 	})
+
+	it("never picks a zero-weight branch and honors fractional weights", () => {
+		const branch = (name: string) => Gen.Constant(name)
+		const picks = Gen.sample(
+			Gen.weighted(
+				{ weight: 0, arbitrary: branch("never") },
+				{ weight: 0.25, arbitrary: branch("rare") },
+				{ weight: 0, arbitrary: branch("never") },
+				{ weight: 0.75, arbitrary: branch("common") },
+			),
+			{ seed: 42, count: 400 },
+		)
+		expect(Arr.contains(picks, "never")).toBe(false)
+		const rare = Arr.filter(picks, (p) => p === "rare").length
+		expect(rare).toBeGreaterThan(40)
+		expect(rare).toBeLessThan(200)
+	})
+
+	it("rejects invalid weights before sampling", () => {
+		const one = { weight: 1, arbitrary: Gen.boolean }
+		expect(() => Gen.weighted({ ...one, weight: 0 })).toThrow(RangeError)
+		expect(() => Gen.weighted(one, { ...one, weight: -1 })).toThrow(RangeError)
+		expect(() => Gen.weighted(one, { ...one, weight: Number.NaN })).toThrow(RangeError)
+		expect(() => Gen.weighted(one, { ...one, weight: Number.POSITIVE_INFINITY })).toThrow(RangeError)
+		expect(() =>
+			Gen.weighted({ ...one, weight: Number.MAX_VALUE }, { ...one, weight: Number.MAX_VALUE }),
+		).toThrow(RangeError)
+	})
 })

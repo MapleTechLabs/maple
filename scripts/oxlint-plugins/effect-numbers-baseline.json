@@ -4197,7 +4197,7 @@
 		"packages/backend/src/services/warehouse/data-scope.tinybird.e2e.test.ts": 2,
 		"packages/backend/src/services/warehouse/host-infra.clickhouse.e2e.test.ts": 6,
 		"packages/backend/src/services/warehouse/k8s-workloads.clickhouse.e2e.test.ts": 1,
-		"packages/backend/src/services/warehouse/metrics-aggregation.effect-oracle.clickhouse.e2e.test.ts": 20,
+		"packages/backend/src/services/warehouse/metrics-aggregation.effect-oracle.clickhouse.e2e.test.ts": 18,
 		"packages/backend/src/services/warehouse/QueryEngineCacheCatalog.test.ts": 2,
 		"packages/backend/src/services/warehouse/series-cap.clickhouse.e2e.test.ts": 1,
 		"packages/backend/src/services/warehouse/service-api-materialization.clickhouse.e2e.test.ts": 4,
