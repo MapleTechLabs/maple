@@ -147,7 +147,13 @@ SELECT * FROM users  (span.kind=Client, db.system.name=postgresql, db.namespace=
 | RPC         | `rpc.service`, `rpc.system.name` or `rpc.system` is set | `rpc.service`, else the service part of `rpc.method` (`pkg.Service/Method`), else the system                                  |
 | HTTP, other | anything else                                           | `server.address` → `net.peer.name` → `http.host` → host of `url.full` → host of `http.url` → `url.authority` → `peer.service` |
 
-`peer.service` is the last resort: it names the target only for a span with no messaging, RPC or host attribute. An HTTP target named like a service this one already has a traced edge to is left out, since the map shows that call. The SQL lives in [external-edge-sql.ts](../packages/domain/src/tinybird/external-edge-sql.ts) and is shared by the view and the raw read.
+`peer.service` is the last resort: it names the target only for a span with no messaging, RPC or host attribute, and it is trimmed, so a blank value names nothing. The SQL lives in [external-edge-sql.ts](../packages/domain/src/tinybird/external-edge-sql.ts) and is shared by the view and the raw read.
+
+One host is one target. `http.host`, `url.authority` and a URL host lose their userinfo, port and IPv6 brackets, so `api.example.com:443`, `https://api.example.com/x` and `server.address=api.example.com` are the same target.
+
+A JSON-RPC span (`rpc.system` or `rpc.system.name` is `jsonrpc`) takes no service from `rpc.method`: its methods (`tools/call`) are namespaced with a slash. It is named by `rpc.service`, else the system.
+
+A call another traced service answers is a service edge, so the read leaves its HTTP target out of this list in two ways: the host resolves to a service in `service_address_resolutions_hourly` (filled by the rollup with the same host SQL as the target name), or the target is named like a service this one has a traced edge to. Both lookups cover every hour the window touches, but only hours the rollup has sealed, so calls of the current hour are not hidden yet. RPC and messaging targets are never hidden: an internal gRPC call with a traced callee shows as `rpc shop.Cart` beside its service edge.
 
 Keep `service.name` spelling consistent across deployments of the same service. `users`, `Users` and `users-svc` become three separate nodes.
 

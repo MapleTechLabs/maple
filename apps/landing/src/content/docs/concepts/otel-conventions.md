@@ -171,11 +171,13 @@ Other outbound `Client` and `Producer` spans become external dependencies. They 
 | RPC         | `rpc.system.name`, `rpc.method`                  | Service part of `rpc.method`, or the system if missing |
 | HTTP, other | `server.address`, `url.full`, `peer.service`     | Host, or `peer.service` when the span has no host      |
 
-HTTP client instrumentation sets `server.address` automatically. Without it, Maple reads the host from `net.peer.name`, `http.host`, then `url.full`. The older `rpc.system` and `rpc.service` are also accepted. Set `peer.service` on a client span that has none of these, such as a call made through an SDK that hides the transport, and it becomes the dependency name.
+HTTP client instrumentation sets `server.address` automatically. Without it, Maple reads the host from `net.peer.name`, `http.host`, then `url.full`. A port is dropped, so `api.example.com:443` and `api.example.com` are one dependency. The older `rpc.system` and `rpc.service` are also accepted. A JSON-RPC call is named by `rpc.service` or by its system, because its methods (`tools/call`) hold no service. Set `peer.service` on a client span that has none of these, such as a call made through an SDK that hides the transport, and it becomes the dependency name.
 
 ### 4. Pick canonical names
 
-Keep `db.system.name`, `messaging.system` and `rpc.system` values spelled the same across services. If one service emits `db.system.name=postgresql` and another emits `PostgreSQL`, they become separate database nodes. Use the OpenTelemetry well-known values where one exists. Maple folds the older database values into the current ones, so `postgres` and `postgresql`, or `mssql` and `microsoft.sql_server`, are one node.
+Keep `messaging.system`, `rpc.system.name` and `peer.service` values spelled the same across services. If one service emits `messaging.system=kafka` and another emits `Kafka`, they become separate dependencies. Use the OpenTelemetry well-known values where one exists.
+
+Database systems are the exception. Maple lowercases `db.system.name` and folds the older values into the current ones, so `PostgreSQL`, `postgres` and `postgresql`, or `mssql` and `microsoft.sql_server`, are one node.
 
 ## Database queries
 

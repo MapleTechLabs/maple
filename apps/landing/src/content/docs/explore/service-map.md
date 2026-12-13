@@ -94,7 +94,7 @@ The [MCP server](/docs/reference/mcp) tool `service_map` returns the edges with 
 - **"No service calls in this window".** Traces are arriving, but no service calls another one yet. Propagate trace context on outgoing HTTP calls so both sides share a trace, or add database instrumentation. If your services are active, widen the time range.
 - **Two services are not connected.** The callee is not instrumented, or the caller drops the `traceparent` header (common across proxies, queues and custom HTTP clients). Open a trace for the call and check that the callee's `Server` span has the client span as its parent.
 - **Every database collapses into one node.** Set `db.namespace` on database spans, or at least `server.address`.
-- **The same database appears twice.** Services spell `db.system.name` differently (for example `postgresql` and `PostgreSQL`). Use the OpenTelemetry well-known values.
+- **The same database appears twice.** Services name it differently: one sets `db.namespace` and another leaves it out, so its node is named after the host. Set the same `db.namespace` everywhere. The spelling of `db.system.name` is not the cause: Maple lowercases it and folds the older OpenTelemetry values, so `PostgreSQL`, `postgres` and `postgresql` are one system.
 - **The Infrastructure tab says "Not linked to any infrastructure".** The service matches no connected platform resource and no Kubernetes workload. Set `OTEL_SERVICE_NAME` to the name of its Cloud Run service, Lambda function, ECS service, Railway service or Cloudflare Worker, and connect that platform. On Kubernetes, see [Kubernetes](/docs/infrastructure/kubernetes).
 
 ## Next steps
