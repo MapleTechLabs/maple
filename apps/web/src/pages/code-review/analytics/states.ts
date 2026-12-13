@@ -6,7 +6,16 @@ import {
 } from "@maple/domain/http"
 import { type LoadFailure, toLoadFailure } from "@maple/views/data/load-failure"
 import type { CodeReviewSearch } from "../../../route/search"
-import { ANALYTICS, GITHUB, NO_ANALYTICS, PAYMENTS, WINDOW } from "../fixture-data"
+import {
+	ANALYTICS,
+	GITHUB,
+	GITHUB_ACTIVE,
+	GITHUB_NOT_CONNECTED,
+	GITHUB_QUIET,
+	NO_ANALYTICS,
+	PAYMENTS,
+	WINDOW,
+} from "../fixture-data"
 
 export type Answer<A> = Readonly<{ ok: A }> | Readonly<{ failed: LoadFailure }>
 
@@ -21,6 +30,10 @@ export type AnalyticsAnswers = Readonly<{
 	isChartReady?: boolean | undefined
 	/** Reload was clicked and its spin has not settled. */
 	isReloading?: boolean | undefined
+	/** The opportunity card's bulk save: still in flight, or failed. */
+	opportunity?: "saving" | "failed" | undefined
+	/** The org has no card on file (`trial`) or no plan. */
+	aiCardGate?: "trial" | "no_plan" | undefined
 }>
 
 export const failure = toLoadFailure(new PrReviewPersistenceError({ message: "Reviews could not be read" }))
@@ -40,6 +53,46 @@ export const ANALYTICS_STATES: ReadonlyArray<readonly [string, AnalyticsAnswers]
 			analytics: { ok: NO_ANALYTICS },
 			authors: ANALYTICS,
 			isChartReady: true,
+		},
+	],
+	[
+		"empty-no-activity",
+		{ github: { ok: GITHUB_QUIET }, analytics: { ok: NO_ANALYTICS }, isChartReady: true },
+	],
+	[
+		"empty-not-connected",
+		{ github: { ok: GITHUB_NOT_CONNECTED }, analytics: { ok: NO_ANALYTICS }, isChartReady: true },
+	],
+	[
+		"empty-opportunity",
+		{ github: { ok: GITHUB_ACTIVE }, analytics: { ok: NO_ANALYTICS }, isChartReady: true },
+	],
+	["opportunity", { ...loaded, github: { ok: GITHUB_ACTIVE } }],
+	[
+		"opportunity-trial",
+		{
+			github: { ok: GITHUB_ACTIVE },
+			analytics: { ok: NO_ANALYTICS },
+			isChartReady: true,
+			aiCardGate: "trial",
+		},
+	],
+	[
+		"opportunity-saving",
+		{
+			github: { ok: GITHUB_ACTIVE },
+			analytics: { ok: NO_ANALYTICS },
+			isChartReady: true,
+			opportunity: "saving",
+		},
+	],
+	[
+		"opportunity-failed",
+		{
+			github: { ok: GITHUB_ACTIVE },
+			analytics: { ok: NO_ANALYTICS },
+			isChartReady: true,
+			opportunity: "failed",
 		},
 	],
 	["charts-loading", { github, analytics: { ok: ANALYTICS } }],
