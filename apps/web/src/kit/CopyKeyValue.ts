@@ -4,7 +4,7 @@ import { UiSchema } from "effect/ui"
 import { Html } from "effect/ui/html"
 import { CopyButtonModel, WaitCopyStatus, WriteClipboard } from "@maple/views/kit/CopyButton"
 import { KeyValue } from "@maple/views/kit/KeyValue"
-import { Schema } from "effect"
+import { Number as Num, Schema } from "effect"
 
 // A key-value pair with a copy button (Effect UI), as `keyValue` with `copy` draws it: it owns the
 // copy status, so a page lists values to paste elsewhere without keeping a status per value.
@@ -33,7 +33,7 @@ export const CopyKeyValue = Html.component({
 	init: () => ({ status: "idle", generation: 0 }),
 	update: {
 		ClickedCopy: ($) => {
-			const generation = $.model.generation + 1
+			const generation = Num.increment($.model.generation)
 			return $.evolve({ generation }).run(WriteClipboard.make({ text: $.props.value, generation }))
 		},
 		// A result shows only when it is the latest copy's; its hold starts with it.

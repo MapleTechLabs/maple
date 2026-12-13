@@ -1,6 +1,6 @@
 import type { GridItem, Layout } from "@maple/grid-engine"
 import type { WidgetLayoutSchema } from "@maple/widgets/dashboard"
-import { Array as Arr, Option, Order } from "effect"
+import { Number as Num, Array as Arr, Option, Order } from "effect"
 
 /**
  * The minimum a widget must expose to be placed on the grid.
@@ -76,7 +76,7 @@ export function colsForWidth(width: number): number {
 }
 
 function clamp(value: number, min: number, max: number): number {
-	return Math.min(max, Math.max(min, value))
+	return Num.ReducerMin.combine(max, Num.ReducerMax.combine(min, value))
 }
 
 /**
@@ -126,12 +126,15 @@ export function projectLayout(widgets: ReadonlyArray<PlacedWidget>, tier: GridTi
 	// ever renders a ragged right edge.
 	const flushRow = () => {
 		if (row.length === 0) return
-		let remainder = tier.cols - Arr.reduce(row, 0, (sum, item) => sum + item.w)
-		for (let index = 0; remainder > 0; index = (index + 1) % row.length) {
+		let remainder = Num.subtract(
+			tier.cols,
+			Arr.reduce(row, 0, (sum, item) => Num.sum(sum, item.w)),
+		)
+		for (let index = 0; remainder > 0; index = Num.remainder(Num.increment(index), row.length)) {
 			const item = row[index]
 			if (item === undefined) break
-			item.w += 1
-			remainder -= 1
+			item.w = Num.increment(item.w)
+			remainder = Num.decrement(remainder)
 		}
 
 		// Every widget in a row takes the row's height. Left at their authored
@@ -139,23 +142,23 @@ export function projectLayout(widgets: ReadonlyArray<PlacedWidget>, tier: GridTi
 		// compactor can't fill (it's switched off here precisely so rows hold
 		// together), and the result reads as holes rather than as a grid.
 		let x = 0
-		const rowHeight = Math.max(...Arr.map(row, (item) => item.h))
+		const rowHeight = Num.ReducerMax.combineAll(Arr.map(row, (item) => item.h))
 		for (const item of row) {
 			projected.push({ i: item.i, x, y: rowY, w: item.w, h: rowHeight })
-			x += item.w
+			x = Num.sum(x, item.w)
 		}
-		rowY += rowHeight
+		rowY = Num.sum(rowY, rowHeight)
 		row = []
 	}
 
 	for (const item of ordered) {
 		const scaled = clamp(
-			Math.round((item.w * tier.cols) / CANONICAL_COLS),
-			Math.min(tier.minSpan, tier.cols),
+			Num.round(Num.divideUnsafe(Num.multiply(item.w, tier.cols), CANONICAL_COLS), 0),
+			Num.ReducerMin.combine(tier.minSpan, tier.cols),
 			tier.cols,
 		)
-		const used = Arr.reduce(row, 0, (sum, r) => sum + r.w)
-		if (used + scaled > tier.cols) flushRow()
+		const used = Arr.reduce(row, 0, (sum, r) => Num.sum(sum, r.w))
+		if (Num.sum(used, scaled) > tier.cols) flushRow()
 		row.push({ i: item.i, w: scaled, h: item.h })
 	}
 	flushRow()

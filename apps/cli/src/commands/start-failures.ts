@@ -1,4 +1,4 @@
-import { Clock, Duration, Effect, Option, Predicate, Schema, String as Str } from "effect"
+import { Number as Num, Clock, Duration, Effect, Option, Predicate, Schema, String as Str } from "effect"
 import { FileSystem } from "effect/FileSystem"
 import { dirname } from "node:path"
 import { annotateOutcome, EXIT_START_REFUSED, markFailedExit } from "../core/outcomes"
@@ -66,13 +66,13 @@ const StartFailureRecord = Schema.Struct({
 export type StartFailureRecord = typeof StartFailureRecord.Type
 
 /** A transient failure reports once per hour while it repeats. */
-export const REPORT_INTERVAL_MS = 60 * 60 * 1000
+export const REPORT_INTERVAL_MS = Num.multiply(Num.multiply(60, 60), 1000)
 /** A non-restartable refusal waits on a person, so it reports once a day while it
  *  repeats, however far apart the restarts are. A successful start clears it. */
-export const REFUSAL_REPORT_INTERVAL_MS = 24 * 60 * 60 * 1000
+export const REFUSAL_REPORT_INTERVAL_MS = Num.multiply(Num.multiply(Num.multiply(24, 60), 60), 1000)
 /** Failures further apart than this are not a tight loop: no backoff. */
-export const STREAK_WINDOW_MS = 10 * 60 * 1000
-export const MAX_BACKOFF_MS = 60 * 1000
+export const STREAK_WINDOW_MS = Num.multiply(Num.multiply(10, 60), 1000)
+export const MAX_BACKOFF_MS = Num.multiply(60, 1000)
 
 /** Tag plus message with numbers masked, so a changing PID or port is one failure. */
 export const startFailureFingerprint = (error: unknown): string => {
@@ -98,11 +98,17 @@ export const decideStartFailure = (
 	// Reporting follows the same failure across any gap (a supervisor restarting
 	// every half hour is still one problem); the backoff only follows a tight loop.
 	const sameFailure = Option.filter(previous, (record) => record.fingerprint === fingerprint)
-	const streak = Option.filter(sameFailure, (record) => nowMs - record.lastAtMs < STREAK_WINDOW_MS)
-	const consecutive = Option.match(streak, { onNone: () => 1, onSome: (record) => record.consecutive + 1 })
+	const streak = Option.filter(
+		sameFailure,
+		(record) => Num.subtract(nowMs, record.lastAtMs) < STREAK_WINDOW_MS,
+	)
+	const consecutive = Option.match(streak, {
+		onNone: () => 1,
+		onSome: (record) => Num.increment(record.consecutive),
+	})
 	const report = Option.match(sameFailure, {
 		onNone: () => true,
-		onSome: (record) => nowMs - record.lastReportedAtMs >= reportIntervalMs,
+		onSome: (record) => Num.subtract(nowMs, record.lastReportedAtMs) >= reportIntervalMs,
 	})
 	const lastReportedAtMs = Option.match(
 		Option.filter(sameFailure, () => !report),
@@ -112,7 +118,9 @@ export const decideStartFailure = (
 		},
 	)
 	const backoffMs =
-		interactive || consecutive < 3 ? 0 : Math.min(1000 * 2 ** (consecutive - 3), MAX_BACKOFF_MS)
+		interactive || consecutive < 3
+			? 0
+			: Num.ReducerMin.combine(Num.multiply(1000, 2 ** Num.subtract(consecutive, 3)), MAX_BACKOFF_MS)
 	return {
 		report,
 		backoffMs,

@@ -6,7 +6,17 @@ import {
 	QueryEngineExecuteResponse,
 } from "@maple/domain/query-engine"
 import { MissingBatchResultError } from "@maple/web-data/warehouse/warehouse-services"
-import { Cause, Deferred, Duration, Effect, Option, Ref, type Scope, Array as Arr } from "effect"
+import {
+	Number as Num,
+	Cause,
+	Deferred,
+	Duration,
+	Effect,
+	Option,
+	Ref,
+	type Scope,
+	Array as Arr,
+} from "effect"
 
 /**
  * Coalesces query executions from separate Command fibers within one timer window into one
@@ -103,7 +113,11 @@ export const makeExecuteBatcher = <E>(
 					? [null, current]
 					: [
 							current.nextTimer,
-							{ ...current, timer: current.nextTimer, nextTimer: current.nextTimer + 1 },
+							{
+								...current,
+								timer: current.nextTimer,
+								nextTimer: Num.increment(current.nextTimer),
+							},
 						],
 			),
 			(token) =>

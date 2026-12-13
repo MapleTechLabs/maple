@@ -13,7 +13,7 @@ import { SearchInput } from "@maple/views/kit/SearchInput"
 import { HStack, VStack } from "@maple/views/kit/Stack"
 import { Typography } from "@maple/views/kit/Typography"
 import { eyebrowVariants } from "@maple/views/kit/eyebrow.helpers"
-import { Array as Arr, String as Str } from "effect"
+import { Number as Num, Array as Arr, String as Str } from "effect"
 import { ONBOARDING_INTENTS } from "../model/onboarding-intent"
 import {
 	filledSurfaces,
@@ -125,7 +125,7 @@ const PlatformGroup = (h: H, state: QuickStartState) =>
 		)
 
 export const StackStep = (h: H, state: QuickStartState, query: string, hasPlan: boolean) => {
-	const picked = state.stack.languages.length + state.stack.platforms.length
+	const picked = Num.sum(state.stack.languages.length, state.stack.platforms.length)
 	return h.div
 		.class(STEP_BODY_CLASS)
 		.children(

@@ -1,3 +1,4 @@
+import * as Num from "effect/Number"
 export interface CountBucket {
 	readonly bucketMs: number
 	readonly count: number
@@ -40,23 +41,27 @@ export function rollingCountBuckets(
 	const countByBucket = new Map<number, number>()
 	for (const row of rows) {
 		if (!Number.isFinite(row.bucketMs) || !Number.isFinite(row.count)) continue
-		const bucketMs = Math.floor(row.bucketMs / stepMs) * stepMs
-		countByBucket.set(bucketMs, (countByBucket.get(bucketMs) ?? 0) + row.count)
+		const bucketMs = Num.multiply(Math.floor(Num.divideUnsafe(row.bucketMs, stepMs)), stepMs)
+		countByBucket.set(bucketMs, Num.sum(countByBucket.get(bucketMs) ?? 0, row.count))
 	}
 
-	const firstEnd = Math.ceil(startMs / stepMs) * stepMs
-	const lastEnd = Math.floor(endMs / stepMs) * stepMs
+	const firstEnd = Num.multiply(Math.ceil(Num.divideUnsafe(startMs, stepMs)), stepMs)
+	const lastEnd = Num.multiply(Math.floor(Num.divideUnsafe(endMs, stepMs)), stepMs)
 	const points: RollingCountBucket[] = []
 	let rollingCount = 0
 
-	for (let sourceMs = firstEnd - windowMs; sourceMs < firstEnd; sourceMs += stepMs) {
-		rollingCount += countByBucket.get(sourceMs) ?? 0
+	for (
+		let sourceMs = Num.subtract(firstEnd, windowMs);
+		sourceMs < firstEnd;
+		sourceMs = Num.sum(sourceMs, stepMs)
+	) {
+		rollingCount = Num.sum(rollingCount, countByBucket.get(sourceMs) ?? 0)
 	}
 
-	for (let bucketMs = firstEnd; bucketMs <= lastEnd; bucketMs += stepMs) {
+	for (let bucketMs = firstEnd; bucketMs <= lastEnd; bucketMs = Num.sum(bucketMs, stepMs)) {
 		points.push({ bucketMs, count: rollingCount })
-		rollingCount -= countByBucket.get(bucketMs - windowMs) ?? 0
-		rollingCount += countByBucket.get(bucketMs) ?? 0
+		rollingCount = Num.subtract(rollingCount, countByBucket.get(Num.subtract(bucketMs, windowMs)) ?? 0)
+		rollingCount = Num.sum(rollingCount, countByBucket.get(bucketMs) ?? 0)
 	}
 
 	return points

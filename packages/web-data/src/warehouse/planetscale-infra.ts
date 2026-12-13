@@ -1,4 +1,4 @@
-import { Clock, Effect, Schema, Array as Arr } from "effect"
+import { DateTime, Number as Num, Clock, Effect, Schema, Array as Arr } from "effect"
 import { PlanetScaleInfraTimeseriesRequest } from "@maple/domain/http"
 import { MapleInternalHttp } from "./warehouse-services"
 import { MapleApiV2Http } from "./warehouse-services"
@@ -39,7 +39,7 @@ const GetPlanetScaleInfraTimeseriesInputSchema = Schema.Struct({
 export type GetPlanetScaleInfraTimeseriesInput = (typeof GetPlanetScaleInfraTimeseriesInputSchema)["Encoded"]
 
 /** The v2 wire format is ISO-8601; every caller in here still speaks epoch ms. */
-const toIso = (epochMs: number) => new Date(epochMs).toISOString()
+const toIso = (epochMs: number) => DateTime.formatIso(DateTime.makeUnsafe(epochMs))
 
 /**
  * One lifecycle event, in the camelCase/epoch-ms shape the infra components
@@ -122,7 +122,7 @@ export const getPlanetScaleQueryInsights = Effect.fn("Integrations.getPlanetScal
 			statementType: row.statement_type,
 			queryCount: row.query_count,
 			errorCount: row.error_count,
-			errorRate: row.query_count > 0 ? row.error_count / row.query_count : 0,
+			errorRate: row.query_count > 0 ? Num.divideUnsafe(row.error_count, row.query_count) : 0,
 			totalDurationMillis: row.total_duration_millis,
 			timePerQueryMillis: row.time_per_query_millis,
 			p50LatencyMillis: row.p50_latency_millis,

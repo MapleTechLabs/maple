@@ -7,18 +7,19 @@
  */
 import type { CancellationSnapshot, DailyVolume } from "@maple/domain/http"
 import { timestampMs } from "@maple/backend/platform/time"
-import { Array as Arr, Order, Record as Rec } from "effect"
+import { Number as Num, Array as Arr, Order, Record as Rec } from "effect"
 
 export const DAY_MS = 86_400_000
 export const WINDOW_DAYS = 30
 /** How far back "when did telemetry last arrive" looks; the usage rollup keeps a year. */
 const LOOKBACK_DAYS = 365
 
-const startOfUtcDay = (epochMs: number): number => Math.floor(epochMs / DAY_MS) * DAY_MS
+const startOfUtcDay = (epochMs: number): number =>
+	Num.multiply(Math.floor(Num.divideUnsafe(epochMs, DAY_MS)), DAY_MS)
 
 /** Whole days between a UTC day and the day of the cancellation; 0 is the same day. */
 const daysBefore = (atMs: number, dayMs: number): number =>
-	Math.round((startOfUtcDay(atMs) - startOfUtcDay(dayMs)) / DAY_MS)
+	Num.round(Num.divideUnsafe(Num.subtract(startOfUtcDay(atMs), startOfUtcDay(dayMs)), DAY_MS), 0)
 
 type Ingest = NonNullable<CancellationSnapshot["ingest"]>
 type Visits = NonNullable<CancellationSnapshot["visits"]>
@@ -30,7 +31,7 @@ type Billing = NonNullable<CancellationSnapshot["billing"]>
  * that switched off three months ago is not read as one that never sent anything.
  */
 export const ingestWindow = (atMs: number): { readonly startMs: number; readonly endMs: number } => ({
-	startMs: startOfUtcDay(atMs) - (LOOKBACK_DAYS - 1) * DAY_MS,
+	startMs: Num.subtract(startOfUtcDay(atMs), Num.multiply(Num.decrement(LOOKBACK_DAYS), DAY_MS)),
 	endMs: atMs,
 })
 
@@ -44,16 +45,19 @@ export const summarizeIngest = (days: ReadonlyArray<DailyVolume>, atMs: number):
 		// Written as the accepted range so an unparseable date (NaN) is skipped too.
 		if (!(age >= 0 && age < LOOKBACK_DAYS)) continue
 		const active =
-			day.logsGB + day.tracesGB + day.metricsGB + day.browserSessions + (day.productEvents ?? 0) > 0
+			Num.sum(
+				Num.sum(Num.sum(Num.sum(day.logsGB, day.tracesGB), day.metricsGB), day.browserSessions),
+				day.productEvents ?? 0,
+			) > 0
 		if (!active) continue
 		if (daysSinceLastData === null || age < daysSinceLastData) daysSinceLastData = age
-		if (age >= WINDOW_DAYS * 2) continue
+		if (age >= Num.multiply(WINDOW_DAYS, 2)) continue
 		const window = age < WINDOW_DAYS ? recent : prior
-		window.logsGB += day.logsGB
-		window.tracesGB += day.tracesGB
-		window.metricsGB += day.metricsGB
-		window.browserSessions += day.browserSessions
-		window.activeDays += 1
+		window.logsGB = Num.sum(window.logsGB, day.logsGB)
+		window.tracesGB = Num.sum(window.tracesGB, day.tracesGB)
+		window.metricsGB = Num.sum(window.metricsGB, day.metricsGB)
+		window.browserSessions = Num.sum(window.browserSessions, day.browserSessions)
+		window.activeDays = Num.increment(window.activeDays)
 	}
 	return { recent, prior, daysSinceLastData }
 }
@@ -64,8 +68,8 @@ export const summarizeIngest = (days: ReadonlyArray<DailyVolume>, atMs: number):
  * would have every org "in the app today".
  */
 export const visitsWindow = (atMs: number): { readonly startMs: number; readonly endMs: number } => ({
-	startMs: startOfUtcDay(atMs) - WINDOW_DAYS * 2 * DAY_MS,
-	endMs: startOfUtcDay(atMs) - 1,
+	startMs: Num.subtract(startOfUtcDay(atMs), Num.multiply(Num.multiply(WINDOW_DAYS, 2), DAY_MS)),
+	endMs: Num.decrement(startOfUtcDay(atMs)),
 })
 
 export const summarizeVisits = (
@@ -78,10 +82,10 @@ export const summarizeVisits = (
 	for (const day of days) {
 		const age = daysBefore(atMs, day.dayMs)
 		// Accepted range, so a bucket that did not parse (NaN) is skipped too.
-		if (!(day.users > 0 && age >= 1 && age <= WINDOW_DAYS * 2)) continue
+		if (!(day.users > 0 && age >= 1 && age <= Num.multiply(WINDOW_DAYS, 2))) continue
 		const window = age <= WINDOW_DAYS ? recent : prior
-		window.activeDays += 1
-		window.peakDailyUsers = Math.max(window.peakDailyUsers, day.users)
+		window.activeDays = Num.increment(window.activeDays)
+		window.peakDailyUsers = Num.ReducerMax.combine(window.peakDailyUsers, day.users)
 		if (daysSinceLastVisit === null || age < daysSinceLastVisit) daysSinceLastVisit = age
 	}
 	return { recent, prior, daysSinceLastVisit }

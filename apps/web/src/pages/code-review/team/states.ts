@@ -1,7 +1,7 @@
 /** The Team tab's states, as answers both page versions are drawn from. */
 import { CodeReviewTeam, type GithubIntegrationStatus } from "@maple/domain/http"
 import type { LoadFailure } from "@maple/views/data/load-failure"
-import { Array as Arr, Schema, String as Str } from "effect"
+import { Number as Num, DateTime, Array as Arr, Schema, String as Str } from "effect"
 import type { CodeReviewTeamSearch } from "../../../route/search"
 import { failure } from "../analytics/states"
 import { GITHUB, NOW, PAYMENTS } from "../fixture-data"
@@ -20,24 +20,25 @@ const DAY = 86_400_000
 const member = (login: string, pullRequests: number, counts: Record<string, number> = {}) => ({
 	login,
 	pullRequests,
-	mergedPullRequests: Math.max(0, pullRequests - 1),
-	medianMergeSeconds: pullRequests === 0 ? null : 3_600 * (pullRequests + 1),
-	findings: pullRequests * 2,
-	criticalFindings: pullRequests % 3,
-	resolvedFindings: pullRequests + 2,
+	mergedPullRequests: Num.ReducerMax.combine(0, Num.decrement(pullRequests)),
+	medianMergeSeconds: pullRequests === 0 ? null : Num.multiply(3_600, Num.increment(pullRequests)),
+	findings: Num.multiply(pullRequests, 2),
+	criticalFindings: Num.remainder(pullRequests, 3),
+	resolvedFindings: Num.sum(pullRequests, 2),
 	openAtMergeFindings: 1,
 	shippedClean: pullRequests,
-	shippedRegressed: pullRequests % 2,
-	ciRuns: 20 + pullRequests,
+	shippedRegressed: Num.remainder(pullRequests, 2),
+	ciRuns: Num.sum(20, pullRequests),
 	firstTryRuns: 16,
-	firstTryGreen: 10 + (pullRequests % 6),
+	firstTryGreen: Num.sum(10, Num.remainder(pullRequests, 6)),
 	reruns: 2,
 	cancelledRuns: 1,
-	runnerMs: 5_400_000 + pullRequests * 600_000,
+	runnerMs: Num.sum(5_400_000, Num.multiply(pullRequests, 600_000)),
 	...counts,
 })
 
-const dayOf = (daysAgo: number) => Str.slice(0, 10)(new Date(NOW - daysAgo * DAY).toISOString())
+const dayOf = (daysAgo: number) =>
+	Str.slice(0, 10)(DateTime.formatIso(DateTime.makeUnsafe(Num.subtract(NOW, Num.multiply(daysAgo, DAY)))))
 
 const ACTIVITY = [
 	{ day: dayOf(2), login: "ada-l", repository: "acme-shop/checkout", opened: 3, merged: 2 },
@@ -59,12 +60,12 @@ export const teamOf = (
 	options: Readonly<{ runnerMs?: number; activity?: ReadonlyArray<Record<string, unknown>> }> = {},
 ) =>
 	Schema.decodeUnknownSync(CodeReviewTeam)({
-		startTime: NOW - 30 * DAY,
+		startTime: Num.subtract(NOW, Num.multiply(30, DAY)),
 		endTime: NOW,
-		activityStartTime: NOW - 365 * DAY,
+		activityStartTime: Num.subtract(NOW, Num.multiply(365, DAY)),
 		totals: {
-			pullRequests: Arr.reduce(members, 0, (sum, row) => sum + row.pullRequests),
-			mergedPullRequests: Arr.reduce(members, 0, (sum, row) => sum + row.mergedPullRequests),
+			pullRequests: Arr.reduce(members, 0, (sum, row) => Num.sum(sum, row.pullRequests)),
+			mergedPullRequests: Arr.reduce(members, 0, (sum, row) => Num.sum(sum, row.mergedPullRequests)),
 			medianMergeSeconds: members.length === 0 ? null : 7_200,
 			medianFirstReviewSeconds: members.length === 0 ? null : 240,
 			defaultBranchRuns: 40,

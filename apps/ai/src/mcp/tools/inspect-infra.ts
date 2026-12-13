@@ -1,4 +1,13 @@
-import { Effect, Option, Schema, Array as Arr, Record as Rec, String as Str } from "effect"
+import {
+	DateTime,
+	Number as Num,
+	Effect,
+	Option,
+	Schema,
+	Array as Arr,
+	Record as Rec,
+	String as Str,
+} from "effect"
 import { type InfraSeriesStats } from "@maple/domain/mcp-outputs"
 import { McpInvalidInputError, type McpToolRegistrar } from "./types"
 import { warehouseToMcpHandlers } from "../lib/map-warehouse-error"
@@ -62,7 +71,7 @@ const deploymentText = (deployment: VercelDeploymentSummary | null) =>
 		? undefined
 		: [
 				`${deployment.state} https://${deployment.url}`,
-				new Date(deployment.createdAt).toISOString(),
+				DateTime.formatIso(DateTime.makeUnsafe(deployment.createdAt)),
 				deployment.branch,
 				deployment.commitSha?.slice(0, 7),
 			]
@@ -96,18 +105,18 @@ const plural = (count: number, noun: string): string => `${count} ${noun}${count
 /** Last third against first third: "rising +12.4 pts", "flat". A drop after a peak reads as falling. */
 const trend = (stat: InfraSeriesStats): string => {
 	const scale = stat.unit === "fraction" ? 100 : 1
-	const delta = stat.change * scale
-	const relative = stat.avg === 0 ? 0 : Math.abs(stat.change) / Math.abs(stat.avg)
+	const delta = Num.multiply(stat.change, scale)
+	const relative = stat.avg === 0 ? 0 : Num.divideUnsafe(Math.abs(stat.change), Math.abs(stat.avg))
 	if (relative < 0.05) return "flat"
 	const amount =
 		stat.unit === "fraction"
 			? `${Math.abs(delta).toFixed(1)} pts`
 			: stat.unit === "bytes"
-				? `${(Math.abs(stat.change) / 1024 / 1024).toFixed(0)} MiB`
+				? `${Num.divideUnsafe(Num.divideUnsafe(Math.abs(stat.change), 1024), 1024).toFixed(0)} MiB`
 				: stat.unit === "ms"
 					? formatDurationFromMs(Math.abs(stat.change))
 					: stat.unit === "count"
-						? formatNumber(Math.round(Math.abs(stat.change)))
+						? formatNumber(Num.round(Math.abs(stat.change), 0))
 						: Math.abs(delta).toFixed(2)
 	return `${stat.change > 0 ? "rising +" : "falling -"}${amount}`
 }
@@ -122,12 +131,12 @@ const value = (stat: InfraSeriesStats, v: number): string => {
 			return v.toFixed(2)
 		case "bytes":
 			return v >= 1024 ** 3
-				? `${(v / 1024 ** 3).toFixed(2)} GiB`
-				: `${(v / 1024 / 1024).toFixed(0)} MiB`
+				? `${Num.divideUnsafe(v, 1024 ** 3).toFixed(2)} GiB`
+				: `${Num.divideUnsafe(Num.divideUnsafe(v, 1024), 1024).toFixed(0)} MiB`
 		case "seconds":
 			return v < 60 ? `${v.toFixed(1)}s` : formatUptime(v)
 		case "count":
-			return formatNumber(Math.round(v))
+			return formatNumber(Num.round(v, 0))
 		case "ms":
 			return formatDurationFromMs(v)
 	}
@@ -302,9 +311,10 @@ export function registerInspectInfraTool(server: McpToolRegistrar) {
 					"First seen",
 					output.firstSeen === undefined
 						? undefined
-						: parseWarehouseDateTime(output.firstSeen) -
-									parseWarehouseDateTime(output.timeRange.start) <
-							  output.bucketSeconds * 1000
+						: Num.subtract(
+									parseWarehouseDateTime(output.firstSeen),
+									parseWarehouseDateTime(output.timeRange.start),
+							  ) < Num.multiply(output.bucketSeconds, 1000)
 							? `${output.firstSeen} (the window start: it was already running)`
 							: output.firstSeen,
 				],
@@ -440,7 +450,7 @@ export function registerInspectInfraTool(server: McpToolRegistrar) {
 			// A cloud resource's fraction can be a ratio where high is good, and none reports restarts.
 			const drops = Arr.filter(
 				cloud ? [] : output.series,
-				(s) => s.unit === "fraction" && s.max >= 0.9 && s.last <= s.max * 0.6,
+				(s) => s.unit === "fraction" && s.max >= 0.9 && s.last <= Num.multiply(s.max, 0.6),
 			)
 			// The workload average mirrors its hottest pod's drop; say it once, about the pod.
 			const notices = Arr.map(
@@ -504,7 +514,7 @@ export function registerInspectInfraTool(server: McpToolRegistrar) {
 											? formatPercent(v)
 											: breakdown.valueLabels[i] === "Bytes"
 												? formatBytes(v)
-												: formatNumber(Math.round(v)),
+												: formatNumber(Num.round(v, 0)),
 									),
 								]),
 							),

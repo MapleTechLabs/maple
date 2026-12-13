@@ -1,6 +1,6 @@
 import type { V2UptimeMonitor } from "@maple/domain/http/v2"
 import type { AlertIncidentRow } from "@maple/web-data/collections/alerts"
-import { Array as Arr } from "effect"
+import { DateTime, Number as Num, Array as Arr } from "effect"
 import type { SignalPresences } from "@maple/views/data/signal-presence"
 import { checkoutSlo, searchSlo, sloStatus, sloUuid } from "../alerts/model/shared/slo-test-fixtures"
 import { incidentRow, NOW, ruleId } from "../../kit/alert-test-rows"
@@ -14,7 +14,7 @@ export const STATES = ["clear", "attention", "no-data", "empty", "loading", "fai
 export type AnalystHomeState = (typeof STATES)[number]
 
 const MINUTE = 60_000
-const iso = (msBefore: number) => new Date(NOW - msBefore).toISOString()
+const iso = (msBefore: number) => DateTime.formatIso(DateTime.makeUnsafe(Num.subtract(NOW, msBefore)))
 
 export const CRITICAL_INCIDENT = incidentRow({
 	rule_name: "Checkout p95 latency",
@@ -31,13 +31,13 @@ export const WARNING_INCIDENT = incidentRow({
 	severity: "warning",
 	threshold: 0.02,
 	last_observed_value: 0.034,
-	first_triggered_at: iso(26 * MINUTE),
-	last_triggered_at: iso(2 * MINUTE),
+	first_triggered_at: iso(Num.multiply(26, MINUTE)),
+	last_triggered_at: iso(Num.multiply(2, MINUTE)),
 })
 
 const UP_MONITORS: ReadonlyArray<V2UptimeMonitor> = Arr.map(
 	["checkout-api", "search-api", "Marketing site", "Customer dashboard", "Public API"],
-	(name, index) => httpMonitor({ id: monitorId(index + 4), name }),
+	(name, index) => httpMonitor({ id: monitorId(Num.sum(index, 4)), name }),
 )
 export const DOWN_MONITOR = downMonitor()
 
@@ -74,8 +74,8 @@ export const TOP_ERRORS: ReadonlyArray<TopError> = topErrorsOf(
 						sampleMessage: signal.detail,
 						count: signal.windowCount,
 						affectedServicesCount: signal.affectedServicesCount ?? 1,
-						firstSeen: new Date(signal.firstSeenAt),
-						lastSeen: new Date(signal.lastSeenAt),
+						firstSeen: DateTime.toDateUtc(DateTime.makeUnsafe(signal.firstSeenAt)),
+						lastSeen: DateTime.toDateUtc(DateTime.makeUnsafe(signal.lastSeenAt)),
 					},
 				],
 	),
@@ -114,7 +114,7 @@ const DATA = {
 } as const satisfies Record<Exclude<AnalystHomeState, "loading">, AnalystHomeData>
 
 export const presences = (traces: AnalystHomeData["traces"]): SignalPresences => ({
-	traces: { status: traces, lastSeenMs: traces === "present" ? NOW - MINUTE : null },
+	traces: { status: traces, lastSeenMs: traces === "present" ? Num.subtract(NOW, MINUTE) : null },
 })
 
 /** What each read answers in `state`; `null` while the page is still loading. */

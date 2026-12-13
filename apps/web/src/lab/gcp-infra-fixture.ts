@@ -6,7 +6,7 @@ import type { GcpInfraServiceId } from "@maple/domain/gcp-infra"
 import type { GcpCloudSqlInstance } from "../pages/infra-integrations/model/gcp/inventory"
 import type { GcpFleetRead, GcpSparklinePoint } from "../pages/infra-integrations/model/gcp/list-model"
 import type { GcpMetricPoint } from "../pages/infra-integrations/model/gcp/tabs"
-import { Array as Arr } from "effect"
+import { Number as Num, DateTime, Array as Arr } from "effect"
 
 // Three projects over the last 12 hours, as the Paper artboards draw them: a Cloud Run service
 // serving 5xx, a failing 1st gen function, slow services, one idle but billed; a growing push
@@ -27,7 +27,7 @@ const point = (
 
 /** A gauge's mean over the window, as `samples` one-minute points. */
 const gauge = (keys: ReadonlyArray<string>, metric: string, label: string, mean: number) =>
-	point(keys, metric, label, mean * 720, 720)
+	point(keys, metric, label, Num.multiply(mean, 720), 720)
 
 const RUN = "gcp.cloud_run"
 const FUNCTION = "gcp.cloud_functions"
@@ -51,9 +51,10 @@ interface Service {
 }
 
 const flat = () => 1
-const wave = (bucket: number) => 1 + 0.08 * Math.sin(bucket / 2)
-const bump = (at: number) => (bucket: number) => 1 + 1.6 * Math.exp(-((bucket - at) ** 2) / 3)
-const rising = (bucket: number) => 0.85 + bucket / 80
+const wave = (bucket: number) => Num.sum(1, Num.multiply(0.08, Math.sin(Num.divideUnsafe(bucket, 2))))
+const bump = (at: number) => (bucket: number) =>
+	Num.sum(1, Num.multiply(1.6, Math.exp(Num.divideUnsafe(-(Num.subtract(bucket, at) ** 2), 3))))
+const rising = (bucket: number) => Num.sum(0.85, Num.divideUnsafe(bucket, 80))
 
 const SERVICES: ReadonlyArray<Service> = [
 	{
@@ -157,7 +158,12 @@ const SERVICES: ReadonlyArray<Service> = [
 const runPoints = (service: Service): ReadonlyArray<GcpMetricPoint> => {
 	const keys = [service.name, service.project, service.region]
 	return [
-		point(keys, `${RUN}.requests`, "2xx", service.requests - service.c4xx - service.c5xx),
+		point(
+			keys,
+			`${RUN}.requests`,
+			"2xx",
+			Num.subtract(Num.subtract(service.requests, service.c4xx), service.c5xx),
+		),
 		point(keys, `${RUN}.requests`, "4xx", service.c4xx),
 		point(keys, `${RUN}.requests`, "5xx", service.c5xx),
 		...(service.p95 === undefined ? [] : [gauge(keys, `${RUN}.request.duration`, "0.95", service.p95)]),
@@ -165,7 +171,12 @@ const runPoints = (service: Service): ReadonlyArray<GcpMetricPoint> => {
 		...(service.cpu === undefined
 			? []
 			: [gauge(keys, `${RUN}.container.cpu.utilization`, "0.95", service.cpu)]),
-		point(keys, `${RUN}.container.billable_time`, "", service.billable ?? service.instances * 43_200),
+		point(
+			keys,
+			`${RUN}.container.billable_time`,
+			"",
+			service.billable ?? Num.multiply(service.instances, 43_200),
+		),
 	]
 }
 
@@ -176,7 +187,7 @@ const functionPoints: ReadonlyArray<GcpMetricPoint> = [
 	point(IMAGE_RESIZE, `${FUNCTION}.executions`, "timeout", 550),
 	gauge(IMAGE_RESIZE, `${FUNCTION}.execution.duration`, "0.95", 6.2),
 	gauge(IMAGE_RESIZE, `${FUNCTION}.instance.count`, "active", 4),
-	gauge(IMAGE_RESIZE, `${FUNCTION}.memory.usage`, "0.95", 233 * 1024 * 1024),
+	gauge(IMAGE_RESIZE, `${FUNCTION}.memory.usage`, "0.95", Num.multiply(Num.multiply(233, 1024), 1024)),
 ]
 
 interface Subscription {
@@ -200,7 +211,7 @@ const SUBSCRIPTIONS: ReadonlyArray<Subscription> = [
 		oldestSeconds: 2_280,
 		push: { ack: 9_590, failed: 410 },
 		deadLettered: 212,
-		trend: (b) => 1.3 - b / 40,
+		trend: (b) => Num.subtract(1.3, Num.divideUnsafe(b, 40)),
 	},
 	{
 		name: "email-send",
@@ -236,7 +247,12 @@ const subscriptionPoints = (sub: Subscription): ReadonlyArray<GcpMetricPoint> =>
 	const keys = [sub.name, sub.project]
 	return [
 		point(keys, `${SUB}.sent_messages`, "", sub.delivered),
-		gauge(keys, `${SUB}.undelivered_messages`, "", (sub.backlog[0] + sub.backlog[1]) / 2),
+		gauge(
+			keys,
+			`${SUB}.undelivered_messages`,
+			"",
+			Num.divideUnsafe(Num.sum(sub.backlog[0], sub.backlog[1]), 2),
+		),
 		gauge(keys, `${SUB}.oldest_unacked_message.age`, "", sub.oldestSeconds),
 		point(keys, `${SUB}.dead_lettered_messages`, "", sub.deadLettered),
 		...(sub.push === undefined
@@ -299,7 +315,7 @@ const DATABASES: ReadonlyArray<Database> = [
 		connections: 14,
 		queries: 1_200_000,
 		p95: 2.4,
-		trend: (bucket) => bump(5)(bucket) + bump(18)(bucket) - 1,
+		trend: (bucket) => Num.decrement(Num.sum(bump(5)(bucket), bump(18)(bucket))),
 	},
 	{
 		name: "users-mysql",
@@ -417,7 +433,10 @@ export const FLEET: ReadonlyArray<GcpFleetRead> = [
 	{ service: "cloudSql", points: Arr.flatMap(DATABASES, databasePoints), failed: false },
 ]
 
-const bucketTime = (bucket: number) => new Date(START_MS + bucket * BUCKET_SECONDS * 1000).toISOString()
+const bucketTime = (bucket: number) =>
+	DateTime.formatIso(
+		DateTime.makeUnsafe(Num.sum(START_MS, Num.multiply(Num.multiply(bucket, BUCKET_SECONDS), 1000))),
+	)
 
 /** Spreads a window's total over the buckets in the form of `trend`. */
 const series = (
@@ -427,12 +446,12 @@ const series = (
 	trend: (bucket: number) => number,
 ): ReadonlyArray<GcpSparklinePoint> => {
 	const weights = Array.from({ length: BUCKETS }, (_, bucket) => trend(bucket))
-	const sum = Arr.reduce(weights, 0, (a, b) => a + b)
+	const sum = Arr.reduce(weights, 0, (a, b) => Num.sum(a, b))
 	return Arr.map(weights, (weight, bucket) => ({
 		keys,
 		bucket: bucketTime(bucket),
 		metric,
-		total: Math.round((total * weight) / sum),
+		total: Num.round(Num.divideUnsafe(Num.multiply(total, weight), sum), 0),
 		samples: 30,
 	}))
 }
@@ -443,7 +462,16 @@ const backlog = (keys: ReadonlyArray<string>, [first, last]: readonly [number, n
 		keys,
 		bucket: bucketTime(bucket),
 		metric: `${SUB}.undelivered_messages`,
-		total: (first + (last - first) * (bucket / (BUCKETS - 1)) ** 2) * 30,
+		total: Num.multiply(
+			Num.sum(
+				first,
+				Num.multiply(
+					Num.subtract(last, first),
+					Num.divideUnsafe(bucket, Num.decrement(BUCKETS)) ** 2,
+				),
+			),
+			30,
+		),
 		samples: 30,
 	}))
 

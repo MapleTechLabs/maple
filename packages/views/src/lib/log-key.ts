@@ -31,7 +31,7 @@ interface EncodableLog {
 function toBase64Url(str: string): string {
 	const bytes = new TextEncoder().encode(str)
 	let binary = ""
-	for (const byte of bytes) binary += String.fromCharCode(byte)
+	for (const byte of bytes) binary = `${binary}${String.fromCharCode(byte)}`
 	return Str.replace(/=+$/, "")(Str.replace(/\//g, "_")(Str.replace(/\+/g, "-")(btoa(binary))))
 }
 

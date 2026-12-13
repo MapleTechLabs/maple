@@ -3,7 +3,7 @@
  * demand: a 429, a 200 that means failure, and a workspace with no stored token at all.
  */
 import { describe, expect, it } from "@effect/vitest"
-import { Effect, Fiber, Layer, Array as Arr } from "effect"
+import { Number as Num, Effect, Fiber, Layer, Array as Arr } from "effect"
 import { TestClock } from "effect/testing"
 import { HttpClient, HttpClientResponse, type HttpClientRequest } from "effect/http"
 import type { InboundAction, InboundMessage } from "../../ingress"
@@ -25,7 +25,10 @@ const CREDENTIALS = encodeSlackCredentials({ bot_token: "xoxb-a-workspaces-own-t
 const stub = (attempts: ReadonlyArray<Attempt>, credentials: string | null = CREDENTIALS) => {
 	const seen: Array<HttpClientRequest.HttpClientRequest> = []
 	const client = HttpClient.make((request) => {
-		const attempt = attempts[Math.min(seen.length, attempts.length - 1)] ?? { status: 200, body: "{}" }
+		const attempt = attempts[Num.ReducerMin.combine(seen.length, attempts.length - 1)] ?? {
+			status: 200,
+			body: "{}",
+		}
 		seen.push(request)
 		return Effect.succeed(
 			HttpClientResponse.fromWeb(

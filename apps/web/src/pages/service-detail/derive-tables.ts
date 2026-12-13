@@ -1,3 +1,4 @@
+import * as Num from "effect/Number"
 import { nextSort as nextSortBy, type SortState } from "../../kit/table-sort"
 import type { SortTable } from "./data"
 
@@ -44,4 +45,4 @@ export const operationTraceSearch = (args: {
 })
 
 /** Trace drill-downs cover the latest 30 days: past that the window is clamped to its last 30 days. */
-export const TRACE_DETAIL_LIMIT_SECONDS = 30 * 24 * 60 * 60
+export const TRACE_DETAIL_LIMIT_SECONDS = Num.multiply(Num.multiply(Num.multiply(30, 24), 60), 60)

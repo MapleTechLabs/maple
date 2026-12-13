@@ -22,7 +22,7 @@ import {
 } from "@maple/views/kit/Table"
 import { TruncatedText } from "@maple/views/kit/TruncatedText"
 import { typographyClass } from "@maple/views/kit/typography.helpers"
-import { Array as Arr, Effect, Option, Predicate, Schema } from "effect"
+import { DateTime, Array as Arr, Effect, Option, Predicate, Schema } from "effect"
 import { AsyncResult } from "effect/reactivity"
 import {
 	ClerkActionError,
@@ -189,7 +189,7 @@ const SessionLine = (h: H, session: SessionRow, isCurrent: boolean, inputs: Inpu
 			TableCell(h, "text-muted-foreground hidden text-xs sm:table-cell").children(session.location),
 			TableCell(h, typographyClass({ size: "xs", tone: "muted" })).children(
 				RelativeTime(h, {
-					value: new Date(session.lastActiveAtMs).toISOString(),
+					value: DateTime.formatIso(DateTime.makeUnsafe(session.lastActiveAtMs)),
 					nowMs: inputs.nowMs,
 					timeZone: inputs.timeZone,
 				}),

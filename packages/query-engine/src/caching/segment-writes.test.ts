@@ -1,7 +1,7 @@
 import { describe, expect, it } from "@effect/vitest"
-import { Array as Arr } from "effect"
+import { DateTime, Array as Arr } from "effect"
 import type { TimeseriesPoint } from "@maple/domain/query-engine"
-import type { CachedBucket } from "./types"
+import type { StoredBucket } from "./types"
 import {
 	bucketsToWrite,
 	groupSettledBuckets,
@@ -12,9 +12,11 @@ import {
 const FAR_FUTURE_FLUX = Number.MAX_SAFE_INTEGER
 const MIN = 60_000
 
-const bucket = (startMs: number, endMs: number, points: TimeseriesPoint[] = []): CachedBucket => ({
+const bucket = (startMs: number, endMs: number, points: TimeseriesPoint[] = []): StoredBucket => ({
 	startMs,
 	endMs,
+	fetchedAtMs: 5 * MIN,
+	expiresAtMs: 6 * MIN,
 	points,
 })
 
@@ -76,13 +78,22 @@ describe("groupSettledBuckets", () => {
 			segmentMs: 2 * MIN,
 			fluxBoundaryMs: 3 * MIN,
 		}
-		const settled = point(new Date(MIN).toISOString(), { v: 1 })
-		const grouped = groupSettledBuckets(window, [
-			{
-				range: window,
-				points: [point(new Date(0).toISOString()), settled, point(new Date(3 * MIN).toISOString())],
-			},
-		])
+		const settled = point(DateTime.formatIso(DateTime.makeUnsafe(MIN)), { v: 1 })
+		const grouped = groupSettledBuckets(
+			window,
+			[
+				{
+					range: window,
+					points: [
+						point(DateTime.formatIso(DateTime.makeUnsafe(0))),
+						settled,
+						point(DateTime.formatIso(DateTime.makeUnsafe(3 * MIN))),
+					],
+				},
+			],
+			5 * MIN,
+			60,
+		)
 		expect([...grouped]).toEqual([
 			[0, [bucket(MIN, 2 * MIN, [settled])]],
 			[2 * MIN, [bucket(2 * MIN, 3 * MIN)]],

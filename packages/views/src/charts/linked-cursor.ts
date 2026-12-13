@@ -2,7 +2,7 @@
 // @effect-diagnostics experimentalApiUsage:off
 import { formatDuration } from "@maple/ui/lib/format"
 import { getBrowserTimeZone, isValidIanaTimeZone } from "@maple/ui/lib/timezone"
-import { Effect, Option, Queue, Schema, Stream, Array as Arr } from "effect"
+import { Number as Num, Effect, Option, Queue, Schema, Stream, Array as Arr } from "effect"
 import { UiSchema } from "effect/ui"
 import {
 	decodePlotTimeAxis,
@@ -31,7 +31,7 @@ const PLOT_SELECTOR = "[data-chart-plot], .recharts-cartesian-grid"
 const SURFACE_SELECTOR = ".ts-chart-surface"
 /** A press on a control, or on what a page lays over the plot (deploy markers), is not a drag. */
 const PRESSABLE_SELECTOR = "a, button, [role='button'], input, select, textarea, [data-chart-overlay]"
-const TOOLTIP_UPDATE_INTERVAL_MS = 1000 / 30
+const TOOLTIP_UPDATE_INTERVAL_MS = Num.divideUnsafe(1000, 30)
 /** A press that moves less than this is a click, not a drag. */
 const DRAG_THRESHOLD_PX = 5
 const DAY_MS = 86_400_000
@@ -86,21 +86,27 @@ export const draggedRange = (
 	fromX: number,
 	toX: number,
 ): ChartRange => {
-	const from = timeAtPlotX(axis, fromX - plotLeft)
-	const to = timeAtPlotX(axis, toX - plotLeft)
-	return { startMs: Math.min(from, to), endMs: Math.max(from, to) }
+	const from = timeAtPlotX(axis, Num.subtract(fromX, plotLeft))
+	const to = timeAtPlotX(axis, Num.subtract(toX, plotLeft))
+	return { startMs: Num.ReducerMin.combine(from, to), endMs: Num.ReducerMax.combine(from, to) }
 }
 
 /** Where the label's left edge goes to centre it on the band without leaving the plot (all px). */
 export const labelLeft = (bandCentre: number, labelWidth: number, plotWidth: number): number => {
-	const half = labelWidth / 2
-	return Math.min(Math.max(bandCentre, half), Math.max(half, plotWidth - half)) - half
+	const half = Num.divideUnsafe(labelWidth, 2)
+	return Num.subtract(
+		Num.ReducerMin.combine(
+			Num.ReducerMax.combine(bandCentre, half),
+			Num.ReducerMax.combine(half, Num.subtract(plotWidth, half)),
+		),
+		half,
+	)
 }
 
 /** The drag's label: both ends on the clock, then how long the span is. */
 export const zoomLabel = (range: ChartRange, clock: (ms: number, withDay: boolean) => string): string => {
-	const span = range.endMs - range.startMs
-	const withDay = span >= DAY_MS / 2
+	const span = Num.subtract(range.endMs, range.startMs)
+	const withDay = span >= Num.divideUnsafe(DAY_MS, 2)
 	return `${clock(range.startMs, withDay)} to ${clock(range.endMs, withDay)} · ${formatDuration(span)}`
 }
 
@@ -129,8 +135,8 @@ const alignOverlays = (container: HTMLElement) => {
 		return [
 			{
 				overlay,
-				left: plotBounds.left - hostBounds.left - host.clientLeft,
-				top: plotBounds.top - hostBounds.top - host.clientTop,
+				left: Num.subtract(Num.subtract(plotBounds.left, hostBounds.left), host.clientLeft),
+				top: Num.subtract(Num.subtract(plotBounds.top, hostBounds.top), host.clientTop),
 				width: plotBounds.width,
 				height: plotBounds.height,
 			},
@@ -145,7 +151,8 @@ const alignOverlays = (container: HTMLElement) => {
 	return Arr.map(placements, ({ overlay }) => overlay)
 }
 
-const ratioOf = (x: number, left: number, width: number) => Math.min(1, Math.max(0, (x - left) / width))
+const ratioOf = (x: number, left: number, width: number) =>
+	Num.ReducerMin.combine(1, Num.ReducerMax.combine(0, Num.divideUnsafe(Num.subtract(x, left), width)))
 
 /**
  * Pointer tracking on the container; emits `attached` once listening. A page with its own Message
@@ -214,7 +221,7 @@ export const linkedCursorStream = <A>(
 						event.stopPropagation()
 						return
 					}
-					const elapsed = event.timeStamp - state.lastTooltip
+					const elapsed = Num.subtract(event.timeStamp, state.lastTooltip)
 					if (state.lastTooltip === 0 || elapsed >= TOOLTIP_UPDATE_INTERVAL_MS) {
 						state.lastTooltip = event.timeStamp
 						return
@@ -282,14 +289,14 @@ const listenForDrags = <A>(
 		const from = ratioOf(drag.fromX, drag.left, drag.width)
 		const to = ratioOf(toX, drag.left, drag.width)
 		Arr.forEach(overlays, (overlay) => {
-			overlay.style.setProperty("--linked-zoom-start", String(Math.min(from, to)))
-			overlay.style.setProperty("--linked-zoom-end", String(Math.max(from, to)))
+			overlay.style.setProperty("--linked-zoom-start", String(Num.ReducerMin.combine(from, to)))
+			overlay.style.setProperty("--linked-zoom-end", String(Num.ReducerMax.combine(from, to)))
 			overlay.style.setProperty("--linked-zoom-visible", "1")
 		})
 		const label = drag.chart.querySelector<HTMLElement>(LABEL_SELECTOR)
 		if (label === null) return
 		label.textContent = zoomLabel(draggedRange(drag.axis, drag.left, drag.fromX, toX), clock)
-		const centre = ((from + to) / 2) * drag.width
+		const centre = Num.multiply(Num.divideUnsafe(Num.sum(from, to), 2), drag.width)
 		label.style.left = `${labelLeft(centre, label.offsetWidth, drag.width)}px`
 	}
 	const clearBand = (drag: Drag) => {
@@ -318,7 +325,7 @@ const listenForDrags = <A>(
 	}
 	// The click that follows a drag's release would land on whatever is under the pointer.
 	const swallowClick = (event: MouseEvent) => {
-		if (event.timeStamp - state.dragEndedAt > CLICK_AFTER_DRAG_MS) return
+		if (Num.subtract(event.timeStamp, state.dragEndedAt) > CLICK_AFTER_DRAG_MS) return
 		event.stopPropagation()
 		event.preventDefault()
 	}
@@ -350,7 +357,7 @@ const listenForDrags = <A>(
 		}
 		if (drag.cancelled) return
 		if (!drag.moved) {
-			if (Math.abs(event.clientX - drag.fromX) < DRAG_THRESHOLD_PX) return
+			if (Math.abs(Num.subtract(event.clientX, drag.fromX)) < DRAG_THRESHOLD_PX) return
 			drag.moved = true
 			setCursorVisible(false)
 			getSelection()?.removeAllRanges()
@@ -366,7 +373,7 @@ const listenForDrags = <A>(
 		state.dragEndedAt = event.timeStamp
 		if (drag.cancelled) return
 		clearBand(drag)
-		if (Math.abs(event.clientX - drag.fromX) < DRAG_THRESHOLD_PX) return
+		if (Math.abs(Num.subtract(event.clientX, drag.fromX)) < DRAG_THRESHOLD_PX) return
 		const range = draggedRange(drag.axis, drag.left, drag.fromX, event.clientX)
 		if (range.endMs > range.startMs) selected(range)
 	}

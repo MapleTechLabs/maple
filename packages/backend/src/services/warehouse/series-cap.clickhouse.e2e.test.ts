@@ -1,6 +1,6 @@
 // SAFETY-FILE: JSON is emitted by the isolated ClickHouse fixture and decoded by the real query schema.
 import { afterAll, assert, beforeAll, describe, it } from "@effect/vitest"
-import { Schema, Array as Arr } from "effect"
+import { Number as Num, Schema, Array as Arr } from "effect"
 import { compileUnsafe, from, param, table } from "@maple-dev/effect-orm/clickhouse"
 import * as T from "@maple-dev/effect-orm/clickhouse"
 import { finalizeTimeseries } from "../../../../query-engine/src/ch/queries/series-cap"
@@ -85,7 +85,7 @@ describe.skipIf(!clickhouseE2eEnabled)("series cap result parity", () => {
 				rows,
 				original.filter((row: { groupName: string }) => selectedGroups.includes(row.groupName)),
 			)
-			assert.strictEqual(rows.length, Math.min(seriesLimit, 6) * 2)
+			assert.strictEqual(rows.length, Num.ReducerMin.combine(seriesLimit, 6) * 2)
 		})
 	}
 

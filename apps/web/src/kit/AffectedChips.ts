@@ -8,7 +8,7 @@ import { InlineCode } from "@maple/views/kit/InlineCode"
 import { HStack } from "@maple/views/kit/Stack"
 import { Typography } from "@maple/views/kit/Typography"
 import { inlineCodeClassName } from "@maple/views/kit/inline-code.helpers"
-import { Array as Arr } from "effect"
+import { Number as Num, Array as Arr } from "effect"
 
 // `AffectedChips` (Effect UI), as `page/kit/affected-chips`.
 
@@ -55,7 +55,7 @@ export const AffectedChips = <M>(
 					...Arr.map(check.affected, (entity, index) => AffectedChip(h, entity, index)),
 					check.affected_count > check.affected.length &&
 						Typography(h, { size: "2xs", tone: "subtle" }).children(
-							`+${check.affected_count - check.affected.length} more`,
+							`+${Num.subtract(check.affected_count, check.affected.length)} more`,
 						),
 				),
 			]

@@ -5,7 +5,7 @@ import type { V2AnomalyServiceCount } from "@maple/domain/http/v2"
 import { formatWarehouseDateTime, parseWarehouseDateTime, snapRangeForCache } from "@maple/query-client"
 import { type LoadFailure, toLoadFailure } from "@maple/views/data/load-failure"
 import type { SelectEntry } from "@maple/views/kit/Select"
-import { Array as Arr, Option, Order, String as Str } from "effect"
+import { Number as Num, Array as Arr, Option, Order, String as Str } from "effect"
 import { AsyncResult } from "effect/reactivity"
 import * as AsyncData from "@maple/views/data/async-data"
 import { resolveWindow, type TimeWindow } from "../../data/time-range"
@@ -90,8 +90,15 @@ export const environmentFilter = (state: FacetsState): ReadonlyArray<string> | u
 	return fallback === null ? undefined : [fallback]
 }
 
-/** Facets settled, or a prior load left a hint. */
-export const canFetch = (state: FacetsState): boolean => facetsReady(state) || state.hint.seen
+/** A link that specifies both choices needs no defaults from the facets probe. */
+export const canFetch = (state: FacetsState): boolean => {
+	const { environment, timePreset, startTime, endTime } = state.search
+	return (
+		facetsReady(state) ||
+		state.hint.seen ||
+		(!!environment && (!!timePreset || (!!startTime && !!endTime)))
+	)
+}
 
 export const ALL_ENVIRONMENTS = "__all__"
 
@@ -136,12 +143,12 @@ export const refinementArgs = <A extends { readonly environments: ReadonlyArray<
 		? undefined
 		: scoped
 
-const FACETS_RANGE_MS = 24 * 60 * 60 * 1000
+const FACETS_RANGE_MS = Num.multiply(Num.multiply(Num.multiply(24, 60), 60), 1000)
 
 /** The facets range: a fixed 24 h before entry, snapped to the cache grid. */
 export const facetsWindowAt = (nowMs: number): TimeWindow =>
 	snapRangeForCache({
-		startTime: formatWarehouseDateTime(nowMs - FACETS_RANGE_MS),
+		startTime: formatWarehouseDateTime(Num.subtract(nowMs, FACETS_RANGE_MS)),
 		endTime: formatWarehouseDateTime(nowMs),
 	})
 
@@ -172,7 +179,7 @@ export const usageWindow = (
 	if (!Number.isFinite(start) || !Number.isFinite(end)) return window
 	return {
 		...window,
-		previousStartTime: formatWarehouseDateTime(start - (end - start)),
+		previousStartTime: formatWarehouseDateTime(Num.subtract(start, Num.subtract(end, start))),
 		previousEndTime: formatWarehouseDateTime(start),
 	}
 }

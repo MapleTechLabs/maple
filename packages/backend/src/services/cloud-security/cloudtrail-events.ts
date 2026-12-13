@@ -4,7 +4,7 @@ import type {
 	AuditTrailEvent,
 	AuditTrailOutcome,
 } from "@maple/domain/audit-trail"
-import { Array as Arr, Option, Predicate, Record as Rec, Schema, String as Str } from "effect"
+import { Number as Num, Array as Arr, Option, Predicate, Record as Rec, Schema, String as Str } from "effect"
 
 // A CloudTrail management event as an audit trail event. Only writes are read; AWS acting on its
 // own and the role-session plumbing every workload runs stay out.
@@ -129,7 +129,7 @@ const outcomeOf = (
 const IP = /^[0-9a-f:.]+$/iu
 
 /** The most of a record the audit trail keeps; a larger one loses its request and response first. */
-const RAW_LIMIT_BYTES = 32 * 1024
+const RAW_LIMIT_BYTES = Num.multiply(32, 1024)
 const encodeJson = Schema.encodeSync(Schema.fromJsonString(Schema.Unknown))
 const sizeOf = (value: Json) => new TextEncoder().encode(encodeJson(value)).length
 

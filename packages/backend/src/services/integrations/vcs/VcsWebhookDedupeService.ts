@@ -2,12 +2,12 @@ import { createHash } from "node:crypto"
 import type { VcsProviderId } from "@maple/domain/vcs"
 import * as PG from "@maple-dev/effect-orm/postgres"
 import { VcsWebhookDeliveries } from "@maple/db/tables"
-import { Array as Arr, Clock, Context, Effect, Layer, String as Str } from "effect"
+import { Number as Num, Array as Arr, Clock, Context, Effect, Layer, String as Str } from "effect"
 import { Database, type DatabaseError } from "@maple/backend/platform/DatabaseLive"
 
 // GitHub signs only the body and has no signed timestamp, so replays are stopped by
 // remembering enqueued deliveries for 24h.
-export const VCS_WEBHOOK_DEDUPE_TTL_MS = 24 * 60 * 60 * 1_000
+export const VCS_WEBHOOK_DEDUPE_TTL_MS = Num.multiply(Num.multiply(Num.multiply(24, 60), 60), 1_000)
 
 /** Bounded delete batch size for the hourly sweep, mirroring `runPlanetScaleEventRetention`. */
 const RETENTION_BATCH_LIMIT = 5_000
@@ -31,7 +31,7 @@ export type VcsWebhookClaimResult =
 
 // How long a claim holds before its enqueue is confirmed: a crash between claim and enqueue
 // blocks a redelivery for at most this long.
-export const VCS_WEBHOOK_CLAIM_LEASE_MS = 5 * 60 * 1_000
+export const VCS_WEBHOOK_CLAIM_LEASE_MS = Num.multiply(Num.multiply(5, 60), 1_000)
 
 export interface VcsWebhookDedupeServiceApi {
 	/** Atomically claims every key of a delivery on a short lease; `"duplicate"` if any is held. */
@@ -76,7 +76,7 @@ export class VcsWebhookDedupeService extends Context.Service<
 			function* (provider, input) {
 				const keys = vcsWebhookDeliveryKeys(input)
 				const now = yield* Clock.currentTimeMillis
-				const expiresAt = now + VCS_WEBHOOK_CLAIM_LEASE_MS
+				const expiresAt = Num.sum(now, VCS_WEBHOOK_CLAIM_LEASE_MS)
 				// An expired row is taken over; a live one keeps its lease and is not returned.
 				const claimed = yield* database.execute((db) =>
 					db.run(
@@ -106,7 +106,7 @@ export class VcsWebhookDedupeService extends Context.Service<
 			function* (provider, keys) {
 				if (keys.length === 0) return
 				const now = yield* Clock.currentTimeMillis
-				const expiresAt = now + VCS_WEBHOOK_DEDUPE_TTL_MS
+				const expiresAt = Num.sum(now, VCS_WEBHOOK_DEDUPE_TTL_MS)
 				yield* database.execute((db) =>
 					db.run(
 						PG.insertInto(VcsWebhookDeliveries)
@@ -162,9 +162,9 @@ export const runVcsWebhookDeliveryRetention = Effect.gen(function* () {
 	const sweep = (batch: number, total: number): Effect.Effect<number, DatabaseError, Database> =>
 		deleteExpiredBatch(now).pipe(
 			Effect.flatMap((deleted) =>
-				deleted < RETENTION_BATCH_LIMIT || batch + 1 >= RETENTION_MAX_BATCHES
-					? Effect.succeed(total + deleted)
-					: sweep(batch + 1, total + deleted),
+				deleted < RETENTION_BATCH_LIMIT || Num.increment(batch) >= RETENTION_MAX_BATCHES
+					? Effect.succeed(Num.sum(total, deleted))
+					: sweep(Num.increment(batch), Num.sum(total, deleted)),
 			),
 		)
 	const deleted = yield* sweep(0, 0)

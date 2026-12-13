@@ -6,7 +6,7 @@ import { toEpochMs } from "@maple/ui/lib/time-format"
 import { formatNumber } from "@maple/ui/lib/format"
 import type { DivergingColumn } from "@maple/views/charts/diverging-bars"
 import type { RetentionCell, RetentionRow } from "@maple/views/kit/retention-grid.helpers"
-import { Array as Arr, Option, Order } from "effect"
+import { DateTime, Number as Num, Array as Arr, Option, Order } from "effect"
 import type {
 	RetentionInterval,
 	UsersActiveDay,
@@ -27,13 +27,13 @@ const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "
 
 /** `Oct 6`, in UTC like the cohorts. */
 const dayLabel = (ms: number): string => {
-	const date = new Date(ms)
+	const date = DateTime.toDateUtc(DateTime.makeUnsafe(ms))
 	return `${MONTHS[date.getUTCMonth()] ?? ""} ${date.getUTCDate()}`
 }
 
 /** `Oct 2026`. */
 const monthLabel = (ms: number): string => {
-	const date = new Date(ms)
+	const date = DateTime.toDateUtc(DateTime.makeUnsafe(ms))
 	return `${MONTHS[date.getUTCMonth()] ?? ""} ${date.getUTCFullYear()}`
 }
 
@@ -64,25 +64,31 @@ const END_SLACK_MS = 60_000
  * The instant the reads were counted through: the window's end, or now when it ends later. A day,
  * a bucket or a period is whole only when it ended by then, whatever the clock says since.
  */
-export const countedThrough = (nowMs: number, windowEndMs: number): number => Math.min(nowMs, windowEndMs)
+export const countedThrough = (nowMs: number, windowEndMs: number): number =>
+	Num.ReducerMin.combine(nowMs, windowEndMs)
 
 /** Whether a span ending at `endMs` was counted whole. */
-const hasEnded = (endMs: number, throughMs: number): boolean => endMs <= throughMs + END_SLACK_MS
+const hasEnded = (endMs: number, throughMs: number): boolean => endMs <= Num.sum(throughMs, END_SLACK_MS)
 
 /** The last day counted whole; a day cut short would read low, so none is no day at all. */
 const lastWholeDay = (days: ReadonlyArray<UsersActiveDay>, throughMs: number): Option.Option<number> =>
-	Arr.findLastIndex(days, (day) => hasEnded(dayStartMs(day.day) + DAY_MS, throughMs))
+	Arr.findLastIndex(days, (day) => hasEnded(Num.sum(dayStartMs(day.day), DAY_MS), throughMs))
 
 const mean = (values: ReadonlyArray<number>): number =>
-	values.length === 0 ? 0 : Arr.reduce(values, 0, (sum, value) => sum + value) / values.length
+	values.length === 0
+		? 0
+		: Num.divideUnsafe(
+				Arr.reduce(values, 0, (sum, value) => Num.sum(sum, value)),
+				values.length,
+			)
 
 /** Average daily actives over the seven days ending at `index`, against that day's monthly actives. */
 const stickinessAt = (days: ReadonlyArray<UsersActiveDay>, index: number): number | null => {
 	const day = days[index]
 	// Fewer than seven days is not a week's average, and would not compare with one that is.
 	if (day === undefined || day.monthly <= 0 || index < 6) return null
-	const week = Arr.map(days.slice(index - 6, index + 1), (each) => each.daily)
-	return mean(week) / day.monthly
+	const week = Arr.map(days.slice(Num.subtract(index, 6), Num.increment(index)), (each) => each.daily)
+	return Num.divideUnsafe(mean(week), day.monthly)
 }
 
 /** The tiles' numbers, or `null` for a window that holds no whole day to read them on. */
@@ -90,9 +96,9 @@ export const activeStats = (days: ReadonlyArray<UsersActiveDay>, throughMs: numb
 	const index = Option.getOrNull(lastWholeDay(days, throughMs))
 	const day = index === null ? undefined : days[index]
 	if (index === null || day === undefined) return null
-	const weekEarlier = days[index - 7]
-	const monthEarlier = days[index - 28]
-	const whole = days.slice(0, index + 1)
+	const weekEarlier = days[Num.subtract(index, 7)]
+	const monthEarlier = days[Num.subtract(index, 28)]
+	const whole = days.slice(0, Num.increment(index))
 	return {
 		asOf: day.day,
 		daily: { value: day.daily, previous: weekEarlier?.daily ?? null },
@@ -101,7 +107,7 @@ export const activeStats = (days: ReadonlyArray<UsersActiveDay>, throughMs: numb
 		stickiness: {
 			value: stickinessAt(days, index),
 			// Its numerator is a week's average, so it is compared with the week before.
-			previous: stickinessAt(days, index - 7),
+			previous: stickinessAt(days, Num.subtract(index, 7)),
 		},
 		spark: {
 			daily: Arr.map(whole, (each) => each.daily),
@@ -114,8 +120,8 @@ export const activeStats = (days: ReadonlyArray<UsersActiveDay>, throughMs: numb
 /** `+12%` or `-4%` against the earlier number; nothing when there is none to compare with. */
 export const changeText = (figure: Figure): string | undefined => {
 	if (figure.previous === null || figure.previous <= 0) return undefined
-	const change = (figure.value - figure.previous) / figure.previous
-	const percent = Math.round(Math.abs(change) * 100)
+	const change = Num.divideUnsafe(Num.subtract(figure.value, figure.previous), figure.previous)
+	const percent = Num.round(Num.multiply(Math.abs(change), 100), 0)
 	if (percent === 0) return "0%"
 	return `${change > 0 ? "+" : "-"}${percent}%`
 }
@@ -127,7 +133,7 @@ export const changeText = (figure: Figure): string | undefined => {
 export const sampleNote = (data: UsersActivityData): string | null =>
 	data.sampleRate >= 1 || data.sampleRate <= 0
 		? null
-		: `Estimated from 1 in ${Math.round(1 / data.sampleRate)} users: this org has too many to count each one.`
+		: `Estimated from 1 in ${Num.round(Num.divideUnsafe(1, data.sampleRate), 0)} users: this org has too many to count each one.`
 
 /** Whether nobody was active on any day: the identify on-ramp, not a page of zeros. */
 export const hasNoActivity = (data: UsersActivityData): boolean =>
@@ -142,7 +148,7 @@ type ChartRow = Readonly<Record<string, string | number>>
 /** One row per day, a bucket and the three active counts, as the area chart reads them. */
 export const activeChartRows = (days: ReadonlyArray<UsersActiveDay>): ReadonlyArray<ChartRow> =>
 	Arr.map(days, (day) => ({
-		bucket: new Date(dayStartMs(day.day)).toISOString(),
+		bucket: DateTime.formatIso(DateTime.makeUnsafe(dayStartMs(day.day))),
 		[ACTIVE_SERIES.daily]: day.daily,
 		[ACTIVE_SERIES.weekly]: day.weekly,
 		[ACTIVE_SERIES.monthly]: day.monthly,
@@ -158,7 +164,7 @@ const WEEKDAYS = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"]
 const bucketLabel = (interval: RetentionInterval, startMs: number): string => {
 	switch (interval) {
 		case "day":
-			return `${WEEKDAYS[new Date(startMs).getUTCDay()] ?? ""}, ${dayLabel(startMs)}`
+			return `${WEEKDAYS[DateTime.toDateUtc(DateTime.makeUnsafe(startMs)).getUTCDay()] ?? ""}, ${dayLabel(startMs)}`
 		case "week":
 			return `Week of ${dayLabel(startMs)}`
 		case "month":
@@ -167,17 +173,19 @@ const bucketLabel = (interval: RetentionInterval, startMs: number): string => {
 }
 
 const bucketAxisLabel = (interval: RetentionInterval, startMs: number): string =>
-	interval === "month" ? (MONTHS[new Date(startMs).getUTCMonth()] ?? "") : dayLabel(startMs)
+	interval === "month"
+		? (MONTHS[DateTime.toDateUtc(DateTime.makeUnsafe(startMs)).getUTCMonth()] ?? "")
+		: dayLabel(startMs)
 
 /** Whether the bucket starting at `startMs` was cut short of its end by `throughMs`. */
 const isRunning = (interval: RetentionInterval, startMs: number, throughMs: number): boolean =>
 	!hasEnded(intervalAfter(interval, startMs, 1), throughMs)
 
 export const activeIn = (bucket: UsersLifecycleBucket): number =>
-	bucket.newUsers + bucket.reactivated + bucket.retained
+	Num.sum(Num.sum(bucket.newUsers, bucket.reactivated), bucket.retained)
 
 export const churnedIn = (bucket: UsersLifecycleBucket): number =>
-	bucket.churnedNew + bucket.churnedReactivated + bucket.churnedRetained
+	Num.sum(Num.sum(bucket.churnedNew, bucket.churnedReactivated), bucket.churnedRetained)
 
 /**
  * One column per bucket for the diverging chart. Both stacks run from the zero line outward:
@@ -205,13 +213,13 @@ const signed = (value: number): string => `${value > 0 ? "+" : ""}${formatNumber
 export const lifecycleSummary = (
 	column: DivergingColumn,
 ): ReadonlyArray<Readonly<{ label: string; value: string }>> => {
-	const active = Arr.reduce(column.up, 0, (sum, value) => sum + value)
-	const churned = Arr.reduce(column.down, 0, (sum, value) => sum + value)
+	const active = Arr.reduce(column.up, 0, (sum, value) => Num.sum(sum, value))
+	const churned = Arr.reduce(column.down, 0, (sum, value) => Num.sum(sum, value))
 	// Retained users were active before too, so the change is what joined less what left.
-	const joined = active - (column.up[0] ?? 0)
+	const joined = Num.subtract(active, column.up[0] ?? 0)
 	return [
 		{ label: "Active", value: formatNumber(active) },
-		{ label: "Net change", value: signed(joined - churned) },
+		{ label: "Net change", value: signed(Num.subtract(joined, churned)) },
 	]
 }
 
@@ -267,18 +275,23 @@ const BANDS: ReadonlyArray<Readonly<{ key: string; label: string; from: number; 
 export const engagementBands = (
 	buckets: ReadonlyArray<UsersEngagementBucket>,
 ): ReadonlyArray<EngagementBand> => {
-	const total = Arr.reduce(buckets, 0, (sum, bucket) => sum + bucket.users)
+	const total = Arr.reduce(buckets, 0, (sum, bucket) => Num.sum(sum, bucket.users))
 	return Arr.map(BANDS, (band) => {
 		const users = Arr.reduce(buckets, 0, (sum, bucket) =>
-			bucket.days >= band.from && bucket.days <= band.to ? sum + bucket.users : sum,
+			bucket.days >= band.from && bucket.days <= band.to ? Num.sum(sum, bucket.users) : sum,
 		)
-		return { key: band.key, label: band.label, users, share: total === 0 ? 0 : users / total }
+		return {
+			key: band.key,
+			label: band.label,
+			users,
+			share: total === 0 ? 0 : Num.divideUnsafe(users, total),
+		}
 	})
 }
 
 /** The days a typical active user showed up on, out of 28; `null` when nobody did. */
 export const medianActiveDays = (buckets: ReadonlyArray<UsersEngagementBucket>): number | null => {
-	const total = Arr.reduce(buckets, 0, (sum, bucket) => sum + bucket.users)
+	const total = Arr.reduce(buckets, 0, (sum, bucket) => Num.sum(sum, bucket.users))
 	if (total === 0) return null
 	const sorted = Arr.sort(
 		buckets,
@@ -286,12 +299,12 @@ export const medianActiveDays = (buckets: ReadonlyArray<UsersEngagementBucket>):
 	)
 	// The users at or under each bucket's day count: the median is the first to reach half.
 	const reached = Arr.drop(
-		Arr.scan(sorted, 0, (seen, bucket) => seen + bucket.users),
+		Arr.scan(sorted, 0, (seen, bucket) => Num.sum(seen, bucket.users)),
 		1,
 	)
 	return Option.getOrNull(
 		Option.flatMap(
-			Arr.findFirstIndex(reached, (seen) => seen >= total / 2),
+			Arr.findFirstIndex(reached, (seen) => seen >= Num.divideUnsafe(total, 2)),
 			(index) => Option.map(Arr.get(sorted, index), (bucket) => bucket.days),
 		),
 	)
@@ -316,12 +329,12 @@ const PERIOD_NOUN = { day: "Day", week: "Week", month: "Month" } as const satisf
 export const intervalAfter = (interval: RetentionInterval, startMs: number, n: number): number => {
 	switch (interval) {
 		case "day":
-			return startMs + n * DAY_MS
+			return Num.sum(startMs, Num.multiply(n, DAY_MS))
 		case "week":
-			return startMs + n * 7 * DAY_MS
+			return Num.sum(startMs, Num.multiply(Num.multiply(n, 7), DAY_MS))
 		case "month": {
-			const start = new Date(startMs)
-			return Date.UTC(start.getUTCFullYear(), start.getUTCMonth() + n, 1)
+			const start = DateTime.toDateUtc(DateTime.makeUnsafe(startMs))
+			return Date.UTC(start.getUTCFullYear(), Num.sum(start.getUTCMonth(), n), 1)
 		}
 	}
 }
@@ -337,9 +350,9 @@ export type RetentionGridData = Readonly<{
 
 /** How many periods the grid has columns for: the longest history any cohort holds, capped. */
 const periodCount = (data: UsersRetentionData): number =>
-	Math.min(
+	Num.ReducerMin.combine(
 		RETENTION_PERIODS[data.interval],
-		Arr.reduce(data.cohorts, 0, (max, cohort) => Math.max(max, cohort.retained.length)),
+		Arr.reduce(data.cohorts, 0, (max, cohort) => Num.ReducerMax.combine(max, cohort.retained.length)),
 	)
 
 const cohortCells = (
@@ -353,8 +366,8 @@ const cohortCells = (
 		const count = cohort.retained[index]
 		if (count === undefined || cohort.size <= 0) return null
 		// Period `index + 1` runs until the interval after it begins.
-		const isPartial = !hasEnded(intervalAfter(interval, startMs, index + 2), throughMs)
-		return { rate: count / cohort.size, count, isPartial }
+		const isPartial = !hasEnded(intervalAfter(interval, startMs, Num.sum(index, 2)), throughMs)
+		return { rate: Num.divideUnsafe(count, cohort.size), count, isPartial }
 	})
 }
 
@@ -370,11 +383,11 @@ const summaryCells = (
 				? []
 				: [{ size: row.size, count: cell.count }]
 		})
-		const size = Arr.reduce(finished, 0, (sum, each) => sum + each.size)
+		const size = Arr.reduce(finished, 0, (sum, each) => Num.sum(sum, each.size))
 		if (size === 0) return null
-		const count = Arr.reduce(finished, 0, (sum, each) => sum + each.count)
+		const count = Arr.reduce(finished, 0, (sum, each) => Num.sum(sum, each.count))
 		// The base is the finished cohorts alone, so the cell says so: the row's size holds them all.
-		return { rate: count / size, count, of: size }
+		return { rate: Num.divideUnsafe(count, size), count, of: size }
 	})
 
 /** The grid's headings and rows; no rows when the window holds no cohort. */
@@ -389,12 +402,12 @@ export const retentionGrid = (data: UsersRetentionData, throughMs: number): Rete
 			cells: cohortCells(cohort, data.interval, periods, throughMs),
 		}),
 	)
-	const headings = Arr.makeBy(periods, (index) => `${PERIOD_NOUN[data.interval]} ${index + 1}`)
+	const headings = Arr.makeBy(periods, (index) => `${PERIOD_NOUN[data.interval]} ${Num.increment(index)}`)
 	if (cohorts.length === 0) return { headings, rows: [] }
 	const summary: RetentionRow = {
 		key: "all",
 		label: "All cohorts",
-		size: Arr.reduce(cohorts, 0, (sum, cohort) => sum + cohort.size),
+		size: Arr.reduce(cohorts, 0, (sum, cohort) => Num.sum(sum, cohort.size)),
 		cells: summaryCells(cohorts, periods),
 		isSummary: true,
 	}

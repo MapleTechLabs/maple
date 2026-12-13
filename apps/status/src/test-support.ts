@@ -8,7 +8,7 @@ import {
 } from "@maple/domain/status-page"
 import type { StatusOgCard } from "@maple/status-page"
 import { FIXTURE_NOW, FIXTURE_PAGE_ID } from "@maple/status-page/fixtures"
-import { Effect, Option, Schema, Array as Arr, String as Str } from "effect"
+import { Number as Num, Effect, Option, Schema, Array as Arr, String as Str } from "effect"
 import { handleRequest, sharedHostMatcher } from "./handler"
 import {
 	type CachedValue,
@@ -130,7 +130,7 @@ export const publish = (
 	if (heartbeatAt !== null) {
 		const heartbeat: StatusPagePublisherHeartbeat = {
 			at: heartbeatAt,
-			probesSeenAt: heartbeatAt - 30_000,
+			probesSeenAt: Num.subtract(heartbeatAt, 30_000),
 		}
 		fake.kv.set(StatusPageKeys.heartbeat, encodeJson(heartbeat))
 	}
@@ -166,7 +166,7 @@ export const send = (
 	const env: StatusEnv = {
 		storage: fake.storage,
 		nowMs: options.nowMs ?? FIXTURE_NOW,
-		randomId: () => `id-${++fake.ids.next}`,
+		randomId: () => `id-${(fake.ids.next = Num.increment(fake.ids.next))}`,
 		isSharedHost: sharedHostMatcher(null),
 		ogImage: (key, card) =>
 			fake.og.fail

@@ -3,7 +3,7 @@
 // Dashboard variables (`$var`, `${var}`, `${var:regex}`, `[[var]]`) are filled by the
 // widget planner; the built-ins (`$__interval`, `$__rate_interval`, `$__range`, ...) need
 // the step, so the executor fills them once it has picked one.
-import { Array as Arr, Option, Record as Rec, String as Str } from "effect"
+import { Number as Num, DateTime, Array as Arr, Option, Record as Rec, String as Str } from "effect"
 import { replaceWith } from "@maple/strings"
 import type { VariableValues } from "../dashboard-variables/interpolate"
 import { MAX_PROMQL_READ_WINDOW_SECONDS } from "../limits"
@@ -52,16 +52,14 @@ const UNIT_MS = new Map([
 
 /** A PromQL duration in ms, as Prometheus reads it (a year is 365 days). */
 export const promqlDurationMs = (duration: string): number =>
-	Arr.reduce(
-		Arr.fromIterable(Str.matchAll(DURATION_PART)(duration)),
-		0,
-		(total, [, count, unit]) => total + Number(count) * (UNIT_MS.get(unit ?? "") ?? 0),
+	Arr.reduce(Arr.fromIterable(Str.matchAll(DURATION_PART)(duration)), 0, (total, [, count, unit]) =>
+		Num.sum(total, Num.multiply(Number(count), UNIT_MS.get(unit ?? "") ?? 0)),
 	)
 
 /** A token for code: whole, and a duration no wider than a query may read. */
 const safeToken = (value: string): boolean =>
 	SAFE_TOKEN.test(value) &&
-	(!DURATION.test(value) || promqlDurationMs(value) <= MAX_PROMQL_READ_WINDOW_SECONDS * 1000)
+	(!DURATION.test(value) || promqlDurationMs(value) <= Num.multiply(MAX_PROMQL_READ_WINDOW_SECONDS, 1000))
 
 /**
  * A value as it may appear in `context`, or undefined when it cannot appear there without
@@ -86,19 +84,19 @@ const quoteRuns = (
 	const runs: Array<{ text: string; context: QuoteContext }> = []
 	let context: QuoteContext = "code"
 	let current = ""
-	for (let i = 0; i < query.length; i++) {
+	for (let i = 0; i < query.length; i = Num.increment(i)) {
 		const ch = query[i] ?? ""
 		if (context === "code" && ch === "#") {
 			// A comment runs to the end of the line; its quotes open no string.
 			while (i < query.length && query[i] !== "\n") {
-				current += query[i] ?? ""
-				i += 1
+				current = `${current}${query[i] ?? ""}`
+				i = Num.increment(i)
 			}
-			i -= 1
+			i = Num.decrement(i)
 			continue
 		}
 		if (context === "code") {
-			current += ch
+			current = `${current}${ch}`
 			if (ch === '"' || ch === "'" || ch === "`") {
 				runs.push({ text: current, context })
 				current = ""
@@ -107,8 +105,8 @@ const quoteRuns = (
 			continue
 		}
 		if (ch === "\\" && context !== "`") {
-			current += ch + (query[i + 1] ?? "")
-			i += 1
+			current = `${current}${ch}${query[Num.increment(i)] ?? ""}`
+			i = Num.increment(i)
 			continue
 		}
 		if (ch === context) {
@@ -117,7 +115,7 @@ const quoteRuns = (
 			context = "code"
 			continue
 		}
-		current += ch
+		current = `${current}${ch}`
 	}
 	runs.push({ text: current, context })
 	return runs
@@ -149,7 +147,9 @@ export function interpolatePromqlVariables(query: string, values: VariableValues
 		Arr.map(runs, ({ text, context }, index) => {
 			const inRegex =
 				context !== "code" &&
-				OPENS_REGEX_MATCHER.test(Str.replace(PROMQL_COMMENT, "")(runs[index - 1]?.text ?? ""))
+				OPENS_REGEX_MATCHER.test(
+					Str.replace(PROMQL_COMMENT, "")(runs[Num.decrement(index)]?.text ?? ""),
+				)
 			return replaceWith(
 				text,
 				PROMQL_VAR_REF,
@@ -188,7 +188,7 @@ export const PROMQL_SCRAPE_INTERVAL_MS = 60_000
 
 /** A duration as PromQL writes it: whole seconds as `Ns`, anything finer as `Nms`. */
 export const formatPromqlDuration = (ms: number): string =>
-	ms % 1000 === 0 ? `${ms / 1000}s` : `${Math.round(ms)}ms`
+	Num.remainder(ms, 1000) === 0 ? `${Num.divideUnsafe(ms, 1000)}s` : `${Num.round(ms, 0)}ms`
 
 export interface PromqlBuiltinContext {
 	readonly startMs: number
@@ -202,9 +202,9 @@ const BUILTIN_REF =
 
 /** `$__from` / `$__to` in Grafana's formats: epoch ms by default, `:date:seconds`, `:date` / `:date:iso`. */
 const formatTimeMacro = (ms: number, format: string | undefined): string => {
-	if (format === "date:seconds") return String(Math.floor(ms / 1000))
-	if (format === "date" || format === "date:iso") return new Date(ms).toISOString()
-	return String(Math.round(ms))
+	if (format === "date:seconds") return String(Math.floor(Num.divideUnsafe(ms, 1000)))
+	if (format === "date" || format === "date:iso") return DateTime.formatIso(DateTime.makeUnsafe(ms))
+	return String(Num.round(ms, 0))
 }
 
 /**
@@ -215,19 +215,22 @@ const formatTimeMacro = (ms: number, format: string | undefined): string => {
 export function interpolatePromqlBuiltins(query: string, context: PromqlBuiltinContext): string {
 	if (!Str.includes("$")(query)) return query
 	const { startMs, endMs } = context
-	const rangeMs = Math.max(0, context.endMs - context.startMs)
+	const rangeMs = Num.ReducerMax.combine(0, Num.subtract(context.endMs, context.startMs))
 	const values = new Map([
 		["interval", formatPromqlDuration(context.stepMs)],
-		["interval_ms", String(Math.round(context.stepMs))],
+		["interval_ms", String(Num.round(context.stepMs, 0))],
 		[
 			"rate_interval",
 			formatPromqlDuration(
-				Math.max(4 * PROMQL_SCRAPE_INTERVAL_MS, context.stepMs + PROMQL_SCRAPE_INTERVAL_MS),
+				Num.ReducerMax.combine(
+					Num.multiply(4, PROMQL_SCRAPE_INTERVAL_MS),
+					Num.sum(context.stepMs, PROMQL_SCRAPE_INTERVAL_MS),
+				),
 			),
 		],
-		["range", formatPromqlDuration(Math.round(rangeMs / 1000) * 1000)],
-		["range_s", String(Math.round(rangeMs / 1000))],
-		["range_ms", String(Math.round(rangeMs))],
+		["range", formatPromqlDuration(Num.multiply(Num.round(Num.divideUnsafe(rangeMs, 1000), 0), 1000))],
+		["range_s", String(Num.round(Num.divideUnsafe(rangeMs, 1000), 0))],
+		["range_ms", String(Num.round(rangeMs, 0))],
 	])
 	// Built-ins sit in code (a range, a step); a string holds a dashboard value, which stays literal.
 	return Arr.join(

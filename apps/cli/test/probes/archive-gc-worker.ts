@@ -1,4 +1,4 @@
-import { Effect } from "effect"
+import { DateTime, Effect } from "effect"
 // Crash-injection child worker for archive garbage collection (Gate 3b).
 //
 // Committed TEST SEAM, not production. The parent SIGKILL harness spawns this
@@ -47,7 +47,10 @@ const parseArgs = (argv: string[]): Args => {
 
 const writeMarker = (markerDir: string, boundary: string): void => {
 	mkdirSync(markerDir, { recursive: true })
-	writeFileSync(join(markerDir, "paused"), `${boundary}\n${process.pid}\n${new Date().toISOString()}\n`)
+	writeFileSync(
+		join(markerDir, "paused"),
+		`${boundary}\n${process.pid}\n${DateTime.formatIso(DateTime.nowUnsafe())}\n`,
+	)
 }
 
 const BLOCK = (ms: number): Promise<void> =>

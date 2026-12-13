@@ -6,7 +6,7 @@ import { Html } from "effect/ui/html"
 import * as Chart from "@maple/views/charts/chart"
 import { SEARCH_DEBOUNCE } from "@maple/views/data/timing.helpers"
 import { focusToggleGroupItem } from "@maple/views/kit/ToggleGroup"
-import { Effect, Schema, Stream, String as Str } from "effect"
+import { Number as Num, Effect, Schema, Stream, String as Str } from "effect"
 import { AsyncResult } from "effect/reactivity"
 import { nextSort, SortState } from "../../../kit/table-sort"
 import { DEFAULT_TOOL_PRESET, toolSelection } from "../../../kit/tools/model"
@@ -136,7 +136,7 @@ export const makeToolsPage = (initialSort: SortState) =>
 		update: {
 			// The window re-reads up to now; a window that cannot move (a custom range) refetches its reads.
 			ClickedReload: ($) => {
-				const refreshVersion = $.model.refreshVersion + 1
+				const refreshVersion = Num.increment($.model.refreshVersion)
 				return $.evolve({ refreshVersion, isReloading: true })
 					.run(RefreshAgentSessions.make({}))
 					.run(CompleteToolsReloadSpin.make({ version: refreshVersion }))
@@ -147,7 +147,7 @@ export const makeToolsPage = (initialSort: SortState) =>
 			PickedTimeRange: ($, { patch }) => $.run(navigate({ ...$.props.search, ...patch })),
 			RejectedTimeRange: ($) => $.model,
 			ChangedSearchInput: ($, { value }) => {
-				const searchVersion = $.model.searchVersion + 1
+				const searchVersion = Num.increment($.model.searchVersion)
 				return $.evolve({ searchInput: value, searchVersion }).run(
 					DebounceToolsSearch.make({ version: searchVersion }),
 				)
@@ -202,7 +202,7 @@ export const makeToolsPage = (initialSort: SortState) =>
 								routeQuery: q,
 								searchInput: q,
 								lastSentQuery: q,
-								searchVersion: $.model.searchVersion + 1,
+								searchVersion: Num.increment($.model.searchVersion),
 							}),
 		},
 		subscriptions: ($) => [

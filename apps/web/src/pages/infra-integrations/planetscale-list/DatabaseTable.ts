@@ -12,16 +12,11 @@ import { Icon } from "@maple/views/kit/Icon"
 import { Skeleton } from "@maple/views/kit/Skeleton"
 import { HStack } from "@maple/views/kit/Stack"
 import { Typography } from "@maple/views/kit/Typography"
-import { Array as Arr, String as Str } from "effect"
+import { Number as Num, Array as Arr, String as Str } from "effect"
 import { formatWholePercent } from "../../infra/kit/format"
 import type { DatabaseStat } from "../model/planetscale/data"
 import type { SortKey } from "./sort"
-import {
-	abnormalState,
-	lagClass,
-	MISSING,
-	utilizationClass,
-} from "../model/planetscale/metrics"
+import { abnormalState, lagClass, MISSING, utilizationClass } from "../model/planetscale/metrics"
 import { type Sort, sortRowsByField } from "../../../kit/table-sort"
 import { AppRoute, hrefOf } from "../../../route"
 import { ColumnHead, DataTable, DataTableEmpty, ROW_LINK_CLASS, SkeletonRows } from "../../../kit/DataTable"
@@ -163,10 +158,10 @@ const MetricCells = <M>(h: Html.H<M>, row: DatabaseRow) => [
 	h.div.class(cn("w-24", CELL)).children(row.hasStats ? formatNumber(row.connectionsAvg) : EMPTY_VALUE),
 	h.div
 		.class(cn("w-24", CELL, row.hasStats && utilizationClass(row.cpuMaxPercent)))
-		.children(row.hasStats ? formatWholePercent(row.cpuMaxPercent / 100) : EMPTY_VALUE),
+		.children(row.hasStats ? formatWholePercent(Num.divideUnsafe(row.cpuMaxPercent, 100)) : EMPTY_VALUE),
 	h.div
 		.class(cn("hidden w-28", CELL, "md:block", row.hasStats && utilizationClass(row.memMaxPercent)))
-		.children(row.hasStats ? formatWholePercent(row.memMaxPercent / 100) : EMPTY_VALUE),
+		.children(row.hasStats ? formatWholePercent(Num.divideUnsafe(row.memMaxPercent, 100)) : EMPTY_VALUE),
 	h.div
 		.class(
 			cn("w-20", CELL, row.storageUsedPercent !== MISSING && utilizationClass(row.storageUsedPercent)),

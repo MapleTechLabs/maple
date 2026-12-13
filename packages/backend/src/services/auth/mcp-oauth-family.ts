@@ -3,7 +3,7 @@ import * as PG from "@maple-dev/effect-orm/postgres"
 import type { MapleDb, MapleDbError } from "@maple/db/client"
 import { ApiKeys, McpOAuthRefreshTokens } from "@maple/db/tables"
 import type { ApiKeyId, OrgId, UserId } from "@maple/domain/http"
-import { Effect, Order, Array as Arr } from "effect"
+import { Number as Num, Effect, Order, Array as Arr } from "effect"
 
 /**
  * Refresh-family revocation, shared rather than private to `McpOAuthService`.
@@ -22,7 +22,10 @@ import { Effect, Order, Array as Arr } from "effect"
  * client is ever interrupted (it re-consents once) and short enough that a
  * grant which escaped every revocation path still dies on its own.
  */
-export const REFRESH_FAMILY_ABSOLUTE_TTL_MS = 90 * 24 * 60 * 60 * 1000
+export const REFRESH_FAMILY_ABSOLUTE_TTL_MS = Num.multiply(
+	Num.multiply(Num.multiply(Num.multiply(90, 24), 60), 60),
+	1000,
+)
 
 /**
  * Serialize every mutation of one MCP refresh family (rotation vs. revocation)
@@ -31,9 +34,9 @@ export const REFRESH_FAMILY_ABSOLUTE_TTL_MS = 90 * 24 * 60 * 60 * 1000
  * cannot race or AB-BA deadlock.
  */
 export const lockRefreshFamily = (orm: MapleDb, familyId: string): Effect.Effect<void, MapleDbError> =>
-	orm.execute(Orm.sql`select pg_advisory_xact_lock(hashtext(${`mcp_oauth_family:${familyId}`}))`).pipe(
-		Effect.asVoid,
-	)
+	orm
+		.execute(Orm.sql`select pg_advisory_xact_lock(hashtext(${`mcp_oauth_family:${familyId}`}))`)
+		.pipe(Effect.asVoid)
 
 /**
  * Lock every refresh family reachable from `accessKeyIds` in deterministic order
@@ -53,10 +56,7 @@ export const lockFamiliesForAccessKeys = (
 				.where(($) => [$.accessKeyId.in_(first, ...rest)]),
 		),
 		(rows) => {
-			const familyIds = Arr.sort(
-				[...new Set(Arr.map(rows, (row) => row.familyId))],
-				Order.String,
-			)
+			const familyIds = Arr.sort([...new Set(Arr.map(rows, (row) => row.familyId))], Order.String)
 			return Effect.forEach(familyIds, (familyId) => lockRefreshFamily(orm, familyId), {
 				discard: true,
 			})

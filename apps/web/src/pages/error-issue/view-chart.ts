@@ -3,7 +3,7 @@
 import type { IssueSeverity } from "@maple/domain/http"
 import { formatNumber } from "@maple/ui/lib/format"
 import { densifySpark, surgeRatio } from "../errors/model/kit/error-signal"
-import { Array as Arr, Record as Rec } from "effect"
+import { Number as Num, DateTime, Array as Arr, Record as Rec } from "effect"
 import { toEpochMs } from "@maple/ui/lib/time-format"
 import { BucketTooltipOf } from "@maple/views/kit/charts/BucketTooltip"
 import { PlotFrame } from "@maple/views/kit/charts/PlotFrame"
@@ -31,11 +31,11 @@ export const OCCURRENCE_TOKENS = [...Rec.values(SEVERITY_TOKEN), "--primary", "-
 
 /** A bucket width as a short label: "15m", "1h". */
 export const formatBucket = (bucketMs: number): string => {
-	const seconds = Math.round(bucketMs / 1000)
+	const seconds = Num.round(Num.divideUnsafe(bucketMs, 1000), 0)
 	if (seconds < 60) return `${seconds}s`
-	if (seconds < 3600) return `${Math.round(seconds / 60)}m`
-	if (seconds < 86_400) return `${Math.round(seconds / 3600)}h`
-	return `${Math.round(seconds / 86_400)}d`
+	if (seconds < 3600) return `${Num.round(Num.divideUnsafe(seconds, 60), 0)}m`
+	if (seconds < 86_400) return `${Num.round(Num.divideUnsafe(seconds, 3600), 0)}h`
+	return `${Num.round(Num.divideUnsafe(seconds, 86_400), 0)}d`
 }
 
 export type ChartInputs = Readonly<{
@@ -77,17 +77,20 @@ export const occurrencePointsOf = (
 	window: ChartWindow,
 ): ReadonlyArray<Point> => {
 	if (window.bucketMs <= 0 || window.endMs <= window.startMs) return points
-	const first = Math.floor(window.startMs / window.bucketMs) * window.bucketMs
-	const length = Math.ceil((window.endMs - first) / window.bucketMs)
+	const first = Num.multiply(Math.floor(Num.divideUnsafe(window.startMs, window.bucketMs)), window.bucketMs)
+	const length = Math.ceil(Num.divideUnsafe(Num.subtract(window.endMs, first), window.bucketMs))
 	if (length > MAX_FILLED_BUCKETS) return points
 	const counts = Arr.reduce(points, new Map<number, number>(), (sum, point) => {
 		const ms = toEpochMs(point.bucket)
-		return sum.set(ms, (sum.get(ms) ?? 0) + point.count)
+		return sum.set(ms, Num.sum(sum.get(ms) ?? 0, point.count))
 	})
-	const grid = Arr.makeBy(length, (index) => first + index * window.bucketMs)
+	const grid = Arr.makeBy(length, (index) => Num.sum(first, Num.multiply(index, window.bucketMs)))
 	const onGrid = new Set(grid)
 	return [
-		...Arr.map(grid, (ms) => ({ bucket: new Date(ms).toISOString(), count: counts.get(ms) ?? 0 })),
+		...Arr.map(grid, (ms) => ({
+			bucket: DateTime.formatIso(DateTime.makeUnsafe(ms)),
+			count: counts.get(ms) ?? 0,
+		})),
 		...Arr.filter(points, (point) => !onGrid.has(toEpochMs(point.bucket))),
 	]
 }
@@ -128,7 +131,7 @@ export type OccurrenceChartInputs = Readonly<{
 /** The occurrences chart under its caption: the body of the occurrences panel, below its stats. */
 export const occurrenceChart = (h: H, chart: Chart.Model, inputs: OccurrenceChartInputs) => {
 	const { points, theme } = inputs
-	const peak = Arr.reduce(points, 0, (max, point) => Math.max(max, point.count))
+	const peak = Arr.reduce(points, 0, (max, point) => Num.ReducerMax.combine(max, point.count))
 	const plot = ChartView(h, chart, {
 		points,
 		color: resolveColor(theme, inputs.severity === null ? "--primary" : SEVERITY_TOKEN[inputs.severity]),

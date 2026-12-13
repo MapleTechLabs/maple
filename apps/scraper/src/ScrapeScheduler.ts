@@ -1,4 +1,5 @@
 import {
+	Number as Num,
 	Clock,
 	Context,
 	Duration,
@@ -42,7 +43,8 @@ const STALE_RECONCILES = 3
  * scraper's pool, so without this one org's slow targets could hold every
  * permit. A fifth of the pool, and at least 2: 2 at the default of 10.
  */
-export const orgScrapePermits = (total: number): number => Math.max(2, Math.floor(total / 5))
+export const orgScrapePermits = (total: number): number =>
+	Num.ReducerMax.combine(2, Math.floor(Num.divideUnsafe(total, 5)))
 
 /** Start offset for a new loop. A reference so tests can pin cadence to t=0. */
 export class StartJitter extends Context.Reference<(key: string, baseMs: number) => number>(
@@ -106,8 +108,8 @@ const nextBackoffs = (
 		const consecutive = current.get(key)?.consecutive ?? 0
 		const delayMs = nextScrapeDelayMs({ baseMs, failure, consecutiveBackoffs: consecutive })
 		const backoff = {
-			consecutive: consecutive + 1,
-			notBefore: endedAt + delayMs,
+			consecutive: Num.increment(consecutive),
+			notBefore: Num.sum(endedAt, delayMs),
 			url: scrape.target.url,
 		}
 		return [[key, backoff]]
@@ -167,7 +169,7 @@ export class ScrapeScheduler extends Context.Service<ScrapeScheduler, ScrapeSche
 					const latest = yield* registry.get(id)
 					if (Option.isNone(latest)) return Option.none<number>()
 					const group = latest.value
-					const baseMs = group[0].scrapeIntervalSeconds * 1000
+					const baseMs = Num.multiply(group[0].scrapeIntervalSeconds, 1000)
 					const cycleStart = yield* Clock.currentTimeMillis
 					const before = yield* Ref.get(state)
 					// A backoff earned on another URL neither delays nor quiets the new one.
@@ -202,30 +204,32 @@ export class ScrapeScheduler extends Context.Service<ScrapeScheduler, ScrapeSche
 							: null
 					yield* Ref.set(state, {
 						backoffs,
-						deliveryBackoffs: blocked === null ? 0 : before.deliveryBackoffs + 1,
+						deliveryBackoffs: blocked === null ? 0 : Num.increment(before.deliveryBackoffs),
 					})
 					if (blocked !== null) {
 						return Option.some(
-							endedAt +
+							Num.sum(
+								endedAt,
 								nextScrapeDelayMs({
 									baseMs,
 									failure: blocked,
 									consecutiveBackoffs: before.deliveryBackoffs,
 								}),
+							),
 						)
 					}
 					// A healthy sub-target holds the tick. When all are backing off, wake at the
 					// earlier of the tick and the first backoff end, so a branch discovered
 					// meanwhile still runs within one interval.
-					const nextTick = cycleStart + baseMs
+					const nextTick = Num.sum(cycleStart, baseMs)
 					const healthy = Arr.some(group, (target) => !backoffs.has(targetKey(target)))
 					return Option.some(
 						healthy
 							? nextTick
-							: Math.min(
+							: Num.ReducerMin.combineAll([
 									nextTick,
 									...Array.from(backoffs.values(), (backoff) => backoff.notBefore),
-								),
+								]),
 					)
 				})
 
@@ -233,13 +237,19 @@ export class ScrapeScheduler extends Context.Service<ScrapeScheduler, ScrapeSche
 				Effect.gen(function* () {
 					const state = yield* Ref.make<LoopState>({ backoffs: new Map(), deliveryBackoffs: 0 })
 					yield* Effect.sleep(
-						Duration.millis(startJitter(id, initial[0].scrapeIntervalSeconds * 1000)),
+						Duration.millis(
+							startJitter(id, Num.multiply(initial[0].scrapeIntervalSeconds, 1000)),
+						),
 					)
 					const step: Effect.Effect<void> = Effect.flatMap(cycle(id, state), (wakeAt) =>
 						Option.isNone(wakeAt)
 							? Effect.void
 							: Effect.flatMap(Clock.currentTimeMillis, (now) =>
-									Effect.sleep(Duration.millis(Math.max(0, wakeAt.value - now))),
+									Effect.sleep(
+										Duration.millis(
+											Num.ReducerMax.combine(0, Num.subtract(wakeAt.value, now)),
+										),
+									),
 								).pipe(Effect.andThen(Effect.suspend(() => step))),
 					)
 					yield* step
@@ -270,10 +280,8 @@ export class ScrapeScheduler extends Context.Service<ScrapeScheduler, ScrapeSche
 						{ discard: true },
 					)
 					const running = yield* FiberMap.size(loops)
-					const subTargets = Arr.reduce(
-						Array.from(desired.values()),
-						0,
-						(total, group) => total + group.length,
+					const subTargets = Arr.reduce(Array.from(desired.values()), 0, (total, group) =>
+						Num.sum(total, group.length),
 					)
 					yield* Ref.set(activeLoops, subTargets)
 					yield* Metric.update(activeTargets, subTargets)
@@ -307,9 +315,13 @@ export class ScrapeScheduler extends Context.Service<ScrapeScheduler, ScrapeSche
 			const stats = Effect.gen(function* () {
 				const lastReconcileAt = yield* registry.lastRefreshAt
 				const now = yield* Clock.currentTimeMillis
-				const staleAfterMs = STALE_RECONCILES * env.SCRAPER_RECONCILE_INTERVAL_SECONDS * 1000
+				const staleAfterMs = Num.multiply(
+					Num.multiply(STALE_RECONCILES, env.SCRAPER_RECONCILE_INTERVAL_SECONDS),
+					1000,
+				)
 				return {
-					status: now - (lastReconcileAt ?? startedAt) > staleAfterMs ? "degraded" : "ok",
+					status:
+						Num.subtract(now, lastReconcileAt ?? startedAt) > staleAfterMs ? "degraded" : "ok",
 					activeTargets: yield* Ref.get(activeLoops),
 					lastReconcileAt,
 					pendingResults: yield* reporter.pending,

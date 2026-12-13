@@ -1,5 +1,7 @@
 {
 	"include": ["src/**/*.ts"],
+	// The oracle runner uses node:fs. Keep Node globals out of the SDK build.
+	"exclude": ["src/**/*oracle.test.ts"],
 	"compilerOptions": {
 		"noUncheckedIndexedAccess": true,
 		"noImplicitReturns": true,

@@ -1,7 +1,16 @@
 // BOUNDARY-FILE: Direct route payloads vary by caller and are normalized only for cache identity.
 import type { QueryEngineExecuteRequest } from "@maple/domain/query-engine"
 import { canonicalJSON, normalizeCacheSetArrays } from "@maple/query-client"
-import { Array as Arr, Match, Option, Record as Rec, Schema, String as Str } from "effect"
+import {
+	Number as Num,
+	DateTime,
+	Array as Arr,
+	Match,
+	Option,
+	Record as Rec,
+	Schema,
+	String as Str,
+} from "effect"
 import { parseWarehouseDateTime } from "../datetime"
 import { resolveDirectRouteCachePolicy, type DirectRouteCachePolicyInput } from "./cache-policy"
 
@@ -25,8 +34,11 @@ export function snapToWindow(dateStr: string, windowSeconds: number): string {
 	// and cross-hour boundaries cleanly for windows up to 1h.
 	const ms = parseWarehouseDateTime(dateStr)
 	if (Number.isNaN(ms)) return dateStr
-	const snappedMs = Math.floor(ms / (windowSeconds * 1000)) * (windowSeconds * 1000)
-	const iso = new Date(snappedMs).toISOString()
+	const snappedMs = Num.multiply(
+		Math.floor(Num.divideUnsafe(ms, Num.multiply(windowSeconds, 1000))),
+		Num.multiply(windowSeconds, 1000),
+	)
+	const iso = DateTime.formatIso(DateTime.makeUnsafe(snappedMs))
 	return `${Str.slice(0, 10)(iso)} ${Str.slice(11, 19)(iso)}`
 }
 
@@ -58,6 +70,17 @@ export function snapWindowForQueryKind(kind: string): number {
 /** The TTL matches the snap window for each query kind. */
 export const cacheTtlForQueryKind = snapWindowForQueryKind
 
+// Numeric route policies and discovery queries can snap more coarsely than
+// the requested range. Two disjoint ranges could then have identical keys.
+function rangeSnapSeconds(startTime: unknown, endTime: unknown, seconds: number): number {
+	if (seconds === 0 || typeof startTime !== "string" || typeof endTime !== "string") return seconds
+	const width = Num.subtract(parseWarehouseDateTime(endTime), parseWarehouseDateTime(startTime))
+	return width > Num.multiply(seconds, 1000) ? seconds : 0
+}
+
+// Even aligned exact bounds must key apart from a formerly snapped answer.
+const timeKey = (value: string, seconds: number) => `s${seconds}:${snapToWindow(value, seconds)}`
+
 /**
  * The query is canonicalized, not `JSON.stringify`d. The same widget reaches
  * this path from the dashboard builder, a saved template, and the MCP widget
@@ -72,8 +95,9 @@ export function buildCacheKey(
 	request: QueryEngineExecuteRequest,
 	snapWindowSeconds?: number,
 ): string {
-	const snap = snapWindowSeconds ?? snapWindowForQueryKind(request.query.kind)
-	return `${orgId}:${dataScopeKey}:${snapToWindow(request.startTime, snap)}:${snapToWindow(request.endTime, snap)}:${canonicalJSON(normalizeCacheSetArrays(request.query))}`
+	const { startTime, endTime, query } = request
+	const snap = rangeSnapSeconds(startTime, endTime, snapWindowSeconds ?? snapWindowForQueryKind(query.kind))
+	return `${orgId}:${dataScopeKey}:${timeKey(startTime, snap)}:${timeKey(endTime, snap)}:${canonicalJSON(normalizeCacheSetArrays(query))}`
 }
 
 const DIRECT_CACHE_SNAP_KEYS = new Set(["startTime", "endTime"])
@@ -86,7 +110,7 @@ function normalizeDirectCacheValue(value: unknown, snapWindowSeconds: number, pa
 	if (value == null) return value
 	if (typeof value === "string" || typeof value === "number" || typeof value === "boolean") {
 		if (parentKey && DIRECT_CACHE_SNAP_KEYS.has(parentKey) && typeof value === "string") {
-			return snapToWindow(value, snapWindowSeconds)
+			return timeKey(value, snapWindowSeconds)
 		}
 		return value
 	}
@@ -96,13 +120,18 @@ function normalizeDirectCacheValue(value: unknown, snapWindowSeconds: number, pa
 	}
 
 	if (typeof value === "object") {
+		// Registry keys wrap the window in `input`; inspect each pair together.
+		const snap =
+			"startTime" in value && "endTime" in value
+				? rangeSnapSeconds(value.startTime, value.endTime, snapWindowSeconds)
+				: snapWindowSeconds
 		return Rec.fromEntries(
 			Arr.map(
 				Arr.filter(
 					Rec.toEntries(value as Record<string, unknown>),
 					([, nestedValue]) => nestedValue !== undefined,
 				).sort(([left], [right]) => (left < right ? -1 : left > right ? 1 : 0)),
-				([key, nestedValue]) => [key, normalizeDirectCacheValue(nestedValue, snapWindowSeconds, key)],
+				([key, nestedValue]) => [key, normalizeDirectCacheValue(nestedValue, snap, key)],
 			),
 		)
 	}

@@ -1,7 +1,7 @@
 /** Fixture pods and series shared by the Kubernetes pages' baselines, parity, stories and lab. */
 import type { ListPodsResponse } from "@maple/domain/http"
 import { type LoadFailure, toLoadFailure } from "@maple/views/data/load-failure"
-import { Array as Arr, String as Str } from "effect"
+import { Number as Num, Array as Arr, String as Str } from "effect"
 
 export type PodRow = ListPodsResponse["data"][number]
 export type PodsPage = Readonly<{ data: ReadonlyArray<PodRow>; totalCount: number }>
@@ -29,7 +29,7 @@ export const pod = (podName: string, saturation: number, overrides: Partial<PodR
 	computeType: "ec2",
 	lastSeen: "2026-10-01 12:00:00",
 	cpuUsage: 0.4,
-	cpuLimitPct: saturation / 2,
+	cpuLimitPct: Num.divideUnsafe(saturation, 2),
 	memoryLimitPct: 0.3,
 	cpuRequestPct: 0.5,
 	memoryRequestPct: 0.4,
@@ -40,7 +40,7 @@ export const pod = (podName: string, saturation: number, overrides: Partial<PodR
 	// A 2-core, 1 GiB limit: usage over it is the share beside it.
 	cpuLimitCores: 2,
 	memoryLimitBytes: 1024 ** 3,
-	memoryBytesPeak: 0.45 * 1024 ** 3,
+	memoryBytesPeak: Num.multiply(0.45, 1024 ** 3),
 	...overrides,
 })
 
@@ -57,8 +57,8 @@ export const PODS_PAGE: PodsPage = { data: PODS, totalCount: PODS.length }
 export const seriesOf = (name: string, unit = "percent"): SeriesData => ({
 	unit,
 	rows: Arr.makeBy(6, (index) => ({
-		bucket: `2026-10-01 11:${Str.padStart(2, "0")(String(index * 10))}:00`,
+		bucket: `2026-10-01 11:${Str.padStart(2, "0")(String(Num.multiply(index, 10)))}:00`,
 		attributeValue: name,
-		value: 0.4 + index / 20,
+		value: Num.sum(0.4, Num.divideUnsafe(index, 20)),
 	})),
 })

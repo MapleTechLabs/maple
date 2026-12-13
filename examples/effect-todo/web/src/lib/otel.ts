@@ -29,5 +29,4 @@ export const todoOtelLayer = Maple.layer({
 	emitSessionMeta: false,
 	tracerExportInterval: "2 seconds",
 	loggerExportInterval: "2 seconds",
-	metricsExportInterval: "10 seconds",
 })

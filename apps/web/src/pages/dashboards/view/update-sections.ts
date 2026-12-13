@@ -1,7 +1,7 @@
 // Effect UI is a public preview: every API is experimental by design here.
 // @effect-diagnostics experimentalApiUsage:off
 /** Group steps: view state rides the URL with replace; every structural change is one write. */
-import { Array as Arr, Option, String as Str } from "effect"
+import { Number as Num, Array as Arr, Option, String as Str } from "effect"
 import {
 	localSectionView,
 	type SectionViewSearch,
@@ -72,9 +72,19 @@ const sectionAction = ($: $, sectionId: string, value: string) => {
 		case "add-tab":
 			return $.run(...writeOf($, SectionEdit.AddTab({ sectionId })))
 		case "move-up":
-			return $.run(...writeOf($, SectionEdit.ReorderSections({ fromIndex: index, toIndex: index - 1 })))
+			return $.run(
+				...writeOf(
+					$,
+					SectionEdit.ReorderSections({ fromIndex: index, toIndex: Num.decrement(index) }),
+				),
+			)
 		case "move-down":
-			return $.run(...writeOf($, SectionEdit.ReorderSections({ fromIndex: index, toIndex: index + 1 })))
+			return $.run(
+				...writeOf(
+					$,
+					SectionEdit.ReorderSections({ fromIndex: index, toIndex: Num.increment(index) }),
+				),
+			)
 		case "collapsed-default":
 			return $.run(
 				...writeOf(

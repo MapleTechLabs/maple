@@ -1,5 +1,5 @@
 /** Pieces the escalation chain MCP tools share: rows, step text, step input and error mapping. */
-import { Array as Arr, Effect, Option, Schema, SchemaIssue } from "effect"
+import { Number as Num, Array as Arr, Effect, Option, Schema, SchemaIssue } from "effect"
 import {
 	UserId,
 	type AlertDestinationDocument,
@@ -185,9 +185,9 @@ export const toEscalationChainRow = (
 const formatWait = (minutes: number): string =>
 	minutes < 60
 		? `${minutes}m`
-		: minutes % 60 === 0
-			? `${minutes / 60}h`
-			: `${Math.floor(minutes / 60)}h ${minutes % 60}m`
+		: Num.remainder(minutes, 60) === 0
+			? `${Num.divideUnsafe(minutes, 60)}h`
+			: `${Math.floor(Num.divideUnsafe(minutes, 60))}h ${Num.remainder(minutes, 60)}m`
 
 const targetLabel = (target: ChainRow["steps"][number]["targets"][number]): string => {
 	switch (target.kind) {
@@ -210,7 +210,7 @@ const formatSteps = (chain: ChainRow): string =>
 		Arr.map(
 			chain.steps,
 			(step, index) =>
-				`${index + 1}. notify ${Arr.join(Arr.map(step.targets, targetLabel), ", ")}, then wait ${formatWait(step.waitMinutes)} for an ack`,
+				`${Num.increment(index)}. notify ${Arr.join(Arr.map(step.targets, targetLabel), ", ")}, then wait ${formatWait(step.waitMinutes)} for an ack`,
 		),
 		"\n",
 	)
@@ -271,7 +271,7 @@ export const invalidChainRequest = (error: Schema.SchemaError): McpInvalidInputE
 	const message = Option.match(targetsAt, {
 		onNone: () => issueMessage,
 		onSome: (at) =>
-			at === issuePath.length - 1
+			at === Num.decrement(issuePath.length)
 				? `destination_ids, user_ids and schedule_ids together: ${issueMessage}`
 				: "needs at least one id in destination_ids, user_ids or schedule_ids",
 	})

@@ -1,7 +1,7 @@
 // The slice of OpenAI's Administration API the cost source uses: the organization's daily costs,
 // read with an Admin API key. Every failure is one `OpenAiCostsError` whose `kind` says what the
 // caller does next.
-import { Duration, Effect, Redacted, Schema } from "effect"
+import { Number as Num, Duration, Effect, Redacted, Schema } from "effect"
 import { FetchHttpClient, HttpClient, HttpClientRequest } from "effect/http"
 
 export const COSTS_URL = "https://api.openai.com/v1/organization/costs"
@@ -153,7 +153,7 @@ export const listCosts = (
 	): Effect.Effect<CostListing, OpenAiCostsError> =>
 		Effect.flatMap(costsPage(httpClient, key, query, page), (body) => {
 			const buckets = [...held, ...body.data]
-			const read = pages + 1
+			const read = Num.increment(pages)
 			if (!body.has_more) return Effect.succeed({ buckets, pages: read, complete: true })
 			const next = body.next_page ?? ""
 			// More to read and no cursor to read it with, or the same page again: reading on would only

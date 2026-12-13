@@ -10,7 +10,7 @@ import { orderedSearch } from "../../../route/tanstack-search"
 import { type ErrorDetail, type ModalState as Model } from "./modal-data"
 import { ToolMessage as Message } from "./messages"
 import type { ModalInputs } from "./ErrorModalView"
-import { Array as Arr, String as Str } from "effect"
+import { Number as Num, Array as Arr, String as Str } from "effect"
 import type { View } from "effect/ui"
 import type { Html } from "effect/ui/html"
 import { RelativeTime } from "../../../kit/RelativeTime"
@@ -62,7 +62,7 @@ const variantsSection = (
 	differences: ReadonlyMap<string, VariantDifference>,
 	selected: string | undefined,
 ) => {
-	const max = Math.max(1, ...Arr.map(detail.variants, (row) => row.calls))
+	const max = Num.ReducerMax.combineAll([1, ...Arr.map(detail.variants, (row) => row.calls)])
 	const isOnlyIndex = Arr.every([...differences.values()], (difference) =>
 		/^\[\d+\]$/.test(difference.middle),
 	)
@@ -334,10 +334,10 @@ export const railView = (
 const fold = (rows: ReadonlyArray<BreakdownRow>, keyOf: (row: BreakdownRow) => string) =>
 	[
 		...Arr.reduce(rows, new Map<string, number>(), (totals, row) =>
-			totals.set(keyOf(row), (totals.get(keyOf(row)) ?? 0) + row.calls),
+			totals.set(keyOf(row), Num.sum(totals.get(keyOf(row)) ?? 0, row.calls)),
 		).entries(),
 	]
-		.sort((a, b) => (b[1] !== a[1] ? b[1] - a[1] : Str.localeCompare(b[0])(a[0])))
+		.sort((a, b) => (b[1] !== a[1] ? Num.subtract(b[1], a[1]) : Str.localeCompare(b[0])(a[0])))
 		.slice(0, 3)
 
 const breakdown = (h: H, label: string, rows: ReadonlyArray<readonly [string, number]>, blank: string) => {

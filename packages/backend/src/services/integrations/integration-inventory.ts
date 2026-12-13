@@ -22,7 +22,7 @@ import {
 import { GCP_PROJECT_ASSET_TYPE } from "@maple/domain/gcp-metrics"
 import { type SourceHealthResult, worstSourceStatus } from "@maple/domain/source-health"
 import { redactUrlSecrets } from "@maple/domain/url-redaction"
-import { Array as Arr, Option, Record as Rec, String as Str } from "effect"
+import { Number as Num, Array as Arr, Option, Record as Rec, String as Str } from "effect"
 import { fleetServerName } from "@maple/domain/http"
 
 const STATUS_RANK = {
@@ -37,26 +37,26 @@ const STATUS_RANK = {
 export const worstStatus = worstSourceStatus
 
 /** The alerting pollers tick every 5 minutes; six missed ticks is no longer a blip. */
-const POLLER_STALE_MS = 30 * 60 * 1000
+const POLLER_STALE_MS = Num.multiply(Num.multiply(30, 60), 1000)
 /** Fleet's device findings sync hourly; three hours without one is no longer a blip. */
-const FLEET_FINDINGS_STALE_MS = 3 * 60 * 60 * 1000
+const FLEET_FINDINGS_STALE_MS = Num.multiply(Num.multiply(Num.multiply(3, 60), 60), 1000)
 /** PlanetScale inventory refreshes hourly and deploy requests round-robin 25 databases per tick. */
-const PLANETSCALE_STALE_MS = 3 * 60 * 60 * 1000
+const PLANETSCALE_STALE_MS = Num.multiply(Num.multiply(Num.multiply(3, 60), 60), 1000)
 /** The per-database poll-state rows the events switch stops (`PlanetScaleService`). */
 const PLANETSCALE_DEPLOY_REQUESTS_DATASET = "deploy_requests"
 /** Search Console re-imports its head every few hours; two days without a success is no longer a blip. */
-const SEARCH_CONSOLE_STALE_MS = 2 * 24 * 60 * 60 * 1000
-const SCRAPE_MIN_STALE_MS = 10 * 60 * 1000
+const SEARCH_CONSOLE_STALE_MS = Num.multiply(Num.multiply(Num.multiply(Num.multiply(2, 24), 60), 60), 1000)
+const SCRAPE_MIN_STALE_MS = Num.multiply(Num.multiply(10, 60), 1000)
 /** Google Cloud's resource inventory syncs hourly; three missed syncs is no longer a blip. */
-const GCP_INVENTORY_STALE_MS = 3 * 60 * 60 * 1000
+const GCP_INVENTORY_STALE_MS = Num.multiply(Num.multiply(Num.multiply(3, 60), 60), 1000)
 /** GCP reads every 5 minutes; an error with no read for three ticks is a failed read, not a partial one. */
-const GCP_METRICS_FAILED_AFTER_MS = 15 * 60 * 1000
+const GCP_METRICS_FAILED_AFTER_MS = Num.multiply(Num.multiply(15, 60), 1000)
 /** Resources sync hourly; an error with no sync for 70 minutes is a failed sync, not a truncated one. */
-const GCP_RESOURCES_FAILED_AFTER_MS = 70 * 60 * 1000
+const GCP_RESOURCES_FAILED_AFTER_MS = Num.multiply(Num.multiply(70, 60), 1000)
 
 /** How long a scrape target may go without a good scrape: ten intervals, at least 10 minutes. */
 export const scrapeStaleAfterMs = (scrapeIntervalSeconds: number) =>
-	Math.max(SCRAPE_MIN_STALE_MS, scrapeIntervalSeconds * 10 * 1000)
+	Num.ReducerMax.combine(SCRAPE_MIN_STALE_MS, Num.multiply(Num.multiply(scrapeIntervalSeconds, 10), 1000))
 
 export interface PollState {
 	readonly lastSuccessAt: number | null
@@ -311,7 +311,7 @@ export const pollStatus = (state: PollState, now: number, staleAfterMs: number):
 		return "failing"
 	}
 	if (state.lastSuccessAt === null) return "pending"
-	return now - state.lastSuccessAt > staleAfterMs ? "stale" : "healthy"
+	return Num.subtract(now, state.lastSuccessAt) > staleAfterMs ? "stale" : "healthy"
 }
 
 const failingError = (state: PollState, status: IntegrationStatus) =>
@@ -331,10 +331,10 @@ export const summarizeResources = (resources: ReadonlyArray<IntegrationResource>
 
 /** "4 h", "25 min", "3 days": how long a resource has gone without a successful update. */
 export const formatAge = (ms: number): string => {
-	const minutes = Math.round(ms / 60_000)
+	const minutes = Num.round(Num.divideUnsafe(ms, 60_000), 0)
 	if (minutes < 90) return `${minutes} min`
-	const hours = Math.round(minutes / 60)
-	return hours < 48 ? `${hours} h` : `${Math.round(hours / 24)} days`
+	const hours = Num.round(Num.divideUnsafe(minutes, 60), 0)
+	return hours < 48 ? `${hours} h` : `${Num.round(Num.divideUnsafe(hours, 24), 0)} days`
 }
 
 /** A stale resource says how old its data is; that is the whole finding. */
@@ -342,7 +342,7 @@ const withAge = (resource: IntegrationResource, now: number): IntegrationResourc
 	resource.status === "stale" && resource.lastSuccessAt !== null
 		? {
 				...resource,
-				note: `no successful update for ${formatAge(now - resource.lastSuccessAt)}${resource.note ? ` (${resource.note})` : ""}`,
+				note: `no successful update for ${formatAge(Num.subtract(now, resource.lastSuccessAt))}${resource.note ? ` (${resource.note})` : ""}`,
 			}
 		: resource
 
@@ -361,7 +361,7 @@ const entry = (
 	// Sorted before summarizing, so `summarizeResources(entry.resources)` reproduces the summary.
 	const resources = Arr.map(fields.resources, (r) => withAge(r, now)).sort((a, b) =>
 		STATUS_RANK[a.status] !== STATUS_RANK[b.status]
-			? STATUS_RANK[a.status] - STATUS_RANK[b.status]
+			? Num.subtract(STATUS_RANK[a.status], STATUS_RANK[b.status])
 			: Str.localeCompare(b.name)(a.name),
 	)
 	const resourceStatus = worstStatus(Arr.map(resources, (r) => r.status))
@@ -431,7 +431,7 @@ const github = (inputs: IntegrationInventoryInputs, now: number): IntegrationEnt
 			Arr.map(installations, (i) => i.accountLogin),
 			", ",
 		),
-		connectedAt: Math.min(...Arr.map(installations, (i) => i.createdAt)),
+		connectedAt: Num.ReducerMin.combineAll(Arr.map(installations, (i) => i.createdAt)),
 		own:
 			active.length === 0
 				? {
@@ -759,7 +759,7 @@ export const scrapeResource = (
 				? "failing"
 				: target.lastScrapeAt === null
 					? "pending"
-					: now - target.lastScrapeAt > staleAfterMs
+					: Num.subtract(now, target.lastScrapeAt) > staleAfterMs
 						? "stale"
 						: "healthy"
 	return {
@@ -809,16 +809,16 @@ const gcp = (inputs: IntegrationInventoryInputs, now: number): IntegrationEntry 
 		if (!c.metricsEnabled) return logs
 		const counts = Arr.filter(inputs.gcpResourceCounts, (r) => r.connectorId === c.id)
 		const projects = Arr.reduce(counts, 0, (n, r) =>
-			r.assetType === GCP_PROJECT_ASSET_TYPE ? n + r.count : n,
+			r.assetType === GCP_PROJECT_ASSET_TYPE ? Num.sum(n, r.count) : n,
 		)
-		const total = Arr.reduce(counts, 0, (n, r) => n + r.count)
+		const total = Arr.reduce(counts, 0, (n, r) => Num.sum(n, r.count))
 		const metricsState: PollState = {
 			lastSuccessAt: c.lastMetricsReceivedAt,
 			// A partial read keeps a note but stamps a fresh read; a failed read leaves the old stamp.
 			lastErrorAt:
 				c.lastMetricsError !== null &&
 				(c.lastMetricsReceivedAt === null ||
-					now - c.lastMetricsReceivedAt > GCP_METRICS_FAILED_AFTER_MS)
+					Num.subtract(now, c.lastMetricsReceivedAt) > GCP_METRICS_FAILED_AFTER_MS)
 					? now
 					: null,
 			lastError: c.lastMetricsError,
@@ -827,11 +827,12 @@ const gcp = (inputs: IntegrationInventoryInputs, now: number): IntegrationEntry 
 		// A truncated sync keeps a note but stamps a fresh sync; a failed one leaves the hour-old stamp.
 		const inventoryStatus: IntegrationStatus =
 			c.lastResourcesError !== null &&
-			(c.resourcesSyncedAt === null || now - c.resourcesSyncedAt > GCP_RESOURCES_FAILED_AFTER_MS)
+			(c.resourcesSyncedAt === null ||
+				Num.subtract(now, c.resourcesSyncedAt) > GCP_RESOURCES_FAILED_AFTER_MS)
 				? "failing"
 				: c.resourcesSyncedAt === null
 					? "pending"
-					: now - c.resourcesSyncedAt > GCP_INVENTORY_STALE_MS
+					: Num.subtract(now, c.resourcesSyncedAt) > GCP_INVENTORY_STALE_MS
 						? "stale"
 						: "healthy"
 		return [
@@ -858,7 +859,7 @@ const gcp = (inputs: IntegrationInventoryInputs, now: number): IntegrationEntry 
 				status: inventoryStatus,
 				lastSuccessAt: c.resourcesSyncedAt,
 				lastError: c.lastResourcesError,
-				note: `${projects} project${projects === 1 ? "" : "s"}, ${total - projects} resource${total - projects === 1 ? "" : "s"}`,
+				note: `${projects} project${projects === 1 ? "" : "s"}, ${Num.subtract(total, projects)} resource${Num.subtract(total, projects) === 1 ? "" : "s"}`,
 			},
 		]
 	})
@@ -867,7 +868,7 @@ const gcp = (inputs: IntegrationInventoryInputs, now: number): IntegrationEntry 
 			Arr.map(connectors, (c) => `${c.scopeType} ${c.scopeId}`),
 			", ",
 		),
-		connectedAt: Math.min(...Arr.map(connectors, (c) => c.createdAt)),
+		connectedAt: Num.ReducerMin.combineAll(Arr.map(connectors, (c) => c.createdAt)),
 		resources,
 	})
 }
@@ -968,7 +969,7 @@ const aws = (inputs: IntegrationInventoryInputs, now: number): IntegrationEntry 
 			Arr.map(connections, (c) => c.accountId),
 			", ",
 		),
-		connectedAt: Math.min(...Arr.map(connections, (c) => c.createdAt)),
+		connectedAt: Num.ReducerMin.combineAll(Arr.map(connections, (c) => c.createdAt)),
 		resources,
 	})
 }
@@ -1005,7 +1006,7 @@ const supabase = (inputs: IntegrationInventoryInputs, now: number): IntegrationE
 			? "healthy"
 			: project.logsLastPolledAt === null
 				? "pending"
-				: lifecycle === "healthy" && now - project.logsLastPolledAt > POLLER_STALE_MS
+				: lifecycle === "healthy" && Num.subtract(now, project.logsLastPolledAt) > POLLER_STALE_MS
 					? "stale"
 					: "healthy"
 		const status = worstStatus([
@@ -1096,7 +1097,7 @@ const chat = (inputs: IntegrationInventoryInputs, now: number): IntegrationEntry
 	]
 	return entry("chat", now, {
 		account: null,
-		connectedAt: Math.min(...connectedAt),
+		connectedAt: Num.ReducerMin.combineAll(connectedAt),
 		resources: [...workspaces, ...linearResource],
 	})
 }
@@ -1125,7 +1126,7 @@ const searchConsole = (inputs: IntegrationInventoryInputs, now: number): Integra
 					? "failing"
 					: site.lastSyncedAt === null
 						? "pending"
-						: now - site.lastSyncedAt > SEARCH_CONSOLE_STALE_MS
+						: Num.subtract(now, site.lastSyncedAt) > SEARCH_CONSOLE_STALE_MS
 							? "stale"
 							: "healthy",
 			lastSuccessAt: site.lastSyncedAt,

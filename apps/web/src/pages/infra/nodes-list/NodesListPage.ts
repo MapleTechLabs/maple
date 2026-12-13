@@ -12,7 +12,7 @@ import {
 	withRemembered,
 } from "@maple/views/kit/filters/FilterSections"
 import { toggledValue } from "@maple/views/kit/filters/facet-lists"
-import { Schema } from "effect"
+import { Number as Num, Schema } from "effect"
 import { AsyncResult } from "effect/reactivity"
 import { nextSort, SortState } from "../../../kit/table-sort"
 import { KUBERNETES_DESCRIPTION, kubernetesBreadcrumbs, pickTimeSearch } from "../../../kit/view-tabs"
@@ -158,7 +158,7 @@ export const NodesListPageNoDeps = NodesListDef.make({
 			$.evolve({ filterSections: withRemembered($.model.filterSections, remembered) }),
 		// The window re-reads up to now; a custom range cannot move, so its reads refetch too.
 		ClickedReload: ($) => {
-			const refreshVersion = $.model.refreshVersion + 1
+			const refreshVersion = Num.increment($.model.refreshVersion)
 			return $.evolve({ refreshVersion, isReloading: true })
 				.run(RefreshInfra.make({}))
 				.run(CompleteNodesReloadSpin.make({ version: refreshVersion }))

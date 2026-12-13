@@ -4,7 +4,7 @@
 import { Command } from "effect/ui"
 import { UserId } from "@maple/primitives"
 import { failureMessage, toLoadFailure } from "@maple/views/data/load-failure"
-import { Array as Arr, Effect, Option, Result, Schema } from "effect"
+import { Number as Num, Array as Arr, Effect, Option, Result, Schema } from "effect"
 import { trackProduct } from "../../../data/analytics"
 import { MapleInternalApiClient } from "../../../platform/api-clients"
 import {
@@ -35,9 +35,9 @@ const findInPages = <A extends { readonly id: string }>(
 ): Effect.Effect<Option.Option<A>, ClerkActionError> =>
 	Effect.flatMap(read(page), (result) => {
 		const found = Arr.findFirst(result.data, (item) => item.id === id)
-		return Option.isSome(found) || page * CLERK_PAGE_SIZE >= result.total_count
+		return Option.isSome(found) || Num.multiply(page, CLERK_PAGE_SIZE) >= result.total_count
 			? Effect.succeed(found)
-			: findInPages(read, id, page + 1)
+			: findInPages(read, id, Num.increment(page))
 	})
 
 const gone = (message: string) => new ClerkActionError({ message, cause: undefined })

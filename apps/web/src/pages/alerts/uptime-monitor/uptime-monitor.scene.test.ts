@@ -2,16 +2,11 @@
 // @effect-diagnostics experimentalApiUsage:off
 import { Component } from "effect/ui"
 import { HtmlLocator } from "effect/ui/html/testing"
-import { Array as Arr, Effect, Option, String as Str } from "effect"
+import { DateTime, Array as Arr, Effect, Option, String as Str } from "effect"
 import { describe, expect, it } from "vitest"
 import { destinationRow, incidentRow, NOW } from "../../../kit/alert-test-rows"
 import { traceHref } from "../../../kit/uptime/commands"
-import {
-	downMonitor,
-	heartbeatMonitor,
-	httpMonitor,
-	MONITOR_RULE,
-} from "../../../kit/uptime/test-monitors"
+import { downMonitor, heartbeatMonitor, httpMonitor, MONITOR_RULE } from "../../../kit/uptime/test-monitors"
 import { ShowToast } from "../../../app-requests"
 import { RefreshUptimeStats } from "../../../queries/uptime"
 import { CheckMonitorNow, ToggleMonitorEnabled, UptimeMonitorMessage as Msg } from "./messages"
@@ -323,7 +318,7 @@ describe("uptime monitor page", () => {
 	it("a chart runtime that fails to load says so in both charts instead of loading forever", async () => {
 		const phases = [
 			{
-				bucket: new Date(HOUR_AGO).toISOString(),
+				bucket: DateTime.formatIso(DateTime.makeUnsafe(HOUR_AGO)),
 				timedChecks: 1,
 				dnsMs: 1,
 				connectMs: 1,

@@ -5,7 +5,7 @@ import { EMPTY_VALUE, countLabel } from "@maple/ui/lib/format"
 import { asArray, asRecord, asString, safeParseJson } from "./approval-parse"
 import type { IconName } from "@maple/views/kit/Icon"
 import { typographyClass } from "@maple/views/kit/typography.helpers"
-import { Array as Arr, Record as Rec } from "effect"
+import { Number as Num, Array as Arr, Record as Rec } from "effect"
 import type { View } from "effect/ui"
 import type { Html } from "effect/ui/html"
 import { Badge } from "@maple/views/kit/Display"
@@ -103,7 +103,7 @@ const widgetList = <M>(
 	max = 8,
 ): ReadonlyArray<View.Content<M>> => {
 	if (widgets.length === 0) return []
-	const overflow = widgets.length - Math.min(max, widgets.length)
+	const overflow = Num.subtract(widgets.length, Num.ReducerMin.combine(max, widgets.length))
 	return [
 		h.div.class("space-y-1").children(
 			Arr.map(widgets.slice(0, max), (widget) => widgetRow(h, widget)),
@@ -381,7 +381,7 @@ const reorderWidgets = <M>(h: Html.H<M>, obj: Input) => {
 		return id === undefined ? [] : [id]
 	})
 	const preview = ids.slice(0, 4)
-	const overflow = ids.length - preview.length
+	const overflow = Num.subtract(ids.length, preview.length)
 	return h.div.class("space-y-2").children(
 		heading(
 			h,

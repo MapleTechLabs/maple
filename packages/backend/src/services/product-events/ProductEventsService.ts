@@ -1,4 +1,6 @@
 import {
+	Number as Num,
+	DateTime,
 	Array as Arr,
 	Clock,
 	Context,
@@ -116,7 +118,7 @@ const sanitizeAttributes = (
 		if (key.length === 0 || key.length > MAX_ATTRIBUTE_KEY) continue
 		if (typeof value !== "string" || value.length === 0) continue
 		out[key] = value.length > MAX_ATTRIBUTE_VALUE ? Str.slice(0, MAX_ATTRIBUTE_VALUE)(value) : value
-		count += 1
+		count = Num.increment(count)
 	}
 	return count === 0 ? undefined : out
 }
@@ -133,7 +135,7 @@ export const toProductEventLine = (
 	const groupSetOnce = hasGroup ? sanitizeAttributes(event.groupSetOnce) : undefined
 	return {
 		name: Str.slice(0, MAX_NAME_LENGTH)(event.name),
-		timestamp: new Date(event.timestamp ?? nowMs).toISOString(),
+		timestamp: DateTime.formatIso(DateTime.makeUnsafe(event.timestamp ?? nowMs)),
 		source: "server",
 		service_name: serviceName,
 		...(event.userId !== undefined && event.userId.length > 0 ? { user_id: event.userId } : undefined),

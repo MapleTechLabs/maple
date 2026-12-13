@@ -2,7 +2,7 @@
 // @effect-diagnostics experimentalApiUsage:off
 import type { ErrorIssueAffectedUsersResponse } from "@maple/domain/http"
 import { EMPTY_VALUE, formatNumber, formatPercent } from "@maple/ui/lib/format"
-import { Array as Arr } from "effect"
+import { Number as Num, Array as Arr } from "effect"
 import { AsyncResult } from "effect/reactivity"
 import { AppRoute, hrefOf } from "../../route"
 import type { Search } from "./issue-data"
@@ -22,7 +22,9 @@ const USERS_SHOWN = 5
 
 /** Hits that named a user over all hits, 0 to 1; `null` with no hits in the window. */
 export const coverageOf = (response: Pick<ErrorIssueAffectedUsersResponse, "hits" | "hitsWithUser">) =>
-	response.hits === 0 ? null : Math.min(1, response.hitsWithUser / response.hits)
+	response.hits === 0
+		? null
+		: Num.ReducerMin.combine(1, Num.divideUnsafe(response.hitsWithUser, response.hits))
 
 const muted = (h: H, text: string) => Typography(h, { size: "xs", tone: "muted" }).children(text)
 

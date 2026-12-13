@@ -33,7 +33,7 @@ import { resolveColor, type ThemeColors } from "@maple/views/kit/charts/ChartEnv
 import { PlotFrame } from "@maple/views/kit/charts/PlotFrame"
 import { styleText } from "@maple/views/kit/style-text"
 import { Typography } from "@maple/views/kit/Typography"
-import { Array as Arr, Record as Rec } from "effect"
+import { DateTime, Option, Number as Num, Array as Arr, Record as Rec } from "effect"
 import { RAIL_CELLS, RuleChartRail } from "./RuleChartRail"
 import { RuleChartNotes } from "./RuleChartNotes"
 import { SeriesLegend } from "./SeriesLegend"
@@ -96,9 +96,11 @@ const incidentBandsOf = (
 ) =>
 	clipToDomain(
 		Arr.map(incidents, (incident) => ({
-			x1: new Date(incident.firstTriggeredAt).getTime(),
+			x1:
+				Option.getOrUndefined(DateTime.make(incident.firstTriggeredAt))?.epochMilliseconds ??
+				Number.NaN,
 			x2: incident.resolvedAt
-				? new Date(incident.resolvedAt).getTime()
+				? (Option.getOrUndefined(DateTime.make(incident.resolvedAt))?.epochMilliseconds ?? Number.NaN)
 				: incident.heldSince
 					? toEpochMs(incident.heldSince)
 					: domain.max,
@@ -136,7 +138,7 @@ export const RuleChart = <M>(h: Html.H<M>, inputs: RuleChartInputs<M>) => {
 			: mergeGhost(
 					primary,
 					source === "preview" ? checksChart.rows : previewChart.rows,
-					(domain.max - domain.min) / RAIL_CELLS,
+					Num.divideUnsafe(Num.subtract(domain.max, domain.min), RAIL_CELLS),
 				)
 	// A point outside the window would draw past the plot, over the axis labels.
 	const chartData = Arr.filter(merged.rows, (row) => {
@@ -150,11 +152,15 @@ export const RuleChart = <M>(h: Html.H<M>, inputs: RuleChartInputs<M>) => {
 		inputs.preview != null
 			? inputs.preview.bucketSeconds
 			: first._tag === "Some" && second._tag === "Some"
-				? (num(second.value.t) - num(first.value.t)) / 1000
+				? Num.divideUnsafe(Num.subtract(num(second.value.t), num(first.value.t)), 1000)
 				: undefined
-	const axisContext = { rangeMs: domain.max - domain.min, bucketSeconds, timeZone: inputs.timeZone }
+	const axisContext = {
+		rangeMs: Num.subtract(domain.max, domain.min),
+		bucketSeconds,
+		timeZone: inputs.timeZone,
+	}
 	const formatTime = (value: number, mode: "tick" | "tooltip") =>
-		formatBucketLabel(new Date(value).toISOString(), axisContext, mode)
+		formatBucketLabel(DateTime.formatIso(DateTime.makeUnsafe(value)), axisContext, mode)
 	const seriesColors = resolveSeriesColors(seriesKeys)
 	const otherSource: SignalSource = source === "preview" ? "checks" : "preview"
 	const hasGhost = source !== "none" && !isMultiSeries && bothAvailable
@@ -162,15 +168,15 @@ export const RuleChart = <M>(h: Html.H<M>, inputs: RuleChartInputs<M>) => {
 		isMultiSeries ? key : source === "none" ? "Observed" : SIGNAL_SOURCE_LABEL[source]
 	const maxVal = Arr.reduce(
 		chartData,
-		Math.max(threshold, thresholdUpper ?? threshold, criticalThreshold ?? threshold),
+		Num.ReducerMax.combineAll([threshold, thresholdUpper ?? threshold, criticalThreshold ?? threshold]),
 		(max, point) =>
-			Math.max(
+			Num.ReducerMax.combineAll([
 				max,
 				...Arr.map(seriesKeys, (key) => num(point[key])),
 				point[GHOST_KEY] != null ? num(point[GHOST_KEY]) : 0,
-			),
+			]),
 	)
-	const upper = Math.max(maxVal * 1.15, threshold * 1.3)
+	const upper = Num.ReducerMax.combine(Num.multiply(maxVal, 1.15), Num.multiply(threshold, 1.3))
 	const incidentBands = incidentBandsOf(incidents, domain)
 	const heldBands = clipToDomain(
 		Arr.flatMap(incidents, (incident) =>

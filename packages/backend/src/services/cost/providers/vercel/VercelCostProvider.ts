@@ -4,7 +4,7 @@
  */
 import * as PG from "@maple-dev/effect-orm/postgres"
 import { VercelConnections } from "@maple/db/tables"
-import { Clock, Context, Duration, Effect, Layer, Schema, Stream, Array as Arr } from "effect"
+import { Number as Num, Clock, Context, Duration, Effect, Layer, Schema, Stream, Array as Arr } from "effect"
 import { FetchHttpClient, HttpClient } from "effect/http"
 import { Database } from "@maple/backend/platform/DatabaseLive"
 import { makeDbExecute } from "@maple/backend/platform/db-execute"
@@ -24,7 +24,7 @@ import { addDays, daysOfWindow, utcToday } from "../../sync-plan"
 import { addCharge, emptyChargeTotals, rowsOf } from "./normalize"
 
 /** A window's answer streams in for longer the more days it holds: 45 seconds and a quarter more per day. */
-const pullTimeout = (days: number) => Duration.millis(45_000 + days * 250)
+const pullTimeout = (days: number) => Duration.millis(Num.sum(45_000, Num.multiply(days, 250)))
 /** Vercel serves a year at most in one request. The sync's windows are far shorter. */
 const MAX_REQUEST_DAYS = 366
 

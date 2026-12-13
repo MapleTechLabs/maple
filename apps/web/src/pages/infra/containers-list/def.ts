@@ -9,7 +9,7 @@ import {
 	FilterSectionsModel,
 	ReadRememberedFilterSections,
 } from "@maple/views/kit/filters/FilterSections"
-import { Effect, Schema, String as Str } from "effect"
+import { Number as Num, Effect, Schema, String as Str } from "effect"
 import { AsyncResult } from "effect/reactivity"
 import { InfraContainersSearch } from "../../../route/search"
 import { nativePageProps } from "../../../context"
@@ -122,7 +122,10 @@ export const ContainersListDef = Html.component({
 					scope: props.search.scope,
 					...sortOf(props.search),
 					limit: PAGE_SIZE,
-					offset: pageIndexOf(model.page, props.search, model.debouncedQuery) * PAGE_SIZE,
+					offset: Num.multiply(
+						pageIndexOf(model.page, props.search, model.debouncedQuery),
+						PAGE_SIZE,
+					),
 				}
 			},
 		},

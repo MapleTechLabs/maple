@@ -1,6 +1,6 @@
 import type { QueryEngineAlertObservation, QueryEngineAlertReducer } from "@maple/domain/query-engine"
 import { ENGINE_UNGROUPED_GROUP_KEY } from "@maple/query-client"
-import { Array as Arr, Match, Option, Result } from "effect"
+import { Number as Num, Array as Arr, Match, Option, Result } from "effect"
 import type { BucketGroupObs, GroupedAlertObservation } from "./ports"
 
 const applyAlertReducer = (
@@ -19,10 +19,15 @@ const applyAlertReducer = (
 
 	return Match.value(reducer).pipe(
 		Match.when("identity", () => Option.getOrNull(Arr.head(values))),
-		Match.when("sum", () => Arr.reduce(values, 0, (sum, value) => sum + value)),
-		Match.when("avg", () => Arr.reduce(values, 0, (sum, value) => sum + value) / values.length),
-		Match.when("min", () => Math.min(...values)),
-		Match.when("max", () => Math.max(...values)),
+		Match.when("sum", () => Arr.reduce(values, 0, (sum, value) => Num.sum(sum, value))),
+		Match.when("avg", () =>
+			Num.divideUnsafe(
+				Arr.reduce(values, 0, (sum, value) => Num.sum(sum, value)),
+				values.length,
+			),
+		),
+		Match.when("min", () => Num.ReducerMin.combineAll(values)),
+		Match.when("max", () => Num.ReducerMax.combineAll(values)),
 		Match.exhaustive,
 	)
 }
@@ -40,7 +45,7 @@ export const reducePerGroupObservations = (
 	const result: Array<GroupedAlertObservation> = []
 	for (const [groupKey, observations] of byGroup.entries()) {
 		const reducedValue = applyAlertReducer(observations, reducer)
-		const totalSampleCount = Arr.reduce(observations, 0, (sum, o) => sum + o.sampleCount)
+		const totalSampleCount = Arr.reduce(observations, 0, (sum, o) => Num.sum(sum, o.sampleCount))
 		const hasData = Arr.some(observations, (o) => o.hasData)
 		result.push({
 			groupKey,

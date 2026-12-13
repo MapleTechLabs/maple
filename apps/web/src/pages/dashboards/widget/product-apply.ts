@@ -4,16 +4,11 @@ import {
 	FUNNEL_SESSION_DIMENSIONS,
 } from "../model/kit/funnel-definition"
 import { FUNNEL_MAX_STEPS } from "@maple/query-model"
-import {
-	applyAnchorEdit,
-	applyStepEdit,
-	type StepEdit,
-	type StepScope,
-} from "../../../kit/funnel-steps"
+import { applyAnchorEdit, applyStepEdit, type StepEdit, type StepScope } from "../../../kit/funnel-steps"
 import type { EditorState, FunnelDraft, ListColumn, PathsDraft } from "./editor-state"
 import { DEFAULT_LIST_COLUMNS } from "./lowering-list"
 import { ProductEdit } from "./product-edit"
-import { Array as Arr, String as Str, Option } from "effect"
+import { Number as Num, Array as Arr, String as Str, Option } from "effect"
 
 // What each `ProductEdit` does to the editor state.
 
@@ -79,7 +74,7 @@ const togglePathsAddOn = (current: PathsDraft, key: keyof PathsDraft["addOns"]):
 		case "keyBy":
 			return { ...current, addOns, keyBy: "person" }
 		case "window":
-			return { ...current, addOns, windowSeconds: 24 * 3600 }
+			return { ...current, addOns, windowSeconds: Num.multiply(24, 3600) }
 		case "include":
 			return { ...current, addOns, include: "all" }
 		case "exclude":
@@ -135,7 +130,14 @@ export const applyProductEdit = (state: EditorState, edit: ProductEdit): EditorS
 		AddedListColumn: () => columns(state, (list) => [...list, { field: "", header: "" }]),
 		MovedListColumn: ({ index, delta }) =>
 			columns(state, (list) =>
-				move(list, index, Math.max(0, Math.min(list.length - 1, index + delta))),
+				move(
+					list,
+					index,
+					Num.ReducerMax.combine(
+						0,
+						Num.ReducerMin.combine(Num.decrement(list.length), Num.sum(index, delta)),
+					),
+				),
 			),
 		Step: ({ scope, edit }) => editSteps(state, scope, edit),
 		ChangedPopulationFilter: ({ scope, value }) =>

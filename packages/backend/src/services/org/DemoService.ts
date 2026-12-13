@@ -1,5 +1,5 @@
 import { DemoSeedError, DemoSeedResponse, type TenantContext } from "@maple/domain/http"
-import { Array as Arr, Context, Effect, Layer, Random } from "effect"
+import { Number as Num, Array as Arr, Context, Effect, Layer, Random } from "effect"
 import { Env } from "@maple/backend/platform/Env"
 import { WarehouseQueryService } from "@maple/backend/services/warehouse/WarehouseQueryService"
 import { generateDemoRows } from "./demo/fixtures"
@@ -43,7 +43,7 @@ export class DemoService extends Context.Service<DemoService, DemoServiceApi>()(
 						metricsSent: 0,
 					})
 				}
-				const safeHours = Math.max(1, Math.min(24, Math.floor(hours)))
+				const safeHours = Num.ReducerMax.combine(1, Num.ReducerMin.combine(24, Math.floor(hours)))
 				const random = yield* Random.Random
 				const {
 					traceRows,
@@ -113,11 +113,13 @@ export class DemoService extends Context.Service<DemoService, DemoServiceApi>()(
 					skippedReason: null,
 					spansSent: traceRows.length,
 					logsSent: logRows.length,
-					metricsSent:
-						metricGaugeRows.length +
-						metricSumRows.length +
-						metricHistogramRows.length +
+					metricsSent: Num.sum(
+						Num.sum(
+							Num.sum(metricGaugeRows.length, metricSumRows.length),
+							metricHistogramRows.length,
+						),
 						metricExponentialHistogramRows.length,
+					),
 				})
 			})
 

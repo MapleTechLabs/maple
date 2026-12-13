@@ -10,13 +10,13 @@ import { normalizeSqlForClickHouseClient } from "@maple/query-engine/execution"
 import { formatWarehouseDateTime, formatWarehouseDateTimeMs } from "@maple/query-engine"
 import schemaSql from "@maple/local-server/schema/local-schema.sql" with { type: "text" }
 import { Chdb } from "@maple/local-server/chdb"
-import { Array as Arr, Record as Rec, String as Str } from "effect"
+import { DateTime, Number as Num, Array as Arr, Record as Rec, String as Str } from "effect"
 import { describeWithChdb } from "./libchdb-test-support"
 
 const ORG = "org_infra_rollup"
 const PARITY_ORG = "org_infra_parity"
 // Yesterday, so the raw tables' TTL keeps every point.
-const DAY_MS = Math.floor(Date.now() / 86_400_000) * 86_400_000 - 86_400_000
+const DAY_MS = Math.floor(DateTime.nowUnsafe().epochMilliseconds / 86_400_000) * 86_400_000 - 86_400_000
 const HOUR_MS = 3_600_000
 const STEP_MS = 600_000
 const FIRST_MS = DAY_MS + 8 * HOUR_MS + 5 * 60_000
@@ -378,7 +378,9 @@ const expectSameRows = (
 		Arr.forEach(Rec.toEntries(b), ([key, value]) => {
 			const actual = a[key]
 			if (typeof value === "number" && typeof actual === "number") {
-				expect(Math.abs(actual - value)).toBeLessThanOrEqual(Math.max(1e-9, Math.abs(value) * 1e-9))
+				expect(Math.abs(actual - value)).toBeLessThanOrEqual(
+					Num.ReducerMax.combine(1e-9, Math.abs(value) * 1e-9),
+				)
 			} else {
 				expect({ [key]: actual }).toEqual({ [key]: value })
 			}
@@ -452,8 +454,8 @@ describeWithChdb("infra pages read the same through infra_metrics_hourly as from
 		expect(
 			Arr.map(hourly, (row) => [
 				row.podName,
-				Math.round(Number(row.cpuLimitCores)),
-				Math.round(Number(row.memoryLimitBytes)),
+				Num.round(Number(row.cpuLimitCores), 0),
+				Num.round(Number(row.memoryLimitBytes), 0),
 			]),
 		).toEqual(
 			expect.arrayContaining([
@@ -488,7 +490,7 @@ describeWithChdb("infra pages read the same through infra_metrics_hourly as from
 		expect(
 			Arr.map(hourly, (row) => [
 				row.workloadName,
-				Math.round(Number(row.cpuLimitCores)),
+				Num.round(Number(row.cpuLimitCores), 0),
 				Number(row.restarts),
 				row.lastTerminatedReason,
 			]),

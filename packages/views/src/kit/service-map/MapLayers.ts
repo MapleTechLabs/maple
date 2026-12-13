@@ -1,6 +1,7 @@
 // Effect UI is a public preview: every API is experimental by design here.
 // @effect-diagnostics experimentalApiUsage:off
 import type { Html } from "effect/ui/html"
+import { formatRate } from "@maple/ui/lib/format"
 import { Array as Arr, type Option } from "effect"
 import type { EffectiveGraph } from "../../service-map/map/graph"
 import { drawableEdges, miniMapNodes, nodeData, particleTracks } from "../../service-map/map/layers"
@@ -8,7 +9,7 @@ import { Message, type Positions, positionOf } from "../../service-map/map/servi
 import type { ColorMode } from "../../service-map/map/state"
 import type { MeasuredNode } from "../../service-map/xyflow/geometry"
 import { EdgesLayer, FlowEdge, FlowNode, NodesLayer } from "../flow/FlowCanvas"
-import { ServiceMapEdge } from "./MapEdge"
+import { ServiceMapEdge, ServiceMapEdgeLabel } from "./MapEdge"
 import { NamespaceBoxes } from "./MapNamespaceGroup"
 import { ServiceMapNode } from "./MapNodes"
 import { MiniMapRects } from "./MapPanels"
@@ -28,8 +29,12 @@ export const MapNodesLayer = <M>(
 	colorMode: ColorMode,
 	toMessage: (message: Message) => M,
 	draggingId: string | null,
-) =>
-	NodesLayer(h).children(
+) => {
+	// A service and a database may share the scale but use different units.
+	const busiest = Arr.reduce(graph.nodes, graph.nodes[0], (current, node) =>
+		!current || node.data.throughput > current.data.throughput ? node : current,
+	)
+	return NodesLayer(h).children(
 		...NamespaceBoxes(h, graph, positions, measured, (namespace) =>
 			toMessage(Message.ClickedCollapseNamespace({ namespace })),
 		),
@@ -41,25 +46,45 @@ export const MapNodesLayer = <M>(
 				position: positionOf(positions, node),
 				measured: measured[node.id] !== undefined,
 				onClick: toMessage(Message.ClickedNode({ nodeId: node.id })),
-			}).children(ServiceMapNode(h, node.id, nodeData(graph, node, selectedId, colorMode))),
+			}).children(
+				ServiceMapNode(h, node.id, nodeData(graph, node, selectedId, colorMode), busiest?.data),
+			),
 		),
 	)
+}
 
 export const MapEdgesLayer = <M>(
 	h: Html.H<M>,
 	graph: EffectiveGraph,
 	positions: Positions,
 	measured: Measured,
-) =>
-	EdgesLayer(h).children(
-		Arr.map(drawableEdges(graph, positions, measured), ({ edge, index, source, target }) =>
-			FlowEdge(
+	colorMode: ColorMode,
+) => {
+	const links = drawableEdges(graph, positions, measured, colorMode)
+	return EdgesLayer(h).children(
+		Arr.map(links, (link) => {
+			// A rate can be visually hidden to avoid overlaps. Keep it on the focusable edge.
+			const data = link.edge.data
+			const ariaLabel =
+				data === undefined || data.relation !== undefined
+					? undefined
+					: `Edge from ${link.sourceLabel} to ${link.targetLabel}, ${data.hasSampling ? "estimated " : ""}${formatRate(link.rate)} calls per second`
+			return FlowEdge(
 				h,
-				{ id: edge.id, type: "serviceEdge", source: edge.source, target: edge.target },
-				ServiceMapEdge(h, edge, source, target, index),
-			),
-		),
+				{
+					id: link.edge.id,
+					type: "serviceEdge",
+					source: link.sourceLabel,
+					target: link.targetLabel,
+					ariaLabel,
+				},
+				ServiceMapEdge(h, link),
+			)
+		}),
+		// Paint every label above the entire set of curves, including crossing links.
+		Arr.flatMap(links, (link) => (link.label ? [ServiceMapEdgeLabel(h, link, link.label)] : [])),
 	)
+}
 
 /** The minimap's rects for the measured nodes in their colours. */
 export const MapMiniMapRects = <M>(
@@ -77,4 +102,5 @@ export const MapParticleLayer = <M>(
 	graph: EffectiveGraph,
 	positions: Positions,
 	measured: Measured,
-) => ParticleCanvas(h, particleTracks(graph, positions, measured))
+	colorMode: ColorMode,
+) => ParticleCanvas(h, particleTracks(graph, positions, measured, colorMode))

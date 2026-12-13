@@ -4,7 +4,7 @@
 import type { Html } from "effect/ui/html"
 import { Label } from "@maple/views/kit/Label"
 import * as OtpField from "@maple/views/kit/OtpField"
-import { Array as Arr, Option } from "effect"
+import { Number as Num, Array as Arr, Option } from "effect"
 
 // Slot one carries the field's name through a real label; the others name their position.
 
@@ -40,7 +40,10 @@ export const CodeField = <M>(
 			Arr.map(SLOTS, (slot) =>
 				slot === 0
 					? OtpField.OtpFieldInput(h, config, slot)
-					: OtpField.OtpFieldInput(h, config, slot).attr("aria-label", `Digit ${slot + 1} of 6`),
+					: OtpField.OtpFieldInput(h, config, slot).attr(
+							"aria-label",
+							`Digit ${Num.increment(slot)} of 6`,
+						),
 			),
 		),
 	)

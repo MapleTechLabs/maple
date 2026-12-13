@@ -1,6 +1,6 @@
 import { trackOutboundSlot } from "@maple/cache"
 import { parseStatement } from "@maple-dev/effect-orm/sql"
-import { Deferred, Duration, Effect, HashMap, Option, Ref, Schema, Array as Arr } from "effect"
+import { Number as Num, Deferred, Duration, Effect, HashMap, Option, Ref, Schema, Array as Arr } from "effect"
 import {
 	baselineWarehouseCapabilities,
 	deriveWarehouseCapabilities,
@@ -22,7 +22,7 @@ import { routeAttributes } from "./telemetry"
  * user migrates their cluster. The cache is isolate-local (and there are two
  * per isolate), so the TTL — not the map — is what bounds probe volume.
  */
-const CAPABILITIES_CACHE_TTL_MS = 60 * 60_000
+const CAPABILITIES_CACHE_TTL_MS = Num.multiply(60, 60_000)
 const CAPABILITIES_INSPECTION_TIMEOUT = Duration.seconds(2)
 
 const inspectCapabilities = (getClient: ReturnType<GetClient>, allowSettingOverrides: boolean) => {

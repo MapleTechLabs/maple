@@ -1,4 +1,13 @@
-import { Clock, Effect, Schema, Array as Arr, Record as Rec, String as Str } from "effect"
+import {
+	Number as Num,
+	DateTime,
+	Clock,
+	Effect,
+	Schema,
+	Array as Arr,
+	Record as Rec,
+	String as Str,
+} from "effect"
 import {
 	funnelStepLabel,
 	PathsAnchor,
@@ -26,7 +35,7 @@ import { eventIdentityNote, isBlankStep } from "../lib/product-identity"
 const TOOL = "query_retention"
 const DAY_MS = 86_400_000
 /** Cohorts over eight weeks by default; half a year at most, which the table keeps twice over. */
-const WINDOW = P.timeWindow({ defaultHours: 56 * 24, maxHours: 190 * 24 })
+const WINDOW = P.timeWindow({ defaultHours: Num.multiply(56, 24), maxHours: Num.multiply(190, 24) })
 
 const DEFAULT_PERIODS = {
 	day: 14,
@@ -49,42 +58,43 @@ type Output = typeof QueryRetentionOutput.Type
 const intervalAfter = (interval: RetentionIntervalType, startMs: number, n: number): number => {
 	switch (interval) {
 		case "day":
-			return startMs + n * DAY_MS
+			return Num.sum(startMs, Num.multiply(n, DAY_MS))
 		case "week":
-			return startMs + n * 7 * DAY_MS
+			return Num.sum(startMs, Num.multiply(Num.multiply(n, 7), DAY_MS))
 		case "month": {
-			const start = new Date(startMs)
-			return Date.UTC(start.getUTCFullYear(), start.getUTCMonth() + n, 1)
+			const start = DateTime.toDateUtc(DateTime.makeUnsafe(startMs))
+			return Date.UTC(start.getUTCFullYear(), Num.sum(start.getUTCMonth(), n), 1)
 		}
 	}
 }
 
 /** The UTC start of the interval `ms` falls in. */
 const intervalStart = (interval: RetentionIntervalType, ms: number): number => {
-	const day = Math.floor(ms / DAY_MS)
+	const day = Math.floor(Num.divideUnsafe(ms, DAY_MS))
 	switch (interval) {
 		case "day":
-			return day * DAY_MS
+			return Num.multiply(day, DAY_MS)
 		case "week":
 			// 1970-01-01 was a Thursday: index 3 of a Monday-first week.
-			return (day - ((day + 3) % 7)) * DAY_MS
+			return Num.multiply(Num.subtract(day, Num.remainder(Num.sum(day, 3), 7)), DAY_MS)
 		case "month": {
-			const date = new Date(ms)
+			const date = DateTime.toDateUtc(DateTime.makeUnsafe(ms))
 			return Date.UTC(date.getUTCFullYear(), date.getUTCMonth(), 1)
 		}
 	}
 }
 
 /** The longest an interval lasts, for how far past the window returns can still land. */
-const MAX_INTERVAL_MS = { day: DAY_MS, week: 7 * DAY_MS, month: 31 * DAY_MS } satisfies Record<
-	RetentionIntervalType,
-	number
->
+const MAX_INTERVAL_MS = {
+	day: DAY_MS,
+	week: Num.multiply(7, DAY_MS),
+	month: Num.multiply(31, DAY_MS),
+} satisfies Record<RetentionIntervalType, number>
 
 /** `YYYY-MM-DD` as the UTC millisecond its day starts at. */
 const dayStartMs = (day: string): number => {
 	const [year, month, date] = Arr.map(Str.split("-")(day), Number)
-	return Date.UTC(year, (month ?? 1) - 1, date ?? 1)
+	return Date.UTC(year, Num.decrement(month ?? 1), date ?? 1)
 }
 
 const stepLabel = (step: PathsAnchorType | undefined): string =>
@@ -106,8 +116,8 @@ export const retentionTable = (
 		const counts = new Map(Arr.map(byCohort[cohort] ?? [], (row) => [row.period, row.count]))
 		const startMs = dayStartMs(cohort)
 		const started = (n: number) => intervalAfter(interval, startMs, n) <= throughMs
-		const complete = (n: number) => intervalAfter(interval, startMs, n + 1) <= throughMs
-		const indices = Arr.makeBy(periods, (index) => index + 1)
+		const complete = (n: number) => intervalAfter(interval, startMs, Num.increment(n)) <= throughMs
+		const indices = Arr.makeBy(periods, (index) => Num.increment(index))
 		return {
 			cohort,
 			size: counts.get(0) ?? 0,
@@ -118,9 +128,9 @@ export const retentionTable = (
 	})
 	const overall = Arr.makeBy(periods, (index) => {
 		const finished = Arr.filter(cohorts, (cohort) => cohort.completePeriods > index)
-		const size = Arr.reduce(finished, 0, (sum, cohort) => sum + cohort.size)
-		const returned = Arr.reduce(finished, 0, (sum, cohort) => sum + (cohort.returned[index] ?? 0))
-		return size === 0 ? null : returned / size
+		const size = Arr.reduce(finished, 0, (sum, cohort) => Num.sum(sum, cohort.size))
+		const returned = Arr.reduce(finished, 0, (sum, cohort) => Num.sum(sum, cohort.returned[index] ?? 0))
+		return size === 0 ? null : Num.divideUnsafe(returned, size)
 	})
 	return { cohorts, overall }
 }
@@ -195,14 +205,17 @@ export function registerQueryRetentionTool(server: McpToolRegistrar) {
 			// cohort and call it the week's. It is widened to the interval's edges, never past now.
 			const now = yield* Clock.currentTimeMillis
 			const startMs = intervalStart(interval, parseWarehouseDateTime(requested.st))
-			const lastStart = intervalStart(interval, parseWarehouseDateTime(requested.et) - 1)
+			const lastStart = intervalStart(interval, Num.decrement(parseWarehouseDateTime(requested.et)))
 			const st = warehouseDateTime(startMs)
-			const et = warehouseDateTime(Math.min(now, intervalAfter(interval, lastStart, 1)))
+			const et = warehouseDateTime(Num.ReducerMin.combine(now, intervalAfter(interval, lastStart, 1)))
 			// Returns are followed past the cohort window, up to now: the last cohorts are the
 			// ones a reader looks at first, and they would otherwise always read as lost.
-			const throughMs = Math.min(
+			const throughMs = Num.ReducerMin.combine(
 				now,
-				parseWarehouseDateTime(et) + (periods + 1) * MAX_INTERVAL_MS[interval],
+				Num.sum(
+					parseWarehouseDateTime(et),
+					Num.multiply(Num.increment(periods), MAX_INTERVAL_MS[interval]),
+				),
 			)
 			const returnEndTime = warehouseDateTime(throughMs)
 
@@ -282,9 +295,9 @@ export function registerQueryRetentionTool(server: McpToolRegistrar) {
 		render: (output) => {
 			const noun = KEY_BY_NOUN[output.keyBy]
 			const unit = output.interval
-			const indices = Arr.makeBy(output.periods, (index) => index + 1)
+			const indices = Arr.makeBy(output.periods, (index) => Num.increment(index))
 			const share = (count: number, size: number): string =>
-				size === 0 ? "-" : `${formatNumber(count)} (${formatPercent(count / size)})`
+				size === 0 ? "-" : `${formatNumber(count)} (${formatPercent(Num.divideUnsafe(count, size))})`
 			const window = { start_time: output.timeRange.start, end_time: output.timeRange.end }
 			// Everything that makes a repeat of this call the same cohorts.
 			const steps = {
@@ -355,7 +368,10 @@ export function registerQueryRetentionTool(server: McpToolRegistrar) {
 											...Arr.map(indices, (n) => {
 												// Not started yet is unknown, not zero.
 												if (n > cohort.startedPeriods) return "-"
-												const cell = share(cohort.returned[n - 1] ?? 0, cohort.size)
+												const cell = share(
+													cohort.returned[Num.decrement(n)] ?? 0,
+													cohort.size,
+												)
 												return n > cohort.completePeriods ? `${cell}*` : cell
 											}),
 										]),

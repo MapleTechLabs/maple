@@ -10,7 +10,7 @@ import {
 	type StatusPageTheme,
 } from "@maple/domain/status-page"
 import { type PreviewComponent, previewSnapshot, renderPage } from "@maple/status-page"
-import { Option, Schema, Stream, Array as Arr, String as Str } from "effect"
+import { Number as Num, Option, Schema, Stream, Array as Arr, String as Str } from "effect"
 import { toEpochMs } from "@maple/ui/lib/time-format"
 import { SCROLL_MESSAGE, SCROLL_NAME_PREFIX } from "./preview-frame-element"
 
@@ -68,7 +68,7 @@ const exampleIncident = (
 	nowMs: number,
 	componentIds: ReadonlyArray<string>,
 ): StatusPageSnapshotIncident => {
-	const startedAt = nowMs - 25 * 60_000
+	const startedAt = Num.subtract(nowMs, Num.multiply(25, 60_000))
 	const isOutage = state === "outage"
 	return {
 		id: "preview-example",
@@ -79,7 +79,7 @@ const exampleIncident = (
 		startedAt,
 		resolvedAt: null,
 		scheduledStart: isOutage ? null : startedAt,
-		scheduledEnd: isOutage ? null : nowMs + 95 * 60_000,
+		scheduledEnd: isOutage ? null : Num.sum(nowMs, Num.multiply(95, 60_000)),
 		componentIds,
 		openedByOverlayEntryId: null,
 		updates: [
@@ -204,7 +204,7 @@ export const toSnapshotIncident = (incident: V2StatusPageIncident): StatusPageSn
 		at: toEpochMs(update.created_at),
 		source: update.source,
 		overlayEntryId: null,
-	})).sort((a, b) => b.at - a.at),
+	})).sort((a, b) => Num.subtract(b.at, a.at)),
 })
 
 /**

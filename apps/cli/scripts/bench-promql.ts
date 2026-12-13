@@ -10,7 +10,7 @@
 import { mkdtempSync, rmSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
-import { Effect, Result } from "effect"
+import { Number as Num, DateTime, Effect, Result } from "effect"
 import schemaSql from "@maple/local-server/schema/local-schema.sql" with { type: "text" }
 import { Chdb } from "@maple/local-server/chdb"
 import { decodeJsonEachRow } from "@maple/local-server/chdb-rows"
@@ -41,15 +41,18 @@ import { OrgId } from "@maple/domain"
 
 const arg = (name: string, fallback: number): number => {
 	const index = process.argv.indexOf(`--${name}`)
-	return index === -1 ? fallback : Number(process.argv[index + 1])
+	return index === -1 ? fallback : Number(process.argv[Num.increment(index)])
 }
 const SERIES = arg("series", 1000)
 const HOURS = arg("hours", 24)
 const ORG = "org_bench"
 const HOUR_MS = 3_600_000
-const END = Math.floor(Date.now() / HOUR_MS) * HOUR_MS - HOUR_MS
-const START = END - HOURS * HOUR_MS
-const POINTS = (HOURS * HOUR_MS) / 15_000
+const END = Num.subtract(
+	Num.multiply(Math.floor(Num.divideUnsafe(DateTime.nowUnsafe().epochMilliseconds, HOUR_MS)), HOUR_MS),
+	HOUR_MS,
+)
+const START = Num.subtract(END, Num.multiply(HOURS, HOUR_MS))
+const POINTS = Num.divideUnsafe(Num.multiply(HOURS, HOUR_MS), 15_000)
 
 const root = mkdtempSync(join(tmpdir(), "maple-promql-bench-"))
 const db = Chdb.open({ dataDir: join(root, "data"), schemaSql })
@@ -57,7 +60,7 @@ const db = Chdb.open({ dataDir: join(root, "data"), schemaSql })
 const time = <A>(f: () => A): [A, number] => {
 	const t0 = performance.now()
 	const out = f()
-	return [out, performance.now() - t0]
+	return [out, Num.subtract(performance.now(), t0)]
 }
 
 const load = () => {
@@ -67,25 +70,25 @@ const load = () => {
 		SELECT '${ORG}', map('service.name', 'svc-' || toString(intDiv(number, ${POINTS}) % 10), 'k8s.pod.name', 'pod-' || toString(intDiv(number, ${POINTS}))),
 			'svc-' || toString(intDiv(number, ${POINTS}) % 10), '${name}',
 			map('route', '/r' || toString(intDiv(number, ${POINTS}) % 50), 'status', toString(200 + (intDiv(number, ${POINTS}) % 4) * 100)),
-			fromUnixTimestamp64Milli(toInt64(${START - HOUR_MS})), ${ts},
+			fromUnixTimestamp64Milli(toInt64(${Num.subtract(START, HOUR_MS)})), ${ts},
 			toFloat64((number % ${POINTS}) * (1 + intDiv(number, ${POINTS}) % 7)), 2, true
-		FROM numbers(${SERIES * POINTS})`
+		FROM numbers(${Num.multiply(SERIES, POINTS)})`
 	db.exec(counter("http_requests_total"))
 	db.exec(counter("other_requests_total"))
 	db.exec(`
 		INSERT INTO metrics_histogram (OrgId, ResourceAttributes, ServiceName, MetricName, MetricUnit, Attributes, StartTimeUnix, TimeUnix, Count, Sum, BucketCounts, ExplicitBounds, AggregationTemporality)
 		SELECT '${ORG}', map('service.name', 'svc-' || toString(intDiv(number, ${POINTS}) % 10), 'k8s.pod.name', 'pod-' || toString(intDiv(number, ${POINTS}))), 'svc-' || toString(intDiv(number, ${POINTS}) % 10),
 			'http.server.request.duration', 's', map('http.route', '/r' || toString(intDiv(number, ${POINTS}) % 50)),
-			fromUnixTimestamp64Milli(toInt64(${START - HOUR_MS})), ${ts},
+			fromUnixTimestamp64Milli(toInt64(${Num.subtract(START, HOUR_MS)})), ${ts},
 			(number % ${POINTS}) * 12, toFloat64(number % ${POINTS}) * 3.5,
 			arrayMap(i -> toUInt64(number % ${POINTS}), range(12)),
 			[0.005, 0.01, 0.025, 0.05, 0.075, 0.1, 0.25, 0.5, 0.75, 1, 2.5], 2
-		FROM numbers(${Math.max(1, Math.floor(SERIES / 5)) * POINTS})`)
+		FROM numbers(${Num.multiply(Num.ReducerMax.combine(1, Math.floor(Num.divideUnsafe(SERIES, 5))), POINTS)})`)
 }
 
 const [, loadMs] = time(load)
 console.log(
-	`loaded ${(SERIES * POINTS * 2 + Math.floor(SERIES / 5) * POINTS).toLocaleString()} rows in ${(loadMs / 1000).toFixed(1)}s`,
+	`loaded ${Num.sum(Num.multiply(Num.multiply(SERIES, POINTS), 2), Num.multiply(Math.floor(Num.divideUnsafe(SERIES, 5)), POINTS)).toLocaleString()} rows in ${Num.divideUnsafe(loadMs, 1000).toFixed(1)}s`,
 )
 
 const catalogRows = decodeJsonEachRow(promqlCatalogRowSchema)(
@@ -93,8 +96,14 @@ const catalogRows = decodeJsonEachRow(promqlCatalogRowSchema)(
 		normalizeSqlForClickHouseClient(
 			CH.compileUnsafe(catalogQuery(), {
 				orgId: OrgId.make(ORG),
-				startTime: new Date(START - 2 * HOUR_MS).toISOString().slice(0, 19).replace("T", " "),
-				endTime: new Date(END + HOUR_MS).toISOString().slice(0, 19).replace("T", " "),
+				startTime: DateTime.formatIso(
+					DateTime.makeUnsafe(Num.subtract(START, Num.multiply(2, HOUR_MS))),
+				)
+					.slice(0, 19)
+					.replace("T", " "),
+				endTime: DateTime.formatIso(DateTime.makeUnsafe(Num.sum(END, HOUR_MS)))
+					.slice(0, 19)
+					.replace("T", " "),
 			}).sql,
 		),
 	),
@@ -123,11 +132,11 @@ const run = (query: string, params: { startMs: number; endMs: number; stepMs: nu
 		if (plan === undefined) continue
 		const sql = normalizeSqlForClickHouseClient(Effect.runSync(plan.compiled).sql)
 		const [raw, ms] = time(() => db.query(sql))
-		sqlMs += ms
-		jsonBytes += raw.length
+		sqlMs = Num.sum(sqlMs, ms)
+		jsonBytes = Num.sum(jsonBytes, raw.length)
 		const decoded = decodePushdown(raw)
-		rows += decoded.length
-		for (const r of decoded) buckets += r.values.length
+		rows = Num.sum(rows, decoded.length)
+		for (const r of decoded) buckets = Num.sum(buckets, r.values.length)
 		pushed.set(node, toPushdownData(candidate.request, plan, decoded))
 		skipped.add(candidate.selector)
 	}
@@ -139,47 +148,56 @@ const run = (query: string, params: { startMs: number; endMs: number; stepMs: nu
 		}).map((plan) => {
 			const sql = normalizeSqlForClickHouseClient(Effect.runSync(plan.compiled).sql)
 			const [raw, ms] = time(() => db.query(sql))
-			sqlMs += ms
-			jsonBytes += typeof raw === "string" ? raw.length : JSON.stringify(raw).length
+			sqlMs = Num.sum(sqlMs, ms)
+			jsonBytes = Num.sum(jsonBytes, typeof raw === "string" ? raw.length : JSON.stringify(raw).length)
 			const decoded = decodeRows(raw)
-			rows += decoded.length
+			rows = Num.sum(rows, decoded.length)
 			return { plan, rows: decoded }
 		})
 		const selectorData = toSelectorData(request, results)
-		for (const s of selectorData.series) buckets += s.buckets.length
+		for (const s of selectorData.series) buckets = Num.sum(buckets, s.buckets.length)
 		data.set(selector, selectorData)
 	}
 	Bun.gc(true)
-	const heapMb = process.memoryUsage().heapUsed / 1e6
+	const heapMb = Num.divideUnsafe(process.memoryUsage().heapUsed, 1e6)
 	const [result, evalMs] = time(() => evaluate({ expr: parsed.success, params, data, pushed }))
 	if (Result.isFailure(result)) throw new Error(result.failure.message)
 	const out = result.success
 	const outSeries = out.resultType === "matrix" || out.resultType === "vector" ? out.result.length : 1
 	Bun.gc(true)
-	const afterMb = process.memoryUsage().heapUsed / 1e6
-	return { sqlMs, evalMs, rows, buckets, outSeries, heapMb, afterMb, jsonMb: jsonBytes / 1e6 }
+	const afterMb = Num.divideUnsafe(process.memoryUsage().heapUsed, 1e6)
+	return {
+		sqlMs,
+		evalMs,
+		rows,
+		buckets,
+		outSeries,
+		heapMb,
+		afterMb,
+		jsonMb: Num.divideUnsafe(jsonBytes, 1e6),
+	}
 }
 
 const cases: Array<[string, string, { startMs: number; endMs: number; stepMs: number }]> = [
 	[
 		"24h step 5m",
 		"sum by (route) (rate(http_requests_total[5m]))",
-		{ startMs: START + HOUR_MS, endMs: END, stepMs: 300_000 },
+		{ startMs: Num.sum(START, HOUR_MS), endMs: END, stepMs: 300_000 },
 	],
 	[
 		"24h step 60s",
 		"sum by (status) (rate(http_requests_total[$r]))".replace("$r", "4m"),
-		{ startMs: START + HOUR_MS, endMs: END, stepMs: 60_000 },
+		{ startMs: Num.sum(START, HOUR_MS), endMs: END, stepMs: 60_000 },
 	],
 	[
 		"1h step 15s",
 		'sum by (route) (rate(http_requests_total{status="200"}[1m]))',
-		{ startMs: END - HOUR_MS, endMs: END, stepMs: 15_000 },
+		{ startMs: Num.subtract(END, HOUR_MS), endMs: END, stepMs: 15_000 },
 	],
 	[
 		"6h p95",
 		"histogram_quantile(0.95, sum by (le, http_route) (rate(http_server_request_duration_seconds_bucket[5m])))",
-		{ startMs: END - 6 * HOUR_MS, endMs: END, stepMs: 60_000 },
+		{ startMs: Num.subtract(END, Num.multiply(6, HOUR_MS)), endMs: END, stepMs: 60_000 },
 	],
 	[
 		"instant",
@@ -189,7 +207,7 @@ const cases: Array<[string, string, { startMs: number; endMs: number; stepMs: nu
 	[
 		"regex 6h",
 		'sum(rate(http_requests_total{route=~"/r1.*"}[5m]))',
-		{ startMs: END - 6 * HOUR_MS, endMs: END, stepMs: 60_000 },
+		{ startMs: Num.subtract(END, Num.multiply(6, HOUR_MS)), endMs: END, stepMs: 60_000 },
 	],
 ]
 

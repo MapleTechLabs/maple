@@ -1,4 +1,4 @@
-import { Array as Arr, Effect, Option } from "effect"
+import { Number as Num, Array as Arr, Effect, Option } from "effect"
 import {
 	type DataSourceValidationError,
 	MAX_RESOURCE_LIST_LIMIT,
@@ -187,11 +187,11 @@ export const validateResourceQuery = (
 			clientFilters: Arr.filter(resolved, (f) => isClientFilter(def, f)),
 			select,
 			orderBy,
-			limit: Math.min(
+			limit: Num.ReducerMin.combineAll([
 				query.limit ?? DEFAULT_LIST_LIMIT,
 				MAX_RESOURCE_LIST_LIMIT,
 				request.limits.maxRows,
-			),
+			]),
 		}
 	})
 

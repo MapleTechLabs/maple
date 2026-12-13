@@ -1,6 +1,18 @@
 // Continuous CPU profiling for Node and Bun, with no native addon: the runtime's own sampling
 // profiler through `node:inspector`, exported as OTLP profiles every window.
-import { Cause, Duration, Effect, Layer, Option, Ref, Schema, Array as Arr, String as Str } from "effect"
+import {
+	Array as Arr,
+	Cause,
+	Clock,
+	Duration,
+	Effect,
+	Layer,
+	Number as Num,
+	Option,
+	Ref,
+	Schema,
+	String as Str,
+} from "effect"
 import { type Headers, HttpClient, HttpClientRequest } from "effect/http"
 import { OtlpResource } from "effect/observability"
 import { SPAN_EVENT_CAPACITY, type SpanTimeline } from "../shared/span-timeline.js"
@@ -191,7 +203,7 @@ const describeFailure = (error: unknown, depth = 0): string => {
 	if (!(error instanceof Error)) return String(error)
 	return error.cause === undefined || depth >= 2
 		? error.message
-		: `${error.message}: ${describeFailure(error.cause, depth + 1)}`
+		: `${error.message}: ${describeFailure(error.cause, Num.increment(depth))}`
 }
 
 /** One warning per outage: failures after the first stay at debug until an export succeeds. */
@@ -200,7 +212,7 @@ const makeOutageLog = () => {
 	return {
 		failed: (what: string, error: unknown) =>
 			Effect.suspend(() => {
-				failures += 1
+				failures = Num.increment(failures)
 				const line = `[MapleProfiler] ${what}: ${describeFailure(error)}`
 				return failures === 1
 					? Effect.logWarning(`${line}. Further failures stay quiet until an export succeeds.`)
@@ -288,12 +300,12 @@ export const profilerLayer = (
 			yield* setup(command("Profiler.enable"))
 			yield* setup(command("Profiler.setSamplingInterval", { interval: samplingIntervalMicros }))
 
+			const clock = yield* Clock.Clock
 			// The profiler stamps `startTime` as it starts, so the clocks are read just before.
 			const start = Effect.gen(function* () {
 				const started: WindowStart = {
 					startedAtPerfMs: performance.now(),
-					// @effect-diagnostics-next-line globalDateInEffect:off -- must be the same instant as the performance.now() above
-					startedAtEpochMs: Date.now(),
+					startedAtEpochMs: clock.currentTimeMillisUnsafe(),
 				}
 				yield* command("Profiler.start")
 				return started
@@ -343,7 +355,7 @@ export const profilerLayer = (
 					encodeCpuProfile(profile, {
 						resource,
 						...stopped.started,
-						durationMs: stopped.stoppedAtPerfMs - stopped.started.startedAtPerfMs,
+						durationMs: Num.subtract(stopped.stoppedAtPerfMs, stopped.started.startedAtPerfMs),
 						samplingIntervalMicros,
 						spanEvents: stopped.spanEvents,
 						profileId: randomHex(16),
@@ -475,4 +487,4 @@ const profileWindowOf = (window: Duration.Input | undefined): Duration.Duration 
 const samplingIntervalOf = (micros: number | undefined): number =>
 	micros === undefined || !Number.isFinite(micros) || micros <= 0
 		? DEFAULT_SAMPLING_INTERVAL_MICROS
-		: Math.max(MIN_SAMPLING_INTERVAL_MICROS, Math.round(micros))
+		: Num.max(MIN_SAMPLING_INTERVAL_MICROS, Num.round(micros, 0))

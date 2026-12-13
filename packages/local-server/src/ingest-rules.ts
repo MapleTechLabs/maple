@@ -8,7 +8,7 @@ import {
 	type CompiledRules,
 	type RuleRecord,
 } from "@maple/ingest-rules"
-import { Option, Result, Schema, Array as Arr, Record as Rec, String as Str } from "effect"
+import { Number as Num, Option, Result, Schema, Array as Arr, Record as Rec, String as Str } from "effect"
 import * as fs from "node:fs"
 import * as os from "node:os"
 import * as path from "node:path"
@@ -49,7 +49,7 @@ const EMPTY: LocalIngestRules = { compiled: compileRules([], "local"), problems:
 const ruleLabel = (
 	entry: { readonly index: number; readonly rule: { readonly name?: string } } | undefined,
 	fallback: number,
-) => entry?.rule.name ?? String((entry?.index ?? fallback) + 1)
+) => entry?.rule.name ?? String(Num.increment(entry?.index ?? fallback))
 
 /** Parses a rules file body. Invalid rules are skipped and named, never fatal. */
 export const parseLocalIngestRules = (body: string): LocalIngestRules => {
@@ -59,7 +59,9 @@ export const parseLocalIngestRules = (body: string): LocalIngestRules => {
 	// Each rule decodes on its own, so one malformed entry is skipped instead of disabling the file.
 	const parsed = Arr.map(decoded.success, (entry, index) => ({ index, rule: decodeRule(entry) }))
 	const malformed = Arr.flatMap(parsed, ({ index, rule }) =>
-		Result.isFailure(rule) ? [`ingest rule ${index + 1} skipped: ${rule.failure.message}`] : [],
+		Result.isFailure(rule)
+			? [`ingest rule ${Num.increment(index)} skipped: ${rule.failure.message}`]
+			: [],
 	)
 	// File positions travel with the rules, so an unnamed rule is reported by where it is in the file.
 	const enabled = Arr.filter(
@@ -199,11 +201,11 @@ export const applyLocalIngestRules = (
 	const run: Run = (record) => {
 		const outcome = applyRules(compiled, record)
 		if (outcome._tag === "dropped") {
-			dropped += 1
+			dropped = Num.increment(dropped)
 			return null
 		}
 		outcome.redactions.forEach((count) => {
-			redactedValues += count
+			redactedValues = Num.sum(redactedValues, count)
 		})
 		return {
 			// A rule that changed nothing hands back the record it was given.
@@ -398,11 +400,13 @@ const applyToMetrics = (request: MetricsRequest, run: Run) => {
 						name,
 						metric.exponentialHistogram.dataPoints,
 					)
-				const remaining =
-					(metric.gauge?.dataPoints?.length ?? 0) +
-					(metric.sum?.dataPoints?.length ?? 0) +
-					(metric.histogram?.dataPoints?.length ?? 0) +
-					(metric.exponentialHistogram?.dataPoints?.length ?? 0)
+				const remaining = Num.sum(
+					Num.sum(
+						Num.sum(metric.gauge?.dataPoints?.length ?? 0, metric.sum?.dataPoints?.length ?? 0),
+						metric.histogram?.dataPoints?.length ?? 0,
+					),
+					metric.exponentialHistogram?.dataPoints?.length ?? 0,
+				)
 				// Summaries are not stored locally, so they pass through untouched.
 				return remaining > 0 || metric.summary !== undefined
 			})

@@ -1,4 +1,4 @@
-import { Option, Schema, Array as Arr } from "effect"
+import { Number as Num, Option, Schema, Array as Arr } from "effect"
 import {
 	SESSION_QUALITY_TAGS,
 	SESSION_TAG_THRESHOLDS,
@@ -6,7 +6,7 @@ import {
 	SessionTag,
 } from "@maple/domain/query-engine"
 
-const seconds = (ms: number) => `${ms / 1000}s`
+const seconds = (ms: number) => `${Num.divideUnsafe(ms, 1000)}s`
 
 export const SESSION_TAG_LABELS = {
 	engaged: "Engaged",

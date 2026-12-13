@@ -1,4 +1,4 @@
-import { Effect, Schema, Array as Arr } from "effect"
+import { Number as Num, Effect, Schema, Array as Arr } from "effect"
 import { IngestFreshnessOutput } from "@maple/domain/mcp-outputs"
 import { CH, parseWarehouseDateTime, warehouseDateTime } from "@maple/query-engine"
 import { WarehouseExecutor } from "@maple/query-engine/observability"
@@ -12,7 +12,7 @@ import * as P from "../lib/params"
 import { doc } from "../lib/tool-doc"
 
 const TOOL = "ingest_freshness"
-const WINDOW = P.timeWindow({ defaultHours: 7 * 24, maxHours: MCP_DISCOVERY_MAX_HOURS })
+const WINDOW = P.timeWindow({ defaultHours: Num.multiply(7, 24), maxHours: MCP_DISCOVERY_MAX_HOURS })
 
 /** Trailing slice read for exact timestamps; older activity comes from the hourly usage rollup. */
 const PROBE_MS = 3_600_000
@@ -34,8 +34,8 @@ const formatLag = (seconds: number): string =>
 	seconds < 120
 		? `${seconds}s`
 		: seconds < 7200
-			? `${Math.round(seconds / 60)}m`
-			: `${Math.round(seconds / 3600)}h`
+			? `${Num.round(Num.divideUnsafe(seconds, 60), 0)}m`
+			: `${Num.round(Num.divideUnsafe(seconds, 3600), 0)}h`
 
 const STATUS_TEXT = {
 	receiving: "receiving",
@@ -55,7 +55,10 @@ export const freshnessRow = (
 	const probeMs =
 		probe !== undefined && probe.count > 0 ? parseWarehouseDateTime(probe.lastSeen) : Number.NaN
 	if (probe !== undefined && Number.isFinite(probeMs)) {
-		const lagSeconds = Math.max(0, Math.round((endMs - probeMs) / 1000))
+		const lagSeconds = Num.ReducerMax.combine(
+			0,
+			Num.round(Num.divideUnsafe(Num.subtract(endMs, probeMs), 1000), 0),
+		)
 		return {
 			signal,
 			status: lagSeconds <= RECEIVING_MAX_LAG_SECONDS ? "receiving" : "delayed",
@@ -83,7 +86,9 @@ export function registerIngestFreshnessTool(server: McpToolRegistrar) {
 		handler: Effect.fn("McpTool.ingestFreshness")(function* (params) {
 			const { st, et } = yield* WINDOW.resolve(params, TOOL)
 			const endMs = parseWarehouseDateTime(et)
-			const probeStart = warehouseDateTime(Math.max(parseWarehouseDateTime(st), endMs - PROBE_MS))
+			const probeStart = warehouseDateTime(
+				Num.ReducerMax.combine(parseWarehouseDateTime(st), Num.subtract(endMs, PROBE_MS)),
+			)
 			const tenant = yield* CurrentMcpTenant
 			yield* Effect.annotateCurrentSpan({ orgId: tenant.orgId })
 

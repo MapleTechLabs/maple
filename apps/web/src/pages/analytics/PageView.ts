@@ -13,7 +13,7 @@ import { Icon } from "@maple/views/kit/Icon"
 import { HStack } from "@maple/views/kit/Stack"
 import { StatusDot } from "@maple/views/kit/StatusDot"
 import { TextLinkButton } from "@maple/views/kit/TextLink"
-import { Array as Arr, Option } from "effect"
+import { Number as Num, Array as Arr, Option } from "effect"
 import * as AsyncData from "@maple/views/data/async-data"
 import { activeFilterChips } from "./model/filters"
 import { PRESET_VALUES, type PresetValue } from "../../kit/time-controls"
@@ -40,7 +40,7 @@ const LiveBadge = (h: H, model: Model) => {
 	if (live === undefined) return null
 	const isIdentified = live.visitors > 0
 	const count = isIdentified ? live.visitors : live.sessions
-	const minutes = Math.max(1, Math.round(live.windowSeconds / 60))
+	const minutes = Num.ReducerMax.combine(1, Num.round(Num.divideUnsafe(live.windowSeconds, 60), 0))
 	const noun = pluralize(count, isIdentified ? "visitor" : "session")
 	return h.span
 		.attrs({

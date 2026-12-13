@@ -1,4 +1,4 @@
-import { Array as Arr } from "effect"
+import { Number as Num, DateTime, Array as Arr } from "effect"
 /**
  * Stub buckets for LiveLogsVolumeChart. 60 five-minute buckets ending now,
  * with severity-stacked counts. The shape tells a story: quiet baseline →
@@ -14,27 +14,49 @@ export type LogBucket = {
 }
 
 const NOW = Date.UTC(2026, 4, 3, 12, 0, 0) // 2026-05-03T12:00 UTC, deterministic
-const BUCKET_MS = 5 * 60 * 1000
+const BUCKET_MS = Num.multiply(Num.multiply(5, 60), 1000)
 const COUNT = 60
 
 function pseudoRandom(seed: number): number {
-	const x = Math.sin(seed * 9301 + 49297) * 233280
-	return x - Math.floor(x)
+	const x = Num.multiply(Math.sin(Num.sum(Num.multiply(seed, 9301), 49297)), 233280)
+	return Num.subtract(x, Math.floor(x))
 }
 
 function generateBuckets(): LogBucket[] {
 	const out: LogBucket[] = []
-	for (let i = 0; i < COUNT; i++) {
-		const t = new Date(NOW - (COUNT - 1 - i) * BUCKET_MS)
-		const noise = pseudoRandom(i + 1)
-
-		const info = Math.round(140 + noise * 50 + (i > 38 && i < 46 ? 30 : 0))
-		const debug = Math.round(45 + noise * 18)
-		const warn = Math.round(
-			6 + noise * 4 + (i >= 38 && i <= 46 ? Math.max(0, 70 - Math.abs(42 - i) * 14) : 0),
+	for (let i = 0; i < COUNT; i = Num.increment(i)) {
+		const t = DateTime.toDateUtc(
+			DateTime.makeUnsafe(
+				Num.subtract(NOW, Num.multiply(Num.subtract(Num.decrement(COUNT), i), BUCKET_MS)),
+			),
 		)
-		const error = Math.round(
-			i >= 48 && i <= 52 ? Math.max(0, 22 - Math.abs(50 - i) * 6) + noise * 3 : noise * 2,
+		const noise = pseudoRandom(Num.increment(i))
+
+		const info = Num.round(Num.sum(Num.sum(140, Num.multiply(noise, 50)), i > 38 && i < 46 ? 30 : 0), 0)
+		const debug = Num.round(Num.sum(45, Num.multiply(noise, 18)), 0)
+		const warn = Num.round(
+			Num.sum(
+				Num.sum(6, Num.multiply(noise, 4)),
+				i >= 38 && i <= 46
+					? Num.ReducerMax.combine(
+							0,
+							Num.subtract(70, Num.multiply(Math.abs(Num.subtract(42, i)), 14)),
+						)
+					: 0,
+			),
+			0,
+		)
+		const error = Num.round(
+			i >= 48 && i <= 52
+				? Num.sum(
+						Num.ReducerMax.combine(
+							0,
+							Num.subtract(22, Num.multiply(Math.abs(Num.subtract(50, i)), 6)),
+						),
+						Num.multiply(noise, 3),
+					)
+				: Num.multiply(noise, 2),
+			0,
 		)
 
 		out.push({
@@ -51,11 +73,13 @@ function generateBuckets(): LogBucket[] {
 export const stubBuckets = generateBuckets()
 
 export function totalCount(buckets: LogBucket[]): number {
-	return Arr.reduce(buckets, 0, (sum, b) => sum + b.INFO + b.DEBUG + b.WARN + b.ERROR)
+	return Arr.reduce(buckets, 0, (sum, b) =>
+		Num.sum(Num.sum(Num.sum(Num.sum(sum, b.INFO), b.DEBUG), b.WARN), b.ERROR),
+	)
 }
 
 export function formatNumber(num: number): string {
-	if (num >= 1_000_000) return `${(num / 1_000_000).toFixed(1)}M`
-	if (num >= 1_000) return `${(num / 1_000).toFixed(1)}K`
+	if (num >= 1_000_000) return `${Num.divideUnsafe(num, 1_000_000).toFixed(1)}M`
+	if (num >= 1_000) return `${Num.divideUnsafe(num, 1_000).toFixed(1)}K`
 	return num.toLocaleString()
 }

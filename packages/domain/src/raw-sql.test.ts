@@ -1,4 +1,4 @@
-import { Schema, Array as Arr, String as Str } from "effect"
+import { DateTime, Schema, Array as Arr, String as Str } from "effect"
 import { describe, expect, it } from "vitest"
 import {
 	dashboardTimeBoundIssue,
@@ -851,9 +851,9 @@ describe("peelOuterParens nesting bound", () => {
 	it("stays fast on deeply nested parentheses near MAX_RAW_SQL_LENGTH", () => {
 		const depth = 6_000
 		const deep = `${Str.repeat(depth)("(")}SELECT count() FROM traces WHERE $__orgFilter${Str.repeat(depth)(")")}`
-		const startedAt = Date.now()
+		const startedAt = DateTime.nowUnsafe().epochMilliseconds
 		const issue = rawSqlIssue(deep)
-		const elapsedMs = Date.now() - startedAt
+		const elapsedMs = DateTime.nowUnsafe().epochMilliseconds - startedAt
 		expect(elapsedMs).toBeLessThan(2_000)
 		expect(issue).not.toBeNull()
 	})
@@ -861,9 +861,9 @@ describe("peelOuterParens nesting bound", () => {
 	it("stays fast and accepts deeply parenthesized scalar projections", () => {
 		const depth = 4_000
 		const deepScalar = `SELECT ${Str.repeat(depth)("(")}1${Str.repeat(depth)(")")} FROM traces WHERE $__orgFilter`
-		const startedAt = Date.now()
+		const startedAt = DateTime.nowUnsafe().epochMilliseconds
 		const issue = rawSqlIssue(deepScalar)
-		const elapsedMs = Date.now() - startedAt
+		const elapsedMs = DateTime.nowUnsafe().epochMilliseconds - startedAt
 		expect(elapsedMs).toBeLessThan(2_000)
 		expect(issue).toBeNull()
 	})
@@ -911,9 +911,9 @@ describe("peelOuterParens nesting bound", () => {
 	it("stays fast on repeated $__orgFilter AND CASE clauses near MAX_RAW_SQL_LENGTH", () => {
 		const clause = "$__orgFilter AND CASE WHEN 1 THEN 1 ELSE 0 END = 1"
 		const repeated = `SELECT count() FROM traces WHERE ${Arr.join(Arr.replicate(clause, 500), " AND ")}`
-		const startedAt = Date.now()
+		const startedAt = DateTime.nowUnsafe().epochMilliseconds
 		const issue = rawSqlIssue(repeated)
-		const elapsedMs = Date.now() - startedAt
+		const elapsedMs = DateTime.nowUnsafe().epochMilliseconds - startedAt
 		expect(elapsedMs).toBeLessThan(2_000)
 		expect(issue).toBeNull()
 	})

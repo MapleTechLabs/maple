@@ -11,7 +11,7 @@ import {
 } from "@maple/domain/http"
 import * as PG from "@maple-dev/effect-orm/postgres"
 import { AiTriageSettings, type AiTriageSettingsRow } from "@maple/db/tables"
-import { Clock, Context, Effect, Layer, Schema } from "effect"
+import { DateTime, Clock, Context, Effect, Layer, Schema } from "effect"
 import { Database } from "@maple/backend/platform/DatabaseLive"
 import { makeDbExecute, makePersistenceErrorMapper } from "@maple/backend/platform/db-execute"
 import {
@@ -98,9 +98,13 @@ export class AiTriageService extends Context.Service<AiTriageService, AiTriageSe
 					priorityPaused: priority.kind === "exceeded",
 					pausedDimension: paused?.dimension ?? null,
 					resumesAt:
-						paused === null ? null : decodeIsoSync(new Date(paused.retryableAtMs).toISOString()),
+						paused === null
+							? null
+							: decodeIsoSync(DateTime.formatIso(DateTime.makeUnsafe(paused.retryableAtMs))),
 					updatedAt:
-						row === undefined ? null : decodeIsoSync(new Date(row.updatedAt).toISOString()),
+						row === undefined
+							? null
+							: decodeIsoSync(DateTime.formatIso(DateTime.makeUnsafe(row.updatedAt))),
 					updatedBy: row?.updatedBy ?? null,
 				})
 			}

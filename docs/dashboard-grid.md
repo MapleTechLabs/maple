@@ -43,12 +43,12 @@ resize and keyboard rearranging. It replaced react-grid-layout 2.3.0 (and its `r
 
 ## Tests
 
-| Layer                                                                                              | Where                                                 | Run                                                                |
-| -------------------------------------------------------------------------------------------------- | ----------------------------------------------------- | ------------------------------------------------------------------ |
-| Engine invariants (fast-check): no overlaps, in bounds, packed, idempotent, identity kept, settles | `lib/grid-engine/test/properties.test.ts`             | `bun run --cwd lib/grid-engine test`                               |
-| Frozen react-grid-layout answers                                                                   | `lib/grid-engine/test/golden.test.ts`                 | same                                                               |
-| Geometry by hand and round-trip                                                                    | `lib/grid-engine/test/geometry.test.ts`               | same                                                               |
-| Dashboard view: grid, narrow tiers, sections, share, history (Story tests)                         | `apps/web/src/native/pages/dashboards/view/*.test.ts` | `bunx vitest run src/native/pages/dashboards/view` (in `apps/web`) |
+| Layer                                                                                                     | Where                                                 | Run                                                                |
+| --------------------------------------------------------------------------------------------------------- | ----------------------------------------------------- | ------------------------------------------------------------------ |
+| Engine invariants (Effect Arbitrary) · no overlaps, in bounds, packed, idempotent, identity kept, settles | `lib/grid-engine/test/properties.test.ts`             | `bun run --cwd lib/grid-engine test`                               |
+| Frozen react-grid-layout answers                                                                          | `lib/grid-engine/test/golden.test.ts`                 | same                                                               |
+| Geometry by hand and round-trip                                                                           | `lib/grid-engine/test/geometry.test.ts`               | same                                                               |
+| Dashboard view: grid, narrow tiers, sections, share, history (Story tests)                                | `apps/web/src/native/pages/dashboards/view/*.test.ts` | `bunx vitest run src/native/pages/dashboards/view` (in `apps/web`) |
 
 ## Benchmark
 

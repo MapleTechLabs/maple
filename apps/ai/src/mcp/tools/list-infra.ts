@@ -1,4 +1,4 @@
-import { Effect, Option, Schema, Array as Arr, String as Str } from "effect"
+import { Number as Num, Effect, Option, Schema, Array as Arr, String as Str } from "effect"
 import type { InfraEntityRow, InfraKindSection } from "@maple/domain/mcp-outputs"
 import { McpInvalidInputError, type McpToolRegistrar } from "./types"
 import { warehouseToMcpHandlers } from "../lib/map-warehouse-error"
@@ -225,7 +225,9 @@ export function registerListInfraTool(server: McpToolRegistrar) {
 							? []
 							: yield* infraPresence(window)
 					const limit =
-						params.kind === undefined ? Math.min(params.limit, OVERVIEW_ROWS) : params.limit
+						params.kind === undefined
+							? Num.ReducerMin.combine(params.limit, OVERVIEW_ROWS)
+							: params.limit
 					const collectorKinds =
 						params.kind === undefined
 							? Arr.filter(collectorReporting, supports(filters))
@@ -258,7 +260,7 @@ export function registerListInfraTool(server: McpToolRegistrar) {
 			).pipe(Effect.catchTags(warehouseToMcpHandlers(TOOL)))
 			yield* Effect.annotateCurrentSpan(
 				"result.rowCount",
-				Arr.reduce(sections, 0, (sum, section) => sum + section.rows.length),
+				Arr.reduce(sections, 0, (sum, section) => Num.sum(sum, section.rows.length)),
 			)
 
 			return {

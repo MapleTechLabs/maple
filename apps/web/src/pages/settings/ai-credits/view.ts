@@ -31,7 +31,7 @@ import {
 } from "@maple/views/kit/Table"
 import { TextLink } from "@maple/views/kit/TextLink"
 import { Typography } from "@maple/views/kit/Typography"
-import { Array as Arr, Number as Num, Option, String as Str } from "effect"
+import { DateTime, Array as Arr, Number as Num, Option, String as Str } from "effect"
 import { formatCredits } from "../../../kit/billing/usage"
 import { SectionHeading } from "../../../kit/SectionHeading"
 import { StatRail, StatRailItem, StatRailLoading } from "../../../kit/StatRail"
@@ -63,7 +63,7 @@ const REPEATED_REVIEWS = 4
 export const modelLabel = (model: string): string =>
 	Option.match(Str.indexOf("/")(model), {
 		onNone: () => model,
-		onSome: (slash) => Str.slice(slash + 1)(model),
+		onSome: (slash) => Str.slice(Num.increment(slash))(model),
 	})
 
 const shareBar = <M>(h: Html.H<M>, value: number, total: number, color: string) =>
@@ -106,7 +106,7 @@ const totalsRail = <M>(h: Html.H<M>, usage: AiCreditUsageResponse, total: number
 	const spentTile = StatRailItem(h, {
 		eyebrow: "Spent this cycle",
 		value: formatCredits(total),
-		subline: `Since ${formatDateInTimezone(new Date(usage.cycleStartMs), { timeZone, withYear: false })}`,
+		subline: `Since ${formatDateInTimezone(DateTime.toDateUtc(DateTime.makeUnsafe(usage.cycleStartMs)), { timeZone, withYear: false })}`,
 	})
 	if (review === null) {
 		const top = usage.bySource[0]
@@ -119,7 +119,7 @@ const totalsRail = <M>(h: Html.H<M>, usage: AiCreditUsageResponse, total: number
 			}),
 		)
 	}
-	const priced = review.reviews - review.unpricedReviews
+	const priced = Num.subtract(review.reviews, review.unpricedReviews)
 	return StatRail(h, { columns: 4 }).children(
 		spentTile,
 		StatRailItem(h, {
@@ -129,7 +129,7 @@ const totalsRail = <M>(h: Html.H<M>, usage: AiCreditUsageResponse, total: number
 		}),
 		StatRailItem(h, {
 			eyebrow: "Per review",
-			value: priced > 0 ? formatCredits(review.credits / priced) : "Not yet known",
+			value: priced > 0 ? formatCredits(Num.divideUnsafe(review.credits, priced)) : "Not yet known",
 			subline: `${formatCredits(review.credits)} in all`,
 		}),
 		StatRailItem(h, {
@@ -201,7 +201,7 @@ const UNATTRIBUTED = "Unattributed"
 
 const modelsTable = <M>(h: Html.H<M>, usage: AiCreditUsageResponse, total: number) => {
 	const named = Num.sumAll(Arr.map(usage.byModel, (entry) => entry.credits))
-	const rest = total - named
+	const rest = Num.subtract(total, named)
 	const rows = rest >= 0.005 ? [...usage.byModel, { model: UNATTRIBUTED, credits: rest }] : usage.byModel
 	return tableSection(
 		h,

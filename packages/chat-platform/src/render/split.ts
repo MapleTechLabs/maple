@@ -10,7 +10,7 @@
  * that spans a cut is closed at the end of one message and reopened at the top of the next.
  */
 import { MAX_APPROVAL_OUTCOME_CHARS, type ChatBlock } from "./blocks"
-import { Array as Arr, String as Str } from "effect"
+import { Number as Num, Array as Arr, String as Str } from "effect"
 
 export const splitBlocks = (
 	blocks: ReadonlyArray<ChatBlock>,
@@ -29,9 +29,9 @@ export const splitBlocks = (
 
 	for (const block of blocks) {
 		const weight = blockWeight(block)
-		if (weight <= maxChars - used) {
+		if (weight <= Num.subtract(maxChars, used)) {
 			open().push(block)
-			used += weight
+			used = Num.sum(used, weight)
 			continue
 		}
 		// A block that does not fit starts a message of its own rather than filling the tail of this
@@ -39,7 +39,7 @@ export const splitBlocks = (
 		if (open().length > 0) next()
 		if (block.kind !== "prose") {
 			open().push(block)
-			used += weight
+			used = Num.sum(used, weight)
 			continue
 		}
 		for (const chunk of cutMarkdown(block.markdown, maxChars)) {
@@ -64,36 +64,37 @@ const blockWeight = (block: ChatBlock): number => {
 		case "prose":
 			return block.markdown.length
 		case "chart":
-			return (block.title?.length ?? 0) + block.summary.length + (block.imageUrl?.length ?? 0)
+			return Num.sum(
+				Num.sum(block.title?.length ?? 0, block.summary.length),
+				block.imageUrl?.length ?? 0,
+			)
 		case "entity":
-			return block.label.length + (block.detail?.length ?? 0) + (block.url?.length ?? 0)
+			return Num.sum(Num.sum(block.label.length, block.detail?.length ?? 0), block.url?.length ?? 0)
 		case "activity":
-			return Arr.reduce(
-				block.tools,
-				0,
-				(total, tool) => total + tool.label.length + (tool.detail?.length ?? 0),
+			return Arr.reduce(block.tools, 0, (total, tool) =>
+				Num.sum(Num.sum(total, tool.label.length), tool.detail?.length ?? 0),
 			)
 		case "approval":
 			// Charged for an outcome it may not have yet, so that deciding a proposal cannot move its
 			// block into a different message from the one whose controls were clicked — which is the
 			// message the settling edit addresses.
-			return (
-				block.toolName.length + block.summary.length + block.token.length + MAX_APPROVAL_OUTCOME_CHARS
+			return Num.sum(
+				Num.sum(Num.sum(block.toolName.length, block.summary.length), block.token.length),
+				MAX_APPROVAL_OUTCOME_CHARS,
 			)
 		case "notice":
 			return block.text.length
 		case "page":
 			return block.fallback.length
 		case "alert":
-			return (
-				block.title.length +
-				block.summary.length +
-				Arr.reduce(
-					block.fields,
-					0,
-					(total, field) => total + field.label.length + field.value.length,
-				) +
-				Arr.reduce(block.footer, 0, (total, part) => total + part.length)
+			return Num.sum(
+				Num.sum(
+					Num.sum(block.title.length, block.summary.length),
+					Arr.reduce(block.fields, 0, (total, field) =>
+						Num.sum(Num.sum(total, field.label.length), field.value.length),
+					),
+				),
+				Arr.reduce(block.footer, 0, (total, part) => Num.sum(total, part.length)),
 			)
 	}
 }
@@ -116,9 +117,9 @@ export const cutMarkdown = (markdown: string, maxChars: number): Array<string> =
 	/** The opener of the fence held open across a cut, so the next chunk can reopen it. */
 	let fence: string | null = null
 
-	const budget = () => (fence === null ? maxChars : maxChars - FENCE_CLOSE_COST)
+	const budget = () => (fence === null ? maxChars : Num.subtract(maxChars, FENCE_CLOSE_COST))
 	const add = (line: string) => {
-		length += current.length === 0 ? line.length : line.length + 1
+		length = Num.sum(length, current.length === 0 ? line.length : Num.increment(line.length))
 		current.push(line)
 		empty = false
 	}
@@ -138,15 +139,15 @@ export const cutMarkdown = (markdown: string, maxChars: number): Array<string> =
 		// It cannot count as open any EARLIER either: a cut forced by this very line must close the
 		// outgoing chunk only if that chunk was already inside a fence.
 		const opens = fence === null && isFence(line)
-		const lineBudget = opens ? maxChars - FENCE_CLOSE_COST : budget()
+		const lineBudget = opens ? Num.subtract(maxChars, FENCE_CLOSE_COST) : budget()
 		const pack = (piece: string) => {
 			add(piece)
 			if (opens) fence = reopener(line)
 		}
 		let rest = line
 		for (;;) {
-			const needed = current.length === 0 ? rest.length : rest.length + 1
-			if (needed <= lineBudget - length) {
+			const needed = current.length === 0 ? rest.length : Num.increment(rest.length)
+			if (needed <= Num.subtract(lineBudget, length)) {
 				pack(rest)
 				break
 			}
@@ -159,7 +160,10 @@ export const cutMarkdown = (markdown: string, maxChars: number): Array<string> =
 			}
 			// At least one character, always: a budget small enough to leave no room would otherwise
 			// slice from the tail and repeat the line instead of advancing through it.
-			const room = Math.max(lineBudget - length - (current.length === 0 ? 0 : 1), 1)
+			const room = Num.ReducerMax.combine(
+				Num.subtract(Num.subtract(lineBudget, length), current.length === 0 ? 0 : 1),
+				1,
+			)
 			pack(Str.slice(0, room)(rest))
 			rest = Str.slice(room)(rest)
 			flush()

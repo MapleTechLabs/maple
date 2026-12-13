@@ -5,7 +5,7 @@ import {
 	type AlertSeverity,
 } from "@maple/domain/http/alerts"
 import type { ChartBreachSide } from "@maple/domain/http/share-chart"
-import { Array as Arr, Option } from "effect"
+import { Number as Num, Array as Arr, Option } from "effect"
 
 /**
  * Severity tiers: one rule, a warning and a critical threshold, each with an
@@ -88,10 +88,10 @@ export const encodeTick = (levels: ReadonlyArray<AlertTierLevel>): number =>
 const tierStatusAt = (code: number, severity: AlertSeverity): AlertTierStatus =>
 	CODE_STATUS[(code >> shiftOf(severity)) & 0b11] ?? "clear"
 
-const shiftOf = (severity: AlertSeverity) => (ALERT_SEVERITY_RANK[severity] - 1) * 2
+const shiftOf = (severity: AlertSeverity) => Num.multiply(Num.decrement(ALERT_SEVERITY_RANK[severity]), 2)
 
 const historyLength = (policy: TieredHysteresisPolicy) =>
-	Math.max(policy.breachWindow, policy.breachesToOpen, policy.healthyToResolve)
+	Num.ReducerMax.combineAll([policy.breachWindow, policy.breachesToOpen, policy.healthyToResolve])
 
 /**
  * Append a tick, keeping only what the policy can still read. A steady rule
@@ -107,7 +107,10 @@ export const appendTick = (
 const trailingRun = (history: ReadonlyArray<number>, matches: (code: number) => boolean): number =>
 	Option.match(
 		Arr.findLastIndex(history, (code) => !matches(code)),
-		{ onNone: () => history.length, onSome: (index) => history.length - 1 - index },
+		{
+			onNone: () => history.length,
+			onSome: (index) => Num.subtract(Num.decrement(history.length), index),
+		},
 	)
 
 const anyBreach = (code: number) =>
@@ -126,7 +129,9 @@ export const resolveActiveSeverity = (
 	const newest = Arr.last(history)
 	const recent = history.slice(-policy.breachWindow)
 	const currentRank = current === null ? 0 : ALERT_SEVERITY_RANK[current]
-	const ordered = [...severities].sort((a, b) => ALERT_SEVERITY_RANK[b] - ALERT_SEVERITY_RANK[a])
+	const ordered = [...severities].sort((a, b) =>
+		Num.subtract(ALERT_SEVERITY_RANK[b], ALERT_SEVERITY_RANK[a]),
+	)
 	for (const severity of ordered) {
 		const breaches = Arr.filter(recent, (code) => tierStatusAt(code, severity) === "breach").length
 		const newestBreaches = Option.exists(newest, (code) => tierStatusAt(code, severity) === "breach")
@@ -148,26 +153,9 @@ export const countersFromHistory = (
 	history: ReadonlyArray<number>,
 	policy: TieredHysteresisPolicy,
 ): { readonly consecutiveBreaches: number; readonly consecutiveHealthy: number } => ({
-	consecutiveBreaches: Math.min(trailingRun(history, anyBreach), policy.breachesToOpen),
-	consecutiveHealthy: Math.min(trailingRun(history, allClear), policy.healthyToResolve),
+	consecutiveBreaches: Num.ReducerMin.combine(trailingRun(history, anyBreach), policy.breachesToOpen),
+	consecutiveHealthy: Num.ReducerMin.combine(trailingRun(history, allClear), policy.healthyToResolve),
 })
-
-/**
- * A history for a state row written before histories existed. The counters
- * are trailing runs, at most one of them non-zero, so they replay exactly.
- */
-export const seedHistory = (
-	counters: { readonly consecutiveBreaches: number; readonly consecutiveHealthy: number },
-	severity: AlertSeverity,
-	policy: TieredHysteresisPolicy,
-): ReadonlyArray<number> => {
-	const breach = encodeTick([{ severity, status: "breach" }])
-	const ticks = [
-		...Array.from({ length: counters.consecutiveHealthy }, () => 0),
-		...Array.from({ length: counters.consecutiveBreaches }, () => breach),
-	]
-	return ticks.slice(-historyLength(policy))
-}
 
 /**
  * The tier a severity reads from: its own, else the lowest one (a rule edited

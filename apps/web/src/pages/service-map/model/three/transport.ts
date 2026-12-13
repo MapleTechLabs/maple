@@ -4,7 +4,7 @@ import type { BeltStyle, FactoryLink } from "./factory-routing"
 import * as THREE from "three"
 import { type Child, group, inkBox, inkLines, inkSolid, type Scope, shadeFaces } from "./kit"
 import { factoryMotion } from "./motion"
-import { Array as Arr } from "effect"
+import { Number as Num, Array as Arr } from "effect"
 import { codeUnitAt } from "@maple/strings"
 
 /** A canvas texture built once per scope under `key`. */
@@ -42,9 +42,9 @@ function parcelTexture(scope: Scope, palette: InkPalette, mail: boolean) {
 				context.fillStyle = mail ? (palette.gifts[0] ?? palette.trunk) : palette.trunk
 				context.fillRect(x, 0, 8, 64)
 				context.fillStyle = palette.kraft
-				context.fillRect(x + 1, 0, 2, 64)
+				context.fillRect(Num.increment(x), 0, 2, 64)
 				context.fillStyle = palette.tape
-				for (const y of [7, 53]) context.fillRect(x + 3, y, 3, 3)
+				for (const y of [7, 53]) context.fillRect(Num.sum(x, 3), y, 3, 3)
 			}
 			// Paper waybill and red seal on every crate.
 			context.fillStyle = palette.tape
@@ -73,12 +73,17 @@ function parcelGeometry(size: readonly [number, number, number], phases: Float32
 /** A tapered octagonal sap bucket, flat-shaded per facet like the tanks. Its
  * groups stay: 0 is the staved side, 1 and 2 the sap surface and base. */
 function bucketGeometry(size: number, phases: Float32Array) {
-	const height = size * 0.9
-	const bucket = new THREE.CylinderGeometry(size * 0.5, size * 0.4, height, 8).toNonIndexed()
+	const height = Num.multiply(size, 0.9)
+	const bucket = new THREE.CylinderGeometry(
+		Num.multiply(size, 0.5),
+		Num.multiply(size, 0.4),
+		height,
+		8,
+	).toNonIndexed()
 	bucket.computeVertexNormals()
 	bucket.setAttribute("factoryPhase", new THREE.InstancedBufferAttribute(phases, 1))
 	// Motion lifts parcels by half the crate size; sit the shorter bucket on the deck.
-	return shadeFaces(bucket.translate(0, (height - size) / 2, 0))
+	return shadeFaces(bucket.translate(0, Num.divideUnsafe(Num.subtract(height, size), 2), 0))
 }
 
 /** Eight staves with two iron hoops, wrapped once around the bucket. */
@@ -88,7 +93,7 @@ function bucketTexture(scope: Scope, palette: InkPalette) {
 			context.fillStyle = palette.stone
 			context.fillRect(0, 0, 128, 32)
 			context.fillStyle = palette.ink
-			for (let x = 0; x < 128; x += 16) context.fillRect(x, 0, 1.5, 32)
+			for (let x = 0; x < 128; x = Num.sum(x, 16)) context.fillRect(x, 0, 1.5, 32)
 			for (const y of [5, 23]) context.fillRect(0, y, 128, 3)
 			context.fillRect(0, 0, 128, 2)
 			context.fillRect(0, 30, 128, 2)
@@ -105,7 +110,13 @@ function logTextures(scope: Scope, palette: InkPalette) {
 			context.fillStyle = palette.trunk
 			context.fillRect(0, 0, 128, 32)
 			context.fillStyle = palette.ink
-			for (let x = 4; x < 128; x += 11) context.fillRect(x, 3 + (x % 7), 1.5, 22 - (x % 5))
+			for (let x = 4; x < 128; x = Num.sum(x, 11))
+				context.fillRect(
+					x,
+					Num.sum(3, Num.remainder(x, 7)),
+					1.5,
+					Num.subtract(22, Num.remainder(x, 5)),
+				)
 			context.fillRect(0, 0, 128, 2.5)
 			context.fillRect(0, 29.5, 128, 2.5)
 		}),
@@ -123,7 +134,7 @@ function logTextures(scope: Scope, palette: InkPalette) {
 			] as const) {
 				context.lineWidth = width
 				context.beginPath()
-				context.arc(32, 32, radius, 0, Math.PI * 2)
+				context.arc(32, 32, radius, 0, Num.multiply(Math.PI, 2))
 				context.stroke()
 			}
 		}),
@@ -134,10 +145,10 @@ function logTextures(scope: Scope, palette: InkPalette) {
 /** A log rolling crosswise on the belt: its axis runs across the deck (local x),
  * and it rests on the deck although the motion shader lifts every cargo by `lift`. */
 function logGeometry(size: number, lift: number, phases: Float32Array) {
-	const radius = size * 0.34
-	const log = new THREE.CylinderGeometry(radius, radius, size * 1.45, 10)
-	log.rotateZ(Math.PI / 2)
-	log.translate(0, radius - lift, 0)
+	const radius = Num.multiply(size, 0.34)
+	const log = new THREE.CylinderGeometry(radius, radius, Num.multiply(size, 1.45), 10)
+	log.rotateZ(Num.divideUnsafe(Math.PI, 2))
+	log.translate(0, Num.subtract(radius, lift), 0)
 	shadeFaces(log)
 	log.setAttribute("factoryPhase", new THREE.InstancedBufferAttribute(phases, 1))
 	return log
@@ -146,8 +157,11 @@ function logGeometry(size: number, lift: number, phases: Float32Array) {
 /** Cargo per belt: denser on longer and busier belts, so traffic reads as a
  * working line rather than a few boxes. */
 export function cargoCount(length: number, callsPerSecond: number) {
-	const busy = THREE.MathUtils.clamp(Math.log10(callsPerSecond + 1) / 3, 0, 1)
-	return Math.round(THREE.MathUtils.clamp(length * (0.31 + busy * 0.54), 1, 38))
+	const busy = THREE.MathUtils.clamp(Num.divideUnsafe(Math.log10(Num.increment(callsPerSecond)), 3), 0, 1)
+	return Num.round(
+		THREE.MathUtils.clamp(Num.multiply(length, Num.sum(0.31, Num.multiply(busy, 0.54))), 1, 38),
+		0,
+	)
 }
 
 function instanced(
@@ -164,16 +178,16 @@ function instanced(
  * Give spare slots to the stream furthest behind its share of the flow. */
 export function cargoSlots(cargo: TransportProps["cargo"], phases: Float32Array) {
 	const streams = Arr.map(cargo, ([style, rate]) => ({ style, rate, credit: 0, slots: [] as number[] }))
-	const total = Arr.reduce(streams, 0, (n, stream) => n + stream.rate)
+	const total = Arr.reduce(streams, 0, (n, stream) => Num.sum(n, stream.rate))
 	for (const phase of phases) {
 		let next = streams[0]
 		if (!next) break
 		for (const stream of streams) {
-			stream.credit += stream.rate
+			stream.credit = Num.sum(stream.credit, stream.rate)
 			if (stream.credit > next.credit) next = stream
 		}
 		next.slots.push(phase)
-		next.credit -= total
+		next.credit = Num.subtract(next.credit, total)
 	}
 	return Arr.filter(streams, (stream) => stream.slots.length > 0)
 }
@@ -186,9 +200,9 @@ function parcels(
 	seed: number,
 ) {
 	const length = link.curve.getLength()
-	const capacity = Math.max(1, Math.floor(length / (size * 1.95)))
-	const count = Math.min(capacity, cargoCount(length, link.edge.callsPerSecond))
-	const motion = factoryMotion(scope, link, count, distance, size / 2, span, seed)
+	const capacity = Num.ReducerMax.combine(1, Math.floor(Num.divideUnsafe(length, Num.multiply(size, 1.95))))
+	const count = Num.ReducerMin.combine(capacity, cargoCount(length, link.edge.callsPerSecond))
+	const motion = factoryMotion(scope, link, count, distance, Num.divideUnsafe(size, 2), span, seed)
 	return Arr.map(cargoSlots(cargo, motion.phases), ({ style, slots }) =>
 		cargoMesh(scope, palette, style, size, new Float32Array(slots), motion.material),
 	)
@@ -208,7 +222,7 @@ function cargoMesh(
 	if (style === "freight") {
 		const [bark, grain] = logTextures(scope, palette)
 		return instanced(
-			logGeometry(size, size / 2, phases),
+			logGeometry(size, Num.divideUnsafe(size, 2), phases),
 			[paint({ map: bark }), paint({ map: grain }), paint({ map: grain })],
 			count,
 		)
@@ -225,18 +239,19 @@ function cargoMesh(
 		)
 	}
 	const mail = style === "post"
-	const box = parcelGeometry([size, mail ? size * 0.54 : size, size], phases)
-	if (mail) box.translate(0, -size * 0.23, 0)
+	const box = parcelGeometry([size, mail ? Num.multiply(size, 0.54) : size, size], phases)
+	if (mail) box.translate(0, Num.multiply(-size, 0.23), 0)
 	return instanced(box, paint({ map: parcelTexture(scope, palette, mail) }), count)
 }
 
 /** A level, straight 1.2 unit stretch of belt, if the route has one. */
 function straightStretch(curve: THREE.Curve<THREE.Vector3>) {
-	const span = 1.2 / curve.getLength()
+	const span = Num.divideUnsafe(1.2, curve.getLength())
 	for (const t of [0.3, 0.7, 0.2, 0.8]) {
-		if (t - span / 2 < 0.05 || t + span / 2 > 0.95) continue
-		const a = curve.getTangentAt(t - span / 2),
-			b = curve.getTangentAt(t + span / 2)
+		if (Num.subtract(t, Num.divideUnsafe(span, 2)) < 0.05 || Num.sum(t, Num.divideUnsafe(span, 2)) > 0.95)
+			continue
+		const a = curve.getTangentAt(Num.subtract(t, Num.divideUnsafe(span, 2))),
+			b = curve.getTangentAt(Num.sum(t, Num.divideUnsafe(span, 2)))
 		if (a.dot(b) > 0.999 && Math.abs(a.y) < 0.01) return { point: curve.getPointAt(t), tangent: a }
 	}
 	return null
@@ -254,27 +269,34 @@ function coveredSpan(
 ): Child {
 	const stretch = straightStretch(curve)
 	if (!stretch) return null
-	const r = (width + 0.24) / Math.sqrt(3)
-	const prism = new THREE.CylinderGeometry(r, r, 1.2, 3, 1, false, Math.PI / 2)
-		.rotateZ(Math.PI / 2)
+	const r = Num.divideUnsafe(Num.sum(width, 0.24), Math.sqrt(3))
+	const prism = new THREE.CylinderGeometry(r, r, 1.2, 3, 1, false, Num.divideUnsafe(Math.PI, 2))
+		.rotateZ(Num.divideUnsafe(Math.PI, 2))
 		.scale(1, 0.6, 1)
 	const { point, tangent } = stretch
 	const eave = 0.55
-	const base = -0.3 * r,
-		ridge = 0.6 * r,
-		half = (r * Math.sqrt(3)) / 2
-	const lift = eave - base
-	const z = width / 2 + 0.04
+	const base = Num.multiply(-0.3, r),
+		ridge = Num.multiply(0.6, r),
+		half = Num.divideUnsafe(Num.multiply(r, Math.sqrt(3)), 2)
+	const lift = Num.subtract(eave, base)
+	const z = Num.sum(Num.divideUnsafe(width, 2), 0.04)
 	const posts = Arr.flatMap([-0.5, 0.5], (x) => Arr.flatMap([-z, z], (side) => [x, 0, side, x, eave, side]))
-	const shingles = Arr.flatMap([1 / 3, 2 / 3], (f) =>
+	const shingles = Arr.flatMap([Num.divideUnsafe(1, 3), Num.divideUnsafe(2, 3)], (f) =>
 		Arr.flatMap([-1, 1], (side) => {
-			const y = lift + base + (ridge - base) * f
-			return [-0.6, y, side * half * (1 - f), 0.6, y, side * half * (1 - f)]
+			const y = Num.sum(Num.sum(lift, base), Num.multiply(Num.subtract(ridge, base), f))
+			return [
+				-0.6,
+				y,
+				Num.multiply(Num.multiply(side, half), Num.subtract(1, f)),
+				0.6,
+				y,
+				Num.multiply(Num.multiply(side, half), Num.subtract(1, f)),
+			]
 		}),
 	)
 	return group(
 		{
-			position: [point.x, point.y + 0.004, point.z],
+			position: [point.x, Num.sum(point.y, 0.004), point.z],
 			rotation: [0, Math.atan2(-tangent.z, tangent.x), 0],
 		},
 		[
@@ -306,30 +328,43 @@ function lanternPost(
 		link.curve.curves,
 		(curve) =>
 			curve instanceof THREE.QuadraticBezierCurve3 &&
-			Math.abs(curve.v0.y - curve.v2.y) < 0.001 &&
-			Math.abs(curve.v0.x - curve.v2.x) > 0.06 &&
-			Math.abs(curve.v0.z - curve.v2.z) > 0.06,
+			Math.abs(Num.subtract(curve.v0.y, curve.v2.y)) < 0.001 &&
+			Math.abs(Num.subtract(curve.v0.x, curve.v2.x)) > 0.06 &&
+			Math.abs(Num.subtract(curve.v0.z, curve.v2.z)) > 0.06,
 	)
-	const elbow = elbows[seed % Math.max(1, elbows.length)]
+	const elbow = elbows[Num.remainder(seed, Num.ReducerMax.combine(1, elbows.length))]
 	if (!(elbow instanceof THREE.QuadraticBezierCurve3)) return null
 	const inside = elbow.v0.clone().add(elbow.v2).multiplyScalar(0.5)
 	const out = elbow.v1.clone().sub(inside).setY(0).normalize()
-	const foot = elbow.v1.clone().addScaledVector(out, width / 2 + 0.14)
+	const foot = elbow.v1.clone().addScaledVector(out, Num.sum(Num.divideUnsafe(width, 2), 0.14))
 	const arm = foot.clone().addScaledVector(out, -0.2)
-	const top = foot.y + 0.78
+	const top = Num.sum(foot.y, 0.78)
 	return group({}, [
 		inkBox({
-			position: [foot.x, foot.y + 0.39, foot.z],
+			position: [foot.x, Num.sum(foot.y, 0.39), foot.z],
 			size: [0.05, 0.78, 0.05],
 			color: recede(palette.trunk),
 			ink: recede(palette.ink),
 		}),
 		inkLines(
-			[foot.x, top, foot.z, arm.x, top, arm.z, arm.x, top, arm.z, arm.x, top - 0.06, arm.z],
+			[
+				foot.x,
+				top,
+				foot.z,
+				arm.x,
+				top,
+				arm.z,
+				arm.x,
+				top,
+				arm.z,
+				arm.x,
+				Num.subtract(top, 0.06),
+				arm.z,
+			],
 			recede(palette.ink),
 		),
 		inkBox({
-			position: [arm.x, top - 0.12, arm.z],
+			position: [arm.x, Num.subtract(top, 0.12), arm.z],
 			size: [0.1, 0.12, 0.1],
 			color: recede(palette.glow),
 			ink: recede(palette.ink),
@@ -339,34 +374,43 @@ function lanternPost(
 
 /** Deck width: queue conveyors are wide, call belts swell with traffic. */
 function beltWidth(link: FactoryLink) {
-	return link.kind === "conveyor" ? 0.72 : 0.3 + link.radius * 1.4
+	return link.kind === "conveyor" ? 0.72 : Num.sum(0.3, Num.multiply(link.radius, 1.4))
 }
 
 /** A stable 0..996 number per link, for rare seeded dressing. */
 export function linkSeed(id: string) {
 	let seed = 11
-	for (let i = 0; i < id.length; i++) seed = (seed * 31 + codeUnitAt(id, i)) % 997
+	for (let i = 0; i < id.length; i = Num.increment(i))
+		seed = Num.remainder(Num.sum(Num.multiply(seed, 31), codeUnitAt(id, i)), 997)
 	return seed
 }
 
 export function factoryTransport(scope: Scope, props: TransportProps): THREE.Group {
 	const { link, palette, dimmed, stations } = props
 	const width = beltWidth(link)
-	const size = link.kind === "conveyor" ? 0.394 : Math.max(0.22, width * 0.59)
+	const size = link.kind === "conveyor" ? 0.394 : Num.ReducerMax.combine(0.22, Num.multiply(width, 0.59))
 	const seed = linkSeed(link.id)
 	const ink = beltInk(link.edge.errorRate, palette)
 	const recede = (color: string) => (dimmed ? dim(color, palette.paper, 0.82) : color)
-	const busy = THREE.MathUtils.clamp(Math.log10(link.edge.callsPerSecond + 1) / 3, 0, 1)
-	const speed = (0.8 + busy * 0.86) / (1 + link.edge.avgLatencyMs / 1300)
+	const busy = THREE.MathUtils.clamp(
+		Num.divideUnsafe(Math.log10(Num.increment(link.edge.callsPerSecond)), 3),
+		0,
+		1,
+	)
+	const speed = Num.divideUnsafe(
+		Num.sum(0.8, Num.multiply(busy, 0.86)),
+		Num.sum(1, Num.divideUnsafe(link.edge.avgLatencyMs, 1300)),
+	)
 	// One odometer drives both the slats and every piece of cargo on this run.
 	const distance = { value: 0 }
 	scope.frames.push((delta) => {
-		if (props.running()) distance.value += Math.min(0.05, delta) * speed
+		if (props.running())
+			distance.value = Num.sum(distance.value, Num.multiply(Num.ReducerMin.combine(0.05, delta), speed))
 	})
 	return group({}, [
 		beltDeck(props, width, distance),
 		Arr.map(stations, (end) => transferTable(scope, props, end)),
-		seed % 6 === 0 &&
+		Num.remainder(seed, 6) === 0 &&
 			link.curve.getLength() > 7 &&
 			coveredSpan(scope, {
 				curve: link.curve,
@@ -374,7 +418,7 @@ export function factoryTransport(scope: Scope, props: TransportProps): THREE.Gro
 				ink: recede(ink),
 				roof: recede(palette.gifts[0] ?? palette.trunk),
 			}),
-		seed % 5 === 2 && lanternPost(scope, { link, width, seed, palette, recede }),
+		Num.remainder(seed, 5) === 2 && lanternPost(scope, { link, width, seed, palette, recede }),
 		link.edge.callsPerSecond > 0 && !dimmed && parcels(scope, props, size, distance, seed),
 	])
 }

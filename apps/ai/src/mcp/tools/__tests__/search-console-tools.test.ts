@@ -1,5 +1,5 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "@effect/vitest"
-import { Schema, String as Str } from "effect"
+import { DateTime, Schema, String as Str } from "effect"
 import {
 	DescribeWarehouseTablesOutput,
 	ListIntegrationsOutput,
@@ -112,7 +112,7 @@ const connectGoogle = (revoked = false) =>
 		`INSERT INTO oauth_connections (id, org_id, provider, external_user_id, external_account_name,
 			connected_by_user_id, access_token_ciphertext, access_token_iv, access_token_tag, created_at, updated_at, revoked_at)
 		 VALUES ('oauth_google', $1, 'google', 'google-user', 'Acme', 'user_eval', 'c', 'i', 't', now(), now(), $2)`,
-		[FIXTURES.orgId, revoked ? new Date().toISOString() : null],
+		[FIXTURES.orgId, revoked ? DateTime.formatIso(DateTime.nowUnsafe()) : null],
 	)
 
 /** History imported back to 2025-01-01 unless `backfill` says otherwise. */
@@ -274,7 +274,7 @@ describe("search_console_queries", () => {
 	})
 
 	it("treats today's import as partial: data runs through yesterday", async () => {
-		const today = pacificToday(Date.now())
+		const today = pacificToday(DateTime.nowUnsafe().epochMilliseconds)
 		await sql("UPDATE search_console_sites SET watermark_date = $1", [today])
 		const result = await call("search_console_queries", { site: SITE })
 		const output = Schema.decodeUnknownSync(SearchConsoleQueriesOutput)(result.structuredContent)

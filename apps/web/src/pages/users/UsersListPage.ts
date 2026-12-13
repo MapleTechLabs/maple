@@ -18,7 +18,7 @@ import {
 	withRemembered,
 } from "@maple/views/kit/filters/FilterSections"
 import { VStack } from "@maple/views/kit/Stack"
-import { Array as Arr, Option, Record as Rec, Schema, Stream } from "effect"
+import { Number as Num, Array as Arr, Option, Record as Rec, Schema, Stream } from "effect"
 import { AsyncResult } from "effect/reactivity"
 import * as AsyncData from "@maple/views/data/async-data"
 import { docsUrl } from "../../kit/docs"
@@ -99,7 +99,7 @@ export const UsersListProps = nativePageProps({ search: UsersSearch })
 type UsersListProps = typeof UsersListProps.Type
 
 /** The warehouse keeps a year of days per user, so that is the widest cohort window. */
-const ANALYTICS_MAX_RANGE_SECONDS = 366 * 24 * 3600
+const ANALYTICS_MAX_RANGE_SECONDS = Num.multiply(Num.multiply(366, 24), 3600)
 
 const DESCRIPTION =
 	"People your SDKs identified with identify() or a user.id attribute: their sessions, errors, requests and events."
@@ -484,7 +484,7 @@ const navigateTo = (search: Search, query: string) =>
 
 /** A new debounce run for the typed query: an earlier one that lands later commits nothing. */
 const typed = ($: { readonly model: Model }, query: string) => {
-	const queryGeneration = $.model.queryGeneration + 1
+	const queryGeneration = Num.increment($.model.queryGeneration)
 	return {
 		fields: { query, queryGeneration },
 		debounce: DebounceUsersQuery.make({ generation: queryGeneration }),
@@ -558,7 +558,7 @@ export const UsersListPageNoDeps = UsersListDef.make({
 		ClickedClearFilters: ($) =>
 			$.run(navigateTo(clearedFilters(usersSearch($.props.search)), $.model.query)),
 		ClickedClearSearchAndFilters: ($) =>
-			$.evolve({ query: "", queryGeneration: $.model.queryGeneration + 1 }).run(
+			$.evolve({ query: "", queryGeneration: Num.increment($.model.queryGeneration) }).run(
 				navigateTo(clearedFilters(usersSearch($.props.search)), ""),
 			),
 		ClickedClearNamespacePin: ($) => $.run(PinNamespace.make({ maybeNamespace: Option.none() })),
@@ -588,7 +588,7 @@ export const UsersListPageNoDeps = UsersListDef.make({
 			),
 		// The window re-reads up to now; a window that cannot move (a custom range) refetches its reads.
 		ClickedReload: ($) => {
-			const refreshVersion = $.model.refreshVersion + 1
+			const refreshVersion = Num.increment($.model.refreshVersion)
 			return $.evolve({ refreshVersion, isReloading: true })
 				.run(RefreshUsers.make({}))
 				.run(CompleteUsersReloadSpin.make({ version: refreshVersion }))

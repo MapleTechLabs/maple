@@ -1,7 +1,7 @@
 // Effect UI is a public preview: every API is experimental by design here.
 // @effect-diagnostics experimentalApiUsage:off
 /** The Raw SQL and PromQL editors' update: drafts, chips at the caret, and PromQL's completion list. */
-import { Array as Arr, Option, Record as Rec, Result, String as Str } from "effect"
+import { Number as Num, Array as Arr, Option, Record as Rec, Result, String as Str } from "effect"
 import {
 	isRunnablePromql,
 	promqlContextOf,
@@ -9,15 +9,8 @@ import {
 	promqlSuggestionsOf,
 	type PromqlState,
 } from "./promql"
-import {
-	type PromqlCompletionContext,
-	promqlParseError,
-} from "./promql-complete"
-import {
-	DISCOVERY_PAGE,
-	discoveryKey,
-	discoveryRequestsFor,
-} from "./promql-suggest"
+import { type PromqlCompletionContext, promqlParseError } from "./promql-complete"
+import { DISCOVERY_PAGE, discoveryKey, discoveryRequestsFor } from "./promql-suggest"
 import { isRunnableSql, type RawSqlState } from "./raw-sql"
 import type { WidgetEditorModel } from "./def"
 import {
@@ -36,12 +29,13 @@ const withSql = (model: WidgetEditorModel, change: (rawSql: RawSqlState) => RawS
 	model.rawSql === null ? model : { ...model, rawSql: change(model.rawSql) }
 
 /** The bucket input: empty is auto, anything else at least one second. */
-const bucketOf = (value: string): number | null => (value === "" ? null : Math.max(1, Number(value)))
+const bucketOf = (value: string): number | null =>
+	value === "" ? null : Num.ReducerMax.combine(1, Number(value))
 
 /** The min step input: empty is auto, anything else at least one second. */
 const minStepOf = (value: string): number | null => {
 	const parsed = Number(value)
-	return value === "" || !Number.isFinite(parsed) ? null : Math.max(1, parsed)
+	return value === "" || !Number.isFinite(parsed) ? null : Num.ReducerMax.combine(1, parsed)
 }
 
 /** The dashboard's variable names, which complete as `$name`. */
@@ -69,7 +63,10 @@ const replaceEnd = (query: string, caret: number, context: PromqlCompletionConte
 			: context.kind === "duration"
 				? DURATION_TAIL
 				: NAME_TAIL
-	return caret + Option.match(Str.match(tail)(after), { onNone: () => 0, onSome: ([text]) => text.length })
+	return Num.sum(
+		caret,
+		Option.match(Str.match(tail)(after), { onNone: () => 0, onSome: ([text]) => text.length }),
+	)
 }
 
 /** The PromQL state set, and the discovery reads the open list still needs (asked once per session). */
@@ -102,12 +99,9 @@ const accept = ($: $, promql: PromqlState, index: number) => {
 	if (context === null || suggestion === undefined)
 		return $.evolve({ promql: { ...promql, completion: null } })
 	const query = promql.draft.query
-	const next =
-		Str.slice(0, context.from)(query) +
-		suggestion.insert +
-		Str.slice(replaceEnd(query, promql.caret, context))(query)
-	const caret = context.from + suggestion.insert.length
-	const seq = promql.parseSeq + 1
+	const next = `${Str.slice(0, context.from)(query)}${suggestion.insert}${Str.slice(replaceEnd(query, promql.caret, context))(query)}`
+	const caret = Num.sum(context.from, suggestion.insert.length)
+	const seq = Num.increment(promql.parseSeq)
 	return withPromql($, {
 		...promql,
 		draft: { ...promql.draft, query: next },
@@ -130,7 +124,7 @@ const pressed = ($: $, promql: PromqlState, key: string) => {
 		case "ArrowDown":
 		case "ArrowUp": {
 			const step = key === "ArrowDown" ? 1 : -1
-			const activeIndex = count === 0 ? 0 : (active + step + count) % count
+			const activeIndex = count === 0 ? 0 : Num.remainder(Num.sum(Num.sum(active, step), count), count)
 			return $.evolve({ promql: { ...promql, completion: { activeIndex } } })
 		}
 		case "Enter":
@@ -178,7 +172,7 @@ export const sourceUpdate = {
 		$.evolve({ promql: { ...promql, draft: { ...promql.draft, minStepSeconds: minStepOf(value) } } }),
 	),
 	ChangedPromql: onPromql(($, promql, { value }: Payload<"ChangedPromql">) => {
-		const seq = promql.parseSeq + 1
+		const seq = Num.increment(promql.parseSeq)
 		return $.evolve({
 			promql: { ...promql, draft: { ...promql.draft, query: value }, parseSeq: seq, isSettled: false },
 		})

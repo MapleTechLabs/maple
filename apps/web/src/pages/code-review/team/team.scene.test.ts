@@ -6,7 +6,7 @@ import { Component } from "effect/ui"
 import { HtmlLocator, HtmlScene } from "effect/ui/html/testing"
 import { Locator, Story } from "effect/ui/testing"
 import { componentHtml } from "@maple/views/testing/render"
-import { Effect, Layer, type Scope, String as Str } from "effect"
+import { DateTime, Effect, Layer, type Scope, String as Str } from "effect"
 import { assert, describe, expect, it } from "vitest"
 import { Navigate } from "../../../app-requests"
 import { GetCodeReviewTeam } from "../../../queries/code-review"
@@ -138,7 +138,7 @@ describe("code review team", () => {
 		).resolves.toBeUndefined())
 
 	it("the activity calendar has a cell per day, named by what happened on it", () => {
-		const day = Str.slice(0, 10)(new Date(NOW - 2 * DAY).toISOString())
+		const day = Str.slice(0, 10)(DateTime.formatIso(DateTime.makeUnsafe(NOW - 2 * DAY)))
 		const team = teamOf([TEAM.members[0]!], {
 			activity: [{ day, login: "ada-l", repository: "maple/maple", opened: 2, merged: 1 }],
 		})

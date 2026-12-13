@@ -4,7 +4,7 @@
 import { Query } from "effect/ui"
 import { EnterpriseSsoDocument } from "@maple/domain/http"
 import { LoadFailure, toLoadFailure } from "@maple/views/data/load-failure"
-import { Array as Arr, Effect, Schema } from "effect"
+import { Number as Num, Array as Arr, Effect, Schema } from "effect"
 import { memberDisplayName } from "../pages/settings/shared/members"
 import { MapleInternalApiClient } from "../platform/api-clients"
 import { clerkTry, currentClerkOrganization } from "../platform/clerk"
@@ -71,7 +71,10 @@ export const fetchAllMembers = <E>(
 ): Effect.Effect<ReadonlyArray<SsoMemberOption>, E> =>
 	Effect.gen(function* () {
 		const first = yield* page(1)
-		const pageCount = Math.min(Math.ceil(first.total_count / MEMBERS_PAGE_SIZE), MAX_MEMBER_PAGES)
+		const pageCount = Num.ReducerMin.combine(
+			Math.ceil(Num.divideUnsafe(first.total_count, MEMBERS_PAGE_SIZE)),
+			MAX_MEMBER_PAGES,
+		)
 		const rest = yield* Effect.forEach(pageCount > 1 ? Arr.range(2, pageCount) : [], page, {
 			concurrency: 4,
 		})

@@ -2,7 +2,7 @@
 import * as Policy from "@maple/domain/policy"
 import { SupabaseIntegrationStatus } from "@maple/domain/http"
 import { SupabaseProjectRef } from "@maple/primitives"
-import { Array as Arr, Schema } from "effect"
+import { Number as Num, Array as Arr, Schema } from "effect"
 import { SupabaseProjectRow } from "../../infra-integrations/model/supabase/model"
 import { FAILURE, MEMBER } from "../detail/piece-states"
 import { ABSENT, INTEGRATIONS_NOW } from "../fixture-data"
@@ -41,13 +41,16 @@ const project = (
 	logsEnabled: fields.logsEnabled ?? false,
 	logsLastPolledAt: fields.logsLastPolledAt ?? null,
 	logsError: fields.logsError ?? null,
-	lastSeenAt: INTEGRATIONS_NOW - 3_600_000,
+	lastSeenAt: Num.subtract(INTEGRATIONS_NOW, 3_600_000),
 })
 
 export const STOREFRONT_REF = Schema.decodeSync(SupabaseProjectRef)("abcdefghijklmnopqrst")
 
 const PROJECTS = [
-	project(STOREFRONT_REF, "storefront", { logsEnabled: true, logsLastPolledAt: INTEGRATIONS_NOW - 60_000 }),
+	project(STOREFRONT_REF, "storefront", {
+		logsEnabled: true,
+		logsLastPolledAt: Num.subtract(INTEGRATIONS_NOW, 60_000),
+	}),
 	project("bcdefghijklmnopqrstu", "analytics", {
 		logDrainEnabled: true,
 		logDrains: [{ name: "maple", toMaple: true, managedByMaple: true }],
@@ -66,8 +69,8 @@ const connected = (fields: Partial<typeof SupabaseIntegrationStatus.Encoded>) =>
 		...Schema.encodeSync(SupabaseIntegrationStatus)(ABSENT.supabase),
 		connected: true,
 		organization: { id: "org_1", slug: "acme", name: "Acme" },
-		connectedAt: INTEGRATIONS_NOW - 86_400_000,
-		lastDiscoveryAt: INTEGRATIONS_NOW - 600_000,
+		connectedAt: Num.subtract(INTEGRATIONS_NOW, 86_400_000),
+		lastDiscoveryAt: Num.subtract(INTEGRATIONS_NOW, 600_000),
 		projects: PROJECTS,
 		...fields,
 	})

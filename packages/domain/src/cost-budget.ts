@@ -62,14 +62,14 @@ export const costBudgetPeriodWindow = (period: CostBudgetPeriod, nowMs: number) 
 	const now = DateTime.toPartsUtc(DateTime.makeUnsafe(nowMs))
 	const months = PERIOD_MONTHS[period]
 	// Parts count months from 1; `Date.UTC` from 0.
-	const firstMonth = now.month - 1 - ((now.month - 1) % months)
+	const firstMonth = Num.subtract(Num.decrement(now.month), Num.remainder(Num.decrement(now.month), months))
 	const startMs = Date.UTC(now.year, firstMonth, 1)
-	const lastDayMs = Date.UTC(now.year, firstMonth + months, 1) - DAY_MS
+	const lastDayMs = Num.subtract(Date.UTC(now.year, Num.sum(firstMonth, months), 1), DAY_MS)
 	return {
 		startMs,
 		startDay: dayOfMs(startMs),
 		endDay: dayOfMs(lastDayMs),
-		days: Math.round((lastDayMs - startMs) / DAY_MS) + 1,
+		days: Num.increment(Num.round(Num.divideUnsafe(Num.subtract(lastDayMs, startMs), DAY_MS), 0)),
 	}
 }
 
@@ -91,7 +91,7 @@ export const costBudgetProgress = (
 	const spent = Num.sumAll(Arr.map(inPeriod, (row) => row.cost))
 	// Today is still filling: its cost is spent, but it is no day of the run rate.
 	const complete = Arr.filter(inPeriod, (row) => row.day < today)
-	const completedDays = Math.floor((nowMs - window.startMs) / DAY_MS)
+	const completedDays = Math.floor(Num.divideUnsafe(Num.subtract(nowMs, window.startMs), DAY_MS))
 	const throughNewest = Option.match(
 		Arr.last(
 			Arr.sort(
@@ -102,18 +102,35 @@ export const costBudgetProgress = (
 		{
 			onNone: () => 0,
 			onSome: (day) =>
-				Math.round((DateTime.toEpochMillis(DateTime.makeUnsafe(day)) - window.startMs) / DAY_MS) + 1,
+				Num.increment(
+					Num.round(
+						Num.divideUnsafe(
+							Num.subtract(DateTime.toEpochMillis(DateTime.makeUnsafe(day)), window.startMs),
+							DAY_MS,
+						),
+						0,
+					),
+				),
 		},
 	)
 	// A provider reports a day late or two: the rate runs through the newest day with cost, so
 	// a day not in yet does not read as a day without spend. Past that lag, an empty day is one.
-	const elapsedDays = Math.min(completedDays, Math.max(throughNewest, completedDays - FORECAST_LAG_DAYS))
+	const elapsedDays = Num.ReducerMin.combine(
+		completedDays,
+		Num.ReducerMax.combine(throughNewest, Num.subtract(completedDays, FORECAST_LAG_DAYS)),
+	)
 	const forecast =
 		elapsedDays < COST_BUDGET_FORECAST_MIN_DAYS
 			? null
-			: Math.max(spent, (Num.sumAll(Arr.map(complete, (row) => row.cost)) / elapsedDays) * window.days)
+			: Num.ReducerMax.combine(
+					spent,
+					Num.multiply(
+						Num.divideUnsafe(Num.sumAll(Arr.map(complete, (row) => row.cost)), elapsedDays),
+						window.days,
+					),
+				)
 	// Times a hundred first: 1100 of 1000 is then 110 and not 110.00000000000001.
-	const percentOf = (money: number) => (money * 100) / budget.amount
+	const percentOf = (money: number) => Num.divideUnsafe(Num.multiply(money, 100), budget.amount)
 	return {
 		periodStart: window.startDay,
 		periodEnd: window.endDay,
@@ -151,7 +168,9 @@ export const costBudgetTierStatus = (
 	const observed = costBudgetObserved(progress, tier.basis)
 	if (observed === null) return "clear"
 	if (observed >= tier.percent) return "breach"
-	return tier.basis === "forecast" && observed >= tier.percent * FORECAST_RECOVERY ? "hold" : "clear"
+	return tier.basis === "forecast" && observed >= Num.multiply(tier.percent, FORECAST_RECOVERY)
+		? "hold"
+		: "clear"
 }
 
 const criticalFirst: Order.Order<CostBudgetTier> = Order.mapInput(Order.Number, (tier) =>

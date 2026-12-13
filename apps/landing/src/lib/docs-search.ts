@@ -7,7 +7,7 @@
  */
 
 import { makeFuzzySearch, type FuzzyMatch, type FuzzyOptions } from "@maple/strings"
-import { Schema, Array as Arr, String as Str } from "effect"
+import { Number as Num, Schema, Array as Arr, String as Str } from "effect"
 
 export const SearchSection = Schema.Struct({
 	heading: Schema.String,
@@ -153,7 +153,7 @@ export function splitSections(
 		let anchor = slugify(heading)
 		if (found !== -1) {
 			anchor = rendered[found].slug
-			cursor = found + 1
+			cursor = Num.increment(found)
 		}
 		flush()
 		current = { heading, anchor, lines: [] }
@@ -214,9 +214,9 @@ const globalPattern = (pattern: RegExp) => new RegExp(pattern.source, "giu")
 function snippetAround(text: string, pattern: RegExp): string {
 	const match = pattern.exec(text)
 	if (!match) return ""
-	const at = match.index + match[1].length
-	const start = Math.max(0, at - 40)
-	const end = Math.min(text.length, at + 110)
+	const at = Num.sum(match.index, match[1].length)
+	const start = Num.ReducerMax.combine(0, Num.subtract(at, 40))
+	const end = Num.ReducerMin.combine(text.length, Num.sum(at, 110))
 	return `${start > 0 ? "…" : ""}${Str.trim(Str.slice(start, end)(text))}${end < text.length ? "…" : ""}`
 }
 
@@ -249,14 +249,19 @@ export function searchRecords(
 				break
 			}
 			// Repeat mentions (capped) separate the section about a term from one that names it once.
-			const mentions = inText ? Math.min(record.text.match(globalPattern(pattern))?.length ?? 0, 4) : 0
-			score += (inHeading ? 6 : 0) + (inTitle ? 3 : 0) + mentions * 0.75
+			const mentions = inText
+				? Num.ReducerMin.combine(record.text.match(globalPattern(pattern))?.length ?? 0, 4)
+				: 0
+			score = Num.sum(
+				score,
+				Num.sum(Num.sum(inHeading ? 6 : 0, inTitle ? 3 : 0), Num.multiply(mentions, 0.75)),
+			)
 		}
 		if (!matchedAll) continue
-		if (phrase?.test(record.heading)) score += 8
-		else if (phrase?.test(record.text)) score += 3
+		if (phrase?.test(record.heading)) score = Num.sum(score, 8)
+		else if (phrase?.test(record.text)) score = Num.sum(score, 3)
 		// A page row whose title matches is the best landing spot for that page.
-		if (!record.section && Arr.every(patterns, (p) => p.test(record.doc.title))) score += 4
+		if (!record.section && Arr.every(patterns, (p) => p.test(record.doc.title))) score = Num.sum(score, 4)
 		const bodyPattern =
 			phrase && phrase.test(record.text) ? phrase : patterns.find((p) => p.test(record.text))
 		const headingOnly = Arr.every(patterns, (p) => p.test(record.heading))
@@ -270,14 +275,16 @@ export function searchRecords(
 	}
 
 	scored.sort((a, b) =>
-		b.score !== a.score ? b.score - a.score : a.hit.record.heading.length - b.hit.record.heading.length,
+		b.score !== a.score
+			? Num.subtract(b.score, a.score)
+			: Num.subtract(a.hit.record.heading.length, b.hit.record.heading.length),
 	)
 	const perDoc = new Map<string, number>()
 	const hits: SearchHit[] = []
 	for (const { hit } of scored) {
 		const count = perDoc.get(hit.record.doc.id) ?? 0
 		if (count >= perPage) continue
-		perDoc.set(hit.record.doc.id, count + 1)
+		perDoc.set(hit.record.doc.id, Num.increment(count))
 		hits.push(hit)
 		if (hits.length >= limit) break
 	}

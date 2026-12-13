@@ -1,5 +1,5 @@
 import { type V2PlanetScaleIntegration, V2PlanetScaleOrganizationList } from "@maple/domain/http/v2"
-import { Effect, Schema, Array as Arr, String as Str } from "effect"
+import { Number as Num, Effect, Schema, Array as Arr, String as Str } from "effect"
 import { KeyedSchema } from "@maple/views/data/keyed"
 import { LoadFailure } from "@maple/views/data/load-failure"
 import * as Dialog from "@maple/views/kit/dialog.helpers"
@@ -66,7 +66,7 @@ export const PlanetscaleCardModel = Schema.Struct({
 export type PlanetscaleCardModel = typeof PlanetscaleCardModel.Type
 
 /** The card stops watching for first metrics after this long and offers "Check again". */
-export const WATCH_LIMIT_MS = 30 * 60 * 1000
+export const WATCH_LIMIT_MS = Num.multiply(Num.multiply(30, 60), 1000)
 
 /** Connected, nothing collected yet and the grant works: the card watches the status. */
 export const isAwaitingFirstMetrics = (status: V2PlanetScaleIntegration | null, nowMs: number): boolean =>

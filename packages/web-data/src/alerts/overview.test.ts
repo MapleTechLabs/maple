@@ -1,5 +1,5 @@
 import { AlertIncidentDocument, AlertRuleDocument } from "@maple/domain/http"
-import { Order, Schema, Array as Arr } from "effect"
+import { DateTime, Order, Schema, Array as Arr } from "effect"
 import { describe, expect, it } from "vitest"
 import type { AlertRuleStateRow } from "../collections/alerts"
 import { deriveOverview } from "./overview"
@@ -9,7 +9,7 @@ const decodeIncidentDoc = Schema.decodeUnknownSync(AlertIncidentDocument)
 
 const NOW = Date.parse("2026-07-06T12:00:00.000Z")
 const DAY_MS = 24 * 60 * 60 * 1000
-const iso = (msAgo: number) => new Date(NOW - msAgo).toISOString()
+const iso = (msAgo: number) => DateTime.formatIso(DateTime.makeUnsafe(NOW - msAgo))
 
 const RULE_A = "00000000-0000-4000-8000-00000000000a"
 const RULE_B = "00000000-0000-4000-8000-00000000000b"

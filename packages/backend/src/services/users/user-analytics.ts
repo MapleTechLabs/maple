@@ -9,7 +9,7 @@ import {
 	type UsersAnalyticsRequest,
 	type UsersFacetsRequest,
 } from "@maple/domain/http"
-import { Array as Arr, Effect, Order, String as Str } from "effect"
+import { Number as Num, DateTime, Array as Arr, Effect, Order, String as Str } from "effect"
 import { CH, formatWarehouseDateTime, parseWarehouseDateTime } from "@maple/query-engine"
 import { WarehouseQueryService } from "@maple/backend/services/warehouse/WarehouseQueryService"
 import { isMissingUserActiveDays } from "@maple/backend/services/warehouse/missing-table"
@@ -18,7 +18,7 @@ import { isMissingUserActiveDays } from "@maple/backend/services/warehouse/missi
 // rail's scopes, over `ch/queries/user-analytics.ts`. Everything is counted in UTC days. A user is
 // "new" the first time Maple ever saw them, which reaches back as far as `user_active_days` keeps.
 
-const DAY_MS = 24 * 60 * 60 * 1000
+const DAY_MS = Num.multiply(Num.multiply(Num.multiply(24, 60), 60), 1000)
 
 /** The furthest back "first seen" is read: the year `user_active_days` keeps whole. */
 const HISTORY_DAYS = 366
@@ -36,11 +36,11 @@ export const RETENTION_PERIODS = { day: 14, week: 12, month: 12 } as const satis
 
 // --- days and buckets, counted from 1970-01-01 ----------------------------------------------------
 
-const epochDayOf = (ms: number): number => Math.floor(ms / DAY_MS)
+const epochDayOf = (ms: number): number => Math.floor(Num.divideUnsafe(ms, DAY_MS))
 
 /** `YYYY-MM-DD`. */
 export const dayText = (epochDay: number): string =>
-	Str.slice(0, 10)(formatWarehouseDateTime(epochDay * DAY_MS))
+	Str.slice(0, 10)(formatWarehouseDateTime(Num.multiply(epochDay, DAY_MS)))
 
 /** The first day of the interval a day falls in; a week starts on Monday. */
 export const bucketStart = (interval: UsersAnalyticsInterval, epochDay: number): number => {
@@ -49,9 +49,9 @@ export const bucketStart = (interval: UsersAnalyticsInterval, epochDay: number):
 			return epochDay
 		case "week":
 			// 1970-01-01 was a Thursday: index 3 of a Monday-first week.
-			return epochDay - ((epochDay + 3) % 7)
+			return Num.subtract(epochDay, Num.remainder(Num.sum(epochDay, 3), 7))
 		case "month": {
-			const date = new Date(epochDay * DAY_MS)
+			const date = DateTime.toDateUtc(DateTime.makeUnsafe(Num.multiply(epochDay, DAY_MS)))
 			return epochDayOf(Date.UTC(date.getUTCFullYear(), date.getUTCMonth(), 1))
 		}
 	}
@@ -61,12 +61,12 @@ export const bucketStart = (interval: UsersAnalyticsInterval, epochDay: number):
 export const bucketShift = (interval: UsersAnalyticsInterval, bucket: number, steps: number): number => {
 	switch (interval) {
 		case "day":
-			return bucket + steps
+			return Num.sum(bucket, steps)
 		case "week":
-			return bucket + steps * 7
+			return Num.sum(bucket, Num.multiply(steps, 7))
 		case "month": {
-			const date = new Date(bucket * DAY_MS)
-			return epochDayOf(Date.UTC(date.getUTCFullYear(), date.getUTCMonth() + steps, 1))
+			const date = DateTime.toDateUtc(DateTime.makeUnsafe(Num.multiply(bucket, DAY_MS)))
+			return epochDayOf(Date.UTC(date.getUTCFullYear(), Num.sum(date.getUTCMonth(), steps), 1))
 		}
 	}
 }
@@ -89,7 +89,10 @@ export const windowDays = (window: Window): Readonly<{ startDay: number; endDay:
 	const endDay = epochDayOf(parseWarehouseDateTime(window.endTime))
 	const startDay = epochDayOf(parseWarehouseDateTime(window.startTime))
 	return {
-		startDay: Math.min(endDay, Math.max(startDay, endDay - ANALYTICS_MAX_WINDOW_DAYS + 1)),
+		startDay: Num.ReducerMin.combine(
+			endDay,
+			Num.ReducerMax.combine(startDay, Num.increment(Num.subtract(endDay, ANALYTICS_MAX_WINDOW_DAYS))),
+		),
 		endDay,
 	}
 }
@@ -122,7 +125,10 @@ const readServiceNamespaces = Effect.fn("UsersAnalytics.serviceNamespaces")(func
 		CH.compile(CH.usersServiceNamespacesQuery(), {
 			orgId: tenant.orgId,
 			startTime: formatWarehouseDateTime(
-				Math.min(startDay * DAY_MS, endMs - SCOPE_LOOKBACK_DAYS * DAY_MS),
+				Num.ReducerMin.combine(
+					Num.multiply(startDay, DAY_MS),
+					Num.subtract(endMs, Num.multiply(SCOPE_LOOKBACK_DAYS, DAY_MS)),
+				),
 			),
 			endTime: window.endTime,
 		}),
@@ -187,8 +193,8 @@ interface Sample {
 const sampleOf = (buckets: number): Sample => {
 	const scale = CH.userAnalyticsScale(buckets)
 	return {
-		whole: (count) => Math.round(count * scale),
-		field: scale === 1 ? undefined : { sampleRate: 1 / scale },
+		whole: (count) => Num.round(Num.multiply(count, scale), 0),
+		field: scale === 1 ? undefined : { sampleRate: Num.divideUnsafe(1, scale) },
 	}
 }
 
@@ -209,9 +215,15 @@ const readSampled = <A, E, R>(
 		const warehouse = yield* WarehouseQueryService
 		const sized = yield* warehouse.compiledQuery(
 			tenant,
-			CH.compile(CH.usersActiveRowsQuery(scope, { fromDay: endDay - HISTORY_DAYS, toDay: endDay }), {
-				orgId: tenant.orgId,
-			}),
+			CH.compile(
+				CH.usersActiveRowsQuery(scope, {
+					fromDay: Num.subtract(endDay, HISTORY_DAYS),
+					toDay: endDay,
+				}),
+				{
+					orgId: tenant.orgId,
+				},
+			),
 			{ profile: "aggregation", context: "usersActiveRows" },
 		)
 		const buckets = CH.userAnalyticsBuckets(sized[0]?.rows ?? 0)
@@ -233,7 +245,11 @@ export const readUsersActivitySeries = Effect.fn("UsersAnalytics.activity")(func
 	payload: UsersAnalyticsRequest,
 ) {
 	const warehouse = yield* WarehouseQueryService
-	const sources = yield* resolveSources(tenant, payload, windowDays(payload).startDay - TRAILING_DAYS + 1)
+	const sources = yield* resolveSources(
+		tenant,
+		payload,
+		Num.increment(Num.subtract(windowDays(payload).startDay, TRAILING_DAYS)),
+	)
 	const { startDay, endDay } = windowDays(payload)
 	const params = { orgId: tenant.orgId }
 	const empty: readonly [
@@ -279,7 +295,11 @@ export const readUsersLifecycle = Effect.fn("UsersAnalytics.lifecycle")(function
 	payload: UsersAnalyticsIntervalRequest,
 ) {
 	const warehouse = yield* WarehouseQueryService
-	const sources = yield* resolveSources(tenant, payload, windowDays(payload).endDay - HISTORY_DAYS)
+	const sources = yield* resolveSources(
+		tenant,
+		payload,
+		Num.subtract(windowDays(payload).endDay, HISTORY_DAYS),
+	)
 	const { interval } = payload
 	const { startDay, endDay } = windowDays(payload)
 	yield* Effect.annotateCurrentSpan({ "maple.users.interval": interval })
@@ -292,7 +312,7 @@ export const readUsersLifecycle = Effect.fn("UsersAnalytics.lifecycle")(function
 					interval,
 					startDay,
 					endDay,
-					historyDay: endDay - HISTORY_DAYS,
+					historyDay: Num.subtract(endDay, HISTORY_DAYS),
 				}),
 				{ orgId: tenant.orgId },
 			),
@@ -326,7 +346,11 @@ export const readUsersRetention = Effect.fn("UsersAnalytics.retention")(function
 	payload: UsersAnalyticsIntervalRequest,
 ) {
 	const warehouse = yield* WarehouseQueryService
-	const sources = yield* resolveSources(tenant, payload, windowDays(payload).endDay - HISTORY_DAYS)
+	const sources = yield* resolveSources(
+		tenant,
+		payload,
+		Num.subtract(windowDays(payload).endDay, HISTORY_DAYS),
+	)
 	const { interval } = payload
 	const periods = RETENTION_PERIODS[interval]
 	const { startDay, endDay } = windowDays(payload)
@@ -341,7 +365,7 @@ export const readUsersRetention = Effect.fn("UsersAnalytics.retention")(function
 					startDay,
 					endDay,
 					periods,
-					historyDay: endDay - HISTORY_DAYS,
+					historyDay: Num.subtract(endDay, HISTORY_DAYS),
 				}),
 				{ orgId: tenant.orgId },
 			),

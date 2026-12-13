@@ -51,6 +51,12 @@ export type ProductEvent =
 	| "alert_rule_created"
 	| "api_key_created"
 	| "dashboard_created"
+	/** The Code review Settings tab loaded its repositories; `connected`, `repos_shown`, `repos_enabled`, `repos_with_prs`, and `empty_reason` (`not_connected` or `no_repositories`) when none show. */
+	| "code_review_settings_viewed"
+	/** The opportunity to review repositories that open pull requests unreviewed was shown; `surface`, `repos`, `pull_requests`. */
+	| "code_review_opportunity_shown"
+	/** Code review was switched on or off for repositories; `enabled`, `count`, `source` (`settings`, `opportunity`, `connect_flow`), `outcome` (`saved` or `failed`). */
+	| "code_review_repos_toggled"
 	/** A member asked for a Slack Connect invite to the org's shared channel with the Maple team. */
 	| "support_channel_invite_sent"
 	/**

@@ -2,7 +2,7 @@ import { parseWarehouseDateTime } from "@maple/query-client"
 import { SERVICE_RUNTIME_KINDS } from "@maple/domain/service-runtimes"
 import { buildSourceGraph, type SourceGraph } from "@maple/views/service-map/map/graph"
 import type { Focus } from "@maple/views/service-map/map/state"
-import { Array as Arr, Option, String as Str } from "effect"
+import { Number as Num, Array as Arr, Option, String as Str } from "effect"
 import type { TimeWindow } from "../../data/time-range"
 import type { ServiceMapSearch } from "../../route/search"
 import type {
@@ -61,7 +61,13 @@ export const withFocus = (search: Search, focus: Option.Option<Focus>): Search =
 	})
 
 export const durationSecondsOf = (window: TimeWindow): number =>
-	Math.max(1, (parseWarehouseDateTime(window.endTime) - parseWarehouseDateTime(window.startTime)) / 1000)
+	Num.ReducerMax.combine(
+		1,
+		Num.divideUnsafe(
+			Num.subtract(parseWarehouseDateTime(window.endTime), parseWarehouseDateTime(window.startTime)),
+			1000,
+		),
+	)
 
 /** The reads the graph is built from, as each last settled; `null` until one answered. */
 export type MapInputs = Readonly<{

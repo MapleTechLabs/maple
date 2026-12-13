@@ -5,7 +5,7 @@ import { Component } from "effect/ui"
 import { HtmlScene } from "effect/ui/html/testing"
 import { Locator, Story } from "effect/ui/testing"
 import { Menu, MenuEvents } from "@maple/views/kit/Menu"
-import { Array as Arr, Effect, Option, type Scope } from "effect"
+import { DateTime, Array as Arr, Effect, Option, type Scope } from "effect"
 import { assert, describe, it } from "vitest"
 import { ShowToast } from "../../../app-requests"
 import { BLANK, EDITOR, VIEW_NOW } from "../view-states"
@@ -48,7 +48,12 @@ describe("dashboard view: history", () => {
 				const s = yield* opened
 				s.childEmit(Menu, "dashboard-more-menu", MenuEvents.SelectedItem({ value: "history" }))
 				s.loaded("versions", {
-					rows: [{ ...VERSION, createdAt: new Date(VIEW_NOW + 4 * MINUTE).toISOString() }],
+					rows: [
+						{
+							...VERSION,
+							createdAt: DateTime.formatIso(DateTime.makeUnsafe(VIEW_NOW + 4 * MINUTE)),
+						},
+					],
 					listedAtMs: VIEW_NOW + 5 * MINUTE,
 				})
 				s.expect(Locator.tag("time")).toHaveText("1m ago")

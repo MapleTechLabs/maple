@@ -14,7 +14,7 @@ import { Button } from "@maple/views/kit/Button"
 import { Icon } from "@maple/views/kit/Icon"
 import { Layer } from "@maple/views/kit/Layer"
 import { HStack, VStack } from "@maple/views/kit/Stack"
-import { Array as Arr } from "effect"
+import { Number as Num, Array as Arr } from "effect"
 import type { QuickStartState, StepId } from "../model/quick-start-state"
 import {
 	DitherBackdrop,
@@ -73,7 +73,7 @@ const Trail = (h: H, items: ReadonlyArray<TrailItem>) =>
 export type TrailInputs = Readonly<{ hasPlan: boolean }>
 
 const trailOf = (state: QuickStartState, inputs: TrailInputs, step: ScreenStep): ReadonlyArray<TrailItem> => {
-	const picks = state.stack.languages.length + state.stack.platforms.length
+	const picks = Num.sum(state.stack.languages.length, state.stack.platforms.length)
 	// A done step other than the one on screen shows its answer and can be reopened.
 	// The region step holds the others back, so nothing reopens from it.
 	const done = (id: StepId, answer: string): Pick<TrailItem, "answer" | "to"> =>

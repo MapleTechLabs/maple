@@ -2,7 +2,7 @@ import { lstat, mkdir } from "node:fs/promises"
 import { existsSync, lstatSync, type Stats } from "node:fs"
 import { isAbsolute, join, relative, resolve, sep } from "node:path"
 import { randomUUID } from "node:crypto"
-import { Effect, Option, String as Str, Array as Arr } from "effect"
+import { Number as Num, DateTime, Effect, Option, String as Str, Array as Arr } from "effect"
 import { describeError, errnoCode } from "../store-errors"
 import { ArchiveError, refuse } from "./errors"
 
@@ -60,9 +60,9 @@ export const validateRangeDate = (value: string): Effect.Effect<string, ArchiveE
 	// than returning NaN, so we must verify the date round-trips: construct the
 	// date, then check its UTC year/month/day match the input exactly.
 	const year = Number(parts[1])
-	const month = Number(parts[2]) - 1 // JS months are 0-based
+	const month = Num.decrement(Number(parts[2])) // JS months are 0-based
 	const day = Number(parts[3])
-	const date = new Date(Date.UTC(year, month, day))
+	const date = DateTime.toDateUtc(DateTime.makeUnsafe(Date.UTC(year, month, day)))
 	if (date.getUTCFullYear() !== year || date.getUTCMonth() !== month || date.getUTCDate() !== day) {
 		return refuse(`invalid archive range date (impossible calendar date): ${value}`)
 	}
@@ -82,8 +82,8 @@ const validDateOrDie = (value: string): string => Effect.runSync(validateRangeDa
  */
 export const nextMidnightUtc = (rangeDate: string): string => {
 	const validated = validDateOrDie(rangeDate)
-	const date = new Date(Date.parse(`${validated}T00:00:00.000Z`))
-	date.setUTCDate(date.getUTCDate() + 1)
+	const date = DateTime.toDateUtc(DateTime.makeUnsafe(Date.parse(`${validated}T00:00:00.000Z`)))
+	date.setUTCDate(Num.increment(date.getUTCDate()))
 	return date.toISOString()
 }
 
@@ -91,16 +91,19 @@ export const nextMidnightUtc = (rangeDate: string): string => {
 export const validateSealedRangeDate = (
 	value: string,
 	sealingLagHours = 0,
-	now = Date.now(),
+	now = DateTime.nowUnsafe().epochMilliseconds,
 ): Effect.Effect<string, ArchiveError> =>
 	validateRangeDate(value).pipe(
 		Effect.flatMap((rangeDate) => {
 			if (!Number.isSafeInteger(sealingLagHours) || sealingLagHours < 0)
 				return refuse(`sealing lag hours must be a non-negative integer: ${sealingLagHours}`)
-			const eligibleAt = Date.parse(nextMidnightUtc(rangeDate)) + sealingLagHours * 60 * 60 * 1000
+			const eligibleAt = Num.sum(
+				Date.parse(nextMidnightUtc(rangeDate)),
+				Num.multiply(Num.multiply(Num.multiply(sealingLagHours, 60), 60), 1000),
+			)
 			if (now < eligibleAt)
 				return refuse(
-					`UTC day ${rangeDate} is not sealed until ${new Date(eligibleAt).toISOString()}`,
+					`UTC day ${rangeDate} is not sealed until ${DateTime.formatIso(DateTime.makeUnsafe(eligibleAt))}`,
 				)
 			return Effect.succeed(rangeDate)
 		}),
@@ -196,7 +199,7 @@ const refuseSymlinkPath = (
 				Effect.flatMap((info) => {
 					if (Option.isNone(info)) return Effect.void
 					if (info.value.isSymbolicLink()) return refuse(`refusing symlink in ${label}: ${current}`)
-					return walk(index + 1)
+					return walk(Num.increment(index))
 				}),
 			)
 		}

@@ -4,7 +4,7 @@
  * over a self service binding instead, and that invocation is placed.
  */
 import { authorizeWebSelfHop, dispatchSelfHop, readBoundedFailureBody } from "@maple/infra/self-hop"
-import { Effect, Schema } from "effect"
+import { Number as Num, Effect, Schema } from "effect"
 import { HttpClientRequest } from "effect/http"
 import { clampDeadlineMs, isLaneOf, type PollerTickLane } from "./schedule.ts"
 
@@ -74,7 +74,7 @@ export const dispatchPollerTick = Effect.fn("pollers.dispatch_tick")(function* (
 			: HttpClientRequest.setUrlParam(
 					baseRequest,
 					"timeoutMs",
-					String(Math.max(0, Math.floor(timeoutMs))),
+					String(Num.ReducerMax.combine(0, Math.floor(timeoutMs))),
 				)
 	const response = yield* dispatchSelfHop({
 		env,

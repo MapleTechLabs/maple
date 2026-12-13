@@ -12,7 +12,7 @@ import { MCP_CLIENT_KINDS } from "@maple/domain/mcp-clients"
 import { Timestamp } from "@maple/views/kit/Timestamp"
 import { ToggleGroup } from "@maple/views/kit/ToggleGroup"
 import { ServiceDot } from "@maple/views/kit/Values"
-import { Array as Arr, Option } from "effect"
+import { Number as Num, Array as Arr, Option } from "effect"
 import { AsyncResult } from "effect/reactivity"
 import { formatClock } from "../../kit/timezone-zones"
 import { DetailTitle } from "../../kit/DetailHeader"
@@ -197,7 +197,7 @@ export const FilterToolbar = <M>(h: Html.H<M>, options: FilterToolbarOptions<M>)
 				count: Arr.reduce(
 					Arr.filter(clients, (client) => client.kind === kind),
 					0,
-					(sum, client) => sum + client.calls,
+					(sum, client) => Num.sum(sum, client.calls),
 				),
 			})),
 			(option) => Arr.some(clients, (client) => client.kind === option.name),

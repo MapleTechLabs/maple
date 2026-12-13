@@ -19,7 +19,7 @@ import { TruncatedText } from "@maple/views/kit/TruncatedText"
 import { Typography } from "@maple/views/kit/Typography"
 import { hstackClass, vstackClass } from "@maple/views/kit/stack.helpers"
 import { typographyClass } from "@maple/views/kit/typography.helpers"
-import { DateTime, Option, Array as Arr, String as Str } from "effect"
+import { Number as Num, DateTime, Option, Array as Arr, String as Str } from "effect"
 import { denialReason } from "../../../kit/session-grants"
 import { apiKeyRowPermissions } from "./api-key-permissions"
 import { KEY_TYPE_LABELS, keyAccessSummary, type KeyRow, type KeyType } from "./keys-table"
@@ -70,7 +70,7 @@ const RowMenu = (h: H, key: V2ApiKey, entries: ReadonlyArray<MenuEntry<Msg>>) =>
 
 /** "In 3 days" / "Today": the urgency; the date sits under it. */
 const expiresInLabel = (expiresAt: number, now: number): string => {
-	const days = Math.floor((expiresAt - now) / 86_400_000)
+	const days = Math.floor(Num.divideUnsafe(Num.subtract(expiresAt, now), 86_400_000))
 	if (days < 1) return "Today"
 	return days === 1 ? "In 1 day" : `In ${days} days`
 }

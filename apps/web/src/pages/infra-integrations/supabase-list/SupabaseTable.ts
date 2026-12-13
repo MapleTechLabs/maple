@@ -9,7 +9,7 @@ import { Skeleton } from "@maple/views/kit/Skeleton"
 import { HStack, VStack } from "@maple/views/kit/Stack"
 import { Typography } from "@maple/views/kit/Typography"
 import { typographyClass } from "@maple/views/kit/typography.helpers"
-import { Array as Arr } from "effect"
+import { Number as Num, Array as Arr } from "effect"
 import { collectingLabel, SATURATION } from "../model/supabase/health"
 import { formatBytesOfAllocatable } from "../../infra/kit/format"
 import type { ProjectView } from "./derive"
@@ -82,16 +82,16 @@ const UsageCell = <M>(h: Html.H<M>, label: string, fraction: number | null, tota
 		fraction !== null &&
 			total > 0 &&
 			Typography(h, { size: "2xs", tone: "muted", numeric: true, truncate: true }).children(
-				formatBytesOfAllocatable(fraction * total, total),
+				formatBytesOfAllocatable(Num.multiply(fraction, total), total),
 			),
 	)
 
 const ConnectionsCell = <M>(h: Html.H<M>, view: ProjectView) => {
 	const metrics = view.metrics
 	if (metrics === null) return h.span.class(MUTED).children(EMPTY_VALUE)
-	const peak = Math.round(metrics.connectionsMax)
+	const peak = Num.round(metrics.connectionsMax, 0)
 	const limit = metrics.maxConnections
-	const isNear = limit !== null && peak >= limit * SATURATION
+	const isNear = limit !== null && peak >= Num.multiply(limit, SATURATION)
 	return h.span
 		.attrs({
 			class: cn(NUMBER, isNear && "text-severity-warn"),

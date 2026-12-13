@@ -22,12 +22,8 @@ import { columnClass } from "@maple/views/kit/column.helpers"
 import { hstackClass } from "@maple/views/kit/stack.helpers"
 import { textLinkClass } from "@maple/views/kit/text-link.helpers"
 import { typographyClass } from "@maple/views/kit/typography.helpers"
-import { Array as Arr, String as Str } from "effect"
-import {
-	gcpQueryInsightsConsoleUrl,
-	gcpSqlEngine,
-	gcpSqlSize,
-} from "../model/gcp/cloud-sql-signals"
+import { Number as Num, Array as Arr, String as Str } from "effect"
+import { gcpQueryInsightsConsoleUrl, gcpSqlEngine, gcpSqlSize } from "../model/gcp/cloud-sql-signals"
 import {
 	GCP_DATABASE_RULES,
 	GCP_FILLING_FRACTION,
@@ -85,7 +81,7 @@ import {
 
 type Html = View.Content<GcpListMessage>
 
-const seconds = (value: number) => formatLatency(value * 1000)
+const seconds = (value: number) => formatLatency(Num.multiply(value, 1000))
 const head = (h: H, label: string, width: string, align?: "right", hidden?: string) =>
 	ColumnHead(h, { label, width, align, hidden })
 
@@ -110,8 +106,8 @@ const statusMix = (h: H, row: GcpServiceRow) => {
 					.attr("title", "No requests, instance time billed")
 					.children("idle, still billed")
 			: h.div.class(cn(columnClass({ width: "44", from: "md" }), SUB)).children("no traffic")
-	const failedShare = row.failed / row.requests
-	const clientShare = row.clientErrors / row.requests
+	const failedShare = Num.divideUnsafe(row.failed, row.requests)
+	const clientShare = Num.divideUnsafe(row.clientErrors, row.requests)
 	const rated = GCP_SERVICE_RULES.inScope(row, "serving5xx")
 	const failedWord = row.service === "cloudRun" ? "5xx" : "failed"
 	const label =
@@ -123,7 +119,7 @@ const statusMix = (h: H, row: GcpServiceRow) => {
 			: clientShare > 0
 				? { text: `${formatPercentColumn(clientShare)} 4xx`, className: undefined }
 				: { text: row.service === "cloudRun" ? "no errors" : "all ok", className: undefined }
-	const ok = row.requests - row.clientErrors - row.failed
+	const ok = Num.subtract(Num.subtract(row.requests, row.clientErrors), row.failed)
 	return h.div.class("hidden w-44 items-center gap-2.5 md:flex").children(
 		SegmentedBar(h, {
 			className: "w-20 shrink-0 gap-px bg-transparent",
@@ -397,7 +393,7 @@ const replicasItem = (h: H, row: GcpDatabaseRow): MetaItem => {
 	const lags = Arr.flatMap(row.replicas, (replica) =>
 		replica.lagSeconds === undefined ? [] : [replica.lagSeconds],
 	)
-	const worst = lags.length === 0 ? undefined : Math.max(...lags)
+	const worst = lags.length === 0 ? undefined : Num.ReducerMax.combineAll(lags)
 	const count = row.replicas.length === 1 ? "1 replica" : `${row.replicas.length} replicas`
 	return h.span
 		.class((worst ?? 0) >= GCP_REPLICA_LAG_SECONDS ? TONE_TEXT.warn : undefined)
@@ -455,7 +451,7 @@ const queryP95Cell = (h: H, row: GcpDatabaseRow) => {
 const connectionsCell = (h: H, row: GcpDatabaseRow, locale: string) => {
 	const max = row.instance?.maxConnections ?? null
 	const share = gcpConnectionShare(row)
-	const idle = Math.round(row.idleInTransaction ?? 0)
+	const idle = Num.round(row.idleInTransaction ?? 0, 0)
 	const count = (value: number) => value.toLocaleString(locale, { maximumFractionDigits: 0 })
 	return VStack(h, { align: "end", className: "w-36" }).children(
 		h.span
@@ -618,7 +614,7 @@ export const serviceTable = (
 					title: Arr.join(
 						Arr.map(
 							identity.slice(1),
-							([label], index) => `${label}: ${row.keys[index + 1] ?? ""}`,
+							([label], index) => `${label}: ${row.keys[Num.increment(index)] ?? ""}`,
 						),
 						" · ",
 					),

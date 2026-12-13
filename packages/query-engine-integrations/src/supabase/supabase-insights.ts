@@ -2,6 +2,7 @@
 // `supabase.project.ref`, log attribute `supabase.log.source`) and from the org's own client spans
 // that call a project. Raw tables only: every read is bounded by OrgId, time and ServiceName.
 
+import * as Num from "effect/Number"
 import * as CH from "@maple-dev/effect-orm/expr"
 import * as T from "@maple-dev/effect-orm/clickhouse"
 import {
@@ -65,7 +66,7 @@ const sourceOf = ($: LogColumns) => $.LogAttributes.get(SUPABASE_LOG_SOURCE_ATTR
 const isEdge = ($: LogColumns) => sourceOf($).eq(EDGE_LOGS)
 /** Edge `response.status_code` arrives as text ("401"); 0 when absent. */
 const statusOf = ($: LogColumns) => CH.toUInt16OrZero($.LogAttributes.get("response.status_code"))
-const statusIn = ($: LogColumns, low: number) => statusOf($).between(low, low + 99)
+const statusIn = ($: LogColumns, low: number) => statusOf($).between(low, Num.sum(low, 99))
 /** `response.origin_time` is the upstream time in ms, as text; null when absent. */
 const originMsOf = ($: LogColumns) => toFloat64OrNull($.LogAttributes.get("response.origin_time"))
 /** The path without its query string or fragment. */

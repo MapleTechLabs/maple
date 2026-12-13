@@ -1,7 +1,7 @@
 import type { DashboardDocument } from "@maple/domain/http"
 import { EMPTY_VALUE } from "@maple/ui/lib/format"
 import { dataSourceEndpoint, dataSourceQuerySet, dataSourceRawSql } from "@maple/widgets/dashboard"
-import { Array as Arr } from "effect"
+import { Number as Num, Array as Arr } from "effect"
 
 export type DashboardDomain = "Traces" | "Logs" | "Errors" | "Metrics" | "Raw SQL"
 
@@ -80,5 +80,5 @@ export const readsFromLabel = (dashboard: DashboardDocument): { short: string; f
 	const full = Arr.join(domains, " · ")
 	if (domains.length <= MAX_DOMAIN_TERMS) return { short: full, full }
 	const shown = Arr.join(domains.slice(0, MAX_DOMAIN_TERMS), " · ")
-	return { short: `${shown} +${domains.length - MAX_DOMAIN_TERMS}`, full }
+	return { short: `${shown} +${Num.subtract(domains.length, MAX_DOMAIN_TERMS)}`, full }
 }

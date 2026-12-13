@@ -3,7 +3,7 @@
 /** The Local logs page on fixture data, for its tests: no server, no root. */
 import { type LogFixtureAnswers, logFixtureLayer } from "@maple/views/logs/fixture-layers"
 import { FIXTURE_NOW_MS } from "@maple/views/logs/fixtures"
-import { Effect, Layer } from "effect"
+import { Number as Num, Effect, Layer } from "effect"
 import { boundsForRange, snapToMinute } from "../../lib/time"
 import type { NativeContext, NativePageProps } from "../../context"
 import { RootRequests, Navigate, RefetchedInPlace, RememberRange, RequestPresence } from "../../requests"
@@ -18,7 +18,7 @@ export const fixtureContext = (search = ""): NativeContext => ({
 	rememberedRange: RANGE,
 	timeFormat: { locale: "en-US", timeZone: "UTC" },
 	canGoBack: false,
-	presence: { logs: { status: "present", lastSeenMs: FIXTURE_NOW_MS - 3_600_000 } },
+	presence: { logs: { status: "present", lastSeenMs: Num.subtract(FIXTURE_NOW_MS, 3_600_000) } },
 	presenceNowMs: FIXTURE_NOW_MS,
 	clockMs: 0,
 	lastIngestAtMs: null,

@@ -34,7 +34,7 @@ import {
 	minimizeFiles,
 } from "@maple/backend/services/pr-review/merge-checklist-corpus"
 import { privacyFindings } from "@maple/backend/services/pr-review/telemetry/privacy"
-import { Option, Schema, Array as Arr, Record as Rec, String as Str } from "effect"
+import { Number as Num, Option, Schema, Array as Arr, Record as Rec, String as Str } from "effect"
 import { fetchPullRequest, nameAtBase, run } from "./pr-review-local"
 
 const CORPUS_DIR = fileURLToPath(
@@ -147,7 +147,9 @@ const snapshot = (
 ) => {
 	const flag = argv.indexOf("--repo-dir")
 	const dir = resolve(
-		flag === -1 ? fileURLToPath(new URL("../../..", import.meta.url)) : (argv[flag + 1] ?? "."),
+		flag === -1
+			? fileURLToPath(new URL("../../..", import.meta.url))
+			: (argv[Num.increment(flag)] ?? "."),
 	)
 	if (!run(["git", "cat-file", "-e", `${pr.base.sha}^{commit}`], dir).ok) {
 		console.error(`${pr.base.sha} is not in ${dir}; fetch it or pass --repo-dir`)

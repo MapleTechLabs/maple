@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest"
-import { Effect, Exit, Schema, Array as Arr } from "effect"
+import { DateTime, Effect, Exit, Schema, Array as Arr } from "effect"
 import { toInputSchema } from "../tools/registry"
 import { encodePublicId, PublicIdPrefixes } from "@maple/domain/http/v2"
 import { warehouseDateTime } from "@maple/query-engine"
@@ -119,7 +119,7 @@ describe("MCP parameter vocabulary", () => {
 			})
 
 			it("resolves to the absolute range the tool then reports", async () => {
-				const nowMs = Date.now()
+				const nowMs = DateTime.nowUnsafe().epochMilliseconds
 				const params = range({ start_time: "-15m", end_time: "now" }, nowMs)
 				const resolved = await Effect.runPromise(window.resolve(params, "find_errors"))
 				expect(resolved).toEqual({
@@ -129,7 +129,7 @@ describe("MCP parameter vocabulary", () => {
 			})
 
 			it("rejects a start after the end, naming both resolved times", async () => {
-				const nowMs = Date.now()
+				const nowMs = DateTime.nowUnsafe().epochMilliseconds
 				const params = range({ start_time: "-1h", end_time: "-6h" }, nowMs)
 				const exit = await Effect.runPromiseExit(window.resolve(params, "find_errors"))
 				expect(JSON.stringify(exit)).toContain(
@@ -139,7 +139,7 @@ describe("MCP parameter vocabulary", () => {
 
 			it("refuses a bad unit and a future offset at the parameter boundary", () => {
 				Arr.forEach(["-5y", "+1h", "-5", "-500d"], (value) => {
-					const exit = read({ start_time: value }, Date.now())
+					const exit = read({ start_time: value }, DateTime.nowUnsafe().epochMilliseconds)
 					expect(Exit.isFailure(exit)).toBe(true)
 					expect(String(exit)).toContain("-15m")
 					expect(String(exit)).toContain("at most 400 days back")

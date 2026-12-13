@@ -2,7 +2,7 @@ import { encodeJson } from "@maple/views/data/request-key"
 import { SOURCE_LIMITS } from "@maple/domain/http"
 import { V2Source, type V2SourceUpdateParams } from "@maple/domain/http/v2"
 import { SourceAttributeMode, SourceSignal } from "@maple/primitives"
-import { Schema, Array as Arr, String as Str, Option } from "effect"
+import { DateTime, Number as Num, Schema, Array as Arr, String as Str, Option } from "effect"
 import { SIGNALS } from "./shared"
 
 // The rules draft and its outcome.
@@ -142,4 +142,4 @@ export const expiresAtOf = (expiry: ExpiryChoice, nowMs: number): string | null 
 		? undefined
 		: expiry === "never"
 			? null
-			: new Date(nowMs + Number(expiry) * DAY_MS).toISOString()
+			: DateTime.formatIso(DateTime.makeUnsafe(Num.sum(nowMs, Num.multiply(Number(expiry), DAY_MS))))

@@ -1,5 +1,5 @@
 import type { AdvisorySeverity } from "@maple/domain/runtime-advisories"
-import { Array as Arr, Record as Rec, String as Str } from "effect"
+import { Number as Num, Array as Arr, Record as Rec, String as Str } from "effect"
 
 // CVSS 3.0 / 3.1 base score from a vector string (FIRST's specification, section 7). Advisories
 // without a curated severity (most Go ones) only carry the vector.
@@ -22,8 +22,10 @@ const pick = <T extends Record<string, number>>(table: T, key: string | undefine
 
 /** CVSS 3.1 Roundup: the smallest one-decimal number at or above the input, free of float noise. */
 const roundUp = (value: number): number => {
-	const scaled = Math.round(value * 100000)
-	return scaled % 10000 === 0 ? scaled / 100000 : (Math.floor(scaled / 10000) + 1) / 10
+	const scaled = Num.round(Num.multiply(value, 100000), 0)
+	return Num.remainder(scaled, 10000) === 0
+		? Num.divideUnsafe(scaled, 100000)
+		: Num.divideUnsafe(Num.increment(Math.floor(Num.divideUnsafe(scaled, 10000))), 10)
 }
 
 /** The base score of a `CVSS:3.x/...` vector, undefined for any other or malformed vector. */
@@ -55,13 +57,22 @@ export function cvss3BaseScore(vector: string): number | undefined {
 		a === undefined
 	)
 		return undefined
-	const iss = 1 - (1 - c) * (1 - i) * (1 - a)
-	const impact = scope === "U" ? 6.42 * iss : 7.52 * (iss - 0.029) - 3.25 * (iss - 0.02) ** 15
+	const iss = Num.subtract(
+		1,
+		Num.multiply(Num.multiply(Num.subtract(1, c), Num.subtract(1, i)), Num.subtract(1, a)),
+	)
+	const impact =
+		scope === "U"
+			? Num.multiply(6.42, iss)
+			: Num.subtract(
+					Num.multiply(7.52, Num.subtract(iss, 0.029)),
+					Num.multiply(3.25, Num.subtract(iss, 0.02) ** 15),
+				)
 	if (impact <= 0) return 0
-	const exploitability = 8.22 * av * ac * pr * ui
+	const exploitability = Num.multiply(Num.multiply(Num.multiply(Num.multiply(8.22, av), ac), pr), ui)
 	return scope === "U"
-		? roundUp(Math.min(impact + exploitability, 10))
-		: roundUp(Math.min(1.08 * (impact + exploitability), 10))
+		? roundUp(Num.ReducerMin.combine(Num.sum(impact, exploitability), 10))
+		: roundUp(Num.ReducerMin.combine(Num.multiply(1.08, Num.sum(impact, exploitability)), 10))
 }
 
 /** The qualitative rating of a base score (CVSS 3.1 table 14); a score of 0 rates low. */

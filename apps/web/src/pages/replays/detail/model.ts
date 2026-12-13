@@ -162,15 +162,17 @@ export type RailTab = typeof RailTab.Type
 export const EventFilter = Schema.Literals(["all", "custom", "console", "network", "error"])
 export type EventFilter = typeof EventFilter.Type
 
-/**
- * The transport: `Buffering` while a seek or slide rebuilds the engine, `resumeAfter` when it
- * interrupted playback and plays again once the new engine is ready.
- */
-export const Playback = Schema.Union([
+const StablePlayback = Schema.Union([
 	Schema.TaggedStruct("Paused", {}),
 	Schema.TaggedStruct("Playing", {}),
-	Schema.TaggedStruct("Buffering", { resumeAfter: Schema.Boolean }),
 	Schema.TaggedStruct("Finished", {}),
+])
+/** Buffering covers initial startup and rebuilds. Scrubbing temporarily owns the clock. */
+export const Playback = Schema.Union([
+	StablePlayback,
+	Schema.TaggedStruct("Buffering", { resumeAfter: Schema.Boolean }),
+	// Keep currentMs at the committed position until release. Cancellation restores the old transport.
+	Schema.TaggedStruct("Scrubbing", { previous: StablePlayback, previewMs: Schema.Number }),
 ])
 export type Playback = typeof Playback.Type
 

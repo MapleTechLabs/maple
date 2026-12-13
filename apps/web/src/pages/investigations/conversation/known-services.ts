@@ -1,5 +1,5 @@
 import { formatWarehouseDateTime, snapRangeForCache } from "@maple/query-client"
-import { Clock, Effect, Array as Arr } from "effect"
+import { Number as Num, Clock, Effect, Array as Arr } from "effect"
 import { loadServicesFacets } from "../../../queries/overview"
 
 /**
@@ -10,7 +10,9 @@ export const loadKnownServices = (orgId: string) =>
 	Effect.gen(function* () {
 		const end = yield* Clock.currentTimeMillis
 		const range = snapRangeForCache({
-			startTime: formatWarehouseDateTime(end - 24 * 60 * 60 * 1000),
+			startTime: formatWarehouseDateTime(
+				Num.subtract(end, Num.multiply(Num.multiply(Num.multiply(24, 60), 60), 1000)),
+			),
 			endTime: formatWarehouseDateTime(end),
 		})
 		const response = yield* loadServicesFacets(orgId, range)

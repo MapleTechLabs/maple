@@ -8,7 +8,7 @@ import {
 	V2AlertMaintenanceWindowUpdateParams,
 	type V2MaintenanceSchedule,
 } from "@maple/domain/http/v2"
-import { Effect, Option, Schema, Array as Arr, String as Str } from "effect"
+import { Number as Num, Effect, Option, Schema, Array as Arr, String as Str } from "effect"
 import { formatTimeInTimezone } from "@maple/ui/lib/timezone-format"
 import { toLoadFailure } from "@maple/views/data/load-failure"
 import { MapleApiV2Client } from "../../../../platform/api-clients"
@@ -103,7 +103,7 @@ export const formatDays = (days: ReadonlyArray<MaintenanceWeekday>): string => {
 		(day) => day.label,
 	)
 	if (labels.length === WEEKDAYS.length) return "every day"
-	const last = labels[labels.length - 1]
+	const last = labels[Num.decrement(labels.length)]
 	return labels.length <= 1 || last === undefined
 		? Arr.join(labels, "")
 		: `${Arr.join(labels.slice(0, -1), ", ")} and ${last}`
@@ -111,9 +111,9 @@ export const formatDays = (days: ReadonlyArray<MaintenanceWeekday>): string => {
 
 /** "2h", "1h 30m", "45m", "7d". */
 export const formatDurationMinutes = (minutes: number): string => {
-	const days = Math.floor(minutes / 1440)
-	const hours = Math.floor((minutes % 1440) / 60)
-	const rest = minutes % 60
+	const days = Math.floor(Num.divideUnsafe(minutes, 1440))
+	const hours = Math.floor(Num.divideUnsafe(Num.remainder(minutes, 1440), 60))
+	const rest = Num.remainder(minutes, 60)
 	const parts = [
 		...(days > 0 ? [`${days}d`] : []),
 		...(hours > 0 ? [`${hours}h`] : []),
@@ -171,4 +171,4 @@ export const isEndedOnce = (window: V2AlertMaintenanceWindow, nowMs: number): bo
 /** Baseline exclusion only applies when the window names a service or an environment. */
 export const excludesBaselines = (window: V2AlertMaintenanceWindow): boolean =>
 	window.exclude_from_baselines &&
-	(window.matchers.services ?? []).length + (window.matchers.environments ?? []).length > 0
+	Num.sum((window.matchers.services ?? []).length, (window.matchers.environments ?? []).length) > 0

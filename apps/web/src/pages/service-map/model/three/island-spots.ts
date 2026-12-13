@@ -1,3 +1,4 @@
+import * as Num from "effect/Number"
 import * as THREE from "three"
 import type { Size } from "./camera"
 import type { Vec3 } from "./kit"
@@ -22,16 +23,16 @@ export class IslandSpot extends THREE.Group {
 
 	project(camera: THREE.OrthographicCamera, size: Size) {
 		this.getWorldPosition(this.screen).project(camera)
-		this.screen.x = ((1 + this.screen.x) * size.width) / 2
-		this.screen.y = ((1 - this.screen.y) * size.height) / 2
-		this.width = Math.max(32, 2 * this.radius * camera.zoom)
-		this.height = Math.max(32, 2 * this.halfHeight * camera.zoom)
+		this.screen.x = Num.divideUnsafe(Num.multiply(Num.sum(1, this.screen.x), size.width), 2)
+		this.screen.y = Num.divideUnsafe(Num.multiply(Num.subtract(1, this.screen.y), size.height), 2)
+		this.width = Num.ReducerMax.combine(32, Num.multiply(Num.multiply(2, this.radius), camera.zoom))
+		this.height = Num.ReducerMax.combine(32, Num.multiply(Num.multiply(2, this.halfHeight), camera.zoom))
 	}
 
 	contains({ offsetX, offsetY }: Pick<ToolPointer, "offsetX" | "offsetY">) {
 		return (
-			Math.abs(this.screen.x - offsetX) <= this.width / 2 &&
-			Math.abs(this.screen.y - offsetY) <= this.height / 2
+			Math.abs(Num.subtract(this.screen.x, offsetX)) <= Num.divideUnsafe(this.width, 2) &&
+			Math.abs(Num.subtract(this.screen.y, offsetY)) <= Num.divideUnsafe(this.height, 2)
 		)
 	}
 }

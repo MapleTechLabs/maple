@@ -13,7 +13,7 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@
 import { TextLink } from "@maple/views/kit/TextLink"
 import { Typography } from "@maple/views/kit/Typography"
 import { typographyClass } from "@maple/views/kit/typography.helpers"
-import { Array as Arr } from "effect"
+import { Number as Num, Array as Arr } from "effect"
 import { ALERT_SEVERITY_LABEL } from "../../alerts/model/shared/badges"
 import {
 	alertText,
@@ -68,7 +68,7 @@ const SpendMeter = (h: H, budget: CostBudgetStatus) => {
 	const severity = budget.enabled ? reachedSeverity(budget, budget.progress) : null
 	return Meter(h, {
 		// Capped at the amount: a meter's value never passes its max, and the label says the percent.
-		value: Math.min(Math.max(0, budget.progress.spent), budget.amount),
+		value: Num.ReducerMin.combine(Num.ReducerMax.combine(0, budget.progress.spent), budget.amount),
 		max: budget.amount,
 		label: `${budget.name}: ${percentText(budget.progress.percent)} of the budget spent`,
 		...(severity === null ? undefined : { tone: severity === "critical" ? "crit" : "warn" }),

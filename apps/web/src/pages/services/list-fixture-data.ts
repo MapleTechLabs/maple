@@ -1,6 +1,6 @@
 /** The services list's fixture data: rows, series, facets, health inputs and commits, for its tests and lab. */
 import type { V2AnomalyServiceCount } from "@maple/domain/http/v2"
-import { Array as Arr, Record as Rec, String as Str } from "effect"
+import { Number as Num, Array as Arr, Record as Rec, String as Str } from "effect"
 import type { HealthIncident } from "../../kit/service-health"
 import type { CommitSummary, LatencyBaseline, ServiceRow, ServicesFacets, Sparklines } from "./list-data"
 
@@ -87,7 +87,7 @@ export const RICH_ROWS: ReadonlyArray<ServiceRow> = [
 
 const BUCKETS = Arr.map(
 	Arr.range(0, 5),
-	(hour) => `2026-10-01 ${Str.padStart(2, "0")(String(hour * 2))}:00:00`,
+	(hour) => `2026-10-01 ${Str.padStart(2, "0")(String(Num.multiply(hour, 2)))}:00:00`,
 )
 
 /** One series per service, zero error rate except where the row has errors. */
@@ -97,9 +97,11 @@ export const sparklinesFor = (rows: ReadonlyArray<ServiceRow>): Sparklines =>
 			row.serviceName,
 			{
 				buckets: BUCKETS,
-				throughput: Arr.map(BUCKETS, (_, point) => (index + 1) * (point + 1) * 0.5),
+				throughput: Arr.map(BUCKETS, (_, point) =>
+					Num.multiply(Num.multiply(Num.increment(index), Num.increment(point)), 0.5),
+				),
 				errorRate: Arr.map(BUCKETS, (_, point) =>
-					row.errorRate > 0 && point === 3 ? row.errorRate * 2 : 0,
+					row.errorRate > 0 && point === 3 ? Num.multiply(row.errorRate, 2) : 0,
 				),
 			},
 		]),

@@ -1,4 +1,14 @@
-import { Config, Context, Effect, Layer, Option, Redacted, Schema, String as Str } from "effect"
+import {
+	Number as Num,
+	Config,
+	Context,
+	Effect,
+	Layer,
+	Option,
+	Redacted,
+	Schema,
+	String as Str,
+} from "effect"
 
 export interface ScraperEnvConfig {
 	/** Base URL of the Maple API, e.g. `https://api.maple.dev`. */
@@ -58,9 +68,10 @@ const envConfig = Config.all({
 	),
 	MAPLE_INGEST_URL: Config.String("MAPLE_INGEST_URL").pipe(Config.withDefault("http://127.0.0.1:3474")),
 	SCRAPER_CONCURRENCY: positiveInt("SCRAPER_CONCURRENCY", 10_000).pipe(Config.withDefault(10)),
-	SCRAPER_RECONCILE_INTERVAL_SECONDS: positiveInt("SCRAPER_RECONCILE_INTERVAL_SECONDS", 24 * 60 * 60).pipe(
-		Config.withDefault(60),
-	),
+	SCRAPER_RECONCILE_INTERVAL_SECONDS: positiveInt(
+		"SCRAPER_RECONCILE_INTERVAL_SECONDS",
+		Num.multiply(Num.multiply(24, 60), 60),
+	).pipe(Config.withDefault(60)),
 	// 10k points is ~2 MB of OTLP/JSON at typical attribute density, but ~11 MB
 	// for attribute-heavy exporters; the byte cap below bounds those.
 	SCRAPER_OTLP_MAX_DATA_POINTS: positiveInt("SCRAPER_OTLP_MAX_DATA_POINTS", 10_000_000).pipe(
@@ -70,9 +81,10 @@ const envConfig = Config.all({
 	UPTIME_ORG_CONCURRENCY: Config.option(positiveInt("UPTIME_ORG_CONCURRENCY", 10_000)),
 	// 4 MiB uncompressed: a 5x margin under the gateway's 20 MB limit even
 	// before gzip, and few enough chunks for the largest discovery cycles.
-	SCRAPER_OTLP_MAX_BODY_BYTES: positiveInt("SCRAPER_OTLP_MAX_BODY_BYTES", 16 * 1024 * 1024).pipe(
-		Config.withDefault(4 * 1024 * 1024),
-	),
+	SCRAPER_OTLP_MAX_BODY_BYTES: positiveInt(
+		"SCRAPER_OTLP_MAX_BODY_BYTES",
+		Num.multiply(Num.multiply(16, 1024), 1024),
+	).pipe(Config.withDefault(Num.multiply(Num.multiply(4, 1024), 1024))),
 	PORT: positiveInt("PORT", 65_535).pipe(Config.withDefault(3475)),
 })
 
@@ -82,7 +94,7 @@ export class ScraperEnv extends Context.Service<ScraperEnv, ScraperEnvConfig>()(
 		// Unset, an org gets half the shared permits: it cannot hold them all, and a large org is
 		// not slowed while the rest sit idle. Read from the shared setting, so lowering that follows.
 		UPTIME_ORG_CONCURRENCY: Option.getOrElse(env.UPTIME_ORG_CONCURRENCY, () =>
-			Math.max(1, Math.floor(env.UPTIME_CONCURRENCY / 2)),
+			Num.ReducerMax.combine(1, Math.floor(Num.divideUnsafe(env.UPTIME_CONCURRENCY, 2))),
 		),
 		MAPLE_API_URL: Str.replace(/\/$/, "")(env.MAPLE_API_URL),
 		MAPLE_INGEST_URL: Str.replace(/\/$/, "")(env.MAPLE_INGEST_URL),

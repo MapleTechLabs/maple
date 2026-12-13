@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto"
 import { afterEach, assert, describe, it } from "@effect/vitest"
-import { Array as Arr, Clock, Effect, Layer, Schema } from "effect"
+import { DateTime, Array as Arr, Clock, Effect, Layer, Schema } from "effect"
 import { ErrorIssueId, OrgId, UserId } from "@maple/primitives"
 import { ErrorGroupingKeys, ErrorIssueFingerprints, ErrorIssues } from "@maple/db/tables"
 import type { SymbolicatedStack } from "@maple/domain/errors/js-stack"
@@ -33,6 +33,8 @@ afterEach(() => cleanupTestDbs(createdDbs))
 interface WarehouseRows {
 	samples: ReadonlyArray<Record<string, unknown>>
 	spans: ReadonlyArray<Record<string, unknown>>
+	/** Every query context the stub was asked, in order. */
+	asked?: Array<string>
 }
 
 const warehouseStub = (rows: WarehouseRows): WarehouseQueryServiceApi =>
@@ -41,8 +43,9 @@ const warehouseStub = (rows: WarehouseRows): WarehouseQueryServiceApi =>
 		rawSqlQuery: () => Effect.succeed([]),
 		crossOrgQuery: () => Effect.die(new Error("unexpected warehouse query")),
 		compiledQuery: fakeCompiledQuery((_tenant, compiled, options) =>
-			Effect.suspend(() =>
-				Effect.orDie(
+			Effect.suspend(() => {
+				rows.asked?.push(options?.context ?? "")
+				return Effect.orDie(
 					compiledQueryOf(compiled).decodeRows(
 						options?.context === "errorGroupingExplainSamples"
 							? rows.samples
@@ -50,8 +53,8 @@ const warehouseStub = (rows: WarehouseRows): WarehouseQueryServiceApi =>
 								? rows.spans
 								: [],
 					),
-				),
-			),
+				)
+			}),
 		),
 		compiledQueryFirst: () => Effect.die(new Error("unexpected warehouse query")),
 		ingest: () => Effect.void,
@@ -193,7 +196,7 @@ describe("ErrorGroupingService.similarIssues", () => {
 
 describe("ErrorGroupingService.explainIssue", () => {
 	it.effect("names the rule behind each fingerprint the issue owns", () => {
-		const timestamp = formatWarehouseDateTime(Date.now() - 60_000)
+		const timestamp = formatWarehouseDateTime(DateTime.nowUnsafe().epochMilliseconds - 60_000)
 		const sample = (fingerprintHash: string, chunk: string) => ({
 			fingerprintHash,
 			serviceName: "checkout-api",
@@ -251,8 +254,47 @@ describe("ErrorGroupingService.explainIssue", () => {
 		)
 	})
 
+	it.effect("explains an issue whose sample names no span, without a span read", () => {
+		const asked: Array<string> = []
+		return Effect.gen(function* () {
+			const grouping = yield* ErrorGroupingService
+			const issue = yield* seedIssue({ fingerprintHash: "3001", exceptionType: "PaymentDeclined" })
+
+			const explained = yield* grouping.explainIssue(ORG, issue)
+
+			// An empty id list is not valid SQL, so the span read must not run at all.
+			assert.deepStrictEqual(asked, ["errorGroupingExplainSamples"])
+			assert.deepStrictEqual(
+				Arr.map(explained.fingerprints, (entry) => [entry.fingerprintHash, entry.rule]),
+				[["3001", null]],
+			)
+		}).pipe(
+			Effect.provide(
+				makeLayer({
+					asked,
+					samples: [
+						{
+							fingerprintHash: "3001",
+							serviceName: "checkout-api",
+							serviceVersion: "",
+							timestamp: formatWarehouseDateTime(
+								DateTime.nowUnsafe().epochMilliseconds - 60_000,
+							),
+							traceId: "",
+							spanId: "",
+							exceptionType: "PaymentDeclined",
+							statusMessage: "Card declined",
+							exceptionStacktrace: "",
+						},
+					],
+					spans: [],
+				}),
+			),
+		)
+	})
+
 	it.effect("shows mapped frames only when they produced the stored key", () => {
-		const timestamp = formatWarehouseDateTime(Date.now() - 60_000)
+		const timestamp = formatWarehouseDateTime(DateTime.nowUnsafe().epochMilliseconds - 60_000)
 		const raw = "TypeError: boom\n    at a (https://app.example/assets/x-1.js:1:1)"
 		const sampleRow = {
 			fingerprintHash: "2001",

@@ -1,5 +1,5 @@
 import { HttpApi, HttpApiEndpoint, HttpApiGroup, OpenApi } from "effect/http-api"
-import { Option, Schema, Struct, Array as Arr, Record as Rec, String as Str } from "effect"
+import { Number as Num, Option, Schema, Struct, Array as Arr, Record as Rec, String as Str } from "effect"
 import {
 	StatusPageAutoIncidents,
 	StatusPageComponentId,
@@ -813,7 +813,7 @@ const cyrb53 = (text: string): number => {
 	)
 	const a1 = Math.imul(a ^ (a >>> 16), 2246822507) ^ Math.imul(b ^ (b >>> 13), 3266489909)
 	const b1 = Math.imul(b ^ (b >>> 16), 2246822507) ^ Math.imul(a1 ^ (a1 >>> 13), 3266489909)
-	return 4294967296 * (2097151 & b1) + (a1 >>> 0)
+	return Num.sum(Num.multiply(4294967296, 2097151 & b1), a1 >>> 0)
 }
 
 /**
@@ -860,8 +860,10 @@ export interface StatusPageConfigChangeSet {
 
 /** Whether an apply changed anything; a no-op apply neither republishes nor audits. */
 export const hasStatusPageConfigChanges = (changes: StatusPageConfigChangeSet): boolean =>
-	changes.fields.length + changes.created.length + changes.updated.length + changes.deleted.length > 0 ||
-	changes.reordered
+	Num.sum(
+		Num.sum(Num.sum(changes.fields.length, changes.created.length), changes.updated.length),
+		changes.deleted.length,
+	) > 0 || changes.reordered
 
 export interface StatusPageConfigChanges extends StatusPageConfigChangeSet {
 	/** Ids listed that are not components of the page, or listed twice: the apply refuses both. */

@@ -1,7 +1,8 @@
+import * as Num from "effect/Number"
 import type { TimeseriesPoint } from "@maple/domain/query-engine"
 import { parseWarehouseDateTime } from "../datetime"
 import { alignDown } from "./ranges"
-import type { BucketWindow, CachedBucket, FilledRange, SegmentRead, TimeRange } from "./types"
+import type { BucketWindow, CachedBucket, FilledRange, SegmentRead, StoredBucket, TimeRange } from "./types"
 
 const groupPoints = (points: ReadonlyArray<TimeseriesPoint>, bucketMs: number) => {
 	const pointsByStart = new Map<number, TimeseriesPoint[]>()
@@ -29,30 +30,30 @@ export const pointsToBuckets = (
 	const byBucket = groupPoints(points, bucketMs)
 	const buckets: CachedBucket[] = []
 	for (const [startMs, bucketPoints] of byBucket) {
-		const endMs = startMs + bucketMs
+		const endMs = Num.sum(startMs, bucketMs)
 		if (endMs > fluxBoundaryMs) continue
 		buckets.push({ startMs, endMs, points: bucketPoints })
 	}
 
-	return buckets.sort((a, b) => a.startMs - b.startMs)
+	return buckets.sort((a, b) => Num.subtract(a.startMs, b.startMs))
 }
 
 /**
  * Merge existing and fresh buckets, deduping by `startMs`. Fresh buckets
  * supersede existing buckets with the same start (later-writer-wins).
  */
-export const mergeAndDeduplicateBuckets = (
-	existing: ReadonlyArray<CachedBucket>,
-	fresh: ReadonlyArray<CachedBucket>,
-): ReadonlyArray<CachedBucket> => {
-	const byStart = new Map<number, CachedBucket>()
+export const mergeAndDeduplicateBuckets = <B extends CachedBucket>(
+	existing: ReadonlyArray<B>,
+	fresh: ReadonlyArray<B>,
+): ReadonlyArray<B> => {
+	const byStart = new Map<number, B>()
 	for (const bucket of existing) {
 		byStart.set(bucket.startMs, bucket)
 	}
 	for (const bucket of fresh) {
 		byStart.set(bucket.startMs, bucket)
 	}
-	return [...byStart.values()].sort((a, b) => a.startMs - b.startMs)
+	return [...byStart.values()].sort((a, b) => Num.subtract(a.startMs, b.startMs))
 }
 
 const pointsToCoveredBuckets = (
@@ -62,10 +63,14 @@ const pointsToCoveredBuckets = (
 	fluxBoundaryMs: number,
 ): ReadonlyArray<CachedBucket> => {
 	const pointsByStart = groupPoints(points, bucketMs)
-	const firstFullBucket = Math.ceil(range.startMs / bucketMs) * bucketMs
+	const firstFullBucket = Num.multiply(Math.ceil(Num.divideUnsafe(range.startMs, bucketMs)), bucketMs)
 	const buckets: CachedBucket[] = []
-	for (let startMs = firstFullBucket; startMs + bucketMs <= range.endMs; startMs += bucketMs) {
-		const endMs = startMs + bucketMs
+	for (
+		let startMs = firstFullBucket;
+		Num.sum(startMs, bucketMs) <= range.endMs;
+		startMs = Num.sum(startMs, bucketMs)
+	) {
+		const endMs = Num.sum(startMs, bucketMs)
 		if (endMs > fluxBoundaryMs) break
 		buckets.push({ startMs, endMs, points: pointsByStart.get(startMs) ?? [] })
 	}
@@ -77,25 +82,29 @@ const pointsToCoveredBuckets = (
 export const groupSettledBuckets = (
 	{ bucketMs, segmentMs, fluxBoundaryMs }: BucketWindow,
 	fills: ReadonlyArray<FilledRange>,
+	fetchedAtMs: number,
+	ttlSeconds: number,
 ) => {
-	const bySegment = new Map<number, CachedBucket[]>()
+	const expiresAtMs = Num.sum(fetchedAtMs, Num.multiply(ttlSeconds, 1000))
+	const bySegment = new Map<number, StoredBucket[]>()
 	for (const { range, points } of fills) {
 		for (const bucket of pointsToCoveredBuckets(points, range, bucketMs, fluxBoundaryMs)) {
 			const start = alignDown(bucket.startMs, segmentMs)
 			const grouped = bySegment.get(start)
-			if (grouped) grouped.push(bucket)
-			else bySegment.set(start, [bucket])
+			const stored = { ...bucket, fetchedAtMs, expiresAtMs }
+			if (grouped) grouped.push(stored)
+			else bySegment.set(start, [stored])
 		}
 	}
 	return bySegment
 }
 
-export const bucketsToWrite = (read: SegmentRead | undefined, fresh: ReadonlyArray<CachedBucket>) => {
+export const bucketsToWrite = (read: SegmentRead | undefined, fresh: ReadonlyArray<StoredBucket>) => {
 	// An unanswered read tells us nothing about the previous entry. Repopulate
 	// with fresh settled buckets alone so repeated timeouts cannot keep a hot
 	// segment cold. The next request can refill any unseen buckets.
 	if (read?.status === "timeout" || read?.status === "skipped" || read?.status === "error") {
-		return [...fresh].sort((a, b) => a.startMs - b.startMs)
+		return [...fresh].sort((a, b) => Num.subtract(a.startMs, b.startMs))
 	}
 	return mergeAndDeduplicateBuckets(read?.buckets ?? [], fresh)
 }

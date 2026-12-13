@@ -1,10 +1,14 @@
 // Effect UI is a public preview: every API is experimental by design here.
 // @effect-diagnostics experimentalApiUsage:off
 /** The Deployments page's pieces: the deploy list, a deploy's header, its changes and its wiring. */
+import { DividedList } from "@maple/views/kit/Rule"
+import { parseWarehouseDateTime } from "@maple/query-client"
 import type { DeploymentDiff } from "@maple/domain/deployments"
 import type { V2Deployment, V2DeploymentDetail } from "@maple/domain/http/v2"
 import type { Html } from "effect/ui/html"
 import { shortId } from "@maple/ui/lib/ids"
+import { formatLatency } from "@maple/ui/lib/format"
+import { TextLink } from "@maple/views/kit/TextLink"
 import { Badge } from "@maple/views/kit/Display"
 import { Empty, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from "@maple/views/kit/Empty"
 import { Icon } from "@maple/views/kit/Icon"
@@ -13,11 +17,15 @@ import { Panel, PanelBody, PanelHeader } from "@maple/views/kit/Panel"
 import { HStack, VStack } from "@maple/views/kit/Stack"
 import { Typography } from "@maple/views/kit/Typography"
 import { emptyFrameClass } from "@maple/views/kit/empty.helpers"
-import { Array as Arr, String as Str } from "effect"
+import { Number as Num, Array as Arr, String as Str } from "effect"
 import { runtimeEdges, WIRING_KIND_LABEL, wiringLabel } from "../../kit/deployment-wiring"
 import { denialReason } from "../../kit/session-grants"
 import { AppRoute, hrefOf } from "../../route"
 import { CodeBlock } from "../../kit/CodeBlock"
+import { unboundResources } from "../../kit/deployment-topology"
+import { ResourceKindLabel } from "../../kit/ResourceKindLabel"
+import { resourceKind, resourceName } from "../../kit/deployment-resources"
+
 import { DeploymentWiring } from "../../kit/DeploymentWiring"
 import { ListEmpty } from "../../kit/ListEmpty"
 import { RelativeTime } from "../../kit/RelativeTime"
@@ -72,13 +80,13 @@ export const DeploymentList = (
 					),
 					meta: HStack(h, { gap: "1" }).children(
 						RelativeTime(h, {
-							value: d.created_at,
+							value: d.finished_at,
 							nowMs: options.nowMs,
 							timeZone: options.timeZone,
 							variant: "short",
 						}),
 						Typography(h, { size: "xs", tone: "muted" }).children(
-							d.resource_count === 0
+							!(d.has_snapshot ?? d.resource_count > 0)
 								? "· release only"
 								: `· ${plural(d.resource_count, "resource")}`,
 						),
@@ -111,11 +119,38 @@ export const DeploymentHeader = (
 							.children(releaseLabel(d.release)),
 					),
 			Typography(h, { size: "xs", tone: "muted" }).children(
-				RelativeTime(h, { value: d.created_at, nowMs: options.nowMs, timeZone: options.timeZone }),
+				RelativeTime(h, { value: d.finished_at, nowMs: options.nowMs, timeZone: options.timeZone }),
 			),
 			...(d.environment === null
 				? []
 				: [Typography(h, { size: "xs", tone: "muted" }).children(d.environment)]),
+			...(d.started_at === null
+				? []
+				: [
+						Typography(h, { size: "xs", tone: "muted" }).children(
+							"Took " +
+								formatLatency(
+									Num.subtract(
+										parseWarehouseDateTime(d.finished_at),
+										parseWarehouseDateTime(d.started_at),
+									),
+								),
+						),
+					]),
+			...(d.ci_url && /^https:\/\//i.test(d.ci_url)
+				? [
+						TextLink(h, { href: d.ci_url, size: "xs" })
+							.attrs({ target: "_blank", rel: "noopener noreferrer" })
+							.children("CI run ↗"),
+					]
+				: []),
+			...(d.previous_id
+				? [
+						TextLink(h, { href: deploymentHref(d.previous_id), size: "xs" }).children(
+							"Previous snapshot",
+						),
+					]
+				: []),
 			...(d.actor === null
 				? []
 				: [Typography(h, { size: "xs", tone: "muted" }).children(`by ${d.actor}`)]),
@@ -145,13 +180,41 @@ const bindingMeta = (e: DeploymentDiff["edgesAdded"][number]) => {
 		: `${kind} ${e.via}`
 }
 
+const onlyVersion = (r: DeploymentDiff["changed"][number]) =>
+	Arr.every(r.keys, (k) => k === "versionId" || k === "deploymentId" || k === "release")
+const versionRows = (h: H, diff: DeploymentDiff) => {
+	const versions = Arr.filter(diff.changed, onlyVersion)
+	return versions.length === 0
+		? []
+		: [
+				h.li.children(
+					h.details.children(
+						h.summary
+							.class("cursor-pointer text-sm font-medium hover:underline active:underline")
+							.children(plural(versions.length, "revision update")),
+						h.ul
+							.class("mt-2 space-y-1 pl-3")
+							.children(
+								...Arr.map(versions, (r) =>
+									changeRow(h, "~", "primary", r.fqn, Arr.join(r.keys, ", ") + " changed"),
+								),
+							),
+					),
+				),
+			]
+}
+
 const changeRows = (h: H, diff: DeploymentDiff) => [
 	...Arr.map(diff.unsettled, (r) =>
 		changeRow(h, "!", "warning", r.fqn, `left ${r.status} when the deploy stopped`),
 	),
 	...Arr.map(diff.added, (r) => changeRow(h, "+", "success", r.fqn, r.type)),
 	...Arr.map(diff.removed, (r) => changeRow(h, "−", "destructive", r.fqn, r.type)),
-	...Arr.map(diff.changed, (r) => changeRow(h, "~", "primary", r.fqn, `${Arr.join(r.keys, ", ")} changed`)),
+	...Arr.map(
+		Arr.filter(diff.changed, (r) => !onlyVersion(r)),
+		(r) => changeRow(h, "~", "primary", r.fqn, `${Arr.join(r.keys, ", ")} changed`),
+	),
+	...versionRows(h, diff),
 	...Arr.map(runtimeEdges(diff.edgesAdded), (e) =>
 		changeRow(h, "+", "success", `${wiringLabel(e.from)} → ${wiringLabel(e.to)}`, bindingMeta(e)),
 	),
@@ -192,7 +255,9 @@ export const ChangesPanel = (h: H, d: V2DeploymentDetail) => {
 							: [VStack(h, { as: "ul", gap: "1" }).children(...unsettled)]),
 					)
 				: rows.length === 0
-					? Typography(h, { size: "sm", tone: "muted" }).children("No infrastructure changes.")
+					? Typography(h, { size: "sm", tone: "muted" }).children(
+							"No resource identity or runtime binding changes.",
+						)
 					: VStack(h, { as: "ul", gap: "1" }).children(...rows),
 		),
 	)
@@ -200,20 +265,88 @@ export const ChangesPanel = (h: H, d: V2DeploymentDetail) => {
 
 /** Which resources report as which `service.name`: how the deploy joins to telemetry. */
 export const ServicesPanel = (h: H, d: V2DeploymentDetail) => {
+	const unbound = unboundResources(d)
+	const bindings = new Map<string, string[]>()
+	for (const e of runtimeEdges(d.snapshot?.edges ?? [])) {
+		const labels = bindings.get(e.from) ?? []
+		const label = WIRING_KIND_LABEL[e.kind]
+		if (!labels.includes(label)) labels.push(label)
+		bindings.set(e.from, labels)
+	}
 	const declared = Arr.filter(d.snapshot?.resources ?? [], (r) => r.service !== undefined)
 	return Panel(h).children(
 		PanelHeader(h, {
 			title: "Resources mapped to services",
-			description: "Declared by Maple.Telemetry, or by the services option on recordDeploys.",
+			description: "Service names, provider resources and bindings from this snapshot.",
 		}),
 		PanelBody(h, "p-4").children(
 			declared.length === 0
 				? Typography(h, { size: "sm", tone: "muted" }).children("No resource declares a service yet.")
-				: HStack(h, { gap: "1.5", wrap: true }).children(
-						...Arr.map(declared, (r) =>
-							Badge(h, { variant: "outline" }).children(`${r.fqn} → ${r.service ?? ""}`),
-						),
+				: DividedList(h, { as: "ul", bordered: false }).children(
+						...Arr.map(declared, (r) => {
+							const name = resourceName(r)
+							const labels = bindings.get(r.fqn) ?? []
+							const updating = Arr.some(d.diff?.unsettled ?? [], (u) => u.fqn === r.fqn)
+							return h.li
+								.key(r.fqn)
+								.class(
+									"grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-3 gap-y-1 py-3 first:pt-0 last:pb-0 sm:grid-cols-[minmax(0,1fr)_minmax(0,1.3fr)_auto]",
+								)
+								.children(
+									VStack(h, { gap: "0.5", className: "min-w-0" }).children(
+										Typography(h, { weight: "medium", size: "ui", truncate: true })
+											.attr("title", r.service ?? "")
+											.children(r.service ?? ""),
+										ResourceKindLabel(h, [resourceKind(r.type)], "xs"),
+									),
+									VStack(h, {
+										gap: "0.5",
+										className: "min-w-0 col-span-2 row-start-2 sm:col-auto sm:row-auto",
+									}).children(
+										Typography(h, { size: "xs", mono: true, truncate: true })
+											.attr("title", name)
+											.children(
+												r.fqn,
+												name !== r.fqn ? " → " + name : "",
+												r.release ? " · " + releaseLabel(r.release) : "",
+											),
+										labels.length > 0
+											? Typography(h, { size: "2xs", tone: "muted" }).children(
+													Arr.join(labels, " · "),
+												)
+											: null,
+									),
+									h.div
+										.class("col-start-2 row-start-1 sm:col-start-3")
+										.children(
+											Badge(h, { variant: updating ? "warn" : "muted" }).children(
+												r.status,
+											),
+										),
+								)
+						}),
 					),
+			unbound.length > 0
+				? h.details
+						.class("mt-3 border-t pt-3 text-xs")
+						.children(
+							h.summary
+								.class("cursor-pointer")
+								.children(
+									plural(unbound.length, "resource") + " with no recorded runtime binding",
+								),
+							h.p
+								.class("my-2 text-muted-foreground")
+								.children(
+									"Check for external clients before retiring a resource. This snapshot only covers bindings in this stack.",
+								),
+							...Arr.map(unbound, (r) =>
+								Typography(h, { as: "div", mono: true, className: "break-words" }).children(
+									`${r.fqn} · ${resourceKind(r.type).label}`,
+								),
+							),
+						)
+				: null,
 		),
 	)
 }
@@ -233,14 +366,14 @@ const ALCHEMY_SNIPPET = Arr.join(
 	[
 		'export default Alchemy.Stack("my-app", {',
 		"  providers: Cloudflare.providers(),",
-		'  state: Maple.recordDeploys(Cloudflare.state(), { environment: "production" }),',
+		'  state: Maple.recordDeploys(Cloudflare.state(), { environment: "production", services: { api: "my-api" } }),',
 		"}, program)",
 	],
 	"\n",
 )
 
 const RELEASE_COMMAND =
-	'maple deployments record --stack my-app --stage prd --service my-api --release "$GITHUB_SHA"'
+	'maple deployments record --stack my-app --stage prd --service my-api --environment production --release "$GITHUB_SHA"'
 
 /** No deploy recorded yet: how to record one from CI. */
 export const OnRamp = (h: H) =>

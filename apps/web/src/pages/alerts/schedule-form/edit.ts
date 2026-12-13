@@ -1,6 +1,6 @@
 /** The schedule form's edits as pure steps on the draft. */
 import { UserId } from "@maple/domain/http"
-import { Array as Arr, Option, Schema } from "effect"
+import { Number as Num, Array as Arr, Option, Schema } from "effect"
 import {
 	emptyLayer,
 	emptyRestriction,
@@ -14,7 +14,7 @@ import type { Direction } from "./messages"
 
 /** Swaps an item with its neighbour; at either end the list stays as it is. */
 export const moved = <A>(items: ReadonlyArray<A>, index: number, direction: Direction): ReadonlyArray<A> => {
-	const to = direction === "up" ? index - 1 : index + 1
+	const to = direction === "up" ? Num.decrement(index) : Num.increment(index)
 	const moving = items[index]
 	const other = items[to]
 	if (moving === undefined || other === undefined) return items
@@ -52,7 +52,7 @@ export const addLayer = (form: Form, nowMs: number): Form =>
 		: {
 				...form,
 				layers: [...form.layers, emptyLayer(form.nextKey, form.layers.length, nowMs, form.timeZone)],
-				nextKey: form.nextKey + 1,
+				nextKey: Num.increment(form.nextKey),
 			}
 
 export const addRestriction = (form: Form, key: string): Form => {
@@ -61,7 +61,7 @@ export const addRestriction = (form: Form, key: string): Form => {
 			? layer
 			: { ...layer, restrictions: [...layer.restrictions, emptyRestriction(form.nextKey)] },
 	)
-	return { ...added, nextKey: added.nextKey + 1 }
+	return { ...added, nextKey: Num.increment(added.nextKey) }
 }
 
 /** Each layer keeps its wall-clock start, now read in the new zone, so what is shown is what saves. */

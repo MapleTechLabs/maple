@@ -5,7 +5,7 @@ import type {
 	ServiceMapEdgeRow,
 	ServicePlatform,
 } from "@maple/views/service-map/graph/service-map-types"
-import { Array as Arr } from "effect"
+import { Number as Num, Array as Arr } from "effect"
 
 // `aggregateEdges`, `toDbEdge`, `classifyPlatform`: the map's raw rows folded into edges and
 // database nodes.
@@ -47,12 +47,14 @@ const addBucket = (
 	}
 	return new Map(totals).set(key, {
 		...entry,
-		callCount: entry.callCount + row.CallCount,
-		errorCount: entry.errorCount + row.ErrorCount,
-		durationSumMs: entry.durationSumMs + row.DurationSumMs,
-		maxDurationMs: Math.max(entry.maxDurationMs, row.MaxDurationMs),
-		estimatedSpanCount:
-			entry.estimatedSpanCount + (row.SampleRateSum > 0 ? row.SampleRateSum : row.CallCount),
+		callCount: Num.sum(entry.callCount, row.CallCount),
+		errorCount: Num.sum(entry.errorCount, row.ErrorCount),
+		durationSumMs: Num.sum(entry.durationSumMs, row.DurationSumMs),
+		maxDurationMs: Num.ReducerMax.combine(entry.maxDurationMs, row.MaxDurationMs),
+		estimatedSpanCount: Num.sum(
+			entry.estimatedSpanCount,
+			row.SampleRateSum > 0 ? row.SampleRateSum : row.CallCount,
+		),
 	})
 }
 
@@ -67,15 +69,15 @@ export const aggregateEdges = (
 			sourceService: t.source,
 			targetService: t.target,
 			callCount: t.callCount,
-			estimatedCallCount: sampling.hasSampling ? Math.round(t.estimatedSpanCount) : t.callCount,
+			estimatedCallCount: sampling.hasSampling ? Num.round(t.estimatedSpanCount, 0) : t.callCount,
 			errorCount: t.errorCount,
-			errorRate: t.callCount > 0 ? t.errorCount / t.callCount : 0,
-			avgDurationMs: t.callCount > 0 ? t.durationSumMs / t.callCount : 0,
+			errorRate: t.callCount > 0 ? Num.divideUnsafe(t.errorCount, t.callCount) : 0,
+			avgDurationMs: t.callCount > 0 ? Num.divideUnsafe(t.durationSumMs, t.callCount) : 0,
 			maxDurationMs: t.maxDurationMs,
 			hasSampling: sampling.hasSampling,
 			samplingWeight: sampling.weight,
 		}
-	}).sort((a, b) => b.callCount - a.callCount)
+	}).sort((a, b) => Num.subtract(b.callCount, a.callCount))
 
 export const toDbEdge = (row: CH.ServiceDbEdgesOutput, durationSeconds: number): ServiceMapDbEdgeRow => {
 	const { callCount, errorCount, estimatedSpanCount } = row
@@ -85,9 +87,9 @@ export const toDbEdge = (row: CH.ServiceDbEdgesOutput, durationSeconds: number):
 		dbSystem: row.dbSystem,
 		dbNamespace: row.dbNamespace,
 		callCount,
-		estimatedCallCount: sampling.hasSampling ? Math.round(estimatedSpanCount) : callCount,
+		estimatedCallCount: sampling.hasSampling ? Num.round(estimatedSpanCount, 0) : callCount,
 		errorCount,
-		errorRate: callCount > 0 ? errorCount / callCount : 0,
+		errorRate: callCount > 0 ? Num.divideUnsafe(errorCount, callCount) : 0,
 		avgDurationMs: row.avgDurationMs,
 		maxDurationMs: row.maxDurationMs,
 		p95DurationMs: row.p95DurationMs,

@@ -1,4 +1,4 @@
-import { Option, Schema, Array as Arr, String as Str } from "effect"
+import { Number as Num, Option, Schema, Array as Arr, String as Str } from "effect"
 import type { Density } from "./viewer"
 
 // The logs stream's layout inputs and pinned column labels, shared by the kit stream and its tests.
@@ -34,11 +34,11 @@ export const pinnedColumnParts = (
 	const segments = Arr.filter(Str.split(".")(key), (segment) => segment !== "")
 	const at = Option.getOrElse(
 		Arr.findLastIndex(segments, (segment) => !GENERIC_SEGMENTS.has(Str.toLowerCase(segment))),
-		() => segments.length - 1,
+		() => Num.decrement(segments.length),
 	)
 	if (at < 0) return { prefix: "", label: key, suffix: "" }
 	const prefix = Arr.join(segments.slice(0, at), ".")
-	const suffix = Arr.join(segments.slice(at + 1), ".")
+	const suffix = Arr.join(segments.slice(Num.increment(at)), ".")
 	return {
 		prefix: prefix === "" ? "" : `${prefix}.`,
 		label: segments[at] ?? key,

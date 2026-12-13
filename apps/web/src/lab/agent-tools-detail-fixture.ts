@@ -1,7 +1,7 @@
 // The tool analytics fixture, detail half (`SESSION_SEEDS`, the error groups,
 // `buildToolErrorDetailFixture`, `buildToolDetailFixture`).
 
-import { Option, Schema, Array as Arr, String as Str } from "effect"
+import { Number as Num, BigInt as Big, DateTime, Option, Schema, Array as Arr, String as Str } from "effect"
 import {
 	EMPTY_MEASURES,
 	type ToolErrorOccurrenceRow,
@@ -141,7 +141,7 @@ const LOG_PATTERN =
 const evidenceItem = (index: number, omit?: "traceIds" | "logPatterns") => ({
 	...(omit !== "logPatterns" && { logPatterns: [LOG_PATTERN] }),
 	note: `Single error occurrence at 01:5${index}, one ingest request rejected while the store was full.`,
-	...(omit !== "traceIds" && { traceIds: [`4bf92f3577b34da6a3ce929d0e0e47${30 + index}`] }),
+	...(omit !== "traceIds" && { traceIds: [`4bf92f3577b34da6a3ce929d0e0e47${Num.sum(30, index)}`] }),
 })
 
 const candidate = (overrides: Record<string, unknown>) =>
@@ -186,7 +186,9 @@ const ERROR_GROUPS = new Map<string, ReadonlyArray<ErrorGroupSpec>>([
 				callsSince: 281,
 				// The model sent the array as a string holding its JSON.
 				arguments: (index) =>
-					candidate({ evidence: encodeJson([evidenceItem(index), evidenceItem(index + 1)]) }),
+					candidate({
+						evidence: encodeJson([evidenceItem(index), evidenceItem(Num.increment(index))]),
+					}),
 				where: INVESTIGATIONS,
 			},
 			{
@@ -213,7 +215,7 @@ const ERROR_GROUPS = new Map<string, ReadonlyArray<ErrorGroupSpec>>([
 				arguments: (index) =>
 					candidate({
 						evidence:
-							index % 3 === 2
+							Num.remainder(index, 3) === 2
 								? [evidenceItem(0), evidenceItem(1, "logPatterns")]
 								: [evidenceItem(0, "logPatterns"), evidenceItem(1)],
 					}),
@@ -404,8 +406,10 @@ const ERROR_GROUPS = new Map<string, ReadonlyArray<ErrorGroupSpec>>([
 					errorType: "tool_error",
 					calls: 1,
 					sessions: 1,
-					perDay: Arr.map([0, 1, 2, 3, 4, 5, 6, 7], (day) => (day === index + 1 ? 1 : 0)),
-					callsSince: 300 + index * 80,
+					perDay: Arr.map([0, 1, 2, 3, 4, 5, 6, 7], (day) =>
+						day === Num.increment(index) ? 1 : 0,
+					),
+					callsSince: Num.sum(300, Num.multiply(index, 80)),
 					arguments: () => queryData({}),
 				}),
 			),
@@ -442,11 +446,11 @@ const ERROR_GROUPS = new Map<string, ReadonlyArray<ErrorGroupSpec>>([
 
 /** Which of a group's variants the `index`-th sample is, spread by their counts. */
 function variantIndex(index: number, counts: ReadonlyArray<number>): number {
-	const total = Arr.reduce(counts, 0, (sum, count) => sum + count)
-	let slot = index % total
+	const total = Arr.reduce(counts, 0, (sum, count) => Num.sum(sum, count))
+	let slot = Num.remainder(index, total)
 	for (const [position, count] of counts.entries()) {
 		if (slot < count) return position
-		slot -= count
+		slot = Num.subtract(slot, count)
 	}
 	return 0
 }
@@ -456,27 +460,32 @@ const fingerprintOf = (message: string, index: number) =>
 	message === ""
 		? "0"
 		: String(
-				Arr.reduce(
-					Array.from(message),
-					BigInt(index + 7),
-					(hash, char) =>
-						(hash * 31n + BigInt(Option.getOrElse(Str.charCodeAt(char, 0), () => 0))) %
+				Arr.reduce(Array.from(message), BigInt(Num.sum(index, 7)), (hash, char) =>
+					Big.remainder(
+						Big.sum(
+							Big.multiply(hash, 31n),
+							BigInt(Option.getOrElse(Str.charCodeAt(char, 0), () => 0)),
+						),
 						18_446_744_073_709_551_557n,
+					),
 				),
 			)
 
-const dayStart = (ms: number) => Math.floor(ms / DAY) * DAY
+const dayStart = (ms: number) => Num.multiply(Math.floor(Num.divideUnsafe(ms, DAY)), DAY)
 
 /** The error groups of one tool, as the Errors read returns them. */
 export function buildToolErrorsFixture(tool: string, nowMs: number): ReadonlyArray<ToolErrorRow> {
 	const today = dayStart(nowMs)
 	return Arr.map(ERROR_GROUPS.get(tool) ?? [], (spec, index) => {
 		const days = Arr.map(spec.perDay, (calls, day) => ({
-			bucket: today - (spec.perDay.length - 1 - day) * DAY,
+			bucket: Num.subtract(
+				today,
+				Num.multiply(Num.subtract(Num.decrement(spec.perDay.length), day), DAY),
+			),
 			calls,
 		}))
 		const active = Arr.filter(days, (day) => day.calls > 0)
-		const lastDay = active[active.length - 1]?.bucket ?? today
+		const lastDay = active[Num.decrement(active.length)]?.bucket ?? today
 		return {
 			fingerprint: fingerprintOf(spec.message, index),
 			errorType: spec.errorType,
@@ -484,11 +493,17 @@ export function buildToolErrorsFixture(tool: string, nowMs: number): ReadonlyArr
 			calls: spec.calls,
 			sessions: spec.sessions,
 			variants: spec.variants?.length ?? 1,
-			firstSeen: (active[0]?.bucket ?? today) + 9 * 3_600_000 + index * 60_000,
+			firstSeen: Num.sum(
+				Num.sum(active[0]?.bucket ?? today, Num.multiply(9, 3_600_000)),
+				Num.multiply(index, 60_000),
+			),
 			// The newest day at 23:48, or the morning for a group still failing today.
-			lastSeen: Math.min(
-				lastDay + 23 * 3_600_000 + 48 * 60_000 - index * 67_000,
-				nowMs - 22 * 3_600_000 - index * 60_000,
+			lastSeen: Num.ReducerMin.combine(
+				Num.subtract(
+					Num.sum(Num.sum(lastDay, Num.multiply(23, 3_600_000)), Num.multiply(48, 60_000)),
+					Num.multiply(index, 67_000),
+				),
+				Num.subtract(Num.subtract(nowMs, Num.multiply(22, 3_600_000)), Num.multiply(index, 60_000)),
 			),
 			callsSince: spec.callsSince,
 			trend: Arr.filter(days, (day) => day.calls > 0),
@@ -529,15 +544,21 @@ export function buildToolErrorDetailFixture(
 	const spec = found.value
 	const variants = spec.variants ?? [{ message: spec.message, calls: spec.calls }]
 	const where = spec.where ?? [["z-ai/glm-5.3-flash:nitro", "maple-investigations", 1] as const]
-	const sessionIds = SAMPLE_SESSION_IDS.slice(0, Math.min(SAMPLE_SESSION_IDS.length, spec.sessions))
+	const sessionIds = SAMPLE_SESSION_IDS.slice(
+		0,
+		Num.ReducerMin.combine(SAMPLE_SESSION_IDS.length, spec.sessions),
+	)
 
 	const sessions: ReadonlyArray<ToolErrorSessionRow> = Arr.map(sessionIds, (sessionId, index) => ({
 		sessionId,
 		vendorId: "maple",
 		agentName: "investigation-lane",
-		service: Arr.getUnsafe(where, index % where.length)[1],
-		hits: Math.max(1, Math.round(spec.calls / (spec.sessions + index))),
-		lastSeen: row.lastSeen - index * 47 * 60_000,
+		service: Arr.getUnsafe(where, Num.remainder(index, where.length))[1],
+		hits: Num.ReducerMax.combine(
+			1,
+			Num.round(Num.divideUnsafe(spec.calls, Num.sum(spec.sessions, index)), 0),
+		),
+		lastSeen: Num.subtract(row.lastSeen, Num.multiply(Num.multiply(index, 47), 60_000)),
 	}))
 
 	const all: ReadonlyArray<ToolErrorOccurrenceRow> = Array.from({ length: spec.calls }, (_, index) => {
@@ -548,21 +569,23 @@ export function buildToolErrorDetailFixture(
 				Arr.map(variants, (candidate) => candidate.calls),
 			),
 		)
-		const [model, service] = Arr.getUnsafe(where, index % where.length)
+		const [model, service] = Arr.getUnsafe(where, Num.remainder(index, where.length))
 		const args = spec.arguments(index)
 		const result = Str.startsWith("{")(spec.message) ? variant.message : ""
 		return {
-			timestamp: row.lastSeen - index * 37 * 60_000,
+			timestamp: Num.subtract(row.lastSeen, Num.multiply(Num.multiply(index, 37), 60_000)),
 			traceId: `4bf92f3577b34da6a3ce929d${Str.padStart(8, "0")(index.toString(16))}`,
 			spanId: `a1b2c3d4${Str.padStart(8, "0")(index.toString(16))}`,
-			sessionId: sessionIds[index % sessionIds.length] ?? "trace:4bf92f3577b34da6a3ce929d0e0e4736",
+			sessionId:
+				sessionIds[Num.remainder(index, sessionIds.length)] ??
+				"trace:4bf92f3577b34da6a3ce929d0e0e4736",
 			vendorId: "maple",
 			agentName: "investigation-lane",
 			model,
 			service,
 			errorType: spec.errorType,
 			message: variant.message,
-			durationNs: (index % 3) * MS,
+			durationNs: Num.multiply(Num.remainder(index, 3), MS),
 			statusCode: result === "" ? "Error" : "Ok",
 			arguments: args,
 			argumentsBytes: new TextEncoder().encode(args).length,
@@ -584,16 +607,16 @@ export function buildToolErrorDetailFixture(
 					? [{ message: spec.message, calls: spec.calls, lastSeen: row.lastSeen }]
 					: Arr.map(variants, (candidate, index) => ({
 							...candidate,
-							lastSeen: row.lastSeen - index * 3_600_000,
+							lastSeen: Num.subtract(row.lastSeen, Num.multiply(index, 3_600_000)),
 						})),
 			breakdown: Arr.map(where, ([model, service, share]) => ({
 				model,
 				service,
-				calls: Math.max(1, Math.round(spec.calls * share)),
+				calls: Num.ReducerMax.combine(1, Num.round(Num.multiply(spec.calls, share), 0)),
 			})),
 		},
-		occurrences: narrowed.slice(0, 25 * options.pages),
-		hasMore: narrowed.length > 25 * options.pages,
+		occurrences: narrowed.slice(0, Num.multiply(25, options.pages)),
+		hasMore: narrowed.length > Num.multiply(25, options.pages),
 	}
 }
 
@@ -619,14 +642,14 @@ function detailSessions(
 				(model === undefined || seed.model === model),
 		),
 		(seed, index) => {
-			const startedAt = nowMs - seed.minutesAgo * 60_000
-			const durationMs = seed.maxMs * 4 + 12_000
+			const startedAt = Num.subtract(nowMs, Num.multiply(seed.minutesAgo, 60_000))
+			const durationMs = Num.sum(Num.multiply(seed.maxMs, 4), 12_000)
 			return {
 				sessionId: seed.sessionId,
-				vendorId: ["eve", "claude_agent_sdk", "vercel_ai_sdk", "langchain"][index % 4],
-				vendorVersion: ["v1.4.2", "v0.9.1", "v5.0.4", "v0.3.27"][index % 4],
-				traceCount: 1 + (index % 6),
-				spanCount: 22 + index * 97,
+				vendorId: ["eve", "claude_agent_sdk", "vercel_ai_sdk", "langchain"][Num.remainder(index, 4)],
+				vendorVersion: ["v1.4.2", "v0.9.1", "v5.0.4", "v0.3.27"][Num.remainder(index, 4)],
+				traceCount: Num.sum(1, Num.remainder(index, 6)),
+				spanCount: Num.sum(22, Num.multiply(index, 97)),
 				errorSpanCount: seed.errors,
 				toolErrorCount: seed.errors,
 				turnErrorCount: 0,
@@ -634,20 +657,28 @@ function detailSessions(
 				models: [seed.model],
 				agentNames: seed.agentName === "" ? [] : [seed.agentName],
 				firstAgentName: seed.agentName,
-				llmCalls: Math.round(seed.calls / 3),
+				llmCalls: Num.round(Num.divideUnsafe(seed.calls, 3), 0),
 				toolCalls: seed.calls,
-				totalTokens: seed.calls * 900,
-				inputTokens: seed.calls * 600,
-				cacheReadTokens: seed.calls * 200,
+				totalTokens: Num.multiply(seed.calls, 900),
+				inputTokens: Num.multiply(seed.calls, 600),
+				cacheReadTokens: Num.multiply(seed.calls, 200),
 				cacheWriteTokens: 0,
-				outputTokens: seed.calls * 100,
+				outputTokens: Num.multiply(seed.calls, 100),
 				reasoningTokens: 0,
-				cost: seed.calls * 0.004,
-				startTime: Str.slice(0, 23)(Str.replace("T", " ")(new Date(startedAt).toISOString())),
+				cost: Num.multiply(seed.calls, 0.004),
+				startTime: Str.slice(
+					0,
+					23,
+				)(Str.replace("T", " ")(DateTime.formatIso(DateTime.makeUnsafe(startedAt)))),
 				endTime: Str.slice(
 					0,
 					23,
-				)(Str.replace("T", " ")(new Date(startedAt + durationMs).toISOString())),
+				)(
+					Str.replace(
+						"T",
+						" ",
+					)(DateTime.formatIso(DateTime.makeUnsafe(Num.sum(startedAt, durationMs)))),
+				),
 				durationMs,
 			}
 		},
@@ -682,14 +713,14 @@ export function buildToolDetailFixture(
 		scopeCalls: Arr.reduce(
 			Arr.filter(cells, (cell) => cell.tool === tool),
 			0,
-			(sum, cell) => sum + cell.calls,
+			(sum, cell) => Num.sum(sum, cell.calls),
 		),
 		firstSeen: Arr.reduce(scoped, 0, (min, cell) =>
-			min === 0 ? cell.bucket : Math.min(min, cell.bucket),
+			min === 0 ? cell.bucket : Num.ReducerMin.combine(min, cell.bucket),
 		),
-		lastSeen: Arr.reduce(scoped, 0, (max, cell) => Math.max(max, cell.bucket)),
+		lastSeen: Arr.reduce(scoped, 0, (max, cell) => Num.ReducerMax.combine(max, cell.bucket)),
 		description: `Runs ${tool} in the agent's workspace and returns its output, truncated to the last 4,000 characters.`,
-		range: { startMs: nowMs - BUCKETS * BUCKET_MS, endMs: nowMs },
+		range: { startMs: Num.subtract(nowMs, Num.multiply(BUCKETS, BUCKET_MS)), endMs: nowMs },
 		errors: buildToolErrorsFixture(tool, nowMs),
 		errorsLoading: false,
 		errorsFailure: undefined,

@@ -14,7 +14,7 @@ import {
 	faviconIcon,
 	type WebAnalyticsDigestProps,
 } from "./web-analytics-digest-core"
-import { Array as Arr } from "effect"
+import { Number as Num, Array as Arr } from "effect"
 
 const pct = (value: number): Delta => ({ kind: "pct", value })
 
@@ -31,16 +31,16 @@ function derive(services: Array<DigestService>): {
 		for (const s of services) {
 			const key = dimension(s)
 			const entry = totals.get(key) ?? { requests: 0, errors: 0 }
-			entry.requests += s.requests
-			entry.errors += (s.requests * s.errorRate) / 100
+			entry.requests = Num.sum(entry.requests, s.requests)
+			entry.errors = Num.sum(entry.errors, Num.divideUnsafe(Num.multiply(s.requests, s.errorRate), 100))
 			totals.set(key, entry)
 		}
 		return Arr.map([...totals.entries()], ([label, t]) => ({
 			label,
 			requests: t.requests,
-			errorRate: t.requests > 0 ? (t.errors / t.requests) * 100 : 0,
+			errorRate: t.requests > 0 ? Num.multiply(Num.divideUnsafe(t.errors, t.requests), 100) : 0,
 			requestsDelta: pct(4.2),
-		})).sort((a, b) => b.requests - a.requests)
+		})).sort((a, b) => Num.subtract(b.requests, a.requests))
 	}
 
 	const groups = new Map<string, Array<DigestService>>()
@@ -51,11 +51,11 @@ function derive(services: Array<DigestService>): {
 	}
 
 	return {
-		services: [...services].sort((a, b) => b.errorRate - a.errorRate),
+		services: [...services].sort((a, b) => Num.subtract(b.errorRate, a.errorRate)),
 		environmentGroups: Arr.map([...groups.entries()], ([environment, groupServices]) => {
-			const requests = Arr.reduce(groupServices, 0, (sum, s) => sum + s.requests)
+			const requests = Arr.reduce(groupServices, 0, (sum, s) => Num.sum(sum, s.requests))
 			return { environment, requests, requestsDelta: pct(6.1), services: groupServices }
-		}).sort((a, b) => b.requests - a.requests),
+		}).sort((a, b) => Num.subtract(b.requests, a.requests)),
 		breakdown: { environments: by((s) => s.environment), namespaces: by((s) => s.namespace) },
 	}
 }
@@ -165,7 +165,7 @@ export const watchDigestProps: WeeklyDigestProps = {
 	},
 	series: Arr.map(healthyDigestProps.series, (point, index) => ({
 		...point,
-		errors: Math.round(point.requests * (0.012 + index * 0.004)),
+		errors: Num.round(Num.multiply(point.requests, Num.sum(0.012, Num.multiply(index, 0.004))), 0),
 	})),
 	...derive([
 		{
@@ -219,7 +219,7 @@ export const criticalDigestProps: WeeklyDigestProps = {
 	},
 	series: Arr.map(healthyDigestProps.series, (point, index) => ({
 		...point,
-		errors: Math.round(point.requests * (0.03 + index * 0.012)),
+		errors: Num.round(Num.multiply(point.requests, Num.sum(0.03, Num.multiply(index, 0.012))), 0),
 	})),
 	...derive([
 		{
@@ -419,8 +419,8 @@ export const alertNotificationProps: AlertNotificationProps = {
 }
 
 const shareOf = <T extends { value: number; icon: string | null }>(rows: Array<T>) => {
-	const total = Arr.reduce(rows, 0, (sum, row) => sum + row.value)
-	return Arr.map(rows, (row) => ({ ...row, share: total > 0 ? row.value / total : 0 }))
+	const total = Arr.reduce(rows, 0, (sum, row) => Num.sum(sum, row.value))
+	return Arr.map(rows, (row) => ({ ...row, share: total > 0 ? Num.divideUnsafe(row.value, total) : 0 }))
 }
 
 export const webAnalyticsDigestProps: WebAnalyticsDigestProps = {

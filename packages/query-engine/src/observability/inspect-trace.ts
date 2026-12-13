@@ -1,4 +1,5 @@
 import {
+	Number as Num,
 	Array as Arr,
 	Clock,
 	Effect,
@@ -74,7 +75,7 @@ const decodeSpanId = Schema.decodeUnknownOption(SpanId)
 const DEFAULT_RANGE_HOURS = 1
 /** How far below a hint the trace index is searched when the hint misses. */
 const HINT_LOOKBACK_SLACK_HOURS = 24
-const HOUR_MS = 60 * 60 * 1000
+const HOUR_MS = Num.multiply(Num.multiply(60, 60), 1000)
 
 interface QueryRange {
 	readonly start_time: string
@@ -82,8 +83,8 @@ interface QueryRange {
 }
 
 const windowAround = (centerMs: number, halfWidthHours: number): QueryRange => ({
-	start_time: formatWarehouseDateTime(centerMs - halfWidthHours * HOUR_MS),
-	end_time: formatWarehouseDateTime(centerMs + halfWidthHours * HOUR_MS),
+	start_time: formatWarehouseDateTime(Num.subtract(centerMs, Num.multiply(halfWidthHours, HOUR_MS))),
+	end_time: formatWarehouseDateTime(Num.sum(centerMs, Num.multiply(halfWidthHours, HOUR_MS))),
 })
 
 const queryRangeToScan = (range: QueryRange) => ({ startTime: range.start_time, endTime: range.end_time })
@@ -111,9 +112,9 @@ export const inspectTrace = Effect.fn("Observability.inspectTrace")(function* (
 	const rangeHours = options?.rangeHours ?? DEFAULT_RANGE_HOURS
 	const hintMs = options?.timestampHint?.getTime()
 	const widenedHours = options?.widenedLookbackHours ?? TRACE_LOOKUP_MAX_HOURS
-	const oldestMs = Math.min(
-		nowMs - widenedHours * HOUR_MS,
-		hintMs === undefined ? nowMs : hintMs - HINT_LOOKBACK_SLACK_HOURS * HOUR_MS,
+	const oldestMs = Num.ReducerMin.combine(
+		Num.subtract(nowMs, Num.multiply(widenedHours, HOUR_MS)),
+		hintMs === undefined ? nowMs : Num.subtract(hintMs, Num.multiply(HINT_LOOKBACK_SLACK_HOURS, HOUR_MS)),
 	)
 	const probed = { startTime: formatWarehouseDateTime(oldestMs), endTime: formatWarehouseDateTime(nowMs) }
 	yield* Effect.annotateCurrentSpan(
@@ -140,8 +141,12 @@ export const inspectTrace = Effect.fn("Observability.inspectTrace")(function* (
 				case "Found":
 					return read(
 						{
-							start_time: formatWarehouseDateTime(found.bounds.startMs - rangeHours * HOUR_MS),
-							end_time: formatWarehouseDateTime(found.bounds.endMs + rangeHours * HOUR_MS),
+							start_time: formatWarehouseDateTime(
+								Num.subtract(found.bounds.startMs, Num.multiply(rangeHours, HOUR_MS)),
+							),
+							end_time: formatWarehouseDateTime(
+								Num.sum(found.bounds.endMs, Num.multiply(rangeHours, HOUR_MS)),
+							),
 						},
 						widened,
 					)

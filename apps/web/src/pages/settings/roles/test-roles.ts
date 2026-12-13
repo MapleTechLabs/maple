@@ -7,7 +7,7 @@ import {
 } from "@maple/domain/http"
 import * as Policy from "@maple/domain/policy"
 import { UserId } from "@maple/primitives"
-import { Array as Arr, Record as Rec, Schema, String as Str } from "effect"
+import { Number as Num, Array as Arr, Record as Rec, Schema, String as Str } from "effect"
 
 // Roles for the scene tests and the labs: the four built-in roles with member counts, and custom
 // roles built from a name and a permission list.
@@ -52,8 +52,8 @@ const PEOPLE = [
 /** `count` people from the cast, starting at `offset`, as a role's holder preview (five at most). */
 const holdersPreview = (offset: number, count: number): ReadonlyArray<RoleMemberResponse> =>
 	roleMembers(
-		Array.from({ length: Math.min(count, 5) }, (_, index) => {
-			const name = PEOPLE[(offset + index) % PEOPLE.length] ?? "Someone"
+		Array.from({ length: Num.ReducerMin.combine(count, 5) }, (_, index) => {
+			const name = PEOPLE[Num.remainder(Num.sum(offset, index), PEOPLE.length)] ?? "Someone"
 			return { id: `user_${Str.toLowerCase(Str.replaceAll(" ", "_")(name))}`, name }
 		}),
 	).members
@@ -79,7 +79,7 @@ export const roleList = (custom: ReadonlyArray<CustomRoleResponse>): RoleListRes
 					Policy.builtInRoles,
 					(role, index): readonly [string, ReadonlyArray<RoleMemberResponse>] => [
 						role.role,
-						holdersPreview(index * 2, BUILT_IN_COUNTS[role.clerkKey]),
+						holdersPreview(Num.multiply(index, 2), BUILT_IN_COUNTS[role.clerkKey]),
 					],
 				),
 			),

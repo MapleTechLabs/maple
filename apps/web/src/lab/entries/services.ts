@@ -2,7 +2,7 @@
 // @effect-diagnostics experimentalApiUsage:off
 import { Component } from "effect/ui"
 import { toLoadFailure } from "@maple/views/data/load-failure"
-import { Array as Arr, Effect, Option, Order, Record as Rec } from "effect"
+import { Number as Num, Array as Arr, Effect, Option, Order, Record as Rec } from "effect"
 import { defineNativePage } from "../../island"
 import { servicesListPageSpec } from "../../pages/services"
 import type { CommitSummary, ServiceRow, ServicesFacets } from "../../pages/services/list-data"
@@ -95,7 +95,7 @@ const RELEASE_SUMMARIES: Readonly<Record<string, CommitSummary>> = Rec.fromEntri
 						{
 							provider: "github",
 							subject: release.subject,
-							committedAt: SERVICES_NOW - release.hours * HOUR,
+							committedAt: Num.subtract(SERVICES_NOW, Num.multiply(release.hours, HOUR)),
 						},
 					],
 				],
@@ -110,16 +110,16 @@ const released = (
 	index: number,
 ) =>
 	serviceRow(serviceName, environment, "", {
-		p50LatencyMs: p95LatencyMs / 3,
+		p50LatencyMs: Num.divideUnsafe(p95LatencyMs, 3),
 		p95LatencyMs,
-		p99LatencyMs: p95LatencyMs * 1.8,
+		p99LatencyMs: Num.multiply(p95LatencyMs, 1.8),
 		errorRate,
-		throughput: 1200 / p95LatencyMs,
-		tracedThroughput: 1200 / p95LatencyMs,
+		throughput: Num.divideUnsafe(1200, p95LatencyMs),
+		tracedThroughput: Num.divideUnsafe(1200, p95LatencyMs),
 		spanCount: 4200,
 		commits: [
 			{
-				commitSha: RELEASES[index % RELEASES.length]?.sha ?? "",
+				commitSha: RELEASES[Num.remainder(index, RELEASES.length)]?.sha ?? "",
 				spanCount: 4200,
 				percentage: 100,
 				errorCount: 0,
@@ -153,13 +153,14 @@ const RELEASE_FACETS: ServicesFacets = {
 const WORST: ReadonlyArray<ServiceRow> = Arr.map(Arr.range(1, 36), (index) =>
 	serviceRow(
 		`payments-reconciliation-worker-with-an-unreasonably-long-service-name-${index}`,
-		["production", "staging", "development", "eu-central-1-canary"][index % 4] ?? "production",
-		index % 3 === 0 ? "" : `platform-billing-namespace-${index % 5}`,
+		["production", "staging", "development", "eu-central-1-canary"][Num.remainder(index, 4)] ??
+			"production",
+		Num.remainder(index, 3) === 0 ? "" : `platform-billing-namespace-${Num.remainder(index, 5)}`,
 		{
-			p95LatencyMs: 12_345 * (index % 7),
-			errorRate: (index % 6) / 10,
-			throughput: 98_765.4321 * index,
-			hasSampling: index % 4 === 0,
+			p95LatencyMs: Num.multiply(12_345, Num.remainder(index, 7)),
+			errorRate: Num.divideUnsafe(Num.remainder(index, 6), 10),
+			throughput: Num.multiply(98_765.4321, index),
+			hasSampling: Num.remainder(index, 4) === 0,
 			samplingWeight: 100,
 		},
 	),
@@ -235,7 +236,7 @@ const answersOf = (item: Item, data: LabData): ServicesListAnswers => {
 				traces:
 					item === "never-received"
 						? { status: "absent", lastSeenMs: null }
-						: { status: "present", lastSeenMs: SERVICES_NOW - 60_000 },
+						: { status: "present", lastSeenMs: Num.subtract(SERVICES_NOW, 60_000) },
 			}),
 	}
 }
@@ -254,7 +255,11 @@ export const lab = nativeShellLab("Services", {
 				props: (_route, envelope) => ({
 					search: SEARCH[item],
 					...envelope,
-					context: { ...envelope.context, pinnedNamespace: item === "pinned" ? "shop" : null },
+					context: {
+						...envelope.context,
+						canReadDeployments: item === "list" || item === "by-environment",
+						pinnedNamespace: item === "pinned" ? "shop" : null,
+					},
 				}),
 			},
 		),

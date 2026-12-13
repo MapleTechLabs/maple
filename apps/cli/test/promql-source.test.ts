@@ -8,7 +8,16 @@ import { afterAll, beforeAll, expect, test } from "bun:test"
 import { mkdtempSync, rmSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
-import { Array as Arr, Effect, Order, Record as Rec, Schema, String as Str } from "effect"
+import {
+	DateTime,
+	Number as Num,
+	Array as Arr,
+	Effect,
+	Order,
+	Record as Rec,
+	Schema,
+	String as Str,
+} from "effect"
 import schemaSql from "@maple/local-server/schema/local-schema.sql" with { type: "text" }
 import { Chdb } from "@maple/local-server/chdb"
 import { decodeJsonEachRow } from "@maple/local-server/chdb-rows"
@@ -37,7 +46,7 @@ import { describeWithChdb } from "./libchdb-test-support"
 const SECOND_MS = 1_000
 const MINUTE_MS = 60_000
 /** On the hour, six hours ago, so every row lands in one catalog hour and inside the TTL. */
-const BASE_MS = Math.floor(Date.now() / 3_600_000) * 3_600_000 - 6 * 3_600_000
+const BASE_MS = Math.floor(DateTime.nowUnsafe().epochMilliseconds / 3_600_000) * 3_600_000 - 6 * 3_600_000
 
 const ORG_A = "org_promql_a"
 const ORG_B = "org_promql_b"
@@ -46,7 +55,7 @@ type Sample = readonly [atMs: number, value: number]
 
 /** `YYYY-MM-DD HH:MM:SS.fff` in UTC. */
 const chTime = (offsetMs: number): string =>
-	Str.replace("T", " ")(Str.slice(0, 23)(new Date(BASE_MS + offsetMs).toISOString()))
+	Str.replace("T", " ")(Str.slice(0, 23)(DateTime.formatIso(DateTime.makeUnsafe(BASE_MS + offsetMs))))
 
 const quote = (value: string): string =>
 	`'${Str.replaceAll("'", "\\'")(Str.replaceAll("\\", "\\\\")(value))}'`
@@ -250,8 +259,8 @@ const reference = (samples: ReadonlyArray<Sample>, req: Request): ReadonlyArray<
 			prevV: prev[1],
 			count: group.length,
 			sum: total(values),
-			min: Math.min(...values),
-			max: Math.max(...values),
+			min: Num.ReducerMin.combineAll(values),
+			max: Num.ReducerMax.combineAll(values),
 			sumSquares: total(Arr.map(values, (v) => v * v)),
 			resetSum: total(
 				Arr.map(

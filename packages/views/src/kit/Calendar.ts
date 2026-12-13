@@ -3,7 +3,7 @@
 import { Command, UiSchema } from "effect/ui"
 import { Html, HtmlCommand } from "effect/ui/html"
 import { cn } from "@maple/ui/lib/utils"
-import { Array as Arr, Option, Schema, String as Str } from "effect"
+import { Number as Num, Array as Arr, Option, Schema, String as Str } from "effect"
 import * as Dates from "@maple/views/data/calendar-date"
 import {
 	CalendarDate,
@@ -125,7 +125,7 @@ export const Calendar = CalendarDef.make({
 	},
 	view: (h, model) => {
 		const grid = gridModel(model, h.props)
-		const caption = `${MONTH_NAMES[model.viewMonth - 1] ?? ""} ${model.viewYear}`
+		const caption = `${MONTH_NAMES[Num.decrement(model.viewMonth)] ?? ""} ${model.viewYear}`
 		const tabbable = tabbableDay(grid)
 		const flagsOf = (date: CalendarDate): DayFlags => ({
 			isOutside: date.month !== model.viewMonth || date.year !== model.viewYear,

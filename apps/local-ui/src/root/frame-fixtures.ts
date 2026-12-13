@@ -2,7 +2,7 @@
  * The frame states Local's root draws, as plain facts: where the app is, the viewport, the
  * sidebar and what the server probe last said. The frame's parity test renders each one.
  */
-import { Option } from "effect"
+import { Number as Num, Option } from "effect"
 import type { LocalEnv } from "../env"
 import type { ServerState } from "../server/state"
 
@@ -34,7 +34,7 @@ const server = (overrides: Partial<ServerState> = {}): Option.Option<ServerState
 	Option.some({
 		reachability: "connected",
 		misses: 0,
-		lastIngestAtMs: FRAME_NOW_MS - 20_000,
+		lastIngestAtMs: Num.subtract(FRAME_NOW_MS, 20_000),
 		legacy: false,
 		rejection: null,
 		checkedAtMs: FRAME_NOW_MS,
@@ -61,10 +61,16 @@ export const FRAME_STATES: ReadonlyArray<FrameState> = [
 		name: "collapsed-detail",
 		hash: "/services/checkout?range=1h",
 		isSidebarOpen: false,
-		server: server({ lastIngestAtMs: FRAME_NOW_MS - 5 * 60_000 }),
+		server: server({ lastIngestAtMs: Num.subtract(FRAME_NOW_MS, Num.multiply(5, 60_000)) }),
 	},
 	{ ...base, name: "connecting", hash: "/logs", server: Option.none(), hasIngested: false },
-	{ ...base, name: "waiting", hash: "/errors", server: server({ lastIngestAtMs: null }), hasIngested: false },
+	{
+		...base,
+		name: "waiting",
+		hash: "/errors",
+		server: server({ lastIngestAtMs: null }),
+		hasIngested: false,
+	},
 	{ ...base, name: "busy", hash: "/metrics", server: server({ reachability: "busy" }) },
 	{ ...base, name: "mobile", isMobile: true },
 	{ ...base, name: "mobile-sheet-open", hash: "/sessions", isMobile: true, isSidebarOpenMobile: true },

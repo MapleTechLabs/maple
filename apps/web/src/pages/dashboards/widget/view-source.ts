@@ -15,7 +15,7 @@ import { Typography } from "@maple/views/kit/Typography"
 import type { FieldState } from "@maple/views/kit/field.helpers"
 import { stripClass } from "@maple/views/kit/rule.helpers"
 import { tokenizePromql } from "@maple/views/lib/promql-highlight"
-import { Array as Arr, Option, String as Str } from "effect"
+import { Number as Num, Array as Arr, Option, String as Str } from "effect"
 import { isRunnablePromql, promqlSuggestionsOf, type PromqlState } from "./promql"
 import { isRunnableSql, type RawSqlState, rawSqlErrorOf, rawSqlIssueOf } from "./raw-sql"
 import { SQL_MACRO_HINTS, SqlPanelHeader } from "../../../kit/SqlPanelHeader"
@@ -177,7 +177,7 @@ const STEP_IDS = idsOf("widget-editor-promql-step")
 /** `Line 2, column 7` for an offset, as the error under the field names it. */
 const positionOf = (query: string, offset: number): string => {
 	const lines = Str.split(Str.slice(0, offset)(query), "\n")
-	return `Line ${lines.length}, column ${Arr.last(lines).pipe(Option.getOrElse(() => "")).length + 1}`
+	return `Line ${lines.length}, column ${Num.increment(Arr.last(lines).pipe(Option.getOrElse(() => "")).length)}`
 }
 
 const LIST_KEYS = new Set(["ArrowDown", "ArrowUp", "Enter", "Tab", "Escape"])
@@ -206,9 +206,9 @@ const queryField = (h: EditorH, v: EditorView, promql: PromqlState) => {
 					: {
 							caret: promql.caret,
 							items: suggestions,
-							activeIndex: Math.min(
+							activeIndex: Num.ReducerMin.combine(
 								promql.completion.activeIndex,
-								Math.max(0, suggestions.length - 1),
+								Num.ReducerMax.combine(0, Num.decrement(suggestions.length)),
 							),
 							onPick: (index) => Msg.PickedPromqlSuggestion({ index }),
 						},

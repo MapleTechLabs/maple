@@ -1,7 +1,7 @@
 /** The Pull requests tab's states, as answers both page versions are drawn from. */
 import type { AiCardGate } from "@maple/domain/billing"
 import { CodeReviewListResponse } from "@maple/domain/http"
-import { Array as Arr, Schema, String as Str } from "effect"
+import { Number as Num, Array as Arr, Schema, String as Str } from "effect"
 import type { CodeReviewPullRequestsSearch } from "../../../route/search"
 import { type Answer, failure } from "../analytics/states"
 import { CHECKOUT, NOW, PAYMENTS } from "../fixture-data"
@@ -21,19 +21,22 @@ const ROWS = [
 ] as const
 
 const row = (index: number) => {
-	const outcome = ROWS[index % ROWS.length] ?? ROWS[0]
+	const outcome = ROWS[Num.remainder(index, ROWS.length)] ?? ROWS[0]
 	return {
 		...reviewItem,
 		...outcome,
 		id: index === 0 ? REVIEW : `00000c02-0000-4000-8000-0000000002${Str.padStart(2, "0")(String(index))}`,
-		repositoryId: index % 2 === 0 ? PAYMENTS : CHECKOUT,
-		repositoryFullName: index % 2 === 0 ? "acme-shop/payments" : "acme-shop/checkout",
-		number: 7 + index,
+		repositoryId: Num.remainder(index, 2) === 0 ? PAYMENTS : CHECKOUT,
+		repositoryFullName: Num.remainder(index, 2) === 0 ? "acme-shop/payments" : "acme-shop/checkout",
+		number: Num.sum(7, index),
 		title: index === 3 ? null : index === 0 ? reviewItem.title : `Pull request ${index}`,
-		authorLogin: index === 4 ? null : index % 2 === 0 ? "octocat" : "ada-l",
+		authorLogin: index === 4 ? null : Num.remainder(index, 2) === 0 ? "octocat" : "ada-l",
 		skipReason: outcome.status === "skipped" ? "draft" : null,
-		createdAt: NOW - (index + 1) * HOUR,
-		finishedAt: outcome.status === "completed" ? NOW - (index + 1) * HOUR + 90_000 : null,
+		createdAt: Num.subtract(NOW, Num.multiply(Num.increment(index), HOUR)),
+		finishedAt:
+			outcome.status === "completed"
+				? Num.sum(Num.subtract(NOW, Num.multiply(Num.increment(index), HOUR)), 90_000)
+				: null,
 	}
 }
 

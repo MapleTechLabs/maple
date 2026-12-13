@@ -1,5 +1,5 @@
 import { tokenFallback } from "@maple/ui/lib/colors"
-import { Array as Arr, String as Str } from "effect"
+import { Number as Num, Array as Arr, String as Str } from "effect"
 // The onboarding backdrop: square pixels lit in the primary colour through an 8x8 ordered dither,
 // spreading from the bottom-left corner. `data-reach` on the canvas sets how far (it grows per step),
 // slow waves move its edge, and reduced motion keeps it still.
@@ -10,7 +10,7 @@ const BAYER_8 = Arr.map(
 		20, 62, 30, 54, 22, 3, 35, 11, 43, 1, 33, 9, 41, 51, 19, 59, 27, 49, 17, 57, 25, 15, 47, 7, 39, 13,
 		45, 5, 37, 63, 31, 55, 23, 61, 29, 53, 21,
 	],
-	(rank) => (rank + 0.5) / 64,
+	(rank) => Num.divideUnsafe(Num.sum(rank, 0.5), 64),
 )
 
 /** On screen each cell is 8 CSS px holding a 4 px square; the canvas stores it as 2x2 pixels, one lit. */
@@ -21,21 +21,47 @@ const BRIGHT_MARGIN = 0.45
 
 /** The field's height at a point of the unit square (y grows down) at `seconds`, before dithering. */
 export const fieldAt = (x: number, y: number, seconds: number, reach: number): number => {
-	const dx = x - 0.08
-	const dy = (y - 1.02) * 1.1
-	const falloff = 1 - Math.sqrt(dx * dx + dy * dy) / reach
-	const waves =
-		0.16 * Math.sin(x * 4.2 + y * 2.6 - seconds * 0.35) +
-		0.1 * Math.sin(x * 7.5 - y * 5.2 + seconds * 0.27) +
-		0.07 * Math.sin((x + y) * 11 - seconds * 0.5)
-	return falloff + waves
+	const dx = Num.subtract(x, 0.08)
+	const dy = Num.multiply(Num.subtract(y, 1.02), 1.1)
+	const falloff = Num.subtract(
+		1,
+		Num.divideUnsafe(Math.sqrt(Num.sum(Num.multiply(dx, dx), Num.multiply(dy, dy))), reach),
+	)
+	const waves = Num.sum(
+		Num.sum(
+			Num.multiply(
+				0.16,
+				Math.sin(
+					Num.subtract(
+						Num.sum(Num.multiply(x, 4.2), Num.multiply(y, 2.6)),
+						Num.multiply(seconds, 0.35),
+					),
+				),
+			),
+			Num.multiply(
+				0.1,
+				Math.sin(
+					Num.sum(
+						Num.subtract(Num.multiply(x, 7.5), Num.multiply(y, 5.2)),
+						Num.multiply(seconds, 0.27),
+					),
+				),
+			),
+		),
+		Num.multiply(
+			0.07,
+			Math.sin(Num.subtract(Num.multiply(Num.sum(x, y), 11), Num.multiply(seconds, 0.5))),
+		),
+	)
+	return Num.sum(falloff, waves)
 }
 
 /** 0 unlit, 1 dim, 2 bright: one cell of the dithered field. */
 export const ditherLevel = (column: number, row: number, value: number): 0 | 1 | 2 => {
-	const threshold = BAYER_8[(row % 8) * 8 + (column % 8)] ?? 0.5
+	const threshold =
+		BAYER_8[Num.sum(Num.multiply(Num.remainder(row, 8), 8), Num.remainder(column, 8))] ?? 0.5
 	if (value <= threshold) return 0
-	return value > threshold + BRIGHT_MARGIN ? 2 : 1
+	return value > Num.sum(threshold, BRIGHT_MARGIN) ? 2 : 1
 }
 
 const readReach = (canvas: HTMLCanvasElement): number => {
@@ -63,17 +89,17 @@ export const startDitherField = (canvas: HTMLCanvasElement): (() => void) => {
 	const resize = () => {
 		state.width = parent.clientWidth
 		state.height = parent.clientHeight
-		const columns = Math.ceil(state.width / CELL)
-		const rows = Math.ceil(state.height / CELL)
-		canvas.width = columns * 2
-		canvas.height = rows * 2
-		canvas.style.width = `${columns * CELL}px`
-		canvas.style.height = `${rows * CELL}px`
+		const columns = Math.ceil(Num.divideUnsafe(state.width, CELL))
+		const rows = Math.ceil(Num.divideUnsafe(state.height, CELL))
+		canvas.width = Num.multiply(columns, 2)
+		canvas.height = Num.multiply(rows, 2)
+		canvas.style.width = `${Num.multiply(columns, CELL)}px`
+		canvas.style.height = `${Num.multiply(rows, CELL)}px`
 	}
 
 	const draw = () => {
-		const columns = canvas.width / 2
-		const rows = canvas.height / 2
+		const columns = Num.divideUnsafe(canvas.width, 2)
+		const rows = Num.divideUnsafe(canvas.height, 2)
 		context.clearRect(0, 0, canvas.width, canvas.height)
 		context.fillStyle = color
 		Array.from({ length: rows }, (_, row) =>
@@ -81,11 +107,16 @@ export const startDitherField = (canvas: HTMLCanvasElement): (() => void) => {
 				const level = ditherLevel(
 					column,
 					row,
-					fieldAt(column / columns, row / rows, state.seconds, state.reach),
+					fieldAt(
+						Num.divideUnsafe(column, columns),
+						Num.divideUnsafe(row, rows),
+						state.seconds,
+						state.reach,
+					),
 				)
 				if (level === 0) return
 				context.globalAlpha = level === 2 ? 1 : 0.55
-				context.fillRect(column * 2, row * 2, 1, 1)
+				context.fillRect(Num.multiply(column, 2), Num.multiply(row, 2), 1, 1)
 			}),
 		)
 		context.globalAlpha = 1
@@ -96,13 +127,18 @@ export const startDitherField = (canvas: HTMLCanvasElement): (() => void) => {
 		// A hidden canvas (the preview column on a phone) has nothing to draw until it is shown.
 		if (state.width === 0 || state.height === 0) return
 		const target = readReach(canvas)
-		const isSettled = Math.abs(target - state.reach) < 0.002
-		if (now - state.last >= FRAME_MS) {
+		const isSettled = Math.abs(Num.subtract(target, state.reach)) < 0.002
+		if (Num.subtract(now, state.last) >= FRAME_MS) {
 			// Time spent in a background tab is not counted, so the waves pick up where they left.
-			const elapsed = state.last === 0 || document.hidden ? 0 : Math.min(now - state.last, 200)
+			const elapsed =
+				state.last === 0 || document.hidden
+					? 0
+					: Num.ReducerMin.combine(Num.subtract(now, state.last), 200)
 			state.last = now
-			state.reach = isSettled ? target : state.reach + (target - state.reach) * 0.08
-			if (!isStill) state.seconds += elapsed / 1000
+			state.reach = isSettled
+				? target
+				: Num.sum(state.reach, Num.multiply(Num.subtract(target, state.reach), 0.08))
+			if (!isStill) state.seconds = Num.sum(state.seconds, Num.divideUnsafe(elapsed, 1000))
 			draw()
 		}
 		if (!isStill || !isSettled) state.frame = requestAnimationFrame(tick)

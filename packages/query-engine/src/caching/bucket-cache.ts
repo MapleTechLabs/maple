@@ -1,5 +1,15 @@
 import type { TimeseriesPoint } from "@maple/domain/query-engine"
-import { Clock, Config, Context, Effect, Layer, Option, String as Str } from "effect"
+import {
+	Number as Num,
+	Array as Arr,
+	Clock,
+	Config,
+	Context,
+	Effect,
+	Layer,
+	Option,
+	String as Str,
+} from "effect"
 import { EdgeCacheService, EdgeCacheWriteDeferral, type EdgeCacheServiceApi } from "@maple/cache"
 import { cacheOutcome } from "./outcome"
 import { alignDown, planFills, segmentsToRead } from "./ranges"
@@ -10,8 +20,8 @@ import type {
 	BucketCacheRequest,
 	BucketCacheSegmentData,
 	BucketWindow,
-	CachedBucket,
 	SegmentRead,
+	StoredBucket,
 	TimeRange,
 } from "./types"
 
@@ -66,16 +76,18 @@ interface SegmentContext {
 	readonly fingerprint: string
 	readonly bucketSeconds: number
 	readonly window: BucketWindow
+	readonly ttlSeconds: number
+	readonly fluxSeconds: number
 }
 
 const readSegment = (
 	cache: EdgeCacheServiceApi,
-	{ orgId, fingerprint, bucketSeconds, window }: SegmentContext,
+	{ orgId, fingerprint, bucketSeconds, window, ttlSeconds, fluxSeconds }: SegmentContext,
 	segmentStartMs: number,
 ): Effect.Effect<SegmentRead> => {
 	const key = segmentKey(orgId, fingerprint, segmentStartMs)
 	return cache.rawGetDetailed<unknown>(BUCKET_CACHE_NAMESPACE, key).pipe(
-		Effect.map((read): SegmentRead => {
+		Effect.zipWith(Clock.currentTimeMillis, (read, nowMs): SegmentRead => {
 			if (read.status !== "hit" || Option.isNone(read.value)) {
 				return { segmentStartMs, status: read.status, buckets: [] }
 			}
@@ -85,11 +97,20 @@ const readSegment = (
 				bucketSeconds,
 				bucketMs: window.bucketMs,
 				segmentStartMs,
-				segmentEndMs: segmentStartMs + window.segmentMs,
+				segmentEndMs: Num.sum(segmentStartMs, window.segmentMs),
 			})
-			return valid
-				? { segmentStartMs, status: "hit", buckets: data.buckets }
-				: { segmentStartMs, status: "miss", buckets: [] }
+			if (!valid) return { segmentStartMs, status: "miss", buckets: [] }
+			// Limit by both the original expiry and today's policy. Never reuse
+			// a future-dated fill if two workers disagree about the current time.
+			const buckets = Arr.filter(
+				data.buckets,
+				(bucket) =>
+					bucket.fetchedAtMs >= Num.sum(bucket.endMs, Num.multiply(fluxSeconds, 1000)) &&
+					bucket.fetchedAtMs <= nowMs &&
+					nowMs < bucket.expiresAtMs &&
+					Num.subtract(nowMs, bucket.fetchedAtMs) < Num.multiply(ttlSeconds, 1000),
+			)
+			return { segmentStartMs, status: buckets.length > 0 ? "hit" : "miss", buckets }
 		}),
 		Effect.catch((error) =>
 			Effect.logWarning("Bucket cache segment read failed").pipe(
@@ -107,10 +128,9 @@ const readSegment = (
 
 const writeSegment = (
 	cache: EdgeCacheServiceApi,
-	{ orgId, fingerprint, bucketSeconds, window }: SegmentContext,
+	{ orgId, fingerprint, bucketSeconds, window, ttlSeconds }: SegmentContext,
 	segmentStartMs: number,
-	buckets: ReadonlyArray<CachedBucket>,
-	ttlSeconds: number,
+	buckets: ReadonlyArray<StoredBucket>,
 ) => {
 	const key = segmentKey(orgId, fingerprint, segmentStartMs)
 	const payload: BucketCacheSegmentData = {
@@ -118,7 +138,7 @@ const writeSegment = (
 		fingerprint,
 		bucketSeconds,
 		segmentStartMs,
-		segmentEndMs: segmentStartMs + window.segmentMs,
+		segmentEndMs: Num.sum(segmentStartMs, window.segmentMs),
 		buckets,
 	}
 	return cache.rawPut(BUCKET_CACHE_NAMESPACE, key, payload, ttlSeconds).pipe(
@@ -138,10 +158,16 @@ const writeSegment = (
 }
 
 const annotateOutcome = (outcome: BucketCacheOutcome) => {
-	const coverageRatio = outcome.requestedBuckets === 0 ? 1 : outcome.bucketsHit / outcome.requestedBuckets
+	const coverageRatio =
+		outcome.requestedBuckets === 0 ? 1 : Num.divideUnsafe(outcome.bucketsHit, outcome.requestedBuckets)
 	return Effect.annotateCurrentSpan({
 		"cache.requestedBuckets": outcome.requestedBuckets,
 		"cache.bucketsHit": outcome.bucketsHit,
+		"cache.bucketsReused": outcome.bucketsReused,
+		"cache.reuse_ratio":
+			outcome.requestedBuckets === 0
+				? 1
+				: Num.divideUnsafe(outcome.bucketsReused, outcome.requestedBuckets),
 		"cache.bucketsMissed": outcome.bucketsMissed,
 		"cache.coverage_ratio": coverageRatio,
 		"cache.missingRangeCount": outcome.missingRangeCount,
@@ -166,21 +192,22 @@ export class BucketCacheService extends Context.Service<BucketCacheService, Buck
 			const configuredFillConcurrency = yield* fillConcurrencyConfig
 			const configuredSegmentBucketCount = yield* segmentBucketsConfig
 			const configuredReadConcurrency = yield* readConcurrencyConfig
-			const fillConcurrency = Math.max(1, Math.floor(configuredFillConcurrency))
-			const segmentBucketCount = Math.max(1, Math.floor(configuredSegmentBucketCount))
-			const readConcurrency = Math.max(1, Math.floor(configuredReadConcurrency))
+			const fillConcurrency = Num.ReducerMax.combine(1, Math.floor(configuredFillConcurrency))
+			const segmentBucketCount = Num.ReducerMax.combine(1, Math.floor(configuredSegmentBucketCount))
+			const readConcurrency = Num.ReducerMax.combine(1, Math.floor(configuredReadConcurrency))
 
 			const getOrComputeBuckets = Effect.fn("BucketCacheService.getOrComputeBuckets")(function* <E, R>(
 				request: BucketCacheRequest,
 				computeRange: (range: TimeRange) => Effect.Effect<ReadonlyArray<TimeseriesPoint>, E, R>,
 				prepare?: Effect.Effect<void>,
 			) {
-				const bucketMs = request.bucketSeconds * 1000
-				const segmentMs = bucketMs * segmentBucketCount
+				const bucketMs = Num.multiply(request.bucketSeconds, 1000)
+				const segmentMs = Num.multiply(bucketMs, segmentBucketCount)
 				// Align down to a bucket boundary so `findMissingRanges` never splits a
 				// single bucket across the cachable prefix and the live-tail query.
+				const currentTimeMs = yield* Clock.currentTimeMillis
 				const fluxBoundaryMs = alignDown(
-					(yield* Clock.currentTimeMillis) - fluxSeconds * 1000,
+					Num.subtract(currentTimeMs, Num.multiply(fluxSeconds, 1000)),
 					bucketMs,
 				)
 
@@ -189,11 +216,11 @@ export class BucketCacheService extends Context.Service<BucketCacheService, Buck
 				const fingerprint = yield* Effect.promise(() =>
 					generateFingerprint(orgId, request.dataScopeKey, request.query, bucketSeconds),
 				)
-				const segment = { orgId, fingerprint, bucketSeconds, window }
+				const segment = { orgId, fingerprint, bucketSeconds, window, ttlSeconds, fluxSeconds }
 				yield* Effect.annotateCurrentSpan({
 					"cache.fingerprint": Str.slice(0, 12)(fingerprint),
 					"cache.bucketSeconds": bucketSeconds,
-					"cache.rangeMs": endMs - startMs,
+					"cache.rangeMs": Num.subtract(endMs, startMs),
 					orgId,
 				})
 
@@ -207,13 +234,15 @@ export class BucketCacheService extends Context.Service<BucketCacheService, Buck
 					)
 					const plan = planFills(window, reads)
 					if (prepare !== undefined && plan.ranges.length > 1) yield* prepare
+					// Start the TTL when we query the warehouse, before any deferred writes.
+					const fetchedAtMs = yield* Clock.currentTimeMillis
 					const fills = yield* Effect.forEach(
 						plan.ranges,
 						(range) => computeRange(range).pipe(Effect.map((points) => ({ range, points }))),
 						{ concurrency: fillConcurrency },
 					)
 
-					const fresh = groupSettledBuckets(window, fills)
+					const fresh = groupSettledBuckets(window, fills, fetchedAtMs, ttlSeconds)
 					if (fresh.size > 0) {
 						const previous = new Map<number, SegmentRead>()
 						for (const read of reads) previous.set(read.segmentStartMs, read)
@@ -225,7 +254,6 @@ export class BucketCacheService extends Context.Service<BucketCacheService, Buck
 									segment,
 									start,
 									bucketsToWrite(previous.get(start), buckets),
-									ttlSeconds,
 								),
 							{ concurrency: readConcurrency, discard: true },
 						)

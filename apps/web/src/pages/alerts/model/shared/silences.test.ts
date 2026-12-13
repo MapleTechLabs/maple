@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest"
-import { Option, Schema } from "effect"
+import { DateTime, Option, Schema } from "effect"
 import { AlertRuleId, AlertSilenceId } from "@maple/domain/http"
 import type { V2AlertSilence } from "@maple/domain/http/v2"
 import { activeSilenceFor, formatSilenceRange, formatSilenceTime, matchersForRule } from "./silences"
@@ -8,7 +8,7 @@ const ruleId = Schema.decodeSync(AlertRuleId)("11111111-1111-4111-8111-111111111
 const asSilenceId = Schema.decodeSync(AlertSilenceId)
 
 const NOW = Date.UTC(2026, 10, 6, 12, 0)
-const iso = (ms: number) => new Date(ms).toISOString()
+const iso = (ms: number) => DateTime.formatIso(DateTime.makeUnsafe(ms))
 
 const silence = (
 	id: string,

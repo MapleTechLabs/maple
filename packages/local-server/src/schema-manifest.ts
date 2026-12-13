@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto"
 import { encodeJson } from "./json"
 import { normalizedSchemaSql } from "./store-version"
-import { Option, pipe, Array as Arr, String as Str } from "effect"
+import { Number as Num, Option, pipe, Array as Arr, String as Str } from "effect"
 
 export type LocalSchemaObjectKind = "table" | "materialized_view" | "view"
 
@@ -59,19 +59,19 @@ const stripTrailingComma = (value: string): string => Str.replace(/,\s*$/, "")(S
 const matchingParen = (value: string, open: number): number => {
 	let depth = 0
 	let quote: "'" | '"' | "`" | null = null
-	for (let i = open; i < value.length; i += 1) {
+	for (let i = open; i < value.length; i = Num.increment(i)) {
 		const char = value[i]
 		if (quote !== null) {
-			if (char === quote && value[i - 1] !== "\\") quote = null
+			if (char === quote && value[Num.decrement(i)] !== "\\") quote = null
 			continue
 		}
 		if (char === "'" || char === '"' || char === "`") {
 			quote = char
 			continue
 		}
-		if (char === "(") depth += 1
+		if (char === "(") depth = Num.increment(depth)
 		if (char === ")") {
-			depth -= 1
+			depth = Num.decrement(depth)
 			if (depth === 0) return i
 		}
 	}
@@ -81,22 +81,22 @@ const matchingParen = (value: string, open: number): number => {
 const topLevelKeyword = (declaration: string, keywords: ReadonlyArray<string>): number => {
 	let depth = 0
 	let quote: "'" | '"' | "`" | null = null
-	for (let i = 0; i < declaration.length; i++) {
-		const char = Str.slice(i, i + 1)(declaration)
+	for (let i = 0; i < declaration.length; i = Num.increment(i)) {
+		const char = Str.slice(i, Num.increment(i))(declaration)
 		if (quote !== null) {
-			if (char === quote && declaration[i - 1] !== "\\") quote = null
+			if (char === quote && declaration[Num.decrement(i)] !== "\\") quote = null
 			continue
 		}
 		if (char === "'" || char === '"' || char === "`") {
 			quote = char
 			continue
 		}
-		if (char === "(") depth += 1
-		if (char === ")") depth -= 1
+		if (char === "(") depth = Num.increment(depth)
+		if (char === ")") depth = Num.decrement(depth)
 		if (depth !== 0 || !/\s/.test(char)) continue
 		const rest = Str.trimStart(Str.slice(i)(declaration))
 		const hit = Arr.findFirst(keywords, (keyword) => new RegExp(`^${keyword}\\b`, "i").test(rest))
-		if (Option.isSome(hit)) return i + (Str.slice(i)(declaration).length - rest.length)
+		if (Option.isSome(hit)) return Num.sum(i, Num.subtract(Str.slice(i)(declaration).length, rest.length))
 	}
 	return -1
 }
@@ -118,7 +118,7 @@ const parseColumn = (line: string): LocalSchemaColumn | undefined => {
 	const defaultEnd = Arr.filter(
 		[codecOffset, commentOffset, attributes.length],
 		(offset) => offset >= 0,
-	).sort((a, b) => a - b)[0]
+	).sort((a, b) => Num.subtract(a, b))[0]
 	const defaultClause = Str.trim(Str.slice(0, defaultEnd)(attributes))
 	const defaultMatch = Str.match(/^(DEFAULT|MATERIALIZED|ALIAS)\s+(.+)$/i)(defaultClause)
 	const codecClause =
@@ -151,17 +151,17 @@ const splitStatements = (sql: string): ReadonlyArray<string> => {
 	let quote: "'" | '"' | "`" | null = null
 	for (const line of Str.split("\n")(sql)) {
 		current += `${line}\n`
-		for (let i = 0; i < line.length; i++) {
-			const char = Str.slice(i, i + 1)(line)
+		for (let i = 0; i < line.length; i = Num.increment(i)) {
+			const char = Str.slice(i, Num.increment(i))(line)
 			if (quote !== null) {
-				if (char === quote && line[i - 1] !== "\\") quote = null
+				if (char === quote && line[Num.decrement(i)] !== "\\") quote = null
 				continue
 			}
 			// The rest of a `--` line is prose, and prose has apostrophes. Reading
 			// one as an opening quote leaves the splitter "inside a string" for the
 			// rest of the file, which silently fuses every remaining statement into
 			// one — the manifest then just loses the objects instead of failing.
-			if (char === "-" && line[i + 1] === "-") break
+			if (char === "-" && line[Num.increment(i)] === "-") break
 			if (char === "'" || char === '"' || char === "`") quote = char
 		}
 		if (quote === null && /^\s*$/.test(line) && Str.trim(current).length > 0) {
@@ -206,18 +206,20 @@ const parseStatement = (raw: string): LocalSchemaObject | undefined => {
 	const name = match[1]
 	if (name === undefined) return undefined
 	const open = Option.getOrElse(
-		Option.map(Str.indexOf("(")(Str.slice(match[0].length)(statement)), (at) => at + match[0].length),
+		Option.map(Str.indexOf("(")(Str.slice(match[0].length)(statement)), (at) =>
+			Num.sum(at, match[0].length),
+		),
 		() => -1,
 	)
 	const close = open === -1 ? -1 : matchingParen(statement, open)
 	const columns =
 		Option.isSome(table) && open !== -1 && close !== -1
 			? Arr.filter(
-					Arr.map(Str.split("\n")(Str.slice(open + 1, close)(statement)), parseColumn),
+					Arr.map(Str.split("\n")(Str.slice(Num.increment(open), close)(statement)), parseColumn),
 					(column): column is LocalSchemaColumn => column !== undefined,
 				)
 			: []
-	const clause = close === -1 ? statement : Str.slice(close + 1)(statement)
+	const clause = close === -1 ? statement : Str.slice(Num.increment(close))(statement)
 	const engine = firstGroup(clause, /\bENGINE\s*=\s*([A-Za-z_][A-Za-z0-9_]*)/i)
 	const partitionBy = firstGroup(
 		clause,
@@ -345,7 +347,7 @@ const compareExpression = (
 export const viewBody = (definition: string): string | undefined => {
 	const found = Str.match(/\bAS\s+(?=WITH\b|SELECT\b|\()/i)(definition)
 	if (Option.isNone(found) || found.value.index === undefined) return undefined
-	return Str.slice(found.value.index + found.value[0].length)(definition)
+	return Str.slice(Num.sum(found.value.index, found.value[0].length))(definition)
 }
 
 /** Compare a bundled structural manifest with an inspected chDB schema. This

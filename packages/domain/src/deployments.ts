@@ -5,11 +5,21 @@
  * The server cannot see the raw state, so the schema here is closed: an identity key outside
  * {@link IDENTITY_KEYS} is a decode failure, not a stored value.
  */
-import { Array as Arr, Hash, Option, Order, Record as Rec, Schema, String as Str, type Types } from "effect"
+import {
+	Number as Num,
+	Array as Arr,
+	Hash,
+	Option,
+	Order,
+	Record as Rec,
+	Schema,
+	String as Str,
+	type Types,
+} from "effect"
 
 export const DEPLOYMENT_SNAPSHOT_VERSION = 1
 /** Bumped whenever {@link snapshotFromAlchemyState} reads state differently. */
-export const ALCHEMY_PARSER_VERSION = 1
+export const ALCHEMY_PARSER_VERSION = 2
 /** Resources one snapshot may carry; Maple's own prd stack has 134. */
 export const DEPLOYMENT_MAX_RESOURCES = 2000
 /** Edges one snapshot may carry. */
@@ -41,6 +51,7 @@ export const snapshotFitsCaps = (snapshot: {
  */
 export const IDENTITY_KEYS = [
 	"workerName",
+	"accountId",
 	"scriptName",
 	"bucketName",
 	"queueName",
@@ -62,6 +73,8 @@ export const IDENTITY_KEYS = [
 ] as const
 export type IdentityKey = (typeof IDENTITY_KEYS)[number]
 const identityKeySet: ReadonlySet<string> = new Set(IDENTITY_KEYS)
+const isIdentityKey = (key: string, resourceType: unknown) =>
+	identityKeySet.has(key) && (key !== "accountId" || resourceType === "Cloudflare.Worker")
 
 /**
  * The only plain-text bindings read, and only for the declared `service.name`. `Maple.Telemetry`
@@ -83,15 +96,15 @@ export const DeploymentResource = Schema.Struct({
 	status: Schema.String.check(Schema.isMaxLength(64)),
 	/** The `service.name` the resource declares it reports as, when it declares one. */
 	service: Schema.optionalKey(Label),
+	/** An independently built service can have its own expected revision. */
+	release: Schema.optionalKey(Label),
 	/** Identity values only (physical names, ids); keys from {@link IDENTITY_KEYS}. */
-	ids: Schema.Record(Schema.String, Schema.String.check(Schema.isMaxLength(1024))).check(
-		Schema.makeFilter(
-			(ids: Readonly<Record<string, string>>) =>
-				Arr.every(Rec.keys(ids), (key) => identityKeySet.has(key)),
-			{ expected: `identity keys only (${Arr.join(IDENTITY_KEYS, ", ")})` },
-		),
-	),
-})
+	ids: Schema.Record(Schema.String, Schema.String.check(Schema.isMaxLength(1024))),
+}).check(
+	Schema.makeFilter(({ ids, type }) => Arr.every(Rec.keys(ids), (key) => isIdentityKey(key, type)), {
+		expected: `identity keys only (${Arr.join(IDENTITY_KEYS, ", ")}), accountId only on Cloudflare.Worker`,
+	}),
+)
 export type DeploymentResource = typeof DeploymentResource.Type
 
 export const DeploymentEdgeKind = Schema.Literals([
@@ -125,6 +138,8 @@ export const DeploymentSnapshot = Schema.Struct({
 	source: Schema.Literals(["alchemy"]),
 	/** The parser that read the state, so a stored snapshot says how it was made. */
 	parser: Schema.Number,
+	/** Optional telemetry region, matched exactly against maple.region. */
+	region: Schema.optionalKey(Label),
 	resources: Schema.Array(DeploymentResource).check(Schema.isMaxLength(DEPLOYMENT_MAX_RESOURCES)),
 	edges: Schema.Array(DeploymentEdge).check(Schema.isMaxLength(DEPLOYMENT_MAX_EDGES)),
 })
@@ -161,14 +176,14 @@ const str = (u: unknown): Option.Option<string> =>
 	typeof u === "string" && u.length > 0 ? Option.some(u) : Option.none()
 const field = (u: unknown, key: string): Option.Option<string> => (isRecord(u) ? str(u[key]) : Option.none())
 
-const identityOf = (attr: unknown): Partial<Record<IdentityKey, string>> =>
+const identityOf = (attr: unknown, resourceType: unknown): Partial<Record<IdentityKey, string>> =>
 	isRecord(attr)
 		? Rec.fromEntries(
 				Arr.map(
 					Arr.filter(
 						Rec.toEntries(attr),
 						([key, value]) =>
-							identityKeySet.has(key) &&
+							isIdentityKey(key, resourceType) &&
 							((typeof value === "string" && value.length > 0) || typeof value === "number"),
 					),
 					([key, value]) => [key, Str.slice(0, 1024)(String(value))] as const,
@@ -217,6 +232,7 @@ const fitsLabel = (s: string) => s.length >= 1 && s.length <= 256
 export const snapshotFromAlchemyState = (
 	state: unknown,
 	serviceOverrides: ReadonlyMap<string, string> = new Map(),
+	options: { readonly releases?: ReadonlyMap<string, string>; readonly region?: string | undefined } = {},
 ): AlchemySnapshotResult => {
 	const records = isRecord(state) ? Rec.values(state) : []
 	const resourceRecords = Arr.filter(
@@ -231,6 +247,7 @@ export const snapshotFromAlchemyState = (
 	const resources: ReadonlyArray<DeploymentResource> = Arr.map(resourceRecords, (r) => {
 		const fqn = String(r.fqn)
 		// An override the record schema would refuse is ignored, like an oversized name.
+		const release = options.releases?.get(fqn)
 		const override = Option.filter(Option.fromNullishOr(serviceOverrides.get(fqn)), fitsLabel)
 		const service = Option.orElse(override, () =>
 			r.resourceType === "Cloudflare.Worker" ? declaredService(workerBindings(r)) : Option.none(),
@@ -240,7 +257,8 @@ export const snapshotFromAlchemyState = (
 			type: String(r.resourceType),
 			status: Str.slice(0, 64)(Option.getOrElse(str(r.status), () => "unknown")),
 			...Option.match(service, { onNone: () => ({}), onSome: (s) => ({ service: s }) }),
-			ids: identityOf(r.attr),
+			...(release !== undefined && fitsLabel(release) ? { release } : undefined),
+			ids: identityOf(r.attr, r.resourceType),
 		}
 	})
 
@@ -333,6 +351,9 @@ export const snapshotFromAlchemyState = (
 			v: DEPLOYMENT_SNAPSHOT_VERSION,
 			source: "alchemy",
 			parser: ALCHEMY_PARSER_VERSION,
+			...(options.region !== undefined && fitsLabel(options.region)
+				? { region: options.region }
+				: undefined),
 			resources: Arr.sort(
 				resources,
 				Order.mapInput(Order.String, (r: DeploymentResource) => r.fqn),
@@ -342,7 +363,7 @@ export const snapshotFromAlchemyState = (
 				Order.mapInput(Order.String, edgeKey),
 			),
 		},
-		skipped: records.length - resourceRecords.length,
+		skipped: Num.subtract(records.length, resourceRecords.length),
 	}
 }
 
@@ -357,7 +378,7 @@ export const idempotencyKeyOf = (run: string, stack: string, stage: string, outc
 	const full = `${run}:${stack}/${stage}:${outcome}`
 	if (full.length <= IDEMPOTENCY_KEY_MAX) return full
 	const digest = `h${(Hash.string(full) >>> 0).toString(36)}x${full.length}`
-	return `${Str.slice(0, IDEMPOTENCY_KEY_MAX - digest.length - outcome.length - 2)(run)}:${digest}:${outcome}`
+	return `${Str.slice(0, Num.subtract(Num.subtract(Num.subtract(IDEMPOTENCY_KEY_MAX, digest.length), outcome.length), 2))(run)}:${digest}:${outcome}`
 }
 
 // --- diff -------------------------------------------------------------------------------------
@@ -380,6 +401,10 @@ export const diffSnapshots = (
 	const kept = (fqn: string, type: string) => before.get(fqn)?.type === type
 	const beforeEdges = new Set(Arr.map(previous?.edges ?? [], edgeKey))
 	const afterEdges = new Set(Arr.map(next.edges, edgeKey))
+	// Parser 1 did not collect Worker account IDs or per-resource releases. A missing
+	// value on that side is unknown. Other identity fields remain comparable.
+	const metadataChanged = (a: string | undefined, b: string | undefined) =>
+		a !== b && (a !== undefined || (previous?.parser ?? 0) >= 2) && (b !== undefined || next.parser >= 2)
 	return {
 		added: Arr.flatMap(next.resources, (r) =>
 			kept(r.fqn, r.type) ? [] : [{ fqn: r.fqn, type: r.type }],
@@ -392,8 +417,11 @@ export const diffSnapshots = (
 			if (old === undefined || old.type !== r.type) return []
 			// A changed declared service name counts too: it moves the resource to another service.
 			const keys: ReadonlyArray<string> = [
-				...Arr.filter(IDENTITY_KEYS, (k) => old.ids[k] !== r.ids[k]),
+				...Arr.filter(IDENTITY_KEYS, (k) =>
+					k === "accountId" ? metadataChanged(old.ids[k], r.ids[k]) : old.ids[k] !== r.ids[k],
+				),
 				...(old.service === r.service ? [] : ["service"]),
+				...(metadataChanged(old.release, r.release) ? ["release"] : []),
 			]
 			return keys.length === 0 ? [] : [{ fqn: r.fqn, type: r.type, keys }]
 		}),

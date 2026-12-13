@@ -1,5 +1,5 @@
 import { HttpApiEndpoint, HttpApiGroup, OpenApi } from "effect/http-api"
-import { Schema } from "effect"
+import { Number as Num, Schema } from "effect"
 import { AlertForbiddenError, AlertPersistenceError, AlertValidationError } from "../alerts"
 import {
 	AlertSilenceNotFoundError,
@@ -91,7 +91,9 @@ export const V2AlertSilence = Schema.Struct({
 })
 export type V2AlertSilence = typeof V2AlertSilence.Type
 
-const DurationMinutes = Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 30 * 24 * 60 })).annotate({
+const DurationMinutes = Schema.Int.check(
+	Schema.isBetween({ minimum: 1, maximum: Num.multiply(Num.multiply(30, 24), 60) }),
+).annotate({
 	description: "How long the silence lasts from `starts_at`, in minutes. Use instead of `ends_at`.",
 	examples: [60],
 })

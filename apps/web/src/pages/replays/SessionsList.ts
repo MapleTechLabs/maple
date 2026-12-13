@@ -15,7 +15,7 @@ import { Spaced } from "@maple/views/kit/Spaced"
 import { HStack } from "@maple/views/kit/Stack"
 import { StatusDot } from "@maple/views/kit/StatusDot"
 import { Typography } from "@maple/views/kit/Typography"
-import { Array as Arr, Effect, Queue, Stream, String as Str } from "effect"
+import { Number as Num, Array as Arr, Effect, Queue, Stream, String as Str } from "effect"
 import type { SessionListItem } from "./session-row"
 import { SESSION_TAG_DOTS, SESSION_TAG_LABELS } from "./session-tags"
 import { KEYS_ATTRIBUTE, keysValue, virtualizeSessions, type VirtualWindow } from "./virtualize"
@@ -112,7 +112,7 @@ export const SessionsList = <M>(
 							.class("absolute top-0 left-0 w-full")
 							.attr(
 								"style",
-								`transform: translateY(${row.start - virtual.window.scrollMargin}px)`,
+								`transform: translateY(${Num.subtract(row.start, virtual.window.scrollMargin)}px)`,
 							)
 							.children(
 								item.kind === "quiet"
@@ -142,7 +142,10 @@ export const SessionsListSkeleton = <M>(h: Html.H<M>, rows = 8) =>
 				}).children(
 					Spaced(h, { space: "2", fill: true }).children(
 						Skeleton(h, {
-							className: cn("h-3.5", SKELETON_NAME_WIDTHS[i % SKELETON_NAME_WIDTHS.length]),
+							className: cn(
+								"h-3.5",
+								SKELETON_NAME_WIDTHS[Num.remainder(i, SKELETON_NAME_WIDTHS.length)],
+							),
 						}),
 						Skeleton(h, { className: "h-3 w-56 max-w-full" }),
 					),

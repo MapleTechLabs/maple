@@ -4,7 +4,7 @@ import { formatPercent, formatDurationFromMs, formatNumber } from "../lib/format
 import { toMcpQueryError } from "../lib/map-warehouse-error"
 import * as P from "../lib/params"
 import { doc } from "../lib/tool-doc"
-import { Effect, Schema, Array as Arr } from "effect"
+import { Number as Num, Effect, Schema, Array as Arr } from "effect"
 import { listServices } from "@maple/query-engine/observability"
 import { parseWarehouseDateTime } from "@maple/query-engine"
 import { provideWarehouseExecutorFromTenant } from "@maple/backend/services/warehouse/WarehouseQueryService"
@@ -53,7 +53,7 @@ export function registerListServicesTool(server: McpToolRegistrar) {
 				total: services.length,
 				// Busiest first, so a truncated table still shows the services that carry the traffic.
 				services: Arr.map(
-					[...services].sort((a, b) => b.throughput - a.throughput),
+					[...services].sort((a, b) => Num.subtract(b.throughput, a.throughput)),
 					(s) => ({
 						name: s.name,
 						throughput: s.throughput,
@@ -69,7 +69,9 @@ export function registerListServicesTool(server: McpToolRegistrar) {
 		render: (output) => {
 			const minutes = windowMinutes(output.timeRange)
 			const unhealthy = Arr.filter(output.services, (s) => s.errorRate > 0).sort((a, b) =>
-				b.errorRate !== a.errorRate ? b.errorRate - a.errorRate : b.throughput - a.throughput,
+				b.errorRate !== a.errorRate
+					? Num.subtract(b.errorRate, a.errorRate)
+					: Num.subtract(b.throughput, a.throughput),
 			)
 			return {
 				title: "Services",
@@ -109,7 +111,9 @@ export function registerListServicesTool(server: McpToolRegistrar) {
 										s.name,
 										Arr.join(s.namespaces ?? [], ", "),
 										formatNumber(s.throughput),
-										minutes > 0 ? formatRate(s.throughput / minutes) : "-",
+										minutes > 0
+											? formatRate(Num.divideUnsafe(s.throughput, minutes))
+											: "-",
 										formatPercent(s.errorRate),
 										formatDurationFromMs(s.p95Ms),
 									]),
@@ -139,7 +143,10 @@ export function registerListServicesTool(server: McpToolRegistrar) {
 }
 
 const windowMinutes = (range: { readonly start: string; readonly end: string }): number =>
-	(parseWarehouseDateTime(range.end) - parseWarehouseDateTime(range.start)) / 60_000
+	Num.divideUnsafe(
+		Num.subtract(parseWarehouseDateTime(range.end), parseWarehouseDateTime(range.start)),
+		60_000,
+	)
 
 const formatRate = (perMinute: number): string =>
-	perMinute >= 10 ? formatNumber(Math.round(perMinute)) : perMinute.toFixed(2)
+	perMinute >= 10 ? formatNumber(Num.round(perMinute, 0)) : perMinute.toFixed(2)
