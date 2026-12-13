@@ -9,6 +9,7 @@ on:
             - "lib/oracle/**"
             - "packages/effect-sdk/**"
             - "package.json"
+            - "scripts/test-tear.ts"
             - "bun.lock"
             - ".github/workflows/simulations.yml"
     schedule:
