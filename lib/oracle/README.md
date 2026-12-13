@@ -151,6 +151,8 @@ supplied bounds and predicates. It makes no claim that the implementation matche
 - `symmetry(state)` maps a state to a representative (say, interchangeable workers sorted).
   States with equal representatives are explored once, from the first one found, so traces
   stay real transitions. The mapping must be a true symmetry of the model and its checks.
+  It cannot be combined with `eventually`: a cycle in the reduced graph may not close on a
+  concrete state, so check liveness on the unreduced model.
 - The third argument takes `actionInvariants: { Name: (from, action, to) => boolean }`,
   checked on every transition, which fail as `ActionViolated` with the transition last.
 - `eventually: { Name: (state) => boolean }` fails as `Liveness` when some behavior never

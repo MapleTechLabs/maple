@@ -134,6 +134,11 @@ export const explore = <S extends Schema.Json>(
 	const goals = Rec.toEntries(options.eventually ?? {})
 	if (Arr.isReadonlyArrayEmpty([...checks, ...actionChecks, ...goals]))
 		throw new Error("Expected at least one invariant")
+	// A reduced graph's cycles may not close on a concrete state, so a lasso could not be replayed.
+	if (model.symmetry !== undefined && Arr.isReadonlyArrayNonEmpty(goals))
+		throw new Error(
+			"`eventually` cannot be combined with `symmetry`: check liveness on the unreduced model",
+		)
 	const limit = model.maxStates ?? 100_000
 	if (!Number.isSafeInteger(limit) || limit < 1) throw new RangeError("Invalid state limit")
 	const stateId = makeStateId()
