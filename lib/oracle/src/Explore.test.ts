@@ -253,19 +253,16 @@ describe("Oracle.explore", () => {
 		// 0 and 1 share a representative, so a reduced lasso would print the swap as a self-loop.
 		const swap: Oracle.Model<number> = {
 			initial: 0,
-			symmetry: () => 0,
 			*next(n) {
 				yield ["swap", 1 - n]
 			},
 		}
 
 		it("is rejected, since a reduced cycle may not close on a concrete state", () => {
-			expect(() => Oracle.explore(swap, {}, { eventually: { Two: (n) => n === 2 } })).toThrow(
-				/cannot be combined with `symmetry`/,
-			)
-			expect(
-				Oracle.explore({ ...swap, symmetry: undefined }, {}, { eventually: { Two: (n) => n === 2 } }),
-			).toMatchObject({
+			expect(() =>
+				Oracle.explore({ ...swap, symmetry: () => 0 }, {}, { eventually: { Two: (n) => n === 2 } }),
+			).toThrow(/cannot be combined with `symmetry`/)
+			expect(Oracle.explore(swap, {}, { eventually: { Two: (n) => n === 2 } })).toMatchObject({
 				_tag: "Liveness",
 				cycle: [
 					{ action: "swap", state: 1 },
