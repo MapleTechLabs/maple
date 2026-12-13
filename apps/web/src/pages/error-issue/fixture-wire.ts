@@ -522,6 +522,7 @@ const repository = (name: string, index: number) => ({
 	trackedBranch: "main",
 	branches: [{ name: "main", isDefault: true }],
 	prReviewEnabled: false,
+	pullRequestsOpened7d: 0,
 })
 
 export const GITHUB_CONNECTED = Schema.decodeUnknownSync(GithubIntegrationStatus)({

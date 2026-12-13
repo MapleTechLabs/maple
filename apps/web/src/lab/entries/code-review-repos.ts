@@ -51,6 +51,7 @@ const REPOSITORIES = Arr.makeBy(246, (i) => {
 		trackedBranch: null,
 		branches: [],
 		prReviewEnabled: i === 8 || i === 9,
+		pullRequestsOpened7d: (i * 7) % 23,
 	}
 })
 

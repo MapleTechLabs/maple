@@ -38,6 +38,7 @@ const repo = (id: string, name: string, extra: Partial<RepoInput> = {}): RepoInp
 	trackedBranch: "main",
 	branches: branches(["main", "release"]),
 	prReviewEnabled: false,
+	pullRequestsOpened7d: 0,
 	...extra,
 })
 
