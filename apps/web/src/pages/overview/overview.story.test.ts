@@ -9,6 +9,7 @@ import { Story } from "effect/ui/testing"
 import * as Chart from "@maple/views/charts/chart"
 import { ChartRuntimeMessage, LoadChartRuntime, ResolveThemeColors } from "@maple/views/kit/charts/ChartEnv"
 import { toLoadFailure } from "@maple/views/data/load-failure"
+import { Menu, MenuEvents } from "@maple/views/kit/Menu"
 import { Array as Arr, Effect, Option, type Scope, Predicate } from "effect"
 import { AsyncResult } from "effect/reactivity"
 import { assert, describe, expect, it } from "vitest"
@@ -18,7 +19,7 @@ import { GITHUB } from "../code-review/fixture-data"
 import { AUTO, homeKey, type Layout } from "../../data/overview-layout"
 import { Navigate, RefreshInfraSurfaces, ShowToast } from "../../app-requests"
 import { NO_INTEGRATIONS_CONNECTED } from "../../data/infra-surfaces"
-import { TakeFocus } from "./Customize"
+import { dropsAfter, HoldFocus, TakeFocus } from "./Customize"
 import { DEFAULT_HINT, type FacetsHint } from "./data"
 import type { Search } from "./derive"
 import { ABSENT, FACETS, OVERVIEW_NOW, PRESENT, SAMPLED_SERIES, SERIES } from "./fixture-data"
@@ -329,6 +330,43 @@ describe("overview reads", () => {
 					page.expect(button("Add Deployments")).toBeAbsent()
 					page.expectMount(TakeFocus({}))
 					page.resolve(SaveLayout, OverviewMessage.StoredLayout({ ok: true }))
+				}),
+			),
+		).resolves.toBeUndefined())
+
+	it("keeps a removed card's add tile out while its Undo stands", () =>
+		expect(
+			story(
+				Effect.gen(function* () {
+					const layout = { ...AUTO, order: ["reviews", "deployments"] } as const
+					const home = { layout, visits: [] }
+					const key = homeKey("org_story", "user_fixture")
+					const page = yield* HtmlScene.make(
+						OperatorOverviewNoDeps,
+						overviewFixtureProps("org_story", {}, { home }),
+					)
+					page.resolve(LoadChartRuntime, ChartRuntimeMessage.CompletedLoadChartRuntime())
+					page.loaded("entry", { nowMs: OVERVIEW_NOW, hint: DEFAULT_HINT })
+					page.loaded("home", { key, state: home })
+					for (const { name, args } of page.queryInfo)
+						if (args !== undefined && name !== "entry" && name !== "home")
+							page.keepPending(name as never)
+					page.expectMount(ResolveThemeColors({ tokens: THEME_TOKENS }))
+					const button = (name: string) => HtmlLocator.role("button", { name })
+					page.childEmit(
+						Menu,
+						"card-menu-deployments",
+						MenuEvents.SelectedItem({ value: "remove" }),
+					)
+					page.resolve(SaveLayout, OverviewMessage.StoredLayout({ ok: true })).keepPending(
+						ExpireUndo,
+					)
+					page.expectMount(HoldFocus({}))
+					page.expect(button("Undo")).toExist()
+					page.expect(button("Add Deployments")).toBeAbsent()
+					page.resolve(ExpireUndo, OverviewMessage.ExpiredUndo({ version: 1 }))
+					page.expect(button("Undo")).toBeAbsent()
+					page.expect(button("Add Deployments")).toExist()
 				}),
 			),
 		).resolves.toBeUndefined())
@@ -962,4 +1000,16 @@ describe("overview setup checklist", () => {
 				}),
 			),
 		).resolves.toBeUndefined())
+})
+
+describe("drop side", () => {
+	it("lands before a card in its top-left half and after it in the other", () => {
+		const box = { width: 400, height: 200 }
+		expect(dropsAfter({ ...box, x: 100, y: 50 })).toBe(false)
+		expect(dropsAfter({ ...box, x: 300, y: 150 })).toBe(true)
+		// The diagonal itself counts as after.
+		expect(dropsAfter({ ...box, x: 200, y: 100 })).toBe(true)
+		// A box with no size cannot place the pointer, so the drop lands before.
+		expect(dropsAfter({ x: 5, y: 5, width: 0, height: 0 })).toBe(false)
+	})
 })

@@ -196,7 +196,7 @@ export const TakeFocus = Mount.make("FocusOverviewControl", {}, (element: HTMLEl
  * Undo takes the focus the removed card gave up. When it goes while holding it (the timer ran out,
  * or a whole layout came back), the page menu takes it; a restored card takes it itself.
  */
-const HoldFocus = Mount.make("HoldOverviewUndoFocus", {}, (element: HTMLElement) =>
+export const HoldFocus = Mount.make("HoldOverviewUndoFocus", {}, (element: HTMLElement) =>
 	Effect.gen(function* () {
 		element.focus()
 		yield* Effect.addFinalizer(() =>
