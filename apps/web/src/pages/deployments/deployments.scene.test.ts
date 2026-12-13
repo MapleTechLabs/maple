@@ -3,7 +3,7 @@
 import * as Policy from "@maple/domain/policy"
 import { HtmlLocator, HtmlScene } from "effect/ui/html/testing"
 import { Locator } from "effect/ui/testing"
-import { Effect, type Scope } from "effect"
+import { Array as Arr, Effect, Option, type Scope } from "effect"
 import { assert, describe, expect, it } from "vitest"
 import { deploymentDetail, deploymentsList, DEPLOYMENTS_NOW_MS } from "../../lab/deployments-fixture"
 import { securityFixtureEnvelope } from "../security/fixtures"
@@ -84,6 +84,21 @@ describe("deployments page", () => {
 						s.expect(Locator.text("Failed deploy · target revision observed")).toExist()
 						s.expect(Locator.text("Partial rollout")).toBeAbsent()
 					}
+					s.loaded("traffic", { before: [], after: [{ ...baseline, versioned: 0 }] })
+					s.expect(Locator.text("No versioned traffic for 4 targeted services")).toExist()
+					s.loaded("traffic", {
+						before: [],
+						after: [
+							...traffic.after,
+							{ ...baseline, service: "shop-web" },
+							{ ...baseline, service: "shop-emails", versioned: 0 },
+						],
+					})
+					s.expect(
+						Locator.text(
+							"1 of 2 services with versioned traffic reported the target revision · 2 unknown",
+						),
+					).toExist()
 					s.loaded("traffic", traffic)
 					s.expect(Locator.text("Partial rollout")).toExist()
 					s.expect(
@@ -97,6 +112,34 @@ describe("deployments page", () => {
 				}),
 			),
 		).resolves.toBeUndefined())
+
+	it("lets the API decide traffic access when the session could not name any grants", () =>
+		run(
+			Effect.gen(function* () {
+				assert.isDefined(failed)
+				const s = yield* HtmlScene.make(DeploymentsPageNoDeps, props(failed.id))
+				s.resolve(ReadClock, DeploymentsMessage.ReadClock({ nowMs: DEPLOYMENTS_NOW_MS }))
+				s.loaded("grants", null).loaded("list", deploymentsList).loaded("detail", detailOf(failed.id))
+				const trafficArgs = () =>
+					Option.getOrUndefined(Arr.findFirst(s.queryInfo, (info) => info.name === "traffic"))?.args
+				expect(trafficArgs()).toMatchObject({ id: failed.id, environment: "production" })
+				s.loaded("traffic", { before: [], after: [] })
+				s.expect(Locator.text("Service health")).toExist()
+				s.loaded("grants", [])
+				expect(trafficArgs()).toMatchObject({ id: failed.id, environment: "production" })
+				s.loadFailed("traffic", {
+					_tag: "@maple/http/v2/InsufficientPermissionsError",
+					type: "permission_error",
+					code: "insufficient_permissions",
+					title: "Permission required",
+					message: "This needs the telemetry:read permission.",
+					retryable: false,
+					recovery: "request_access",
+				})
+				s.expect(Locator.text("Your role can't see deployment traffic.")).toExist()
+				s.expect(Locator.text("Runtime wiring")).toExist()
+			}),
+		))
 
 	it("keeps the graph available without requesting telemetry for a deployment-only reader", () =>
 		run(

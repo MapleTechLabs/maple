@@ -9,7 +9,8 @@ import { Badge } from "@maple/views/kit/Display"
 import { Panel, PanelHeader } from "@maple/views/kit/Panel"
 import { DividedList } from "@maple/views/kit/Rule"
 import { Button } from "@maple/views/kit/Button"
-import { Array as Arr } from "effect"
+import type { LoadFailure } from "@maple/views/data/load-failure"
+import { Array as Arr, Option } from "effect"
 import { AsyncResult } from "effect/reactivity"
 import type { Html } from "effect/ui/html"
 import type { Traffic } from "../../queries/deployments"
@@ -166,7 +167,7 @@ export function RolloutPanel(
 	h: H,
 	d: V2DeploymentDetail,
 	w: Window,
-	result: AsyncResult.AsyncResult<Traffic, unknown>,
+	result: AsyncResult.AsyncResult<Traffic, LoadFailure>,
 	canRead: boolean,
 	compact: boolean,
 ) {
@@ -182,6 +183,12 @@ export function RolloutPanel(
 		return message("Set the deployment environment to compare traffic for these services.")
 	if (targets.length > 200) return message("This snapshot exceeds the 200-service verification limit.")
 	const width = w.end - w.finish
+	if (
+		AsyncResult.isFailure(result) &&
+		!result.waiting &&
+		Option.getOrNull(AsyncResult.error(result))?.code === "insufficient_permissions"
+	)
+		return message("Your role can't see deployment traffic.")
 	const refresh = Button(h, { variant: "outline", size: "sm" }, ["Refresh"]).on("click", Msg.ClickedRetry())
 	if (width <= 0 || !AsyncResult.isSuccess(result) || result.waiting)
 		return Panel(h).children(
@@ -202,7 +209,14 @@ export function RolloutPanel(
 		serviceRow(h, d, w, r, index.get(serviceKey(r.service, d.environment)) ?? [], compact),
 	)
 	const total = Arr.filter(rows, (r) => r.share !== null && r.share > 0).length
-	const targeted = Arr.filter(rows, (r) => r.release.length > 0).length
+	const known = Arr.filter(rows, (r) => r.share !== null).length
+	const unknown = Arr.filter(rows, (r) => r.release.length > 0 && r.share === null).length
+	const summary =
+		known > 0
+			? `${total} of ${known} ${known === 1 ? "service" : "services"} with versioned traffic reported the target revision${unknown > 0 ? " · " + unknown + " unknown" : ""}`
+			: unknown > 0
+				? `No versioned traffic for ${unknown} targeted ${unknown === 1 ? "service" : "services"}`
+				: "No target revision recorded"
 	const partial = d.outcome === "failed" && Arr.some(rows, (r) => r.newlyServing)
 	// A retry may target an already live revision. Surface the traffic without
 	// attributing it to this attempt when the baseline cannot establish a change.
@@ -220,15 +234,7 @@ export function RolloutPanel(
 			action: refresh,
 		}),
 		HStack(h, { gap: "2", wrap: true, className: "px-4 py-3 text-xs border-t" }).children(
-			h.strong.children(
-				targeted === 0
-					? "No target revision recorded"
-					: total +
-							" of " +
-							targeted +
-							(targeted === 1 ? " service" : " services") +
-							" reported the target revision",
-			),
+			h.strong.children(summary),
 			...Arr.map(d.diff?.unsettled ?? [], (r) =>
 				Badge(h, { variant: "warn" }).children(r.fqn + " · " + r.status),
 			),

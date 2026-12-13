@@ -15,7 +15,7 @@ import {
 } from "../deployments"
 import { EndpointAccess, requires } from "../endpoint-access"
 import { AuthorizationV2 } from "./auth"
-import { ListOf, ListQuery, Timestamp } from "./envelopes"
+import { LIST_LIMIT_MAX, ListOf, ListQuery, Timestamp } from "./envelopes"
 import { V2InsufficientPermissions, V2ParameterInvalid } from "./errors"
 import { publicErrors } from "./public-error"
 import { PublicId, PublicIdPrefixes } from "./public-id"
@@ -130,9 +130,11 @@ export const V2DeploymentListQuery = Schema.Struct({
 	stack: Schema.optional(Label),
 	stage: Schema.optional(Label),
 	environment: Schema.optional(
-		Schema.Array(Label).annotate({
-			description: "Filter by deployment environment. Repeat to include multiple environments.",
-		}),
+		Schema.Array(Label)
+			.check(Schema.isMaxLength(LIST_LIMIT_MAX))
+			.annotate({
+				description: `Filter by deployment environment. Repeat to include up to ${LIST_LIMIT_MAX} environments.`,
+			}),
 	),
 	finished_to: Schema.optional(
 		Timestamp.annotate({

@@ -12,7 +12,7 @@ import {
 import { HttpRouter, HttpServer } from "effect/http"
 import { HttpApi, HttpApiBuilder } from "effect/http-api"
 import { OrgId, UserId } from "@maple/domain/http"
-import { MapleApiV2 } from "@maple/domain/http/v2"
+import { LIST_LIMIT_MAX, MapleApiV2 } from "@maple/domain/http/v2"
 import { Env } from "@maple/backend/platform/Env"
 import { ApiAuthorizationV2Live } from "@maple/backend/services/auth/ApiAuthorizationV2Live"
 import { AuditLogService } from "@maple/backend/services/audit/AuditLogService"
@@ -219,7 +219,22 @@ describe("v2 deployments over HTTP", () => {
 		await post("release-only", "production", 35, false)
 		await post("preview", "staging", 32)
 		await post("busy", "production", 10)
+		// A newer staging snapshot must not hide production. Across the first cursor
+		// boundary, zeta precedes busy by finish time despite sorting after it by name.
+		const newest = await post("zeta", "production", 25)
 		const staging = await post("busy", "staging", 15)
+		const filtered =
+			"/v2/deployments?limit=1&latest_snapshots=true&environment=production&finished_to=" +
+			encodeURIComponent(at(15))
+		const first = await harness.request("GET", filtered, key.secret)
+		expect(first.body.data).toMatchObject([{ id: newest }])
+		expect(first.body.has_more).toBe(true)
+		const second = await harness.request(
+			"GET",
+			filtered + "&cursor=" + encodeURIComponent(first.body.next_cursor),
+			key.secret,
+		)
+		expect(second.body.data).toMatchObject([{ id: latest }])
 		const path =
 			"/v2/deployments?limit=2&latest_snapshots=true&environment=production&finished_to=" +
 			encodeURIComponent(at(30))
@@ -235,6 +250,19 @@ describe("v2 deployments over HTTP", () => {
 			key.secret,
 		)
 		expect(both.body.data).toMatchObject([{ id: staging }])
+		await harness.dispose()
+	})
+
+	it("bounds repeated deployment environment filters", async () => {
+		const harness = makeHarness()
+		const key = await harness.createKey({ scopes: ["deployments:read"] })
+		const filters = Arr.join(
+			Arr.makeBy(LIST_LIMIT_MAX, (i) => "environment=e" + i),
+			"&",
+		)
+		const path = "/v2/deployments?" + filters
+		expect((await harness.request("GET", path, key.secret)).status).toBe(200)
+		expect((await harness.request("GET", path + "&environment=extra", key.secret)).status).toBe(400)
 		await harness.dispose()
 	})
 
@@ -381,6 +409,24 @@ describe("v2 deployments over HTTP", () => {
 			json({ stack: "a", stage: "b", snapshot: leaky }),
 		)
 		expect(refused.status).toBe(400)
+		const withAccount = (type: string) =>
+			harness.request(
+				"POST",
+				"/v2/deployments",
+				key.secret,
+				json({
+					stack: "a",
+					stage: "b",
+					snapshot: {
+						...snapshot,
+						resources: Arr.map(snapshot.resources, (r) =>
+							r.type === type ? { ...r, ids: { ...r.ids, accountId: "account-1" } } : r,
+						),
+					},
+				}),
+			)
+		expect((await withAccount("Cloudflare.Worker")).status).toBe(200)
+		expect((await withAccount("Cloudflare.R2.Bucket")).status).toBe(400)
 		const extra = await harness.request(
 			"POST",
 			"/v2/deployments",

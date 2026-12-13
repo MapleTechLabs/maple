@@ -63,6 +63,8 @@ export const IDENTITY_KEYS = [
 ] as const
 export type IdentityKey = (typeof IDENTITY_KEYS)[number]
 const identityKeySet: ReadonlySet<string> = new Set(IDENTITY_KEYS)
+const isIdentityKey = (key: string, resourceType: unknown) =>
+	identityKeySet.has(key) && (key !== "accountId" || resourceType === "Cloudflare.Worker")
 
 /**
  * The only plain-text bindings read, and only for the declared `service.name`. `Maple.Telemetry`
@@ -87,14 +89,12 @@ export const DeploymentResource = Schema.Struct({
 	/** An independently built service can have its own expected revision. */
 	release: Schema.optionalKey(Label),
 	/** Identity values only (physical names, ids); keys from {@link IDENTITY_KEYS}. */
-	ids: Schema.Record(Schema.String, Schema.String.check(Schema.isMaxLength(1024))).check(
-		Schema.makeFilter(
-			(ids: Readonly<Record<string, string>>) =>
-				Arr.every(Rec.keys(ids), (key) => identityKeySet.has(key)),
-			{ expected: `identity keys only (${Arr.join(IDENTITY_KEYS, ", ")})` },
-		),
-	),
-})
+	ids: Schema.Record(Schema.String, Schema.String.check(Schema.isMaxLength(1024))),
+}).check(
+	Schema.makeFilter(({ ids, type }) => Arr.every(Rec.keys(ids), (key) => isIdentityKey(key, type)), {
+		expected: `identity keys only (${Arr.join(IDENTITY_KEYS, ", ")}), accountId only on Cloudflare.Worker`,
+	}),
+)
 export type DeploymentResource = typeof DeploymentResource.Type
 
 export const DeploymentEdgeKind = Schema.Literals([
@@ -173,8 +173,7 @@ const identityOf = (attr: unknown, resourceType: unknown): Partial<Record<Identi
 					Arr.filter(
 						Rec.toEntries(attr),
 						([key, value]) =>
-							identityKeySet.has(key) &&
-							(key !== "accountId" || resourceType === "Cloudflare.Worker") &&
+							isIdentityKey(key, resourceType) &&
 							((typeof value === "string" && value.length > 0) || typeof value === "number"),
 					),
 					([key, value]) => [key, Str.slice(0, 1024)(String(value))] as const,

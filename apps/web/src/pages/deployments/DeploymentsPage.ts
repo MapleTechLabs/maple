@@ -37,19 +37,22 @@ type DeploymentsProps = typeof DeploymentsProps.Type
 type Grants = AsyncResult.AsyncResult<ReadonlyArray<Policy.Permission> | null>
 
 /**
- * What the session says: `denied` only when it answered without `deployments:read`. A session that
+ * What the session says: `denied` only when it answered without the requested permission. A session that
  * could not answer leaves the API the last word; self-hosted has one role and reads at once.
  */
-const accessOf = (requiresSession: boolean, grants: Grants): "unknown" | "ask" | "denied" => {
+const accessOf = (
+	requiresSession: boolean,
+	grants: Grants,
+	permission: Policy.Permission = "deployments:read",
+): "unknown" | "ask" | "denied" => {
 	if (!requiresSession) return "ask"
 	if (AsyncResult.isInitial(grants)) return "unknown"
 	if (!AsyncResult.isSuccess(grants) || grants.value === null) return "ask"
-	return grants.value.length === 0 || Policy.can(grants.value, "deployments:read") ? "ask" : "denied"
+	return grants.value.length === 0 || Policy.can(grants.value, permission) ? "ask" : "denied"
 }
 
 const canReadTraffic = (session: boolean, grants: Grants) =>
-	!session ||
-	(AsyncResult.isSuccess(grants) && grants.value !== null && Policy.can(grants.value, "telemetry:read"))
+	accessOf(session, grants, "telemetry:read") === "ask"
 
 const decodeId = Schema.decodeUnknownOption(DeploymentId)
 
