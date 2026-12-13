@@ -48,6 +48,7 @@ const pagerDutyAcknowledgeKeys = (
  * carries raw numbers rather than the formatted strings the chat providers
  * render, and a custom template contributes only the summary line and a
  * `message` detail — the envelope itself is fixed by the API.
+ * `dedup_key` makes a resent trigger join the open alert instead of paging again.
  */
 export const pagerDutyTransport: HttpTransport<Config> = {
 	kind: "http",

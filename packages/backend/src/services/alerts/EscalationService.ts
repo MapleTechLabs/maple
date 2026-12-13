@@ -277,6 +277,7 @@ const make: Effect.Effect<EscalationServiceApi, never, EscalationServiceRequirem
 				value: null,
 				sampleCount: null,
 				linkUrl,
+				occurredAtMs: row.createdAt,
 				escalation: {
 					issue: {
 						id: issue.id,

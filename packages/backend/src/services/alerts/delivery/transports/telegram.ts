@@ -64,6 +64,8 @@ const failureForTelegramError = (errorCode: number | undefined, message: string)
 	return new AlertDeliveryError(fields)
 }
 
+// No idempotency: the Bot API sendMessage takes no dedup key, so a resend after a stalled success
+// write sends a second message.
 export const telegramTransport: HttpTransport<Config> = {
 	kind: "http",
 	type: "telegram",

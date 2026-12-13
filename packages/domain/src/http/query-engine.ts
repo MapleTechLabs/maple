@@ -116,6 +116,10 @@ export class SpanHierarchyResponse extends Schema.Class<SpanHierarchyResponse>("
 			resourceAttributes: Schema.String,
 		}),
 	),
+	/** True when the trace stores more spans than `data` holds (the 5,000 span cap). */
+	truncated: Schema.optionalKey(Schema.Boolean),
+	/** Spans stored in the window read. Absent when a truncated trace could not be counted. */
+	totalSpanCount: Schema.optionalKey(Schema.Number),
 }) {}
 
 export class SpanDetailRequest extends Schema.Class<SpanDetailRequest>("SpanDetailRequest")({
@@ -133,6 +137,25 @@ export const SpanEventSchema = Schema.Struct({
 	/** Event time minus span start, in ms (sub-millisecond precision). */
 	offsetMs: Schema.Number,
 	attributes: Schema.Record(Schema.String, Schema.String),
+})
+
+const SpanAttributeMap = Schema.Record(Schema.String, Schema.String)
+
+/** One OTel span link. Ids stay plain strings: a link may point at a context no SDK validated. */
+export const SpanLinkSchema = Schema.Struct({
+	traceId: Schema.String,
+	spanId: Schema.String,
+	/** W3C `tracestate` of the linked context; empty when it had none. */
+	traceState: Schema.String,
+	attributes: SpanAttributeMap,
+})
+
+/** The instrumentation scope (library) that produced a span. Fields are empty when unset. */
+export const SpanScopeSchema = Schema.Struct({
+	name: Schema.String,
+	version: Schema.String,
+	schemaUrl: Schema.String,
+	attributes: SpanAttributeMap,
 })
 
 export class TraceSpanEventsRequest extends Schema.Class<TraceSpanEventsRequest>("TraceSpanEventsRequest")({
@@ -168,6 +191,13 @@ export class SpanDetailResponse extends Schema.Class<SpanDetailResponse>("SpanDe
 			spanAttributes: Schema.String,
 			resourceAttributes: Schema.String,
 			events: Schema.optionalKey(Schema.Array(SpanEventSchema)),
+			links: Schema.optionalKey(Schema.Array(SpanLinkSchema)),
+			scope: Schema.optionalKey(SpanScopeSchema),
+			/** W3C `tracestate` of the span's own context. */
+			traceState: Schema.optionalKey(Schema.String),
+			/** How many population spans the stored row stands for; 1 when unsampled. */
+			sampleRate: Schema.optionalKey(Schema.Number),
+			resourceSchemaUrl: Schema.optionalKey(Schema.String),
 		}),
 	),
 }) {}

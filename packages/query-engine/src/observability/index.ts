@@ -23,6 +23,13 @@ export { searchTraces } from "./search-traces"
 export { inspectTrace, isRedundantTreeAttribute } from "./inspect-trace"
 export { locateTrace } from "./locate-trace"
 export { spanDetail, type SpanDetailInput, type SpanDetailResult } from "./span-detail"
+export {
+	freshnessRow,
+	INGEST_FRESHNESS_MAX_HOURS,
+	ingestFreshness,
+	type IngestFreshnessOutput,
+	type IngestFreshnessRow,
+} from "./ingest-freshness"
 export { findErrors, findErrorsTotals } from "./find-errors"
 export {
 	isUnlabelledError,

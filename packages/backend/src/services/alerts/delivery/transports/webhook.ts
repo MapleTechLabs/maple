@@ -1,4 +1,5 @@
 import { createHmac } from "node:crypto"
+import { deliveryIdempotencyKey } from "../idempotency"
 import type { HttpTransport, RenderInput, SecretConfigOf } from "../Transport"
 
 type Config = SecretConfigOf<"webhook">
@@ -7,7 +8,9 @@ type Config = SecretConfigOf<"webhook">
  * The customer's own endpoint. Unlike every other provider this ships the
  * canonical wire payload verbatim — the body is a published contract, and the
  * signature is computed over exactly the bytes sent, so consumers can verify it
- * by re-HMACing the raw request body.
+ * by re-HMACing the raw request body. `idempotency-key` is the same on every attempt of one
+ * delivery, including a second worker's resend after a stalled success write, so a receiver that
+ * dedupes on it shows the alert once.
  */
 export const webhookTransport: HttpTransport<Config> = {
 	kind: "http",
@@ -20,6 +23,7 @@ export const webhookTransport: HttpTransport<Config> = {
 			"content-type": "application/json",
 			"x-maple-event-type": input.context.eventType,
 			"x-maple-delivery-key": input.context.deliveryKey,
+			"idempotency-key": deliveryIdempotencyKey(input.context),
 			...(input.config.signingSecret
 				? {
 						"x-maple-signature": createHmac("sha256", input.config.signingSecret)
