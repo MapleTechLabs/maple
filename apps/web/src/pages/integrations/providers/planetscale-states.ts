@@ -5,11 +5,11 @@ import {
 	V2PlanetScaleIntegration,
 	V2PlanetScaleOrganizationList,
 } from "@maple/domain/http/v2"
-import { Schema } from "effect"
+import { DateTime, Number as Num, Schema } from "effect"
 import { FAILURE, MEMBER } from "../detail/piece-states"
 import { ABSENT, INTEGRATIONS_NOW } from "../fixture-data"
 
-const iso = (agoMs: number) => new Date(INTEGRATIONS_NOW - agoMs).toISOString()
+const iso = (agoMs: number) => DateTime.formatIso(DateTime.makeUnsafe(Num.subtract(INTEGRATIONS_NOW, agoMs)))
 
 const status = (fields: Partial<typeof V2PlanetScaleIntegration.Encoded>) =>
 	Schema.decodeSync(V2PlanetScaleIntegration)({
@@ -178,4 +178,4 @@ export const PLANETSCALE_STATES: ReadonlyArray<readonly [string, PlanetscaleCase
 ]
 
 /** When the expired watch started: 31 minutes before the fixture clock. */
-export const EXPIRED_WATCH_START = INTEGRATIONS_NOW - 31 * 60_000
+export const EXPIRED_WATCH_START = Num.subtract(INTEGRATIONS_NOW, Num.multiply(31, 60_000))

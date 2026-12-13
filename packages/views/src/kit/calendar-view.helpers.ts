@@ -1,5 +1,5 @@
 import { calendarClassNames } from "./calendar.styles"
-import { Array as Arr } from "effect"
+import { Number as Num, Array as Arr } from "effect"
 import * as Calendar from "@maple/views/data/calendar-date"
 import { type CalendarDate } from "./calendar.helpers"
 
@@ -25,11 +25,11 @@ export const MONTH_NAMES = [
 ]
 
 const ordinal = (day: number): string => {
-	if (day % 100 >= 11 && day % 100 <= 13) return `${day}th`
-	return `${day}${["th", "st", "nd", "rd"][day % 10] ?? "th"}`
+	if (Num.remainder(day, 100) >= 11 && Num.remainder(day, 100) <= 13) return `${day}th`
+	return `${day}${["th", "st", "nd", "rd"][Num.remainder(day, 10)] ?? "th"}`
 }
 
-const monthName = (date: CalendarDate): string => MONTH_NAMES[date.month - 1] ?? ""
+const monthName = (date: CalendarDate): string => MONTH_NAMES[Num.decrement(date.month)] ?? ""
 
 /** date-fns `PPPP` ("Wednesday, October 14th, 2026"), the `labelDayButton` base. */
 const longDate = (date: CalendarDate): string => {

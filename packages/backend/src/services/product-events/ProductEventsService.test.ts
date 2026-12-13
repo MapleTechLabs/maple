@@ -1,5 +1,5 @@
 import { assert, describe, it } from "@effect/vitest"
-import { Array as Arr, Effect, Record as Rec, String as Str, Tracer } from "effect"
+import { Number as Num, Array as Arr, Effect, Record as Rec, String as Str, Tracer } from "effect"
 import { HttpClient, HttpClientResponse, type HttpClientRequest } from "effect/http"
 import { PRODUCT_EVENT_NAME_KEY } from "@maple/domain/tinybird/product-event-attributes"
 import { makeProductEvents, toProductEventLine } from "./ProductEventsService"
@@ -20,7 +20,7 @@ const stubClient = (statuses: ReadonlyArray<number>) => {
 		Effect.gen(function* () {
 			const body = request.body._tag === "Uint8Array" ? new TextDecoder().decode(request.body.body) : ""
 			captured.push({ url: request.url, method: request.method, headers: { ...request.headers }, body })
-			const status = statuses[Math.min(call, statuses.length - 1)] ?? 200
+			const status = statuses[Num.ReducerMin.combine(call, statuses.length - 1)] ?? 200
 			call += 1
 			return HttpClientResponse.fromWeb(request, new Response(null, { status }))
 		}),

@@ -449,7 +449,7 @@ export const LAB_ENTRIES: ReadonlyArray<LabEntry> = [
 		path: "/lab/code-review-analytics",
 		title: "Code Review analytics",
 		description:
-			"The Review & CI Analytics tab (Effect UI) inside the real shell over fixture reviews: loaded, filtered by repository and author, a custom range, empty, filtered empty, loading, failing, and the GitHub status failing (`?item=`).",
+			"The Review & CI Analytics tab (Effect UI) inside the real shell over fixture reviews: loaded, filtered by repository and author, a custom range, empty, filtered empty, loading, failing, the GitHub status failing, and the empty and opportunity states (`?item=`).",
 		kind: "lab",
 		session: "none",
 	},
@@ -873,6 +873,14 @@ export const LAB_ENTRIES: ReadonlyArray<LabEntry> = [
 		title: "Code review repositories",
 		description:
 			"The Review & CI Settings tab (Effect UI) inside the real shell over 246 fixture repositories: all of them, the reviewed ones, a search with no match (`?item=`).",
+		kind: "lab",
+		session: "none",
+	},
+	{
+		path: "/lab/code-review-opportunity",
+		title: "Code review opportunity",
+		description:
+			"The Review & CI Settings tab (Effect UI) inside the real shell with repositories that open pull requests unreviewed: the card, with no card on file, saving, failed, as a member, and without one (`?item=`).",
 		kind: "lab",
 		session: "none",
 	},
@@ -1329,6 +1337,14 @@ export const LAB_ENTRIES: ReadonlyArray<LabEntry> = [
 		title: "Shell states",
 		description:
 			"The real native shell (fold the sidebar groups, open the side panel) around the on-call pill in each state, open and on the collapsed rail.",
+		kind: "lab",
+		session: "none",
+	},
+	{
+		path: "/lab/dashboard-widget-units",
+		title: "Dashboard widget units",
+		description:
+			"The widget editor on a chart saved with no unit, over the OTel HTTP duration histogram (seconds): `?item=declared` reads the unit the metric reports, `?item=undeclared` falls back to the name.",
 		kind: "lab",
 		session: "none",
 	},

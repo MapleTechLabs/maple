@@ -5,10 +5,10 @@ import {
 } from "@maple/query-client"
 import { snapTimestamp } from "@maple/web-data/lib/time-range"
 import { normalizeTimestampInput } from "@maple/ui/lib/timezone-format"
-import { Clock, Effect, Option } from "effect"
+import { Number as Num, DateTime, Clock, Effect, Option } from "effect"
 import type { TimeWindow } from "../../data/time-range"
 
-const DEFAULT_PAD_MS = 15 * 60_000
+const DEFAULT_PAD_MS = Num.multiply(15, 60_000)
 
 const FALLBACK_PRESET = "30m"
 
@@ -17,12 +17,13 @@ const FALLBACK_PRESET = "30m"
  * grid before the request is sent.
  */
 export const anchoredWindow = (anchor: string, spanDurationMs: number): Option.Option<TimeWindow> => {
-	const anchorMs = new Date(normalizeTimestampInput(anchor)).getTime()
+	const anchorMs =
+		Option.getOrUndefined(DateTime.make(normalizeTimestampInput(anchor)))?.epochMilliseconds ?? Number.NaN
 	if (Number.isNaN(anchorMs)) return Option.none()
 	return Option.some({
-		startTime: snapTimestamp(formatWarehouseDateTime(anchorMs - DEFAULT_PAD_MS)),
+		startTime: snapTimestamp(formatWarehouseDateTime(Num.subtract(anchorMs, DEFAULT_PAD_MS))),
 		endTime: snapTimestamp(
-			formatWarehouseDateTime(Math.trunc(anchorMs + spanDurationMs) + DEFAULT_PAD_MS),
+			formatWarehouseDateTime(Num.sum(Math.trunc(Num.sum(anchorMs, spanDurationMs)), DEFAULT_PAD_MS)),
 		),
 	})
 }

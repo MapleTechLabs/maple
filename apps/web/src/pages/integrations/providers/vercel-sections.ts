@@ -16,7 +16,7 @@ import { StatusDot } from "@maple/views/kit/StatusDot"
 import { TextLink } from "@maple/views/kit/TextLink"
 import { Typography } from "@maple/views/kit/Typography"
 import { stripClass } from "@maple/views/kit/rule.helpers"
-import { Array as Arr, Order, String as Str } from "effect"
+import { Number as Num, Array as Arr, Order, String as Str } from "effect"
 import { drainState, VERCEL_DRAINS } from "../../infra-integrations/model/vercel/integration/vercel-model"
 import { AppRoute, hrefOf } from "../../../route"
 import { ColumnHead, DataTable } from "../../../kit/DataTable"
@@ -164,7 +164,7 @@ export const ReceivesSection = (h: H, props: Props, status: Status) =>
 							.attr("role", "cell")
 							.children(
 								SAMPLED.has(key) && status[flag]
-									? `${Math.round(status.samplingRate * 100)}%`
+									? `${Num.round(Num.multiply(status.samplingRate, 100), 0)}%`
 									: "—",
 							),
 						Typography(h, {

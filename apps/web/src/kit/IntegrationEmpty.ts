@@ -21,7 +21,7 @@ import { EmptyActions } from "@maple/views/kit/SignalEmptyState"
 import { Typography } from "@maple/views/kit/Typography"
 import { styleText } from "@maple/views/kit/style-text"
 import { vstackClass } from "@maple/views/kit/stack.helpers"
-import { Array as Arr } from "effect"
+import { Number as Num, Array as Arr } from "effect"
 import type { DocsPage } from "./docs"
 import type { IntegrationBrand, IntegrationFeature } from "./integration-empty"
 import { AppRoute, hrefOf } from "../route"
@@ -85,7 +85,10 @@ export const IntegrationEmptyFeatures = <M>(h: Html.H<M>, features: ReadonlyArra
 			})
 				.attr(
 					"style",
-					styleText({ animationDelay: `${50 + index * 50}ms`, animationFillMode: "backwards" }),
+					styleText({
+						animationDelay: `${Num.sum(50, Num.multiply(index, 50))}ms`,
+						animationFillMode: "backwards",
+					}),
 				)
 				.children(
 					Panel(h, { className: "flex-1 gap-2 border-border-subtle px-4 py-3.5" }).children(

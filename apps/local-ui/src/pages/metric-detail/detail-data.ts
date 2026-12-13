@@ -1,5 +1,5 @@
 /** One metric's entry, series and breakdown for the Local metric detail page's tests and baselines. */
-import { Array as Arr } from "effect"
+import { Number as Num, Array as Arr } from "effect"
 import type { MetricEntry } from "../metrics/catalog"
 
 export const FIXTURE_GAUGE: MetricEntry = {
@@ -34,8 +34,16 @@ export const FIXTURE_HISTOGRAM: MetricEntry = {
 const MINUTES = [20, 25, 30, 35, 40, 45, 50, 55]
 
 export const FIXTURE_SERIES = Arr.flatMap(MINUTES, (minute, index) => [
-	{ bucket: `2026-10-01T11:${minute}:00.000Z`, series: "checkout", value: 500 + index * 10 },
-	{ bucket: `2026-10-01T11:${minute}:00.000Z`, series: "web", value: 300 - index * 5 },
+	{
+		bucket: `2026-10-01T11:${minute}:00.000Z`,
+		series: "checkout",
+		value: Num.sum(500, Num.multiply(index, 10)),
+	},
+	{
+		bucket: `2026-10-01T11:${minute}:00.000Z`,
+		series: "web",
+		value: Num.subtract(300, Num.multiply(index, 5)),
+	},
 ])
 
 export const FIXTURE_BREAKDOWN = [

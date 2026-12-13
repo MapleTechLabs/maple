@@ -4,7 +4,7 @@
  * read writes nothing, and window-owned silences are managed only through the window.
  */
 import { afterEach, assert, describe, it } from "@effect/vitest"
-import { Array as Arr, Effect, Exit, Layer, Option, Order, Schema } from "effect"
+import { DateTime, Array as Arr, Effect, Exit, Layer, Option, Order, Schema } from "effect"
 import { TestClock } from "effect/testing"
 import {
 	AlertMaintenanceWindowCreateRequest,
@@ -40,7 +40,7 @@ const trackedDbs: TestDb[] = []
 afterEach(() => cleanupTestDbs(trackedDbs))
 
 const iso = Schema.decodeUnknownSync(IsoDateTimeString)
-const at = (ms: number) => iso(new Date(ms).toISOString())
+const at = (ms: number) => iso(DateTime.formatIso(DateTime.makeUnsafe(ms)))
 const orgId = asOrgId("org_maintenance_sync")
 const userId = asUserId("user_maintenance_sync")
 const MINUTE = 60_000
@@ -280,7 +280,12 @@ describe("maintenance window sync", () => {
 			)
 			const edited = yield* spans(window.id)
 			assert.isTrue(edited.length > 0)
-			assert.isTrue(Arr.every(edited, ([startsAt]) => new Date(startsAt).getUTCMinutes() === 45))
+			assert.isTrue(
+				Arr.every(
+					edited,
+					([startsAt]) => DateTime.toDateUtc(DateTime.makeUnsafe(startsAt)).getUTCMinutes() === 45,
+				),
+			)
 
 			const written = yield* database.execute((db) =>
 				db.transaction(syncWindow(db, () => crypto.randomUUID(), stale, NOW, false)),

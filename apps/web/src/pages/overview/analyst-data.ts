@@ -5,7 +5,7 @@ import { countLabel, pluralize } from "@maple/ui/lib/format"
 import type { Tone } from "@maple/ui/lib/tone"
 import { rowsToAlertIncidentDocuments } from "@maple/web-data/collections/alerts"
 import type { ErrorByType } from "@maple/web-data/warehouse/errors"
-import { Option, Order, Array as Arr, String as Str } from "effect"
+import { Number as Num, Option, Order, Array as Arr, String as Str } from "effect"
 import * as AsyncData from "@maple/views/data/async-data"
 import { ErrorIssueId, IssueSeverity } from "@maple/domain/http"
 import { V2Slo, V2SloStatus } from "@maple/domain/http/v2"
@@ -117,7 +117,7 @@ export const uptimeOf = (model: AnalystData): Part<UptimeSummary> =>
 		const degraded = withStatus("degraded")
 		const passing = withStatus("up").length
 		return ready({
-			total: passing + down.length + degraded.length,
+			total: Num.sum(Num.sum(passing, down.length), degraded.length),
 			passing,
 			failing: [...down, ...degraded],
 			isSetUp: monitors.length > 0,
@@ -156,7 +156,7 @@ export const slosOf = (model: AnalystData): Part<SlosSummary> =>
 		const known = Arr.filter(rows, (row) => row.status !== null).length
 		return ready({
 			total: rows.length,
-			within: known - troubled.length,
+			within: Num.subtract(known, troubled.length),
 			troubled: [
 				...Arr.filter(troubled, (trouble) => trouble.state === "burning"),
 				...Arr.filter(troubled, (trouble) => trouble.state === "spent"),

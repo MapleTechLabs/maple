@@ -4,7 +4,7 @@ import { factoryRoutes, decorateRoutes, beltGeometry, beltRuns } from "./factory
 import { cargoSlots } from "./transport"
 import { worldOf } from "./maple-scenery-plan"
 import { spatialLayout, type SpatialView } from "./spatial-layout"
-import { Array as Arr } from "effect"
+import { Number as Num, Array as Arr } from "effect"
 
 const linksOf = (view: SpatialView) =>
 	decorateRoutes(factoryRoutes(topology, spatialLayout(topology, view)), topology.edges)
@@ -77,7 +77,7 @@ describe("factory transports", () => {
 		expect(routes).toHaveLength(2)
 		for (const route of routes) expect(route.spans).toHaveLength(1)
 		const heights = Arr.map(routes, (r) => r.curve.getPointAt(0.5).y)
-		expect(Math.max(...heights) - Math.min(...heights)).toBeGreaterThan(0.55)
+		expect(Num.ReducerMax.combineAll(heights) - Num.ReducerMin.combineAll(heights)).toBeGreaterThan(0.55)
 		expect(Arr.flatMap(routes, (r) => Arr.flatMap(r.spans, (s) => s.crossings))).toHaveLength(1)
 	})
 	it.each(["atlas", "cascade"] as const)(
@@ -99,7 +99,10 @@ describe("factory transports", () => {
 				for (const p of link.curve.getSpacedPoints(100)) {
 					for (const [id, [x, , z]] of layout.positions) {
 						if (id === link.source || id === link.target) continue
-						clearance = Math.min(clearance, Math.max(Math.abs(p.x - x), Math.abs(p.z - z)))
+						clearance = Num.ReducerMin.combine(
+							clearance,
+							Num.ReducerMax.combine(Math.abs(p.x - x), Math.abs(p.z - z)),
+						)
 					}
 				}
 			}
@@ -126,7 +129,7 @@ describe("factory transports", () => {
 			const indices = [...(geometry.getIndex()?.array ?? [])]
 			expect(indices.length).toBeGreaterThan(0)
 			expect(indices.length % 3).toBe(0)
-			expect(Math.max(...indices)).toBeLessThan(geometry.getAttribute("position").count)
+			expect(Num.ReducerMax.combineAll(indices)).toBeLessThan(geometry.getAttribute("position").count)
 			geometry.dispose()
 		}
 	})

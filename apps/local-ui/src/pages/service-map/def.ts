@@ -20,7 +20,7 @@ import {
 	type StoredKeys,
 	ViewPrefs,
 } from "@maple/views/service-map/map/state"
-import { Duration, Effect, Schema } from "effect"
+import { Number as Num, Duration, Effect, Schema } from "effect"
 import { HttpClient } from "effect/http"
 import { AsyncResult } from "effect/reactivity"
 import { resolveRange } from "../../lib/time"
@@ -127,7 +127,7 @@ export const CompleteServiceMapReloadSpin = Command.make(
 
 /** The window's logical length: rates divide by it, not by the clock-skew pad on the bounds. */
 export const durationSecondsOf = (props: NativePageProps): number =>
-	resolveRange(rangeOf(props.context)).minutes * 60
+	Num.multiply(resolveRange(rangeOf(props.context)).minutes, 60)
 
 /** The flow graph and its focusable services from the rows. */
 export const sourceGraphOf = (data: LocalServiceMapData, durationSeconds: number): SourceGraph =>

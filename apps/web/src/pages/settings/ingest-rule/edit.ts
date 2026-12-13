@@ -1,6 +1,6 @@
 /** The ingest rule editor's edits, as pure changes of the draft. */
 import { toV2IngestRuleAction, type V2IngestRuleCreateParams } from "@maple/domain/http/v2"
-import { Array as Arr, Option, String as Str } from "effect"
+import { Number as Num, Array as Arr, Option, String as Str } from "effect"
 import {
 	type ActionType,
 	type ConditionDraft,
@@ -48,7 +48,7 @@ export const pickAction = (draft: Draft, actionType: ActionType): Draft => {
 	const firstStep =
 		steps.length > 0
 			? undefined
-			: { steps: [defaultStep(nextStepId, "json")], nextStepId: nextStepId + 1 }
+			: { steps: [defaultStep(nextStepId, "json")], nextStepId: Num.increment(nextStepId) }
 	return { ...draft, actionType, signals: ["logs"], signalsBeforeParse: signals, ...firstStep }
 }
 
@@ -59,10 +59,10 @@ export const moveStep = (steps: ReadonlyArray<StepDraft>, id: number, by: -1 | 1
 			onNone: () => steps,
 			onSome: (from) => {
 				const moving = steps[from]
-				const other = steps[from + by]
+				const other = steps[Num.sum(from, by)]
 				if (moving === undefined || other === undefined) return steps
 				return Arr.map(steps, (step, index) =>
-					index === from ? other : index === from + by ? moving : step,
+					index === from ? other : index === Num.sum(from, by) ? moving : step,
 				)
 			},
 		},
@@ -71,7 +71,7 @@ export const moveStep = (steps: ReadonlyArray<StepDraft>, id: number, by: -1 | 1
 export const addedStep = (draft: Draft, kind: StepKind): Draft => ({
 	...draft,
 	steps: [...draft.steps, defaultStep(draft.nextStepId, kind)],
-	nextStepId: draft.nextStepId + 1,
+	nextStepId: Num.increment(draft.nextStepId),
 })
 
 /** Keep what was typed; an empty or untouched example takes the new kind's example. */
@@ -90,7 +90,7 @@ export const addedCondition = (draft: Draft): Draft => {
 	return {
 		...draft,
 		conditions: [...draft.conditions, defaultCondition(draft.nextConditionId, field)],
-		nextConditionId: draft.nextConditionId + 1,
+		nextConditionId: Num.increment(draft.nextConditionId),
 	}
 }
 

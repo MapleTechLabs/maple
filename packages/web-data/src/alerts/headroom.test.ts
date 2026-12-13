@@ -1,5 +1,5 @@
 import { AlertIncidentDocument, AlertRuleDocument } from "@maple/domain/http"
-import { Schema, Array as Arr, String as Str } from "effect"
+import { Number as Num, Schema, Array as Arr, String as Str } from "effect"
 import { describe, expect, it } from "vitest"
 
 import type { AlertRuleStateRow } from "../collections/alerts"
@@ -85,7 +85,7 @@ describe("ruleHeadroom", () => {
 			]),
 		)
 
-		const rounded = (n: number | null) => (n === null ? null : Math.round(n * 100) / 100)
+		const rounded = (n: number | null) => (n === null ? null : Num.round(n * 100, 0) / 100)
 		expect(Arr.map(rows, (row) => [row.rule.id, row.groupKey, rounded(row.closeness)])).toEqual([
 			[RULE_A, "web", 0.8],
 			// A floor: 10 needed, 40 seen.

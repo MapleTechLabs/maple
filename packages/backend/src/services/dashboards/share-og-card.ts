@@ -14,7 +14,7 @@
  */
 import type { ShareOgCardTile } from "@maple/domain/http"
 import type { RedactedDashboard, RedactedWidget } from "@maple/widgets/dashboard"
-import { Array as Arr, Option, String as Str } from "effect"
+import { Number as Num, Array as Arr, Option, String as Str } from "effect"
 
 /**
  * Tiles the card draws, at most.
@@ -40,7 +40,7 @@ const MAX_TITLE_LENGTH = 120
 const MAX_DESCRIPTION_LENGTH = 150
 
 const truncate = (value: string, max: number): string =>
-	value.length <= max ? value : `${Str.trimEnd(Str.slice(0, max - 1)(value))}…`
+	value.length <= max ? value : `${Str.trimEnd(Str.slice(0, Num.decrement(max))(value))}…`
 
 const clean = (value: unknown): string | undefined => {
 	if (typeof value !== "string") return undefined
@@ -187,17 +187,17 @@ export const ogTiles = (dashboard: RedactedDashboard): ReadonlyArray<ShareOgCard
 		for (const widget of pane) {
 			const layout = rect(widget.layout)
 			if (layout === undefined) continue
-			paneRows = Math.max(paneRows, layout.y + layout.h)
+			paneRows = Num.ReducerMax.combine(paneRows, Num.sum(layout.y, layout.h))
 			// Bounded by where the tile *starts*: a tall widget straddling the cut
 			// is drawn (and clipped by the card) rather than punched out, which is
 			// what a screenshot of the same board would show.
-			if (tiles.length >= MAX_TILES || layout.y + rowOffset >= MAX_ROWS) continue
+			if (tiles.length >= MAX_TILES || Num.sum(layout.y, rowOffset) >= MAX_ROWS) continue
 
 			const title = displayTitle(widget)
 			const section = widget.sectionId === undefined ? undefined : sectionTitles.get(widget.sectionId)
 			const rectangle = {
 				x: layout.x,
-				y: layout.y + rowOffset,
+				y: Num.sum(layout.y, rowOffset),
 				w: layout.w,
 				h: layout.h,
 				visualization: typeof widget.visualization === "string" ? widget.visualization : "unknown",
@@ -209,7 +209,7 @@ export const ogTiles = (dashboard: RedactedDashboard): ReadonlyArray<ShareOgCard
 			)
 		}
 
-		rowOffset += paneRows
+		rowOffset = Num.sum(rowOffset, paneRows)
 		if (tiles.length >= MAX_TILES || rowOffset >= MAX_ROWS) break
 	}
 

@@ -6,7 +6,7 @@ import { AlertRulePreviewResponse } from "@maple/domain/http"
 import { V2AlertIncidentEvent } from "@maple/domain/http/v2"
 import { HtmlLocator, HtmlScene } from "effect/ui/html/testing"
 import { Locator } from "effect/ui/testing"
-import { Array as Arr, Effect, Schema, type Scope, String as Str } from "effect"
+import { DateTime, Array as Arr, Effect, Schema, type Scope, String as Str } from "effect"
 import { AsyncResult } from "effect/reactivity"
 import { describe, expect, it } from "vitest"
 import { incidentRow, NOW, ORG, ruleRow } from "../../../kit/alert-test-rows"
@@ -106,7 +106,7 @@ describe("alert incident opened by an alert flow", () => {
 	})
 
 	it("Maple's own resolve gives its reason on the one Resolved row", async () => {
-		const resolvedAt = new Date(NOW - 60_000).toISOString()
+		const resolvedAt = DateTime.formatIso(DateTime.makeUnsafe(NOW - 60_000))
 		const handed = Schema.decodeSync(V2AlertIncidentEvent)({
 			id: "evt_tC4d9V79DCDzgbGKhAnff9",
 			object: "alert_incident_event",

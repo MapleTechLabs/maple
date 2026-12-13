@@ -14,7 +14,7 @@ import { chartBucketSecondsBetween } from "@maple/views/lib/infra-chart-units"
 import { fillSeriesBuckets, scopeSummary } from "@maple/web-data/lib/tool-analytics"
 import type { View } from "effect/ui"
 import type { Html } from "effect/ui/html"
-import { Array as Arr, Option } from "effect"
+import { Number as Num, Array as Arr, Option } from "effect"
 import * as AsyncData from "@maple/views/data/async-data"
 import type { TimeWindow } from "../../../data/time-range"
 import type { SortState } from "../../../kit/table-sort"
@@ -231,7 +231,7 @@ const errorModalView = (
 				tool: model.toolName,
 				group,
 				position: { index, total: prepared.length },
-				toolFailures: Arr.reduce(rows, 0, (sum, row) => sum + row.calls),
+				toolFailures: Arr.reduce(rows, 0, (sum, row) => Num.sum(sum, row.calls)),
 				toolCalls: totals.current.calls,
 				range,
 				session: model.search.session,

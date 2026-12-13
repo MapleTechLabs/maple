@@ -5,7 +5,7 @@ import type { GithubIntegrationStatus } from "@maple/domain/http"
 import type { View } from "effect/ui"
 import type { Html } from "effect/ui/html"
 import { Select, type SelectEntry, type SelectOption, SelectView } from "@maple/views/kit/Select"
-import { Array as Arr } from "effect"
+import { Number as Num, Array as Arr } from "effect"
 import type { PresetValue } from "../../../kit/time-controls"
 import { TimeControls } from "../../../kit/TimeControls"
 import { TimeRangePicker, type TimeSearchPatch } from "../../../kit/TimeRangePicker"
@@ -14,7 +14,7 @@ import { AuthorLabel, type WindowSearch } from "./links"
 export const ALL = "all"
 
 /** A year, which the CI tab's `ci_runs` keeps too. */
-const MAX_RANGE_SECONDS = 365 * 24 * 60 * 60
+const MAX_RANGE_SECONDS = Num.multiply(Num.multiply(Num.multiply(365, 24), 60), 60)
 
 /** The repositories the select lists: the installation's, or only those with reviews on. */
 export const repositoriesOf = (status: GithubIntegrationStatus | null, reviewedOnly: boolean) =>

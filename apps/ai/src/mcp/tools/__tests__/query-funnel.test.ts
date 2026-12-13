@@ -1,5 +1,5 @@
 import { afterAll, beforeAll, describe, expect, it } from "@effect/vitest"
-import { Context, Effect, Schema, Array as Arr, String as Str } from "effect"
+import { DateTime, Context, Effect, Schema, Array as Arr, String as Str } from "effect"
 import { WarehouseExecutor, productEventsFunnel } from "@maple/query-engine/observability"
 import { CH } from "@maple/query-engine"
 import { OrgId } from "@maple/domain/http"
@@ -426,7 +426,16 @@ describe("query_funnel details", () => {
 		const start = Str.replace(
 			"T",
 			" ",
-		)(Str.slice(0, 19)(new Date(Date.now() - 60 * 86_400_000).toISOString()))
+		)(
+			Str.slice(
+				0,
+				19,
+			)(
+				DateTime.formatIso(
+					DateTime.makeUnsafe(DateTime.nowUnsafe().epochMilliseconds - 60 * 86_400_000),
+				),
+			),
+		)
 		const result = await call("query_funnel", { steps_json: steps, start_time: start, country: "DE" })
 		expect(markdown(result)).toContain("the earlier part of this window reads as having none")
 	})

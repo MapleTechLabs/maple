@@ -1,6 +1,6 @@
 import { DailySpendResponse, DailyVolume, WarehouseQueryError, type TenantContext } from "@maple/domain/http"
 import { CH, formatWarehouseDateTime } from "@maple/query-engine"
-import { Context, DateTime, Effect, Layer, String as Str } from "effect"
+import { Number as Num, Context, DateTime, Effect, Layer, String as Str } from "effect"
 import { WarehouseQueryService } from "@maple/backend/services/warehouse/WarehouseQueryService"
 import {
 	isMissingProductEvents,
@@ -26,9 +26,10 @@ const DAY_MS = 86_400_000
 const BYTES_PER_BILLED_GB = 1_000_000_000
 
 /** `YYYY-MM-DD` in UTC — the key the client renders and the series is indexed by. */
-export const toUtcDateKey = (epochMs: number) => Str.slice(0, 10)(new Date(epochMs).toISOString())
+export const toUtcDateKey = (epochMs: number) =>
+	Str.slice(0, 10)(DateTime.formatIso(DateTime.makeUnsafe(epochMs)))
 
-const startOfUtcDay = (epochMs: number) => Math.floor(epochMs / DAY_MS) * DAY_MS
+const startOfUtcDay = (epochMs: number) => Num.multiply(Math.floor(Num.divideUnsafe(epochMs, DAY_MS)), DAY_MS)
 
 const noEventRows: ReadonlyArray<typeof Integrations.dailyProductEventCountRowSchema.Type> = []
 
@@ -96,10 +97,10 @@ export class DailySpendService extends Context.Service<DailySpendService, DailyS
 				>()
 				for (const row of signalRows) {
 					byDay.set(toUtcDateKey(DateTime.toEpochMillis(row.day)), {
-						logsGB: row.logBytes / BYTES_PER_BILLED_GB,
-						tracesGB: row.traceBytes / BYTES_PER_BILLED_GB,
-						metricsGB: row.metricBytes / BYTES_PER_BILLED_GB,
-						profilesGB: row.profileBytes / BYTES_PER_BILLED_GB,
+						logsGB: Num.divideUnsafe(row.logBytes, BYTES_PER_BILLED_GB),
+						tracesGB: Num.divideUnsafe(row.traceBytes, BYTES_PER_BILLED_GB),
+						metricsGB: Num.divideUnsafe(row.metricBytes, BYTES_PER_BILLED_GB),
+						profilesGB: Num.divideUnsafe(row.profileBytes, BYTES_PER_BILLED_GB),
 					})
 				}
 
@@ -128,7 +129,7 @@ export class DailySpendService extends Context.Service<DailySpendService, DailyS
 				const days: DailyVolume[] = []
 				const firstDay = startOfUtcDay(cycle.startMs)
 				const lastDay = startOfUtcDay(cycle.endMs)
-				for (let dayMs = firstDay; dayMs <= lastDay; dayMs += DAY_MS) {
+				for (let dayMs = firstDay; dayMs <= lastDay; dayMs = Num.sum(dayMs, DAY_MS)) {
 					const key = toUtcDateKey(dayMs)
 					const signals = byDay.get(key)
 					days.push(

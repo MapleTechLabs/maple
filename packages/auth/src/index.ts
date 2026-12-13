@@ -25,6 +25,7 @@ import {
 } from "@maple/domain/http/auth"
 import * as Policy from "@maple/domain/policy"
 import {
+	Number as Num,
 	Cache,
 	Clock,
 	Duration,
@@ -59,8 +60,11 @@ import { type ClerkApi, clerkApiFor } from "./clerk-api"
  * with no absolute cap is indistinguishable from the non-expiring token this
  * replaced.
  */
-export const SELF_HOSTED_SESSION_TTL_SECONDS = 12 * 60 * 60
-export const SELF_HOSTED_SESSION_MAX_LIFETIME_SECONDS = 7 * 24 * 60 * 60
+export const SELF_HOSTED_SESSION_TTL_SECONDS = Num.multiply(Num.multiply(12, 60), 60)
+export const SELF_HOSTED_SESSION_MAX_LIFETIME_SECONDS = Num.multiply(
+	Num.multiply(Num.multiply(7, 24), 60),
+	60,
+)
 
 // Minting and verification normally share one clock (one deployment verifying
 // what it just signed), but a multi-instance self-hosted install can skew by a
@@ -210,8 +214,8 @@ const toRequest = (headers: HeaderRecord): Request => {
 
 const decodeBase64Url = (input: string): string => {
 	const normalized = Str.replace(/_/g, "/")(Str.replace(/-/g, "+")(input))
-	const padding = normalized.length % 4
-	const padded = padding === 0 ? normalized : normalized + Str.repeat(4 - padding)("=")
+	const padding = Num.remainder(normalized.length, 4)
+	const padded = padding === 0 ? normalized : `${normalized}${Str.repeat(Num.subtract(4, padding))("=")}`
 	return Buffer.from(padded, "base64").toString("utf8")
 }
 
@@ -282,7 +286,8 @@ const verifySelfHostedSessionToken = Effect.fn("AuthService.verifySelfHostedSess
 		decodeBase64Url(encodedPayload),
 	).pipe(Effect.mapError(() => unauthorized("Invalid self-hosted session token")))
 	// JWT exp/nbf are in seconds since epoch (RFC 7519); divide Clock millis.
-	const now = Math.floor((yield* Clock.currentTimeMillis) / 1000)
+	const currentTimeMs = yield* Clock.currentTimeMillis
+	const now = Math.floor(Num.divideUnsafe(currentTimeMs, 1000))
 
 	// Presence, not truthiness: `exp: 0` is a token that expired at the epoch, and
 	// a truthiness guard silently turned it into a token that never expires.
@@ -295,7 +300,7 @@ const verifySelfHostedSessionToken = Effect.fn("AuthService.verifySelfHostedSess
 	// An `iat` ahead of now is either a skewed minter or a forged claim buying
 	// itself extra life under the max-age rule below. Only the first is worth
 	// tolerating, and only by seconds.
-	if (claims.iat > now + CLOCK_SKEW_LEEWAY_SECONDS) {
+	if (claims.iat > Num.sum(now, CLOCK_SKEW_LEEWAY_SECONDS)) {
 		return yield* unauthorized("JWT was issued in the future")
 	}
 
@@ -314,7 +319,7 @@ const verifySelfHostedSessionToken = Effect.fn("AuthService.verifySelfHostedSess
 	// token (`exp` is at most SELF_HOSTED_SESSION_TTL_SECONDS out and the session
 	// deadline is capped at the same horizon), so it costs nothing to keep
 	// afterwards as a floor under any future minting bug.
-	if (now - claims.iat >= SELF_HOSTED_SESSION_MAX_LIFETIME_SECONDS) {
+	if (Num.subtract(now, claims.iat) >= SELF_HOSTED_SESSION_MAX_LIFETIME_SECONDS) {
 		return yield* unauthorized("JWT has expired")
 	}
 
@@ -354,7 +359,10 @@ const mintSelfHostedSessionToken = (
 	sessionExpiresAt: number,
 	key: Buffer,
 ): { readonly token: string; readonly expiresAt: number } => {
-	const expiresAt = Math.min(nowSeconds + SELF_HOSTED_SESSION_TTL_SECONDS, sessionExpiresAt)
+	const expiresAt = Num.ReducerMin.combine(
+		Num.sum(nowSeconds, SELF_HOSTED_SESSION_TTL_SECONDS),
+		sessionExpiresAt,
+	)
 	const token = signHs256Jwt(
 		{
 			sub: tenant.userId,
@@ -373,7 +381,7 @@ const mintSelfHostedSessionToken = (
 const constantTimeEquals = (left: string, right: string): boolean => {
 	const leftBuffer = Buffer.from(left)
 	const rightBuffer = Buffer.from(right)
-	const size = Math.max(leftBuffer.length, rightBuffer.length, 1)
+	const size = Num.ReducerMax.combineAll([leftBuffer.length, rightBuffer.length, 1])
 	const normalizedLeft = Buffer.alloc(size)
 	const normalizedRight = Buffer.alloc(size)
 
@@ -566,10 +574,11 @@ export const makeLoginSelfHosted = (
 		}
 
 		const tenant = makeSelfHostedTenant(env.MAPLE_DEFAULT_ORG_ID)
-		const now = Math.floor((yield* Clock.currentTimeMillis) / 1000)
+		const currentTimeMs = yield* Clock.currentTimeMillis
+		const now = Math.floor(Num.divideUnsafe(currentTimeMs, 1000))
 		// Entering the root password is what starts the absolute clock. Renewal
 		// never restarts it: only another login does.
-		const sessionExpiresAt = now + SELF_HOSTED_SESSION_MAX_LIFETIME_SECONDS
+		const sessionExpiresAt = Num.sum(now, SELF_HOSTED_SESSION_MAX_LIFETIME_SECONDS)
 		const sessionKey = yield* selfHostedSessionKey(env)
 		const { token, expiresAt } = mintSelfHostedSessionToken(tenant, now, sessionExpiresAt, sessionKey)
 
@@ -577,8 +586,8 @@ export const makeLoginSelfHosted = (
 			token,
 			orgId: tenant.orgId,
 			userId: tenant.userId,
-			expiresAt: expiresAt * 1000,
-			sessionExpiresAt: sessionExpiresAt * 1000,
+			expiresAt: Num.multiply(expiresAt, 1000),
+			sessionExpiresAt: Num.multiply(sessionExpiresAt, 1000),
 		})
 	})
 
@@ -605,14 +614,16 @@ export const makeRefreshSelfHostedSession = (
 
 		const sessionKey = yield* selfHostedSessionKey(env)
 		const claims = yield* verifySelfHostedSessionToken(token, sessionKey)
-		const now = Math.floor((yield* Clock.currentTimeMillis) / 1000)
+		const currentTimeMs = yield* Clock.currentTimeMillis
+		const now = Math.floor(Num.divideUnsafe(currentTimeMs, 1000))
 
 		// A token minted before `session_exp` existed still gets a bounded renewal
 		// window rather than an unlimited one: its own `iat` plus the same maximum
 		// lifetime, which is exactly the deadline the max-age rule already enforces
 		// against it. That is the rollout path: legacy sessions renew until they
 		// hit the cap, then the operator logs in again.
-		const sessionExpiresAt = claims.session_exp ?? claims.iat + SELF_HOSTED_SESSION_MAX_LIFETIME_SECONDS
+		const sessionExpiresAt =
+			claims.session_exp ?? Num.sum(claims.iat, SELF_HOSTED_SESSION_MAX_LIFETIME_SECONDS)
 		const renewed = mintSelfHostedSessionToken(
 			{
 				orgId: claims.org_id,
@@ -628,8 +639,8 @@ export const makeRefreshSelfHostedSession = (
 			token: renewed.token,
 			orgId: claims.org_id,
 			userId: claims.sub,
-			expiresAt: renewed.expiresAt * 1000,
-			sessionExpiresAt: sessionExpiresAt * 1000,
+			expiresAt: Num.multiply(renewed.expiresAt, 1000),
+			sessionExpiresAt: Num.multiply(sessionExpiresAt, 1000),
 		})
 	})
 

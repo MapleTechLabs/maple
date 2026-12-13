@@ -29,7 +29,7 @@ import {
 	type GroupingRule,
 	type GroupingSample,
 } from "@maple/domain/tinybird/grouping"
-import { Array as Arr, DateTime, Effect, Option, Order, String as Str } from "effect"
+import { Number as Num, Array as Arr, DateTime, Effect, Option, Order, String as Str } from "effect"
 
 import { describeCause } from "./error-persistence"
 import { exceptionEventAttribute } from "./exception-event"
@@ -40,7 +40,7 @@ const GROUPING_KEYS_PER_TICK = 200
 const MAX_SIBLINGS = 50
 const CHUNK = 500
 /** How long a sample whose app frames found no map waits for one: the deploy-then-upload gap. */
-export const MAP_PENDING_GRACE_MS = 60 * 60_000
+export const MAP_PENDING_GRACE_MS = Num.multiply(60, 60_000)
 /** Source map lookups run at once per tick; each is cached per isolate by the symbolicator. */
 const SYMBOLICATE_CONCURRENCY = 4
 
@@ -49,8 +49,9 @@ export interface GroupingSampleRow {
 	readonly serviceName: string
 	readonly serviceVersion: string
 	readonly timestamp: DateTime.Utc
-	readonly traceId: string
-	readonly spanId: string
+	/** `None` for an occurrence with no trace, or with no span (recorded off a log). */
+	readonly traceId: Option.Option<string>
+	readonly spanId: Option.Option<string>
 	readonly exceptionType: string
 	readonly statusMessage: string
 	readonly exceptionStacktrace: string
@@ -87,10 +88,17 @@ export interface SampleInput {
 	readonly lookupFailed?: boolean
 }
 
+/** The trace and span a sample was recorded on, `None` when it names no span to read. */
+export const sampleSpanRef = (
+	sample: GroupingSampleRow,
+): Option.Option<{ readonly traceId: string; readonly spanId: string }> =>
+	Option.all({ traceId: sample.traceId, spanId: sample.spanId })
+
 /**
  * What the grouping key reads for each sample whose span was found. A sample without its
  * span is left out: its `maple.fingerprint` is unknown, and grouping it could undo a split
- * the user chose. It is tried again when the hash next occurs.
+ * the user chose. It is tried again when the hash next occurs. A sample that names no span
+ * is left out too: its row does not say whether a span with a custom fingerprint wrote it.
  */
 export const computeSampleInputs = (
 	samples: ReadonlyArray<GroupingSampleRow>,
@@ -98,7 +106,11 @@ export const computeSampleInputs = (
 ): Array<SampleInput> => {
 	const spanOf = new Map(Arr.map(spans, (span) => [`${span.traceId}:${span.spanId}`, span] as const))
 	return Arr.flatMap(samples, (sample) => {
-		const span = spanOf.get(`${sample.traceId}:${sample.spanId}`)
+		const span = Option.getOrUndefined(
+			Option.flatMapNullishOr(sampleSpanRef(sample), (ref) =>
+				spanOf.get(`${ref.traceId}:${ref.spanId}`),
+			),
+		)
 		if (span === undefined) return []
 		const customFingerprint = resolveCustomFingerprint(
 			exceptionEventAttribute(span, "maple.fingerprint"),
@@ -302,7 +314,7 @@ export const loadOrgGrouping = (db: MapleDb, orgId: OrgId): Effect.Effect<OrgGro
 type Warehouse = (typeof WarehouseQueryService)["Service"]
 const SPAN_WINDOW_MS = 60_000
 /** Samples further apart get their own traces read; past the cap the newest clusters win. */
-const SPAN_CLUSTER_GAP_MS = 10 * 60_000
+const SPAN_CLUSTER_GAP_MS = Num.multiply(10, 60_000)
 const MAX_SPAN_READS = 10
 
 /**
@@ -333,18 +345,21 @@ export const warehouseGroupingReads = (
 			{ profile: "list", context: `${context}Samples` },
 		),
 	spans: (samples) => {
+		// A sample that names no span has none to read, and an empty id list is not valid SQL.
 		const sorted = Arr.sort(
-			samples,
+			Arr.filter(samples, (sample) => Option.isSome(sampleSpanRef(sample))),
 			Order.mapInput(Order.Number, (sample: GroupingSampleRow) =>
 				DateTime.toEpochMillis(sample.timestamp),
 			),
 		)
 		const clusters = Arr.reduce(sorted, [] as Array<Array<GroupingSampleRow>>, (acc, sample) => {
-			const last = acc[acc.length - 1]
-			const previous = last?.[last.length - 1]
+			const last = acc[Num.decrement(acc.length)]
+			const previous = last?.[Num.decrement(last.length)]
 			return previous !== undefined &&
-				DateTime.toEpochMillis(sample.timestamp) - DateTime.toEpochMillis(previous.timestamp) <=
-					SPAN_CLUSTER_GAP_MS
+				Num.subtract(
+					DateTime.toEpochMillis(sample.timestamp),
+					DateTime.toEpochMillis(previous.timestamp),
+				) <= SPAN_CLUSTER_GAP_MS
 				? [...acc.slice(0, -1), [...(last ?? []), sample]]
 				: [...acc, [sample]]
 		}).slice(-MAX_SPAN_READS)
@@ -357,14 +372,18 @@ export const warehouseGroupingReads = (
 					CH.compile(
 						CH.errorGroupingSpansQuery({
 							serviceNames: Arr.dedupe(Arr.map(cluster, (sample) => sample.serviceName)),
-							traceIds: Arr.dedupe(Arr.map(cluster, (sample) => sample.traceId)),
-							spanIds: Arr.dedupe(Arr.map(cluster, (sample) => sample.spanId)),
+							traceIds: Arr.dedupe(Arr.getSomes(Arr.map(cluster, (sample) => sample.traceId))),
+							spanIds: Arr.dedupe(Arr.getSomes(Arr.map(cluster, (sample) => sample.spanId))),
 						}),
 						{
 							orgId,
 							// error_events keeps whole seconds; a span starts within its second.
-							startTime: DateTime.makeUnsafe(Math.min(...times) - SPAN_WINDOW_MS),
-							endTime: DateTime.makeUnsafe(Math.max(...times) + SPAN_WINDOW_MS),
+							startTime: DateTime.makeUnsafe(
+								Num.subtract(Num.ReducerMin.combineAll(times), SPAN_WINDOW_MS),
+							),
+							endTime: DateTime.makeUnsafe(
+								Num.sum(Num.ReducerMax.combineAll(times), SPAN_WINDOW_MS),
+							),
 						},
 					),
 					{ profile: "list", context: `${context}Spans` },
@@ -430,7 +449,7 @@ const firstSeenOf = (
 			Arr.reduce(Arr.flatten(Arr.flatten(chunks)), new Map<string, number>(), (seen, row) =>
 				seen.set(
 					row.fingerprintHash,
-					Math.min(seen.get(row.fingerprintHash) ?? row.firstSeenAt, row.firstSeenAt),
+					Num.ReducerMin.combine(seen.get(row.fingerprintHash) ?? row.firstSeenAt, row.firstSeenAt),
 				),
 			),
 		),
@@ -484,18 +503,19 @@ export const resolveGroupingSiblings = <EDb, ERead>(
 		const earlierSeen = overCap
 			? yield* dbRun((tx) => firstSeenOf(tx, orgId, neverKeyed))
 			: new Map<string, number>()
-		const graceOver = (hash: string) => nowMs - (earlierSeen.get(hash) ?? nowMs) >= MAP_PENDING_GRACE_MS
-		const minute = Math.floor(nowMs / 60_000)
+		const graceOver = (hash: string) =>
+			Num.subtract(nowMs, earlierSeen.get(hash) ?? nowMs) >= MAP_PENDING_GRACE_MS
+		const minute = Math.floor(Num.divideUnsafe(nowMs, 60_000))
 		const rotate = (list: ReadonlyArray<string>) => {
-			const turn = list.length === 0 ? 0 : minute % list.length
+			const turn = list.length === 0 ? 0 : Num.remainder(minute, list.length)
 			return [...list.slice(turn), ...list.slice(0, turn)]
 		}
 		const expired = rotate(Arr.filter(neverKeyed, (hash) => earlierSeen.has(hash) && graceOver(hash)))
 		const held = rotate(Arr.filter(neverKeyed, (hash) => earlierSeen.has(hash) && !graceOver(hash)))
-		const expiredShare = Math.floor(GROUPING_KEYS_PER_TICK / 2)
+		const expiredShare = Math.floor(Num.divideUnsafe(GROUPING_KEYS_PER_TICK, 2))
 		// Stale keys (a rules change, a first upload) get up to a quarter, so a storm of new hashes
 		// cannot stall re-keying; any share a group leaves unused goes to the groups after it.
-		const staleShare = Math.floor(GROUPING_KEYS_PER_TICK / 4)
+		const staleShare = Math.floor(Num.divideUnsafe(GROUPING_KEYS_PER_TICK, 4))
 		const stale = rotate(Arr.filter(hashes, (hash) => storedHashes.has(hash) && !current.has(hash)))
 		const unkeyed = [
 			...stale.slice(0, staleShare),
@@ -506,7 +526,9 @@ export const resolveGroupingSiblings = <EDb, ERead>(
 			...stale.slice(staleShare),
 		].slice(0, GROUPING_KEYS_PER_TICK)
 		const samples = unkeyed.length === 0 ? [] : yield* reads.samples(unkeyed)
-		const spans = samples.length === 0 ? [] : yield* reads.spans(samples)
+		// Only samples recorded on a span have one to read.
+		const onSpans = Arr.filter(samples, (sample) => Option.isSome(sampleSpanRef(sample)))
+		const spans = onSpans.length === 0 ? [] : yield* reads.spans(onSpans)
 		const entries = computeSampleInputs(samples, spans)
 		const mapped =
 			reads.sourceMapped === undefined || entries.length === 0
@@ -554,7 +576,7 @@ export const resolveGroupingSiblings = <EDb, ERead>(
 		}
 		const ready = Arr.filter(mapped, (entry) =>
 			waits(entry)
-				? nowMs - (pendingSeen.get(entry.fingerprintHash) ?? nowMs) >= MAP_PENDING_GRACE_MS
+				? Num.subtract(nowMs, pendingSeen.get(entry.fingerprintHash) ?? nowMs) >= MAP_PENDING_GRACE_MS
 				: !keepsStored(entry),
 		)
 		const computed = computeGroupingKeys(ready, input.grouping.rules)
@@ -648,7 +670,7 @@ export const resolveGroupingSiblings = <EDb, ERead>(
 							groupingKey: $.groupingKey,
 							hashes: PG.sql(
 								PG.array(PG.text),
-							)`(array_agg(${$.fingerprintHash} order by (exists (select 1 from error_issues i where i.org_id = ${$.orgId} and i.fingerprint_hash = ${$.fingerprintHash}) or exists (select 1 from error_issue_fingerprints f where f.org_id = ${$.orgId} and f.fingerprint_hash = ${$.fingerprintHash})) desc, ${$.createdAt}, ${$.fingerprintHash}))[1:${MAX_SIBLINGS + 1}]`,
+							)`(array_agg(${$.fingerprintHash} order by (exists (select 1 from error_issues i where i.org_id = ${$.orgId} and i.fingerprint_hash = ${$.fingerprintHash}) or exists (select 1 from error_issue_fingerprints f where f.org_id = ${$.orgId} and f.fingerprint_hash = ${$.fingerprintHash})) desc, ${$.createdAt}, ${$.fingerprintHash}))[1:${Num.increment(MAX_SIBLINGS)}]`,
 						}))
 						.where(($) => [
 							$.orgId.eq(orgId),

@@ -1,9 +1,9 @@
 import type * as cf from "@cloudflare/workers-types"
-import { Effect, Array as Arr } from "effect"
+import { Number as Num, Effect, Array as Arr } from "effect"
 import { type CachedValue, type StatusStorage, StatusStorageError } from "./ports"
 
 /** How long the colo cache keeps a copy for the last-resort fallback; freshness is judged separately. */
-const CACHE_RETAIN_SECONDS = 7 * 24 * 60 * 60
+const CACHE_RETAIN_SECONDS = Num.multiply(Num.multiply(Num.multiply(7, 24), 60), 60)
 const STORED_AT_HEADER = "x-maple-stored-at"
 
 export interface StatusBindings {

@@ -1,4 +1,4 @@
-import { Schema, Array as Arr, Record as Rec } from "effect"
+import { Number as Num, Schema, Array as Arr, Record as Rec } from "effect"
 import { OrgId, UserId, type TenantContext } from "@maple/domain/http"
 import * as Policy from "@maple/domain/policy"
 
@@ -34,7 +34,12 @@ export const jsonDepth = (value: unknown): number => {
 		: typeof value === "object" && value !== null
 			? Rec.values(value)
 			: undefined
-	return children === undefined ? 0 : 1 + Arr.reduce(children, 0, (max, v) => Math.max(max, jsonDepth(v)))
+	return children === undefined
+		? 0
+		: Num.sum(
+				1,
+				Arr.reduce(children, 0, (max, v) => Num.ReducerMax.combine(max, jsonDepth(v))),
+			)
 }
 
 /**

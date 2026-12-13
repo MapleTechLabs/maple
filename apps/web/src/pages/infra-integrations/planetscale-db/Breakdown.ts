@@ -14,14 +14,10 @@ import { HStack } from "@maple/views/kit/Stack"
 import { Typography } from "@maple/views/kit/Typography"
 import { styleText } from "@maple/views/kit/style-text"
 import { typographyClass } from "@maple/views/kit/typography.helpers"
-import { Array as Arr, String as Str } from "effect"
+import { Number as Num, Array as Arr, String as Str } from "effect"
 import { formatWholePercent } from "../../infra/kit/format"
 import type { BranchCandidate } from "../model/planetscale/branch-selection"
-import {
-	BRANCH_STATE_LABEL,
-	type BranchState,
-	branchStateOf,
-} from "../model/planetscale/filters"
+import { BRANCH_STATE_LABEL, type BranchState, branchStateOf } from "../model/planetscale/filters"
 import { lagClass, MISSING, utilizationClass } from "../model/planetscale/metrics"
 import { type Sort, sortRowsByField } from "../../../kit/table-sort"
 import { ColumnHead, DataTable, DataTableEmpty } from "../../../kit/DataTable"
@@ -45,14 +41,14 @@ const MEASURES = {
 	cpu: {
 		label: "CPU (max)",
 		of: (c) => c.stat?.cpuMaxPercent ?? MISSING,
-		format: (v) => formatWholePercent(v / 100),
+		format: (v) => formatWholePercent(Num.divideUnsafe(v, 100)),
 		className: utilizationClass,
 		additive: false,
 	},
 	memory: {
 		label: "Memory (max)",
 		of: (c) => c.stat?.memMaxPercent ?? MISSING,
-		format: (v) => formatWholePercent(v / 100),
+		format: (v) => formatWholePercent(Num.divideUnsafe(v, 100)),
 		className: utilizationClass,
 		additive: false,
 	},
@@ -86,11 +82,11 @@ interface Row {
 }
 
 const relativeRatio = (value: number, max: number): number =>
-	max > 0 && Number.isFinite(value) ? Math.max(0, value) / max : 0
+	max > 0 && Number.isFinite(value) ? Num.divideUnsafe(Num.ReducerMax.combine(0, value), max) : 0
 
 /** The row's background filled to its share. */
 const shareBarStyle = (share: number): string | undefined => {
-	const pct = Math.min(100, share * 100)
+	const pct = Num.ReducerMin.combine(100, Num.multiply(share, 100))
 	if (!Number.isFinite(pct) || pct < 0.5) return undefined
 	const fill = "color-mix(in oklab, var(--primary) 14%, transparent)"
 	return styleText({
@@ -107,16 +103,18 @@ const rowsOf = (candidates: ReadonlyArray<BranchCandidate>, spec: MeasureSpec) =
 	type Scored = (typeof scored)[number]
 	const ordered = Arr.sort(scored, (a: Scored, b: Scored) => {
 		if (a.hasValue !== b.hasValue) return a.hasValue ? -1 : 1
-		const diff = b.value - a.value
+		const diff = Num.subtract(b.value, a.value)
 		return diff > 0 ? 1 : diff < 0 ? -1 : Str.localeCompare(b.candidate.name)(a.candidate.name)
 	})
 	const withValues = Arr.filter(ordered, (entry) => entry.hasValue)
-	const total = Arr.reduce(withValues, 0, (acc, entry) => acc + entry.value)
-	const max = Arr.reduce(withValues, 0, (acc, entry) => Math.max(acc, entry.value))
+	const total = Arr.reduce(withValues, 0, (acc, entry) => Num.sum(acc, entry.value))
+	const max = Arr.reduce(withValues, 0, (acc, entry) => Num.ReducerMax.combine(acc, entry.value))
 	const basis = spec.additive ? total : max
 	const tail = ordered.slice(TOP_N)
 	const tailValues = Arr.filter(tail, (entry) => entry.hasValue)
-	const otherValue = spec.additive ? Arr.reduce(tailValues, 0, (acc, entry) => acc + entry.value) : MISSING
+	const otherValue = spec.additive
+		? Arr.reduce(tailValues, 0, (acc, entry) => Num.sum(acc, entry.value))
+		: MISSING
 	const rows: ReadonlyArray<Row> = [
 		...Arr.map(ordered.slice(0, TOP_N), (entry) => ({
 			branch: entry.candidate.name,

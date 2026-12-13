@@ -21,7 +21,7 @@ import {
 } from "@maple/domain/security-telemetry"
 import { toEpochMs } from "@maple/ui/lib/time-format"
 import { SecurityExposureResponse, SecurityRuntimesResponse } from "@maple/domain/http"
-import { Array as Arr, String as Str, Option } from "effect"
+import { Number as Num, Array as Arr, String as Str, Option } from "effect"
 
 /** The Exposure tab's read: probe signatures, answered paths, sources and the week's timeline. */
 export const Exposure = SecurityExposureResponse.fields.data
@@ -33,7 +33,8 @@ export type Runtimes = typeof Runtimes.Type
 // Pure readings of the two responses: the Exposure tab's totals and categories, the Runtimes
 // tab's postures in the order the table shows them.
 
-const sum = (values: ReadonlyArray<number>): number => Arr.reduce(values, 0, (total, value) => total + value)
+const sum = (values: ReadonlyArray<number>): number =>
+	Arr.reduce(values, 0, (total, value) => Num.sum(total, value))
 const distinct = (values: ReadonlyArray<string>): number => new Set(values).size
 
 type SignatureRow = Exposure["signatures"][number]
@@ -116,7 +117,7 @@ export const catchAllServices = (exposure: Exposure): ReadonlyArray<CatchAllServ
 				(row) => row.signature,
 			),
 		)
-		return answered >= CATCH_ALL_MIN_ANSWERED && answered / probed >= CATCH_ALL_SHARE
+		return answered >= CATCH_ALL_MIN_ANSWERED && Num.divideUnsafe(answered, probed) >= CATCH_ALL_SHARE
 			? [
 					{
 						service,
@@ -160,11 +161,13 @@ export interface CategoryRow {
 /** A signature's requests across services, most first. */
 const topSignaturesOf = (rows: ReadonlyArray<SignatureRow>, limit: number): ReadonlyArray<SignatureCount> => {
 	const totals = Arr.reduce<SignatureRow, ReadonlyMap<string, number>>(rows, new Map(), (acc, row) =>
-		new Map(acc).set(row.signature, (acc.get(row.signature) ?? 0) + row.requests),
+		new Map(acc).set(row.signature, Num.sum(acc.get(row.signature) ?? 0, row.requests)),
 	)
 	return Arr.map([...totals], ([signature, requests]) => ({ signature, requests }))
 		.sort((a, b) =>
-			b.requests !== a.requests ? b.requests - a.requests : Str.localeCompare(b.signature)(a.signature),
+			b.requests !== a.requests
+				? Num.subtract(b.requests, a.requests)
+				: Str.localeCompare(b.signature)(a.signature),
 		)
 		.slice(0, limit)
 }
@@ -223,17 +226,20 @@ export const timelineValues = (
 	bucketSeconds: number,
 	count: number,
 ): ReadonlyArray<number> => {
-	const bucketMs = bucketSeconds * 1000
-	const last = Math.floor(nowMs / bucketMs) * bucketMs
+	const bucketMs = Num.multiply(bucketSeconds, 1000)
+	const last = Num.multiply(Math.floor(Num.divideUnsafe(nowMs, bucketMs)), bucketMs)
 	const byBucket = new Map(
 		Arr.map(exposure.timeline, (point) => [
-			Math.floor(toEpochMs(point.bucket) / bucketMs) * bucketMs,
+			Num.multiply(Math.floor(Num.divideUnsafe(toEpochMs(point.bucket), bucketMs)), bucketMs),
 			point.requests,
 		]),
 	)
 	return Array.from(
 		{ length: count },
-		(_, index) => byBucket.get(last - (count - 1 - index) * bucketMs) ?? 0,
+		(_, index) =>
+			byBucket.get(
+				Num.subtract(last, Num.multiply(Num.subtract(Num.decrement(count), index), bucketMs)),
+			) ?? 0,
 	)
 }
 
@@ -316,10 +322,10 @@ export const runtimeEntries = (runtimes: Runtimes): ReadonlyArray<RuntimeEntry> 
 		vulnerabilities: vulnerabilitiesOf(runtimes, row),
 		replaced: toEpochMs(row.lastSeen) < (newestSeen.get(deploymentKey(row)) ?? Number.NEGATIVE_INFINITY),
 	})).sort((a, b) => {
-		if (a.replaced !== b.replaced) return Number(a.replaced) - Number(b.replaced)
-		const byUrgency = urgencyRank(a.vulnerabilities) - urgencyRank(b.vulnerabilities)
+		if (a.replaced !== b.replaced) return Num.subtract(Number(a.replaced), Number(b.replaced))
+		const byUrgency = Num.subtract(urgencyRank(a.vulnerabilities), urgencyRank(b.vulnerabilities))
 		if (byUrgency !== 0) return byUrgency
-		const byStatus = STATUS_RANK[a.posture.status] - STATUS_RANK[b.posture.status]
+		const byStatus = Num.subtract(STATUS_RANK[a.posture.status], STATUS_RANK[b.posture.status])
 		if (byStatus !== 0) return byStatus
 		const byService = Str.localeCompare(b.row.service)(a.row.service)
 		return byService !== 0 ? byService : Str.localeCompare(b.row.environment)(a.row.environment)
@@ -362,7 +368,7 @@ const HOUR_MS = 3_600_000
 
 /** The rollup is hourly, so a combination seen in the current hour cannot be dated closer. */
 export const isSeenThisHour = (lastSeen: string, nowMs: number): boolean =>
-	toEpochMs(lastSeen) >= Math.floor(nowMs / HOUR_MS) * HOUR_MS
+	toEpochMs(lastSeen) >= Num.multiply(Math.floor(Num.divideUnsafe(nowMs, HOUR_MS)), HOUR_MS)
 
 export const runtimeLabelOf = (entry: RuntimeEntry): string => {
 	if ("product" in entry.posture) return RUNTIME_PRODUCTS[entry.posture.product].label
@@ -419,11 +425,11 @@ export const criticalUpgrades = (entries: ReadonlyArray<RuntimeEntry>): Readonly
 			},
 		]
 	}).sort((a, b) => {
-		const byCritical = b.summary.counts.critical - a.summary.counts.critical
+		const byCritical = Num.subtract(b.summary.counts.critical, a.summary.counts.critical)
 		if (byCritical !== 0) return byCritical
-		const byHigh = b.summary.counts.high - a.summary.counts.high
+		const byHigh = Num.subtract(b.summary.counts.high, a.summary.counts.high)
 		if (byHigh !== 0) return byHigh
-		if (b.services.length !== a.services.length) return b.services.length - a.services.length
+		if (b.services.length !== a.services.length) return Num.subtract(b.services.length, a.services.length)
 		return Str.localeCompare(b.key)(a.key)
 	})
 }

@@ -8,7 +8,16 @@ import {
 	type IngestTimestampFormat,
 } from "@maple/domain/ingest-rules"
 import type { GrokField } from "@maple/domain/ingest-grok"
-import { Array as Arr, Option, Order, Record as Rec, Schema, String as Str } from "effect"
+import {
+	Number as Num,
+	BigInt as Big,
+	Array as Arr,
+	Option,
+	Order,
+	Record as Rec,
+	Schema,
+	String as Str,
+} from "effect"
 import { RE2JS } from "re2js"
 import type { AttrMap, AttrValue, RuleRecord } from "./engine"
 import { utf8 } from "./sha256"
@@ -88,8 +97,8 @@ const codePoints = (text: string): ReadonlyArray<number> =>
 const byCodePoint: Order.Order<string> = (left, right) => {
 	const a = codePoints(left)
 	const b = codePoints(right)
-	for (let index = 0; index < Math.min(a.length, b.length); index += 1) {
-		const diff = (a[index] ?? 0) - (b[index] ?? 0)
+	for (let index = 0; index < Num.ReducerMin.combine(a.length, b.length); index = Num.increment(index)) {
+		const diff = Num.subtract(a[index] ?? 0, b[index] ?? 0)
 		if (diff !== 0) return diff < 0 ? -1 : 1
 	}
 	return a.length < b.length ? -1 : a.length > b.length ? 1 : 0
@@ -100,22 +109,32 @@ const jsonDepth = (text: string): number => {
 	let depth = 0
 	let deepest = 0
 	let inString = false
-	for (let index = 0; index < text.length; index += 1) {
+	for (let index = 0; index < text.length; index = Num.increment(index)) {
 		const char = text[index]
 		if (inString) {
-			if (char === "\\") index += 1
+			if (char === "\\") index = Num.increment(index)
 			else if (char === '"') inString = false
 		} else if (char === '"') inString = true
-		else if (char === "{" || char === "[") deepest = Math.max(deepest, ++depth)
-		else if (char === "}" || char === "]") depth = Math.max(0, depth - 1)
+		else if (char === "{" || char === "[")
+			deepest = Num.ReducerMax.combine(deepest, (depth = Num.increment(depth)))
+		else if (char === "}" || char === "]") depth = Num.ReducerMax.combine(0, Num.decrement(depth))
 	}
 	return deepest
 }
 
 const valueDepth = (value: AttrValue): number => {
-	if (isList(value)) return 1 + Arr.reduce(value, 0, (deepest, item) => Math.max(deepest, valueDepth(item)))
+	if (isList(value))
+		return Num.sum(
+			1,
+			Arr.reduce(value, 0, (deepest, item) => Num.ReducerMax.combine(deepest, valueDepth(item))),
+		)
 	if (isMap(value))
-		return 1 + Arr.reduce(Rec.values(value), 0, (deepest, item) => Math.max(deepest, valueDepth(item)))
+		return Num.sum(
+			1,
+			Arr.reduce(Rec.values(value), 0, (deepest, item) =>
+				Num.ReducerMax.combine(deepest, valueDepth(item)),
+			),
+		)
 	return 0
 }
 
@@ -173,26 +192,26 @@ const isStrictJsonText = (text: string): boolean => {
 	while (index < text.length) {
 		const char = text[index]
 		if (char === '"') {
-			index += 1
+			index = Num.increment(index)
 			let pendingHigh = false
 			while (index < text.length && text[index] !== '"') {
-				const isUnicodeEscape = text[index] === "\\" && text[index + 1] === "u"
+				const isUnicodeEscape = text[index] === "\\" && text[Num.increment(index)] === "u"
 				const unit = isUnicodeEscape
-					? Number.parseInt(Str.slice(index + 2, index + 6)(text), 16)
+					? Number.parseInt(Str.slice(Num.sum(index, 2), Num.sum(index, 6))(text), 16)
 					: Number.NaN
 				// A high surrogate escape must be followed by a low one, and a low one preceded by a high.
 				if (pendingHigh !== isLowSurrogate(unit)) return false
 				pendingHigh = isHighSurrogate(unit)
-				index += isUnicodeEscape ? 6 : text[index] === "\\" ? 2 : 1
+				index = Num.sum(index, isUnicodeEscape ? 6 : text[index] === "\\" ? 2 : 1)
 			}
 			if (pendingHigh) return false
-			index += 1
+			index = Num.increment(index)
 		} else if (char === "-" || (char !== undefined && char >= "0" && char <= "9")) {
 			JSON_NUMBER.lastIndex = index
 			const token = JSON_NUMBER.exec(text)?.[0] ?? char
 			if (!Number.isFinite(Number(token))) return false
-			index += token.length
-		} else index += 1
+			index = Num.sum(index, token.length)
+		} else index = Num.increment(index)
 	}
 	return true
 }
@@ -205,12 +224,12 @@ export const parseOutputSize = (value: AttrValue): number => {
 	if (typeof value === "string") return utf8(value).length
 	if (value instanceof Uint8Array) return value.length
 	if (isList(value))
-		return Arr.reduce(value, 0, (total, item) => total + ENTRY_BYTES + parseOutputSize(item))
+		return Arr.reduce(value, 0, (total, item) =>
+			Num.sum(Num.sum(total, ENTRY_BYTES), parseOutputSize(item)),
+		)
 	if (isMap(value))
-		return Arr.reduce(
-			Rec.toEntries(value),
-			0,
-			(total, [key, item]) => total + ENTRY_BYTES + utf8(key).length + parseOutputSize(item),
+		return Arr.reduce(Rec.toEntries(value), 0, (total, [key, item]) =>
+			Num.sum(Num.sum(Num.sum(total, ENTRY_BYTES), utf8(key).length), parseOutputSize(item)),
 		)
 	return 8
 }
@@ -251,7 +270,7 @@ const runJson = (value: AttrValue): StepResult => {
 const INT_TEXT = /^[+-]?[0-9]+$/u
 const FLOAT_TEXT = /^[+-]?(?:[0-9]+(?:\.[0-9]*)?|\.[0-9]+)(?:[eE][+-]?[0-9]+)?$/u
 const I64_MIN = -(2n ** 63n)
-const I64_MAX = 2n ** 63n - 1n
+const I64_MAX = Big.decrement(2n ** 63n)
 
 /** A grok `:int` or `:float` capture; text that does not convert stays text. */
 const typed = (text: string, type: GrokField["type"]): AttrValue => {
@@ -293,7 +312,9 @@ const SEVERITY_PREFIXES: ReadonlyArray<readonly [string, number]> = [
 	["alert", 21],
 	["emerg", 21],
 ]
-const LONGEST_SEVERITY_PREFIX = Math.max(...Arr.map(SEVERITY_PREFIXES, ([prefix]) => prefix.length))
+const LONGEST_SEVERITY_PREFIX = Num.ReducerMax.combineAll(
+	Arr.map(SEVERITY_PREFIXES, ([prefix]) => prefix.length),
+)
 
 /** The OTel short name for a severity number. */
 export const severityName = (number: number): string =>
@@ -331,7 +352,7 @@ const runSeverity = (value: AttrValue): StepResult => {
 	return number === 0 ? failed("unknown level") : { _tag: "severity", number, text: severityName(number) }
 }
 
-const U64_MAX = 2n ** 64n - 1n
+const U64_MAX = Big.decrement(2n ** 64n)
 /** Fraction digits a unix format's unit has below one second; null for the date formats. */
 const unixDigits = (format: IngestTimestampFormat): number | null =>
 	format === "unix_s"
@@ -347,17 +368,30 @@ const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "
 
 /** Days since 1970-01-01 of a proleptic Gregorian date (Hinnant's `days_from_civil`). */
 const daysFromCivil = (year: number, month: number, day: number): number => {
-	const y = month <= 2 ? year - 1 : year
-	const era = Math.floor(y / 400)
-	const yoe = y - era * 400
-	const doy = Math.floor((153 * (month + (month > 2 ? -3 : 9)) + 2) / 5) + day - 1
-	const doe = yoe * 365 + Math.floor(yoe / 4) - Math.floor(yoe / 100) + doy
-	return era * 146_097 + doe - 719_468
+	const y = month <= 2 ? Num.decrement(year) : year
+	const era = Math.floor(Num.divideUnsafe(y, 400))
+	const yoe = Num.subtract(y, Num.multiply(era, 400))
+	const doy = Num.decrement(
+		Num.sum(
+			Math.floor(
+				Num.divideUnsafe(Num.sum(Num.multiply(153, Num.sum(month, month > 2 ? -3 : 9)), 2), 5),
+			),
+			day,
+		),
+	)
+	const doe = Num.sum(
+		Num.subtract(
+			Num.sum(Num.multiply(yoe, 365), Math.floor(Num.divideUnsafe(yoe, 4))),
+			Math.floor(Num.divideUnsafe(yoe, 100)),
+		),
+		doy,
+	)
+	return Num.subtract(Num.sum(Num.multiply(era, 146_097), doe), 719_468)
 }
 
 const daysInMonth = (year: number, month: number): number =>
 	month === 2
-		? (year % 4 === 0 && year % 100 !== 0) || year % 400 === 0
+		? (Num.remainder(year, 4) === 0 && Num.remainder(year, 100) !== 0) || Num.remainder(year, 400) === 0
 			? 29
 			: 28
 		: [4, 6, 9, 11].includes(month)
@@ -366,7 +400,7 @@ const daysInMonth = (year: number, month: number): number =>
 
 /** Reads fixed-width ASCII digits; null when any is not a digit. */
 const digitsAt = (text: string, at: number, width: number): number | null => {
-	const slice = Str.slice(at, at + width)(text)
+	const slice = Str.slice(at, Num.sum(at, width))(text)
 	return slice.length === width && /^[0-9]+$/u.test(slice) ? Number(slice) : null
 }
 
@@ -391,13 +425,20 @@ const civilNanos = (civil: Civil): bigint | "range" => {
 		civil.minute <= 59 &&
 		civil.second <= 59
 	if (!valid) return "range"
-	const seconds =
-		daysFromCivil(civil.year, civil.month, civil.day) * 86_400 +
-		civil.hour * 3600 +
-		civil.minute * 60 +
-		civil.second -
-		civil.offsetMinutes * 60
-	const nanos = BigInt(seconds) * 1_000_000_000n + civil.nanos
+	const seconds = Num.subtract(
+		Num.sum(
+			Num.sum(
+				Num.sum(
+					Num.multiply(daysFromCivil(civil.year, civil.month, civil.day), 86_400),
+					Num.multiply(civil.hour, 3600),
+				),
+				Num.multiply(civil.minute, 60),
+			),
+			civil.second,
+		),
+		Num.multiply(civil.offsetMinutes, 60),
+	)
+	const nanos = Big.sum(Big.multiply(BigInt(seconds), 1_000_000_000n), civil.nanos)
 	return seconds < 0 || nanos > U64_MAX ? "range" : nanos
 }
 
@@ -414,7 +455,7 @@ const zoneAt = (text: string, at: number, colon: "optional" | "never"): number |
 	const length = withColon ? 6 : 5
 	if (hours === null || minutes === null || rest.length !== length || hours > 23 || minutes > 59)
 		return null
-	return sign * (hours * 60 + minutes)
+	return Num.multiply(sign, Num.sum(Num.multiply(hours, 60), minutes))
 }
 
 const parseRfc3339 = (text: string): Civil | null => {
@@ -435,10 +476,10 @@ const parseRfc3339 = (text: string): Civil | null => {
 	let at = 19
 	let nanos = 0n
 	if (text[at] === "." || text[at] === ",") {
-		const digits = /^[0-9]+/u.exec(Str.slice(at + 1)(text))?.[0] ?? ""
+		const digits = /^[0-9]+/u.exec(Str.slice(Num.increment(at))(text))?.[0] ?? ""
 		if (digits === "") return null
 		nanos = BigInt(Str.padEnd(9, "0")(Str.slice(0, 9)(digits)))
-		at += 1 + digits.length
+		at = Num.sum(at, Num.sum(1, digits.length))
 	}
 	const offsetMinutes = zoneAt(text, at, "optional")
 	return offsetMinutes === null ? null : { year, month, day, hour, minute, second, nanos, offsetMinutes }
@@ -446,7 +487,7 @@ const parseRfc3339 = (text: string): Civil | null => {
 
 const parseCommonLog = (text: string): Civil | null => {
 	const day = digitsAt(text, 0, 2)
-	const month = MONTHS.indexOf(Str.slice(3, 6)(text)) + 1
+	const month = Num.increment(MONTHS.indexOf(Str.slice(3, 6)(text)))
 	const year = digitsAt(text, 7, 4)
 	const hour = digitsAt(text, 12, 2)
 	const minute = digitsAt(text, 15, 2)
@@ -472,7 +513,10 @@ const parseUnix = (text: string, fractionDigits: number): bigint | "format" | "r
 	const whole = Str.replace(/^0+(?=[0-9])/u, "")(match[1] ?? "0")
 	if (whole.length > 20) return "range"
 	const fraction = Str.padEnd(fractionDigits, "0")(Str.slice(0, fractionDigits)(match[2] ?? ""))
-	const nanos = BigInt(whole) * 10n ** BigInt(fractionDigits) + (fraction === "" ? 0n : BigInt(fraction))
+	const nanos = Big.sum(
+		Big.multiply(BigInt(whole), 10n ** BigInt(fractionDigits)),
+		fraction === "" ? 0n : BigInt(fraction),
+	)
 	return nanos > U64_MAX ? "range" : nanos
 }
 
@@ -531,10 +575,8 @@ export const runParse = (
 				const prefix =
 					step._tag === "json" || step._tag === "regex" || step._tag === "grok" ? step.prefix : ""
 				const prefixed = Arr.map(result.fields, ([key, field]) => [`${prefix}${key}`, field] as const)
-				const size = Arr.reduce(
-					prefixed,
-					0,
-					(total, [key, field]) => total + utf8(key).length + parseOutputSize(field),
+				const size = Arr.reduce(prefixed, 0, (total, [key, field]) =>
+					Num.sum(Num.sum(total, utf8(key).length), parseOutputSize(field)),
 				)
 				if (size > INGEST_RULE_LIMITS.parseOutputBytes) {
 					failure ??= `${step._tag}: writes more than 64 KiB`

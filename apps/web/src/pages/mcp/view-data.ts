@@ -4,7 +4,7 @@ import { KNOWN_MCP_CLIENTS } from "@maple/domain/mcp-clients"
 import { formatWarehouseDateTime } from "@maple/query-client"
 import type { IconName } from "@maple/views/kit/icon.helpers"
 import { errorRate } from "@maple/web-data/lib/tool-analytics"
-import { Array as Arr, Option, Order, Record, String as Str } from "effect"
+import { Number as Num, Array as Arr, Option, Order, Record, String as Str } from "effect"
 import type { ToolPlotInputs } from "../../kit/tools/plot"
 import type { ToolSeriesPoint } from "../../kit/tools/model"
 
@@ -82,13 +82,12 @@ const clientTokens = (names: ReadonlyArray<string>): ReadonlyMap<string, string>
 					Option.getOrElse(Str.charCodeAt(index)(name), () => 0),
 				),
 				7,
-				(sum, code) => (sum * 31 + code) % 9973,
+				(sum, code) => Num.remainder(Num.sum(Num.multiply(sum, 31), code), 9973),
 			)
 			const slot = Option.getOrElse(
 				Arr.findFirst(
-					Array.from(
-						{ length: CLIENT_TOKENS.length },
-						(_, step) => (hash + step) % CLIENT_TOKENS.length,
+					Array.from({ length: CLIENT_TOKENS.length }, (_, step) =>
+						Num.remainder(Num.sum(hash, step), CLIENT_TOKENS.length),
 					),
 					(index) => !taken.has(index),
 				),
@@ -105,7 +104,7 @@ export const clientPlot = (
 	points: ReadonlyArray<ToolSeriesPoint>,
 ): Readonly<{ rows: PlotRows; series: PlotSeries }> => {
 	const totals = Arr.reduce(points, new Map<string, number>(), (sum, point) =>
-		sum.set(point.seriesKey, (sum.get(point.seriesKey) ?? 0) + point.calls),
+		sum.set(point.seriesKey, Num.sum(sum.get(point.seriesKey) ?? 0, point.calls)),
 	)
 	const ranked = Arr.map(
 		Arr.sort(
@@ -122,7 +121,7 @@ export const clientPlot = (
 		Arr.reduce(
 			Arr.filter(points, (point) => point.bucket === bucket && keep(point.seriesKey)),
 			0,
-			(sum, point) => sum + point.calls,
+			(sum, point) => Num.sum(sum, point.calls),
 		)
 	const column = (key: string, keep: (seriesKey: string) => boolean) => ({ key, keep })
 	const columns = [
@@ -152,7 +151,7 @@ export const errorReasonPlot = (
 ): Readonly<{ rows: PlotRows; series: PlotSeries }> => {
 	if (points.length === 0 || buckets.length === 0) return { rows: [], series: [] }
 	const totals = Arr.reduce(points, new Map<string, number>(), (sum, point) =>
-		sum.set(point.errorType, (sum.get(point.errorType) ?? 0) + point.count),
+		sum.set(point.errorType, Num.sum(sum.get(point.errorType) ?? 0, point.count)),
 	)
 	const ranked = Arr.map(
 		Arr.sort(
@@ -172,7 +171,7 @@ export const errorReasonPlot = (
 			bucketMap = new Map<string, number>()
 			byBucket.set(point.bucket, bucketMap)
 		}
-		bucketMap.set(point.errorType, (bucketMap.get(point.errorType) ?? 0) + point.count)
+		bucketMap.set(point.errorType, Num.sum(bucketMap.get(point.errorType) ?? 0, point.count))
 	}
 	const columns = [
 		...Arr.map(named, (name, index) => ({
@@ -192,7 +191,7 @@ export const errorReasonPlot = (
 							if (bucketMap === undefined) return 0
 							let sum = 0
 							for (const [errorType, count] of bucketMap) {
-								if (rest.has(errorType)) sum += count
+								if (rest.has(errorType)) sum = Num.sum(sum, count)
 							}
 							return sum
 						},
@@ -214,7 +213,7 @@ export const errorReasonPlot = (
 /** A tool's swatch colour, by its rank, so the same tool reads the same on every MCP view. */
 const TOOL_COLORS = ["var(--chart-2)", "var(--chart-1)", "var(--chart-3)", "var(--chart-4)", "var(--chart-5)"]
 export const toolColor = (index: number): string =>
-	TOOL_COLORS[index % TOOL_COLORS.length] ?? "var(--chart-2)"
+	TOOL_COLORS[Num.remainder(index, TOOL_COLORS.length)] ?? "var(--chart-2)"
 
 export type ClientMark = Readonly<{ icon: IconName; className: string }>
 

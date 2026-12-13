@@ -26,7 +26,7 @@ import { TextLink } from "@maple/views/kit/TextLink"
 import { Typography } from "@maple/views/kit/Typography"
 import { gridClass } from "@maple/views/kit/grid.helpers"
 import { vstackClass } from "@maple/views/kit/stack.helpers"
-import { Array as Arr, Option, Schema } from "effect"
+import { Number as Num, Array as Arr, Option, Schema } from "effect"
 import { formatUsd } from "./format"
 import { AppRoute, hrefOf } from "../../../route"
 import {
@@ -326,7 +326,7 @@ const ModelsField = (h: H, model: AddTargetModel, settings: SecurityAuditSetting
 			? []
 			: [
 					Typography(h, { size: "xs", tone: "muted", as: "p" }).children(
-						`${formatUsd(Math.max(0, settings.monthlySpendLimitUsd - settings.spentUsd))} left of the org's ${formatUsd(settings.monthlySpendLimitUsd)} monthly limit. A run that reaches it stops and lists what it did not cover.`,
+						`${formatUsd(Num.ReducerMax.combine(0, Num.subtract(settings.monthlySpendLimitUsd, settings.spentUsd)))} left of the org's ${formatUsd(settings.monthlySpendLimitUsd)} monthly limit. A run that reaches it stops and lists what it did not cover.`,
 					),
 				]),
 	)

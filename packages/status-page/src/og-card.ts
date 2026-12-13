@@ -8,6 +8,7 @@ import { container, image, text, type Node } from "@takumi-rs/helpers"
 import {
 	DAY_STATE_RANK,
 	lastDays,
+	mixHex,
 	overallStatus,
 	type ResolvedStatusPageThemeTokens,
 	STATUS_PAGE_WINDOW_DAYS,
@@ -18,12 +19,13 @@ import {
 	uptimePercent,
 } from "@maple/domain/status-page"
 import type { StatusPageComponentStatus } from "@maple/primitives"
-import { Array as Arr, Schema } from "effect"
+import { Number as Num, Array as Arr, Schema } from "effect"
 import { safeImageUrl } from "./escape"
 import { MAPLE_MARK_PATH, STATUS_GLYPH } from "./icons"
 import { COMPONENT_STATUS_LABEL, formatPercent, HERO_SENTENCE } from "./format"
-import { barState, calendarEntries, componentMarks } from "./history"
+import { barState, calendarEntries, componentMarks, dayTroubleShare, troublePercent } from "./history"
 import { activeIncidents } from "./select"
+import { DEGRADED_FLOOR_PX, OUTAGE_FLOOR_PERCENT } from "./styles"
 import { resolveSafeTheme, safeTheme } from "./theme"
 
 const encodeJson = Schema.encodeSync(Schema.fromJsonString(Schema.Unknown))
@@ -62,6 +64,8 @@ export interface StatusOgCard {
 	readonly delayed: boolean
 	/** One state per day of the window across every component that shows uptime, oldest first. */
 	readonly days: ReadonlyArray<StatusPageDayState>
+	/** Per day, the percentage that went wrong on a degraded or outage day, as the page sizes its strip; 0 otherwise. */
+	readonly fills: ReadonlyArray<number>
 	/** Over the same window, one decimal; null when nothing was checked. */
 	readonly uptime: string | null
 	readonly logoUrl: string | null
@@ -74,30 +78,53 @@ export interface StatusOgCard {
 /** Each day's worst state across the components that show uptime; empty when none does. */
 const overallDays = (
 	snapshot: StatusPagePublicSnapshot,
-): { readonly days: ReadonlyArray<StatusPageDayState>; readonly uptime: number | null } => {
+): {
+	readonly days: ReadonlyArray<StatusPageDayState>
+	readonly fills: ReadonlyArray<number>
+	readonly uptime: number | null
+} => {
 	// The page's own rule: only a component with uptime shown and days recorded draws bars.
 	const shown = Arr.filter(
 		snapshot.components,
 		(component) => component.showUptime && component.days.length > 0,
 	)
-	if (shown.length === 0) return { days: [], uptime: null }
+	if (shown.length === 0) return { days: [], fills: [], uptime: null }
 	const window = new Set(lastDays(snapshot.generatedAt, STATUS_PAGE_WINDOW_DAYS))
 	const entries = calendarEntries(snapshot)
 	// Snapshots carry a year of days; the card shows and counts only the window.
 	const bars = Arr.flatMap(shown, (component) => {
 		const marks = componentMarks(component.id, entries, snapshot.generatedAt)
-		return Arr.flatMap(component.days, (bar) =>
-			window.has(bar.day) ? [{ bar, state: barState(bar, marks.get(bar.day)) }] : [],
-		)
+		return Arr.flatMap(component.days, (bar) => {
+			if (!window.has(bar.day)) return []
+			const mark = marks.get(bar.day)
+			return [
+				{
+					bar,
+					state: barState(bar, mark),
+					fill: troublePercent(dayTroubleShare(bar, mark, snapshot.generatedAt)),
+				},
+			]
+		})
 	})
-	const worst = Arr.reduce(bars, new Map<string, StatusPageDayState>(), (byDay, { bar, state }) => {
-		const seen = byDay.get(bar.day)
-		return seen === undefined || DAY_STATE_RANK[state] > DAY_STATE_RANK[seen]
-			? byDay.set(bar.day, state)
-			: byDay
-	})
+	// The worst state of each day, and the largest share among the components in that state.
+	const worst = Arr.reduce(
+		bars,
+		new Map<string, { readonly state: StatusPageDayState; readonly fill: number }>(),
+		(byDay, { bar, state, fill }) => {
+			const seen = byDay.get(bar.day)
+			if (seen === undefined || DAY_STATE_RANK[state] > DAY_STATE_RANK[seen.state]) {
+				return byDay.set(bar.day, { state, fill })
+			}
+			return state === seen.state && fill > seen.fill ? byDay.set(bar.day, { state, fill }) : byDay
+		},
+	)
+	const days = Arr.map([...window], (day) => worst.get(day)?.state ?? "none")
 	return {
-		days: Arr.map([...window], (day) => worst.get(day) ?? "none"),
+		days,
+		fills: Arr.map([...window], (day, index) => {
+			const state = days[index]
+			return state === "degraded" || state === "down" ? (worst.get(day)?.fill ?? 0) : 0
+		}),
 		uptime: uptimePercent(Arr.map(bars, ({ bar }) => bar)),
 	}
 }
@@ -124,7 +151,7 @@ export const statusOgCard = (
 					affected,
 					(component) => `${component.name}: ${COMPONENT_STATUS_LABEL[component.status]}`,
 				)
-	const { days, uptime } = overallDays(snapshot)
+	const { days, fills, uptime } = overallDays(snapshot)
 	const light = safeImageUrl(snapshot.page.logoUrl)
 	const darkLogo = safeImageUrl(snapshot.page.logoDarkUrl)
 	return {
@@ -133,10 +160,14 @@ export const statusOgCard = (
 		status,
 		headline: HERO_SENTENCE[status],
 		// Past the budget, the counter takes the last line.
-		details: lines.length <= MAX_DETAIL_LINES ? lines : lines.slice(0, MAX_DETAIL_LINES - 1),
-		moreDetails: lines.length <= MAX_DETAIL_LINES ? 0 : lines.length - MAX_DETAIL_LINES + 1,
+		details: lines.length <= MAX_DETAIL_LINES ? lines : lines.slice(0, Num.decrement(MAX_DETAIL_LINES)),
+		moreDetails:
+			lines.length <= MAX_DETAIL_LINES
+				? 0
+				: Num.increment(Num.subtract(lines.length, MAX_DETAIL_LINES)),
 		delayed: freshness._tag === "delayed",
 		days,
+		fills,
 		uptime: uptime === null ? null : formatPercent(uptime),
 		logoUrl: dark ? (darkLogo ?? light) : (light ?? darkLogo),
 		poweredBy: snapshot.page.showPoweredBy,
@@ -179,6 +210,40 @@ const DAY_COLOR = {
 	none: "line",
 } as const satisfies Record<StatusPageDayState, keyof ResolvedStatusPageThemeTokens>
 
+const STRIP_HEIGHT = 44
+
+/** The strip's floor in pixels, as the page's stylesheet sets it: a sliver for degraded, a third for an outage. */
+const STRIP_FLOOR = {
+	degraded: DEGRADED_FLOOR_PX,
+	down: Num.round(Num.multiply(STRIP_HEIGHT, Num.multiply(OUTAGE_FLOOR_PERCENT, 0.01)), 0),
+} as const
+
+/** One day of the strip: solid, or for a degraded or outage day a faded bar with the share that went wrong at its foot. */
+const dayBar = (card: StatusOgCard, state: StatusPageDayState, fill: number): Node => {
+	const radius = Num.min(card.radiusPx, 3)
+	if (state !== "degraded" && state !== "down") {
+		return container({
+			style: { flexGrow: 1, borderRadius: radius, backgroundColor: card.tokens[DAY_COLOR[state]] },
+		})
+	}
+	const height = Num.clamp({ minimum: STRIP_FLOOR[state], maximum: STRIP_HEIGHT })(
+		Num.round(Num.multiply(STRIP_HEIGHT, Num.multiply(fill, 0.01)), 0),
+	)
+	return container({
+		style: {
+			flexGrow: 1,
+			display: "flex",
+			flexDirection: "column",
+			justifyContent: "flex-end",
+			overflow: "hidden",
+			borderRadius: radius,
+			// The page's `color-mix(in srgb,var(--ok) 45%,var(--card))`.
+			backgroundColor: mixHex(card.tokens.ok, card.tokens.card, 0.45),
+		},
+		children: [container({ style: { height, backgroundColor: card.tokens[DAY_COLOR[state]] } })],
+	})
+}
+
 /** The status disc as an SVG image; takumi's SVG path wants hex, which every token is. */
 const statusDisc = (status: StatusPageComponentStatus, fill: string, glyph: string, size: number): Node =>
 	image({
@@ -213,7 +278,13 @@ const ADVANCE = { sans: 0.54, serif: 0.5, mono: 0.62 } as const satisfies Record
  * everything under it is the same for every status. Nothing here can measure text.
  */
 const headlineSize = (headline: string, font: StatusPageThemeFont): number =>
-	Math.max(40, Math.min(64, Math.floor(HEADLINE_WIDTH / (headline.length * ADVANCE[font]))))
+	Num.ReducerMax.combine(
+		40,
+		Num.ReducerMin.combine(
+			64,
+			Math.floor(Num.divideUnsafe(HEADLINE_WIDTH, Num.multiply(headline.length, ADVANCE[font]))),
+		),
+	)
 
 /** The logo when the Worker could load it, else the page name in the theme's type. */
 const brand = (card: StatusOgCard, logoLoaded: boolean, family: string): Node =>
@@ -256,15 +327,9 @@ const uptimeStrip = (card: StatusOgCard, family: string): ReadonlyArray<Node> =>
 					style: { display: "flex", flexDirection: "column", gap: 14, marginTop: 28 },
 					children: [
 						container({
-							style: { display: "flex", gap: 4, height: 44 },
-							children: Arr.map(card.days, (state) =>
-								container({
-									style: {
-										flexGrow: 1,
-										borderRadius: Math.min(card.radiusPx, 3),
-										backgroundColor: card.tokens[DAY_COLOR[state]],
-									},
-								}),
+							style: { display: "flex", gap: 4, height: STRIP_HEIGHT },
+							children: Arr.map(card.days, (state, index) =>
+								dayBar(card, state, card.fills[index] ?? 0),
 							),
 						}),
 						container({
@@ -331,7 +396,7 @@ export const statusOgCardNode = (card: StatusOgCard, logoLoaded: boolean): Node 
 	const family = fontStack(card.font)
 	const tokens = card.tokens
 	const ok = card.status === "operational"
-	const radius = card.radiusPx * 2
+	const radius = Num.multiply(card.radiusPx, 2)
 	const more = card.moreDetails === 0 ? [] : [`+${card.moreDetails} more`]
 	return container({
 		style: {

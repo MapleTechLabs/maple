@@ -8,7 +8,7 @@ import { DB_NODE_PREFIX } from "@maple/views/service-map/graph/service-map-utils
 import type { SourceGraph } from "@maple/views/service-map/map/graph"
 import * as ServiceMap from "@maple/views/service-map/map/service-map"
 import { sameFocus, Stored } from "@maple/views/service-map/map/state"
-import { Array as Arr, Option, Schema, String as Str } from "effect"
+import { Number as Num, Array as Arr, Option, Schema, String as Str } from "effect"
 import * as Scene3d from "./model/scene3d"
 import * as Tiles from "./model/tiles/update"
 import { AppRoute, hrefOf } from "../../route"
@@ -228,7 +228,7 @@ export const syncTiles = (result: Step): Step => {
 }
 
 export const reload = (model: Model): Step => {
-	const refreshVersion = model.refreshVersion + 1
+	const refreshVersion = Num.increment(model.refreshVersion)
 	return step({ ...model, refreshVersion, isReloading: true }, [
 		CompleteServiceMapReloadSpin.make({ version: refreshVersion }),
 	])

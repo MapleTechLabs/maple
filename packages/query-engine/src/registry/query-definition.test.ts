@@ -58,16 +58,19 @@ describe("queryDefinitionCacheIdentity", () => {
 		)
 	})
 
-	it("preserves exact fractional bounds in listLogs cache keys for log-context reads", () => {
+	it.each([
+		["05", "07"],
+		["05.100", "07.900"],
+	])("preserves exact listLogs bounds at seconds %s and %s", (a, b) => {
 		const nowMs = Date.parse("2026-01-01T12:00:10Z")
 		const first = Schema.decodeSync(ListLogsRequest)({
 			startTime: "2026-01-01 11:55:00",
-			endTime: "2026-01-01 12:00:05.100",
+			endTime: `2026-01-01 12:00:${a}`,
 			service: "api",
 		})
 		const second = Schema.decodeSync(ListLogsRequest)({
 			startTime: "2026-01-01 11:55:00",
-			endTime: "2026-01-01 12:00:07.900",
+			endTime: `2026-01-01 12:00:${b}`,
 			service: "api",
 		})
 		const firstPolicy = resolveQueryDefinitionCache(listLogs, first, nowMs)

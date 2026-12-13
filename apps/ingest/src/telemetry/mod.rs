@@ -32,6 +32,8 @@ mod wal;
 
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod wal_crash_props;
 
 pub use breaker::{ClickHouseBreakerConfig, ClickHouseTarget, ClickHouseTargetProvider};
 pub use encode::{
@@ -41,8 +43,10 @@ pub use encode::{
 pub use wal::{PlannedFailure, WalLaneBench, WalSync, WAL_SEGMENT_MAX_BYTES};
 
 pub(crate) use encode::{
-    any_value_string, bytes_hex, empty_row_len, format_timestamp_nano, keeps_span,
-    lift_log_event_name, log_routing_key, metric_routing_key, trace_routing_key, RowKind,
+    any_value_string, bytes_hex, empty_row_len, format_timestamp_nano, is_quantile_family, keeps_span,
+    lift_log_event_name, log_routing_key, metric_routing_key, scaled_sample_rate,
+    trace_routing_key, RowKind, EXPORTED_PREFIX, QUANTILE_ATTR, SAMPLE_RATE_ATTR, SUMMARY_COUNT_SUFFIX,
+    UNKNOWN_SERVICE,
 };
 
 use breaker::ClickHouseBreakerRegistry;
@@ -706,7 +710,7 @@ impl RowSource<'_> {
                 plan,
                 piece,
             ),
-            Self::Logs(request) => encode_logs(datasources, org_id, request, routing_key, piece),
+            Self::Logs(request) => encode_logs(datasources, org_id, request, plan, piece),
             Self::Metrics(request) => {
                 encode_metrics(datasources, org_id, request, routing_key, piece)
             }

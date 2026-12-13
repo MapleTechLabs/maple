@@ -1,6 +1,6 @@
 /** Code Review fixture answers both page versions are drawn from (baselines, native tests, the lab). */
 import { CodeReviewAnalytics, GithubIntegrationStatus, VcsRepositoryId } from "@maple/domain/http"
-import { Array as Arr, Schema } from "effect"
+import { Number as Num, Array as Arr, Schema } from "effect"
 
 export const ORG = "org_acme"
 
@@ -9,13 +9,15 @@ export const NOW = Date.UTC(2026, 9, 1, 12)
 export const WINDOW = { startTime: "2026-09-01 12:00:00", endTime: "2026-10-01 12:00:00" }
 
 const repoId = (index: number) =>
-	Schema.decodeSync(VcsRepositoryId)(`00000c01-0000-4000-8000-00000000000${index + 1}`)
+	Schema.decodeSync(VcsRepositoryId)(`00000c01-0000-4000-8000-00000000000${Num.increment(index)}`)
 
 export const CHECKOUT = repoId(0)
 export const PAYMENTS = repoId(1)
 
 /** The GitHub installation with `repositories`, in order (ids end in 1, 2, ...). */
-export const githubStatusOf = (repositories: ReadonlyArray<{ name: string; reviewed: boolean }>) =>
+export const githubStatusOf = (
+	repositories: ReadonlyArray<{ name: string; reviewed: boolean; pullRequests?: number }>,
+) =>
 	Schema.decodeUnknownSync(GithubIntegrationStatus)({
 		connected: true,
 		state: "connected",
@@ -37,6 +39,7 @@ export const githubStatusOf = (repositories: ReadonlyArray<{ name: string; revie
 			trackedBranch: null,
 			branches: [],
 			prReviewEnabled: repo.reviewed,
+			pullRequestsOpened7d: repo.pullRequests ?? 0,
 		})),
 	})
 
@@ -45,6 +48,26 @@ export const GITHUB = githubStatusOf([
 	{ name: "payments", reviewed: true },
 	{ name: "docs", reviewed: false },
 ])
+
+/** Two repositories with review off opened 40 pull requests this week: the opportunity. */
+export const GITHUB_ACTIVE = githubStatusOf([
+	{ name: "checkout", reviewed: true, pullRequests: 18 },
+	{ name: "payments", reviewed: false, pullRequests: 34 },
+	{ name: "docs", reviewed: false, pullRequests: 6 },
+	{ name: "web", reviewed: false },
+])
+
+/** Connected, review off everywhere, no pull requests this week. */
+export const GITHUB_QUIET = githubStatusOf([
+	{ name: "checkout", reviewed: false },
+	{ name: "payments", reviewed: false },
+])
+
+export const GITHUB_NOT_CONNECTED = Schema.decodeSync(GithubIntegrationStatus)({
+	...Schema.encodeSync(GithubIntegrationStatus)(githubStatusOf([])),
+	connected: false,
+	state: "not_connected",
+})
 
 const zeroTotals = {
 	pullRequests: 0,
@@ -74,7 +97,7 @@ export const NO_ANALYTICS = Schema.decodeSync(CodeReviewAnalytics)({
 	current: zeroTotals,
 	previous: zeroTotals,
 	series: Arr.map(Arr.range(1, 4), (day) => ({
-		bucket: NOW - day * DAY,
+		bucket: Num.subtract(NOW, Num.multiply(day, DAY)),
 		reviews: 0,
 		pullRequests: 0,
 		critical: 0,
@@ -117,11 +140,11 @@ export const ANALYTICS = Schema.decodeSync(CodeReviewAnalytics)({
 		avgMergeSeconds: 61_000,
 	},
 	series: Arr.map(Arr.range(1, 4), (day) => ({
-		bucket: NOW - day * DAY,
-		reviews: 10 + day,
-		pullRequests: 8 + day,
-		critical: day % 2,
-		warn: day + 1,
+		bucket: Num.subtract(NOW, Num.multiply(day, DAY)),
+		reviews: Num.sum(10, day),
+		pullRequests: Num.sum(8, day),
+		critical: Num.remainder(day, 2),
+		warn: Num.increment(day),
 		info: 2,
 	})),
 	categories: [

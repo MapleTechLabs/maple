@@ -14,13 +14,13 @@ import {
 	type SloSli,
 } from "@maple/domain/slo"
 import type { OrgId } from "@maple/primitives"
-import { Array as Arr, DateTime, Effect, Record as Rec } from "effect"
+import { Number as Num, Array as Arr, DateTime, Effect, Record as Rec } from "effect"
 import { WarehouseQueryService } from "@maple/backend/services/warehouse/WarehouseQueryService"
 import type { TenantContext } from "@maple/domain/http"
 
 const MINUTE_MS = 60_000
-const HOUR_MS = 60 * MINUTE_MS
-const DAY_MS = 24 * HOUR_MS
+const HOUR_MS = Num.multiply(60, MINUTE_MS)
+const DAY_MS = Num.multiply(24, HOUR_MS)
 
 /** What an SLO read needs from the stored SLO. */
 export interface SloTarget {
@@ -57,7 +57,7 @@ export const readWindowTotals = Effect.fn("SloReads.windowTotals")(function* (
 		tenant,
 		CH.compile(CH.sloTotalsQuery(queryOpts(slo)), {
 			orgId: slo.orgId,
-			startTime: formatWarehouseDateTime(endMs - slo.windowDays * DAY_MS),
+			startTime: formatWarehouseDateTime(Num.subtract(endMs, Num.multiply(slo.windowDays, DAY_MS))),
 			endTime: formatWarehouseDateTime(endMs),
 		}),
 		{ profile: "aggregation", context: "sloWindowTotals" },
@@ -81,7 +81,9 @@ export const readBurnWindows = Effect.fn("SloReads.burnWindows")(function* (
 		tenant,
 		CH.compile(CH.sloBucketsQuery(queryOpts(slo), "minute"), {
 			orgId: slo.orgId,
-			startTime: formatWarehouseDateTime(endMs - SLO_BURN_LOOKBACK_MINUTES * MINUTE_MS),
+			startTime: formatWarehouseDateTime(
+				Num.subtract(endMs, Num.multiply(SLO_BURN_LOOKBACK_MINUTES, MINUTE_MS)),
+			),
 			endTime: formatWarehouseDateTime(endMs),
 			bucketSeconds: 60,
 		}),
@@ -97,12 +99,20 @@ export const readBudgetHistory = Effect.fn("SloReads.budgetHistory")(function* (
 	endMs: number,
 ) {
 	const warehouse = yield* WarehouseQueryService
-	const windowMs = slo.windowDays * DAY_MS
+	const windowMs = Num.multiply(slo.windowDays, DAY_MS)
 	const rows = yield* warehouse.compiledQuery(
 		tenant,
 		CH.compile(CH.sloBucketsQuery(queryOpts(slo), "hour"), {
 			orgId: slo.orgId,
-			startTime: formatWarehouseDateTime(Math.ceil(endMs / HOUR_MS) * HOUR_MS - 2 * windowMs + HOUR_MS),
+			startTime: formatWarehouseDateTime(
+				Num.sum(
+					Num.subtract(
+						Num.multiply(Math.ceil(Num.divideUnsafe(endMs, HOUR_MS)), HOUR_MS),
+						Num.multiply(2, windowMs),
+					),
+					HOUR_MS,
+				),
+			),
 			endTime: formatWarehouseDateTime(endMs),
 			bucketSeconds: 3600,
 		}),
@@ -170,7 +180,9 @@ export const readTotalsBatch = Effect.fn("SloReads.totalsBatch")(function* (
 						CH.sloTotalsByServiceQuery({ serviceNames: servicesOf(group), sli: first.sli }),
 						{
 							orgId: tenant.orgId,
-							startTime: formatWarehouseDateTime(endMs - first.windowDays * DAY_MS),
+							startTime: formatWarehouseDateTime(
+								Num.subtract(endMs, Num.multiply(first.windowDays, DAY_MS)),
+							),
 							endTime: formatWarehouseDateTime(endMs),
 						},
 					),
@@ -210,7 +222,9 @@ export const readBurnBatch = Effect.fn("SloReads.burnBatch")(function* (
 						CH.sloBurnByServiceQuery({ serviceNames: servicesOf(group), sli: first.sli }),
 						{
 							orgId: tenant.orgId,
-							startTime: formatWarehouseDateTime(endMs - SLO_BURN_LOOKBACK_MINUTES * MINUTE_MS),
+							startTime: formatWarehouseDateTime(
+								Num.subtract(endMs, Num.multiply(SLO_BURN_LOOKBACK_MINUTES, MINUTE_MS)),
+							),
 							endTime: formatWarehouseDateTime(endMs),
 						},
 					),
@@ -260,9 +274,9 @@ export const readStatuses = Effect.fn("SloReads.statuses")(function* (
 
 const sumCounts = (rows: ReadonlyArray<SloCounts>): SloCounts =>
 	Arr.reduce(rows, { total: 0, good: 0, samples: 0 }, (acc, row) => ({
-		total: acc.total + row.total,
-		good: acc.good + row.good,
-		samples: acc.samples + (row.samples ?? row.total),
+		total: Num.sum(acc.total, row.total),
+		good: Num.sum(acc.good, row.good),
+		samples: Num.sum(acc.samples, row.samples ?? row.total),
 	}))
 
 /** One SLO's burn windows from its breakdown rows. */

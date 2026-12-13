@@ -1,6 +1,6 @@
 // A fake Anthropic Admin API for tests: the organization and cost report calls answered from a
 // mutable world, with every call recorded. The cost report pages its buckets by `limit`.
-import { Layer, Array as Arr, String as Str } from "effect"
+import { Number as Num, Layer, Array as Arr, String as Str } from "effect"
 import { FetchHttpClient } from "effect/http"
 import { Env } from "@maple/backend/platform/Env"
 import type { TestDb } from "@maple/backend/testing/test-pglite"
@@ -81,14 +81,14 @@ const costAnswer = (world: FakeAnthropic, params: URLSearchParams): Response => 
 	const offset = Number(Str.slice(5)(params.get("page") ?? "page_0"))
 	const held = Arr.filter(world.buckets, (bucket) => bucket.starting_at >= from && bucket.ending_at <= to)
 	const data = Arr.take(Arr.drop(held, offset), limit)
-	const hasMore = world.endless || offset + limit < held.length
+	const hasMore = world.endless || Num.sum(offset, limit) < held.length
 	return Response.json({
 		data,
 		has_more: hasMore,
 		next_page: hasMore
 			? world.repeatCursor
 				? (params.get("page") ?? "page_0")
-				: `page_${offset + limit}`
+				: `page_${Num.sum(offset, limit)}`
 			: null,
 	})
 }

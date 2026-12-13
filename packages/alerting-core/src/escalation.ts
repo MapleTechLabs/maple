@@ -1,3 +1,4 @@
+import * as Num from "effect/Number"
 import type {
 	AlertEscalationRunStatus,
 	EscalationStep,
@@ -67,14 +68,18 @@ const nextPosition = (
 	step: EscalationStep,
 	nowMs: number,
 ): Extract<EscalationAdvancePlan, { kind: "send" }>["next"] => {
-	const waitMs = step.waitMinutes * 60_000
-	const sentFor = nowMs - run.nextStepAt <= ESCALATION_LATENESS_TOLERANCE_MS ? run.nextStepAt : nowMs
-	const nextStepAt = Math.max(sentFor + waitMs, nowMs + waitMs / 2)
-	if (run.stepIndex + 1 < run.steps.length) {
-		return { kind: "step", stepIndex: run.stepIndex + 1, passIndex: run.passIndex, nextStepAt }
+	const waitMs = Num.multiply(step.waitMinutes, 60_000)
+	const sentFor =
+		Num.subtract(nowMs, run.nextStepAt) <= ESCALATION_LATENESS_TOLERANCE_MS ? run.nextStepAt : nowMs
+	const nextStepAt = Num.ReducerMax.combine(
+		Num.sum(sentFor, waitMs),
+		Num.sum(nowMs, Num.divideUnsafe(waitMs, 2)),
+	)
+	if (Num.increment(run.stepIndex) < run.steps.length) {
+		return { kind: "step", stepIndex: Num.increment(run.stepIndex), passIndex: run.passIndex, nextStepAt }
 	}
 	if (run.passIndex < run.repeatCount) {
-		return { kind: "step", stepIndex: 0, passIndex: run.passIndex + 1, nextStepAt }
+		return { kind: "step", stepIndex: 0, passIndex: Num.increment(run.passIndex), nextStepAt }
 	}
 	return { kind: "exhausted" }
 }
@@ -90,7 +95,7 @@ export const planEscalationAdvance = (
 	const due = run.nextStepAt <= nowMs
 	if (run.status === "acknowledged" && !due) return { kind: "resume" }
 	if (!due) return { kind: "wait" }
-	if (incident.silenced) return { kind: "defer", nextStepAt: nowMs + ESCALATION_SILENCE_RECHECK_MS }
+	if (incident.silenced) return { kind: "defer", nextStepAt: Num.sum(nowMs, ESCALATION_SILENCE_RECHECK_MS) }
 	const step = run.steps[run.stepIndex]
 	// A position past the snapshot cannot be sent; treat the chain as spent.
 	if (step === undefined) return { kind: "end", status: "exhausted" }

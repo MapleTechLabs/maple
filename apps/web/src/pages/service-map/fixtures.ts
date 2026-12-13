@@ -1,5 +1,7 @@
 // Effect UI is a public preview: every API is experimental by design here.
 // @effect-diagnostics experimentalApiUsage:off
+import { ReadTopology } from "../../queries/deployments"
+import { fleetDeployment } from "../../lab/deployments-fixture"
 /** The service map on fixture data, for its tests and lab entries: no API, no writes. */
 import { toLoadFailure } from "@maple/views/data/load-failure"
 import { computeNodePositions, DEFAULT_LAYOUT_CONFIG } from "@maple/views/service-map/graph/service-map-utils"
@@ -68,7 +70,10 @@ const mapData = (answers: MapAnswers) =>
 			Effect.succeed({ window: MAP_WINDOW, facetsWindow: MAP_FACETS_WINDOW, nowMs: MAP_NOW }),
 		),
 		GetServiceMapFacets.toLayer(() => answered(answers.facets, (facets) => facets)),
-		GetServiceMapBundle.toLayer(() => answered(answers.bundle, (bundle) => new MapBundleBox(bundle))),
+		ReadTopology.toLayer(() => Effect.succeed([fleetDeployment(MAP_NOW)])),
+		GetServiceMapBundle.toLayer(({ input }) =>
+			answered(answers.bundle, (bundle) => new MapBundleBox(bundle, input)),
+		),
 		GetServiceMapCloudflare.toLayer(() => Effect.succeed(new CloudflareStatsBox({ services: [] }))),
 		GetServiceMapPlanetScale.toLayer(() => Effect.succeed(new PlanetScaleStatsBox({ databases: [] }))),
 		ListPlanetScaleInventory.toLayer(() => Effect.succeed([])),

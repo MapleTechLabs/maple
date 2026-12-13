@@ -14,7 +14,18 @@
  * made to 60 days after; generated overrides start up to 15 days before it and end after it (the
  * service refuses one that has already ended).
  */
-import { Arbitrary, Array as Arr, Context, Effect, Layer, Option, Schema, String as Str } from "effect"
+import {
+	Number as Num,
+	DateTime,
+	Arbitrary,
+	Array as Arr,
+	Context,
+	Effect,
+	Layer,
+	Option,
+	Schema,
+	String as Str,
+} from "effect"
 import { TestClock } from "effect/testing"
 import { Gen, Oracle } from "@maple/oracle"
 import {
@@ -99,7 +110,7 @@ const resolve = (h: History): Plan => {
 	// The service refuses an override that has already ended: start it late enough to end after T0.
 	const overrides = Arr.map(h.overrides, (o) => {
 		const length = o.lengthHours * HOUR_MS
-		const start = Math.max(T0 + o.startHalfHours * (HOUR_MS / 2), T0 + HOUR_MS - length)
+		const start = Num.ReducerMax.combine(T0 + o.startHalfHours * (HOUR_MS / 2), T0 + HOUR_MS - length)
 		return { userId: o.user, startsAt: start, endsAt: start + length }
 	})
 	const filler = h.filler
@@ -218,8 +229,8 @@ const run = (plan: Plan) =>
 					[
 						ORG,
 						schedule.id,
-						new Date(FILLER_FROM).toISOString(),
-						new Date(FILLER_CREATED).toISOString(),
+						DateTime.formatIso(DateTime.makeUnsafe(FILLER_FROM)),
+						DateTime.formatIso(DateTime.makeUnsafe(FILLER_CREATED)),
 					],
 				),
 			)

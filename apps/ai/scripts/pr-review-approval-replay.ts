@@ -16,7 +16,7 @@
 import { spawnSync } from "node:child_process"
 import { existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from "node:fs"
 import { join, resolve } from "node:path"
-import { Array as Arr, Schema, String as Str } from "effect"
+import { Number as Num, Array as Arr, Schema, String as Str } from "effect"
 import {
 	PR_FILE_DIFF_MAX_LINES,
 	PR_REVIEW_AUTO_APPROVE_MAX_CHANGED_LINES,
@@ -65,14 +65,17 @@ const decodeNumbers = Schema.decodeSync(Schema.fromJsonString(Schema.Array(Schem
 const encodeJson = Schema.encodeSync(Schema.fromJsonString(Schema.Unknown, { space: "\t" }))
 
 const gh = (args: ReadonlyArray<string>): string => {
-	const proc = spawnSync("gh", args, { encoding: "utf8", maxBuffer: 256 * 1024 * 1024 })
+	const proc = spawnSync("gh", args, {
+		encoding: "utf8",
+		maxBuffer: Num.multiply(Num.multiply(256, 1024), 1024),
+	})
 	if (proc.status !== 0) throw new Error(`gh ${Arr.join(args, " ")}: ${proc.stderr}`)
 	return proc.stdout
 }
 
 const flag = (argv: ReadonlyArray<string>, name: string): string | undefined => {
 	const at = argv.indexOf(`--${name}`)
-	return at === -1 ? undefined : argv[at + 1]
+	return at === -1 ? undefined : argv[Num.increment(at)]
 }
 
 const fetchAll = (argv: ReadonlyArray<string>) => {
@@ -211,7 +214,7 @@ const RECOMPUTED = new Set([
 const standInPatch = (truncated: boolean): string =>
 	truncated
 		? Arr.join(
-				Arr.makeBy(PR_FILE_DIFF_MAX_LINES + 1, () => " x"),
+				Arr.makeBy(Num.increment(PR_FILE_DIFF_MAX_LINES), () => " x"),
 				"\n",
 			)
 		: " x"
@@ -233,7 +236,7 @@ const score = (argv: ReadonlyArray<string>) => {
 	console.log(decodeManifest(readFileSync(join(dir, "repository.json"), "utf8")).repository)
 	const unscorable = new Map<string, number>()
 	const skip = (why: string) => {
-		unscorable.set(why, (unscorable.get(why) ?? 0) + 1)
+		unscorable.set(why, Num.increment(unscorable.get(why) ?? 0))
 		return []
 	}
 	const rows = Arr.flatMap(readdirSync(dir), (entry) => {
@@ -306,14 +309,14 @@ const score = (argv: ReadonlyArray<string>) => {
 	})
 	const tally = (key: (row: (typeof rows)[number]) => string) =>
 		Arr.reduce(rows, new Map<string, number>(), (acc, row) =>
-			acc.set(key(row), (acc.get(key(row)) ?? 0) + 1),
+			acc.set(key(row), Num.increment(acc.get(key(row)) ?? 0)),
 		)
 	console.log(`${rows.length} reviews scored; unscorable:`, Object.fromEntries(unscorable))
 	console.table(Object.fromEntries(tally((row) => row.outcome)))
 	const onlyBlocker = new Map<string, number>()
 	for (const row of rows)
 		if (row.now.length === 1)
-			onlyBlocker.set(row.now[0] ?? "", (onlyBlocker.get(row.now[0] ?? "") ?? 0) + 1)
+			onlyBlocker.set(row.now[0] ?? "", Num.increment(onlyBlocker.get(row.now[0] ?? "") ?? 0))
 	console.log("refusals that stand alone now:")
 	console.table(Object.fromEntries(onlyBlocker))
 	for (const row of rows)

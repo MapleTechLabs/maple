@@ -1,4 +1,5 @@
 import {
+	Number as Num,
 	Array as Arr,
 	Context,
 	Duration,
@@ -55,7 +56,7 @@ export class UptimeSpanExporter extends Context.Service<UptimeSpanExporter, Upti
 
 			// The batch being posted (or retried) has left the queue but is not delivered yet.
 			const inFlight = yield* Ref.make(0)
-			const pending = Effect.map(Ref.get(inFlight), (held) => held + Queue.sizeUnsafe(queue))
+			const pending = Effect.map(Ref.get(inFlight), (held) => Num.sum(held, Queue.sizeUnsafe(queue)))
 			const publishGauge = Effect.flatMap(pending, (count) => Metric.update(bufferedUptimeSpans, count))
 
 			const record = (check: UptimeCheckSpan) =>

@@ -1,7 +1,7 @@
 import { getIdentityColorBySlot, getIdentitySlot, IDENTITY_SLOT_COUNT } from "./colors"
 import { HTTP_METHOD_SERIES_HEX } from "./http"
 import { SEVERITY_COLORS } from "./severity"
-import { Option, String as Str } from "effect"
+import { Number as Num, Option, String as Str } from "effect"
 
 const SPAN_STATUS_COLORS: Record<string, string> = {
 	ok: "var(--severity-info)",
@@ -34,13 +34,13 @@ const STATUS_CLASS_BASES: Record<number, { l: number; c: number; h: number }> = 
 } satisfies Record<number, { l: number; c: number; h: number }>
 
 function getHttpStatusColor(code: number): string | null {
-	const classDigit = Math.floor(code / 100)
+	const classDigit = Math.floor(Num.divideUnsafe(code, 100))
 	const base = STATUS_CLASS_BASES[classDigit]
 	if (base === undefined) return null
 
-	if (code % 100 === 0 && code === classDigit * 100) return statusOklch(base, 0)
+	if (Num.remainder(code, 100) === 0 && code === Num.multiply(classDigit, 100)) return statusOklch(base, 0)
 
-	const offset = code % 100
+	const offset = Num.remainder(code, 100)
 	return statusOklch(base, offset)
 }
 
@@ -52,10 +52,10 @@ function statusOklch(base: { l: number; c: number; h: number }, offset: number):
 	if (offset === 0) {
 		return `oklch(${base.l.toFixed(3)} ${base.c} ${base.h.toFixed(1)})`
 	}
-	const lShift = (((offset * 7) % 13) - 6) * 0.01 // -0.06 to +0.06
-	const hShift = ((offset * 11) % 25) - 12 // -12 to +12 degrees
-	const l = Math.min(0.85, Math.max(0.45, base.l + lShift))
-	const h = base.h + hShift
+	const lShift = Num.multiply(Num.subtract(Num.remainder(Num.multiply(offset, 7), 13), 6), 0.01) // -0.06 to +0.06
+	const hShift = Num.subtract(Num.remainder(Num.multiply(offset, 11), 25), 12) // -12 to +12 degrees
+	const l = Num.ReducerMin.combine(0.85, Num.ReducerMax.combine(0.45, Num.sum(base.l, lShift)))
+	const h = Num.sum(base.h, hShift)
 	return `oklch(${l.toFixed(3)} ${base.c} ${h.toFixed(1)})`
 }
 
@@ -106,7 +106,7 @@ export function getSemanticSeriesColor(seriesKey: string): string | null {
 		Option.filter(Str.indexOf(": ")(trimmed), (colonIndex) => colonIndex > 0),
 		{
 			onNone: () => null,
-			onSome: (colonIndex) => detectColor(Str.trim(Str.slice(colonIndex + 2)(trimmed))),
+			onSome: (colonIndex) => detectColor(Str.trim(Str.slice(Num.sum(colonIndex, 2))(trimmed))),
 		},
 	)
 }
@@ -164,8 +164,12 @@ export function resolveSeriesColors(names: readonly string[]): Map<string, strin
 	const takenSlots = new Set<number>()
 	for (const name of [...identityNames].sort((a, b) => Str.localeCompare(b)(a))) {
 		let slot = getIdentitySlot(name)
-		for (let probe = 0; probe < IDENTITY_SLOT_COUNT && takenSlots.has(slot); probe++) {
-			slot = (slot + COLLISION_PROBE_STRIDE) % IDENTITY_SLOT_COUNT
+		for (
+			let probe = 0;
+			probe < IDENTITY_SLOT_COUNT && takenSlots.has(slot);
+			probe = Num.increment(probe)
+		) {
+			slot = Num.remainder(Num.sum(slot, COLLISION_PROBE_STRIDE), IDENTITY_SLOT_COUNT)
 		}
 		takenSlots.add(slot)
 		colors.set(name, getIdentityColorBySlot(slot))

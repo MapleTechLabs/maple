@@ -1,3 +1,4 @@
+import * as Num from "effect/Number"
 import { DRAG_TOLERANCE } from "./scene-input"
 import type * as THREE from "three"
 import type { Size } from "./camera"
@@ -66,10 +67,16 @@ export const selectTool = (): Tool => {
 		},
 		click: (event, context) => {
 			const hits = context.pickMachines(event)
-			const delta = Math.hypot(event.offsetX - pressed.offsetX, event.offsetY - pressed.offsetY)
+			const delta = Math.hypot(
+				Num.subtract(event.offsetX, pressed.offsetX),
+				Num.subtract(event.offsetY, pressed.offsetY),
+			)
 			const first = hits[0]
 			if (first === undefined) {
-				const moved = Math.hypot(event.clientX - pressed.x, event.clientY - pressed.y)
+				const moved = Math.hypot(
+					Num.subtract(event.clientX, pressed.x),
+					Num.subtract(event.clientY, pressed.y),
+				)
 				if (moved > DRAG_TOLERANCE || delta > DRAG_TOLERANCE) return
 				if (context.activateSpot(event)) return
 				const duck = context.pickDuck(event)
@@ -77,7 +84,7 @@ export const selectTool = (): Tool => {
 				if (clicked !== null) {
 					context.quack(clicked.alarm ? 3 : 2)
 					// Keep drawing for the whole hop or take-off on a paused map, at any refresh rate.
-					context.wake(clicked.seconds * 1000 + 50)
+					context.wake(Num.sum(Num.multiply(clicked.seconds, 1000), 50))
 					return
 				}
 				if (delta <= 2) context.select(null)

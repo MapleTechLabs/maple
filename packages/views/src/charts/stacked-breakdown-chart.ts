@@ -5,7 +5,7 @@ import { resolveSeriesColors } from "@maple/ui/lib/semantic-series-colors"
 import { type ChartSpec, specCache } from "./chart-spec"
 import { type LongRow, transformRows } from "./infra-metric-series"
 import { resolveColor, type ThemeColors } from "./theme-colors"
-import { Array as Arr, Order, Record as Rec, String as Str } from "effect"
+import { Number as Num, Array as Arr, Order, Record as Rec, String as Str } from "effect"
 
 // The stacked breakdown chart's data side: the tail fold, the stack order and the palette, resolved for
 // the canvas. The card and legend are the page's.
@@ -22,9 +22,9 @@ export const breakdownSeriesLabel = (name: string) =>
 /** `foldTail`: cap an open vocabulary at `MAX_SERIES`, pooling the rest into one `other` per bucket. */
 const foldTail = (rows: ReadonlyArray<LongRow>): ReadonlyArray<LongRow> => {
 	const totals = Arr.reduce(rows, new Map<string, number>(), (acc, row) =>
-		acc.set(row.attributeValue, (acc.get(row.attributeValue) ?? 0) + row.value),
+		acc.set(row.attributeValue, Num.sum(acc.get(row.attributeValue) ?? 0, row.value)),
 	)
-	if (totals.size <= MAX_SERIES + 1) return rows
+	if (totals.size <= Num.increment(MAX_SERIES)) return rows
 	const keep = new Set(
 		Arr.map(
 			Arr.sort(
@@ -37,7 +37,7 @@ const foldTail = (rows: ReadonlyArray<LongRow>): ReadonlyArray<LongRow> => {
 	const pooled = Arr.reduce(
 		Arr.filter(rows, (row) => !keep.has(row.attributeValue)),
 		new Map<string, number>(),
-		(acc, row) => acc.set(row.bucket, (acc.get(row.bucket) ?? 0) + row.value),
+		(acc, row) => acc.set(row.bucket, Num.sum(acc.get(row.bucket) ?? 0, row.value)),
 	)
 	return [
 		...Arr.filter(rows, (row) => keep.has(row.attributeValue)),

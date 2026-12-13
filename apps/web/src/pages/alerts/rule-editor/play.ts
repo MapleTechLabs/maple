@@ -28,6 +28,8 @@ import { toEpochMs } from "@maple/ui/lib/time-format"
 import { type AlertDestinationRow, v2AlertRuleToRow } from "@maple/web-data/collections/alerts"
 import { TestHost } from "effect/ui/testing"
 import {
+	DateTime,
+	Number as Num,
 	Array as Arr,
 	Context,
 	Effect,
@@ -131,8 +133,8 @@ export const wireRule = (n: number, fields: Partial<WireRule> = {}): WireRule =>
 	last_evaluation_error_kind: null,
 	last_evaluated_at: null,
 	last_scheduled_at: null,
-	created_at: new Date(NOW - 86_400_000).toISOString(),
-	updated_at: new Date(NOW - 86_400_000).toISOString(),
+	created_at: DateTime.formatIso(DateTime.makeUnsafe(Num.subtract(NOW, 86_400_000))),
+	updated_at: DateTime.formatIso(DateTime.makeUnsafe(Num.subtract(NOW, 86_400_000))),
 	created_by: "user_ada",
 	updated_by: "user_ada",
 	...fields,
@@ -314,16 +316,21 @@ const previewRule = (body: unknown) =>
 		const start = toEpochMs(start_time)
 		const primary = Arr.headNonEmpty(rule.thresholds)
 		// A healthy line: a point an hour over the asked range, each half the lowest tier's value.
-		const points = Arr.makeBy(Math.floor((toEpochMs(end_time) - start) / HOUR_MS), (hour) => ({
-			bucket: new Date(start + (hour + 1) * HOUR_MS).toISOString(),
-			value: primary.value / 2,
-			sample_count: 120,
-			status: "healthy" as const,
-		}))
+		const points = Arr.makeBy(
+			Math.floor(Num.divideUnsafe(Num.subtract(toEpochMs(end_time), start), HOUR_MS)),
+			(hour) => ({
+				bucket: DateTime.formatIso(
+					DateTime.makeUnsafe(Num.sum(start, Num.multiply(Num.increment(hour), HOUR_MS))),
+				),
+				value: Num.divideUnsafe(primary.value, 2),
+				sample_count: 120,
+				status: "healthy" as const,
+			}),
+		)
 		return ok(
 			encodePreview({
 				object: "alert_rule.preview",
-				bucket_seconds: HOUR_MS / 1000,
+				bucket_seconds: Num.divideUnsafe(HOUR_MS, 1000),
 				window_minutes: rule.window_minutes,
 				threshold: primary.value,
 				threshold_upper: primary.upper,
@@ -347,7 +354,7 @@ const route = (method: string, path: string, body: unknown): Effect.Effect<Answe
 		return Effect.succeed(ok({ object: "chat_connector_list", data: [] }))
 	if (method === "POST" && path === `${RULES}/preview`) return previewRule(body)
 	if (method === "PATCH" && Str.startsWith(`${RULES}/`)(path))
-		return updateRule(Str.slice(RULES.length + 1)(path), body)
+		return updateRule(Str.slice(Num.increment(RULES.length))(path), body)
 	return Effect.succeed(NOT_FOUND)
 }
 

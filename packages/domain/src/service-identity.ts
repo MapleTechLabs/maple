@@ -1,4 +1,4 @@
-import { Array as Arr, Option, Order, Record as Rec, Schema, String as Str } from "effect"
+import { Number as Num, Array as Arr, Option, Order, Record as Rec, Schema, String as Str } from "effect"
 // What kind of service something is (web app, API, worker...) and which framework it is built on,
 // from instrumentation scope names, SDK resource attributes and its span-kind mix. Pure, so the
 // API, Maple Local and the web bundle share it.
@@ -188,7 +188,7 @@ const matchFramework = (
 
 /** A share of the service's spans; a nonzero share never rounds to "0%", since it is the evidence. */
 const share = (part: number, whole: number) => {
-	const percent = Math.round((part / Math.max(whole, 1)) * 100)
+	const percent = Num.round(Num.multiply(Num.divideUnsafe(part, Num.ReducerMax.combine(whole, 1)), 100), 0)
 	return part > 0 && percent === 0 ? "<1%" : `${percent}%`
 }
 

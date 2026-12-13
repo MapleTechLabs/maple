@@ -1,4 +1,4 @@
-import { Array as Arr } from "effect"
+import { Number as Num, Array as Arr } from "effect"
 
 // Tiles move by changing their grid area, which CSS cannot transition, so a reflow under a drag
 // and the dragged tile's drop would jump. This slides each moved tile from where it was drawn
@@ -22,7 +22,7 @@ export const installGridFlip = (grid: HTMLElement): (() => void) => {
 	const spotOf = (cell: HTMLElement): Spot => {
 		const box = grid.getBoundingClientRect()
 		const rect = cell.getBoundingClientRect()
-		return { left: rect.left - box.left, top: rect.top - box.top }
+		return { left: Num.subtract(rect.left, box.left), top: Num.subtract(rect.top, box.top) }
 	}
 
 	const remember = () =>
@@ -40,8 +40,8 @@ export const installGridFlip = (grid: HTMLElement): (() => void) => {
 		spots.set(cell, after)
 		// A lifted tile follows the pointer itself; a keyboard move stays instant.
 		if (before === undefined || isLifted(cell) || grid.dataset.keyboardMoving !== undefined) return
-		const dx = before.left + (drawn.left - after.left) - after.left
-		const dy = before.top + (drawn.top - after.top) - after.top
+		const dx = Num.subtract(Num.sum(before.left, Num.subtract(drawn.left, after.left)), after.left)
+		const dy = Num.subtract(Num.sum(before.top, Num.subtract(drawn.top, after.top)), after.top)
 		if (Math.abs(dx) < 1 && Math.abs(dy) < 1) return
 		const animation = cell.animate(
 			reducedMotion.matches

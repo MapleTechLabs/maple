@@ -15,7 +15,7 @@ import { LinkedCursorMessage } from "@maple/views/kit/charts/LinkedCursor"
 import type { LoadFailure } from "@maple/views/data/load-failure"
 import { ErrorState } from "@maple/views/kit/ErrorState"
 import { Grid } from "@maple/views/kit/Grid"
-import { Duration, Schema, Stream } from "effect"
+import { Number as Num, Duration, Schema, Stream } from "effect"
 import { AsyncResult } from "effect/reactivity"
 import { pollTicks } from "../../../data/poll"
 import type { TimeWindow } from "../../../data/time-range"
@@ -192,7 +192,7 @@ export const VercelListPageNoDeps = VercelListDef.make({
 		ClickedClearFilters: ($) => $.run(navigate({ ...$.props.search, q: undefined, scope: undefined })),
 		// The window re-reads up to now; a custom range cannot move, so its reads refetch too.
 		ClickedReload: ($) => {
-			const refreshVersion = $.model.refreshVersion + 1
+			const refreshVersion = Num.increment($.model.refreshVersion)
 			return $.evolve({ refreshVersion, isReloading: true })
 				.run(RefreshVercel.make({}))
 				.run(CompleteVercelReloadSpin.make({ version: refreshVersion }))

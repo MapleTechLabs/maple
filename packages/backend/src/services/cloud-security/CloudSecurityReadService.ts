@@ -21,7 +21,7 @@ import {
 } from "@maple/domain/http"
 import type { CloudSecurityFindingRow } from "@maple/db/tables"
 import { CH, formatWarehouseDateTime } from "@maple/query-engine"
-import { Array as Arr, Clock, Context, Effect, Layer, Option, Order, Schema } from "effect"
+import { Number as Num, Array as Arr, Clock, Context, Effect, Layer, Option, Order, Schema } from "effect"
 
 import { AwsConnectionService } from "@maple/backend/services/integrations/AwsConnectionService"
 import { GcpConnectorService } from "@maple/backend/services/integrations/GcpConnectorService"
@@ -38,7 +38,7 @@ const isFindingSource = Schema.is(CloudFindingSource)
 
 const DEFAULT_PAGE_LIMIT = 50
 /** How far back the telemetry match looks. */
-export const TELEMETRY_MATCH_WINDOW_MS = 24 * 60 * 60 * 1000
+export const TELEMETRY_MATCH_WINDOW_MS = Num.multiply(Num.multiply(Num.multiply(24, 60), 60), 1000)
 
 /** One matched (attribute, value, service) the warehouse answered with. */
 export interface ResourceServiceMatch {
@@ -70,7 +70,8 @@ export const affectedServicesOf = (
 	const totals = Arr.reduce(
 		Arr.filter(matches, (match) => candidates.has(match.match)),
 		new Map<string, number>(),
-		(acc, match) => acc.set(match.service, Math.max(acc.get(match.service) ?? 0, match.requests)),
+		(acc, match) =>
+			acc.set(match.service, Num.ReducerMax.combine(acc.get(match.service) ?? 0, match.requests)),
 	)
 	return Arr.sort(
 		Arr.map([...totals], ([service, requests]) => ({ service, requests })),
@@ -98,7 +99,7 @@ export const matchCloudTelemetry = Effect.fn("CloudSecurityReadService.matchTele
 				CH.cloudResourceServicesQuery({ candidates: ids }),
 				{
 					orgId: tenant.orgId,
-					startTime: formatWarehouseDateTime(now - TELEMETRY_MATCH_WINDOW_MS),
+					startTime: formatWarehouseDateTime(Num.subtract(now, TELEMETRY_MATCH_WINDOW_MS)),
 					endTime: formatWarehouseDateTime(now),
 				},
 				{ rowSchema: CH.cloudResourceServicesRowSchema },
@@ -286,7 +287,7 @@ export class CloudSecurityReadService extends Context.Service<
 			const telemetry = yield* matchTelemetry(tenant, page.rows)
 			return {
 				findings: Arr.map(page.rows, (row) => toFinding(row, telemetry.matches)),
-				nextOffset: page.hasMore ? offset + page.rows.length : null,
+				nextOffset: page.hasMore ? Num.sum(offset, page.rows.length) : null,
 				telemetryMatched: telemetry.matched,
 			} satisfies CloudFindingsListResponse
 		})

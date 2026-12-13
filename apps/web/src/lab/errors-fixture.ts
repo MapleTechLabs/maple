@@ -12,7 +12,7 @@
  * sparkline is deterministic so a visual change is the only thing that ever
  * moves between two runs.
  */
-import { Schema, Array as Arr, String as Str } from "effect"
+import { Number as Num, DateTime, Schema, Array as Arr, String as Str } from "effect"
 
 import {
 	ErrorIssueDocument,
@@ -28,7 +28,7 @@ import type { ErrorSignal, InvestigationSummary } from "../pages/errors/model/ki
 const decodeIssue = Schema.decodeUnknownSync(ErrorIssueDocument)
 
 /** 12 hours, the errors page's own default preset. */
-export const LAB_WINDOW_MS = 12 * 60 * 60 * 1000
+export const LAB_WINDOW_MS = Num.multiply(Num.multiply(Num.multiply(12, 60), 60), 1000)
 /** Matches `SPARK_BUCKETS` in the hub, so the lab's sparklines have the density
  *  the real page draws at 12h. */
 const SPARK_BUCKETS = 32
@@ -45,9 +45,9 @@ interface ActorSeed {
 
 function actor(seed: ActorSeed): Record<string, unknown> {
 	return {
-		id: uuid(900 + seed.id),
+		id: uuid(Num.sum(900, seed.id)),
 		type: seed.type,
-		userId: seed.type === "user" ? uuid(800 + seed.id) : null,
+		userId: seed.type === "user" ? uuid(Num.sum(800, seed.id)) : null,
 		agentName: seed.agentName ?? null,
 		model: seed.model ?? null,
 		capabilities: [],
@@ -64,19 +64,19 @@ const MAPLE_AGENT = actor({ id: 3, type: "agent", agentName: "maple-triage", mod
 type TrendPattern = "steady" | "surging" | "spiky" | "decaying" | "burst" | "silent"
 
 function patternWeight(pattern: TrendPattern, index: number, count: number): number {
-	const t = count <= 1 ? 1 : index / (count - 1)
+	const t = count <= 1 ? 1 : Num.divideUnsafe(index, Num.decrement(count))
 	switch (pattern) {
 		case "steady":
 			// Deterministic wobble, so it reads as real traffic rather than a bar.
-			return 1 + 0.25 * Math.sin(index * 1.7)
+			return Num.sum(1, Num.multiply(0.25, Math.sin(Num.multiply(index, 1.7))))
 		case "surging":
-			return 0.15 + t ** 4 * 6
+			return Num.sum(0.15, Num.multiply(t ** 4, 6))
 		case "spiky":
-			return index % 7 === 3 ? 4 : 0.4
+			return Num.remainder(index, 7) === 3 ? 4 : 0.4
 		case "decaying":
-			return 0.1 + (1 - t) ** 3 * 4
+			return Num.sum(0.1, Num.multiply(Num.subtract(1, t) ** 3, 4))
 		case "burst":
-			return index === Math.floor(count * 0.62) ? 20 : 0.05
+			return index === Math.floor(Num.multiply(count, 0.62)) ? 20 : 0.05
 		case "silent":
 			return 0
 	}
@@ -89,13 +89,20 @@ function spark(
 ): ReadonlyArray<{ bucket: string; count: number }> {
 	if (pattern === "silent" || total === 0) return []
 	const weights = Array.from({ length: SPARK_BUCKETS }, (_, i) => patternWeight(pattern, i, SPARK_BUCKETS))
-	const sum = Arr.reduce(weights, 0, (a, b) => a + b)
+	const sum = Arr.reduce(weights, 0, (a, b) => Num.sum(a, b))
 	return Arr.flatMap(weights, (weight, index) => {
-		const count = Math.round((weight / sum) * total)
+		const count = Num.round(Num.multiply(Num.divideUnsafe(weight, sum), total), 0)
 		// The warehouse emits no row for a quiet bucket, and `densifySpark` is what
 		// puts the gap back — a fixture that filled them would never exercise it.
 		if (count === 0) return []
-		return [{ bucket: new Date(window.startMs + index * window.bucketMs).toISOString(), count }]
+		return [
+			{
+				bucket: DateTime.formatIso(
+					DateTime.makeUnsafe(Num.sum(window.startMs, Num.multiply(index, window.bucketMs))),
+				),
+				count,
+			},
+		]
 	})
 }
 
@@ -265,7 +272,7 @@ const SEEDS: ReadonlyArray<SignalSeed> = [
 		pattern: "silent",
 		windowCount: null,
 		totalCount: 3_610,
-		lastSeenMinutesAgo: 60 * 24 * 6,
+		lastSeenMinutesAgo: Num.multiply(Num.multiply(60, 24), 6),
 		firstSeenDaysAgo: 40,
 		assignee: ASHA,
 		comments: 9,
@@ -281,7 +288,7 @@ const SEEDS: ReadonlyArray<SignalSeed> = [
 		pattern: "decaying",
 		windowCount: 18,
 		totalCount: 512,
-		lastSeenMinutesAgo: 60 * 5,
+		lastSeenMinutesAgo: Num.multiply(60, 5),
 		firstSeenDaysAgo: 18,
 	},
 	{
@@ -303,17 +310,19 @@ const SEEDS: ReadonlyArray<SignalSeed> = [
 ]
 
 function issueOf(seed: SignalSeed, nowMs: number): ErrorIssueDocument {
-	const lastSeen = new Date(nowMs - seed.lastSeenMinutesAgo * 60_000).toISOString()
+	const lastSeen = DateTime.formatIso(
+		DateTime.makeUnsafe(Num.subtract(nowMs, Num.multiply(seed.lastSeenMinutesAgo, 60_000))),
+	)
 	return decodeIssue({
 		id: uuid(seed.n),
 		kind: seed.kind ?? "error",
-		fingerprintHash: String(1_000_000_000_000_000 + seed.n * 7_919),
-		fingerprintHashes: [String(1_000_000_000_000_000 + seed.n * 7_919)],
+		fingerprintHash: String(Num.sum(1_000_000_000_000_000, Num.multiply(seed.n, 7_919))),
+		fingerprintHashes: [String(Num.sum(1_000_000_000_000_000, Num.multiply(seed.n, 7_919)))],
 		serviceName: seed.service,
 		exceptionType: seed.title,
 		exceptionMessage: seed.detail,
 		errorLabel: seed.title,
-		topFrame: `at handler (src/${seed.service}/index.ts:${40 + seed.n})`,
+		topFrame: `at handler (src/${seed.service}/index.ts:${Num.sum(40, seed.n)})`,
 		workflowState: seed.state,
 		priority: seed.n,
 		severity: seed.severity,
@@ -324,14 +333,20 @@ function issueOf(seed: SignalSeed, nowMs: number): ErrorIssueDocument {
 		leaseExpiresAt: null,
 		claimedAt: null,
 		notes: null,
-		firstSeenAt: new Date(nowMs - seed.firstSeenDaysAgo * 86_400_000).toISOString(),
+		firstSeenAt: DateTime.formatIso(
+			DateTime.makeUnsafe(Num.subtract(nowMs, Num.multiply(seed.firstSeenDaysAgo, 86_400_000))),
+		),
 		lastSeenAt: lastSeen,
 		occurrenceCount: seed.totalCount,
 		resolvedAt: seed.state === "done" ? lastSeen : null,
 		lastResolvedAt:
-			(seed.regressionCount ?? 0) > 0 ? new Date(nowMs - 9 * 86_400_000).toISOString() : null,
+			(seed.regressionCount ?? 0) > 0
+				? DateTime.formatIso(DateTime.makeUnsafe(Num.subtract(nowMs, Num.multiply(9, 86_400_000))))
+				: null,
 		lastRegressedAt:
-			(seed.regressionCount ?? 0) > 0 ? new Date(nowMs - 2 * 86_400_000).toISOString() : null,
+			(seed.regressionCount ?? 0) > 0
+				? DateTime.formatIso(DateTime.makeUnsafe(Num.subtract(nowMs, Num.multiply(2, 86_400_000))))
+				: null,
 		regressionCount: seed.regressionCount ?? 0,
 		resolvedVersions: [],
 		snoozeUntil: null,
@@ -359,8 +374,8 @@ export interface ErrorsLabFixture {
 
 export function buildErrorsLabFixture(nowMs: number): ErrorsLabFixture {
 	const endMs = nowMs
-	const startMs = endMs - LAB_WINDOW_MS
-	const bucketMs = LAB_WINDOW_MS / SPARK_BUCKETS
+	const startMs = Num.subtract(endMs, LAB_WINDOW_MS)
+	const bucketMs = Num.divideUnsafe(LAB_WINDOW_MS, SPARK_BUCKETS)
 	const window = { startMs, endMs, bucketMs }
 
 	const signals = Arr.map(SEEDS, (seed): ErrorSignal => {
@@ -375,7 +390,7 @@ export function buildErrorsLabFixture(nowMs: number): ErrorsLabFixture {
 			investigation: seed.investigation ?? null,
 			windowCount: seed.windowCount,
 			totalCount: seed.totalCount,
-			affectedServicesCount: seed.windowCount === null ? null : 1 + (seed.n % 3),
+			affectedServicesCount: seed.windowCount === null ? null : Num.sum(1, Num.remainder(seed.n, 3)),
 			spark: spark(seed.pattern, seed.windowCount ?? 0, window),
 			lastSeenAt: issue.lastSeenAt,
 			firstSeenAt: issue.firstSeenAt,
@@ -387,7 +402,7 @@ export function buildErrorsLabFixture(nowMs: number): ErrorsLabFixture {
 		}
 	})
 
-	const totalErrors = Arr.reduce(signals, 0, (sum, signal) => sum + (signal.windowCount ?? 0))
+	const totalErrors = Arr.reduce(signals, 0, (sum, signal) => Num.sum(sum, signal.windowCount ?? 0))
 	return {
 		signals,
 		sparkWindow: window,
@@ -395,7 +410,7 @@ export function buildErrorsLabFixture(nowMs: number): ErrorsLabFixture {
 			totalErrors,
 			errorRate: 0.0214,
 			affectedServicesCount: new Set(Arr.map(signals, (signal) => signal.serviceName)).size,
-			affectedTracesCount: Math.round(totalErrors * 0.72),
+			affectedTracesCount: Num.round(Num.multiply(totalErrors, 0.72), 0),
 		},
 	}
 }

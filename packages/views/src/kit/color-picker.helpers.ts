@@ -1,4 +1,4 @@
-import { Array as Arr, Effect, Option, Queue, Schema, Stream } from "effect"
+import { Number as Num, Array as Arr, Effect, Option, Queue, Schema, Stream } from "effect"
 import { defineMessageUnion } from "@maple/views/data/tagged-union"
 import { type Hsv, hexToHsv, hsvToHex, normalizeHex } from "./color-hsv"
 import { anchorPosition, positionDefaults } from "./overlay/position"
@@ -25,14 +25,20 @@ const BLACK = hsvToHex({ hue: 0, saturation: 0, value: 0 })
 export const HUE_RAIL = `linear-gradient(to right, ${Arr.join(Arr.map([0, 60, 120, 180, 240, 300, 360], hueHex), ", ")})`
 export const AREA = `linear-gradient(to top, ${BLACK}, transparent), linear-gradient(to right, ${WHITE}, var(--color-picker-hue))`
 
-const clampUnit = (value: number): number => Math.min(1, Math.max(0, value))
+const clampUnit = (value: number): number => Num.ReducerMin.combine(1, Num.ReducerMax.combine(0, value))
 
 /** Where a pointer sits across `element`, 0 to 1 on each axis. */
 const ratioAt = (element: Element, event: PointerEvent): Readonly<{ x: number; y: number }> => {
 	const rect = element.getBoundingClientRect()
 	return {
-		x: rect.width === 0 ? 0 : clampUnit((event.clientX - rect.left) / rect.width),
-		y: rect.height === 0 ? 0 : clampUnit((event.clientY - rect.top) / rect.height),
+		x:
+			rect.width === 0
+				? 0
+				: clampUnit(Num.divideUnsafe(Num.subtract(event.clientX, rect.left), rect.width)),
+		y:
+			rect.height === 0
+				? 0
+				: clampUnit(Num.divideUnsafe(Num.subtract(event.clientY, rect.top), rect.height)),
 	}
 }
 
@@ -41,13 +47,13 @@ const areaKey = (hsv: Hsv, key: string, isShift: boolean): Option.Option<Hsv> =>
 	const step = isShift ? 0.1 : 0.01
 	switch (key) {
 		case "ArrowLeft":
-			return Option.some({ ...hsv, saturation: clampUnit(hsv.saturation - step) })
+			return Option.some({ ...hsv, saturation: clampUnit(Num.subtract(hsv.saturation, step)) })
 		case "ArrowRight":
-			return Option.some({ ...hsv, saturation: clampUnit(hsv.saturation + step) })
+			return Option.some({ ...hsv, saturation: clampUnit(Num.sum(hsv.saturation, step)) })
 		case "ArrowUp":
-			return Option.some({ ...hsv, value: clampUnit(hsv.value + step) })
+			return Option.some({ ...hsv, value: clampUnit(Num.sum(hsv.value, step)) })
 		case "ArrowDown":
-			return Option.some({ ...hsv, value: clampUnit(hsv.value - step) })
+			return Option.some({ ...hsv, value: clampUnit(Num.subtract(hsv.value, step)) })
 		default:
 			return Option.none()
 	}
@@ -56,14 +62,15 @@ const areaKey = (hsv: Hsv, key: string, isShift: boolean): Option.Option<Hsv> =>
 /** The hue slider's keys: one degree a press, ten with Shift, Home and End for its ends. */
 const hueKey = (hsv: Hsv, key: string, isShift: boolean): Option.Option<Hsv> => {
 	const step = isShift ? 10 : 1
-	const at = (hue: number) => Option.some({ ...hsv, hue: Math.min(360, Math.max(0, hue)) })
+	const at = (hue: number) =>
+		Option.some({ ...hsv, hue: Num.ReducerMin.combine(360, Num.ReducerMax.combine(0, hue)) })
 	switch (key) {
 		case "ArrowLeft":
 		case "ArrowDown":
-			return at(hsv.hue - step)
+			return at(Num.subtract(hsv.hue, step))
 		case "ArrowRight":
 		case "ArrowUp":
-			return at(hsv.hue + step)
+			return at(Num.sum(hsv.hue, step))
 		case "Home":
 			return at(0)
 		case "End":
@@ -104,16 +111,25 @@ const picks = (popup: HTMLElement, triggerId: string): Stream.Stream<ColorPicker
 				const paint = () => {
 					popup.style.setProperty("--color-picker-hue", hueHex(state.hsv.hue))
 					popup.style.setProperty("--color-picker-color", state.hex)
-					popup.style.setProperty("--color-picker-x", `${state.hsv.saturation * 100}%`)
-					popup.style.setProperty("--color-picker-y", `${(1 - state.hsv.value) * 100}%`)
-					popup.style.setProperty("--color-picker-hue-x", `${(state.hsv.hue / 360) * 100}%`)
+					popup.style.setProperty("--color-picker-x", `${Num.multiply(state.hsv.saturation, 100)}%`)
+					popup.style.setProperty(
+						"--color-picker-y",
+						`${Num.multiply(Num.subtract(1, state.hsv.value), 100)}%`,
+					)
+					popup.style.setProperty(
+						"--color-picker-hue-x",
+						`${Num.multiply(Num.divideUnsafe(state.hsv.hue, 360), 100)}%`,
+					)
 					// The number is the horizontal axis (saturation); the text names both axes.
-					area.setAttribute("aria-valuenow", String(Math.round(state.hsv.saturation * 100)))
+					area.setAttribute(
+						"aria-valuenow",
+						String(Num.round(Num.multiply(state.hsv.saturation, 100), 0)),
+					)
 					area.setAttribute(
 						"aria-valuetext",
-						`Saturation ${Math.round(state.hsv.saturation * 100)}%, brightness ${Math.round(state.hsv.value * 100)}%`,
+						`Saturation ${Num.round(Num.multiply(state.hsv.saturation, 100), 0)}%, brightness ${Num.round(Num.multiply(state.hsv.value, 100), 0)}%`,
 					)
-					hue.setAttribute("aria-valuenow", String(Math.round(state.hsv.hue)))
+					hue.setAttribute("aria-valuenow", String(Num.round(state.hsv.hue, 0)))
 					if (hexField !== null && document.activeElement !== hexField) hexField.value = state.hex
 				}
 				/** The picked colour from the page's `value`; the same colour keeps the hue it had. */
@@ -148,10 +164,10 @@ const picks = (popup: HTMLElement, triggerId: string): Stream.Stream<ColorPicker
 					})
 				const pickArea = (event: PointerEvent) => {
 					const { x, y } = ratioAt(area, event)
-					pick({ ...state.hsv, saturation: x, value: 1 - y })
+					pick({ ...state.hsv, saturation: x, value: Num.subtract(1, y) })
 				}
 				const pickHue = (event: PointerEvent) =>
-					pick({ ...state.hsv, hue: ratioAt(hue, event).x * 360 })
+					pick({ ...state.hsv, hue: Num.multiply(ratioAt(hue, event).x, 360) })
 				const dragging = (target: HTMLElement, onPoint: (event: PointerEvent) => void) => ({
 					down: (event: PointerEvent) => {
 						if (event.button !== 0) return

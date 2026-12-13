@@ -1,4 +1,4 @@
-import { Array as Arr, Record as Rec, String as Str } from "effect"
+import { Number as Num, Array as Arr, Record as Rec, String as Str } from "effect"
 // Shared normalization for the row-per-category charts (funnel, horizontal bar).
 //
 // They read `{name, value}` rows from the breakdown endpoint, but a mis-wired
@@ -55,11 +55,11 @@ export function toBreakdownRows(
 		for (const row of source) {
 			for (const [key, value] of Rec.toEntries(row)) {
 				if (key === "bucket" || typeof value !== "number") continue
-				totals.set(key, (totals.get(key) ?? 0) + asFiniteNumber(value))
+				totals.set(key, Num.sum(totals.get(key) ?? 0, asFiniteNumber(value)))
 			}
 		}
-		return Array.from(totals, ([name, value]) => ({ name, unnamed: false, value })).sort(
-			(a, b) => b.value - a.value,
+		return Array.from(totals, ([name, value]) => ({ name, unnamed: false, value })).sort((a, b) =>
+			Num.subtract(b.value, a.value),
 		)
 	}
 	return Arr.map(source, (row) => {

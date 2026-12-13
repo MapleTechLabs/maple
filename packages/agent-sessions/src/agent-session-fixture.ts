@@ -10,7 +10,7 @@
 // fan-out that overlaps in time and so lands as concurrent CHAPTERS.
 
 import type { AiSessionGenAiValues, AiSessionSpan } from "@maple/domain/http/ai-sessions"
-import { Schema, Array as Arr, Record as Rec, String as Str } from "effect"
+import { Number as Num, Schema, Array as Arr, Record as Rec, String as Str } from "effect"
 
 import { spanStartMs } from "./session-turns"
 import { agentSpan, llmSpan, T0, toolSpan, userMessages } from "./span-test-support"
@@ -18,7 +18,7 @@ import { agentSpan, llmSpan, T0, toolSpan, userMessages } from "./span-test-supp
 const encodeJson = Schema.encodeSync(Schema.fromJsonString(Schema.Unknown))
 
 const SECOND = 1000
-const MINUTE = 60 * SECOND
+const MINUTE = Num.multiply(60, SECOND)
 
 interface TurnPlan {
 	readonly prompt: string
@@ -40,91 +40,91 @@ const TURNS: readonly TurnPlan[] = [
 	},
 	{
 		prompt: "the jitter looks wrong, check the spec again",
-		idleBeforeMs: 90 * SECOND,
+		idleBeforeMs: Num.multiply(90, SECOND),
 		model: "claude-opus-5",
 		llmCalls: 2,
 		tools: ["read_file"],
 	},
 	{
 		prompt: "run the integration suite against the staging webhook",
-		idleBeforeMs: 3 * MINUTE,
+		idleBeforeMs: Num.multiply(3, MINUTE),
 		model: "claude-haiku-4-5",
 		llmCalls: 1,
 		tools: ["run_tests", "run_tests", "read_file", "grep_repo"],
 	},
 	{
 		prompt: "why is the backoff still 30s? read the config",
-		idleBeforeMs: 40 * SECOND,
+		idleBeforeMs: Num.multiply(40, SECOND),
 		model: "claude-opus-5",
 		llmCalls: 1,
 		tools: ["read_file", "read_file"],
 	},
 	{
 		prompt: "add a regression test for the duplicate-charge case",
-		idleBeforeMs: 25 * SECOND,
+		idleBeforeMs: Num.multiply(25, SECOND),
 		model: "claude-opus-5",
 		llmCalls: 3,
 		tools: ["write_file", "run_tests", "run_tests"],
 	},
 	{
 		prompt: "now do the same for the refund path",
-		idleBeforeMs: 2 * MINUTE,
+		idleBeforeMs: Num.multiply(2, MINUTE),
 		model: "claude-opus-5",
 		llmCalls: 2,
 		tools: ["write_file", "git_diff"],
 	},
 	{
 		prompt: "the diff has a stray console.log",
-		idleBeforeMs: 35 * SECOND,
+		idleBeforeMs: Num.multiply(35, SECOND),
 		model: "claude-haiku-4-5",
 		llmCalls: 1,
 		tools: ["read_file", "write_file"],
 	},
 	{
 		prompt: "rebase onto main and re-run",
-		idleBeforeMs: 70 * SECOND,
+		idleBeforeMs: Num.multiply(70, SECOND),
 		model: "claude-opus-5",
 		llmCalls: 2,
 		tools: ["git_diff", "run_tests"],
 	},
 	{
 		prompt: "still failing on the idempotency key test",
-		idleBeforeMs: 45 * SECOND,
+		idleBeforeMs: Num.multiply(45, SECOND),
 		model: "claude-opus-5",
 		llmCalls: 2,
 		tools: ["read_file", "grep_repo", "run_tests"],
 	},
 	{
 		prompt: "print the key we generate for a retried charge",
-		idleBeforeMs: 30 * SECOND,
+		idleBeforeMs: Num.multiply(30, SECOND),
 		model: "claude-opus-5",
 		llmCalls: 1,
 		tools: ["read_file"],
 	},
 	{
 		prompt: "that key is derived from the attempt number — it shouldn't be",
-		idleBeforeMs: 55 * SECOND,
+		idleBeforeMs: Num.multiply(55, SECOND),
 		model: "claude-opus-5",
 		llmCalls: 2,
 		tools: ["write_file", "run_tests"],
 	},
 	{
 		prompt: "good. now check nothing else derives keys that way",
-		idleBeforeMs: 80 * SECOND,
+		idleBeforeMs: Num.multiply(80, SECOND),
 		model: "claude-opus-5",
 		llmCalls: 1,
 		tools: ["grep_repo", "grep_repo"],
 	},
 	{
 		prompt: "write it up in the PR description",
-		idleBeforeMs: 50 * SECOND,
+		idleBeforeMs: Num.multiply(50, SECOND),
 		model: "claude-haiku-4-5",
 		llmCalls: 1,
 		tools: ["git_diff"],
 	},
 	{
 		prompt: "just run the whole suite",
-		idleBeforeMs: 4 * MINUTE + 8 * SECOND,
+		idleBeforeMs: Num.sum(Num.multiply(4, MINUTE), Num.multiply(8, SECOND)),
 		model: "claude-opus-5",
 		llmCalls: 3,
 		tools: ["run_tests", "run_tests"],
@@ -166,19 +166,28 @@ function callAttributes(input: {
 	/** Tool this call dispatches, as a `tool_call` part of its output message. */
 	tool: string | undefined
 }) {
-	const history = 6_000 + input.turnIndex * 14_000 + input.callIndex * 2_500
-	const cacheRead = Math.round(history * 0.86)
+	const history = Num.sum(
+		Num.sum(6_000, Num.multiply(input.turnIndex, 14_000)),
+		Num.multiply(input.callIndex, 2_500),
+	)
+	const cacheRead = Num.round(Num.multiply(history, 0.86), 0)
 	const cacheWrite = input.callIndex === 0 ? 7_000 : 0
-	const reasoning = input.turnIndex % 3 === 0 ? 480 : 0
+	const reasoning = Num.remainder(input.turnIndex, 3) === 0 ? 480 : 0
 	return {
 		usageCacheReadInputTokens: cacheRead,
 		usageCacheCreationInputTokens: cacheWrite,
-		mapleInputTokens: Math.max(0, history - cacheRead - cacheWrite),
+		mapleInputTokens: Num.ReducerMax.combine(
+			0,
+			Num.subtract(Num.subtract(history, cacheRead), cacheWrite),
+		),
 		mapleCacheReadTokens: cacheRead,
 		mapleCacheWriteTokens: cacheWrite,
-		mapleOutputTokens: 900 + input.callIndex * 220 - reasoning,
+		mapleOutputTokens: Num.subtract(Num.sum(900, Num.multiply(input.callIndex, 220)), reasoning),
 		mapleReasoningTokens: reasoning,
-		mapleCost: 0.11 + input.turnIndex * 0.02 + input.callIndex * 0.04,
+		mapleCost: Num.sum(
+			Num.sum(0.11, Num.multiply(input.turnIndex, 0.02)),
+			Num.multiply(input.callIndex, 0.04),
+		),
 		...(input.failed ? { errorType: "context_length_exceeded" } : undefined),
 		...(input.prompt === undefined ? undefined : { inputMessages: userMessages(input.prompt) }),
 		...(input.failed
@@ -275,10 +284,13 @@ const VENDOR_ID = "claude_agent_sdk"
 
 export function buildAgentSessionFixture(): readonly AiSessionSpan[] {
 	const base = buildBaseTurns()
-	const baseEndMs = Math.max(...Arr.map(base, (span) => spanStartMs(span) + span.durationMs)) - T0
+	const baseEndMs = Num.subtract(
+		Num.ReducerMax.combineAll(Arr.map(base, (span) => Num.sum(spanStartMs(span), span.durationMs))),
+		T0,
+	)
 	return Arr.map(
-		[...base, ...buildTranscriptTurns(baseEndMs + 2 * MINUTE)].sort(
-			(a, b) => spanStartMs(a) - spanStartMs(b),
+		[...base, ...buildTranscriptTurns(Num.sum(baseEndMs, Num.multiply(2, MINUTE)))].sort((a, b) =>
+			Num.subtract(spanStartMs(a), spanStartMs(b)),
 		),
 		(span) => ({ ...span, vendorId: VENDOR_ID }),
 	)
@@ -341,24 +353,24 @@ function buildBaseTurns(): readonly AiSessionSpan[] {
 	let cursor = 0
 
 	Arr.forEach(TURNS, (plan, index) => {
-		cursor += plan.idleBeforeMs
-		const failing = index === TURNS.length - 1
+		cursor = Num.sum(cursor, plan.idleBeforeMs)
+		const failing = index === Num.decrement(TURNS.length)
 		const turnStart = cursor
 		const agentId = `agent-${index}`
 		let offset = 0
 
-		for (let call = 0; call < plan.llmCalls; call++) {
-			const failedCall = failing && call === plan.llmCalls - 1
+		for (let call = 0; call < plan.llmCalls; call = Num.increment(call)) {
+			const failedCall = failing && call === Num.decrement(plan.llmCalls)
 			spans.push(
 				llmSpan({
 					spanId: `${agentId}-llm-${call}`,
 					parentSpanId: agentId,
 					traceId: `trace-${index}`,
-					startMs: turnStart + offset,
-					durationMs: 4 * SECOND + call * SECOND,
+					startMs: Num.sum(turnStart, offset),
+					durationMs: Num.sum(Num.multiply(4, SECOND), Num.multiply(call, SECOND)),
 					spanName: `chat ${plan.model}`,
 					model: plan.model,
-					ttftSeconds: 0.9 + call * 0.2,
+					ttftSeconds: Num.sum(0.9, Num.multiply(call, 0.2)),
 					statusCode: failedCall ? "Error" : undefined,
 					statusMessage: failedCall ? CONTEXT_ERROR : undefined,
 					genAi: callAttributes({
@@ -372,7 +384,7 @@ function buildBaseTurns(): readonly AiSessionSpan[] {
 					}),
 				}),
 			)
-			offset += 5 * SECOND + call * SECOND
+			offset = Num.sum(offset, Num.sum(Num.multiply(5, SECOND), Num.multiply(call, SECOND)))
 
 			const tool = plan.tools[call]
 			if (tool !== undefined) {
@@ -384,8 +396,8 @@ function buildBaseTurns(): readonly AiSessionSpan[] {
 						spanId: `${agentId}-tool-${call}`,
 						parentSpanId: agentId,
 						traceId: `trace-${index}`,
-						startMs: turnStart + offset,
-						durationMs: tool === "run_tests" ? 9 * SECOND : 2 * SECOND,
+						startMs: Num.sum(turnStart, offset),
+						durationMs: tool === "run_tests" ? Num.multiply(9, SECOND) : Num.multiply(2, SECOND),
 						toolName: tool,
 						statusCode: failedTool ? "Error" : undefined,
 						statusMessage: failedTool ? "exit 1" : undefined,
@@ -398,7 +410,7 @@ function buildBaseTurns(): readonly AiSessionSpan[] {
 						},
 					}),
 				)
-				offset += (tool === "run_tests" ? 9 : 2) * SECOND + SECOND
+				offset = Num.sum(offset, Num.sum(Num.multiply(tool === "run_tests" ? 9 : 2, SECOND), SECOND))
 			}
 		}
 
@@ -410,12 +422,12 @@ function buildBaseTurns(): readonly AiSessionSpan[] {
 					spanId: `${agentId}-tool-extra-${extra}`,
 					parentSpanId: agentId,
 					traceId: `trace-${index}`,
-					startMs: turnStart + offset,
-					durationMs: tool === "run_tests" ? 7 * SECOND : 2 * SECOND,
+					startMs: Num.sum(turnStart, offset),
+					durationMs: tool === "run_tests" ? Num.multiply(7, SECOND) : Num.multiply(2, SECOND),
 					toolName: tool,
 				}),
 			)
-			offset += (tool === "run_tests" ? 7 : 2) * SECOND + SECOND
+			offset = Num.sum(offset, Num.sum(Num.multiply(tool === "run_tests" ? 7 : 2, SECOND), SECOND))
 		})
 
 		// The agent span last so it can span everything under it; the list is
@@ -442,7 +454,10 @@ function buildBaseTurns(): readonly AiSessionSpan[] {
 						spanId: `${agentId}-retry-${retry}`,
 						parentSpanId: agentId,
 						traceId: `trace-${index}`,
-						startMs: turnStart + 2 * SECOND + retry * SECOND,
+						startMs: Num.sum(
+							Num.sum(turnStart, Num.multiply(2, SECOND)),
+							Num.multiply(retry, SECOND),
+						),
 						durationMs: 400,
 						spanName: `chat ${plan.model}`,
 						model: plan.model,
@@ -454,7 +469,7 @@ function buildBaseTurns(): readonly AiSessionSpan[] {
 			}
 		}
 
-		cursor = turnStart + offset
+		cursor = Num.sum(turnStart, offset)
 	})
 
 	return spans
@@ -489,9 +504,9 @@ const INVESTIGATION_PROMPT =
 function p95Rows(): string {
 	const header = "t                     p95_ms    calls"
 	const rows = Array.from({ length: 62 }, (_, index) => {
-		const minute = Str.padStart(2, "0")(String(index % 60))
-		const p95 = index < 20 ? 410 + index * 2 : 1180 + index * 3
-		return `2026-08-25 14:${minute}:00${Str.padStart(11)(p95.toFixed(1))}${Str.padStart(9)(String(18_000 + index * 7))}`
+		const minute = Str.padStart(2, "0")(String(Num.remainder(index, 60)))
+		const p95 = index < 20 ? Num.sum(410, Num.multiply(index, 2)) : Num.sum(1180, Num.multiply(index, 3))
+		return `2026-08-25 14:${minute}:00${Str.padStart(11)(p95.toFixed(1))}${Str.padStart(9)(String(Num.sum(18_000, Num.multiply(index, 7))))}`
 	})
 	return Arr.join([header, ...rows], "\n")
 }
@@ -513,12 +528,12 @@ const TRUNCATED_STATEMENT_RESULT = {
 /** The gateway's buckets for a call that reported `input` prompt tokens, 80% of
  *  them read from cache, and `output` completion tokens including `reasoning`. */
 function usage(input: number, output: number, cost: number, reasoning = 0) {
-	const cacheRead = Math.round(input * 0.8)
+	const cacheRead = Num.round(Num.multiply(input, 0.8), 0)
 	return {
 		usageCacheReadInputTokens: cacheRead,
-		mapleInputTokens: input - cacheRead,
+		mapleInputTokens: Num.subtract(input, cacheRead),
 		mapleCacheReadTokens: cacheRead,
-		mapleOutputTokens: output - reasoning,
+		mapleOutputTokens: Num.subtract(output, reasoning),
 		mapleReasoningTokens: reasoning,
 		mapleCost: cost,
 	} satisfies AiSessionGenAiValues
@@ -531,10 +546,10 @@ function assistantText(content: string) {
 function buildTranscriptTurns(startMs: number): readonly AiSessionSpan[] {
 	return [
 		...richTurn(startMs),
-		...captureOffTurn(startMs + 3 * MINUTE),
-		...mixedCaptureTurn(startMs + 5 * MINUTE),
-		...jsonBodiesTurn(startMs + 6 * MINUTE),
-		...parallelTurns(startMs + 7 * MINUTE),
+		...captureOffTurn(Num.sum(startMs, Num.multiply(3, MINUTE))),
+		...mixedCaptureTurn(Num.sum(startMs, Num.multiply(5, MINUTE))),
+		...jsonBodiesTurn(Num.sum(startMs, Num.multiply(6, MINUTE))),
+		...parallelTurns(Num.sum(startMs, Num.multiply(7, MINUTE))),
 	]
 }
 
@@ -559,7 +574,7 @@ function jsonBodiesTurn(t: number): readonly AiSessionSpan[] {
 			spanId: "json-agent",
 			traceId: "trace-json",
 			startMs: t,
-			durationMs: 4 * SECOND,
+			durationMs: Num.multiply(4, SECOND),
 			agentName: "dunning-agent",
 			serviceName: "billing",
 		}),
@@ -567,7 +582,7 @@ function jsonBodiesTurn(t: number): readonly AiSessionSpan[] {
 			spanId: "json-l1",
 			parentSpanId: "json-agent",
 			traceId: "trace-json",
-			startMs: t + SECOND,
+			startMs: Num.sum(t, SECOND),
 			durationMs: 1_900,
 			spanName: "chat claude-haiku-4-5",
 			model: "claude-haiku-4-5",
@@ -604,7 +619,7 @@ function richTurn(t: number): readonly AiSessionSpan[] {
 			spanId: "inv-agent",
 			traceId: "trace-inv",
 			startMs: t,
-			durationMs: 64 * SECOND,
+			durationMs: Num.multiply(64, SECOND),
 			agentName: "planner-agent",
 		}),
 		llmSpan({
@@ -612,7 +627,7 @@ function richTurn(t: number): readonly AiSessionSpan[] {
 			parentSpanId: "inv-agent",
 			traceId: "trace-inv",
 			startMs: t,
-			durationMs: 3 * SECOND,
+			durationMs: Num.multiply(3, SECOND),
 			spanName: "chat claude-opus-5",
 			model: "claude-opus-5",
 			ttftSeconds: 0.78,
@@ -630,7 +645,7 @@ function richTurn(t: number): readonly AiSessionSpan[] {
 			spanId: "inv-t1",
 			parentSpanId: "inv-agent",
 			traceId: "trace-inv",
-			startMs: t + 3 * SECOND,
+			startMs: Num.sum(t, Num.multiply(3, SECOND)),
 			durationMs: 1_420,
 			serviceName: "warehouse-mcp",
 			toolName: "run_sql",
@@ -647,8 +662,8 @@ function richTurn(t: number): readonly AiSessionSpan[] {
 			spanId: "inv-l2",
 			parentSpanId: "inv-agent",
 			traceId: "trace-inv",
-			startMs: t + 5 * SECOND,
-			durationMs: 4 * SECOND,
+			startMs: Num.sum(t, Num.multiply(5, SECOND)),
+			durationMs: Num.multiply(4, SECOND),
 			spanName: "chat claude-opus-5",
 			model: "claude-opus-5",
 			ttftSeconds: 0.91,
@@ -683,16 +698,16 @@ function richTurn(t: number): readonly AiSessionSpan[] {
 			spanId: "db-agent",
 			parentSpanId: "inv-agent",
 			traceId: "trace-db",
-			startMs: t + 10 * SECOND,
-			durationMs: 41 * SECOND,
+			startMs: Num.sum(t, Num.multiply(10, SECOND)),
+			durationMs: Num.multiply(41, SECOND),
 			agentName: "db-lane",
 		}),
 		llmSpan({
 			spanId: "db-l1",
 			parentSpanId: "db-agent",
 			traceId: "trace-db",
-			startMs: t + 11 * SECOND,
-			durationMs: 2 * SECOND,
+			startMs: Num.sum(t, Num.multiply(11, SECOND)),
+			durationMs: Num.multiply(2, SECOND),
 			spanName: "chat claude-haiku-4-5",
 			model: "claude-haiku-4-5",
 			ttftSeconds: 0.34,
@@ -708,7 +723,7 @@ function richTurn(t: number): readonly AiSessionSpan[] {
 			spanId: "db-t1",
 			parentSpanId: "db-agent",
 			traceId: "trace-db",
-			startMs: t + 14 * SECOND,
+			startMs: Num.sum(t, Num.multiply(14, SECOND)),
 			durationMs: 6_800,
 			serviceName: "warehouse-mcp",
 			toolName: "run_sql",
@@ -725,8 +740,8 @@ function richTurn(t: number): readonly AiSessionSpan[] {
 			spanId: "db-task",
 			parentSpanId: "db-agent",
 			traceId: "trace-db",
-			startMs: t + 22 * SECOND,
-			durationMs: 12 * SECOND,
+			startMs: Num.sum(t, Num.multiply(22, SECOND)),
+			durationMs: Num.multiply(12, SECOND),
 			toolName: "task",
 			genAi: { toolCallId: "toolu_01Task", toolCallArguments: { agent: "sql-verifier" } },
 		}),
@@ -734,7 +749,7 @@ function richTurn(t: number): readonly AiSessionSpan[] {
 			spanId: "sub-agent",
 			parentSpanId: "db-task",
 			traceId: "trace-db",
-			startMs: t + 22 * SECOND,
+			startMs: Num.sum(t, Num.multiply(22, SECOND)),
 			durationMs: 11_900,
 			agentName: "sql-verifier",
 		}),
@@ -742,7 +757,7 @@ function richTurn(t: number): readonly AiSessionSpan[] {
 			spanId: "sub-l1",
 			parentSpanId: "sub-agent",
 			traceId: "trace-db",
-			startMs: t + 23 * SECOND,
+			startMs: Num.sum(t, Num.multiply(23, SECOND)),
 			durationMs: 1_500,
 			spanName: "chat claude-haiku-4-5",
 			model: "claude-haiku-4-5",
@@ -761,7 +776,7 @@ function richTurn(t: number): readonly AiSessionSpan[] {
 			spanId: "sub-t1",
 			parentSpanId: "sub-agent",
 			traceId: "trace-db",
-			startMs: t + 25 * SECOND,
+			startMs: Num.sum(t, Num.multiply(25, SECOND)),
 			durationMs: 2_710,
 			serviceName: "warehouse-mcp",
 			toolName: "run_sql",
@@ -774,7 +789,7 @@ function richTurn(t: number): readonly AiSessionSpan[] {
 			spanId: "sub-l2",
 			parentSpanId: "sub-agent",
 			traceId: "trace-db",
-			startMs: t + 29 * SECOND,
+			startMs: Num.sum(t, Num.multiply(29, SECOND)),
 			durationMs: 1_200,
 			spanName: "chat claude-haiku-4-5",
 			model: "claude-haiku-4-5",
@@ -804,16 +819,16 @@ function richTurn(t: number): readonly AiSessionSpan[] {
 			spanId: "tr-agent",
 			parentSpanId: "inv-agent",
 			traceId: "trace-tr",
-			startMs: t + 10_500,
-			durationMs: 40 * SECOND,
+			startMs: Num.sum(t, 10_500),
+			durationMs: Num.multiply(40, SECOND),
 			agentName: "trace-lane",
 		}),
 		llmSpan({
 			spanId: "tr-l1",
 			parentSpanId: "tr-agent",
 			traceId: "trace-tr",
-			startMs: t + 11_500,
-			durationMs: 2 * SECOND,
+			startMs: Num.sum(t, 11_500),
+			durationMs: Num.multiply(2, SECOND),
 			spanName: "chat claude-haiku-4-5",
 			model: "claude-haiku-4-5",
 			ttftSeconds: 0.3,
@@ -830,7 +845,7 @@ function richTurn(t: number): readonly AiSessionSpan[] {
 			spanId: "tr-t1",
 			parentSpanId: "tr-agent",
 			traceId: "trace-tr",
-			startMs: t + 14 * SECOND,
+			startMs: Num.sum(t, Num.multiply(14, SECOND)),
 			durationMs: 3_060,
 			serviceName: "maple-mcp",
 			toolName: "inspect_trace",
@@ -848,8 +863,8 @@ function richTurn(t: number): readonly AiSessionSpan[] {
 			spanId: "inv-l3",
 			parentSpanId: "inv-agent",
 			traceId: "trace-inv",
-			startMs: t + 55 * SECOND,
-			durationMs: 6 * SECOND,
+			startMs: Num.sum(t, Num.multiply(55, SECOND)),
+			durationMs: Num.multiply(6, SECOND),
 			spanName: "chat claude-opus-5",
 			model: "claude-opus-5",
 			ttftSeconds: 1.02,
@@ -886,7 +901,7 @@ function captureOffTurn(t: number): readonly AiSessionSpan[] {
 			spanId: "cap-agent",
 			traceId: "trace-cap",
 			startMs: t,
-			durationMs: 28 * SECOND,
+			durationMs: Num.multiply(28, SECOND),
 			agentName: "reindex-agent",
 			serviceName: "search-index",
 		}),
@@ -894,7 +909,7 @@ function captureOffTurn(t: number): readonly AiSessionSpan[] {
 			spanId: "cap-l1",
 			parentSpanId: "cap-agent",
 			traceId: "trace-cap",
-			startMs: t + SECOND,
+			startMs: Num.sum(t, SECOND),
 			durationMs: 2_140,
 			spanName: "chat gpt-5",
 			model: "gpt-5",
@@ -906,7 +921,7 @@ function captureOffTurn(t: number): readonly AiSessionSpan[] {
 			spanId: "cap-t1",
 			parentSpanId: "cap-agent",
 			traceId: "trace-cap",
-			startMs: t + 4 * SECOND,
+			startMs: Num.sum(t, Num.multiply(4, SECOND)),
 			durationMs: 420,
 			serviceName: "search-index-mcp",
 			toolName: "list_shards",
@@ -915,7 +930,7 @@ function captureOffTurn(t: number): readonly AiSessionSpan[] {
 			spanId: "cap-t2",
 			parentSpanId: "cap-agent",
 			traceId: "trace-cap",
-			startMs: t + 6 * SECOND,
+			startMs: Num.sum(t, Num.multiply(6, SECOND)),
 			durationMs: 9_020,
 			serviceName: "search-index-mcp",
 			toolName: "reindex_shard",
@@ -927,7 +942,7 @@ function captureOffTurn(t: number): readonly AiSessionSpan[] {
 			spanId: "cap-l2",
 			parentSpanId: "cap-agent",
 			traceId: "trace-cap",
-			startMs: t + 18 * SECOND,
+			startMs: Num.sum(t, Num.multiply(18, SECOND)),
 			durationMs: 3_100,
 			spanName: "chat gpt-5",
 			model: "gpt-5",
@@ -946,7 +961,7 @@ function mixedCaptureTurn(t: number): readonly AiSessionSpan[] {
 			spanId: "mix-agent",
 			traceId: "trace-mix",
 			startMs: t,
-			durationMs: 20 * SECOND,
+			durationMs: Num.multiply(20, SECOND),
 			agentName: "reindex-agent",
 			serviceName: "search-index",
 		}),
@@ -976,7 +991,7 @@ function mixedCaptureTurn(t: number): readonly AiSessionSpan[] {
 			spanId: "mix-l2",
 			parentSpanId: "mix-agent",
 			traceId: "trace-mix",
-			startMs: t + 8 * SECOND,
+			startMs: Num.sum(t, Num.multiply(8, SECOND)),
 			durationMs: 1_620,
 			spanName: "chat gpt-5-mini",
 			model: "gpt-5-mini",
@@ -1003,7 +1018,7 @@ function mixedCaptureTurn(t: number): readonly AiSessionSpan[] {
 			spanId: "mix-t1",
 			parentSpanId: "mix-agent",
 			traceId: "trace-mix",
-			startMs: t + 11 * SECOND,
+			startMs: Num.sum(t, Num.multiply(11, SECOND)),
 			durationMs: 280,
 			serviceName: "search-service",
 			toolName: "fetch_shard_progress",
@@ -1012,7 +1027,7 @@ function mixedCaptureTurn(t: number): readonly AiSessionSpan[] {
 			spanId: "mix-l3",
 			parentSpanId: "mix-agent",
 			traceId: "trace-mix",
-			startMs: t + 14 * SECOND,
+			startMs: Num.sum(t, Num.multiply(14, SECOND)),
 			durationMs: 3_100,
 			spanName: "chat claude-sonnet-5",
 			model: "claude-sonnet-5",
@@ -1057,7 +1072,7 @@ function parallelTurns(t: number): readonly AiSessionSpan[] {
 			spanId: "fan-agent",
 			traceId: "trace-fan",
 			startMs: t,
-			durationMs: 46 * SECOND,
+			durationMs: Num.multiply(46, SECOND),
 			agentName: "release-triage",
 		}),
 		llmSpan({
@@ -1065,7 +1080,7 @@ function parallelTurns(t: number): readonly AiSessionSpan[] {
 			parentSpanId: "fan-agent",
 			traceId: "trace-fan",
 			startMs: t,
-			durationMs: 3 * SECOND,
+			durationMs: Num.multiply(3, SECOND),
 			spanName: "chat claude-opus-5",
 			model: "claude-opus-5",
 			ttftSeconds: 0.71,
@@ -1084,7 +1099,7 @@ function parallelTurns(t: number): readonly AiSessionSpan[] {
 			spanId: "fan-t1",
 			parentSpanId: "fan-agent",
 			traceId: "trace-fan",
-			startMs: t + 4 * SECOND,
+			startMs: Num.sum(t, Num.multiply(4, SECOND)),
 			durationMs: 380,
 			serviceName: "agent-dispatch",
 			toolName: "dispatch_agent",
@@ -1098,7 +1113,7 @@ function parallelTurns(t: number): readonly AiSessionSpan[] {
 			spanId: "fan-t2",
 			parentSpanId: "fan-agent",
 			traceId: "trace-fan",
-			startMs: t + 4_600,
+			startMs: Num.sum(t, 4_600),
 			durationMs: 340,
 			serviceName: "agent-dispatch",
 			toolName: "dispatch_agent",
@@ -1113,8 +1128,8 @@ function parallelTurns(t: number): readonly AiSessionSpan[] {
 		agentSpan({
 			spanId: "log-agent",
 			traceId: "trace-log",
-			startMs: t + 6 * SECOND,
-			durationMs: 22 * SECOND,
+			startMs: Num.sum(t, Num.multiply(6, SECOND)),
+			durationMs: Num.multiply(22, SECOND),
 			agentName: "log-lane",
 			serviceName: "log-worker",
 		}),
@@ -1122,8 +1137,8 @@ function parallelTurns(t: number): readonly AiSessionSpan[] {
 			spanId: "log-l1",
 			parentSpanId: "log-agent",
 			traceId: "trace-log",
-			startMs: t + 6_500,
-			durationMs: 2 * SECOND,
+			startMs: Num.sum(t, 6_500),
+			durationMs: Num.multiply(2, SECOND),
 			spanName: "chat claude-haiku-4-5",
 			model: "claude-haiku-4-5",
 			ttftSeconds: 0.31,
@@ -1140,8 +1155,8 @@ function parallelTurns(t: number): readonly AiSessionSpan[] {
 			spanId: "log-t1",
 			parentSpanId: "log-agent",
 			traceId: "trace-log",
-			startMs: t + 9 * SECOND,
-			durationMs: 6 * SECOND,
+			startMs: Num.sum(t, Num.multiply(9, SECOND)),
+			durationMs: Num.multiply(6, SECOND),
 			serviceName: "maple-mcp",
 			toolName: "search_logs",
 			genAi: {
@@ -1160,8 +1175,8 @@ function parallelTurns(t: number): readonly AiSessionSpan[] {
 			spanId: "log-l2",
 			parentSpanId: "log-agent",
 			traceId: "trace-log",
-			startMs: t + 16 * SECOND,
-			durationMs: 2 * SECOND,
+			startMs: Num.sum(t, Num.multiply(16, SECOND)),
+			durationMs: Num.multiply(2, SECOND),
 			spanName: "chat claude-haiku-4-5",
 			model: "claude-haiku-4-5",
 			ttftSeconds: 0.28,
@@ -1179,8 +1194,8 @@ function parallelTurns(t: number): readonly AiSessionSpan[] {
 		agentSpan({
 			spanId: "met-agent",
 			traceId: "trace-met",
-			startMs: t + 17 * SECOND,
-			durationMs: 20 * SECOND,
+			startMs: Num.sum(t, Num.multiply(17, SECOND)),
+			durationMs: Num.multiply(20, SECOND),
 			agentName: "metric-lane",
 			serviceName: "metric-worker",
 		}),
@@ -1188,8 +1203,8 @@ function parallelTurns(t: number): readonly AiSessionSpan[] {
 			spanId: "met-l1",
 			parentSpanId: "met-agent",
 			traceId: "trace-met",
-			startMs: t + 17_500,
-			durationMs: 2 * SECOND,
+			startMs: Num.sum(t, 17_500),
+			durationMs: Num.multiply(2, SECOND),
 			spanName: "chat claude-haiku-4-5",
 			model: "claude-haiku-4-5",
 			ttftSeconds: 0.33,
@@ -1206,8 +1221,8 @@ function parallelTurns(t: number): readonly AiSessionSpan[] {
 			spanId: "met-t1",
 			parentSpanId: "met-agent",
 			traceId: "trace-met",
-			startMs: t + 21 * SECOND,
-			durationMs: 7 * SECOND,
+			startMs: Num.sum(t, Num.multiply(21, SECOND)),
+			durationMs: Num.multiply(7, SECOND),
 			serviceName: "maple-mcp",
 			toolName: "query_data",
 			genAi: {
@@ -1225,7 +1240,7 @@ function parallelTurns(t: number): readonly AiSessionSpan[] {
 			spanId: "met-l2",
 			parentSpanId: "met-agent",
 			traceId: "trace-met",
-			startMs: t + 30 * SECOND,
+			startMs: Num.sum(t, Num.multiply(30, SECOND)),
 			durationMs: 2_400,
 			spanName: "chat claude-haiku-4-5",
 			model: "claude-haiku-4-5",

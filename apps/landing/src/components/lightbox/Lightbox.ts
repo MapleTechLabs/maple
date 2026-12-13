@@ -6,7 +6,17 @@ import { FocusGuard } from "@maple/views/kit/presence"
 import { styleText } from "@maple/views/kit/style-text"
 import { lockBodyScroll, markOutside, trapFocus } from "@maple/views/kit/overlay/portal"
 import { SR_ONLY_STYLE } from "@maple/views/kit/overlay/transition.helpers"
-import { Array as Arr, Effect, Option, Queue, Result, Schema, Stream, String as Str } from "effect"
+import {
+	Number as Num,
+	Array as Arr,
+	Effect,
+	Option,
+	Queue,
+	Result,
+	Schema,
+	Stream,
+	String as Str,
+} from "effect"
 import { makeIsland } from "../../effect-island/island"
 import { captureLandingError, trackLanding } from "../../lib/telemetry"
 import { PART } from "./parts"
@@ -556,14 +566,14 @@ type Step = Readonly<{
 
 const close = (model: Model): Step => {
 	if (!model.isOpen) return { model }
-	const closes = model.closes + 1
+	const closes = Num.increment(model.closes)
 	return { model: { ...model, isOpen: false, closes }, commands: [AwaitClosed.make({ closes })] }
 }
 
 /** The full-size files of the open slide and its mounted neighbours that are not in yet. */
 const decodeAround = (items: ReadonlyArray<Item>, index: number, decoded: ReadonlyArray<string>) =>
 	Arr.filterMap(items, (item, at) =>
-		Math.abs(at - index) <= PRELOAD &&
+		Math.abs(Num.subtract(at, index)) <= PRELOAD &&
 		item.kind === "image" &&
 		item.src !== item.preview &&
 		!decoded.includes(item.src)
@@ -574,15 +584,20 @@ const decodeAround = (items: ReadonlyArray<Item>, index: number, decoded: Readon
 const hasThumbnails = (model: Model): boolean => model.items.length >= THUMBNAILS_FROM
 
 const goTo = (model: Model, index: number): Step => {
-	const target = Math.min(model.items.length - 1, Math.max(0, index))
+	const target = Num.ReducerMin.combine(Num.decrement(model.items.length), Num.ReducerMax.combine(0, index))
 	return target === model.index ? { model } : { model, commands: [GoToSlide.make({ index: target })] }
 }
 
 /** Arrows turn the page at rest and move the view over a zoomed shot. */
 const arrow = (model: Model, dx: number, dy: number): Step =>
 	model.isZoomed
-		? { model, commands: [PanMedia.make({ dx: dx * KEY_PAN_PX, dy: dy * KEY_PAN_PX })] }
-		: goTo(model, model.index + dx + dy)
+		? {
+				model,
+				commands: [
+					PanMedia.make({ dx: Num.multiply(dx, KEY_PAN_PX), dy: Num.multiply(dy, KEY_PAN_PX) }),
+				],
+			}
+		: goTo(model, Num.sum(Num.sum(model.index, dx), dy))
 
 const pressedKey = (model: Model, key: ViewerKey): Step => {
 	switch (key) {
@@ -599,7 +614,7 @@ const pressedKey = (model: Model, key: ViewerKey): Step => {
 		case "Home":
 			return goTo(model, 0)
 		case "End":
-			return goTo(model, model.items.length - 1)
+			return goTo(model, Num.decrement(model.items.length))
 		case "+":
 		case "=":
 			return { model, commands: [StepZoom.make({ step: "in" })] }
@@ -651,8 +666,8 @@ const step = (model: Model, message: Message): Step =>
 		ClickedThumbnail: ({ index }) => goTo(model, index),
 		ChangedZoom: ({ isZoomed, canZoomIn }) => ({ model: { ...model, isZoomed, canZoomIn } }),
 		PressedKey: ({ key }) => (model.isOpen ? pressedKey(model, key) : { model }),
-		ClickedPrevious: () => goTo(model, model.index - 1),
-		ClickedNext: () => goTo(model, model.index + 1),
+		ClickedPrevious: () => goTo(model, Num.decrement(model.index)),
+		ClickedNext: () => goTo(model, Num.increment(model.index)),
 		ClickedZoomIn: () => ({ model, commands: [StepZoom.make({ step: "in" })] }),
 		ClickedZoomOut: () => ({ model, commands: [StepZoom.make({ step: "out" })] }),
 		ClickedClose: () => close(model),
@@ -762,12 +777,12 @@ const slide = (h: H, model: Model, item: Item, index: number) => {
 			class: "lightbox__slide",
 			role: "group",
 			"aria-roledescription": "slide",
-			"aria-label": `${index + 1} of ${model.items.length}`,
+			"aria-label": `${Num.increment(index)} of ${model.items.length}`,
 			"data-active": isActive ? "" : undefined,
 			"aria-hidden": isActive ? undefined : "true",
 		})
 		.children(
-			Math.abs(index - model.index) <= PRELOAD &&
+			Math.abs(Num.subtract(index, model.index)) <= PRELOAD &&
 				h.div
 					.attrs({ "data-lightbox-zoom": "", class: "lightbox__zoom" })
 					.children(media(h, model, item, isActive)),
@@ -786,7 +801,7 @@ const thumbnails = (h: H, model: Model) =>
 					type: "button",
 					class: "lightbox__thumbnail",
 					"data-lightbox-thumbnail": String(index),
-					"aria-label": `Show screenshot ${index + 1}: ${item.alt}`,
+					"aria-label": `Show screenshot ${Num.increment(index)}: ${item.alt}`,
 					tabindex: "-1",
 					"aria-current": index === model.index ? "true" : undefined,
 					"data-active": index === model.index ? "" : undefined,
@@ -802,7 +817,7 @@ const thumbnails = (h: H, model: Model) =>
 /** What a screen reader hears on each slide: the shot's description, not just its number. */
 const announcement = (model: Model, item: Item | undefined): string => {
 	if (item === undefined) return ""
-	const position = model.items.length > 1 ? `${model.index + 1} of ${model.items.length}. ` : ""
+	const position = model.items.length > 1 ? `${Num.increment(model.index)} of ${model.items.length}. ` : ""
 	return `${position}${item.alt}${item.caption === "" ? "" : `. ${item.caption}`}`
 }
 
@@ -857,7 +872,7 @@ const viewer = (h: H, model: Model): Content => {
 								class: "lightbox__counter",
 								"aria-hidden": "true",
 							})
-							.children(isGallery && `${model.index + 1} / ${count}`),
+							.children(isGallery && `${Num.increment(model.index)} / ${count}`),
 						h.div.class("lightbox__controls").children(
 							control(h, {
 								label: "Zoom out",
@@ -892,7 +907,7 @@ const viewer = (h: H, model: Model): Content => {
 							label: "Next screenshot",
 							d: GLYPH.next,
 							message: LightboxMessage.ClickedNext(),
-							isDisabled: model.index === count - 1,
+							isDisabled: model.index === Num.decrement(count),
 							isPointerOnly: true,
 							className: "lightbox__step lightbox__step--next lightbox__chrome",
 						}),

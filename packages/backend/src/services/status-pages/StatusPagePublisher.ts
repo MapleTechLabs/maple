@@ -3,7 +3,7 @@ import { StatusPageCleanups, StatusPageCustomDomains, StatusPages } from "@maple
 import type { StatusPageCleanupRow } from "@maple/db/tables"
 import type { StatusPageId } from "@maple/primitives"
 import { statusPageAddress } from "@maple/domain/status-page"
-import { Clock, Context, Effect, Layer, Schema, Array as Arr, String as Str } from "effect"
+import { Number as Num, Clock, Context, Effect, Layer, Schema, Array as Arr, String as Str } from "effect"
 import { Database } from "@maple/backend/platform/DatabaseLive"
 import { makeDbExecute, makePersistenceErrorMapper } from "@maple/backend/platform/db-execute"
 import { CloudflareCustomHostnames, type CustomHostnamesApiError } from "./CloudflareCustomHostnames"
@@ -13,7 +13,7 @@ import { StatusPageSnapshotBuilder } from "./StatusPageSnapshotBuilder"
 import { StatusPageStore, StatusPageStoreError } from "./StatusPageStore"
 
 /** Pages published longer ago than this are republished so bars and freshness roll. */
-export const STATUS_PAGE_REPUBLISH_AFTER_MS = 15 * 60_000
+export const STATUS_PAGE_REPUBLISH_AFTER_MS = Num.multiply(15, 60_000)
 /** Pages one sweep publishes at most; the rest wait for the next minute. */
 export const STATUS_PAGE_SWEEP_BATCH = 100
 /** Edge cleanups one sweep drains at most, oldest first. */
@@ -422,7 +422,7 @@ export class StatusPagePublisher extends Context.Service<StatusPagePublisher, St
 
 			const sweep = Effect.fn("StatusPagePublisher.sweep")(function* (nowMs: number) {
 				const cleanups = yield* drainCleanups
-				const staleBefore = nowMs - STATUS_PAGE_REPUBLISH_AFTER_MS
+				const staleBefore = Num.subtract(nowMs, STATUS_PAGE_REPUBLISH_AFTER_MS)
 				// Longest-waiting attempt first (never-attempted before all), so failing pages can't starve the rest.
 				const due = yield* dbExecute((db) =>
 					db.run(

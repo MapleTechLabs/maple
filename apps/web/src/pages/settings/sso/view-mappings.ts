@@ -9,7 +9,7 @@ import { DividedList, Strip } from "@maple/views/kit/Rule"
 import type { SelectEntry } from "@maple/views/kit/Select"
 import { HStack } from "@maple/views/kit/Stack"
 import { Typography } from "@maple/views/kit/Typography"
-import { Array as Arr, Option } from "effect"
+import { Number as Num, Array as Arr, Option } from "effect"
 import { SectionNote, SettingsSection } from "../../../kit/SettingsSection"
 import {
 	canManageSso,
@@ -71,13 +71,13 @@ type RowInputs = Readonly<{
 
 const MappingRow = (ctx: SsoCtx, h: H, { document, row, index, count, isEditable }: RowInputs) => {
 	// Names each row's buttons, so a screen reader can tell the rows apart.
-	const rowName = row.groupId === "" ? `row ${index + 1}` : groupLabel(document, row.groupId)
+	const rowName = row.groupId === "" ? `row ${Num.increment(index)}` : groupLabel(document, row.groupId)
 	const isDisabled = !isEditable || isBusy(ctx.model)
 	return h.li.key(row.key).children(
 		// Wraps on narrow screens: the group picker keeps 12rem, role and buttons drop below it.
 		HStack(h, { gap: "2", wrap: true, className: "px-4 py-2.5" }).children(
 			Typography(h, { size: "xs", tone: "muted", numeric: true, className: "w-5 shrink-0" }).children(
-				String(index + 1),
+				String(Num.increment(index)),
 			),
 			h.div.class("min-w-48 flex-1").children(
 				SelectControl(h, {
@@ -85,7 +85,7 @@ const MappingRow = (ctx: SsoCtx, h: H, { document, row, index, count, isEditable
 					value: row.groupId,
 					label: groupLabel(document, row.groupId),
 					entries: groupEntries(document, row),
-					ariaLabel: `Group for mapping ${index + 1}`,
+					ariaLabel: `Group for mapping ${Num.increment(index)}`,
 					isDisabled,
 					onChange: (value) => Msg.PickedMappingGroup({ key: row.key, value }),
 				}),
@@ -96,7 +96,7 @@ const MappingRow = (ctx: SsoCtx, h: H, { document, row, index, count, isEditable
 					value: row.role,
 					label: ROLE_LABELS[row.role],
 					entries: ROLE_ENTRIES,
-					ariaLabel: `Role for mapping ${index + 1}`,
+					ariaLabel: `Role for mapping ${Num.increment(index)}`,
 					isDisabled,
 					onChange: (value) => Msg.PickedMappingRole({ key: row.key, value }),
 				}),
@@ -112,7 +112,7 @@ const MappingRow = (ctx: SsoCtx, h: H, { document, row, index, count, isEditable
 						},
 						{
 							label: `Move ${rowName} down`,
-							isOff: index === count - 1,
+							isOff: index === Num.decrement(count),
 							message: Msg.ClickedMoveMapping({ key: row.key, by: 1 }),
 							glyph: "ArrowDownIcon" as const,
 						},

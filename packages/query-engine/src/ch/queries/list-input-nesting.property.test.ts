@@ -2,7 +2,7 @@
 // `.or()` / `.and()` once per list item nests one level per item and reaches it at a few hundred,
 // so a list input must never make the SQL deeper. Fixtures use one or two items and cannot see it.
 import { describe, expect, it } from "@effect/vitest"
-import { Schema, Array as Arr } from "effect"
+import { Number as Num, Schema, Array as Arr } from "effect"
 import { compileUnsafe } from "@maple-dev/effect-orm/clickhouse"
 import { ciActorStatsQuery } from "./ci-runs"
 import { logsCountQuery } from "./logs"
@@ -19,7 +19,7 @@ const nestingDepth = (sql: string): number => {
 		const char = sql[i]
 		if (char === "\\" && quoted) i++
 		else if (char === "'") quoted = !quoted
-		else if (!quoted && char === "(") deepest = Math.max(deepest, ++depth)
+		else if (!quoted && char === "(") deepest = Num.ReducerMax.combine(deepest, ++depth)
 		else if (!quoted && char === ")") depth--
 	}
 	return deepest

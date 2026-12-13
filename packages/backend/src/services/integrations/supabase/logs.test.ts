@@ -1,6 +1,16 @@
 import { assert, describe, it } from "@effect/vitest"
 import { nth } from "@maple/backend/testing/nth"
-import { Effect, Schema, Tracer, Array as Arr, Record as Rec, String as Str, Option, Order } from "effect"
+import {
+	DateTime,
+	Effect,
+	Schema,
+	Tracer,
+	Array as Arr,
+	Record as Rec,
+	String as Str,
+	Option,
+	Order,
+} from "effect"
 // A live logs response (2026-10-21) with the project ref, client IPs, geo, ISP and JWT signature
 // fields replaced by placeholders (documentation IPs, "Example City", AS64500).
 import sample from "./__fixtures__/supabase-logs-sample.json" with { type: "json" }
@@ -221,7 +231,7 @@ describe("advanceWatermark", () => {
 		decodeLogRows(
 			Arr.map(ms, (at, index) => ({
 				id: `r-${Str.padStart(4, "0")(String(index))}`,
-				timestamp: Str.replace("Z", "000")(new Date(at).toISOString()),
+				timestamp: Str.replace("Z", "000")(DateTime.formatIso(DateTime.makeUnsafe(at))),
 				source: "auth_logs",
 				event_message: "",
 			})),

@@ -18,6 +18,8 @@ import {
 import { OrgMembershipService } from "@maple/backend/services/auth/OrgMembershipService"
 import { ChatAlertPoster } from "./ChatAlertPoster"
 import {
+	Number as Num,
+	DateTime,
 	Cause,
 	Clock,
 	ConfigProvider,
@@ -120,7 +122,10 @@ export const tracesRow = (overrides: Record<string, unknown> = {}): Record<strin
 	return {
 		// At the test clock, not a fixed calendar date: the evaluation window ends
 		// at "now", so a bucket outside it reduces to no data and nothing fires.
-		bucket: Str.slice(0, 19)(Str.replace("T", " ")(new Date(DEFAULT_CLOCK_EPOCH_MS).toISOString())),
+		bucket: Str.slice(
+			0,
+			19,
+		)(Str.replace("T", " ")(DateTime.formatIso(DateTime.makeUnsafe(DEFAULT_CLOCK_EPOCH_MS)))),
 		groupName: "all",
 		count: 0,
 		spanCount: count,
@@ -554,7 +559,11 @@ export const createErrorRateRule = (
 export const makeUuidSequence = (...values: string[]): Pick<AlertRuntimeApi, "makeUuid"> => {
 	let index = 0
 	return {
-		makeUuid: () => values[index++] ?? `00000000-0000-4000-8000-${Str.padStart(12, "0")(String(index))}`,
+		makeUuid: () => {
+			const value = values[index]
+			index = Num.increment(index)
+			return value ?? `00000000-0000-4000-8000-${Str.padStart(12, "0")(String(index))}`
+		},
 	}
 }
 
@@ -615,10 +624,10 @@ export const insertDeliveryEventRow = async (
 			row.eventType,
 			row.attemptNumber,
 			row.status,
-			new Date(row.scheduledAt),
+			DateTime.toDateUtc(DateTime.makeUnsafe(row.scheduledAt)),
 			row.payloadJson,
-			new Date(row.createdAt ?? row.scheduledAt),
-			new Date(row.updatedAt ?? row.scheduledAt),
+			DateTime.toDateUtc(DateTime.makeUnsafe(row.createdAt ?? row.scheduledAt)),
+			DateTime.toDateUtc(DateTime.makeUnsafe(row.updatedAt ?? row.scheduledAt)),
 		],
 	)
 }

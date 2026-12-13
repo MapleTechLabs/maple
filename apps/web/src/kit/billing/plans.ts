@@ -73,7 +73,7 @@ export function planDisplayName(
 			onSome: (plan) => sentenceCasePlanName(plan.name),
 			onNone: () => {
 				const spaced = Str.trim(Str.replace(/[_-]+/g, " ")(planId))
-				return Str.toUpperCase(Str.slice(0, 1)(spaced)) + Str.slice(1)(spaced)
+				return `${Str.toUpperCase(Str.slice(0, 1)(spaced))}${Str.slice(1)(spaced)}`
 			},
 		},
 	)

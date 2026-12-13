@@ -1,5 +1,5 @@
 import { DevicesResponse } from "@maple/domain/http"
-import { Array as Arr, Order, Schema } from "effect"
+import { Number as Num, Array as Arr, Order, Schema } from "effect"
 
 // Device findings for `/security/devices`: a Premium Fleet server of 240 devices, the same server on
 // Fleet Free (no scores), the source states before and around a sync, and a second Fleet server.
@@ -48,7 +48,7 @@ const hosts = (count: number, offset = 0, origin: Origin = ACME) =>
 	Arr.map(
 		Arr.take(Arr.appendAll(Arr.drop(HOSTS, offset), Arr.take(HOSTS, offset)), count),
 		([name, platform], index) => {
-			const id = String(100 + offset * 13 + index)
+			const id = String(Num.sum(Num.sum(100, Num.multiply(offset, 13)), index))
 			return { id, name, platform, url: `${origin.base}/hosts/${id}` }
 		},
 	)
@@ -59,7 +59,7 @@ const source = (nowMs: number, overrides: Partial<Source> = {}): Source => ({
 	label: "Acme",
 	url: BASE,
 	deviceCount: 240,
-	syncedAt: nowMs - 4 * 60_000,
+	syncedAt: Num.subtract(nowMs, Num.multiply(4, 60_000)),
 	error: null,
 	authFailed: false,
 	vulnerabilitiesUrl: `${BASE}/software/vulnerabilities`,
@@ -90,8 +90,8 @@ const policies = (nowMs: number): Encoded["policies"] => [
 		failingDeviceCount: 7,
 		passingDeviceCount: 229,
 		failingDevices: hosts(7),
-		countedAt: nowMs - 30 * 60_000,
-		firstSeenAt: nowMs - 6 * 86_400_000,
+		countedAt: Num.subtract(nowMs, Num.multiply(30, 60_000)),
+		firstSeenAt: Num.subtract(nowMs, Num.multiply(6, 86_400_000)),
 		url: `${BASE}/policies/12`,
 	},
 	{
@@ -106,8 +106,8 @@ const policies = (nowMs: number): Encoded["policies"] => [
 		failingDeviceCount: 31,
 		passingDeviceCount: 209,
 		failingDevices: hosts(12, 2),
-		countedAt: nowMs - 30 * 60_000,
-		firstSeenAt: nowMs - 20 * 86_400_000,
+		countedAt: Num.subtract(nowMs, Num.multiply(30, 60_000)),
+		firstSeenAt: Num.subtract(nowMs, Num.multiply(20, 86_400_000)),
 		url: `${BASE}/policies/4`,
 	},
 	{
@@ -122,8 +122,8 @@ const policies = (nowMs: number): Encoded["policies"] => [
 		failingDeviceCount: 4,
 		passingDeviceCount: 182,
 		failingDevices: hosts(4, 5),
-		countedAt: nowMs - 30 * 60_000,
-		firstSeenAt: nowMs - 2 * 86_400_000,
+		countedAt: Num.subtract(nowMs, Num.multiply(30, 60_000)),
+		firstSeenAt: Num.subtract(nowMs, Num.multiply(2, 86_400_000)),
 		url: `${BASE}/policies/9`,
 	},
 	{
@@ -138,8 +138,8 @@ const policies = (nowMs: number): Encoded["policies"] => [
 		failingDeviceCount: 2,
 		passingDeviceCount: 52,
 		failingDevices: hosts(2, 4),
-		countedAt: nowMs - 30 * 60_000,
-		firstSeenAt: nowMs - 86_400_000,
+		countedAt: Num.subtract(nowMs, Num.multiply(30, 60_000)),
+		firstSeenAt: Num.subtract(nowMs, 86_400_000),
 		url: `${BASE}/policies/17`,
 	},
 ]
@@ -176,7 +176,7 @@ const CVES: ReadonlyArray<Cve> = [
 	["CVE-2024-2511", 5.9, 0.01, false, [["openssl", "3.1.4", 6, "3.1.6"]]],
 ]
 
-const sum = (cve: Cve): number => Arr.reduce(cve[4], 0, (total, [, , count]) => total + count)
+const sum = (cve: Cve): number => Arr.reduce(cve[4], 0, (total, [, , count]) => Num.sum(total, count))
 
 const byDevices = Order.mapInput(Order.flip(Order.Number), sum)
 const byScore = Order.combine(
@@ -205,7 +205,7 @@ const vulnerabilities = (
 			deviceCount,
 			resolvedInVersion,
 		})),
-		firstSeenAt: nowMs - 3 * 86_400_000,
+		firstSeenAt: Num.subtract(nowMs, Num.multiply(3, 86_400_000)),
 		url: `${origin.base}/software/vulnerabilities/${cve[0]}`,
 	}))
 
@@ -247,7 +247,7 @@ export const authFailedDevices = (nowMs: number) =>
 	decode({
 		sources: [
 			source(nowMs, {
-				syncedAt: nowMs - 5 * 3_600_000,
+				syncedAt: Num.subtract(nowMs, Num.multiply(5, 3_600_000)),
 				authFailed: true,
 				error: "Fleet answered 401: Authentication required.",
 				moreVulnerabilities: 37,
@@ -262,7 +262,7 @@ export const syncErrorDevices = (nowMs: number) =>
 	decode({
 		sources: [
 			source(nowMs, {
-				syncedAt: nowMs - 2 * 3_600_000,
+				syncedAt: Num.subtract(nowMs, Num.multiply(2, 3_600_000)),
 				error: "Fleet did not answer within 30 seconds.",
 				moreVulnerabilities: 37,
 			}),
@@ -280,7 +280,7 @@ export const staleAllClearDevices = (nowMs: number) =>
 	decode({
 		sources: [
 			source(nowMs, {
-				syncedAt: nowMs - 2 * 3_600_000,
+				syncedAt: Num.subtract(nowMs, Num.multiply(2, 3_600_000)),
 				error: "This Fleet server has 1204 fleets. Maple reads the policies of at most 1000.",
 			}),
 		],
@@ -296,7 +296,7 @@ const euSource = (nowMs: number): Source =>
 		label: "Acme EU",
 		url: ACME_EU.base,
 		deviceCount: 64,
-		syncedAt: nowMs - 70 * 60_000,
+		syncedAt: Num.subtract(nowMs, Num.multiply(70, 60_000)),
 		authFailed: true,
 		error: "Fleet answered 401: Authentication required.",
 		vulnerabilitiesUrl: `${ACME_EU.base}/software/vulnerabilities`,
@@ -317,8 +317,8 @@ const euPolicies = (nowMs: number): Encoded["policies"] => [
 		// A source that does not count passing devices.
 		passingDeviceCount: null,
 		failingDevices: hosts(3, 8, ACME_EU),
-		countedAt: nowMs - 70 * 60_000,
-		firstSeenAt: nowMs - 9 * 86_400_000,
+		countedAt: Num.subtract(nowMs, Num.multiply(70, 60_000)),
+		firstSeenAt: Num.subtract(nowMs, Num.multiply(9, 86_400_000)),
 		url: `${ACME_EU.base}/policies/12`,
 	},
 ]

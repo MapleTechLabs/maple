@@ -27,7 +27,7 @@ import { kafkaTemplate } from "./messaging/kafka"
 import { natsTemplate } from "./messaging/nats"
 import { rabbitmqTemplate } from "./messaging/rabbitmq"
 import type { TemplateDefinition, TemplateMetadata, TemplatePreviewWidget } from "./types"
-import { Array as Arr } from "effect"
+import { Number as Num, Array as Arr } from "effect"
 
 export const DASHBOARD_TEMPLATES: ReadonlyArray<TemplateDefinition> = [
 	serviceHealthTemplate,
@@ -92,10 +92,13 @@ export function buildTemplatePreview(template: TemplateDefinition): TemplatePrev
 	let top = 0
 	return Arr.flatMap(containers, (container) => {
 		const offset = top
-		top += Math.max(0, ...Arr.map(container, (w) => w.layout.y + w.layout.h))
+		top = Num.sum(
+			top,
+			Num.ReducerMax.combineAll([0, ...Arr.map(container, (w) => Num.sum(w.layout.y, w.layout.h))]),
+		)
 		return Arr.map(container, (w) => ({
 			x: w.layout.x,
-			y: w.layout.y + offset,
+			y: Num.sum(w.layout.y, offset),
 			w: w.layout.w,
 			h: w.layout.h,
 			kind: previewKindForWidget(w.visualization, w.display.chartId),

@@ -40,6 +40,7 @@ import {
 	WORKSPACE_CREDENTIALS,
 } from "@maple/chat-platform"
 import {
+	Number as Num,
 	Context,
 	Duration,
 	Effect,
@@ -261,7 +262,9 @@ const session = (
 			},
 			subscribe: (cursor) => {
 				cursors.push(cursor)
-				return Promise.resolve(sse(connections[Math.min(opened++, connections.length - 1)] ?? []))
+				return Promise.resolve(
+					sse(connections[Num.ReducerMin.combine(opened++, connections.length - 1)] ?? []),
+				)
 			},
 		},
 	}

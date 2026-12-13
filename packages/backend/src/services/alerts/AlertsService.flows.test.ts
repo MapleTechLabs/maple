@@ -12,7 +12,7 @@ import {
 	type AlertRuleId,
 } from "@maple/domain/http"
 import { afterEach, assert, describe, it } from "@effect/vitest"
-import { Array as Arr, Cause, Clock, Duration, Effect, Exit, Layer, Option, Schema } from "effect"
+import { DateTime, Array as Arr, Cause, Clock, Duration, Effect, Exit, Layer, Option, Schema } from "effect"
 import { TestClock } from "effect/testing"
 import * as PG from "@maple-dev/effect-orm/postgres"
 import {
@@ -692,7 +692,7 @@ describe("alert flow runs", () => {
 					groupKey,
 					consecutiveBreaches: 2,
 					consecutiveHealthy: 0,
-					historyJson: null,
+					historyJson: [],
 					lastStatus: "breached",
 					lastValue,
 					lastSampleCount: 200,
@@ -1138,6 +1138,71 @@ describe("alert flow investigate, branch and lifecycle", () => {
 })
 
 describe("alert flow investigation retries", () => {
+	it.effect("durable runs take the timeout path as soon as the investigation fails", () => {
+		const state = { tracesAggregateRows: errorRateRows(10) }
+		return Effect.gen(function* () {
+			const alerts = yield* alertServices
+			const flows = yield* AlertFlowsService
+			const database = yield* Database
+			const destination = yield* createWebhookDestination(alerts, orgId, userId)
+			const rule = yield* createErrorRateRule(alerts, orgId, userId, destination.id)
+			const flow = yield* flows.create(
+				orgId,
+				userId,
+				adminGrants,
+				new AlertFlowUpsertRequest({
+					mode: "live",
+					name: "Investigation failure",
+					graph: decodeGraph({
+						nodes: [
+							{ id: "errors", kind: "signal", rule_id: rule.id },
+							{ id: "inv", kind: "investigate", timeout_minutes: 10 },
+							{
+								id: "tell",
+								kind: "notify",
+								destination_ids: [destination.id],
+								severity: "critical",
+							},
+						],
+						edges: [
+							{ from: "errors", to: "inv" },
+							{ from: "inv.timeout", to: "tell" },
+						],
+					}),
+				}),
+			)
+			yield* Effect.forEach(
+				Arr.range(1, 2),
+				() => Effect.andThen(TestClock.adjust(Duration.minutes(1)), alerts.runSchedulerTick()),
+				{ discard: true },
+			)
+			const runs = yield* database.execute((db) =>
+				db.run(
+					PG.from(AlertFlowRuns)
+						.select("engineVersion")
+						.where(($) => [$.orgId.eq(orgId), $.flowId.eq(flow.id)]),
+				),
+			)
+			assert.deepStrictEqual(runs, [{ engineVersion: 2 }])
+			const runner = yield* AlertFlowRunner
+			yield* runner.runTick
+			const failed = yield* database.execute((db) =>
+				db.run(
+					PG.update(Investigations)
+						.set({ status: "failed" })
+						.where(($) => [$.orgId.eq(orgId)])
+						.returning("id"),
+				),
+			)
+			assert.lengthOf(failed, 1)
+			yield* minute
+			const sent = Effect.map(runSteps, (steps) =>
+				Arr.some(steps, (step) => step.nodeId === "tell" && step.outcome === "sent"),
+			)
+			assert.isTrue(yield* sent)
+		}).pipe(Effect.provide(setup(state, undefined, stubChatSessions())))
+	})
+
 	it.effect(
 		"a tick whose run write fails after starting an investigation leaves the next tick polling it",
 		() => {
@@ -1207,7 +1272,7 @@ describe("alert flow investigation retries", () => {
 	)
 })
 
-describe("alert flow act fencing (specs/tla/alerts/AlertFlowRun.tla)", () => {
+describe("alert flow act fencing (AlertFlowRun oracle)", () => {
 	it.effect("an act from a tick whose claim lapsed queues nothing", () => {
 		const state = { tracesAggregateRows: errorRateRows(10) }
 		return Effect.gen(function* () {
@@ -1714,8 +1779,8 @@ describe("workflow engine v2 durability and consistency invariants", () => {
 					new AlertSilenceCreateRequest({
 						reason: "Maintenance started mid-retry",
 						matchers: { ruleIds: [rule.id] },
-						startsAt: decodeIso(new Date(nowMs - 60_000).toISOString()),
-						endsAt: decodeIso(new Date(nowMs + 60 * 60_000).toISOString()),
+						startsAt: decodeIso(DateTime.formatIso(DateTime.makeUnsafe(nowMs - 60_000))),
+						endsAt: decodeIso(DateTime.formatIso(DateTime.makeUnsafe(nowMs + 60 * 60_000))),
 					}),
 				)
 
@@ -2264,55 +2329,44 @@ describe("workflow engine v2 durability and consistency invariants", () => {
 		},
 	)
 
-	it.effect(
-		"preserves the stored flow-disabled stop reason on the incident timeline when draining a legacy v1 run",
-		() => {
-			const state = { tracesAggregateRows: errorRateRows(10) }
-			return Effect.gen(function* () {
-				const alerts = yield* alertServices
-				const flows = yield* AlertFlowsService
-				const database = yield* Database
-				const destination = yield* createWebhookDestination(alerts, orgId, userId)
-				const rule = yield* createErrorRateRule(alerts, orgId, userId, destination.id)
-				const created = yield* flows.create(
-					orgId,
-					userId,
-					adminGrants,
-					new AlertFlowUpsertRequest({
-						mode: "live",
-						name: "Legacy v1 disable reason",
-						graph: graphFor(rule.id, destination.id),
-					}),
-				)
-				yield* minutes(3)
-				// Downgrade the active run to engineVersion = 1 to simulate a pre-deploy v1 run draining.
-				yield* database.execute((db) =>
-					db.run(
-						PG.update(AlertFlowRuns)
-							.set({ engineVersion: 1 })
-							.where(($) => [$.orgId.eq(orgId), $.flowId.eq(created.id)]),
-					),
-				)
-				yield* flows.update(
-					orgId,
-					userId,
-					adminGrants,
-					created.id,
-					new AlertFlowPatchRequest({ enabled: false }),
-				)
-				yield* minutes(1)
-				const events = yield* database.execute((db) =>
-					db.run(
-						PG.from(AlertIncidentEvents)
-							.select("type", "detail")
-							.where(($) => [$.orgId.eq(orgId), $.type.eq("resolved")]),
-					),
-				)
-				assert.strictEqual(events.length, 1)
-				assert.strictEqual(events[0]?.detail, "Resolved: the flow was disabled")
-			}).pipe(Effect.provide(setup(state)))
-		},
-	)
+	it.effect("preserves the stored flow-disabled stop reason on the incident timeline", () => {
+		const state = { tracesAggregateRows: errorRateRows(10) }
+		return Effect.gen(function* () {
+			const alerts = yield* alertServices
+			const flows = yield* AlertFlowsService
+			const database = yield* Database
+			const destination = yield* createWebhookDestination(alerts, orgId, userId)
+			const rule = yield* createErrorRateRule(alerts, orgId, userId, destination.id)
+			const created = yield* flows.create(
+				orgId,
+				userId,
+				adminGrants,
+				new AlertFlowUpsertRequest({
+					mode: "live",
+					name: "Flow disable reason",
+					graph: graphFor(rule.id, destination.id),
+				}),
+			)
+			yield* minutes(3)
+			yield* flows.update(
+				orgId,
+				userId,
+				adminGrants,
+				created.id,
+				new AlertFlowPatchRequest({ enabled: false }),
+			)
+			yield* minutes(1)
+			const events = yield* database.execute((db) =>
+				db.run(
+					PG.from(AlertIncidentEvents)
+						.select("type", "detail")
+						.where(($) => [$.orgId.eq(orgId), $.type.eq("resolved")]),
+				),
+			)
+			assert.strictEqual(events.length, 1)
+			assert.strictEqual(events[0]?.detail, "Resolved: the flow was disabled")
+		}).pipe(Effect.provide(setup(state)))
+	})
 
 	it.effect(
 		"queues both trigger and resolution notifications when signal and resolved phases share a notify node",

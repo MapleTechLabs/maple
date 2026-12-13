@@ -1,5 +1,5 @@
 import { spanStartMs } from "@maple/ui/lib/span-tree"
-import { Array as Arr, Order } from "effect"
+import { Number as Num, Array as Arr, Order } from "effect"
 import type { SpanNodeData } from "./trace-data"
 
 // Wall-clock time per service (each instant goes to the innermost spans running), and the
@@ -23,7 +23,10 @@ const selfIntervals = (
 		Arr.filter(
 			Arr.map(children, (child): Interval => {
 				const childStart = spanStartMs(child)
-				return [Math.max(childStart, start), Math.min(childStart + child.durationMs, end)]
+				return [
+					Num.ReducerMax.combine(childStart, start),
+					Num.ReducerMin.combine(Num.sum(childStart, child.durationMs), end),
+				]
 			}),
 			([s, e]) => e > s,
 		),
@@ -34,7 +37,7 @@ const selfIntervals = (
 		{ gaps: [], cursor: start },
 		(acc, [s, e]) => ({
 			gaps: s > acc.cursor ? [...acc.gaps, [acc.cursor, s]] : acc.gaps,
-			cursor: Math.max(acc.cursor, e),
+			cursor: Num.ReducerMax.combine(acc.cursor, e),
 		}),
 	)
 	return end > cursor ? [...gaps, [cursor, end]] : gaps
@@ -53,7 +56,7 @@ const eventsOf = (span: SpanNodeData, services: Set<string>): ReadonlyArray<Shar
 		if (Number.isNaN(start)) return []
 		services.add(span.serviceName)
 		return Arr.flatMap(
-			selfIntervals(start, start + Math.max(span.durationMs, 0), span.children),
+			selfIntervals(start, Num.sum(start, Num.ReducerMax.combine(span.durationMs, 0)), span.children),
 			([s, e]): ReadonlyArray<ShareEvent> => [
 				{ at: s, service: span.serviceName, delta: 1 },
 				{ at: e, service: span.serviceName, delta: -1 },
@@ -81,29 +84,35 @@ export const computeServiceShares = (rootSpans: ReadonlyArray<SpanNodeData>): Re
 		prev: events[0]?.at ?? 0,
 	}
 	Arr.forEach(events, (event) => {
-		const dt = event.at - state.prev
+		const dt = Num.subtract(event.at, state.prev)
 		if (dt > 0 && state.activeTotal > 0) {
 			state.active.forEach((count, service) => {
 				state.attributed.set(
 					service,
-					(state.attributed.get(service) ?? 0) + (dt * count) / state.activeTotal,
+					Num.sum(
+						state.attributed.get(service) ?? 0,
+						Num.divideUnsafe(Num.multiply(dt, count), state.activeTotal),
+					),
 				)
 			})
 		}
 		state.prev = event.at
-		const next = (state.active.get(event.service) ?? 0) + event.delta
+		const next = Num.sum(state.active.get(event.service) ?? 0, event.delta)
 		if (next === 0) state.active.delete(event.service)
 		else state.active.set(event.service, next)
-		state.activeTotal += event.delta
+		state.activeTotal = Num.sum(state.activeTotal, event.delta)
 	})
-	const total = Arr.reduce([...state.attributed.values()], 0, (sum, ms) => sum + ms)
+	const total = Arr.reduce([...state.attributed.values()], 0, (sum, ms) => Num.sum(sum, ms))
 	return Arr.sort(
 		Arr.map([...services], (serviceName) => {
 			const durationMs = state.attributed.get(serviceName) ?? 0
 			return {
 				serviceName,
 				durationMs,
-				percent: total > 0 ? (durationMs / total) * 100 : 100 / services.size,
+				percent:
+					total > 0
+						? Num.multiply(Num.divideUnsafe(durationMs, total), 100)
+						: Num.divideUnsafe(100, services.size),
 			}
 		}),
 		Order.flip(Order.mapInput(Order.Number, (share: ServiceShare) => share.durationMs)),

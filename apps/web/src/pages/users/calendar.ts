@@ -4,7 +4,7 @@ import type { ContributionLevel } from "@maple/views/kit/contribution-calendar.h
 import type { TooltipRow } from "@maple/views/kit/tooltip-host.helpers"
 import { formatExactCount } from "@maple/views/lib/locale"
 import type { Tone } from "@maple/ui/lib/tone"
-import { Array as Arr, Order, String as Str } from "effect"
+import { DateTime, Number as Num, Array as Arr, Order, String as Str } from "effect"
 import type { UserActivityDay } from "./data"
 
 // The user page's activity calendar, its numbers: one square per UTC day over the last year, shaded by how much
@@ -29,19 +29,21 @@ export const WEEKDAY_NAMES = [
 const pad = (value: number): string => Str.padStart(2, "0")(String(value))
 
 const isoDay = (ms: number): string => {
-	const at = new Date(ms)
-	return `${at.getUTCFullYear()}-${pad(at.getUTCMonth() + 1)}-${pad(at.getUTCDate())}`
+	const at = DateTime.toDateUtc(DateTime.makeUnsafe(ms))
+	return `${at.getUTCFullYear()}-${pad(Num.increment(at.getUTCMonth()))}-${pad(at.getUTCDate())}`
 }
 
 const dayStartMs = (day: string): number => {
 	const [year, month = 1, date = 1] = Arr.map(Str.split("-")(day), Number)
-	return Date.UTC(year, month - 1, date)
+	return Date.UTC(year, Num.decrement(month), date)
 }
 
 /** The calendar's UTC days, oldest first, ending today. */
 export const calendarDays = (nowMs: number, count: number = CALENDAR_DAYS): ReadonlyArray<string> => {
-	const today = Math.floor(nowMs / DAY_MS) * DAY_MS
-	return Arr.makeBy(count, (index) => isoDay(today - (count - 1 - index) * DAY_MS))
+	const today = Num.multiply(Math.floor(Num.divideUnsafe(nowMs, DAY_MS)), DAY_MS)
+	return Arr.makeBy(count, (index) =>
+		isoDay(Num.subtract(today, Num.multiply(Num.subtract(Num.decrement(count), index), DAY_MS))),
+	)
 }
 
 /** A UTC day as the page's time range: its start and the next day's start. */
@@ -49,15 +51,16 @@ export const dayRange = (day: string): Readonly<{ startTime: string; endTime: st
 	const startMs = dayStartMs(day)
 	return {
 		startTime: formatWarehouseDateTime(startMs),
-		endTime: formatWarehouseDateTime(startMs + DAY_MS),
+		endTime: formatWarehouseDateTime(Num.sum(startMs, DAY_MS)),
 	}
 }
 
 /** What a day's square counts: everything the user did, each request, session and product event. */
-export const dayTotal = (day: UserActivityDay): number => day.requests + day.sessions + day.events
+export const dayTotal = (day: UserActivityDay): number =>
+	Num.sum(Num.sum(day.requests, day.sessions), day.events)
 
 /** A day's failures: failed requests and error log lines. */
-export const dayErrors = (day: UserActivityDay): number => day.failedRequests + day.errorLogs
+export const dayErrors = (day: UserActivityDay): number => Num.sum(day.failedRequests, day.errorLogs)
 
 /**
  * A day's shade against the user's own active days, by quartile as GitHub does: a heavy API user
@@ -68,7 +71,8 @@ export const levelsOf = (totals: ReadonlyArray<number>): ((total: number) => Con
 		Arr.filter(totals, (total) => total > 0),
 		Order.Number,
 	)
-	const at = (quantile: number) => active[Math.floor((active.length - 1) * quantile)] ?? 0
+	const at = (quantile: number) =>
+		active[Math.floor(Num.multiply(Num.decrement(active.length), quantile))] ?? 0
 	const [q1, q2, q3] = [at(0.25), at(0.5), at(0.75)]
 	return (total) => (total <= 0 ? 0 : total <= q1 ? 1 : total <= q2 ? 2 : total <= q3 ? 3 : 4)
 }
@@ -93,14 +97,14 @@ export const calendarFacts = (
 		return entry !== undefined && dayTotal(entry) > 0
 	}
 	const runs = Arr.reduce(days, { current: 0, longest: 0 }, (run, day) => {
-		const current = isActive(day) ? run.current + 1 : 0
-		return { current, longest: Math.max(run.longest, current) }
+		const current = isActive(day) ? Num.increment(run.current) : 0
+		return { current, longest: Num.ReducerMax.combine(run.longest, current) }
 	})
-	const last = days[days.length - 1]
+	const last = days[Num.decrement(days.length)]
 	// Today is not over: a streak that held until yesterday still stands.
 	const currentStreak =
 		last !== undefined && !isActive(last)
-			? Arr.reduce(Arr.dropRight(days, 1), 0, (run, day) => (isActive(day) ? run + 1 : 0))
+			? Arr.reduce(Arr.dropRight(days, 1), 0, (run, day) => (isActive(day) ? Num.increment(run) : 0))
 			: runs.current
 	const entries = Arr.flatMap(days, (day) => {
 		const entry = byDay.get(day)
@@ -110,15 +114,15 @@ export const calendarFacts = (
 		entries,
 		Arr.makeBy(7, () => 0),
 		(sums, entry) => {
-			const weekday = new Date(dayStartMs(entry.day)).getUTCDay()
-			return Arr.map(sums, (sum, index) => (index === weekday ? sum + dayTotal(entry) : sum))
+			const weekday = DateTime.toDateUtc(DateTime.makeUnsafe(dayStartMs(entry.day))).getUTCDay()
+			return Arr.map(sums, (sum, index) => (index === weekday ? Num.sum(sum, dayTotal(entry)) : sum))
 		},
 	)
 	const busiest = Arr.reduce(weekdayTotals, { index: -1, total: 0 }, (best, total, index) =>
 		total > best.total ? { index, total } : best,
 	)
 	const sum = (field: "requests" | "sessions" | "events") =>
-		Arr.reduce(entries, 0, (total, entry) => total + entry[field])
+		Arr.reduce(entries, 0, (total, entry) => Num.sum(total, entry[field]))
 	return {
 		activeDays: Arr.filter(days, isActive).length,
 		currentStreak,

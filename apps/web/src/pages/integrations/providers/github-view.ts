@@ -22,6 +22,9 @@ import { StatusDot } from "@maple/views/kit/StatusDot"
 import { TextLink } from "@maple/views/kit/TextLink"
 import { Typography } from "@maple/views/kit/Typography"
 import { Array as Arr } from "effect"
+import * as Policy from "@maple/domain/policy"
+import { Checkbox } from "@maple/views/kit/Checkbox"
+import { Label } from "@maple/views/kit/Label"
 import { providerBrand } from "../../../kit/providers"
 import { AppRoute, hrefOf } from "../../../route"
 import { AccountChoiceRow, IntegrationNotice } from "../../../kit/ConnectFlowParts"
@@ -35,6 +38,8 @@ import {
 	ciTracesOf,
 	GithubCardMessage as Msg,
 	type GithubCardModel,
+	reviewCandidatesOf,
+	reviewPicksOf,
 } from "./github-model"
 import { RepositoriesPanels } from "./github-repos"
 
@@ -165,9 +170,66 @@ const AuditCategoryList = (
 		),
 	)
 
+/** Why the viewer cannot switch code review on; undefined when they may. */
+export const reviewLockOf = (props: Pick<Props, "grants">): string | undefined =>
+	Policy.can(props.grants, "code_review:configure")
+		? undefined
+		: Policy.denialFor("code_review:configure").message
+
+const pullRequestsNote = (count: number) =>
+	count === 0 ? "No pull requests this week" : `${countLabel(count, "pull request")} this week`
+
+/** The connect flow's review picker: repositories without review, the busiest ticked, one save. */
+const ReviewPicker = (h: H, props: Props, model: GithubCardModel, status: GithubIntegrationStatus) => {
+	const candidates = reviewCandidatesOf(status)
+	const picks = reviewPicksOf(model, status)
+	const lockReason = reviewLockOf(props)
+	return VStack(h, { gap: "3", className: "px-3 pb-3" }).children(
+		DividedList(h, { as: "div", bordered: true, className: "rounded-md" }).children(
+			...Arr.map(candidates, (repo) => {
+				const id = `github-review-${repo.id}`
+				return Label(h, { className: "flex items-center gap-2 px-3 py-2 text-sm font-normal" })
+					.id(`${id}-label`)
+					.key(repo.id)
+					.children(
+						...Checkbox(h, {
+							id: `${id}-root`,
+							inputId: id,
+							isChecked: Arr.contains(picks, repo.id),
+							isDisabled: model.isSavingReview || lockReason !== undefined,
+							onToggle: Msg.ToggledReviewRepo({ repoId: repo.id }),
+						}),
+						Typography(h, { size: "sm", truncate: true, className: "min-w-0 flex-1" }).children(
+							repo.fullName,
+						),
+						Typography(h, { size: "xs", tone: "muted" }).children(
+							pullRequestsNote(repo.pullRequestsOpened7d),
+						),
+					)
+			}),
+		),
+		HStack(h, { gap: "3", className: "items-center" }).children(
+			Button(
+				h,
+				{
+					size: "sm",
+					isDisabled: picks.length === 0 || lockReason !== undefined,
+					isLoading: model.isSavingReview,
+				},
+				[
+					picks.length === 0
+						? "Review pull requests"
+						: `Review ${countLabel(picks.length, "repository", "repositories")}`,
+				],
+			).on("click", Msg.ClickedReviewRepos()),
+			lockReason === undefined ? null : muted(h, lockReason),
+		),
+	)
+}
+
 /**
- * CI traces and the audit log switch here; PR review is per repository, so its row links there. A
- * titled panel on the card, a plain list in the connect flow's Choose data step.
+ * CI traces and the audit log switch here. PR review is per repository: the card links to where it
+ * is switched, the connect flow's Choose data step picks repositories in place.
  */
 export const Features = (
 	h: H,
@@ -210,14 +272,24 @@ export const Features = (
 					children: [AuditCategoryList(h, model, status, lockReason)],
 				}),
 		},
-		{
-			spec: prReview,
-			link: { href: hrefOf(AppRoute.CodeReviewSettings()), label: "Choose repositories" },
-			note: {
-				_tag: "Info",
-				text: `${reviewed} of ${countLabel(active.length, "repository", "repositories")}`,
-			},
-		},
+		place === "flow" && reviewCandidatesOf(status).length > 0
+			? {
+					spec: prReview,
+					control: [],
+					note: {
+						_tag: "Info",
+						text: `${reviewed} of ${countLabel(active.length, "repository", "repositories")}`,
+					},
+					children: [ReviewPicker(h, props, model, status)],
+				}
+			: {
+					spec: prReview,
+					link: { href: hrefOf(AppRoute.CodeReviewSettings()), label: "Choose repositories" },
+					note: {
+						_tag: "Info",
+						text: `${reviewed} of ${countLabel(active.length, "repository", "repositories")}`,
+					},
+				},
 	]
 	return place === "card"
 		? FeaturePanel(h, { idPrefix: "github", title: "What Maple does", rows, error: null, lockReason })

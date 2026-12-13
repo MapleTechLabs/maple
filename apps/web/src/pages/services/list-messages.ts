@@ -8,6 +8,7 @@ import { FilterSectionsMessage, ReadRememberedFilterSections } from "@maple/view
 import { RELOAD_SPIN } from "@maple/views/data/timing.helpers"
 import { Effect, Schema } from "effect"
 import { TimeSearchPatch } from "../../kit/TimeRangePicker"
+import { DeploymentsTag } from "../../queries/deployments"
 import { ServicesAnomaliesTag, ServicesFacetsTag, ServicesTag } from "../../queries/services"
 
 /** The URL's facet filters, by their include param. */
@@ -90,7 +91,7 @@ export const CopyServicesCommitSha = Command.make(
 
 /** Reload: the overview, sparklines and facets read again (a custom range's window cannot move). */
 export class RefreshServices extends Command.Service<RefreshServices>()("services/Refresh", {
-	invalidates: () => [ServicesTag],
+	invalidates: () => [ServicesTag, DeploymentsTag],
 }) {
 	static readonly layer = this.toLayer(() => Effect.void)
 }

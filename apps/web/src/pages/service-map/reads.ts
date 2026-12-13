@@ -4,7 +4,7 @@ import type { LoadFailure } from "@maple/views/data/load-failure"
 import { DB_NODE_PREFIX, parseDbNodeId } from "@maple/views/service-map/graph/service-map-utils"
 import type * as ServiceMap from "@maple/views/service-map/map/service-map"
 import type { Stored } from "@maple/views/service-map/map/state"
-import { Array as Arr, Option, String as Str } from "effect"
+import { Number as Num, Array as Arr, Option, String as Str } from "effect"
 import { AsyncResult } from "effect/reactivity"
 import type { TimeWindow } from "../../data/time-range"
 import type { MapWindows } from "../../queries/service-map"
@@ -67,7 +67,7 @@ const idOf = (value: SourceAnswer | null): number => {
 	const known = ids.get(value)
 	if (known !== undefined) return known
 	const id = counter.next
-	counter.next += 1
+	counter.next = Num.increment(counter.next)
 	ids.set(value, id)
 	return id
 }
@@ -102,13 +102,13 @@ export const sourceKeyOf = (
 
 /** The bucket sizes the query engine's db summary query is built for (5 and 15 min, 1 h, 6 h). */
 export const dbSummaryBucketSeconds = (durationSeconds: number): number =>
-	durationSeconds <= 6 * 60 * 60
-		? 5 * 60
-		: durationSeconds <= 24 * 60 * 60
-			? 15 * 60
-			: durationSeconds <= 7 * 24 * 60 * 60
-				? 60 * 60
-				: 6 * 60 * 60
+	durationSeconds <= Num.multiply(Num.multiply(6, 60), 60)
+		? Num.multiply(5, 60)
+		: durationSeconds <= Num.multiply(Num.multiply(24, 60), 60)
+			? Num.multiply(15, 60)
+			: durationSeconds <= Num.multiply(Num.multiply(Num.multiply(7, 24), 60), 60)
+				? Num.multiply(60, 60)
+				: Num.multiply(Num.multiply(6, 60), 60)
 
 /** The selected database node, with its PlanetScale overlay when the inventory matched it. */
 export const selectedDatabase = (map: Option.Option<ServiceMap.Model>) =>

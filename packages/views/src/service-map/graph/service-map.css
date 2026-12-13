@@ -19,13 +19,9 @@
 	}
 }
 
-/* A round traffic particle riding the link via CSS motion-path. */
 @keyframes service-map-load-flow {
-	from {
-		offset-distance: 0%;
-	}
 	to {
-		offset-distance: 100%;
+		stroke-dashoffset: -35;
 	}
 }
 
@@ -40,8 +36,7 @@
 }
 
 .sm-load-particle {
-	offset-rotate: 0deg;
-	animation: service-map-load-flow 1.9s linear infinite;
+	animation: service-map-load-flow 1s linear infinite;
 }
 
 @media (prefers-reduced-motion: reduce) {

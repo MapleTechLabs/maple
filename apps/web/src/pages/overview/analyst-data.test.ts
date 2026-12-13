@@ -1,6 +1,6 @@
 // Effect UI is a public preview: every API is experimental by design here.
 // @effect-diagnostics experimentalApiUsage:off
-import { Array as Arr } from "effect"
+import { DateTime, Number as Num, Array as Arr } from "effect"
 import { describe, expect, it } from "vitest"
 import { buildErrorsLabFixture } from "../../lab/errors-fixture"
 import { NOW } from "../../kit/alert-test-rows"
@@ -14,8 +14,8 @@ describe("topErrorsOf", () => {
 		sampleMessage: "",
 		count,
 		affectedServicesCount: 1,
-		firstSeen: new Date(NOW),
-		lastSeen: new Date(NOW),
+		firstSeen: DateTime.toDateUtc(DateTime.makeUnsafe(NOW)),
+		lastSeen: DateTime.toDateUtc(DateTime.makeUnsafe(NOW)),
 	})
 
 	it("ranks issues by their events in the window and leaves out the ones with none", () => {
@@ -36,7 +36,7 @@ describe("topErrorsOf", () => {
 			issues,
 			Arr.map(issues, (issue, index) => counted(issue.fingerprintHash, index + 1)),
 		)
-		expect(top).toHaveLength(Math.min(5, issues.length))
+		expect(top).toHaveLength(Num.ReducerMin.combine(5, issues.length))
 		expect(Arr.map(top, (error) => error.count)).toEqual(
 			Arr.map(top, (_, index) => issues.length - index),
 		)

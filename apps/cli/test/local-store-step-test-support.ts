@@ -1,4 +1,4 @@
-import { Effect, Option, Array as Arr } from "effect"
+import { DateTime, Effect, Option, Array as Arr } from "effect"
 import { Chdb } from "@maple/local-server/chdb"
 import type {
 	MigrationDb,
@@ -54,7 +54,7 @@ export const migrationStep = (id: string, sourceDataDir: string, targetDataDir: 
 		targetDataDir,
 		source: migration.from,
 		target: migration.to,
-		cutoffAt: new Date(nowMs).toISOString(),
+		cutoffAt: DateTime.formatIso(DateTime.makeUnsafe(nowMs)),
 		step: { id, moduleVersion: 1, from: migration.from, to: migration.to, status: "running" },
 		openSource: (fn, options) => openStoreEffect(sourceDataDir, fn, options),
 		openTarget: (fn, options) => openStoreEffect(targetDataDir, fn, options),

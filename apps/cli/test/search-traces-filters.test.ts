@@ -5,7 +5,7 @@ import { afterAll, beforeAll, expect, test } from "bun:test"
 import { mkdtempSync, rmSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
-import { Array as Arr, Effect, Schema, String as Str } from "effect"
+import { DateTime, Array as Arr, Effect, Schema, String as Str } from "effect"
 import schemaSql from "@maple/local-server/schema/local-schema.sql" with { type: "text" }
 import { OrgId, UserId } from "@maple/primitives"
 import { Chdb } from "@maple/local-server/chdb"
@@ -24,9 +24,12 @@ const OTHER_ORG_ID = "org_search_traces_other"
 const HOUR_MS = 3_600_000
 const DAY_MS = 24 * HOUR_MS
 /** Anchored to now: the tables' TTL drops rows older than their horizon at insert. */
-const BASE_MS = Math.floor((Date.now() - 2 * DAY_MS) / DAY_MS) * DAY_MS
+const BASE_MS = Math.floor((DateTime.nowUnsafe().epochMilliseconds - 2 * DAY_MS) / DAY_MS) * DAY_MS
 const at = (hours: number): string =>
-	Str.slice(0, 19)(Str.replace("T", " ")(new Date(BASE_MS + hours * HOUR_MS).toISOString()))
+	Str.slice(
+		0,
+		19,
+	)(Str.replace("T", " ")(DateTime.formatIso(DateTime.makeUnsafe(BASE_MS + hours * HOUR_MS))))
 
 const OK_TRACE = "0af7651916cd43dd8448eb211c80319a"
 const ERROR_TRACE = "0af7651916cd43dd8448eb211c80319b"

@@ -1,7 +1,7 @@
 import { formatWarehouseDateTime } from "@maple/query-client"
 import { isSessionLive, sessionDurationMs } from "@maple/ui/lib/replay-format"
 import { parseChTimestampMs } from "../recording/replay-timeline"
-import { Option } from "effect"
+import { Number as Num, Option } from "effect"
 import * as AsyncData from "@maple/views/data/async-data"
 import { classifyUnplayable } from "../recording/replay-meta"
 import { manifestDurationMs } from "../recording/replay-range"
@@ -16,7 +16,7 @@ export type PlayerStatus = "loading" | "error" | "empty" | "unrecorded" | "ready
 export const windowOf = (model: Model): ReplayPartitionWindow | undefined =>
 	replayPartitionWindow(model.search.t)
 
-const TRACE_WINDOW_MARGIN_MS = 15 * 60 * 1000
+const TRACE_WINDOW_MARGIN_MS = Num.multiply(Num.multiply(15, 60), 1000)
 
 /**
  * The trace bars' window: the session's own span plus slack.
@@ -25,10 +25,10 @@ const TRACE_WINDOW_MARGIN_MS = 15 * 60 * 1000
 export const traceWindowOf = (model: Model, session: ReplayDetail): ReplayPartitionWindow | undefined => {
 	const startMs = parseChTimestampMs(session.startTime)
 	if (!Number.isFinite(startMs)) return windowOf(model)
-	const endMs = startMs + (durationOf(session) ?? MAX_SESSION_MS)
+	const endMs = Num.sum(startMs, durationOf(session) ?? MAX_SESSION_MS)
 	return {
-		windowStart: formatWarehouseDateTime(startMs - TRACE_WINDOW_MARGIN_MS),
-		windowEnd: formatWarehouseDateTime(endMs + TRACE_WINDOW_MARGIN_MS),
+		windowStart: formatWarehouseDateTime(Num.subtract(startMs, TRACE_WINDOW_MARGIN_MS)),
+		windowEnd: formatWarehouseDateTime(Num.sum(endMs, TRACE_WINDOW_MARGIN_MS)),
 	}
 }
 
@@ -83,7 +83,7 @@ export const manifestTotalMs = (model: Model): number => manifestDurationMs(chun
 export const realOffsetFrom = (startTime: number, totalMs: number, timestamp: string): number | undefined => {
 	const epoch = parseChTimestampMs(timestamp)
 	if (Number.isNaN(epoch)) return undefined
-	return Math.max(0, Math.min(epoch - startTime, totalMs))
+	return Num.ReducerMax.combine(0, Num.ReducerMin.combine(Num.subtract(epoch, startTime), totalMs))
 }
 
 export const realOffsetOf = (model: Model, timestamp: string): number | undefined =>

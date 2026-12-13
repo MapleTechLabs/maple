@@ -1,4 +1,4 @@
-import { Clock, Effect } from "effect"
+import { Number as Num, Clock, Effect } from "effect"
 import { HttpClient } from "effect/http"
 import {
 	makeWarehouseExecutor,
@@ -54,7 +54,7 @@ const localChdbClient = (baseUrl: string, http: HttpClient.HttpClient): Warehous
 				Effect.ensuring(
 					Clock.currentTimeMillis.pipe(
 						Effect.map((nowMs) =>
-							debugLog(`local query · ${nowMs - startedAtMs}ms`, statement.text),
+							debugLog(`local query · ${Num.subtract(nowMs, startedAtMs)}ms`, statement.text),
 						),
 					),
 				),

@@ -16,6 +16,7 @@ import { AppRoute, hrefOf } from "../../route"
 import type { ServicesSearch } from "../../route/search"
 import { Navigate, PinNamespace } from "../../app-requests"
 import { BaselineArgs, GetServicesFacets, GetServicesOverview, OverviewArgs } from "../../queries/services"
+import { fleetDeployment } from "../../lab/deployments-fixture"
 import { servicesListPageSpec } from "./index"
 import type { ServiceRow, ServicesFacets, Sparklines } from "./list-data"
 import { RICH_ROWS, SERVICES_NOW, SERVICES_WINDOW, serviceRow } from "./list-fixture-data"
@@ -112,12 +113,17 @@ const drawn = (
 		sparklines?: Sparklines
 		facets?: ServicesFacets
 		isHealthUnknown?: boolean
+		canReadDeployments?: boolean
 		/** The page's Model before its reads land: a focused row, a hovered sparkline. */
 		model?: Partial<typeof ENTRY>
 	}> = {},
 ) =>
 	Effect.gen(function* () {
-		const s = yield* HtmlScene.make(ServicesListPageNoDeps, servicesListFixtureProps("org_acme", {}))
+		const base = servicesListFixtureProps("org_acme", {})
+		const s = yield* HtmlScene.make(ServicesListPageNoDeps, {
+			...base,
+			context: { ...base.context, canReadDeployments: options.canReadDeployments ?? false },
+		})
 		s.expectExact(ReadRememberedFilterSections).resolve(ReadRememberedFilterSections, {})
 		if (options.model !== undefined) s.given(modelWith(options.model))
 		s.loaded("window", { window: SERVICES_WINDOW, nowMs: SERVICES_NOW })
@@ -280,6 +286,25 @@ describe("services list reads", () => {
 })
 
 describe("services list table", () => {
+	it("only labels runtime kinds when the overview and deployment wiring have both settled", () =>
+		expect(
+			run(
+				Effect.gen(function* () {
+					const rows = [serviceRow("fleet-web")]
+					const s = yield* drawn(rows, { canReadDeployments: true })
+					const wiring = [fleetDeployment(SERVICES_NOW)]
+					s.loaded("topology", wiring, { waiting: true })
+					s.expect(Locator.text("Cloudflare Worker")).toBeAbsent()
+					s.loaded("topology", wiring)
+					s.expect(Locator.text("Cloudflare Worker")).toExist()
+					s.loaded("overview", rows, { waiting: true })
+					s.expect(Locator.text("Cloudflare Worker")).toBeAbsent()
+					s.loaded("overview", rows)
+					s.expect(Locator.text("Cloudflare Worker")).toExist()
+				}),
+			),
+		).resolves.toBeUndefined())
+
 	it("loaded rows render grouped by environment with the footer tally", () =>
 		expect(
 			run(

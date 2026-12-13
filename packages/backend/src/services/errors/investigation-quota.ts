@@ -19,7 +19,7 @@
 import * as PG from "@maple-dev/effect-orm/postgres"
 import type { MapleDb, MapleDbError } from "@maple/db/client"
 import { Investigations } from "@maple/db/tables"
-import { Effect } from "effect"
+import { DateTime, Number as Num, Effect } from "effect"
 import type { IssueSeverity, OrgId } from "@maple/domain/http"
 
 /** Runs per UTC day when the org has no row in `ai_triage_settings`. */
@@ -55,7 +55,7 @@ export const RESERVED_PASS_FRACTION = 0.3
 const PRIORITY_SEVERITIES: ReadonlySet<IssueSeverity> = new Set<IssueSeverity>(["critical", "high"])
 
 export const startOfUtcDay = (nowMs: number): number => {
-	const date = new Date(nowMs)
+	const date = DateTime.toDateUtc(DateTime.makeUnsafe(nowMs))
 	return Date.UTC(date.getUTCFullYear(), date.getUTCMonth(), date.getUTCDate())
 }
 
@@ -124,7 +124,7 @@ export type InvestigationQuotaVerdict =
  */
 export const effectiveLimit = (limit: number, severity: IssueSeverity | null | undefined): number => {
 	if (severity != null && PRIORITY_SEVERITIES.has(severity)) return limit
-	return Math.floor(limit * (1 - RESERVED_PASS_FRACTION))
+	return Math.floor(Num.multiply(limit, Num.subtract(1, RESERVED_PASS_FRACTION)))
 }
 
 /**
@@ -148,7 +148,10 @@ export const evaluateInvestigationQuota = (input: {
 }): InvestigationQuotaVerdict => {
 	const runLimit = input.limits?.maxRunsPerDay ?? DEFAULT_MAX_RUNS_PER_DAY
 	const passLimit = input.limits?.maxPassesPerDay ?? DEFAULT_MAX_PASSES_PER_DAY
-	const retryableAtMs = startOfUtcDay(input.nowMs) + 24 * 60 * 60 * 1000
+	const retryableAtMs = Num.sum(
+		startOfUtcDay(input.nowMs),
+		Num.multiply(Num.multiply(Num.multiply(24, 60), 60), 1000),
+	)
 	const allowedRuns = effectiveLimit(runLimit, input.severity)
 	if (input.usage.runs >= allowedRuns) {
 		return {
@@ -159,7 +162,7 @@ export const evaluateInvestigationQuota = (input: {
 		}
 	}
 	const allowedPasses = effectiveLimit(passLimit, input.severity)
-	if (input.usage.passes + input.passCount > allowedPasses) {
+	if (Num.sum(input.usage.passes, input.passCount) > allowedPasses) {
 		// Report the ceiling that actually applied, not the configured one — a log
 		// line saying "limit 1000" when the start was judged against 700 sends the
 		// reader to raise a number that was never the constraint.

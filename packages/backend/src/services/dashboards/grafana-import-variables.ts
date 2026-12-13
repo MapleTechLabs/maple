@@ -2,7 +2,7 @@
 import { type DashboardVariable, PromqlVariableLabel, PromqlVariableMatch } from "@maple/domain/http"
 import { parse } from "@maple/promql"
 import { replaceWith } from "@maple/strings"
-import { Array as Arr, Order, Result, Schema, String as Str } from "effect"
+import { Number as Num, Array as Arr, Order, Result, Schema, String as Str } from "effect"
 import { asArray, asRecord, asString, type UnknownRecord } from "./dashboard-import-shared"
 
 export interface GrafanaVariableConversion {
@@ -23,7 +23,10 @@ function mapleName(name: string, taken: Set<string>): string {
 	const base = cleaned === "" ? "var" : cleaned
 	let candidate = base
 	let index = 2
-	while (taken.has(candidate)) candidate = `${base}_${index++}`
+	while (taken.has(candidate)) {
+		candidate = `${base}_${index}`
+		index = Num.increment(index)
+	}
 	taken.add(candidate)
 	return candidate
 }

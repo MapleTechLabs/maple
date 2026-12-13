@@ -2,7 +2,7 @@
 // @effect-diagnostics experimentalApiUsage:off
 /** One session's detail, transcript and traces for the Local session page's tests and baselines. */
 import type { LoadFailure } from "@maple/views/data/load-failure"
-import { DateTime, Effect, Layer } from "effect"
+import { Number as Num, DateTime, Effect, Layer } from "effect"
 import type { NativePageProps } from "../../context"
 import { ResolveLocalWindow } from "../../data/window"
 import { GoBack, RootRequests, RefetchedInPlace } from "../../requests"
@@ -14,7 +14,7 @@ import {
 	RefreshSessionDetail,
 } from "./def"
 
-const at = (agoMs: number) => DateTime.makeUnsafe(TEST_NOW_MS - agoMs)
+const at = (agoMs: number) => DateTime.makeUnsafe(Num.subtract(TEST_NOW_MS, agoMs))
 
 export const SESSION_ID = "sess-7f3a91c2d4e5"
 

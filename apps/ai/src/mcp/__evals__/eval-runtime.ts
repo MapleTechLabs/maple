@@ -82,7 +82,7 @@ export const makeEvalRuntime = (
 	// The tools' own services are served beside the executor, so a world can seed through them.
 	const layer = Layer.mergeAll(
 		services,
-		McpRuntimeServicesLive.pipe(Layer.provide(McpToolPlatformLive)),
+		McpRuntimeServicesLive.pipe(Layer.provide(featureFlags), Layer.provide(McpToolPlatformLive)),
 	).pipe(
 		Layer.provide(
 			Layer.mergeAll(

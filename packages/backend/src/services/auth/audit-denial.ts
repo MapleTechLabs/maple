@@ -1,4 +1,4 @@
-import { Clock, Effect, Option, String as Str } from "effect"
+import { Number as Num, Clock, Effect, Option, String as Str } from "effect"
 import { HttpRouter, type HttpServerRequest } from "effect/http"
 import type { AuditedReadSubject } from "@maple/backend/services/audit/audit-access"
 import { httpRequestForensics, type AuditLogServiceApi } from "@maple/backend/services/audit/AuditLogService"
@@ -25,7 +25,7 @@ const recentDenials = new Map<string, number>()
  */
 const shouldRecordDenial = (signature: string, now: number): boolean => {
 	const last = recentDenials.get(signature)
-	if (last !== undefined && now - last < AUDIT_DENIAL_COALESCE_WINDOW_MS) return false
+	if (last !== undefined && Num.subtract(now, last) < AUDIT_DENIAL_COALESCE_WINDOW_MS) return false
 	// Delete-then-set keeps insertion order ≈ recency, so the bound evicts the stalest signature.
 	recentDenials.delete(signature)
 	if (recentDenials.size >= MAX_TRACKED_DENIALS) {

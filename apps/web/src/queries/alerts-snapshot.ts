@@ -16,7 +16,7 @@ import {
 	v2AlertRuleToStateRow,
 } from "@maple/web-data/collections/alerts"
 import { Command, Query } from "effect/ui"
-import { Array as Arr, Effect, Schema } from "effect"
+import { Number as Num, Array as Arr, Effect, Schema } from "effect"
 import { MapleApiV2Client } from "../platform/api-clients"
 
 /** The HTTP fallback's page size and ceiling (`LIST_LIMIT_MAX`, 20 pages). */
@@ -48,9 +48,11 @@ const listAllPages = <A extends { readonly id: string }, E>(
 			),
 			(response) => {
 				const all = [...read, ...response.data]
-				return !response.has_more || response.next_cursor === null || page + 1 >= FALLBACK_MAX_PAGES
+				return !response.has_more ||
+					response.next_cursor === null ||
+					Num.increment(page) >= FALLBACK_MAX_PAGES
 					? Effect.succeed(Arr.dedupeWith(all, (a, b) => a.id === b.id))
-					: step(response.next_cursor, page + 1, all)
+					: step(response.next_cursor, Num.increment(page), all)
 			},
 		)
 	return step(null, 0, [])

@@ -10,14 +10,14 @@ import {
 import * as PG from "@maple-dev/effect-orm/postgres"
 import { AlertSilences, type AlertSilenceRow } from "@maple/db/tables"
 import type { MapleDb } from "@maple/db/client"
-import { Array as Arr, Option, Order, Schema } from "effect"
+import { DateTime, Array as Arr, Option, Order, Schema } from "effect"
 
 const decodeMatchers = Schema.decodeUnknownOption(AlertSilenceMatchers)
 const decodeDocument = Schema.decodeUnknownOption(AlertSilenceDocument)
 
 const silenceEndOrder = Order.mapInput(Order.Number, (row: StoredSilenceRow) => row.endsAt)
 
-const iso = (ms: number) => new Date(ms).toISOString()
+const iso = (ms: number) => DateTime.formatIso(DateTime.makeUnsafe(ms))
 
 /** A silence row with its matchers left undecoded, so an old or newer shape cannot fail the read. */
 export type StoredSilenceRow = Omit<AlertSilenceRow, "matchersJson"> & { readonly matchersJson: unknown }

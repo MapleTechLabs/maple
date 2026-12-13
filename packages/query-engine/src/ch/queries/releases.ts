@@ -5,7 +5,7 @@
 // `CommitSha` and key on it, so every row here is a GROUP BY over the same
 // splice the services list already reads. Nothing scans the raw traces table.
 
-import { Schema } from "effect"
+import { Number as Num, Schema } from "effect"
 import * as T from "@maple-dev/effect-orm/clickhouse"
 import * as CH from "@maple-dev/effect-orm/expr"
 import { param, fromQuery } from "@maple-dev/effect-orm/clickhouse"
@@ -235,7 +235,7 @@ export function serviceDeploymentsQuery(opts: ServiceDeploymentsOpts) {
 // version that lived ten minutes is not judged against one that lived a week.
 
 /** The window on each side of a deploy. */
-export const DEPLOY_VERIFY_WINDOW_SECONDS = 30 * 60
+export const DEPLOY_VERIFY_WINDOW_SECONDS = Num.multiply(30, 60)
 
 export const releaseVerificationRowSchema = Schema.Struct({
 	serviceName: Schema.String,
@@ -280,7 +280,7 @@ export interface ReleaseVerificationOpts {
  */
 export function releaseVerificationQuery(opts: ReleaseVerificationOpts = {}) {
 	const filters = { serviceName: opts.serviceName, environments: opts.environments }
-	const windowMinutes = DEPLOY_VERIFY_WINDOW_SECONDS / 60
+	const windowMinutes = Num.divideUnsafe(DEPLOY_VERIFY_WINDOW_SECONDS, 60)
 	const inServices = <A extends { bServiceName: CH.Expr<string> }>($: A) =>
 		opts.serviceNames === undefined ? undefined : CH.inList($.bServiceName, opts.serviceNames)
 

@@ -3,6 +3,7 @@
  * None is a real customer. Add a case here when a real cancellation is read
  * wrongly.
  */
+import * as Num from "effect/Number"
 import { CancellationSnapshot, type CancellationReason } from "@maple/domain/http"
 
 export interface CancellationFixture {
@@ -14,9 +15,9 @@ export interface CancellationFixture {
 type Fields = ConstructorParameters<typeof CancellationSnapshot>[0]
 
 const volume = (totalGB: number, activeDays: number, browserSessions = 0) => ({
-	logsGB: totalGB * 0.5,
-	tracesGB: totalGB * 0.4,
-	metricsGB: totalGB * 0.1,
+	logsGB: Num.multiply(totalGB, 0.5),
+	tracesGB: Num.multiply(totalGB, 0.4),
+	metricsGB: Num.multiply(totalGB, 0.1),
 	browserSessions,
 	activeDays,
 })

@@ -4,7 +4,7 @@ import {
 	StatusPageConfig,
 	type StatusPageConfigChanges,
 } from "@maple/domain/http/v2"
-import { Result, Schema, SchemaIssue, Array as Arr, String as Str, Option } from "effect"
+import { Number as Num, Result, Schema, SchemaIssue, Array as Arr, String as Str, Option } from "effect"
 
 // The JSON tab's document: the page as `GET …/config` returns it, and a draft parsed back.
 
@@ -70,9 +70,9 @@ const scanMembers = (
 		const scanned = member(text, skip(text, at))
 		if (!scanned.ok) return scanned
 		const next = skip(text, scanned.at)
-		if (text[next] === close) return { ok: true, at: next + 1 }
+		if (text[next] === close) return { ok: true, at: Num.increment(next) }
 		if (text[next] !== ",") return fail(next, `Expected ',' or '${close}'`)
-		at = next + 1
+		at = Num.increment(next)
 	}
 }
 
@@ -82,23 +82,25 @@ const scanProperty = (text: string, at: number, depth: number): Scan => {
 	if (!key.ok) return key
 	const colon = skip(text, key.at)
 	if (text[colon] !== ":") return fail(colon, "Expected ':' after the property name")
-	return scanValue(text, skip(text, colon + 1), depth)
+	return scanValue(text, skip(text, Num.increment(colon)), depth)
 }
 
 const scanValue = (text: string, at: number, depth: number): Scan => {
 	const char = text[at]
 	if ((char === "{" || char === "[") && depth >= MAX_DEPTH) return fail(at, "Nested too deeply")
 	if (char === "{") {
-		const inner = skip(text, at + 1)
+		const inner = skip(text, Num.increment(at))
 		return text[inner] === "}"
-			? { ok: true, at: inner + 1 }
-			: scanMembers(text, inner, "}", (source, from) => scanProperty(source, from, depth + 1))
+			? { ok: true, at: Num.increment(inner) }
+			: scanMembers(text, inner, "}", (source, from) =>
+					scanProperty(source, from, Num.increment(depth)),
+				)
 	}
 	if (char === "[") {
-		const inner = skip(text, at + 1)
+		const inner = skip(text, Num.increment(at))
 		return text[inner] === "]"
-			? { ok: true, at: inner + 1 }
-			: scanMembers(text, inner, "]", (source, from) => scanValue(source, from, depth + 1))
+			? { ok: true, at: Num.increment(inner) }
+			: scanMembers(text, inner, "]", (source, from) => scanValue(source, from, Num.increment(depth)))
 	}
 	if (char === '"') return scanString(text, at)
 	const end = token(NUMBER, text, at) ?? token(LITERAL, text, at)
@@ -108,14 +110,14 @@ const scanValue = (text: string, at: number, depth: number): Scan => {
 
 const locate = (text: string, at: number) => {
 	const before = Str.split("\n")(Str.slice(0, at)(text))
-	return { line: before.length, column: (before.at(-1)?.length ?? 0) + 1 }
+	return { line: before.length, column: Num.increment(before.at(-1)?.length ?? 0) }
 }
 
 const syntaxProblem = (text: string): DraftProblem => {
 	const scanned = scanValue(text, skip(text, 0), 0)
 	const end = scanned.ok ? skip(text, scanned.at) : scanned.at
 	const message = scanned.ok ? "Unexpected text after the document" : scanned.message
-	return { _tag: "Syntax", message, ...locate(text, Math.min(end, text.length)) }
+	return { _tag: "Syntax", message, ...locate(text, Num.ReducerMin.combine(end, text.length)) }
 }
 
 const formatIssue = SchemaIssue.makeFormatterStandardSchemaV1()

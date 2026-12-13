@@ -14,7 +14,7 @@ import {
 	UPTIME_MAX_DAYS,
 } from "@maple/status-page"
 import { STATUS_PAGE_WINDOW_DAYS } from "@maple/domain/status-page"
-import { Effect, Option, Schema, Array as Arr, String as Str } from "effect"
+import { Number as Num, Effect, Option, Schema, Array as Arr, String as Str } from "effect"
 import { accessPage, hasAccess, postAccess } from "./access"
 import { parseForm, postBreakGlassUpdate } from "./break-glass"
 import { clientRateLimitKey } from "./client-key"
@@ -125,7 +125,7 @@ const resolveTarget = (env: StatusEnv, url: URL): Effect.Effect<Lookup<Target>> 
 										legacy: candidate.legacy,
 									},
 								})
-							: tryCandidate(index + 1, [...misses, byPath]),
+							: tryCandidate(Num.increment(index), [...misses, byPath]),
 					)
 				},
 			})

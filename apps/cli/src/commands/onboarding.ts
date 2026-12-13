@@ -5,6 +5,7 @@ import * as Argument from "effect/cli/Argument"
 import * as Command from "effect/cli/Command"
 import * as Flag from "effect/cli/Flag"
 import {
+	Number as Num,
 	Array as Arr,
 	Console,
 	Duration,
@@ -215,7 +216,7 @@ const latestTrace = (
 		// Only a transient failure waits for the next tick; a refused key or a bad request never heals.
 		// It is counted, so a timeout can tell "Maple was unreachable" from "no trace arrived".
 		Effect.catchIf(isTransientSearchFailure, () =>
-			Ref.update(unreachable, (n) => n + 1).pipe(Effect.as(Option.none<string>())),
+			Ref.update(unreachable, (n) => Num.increment(n)).pipe(Effect.as(Option.none<string>())),
 		),
 	)
 

@@ -1,6 +1,6 @@
 import type { GithubIntegrationStatus } from "@maple/domain/http"
 import { countLabel } from "@maple/ui/lib/format"
-import { Array as Arr } from "effect"
+import { Number as Num, Array as Arr } from "effect"
 import { GITHUB_STATUS_READ } from "./github"
 import {
 	attentionOr,
@@ -50,7 +50,7 @@ export const GITHUB_SUMMARY: ProviderSummary<GithubIntegrationStatus> = {
 				if (status.state === "suspended") return halted("Suspended", "Suspended on GitHub")
 				if (!status.connected) return CONNECT
 				const active = Arr.filter(status.repositories, (repo) => repo.status === "active")
-				const removed = status.repositories.length - active.length
+				const removed = Num.subtract(status.repositories.length, active.length)
 				const failing = Arr.filter(active, (repo) => repo.lastSyncError != null).length
 				const issue =
 					failing > 0

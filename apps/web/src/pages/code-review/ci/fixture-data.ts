@@ -1,20 +1,20 @@
 /** CI tab fixture answers both page versions are drawn from (baselines, native tests, the lab). */
 import { CodeReviewCiAnalytics, CodeReviewCiRunsResponse, GithubIntegrationStatus } from "@maple/domain/http"
-import { Array as Arr, Schema, String as Str } from "effect"
+import { Number as Num, Array as Arr, Schema, String as Str } from "effect"
 import { GITHUB, NOW } from "../fixture-data"
 
 const HOUR = 3_600_000
-const DAY = 24 * HOUR
+const DAY = Num.multiply(24, HOUR)
 
 const totals = (runs: number, failed: number) => ({
 	runs,
-	succeeded: runs - failed - (runs === 0 ? 0 : 1),
+	succeeded: Num.subtract(Num.subtract(runs, failed), runs === 0 ? 0 : 1),
 	failed,
 	cancelled: runs === 0 ? 0 : 1,
 	p50DurationMs: runs === 0 ? null : 184_000,
 	p95DurationMs: runs === 0 ? null : 612_000,
-	totalDurationMs: runs * 240_000,
-	jobs: runs * 4,
+	totalDurationMs: Num.multiply(runs, 240_000),
+	jobs: Num.multiply(runs, 4),
 	p50QueueMs: runs === 0 ? null : 7_000,
 	p95QueueMs: runs === 0 ? null : 41_000,
 })
@@ -37,9 +37,9 @@ const pipeline = (
 	cancelled: 0,
 	p50DurationMs: 180_000,
 	p95DurationMs: 540_000,
-	totalDurationMs: runs * 200_000,
+	totalDurationMs: Num.multiply(runs, 200_000),
 	lastResult: failed > 0 ? "failure" : "success",
-	lastStartedAt: NOW - 2 * HOUR,
+	lastStartedAt: Num.subtract(NOW, Num.multiply(2, HOUR)),
 	red,
 })
 
@@ -53,7 +53,7 @@ const job = (name: string, pipelineName: string, runs: number, failed: number) =
 	retried: failed,
 	p50DurationMs: 90_000,
 	p95DurationMs: 300_000,
-	totalDurationMs: runs * 100_000,
+	totalDurationMs: Num.multiply(runs, 100_000),
 	p50QueueMs: 5_000,
 	p95QueueMs: 30_000,
 })
@@ -62,17 +62,17 @@ const decodeAnalytics = Schema.decodeUnknownSync(CodeReviewCiAnalytics)
 
 const series = (scale: number) =>
 	Arr.map(Arr.range(1, 7), (day) => ({
-		bucket: NOW - day * DAY,
-		succeeded: scale * (10 + day),
-		failed: scale * (day % 3),
-		cancelled: scale * (day % 2),
-		p50DurationMs: scale === 0 ? null : 170_000 + day * 1_000,
-		p95DurationMs: scale === 0 ? null : 500_000 + day * 5_000,
+		bucket: Num.subtract(NOW, Num.multiply(day, DAY)),
+		succeeded: Num.multiply(scale, Num.sum(10, day)),
+		failed: Num.multiply(scale, Num.remainder(day, 3)),
+		cancelled: Num.multiply(scale, Num.remainder(day, 2)),
+		p50DurationMs: scale === 0 ? null : Num.sum(170_000, Num.multiply(day, 1_000)),
+		p95DurationMs: scale === 0 ? null : Num.sum(500_000, Num.multiply(day, 5_000)),
 	}))
 
 /** A busy week: a workflow failing with its trace kept, one whose trace expired, a green one. */
 export const CI_ANALYTICS = decodeAnalytics({
-	startTime: NOW - 7 * DAY,
+	startTime: Num.subtract(NOW, Num.multiply(7, DAY)),
 	endTime: NOW,
 	bucketSeconds: 86_400,
 	current: totals(120, 14),
@@ -81,15 +81,15 @@ export const CI_ANALYTICS = decodeAnalytics({
 	pipelines: [
 		pipeline("CI", "payments", 64, 9, {
 			failedRuns: 3,
-			since: NOW - 5 * HOUR,
+			since: Num.subtract(NOW, Num.multiply(5, HOUR)),
 			firstFailedRevision: sha("b"),
 			firstFailedTraceId: traceId(901),
 			lastGreenRevision: sha("c"),
-			lastGreenAt: NOW - 6 * HOUR,
+			lastGreenAt: Num.subtract(NOW, Num.multiply(6, HOUR)),
 		}),
 		pipeline("Nightly E2E", "checkout", 7, 5, {
 			failedRuns: 1,
-			since: NOW - 40 * DAY,
+			since: Num.subtract(NOW, Num.multiply(40, DAY)),
 			firstFailedRevision: sha("d"),
 			firstFailedTraceId: traceId(902),
 			lastGreenRevision: null,
@@ -102,7 +102,7 @@ export const CI_ANALYTICS = decodeAnalytics({
 
 /** No run in the window. */
 export const NO_CI_ANALYTICS = decodeAnalytics({
-	startTime: NOW - 7 * DAY,
+	startTime: Num.subtract(NOW, Num.multiply(7, DAY)),
 	endTime: NOW,
 	bucketSeconds: 86_400,
 	current: totals(0, 0),
@@ -127,15 +127,15 @@ const run = (index: number, overrides: Record<string, unknown> = {}) => ({
 	repository: "acme-shop/payments",
 	branch: "main",
 	revision: sha("a"),
-	runId: String(2000 + index),
+	runId: String(Num.sum(2000, index)),
 	attempt: 1,
 	trigger: "push",
 	actor: "ada-l",
 	pullRequest: null,
 	result: "success",
-	durationMs: 60_000 * index,
-	startedAt: NOW - index * HOUR,
-	url: `https://github.com/acme-shop/payments/actions/runs/${2000 + index}`,
+	durationMs: Num.multiply(60_000, index),
+	startedAt: Num.subtract(NOW, Num.multiply(index, HOUR)),
+	url: `https://github.com/acme-shop/payments/actions/runs/${Num.sum(2000, index)}`,
 	failedJobs: [],
 	...overrides,
 })
@@ -153,11 +153,15 @@ const RUN_ROWS = [
 	run(2, { attempt: 2, pullRequest: 8, url: "not a url" }),
 	run(3, { result: "cancellation", branch: "", revision: "", actor: "" }),
 	// Older than the traces keep: no trace link.
-	run(4, { startedAt: NOW - 45 * DAY, pipeline: "Nightly E2E", repository: "acme-shop/checkout" }),
+	run(4, {
+		startedAt: Num.subtract(NOW, Num.multiply(45, DAY)),
+		pipeline: "Nightly E2E",
+		repository: "acme-shop/checkout",
+	}),
 ]
 
 export const CI_RUNS = decodeRuns({ runs: RUN_ROWS, nextCursor: null })
-export const RUNS_CURSOR = `${NOW - 4 * HOUR}_${Str.repeat(32)("f")}`
+export const RUNS_CURSOR = `${Num.subtract(NOW, Num.multiply(4, HOUR))}_${Str.repeat(32)("f")}`
 export const MORE_CI_RUNS = decodeRuns({ runs: RUN_ROWS, nextCursor: RUNS_CURSOR })
 export const NEXT_CI_RUNS = decodeRuns({
 	runs: Arr.map(Arr.range(5, 6), (index) => run(index)),

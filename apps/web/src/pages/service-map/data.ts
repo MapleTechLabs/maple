@@ -1,3 +1,4 @@
+import type { MapInput } from "../../queries/service-map"
 import type {
 	getPlanetScaleBranchStats,
 	getServiceDbQuerySummary,
@@ -19,7 +20,11 @@ export type BranchStats = Effect.Success<ReturnType<typeof getPlanetScaleBranchS
 // Boxed for the queries' `success` Schemas, as the Foldkit Model boxed them: opaque values.
 
 export class MapBundleBox {
-	constructor(readonly value: MapBundle) {}
+	// The canvas retains its previous bundle while a different window or environment loads.
+	constructor(
+		readonly value: MapBundle,
+		readonly input: MapInput,
+	) {}
 }
 export class CloudflareStatsBox {
 	constructor(readonly value: CloudflareStats) {}

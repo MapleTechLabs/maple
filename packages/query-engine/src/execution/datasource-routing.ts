@@ -1,4 +1,4 @@
-import { Array as Arr, Option } from "effect"
+import { Number as Num, Array as Arr, Option } from "effect"
 
 /**
  * Datasources that are written via `ingest` (hard-pinned to the managed
@@ -39,54 +39,54 @@ const maskStringsAndCommentsKeepIdentifiers = (sql: string): string => {
 	const n = sql.length
 	while (i < n) {
 		const ch = sql[i] ?? ""
-		const next = i + 1 < n ? (sql[i + 1] ?? "") : ""
+		const next = Num.increment(i) < n ? (sql[Num.increment(i)] ?? "") : ""
 		// Single-line comment
 		if (ch === "-" && next === "-") {
 			out.push("  ")
-			i += 2
+			i = Num.sum(i, 2)
 			while (i < n && sql[i] !== "\n") {
 				out.push(" ")
-				i += 1
+				i = Num.increment(i)
 			}
 			continue
 		}
 		// Block comment
 		if (ch === "/" && next === "*") {
 			out.push("  ")
-			i += 2
+			i = Num.sum(i, 2)
 			while (i < n) {
-				if (sql[i] === "*" && i + 1 < n && sql[i + 1] === "/") {
+				if (sql[i] === "*" && Num.increment(i) < n && sql[Num.increment(i)] === "/") {
 					out.push("  ")
-					i += 2
+					i = Num.sum(i, 2)
 					break
 				}
 				out.push(sql[i] === "\n" ? "\n" : " ")
-				i += 1
+				i = Num.increment(i)
 			}
 			continue
 		}
 		// Single-quoted string literal (handles '' and \')
 		if (ch === "'") {
 			out.push(" ")
-			i += 1
+			i = Num.increment(i)
 			while (i < n) {
-				if (sql[i] === "\\" && i + 1 < n) {
+				if (sql[i] === "\\" && Num.increment(i) < n) {
 					out.push("  ")
-					i += 2
+					i = Num.sum(i, 2)
 					continue
 				}
 				if (sql[i] === "'") {
 					out.push(" ")
-					i += 1
+					i = Num.increment(i)
 					if (i < n && sql[i] === "'") {
 						out.push(" ")
-						i += 1
+						i = Num.increment(i)
 						continue
 					}
 					break
 				}
 				out.push(sql[i] === "\n" ? "\n" : " ")
-				i += 1
+				i = Num.increment(i)
 			}
 			continue
 		}
@@ -94,31 +94,31 @@ const maskStringsAndCommentsKeepIdentifiers = (sql: string): string => {
 		// do not mask subsequent SQL, while turning delimiters into word boundaries.
 		if (ch === "`" || ch === '"') {
 			out.push(" ")
-			i += 1
+			i = Num.increment(i)
 			while (i < n) {
 				const c = sql[i] ?? ""
-				if (c === "\\" && i + 1 < n) {
+				if (c === "\\" && Num.increment(i) < n) {
 					out.push("  ")
-					i += 2
+					i = Num.sum(i, 2)
 					continue
 				}
 				if (c === ch) {
-					if (i + 1 < n && sql[i + 1] === ch) {
+					if (Num.increment(i) < n && sql[Num.increment(i)] === ch) {
 						out.push("  ")
-						i += 2
+						i = Num.sum(i, 2)
 						continue
 					}
 					out.push(" ")
-					i += 1
+					i = Num.increment(i)
 					break
 				}
 				out.push(c)
-				i += 1
+				i = Num.increment(i)
 			}
 			continue
 		}
 		out.push(ch)
-		i += 1
+		i = Num.increment(i)
 	}
 	return Arr.join(out, "")
 }

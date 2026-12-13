@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest"
-import { Array as Arr, Schema, String as Str } from "effect"
+import { DateTime, Array as Arr, Schema, String as Str } from "effect"
 import {
 	AlertMaintenanceSchedule,
 	maintenanceOccurrences,
@@ -11,7 +11,10 @@ import {
 
 const ms = (iso: string) => Date.parse(iso)
 const isoRanges = (ranges: ReadonlyArray<{ startsAtMs: number; endsAtMs: number }>) =>
-	Arr.map(ranges, (r) => [new Date(r.startsAtMs).toISOString(), new Date(r.endsAtMs).toISOString()])
+	Arr.map(ranges, (r) => [
+		DateTime.formatIso(DateTime.makeUnsafe(r.startsAtMs)),
+		DateTime.formatIso(DateTime.makeUnsafe(r.endsAtMs)),
+	])
 
 const weekly = (
 	timeZone: string,
@@ -92,7 +95,7 @@ describe("maintenanceOccurrences: weekly", () => {
 			ms("2026-03-21T00:00:00Z"),
 			ms("2026-04-06T00:00:00Z"),
 		)
-		const startIsos = Arr.map(starts, (o) => new Date(o.startsAtMs).toISOString())
+		const startIsos = Arr.map(starts, (o) => DateTime.formatIso(DateTime.makeUnsafe(o.startsAtMs)))
 		// CET (+1) before the spring-forward, CEST (+2) from it on.
 		expect(startIsos).toEqual([
 			"2026-03-22T03:00:00.000Z",
@@ -139,7 +142,7 @@ describe("maintenanceOccurrences: weekly", () => {
 			ms("2026-03-02T00:00:00Z"),
 			ms("2026-03-10T00:00:00Z"),
 		)
-		const startIsos = Arr.map(starts, (o) => new Date(o.startsAtMs).toISOString())
+		const startIsos = Arr.map(starts, (o) => DateTime.formatIso(DateTime.makeUnsafe(o.startsAtMs)))
 		expect(startIsos).toEqual(["2026-03-02T14:00:00.000Z", "2026-03-09T13:00:00.000Z"])
 	})
 

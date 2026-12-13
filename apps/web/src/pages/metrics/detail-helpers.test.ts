@@ -72,11 +72,13 @@ describe("add to dashboard helpers", () => {
 		expect(widgetOf({ ...lag, aggregation: "max" }, "By", "q").display).toMatchObject({ unit: "bytes" })
 	})
 
-	test("a unit the widget catalogue lacks is not saved: the widget falls back to the inferred unit", () => {
+	// The name says bytes, but 512 MiBy read as bytes would be "512 B": a declared unit is never guessed over.
+	test("a declared unit the widget catalogue lacks is saved as a plain number, not as the name's guess", () => {
 		const heap = { ...cpu, metricName: "jvm.memory.used" }
 		expect(widgetOf(heap, "By", "q").display).toMatchObject({ unit: "bytes" })
-		expect(widgetOf(heap, "MiBy", "q").display.unit).toBe(widgetOf(heap, "", "q").display.unit)
-		expect(widgetOf(heap, "By/s", "q").display.unit).toBe(widgetOf(heap, "", "q").display.unit)
+		expect(widgetOf(heap, "", "q").display).toMatchObject({ unit: "bytes" })
+		expect(widgetOf(heap, "MiBy", "q").display).toMatchObject({ unit: "number" })
+		expect(widgetOf(heap, "By/s", "q").display).toMatchObject({ unit: "number" })
 	})
 
 	test("a compared chart is saved compared, an uncompared one with no comparison key", () => {

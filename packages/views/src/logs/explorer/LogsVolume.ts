@@ -11,7 +11,7 @@ import { formatNumber } from "@maple/ui/lib/format"
 import { refreshingClass } from "@maple/ui/lib/refreshing"
 import { SEVERITY_COLORS } from "@maple/ui/lib/severity"
 import { buildBucketTimeline, computeBucketSeconds } from "@maple/web-data/warehouse/timeseries-utils"
-import { Array as Arr, Option, Record as Rec, Schema, String as Str } from "effect"
+import { Number as Num, Array as Arr, Option, Record as Rec, Schema, String as Str } from "effect"
 import { AsyncResult } from "effect/reactivity"
 import { ChartTooltip, type ChartSpec } from "../../charts/chart-spec"
 import { resolveColor, ThemeColors } from "../../charts/theme-colors"
@@ -114,7 +114,7 @@ const emptyBuckets = (window: LogsWindow): ReadonlyArray<LogVolumeBucket> =>
 const severityTotals = (buckets: ReadonlyArray<LogVolumeBucket>) =>
 	Arr.map(volumeSeriesKeys(buckets), (severity) => ({
 		severity,
-		count: Arr.reduce(buckets, 0, (sum, bucket) => sum + (bucket.counts[severity] ?? 0)),
+		count: Arr.reduce(buckets, 0, (sum, bucket) => Num.sum(sum, bucket.counts[severity] ?? 0)),
 	}))
 
 type H = Html.H<LogsVolumeMessage>

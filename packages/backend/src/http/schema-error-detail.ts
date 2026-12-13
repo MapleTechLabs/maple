@@ -22,9 +22,9 @@ const formatIssuePath = (path: ReadonlyArray<PropertyKey>): string => {
 		if (typeof segment === "number") {
 			out += `[${segment}]`
 		} else if (typeof segment === "symbol") {
-			out += out === "" ? (segment.description ?? "<symbol>") : `.${segment.description ?? "<symbol>"}`
+			out = `${out}${out === "" ? (segment.description ?? "<symbol>") : `.${segment.description ?? "<symbol>"}`}`
 		} else {
-			out += out === "" ? segment : `.${segment}`
+			out = `${out}${out === "" ? segment : `.${segment}`}`
 		}
 	}
 	return out

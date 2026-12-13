@@ -13,7 +13,7 @@ import {
 import { anomalyScopeSummary, anomalySeverityLabel } from "./anomaly-rule"
 import { incidentGroup } from "./incident-timeline"
 import { type DerivedRuleStatus, needsAttention } from "./rule-status"
-import { Array as Arr, String as Str } from "effect"
+import { Number as Num, Array as Arr, String as Str } from "effect"
 
 /** The four mutually exclusive buckets the Rules tab filters by. */
 export type RuleBucket = "firing" | "blind" | "healthy" | "disabled"
@@ -149,21 +149,27 @@ export const headroomTone = (reading: Pick<Headroom, "breached" | "isNear">): He
 /** Current value against the threshold on a shared 0..max scale. */
 export function ruleHeadroom(rule: AlertRuleDocument, value: number): Headroom {
 	const thresholds = [rule.threshold, ...(rule.thresholdUpper !== null ? [rule.thresholdUpper] : [])]
-	const max = Math.max(value * 1.1, ...Arr.map(thresholds, (t) => t * 1.5), Number.EPSILON)
+	const max = Num.ReducerMax.combineAll([
+		Num.multiply(value, 1.1),
+		...Arr.map(thresholds, (t) => Num.multiply(t, 1.5)),
+		Number.EPSILON,
+	])
 	const above = rule.comparator === "gt" || rule.comparator === "gte"
 	const below = rule.comparator === "lt" || rule.comparator === "lte"
 	const headroom =
 		rule.threshold === 0
 			? null
 			: above
-				? (rule.threshold - value) / rule.threshold
+				? Num.divideUnsafe(Num.subtract(rule.threshold, value), rule.threshold)
 				: below
-					? (value - rule.threshold) / rule.threshold
+					? Num.divideUnsafe(Num.subtract(value, rule.threshold), rule.threshold)
 					: null
 	const breached = compareAlertThreshold(value, rule.comparator, rule.threshold, rule.thresholdUpper)
 	return {
-		fill: Math.min(1, Math.max(0, value / max)),
-		ticks: Arr.map(thresholds, (t) => Math.min(1, Math.max(0, t / max))),
+		fill: Num.ReducerMin.combine(1, Num.ReducerMax.combine(0, Num.divideUnsafe(value, max))),
+		ticks: Arr.map(thresholds, (t) =>
+			Num.ReducerMin.combine(1, Num.ReducerMax.combine(0, Num.divideUnsafe(t, max))),
+		),
 		breached,
 		headroom,
 		isNear: breached || (headroom !== null && headroom < NEAR_HEADROOM),
@@ -193,18 +199,18 @@ export function fireLanes(
 	incidents: ReadonlyArray<AlertIncidentDocument>,
 	range: { readonly min: number; readonly max: number },
 ): FireLane[] {
-	const span = Math.max(1, range.max - range.min)
+	const span = Num.ReducerMax.combine(1, Num.subtract(range.max, range.min))
 	const lanes = new Map<string, { ruleName: string; bars: FireBar[] }>()
 	for (const incident of incidents) {
 		const start = Date.parse(incident.firstTriggeredAt)
 		const end = incident.resolvedAt === null ? range.max : Date.parse(incident.resolvedAt)
 		if (end < range.min || start > range.max) continue
-		const s = (Math.max(start, range.min) - range.min) / span
-		const e = (Math.min(end, range.max) - range.min) / span
+		const s = Num.divideUnsafe(Num.subtract(Num.ReducerMax.combine(start, range.min), range.min), span)
+		const e = Num.divideUnsafe(Num.subtract(Num.ReducerMin.combine(end, range.max), range.min), span)
 		const bar: FireBar = {
 			id: incident.id,
 			start: s,
-			end: Math.max(e, s + MIN_BAR_FRACTION),
+			end: Num.ReducerMax.combine(e, Num.sum(s, MIN_BAR_FRACTION)),
 			open: incident.status === "open",
 			held: incident.status === "open" && incident.holdReason !== null,
 			severity: incident.severity,
@@ -219,7 +225,7 @@ export function fireLanes(
 		bars: lane.bars,
 	})).sort((a, b) =>
 		b.bars.length !== a.bars.length
-			? b.bars.length - a.bars.length
+			? Num.subtract(b.bars.length, a.bars.length)
 			: Str.localeCompare(b.ruleName)(a.ruleName),
 	)
 }
@@ -232,7 +238,7 @@ export function ruleRibbon(
 	range: { readonly min: number; readonly max: number },
 	cells: number,
 ): RibbonCell[] {
-	const width = (range.max - range.min) / cells
+	const width = Num.divideUnsafe(Num.subtract(range.max, range.min), cells)
 	const out: RibbonCell[] = Array.from({ length: cells }, () => "quiet")
 	if (!(width > 0)) return out
 	// Each incident paints only the cells it overlaps (±1 for float edges), so a row costs
@@ -240,11 +246,17 @@ export function ruleRibbon(
 	for (const incident of incidents) {
 		const start = Date.parse(incident.firstTriggeredAt)
 		const end = incident.resolvedAt === null ? range.max : Date.parse(incident.resolvedAt)
-		const first = Math.max(0, Math.floor((start - range.min) / width) - 1)
-		const last = Math.min(cells - 1, Math.ceil((end - range.min) / width))
-		for (let i = first; i <= last; i++) {
-			const cellStart = range.min + i * width
-			if (!(end > cellStart && start < cellStart + width)) continue
+		const first = Num.ReducerMax.combine(
+			0,
+			Num.decrement(Math.floor(Num.divideUnsafe(Num.subtract(start, range.min), width))),
+		)
+		const last = Num.ReducerMin.combine(
+			Num.decrement(cells),
+			Math.ceil(Num.divideUnsafe(Num.subtract(end, range.min), width)),
+		)
+		for (let i = first; i <= last; i = Num.increment(i)) {
+			const cellStart = Num.sum(range.min, Num.multiply(i, width))
+			if (!(end > cellStart && start < Num.sum(cellStart, width))) continue
 			if (incident.severity === "critical") out[i] = "critical"
 			else if (out[i] === "quiet") out[i] = "warning"
 		}
@@ -296,5 +308,5 @@ export function blindSpots(
 				detail: `Checked every ${rule.slowedIntervalMinutes} min because its query kept hitting its limit`,
 			})
 	}
-	return spots.sort((a, b) => BLIND_SPOT_ORDER[a.kind] - BLIND_SPOT_ORDER[b.kind])
+	return spots.sort((a, b) => Num.subtract(BLIND_SPOT_ORDER[a.kind], BLIND_SPOT_ORDER[b.kind]))
 }

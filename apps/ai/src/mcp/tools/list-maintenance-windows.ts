@@ -1,5 +1,5 @@
 import type { McpToolRegistrar } from "./types"
-import { Array as Arr, Effect, Schema } from "effect"
+import { Number as Num, Array as Arr, Effect, Schema } from "effect"
 import { AlertMaintenanceWindowsService } from "@maple/backend/services/alerts/AlertMaintenanceWindowsService"
 import { CurrentMcpTenant } from "../tenant"
 import { toMcpHttpError } from "../lib/map-http-error"
@@ -27,7 +27,7 @@ export function registerListMaintenanceWindowsTool(server: McpToolRegistrar) {
 			const tenant = yield* CurrentMcpTenant
 			const windows = yield* AlertMaintenanceWindowsService
 			const page = yield* windows
-				.list(tenant.orgId, { limit: params.limit + 1, offset: params.offset })
+				.list(tenant.orgId, { limit: Num.increment(params.limit), offset: params.offset })
 				.pipe(Effect.mapError(toMcpHttpError("list_maintenance_windows")))
 			const shown = page.windows.slice(0, params.limit)
 
@@ -69,7 +69,10 @@ export function registerListMaintenanceWindowsTool(server: McpToolRegistrar) {
 							noun: "windows",
 							next: doc.next(
 								"list_maintenance_windows",
-								{ limit: output.limit, offset: output.offset + output.windows.length },
+								{
+									limit: output.limit,
+									offset: Num.sum(output.offset, output.windows.length),
+								},
 								"the next page",
 							),
 						},

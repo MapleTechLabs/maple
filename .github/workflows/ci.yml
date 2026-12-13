@@ -77,8 +77,6 @@ jobs:
                         # scripts/instruction-refs.test.ts checks every script and path it names.
                         - 'CLAUDE.md'
                         - 'skills/**'
-                        # TLA+ models; tla:check runs them in the quality shard.
-                        - 'specs/**'
                         # Read by @maple/domain's tests (turbo.json test inputs).
                         - 'apps/ingest/src/ai_session/**'
                         - 'apps/ios/Packages/MapleAPI/Sources/MapleAPI/openapi.json'
@@ -124,6 +122,12 @@ jobs:
                         - *base
                         - 'lib/effect-clickhouse-http/**'
                         - 'apps/api/scripts/query-bench/**'
+                        - 'apps/api/src/routes/v2/telemetry.http*.ts'
+                        - 'apps/api/src/routes/v2/dashboards.http.ts'
+                        - 'packages/backend/src/testing/telemetry-workload.ts'
+                        - 'packages/backend/src/services/dashboards/**'
+                        - 'packages/domain/src/http/v2/telemetry.ts'
+                        - 'packages/domain/src/http/v2/dashboards.ts'
                         - 'packages/backend/src/services/warehouse/**'
                         - 'packages/backend/src/services/errors/error-tick-*'
                         - 'packages/db/**'
@@ -142,6 +146,7 @@ jobs:
                         - *base
                         - 'apps/ai/src/mcp/**'
                         - 'apps/ai/src/evals/**'
+                        - 'packages/backend/src/testing/telemetry-workload.ts'
                         - 'packages/query-engine/**'
                         - 'packages/query-model/**'
                         - 'packages/backend/src/services/users/**'
@@ -347,10 +352,9 @@ jobs:
                     if: ${{ matrix.shard == 'quality' }}
                     run: bun knip
 
-                  # Each specs/tla config must give the verdict its `Expect:` line names.
-                  - name: Model-check the TLA+ specs
+                  - name: Explore all bounded alert protocols
                     if: ${{ matrix.shard == 'quality' }}
-                    run: bun run tla:check
+                    run: bun run --cwd packages/alerting-core test src/protocols
 
             # Type-aware lint resolves the dist/ exports of these three; without their
             # declarations Effect channels silently degrade to `any`.
@@ -587,10 +591,11 @@ jobs:
 
                   # Every SQL shape the product emits, against the real analyzer: unit tests
                   # only compare SQL text, which is how a NO_COMMON_TYPE reached production.
-                  - name: Analyze the SQL catalog
+                  - name: Analyze the SQL catalog and run dashboard and API reads
                     run: >-
                         bun run --filter=@maple/api test -- --maxWorkers=1
                         scripts/query-bench/catalog.clickhouse.e2e.test.ts
+                        src/routes/v2/telemetry.http.test.ts
 
     # Product questions answered by the MCP tools on a real ClickHouse engine (chDB): the SQL a
     # tool compiles has to show the number the seeded rows give, in the listed number of calls.
@@ -620,7 +625,7 @@ jobs:
               env:
                   MAPLE_REQUIRE_LIBCHDB: "1"
                   MAPLE_TELEMETRY: off
-              run: bunx vitest run src/evals/product/golden.test.ts
+              run: bunx vitest run src/evals/product/golden.test.ts src/evals/product/telemetry.test.ts
 
     local-checkpoint-native:
         name: Local checkpoint native
@@ -656,7 +661,7 @@ jobs:
                   files=(
                     tenant-isolation scoped-delete ai-evaluations local-service-map-rollup
                     checkpoint-merge-freeze local-store-traces-rekey local-query-guard
-                    local-query-guard.fuzz funnel-scenarios retention-scenarios
+                    local-query-guard.fuzz raw-sql-gate-reference funnel-scenarios retention-scenarios
                     person-properties users-identity user-analytics histogram-metrics
                     exponential-histogram-metrics metric-distribution-exemplars
                     release-verification profile-sample-types audit-trail-action-family
@@ -666,6 +671,8 @@ jobs:
                     span-metrics-rate-rollup local-log-explorer trace-facets-rollup-retention
                     local-store-trace-index-retention self-managed-retention-sorting-key
                     infra-metrics-hourly logs-attribute-group-by cookieless-visits
+                    metric-catalog-unit
+                    errors-spanless-readers
                   )
                   log_dir="$RUNNER_TEMP/chdb-cli-logs"
                   mkdir -p "$log_dir"

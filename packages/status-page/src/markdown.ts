@@ -1,5 +1,5 @@
 import { escapeHtml } from "@maple/strings"
-import { Array as Arr, String as Str } from "effect"
+import { Number as Num, Array as Arr, String as Str } from "effect"
 import { safeUrl } from "./escape"
 
 // Incident update text: paragraphs, bullet and numbered lists, **bold**, *italic*, `code`,
@@ -37,7 +37,7 @@ const trailing = (url: string): string =>
 
 const bareLink = (text: string): string => {
 	const tail = trailing(text)
-	const url = Str.slice(0, text.length - tail.length)(text)
+	const url = Str.slice(0, Num.subtract(text.length, tail.length))(text)
 	return `${anchor(url, escapeHtml(url)) ?? escapeHtml(url)}${escapeHtml(tail)}`
 }
 
@@ -63,7 +63,7 @@ const inline = (text: string): string => {
 									: escapeHtml(whole)
 			return {
 				html: `${state.html}${escapeHtml(Str.slice(state.at, start)(text))}${rendered}`,
-				at: start + whole.length,
+				at: Num.sum(start, whole.length),
 			}
 		},
 	)
@@ -95,7 +95,7 @@ const blocks = (text: string): ReadonlyArray<Block> => {
 			kind === "p" &&
 			/^\s/u.test(line)
 		)
-			last.lines[last.lines.length - 1] = `${item} ${Str.trim(line)}`
+			last.lines[Num.decrement(last.lines.length)] = `${item} ${Str.trim(line)}`
 		else if (last !== undefined && last.kind === kind) last.lines.push(content)
 		else out.push({ kind, lines: [content] })
 		return true

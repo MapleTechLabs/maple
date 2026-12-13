@@ -18,7 +18,7 @@ import {
 	OnboardingRewardNotClaimableError,
 } from "@maple/domain/onboarding-checklist"
 import { EdgeCacheService, sharedAcrossPartitions } from "@maple/cache"
-import { Clock, Context, Effect, Layer, Option, Array as Arr } from "effect"
+import { Number as Num, Clock, Context, Effect, Layer, Option, Array as Arr } from "effect"
 import { AlertDestinationsService } from "@maple/backend/services/alerts/AlertDestinationsService"
 import { AlertRulesService } from "@maple/backend/services/alerts/AlertRulesService"
 import { AutumnClient } from "@maple/backend/services/billing/autumn-http"
@@ -43,7 +43,7 @@ export type OnboardingChecklistReport = OnboardingChecklistEvaluation
  * enough for a slow Autumn round trip; short enough that a crashed attempt does not
  * hold the reward hostage.
  */
-export const CLAIM_LEASE_MS = 10 * 60 * 1000
+export const CLAIM_LEASE_MS = Num.multiply(Num.multiply(10, 60), 1000)
 
 export interface OnboardingClaimResult {
 	readonly report: OnboardingChecklistReport
@@ -84,19 +84,160 @@ export interface OnboardingChecklistServiceApi {
 	>
 }
 
+class OnboardingStepReads extends Context.Service<OnboardingStepReads>()(
+	"@maple/backend/services/OnboardingStepReads",
+	{
+		make: Effect.gen(function* () {
+			const signals = yield* SignalPresenceService
+			const vcs = yield* VcsRepository
+			const alertRules = yield* AlertRulesService
+			const alertDestinations = yield* AlertDestinationsService
+			const members = yield* OrgMembersService
+			const apiKeys = yield* ApiKeysService
+			const autumn = yield* AutumnClient
+			const supportChannel = yield* SupportChannelService
+
+			/**
+			 * A step's read failing must leave the step undone, never done: the reward has a
+			 * price, and "we could not check" is not "you did it".
+			 */
+			const degrade = <A, E>(orgId: OrgId, step: string, fallback: A, effect: Effect.Effect<A, E>) =>
+				effect.pipe(
+					Effect.catchCause((cause) =>
+						Effect.logWarning("Onboarding checklist step read failed; treating as not done").pipe(
+							Effect.annotateLogs({ orgId, step, cause }),
+							Effect.as(fallback),
+						),
+					),
+				)
+
+			const fetchStepInputs = Effect.fn("OnboardingChecklistService.fetchStepInputs")(function* (
+				tenant: TenantContext,
+			) {
+				const orgId = tenant.orgId
+				const { channel, ...inputs } = yield* Effect.all(
+					{
+						cardAdded: degrade(
+							orgId,
+							"add_card",
+							false,
+							autumn.getOrCreateCustomer(ownBillingCustomer(orgId), { expand: [] }).pipe(
+								Effect.flatMap(classifyAutumn),
+								Effect.flatMap((body) => decodeUpstream(BillingCustomer, body)),
+								Effect.map((customer) =>
+									Arr.some(
+										customer.subscriptions,
+										(sub) =>
+											isActivePlanSubscription(sub) && sub.planId !== TRIAL_PLAN_ID,
+									),
+								),
+							),
+						),
+						channel: degrade(
+							orgId,
+							"join_slack_channel",
+							{ available: false, created: false },
+							supportChannel.retrieve(orgId).pipe(
+								Effect.map((view) => ({
+									available: view.status !== "unavailable",
+									created: view.status === "active",
+								})),
+							),
+						),
+						telemetryPresent: degrade(
+							orgId,
+							"send_telemetry",
+							false,
+							signals
+								.read(tenant, { excludeTestTrace: true })
+								.pipe(
+									Effect.map((report) =>
+										Arr.some(
+											report.signals,
+											(signal) =>
+												signal.status === "present" &&
+												(signal.signal === "traces" ||
+													signal.signal === "logs" ||
+													signal.signal === "metrics"),
+										),
+									),
+								),
+						),
+						githubConnected: degrade(
+							orgId,
+							"connect_github",
+							false,
+							vcs
+								.listInstallationsByOrg(orgId)
+								.pipe(
+									Effect.map((installations) =>
+										Arr.some(
+											installations,
+											(i) => i.provider === "github" && i.status === "active",
+										),
+									),
+								),
+						),
+						prReviewEnabled: degrade(
+							orgId,
+							"review_pull_requests",
+							false,
+							vcs
+								.listActiveRepositoriesByOrg(orgId)
+								.pipe(
+									Effect.map((repositories) =>
+										Arr.some(repositories, (r) => r.prReviewEnabled),
+									),
+								),
+						),
+						alertRuleCount: degrade(
+							orgId,
+							"create_alert_rule",
+							0,
+							alertRules.listRules(orgId).pipe(Effect.map((response) => response.rules.length)),
+						),
+						alertDestinationCount: degrade(
+							orgId,
+							"create_alert_rule",
+							0,
+							alertDestinations
+								.listDestinations(orgId)
+								.pipe(Effect.map((response) => response.destinations.length)),
+						),
+						memberCount: degrade(
+							orgId,
+							"invite_teammate",
+							0,
+							members.listMembers(orgId).pipe(Effect.map((list) => list.length)),
+						),
+						mcpKeyUsed: degrade(
+							orgId,
+							"connect_mcp_agent",
+							false,
+							apiKeys.hasUsedKeyOfKind(orgId, "mcp"),
+						),
+					},
+					{ concurrency: "unbounded" },
+				)
+				return {
+					...inputs,
+					supportChannelAvailable: channel.available,
+					supportChannelCreated: channel.created,
+				}
+			})
+
+			return { fetchStepInputs }
+		}),
+	},
+) {}
+
 const make = Effect.gen(function* () {
 	// Shared by every caller of the org, so never filed under a caller's cache partition.
 	const edgeCache = yield* Effect.map(EdgeCacheService, sharedAcrossPartitions)
 	const organizations = yield* OrganizationService
 	const onboarding = yield* OnboardingService
-	const signals = yield* SignalPresenceService
-	const vcs = yield* VcsRepository
-	const alertRules = yield* AlertRulesService
-	const alertDestinations = yield* AlertDestinationsService
-	const members = yield* OrgMembersService
-	const apiKeys = yield* ApiKeysService
 	const autumn = yield* AutumnClient
-	const supportChannel = yield* SupportChannelService
+	const { fetchStepInputs } = yield* OnboardingStepReads.make
 
 	const unavailable = <A, E>(operation: string, effect: Effect.Effect<A, E>) =>
 		effect.pipe(
@@ -112,20 +253,6 @@ const make = Effect.gen(function* () {
 						operation,
 						cause: error,
 					}),
-			),
-		)
-
-	/**
-	 * A step's read failing must leave the step undone, never done: the reward has a
-	 * price, and "we could not check" is not "you did it".
-	 */
-	const degrade = <A, E>(orgId: OrgId, step: string, fallback: A, effect: Effect.Effect<A, E>) =>
-		effect.pipe(
-			Effect.catchCause((cause) =>
-				Effect.logWarning("Onboarding checklist step read failed; treating as not done").pipe(
-					Effect.annotateLogs({ orgId, step, cause }),
-					Effect.as(fallback),
-				),
 			),
 		)
 
@@ -154,108 +281,6 @@ const make = Effect.gen(function* () {
 		return {
 			orgCreatedAtMs: row.createdAt,
 			rewardClaimedAtMs: row.rewardClaimedAt,
-		}
-	})
-
-	const fetchStepInputs = Effect.fn("OnboardingChecklistService.fetchStepInputs")(function* (
-		tenant: TenantContext,
-	) {
-		const orgId = tenant.orgId
-		const { channel, ...inputs } = yield* Effect.all(
-			{
-				cardAdded: degrade(
-					orgId,
-					"add_card",
-					false,
-					autumn.getOrCreateCustomer(ownBillingCustomer(orgId), { expand: [] }).pipe(
-						Effect.flatMap(classifyAutumn),
-						Effect.flatMap((body) => decodeUpstream(BillingCustomer, body)),
-						Effect.map((customer) =>
-							Arr.some(
-								customer.subscriptions,
-								(sub) => isActivePlanSubscription(sub) && sub.planId !== TRIAL_PLAN_ID,
-							),
-						),
-					),
-				),
-				channel: degrade(
-					orgId,
-					"join_slack_channel",
-					{ available: false, created: false },
-					supportChannel.retrieve(orgId).pipe(
-						Effect.map((view) => ({
-							available: view.status !== "unavailable",
-							created: view.status === "active",
-						})),
-					),
-				),
-				telemetryPresent: degrade(
-					orgId,
-					"send_telemetry",
-					false,
-					signals
-						.read(tenant, { excludeTestTrace: true })
-						.pipe(
-							Effect.map((report) =>
-								Arr.some(
-									report.signals,
-									(signal) =>
-										signal.status === "present" &&
-										(signal.signal === "traces" ||
-											signal.signal === "logs" ||
-											signal.signal === "metrics"),
-								),
-							),
-						),
-				),
-				githubConnected: degrade(
-					orgId,
-					"connect_github",
-					false,
-					vcs
-						.listInstallationsByOrg(orgId)
-						.pipe(
-							Effect.map((installations) =>
-								Arr.some(
-									installations,
-									(i) => i.provider === "github" && i.status === "active",
-								),
-							),
-						),
-				),
-				alertRuleCount: degrade(
-					orgId,
-					"create_alert_rule",
-					0,
-					alertRules.listRules(orgId).pipe(Effect.map((response) => response.rules.length)),
-				),
-				alertDestinationCount: degrade(
-					orgId,
-					"create_alert_rule",
-					0,
-					alertDestinations
-						.listDestinations(orgId)
-						.pipe(Effect.map((response) => response.destinations.length)),
-				),
-				memberCount: degrade(
-					orgId,
-					"invite_teammate",
-					0,
-					members.listMembers(orgId).pipe(Effect.map((list) => list.length)),
-				),
-				mcpKeyUsed: degrade(
-					orgId,
-					"connect_mcp_agent",
-					false,
-					apiKeys.hasUsedKeyOfKind(orgId, "mcp"),
-				),
-			},
-			{ concurrency: "unbounded" },
-		)
-		return {
-			...inputs,
-			supportChannelAvailable: channel.available,
-			supportChannelCreated: channel.created,
 		}
 	})
 

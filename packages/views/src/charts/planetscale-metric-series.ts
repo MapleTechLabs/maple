@@ -1,3 +1,4 @@
+import * as Num from "effect/Number"
 import { formatDuration, formatNumber, formatPercent } from "@maple/ui/lib/format"
 import type { ChartSpec } from "./chart-spec"
 
@@ -14,14 +15,15 @@ export const METRIC_LABELS = {
 } as const satisfies Record<PlanetScaleMetric, string>
 
 /** Replica lag reads in seconds once it is a real problem, milliseconds while it isn't. */
-export const formatLag = (seconds: number): string => formatDuration(seconds * 1000)
+export const formatLag = (seconds: number): string => formatDuration(Num.multiply(seconds, 1000))
 
 /** Storage used as a whole percentage: the number people quote about a full disk. */
 export const formatStoragePercent = (percent: number) =>
 	`${percent >= 99.5 || percent < 10 ? percent.toFixed(1) : percent.toFixed(0)}%`
 
 export const formatMetricValue = (value: number, metric: PlanetScaleMetric): string => {
-	if (metric === "cpuMaxPercent" || metric === "memMaxPercent") return formatPercent(value / 100)
+	if (metric === "cpuMaxPercent" || metric === "memMaxPercent")
+		return formatPercent(Num.divideUnsafe(value, 100))
 	if (metric === "storageUsedPercent") return formatStoragePercent(value)
 	if (metric === "replicaLagMaxSeconds") return formatLag(value)
 	return formatNumber(value)

@@ -2,7 +2,7 @@
 // @effect-diagnostics experimentalApiUsage:off
 import { Command, Component, Mount, UiSchema } from "effect/ui"
 import { Html, HtmlCommand } from "effect/ui/html"
-import { Array as Arr, Duration, Effect, Option, Schema, Stream } from "effect"
+import { Number as Num, Array as Arr, Duration, Effect, Option, Schema, Stream } from "effect"
 import { Point, subPopupId } from "./context-menu.helpers"
 import { popupId } from "./overlay/popup-state.helpers"
 import { anchoredPopup } from "./overlay/anchored"
@@ -182,7 +182,7 @@ const pressMenuKey = (
 	return Option.match(match.index, {
 		onNone: () => step({ ...model, typeahead: "" }),
 		onSome: (index) => {
-			const generation = model.typeaheadGeneration + 1
+			const generation = Num.increment(model.typeaheadGeneration)
 			const next = highlight(
 				{ ...model, typeahead: match.buffer, typeaheadGeneration: generation },
 				index,

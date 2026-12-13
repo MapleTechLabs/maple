@@ -35,7 +35,7 @@ import {
 	type ErrorIssueEventRow,
 	type ErrorIssueRow,
 } from "@maple/db/tables"
-import { Clock, Context, Effect, Layer, Option, Schema, Array as Arr } from "effect"
+import { Number as Num, DateTime, Clock, Context, Effect, Layer, Option, Schema, Array as Arr } from "effect"
 import { Database } from "@maple/backend/platform/DatabaseLive"
 import { AuditLogService } from "@maple/backend/services/audit/AuditLogService"
 import { CurrentAuditActor } from "@maple/backend/services/auth/audit-actor"
@@ -56,7 +56,7 @@ const decodeIssueEscalationIdSync = Schema.decodeUnknownSync(IssueEscalationIdSc
 const decodeIssueDateTimeSync = Schema.decodeUnknownSync(ErrorIssueDocument.fields.firstSeenAt)
 
 const DEFAULT_EVENTS_LIMIT = 100
-const DEFAULT_LEASE_DURATION_MS = 30 * 60_000
+const DEFAULT_LEASE_DURATION_MS = Num.multiply(30, 60_000)
 
 /** The 409 for an issue somebody else holds. `row` is the holder's row, when one was read. */
 export const leaseConflict = (issueId: ErrorIssueId, row: ErrorIssueRow | null) =>
@@ -67,7 +67,7 @@ export const leaseConflict = (issueId: ErrorIssueId, row: ErrorIssueRow | null) 
 		leaseExpiresAt:
 			row?.leaseExpiresAt == null
 				? null
-				: decodeIssueDateTimeSync(new Date(row.leaseExpiresAt).toISOString()),
+				: decodeIssueDateTimeSync(DateTime.formatIso(DateTime.makeUnsafe(row.leaseExpiresAt))),
 	})
 
 export interface ErrorIssueWorkflowPublicApi {
@@ -231,7 +231,7 @@ const make: Effect.Effect<
 
 	const newEventId = () => decodeEventIdSync(randomUUID())
 	const newIssueEscalationId = () => decodeIssueEscalationIdSync(randomUUID())
-	const isoFromMs = (ms: number) => decodeIssueDateTimeSync(new Date(ms).toISOString())
+	const isoFromMs = (ms: number) => decodeIssueDateTimeSync(DateTime.formatIso(DateTime.makeUnsafe(ms)))
 
 	const parseSourceRef = (json: unknown): StoredJsonRecord | null => {
 		if (json == null) return null
@@ -642,12 +642,13 @@ const make: Effect.Effect<
 				? { leaseHolderActorId: null, leaseExpiresAt: null, claimedAt: null }
 				: refreshesLease
 					? {
-							leaseExpiresAt:
-								timestamp +
-								Math.max(
+							leaseExpiresAt: Num.sum(
+								timestamp,
+								Num.ReducerMax.combine(
 									DEFAULT_LEASE_DURATION_MS,
-									previousLease - (row.claimedAt ?? previousLease),
+									Num.subtract(previousLease, row.claimedAt ?? previousLease),
 								),
+							),
 						}
 					: undefined),
 		}
@@ -729,8 +730,11 @@ const make: Effect.Effect<
 			return yield* leaseConflict(issueId, current)
 		}
 		const previous = current.leaseExpiresAt ?? timestamp
-		const leaseMs = Math.max(DEFAULT_LEASE_DURATION_MS, previous - (current.claimedAt ?? previous))
-		const leaseExpiresAt = timestamp + leaseMs
+		const leaseMs = Num.ReducerMax.combine(
+			DEFAULT_LEASE_DURATION_MS,
+			Num.subtract(previous, current.claimedAt ?? previous),
+		)
+		const leaseExpiresAt = Num.sum(timestamp, leaseMs)
 		const heartbeatRows = yield* dbExecute((db) =>
 			db.run(
 				PG.update(ErrorIssues)
@@ -769,11 +773,14 @@ const make: Effect.Effect<
 		const previous = current.leaseExpiresAt ?? timestamp
 		// Preserve the lease LENGTH the holder originally asked for, exactly as
 		// `heartbeatIssue` does — a claim with a 2h lease should keep renewing at 2h.
-		const leaseMs = Math.max(DEFAULT_LEASE_DURATION_MS, previous - (current.claimedAt ?? previous))
+		const leaseMs = Num.ReducerMax.combine(
+			DEFAULT_LEASE_DURATION_MS,
+			Num.subtract(previous, current.claimedAt ?? previous),
+		)
 		yield* dbExecute((db) =>
 			db.run(
 				PG.update(ErrorIssues)
-					.set({ leaseExpiresAt: timestamp + leaseMs })
+					.set({ leaseExpiresAt: Num.sum(timestamp, leaseMs) })
 					.where(($) => [$.orgId.eq(orgId), $.id.eq(issueId), $.leaseHolderActorId.eq(actorId)]),
 			),
 		)
@@ -952,7 +959,10 @@ const make: Effect.Effect<
 	)(function* (orgId, issueId, opts) {
 		yield* Effect.annotateCurrentSpan({ orgId, "maple.issue.id": issueId })
 		yield* requireIssue(orgId, issueId)
-		const limit = Math.min(Math.max(opts?.limit ?? DEFAULT_EVENTS_LIMIT, 1), 500)
+		const limit = Num.ReducerMin.combine(
+			Num.ReducerMax.combine(opts?.limit ?? DEFAULT_EVENTS_LIMIT, 1),
+			500,
+		)
 		const rows = yield* dbExecute((db) =>
 			db.run(
 				PG.from(ErrorIssueEvents)

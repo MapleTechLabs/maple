@@ -1,4 +1,4 @@
-import { Array as Arr, String as Str } from "effect"
+import { Number as Num, Array as Arr, String as Str } from "effect"
 import type { AlertDestinationId, AlertQueryTiming, EscalationChainId } from "@maple/domain/http"
 import {
 	comparatorSupportsTiers,
@@ -118,13 +118,16 @@ export const missingCards = (
 ): ReadonlyArray<RuleCard> =>
 	Arr.filter(cardsOf(form), (card) => cardIssues(form, card, timing, isDefault).length > 0)
 
-const capitalize = (text: string): string => Str.toUpperCase(Str.slice(0, 1)(text)) + Str.slice(1)(text)
+const capitalize = (text: string): string => `${Str.toUpperCase(Str.slice(0, 1)(text))}${Str.slice(1)(text)}`
 
 /** "a, b and c", or "a, b and 3 more" past three names. */
 const listOf = (names: ReadonlyArray<string>): string => {
 	if (names.length <= 1) return Arr.join(names, "")
-	const shown = names.length > 3 ? Arr.take(names, 2) : Arr.take(names, names.length - 1)
-	const rest = names.length > 3 ? `${names.length - 2} more` : (names[names.length - 1] ?? "")
+	const shown = names.length > 3 ? Arr.take(names, 2) : Arr.take(names, Num.decrement(names.length))
+	const rest =
+		names.length > 3
+			? `${Num.subtract(names.length, 2)} more`
+			: (names[Num.decrement(names.length)] ?? "")
 	return `${Arr.join(shown, ", ")} and ${rest}`
 }
 

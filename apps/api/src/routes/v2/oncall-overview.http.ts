@@ -2,7 +2,7 @@ import { HttpApiBuilder } from "effect/http-api"
 import { CurrentTenant } from "@maple/domain/http"
 import type { V2OnCallOverview, V2OnCallOverviewShift } from "@maple/domain/http/v2"
 import { MapleApiV2, timestamp } from "@maple/domain/http/v2"
-import { Array as Arr, DateTime, Effect, String as Str } from "effect"
+import { Number as Num, Array as Arr, DateTime, Effect, String as Str } from "effect"
 import {
 	OnCallSchedulesService,
 	type OnCallOverviewSchedule,
@@ -32,8 +32,8 @@ const rotationSummary = (layers: OnCallOverviewSchedule["layers"]): string => {
 		case "weekly":
 			return `Weekly, hands off ${Str.capitalize(rotation.handoffWeekday)} ${rotation.handoffTime}`
 		case "custom":
-			return rotation.lengthHours % 24 === 0
-				? `Every ${rotation.lengthHours / 24} ${rotation.lengthHours === 24 ? "day" : "days"}`
+			return Num.remainder(rotation.lengthHours, 24) === 0
+				? `Every ${Num.divideUnsafe(rotation.lengthHours, 24)} ${rotation.lengthHours === 24 ? "day" : "days"}`
 				: `Every ${rotation.lengthHours} hours`
 	}
 }
