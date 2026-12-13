@@ -672,16 +672,16 @@ export const Sections = (
 								href: link[0],
 								tone: "inherit",
 								isPrimaryOnHover: true,
-								className: "gap-2",
+								className: "max-w-full gap-2",
 							})
 								// Without this the browser drags the link, not the card.
 								.attr("draggable", "false")
 								.children(
 									glyph,
-									title,
+									Typography(h, { as: "span", truncate: true }).children(title),
 									Icon(h, "ArrowRightIcon", {
 										size: 12,
-										className: "text-muted-foreground",
+										className: "shrink-0 text-muted-foreground",
 									}),
 								)
 						: HStack(h, { as: "span", gap: "2" }).children(glyph, title),

@@ -543,6 +543,8 @@ const HeaderActions = (
 	resolved: Resolved | null,
 	isReloading: boolean,
 	facetsState: FacetsState,
+	/** The page menu, kept in the controls' row so it never wraps to a line of its own. */
+	menu: ReturnType<typeof PageMenu> | null,
 ) => {
 	const search = searchOf(props)
 	const preset = defaultPreset(facetsState)
@@ -574,7 +576,7 @@ const HeaderActions = (
 		value: selectedEnvironment(facetsState),
 		entries: environmentItems(facetsState),
 		onPick: (value) => OverviewMessage.PickedEnvironment({ value }),
-		toView: (parts) => HStack(h, { gap: "2" }).children(...parts, controls),
+		toView: (parts) => HStack(h, { gap: "2" }).children(...parts, controls, menu),
 	})
 }
 
@@ -962,6 +964,7 @@ export const OperatorOverviewNoDeps = OverviewDef.make({
 		}
 		const home = homeOf({ props, model, queries })
 		const hasFilters = home.order.includes("services") || home.order.includes("telemetry")
+		const menu = home.ready ? PageMenu(h, home) : null
 		const failures = pageFailures(queries, model, hasFilters)
 		const pageFailureKeys = Arr.join(
 			Arr.map(failures, ({ failure }) => failureKey(failure)),
@@ -1002,16 +1005,16 @@ export const OperatorOverviewNoDeps = OverviewDef.make({
 						gap: "md",
 						scrollClassName: "pt-0",
 						description: OverviewDescription(h, model.home, home, hasFilters),
-						actions: HStack(h, { gap: "2", wrap: true }).children(
-							hasFilters
-								? HeaderActions(h, props, resolved, model.isReloading, facetsState)
-								: RefreshButton(h, {
+						actions: hasFilters
+							? HeaderActions(h, props, resolved, model.isReloading, facetsState, menu)
+							: HStack(h, { gap: "2" }).children(
+									RefreshButton(h, {
 										onRefresh: OverviewMessage.ClickedReload(),
 										isPending: model.isReloading,
 										label: "Reload",
 									}),
-							home.ready ? PageMenu(h, home) : null,
-						),
+									menu,
+								),
 					},
 					[
 						...LiveAlerts(h, health),
