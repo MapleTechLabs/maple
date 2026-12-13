@@ -348,6 +348,11 @@ Oracle.testLayer(
 				"layer shift bounded by an override",
 				"gap-free",
 			],
+			// Twelve generated histories miss these on most random seeds; the constructed edges reach them.
+			constructedOnly: [
+				"long override cut weeks past the instant",
+				"layer shift bounded by an override",
+			],
 			constructed: [
 				{
 					// Ben covers 40 days; Chen, made later, takes two days 24 days in.
