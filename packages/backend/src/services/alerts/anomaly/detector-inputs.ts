@@ -9,7 +9,7 @@ import {
 } from "@maple/db/tables"
 import { CH, formatWarehouseDateTime } from "@maple/query-engine"
 import type { EdgeCacheService } from "@maple/cache"
-import { Array as Arr, DateTime, Effect, Option, Record, String as Str } from "effect"
+import { Array as Arr, DateTime, Effect, Option, Record, String as Str, Number as Num } from "effect"
 import { issuesOwningHashes } from "@maple/backend/services/errors/issue-fingerprints"
 import type { WarehouseQueryService } from "@maple/backend/services/warehouse/WarehouseQueryService"
 import {
@@ -48,6 +48,7 @@ import {
 	type AnomalyDbExecute,
 	seriesKey,
 	makePersistenceError,
+	hourStartMs,
 	HOUR_MS,
 	BASELINE_WINDOW_MS,
 	SPIKE_WINDOW_MS,
@@ -56,8 +57,7 @@ import {
 import { parseMutedSignals } from "./settings"
 
 /** The earliest hour a baseline window reads: 7 days back, shifted an hour earlier, straddling two hours. */
-const BASELINE_LOOKBACK_MS = BASELINE_WINDOW_MS + 3 * HOUR_MS
-const MINUTE_MS = 60 * 1000
+const BASELINE_LOOKBACK_MS = Num.sum(BASELINE_WINDOW_MS, Num.multiply(3, HOUR_MS))
 
 /** Cap evaluated golden-signal/log series to the busiest N per org. */
 const MAX_SERIES_PER_ORG = 200
@@ -76,7 +76,7 @@ const BASELINE_CACHE_READ_TIMEOUT_MS = 250
 // v2: blobs hold the hours the blended windows read (h-2..h+1, 7d+3h back); v1 blobs lack them.
 const GOLDEN_BASELINE_CACHE_BUCKET = "anomaly-v2-goldenbase"
 const LOG_BASELINE_CACHE_BUCKET = "anomaly-v2-logbase"
-const BASELINE_CACHE_TTL_S = 60 * 60
+const BASELINE_CACHE_TTL_S = 3_600
 
 /** Cached as JSON, so hours are epoch ms rather than `DateTime.Utc`. */
 interface GoldenBaselineRow {
@@ -148,7 +148,7 @@ export const makeDetectorInputs = (
 		orgId: OrgId,
 		nowMs: number,
 	) {
-		const key = `${orgId}:${Math.floor(nowMs / HOUR_MS)}`
+		const key = `${orgId}:${Num.divideUnsafe(hourStartMs(nowMs), HOUR_MS)}`
 		const [golden, logs, errorSpikes] = yield* Effect.all(
 			[
 				readBaseline<GoldenBaselineRow>(GOLDEN_BASELINE_CACHE_BUCKET, key),
@@ -158,10 +158,10 @@ export const makeDetectorInputs = (
 			{ concurrency: 3 },
 		)
 		yield* Effect.annotateCurrentSpan({
-			"maple.anomaly.baseline_hits":
-				Number(Option.isSome(golden)) +
-				Number(Option.isSome(logs)) +
+			"maple.anomaly.baseline_hits": Num.sum(
+				Num.sum(Number(Option.isSome(golden)), Number(Option.isSome(logs))),
 				Number(Option.isSome(errorSpikes)),
+			),
 		})
 		return { key, golden, logs, errorSpikes } satisfies CachedBaselines
 	})
@@ -192,7 +192,7 @@ export const makeDetectorInputs = (
 			const key = seriesKey(row)
 			const entry = bySeries.get(key) ?? {}
 			if (row.hourMs >= currentHourStartMs) entry.inProgress = row
-			else if (row.hourMs >= currentHourStartMs - HOUR_MS) entry.previous = row
+			else if (row.hourMs >= Num.subtract(currentHourStartMs, HOUR_MS)) entry.previous = row
 			bySeries.set(key, entry)
 		}
 		return bySeries
@@ -218,7 +218,9 @@ export const makeDetectorInputs = (
 				tenant,
 				CH.compile(CH.anomalyTraceSignalsWindowQuery(), {
 					orgId: tenant.orgId,
-					startTime: formatWarehouseDateTime(nowMs - CURRENT_WINDOW_MINUTES * 60_000),
+					startTime: formatWarehouseDateTime(
+						Num.subtract(nowMs, Num.multiply(CURRENT_WINDOW_MINUTES, 60_000)),
+					),
 					endTime: formatWarehouseDateTime(nowMs),
 				}),
 				{ profile: "list", context: "anomalyTraceSignalsCurrent" },
@@ -231,7 +233,7 @@ export const makeDetectorInputs = (
 					tenant,
 					CH.compile(CH.anomalyTraceSignalsQuery({}), {
 						orgId: tenant.orgId,
-						startTime: formatWarehouseDateTime(currentHourStartMs - HOUR_MS),
+						startTime: formatWarehouseDateTime(Num.subtract(currentHourStartMs, HOUR_MS)),
 						endTime: formatWarehouseDateTime(nowMs),
 					}),
 					{ profile: "list", context: "anomalyTraceSignalsCurrentHourly" },
@@ -274,7 +276,7 @@ export const makeDetectorInputs = (
 					CH.anomalyTraceSignalsQuery({ hoursOfDay: baselineHoursOfDay(nowMs) }),
 					{
 						orgId: tenant.orgId,
-						startTime: formatWarehouseDateTime(nowMs - BASELINE_LOOKBACK_MS),
+						startTime: formatWarehouseDateTime(Num.subtract(nowMs, BASELINE_LOOKBACK_MS)),
 						endTime: formatWarehouseDateTime(currentHourStartMs),
 					},
 				)
@@ -332,10 +334,11 @@ export const makeDetectorInputs = (
 		}
 		// Bound per-org work to the busiest series.
 		return series
-			.sort(
-				(a, b) =>
-					Math.max(b.current.requestCount, b.baseline.length) -
-					Math.max(a.current.requestCount, a.baseline.length),
+			.sort((a, b) =>
+				Num.subtract(
+					Num.max(b.current.requestCount, b.baseline.length),
+					Num.max(a.current.requestCount, a.baseline.length),
+				),
 			)
 			.slice(0, MAX_SERIES_PER_ORG)
 	})
@@ -358,7 +361,7 @@ export const makeDetectorInputs = (
 					CH.anomalyLogVolumeQuery({ hoursOfDay: baselineHoursOfDay(nowMs) }),
 					{
 						orgId: tenant.orgId,
-						startTime: formatWarehouseDateTime(nowMs - BASELINE_LOOKBACK_MS),
+						startTime: formatWarehouseDateTime(Num.subtract(nowMs, BASELINE_LOOKBACK_MS)),
 						endTime: formatWarehouseDateTime(currentHourStartMs),
 					},
 				)
@@ -383,7 +386,7 @@ export const makeDetectorInputs = (
 		// Logs have no minute grain: the window is the in-progress hour plus the covered share of the previous one.
 		const currentCompiled = CH.compile(CH.anomalyLogVolumeQuery({}), {
 			orgId: tenant.orgId,
-			startTime: formatWarehouseDateTime(currentHourStartMs - HOUR_MS),
+			startTime: formatWarehouseDateTime(Num.subtract(currentHourStartMs, HOUR_MS)),
 			endTime: formatWarehouseDateTime(nowMs),
 		})
 		const currentRows = yield* withOutboundPermit(
@@ -429,7 +432,7 @@ export const makeDetectorInputs = (
 	) {
 		const currentCompiled = CH.compile(CH.anomalyErrorSpikeCurrentQuery({}), {
 			orgId: tenant.orgId,
-			startTime: DateTime.makeUnsafe(nowMs - SPIKE_WINDOW_MS),
+			startTime: DateTime.makeUnsafe(Num.subtract(nowMs, SPIKE_WINDOW_MS)),
 			endTime: DateTime.makeUnsafe(nowMs),
 		})
 		const currentRows = yield* withOutboundPermit(
@@ -459,7 +462,7 @@ export const makeDetectorInputs = (
 
 		// The hashes a fingerprint version bump replaced: a re-keyed hash only has history since
 		// the bump. A failed read costs that carry-over for one tick, never the evaluation.
-		const windowStartMs = nowMs - SPIKE_WINDOW_MS
+		const windowStartMs = Num.subtract(nowMs, SPIKE_WINDOW_MS)
 		const lineageCompiled = CH.compile(
 			CH.errorFingerprintLineageQuery({
 				fingerprintHashes: Arr.dedupe(Arr.map(observations, (o) => o.fingerprintHash)),
@@ -467,7 +470,7 @@ export const makeDetectorInputs = (
 			{
 				orgId: tenant.orgId,
 				// Lineage rows are stamped with their minute; the window starts mid-minute.
-				startTime: DateTime.makeUnsafe(windowStartMs - (windowStartMs % MINUTE_MS)),
+				startTime: DateTime.startOf(DateTime.makeUnsafe(windowStartMs), "minute"),
 				endTime: DateTime.makeUnsafe(nowMs),
 			},
 		)
@@ -503,8 +506,8 @@ export const makeDetectorInputs = (
 			Effect.gen(function* () {
 				const baselineCompiled = CH.compile(CH.anomalyErrorSpikeBaselineQuery({}), {
 					orgId: tenant.orgId,
-					startTime: DateTime.makeUnsafe(nowMs - BASELINE_WINDOW_MS),
-					endTime: DateTime.makeUnsafe(Math.floor(nowMs / HOUR_MS) * HOUR_MS),
+					startTime: DateTime.makeUnsafe(Num.subtract(nowMs, BASELINE_WINDOW_MS)),
+					endTime: DateTime.makeUnsafe(hourStartMs(nowMs)),
 				})
 				const rows = yield* withOutboundPermit(
 					warehouse.compiledQuery(tenant, baselineCompiled, {
@@ -534,7 +537,7 @@ export const makeDetectorInputs = (
 		const orgId = tenant.orgId
 		const muted = new Set(parseMutedSignals(settings.mutedSignalsJson))
 		const sensitivity = SENSITIVITY[settings.sensitivity] ?? SENSITIVITY.normal
-		const currentHourStartMs = Math.floor(nowMs / HOUR_MS) * HOUR_MS
+		const currentHourStartMs = hourStartMs(nowMs)
 		const config = { sensitivity }
 		// Non-production environments (staging, pr-123...) are skipped unless the org opted them in.
 		const watched = (deploymentEnv: string) =>
@@ -549,7 +552,12 @@ export const makeDetectorInputs = (
 		const cachedBaselines = yield* readCachedBaselines(orgId, nowMs)
 		// One read of the maintenance occurrences that ran over the lookback.
 		const exclusions = yield* dbExecute((db) =>
-			selectBaselineExclusions(db, orgId, nowMs - BASELINE_LOOKBACK_MS, currentHourStartMs),
+			selectBaselineExclusions(
+				db,
+				orgId,
+				Num.subtract(nowMs, BASELINE_LOOKBACK_MS),
+				currentHourStartMs,
+			),
 		)
 		yield* Effect.annotateCurrentSpan({ "maple.anomaly.maintenance_exclusions": exclusions.length })
 		const [goldenSeries, logSeries, spikes] = yield* Effect.all(
@@ -615,7 +623,7 @@ export const makeDetectorInputs = (
 					observation.count < ERROR_SPIKE_MIN_COUNT
 					? healthyErrorSpikeRecovery(
 							observation,
-							state.baselineMedian ?? (baseline?.totalCount ?? 0) / 336,
+							state.baselineMedian ?? Num.divideUnsafe(baseline?.totalCount ?? 0, 336),
 							spikeConfig,
 						)
 					: evaluateErrorSpike(observation, baseline, spikeConfig),
@@ -687,7 +695,7 @@ export const makeDetectorInputs = (
 			Arr.map(openIncidentRows, (r) => [r.id, { row: r, entries: parseRowFingerprints(r) }]),
 		)
 		const incidentOnset = (row: AnomalyIncidentRow) =>
-			Math.max(row.firstTriggeredAt, row.lastReopenedAt ?? 0)
+			Num.max(row.firstTriggeredAt, row.lastReopenedAt ?? 0)
 		// Attach target per service+env: the most recently onset open spike incident.
 		const openSpikeByServiceEnv = new Map<string, IncidentRuntime>()
 		for (const runtime of incidentById.values()) {
@@ -737,9 +745,11 @@ export const makeDetectorInputs = (
 			if (a.evaluation.severity !== b.evaluation.severity) {
 				return a.evaluation.severity === "critical" ? -1 : 1
 			}
-			const ratioA = a.evaluation.threshold > 0 ? a.evaluation.value / a.evaluation.threshold : 0
-			const ratioB = b.evaluation.threshold > 0 ? b.evaluation.value / b.evaluation.threshold : 0
-			return ratioB - ratioA
+			const ratioA =
+				a.evaluation.threshold > 0 ? Num.divideUnsafe(a.evaluation.value, a.evaluation.threshold) : 0
+			const ratioB =
+				b.evaluation.threshold > 0 ? Num.divideUnsafe(b.evaluation.value, b.evaluation.threshold) : 0
+			return Num.subtract(ratioB, ratioA)
 		})
 		const orderedDecisions = [...openDecisions, ...Arr.filter(decisions, (d) => d.transition !== "open")]
 

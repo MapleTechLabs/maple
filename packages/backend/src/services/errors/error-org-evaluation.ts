@@ -30,7 +30,16 @@ import {
 	IssueEscalations,
 } from "@maple/db/tables"
 import { CH } from "@maple/query-engine"
-import { Array as Arr, DateTime, Effect, Option, Record as Rec, Schema } from "effect"
+import {
+	Array as Arr,
+	DateTime,
+	Duration,
+	Effect,
+	Option,
+	Record as Rec,
+	Schema,
+	Number as Num,
+} from "effect"
 import { maybeEnqueueTriage } from "@maple/backend/services/errors/ai-triage-enqueue"
 import {
 	loadOrgGrouping,
@@ -60,7 +69,7 @@ import { SYSTEM_USER_ID, TICK_MINUTE_MS, TICK_MAX_WINDOW_MS } from "./error-tick
 const decodeErrorIssueIdSync = Schema.decodeUnknownSync(ErrorIssueDocument.fields.id)
 const decodeErrorIncidentIdSync = Schema.decodeUnknownSync(ErrorIncidentDocument.fields.id)
 const decodeEventIdSync = Schema.decodeUnknownSync(ErrorIssueEventIdSchema)
-const TICK_BOOTSTRAP_WINDOW_MS = 2 * TICK_MINUTE_MS
+const TICK_BOOTSTRAP_WINDOW_MS = Num.multiply(2, TICK_MINUTE_MS)
 
 /** Time alone does not bound work: fingerprint cardinality can explode inside a
  * single minute (a UUID leaking into an exception message). Above this many
@@ -70,7 +79,7 @@ const TICK_MAX_WINDOW_ROWS = 20_000
 /** Halving floor. The rollup is minute-grain, so a one-minute window is
  * indivisible — below that, splitting cannot shed rows. */
 const TICK_MAX_WINDOW_SPLITS = 4
-const TICK_CLAIM_TTL_MS = 5 * TICK_MINUTE_MS
+const TICK_CLAIM_TTL_MS = Num.multiply(5, TICK_MINUTE_MS)
 
 /**
  * How long a fingerprint may sit below the promotion threshold before it is
@@ -78,7 +87,7 @@ const TICK_CLAIM_TTL_MS = 5 * TICK_MINUTE_MS
  * waiting here, so a week lets an error that recurs a few times a week still
  * become an issue there, while one-off storm noise is still dropped.
  */
-export const CANDIDATE_RETENTION_MS = 7 * 24 * 60 * 60 * 1000
+export const CANDIDATE_RETENTION_MS = Duration.toMillis(Duration.days(7))
 const RESOLVED_RETENTION_DAYS = 14
 const ARCHIVED_RETENTION_DAYS = 90
 
@@ -87,10 +96,10 @@ const NOTIFICATION_DELIVERY_RETENTION_DAYS = 30
 
 /** Outbox rows pruned per org per retention run. */
 export const NOTIFICATION_DELIVERY_PRUNE_BATCH = 1000
-const DAY_MS = 24 * 60 * 60 * 1000
+const DAY_MS = Duration.toMillis(Duration.days(1))
 
 /** How long a pre-bump issue may go unseen before retention retires it; the tick re-keys live ones. */
-const FINGERPRINT_BUMP_GRACE_MS = 7 * DAY_MS
+const FINGERPRINT_BUMP_GRACE_MS = Num.multiply(7, DAY_MS)
 
 export const makeErrorOrgEvaluation = Effect.gen(function* () {
 	const database = yield* Database
@@ -252,7 +261,7 @@ export const makeErrorOrgEvaluation = Effect.gen(function* () {
 		nowMs: number,
 	) {
 		const claimToken = randomUUID()
-		const initialProcessedThrough = cutoffMs - TICK_BOOTSTRAP_WINDOW_MS
+		const initialProcessedThrough = Num.subtract(cutoffMs, TICK_BOOTSTRAP_WINDOW_MS)
 		const claim = yield* dbExecute((db) =>
 			Effect.gen(function* () {
 				yield* db.run(
@@ -285,7 +294,11 @@ export const makeErrorOrgEvaluation = Effect.gen(function* () {
 
 				const claimed = yield* db.run(
 					PG.update(ErrorTickStates)
-						.set({ claimToken, claimExpiresAt: nowMs + TICK_CLAIM_TTL_MS, updatedAt: nowMs })
+						.set({
+							claimToken,
+							claimExpiresAt: Num.sum(nowMs, TICK_CLAIM_TTL_MS),
+							updatedAt: nowMs,
+						})
 						.where(($) => [PG.inSubquery($.orgId, claimable)])
 						.returning("processedThrough", "bootstrapCompleted"),
 				)
@@ -299,7 +312,7 @@ export const makeErrorOrgEvaluation = Effect.gen(function* () {
 			claimToken,
 			isBootstrap: !row.bootstrapCompleted,
 			windowStartMs,
-			windowEndMs: Math.min(windowStartMs + TICK_MAX_WINDOW_MS, cutoffMs),
+			windowEndMs: Num.min(Num.sum(windowStartMs, TICK_MAX_WINDOW_MS), cutoffMs),
 		}
 	})
 
@@ -404,12 +417,18 @@ export const makeErrorOrgEvaluation = Effect.gen(function* () {
 			if (state.issuesRaw.length <= TICK_MAX_WINDOW_ROWS || state.splits >= TICK_MAX_WINDOW_SPLITS) {
 				return Effect.succeed(state)
 			}
-			const widthMinutes = Math.round((state.windowEndMs - windowStartMs) / TICK_MINUTE_MS)
+			const widthMinutes = Num.round(
+				Num.divideUnsafe(Num.subtract(state.windowEndMs, windowStartMs), TICK_MINUTE_MS),
+				0,
+			)
 			if (widthMinutes <= 1) return Effect.succeed(state)
-			const nextEndMs = windowStartMs + Math.ceil(widthMinutes / 2) * TICK_MINUTE_MS
+			const nextEndMs = Num.sum(
+				windowStartMs,
+				Num.multiply(Num.round(Num.divideUnsafe(widthMinutes, 2), 0), TICK_MINUTE_MS),
+			)
 			return scanWindow(nextEndMs).pipe(
 				Effect.flatMap((issuesRaw) =>
-					shedWindow({ windowEndMs: nextEndMs, issuesRaw, splits: state.splits + 1 }),
+					shedWindow({ windowEndMs: nextEndMs, issuesRaw, splits: Num.increment(state.splits) }),
 				),
 			)
 		}
@@ -476,7 +495,10 @@ export const makeErrorOrgEvaluation = Effect.gen(function* () {
 									orgId,
 									// Lineage rows are stamped with their minute; a window can start mid-minute.
 									startTime: DateTime.makeUnsafe(
-										windowStartMs - (windowStartMs % TICK_MINUTE_MS),
+										Num.subtract(
+											windowStartMs,
+											Num.remainder(windowStartMs, TICK_MINUTE_MS),
+										),
 									),
 									endTime: DateTime.makeUnsafe(windowEndMs),
 								},
@@ -688,14 +710,14 @@ export const makeErrorOrgEvaluation = Effect.gen(function* () {
 							$.orgId.eq(orgId),
 							$.kind.eq("error"),
 							$.fingerprintVersion.lt(FINGERPRINT_VERSION),
-							$.lastSeenAt.lt(nowMs - FINGERPRINT_BUMP_GRACE_MS),
+							$.lastSeenAt.lt(Num.subtract(nowMs, FINGERPRINT_BUMP_GRACE_MS)),
 							$.archivedAt.isNull(),
 						])
 						.returning("id"),
 				),
 			)
 
-			const resolvedCutoff = nowMs - RESOLVED_RETENTION_DAYS * DAY_MS
+			const resolvedCutoff = Num.subtract(nowMs, Num.multiply(RESOLVED_RETENTION_DAYS, DAY_MS))
 			const archivedRows = yield* dbExecute((db) =>
 				db.run(
 					PG.update(ErrorIssues)
@@ -717,7 +739,7 @@ export const makeErrorOrgEvaluation = Effect.gen(function* () {
 				db.run(
 					PG.deleteFrom(ErrorFingerprintCandidates).where(($) => [
 						$.orgId.eq(orgId),
-						$.lastSeenAt.lt(nowMs - CANDIDATE_RETENTION_MS),
+						$.lastSeenAt.lt(Num.subtract(nowMs, CANDIDATE_RETENTION_MS)),
 					]),
 				),
 			)
@@ -734,7 +756,12 @@ export const makeErrorOrgEvaluation = Effect.gen(function* () {
 						.where(($) => [
 							$.orgId.eq(orgId),
 							$.status.in_("success", "failed", "silenced"),
-							$.updatedAt.lt(nowMs - NOTIFICATION_DELIVERY_RETENTION_DAYS * DAY_MS),
+							$.updatedAt.lt(
+								Num.subtract(
+									nowMs,
+									Num.multiply(NOTIFICATION_DELIVERY_RETENTION_DAYS, DAY_MS),
+								),
+							),
 						])
 						.limit(NOTIFICATION_DELIVERY_PRUNE_BATCH),
 				),
@@ -751,7 +778,7 @@ export const makeErrorOrgEvaluation = Effect.gen(function* () {
 				)
 			}
 
-			const archivedCutoff = nowMs - ARCHIVED_RETENTION_DAYS * DAY_MS
+			const archivedCutoff = Num.subtract(nowMs, Num.multiply(ARCHIVED_RETENTION_DAYS, DAY_MS))
 			const toDelete = yield* dbExecute((db) =>
 				db.run(
 					PG.from(ErrorIssues)
@@ -871,7 +898,7 @@ export const makeErrorOrgEvaluation = Effect.gen(function* () {
 				)
 			}
 			return {
-				issuesArchived: archivedRows.length + staleFingerprintRows.length,
+				issuesArchived: Num.sum(archivedRows.length, staleFingerprintRows.length),
 				issuesDeleted: toDelete.length,
 			}
 		})

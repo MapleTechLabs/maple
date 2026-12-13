@@ -1,5 +1,5 @@
 import { OrgId } from "@maple/domain/http"
-import { Array as Arr, Effect, Match, Metric, Ref, Schema } from "effect"
+import { Array as Arr, Effect, Match, Metric, Ref, Schema, Number as Num } from "effect"
 import * as CloudflareAnalyticsMetrics from "@maple/backend/observability/CloudflareAnalyticsMetrics"
 import { type CloudflareAnalyticsStateRow, DATASET_BY_ID } from "./datasets"
 import { type WorkItem, buildWorkItems } from "./poll-plan"
@@ -13,7 +13,7 @@ import {
 
 /** Take one call from the grant's shared tick budget; false once `callLimit` is spent. */
 export const takeCall = (budget: Ref.Ref<number>, callLimit: number) =>
-	Ref.modify(budget, (calls) => (calls >= callLimit ? [false, calls] : [true, calls + 1]))
+	Ref.modify(budget, (calls) => (calls >= callLimit ? [false, calls] : [true, Num.increment(calls)]))
 
 /**
  * Internal-only tagged error — never returned over HTTP. Failing with it inside the
@@ -45,7 +45,11 @@ const datasetLags = (rows: ReadonlyArray<CloudflareAnalyticsStateRow>, now: numb
 	const worst = new Map<string, DatasetLag>()
 	for (const row of rows) {
 		if (!row.enabled || row.watermarkAt === null || !DATASET_BY_ID.has(row.dataset)) continue
-		const lag = { dataset: row.dataset, zoneName: row.zoneName, lagMs: now - row.watermarkAt }
+		const lag = {
+			dataset: row.dataset,
+			zoneName: row.zoneName,
+			lagMs: Num.subtract(now, row.watermarkAt),
+		}
 		const current = worst.get(row.dataset)
 		if (current === undefined || lag.lagMs > current.lagMs) worst.set(row.dataset, lag)
 	}
@@ -165,7 +169,7 @@ export const makeDatasetExecution = (
 					Effect.tap((results) =>
 						Arr.some(results, ({ outcome }) => outcome.kind === "rate-limited")
 							? Effect.void
-							: Ref.update(answeredCallsRef, (count) => count + 1),
+							: Ref.update(answeredCallsRef, (count) => Num.increment(count)),
 					),
 					Effect.catchTags({
 						"@maple/http/errors/IntegrationsRevokedError": (error) =>
@@ -243,7 +247,9 @@ export const makeDatasetExecution = (
 								Match.value(outcome).pipe(
 									Match.discriminatorsExhaustive("kind")({
 										advanced: ({ ingested }) =>
-											Ref.update(rowsIngestedRef, (count) => count + ingested).pipe(
+											Ref.update(rowsIngestedRef, (count) =>
+												Num.sum(count, ingested),
+											).pipe(
 												Effect.andThen(Ref.set(progressedRef, true)),
 												Effect.map(() => {
 													if (item.phase === "head") {
@@ -414,13 +420,14 @@ export const makeDatasetExecution = (
 						account_id: accountId,
 						dataset: lag.dataset,
 					}),
-					Math.round(lag.lagMs / 1000),
+					Num.round(Num.divideUnsafe(lag.lagMs, 1000), 0),
 				),
 			{ discard: true },
 		)
 
 		const rowsIngested = yield* Ref.get(rowsIngestedRef)
-		const callsMade = (yield* Ref.get(budget)) - callsAtStart
+		const callsAtEnd = yield* Ref.get(budget)
+		const callsMade = Num.subtract(callsAtEnd, callsAtStart)
 		const datasetFailures = yield* Ref.get(datasetFailuresRef)
 		// Metrics ship through the ingest gateway (see emitMetrics), so Autumn metering
 		// happens there — no self-report here.

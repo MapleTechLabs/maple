@@ -20,7 +20,7 @@ import {
 	ErrorIssues,
 } from "@maple/db/tables"
 import { CH, parseWarehouseDateTime, formatWarehouseDateTime } from "@maple/query-engine"
-import { Array as Arr, Clock, DateTime, Effect, Schema } from "effect"
+import { Array as Arr, Clock, DateTime, Effect, Schema, Number as Num } from "effect"
 import { timestampMs } from "@maple/backend/platform/time"
 import type { WarehouseQueryService } from "@maple/backend/services/warehouse/WarehouseQueryService"
 import { CURRENT_WINDOW_MINUTES, logWindowFromHours, type GoldenHour } from "./detection"
@@ -31,6 +31,7 @@ import {
 	type AnomalyDbExecute,
 	parseRowFingerprints,
 	isoFromEpoch,
+	hourStartMs,
 	HOUR_MS,
 	SPIKE_WINDOW_MS,
 	BASELINE_WINDOW_MS,
@@ -157,7 +158,7 @@ export const makeIncidentOperations = (
 			severity: (row.criticalCount > 0 ? "critical" : "warning") satisfies AnomalyIncidentSeverity,
 			incidentCount: row.incidentCount,
 			// A group has at least one row, so max() is never null here.
-			lastTriggeredAt: new Date(row.lastTriggeredAt ?? 0).toISOString(),
+			lastTriggeredAt: isoFromEpoch(row.lastTriggeredAt ?? 0),
 		}))
 	})
 
@@ -294,19 +295,19 @@ export const makeIncidentOperations = (
 		const row = yield* requireIncidentRow(orgId, incidentId)
 		const nowMs = yield* Clock.currentTimeMillis
 
-		const defaultStart = row.firstTriggeredAt - 24 * HOUR_MS
-		const defaultEnd = Math.min(nowMs, (row.resolvedAt ?? nowMs) + 2 * HOUR_MS)
+		const defaultStart = Num.subtract(row.firstTriggeredAt, Num.multiply(24, HOUR_MS))
+		const defaultEnd = Num.min(nowMs, Num.sum(row.resolvedAt ?? nowMs, Num.multiply(2, HOUR_MS)))
 		const requestedStart =
 			opts.startTime !== undefined ? parseWarehouseDateTime(opts.startTime) : defaultStart
 		const requestedEnd = opts.endTime !== undefined ? parseWarehouseDateTime(opts.endTime) : defaultEnd
-		const endMs = Math.min(Number.isFinite(requestedEnd) ? requestedEnd : defaultEnd, nowMs)
+		const endMs = Num.min(Number.isFinite(requestedEnd) ? requestedEnd : defaultEnd, nowMs)
 		const startUnclamped = Number.isFinite(requestedStart) ? requestedStart : defaultStart
-		const startMs = Math.max(
+		const startMs = Num.max(
 			startUnclamped < endMs ? startUnclamped : defaultStart,
-			endMs - TIMESERIES_MAX_WINDOW_MS,
+			Num.subtract(endMs, TIMESERIES_MAX_WINDOW_MS),
 		)
 
-		const currentHourStartMs = Math.floor(nowMs / HOUR_MS) * HOUR_MS
+		const currentHourStartMs = hourStartMs(nowMs)
 		// The in-progress hour's point is the detector's own observation: the last 60 minutes.
 		// It is drawn whenever the chart reaches now, even if that hour has no row yet.
 		const isLiveBucket = (hourMs: number) => hourMs >= currentHourStartMs
@@ -329,7 +330,7 @@ export const makeIncidentOperations = (
 
 		if (row.signalType === "error_spike") {
 			unit = "count_per_30m"
-			bucketSeconds = TICK_CADENCE_MS / 1000
+			bucketSeconds = Num.divideUnsafe(TICK_CADENCE_MS, 1000)
 			// The incident threshold belongs to the primary fingerprint. Charting
 			// all service errors against that one threshold is mathematically
 			// invalid for consolidated incidents, so keep this series exact.
@@ -337,7 +338,7 @@ export const makeIncidentOperations = (
 				...queryWindow,
 				// Include the preceding window so the first displayed point has
 				// a complete rolling 30-minute value.
-				startTime: DateTime.makeUnsafe(startMs - SPIKE_WINDOW_MS),
+				startTime: DateTime.makeUnsafe(Num.subtract(startMs, SPIKE_WINDOW_MS)),
 				fingerprintHash: row.fingerprintHash ?? "0",
 				deploymentEnv: row.deploymentEnv,
 				bucketSeconds,
@@ -373,7 +374,7 @@ export const makeIncidentOperations = (
 				...queryWindow,
 				// From the hour before the first one drawn, so the in-progress point can blend in the previous hour.
 				startTime: formatWarehouseDateTime(
-					Math.floor(Math.min(startMs, currentHourStartMs) / HOUR_MS) * HOUR_MS - HOUR_MS,
+					Num.subtract(hourStartMs(Num.min(startMs, currentHourStartMs)), HOUR_MS),
 				),
 				serviceName: row.serviceName,
 				deploymentEnv: row.deploymentEnv,
@@ -386,8 +387,8 @@ export const makeIncidentOperations = (
 			const logBucket = (hourMs: number, errorLogCount: number) =>
 				new AnomalyTimeseriesBucket({
 					bucket: isoFromEpoch(hourMs),
-					value: errorLogCount / CURRENT_WINDOW_MINUTES,
-					sampleCount: Math.round(errorLogCount),
+					value: Num.divideUnsafe(errorLogCount, CURRENT_WINDOW_MINUTES),
+					sampleCount: Num.round(errorLogCount, 0),
 				})
 			buckets = [
 				...Arr.map(sealedHours(rows), (r) =>
@@ -398,7 +399,7 @@ export const makeIncidentOperations = (
 							logBucket(
 								currentHourStartMs,
 								logWindowFromHours(
-									byHour.get(currentHourStartMs - HOUR_MS),
+									byHour.get(Num.subtract(currentHourStartMs, HOUR_MS)),
 									byHour.get(currentHourStartMs),
 									nowMs,
 								).errorLogCount,
@@ -444,15 +445,15 @@ export const makeIncidentOperations = (
 				const value =
 					signalType === "error_rate"
 						? requestCount > 0
-							? errorCount / requestCount
+							? Num.divideUnsafe(errorCount, requestCount)
 							: 0
 						: signalType === "latency_p95"
 							? p95Ms
-							: requestCount / CURRENT_WINDOW_MINUTES
+							: Num.divideUnsafe(requestCount, CURRENT_WINDOW_MINUTES)
 				return new AnomalyTimeseriesBucket({
 					bucket: isoFromEpoch(hourMs),
 					value,
-					sampleCount: Math.round(requestCount),
+					sampleCount: Num.round(requestCount, 0),
 				})
 			})
 		}

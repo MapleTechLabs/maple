@@ -22,7 +22,16 @@ import {
 	CloudflareHyperdriveConfigs,
 	CloudflareZoneSettings,
 } from "@maple/db/tables"
-import { Array as Arr, Clock, Effect, Option, String as Str, Record as Rec } from "effect"
+import {
+	Array as Arr,
+	Clock,
+	Duration,
+	Effect,
+	Option,
+	String as Str,
+	Record as Rec,
+	Number as Num,
+} from "effect"
 import type { UserId } from "@maple/primitives"
 import type { WarehouseQueryService } from "@maple/backend/services/warehouse/WarehouseQueryService"
 import type { CloudflareOAuthService } from "@maple/backend/services/auth/CloudflareOAuthService"
@@ -30,7 +39,7 @@ import type { OrgClickHouseSettingsService } from "@maple/backend/services/org/O
 import { HTTP_DATASET, WORKERS_DATASET } from "./queries"
 import { ALL_CLOUDFLARE_FEATURES, disabledDatasets } from "./features"
 import * as Integrations from "@maple/query-engine-integrations"
-import { parseWarehouseDateTime } from "@maple/query-engine"
+import { formatWarehouseDateTimeMs, parseWarehouseDateTime } from "@maple/query-engine"
 import { systemTenant } from "@maple/backend/services/auth/system-tenant"
 import { type CloudflareAnalyticsStateRow, DATASET_BY_ID } from "./datasets"
 import {
@@ -51,18 +60,11 @@ import {
 } from "./analytics-state"
 
 /** Integrations-page usage window: last 24h in hourly buckets. */
-const USAGE_WINDOW_MS = 24 * 60 * 60_000
+const USAGE_WINDOW_MS = Duration.toMillis(Duration.days(1))
 const USAGE_BUCKET_SECONDS = 3600
 const WORKER_SERVICE_PREFIX = "cloudflare-worker/"
 const QUEUE_SERVICE_PREFIX = "cloudflare-queue/"
 const ZONE_SERVICE_PREFIX = "cloudflare/"
-
-/** Epoch ms → warehouse DateTime64 literal (`YYYY-MM-DD HH:MM:SS.mmm`, UTC). */
-const toWarehouseDateTime64 = (ms: number) => {
-	const d = new Date(ms)
-	const pad = (n: number, w = 2) => Str.padStart(w, "0")(n.toString())
-	return `${d.getUTCFullYear()}-${pad(d.getUTCMonth() + 1)}-${pad(d.getUTCDate())} ${pad(d.getUTCHours())}:${pad(d.getUTCMinutes())}:${pad(d.getUTCSeconds())}.${pad(d.getUTCMilliseconds(), 3)}`
-}
 
 export interface ZoneSettingsUpdate {
 	readonly accountId: string
@@ -190,7 +192,7 @@ export const makeStatusAndSettings = (
 	 */
 	const getUsage = Effect.fn("CloudflareAnalyticsService.getUsage")(function* (orgId: OrgId) {
 		const now = yield* Clock.currentTimeMillis
-		const windowStart = now - USAGE_WINDOW_MS
+		const windowStart = Num.subtract(now, USAGE_WINDOW_MS)
 
 		const connection = yield* oauth.getStatus(orgId)
 		if (!connection.connected) {
@@ -208,8 +210,8 @@ export const makeStatusAndSettings = (
 		const compiled = CH.compile(Integrations.cloudflareUsageQuery(), {
 			orgId,
 			bucketSeconds: USAGE_BUCKET_SECONDS,
-			startTime: toWarehouseDateTime64(windowStart),
-			endTime: toWarehouseDateTime64(now),
+			startTime: formatWarehouseDateTimeMs(windowStart),
+			endTime: formatWarehouseDateTimeMs(now),
 		})
 		// Metrics flow through the ingest gateway, which routes each org to the SAME
 		// warehouse the gateway wrote to: a BYO-CH org's own ClickHouse when it is
@@ -229,9 +231,9 @@ export const makeStatusAndSettings = (
 		// readiness decision and run concurrently with the bucketed usage query.
 		const compiledStats = CH.compile(Integrations.cloudflareUsageStatsQuery(), {
 			orgId,
-			prevStartTime: toWarehouseDateTime64(windowStart - USAGE_WINDOW_MS),
-			currentStartTime: toWarehouseDateTime64(windowStart),
-			endTime: toWarehouseDateTime64(now),
+			prevStartTime: formatWarehouseDateTimeMs(Num.subtract(windowStart, USAGE_WINDOW_MS)),
+			currentStartTime: formatWarehouseDateTimeMs(windowStart),
+			endTime: formatWarehouseDateTimeMs(now),
 		})
 		const routeOptions = clickHouseReady ? {} : { route: "ingest" as const }
 		const [rows, statsRows] = yield* Effect.all(
@@ -258,8 +260,8 @@ export const makeStatusAndSettings = (
 		)
 		// Single-row aggregate; absent when the org has no matching rows at all.
 		const stats = statsRows[0]
-		const previousTotalRequests = Math.round(stats?.previousRequests ?? 0)
-		const firewallBlockedEvents = Math.round(stats?.firewallBlockedEvents ?? 0)
+		const previousTotalRequests = Num.round(stats?.previousRequests ?? 0, 0)
+		const firewallBlockedEvents = Num.round(stats?.firewallBlockedEvents ?? 0, 0)
 
 		interface ServiceAgg {
 			buckets: Array<CloudflareUsageBucket>
@@ -278,7 +280,7 @@ export const makeStatusAndSettings = (
 			// `requests`/`datapoints` are already decoded to numbers by the query's
 			// derived row schema (`CHNumber` coerces ClickHouse's string-quoted 64-bit
 			// ints). Round requests since counts are integers.
-			const requests = Math.round(row.requests)
+			const requests = Num.round(row.requests, 0)
 			const datapoints = row.datapoints
 			agg.buckets.push(
 				new CloudflareUsageBucket({
@@ -287,11 +289,11 @@ export const makeStatusAndSettings = (
 					datapoints,
 				}),
 			)
-			agg.totalRequests += requests
-			agg.totalDatapoints += datapoints
+			agg.totalRequests = Num.sum(agg.totalRequests, requests)
+			agg.totalDatapoints = Num.sum(agg.totalDatapoints, datapoints)
 			const lastMs = parseWarehouseDateTime(row.lastTimeUnix)
 			if (Number.isFinite(lastMs)) {
-				agg.lastDataAt = agg.lastDataAt == null ? lastMs : Math.max(agg.lastDataAt, lastMs)
+				agg.lastDataAt = agg.lastDataAt == null ? lastMs : Num.max(agg.lastDataAt, lastMs)
 			}
 			byService.set(row.serviceName, agg)
 		}
@@ -322,14 +324,14 @@ export const makeStatusAndSettings = (
 		}).sort((a, b) =>
 			a.kind === b.kind
 				? Str.localeCompare(b.displayName)(a.displayName)
-				: KIND_ORDER[a.kind] - KIND_ORDER[b.kind],
+				: Num.subtract(KIND_ORDER[a.kind], KIND_ORDER[b.kind]),
 		)
 
 		return new CloudflareUsageResponse({
 			windowStart,
 			windowEnd: now,
 			bucketSeconds: USAGE_BUCKET_SECONDS,
-			totalRequests: Arr.reduce(services, 0, (sum, s) => sum + s.totalRequests),
+			totalRequests: Arr.reduce(services, 0, (sum, s) => Num.sum(sum, s.totalRequests)),
 			previousTotalRequests,
 			firewallBlockedEvents,
 			services,
@@ -536,8 +538,8 @@ export const makeStatusAndSettings = (
 		if (Rec.isEmptyRecord<string, unknown>(set)) return current
 		const now = yield* Clock.currentTimeMillis
 		// A feature turned back on starts from now: neither its head nor its backfill reads the off window.
-		const horizon = floorToBucket(now - SAFETY_LAG_MS)
-		const backfillDone = floorToBucket(now - SAFETY_LAG_MS - BACKFILL_MS)
+		const horizon = floorToBucket(Num.subtract(now, SAFETY_LAG_MS))
+		const backfillDone = floorToBucket(Num.subtract(Num.subtract(now, SAFETY_LAG_MS), BACKFILL_MS))
 		const { next, resumed } = yield* dbExecute((db) =>
 			db.transaction(
 				Effect.gen(function* () {

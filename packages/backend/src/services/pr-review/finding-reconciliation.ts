@@ -20,7 +20,7 @@ import {
 } from "@maple/domain/http"
 import * as PG from "@maple-dev/effect-orm/postgres"
 import { PrReviewFindingEmbeddings, PrReviewFindings, PrReviews } from "@maple/db/tables"
-import { Array as Arr, Cause, Effect, Option, Result } from "effect"
+import { Array as Arr, Cause, Effect, Option, Result, Number as Num } from "effect"
 import type { Database } from "@maple/backend/platform/DatabaseLive"
 import { summarizeCause } from "@maple/backend/platform/describe-cause"
 import type { makeRepoUpstream } from "./repo-upstream"
@@ -169,7 +169,7 @@ export const makeFindingReconciliation = (
 				model,
 				repositoryId,
 				cursor,
-				Math.min(FEEDBACK_EXAMPLE_PAGE, FEEDBACK_EXAMPLE_LIMIT - read),
+				Num.min(FEEDBACK_EXAMPLE_PAGE, Num.subtract(FEEDBACK_EXAMPLE_LIMIT, read)),
 			).pipe(
 				Effect.flatMap((rows) => {
 					const examples = Arr.flatMap(rows, (row): ReadonlyArray<FeedbackExample> => {
@@ -180,7 +180,7 @@ export const makeFindingReconciliation = (
 						tallyFeedback(tally, embeddings[i] ?? [], examples),
 					)
 					const last = rows.at(-1)
-					const total = read + rows.length
+					const total = Num.sum(read, rows.length)
 					return last === undefined ||
 						rows.length < FEEDBACK_EXAMPLE_PAGE ||
 						total >= FEEDBACK_EXAMPLE_LIMIT
@@ -488,18 +488,23 @@ export const makeFindingReconciliation = (
 		// repository's rules kept off it, now or in an earlier review, and files no review read.
 		// A diff Maple could not read itself refuses on its own.
 		const isIssue = (finding: { readonly severity: PrReviewSeverity }) => finding.severity !== "info"
-		const heldBack =
-			Arr.filter(proposed, (finding) => isIssue(finding) && !allowed.includes(finding)).length +
-			Arr.filter(feedback.suppressed, isIssue).length +
-			Arr.filter(restatedResolved, isIssue).length
+		const heldBack = Num.sum(
+			Num.sum(
+				Arr.filter(proposed, (finding) => isIssue(finding) && !allowed.includes(finding)).length,
+				Arr.filter(feedback.suppressed, isIssue).length,
+			),
+			Arr.filter(restatedResolved, isIssue).length,
+		)
 		// Kept on the row, not the report, so a review of this head asked for again keeps it.
 		const heldBackRows = yield* loadHeldBack(orgId, review.repositoryId, review.number)
-		const heldBackBefore = Arr.reduce(heldBackRows, 0, (sum, row) => sum + row.heldBack)
-		const heldBackHere =
-			(Arr.findFirst(heldBackRows, (row) => row.id === reviewId).pipe(
+		const heldBackBefore = Arr.reduce(heldBackRows, 0, (sum, row) => Num.sum(sum, row.heldBack))
+		const heldBackHere = Num.sum(
+			Arr.findFirst(heldBackRows, (row) => row.id === reviewId).pipe(
 				Option.map((row) => row.heldBack),
 				Option.getOrUndefined,
-			) ?? 0) + heldBack
+			) ?? 0,
+			heldBack,
+		)
 		// The pass never read the generated paths, so approval counts them as ignored, which
 		// refuses it. Unknown generated paths refuse it too, as an unread diff does.
 		const generated =
@@ -519,7 +524,8 @@ export const makeFindingReconciliation = (
 		const approvalSignals = {
 			diffUnavailable: read === undefined || generated === undefined,
 			patchlessFiles: read === undefined ? 0 : unignored(read.patchless).length,
-			ignoredFiles: read === undefined ? 0 : read.paths.length - unignored(read.paths).length,
+			ignoredFiles:
+				read === undefined ? 0 : Num.subtract(read.paths.length, unignored(read.paths).length),
 			// From Maple's own read of the diff, never from what the model said it read.
 			...Option.match(Option.fromUndefinedOr(read), {
 				onNone: () => undefined,
@@ -546,10 +552,11 @@ export const makeFindingReconciliation = (
 							authorLogin,
 						),
 			authorLogin,
-			dismissedIssues:
-				Arr.filter(tracked, (finding) => finding.status === "dismissed" && isIssue(finding)).length +
+			dismissedIssues: Num.sum(
+				Arr.filter(tracked, (finding) => finding.status === "dismissed" && isIssue(finding)).length,
 				Arr.filter(dismissedByReviewer, isIssue).length,
-			filteredIssues: heldBack + heldBackBefore,
+			),
+			filteredIssues: Num.sum(heldBack, heldBackBefore),
 		}
 		const handles = nextHandles(
 			Arr.map(tracked, (finding) => finding.handle),
@@ -583,10 +590,11 @@ export const makeFindingReconciliation = (
 			settled.wholeDiff === true
 				? 0
 				: yield* loadReviewHistory(orgId, review.repositoryId, review.number).pipe(
-						Effect.map(
-							(history) =>
-								uncheckedFixes(history, tracked) +
+						Effect.map((history) =>
+							Num.sum(
+								uncheckedFixes(history, tracked),
 								Arr.filter(resolved, isPrReviewDefectHistory).length,
+							),
 						),
 					)
 		const confidence = confidencePrReview(settled, stillOpen, request.partial === true, unchecked)
@@ -617,7 +625,7 @@ export const makeFindingReconciliation = (
 			"maple.pr_review.dismissed_by_reviewer": dismissedByReviewer.length,
 			"maple.pr_review.privacy.downgraded": sourced.downgraded.length,
 			"maple.pr_review.suppressed": feedback.suppressed.length,
-			"maple.pr_review.ignored": proposed.length - allowed.length,
+			"maple.pr_review.ignored": Num.subtract(proposed.length, allowed.length),
 			"maple.pr_review.privacy.scanned": read?.privacy.length ?? 0,
 			"maple.pr_review.privacy.filed": scanned.length,
 			"maple.pr_review.resolved": resolved.length,

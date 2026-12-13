@@ -14,7 +14,7 @@ import { encodeChatTurnTenant, prReviewSessionId, pullRequestTurnOrigin } from "
 import { UserId } from "@maple/primitives"
 import * as PG from "@maple-dev/effect-orm/postgres"
 import { PrReviews } from "@maple/db/tables"
-import { Array as Arr, Clock, Effect, Exit, Option, Schema, String as Str } from "effect"
+import { Array as Arr, Clock, Effect, Exit, Option, Schema, String as Str, Number as Num } from "effect"
 import { ChatSessions } from "@maple/backend/platform/bindings"
 import { summarizeCause } from "@maple/backend/platform/describe-cause"
 import type { VcsRepository } from "@maple/backend/services/integrations/vcs/VcsRepository"
@@ -69,7 +69,7 @@ const OUTSIDE_AUTHOR_DAILY_REVIEWS = 3
 const DAY_MS = 86_400_000
 
 /** Start of the current UTC day, for the quota window. */
-const utcDayStart = (nowMs: number): number => nowMs - (nowMs % DAY_MS)
+const utcDayStart = (nowMs: number): number => Num.subtract(nowMs, Num.remainder(nowMs, DAY_MS))
 
 const newReviewId = (): PrReviewId => Schema.decodeSync(PrReviewId)(randomUUID())
 

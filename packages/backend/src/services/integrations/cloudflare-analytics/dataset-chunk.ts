@@ -1,6 +1,6 @@
 // BOUNDARY-FILE: Classifies GraphQL errors and decodes responses before advancing watermarks.
 import { type OrgId, IntegrationsUpstreamError } from "@maple/domain/http"
-import { Array as Arr, Effect, Option, String as Str } from "effect"
+import { Array as Arr, Effect, Option, String as Str, Number as Num } from "effect"
 import { graphqlQuery, type CloudflareGraphqlError } from "@maple/backend/services/integrations/CloudflareApi"
 import { type makeIngestSender, isRefusal } from "@maple/backend/services/ingest/ingest-sender"
 import type { CloudflareMetricRows } from "./mapping"
@@ -252,7 +252,7 @@ const chunkSpanAttributes = (item: WorkItem, accountId: string, now: number) => 
 		"maple.cloudflare.zones": Arr.join(zoneNames, ","),
 		"maple.cloudflare.window.start": toGraphqlTime(item.window.start),
 		"maple.cloudflare.window.end": toGraphqlTime(item.window.end),
-		"maple.cloudflare.window.lag_ms": now - item.window.end,
+		"maple.cloudflare.window.lag_ms": Num.subtract(now, item.window.end),
 	}
 }
 
@@ -260,7 +260,7 @@ const chunkSpanAttributes = (item: WorkItem, accountId: string, now: number) => 
 const chunkOutcomeAttributes = (results: ReadonlyArray<PartResult>) => ({
 	"maple.cloudflare.outcome": Arr.join(Arr.dedupe(Arr.map(results, ({ outcome }) => outcome.kind)), ","),
 	"maple.cloudflare.rows_ingested": Arr.reduce(results, 0, (sum, { outcome }) =>
-		outcome.kind === "advanced" ? sum + outcome.ingested : sum,
+		outcome.kind === "advanced" ? Num.sum(sum, outcome.ingested) : sum,
 	),
 })
 
@@ -304,7 +304,7 @@ export const makeDatasetChunk = (
 		rows: CloudflareMetricRows,
 		sourceId: string | undefined,
 	) {
-		const total = rows.sumRows.length + rows.gaugeRows.length
+		const total = Num.sum(rows.sumRows.length, rows.gaugeRows.length)
 		if (total === 0) return 0
 		const payload = metricRowsToOtlp(rows.sumRows, rows.gaugeRows, { sourceId })
 		return yield* ingest
@@ -525,7 +525,7 @@ export const makeDatasetChunk = (
 			Arr.reduce(
 				Arr.filter(mapped, (entry) => entry.part === part),
 				0,
-				(sum, { rows }) => sum + rows.sumRows.length + rows.gaugeRows.length,
+				(sum, { rows }) => Num.sum(Num.sum(sum, rows.sumRows.length), rows.gaugeRows.length),
 			)
 
 		const emitted = yield* emitMetrics(context.ingestKey, combined, context.sourceId)

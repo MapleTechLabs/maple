@@ -12,7 +12,7 @@ import {
 } from "@maple/domain/http"
 import * as PG from "@maple-dev/effect-orm/postgres"
 import { PrReviewFindings, PrReviews, type PrReviewFindingRow } from "@maple/db/tables"
-import { Array as Arr, Effect, Option } from "effect"
+import { Array as Arr, Effect, Option, Number as Num } from "effect"
 import type { PullRequestDelta } from "@maple/backend/services/integrations/vcs/VcsProviderClient"
 import type { makeRepoUpstream } from "./repo-upstream"
 import {
@@ -147,8 +147,8 @@ export const makeFindingHistory = (
 			const first = threadForFinding(finding, threads)?.comments[0]
 			return first === undefined ? [] : [{ finding, first }]
 		})
-		const up = Arr.reduce(reacted, 0, (sum, { first }) => sum + first.thumbsUp)
-		const down = Arr.reduce(reacted, 0, (sum, { first }) => sum + first.thumbsDown)
+		const up = Arr.reduce(reacted, 0, (sum, { first }) => Num.sum(sum, first.thumbsUp))
+		const down = Arr.reduce(reacted, 0, (sum, { first }) => Num.sum(sum, first.thumbsDown))
 		yield* Effect.forEach(
 			reacted,
 			({ finding, first }) =>

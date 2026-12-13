@@ -7,7 +7,7 @@ import {
 	type VcsRepo,
 } from "@maple/domain/http"
 import { wrapChatContext } from "@maple/domain/chat-preamble"
-import { Array as Arr, Cause, Effect, Option, String as Str } from "effect"
+import { Array as Arr, Cause, Effect, Option, String as Str, Number as Num } from "effect"
 import { summarizeCause } from "@maple/backend/platform/describe-cause"
 import type { makeRepoUpstream } from "./repo-upstream"
 import { isRuntimeSource, lineEmitting } from "./telemetry/diff"
@@ -157,7 +157,7 @@ const renderRepositoryRules = (
 		}
 		const content = Str.trim(rule.content)
 		const kept = content.length > budget ? Str.slice(0, budget)(content) : content
-		budget -= kept.length
+		budget = Num.subtract(budget, kept.length)
 		lines.push(`<rules path="${rule.path}">`, kept)
 		if (kept.length < content.length) {
 			lines.push(

@@ -1,6 +1,6 @@
 import { AnomalyIncidentDocument, AnomalyPersistenceError } from "@maple/domain/http"
 import type { AnomalyIncidentRow } from "@maple/db/tables"
-import { Schema } from "effect"
+import { DateTime, Duration, Schema } from "effect"
 import { type makeDbExecute, makePersistenceErrorMapper } from "@maple/backend/platform/db-execute"
 import { parseFingerprints, type IncidentFingerprintEntry } from "./consolidation"
 
@@ -10,10 +10,12 @@ export const seriesKey = (row: { readonly serviceName: string; readonly deployme
 const encodeJson = Schema.encodeSync(Schema.fromJsonString(Schema.Unknown))
 export const decodeIncidentIdSync = Schema.decodeUnknownSync(AnomalyIncidentDocument.fields.id)
 const decodeIsoSync = Schema.decodeUnknownSync(AnomalyIncidentDocument.fields.firstTriggeredAt)
-export const HOUR_MS = 60 * 60 * 1000
-export const BASELINE_WINDOW_MS = 7 * 24 * HOUR_MS
-export const SPIKE_WINDOW_MS = 30 * 60 * 1000
-export const TICK_CADENCE_MS = 5 * 60 * 1000
+export const HOUR_MS = Duration.toMillis(Duration.hours(1))
+export const hourStartMs = (ms: number) =>
+	DateTime.toEpochMillis(DateTime.startOf(DateTime.makeUnsafe(ms), "hour"))
+export const BASELINE_WINDOW_MS = Duration.toMillis(Duration.days(7))
+export const SPIKE_WINDOW_MS = Duration.toMillis(Duration.minutes(30))
+export const TICK_CADENCE_MS = Duration.toMillis(Duration.minutes(5))
 export const makePersistenceError = makePersistenceErrorMapper(
 	AnomalyPersistenceError,
 	"Anomaly persistence failure",
@@ -35,6 +37,6 @@ export const parseRowFingerprints = (row: AnomalyIncidentRow): IncidentFingerpri
 		fingerprintsJson: encodeJson(row.fingerprintsJson),
 	})
 
-export const isoFromEpoch = (ms: number) => decodeIsoSync(new Date(ms).toISOString())
+export const isoFromEpoch = (ms: number) => decodeIsoSync(DateTime.formatIso(DateTime.makeUnsafe(ms)))
 
 export type AnomalyDbExecute = ReturnType<typeof makeDbExecute<AnomalyPersistenceError>>

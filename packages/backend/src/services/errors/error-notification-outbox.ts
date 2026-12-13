@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto"
 import * as PG from "@maple-dev/effect-orm/postgres"
 import { ErrorNotificationDeliveries, type ErrorNotificationDeliveryRow } from "@maple/db/tables"
-import { Clock, Effect, Option, Schema } from "effect"
+import { Clock, Effect, Option, Schema, Number as Num } from "effect"
 import type {
 	NotificationDispatcher,
 	NotificationRequest,
@@ -110,7 +110,7 @@ export const makeErrorNotificationOutbox = (
 									status: "processing",
 									attemptCount: $.attemptCount.add(1),
 									claimedAt: claimTime,
-									claimExpiresAt: claimTime + NOTIFICATION_CLAIM_TTL_MS,
+									claimExpiresAt: Num.sum(claimTime, NOTIFICATION_CLAIM_TTL_MS),
 									claimedBy: notificationWorkerId,
 									updatedAt: claimTime,
 								}))
@@ -150,7 +150,10 @@ export const makeErrorNotificationOutbox = (
 					const delivered = destination?.status === "delivered" || result.delivered > 0
 					const retryable = destination == null || destination.status === "failed"
 					const exhausted = claimed.attemptCount >= NOTIFICATION_MAX_ATTEMPTS
-					const retryDelayMs = Math.min(30_000 * 2 ** (claimed.attemptCount - 1), 15 * 60_000)
+					const retryDelayMs = Num.min(
+						Num.multiply(30_000, 2 ** Num.decrement(claimed.attemptCount)),
+						Num.multiply(15, 60_000),
+					)
 					const finishedAt = yield* Clock.currentTimeMillis
 
 					const finished = yield* dbExecute((db) =>
@@ -170,7 +173,7 @@ export const makeErrorNotificationOutbox = (
 										: retryable && !exhausted
 											? {
 													status: "queued",
-													scheduledAt: finishedAt + retryDelayMs,
+													scheduledAt: Num.sum(finishedAt, retryDelayMs),
 													attemptedAt: finishedAt,
 													errorMessage:
 														destination?.error ?? "Notification delivery failed",

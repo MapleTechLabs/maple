@@ -2,7 +2,7 @@ import type { OrgId } from "@maple/domain/http"
 import * as PG from "@maple-dev/effect-orm/postgres"
 import { ErrorTickStates } from "@maple/db/tables"
 import { CH } from "@maple/query-engine"
-import { Array as Arr, Cause, DateTime, Effect, Order } from "effect"
+import { Array as Arr, Cause, DateTime, Effect, Order, Number as Num } from "effect"
 import type { WarehouseQueryService } from "@maple/backend/services/warehouse/WarehouseQueryService"
 import type { EdgeCacheService } from "@maple/cache"
 import { isOrgWarehouseQuarantined } from "@maple/backend/services/warehouse/warehouse-org-quarantine"
@@ -19,13 +19,13 @@ import {
 /** How far behind the cutoff a skipped org's cursor is parked. An error that is
  *  ingested this long after its timestamp is still ahead of the cursor when the
  *  org is scanned again; the price is that many minutes of replay on return. */
-const TICK_IDLE_CURSOR_TRAIL_MS = 5 * TICK_MINUTE_MS
+const TICK_IDLE_CURSOR_TRAIL_MS = Num.multiply(5, TICK_MINUTE_MS)
 const TICK_CURSOR_UPDATE_CHUNK = 500
 
 /** How far back an idle org's errors are still recovered after it went
  *  unobserved (the tick or discovery was down). Older than this, telling a
  *  customer about the error is no longer useful and the cursor skips it. */
-const TICK_IDLE_RECOVERY_HORIZON_MS = 6 * 60 * TICK_MINUTE_MS
+const TICK_IDLE_RECOVERY_HORIZON_MS = Num.multiply(Num.multiply(6, 60), TICK_MINUTE_MS)
 
 /** Recovery lookups per tick. They run before the active orgs are scanned and
  *  pile up exactly when the warehouse is coming back, so the rest wait a tick;
@@ -66,8 +66,8 @@ export const makeAdvanceIdleCursors = (
 	) {
 		if (idleOrgs.length === 0) return []
 		const idle = new Set(idleOrgs)
-		const parkedAtMs = cutoffMs - TICK_IDLE_CURSOR_TRAIL_MS
-		const horizonMs = cutoffMs - TICK_IDLE_RECOVERY_HORIZON_MS
+		const parkedAtMs = Num.subtract(cutoffMs, TICK_IDLE_CURSOR_TRAIL_MS)
+		const horizonMs = Num.subtract(cutoffMs, TICK_IDLE_RECOVERY_HORIZON_MS)
 		// A lease that has lapsed belongs to a tick that died mid-org. Left in
 		// place it would pin the cursor for as long as the org stays idle.
 		const unclaimed = ($: PG.ColumnAccessor<typeof ErrorTickStates.columns>) =>
@@ -76,7 +76,10 @@ export const makeAdvanceIdleCursors = (
 			db.run(
 				PG.from(ErrorTickStates)
 					.select("orgId", "processedThrough")
-					.where(($) => [$.processedThrough.lte(parkedAtMs - TICK_MAX_WINDOW_MS), unclaimed($)]),
+					.where(($) => [
+						$.processedThrough.lte(Num.subtract(parkedAtMs, TICK_MAX_WINDOW_MS)),
+						unclaimed($),
+					]),
 			),
 		)
 		const trailing = Arr.filter(tickStates, (row) => idle.has(row.orgId))
@@ -116,7 +119,7 @@ export const makeAdvanceIdleCursors = (
 			)
 
 		const isObserved = (row: { readonly processedThrough: number }) =>
-			row.processedThrough >= nowMs - ERROR_ACTIVE_DISCOVERY_WINDOW_MS
+			row.processedThrough >= Num.subtract(nowMs, ERROR_ACTIVE_DISCOVERY_WINDOW_MS)
 
 		// A quarantined org stays where it is until the quarantine ends, so it is
 		// passed over before the cap: counted, it would keep a lookup from an org
@@ -160,7 +163,7 @@ export const makeAdvanceIdleCursors = (
 			(row) =>
 				Effect.gen(function* () {
 					const cursorMs = row.processedThrough
-					const fromMs = Math.max(cursorMs, horizonMs)
+					const fromMs = Num.max(cursorMs, horizonMs)
 					const rows = yield* (
 						warehouse
 							.compiledQuery(
@@ -181,7 +184,7 @@ export const makeAdvanceIdleCursors = (
 							Effect.annotateLogs({
 								orgId: row.orgId,
 								skippedFromMs: cursorMs,
-								skippedMs: horizonMs - cursorMs,
+								skippedMs: Num.subtract(horizonMs, cursorMs),
 							}),
 						)
 					}
