@@ -143,10 +143,6 @@ name and a shortest trace of actions and states. A state without successors retu
 the check. A pass covers the supplied bounds and safety predicates. It makes no claim about
 eventual progress or the implementation matching the model.
 
-The [alert protocols](../../packages/alerting-core/src/protocols/README.md) include expected
-counterexamples and reachability witnesses. Run all 19 with
-`bun run --cwd packages/alerting-core test src/protocols`.
-
 ## Rules of thumb
 
 - The model reads only the plan and never imports the code under test.

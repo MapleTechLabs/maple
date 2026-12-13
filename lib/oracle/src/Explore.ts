@@ -31,30 +31,58 @@ const field = (value: Schema.JsonObject | Schema.JsonArray, name: string) => {
 		throw new TypeError("Expected a plain data property")
 }
 
-// Length-prefixed strings cannot impersonate delimiters. Sort record keys so
-// insertion order is irrelevant, and freeze snapshots to protect earlier paths.
-const key = (value: Schema.Json): string => {
-	if (value === null || typeof value === "boolean") return String(value)
-	if (typeof value === "string") return `s${value.length}:${value}`
-	if (typeof value === "number" && Number.isFinite(value))
-		return Object.is(value, -0) ? "-0" : String(value)
-	if (typeof value !== "object") throw new TypeError("Expected finite JSON state")
-	Object.freeze(value)
-	if (isList(value)) {
+// Intern child IDs within one search. Shared subtrees take one traversal, and
+// separate copies of the same data get the same ID. No hash collisions can
+// discard a reachable state because the map compares complete structural keys.
+const makeStateId = () => {
+	const ids = new Map<string, number>()
+	const cached = new WeakMap<object, number | null>()
+	const intern = (key: string) => {
+		const existing = ids.get(key)
+		if (existing !== undefined) return existing
+		const id = ids.size
+		ids.set(key, id)
+		return id
+	}
+
+	const stateId = (value: Schema.Json): number => {
+		if (value === null || typeof value === "boolean") return intern(String(value))
+		if (typeof value === "string") return intern(`s${value}`)
+		if (typeof value === "number" && Number.isFinite(value))
+			return intern(Object.is(value, -0) ? "-0" : String(value))
+		if (typeof value !== "object") throw new TypeError("Expected finite JSON state")
+		const previous = cached.get(value)
+		if (previous === null) throw new TypeError("Cyclic state data")
+		if (previous !== undefined) return previous
+		cached.set(value, null)
+		Object.freeze(value)
+		const id = isList(value) ? arrayId(value) : recordId(value)
+		cached.set(value, id)
+		return id
+	}
+
+	const arrayId = (value: Schema.JsonArray) => {
 		if (Reflect.ownKeys(value).length !== value.length + 1) throw new TypeError("Expected a dense array")
-		for (let i = 0; i < value.length; i++) field(value, String(i))
-		return `[${Arr.join(Arr.map(value, key), ",")}]`
+		const children: number[] = []
+		for (let i = 0; i < value.length; i++) {
+			field(value, String(i))
+			children.push(stateId(Arr.getUnsafe(value, i)))
+		}
+		return intern(`[${Arr.join(Arr.map(children, String), ",")}]`)
 	}
-	if (Object.getPrototypeOf(value) !== Object.prototype) throw new TypeError("Expected a plain record")
-	for (const name of Reflect.ownKeys(value)) {
-		if (typeof name !== "string") throw new TypeError("Expected string keys")
-		field(value, name)
+
+	const recordId = (value: Schema.JsonObject) => {
+		if (Object.getPrototypeOf(value) !== Object.prototype) throw new TypeError("Expected a plain record")
+		for (const name of Reflect.ownKeys(value)) {
+			if (typeof name !== "string") throw new TypeError("Expected string keys")
+			field(value, name)
+		}
+		const entries = Arr.sortWith(Rec.toEntries(value), ([name]) => name, Order.String)
+		const members = Arr.map(entries, ([k, v]) => `${stateId(k)}:${stateId(v)}`)
+		return intern(`{${Arr.join(members, ",")}}`)
 	}
-	const entries = Arr.sortWith(Rec.toEntries(value), ([name]) => name, Order.String)
-	return `{${Arr.join(
-		Arr.map(entries, ([k, v]) => `${key(k)}:${key(v)}`),
-		",",
-	)}}`
+
+	return stateId
 }
 
 /** Breadth-first search. A pass exhausts the reachable graph. A failed invariant
@@ -67,8 +95,10 @@ export const explore = <S extends Schema.Json>(
 	if (checks.length === 0) throw new Error("Expected at least one invariant")
 	const limit = model.maxStates ?? 100_000
 	if (!Number.isSafeInteger(limit) || limit < 1) throw new RangeError("Invalid state limit")
-	const queue: Array<Node<S>> = [{ action: "Init", state: model.initial }]
-	const seen = new Set([key(model.initial)])
+	const stateId = makeStateId()
+	const initial = model.initial
+	const queue: Array<Node<S>> = [{ action: "Init", state: initial }]
+	const seen = new Set([stateId(initial)])
 	let transitions = 0
 
 	// Array iteration visits nodes appended during expansion, in discovery order.
@@ -79,7 +109,7 @@ export const explore = <S extends Schema.Json>(
 		const before = transitions
 		for (const [action, state] of model.next(node.state)) {
 			transitions++
-			const id = key(state)
+			const id = stateId(state)
 			if (seen.has(id)) continue
 			if (seen.size >= limit) throw new RangeError(`Exploration exceeded ${limit} states at ${action}`)
 			seen.add(id)

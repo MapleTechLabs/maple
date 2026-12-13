@@ -1,4 +1,5 @@
 import { describe, expect, it } from "@effect/vitest"
+import type { Schema } from "effect"
 import { Oracle } from "./index"
 
 describe("Oracle.explore", () => {
@@ -9,6 +10,73 @@ describe("Oracle.explore", () => {
 			invariant: "Positive",
 			trace: [{ action: "Init", state: 0 }],
 		})
+	})
+
+	it("checks and indexes the same initial state even when it comes from a getter", () => {
+		let reads = 0
+		const model: Oracle.Model<number> = {
+			get initial() {
+				return reads++
+			},
+			next: () => [["advance", 1]],
+		}
+		expect(Oracle.explore(model, { Zero: (n) => n === 0 })).toMatchObject({
+			_tag: "Violated",
+			invariant: "Zero",
+		})
+		expect(reads).toBe(1)
+	})
+
+	it("uses actual array entries even when the array overrides map", () => {
+		class Misleading extends Array<number> {
+			override map<U>(): U[] {
+				return []
+			}
+		}
+		const model: Oracle.Model<readonly number[]> = {
+			initial: Misleading.of(0),
+			next: () => [["advance", Misleading.of(1)]],
+		}
+		expect(Oracle.explore(model, { Zero: (xs) => xs[0] === 0 })).toMatchObject({
+			_tag: "Violated",
+			invariant: "Zero",
+		})
+	})
+
+	it("indexes shared children once and merges equivalent copies", () => {
+		let visits = 0
+		const leaf = new Proxy(
+			{ n: 1 },
+			{
+				ownKeys(target) {
+					if (++visits > 10) throw new Error("repeated traversal of shared leaf")
+					return Reflect.ownKeys(target)
+				},
+			},
+		)
+		const nest = (leaf: Schema.Json): Schema.Json => {
+			let tree = leaf
+			for (let i = 0; i < 32; i++) tree = { a: tree, b: tree }
+			return tree
+		}
+		const model: Oracle.Model<Schema.Json> = {
+			initial: [nest(leaf), nest(leaf)],
+			maxStates: 1,
+			next: () => [["copy", [nest({ n: 1 }), nest({ n: 1 })]]],
+		}
+		expect(Oracle.explore(model, { Safe: () => true })).toEqual({
+			_tag: "Passed",
+			states: 1,
+			transitions: 1,
+		})
+	})
+
+	it("rejects cyclic data within a state", () => {
+		const cycle: Schema.Json[] = []
+		cycle.push(cycle)
+		expect(() => Oracle.explore({ initial: cycle, next: () => [] }, { Safe: () => true })).toThrow(
+			/cyclic/i,
+		)
 	})
 
 	it("returns the shortest route to a violation even when a longer branch comes first", () => {
