@@ -173,6 +173,36 @@ throwing step) is typed, so the sequence shrinks and prints a replay token. `Com
 spec, options)` registers it with Vitest's or Bun's `it`; import `@maple/oracle/commands` in Bun
 tests. See `packages/local-server/test/local-sessions.model.test.ts`.
 
+## Model-to-code conformance
+
+`Conform.check(model, driver, options)` replays explorer paths against the real system. The
+driver builds the system fresh for each path (`setup`, scoped to the path), applies one model
+action at a time (`apply`) and observes it (`abstract`). After the setup and after every action,
+the observation must equal `options.abstraction(modelState)`, compared with `Diff`. The first
+mismatch fails with a `ConformFailure` that names the actions so far, the whole path and the
+first differing field.
+
+Paths come from `depth` (every path of that many actions, shorter where the model stops),
+`walks` (`count` random walks of up to `length` actions, replayed from `seed`) and explicit
+`paths` (checked to be paths of the model). Duplicates are dropped.
+
+```ts
+const report =
+	yield *
+	Conform.check(counter, driver, {
+		abstraction: (held) => ({ held }),
+		depth: 4,
+		walks: { count: 20, length: 12, seed: 1 },
+	})
+```
+
+A model is often looser than the code, for example by allowing an earlier retry. Keep that
+difference visible: replay the path where the two part as an expected failure, then check the
+rest on a model narrowed in the test. See
+`packages/backend/src/services/alerts/AlertsService.delivery-conform.test.ts`, which runs the
+delivery lease model against two `AlertsService` workers on PGlite. A gated database holds each
+lease renewal and success write until the path says how it ends.
+
 ## Rules of thumb
 
 - The model reads only the plan and never imports the code under test.
