@@ -4,7 +4,7 @@
 import type { DependencyFindingStatus, DependencyFindingTriageStatus } from "@maple/domain/dependency-scan"
 import { Command } from "effect/ui"
 import * as Field from "@maple/views/kit/Field"
-import { Array as Arr, Option, String as Str } from "effect"
+import { Number as Num, Array as Arr, Option, String as Str } from "effect"
 import { CloseRailSheet, Navigate, toast } from "../../../app-requests"
 import {
 	PollDependencyRepositories,
@@ -128,7 +128,7 @@ export const dependenciesUpdate: Impl["update"] = {
 				: [...$.model.expandedPackages, key],
 		}),
 	ClickedShowAllRepositories: ($, { key }) => $.evolve({ fullPackages: [...$.model.fullPackages, key] }),
-	ClickedShowMoreRows: ($) => $.evolve({ shownRows: $.model.shownRows + PAGE_ROWS }),
+	ClickedShowMoreRows: ($) => $.evolve({ shownRows: Num.sum($.model.shownRows, PAGE_ROWS) }),
 	ClickedFinding: ($, { findingId }) =>
 		$.evolve({
 			selectedId: findingId,

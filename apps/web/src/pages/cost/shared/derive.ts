@@ -14,7 +14,7 @@ import { parseWarehouseDateTime, relativeRangeSeconds } from "@maple/query-clien
 import { EMPTY_VALUE } from "@maple/ui/lib/format"
 import { OTHER_LABEL } from "@maple/views/charts/series/bucket-series"
 import { formatShare } from "@maple/views/charts/timeseries-rows"
-import { Array as Arr, Option, Record as Rec, Schema, String as Str } from "effect"
+import { Number as Num, DateTime, Array as Arr, Option, Record as Rec, Schema, String as Str } from "effect"
 import { COST_GROUP_BYS, type CostSearch } from "../../../route/search"
 import { accountLabel } from "./marks"
 import { COST_PROVIDERS } from "./providers"
@@ -188,9 +188,9 @@ export const withoutFilter = (search: Search, filter: ActiveFilter): Search =>
 		Arr.filter(search[filter.dimension] ?? [], (value) => value !== filter.value),
 	)
 
-const DAY_SECONDS = 24 * 60 * 60
+const DAY_SECONDS = Num.multiply(Num.multiply(24, 60), 60)
 // A day picked whole in the custom tab runs 00:00 to 23:59, and an hour less where clocks go forward.
-const SHORTEST_CUSTOM_DAY_SECONDS = 22 * 60 * 60
+const SHORTEST_CUSTOM_DAY_SECONDS = Num.multiply(Num.multiply(22, 60), 60)
 
 type TimeRange = Pick<Search, "startTime" | "endTime" | "timePreset">
 
@@ -206,8 +206,8 @@ export const isUnderADay = (range: TimeRange): boolean => {
 	return (
 		range.startTime !== undefined &&
 		range.endTime !== undefined &&
-		parseWarehouseDateTime(range.endTime) - parseWarehouseDateTime(range.startTime) <
-			SHORTEST_CUSTOM_DAY_SECONDS * 1000
+		Num.subtract(parseWarehouseDateTime(range.endTime), parseWarehouseDateTime(range.startTime)) <
+			Num.multiply(SHORTEST_CUSTOM_DAY_SECONDS, 1000)
 	)
 }
 
@@ -277,9 +277,9 @@ const DAY_WITH_YEAR = new Intl.DateTimeFormat("en-US", {
 
 /** A UTC day (`YYYY-MM-DD`) as "Nov 9", with its year when asked; unreadable text is shown as is. */
 export const formatDay = (day: string, withYear = false): string => {
-	const date = new Date(`${day}T00:00:00Z`)
-	if (Number.isNaN(date.getTime())) return day
-	return (withYear ? DAY_WITH_YEAR : DAY).format(date)
+	const date = DateTime.make(`${day}T00:00:00Z`)
+	if (Option.isNone(date)) return day
+	return (withYear ? DAY_WITH_YEAR : DAY).format(date.value.epochMilliseconds)
 }
 
 export type ChartRow = Readonly<Record<string, string | number | boolean>>
@@ -289,7 +289,7 @@ type SeriesKey = Readonly<{ key: string; other: boolean }>
 /** `name`, or its first marked form no taken name has: one of `taken.length + 2` forms is free. */
 const freeName = (name: string, mark: string, taken: ReadonlyArray<string>): string =>
 	Arr.findFirst(
-		Arr.makeBy(taken.length + 2, (index) =>
+		Arr.makeBy(Num.sum(taken.length, 2), (index) =>
 			index === 0 ? name : index === 1 ? `${name} (${mark})` : `${name} (${mark} ${index})`,
 		),
 		(candidate) => !Arr.contains(taken, candidate),
@@ -350,8 +350,8 @@ export const chartRows = (
 
 /** The plotted response can outlive a filter change while the new totals load. */
 export const averageDailyCost = (response: CostTimeseriesResponse): number | undefined => {
-	const total = Arr.reduce(response.series, 0, (cost, series) => cost + series.total)
-	return response.days.length > 0 && total > 0 ? total / response.days.length : undefined
+	const total = Arr.reduce(response.series, 0, (cost, series) => Num.sum(cost, series.total))
+	return response.days.length > 0 && total > 0 ? Num.divideUnsafe(total, response.days.length) : undefined
 }
 
 /** Running cumulative spend per UTC day per series, for the cumulative stacked area view. */
@@ -367,7 +367,7 @@ export const cumulativeChartRows = (
 		...Rec.fromEntries(
 			Arr.map(response.series, (series, position) => {
 				const point = series.points[index] ?? 0
-				const next = (running[position] ?? 0) + point
+				const next = Num.sum(running[position] ?? 0, point)
 				running[position] = next
 				return [labels[position] ?? series.key, isNegligible(next) ? 0 : next]
 			}),
@@ -381,8 +381,8 @@ export const cumulativeChartRows = (
  * and credits reduce the net bill without increasing a charge's share of positive spend.
  */
 export const shareOfSpend = (response: CostTimeseriesResponse) => {
-	const positive = (cost: number) => (isNegligible(cost) ? 0 : Math.max(0, cost))
-	const total = Arr.reduce(response.series, 0, (sum, series) => sum + positive(series.total))
+	const positive = (cost: number) => (isNegligible(cost) ? 0 : Num.ReducerMax.combine(0, cost))
+	const total = Arr.reduce(response.series, 0, (sum, series) => Num.sum(sum, positive(series.total)))
 	return (cost: number) => formatShare(positive(cost), total)
 }
 
@@ -433,9 +433,14 @@ export const previousPeriodOf = (
 		providers.length === 0
 			? sources
 			: Arr.filter(sources, (source) => Arr.contains(providers, source.provider))
-	const firstDay = new Date(`${Str.slice(0, 10)(window.startTime)}T00:00:00Z`).getTime()
+	const firstDay =
+		Option.getOrUndefined(DateTime.make(`${Str.slice(0, 10)(window.startTime)}T00:00:00Z`))
+			?.epochMilliseconds ?? Number.NaN
 	if (!Number.isFinite(firstDay)) return "synced"
-	const previousStart = Str.slice(0, 10)(new Date(firstDay - days * DAY_MS).toISOString())
+	const previousStart = Str.slice(
+		0,
+		10,
+	)(DateTime.formatIso(DateTime.makeUnsafe(Num.subtract(firstDay, Num.multiply(days, DAY_MS)))))
 	const short = Arr.filter(read, (source) =>
 		source.backfillDate === null ? source.status !== "paused" : source.backfillDate > previousStart,
 	)
@@ -448,7 +453,7 @@ export const previousPeriodOf = (
 /** What a source's provider requests cost its account this month, or null when the provider bills none. */
 export const requestsCost = (provider: CostProvider, requests: number): string | null => {
 	const { requestUsd } = COST_PROVIDERS[provider]
-	return requestUsd === null ? null : `USD ${(requests * requestUsd).toFixed(2)}`
+	return requestUsd === null ? null : `USD ${Num.multiply(requests, requestUsd).toFixed(2)}`
 }
 
 /** The filter rail's values: each dimension's keys by cost, under every filter but its own. */

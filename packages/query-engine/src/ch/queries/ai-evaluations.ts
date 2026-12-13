@@ -6,6 +6,7 @@
 // scores whose label says neither (numeric or categorical ones) count toward the evaluator's volume
 // and its mean, never toward its pass rate.
 
+import * as Num from "effect/Number"
 import * as CH from "@maple-dev/effect-orm/expr"
 import { type ColumnAccessor, from, fromQuery, param } from "@maple-dev/effect-orm/clickhouse"
 import * as Datasources from "@maple/domain/tinybird/datasources"
@@ -167,7 +168,7 @@ export function aiEvaluationBreakdownQuery() {
 }
 
 /** A session in the window matches on scores written up to this long after it, as its page reads. */
-const SESSION_SCORES_TAIL_SECONDS = EVALUATION_SESSION_SCORES_TAIL_MS / 1000
+const SESSION_SCORES_TAIL_SECONDS = Num.divideUnsafe(EVALUATION_SESSION_SCORES_TAIL_MS, 1000)
 
 /** One evaluator's latest verdict, the Agent Sessions list's evaluation filter. */
 export interface AiEvaluationMatch {

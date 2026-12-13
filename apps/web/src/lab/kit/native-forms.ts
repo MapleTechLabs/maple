@@ -37,7 +37,7 @@ import { MultiSegmentedSelect, SegmentedSelect } from "@maple/views/kit/Segmente
 import { Select, type SelectEntry, SelectView } from "@maple/views/kit/Select"
 import { Switch } from "@maple/views/kit/Switch"
 import { Textarea } from "@maple/views/kit/Textarea"
-import { Array as Arr, Option, Schema } from "effect"
+import { Number as Num, Array as Arr, Option, Schema } from "effect"
 import { DEFAULT_THRESHOLD_COLOR } from "../../pages/dashboards/widget/update-edits"
 import { KitPage, KitRow, KitSection } from "./native-layout"
 
@@ -258,11 +258,17 @@ const Otp = (h: H, model: Model) => {
 		h.div.children(
 			...OtpField.OtpField(h, config, [
 				...Arr.map(OTP_SLOTS.slice(0, 3), (slot) =>
-					OtpField.OtpFieldInput(h, config, slot).attr("aria-label", `Digit ${slot + 1} of 6`),
+					OtpField.OtpFieldInput(h, config, slot).attr(
+						"aria-label",
+						`Digit ${Num.increment(slot)} of 6`,
+					),
 				),
 				OtpField.OtpFieldSeparator(h),
 				...Arr.map(OTP_SLOTS.slice(3), (slot) =>
-					OtpField.OtpFieldInput(h, config, slot).attr("aria-label", `Digit ${slot + 1} of 6`),
+					OtpField.OtpFieldInput(h, config, slot).attr(
+						"aria-label",
+						`Digit ${Num.increment(slot)} of 6`,
+					),
 				),
 			]),
 		),

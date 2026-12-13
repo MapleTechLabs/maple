@@ -1,5 +1,6 @@
 // Effect UI is a public preview: every API is experimental by design here.
 // @effect-diagnostics experimentalApiUsage:off
+import * as Num from "effect/Number"
 import {
 	resolveDbNodeStyle,
 	resolvePlanetScaleDbStyle,
@@ -61,7 +62,7 @@ const throughputRow = <M>(h: Html.H<M>, data: ServiceNodeData, peak: Throughput 
 		return Typography(h, { size: "2xs", tone: "muted" }).children("No traffic in this window")
 	}
 	const color = getServiceMapNodeColor(data, data.colorMode ?? "service")
-	const fraction = Math.max(0, data.throughput) / peak.throughput
+	const fraction = Num.divideUnsafe(Num.ReducerMax.combine(0, data.throughput), peak.throughput)
 	const value = rateText(data.throughput, data.hasSampling)
 	const unit = rateUnit(data)
 	const peakText = `${rateText(peak.throughput, peak.hasSampling)} ${rateUnit(peak)}`
@@ -90,7 +91,10 @@ const throughputRow = <M>(h: Html.H<M>, data: ServiceNodeData, peak: Throughput 
 				.children(
 					h.div
 						.class("h-full rounded-full motion-safe:transition-[width] motion-safe:duration-200")
-						.attr("style", styleText({ width: `${fraction * 100}%`, backgroundColor: color })),
+						.attr(
+							"style",
+							styleText({ width: `${Num.multiply(fraction, 100)}%`, backgroundColor: color }),
+						),
 				),
 		)
 }
@@ -164,7 +168,7 @@ const planetscaleRow = <M>(
 			h,
 			"cpu",
 			`${stats.cpuMaxPercent.toFixed(0)}%`,
-			UTILIZATION_TEXT[utilizationLevel(stats.cpuMaxPercent / 100)],
+			UTILIZATION_TEXT[utilizationLevel(Num.divideUnsafe(stats.cpuMaxPercent, 100))],
 		),
 		MetricCell(
 			h,

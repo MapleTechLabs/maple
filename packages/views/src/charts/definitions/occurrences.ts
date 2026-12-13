@@ -4,7 +4,7 @@ import { formatNumber } from "@maple/ui/lib/format"
 import { toEpochMs } from "@maple/ui/lib/time-format"
 import { barY, defineChart } from "@tanstack/charts"
 import { scaleLinear } from "@tanstack/charts-scales/linear"
-import { Option, Order, Array as Arr } from "effect"
+import { Number as Num, Option, Order, Array as Arr } from "effect"
 import { bucketDate, makeBucketAxis } from "../plot/bucket-axis"
 import { ChartTooltip, type ChartSpec } from "../chart-spec"
 import type { BuiltChart } from "./built-chart"
@@ -27,15 +27,18 @@ export const sortedOccurrences = (points: ReadonlyArray<Point>): ReadonlyArray<P
 const barExtentOf = (sorted: ReadonlyArray<Point>): { startMs: number; endMs: number } | undefined => {
 	const times = Arr.map(sorted, (point) => toEpochMs(point.bucket))
 	const first = times[0]
-	const last = times[times.length - 1]
+	const last = times[Num.decrement(times.length)]
 	const gaps = Arr.filter(
-		Arr.zipWith(times.slice(1), times, (next, previous) => next - previous),
+		Arr.zipWith(times.slice(1), times, (next, previous) => Num.subtract(next, previous)),
 		(gap) => gap > 0,
 	)
-	const step = Math.min(...gaps)
+	const step = Num.ReducerMin.combineAll(gaps)
 	return first === undefined || last === undefined || !Number.isFinite(step)
 		? undefined
-		: { startMs: first - step / 2, endMs: last + step / 2 }
+		: {
+				startMs: Num.subtract(first, Num.divideUnsafe(step, 2)),
+				endMs: Num.sum(last, Num.divideUnsafe(step, 2)),
+			}
 }
 
 export const buildOccurrences = (spec: OccurrencesSpec): BuiltChart<Point, Date, number> => {

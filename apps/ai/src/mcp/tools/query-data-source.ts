@@ -1,5 +1,5 @@
 import { McpInvalidInputError, type McpToolRegistrar } from "./types"
-import { Array as Arr, Effect, Record as Rec, Schema, String as Str } from "effect"
+import { Number as Num, Array as Arr, Effect, Record as Rec, Schema, String as Str } from "effect"
 import { parseWarehouseDateTime } from "@maple/query-engine"
 import { ResourceExternalQuery, type ExternalQuery } from "@maple/domain/data-sources"
 import {
@@ -24,7 +24,7 @@ const MAX_RENDERED_ROWS = 100
 /** Macros that bind the window; `$__timeGroup` only buckets. */
 // Read from masked SQL: a macro in a comment or string literal is not expanded, so binds nothing.
 const WINDOW_MACRO = /\$__(?:timeFilter|from|to)\b/
-const window = P.timeWindow({ defaultHours: 24, maxHours: 90 * 24 })
+const window = P.timeWindow({ defaultHours: 24, maxHours: Num.multiply(90, 24) })
 
 /** `ResourceExternalQuery` without its tag: the tool adds it, so a model never has to. */
 const { _tag: _resourceTag, ...resourceQueryFields } = ResourceExternalQuery.fields
@@ -103,7 +103,7 @@ export function registerQueryDataSourceTool(server: McpToolRegistrar) {
 			const granularity =
 				params.granularity_seconds === undefined
 					? undefined
-					: Math.max(1, Math.round(params.granularity_seconds))
+					: Num.ReducerMax.combine(1, Num.round(params.granularity_seconds, 0))
 			const result = yield* service
 				.query(
 					tenant.orgId,

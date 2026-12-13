@@ -2,7 +2,7 @@
  * The waterfall's keyboard span cursor and the `?span=` landing of the waterfall and the transcript:
  * both lists are virtualized, so a scroll is a request their Mount carries out.
  */
-import { Array as Arr, Option } from "effect"
+import { Number as Num, Array as Arr, Option } from "effect"
 import { emptyWindow } from "../model/kit/virtualize"
 import type { ListsState, ScrollRequest } from "./messages"
 import type { WaterfallRow } from "./waterfall-rows"
@@ -28,7 +28,7 @@ const scrollTo = (
 	index: number,
 	align: ScrollRequest["align"],
 	reveal: boolean,
-): ScrollRequest => ({ seq: (lists.scroll?.seq ?? 0) + 1, index, align, reveal })
+): ScrollRequest => ({ seq: Num.increment(lists.scroll?.seq ?? 0), index, align, reveal })
 
 /** The span rows of the open waterfall, in order, with their row index. */
 export const spanRows = (rows: ReadonlyArray<WaterfallRow>) =>
@@ -101,10 +101,10 @@ export const moveCursor = (
 		delta === 1
 			? current < 0
 				? 0
-				: Math.min(current + 1, spans.length - 1)
+				: Num.ReducerMin.combine(Num.increment(current), Num.decrement(spans.length))
 			: current <= 0
 				? 0
-				: current - 1
+				: Num.decrement(current)
 	const target = spans[next]
 	if (target === undefined) return lists
 	return { ...lists, focusedSpanId: target.spanId, scroll: scrollTo(lists, target.index, "auto", false) }

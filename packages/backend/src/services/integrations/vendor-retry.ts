@@ -1,4 +1,4 @@
-import { Option, Schedule } from "effect"
+import { Number as Num, Option, Schedule } from "effect"
 import { timestampMs } from "@maple/backend/platform/time"
 
 /** Two jittered retries for a vendor call that failed on a passing upstream hiccup (a 5xx). */
@@ -18,6 +18,8 @@ export const parseRetryAfterSeconds = (header: string | undefined, nowMs: number
 	Option.orElse(parseDeltaSeconds(header), () => {
 		const dateMs = header === undefined ? Number.NaN : timestampMs(header)
 		return Number.isFinite(dateMs)
-			? Option.some(Math.max(0, Math.ceil((dateMs - nowMs) / 1000)))
+			? Option.some(
+					Num.ReducerMax.combine(0, Math.ceil(Num.divideUnsafe(Num.subtract(dateMs, nowMs), 1000))),
+				)
 			: Option.none()
 	})

@@ -1,3 +1,5 @@
+import * as Num from "effect/Number"
+import * as DateTime from "effect/DateTime"
 import type {
 	CodeReviewListItem,
 	PrReviewCategory,
@@ -56,10 +58,12 @@ export const SKIP_LABELS = {
 export function formatSpan(seconds: number | null): string {
 	if (seconds === null || !Number.isFinite(seconds)) return EMPTY_VALUE
 	// Pick the unit from the rounded value, so 59.6s reads `1m`, not `60s`.
-	if (Math.round(seconds) < 60) return `${Math.round(seconds)}s`
-	if (Math.round(seconds / 60) < 60) return `${Math.round(seconds / 60)}m`
-	if (Number((seconds / 3_600).toFixed(1)) < 24) return `${(seconds / 3_600).toFixed(1)}h`
-	return `${(seconds / 86_400).toFixed(1)}d`
+	if (Num.round(seconds, 0) < 60) return `${Num.round(seconds, 0)}s`
+	if (Num.round(Num.divideUnsafe(seconds, 60), 0) < 60)
+		return `${Num.round(Num.divideUnsafe(seconds, 60), 0)}m`
+	if (Number(Num.divideUnsafe(seconds, 3_600).toFixed(1)) < 24)
+		return `${Num.divideUnsafe(seconds, 3_600).toFixed(1)}h`
+	return `${Num.divideUnsafe(seconds, 86_400).toFixed(1)}d`
 }
 
 export interface ReviewOutcome {
@@ -89,4 +93,4 @@ export const outcomeOf = (review: Pick<CodeReviewListItem, "status" | "verdict">
 }
 
 /** Bucket starts as the ISO strings the shared charts parse. */
-export const bucketIso = (bucketMs: number) => new Date(bucketMs).toISOString()
+export const bucketIso = (bucketMs: number) => DateTime.formatIso(DateTime.makeUnsafe(bucketMs))

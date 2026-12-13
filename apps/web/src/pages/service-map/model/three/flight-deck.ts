@@ -1,5 +1,5 @@
 import * as THREE from "three"
-import { Array as Arr, Option } from "effect"
+import { Number as Num, Context, Random, Array as Arr, Option } from "effect"
 import { aircraft } from "./aircraft"
 import { advance, dispatch, takeOff, type Stop, type Steering, DELIVERIES } from "./flight"
 import { disposeTree } from "./kit"
@@ -7,6 +7,8 @@ import { flightCamera, type Size } from "./camera"
 import type { FlightPhase } from "../scene3d"
 import type { SpatialLayout } from "./spatial-layout"
 import type { Topology3D } from "./types"
+
+const liveRandom = Context.get(Context.empty(), Random.Random)
 
 const RECORD_KEY = "maple.air.best.v1"
 const arrowKeys = new Set(["ArrowRight", "ArrowLeft", "ArrowUp", "ArrowDown", "KeyW", "KeyS", "KeyD", "KeyA"])
@@ -89,7 +91,7 @@ export function flightDeck(
 		canvas.focus({ preventScroll: true })
 		if (e.type === "pointerdown") canvas.setPointerCapture(e.pointerId)
 		const rect = canvas.getBoundingClientRect()
-		steer.target = { x: e.clientX - rect.left, y: e.clientY - rect.top }
+		steer.target = { x: Num.subtract(e.clientX, rect.left), y: Num.subtract(e.clientY, rect.top) }
 	}
 	const chime = (notes: number[]) => {
 		if (!audio) return
@@ -97,14 +99,14 @@ export function flightDeck(
 		Arr.forEach(notes, (frequency, i) => {
 			const voice = context.createOscillator()
 			const volume = context.createGain()
-			const at = context.currentTime + 0.07 * i
+			const at = Num.sum(context.currentTime, Num.multiply(0.07, i))
 			voice.frequency.value = frequency
 			volume.gain.setValueAtTime(0.001, at)
-			volume.gain.exponentialRampToValueAtTime(0.05, at + 0.012)
-			volume.gain.exponentialRampToValueAtTime(0.001, at + 0.24)
+			volume.gain.exponentialRampToValueAtTime(0.05, Num.sum(at, 0.012))
+			volume.gain.exponentialRampToValueAtTime(0.001, Num.sum(at, 0.24))
 			voice.connect(volume).connect(context.destination)
 			voice.start(at)
-			voice.stop(at + 0.25)
+			voice.stop(Num.sum(at, 0.25))
 		})
 	}
 	const setPhase = (next: FlightPhase, sound: boolean) => {
@@ -125,7 +127,7 @@ export function flightDeck(
 			if (phase !== "paused") {
 				bonus.age = 1
 				flight = takeOff(size)
-				dispatch(flight, stops, size, Math.random())
+				dispatch(flight, stops, size, liveRandom.nextDoubleUnsafe())
 				chime([440, 660, 880])
 			}
 			last = performance.now()
@@ -153,11 +155,11 @@ export function flightDeck(
 		if (width <= 0 || height <= 0) return
 		if (size.width !== width || size.height !== height) {
 			if (size.width > 0) {
-				const sx = width / size.width,
-					sy = height / size.height
+				const sx = Num.divideUnsafe(width, size.width),
+					sy = Num.divideUnsafe(height, size.height)
 				for (const p of [flight.plane, ...flight.route]) {
-					p.x *= sx
-					p.y *= sy
+					p.x = Num.multiply(p.x, sx)
+					p.y = Num.multiply(p.y, sy)
 				}
 				steer.target = null
 			}
@@ -176,8 +178,15 @@ export function flightDeck(
 					{
 						id: node.id,
 						label: node.label,
-						x: ((1 + projected.x) * width) / 2,
-						y: THREE.MathUtils.clamp(((1 - projected.y) * height) / 2 - 15, 90, height - 78),
+						x: Num.divideUnsafe(Num.multiply(Num.sum(1, projected.x), width), 2),
+						y: THREE.MathUtils.clamp(
+							Num.subtract(
+								Num.divideUnsafe(Num.multiply(Num.subtract(1, projected.y), height), 2),
+								15,
+							),
+							90,
+							Num.subtract(height, 78),
+						),
 					},
 				]
 			})
@@ -187,30 +196,30 @@ export function flightDeck(
 			}
 			if (phase === "playing" && flight.route.length === 0) {
 				flight = takeOff(size)
-				dispatch(flight, stops, size, Math.random())
+				dispatch(flight, stops, size, liveRandom.nextDoubleUnsafe())
 			}
 		}
-		const delta = Math.max(0, (now - last) / 1000)
+		const delta = Num.ReducerMax.combine(0, Num.divideUnsafe(Num.subtract(now, last), 1000))
 		last = now
 		if (phase === "playing") {
 			const down = (a: string, b: string) => Number(keys.has(a) || keys.has(b))
-			steer.axis.x = down("KeyD", "ArrowRight") - down("KeyA", "ArrowLeft")
-			steer.axis.y = down("KeyS", "ArrowDown") - down("KeyW", "ArrowUp")
+			steer.axis.x = Num.subtract(down("KeyD", "ArrowRight"), down("KeyA", "ArrowLeft"))
+			steer.axis.y = Num.subtract(down("KeyS", "ArrowDown"), down("KeyW", "ArrowUp"))
 			const score = flight.score
-			bonus.age += delta
+			bonus.age = Num.sum(bonus.age, delta)
 			const hit = advance(flight, steer, size, delta)
 			if (hit) {
 				if (hit !== "lost") {
 					craft.burst(flight.plane)
 					Object.assign(bonus, flight.plane, {
 						age: 0,
-						text: (hit === "delivery" ? "Delivered  " : "") + "+" + (flight.score - score),
+						text: `${hit === "delivery" ? "Delivered  " : ""}+${Num.subtract(flight.score, score)}`,
 					})
 				}
 				if (hit === "delivery") {
 					chime([660, 880, 1320])
-					dispatch(flight, stops, size, Math.random())
-				} else if (hit === "ring") chime([440 * 2 ** (flight.streak / 5)])
+					dispatch(flight, stops, size, liveRandom.nextDoubleUnsafe())
+				} else if (hit === "ring") chime([Num.multiply(440, 2 ** Num.divideUnsafe(flight.streak, 5))])
 				else {
 					phase = hit
 					chime(hit === "won" ? [523, 659, 784, 1046, 1318] : [392, 330, 262])
@@ -223,7 +232,7 @@ export function flightDeck(
 			}
 		}
 		const cover = phase !== "playing"
-		craft.draw(flight, size, Math.min(delta, 0.05), cover, motion && phase !== "paused")
+		craft.draw(flight, size, Num.ReducerMin.combine(delta, 0.05), cover, motion && phase !== "paused")
 		renderer.render(craft.scene, craft.camera)
 		const next = instrument("next")
 		const checkpoint = flight.route[flight.gate]
@@ -233,12 +242,12 @@ export function flightDeck(
 		const points = instrument("points")
 		if (points) {
 			readout("points", bonus.age < 0.7 ? bonus.text : "")
-			points.style.transform = `translate3d(${bonus.x}px,${bonus.y - 42 - (motion ? bonus.age * 28 : 0)}px,0) translate(-50%,-50%)`
+			points.style.transform = `translate3d(${bonus.x}px,${Num.subtract(Num.subtract(bonus.y, 42), motion ? Num.multiply(bonus.age, 28) : 0)}px,0) translate(-50%,-50%)`
 		}
 		if (!cover) readout("time", `${Math.ceil(flight.time)}s`)
 		readout("score", String(flight.score))
 		readout("record", String(best))
-		readout("streak", `×${Math.max(1, flight.streak)}`)
+		readout("streak", `×${Num.ReducerMax.combine(1, flight.streak)}`)
 		readout("route", `${flight.delivered}/${DELIVERIES}`)
 		readout("destination", flight.stop.label)
 	}

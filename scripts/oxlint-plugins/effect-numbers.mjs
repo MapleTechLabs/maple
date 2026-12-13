@@ -1,6 +1,5 @@
 import { existsSync, readFileSync } from "node:fs"
 import { join } from "node:path"
-import { makeRatchet } from "./ratchet.mjs"
 
 // Include helpers with no imports in an Effect workspace. A devDependency alone
 // doesn't qualify (the standalone Browser SDK must stay free of runtime Effect).
@@ -26,11 +25,12 @@ const applies = (context) => {
 	)
 }
 
-const rule = makeRatchet({
-	file: "effect-numbers-baseline.json",
-	disabled: process.env.MAPLE_EFFECT_NUMBERS_BASELINE === "off",
-	command: "bun run lint:effect-numbers-baseline",
-	applies,
+const rule = ({ description, message, collect }) => ({
+	meta: { type: "problem", docs: { description }, messages: { native: message } },
+	create(context) {
+		if (!applies(context)) return {}
+		return collect(context, (node, data) => context.report({ node, messageId: "native", data }))
+	},
 })
 
 const property = (node) => (node.computed ? node.property.value : node.property.name)
@@ -49,7 +49,7 @@ const isGlobal = (source, node, name) => {
 	return node.type === "MemberExpression" && property(node) === name && isGlobalObject(source, node.object)
 }
 
-const date = rule("no-native-date", {
+const date = rule({
 	description: "Use Effect Clock and DateTime for wall time.",
 	message: "Use Clock or DateTime from effect. In synchronous host callbacks use the live Clock.",
 	collect({ sourceCode }, report) {
@@ -81,16 +81,46 @@ const date = rule("no-native-date", {
 	},
 })
 
-const math = rule("no-native-math", {
-	description: "Use Effect numeric helpers and Random.",
-	message: "Use Number, BigInt, Duration or Random from effect instead of Math.",
+// Allow only statically known Math members with no Effect equivalent. Reject
+// aliases of the whole object and dynamic keys, which could hide a restricted use.
+const effectMath = new Set(["max", "min", "round", "sign", "random"])
+const nativeMath = new Set(Object.getOwnPropertyNames(Math).filter((name) => !effectMath.has(name)))
+
+const math = rule({
+	description: "Prefer Effect when a Math operation has an equivalent.",
+	message: "Use effect/Number for min, max, round and sign, or effect/Random for randomness.",
 	collect({ sourceCode }, report) {
+		const check = (node) => {
+			const parent = node.parent
+			if (
+				parent.type === "MemberExpression" &&
+				parent.object === node &&
+				nativeMath.has(property(parent))
+			)
+				return
+			if (
+				parent.type === "VariableDeclarator" &&
+				parent.init === node &&
+				parent.id.type === "ObjectPattern"
+			) {
+				for (const entry of parent.id.properties) {
+					if (
+						entry.type === "Property" &&
+						nativeMath.has(entry.key.value ?? (!entry.computed && entry.key.name))
+					)
+						continue
+					report(entry)
+				}
+				return
+			}
+			report(node)
+		}
 		return {
 			Identifier(node) {
-				if (node.name === "Math" && sourceCode.isGlobalReference(node)) report(node)
+				if (node.name === "Math" && sourceCode.isGlobalReference(node)) check(node)
 			},
 			MemberExpression(node) {
-				if (isGlobal(sourceCode, node, "Math")) report(node)
+				if (isGlobal(sourceCode, node, "Math")) check(node)
 			},
 		}
 	},
@@ -101,7 +131,7 @@ const arithmeticOperators = new Set(["+", "-", "*", "/", "%", "+=", "-=", "*=", 
 const isStringLiteral = (node) =>
 	node.type === "TemplateLiteral" || (node.type === "Literal" && typeof node.value === "string")
 
-const arithmetic = rule("no-native-arithmetic", {
+const arithmetic = rule({
 	description: "Use Effect numeric helpers for arithmetic.",
 	message: "Use Number or BigInt from effect for '{{operator}}'. For string joins, use a template literal.",
 	collect(_, push) {

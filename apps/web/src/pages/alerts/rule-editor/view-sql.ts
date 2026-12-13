@@ -17,7 +17,7 @@ import { HStack } from "@maple/views/kit/Stack"
 import { Typography } from "@maple/views/kit/Typography"
 import { stripClass } from "@maple/views/kit/rule.helpers"
 import { typographyClass } from "@maple/views/kit/typography.helpers"
-import { Array as Arr, Record as Rec } from "effect"
+import { Number as Num, Array as Arr, Record as Rec } from "effect"
 import type { RuleForm } from "./form"
 import { formIntervalMinutes, intervalWindowIssue, shortestFittingInterval } from "./interval"
 import { everyMinutes } from "../../../kit/alert-time"
@@ -36,7 +36,9 @@ const REDUCER_OPTIONS = Arr.map(Rec.toEntries(RAW_QUERY_REDUCER_LABELS), ([value
 }))
 
 // The 1, 5 and 10 minute limits, marked on a meter as long as the longest one.
-const METER_TICKS = Arr.map([1, 5, 10], (minutes) => alertQueryLimits(minutes).timeSeconds * 1000)
+const METER_TICKS = Arr.map([1, 5, 10], (minutes) =>
+	Num.multiply(alertQueryLimits(minutes).timeSeconds, 1000),
+)
 
 const meterNote = (form: RuleForm, timing: AlertQueryTiming, interval: number, limitMs: number): string => {
 	const elapsed = timing.elapsedMs
@@ -64,11 +66,12 @@ const meterNote = (form: RuleForm, timing: AlertQueryTiming, interval: number, l
 
 const QueryTimeMeter = (h: H, form: RuleForm, timing: AlertQueryTiming) => {
 	const interval = formIntervalMinutes(form)
-	const limitMs = alertQueryLimits(interval).timeSeconds * 1000
+	const limitMs = Num.multiply(alertQueryLimits(interval).timeSeconds, 1000)
 	const elapsed = timing.elapsedMs
 	const tone: Tone =
-		elapsed === null || elapsed > limitMs ? "crit" : elapsed > limitMs * 0.8 ? "warn" : "ok"
-	const fill = elapsed === null ? 1 : Math.min(elapsed / timing.probeLimitMs, 1)
+		elapsed === null || elapsed > limitMs ? "crit" : elapsed > Num.multiply(limitMs, 0.8) ? "warn" : "ok"
+	const fill =
+		elapsed === null ? 1 : Num.ReducerMin.combine(Num.divideUnsafe(elapsed, timing.probeLimitMs), 1)
 	const shortest = shortestFittingInterval(form, timing)
 	return h.div
 		.attrs({ class: "space-y-1.5 rounded-md border p-3", "data-testid": "query-time-meter" })
@@ -95,7 +98,7 @@ const QueryTimeMeter = (h: H, form: RuleForm, timing: AlertQueryTiming) => {
 			h.div.class("relative h-1.5 overflow-hidden rounded-full bg-muted").children(
 				h.div.attrs({
 					class: cn("h-full rounded-full", TONE_FILL[tone]),
-					style: `width: ${fill * 100}%`,
+					style: `width: ${Num.multiply(fill, 100)}%`,
 				}),
 			),
 			h.div
@@ -112,7 +115,7 @@ const QueryTimeMeter = (h: H, form: RuleForm, timing: AlertQueryTiming) => {
 									tickMs === limitMs &&
 										typographyClass({ tone: "foreground", weight: "medium" }),
 								),
-								style: `left: ${(tickMs / timing.probeLimitMs) * 100}%`,
+								style: `left: ${Num.multiply(Num.divideUnsafe(tickMs, timing.probeLimitMs), 100)}%`,
 							})
 							.children(formatQuerySeconds(tickMs)),
 					),
@@ -146,7 +149,8 @@ const PerformanceHints = (h: H, sql: string) =>
 
 const isNearLimit = (form: RuleForm, timing: AlertQueryTiming): boolean =>
 	timing.elapsedMs === null ||
-	timing.elapsedMs > alertQueryLimits(formIntervalMinutes(form)).timeSeconds * 1000 * 0.5
+	timing.elapsedMs >
+		Num.multiply(Num.multiply(alertQueryLimits(formIntervalMinutes(form)).timeSeconds, 1000), 0.5)
 
 /** The SQL panel, the query time, the reducer, and the sample-count warning. */
 export const RawQueryEditor = (h: H, v: EditorView, form: RuleForm) => {

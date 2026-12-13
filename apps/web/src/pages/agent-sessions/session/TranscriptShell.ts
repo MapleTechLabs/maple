@@ -1,6 +1,7 @@
 // Effect UI is a public preview: every API is experimental by design here.
 // @effect-diagnostics experimentalApiUsage:off
 /** The transcript's row frame: nesting lanes, the speaker slot, the body column, clocks and asides. */
+import * as Num from "effect/Number"
 import type { View } from "effect/ui"
 import type { Html } from "effect/ui/html"
 import { formatClockInTimezone } from "@maple/ui/lib/timezone-format"
@@ -37,11 +38,13 @@ export const Clock = (h: H, epochMs: number, timeZone: string, nowMs: number) =>
 
 /** The nesting hairlines, one lane each. */
 export const IndentLanes = (h: H, depth: number) =>
-	Array.from({ length: Math.min(Math.max(depth, 0), MAX_INDENT_DEPTH) }, (_, index) =>
-		h.span
-			.key(String(index))
-			.attrs({ "aria-hidden": "true", class: cn(INDENT, "self-stretch") })
-			.children(Separator(h, "vertical", undefined)),
+	Array.from(
+		{ length: Num.ReducerMin.combine(Num.ReducerMax.combine(depth, 0), MAX_INDENT_DEPTH) },
+		(_, index) =>
+			h.span
+				.key(String(index))
+				.attrs({ "aria-hidden": "true", class: cn(INDENT, "self-stretch") })
+				.children(Separator(h, "vertical", undefined)),
 	)
 
 export const Avatar = (h: H, name: IconName, className: string) =>
@@ -67,7 +70,7 @@ export const Row = (h: H, options: RowOptions, children: View.Children<Msg, neve
 	return h.div
 		.class(cn("group/row flex px-2", options.className))
 		.children(
-			...IndentLanes(h, isHang ? options.depth - 1 : options.depth),
+			...IndentLanes(h, isHang ? Num.decrement(options.depth) : options.depth),
 			!isFlush &&
 				h.span
 					.class(cn(AVATAR_SLOT, isHang && "self-stretch"))

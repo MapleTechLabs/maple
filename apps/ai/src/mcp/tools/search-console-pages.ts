@@ -1,4 +1,4 @@
-import { Effect, Order, Schema, Array as Arr } from "effect"
+import { Number as Num, Effect, Order, Schema, Array as Arr } from "effect"
 import { SearchConsoleLandingPagesRequest } from "@maple/domain/http"
 import { SearchConsolePagesOutput, SearchConsoleToolSort } from "@maple/domain/mcp-outputs"
 import type { McpToolRegistrar } from "./types"
@@ -18,7 +18,7 @@ import { lagNotice } from "./search-console-queries"
 
 const TOOL = "search_console_pages"
 /** The join also scans web analytics sessions over the window, so it stays shorter than queries'. */
-const WINDOW = P.timeWindow({ defaultHours: 28 * 24, maxHours: 90 * 24 })
+const WINDOW = P.timeWindow({ defaultHours: Num.multiply(28, 24), maxHours: Num.multiply(90, 24) })
 const MAX_LIMIT = 200
 
 type Row = (typeof SearchConsolePagesOutput.Type)["pages"][number]
@@ -79,7 +79,7 @@ export function registerSearchConsolePagesTool(server: McpToolRegistrar) {
 							: { completeThrough: site.state.dataThrough }),
 						sortBy: sort,
 						// One extra row says whether more exist.
-						limit: params.limit + 1,
+						limit: Num.increment(params.limit),
 						...(params.conversion_event === undefined
 							? undefined
 							: { conversionEvent: params.conversion_event }),

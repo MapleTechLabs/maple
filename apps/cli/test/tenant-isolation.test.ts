@@ -4,7 +4,7 @@ import { tmpdir } from "node:os"
 import { join } from "node:path"
 import * as CH from "@maple/query-engine/ch"
 import { OrgId } from "@maple/domain"
-import { DateTime, Effect, Schema, Array as Arr, String as Str } from "effect"
+import { Number as Num, DateTime, Effect, Schema, Array as Arr, String as Str } from "effect"
 import schemaSql from "@maple/local-server/schema/local-schema.sql" with { type: "text" }
 import { Chdb } from "@maple/local-server/chdb"
 import { decodeJsonEachRow } from "@maple/local-server/chdb-rows"
@@ -18,19 +18,20 @@ const HOUR_MS = 3_600_000
 const ORG_A = OrgId.make("org_isolation_a")
 const ORG_B = OrgId.make("org_isolation_b")
 const RULE_ID = "rule_isolation"
-const iso = (ms: number) => Str.replace("Z", "")(Str.replace("T", " ")(new Date(ms).toISOString()))
+const iso = (ms: number) =>
+	Str.replace("Z", "")(Str.replace("T", " ")(DateTime.formatIso(DateTime.makeUnsafe(ms))))
 const seconds = (ms: number) => Str.slice(0, 19)(iso(ms))
 
 const decodeOverview = decodeJsonEachRow(
 	Schema.Struct({ serviceName: Schema.String, spanCount: CH.CHNumber }),
 )
 
-const nowMs = Date.now()
+const nowMs = DateTime.nowUnsafe().epochMilliseconds
 const currentHourMs = Math.floor(nowMs / HOUR_MS) * HOUR_MS
 // Inside a full hour of the window, so the rollup tiers answer for it.
 const interiorMs = currentHourMs - 3 * HOUR_MS + 10 * 60_000
 // In the trailing partial hour, so the raw tier answers for it, even in an hour's first minute.
-const edgeMs = Math.max(currentHourMs, nowMs - 60_000)
+const edgeMs = Num.ReducerMax.combine(currentHourMs, nowMs - 60_000)
 const window = { startTime: seconds(currentHourMs - 5 * HOUR_MS + 30_000), endTime: seconds(nowMs) }
 
 /** A `<prefix>-front` Client span calling a `<prefix>-api` Server span at `atMs`.

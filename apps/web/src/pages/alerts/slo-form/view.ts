@@ -14,7 +14,7 @@ import { SwitchControl } from "@maple/views/kit/Switch"
 import { Textarea } from "@maple/views/kit/Textarea"
 import { Typography } from "@maple/views/kit/Typography"
 import { typographyClass } from "@maple/views/kit/typography.helpers"
-import { Array as Arr, Option } from "effect"
+import { Number as Num, Array as Arr, Option } from "effect"
 import { ALERT_SEVERITY_LABEL } from "../model/shared/badges"
 import {
 	factorOf,
@@ -145,7 +145,7 @@ const targetHint = (form: Form): string =>
 	Option.match(targetOf(form), {
 		onNone: () => "Between 50% and 99.999%.",
 		onSome: (target) =>
-			`An error budget of ${formatPercent(100 - target)} of events, about ${budgetDowntime(target, form.windowDays)} of full outage over ${formatWindow(form.windowDays)}.`,
+			`An error budget of ${formatPercent(Num.subtract(100, target))} of events, about ${budgetDowntime(target, form.windowDays)} of full outage over ${formatWindow(form.windowDays)}.`,
 	})
 
 export const TargetSection = (h: H, form: Form) =>

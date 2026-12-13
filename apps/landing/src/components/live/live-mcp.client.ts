@@ -1,4 +1,4 @@
-import { Array as Arr, String as Str } from "effect"
+import { Number as Num, Array as Arr, String as Str } from "effect"
 /**
  * Drives the MCP transcript as a session being typed rather than a list fading
  * in. Three line kinds, marked in the markup with `data-type`:
@@ -67,7 +67,7 @@ export function playMcp(root: HTMLElement) {
 			const start = performance.now()
 			const tick = (now: number) => {
 				if (cancelled) return resolve()
-				if (now - start >= ms) return resolve()
+				if (Num.subtract(now, start) >= ms) return resolve()
 				requestAnimationFrame(tick)
 			}
 			requestAnimationFrame(tick)
@@ -107,7 +107,7 @@ export function playMcp(root: HTMLElement) {
 			],
 			", ",
 		)
-		line.style.transitionDelay = `${index * RESULT_STAGGER_MS}ms`
+		line.style.transitionDelay = `${Num.multiply(index, RESULT_STAGGER_MS)}ms`
 		line.style.opacity = "1"
 		line.style.transform = "translateY(0)"
 		// Dropped to `none` on transitionend so a settled transcript isn't
@@ -124,7 +124,7 @@ export function playMcp(root: HTMLElement) {
 		new Promise<void>((resolve) => {
 			const parts = chunks.get(line) ?? []
 			line.appendChild(caret)
-			const stepMs = 1000 / cps
+			const stepMs = Num.divideUnsafe(1000, cps)
 			let part = 0
 			let typed = 0
 			let last = performance.now()
@@ -133,25 +133,25 @@ export function playMcp(root: HTMLElement) {
 				if (cancelled) return resolve()
 				// Catch up by elapsed time rather than one char per frame, so a
 				// dropped frame doesn't slow the line down.
-				let budget = Math.floor((now - last) / stepMs)
+				let budget = Math.floor(Num.divideUnsafe(Num.subtract(now, last), stepMs))
 				if (budget > 0) {
-					last += budget * stepMs
+					last = Num.sum(last, Num.multiply(budget, stepMs))
 					while (budget > 0 && part < parts.length) {
 						const current = parts[part]
 						if (current === undefined) break
-						const take = Math.min(budget, current.full.length - typed)
+						const take = Num.ReducerMin.combine(budget, Num.subtract(current.full.length, typed))
 						// A zero-length chunk would spin this loop forever with
 						// the main thread held; skip rather than trust the filter.
 						if (take <= 0) {
-							part += 1
+							part = Num.increment(part)
 							typed = 0
 							continue
 						}
-						typed += take
-						budget -= take
+						typed = Num.sum(typed, take)
+						budget = Num.subtract(budget, take)
 						current.node.data = Str.slice(0, typed)(current.full)
 						if (typed >= current.full.length) {
-							part += 1
+							part = Num.increment(part)
 							typed = 0
 						}
 					}

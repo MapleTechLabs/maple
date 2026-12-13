@@ -24,7 +24,7 @@ import {
 	type UserId,
 	type WarehouseQueryPathError,
 } from "@maple/domain/http"
-import { Context, Effect, Fiber, Layer, Metric, Option, Ref } from "effect"
+import { Number as Num, Context, Effect, Fiber, Layer, Metric, Option, Ref } from "effect"
 import * as AlertingMetrics from "@maple/backend/observability/AlertingMetrics"
 import { Database } from "@maple/backend/platform/DatabaseLive"
 import { EmailService } from "@maple/backend/platform/EmailService"
@@ -261,7 +261,8 @@ export class AlertsService extends Context.Service<AlertsService, AlertsServiceA
 				const deliveryResult = yield* deliveryExit
 				const evaluated = yield* evaluation
 				yield* Effect.annotateCurrentSpan("maple.alerting.rules_deferred", evaluated.deferredCount)
-				yield* Metric.update(AlertingMetrics.tickDurationMs, (yield* now) - tickStart)
+				const currentTimeMs = yield* now
+				yield* Metric.update(AlertingMetrics.tickDurationMs, Num.subtract(currentTimeMs, tickStart))
 				return {
 					...evaluated,
 					processedCount: deliveryResult.processedCount,

@@ -4,7 +4,7 @@
 import { Command, Component, Query } from "effect/ui"
 import { writeLocalStorage } from "@maple/ui/lib/local-storage"
 import { LoadFailure } from "@maple/views/data/load-failure"
-import { Clock, Duration, Effect, Schema } from "effect"
+import { Number as Num, Clock, Duration, Effect, Schema } from "effect"
 import type { HttpClient } from "effect/http"
 import { fetchSignalPresence, PRESENCE_STALE_MS, PresenceResult } from "../data/signal-presence"
 import { RANGE_STORAGE_KEY, Theme } from "../env"
@@ -58,7 +58,7 @@ export const SaveSidebarState = Command.make(
 	{ args: { isOpen: Schema.Boolean } },
 	({ isOpen }) =>
 		Effect.sync(() => {
-			document.cookie = `sidebar_state=${String(isOpen)}; path=/; max-age=${60 * 60 * 24 * 7}`
+			document.cookie = `sidebar_state=${String(isOpen)}; path=/; max-age=${Num.multiply(Num.multiply(Num.multiply(60, 60), 24), 7)}`
 			return Component.noop
 		}),
 )

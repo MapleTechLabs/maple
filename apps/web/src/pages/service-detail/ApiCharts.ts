@@ -12,7 +12,7 @@ import * as Chart from "@maple/views/kit/charts/Chart"
 import { FixedMetricChart } from "@maple/views/kit/charts/FixedMetricChart"
 import { PlotFrame } from "@maple/views/kit/charts/PlotFrame"
 import { Sparkline } from "@maple/views/kit/charts/Sparkline"
-import { Array as Arr, Record as Rec } from "effect"
+import { DateTime, Array as Arr, Record as Rec } from "effect"
 import type { ApiBucket } from "./data"
 import { bucketAxis, perBuckets, responseRows, type StatusClass, type WindowMs } from "./derive-api"
 
@@ -108,7 +108,7 @@ const latencyRowsOf = perBuckets(
 		return Arr.map(bucketAxis(buckets, bucketSeconds, window), (ms) => {
 			const bucket = byTime.get(ms)
 			return {
-				bucket: new Date(ms).toISOString(),
+				bucket: DateTime.formatIso(DateTime.makeUnsafe(ms)),
 				p50LatencyMs: bucket?.p50DurationMs ?? null,
 				p95LatencyMs: bucket?.p95DurationMs ?? null,
 				p99LatencyMs: bucket?.p99DurationMs ?? null,

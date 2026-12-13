@@ -1,5 +1,5 @@
 import type { StatusPageComponentStatus } from "@maple/primitives"
-import { Schema, Array as Arr, Record as Rec, String as Str } from "effect"
+import { DateTime, Number as Num, Schema, Array as Arr, Record as Rec, String as Str } from "effect"
 import {
 	incidentComponentStatus,
 	overallStatus,
@@ -57,7 +57,7 @@ import { pageStyles } from "./styles"
 import { renderSubscribeDialog, SUBSCRIBE_LINK } from "./subscribe"
 
 const timeTag = (ms: number): string =>
-	`<time datetime="${new Date(ms).toISOString()}">${formatDateTime(ms)}</time>`
+	`<time datetime="${DateTime.formatIso(DateTime.makeUnsafe(ms))}">${formatDateTime(ms)}</time>`
 
 const renderUpdates = (incident: StatusPageSnapshotIncident): string =>
 	incident.updates.length === 0
@@ -77,7 +77,7 @@ const incidentMeta = (incident: StatusPageSnapshotIncident): string => {
 		return `Scheduled for ${timeTag(incident.scheduledStart)}${end}`
 	}
 	if (incident.resolvedAt !== null) {
-		return `${timeTag(incident.startedAt)} to ${timeTag(incident.resolvedAt)} (${formatDuration(incident.resolvedAt - incident.startedAt)})`
+		return `${timeTag(incident.startedAt)} to ${timeTag(incident.resolvedAt)} (${formatDuration(Num.subtract(incident.resolvedAt, incident.startedAt))})`
 	}
 	return `Started ${timeTag(incident.startedAt)}`
 }
@@ -252,7 +252,7 @@ const WEEKDAYS = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Satur
 const dayLabel = (day: string, mark: CalendarDay, entries: ReadonlyArray<CalendarEntry>): string => {
 	const kinds = Arr.map(mark.entries, (index) => entries[index]?.kind)
 	const incidents = Arr.filter(kinds, (kind) => kind === "incident").length
-	const maintenance = kinds.length - incidents
+	const maintenance = Num.subtract(kinds.length, incidents)
 	const parts = Arr.filter(
 		[
 			incidents === 0 ? "" : `${incidents} ${incidents === 1 ? "incident" : "incidents"}`,
@@ -282,8 +282,9 @@ const renderCalendar = (
 	})
 	const rows = Arr.join(
 		Array.from(
-			{ length: cells.length / 7 },
-			(_, week) => `<tr>${Arr.join(cells.slice(week * 7, week * 7 + 7), "")}</tr>`,
+			{ length: Num.divideUnsafe(cells.length, 7) },
+			(_, week) =>
+				`<tr>${Arr.join(cells.slice(Num.multiply(week, 7), Num.sum(Num.multiply(week, 7), 7)), "")}</tr>`,
 		),
 		"",
 	)
@@ -291,7 +292,7 @@ const renderCalendar = (
 		Arr.map(WEEKDAYS, (name) => `<th scope="col" abbr="${name}">${Str.slice(0, 1)(name)}</th>`),
 		"",
 	)
-	return `<section class="panel" aria-labelledby="h-calendar"><div class="panel-head"><h2 id="h-calendar">Calendar <small>(UTC)</small></h2>${pager("month", `${MONTHS[month - 1] ?? ""} ${year}`, "month")}</div><table class="cal"><thead><tr>${head}</tr></thead><tbody id="cal-body">${rows}</tbody></table><div class="cal-panel" id="cal-panel" role="region" aria-label="Incidents on the chosen day" hidden></div></section>`
+	return `<section class="panel" aria-labelledby="h-calendar"><div class="panel-head"><h2 id="h-calendar">Calendar <small>(UTC)</small></h2>${pager("month", `${MONTHS[Num.decrement(month)] ?? ""} ${year}`, "month")}</div><table class="cal"><thead><tr>${head}</tr></thead><tbody id="cal-body">${rows}</tbody></table><div class="cal-panel" id="cal-panel" role="region" aria-label="Incidents on the chosen day" hidden></div></section>`
 }
 
 /**
@@ -431,7 +432,7 @@ const renderFooter = (
 	const powered = snapshot.page.showPoweredBy
 		? `<p class="powered"${previewIdAttr(options, "field", "showPoweredBy")}>Powered by <a href="https://maple.dev" rel="noopener">${MAPLE_MARK}Maple</a></p>`
 		: ""
-	return `<footer>${powered}<p class="links">${Arr.join(links, " · ")}</p><p id="updated">Updated ${formatAge(nowMs - freshness.updatedAt)}</p></footer>`
+	return `<footer>${powered}<p class="links">${Arr.join(links, " · ")}</p><p id="updated">Updated ${formatAge(Num.subtract(nowMs, freshness.updatedAt))}</p></footer>`
 }
 
 /** `We're experiencing a partial outage. Active incident: API errors.` */

@@ -3,7 +3,7 @@
 import { Command, type Component, Mount, UiSchema } from "effect/ui"
 import { Html } from "effect/ui/html"
 import { cn } from "@maple/ui/lib/utils"
-import { Duration, Effect, Option, Schema, Stream } from "effect"
+import { Number as Num, Duration, Effect, Option, Schema, Stream } from "effect"
 import { type AnchoredEvent, anchoredPopup } from "./overlay/anchored"
 import { fitPositionerToPopup } from "./overlay/auto-resize"
 import { popupId, portalId, triggerId } from "./overlay/popup-state.helpers"
@@ -191,7 +191,9 @@ const PopoverDef = Html.component({
 	events: PopoverEvents,
 })
 
-const bumped = ($: { readonly model: PopoverModel }) => ({ hoverGeneration: $.model.hoverGeneration + 1 })
+const bumped = ($: { readonly model: PopoverModel }) => ({
+	hoverGeneration: Num.increment($.model.hoverGeneration),
+})
 
 /**
  * `Popover(h, { key, props: { id, open }, onEmit, view: (popover) => PopoverWithTrigger(h, popover,
@@ -215,7 +217,7 @@ export const Popover = PopoverDef.make({
 		EnteredTrigger: ($) => {
 			const delay = $.props.hoverDelayMs ?? 0
 			if (delay === 0 || $.props.open) return $.evolve(bumped($))
-			const generation = $.model.hoverGeneration + 1
+			const generation = Num.increment($.model.hoverGeneration)
 			return $.evolve({ hoverGeneration: generation }).run(
 				WaitPopoverHoverDelay.make({ generation, millis: delay, isOpening: true }),
 			)
@@ -223,7 +225,7 @@ export const Popover = PopoverDef.make({
 		EnteredPopup: ($) => $.evolve(bumped($)),
 		LeftHoverArea: ($) => {
 			if (($.props.hoverDelayMs ?? 0) === 0) return $.model
-			const generation = $.model.hoverGeneration + 1
+			const generation = Num.increment($.model.hoverGeneration)
 			return $.evolve({ hoverGeneration: generation }).run(
 				WaitPopoverHoverDelay.make({ generation, millis: HOVER_CLOSE_GRACE_MS, isOpening: false }),
 			)

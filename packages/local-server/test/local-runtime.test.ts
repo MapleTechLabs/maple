@@ -1,5 +1,15 @@
 import { describe, expect, it } from "vitest"
-import { ConfigProvider, Effect, Exit, Logger, Option, Scope, Array as Arr, String as Str } from "effect"
+import {
+	DateTime,
+	ConfigProvider,
+	Effect,
+	Exit,
+	Logger,
+	Option,
+	Scope,
+	Array as Arr,
+	String as Str,
+} from "effect"
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
@@ -156,7 +166,7 @@ const withForeignOwner = async (dataDir: string, run: (owner: Bun.Subprocess) =>
 			pid: owner.pid,
 			url: "http://127.0.0.1:47123",
 			dataDir,
-			startedAt: new Date().toISOString(),
+			startedAt: DateTime.formatIso(DateTime.nowUnsafe()),
 		}),
 	)
 	try {

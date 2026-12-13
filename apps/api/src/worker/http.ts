@@ -8,7 +8,18 @@ import { WorkerPlatformLive, forIsolate, bridgeHandler, waitUntilOfEvent } from 
  */
 import { cachedRecoverable } from "@maple/infra/cached-recoverable"
 import type { HttpEffect } from "alchemy/Http"
-import { Cause, Config, Context, Effect, Exit, Layer, Option, Scope, String as Str } from "effect"
+import {
+	Number as Num,
+	Cause,
+	Config,
+	Context,
+	Effect,
+	Exit,
+	Layer,
+	Option,
+	Scope,
+	String as Str,
+} from "effect"
 import { FetchHttpClient, HttpRouter, HttpServerRequest, HttpServerResponse } from "effect/http"
 import {
 	API_CORS_RESPONSE_HEADERS,
@@ -163,7 +174,7 @@ const isV2Path = (path: string): boolean => {
 }
 
 /** The anonymous share bodies are a token and a few small fields; nothing legitimate comes close. */
-export const SHARE_BODY_MAX_BYTES = 64 * 1024
+export const SHARE_BODY_MAX_BYTES = Num.multiply(64, 1024)
 
 const BODYLESS_METHODS: ReadonlySet<string> = new Set(["GET", "HEAD", "OPTIONS"])
 const CONTENT_LENGTH_RE = /^\d+$/

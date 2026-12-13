@@ -1,3 +1,4 @@
+import * as Num from "effect/Number"
 import type { ResolvedStatusPageTheme, StatusPageThemePreset } from "@maple/domain/status-page"
 import { tokenVariables } from "./theme"
 
@@ -11,7 +12,7 @@ const schemeStyles = (theme: ResolvedStatusPageTheme): string =>
 /** Shared page chrome: flat, system fonts, no animation; colours, radius and font from the theme. */
 export const baseStyles = (theme: ResolvedStatusPageTheme): string => `
 ${schemeStyles(theme)}
-:root{--radius:${Math.max(0, Math.round(theme.radiusPx))}px;--font:${theme.fontStack}}
+:root{--radius:${Num.ReducerMax.combine(0, Num.round(theme.radiusPx, 0))}px;--font:${theme.fontStack}}
 *{box-sizing:border-box}
 body{margin:0;background:var(--bg);color:var(--fg);font:15px/1.5 var(--font);-webkit-font-smoothing:antialiased}
 a{color:var(--link)}

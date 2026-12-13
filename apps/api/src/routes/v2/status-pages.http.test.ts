@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it } from "@effect/vitest"
 import {
+	DateTime,
 	ConfigProvider,
 	Context,
 	Effect,
@@ -649,8 +650,16 @@ describe("v2 status pages", () => {
 				slug: "acme-times",
 			})
 			const minute = 60_000
-			const startedAt = new Date(Math.floor(Date.now() / minute) * minute - 50 * minute).toISOString()
-			const endedAt = new Date(Math.floor(Date.now() / minute) * minute - 5 * minute).toISOString()
+			const startedAt = DateTime.formatIso(
+				DateTime.makeUnsafe(
+					Math.floor(DateTime.nowUnsafe().epochMilliseconds / minute) * minute - 50 * minute,
+				),
+			)
+			const endedAt = DateTime.formatIso(
+				DateTime.makeUnsafe(
+					Math.floor(DateTime.nowUnsafe().epochMilliseconds / minute) * minute - 5 * minute,
+				),
+			)
 			const opened = await harness.request("POST", "/v2/status_page_incidents", token, {
 				page_id: page.body.id,
 				title: "Elevated API errors",
@@ -678,7 +687,7 @@ describe("v2 status pages", () => {
 				"PATCH",
 				`/v2/status_page_incidents/${opened.body.id}`,
 				token,
-				{ resolved_at: new Date(Date.parse(startedAt) - minute).toISOString() },
+				{ resolved_at: DateTime.formatIso(DateTime.makeUnsafe(Date.parse(startedAt) - minute)) },
 			)
 			expect(beforeStart.status).toBe(400)
 		}))
@@ -929,7 +938,7 @@ describe("v2 status pages", () => {
 	})
 
 	describe("builder", () => {
-		const NOW_DAY = utcDay(Date.now())
+		const NOW_DAY = utcDay(DateTime.nowUnsafe().epochMilliseconds)
 		const encodeMonitor = Schema.encodeSync(UptimeMonitorPublicId)
 
 		/** A monitor of `orgId` with its state and one day of checks; returns its `upm_` id. */

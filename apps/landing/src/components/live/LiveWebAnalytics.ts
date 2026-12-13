@@ -8,7 +8,7 @@ import * as Chart from "@maple/views/kit/charts/Chart"
 import { ResolveThemeColors, resolveColor, ThemeColors } from "@maple/views/kit/charts/ChartEnv"
 import { PlotFrame } from "@maple/views/kit/charts/PlotFrame"
 import { styleText } from "@maple/views/kit/style-text"
-import { Option, Schema, Array as Arr } from "effect"
+import { Number as Num, DateTime, Option, Schema, Array as Arr } from "effect"
 import { makeIsland } from "../../effect-island/island"
 import { gapMs, LinePreview, noise, PlotLayer, RunClock, SCRIPT_MS } from "./live-script"
 
@@ -19,7 +19,7 @@ import { gapMs, LinePreview, noise, PlotLayer, RunClock, SCRIPT_MS } from "./liv
  */
 
 const START_MS = Date.UTC(2026, 3, 27, 0, 0, 0)
-const BUCKET_MS = 2 * 3_600_000
+const BUCKET_MS = Num.multiply(2, 3_600_000)
 const BUCKETS = 84
 const HEIGHT = 200
 const VISITORS_TOKEN = "var(--chart-1)"
@@ -35,37 +35,45 @@ const ONLINE = { atStart: 34, least: 26, most: 47 }
 
 /** How busy bucket `index` is, 0 to 1: a day's rise and fall, quieter at the weekend. */
 const busy = (index: number): number => {
-	const day = Math.floor(index / 12)
-	const hour = (index % 12) / 12
-	return (0.2 + 0.8 * Math.max(0, Math.sin(hour * Math.PI))) * (day % 7 >= 5 ? 0.6 : 1)
+	const day = Math.floor(Num.divideUnsafe(index, 12))
+	const hour = Num.divideUnsafe(Num.remainder(index, 12), 12)
+	return Num.multiply(
+		Num.sum(0.2, Num.multiply(0.8, Num.ReducerMax.combine(0, Math.sin(Num.multiply(hour, Math.PI))))),
+		Num.remainder(day, 7) >= 5 ? 0.6 : 1,
+	)
 }
 
-const visitorsAt = (index: number): number => Math.round(busy(index) * 520 + noise(index + 1) * 60)
-const pageViewsAt = (index: number): number => Math.round(visitorsAt(index) * (3.6 + noise(index + 301)))
+const visitorsAt = (index: number): number =>
+	Num.round(Num.sum(Num.multiply(busy(index), 520), Num.multiply(noise(Num.increment(index)), 60)), 0)
+const pageViewsAt = (index: number): number =>
+	Num.round(Num.multiply(visitorsAt(index), Num.sum(3.6, noise(Num.sum(index, 301)))), 0)
 
 /** The newest bucket as the frame opens: early in its two hours. */
 const NEWEST_AT_START = { visitors: 96, pageViews: 340 }
 
 /** Pages visit `index` reads, two to five. */
-const pagesOf = (index: number): number => 2 + Math.floor(noise(index + 900) * 4)
+const pagesOf = (index: number): number => Num.sum(2, Math.floor(Num.multiply(noise(Num.sum(index, 900)), 4)))
 
 /** Whether visit `index` is someone arriving, someone leaving, or neither, for the online count. */
 const onlineChangeOf = (index: number): number => {
-	const roll = noise(index + 33)
+	const roll = noise(Num.sum(index, 33))
 	return roll < 0.22 ? 1 : roll > 0.82 ? -1 : 0
 }
 
 const pointsAt = (visits: number, pageViews: number) =>
 	Arr.makeBy(BUCKETS, (index) => {
-		const newest = index === BUCKETS - 1
+		const newest = index === Num.decrement(BUCKETS)
 		return {
-			bucket: new Date(START_MS + index * BUCKET_MS).toISOString(),
-			primary: newest ? NEWEST_AT_START.visitors + visits : visitorsAt(index),
-			companion: newest ? NEWEST_AT_START.pageViews + pageViews : pageViewsAt(index),
+			bucket: DateTime.formatIso(
+				DateTime.makeUnsafe(Num.sum(START_MS, Num.multiply(index, BUCKET_MS))),
+			),
+			primary: newest ? Num.sum(NEWEST_AT_START.visitors, visits) : visitorsAt(index),
+			companion: newest ? Num.sum(NEWEST_AT_START.pageViews, pageViews) : pageViewsAt(index),
 		}
 	})
 
-const sum = (values: ReadonlyArray<number>): number => Arr.reduce(values, 0, (total, value) => total + value)
+const sum = (values: ReadonlyArray<number>): number =>
+	Arr.reduce(values, 0, (total, value) => Num.sum(total, value))
 
 const count = (value: number): string => value.toLocaleString("en-US")
 
@@ -77,7 +85,10 @@ const tilesAt = (model: Readonly<{ visits: number; pageViews: number; online: nu
 	return [
 		{ label: "Unique visitors", value: count(visitors) },
 		{ label: "Page views", value: count(pageViews) },
-		{ label: "Pages / session", value: (pageViews / (visitors * 1.18)).toFixed(1) },
+		{
+			label: "Pages / session",
+			value: Num.divideUnsafe(pageViews, Num.multiply(visitors, 1.18)).toFixed(1),
+		},
 		{ label: "Online now", value: String(model.online) },
 	]
 }
@@ -200,15 +211,18 @@ const LiveWebAnalyticsRoot = Html.component({
 	}),
 	update: {
 		Ticked: ($, { byMs }) => {
-			const left = $.model.untilNextMs - byMs
+			const left = Num.subtract($.model.untilNextMs, byMs)
 			if (left > 0) return $.evolve({ untilNextMs: left })
-			const visits = $.model.visits + 1
+			const visits = Num.increment($.model.visits)
 			return $.evolve({
 				visits,
-				pageViews: (pageViews) => pageViews + pagesOf(visits),
+				pageViews: (pageViews) => Num.sum(pageViews, pagesOf(visits)),
 				online: (online) =>
-					Math.min(ONLINE.most, Math.max(ONLINE.least, online + onlineChangeOf(visits))),
-				untilNextMs: left + gapMs(visits, QUICK_MS, SLOW_MS),
+					Num.ReducerMin.combine(
+						ONLINE.most,
+						Num.ReducerMax.combine(ONLINE.least, Num.sum(online, onlineChangeOf(visits))),
+					),
+				untilNextMs: Num.sum(left, gapMs(visits, QUICK_MS, SLOW_MS)),
 			})
 		},
 		ResolvedThemeColors: ($, { colors }) => $.evolve({ themeColors: Option.some(colors) }),

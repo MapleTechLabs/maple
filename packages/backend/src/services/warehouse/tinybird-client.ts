@@ -1,4 +1,14 @@
-import { Effect, Option, Redacted, Result, Schema, Stream, Array as Arr, String as Str } from "effect"
+import {
+	Number as Num,
+	Effect,
+	Option,
+	Redacted,
+	Result,
+	Schema,
+	Stream,
+	Array as Arr,
+	String as Str,
+} from "effect"
 import { HttpClient, HttpClientRequest, type HttpClientError } from "effect/http"
 import {
 	WarehouseDriverError,
@@ -19,7 +29,7 @@ const isPlainRow = (value: unknown): value is Record<string, unknown> =>
 // BOUNDARY: validates `{ data: Row[] }` without walking or cloning every column of every row.
 const isPlainRowArray = (value: unknown): value is ReadonlyArray<Record<string, unknown>> => {
 	if (!Arr.isArray(value)) return false
-	for (let i = 0; i < value.length; i++) {
+	for (let i = 0; i < value.length; i = Num.increment(i)) {
 		if (!isPlainRow(value[i])) return false
 	}
 	return true
@@ -28,7 +38,7 @@ const TinybirdErrorBody = Schema.Struct({ error: Schema.String })
 const decodeTinybirdErrorBody = Schema.decodeUnknownOption(Schema.fromJsonString(TinybirdErrorBody))
 const encodeEventRow = Schema.encodeSync(Schema.fromJsonString(Schema.Unknown))
 
-const TINYBIRD_ERROR_BODY_BYTES = 16 * 1024
+const TINYBIRD_ERROR_BODY_BYTES = Num.multiply(16, 1024)
 
 const tinybirdTransportError = (error: HttpClientError.HttpClientError) =>
 	new WarehouseDriverError({
@@ -54,7 +64,7 @@ const readBody = <E, E2>(
 			Stream.runFoldEffect(
 				() => ({ parts: [] as Array<string>, total: 0 }),
 				(acc, chunk): Effect.Effect<{ parts: Array<string>; total: number }, E2> => {
-					const total = acc.total + chunk.byteLength
+					const total = Num.sum(acc.total, chunk.byteLength)
 					if (maxBytes !== undefined && total > maxBytes) return Effect.fail(onLimit(maxBytes))
 					if (chunk.byteLength > 0) {
 						acc.parts.push(decoder.decode(chunk, { stream: true }))
@@ -81,17 +91,17 @@ const readBodyPrefix = <E>(body: Stream.Stream<Uint8Array, E>, maxBytes: number)
 		return body.pipe(
 			Stream.map((chunk) => {
 				const part = chunk.subarray(0, remaining)
-				remaining -= part.length
+				remaining = Num.subtract(remaining, part.length)
 				return part
 			}),
 			Stream.takeUntil(() => remaining === 0),
 			Stream.runCollect,
 			Effect.map((parts) => {
-				const bytes = new Uint8Array(maxBytes - remaining)
+				const bytes = new Uint8Array(Num.subtract(maxBytes, remaining))
 				let offset = 0
 				for (const part of parts) {
 					bytes.set(part, offset)
-					offset += part.length
+					offset = Num.sum(offset, part.length)
 				}
 				return new TextDecoder().decode(bytes)
 			}),

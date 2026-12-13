@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it } from "@effect/vitest"
 import {
+	DateTime,
 	Array as Arr,
 	ConfigProvider,
 	Context,
@@ -195,8 +196,8 @@ describe("v2 deployments over HTTP", () => {
 	it("filters historical snapshots by environment and stack before paginating", async () => {
 		const harness = makeHarness()
 		const key = await harness.createKey({ scopes: ["deployments:write"] })
-		const now = Date.now()
-		const at = (minutes: number) => new Date(now - minutes * 60_000).toISOString()
+		const now = DateTime.nowUnsafe().epochMilliseconds
+		const at = (minutes: number) => DateTime.formatIso(DateTime.makeUnsafe(now - minutes * 60_000))
 		const post = async (stack: string, environment: string, minutes: number, graph = true) => {
 			const result = await harness.request(
 				"POST",
@@ -480,7 +481,8 @@ describe("v2 deployments over HTTP", () => {
 				json({ stack: "a", stage: "b", services: ["x"], ...times }),
 			)
 		// An hour ago, so it stays inside the 90-day window whenever the test runs.
-		const minutesAgo = (m: number) => new Date(Date.now() - m * 60_000).toISOString()
+		const minutesAgo = (m: number) =>
+			DateTime.formatIso(DateTime.makeUnsafe(DateTime.nowUnsafe().epochMilliseconds - m * 60_000))
 		const start = minutesAgo(60)
 		const finish = minutesAgo(56)
 
@@ -541,7 +543,7 @@ describe("v2 deployments over HTTP", () => {
 			database.execute((db) =>
 				db.run(
 					PG.update(Deployments)
-						.set({ createdAt: Date.now() - 91 * 86_400_000 })
+						.set({ createdAt: DateTime.nowUnsafe().epochMilliseconds - 91 * 86_400_000 })
 						.where(($) => [$.stack.eq("retired")]),
 				),
 			),

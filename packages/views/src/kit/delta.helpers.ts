@@ -3,10 +3,11 @@
 // Change against a previous window.
 
 /** Relative change from `previous` to `current`, or null when there is no baseline. */
+import * as Num from "effect/Number"
 export const relativeChange = (current: number, previous: number): number | null =>
 	!Number.isFinite(previous) || previous <= 0 || !Number.isFinite(current)
 		? null
-		: (current - previous) / previous
+		: Num.divideUnsafe(Num.subtract(current, previous), previous)
 
 export interface DeltaBaseOptions {
 	readonly ratio?: number | null

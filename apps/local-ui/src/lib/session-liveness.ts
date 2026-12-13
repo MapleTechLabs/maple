@@ -1,3 +1,4 @@
+import * as DateTime from "effect/DateTime"
 import { isSessionLive, sessionDurationMs, type SessionLiveness } from "@maple/ui/lib/replay-format"
 import { parseClickHouseDateTime, type WarehouseTime } from "./time"
 
@@ -11,7 +12,7 @@ export interface LocalSessionTimes {
 
 const isoOrNull = (value: WarehouseTime): string | null => {
 	const ms = parseClickHouseDateTime(value)
-	return ms === null ? null : new Date(ms).toISOString()
+	return ms === null ? null : DateTime.formatIso(DateTime.makeUnsafe(ms))
 }
 
 const toLiveness = (session: LocalSessionTimes): SessionLiveness => ({
@@ -25,7 +26,10 @@ const toLiveness = (session: LocalSessionTimes): SessionLiveness => ({
  * Live by the shared heartbeat window, not `status === "active"`: a tab that dies
  * never writes its end row, so status alone keeps it "active" for its whole retention.
  */
-export function isLocalSessionLive(session: LocalSessionTimes, nowMs = Date.now()): boolean {
+export function isLocalSessionLive(
+	session: LocalSessionTimes,
+	nowMs = DateTime.nowUnsafe().epochMilliseconds,
+): boolean {
 	return isSessionLive(toLiveness(session), nowMs)
 }
 

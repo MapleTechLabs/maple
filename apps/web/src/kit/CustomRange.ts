@@ -8,7 +8,7 @@ import { Icon } from "@maple/views/kit/Icon"
 import { Input } from "@maple/views/kit/Input"
 import { calendarChevronStyles, calendarClassNames, calendarStyles } from "@maple/views/kit/calendar.styles"
 import { fieldLabelStyles, fieldStyles } from "@maple/views/kit/field.styles"
-import { Array as Arr, Option, Schema, String as Str } from "effect"
+import { Number as Num, Array as Arr, Option, Schema, String as Str } from "effect"
 import * as Calendar from "@maple/views/data/calendar-date"
 import {
 	addToRange,
@@ -74,18 +74,22 @@ const MONTH_NAMES = [
 ]
 
 const ordinal = (day: number): string =>
-	day % 100 >= 11 && day % 100 <= 13 ? `${day}th` : `${day}${["th", "st", "nd", "rd"][day % 10] ?? "th"}`
+	Num.remainder(day, 100) >= 11 && Num.remainder(day, 100) <= 13
+		? `${day}th`
+		: `${day}${["th", "st", "nd", "rd"][Num.remainder(day, 10)] ?? "th"}`
 
 /** A day button's label: date-fns `PPPP`, plus "Today, " and ", selected" by modifier. */
 const dayLabel = (date: CalendarDate, isToday: boolean, isSelected: boolean): string =>
-	`${isToday ? "Today, " : ""}${Calendar.dayOfWeek(date)}, ${MONTH_NAMES[date.month - 1] ?? ""} ${ordinal(date.day)}, ${date.year}${isSelected ? ", selected" : ""}`
+	`${isToday ? "Today, " : ""}${Calendar.dayOfWeek(date)}, ${MONTH_NAMES[Num.decrement(date.month)] ?? ""} ${ordinal(date.day)}, ${date.year}${isSelected ? ", selected" : ""}`
 
 /** One month's weeks, Sunday first, outside days included. */
 const monthWeeks = (first: CalendarDate): ReadonlyArray<ReadonlyArray<CalendarDate>> => {
 	const start = Calendar.startOfWeek(first, "Sunday")
 	const end = Calendar.endOfWeek(Calendar.lastOfMonth(first), "Sunday")
-	const weekCount = (Calendar.daysUntil(start, end) + 1) / 7
-	return Arr.makeBy(weekCount, (week) => Arr.makeBy(7, (day) => Calendar.addDays(start, week * 7 + day)))
+	const weekCount = Num.divideUnsafe(Num.increment(Calendar.daysUntil(start, end)), 7)
+	return Arr.makeBy(weekCount, (week) =>
+		Arr.makeBy(7, (day) => Calendar.addDays(start, Num.sum(Num.multiply(week, 7), day))),
+	)
 }
 
 type DayFlags = Readonly<{
@@ -196,7 +200,7 @@ const NavButton = (h: H, direction: "Previous" | "Next") =>
 		)
 
 const MonthGrid = (h: H, model: RangeModel, first: CalendarDate, tabbable: CalendarDate) => {
-	const caption = `${MONTH_NAMES[first.month - 1] ?? ""} ${first.year}`
+	const caption = `${MONTH_NAMES[Num.decrement(first.month)] ?? ""} ${first.year}`
 	return h.div.class(calendarClassNames.month).children(
 		h.div
 			.class(calendarClassNames.month_caption)

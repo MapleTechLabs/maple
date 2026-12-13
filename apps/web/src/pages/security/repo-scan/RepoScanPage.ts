@@ -18,7 +18,7 @@ import { ErrorState } from "@maple/views/kit/ErrorState"
 import { blurredControl, changedValue, init as fieldInit } from "@maple/views/kit/Field"
 import { VStack } from "@maple/views/kit/Stack"
 import { Typography } from "@maple/views/kit/Typography"
-import { Array as Arr, Clock, Duration, Effect, Option, Stream, String as Str } from "effect"
+import { Number as Num, Array as Arr, Clock, Duration, Effect, Option, Stream, String as Str } from "effect"
 import { AsyncResult } from "effect/reactivity"
 import { pollTicks } from "../../../data/poll"
 import { appRequestsLayer, CloseRailSheet, toast } from "../../../app-requests"
@@ -180,7 +180,7 @@ const update: Impl["update"] = {
 	},
 	PickedStatus: ($, { value }) => $.evolve({ status: value, shownRows: PAGE_ROWS }),
 	PickedRepository: ($, { value }) => $.evolve({ repository: value, shownRows: PAGE_ROWS }),
-	ClickedShowMoreRows: ($) => $.evolve({ shownRows: (rows) => rows + PAGE_ROWS }),
+	ClickedShowMoreRows: ($) => $.evolve({ shownRows: (rows) => Num.sum(rows, PAGE_ROWS) }),
 	ClickedFinding: ($, { findingId }) =>
 		$.evolve({ selectedId: findingId, reason: fieldInit(), isReasonSubmitted: false, isSheetOpen: true }),
 	ClosedSheet: ($) => $.evolve({ isSheetOpen: false }),

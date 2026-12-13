@@ -4,7 +4,16 @@ import * as Policy from "@maple/domain/policy"
 // ClickHouse at a tick that is NOT W-aligned and compare it with the window's rows.
 
 import { afterAll, assert, beforeAll, describe, it } from "@effect/vitest"
-import { ConfigProvider, Option, Effect, Record as Rec, Schema, Array as Arr, String as Str } from "effect"
+import {
+	DateTime,
+	ConfigProvider,
+	Option,
+	Effect,
+	Record as Rec,
+	Schema,
+	Array as Arr,
+	String as Str,
+} from "effect"
 import { MetricName, OrgId, ServiceName, UserId } from "@maple/domain"
 import { makeEdgeCacheService, makeMemoryBackend, EdgeCacheService } from "@maple/cache"
 import { BucketCacheService } from "@maple/query-engine/caching"
@@ -43,11 +52,11 @@ const HOUR_MS = 3_600_000
 const MINUTE_MS = 60_000
 
 const chDateTime = (epochMs: number): string =>
-	Str.slice(0, 19)(Str.replace("T", " ")(new Date(epochMs).toISOString()))
+	Str.slice(0, 19)(Str.replace("T", " ")(DateTime.formatIso(DateTime.makeUnsafe(epochMs))))
 
 // Anchored to now so the 30-day TTL never drops the seed. The tick is 10:03,
 // which is not a multiple of 5 minutes or of 60.
-const BASE_MS = Math.floor((Date.now() - 3 * DAY_MS) / DAY_MS) * DAY_MS
+const BASE_MS = Math.floor((DateTime.nowUnsafe().epochMilliseconds - 3 * DAY_MS) / DAY_MS) * DAY_MS
 const TICK_MS = BASE_MS + 10 * HOUR_MS + 3 * MINUTE_MS
 const at = (hour: number, minute: number, second = 0) =>
 	BASE_MS + hour * HOUR_MS + minute * MINUTE_MS + second * 1000

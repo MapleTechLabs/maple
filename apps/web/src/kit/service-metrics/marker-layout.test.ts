@@ -11,7 +11,7 @@ import {
 	type ReleasePoint,
 	shouldRenderLabels,
 } from "./marker-layout"
-import { Array as Arr, Option, String as Str } from "effect"
+import { DateTime, Number as Num, Array as Arr, Option, String as Str } from "effect"
 
 const SHA_A = Str.repeat(40)("a")
 const SHA_B = Str.repeat(40)("b")
@@ -21,7 +21,7 @@ const SHA_D = Str.repeat(40)("d")
 // Five-minute buckets starting at a fixed instant.
 const T0 = Date.UTC(2026, 5, 27, 10, 0, 0)
 const STEP = 5 * 60 * 1000
-const iso = (n: number) => new Date(T0 + n * STEP).toISOString()
+const iso = (n: number) => DateTime.formatIso(DateTime.makeUnsafe(T0 + n * STEP))
 const CHART = [iso(0), iso(1), iso(2), iso(3)]
 
 describe("buildCommitMarkers", () => {
@@ -104,7 +104,7 @@ describe("buildCommitMarkers", () => {
 
 	it("snaps Tinybird-formatted release buckets onto the ISO chart grid", () => {
 		const tb = (n: number) =>
-			Str.slice(0, 19)(Str.replace("T", " ")(new Date(T0 + n * STEP).toISOString()))
+			Str.slice(0, 19)(Str.replace("T", " ")(DateTime.formatIso(DateTime.makeUnsafe(T0 + n * STEP))))
 		const releases: ReleasePoint[] = [
 			{ bucket: tb(0), commitSha: SHA_A, count: 100 },
 			{ bucket: tb(2), commitSha: SHA_B, count: 30 },
@@ -212,7 +212,7 @@ describe("layoutMarkerLabels", () => {
 		const g = groups[0]
 		assert.isDefined(g)
 		// the chip's horizontal centre sits on the dash x
-		expect(Math.round(g.boxLeft + g.boxWidth / 2)).toBe(300)
+		expect(Num.round(g.boxLeft + g.boxWidth / 2, 0)).toBe(300)
 	})
 
 	it("reserves +N badge width for a fresh multi-commit marker (matches the merge path)", () => {
@@ -235,7 +235,7 @@ describe("layoutMarkerLabels", () => {
 		const g = groups[0]
 		assert.isDefined(g)
 		expect(g.dashXs).toEqual([280, 300, 320])
-		expect(Math.round(g.boxLeft + g.boxWidth / 2)).toBe(300)
+		expect(Num.round(g.boxLeft + g.boxWidth / 2, 0)).toBe(300)
 		expect(g.boxLeft).toBeLessThanOrEqual(280)
 		expect(g.boxLeft + g.boxWidth).toBeGreaterThanOrEqual(320)
 	})

@@ -1,5 +1,5 @@
 import type { BuildingType, WorldCell, WorldRotation } from "@maple/domain/http"
-import { Array as Arr, Option, Order } from "effect"
+import { Number as Num, Array as Arr, Option, Order } from "effect"
 import { BUILDINGS, type Footprint } from "./catalog"
 import { type CellKey, cellKey } from "./grid"
 
@@ -20,7 +20,9 @@ export const rotatedFootprint = (footprint: Footprint, rotation: WorldRotation):
 	rotation === 90 || rotation === 270 ? { width: footprint.depth, depth: footprint.width } : footprint
 
 const span = (anchor: number, size: number) =>
-	Arr.makeBy(Math.max(1, size), (i) => anchor - Math.floor((size - 1) / 2) + i)
+	Arr.makeBy(Num.ReducerMax.combine(1, size), (i) =>
+		Num.sum(Num.subtract(anchor, Math.floor(Num.divideUnsafe(Num.decrement(size), 2))), i),
+	)
 
 export const footprintCells = (
 	cell: WorldCell,
@@ -69,8 +71,10 @@ const ringOrder = Order.combine(
  * Only the square's border: `8 * radius` cells, not the whole `(2r+1)^2` square. */
 const ring = (from: WorldCell, radius: number): ReadonlyArray<WorldCell> => {
 	if (radius === 0) return [from]
-	const side = Arr.makeBy(radius * 2 + 1, (i) => i - radius)
-	const inner = Arr.makeBy(radius * 2 - 1, (i) => i - radius + 1)
+	const side = Arr.makeBy(Num.increment(Num.multiply(radius, 2)), (i) => Num.subtract(i, radius))
+	const inner = Arr.makeBy(Num.decrement(Num.multiply(radius, 2)), (i) =>
+		Num.increment(Num.subtract(i, radius)),
+	)
 	const offsets = [
 		...Arr.flatMap(side, (dx) => [
 			[dx, -radius],
@@ -82,9 +86,9 @@ const ring = (from: WorldCell, radius: number): ReadonlyArray<WorldCell> => {
 		]),
 	]
 	const cells = Arr.map(offsets, ([dx = 0, dz = 0]) => ({
-		x: from.x + dx,
-		z: from.z + dz,
-		d: dx * dx + dz * dz,
+		x: Num.sum(from.x, dx),
+		z: Num.sum(from.z, dz),
+		d: Num.sum(Num.multiply(dx, dx), Num.multiply(dz, dz)),
 	}))
 	return Arr.map(Arr.sort(cells, ringOrder), ({ x, z }) => ({ x, z }))
 }
@@ -99,7 +103,7 @@ export const nearestFreeCell = (
 	rotation: WorldRotation = 0,
 ): Option.Option<WorldCell> =>
 	Arr.findFirst(
-		Arr.makeBy(MAX_RING + 1, (radius) => radius),
+		Arr.makeBy(Num.increment(MAX_RING), (radius) => radius),
 		(radius) =>
 			Arr.findFirst(ring(from, radius), (cell) =>
 				cellsFree(occupancy, owner, footprintCells(cell, footprint, rotation)),

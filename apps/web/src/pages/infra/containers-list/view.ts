@@ -9,7 +9,7 @@ import type { LoadFailure } from "@maple/views/data/load-failure"
 import { ErrorState } from "@maple/views/kit/ErrorState"
 import { Icon } from "@maple/views/kit/Icon"
 import { FilteredEmpty } from "@maple/views/kit/SignalEmptyState"
-import { String as Str } from "effect"
+import { Number as Num, String as Str } from "effect"
 import { AsyncResult } from "effect/reactivity"
 import { countLabel } from "../model/kit/page-parts"
 import { OffsetPager, pageRangeLabel } from "../../../kit/InfraCells"
@@ -50,8 +50,11 @@ export const SummaryBand = (
 ) => {
 	const counts = valueOf(summary)
 	if (counts === null) return failureOf(summary) === null ? FleetBandLoading(h, 3, FLEET_BAND_BOXED) : null
-	const healthy = Math.max(
-		counts.totalContainers - counts.saturatedContainers - counts.elevatedContainers,
+	const healthy = Num.ReducerMax.combine(
+		Num.subtract(
+			Num.subtract(counts.totalContainers, counts.saturatedContainers),
+			counts.elevatedContainers,
+		),
 		0,
 	)
 	return FleetBand(h, {
@@ -96,7 +99,7 @@ export const SummaryBand = (
 const TableArea = (h: H, state: BodyState, page: ContainersPage, isWaiting: boolean) => {
 	const searchText = state.search.q ?? ""
 	const scope = state.search.scope
-	const offset = state.pageIndex * PAGE_SIZE
+	const offset = Num.multiply(state.pageIndex, PAGE_SIZE)
 	const hasAnyNarrowing =
 		hasFilters(state.search) || Str.trim(searchText) !== "" || scope !== undefined || offset > 0
 	const containers = page.data

@@ -35,7 +35,7 @@ import { chartRuntimeFailedState, headerLegendState, widgetEmptyState, widgetFra
 import type { TileContext, TileWidget } from "./tiles"
 import { frame } from "./tiles-frame"
 import { isServiceChart, serviceChart, serviceLegend } from "./tiles-service"
-import { Array as Arr, Predicate, Record as Rec } from "effect"
+import { Number as Num, Array as Arr, Predicate, Record as Rec } from "effect"
 import { dataSourceEndpoint, PRODUCT_EVENTS_FUNNEL_ENDPOINT } from "@maple/widgets/dashboard"
 import type { View } from "effect/ui"
 import type { Html } from "effect/ui/html"
@@ -369,9 +369,9 @@ const headerReadoutOf = (
 	const scaled = scaleRates(normalised, keys, widget.display.unit, interval, rateBasisOf(widget.dataSource))
 	const firstPartial = findFirstPartialIndex(scaled, { now: nowMs })
 	const closedCount = firstPartial === -1 ? scaled.length : firstPartial
-	const row = scaled[closedCount - 1]
+	const row = scaled[Num.decrement(closedCount)]
 	if (row === undefined) return undefined
-	const total = Arr.reduce(keys, 0, (sum, key) => sum + asFiniteNumber(row[key]))
+	const total = Arr.reduce(keys, 0, (sum, key) => Num.sum(sum, asFiniteNumber(row[key])))
 	return formatValueByUnit(total, widget.display.unit)
 }
 

@@ -3,7 +3,7 @@ import { ALERT_MAX_EVALUATION_INTERVAL_MINUTES, alertRuleIntervalMinutes } from 
 import type { AlertDeliveryEventDocument, AlertIncidentDocument, AlertRuleDocument } from "@maple/domain/http"
 import type { AlertRuleStateRow } from "../collections/alerts"
 import { countLabel } from "@maple/ui/lib/format"
-import { Array as Arr, Option } from "effect"
+import { Number as Num, DateTime, Array as Arr, Option } from "effect"
 
 /**
  * Derived health of an alert rule, in display-priority order:
@@ -35,16 +35,27 @@ export interface DerivedRuleStatus {
  */
 export const staleThresholdMs = (
 	rule: Pick<AlertRuleDocument, "windowMinutes" | "evaluationIntervalMinutes" | "slowedIntervalMinutes">,
-): number => 3 * Math.max(ALERT_MAX_EVALUATION_INTERVAL_MINUTES, alertRuleIntervalMinutes(rule)) * 60_000
+): number =>
+	Num.multiply(
+		Num.multiply(
+			3,
+			Num.ReducerMax.combine(ALERT_MAX_EVALUATION_INTERVAL_MINUTES, alertRuleIntervalMinutes(rule)),
+		),
+		60_000,
+	)
 
 const lastEvaluatedMs = (
 	rule: AlertRuleDocument,
 	states: ReadonlyArray<AlertRuleStateRow>,
 ): number | null => {
-	let latest: number | null = rule.lastEvaluatedAt != null ? new Date(rule.lastEvaluatedAt).getTime() : null
+	let latest: number | null =
+		rule.lastEvaluatedAt != null
+			? (Option.getOrUndefined(DateTime.make(rule.lastEvaluatedAt))?.epochMilliseconds ?? Number.NaN)
+			: null
 	for (const state of states) {
 		if (state.last_evaluated_at == null) continue
-		const t = new Date(state.last_evaluated_at).getTime()
+		const t =
+			Option.getOrUndefined(DateTime.make(state.last_evaluated_at))?.epochMilliseconds ?? Number.NaN
 		if (!Number.isFinite(t)) continue
 		if (latest == null || t > latest) latest = t
 	}
@@ -65,11 +76,19 @@ export function worstState(states: ReadonlyArray<AlertRuleStateRow>): AlertRuleS
 			best = state
 			continue
 		}
-		const cmp = rank(state) - rank(best)
+		const cmp = Num.subtract(rank(state), rank(best))
 		if (cmp > 0) best = state
 		else if (cmp === 0) {
-			const a = state.last_evaluated_at != null ? new Date(state.last_evaluated_at).getTime() : 0
-			const b = best.last_evaluated_at != null ? new Date(best.last_evaluated_at).getTime() : 0
+			const a =
+				state.last_evaluated_at != null
+					? (Option.getOrUndefined(DateTime.make(state.last_evaluated_at))?.epochMilliseconds ??
+						Number.NaN)
+					: 0
+			const b =
+				best.last_evaluated_at != null
+					? (Option.getOrUndefined(DateTime.make(best.last_evaluated_at))?.epochMilliseconds ??
+						Number.NaN)
+					: 0
 			if (a > b) best = state
 		}
 	}
@@ -159,7 +178,7 @@ export function deriveRuleStatus(input: {
 	}
 
 	const evaluatedAt = lastEvaluatedMs(rule, states)
-	if (evaluatedAt == null || now - evaluatedAt > staleThresholdMs(rule)) {
+	if (evaluatedAt == null || Num.subtract(now, evaluatedAt) > staleThresholdMs(rule)) {
 		return {
 			status: "stale",
 			attention,

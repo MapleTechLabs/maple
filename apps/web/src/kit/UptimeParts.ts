@@ -6,7 +6,7 @@ import { cn } from "@maple/ui/lib/utils"
 import { Badge } from "@maple/views/kit/Display"
 import { PanelBody } from "@maple/views/kit/Panel"
 import { classifyDay, type StatusPageDayBar } from "@maple/domain/status-page"
-import { Array as Arr } from "effect"
+import { Number as Num, Array as Arr } from "effect"
 import {
 	checkHealth,
 	displayStatus,
@@ -38,7 +38,7 @@ export const RecentChecksStrip = <M>(
 ) => {
 	const slots = options.slots ?? 40
 	const recent = options.recent.slice(-slots)
-	const padding = Math.max(0, slots - recent.length)
+	const padding = Num.ReducerMax.combine(0, Num.subtract(slots, recent.length))
 	const passed = Arr.filter(recent, (check) => check.ok).length
 	const medianMs = medianOf(
 		Arr.flatMap(recent, (check) => (check.duration_ms === null ? [] : [check.duration_ms])),

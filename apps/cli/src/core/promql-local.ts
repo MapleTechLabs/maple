@@ -3,7 +3,7 @@
 // hosted service also pushes some range functions down to ClickHouse; the answer is the same
 // without them, so local mode reads buckets only.
 
-import { Effect, Result, Array as Arr } from "effect"
+import { Number as Num, Effect, Result, Array as Arr } from "effect"
 import {
 	DEFAULT_LIMITS,
 	evaluate,
@@ -40,7 +40,7 @@ const readCatalog = (window: { readonly startMs: number; readonly endMs: number 
 	Effect.gen(function* () {
 		const executor = yield* WarehouseExecutor
 		const rows = yield* executor.compiledQuery(
-			CH.compile(catalogQuery(CATALOG_LIMIT + 1), {
+			CH.compile(catalogQuery(Num.increment(CATALOG_LIMIT)), {
 				orgId: LOCAL_ORG_ID,
 				startTime: formatWarehouseDateTime(window.startMs),
 				endTime: formatWarehouseDateTime(window.endMs),
@@ -98,11 +98,17 @@ export const runLocalPromql = (expr: Expr, window: PromqlWindow) =>
 		if (entries.length > MAX_SELECTORS)
 			return yield* refuse(`the query reads more than ${MAX_SELECTORS} selectors`)
 		// Range selectors, `offset` and `@` widen reads past the window; bound the whole read.
-		const readFrom = Math.min(window.startMs, ...Arr.map(entries, ([, r]) => r.startMs))
-		const readTo = Math.max(window.endMs, ...Arr.map(entries, ([, r]) => r.endMs))
-		if (entries.length > 0 && readTo - readFrom > MAX_PROMQL_READ_WINDOW_SECONDS * 1000) {
+		const readFrom = Num.ReducerMin.combineAll([
+			window.startMs,
+			...Arr.map(entries, ([, r]) => r.startMs),
+		])
+		const readTo = Num.ReducerMax.combineAll([window.endMs, ...Arr.map(entries, ([, r]) => r.endMs)])
+		if (
+			entries.length > 0 &&
+			Num.subtract(readTo, readFrom) > Num.multiply(MAX_PROMQL_READ_WINDOW_SECONDS, 1000)
+		) {
 			return yield* refuse(
-				`the query reads samples over more than ${MAX_PROMQL_READ_WINDOW_SECONDS / 86_400} days`,
+				`the query reads samples over more than ${Num.divideUnsafe(MAX_PROMQL_READ_WINDOW_SECONDS, 86_400)} days`,
 				"shorten its ranges, offsets or @ timestamps",
 			)
 		}

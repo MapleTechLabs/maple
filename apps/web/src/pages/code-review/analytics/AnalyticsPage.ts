@@ -14,7 +14,7 @@ import { Grid } from "@maple/views/kit/Grid"
 import { FilteredEmpty } from "@maple/views/kit/SignalEmptyState"
 import { VStack } from "@maple/views/kit/Stack"
 import { emptyFrameClass } from "@maple/views/kit/empty.helpers"
-import { Array as Arr, Record as Rec, Schema } from "effect"
+import { Number as Num, Array as Arr, Record as Rec, Schema } from "effect"
 import { AsyncResult } from "effect/reactivity"
 import * as TimeRangePickerModel from "../../../kit/time-range-picker"
 import { AppRoute, hrefOf } from "../../../route"
@@ -202,7 +202,7 @@ export const analyticsImpl: Parameters<typeof AnalyticsDef.make>[0] = {
 				}),
 			),
 		ClickedReload: ($) => {
-			const refreshVersion = $.model.refreshVersion + 1
+			const refreshVersion = Num.increment($.model.refreshVersion)
 			return $.evolve({ refreshVersion, isReloading: true }).run(
 				CompleteAnalyticsReloadSpin.make({ version: refreshVersion }),
 			)

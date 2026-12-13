@@ -87,13 +87,15 @@ export const update = Command.make("update", {
 				const newer = isNewer(current, latestTag)
 				yield* Effect.sync(() =>
 					process.stderr.write(
-						`  ${dim("current")} ${cyan(current)}\n` +
-							`  ${dim("latest ")} ${cyan(latest)}\n` +
-							(current === "dev"
+						`${
+							`  ${dim("current")} ${cyan(current)}\n` + `  ${dim("latest ")} ${cyan(latest)}\n`
+						}${
+							current === "dev"
 								? `  ${dim("(dev build; install a release to enable updates)")}\n`
 								: newer
 									? `  ${green("●")} update available: run ${bold("maple update")}\n`
-									: `  ${green("✓")} up to date\n`),
+									: `  ${green("✓")} up to date\n`
+						}`,
 					),
 				)
 				return
@@ -128,13 +130,16 @@ export const update = Command.make("update", {
 			const notice = releaseSignatureNotice(result.signature)
 			yield* Effect.sync(() =>
 				process.stderr.write(
-					`\n${green("✓")} updated to ${bold(stripV(result.tag))} ${dim(`(${result.installDir})`)}\n` +
+					`${
+						`\n${green("✓")} updated to ${bold(stripV(result.tag))} ${dim(`(${result.installDir})`)}\n` +
 						(notice ? `  ${amber("!")} ${dim(notice)}\n` : "") +
-						`  ${dim("restart any running")} ${bold("maple start")}\n` +
+						`  ${dim("restart any running")} ${bold("maple start")}\n`
+					}${
 						// A pinned --tag can downgrade; there is nothing new to read then.
-						(isNewer(current, result.tag)
+						isNewer(current, result.tag)
 							? `  ${dim("see what's new:")} ${bold(`maple changelog --since ${current}`)}\n`
-							: ""),
+							: ""
+					}`,
 				),
 			)
 			// The hint above already pointed at the notes; skip the next run's notice.

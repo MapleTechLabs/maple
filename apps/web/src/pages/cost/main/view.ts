@@ -24,7 +24,7 @@ import { RefreshButton } from "@maple/views/kit/RefreshButton"
 import { EmptyActions } from "@maple/views/kit/SignalEmptyState"
 import { HStack } from "@maple/views/kit/Stack"
 import { emptyFrameClass } from "@maple/views/kit/empty.helpers"
-import { Array as Arr } from "effect"
+import { Number as Num, Array as Arr } from "effect"
 import { docsUrl } from "../../../kit/docs"
 import { denialReason } from "../../../kit/session-grants"
 import { DAY_RANGE_PRESET_VALUES } from "../../../kit/time-controls"
@@ -45,7 +45,7 @@ import { FiltersRail, Toolbar } from "./view-filters"
 import { SourcesSection } from "./view-sources"
 import type { CostView, H, Read } from "./view-state"
 
-const DAY_SECONDS = 24 * 60 * 60
+const DAY_SECONDS = Num.multiply(Num.multiply(24, 60), 60)
 
 export const DESCRIPTION = "Spend from the cloud and AI accounts you connected, by provider and service."
 

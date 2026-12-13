@@ -1,7 +1,7 @@
 // Effect UI is a public preview: every API is experimental by design here.
 // @effect-diagnostics experimentalApiUsage:off
 import { validateUrlScheme } from "@maple/ui/lib/sanitizers"
-import { Array as Arr, String as Str } from "effect"
+import { Number as Num, Array as Arr, String as Str } from "effect"
 import type { View } from "effect/ui"
 import type { Html } from "effect/ui/html"
 import { InlineCode } from "@maple/views/kit/InlineCode"
@@ -27,7 +27,7 @@ const renderInline = <M>(h: Html.H<M>, text: string): ReadonlyArray<View.Content
 		const index = match.index ?? 0
 		const before = index > state.cursor ? [Str.slice(state.cursor, index)(text)] : []
 		return {
-			cursor: index + segment.length,
+			cursor: Num.sum(index, segment.length),
 			nodes: [...state.nodes, ...before, ...inlineToken(h, segment)],
 		}
 	})
@@ -125,7 +125,7 @@ const renderBlock = <M>(h: Html.H<M>, block: Block) => {
 		case "heading": {
 			const weight = block.level <= 2 ? "font-semibold" : "font-medium"
 			return h.div
-				.class(`${HEADING_SIZES[block.level - 1] ?? "text-xs"} ${weight} mt-2 first:mt-0`)
+				.class(`${HEADING_SIZES[Num.decrement(block.level)] ?? "text-xs"} ${weight} mt-2 first:mt-0`)
 				.children(renderInline(h, block.text))
 		}
 		case "list": {

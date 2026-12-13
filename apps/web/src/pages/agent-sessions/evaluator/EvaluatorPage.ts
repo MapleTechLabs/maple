@@ -7,7 +7,7 @@ import { toEpochMs } from "@maple/ui/lib/time-format"
 import { ErrorState } from "@maple/views/kit/ErrorState"
 import { VStack } from "@maple/views/kit/Stack"
 import { chartBucketSecondsBetween } from "@maple/views/lib/infra-chart-units"
-import { Schema } from "effect"
+import { Number as Num, Schema } from "effect"
 import { AsyncResult } from "effect/reactivity"
 import { AppRoute, hrefOf } from "../../../route"
 import { AgentSessionEvaluatorSearch } from "../../../route/search"
@@ -120,7 +120,7 @@ export const EvaluatorPageNoDeps = EvaluatorDef.make({
 	init: ($) => $.set({ refreshVersion: 0, isReloading: false }),
 	update: {
 		ClickedReload: ($) => {
-			const refreshVersion = $.model.refreshVersion + 1
+			const refreshVersion = Num.increment($.model.refreshVersion)
 			return $.evolve({ refreshVersion, isReloading: true })
 				.run(RefreshAgentSessions.make({}))
 				.run(CompleteEvaluatorReloadSpin.make({ version: refreshVersion }))

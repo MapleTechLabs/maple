@@ -8,7 +8,7 @@
  */
 import { TOOL_UI_MARKER } from "@maple/domain/mcp-outputs"
 import { truncate } from "@maple/strings"
-import { Option, Schema, String as Str } from "effect"
+import { Number as Num, Option, Schema, String as Str } from "effect"
 import { MAX_APPROVAL_OUTCOME_CHARS, type ChatApprovalOutcome, type ChatRenderContext } from "./blocks"
 
 /** A decision line longer than this is not a name any more. */
@@ -32,7 +32,10 @@ export const approvalOutcome = (
 	const described = isError ? null : structuredOf(rest, context.appBaseUrl)
 	const url = described?.url ?? null
 	const text = described?.text ?? (isError ? firstReportLine(rest) : "The change went through.")
-	const room = Math.max(MIN_TEXT_CHARS, MAX_APPROVAL_OUTCOME_CHARS - decision.length - (url?.length ?? 0))
+	const room = Num.ReducerMax.combine(
+		MIN_TEXT_CHARS,
+		Num.subtract(Num.subtract(MAX_APPROVAL_OUTCOME_CHARS, decision.length), url?.length ?? 0),
+	)
 	return { approved: !isError, decision, text: truncate(text, room), url }
 }
 

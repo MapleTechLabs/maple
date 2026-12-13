@@ -1,4 +1,4 @@
-import { Schema, Array as Arr, Record as Rec, String as Str } from "effect"
+import { Number as Num, Schema, Array as Arr, Record as Rec, String as Str } from "effect"
 
 // A product-event funnel definition, as every surface that stores one keeps
 // it: the /analytics URL, a dashboard funnel widget, an MCP tool call, and the
@@ -179,7 +179,10 @@ export const FUNNEL_BREAKDOWN_MAX_LIMIT = 20
 export const funnelBreakdownLimit = (requested: number | undefined): number =>
 	requested === undefined || !Number.isFinite(requested)
 		? FUNNEL_WIDGET_BREAKDOWN_LIMIT
-		: Math.min(FUNNEL_BREAKDOWN_MAX_LIMIT, Math.max(1, Math.round(requested)))
+		: Num.ReducerMin.combine(
+				FUNNEL_BREAKDOWN_MAX_LIMIT,
+				Num.ReducerMax.combine(1, Num.round(requested, 0)),
+			)
 
 /**
  * The params bag of the `product_events_funnel` widget route — the stored
@@ -223,7 +226,7 @@ export const funnelWidgetRows = (
 	const countByStep = new Map(Arr.map(rows, (row) => [row.step, row.count]))
 	return Arr.map(steps, (step, index) => ({
 		name: funnelStepLabel(step),
-		value: countByStep.get(index + 1) ?? 0,
+		value: countByStep.get(Num.increment(index)) ?? 0,
 	}))
 }
 
@@ -254,12 +257,14 @@ export const funnelWidgetBreakdownRows = (
 		group,
 		index,
 		first: countByGroupStep.get(group)?.get(1) ?? 0,
-	})).sort((a, b) => (b.first !== a.first ? b.first - a.first : a.index - b.index))
+	})).sort((a, b) =>
+		b.first !== a.first ? Num.subtract(b.first, a.first) : Num.subtract(a.index, b.index),
+	)
 	const labels = Arr.map(steps, funnelStepLabel)
 	return Arr.flatMap(ranked, ({ group }) =>
 		Arr.map(labels, (name, index) => ({
 			name,
-			value: countByGroupStep.get(group)?.get(index + 1) ?? 0,
+			value: countByGroupStep.get(group)?.get(Num.increment(index)) ?? 0,
 			group: group === "" ? FUNNEL_EMPTY_GROUP_LABEL : group,
 		})),
 	)
@@ -330,7 +335,7 @@ export const funnelWidgetRowsWithDetails = (
 	rows: ReadonlyArray<{ readonly step: number; readonly count: number }>,
 	details: ReadonlyMap<number, FunnelStepDetails>,
 ): ReadonlyArray<FunnelWidgetRow> =>
-	Arr.map(funnelWidgetRows(steps, rows), (row, index) => ({ ...row, ...details.get(index + 1) }))
+	Arr.map(funnelWidgetRows(steps, rows), (row, index) => ({ ...row, ...details.get(Num.increment(index)) }))
 
 // What people do in the hops after (or before) one anchor event. The
 // definition mirrors `productEventsPathsQuery`'s options; the wire rows are the

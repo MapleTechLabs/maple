@@ -15,7 +15,7 @@ import {
 	summarizeVercel,
 } from "../pages/infra/overview/summaries"
 import { VERCEL_PROJECTS } from "./vercel-infra-fixtures"
-import { String as Str } from "effect"
+import { Number as Num, DateTime, String as Str } from "effect"
 
 /**
  * `/lab/infra`'s rows: a host fleet, Railway services in two environments, Cloudflare zones,
@@ -47,12 +47,12 @@ function railwayRows(ago: (ms: number) => string): ReadonlyArray<RailwayServiceR
 		serviceName,
 		projectName: "storefront",
 		environmentName: "production",
-		cpuAvg: cpuMax * 0.7,
+		cpuAvg: Num.multiply(cpuMax, 0.7),
 		cpuMax,
 		cpuLimit,
-		memoryAvg: memoryMaxGb * 0.8 * 1e9,
-		memoryMax: memoryMaxGb * 1e9,
-		memoryLimit: memoryLimitGb * 1e9,
+		memoryAvg: Num.multiply(Num.multiply(memoryMaxGb, 0.8), 1e9),
+		memoryMax: Num.multiply(memoryMaxGb, 1e9),
+		memoryLimit: Num.multiply(memoryLimitGb, 1e9),
 		replicas,
 		lastSeen: ago(60_000),
 	})
@@ -83,7 +83,7 @@ const railwayEnvironment = (
 		environmentName,
 		serviceCount: 1,
 		enabled: true,
-		lastSyncedAt: nowMs - 2 * 60_000,
+		lastSyncedAt: Num.subtract(nowMs, Num.multiply(2, 60_000)),
 		lastError,
 	})
 
@@ -102,9 +102,9 @@ function cloudflareZones(): ReadonlyArray<CloudflareZoneRow> {
 		requests2xx: requests,
 		requests3xx: 0,
 		cacheableRequests: requests,
-		errors5xx: Math.round(requests * errorRate),
+		errors5xx: Num.round(Num.multiply(requests, errorRate), 0),
 		errorRate,
-		cacheHits: requests * 0.91,
+		cacheHits: Num.multiply(requests, 0.91),
 		cacheHitRate: 0.91,
 		bytes: 0,
 		visits: 0,
@@ -140,7 +140,7 @@ function planetScaleDatabases(): ReadonlyArray<PlanetScaleDatabaseStat> {
 }
 
 export function buildInfraLabFixture(nowMs: number): InfraLabFixture {
-	const ago = (ms: number) => new Date(nowMs - ms).toISOString()
+	const ago = (ms: number) => DateTime.formatIso(DateTime.makeUnsafe(Num.subtract(nowMs, ms)))
 	const end = ago(0)
 	const host = (
 		hostName: string,
@@ -151,8 +151,8 @@ export function buildInfraLabFixture(nowMs: number): InfraLabFixture {
 		/** Cores, total memory and root disk the host reported; all 0 for a host that sent none. */
 		capacity: Readonly<{ cores: number; memoryBytes: number; diskBytes: number }> = {
 			cores: 8,
-			memoryBytes: 16 * GIB,
-			diskBytes: 100 * GIB,
+			memoryBytes: Num.multiply(16, GIB),
+			diskBytes: Num.multiply(100, GIB),
 		},
 	): HostRow => ({
 		hostName,
@@ -163,11 +163,11 @@ export function buildInfraLabFixture(nowMs: number): InfraLabFixture {
 		cpuPct,
 		memoryPct,
 		diskPct,
-		load15: cpuPct * 8,
+		load15: Num.multiply(cpuPct, 8),
 		cpuCores: capacity.cores,
-		memoryUsedBytes: Math.round(memoryPct * capacity.memoryBytes),
+		memoryUsedBytes: Num.round(Num.multiply(memoryPct, capacity.memoryBytes), 0),
 		memoryTotalBytes: capacity.memoryBytes,
-		diskUsedBytes: Math.round(diskPct * capacity.diskBytes),
+		diskUsedBytes: Num.round(Num.multiply(diskPct, capacity.diskBytes), 0),
 		diskTotalBytes: capacity.diskBytes,
 	})
 	const hosts: ReadonlyArray<HostRow> = [
@@ -176,15 +176,21 @@ export function buildInfraLabFixture(nowMs: number): InfraLabFixture {
 		host("ingest-eu-01", 0.66, 0.58, 0.29),
 		host("db-proxy-eu-01", 0.47, 0.58, 0.19, 4_000, {
 			cores: 4,
-			memoryBytes: 8 * GIB,
-			diskBytes: 50 * GIB,
+			memoryBytes: Num.multiply(8, GIB),
+			diskBytes: Num.multiply(50, GIB),
 		}),
 		{ ...host("edge-eu-03", 0.22, 0.31, 0.12), cloudProvider: "gcp" },
 		{ ...host("win-agent-01", 0.19, 0.28, 0.12), osType: "windows", cloudProvider: "azure" },
 		// An older agent: percentages only, so the row shows no figures.
 		host("scheduler-eu-01", 0.11, 0.24, 0.31, 4_000, { cores: 0, memoryBytes: 0, diskBytes: 0 }),
 		{
-			...host("build-runner-03", 0.05, 0.12, 0.44, 2 * 60 * 60 * 1000),
+			...host(
+				"build-runner-03",
+				0.05,
+				0.12,
+				0.44,
+				Num.multiply(Num.multiply(Num.multiply(2, 60), 60), 1000),
+			),
 			osType: "darwin",
 			hostArch: "arm64",
 		},

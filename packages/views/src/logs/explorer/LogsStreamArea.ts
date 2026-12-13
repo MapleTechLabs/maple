@@ -11,7 +11,7 @@ import { Html } from "effect/ui/html"
 import { shortId } from "@maple/ui/lib/ids"
 import { refreshingClass } from "@maple/ui/lib/refreshing"
 import { cn } from "@maple/ui/lib/utils"
-import { Array as Arr, Effect, Option, Schema } from "effect"
+import { Number as Num, Array as Arr, Effect, Option, Schema } from "effect"
 import { AsyncResult } from "effect/reactivity"
 import type { LoadFailure } from "../../data/load-failure"
 import { encodeJson } from "../../data/request-key"
@@ -562,7 +562,7 @@ export const LogsStreamArea = Html.component({
 				list.value.more._tag === "Available" &&
 				hasMoreOf(list) &&
 				lastIndex >= 0 &&
-				lastIndex >= count - FETCH_THRESHOLD
+				lastIndex >= Num.subtract(count, FETCH_THRESHOLD)
 				? $.loadMore("list")
 				: $.model
 		},

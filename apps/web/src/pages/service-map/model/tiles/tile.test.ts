@@ -1,4 +1,4 @@
-import { Array as Arr } from "effect"
+import { Number as Num, Array as Arr } from "effect"
 import { describe, expect, it } from "vitest"
 import { biomeOf, biomesFor } from "./biome"
 import { tilePalette } from "./palette"
@@ -131,7 +131,7 @@ describe("a town wall", () => {
 				Math.hypot(position.getX(index) - spot[0], position.getZ(index) - spot[1]),
 			)
 		})
-		return Math.min(...distances)
+		return Num.ReducerMin.combineAll(distances)
 	}
 
 	it("runs all the way round a town with nothing in its way", () => {

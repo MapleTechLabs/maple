@@ -6,7 +6,7 @@
  */
 import type { StatusPagePreviewParams } from "@maple/domain/http/v2"
 import { PREVIEW_FIELDS, type PreviewField } from "@maple/status-page"
-import { Array as Arr, Option, Schema } from "effect"
+import { Number as Num, Array as Arr, Option, Schema } from "effect"
 import { emptyComponentForm } from "../model/shared/form"
 import { type SettingsSection, statusPageHref, statusPageViewHref, publicPageLink } from "../api"
 import { OPEN_PREVIEW_VALUE, OPEN_PUBLIC_VALUE } from "../open-page"
@@ -83,7 +83,7 @@ export const previewDraftOf = (c: Ctx): Option.Option<StatusPagePreviewParams> =
 
 /** New components mean new monitors to show history for: the preview reads it again once edits pause. */
 export const schedulePreview = (c: Ctx): Out => {
-	const generation = c.model.previewGeneration + 1
+	const generation = Num.increment(c.model.previewGeneration)
 	return out({ ...c.model, previewGeneration: generation }, WaitEditorPreview.make({ generation }))
 }
 

@@ -65,12 +65,7 @@ export function DeclaredBindings(
 			.class("cursor-pointer px-3 py-2 hover:bg-surface-faint active:bg-surface-faint")
 			.children(
 				"Deployment wiring · ",
-				both.length +
-					" confirmed · " +
-					idle.length +
-					" declared only · " +
-					observedOnly.length +
-					" observed only",
+				`${both.length} confirmed · ${idle.length} declared only · ${observedOnly.length} observed only`,
 				queries.topology.waiting || queries.bundle.waiting ? " · Refreshing…" : null,
 			),
 		h.div.class("space-y-3 border-t p-3 max-h-96 overflow-auto").children(
@@ -99,16 +94,7 @@ export function DeclaredBindings(
 					.children(
 						h.summary
 							.class("cursor-pointer")
-							.children(
-								d.stack +
-									"/" +
-									d.stage +
-									" · " +
-									d.outcome +
-									" · " +
-									d.resource_count +
-									" resources",
-							),
+							.children(`${d.stack}/${d.stage} · ${d.outcome} · ${d.resource_count} resources`),
 						BadgeLink(h, {
 							variant: "outline",
 							href: hrefOf(AppRoute.Deployments({ search: { id: d.id } })),

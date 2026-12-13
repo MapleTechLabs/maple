@@ -6,7 +6,7 @@ import {
 import { type MetricsQueryDraftSchema, toQueryBuilderMetricType } from "@maple/query-model"
 import type { MetricRow } from "./shared"
 import { METRICS_PERCENTILES, MetricsMetric } from "@maple/domain/query-engine"
-import { Array as Arr, Record as Rec, String as Str, Option, Schema } from "effect"
+import { Number as Num, Array as Arr, Record as Rec, String as Str, Option, Schema } from "effect"
 
 export interface QueryState {
 	readonly type?: QueryBuilderMetricType | undefined
@@ -71,7 +71,7 @@ export const summarizeCatalogRows = (
 			),
 			() => "",
 		),
-		dataPointCount: Arr.reduce(matches, 0, (total, row) => total + row.dataPointCount),
+		dataPointCount: Arr.reduce(matches, 0, (total, row) => Num.sum(total, row.dataPointCount)),
 		firstSeen: Arr.reduce(matches, first.firstSeen, (min, row) =>
 			row.firstSeen < min ? row.firstSeen : min,
 		),

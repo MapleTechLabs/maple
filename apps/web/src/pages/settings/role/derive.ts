@@ -2,7 +2,7 @@
 // @effect-diagnostics experimentalApiUsage:off
 /** What the role editor derives from its Model, props and reads: the drafts, the rules on ticking. */
 import * as Policy from "@maple/domain/policy"
-import { Array as Arr, Option, Schema, String as Str } from "effect"
+import { Number as Num, Array as Arr, Option, Schema, String as Str } from "effect"
 import { AsyncResult } from "effect/reactivity"
 import {
 	findRole,
@@ -82,10 +82,16 @@ export const unsavedChanges = (ctx: Ctx): number => {
 	return Option.match(roleOf(ctx), {
 		onNone: () => 0,
 		onSome: (role) =>
-			differs(tickedPermissions(role.permissions), draft.permissions).length +
-			(Str.trim(draft.name) === role.name ? 0 : 1) +
-			(Str.trim(draft.description) === role.description ? 0 : 1) +
-			(sameNamespaces(Policy.normalizeNamespaces(role.namespaces), draftNamespaces(draft)) ? 0 : 1),
+			Num.sum(
+				Num.sum(
+					Num.sum(
+						differs(tickedPermissions(role.permissions), draft.permissions).length,
+						Str.trim(draft.name) === role.name ? 0 : 1,
+					),
+					Str.trim(draft.description) === role.description ? 0 : 1,
+				),
+				sameNamespaces(Policy.normalizeNamespaces(role.namespaces), draftNamespaces(draft)) ? 0 : 1,
+			),
 	})
 }
 

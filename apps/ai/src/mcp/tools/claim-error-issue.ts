@@ -1,5 +1,5 @@
 import { McpInvalidInputError, McpQueryError, type McpToolRegistrar } from "./types"
-import { Effect, Schema } from "effect"
+import { Number as Num, Effect, Schema } from "effect"
 import { CurrentMcpTenant } from "../tenant"
 import { resolveActorId } from "../lib/resolve-actor"
 import * as P from "../lib/params"
@@ -49,7 +49,7 @@ export function registerClaimErrorIssueTool(server: McpToolRegistrar) {
 					tenant.orgId,
 					actorId,
 					params.issue_id,
-					seconds === undefined ? undefined : seconds * 1000,
+					seconds === undefined ? undefined : Num.multiply(seconds, 1000),
 				)
 				.pipe(
 					Effect.catchTags({

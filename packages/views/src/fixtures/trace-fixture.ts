@@ -1,5 +1,5 @@
 import { SpanId, TraceId } from "@maple/domain"
-import { Array as Arr, Schema, String as Str } from "effect"
+import { DateTime, Number as Num, Array as Arr, Schema, String as Str } from "effect"
 import type { SpanNodeData, TraceData } from "../traces/trace-data"
 
 // Test traces for the trace views: span trees with HTTP, database, cache, Worker, LLM and
@@ -52,14 +52,19 @@ export const traceOf = (rootSpans: ReadonlyArray<SpanNodeData>, totalDurationMs 
 /** `FIXTURE_START` in epoch ms. */
 const FIXTURE_START_MS = 1_790_855_012_411
 
-const at = (offsetMs: number) => new Date(FIXTURE_START_MS + offsetMs).toISOString()
+const at = (offsetMs: number) => DateTime.formatIso(DateTime.makeUnsafe(Num.sum(FIXTURE_START_MS, offsetMs)))
 
 /** A chain `prefix0 → prefix1 → …` `length` deep, starting at `depth`. */
 export const chain = (prefix: string, depth: number, length: number): SpanNodeData =>
-	spanNode(`${prefix}${depth}`, depth, length <= 1 ? [] : [chain(prefix, depth + 1, length - 1)], {
-		startTime: at(depth),
-		durationMs: 5,
-	})
+	spanNode(
+		`${prefix}${depth}`,
+		depth,
+		length <= 1 ? [] : [chain(prefix, Num.increment(depth), Num.decrement(length))],
+		{
+			startTime: at(depth),
+			durationMs: 5,
+		},
+	)
 
 /** One span of every kind a row draws differently. */
 export const RICH_TRACE: TraceData = traceOf([

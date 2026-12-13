@@ -56,7 +56,7 @@
  * on integers, three-digit fractions below 2^20 seconds, hex, octal and exponents, where the exact
  * decimal and Go's float reading agree.
  */
-import { Result } from "effect"
+import { Number as Num, Result } from "effect"
 import { Gen, Oracle } from "@maple/oracle"
 import type {
 	AggregateOp,
@@ -335,7 +335,7 @@ const branches = (depth: number): Branches => {
 			const { min, max } = arity(s)
 			const types = Array.from(
 				{ length: max },
-				(_, i) => s.args[Math.min(i, s.args.length - 1)] ?? "vector",
+				(_, i) => s.args[Num.ReducerMin.combine(i, s.args.length - 1)] ?? "vector",
 			)
 			return Gen.all({
 				k: Gen.Constant<"call">("call"),

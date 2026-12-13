@@ -4,6 +4,7 @@
  * series gets a few related guides from its own category instead.
  */
 
+import * as Num from "effect/Number"
 import { type Guide, type GuideCategory, guideCategories } from "./guides"
 
 export type GuideSeries = {
@@ -67,7 +68,13 @@ export const seriesPosition = (
 	const parts = owner.hrefs.flatMap((partHref) => guides.filter((guide) => guide.href === partHref))
 	const index = parts.findIndex((guide) => guide.href === href)
 	if (index === -1) return undefined
-	return { series: owner, parts, index, previous: parts[index - 1], next: parts[index + 1] }
+	return {
+		series: owner,
+		parts,
+		index,
+		previous: parts[Num.decrement(index)],
+		next: parts[Num.increment(index)],
+	}
 }
 
 /** Up to `count` related guides: the guide's own `related` list, else others from its category. */

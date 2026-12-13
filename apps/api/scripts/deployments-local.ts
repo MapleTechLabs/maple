@@ -5,7 +5,17 @@
 //   bun apps/api/scripts/deployments-local.ts [--port 4377] [--data .maple/deployments-local]
 import { snapshotFromAlchemyState } from "@maple/domain/deployments"
 import { parseArgs } from "node:util"
-import { Clock, ConfigProvider, Context, Effect, Layer, ManagedRuntime, Schema } from "effect"
+import {
+	DateTime,
+	Number as Num,
+	Clock,
+	ConfigProvider,
+	Context,
+	Effect,
+	Layer,
+	ManagedRuntime,
+	Schema,
+} from "effect"
 import { HttpRouter, HttpServer } from "effect/http"
 import { HttpApi, HttpApiBuilder } from "effect/http-api"
 import { OrgId, UserId } from "@maple/domain/http"
@@ -108,9 +118,9 @@ async function demo() {
 		)
 		if ((await child.exited) !== 0) throw new Error("Deployments CLI failed")
 	}
-	const now = Date.now()
+	const now = DateTime.nowUnsafe().epochMilliseconds
 	const attempt = async (failed: boolean) => {
-		const finish = now - (failed ? 0 : 3600000)
+		const finish = Num.subtract(now, failed ? 0 : 3600000)
 		const release = failed ? "a93d721" : "816be19"
 		const { snapshot } = snapshotFromAlchemyState(
 			{
@@ -151,8 +161,8 @@ async function demo() {
 				environment: "production",
 				release,
 				outcome: failed ? "failed" : "succeeded",
-				started_at: new Date(finish - 90000).toISOString(),
-				finished_at: new Date(finish).toISOString(),
+				started_at: DateTime.formatIso(DateTime.makeUnsafe(Num.subtract(finish, 90000))),
+				finished_at: DateTime.formatIso(DateTime.makeUnsafe(finish)),
 				snapshot,
 			}),
 		})

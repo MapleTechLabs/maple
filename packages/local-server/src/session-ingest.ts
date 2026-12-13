@@ -2,7 +2,18 @@
 // distilled session events, as sent by @maple-dev/browser. Ports the hosted
 // gateway's handlers (apps/ingest/src/main.rs, session_analytics.rs).
 
-import { Clock, Effect, Option, Result, Schema, Array as Arr, Record as Rec, String as Str } from "effect"
+import {
+	Number as Num,
+	DateTime as DT,
+	Clock,
+	Effect,
+	Option,
+	Result,
+	Schema,
+	Array as Arr,
+	Record as Rec,
+	String as Str,
+} from "effect"
 import { gunzipSync } from "node:zlib"
 import insertMappings from "./schema/local-inserts.json"
 import type { InsertBatch, LocalInsertError } from "./insert-batcher"
@@ -33,10 +44,10 @@ export const SESSION_CHUNK_HEADERS = [
 ] as const
 
 /** NDJSON bodies (meta, events) above this, sent or inflated, are refused. */
-export const MAX_SESSION_NDJSON_BYTES = 8 * 1024 * 1024
+export const MAX_SESSION_NDJSON_BYTES = Num.multiply(Num.multiply(8, 1024), 1024)
 /** A replay chunk above this, sent or inflated, is refused. Its row is one SQL literal and
  *  JSON plus SQL escaping can grow a byte up to 4x, so 15 MiB stays under chDB's 64 MiB max_query_size. */
-export const MAX_REPLAY_CHUNK_BYTES = 15 * 1024 * 1024
+export const MAX_REPLAY_CHUNK_BYTES = Num.multiply(Num.multiply(15, 1024), 1024)
 
 // Caps from apps/ingest/src/session_analytics.rs.
 const SESSION_EVENT_TYPES = new Set(["navigation", "click", "input", "console", "network", "error", "custom"])
@@ -106,7 +117,7 @@ export interface ColumnSpec {
 
 const unwrap = (type: string, wrapper: string): string | undefined =>
 	Str.startsWith(`${wrapper}(`)(type) && Str.endsWith(")")(type)
-		? Str.slice(wrapper.length + 1, -1)(type)
+		? Str.slice(Num.increment(wrapper.length), -1)(type)
 		: undefined
 
 const UINT_MAX = new Map([
@@ -133,13 +144,13 @@ const splitTopLevel = (schema: string): string[] => {
 	const parts: string[] = []
 	let depth = 0
 	let start = 0
-	for (let i = 0; i < schema.length; i++) {
+	for (let i = 0; i < schema.length; i = Num.increment(i)) {
 		const ch = schema[i]
-		if (ch === "(") depth++
-		else if (ch === ")") depth--
+		if (ch === "(") depth = Num.increment(depth)
+		else if (ch === ")") depth = Num.decrement(depth)
 		else if (ch === "," && depth === 0) {
 			parts.push(Str.trim(Str.slice(start, i)(schema)))
-			start = i + 1
+			start = Num.increment(i)
 		}
 	}
 	parts.push(Str.trim(Str.slice(start)(schema)))
@@ -150,7 +161,7 @@ export const parseInputSchema = (schema: string): ReadonlyArray<ColumnSpec> =>
 	Arr.map(splitTopLevel(schema), (part) => {
 		const space = Option.getOrElse(Str.indexOf(" ")(part), () => part.length)
 		const name = Str.slice(0, space)(part)
-		const raw = Str.trim(Str.slice(space + 1)(part))
+		const raw = Str.trim(Str.slice(Num.increment(space))(part))
 		const nullable = unwrap(raw, "Nullable")
 		return { name, nullable: nullable !== undefined, type: columnKind(nullable ?? raw) }
 	})
@@ -175,8 +186,8 @@ const chDateTime = (value: string): Option.Option<string> => {
 	const match = DATETIME_TEXT.exec(value)
 	if (match === null) return Option.none()
 	const [, date = "", time = "", fraction = ""] = match
-	const parsed = new Date(`${date}T${time}Z`)
-	return Number.isNaN(parsed.getTime()) || !Str.startsWith(`${date}T${time}`)(parsed.toISOString())
+	const parsed = DT.make(`${date}T${time}Z`)
+	return Option.isNone(parsed) || !Str.startsWith(`${date}T${time}`)(DT.formatIso(parsed.value))
 		? Option.none()
 		: Option.some(`${date} ${time}${fraction}`)
 }
@@ -232,9 +243,9 @@ export const truncateUtf8 = (value: string, maxBytes: number): string => {
 	let out = ""
 	for (const ch of value) {
 		const size = utf8.encode(ch).length
-		if (bytes + size > maxBytes) break
-		bytes += size
-		out += ch
+		if (Num.sum(bytes, size) > maxBytes) break
+		bytes = Num.sum(bytes, size)
+		out = `${out}${ch}`
 	}
 	return out
 }
@@ -442,7 +453,11 @@ export const ingestSessionMeta = (
 				(row) => hasText(row, "session_id") && typeof row.start_time === "string",
 			)
 			const accepted = yield* insertRows(inserts, "session_replays", rows)
-			return { response: jsonResponse({ accepted }), accepted, dropped: parsed.length - rows.length }
+			return {
+				response: jsonResponse({ accepted }),
+				accepted,
+				dropped: Num.subtract(parsed.length, rows.length),
+			}
 		}),
 	)
 
@@ -467,7 +482,11 @@ export const ingestSessionEvents = (
 				(row) => hasText(row, "session_id") && typeof row.timestamp === "string",
 			)
 			const accepted = yield* insertRows(inserts, "session_events", rows)
-			return { response: jsonResponse({ accepted }), accepted, dropped: parsed.length - rows.length }
+			return {
+				response: jsonResponse({ accepted }),
+				accepted,
+				dropped: Num.subtract(parsed.length, rows.length),
+			}
 		}),
 	)
 
@@ -487,7 +506,7 @@ const parseU32 = (value: string | undefined): number | undefined => {
 
 /** `DateTime64(9)` text in UTC, the form the hosted gateway stamps chunks with. */
 export const formatChTimestamp = (ms: number): string =>
-	`${Str.replace("T", " ")(Str.slice(0, 23)(new Date(ms).toISOString()))}000000`
+	`${Str.replace("T", " ")(Str.slice(0, 23)(DT.formatIso(DT.makeUnsafe(ms))))}000000`
 
 /** `POST /v1/sessionReplays/blob`: one gzipped rrweb chunk into `session_replay_events`,
  *  its events stored inline (there is no blob store locally). */

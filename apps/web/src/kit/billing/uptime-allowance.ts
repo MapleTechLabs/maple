@@ -1,6 +1,6 @@
 import { UPTIME_MONITOR_OVERAGE_LABEL, UPTIME_MONITORS_FEATURE_ID } from "@maple/domain/billing"
 import type { BillingCustomer } from "@maple/domain/http"
-import { Schema } from "effect"
+import { Number as Num, Schema } from "effect"
 
 /** The org's uptime monitor balance: how many the plan includes, how many it has, and what past them costs. */
 export const MonitorAllowance = Schema.Struct({
@@ -52,7 +52,7 @@ export const monitorCostNotice = (allowance: MonitorAllowance | null): MonitorCo
 			body: `Your plan includes ${included} monitors and this organization has ${used}. Each one past ${included} costs ${price}.`,
 			needsCard: false,
 		}
-	if (used === included - 1)
+	if (used === Num.decrement(included))
 		return {
 			tone: "info",
 			title: "This is your last included monitor",

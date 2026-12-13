@@ -3,7 +3,7 @@
 /** The view's group edits, layout commits and JSON export. */
 import { DashboardDocument } from "@maple/domain/http"
 import { Command } from "effect/ui"
-import { Clock, Effect, Random, Schema } from "effect"
+import { Number as Num, Clock, Effect, Random, Schema } from "effect"
 import type { OrgCollections } from "../../../data/collections/org-collections"
 import { generateWidgetId, withLayouts } from "../model/kit/layout"
 import { downloadPortable } from "../model/kit/portable"
@@ -42,7 +42,7 @@ export class EditBoardSections extends Command.Service<EditBoardSections>()("das
 						const queue = { next: 0 }
 						const nextId = () => {
 							const id = ids[queue.next] ?? generateWidgetId(nowMs, 0)
-							queue.next += 1
+							queue.next = Num.increment(queue.next)
 							return id
 						}
 						return yield* provide(

@@ -7,7 +7,7 @@ import { tmpdir } from "node:os"
 import { join } from "node:path"
 import * as CH from "@maple/query-engine/ch"
 import { normalizeSqlForClickHouseClient } from "@maple/query-engine/execution"
-import { Array as Arr, Record as Rec, Schema, String as Str } from "effect"
+import { DateTime, Array as Arr, Record as Rec, Schema, String as Str } from "effect"
 import schemaSql from "@maple/local-server/schema/local-schema.sql" with { type: "text" }
 import { OrgId } from "@maple/domain"
 import { Chdb } from "@maple/local-server/chdb"
@@ -18,9 +18,12 @@ const ORG_ID = OrgId.make("org_users_identity")
 const HOUR_MS = 3_600_000
 const DAY_MS = 24 * HOUR_MS
 /** Anchored to now: the rollup's TTL drops hours older than its horizon at insert. */
-const BASE_MS = Math.floor((Date.now() - 2 * DAY_MS) / DAY_MS) * DAY_MS
+const BASE_MS = Math.floor((DateTime.nowUnsafe().epochMilliseconds - 2 * DAY_MS) / DAY_MS) * DAY_MS
 const at = (hours: number): string =>
-	Str.slice(0, 19)(Str.replace("T", " ")(new Date(BASE_MS + hours * HOUR_MS).toISOString()))
+	Str.slice(
+		0,
+		19,
+	)(Str.replace("T", " ")(DateTime.formatIso(DateTime.makeUnsafe(BASE_MS + hours * HOUR_MS))))
 const params = { orgId: ORG_ID, startTime: at(0), endTime: at(24) }
 
 const scope: CH.UsersScope = {

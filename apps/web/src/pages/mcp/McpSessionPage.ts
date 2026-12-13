@@ -5,7 +5,7 @@ import { Component, UiSchema, type View } from "effect/ui"
 import { Html } from "effect/ui/html"
 import { LinkButton } from "@maple/views/kit/Button"
 import { Icon } from "@maple/views/kit/Icon"
-import { Schema, String as Str } from "effect"
+import { Number as Num, Schema, String as Str } from "effect"
 import { AsyncResult } from "effect/reactivity"
 import { AppRoute, hrefOf } from "../../route"
 import { McpServersSearch } from "../../route/search"
@@ -113,7 +113,7 @@ export const McpSessionPageNoDeps = McpSessionDef.make({
 	init: ($) => $.set({ refreshVersion: 0, isReloading: false }),
 	update: {
 		ClickedReload: ($) => {
-			const refreshVersion = $.model.refreshVersion + 1
+			const refreshVersion = Num.increment($.model.refreshVersion)
 			return $.evolve({ refreshVersion, isReloading: true })
 				.run(RefreshMcp.make({}))
 				.run(CompleteMcpSessionReloadSpin.make({ version: refreshVersion }))

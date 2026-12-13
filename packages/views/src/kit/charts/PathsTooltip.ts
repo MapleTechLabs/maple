@@ -4,7 +4,7 @@ import type { View } from "effect/ui"
 import type { Html } from "effect/ui/html"
 import { formatPercent } from "@maple/ui/lib/format"
 import { cn } from "@maple/ui/lib/utils"
-import { Array as Arr } from "effect"
+import { Number as Num, Array as Arr } from "effect"
 import { labelOf } from "../../charts/paths-layout"
 import {
 	cameFromRows,
@@ -39,7 +39,7 @@ const CameFrom = <M>(h: Html.H<M>, inputs: PathsTooltipInputs): ReadonlyArray<Vi
 			h.div.class("relative mt-0.5 ml-4 h-1 rounded-sm bg-foreground/[0.06]").children(
 				h.div.attrs({
 					class: "absolute inset-y-0 left-0 rounded-sm bg-primary/75",
-					style: styleText({ width: `${share * 100}%` }),
+					style: styleText({ width: `${Num.multiply(share, 100)}%` }),
 				}),
 			),
 		),
@@ -65,7 +65,9 @@ export const PathsTooltip = <M>(h: Html.H<M>, inputs: PathsTooltipInputs) => {
 			h.div.class("mb-1.5 h-1.5 overflow-hidden rounded-sm bg-foreground/[0.06]").children(
 				h.div.attrs({
 					class: "h-full rounded-sm bg-primary",
-					style: styleText({ width: `${Math.min(100, (node.count / anchor.count) * 100)}%` }),
+					style: styleText({
+						width: `${Num.ReducerMin.combine(100, Num.multiply(Num.divideUnsafe(node.count, anchor.count), 100))}%`,
+					}),
 				}),
 			),
 			HStack(h, { gap: "3", align: "center", justify: "between", className: "tabular-nums" }).children(
@@ -88,7 +90,7 @@ export const PathsTooltip = <M>(h: Html.H<M>, inputs: PathsTooltipInputs) => {
 						node.count.toLocaleString("en-US"),
 					),
 					Typography(h, { size: "3xs", tone: "muted", className: "whitespace-nowrap" }).children(
-						`${formatPercent(node.count / anchor.count)} of anchor`,
+						`${formatPercent(Num.divideUnsafe(node.count, anchor.count))} of anchor`,
 					),
 				),
 			),

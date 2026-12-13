@@ -2,7 +2,7 @@
 // ("UnderscoreEscapingWithSuffixes"), plus the stored name itself so scraped data matches as-is.
 
 import { anchoredRegex, type LabelMatcher, type LabelRegex } from "@maple/promql"
-import { Array as Arr, Option, Order, pipe, String as Str } from "effect"
+import { Number as Num, Array as Arr, Option, Order, pipe, String as Str } from "effect"
 
 export type OtelMetricType = "sum" | "gauge" | "histogram" | "exponential_histogram"
 
@@ -101,7 +101,10 @@ export const unitSuffix = (unit: string, metricType: OtelMetricType): ReadonlyAr
 	const [main, per] = Option.match(Str.indexOf("/")(stripped), {
 		onNone: () => [stripped, ""] as const,
 		onSome: (slash) =>
-			[Str.trim(Str.slice(0, slash)(stripped)), Str.trim(Str.slice(slash + 1)(stripped))] as const,
+			[
+				Str.trim(Str.slice(0, slash)(stripped)),
+				Str.trim(Str.slice(Num.increment(slash))(stripped)),
+			] as const,
 	})
 	const mainTokens = main === "" || main === "1" ? [] : unitTokens(UNITS.get(main) ?? main)
 	const perTokens = per === "" ? [] : unitTokens(PER_UNITS.get(per) ?? per)

@@ -33,7 +33,7 @@ import type {
 } from "./queries"
 import { parseWarehouseDateTime } from "@maple/query-engine"
 import { CF_ATTR, CF_METRIC } from "@maple/query-engine-integrations/cloudflare"
-import { Array as Arr, Option, String as Str } from "effect"
+import { Number as Num, Array as Arr, Option, String as Str } from "effect"
 
 type Attrs = Record<string, string>
 
@@ -98,12 +98,12 @@ const sumRow = (options: Parameters<typeof baseRow>[0]): MetricSumRow => ({
 /** Collapse a raw edge status (e.g. 503) into its class ("5xx"); out-of-range → "unknown". */
 export const statusClass = (status: number | null | undefined): string => {
 	if (status == null || status < 100 || status > 599) return "unknown"
-	return `${Math.floor(status / 100)}xx`
+	return `${Math.floor(Num.divideUnsafe(status, 100))}xx`
 }
 
 /** ABR sampling: true event count = `count × avg.sampleInterval` (guarding a missing/zero interval). */
 export const abrCount = (count: number, sampleInterval: number | null | undefined): number =>
-	Math.round(count * (sampleInterval != null && sampleInterval > 0 ? sampleInterval : 1))
+	Num.round(Num.multiply(count, sampleInterval != null && sampleInterval > 0 ? sampleInterval : 1), 0)
 
 /**
  * Attribute-cardinality cap for unbounded GraphQL dimensions (hostnames, WAF rule ids, DNS query
@@ -126,7 +126,7 @@ export const topNKeys = (weights: ReadonlyMap<string, number>, n: number): Reado
 	new Set(
 		Arr.map(
 			[...weights.entries()]
-				.sort((a, b) => (b[1] !== a[1] ? b[1] - a[1] : Str.localeCompare(b[0])(a[0])))
+				.sort((a, b) => (b[1] !== a[1] ? Num.subtract(b[1], a[1]) : Str.localeCompare(b[0])(a[0])))
 				.slice(0, n),
 			([key]) => key,
 		),
@@ -159,7 +159,10 @@ export const mapHttpGroups = (input: MapHttpGroupsInput): CloudflareMetricRows =
 	const hostWeights = new Map<string, number>()
 	for (const group of input.groups) {
 		const host = group.dimensions.clientRequestHTTPHost ?? "unknown"
-		hostWeights.set(host, (hostWeights.get(host) ?? 0) + abrCount(group.count, group.avg?.sampleInterval))
+		hostWeights.set(
+			host,
+			Num.sum(hostWeights.get(host) ?? 0, abrCount(group.count, group.avg?.sampleInterval)),
+		)
 	}
 	const topHosts = topNKeys(hostWeights, MAX_HTTP_HOSTS)
 
@@ -295,7 +298,7 @@ export const mapHttpPathGroups = (input: MapHttpPathGroupsInput): CloudflareMetr
 	const weights = new Map<string, number>()
 	for (const group of [...input.groups, ...input.errors]) {
 		const path = normalizePath(group.dimensions.clientRequestPath)
-		weights.set(path, (weights.get(path) ?? 0) + abrCount(group.count, group.avg?.sampleInterval))
+		weights.set(path, Num.sum(weights.get(path) ?? 0, abrCount(group.count, group.avg?.sampleInterval)))
 	}
 	const foldPath = foldTail(weights, MAX_HTTP_PATHS)
 
@@ -369,7 +372,7 @@ export const mapHttpDimensionGroups = (input: MapHttpDimensionGroupsInput): Clou
 		const country = group.dimensions.clientCountryName ?? "unknown"
 		countryWeights.set(
 			country,
-			(countryWeights.get(country) ?? 0) + abrCount(group.count, group.avg?.sampleInterval),
+			Num.sum(countryWeights.get(country) ?? 0, abrCount(group.count, group.avg?.sampleInterval)),
 		)
 	}
 	const foldCountry = foldTail(countryWeights, MAX_COUNTRIES)
@@ -453,8 +456,8 @@ export const mapFirewallGroups = (input: MapFirewallGroupsInput): CloudflareMetr
 		const weight = abrCount(group.count, group.avg?.sampleInterval)
 		const rule = group.dimensions.ruleId ?? "unknown"
 		const host = group.dimensions.clientRequestHTTPHost ?? "unknown"
-		ruleWeights.set(rule, (ruleWeights.get(rule) ?? 0) + weight)
-		hostWeights.set(host, (hostWeights.get(host) ?? 0) + weight)
+		ruleWeights.set(rule, Num.sum(ruleWeights.get(rule) ?? 0, weight))
+		hostWeights.set(host, Num.sum(hostWeights.get(host) ?? 0, weight))
 	}
 	const foldRule = foldTail(ruleWeights, MAX_FIREWALL_RULES)
 	const foldHost = foldTail(hostWeights, MAX_HTTP_HOSTS)
@@ -501,7 +504,10 @@ export const mapDnsGroups = (input: MapDnsGroupsInput): CloudflareMetricRows => 
 	const nameWeights = new Map<string, number>()
 	for (const group of input.groups) {
 		const name = group.dimensions.queryName ?? "unknown"
-		nameWeights.set(name, (nameWeights.get(name) ?? 0) + abrCount(group.count, group.avg?.sampleInterval))
+		nameWeights.set(
+			name,
+			Num.sum(nameWeights.get(name) ?? 0, abrCount(group.count, group.avg?.sampleInterval)),
+		)
 	}
 	const foldName = foldTail(nameWeights, MAX_DNS_QUERY_NAMES)
 
@@ -659,8 +665,8 @@ export const mapDurableObjectsGroups = (input: MapDurableObjectsGroupsInput): Cl
 		if (!quantiles) continue
 		// wallTime arrives in microseconds — normalize to ms like Worker cpuTime.
 		const gauges: ReadonlyArray<readonly [string, number | null | undefined]> = [
-			["0.5", scale(quantiles.wallTimeP50, 1 / 1000)],
-			["0.99", scale(quantiles.wallTimeP99, 1 / 1000)],
+			["0.5", scale(quantiles.wallTimeP50, Num.divideUnsafe(1, 1000))],
+			["0.99", scale(quantiles.wallTimeP99, Num.divideUnsafe(1, 1000))],
 		]
 		for (const [quantile, value] of gauges) {
 			if (value == null) continue
@@ -736,8 +742,18 @@ export const mapWorkersGroups = (input: MapWorkersGroupsInput): CloudflareMetric
 		if (!quantiles) continue
 		// cpuTime arrives in microseconds, duration in seconds — normalize both to ms.
 		const gauges: ReadonlyArray<readonly [string, string, string, number | null | undefined]> = [
-			[CF_METRIC.workerCpuTime, "Worker CPU time", "0.5", scale(quantiles.cpuTimeP50, 1 / 1000)],
-			[CF_METRIC.workerCpuTime, "Worker CPU time", "0.99", scale(quantiles.cpuTimeP99, 1 / 1000)],
+			[
+				CF_METRIC.workerCpuTime,
+				"Worker CPU time",
+				"0.5",
+				scale(quantiles.cpuTimeP50, Num.divideUnsafe(1, 1000)),
+			],
+			[
+				CF_METRIC.workerCpuTime,
+				"Worker CPU time",
+				"0.99",
+				scale(quantiles.cpuTimeP99, Num.divideUnsafe(1, 1000)),
+			],
 			[
 				CF_METRIC.workerDuration,
 				"Worker duration (wall time billed)",
@@ -772,4 +788,4 @@ export const mapWorkersGroups = (input: MapWorkersGroupsInput): CloudflareMetric
 }
 
 const scale = (value: number | null | undefined, factor: number): number | null =>
-	value == null ? null : value * factor
+	value == null ? null : Num.multiply(value, factor)

@@ -1,4 +1,4 @@
-import { Array as Arr, DateTime, Effect, pipe, String as Str, Option } from "effect"
+import { Number as Num, Array as Arr, DateTime, Effect, pipe, String as Str, Option } from "effect"
 import type { ErrorDetailTracesRow, ListLogsRow } from "../ch/pipe-rows"
 import { parseWarehouseDateTime, formatWarehouseDateTime, warehouseDateTimeToIso } from "../datetime"
 import * as CH from "../ch"
@@ -7,7 +7,7 @@ import { isUnlabelledError, spanErrorLabel } from "./fingerprint-labels"
 import { withKeyLogAttributes } from "./search-logs"
 import type { TimeRange } from "./types"
 
-const LOG_WINDOW_HALF_WIDTH_MS = 60 * 60 * 1000
+const LOG_WINDOW_HALF_WIDTH_MS = Num.multiply(Num.multiply(60, 60), 1000)
 
 /**
  * ±1h window around a trace's start time. A trace's logs share its timestamps,
@@ -19,8 +19,8 @@ const logRangeAround = (traceStartTime: string): { start_time: string; end_time:
 	const ms = parseWarehouseDateTime(traceStartTime)
 	if (Number.isNaN(ms)) return undefined
 	return {
-		start_time: formatWarehouseDateTime(ms - LOG_WINDOW_HALF_WIDTH_MS),
-		end_time: formatWarehouseDateTime(ms + LOG_WINDOW_HALF_WIDTH_MS),
+		start_time: formatWarehouseDateTime(Num.subtract(ms, LOG_WINDOW_HALF_WIDTH_MS)),
+		end_time: formatWarehouseDateTime(Num.sum(ms, LOG_WINDOW_HALF_WIDTH_MS)),
 	}
 }
 
@@ -186,22 +186,22 @@ export const errorFirstLogs = <L extends { readonly severityText: string; readon
 	logs: ReadonlyArray<L>,
 ): ReadonlyArray<L> =>
 	[...logs].sort((a, b) => {
-		const bySeverity = severityRank(a.severityText) - severityRank(b.severityText)
+		const bySeverity = Num.subtract(severityRank(a.severityText), severityRank(b.severityText))
 		if (bySeverity !== 0) return bySeverity
 		return a.timestamp < b.timestamp ? 1 : a.timestamp > b.timestamp ? -1 : 0
 	})
 
-const ANCHOR_SLACK_MS = 60 * 1000
-const RELATED_SLACK_MS = 5 * 60 * 1000
+const ANCHOR_SLACK_MS = Num.multiply(60, 1000)
+const RELATED_SLACK_MS = Num.multiply(Num.multiply(5, 60), 1000)
 
 /** The same width as `range`, ending just after `lastSeen`. */
 const rangeEndingAt = (range: TimeRange, lastSeen: DateTime.Utc): TimeRange | undefined => {
 	const lastMs = DateTime.toEpochMillis(lastSeen)
-	const width = parseWarehouseDateTime(range.endTime) - parseWarehouseDateTime(range.startTime)
+	const width = Num.subtract(parseWarehouseDateTime(range.endTime), parseWarehouseDateTime(range.startTime))
 	if (Number.isNaN(width)) return undefined
 	return {
-		startTime: formatWarehouseDateTime(lastMs - width),
-		endTime: formatWarehouseDateTime(lastMs + ANCHOR_SLACK_MS),
+		startTime: formatWarehouseDateTime(Num.subtract(lastMs, width)),
+		endTime: formatWarehouseDateTime(Num.sum(lastMs, ANCHOR_SLACK_MS)),
 	}
 }
 
@@ -435,7 +435,7 @@ export const errorDetail = Effect.fn("Observability.errorDetail")(function* (inp
 				rootSpanName: t.rootSpanName,
 				// No `Number(...)` / `String(...)`: the row already decoded through
 				// the compiled query's schema, which is what coerces the wire form.
-				durationMs: t.durationMicros / 1000,
+				durationMs: Num.divideUnsafe(t.durationMicros, 1000),
 				spanCount: t.spanCount,
 				services: t.services,
 				startTime: t.startTime,
@@ -471,7 +471,9 @@ const relatedFingerprints = Effect.fn("Observability.relatedFingerprints")(funct
 		(ms) => !Number.isNaN(ms),
 	)
 	if (starts.length === 0) return []
-	const maxDurationMs = Math.max(...Arr.map(traces, (t) => t.durationMicros / 1000))
+	const maxDurationMs = Num.ReducerMax.combineAll(
+		Arr.map(traces, (t) => Num.divideUnsafe(t.durationMicros, 1000)),
+	)
 	const executor = yield* WarehouseExecutor
 	const rows = yield* executor.compiledQuery(
 		CH.compile(
@@ -481,8 +483,12 @@ const relatedFingerprints = Effect.fn("Observability.relatedFingerprints")(funct
 			}),
 			{
 				orgId: executor.orgId,
-				startTime: formatWarehouseDateTime(Math.min(...starts) - RELATED_SLACK_MS),
-				endTime: formatWarehouseDateTime(Math.max(...starts) + maxDurationMs + RELATED_SLACK_MS),
+				startTime: formatWarehouseDateTime(
+					Num.subtract(Num.ReducerMin.combineAll(starts), RELATED_SLACK_MS),
+				),
+				endTime: formatWarehouseDateTime(
+					Num.sum(Num.sum(Num.ReducerMax.combineAll(starts), maxDurationMs), RELATED_SLACK_MS),
+				),
 			},
 		),
 		{ profile: "list", context: "errorCooccurringFingerprints" },

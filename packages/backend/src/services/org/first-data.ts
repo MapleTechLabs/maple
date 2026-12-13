@@ -1,5 +1,5 @@
 import type { OrgId } from "@maple/domain/http"
-import { Array as Arr, Duration, Order } from "effect"
+import { Number as Num, Array as Arr, Duration, Order } from "effect"
 import type { ProductEventInput } from "@maple/backend/services/product-events/ProductEventsService"
 import type { SignalPresenceReport } from "./SignalPresenceService"
 
@@ -55,9 +55,9 @@ export const firstDataTimestamp = (
 	nowMs: number,
 ): number => {
 	const seen = firstData.firstSeenMs
-	if (seen === null || seen < firstData.windowStartMs + HOUR_MS) return nowMs
-	const lifted = Math.min(Math.max(seen, orgCreatedAtMs ?? seen), nowMs)
-	return lifted < nowMs - Duration.toMillis(MAX_BACKDATE) ? nowMs : lifted
+	if (seen === null || seen < Num.sum(firstData.windowStartMs, HOUR_MS)) return nowMs
+	const lifted = Num.ReducerMin.combine(Num.ReducerMax.combine(seen, orgCreatedAtMs ?? seen), nowMs)
+	return lifted < Num.subtract(nowMs, Duration.toMillis(MAX_BACKDATE)) ? nowMs : lifted
 }
 
 /**
@@ -77,6 +77,8 @@ export const firstDataReceivedEvent = (input: {
 	timestamp: firstDataTimestamp(input.firstData, input.orgCreatedAtMs, input.nowMs),
 	attributes: {
 		signals: Arr.join(input.firstData.signals, ","),
-		...(input.firstData.signals[0] === undefined ? undefined : { first_signal: input.firstData.signals[0] }),
+		...(input.firstData.signals[0] === undefined
+			? undefined
+			: { first_signal: input.firstData.signals[0] }),
 	},
 })

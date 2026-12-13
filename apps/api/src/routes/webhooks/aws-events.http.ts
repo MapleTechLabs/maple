@@ -1,5 +1,5 @@
 import { Headers, HttpRouter, type HttpServerRequest } from "effect/http"
-import { Effect, Option, Result } from "effect"
+import { Number as Num, Effect, Option, Result } from "effect"
 import { readBoundedText } from "@maple/backend/http/bounded-body"
 import { AwsEventsRateLimiter } from "@maple/backend/services/cloud-security/AwsEventsRateLimiter"
 import {
@@ -18,7 +18,7 @@ import { textResponse } from "./responses"
 const ROUTE = "/api/integrations/aws/events/:connectionId"
 
 /** EventBridge caps an event at 256 KB. */
-const MAX_EVENT_BYTES = 256 * 1024
+const MAX_EVENT_BYTES = Num.multiply(256, 1024)
 
 export const AwsEventsRouter = HttpRouter.use((router) =>
 	Effect.gen(function* () {

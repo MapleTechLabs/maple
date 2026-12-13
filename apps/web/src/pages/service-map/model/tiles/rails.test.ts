@@ -1,4 +1,4 @@
-import { Array as Arr } from "effect"
+import { Number as Num, Array as Arr } from "effect"
 import { describe, expect, it } from "vitest"
 import type { Point } from "./hex"
 import { railNetwork } from "./rails"
@@ -18,7 +18,7 @@ describe("railNetwork", () => {
 		expect(path[0]).toEqual(west)
 		expect(path[path.length - 1]).toEqual(northEast)
 		// The turn is rounded: the line passes near the corner without touching it.
-		const nearest = Math.min(...Arr.map(path, (point) => span(point, corner)))
+		const nearest = Num.ReducerMin.combineAll(Arr.map(path, (point) => span(point, corner)))
 		expect(nearest).toBeGreaterThan(0.2)
 		expect(nearest).toBeLessThan(1)
 	})

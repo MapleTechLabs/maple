@@ -1,4 +1,4 @@
-import { Array as Arr, Option, Order, String as Str } from "effect"
+import { Number as Num, Array as Arr, Option, Order, String as Str } from "effect"
 import { matchAllIndexed, replaceWith } from "@maple/strings"
 import {
 	fixUnknownIdentifier,
@@ -78,18 +78,23 @@ const flatColumnForMapRead = (sql: string, message: string): SqlFix | undefined 
 			new RegExp(`(?<![\\w.])((?:[A-Za-z_]\\w*\\.)?)${map}\\s*\\[\\s*'([^']*)'\\s*\\]`, "g"),
 		),
 		// The map name itself must be code, not text inside a literal or comment.
-		(m) => Str.startsWith(map, m.index + (m[1]?.length ?? 0))(masked),
+		(m) => Str.startsWith(map, Num.sum(m.index, m[1]?.length ?? 0))(masked),
 	)
 	const unmatched = Arr.filter(
 		matchAllIndexed(masked, new RegExp(`(?<![\\w])${map}(?![\\w])`, "g")),
-		(m) => !Arr.some(reads, (r) => m.index === r.index + (r[1]?.length ?? 0)),
+		(m) => !Arr.some(reads, (r) => m.index === Num.sum(r.index, r[1]?.length ?? 0)),
 	)
 	if (reads.length === 0 || unmatched.length > 0) return undefined
 	const edits = Arr.map(reads, (m) => {
 		const column = FLAT_COLUMNS.get(m[2] ?? "")
 		return column === undefined || ownersOf(sql, column) !== 1
 			? undefined
-			: { start: m.index, end: m.index + m[0].length, text: `${m[1] ?? ""}${column}`, from: m[0] }
+			: {
+					start: m.index,
+					end: Num.sum(m.index, m[0].length),
+					text: `${m[1] ?? ""}${column}`,
+					from: m[0],
+				}
 	})
 	if (!Arr.every(edits, (e) => e !== undefined)) return undefined
 	return {
@@ -115,7 +120,7 @@ const rootOnlyParentSpanId = (sql: string, message: string): SqlFix | undefined 
 	// The literal `''` is blanked in the masked text, so match it on the source at the same offsets.
 	const compares = Arr.filter(
 		matchAllIndexed(sql, /(?<![\w.])(?:[A-Za-z_]\w*\.)?ParentSpanId\s*(=|!=|<>)\s*''/g),
-		(m) => Str.includes("ParentSpanId")(Str.slice(m.index, m.index + m[0].length)(masked)),
+		(m) => Str.includes("ParentSpanId")(Str.slice(m.index, Num.sum(m.index, m[0].length))(masked)),
 	)
 	const uses = matchAllIndexed(masked, /(?<![\w])ParentSpanId(?![\w])/g)
 	if (compares.length === 0 || uses.length !== compares.length) return undefined
@@ -124,7 +129,7 @@ const rootOnlyParentSpanId = (sql: string, message: string): SqlFix | undefined 
 			sql,
 			Arr.map(compares, (m) => ({
 				start: m.index,
-				end: m.index + m[0].length,
+				end: Num.sum(m.index, m[0].length),
 				text: m[1] === "=" ? "1 = 1" : "1 = 0",
 			})),
 		),
@@ -154,10 +159,10 @@ const keywordAlias = (sql: string, message: string): SqlFix | undefined => {
 		sql: applyEdits(
 			sql,
 			Arr.map(aliases, (m) => {
-				const start = m.index + (m[1]?.length ?? 0)
+				const start = Num.sum(m.index, m[1]?.length ?? 0)
 				return {
 					start,
-					end: start + (m[2]?.length ?? 0) + (m[3]?.length ?? 0),
+					end: Num.sum(Num.sum(start, m[2]?.length ?? 0), m[3]?.length ?? 0),
 					text: ` AS \`${m[3]}\``,
 				}
 			}),
@@ -185,7 +190,7 @@ const unquotedMapKey = (sql: string, message: string): SqlFix | undefined => {
 			sql,
 			Arr.map(keys, (m) => ({
 				start: m.index,
-				end: m.index + m[0].length,
+				end: Num.sum(m.index, m[0].length),
 				text: `${m[1] ?? ""}'${m[2]}']`,
 			})),
 		),
@@ -227,7 +232,7 @@ const stringNumberCompare = (sql: string, message: string): SqlFix | undefined =
 			const name = m[2] ?? ""
 			const isMapRead = Str.includes("[")(m[1] ?? "")
 			// The column name sits in code, not inside a literal or comment.
-			const inCode = Str.includes(name)(Str.slice(m.index, m.index + (m[1]?.length ?? 0))(masked))
+			const inCode = Str.includes(name)(Str.slice(m.index, Num.sum(m.index, m[1]?.length ?? 0))(masked))
 			return inCode && (isMapRead ? MAP_COLUMNS.has(name) : stringColumns.has(name))
 		},
 	)
@@ -237,7 +242,7 @@ const stringNumberCompare = (sql: string, message: string): SqlFix | undefined =
 			sql,
 			Arr.map(compares, (m) => ({
 				start: m.index,
-				end: m.index + (m[1]?.length ?? 0),
+				end: Num.sum(m.index, m[1]?.length ?? 0),
 				text: `toFloat64OrNull(${m[1]})`,
 			})),
 		),
@@ -289,7 +294,7 @@ export const guardSelectStar = (sql: string): SqlFix | undefined => {
 	if (Option.isNone(at)) return undefined
 	const to = `* EXCEPT (${Arr.join(states, ", ")})`
 	return {
-		sql: applyEdits(sql, [{ start: at.value, end: at.value + 1, text: to }]),
+		sql: applyEdits(sql, [{ start: at.value, end: Num.increment(at.value), text: to }]),
 		rewrites: [
 			{
 				from: "*",
@@ -308,13 +313,13 @@ const CLAUSE_CLOSE =
 /** Where the boolean expression starting at `from` ends: a closing paren or the next clause. */
 const clauseEnd = (masked: string, from: number): number => {
 	let depth = 0
-	for (let i = from; i < masked.length; i++) {
+	for (let i = from; i < masked.length; i = Num.increment(i)) {
 		const c = masked[i]
-		if (c === "(") depth++
+		if (c === "(") depth = Num.increment(depth)
 		else if (c === ")") {
 			if (depth === 0) return i
-			depth--
-		} else if (depth === 0 && /[A-Za-z]/.test(c ?? "") && !/\w/.test(masked[i - 1] ?? "")) {
+			depth = Num.decrement(depth)
+		} else if (depth === 0 && /[A-Za-z]/.test(c ?? "") && !/\w/.test(masked[Num.decrement(i)] ?? "")) {
 			if (CLAUSE_CLOSE.test(Str.slice(i)(masked))) return i
 		}
 	}
@@ -332,9 +337,9 @@ const withoutComments = (sql: string): string =>
 /** The index of the `)` that closes the `(` at `open`, or the end of the text. */
 const closingParen = (masked: string, open: number): number => {
 	let depth = 0
-	for (let i = open; i < masked.length; i++) {
-		if (masked[i] === "(") depth++
-		else if (masked[i] === ")" && --depth === 0) return i
+	for (let i = open; i < masked.length; i = Num.increment(i)) {
+		if (masked[i] === "(") depth = Num.increment(depth)
+		else if (masked[i] === ")" && (depth = Num.decrement(depth)) === 0) return i
 	}
 	return masked.length
 }
@@ -358,12 +363,12 @@ const subqueries = (masked: string, from: number, to: number) =>
 export const fixOrgFilterOr = (sql: string): SqlFix | undefined => {
 	const masked = identifierText(sql)
 	const edits = Arr.flatMap(matchAllIndexed(masked, CLAUSE_OPEN), (open): ReadonlyArray<Edit> => {
-		const start = open.index + open[0].length
+		const start = Num.sum(open.index, open[0].length)
 		const end = clauseEnd(masked, start)
 		// Trim on the source with comments blanked: a literal is blank in the masked text.
 		const source = Str.slice(start, end)(withoutComments(sql))
-		const from = start + (source.length - Str.trimStart(source).length)
-		const to = start + Str.trimEnd(Str.replace(/;\s*$/, "")(source)).length
+		const from = Num.sum(start, Num.subtract(source.length, Str.trimStart(source).length))
+		const to = Num.sum(start, Str.trimEnd(Str.replace(/;\s*$/, "")(source)).length)
 		const nested = subqueries(masked, from, to)
 		const filters = Arr.filter(
 			matchAllIndexed(Str.slice(0, to)(masked), ORG_FILTER),
@@ -376,14 +381,22 @@ export const fixOrgFilterOr = (sql: string): SqlFix | undefined => {
 		const loose = /(?:^|\(|\bAND|\bOR)$/i
 		const removals = Arr.map(filters, (m): Edit => {
 			const left = Str.trimEnd(Str.slice(from, m.index)(masked))
-			const right = Str.slice(m.index + m[0].length, to)(masked)
+			const right = Str.slice(Num.sum(m.index, m[0].length), to)(masked)
 			const after = Option.getOrUndefined(Str.match(/^\s+AND\s+/i)(right))
 			if (after !== undefined && loose.test(left))
-				return { start: m.index, end: m.index + m[0].length + after[0].length, text: "" }
+				return {
+					start: m.index,
+					end: Num.sum(Num.sum(m.index, m[0].length), after[0].length),
+					text: "",
+				}
 			const before = Option.getOrUndefined(Str.match(/\s+AND\s+$/i)(Str.slice(from, m.index)(masked)))
 			if (before !== undefined && /^\s*(?:$|\)|AND\b|OR\b)/i.test(right))
-				return { start: m.index - before[0].length, end: m.index + m[0].length, text: "" }
-			return { start: m.index, end: m.index + m[0].length, text: "true" }
+				return {
+					start: Num.subtract(m.index, before[0].length),
+					end: Num.sum(m.index, m[0].length),
+					text: "",
+				}
+			return { start: m.index, end: Num.sum(m.index, m[0].length), text: "true" }
 		})
 		return [
 			{ start: from, end: from, text: `${first[0]} AND (` },
@@ -443,10 +456,10 @@ export const addMissingOrgFilter = (sql: string): SqlFix | undefined => {
 	const [open, ...more] = where
 	if (more.length > 0) return undefined
 	if (open !== undefined) {
-		const start = open.index + open[0].length
+		const start = Num.sum(open.index, open[0].length)
 		const source = Str.slice(start, clauseEnd(masked, start))(withoutComments(sql))
-		const from = start + (source.length - Str.trimStart(source).length)
-		const to = start + Str.trimEnd(Str.replace(/;\s*$/, "")(source)).length
+		const from = Num.sum(start, Num.subtract(source.length, Str.trimStart(source).length))
+		const to = Num.sum(start, Str.trimEnd(Str.replace(/;\s*$/, "")(source)).length)
 		if (to <= from) return undefined
 		return rewrite("WHERE $__orgFilter AND (...)", [
 			{ start: from, end: from, text: "$__orgFilter AND (" },
@@ -455,11 +468,11 @@ export const addMissingOrgFilter = (sql: string): SqlFix | undefined => {
 	}
 	const fromKeyword = Str.indexOf("FROM")(Str.toUpperCase(masked))
 	if (Option.isNone(fromKeyword)) return undefined
-	const afterFrom = fromKeyword.value + 4
+	const afterFrom = Num.sum(fromKeyword.value, 4)
 	// Before the first clause after the table (GROUP BY, ORDER BY, LIMIT...), or the end.
 	const end = clauseEnd(masked, afterFrom)
 	const tail = Str.slice(afterFrom, end)(withoutComments(sql))
-	const at = afterFrom + Str.trimEnd(Str.replace(/;\s*$/, "")(tail)).length
+	const at = Num.sum(afterFrom, Str.trimEnd(Str.replace(/;\s*$/, "")(tail)).length)
 	return rewrite("WHERE $__orgFilter", [{ start: at, end: at, text: " WHERE $__orgFilter" }])
 }
 
@@ -478,10 +491,14 @@ export const fixMacroTypos = (sql: string): SqlFix | undefined => {
 	const timeColumn = single?.table.timeColumn
 	const bareTime = timeColumn === undefined ? [] : matchAllIndexed(masked, /\$__timeFilter(?!\w)(?!\s*\()/g)
 	const edits: ReadonlyArray<Edit> = [
-		...Arr.map(orgTypos, (m) => ({ start: m.index, end: m.index + m[0].length, text: "$__orgFilter" })),
+		...Arr.map(orgTypos, (m) => ({
+			start: m.index,
+			end: Num.sum(m.index, m[0].length),
+			text: "$__orgFilter",
+		})),
 		...Arr.map(bareTime, (m) => ({
 			start: m.index,
-			end: m.index + m[0].length,
+			end: Num.sum(m.index, m[0].length),
 			text: `$__timeFilter(${timeColumn})`,
 		})),
 	]

@@ -2,7 +2,7 @@ import { encodeJson } from "@maple/views/data/request-key"
 import { AWS_INFRA_KINDS, type AwsInfraKindId } from "@maple/domain/aws-infra"
 import type { Tone } from "@maple/ui/lib/tone"
 import { toEpochMs } from "@maple/ui/lib/time-format"
-import { Array as Arr, Record as Rec, String as Str, Option, Order } from "effect"
+import { Number as Num, Array as Arr, Record as Rec, String as Str, Option, Order } from "effect"
 import type { TracedService } from "../kit/traced"
 import type { FleetRead, SparkRead } from "./data"
 
@@ -39,7 +39,7 @@ export type ResourceView = Readonly<{
 }>
 
 /** A CloudWatch percent as a share of 1. */
-const share = (percent: number) => percent / 100
+const share = (percent: number) => Num.divideUnsafe(percent, 100)
 
 export const HOT = 0.8
 
@@ -54,18 +54,21 @@ const valueOf = (readings: ResourceView["readings"], key: string) => readings[ke
 
 /** Requests, invocations and other sums per minute over the window. */
 export const perMinute = (total: number, windowMs: number) =>
-	windowMs <= 0 ? 0 : total / (windowMs / 60_000)
+	windowMs <= 0 ? 0 : Num.divideUnsafe(total, Num.divideUnsafe(windowMs, 60_000))
 
 /** A load balancer's 5xx share: the targets' and its own, of its requests. */
 export const lb5xxRate = (readings: ResourceView["readings"]) => {
 	const requests = valueOf(readings, "requests") ?? 0
 	if (requests <= 0) return null
-	return ((valueOf(readings, "target5xx") ?? 0) + (valueOf(readings, "elb5xx") ?? 0)) / requests
+	return Num.divideUnsafe(
+		Num.sum(valueOf(readings, "target5xx") ?? 0, valueOf(readings, "elb5xx") ?? 0),
+		requests,
+	)
 }
 
 export const lambdaErrorRate = (readings: ResourceView["readings"]) => {
 	const invocations = valueOf(readings, "invocations") ?? 0
-	return invocations <= 0 ? null : (valueOf(readings, "errors") ?? 0) / invocations
+	return invocations <= 0 ? null : Num.divideUnsafe(valueOf(readings, "errors") ?? 0, invocations)
 }
 
 /** CPU and memory as shares of 1, null when the resource sends none. */
@@ -92,7 +95,7 @@ export const judge = (kind: AwsInfraKindId, readings: ResourceView["readings"]):
 			? { health: "warn" as const, reason: "CPU or memory above 80%", scope: "hot" }
 			: null
 	const idle =
-		cpu !== null && cpu < IDLE && (memory === null || memory < IDLE * 10)
+		cpu !== null && cpu < IDLE && (memory === null || memory < Num.multiply(IDLE, 10))
 			? { health: "idle" as const, reason: "CPU under 3% for the window", scope: "idle" }
 			: null
 	switch (kind) {
@@ -143,7 +146,11 @@ export const resourceViews = (read: FleetRead): ReadonlyArray<ResourceView> => {
 				const metric = byName.get(point.metric)
 				if (metric === undefined) return []
 				const value =
-					metric.table === "sum" ? point.total : point.samples > 0 ? point.total / point.samples : 0
+					metric.table === "sum"
+						? point.total
+						: point.samples > 0
+							? Num.divideUnsafe(point.total, point.samples)
+							: 0
 				return [[metric.key, { value, peak: point.peak }] as const]
 			}),
 		)
@@ -155,9 +162,9 @@ export const resourceViews = (read: FleetRead): ReadonlyArray<ResourceView> => {
 				name: keys[0] ?? "",
 				cluster: read.kind === "ecs" ? (keys[1] ?? "") : "",
 				region: keys[identity] ?? "",
-				account: keys[identity + 1] ?? "",
+				account: keys[Num.increment(identity)] ?? "",
 				readings,
-				lastSeenMs: Math.max(...Arr.map(points, (point) => toEpochMs(point.lastSeen))),
+				lastSeenMs: Num.ReducerMax.combineAll(Arr.map(points, (point) => toEpochMs(point.lastSeen))),
 				...judge(read.kind, readings),
 			},
 		]
@@ -208,12 +215,18 @@ export const summaryOf = (views: ReadonlyArray<ResourceView>): Summary => {
 	const counts = Arr.reduce<(typeof views)[number], Record<Health, number>>(
 		views,
 		{ crit: 0, warn: 0, idle: 0, ok: 0 },
-		(acc, view) => ({ ...acc, [view.health]: acc[view.health] + 1 }),
+		(acc, view) => ({ ...acc, [view.health]: Num.increment(acc[view.health]) }),
 	)
 	const byScope = Arr.reduce<(typeof views)[number], Record<string, number>>(views, {}, (acc, view) =>
-		view.scope === null ? acc : { ...acc, [view.scope]: (acc[view.scope] ?? 0) + 1 },
+		view.scope === null ? acc : { ...acc, [view.scope]: Num.increment(acc[view.scope] ?? 0) },
 	)
-	return { total: views.length, healthy: counts.ok, needsLook: views.length - counts.ok, counts, byScope }
+	return {
+		total: views.length,
+		healthy: counts.ok,
+		needsLook: Num.subtract(views.length, counts.ok),
+		counts,
+		byScope,
+	}
 }
 
 export type Filters = Readonly<{
@@ -275,7 +288,7 @@ export const sparkIndex = (sparks: ReadonlyArray<SparkRead>): SparkIndex =>
 								metric.table === "sum"
 									? point.total
 									: point.samples > 0
-										? point.total / point.samples
+										? Num.divideUnsafe(point.total, point.samples)
 										: null,
 						})),
 					] as const,

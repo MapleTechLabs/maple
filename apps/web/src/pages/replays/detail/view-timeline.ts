@@ -22,7 +22,7 @@ import { tooltipTrigger } from "@maple/views/kit/TooltipTrigger"
 import { styleText } from "@maple/views/kit/style-text"
 import { Typography } from "@maple/views/kit/Typography"
 import { typographyClass } from "@maple/views/kit/typography.helpers"
-import { Array as Arr, Option, Order } from "effect"
+import { Number as Num, Array as Arr, Option, Order } from "effect"
 import * as AsyncData from "@maple/views/data/async-data"
 import { AppRoute, hrefOf } from "../../../route"
 import { MARKER_LABELS, MARKER_STYLES } from "../recording/replay-meta"
@@ -47,7 +47,12 @@ const LANE_GUTTER = "w-28 sm:w-36"
 const KINDS = ["click", "input", "scroll", "nav"] as const
 
 const pct = (ms: number, totalMs: number): number =>
-	totalMs <= 0 ? 0 : Math.min(100, Math.max(0, (ms / totalMs) * 100))
+	totalMs <= 0
+		? 0
+		: Num.ReducerMin.combine(
+				100,
+				Num.ReducerMax.combine(0, Num.multiply(Num.divideUnsafe(ms, totalMs), 100)),
+			)
 
 export const markerLegend = (h: H) =>
 	HStack(h, {
@@ -69,7 +74,7 @@ export const markerLegend = (h: H) =>
 		)
 
 const timeRuler = (h: H, totalMs: number) => {
-	const ticks = Arr.makeBy(7, (i) => (totalMs * i) / 6)
+	const ticks = Arr.makeBy(7, (i) => Num.divideUnsafe(Num.multiply(totalMs, i), 6))
 	return HStack(h, {
 		align: "stretch",
 		className: "border-b border-border-subtle bg-surface-faint",
@@ -82,8 +87,11 @@ const timeRuler = (h: H, totalMs: number) => {
 						cn(
 							"absolute top-0 -translate-x-1/2 px-1 text-3xs tabular-nums text-muted-foreground",
 							i === 0 && "translate-x-0",
-							i === ticks.length - 1 && "-translate-x-full",
-							i !== 0 && i !== 3 && i !== ticks.length - 1 && "@max-[500px]/timeline:hidden",
+							i === Num.decrement(ticks.length) && "-translate-x-full",
+							i !== 0 &&
+								i !== 3 &&
+								i !== Num.decrement(ticks.length) &&
+								"@max-[500px]/timeline:hidden",
 						),
 					)
 					.attr("style", styleText({ left: `${pct(ms, totalMs)}%` }))
@@ -184,12 +192,12 @@ const rangeOf = (view: TracesView, startTime: string, durationMs: number) =>
 
 /** A bar's tooltip: what fired, when on the recording's clock, and for how long. */
 const firedAt = (name: string, range: ReturnType<typeof rangeOf>, durationMs: number): string =>
-	`${name}: fired at ${formatClock(range.startMs)} · ${Math.round(durationMs)}ms${range.outOfRange ? " · outside recording" : ""}`
+	`${name}: fired at ${formatClock(range.startMs)} · ${Num.round(durationMs, 0)}ms${range.outOfRange ? " · outside recording" : ""}`
 
 const spanRowItem = (h: H, view: TracesView, span: SpanRow) => {
 	const range = rangeOf(view, span.startTime, span.durationMs)
 	const leftPct = pct(range.startMs, view.totalMs)
-	const widthPct = Math.max(0.4, pct(range.endMs, view.totalMs) - leftPct)
+	const widthPct = Num.ReducerMax.combine(0.4, Num.subtract(pct(range.endMs, view.totalMs), leftPct))
 	return HStack(h, { align: "stretch" })
 		.key(span.spanId)
 		.children(
@@ -255,7 +263,7 @@ const traceRow = (h: H, view: TracesView, summary: TraceSummary) => {
 	const range = rangeOf(view, summary.startTime, summary.durationMs)
 	const isError = summary.hasError > 0
 	const leftPct = pct(range.startMs, view.totalMs)
-	const widthPct = Math.max(0.6, pct(range.endMs, view.totalMs) - leftPct)
+	const widthPct = Num.ReducerMax.combine(0.6, Num.subtract(pct(range.endMs, view.totalMs), leftPct))
 	return h.li
 		.class("border-b border-border-subtle last:border-b-0")
 		.key(summary.traceId)

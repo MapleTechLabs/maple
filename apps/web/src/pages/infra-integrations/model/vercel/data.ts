@@ -1,4 +1,4 @@
-import { Array as Arr, Option, Schema } from "effect"
+import { Number as Num, Array as Arr, Option, Schema } from "effect"
 import type { TimeWindow } from "../../../../data/time-range"
 import type { TimeSearch } from "../../../../kit/view-tabs"
 import { toEpochMs } from "@maple/ui/lib/time-format"
@@ -40,9 +40,12 @@ const BUCKET_STEPS = [60, 120, 300, 600, 900, 1800, 3600, 7200, 21_600, 43_200, 
  * ten-minute window still draws a line.
  */
 export const vercelBucketSeconds = (window: Pick<TimeWindow, "startTime" | "endTime">): number => {
-	const seconds = Math.max(0, (toEpochMs(window.endTime) - toEpochMs(window.startTime)) / 1000)
+	const seconds = Num.ReducerMax.combine(
+		0,
+		Num.divideUnsafe(Num.subtract(toEpochMs(window.endTime), toEpochMs(window.startTime)), 1000),
+	)
 	return Option.getOrElse(
-		Arr.findFirst(BUCKET_STEPS, (step) => step * 120 >= seconds),
+		Arr.findFirst(BUCKET_STEPS, (step) => Num.multiply(step, 120) >= seconds),
 		() => 86_400,
 	)
 }

@@ -9,15 +9,10 @@ import { toEpochMs } from "@maple/ui/lib/time-format"
 import type { Html } from "effect/ui/html"
 import { Skeleton } from "@maple/views/kit/Skeleton"
 import { zonedDayStart } from "@maple/views/kit/ShiftTimeline"
-import { Array as Arr, Option, Schema, String as Str } from "effect"
+import { Number as Num, Array as Arr, Option, Schema, String as Str } from "effect"
 import type { PreviewNote, PreviewShift, RangeDays } from "../model/shared/coverage-preview"
 import { memberName, type OrgMember } from "../model/shared/org-members"
-import {
-	draftCoverage,
-	layerOnCallAt,
-	previewLayerOf,
-	previewRange,
-} from "../model/shared/schedule-coverage"
+import { draftCoverage, layerOnCallAt, previewLayerOf, previewRange } from "../model/shared/schedule-coverage"
 import { layerStartMs, type LayerDraft } from "../model/shared/schedule-draft"
 import { CoveragePreview } from "../../../kit/CoveragePreview"
 import { type OverridesState, PREVIEW_SCOPE } from "./def"
@@ -26,7 +21,7 @@ import { ScheduleFormMessage as Msg } from "./messages"
 const isZone = Schema.is(OnCallTimeZone)
 
 const layerName = (name: string, index: number) =>
-	Str.trim(name) === "" ? `Layer ${index + 1}` : Str.trim(name)
+	Str.trim(name) === "" ? `Layer ${Num.increment(index)}` : Str.trim(name)
 
 /** What the preview reads: the draft, the members, the clock and where it looks. */
 export type PreviewInputs = Readonly<{
@@ -137,7 +132,7 @@ export const SchedulePreview = (
 		lanes: Arr.map(layers, (layer, index) => ({
 			key: layer.key,
 			label: layerName(layer.name, index),
-			detail: `Layer ${index + 1}`,
+			detail: `Layer ${Num.increment(index)}`,
 			shifts: Option.map(coverage.layers[index] ?? Option.none(), Arr.map(asPreview)),
 			emptyText:
 				layer.participants.length === 0

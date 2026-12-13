@@ -1,5 +1,5 @@
 import type { QueryEngineBatchOutcome, QueryEngineResult } from "@maple/domain/query-engine"
-import { Clock, Duration, Effect } from "effect"
+import { Number as Num, Clock, Duration, Effect } from "effect"
 import { QueryEngineTimeoutError, type SelfDescribingHttpError } from "@maple/domain/http"
 
 /**
@@ -46,7 +46,8 @@ export const runQueryEngineBatch = <Request, Error extends SelfDescribingHttpErr
 	readonly concurrency?: number
 }): Effect.Effect<ReadonlyArray<QueryEngineBatchOutcome>> =>
 	Effect.gen(function* () {
-		const deadline = (yield* Clock.currentTimeMillis) + (options.deadlineMs ?? QE_BATCH_DEADLINE_MS)
+		const currentTimeMs = yield* Clock.currentTimeMillis
+		const deadline = Num.sum(currentTimeMs, options.deadlineMs ?? QE_BATCH_DEADLINE_MS)
 		return yield* Effect.forEach(
 			options.requests,
 			(request) =>
@@ -54,7 +55,8 @@ export const runQueryEngineBatch = <Request, Error extends SelfDescribingHttpErr
 					// Each item races what's LEFT of the batch budget, not a fresh
 					// per-item timeout — otherwise N waves could each take the full
 					// timeout and blow past the client's abort.
-					const remaining = deadline - (yield* Clock.currentTimeMillis)
+					const currentTimeMs = yield* Clock.currentTimeMillis
+					const remaining = Num.subtract(deadline, currentTimeMs)
 					if (remaining <= 0) return timedOut()
 					return yield* options.execute(request).pipe(
 						Effect.map(

@@ -1,4 +1,4 @@
-import { Clock, Effect, Option, Array as Arr, String as Str } from "effect"
+import { Number as Num, Clock, Effect, Option, Array as Arr, String as Str } from "effect"
 import { mkdtempSync, readdirSync, readFileSync, rmSync, statfsSync, statSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
@@ -18,7 +18,7 @@ import { ServerStateFileError, stateFileError } from "@maple/local-server/store-
 export const IN_MEMORY_STORE_PREFIX = "maple-in-memory-"
 
 /** Docker caps `/dev/shm` at 64 MiB by default, too small to hold telemetry. */
-export const MIN_TMPFS_FREE_BYTES = 1024 * 1024 * 1024
+export const MIN_TMPFS_FREE_BYTES = Num.multiply(Num.multiply(1024, 1024), 1024)
 
 /** A dir this young may belong to a start that has not claimed its PID file yet. */
 export const ABANDONED_STORE_MIN_AGE_MS = 60_000
@@ -38,7 +38,7 @@ const freeBytes = (dir: string): Effect.Effect<Option.Option<number>> =>
 	Effect.try({
 		try: () => {
 			const stats = statfsSync(dir)
-			return stats.bavail * stats.bsize
+			return Num.multiply(stats.bavail, stats.bsize)
 		},
 		catch: stateFileError(dir, "stat"),
 	}).pipe(Effect.option)
@@ -80,7 +80,9 @@ const ownerPid = (root: string): Effect.Effect<Option.Option<number>> =>
 
 const isAbandonedRoot = (root: string, nowMs: number): Effect.Effect<boolean> =>
 	Effect.try({ try: () => statSync(root).mtimeMs, catch: stateFileError(root, "stat") }).pipe(
-		Effect.zipWith(ownerPid(root), (mtimeMs, owner) => isAbandonedStore(owner, nowMs - mtimeMs)),
+		Effect.zipWith(ownerPid(root), (mtimeMs, owner) =>
+			isAbandonedStore(owner, Num.subtract(nowMs, mtimeMs)),
+		),
 		Effect.orElseSucceed(() => false),
 	)
 

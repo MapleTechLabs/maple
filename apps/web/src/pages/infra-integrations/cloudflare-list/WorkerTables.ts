@@ -10,7 +10,7 @@ import { Typography } from "@maple/views/kit/Typography"
 import { columnClass } from "@maple/views/kit/column.helpers"
 import { stripClass } from "@maple/views/kit/rule.helpers"
 import { hstackClass } from "@maple/views/kit/stack.helpers"
-import { Array as Arr } from "effect"
+import { Number as Num, Array as Arr } from "effect"
 import type { QueueRow } from "../model/cloudflare/data"
 import {
 	CPU_HEAVY_P99_MS,
@@ -196,8 +196,8 @@ export const QueueTable = <M>(
 									"w-0 min-w-56 flex-1 truncate font-mono text-xs font-medium text-foreground",
 								)
 								.children(queue.queueName),
-							NumCell(h, formatNumber(Math.round(queue.backlogMessages))),
-							NumCell(h, formatNumber(Math.round(queue.backlogMessagesMax))),
+							NumCell(h, formatNumber(Num.round(queue.backlogMessages, 0))),
+							NumCell(h, formatNumber(Num.round(queue.backlogMessagesMax, 0))),
 							NumCell(h, formatBytes(queue.backlogBytes), true),
 							NumCell(h, queue.consumerConcurrency.toFixed(1)),
 						),

@@ -23,6 +23,7 @@ import {
 	MAPLE_GENAI_MODEL_DURATION_MS_ATTR,
 } from "@maple/domain/gen-ai"
 import {
+	Number as Num,
 	Context,
 	Duration,
 	Effect,
@@ -82,7 +83,7 @@ interface SerializedMessage {
 const TRUNCATION_MARKER = "…[truncated]"
 
 const truncated = (text: string, cap: number): string =>
-	text.length > cap ? Str.slice(0, cap)(text) + TRUNCATION_MARKER : text
+	text.length > cap ? `${Str.slice(0, cap)(text)}${TRUNCATION_MARKER}` : text
 
 const encodeJson = Schema.encodeSync(Schema.fromJsonString(Schema.Unknown))
 const encodeJsonOption = Schema.encodeOption(Schema.fromJsonString(Schema.Unknown))
@@ -131,7 +132,10 @@ const systemInstructionsJson = (prompt: Prompt.Prompt): string | undefined => {
 	if (parts.length === 0) return undefined
 	const json = encodeJson(parts)
 	if (json.length <= SYSTEM_INSTRUCTIONS_BUDGET) return json
-	const cap = Math.max(256, Math.floor(SYSTEM_INSTRUCTIONS_BUDGET / parts.length))
+	const cap = Num.ReducerMax.combine(
+		256,
+		Math.floor(Num.divideUnsafe(SYSTEM_INSTRUCTIONS_BUDGET, parts.length)),
+	)
 	return encodeJson(Arr.map(parts, (part) => ({ ...part, content: truncated(part.content, cap) })))
 }
 
@@ -179,7 +183,7 @@ const summarizeResponse = (response: ResponseParts) => {
 					open.set(part.id, created)
 					parts.push(created)
 				} else {
-					text.content += part.delta
+					text.content = `${text.content}${part.delta}`
 				}
 				break
 			}
@@ -211,7 +215,7 @@ const summarizeResponse = (response: ResponseParts) => {
 const oversizedPayloadPrefix = (value: unknown, cap: number): string | undefined => {
 	const json = stringify(value)
 	if (json === undefined) return truncated(String(value), cap)
-	return json.length > cap ? Str.slice(0, cap)(json) + TRUNCATION_MARKER : undefined
+	return json.length > cap ? `${Str.slice(0, cap)(json)}${TRUNCATION_MARKER}` : undefined
 }
 
 const boundPart = (part: SerializedPart, cap: number): SerializedPart => {
@@ -231,11 +235,11 @@ const boundPart = (part: SerializedPart, cap: number): SerializedPart => {
 
 /** First message the encoded list can start at and still fit — the newest is never dropped. */
 const fitFrom = (encoded: ReadonlyArray<string>, budget: number): number => {
-	let total = Arr.reduce(encoded, 1, (sum, json) => sum + json.length + 1)
+	let total = Arr.reduce(encoded, 1, (sum, json) => Num.increment(Num.sum(sum, json.length)))
 	let start = 0
-	while (total > budget && start < encoded.length - 1) {
-		total -= (encoded[start]?.length ?? 0) + 1
-		start += 1
+	while (total > budget && start < Num.decrement(encoded.length)) {
+		total = Num.subtract(total, Num.increment(encoded[start]?.length ?? 0))
+		start = Num.increment(start)
 	}
 	return start
 }
@@ -258,11 +262,16 @@ export const messagesJson = (
 	// against the 20k input cap. Bound each surviving message's payloads, splitting its allowance
 	// across its parts so a batch of parallel tool results shares one, and re-fit. A soft budget: JSON
 	// escaping and the per-part floor can overshoot it, bounded, which beats losing the attribute.
-	if (Arr.reduce(encoded.slice(start), 1, (sum, json) => sum + json.length + 1) > budget) {
-		const perMessage = Math.floor(budget / 8)
+	if (
+		Arr.reduce(encoded.slice(start), 1, (sum, json) => Num.increment(Num.sum(sum, json.length))) > budget
+	) {
+		const perMessage = Math.floor(Num.divideUnsafe(budget, 8))
 		rendered = Arr.map(rendered, (message, index) => {
 			if (index < start) return message
-			const cap = Math.max(256, Math.floor(perMessage / Math.max(1, message.parts.length)))
+			const cap = Num.ReducerMax.combine(
+				256,
+				Math.floor(Num.divideUnsafe(perMessage, Num.ReducerMax.combine(1, message.parts.length))),
+			)
 			return { ...message, parts: Arr.map(message.parts, (part) => boundPart(part, cap)) }
 		})
 		encoded = Arr.map(rendered, encodeMessage)
@@ -287,7 +296,9 @@ export const reportedCostOf = (metadata: FinishPart["metadata"] | undefined): nu
 	if (!(Predicate.isNumber(cost) && Number.isFinite(cost) && cost >= 0)) return undefined
 	// On a BYOK key `cost` is only OpenRouter's fee; the provider bills the model price separately.
 	const upstream = usage?.is_byok === true ? usage.cost_details?.upstream_inference_cost : undefined
-	return Predicate.isNumber(upstream) && Number.isFinite(upstream) && upstream > 0 ? cost + upstream : cost
+	return Predicate.isNumber(upstream) && Number.isFinite(upstream) && upstream > 0
+		? Num.sum(cost, upstream)
+		: cost
 }
 
 export interface ModelCallTelemetry {
@@ -331,7 +342,7 @@ const redactedContentAttributes = (prompt: Prompt.Prompt, message: SerializedMes
 	[MAPLE_GENAI_CONTENT_REDACTED_ATTR]: true,
 	"maple.genai.input_messages.count": Arr.filter(prompt.content, (entry) => entry.role !== "system").length,
 	"maple.genai.system_instructions.chars": Arr.reduce(prompt.content, 0, (sum, entry) =>
-		entry.role === "system" ? sum + entry.content.length : sum,
+		entry.role === "system" ? Num.sum(sum, entry.content.length) : sum,
 	),
 	"maple.genai.output_parts.count": message.parts.length,
 })
@@ -384,10 +395,15 @@ const modelCallTransformer =
 			// is pulled, which is as close to the model as this side of the stream gets.
 			...(timing.firstChunkMs === undefined
 				? undefined
-				: { "gen_ai.response.time_to_first_chunk": (timing.firstChunkMs - timing.startedMs) / 1000 }),
+				: {
+						"gen_ai.response.time_to_first_chunk": Num.divideUnsafe(
+							Num.subtract(timing.firstChunkMs, timing.startedMs),
+							1000,
+						),
+					}),
 			...(finishedMs === undefined
 				? undefined
-				: { [MAPLE_GENAI_MODEL_DURATION_MS_ATTR]: finishedMs - timing.startedMs }),
+				: { [MAPLE_GENAI_MODEL_DURATION_MS_ATTR]: Num.subtract(finishedMs, timing.startedMs) }),
 			...telemetry.sessionAttributes,
 		}
 		// @effect-diagnostics-next-line preferEffectRecord:off -- not a record type; Rec.toEntries would need a cast
@@ -603,7 +619,13 @@ const withinToolBudget = (text: string, wrap: (prefix: string) => string): strin
 	let prefix = Str.slice(0, TOOL_JSON_BUDGET)(text)
 	let out = wrap(prefix)
 	while (out.length > TOOL_JSON_BUDGET) {
-		prefix = Str.slice(0, prefix.length - Math.ceil((out.length - TOOL_JSON_BUDGET) / 2))(prefix)
+		prefix = Str.slice(
+			0,
+			Num.subtract(
+				prefix.length,
+				Math.ceil(Num.divideUnsafe(Num.subtract(out.length, TOOL_JSON_BUDGET), 2)),
+			),
+		)(prefix)
 		out = wrap(prefix)
 	}
 	return out
@@ -612,7 +634,7 @@ const withinToolBudget = (text: string, wrap: (prefix: string) => string): strin
 /** `{result: text}`, truncated so an oversized string still reads as its text, not an escaped prefix. */
 const resultJson = (text: string): string =>
 	withinToolBudget(text, (prefix) =>
-		encodeJson({ result: prefix.length < text.length ? prefix + TRUNCATION_MARKER : prefix }),
+		encodeJson({ result: prefix.length < text.length ? `${prefix}${TRUNCATION_MARKER}` : prefix }),
 	)
 
 /**

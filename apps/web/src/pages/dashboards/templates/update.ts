@@ -2,7 +2,7 @@
 // @effect-diagnostics experimentalApiUsage:off
 /** The template gallery's update: the URL owns the selection; the preview arms after a short wait. */
 import * as Policy from "@maple/domain/policy"
-import { String as Str } from "effect"
+import { Number as Num, String as Str } from "effect"
 import { AppRoute, hrefOf } from "../../../route"
 import { Navigate, ShowToast } from "../../../app-requests"
 import { filledParametersOf, missingRequiredOf } from "./data"
@@ -33,7 +33,7 @@ const RESELECTED: Partial<TemplatesModel> = {
 
 /** A selection the catalogue resolves starts its arming delay; one it does not waits for the catalogue. */
 const reselect = ($: $, routeTemplate: string | null) => {
-	const previewGeneration = $.model.previewGeneration + 1
+	const previewGeneration = Num.increment($.model.previewGeneration)
 	const isListed = selectedOf($.props, $.queries) !== null
 	const next = {
 		...RESELECTED,
@@ -76,7 +76,7 @@ export const update: Update = {
 		generation === $.model.previewGeneration ? requestPreview($, $.model.parameters) : $.model,
 	MeasuredPreview: ($, { width }) => $.evolve({ previewWidth: width }),
 	ChangedSearchDraft: ($, { value }) => {
-		const searchGeneration = $.model.searchGeneration + 1
+		const searchGeneration = Num.increment($.model.searchGeneration)
 		return $.evolve({ searchDraft: value, searchGeneration }).run(
 			DebounceTemplatesSearch.make({ generation: searchGeneration }),
 		)
@@ -96,7 +96,7 @@ export const update: Update = {
 	ClickedRetry: ($) => $.run(RetryTemplates.make({ orgId: $.props.context.orgId })),
 	// The preview asks once typing settles; a new selection's generation drops a pending one.
 	ChangedParameter: ($, { key, value }) => {
-		const previewGeneration = $.model.previewGeneration + 1
+		const previewGeneration = Num.increment($.model.previewGeneration)
 		const parameters = { ...$.model.parameters, [key]: value }
 		const selected = selectedOf($.props, $.queries)
 		// A missing required value drops the old preview now, not after the debounce.

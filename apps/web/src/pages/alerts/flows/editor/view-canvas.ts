@@ -29,7 +29,7 @@ import { Typography } from "@maple/views/kit/Typography"
 import type * as Canvas from "@maple/views/service-map/xyflow/canvas"
 import { type HandleBounds, handlePoint, type PlacedNode } from "@maple/views/service-map/xyflow/geometry"
 import { getBezierPath, Position } from "@xyflow/system"
-import { Array as Arr, Option } from "effect"
+import { Number as Num, Array as Arr, Option } from "effect"
 import {
 	clauseOf,
 	type EditorState,
@@ -301,8 +301,8 @@ const drawnEdges = (v: CanvasView): ReadonlyArray<DrawnEdge> => {
 				// The card names each output over its handle, so the edge carries only the count.
 				label: Option.map(carried, (count) => ({
 					text: String(count),
-					x: (from.x + labelX) / 2,
-					y: (from.y + labelY) / 2,
+					x: Num.divideUnsafe(Num.sum(from.x, labelX), 2),
+					y: Num.divideUnsafe(Num.sum(from.y, labelY), 2),
 				})),
 				state,
 			},

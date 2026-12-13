@@ -1,5 +1,5 @@
 import { KUBERNETES_ROOT, KUBERNETES_VIEWS } from "../../pages/infra/model/kubernetes/views"
-import { Schema, Array as Arr, String as Str } from "effect"
+import { Number as Num, Schema, Array as Arr, String as Str } from "effect"
 import type { IconName } from "@maple/views/kit/icon.helpers"
 import { PROVIDERS } from "../../kit/providers"
 
@@ -418,8 +418,8 @@ export const navPreview = (item: NavItem, shown: ReadonlyArray<NavSubItem>): Nav
 	const candidates = reporting.length > 0 ? reporting : marked(subItems)
 	const unique = Arr.dedupeWith(candidates, (a, b) => a.icon === b.icon)
 	if (unique.length <= NAV_PREVIEW_MAX_GLYPHS) return { glyphs: unique, overflow: 0 }
-	const glyphs = unique.slice(0, NAV_PREVIEW_MAX_GLYPHS - 1)
-	return { glyphs, overflow: unique.length - glyphs.length }
+	const glyphs = unique.slice(0, Num.decrement(NAV_PREVIEW_MAX_GLYPHS))
+	return { glyphs, overflow: Num.subtract(unique.length, glyphs.length) }
 }
 
 /** What the org reports shows; the rest only in the collapsed rail's menu. `null`: everything shows. */

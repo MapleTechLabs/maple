@@ -1,4 +1,4 @@
-import { Option, pipe, Schema, Array as Arr, String as Str } from "effect"
+import { DateTime, Option, pipe, Schema, Array as Arr, String as Str } from "effect"
 import { replaceWith } from "@maple/strings"
 import { alertsSignatureOf, buildSummaryLine } from "../../AlertDeliveryDispatch"
 import {
@@ -75,7 +75,7 @@ const buildGoogleChatMessage = (input: RenderInput<Config>) => {
 		[
 			...(context.sparkline ? [escapeHtml(context.sparkline)] : []),
 			...(context.incidentId ? [`Incident ${escapeHtml(context.incidentId)}`] : []),
-			...(context.sentAtMs != null ? [new Date(context.sentAtMs).toISOString()] : []),
+			...(context.sentAtMs != null ? [DateTime.formatIso(DateTime.makeUnsafe(context.sentAtMs))] : []),
 		],
 		"  \u{00B7}  ",
 	)

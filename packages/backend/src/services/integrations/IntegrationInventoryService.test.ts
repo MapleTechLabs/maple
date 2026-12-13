@@ -28,7 +28,7 @@ import {
 	UserId,
 } from "@maple/primitives"
 import { AwsMetricStream } from "@maple/domain/aws"
-import { Effect, Layer, Option, Schema, Array as Arr } from "effect"
+import { DateTime, Effect, Layer, Option, Schema, Array as Arr } from "effect"
 import { TestClock } from "effect/testing"
 import { Database } from "@maple/backend/platform/DatabaseLive"
 import {
@@ -56,7 +56,7 @@ const healthySource = (testDb: TestDb, orgId: string, platform: string) =>
 		const id = await insertTestSource(testDb, { orgId, platform })
 		await testDb.pglite.query(
 			"UPDATE sources SET last_poll_ok_at = $1, last_used_at = $1 WHERE id = $2",
-			[new Date(NOW - MINUTE).toISOString(), id],
+			[DateTime.formatIso(DateTime.makeUnsafe(NOW - MINUTE)), id],
 		)
 		return asSourceId(id)
 	})
@@ -110,7 +110,7 @@ describe("IntegrationInventoryService", () => {
 					// Its poller last succeeded a minute ago.
 					insertTestSource(testDb, { orgId: "org_a", platform: "railway" }).then(async (id) => {
 						await testDb.pglite.query("UPDATE sources SET last_poll_ok_at = $1 WHERE id = $2", [
-							new Date(NOW - 60_000).toISOString(),
+							DateTime.formatIso(DateTime.makeUnsafe(NOW - 60_000)),
 							id,
 						])
 						return asSourceId(id)

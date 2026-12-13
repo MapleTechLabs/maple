@@ -4,7 +4,7 @@
 // builder's timeseries produces; a stat or gauge gets `{ bucket, value }` for its
 // reducer; every other panel gets one row per series: `name`, the labels, `value`.
 import type { Labels, QueryResult } from "@maple/promql"
-import { Array as Arr, Order, Record as Rec, String as Str } from "effect"
+import { Number as Num, DateTime, Array as Arr, Order, Record as Rec, String as Str } from "effect"
 import { replaceWith } from "@maple/strings"
 
 export type PromqlRow = Record<string, string | number>
@@ -34,13 +34,20 @@ export function promqlStepSeconds(input: {
 	readonly maxDataPoints?: number
 	readonly minStepSeconds?: number
 }): number {
-	const target = Math.min(MAX_POINTS, Math.max(MIN_POINTS, input.maxDataPoints ?? PROMQL_TARGET_POINTS))
-	const rangeSeconds = Math.max(0, input.endMs - input.startMs) / 1000
-	const raw = rangeSeconds / target
+	const target = Num.ReducerMin.combine(
+		MAX_POINTS,
+		Num.ReducerMax.combine(MIN_POINTS, input.maxDataPoints ?? PROMQL_TARGET_POINTS),
+	)
+	const rangeSeconds = Num.divideUnsafe(
+		Num.ReducerMax.combine(0, Num.subtract(input.endMs, input.startMs)),
+		1000,
+	)
+	const raw = Num.divideUnsafe(rangeSeconds, target)
 	const nice = Arr.findFirst(NICE_STEPS_SECONDS, (step) => step >= raw)
-	const step = nice._tag === "Some" ? nice.value : Math.ceil(raw / 86400) * 86400
+	const step =
+		nice._tag === "Some" ? nice.value : Num.multiply(Math.ceil(Num.divideUnsafe(raw, 86400)), 86400)
 	const floor = input.minStepSeconds ?? PROMQL_DEFAULT_MIN_STEP_SECONDS
-	return Math.max(step, floor > 0 ? floor : 1)
+	return Num.ReducerMax.combine(step, floor > 0 ? floor : 1)
 }
 
 /** A label set as Prometheus prints it: `name{a="b", c="d"}`, `__name__` as the prefix. */
@@ -99,13 +106,13 @@ const namedSeries = (result: QueryResult, legendFormat?: string): ReadonlyArray<
 		const base =
 			result.resultType === "scalar" ? "scalar" : formatPromqlLegend(series.labels, legendFormat)
 		let name = base
-		for (let n = 2; taken.has(name); n++) name = `${base} (${n})`
+		for (let n = 2; taken.has(name); n = Num.increment(n)) name = `${base} (${n})`
 		taken.add(name)
 		return { name, labels: series.labels, points: series.points }
 	})
 }
 
-const isoOf = (t: number): string => new Date(t).toISOString()
+const isoOf = (t: number): string => DateTime.formatIso(DateTime.makeUnsafe(t))
 
 const finite = (v: number): number | null => (Number.isFinite(v) ? v : null)
 

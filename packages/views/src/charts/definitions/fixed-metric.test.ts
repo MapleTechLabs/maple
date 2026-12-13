@@ -1,7 +1,7 @@
 import { createChartScene, type SceneNode } from "@tanstack/charts"
 import { describe, expect, test } from "vitest"
 import { apdexAxisFloor, buildFixedMetric } from "./fixed-metric"
-import { Array as Arr, String as Str } from "effect"
+import { DateTime, Array as Arr, String as Str } from "effect"
 
 const START = Date.UTC(2026, 10, 1, 12)
 const BUCKET = 5 * 60_000
@@ -11,7 +11,7 @@ const BUCKET = 5 * 60_000
 const P50 = [10, null, 20, null, null, 30, 40, null]
 const P95 = [null, null, 40, null, null, null, 50, null]
 const rows = Arr.map(P50, (p50, index) => ({
-	bucket: new Date(START + index * BUCKET).toISOString(),
+	bucket: DateTime.formatIso(DateTime.makeUnsafe(START + index * BUCKET)),
 	p50LatencyMs: p50,
 	p95LatencyMs: P95[index] ?? null,
 	p99LatencyMs: null,
@@ -68,7 +68,7 @@ describe("latency chart with missing buckets", () => {
 	test("closed readings one empty bucket apart stay solid next to an in-flight bucket", () => {
 		// 12:40 and 12:50 readings, charted at 12:57: only the 12:55 bucket is still in flight.
 		const late = Array.from({ length: 12 }, (_, index) => ({
-			bucket: new Date(START + index * BUCKET).toISOString(),
+			bucket: DateTime.formatIso(DateTime.makeUnsafe(START + index * BUCKET)),
 			p50LatencyMs: index === 8 || index === 10 ? 20 : null,
 			p95LatencyMs: null,
 			p99LatencyMs: null,
@@ -93,8 +93,8 @@ describe("latency chart with missing buckets", () => {
 describe("apdexAxisFloor", () => {
 	const scores = (values: ReadonlyArray<number | null>) =>
 		Arr.map(values, (apdexScore, index) => ({
-			bucket: new Date(START + index * BUCKET).toISOString(),
-			date: new Date(START + index * BUCKET),
+			bucket: DateTime.formatIso(DateTime.makeUnsafe(START + index * BUCKET)),
+			date: DateTime.toDateUtc(DateTime.makeUnsafe(START + index * BUCKET)),
 			apdexScore,
 		}))
 

@@ -1,4 +1,4 @@
-import { Clock, Effect, Metric } from "effect"
+import { Number as Num, Clock, Effect, Metric } from "effect"
 import type { BucketCacheOutcome } from "@maple/query-engine/caching"
 import * as metrics from "@maple/backend/observability/QueryEngineMetrics"
 
@@ -6,7 +6,9 @@ export const recordCacheOutcome = (hit: boolean) =>
 	Metric.update(hit ? metrics.cacheHitsTotal : metrics.cacheMissesTotal, 1)
 
 export const recordExecuteDuration = (startMs: number) =>
-	Effect.flatMap(Clock.currentTimeMillis, (now) => Metric.update(metrics.executeDurationMs, now - startMs))
+	Effect.flatMap(Clock.currentTimeMillis, (now) =>
+		Metric.update(metrics.executeDurationMs, Num.subtract(now, startMs)),
+	)
 
 export const recordBucketCacheOutcome = (outcome: BucketCacheOutcome) =>
 	Effect.gen(function* () {
@@ -20,7 +22,10 @@ export const recordBucketCacheOutcome = (outcome: BucketCacheOutcome) =>
 		yield* Metric.update(metrics.bucketCacheSegmentTimeouts, outcome.segmentsTimedOut)
 		yield* Metric.update(metrics.bucketCacheSegmentErrors, outcome.segmentsErrored)
 		yield* Metric.update(metrics.bucketCacheMissingRanges, outcome.missingRangeCount)
-		const coverage = outcome.requestedBuckets === 0 ? 1 : outcome.bucketsHit / outcome.requestedBuckets
+		const coverage =
+			outcome.requestedBuckets === 0
+				? 1
+				: Num.divideUnsafe(outcome.bucketsHit, outcome.requestedBuckets)
 		yield* Metric.update(metrics.bucketCacheCoverageRatio, coverage)
 		const avoided = outcome.warehouseQueryCount === 0
 		yield* recordCacheOutcome(avoided)

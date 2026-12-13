@@ -1,4 +1,4 @@
-import { Array as Arr, Option, String as Str } from "effect"
+import { Number as Num, Array as Arr, Option, String as Str } from "effect"
 
 /**
  * A URL with its userinfo, query string and fragment removed: scheme, host and path only. Scrape
@@ -21,7 +21,7 @@ export const redactUrlCredentials = (raw: string, marker: string): string => {
 	const [, scheme = "", authority = "", path = "", query] = URL_TEMPLATE_PARTS.exec(Str.trim(raw)) ?? []
 	const host = Option.match(Str.lastIndexOf("@")(authority), {
 		onNone: () => authority,
-		onSome: (at) => Str.slice(at + 1)(authority),
+		onSome: (at) => Str.slice(Num.increment(at))(authority),
 	})
 	if (query === undefined) return `${scheme}${host}${path}`
 	const pairs = Arr.map(
@@ -53,7 +53,7 @@ export const urlHoldsRedaction = (raw: string, marker: string): boolean => {
 	return Arr.some(Str.split(Str.slice(1)(query), "&"), (pair) =>
 		Option.match(Str.indexOf("=")(pair), {
 			onNone: () => isMarker(pair),
-			onSome: (equals) => isMarker(Str.slice(equals + 1)(pair)),
+			onSome: (equals) => isMarker(Str.slice(Num.increment(equals))(pair)),
 		}),
 	)
 }

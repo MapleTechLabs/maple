@@ -1,4 +1,4 @@
-import { Array as Arr, Schema, String as Str } from "effect"
+import { DateTime, Array as Arr, Schema, String as Str } from "effect"
 import { buildSummaryLine } from "../../AlertDeliveryDispatch"
 import {
 	displayGroup,
@@ -48,7 +48,7 @@ const buildTeamsAdaptiveCard = (input: RenderInput<Config>) => {
 		[
 			...(context.sparkline ? [context.sparkline] : []),
 			...(context.incidentId ? [`Incident ${escapeMarkdown(context.incidentId)}`] : []),
-			...(context.sentAtMs != null ? [new Date(context.sentAtMs).toISOString()] : []),
+			...(context.sentAtMs != null ? [DateTime.formatIso(DateTime.makeUnsafe(context.sentAtMs))] : []),
 		],
 		"  ·  ",
 	)

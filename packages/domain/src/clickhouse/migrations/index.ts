@@ -79,7 +79,7 @@ import { migration_0076_ai_evaluation_boolean_verdicts } from "./0076_ai_evaluat
 import { migration_0077_retention_storage } from "./0077_retention_storage"
 import { migration_0078_infra_metrics_hourly } from "./0078_infra_metrics_hourly"
 import { migration_0079_user_active_days } from "./0079_user_active_days"
-import { Array as Arr } from "effect"
+import { Number as Num, Array as Arr } from "effect"
 
 /**
  * A migration statement is either a raw SQL string (structural DDL), a
@@ -205,7 +205,7 @@ export const migrations: ReadonlyArray<ClickHouseMigration> = [
 /** Highest migration `version` bundled — i.e. the schema level a fully-applied
  * ClickHouse instance reaches. */
 export const latestMigrationVersion: number = Arr.reduce(migrations, 0, (max, migration) =>
-	Math.max(max, migration.version),
+	Num.ReducerMax.combine(max, migration.version),
 )
 
 /**
@@ -228,6 +228,6 @@ export const latestMigrationVersion: number = Arr.reduce(migrations, 0, (max, mi
  */
 export const clickHouseSchemaVersion: string = String(
 	Arr.reduce(migrations, 0, (max, migration) =>
-		migration.requiredForIngest === false ? max : Math.max(max, migration.version),
+		migration.requiredForIngest === false ? max : Num.ReducerMax.combine(max, migration.version),
 	),
 )

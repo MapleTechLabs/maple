@@ -13,7 +13,7 @@ import {
 } from "@maple/ui/lib/format"
 import { latencyToneClass } from "@maple/ui/lib/latency-tone"
 import { cn } from "@maple/ui/lib/utils"
-import { Option, Array as Arr, String as Str } from "effect"
+import { Number as Num, Option, Array as Arr, String as Str } from "effect"
 import * as AsyncData from "@maple/views/data/async-data"
 import { lagClass, utilizationClass } from "../infra-integrations/model/planetscale/metrics"
 import { formatLag, formatStoragePercent } from "@maple/views/charts/planetscale-metric-series"
@@ -156,14 +156,14 @@ const planetscaleStats = <M>(h: Html.H<M>, stats: NonNullable<PlanetScaleNodeMet
 			h,
 			"CPU (max)",
 			MetricValue(h, cn(utilizationClass(stats.cpuMaxPercent)), [
-				formatPercent(stats.cpuMaxPercent / 100),
+				formatPercent(Num.divideUnsafe(stats.cpuMaxPercent, 100)),
 			]),
 		),
 		MetricTile(
 			h,
 			"Memory (max)",
 			MetricValue(h, cn(utilizationClass(stats.memMaxPercent)), [
-				formatPercent(stats.memMaxPercent / 100),
+				formatPercent(Num.divideUnsafe(stats.memMaxPercent, 100)),
 			]),
 		),
 		MetricTile(
@@ -224,7 +224,7 @@ const branchRows = <M>(
 						h.span(formatRate(row.connectionsAvg), " conns"),
 						h.span
 							.class(cn(utilizationClass(row.cpuMaxPercent)))
-							.children(formatPercent(row.cpuMaxPercent / 100), " cpu"),
+							.children(formatPercent(Num.divideUnsafe(row.cpuMaxPercent, 100)), " cpu"),
 						h.span
 							.class(cn(lagClass(row.replicaLagMaxSeconds)))
 							.children(formatLag(row.replicaLagMaxSeconds), " lag"),
@@ -352,7 +352,7 @@ export const TopQueries = <M>(
 								}).children(
 									Typography(h, { numeric: true }).children(
 										sampled(
-											query.estimatedQueryCount > query.queryCount + 1,
+											query.estimatedQueryCount > Num.increment(query.queryCount),
 											formatNumber(query.estimatedQueryCount),
 										),
 										" ",

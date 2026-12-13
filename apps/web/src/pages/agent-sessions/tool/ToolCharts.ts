@@ -4,7 +4,7 @@ import { formatWarehouseDateTime } from "@maple/query-client"
 import { refreshingClass } from "@maple/ui/lib/refreshing"
 import { cn } from "@maple/ui/lib/utils"
 import { errorRate } from "@maple/web-data/lib/tool-analytics"
-import { Option, Array as Arr, Record as Rec, Order } from "effect"
+import { Number as Num, Option, Array as Arr, Record as Rec, Order } from "effect"
 import * as Chart from "@maple/views/charts/chart"
 import { SeriesLegend } from "../../../kit/SeriesLegend"
 import { ToolPlot } from "../../../kit/ToolPlot"
@@ -83,7 +83,7 @@ const rowsOf = (series: ReadonlyArray<ToolSeriesPoint>) =>
 			p50: bucket.p50,
 			p90: bucket.p90,
 			p95: bucket.p95,
-			callsPerSession: bucket.sessions > 0 ? bucket.calls / bucket.sessions : 0,
+			callsPerSession: bucket.sessions > 0 ? Num.divideUnsafe(bucket.calls, bucket.sessions) : 0,
 		}),
 	)
 

@@ -1,13 +1,7 @@
 /** The Cloudflare Worker page's fixture reads and states, shared by its baselines, parity, stories and lab. */
 import { CloudflareConnectedAccountStatus } from "@maple/domain/http"
-import { Array as Arr } from "effect"
-import type {
-	PlatformResources,
-	Release,
-	Status,
-	WorkerDetail,
-	WorkerRow,
-} from "../model/cloudflare/data"
+import { Number as Num, Array as Arr } from "effect"
+import type { PlatformResources, Release, Status, WorkerDetail, WorkerRow } from "../model/cloudflare/data"
 import type { InfraCloudflareWorkerSearch } from "../../../route/search"
 import {
 	MAKI_DURABLE_OBJECTS,
@@ -36,8 +30,8 @@ const DO_DETAIL: WorkerDetail = {
 	...MAPLE_API_DETAIL,
 	durableObjectBuckets: Arr.map(MAPLE_API_DETAIL.latencyBuckets, (bucket, index) => ({
 		bucket: bucket.bucket,
-		requests: 40 + index,
-		errors: index % 5 === 0 ? 2 : 0,
+		requests: Num.sum(40, index),
+		errors: Num.remainder(index, 5) === 0 ? 2 : 0,
 	})),
 }
 

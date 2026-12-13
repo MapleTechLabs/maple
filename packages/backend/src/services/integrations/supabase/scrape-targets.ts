@@ -13,7 +13,7 @@ import {
 import { ScrapeTargetId, type SupabaseConnectionId } from "@maple/primitives"
 import * as PG from "@maple-dev/effect-orm/postgres"
 import { SUPABASE_SERVICE_NAME } from "@maple/query-engine-integrations"
-import { Effect, Schema, Array as Arr, Record as Rec } from "effect"
+import { Number as Num, Effect, Schema, Array as Arr, Record as Rec } from "effect"
 
 /** Supabase allows 10 metrics requests a minute per project; one a minute leaves headroom. */
 export const SUPABASE_SCRAPE_INTERVAL_SECONDS = 60
@@ -188,7 +188,7 @@ export const reconcileSupabaseScrapeTargets = Effect.fnUntraced(function* (
 	return {
 		created: Arr.filter(changes, (change) => change === "created").length,
 		updated: Arr.filter(changes, (change) => change === "updated").length,
-		deleted: Arr.filter(changes, (change) => change === "deleted").length + orphans.length,
+		deleted: Num.sum(Arr.filter(changes, (change) => change === "deleted").length, orphans.length),
 	} satisfies ScrapeTargetReconcileSummary
 })
 

@@ -90,9 +90,10 @@ const makeStateId = () => {
 	}
 
 	const arrayId = (value: Schema.JsonArray) => {
-		if (Reflect.ownKeys(value).length !== value.length + 1) throw new TypeError("Expected a dense array")
+		if (Reflect.ownKeys(value).length !== Num.increment(value.length))
+			throw new TypeError("Expected a dense array")
 		const children: number[] = []
-		for (let i = 0; i < value.length; i++) {
+		for (let i = 0; i < value.length; i = Num.increment(i)) {
 			field(value, String(i))
 			children.push(stateId(Arr.getUnsafe(value, i)))
 		}

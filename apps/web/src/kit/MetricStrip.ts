@@ -17,7 +17,7 @@ import { Skeleton } from "@maple/views/kit/Skeleton"
 import { HStack } from "@maple/views/kit/Stack"
 import { ToggleGroup } from "@maple/views/kit/ToggleGroup"
 import { Typography } from "@maple/views/kit/Typography"
-import { Array as Arr, Option } from "effect"
+import { Number as Num, Array as Arr, Option } from "effect"
 import type { ToolMetric, ToolPercentile, ToolSeriesPoint, ToolTotals } from "./tools/model"
 import { StatRailItem } from "./StatRail"
 
@@ -115,7 +115,9 @@ export const MetricStrip = <M>(h: Html.H<M>, options: MetricStripOptions<M>) => 
 	const { totals, previous, series, percentile } = options
 	const tile = (key: Exclude<ToolMetric, "duration">, eyebrow: string) => {
 		const share =
-			key === "sessions" && options.allSessions > 0 ? totals.sessions / options.allSessions : undefined
+			key === "sessions" && options.allSessions > 0
+				? Num.divideUnsafe(totals.sessions, options.allSessions)
+				: undefined
 		return SelectableTile(h, {
 			eyebrow,
 			value: formatToolMetric(metricValue(totals, key, percentile), key),

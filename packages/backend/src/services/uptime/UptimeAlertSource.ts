@@ -14,7 +14,7 @@ import {
 	probeStaleAfterMs,
 	type UptimeMonitorConfig,
 } from "@maple/domain/uptime"
-import { Context, Effect, Layer, Option, Array as Arr } from "effect"
+import { Number as Num, Context, Effect, Layer, Option, Array as Arr } from "effect"
 import { Database } from "@maple/backend/platform/DatabaseLive"
 import { makeDbExecute } from "@maple/backend/platform/db-execute"
 import { UPTIME_OBSERVED_VALUE } from "@maple/backend/services/alerts/AlertRuleModel"
@@ -84,7 +84,11 @@ export const isHeartbeatOverdue = (monitor: HeartbeatWatch, nowMs: number): bool
 	if (monitor.status !== "up" && monitor.status !== "pending") return false
 	const waitingSince =
 		monitor.status === "pending"
-			? Math.max(monitor.lastPingAt ?? 0, monitor.statusChangedAt ?? 0, monitor.createdAt)
+			? Num.ReducerMax.combineAll([
+					monitor.lastPingAt ?? 0,
+					monitor.statusChangedAt ?? 0,
+					monitor.createdAt,
+				])
 			: (monitor.lastPingAt ?? monitor.createdAt)
 	return Option.exists(heartbeatDeadline(monitor.config, waitingSince), (deadline) => nowMs > deadline)
 }
@@ -111,9 +115,9 @@ export const isProbeStale = (monitor: ProbeWatch, nowMs: number): boolean => {
 	const lastCheckAt = monitor.lastCheckJson?.at ?? 0
 	const waitingSince =
 		monitor.status === "pending"
-			? Math.max(lastCheckAt, monitor.statusChangedAt ?? 0, monitor.createdAt)
-			: Math.max(lastCheckAt, monitor.createdAt)
-	return nowMs - waitingSince > probeStaleAfterMs(monitor.intervalSeconds)
+			? Num.ReducerMax.combineAll([lastCheckAt, monitor.statusChangedAt ?? 0, monitor.createdAt])
+			: Num.ReducerMax.combine(lastCheckAt, monitor.createdAt)
+	return Num.subtract(nowMs, waitingSince) > probeStaleAfterMs(monitor.intervalSeconds)
 }
 
 export interface UptimeAlertSourceApi {

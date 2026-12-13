@@ -23,7 +23,7 @@ import { Typography } from "@maple/views/kit/Typography"
 import { emptyFrameClass } from "@maple/views/kit/empty.helpers"
 import type { IconName } from "@maple/views/kit/icon.helpers"
 import { typographyClass } from "@maple/views/kit/typography.helpers"
-import { Array as Arr } from "effect"
+import { Number as Num, Array as Arr } from "effect"
 import { LinkTabStrip } from "../../../kit/LinkTabStrip"
 import { PanelToolbar } from "../../../kit/PanelToolbar"
 import { StatRail, StatRailItem } from "../../../kit/StatRail"
@@ -160,7 +160,7 @@ const Muted = (h: H, text: string) => Typography(h, { size: "xs", tone: "muted",
 /** What speaks for a control: its open findings, the checks it passed, and the setup behind it. */
 const Evidence = (h: H, control: ComplianceControlResult) => {
 	if (control.status === "not_covered") return [Muted(h, "Needs evidence from outside Maple")]
-	const more = control.failingCount - control.failing.length
+	const more = Num.subtract(control.failingCount, control.failing.length)
 	return [
 		...(control.status === "unknown"
 			? [Muted(h, `Not read this time: ${readSourcesLabel(control.unavailable)}`)]

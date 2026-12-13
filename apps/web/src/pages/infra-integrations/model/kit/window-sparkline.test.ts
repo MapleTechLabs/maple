@@ -1,12 +1,12 @@
 import { describe, expect, test } from "vitest"
 import { sparkSegments } from "./window-sparkline"
-import { Array as Arr } from "effect"
+import { DateTime, Array as Arr } from "effect"
 
 const MINUTE = 60_000
 const start = Date.parse("2026-10-21T17:00:00Z")
 // A 6 hour window at 5 minute buckets.
 const window = { startMs: start, endMs: start + 360 * MINUTE, bucketMs: 5 * MINUTE }
-const at = (minutes: number) => new Date(start + minutes * MINUTE).toISOString()
+const at = (minutes: number) => DateTime.formatIso(DateTime.makeUnsafe(start + minutes * MINUTE))
 
 describe("sparkSegments", () => {
 	test("places points by timestamp across the window, so recent data sits at the right end", () => {

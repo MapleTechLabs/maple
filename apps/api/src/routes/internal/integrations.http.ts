@@ -60,7 +60,7 @@ import {
 	VercelDisconnectResponse,
 } from "@maple/domain/http"
 import { EdgeCacheService } from "@maple/cache"
-import { Effect, Option, Schema, Array as Arr, Record as Rec, String as Str } from "effect"
+import { Number as Num, Effect, Option, Schema, Array as Arr, Record as Rec, String as Str } from "effect"
 import { Env } from "@maple/backend/platform/Env"
 import { graphqlQuery } from "@maple/backend/services/integrations/CloudflareApi"
 import { CloudflareAnalyticsService } from "@maple/backend/services/integrations/CloudflareAnalyticsService"
@@ -435,7 +435,10 @@ export const HttpIntegrationsLive = HttpApiBuilder.group(MapleInternalApi, "inte
 								message: "endTime must be after startTime",
 							})
 						}
-						const limit = Math.min(Math.max(Math.floor(payload.limit ?? 15), 1), 50)
+						const limit = Num.ReducerMin.combine(
+							Num.ReducerMax.combine(Math.floor(payload.limit ?? 15), 1),
+							50,
+						)
 						// Cloudflare applies these before ranking, which is the whole point: the live
 						// lookup can reach keys the stored per-window top-N folded into "other".
 						const filter = {
@@ -458,8 +461,14 @@ export const HttpIntegrationsLive = HttpApiBuilder.group(MapleInternalApi, "inte
 						// the end (with a one-minute floor on the width): flooring both would collapse
 						// a sub-minute window to zero width and cache the resulting empty result.
 						const MINUTE = 60_000
-						const startMs = Math.floor(payload.startTime / MINUTE) * MINUTE
-						const endMs = Math.max(Math.ceil(payload.endTime / MINUTE) * MINUTE, startMs + MINUTE)
+						const startMs = Num.multiply(
+							Math.floor(Num.divideUnsafe(payload.startTime, MINUTE)),
+							MINUTE,
+						)
+						const endMs = Num.ReducerMax.combine(
+							Num.multiply(Math.ceil(Num.divideUnsafe(payload.endTime, MINUTE)), MINUTE),
+							Num.sum(startMs, MINUTE),
+						)
 						const compute = Effect.gen(function* () {
 							// The zone's state row also names the account that owns it, so the token
 							// is minted for the right connection when several accounts are connected.
@@ -538,14 +547,20 @@ export const HttpIntegrationsLive = HttpApiBuilder.group(MapleInternalApi, "inte
 							for (const group of zone?.top ?? []) {
 								const key = keyOf(group)
 								const entry = byKey.get(key) ?? { requests: 0, bytes: 0, errors5xx: 0 }
-								entry.requests += abrCount(group.count, group.avg?.sampleInterval)
-								entry.bytes += group.sum?.edgeResponseBytes ?? 0
+								entry.requests = Num.sum(
+									entry.requests,
+									abrCount(group.count, group.avg?.sampleInterval),
+								)
+								entry.bytes = Num.sum(entry.bytes, group.sum?.edgeResponseBytes ?? 0)
 								byKey.set(key, entry)
 							}
 							for (const group of zone?.errors ?? []) {
 								const key = keyOf(group)
 								const entry = byKey.get(key) ?? { requests: 0, bytes: 0, errors5xx: 0 }
-								entry.errors5xx += abrCount(group.count, group.avg?.sampleInterval)
+								entry.errors5xx = Num.sum(
+									entry.errors5xx,
+									abrCount(group.count, group.avg?.sampleInterval),
+								)
 								byKey.set(key, entry)
 							}
 							const rows = Arr.map(
@@ -558,7 +573,7 @@ export const HttpIntegrationsLive = HttpApiBuilder.group(MapleInternalApi, "inte
 										errors5xx: entry.errors5xx,
 									}),
 							)
-								.sort((a, b) => b.requests - a.requests)
+								.sort((a, b) => Num.subtract(b.requests, a.requests))
 								.slice(0, limit)
 							return new CloudflareTopTrafficResponse({ rows, unavailableReason: null })
 						})

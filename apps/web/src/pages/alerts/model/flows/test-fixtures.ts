@@ -6,7 +6,7 @@ import type {
 	V2AlertFlowRun,
 	V2EscalationChain,
 } from "@maple/domain/http/v2"
-import { Array as Arr, Schema, String as Str } from "effect"
+import { Number as Num, Array as Arr, Schema, String as Str } from "effect"
 import { destinationRow, INCIDENT_ID, ruleId, ruleRow } from "../../../../kit/alert-test-rows"
 import { chainOf, chainUuid } from "../shared/escalation-test-fixtures"
 import type { StatusPageTarget } from "./data"
@@ -190,7 +190,7 @@ export const FLOWS: ReadonlyArray<V2AlertFlow> = [
 ]
 
 const at = (minute: number, second = 0) =>
-	`2026-12-01T09:${Str.padStart(2, "0")(String(2 + minute))}:${Str.padStart(2, "0")(String(second))}.000Z`
+	`2026-12-01T09:${Str.padStart(2, "0")(String(Num.sum(2, minute)))}:${Str.padStart(2, "0")(String(second))}.000Z`
 
 export const RUN: V2AlertFlowRun = {
 	id: Schema.decodeSync(AlertFlowRunId)("0199a021-0000-7000-8000-000000000001"),

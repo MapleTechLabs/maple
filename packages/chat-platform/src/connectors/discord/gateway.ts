@@ -15,7 +15,7 @@
  * IDENTIFY/RESUME handshake, the jittered first heartbeat, the zombie-connection
  * rule, `resume_gateway_url`, and the close-code table.
  */
-import { Option, Schema, String as Str } from "effect"
+import { Number as Num, Option, Schema, String as Str } from "effect"
 import type { ConnectorConfig, SocketDirective, SocketIngressDefinition, SocketStep } from "../../ingress.ts"
 import { BOT_TOKEN_CONFIG } from "./api.ts"
 import { mapDispatch } from "./gateway-events.ts"
@@ -131,7 +131,7 @@ const connectUrl = (state: GatewayState): string =>
  */
 const onOpen = (state: GatewayState, now: number): SocketStep<GatewayState> => ({
 	state: { ...state, awaitingAck: false, heartbeatIntervalMs: undefined },
-	heartbeatAt: now + HELLO_TIMEOUT_MS,
+	heartbeatAt: Num.sum(now, HELLO_TIMEOUT_MS),
 })
 
 /**
@@ -158,7 +158,7 @@ const onHello = (
 	return {
 		state: { ...next, heartbeatIntervalMs: interval, awaitingAck: false },
 		send: [resuming ? resumeFrame(state, config) : identifyFrame(config)],
-		heartbeatAt: now + Math.floor(interval / 2),
+		heartbeatAt: Num.sum(now, Math.floor(Num.divideUnsafe(interval, 2))),
 	}
 }
 
@@ -207,7 +207,7 @@ const onFrame = (
 			return {
 				state: { ...current, awaitingAck: true },
 				send: [heartbeatFrame(current)],
-				heartbeatAt: now + (current.heartbeatIntervalMs ?? HELLO_TIMEOUT_MS),
+				heartbeatAt: Num.sum(now, current.heartbeatIntervalMs ?? HELLO_TIMEOUT_MS),
 			}
 		// Reconnect and RESUME. The session is kept, so `connectUrl` returns the
 		// resume host.
@@ -271,7 +271,7 @@ const heartbeat = (state: GatewayState, now: number): SocketStep<GatewayState> =
 	return {
 		state: { ...state, awaitingAck: true },
 		send: [heartbeatFrame(state)],
-		heartbeatAt: now + interval,
+		heartbeatAt: Num.sum(now, interval),
 	}
 }
 

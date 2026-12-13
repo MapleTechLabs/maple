@@ -4,22 +4,23 @@
  */
 import type { GcpCloudSqlSettings } from "@maple/domain/http"
 import type { GcpSqlInstanceData } from "./api"
-import { Option, Predicate, Array as Arr, String as Str } from "effect"
+import { Number as Num, Option, Predicate, Array as Arr, String as Str } from "effect"
 
 /** Memory and vCPUs of a tier, for the tiers whose name says so. Shared-core tiers have no whole vCPU. */
 const tierSize = (tier: string): { readonly cpus: number | null; readonly memoryGb: number } | undefined => {
 	if (tier === "db-f1-micro") return { cpus: null, memoryGb: 0.6 }
 	if (tier === "db-g1-small") return { cpus: null, memoryGb: 1.7 }
 	const custom = /^db-custom-(\d+)-(\d+)$/.exec(tier)
-	if (custom) return { cpus: Number(custom[1]), memoryGb: Number(custom[2]) / 1024 }
+	if (custom) return { cpus: Number(custom[1]), memoryGb: Num.divideUnsafe(Number(custom[2]), 1024) }
 	const n1 = /^db-n1-(standard|highmem)-(\d+)$/.exec(tier)
 	if (n1) {
 		const cpus = Number(n1[2])
-		return { cpus, memoryGb: cpus * (n1[1] === "standard" ? 3.75 : 6.5) }
+		return { cpus, memoryGb: Num.multiply(cpus, n1[1] === "standard" ? 3.75 : 6.5) }
 	}
 	// Enterprise Plus: 8 GB per vCPU.
 	const performance = /^db-perf-optimized-N-(\d+)$/.exec(tier)
-	if (performance) return { cpus: Number(performance[1]), memoryGb: Number(performance[1]) * 8 }
+	if (performance)
+		return { cpus: Number(performance[1]), memoryGb: Num.multiply(Number(performance[1]), 8) }
 	return undefined
 }
 
@@ -68,7 +69,7 @@ export const gcpSqlSettings = (
 			),
 		)
 		// A replica takes its primary's default when the primary is larger.
-		const memoryGb = Math.max(
+		const memoryGb = Num.ReducerMax.combine(
 			size?.memoryGb ?? Number.NEGATIVE_INFINITY,
 			memoryOf.get(data.masterInstanceName ?? "") ?? Number.NEGATIVE_INFINITY,
 		)

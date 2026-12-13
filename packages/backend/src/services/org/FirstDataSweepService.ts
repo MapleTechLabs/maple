@@ -1,7 +1,18 @@
 import * as PG from "@maple-dev/effect-orm/postgres"
 import { OrgIngestKeys, OrgOnboardingState } from "@maple/db/tables"
 import { OnboardingPersistenceError, type OrgId } from "@maple/domain/http"
-import { Array as Arr, Clock, Context, Duration, Effect, Layer, Option, Order, String as Str } from "effect"
+import {
+	Number as Num,
+	Array as Arr,
+	Clock,
+	Context,
+	Duration,
+	Effect,
+	Layer,
+	Option,
+	Order,
+	String as Str,
+} from "effect"
 import { Database } from "@maple/backend/platform/DatabaseLive"
 import { makeDbExecute } from "@maple/backend/platform/db-execute"
 import { ALERTING_SYSTEM_USER_ID, systemTenant } from "@maple/backend/services/auth/system-tenant"
@@ -32,16 +43,21 @@ const HOUR_MS = 3_600_000
 
 /** Spreads late probes across the hours instead of all orgs landing on the same tick. */
 const orgSlot = (orgId: string): number =>
-	Arr.reduce(
-		Str.split("")(orgId),
-		0,
-		(hash, char) => (hash * 31 + Option.getOrElse(Str.charCodeAt(char, 0), () => 0)) % LATE_EVERY_TICKS,
+	Arr.reduce(Str.split("")(orgId), 0, (hash, char) =>
+		Num.remainder(
+			Num.sum(
+				Num.multiply(hash, 31),
+				Option.getOrElse(Str.charCodeAt(char, 0), () => 0),
+			),
+			LATE_EVERY_TICKS,
+		),
 	)
 
 /** Whether an org first seen at `sinceMs` is probed on the tick at `nowMs`. */
 export const isProbeDue = (orgId: string, sinceMs: number, nowMs: number): boolean =>
-	nowMs - sinceMs < Duration.toMillis(EAGER_AGE) ||
-	(Math.floor(nowMs / HOUR_MS) + orgSlot(orgId)) % LATE_EVERY_TICKS === 0
+	Num.subtract(nowMs, sinceMs) < Duration.toMillis(EAGER_AGE) ||
+	Num.remainder(Num.sum(Math.floor(Num.divideUnsafe(nowMs, HOUR_MS)), orgSlot(orgId)), LATE_EVERY_TICKS) ===
+		0
 
 interface Candidate {
 	readonly orgId: OrgId
@@ -170,7 +186,7 @@ export class FirstDataSweepService extends Context.Service<FirstDataSweepService
 			const runTick = Effect.fn("FirstDataSweepService.runTick")(function* () {
 				const now = yield* Clock.currentTimeMillis
 				const candidates = yield* findCandidates(
-					now - Duration.toMillis(FIRST_DATA_SWEEP_WINDOW),
+					Num.subtract(now, Duration.toMillis(FIRST_DATA_SWEEP_WINDOW)),
 					now,
 				)
 				// One org's failure must not stop the rest; the next tick probes it again.

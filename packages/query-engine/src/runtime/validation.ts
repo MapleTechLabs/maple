@@ -15,7 +15,7 @@ import {
 	MAX_UNFILTERED_BREAKDOWN_RANGE_SECONDS,
 	formatRangeSeconds,
 } from "@maple/query-client"
-import { Array as Arr, Effect, Result, String as Str } from "effect"
+import { Number as Num, Array as Arr, Effect, Result, String as Str } from "effect"
 import { computeBucketSeconds, parseWarehouseDateTime } from "../datetime"
 import type { AlertEvaluateRequest, TimeRangeBounds } from "./ports"
 
@@ -43,7 +43,7 @@ export const validateTimeRange = Effect.fn("QueryEngineService.validateTimeRange
 		})
 	}
 
-	const rangeSeconds = (endMs - startMs) / 1000
+	const rangeSeconds = Num.divideUnsafe(Num.subtract(endMs, startMs), 1000)
 	if (rangeSeconds > maxRangeSeconds) {
 		return yield* new QueryEngineValidationError({
 			message: "Time range too large",
@@ -114,8 +114,10 @@ const validateMetricsAttributeFilters = Effect.fn("QueryEngineService.validateMe
 				],
 			})
 		}
-		const keyCount =
-			(wantsAttribute ? attributeKeys.length : 0) + (wantsResourceAttribute ? resourceKeys.length : 0)
+		const keyCount = Num.sum(
+			wantsAttribute ? attributeKeys.length : 0,
+			wantsResourceAttribute ? resourceKeys.length : 0,
+		)
 		if (keyCount > MAX_METRICS_GROUP_BY_KEYS) {
 			return yield* new QueryEngineValidationError({
 				message: "Invalid metrics attribute grouping",
@@ -192,7 +194,7 @@ const validatePointBudget = Effect.fn("QueryEngineService.validatePointBudget")(
 ): Effect.fn.Return<void, QueryEngineValidationError> {
 	if (request.query.kind === "timeseries") {
 		const bucketSeconds = request.query.bucketSeconds ?? computeBucketSeconds(range.startMs, range.endMs)
-		const pointCount = Math.ceil(range.rangeSeconds / bucketSeconds)
+		const pointCount = Math.ceil(Num.divideUnsafe(range.rangeSeconds, bucketSeconds))
 		if (pointCount <= MAX_TIMESERIES_POINTS) return
 
 		return yield* new QueryEngineValidationError({
@@ -208,10 +210,15 @@ const validatePointBudget = Effect.fn("QueryEngineService.validatePointBudget")(
 		const metricCount = new Set(request.query.metricNames).size
 		if (metricCount === 0) return
 		const bucketSeconds = request.query.bucketSeconds ?? computeBucketSeconds(range.startMs, range.endMs)
-		const bucketMs = bucketSeconds * 1000
+		const bucketMs = Num.multiply(bucketSeconds, 1000)
 		// Match ClickHouse's inclusive [startTime, endTime] bounds + aligned `toStartOfInterval` buckets.
-		const bucketsPerMetric = Math.floor(range.endMs / bucketMs) - Math.floor(range.startMs / bucketMs) + 1
-		const totalPoints = metricCount * bucketsPerMetric
+		const bucketsPerMetric = Num.increment(
+			Num.subtract(
+				Math.floor(Num.divideUnsafe(range.endMs, bucketMs)),
+				Math.floor(Num.divideUnsafe(range.startMs, bucketMs)),
+			),
+		)
+		const totalPoints = Num.multiply(metricCount, bucketsPerMetric)
 		if (bucketsPerMetric <= MAX_TIMESERIES_POINTS && totalPoints <= MAX_SPARKLINES_POINTS) return
 
 		return yield* new QueryEngineValidationError({
@@ -375,7 +382,7 @@ const executeRangeCeiling = (query: QuerySpec): number =>
 	query.kind === "timeseries" || (query.kind === "facets" && query.source === "services")
 		? MAX_TIMESERIES_RANGE_SECONDS
 		: query.kind === "breakdown" && query.source === "product_events"
-			? Math.max(MAX_QUERY_RANGE_SECONDS, maxBreakdownRangeSeconds(query.source))
+			? Num.ReducerMax.combine(MAX_QUERY_RANGE_SECONDS, maxBreakdownRangeSeconds(query.source))
 			: MAX_QUERY_RANGE_SECONDS
 
 const validateSpec = Effect.fnUntraced(function* (query: QuerySpec) {

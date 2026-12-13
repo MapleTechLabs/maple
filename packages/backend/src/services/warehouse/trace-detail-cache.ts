@@ -1,3 +1,4 @@
+import * as Num from "effect/Number"
 import { parseWarehouseDateTime } from "@maple/query-engine"
 
 // Trace spans are immutable once a trace has finished — only recently-ended
@@ -8,11 +9,13 @@ import { parseWarehouseDateTime } from "@maple/query-engine"
 const TRACE_TTL_SETTLED_SECONDS = 600
 const TRACE_TTL_LIVE_SECONDS = 15
 const TRACE_TTL_UNKNOWN_SECONDS = 60
-const TRACE_SETTLED_AFTER_MS = 15 * 60_000
+const TRACE_SETTLED_AFTER_MS = Num.multiply(15, 60_000)
 
 export const traceCacheTtlSeconds = (endTime: string | undefined, nowMs: number): number => {
 	if (endTime == null) return TRACE_TTL_UNKNOWN_SECONDS
 	const endMs = parseWarehouseDateTime(endTime)
 	if (Number.isNaN(endMs)) return TRACE_TTL_LIVE_SECONDS
-	return nowMs - endMs > TRACE_SETTLED_AFTER_MS ? TRACE_TTL_SETTLED_SECONDS : TRACE_TTL_LIVE_SECONDS
+	return Num.subtract(nowMs, endMs) > TRACE_SETTLED_AFTER_MS
+		? TRACE_TTL_SETTLED_SECONDS
+		: TRACE_TTL_LIVE_SECONDS
 }

@@ -1,5 +1,5 @@
 import { PROFILE_SPAN_IDS_MAX } from "@maple/domain/profiles"
-import { Array as Arr } from "effect"
+import { Number as Num, Array as Arr } from "effect"
 import * as Tabs from "../../kit/tabs.helpers"
 import type { SpanNodeData } from "../trace-data"
 
@@ -17,7 +17,7 @@ export const tabsOver = (tabs: Tabs.Model, shown: ReadonlyArray<string>): Tabs.M
 		...tabs,
 		values: shown,
 		selected,
-		highlightedIndex: kept >= 0 ? kept : Math.max(0, shown.indexOf(selected)),
+		highlightedIndex: kept >= 0 ? kept : Num.ReducerMax.combine(0, shown.indexOf(selected)),
 	}
 }
 
@@ -40,7 +40,7 @@ export const subtreeIsCut = (span: SpanNodeData): boolean => {
 	let count = 0
 	let level: ReadonlyArray<SpanNodeData> = [span]
 	while (level.length > 0) {
-		count += level.length
+		count = Num.sum(count, level.length)
 		if (count > PROFILE_SPAN_CAP) return true
 		level = Arr.flatMap(level, (node) => node.children)
 	}

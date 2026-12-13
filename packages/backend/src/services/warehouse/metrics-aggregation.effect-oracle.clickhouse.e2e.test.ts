@@ -9,6 +9,8 @@ import * as Policy from "@maple/domain/policy"
 
 import { assert, describe, layer } from "@effect/vitest"
 import {
+	DateTime,
+	Number as Num,
 	Arbitrary,
 	Array as Arr,
 	Context,
@@ -46,7 +48,7 @@ import {
 	type ObservedSeries,
 } from "./metrics-aggregation.oracle-checks"
 
-const WORLD_SEED = Number(process.env.METRICS_FUZZ_SEED || Date.now() % 2 ** 31)
+const WORLD_SEED = Number(process.env.METRICS_FUZZ_SEED || DateTime.nowUnsafe().epochMilliseconds % 2 ** 31)
 
 const tenant: TenantContext = {
 	orgId: Schema.decodeSync(OrgId)("org_metrics_fuzz"),
@@ -63,11 +65,15 @@ const WEEK_MS = 7 * 24 * 60 * MINUTE_MS
 // line so edge buckets are partial. Only the week comes from the clock (the tables' TTL keeps
 // rows near now); a week is whole grid steps, so a replayed seed sees the same buckets.
 const WINDOW_START_MS =
-	Math.floor(Date.now() / WEEK_MS) * WEEK_MS - WEEK_MS + (WORLD_SEED % 96) * GRID_MS + 17_000
+	Math.floor(DateTime.nowUnsafe().epochMilliseconds / WEEK_MS) * WEEK_MS -
+	WEEK_MS +
+	(WORLD_SEED % 96) * GRID_MS +
+	17_000
 const WINDOW_MS = 90 * MINUTE_MS
 
-const chDateTime = (ms: number): string => Str.slice(0, 19)(Str.replace("T", " ")(new Date(ms).toISOString()))
-const iso = (ms: number): string => new Date(ms).toISOString()
+const chDateTime = (ms: number): string =>
+	Str.slice(0, 19)(Str.replace("T", " ")(DateTime.formatIso(DateTime.makeUnsafe(ms))))
+const iso = (ms: number): string => DateTime.formatIso(DateTime.makeUnsafe(ms))
 const quote = (value: string): string => `'${Str.replace(/[\\']/g, "\\$&")(value)}'`
 
 interface Point {
@@ -115,7 +121,7 @@ const buildWorld = (seed: number, kind: "gauge" | "counter"): World => {
 		let total = Math.floor(rand() * 1000)
 		for (let ms = firstMs; ms < lastMs; ms += intervalMs) {
 			if (kind === "gauge") {
-				points.push({ ms, startMs, value: Math.round((rand() * 200 - 50) * 100) / 100 })
+				points.push({ ms, startMs, value: Num.round((rand() * 200 - 50) * 100, 0) / 100 })
 				continue
 			}
 			const reset = rand() < 0.01
@@ -197,9 +203,9 @@ const combine = (values: ReadonlyArray<number>, space: MetricsSpaceAggregation):
 		case "avg":
 			return total(values) / values.length
 		case "min":
-			return Math.min(...values)
+			return Num.ReducerMin.combineAll(values)
 		case "max":
-			return Math.max(...values)
+			return Num.ReducerMax.combineAll(values)
 		case "count":
 			return values.length
 	}
@@ -213,9 +219,9 @@ const reduceInTime = (points: ReadonlyArray<Point>, metric: MetricsMetric): numb
 		case "sum":
 			return total(values)
 		case "min":
-			return Math.min(...values)
+			return Num.ReducerMin.combineAll(values)
 		case "max":
-			return Math.max(...values)
+			return Num.ReducerMax.combineAll(values)
 		case "count":
 			return values.length
 		default:
@@ -277,7 +283,9 @@ const referenceSeries = (world: World, q: MetricsQuery): ExpectedSeries => {
 	const out = new Map<number, Map<string, number>>()
 	for (const [bucket, groups] of cells) {
 		const covered =
-			(Math.min(bucket + bucketMs, Math.floor(endMs / 1000) * 1000) - Math.max(bucket, startMs)) / 1000
+			(Num.ReducerMin.combine(bucket + bucketMs, Math.floor(endMs / 1000) * 1000) -
+				Num.ReducerMax.combine(bucket, startMs)) /
+			1000
 		const row = new Map<string, number>()
 		for (const [group, values] of groups) {
 			const combined = combine(values, space)
@@ -293,7 +301,8 @@ const referenceSeries = (world: World, q: MetricsQuery): ExpectedSeries => {
 	if (q.seriesLimit !== null && grouped) {
 		const peaks = new Map<string, number>()
 		for (const row of out.values())
-			for (const [group, value] of row) peaks.set(group, Math.max(peaks.get(group) ?? -Infinity, value))
+			for (const [group, value] of row)
+				peaks.set(group, Num.ReducerMax.combine(peaks.get(group) ?? -Infinity, value))
 		const kept = new Set(
 			Arr.map(
 				[...peaks]

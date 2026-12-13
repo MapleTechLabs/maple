@@ -1,4 +1,5 @@
 /** The Tools tab's states, as answers both page versions are drawn from (the lab's synthetic week). */
+import * as Num from "effect/Number"
 import type { SignalPresences } from "@maple/views/data/signal-presence"
 import {
 	buildToolAnalyticsFixture,
@@ -47,7 +48,7 @@ export const TOOLS_FACETS = { vendors: [], agents: [], tools: [], ...toolFixture
 
 /** No tool calls in the window, and a week since the last trace. */
 export const NO_TRACES: SignalPresences = {
-	traces: { status: "present", lastSeenMs: TOOLS_NOW - 7 * 86_400_000 },
+	traces: { status: "present", lastSeenMs: Num.subtract(TOOLS_NOW, Num.multiply(7, 86_400_000)) },
 }
 
 export type ToolsAnswers = Readonly<{

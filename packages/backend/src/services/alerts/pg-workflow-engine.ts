@@ -34,6 +34,7 @@ import {
 	type OrgId,
 } from "@maple/domain/http"
 import {
+	Number as Num,
 	Array as Arr,
 	Cause,
 	Context,
@@ -208,7 +209,7 @@ export const nodeIdFromClockName = (clockName: string): string | null => {
 	const parts = Str.split(stripped, ":")
 	const offset = parts[0] === "lifecycle" ? 2 : 0
 	const kind = parts[offset]
-	const nodeId = parts[offset + 1]
+	const nodeId = parts[Num.increment(offset)]
 	if (
 		nodeId !== undefined &&
 		nodeId.length > 0 &&
@@ -654,7 +655,7 @@ export const runClaimedWorkflow = <
 			let earliestPendingWakeMs: number | null = null
 			const notePendingWake = (ms: number) => {
 				earliestPendingWakeMs =
-					earliestPendingWakeMs === null ? ms : Math.min(earliestPendingWakeMs, ms)
+					earliestPendingWakeMs === null ? ms : Num.ReducerMin.combine(earliestPendingWakeMs, ms)
 			}
 
 			const lockRunRow = (db: MapleDb) =>
@@ -1136,7 +1137,7 @@ export const runClaimedWorkflow = <
 						}
 						return
 					}
-					const deliverAt = decideAt + Math.ceil(Duration.toMillis(clock.duration))
+					const deliverAt = Num.sum(decideAt, Math.ceil(Duration.toMillis(clock.duration)))
 					const nodeId = nodeIdFromClockName(clock.name)
 					const ok = yield* dieOnEngineFailure(
 						dbExecute((db) =>
@@ -1232,7 +1233,7 @@ export const runClaimedWorkflow = <
 												$.id.eq(runId),
 												$.attempt.eq(attempt),
 												$.status.in_("running", "incident_open"),
-												$.claimedAt.gte(nowMs - PG_WORKFLOW_LEASE_MS),
+												$.claimedAt.gte(Num.subtract(nowMs, PG_WORKFLOW_LEASE_MS)),
 											])
 											.returning("id"),
 									),

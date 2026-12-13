@@ -1,6 +1,6 @@
 import { assert, describe, it } from "@effect/vitest"
 import { AlertIncidentEventDocument, AlertIncidentEventId, AlertIncidentId, UserId } from "@maple/domain/http"
-import { Schema, Array as Arr } from "effect"
+import { DateTime, Schema, Array as Arr } from "effect"
 import { mergePagesIntoEvents, type AlertIncidentPageEntry } from "./AlertIncidentPagesService"
 
 const INCIDENT = Schema.decodeSync(AlertIncidentId)("00000000-0000-4000-8000-000000000031")
@@ -16,7 +16,7 @@ const ack = (id: string, at: number) =>
 		actorUserId: null,
 		actorName: "Dana Kim",
 		source: "web",
-		createdAt: asIso(new Date(at).toISOString()),
+		createdAt: asIso(DateTime.formatIso(DateTime.makeUnsafe(at))),
 	})
 
 const page = (id: string, at: number): AlertIncidentPageEntry => ({
@@ -47,10 +47,10 @@ describe("mergePagesIntoEvents", () => {
 		assert.deepStrictEqual(
 			Arr.map(events, (event) => [event.type, event.createdAt]),
 			[
-				["paged", new Date(T0).toISOString()],
-				["acknowledged", new Date(T0 + 1000).toISOString()],
-				["paged", new Date(T0 + 1000).toISOString()],
-				["acknowledged", new Date(T0 + 3000).toISOString()],
+				["paged", DateTime.formatIso(DateTime.makeUnsafe(T0))],
+				["acknowledged", DateTime.formatIso(DateTime.makeUnsafe(T0 + 1000))],
+				["paged", DateTime.formatIso(DateTime.makeUnsafe(T0 + 1000))],
+				["acknowledged", DateTime.formatIso(DateTime.makeUnsafe(T0 + 3000))],
 			],
 		)
 		assert.strictEqual(events[0]?.page?.name, "Ben Brook")

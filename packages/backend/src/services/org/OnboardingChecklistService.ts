@@ -18,7 +18,7 @@ import {
 	OnboardingRewardNotClaimableError,
 } from "@maple/domain/onboarding-checklist"
 import { EdgeCacheService, sharedAcrossPartitions } from "@maple/cache"
-import { Clock, Context, Effect, Layer, Option, Array as Arr } from "effect"
+import { Number as Num, Clock, Context, Effect, Layer, Option, Array as Arr } from "effect"
 import { AlertDestinationsService } from "@maple/backend/services/alerts/AlertDestinationsService"
 import { AlertRulesService } from "@maple/backend/services/alerts/AlertRulesService"
 import { AutumnClient } from "@maple/backend/services/billing/autumn-http"
@@ -43,7 +43,7 @@ export type OnboardingChecklistReport = OnboardingChecklistEvaluation
  * enough for a slow Autumn round trip; short enough that a crashed attempt does not
  * hold the reward hostage.
  */
-export const CLAIM_LEASE_MS = 10 * 60 * 1000
+export const CLAIM_LEASE_MS = Num.multiply(Num.multiply(10, 60), 1000)
 
 export interface OnboardingClaimResult {
 	readonly report: OnboardingChecklistReport

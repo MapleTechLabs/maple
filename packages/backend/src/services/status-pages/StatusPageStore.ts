@@ -6,7 +6,18 @@ import {
 	type StatusPageOverlayEntry,
 	type StatusPagePublisherHeartbeat,
 } from "@maple/domain/status-page"
-import { Context, Effect, Layer, Option, Order, Ref, Schema, Array as Arr, String as Str } from "effect"
+import {
+	Number as Num,
+	Context,
+	Effect,
+	Layer,
+	Option,
+	Order,
+	Ref,
+	Schema,
+	Array as Arr,
+	String as Str,
+} from "effect"
 
 // Edge storage for status pages: the snapshot (KV, mirrored to R2), routes, the publisher
 // heartbeat and the break-glass entries the status Worker writes while Maple is down.
@@ -120,11 +131,11 @@ export const parseOverlayKey = (
 	if (!Str.startsWith(StatusPageKeys.overlayAll)(key)) return Option.none()
 	const rest = Str.slice(StatusPageKeys.overlayAll.length)(key)
 	return Option.flatMap(
-		Option.filter(Str.indexOf(":")(rest), (split) => split > 0 && split !== rest.length - 1),
+		Option.filter(Str.indexOf(":")(rest), (split) => split > 0 && split !== Num.decrement(rest.length)),
 		(split) =>
 			Option.map(decodePageId(Str.slice(0, split)(rest)), (pageId) => ({
 				pageId,
-				entryId: Str.slice(split + 1)(rest),
+				entryId: Str.slice(Num.increment(split))(rest),
 			})),
 	)
 }
@@ -155,7 +166,7 @@ const listFrom = (
 			const keys = [...seen, ...page.keys]
 			if (page.cursor === null) return Effect.succeed({ keys, complete: true })
 			if (pagesLeft <= 1) return Effect.succeed({ keys, complete: false })
-			return listFrom(backend, prefix, page.cursor, keys, pagesLeft - 1)
+			return listFrom(backend, prefix, page.cursor, keys, Num.decrement(pagesLeft))
 		}),
 	)
 
@@ -364,7 +375,7 @@ export class StatusPageStore extends Context.Service<StatusPageStore, StatusPage
 								Arr.filter([...map.keys()], (key) => Str.startsWith(prefix)(key)),
 								Order.String,
 							)
-							const end = offset + size
+							const end = Num.sum(offset, size)
 							return {
 								keys: matching.slice(offset, end),
 								cursor: end < matching.length ? String(end) : null,

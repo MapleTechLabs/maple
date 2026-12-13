@@ -1,4 +1,4 @@
-import { Array as Arr } from "effect"
+import { Number as Num, Array as Arr } from "effect"
 
 // Framework-free state, ids and helpers the Effect UI kit reads.
 
@@ -57,16 +57,23 @@ const LEVELS = [0, 1, 2, 3, 4] as const
 
 /** A rate's stop against the grid's best: five even steps, the best cell the last. */
 export const retentionLevel = (rate: number, max: number): RetentionLevel =>
-	rate <= 0 || max <= 0 ? 0 : (LEVELS[Math.max(0, Math.ceil((rate / max) * 5) - 1)] ?? 4)
+	rate <= 0 || max <= 0
+		? 0
+		: (LEVELS[
+				Num.ReducerMax.combine(
+					0,
+					Num.decrement(Math.ceil(Num.multiply(Num.divideUnsafe(rate, max), 5))),
+				)
+			] ?? 4)
 
 /** The best rate any cohort row holds; the summary row is their average, so it never exceeds it. */
 export const retentionMaxRate = (rows: ReadonlyArray<RetentionRow>): number =>
 	Arr.reduce(
 		Arr.flatMap(rows, (row) => row.cells),
 		0,
-		(max, cell) => (cell === null ? max : Math.max(max, cell.rate)),
+		(max, cell) => (cell === null ? max : Num.ReducerMax.combine(max, cell.rate)),
 	)
 
 /** A whole percent for a cell: `41%`, and `<1%` for a share that would round to nothing. */
 export const retentionPercent = (rate: number): string =>
-	rate <= 0 ? "0%" : rate < 0.005 ? "<1%" : `${Math.round(rate * 100)}%`
+	rate <= 0 ? "0%" : rate < 0.005 ? "<1%" : `${Num.round(Num.multiply(rate, 100), 0)}%`

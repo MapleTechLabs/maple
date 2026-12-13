@@ -11,7 +11,7 @@ import { definedFields } from "@maple/views/testing/render"
 import { AttachConnectableFlowCanvas } from "@maple/views/kit/flow/FlowCanvas"
 import { DEFAULT_GESTURES } from "@maple/views/service-map/xyflow/attach"
 import { Message as CanvasMessage } from "@maple/views/service-map/xyflow/canvas"
-import { Array as Arr, Effect } from "effect"
+import { Number as Num, Array as Arr, Effect } from "effect"
 import { ORG } from "../../../../kit/alert-test-rows"
 import { CHAINS, DESTINATIONS, FLOW, RULES, STATUS_PAGES } from "../../model/flows/test-fixtures"
 import { CloseRailSheet, LeavePage, Navigate, ShowToast } from "../../../../app-requests"
@@ -113,8 +113,14 @@ export const measuredCards = (graph: AlertFlowGraph) =>
 						id: port,
 						type: "source" as const,
 						position: "bottom" as const,
-						x: ((index + 1) * CARD_SIZE.width) / (ports.length + 1) - 5,
-						y: CARD_SIZE.height - 5,
+						x: Num.subtract(
+							Num.divideUnsafe(
+								Num.multiply(Num.increment(index), CARD_SIZE.width),
+								Num.increment(ports.length),
+							),
+							5,
+						),
+						y: Num.subtract(CARD_SIZE.height, 5),
 						width: 10,
 						height: 10,
 					})),
