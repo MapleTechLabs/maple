@@ -23,12 +23,13 @@ If you are new to the CLI, start with the [Maple Local](/docs/local-mode) walkth
 | [`maple schema …`](#maple-schema)                                                                                                                                                                | Inspect and migrate the local store's schema                                          |
 | [`maple update`](#maple-update) · [`changelog`](#maple-changelog)                                                                                                                                | Upgrade a script-installed binary, read the release notes                             |
 | [`maple services`](#maple-services) · [`diagnose`](#maple-diagnose-service-name) · [`service-map`](#maple-service-map) · [`top-ops`](#maple-top-ops-service-name)                                | Services, their health, dependencies and hottest operations                           |
-| [`maple traces`](#maple-traces) · [`trace`](#maple-trace-trace-id) · [`slow-traces`](#maple-slow-traces)                                                                                         | Search spans, inspect one trace, find the slowest                                     |
+| [`maple traces`](#maple-traces) · [`trace`](#maple-trace-trace-id) · [`span`](#maple-span-trace-id-span-id) · [`slow-traces`](#maple-slow-traces)                                                | Search spans, inspect one trace or one span, find the slowest                         |
 | [`maple errors`](#maple-errors) · [`error`](#maple-error-fingerprint-hash)                                                                                                                       | Error groups by fingerprint, and one group in detail                                  |
 | [`maple sourcemaps inject`](#maple-sourcemaps-inject-dir) · [`upload`](#maple-sourcemaps-upload-dir)                                                                                             | Add debug ids to a build, upload its source maps                                      |
 | [`maple logs`](#maple-logs) · [`log-patterns`](#maple-log-patterns) · [`log-diff`](#maple-log-diff)                                                                                              | Search logs, or cluster them into templates                                           |
 | [`maple attributes keys`](#maple-attributes-keys) · [`values`](#maple-attributes-values-key)                                                                                                     | Discover attribute keys and their values                                              |
 | [`maple metrics`](#maple-metrics) · [`metrics show`](#maple-metrics-show-metric-name) · [`metrics exemplars`](#maple-metrics-exemplars-metric-name) · [`query`](#maple-query-sql)                | List metrics, read one over time, find the traces behind its peaks, run read-only SQL |
+| [`maple tables`](#maple-tables-table) · [`freshness`](#maple-freshness)                                                                                                                          | What SQL can read, and whether each signal is still arriving                          |
 | [`maple promql`](#maple-promql-query) · [`promql metrics`](#maple-promql-metrics-filter)                                                                                                         | Run PromQL over metrics, list the names it can select                                 |
 | [`maple users`](#maple-users) · [`user`](#maple-user-user-id) · [`events`](#maple-events)                                                                                                        | Your apps' end users and product events (remote mode)                                 |
 | [`maple timeseries`](#maple-timeseries) · [`breakdown`](#maple-breakdown) · [`compare`](#maple-compare)                                                                                          | Bucketed metrics, top-N breakdowns, two windows side by side                          |
@@ -264,6 +265,18 @@ Inspect one trace: the full span tree plus correlated logs.
 - **`<trace-id>`**: the trace to inspect, 32 hex characters
 - Flags: `--since` / `--start` / `--end`. With none set, the command looks back 24 hours, then up to 30 days
 
+### `maple span <trace-id> <span-id>`
+
+Inspect one span of a trace: its name, kind, status and duration, the platform it ran on when its attributes name one, and its complete span and resource attribute maps (`maple trace` shows a trimmed set per span). In remote mode an AI agent span also carries its decoded messages and tool calls in the JSON output.
+
+- **`<trace-id>`**: the trace the span belongs to, 32 hex characters
+- **`<span-id>`**: the span to inspect, 16 hex characters (a `spanId` from `maple trace`)
+- `--timestamp`: a time near the span, such as its trace's start. The command then reads the hour around it instead of locating the trace first
+
+```bash
+maple span 4bf92f3577b34da6a3ce929d0e0e4736 00f067aa0ba902b7 --format table
+```
+
 ### `maple slow-traces`
 
 The slowest traces with duration stats. Flags: `--since` / `--start` / `--end`, `--service`, `--env`, `--limit`.
@@ -422,6 +435,25 @@ Quote the SQL in single quotes so the shell leaves `$__` alone:
 ```bash
 maple query "SELECT ServiceName, count() FROM traces GROUP BY ServiceName ORDER BY 2 DESC"   # local
 maple query 'SELECT ServiceName, count() AS spans FROM traces WHERE $__orgFilter AND $__timeFilter(Timestamp) GROUP BY ServiceName' --since 1h
+```
+
+### `maple tables [table...]`
+
+The catalog behind `maple query`: with no argument, every table with its time column; with table names (at most five), their columns, sorting key and notes on enum casing, units and how to read the raw OpenTelemetry shapes such as span events and links, exemplars and histogram buckets. Read it before writing SQL instead of guessing names. Local mode reads the catalog built into the binary; remote mode asks the workspace.
+
+```bash
+maple tables --format table
+maple tables traces logs
+```
+
+### `maple freshness`
+
+The newest received timestamp per signal (traces, logs, metrics), how far it lags behind the end of the window, and the last hour that had data. Use it before reading silence as an outage: one service gone quiet while its signals keep arriving is the service, every signal stalled at once is ingest. Timestamps in the last hour of the window are exact for logs and metrics and minute-grained for traces; older activity is hour-grained.
+
+- Flags: `--since` (default `7d`) / `--start` / `--end`. The window covers at most 30 days.
+
+```bash
+maple freshness --format table
 ```
 
 ## Users and product events

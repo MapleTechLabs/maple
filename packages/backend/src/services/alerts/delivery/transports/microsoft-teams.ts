@@ -113,6 +113,8 @@ const buildTeamsMessage = (input: RenderInput<Config>) => ({
 	],
 })
 
+// No idempotency: Teams workflow webhooks take no dedup key, so a resend after a stalled success
+// write posts a second card.
 export const microsoftTeamsTransport: HttpTransport<Config> = {
 	kind: "http",
 	type: "microsoft-teams",

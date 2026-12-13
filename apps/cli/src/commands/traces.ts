@@ -6,8 +6,8 @@ import * as f from "../lib/flags"
 import { CliNotFoundError, CliUsageError } from "../lib/errors"
 import { traceLink, withTraceLinks } from "../lib/local-links"
 import { printResult } from "../lib/output"
-import { slowTracesView, traceView, tracesView } from "../lib/views"
-import { describeWindow, resolveRangeChecked } from "../core/time"
+import { slowTracesView, spanView, traceView, tracesView } from "../lib/views"
+import { describeWindow, normalizeTimestamp, resolveRangeChecked } from "../core/time"
 import * as Ops from "../core/operations"
 import { assertKnownService } from "./services"
 
@@ -119,6 +119,35 @@ export const traces = Command.make("traces", {
 )
 
 const TRACE_ID_RE = /^[0-9a-f]{32}$/
+const SPAN_ID_RE = /^[0-9a-f]{16}$/
+
+/** A trace id as stored: lower case, 32 hex characters. */
+export const checkedTraceId = (raw: string): Effect.Effect<string, CliUsageError> => {
+	const traceId = Str.toLowerCase(Str.trim(raw))
+	return TRACE_ID_RE.test(traceId)
+		? Effect.succeed(traceId)
+		: Effect.fail(
+				new CliUsageError({
+					message: `"${raw}" is not a trace id`,
+					hint: "trace ids are 32 hex characters, e.g. 4bf92f3577b34da6a3ce929d0e0e4736",
+				}),
+			)
+}
+
+/** A span id as stored: lower case, 16 hex characters. */
+export const checkedSpanId = (raw: string): Effect.Effect<string, CliUsageError> => {
+	const spanId = Str.toLowerCase(Str.trim(raw))
+	return SPAN_ID_RE.test(spanId)
+		? Effect.succeed(spanId)
+		: Effect.fail(
+				new CliUsageError({
+					message: `"${raw}" is not a span id`,
+					hint: TRACE_ID_RE.test(spanId)
+						? "that is a trace id: pass it first, then the 16 hex character span id"
+						: "span ids are 16 hex characters, e.g. 00f067aa0ba902b7; `maple trace <trace-id>` lists them",
+				}),
+			)
+}
 
 export const trace = Command.make("trace", {
 	traceId: Argument.String("trace-id").pipe(Argument.withDescription("Trace ID: 32 hex characters")),
@@ -145,13 +174,7 @@ export const trace = Command.make("trace", {
 	]),
 	Command.withHandler(
 		Effect.fnUntraced(function* (a) {
-			const traceId = Str.toLowerCase(Str.trim(a.traceId))
-			if (!TRACE_ID_RE.test(traceId)) {
-				return yield* new CliUsageError({
-					message: `"${a.traceId}" is not a trace id`,
-					hint: "trace ids are 32 hex characters, e.g. 4bf92f3577b34da6a3ce929d0e0e4736",
-				})
-			}
+			const traceId = yield* checkedTraceId(a.traceId)
 			const explicit = Option.isSome(a.since) || Option.isSome(a.start) || Option.isSome(a.end)
 			const windowFlags = { since: Option.getOrElse(a.since, () => "24h"), start: a.start, end: a.end }
 			const range = explicit ? yield* Effect.asSome(resolveRangeChecked(windowFlags)) : Option.none()
@@ -174,6 +197,58 @@ export const trace = Command.make("trace", {
 				onSome: (base) => ({ url: traceLink(base, traceId), ...result }),
 			})
 			yield* printResult(output, traceView)
+		}),
+	),
+)
+
+export const span = Command.make("span", {
+	traceId: Argument.String("trace-id").pipe(Argument.withDescription("Trace ID: 32 hex characters")),
+	spanId: Argument.String("span-id").pipe(
+		Argument.withDescription("Span ID: 16 hex characters (the `spanId` of a `maple trace` span)"),
+	),
+	timestamp: Flag.optional(
+		Flag.String("timestamp").pipe(
+			Flag.withDescription(
+				"A time near the span, e.g. its trace's start: reads the hour around it instead of locating the trace first",
+			),
+		),
+	),
+}).pipe(
+	Command.withDescription(
+		"Inspect one span of a trace: name, status, duration and its complete span and resource attributes",
+	),
+	Command.withExamples([
+		{
+			command: "maple span 4bf92f3577b34da6a3ce929d0e0e4736 00f067aa0ba902b7",
+			description: "Every attribute of one span",
+		},
+		{
+			command:
+				"maple span 4bf92f3577b34da6a3ce929d0e0e4736 00f067aa0ba902b7 --timestamp 2026-09-25T22:00:00Z --format table",
+			description: "Skip the trace lookup with a time near the span",
+		},
+	]),
+	Command.withHandler(
+		Effect.fnUntraced(function* (a) {
+			const traceId = yield* checkedTraceId(a.traceId)
+			const spanId = yield* checkedSpanId(a.spanId)
+			const at = yield* Option.match(a.timestamp, {
+				onNone: () => Effect.succeed(Option.none<string>()),
+				onSome: (raw) => Effect.asSome(Effect.fromResult(normalizeTimestamp(raw, "--timestamp"))),
+			})
+			const result = yield* Ops.inspectSpan({ traceId, spanId, at })
+			if (!result.found) {
+				return yield* new CliNotFoundError({
+					message: `span ${spanId} not found in trace ${traceId}`,
+					hint: "list the trace's span ids with `maple trace <trace-id>`",
+				})
+			}
+			const localUiBase = yield* Ops.localUiBase
+			const output = Option.match(localUiBase, {
+				onNone: () => result,
+				onSome: (base) => ({ url: traceLink(base, traceId), ...result }),
+			})
+			yield* printResult(output, spanView)
 		}),
 	),
 )

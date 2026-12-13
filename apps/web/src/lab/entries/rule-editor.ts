@@ -33,6 +33,7 @@ const ITEMS = [
 	"raw-sql-collapsed",
 	"sql-kind",
 	"builtin-kind",
+	"split-no-data",
 	"save-blocked",
 	"touched-name",
 	"many-issues",
