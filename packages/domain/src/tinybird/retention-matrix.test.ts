@@ -199,6 +199,25 @@ describe("Tinybird retention matrix", () => {
 	})
 
 	/**
+	 * The dependency edge views read 30-day `traces` into targets that keep up to a year, and the
+	 * minute tier stamps `FirstInsertedAt`. Without the marker a changed query rebuilds the target.
+	 */
+	it("applies dependency edge view changes by ALTER, never by rebuild", () => {
+		for (const name of [
+			"service_map_db_edges_hourly_mv",
+			"service_map_db_edges_minutely_mv",
+			"service_map_db_query_shapes_hourly_mv",
+			"service_external_edges_hourly_mv",
+		]) {
+			const pipe = Option.getOrUndefined(
+				Arr.findFirst(tinybirdProjectManifest.pipes, (candidate) => candidate.name === name),
+			)
+			expect(pipe, name).toBeDefined()
+			expect(pipe?.content, name).toContain("DEPLOYMENT_METHOD alter")
+		}
+	})
+
+	/**
 	 * The error views also replay 30-day `traces` into 90-day targets, and a rebuild
 	 * recomputes FingerprintHash for every stored row, re-keying every issue. The
 	 * fingerprint fixes in #2071 sat undeployable behind this refusal.

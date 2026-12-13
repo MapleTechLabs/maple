@@ -24,6 +24,7 @@ import {
 	DB_SYSTEM_ATTR_SQL,
 } from "@maple/domain/tinybird/db-query-shape-sql"
 import {
+	EXTERNAL_TARGET_HOST_SQL,
 	EXTERNAL_TARGET_NAME_SQL,
 	EXTERNAL_TARGET_PRESENT_SQL,
 	EXTERNAL_TARGET_SYSTEM_SQL,
@@ -134,6 +135,22 @@ describe("serviceExternalEdgesSQL", () => {
 		expect(sql).toContain("service_map_edges_hourly.SourceService = 'artifacts-api'")
 	})
 
+	// A window ending 14:15 must read the 14:00 bucket: a call traced at 14:05 is in it.
+	it("bounds both presence lookups by every hour the window touches, the last one included", () => {
+		const { sql } = Effect.runSync(
+			serviceExternalEdgesSQL(
+				{ serviceName: "artifacts-api" },
+				{ ...baseParams, startTime: "2024-01-01 13:40:00", endTime: "2024-01-01 14:15:00" },
+			),
+		)
+		for (const table of ["service_address_resolutions_hourly", "service_map_edges_hourly"]) {
+			expect(sql).toContain(`${table}.Hour >= toStartOfHour(toDateTime('2024-01-01 13:40:00'))`)
+			expect(sql).toContain(
+				`${table}.Hour < toStartOfHour(addSeconds(toDateTime('2024-01-01 14:15:00'), 3599))`,
+			)
+		}
+	})
+
 	it("groups by target identity and orders by callCount desc", () => {
 		const { sql } = Effect.runSync(serviceExternalEdgesSQL({ serviceName: "artifacts-api" }, baseParams))
 		expect(sql).toContain("GROUP BY sourceService, targetType, targetSystem, targetName")
@@ -220,6 +237,18 @@ describe("serviceMapResolutionsRollupSQL", () => {
 		// Both branches must enforce the hour bound — count occurrences.
 		const matches = Arr.fromIterable(Str.matchAll(/Timestamp >= '2024-01-01 00:00:00'/g)(sql))
 		expect(matches.length).toBe(2)
+	})
+
+	// One text for both: a call named by `net.peer.name` or a URL resolves under the name it is
+	// listed under, or the external list shows it beside its service edge.
+	it("resolves the host with the SQL that names an http target", () => {
+		const { sql } = Effect.runSync(serviceMapResolutionsRollupSQL(hourParams))
+		expect(sql).toContain(`${EXTERNAL_TARGET_HOST_SQL} != ''`)
+		const hostBranches = Str.slice(
+			0,
+			Option.getOrThrow(Str.lastIndexOf(",")(EXTERNAL_TARGET_HOST_SQL)),
+		)(EXTERNAL_TARGET_HOST_SQL)
+		expect(EXTERNAL_TARGET_NAME_SQL).toContain(hostBranches)
 	})
 
 	it("groups by the resolution key tuple", () => {

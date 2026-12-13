@@ -7,7 +7,7 @@
 // own paragraph.
 
 import { finiteOrZero } from "./format"
-import { utcHourFloor } from "./query-helpers"
+import { utcHourCeil, utcHourFloor } from "./query-helpers"
 import {
 	canonicalDbSystem,
 	canonicalDbSystemSql,
@@ -1194,8 +1194,10 @@ export function serviceExternalEdgesSQL(
 	opts: ServiceExternalEdgesOpts,
 	params: { orgId: OrgId; startTime: string; endTime: string },
 ): Effect.Effect<CompiledQuery<ServiceExternalEdgesOutput>, QueryBuilderError> {
+	// Bounds of the two presence lookups below: every hour bucket the window touches, the one it
+	// ends in included. A window ending 14:15 reads the 14:00 bucket, or a short window reads none.
 	const startHour = utcHourFloor("startTime")
-	const endHour = utcHourFloor("endTime")
+	const endHour = utcHourCeil("endTime")
 
 	// Hourly branch: sealed buckets from the MV-fed table. Carries `bucket*`
 	// aliases so the outer aggregate can't collide with inner ones (same
@@ -1259,8 +1261,10 @@ export function serviceExternalEdgesSQL(
 		// a future editor shouldn't have to re-derive that to know this is safe.
 		.having(() => [CH.dynamicColumn("targetName").neq("")])
 
-	// Addresses this service was observed calling that resolve to a known
-	// internal service in the same window. `GROUP BY` is the DSL's SELECT DISTINCT.
+	// Hosts this service was observed calling that resolve to a known internal
+	// service in the same window. The rollup derives the host with the SQL that
+	// names an `http` target (`EXTERNAL_TARGET_HOST_SQL`), so the two compare equal
+	// whichever attribute carried it. `GROUP BY` is the DSL's SELECT DISTINCT.
 	const internalResolutions = from(Datasources.serviceAddressResolutionsHourly)
 		.select(($) => ({ ParentServerAddress: $.ParentServerAddress }))
 		.where(($) => [
@@ -1275,7 +1279,7 @@ export function serviceExternalEdgesSQL(
 
 	// Services this one has a traced edge to in the window. `peer.service` is meant to hold the
 	// callee's `service.name`, so a target with such a name is that service, already under
-	// "Services". Same loose hour bounds as the address lookup above: a presence check.
+	// "Services". Same hour bounds as the address lookup above: a presence check.
 	const tracedCallees = from(Datasources.serviceMapEdgesHourly)
 		.select(($) => ({ TargetService: $.TargetService }))
 		.where(($) => [
@@ -1291,8 +1295,9 @@ export function serviceExternalEdgesSQL(
 	// resolves to a known internal service in the same window, by address or by
 	// name: those already appear under "Services" via `serviceDependenciesSQL`.
 	// A matched server span is the strongest signal a call has. Messaging and RPC
-	// pass through unchanged (a queue or RPC service is never the same identity
-	// as an internal service name).
+	// pass through unchanged. For RPC that is a known gap, not a rule: an internal
+	// gRPC call with a traced callee lists `rpc shop.Cart` beside the service edge,
+	// since the rollup row carries neither the host nor a matched-callee marker.
 	//
 	// The outer query carries no `OrgId` predicate: its scope is derived from
 	// both union branches being scoped. The anti-join subquery contributes
