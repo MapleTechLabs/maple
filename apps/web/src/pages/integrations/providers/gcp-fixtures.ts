@@ -2,7 +2,7 @@
 // @effect-diagnostics experimentalApiUsage:off
 /** Google Cloud's card on fixture data, for its parity and behaviour tests and the lab. */
 import * as Policy from "@maple/domain/policy"
-import { Effect, Layer } from "effect"
+import { Number as Num, Effect, Layer } from "effect"
 import { resolveWindow } from "../../../data/time-range"
 import { Navigate, ShowToast } from "../../../app-requests"
 import { GcpStatus } from "../../../queries/integrations"
@@ -70,7 +70,7 @@ export const gcpLayer = (c: GcpCase) =>
 	)
 
 const connectorOf = (c: GcpCase, n: number | undefined) =>
-	c.status !== undefined && "ok" in c.status ? c.status.ok.connectors[(n ?? 1) - 1] : undefined
+	c.status !== undefined && "ok" in c.status ? c.status.ok.connectors[Num.decrement(n ?? 1)] : undefined
 
 const configureOf = (c: GcpCase, given: GcpConfigureCase): GcpConfigure | null => {
 	const connector = connectorOf(c, given.connector)
@@ -88,7 +88,7 @@ const configureOf = (c: GcpCase, given: GcpConfigureCase): GcpConfigure | null =
 		opened:
 			given.stage === "apply" && given.opened !== undefined
 				? {
-						at: INTEGRATIONS_NOW - given.opened.msAgo,
+						at: Num.subtract(INTEGRATIONS_NOW, given.opened.msAgo),
 						rerun: given.opened.rerun,
 						seen: connector.setup_reported_at,
 					}

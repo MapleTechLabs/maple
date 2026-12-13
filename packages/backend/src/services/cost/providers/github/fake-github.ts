@@ -10,6 +10,8 @@ export interface FakeGithub {
 	mintStatus: number
 	/** What the minted token says the installation accepted; null leaves the list out. */
 	permissions: Readonly<Record<string, string>> | null
+	/** Simulates an installation change while GitHub is preparing the report. */
+	readonly beforeUsageResponse?: () => Promise<void>
 	/** Status of the billing usage report. */
 	usageStatus: number
 	/** The body of a refused report. */
@@ -52,7 +54,7 @@ const mintsOf = (world: FakeGithub) =>
 	Arr.filter(world.paths, (path) => Str.endsWith("/access_tokens")(path)).length
 
 const http = (world: FakeGithub) =>
-	fakeGithubHttp(({ url, headers }) => {
+	fakeGithubHttp(async ({ url, headers }) => {
 		const parsed = new URL(url)
 		world.paths.push(`${parsed.pathname}${parsed.search}`)
 		if (Str.endsWith("/access_tokens")(parsed.pathname)) {
@@ -73,6 +75,7 @@ const http = (world: FakeGithub) =>
 				},
 			)
 		}
+		await world.beforeUsageResponse?.()
 		return typeof world.usage === "string"
 			? new Response(world.usage, { status: 200 })
 			: json({ usageItems: world.usage })

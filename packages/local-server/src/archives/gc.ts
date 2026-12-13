@@ -38,7 +38,7 @@ import {
 import { assertCatalogExact, rebuildCatalog } from "./listing"
 import { withMaintenanceLock } from "../checkpoints"
 import { decodeJsonSync } from "../json"
-import { Effect, Order, Schema, Array as Arr } from "effect"
+import { Number as Num, Effect, Order, Schema, Array as Arr } from "effect"
 import { describeError } from "../store-errors"
 import { ArchiveError, refuse } from "./errors"
 
@@ -180,7 +180,7 @@ const verifyGenerationEvidence = (
 			return yield* refuse(`archive generation manifest identity mismatch: ${sourcePath}`)
 		}
 		const shards = yield* verifyGenerationShards(archiveDir, sourcePath, manifest.shards, "archive shard")
-		const bytes = Arr.reduce(shards, 0, (total, shard) => total + shard.bytes)
+		const bytes = Arr.reduce(shards, 0, (total, shard) => Num.sum(total, shard.bytes))
 		return { manifest, manifestSha256, bytes, shards }
 	})
 
@@ -383,7 +383,7 @@ export const planArchiveGc = (archiveDir: string, keep: number): Effect.Effect<G
 			retained: Arr.flatMap(planned, (r) => r.retained),
 			excludedRanges: Arr.flatMap(ranges, (r) => (r.kind === "excluded" ? [r.excluded] : [])),
 			excludedSignals: Arr.flatMap(signals, (s) => (s.kind === "excluded" ? [s.excluded] : [])),
-			reclaimableBytes: Arr.reduce(deleteSet, 0, (sum, g) => sum + g.bytes),
+			reclaimableBytes: Arr.reduce(deleteSet, 0, (sum, g) => Num.sum(sum, g.bytes)),
 		}
 	})
 
@@ -618,7 +618,7 @@ const collectTargets = (
 			// This is true for EVERY target including the final one — the legitimate
 			// crash state after the final deletion but before catalog repair is
 			// gc-collecting with a full cursor, NOT complete.
-			yield* persistGcProgress(archiveDir, operationId, i + 1, "gc-collecting")
+			yield* persistGcProgress(archiveDir, operationId, Num.increment(i), "gc-collecting")
 			// Awaited crash seam: fires after the durable progress write. For a
 			// nonfinal target (index < total-1) a SIGKILL here must leave gc-collecting.
 			const afterTargetProgress = faults?.afterTargetProgress
@@ -719,7 +719,7 @@ export const resumeFrozenTargetsAndCompleteGc = (
 						persistGcProgress(
 							archiveDir,
 							intent.operationId,
-							intent.completedTargets + offset + 1,
+							Num.increment(Num.sum(intent.completedTargets, offset)),
 							"gc-collecting",
 						),
 					),

@@ -1,4 +1,4 @@
-import { Effect, Metric } from "effect"
+import { Number as Num, Effect, Metric } from "effect"
 
 export type EventingTelemetryOperation =
 	| "normalization"
@@ -61,11 +61,17 @@ export const observeEventing = (observation: EventingTelemetryObservation): Effe
 		effects.push(Metric.update(Metric.withAttributes(operations, attributes), count))
 	if (observation.durationMs !== undefined && Number.isFinite(observation.durationMs))
 		effects.push(
-			Metric.update(Metric.withAttributes(durations, attributes), Math.max(0, observation.durationMs)),
+			Metric.update(
+				Metric.withAttributes(durations, attributes),
+				Num.ReducerMax.combine(0, observation.durationMs),
+			),
 		)
 	if (observation.lag !== undefined && Number.isSafeInteger(observation.lag))
 		effects.push(
-			Metric.update(Metric.withAttributes(consumerLag, attributes), Math.max(0, observation.lag)),
+			Metric.update(
+				Metric.withAttributes(consumerLag, attributes),
+				Num.ReducerMax.combine(0, observation.lag),
+			),
 		)
 	return Effect.all(effects, { discard: true })
 }

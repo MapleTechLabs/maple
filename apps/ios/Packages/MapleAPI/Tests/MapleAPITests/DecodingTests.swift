@@ -157,7 +157,9 @@ struct DecodingTests {
 			 "comment_count":0,"open_pull_request_count":0,"merged_pull_request_count":1,
 			 "timeseries":[{"bucket":"2026-08-17T00:00:00.000Z","count":12}],
 			 "sample_traces":[{"trace_id":"abc","span_id":"def","service_name":"maple-api",
-			   "timestamp":"2026-08-17T00:00:00.000Z","exception_message":"boom","duration_micros":15400}],
+			   "timestamp":"2026-08-17T00:00:00.000Z","exception_message":"boom","duration_micros":15400},
+			   {"trace_id":null,"span_id":null,"service_name":"maple-api",
+			   "timestamp":"2026-08-17T00:00:00.000Z","exception_message":"boom","duration_micros":0}],
 			 "incidents":[{"id":"einc_1","object":"error_incident","issue_id":"iss_2xK9","status":"open",
 			   "reason":"regression","first_triggered_at":"2026-08-16T00:00:00.000Z",
 			   "last_triggered_at":"2026-08-17T00:00:00.000Z","resolved_at":null,"occurrence_count":12}],
@@ -170,6 +172,10 @@ struct DecodingTests {
 		#expect(detail.timeseries.count == 1)
 		#expect(detail.timeseries.first?.count == 12)
 		#expect(detail.sampleTraces.first?.durationMicros == 15400)
+		#expect(detail.sampleTraces.first?.traceId == "abc")
+		// A sample with no span answers with null ids.
+		#expect(detail.sampleTraces.last?.traceId == nil)
+		#expect(detail.sampleTraces.last?.spanId == nil)
 		#expect(detail.incidents.first?.status == .open)
 		#expect(detail.incidents.first?.reason == .regression)
 		#expect(detail.incidents.first?.resolvedAt == nil)

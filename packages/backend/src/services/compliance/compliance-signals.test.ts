@@ -1,3 +1,4 @@
+import { deviceDisplaySeverity } from "../security/findings/rows-stored"
 import { describe, expect, it } from "vitest"
 import { Array as Arr, Option, String as Str } from "effect"
 import { evaluateFramework } from "@maple/domain/compliance"
@@ -46,14 +47,23 @@ describe("exposureSignals", () => {
 	})
 })
 
-describe("deviceVulnerabilitySeverity", () => {
-	it("bands by CVSS and raises a known exploited CVE to high", () => {
-		expect(deviceVulnerabilitySeverity(9.8, null)).toBe("critical")
-		expect(deviceVulnerabilitySeverity(5.0, false)).toBe("medium")
-		expect(deviceVulnerabilitySeverity(5.0, true)).toBe("high")
-		expect(deviceVulnerabilitySeverity(null, null)).toBe("medium")
-	})
-})
+it.each([
+	[null, null, "unknown", "medium"],
+	[null, true, "high", "high"],
+	[0, false, "informational", "low"],
+	[4, false, "medium", "medium"],
+	[5, false, "medium", "medium"],
+	[5, true, "medium", "high"],
+	[7, false, "high", "high"],
+	[9, true, "critical", "critical"],
+	[9.8, null, "critical", "critical"],
+] as const)(
+	"keeps display and compliance policies explicit for score %s and exploitation %s",
+	(cvssScore, knownExploited, display, compliance) => {
+		expect(deviceDisplaySeverity({ cvssScore, knownExploited })).toBe(display)
+		expect(deviceVulnerabilitySeverity(cvssScore, knownExploited)).toBe(compliance)
+	},
+)
 
 describe("cloudCoverage", () => {
 	it("counts a feed enabled in any region, and nothing for CloudTrail or a denied feed", () => {

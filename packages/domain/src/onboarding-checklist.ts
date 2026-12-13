@@ -6,11 +6,14 @@
 // Steps are verified from what the org actually did (telemetry arrived, an installation is
 // active, a rule exists), never from a self-reported flag: the reward has a price.
 
-import { Schema, Array as Arr } from "effect"
+import { Number as Num, Schema, Array as Arr } from "effect"
 import { HttpTaggedError } from "./http/error-policy"
 
 /** How long after org creation the reward stays claimable (14 days, aligned with the free trial). */
-export const ONBOARDING_REWARD_WINDOW_MS = 14 * 24 * 60 * 60 * 1000
+export const ONBOARDING_REWARD_WINDOW_MS = Num.multiply(
+	Num.multiply(Num.multiply(Num.multiply(14, 24), 60), 60),
+	1000,
+)
 export const ONBOARDING_REWARD_AMOUNT_USD = 30
 /** Id of the Autumn reward the API applies to the org's subscription; defined in `apps/api/autumn.config.ts`. */
 export const ONBOARDING_REWARD_ID = "onboarding_checklist"
@@ -21,6 +24,7 @@ export const ONBOARDING_CHECKLIST_STEP_IDS = [
 	"add_card",
 	"send_telemetry",
 	"connect_github",
+	"review_pull_requests",
 	"create_alert_rule",
 	"connect_mcp_agent",
 	"invite_teammate",
@@ -30,6 +34,7 @@ export type OnboardingChecklistStepId = (typeof ONBOARDING_CHECKLIST_STEP_IDS)[n
 
 /** Shown and tracked, but never required for the reward; excluded from the counts. */
 export const ONBOARDING_OPTIONAL_STEP_IDS: ReadonlySet<OnboardingChecklistStepId> = new Set([
+	"review_pull_requests",
 	"invite_teammate",
 	"join_slack_channel",
 ])
@@ -45,6 +50,8 @@ export interface OnboardingChecklistInputs {
 	/** Any of traces, logs or metrics is present. */
 	readonly telemetryPresent: boolean
 	readonly githubConnected: boolean
+	/** Code review is on for at least one repository. */
+	readonly prReviewEnabled: boolean
 	readonly alertRuleCount: number
 	readonly alertDestinationCount: number
 	readonly memberCount: number
@@ -80,6 +87,7 @@ export const emptyOnboardingChecklistInputs = (
 	cardAdded: false,
 	telemetryPresent: false,
 	githubConnected: false,
+	prReviewEnabled: false,
 	alertRuleCount: 0,
 	alertDestinationCount: 0,
 	memberCount: 0,
@@ -96,6 +104,8 @@ const stepCompleted = (id: OnboardingChecklistStepId, inputs: OnboardingChecklis
 			return inputs.telemetryPresent
 		case "connect_github":
 			return inputs.githubConnected
+		case "review_pull_requests":
+			return inputs.prReviewEnabled
 		case "create_alert_rule":
 			return inputs.alertRuleCount > 0 && inputs.alertDestinationCount > 0
 		case "invite_teammate":
@@ -109,7 +119,7 @@ const stepCompleted = (id: OnboardingChecklistStepId, inputs: OnboardingChecklis
 
 /** Whether the reward window is still open at `nowMs`. The deadline itself is inside. */
 export const onboardingRewardWindowOpen = (orgCreatedAtMs: number | null, nowMs: number): boolean =>
-	orgCreatedAtMs !== null && nowMs <= orgCreatedAtMs + ONBOARDING_REWARD_WINDOW_MS
+	orgCreatedAtMs !== null && nowMs <= Num.sum(orgCreatedAtMs, ONBOARDING_REWARD_WINDOW_MS)
 
 export const evaluateOnboardingChecklist = (
 	inputs: OnboardingChecklistInputs,
@@ -131,7 +141,7 @@ export const evaluateOnboardingChecklist = (
 	const completedCount = Arr.filter(required, (step) => step.completed).length
 	const totalCount = required.length
 	const deadlineAtMs =
-		inputs.orgCreatedAtMs === null ? null : inputs.orgCreatedAtMs + ONBOARDING_REWARD_WINDOW_MS
+		inputs.orgCreatedAtMs === null ? null : Num.sum(inputs.orgCreatedAtMs, ONBOARDING_REWARD_WINDOW_MS)
 
 	// Precedence: a claim is final whatever the clock says; an org past its window (or of unknown
 	// age) is out whatever it did; only then does completeness matter.

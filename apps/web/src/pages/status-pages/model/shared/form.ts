@@ -34,7 +34,7 @@ import {
 	incidentTransitionIssue,
 } from "@maple/domain/status-page"
 import { toEpochMs } from "@maple/ui/lib/time-format"
-import { DateTime, Option, Schema, Array as Arr, Record as Rec, String as Str } from "effect"
+import { Number as Num, DateTime, Option, Schema, Array as Arr, Record as Rec, String as Str } from "effect"
 import { closingStatus, STATUSES_OF_KIND } from "./derive"
 import { slugIssue } from "./slug"
 
@@ -194,7 +194,7 @@ export const updateBodyLengthIssue = (body: string): string | null => {
 }
 
 /** A typed instant after `nowMs`, which the API refuses for when something started or ended. */
-const isFuture = (iso: string, nowMs: number): boolean => iso > new Date(nowMs).toISOString()
+const isFuture = (iso: string, nowMs: number): boolean => iso > DateTime.formatIso(DateTime.makeUnsafe(nowMs))
 
 /**
  * Maintenance takes its status from its window: scheduled until it starts, in progress once its
@@ -429,7 +429,7 @@ export const updateFormFor = (
 	isResolving: boolean,
 ): UpdateForm => {
 	const statuses: ReadonlyArray<StatusPageIncidentStatus> = STATUSES_OF_KIND[incident.kind]
-	const next = statuses[statuses.indexOf(incident.status) + 1] ?? incident.status
+	const next = statuses[Num.increment(statuses.indexOf(incident.status))] ?? incident.status
 	const status = isResolving ? closingStatus(incident.kind) : next
 	return {
 		incidentId: incident.id,
@@ -653,7 +653,7 @@ export const imageUploadIssue = (file: { readonly type: string; readonly size: n
 	!Arr.some(STATUS_PAGE_IMAGE_TYPES, (type) => type === file.type)
 		? "Use a PNG, JPEG, WebP, GIF, SVG or ICO image."
 		: file.size > STATUS_PAGE_MAX_IMAGE_BYTES
-			? `Keep the image under ${STATUS_PAGE_MAX_IMAGE_BYTES / 1024} KB.`
+			? `Keep the image under ${Num.divideUnsafe(STATUS_PAGE_MAX_IMAGE_BYTES, 1024)} KB.`
 			: null
 
 /** Each field's problem, or `null`: the API refuses the same values. */

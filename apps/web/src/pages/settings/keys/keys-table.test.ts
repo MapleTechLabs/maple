@@ -1,10 +1,10 @@
 import { describe, expect, it } from "vitest"
 import type { V2ApiKey } from "@maple/domain/http/v2"
 import { buildDeviceKeyRows, buildKeyRows, filterKeyRows, keyAccessSummary, type KeyRow } from "./keys-table"
-import { Array as Arr } from "effect"
+import { DateTime, Array as Arr } from "effect"
 
 const NOW = Date.parse("2026-10-17T12:00:00Z")
-const inDays = (days: number) => new Date(NOW + days * 86_400_000).toISOString()
+const inDays = (days: number) => DateTime.formatIso(DateTime.makeUnsafe(NOW + days * 86_400_000))
 
 const apiKey = (overrides: Omit<Partial<V2ApiKey>, "id"> & { id?: string }): V2ApiKey =>
 	({

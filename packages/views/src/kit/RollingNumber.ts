@@ -2,7 +2,7 @@
 // @effect-diagnostics experimentalApiUsage:off
 import type { Html } from "effect/ui/html"
 import { cn } from "@maple/ui/lib/utils"
-import { Array as Arr } from "effect"
+import { Number as Num, Array as Arr } from "effect"
 import { styleText } from "./style-text"
 
 // `RollingNumber` (Effect UI): a formatted number whose digits roll to their new value when it
@@ -35,7 +35,7 @@ const DigitCell = <M>(h: Html.H<M>, digit: number, key: string) =>
 			h.span
 				.attrs({
 					class: "flex flex-col transition-transform duration-500 ease-[cubic-bezier(0.16,1,0.3,1)] motion-reduce:transition-none",
-					style: styleText({ transform: `translateY(-${digit * 1.15}em)` }),
+					style: styleText({ transform: `translateY(-${Num.multiply(digit, 1.15)}em)` }),
 				})
 				.children(
 					Arr.map(DIGITS, (value) =>
@@ -51,7 +51,7 @@ export const RollingNumber = <M>(h: Html.H<M>, options: RollingNumberOptions) =>
 	return h.span.class(cn("inline-flex items-start tabular-nums", options.className)).children(
 		h.span.key("label").class("sr-only").children(options.text),
 		Arr.map(chars, (char, index) => {
-			const fromRight = chars.length - index
+			const fromRight = Num.subtract(chars.length, index)
 			const digit = Number.parseInt(char, 10)
 			return Number.isNaN(digit)
 				? h.span

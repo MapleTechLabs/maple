@@ -1258,6 +1258,31 @@ describe("MapleFlush.make (client)", () => {
 		expect(errorSpy).toHaveBeenCalledTimes(1)
 	})
 
+	it("honors a 429's Retry-After from the browser transport, then resends the batch", async () => {
+		vi.useFakeTimers({ toFake: ["Date"] })
+		vi.spyOn(console, "error").mockImplementation(() => {})
+		let limited = true
+		const { calls, restore: rf } = setupFetch(() =>
+			limited
+				? new Response(null, { status: 429, headers: { "retry-after": "5" } })
+				: new Response(null, { status: 200 }),
+		)
+		restore = rf
+		const telemetry = make(baseConfig)
+
+		await recordSpans(telemetry, ["limited"])
+		await telemetry.flush()
+		expect(traceCalls(calls)).toHaveLength(1)
+		limited = false
+		// Still cooling down: the default cooldown would hold for 60s, Retry-After says 5s.
+		vi.advanceTimersByTime(4_000)
+		await telemetry.flush()
+		expect(traceCalls(calls)).toHaveLength(1)
+		vi.advanceTimersByTime(1_001)
+		await telemetry.flush()
+		expect(spanNames(traceCalls(calls).slice(1))).toEqual(["limited"])
+	})
+
 	it("restores and cools down when the flush fails on a page that is only hidden", async () => {
 		const warnSpy = vi.spyOn(console, "warn").mockImplementation(() => {})
 		vi.useFakeTimers({ toFake: ["Date"] })

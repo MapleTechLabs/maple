@@ -6,13 +6,23 @@ import { normalizeSqlForClickHouseClient } from "@maple/query-engine/execution"
 import type { MetricsMetric, MetricType } from "@maple/domain/query-engine"
 import type { Chdb } from "@maple/local-server/chdb"
 import { decodeJsonEachRow } from "@maple/local-server/chdb-rows"
-import { Array as Arr, Option, Order, Record as Rec, Schema, String as Str } from "effect"
+import {
+	DateTime,
+	Number as Num,
+	Array as Arr,
+	Option,
+	Order,
+	Record as Rec,
+	Schema,
+	String as Str,
+} from "effect"
 
 export const SECOND_MS = 1_000
 export const MINUTE_MS = 60_000
 
 /** Hour-aligned and recent: the tables drop rows past their TTL at insert time. */
-export const BASE_MS = Math.floor(Date.now() / 3_600_000) * 3_600_000 - 6 * 3_600_000
+export const BASE_MS =
+	Math.floor(DateTime.nowUnsafe().epochMilliseconds / 3_600_000) * 3_600_000 - 6 * 3_600_000
 
 export interface Observation {
 	readonly atMs: number
@@ -58,7 +68,7 @@ export const ticksOf = (series: ExportedSeries): ReadonlyArray<number> =>
 const countingSince = (series: ExportedSeries, tickMs: number): number => {
 	if (series.temporality === "delta") return tickMs - series.intervalMs
 	const restarts = Arr.filter(series.restartsAtMs ?? [], (at) => at < tickMs)
-	return Math.max(series.firstTickMs - series.intervalMs, ...restarts)
+	return Num.ReducerMax.combineAll([series.firstTickMs - series.intervalMs, ...restarts])
 }
 
 const between = (series: ExportedSeries, afterMs: number, untilMs: number): ReadonlyArray<number> =>
@@ -69,7 +79,7 @@ const between = (series: ExportedSeries, afterMs: number, untilMs: number): Read
 
 /** What the sample at `tickMs` adds over the sample before it: the observations a query should count. */
 export const increaseAt = (series: ExportedSeries, tickMs: number): ReadonlyArray<number> =>
-	between(series, Math.max(tickMs - series.intervalMs, countingSince(series, tickMs)), tickMs)
+	between(series, Num.ReducerMax.combine(tickMs - series.intervalMs, countingSince(series, tickMs)), tickMs)
 
 export const bucketCounts = (
 	bounds: ReadonlyArray<number>,
@@ -86,7 +96,7 @@ const quote = (value: string): string =>
 
 /** `YYYY-MM-DD HH:MM:SS.fff` in UTC. */
 export const chTimestamp = (offsetMs: number): string =>
-	Str.replace("T", " ")(Str.slice(0, 23)(new Date(BASE_MS + offsetMs).toISOString()))
+	Str.replace("T", " ")(Str.slice(0, 23)(DateTime.formatIso(DateTime.makeUnsafe(BASE_MS + offsetMs))))
 
 const mapLiteral = (attributes: Readonly<Record<string, string>>): string =>
 	`map(${Arr.join(
@@ -96,8 +106,10 @@ const mapLiteral = (attributes: Readonly<Record<string, string>>): string =>
 
 const numbers = (values: ReadonlyArray<number>): string => Arr.join(Arr.map(values, String), ", ")
 
-const numberOrNull = (values: ReadonlyArray<number>, pick: (...v: number[]) => number): string =>
-	values.length === 0 ? "NULL" : String(pick(...values))
+const numberOrNull = (
+	values: ReadonlyArray<number>,
+	pick: (values: ReadonlyArray<number>) => number,
+): string => (values.length === 0 ? "NULL" : String(pick(values)))
 
 export const insertHistograms = (db: Chdb, world: ReadonlyArray<HistogramSeries>): void => {
 	const rows = Arr.flatMap(world, (series) =>
@@ -105,7 +117,7 @@ export const insertHistograms = (db: Chdb, world: ReadonlyArray<HistogramSeries>
 			const since = countingSince(series, tickMs)
 			const values = between(series, since, tickMs)
 			const extrema = series.recordExtrema ? values : []
-			return `(${quote(series.org)}, ${quote(series.service)}, ${quote(series.metric)}, ${mapLiteral(series.attributes)}, ${quote(chTimestamp(since))}, ${quote(chTimestamp(tickMs))}, ${values.length}, ${Arr.reduce(values, 0, (a, b) => a + b)}, [${numbers(bucketCounts(series.bounds, values))}], [${numbers(series.bounds)}], ${numberOrNull(extrema, Math.min)}, ${numberOrNull(extrema, Math.max)}, ${series.temporality === "delta" ? 1 : 2})`
+			return `(${quote(series.org)}, ${quote(series.service)}, ${quote(series.metric)}, ${mapLiteral(series.attributes)}, ${quote(chTimestamp(since))}, ${quote(chTimestamp(tickMs))}, ${values.length}, ${Arr.reduce(values, 0, (a, b) => a + b)}, [${numbers(bucketCounts(series.bounds, values))}], [${numbers(series.bounds)}], ${numberOrNull(extrema, Num.ReducerMin.combineAll)}, ${numberOrNull(extrema, Num.ReducerMax.combineAll)}, ${series.temporality === "delta" ? 1 : 2})`
 		}),
 	)
 	Arr.forEach(Arr.chunksOf(rows, 2_000), (chunk) => {
@@ -143,10 +155,10 @@ const EMPTY_RANGE: ExponentialRange = { offset: 0, counts: [] }
 const rangeOf = (magnitudes: ReadonlyArray<number>, scale: number): ExponentialRange => {
 	if (magnitudes.length === 0) return EMPTY_RANGE
 	const indexes = Arr.map(magnitudes, (m) => exponentialIndex(m, scale))
-	const offset = Math.min(...indexes)
+	const offset = Num.ReducerMin.combineAll(indexes)
 	return {
 		offset,
-		counts: Arr.makeBy(Math.max(...indexes) - offset + 1, (i) =>
+		counts: Arr.makeBy(Num.ReducerMax.combineAll(indexes) - offset + 1, (i) =>
 			Arr.reduce(indexes, 0, (n, index) => (index === offset + i ? n + 1 : n)),
 		),
 	}
@@ -202,7 +214,7 @@ export const insertExponentialHistograms = (db: Chdb, world: ReadonlyArray<Expon
 			const values = between(series, since, tickMs)
 			const extrema = series.recordExtrema ? values : []
 			const buckets = exponentialBuckets(values, series.maxScale, series.maxSize)
-			return `(${quote(series.org)}, ${quote(series.service)}, ${quote(series.metric)}, ${mapLiteral(series.attributes)}, ${quote(chTimestamp(since))}, ${quote(chTimestamp(tickMs))}, ${values.length}, ${Arr.reduce(values, 0, (a, b) => a + b)}, ${buckets.scale}, ${buckets.zeroCount}, ${buckets.positive.offset}, [${numbers(buckets.positive.counts)}], ${buckets.negative.offset}, [${numbers(buckets.negative.counts)}], ${numberOrNull(extrema, Math.min)}, ${numberOrNull(extrema, Math.max)}, ${series.temporality === "delta" ? 1 : 2})`
+			return `(${quote(series.org)}, ${quote(series.service)}, ${quote(series.metric)}, ${mapLiteral(series.attributes)}, ${quote(chTimestamp(since))}, ${quote(chTimestamp(tickMs))}, ${values.length}, ${Arr.reduce(values, 0, (a, b) => a + b)}, ${buckets.scale}, ${buckets.zeroCount}, ${buckets.positive.offset}, [${numbers(buckets.positive.counts)}], ${buckets.negative.offset}, [${numbers(buckets.negative.counts)}], ${numberOrNull(extrema, Num.ReducerMin.combineAll)}, ${numberOrNull(extrema, Num.ReducerMax.combineAll)}, ${series.temporality === "delta" ? 1 : 2})`
 		}),
 	)
 	Arr.forEach(Arr.chunksOf(rows, 2_000), (chunk) => {

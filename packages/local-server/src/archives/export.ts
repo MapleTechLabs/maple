@@ -4,7 +4,7 @@ import { basename, join } from "node:path"
 import type { Chdb } from "../chdb"
 import { sha256FileSync } from "../checkpoint-digest"
 import { type ArchiveSignal } from "./signals"
-import { Effect, Option, Schema, Array as Arr, String as Str } from "effect"
+import { Number as Num, Effect, Option, Schema, Array as Arr, String as Str } from "effect"
 import { describeError } from "../store-errors"
 import { ArchiveError, refuse } from "./errors"
 
@@ -204,7 +204,7 @@ const splitType = (type: string): { head: string; inner: string } | null => {
 	const open = found.value
 	const head = Str.trim(Str.slice(0, open)(type))
 	if (!Str.endsWith(")")(type)) return null
-	const inner = Str.slice(open + 1, -1)(type)
+	const inner = Str.slice(Num.increment(open), -1)(type)
 	return { head, inner }
 }
 
@@ -216,13 +216,13 @@ const splitArgs = (inner: string): string[] => {
 	const args: string[] = []
 	let depth = 0
 	let start = 0
-	for (let i = 0; i < inner.length; i++) {
+	for (let i = 0; i < inner.length; i = Num.increment(i)) {
 		const ch = inner[i]
-		if (ch === "(") depth++
-		else if (ch === ")") depth--
+		if (ch === "(") depth = Num.increment(depth)
+		else if (ch === ")") depth = Num.decrement(depth)
 		else if (ch === "," && depth === 0) {
 			args.push(Str.trim(Str.slice(start, i)(inner)))
-			start = i + 1
+			start = Num.increment(i)
 		}
 	}
 	const last = Str.trim(Str.slice(start)(inner))
@@ -668,20 +668,31 @@ export const planHourShards = (
 	parts: ReadonlyArray<PartDomain>,
 	settings: ExportSettings,
 ): ShardPlan[] => {
-	const rowsPerShard = Math.max(1, settings.maxShardRows)
+	const rowsPerShard = Num.ReducerMax.combine(1, settings.maxShardRows)
 	return Arr.flatMap(parts, (p) =>
-		Arr.makeBy(Math.max(0, Math.ceil((p.offsetMax - p.offsetMin + 1) / rowsPerShard)), (i) => {
-			const lo = p.offsetMin + i * rowsPerShard
-			return {
-				hour,
-				range: {
-					part: p.part,
-					offsetLo: lo,
-					offsetHiExclusive: Math.min(lo + rowsPerShard, p.offsetMax + 1),
-				},
-				matchingRows: p.matchingRows,
-			}
-		}),
+		Arr.makeBy(
+			Num.ReducerMax.combine(
+				0,
+				Math.ceil(
+					Num.divideUnsafe(Num.increment(Num.subtract(p.offsetMax, p.offsetMin)), rowsPerShard),
+				),
+			),
+			(i) => {
+				const lo = Num.sum(p.offsetMin, Num.multiply(i, rowsPerShard))
+				return {
+					hour,
+					range: {
+						part: p.part,
+						offsetLo: lo,
+						offsetHiExclusive: Num.ReducerMin.combine(
+							Num.sum(lo, rowsPerShard),
+							Num.increment(p.offsetMax),
+						),
+					},
+					matchingRows: p.matchingRows,
+				}
+			},
+		),
 	)
 }
 
@@ -820,8 +831,9 @@ const exportShardPlans = (
 				const pred = slicePredicate(signal, rangeDate, hour, range)
 				const matching = yield* queryCount(db, `SELECT count() FROM ${signal.name} WHERE ${pred}`)
 				if (matching === 0) return // empty half (no matching rows in this range) — skip
-				const width = range.offsetHiExclusive - range.offsetLo
-				const candidate = join(shardsDir, `.candidate-${candidateSeq++}.parquet`)
+				const width = Num.subtract(range.offsetHiExclusive, range.offsetLo)
+				const candidate = join(shardsDir, `.candidate-${candidateSeq}.parquet`)
+				candidateSeq = Num.increment(candidateSeq)
 				candidates.push(candidate)
 				yield* io(() => rmSync(candidate, { force: true })) // INTO OUTFILE refuses to overwrite
 				yield* assertSafePath(candidate)
@@ -847,7 +859,7 @@ const exportShardPlans = (
 								`raise maxShardBytes`,
 						)
 					}
-					const mid = range.offsetLo + Math.floor(width / 2)
+					const mid = Num.sum(range.offsetLo, Math.floor(Num.divideUnsafe(width, 2)))
 					yield* exportRange(
 						hour,
 						{ part: range.part, offsetLo: range.offsetLo, offsetHiExclusive: mid },
@@ -878,7 +890,7 @@ const exportShardPlans = (
 					return yield* refuse(`archive shard already exists; refusing to overwrite: ${finalPath}`)
 				// Promote the candidate to its final name (rename is atomic on same fs).
 				yield* io(() => renameSync(candidate, finalPath))
-				candidates[candidates.length - 1] = finalPath
+				candidates[Num.decrement(candidates.length)] = finalPath
 				const sha256 = yield* io(() => sha256FileSync(finalPath))
 				shards.push({
 					name,
@@ -916,7 +928,11 @@ const exportShardPlans = (
 					plansByHour,
 					([, plans]) => {
 						let seq = 0
-						const nextSeq = () => seq++
+						const nextSeq = () => {
+							const value = seq
+							seq = Num.increment(seq)
+							return value
+						}
 						return Effect.forEach(plans, (plan) => exportRange(plan.hour, plan.range, nextSeq), {
 							discard: true,
 						})

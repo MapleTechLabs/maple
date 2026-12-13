@@ -22,7 +22,7 @@ import type { Issue } from "./data"
 import { ServiceDetailMessage as Message } from "./messages"
 
 import { verdictFigure } from "./Verdict"
-import { Array as Arr } from "effect"
+import { Number as Num, Array as Arr } from "effect"
 import type { Html } from "effect/ui/html"
 import { Alert, AlertAction, AlertDescription, AlertTitle } from "@maple/views/kit/Alert"
 import { Button } from "@maple/views/kit/Button"
@@ -120,7 +120,9 @@ const headline = (deploy: DeployCheck): string => {
 const detail = (deploy: DeployCheck, newIssues: number): string => {
 	const window = `${deploy.windowMinutes} minutes`
 	const judged =
-		deploy.minutes < deploy.windowMinutes ? countLabel(Math.max(1, deploy.minutes), "minute") : window
+		deploy.minutes < deploy.windowMinutes
+			? countLabel(Num.ReducerMax.combine(1, deploy.minutes), "minute")
+			: window
 	const issues = newIssues === 0 ? "" : ` ${countLabel(newIssues, "open issue")} first seen since.`
 	const figure = verdictFigure(deploy)
 	return figure === undefined

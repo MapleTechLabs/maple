@@ -5,7 +5,7 @@
 import init from "@takumi-rs/wasm"
 import wasmModule from "@takumi-rs/wasm/auto"
 import type { StatusOgCard } from "@maple/status-page"
-import { Effect, Option, String as Str } from "effect"
+import { Number as Num, Effect, Option, String as Str } from "effect"
 import { HttpClient } from "effect/http"
 import monoCyrillic from "./og-fonts/mono-cyrillic.ttf"
 import monoLatinExt from "./og-fonts/mono-latin-ext.ttf"
@@ -27,7 +27,7 @@ const FONTS: OgFonts = {
 }
 
 /** Long, because the key changes whenever the card does. */
-const CACHE_SECONDS = 7 * 24 * 60 * 60
+const CACHE_SECONDS = Num.multiply(Num.multiply(Num.multiply(7, 24), 60), 60)
 
 /** One renderer per isolate. takumi's wasm initialises once, so only a failed init is retried. */
 let renderer: Promise<OgRender> | undefined
@@ -64,7 +64,7 @@ const cacheCall = <A>(run: () => Promise<A>) =>
 	})
 
 /** A refused logo (wrong type, too big) may be fixed in place, so its stand-in is kept an hour. */
-const REFUSED_CACHE_SECONDS = 60 * 60
+const REFUSED_CACHE_SECONDS = Num.multiply(60, 60)
 
 /** Marks a cached stand-in, so a hit keeps the short HTTP cache it was first served with. */
 const STAND_IN_HEADER = "x-maple-og-stand-in"

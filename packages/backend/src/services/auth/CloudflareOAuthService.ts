@@ -9,7 +9,7 @@ import {
 } from "@maple/domain/http"
 import * as PG from "@maple-dev/effect-orm/postgres"
 import { CloudflareLogpushConnectors } from "@maple/db/tables"
-import { Array as Arr, Clock, Context, Effect, Layer, Option, Redacted, Schema } from "effect"
+import { Number as Num, Array as Arr, Clock, Context, Effect, Layer, Option, Redacted, Schema } from "effect"
 import { FetchHttpClient } from "effect/http"
 import { listAccounts } from "@maple/backend/services/integrations/CloudflareApi"
 import { integrationSourceName } from "@maple/backend/services/integrations/integration-sources"
@@ -305,7 +305,9 @@ export class CloudflareOAuthService extends Context.Service<
 				: null
 			const currentTime = yield* Clock.currentTimeMillis
 			const expiresAt =
-				tokenResponse.expires_in != null ? currentTime + tokenResponse.expires_in * 1000 : null
+				tokenResponse.expires_in != null
+					? Num.sum(currentTime, Num.multiply(tokenResponse.expires_in, 1000))
+					: null
 			yield* Effect.annotateCurrentSpan({ orgId })
 
 			// A background poller must renew indefinitely; a connection with no refresh token silently

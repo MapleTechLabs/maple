@@ -1,9 +1,11 @@
 import * as Policy from "@maple/domain/policy"
 import { describe, it } from "@effect/vitest"
-import { ConfigProvider, Effect, Layer, Schema } from "effect"
+import { TestClock } from "effect/testing"
+import { Array as Arr, ConfigProvider, Effect, Layer, Schema, String as Str } from "effect"
 import { strict as assert } from "node:assert"
 import { OrgId, UserId } from "@maple/domain"
 import { QueryEngineExecuteRequest } from "@maple/domain/query-engine"
+import { makeRecordingTracer, spansNamed } from "../../testing/recording-tracer"
 import { QueryEngineService } from "./QueryEngineService"
 import { WarehouseQueryService, type WarehouseQueryServiceApi } from "./WarehouseQueryService"
 import { CurrentDataScope } from "./data-scope"
@@ -25,8 +27,8 @@ import {
  * Which cache a dashboard request actually lands on, and what that costs.
  *
  * `QueryEngineService.execute` picks between two very differently-priced paths
- * — the segment/bucket cache and the legacy whole-response blob cache — behind
- * four separate fallback conditions. A request that quietly takes the blob path
+ * — the segment/bucket cache and the legacy whole-response blob cache — under
+ * different fallback conditions. A request that quietly takes the blob path
  * is indistinguishable, from the outside, from a bucket cache with a terrible
  * hit rate: same symptom, completely different fix. These tests pin which path
  * each shape of request takes by observing the cache namespace it touches
@@ -118,24 +120,25 @@ const ROWS = [
 	traceRow("2026-01-01 00:10:00", 5),
 ]
 
-const makeStub = (counter: { n: number }): WarehouseQueryServiceApi =>
+type RowsForQuery = (sql: string) => typeof ROWS
+const makeStub = (counter: { n: number }, rows: RowsForQuery = () => ROWS): WarehouseQueryServiceApi =>
 	makeWarehouseServiceStub({
 		query: () => Effect.die(new Error("query not expected")),
 		compiledQuery: fakeCompiledQuery((_tenant, compiled) => {
 			counter.n += 1
-			return compiled.decodeRows(ROWS).pipe(Effect.orDie)
+			return compiled.decodeRows(rows(compiled.sql)).pipe(Effect.orDie)
 		}),
 		compiledQueryWithCapabilities: (_tenant, compile) => {
 			counter.n += 1
 			return resolveFakeQuery(compile).pipe(
-				Effect.flatMap((compiled) => compiled.decodeRows(ROWS)),
+				Effect.flatMap((compiled) => compiled.decodeRows(rows(compiled.sql))),
 				Effect.orDie,
 			)
 		},
 		compiledQueryFirst: (_tenant, input) => {
 			counter.n += 1
 			return resolveFakeQuery(input).pipe(
-				Effect.flatMap((compiled) => compiled.decodeFirstRow(ROWS)),
+				Effect.flatMap((compiled) => compiled.decodeFirstRow(rows(compiled.sql))),
 				Effect.orDie,
 			)
 		},
@@ -149,9 +152,10 @@ const makeLayer = (
 	counter: { n: number },
 	edge: ReturnType<typeof makeObservedEdgeCache>,
 	config = makeConfig(),
+	rows?: RowsForQuery,
 ) =>
 	Layer.effect(QueryEngineService, QueryEngineService.make).pipe(
-		Layer.provide(Layer.succeed(WarehouseQueryService, makeStub(counter))),
+		Layer.provide(Layer.succeed(WarehouseQueryService, makeStub(counter, rows))),
 		Layer.provide(edge.layer),
 		Layer.provide(BucketCacheService.layer.pipe(Layer.provide(edge.layer))),
 		Layer.provide(config),
@@ -239,20 +243,120 @@ describe("QueryEngineService.execute — cache path selection", () => {
 		}).pipe(Effect.provide(makeLayer(counter, edge)))
 	})
 
-	it.live("falls back to the blob cache when the time range is inverted", () => {
+	it.live("preserves a sub-second tail when refilling the final bucket", () => {
 		const counter = { n: 0 }
 		const edge = makeObservedEdgeCache()
-		const request = timeseriesRequest({
-			startTime: "2026-01-01 00:15:00",
-			endTime: "2026-01-01 00:00:00",
-		})
-
 		return Effect.gen(function* () {
 			const qe = yield* QueryEngineService
-			yield* Effect.exit(qe.execute(tenant, request))
-
-			assert.equal(edge.touched(BUCKET_NAMESPACE), false)
+			yield* qe.execute(tenant, timeseriesRequest())
+			const partial = yield* qe.execute(
+				tenant,
+				timeseriesRequest({ endTime: "2026-01-01 00:10:00.125" }),
+			)
+			assert.equal(partial.result.kind, "timeseries")
+			assert.equal(partial.result.data.length, 3)
+			assert.equal(counter.n, 2)
 		}).pipe(Effect.provide(makeLayer(counter, edge)))
+	})
+
+	it.live("rejects an inverted range before any cache lookup", () => {
+		const counter = { n: 0 }
+		const edge = makeObservedEdgeCache()
+		const startTime = "2026-01-01 00:00:01"
+		const endTime = "2026-01-01 00:00:08"
+		return Effect.gen(function* () {
+			const qe = yield* QueryEngineService
+			yield* qe.execute(tenant, timeseriesRequest({ startTime, endTime }))
+			const failure = yield* Effect.flip(
+				qe.execute(
+					tenant,
+					timeseriesRequest({
+						startTime: endTime,
+						endTime: startTime,
+					}),
+				),
+			)
+			assert.equal(failure._tag, "@maple/http/errors/QueryEngineValidationError")
+			assert.deepEqual(edge.namespaces, [BLOB_NAMESPACE])
+		}).pipe(Effect.provide(makeLayer(counter, edge)))
+	})
+
+	it.live("validates the full point budget before computing only the missing suffix", () => {
+		const counter = { n: 0 }
+		const edge = makeObservedEdgeCache()
+		const request = (endTime: string) =>
+			new QueryEngineExecuteRequest({
+				startTime: "2026-01-01 00:00:00",
+				endTime,
+				query: { kind: "timeseries", source: "traces", metric: "count", bucketSeconds: 60 },
+			})
+		return Effect.gen(function* () {
+			const qe = yield* QueryEngineService
+			const overBudget = request("2026-01-02 01:01:00") // 1,501 buckets
+			const cold = yield* Effect.flip(qe.execute(tenant, overBudget))
+			assert.equal(cold._tag, "@maple/http/errors/QueryEngineValidationError")
+			assert.equal(edge.namespaces.length, 0)
+			yield* qe.execute(tenant, request("2026-01-02 01:00:00")) // 1,500 buckets
+			const reads = edge.namespaces.length
+			const warm = yield* Effect.flip(qe.execute(tenant, overBudget))
+			assert.equal(warm._tag, cold._tag)
+			assert.equal(warm.message, cold.message)
+			assert.equal(edge.namespaces.length, reads)
+			assert.equal(counter.n, 1)
+		}).pipe(Effect.provide(makeLayer(counter, edge)))
+	})
+
+	it.live("caches a top-N chart only for its exact window and excludes the end boundary", () => {
+		const counter = { n: 0 }
+		const edge = makeObservedEdgeCache()
+		// Checkout wins the first five minutes. Over ten minutes, search
+		// wins and its first point must replace the earlier winner.
+		const rows: RowsForQuery = (sql) => {
+			const first = "2026-01-01 00:00:00"
+			const second = "2026-01-01 00:05:00"
+			if (!Str.includes(sql, first)) return [{ ...traceRow(second, 20), groupName: "search" }]
+			if (Str.includes(sql, second)) return [{ ...traceRow(first, 10), groupName: "checkout" }]
+			return [
+				{ ...traceRow(first, 2), groupName: "search" },
+				{ ...traceRow(second, 20), groupName: "search" },
+			]
+		}
+		const request = (endTime: string) =>
+			new QueryEngineExecuteRequest({
+				startTime: "2026-01-01 00:00:00",
+				endTime,
+				query: {
+					kind: "timeseries",
+					source: "traces",
+					metric: "count",
+					bucketSeconds: 300,
+					groupBy: ["service"],
+					seriesLimit: 1,
+				},
+			})
+		return Effect.gen(function* () {
+			const qe = yield* QueryEngineService
+			const window = request("2026-01-01 00:10:00")
+			const short = yield* qe.execute(tenant, request("2026-01-01 00:05:00"))
+			assert.equal(short.result.kind, "timeseries")
+			assert.deepEqual(
+				Arr.map(short.result.data, (point) => point.series),
+				[{ checkout: 10 }],
+			)
+			const result = yield* qe.execute(tenant, window)
+			assert.equal(result.result.kind, "timeseries")
+			assert.deepEqual(
+				Arr.map(result.result.data, (point) => point.series),
+				[{ search: 2 }, { search: 20 }],
+			)
+			assert.deepEqual(yield* qe.execute(tenant, window), result)
+			assert.equal(counter.n, 2)
+			// A snapped key would serve the previous ranking for this longer window.
+			yield* qe.execute(tenant, request("2026-01-01 00:10:08"))
+			assert.equal(counter.n, 3)
+			assert.equal(edge.touched(BUCKET_NAMESPACE), false)
+			assert.equal(edge.touched(BLOB_NAMESPACE), true)
+		}).pipe(Effect.provide(makeLayer(counter, edge, makeConfig(), rows)))
 	})
 
 	it.live("uses the blob cache for every request when the bucket cache is disabled", () => {
@@ -270,6 +374,76 @@ describe("QueryEngineService.execute — cache path selection", () => {
 })
 
 describe("QueryEngineService.execute — repeated dashboard load", () => {
+	it.effect("keeps disjoint short log counts and direct reads apart while sharing exact repeats", () => {
+		const counter = { n: 0 }
+		const edge = makeObservedEdgeCache()
+		const first = { startTime: "2026-01-01 00:00:00", endTime: "2026-01-01 00:00:04" }
+		const second = { startTime: "2026-01-01 00:00:06", endTime: "2026-01-01 00:00:10" }
+		const rows: RowsForQuery = (sql) => [
+			traceRow(first.startTime, Str.includes(sql, second.startTime) ? 0 : 1),
+		]
+		return Effect.gen(function* () {
+			yield* TestClock.setTime(Date.UTC(2026, 0, 1, 0, 0, 10))
+			const qe = yield* QueryEngineService
+			const count = (range: typeof first) =>
+				qe.execute(
+					tenant,
+					new QueryEngineExecuteRequest({
+						...range,
+						query: { kind: "count", source: "logs" },
+					}),
+				)
+			assert.deepEqual((yield* count(first)).result.data, { total: 1 })
+			assert.deepEqual((yield* count(second)).result.data, { total: 0 })
+			assert.deepEqual((yield* count(first)).result.data, { total: 1 })
+			assert.equal(counter.n, 2)
+
+			const read = Effect.sync(() => ++counter.n)
+			const direct = (range: typeof first) => qe.cachedDirect(tenant, "route", range, read, 30)
+			assert.equal(yield* direct(first), 3)
+			assert.equal(yield* direct(second), 4)
+			assert.equal(yield* direct(first), 3)
+			assert.equal(counter.n, 4)
+		}).pipe(Effect.provide(makeLayer(counter, edge, makeConfig(), rows)))
+	})
+
+	it.live("merges a cached empty tail into the same grouped all-metrics chart as a cold read", () => {
+		const counter = { n: 0 }
+		const start = "2026-01-01 00:00:00"
+		const rows: RowsForQuery = (sql) =>
+			Str.includes(sql, start) ? [{ ...traceRow(start, 5), groupName: "checkout" }] : []
+		const request = (startTime: string) =>
+			new QueryEngineExecuteRequest({
+				startTime,
+				endTime: "2026-01-01 00:10:00",
+				query: {
+					kind: "timeseries",
+					source: "traces",
+					metric: "count",
+					allMetrics: true,
+					groupBy: ["service"],
+					bucketSeconds: 60,
+				},
+			})
+		const read = (warm: boolean) =>
+			Effect.gen(function* () {
+				const qe = yield* QueryEngineService
+				if (warm) yield* qe.execute(tenant, request("2026-01-01 00:05:00"))
+				return yield* qe.execute(tenant, request(start))
+			}).pipe(Effect.provide(makeLayer(counter, makeObservedEdgeCache(), makeConfig(), rows)))
+		return Effect.gen(function* () {
+			const cold = yield* read(false)
+			assert.equal(cold.result.kind, "timeseries")
+			assert.equal(cold.result.data[0]?.series["count::checkout"], 5)
+			assert.deepEqual(cold.result.data[5]?.series, {})
+			const { tracer, spans } = makeRecordingTracer()
+			assert.deepEqual(yield* read(true).pipe(Effect.withTracer(tracer)), cold)
+			const fills = spansNamed(spans, "BucketCacheService.readOrCompute")
+			assert.equal(fills.at(-1)?.attributes.get("cache.bucketsReused"), 5)
+			assert.equal(counter.n, 3)
+		})
+	})
+
 	it.live("caches log count by canonical definition identity", () => {
 		const counter = { n: 0 }
 		const edge = makeObservedEdgeCache()

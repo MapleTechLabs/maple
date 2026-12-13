@@ -1,3 +1,6 @@
+import { dolphins, fireworks, lighthouse, seaplane } from "./island-secrets"
+import { sea, inlandSurface } from "./water"
+import { drawCoast, sloop, spillway } from "./coast"
 import type { FactoryLink } from "./factory-routing"
 import {
 	drawBridge,
@@ -29,7 +32,7 @@ import type * as THREE from "three"
 import { birds, blimp, campfire, deerHead, ducks } from "./critters"
 import { type Child, group, type Running, type Scope, sketchDrawing, type Vec3 } from "./kit"
 import { butterflies, fallingLeaves, fireflies, isNight, leafLitter, ripples } from "./life"
-import { Array as Arr, Order } from "effect"
+import { Number as Num, Array as Arr, Order } from "effect"
 import type { LeafSource } from "./falling-leaves"
 
 const LOW_GROWTH: ReadonlySet<Growth> = new Set<Growth>([
@@ -65,12 +68,12 @@ const leafSources = (plants: ReadonlyArray<Plant>, floor: number): ReadonlyArray
 			40,
 		),
 		(plant) => {
-			const scale = (0.85 + plant.seed * 0.5) * plant.size
+			const scale = Num.multiply(Num.sum(0.85, Num.multiply(plant.seed, 0.5)), plant.size)
 			return {
 				x: plant.x,
 				z: plant.z,
-				top: floor + (plant.kind === "maple" ? 1.1 : 1.3) * scale,
-				radius: (plant.kind === "maple" ? 0.32 : 0.22) * scale,
+				top: Num.sum(floor, Num.multiply(plant.kind === "maple" ? 1.1 : 1.3, scale)),
+				radius: Num.multiply(plant.kind === "maple" ? 0.32 : 0.22, scale),
 			}
 		},
 	)
@@ -84,18 +87,29 @@ export function mapleForest(
 	const marks = landmarks(world)
 	const ground = groundOf(world, marks)
 	const plants = forestPlan(world, marks, ground)
+	const inland = inlandSurface()
 	const water = lakeLoop(world.lake)
 	const floor = bounds.floor
 	const draw = (sketch: Sketch) => {
 		const stock = prototypes()
+		drawCoast(sketch, stock, world.meadow, palette)
+		spillway(sketch, stock, world.meadow, world.creek, floor, palette, inland.stream)
 		drawMeadow(sketch, stock, palette, world.meadow, (x, z) => openGround(world, marks, ground, x, z))
 		Arr.forEach(ground.mounds, (layers) => drawMound(sketch, stock, palette, layers))
 		Arr.forEach(ground.paths, (path) => drawPath(sketch, palette, path))
 		drawHill(sketch, stock, palette, world.hill)
-		drawLake(sketch, stock, palette, world.lake)
+		drawLake(sketch, stock, palette, world.lake, inland.lake)
 		drawDock(sketch, stock, palette, marks.dock.at, marks.dock.yaw)
 		Arr.forEach(plants, (plant) => drawPlant(sketch, stock, palette, plant, floor))
-		drawCreek(sketch, stock, palette, world.creek, floor, (x, z) => world.lake.rim(x, z) > 0.05)
+		drawCreek(
+			sketch,
+			stock,
+			palette,
+			world.creek,
+			floor,
+			inland.stream,
+			(x, z) => world.lake.rim(x, z) > 0.05,
+		)
 		drawBridge(sketch, stock, palette, marks.bridge.at, marks.bridge.yaw)
 		drawSteppingStones(sketch, stock, palette, world.creek, floor)
 		drawFence(sketch, stock, palette, marks.fence, floor)
@@ -111,8 +125,17 @@ export function mapleForest(
 		(plant): Vec3 => [plant.x, floor, plant.z],
 	)
 	const night = isNight(palette)
-	return group({}, [
+	const coastline = group({}, [
 		sketchDrawing(draw, palette.ink),
+		sloop(scope, world.meadow, palette, running),
+		seaplane(scope, world, running),
+	])
+	return group({}, [
+		sea(scope, world.meadow, night, running, coastline, inland),
+		coastline,
+		lighthouse(scope, world, running, night),
+		dolphins(scope, world, palette),
+		fireworks(scope, marks.campfire),
 		ripples(scope, { creek: world.creek, floor, palette, running }),
 		ducks(scope, { water, floor, palette, running }),
 		birds(scope, { bounds, palette, running }),
@@ -143,10 +166,18 @@ export function scenery(
 ): Child {
 	if (layout.districts.length === 0) return null
 	const bounds: Bounds = {
-		minX: Math.min(...Arr.map(layout.districts, (d) => d.position[0] - d.width / 2)),
-		maxX: Math.max(...Arr.map(layout.districts, (d) => d.position[0] + d.width / 2)),
-		minZ: Math.min(...Arr.map(layout.districts, (d) => d.position[2] - d.depth / 2)),
-		maxZ: Math.max(...Arr.map(layout.districts, (d) => d.position[2] + d.depth / 2)),
+		minX: Num.ReducerMin.combineAll(
+			Arr.map(layout.districts, (d) => Num.subtract(d.position[0], Num.divideUnsafe(d.width, 2))),
+		),
+		maxX: Num.ReducerMax.combineAll(
+			Arr.map(layout.districts, (d) => Num.sum(d.position[0], Num.divideUnsafe(d.width, 2))),
+		),
+		minZ: Num.ReducerMin.combineAll(
+			Arr.map(layout.districts, (d) => Num.subtract(d.position[2], Num.divideUnsafe(d.depth, 2))),
+		),
+		maxZ: Num.ReducerMax.combineAll(
+			Arr.map(layout.districts, (d) => Num.sum(d.position[2], Num.divideUnsafe(d.depth, 2))),
+		),
 		floor: -0.14,
 	}
 	return mapleForest(scope, { bounds, districts: layout.districts, belts, palette, running })

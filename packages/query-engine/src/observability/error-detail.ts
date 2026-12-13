@@ -1,4 +1,4 @@
-import { Array as Arr, DateTime, Effect, pipe, String as Str, Option } from "effect"
+import { Number as Num, Array as Arr, DateTime, Effect, pipe, String as Str, Option } from "effect"
 import type { ErrorDetailTracesRow, ListLogsRow } from "../ch/pipe-rows"
 import { parseWarehouseDateTime, formatWarehouseDateTime, warehouseDateTimeToIso } from "../datetime"
 import * as CH from "../ch"
@@ -7,7 +7,7 @@ import { isUnlabelledError, spanErrorLabel } from "./fingerprint-labels"
 import { withKeyLogAttributes } from "./search-logs"
 import type { TimeRange } from "./types"
 
-const LOG_WINDOW_HALF_WIDTH_MS = 60 * 60 * 1000
+const LOG_WINDOW_HALF_WIDTH_MS = Num.multiply(Num.multiply(60, 60), 1000)
 
 /**
  * ±1h window around a trace's start time. A trace's logs share its timestamps,
@@ -19,8 +19,8 @@ const logRangeAround = (traceStartTime: string): { start_time: string; end_time:
 	const ms = parseWarehouseDateTime(traceStartTime)
 	if (Number.isNaN(ms)) return undefined
 	return {
-		start_time: formatWarehouseDateTime(ms - LOG_WINDOW_HALF_WIDTH_MS),
-		end_time: formatWarehouseDateTime(ms + LOG_WINDOW_HALF_WIDTH_MS),
+		start_time: formatWarehouseDateTime(Num.subtract(ms, LOG_WINDOW_HALF_WIDTH_MS)),
+		end_time: formatWarehouseDateTime(Num.sum(ms, LOG_WINDOW_HALF_WIDTH_MS)),
 	}
 }
 
@@ -93,6 +93,20 @@ export interface ErrorDetailSummary {
 	readonly noExceptionCount: number
 }
 
+/**
+ * An occurrence with no span, as its error row recorded it: there is no trace to
+ * sample it by, so it is read from error_events and carries no span facts.
+ */
+export interface ErrorDetailSpanlessOccurrence {
+	readonly timestamp: string
+	readonly serviceName: string
+	readonly label: string
+	readonly exceptionType: string
+	readonly message: string
+	/** Set when the record carried trace context; the trace may still not be stored. */
+	readonly traceId?: string
+}
+
 /** Another fingerprint raised in the same sampled traces, e.g. the cause a wrapper wraps. */
 export interface ErrorDetailRelated {
 	readonly fingerprintHash: string
@@ -111,6 +125,8 @@ export interface ErrorDetailOutput {
 	/** Absent when no sampled trace was found in the window. */
 	readonly error?: ErrorDetailIdentity
 	readonly traces: ReadonlyArray<ErrorDetailTrace>
+	/** The newest occurrences with no span in the sample window; absent when there are none. */
+	readonly spanlessOccurrences?: ReadonlyArray<ErrorDetailSpanlessOccurrence>
 	readonly timeseries?: ReadonlyArray<{ bucket: string; count: number }>
 }
 
@@ -170,22 +186,22 @@ export const errorFirstLogs = <L extends { readonly severityText: string; readon
 	logs: ReadonlyArray<L>,
 ): ReadonlyArray<L> =>
 	[...logs].sort((a, b) => {
-		const bySeverity = severityRank(a.severityText) - severityRank(b.severityText)
+		const bySeverity = Num.subtract(severityRank(a.severityText), severityRank(b.severityText))
 		if (bySeverity !== 0) return bySeverity
 		return a.timestamp < b.timestamp ? 1 : a.timestamp > b.timestamp ? -1 : 0
 	})
 
-const ANCHOR_SLACK_MS = 60 * 1000
-const RELATED_SLACK_MS = 5 * 60 * 1000
+const ANCHOR_SLACK_MS = Num.multiply(60, 1000)
+const RELATED_SLACK_MS = Num.multiply(Num.multiply(5, 60), 1000)
 
 /** The same width as `range`, ending just after `lastSeen`. */
 const rangeEndingAt = (range: TimeRange, lastSeen: DateTime.Utc): TimeRange | undefined => {
 	const lastMs = DateTime.toEpochMillis(lastSeen)
-	const width = parseWarehouseDateTime(range.endTime) - parseWarehouseDateTime(range.startTime)
+	const width = Num.subtract(parseWarehouseDateTime(range.endTime), parseWarehouseDateTime(range.startTime))
 	if (Number.isNaN(width)) return undefined
 	return {
-		startTime: formatWarehouseDateTime(lastMs - width),
-		endTime: formatWarehouseDateTime(lastMs + ANCHOR_SLACK_MS),
+		startTime: formatWarehouseDateTime(Num.subtract(lastMs, width)),
+		endTime: formatWarehouseDateTime(Num.sum(lastMs, ANCHOR_SLACK_MS)),
 	}
 }
 
@@ -272,6 +288,36 @@ export const errorDetail = Effect.fn("Observability.errorDetail")(function* (inp
 			return { traces, logsResults, related }
 		})
 
+	// Skipped when the summary covers the sample window and counted none, so data that has none pays nothing.
+	const fetchSpanless = (sampleRange: TimeRange) =>
+		executor
+			.compiledQuery(
+				CH.compile(
+					CH.errorDetailSpanlessOccurrencesQuery({
+						fingerprintHash: input.fingerprintHash,
+						services: input.service ? [input.service] : undefined,
+						limit,
+					}),
+					{ orgId: executor.orgId, startTime: sampleRange.startTime, endTime: sampleRange.endTime },
+				),
+				{ profile: "list", context: "errorDetailSpanlessOccurrences" },
+			)
+			.pipe(
+				Effect.map(
+					Arr.map((row): ErrorDetailSpanlessOccurrence => ({
+						timestamp: DateTime.formatIso(row.timestamp),
+						serviceName: row.serviceName,
+						label: row.errorLabel,
+						exceptionType: row.exceptionType,
+						message: meaningful(row.exceptionMessage),
+						...Option.match(row.traceId, {
+							onNone: () => undefined,
+							onSome: (traceId) => ({ traceId }),
+						}),
+					})),
+				),
+			)
+
 	const fetchTimeseries = (sampleRange: TimeRange) =>
 		input.includeTimeseries
 			? executor
@@ -309,6 +355,7 @@ export const errorDetail = Effect.fn("Observability.errorDetail")(function* (inp
 		readonly serviceCount: number
 		readonly services: ReadonlyArray<string>
 		readonly noExceptionCount: number
+		readonly spanlessCount: number
 	}>
 	let anchoredRange: TimeRange | undefined
 	let sampleRange: TimeRange
@@ -366,6 +413,13 @@ export const errorDetail = Effect.fn("Observability.errorDetail")(function* (inp
 		}),
 	})
 
+	// The summary's count only speaks for its own window, and an anchored sample can start before
+	// it. Its end is not compared: it overshoots by the anchor slack alone, past the last occurrence.
+	const summaryCoversSample =
+		parseWarehouseDateTime(sampleRange.startTime) >= parseWarehouseDateTime(summaryRange.startTime)
+	const mayHaveSpanless = !summaryCoversSample || Option.exists(summaryRow, (row) => row.spanlessCount > 0)
+	const spanlessOccurrences = mayHaveSpanless ? yield* fetchSpanless(sampleRange) : []
+
 	const error = identityOf(traces[0], Option.getOrUndefined(summaryRow))
 	const output: ErrorDetailOutput = {
 		fingerprintHash: input.fingerprintHash,
@@ -381,7 +435,7 @@ export const errorDetail = Effect.fn("Observability.errorDetail")(function* (inp
 				rootSpanName: t.rootSpanName,
 				// No `Number(...)` / `String(...)`: the row already decoded through
 				// the compiled query's schema, which is what coerces the wire form.
-				durationMs: t.durationMicros / 1000,
+				durationMs: Num.divideUnsafe(t.durationMicros, 1000),
 				spanCount: t.spanCount,
 				services: t.services,
 				startTime: t.startTime,
@@ -400,6 +454,7 @@ export const errorDetail = Effect.fn("Observability.errorDetail")(function* (inp
 				),
 			})),
 		),
+		...(spanlessOccurrences.length > 0 && { spanlessOccurrences }),
 		...(timeseries !== undefined && { timeseries }),
 	}
 	return output
@@ -416,7 +471,9 @@ const relatedFingerprints = Effect.fn("Observability.relatedFingerprints")(funct
 		(ms) => !Number.isNaN(ms),
 	)
 	if (starts.length === 0) return []
-	const maxDurationMs = Math.max(...Arr.map(traces, (t) => t.durationMicros / 1000))
+	const maxDurationMs = Num.ReducerMax.combineAll(
+		Arr.map(traces, (t) => Num.divideUnsafe(t.durationMicros, 1000)),
+	)
 	const executor = yield* WarehouseExecutor
 	const rows = yield* executor.compiledQuery(
 		CH.compile(
@@ -426,8 +483,12 @@ const relatedFingerprints = Effect.fn("Observability.relatedFingerprints")(funct
 			}),
 			{
 				orgId: executor.orgId,
-				startTime: formatWarehouseDateTime(Math.min(...starts) - RELATED_SLACK_MS),
-				endTime: formatWarehouseDateTime(Math.max(...starts) + maxDurationMs + RELATED_SLACK_MS),
+				startTime: formatWarehouseDateTime(
+					Num.subtract(Num.ReducerMin.combineAll(starts), RELATED_SLACK_MS),
+				),
+				endTime: formatWarehouseDateTime(
+					Num.sum(Num.sum(Num.ReducerMax.combineAll(starts), maxDurationMs), RELATED_SLACK_MS),
+				),
 			},
 		),
 		{ profile: "list", context: "errorCooccurringFingerprints" },

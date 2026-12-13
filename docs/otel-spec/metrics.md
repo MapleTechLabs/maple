@@ -32,8 +32,10 @@ writes OTLP metric points to Tinybird/ClickHouse, or forwards them to a collecto
   any rollup or materialized-view logic we build over ingested metrics.
 - **Exponential histograms.** We may need to render or aggregate these (scale/bucket mapping), so the
   mapping function is captured at a working level.
-- **Summary points** are dropped at encode time today (`metrics_summary_dropped` in
-  `apps/ingest/src/telemetry.rs`); there is no Summary datasource.
+- **Summary points** have no datasource of their own. The encoder
+  (`apps/ingest/src/telemetry/encode.rs`) stores each one the way Prometheus names it:
+  `<name>_count` and `<name>_sum` as cumulative sums, and one gauge point of `<name>` per quantile
+  with a `quantile` attribute.
 - **OTLP exporter env vars** (temporality preference, default histogram aggregation). Relevant when
   documenting how instrumented clients should send to our ingest gateway, and for our own
   self-instrumentation config.

@@ -12,6 +12,7 @@ import {
 	RefreshGithubStatus,
 	RefreshPrReviewConfig,
 	RefreshPrReviewSettings,
+	ReviewOpportunityRepos,
 	SaveCodeReviewRepoConfig,
 	SaveCodeReviewSettings,
 	SetCodeReviewPrReview,
@@ -29,11 +30,13 @@ import {
 	modelLabel,
 	serverValueOf,
 	settingsOf,
+	settingsViewedProps,
 	settleSave,
 	statusOf,
 	withDefaults,
 	withModel,
 } from "./model"
+import { opportunityOf, TrackCodeReview } from "../kit/Opportunity"
 import { pinOnce } from "./repositories"
 
 type Update = Parameters<typeof SettingsDef.make>[0]["update"]
@@ -55,8 +58,10 @@ export const settingsUpdate: Update = {
 		$.model.savingSettings === null
 			? $.evolve({ localSettings: null, confirmedSettings: null })
 			: $.model,
-	ArrivedStatus: ($, { status }) =>
-		$.evolve({
+	ArrivedStatus: ($, { status }) => {
+		const { opportunity: card, isViewTracked } = $.model
+		const opportunity = opportunityOf(status)
+		const next = $.evolve({
 			optimistic: Rec.fromEntries(
 				Arr.filter(
 					Rec.toEntries($.model.optimistic),
@@ -64,7 +69,35 @@ export const settingsUpdate: Update = {
 				),
 			),
 			repoList: pinOnce($.model.repoList, activeRepositories(status)),
-		}),
+			isViewTracked: true,
+			opportunity: {
+				...card,
+				// The re-read after a bulk save settles the card.
+				phase: card.phase === "saved" ? "idle" : card.phase,
+				isShown: card.isShown || opportunity !== null,
+			},
+		})
+		const viewed = isViewTracked
+			? next
+			: next.run(
+					TrackCodeReview.make({
+						event: "code_review_settings_viewed",
+						props: settingsViewedProps(status),
+					}),
+				)
+		return card.isShown || opportunity === null
+			? viewed
+			: viewed.run(
+					TrackCodeReview.make({
+						event: "code_review_opportunity_shown",
+						props: {
+							surface: "settings",
+							repos: opportunity.repositoryIds.length,
+							pull_requests: opportunity.pullRequests,
+						},
+					}),
+				)
+	},
 	ClickedRetrySettings: ($) => $.run(RefreshPrReviewSettings.make({})),
 	ClickedRetryStatus: ($) => $.run(RefreshGithubStatus.make({})),
 	PickedModel: ($, { value }) => {
@@ -159,6 +192,27 @@ export const settingsUpdate: Update = {
 		// bottom-right rows (held open while hovered) blocks toggling the next repo.
 		return $.evolve({ busy }).run(RefreshGithubStatus.make({}))
 	},
+	ClickedReviewOpportunity: ($) => {
+		const opportunity = opportunityOf(statusOf($.queries))
+		const { phase } = $.model.opportunity
+		if (opportunity === null || phase === "saving" || phase === "saved" || !canManage($.queries))
+			return $.model
+		return $.evolve({ opportunity: { ...$.model.opportunity, phase: "saving", error: null } }).run(
+			ReviewOpportunityRepos.make({ repositoryIds: [...opportunity.repositoryIds] }),
+		)
+	},
+	SettledReviewOpportunity: ($, { failure }) =>
+		failure === null
+			? $.evolve({ opportunity: { ...$.model.opportunity, phase: "saved", error: null } }).run(
+					RefreshGithubStatus.make({}),
+				)
+			: $.evolve({
+					opportunity: {
+						...$.model.opportunity,
+						phase: "failed",
+						error: messageOf(failure, "Couldn't turn on reviews. Try again."),
+					},
+				}),
 	ClickedConfigure: ($, { repositoryId }) =>
 		$.evolve({
 			isDialogOpen: true,

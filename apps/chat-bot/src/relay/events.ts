@@ -73,7 +73,7 @@ const connection = (
 						Stream.mapAccumArray(
 							() => "",
 							(buffer: string, chunks) => {
-								const frames = Str.split(FRAME_SEPARATOR)(buffer + Arr.join(chunks, ""))
+								const frames = Str.split(FRAME_SEPARATOR)(`${buffer}${Arr.join(chunks, "")}`)
 								return [frames.pop() ?? "", Arr.flatMap(frames, eventOfFrame)]
 							},
 						),

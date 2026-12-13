@@ -1,4 +1,4 @@
-import { Option, Schema, type Types, String as Str } from "effect"
+import { Number as Num, Option, Schema, type Types, String as Str } from "effect"
 
 const metadata = { status: Schema.Number, queryId: Schema.String }
 
@@ -64,14 +64,12 @@ export const serverError = (text: string, status: number, queryId: string, heade
 		Option.map(Str.trim),
 		Option.filter((value) => /^\d+$/.test(value)),
 		Option.orElse(() =>
-			Str.match(/\b(?:Code|Error):\s*(\d+)/)(text).pipe(
-				Option.flatMapNullishOr((found) => found[1]),
-			),
+			Str.match(/\b(?:Code|Error):\s*(\d+)/)(text).pipe(Option.flatMapNullishOr((found) => found[1])),
 		),
 	)
 	const detail = Option.match(Str.lastIndexOf("Exception:")(text), {
 		onNone: () => Str.trim(text),
-		onSome: (at) => Str.trim(Str.slice(at + "Exception:".length)(text)),
+		onSome: (at) => Str.trim(Str.slice(Num.sum(at, "Exception:".length))(text)),
 	})
 	const type = Option.fromNullishOr(Array.from(Str.matchAll(EXCEPTION_TYPE)(detail)).at(-1)?.[1])
 	const identity: Types.Mutable<Pick<ClickHouseServerError, "code" | "type">> = {}

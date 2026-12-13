@@ -13,7 +13,7 @@ import {
 import { countOf, truncate, formatNumber, topKey } from "../lib/format"
 import * as P from "../lib/params"
 import { doc } from "../lib/tool-doc"
-import { Effect, Option, Result, Schema, Array as Arr, String as Str } from "effect"
+import { Number as Num, Effect, Option, Result, Schema, Array as Arr, String as Str } from "effect"
 import { CompareLogPatternsOutput } from "@maple/domain/mcp-outputs"
 import { compareLogPatterns } from "@maple/query-engine/observability"
 import { parseWarehouseDateTime } from "@maple/query-engine"
@@ -25,7 +25,7 @@ const TOOL = "compare_log_patterns"
 type Output = typeof CompareLogPatternsOutput.Type
 type Row = Output["patterns"][number]
 
-const lengthMs = (p: Period) => parseWarehouseDateTime(p.et) - parseWarehouseDateTime(p.st)
+const lengthMs = (p: Period) => Num.subtract(parseWarehouseDateTime(p.et), parseWarehouseDateTime(p.st))
 
 /** The longest run of literal tokens in a template: a body substring that finds its logs. */
 export const templateProbe = (template: string): string | undefined => {
@@ -108,7 +108,7 @@ export function registerCompareLogPatternsTool(server: McpToolRegistrar) {
 				"maple.ai.service": params.service ?? "all",
 				"maple.ai.environment": environment ?? "all",
 				"maple.ai.since_deploy": params.since_deploy === true,
-				"maple.ai.window_minutes": Math.round(lengthMs(windows.current) / 60_000),
+				"maple.ai.window_minutes": Num.round(Num.divideUnsafe(lengthMs(windows.current), 60_000), 0),
 				"maple.ai.sample_size": params.sample_size,
 			})
 

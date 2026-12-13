@@ -1,7 +1,7 @@
 import { readFileSync, statSync } from "node:fs"
 import { join } from "node:path"
 import { sha256FileSync } from "../checkpoint-digest"
-import { Effect, Schema, Array as Arr, Record as Rec } from "effect"
+import { Number as Num, DateTime, BigInt as Big, Effect, Schema, Array as Arr, Record as Rec } from "effect"
 import type { ArchiveTuningRecord } from "./config"
 import { NonNegativeSafeInt, Sha256Lower } from "./schemas"
 import { KNOWN_COMPLEX_DIGEST_ALGORITHMS } from "./export"
@@ -263,7 +263,7 @@ const parseTuningRecord = (value: unknown): Effect.Effect<ArchiveTuningRecord, A
 		if (tuning.rowGroupRows > tuning.maxShardRows) {
 			return yield* refuse("archive tuning rowGroupRows must not exceed maxShardRows")
 		}
-		const minShardBytesForRowGroup = tuning.rowGroupRows * 1024
+		const minShardBytesForRowGroup = Num.multiply(tuning.rowGroupRows, 1024)
 		if (tuning.maxShardBytes < minShardBytesForRowGroup) {
 			return yield* refuse(
 				`archive tuning maxShardBytes (${tuning.maxShardBytes}) is too small for rowGroupRows ` +
@@ -293,7 +293,7 @@ const requiredIso = (record: Record<string, unknown>, key: string): Effect.Effec
 			// Date.parse understands is unsafe: offsets and non-padded forms do not sort
 			// chronologically. Writers emit canonical UTC ISO strings; readers require
 			// the exact same representation.
-			return !Number.isFinite(parsed) || new Date(parsed).toISOString() !== value
+			return !Number.isFinite(parsed) || DateTime.formatIso(DateTime.makeUnsafe(parsed)) !== value
 				? refuse(`invalid archive manifest field: ${key} (must be canonical UTC ISO-8601)`)
 				: Effect.succeed(value)
 		}),
@@ -348,8 +348,8 @@ const parseShardRecord = (
 		// rangeDate and its next-midnight ISO as nanos; a shard whose min/max falls
 		// outside [rangeStart 00:00:00 UTC, next midnight UTC) is rejected. A valid
 		// 23:30 UTC late-day shard is accepted under ANY host timezone.
-		const rangeStartNano = BigInt(Date.parse(`${rangeStart}T00:00:00.000Z`)) * 1_000_000n
-		const rangeEndNano = BigInt(Date.parse(rangeEndExclusive)) * 1_000_000n
+		const rangeStartNano = Big.multiply(BigInt(Date.parse(`${rangeStart}T00:00:00.000Z`)), 1_000_000n)
+		const rangeEndNano = Big.multiply(BigInt(Date.parse(rangeEndExclusive)), 1_000_000n)
 		if (minNano < rangeStartNano || maxNano >= rangeEndNano) {
 			return yield* refuse(
 				`archive shard ${name}: event time [${minNano}, ${maxNano}] ns outside sealed range ` +
@@ -457,7 +457,7 @@ export const parseArchiveGenerationManifest = (
 		if (duplicate._tag === "Some") {
 			return yield* refuse(`archive manifest has duplicate shard name: ${duplicate.value.name}`)
 		}
-		const shardRowSum = Arr.reduce(shards, 0, (sum, shard) => sum + shard.rowCount)
+		const shardRowSum = Arr.reduce(shards, 0, (sum, shard) => Num.sum(sum, shard.rowCount))
 		const sourceRowCount = yield* requiredCount(value, "sourceRowCount")
 		const archivedRowCount = yield* requiredCount(value, "archivedRowCount")
 		if (shardRowSum !== archivedRowCount) {

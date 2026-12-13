@@ -18,7 +18,7 @@ import { Typography } from "@maple/views/kit/Typography"
 import { hstackClass } from "@maple/views/kit/stack.helpers"
 import { countLabel } from "@maple/ui/lib/format"
 import { ConfirmDialog } from "@maple/views/kit/ConfirmDialog"
-import { Array as Arr, Option } from "effect"
+import { Number as Num, Array as Arr, Option } from "effect"
 import { ViewMessage } from "./messages"
 
 type H = Html.H<ViewMessage>
@@ -161,7 +161,7 @@ const optionEntries = (
 			_tag: "Item",
 			value: "move-down",
 			label: "Move down",
-			isDisabled: index === sectionCount - 1,
+			isDisabled: index === Num.decrement(sectionCount),
 			content: [Icon(h, "ArrowUpIcon", { className: "rotate-180" }), "Move down"],
 		},
 		{ _tag: "Separator" },

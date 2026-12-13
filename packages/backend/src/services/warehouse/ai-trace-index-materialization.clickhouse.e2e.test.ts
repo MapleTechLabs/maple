@@ -16,7 +16,7 @@
 // list query end to end over the same data.
 
 import { afterAll, assert, beforeAll, describe, it } from "@effect/vitest"
-import { Array as Arr, Effect, Option, Record as Rec, String as Str } from "effect"
+import { DateTime, Array as Arr, Effect, Option, Record as Rec, String as Str } from "effect"
 import { compileUnsafe } from "@maple-dev/effect-orm/clickhouse"
 import {
 	MAPLE_AI_SESSION_ID_ATTR,
@@ -48,14 +48,14 @@ const HOUR_MS = 3_600_000
 // Floored to a whole second so the ONE seed that carries a fraction carries it
 // on purpose — see `SESSIONLESS_SPAN`. `Date.now()` has millisecond precision,
 // and letting it through would make every bound fractional and prove nothing.
-const BASE_MS = Math.floor((Date.now() - 2 * HOUR_MS) / 1000) * 1000
+const BASE_MS = Math.floor((DateTime.nowUnsafe().epochMilliseconds - 2 * HOUR_MS) / 1000) * 1000
 
 // Milliseconds kept, not truncated to the second: `agentEnd` comes back off a
 // DateTime64(9) column and the fan-out is bounded by that literal, so a seed at
 // a fractional instant is the only thing that proves `Timestamp <= '{fanOutEnd}'`
 // still admits the very row that produced it.
 const chDateTime = (epochMs: number): string =>
-	Str.slice(0, 23)(Str.replace("T", " ")(new Date(epochMs).toISOString()))
+	Str.slice(0, 23)(Str.replace("T", " ")(DateTime.formatIso(DateTime.makeUnsafe(epochMs))))
 
 /** The same instant as `ai_trace_index` renders it: DateTime64(9), so the
  *  millisecond literal above padded out to nanoseconds. */

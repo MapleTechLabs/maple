@@ -19,7 +19,7 @@ import { ARCHIVE_SIGNALS, type ArchiveSignalName } from "./signals"
 import { withMaintenanceLock } from "../checkpoints"
 import { durableWrite } from "../durable-files"
 import { decodeJsonSync, encodeJson } from "../json"
-import { Effect, Option, Order, Schema, Array as Arr, String as Str } from "effect"
+import { Number as Num, Effect, Option, Order, Schema, Array as Arr, String as Str } from "effect"
 import { describeError } from "../store-errors"
 import { ArchiveError, refuse } from "./errors"
 
@@ -64,7 +64,7 @@ export interface ArchiveListing {
 }
 
 const shardBytes = (manifest: Pick<ArchiveGenerationManifest, "shards">): number =>
-	Arr.reduce(manifest.shards, 0, (sum, shard) => sum + shard.bytes)
+	Arr.reduce(manifest.shards, 0, (sum, shard) => Num.sum(sum, shard.bytes))
 
 /** Syscalls and path builders fail with their own message, as they did when thrown. */
 const io = <A>(run: () => A): Effect.Effect<A, ArchiveError> =>
@@ -198,7 +198,7 @@ export const listActiveGenerations = (archiveDir: string): Effect.Effect<Archive
 		}
 	})
 
-export const ARCHIVE_VERIFY_BUFFER_BYTES = 1024 * 1024
+export const ARCHIVE_VERIFY_BUFFER_BYTES = Num.multiply(1024, 1024)
 
 /** Compute SHA-256 with a fixed 1 MiB stream buffer rather than allocating a
  * full shard-sized buffer. Verification processes one shard at a time. */
@@ -269,7 +269,7 @@ const verifyGenerationSummaries = (
 				signals,
 				generationCount: active.length,
 				shardCount: shardSizes.length,
-				verifiedBytes: Arr.reduce(shardSizes, 0, (sum, bytes) => sum + bytes),
+				verifiedBytes: Arr.reduce(shardSizes, 0, (sum, bytes) => Num.sum(sum, bytes)),
 			}
 		}),
 	)

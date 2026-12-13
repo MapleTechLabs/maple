@@ -3,6 +3,7 @@
 import { dirname, resolve } from "node:path"
 import { fileURLToPath, pathToFileURL } from "node:url"
 import {
+	Number as Num,
 	Clock,
 	Config,
 	Console,
@@ -232,26 +233,26 @@ const parseRelativeDuration = (input: string): Effect.Effect<number, InvalidDura
 		)
 	}
 	const unit = { s: 1_000, m: 60_000, h: 3_600_000, d: 86_400_000 }[(match[2] ?? "").toLowerCase()]!
-	return Effect.succeed(Number(match[1]) * unit)
+	return Effect.succeed(Num.multiply(Number(match[1]), unit))
 }
 
 const formatMs = (ms: number | null | undefined): string => {
 	if (ms == null || Number.isNaN(ms)) return "—"
 	if (ms < 1) return `${ms.toFixed(2)}ms`
-	if (ms < 1000) return `${Math.round(ms)}ms`
-	if (ms < 60_000) return `${(ms / 1000).toFixed(2)}s`
-	return `${Math.floor(ms / 60_000)}m${Math.round((ms % 60_000) / 1000)}s`
+	if (ms < 1000) return `${Num.round(ms, 0)}ms`
+	if (ms < 60_000) return `${Num.divideUnsafe(ms, 1000).toFixed(2)}s`
+	return `${Math.floor(Num.divideUnsafe(ms, 60_000))}m${Num.round(Num.divideUnsafe(Num.remainder(ms, 60_000), 1000), 0)}s`
 }
 
 const formatRows = (n: number | null | undefined): string => {
 	if (n == null || Number.isNaN(n)) return "—"
 	if (n < 1_000) return String(n)
-	if (n < 1_000_000) return `${(n / 1_000).toFixed(1)}K`
-	if (n < 1_000_000_000) return `${(n / 1_000_000).toFixed(1)}M`
-	return `${(n / 1_000_000_000).toFixed(2)}B`
+	if (n < 1_000_000) return `${Num.divideUnsafe(n, 1_000).toFixed(1)}K`
+	if (n < 1_000_000_000) return `${Num.divideUnsafe(n, 1_000_000).toFixed(1)}M`
+	return `${Num.divideUnsafe(n, 1_000_000_000).toFixed(2)}B`
 }
 
-const truncate = (s: string, n: number): string => (s.length <= n ? s : `${s.slice(0, n - 1)}…`)
+const truncate = (s: string, n: number): string => (s.length <= n ? s : `${s.slice(0, Num.decrement(n))}…`)
 
 interface Column {
 	readonly header: string
@@ -268,10 +269,15 @@ const renderTable = (
 		const t = truncate(value, col.width)
 		return col.align === "right" ? t.padStart(col.width) : t.padEnd(col.width)
 	}
-	const innerWidth = columns.reduce((sum, c) => sum + c.width, 0) + (columns.length - 1) * 3
-	const border = "─".repeat(innerWidth + 2)
+	const innerWidth = Num.sum(
+		columns.reduce((sum, c) => Num.sum(sum, c.width), 0),
+		Num.multiply(Num.decrement(columns.length), 3),
+	)
+	const border = "─".repeat(Num.sum(innerWidth, 2))
 	const titleLine = ` ${title} `
-	const titleBorderRight = "─".repeat(Math.max(0, innerWidth + 2 - titleLine.length - 2))
+	const titleBorderRight = "─".repeat(
+		Num.ReducerMax.combine(0, Num.subtract(Num.subtract(Num.sum(innerWidth, 2), titleLine.length), 2)),
+	)
 	const lines: string[] = []
 	lines.push(`┌─${titleLine}${titleBorderRight}┐`)
 	lines.push(`│ ${columns.map((c) => pad(c.header, c)).join(" │ ")} │`)
@@ -292,7 +298,7 @@ const renderTable = (
 const artifactDirectory = fileURLToPath(new URL(".bench/", import.meta.url))
 const defaultOutput = (name: string) => resolve(artifactDirectory, `${name}-${timestampSlug()}.json`)
 
-const timestampSlug = () => new Date().toISOString().replace(/[:.]/g, "-")
+const timestampSlug = () => DateTime.formatIso(DateTime.nowUnsafe()).replace(/[:.]/g, "-")
 
 interface FetchConfig {
 	readonly context: Option.Option<string>
@@ -307,7 +313,7 @@ const fetchHandler = Effect.fn("bench.fetch")(function* (config: FetchConfig) {
 	const tinybird = yield* Tinybird
 	const sinceMs = yield* parseRelativeDuration(config.since)
 	const nowMs = yield* Clock.currentTimeMillis
-	const startTime = formatWarehouseDateTime(nowMs - sinceMs)
+	const startTime = formatWarehouseDateTime(Num.subtract(nowMs, sinceMs))
 	const endTime = formatWarehouseDateTime(nowMs)
 	const topN = config.top
 	const orgId = yield* Option.match(config.org, {

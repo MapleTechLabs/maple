@@ -1,5 +1,6 @@
 // Effect UI is a public preview: every API is experimental by design here.
 // @effect-diagnostics experimentalApiUsage:off
+import * as Num from "effect/Number"
 import "./empty-state.css"
 import type { Html } from "effect/ui/html"
 import { presenceOf, type SignalPresenceData } from "@maple/views/data/signal-presence"
@@ -35,15 +36,15 @@ const ghostNode = <M>(h: Html.H<M>, x: number, y: number, color: string) =>
 			"stroke-width": "1.25",
 		}),
 		h.circle.attrs({
-			cx: String(x + 13),
-			cy: String(y + 15),
+			cx: String(Num.sum(x, 13)),
+			cy: String(Num.sum(y, 15)),
 			r: "3",
 			fill: color,
 			"fill-opacity": "0.9",
 		}),
 		h.rect.attrs({
-			x: String(x + 22),
-			y: String(y + 10),
+			x: String(Num.sum(x, 22)),
+			y: String(Num.sum(y, 10)),
 			width: "36",
 			height: "3",
 			rx: "1.5",
@@ -51,8 +52,8 @@ const ghostNode = <M>(h: Html.H<M>, x: number, y: number, color: string) =>
 			"fill-opacity": "0.34",
 		}),
 		h.rect.attrs({
-			x: String(x + 22),
-			y: String(y + 17),
+			x: String(Num.sum(x, 22)),
+			y: String(Num.sum(y, 17)),
 			width: "22",
 			height: "3",
 			rx: "1.5",

@@ -1,5 +1,5 @@
 import { WORLD_OPS_MAX, WorldDocument, WorldEntity, WorldOp } from "@maple/domain/http"
-import { Option, Result, Schema, Array as Arr } from "effect"
+import { Number as Num, Option, Result, Schema, Array as Arr } from "effect"
 import { defineMessageUnion } from "@maple/views/data/tagged-union"
 import { LoadFailure } from "@maple/views/data/load-failure"
 import * as ToggleGroup from "@maple/views/kit/toggle-group.helpers"
@@ -44,8 +44,15 @@ export const CameraCommand = Schema.Struct({
 
 export type CameraCommand = typeof CameraCommand.Type
 
+export const FlightPhase = Schema.NullOr(Schema.Literals(["ready", "playing", "paused", "won", "lost"]))
+export type FlightPhase = typeof FlightPhase.Type
+
 export const Model = Schema.Struct({
 	perspective: Perspective,
+	flight: FlightPhase,
+	sound: Schema.Boolean,
+	night: Schema.NullOr(Schema.Boolean),
+	showLabels: Schema.Boolean,
 	perspectiveGroup: ToggleGroup.Model,
 	/** The traffic toggle; `null` until clicked, so it follows the system's reduced-motion setting. */
 	traffic: Schema.NullOr(Schema.Boolean),
@@ -76,6 +83,10 @@ export type Model = typeof Model.Type
 
 export const Message = defineMessageUnion({
 	GotPerspectiveMessage: { message: ToggleGroup.Message },
+	ChangedFlight: { phase: FlightPhase },
+	ClickedSound: {},
+	ClickedLight: {},
+	ClickedLabels: {},
 	/** `isFlowing`: what the button showed, since the default depends on reduced motion. */
 	ClickedTraffic: { isFlowing: Schema.Boolean },
 	ClickedCamera: { action: Schema.Literals(["reset", "in", "out"]) },
@@ -146,6 +157,9 @@ export const SceneState = Schema.Struct({
 	flowing: Schema.Boolean,
 	dark: Schema.Boolean,
 	editing: Schema.Boolean,
+	flight: FlightPhase,
+	sound: Schema.Boolean,
+	reducedMotion: Schema.Boolean,
 })
 
 /** What the scene draws of the world: the optimistic entities. Customize is in `SceneState`, so
@@ -215,6 +229,10 @@ const readInput = (element: Element, memo: InputMemo): Option.Option<SceneInput>
 
 export const init = (): Model => ({
 	perspective: "atlas",
+	flight: null,
+	sound: false,
+	night: null,
+	showLabels: true,
 	perspectiveGroup: ToggleGroup.init({ label: "Map perspective", values: ["atlas"] }),
 	traffic: null,
 	command: { action: "reset", serial: 0 },
@@ -269,12 +287,21 @@ export const update = (model: Model, message: Message): Step =>
 				},
 			}
 		},
+		ClickedLabels: () => ({ model: { ...model, showLabels: !model.showLabels } }),
+		ClickedLight: () => ({ model: { ...model, night: !(model.night ?? model.isDark) } }),
+		ClickedSound: () => ({ model: { ...model, sound: !model.sound } }),
+		ChangedFlight: ({ phase }) => ({
+			model:
+				model.isEditing || model.isFailed || (model.flight === null && phase !== "ready")
+					? model
+					: { ...model, flight: phase },
+		}),
 		ClickedTraffic: ({ isFlowing }) => ({ model: { ...model, traffic: !isFlowing } }),
 		ClickedCamera: ({ action }) => ({
-			model: { ...model, command: { action, serial: model.command.serial + 1 } },
+			model: { ...model, command: { action, serial: Num.increment(model.command.serial) } },
 		}),
 		PickedNode: ({ nodeId }) => ({ model, outMessage: OutMessage.Selected({ nodeId }) }),
-		FailedScene: () => ({ model: { ...model, isFailed: true } }),
+		FailedScene: () => ({ model: { ...model, flight: null, isFailed: true } }),
 		// The theme resolving is the viewport's first moment: ask for the world once.
 		ResolvedTheme: ({ isDark }) =>
 			model.worldState === "idle"
@@ -284,7 +311,7 @@ export const update = (model: Model, message: Message): Step =>
 					}
 				: { model: { ...model, isDark } },
 		ClickedCustomize: () =>
-			model.worldState !== "ready" || model.isFailed
+			model.worldState !== "ready" || model.isFailed || model.flight !== null
 				? { model }
 				: { model: { ...withPerspective(model, "atlas"), isEditing: true } },
 		ClickedDoneCustomizing: () => ({ model: { ...model, isEditing: false } }),
@@ -338,7 +365,7 @@ const flush = (model: Model): Step => {
 	const ops = outstandingOps(model.world.value)
 	if (model.worldState !== "ready" || model.isSaving || model.isSaveFailed || ops.length === 0)
 		return { model }
-	const batch = model.batch + 1
+	const batch = Num.increment(model.batch)
 	return {
 		model: { ...model, isSaving: true, batch },
 		outMessage: OutMessage.SavedWorldOps({ batch, ops: Arr.take(ops, WORLD_OPS_MAX) }),
@@ -364,6 +391,7 @@ const withPerspective = (model: Model, perspective: Perspective): Model => ({
 })
 
 export type SceneMessage =
+	| ReturnType<typeof Message.ChangedFlight>
 	| ReturnType<typeof Message.PickedNode>
 	| ReturnType<typeof Message.FailedScene>
 	| ReturnType<typeof Message.EditedWorld>
@@ -379,6 +407,7 @@ export const attach = (
 ): Option.Option<() => void> =>
 	Option.map(readInput(canvas, memo), (initial) => {
 		const handle = startScene(canvas, initial, {
+			onFlight: (phase) => emit(Message.ChangedFlight({ phase })),
 			onSelect: (nodeId) => emit(Message.PickedNode({ nodeId })),
 			onMove: (nodeId, cell) =>
 				emit(Message.EditedWorld({ command: MoveBuilding.make({ nodeId, cell }) })),

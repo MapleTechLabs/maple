@@ -4,7 +4,7 @@ import {
 	type RuntimeProduct,
 	runtimePosture,
 } from "./runtime-posture"
-import { Array as Arr, Option, String as Str } from "effect"
+import { Number as Num, Array as Arr, Option, String as Str } from "effect"
 
 // Known vulnerabilities in a runtime version for the Security Center's Runtimes tab. Pure, so the
 // web bundle and the API share it.
@@ -196,7 +196,7 @@ export const SEVERITY_RANK = { critical: 0, high: 1, medium: 2, low: 3, unknown:
 /** Worst first, then newest. */
 export const sortAdvisories = (advisories: ReadonlyArray<RuntimeAdvisory>): ReadonlyArray<RuntimeAdvisory> =>
 	[...advisories].sort((a, b) => {
-		const bySeverity = SEVERITY_RANK[a.severity] - SEVERITY_RANK[b.severity]
+		const bySeverity = Num.subtract(SEVERITY_RANK[a.severity], SEVERITY_RANK[b.severity])
 		if (bySeverity !== 0) return bySeverity
 		const byPublished = Str.localeCompare(a.published ?? "")(b.published ?? "")
 		return byPublished !== 0 ? byPublished : Str.localeCompare(b.id)(a.id)
@@ -245,10 +245,10 @@ export function summarizeAdvisories(advisories: ReadonlyArray<RuntimeAdvisory>):
 		total: advisories.length,
 		counts,
 		worst: Option.getOrNull(Arr.findFirst(ADVISORY_SEVERITIES, (severity) => counts[severity] > 0)),
-		urgent: counts.critical + counts.high > 0,
+		urgent: Num.sum(counts.critical, counts.high) > 0,
 		upgradeTo: Arr.reduce<string, string | null>(fixes, null, (highest, fix) =>
 			highest === null || compareVersions(fix, highest) > 0 ? fix : highest,
 		),
-		unfixed: urgent.length - fixes.length,
+		unfixed: Num.subtract(urgent.length, fixes.length),
 	}
 }

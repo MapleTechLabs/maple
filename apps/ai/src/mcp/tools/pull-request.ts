@@ -9,7 +9,7 @@
  * Internal audience: these read a repository's diff on the org's behalf and exist for Maple's own
  * review agent, not for MCP clients.
  */
-import { Effect, Schema, Array as Arr, String as Str } from "effect"
+import { Number as Num, Effect, Schema, Array as Arr, String as Str } from "effect"
 import {
 	annotatePatch,
 	classifyChangedFile,
@@ -94,7 +94,7 @@ export const changedFilesOutput = (
 		hasPatch: file.patch !== null,
 	}))
 	const counts = new Map<ChangedFileKind, number>()
-	for (const file of classified) counts.set(file.kind, (counts.get(file.kind) ?? 0) + 1)
+	for (const file of classified) counts.set(file.kind, Num.increment(counts.get(file.kind) ?? 0))
 	return {
 		repository,
 		number,
@@ -174,10 +174,13 @@ export const fileDiffsOutput = (
 			continue
 		}
 		const patch = file.patch === null ? null : annotatePatch(file.patch)
-		const size =
-			file.path.length +
-			(patch === null ? 200 : Arr.reduce(patch.lines, 0, (sum, line) => sum + line.length + 1))
-		if (shown.length > 0 && chars + size > MAX_BATCH_CHARS) {
+		const size = Num.sum(
+			file.path.length,
+			patch === null
+				? 200
+				: Arr.reduce(patch.lines, 0, (sum, line) => Num.increment(Num.sum(sum, line.length))),
+		)
+		if (shown.length > 0 && Num.sum(chars, size) > MAX_BATCH_CHARS) {
 			deferred.push(wanted)
 			continue
 		}
@@ -190,7 +193,7 @@ export const fileDiffsOutput = (
 			lines: patch === null ? null : patch.lines,
 			truncated: patch?.truncated ?? false,
 		})
-		chars += size
+		chars = Num.sum(chars, size)
 	}
 	deferred.push(...paths.slice(MAX_BATCH_PATHS))
 	return { repository, number, files: shown, notChanged, deferred, maxDiffLines: PR_FILE_DIFF_MAX_LINES }
@@ -290,7 +293,9 @@ export const contextOutput = (
 		line: comment.line,
 		body: clipText(comment.body, CONTEXT_COMMENT_CHARS),
 	})),
-	checks: [...context.checks].sort((a, b) => Number(failing(b.conclusion)) - Number(failing(a.conclusion))),
+	checks: [...context.checks].sort((a, b) =>
+		Num.subtract(Number(failing(b.conclusion)), Number(failing(a.conclusion))),
+	),
 })
 
 /** What `pr_context` reads as: commits, what is already said, and the head checks, failing first. */

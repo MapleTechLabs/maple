@@ -1,4 +1,4 @@
-import { Array as Arr, Effect } from "effect"
+import { Number as Num, Array as Arr, Effect } from "effect"
 import type { HttpClient } from "effect/http"
 import {
 	DataSourceLimitError,
@@ -69,11 +69,11 @@ const runCount = (
 	return Effect.gen(function* () {
 		yield* context.spend(1)
 		const total = yield* count(windowQuery.serverFilters)
-		const pages = Math.max(1, Math.ceil(total / query.def.pageSize))
+		const pages = Num.ReducerMax.combine(1, Math.ceil(Num.divideUnsafe(total, query.def.pageSize)))
 		if (total <= request.limits.maxScanRows && pages <= scanPages && pages < buckets.length) {
 			yield* Effect.annotateCurrentSpan({
 				"maple.data_source.resource_plan": "scan",
-				"maple.data_source.calls": 1 + pages,
+				"maple.data_source.calls": Num.sum(1, pages),
 			})
 			return yield* runScan(
 				windowQuery,
@@ -82,12 +82,12 @@ const runCount = (
 				context,
 			)
 		}
-		if (buckets.length > request.limits.maxCalls - 1) {
+		if (buckets.length > Num.decrement(request.limits.maxCalls)) {
 			return yield* tooManyBuckets(query, request, buckets.length, total)
 		}
 		yield* Effect.annotateCurrentSpan({
 			"maple.data_source.resource_plan": "count",
-			"maple.data_source.calls": 1 + buckets.length,
+			"maple.data_source.calls": Num.sum(1, buckets.length),
 		})
 		return yield* perBucket
 	})
@@ -95,10 +95,10 @@ const runCount = (
 
 const tooBig = (query: ValidatedQuery, request: QueryRequest, total: number) =>
 	new DataSourceLimitError({
-		message:
+		message: `${
 			`This would read ~${total} ${query.def.noun.many} to answer in Maple (budget ${request.limits.maxScanRows} rows, ${request.limits.maxCalls} calls). ` +
-			`Fix: narrow the window, or filter on a field the API filters itself (${serverFieldList(query)})` +
-			(query.measure?.fn === "count" ? " so the count runs as a total per bucket." : "."),
+			`Fix: narrow the window, or filter on a field the API filters itself (${serverFieldList(query)})`
+		}${query.measure?.fn === "count" ? " so the count runs as a total per bucket." : "."}`,
 	})
 
 const runScan = (
@@ -113,17 +113,20 @@ const runScan = (
 		const total =
 			plan.knownTotal ??
 			(count === undefined ? null : yield* Effect.andThen(context.spend(1), count(query.serverFilters)))
-		const needed = total === null ? plan.maxPages : Math.max(1, Math.ceil(total / def.pageSize))
+		const needed =
+			total === null
+				? plan.maxPages
+				: Num.ReducerMax.combine(1, Math.ceil(Num.divideUnsafe(total, def.pageSize)))
 		if (total !== null && (total > request.limits.maxScanRows || needed > plan.maxPages)) {
 			return yield* tooBig(query, request, total)
 		}
-		const pages = Math.min(needed, plan.maxPages)
+		const pages = Num.ReducerMin.combine(needed, plan.maxPages)
 		const { stopAt } = plan
 		// One row past `stopAt` tells a list whether more exist without another call.
 		const pageSize =
 			stopAt === null || query.clientFilters.length > 0
 				? def.pageSize
-				: Math.min(def.pageSize, stopAt + 1)
+				: Num.ReducerMin.combine(def.pageSize, Num.increment(stopAt))
 		const fetch = (page: number, limit: number) =>
 			Effect.andThen(
 				context.spend(1),
@@ -131,7 +134,7 @@ const runScan = (
 					filters: query.serverFilters,
 					orderBy: query.orderBy,
 					limit,
-					offset: page * pageSize,
+					offset: Num.multiply(page, pageSize),
 				}),
 			)
 		const step = (
@@ -142,7 +145,7 @@ const runScan = (
 			Effect.gen(function* () {
 				const rows = yield* fetch(page, pageSize)
 				const all = [...matched, ...Arr.filter(rows, (row) => matchesAll(query, row))]
-				const seen = read + rows.length
+				const seen = Num.sum(read, rows.length)
 				// A short page, or every row the total promised, is the end.
 				const end = rows.length < pageSize || (total !== null && seen >= total)
 				if (stopAt !== null && all.length >= stopAt) {
@@ -150,21 +153,21 @@ const runScan = (
 					// Exactly `stopAt` rows on a full page: only a list without client filters can ask
 					// the API for the next row; with them, more matches may still follow.
 					if (query.clientFilters.length > 0) return { rows: all, more: true }
-					const probe = yield* fetch(page + 1, 1)
+					const probe = yield* fetch(Num.increment(page), 1)
 					return { rows: all, more: probe.length > 0 }
 				}
 				if (end) return { rows: all, more: false }
-				if (page + 1 < pages) return yield* step(page + 1, seen, all)
+				if (Num.increment(page) < pages) return yield* step(Num.increment(page), seen, all)
 				if (total !== null || stopAt !== null) return { rows: all, more: true }
 				// No total: one row from the next page decides whether the last full page was the end.
-				const probe = yield* fetch(page + 1, 1)
+				const probe = yield* fetch(Num.increment(page), 1)
 				return { rows: all, more: probe.length > 0 }
 			})
 		const result = yield* step(0, 0, [])
 		if (query.measure === null) return projectRows(query, result.rows, result.more)
 		if (result.more) {
 			return yield* new DataSourceLimitError({
-				message: `Read ${pages * pageSize} ${def.noun.many} without reaching the end. Fix: narrow the window, or filter on ${serverFieldList(query)}.`,
+				message: `Read ${Num.multiply(pages, pageSize)} ${def.noun.many} without reaching the end. Fix: narrow the window, or filter on ${serverFieldList(query)}.`,
 			})
 		}
 		return aggregateRows(query, result.rows, request.window, request.limits.maxRows)

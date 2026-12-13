@@ -54,21 +54,10 @@ const withoutSecrets = <A extends RequestSecrets>(request: A) => {
 	return { ...rest, headers: {} }
 }
 
-/** A request with what the sealed entry holds; a body still in `config_json` stays until the next write. */
-const withSecrets = <A extends RequestSecrets>(request: A, sealed: SealedRequest | undefined) => {
-	const body = sealed?.body ?? request.body
-	return {
-		...request,
-		headers: sealed?.headers ?? {},
-		...(body === undefined ? undefined : { body }),
-	}
-}
-
-/** Whether `config_json` still holds a request body in the clear, from before bodies were sealed. */
-export const hasUnsealedBody = (config: UptimeMonitorConfig): boolean =>
-	config._tag === "multistep"
-		? Arr.some(config.steps, (step) => step.body !== undefined)
-		: config._tag === "http" && config.body !== undefined
+const withSecrets = <A extends RequestSecrets>(request: A, sealed: SealedRequest | undefined) => ({
+	...withoutSecrets(request),
+	...sealed,
+})
 
 /** Splits a config into the part stored in the clear and the sealed columns. */
 export const sealConfigSecrets = <E>(
@@ -127,8 +116,9 @@ export const openConfigSecrets = <E>(
 ): Effect.Effect<UptimeMonitorConfig, E> => {
 	if (config._tag !== "http" && config._tag !== "multistep") return Effect.succeed(config)
 	if (row.headersCiphertext === null || row.headersIv === null || row.headersTag === null) {
-		if (config._tag === "multistep") return Effect.succeed(config)
-		const unsealed = { ...config, headers: {} }
+		if (config._tag === "multistep")
+			return Effect.succeed({ ...config, steps: Arr.map(config.steps, withoutSecrets) })
+		const unsealed = withoutSecrets(config)
 		// Nothing writes headers into the config any more, so say so when a row still has them:
 		// they are not sent, and the check would otherwise just start failing.
 		return Rec.isEmptyRecord(config.headers)

@@ -7,7 +7,7 @@ import {
 import { buildTimeseriesQuerySpec } from "@maple/query-client/query-builder"
 import { SERIES_REDUCER_TO_ALERT_REDUCER, toQueryBuilderDataSource } from "@maple/query-model"
 import { dataSourceQuerySet, dataSourceRawSql, dataSourceTransform } from "@maple/widgets/dashboard"
-import { Array as Arr, Option, String as Str } from "effect"
+import { Number as Num, Array as Arr, Option, String as Str } from "effect"
 
 export type WidgetAlertPrefillNotice = {
 	severity: "warning" | "error"
@@ -61,7 +61,7 @@ function queryLabel(query: QueryBuilderQueryDraftPayload, index: number): string
 	if (typeof query.name === "string" && Str.trim(query.name).length > 0) {
 		return Str.trim(query.name)
 	}
-	return `query ${index + 1}`
+	return `query ${Num.increment(index)}`
 }
 
 function hasHiddenSeries(

@@ -29,7 +29,7 @@ import { SwitchControl } from "@maple/views/kit/Switch"
 import { TruncatedText } from "@maple/views/kit/TruncatedText"
 import { Typography } from "@maple/views/kit/Typography"
 import { stripClass } from "@maple/views/kit/rule.helpers"
-import { Array as Arr, Option, Order } from "effect"
+import { Number as Num, Array as Arr, Option, Order } from "effect"
 import { AsyncResult } from "effect/reactivity"
 import { denialReason } from "../../../kit/session-grants"
 import { newRuleHref } from "../ingest-rule/hrefs"
@@ -110,7 +110,7 @@ const rowEntries = (canManage: boolean, index: number, count: number): ReadonlyA
 					},
 				]
 			: []),
-		...(index < count - 1
+		...(index < Num.decrement(count)
 			? [
 					{
 						_tag: "Item" as const,
@@ -266,7 +266,7 @@ const rulesEmpty = (h: H, canManage: boolean) =>
 // Under the rule list: rules the last 24 hours of stored data suggest, each a link to a prefilled
 // editor. Hidden when there are none or they did not load.
 
-const percent = (share: number) => `${Math.round(share * 1000) / 10}%`
+const percent = (share: number) => `${Num.divideUnsafe(Num.round(Num.multiply(share, 1000), 0), 10)}%`
 
 const titleOf = (suggestion: V2IngestRuleSuggestion): string =>
 	suggestion.signal === "traces"

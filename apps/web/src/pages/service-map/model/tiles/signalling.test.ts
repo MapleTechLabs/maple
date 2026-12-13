@@ -1,4 +1,4 @@
-import { Array as Arr, Option } from "effect"
+import { Number as Num, Array as Arr, Option } from "effect"
 import { describe, expect, it } from "vitest"
 import type { Block } from "./rails"
 import {
@@ -42,7 +42,7 @@ const runFor = (
 	watch: () => void = () => undefined,
 	mayLeave: (index: number) => boolean = always,
 ) =>
-	Arr.forEach(Arr.range(1, Math.round(seconds / STEP)), () => {
+	Arr.forEach(Arr.range(1, Num.round(seconds / STEP, 0)), () => {
 		box.step(STEP, full, mayLeave)
 		watch()
 	})
@@ -55,9 +55,9 @@ describe("a train alone on its line", () => {
 		const reach = { far: 0, near: Infinity, top: 0 }
 		runFor(box, 60, () => {
 			seen.add(solo.phase)
-			reach.far = Math.max(reach.far, solo.along)
-			reach.near = Math.min(reach.near, solo.along)
-			reach.top = Math.max(reach.top, solo.speed)
+			reach.far = Num.ReducerMax.combine(reach.far, solo.along)
+			reach.near = Num.ReducerMin.combine(reach.near, solo.along)
+			reach.top = Num.ReducerMax.combine(reach.top, solo.speed)
 		})
 		expect([...seen].sort()).toEqual(["back", "far", "home", "out"])
 		expect(reach.far).toBeCloseTo(farOf(solo.line), 2)
@@ -125,8 +125,8 @@ describe("two trains over one stretch of track", () => {
 		})
 		expect(waits.length).toBeGreaterThan(0)
 		// Its nose stands short of where the shared track begins.
-		expect(Math.max(...waits) + 0.31).toBeLessThan(4)
-		expect(Math.max(...waits)).toBeGreaterThan(3)
+		expect(Num.ReducerMax.combineAll(waits) + 0.31).toBeLessThan(4)
+		expect(Num.ReducerMax.combineAll(waits)).toBeGreaterThan(3)
 	})
 
 	it("shows the stretch as taken only while a train has the road through it", () => {

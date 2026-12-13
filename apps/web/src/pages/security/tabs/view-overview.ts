@@ -20,7 +20,7 @@ import { TextLink } from "@maple/views/kit/TextLink"
 import { Typography } from "@maple/views/kit/Typography"
 import { typographyClass } from "@maple/views/kit/typography.helpers"
 import { toLoadFailure } from "@maple/views/data/load-failure"
-import { Array as Arr, String as Str } from "effect"
+import { Number as Num, Array as Arr, String as Str } from "effect"
 import { AsyncResult } from "effect/reactivity"
 import { isUnverified } from "../kit/findings"
 import {
@@ -186,12 +186,14 @@ const RecentRunsPanel = (h: H, view: TabsView, targets: ReadonlyArray<SecurityAu
 			: DividedList(h, { as: "ul", bordered: false }).children(
 					...Arr.map(runs, (run) => {
 						const note = isLive(run)
-							? `running for ${formatElapsed(view.model.nowMs - run.startedAt)}`
+							? `running for ${formatElapsed(Num.subtract(view.model.nowMs, run.startedAt))}`
 							: run.status === "failed"
 								? "could not finish"
 								: run.status === "incomplete"
 									? stopSummaryOf(run.incompleteReason)
-									: formatElapsed((run.finishedAt ?? run.startedAt) - run.startedAt)
+									: formatElapsed(
+											Num.subtract(run.finishedAt ?? run.startedAt, run.startedAt),
+										)
 						return ListLink(
 							h,
 							runHref(run),

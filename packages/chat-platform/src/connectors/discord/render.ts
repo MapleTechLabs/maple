@@ -11,7 +11,7 @@
 import { chatActionControlId, chatAlertAckControlId, type ChatActionToken } from "../../action-token"
 import type { ChatAlertAcknowledge, ChatAlertBlock, ChatBlock, ChatToolActivity } from "../../render/blocks"
 import { truncate as clamp } from "@maple/strings"
-import { Array as Arr, Option, String as Str } from "effect"
+import { Number as Num, DateTime, Array as Arr, Option, String as Str } from "effect"
 
 /** https://discord.com/developers — Create/Edit Message JSON params, API v10. */
 export interface DiscordEmbed {
@@ -90,18 +90,18 @@ export const renderDiscordMessage = (blocks: ReadonlyArray<ChatBlock>): DiscordM
 				// a set of embeds that is individually fine but too long together.
 				const title = block.title === null ? null : clamp(block.title, MAX_EMBED_TITLE_CHARS)
 				const description = clamp(block.summary, MAX_EMBED_DESCRIPTION_CHARS)
-				const cost = (title?.length ?? 0) + description.length
+				const cost = Num.sum(title?.length ?? 0, description.length)
 				if (
 					block.imageUrl !== null &&
 					embeds.length < MAX_EMBEDS &&
-					embedChars + cost <= MAX_EMBED_TOTAL_CHARS
+					Num.sum(embedChars, cost) <= MAX_EMBED_TOTAL_CHARS
 				) {
 					embeds.push({
 						...(title === null ? undefined : { title }),
 						description,
 						image: { url: block.imageUrl },
 					})
-					embedChars += cost
+					embedChars = Num.sum(embedChars, cost)
 					break
 				}
 				lines.push(block.title === null ? block.summary : `**${block.title}** — ${block.summary}`)
@@ -151,9 +151,9 @@ export const renderDiscordMessage = (blocks: ReadonlyArray<ChatBlock>): DiscordM
 				}
 				const embed = alertEmbed(block)
 				const cost = embedCost(embed)
-				if (embeds.length < MAX_EMBEDS && embedChars + cost <= MAX_EMBED_TOTAL_CHARS) {
+				if (embeds.length < MAX_EMBEDS && Num.sum(embedChars, cost) <= MAX_EMBED_TOTAL_CHARS) {
 					embeds.push(embed)
-					embedChars += cost
+					embedChars = Num.sum(embedChars, cost)
 					break
 				}
 				lines.push(`**${block.title}**\n${block.summary}`)
@@ -179,10 +179,15 @@ export const renderDiscordMessage = (blocks: ReadonlyArray<ChatBlock>): DiscordM
 
 /** What an embed spends of {@link MAX_EMBED_TOTAL_CHARS}: every text field Discord counts. */
 const embedCost = (embed: DiscordEmbed): number =>
-	(embed.title?.length ?? 0) +
-	(embed.description?.length ?? 0) +
-	(embed.footer?.text.length ?? 0) +
-	Arr.reduce(embed.fields ?? [], 0, (total, field) => total + field.name.length + field.value.length)
+	Num.sum(
+		Num.sum(
+			Num.sum(embed.title?.length ?? 0, embed.description?.length ?? 0),
+			embed.footer?.text.length ?? 0,
+		),
+		Arr.reduce(embed.fields ?? [], 0, (total, field) =>
+			Num.sum(Num.sum(total, field.name.length), field.value.length),
+		),
+	)
 
 /**
  * An alert as the embed it has always been on Discord: the title linking into Maple, the summary,
@@ -227,7 +232,9 @@ const alertEmbed = (block: ChatAlertBlock): DiscordEmbed => {
 		fields,
 		...(block.imageUrl === null ? undefined : { image: { url: block.imageUrl } }),
 		...(footer === "" ? undefined : { footer: { text: clamp(footer, MAX_FOOTER_CHARS) } }),
-		...(block.sentAtMs === null ? undefined : { timestamp: new Date(block.sentAtMs).toISOString() }),
+		...(block.sentAtMs === null
+			? undefined
+			: { timestamp: DateTime.formatIso(DateTime.makeUnsafe(block.sentAtMs)) }),
 	}
 }
 
@@ -245,7 +252,7 @@ const LINK =
 /** Sentence punctuation or bold/italic stars after a URL, which are not part of it. */
 const TRAILING = ".,;:!?'\"*"
 
-const count = (text: string, char: string) => Str.split(char)(text).length - 1
+const count = (text: string, char: string) => Num.decrement(Str.split(char)(text).length)
 
 /**
  * How many characters at the end of `text` are in `set`: one backward pass. An anchored `[...]+$`
@@ -254,10 +261,13 @@ const count = (text: string, char: string) => Str.split(char)(text).length - 1
 const trailingRun = (text: string, set: string): number => {
 	const chars = Str.split("")(text)
 	const last = Arr.findLastIndex(chars, (char) => !Str.includes(char)(set))
-	return chars.length - 1 - Option.getOrElse(last, () => -1)
+	return Num.subtract(
+		Num.decrement(chars.length),
+		Option.getOrElse(last, () => -1),
+	)
 }
 
-const dropEnd = (text: string, n: number) => Str.slice(0, Str.length(text) - n)(text)
+const dropEnd = (text: string, n: number) => Str.slice(0, Num.subtract(Str.length(text), n))(text)
 
 /**
  * The URL without what follows it in prose: trailing punctuation, `)` it never opened, and a `_` or
@@ -266,9 +276,9 @@ const dropEnd = (text: string, n: number) => Str.slice(0, Str.length(text) - n)(
 const urlPart = (url: string, before: string): string => {
 	const suffix = before === "_" || before === "~" ? `${TRAILING}${before}` : TRAILING
 	const trimmed = dropEnd(url, trailingRun(url, suffix))
-	const unopened = Math.min(
+	const unopened = Num.ReducerMin.combine(
 		trailingRun(trimmed, ")"),
-		Math.max(0, count(trimmed, ")") - count(trimmed, "(")),
+		Num.ReducerMax.combine(0, Num.subtract(count(trimmed, ")"), count(trimmed, "("))),
 	)
 	const cut = dropEnd(trimmed, unopened)
 	return dropEnd(cut, trailingRun(cut, suffix))
@@ -293,8 +303,8 @@ const suppressInProse = (prose: string): string => {
 		(acc, match) => {
 			const index = match.index ?? acc.at
 			return {
-				text: `${acc.text}${Str.slice(acc.at, index)(prose)}${suppressMatch(match, Str.slice(index - 1, index)(prose))}`,
-				at: index + match[0].length,
+				text: `${acc.text}${Str.slice(acc.at, index)(prose)}${suppressMatch(match, Str.slice(Num.decrement(index), index)(prose))}`,
+				at: Num.sum(index, match[0].length),
 			}
 		},
 	)
@@ -308,7 +318,9 @@ const suppressInProse = (prose: string): string => {
  */
 export const withoutLinkPreviews = (content: string): string =>
 	Arr.join(
-		Arr.map(Str.split(CODE)(content), (part, index) => (index % 2 === 1 ? part : suppressInProse(part))),
+		Arr.map(Str.split(CODE)(content), (part, index) =>
+			Num.remainder(index, 2) === 1 ? part : suppressInProse(part),
+		),
 		"",
 	)
 
@@ -325,7 +337,7 @@ const clampSuppressed = (text: string): string => {
 const clampContent = (text: string): string =>
 	text.length <= MAX_CONTENT_CHARS
 		? text
-		: `${Str.replace(/<?https?:\/\/[^\s>]*$/i, "")(Str.slice(0, MAX_CONTENT_CHARS - 1)(text))}…`
+		: `${Str.replace(/<?https?:\/\/[^\s>]*$/i, "")(Str.slice(0, Num.decrement(MAX_CONTENT_CHARS))(text))}…`
 
 const ENTITY_LABELS = {
 	trace: "Trace",

@@ -1,7 +1,7 @@
 // The web analytics page's fixture data: one week of a small shop's traffic, its AI visits and
 // its Search Console numbers. Shared by the parity baselines, the tests and the lab.
 import type { SearchConsoleIntegrationStatus } from "@maple/domain/http"
-import { Array as Arr } from "effect"
+import { Number as Num, Array as Arr } from "effect"
 import type { SignalPresences } from "@maple/views/data/signal-presence"
 import type { Breakdowns } from "../../kit/AnalyticsFilterRail"
 
@@ -73,25 +73,25 @@ const DAYS = ["2026-09-25", "2026-09-26", "2026-09-27", "2026-09-28", "2026-09-2
 
 export const TIMESERIES = Arr.map(DAYS, (day, index) => ({
 	bucket: `${day} 00:00:00`,
-	visitors: 20 + index * 5,
-	sessions: 22 + index * 5,
-	newSessions: 12 + index * 2,
+	visitors: Num.sum(20, Num.multiply(index, 5)),
+	sessions: Num.sum(22, Num.multiply(index, 5)),
+	newSessions: Num.sum(12, Num.multiply(index, 2)),
 	bouncedSessions: 4,
-	identifiedSessions: 22 + index * 5,
+	identifiedSessions: Num.sum(22, Num.multiply(index, 5)),
 	unknownHistorySessions: 0,
-	avgDurationMs: 240_000 + index * 4_000,
+	avgDurationMs: Num.sum(240_000, Num.multiply(index, 4_000)),
 }))
 
 export const PAGEVIEWS = Arr.map(DAYS, (day, index) => ({
 	bucket: `${day} 00:00:00`,
-	pageViews: 80 + index * 9,
-	sessions: 22 + index * 5,
+	pageViews: Num.sum(80, Num.multiply(index, 9)),
+	sessions: Num.sum(22, Num.multiply(index, 5)),
 }))
 
 export const PREVIOUS_PAGEVIEWS = Arr.map(DAYS, (day, index) => ({
 	bucket: `${day} 00:00:00`,
-	pageViews: 70 + index * 6,
-	sessions: 20 + index * 4,
+	pageViews: Num.sum(70, Num.multiply(index, 6)),
+	sessions: Num.sum(20, Num.multiply(index, 4)),
 }))
 
 export const PAGES = [

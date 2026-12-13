@@ -7,7 +7,7 @@ import {
 	type PathsLayout,
 	type PlacedNode,
 } from "./paths-layout"
-import { Array as Arr, Order } from "effect"
+import { Number as Num, Array as Arr, Order } from "effect"
 
 // The hover card of `PathsChart`: who reached the node, and the top three flows into it.
 
@@ -36,7 +36,7 @@ export const cameFromRows = (inputs: PathsTooltipInputs) => {
 			return {
 				link,
 				from: from === undefined ? "" : labelOf(from),
-				share: node.count > 0 ? link.count / node.count : 0,
+				share: node.count > 0 ? Num.divideUnsafe(link.count, node.count) : 0,
 			}
 		},
 	)
@@ -44,8 +44,8 @@ export const cameFromRows = (inputs: PathsTooltipInputs) => {
 
 /** The card's place beside the node, held inside the chart. */
 export const pathsTooltipPlacement = (inputs: PathsTooltipInputs) => ({
-	left: `${Math.min(Math.max(0, inputs.node.x + NODE_W + 10), Math.max(0, inputs.width - TIP_W))}px`,
-	top: `${Math.min(inputs.node.y + 4, Math.max(0, inputs.height - 96))}px`,
+	left: `${Num.ReducerMin.combine(Num.ReducerMax.combine(0, Num.sum(Num.sum(inputs.node.x, NODE_W), 10)), Num.ReducerMax.combine(0, Num.subtract(inputs.width, TIP_W)))}px`,
+	top: `${Num.ReducerMin.combine(Num.sum(inputs.node.y, 4), Num.ReducerMax.combine(0, Num.subtract(inputs.height, 96)))}px`,
 	width: `${TIP_W}px`,
 })
 

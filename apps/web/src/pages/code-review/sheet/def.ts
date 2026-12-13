@@ -4,7 +4,7 @@
 import { type CodeReviewCiRunsQuery, type CodeReviewDetail, PrReviewId } from "@maple/domain/http"
 import { Command, UiSchema } from "effect/ui"
 import { Html } from "effect/ui/html"
-import { Effect, Schema } from "effect"
+import { Number as Num, Effect, Schema } from "effect"
 import { AsyncResult } from "effect/reactivity"
 import {
 	CodeReviewSheetRunsTag,
@@ -80,7 +80,7 @@ export const SHEET_STAT_LABELS = {
 	reviewed: "Reviewed",
 } as const
 
-const LOOKBACK_MS = 90 * 24 * 60 * 60 * 1000
+const LOOKBACK_MS = Num.multiply(Num.multiply(Num.multiply(Num.multiply(90, 24), 60), 60), 1000)
 const MINUTE_MS = 60_000
 /** The latest runs the sheet lists. */
 export const CI_RUNS_SHOWN = 20
@@ -94,9 +94,9 @@ export const detailOf = (
 
 /** The pull request's runs over 90 days up to the minute after the clock read when it opened. */
 export const ciRunsQuery = (detail: CodeReviewDetail, nowMs: number): CodeReviewCiRunsQuery => {
-	const now = Math.ceil(nowMs / MINUTE_MS) * MINUTE_MS
+	const now = Num.multiply(Math.ceil(Num.divideUnsafe(nowMs, MINUTE_MS)), MINUTE_MS)
 	return {
-		startTime: now - LOOKBACK_MS,
+		startTime: Num.subtract(now, LOOKBACK_MS),
 		endTime: now,
 		repositoryId: detail.review.repositoryId,
 		pullRequest: detail.review.number,

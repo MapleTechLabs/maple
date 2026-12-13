@@ -1,5 +1,5 @@
 import { videoSegmentPayload } from "../engine/video-engine"
-import { Schema, Array as Arr, Order } from "effect"
+import { Number as Num, Schema, Array as Arr, Order } from "effect"
 
 // A replay's derived meta, why it cannot play, and the marker maps. rrweb's enum values are
 // inlined: @rrweb/types loads in the Mount.
@@ -95,7 +95,7 @@ const asRawEvent = Schema.decodeUnknownOption(RawEvent)
 
 const eventSpanMs = (event: unknown): number => {
 	const duration = videoSegmentPayload(event)?.["duration"]
-	return typeof duration === "number" && Number.isFinite(duration) ? Math.max(0, duration) : 0
+	return typeof duration === "number" && Number.isFinite(duration) ? Num.ReducerMax.combine(0, duration) : 0
 }
 
 export type MetaState = {
@@ -110,7 +110,7 @@ export type MetaState = {
 
 const pushMarker = (state: MetaState, kind: ActionKind, ms: number): MetaState => {
 	const last = state.lastMsByKind[kind]
-	if (last !== undefined && ms - last < MARKER_COALESCE_MS[kind]) return state
+	if (last !== undefined && Num.subtract(ms, last) < MARKER_COALESCE_MS[kind]) return state
 	return {
 		...state,
 		lastMsByKind: { ...state.lastMsByKind, [kind]: ms },
@@ -128,15 +128,21 @@ const step = (state: MetaState, raw: unknown, ev: RawEvent): MetaState => {
 		timestamp !== undefined && !(isIncremental && isMovementNoise(source))
 			? {
 					...state,
-					prevMeaningfulTs: Math.max(prev ?? timestamp, timestamp + eventSpanMs(raw)),
+					prevMeaningfulTs: Num.ReducerMax.combine(
+						prev ?? timestamp,
+						Num.sum(timestamp, eventSpanMs(raw)),
+					),
 					firstMeaningfulTs: state.firstMeaningfulTs ?? timestamp,
 					meta:
-						prev !== undefined && timestamp - prev > IDLE_THRESHOLD_MS
+						prev !== undefined && Num.subtract(timestamp, prev) > IDLE_THRESHOLD_MS
 							? {
 									...state.meta,
 									inactiveIntervals: [
 										...state.meta.inactiveIntervals,
-										{ start: prev - startTime, end: timestamp - startTime },
+										{
+											start: Num.subtract(prev, startTime),
+											end: Num.subtract(timestamp, startTime),
+										},
 									],
 								}
 							: state.meta,
@@ -155,16 +161,16 @@ const step = (state: MetaState, raw: unknown, ev: RawEvent): MetaState => {
 		if (href === undefined || timestamp === undefined) return sized
 		const navigated =
 			sized.lastHref !== undefined && href !== sized.lastHref
-				? pushMarker(sized, "nav", timestamp - startTime)
+				? pushMarker(sized, "nav", Num.subtract(timestamp, startTime))
 				: sized
 		return {
 			...navigated,
 			lastHref: href,
-			firstHref: navigated.firstHref ?? { href, ms: timestamp - startTime },
+			firstHref: navigated.firstHref ?? { href, ms: Num.subtract(timestamp, startTime) },
 		}
 	}
 	if (!isIncremental || timestamp === undefined) return idled
-	const ms = timestamp - startTime
+	const ms = Num.subtract(timestamp, startTime)
 	if (
 		source === SOURCE.mouseInteraction &&
 		(ev.data?.type === INTERACTION_CLICK || ev.data?.type === INTERACTION_TOUCH_START)
@@ -240,8 +246,8 @@ export const rangeMetaOf = (
 ): RangeMeta => ({
 	fromChunkSeq: range.fromChunkSeq,
 	toChunkSeq: range.toChunkSeq,
-	firstMs: firstMeaningfulTs === undefined ? null : firstMeaningfulTs - originMs,
-	lastMs: prevMeaningfulTs === undefined ? null : prevMeaningfulTs - originMs,
+	firstMs: firstMeaningfulTs === undefined ? null : Num.subtract(firstMeaningfulTs, originMs),
+	lastMs: prevMeaningfulTs === undefined ? null : Num.subtract(prevMeaningfulTs, originMs),
 	firstHref: firstHref ?? null,
 	lastHref: lastHref ?? null,
 	actionMarkers: meta.actionMarkers,
@@ -260,13 +266,17 @@ export const deriveRangeMeta = (
  */
 export const shiftRangeMeta = (meta: RangeMeta, originMs: number): RangeMeta => ({
 	...meta,
-	firstMs: meta.firstMs === null ? null : meta.firstMs - originMs,
-	lastMs: meta.lastMs === null ? null : meta.lastMs - originMs,
-	firstHref: meta.firstHref === null ? null : { ...meta.firstHref, ms: meta.firstHref.ms - originMs },
-	actionMarkers: Arr.map(meta.actionMarkers, (marker) => ({ ...marker, ms: marker.ms - originMs })),
+	firstMs: meta.firstMs === null ? null : Num.subtract(meta.firstMs, originMs),
+	lastMs: meta.lastMs === null ? null : Num.subtract(meta.lastMs, originMs),
+	firstHref:
+		meta.firstHref === null ? null : { ...meta.firstHref, ms: Num.subtract(meta.firstHref.ms, originMs) },
+	actionMarkers: Arr.map(meta.actionMarkers, (marker) => ({
+		...marker,
+		ms: Num.subtract(marker.ms, originMs),
+	})),
 	inactiveIntervals: Arr.map(meta.inactiveIntervals, (interval) => ({
-		start: interval.start - originMs,
-		end: interval.end - originMs,
+		start: Num.subtract(interval.start, originMs),
+		end: Num.subtract(interval.end, originMs),
 	})),
 })
 
@@ -280,11 +290,15 @@ export const combineRangeMetas = (originMs: number, ranges: ReadonlyArray<RangeM
 		Order.mapInput(Order.Number, (range: RangeMeta) => range.fromChunkSeq),
 	)
 	const adjacent = Arr.flatMap(sorted, (range, i) => {
-		const prev = sorted[i - 1]
-		return prev !== undefined && prev.toChunkSeq + 1 === range.fromChunkSeq ? [{ prev, range }] : []
+		const prev = sorted[Num.decrement(i)]
+		return prev !== undefined && Num.increment(prev.toChunkSeq) === range.fromChunkSeq
+			? [{ prev, range }]
+			: []
 	})
 	const gaps = Arr.flatMap(adjacent, ({ prev, range }) =>
-		prev.lastMs !== null && range.firstMs !== null && range.firstMs - prev.lastMs > IDLE_THRESHOLD_MS
+		prev.lastMs !== null &&
+		range.firstMs !== null &&
+		Num.subtract(range.firstMs, prev.lastMs) > IDLE_THRESHOLD_MS
 			? [{ start: prev.lastMs, end: range.firstMs }]
 			: [],
 	)

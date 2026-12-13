@@ -1,7 +1,7 @@
 import * as Command from "effect/cli/Command"
 import * as Argument from "effect/cli/Argument"
 import * as Flag from "effect/cli/Flag"
-import { Effect, Option, Array as Arr, String as Str } from "effect"
+import { Number as Num, Effect, Option, Array as Arr, String as Str } from "effect"
 import type { TracesMetric } from "@maple/domain/query-engine"
 import * as f from "../lib/flags"
 import { CliNotFoundError } from "../lib/errors"
@@ -24,7 +24,7 @@ export const assertKnownService = (service: string, range: Range, window: string
 			hint:
 				known.length === 0
 					? "no service reported traces in that window; widen it with --since"
-					: `known services: ${Arr.join(shown, ", ")}${known.length > shown.length ? `, +${known.length - shown.length} more` : ""}`,
+					: `known services: ${Arr.join(shown, ", ")}${known.length > shown.length ? `, +${Num.subtract(known.length, shown.length)} more` : ""}`,
 		})
 	})
 
@@ -55,12 +55,14 @@ export const services = Command.make("services", {
 	Command.withHandler(
 		Effect.fnUntraced(function* (a) {
 			const range = yield* resolveRangeChecked(a)
-			const needle = Option.getOrUndefined(Option.map(a.service, Str.toLowerCase))
-			const all = yield* Ops.listServices({ range, environment: Option.getOrUndefined(a.environment) })
-			const matching = Arr.filter(
-				[...all],
-				(s) => needle === undefined || Str.includes(needle)(Str.toLowerCase(s.name)),
-			).sort((x, y) => y.throughput - x.throughput)
+			const needle = Option.map(a.service, Str.toLowerCase)
+			const all = yield* Ops.listServices({ range, environment: a.environment })
+			const matching = Arr.filter([...all], (s) =>
+				Option.match(needle, {
+					onNone: () => true,
+					onSome: (text) => Str.includes(text)(Str.toLowerCase(s.name)),
+				}),
+			).sort((x, y) => Num.subtract(y.throughput, x.throughput))
 			const shown = matching.slice(0, a.limit)
 			yield* printResult(shown, {
 				...servicesView(`No services with traces in ${describeWindow(a, range)}`),
@@ -96,7 +98,7 @@ export const diagnose = Command.make("diagnose", {
 			const result = yield* Ops.diagnoseService({
 				serviceName: a.serviceName,
 				range,
-				environment: Option.getOrUndefined(a.environment),
+				environment: a.environment,
 			})
 			const silent =
 				result.health.throughput === 0 &&
@@ -174,15 +176,14 @@ export const serviceMap = Command.make("service-map", {
 	Command.withHandler(
 		Effect.fnUntraced(function* (a) {
 			const range = yield* resolveRangeChecked(a)
-			const service = Option.getOrUndefined(a.service)
 			const window = describeWindow(a, range)
 			const result = yield* Ops.serviceMap({
 				range,
-				...(service === undefined ? undefined : { service }),
-				environment: Option.getOrUndefined(a.environment),
+				service: a.service,
+				environment: a.environment,
 			})
-			if (service !== undefined && isEmptyResult(result))
-				yield* assertKnownService(service, range, window)
+			if (Option.isSome(a.service) && isEmptyResult(result))
+				yield* assertKnownService(a.service.value, range, window)
 			// Remote mode never queried databases or external calls, so an empty map must say so.
 			const empty =
 				result.databases === undefined

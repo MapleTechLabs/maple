@@ -10,7 +10,7 @@ import { parseBucketMs } from "@maple/ui/lib/format"
 import * as AsyncData from "@maple/views/data/async-data"
 import type { PlotGeometry } from "@maple/views/charts/chart"
 import type { CommitData, Release } from "./points"
-import { Array as Arr, Order } from "effect"
+import { Number as Num, Array as Arr, Order } from "effect"
 import { firstLine, isResolvableSha } from "../commit-card"
 import { MARKER_CARD_COMMITS } from "./marker-card"
 
@@ -44,13 +44,21 @@ const EDGE_EPSILON = 0.5
 const markerPixel = (bucket: string, plot: PlotGeometry): number | null => {
 	const ms = parseBucketMs(bucket)
 	if (ms === null) return null
-	const span = plot.domainEndMs - plot.domainStartMs
+	const span = Num.subtract(plot.domainEndMs, plot.domainStartMs)
 	const x =
 		span === 0
 			? plot.rangeStart
-			: plot.rangeStart + ((ms - plot.domainStartMs) / span) * (plot.rangeEnd - plot.rangeStart)
+			: Num.sum(
+					plot.rangeStart,
+					Num.multiply(
+						Num.divideUnsafe(Num.subtract(ms, plot.domainStartMs), span),
+						Num.subtract(plot.rangeEnd, plot.rangeStart),
+					),
+				)
 	if (!Number.isFinite(x)) return null
-	return x < plot.x - EDGE_EPSILON || x > plot.x + plot.width + EDGE_EPSILON ? null : x
+	return x < Num.subtract(plot.x, EDGE_EPSILON) || x > Num.sum(Num.sum(plot.x, plot.width), EDGE_EPSILON)
+		? null
+		: x
 }
 
 export type MarkerLayout = Readonly<{ groups: ReadonlyArray<LabelGroup>; labeled: boolean }>
@@ -58,7 +66,7 @@ export type MarkerLayout = Readonly<{ groups: ReadonlyArray<LabelGroup>; labeled
 /** The groups the markers overlay draws on one chart: labelled, or dashes only when dense. */
 export const markerLayout = (markers: ReadonlyArray<CommitMarker>, plot: PlotGeometry): MarkerLayout => {
 	const plotLeft = plot.x
-	const plotRight = plot.x + plot.width
+	const plotRight = Num.sum(plot.x, plot.width)
 	const positioned: Array<PositionedMarker> = Arr.sort(
 		Arr.flatMap(markers, (marker) => {
 			const x = markerPixel(marker.bucket, plot)
@@ -73,6 +81,7 @@ export const markerLayout = (markers: ReadonlyArray<CommitMarker>, plot: PlotGeo
 				dashXs: [entry.x],
 				label: entry.marker.label,
 				commits: [...entry.marker.commits],
+				attempts: [...(entry.marker.attempts ?? [])],
 				boxLeft: entry.x,
 				boxWidth: 0,
 			})),

@@ -6,7 +6,7 @@ import { HtmlLocator, HtmlScene } from "effect/ui/html/testing"
 import { Locator, type Steps, Story } from "effect/ui/testing"
 import { VercelIntegrationStatus, VercelProjectStatus } from "@maple/domain/http"
 import { toLoadFailure } from "@maple/views/data/load-failure"
-import { Array as Arr, Effect, Option, type Scope, String as Str } from "effect"
+import { DateTime, Array as Arr, Effect, Option, type Scope, String as Str } from "effect"
 import { assert, describe, expect, it, vi } from "vitest"
 import {
 	VERCEL_AI_GATEWAY,
@@ -38,7 +38,8 @@ const run = <E>(steps: Effect.Effect<void, E, Scope.Scope>) => Effect.runPromise
 
 // The fixtures are relative to the clock: the window covers their 24 hours of buckets.
 const BUCKET_MS = 15 * 60_000
-const warehouseTime = (ms: number) => Str.replace("T", " ")(Str.slice(0, 19)(new Date(ms).toISOString()))
+const warehouseTime = (ms: number) =>
+	Str.replace("T", " ")(Str.slice(0, 19)(DateTime.formatIso(DateTime.makeUnsafe(ms))))
 const firstBucketMs = Date.parse(VERCEL_BUCKETS[0]?.bucket ?? "")
 const NOW = Date.parse(VERCEL_BUCKETS[VERCEL_BUCKETS.length - 1]?.bucket ?? "") + BUCKET_MS
 const WINDOW = { startTime: warehouseTime(firstBucketMs), endTime: warehouseTime(NOW) }

@@ -12,7 +12,7 @@ import {
 	statusFitsKind,
 } from "@maple/domain/status-page"
 import { MANAGE_FIELDS, NEW_INCIDENT, NO_CHANGE } from "@maple/status-page"
-import { Effect, Option, Schema, Array as Arr, String as Str } from "effect"
+import { Number as Num, Effect, Option, Schema, Array as Arr, String as Str } from "effect"
 import type { StatusEnv, StatusStorageError } from "./ports"
 import { listOverlay, rememberOverlay } from "./snapshot"
 import { constantTimeEqual } from "@maple/domain/status-page-access"
@@ -30,7 +30,7 @@ export class BreakGlassNotSaved extends Schema.TaggedError<BreakGlassNotSaved>()
 ) {}
 
 /** Posted forms are small; anything larger is not a person typing an update. */
-export const MAX_FORM_BYTES = 32 * 1024
+export const MAX_FORM_BYTES = Num.multiply(32, 1024)
 
 export const BreakGlassForm = Schema.Struct({
 	token: Schema.String.check(Schema.isMinLength(1)),
@@ -70,7 +70,7 @@ const readCapped = (
 			if (chunk.done) return Effect.succeed(chunks)
 			const value = chunk.value
 			if (!(value instanceof Uint8Array)) return Effect.fail(unreadable())
-			const size = total + value.byteLength
+			const size = Num.sum(total, value.byteLength)
 			if (size > MAX_FORM_BYTES) {
 				return Effect.tryPromise({ try: () => reader.cancel(), catch: unreadable }).pipe(
 					Effect.ignore,
@@ -88,10 +88,10 @@ export const readFormData = (request: Request): Effect.Effect<FormData, BreakGla
 			return yield* reject(413, TOO_LARGE)
 		}
 		const chunks = request.body === null ? [] : yield* readCapped(request.body.getReader(), [], 0)
-		const bytes = new Uint8Array(Arr.reduce(chunks, 0, (size, chunk) => size + chunk.byteLength))
+		const bytes = new Uint8Array(Arr.reduce(chunks, 0, (size, chunk) => Num.sum(size, chunk.byteLength)))
 		Arr.reduce(chunks, 0, (offset, chunk) => {
 			bytes.set(chunk, offset)
-			return offset + chunk.byteLength
+			return Num.sum(offset, chunk.byteLength)
 		})
 		const contentType = request.headers.get("content-type") ?? ""
 		return yield* Effect.tryPromise({

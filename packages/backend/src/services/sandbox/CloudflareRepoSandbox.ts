@@ -37,6 +37,7 @@ import {
 	type SandboxRequest,
 } from "@maple/backend/services/sandbox/contract"
 import {
+	Number as Num,
 	Duration,
 	Effect,
 	Layer,
@@ -69,7 +70,7 @@ const unsupported = (feature: SandboxUnsupportedRequestError["feature"], message
  * is module-private there. Whether a stream was cut is `truncated`, never `bytes`
  * against the text: invalid UTF-8 decodes to replacement characters.
  */
-const CONTRACT_MAX_OUTPUT_BYTES = 16 * 1024 * 1024
+const CONTRACT_MAX_OUTPUT_BYTES = Num.multiply(Num.multiply(16, 1024), 1024)
 
 const decodeOrgId = Schema.decodeUnknownOption(OrgId)
 
@@ -157,7 +158,9 @@ export const admit = (
 		if (request.cwd !== REPO_MOUNT_TARGET && !Str.startsWith(`${REPO_MOUNT_TARGET}/`)(request.cwd))
 			return yield* unsupported("mounts", `cwd must be inside ${REPO_MOUNT_TARGET}`)
 		const cwd =
-			request.cwd === REPO_MOUNT_TARGET ? "." : Str.slice(REPO_MOUNT_TARGET.length + 1)(request.cwd)
+			request.cwd === REPO_MOUNT_TARGET
+				? "."
+				: Str.slice(Num.increment(REPO_MOUNT_TARGET.length))(request.cwd)
 		if (Str.split("/")(cwd).includes(".."))
 			return yield* unsupported("mounts", "cwd must stay inside the mount")
 		return { orgId: orgId.value, repository: parsed.value.repository, ref: parsed.value.ref, cwd }
@@ -193,7 +196,7 @@ export const toEvents = (
 						implementation: IMPLEMENTATION,
 						stream: "stdout",
 						text: response.stdout,
-						bytes: Math.min(response.stdoutBytes, CONTRACT_MAX_OUTPUT_BYTES),
+						bytes: Num.ReducerMin.combine(response.stdoutBytes, CONTRACT_MAX_OUTPUT_BYTES),
 						truncated: response.stdoutTruncated,
 					}),
 				)
@@ -204,7 +207,7 @@ export const toEvents = (
 						implementation: IMPLEMENTATION,
 						stream: "stderr",
 						text: response.stderr,
-						bytes: Math.min(response.stderrBytes, CONTRACT_MAX_OUTPUT_BYTES),
+						bytes: Num.ReducerMin.combine(response.stderrBytes, CONTRACT_MAX_OUTPUT_BYTES),
 						truncated: response.stderrTruncated,
 					}),
 				)
@@ -215,8 +218,8 @@ export const toEvents = (
 					exitCode: response.exitCode,
 					resourceUse: new SandboxResourceUse({
 						wallTime: Duration.millis(response.wallTimeMs),
-						stdoutBytes: Math.min(response.stdoutBytes, CONTRACT_MAX_OUTPUT_BYTES),
-						stderrBytes: Math.min(response.stderrBytes, CONTRACT_MAX_OUTPUT_BYTES),
+						stdoutBytes: Num.ReducerMin.combine(response.stdoutBytes, CONTRACT_MAX_OUTPUT_BYTES),
+						stderrBytes: Num.ReducerMin.combine(response.stderrBytes, CONTRACT_MAX_OUTPUT_BYTES),
 					}),
 					artifacts: [] as ReadonlyArray<SandboxArtifact>,
 				}),
@@ -314,7 +317,7 @@ export const makeCloudflareRepoSandbox = (deps: CloudflareRepoSandboxDeps): Sand
 				// `attempt` counts the schedule steps before this poll, so the last write is the total.
 				const poll = Effect.gen(function* () {
 					const { attempt } = yield* Schedule.CurrentMetadata
-					yield* Effect.annotateCurrentSpan("maple.sandbox.checkout_polls", attempt + 1)
+					yield* Effect.annotateCurrentSpan("maple.sandbox.checkout_polls", Num.increment(attempt))
 					return yield* deps.exec(exec).pipe(
 						Effect.timeoutOrElse({
 							duration: callBudget,

@@ -1,12 +1,13 @@
 import type { EdgeBase as Edge, NodeBase as Node } from "@xyflow/system"
 import {
 	edgeIdFor,
+	edgeRate,
 	nodeNamespace,
 	nsAggregateId,
 	type ServiceEdgeData,
 	type ServiceNodeData,
 } from "./service-map-utils"
-import { Array as Arr } from "effect"
+import { Number as Num, Array as Arr } from "effect"
 
 /**
  * Pure declutter pipeline applied between {@link buildFlowElements} and layout:
@@ -26,8 +27,8 @@ export interface DeclutterFocus {
 
 export interface DeclutterState {
 	/**
-	 * 0 = off. An edge is hidden when its callsPerSecond is below
-	 * `minTrafficPct/100 * max edge callsPerSecond`; nodes whose edges are all
+	 * 0 = off. An edge is hidden when its rate (estimated for sampled traffic) is below
+	 * `minTrafficPct/100 * max edge rate`; nodes whose edges are all
 	 * hidden disappear with them (true isolates stay — zero-traffic services are
 	 * worth seeing).
 	 */
@@ -53,17 +54,25 @@ const EMPTY_SET: ReadonlySet<string> = new Set()
 
 /** Weighted-merge of two parallel edges' metrics (deterministic, order-free sums). */
 function mergeEdgeData(a: ServiceEdgeData, b: ServiceEdgeData): ServiceEdgeData {
-	const callCount = a.callCount + b.callCount
-	const errorCount = a.errorCount + b.errorCount
+	const callCount = Num.sum(a.callCount, b.callCount)
+	const errorCount = Num.sum(a.errorCount, b.errorCount)
 	const merged: ServiceEdgeData = {
 		callCount,
-		callsPerSecond: a.callsPerSecond + b.callsPerSecond,
-		estimatedCallsPerSecond: a.estimatedCallsPerSecond + b.estimatedCallsPerSecond,
+		callsPerSecond: Num.sum(a.callsPerSecond, b.callsPerSecond),
+		estimatedCallsPerSecond: Num.sum(a.estimatedCallsPerSecond, b.estimatedCallsPerSecond),
 		errorCount,
-		errorRate: callCount > 0 ? errorCount / callCount : 0,
+		errorRate: callCount > 0 ? Num.divideUnsafe(errorCount, callCount) : 0,
 		avgDurationMs:
-			callCount > 0 ? (a.avgDurationMs * a.callCount + b.avgDurationMs * b.callCount) / callCount : 0,
-		maxDurationMs: Math.max(a.maxDurationMs, b.maxDurationMs),
+			callCount > 0
+				? Num.divideUnsafe(
+						Num.sum(
+							Num.multiply(a.avgDurationMs, a.callCount),
+							Num.multiply(b.avgDurationMs, b.callCount),
+						),
+						callCount,
+					)
+				: 0,
+		maxDurationMs: Num.ReducerMax.combine(a.maxDurationMs, b.maxDurationMs),
 		hasSampling: a.hasSampling || b.hasSampling,
 	}
 	// Two structural edges merged stay structural; traffic merged in makes it traffic.
@@ -121,10 +130,13 @@ function collapseNamespaces(
 		let latencyWeighted = 0
 		let hasSampling = false
 		for (const node of group) {
-			throughput += node.data.throughput
-			tracedThroughput += node.data.tracedThroughput
-			errorWeighted += node.data.errorRate * node.data.throughput
-			latencyWeighted += node.data.avgLatencyMs * node.data.throughput
+			throughput = Num.sum(throughput, node.data.throughput)
+			tracedThroughput = Num.sum(tracedThroughput, node.data.tracedThroughput)
+			errorWeighted = Num.sum(errorWeighted, Num.multiply(node.data.errorRate, node.data.throughput))
+			latencyWeighted = Num.sum(
+				latencyWeighted,
+				Num.multiply(node.data.avgLatencyMs, node.data.throughput),
+			)
 			hasSampling ||= node.data.hasSampling
 		}
 		keptNodes.push({
@@ -139,8 +151,8 @@ function collapseNamespaces(
 				tracedThroughput,
 				hasSampling,
 				samplingWeight: 1,
-				errorRate: throughput > 0 ? errorWeighted / throughput : 0,
-				avgLatencyMs: throughput > 0 ? latencyWeighted / throughput : 0,
+				errorRate: throughput > 0 ? Num.divideUnsafe(errorWeighted, throughput) : 0,
+				avgLatencyMs: throughput > 0 ? Num.divideUnsafe(latencyWeighted, throughput) : 0,
 				selected: false,
 				// Deliberately NO `namespace`: the aggregate must not spawn a dotted
 				// box or join a namespace layout container.
@@ -206,13 +218,14 @@ function bfsNeighborhood(
 	const queue = [rootId]
 	let head = 0
 	while (head < queue.length) {
-		const current = queue[head++]
+		const current = queue[head]
+		head = Num.increment(head)
 		if (current === undefined) break
 		const d = depth.get(current)
 		if (d === undefined || d >= hops) continue
 		for (const neighbor of adjacency.get(current) ?? []) {
 			if (!depth.has(neighbor)) {
-				depth.set(neighbor, d + 1)
+				depth.set(neighbor, Num.increment(d))
 				queue.push(neighbor)
 			}
 		}
@@ -284,10 +297,10 @@ export function applyDeclutter(
 	if (state.minTrafficPct > 0 && outEdges.length > 0) {
 		let maxCps = 0
 		for (const e of outEdges) {
-			const cps = e.data?.callsPerSecond ?? 0
+			const cps = edgeRate(e.data)
 			if (cps > maxCps) maxCps = cps
 		}
-		const threshold = (state.minTrafficPct / 100) * maxCps
+		const threshold = Num.multiply(Num.divideUnsafe(state.minTrafficPct, 100), maxCps)
 
 		// Nodes with at least one incident edge BEFORE filtering — true isolates
 		// (never had edges) are deliberately kept visible.
@@ -302,9 +315,9 @@ export function applyDeclutter(
 		// keeping one also keeps its endpoints connected below, never dangling.
 		const keptEdges = Arr.filter(
 			outEdges,
-			(e) => e.data?.relation !== undefined || (e.data?.callsPerSecond ?? 0) >= threshold,
+			(e) => e.data?.relation !== undefined || edgeRate(e.data) >= threshold,
 		)
-		hiddenEdgeCount = outEdges.length - keptEdges.length
+		hiddenEdgeCount = Num.subtract(outEdges.length, keptEdges.length)
 
 		if (hiddenEdgeCount > 0) {
 			const stillConnected = new Set<string>()
@@ -320,7 +333,7 @@ export function applyDeclutter(
 					exemptIds.has(n.id) ||
 					focused.neighborhood.has(n.id),
 			)
-			hiddenNodeCount = outNodes.length - keptNodes.length
+			hiddenNodeCount = Num.subtract(outNodes.length, keptNodes.length)
 			// Edges must never dangle: an exempt node keeps its node card, not its
 			// filtered edges, so kept edges only ever reference kept nodes.
 			outNodes = keptNodes

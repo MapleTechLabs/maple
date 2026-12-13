@@ -21,6 +21,7 @@
  */
 import { ChatConversationKey } from "@maple/primitives"
 import {
+	Number as Num,
 	Array as Arr,
 	Clock,
 	Duration,
@@ -344,16 +345,18 @@ export const discordOutbound: ChatOutbound<HttpClient.HttpClient | ConnectorCred
 
 		const hold = (bucket: string, wait: Duration.Duration) =>
 			Effect.flatMap(Clock.currentTimeMillis, (now) =>
-				Ref.update(buckets, (map) => new Map(map).set(bucket, now + Duration.toMillis(wait))),
+				Ref.update(buckets, (map) => new Map(map).set(bucket, Num.sum(now, Duration.toMillis(wait)))),
 			)
 
 		const awaitBudget = (bucket: string) =>
 			Effect.gen(function* () {
 				const now = yield* Clock.currentTimeMillis
 				const map = yield* Ref.get(buckets)
-				const resumeAt = Math.max(map.get(bucket) ?? 0, map.get(GLOBAL_BUCKET) ?? 0)
+				const resumeAt = Num.ReducerMax.combine(map.get(bucket) ?? 0, map.get(GLOBAL_BUCKET) ?? 0)
 				if (resumeAt > now)
-					yield* Effect.sleep(Duration.min(Duration.millis(resumeAt - now), MAX_RETRY_AFTER))
+					yield* Effect.sleep(
+						Duration.min(Duration.millis(Num.subtract(resumeAt, now)), MAX_RETRY_AFTER),
+					)
 			})
 
 		// A success that spent the bucket's last request: the next one waits out the reset.
@@ -543,7 +546,7 @@ export const discordOutbound: ChatOutbound<HttpClient.HttpClient | ConnectorCred
 				target: ChatTarget,
 				options: { readonly limit: number; readonly before: string },
 			) {
-				const limit = Math.min(options.limit, MAX_HISTORY_LIMIT)
+				const limit = Num.ReducerMin.combine(options.limit, MAX_HISTORY_LIMIT)
 				const response = yield* send(
 					"history",
 					"/channels/{channel_id}/messages",

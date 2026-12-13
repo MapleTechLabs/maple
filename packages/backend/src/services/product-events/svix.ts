@@ -1,4 +1,4 @@
-import { Effect, Option, Schema, Array as Arr, String as Str } from "effect"
+import { Number as Num, Effect, Option, Schema, Array as Arr, String as Str } from "effect"
 
 /**
  * Svix (Standard Webhooks) signature verification, shared by the Clerk and
@@ -14,7 +14,7 @@ import { Effect, Option, Schema, Array as Arr, String as Str } from "effect"
  * Workers, Node ≥ 19 and vitest alike.
  */
 
-export const SVIX_TOLERANCE_SECONDS = 5 * 60
+export const SVIX_TOLERANCE_SECONDS = Num.multiply(5, 60)
 
 export class SvixVerificationError extends Schema.TaggedError<SvixVerificationError>()(
 	"@maple/backend/services/product-events/SvixVerificationError",
@@ -46,7 +46,7 @@ const decodeBase64 = (value: string): Uint8Array<ArrayBuffer> | undefined =>
 	Option.liftThrowable(atob)(value).pipe(
 		Option.map((binary) => {
 			const bytes = new Uint8Array(new ArrayBuffer(binary.length))
-			for (let i = 0; i < binary.length; i++)
+			for (let i = 0; i < binary.length; i = Num.increment(i))
 				bytes[i] = Option.getOrElse(Str.charCodeAt(i)(binary), () => 0)
 			return bytes
 		}),
@@ -55,14 +55,14 @@ const decodeBase64 = (value: string): Uint8Array<ArrayBuffer> | undefined =>
 
 const encodeBase64 = (bytes: ArrayBuffer): string => {
 	let binary = ""
-	for (const byte of new Uint8Array(bytes)) binary += String.fromCharCode(byte)
+	for (const byte of new Uint8Array(bytes)) binary = `${binary}${String.fromCharCode(byte)}`
 	return btoa(binary)
 }
 
 const constantTimeEqual = (a: string, b: string): boolean => {
 	if (a.length !== b.length) return false
 	let diff = 0
-	for (let i = 0; i < a.length; i++)
+	for (let i = 0; i < a.length; i = Num.increment(i))
 		diff |=
 			Option.getOrElse(Str.charCodeAt(i)(a), () => 0) ^ Option.getOrElse(Str.charCodeAt(i)(b), () => 0)
 	return diff === 0
@@ -124,7 +124,7 @@ export const checkSvixHeaders = (options: {
 			})
 		}
 		const tolerance = options.toleranceSeconds ?? SVIX_TOLERANCE_SECONDS
-		if (Math.abs(Math.floor(options.nowMs / 1000) - ts) > tolerance) {
+		if (Math.abs(Num.subtract(Math.floor(Num.divideUnsafe(options.nowMs, 1000)), ts)) > tolerance) {
 			return yield* new SvixVerificationError({
 				message: "svix-timestamp outside tolerance",
 				reason: "stale_timestamp",

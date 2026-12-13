@@ -9,7 +9,7 @@ import { IconButton } from "@maple/views/kit/IconButton"
 import { Input } from "@maple/views/kit/Input"
 import { Pressable } from "@maple/views/kit/Pressable"
 import { HStack } from "@maple/views/kit/Stack"
-import { Array as Arr, Effect, Queue, Stream, String as Str } from "effect"
+import { Number as Num, Array as Arr, Effect, Queue, Stream, String as Str } from "effect"
 import type { ListColumn } from "./editor-state"
 import { ProductEdit } from "./product-edit"
 import { listAlignSelectId, listUnitSelectId } from "./product-selects"
@@ -84,7 +84,7 @@ export const listColumnRow = (
 		.attr(`data-${ROW_ATTRIBUTE}`, "")
 		.children(
 			DragGrip(h, {
-				label: `Reorder ${column.header || column.field || `column ${index + 1}`}`,
+				label: `Reorder ${column.header || column.field || `column ${Num.increment(index)}`}`,
 				onMove: (delta) => product(ProductEdit.MovedListColumn({ index, delta })),
 			}).attr(`data-${GRIP_ATTRIBUTE}`, ""),
 			h.div.class("relative flex-1").children(

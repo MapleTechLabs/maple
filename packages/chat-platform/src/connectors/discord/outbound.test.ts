@@ -3,7 +3,7 @@
  * on demand: a 429, and a rejection that has to reach the driver as a typed failure.
  */
 import { assert, describe, expect, it } from "@effect/vitest"
-import { Effect, Fiber, Layer, Schema, String as Str } from "effect"
+import { Number as Num, Effect, Fiber, Layer, Schema, String as Str } from "effect"
 import { HttpClient, HttpClientResponse, type HttpClientRequest } from "effect/http"
 import { TestClock } from "effect/testing"
 import type { InboundAction, InboundMessage } from "../../ingress"
@@ -22,7 +22,7 @@ interface Attempt {
 const stub = (attempts: ReadonlyArray<Attempt>) => {
 	const seen: Array<HttpClientRequest.HttpClientRequest> = []
 	const client = HttpClient.make((request) => {
-		const attempt = attempts[Math.min(seen.length, attempts.length - 1)]
+		const attempt = attempts[Num.ReducerMin.combine(seen.length, attempts.length - 1)]
 		assert.isDefined(attempt)
 		seen.push(request)
 		return Effect.succeed(

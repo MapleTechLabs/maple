@@ -15,6 +15,7 @@
 import { assert, describe, it } from "@effect/vitest"
 import { MAPLE_NATIVE_SESSION_ID_ATTR, MAPLE_NATIVE_TURN_ID_ATTR } from "@maple/domain/gen-ai"
 import {
+	Number as Num,
 	Cause,
 	Duration,
 	Effect,
@@ -382,8 +383,9 @@ describe("the model-call span", () => {
 			assert.strictEqual(attributes?.get("gen_ai.usage.cache_read.input_tokens"), 30)
 			assert.strictEqual(attributes?.get("gen_ai.usage.reasoning.output_tokens"), 5)
 			assert.strictEqual(attributes?.get("gen_ai.usage.cost"), 0.0042)
-			const firstChunkMs = Math.round(
+			const firstChunkMs = Num.round(
 				Number(attributes?.get("gen_ai.response.time_to_first_chunk")) * 1000,
+				0,
 			)
 			assert.isAtLeast(firstChunkMs, 0)
 			assert.isAtMost(firstChunkMs, Number(attributes?.get("maple_ai.model_duration_ms")))

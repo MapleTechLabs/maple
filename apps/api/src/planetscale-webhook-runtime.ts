@@ -1,5 +1,5 @@
 import { eventTelemetry } from "@maple/infra/worker-telemetry"
-import { Effect, Schema } from "effect"
+import { Number as Num, Effect, Schema } from "effect"
 import type { Database, DatabaseError } from "@maple/backend/platform/DatabaseLive"
 import type { QueueBatch } from "@maple/backend/platform/queue-batch"
 import {
@@ -8,7 +8,6 @@ import {
 	insertPlanetScaleEvent,
 	planetScaleBranchName,
 	planetScaleWebhookPayloadFromEvent,
-	projectPlanetScaleWebhookEvent,
 	upsertPlanetScaleIssue,
 } from "@maple/backend/services/integrations/planetscale/webhook-events"
 import { PlanetScaleWebhookQueueMessage } from "@maple/backend/services/integrations/planetscale/PlanetScaleWebhookQueue"
@@ -43,29 +42,10 @@ export const processPlanetScaleWebhookBatch = (batch: QueueBatch) =>
 						),
 					onSuccess: (job) =>
 						Effect.gen(function* () {
-							// Old jobs can remain in Cloudflare Queue across a deploy. Rebuild the
-							// event from the durable legacy fields instead of malformed-acking them.
-							const event =
-								"event" in job
-									? job.event
-									: yield* Effect.fromResult(
-											projectPlanetScaleWebhookEvent({
-												orgId: job.orgId,
-												connectionId: job.connectionId,
-												payload: job.payload,
-												receivedAt: job.receivedAt,
-											}),
-										)
-							const payload =
-								"event" in job
-									? yield* Effect.fromResult(
-											planetScaleWebhookPayloadFromEvent(
-												event,
-												job.orgId,
-												job.connectionId,
-											),
-										)
-									: job.payload
+							const { event } = job
+							const payload = yield* Effect.fromResult(
+								planetScaleWebhookPayloadFromEvent(event, job.orgId, job.connectionId),
+							)
 							const classified = classifyPlanetScaleEvent(payload.event)
 							const annotateJob = Effect.annotateCurrentSpan({
 								orgId: job.orgId,
@@ -92,7 +72,7 @@ export const processPlanetScaleWebhookBatch = (batch: QueueBatch) =>
 
 							const timestamp =
 								payload.timestamp != null && payload.timestamp > 0
-									? payload.timestamp * 1000
+									? Num.multiply(payload.timestamp, 1000)
 									: job.receivedAt
 
 							const spec = classified.timeline

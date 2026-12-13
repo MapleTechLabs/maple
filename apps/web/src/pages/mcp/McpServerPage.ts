@@ -6,7 +6,7 @@ import { Html } from "effect/ui/html"
 import * as Chart from "@maple/views/charts/chart"
 import { resolveColor, type ThemeColors } from "@maple/views/charts/theme-colors"
 import { focusToggleGroupItem } from "@maple/views/kit/ToggleGroup"
-import { Array as Arr, Option, Record, Schema, Stream, String as Str } from "effect"
+import { Number as Num, Array as Arr, Option, Record, Schema, Stream, String as Str } from "effect"
 import { AsyncResult } from "effect/reactivity"
 import { ToolPercentile } from "../../kit/tools/model"
 import { McpServersSearch } from "../../route/search"
@@ -179,7 +179,7 @@ export const McpServerPageNoDeps = McpServerDef.make({
 		}),
 	update: {
 		ClickedReload: ($) => {
-			const refreshVersion = $.model.refreshVersion + 1
+			const refreshVersion = Num.increment($.model.refreshVersion)
 			return $.evolve({ refreshVersion, isReloading: true })
 				.run(RefreshMcp.make({}))
 				.run(CompleteMcpServerReloadSpin.make({ version: refreshVersion }))
@@ -222,7 +222,7 @@ export const McpServerPageNoDeps = McpServerDef.make({
 				}),
 			),
 		ChangedSearchInput: ($, { value }) => {
-			const searchVersion = $.model.searchVersion + 1
+			const searchVersion = Num.increment($.model.searchVersion)
 			return $.evolve({ searchInput: value, searchVersion }).run(
 				DebounceMcpServerSearch.make({ version: searchVersion }),
 			)
@@ -297,7 +297,11 @@ export const McpServerPageNoDeps = McpServerDef.make({
 		ReadRoute: ($, { key, q }) =>
 			key === $.model.routeKey
 				? $.model
-				: $.evolve({ routeKey: key, searchInput: q, searchVersion: $.model.searchVersion + 1 }),
+				: $.evolve({
+						routeKey: key,
+						searchInput: q,
+						searchVersion: Num.increment($.model.searchVersion),
+					}),
 		Ignored: ($) => $.model,
 	},
 	subscriptions: ($) => [

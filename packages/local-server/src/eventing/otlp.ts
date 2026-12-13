@@ -8,7 +8,17 @@ import {
 	type SignalScalar,
 	type SignalSourceDefinition,
 } from "@maple/eventing-core"
-import { Effect, Option, Result, Schema, Array as Arr, String as Str } from "effect"
+import {
+	Number as Num,
+	BigInt as Big,
+	DateTime,
+	Effect,
+	Option,
+	Result,
+	Schema,
+	Array as Arr,
+	String as Str,
+} from "effect"
 import { OtlpFieldError, spanIdHex, traceIdHex, type AnyValue, type KeyValue } from "../otlp/encode"
 
 const NumberOrString = Schema.Union([Schema.String, Schema.Number])
@@ -78,8 +88,8 @@ const decodeLogsRequest = (request: unknown): Effect.Effect<typeof LogsRequestSc
 	)
 
 const MAX_ATTRIBUTES = 256
-const MAX_STRING_BYTES = 16 * 1024
-const MAX_DATA_BYTES = 256 * 1024
+const MAX_STRING_BYTES = Num.multiply(16, 1024)
+const MAX_DATA_BYTES = Num.multiply(256, 1024)
 const MAX_VALUE_DEPTH = 8
 const MAX_VALUE_NODES = 1_024
 const SENSITIVE_KEY =
@@ -161,7 +171,7 @@ const int64 = (value: string | number, label: string): string => {
 	if (!/^-?(?:0|[1-9][0-9]*)$/.test(decimal))
 		throw new OtlpFieldError({ message: `${label} is not an int64` })
 	const parsed = BigInt(decimal)
-	if (parsed < -(1n << 63n) || parsed > (1n << 63n) - 1n)
+	if (parsed < -(1n << 63n) || parsed > Big.decrement(1n << 63n))
 		throw new OtlpFieldError({ message: `${label} is outside the int64 range` })
 	return decimal
 }
@@ -191,7 +201,7 @@ const anyValueJson = (
 	depth = 0,
 	budget: ValueBudget = { nodes: 0 },
 ): JsonValue | null => {
-	budget.nodes += 1
+	budget.nodes = Num.increment(budget.nodes)
 	if (budget.nodes > MAX_VALUE_NODES)
 		throw new OtlpFieldError({ message: `${label} exceeds value node limit` })
 	if (depth > MAX_VALUE_DEPTH) throw new OtlpFieldError({ message: `${label} exceeds value depth limit` })
@@ -201,14 +211,14 @@ const anyValueJson = (
 	if (value.bytesValue !== undefined) return assertStringBound(value.bytesValue, `${label}.bytesValue`)
 	if (value.arrayValue !== undefined)
 		return Arr.map(value.arrayValue.values ?? [], (item, index) =>
-			anyValueJson(item, `${label}[${index}]`, depth + 1, budget),
+			anyValueJson(item, `${label}[${index}]`, Num.increment(depth), budget),
 		)
 	if (value.kvlistValue !== undefined) {
 		const output = nullPrototypeRecord<JsonValue>()
 		for (const [index, entry] of (value.kvlistValue.values ?? []).entries()) {
 			const key = assertStringBound(entry.key ?? "", `${label}.key[${index}]`)
 			if (key.length === 0 || SENSITIVE_KEY.test(key)) continue
-			output[key] = anyValueJson(entry.value, `${label}.${key}`, depth + 1, budget)
+			output[key] = anyValueJson(entry.value, `${label}.${key}`, Num.increment(depth), budget)
 		}
 		return output
 	}
@@ -249,13 +259,13 @@ const epochNanos = (value: string | number | undefined): bigint | null => {
 }
 
 const nanosToTimestamp = (nanos: bigint): string => {
-	const seconds = nanos / 1_000_000_000n
-	const fraction = nanos % 1_000_000_000n
-	const milliseconds = Number(seconds) * 1_000
-	const date = new Date(milliseconds)
-	if (!Number.isFinite(milliseconds) || Number.isNaN(date.getTime()))
+	const seconds = Big.divideUnsafe(nanos, 1_000_000_000n)
+	const fraction = Big.remainder(nanos, 1_000_000_000n)
+	const milliseconds = Num.multiply(Number(seconds), 1_000)
+	const date = DateTime.make(milliseconds)
+	if (Option.isNone(date))
 		throw new OtlpFieldError({ message: "OTLP timestamp is outside the supported date range" })
-	return `${Str.slice(0, 19)(date.toISOString())}.${Str.padStart(9, "0")(fraction.toString())}Z`
+	return `${Str.slice(0, 19)(DateTime.formatIso(date.value))}.${Str.padStart(9, "0")(fraction.toString())}Z`
 }
 
 const stringAttribute = (attrs: NormalizedAttributes, key: string): string | null => {
@@ -528,8 +538,8 @@ const normalizeDecodedLogs = (
 				})
 				if (Result.isFailure(normalized)) {
 					if (!isOtlpFieldError(normalized.failure)) throw normalized.failure
-					failures += 1
-				} else if (normalized.success === null) ineligible += 1
+					failures = Num.increment(failures)
+				} else if (normalized.success === null) ineligible = Num.increment(ineligible)
 				else {
 					signals.push(normalized.success)
 					continue
@@ -545,7 +555,7 @@ const normalizeDecodedLogs = (
 /** An undecodable request fails as a whole; a malformed record is counted and skipped. */
 export const normalizeOtlpLogsWithDiagnostics = (
 	request: unknown,
-	_acceptedAt = new Date().toISOString(),
+	_acceptedAt = DateTime.formatIso(DateTime.nowUnsafe()),
 	tenantId = "local",
 ): Effect.Effect<OtlpLogNormalizationResult, OtlpFieldError> =>
 	decodeLogsRequest(request).pipe(
@@ -555,7 +565,7 @@ export const normalizeOtlpLogsWithDiagnostics = (
 
 export const normalizeOtlpLogs = (
 	request: unknown,
-	acceptedAt = new Date().toISOString(),
+	acceptedAt = DateTime.formatIso(DateTime.nowUnsafe()),
 	tenantId = "local",
 ): Effect.Effect<readonly NormalizedSignal[], OtlpFieldError> =>
 	normalizeOtlpLogsWithDiagnostics(request, acceptedAt, tenantId).pipe(Effect.map(({ signals }) => signals))

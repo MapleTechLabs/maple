@@ -6,7 +6,7 @@
 // must not drop a span either spelling matches.
 
 import { afterAll, assert, beforeAll, describe, it } from "@effect/vitest"
-import { Effect, Array as Arr, String as Str } from "effect"
+import { DateTime, Effect, Array as Arr, String as Str } from "effect"
 import { OrgId } from "@maple/domain"
 import * as CH from "@maple/query-engine/ch"
 import { normalizeSqlForClickHouseClient } from "@maple/query-engine/execution"
@@ -22,10 +22,10 @@ const ORG_ID = OrgId.make("org_span_name_exact")
 const HOUR_MS = 3_600_000
 
 const chDateTime = (epochMs: number): string =>
-	Str.slice(0, 19)(Str.replace("T", " ")(new Date(epochMs).toISOString()))
+	Str.slice(0, 19)(Str.replace("T", " ")(DateTime.formatIso(DateTime.makeUnsafe(epochMs))))
 
 // Anchored to now: `traces` enforces a TTL at insert time.
-const SEED_MS = Date.now() - 2 * HOUR_MS
+const SEED_MS = DateTime.nowUnsafe().epochMilliseconds - 2 * HOUR_MS
 const window = {
 	orgId: ORG_ID,
 	startTime: chDateTime(SEED_MS - HOUR_MS),

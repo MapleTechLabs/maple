@@ -52,6 +52,7 @@ import {
 } from "@maple/security-audit"
 import * as Cloudflare from "@alchemy.run/cloudflare"
 import {
+	Number as Num,
 	Cause,
 	Clock,
 	type Context,
@@ -692,7 +693,10 @@ export const auditWithAgents = <E, R>(
 		const onFailureSpend = (agentId: string, costUsd: number): Effect.Effect<void> =>
 			costUsd > 0
 				? Effect.sync(() => {
-						attemptFailureSpend.set(agentId, (attemptFailureSpend.get(agentId) ?? 0) + costUsd)
+						attemptFailureSpend.set(
+							agentId,
+							Num.sum(attemptFailureSpend.get(agentId) ?? 0, costUsd),
+						)
 					})
 				: Effect.void
 		const failedSpend: FailedAttemptSpend = {
@@ -784,7 +788,7 @@ export const auditWithAgents = <E, R>(
 			const totalCostUsd =
 				result.usage.costUsd === undefined && failedCostUsd === 0
 					? undefined
-					: (result.usage.costUsd ?? 0) + failedCostUsd
+					: Num.sum(result.usage.costUsd ?? 0, failedCostUsd)
 			yield* store.setUsage(payload.runId, {
 				invocations: result.invocations,
 				inputTokens: result.usage.inputTokens,

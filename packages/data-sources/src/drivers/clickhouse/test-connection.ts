@@ -1,4 +1,4 @@
-import { Array as Arr, Effect, Option, Record as Rec, String as Str } from "effect"
+import { Number as Num, Array as Arr, Effect, Option, Record as Rec, String as Str } from "effect"
 import type { HttpClient } from "effect/http"
 import type { ClickHouseDataSourceConfig, DataSourceDriverError } from "@maple/domain/data-sources"
 import { DEFAULT_LIMITS } from "../../limits"
@@ -54,7 +54,7 @@ export const parseGrants = (lines: ReadonlyArray<string>): GrantFindings => {
 export const grantWarnings = (findings: GrantFindings): ReadonlyArray<string> => {
 	if (findings.writes.length > 0) {
 		const shown = Arr.join(Arr.take(findings.writes, 3), ", ")
-		const more = findings.writes.length > 3 ? ` and ${findings.writes.length - 3} more` : ""
+		const more = findings.writes.length > 3 ? ` and ${Num.subtract(findings.writes.length, 3)} more` : ""
 		return [`This user can write (${shown}${more}). Maple only reads, but a read-only user is safer.`]
 	}
 	if (findings.roles.length > 0) {

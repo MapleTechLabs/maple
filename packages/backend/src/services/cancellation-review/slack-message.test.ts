@@ -1,6 +1,6 @@
 import { CancellationModelRead, CancellationSnapshot } from "@maple/domain/http"
 import type { IntegrationEntry } from "@maple/domain/integration-inventory"
-import { Array as Arr, Option, Predicate, String as Str } from "effect"
+import { Number as Num, Array as Arr, Option, Predicate, String as Str } from "effect"
 import { describe, expect, it } from "vitest"
 import { CANCELLATION_FIXTURES } from "./fixtures"
 import { deriveSignals, ruleReason } from "./signals"
@@ -255,7 +255,7 @@ describe("buildCancellationMessage", () => {
 				Predicate.hasProperty(part, "text") && typeof part.text === "string" ? [part.text] : [],
 			),
 		)
-		expect(Math.max(...Arr.map(texts, (value) => value.length))).toBeLessThan(3_000)
+		expect(Num.ReducerMax.combineAll(Arr.map(texts, (value) => value.length))).toBeLessThan(3_000)
 	})
 
 	it("leads with the org, the plan's remaining access and the rule's reason", () => {

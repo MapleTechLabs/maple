@@ -3,7 +3,7 @@ import { UptimeMonitorPublicId } from "@maple/domain/http/v2"
 import * as Policy from "@maple/domain/policy"
 import type { AlertDestinationRow, AlertIncidentRow } from "@maple/web-data/collections/alerts"
 import { type LoadFailure, toLoadFailure } from "@maple/views/data/load-failure"
-import { Schema } from "effect"
+import { DateTime, Number as Num, Schema } from "effect"
 import { destinationRow, incidentRow, NOW } from "../../../kit/alert-test-rows"
 import type { UptimeMonitor } from "../../../kit/uptime/derive"
 import {
@@ -72,7 +72,7 @@ export const withCertificate = (days: number): UptimeMonitor => {
 	const last = monitor.state.last_check
 	if (last === null) return monitor
 	const certificate = {
-		expires_at: new Date(NOW + days * 86_400_000).toISOString(),
+		expires_at: DateTime.formatIso(DateTime.makeUnsafe(Num.sum(NOW, Num.multiply(days, 86_400_000)))),
 		subject: "checkout.example.com",
 		issuer: "R11",
 	}
@@ -83,16 +83,27 @@ const DAY_MS = 86_400_000
 
 /** A nightly export's heartbeat: a cron at 02:00 UTC, its last 14 pings landing 3 to 14 minutes after. */
 export const nightlyHeartbeat = (): UptimeMonitor => {
-	const today = NOW - (NOW % DAY_MS)
+	const today = Num.subtract(NOW, Num.remainder(NOW, DAY_MS))
 	const pings = Array.from({ length: 14 }, (_, index) => ({
-		at: new Date(
-			today - (13 - index) * DAY_MS + 2 * 3_600_000 + (3 + ((index * 7) % 12)) * 60_000 + 18_000,
-		).toISOString(),
+		at: DateTime.formatIso(
+			DateTime.makeUnsafe(
+				Num.sum(
+					Num.sum(
+						Num.sum(
+							Num.subtract(today, Num.multiply(Num.subtract(13, index), DAY_MS)),
+							Num.multiply(2, 3_600_000),
+						),
+						Num.multiply(Num.sum(3, Num.remainder(Num.multiply(index, 7), 12)), 60_000),
+					),
+					18_000,
+				),
+			),
+		),
 		ok: true,
 		duration_ms: null,
 	}))
-	const lastPing = pings[pings.length - 1]?.at ?? new Date(NOW).toISOString()
-	const since = new Date(NOW - 21 * DAY_MS).toISOString()
+	const lastPing = pings[Num.decrement(pings.length)]?.at ?? DateTime.formatIso(DateTime.makeUnsafe(NOW))
+	const since = DateTime.formatIso(DateTime.makeUnsafe(Num.subtract(NOW, Num.multiply(21, DAY_MS))))
 	return {
 		...heartbeatMonitor(),
 		config: {

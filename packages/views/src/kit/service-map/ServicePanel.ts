@@ -4,6 +4,7 @@ import { FRAMEWORKS, SERVICE_KINDS, type ServiceIdentity } from "@maple/domain/s
 import { resolveDbNodeStyle } from "../../service-map/graph/service-map-db-style"
 import {
 	aggregateServiceOverviews,
+	type AggregatedOverview,
 	CLOUDFLARE_COLOR,
 	dbNodeId,
 	getServiceMapNodeColor,
@@ -25,7 +26,7 @@ import { DetailPanelHeader, EdgeRow, MetricTile, MetricValue, sampled } from "./
 import { ScrollArea } from "../ScrollArea"
 import { SidePanelFrame } from "../SidePanel"
 import { TabsView } from "../Tabs"
-import { Array as Arr, Option } from "effect"
+import { Number as Num, Array as Arr, Option } from "effect"
 import type { View } from "effect/ui"
 import type { Html } from "effect/ui/html"
 import { Separator } from "../Display"
@@ -42,7 +43,7 @@ import { ErrorRateValue, LatencyValue } from "../Values"
 // A selected service node's side panel (Effect UI), as `service-map/panel/service-panel`. The app hands in the map's rows, its service and traces hrefs
 // and, where it can back one, the Infrastructure tab.
 
-type Overview = (ServiceMapOverviewRow & { p95LatencyMs?: number }) | undefined
+type Overview = AggregatedOverview<ServiceMapOverviewRow & { p95LatencyMs?: number }> | undefined
 
 /** The Infrastructure tab: the app's content, and the selected tab it keeps in its Model. */
 export type InfrastructureTab<M> = Readonly<{
@@ -197,7 +198,9 @@ const metrics = <M>(h: Html.H<M>, overview: Overview) => {
 			),
 			MetricTile(
 				h,
-				"P50 latency",
+				overview?.hasMultipleEnvironments === true
+					? "Weighted avg of environment p50s"
+					: "P50 latency",
 				MetricValue(h, undefined, [
 					overview === undefined
 						? EMPTY_VALUE
@@ -206,7 +209,7 @@ const metrics = <M>(h: Html.H<M>, overview: Overview) => {
 			),
 			MetricTile(
 				h,
-				"P95 latency",
+				overview?.hasMultipleEnvironments === true ? "Highest environment p95" : "P95 latency",
 				MetricValue(h, undefined, [
 					overview === undefined
 						? EMPTY_VALUE
@@ -215,7 +218,7 @@ const metrics = <M>(h: Html.H<M>, overview: Overview) => {
 								scale: "p95",
 								// A p95 three times its p50 is a long tail, whatever the absolute level.
 								className:
-									(overview.p95LatencyMs ?? 0) > overview.p50LatencyMs * 3
+									(overview.p95LatencyMs ?? 0) > Num.multiply(overview.p50LatencyMs, 3)
 										? "text-severity-warn"
 										: undefined,
 							}),

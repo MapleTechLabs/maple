@@ -1,5 +1,5 @@
 import { McpServer } from "effect/ai"
-import { Array as Arr, Effect, Layer } from "effect"
+import { Number as Num, Array as Arr, Effect, Layer } from "effect"
 import type { ExternalDataSourceDocument } from "@maple/domain/data-sources"
 import type { TenantContext } from "@maple/domain/http"
 import { McpToolExecutorLoader } from "../executor-loader"
@@ -20,7 +20,9 @@ export const dataSourcesResourceText = (sources: ReadonlyArray<ExternalDataSourc
 			"Query with `query_data_source`. `list_data_sources` finds a table by topic (`query`) and gives a source's tables and an entry's fields (`data_source`, `entries`).",
 			...Arr.map(shown, (source) => `- ${dataSourceLine(source)}`),
 			...(sources.length > shown.length
-				? [`(${sources.length - shown.length} more; use \`list_data_sources\` with an offset.)`]
+				? [
+						`(${Num.subtract(sources.length, shown.length)} more; use \`list_data_sources\` with an offset.)`,
+					]
 				: []),
 		],
 		"\n",

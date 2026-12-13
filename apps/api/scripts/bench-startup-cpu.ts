@@ -33,7 +33,7 @@
 import { spawnSync } from "node:child_process"
 import { readdirSync, readFileSync, statSync, writeFileSync } from "node:fs"
 import { join, resolve } from "node:path"
-import { Predicate, Schema, Array as Arr, String as Str } from "effect"
+import { Number as Num, DateTime, Predicate, Schema, Array as Arr, String as Str } from "effect"
 import { HttpApiEndpoint, HttpApiGroup } from "effect/http-api"
 import { WORKER_COMPATIBILITY_DATE } from "@maple/infra/worker-build"
 
@@ -53,13 +53,13 @@ const measureOnce = (fn: () => unknown): Sample => {
 	fn()
 	const t1 = performance.now()
 	const c1 = process.cpuUsage(c0)
-	return { wallMs: t1 - t0, cpuMs: (c1.user + c1.system) / 1000 }
+	return { wallMs: Num.subtract(t1, t0), cpuMs: Num.divideUnsafe(Num.sum(c1.user, c1.system), 1000) }
 }
 
 const median = (xs: ReadonlyArray<number>): number => {
-	const s = [...xs].sort((a, b) => a - b)
+	const s = [...xs].sort((a, b) => Num.subtract(a, b))
 	const m = s.length >> 1
-	return s.length % 2 === 1 ? s[m] : (s[m - 1] + s[m]) / 2
+	return Num.remainder(s.length, 2) === 1 ? s[m] : Num.divideUnsafe(Num.sum(s[Num.decrement(m)], s[m]), 2)
 }
 
 type BenchResult = { label: string; wallMs: number; cpuMs: number; reps: number }
@@ -68,7 +68,7 @@ const bench = (label: string, reps: number, fn: () => unknown): BenchResult => {
 	fn() // warmup (JIT + first-touch)
 	const ws: number[] = []
 	const cs: number[] = []
-	for (let i = 0; i < reps; i++) {
+	for (let i = 0; i < reps; i = Num.increment(i)) {
 		const s = measureOnce(fn)
 		ws.push(s.wallMs)
 		cs.push(s.cpuMs)
@@ -79,7 +79,11 @@ const bench = (label: string, reps: number, fn: () => unknown): BenchResult => {
 // Unique tag/name generator — avoids any chance of construction-time dedup and
 // mirrors how every real class has a distinct tag string.
 let _uid = 0
-const uid = (prefix: string): string => `__bench/${prefix}/${_uid++}`
+const uid = (prefix: string): string => {
+	const value = `__bench/${prefix}/${_uid}`
+	_uid = Num.increment(_uid)
+	return value
+}
 
 // A TaggedError shaped exactly like the real WarehouseQueryError (6 fields, one
 // a 6-member Literals union) — the unit the comment says is expensive.
@@ -101,13 +105,13 @@ const defineTaggedError = () =>
 
 const defineTaggedErrors = (n: number) => {
 	const out: unknown[] = []
-	for (let i = 0; i < n; i++) out.push(defineTaggedError())
+	for (let i = 0; i < n; i = Num.increment(i)) out.push(defineTaggedError())
 	return out
 }
 
 const defineStructs = (n: number) => {
 	const out: unknown[] = []
-	for (let i = 0; i < n; i++) {
+	for (let i = 0; i < n; i = Num.increment(i)) {
 		out.push(
 			Schema.Struct({
 				a: Schema.String,
@@ -128,7 +132,7 @@ const defineStructs = (n: number) => {
 // one-time class construction).
 const buildApiGroup = (endpoints: number, errorsPerEndpoint: number, pool: ReadonlyArray<any>) => {
 	let g: any = HttpApiGroup.make(uid("grp"))
-	for (let i = 0; i < endpoints; i++) {
+	for (let i = 0; i < endpoints; i = Num.increment(i)) {
 		const ep = HttpApiEndpoint.post(`op${i}`, `/p${i}`, {
 			payload: Schema.Struct({ a: Schema.String, b: Schema.Number }),
 			success: Schema.Struct({ ok: Schema.Boolean, n: Schema.Number }),
@@ -151,7 +155,7 @@ const runMicro = (opts: {
 
 	// Pre-build a pool of error classes for the union experiment (one-time, not
 	// part of the union measurement).
-	const pool = defineTaggedErrors(Math.max(errors, 7)) as any[]
+	const pool = defineTaggedErrors(Num.ReducerMax.combine(errors, 7)) as any[]
 
 	const rTagged = bench(`define ${classes} TaggedError classes`, reps, () => defineTaggedErrors(classes))
 	const rStructs = bench(`define ${classes} Schema.Struct`, reps, () => defineStructs(classes))
@@ -164,13 +168,13 @@ const runMicro = (opts: {
 	const rGraph = bench(`define representative ${graph}-struct graph`, reps, () => defineStructs(graph))
 
 	// Derived numbers that actually answer the question.
-	const perTaggedUs = (rTagged.cpuMs / classes) * 1000
-	const perStructUs = (rStructs.cpuMs / classes) * 1000
+	const perTaggedUs = Num.multiply(Num.divideUnsafe(rTagged.cpuMs, classes), 1000)
+	const perStructUs = Num.multiply(Num.divideUnsafe(rStructs.cpuMs, classes), 1000)
 	// The comment's exact scenario: 7 error classes (one-time) + the marginal
 	// union cost of declaring 7 errors instead of 1 across `endpoints` endpoints.
-	const sevenClassesMs = (perTaggedUs * 7) / 1000
-	const unionMarginalMs = Math.max(0, rUnionN.cpuMs - rUnion1.cpuMs)
-	const commentScenarioMs = sevenClassesMs + unionMarginalMs
+	const sevenClassesMs = Num.divideUnsafe(Num.multiply(perTaggedUs, 7), 1000)
+	const unionMarginalMs = Num.ReducerMax.combine(0, Num.subtract(rUnionN.cpuMs, rUnion1.cpuMs))
+	const commentScenarioMs = Num.sum(sevenClassesMs, unionMarginalMs)
 
 	if (opts.json) {
 		console.log(
@@ -215,7 +219,7 @@ const runMicro = (opts: {
 	console.log(`  = total marginal startup cost:    ${commentScenarioMs.toFixed(3)} ms`)
 	console.log(`  Cloudflare startup budget:        ${CF_STARTUP_BUDGET_MS} ms`)
 	console.log(
-		`  → that's ${((commentScenarioMs / CF_STARTUP_BUDGET_MS) * 100).toFixed(3)}% of the budget` +
+		`  → that's ${Num.multiply(Num.divideUnsafe(commentScenarioMs, CF_STARTUP_BUDGET_MS), 100).toFixed(3)}% of the budget` +
 			` (and 0% today: ./app is dynamic-imported, so it never runs at startup).`,
 	)
 	console.log(
@@ -255,13 +259,13 @@ const SCHEMA_FRAME = /schema|httpapi|domain|TaggedError|Struct|OpenApi|Scalar|\/
 
 const parseProfile = (path: string, json: boolean) => {
 	const profile = decodeCpuProfile(readFileSync(path, "utf8"))
-	const wallMs = (profile.endTime - profile.startTime) / 1000
+	const wallMs = Num.divideUnsafe(Num.subtract(profile.endTime, profile.startTime), 1000)
 
 	const selfUs = new Map<number, number>() // nodeId → self µs
-	for (let i = 0; i < profile.samples.length; i++) {
+	for (let i = 0; i < profile.samples.length; i = Num.increment(i)) {
 		const id = profile.samples[i]
 		const dt = profile.timeDeltas[i] ?? 0
-		selfUs.set(id, (selfUs.get(id) ?? 0) + dt)
+		selfUs.set(id, Num.sum(selfUs.get(id) ?? 0, dt))
 	}
 
 	// `(idle)` = samples where no JS ran (await/IO during the startup phase). It
@@ -271,25 +275,33 @@ const parseProfile = (path: string, json: boolean) => {
 	for (const node of profile.nodes) {
 		const self = selfUs.get(node.id) ?? 0
 		if (self <= 0) continue
-		if (node.callFrame.functionName === "(idle)") idleUs += self
+		if (node.callFrame.functionName === "(idle)") idleUs = Num.sum(idleUs, self)
 		const fn = node.callFrame.functionName || "(anonymous)"
 		const url = Str.replace(/^.*\/(node_modules|src|dist)\//, "$1/")(node.callFrame.url)
 		const key = `${fn}  ${url}:${node.callFrame.lineNumber}`
 		const isSchema = SCHEMA_FRAME.test(`${fn} ${node.callFrame.url}`)
 		const prev = byFrame.get(key) ?? { self: 0, schema: isSchema }
-		prev.self += self
+		prev.self = Num.sum(prev.self, self)
 		byFrame.set(key, prev)
 	}
 
-	const ranked = [...byFrame.entries()].sort((a, b) => b[1].self - a[1].self)
-	const idleMs = idleUs / 1000
-	const activeCpuMs = (Arr.reduce(profile.timeDeltas, 0, (sum, delta) => sum + delta) - idleUs) / 1000 // Sampled active time; exclude unsampled time.
-	const schemaMs =
+	const ranked = [...byFrame.entries()].sort((a, b) => Num.subtract(b[1].self, a[1].self))
+	const idleMs = Num.divideUnsafe(idleUs, 1000)
+	const activeCpuMs = Num.divideUnsafe(
+		Num.subtract(
+			Arr.reduce(profile.timeDeltas, 0, (sum, delta) => Num.sum(sum, delta)),
+			idleUs,
+		),
+		1000,
+	) // Sampled active time; exclude unsampled time.
+	const schemaMs = Num.divideUnsafe(
 		Arr.reduce(
 			Arr.filter(ranked, ([, v]) => v.schema),
 			0,
-			(s, [, v]) => s + v.self,
-		) / 1000
+			(s, [, v]) => Num.sum(s, v.self),
+		),
+		1000,
+	)
 
 	if (json) {
 		console.log(
@@ -300,7 +312,10 @@ const parseProfile = (path: string, json: boolean) => {
 				activeStartupCpuMs: activeCpuMs,
 				schemaAttributedMs: schemaMs,
 				cfStartupBudgetMs: CF_STARTUP_BUDGET_MS,
-				top: Arr.map(ranked.slice(0, 25), ([frame, v]) => ({ frame, selfMs: v.self / 1000 })),
+				top: Arr.map(ranked.slice(0, 25), ([frame, v]) => ({
+					frame,
+					selfMs: Num.divideUnsafe(v.self, 1000),
+				})),
 			}),
 		)
 		return
@@ -323,7 +338,7 @@ const parseProfile = (path: string, json: boolean) => {
 	console.log(`\n  top self-time frames:`)
 	for (const [frame, v] of ranked.slice(0, 20)) {
 		const mark = v.schema ? " «schema»" : ""
-		console.log(`    ${Str.padStart(8)((v.self / 1000).toFixed(2))} ms  ${frame}${mark}`)
+		console.log(`    ${Str.padStart(8)(Num.divideUnsafe(v.self, 1000).toFixed(2))} ms  ${frame}${mark}`)
 	}
 	console.log()
 }
@@ -348,7 +363,7 @@ const newestCpuProfile = (since: number): string | undefined => {
 			} catch {
 				continue
 			}
-			if (st.isDirectory()) walk(p, depth + 1)
+			if (st.isDirectory()) walk(p, Num.increment(depth))
 			else if (Str.endsWith(".cpuprofile")(name) && st.mtimeMs >= since) {
 				if (!best || st.mtimeMs > best.mtime) best = { path: p, mtime: st.mtimeMs }
 			}
@@ -363,7 +378,7 @@ const runWorker = (explicitProfile: string | undefined, json: boolean) => {
 		parseProfile(resolve(explicitProfile), json)
 		return
 	}
-	const since = Date.now() - 1000
+	const since = Num.subtract(DateTime.nowUnsafe().epochMilliseconds, 1000)
 	const checkDir = join(process.cwd(), "node_modules", ".cache", "maple-startup-check")
 	const outfile = join(checkDir, "worker-startup.cpuprofile")
 	const root = resolve(process.cwd(), "../..")
@@ -432,12 +447,12 @@ const argv = process.argv.slice(2)
 const mode = argv[0] && !Str.startsWith("-")(argv[0]) ? argv[0] : "micro"
 const flag = (name: string, dflt: number): number => {
 	const i = argv.indexOf(`--${name}`)
-	return i >= 0 && argv[i + 1] ? Number(argv[i + 1]) : dflt
+	return i >= 0 && argv[Num.increment(i)] ? Number(argv[Num.increment(i)]) : dflt
 }
 const has = (name: string) => argv.includes(`--${name}`)
 const strFlag = (name: string): string | undefined => {
 	const i = argv.indexOf(`--${name}`)
-	return i >= 0 ? argv[i + 1] : undefined
+	return i >= 0 ? argv[Num.increment(i)] : undefined
 }
 const json = has("json")
 

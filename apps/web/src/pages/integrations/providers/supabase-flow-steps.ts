@@ -11,7 +11,7 @@ import { columnClass } from "@maple/views/kit/column.helpers"
 import { stripClass } from "@maple/views/kit/rule.helpers"
 import { hstackClass } from "@maple/views/kit/stack.helpers"
 import { typographyClass } from "@maple/views/kit/typography.helpers"
-import { Array as Arr } from "effect"
+import { Number as Num, Array as Arr } from "effect"
 import * as AsyncData from "@maple/views/data/async-data"
 import { lifecycleOf } from "../../infra-integrations/model/supabase/health"
 import { SUPABASE_LOGS_NOTE } from "../../infra-integrations/model/supabase/integration/view-supabase"
@@ -172,7 +172,7 @@ const metricsCheck = (
 		const row = metricsRowOf(inputs.metrics, project.ref)
 		return row === null || row.lastSeen === "" ? [] : [toEpochMs(row.lastSeen)]
 	})
-	const latest = Math.max(0, ...seen)
+	const latest = Num.ReducerMax.combineAll([0, ...seen])
 	return seen.length === watched.length
 		? {
 				state: "done",
@@ -201,12 +201,14 @@ const logsCheck = (h: H, projects: ReadonlyArray<Project>, clock: Clock): CheckR
 	]
 	if (broken.length > 0) return { state: "failed", title: "First logs", detail: Arr.join(broken, " · ") }
 	const waiting = Arr.filter(polled, (project) => project.logsLastPolledAt === null)
-	const latest = Arr.reduce(polled, 0, (max, project) => Math.max(max, project.logsLastPolledAt ?? 0))
+	const latest = Arr.reduce(polled, 0, (max, project) =>
+		Num.ReducerMax.combine(max, project.logsLastPolledAt ?? 0),
+	)
 	if (waiting.length > 0)
 		return {
 			state: "working",
 			title: "First logs",
-			detail: `${polled.length - waiting.length} of ${polled.length} projects polled · polling runs every minute`,
+			detail: `${Num.subtract(polled.length, waiting.length)} of ${polled.length} projects polled · polling runs every minute`,
 		}
 	return {
 		state: "done",

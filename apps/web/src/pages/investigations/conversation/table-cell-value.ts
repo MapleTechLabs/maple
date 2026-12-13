@@ -1,7 +1,7 @@
 // BOUNDARY: This module reads model-authored table text and narrows it before it
 // becomes a link or a color.
 import type { LatencyScale } from "@maple/ui/lib/latency-tone"
-import { String as Str } from "effect"
+import { Number as Num, String as Str } from "effect"
 
 /**
  * What a column is about, read off its header. Shape alone settles some cells
@@ -99,8 +99,8 @@ function parseDuration(text: string, scale: LatencyScale): CellValue | null {
 	const unit = UNIT_MS.get(Str.toLowerCase(rawUnit))
 	if (!Number.isFinite(amount) || unit === undefined) return null
 	const note = rawNote ?? null
-	const value = note ? Str.trimEnd(Str.slice(0, text.length - note.length)(text)) : text
-	return { kind: "duration", ms: amount * unit, scale, value, note }
+	const value = note ? Str.trimEnd(Str.slice(0, Num.subtract(text.length, note.length))(text)) : text
+	return { kind: "duration", ms: Num.multiply(amount, unit), scale, value, note }
 }
 
 export interface ClassifyOptions {

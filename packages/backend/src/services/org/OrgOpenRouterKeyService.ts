@@ -12,7 +12,18 @@ import {
 import * as PG from "@maple-dev/effect-orm/postgres"
 import { OrgOpenRouterKeys, type OrgOpenRouterKeyRow } from "@maple/db/tables"
 import { EdgeCacheService } from "@maple/cache"
-import { Clock, Context, Duration, Effect, Layer, Option, Redacted, Schema, String as Str } from "effect"
+import {
+	DateTime,
+	Clock,
+	Context,
+	Duration,
+	Effect,
+	Layer,
+	Option,
+	Redacted,
+	Schema,
+	String as Str,
+} from "effect"
 import { FetchHttpClient, HttpClient } from "effect/http"
 import { EU_DEFAULT_OPENROUTER_MODEL, type MapleRegion } from "@maple/domain/organization-regions"
 import { Database } from "@maple/backend/platform/DatabaseLive"
@@ -159,7 +170,7 @@ export class OrgOpenRouterKeyService extends Context.Service<
 				keyHint: Option.match(row, { onNone: () => null, onSome: (r) => r.keyHint }),
 				updatedAt: Option.match(row, {
 					onNone: () => null,
-					onSome: (r) => decodeIso(new Date(r.updatedAt).toISOString()),
+					onSome: (r) => decodeIso(DateTime.formatIso(DateTime.makeUnsafe(r.updatedAt))),
 				}),
 				updatedBy: Option.match(row, { onNone: () => null, onSome: (r) => r.updatedBy }),
 			})

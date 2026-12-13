@@ -15,17 +15,32 @@ import { Typography } from "../Typography"
 
 export type { BucketTooltip } from "../../charts/bucket-tooltip"
 
-export const BucketTooltipBody = <M>(h: Html.H<M>, tooltip: BucketTooltip) =>
-	h.div.class("grid min-w-[10rem] max-w-[22rem] items-start gap-1.5 text-2xs").children(
-		h.div
-			.class("border-border-subtle border-b pb-1.5 font-medium text-foreground")
-			.children(tooltip.heading),
+export const BucketTooltipBody = <M>(h: Html.H<M>, tooltip: BucketTooltip) => {
+	const summaryRows = tooltip.summary ?? []
+	const hasFooter = tooltip.total !== undefined || summaryRows.length > 0
+	return h.div.class("grid min-w-[10rem] max-w-[22rem] items-start gap-1.5 text-2xs").children(
+		HStack(h, {
+			gap: "2",
+			align: "center",
+			justify: "between",
+			className: "border-border-subtle border-b pb-1.5 font-medium text-foreground",
+		}).children(
+			h.span.class("truncate").children(tooltip.heading),
+			tooltip.badge !== undefined &&
+				h.span
+					.class(
+						"shrink-0 rounded-xs bg-foreground/[0.07] px-1.5 py-0.5 text-3xs font-medium leading-none text-muted-foreground",
+					)
+					.children(tooltip.badge),
+		),
 		h.div.class("grid gap-1").children(
-			Arr.map(tooltip.rows, (row, index) =>
-				h.div
+			Arr.map(tooltip.rows, (row, index) => {
+				const isQuiet = row.quiet === true
+				const isHighlighted = row.label === tooltip.highlighted
+				return h.div
 					.key(`${index}:${row.label}`)
 					.class(
-						row.label === tooltip.highlighted
+						isHighlighted
 							? "flex w-full items-center gap-1.5 [&_*]:font-semibold"
 							: hstackClass({ gap: "1.5", className: "w-full" }),
 					)
@@ -43,32 +58,59 @@ export const BucketTooltipBody = <M>(h: Html.H<M>, tooltip: BucketTooltip) =>
 							grow: true,
 							className: "leading-none",
 						}).children(
-							Typography(h, { tone: "muted", truncate: true, className: "min-w-0" })
+							Typography(h, {
+								tone: isHighlighted ? "foreground" : "muted",
+								truncate: true,
+								className: "min-w-0",
+							})
 								.attr("title", row.label)
 								.children(row.label),
-							Typography(h, {
-								tone: "foreground",
-								weight: "medium",
-								numeric: true,
+							HStack(h, {
+								gap: "1.5",
+								align: "center",
+								as: "span",
 								className: "shrink-0",
-							}).children(row.value),
+							}).children(
+								Typography(h, {
+									tone: isQuiet ? "muted" : "foreground",
+									weight: isQuiet ? "normal" : "medium",
+									numeric: true,
+									className: isQuiet ? "shrink-0 opacity-60" : "shrink-0",
+								}).children(row.value),
+								row.secondary !== undefined &&
+									Typography(h, {
+										size: "3xs",
+										tone: "muted",
+										numeric: true,
+										className: "min-w-[2rem] text-right",
+									}).children(row.secondary),
+							),
+						),
+					)
+			}),
+		),
+		hasFooter &&
+			h.div.class("grid gap-1 border-border-subtle border-t pt-1.5 leading-none").children(
+				tooltip.total !== undefined &&
+					HStack(h, { gap: "3", align: "center", justify: "between" }).children(
+						Typography(h, { tone: "foreground", weight: "medium" }).children("Total"),
+						Typography(h, { tone: "foreground", weight: "medium", numeric: true }).children(
+							tooltip.total,
 						),
 					),
-			),
-		),
-		tooltip.total !== undefined &&
-			HStack(h, {
-				gap: "3",
-				align: "center",
-				justify: "between",
-				className: "border-border-subtle border-t pt-1.5 leading-none",
-			}).children(
-				Typography(h, { tone: "muted" }).children("Total"),
-				Typography(h, { tone: "foreground", weight: "medium", numeric: true }).children(
-					tooltip.total,
+				Arr.map(summaryRows, (line) =>
+					HStack(h, { gap: "3", align: "center", justify: "between" })
+						.key(line.label)
+						.children(
+							Typography(h, { tone: "muted" }).children(line.label),
+							Typography(h, { tone: "foreground", weight: "medium", numeric: true }).children(
+								line.value,
+							),
+						),
 				),
 			),
 	)
+}
 
 /** The bucket tooltip for a `Bucket` datum; a time chart shows no other kind. */
 export const BucketTooltipOf = <M>(

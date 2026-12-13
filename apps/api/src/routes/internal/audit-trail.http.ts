@@ -14,7 +14,7 @@ import { auditTrailSources } from "@maple/backend/services/audit-trail/audit-tra
 import { IntegrationInventoryService } from "@maple/backend/services/integrations/IntegrationInventoryService"
 import type { OrgMember } from "@maple/backend/services/org/OrgMembersService"
 import { OrgMembersService } from "@maple/backend/services/org/OrgMembersService"
-import { Clock, Effect, Array as Arr, Option, String as Str } from "effect"
+import { Number as Num, Clock, Effect, Array as Arr, Option, String as Str } from "effect"
 import { orgMemberDirectory, orgMemberDirectoryOrFail } from "@/routes/org-member-directory"
 import { auditDiff } from "@/routes/v2/audit-changes"
 
@@ -145,7 +145,13 @@ export const HttpAuditTrailLive = HttpApiBuilder.group(MapleInternalApi, "auditT
 					const now = yield* Clock.currentTimeMillis
 					const stats = yield* trail.providerStats(
 						tenant.orgId,
-						now - SOURCES_WINDOW_DAYS * 24 * 60 * 60 * 1000,
+						Num.subtract(
+							now,
+							Num.multiply(
+								Num.multiply(Num.multiply(Num.multiply(SOURCES_WINDOW_DAYS, 24), 60), 60),
+								1000,
+							),
+						),
 					)
 					// Connection state is context: without it the list still says what arrived.
 					const integrations = yield* inventory.list(tenant.orgId).pipe(

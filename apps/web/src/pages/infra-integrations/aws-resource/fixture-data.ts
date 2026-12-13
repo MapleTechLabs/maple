@@ -1,6 +1,6 @@
 /** The AWS resource page's fixture series and states, shared by its baselines, parity, stories and lab. */
 import { AWS_INFRA_KINDS, type AwsInfraKindId } from "@maple/domain/aws-infra"
-import { Array as Arr } from "effect"
+import { DateTime, Number as Num, Array as Arr } from "effect"
 import type { BucketPoint } from "../model/aws/data"
 import type { TracedService } from "../model/kit/traced"
 import type { InfraAwsResourceSearch } from "../../../route/search"
@@ -38,9 +38,16 @@ export const seriesOf = (kind: AwsInfraKindId): ReadonlyArray<BucketPoint> =>
 		Arr.makeBy(12, (index) => index),
 		(index) =>
 			Arr.map(AWS_INFRA_KINDS[kind].metrics, (metric) => ({
-				bucket: new Date(Date.UTC(2026, 9, 23, 6) + index * 30 * 60_000).toISOString(),
+				bucket: DateTime.formatIso(
+					DateTime.makeUnsafe(
+						Num.sum(Date.UTC(2026, 9, 23, 6), Num.multiply(Num.multiply(index, 30), 60_000)),
+					),
+				),
 				metric: metric.name,
-				total: (VALUES.get(metric.key) ?? 1) * (1 + (index % 3) / 10),
+				total: Num.multiply(
+					VALUES.get(metric.key) ?? 1,
+					Num.sum(1, Num.divideUnsafe(Num.remainder(index, 3), 10)),
+				),
 				samples: 1,
 			})),
 	)

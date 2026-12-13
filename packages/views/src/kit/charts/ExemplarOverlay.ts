@@ -1,7 +1,7 @@
 // Effect UI is a public preview: every API is experimental by design here.
 // @effect-diagnostics experimentalApiUsage:off
 import type { Html } from "effect/ui/html"
-import { Array as Arr } from "effect"
+import { Number as Num, Array as Arr } from "effect"
 import type { PlotGeometry } from "../../charts/chart"
 import {
 	EXEMPLAR_DOT,
@@ -41,8 +41,8 @@ export const ExemplarOverlay = <M>(h: Html.H<M>, options: ExemplarOverlayOptions
 					.attrs({
 						"data-chart-overlay": "",
 						style: styleText({
-							left: `${left - EXEMPLAR_HIT / 2}px`,
-							top: `${top - EXEMPLAR_HIT / 2}px`,
+							left: `${Num.subtract(left, Num.divideUnsafe(EXEMPLAR_HIT, 2))}px`,
+							top: `${Num.subtract(top, Num.divideUnsafe(EXEMPLAR_HIT, 2))}px`,
 							width: `${EXEMPLAR_HIT}px`,
 							height: `${EXEMPLAR_HIT}px`,
 						}),

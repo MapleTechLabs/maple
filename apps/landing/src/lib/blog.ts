@@ -1,5 +1,5 @@
 import { getCollection, type CollectionEntry } from "astro:content"
-import { Array as Arr, String as Str } from "effect"
+import { Number as Num, Array as Arr, String as Str } from "effect"
 
 export type BlogPost = CollectionEntry<"blog">
 
@@ -16,13 +16,13 @@ export const CATEGORY_META: Record<BlogCategory, { label: string }> = {
 /** Published posts, newest first. Drafts are excluded in production builds. */
 export async function getSortedPosts(): Promise<BlogPost[]> {
 	const posts = await getCollection("blog", ({ data }) => !data.draft || import.meta.env.DEV)
-	return posts.sort((a, b) => b.data.date.getTime() - a.data.date.getTime())
+	return posts.sort((a, b) => Num.subtract(b.data.date.getTime(), a.data.date.getTime()))
 }
 
 /** Estimated read time in whole minutes (~200 wpm), floored at 1. */
 export function readingTime(body: string | undefined): number {
 	const words = Arr.filter(Str.split(/\s+/)(Str.trim(body ?? "")), Boolean).length
-	return Math.max(1, Math.round(words / 200))
+	return Num.ReducerMax.combine(1, Num.round(Num.divideUnsafe(words, 200), 0))
 }
 
 const DATE_FMT = new Intl.DateTimeFormat("en-US", { year: "numeric", month: "short", day: "numeric" })

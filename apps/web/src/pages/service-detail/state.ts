@@ -4,7 +4,7 @@
  * The service page's Model (what the user did), its read inputs, and `Detail`: the props, the Model
  * and the query results as one value the views read, the way the Foldkit page's Model held them.
  */
-import type { V2UptimeMonitor } from "@maple/domain/http/v2"
+import type { V2Deployment, V2DeploymentDetail, V2UptimeMonitor } from "@maple/domain/http/v2"
 import * as Policy from "@maple/domain/policy"
 import { parseWarehouseDateTime } from "@maple/query-client"
 import { presetLabel } from "@maple/ui/lib/time-preset"
@@ -12,7 +12,16 @@ import * as Chart from "@maple/views/charts/chart"
 import type { ThemeColors } from "@maple/views/charts/theme-colors"
 import type { LoadFailure } from "@maple/views/data/load-failure"
 import { FrameScope } from "@maple/views/kit/profiles/ProfileFlamegraph"
-import { Array as Arr, Option, Order, Record as Rec, Schema, String as Str } from "effect"
+import {
+	Number as Num,
+	DateTime,
+	Array as Arr,
+	Option,
+	Order,
+	Record as Rec,
+	Schema,
+	String as Str,
+} from "effect"
 import { AsyncResult } from "effect/reactivity"
 import * as AsyncData from "@maple/views/data/async-data"
 import { buildServiceOpenIssuesQuery } from "../../data/error-issues"
@@ -28,6 +37,7 @@ import { AppRoute, hrefOf } from "../../route"
 import { ServiceSearch } from "../../route/search"
 import { nativePageProps } from "../../context"
 import type { DetailInput, UptimeRead } from "../../queries/service-detail"
+import { latestSnapshots } from "../../kit/deployment-resources"
 import { asData } from "../overview/derive"
 import type {
 	ApiBucket,
@@ -72,12 +82,15 @@ export type Search = typeof ServiceSearch.Type
 export const ServiceDetailProps = nativePageProps({ serviceName: Schema.String, search: ServiceSearch })
 export type ServiceDetailProps = typeof ServiceDetailProps.Type
 
+export const SNAPSHOT_BATCH = 3
+
 export const ServiceDetailModel = Schema.Struct({
 	/** Reloads so far (non-zero stops snapping) and the spinner. */
 	refreshVersion: Schema.Number,
 	isReloading: Schema.Boolean,
 	/** The recent deploys panel's "Show all" toggle. */
 	isDeploysExpanded: Schema.Boolean,
+	snapshotLimit: Schema.Number,
 	/** Each tab table's sort. */
 	sorts: Schema.Struct({ operations: SortState, endpoints: SortState, dependencies: SortState }),
 	/** The API tab's collapsed groups ("unrouted", "probes") the user opened. */
@@ -99,6 +112,7 @@ export const initialModel: ServiceDetailModel = {
 	refreshVersion: 0,
 	isReloading: false,
 	isDeploysExpanded: false,
+	snapshotLimit: SNAPSHOT_BATCH,
 	sorts: {
 		operations: initialSort("operations"),
 		endpoints: initialSort("endpoints"),
@@ -169,10 +183,12 @@ export const issuesQuery = (serviceName: string, search: Search, window: TimeWin
 	const environments = environmentsOf(search)
 	const environment = environments?.length === 1 ? environments[0] : undefined
 	const endMs = parseWarehouseDateTime(window.endTime)
-	const isLimited = endMs - parseWarehouseDateTime(window.startTime) > ISSUES_DETAIL_LIMIT_MS
+	const isLimited = Num.subtract(endMs, parseWarehouseDateTime(window.startTime)) > ISSUES_DETAIL_LIMIT_MS
 	return buildServiceOpenIssuesQuery(serviceName, {
 		...(environment !== undefined && { environment }),
-		startTime: isLimited ? new Date(endMs - ISSUES_DETAIL_LIMIT_MS).toISOString() : window.startTime,
+		startTime: isLimited
+			? DateTime.formatIso(DateTime.makeUnsafe(Num.subtract(endMs, ISSUES_DETAIL_LIMIT_MS)))
+			: window.startTime,
 		endTime: window.endTime,
 	})
 }
@@ -249,6 +265,9 @@ export type Detail = Readonly<{
 	statusBreakdown: Data<ReadonlyArray<StatusRow>>
 	issues: Data<ReadonlyArray<Issue>>
 	deploys: Data<ServiceDeploys>
+	recorded: Data<ReadonlyArray<V2Deployment>>
+	snapshots: ReadonlyArray<Data<V2DeploymentDetail>>
+	moreSnapshots: number
 	usage: Data<Usage>
 	uptimeMonitors: Data<ReadonlyArray<V2UptimeMonitor>>
 	canCreateUptimeMonitors: boolean
@@ -306,6 +325,8 @@ export type DetailQueries = Readonly<{
 	statusBreakdown: Result<ReadonlyArray<StatusRow>>
 	issues: Result<ReadonlyArray<Issue>>
 	deploys: Result<ServiceDeploys>
+	recorded?: Result<ReadonlyArray<V2Deployment>>
+	snapshots?: ReadonlyArray<{ readonly result: Result<V2DeploymentDetail> }>
 	usage: Result<Usage>
 	uptime: Result<UptimeRead>
 	sourceMaps: Result<ServiceSourceMaps>
@@ -335,6 +356,17 @@ const commitData = (result: Result<CommitDetail, CommitFailure>): CommitData =>
 export const windowOf = (queries: Pick<DetailQueries, "window">) =>
 	AsyncResult.isSuccess(queries.window) ? queries.window.value : null
 
+/** Read only the newest graph per stack/stage, then load matching graphs in small batches. */
+export const serviceSnapshots = (
+	props: ServiceDetailProps,
+	records: readonly V2Deployment[],
+	window: TimeWindow,
+) =>
+	Arr.filter(
+		latestSnapshots(records, parseWarehouseDateTime(window.endTime), environmentsOf(props.search)),
+		(d) => d.services.includes(props.serviceName),
+	)
+
 export const detailOf = (
 	props: ServiceDetailProps,
 	model: ServiceDetailModel,
@@ -342,6 +374,21 @@ export const detailOf = (
 ): Detail => {
 	const resolved = windowOf(queries)
 	const uptime = asData(queries.uptime)
+	const recorded =
+		props.context.canReadDeployments && props.context.pinnedNamespace === null && queries.recorded
+			? asData(queries.recorded)
+			: AsyncData.Idle()
+	const records = AsyncData.getOrElse(recorded, () => [])
+	const moreSnapshots =
+		resolved && records.length > model.snapshotLimit
+			? Num.ReducerMax.combine(
+					0,
+					Num.subtract(
+						serviceSnapshots(props, records, resolved.window).length,
+						model.snapshotLimit,
+					),
+				)
+			: 0
 	return {
 		serviceName: props.serviceName,
 		search: props.search,
@@ -358,6 +405,9 @@ export const detailOf = (
 		statusBreakdown: asData(queries.statusBreakdown),
 		issues: asData(queries.issues),
 		deploys: asData(queries.deploys),
+		snapshots: Arr.map(queries.snapshots ?? [], (e) => asData(e.result)),
+		recorded,
+		moreSnapshots,
 		usage: asData(queries.usage),
 		uptimeMonitors: AsyncData.map(uptime, (read) => read.monitors),
 		canCreateUptimeMonitors: Option.match(AsyncData.getData(uptime), {
@@ -460,7 +510,10 @@ export const resolvePeek = (rows: ReadonlyArray<Endpoint>, spanName: string | un
 					endpoint,
 					index,
 					count: rows.length,
-					neighbors: Arr.filter([rows[index - 1], rows[index + 1]], (row) => row !== undefined),
+					neighbors: Arr.filter(
+						[rows[Num.decrement(index)], rows[Num.increment(index)]],
+						(row) => row !== undefined,
+					),
 				})),
 		),
 	)
@@ -532,9 +585,14 @@ export const tabSearch = (search: Search, tab: ServiceTab): Search => ({
 const traceWindow = (search: Search, window: TimeWindow | null) =>
 	window !== null && windowSeconds(window) > TRACE_DETAIL_LIMIT_SECONDS
 		? {
-				startTime: new Date(
-					parseWarehouseDateTime(window.endTime) - TRACE_DETAIL_LIMIT_SECONDS * 1000,
-				).toISOString(),
+				startTime: DateTime.formatIso(
+					DateTime.makeUnsafe(
+						Num.subtract(
+							parseWarehouseDateTime(window.endTime),
+							Num.multiply(TRACE_DETAIL_LIMIT_SECONDS, 1000),
+						),
+					),
+				),
 				endTime: window.endTime,
 				timePreset: undefined,
 			}

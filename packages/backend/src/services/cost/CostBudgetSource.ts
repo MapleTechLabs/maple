@@ -9,7 +9,7 @@ import {
 import { CloudCostPersistenceError, type OrgId, type TenantContext } from "@maple/domain/http"
 import { Queries } from "@maple/query-engine/registry"
 import type { QueryEngineDirectError } from "@maple/query-engine/runtime"
-import { Array as Arr, Context, DateTime, Effect, Layer } from "effect"
+import { Number as Num, Array as Arr, Context, DateTime, Effect, Layer } from "effect"
 import { Database } from "@maple/backend/platform/DatabaseLive"
 import { makeDbExecute, makePersistenceErrorMapper } from "@maple/backend/platform/db-execute"
 import { makeQueryRunners } from "@maple/backend/queries/query-runner"
@@ -84,7 +84,9 @@ export class CostBudgetSource extends Context.Service<CostBudgetSource, CostBudg
 				const serviceLinks = Arr.some(budgets, (budget) => filtersByService(budget.filters))
 					? yield* dbExecute((db) => db.run(serviceLinkRulesQuery(tenant.orgId)))
 					: []
-				const written = Arr.reduce(sources, 0, (latest, source) => Math.max(latest, source.updatedAt))
+				const written = Arr.reduce(sources, 0, (latest, source) =>
+					Num.ReducerMax.combine(latest, source.updatedAt),
+				)
 				const today = utcToday(nowMs)
 				return yield* Effect.forEach(
 					budgets,

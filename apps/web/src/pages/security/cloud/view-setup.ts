@@ -2,7 +2,7 @@
 // @effect-diagnostics experimentalApiUsage:off
 /** The Cloud page's setup states and notices (Effect UI), as the Foldkit page drew them. */
 import { CLOUD_FINDING_SOURCE_SPECS, type CloudFindingSource } from "@maple/domain/cloud-security"
-import { Array as Arr } from "effect"
+import { Number as Num, Array as Arr } from "effect"
 import { emptyFrameClass } from "@maple/views/kit/empty.helpers"
 import { AppRoute, hrefOf } from "../../../route"
 import { type ServiceNotice, type Setup, sourceTitle } from "./derive"
@@ -163,7 +163,7 @@ export const EXTERNAL = { target: "_blank", rel: "noopener noreferrer" } as cons
 const placesText = (places: ReadonlyArray<string>): string =>
 	places.length <= 3
 		? Arr.join(places, ", ")
-		: `${Arr.join(Arr.take(places, 3), ", ")} and ${places.length - 3} more`
+		: `${Arr.join(Arr.take(places, 3), ", ")} and ${Num.subtract(places.length, 3)} more`
 
 /** One service that is off, refused or failing somewhere, as a callout with its way out. */
 const noticeAlert = <M>(h: Html.H<M>, notice: ServiceNotice) => {

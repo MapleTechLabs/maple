@@ -12,7 +12,7 @@ import {
 import { RangeHistogramEvent } from "@maple/views/kit/filters/RangeHistogram"
 import { HStack } from "@maple/views/kit/Stack"
 import { parseRange } from "@maple/views/kit/filters/range-format"
-import { Array as Arr, Record as Rec, Schema, Stream } from "effect"
+import { Number as Num, Array as Arr, Record as Rec, Schema, Stream } from "effect"
 import { AsyncResult } from "effect/reactivity"
 import { emptyWindow, VirtualWindow } from "./virtualize"
 import { PRESET_VALUES } from "../../kit/time-controls"
@@ -281,7 +281,7 @@ export const ReplaysListPageNoDeps = ReplaysListDef.make({
 		ChangedVirtualWindow: ($, { window }) => $.evolve({ virtualWindow: window }),
 		ClickedLoadMore: ($) => (canLoadMore($.queries, true) ? $.loadMore("list") : $.model),
 		ClickedReload: ($) => {
-			const refreshVersion = $.model.refreshVersion + 1
+			const refreshVersion = Num.increment($.model.refreshVersion)
 			return $.evolve({ refreshVersion, isReloading: true })
 				.run(RefreshReplays.make({}))
 				.run(CompleteReplaysReloadSpin.make({ version: refreshVersion }))
@@ -300,13 +300,13 @@ export const ReplaysListPageNoDeps = ReplaysListDef.make({
 		PickedTimeRange: ($, { patch }) => $.run(navigate({ ...$.props.search, ...patch })),
 		ClickedRetryList: ($) => $.run(RefreshReplays.make({})),
 		ChangedQuery: ($, { value }) => {
-			const queryGeneration = $.model.queryGeneration + 1
+			const queryGeneration = Num.increment($.model.queryGeneration)
 			return $.evolve({ query: value, queryGeneration }).run(
 				DebounceReplaysQuery.make({ generation: queryGeneration }),
 			)
 		},
 		ClickedClearQuery: ($) => {
-			const queryGeneration = $.model.queryGeneration + 1
+			const queryGeneration = Num.increment($.model.queryGeneration)
 			return $.evolve({ query: "", queryGeneration }).run(
 				DebounceReplaysQuery.make({ generation: queryGeneration }),
 			)
@@ -328,7 +328,7 @@ export const ReplaysListPageNoDeps = ReplaysListDef.make({
 		ToggledFacetOption: ($, { facet, name }) =>
 			$.run(navigate(toggledFacet($.props.search, facet, name))),
 		ChangedRangeDraft: ($, { range, min, max }) => {
-			const draftVersion = $.model.draftVersion + 1
+			const draftVersion = Num.increment($.model.draftVersion)
 			return $.evolve({
 				...(range === "duration" ? { durationDraft: { min, max } } : { activeDraft: { min, max } }),
 				draftVersion,
@@ -351,13 +351,13 @@ export const ReplaysListPageNoDeps = ReplaysListDef.make({
 				range === "duration" ? committed.durationMax : committed.activeMax,
 			)
 			const next = $.evolve({
-				draftVersion: $.model.draftVersion + 1,
+				draftVersion: Num.increment($.model.draftVersion),
 				...(range === "duration" ? { durationDraft: canonical } : { activeDraft: canonical }),
 			})
 			return searchHref(committed) === searchHref(search) ? next : next.run(navigate(committed))
 		},
 		AppliedRange: ($, { range, min, max }) =>
-			$.evolve({ draftVersion: $.model.draftVersion + 1 }).run(
+			$.evolve({ draftVersion: Num.increment($.model.draftVersion) }).run(
 				navigate(withRange($.props.search, range, min, max)),
 			),
 		GotHistogramEvent: ($, { range, event }) =>
@@ -371,7 +371,7 @@ export const ReplaysListPageNoDeps = ReplaysListDef.make({
 						),
 					}),
 				SelectedHistogramRange: ({ min, max }) =>
-					$.evolve({ draftVersion: $.model.draftVersion + 1 }).run(
+					$.evolve({ draftVersion: Num.increment($.model.draftVersion) }).run(
 						navigate(withRange($.props.search, range, min, max)),
 					),
 			}),

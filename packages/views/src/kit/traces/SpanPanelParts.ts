@@ -12,7 +12,7 @@ import {
 import { formatErrorPrompt } from "@maple/ui/lib/error-prompt"
 import { splitGenAiAttributes, type GenAiGroup } from "@maple/ui/lib/gen-ai"
 import { cn } from "@maple/ui/lib/utils"
-import { Array as Arr, Option, Record as Rec, String as Str } from "effect"
+import { Number as Num, Array as Arr, Option, Record as Rec, String as Str } from "effect"
 import { capForDisplay, prettyJson, tryParseJson } from "../../lib/display-text"
 import { describeSpanEvent, formatEventOffset } from "../../traces/span-events"
 import type { AttributeScope } from "../../traces/span-panel/message"
@@ -422,7 +422,7 @@ export const AttributesSection = <M>(
 	// Removed keys go where their key would have: Maple's own `maple_*` keys under Maple internal.
 	const removedStandard = Arr.filter(removed, (key) => !Str.startsWith("maple_")(key))
 	const removedInternal = Arr.filter(removed, (key) => Str.startsWith("maple_")(key))
-	const internalCount = internal.length + removedInternal.length
+	const internalCount = Num.sum(internal.length, removedInternal.length)
 	const internalId = `internal:${scope}`
 	return h.div.class("space-y-2").children(
 		GenAiSection(h, state, events, scope, groups, isFilterable),
@@ -699,7 +699,9 @@ export const SpanErrorSection = <M>(
 									"overflow-hidden [mask-image:linear-gradient(to_bottom,black_calc(100%-1.25em),transparent)]",
 							),
 							style: isClamped
-								? styleText({ "max-height": `${COLLAPSED_LINES * LINE_HEIGHT}em` })
+								? styleText({
+										"max-height": `${Num.multiply(COLLAPSED_LINES, LINE_HEIGHT)}em`,
+									})
 								: undefined,
 						})
 						.children(

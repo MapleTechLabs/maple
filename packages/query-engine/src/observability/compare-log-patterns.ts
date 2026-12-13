@@ -1,4 +1,4 @@
-import { Effect, Array as Arr, Order, Result, String as Str } from "effect"
+import { Number as Num, Effect, Array as Arr, Order, Result, String as Str } from "effect"
 import { WarehouseExecutor } from "./WarehouseExecutor"
 import type {
 	CompareLogPatternsInput,
@@ -60,14 +60,14 @@ const classify = (
 	nBefore: number,
 	nAfter: number,
 ): { change: LogPatternChange; ratio?: number; z: number } | undefined => {
-	if (Math.max(c.before, c.after) < MIN_COUNT) return undefined
+	if (Num.ReducerMax.combine(c.before, c.after) < MIN_COUNT) return undefined
 	const z = zScore(c.after, nAfter, c.before, nBefore)
 	if (Math.abs(z) < MIN_Z) return undefined
 	if (c.before === 0) return { change: "new", z }
 	if (c.after === 0) return { change: "gone", z }
-	const ratio = c.after / nAfter / (c.before / nBefore)
+	const ratio = Num.divideUnsafe(Num.divideUnsafe(c.after, nAfter), Num.divideUnsafe(c.before, nBefore))
 	if (ratio >= MIN_RATIO) return { change: "up", ratio, z }
-	if (ratio <= 1 / MIN_RATIO) return { change: "down", ratio, z }
+	if (ratio <= Num.divideUnsafe(1, MIN_RATIO)) return { change: "down", ratio, z }
 	return undefined
 }
 
@@ -106,7 +106,7 @@ export const diffLogPatterns = (
 
 	const add = (row: SampledLogRow, sideName: "before" | "after") => {
 		const side = sides[sideName]
-		side.read += 1
+		side.read = Num.increment(side.read)
 		const ts = rowText(row.timestamp)
 		if (ts.length > 0) {
 			if (side.from === undefined || ts < side.from) side.from = ts
@@ -114,7 +114,7 @@ export const diffLogPatterns = (
 		}
 		const body = rowText(row.body)
 		if (body.length === 0) return
-		side.sampled += 1
+		side.sampled = Num.increment(side.sampled)
 		const severity = rowText(row.severityText, "UNKNOWN")
 		// OTel severity numbers 17 and up are ERROR and FATAL, whatever the text says.
 		const level = isErrorSeverity(severity) || Number(row.severityNumber) >= 17 ? "error" : "other"
@@ -130,7 +130,7 @@ export const diffLogPatterns = (
 			serviceCounts: new Map<string, number>(),
 		}
 		cluster.template = mined.templateMined
-		cluster[sideName] += 1
+		cluster[sideName] = Num.increment(cluster[sideName])
 		// The sample shows the side that defines the change: a new template's first log, not an old one.
 		if (sideName === "after" && cluster.after === 1) cluster.sample = body
 		incrementCount(cluster.severityCounts, severity)
@@ -153,7 +153,10 @@ export const diffLogPatterns = (
 
 	// The count query can trail the sample by a few late rows; never estimate below what was read.
 	const estimate = (count: number, side: Side, total: number) =>
-		Math.round((count / side.read) * Math.max(total, side.read))
+		Num.round(
+			Num.multiply(Num.divideUnsafe(count, side.read), Num.ReducerMax.combine(total, side.read)),
+			0,
+		)
 
 	const changed = Arr.filterMap(Array.from(clusters.values()), (c) => {
 		const verdict = classify(c, sides.before.sampled, sides.after.sampled)
@@ -164,7 +167,9 @@ export const diffLogPatterns = (
 			change: verdict.change,
 			before: { sampled: c.before, estimated: estimate(c.before, sides.before, before.total) },
 			after: { sampled: c.after, estimated: estimate(c.after, sides.after, after.total) },
-			...(verdict.ratio === undefined ? undefined : { ratio: Math.round(verdict.ratio * 100) / 100 }),
+			...(verdict.ratio === undefined
+				? undefined
+				: { ratio: Num.divideUnsafe(Num.round(Num.multiply(verdict.ratio, 100), 0), 100) }),
 			severityCounts: mapToObject(c.severityCounts),
 			serviceCounts: mapToObject(c.serviceCounts),
 			z: verdict.z,
@@ -176,7 +181,12 @@ export const diffLogPatterns = (
 		Arr.take(Arr.sort(changed, byRank), limit),
 		({ z: _z, isError: _isError, ...diff }) => diff,
 	)
-	return { ...summary, patterns, changedCount: changed.length, unchanged: clusters.size - changed.length }
+	return {
+		...summary,
+		patterns,
+		changedCount: changed.length,
+		unchanged: Num.subtract(clusters.size, changed.length),
+	}
 }
 
 /**

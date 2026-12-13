@@ -14,7 +14,7 @@ import {
 	SupabaseCallerMix,
 	SupabaseProjectCaller,
 } from "@maple/domain/http"
-import { Array as Arr, DateTime, String as Str } from "effect"
+import { Number as Num, Array as Arr, DateTime, String as Str } from "effect"
 
 // /infra/supabase: joins of the metrics, logs and trace reads behind the insights endpoints.
 
@@ -85,7 +85,7 @@ export const apiTrafficResponse = (
 		buckets: Arr.map(series, (row) => new SupabaseApiTrafficBucket(row)),
 		requests,
 		errors5xx,
-		errorRate5xx: requests > 0 ? errors5xx / requests : 0,
+		errorRate5xx: requests > 0 ? Num.divideUnsafe(errors5xx, requests) : 0,
 		p95OriginMs: totals?.p95OriginMs ?? 0,
 	})
 }

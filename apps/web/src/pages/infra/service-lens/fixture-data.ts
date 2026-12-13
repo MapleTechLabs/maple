@@ -1,7 +1,7 @@
 /** The service lens's fixture answers and states, shared by its baselines, parity, stories and lab. */
 import type { InfraKubernetesServiceSearch } from "../../../route/search"
 import { type Answer, FAILURE, pod, type PodsPage, type SeriesData } from "../kit/k8s-fixture-data"
-import { Array as Arr, String as Str } from "effect"
+import { Number as Num, Array as Arr, String as Str } from "effect"
 
 export { NOW, WINDOW } from "../hosts-list/fixture-data"
 
@@ -56,21 +56,26 @@ export const RAIL_WORKLOADS: ReadonlyArray<ServiceWorkloadRow> = [
 	...LINKED,
 ]
 
-const minute = (index: number) => `2026-10-01T11:${Str.padStart(2, "0")(String(index * 10))}:00Z`
-const chMinute = (index: number) => `2026-10-01 11:${Str.padStart(2, "0")(String(index * 10))}:00`
+const minute = (index: number) => `2026-10-01T11:${Str.padStart(2, "0")(String(Num.multiply(index, 10)))}:00Z`
+const chMinute = (index: number) =>
+	`2026-10-01 11:${Str.padStart(2, "0")(String(Num.multiply(index, 10)))}:00`
 
 export const OVERVIEW: ReadonlyArray<ServicePointRow> = Arr.makeBy(6, (index) => ({
 	bucket: minute(index),
-	p99LatencyMs: 120 + index * 40,
-	throughput: 42 + index,
-	totalCount: 2500 + index * 60,
+	p99LatencyMs: Num.sum(120, Num.multiply(index, 40)),
+	throughput: Num.sum(42, index),
+	totalCount: Num.sum(2500, Num.multiply(index, 60)),
 }))
 
 /** CPU of limit per pod: the worst-per-bucket strip takes the higher one. */
 export const CPU: SeriesData = {
 	unit: "percent",
 	rows: Arr.flatMap(Arr.range(0, 5), (index) => [
-		{ bucket: chMinute(index), attributeValue: "payment-svc-7f9c-a", value: 0.6 + index * 0.06 },
+		{
+			bucket: chMinute(index),
+			attributeValue: "payment-svc-7f9c-a",
+			value: Num.sum(0.6, Num.multiply(index, 0.06)),
+		},
 		{ bucket: chMinute(index), attributeValue: "payment-svc-7f9c-b", value: 0.4 },
 	]),
 }

@@ -2,7 +2,16 @@ import { assert, describe, it } from "@effect/vitest"
 import { BillingCustomerResolver } from "@maple/backend/services/billing/BillingCustomerResolver"
 import { EdgeCacheService, MemoryCacheBackendLive } from "@maple/cache"
 import { BillingCustomer, OrgId } from "@maple/domain/http"
-import { ConfigProvider, Effect, Layer, Option, Schema, Array as Arr, String as Str } from "effect"
+import {
+	Number as Num,
+	ConfigProvider,
+	Effect,
+	Layer,
+	Option,
+	Schema,
+	Array as Arr,
+	String as Str,
+} from "effect"
 import { FetchHttpClient } from "effect/http"
 import { Env } from "@maple/backend/platform/Env"
 import { AutumnClient } from "@maple/backend/services/billing/autumn-http"
@@ -217,7 +226,7 @@ describe("AiCredits", () => {
 				}).pipe(
 					Effect.provide(
 						servicesFor(BILLED, () => {
-							const body = answers[Math.min(calls, answers.length - 1)] ?? capped
+							const body = answers[Num.ReducerMin.combine(calls, answers.length - 1)] ?? capped
 							calls += 1
 							return new Response(body, { status: 200 })
 						}),

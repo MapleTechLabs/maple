@@ -1,4 +1,4 @@
-import { String as Str } from "effect"
+import { Number as Num, String as Str } from "effect"
 export const SEVERITY_COLORS: Record<string, string> = {
 	TRACE: "var(--color-severity-trace)",
 	DEBUG: "var(--color-severity-debug)",
@@ -55,5 +55,7 @@ export function severityRank(severity: string): number {
 
 /** Most severe first; unknown levels after the known ones, alphabetically. */
 export function compareSeverity(a: string, b: string): number {
-	return severityRank(a) !== severityRank(b) ? severityRank(a) - severityRank(b) : Str.localeCompare(b)(a)
+	return severityRank(a) !== severityRank(b)
+		? Num.subtract(severityRank(a), severityRank(b))
+		: Str.localeCompare(b)(a)
 }

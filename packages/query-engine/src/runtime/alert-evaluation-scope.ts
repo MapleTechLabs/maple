@@ -1,7 +1,7 @@
-import { Cache, Context, Effect, Equal, Exit, Hash, Option } from "effect"
+import { Cache, Context, Effect, Equal, Exit, Hash } from "effect"
 import type { QueryEngineValidationError } from "@maple/domain/http/query-engine"
 import type { WarehouseQueryPathError } from "@maple/domain/http/warehouse-errors"
-import type { BucketGroupObs, QueryEngineWarehouse } from "./query-engine"
+import type { BucketGroupObs, QueryEngineWarehouse } from "./ports"
 
 type BucketError = QueryEngineValidationError | WarehouseQueryPathError
 type Buckets = ReadonlyArray<BucketGroupObs>
@@ -23,7 +23,8 @@ class BucketLookup implements Equal.Equal {
 }
 
 class CurrentBucketCache extends Context.Reference<
-	Cache.Cache<BucketLookup, Buckets, BucketError> | undefined
+	| Cache.Cache<BucketLookup, { readonly buckets: Buckets; readonly producer: BucketLookup }, BucketError>
+	| undefined
 >("@maple/query-engine/AlertEvaluationBucketCache", { defaultValue: () => undefined }) {}
 
 /**
@@ -34,10 +35,13 @@ class CurrentBucketCache extends Context.Reference<
  */
 export const withAlertEvaluationScope = <A, E, R>(effect: Effect.Effect<A, E, R>): Effect.Effect<A, E, R> =>
 	Effect.gen(function* () {
-		const cache = yield* Cache.makeWith((lookup: BucketLookup) => lookup.load, {
-			capacity: 32,
-			timeToLive: (exit) => (Exit.isSuccess(exit) ? "90 seconds" : 0),
-		})
+		const cache = yield* Cache.makeWith(
+			(producer: BucketLookup) => producer.load.pipe(Effect.map((buckets) => ({ buckets, producer }))),
+			{
+				capacity: 32,
+				timeToLive: (exit) => (Exit.isSuccess(exit) ? "90 seconds" : 0),
+			},
+		)
 		return yield* Effect.provideService(effect, CurrentBucketCache, cache)
 	})
 
@@ -45,16 +49,19 @@ export const memoizeAlertBuckets = (
 	owner: QueryEngineWarehouse<never>,
 	key: string,
 	load: Effect.Effect<Buckets, BucketError>,
-): Effect.Effect<Buckets, BucketError> =>
+) =>
 	Effect.gen(function* () {
 		const cache = yield* CurrentBucketCache
-		if (!cache) return yield* load
+		if (!cache) return { buckets: yield* load, outcome: "bypass" } as const
 		const lookup = new BucketLookup(owner, key, load)
-		const cached = yield* Cache.getOption(cache, lookup)
+		// Equal keys share a producer. Its identity distinguishes a real load
+		// from a waiter, without racing a separate cache membership check.
+		const { buckets, producer } = yield* Cache.get(cache, lookup)
+		const hit = producer !== lookup
 		yield* Effect.annotateCurrentSpan({
 			"cache.bucket": "qe-evaluate-buckets",
 			"cache.backend": "invocation",
-			"cache.hit": Option.isSome(cached),
+			"cache.hit": hit,
 		})
-		return yield* Option.isSome(cached) ? Effect.succeed(cached.value) : Cache.get(cache, lookup)
+		return { buckets, outcome: hit ? "hit" : "miss" } as const
 	})

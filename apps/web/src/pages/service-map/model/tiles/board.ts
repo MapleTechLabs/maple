@@ -1,4 +1,4 @@
-import { Array as Arr, Option, Order } from "effect"
+import { Number as Num, Array as Arr, Option, Order } from "effect"
 import type { Topology3D } from "../three/types"
 import { type Cell, cellKey, cellToPoint, hexDistance, neighbours, ORIGIN, type Point, sameCell } from "./hex"
 
@@ -42,7 +42,7 @@ export const linksOf = (topology: Topology): ReadonlyArray<Link> => {
 			})
 			return
 		}
-		const calls = previous.callsPerSecond + edge.callsPerSecond
+		const calls = Num.sum(previous.callsPerSecond, edge.callsPerSecond)
 		const busier = edge.callsPerSecond > previous.callsPerSecond ? edge : previous
 		links.set(id, {
 			id,
@@ -51,9 +51,14 @@ export const linksOf = (topology: Topology): ReadonlyArray<Link> => {
 			callsPerSecond: calls,
 			errorRate:
 				calls === 0
-					? Math.max(previous.errorRate, edge.errorRate)
-					: (previous.errorRate * previous.callsPerSecond + edge.errorRate * edge.callsPerSecond) /
-						calls,
+					? Num.ReducerMax.combine(previous.errorRate, edge.errorRate)
+					: Num.divideUnsafe(
+							Num.sum(
+								Num.multiply(previous.errorRate, previous.callsPerSecond),
+								Num.multiply(edge.errorRate, edge.callsPerSecond),
+							),
+							calls,
+						),
 			dimmed: previous.dimmed && edge.dimmed === true,
 		})
 	})
@@ -61,7 +66,7 @@ export const linksOf = (topology: Topology): ReadonlyArray<Link> => {
 }
 
 /** How hard a link pulls its two tiles together: every link counts, busy ones a little more. */
-const pull = (link: Link): number => 1 + Math.log10(1 + link.callsPerSecond)
+const pull = (link: Link): number => Num.sum(1, Math.log10(Num.sum(1, link.callsPerSecond)))
 
 interface Neighbour {
 	readonly other: string
@@ -115,7 +120,8 @@ export const dealOrder = (
 	placed: ReadonlySet<string> = new Set(),
 ): ReadonlyArray<string> => {
 	const adjacency = adjacencyOf(linksOf(topology))
-	const degree = (id: string) => Arr.reduce(adjacency.get(id) ?? [], 0, (sum, next) => sum + next.weight)
+	const degree = (id: string) =>
+		Arr.reduce(adjacency.get(id) ?? [], 0, (sum, next) => Num.sum(sum, next.weight))
 	const down = new Set(placed)
 	const pending = new Set(
 		Arr.filter(
@@ -125,7 +131,9 @@ export const dealOrder = (
 	)
 	const order: Array<string> = []
 	const attachment = (id: string) =>
-		Arr.reduce(adjacency.get(id) ?? [], 0, (sum, next) => sum + (down.has(next.other) ? next.weight : 0))
+		Arr.reduce(adjacency.get(id) ?? [], 0, (sum, next) =>
+			Num.sum(sum, down.has(next.other) ? next.weight : 0),
+		)
 	const byPriority = Order.combine(
 		Order.flip(Order.mapInput(Order.Number, attachment)),
 		Order.combine(Order.flip(Order.mapInput(Order.Number, degree)), Order.String),
@@ -171,7 +179,15 @@ export const autoLayout = (topology: Topology, pinned: Placements = new Map()): 
 	const cost = (id: string, cell: Cell): number => {
 		const reach = Arr.reduce(adjacency.get(id) ?? [], 0, (sum, next) => {
 			const other = cells.get(next.other)
-			return other === undefined ? sum : sum + next.weight * Math.max(0, hexDistance(cell, other) - 1)
+			return other === undefined
+				? sum
+				: Num.sum(
+						sum,
+						Num.multiply(
+							next.weight,
+							Num.ReducerMax.combine(0, Num.decrement(hexDistance(cell, other))),
+						),
+					)
 		})
 		const kin = Arr.filter(neighbours(cell), (next) => {
 			const occupant = taken.get(cellKey(next))
@@ -189,11 +205,12 @@ export const autoLayout = (topology: Topology, pinned: Placements = new Map()): 
 				!linked.has(occupant)
 			)
 		}).length
-		return (
-			reach +
-			SPREAD_COST * hexDistance(cell, ORIGIN) -
-			NAMESPACE_BONUS * kin +
-			STRANGER_COST * strangers
+		return Num.sum(
+			Num.subtract(
+				Num.sum(reach, Num.multiply(SPREAD_COST, hexDistance(cell, ORIGIN))),
+				Num.multiply(NAMESPACE_BONUS, kin),
+			),
+			Num.multiply(STRANGER_COST, strangers),
 		)
 	}
 	const put = (id: string, cell: Cell) => {
@@ -231,7 +248,7 @@ export const autoLayout = (topology: Topology, pinned: Placements = new Map()): 
 			)
 		})
 	}
-	for (let round = 0; round < 10; round++) {
+	for (let round = 0; round < 10; round = Num.increment(round)) {
 		let improved = false
 		for (const id of movable) {
 			const home = cells.get(id)
@@ -239,7 +256,7 @@ export const autoLayout = (topology: Topology, pinned: Placements = new Map()): 
 			const here = cost(id, home)
 			const better = Option.filter(
 				cheapest(id, frontier(taken, cells, id)),
-				(cell) => cost(id, cell) < here - 1e-9,
+				(cell) => cost(id, cell) < Num.subtract(here, 1e-9),
 			)
 			if (Option.isSome(better)) {
 				put(id, better.value)
@@ -250,10 +267,10 @@ export const autoLayout = (topology: Topology, pinned: Placements = new Map()): 
 				const there = cells.get(other)
 				const current = cells.get(id)
 				if (other === id || there === undefined || current === undefined) continue
-				const before = cost(id, current) + cost(other, there)
+				const before = Num.sum(cost(id, current), cost(other, there))
 				put(id, there)
 				put(other, current)
-				if (cost(id, there) + cost(other, current) < before - 1e-9) {
+				if (Num.sum(cost(id, there), cost(other, current)) < Num.subtract(before, 1e-9)) {
 					improved = true
 					continue
 				}
@@ -283,15 +300,23 @@ export const placesOf = (cells: Placements, heldId: string, targets: Targets): R
  * board), a place off to the side counting as further away. `from` itself when none lies that way. */
 export const stepTarget = (places: ReadonlyArray<Cell>, from: Cell, direction: Point): Cell => {
 	const [fromX, fromZ] = cellToPoint(from)
-	const length = Math.max(1e-9, Math.hypot(direction[0], direction[1]))
-	const [wayX, wayZ] = [direction[0] / length, direction[1] / length]
+	const length = Num.ReducerMax.combine(1e-9, Math.hypot(direction[0], direction[1]))
+	const [wayX, wayZ] = [Num.divideUnsafe(direction[0], length), Num.divideUnsafe(direction[1], length)]
 	const best = Arr.reduce(places, { cell: from, cost: Infinity }, (found, cell) => {
 		const [x, z] = cellToPoint(cell)
-		const ahead = (x - fromX) * wayX + (z - fromZ) * wayZ
-		const aside = Math.abs((x - fromX) * wayZ - (z - fromZ) * wayX)
+		const ahead = Num.sum(
+			Num.multiply(Num.subtract(x, fromX), wayX),
+			Num.multiply(Num.subtract(z, fromZ), wayZ),
+		)
+		const aside = Math.abs(
+			Num.subtract(
+				Num.multiply(Num.subtract(x, fromX), wayZ),
+				Num.multiply(Num.subtract(z, fromZ), wayX),
+			),
+		)
 		// Only a place within sixty degrees or so of the way pressed lies that way.
-		const cost = ahead > 1e-6 && aside <= ahead * 2 ? ahead + aside : Infinity
-		return cost < found.cost - 1e-9 ? { cell, cost } : found
+		const cost = ahead > 1e-6 && aside <= Num.multiply(ahead, 2) ? Num.sum(ahead, aside) : Infinity
+		return cost < Num.subtract(found.cost, 1e-9) ? { cell, cost } : found
 	})
 	return best.cell
 }
@@ -354,14 +379,17 @@ export const tally = (links: ReadonlyArray<Link>, cells: Placements): Tally => {
 	const states = Arr.map(links, (link) => ({ link, state: linkState(cells, link) }))
 	const count = (state: LinkState) => Arr.filter(states, (entry) => entry.state === state).length
 	const calls = (entries: typeof states) =>
-		Arr.reduce(entries, 0, (sum, entry) => sum + entry.link.callsPerSecond)
+		Arr.reduce(entries, 0, (sum, entry) => Num.sum(sum, entry.link.callsPerSecond))
 	const all = calls(states)
 	return {
 		total: links.length,
 		roads: count("road"),
 		rails: count("rail"),
 		waiting: count("waiting"),
-		roadTraffic: all === 0 ? 0 : calls(Arr.filter(states, (entry) => entry.state === "road")) / all,
+		roadTraffic:
+			all === 0
+				? 0
+				: Num.divideUnsafe(calls(Arr.filter(states, (entry) => entry.state === "road")), all),
 	}
 }
 
@@ -388,7 +416,7 @@ export const prospect = (
 		return {
 			roads: own.roads,
 			rails: own.rails,
-			gain: tally(links, next).roads - tally(links, cells).roads,
+			gain: Num.subtract(tally(links, next).roads, tally(links, cells).roads),
 		}
 	})
 
@@ -431,7 +459,7 @@ export interface Wild {
 
 /** Whether a cell two steps out is land: a little over half are, so the coast is ragged. */
 const isOuterLand = (cell: Cell): boolean =>
-	((Math.imul(cell.q, 73856093) ^ Math.imul(cell.r, 19349663)) >>> 0) % 100 < 42
+	Num.remainder((Math.imul(cell.q, 73856093) ^ Math.imul(cell.r, 19349663)) >>> 0, 100) < 42
 
 /** The open country round the tiles: every free cell that touches a tile and is not a lake, and
  * some of the cells beyond those. A tile put on one of them takes its place. */

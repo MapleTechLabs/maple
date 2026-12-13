@@ -1,4 +1,4 @@
-import { Option, String as Str } from "effect"
+import { Number as Num, Option, String as Str } from "effect"
 /**
  * Sentinels fencing the machine-written part of a chat message.
  *
@@ -28,6 +28,6 @@ export const stripChatContext = (text: string): string => {
 	if (!Str.startsWith(CHAT_CONTEXT_OPEN)(text)) return text
 	return Option.match(Str.indexOf(CHAT_CONTEXT_CLOSE)(text), {
 		onNone: () => text,
-		onSome: (end) => Str.replace(/^\s+/, "")(Str.slice(end + CHAT_CONTEXT_CLOSE.length)(text)),
+		onSome: (end) => Str.replace(/^\s+/, "")(Str.slice(Num.sum(end, CHAT_CONTEXT_CLOSE.length))(text)),
 	})
 }

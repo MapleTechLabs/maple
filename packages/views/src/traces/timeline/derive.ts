@@ -1,5 +1,5 @@
 import { countLabel } from "@maple/ui/lib/format"
-import { Array as Arr, Record as Rec, String as Str } from "effect"
+import { Number as Num, Array as Arr, Record as Rec, String as Str } from "effect"
 import { colorByFromId, colorByLabel, DEFAULT_COLOR_BY, type ColorByField } from "../color-by"
 import type { SpanNodeData } from "../trace-data"
 import { SIDEBAR_WIDTH_NARROW_MIN, type ViewportState } from "../trace-timeline-types"
@@ -81,9 +81,12 @@ export const effectiveSidebarWidth = (
 	state: Readonly<{ scrollerWidth: number; sidebarWidth: number }>,
 ): number =>
 	state.scrollerWidth > 0
-		? Math.max(
+		? Num.ReducerMax.combine(
 				SIDEBAR_WIDTH_NARROW_MIN,
-				Math.min(state.sidebarWidth, Math.round(state.scrollerWidth * 0.5)),
+				Num.ReducerMin.combine(
+					state.sidebarWidth,
+					Num.round(Num.multiply(state.scrollerWidth, 0.5), 0),
+				),
 			)
 		: state.sidebarWidth
 
@@ -92,9 +95,9 @@ export const tickLeft = (
 	offset: number,
 	state: Readonly<{ viewport: ViewportState; traceStartMs: number }>,
 ): string => {
-	const visible = state.viewport.endMs - state.viewport.startMs
-	const vp0 = state.viewport.startMs - state.traceStartMs
-	return `${((offset - vp0) / visible) * 100}%`
+	const visible = Num.subtract(state.viewport.endMs, state.viewport.startMs)
+	const vp0 = Num.subtract(state.viewport.startMs, state.traceStartMs)
+	return `${Num.multiply(Num.divideUnsafe(Num.subtract(offset, vp0), visible), 100)}%`
 }
 
 type AttributeKey = Readonly<{ kind: "spanAttribute" | "resourceAttribute"; key: string; count: number }>
@@ -109,13 +112,13 @@ const countKeys = (
 	// The trace query projects fixed keys as "" when a span lacks them; only real values count.
 	const visit = (span: SpanNodeData): void => {
 		Arr.forEach(Rec.toEntries(read(span)), ([key, value]) => {
-			if (value !== "") counts.set(key, (counts.get(key) ?? 0) + 1)
+			if (value !== "") counts.set(key, Num.increment(counts.get(key) ?? 0))
 		})
 		Arr.forEach(span.children, visit)
 	}
 	Arr.forEach(spans, visit)
 	return [...counts.entries()]
-		.sort((a, b) => (b[1] !== a[1] ? b[1] - a[1] : Str.localeCompare(b[0])(a[0])))
+		.sort((a, b) => (b[1] !== a[1] ? Num.subtract(b[1], a[1]) : Str.localeCompare(b[0])(a[0])))
 		.slice(0, MAX_KEYS_PER_SOURCE)
 }
 

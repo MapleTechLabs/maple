@@ -33,7 +33,7 @@ import {
 	IssueEscalations,
 	type IssueEscalationRow,
 } from "@maple/db/tables"
-import { Array as Arr, Clock, Context, Effect, HashSet, Layer, Option, Schema } from "effect"
+import { DateTime, Array as Arr, Clock, Context, Effect, HashSet, Layer, Option, Schema } from "effect"
 import { Database } from "@maple/backend/platform/DatabaseLive"
 import * as Policy from "@maple/domain/policy"
 import { evaluateEscalationPolicy as evaluateRoutingPolicy } from "@maple/backend/services/alerts/escalation-policy"
@@ -160,7 +160,7 @@ const make: Effect.Effect<ErrorPolicyServiceApi, never, Database> = Effect.gen(f
 			notifyOnClaim: row.notifyOnClaim,
 			minOccurrenceCount: row.minOccurrenceCount,
 			severity: row.severity,
-			updatedAt: decodeNotificationUpdatedAt(new Date(row.updatedAt).toISOString()),
+			updatedAt: decodeNotificationUpdatedAt(DateTime.formatIso(DateTime.makeUnsafe(row.updatedAt))),
 			updatedBy: decodeUserIdSync(row.updatedBy),
 		})
 
@@ -250,7 +250,10 @@ const make: Effect.Effect<ErrorPolicyServiceApi, never, Database> = Effect.gen(f
 		new IssueEscalationPolicyDocument({
 			enabled: row?.enabled ?? false,
 			rules: row == null ? [] : Option.getOrElse(decodeEscalationRules(row.rulesJson), () => []),
-			updatedAt: row == null ? null : decodeEscalationUpdatedAt(new Date(row.updatedAt).toISOString()),
+			updatedAt:
+				row == null
+					? null
+					: decodeEscalationUpdatedAt(DateTime.formatIso(DateTime.makeUnsafe(row.updatedAt))),
 			updatedBy: row == null || row.updatedBy === "system" ? null : decodeUserIdSync(row.updatedBy),
 		})
 
@@ -360,11 +363,15 @@ const make: Effect.Effect<ErrorPolicyServiceApi, never, Database> = Effect.gen(f
 			skipReason:
 				row.status === "skipped" ? Option.getOrNull(decodeEscalationSkipReason(row.error)) : null,
 			deliveries: Option.getOrElse(decodeEscalationDeliveries(row.deliveryResultsJson), () => []),
-			createdAt: decodeEscalationAttemptCreatedAt(new Date(row.createdAt).toISOString()),
+			createdAt: decodeEscalationAttemptCreatedAt(
+				DateTime.formatIso(DateTime.makeUnsafe(row.createdAt)),
+			),
 			processedAt:
 				row.processedAt == null
 					? null
-					: decodeEscalationAttemptProcessedAt(new Date(row.processedAt).toISOString()),
+					: decodeEscalationAttemptProcessedAt(
+							DateTime.formatIso(DateTime.makeUnsafe(row.processedAt)),
+						),
 		})
 
 	const evaluatePolicy: ErrorPolicyServiceApi["evaluateEscalationPolicy"] = Effect.fn(

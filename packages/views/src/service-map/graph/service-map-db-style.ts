@@ -1,5 +1,5 @@
 import { HYPERDRIVE_DB_NAMESPACE } from "@maple/domain/tinybird/db-query-shape-sql"
-import { String as Str } from "effect"
+import { Number as Num, String as Str } from "effect"
 
 // Colors, labels and an icon KEY per db system; each renderer maps keys to its own glyphs.
 
@@ -254,5 +254,5 @@ export function resolvePlanetScaleDbStyle(
 
 /** `color` at `alpha` opacity; any CSS colour, a `var(--token)` included. */
 export function withAlpha(color: string, alpha: number): string {
-	return `color-mix(in oklab, ${color} ${alpha * 100}%, transparent)`
+	return `color-mix(in oklab, ${color} ${Num.multiply(alpha, 100)}%, transparent)`
 }

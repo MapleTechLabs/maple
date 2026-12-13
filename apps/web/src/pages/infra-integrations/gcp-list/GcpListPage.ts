@@ -2,7 +2,7 @@
 // @effect-diagnostics experimentalApiUsage:off
 /** `/infra/gcp`: the Google Cloud workloads by view, and the resource inventory. */
 import { Component, Subscription } from "effect/ui"
-import { Clock, Duration, Effect, Stream } from "effect"
+import { Number as Num, Clock, Duration, Effect, Stream } from "effect"
 import { AsyncResult } from "effect/reactivity"
 import { pollTicks } from "../../../data/poll"
 import { AppRoute, hrefOf } from "../../../route"
@@ -98,7 +98,7 @@ export const GcpListPageNoDeps = GcpListDef.make({
 		// Sparklines draw no focus or tooltip: their chart state is never read.
 		GotSparklineMessage: ($) => $.model,
 		ClickedReload: ($) => {
-			const refreshVersion = $.model.refreshVersion + 1
+			const refreshVersion = Num.increment($.model.refreshVersion)
 			return $.evolve({ refreshVersion, isReloading: true })
 				.run(RefreshGcpInfra.make({}))
 				.run(CompleteGcpReloadSpin.make({ version: refreshVersion }))

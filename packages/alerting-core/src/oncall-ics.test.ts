@@ -1,4 +1,4 @@
-import { Array as Arr, String as Str } from "effect"
+import { Number as Num, Array as Arr, String as Str } from "effect"
 import { describe, expect, it } from "vitest"
 import { foldIcsLine, icsDateTime, icsText, renderOnCallCalendar } from "./oncall-ics"
 
@@ -84,7 +84,7 @@ describe("iCalendar text", () => {
 		const physical = Str.split("\r\n")(folded)
 		expect(physical.length).toBeGreaterThan(1)
 		const octets = Arr.map(physical, (line) => new TextEncoder().encode(line).length)
-		expect(Math.max(...octets)).toBeLessThanOrEqual(75)
+		expect(Num.ReducerMax.combineAll(octets)).toBeLessThanOrEqual(75)
 		// Unfolding removes each CRLF and the single space after it.
 		expect(Str.replaceAll("\r\n ", "")(folded)).toBe(long)
 		expect(foldIcsLine("SUMMARY:short")).toBe("SUMMARY:short")

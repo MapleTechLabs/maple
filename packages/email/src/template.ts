@@ -1,4 +1,4 @@
-import { String as Str } from "effect"
+import { Number as Num, String as Str } from "effect"
 import { escapeHtml, replaceWith } from "@maple/strings"
 /**
  * The whole email runtime: HTML escaping plus a token/slot splicer for the
@@ -47,7 +47,9 @@ const PREHEADER_UNIT = " ‌​‍‎‏﻿"
 const PREHEADER_TARGET = 150
 
 export function preheaderPadding(previewText: string): string {
-	return Str.repeat(Math.max(0, PREHEADER_TARGET - previewText.length))(PREHEADER_UNIT)
+	return Str.repeat(Num.ReducerMax.combine(0, Num.subtract(PREHEADER_TARGET, previewText.length)))(
+		PREHEADER_UNIT,
+	)
 }
 
 export function truncate(text: string, max: number): string {

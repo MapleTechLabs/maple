@@ -1,5 +1,5 @@
 import { type VercelIntegrationStatus } from "@maple/domain/http"
-import { Effect } from "effect"
+import { Number as Num, Effect } from "effect"
 import { MapleInternalApiClient } from "../../../../../platform/api-clients"
 
 // `VercelIntegrationCard` and `VercelConfigure`: state and writes.
@@ -19,7 +19,7 @@ export const VERCEL_STATUS_READ = {
 export const VERCEL_SETTLING_REFRESH_MS = 15_000
 
 /** A first sync that has not succeeded by then is a failure the card shows, not something to poll for. */
-const SETTLING_WINDOW_MS = 10 * 60_000
+const SETTLING_WINDOW_MS = Num.multiply(10, 60_000)
 
 /** The first connected, not rejected, not yet synced 10 minutes: worth re-reading every 15 s. */
 export const isVercelSettling = (status: VercelIntegrationStatus, nowMs: number): boolean =>
@@ -27,4 +27,4 @@ export const isVercelSettling = (status: VercelIntegrationStatus, nowMs: number)
 	!status.authFailed &&
 	status.lastSuccessAt === null &&
 	status.connectedAt !== null &&
-	nowMs - status.connectedAt < SETTLING_WINDOW_MS
+	Num.subtract(nowMs, status.connectedAt) < SETTLING_WINDOW_MS

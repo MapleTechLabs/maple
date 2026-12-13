@@ -1,3 +1,4 @@
+import * as Num from "effect/Number"
 import type { VercelAiGatewayBucket } from "@maple/domain/http"
 import { errorRateLevel } from "@maple/ui/lib/error-rate"
 import { EMPTY_VALUE, formatPercent } from "@maple/ui/lib/format"
@@ -18,9 +19,10 @@ export const fillAiSeries = (rows: ReadonlyArray<VercelAiGatewayBucket>, window:
 
 /** A 0–100 share as text, or the empty value without a denominator. */
 export const percentText = (percent: number | null) =>
-	percent === null ? EMPTY_VALUE : formatPercent(percent / 100)
+	percent === null ? EMPTY_VALUE : formatPercent(Num.divideUnsafe(percent, 100))
 
-export const errorTone = (percent: number | null) => errorRateLevel(percent === null ? 0 : percent / 100)
+export const errorTone = (percent: number | null) =>
+	errorRateLevel(percent === null ? 0 : Num.divideUnsafe(percent, 100))
 
 export const projectHref = (projectId: string, time: TimeSearch) =>
 	hrefOf(AppRoute.InfraVercelProject({ projectId, search: time }))

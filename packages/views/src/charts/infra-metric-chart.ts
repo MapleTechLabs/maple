@@ -1,5 +1,5 @@
 import { validateCssColor } from "@maple/ui/lib/sanitizers"
-import { Array as Arr, Record as Rec } from "effect"
+import { Number as Num, Array as Arr, Record as Rec } from "effect"
 import type { ChartSpec } from "./chart-spec"
 import { infraPoints, labelFor } from "./definitions/infra-metric"
 import type { ChartEventMarker } from "./event-marker-spec"
@@ -71,7 +71,7 @@ export const infraMetricModel = (options: InfraMetricOptions) => {
 			resolveColor(options.theme, options.seriesColors?.[name] ?? tokens.get(name) ?? "--border"),
 		]),
 	)
-	const latest = points.data[points.data.length - 1]
+	const latest = points.data[Num.decrement(points.data.length)]
 	const lastValues = Rec.fromEntries(
 		Arr.flatMap(points.series, (name) => {
 			const value = latest?.[name]

@@ -9,7 +9,7 @@ import {
 	PrReviewPostMergeOperation,
 	type PrReviewTelemetry,
 } from "@maple/domain/http"
-import { DateTime, Duration, Option, Array as Arr, String as Str } from "effect"
+import { Number as Num, DateTime, Duration, Option, Array as Arr, String as Str } from "effect"
 import { formatCount } from "./analyze"
 import { escapeCell } from "./render"
 import { sanitizePrInline } from "../sanitize-markdown"
@@ -85,7 +85,7 @@ export const pickDeploy = (input: {
 }
 
 const rate = (stats: WindowStats | undefined) =>
-	stats === undefined || stats.count === 0 ? 0 : stats.errorCount / stats.count
+	stats === undefined || stats.count === 0 ? 0 : Num.divideUnsafe(stats.errorCount, stats.count)
 
 /** Whether the hour after is worse than the hour before, by error rate or by latency. */
 export const operationRegressed = (
@@ -93,12 +93,14 @@ export const operationRegressed = (
 	after: WindowStats | undefined,
 ): boolean => {
 	if (after === undefined || after.count < MIN_CALLS) return false
-	const errorsWorse = rate(after) - rate(before) >= ERROR_RATE_JUMP && rate(after) >= 2 * rate(before)
+	const errorsWorse =
+		Num.subtract(rate(after), rate(before)) >= ERROR_RATE_JUMP &&
+		rate(after) >= Num.multiply(2, rate(before))
 	const slower =
 		before !== undefined &&
 		before.count >= MIN_CALLS &&
-		after.p95Ms >= P95_RATIO * before.p95Ms &&
-		after.p95Ms - before.p95Ms >= P95_MIN_DELTA_MS
+		after.p95Ms >= Num.multiply(P95_RATIO, before.p95Ms) &&
+		Num.subtract(after.p95Ms, before.p95Ms) >= P95_MIN_DELTA_MS
 	return errorsWorse || slower
 }
 
@@ -120,14 +122,14 @@ export const compareOperations = (
 			service: operation.service,
 			spanName: operation.spanName,
 			before: {
-				perHour: Math.round((was?.count ?? 0) / hours),
+				perHour: Num.round(Num.divideUnsafe(was?.count ?? 0, hours), 0),
 				errorRate: rate(was),
-				p95Ms: Math.round(was?.p95Ms ?? 0),
+				p95Ms: Num.round(was?.p95Ms ?? 0, 0),
 			},
 			after: {
-				perHour: Math.round((now?.count ?? 0) / hours),
+				perHour: Num.round(Num.divideUnsafe(now?.count ?? 0, hours), 0),
 				errorRate: rate(now),
-				p95Ms: Math.round(now?.p95Ms ?? 0),
+				p95Ms: Num.round(now?.p95Ms ?? 0, 0),
 			},
 			regressed: operationRegressed(was, now),
 		})
@@ -146,7 +148,9 @@ export const comparedOperations = (telemetry: PrReviewTelemetry) => {
 			if (!seen.has(id)) seen.set(id, operation)
 		}
 	}
-	return [...seen.values()].sort((a, b) => b.perDay - a.perDay).slice(0, MAX_COMPARED_OPERATIONS)
+	return [...seen.values()]
+		.sort((a, b) => Num.subtract(b.perDay, a.perDay))
+		.slice(0, MAX_COMPARED_OPERATIONS)
 }
 
 /** Services worth a deploy lookup: the ones the changed files' operations and errors live in. */
@@ -169,7 +173,7 @@ export const missingAfterDeploy = (
 
 export const postMergeMarker = (reviewId: string) => `<!-- maple-pr-post-merge ${reviewId} -->`
 
-const pct = (value: number) => `${(value * 100).toFixed(1)}%`
+const pct = (value: number) => `${Num.multiply(value, 100).toFixed(1)}%`
 
 /**
  * The follow-up comment. On a public repository it names no service, span or error (anyone with

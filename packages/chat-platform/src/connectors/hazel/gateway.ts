@@ -16,7 +16,7 @@
  * session's own id replaces it. So the session id is kept across every reconnect
  * and deploy, and a fresh IDENTIFY happens only when there is none.
  */
-import { Option, Schema } from "effect"
+import { Number as Num, Option, Schema } from "effect"
 import type { ConnectorConfig, SocketDirective, SocketIngressDefinition, SocketStep } from "../../ingress.ts"
 import { BOT_TOKEN_CONFIG, GATEWAY_URL, REGION_CONFIG, REGION_CONFIG_KEY } from "./api.ts"
 import { mapEvents } from "./gateway-events.ts"
@@ -83,7 +83,7 @@ const heartbeatFrame = (state: GatewayState): string =>
 
 const onOpen = (state: GatewayState, now: number): SocketStep<GatewayState> => ({
 	state: { ...state, awaitingAck: false, heartbeatIntervalMs: undefined },
-	heartbeatAt: now + HELLO_TIMEOUT_MS,
+	heartbeatAt: Num.sum(now, HELLO_TIMEOUT_MS),
 })
 
 // BOUNDARY: `frameText` is whatever the socket delivered; decoded at this edge.
@@ -103,7 +103,7 @@ const onFrame = (
 			return {
 				state: { ...state, heartbeatIntervalMs: frame.heartbeatIntervalMs, awaitingAck: false },
 				send: [handshakeFrame(state, config)],
-				heartbeatAt: now + frame.heartbeatIntervalMs,
+				heartbeatAt: Num.sum(now, frame.heartbeatIntervalMs),
 			}
 		case "READY":
 			return {
@@ -155,7 +155,7 @@ const heartbeat = (state: GatewayState, now: number): SocketStep<GatewayState> =
 	return {
 		state: { ...state, awaitingAck: true },
 		send: [heartbeatFrame(state)],
-		heartbeatAt: now + interval,
+		heartbeatAt: Num.sum(now, interval),
 	}
 }
 

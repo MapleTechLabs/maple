@@ -110,7 +110,7 @@ export const mapClickHouseError = (
 				return new DataSourceTimeoutError({ message, timeoutMs: context.timeoutMs })
 			}
 			if (code !== undefined && LIMIT_CODES.has(code)) return new DataSourceLimitError({ message })
-			return new DataSourceQueryError({ message: message + (context.hint?.(error) ?? "") })
+			return new DataSourceQueryError({ message: `${message}${context.hint?.(error) ?? ""}` })
 		}
 	}
 }

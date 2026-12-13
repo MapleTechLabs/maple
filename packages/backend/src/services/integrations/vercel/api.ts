@@ -10,6 +10,7 @@ import * as VercelDrains from "@distilled.cloud/vercel/drains"
 import * as VercelProjects from "@distilled.cloud/vercel/projects"
 import * as VercelTeams from "@distilled.cloud/vercel/teams"
 import {
+	Number as Num,
 	Duration,
 	Effect,
 	Layer,
@@ -545,7 +546,8 @@ const optional = <S extends Schema.Top>(schema: S) => Schema.optionalKey(Schema.
 const UTC_DATE_TIME =
 	/^\d{4}-(0[1-9]|1[0-2])-(0[1-9]|[12]\d|3[01])T([01]\d|2[0-3]):[0-5]\d(:[0-5]\d(\.\d+)?)?(Z|[+-]00:00)$/
 
-const isLeapYear = (year: number): boolean => (year % 4 === 0 && year % 100 !== 0) || year % 400 === 0
+const isLeapYear = (year: number): boolean =>
+	(Num.remainder(year, 4) === 0 && Num.remainder(year, 100) !== 0) || Num.remainder(year, 400) === 0
 
 const daysInMonth = (year: number, month: number): number =>
 	month === 2 ? (isLeapYear(year) ? 29 : 28) : Arr.contains([4, 6, 9, 11], month) ? 30 : 31

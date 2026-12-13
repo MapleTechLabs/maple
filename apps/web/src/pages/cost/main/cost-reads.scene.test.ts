@@ -1,9 +1,12 @@
 // Effect UI is a public preview: every API is experimental by design here.
 // @effect-diagnostics experimentalApiUsage:off
 import { Component } from "effect/ui"
+import { HtmlLocator } from "effect/ui/html/testing"
+import { EMPTY_VALUE } from "@maple/ui/lib/format"
 import { CostSourcesResponse } from "@maple/domain/http"
+import * as Chart from "@maple/views/charts/chart"
 import { toLoadFailure } from "@maple/views/data/load-failure"
-import { Array as Arr, Effect, Schema } from "effect"
+import { Array as Arr, Effect, Option, Schema } from "effect"
 import { describe, expect, it } from "vitest"
 import { Navigate, ShowToast } from "../../../app-requests"
 import { TimeRangePicker } from "../../../kit/TimeRangePicker"
@@ -15,12 +18,14 @@ import {
 	button,
 	costProps,
 	given,
+	inside,
 	link,
 	navigated,
 	run,
 	source,
 	sources,
 	text,
+	timeseries,
 	totals,
 	WINDOW,
 } from "./scene"
@@ -82,6 +87,97 @@ describe("the cost page's reads", () => {
 					s.expect(text("-$100.00")).toExist()
 					s.expect(text("Synced through Nov 9")).toExist()
 					s.expect(text("86 provider requests this month (USD 0.86)")).toExist()
+				}),
+			),
+		).resolves.toBeUndefined()
+	})
+
+	it("breakdown shares match the legend across credits, small charges and a partial table", async () => {
+		const series = [
+			{ key: "aws", total: 60, other: false, points: [30, 30] },
+			{ key: "cloudflare", total: 39.5, other: false, points: [20, 19.5] },
+			{ key: "vercel", total: -20, other: false, points: [-10, -10] },
+			{ key: "", total: 0.5, other: true, points: [0, 0.5] },
+		]
+		await expect(
+			run(
+				Effect.gen(function* () {
+					const s = yield* given({
+						search: { groupBy: "provider" },
+						totals: totals({ cost: 80 }),
+						timeseries: { ...timeseries, series },
+						breakdown: {
+							...breakdown,
+							rows: [
+								{ key: "aws", cost: 60, previousCost: 60 },
+								{ key: "vercel", cost: -20, previousCost: -20 },
+								{ key: "github", cost: 0.5, previousCost: 0.5 },
+							],
+						},
+					})
+					const row = (name: RegExp) => HtmlLocator.role("row", { name })
+					s.expect(inside(row(/AWS/), text("60%", true))).toExist()
+					s.expect(inside(row(/GitHub/i), text("<1%", true))).toExist()
+					s.expect(inside(row(/Vercel/), text("-$20.00", true))).toExist()
+					s.expect(inside(row(/Vercel/), text(EMPTY_VALUE, true))).toExist()
+				}),
+			),
+		).resolves.toBeUndefined()
+	})
+
+	it("keeps the share empty until the chart supplies spend in the breakdown currency", async () => {
+		await expect(
+			run(
+				Effect.gen(function* () {
+					for (const chart of [null, { ...timeseries, currency: "EUR" }]) {
+						const s = yield* given({ search: { groupBy: "region" }, timeseries: chart })
+						const row = HtmlLocator.role("row", { name: /north-1/ })
+						s.expect(inside(row, text("$900.00", true))).toExist()
+						s.expect(inside(row, text(EMPTY_VALUE, true))).toExist()
+						s.expect(inside(row, text("75%", true))).toBeAbsent()
+					}
+				}),
+			),
+		).resolves.toBeUndefined()
+	})
+
+	it("previewing Other dims the pinned provider and keeps folded rows visible", async () => {
+		await expect(
+			run(
+				Effect.gen(function* () {
+					for (const preview of [
+						{ activeGroup: Option.some("Other") },
+						{ focusedLegend: Option.some("Other") },
+					]) {
+						const s = yield* given({
+							search: { groupBy: "provider" },
+							model: {
+								chart: { ...Chart.init(), highlightedKey: Option.some("AWS"), ...preview },
+							},
+							timeseries: {
+								...timeseries,
+								series: [
+									{ key: "aws", total: 900, other: false, points: [440, 460] },
+									{ key: "", total: 300, other: true, points: [150, 150] },
+								],
+							},
+							breakdown: {
+								...breakdown,
+								rows: [
+									{ key: "aws", cost: 900, previousCost: 600 },
+									{ key: "vercel", cost: 300, previousCost: 400 },
+								],
+							},
+						})
+						s.expect(HtmlLocator.role("row", { name: /AWS/ })).toHaveAttribute(
+							"class",
+							/opacity-50/,
+						)
+						s.expect(HtmlLocator.role("row", { name: /Vercel/ })).toHaveAttribute(
+							"class",
+							/^(?!.*opacity-50)/,
+						)
+					}
 				}),
 			),
 		).resolves.toBeUndefined()

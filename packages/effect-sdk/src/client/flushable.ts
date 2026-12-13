@@ -18,8 +18,7 @@ import {
 } from "@maple/browser-session"
 import { isCommitSha } from "@maple/browser-session/commit-sha"
 import { claimPageSignal, markReported, notifyErrorRecorded, wasReported } from "@maple/sdk-core"
-import { SDK_VERSION } from "../version.js"
-import { Layer, Redacted, String as Str } from "effect"
+import { Duration, Layer, Number as Num, Redacted, String as Str } from "effect"
 import {
 	buildResolved,
 	finalFlush,
@@ -32,14 +31,21 @@ import {
 	regularFlush,
 	runFlush,
 	makeSignalState,
+	encodeOtlpJson,
+	ExportRejected,
+	parseRetryAfter,
 } from "../shared/flush-core.js"
+import { type DropOptions, makeDropReporter } from "../shared/export-drop.js"
 import { type LogBuffer, makeLogBuffer } from "../shared/flushable-logger.js"
 import { makeMetricBuffer } from "../shared/flushable-metrics.js"
-import { integrationOf } from "./flushable-integration.js"
 import { type CaptureExceptionOptions, makeSpanBuffer, type SpanBuffer } from "../shared/flushable-tracer.js"
-import type { MapleSpanOptions } from "../shared/span-options.js"
+import { randomDouble } from "../shared/random.js"
+import type { MapleSpanOptions, SpanFilterInput } from "../shared/span-options.js"
+import { nowMillis } from "../shared/time.js"
+import { SDK_VERSION } from "../version.js"
 import { browserDocument, browserNavigator, browserResourceAttributes } from "./browser-globals.js"
 import { isBrowserNoise } from "./error-noise.js"
+import { integrationOf } from "./flushable-integration.js"
 import { type ClientReplayConfig, startClientSession } from "./replay-loader.js"
 import { withSessionLink } from "./session-link.js"
 import type { PrivacyOptions } from "./track.js"
@@ -53,9 +59,9 @@ const POST_TIMEOUT_MS_PER_KIB = 10
 
 const browserInstanceId =
 	globalThis.crypto?.randomUUID?.() ??
-	`browser-${Date.now().toString(36)}-${Str.slice(2)(Math.random().toString(36))}`
+	`browser-${nowMillis().toString(36)}-${Str.slice(2)(randomDouble().toString(36))}`
 
-export interface MapleClientFlushableConfig extends MapleSpanOptions {
+export interface MapleClientFlushableConfig extends MapleSpanOptions, DropOptions {
 	/** Service name reported in traces, logs, and metrics. */
 	readonly serviceName: string
 	/**
@@ -169,11 +175,17 @@ export interface FlushableTelemetry {
 
 /** Keepalive-budgeted POST (see file header), aborted when it takes too long. */
 const postOtlp = (url: string, headers: Record<string, string>, body: unknown) => {
-	const json = JSON.stringify(body)
-	const timeoutMs = POST_TIMEOUT_MS + (json.length / 1024) * POST_TIMEOUT_MS_PER_KIB
+	const json = encodeOtlpJson(body)
+	const timeoutMs = Num.sum(
+		POST_TIMEOUT_MS,
+		Num.multiply(Num.divideUnsafe(json.length, 1024), POST_TIMEOUT_MS_PER_KIB),
+	)
 	const controller = new AbortController()
 	const timer = setTimeout(
-		() => controller.abort(new Error(`OTLP POST timed out after ${Math.round(timeoutMs / 1000)}s`)),
+		() =>
+			controller.abort(
+				new Error(`OTLP POST timed out after ${Num.round(Duration.toSeconds(timeoutMs), 0)}s`),
+			),
 		timeoutMs,
 	)
 	return postToIngest(url, headers, json, true, { signal: controller.signal, otlp: true }).finally(() =>
@@ -203,7 +215,16 @@ const buildBrowserAttributes = (config: MapleClientFlushableConfig): Record<stri
 	return attributes
 }
 
-export const make = (config: MapleClientFlushableConfig): FlushableTelemetry => {
+export const make = (config: MapleClientFlushableConfig): FlushableTelemetry => makeWith(config, {})
+
+/**
+ * The browser engine behind both client presets. `spanDefaults` carries what a preset
+ * fixes for its spans and does not expose, such as `Maple.layer`'s stack format.
+ */
+export const makeWith = (
+	config: MapleClientFlushableConfig,
+	spanDefaults: Pick<SpanFilterInput, "includeCauseInStack">,
+): FlushableTelemetry => {
 	const integration = integrationOf(config)
 	const endpoint = resolveIngestEndpoint({ endpoints: [config.endpoint], regions: [config.region] })
 	warnIfKeylessMapleIngest({
@@ -228,7 +249,7 @@ export const make = (config: MapleClientFlushableConfig): FlushableTelemetry => 
 	let connectionLosses = 0
 	let lastLossReason = ""
 	const noteLost = (reason: string): void => {
-		connectionLosses += 1
+		connectionLosses = Num.increment(connectionLosses)
 		lastLossReason = reason
 	}
 	const watchConnection = () => {
@@ -240,8 +261,15 @@ export const make = (config: MapleClientFlushableConfig): FlushableTelemetry => 
 		}
 	}
 
-	const spans: SpanBuffer = makeSpanBuffer({ ...config, watchConnection })
+	const reportDrop = makeDropReporter({ onDrop: config.onDrop, logPrefix: "[MapleClientSDK]" })
+	const spans: SpanBuffer = makeSpanBuffer({
+		...config,
+		...spanDefaults,
+		onFull: reportDrop("traces", "queue_full"),
+		watchConnection,
+	})
 	const logs: LogBuffer = makeLogBuffer({
+		onFull: reportDrop("logs", "queue_full"),
 		excludeLogSpans: config.excludeLogSpans,
 	})
 	const metrics = makeMetricBuffer()
@@ -314,8 +342,12 @@ export const make = (config: MapleClientFlushableConfig): FlushableTelemetry => 
 				if (sentUnloading || pageHides !== sentPageHides) return undefined
 				throw cause
 			})
-			// A non-2xx is ingest's answer: it throws so the signal cools down.
-			if (res && !res.ok) throw new Error(`OTLP ${res.status}`)
+			// A non-2xx is ingest's answer: the flush retries, splits or drops the batch by status.
+			if (res && !res.ok)
+				throw new ExportRejected({
+					status: res.status,
+					retryAfterMs: parseRetryAfter(res.retryAfter),
+				})
 		},
 	}
 
@@ -337,6 +369,7 @@ export const make = (config: MapleClientFlushableConfig): FlushableTelemetry => 
 			metricsState,
 			transport,
 			logPrefix: "[MapleClientSDK]",
+			reportDrop,
 			mode,
 			// Consent can be withdrawn while the first final POST is in flight.
 			canSend: hasConsent,
@@ -348,7 +381,7 @@ export const make = (config: MapleClientFlushableConfig): FlushableTelemetry => 
 	// ignores the cooldown.
 	const serialized = makeSerializedFlush(drain)
 	// The newest items get the keepalive room that is left at that moment.
-	const unloadTailBytes = (): number => Math.min(OTLP_UNLOAD_TAIL_BYTES, otlpKeepaliveRoom())
+	const unloadTailBytes = (): number => Num.min(OTLP_UNLOAD_TAIL_BYTES, otlpKeepaliveRoom())
 	/** Set by the first `dispose()`: later flushes and disposes do nothing more. */
 	let disposal: Promise<void> | undefined
 	const flush = (): Promise<void> => (disposal === undefined ? serialized(regularFlush) : Promise.resolve())
@@ -432,7 +465,7 @@ export const make = (config: MapleClientFlushableConfig): FlushableTelemetry => 
 	const flushOnUnload = config.flushOnUnload ?? true
 	const onPageHide = (): void => {
 		unloading = true
-		pageHides += 1
+		pageHides = Num.increment(pageHides)
 		noteLost("page_unload")
 		if (flushOnUnload) void serialized.now({ _tag: "Unload", tailBytes: unloadTailBytes })
 	}

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest"
 import { generateDemoRows } from "./fixtures"
-import { Effect, Random, Array as Arr, String as Str } from "effect"
+import { DateTime, Option, Effect, Random, Array as Arr, String as Str } from "effect"
 
 describe("generateDemoRows metrics", () => {
 	const rows = Effect.runSync(
@@ -142,11 +142,13 @@ describe("generateDemoRows metrics", () => {
 	})
 
 	it("stamps timestamps inside the seeded window (ClickHouse DateTime64 format)", () => {
-		const now = Date.now()
+		const now = DateTime.nowUnsafe().epochMilliseconds
 		const windowStart = now - 2 * 3600 * 1000 - 60_000
 		for (const row of rows.metricGaugeRows.slice(0, 20)) {
 			expect(row.timestamp).toMatch(/^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}\.\d{3}$/)
-			const ms = new Date(`${Str.replace(" ", "T")(row.timestamp)}Z`).getTime()
+			const ms =
+				Option.getOrUndefined(DateTime.make(`${Str.replace(" ", "T")(row.timestamp)}Z`))
+					?.epochMilliseconds ?? Number.NaN
 			expect(ms).toBeGreaterThanOrEqual(windowStart)
 			expect(ms).toBeLessThanOrEqual(now + 60_000)
 		}

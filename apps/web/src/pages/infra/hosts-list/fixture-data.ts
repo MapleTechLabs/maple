@@ -1,4 +1,5 @@
 /** The hosts list's fixture rows and states, shared by its baselines, parity, story tests and lab. */
+import * as Num from "effect/Number"
 import { type LoadFailure, toLoadFailure } from "@maple/views/data/load-failure"
 import type { InfraHostsSearch } from "../../../route/search"
 
@@ -44,10 +45,10 @@ export const host = (hostName: string, cpuPct: number, overrides: Partial<HostRo
 	}
 	return {
 		...row,
-		memoryUsedBytes: row.memoryPct * 16 * GIB,
-		memoryTotalBytes: 16 * GIB,
-		diskUsedBytes: row.diskPct * 100 * GIB,
-		diskTotalBytes: 100 * GIB,
+		memoryUsedBytes: Num.multiply(Num.multiply(row.memoryPct, 16), GIB),
+		memoryTotalBytes: Num.multiply(16, GIB),
+		diskUsedBytes: Num.multiply(Num.multiply(row.diskPct, 100), GIB),
+		diskTotalBytes: Num.multiply(100, GIB),
 		...overrides,
 	}
 }

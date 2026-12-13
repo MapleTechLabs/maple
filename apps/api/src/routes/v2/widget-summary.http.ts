@@ -13,7 +13,7 @@ import {
 } from "@maple/domain/http/v2"
 import { computeBucketSeconds, formatWarehouseDateTime } from "@maple/query-engine"
 import { QueryEngineExecuteRequest } from "@maple/domain/query-engine"
-import { Clock, DateTime, Effect, Schema, Array as Arr, Record as Rec } from "effect"
+import { Number as Num, Clock, DateTime, Effect, Schema, Array as Arr, Record as Rec } from "effect"
 import { ErrorIssueReadModelsService } from "@maple/backend/services/errors/ErrorIssueReadModelsService"
 import { QueryEngineService } from "@maple/backend/services/warehouse/QueryEngineService"
 import {
@@ -93,8 +93,14 @@ export const HttpV2WidgetSummaryLive = HttpApiBuilder.group(MapleApiV2, "widgetS
 				// not line up, which is the sort of skew a widget renders as a
 				// contradiction between its two halves.
 				const nowMs = yield* Clock.currentTimeMillis
-				const issuesStartMs = nowMs - WIDGET_SUMMARY_ISSUES_WINDOW_SECONDS * 1000
-				const throughputStartMs = nowMs - WIDGET_SUMMARY_THROUGHPUT_WINDOW_SECONDS * 1000
+				const issuesStartMs = Num.subtract(
+					nowMs,
+					Num.multiply(WIDGET_SUMMARY_ISSUES_WINDOW_SECONDS, 1000),
+				)
+				const throughputStartMs = Num.subtract(
+					nowMs,
+					Num.multiply(WIDGET_SUMMARY_THROUGHPUT_WINDOW_SECONDS, 1000),
+				)
 
 				const issues = readModels.listIssues(tenant.orgId, {
 					actionable: true,

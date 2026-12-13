@@ -1,20 +1,17 @@
 /** Google Cloud fixture answers: connectors in every state the card draws, and the band's reads. */
 import { encodePublicId, PublicIdPrefixes, V2GcpIntegration, V2GcpSetupScripts } from "@maple/domain/http/v2"
 import { GcpResourcesResponse } from "@maple/domain/http"
-import { Schema, String as Str } from "effect"
+import { DateTime, Number as Num, Schema, String as Str } from "effect"
 import type { FleetRead } from "../../infra-integrations/model/gcp/data"
-import type {
-	LogVolume,
-	RemovedConnector,
-} from "../../infra-integrations/model/gcp/integration/gcp-schema"
+import type { LogVolume, RemovedConnector } from "../../infra-integrations/model/gcp/integration/gcp-schema"
 import { INTEGRATIONS_NOW } from "../fixture-data"
 
 type ConnectorEncoded = (typeof V2GcpIntegration.Encoded)["connectors"][number]
 
-const iso = (msAgo: number) => new Date(INTEGRATIONS_NOW - msAgo).toISOString()
+const iso = (msAgo: number) => DateTime.formatIso(DateTime.makeUnsafe(Num.subtract(INTEGRATIONS_NOW, msAgo)))
 const MIN = 60_000
-const HOUR = 60 * MIN
-const DAY = 24 * HOUR
+const HOUR = Num.multiply(60, MIN)
+const DAY = Num.multiply(24, HOUR)
 
 export const gcpConnectorId = (n: number) =>
 	encodePublicId(
@@ -32,13 +29,13 @@ export const gcpConnector = (n: number, fields: Partial<ConnectorEncoded> = {}):
 	logs_enabled: true,
 	metrics_enabled: true,
 	security_enabled: false,
-	created_at: iso(2 * DAY),
-	last_log_received_at: iso(2 * MIN),
+	created_at: iso(Num.multiply(2, DAY)),
+	last_log_received_at: iso(Num.multiply(2, MIN)),
 	last_log_error: null,
 	applied_logs_enabled: true,
 	applied_metrics_enabled: true,
-	setup_reported_at: iso(2 * DAY - 5 * MIN),
-	last_metrics_received_at: iso(4 * MIN),
+	setup_reported_at: iso(Num.subtract(Num.multiply(2, DAY), Num.multiply(5, MIN))),
+	last_metrics_received_at: iso(Num.multiply(4, MIN)),
 	last_metrics_error: null,
 	discovered_project_count: 1,
 	last_resources_error: null,
@@ -83,7 +80,7 @@ export const GCP_NOTHING_SEEN = gcpStatus([
 /** Created 40 minutes ago and never reported: the run step says what to check. */
 export const GCP_STUCK = gcpStatus([
 	gcpConnector(1, {
-		created_at: iso(40 * MIN),
+		created_at: iso(Num.multiply(40, MIN)),
 		applied_logs_enabled: null,
 		applied_metrics_enabled: null,
 		setup_reported_at: null,
@@ -98,7 +95,7 @@ export const GCP_FAILING = gcpStatus([
 	gcpConnector(1, {
 		last_log_error: "PERMISSION_DENIED: the push service account lacks roles/pubsub.publisher",
 		last_metrics_error: "Maple can't sign in as the read-only service account.",
-		last_metrics_received_at: iso(3 * HOUR),
+		last_metrics_received_at: iso(Num.multiply(3, HOUR)),
 	}),
 ])
 
@@ -108,8 +105,8 @@ export const GCP_CHANGES_PENDING = gcpStatus([gcpConnector(1, { logs_enabled: fa
 /** The script reported a minute ago and nothing has arrived. */
 export const GCP_WAITING = gcpStatus([
 	gcpConnector(1, {
-		created_at: iso(10 * MIN),
-		setup_reported_at: iso(9 * MIN),
+		created_at: iso(Num.multiply(10, MIN)),
+		setup_reported_at: iso(Num.multiply(9, MIN)),
 		last_log_received_at: null,
 		last_metrics_received_at: null,
 	}),
@@ -118,8 +115,8 @@ export const GCP_WAITING = gcpStatus([
 /** Reported 30 minutes ago and silent since: overdue on both. */
 export const GCP_OVERDUE = gcpStatus([
 	gcpConnector(1, {
-		created_at: iso(40 * MIN),
-		setup_reported_at: iso(30 * MIN),
+		created_at: iso(Num.multiply(40, MIN)),
+		setup_reported_at: iso(Num.multiply(30, MIN)),
 		last_log_received_at: null,
 		last_metrics_received_at: null,
 	}),
@@ -143,7 +140,7 @@ export const GCP_SEVERAL = gcpStatus([
 		logs_enabled: false,
 		applied_logs_enabled: false,
 		last_log_received_at: null,
-		last_metrics_received_at: iso(45 * MIN),
+		last_metrics_received_at: iso(Num.multiply(45, MIN)),
 		discovered_project_count: 32,
 		last_resources_error: "Cloud Asset API is disabled in acme-org-ops",
 	}),
@@ -158,7 +155,7 @@ export const GCP_CLEANED = gcpStatus([
 		applied_metrics_enabled: false,
 		last_log_received_at: iso(DAY),
 		last_metrics_received_at: iso(DAY),
-		setup_reported_at: iso(20 * MIN),
+		setup_reported_at: iso(Num.multiply(20, MIN)),
 	}),
 ])
 
@@ -191,7 +188,9 @@ export const GCP_LOG_VOLUME: LogVolume = {
 	total: 48_200,
 	errors: 312,
 	warnings: 1_904,
-	hourly: Array.from({ length: 24 }, (_, index) => 1_600 + ((index * 337) % 900)),
+	hourly: Array.from({ length: 24 }, (_, index) =>
+		Num.sum(1_600, Num.remainder(Num.multiply(index, 337), 900)),
+	),
 }
 
 const RUN = "run.googleapis.com"

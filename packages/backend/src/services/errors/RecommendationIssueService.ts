@@ -21,7 +21,7 @@ import {
 	type OrgRecommendationIssueRow,
 } from "@maple/db/tables"
 import { CH, formatWarehouseDateTime } from "@maple/query-engine"
-import { Clock, Context, Effect, Layer, Option, Schema, Array as Arr } from "effect"
+import { DateTime, Number as Num, Clock, Context, Effect, Layer, Option, Schema, Array as Arr } from "effect"
 import { Database, type DatabaseError } from "@maple/backend/platform/DatabaseLive"
 import { makeDbExecute } from "@maple/backend/platform/db-execute"
 import { WarehouseQueryService } from "@maple/backend/services/warehouse/WarehouseQueryService"
@@ -81,10 +81,10 @@ const rowToIssue = (row: IssueRow): RecommendationIssue =>
 		...(row.canonicalKey != null ? { canonicalKey: row.canonicalKey } : undefined),
 		status: row.status,
 		usageCount: row.usageCount,
-		openedAt: decodeIsoSync(new Date(row.openedAt).toISOString()),
-		updatedAt: decodeIsoSync(new Date(row.updatedAt).toISOString()),
+		openedAt: decodeIsoSync(DateTime.formatIso(DateTime.makeUnsafe(row.openedAt))),
+		updatedAt: decodeIsoSync(DateTime.formatIso(DateTime.makeUnsafe(row.updatedAt))),
 		...(row.resolvedAt != null
-			? { resolvedAt: decodeIsoSync(new Date(row.resolvedAt).toISOString()) }
+			? { resolvedAt: decodeIsoSync(DateTime.formatIso(DateTime.makeUnsafe(row.resolvedAt))) }
 			: undefined),
 	})
 
@@ -126,7 +126,9 @@ export class RecommendationIssueService extends Context.Service<
 				: CH.attributeKeysQuery({ scope: "span" })
 			const compiled = CH.compile(query, {
 				orgId: tenant.orgId,
-				startTime: formatWarehouseDateTime(now - 24 * 60 * 60 * 1000),
+				startTime: formatWarehouseDateTime(
+					Num.subtract(now, Num.multiply(Num.multiply(Num.multiply(24, 60), 60), 1000)),
+				),
 				endTime: formatWarehouseDateTime(now),
 			})
 			const rows = yield* warehouse

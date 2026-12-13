@@ -12,7 +12,7 @@ import {
 import { completeThrough, pacificToday, searchConsoleCoverage } from "@maple/domain/search-console"
 import { EMPTY_VALUE, formatNumber, formatPercent, pluralize } from "@maple/ui/lib/format"
 import { cn } from "@maple/ui/lib/utils"
-import { Option, Array as Arr, Order, Record as Rec, String as Str } from "effect"
+import { DateTime, Number as Num, Option, Array as Arr, Order, Record as Rec, String as Str } from "effect"
 import * as AsyncData from "@maple/views/data/async-data"
 import { AppRoute, hrefOf } from "../../route"
 
@@ -80,7 +80,8 @@ const dataOf = <A>(slot: { readonly data: AsyncData.AsyncData<A, unknown> }): A 
 const DAY_FORMAT = new Intl.DateTimeFormat("en-US", { month: "short", day: "numeric", timeZone: "UTC" })
 
 /** A Google day (`YYYY-MM-DD`) as "Nov 7". */
-const formatDay = (day: string): string => DAY_FORMAT.format(new Date(`${day}T00:00:00Z`))
+const formatDay = (day: string): string =>
+	DAY_FORMAT.format(DateTime.toDateUtc(DateTime.makeUnsafe(`${day}T00:00:00Z`)))
 
 const integrationsHref = hrefOf(AppRoute.Integrations({ search: { integration: "google-search-console" } }))
 
@@ -397,7 +398,7 @@ const searchTable = <Row extends SearchMetrics>(
 			? sortRows(rows, sort, (row) => (sortKey === "name" ? spec.name(row) : row[sortKey]))
 			: rows
 	const barKey = sortKey === "clicks" || sortKey === "name" ? "clicks" : "impressions"
-	const top = Arr.reduce(rows, 0, (max, row) => Math.max(max, row[barKey]))
+	const top = Arr.reduce(rows, 0, (max, row) => Num.ReducerMax.combine(max, row[barKey]))
 	const needle = Str.toLowerCase(Str.trim(panelOf(model, panelIdOf(spec.table)).query))
 	const searched = spec.search ?? spec.name
 	const visible = Arr.filter(
@@ -506,8 +507,13 @@ const searchTable = <Row extends SearchMetrics>(
 					HStack(h, { gap: "4", className: rowClass })
 						.attr("role", "row")
 						.key(spec.key(row))
-						.attr("style", styleText(shareBarStyle(top > 0 ? row[barKey] / top : 0, "quiet")))
-						.children(cells(row, index + 1)),
+						.attr(
+							"style",
+							styleText(
+								shareBarStyle(top > 0 ? Num.divideUnsafe(row[barKey], top) : 0, "quiet"),
+							),
+						)
+						.children(cells(row, Num.increment(index))),
 				)
 	return DataTable(
 		h,
@@ -542,7 +548,7 @@ const commonHostOf = (rows: ReadonlyArray<SearchConsoleLandingPage>): string | u
 	const hosts = Arr.map(Rec.toEntries(Arr.groupBy(rows, (row) => row.host)), ([host, onHost]) => ({
 		host,
 		pages: onHost.length,
-		clicks: Arr.reduce(onHost, 0, (sum, row) => sum + row.clicks),
+		clicks: Arr.reduce(onHost, 0, (sum, row) => Num.sum(sum, row.clicks)),
 	}))
 	type Host = (typeof hosts)[number]
 	const most = Arr.head(
