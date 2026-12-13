@@ -136,6 +136,12 @@
 			"entry": ["scripts/**/*.ts"],
 			"ignore": ["src/generated/**"]
 		},
+		"lib/cache": {
+			"entry": ["src/**/*.tear.ts"]
+		},
+		"packages/effect-sdk": {
+			"entry": ["src/**/*.tear.ts"]
+		},
 		"lib/promql": {
 			"entry": ["scripts/compliance/run.ts"]
 		},

@@ -1,4 +1,4 @@
-import fc from "fast-check"
+import * as Gen from "@maple/oracle/gen"
 import { assert, describe, expect, it } from "vitest"
 
 import {
@@ -42,7 +42,7 @@ function settled(layout: Layout): boolean {
 }
 
 const cols = CANONICAL_COLS
-const normalized = layoutArb(cols).map((layout) => normalizeLayout(layout, cols, "vertical"))
+const normalized = Gen.map(layoutArb(cols), (layout) => normalizeLayout(layout, cols, "vertical"))
 
 /** Apply an op the way the canvas does: clamp, then step. */
 function apply(layout: Layout, op: Op): Layout {
@@ -58,8 +58,9 @@ function apply(layout: Layout, op: Op): Layout {
 
 describe("normalizeLayout", () => {
 	it("draws any stored board without overlaps, inside the grid, fully packed", () => {
-		fc.assert(
-			fc.property(layoutArb(cols), (layout) => {
+		Gen.assert(
+			layoutArb(cols),
+			(layout) => {
 				const out = normalizeLayout(layout, cols, "vertical")
 				expect(out.map((item) => item.i)).toEqual(layout.map((item) => item.i))
 				expect(overlaps(out)).toBe(false)
@@ -68,25 +69,27 @@ describe("normalizeLayout", () => {
 				expect(out.filter((item) => item.w <= cols).every((item) => item.x + item.w <= cols)).toBe(
 					true,
 				)
-			}),
-			{ numRuns: 3000 },
+			},
+			{ runs: 3000 },
 		)
 	})
 
 	it("is idempotent, and returns the same array when there is nothing to do", () => {
-		fc.assert(
-			fc.property(layoutArb(cols), (layout) => {
+		Gen.assert(
+			layoutArb(cols),
+			(layout) => {
 				const once = normalizeLayout(layout, cols, "vertical")
 				expect(normalizeLayout(once, cols, "vertical")).toBe(once)
 				expect(compact(once, "vertical")).toBe(once)
-			}),
-			{ numRuns: 2000 },
+			},
+			{ runs: 2000 },
 		)
 	})
 
 	it("never moves an in-bounds item down while packing", () => {
-		fc.assert(
-			fc.property(cleanLayoutArb(cols), (layout) => {
+		Gen.assert(
+			cleanLayoutArb(cols),
+			(layout) => {
 				const out = normalizeLayout(layout, cols, "vertical")
 				// Overlapping inputs push items down to resolve the overlap; boards
 				// without overlaps only ever float up.
@@ -96,14 +99,15 @@ describe("normalizeLayout", () => {
 					assert.isDefined(before)
 					expect(item.y).toBeLessThanOrEqual(before.y)
 				})
-			}),
-			{ numRuns: 3000 },
+			},
+			{ runs: 3000 },
 		)
 	})
 
 	it("keeps the caller's objects for items that did not move", () => {
-		fc.assert(
-			fc.property(layoutArb(cols), (layout) => {
+		Gen.assert(
+			layoutArb(cols),
+			(layout) => {
 				const out = normalizeLayout(layout, cols, "vertical")
 				out.forEach((item, index) => {
 					const before = layout[index]
@@ -115,24 +119,23 @@ describe("normalizeLayout", () => {
 						before.h === item.h
 					expect(item === before).toBe(unchanged)
 				})
-			}),
-			{ numRuns: 2000 },
+			},
+			{ runs: 2000 },
 		)
 	})
 
 	it("leaves positions alone without compaction, beyond clamping into the grid", () => {
-		fc.assert(
-			fc.property(cleanLayoutArb(6), (layout) => {
-				expect(normalizeLayout(layout, 6, "none")).toBe(layout)
-			}),
-		)
+		Gen.assert(cleanLayoutArb(6), (layout) => {
+			expect(normalizeLayout(layout, 6, "none")).toBe(layout)
+		})
 	})
 })
 
 describe("editing", () => {
 	it("keeps the board overlap-free, in bounds and packed through any edit sequence", () => {
-		fc.assert(
-			fc.property(cleanLayoutArb(cols), fc.array(opArb(cols), { maxLength: 25 }), (input, ops) => {
+		Gen.assert(
+			Gen.all([cleanLayoutArb(cols), Gen.array(opArb(cols), { maxLength: 25 })]),
+			([input, ops]) => {
 				let layout = normalizeLayout(input, cols, "vertical")
 				for (const op of ops) {
 					layout = apply(layout, op)
@@ -140,14 +143,15 @@ describe("editing", () => {
 					expect(inBounds(layout, cols)).toBe(true)
 					expect(settled(layout)).toBe(true)
 				}
-			}),
-			{ numRuns: 2000 },
+			},
+			{ runs: 2000 },
 		)
 	})
 
 	it("respects min/max sizes and the grid edge on resize", () => {
-		fc.assert(
-			fc.property(normalized, opArb(cols), (layout, op) => {
+		Gen.assert(
+			Gen.all([normalized, opArb(cols)]),
+			([layout, op]) => {
 				const item = layout[op.pick % layout.length]
 				if (item === undefined || op.kind !== "resize") return
 				const { w, h } = clampSize(item, op.w, op.h, cols)
@@ -158,19 +162,20 @@ describe("editing", () => {
 				if (item.maxH !== undefined)
 					expect(h).toBeLessThanOrEqual(Math.max(item.maxH, item.minH ?? 1))
 				if ((item.minW ?? 1) <= cols - item.x) expect(item.x + w).toBeLessThanOrEqual(cols)
-			}),
-			{ numRuns: 3000 },
+			},
+			{ runs: 3000 },
 		)
 	})
 
 	it("is a no-op to drop a tile back on its own cell", () => {
-		fc.assert(
-			fc.property(normalized, fc.nat(), (layout, pick) => {
+		Gen.assert(
+			Gen.all([normalized, Gen.natural]),
+			([layout, pick]) => {
 				const item = layout[pick % layout.length]
 				if (item === undefined) return
 				expect(moveItem(layout, item.i, item.x, item.y)).toBe(layout)
-			}),
-			{ numRuns: 2000 },
+			},
+			{ runs: 2000 },
 		)
 	})
 
@@ -179,52 +184,56 @@ describe("editing", () => {
 	// thing if re-applying the step for the cell the pointer is still in changes
 	// nothing.
 	it("settles after one step, so recomputing per cell equals per pointer event", () => {
-		fc.assert(
-			fc.property(normalized, opArb(cols), (layout, op) => {
+		Gen.assert(
+			Gen.all([normalized, opArb(cols)]),
+			([layout, op]) => {
 				const item = layout[op.pick % layout.length]
 				if (item === undefined || op.kind !== "move") return
 				const target = clampPosition(item, op.x, op.y, cols)
 				const once = moveItem(layout, item.i, target.x, target.y)
 				const twice = moveItem(once, item.i, target.x, target.y)
 				expect(sameLayout(twice, once)).toBe(true)
-			}),
-			{ numRuns: 5000 },
+			},
+			{ runs: 5000 },
 		)
 	})
 
 	it("leaves the layout untouched for an unknown id", () => {
-		fc.assert(
-			fc.property(normalized, (layout) => {
-				expect(moveItem(layout, "missing", 0, 0)).toBe(layout)
-				expect(resizeItem(layout, "missing", 1, 1)).toBe(layout)
-				expect(nudgeItem(layout, "missing", 1, 0, cols)).toBe(layout)
-			}),
-		)
+		Gen.assert(normalized, (layout) => {
+			expect(moveItem(layout, "missing", 0, 0)).toBe(layout)
+			expect(resizeItem(layout, "missing", 1, 1)).toBe(layout)
+			expect(nudgeItem(layout, "missing", 1, 0, cols)).toBe(layout)
+		})
 	})
 })
 
 describe("nudgeItem", () => {
 	it("always changes the board unless the tile is against the edge it moves toward", () => {
-		fc.assert(
-			fc.property(
+		Gen.assert(
+			Gen.all([
 				normalized,
-				fc.nat(),
-				fc.constantFrom([1, 0], [-1, 0], [0, 1], [0, -1]),
-				(layout, pick, dir) => {
-					const [dx, dy] = dir as [-1 | 0 | 1, -1 | 0 | 1]
-					const item = layout[pick % layout.length]
-					if (item === undefined) return
-					const next = nudgeItem(layout, item.i, dx, dy, cols)
-					const atEdge =
-						(dx === -1 && item.x === 0) ||
-						(dx === 1 && item.x + item.w >= cols) ||
-						(dy === -1 && item.y === 0)
-					if (atEdge) expect(next).toBe(layout)
-					expect(overlaps(next)).toBe(false)
-					expect(settled(next)).toBe(true)
-				},
-			),
-			{ numRuns: 3000 },
+				Gen.natural,
+				Gen.pick([
+					[1, 0],
+					[-1, 0],
+					[0, 1],
+					[0, -1],
+				]),
+			]),
+			([layout, pick, dir]) => {
+				const [dx, dy] = dir as [-1 | 0 | 1, -1 | 0 | 1]
+				const item = layout[pick % layout.length]
+				if (item === undefined) return
+				const next = nudgeItem(layout, item.i, dx, dy, cols)
+				const atEdge =
+					(dx === -1 && item.x === 0) ||
+					(dx === 1 && item.x + item.w >= cols) ||
+					(dy === -1 && item.y === 0)
+				if (atEdge) expect(next).toBe(layout)
+				expect(overlaps(next)).toBe(false)
+				expect(settled(next)).toBe(true)
+			},
+			{ runs: 3000 },
 		)
 	})
 

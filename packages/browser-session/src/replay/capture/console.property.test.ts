@@ -1,4 +1,4 @@
-import fc from "fast-check"
+import * as Gen from "@maple/oracle/gen"
 import { describe, expect, it } from "vitest"
 import { boundedStringify, formatArgs } from "./console"
 
@@ -8,20 +8,12 @@ interface Cyclic {
 }
 
 /** Values a page might log, getters and throwing proxies included. */
-const hostile: fc.Arbitrary<unknown> = fc.letrec<{ value: unknown }>((tie) => ({
-	value: fc.oneof(
-		{ depthSize: "small" },
-		fc.anything({
-			withBigInt: true,
-			withDate: true,
-			withMap: true,
-			withSet: true,
-			withTypedArray: true,
-			withSparseArray: true,
-		}),
-		fc.dictionary(fc.string(), tie("value"), { maxKeys: 8 }),
-		fc.array(tie("value"), { maxLength: 8 }),
-		tie("value").map((inner) => {
+const hostile: Gen.Arbitrary<unknown> = Gen.recursive(Gen.unknownValue, 4, (child) =>
+	Gen.oneOf(
+		Gen.unknownValue,
+		Gen.dictionary(Gen.text(), child, { maxKeys: 8 }),
+		Gen.array(child, { maxLength: 8 }),
+		Gen.map(child, (inner) => {
 			const withGetter = { inner }
 			Object.defineProperty(withGetter, "boom", {
 				enumerable: true,
@@ -31,7 +23,7 @@ const hostile: fc.Arbitrary<unknown> = fc.letrec<{ value: unknown }>((tie) => ({
 			})
 			return withGetter
 		}),
-		fc.constant(
+		Gen.Constant(
 			new Proxy(
 				{},
 				{
@@ -41,33 +33,35 @@ const hostile: fc.Arbitrary<unknown> = fc.letrec<{ value: unknown }>((tie) => ({
 				},
 			),
 		),
-		tie("value").map((inner) => {
+		Gen.map(child, (inner) => {
 			const cyclic: Cyclic = { inner }
 			cyclic.self = cyclic
 			return cyclic
 		}),
 	),
-})).value
+)
 
 describe("console formatting", () => {
 	it("never throws, never runs a getter, and stays within the message cap", () => {
-		fc.assert(
-			fc.property(fc.array(hostile, { maxLength: 6 }), (args) => {
+		Gen.assert(
+			Gen.array(hostile, { maxLength: 6 }),
+			(args) => {
 				const message = formatArgs(args)
 				expect(message.length).toBeLessThanOrEqual(2_001)
 				expect(message).not.toContain("getter ran")
-			}),
-			{ numRuns: 300 },
+			},
+			{ runs: 300 },
 		)
 	})
 
 	it("stops near its budget however large the value", () => {
-		fc.assert(
-			fc.property(hostile, fc.integer({ min: 0, max: 500 }), (value, budget) => {
+		Gen.assert(
+			Gen.all([hostile, Gen.int(0, 500)]),
+			([value, budget]) => {
 				// Past the budget only the brackets of the containers still open are written.
 				expect(boundedStringify(value, budget).length).toBeLessThanOrEqual(budget + 40)
-			}),
-			{ numRuns: 300 },
+			},
+			{ runs: 300 },
 		)
 	})
 

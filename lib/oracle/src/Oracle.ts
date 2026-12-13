@@ -27,15 +27,19 @@ import * as Work from "./Work"
  * that plants the edge into a base. A built edge runs on `histories.base` and on `histories.bases`
  * sampled histories, so the edge is checked amid many surroundings, not one.
  */
-export type Constructed<H> =
-	| { readonly name: string; readonly history: H }
-	| { readonly name: string; readonly build: (base: H) => H }
+export type Constructed<H> = {
+	readonly name: string
+	/** States this particular edge must reach, including on sampled bases. */
+	readonly enters?: ReadonlyArray<string>
+} & ({ readonly history: H } | { readonly build: (base: H) => H })
 
 /** A planted wrong answer: the law's check must reject it, or the check is too weak to trust. */
 export interface Calibration<P, O> {
 	readonly name: string
 	/** The constructed history it corrupts. */
 	readonly history: string
+	/** When several checks judge this law, require the intended check to catch the fault. */
+	readonly label?: string
 	readonly corrupt: (observed: O, plan: P) => O
 }
 
@@ -280,20 +284,25 @@ const register = <H, P, X, O, E, R, F, S>(
 			Effect.mapError(() => failure(`no constructed history named "${name}"`)),
 			Effect.flatMap(fixed),
 		)
-	const breaksOn = (name: string) => (history: H) =>
-		Effect.flatMap(once(history), ({ verdict }) =>
-			Option.match(verdict, {
-				onNone: () => Effect.void,
-				onSome: (v) =>
-					Effect.fail(failure(`breaks on "${name}": ${v.message}\nhistory: ${show(history)}`)),
-			}),
-		)
+	const breaksOn = (edge: Constructed<H>) => (history: H) =>
+		Effect.flatMap(once(history), ({ verdict, plan, observed, expected }) => {
+			if (Option.isSome(verdict))
+				return Effect.fail(
+					failure(`breaks on "${edge.name}": ${verdict.value.message}\nhistory: ${show(history)}`),
+				)
+			if (edge.enters === undefined) return Effect.void
+			const seen = definition.reached?.(plan, observed, expected) ?? []
+			const missing = Arr.difference(edge.enters, seen)
+			return Arr.isReadonlyArrayNonEmpty(missing)
+				? Effect.fail(failure(`"${edge.name}" missed ${Arr.join(missing, ", ")}`))
+				: Effect.void
+		})
 
 	suite(id, (it) => {
 		Arr.forEach(histories.constructed, (c) => {
 			it.effect(
 				`constructed: ${c.name}`,
-				() => judged(`constructed: ${c.name}`, Effect.flatMap(fixed(c), breaksOn(c.name))),
+				() => judged(`constructed: ${c.name}`, Effect.flatMap(fixed(c), breaksOn(c))),
 				timeout,
 			)
 			if ("build" in c) {
@@ -304,7 +313,7 @@ const register = <H, P, X, O, E, R, F, S>(
 						Random.nextIntBetween(1, 2 ** 31 - 1).pipe(
 							Effect.flatMap((random) => Effect.forEach([seed, random], (s) => varied(c, s))),
 							Effect.flatMap((all) =>
-								Effect.forEach(Arr.flatten(all), breaksOn(c.name), { discard: true }),
+								Effect.forEach(Arr.flatten(all), breaksOn(c), { discard: true }),
 							),
 						),
 					timeout,
@@ -336,13 +345,14 @@ const register = <H, P, X, O, E, R, F, S>(
 								`calibration history "${calibration.history}" already breaks the law: ${verdict.value.message}`,
 							)
 						}
-						if (
-							Option.isNone(
-								definition.check(plan, calibration.corrupt(observed, plan), expected),
-							)
-						) {
+						const rejected = definition.check(plan, calibration.corrupt(observed, plan), expected)
+						if (Option.isNone(rejected))
 							return yield* failure(
 								`the check accepts the planted wrong answer "${calibration.name}"`,
+							)
+						if (calibration.label !== undefined && rejected.value.label !== calibration.label) {
+							return yield* failure(
+								`"${calibration.name}" failed "${rejected.value.label}", expected "${calibration.label}"`,
 							)
 						}
 					}),
@@ -379,3 +389,20 @@ const register = <H, P, X, O, E, R, F, S>(
 		}
 	})
 }
+
+/** One checkpoint in an ordered trace, including repeated observations at the same checkpoint. */
+export interface Observation {
+	readonly checkpoint: string
+	readonly value: unknown
+}
+export type Driver<P> = (plan: P, observe: (checkpoint: string, value: Observation["value"]) => void) => void
+
+/** Collect a synchronous driver's checkpoints as the observed value of a law. */
+export const trace =
+	<P>(drive: Driver<P>) =>
+	(plan: P): Effect.Effect<ReadonlyArray<Observation>> =>
+		Effect.sync(() => {
+			const observations: Observation[] = []
+			drive(plan, (checkpoint, value) => observations.push({ checkpoint, value }))
+			return observations
+		})
