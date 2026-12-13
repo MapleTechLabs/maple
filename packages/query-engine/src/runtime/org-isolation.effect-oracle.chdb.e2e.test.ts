@@ -751,7 +751,7 @@ const isolation = Oracle.law({
 				},
 			},
 		],
-		// 21 arms drawn uniformly: at 60 runs a random seed missed one about two times in three.
+		// 20 arms drawn uniformly: at 60 runs about 3 random seeds in 5 miss one; at 200, under 1 in 1,000.
 		runs: 200,
 		states: [...ARMS, "non-empty answer", "other orgs' rows"],
 	},
