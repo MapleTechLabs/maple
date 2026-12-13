@@ -4,11 +4,11 @@ import {
 	AlertIncidentResolvedError,
 	AlertPersistenceError,
 	type AlertRuleId,
-	type AlertSilenceId,
 	type OrgId,
 	UNGROUPED_GROUP_KEY,
 } from "@maple/domain/http"
 import * as PG from "@maple-dev/effect-orm/postgres"
+import type { MapleDb } from "@maple/db/client"
 import { AlertIncidentEvents, AlertIncidents, type AlertIncidentRow, AlertRuleStates } from "@maple/db/tables"
 import { Array as Arr, Effect, Exit, HashMap, HashSet, Metric, Ref, Result, Schema } from "effect"
 import * as AlertingMetrics from "@maple/backend/observability/AlertingMetrics"
@@ -28,6 +28,7 @@ import type { AlertRuntimeApi } from "./AlertRuntime"
 import { manualResolveNote } from "./delivery/resolution-notes"
 import type { LivenessVerdict } from "./telemetry-liveness"
 import type { AlertIncidentNotifications, NotificationPreread } from "./alert-incident-notifications"
+import { selectActiveSilences } from "./alert-silence-store"
 import type { AlertRuleClaimsApi } from "./alert-rule-claims"
 import {
 	afterHold,
@@ -88,7 +89,6 @@ export const makeAlertIncidentResolution = (options: {
 		prepareIncidentNotification,
 		readResolvePreread,
 		buildIncidentDeliveries,
-		activeSilences,
 		matchSilence,
 		findActiveSilence,
 		insertIncidentDeliveries,
@@ -513,85 +513,111 @@ export const makeAlertIncidentResolution = (options: {
 		const candidates = Arr.getSuccesses(decisions)
 		if (!Arr.isReadonlyArrayNonEmpty(candidates)) return
 
-		// Silences are read once for the rule, then each all-clear's payload is built (its chart
-		// is a warehouse read per group) before any write. Where it goes is decided in the resolve.
-		const silences = yield* activeSilences(orgId, timestamp)
-		const noPreread: NotificationPreread = { priorDeliveries: {}, destinations: new Map() }
-		// A flap-suppressed incident owes an all-clear only where a page reached: one with none
-		// skips its chart here. The resolve re-reads, and builds a payload if a page landed since.
-		const flapCandidateIds = Arr.map(
-			Arr.filter(candidates, (c) => toldNobody(c.incident)),
-			(c) => c.incident.id,
-		)
-		const pagedBefore = Arr.isReadonlyArrayNonEmpty(flapCandidateIds)
-			? yield* dbExecute((db) => db.run(pagedDestinationsByIncidentQuery(orgId, flapCandidateIds)))
-			: []
-		const pagedBeforeIds = new Set(Arr.map(pagedBefore, (row) => row.incidentId))
-		const allClearPayload = (
-			resolveRule: NormalizedRule,
-			resolvedIncident: AlertIncidentRow,
-			evaluation: EvaluatedRule,
-			silenceId: AlertSilenceId | null,
-		) =>
-			prepareIncidentNotification(
+		// Where an all-clear goes is read three times on the same rules: before preparing, to
+		// build a payload (and its chart, a warehouse read per group) only where someone may hear
+		// it; inside the fenced resolve, which is authoritative; and after the commit, so a page
+		// claimed while the resolve was open still gets its all-clear.
+		const items = Arr.map(candidates, ({ incident, gate }) => ({
+			incident,
+			gate,
+			resolveRule: ruleForResolve(normalized, incident),
+			evaluation: makeSyntheticResolveEvaluation(
+				normalized,
+				gate.reason ?? "Auto-resolved: group no longer appears in evaluation results",
+			),
+			resolvedIncident: {
+				...incident,
+				status: "resolved",
+				resolvedAt: timestamp,
+				holdReason: null,
+				heldSince: null,
+				...clearedAcknowledgement,
+				updatedAt: timestamp,
+			} satisfies AlertIncidentRow,
+		}))
+		type Item = (typeof items)[number]
+		const readRouting = (db: MapleDb, batch: Arr.NonEmptyReadonlyArray<Item>) =>
+			Effect.gen(function* () {
+				const preread = yield* readResolvePreread(
+					db,
+					orgId,
+					Arr.map(batch, (item) => item.incident.id),
+					Arr.flatMap(batch, (item) => item.resolveRule.destinationIds),
+				)
+				const flapIds = Arr.map(
+					Arr.filter(batch, (item) => toldNobody(item.incident)),
+					(item) => item.incident.id,
+				)
+				const pagedRows = Arr.isReadonlyArrayNonEmpty(flapIds)
+					? yield* db.run(pagedDestinationsByIncidentQuery(orgId, flapIds))
+					: []
+				const silences = yield* selectActiveSilences(db, orgId, timestamp)
+				return {
+					preread,
+					pagedByIncident: Arr.groupBy(pagedRows, (row) => row.incidentId ?? ""),
+					silences,
+				}
+			})
+		type Routing = Effect.Success<ReturnType<typeof readRouting>>
+		// A flap-suppressed incident owes its all-clear only where a page reached.
+		const route = (item: Item, routing: Routing, payload: PreparedIncidentDelivery["payload"]) => {
+			const silence = matchSilence(
+				routing.silences,
+				item.resolveRule,
+				item.incident.groupKey,
+				item.incident.labelsJson,
+			)
+			// A resolve of an incident whose page a silence still owes tells nobody new.
+			const silenceId =
+				silence?.id ?? (item.incident.silencedAt !== null ? item.incident.silenceId : null)
+			const flapPaged = toldNobody(item.incident)
+				? toDestinationSet(routing.pagedByIncident[item.incident.id] ?? [])
+				: undefined
+			const deliveries = buildIncidentDeliveries(
 				orgId,
-				resolveRule,
-				resolvedIncident,
-				evaluation,
+				item.resolveRule,
+				item.incident.id,
 				"resolve",
 				timestamp,
 				silenceId,
+				payload,
+				routing.preread.priorDeliveries[item.incident.id] ?? [],
+				routing.preread.destinations,
+			)
+			const owed =
+				flapPaged === undefined
+					? deliveries
+					: Arr.filter(deliveries, (delivery) => flapPaged.has(delivery.destinationId))
+			return { silenceId, flapPaged, owed }
+		}
+		const noPreread: NotificationPreread = { priorDeliveries: {}, destinations: new Map() }
+		const allClearPayload = (item: Item) =>
+			prepareIncidentNotification(
+				orgId,
+				item.resolveRule,
+				item.resolvedIncident,
+				item.evaluation,
+				"resolve",
+				timestamp,
+				null,
 				true,
 				noPreread,
 			).pipe(Effect.map((notification) => notification.payload))
+
+		const before = yield* dbExecute((db) => readRouting(db, items))
 		const prepared = yield* Effect.forEach(
-			candidates,
-			({ incident, gate }) =>
-				Effect.gen(function* () {
-					const resolveRule = ruleForResolve(normalized, incident)
-					const evaluation = makeSyntheticResolveEvaluation(
-						normalized,
-						gate.reason ?? "Auto-resolved: group no longer appears in evaluation results",
-					)
-					const silence = matchSilence(
-						silences,
-						resolveRule,
-						incident.groupKey,
-						incident.labelsJson,
-					)
-					// A resolve of an incident whose page a silence still owes tells nobody new.
-					const silenceId =
-						silence?.id ?? (incident.silencedAt !== null ? incident.silenceId : null)
-					const resolvedIncident: AlertIncidentRow = {
-						...incident,
-						status: "resolved",
-						resolvedAt: timestamp,
-						holdReason: null,
-						heldSince: null,
-						...clearedAcknowledgement,
-						updatedAt: timestamp,
-					}
-					const payload =
-						toldNobody(incident) && !pagedBeforeIds.has(incident.id)
-							? null
-							: yield* allClearPayload(resolveRule, resolvedIncident, evaluation, silenceId)
-					return {
-						incident,
-						gate,
-						resolveRule,
-						evaluation,
-						silenceId,
-						resolvedIncident,
-						payload,
-					}
-				}),
+			items,
+			(item) =>
+				Effect.map(
+					route(item, before, {}).owed.length > 0 ? allClearPayload(item) : Effect.succeed(null),
+					(payload) => ({ ...item, payload }),
+				),
 			{ concurrency: ORPHAN_PREPARE_CONCURRENCY },
 		)
 
 		// One fenced transaction resolves the batch, queues its all-clears and drops its state
 		// rows, so a lost claim writes none of it. RETURNING skips an incident resolved since the
-		// snapshot. Earlier deliveries are read after the resolve, so a page committed before it
-		// gets its all-clear; a flap-suppressed incident owes one only where a page reached.
+		// snapshot. An all-clear owed with no payload built is left to the pass after the commit.
 		const written = yield* writeUnderClaim(claim, (db) =>
 			Effect.gen(function* () {
 				const resolvedRows = yield* db.run(
@@ -613,84 +639,65 @@ export const makeAlertIncidentResolution = (options: {
 						.returning("id"),
 				)
 				const resolvedIds = new Set(Arr.map(resolvedRows, (row) => row.id))
-				const resolvedPrepared = Arr.filter(prepared, (p) => resolvedIds.has(p.incident.id))
-				const preread = Arr.isReadonlyArrayNonEmpty(resolvedPrepared)
-					? yield* readResolvePreread(
-							db,
-							orgId,
-							Arr.map(resolvedPrepared, (p) => p.incident.id),
-							Arr.flatMap(resolvedPrepared, (p) => p.resolveRule.destinationIds),
-						)
-					: noPreread
-				const flapIds = Arr.map(
-					Arr.filter(resolvedPrepared, (p) => toldNobody(p.incident)),
-					(p) => p.incident.id,
-				)
-				const pagedRows = Arr.isReadonlyArrayNonEmpty(flapIds)
-					? yield* db.run(pagedDestinationsByIncidentQuery(orgId, flapIds))
-					: []
-				const pagedByIncident = Arr.groupBy(pagedRows, (row) => row.incidentId ?? "")
-				const outcomes = yield* Effect.forEach(resolvedPrepared, (p) =>
-					Effect.gen(function* () {
-						const flapPaged = toldNobody(p.incident)
-							? toDestinationSet(pagedByIncident[p.incident.id] ?? [])
-							: undefined
-						// Skipped above, but a page landed since: build its payload now.
-						const payload =
-							p.payload === null && flapPaged !== undefined && flapPaged.size > 0
-								? yield* allClearPayload(
-										p.resolveRule,
-										p.resolvedIncident,
-										p.evaluation,
-										p.silenceId,
-									)
-								: p.payload
-						const deliveries =
-							payload === null
-								? []
-								: buildIncidentDeliveries(
-										orgId,
-										p.resolveRule,
-										p.incident.id,
-										"resolve",
-										timestamp,
-										p.silenceId,
-										payload,
-										preread.priorDeliveries[p.incident.id] ?? [],
-										preread.destinations,
-									)
-						const owed =
-							flapPaged === undefined
-								? deliveries
-								: Arr.filter(deliveries, (delivery) => flapPaged.has(delivery.destinationId))
-						return { ...p, flapPaged, owed }
-					}),
-				)
-				const resolved = outcomes
+				const resolved = Arr.filter(prepared, (p) => resolvedIds.has(p.incident.id))
+				if (!Arr.isReadonlyArrayNonEmpty(resolved)) return []
+				const routing = yield* readRouting(db, resolved)
+				const outcomes = Arr.map(resolved, (p) => {
+					const routed = route(p, routing, p.payload ?? {})
+					return { ...p, ...routed, owed: p.payload === null ? [] : routed.owed }
+				})
 				yield* insertIncidentDeliveries(
 					db,
-					Arr.flatMap(outcomes, (o) =>
-						o.flapPaged !== undefined && o.flapPaged.size === 0 ? [] : o.owed,
-					),
+					Arr.flatMap(outcomes, (o) => o.owed),
 				)
-				if (Arr.isReadonlyArrayNonEmpty(resolved)) {
-					yield* db.run(
-						PG.deleteFrom(AlertRuleStates).where(($) => [
-							$.orgId.eq(orgId),
-							$.ruleId.eq(ruleId),
-							$.groupKey.in_(
-								...Arr.map(resolved, (p) => p.incident.groupKey ?? UNGROUPED_GROUP_KEY),
-							),
-						]),
-					)
-				}
+				yield* db.run(
+					PG.deleteFrom(AlertRuleStates).where(($) => [
+						$.orgId.eq(orgId),
+						$.ruleId.eq(ruleId),
+						$.groupKey.in_(
+							...Arr.map(resolved, (p) => p.incident.groupKey ?? UNGROUPED_GROUP_KEY),
+						),
+					]),
+				)
 				return outcomes
 			}),
 		)
 
+		// After the commit a worker sees the incident resolved, so a page it claims from here on is
+		// dropped as stale. One it claimed while the resolve was open shows up in this read, and
+		// gets its all-clear, built outside the locks. The delivery key dedupes the rest.
+		const final = Arr.isReadonlyArrayNonEmpty(written)
+			? yield* Effect.flatMap(
+					dbExecute((db) => readRouting(db, written)),
+					(after) =>
+						Effect.forEach(
+							written,
+							(outcome) =>
+								Effect.gen(function* () {
+									const sent = new Set(Arr.map(outcome.owed, (row) => row.destinationId))
+									const late = Arr.filter(
+										route(outcome, after, {}).owed,
+										(row) => !sent.has(row.destinationId),
+									)
+									if (late.length === 0) return outcome
+									const payload = outcome.payload ?? (yield* allClearPayload(outcome))
+									if (payload === null) return outcome
+									const lateIds = new Set(Arr.map(late, (row) => row.destinationId))
+									const rows = Arr.filter(route(outcome, after, payload).owed, (row) =>
+										lateIds.has(row.destinationId),
+									)
+									yield* dbExecute((db) => insertIncidentDeliveries(db, rows))
+									const flapPaged = route(outcome, after, payload).flapPaged
+									return { ...outcome, flapPaged, owed: [...outcome.owed, ...rows] }
+								}),
+							{ concurrency: ORPHAN_PREPARE_CONCURRENCY },
+						),
+				)
+			: written
+
 		// Phones and status pages hear after the commit, best effort, as before.
 		yield* Effect.forEach(
-			written,
+			final,
 			(outcome) =>
 				Effect.gen(function* () {
 					if (outcome.incident.holdReason !== null) {

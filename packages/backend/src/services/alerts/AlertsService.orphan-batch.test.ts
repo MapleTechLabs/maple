@@ -3,6 +3,7 @@ import { Array as Arr, Duration, Effect, Layer, Option, Ref, String as Str, Trac
 import { TestClock } from "effect/testing"
 import { AlertRuleUpsertRequest, WebhookAlertDestinationConfig } from "@maple/domain/http"
 import type { WarehouseQueryServiceApi } from "@maple/backend/services/warehouse/WarehouseQueryService"
+import type { MapleDb } from "@maple/db/client"
 import { Database } from "@maple/backend/platform/DatabaseLive"
 import { cleanupTestDbs, createTestDb, queryFirstRow, type TestDb } from "@maple/backend/testing/test-pglite"
 import {
@@ -85,8 +86,16 @@ const runOrphanTicks = (
 				return yield* base.compiledQuery(tenant, compiled, options)
 			}),
 	}
-	// Counts the database round trips orphan resolution makes, each a Hyperdrive call in production.
-	const orphanRoundTrips = Ref.makeUnsafe(0)
+	// Counts the SQL statements orphan resolution runs: each `db.run` inside its span.
+	const orphanStatements = Ref.makeUnsafe(0)
+	const countStatements = (db: MapleDb): MapleDb => {
+		const run: MapleDb["run"] = (query) =>
+			Effect.andThen(
+				Ref.update(orphanStatements, (n) => n + 1),
+				db.run(query),
+			)
+		return { ...db, run }
+	}
 	const countingDb: TestDb = {
 		...testDb,
 		layer: Layer.effect(
@@ -97,9 +106,9 @@ const runOrphanTicks = (
 					execute: (fn) =>
 						Effect.gen(function* () {
 							const span = yield* Effect.currentSpan.pipe(Effect.orElseSucceed(() => undefined))
-							if (insideSpan(span, ORPHAN_SPAN))
-								yield* Ref.update(orphanRoundTrips, (n) => n + 1)
-							return yield* inner.execute(fn)
+							return yield* insideSpan(span, ORPHAN_SPAN)
+								? inner.execute((db) => fn(countStatements(db)))
+								: inner.execute(fn)
 						}),
 				})
 			}),
@@ -168,14 +177,14 @@ const runOrphanTicks = (
 			destinationId: destination.id,
 			otherDestinationId: other.id,
 			stateRows: stateRows?.n ?? 0,
-			roundTrips: yield* Ref.get(orphanRoundTrips),
+			statements: yield* Ref.get(orphanStatements),
 			chartReads: yield* Ref.get(orphanChartReads),
 		}
 	}).pipe(Effect.provide(makeLayer(countingDb, stub, { fetch: okFetch })))
 }
 
 describe("AlertsService orphaned group resolution", () => {
-	it.effect("resolves every orphan of a rule in one fenced write, a constant number of round trips", () =>
+	it.effect("resolves every orphan of a rule in one fenced write, a constant number of statements", () =>
 		Effect.gen(function* () {
 			const result = yield* runOrphanTicks(() => Effect.void)
 			const resolved = Arr.filter(result.incidents, (i) => i.status === "resolved")
@@ -189,9 +198,10 @@ describe("AlertsService orphaned group resolution", () => {
 				Arr.map(kept, (i) => i.groupKey),
 				["svc-00"],
 			)
-			// The silences, the earlier deliveries, the destinations and one fenced transaction:
-			// a count that no longer grows with the number of orphans.
-			assert.isAtMost(result.roundTrips, 4)
+			// Reads before, inside and after the fenced write, the write itself (claim, rule, update,
+			// insert, delete): 14 for 29 orphans, where one read per orphan would be 40 or more.
+			assert.isAtLeast(result.statements, 8)
+			assert.isAtMost(result.statements, 16)
 			// Only svc-00's state row is left; the orphans' rows went with their incidents.
 			assert.strictEqual(result.stateRows, 1)
 		}),
@@ -269,6 +279,45 @@ describe("AlertsService orphaned group resolution", () => {
 			)
 			assert.isFalse(Arr.some(result.events, (e) => e.eventType === "resolve"))
 			assert.strictEqual(result.chartReads, 0)
+		}),
+	)
+
+	it.effect("sends an all-clear for a page claimed while the resolve was open", () =>
+		Effect.gen(function* () {
+			// Flap-suppressed incidents that paged nobody: nothing is owed when the resolve routes.
+			// The resolve's last statement (dropping state rows) stands in for a worker that claims
+			// and sends svc-01's escalation page before the commit: the row commits with the resolve.
+			const result = yield* runOrphanTicks(
+				() => Effect.void,
+				() => Effect.void,
+				(testDb) =>
+					Effect.promise(() =>
+						testDb.pglite.exec(
+							`update alert_incidents set last_delivered_event_type = null, last_notified_at = now();
+							 delete from alert_delivery_events;
+							 create function page_during_resolve() returns trigger as $$
+							 begin
+							   insert into alert_delivery_events (
+							     id, org_id, incident_id, rule_id, destination_id, delivery_key, event_type,
+							     attempt_number, status, scheduled_at, payload_json, created_at, updated_at
+							   ) select gen_random_uuid()::text, i.org_id, i.id, i.rule_id, d.id,
+							     'escalation-page', 'trigger', 1, 'success', now(), '{}'::jsonb, now(), now()
+							   from alert_incidents i
+							   join alert_destinations d on d.name = 'Escalation webhook'
+							   where i.group_key = 'svc-01';
+							   return null;
+							 end $$ language plpgsql;
+							 create trigger page_during_resolve after delete on alert_rule_states
+							   for each statement execute function page_during_resolve();`,
+						),
+					),
+			)
+			const svc01 = Arr.findFirst(result.incidents, (i) => i.groupKey === "svc-01")
+			assert.isTrue(svc01._tag === "Some" && svc01.value.status === "resolved")
+			const resolves = Arr.filter(result.events, (e) => e.eventType === "resolve")
+			assert.lengthOf(resolves, 1)
+			assert.strictEqual(resolves[0]?.destinationId, result.otherDestinationId)
+			assert.isTrue(svc01._tag === "Some" && resolves[0]?.incidentId === svc01.value.id)
 		}),
 	)
 

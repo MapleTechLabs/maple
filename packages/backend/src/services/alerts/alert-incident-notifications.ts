@@ -818,7 +818,6 @@ export const makeAlertIncidentNotifications = (options: {
 		readResolvePreread,
 		buildIncidentDeliveries,
 		prepareEscalationStart,
-		activeSilences,
 		matchSilence,
 		findActiveSilence,
 		insertIncidentDeliveries,
