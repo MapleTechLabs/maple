@@ -55,8 +55,8 @@ import { AlertRuntime } from "./AlertRuntime"
 import { AnomalyAlertSource } from "./anomaly/AnomalyAlertSource"
 import { ChatAlertPoster } from "./ChatAlertPoster"
 import { LinearIssueTracker } from "./LinearIssueTracker"
-import { makeAlertDelivery } from "./alert-delivery"
-import { makeAlertEvaluation } from "./alert-evaluation"
+import { AlertDelivery } from "./alert-delivery"
+import { AlertEvaluation } from "./alert-evaluation"
 
 export { AlertRuntime, type AlertRuntimeApi } from "./AlertRuntime"
 export type { AlertSchedulerLane } from "./AlertRuleModel"
@@ -196,7 +196,8 @@ export class AlertsService extends Context.Service<AlertsService, AlertsServiceA
 
 			const ruleClaims = makeAlertRuleClaims({ database, warehouse })
 
-			const delivery = yield* makeAlertDelivery(database, runtime, warehouse, rulePersistence)
+			const deliveryFor = yield* AlertDelivery.make
+			const delivery = deliveryFor(database, runtime, warehouse, rulePersistence)
 			const { notifications, destinationDelivery, mobilePush, workerId } = delivery
 			const incidentResolution = makeAlertIncidentResolution({
 				database,
@@ -213,7 +214,8 @@ export class AlertsService extends Context.Service<AlertsService, AlertsServiceA
 				incidentResolution,
 			})
 
-			const { scheduler, ruleOperations } = yield* makeAlertEvaluation({
+			const evaluationFor = yield* AlertEvaluation.make
+			const { scheduler, ruleOperations } = evaluationFor({
 				database,
 				runtime,
 				warehouse,

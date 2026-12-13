@@ -1,4 +1,4 @@
-import { Effect } from "effect"
+import { Context, Effect } from "effect"
 import { AuditTrailService } from "@maple/backend/services/audit-trail/AuditTrailService"
 import { CostBudgetSource } from "@maple/backend/services/cost/CostBudgetSource"
 import { InvestigationStarter } from "@maple/backend/services/errors/InvestigationStarter"
@@ -20,31 +20,7 @@ import type { AlertRuleClaimsApi } from "./alert-rule-claims"
 import type { AlertIncidentNotifications, AlertDestinationDeliveryApi } from "./alert-incident-notifications"
 import type { MobilePushServiceApi } from "@maple/backend/services/push/MobilePushService"
 
-/** Ad-hoc previews and scheduled ticks must evaluate rules against the same sources. */
-export const makeAlertEvaluation = Effect.fnUntraced(function* (options: {
-	readonly database: DatabaseApi
-	readonly runtime: AlertRuntimeApi
-	readonly warehouse: WarehouseQueryServiceApi
-	readonly rulePersistence: AlertRulePersistenceApi
-	readonly ruleClaims: AlertRuleClaimsApi
-	readonly incidentResolution: AlertIncidentResolution
-	readonly notifications: AlertIncidentNotifications
-	readonly destinationDelivery: AlertDestinationDeliveryApi
-	readonly mobilePush: MobilePushServiceApi
-	readonly workerId: string
-}) {
-	const {
-		database,
-		runtime,
-		warehouse,
-		rulePersistence,
-		ruleClaims,
-		incidentResolution,
-		notifications,
-		destinationDelivery,
-		mobilePush,
-		workerId,
-	} = options
+const make = Effect.gen(function* () {
 	const queryEngine = yield* QueryEngineService
 	const uptimeAlerts = yield* UptimeAlertSource
 	const sloAlerts = yield* SloAlertSource
@@ -54,54 +30,86 @@ export const makeAlertEvaluation = Effect.fnUntraced(function* (options: {
 	const orgChSettings = yield* OrgClickHouseSettingsService
 	// Starts the investigation for issues created from freshly opened incidents.
 	const starter = yield* InvestigationStarter
-	const evaluator = makeAlertRuleEvaluator({
-		runtime,
-		uptimeAlerts,
-		anomalyAlerts,
-		sloAlerts,
-		costBudgets,
-		auditTrail,
-		queryEngine,
-	})
-	const evaluationProcessor = makeAlertEvaluationProcessor({
-		database,
-		runtime,
-		starter,
-		ruleClaims,
-		notifications,
-		incidentResolution,
-	})
-	const ruleOperations = makeAlertRuleOperations({
-		database,
-		runtime,
-		queryEngine,
-		warehouse,
-		anomalyAlerts,
-		destinationDelivery,
-		rulePersistence,
-		notifications,
-		evaluator,
-		incidentResolution,
-	})
-	const schedulerPrefetch = makeAlertSchedulerPrefetch({
-		database,
-		runtime,
-		warehouse,
-	})
-	const scheduler = makeAlertScheduler({
-		database,
-		runtime,
-		workerId,
-		orgChSettings,
-		mobilePush,
-		uptimeAlerts,
-		rulePersistence,
-		ruleClaims,
-		evaluator,
-		evaluationProcessor,
-		incidentResolution,
-		schedulerPrefetch,
-	})
 
-	return { ruleOperations, scheduler }
+	/** Ad-hoc previews and scheduled ticks must evaluate rules against the same sources. */
+	return (options: {
+		readonly database: DatabaseApi
+		readonly runtime: AlertRuntimeApi
+		readonly warehouse: WarehouseQueryServiceApi
+		readonly rulePersistence: AlertRulePersistenceApi
+		readonly ruleClaims: AlertRuleClaimsApi
+		readonly incidentResolution: AlertIncidentResolution
+		readonly notifications: AlertIncidentNotifications
+		readonly destinationDelivery: AlertDestinationDeliveryApi
+		readonly mobilePush: MobilePushServiceApi
+		readonly workerId: string
+	}) => {
+		const {
+			database,
+			runtime,
+			warehouse,
+			rulePersistence,
+			ruleClaims,
+			incidentResolution,
+			notifications,
+			destinationDelivery,
+			mobilePush,
+			workerId,
+		} = options
+		const evaluator = makeAlertRuleEvaluator({
+			runtime,
+			uptimeAlerts,
+			anomalyAlerts,
+			sloAlerts,
+			costBudgets,
+			auditTrail,
+			queryEngine,
+		})
+		const evaluationProcessor = makeAlertEvaluationProcessor({
+			database,
+			runtime,
+			starter,
+			ruleClaims,
+			notifications,
+			incidentResolution,
+		})
+		const ruleOperations = makeAlertRuleOperations({
+			database,
+			runtime,
+			queryEngine,
+			warehouse,
+			anomalyAlerts,
+			destinationDelivery,
+			rulePersistence,
+			notifications,
+			evaluator,
+			incidentResolution,
+		})
+		const schedulerPrefetch = makeAlertSchedulerPrefetch({
+			database,
+			runtime,
+			warehouse,
+		})
+		const scheduler = makeAlertScheduler({
+			database,
+			runtime,
+			workerId,
+			orgChSettings,
+			mobilePush,
+			uptimeAlerts,
+			rulePersistence,
+			ruleClaims,
+			evaluator,
+			evaluationProcessor,
+			incidentResolution,
+			schedulerPrefetch,
+		})
+
+		return { ruleOperations, scheduler }
+	}
 })
+
+export class AlertEvaluation extends Context.Service<AlertEvaluation>()(
+	"@maple/backend/services/AlertEvaluation",
+	{ make },
+) {}
