@@ -161,14 +161,18 @@ jobs:
                         - 'packages/domain/src/mcp-outputs/**'
                         - 'scripts/ci/provision-libchdb.ts'
                       # The query engine's org isolation and metamorphic laws on chDB: the compiler,
-                      # the spec schemas, the local schema it runs on, and the oracle library.
+                      # the spec schemas, the local schema it runs on, the engine's workspace deps and the
+                      # oracle library.
                       query-oracle:
                         - *base
                         - 'packages/query-engine/**'
                         - 'packages/query-model/**'
-                        - 'packages/domain/src/query-engine.ts'
-                        - 'packages/domain/src/clickhouse/**'
-                        - 'packages/domain/src/tinybird/**'
+                        - 'packages/query-client/**'
+                        - 'lib/promql/**'
+                        - 'packages/primitives/**'
+                        - 'lib/cache/**'
+                        - 'lib/strings/**'
+                        - 'packages/domain/src/**'
                         - 'packages/local-server/src/schema/**'
                         - 'packages/local-server/src/chdb.ts'
                         - 'packages/local-server/src/libchdb-provision.ts'
