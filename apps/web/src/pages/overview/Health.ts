@@ -38,6 +38,7 @@ import {
 	type ServiceHealthCause,
 } from "./derive"
 import { AlertFiringHero, heroSummaryOf } from "./Hero"
+import { Alert, AlertDescription, AlertTitle } from "@maple/views/kit/Alert"
 
 export type HealthData = readonly [
 	ReadonlyArray<HealthSnapshot>,
@@ -91,7 +92,16 @@ const RailAction = <M>(h: Html.H<M>, slice: SliceSearch, health?: ServiceHealth)
 		.attr("aria-label", health === undefined ? "View all services" : `View ${health} services`)
 		.children(Icon(h, "ArrowRightIcon", { className: "size-3" }))
 
-/** Independent of the layout, even when Services is hidden or the editor is open. */
+/** A failed alert read, said at page level when the Services card that carries the notice is hidden. */
+export const AlertsUnavailable = <M>(h: Html.H<M>, inputs: HealthInputs) =>
+	AsyncData.isFailure(inputs.incidents)
+		? Alert(h, { variant: "warn", size: "sm", role: "status" }).children(
+				AlertTitle(h).children("Couldn't load alert status"),
+				AlertDescription(h).children("Firing alerts are not shown."),
+			)
+		: null
+
+/** Independent of the layout, even when Services is hidden. */
 export const LiveAlerts = <M>(h: Html.H<M>, inputs: HealthInputs) => {
 	if (!AsyncData.isSuccess(inputs.incidents)) return []
 	return AlertFiringHero(

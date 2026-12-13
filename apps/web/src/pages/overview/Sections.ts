@@ -400,6 +400,13 @@ const more = (h: H, key: "web" | "agents" | "deployments" | "errors", q: Queries
 								h,
 								`${formatNumber(s.newSessions)} new sessions · ${Num.round(ratio(s.avgDurationMs, 1000), 0)}s average duration`,
 							),
+							// Visitors and bounce rate only count the sessions that identify a browser.
+							s.coverage < 0.98
+								? note(
+										h,
+										`Visitors and bounce rate cover ${formatPercent(s.coverage)} of sessions.`,
+									)
+								: null,
 						),
 			)
 		case "agents":
@@ -765,7 +772,9 @@ export const Sections = (
 		h.div.class("grid min-w-0 grid-cols-12 gap-3").children(
 			Arr.map(items, ({ id, isUndo }, i) => {
 				const span = spanClass(mid[i] ?? 12, wide[i] ?? 12)
-				if (isUndo || id === null) return h.div.key("undo").class(span).children(UndoSlot(h, id))
+				// A new key per removal mounts a new Undo, which takes the focus again.
+				if (isUndo || id === null)
+					return h.div.key(`undo-${model.undoVersion}`).class(span).children(UndoSlot(h, id))
 				const drop = model.dragging !== null && model.dragging !== id ? model.drop : null
 				return h.div
 					.key(id)

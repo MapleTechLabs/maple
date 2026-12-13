@@ -30,6 +30,8 @@ export const HomeModel = Schema.Struct({
 	/** Read to screen readers after a move, since nothing else says where the card went. */
 	announcement: Schema.String,
 	saved: Schema.NullOr(Schema.Struct({ key: Schema.String, layout: Layout })),
+	/** The browser refused the last layout write, so `saved` only lasts for this visit. */
+	isUnsaved: Schema.Boolean,
 	/** The card just removed and the layout to go back to, until Undo or the next change. */
 	removed: Schema.NullOr(
 		// `id` is `null` after going back to the suggested layout.
@@ -49,6 +51,7 @@ export const initHome: HomeModel = {
 	...idleDrag,
 	announcement: "",
 	saved: null,
+	isUnsaved: false,
 	removed: null,
 	arrived: null,
 	undoVersion: 0,
@@ -125,10 +128,8 @@ const isMissing = (s: Inputs, id: SectionId): boolean => {
 	const { context } = s.props
 	switch (id) {
 		case "cost":
-			return (
-				AsyncResult.isSuccess(s.queries.costSources) &&
-				!hasSynced(s.queries.costSources.value.sources)
-			)
+			// A linked source that has not synced yet is waiting, not missing.
+			return loaded(s.queries.costSources)?.sources.length === 0
 		case "reviews": {
 			const github = loaded(s.queries.github)
 			return (

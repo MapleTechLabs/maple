@@ -30,6 +30,7 @@ import {
 
 const SERIES_POINT = Arr.getUnsafe(SERIES, 0)
 import { LOADED, type OverviewAnswers, overviewFixtureLayer, overviewFixtureProps } from "./fixtures"
+import { LAB_SOURCES } from "../../lab/cost-fixture"
 import { OperatorOverviewNoDeps } from "./OperatorOverview"
 import { MetricsGrid } from "./Metrics"
 import type { OverviewPoint } from "./data"
@@ -85,7 +86,32 @@ describe("personalized overview", () => {
 		expect(text).toContain("tokens")
 		expect(text).toContain("event")
 		expect(text).toContain("Deployments")
+		expect(text).toContain("billing-worker")
 		expect(text).not.toContain("No deployments recorded")
+	})
+
+	it("says at page level that alerts could not be read when Services is hidden", async () => {
+		const hidden = { layout: { ...AUTO, order: ["reviews"] }, visits: [] } as const
+		const text = textOf(await operator({ ...LOADED, incidents: "failed", home: hidden }))
+		expect(text).toContain("Couldn't load alert status")
+		expect(text).toContain("Firing alerts are not shown.")
+		expect(textOf(await operator({ ...LOADED, home: hidden }))).not.toContain(
+			"Couldn't load alert status",
+		)
+	})
+
+	it("shows the provider breakdown the Cloud cost card was switched to", async () => {
+		const layout = { ...AUTO, cards: [{ id: "cost", size: null, view: "provider" }] } as const
+		const html = await operator({ ...LOADED, home: { layout, visits: [] } })
+		expect(html).toContain('aria-label="Cloud cost shows By provider"')
+		expect(html).not.toContain('aria-label="Daily cloud cost by provider"')
+	})
+
+	it("offers a linked billing source that has not synced as a card to add, not as setup", async () => {
+		const home = { layout: { ...AUTO, order: ["reviews"] }, visits: [] } as const
+		const html = await operator({ ...LOADED, costSources: LAB_SOURCES.pending, home })
+		expect(html).toContain('aria-label="Add Cloud cost"')
+		expect(textOf(html)).not.toContain("Connect a billing source")
 	})
 
 	it("respects muted suggestions and keeps open incidents visible when rules fail", async () => {

@@ -121,6 +121,8 @@ export type OverviewAnswers = Readonly<{
 	home?: HomeState
 	/** No billing source and no GitHub connection: the sections to set up. */
 	isUnconnected?: boolean
+	/** The billing sources, when neither the synced set nor none. */
+	costSources?: typeof LAB_SOURCES.synced
 	/** The infrastructure sources that answer; one left out could not be checked. */
 	infraReadings?: Partial<Record<SourceId, SourceReading>>
 	facets?: Answer<OverviewFacets>
@@ -192,7 +194,9 @@ const fixtureData = (answers: OverviewAnswers) => {
 		),
 		RecentAgentSessions.toLayer(() => Effect.succeed(Arr.take(buildRows(OVERVIEW_NOW), 4))),
 		ListCostSources.toLayer(() =>
-			Effect.succeed(answers.isUnconnected ? LAB_SOURCES.none : LAB_SOURCES.synced),
+			Effect.succeed(
+				answers.costSources ?? (answers.isUnconnected ? LAB_SOURCES.none : LAB_SOURCES.synced),
+			),
 		),
 		GetCostTimeseries.toLayer(() =>
 			Effect.succeed({

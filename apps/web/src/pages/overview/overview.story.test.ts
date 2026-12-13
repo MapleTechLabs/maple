@@ -378,10 +378,22 @@ describe("overview reads", () => {
 					s.keepPending("web")
 					saved(sized)
 					s.resolve(ExpireUndo, OverviewMessage.ExpiredUndo({ version: 1 }))
-					s.send(OverviewMessage.PickedCardView({ id: "web", view: "provider" })).expectExact(
+					s.send(OverviewMessage.PickedCardView({ id: "cost", view: "provider" })).expectExact(
 						SaveLayout,
 					)
-					saved({ ...moved, cards: [{ id: "web", size: "s", view: "provider" }] })
+					saved({
+						...moved,
+						cards: [
+							{ id: "web", size: "s", view: null },
+							{ id: "cost", size: null, view: "provider" },
+						],
+					})
+					// A refused write turns the caption to this visit only, until one succeeds.
+					s.send(OverviewMessage.StoredLayout({ ok: false })).expectExact(ShowToast)
+					s.resolve(ShowToast, Component.noop)
+					expect(s.model.home.isUnsaved).toBe(true)
+					s.send(OverviewMessage.StoredLayout({ ok: true })).expectNone()
+					expect(s.model.home.isUnsaved).toBe(false)
 				}),
 			),
 		).resolves.toBeUndefined())
@@ -590,7 +602,7 @@ describe("overview retries and reload", () => {
 					s.send(OverviewMessage.ClickedReload())
 						.pipe(waiting)
 						.expectExact(RefreshOverview, CompleteOverviewReloadSpin)
-					assert.deepStrictEqual(argsOf(s, "reloadClock"), { refreshVersion: 1 })
+					assert.deepStrictEqual(argsOf(s, "reloadClock"), { refreshVersion: 1, visit: 0 })
 					assert.isTrue(s.model.isReloading)
 					s.resolve(RefreshOverview, Component.noop).keepPending(CompleteOverviewReloadSpin)
 					s.send(OverviewMessage.ClickedReload())

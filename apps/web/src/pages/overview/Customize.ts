@@ -187,10 +187,29 @@ export const ViewSwitch = (h: H, home: Home, id: Viewed) => {
 	})
 }
 
-/** A removed card or a used tile took the focus with it: Undo, or the card that arrived, takes it. */
+/** A used tile or Undo took the focus with it: the card that arrived takes it. */
 export const TakeFocus = Mount.make("FocusOverviewControl", {}, (element: HTMLElement) =>
 	Effect.sync(() => element.focus()).pipe(Effect.as(Component.noop)),
 )
+
+/**
+ * Undo takes the focus the removed card gave up. When it goes while holding it (the timer ran out,
+ * or a whole layout came back), the page menu takes it; a restored card takes it itself.
+ */
+const HoldFocus = Mount.make("HoldOverviewUndoFocus", {}, (element: HTMLElement) =>
+	Effect.gen(function* () {
+		element.focus()
+		yield* Effect.addFinalizer(() =>
+			Effect.sync(() => {
+				const active = document.activeElement
+				if (active === null || active === document.body || active === element)
+					document.querySelector<HTMLElement>(`[aria-label="${PAGE_MENU}"]`)?.focus()
+			}),
+		)
+		return Component.noop
+	}),
+)
+const PAGE_MENU = "Overview options"
 
 /** Stays where the card was, so Undo is under the pointer that removed it. */
 export const UndoSlot = (h: H, id: SectionId | null) =>
@@ -208,7 +227,7 @@ export const UndoSlot = (h: H, id: SectionId | null) =>
 				Icon(h, "UndoIcon", { size: 14 }).attr("data-icon", "inline-start"),
 				"Undo",
 			])
-				.onMount(TakeFocus({}))
+				.onMount(HoldFocus({}))
 				.on("click", Msg.UndidRemove()),
 		)
 
@@ -305,7 +324,7 @@ export const PageMenu = (h: H, home: Home) => {
 	return RowActionsMenu<Msg>(h, {
 		key: "overview-options",
 		id: "overview-options",
-		label: "Overview options",
+		label: PAGE_MENU,
 		entries: [
 			{ _tag: "Checkbox", value: "suggestions", label: "Feature suggestions", isChecked: suggestions },
 			{
@@ -341,7 +360,9 @@ export const OverviewDescription = (h: H, model: HomeModel, home: Home, hasFilte
 		hint,
 		isCustom(home.state.layout)
 			? HStack(h, { as: "span", wrap: true, className: "gap-x-1.5" }).children(
-					"Your layout, saved in this browser.",
+					model.isUnsaved
+						? "Your layout, for this visit only: this browser could not save it."
+						: "Your layout, saved in this browser.",
 					TextLinkButton(h, { tone: "muted", size: "ui" })
 						.children("Go back to suggested")
 						.on("click", Msg.RestoredDefaults()),

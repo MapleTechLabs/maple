@@ -79,7 +79,7 @@ import {
 	usageWindow,
 	windowOf,
 } from "./derive"
-import { HealthList, LiveAlerts, type HealthInputs, type SliceSearch } from "./Health"
+import { AlertsUnavailable, HealthList, LiveAlerts, type HealthInputs, type SliceSearch } from "./Health"
 import {
 	CompleteOverviewReloadSpin,
 	LoadOverviewChartRuntime,
@@ -260,7 +260,9 @@ const OverviewDef = Html.component({
 		reloadClock: {
 			query: ResolveOverviewClock,
 			args: ({ model }) =>
-				model.refreshVersion === 0 ? undefined : { refreshVersion: model.refreshVersion },
+				model.refreshVersion === 0
+					? undefined
+					: { refreshVersion: model.refreshVersion, visit: model.visit },
 		},
 		facets: {
 			query: GetOverviewFacets,
@@ -744,16 +746,19 @@ export const OperatorOverviewNoDeps = OverviewDef.make({
 				home: stored($.model.home, key, layout, { snoozed: true, preview: null }),
 			}).run(SaveLayout.make({ key, layout }))
 		},
-		StoredLayout: ($, { ok }) =>
-			ok
-				? $.model
-				: $.run(
+		StoredLayout: ($, { ok }) => {
+			const next =
+				$.model.home.isUnsaved === !ok ? $ : $.evolve({ home: { ...$.model.home, isUnsaved: !ok } })
+			return ok
+				? next.model
+				: next.run(
 						ShowToast.make({
 							type: "error",
 							title: "Couldn't save overview on this device",
 							description: "Your changes only apply to this visit.",
 						}),
-					),
+					)
+		},
 
 		CompletedLoadChartRuntime: ($) => $.evolve({ chartRuntime: { _tag: "Ready" } }),
 		FailedLoadChartRuntime: ($, { reason }) => $.evolve({ chartRuntime: { _tag: "Failed", reason } }),
@@ -1023,6 +1028,7 @@ export const OperatorOverviewNoDeps = OverviewDef.make({
 					},
 					[
 						...LiveAlerts(h, health),
+						home.order.includes("services") ? null : AlertsUnavailable(h, health),
 						setup === null ? null : SetupChecklist(h, setup, setupDataOf(queries, setup)),
 						...Arr.map(failures, ({ failure, title, onRetry }) =>
 							ErrorState(h, { failure, title, variant: "row", onRetry }),
