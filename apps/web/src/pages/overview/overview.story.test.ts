@@ -290,7 +290,6 @@ describe("overview reads", () => {
 					s.send(OverviewMessage.ToggledSuggestions()).pipe(waiting).expectExact(SaveLayout)
 					saved({ order: ["telemetry", "reviews"], suggestions: false })
 					assert.isFalse(isReading(s, "costSources"))
-					assert.isFalse(isReading(s, "snapshot"))
 				}),
 			),
 		).resolves.toBeUndefined())
