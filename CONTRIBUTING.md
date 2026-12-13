@@ -341,6 +341,37 @@ bun run format   # oxfmt + oxlint --fix
 
 Vitest uses embedded PGlite — no Docker Postgres required for unit tests.
 
+### Reviewing Effect services
+
+Run the read-only audit from the repository root. It uses `tsrs` to resolve declarations and
+imports, then builds a directed graph with `effect/Graph`. It runs under Node without starting
+Maple or connecting to a database.
+
+```bash
+bun run audit:effect
+bun run audit:effect --tree ErrorsService
+bun run audit:effect --json > /tmp/maple-effect.json
+bun test scripts/effect-audit.test.ts
+```
+
+The report points to route, handler and MCP code that accesses storage directly, repositories
+that depend on services, overlapping writes to Maple tables, and dependency cycles. It recognizes
+repository names ending in `Repository`, `Repo` or `Store`. The split check flags 10 or more distinct
+keys accessed or a factory spanning at least 1,000 lines. These are review prompts. Findings leave
+the exit code at zero.
+
+The audit scans TypeScript in `apps/*/src`, `packages/*/src` and `lib/*/src` with the exclusions in
+`tsconfig.effect-audit.json`. It follows literal-key `Context.Service` and `Context.Reference`
+declarations, their `make` factories and explicit `Layer.effect` and `Layer.succeed` implementations.
+Each service is a node and each access is an edge. The tree and split check count each distinct
+dependency once. Use `path/to/file.ts#Name` for ambiguous names. JSON keeps individual access sites,
+including reads outside recognized factories in `consumers`. For each group of mutually reachable
+services the audit shows one example cycle. It also reports self-loops.
+
+The graph combines alternative implementations, optional reads and direct construction via `.make`.
+It can miss dependencies behind helpers, dynamic keys and app-specific import aliases. Check the
+runtime wiring before acting on a finding.
+
 ## Troubleshooting
 
 | Symptom                  | Check                                                                                               |
