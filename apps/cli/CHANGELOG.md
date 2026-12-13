@@ -1,5 +1,28 @@
 # @maple/cli
 
+## 0.7.0
+
+### Minor Changes
+
+- e98d76f: Three read commands, each working in local and remote mode with JSON output by default and `--format table` for a terminal.
+
+    - `maple span <trace-id> <span-id>` inspects one span: its name, kind, status and duration, the platform it ran on, and its complete span and resource attributes. `--timestamp` gives a time near the span so the read skips locating the trace. In remote mode an AI agent span also carries its decoded messages and tool calls.
+    - `maple tables [table...]` is the catalog behind `maple query`: every table with its time column, or the columns, sorting key and notes of up to five named tables.
+    - `maple freshness` reports the newest received timestamp per signal (traces, logs, metrics), its lag behind the end of the window and the last hour with data.
+
+### Patch Changes
+
+- Updated dependencies [4f5589f]
+- Updated dependencies [a51d6ec]
+- Updated dependencies [2326ab7]
+- Updated dependencies [282f7ba]
+- Updated dependencies [7c967c4]
+- Updated dependencies [bab6a63]
+- Updated dependencies [1b02280]
+- Updated dependencies [55821ce]
+- Updated dependencies [c5f0085]
+    - @maple-dev/effect-sdk@0.19.0
+
 ## 0.6.4
 
 ### Patch Changes
