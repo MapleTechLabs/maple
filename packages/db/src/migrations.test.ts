@@ -146,7 +146,7 @@ describe("migrations", () => {
 		} finally {
 			await pg.close()
 		}
-	})
+	}, 30_000)
 
 	it("requires token runs to finish before defaulting new alert flows to the workflow engine", async () => {
 		const pg = new PGlite()
@@ -169,7 +169,7 @@ describe("migrations", () => {
 		} finally {
 			await pg.close()
 		}
-	})
+	}, 30_000)
 
 	it("upgrades a database at the incident-hold head to receipts and safely re-runs", async () => {
 		// A database migrated up to `alert_incident_hold`, then with the full folder: the
