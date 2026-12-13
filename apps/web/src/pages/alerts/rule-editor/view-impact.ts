@@ -13,7 +13,7 @@ import { Eyebrow } from "@maple/views/kit/Eyebrow"
 import { Skeleton } from "@maple/views/kit/Skeleton"
 import { HStack } from "@maple/views/kit/Stack"
 import { Typography } from "@maple/views/kit/Typography"
-import { Array as Arr } from "effect"
+import { Number as Num, Array as Arr } from "effect"
 import { AsyncResult } from "effect/reactivity"
 import { isEvaluationChanged } from "./state"
 import { draftPreviewOf, type EditorView, type H, savedPreviewOf } from "./view-state"
@@ -41,14 +41,23 @@ const FireRail = (
 	domain: Readonly<{ min: number; max: number }>,
 	tone: "muted" | "crit",
 ) => {
-	const span = Math.max(domain.max - domain.min, 1)
+	const span = Num.ReducerMax.combine(Num.subtract(domain.max, domain.min), 1)
 	const marks = Arr.flatMap(preview?.wouldFire ?? [], (fire) => {
 		const start = toEpochMs(fire.start)
 		const end = toEpochMs(fire.end)
 		if (!Number.isFinite(start) || !Number.isFinite(end)) return []
-		const left = Math.min(Math.max((start - domain.min) / span, 0), 1)
-		const width = Math.max((end - start) / span, 0.004)
-		return [{ key: `${fire.groupKey}:${fire.start}`, left, width: Math.min(width, 1 - left) }]
+		const left = Num.ReducerMin.combine(
+			Num.ReducerMax.combine(Num.divideUnsafe(Num.subtract(start, domain.min), span), 0),
+			1,
+		)
+		const width = Num.ReducerMax.combine(Num.divideUnsafe(Num.subtract(end, start), span), 0.004)
+		return [
+			{
+				key: `${fire.groupKey}:${fire.start}`,
+				left,
+				width: Num.ReducerMin.combine(width, Num.subtract(1, left)),
+			},
+		]
 	})
 	return h.div.class("grid grid-cols-[48px_minmax(0,1fr)] items-center gap-2").children(
 		h.span.class("text-right text-2xs text-muted-foreground").children(label),
@@ -64,7 +73,7 @@ const FireRail = (
 							"absolute inset-y-0 min-w-0.5 rounded-2xs",
 							tone === "crit" ? "bg-severity-error" : "bg-foreground-subtle",
 						),
-						style: `left: ${mark.left * 100}%; width: ${mark.width * 100}%`,
+						style: `left: ${Num.multiply(mark.left, 100)}%; width: ${Num.multiply(mark.width, 100)}%`,
 					}),
 				),
 			),
@@ -103,7 +112,7 @@ const ClearedBlock = (
 							),
 					),
 					...(cleared.length > 3
-						? [h.li.children("and ", String(cleared.length - 3), " more")]
+						? [h.li.children("and ", String(Num.subtract(cleared.length, 3)), " more")]
 						: []),
 				),
 			h.p
@@ -132,7 +141,7 @@ export const EditImpact = (h: H, v: EditorView) => {
 	const cleared = isChanged ? incidentsClearedByDraft(incidents, draft.preview) : []
 	const before = breachStatsFromPreview(replay.preview)
 	const after = breachStatsFromPreview(draft.preview)
-	const delta = after.breachCount - before.breachCount
+	const delta = Num.subtract(after.breachCount, before.breachCount)
 	return h.div.class("space-y-3 border-b px-4 pt-3 pb-4").children(
 		Eyebrow(h, { variant: "label" }, [
 			"Before and after · ",

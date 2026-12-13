@@ -1,5 +1,5 @@
 import type { Edge3D, Node3D } from "./types"
-import { Array as Arr } from "effect"
+import { Number as Num, Array as Arr } from "effect"
 
 /** Collapse cycles first, then rank the resulting DAG by longest dependency path. */
 export function computeTiers(
@@ -19,14 +19,16 @@ export function computeTiers(
 		componentCount = 0
 	const visit = (id: string) => {
 		indices.set(id, index)
-		low.set(id, index++)
+		low.set(id, index)
+		index = Num.increment(index)
 		stack.push(id)
 		onStack.add(id)
 		for (const target of adjacency.get(id) ?? []) {
 			if (!indices.has(target)) {
 				visit(target)
-				low.set(id, Math.min(low.get(id) ?? 0, low.get(target) ?? 0))
-			} else if (onStack.has(target)) low.set(id, Math.min(low.get(id) ?? 0, indices.get(target) ?? 0))
+				low.set(id, Num.ReducerMin.combine(low.get(id) ?? 0, low.get(target) ?? 0))
+			} else if (onStack.has(target))
+				low.set(id, Num.ReducerMin.combine(low.get(id) ?? 0, indices.get(target) ?? 0))
 		}
 		if (low.get(id) !== indices.get(id)) return
 		let member: string | undefined
@@ -36,7 +38,7 @@ export function computeTiers(
 			onStack.delete(member)
 			component.set(member, componentCount)
 		} while (member !== id)
-		componentCount++
+		componentCount = Num.increment(componentCount)
 	}
 	for (const id of [...adjacency.keys()].sort()) if (!indices.has(id)) visit(id)
 	const outgoing = Array.from({ length: componentCount }, () => new Set<number>())
@@ -47,15 +49,15 @@ export function computeTiers(
 			to = component.get(edge.target)
 		if (from === undefined || to === undefined || from === to || outgoing[from]?.has(to)) continue
 		outgoing[from]?.add(to)
-		indegree[to] = (indegree[to] ?? 0) + 1
+		indegree[to] = Num.increment(indegree[to] ?? 0)
 	}
 	const queue = Arr.flatMap(indegree, (count, i) => (count === 0 ? [i] : []))
-	for (let i = 0; i < queue.length; i++) {
+	for (let i = 0; i < queue.length; i = Num.increment(i)) {
 		const from = queue[i]
 		if (from === undefined) continue
 		for (const to of outgoing[from] ?? []) {
-			depth[to] = Math.max(depth[to] ?? 0, (depth[from] ?? 0) + 1)
-			indegree[to] = (indegree[to] ?? 1) - 1
+			depth[to] = Num.ReducerMax.combine(depth[to] ?? 0, Num.increment(depth[from] ?? 0))
+			indegree[to] = Num.decrement(indegree[to] ?? 1)
 			if (indegree[to] === 0) queue.push(to)
 		}
 	}

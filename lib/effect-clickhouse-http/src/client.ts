@@ -1,4 +1,5 @@
 import {
+	Number as Num,
 	Context,
 	Effect,
 	Layer,
@@ -111,21 +112,21 @@ const transportError = (error: { readonly reason: object }, queryId: string) =>
 /** Read at most 16 KiB of an error response, then close the request scope. */
 const errorText = <E, R>(body: Stream.Stream<Uint8Array, E, R>) =>
 	Effect.suspend(() => {
-		let remaining = 16 * 1024
+		let remaining = Num.multiply(16, 1024)
 		return body.pipe(
 			Stream.map((chunk) => {
 				const part = chunk.subarray(0, remaining)
-				remaining -= part.length
+				remaining = Num.subtract(remaining, part.length)
 				return part
 			}),
 			Stream.takeUntil(() => remaining === 0),
 			Stream.runCollect,
 			Effect.map((parts) => {
-				const bytes = new Uint8Array(16 * 1024 - remaining)
+				const bytes = new Uint8Array(Num.subtract(Num.multiply(16, 1024), remaining))
 				let offset = 0
 				for (const part of parts) {
 					bytes.set(part, offset)
-					offset += part.length
+					offset = Num.sum(offset, part.length)
 				}
 				return new TextDecoder().decode(bytes)
 			}),

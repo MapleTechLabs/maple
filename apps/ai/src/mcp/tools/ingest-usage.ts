@@ -1,4 +1,4 @@
-import { Effect, Schema, Array as Arr } from "effect"
+import { Number as Num, Effect, Schema, Array as Arr } from "effect"
 import { IngestUsageOutput } from "@maple/domain/mcp-outputs"
 import { CH } from "@maple/query-engine"
 import { WarehouseExecutor } from "@maple/query-engine/observability"
@@ -12,7 +12,7 @@ import { doc } from "../lib/tool-doc"
 
 const TOOL = "ingest_usage"
 /** `service_usage` keeps a year of hourly rows. */
-const WINDOW = P.timeWindow({ defaultHours: 7 * 24, maxHours: 365 * 24 })
+const WINDOW = P.timeWindow({ defaultHours: Num.multiply(7, 24), maxHours: Num.multiply(365, 24) })
 
 type UsageRow = typeof IngestUsageOutput.Type.totals
 
@@ -20,9 +20,9 @@ const formatBytes = (bytes: number): string => {
 	const units = ["B", "KB", "MB", "GB", "TB"]
 	let value = bytes
 	let unit = 0
-	while (value >= 1024 && unit < units.length - 1) {
-		value /= 1024
-		unit += 1
+	while (value >= 1024 && unit < Num.decrement(units.length)) {
+		value = Num.divideUnsafe(value, 1024)
+		unit = Num.increment(unit)
 	}
 	return `${unit === 0 ? value : value.toFixed(1)} ${units[unit]}`
 }
@@ -31,18 +31,19 @@ const toUsageRow = (row: CH.ServiceUsageOutput): UsageRow => ({
 	service: row.serviceName,
 	traceCount: row.totalTraceCount,
 	logCount: row.totalLogCount,
-	metricCount:
-		row.totalSumMetricCount +
-		row.totalGaugeMetricCount +
-		row.totalHistogramMetricCount +
+	metricCount: Num.sum(
+		Num.sum(Num.sum(row.totalSumMetricCount, row.totalGaugeMetricCount), row.totalHistogramMetricCount),
 		row.totalExpHistogramMetricCount,
+	),
 	traceBytes: row.totalTraceSizeBytes,
 	logBytes: row.totalLogSizeBytes,
-	metricBytes:
-		row.totalSumMetricSizeBytes +
-		row.totalGaugeMetricSizeBytes +
-		row.totalHistogramMetricSizeBytes +
+	metricBytes: Num.sum(
+		Num.sum(
+			Num.sum(row.totalSumMetricSizeBytes, row.totalGaugeMetricSizeBytes),
+			row.totalHistogramMetricSizeBytes,
+		),
 		row.totalExpHistogramMetricSizeBytes,
+	),
 	totalBytes: row.totalSizeBytes,
 })
 
@@ -61,13 +62,13 @@ const sumRows = (rows: ReadonlyArray<UsageRow>): UsageRow =>
 		},
 		(acc, row) => ({
 			service: acc.service,
-			traceCount: acc.traceCount + row.traceCount,
-			logCount: acc.logCount + row.logCount,
-			metricCount: acc.metricCount + row.metricCount,
-			traceBytes: acc.traceBytes + row.traceBytes,
-			logBytes: acc.logBytes + row.logBytes,
-			metricBytes: acc.metricBytes + row.metricBytes,
-			totalBytes: acc.totalBytes + row.totalBytes,
+			traceCount: Num.sum(acc.traceCount, row.traceCount),
+			logCount: Num.sum(acc.logCount, row.logCount),
+			metricCount: Num.sum(acc.metricCount, row.metricCount),
+			traceBytes: Num.sum(acc.traceBytes, row.traceBytes),
+			logBytes: Num.sum(acc.logBytes, row.logBytes),
+			metricBytes: Num.sum(acc.metricBytes, row.metricBytes),
+			totalBytes: Num.sum(acc.totalBytes, row.totalBytes),
 		}),
 	)
 

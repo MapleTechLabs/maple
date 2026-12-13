@@ -1,4 +1,4 @@
-import { Array as Arr, Effect, Option, Result, Schema, Stream, String as Str } from "effect"
+import { Number as Num, Array as Arr, Effect, Option, Result, Schema, Stream, String as Str } from "effect"
 import { ClickHouseLimitError, ClickHouseProtocolError, ClickHouseServerError, serverError } from "./errors"
 
 export interface Limits {
@@ -14,7 +14,7 @@ export interface ResponseInfo {
 	readonly exceptionTag?: string
 }
 export type ProtocolFailure = ClickHouseLimitError | ClickHouseProtocolError | ClickHouseServerError
-const ERROR_BYTES = 16 * 1024
+const ERROR_BYTES = Num.multiply(16, 1024)
 // One char per byte, so offsets and lengths in the string are raw byte counts.
 const toByteString = (bytes: Uint8Array): string => String.fromCharCode(...bytes)
 const fromByteString = (text: string): Uint8Array =>
@@ -67,19 +67,29 @@ class Decoder {
 		)
 	}
 	private append(bytes: Uint8Array): Result.Result<void, ProtocolFailure> {
-		const max = this.invalidBytes > 0 ? ERROR_BYTES : (this.limits.maxRowBytes ?? 16 * 1024 * 1024)
-		if (this.length + bytes.length > max) {
+		const max =
+			this.invalidBytes > 0
+				? ERROR_BYTES
+				: (this.limits.maxRowBytes ?? Num.multiply(Num.multiply(16, 1024), 1024))
+		if (Num.sum(this.length, bytes.length) > max) {
 			if (this.invalidBytes > 0) return this.protocol("exception payload exceeds 16 KiB")
 			return this.limit("rowBytes", max)
 		}
-		if (this.length + bytes.length > this.buffer.length) {
-			const capacity = Math.min(max, Math.max(this.length + bytes.length, this.buffer.length * 2, 1024))
+		if (Num.sum(this.length, bytes.length) > this.buffer.length) {
+			const capacity = Num.ReducerMin.combine(
+				max,
+				Num.ReducerMax.combineAll([
+					Num.sum(this.length, bytes.length),
+					Num.multiply(this.buffer.length, 2),
+					1024,
+				]),
+			)
 			const next = new Uint8Array(capacity)
 			next.set(this.buffer.subarray(0, this.length))
 			this.buffer = next
 		}
 		this.buffer.set(bytes, this.length)
-		this.length += bytes.length
+		this.length = Num.sum(this.length, bytes.length)
 		return Result.succeed(undefined)
 	}
 	/** The buffered line, valid until the next `append`. Rows are decoded whole, never per chunk. */
@@ -105,28 +115,28 @@ class Decoder {
 		}
 		const value = parsed.success
 		if (!isRow(value)) return this.protocol("expected a JSON object row")
-		this.rows++
+		this.rows = Num.increment(this.rows)
 		if (this.limits.maxRows !== undefined && this.rows > this.limits.maxRows)
 			return this.limit("rows", this.limits.maxRows)
 		out.push(value)
 		return Result.succeed(undefined)
 	}
 	private addInvalid(bytes: Uint8Array, ended: boolean): Result.Result<void, ClickHouseProtocolError> {
-		const size = bytes.length + (ended ? 1 : 0)
+		const size = Num.sum(bytes.length, ended ? 1 : 0)
 		if (this.invalidBytes === 0 && size > ERROR_BYTES) {
 			// Discard a large incomplete JSON row, but still allow a following
 			// bounded exception frame to identify the actual server failure.
 			this.invalidBytes = 1
 			return Result.succeed(undefined)
 		}
-		this.invalidBytes += size
+		this.invalidBytes = Num.sum(this.invalidBytes, size)
 		if (this.invalidBytes > ERROR_BYTES)
 			return this.protocol("malformed row or exception payload exceeds 16 KiB")
-		this.invalid += toByteString(bytes) + (ended ? "\n" : "")
+		this.invalid = `${this.invalid}${toByteString(bytes)}${ended ? "\n" : ""}`
 		return Result.succeed(undefined)
 	}
 	push(chunk: Uint8Array): Result.Result<Record<string, unknown>[], ProtocolFailure> {
-		this.bytes += chunk.length
+		this.bytes = Num.sum(this.bytes, chunk.length)
 		if (this.stats !== undefined) this.stats.bytes = this.bytes
 		if (this.limits.maxBytes !== undefined && this.bytes > this.limits.maxBytes) {
 			return this.limit("bytes", this.limits.maxBytes)
@@ -138,8 +148,10 @@ class Decoder {
 			if (nl === -1) break
 			if (this.length === 0) {
 				const max =
-					this.invalidBytes > 0 ? ERROR_BYTES : (this.limits.maxRowBytes ?? 16 * 1024 * 1024)
-				if (nl - start > max) {
+					this.invalidBytes > 0
+						? ERROR_BYTES
+						: (this.limits.maxRowBytes ?? Num.multiply(Num.multiply(16, 1024), 1024))
+				if (Num.subtract(nl, start) > max) {
 					if (this.invalidBytes > 0) return this.protocol("exception payload exceeds 16 KiB")
 					return this.limit("rowBytes", max)
 				}
@@ -151,7 +163,7 @@ class Decoder {
 				const lineResult = this.line(this.takeLine(), out)
 				if (Result.isFailure(lineResult)) return Result.fail(lineResult.failure)
 			}
-			start = nl + 1
+			start = Num.increment(nl)
 		}
 		if (start < chunk.length) {
 			const appended = this.append(chunk.subarray(start))
@@ -204,15 +216,18 @@ class Decoder {
 				return this.protocol("invalid exception tag")
 			if (!Str.endsWith("\r\n__exception__\r\n")(frame))
 				return this.protocol("truncated exception frame")
-			const footerEnd = frame.length - "\r\n__exception__\r\n".length
+			const footerEnd = Num.subtract(frame.length, "\r\n__exception__\r\n".length)
 			const footerStart = Option.match(Str.lastIndexOf("\n")(Str.slice(0, footerEnd)(frame)), {
 				onNone: () => 0,
-				onSome: (newline) => newline + 1,
+				onSome: (newline) => Num.increment(newline),
 			})
 			const footer = Str.slice(footerStart, footerEnd)(frame)
 			const match = /^(\d+) ([A-Za-z0-9_-]+)$/.exec(footer)
 			if (!match || match[2] !== tag) return this.protocol("invalid exception footer")
-			const message = Str.slice("__exception__\r\n".length + tag.length + 2, footerStart)(frame)
+			const message = Str.slice(
+				Num.sum(Num.sum("__exception__\r\n".length, tag.length), 2),
+				footerStart,
+			)(frame)
 			if (message.length !== Number(match[1])) return this.protocol("invalid exception byte length")
 			return Result.fail(serverError(readable(message), this.info.status, this.info.queryId))
 		}

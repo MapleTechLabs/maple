@@ -7,7 +7,7 @@
 import { DirectoryBackup, SandboxBackupError } from "@cloudflare/sandbox"
 import { SandboxExecRequest, SandboxExecResponse, SandboxRunUnavailable } from "@maple/domain/sandbox"
 import { DurableObject } from "cloudflare:workers"
-import { Duration, Effect, Option, Schema } from "effect"
+import { Number as Num, DateTime, Duration, Effect, Option, Schema } from "effect"
 import { SandboxCallError, type SandboxContainer, commandArgv, execute, isTimedOut } from "./checkout"
 import type { ExecutorEnv } from "./executor"
 import { handle } from "./handle"
@@ -43,7 +43,7 @@ interface SandboxWorkerEnv extends ExecutorEnv {
 }
 
 /** Replaces 0.x `sleepAfter`; 10m covers the gaps between an agent's tool calls. */
-const INACTIVITY_TIMEOUT_MS = 10 * 60 * 1000
+const INACTIVITY_TIMEOUT_MS = Num.multiply(Num.multiply(10, 60), 1000)
 
 /** `exec()` passes on only `PATH`; git and node expect the rest of what a login shell had. */
 const EXEC_ENV = { HOME: "/root", LANG: "C.UTF-8" }
@@ -200,7 +200,7 @@ export class Sandbox extends DurableObject<SandboxWorkerEnv> {
 					storage.put(MIRROR_BACKUP_KEY, { record: backup.record, createdAt: backup.createdAt }),
 				),
 			forgetBackup: hostCall(() => storage.delete(MIRROR_BACKUP_KEY)).pipe(Effect.asVoid),
-			now: () => Date.now(),
+			now: () => DateTime.nowUnsafe().epochMilliseconds,
 		}
 	}
 

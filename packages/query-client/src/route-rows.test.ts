@@ -1,5 +1,13 @@
 import { describe, expect, it } from "vitest"
-import { coerceLogRow, coerceServiceOverviewRow } from "./route-rows"
+import { coerceErrorsByTypeRows, coerceLogRow, coerceServiceOverviewRow } from "./route-rows"
+
+describe("coerceErrorsByTypeRows", () => {
+	it("retains a row with an invalid date and treats valid warehouse times as UTC", () => {
+		const [row] = coerceErrorsByTypeRows([{ firstSeen: "invalid", lastSeen: "2026-04-03 12:00:00" }])
+		expect(row?.firstSeen.getTime()).toBeNaN()
+		expect(row?.lastSeen.toISOString()).toBe("2026-04-03T12:00:00.000Z")
+	})
+})
 
 describe("coerceServiceOverviewRow", () => {
 	it("labels a missing environment unknown, whether absent or empty", () => {

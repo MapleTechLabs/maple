@@ -2,7 +2,7 @@
  * OpenAI as a cost provider: an organization's daily API spend by model, line item and project,
  * read with the Admin API key the org saved.
  */
-import { Clock, Context, DateTime, Effect, Layer, Option, Result } from "effect"
+import { Number as Num, Clock, Context, DateTime, Effect, Layer, Option, Result } from "effect"
 import { FetchHttpClient, HttpClient } from "effect/http"
 import {
 	type CostProviderAdapter,
@@ -50,7 +50,7 @@ const toCostProviderError = (error: OpenAiCosts.OpenAiCostsError): CostProviderE
 
 /** The Unix seconds `day` starts at, UTC. */
 export const unixDayStart = (day: string): number =>
-	DateTime.toEpochMillis(DateTime.makeUnsafe(`${day}T00:00:00Z`)) / 1000
+	Num.divideUnsafe(DateTime.toEpochMillis(DateTime.makeUnsafe(`${day}T00:00:00Z`)), 1000)
 
 export class OpenAiCostProvider extends Context.Service<OpenAiCostProvider, CostProviderAdapter>()(
 	"@maple/backend/services/cost/OpenAiCostProvider",

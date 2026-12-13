@@ -12,7 +12,7 @@ import {
 } from "@maple/domain/http"
 import type { RepoScanFindingKind } from "@maple/domain/repo-scan"
 import { type LoadFailure, toLoadFailure } from "@maple/views/data/load-failure"
-import { Array as Arr, Duration, Option, String as Str } from "effect"
+import { Number as Num, Array as Arr, Duration, Option, String as Str } from "effect"
 import { AsyncResult } from "effect/reactivity"
 import {
 	type PendingScan,
@@ -183,7 +183,10 @@ export const unexpiredScans = (
 	pendingScans: ReadonlyArray<PendingScan>,
 	nowMs: number,
 ): ReadonlyArray<PendingScan> =>
-	Arr.filter(pendingScans, (scan) => nowMs - scan.requestedAtMs < Duration.toMillis(SCAN_POLL_LIMIT))
+	Arr.filter(
+		pendingScans,
+		(scan) => Num.subtract(nowMs, scan.requestedAtMs) < Duration.toMillis(SCAN_POLL_LIMIT),
+	)
 
 /** Each repository's latest scan, as one key: it changes whenever a scan starts or settles. */
 export const scansKeyOf = (data: RepoScanData): string =>

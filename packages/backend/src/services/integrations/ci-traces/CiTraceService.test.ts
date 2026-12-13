@@ -6,6 +6,8 @@ import type { OrgIngestKeyRow } from "@maple/db/tables"
 import { makeExpiringStore } from "@maple/backend/platform/expiring-store"
 import { SharedIngestKeysMemo } from "@maple/backend/services/org/shared-ingest-keys-memo"
 import {
+	Number as Num,
+	DateTime,
 	ConfigProvider,
 	Effect,
 	Exit,
@@ -149,7 +151,7 @@ const recordingFetch =
 			authorization: new Headers(init?.headers).get("authorization"),
 			body: decodeRequest(text),
 		})
-		const status = statuses[Math.min(calls.length - 1, statuses.length - 1)] ?? 200
+		const status = statuses[Num.ReducerMin.combine(calls.length - 1, statuses.length - 1)] ?? 200
 		return new Response("{}", { status })
 	}
 
@@ -236,7 +238,7 @@ const recordsOf = (calls: ReadonlyArray<OtlpLogsRequest>) =>
 
 /** Stamps a log line at `ms` after the job started, the way the runner does. */
 const stamped = (ms: number, text: string) =>
-	`${Str.replace("Z", "0000Z")(new Date(job.startedAtMs + ms).toISOString())} ${text}`
+	`${Str.replace("Z", "0000Z")(DateTime.formatIso(DateTime.makeUnsafe(job.startedAtMs + ms)))} ${text}`
 
 const spansOf = (call: IngestCall) =>
 	Arr.flatMap(call.body.resourceSpans, (rs) => Arr.flatMap(rs.scopeSpans, (ss) => ss.spans))

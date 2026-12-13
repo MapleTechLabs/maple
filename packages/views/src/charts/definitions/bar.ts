@@ -4,7 +4,7 @@ import { bucketTimeScale, minBarLength } from "../plot/plot-scales"
 import { timeseriesXAxis } from "../plot/timeseries-axis"
 import { barY, type ChartValue, defineChart, group, ruleY } from "@tanstack/charts"
 import { decorative } from "@tanstack/charts/mark/decorative"
-import { Option, Array as Arr } from "effect"
+import { Number as Num, DateTime, Option, Array as Arr } from "effect"
 import { thresholdMarks } from "./threshold-marks"
 import { ChartTooltip, type ChartSpec } from "../chart-spec"
 import {
@@ -64,26 +64,29 @@ const bucketBandDomain = (
 	rows: ReadonlyArray<TimeseriesRow>,
 	bucketSeconds: number | undefined,
 ): [Date, Date] | null => {
-	const times = Arr.filter(
+	const times: number[] = Arr.filter(
 		Arr.map(rows, (row) => row.date.getTime()),
 		(time) => Number.isFinite(time),
 	)
 	if (rows.length < 2 || times.length === 0) return null
-	const min = Math.min(...times)
-	const max = Math.max(...times)
-	const gaps = Arr.flatMap(Arr.zip(times, times.slice(1)), ([previous, time]) =>
-		time > previous ? [time - previous] : [],
+	const min = Num.ReducerMin.combineAll(times)
+	const max = Num.ReducerMax.combineAll(times)
+	const gaps = Arr.flatMap(Arr.zip(times, times.slice(1)), ([previous, time]: readonly [number, number]) =>
+		time > previous ? [Num.subtract(time, previous)] : [],
 	)
-	const smallestGap = gaps.length === 0 ? Number.POSITIVE_INFINITY : Math.min(...gaps)
+	const smallestGap = gaps.length === 0 ? Number.POSITIVE_INFINITY : Num.ReducerMin.combineAll(gaps)
 	if (min === max) return null
 	const interval =
 		bucketSeconds != null && bucketSeconds > 0
-			? bucketSeconds * 1000
+			? Num.multiply(bucketSeconds, 1000)
 			: Number.isFinite(smallestGap)
 				? smallestGap
 				: 0
 	if (interval <= 0) return null
-	return [new Date(min - interval / 2), new Date(max + interval / 2)]
+	return [
+		DateTime.toDateUtc(DateTime.makeUnsafe(Num.subtract(min, Num.divideUnsafe(interval, 2)))),
+		DateTime.toDateUtc(DateTime.makeUnsafe(Num.sum(max, Num.divideUnsafe(interval, 2)))),
+	]
 }
 
 const timeseriesBandXAxis = (axisContext: TimeseriesAxisContext, rows: ReadonlyArray<TimeseriesRow>) => {
@@ -178,7 +181,7 @@ export const buildQueryBuilderBar = (spec: BarSpec): BuiltChart<BarCell, ChartVa
 		}),
 	})
 	const floor = yAxis.domain[0]
-	const floored = (value: number) => Math.max(floor, value)
+	const floored = (value: number) => Num.ReducerMax.combine(floor, value)
 	const lift = minBarLength(yAxis.domain)
 	const liftBar = (value: number) => (spec.stacked ? value : (lift(value) ?? value))
 	const focusedKey =
@@ -213,7 +216,7 @@ export const buildQueryBuilderBar = (spec: BarSpec): BuiltChart<BarCell, ChartVa
 							y2: () => yAxis.domain[1],
 							fill: spec.chrome.foreground,
 							fillOpacity: 0,
-							maxThickness: MAX_BAR_THICKNESS + 10,
+							maxThickness: Num.sum(MAX_BAR_THICKNESS, 10),
 							radius: BAR_RADIUS,
 							states: [
 								{
@@ -251,7 +254,8 @@ export const buildQueryBuilderBar = (spec: BarSpec): BuiltChart<BarCell, ChartVa
 			x: (cell: BarCell) => cell.row.date,
 			y: (cell: BarCell) => (matchesLane(cell) ? cell.value : null),
 			y1: (cell: BarCell) => floored(cell.base),
-			y2: (cell: BarCell) => (matchesLane(cell) ? floored(cell.base + liftBar(cell.value)) : null),
+			y2: (cell: BarCell) =>
+				matchesLane(cell) ? floored(Num.sum(cell.base, liftBar(cell.value))) : null,
 			z: (cell: BarCell) => cell.key,
 			fill: (cell: BarCell) => cell.color,
 			...Option.match(Option.fromUndefinedOr(baseOpacity), {
@@ -308,8 +312,11 @@ export const buildQueryBuilderBar = (spec: BarSpec): BuiltChart<BarCell, ChartVa
 				const summary =
 					refAvg != null && refAvg > 0 && total > 0
 						? (() => {
-								const deltaPct = ((total - refAvg) / refAvg) * 100
-								const rounded = Math.round(deltaPct)
+								const deltaPct = Num.multiply(
+									Num.divideUnsafe(Num.subtract(total, refAvg), refAvg),
+									100,
+								)
+								const rounded = Num.round(deltaPct, 0)
 								return [
 									{
 										label: "vs daily avg",

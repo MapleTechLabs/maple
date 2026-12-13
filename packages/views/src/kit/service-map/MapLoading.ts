@@ -1,5 +1,6 @@
 // Effect UI is a public preview: every API is experimental by design here.
 // @effect-diagnostics experimentalApiUsage:off
+import * as Num from "effect/Number"
 import "../../service-map/graph/service-map.css"
 import type { Html } from "effect/ui/html"
 import { arrowBase, arrowPath, edgeGeometry, arrowColor, trafficAccent } from "../../service-map/map/edge"
@@ -9,7 +10,7 @@ import { styleText } from "../style-text"
 
 // Keep the placeholder's five connections consistent with the live routes.
 const loadingLink = <M>(h: Html.H<M>, x: number, y: number, endY: number, delay: number, color: string) => {
-	const end = arrowBase({ x: x + 54, y: endY })
+	const end = arrowBase({ x: Num.sum(x, 54), y: endY })
 	const { path } = edgeGeometry({ x, y }, end, [])
 	return h.g
 		.class("sm-load-edge")
@@ -23,10 +24,10 @@ const loadingLink = <M>(h: Html.H<M>, x: number, y: number, endY: number, delay:
 			}),
 			h.svg
 				.attrs({
-					x: String(x + 7),
+					x: String(Num.sum(x, 7)),
 					width: "31",
 					height: "280",
-					viewBox: `${x + 7} 0 31 280`,
+					viewBox: `${Num.sum(x, 7)} 0 31 280`,
 					overflow: "hidden",
 				})
 				.children(
@@ -42,7 +43,7 @@ const loadingLink = <M>(h: Html.H<M>, x: number, y: number, endY: number, delay:
 						.attr("style", styleText({ animationDelay: `-${delay}s` })),
 				),
 			h.circle.attrs({
-				cx: String(x + 3),
+				cx: String(Num.sum(x, 3)),
 				cy: String(y),
 				r: "3",
 				fill: "var(--card)",

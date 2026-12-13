@@ -6,7 +6,7 @@
  * `runBreakdownQuerySet`.
  */
 
-import { Effect, Result, Array as Arr } from "effect"
+import { Number as Num, Effect, Result, Array as Arr } from "effect"
 import type { QuerySet } from "@maple/query-model"
 import { buildBreakdownQuerySpec } from "../query-builder/model"
 import { type BreakdownQueryResult, mergeBreakdownResults } from "./breakdown-merge"
@@ -119,7 +119,7 @@ export const runBreakdownQuerySet = Effect.fnUntraced(function* <E>(
 					data: Arr.map(result.data, (item) => ({ name: item.name, value: item.value })),
 				} satisfies BreakdownQueryResult
 			}),
-		{ concurrency: Math.max(enabledQueries.length, 1) },
+		{ concurrency: Num.ReducerMax.combine(enabledQueries.length, 1) },
 	)
 
 	if (!Arr.some(results, (r) => r.status === "success" && r.data.length > 0)) {

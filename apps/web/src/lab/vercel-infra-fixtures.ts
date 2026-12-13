@@ -21,12 +21,12 @@ import {
 	type VercelInfraProject,
 	type VercelInfraRequestBucket,
 } from "@maple/domain/http"
-import { Array as Arr, String as Str } from "effect"
+import { DateTime, Number as Num, Option, Array as Arr, String as Str } from "effect"
 
-const NOW = Date.now()
+const NOW = DateTime.nowUnsafe().epochMilliseconds
 const MINUTE = 60_000
-const HOUR = 60 * MINUTE
-const BUCKET_MS = 15 * MINUTE
+const HOUR = Num.multiply(60, MINUTE)
+const BUCKET_MS = Num.multiply(15, MINUTE)
 const BUCKETS = 96
 
 const deployment = (
@@ -47,10 +47,15 @@ const deployment = (
 		commitSha: `${Str.replace(/\W/g, "")(id)}9f3c2a1b7d`,
 		commitMessage,
 		creator: "rmoreau",
-		createdAt: NOW - ageMs,
-		buildingAt: state === "QUEUED" ? null : NOW - ageMs + 4_000,
+		createdAt: Num.subtract(NOW, ageMs),
+		buildingAt: state === "QUEUED" ? null : Num.sum(Num.subtract(NOW, ageMs), 4_000),
 		// A failed build is ready when it stopped.
-		readyAt: state === "READY" ? NOW - ageMs + 94_000 : state === "ERROR" ? NOW - ageMs + 41_000 : null,
+		readyAt:
+			state === "READY"
+				? Num.sum(Num.subtract(NOW, ageMs), 94_000)
+				: state === "ERROR"
+					? Num.sum(Num.subtract(NOW, ageMs), 41_000)
+					: null,
 		errorCode: state === "ERROR" ? "BUILD_FAILED" : null,
 		errorMessage: state === "ERROR" ? 'Command "vite build" exited with 1' : null,
 		inspectorUrl: `https://vercel.com/acme/${id}`,
@@ -97,31 +102,49 @@ export const VERCEL_STATUS = new VercelIntegrationStatus({
 			"prj_storefront",
 			"storefront",
 			"nextjs",
-			deployment("storefront-k2", "READY", "main", "Checkout: retry card tokenization", 3 * HOUR),
+			deployment(
+				"storefront-k2",
+				"READY",
+				"main",
+				"Checkout: retry card tokenization",
+				Num.multiply(3, HOUR),
+			),
 		),
 		project(
 			"prj_api",
 			"api",
 			"hono",
-			deployment("api-x8", "READY", "main", "Move rate limits to the edge config", 26 * HOUR),
+			deployment(
+				"api-x8",
+				"READY",
+				"main",
+				"Move rate limits to the edge config",
+				Num.multiply(26, HOUR),
+			),
 		),
 		project(
 			"prj_docs",
 			"docs",
 			"astro",
-			deployment("docs-p1", "READY", "main", "Docs: AI Gateway setup page", 4 * 24 * HOUR),
+			deployment(
+				"docs-p1",
+				"READY",
+				"main",
+				"Docs: AI Gateway setup page",
+				Num.multiply(Num.multiply(4, 24), HOUR),
+			),
 		),
 		project(
 			"prj_admin",
 			"admin",
 			"vite",
-			deployment("admin-q4", "ERROR", "feat/audit-log", "Audit log table", 40 * MINUTE),
+			deployment("admin-q4", "ERROR", "feat/audit-log", "Audit log table", Num.multiply(40, MINUTE)),
 		),
 		project("prj_marketing", "marketing-legacy", "gatsby", null, false),
 	],
 	authFailed: false,
-	connectedAt: NOW - 30 * 24 * HOUR,
-	lastSuccessAt: NOW - 2 * MINUTE,
+	connectedAt: Num.subtract(NOW, Num.multiply(Num.multiply(30, 24), HOUR)),
+	lastSuccessAt: Num.subtract(NOW, Num.multiply(2, MINUTE)),
 	lastError: null,
 })
 
@@ -141,13 +164,13 @@ const infraProject = (
 	projectName,
 	serviceName: projectName,
 	requests,
-	requests4xx: Math.round(requests * 0.02),
-	requests5xx: Math.round(requests * share5xx),
+	requests4xx: Num.round(Num.multiply(requests, 0.02), 0),
+	requests5xx: Num.round(Num.multiply(requests, share5xx), 0),
 	cacheHits,
 	cacheLookups,
 	errorLogs,
-	lastSeen: new Date(NOW - MINUTE).toISOString(),
-	p50DurationMs: p95DurationMs === null ? null : p95DurationMs / 4,
+	lastSeen: DateTime.formatIso(DateTime.makeUnsafe(Num.subtract(NOW, MINUTE))),
+	p50DurationMs: p95DurationMs === null ? null : Num.divideUnsafe(p95DurationMs, 4),
 	p95DurationMs,
 	invocations,
 	coldStarts,
@@ -183,28 +206,60 @@ export const VERCEL_TRACES_ONLY_PROJECTS: ReadonlyArray<VercelInfraProject> = [
 ]
 
 const wave = (i: number, base: number) =>
-	Math.round(base * (1 + 0.6 * Math.sin((i / BUCKETS) * Math.PI * 2 - 1.2)))
+	Num.round(
+		Num.multiply(
+			base,
+			Num.sum(
+				1,
+				Num.multiply(
+					0.6,
+					Math.sin(
+						Num.subtract(
+							Num.multiply(Num.multiply(Num.divideUnsafe(i, BUCKETS), Math.PI), 2),
+							1.2,
+						),
+					),
+				),
+			),
+		),
+		0,
+	)
 const bucketAt = (i: number) =>
-	new Date(Math.floor((NOW - (BUCKETS - i) * BUCKET_MS) / BUCKET_MS) * BUCKET_MS).toISOString()
+	DateTime.formatIso(
+		DateTime.makeUnsafe(
+			Num.multiply(
+				Math.floor(
+					Num.divideUnsafe(
+						Num.subtract(NOW, Num.multiply(Num.subtract(BUCKETS, i), BUCKET_MS)),
+						BUCKET_MS,
+					),
+				),
+				BUCKET_MS,
+			),
+		),
+	)
 
 export const VERCEL_BUCKETS: ReadonlyArray<VercelInfraRequestBucket> = Array.from(
 	{ length: BUCKETS },
 	(_, i) => {
 		const requests = wave(i, 22_000)
 		const spike = i > 70 && i < 76 ? 0.08 : 0.004
-		const requests5xx = Math.round(requests * spike)
-		const requests4xx = Math.round(requests * 0.02)
-		const requests3xx = Math.round(requests * 0.05)
+		const requests5xx = Num.round(Num.multiply(requests, spike), 0)
+		const requests4xx = Num.round(Num.multiply(requests, 0.02), 0)
+		const requests3xx = Num.round(Num.multiply(requests, 0.05), 0)
 		return {
 			bucket: bucketAt(i),
 			requests,
-			requests2xx: requests - requests5xx - requests4xx - requests3xx - 12,
+			requests2xx: Num.subtract(
+				Num.subtract(Num.subtract(Num.subtract(requests, requests5xx), requests4xx), requests3xx),
+				12,
+			),
 			requests3xx,
 			requests4xx,
 			requests5xx,
-			cacheHits: Math.round(requests * (i > 70 && i < 76 ? 0.42 : 0.74)),
-			cacheLookups: Math.round(requests * 0.85),
-			errorLogs: Math.round(requests5xx * 0.7) + 2,
+			cacheHits: Num.round(Num.multiply(requests, i > 70 && i < 76 ? 0.42 : 0.74), 0),
+			cacheLookups: Num.round(Num.multiply(requests, 0.85), 0),
+			errorLogs: Num.sum(Num.round(Num.multiply(requests5xx, 0.7), 0), 2),
 		}
 	},
 )
@@ -214,15 +269,15 @@ export const VERCEL_LATENCY_BUCKETS: ReadonlyArray<VercelInfraLatencyBucket> = A
 	{ length: BUCKETS },
 	(_, i) => {
 		const incident = i > 70 && i < 76
-		const invocations = Math.round(wave(i, 22_000) * 0.38)
+		const invocations = Num.round(Num.multiply(wave(i, 22_000), 0.38), 0)
 		return {
 			bucket: bucketAt(i),
-			edgeP50Ms: 42 + (i % 7),
-			edgeP95Ms: incident ? 1_840 : 260 + ((i * 37) % 90),
+			edgeP50Ms: Num.sum(42, Num.remainder(i, 7)),
+			edgeP95Ms: incident ? 1_840 : Num.sum(260, Num.remainder(Num.multiply(i, 37), 90)),
 			invocations,
-			coldStarts: Math.round(invocations * (incident ? 0.16 : 0.04)),
-			invokeP50Ms: incident ? 620 : 96 + (i % 11),
-			invokeP95Ms: incident ? 2_310 : 380 + ((i * 53) % 120),
+			coldStarts: Num.round(Num.multiply(invocations, incident ? 0.16 : 0.04), 0),
+			invokeP50Ms: incident ? 620 : Num.sum(96, Num.remainder(i, 11)),
+			invokeP95Ms: incident ? 2_310 : Num.sum(380, Num.remainder(Num.multiply(i, 53), 120)),
 		}
 	},
 )
@@ -241,10 +296,10 @@ export const VERCEL_BREAKDOWN = new VercelInfraBreakdownResponse({
 		([key, requests, share5xx, cached, bytes]) => ({
 			key: String(key),
 			requests: Number(requests),
-			requests4xx: Math.round(Number(requests) * 0.015),
-			requests5xx: Math.round(Number(requests) * Number(share5xx)),
-			cacheHits: Math.round(Number(requests) * 0.9 * Number(cached)),
-			cacheLookups: Number(cached) === 0 ? 0 : Math.round(Number(requests) * 0.9),
+			requests4xx: Num.round(Num.multiply(Number(requests), 0.015), 0),
+			requests5xx: Num.round(Num.multiply(Number(requests), Number(share5xx)), 0),
+			cacheHits: Num.round(Num.multiply(Num.multiply(Number(requests), 0.9), Number(cached)), 0),
+			cacheLookups: Number(cached) === 0 ? 0 : Num.round(Num.multiply(Number(requests), 0.9), 0),
 			bytes: Number(bytes),
 		}),
 	),
@@ -263,16 +318,16 @@ export const VERCEL_AI_TIMESERIES: ReadonlyArray<VercelAiGatewayBucket> = Array.
 		return {
 			bucket: bucketAt(i),
 			requests,
-			costUsd: requests * 0.00098,
-			inputTokens: requests * 1_900,
-			outputTokens: requests * 420,
-			errors: Math.round(requests * (i > 70 && i < 76 ? 0.06 : 0.008)),
+			costUsd: Num.multiply(requests, 0.00098),
+			inputTokens: Num.multiply(requests, 1_900),
+			outputTokens: Num.multiply(requests, 420),
+			errors: Num.round(Num.multiply(requests, i > 70 && i < 76 ? 0.06 : 0.008), 0),
 		}
 	},
 )
 
 const sum = (pick: (row: VercelAiGatewayBucket) => number) =>
-	Arr.reduce(VERCEL_AI_TIMESERIES, 0, (total, row) => total + pick(row))
+	Arr.reduce(VERCEL_AI_TIMESERIES, 0, (total, row) => Num.sum(total, pick(row)))
 
 export const VERCEL_AI_GATEWAY = new VercelAiGatewayResponse({
 	summary: {
@@ -289,9 +344,9 @@ export const VERCEL_AI_GATEWAY = new VercelAiGatewayResponse({
 		provider,
 		requests,
 		costUsd,
-		inputTokens: requests * 1_900,
-		outputTokens: requests * 420,
-		errors: Math.round(requests * errorShare),
+		inputTokens: Num.multiply(requests, 1_900),
+		outputTokens: Num.multiply(requests, 420),
+		errors: Num.round(Num.multiply(requests, errorShare), 0),
 		p95DurationMs,
 	})),
 	projects: [
@@ -352,11 +407,11 @@ export const VERCEL_API_DETAIL = new VercelInfraProjectDetailResponse({
 		([path, requests, share5xx, cached]) => ({
 			path: String(path),
 			requests: Number(requests),
-			requests4xx: Math.round(Number(requests) * 0.015),
-			requests5xx: Math.round(Number(requests) * Number(share5xx)),
+			requests4xx: Num.round(Num.multiply(Number(requests), 0.015), 0),
+			requests5xx: Num.round(Num.multiply(Number(requests), Number(share5xx)), 0),
 			// `cached` is the hit rate over cache lookups; a path Vercel never caches reports no lookups.
-			cacheHits: Math.round(Number(requests) * 0.9 * Number(cached)),
-			cacheLookups: Number(cached) === 0 ? 0 : Math.round(Number(requests) * 0.9),
+			cacheHits: Num.round(Num.multiply(Num.multiply(Number(requests), 0.9), Number(cached)), 0),
+			cacheLookups: Number(cached) === 0 ? 0 : Num.round(Num.multiply(Number(requests), 0.9), 0),
 		}),
 	),
 	errors: [
@@ -365,7 +420,7 @@ export const VERCEL_API_DETAIL = new VercelInfraProjectDetailResponse({
 			sample: "Error: connect ETIMEDOUT 10.0.4.12:5432 at TCPConnectWrap.afterConnect [as oncomplete] (node:net:1606:16)",
 			occurrences: 1_840,
 			source: "lambda",
-			lastSeen: new Date(NOW - 4 * MINUTE).toISOString(),
+			lastSeen: DateTime.formatIso(DateTime.makeUnsafe(Num.subtract(NOW, Num.multiply(4, MINUTE)))),
 			traceId: "4bf92f3577b34da6a3ce929d0e0e4736",
 			spanId: "00f067aa0ba902b7",
 			search: "at TCPConnectWrap.afterConnect",
@@ -375,7 +430,7 @@ export const VERCEL_API_DETAIL = new VercelInfraProjectDetailResponse({
 			sample: "START RequestId: 9610b6ff-ae05-4e9a-b8c8-061ed8fe0787 [GET] /api/quote?page=pricing status=500 END RequestId: 9610b6ff-ae05-4e9a-b8c8-061ed8fe0787 REPORT RequestId: 9610b6ff-ae05-4e9a-b8c8-061ed8fe0787 Duration: 412.11 ms",
 			occurrences: 612,
 			source: "lambda",
-			lastSeen: new Date(NOW - 18 * MINUTE).toISOString(),
+			lastSeen: DateTime.formatIso(DateTime.makeUnsafe(Num.subtract(NOW, Num.multiply(18, MINUTE)))),
 			traceId: null,
 			spanId: null,
 			search: "[GET] /api/quote?page=",
@@ -385,7 +440,7 @@ export const VERCEL_API_DETAIL = new VercelInfraProjectDetailResponse({
 			sample: "TypeError: Cannot read properties of undefined (reading 'sku')\n    at priceOf (/var/task/api/cart.js:41:22)",
 			occurrences: 344,
 			source: "edge",
-			lastSeen: new Date(NOW - 2 * HOUR).toISOString(),
+			lastSeen: DateTime.formatIso(DateTime.makeUnsafe(Num.subtract(NOW, Num.multiply(2, HOUR)))),
 			traceId: "0af7651916cd43dd8448eb211c80319c",
 			spanId: "b7ad6b7169203331",
 			search: "TypeError: Cannot read properties of undefined (reading 'sku')",
@@ -396,22 +451,58 @@ export const VERCEL_API_DETAIL = new VercelInfraProjectDetailResponse({
 })
 
 /** The age that makes a READY deployment go live `offsetMs` into bucket `i` (it is ready 94s after creation). */
-const liveIn = (i: number, offsetMs: number) => NOW - (new Date(bucketAt(i)).getTime() + offsetMs) + 94_000
+const liveIn = (i: number, offsetMs: number) =>
+	Num.sum(
+		Num.subtract(
+			NOW,
+			Num.sum(
+				Option.getOrUndefined(DateTime.make(bucketAt(i)))?.epochMilliseconds ?? Number.NaN,
+				offsetMs,
+			),
+		),
+		94_000,
+	)
 
 export const VERCEL_API_DEPLOYMENTS: ReadonlyArray<VercelDeploymentSummary> = [
-	deployment("api-y2", "BUILDING", "feat/batch-writes", "Batch the order writes", 6 * MINUTE, null),
+	deployment(
+		"api-y2",
+		"BUILDING",
+		"feat/batch-writes",
+		"Batch the order writes",
+		Num.multiply(6, MINUTE),
+		null,
+	),
 	// The spike's buckets run 71–75: the bad deploy goes live in its first bucket, the revert in its last.
 	deployment(
 		"api-z4",
 		"READY",
 		"main",
 		"Revert: cache product prices at the edge",
-		liveIn(75, 10 * MINUTE),
+		liveIn(75, Num.multiply(10, MINUTE)),
 	),
-	deployment("api-z3", "READY", "main", "Cache product prices at the edge", liveIn(71, 3 * MINUTE)),
-	deployment("api-x8", "READY", "main", "Move rate limits to the edge config", 26 * HOUR),
-	deployment("api-w5", "ERROR", "fix/cold-start", "Lazy-load the PDF renderer", 30 * HOUR, null),
-	deployment("api-v1", "READY", "main", "Products: cache the price table for 60s", 3 * 24 * HOUR),
+	deployment(
+		"api-z3",
+		"READY",
+		"main",
+		"Cache product prices at the edge",
+		liveIn(71, Num.multiply(3, MINUTE)),
+	),
+	deployment("api-x8", "READY", "main", "Move rate limits to the edge config", Num.multiply(26, HOUR)),
+	deployment(
+		"api-w5",
+		"ERROR",
+		"fix/cold-start",
+		"Lazy-load the PDF renderer",
+		Num.multiply(30, HOUR),
+		null,
+	),
+	deployment(
+		"api-v1",
+		"READY",
+		"main",
+		"Products: cache the price table for 60s",
+		Num.multiply(Num.multiply(3, 24), HOUR),
+	),
 ]
 
 /** Every drain on: the Speed Insights and Web Analytics sections read, the rail points at the audit log. */
@@ -430,8 +521,8 @@ export const VERCEL_ALL_DRAINS_STATUS = new VercelIntegrationStatus({
 
 /** The team's newest builds across projects, one failed. */
 export const VERCEL_TEAM_DEPLOYMENTS: ReadonlyArray<VercelDeploymentSummary> = [
-	deployment("admin-q4", "ERROR", "feat/audit-log", "Audit log table", 40 * MINUTE, null),
-	deployment("storefront-k2", "READY", "main", "Checkout: retry card tokenization", 3 * HOUR),
+	deployment("admin-q4", "ERROR", "feat/audit-log", "Audit log table", Num.multiply(40, MINUTE), null),
+	deployment("storefront-k2", "READY", "main", "Checkout: retry card tokenization", Num.multiply(3, HOUR)),
 	...VERCEL_API_DEPLOYMENTS,
 ]
 
@@ -444,8 +535,8 @@ export const VERCEL_FUNCTION_BUCKETS: ReadonlyArray<VercelInfraFunctionBucket> =
 		coldStarts: b.coldStarts,
 		p50DurationMs: b.invokeP50Ms ?? 0,
 		p95DurationMs: b.invokeP95Ms ?? 0,
-		initP50Ms: b.coldStarts === 0 ? 0 : 780 + (i % 9) * 12,
-		initP95Ms: b.coldStarts === 0 ? 0 : 1_420 + ((i * 31) % 160),
+		initP50Ms: b.coldStarts === 0 ? 0 : Num.sum(780, Num.multiply(Num.remainder(i, 9), 12)),
+		initP95Ms: b.coldStarts === 0 ? 0 : Num.sum(1_420, Num.remainder(Num.multiply(i, 31), 160)),
 	}),
 )
 

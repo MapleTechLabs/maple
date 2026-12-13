@@ -1,4 +1,4 @@
-import { Array as Arr } from "effect"
+import { Number as Num, Array as Arr } from "effect"
 import type { ServiceProfile } from "../pages/service-detail/data"
 
 // `/lab/service-profiles`: one hour of CPU profiles from `checkout-api`, a small Node service, written
@@ -59,7 +59,7 @@ const stack = (frames: ReadonlyArray<Frame>, ms: number) => ({
 	frames: Arr.map(frames, ([name]) => name),
 	files: Arr.map(frames, ([, file]) => file),
 	lines: Arr.map(frames, ([, , line]) => line),
-	value: ms * MS,
+	value: Num.multiply(ms, MS),
 })
 
 const request = (frames: ReadonlyArray<Frame>, ms: number) => stack([...REQUEST, ...frames], ms)
@@ -104,7 +104,7 @@ const STACKS = [
 	stack([IDLE], 1_870),
 ]
 
-const totalValue = Arr.reduce(STACKS, 0, (sum, row) => sum + row.value)
+const totalValue = Arr.reduce(STACKS, 0, (sum, row) => Num.sum(sum, row.value))
 
 /** 31 stacks, about two minutes of CPU over a profiled hour: 0.03 cores on average. */
 export const PROFILES_PROFILE: NonNullable<ServiceProfile> = {
@@ -112,12 +112,12 @@ export const PROFILES_PROFILE: NonNullable<ServiceProfile> = {
 	sampleUnit: "nanoseconds",
 	totalValue,
 	totalStacks: STACKS.length,
-	durationNano: 3600 * 1000 * MS,
+	durationNano: Num.multiply(Num.multiply(3600, 1000), MS),
 	truncated: false,
 	stacks: STACKS,
 	sampleTypes: [
 		{ sampleType: "cpu", sampleUnit: "nanoseconds", value: totalValue },
-		{ sampleType: "wall", sampleUnit: "nanoseconds", value: 7200 * 1000 * MS },
+		{ sampleType: "wall", sampleUnit: "nanoseconds", value: Num.multiply(Num.multiply(7200, 1000), MS) },
 		{ sampleType: "alloc_space", sampleUnit: "bytes", value: 48_300_000_000 },
 	],
 	dimensions: {

@@ -1,4 +1,4 @@
-import { Clock, Context, Effect, Layer, Option, Ref } from "effect"
+import { Number as Num, Clock, Context, Effect, Layer, Option, Ref } from "effect"
 
 interface Served {
 	readonly firstAt: Option.Option<number>
@@ -16,8 +16,8 @@ const serve =
 	({ firstAt, count }: Served): readonly [IsolateStamp, Served] => {
 		const first = Option.getOrElse(firstAt, () => now)
 		return [
-			{ ageMs: now - first, ordinal: count + 1 },
-			{ firstAt: Option.some(first), count: count + 1 },
+			{ ageMs: Num.subtract(now, first), ordinal: Num.increment(count) },
+			{ firstAt: Option.some(first), count: Num.increment(count) },
 		]
 	}
 

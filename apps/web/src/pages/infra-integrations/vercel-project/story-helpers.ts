@@ -8,7 +8,7 @@ import type { VercelDeploymentSummary, VercelIntegrationStatus } from "@maple/do
 import { formatWarehouseDateTime } from "@maple/query-client"
 import { toEpochMs } from "@maple/ui/lib/time-format"
 import { toLoadFailure } from "@maple/views/data/load-failure"
-import { Array as Arr, Effect, Option, Schema } from "effect"
+import { Number as Num, DateTime, Array as Arr, Effect, Option, Schema } from "effect"
 import {
 	VERCEL_ALL_DRAINS_STATUS,
 	VERCEL_API_AI_GATEWAY,
@@ -34,10 +34,17 @@ import { VercelProjectPageNoDeps } from "./VercelProjectPage"
 export const WINDOW = {
 	startTime: formatWarehouseDateTime(toEpochMs(VERCEL_BUCKETS[0]?.bucket ?? "")),
 	endTime: formatWarehouseDateTime(
-		toEpochMs(VERCEL_BUCKETS[VERCEL_BUCKETS.length - 1]?.bucket ?? "") + 15 * 60_000,
+		Num.sum(
+			toEpochMs(VERCEL_BUCKETS[Num.decrement(VERCEL_BUCKETS.length)]?.bucket ?? ""),
+			Num.multiply(15, 60_000),
+		),
 	),
 }
-const windowAnswer = () => ({ window: WINDOW, nowMs: Date.now(), locale: "en-US" })
+const windowAnswer = () => ({
+	window: WINDOW,
+	nowMs: DateTime.nowUnsafe().epochMilliseconds,
+	locale: "en-US",
+})
 
 type Info = { readonly queryInfo: ReadonlyArray<{ readonly name: string; readonly args: unknown }> }
 

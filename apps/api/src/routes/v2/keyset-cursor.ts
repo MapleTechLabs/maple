@@ -1,4 +1,4 @@
-import { Effect, Option, Result, Schema, String as Str } from "effect"
+import { Number as Num, Effect, Option, Result, Schema, String as Str } from "effect"
 import { Base64Url } from "effect/encoding"
 import { V2CursorInvalid } from "@maple/domain/http/v2"
 import { parseUtc } from "@maple/query-engine"
@@ -52,7 +52,7 @@ export const decodeKeysetCursor = <N extends number>(
 	const invalid = Effect.fail(V2CursorInvalid.make(undefined, { param: "cursor" }))
 	if (value === undefined) return Effect.succeed<CursorParts<N> | undefined>(undefined)
 	if (!Str.startsWith(`${prefix}_`)(value)) return invalid
-	const decoded = Base64Url.decodeString(Str.slice(prefix.length + 1)(value))
+	const decoded = Base64Url.decodeString(Str.slice(Num.increment(prefix.length))(value))
 	if (Result.isFailure(decoded)) return invalid
 	const parsed = decodeCursorParts(decoded.success)
 	if (Result.isFailure(parsed)) return invalid

@@ -1,7 +1,7 @@
 // Shared fixtures for the ErrorsService suites, split across files so CI can shard them.
 // Each importing test file registers its own `afterEach` cleanup for `createdDbs`.
 import { assert } from "@effect/vitest"
-import { Clock, ConfigProvider, Effect, Layer, Schema, Array as Arr, Option } from "effect"
+import { Number as Num, Clock, ConfigProvider, Effect, Layer, Schema, Array as Arr, Option } from "effect"
 import {
 	ErrorIssuePullRequestId,
 	ErrorIssueVerificationId,
@@ -437,13 +437,13 @@ export const seedIngestKeys = (orgIds: ReadonlyArray<string>) =>
 
 export const seedIngestKey = (orgId: string) => seedIngestKeys([orgId])
 
-export const DAY_MS = 24 * 60 * 60 * 1000
+export const DAY_MS = Num.multiply(Num.multiply(Num.multiply(24, 60), 60), 1000)
 
 // Multiple of the one-minute cron phase * 60, so a tick at exactly this
 // instant runs the retention phase.
 export const RETENTION_TICK_MS = 1_750_003_200_000
 // One tick later — the retention phase does not run.
-export const TICK_MS = RETENTION_TICK_MS + 120_000
+export const TICK_MS = Num.sum(RETENTION_TICK_MS, 120_000)
 
 /** Real error fingerprints are decimal UInt64 strings from ClickHouse. */
 export const SCAN_FINGERPRINT = "12345678901234567890"
@@ -462,8 +462,8 @@ export const scanRow = (overrides: Record<string, unknown> = {}): Record<string,
 	// would. Empty by default: most of these tests are not about build sets, and
 	// a version here would put them on the pre-fix-build path.
 	serviceVersions: [],
-	firstSeen: formatWarehouseDateTime(TICK_MS - 120_000),
-	lastSeen: formatWarehouseDateTime(TICK_MS - 60_000 - 1_000),
+	firstSeen: formatWarehouseDateTime(Num.subtract(TICK_MS, 120_000)),
+	lastSeen: formatWarehouseDateTime(Num.subtract(Num.subtract(TICK_MS, 60_000), 1_000)),
 	...overrides,
 })
 
@@ -566,17 +566,20 @@ export const runTicksUntilCaughtUp = Effect.fn("test.runTicksUntilCaughtUp")(fun
 		incidentsResolved: 0,
 		ticks: 0,
 	}
-	for (let i = 0; i < maxTicks; i++) {
+	for (let i = 0; i < maxTicks; i = Num.increment(i)) {
 		const nowMs = yield* Clock.currentTimeMillis
-		const cutoffMs = Math.floor(nowMs / 60_000) * 60_000 - 60_000
+		const cutoffMs = Num.subtract(
+			Num.multiply(Math.floor(Num.divideUnsafe(nowMs, 60_000)), 60_000),
+			60_000,
+		)
 		const cursor = yield* database.execute((db) => db.run(PG.from(ErrorTickStates).select()))
 		const behind = cursor.length === 0 || Arr.some(cursor, (row) => row.processedThrough < cutoffMs)
 		if (!behind) break
 		const result = yield* errors.runTick
-		totals.issuesTouched += result.issuesTouched
-		totals.incidentsOpened += result.incidentsOpened
-		totals.incidentsResolved += result.incidentsResolved
-		totals.ticks += 1
+		totals.issuesTouched = Num.sum(totals.issuesTouched, result.issuesTouched)
+		totals.incidentsOpened = Num.sum(totals.incidentsOpened, result.incidentsOpened)
+		totals.incidentsResolved = Num.sum(totals.incidentsResolved, result.incidentsResolved)
+		totals.ticks = Num.increment(totals.ticks)
 	}
 	return totals
 })

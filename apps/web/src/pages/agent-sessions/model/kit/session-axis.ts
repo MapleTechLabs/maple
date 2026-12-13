@@ -8,7 +8,7 @@
 import { formatDurationAtStep } from "@maple/ui/lib/format"
 import { formatSessionDuration } from "@maple/ui/lib/replay-format"
 import type { IdleGap } from "@maple/agent-sessions"
-import { Array as Arr } from "effect"
+import { Number as Num, Array as Arr } from "effect"
 
 export interface AxisTick {
 	/** Position along the axis, 0…1. */
@@ -44,7 +44,7 @@ function niceStepAtLeast(raw: number): number {
 	}
 	// Past the ladder (sessions that wait on a human): keep stepping by whole hours.
 	const hour = 3_600_000
-	return Math.max(hour, Math.ceil(raw / hour) * hour)
+	return Num.ReducerMax.combine(hour, Num.multiply(Math.ceil(Num.divideUnsafe(raw, hour)), hour))
 }
 
 export function buildSessionAxis(options: {
@@ -57,20 +57,20 @@ export function buildSessionAxis(options: {
 	readonly collapsedGaps: readonly IdleGap[]
 }): SessionAxis {
 	const { startMs, endMs } = options
-	const collapsedGaps = [...options.collapsedGaps].sort((a, b) => a.startMs - b.startMs)
-	const removedMs = Arr.reduce(collapsedGaps, 0, (total, gap) => total + gap.durationMs)
+	const collapsedGaps = [...options.collapsedGaps].sort((a, b) => Num.subtract(a.startMs, b.startMs))
+	const removedMs = Arr.reduce(collapsedGaps, 0, (total, gap) => Num.sum(total, gap.durationMs))
 	// A one-millisecond floor rather than a guard at every call site: a session
 	// with no measurable duration would otherwise make every fraction NaN.
-	const totalMs = Math.max(1, endMs - startMs - removedMs)
+	const totalMs = Num.ReducerMax.combine(1, Num.subtract(Num.subtract(endMs, startMs), removedMs))
 
 	const toAxisMs = (ms: number): number => {
-		let axisMs = ms - startMs
+		let axisMs = Num.subtract(ms, startMs)
 		for (const gap of collapsedGaps) {
 			if (ms <= gap.startMs) break
 			// An instant inside a collapsed gap lands on the seam where the gap was.
-			axisMs -= Math.min(ms, gap.endMs) - gap.startMs
+			axisMs = Num.subtract(axisMs, Num.subtract(Num.ReducerMin.combine(ms, gap.endMs), gap.startMs))
 		}
-		return Math.min(Math.max(axisMs, 0), totalMs)
+		return Num.ReducerMin.combine(Num.ReducerMax.combine(axisMs, 0), totalMs)
 	}
 
 	return {
@@ -78,16 +78,16 @@ export function buildSessionAxis(options: {
 		removedMs,
 		removedGapCount: collapsedGaps.length,
 		ticks: axisTicks(totalMs),
-		fraction: (ms) => toAxisMs(ms) / totalMs,
+		fraction: (ms) => Num.divideUnsafe(toAxisMs(ms), totalMs),
 	}
 }
 
 function axisTicks(totalMs: number): readonly AxisTick[] {
-	const step = niceStepAtLeast(totalMs / (AXIS_TICK_TARGET - 1))
+	const step = niceStepAtLeast(Num.divideUnsafe(totalMs, Num.decrement(AXIS_TICK_TARGET)))
 	const ticks: AxisTick[] = []
-	for (let i = 0, count = Math.floor(totalMs / step); i <= count; i++) {
-		const axisMs = i * step
-		ticks.push({ fraction: axisMs / totalMs, label: tickLabel(axisMs, step) })
+	for (let i = 0, count = Math.floor(Num.divideUnsafe(totalMs, step)); i <= count; i = Num.increment(i)) {
+		const axisMs = Num.multiply(i, step)
+		ticks.push({ fraction: Num.divideUnsafe(axisMs, totalMs), label: tickLabel(axisMs, step) })
 	}
 	return ticks
 }

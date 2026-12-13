@@ -1,4 +1,4 @@
-import { Effect, Schema, Array as Arr, Record as Rec, String as Str } from "effect"
+import { Number as Num, Effect, Schema, Array as Arr, Record as Rec, String as Str } from "effect"
 import { isRegistryVersion, pkg, splitNameAt } from "../internal/collect.ts"
 import { decodeJson, stripJsonc } from "../internal/decode.ts"
 import type { LockedPackage, LockfileInput, Relation } from "../types.ts"
@@ -27,7 +27,7 @@ const keySegments = (key: string): ReadonlyArray<string> =>
 	Arr.reduce(Str.split("/")(key), Arr.empty<string>(), (segments, part) => {
 		const last = segments.at(-1)
 		if (last !== undefined && Str.startsWith("@")(last) && !Str.includes("/")(last))
-			segments[segments.length - 1] = `${last}/${part}`
+			segments[Num.decrement(segments.length)] = `${last}/${part}`
 		else segments.push(part)
 		return segments
 	})

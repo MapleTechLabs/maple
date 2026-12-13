@@ -14,7 +14,7 @@ import { executeSql } from "@maple/backend/testing/test-pglite"
 import type { EvalRuntime } from "../mcp/__evals__/eval-runtime"
 import type { FixtureRule } from "../mcp/__evals__/fake-warehouse"
 import { FIXTURES } from "../mcp/__evals__/utils"
-import { Array as Arr, Option, String as Str } from "effect"
+import { DateTime as DT, Number as Num, Array as Arr, Option, String as Str } from "effect"
 
 interface WorldService {
 	readonly name: string
@@ -160,7 +160,21 @@ const ERRORS = [
 
 /** `YYYY-MM-DD HH:MM:SS` in UTC, `minutesAgo` before now: the warehouse's DateTime text. */
 const chTime = (minutesAgo: number): string =>
-	Str.replace("T", " ")(Str.slice(0, 19)(new Date(Date.now() - minutesAgo * 60_000).toISOString()))
+	Str.replace(
+		"T",
+		" ",
+	)(
+		Str.slice(
+			0,
+			19,
+		)(
+			DT.formatIso(
+				DT.makeUnsafe(
+					Num.subtract(DT.nowUnsafe().epochMilliseconds, Num.multiply(minutesAgo, 60_000)),
+				),
+			),
+		),
+	)
 
 /** The service a query filters to, when it filters to one. */
 const filteredService = (sql: string): string | undefined =>
@@ -185,7 +199,7 @@ const serviceRow = (service: WorldService) => ({
 	p95LatencyMs: service.p95,
 	p99LatencyMs: service.p99,
 	estimatedSpanCount: service.throughput,
-	firstSeen: chTime(60 * 24 * 30),
+	firstSeen: chTime(Num.multiply(Num.multiply(60, 24), 30)),
 	commits: [],
 })
 
@@ -194,13 +208,13 @@ const breakdownRow = (name: string, count: number, service: WorldService) => ({
 	name,
 	count,
 	spanCount: count,
-	avgDuration: service.p50 * 1.4,
+	avgDuration: Num.multiply(service.p50, 1.4),
 	p50Duration: service.p50,
 	p95Duration: service.p95,
 	p99Duration: service.p99,
-	errorRate: service.errors / service.throughput,
-	satisfiedCount: Math.round(count * 0.9),
-	toleratingCount: Math.round(count * 0.05),
+	errorRate: Num.divideUnsafe(service.errors, service.throughput),
+	satisfiedCount: Num.round(Num.multiply(count, 0.9), 0),
+	toleratingCount: Num.round(Num.multiply(count, 0.05), 0),
 	apdexScore: 0.92,
 })
 
@@ -211,7 +225,7 @@ const errorRow = (error: (typeof ERRORS)[number]) => ({
 	count: error.count,
 	affectedServicesCount: error.serviceNames.length,
 	serviceNames: error.serviceNames,
-	firstSeen: chTime(60 * 24 * 3),
+	firstSeen: chTime(Num.multiply(Num.multiply(60, 24), 3)),
 	lastSeen: chTime(2),
 })
 
@@ -220,7 +234,12 @@ const freshnessRows = (sql: string) =>
 		Arr.filter(["traces", "logs", "metrics"] as const, (signal) =>
 			Str.includes(`'${signal}' AS signal`)(sql),
 		),
-		(signal) => ({ signal, count: 250_000, firstSeen: chTime(60 * 24 * 7), lastSeen: chTime(1) }),
+		(signal) => ({
+			signal,
+			count: 250_000,
+			firstSeen: chTime(Num.multiply(Num.multiply(60, 24), 7)),
+			lastSeen: chTime(1),
+		}),
 	)
 
 /** The world, as fake-warehouse rules. Put these before any catch-all. */
@@ -265,7 +284,7 @@ export const worldRules = (): FixtureRule[] => [
 						}),
 						onSome: (error) => ({
 							occurrences: error.count,
-							firstSeen: chTime(60 * 24 * 3),
+							firstSeen: chTime(Num.multiply(Num.multiply(60, 24), 3)),
 							lastSeen: chTime(2),
 							errorLabel: error.errorLabel,
 							exceptionType: error.errorLabel,
@@ -289,7 +308,8 @@ export const worldRules = (): FixtureRule[] => [
 					? Arr.map(RESOURCE_KEYS, (key) => [key, 400_000] as const)
 					: Arr.map(
 							[...ATTRIBUTE_VALUES],
-							([key, values]) => [key, Arr.reduce(values, 0, (sum, [, n]) => sum + n)] as const,
+							([key, values]) =>
+								[key, Arr.reduce(values, 0, (sum, [, n]) => Num.sum(sum, n))] as const,
 						),
 				([attributeKey, usageCount]) => ({ attributeKey, usageCount }),
 			),
@@ -364,7 +384,16 @@ export const seedWorld = (rt: EvalRuntime) =>
 			FIXTURES.orgId,
 			FIXTURES.fingerprint,
 			"checkout timeout after 30000ms",
-			new Date(Date.now() - 3 * 24 * 3_600_000).toISOString(),
-			new Date(Date.now() - 2 * 60_000).toISOString(),
+			DT.formatIso(
+				DT.makeUnsafe(
+					Num.subtract(
+						DT.nowUnsafe().epochMilliseconds,
+						Num.multiply(Num.multiply(3, 24), 3_600_000),
+					),
+				),
+			),
+			DT.formatIso(
+				DT.makeUnsafe(Num.subtract(DT.nowUnsafe().epochMilliseconds, Num.multiply(2, 60_000))),
+			),
 		],
 	)

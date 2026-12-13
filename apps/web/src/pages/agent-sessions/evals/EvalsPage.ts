@@ -5,7 +5,7 @@ import { Component, UiSchema } from "effect/ui"
 import { Html } from "effect/ui/html"
 import { ErrorState } from "@maple/views/kit/ErrorState"
 import { VStack } from "@maple/views/kit/Stack"
-import { Schema } from "effect"
+import { Number as Num, Schema } from "effect"
 import { AsyncResult } from "effect/reactivity"
 import { AgentSessionEvalsSearch } from "../../../route/search"
 import { AppRoute, hrefOf } from "../../../route"
@@ -87,7 +87,7 @@ export const EvalsPageNoDeps = EvalsDef.make({
 	update: {
 		// The window re-reads up to now; a window that cannot move (a custom range) refetches its read.
 		ClickedReload: ($) => {
-			const refreshVersion = $.model.refreshVersion + 1
+			const refreshVersion = Num.increment($.model.refreshVersion)
 			return $.evolve({ refreshVersion, isReloading: true })
 				.run(RefreshAgentSessions.make({}))
 				.run(CompleteEvalsReloadSpin.make({ version: refreshVersion }))

@@ -17,7 +17,7 @@ import { InvestigationId, IsoDateTimeString } from "@maple/primitives"
 import * as PG from "@maple-dev/effect-orm/postgres"
 import type { MapleDb } from "@maple/db/client"
 import { AiTriageSettings, ErrorIssues, Investigations } from "@maple/db/tables"
-import { Clock, Effect, Option, Schema, Array as Arr, String as Str } from "effect"
+import { DateTime, Number as Num, Clock, Effect, Option, Schema, Array as Arr, String as Str } from "effect"
 
 import { Database } from "@maple/backend/platform/DatabaseLive"
 
@@ -75,7 +75,7 @@ const finite = (value: number | null | undefined): number | null =>
 
 const instant = (ms: number | null | undefined): IsoDateTimeString | null => {
 	const value = finite(ms)
-	return value === null ? null : decodeIso(new Date(value).toISOString())
+	return value === null ? null : decodeIso(DateTime.formatIso(DateTime.makeUnsafe(value)))
 }
 
 const snapshotFor = (input: MaybeEnqueueTriageInput): InstanceType<typeof InvestigationSubjectSnapshot> => {
@@ -469,7 +469,7 @@ export const maybeEnqueueTriage: (
 					input.orgId,
 					serviceName,
 					input.issueId ?? null,
-					nowMs - REINVESTIGATE_AFTER_MS.error,
+					Num.subtract(nowMs, REINVESTIGATE_AFTER_MS.error),
 				),
 			)
 		const serviceName = detected.serviceName ?? null

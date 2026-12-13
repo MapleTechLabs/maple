@@ -18,7 +18,7 @@
  * ```
  */
 import { describe, it, type Vitest } from "@effect/vitest"
-import { Arbitrary, Array as Arr, Effect, Layer, Option, Random, Schema } from "effect"
+import { Number as Num, Arbitrary, Array as Arr, Effect, Layer, Option, Random, Schema } from "effect"
 import { firstDifference, show, type Same } from "./Diff"
 import * as Work from "./Work"
 
@@ -312,7 +312,7 @@ const register = <H, P, X, O, E, R, F, S>(
 					`constructed: ${c.name}, on sampled bases`,
 					() =>
 						// The fixed seed's bases, then a random seed's.
-						Random.nextIntBetween(1, 2 ** 31 - 1).pipe(
+						Random.nextIntBetween(1, Num.decrement(2 ** 31)).pipe(
 							Effect.flatMap((random) => Effect.forEach([seed, random], (s) => varied(c, s))),
 							Effect.flatMap((all) =>
 								Effect.forEach(Arr.flatten(all), breaksOn(c), { discard: true }),
@@ -331,7 +331,7 @@ const register = <H, P, X, O, E, R, F, S>(
 
 		it.effect(
 			"generated: random seed",
-			() => Effect.flatMap(Random.nextIntBetween(0, 2 ** 31 - 1), generated),
+			() => Effect.flatMap(Random.nextIntBetween(0, Num.decrement(2 ** 31)), generated),
 			timeout,
 		)
 

@@ -14,7 +14,7 @@ import { panelOf } from "./Parts"
 import { analyticsRowIcon, dimensionHasIcons } from "./RowIcons"
 import { typographyClass } from "@maple/views/kit/typography.helpers"
 import { columnClass } from "@maple/views/kit/column.helpers"
-import { Array as Arr, String as Str, Option } from "effect"
+import { Number as Num, Array as Arr, String as Str, Option } from "effect"
 import type { View } from "effect/ui"
 import type { Html } from "effect/ui/html"
 import { LinkButton } from "@maple/views/kit/Button"
@@ -63,7 +63,7 @@ export const shareBarStyle = (
 	share: number,
 	strength: "card" | "quiet" = "card",
 ): Readonly<Record<string, string>> => {
-	const pct = Math.min(100, share * 100)
+	const pct = Num.ReducerMin.combine(100, Num.multiply(share, 100))
 	if (!Number.isFinite(pct) || pct < 0.5) return {}
 	const fill = `color-mix(in oklab, var(--primary) ${strength === "quiet" ? 8 : 14}%, transparent)`
 	return {
@@ -73,7 +73,7 @@ export const shareBarStyle = (
 
 /** A noun as a column head: "query" heads its column as "Query". */
 export const columnLabel = (noun: string): string =>
-	Str.toUpperCase(Str.slice(0, 1)(noun)) + Str.slice(1)(noun)
+	`${Str.toUpperCase(Str.slice(0, 1)(noun))}${Str.slice(1)(noun)}`
 
 /** The panel's resolved view: tab, rows filtered and shared, the sort in effect. */
 export const panelView = (state: PanelState, dimensions: ReadonlyArray<BreakdownDimension>) => {
@@ -86,7 +86,9 @@ export const panelView = (state: PanelState, dimensions: ReadonlyArray<Breakdown
 	if (dimension === undefined) return null
 	const label = dimension.formatValue ?? ((name: string) => name)
 	const hasViews = Arr.some(dimension.rows, (row) => row.views !== undefined)
-	const total = Arr.reduce(dimension.rows, 0, (sum, row) => sum + (hasViews ? (row.views ?? 0) : row.count))
+	const total = Arr.reduce(dimension.rows, 0, (sum, row) =>
+		Num.sum(sum, hasViews ? (row.views ?? 0) : row.count),
+	)
 	const needle = Str.toLowerCase(Str.trim(state.query))
 	const rows: ReadonlyArray<ShareRow> = Arr.map(
 		Arr.filter(dimension.rows, (row) =>
@@ -95,7 +97,10 @@ export const panelView = (state: PanelState, dimensions: ReadonlyArray<Breakdown
 					(row.secondary !== undefined && Str.includes(needle)(Str.toLowerCase(row.secondary)))
 				: true,
 		),
-		(row) => ({ ...row, share: total > 0 ? (hasViews ? (row.views ?? 0) : row.count) / total : 0 }),
+		(row) => ({
+			...row,
+			share: total > 0 ? Num.divideUnsafe(hasViews ? (row.views ?? 0) : row.count, total) : 0,
+		}),
 	)
 	const sort = { key: state.sortKey ?? (hasViews ? "views" : "count"), dir: state.sortDir } as const
 	return { activeTab, dimension, label, hasViews, sort, rows: sortRowsByField(rows, sort) }
@@ -240,7 +245,7 @@ export const breakdownTable = (
 											.class(
 												"w-6 text-right text-2xs tabular-nums text-foreground-subtle max-sm:hidden",
 											)
-											.children(String(index + 1)),
+											.children(String(Num.increment(index))),
 									]
 								: [],
 							HStack(h, {

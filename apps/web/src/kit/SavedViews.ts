@@ -24,15 +24,18 @@ import { VStack } from "@maple/views/kit/Stack"
 import { Typography } from "@maple/views/kit/Typography"
 import { typographyClass } from "@maple/views/kit/typography.helpers"
 import { ToastType } from "@maple/views/kit/toast.helpers"
-import { Array as Arr, Effect, Option, Order, Result, Schema, Stream, String as Str } from "effect"
 import {
-	type ActiveView,
-	activeViewOf,
-	Delete,
-	Form,
-	isFormPending,
-	SavedView,
-} from "./saved-views/model"
+	Number as Num,
+	Array as Arr,
+	Effect,
+	Option,
+	Order,
+	Result,
+	Schema,
+	Stream,
+	String as Str,
+} from "effect"
+import { type ActiveView, activeViewOf, Delete, Form, isFormPending, SavedView } from "./saved-views/model"
 import type { Explorer } from "./saved-views/state"
 import { ITEM, viewItem } from "./saved-views/update"
 import { MapleInternalApiClient } from "../platform/api-clients"
@@ -316,7 +319,7 @@ const listOrder: Order.Order<SavedView> = Order.combine(
 
 const withView = (model: Model, view: SavedView): Model => ({
 	...model,
-	revision: model.revision + 1,
+	revision: Num.increment(model.revision),
 	views: Arr.sort([...Arr.filter(model.views ?? [], (other) => other.id !== view.id), view], listOrder),
 })
 
@@ -426,7 +429,7 @@ const submitted = (model: Model, explorer: Explorer): SavedViewsStep => {
 	const name = Str.trim(form.name)
 	if (name === "" || name.length > SAVED_VIEW_NAME_MAX_LENGTH || form._tag === "Submitting")
 		return stay(model)
-	const requestId = model.lastRequestId + 1
+	const requestId = Num.increment(model.lastRequestId)
 	const pending: Model = {
 		...model,
 		lastRequestId: requestId,
@@ -602,7 +605,7 @@ export const savedViewsStep = (
 				onSuccess: () => {
 					const removed: Model = {
 						...model,
-						revision: model.revision + 1,
+						revision: Num.increment(model.revision),
 						views: Arr.filter(model.views ?? [], (view) => view.id !== message.viewId),
 						activeViewId: model.activeViewId === message.viewId ? null : model.activeViewId,
 					}

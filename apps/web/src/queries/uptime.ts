@@ -6,7 +6,7 @@ import { formatWarehouseDateTime } from "@maple/query-client"
 import { getUptimeCheckStats } from "@maple/web-data/warehouse/uptime"
 import { Command, Query } from "effect/ui"
 import { LoadFailure } from "@maple/views/data/load-failure"
-import { Clock, Effect, Schema } from "effect"
+import { Number as Num, Clock, Effect, Schema } from "effect"
 import { CheckStats, UptimeWindow } from "../pages/alerts/uptime-monitor/stats"
 import { RetrieveUptimeMonitor } from "./alerts"
 import { warehouseRead } from "./warehouse"
@@ -30,7 +30,7 @@ export class UptimeCheckStats extends Query.Service<UptimeCheckStats>()("maple/U
 			warehouseRead(
 				getUptimeCheckStats({
 					monitorId,
-					startTime: formatWarehouseDateTime(nowMs - WINDOW_MS[window]),
+					startTime: formatWarehouseDateTime(Num.subtract(nowMs, WINDOW_MS[window])),
 					endTime: formatWarehouseDateTime(nowMs),
 					withPhases,
 				}),

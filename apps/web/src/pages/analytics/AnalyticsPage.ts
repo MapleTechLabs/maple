@@ -12,7 +12,7 @@ import {
 	updateFilterSections,
 	withRemembered,
 } from "@maple/views/kit/filters/FilterSections"
-import { Array as Arr, Duration, Schema, Stream } from "effect"
+import { Number as Num, Array as Arr, Duration, Schema, Stream } from "effect"
 import { AsyncResult } from "effect/reactivity"
 import * as AsyncData from "@maple/views/data/async-data"
 import { toggleFilterValue, toggleTraffic } from "./model/filters"
@@ -359,7 +359,7 @@ export const AnalyticsPageNoDeps = AnalyticsDef.make({
 		TickedLivePoll: ($) => $.run(RefetchAnalytics.make({ slots: ["live"] })),
 		TickedSearchImportPoll: ($) => $.run(RefetchAnalytics.make({ slots: ["searchStatus"] })),
 		ClickedReload: ($) => {
-			const refreshVersion = $.model.refreshVersion + 1
+			const refreshVersion = Num.increment($.model.refreshVersion)
 			return $.evolve({ refreshVersion, isReloading: true })
 				.run(RefreshAnalytics.make({}))
 				.run(CompleteReloadSpin.make({ version: refreshVersion }))

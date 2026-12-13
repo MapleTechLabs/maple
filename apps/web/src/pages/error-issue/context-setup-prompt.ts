@@ -1,4 +1,4 @@
-import { Array as Arr } from "effect"
+import { Number as Num, Array as Arr } from "effect"
 
 // What an error is missing to say which build and which user it hit, and the prompt that has a
 // coding agent add it.
@@ -81,8 +81,8 @@ export const contextSetupPrompt = (serviceName: string, missing: MissingContext)
 		[
 			`Add ${Arr.join(ATTRIBUTE_NAMES(missing), " and ")} to the OpenTelemetry instrumentation of ${service}, so Maple can show ${purposeOf(missing)}.`,
 			"",
-			...Arr.map(steps, (step, index) => `${index + 1}. ${step}`),
-			`${steps.length + 1}. Keep the change small and follow the existing instrumentation setup. Do not add a second SDK or exporter.`,
+			...Arr.map(steps, (step, index) => `${Num.increment(index)}. ${step}`),
+			`${Num.increment(steps.length)}. Keep the change small and follow the existing instrumentation setup. Do not add a second SDK or exporter.`,
 			"",
 			"Afterwards, tell me where you set each attribute and how to check it on a new trace.",
 		],

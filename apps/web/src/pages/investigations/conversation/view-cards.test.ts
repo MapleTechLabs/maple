@@ -1,5 +1,7 @@
 // Effect UI is a public preview: every API is experimental by design here.
 // @effect-diagnostics experimentalApiUsage:off
+import * as DateTime from "effect/DateTime"
+import * as Option from "effect/Option"
 import { effectUiHtml } from "@maple/views/testing/render"
 import { describe, expect, test } from "vitest"
 import { ApprovalCard, asUtcInstant } from "./view-cards"
@@ -29,7 +31,8 @@ describe("approval card arguments", () => {
 	})
 
 	test("a zone-less time is read as the same UTC instant, whatever the browser's zone", () => {
-		const instant = (iso: string) => new Date(asUtcInstant(iso)).getTime()
+		const instant = (iso: string) =>
+			Option.getOrUndefined(DateTime.make(asUtcInstant(iso)))?.epochMilliseconds ?? Number.NaN
 		expect(instant("2026-10-07T14:05:00")).toBe(Date.UTC(2026, 9, 7, 14, 5))
 		expect(instant("2026-10-07T14:05:00+02:00")).toBe(Date.UTC(2026, 9, 7, 12, 5))
 		expect(instant("2026-10-07T14:05:00Z")).toBe(Date.UTC(2026, 9, 7, 14, 5))

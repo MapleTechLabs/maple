@@ -3,7 +3,7 @@ import { assert, describe, it } from "@effect/vitest"
 import { BillingCustomerResolver } from "@maple/backend/services/billing/BillingCustomerResolver"
 import { BillingOrgService } from "@maple/backend/services/billing/BillingOrgService"
 import { PrReviewAnalyticsService } from "@maple/backend/services/pr-review/PrReviewAnalyticsService"
-import { ConfigProvider, Context, Effect, Layer, Schema, Array as Arr } from "effect"
+import { DateTime, ConfigProvider, Context, Effect, Layer, Schema, Array as Arr } from "effect"
 import { FetchHttpClient, HttpRouter, HttpServer } from "effect/http"
 import { HttpApi, HttpApiBuilder } from "effect/http-api"
 import {
@@ -929,7 +929,11 @@ describe("billing writes over HTTP", () => {
 
 		it("answers a second trial click while the trial runs as done, without attaching again", async () => {
 			const { response, attaches } = await attachWith("trial", [
-				{ planId: "trial", status: "active", trialEndsAt: Date.now() + 10 * DAY_MS },
+				{
+					planId: "trial",
+					status: "active",
+					trialEndsAt: DateTime.nowUnsafe().epochMilliseconds + 10 * DAY_MS,
+				},
 			])
 			assert.strictEqual(response.status, 200)
 			assert.deepStrictEqual(response.body, {})
@@ -938,7 +942,13 @@ describe("billing writes over HTTP", () => {
 
 		it("refuses a second trial once the org has had any plan", async () => {
 			const histories = [
-				[{ planId: "trial", status: "expired", trialEndsAt: Date.now() - DAY_MS }],
+				[
+					{
+						planId: "trial",
+						status: "expired",
+						trialEndsAt: DateTime.nowUnsafe().epochMilliseconds - DAY_MS,
+					},
+				],
 				[{ planId: "startup", status: "expired" }],
 			]
 			const outcomes = []
@@ -974,10 +984,18 @@ describe("billing writes over HTTP", () => {
 
 		it("carries the trial's days left onto Startup, bills now once it ended, and gives a first plan the card trial", async () => {
 			const running = await attachWith("startup", [
-				{ planId: "trial", status: "active", trialEndsAt: Date.now() + 8.5 * DAY_MS },
+				{
+					planId: "trial",
+					status: "active",
+					trialEndsAt: DateTime.nowUnsafe().epochMilliseconds + 8.5 * DAY_MS,
+				},
 			])
 			const ended = await attachWith("startup", [
-				{ planId: "trial", status: "expired", trialEndsAt: Date.now() - DAY_MS },
+				{
+					planId: "trial",
+					status: "expired",
+					trialEndsAt: DateTime.nowUnsafe().epochMilliseconds - DAY_MS,
+				},
 			])
 			const neverTrialed = await attachWith("startup", [])
 			// A plan held before gets no second trial. A no-card trial Autumn remembers with its row
@@ -1002,7 +1020,11 @@ describe("billing writes over HTTP", () => {
 
 		it("attaches an add-on without reading the customer for trial terms", async () => {
 			const { response, attaches, customerReads } = await attachWith("bringyourowncloud", [
-				{ planId: "trial", status: "active", trialEndsAt: Date.now() + 8.5 * DAY_MS },
+				{
+					planId: "trial",
+					status: "active",
+					trialEndsAt: DateTime.nowUnsafe().epochMilliseconds + 8.5 * DAY_MS,
+				},
 			])
 			assert.strictEqual(response.status, 200)
 			assert.strictEqual(customerReads, 0)

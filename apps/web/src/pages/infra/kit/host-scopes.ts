@@ -1,5 +1,6 @@
 // The hosts fleet's scope rules, framework-free.
 
+import * as Num from "effect/Number"
 import type { ListHostsResponse } from "@maple/domain/http"
 import { deriveHostStatus, severityLevel } from "./format"
 
@@ -15,7 +16,7 @@ export const HOST_LIST_LIMIT = 1000
 
 /** A host's worst utilization across CPU, memory and disk, 0..1. */
 export function hostPeak(host: HostRow): number {
-	return Math.max(host.cpuPct, host.memoryPct, host.diskPct)
+	return Num.ReducerMax.combineAll([host.cpuPct, host.memoryPct, host.diskPct])
 }
 
 export function hostInScope(host: HostRow, scope: HostScope, reference: string): boolean {
@@ -29,9 +30,9 @@ export function countHostScopes(hosts: ReadonlyArray<HostRow>, reference: string
 	let elevated = 0
 	let stale = 0
 	for (const host of hosts) {
-		if (hostInScope(host, "saturated", reference)) saturated++
-		else if (hostInScope(host, "elevated", reference)) elevated++
-		if (hostInScope(host, "stale", reference)) stale++
+		if (hostInScope(host, "saturated", reference)) saturated = Num.increment(saturated)
+		else if (hostInScope(host, "elevated", reference)) elevated = Num.increment(elevated)
+		if (hostInScope(host, "stale", reference)) stale = Num.increment(stale)
 	}
 	return { total: hosts.length, saturated, elevated, stale }
 }

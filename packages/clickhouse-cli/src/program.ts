@@ -1,5 +1,16 @@
 import { clickHouseProjectRevision, clickHouseSchemaVersion } from "@maple/domain/clickhouse"
-import { Array as Arr, Cause, Config, Effect, Exit, Option, Predicate, Record, String as Str } from "effect"
+import {
+	Number as Num,
+	Array as Arr,
+	Cause,
+	Config,
+	Effect,
+	Exit,
+	Option,
+	Predicate,
+	Record,
+	String as Str,
+} from "effect"
 import type { HttpClient } from "effect/http"
 import {
 	applyMigrations,
@@ -197,9 +208,13 @@ const parseFlags = (args: ReadonlyArray<string>): Flags => {
 			if (Option.isSome(eq))
 				return {
 					...state,
-					flags: Record.set(state.flags, Str.slice(2, eq.value)(arg), Str.slice(eq.value + 1)(arg)),
+					flags: Record.set(
+						state.flags,
+						Str.slice(2, eq.value)(arg),
+						Str.slice(Num.increment(eq.value))(arg),
+					),
 				}
-			const next = args[index + 1]
+			const next = args[Num.increment(index)]
 			const name = Str.slice(2)(arg)
 			return next !== undefined && !Str.startsWith("--")(next)
 				? { flags: Record.set(state.flags, name, next), consumed: true }

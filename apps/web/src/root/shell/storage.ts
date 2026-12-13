@@ -3,7 +3,7 @@
  * read once before the first render (`readShellFlags`) and written back as plain Effects.
  */
 import { readLocalStorage, writeLocalStorage } from "@maple/ui/lib/local-storage"
-import { Array as Arr, Effect, Option, Record as Rec, Schema, String as Str } from "effect"
+import { Number as Num, Array as Arr, Effect, Option, Record as Rec, Schema, String as Str } from "effect"
 import { readDashboardFavorites } from "./favorites"
 import { NavSurface } from "./nav"
 import { detectPlatform, Platform } from "./shortcuts"
@@ -186,7 +186,7 @@ export const saveNoSchedules = (orgId: string, checkedAtMs: number | null) => {
 /** `SidebarProvider.setOpen`: the `sidebar_state` cookie (7 days), which `readShellFlags` reads at boot. */
 export const saveSidebarState = (isOpen: boolean) =>
 	Effect.sync(() => {
-		document.cookie = `sidebar_state=${String(isOpen)}; path=/; max-age=${60 * 60 * 24 * 7}`
+		document.cookie = `sidebar_state=${String(isOpen)}; path=/; max-age=${Num.multiply(Num.multiply(Num.multiply(60, 60), 24), 7)}`
 	})
 
 export const dismissQuotaBanner = Effect.ignore(

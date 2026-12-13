@@ -24,7 +24,7 @@ import { HStack, VStack } from "@maple/views/kit/Stack"
 import { Timestamp } from "@maple/views/kit/Timestamp"
 import { Typography } from "@maple/views/kit/Typography"
 import { vstackClass } from "@maple/views/kit/stack.helpers"
-import { Effect, Schema, String as Str } from "effect"
+import { DateTime, Number as Num, Effect, Schema, String as Str } from "effect"
 import { updateSettings } from "./api"
 import { MapleSecurityAuditClient } from "../../../platform/api-clients"
 import { formatUsd } from "./format"
@@ -152,7 +152,7 @@ const MonthDay = (h: H, epochMs: number) =>
 	Timestamp(h, {
 		value: epochMs,
 		timeZone: "UTC",
-		label: new Date(epochMs).toLocaleDateString("en-US", {
+		label: DateTime.toDateUtc(DateTime.makeUnsafe(epochMs)).toLocaleDateString("en-US", {
 			month: "short",
 			day: "numeric",
 			timeZone: "UTC",
@@ -165,7 +165,7 @@ const Usage = (h: H, model: SpendSettingsModel, current: SecurityAuditSettings) 
 	return [
 		VStack(h, { gap: "1.5", className: "w-full pt-1" }).children(
 			Meter(h, {
-				value: Math.min(current.spentUsd, limit),
+				value: Num.ReducerMin.combine(current.spentUsd, limit),
 				max: limit,
 				tone: current.spentUsd >= limit ? "warn" : undefined,
 				label: `${formatUsd(current.spentUsd)} of ${formatUsd(limit)} spent this month`,

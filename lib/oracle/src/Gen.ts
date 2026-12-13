@@ -1,5 +1,5 @@
 /** Shared Effect arbitraries. This entry point also works outside a Vitest worker. */
-import { Arbitrary, Array as Arr, Number as Num, Option, Record as Rec, Schema } from "effect"
+import { BigInt as Big, Arbitrary, Array as Arr, Number as Num, Option, Record as Rec, Schema } from "effect"
 import type { Arbitrary as Arb } from "effect/Arbitrary"
 
 export { all, Constant, filter, flatMap, map, schema, type Arbitrary } from "effect/Arbitrary"
@@ -14,10 +14,10 @@ export const number = Arbitrary.schema(Schema.Number)
 export const finite = Arbitrary.schema(Schema.Finite)
 export const bigint = Arbitrary.schema(Schema.BigInt)
 export const int64 = Arbitrary.schema(
-	Schema.BigInt.check(Schema.isBetweenBigInt({ minimum: -(2n ** 63n), maximum: 2n ** 63n - 1n })),
+	Schema.BigInt.check(Schema.isBetweenBigInt({ minimum: -(2n ** 63n), maximum: Big.decrement(2n ** 63n) })),
 )
 export const unsigned63 = Arbitrary.schema(
-	Schema.BigInt.check(Schema.isBetweenBigInt({ minimum: 0n, maximum: 2n ** 63n - 1n })),
+	Schema.BigInt.check(Schema.isBetweenBigInt({ minimum: 0n, maximum: Big.decrement(2n ** 63n) })),
 )
 export const between = (minimum: number, maximum: number, options?: { readonly excludeMax: boolean }) =>
 	Arbitrary.schema(
@@ -29,7 +29,9 @@ export const date = (minimum: Date, maximum: Date) =>
 /** Pick an element, shrinking toward the first. */
 export const pick = <const A>(values: readonly A[]): Arb<A> => {
 	if (values.length === 0) throw new RangeError("Gen.pick requires at least one choice")
-	return Arbitrary.map(int(0, values.length - 1), (index) => Option.getOrThrow(Arr.get(values, index)))
+	return Arbitrary.map(int(0, Num.decrement(values.length)), (index) =>
+		Option.getOrThrow(Arr.get(values, index)),
+	)
 }
 
 type Value<G> = G extends Arb<infer A> ? A : never
@@ -78,7 +80,7 @@ export const optional = <A>(item: Arb<A>) => oneOf(Arbitrary.Constant(undefined)
 /** Build nested values bottom-up. Sharing the previous level keeps construction linear in depth. */
 export const recursive = <A>(leaf: Arb<A>, depth: number, branch: (child: Arb<A>) => Arb<A>) => {
 	let result = leaf
-	for (let i = 0; i < depth; i++) result = branch(result)
+	for (let i = 0; i < depth; i = Num.increment(i)) result = branch(result)
 	return result
 }
 
@@ -189,9 +191,7 @@ export const webPath = Arbitrary.map(
 export const webUrl = Arbitrary.map(
 	Arbitrary.all([webPath, optional(text()), optional(text())]),
 	([url, query, hash]) =>
-		url +
-		(query === undefined ? "" : `?q=${encodeURIComponent(query)}`) +
-		(hash === undefined ? "" : `#${encodeURIComponent(hash)}`),
+		`${url}${query === undefined ? "" : `?q=${encodeURIComponent(query)}`}${hash === undefined ? "" : `#${encodeURIComponent(hash)}`}`,
 )
 
 /** Values outside JSON that a browser SDK can receive from untyped JavaScript callers. */

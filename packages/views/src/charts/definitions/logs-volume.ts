@@ -6,7 +6,7 @@ import { formatBucketLabel, formatNumber } from "@maple/ui/lib/format"
 import { barY, defineChart, rect, stack } from "@tanstack/charts"
 import { decorative } from "@tanstack/charts/mark/decorative"
 import { scaleLinear } from "@tanstack/charts-scales/linear"
-import { Option, Array as Arr, String as Str } from "effect"
+import { Number as Num, Option, Array as Arr, String as Str } from "effect"
 import { ChartTooltip, type ChartSpec } from "../chart-spec"
 import type { BuiltChart } from "./built-chart"
 import { cursorTooltip } from "./plot-constants"
@@ -33,7 +33,7 @@ const DIMMED_FILL_OPACITY = 0.38
 /** A window with few buckets keeps columns, not slabs. */
 const MAX_BAR_THICKNESS = 24
 
-const DAY_MS = 24 * 60 * 60 * 1000
+const DAY_MS = Num.multiply(Num.multiply(Num.multiply(24, 60), 60), 1000)
 
 const numberOrNull = (value: unknown): number | null => (typeof value === "number" ? value : null)
 
@@ -42,7 +42,10 @@ const numberOrNull = (value: unknown): number | null => (typeof value === "numbe
  * midnight tick names the day ("9 PM, Nov 30, 3 AM"); the tooltip heading keeps the full date.
  */
 export const volumeTickLabel = (axisContext: TimeseriesAxisContext & { readonly locale?: string }) => {
-	const clockContext = { ...axisContext, rangeMs: Math.min(axisContext.rangeMs, DAY_MS - 1) }
+	const clockContext = {
+		...axisContext,
+		rangeMs: Num.ReducerMin.combine(axisContext.rangeMs, Num.decrement(DAY_MS)),
+	}
 	return (value: Date): string => {
 		const iso = value.toISOString()
 		const dated = formatBucketLabel(iso, axisContext, "tick")
@@ -162,7 +165,7 @@ export const buildLogsVolume = (spec: VolumeSpec): BuiltChart<SeverityCell, Date
 				}))
 				// One severity is its own total.
 				if (counts.length < 2) return ChartTooltip.Bucket({ heading, rows })
-				const total = formatNumber(Arr.reduce(counts, 0, (sum, count) => sum + count.value))
+				const total = formatNumber(Arr.reduce(counts, 0, (sum, count) => Num.sum(sum, count.value)))
 				return ChartTooltip.Bucket({ heading, rows, total })
 			}),
 	}

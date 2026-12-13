@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto"
 import { afterEach, assert, describe, it } from "@effect/vitest"
-import { Array as Arr, Clock, Effect, Layer, Schema } from "effect"
+import { DateTime, Array as Arr, Clock, Effect, Layer, Schema } from "effect"
 import { ErrorIssueId, OrgId, UserId } from "@maple/primitives"
 import { ErrorGroupingKeys, ErrorIssueFingerprints, ErrorIssues } from "@maple/db/tables"
 import type { SymbolicatedStack } from "@maple/domain/errors/js-stack"
@@ -196,7 +196,7 @@ describe("ErrorGroupingService.similarIssues", () => {
 
 describe("ErrorGroupingService.explainIssue", () => {
 	it.effect("names the rule behind each fingerprint the issue owns", () => {
-		const timestamp = formatWarehouseDateTime(Date.now() - 60_000)
+		const timestamp = formatWarehouseDateTime(DateTime.nowUnsafe().epochMilliseconds - 60_000)
 		const sample = (fingerprintHash: string, chunk: string) => ({
 			fingerprintHash,
 			serviceName: "checkout-api",
@@ -277,7 +277,9 @@ describe("ErrorGroupingService.explainIssue", () => {
 							fingerprintHash: "3001",
 							serviceName: "checkout-api",
 							serviceVersion: "",
-							timestamp: formatWarehouseDateTime(Date.now() - 60_000),
+							timestamp: formatWarehouseDateTime(
+								DateTime.nowUnsafe().epochMilliseconds - 60_000,
+							),
 							traceId: "",
 							spanId: "",
 							exceptionType: "PaymentDeclined",
@@ -292,7 +294,7 @@ describe("ErrorGroupingService.explainIssue", () => {
 	})
 
 	it.effect("shows mapped frames only when they produced the stored key", () => {
-		const timestamp = formatWarehouseDateTime(Date.now() - 60_000)
+		const timestamp = formatWarehouseDateTime(DateTime.nowUnsafe().epochMilliseconds - 60_000)
 		const raw = "TypeError: boom\n    at a (https://app.example/assets/x-1.js:1:1)"
 		const sampleRow = {
 			fingerprintHash: "2001",

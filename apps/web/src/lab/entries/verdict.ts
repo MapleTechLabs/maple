@@ -2,7 +2,7 @@
 // @effect-diagnostics experimentalApiUsage:off
 import { UiSchema } from "effect/ui"
 import { Html as EffectHtml } from "effect/ui/html"
-import { Array as Arr, Schema } from "effect"
+import { DateTime, Array as Arr, Schema } from "effect"
 import { DashboardPage } from "../../kit/DashboardPage"
 import { VerdictCard } from "../../pages/investigations/detail/view-verdict"
 import { AppRoute } from "../../route"
@@ -51,5 +51,8 @@ export const lab = nativeShellLab("Verdict", {
 	route: AppRoute.NotFound({ path: "/lab/verdict" }),
 	orgId: "org_lab_verdict",
 	stateBar: false,
-	page: () => labShellPage("LabVerdict", Verdicts, { nowMs: Date.now() }, [{ label: "Verdict Lab" }]),
+	page: () =>
+		labShellPage("LabVerdict", Verdicts, { nowMs: DateTime.nowUnsafe().epochMilliseconds }, [
+			{ label: "Verdict Lab" },
+		]),
 })

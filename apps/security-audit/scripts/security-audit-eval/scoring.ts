@@ -3,7 +3,7 @@
  * I/O. Verdicts come from explicit human grades; location overlap only suggests what to grade.
  */
 import { Findings } from "@maple/security-audit"
-import { Option, Schema, Array as Arr, String as Str } from "effect"
+import { Number as Num, Option, Schema, Array as Arr, String as Str } from "effect"
 
 export const Language = Schema.Literals(["typescript", "javascript", "python", "go", "rust", "java"])
 export type Language = typeof Language.Type
@@ -189,12 +189,12 @@ export const usageOf = (events: ReadonlyArray<EventLine>) =>
 		Arr.filter(events, (event) => event._tag === "Agent"),
 		ZERO_USAGE,
 		(acc, event) => ({
-			agentsOk: acc.agentsOk + (event.outcome === "ok" ? 1 : 0),
-			agentsDiscarded: acc.agentsDiscarded + (event.outcome === "discarded" ? 1 : 0),
-			agentsFailed: acc.agentsFailed + (event.outcome === "failed" ? 1 : 0),
-			inputTokens: acc.inputTokens + (event.usage?.inputTokens ?? 0),
-			outputTokens: acc.outputTokens + (event.usage?.outputTokens ?? 0),
-			costUsd: acc.costUsd + (event.usage?.costUsd ?? 0),
+			agentsOk: Num.sum(acc.agentsOk, event.outcome === "ok" ? 1 : 0),
+			agentsDiscarded: Num.sum(acc.agentsDiscarded, event.outcome === "discarded" ? 1 : 0),
+			agentsFailed: Num.sum(acc.agentsFailed, event.outcome === "failed" ? 1 : 0),
+			inputTokens: Num.sum(acc.inputTokens, event.usage?.inputTokens ?? 0),
+			outputTokens: Num.sum(acc.outputTokens, event.usage?.outputTokens ?? 0),
+			costUsd: Num.sum(acc.costUsd, event.usage?.costUsd ?? 0),
 		}),
 	)
 
@@ -209,7 +209,7 @@ export const metricsOf = (input: {
 		Arr.filter(input.findings, (f) => f.verdict === verdict).length
 	return {
 		status: input.status,
-		invocations: usage.agentsOk + usage.agentsDiscarded + usage.agentsFailed,
+		invocations: Num.sum(Num.sum(usage.agentsOk, usage.agentsDiscarded), usage.agentsFailed),
 		...usage,
 		wallClockSeconds: input.wallClockSeconds,
 		confirmed: count("confirmed"),
@@ -256,7 +256,7 @@ export const locationMatches = (
 				files: Arr.filter(filesOf(finding), (file) => touched.has(file)),
 			})),
 			(match) => match.files.length > 0,
-		).sort((a, b) => b.files.length - a.files.length)
+		).sort((a, b) => Num.subtract(b.files.length, a.files.length))
 	})
 
 export type ScoredVerdict = BugVerdict | "unscored"
@@ -324,7 +324,7 @@ export const scoreRun = (result: CaseResult, findings: ReadonlyArray<Finding>, g
 			plausible: 0,
 			"false-positive": 0,
 		},
-		(acc, check) => ({ ...acc, [check.class]: acc[check.class] + 1 }),
+		(acc, check) => ({ ...acc, [check.class]: Num.increment(acc[check.class]) }),
 	)
 	return {
 		key: result.key,
@@ -389,8 +389,9 @@ export const aggregate = (
 		([group, members]) => {
 			const bugs = Arr.flatMap(members, (m) => m.bugs)
 			const n = (verdict: ScoredVerdict) => Arr.filter(bugs, (b) => b.verdict === verdict).length
-			const sum = (f: (m: ScoredRun) => number) => Arr.reduce(members, 0, (acc, m) => acc + f(m))
-			const graded = bugs.length - n("unscored")
+			const sum = (f: (m: ScoredRun) => number) =>
+				Arr.reduce(members, 0, (acc, m) => Num.sum(acc, f(m)))
+			const graded = Num.subtract(bugs.length, n("unscored"))
 			return {
 				group,
 				runs: members.length,
@@ -400,7 +401,10 @@ export const aggregate = (
 				miss: n("miss"),
 				wrongLocation: n("wrong-location"),
 				unscored: n("unscored"),
-				hitRate: graded === 0 ? null : (n("hit-confirmed") + n("hit-needs-validation")) / graded,
+				hitRate:
+					graded === 0
+						? null
+						: Num.divideUnsafe(Num.sum(n("hit-confirmed"), n("hit-needs-validation")), graded),
 				unrelated: sum((m) => m.unrelated),
 				spotReal: sum((m) => m.spotChecks.real),
 				spotPlausible: sum((m) => m.spotChecks.plausible),
@@ -423,16 +427,19 @@ export const estimateCost = (
 	previous: ReadonlyArray<RunMetrics>,
 	fallbackPerInvocation: number,
 ): number => {
-	const invocations = Arr.reduce(previous, 0, (acc, m) => acc + m.invocations)
-	const cost = Arr.reduce(previous, 0, (acc, m) => acc + m.costUsd)
-	return budget * (invocations === 0 ? fallbackPerInvocation : cost / invocations)
+	const invocations = Arr.reduce(previous, 0, (acc, m) => Num.sum(acc, m.invocations))
+	const cost = Arr.reduce(previous, 0, (acc, m) => Num.sum(acc, m.costUsd))
+	return Num.multiply(
+		budget,
+		invocations === 0 ? fallbackPerInvocation : Num.divideUnsafe(cost, invocations),
+	)
 }
 
 /** Whether another run fits under the cap, given what was spent and what it should cost. */
 export const fitsCap = (spentUsd: number, estimateUsd: number, capUsd: number) =>
-	spentUsd + estimateUsd <= capUsd
+	Num.sum(spentUsd, estimateUsd) <= capUsd
 
-const pct = (value: number | null) => (value === null ? "-" : `${Math.round(value * 100)}%`)
+const pct = (value: number | null) => (value === null ? "-" : `${Num.round(Num.multiply(value, 100), 0)}%`)
 const usd = (value: number) => `$${value.toFixed(2)}`
 
 export const renderTable = (rows: ReadonlyArray<AggregateRow>) =>
@@ -464,7 +471,7 @@ export const renderRuns = (runs: ReadonlyArray<ScoredRun>) =>
 								`${b.reference}: ${b.verdict}${b.missReason === undefined ? "" : ` (${b.missReason})`}`,
 						),
 						"; ",
-					)} | ${r.unrelated} | ${r.metrics.invocations} | ${Math.round(r.metrics.wallClockSeconds / 60)}m | ${r.metrics.inputTokens}/${r.metrics.outputTokens} | ${usd(r.metrics.costUsd)} | ${r.metrics.confirmed}/${r.metrics.needsValidation}/${r.metrics.rejected} | ${r.metrics.needsValidationExecutionOnly} | ${r.metrics.status} |`,
+					)} | ${r.unrelated} | ${r.metrics.invocations} | ${Num.round(Num.divideUnsafe(r.metrics.wallClockSeconds, 60), 0)}m | ${r.metrics.inputTokens}/${r.metrics.outputTokens} | ${usd(r.metrics.costUsd)} | ${r.metrics.confirmed}/${r.metrics.needsValidation}/${r.metrics.rejected} | ${r.metrics.needsValidationExecutionOnly} | ${r.metrics.status} |`,
 			),
 		],
 		"\n",

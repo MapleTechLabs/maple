@@ -1,4 +1,4 @@
-import { Array as Arr, Option } from "effect"
+import { Number as Num, Array as Arr, Option } from "effect"
 /**
  * Just enough DER and X.509 to verify an App Attest chain: TLV walking, OIDs, times, SPKI,
  * extensions, and ECDSA signature conversion. Every reader returns `undefined` on malformed
@@ -28,19 +28,20 @@ export const TAG = {
 
 export const readTlv = (bytes: Uint8Array, offset: number): Tlv | undefined => {
 	const tag = bytes[offset]
-	const first = bytes[offset + 1]
+	const first = bytes[Num.increment(offset)]
 	if (tag === undefined || first === undefined) return undefined
 	if (first < 0x80) {
-		const end = offset + 2 + first
-		return end <= bytes.length ? { tag, start: offset, valueStart: offset + 2, end } : undefined
+		const end = Num.sum(Num.sum(offset, 2), first)
+		return end <= bytes.length ? { tag, start: offset, valueStart: Num.sum(offset, 2), end } : undefined
 	}
 	const lengthBytes = first & 0x7f
-	if (lengthBytes === 0 || lengthBytes > 4 || offset + 2 + lengthBytes > bytes.length) return undefined
+	if (lengthBytes === 0 || lengthBytes > 4 || Num.sum(Num.sum(offset, 2), lengthBytes) > bytes.length)
+		return undefined
 	const length = bytes
-		.subarray(offset + 2, offset + 2 + lengthBytes)
-		.reduce((acc, byte) => acc * 256 + byte, 0)
-	const valueStart = offset + 2 + lengthBytes
-	const end = valueStart + length
+		.subarray(Num.sum(offset, 2), Num.sum(Num.sum(offset, 2), lengthBytes))
+		.reduce((acc, byte) => Num.sum(Num.multiply(acc, 256), byte), 0)
+	const valueStart = Num.sum(Num.sum(offset, 2), lengthBytes)
+	const end = Num.sum(valueStart, length)
 	return end <= bytes.length ? { tag, start: offset, valueStart, end } : undefined
 }
 
@@ -66,7 +67,7 @@ export const raw = (bytes: Uint8Array, tlv: Tlv): Uint8Array => bytes.subarray(t
 const decodeArcs = (body: Uint8Array): ReadonlyArray<number> =>
 	body.reduce<{ arcs: ReadonlyArray<number>; pending: number }>(
 		(state, byte) => {
-			const pending = state.pending * 128 + (byte & 0x7f)
+			const pending = Num.sum(Num.multiply(state.pending, 128), byte & 0x7f)
 			return (byte & 0x80) !== 0
 				? { arcs: state.arcs, pending }
 				: { arcs: [...state.arcs, pending], pending: 0 }
@@ -78,9 +79,9 @@ export const decodeOid = (bytes: Uint8Array, tlv: Tlv): string | undefined => {
 	if (tlv.tag !== TAG.oid || tlv.end === tlv.valueStart) return undefined
 	const [head, ...rest] = decodeArcs(value(bytes, tlv))
 	if (head === undefined) return undefined
-	const first = head < 80 ? Math.floor(head / 40) : 2
+	const first = head < 80 ? Math.floor(Num.divideUnsafe(head, 40)) : 2
 	return Arr.join(
-		Arr.map([first, head - first * 40, ...rest], (arc) => `${arc}`),
+		Arr.map([first, Num.subtract(head, Num.multiply(first, 40)), ...rest], (arc) => `${arc}`),
 		".",
 	)
 }
@@ -103,8 +104,8 @@ export const decodeTime = (bytes: Uint8Array, tlv: Tlv): number | undefined => {
 		return undefined
 	}
 	// RFC 5280 4.1.2.5.1: two-digit years 50-99 are 19xx, 00-49 are 20xx.
-	const fullYear = tlv.tag === TAG.utcTime ? (year >= 50 ? 1900 + year : 2000 + year) : year
-	return Date.UTC(fullYear, month - 1, day, hour, minute, second)
+	const fullYear = tlv.tag === TAG.utcTime ? (year >= 50 ? Num.sum(1900, year) : Num.sum(2000, year)) : year
+	return Date.UTC(fullYear, Num.decrement(month), day, hour, minute, second)
 }
 
 export interface Certificate {
@@ -127,13 +128,13 @@ export interface Certificate {
 
 const bitStringBytes = (bytes: Uint8Array, tlv: Tlv): Uint8Array | undefined =>
 	tlv.tag === TAG.bitString && bytes[tlv.valueStart] === 0
-		? bytes.subarray(tlv.valueStart + 1, tlv.end)
+		? bytes.subarray(Num.increment(tlv.valueStart), tlv.end)
 		: undefined
 
 const parseExtension = (der: Uint8Array, entry: Tlv): readonly [string, Uint8Array] | undefined => {
 	const parts = children(der, entry) ?? []
 	const oid = parts[0] === undefined ? undefined : decodeOid(der, parts[0])
-	const octets = parts[parts.length - 1]
+	const octets = parts[Num.decrement(parts.length)]
 	return oid === undefined || octets?.tag !== TAG.octetString ? undefined : [oid, value(der, octets)]
 }
 
@@ -213,7 +214,7 @@ const leftPad = (bytes: Uint8Array, size: number): Uint8Array | undefined => {
 	const trimmed = bytes.subarray(firstNonZero === -1 ? bytes.length : firstNonZero)
 	if (trimmed.length > size) return undefined
 	const out = new Uint8Array(size)
-	out.set(trimmed, size - trimmed.length)
+	out.set(trimmed, Num.subtract(size, trimmed.length))
 	return out
 }
 
@@ -226,7 +227,7 @@ export const ecdsaDerToRaw = (der: Uint8Array, size: number): Uint8Array | undef
 	const rawR = leftPad(value(der, r), size)
 	const rawS = leftPad(value(der, s), size)
 	if (rawR === undefined || rawS === undefined) return undefined
-	const out = new Uint8Array(size * 2)
+	const out = new Uint8Array(Num.multiply(size, 2))
 	out.set(rawR, 0)
 	out.set(rawS, size)
 	return out

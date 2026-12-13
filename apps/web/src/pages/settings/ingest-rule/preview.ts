@@ -10,7 +10,7 @@ import {
 	type RuleRecord,
 	spanSampleToRecord,
 } from "@maple/ingest-rules"
-import { Schema, Array as Arr, String as Str, Struct } from "effect"
+import { DateTime, BigInt as Big, Number as Num, Schema, Array as Arr, String as Str, Struct } from "effect"
 
 const encodeAttrJson = Schema.encodeSync(
 	Schema.fromJsonString(Schema.Unknown, {
@@ -150,7 +150,14 @@ const parsedFields = (before: RuleRecord, after: RuleRecord): ReadonlyArray<Pars
 		? [{ key: "severity", value: `${after.severityText ?? ""} (${after.severityNumber ?? 0})` }]
 		: []),
 	...(after.timeUnixNano !== undefined && after.timeUnixNano !== before.timeUnixNano
-		? [{ key: "timestamp", value: new Date(Number(after.timeUnixNano / 1_000_000n)).toISOString() }]
+		? [
+				{
+					key: "timestamp",
+					value: DateTime.formatIso(
+						DateTime.makeUnsafe(Number(Big.divideUnsafe(after.timeUnixNano, 1_000_000n))),
+					),
+				},
+			]
 		: []),
 ]
 
@@ -160,7 +167,9 @@ export const runPreview = (spec: IngestRuleSpec, records: ReadonlyArray<RuleReco
 	const rows = Arr.flatMap(records, (record, index): ReadonlyArray<PreviewRow> => {
 		// Records without a trace id sample at random in the gateway; a fixed draw per row keeps
 		// the preview's counts steady between renders.
-		const outcome = applyRules(compiled, record, () => (((index * 0.618_033_988_75) % 1) + 1) % 1)
+		const outcome = applyRules(compiled, record, () =>
+			Num.remainder(Num.increment(Num.remainder(Num.multiply(index, 0.618_033_988_75), 1)), 1),
+		)
 		if (outcome._tag === "dropped") return [{ _tag: "dropped", record }]
 		if (spec.action._tag === "parse")
 			return outcome.matched.length === 0
@@ -195,10 +204,10 @@ export type Segment = { readonly isReplacement: boolean; readonly text: string }
 
 export const segmentsOf = (value: string): ReadonlyArray<Segment> => {
 	const matches = [...Str.matchAll(REPLACEMENT)(value)]
-	const ends = Arr.map(matches, (match) => (match.index ?? 0) + match[0].length)
+	const ends = Arr.map(matches, (match) => Num.sum(match.index ?? 0, match[0].length))
 	const segments = Arr.flatMap(matches, (match, index) => {
 		const start = match.index ?? 0
-		const previousEnd = index === 0 ? 0 : (ends[index - 1] ?? 0)
+		const previousEnd = index === 0 ? 0 : (ends[Num.decrement(index)] ?? 0)
 		return [
 			{ isReplacement: false, text: Str.slice(previousEnd, start)(value) },
 			{ isReplacement: true, text: match[0] },

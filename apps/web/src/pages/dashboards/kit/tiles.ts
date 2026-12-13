@@ -6,7 +6,7 @@ import { EMPTY_VALUE, formatValueByUnit } from "@maple/ui/lib/format"
 import { shortId } from "@maple/ui/lib/ids"
 import { cn } from "@maple/ui/lib/utils"
 import { dataSourceTransform, type SharedWidgetDisplayV3 } from "@maple/widgets/dashboard"
-import { Formatter, Array as Arr, Record as Rec, String as Str, Option } from "effect"
+import { Number as Num, Formatter, Array as Arr, Record as Rec, String as Str, Option } from "effect"
 import type * as Chart from "@maple/views/charts/chart"
 import type { ChartRuntime } from "@maple/views/charts/chart-runtime"
 import type { VariableValues } from "@maple/query-client"
@@ -129,7 +129,7 @@ const COLUMN_VISIBILITY = [
 ]
 
 const columnVisibilityClass = (index: number): string =>
-	COLUMN_VISIBILITY[Math.min(index, COLUMN_VISIBILITY.length - 1)] ?? ""
+	COLUMN_VISIBILITY[Num.ReducerMin.combine(index, Num.decrement(COLUMN_VISIBILITY.length))] ?? ""
 
 /** A widget's decoded display column: an unset key may be undefined. */
 type Column = Readonly<{
@@ -276,7 +276,10 @@ const resolveFieldPath = (row: Row, path: string): unknown => {
 		{
 			onNone: () => nested(row, Str.split(".")(path)),
 			onSome: (mapField) =>
-				property(nested(row, Str.split(".")(mapField)), Str.slice(mapField.length + 1)(path)),
+				property(
+					nested(row, Str.split(".")(mapField)),
+					Str.slice(Num.increment(mapField.length))(path),
+				),
 		},
 	)
 }

@@ -14,7 +14,7 @@ import {
 import * as PG from "@maple-dev/effect-orm/postgres"
 import { AlertDeliveryEvents, AlertDestinations, type AlertIncidentRow } from "@maple/db/tables"
 import type { MapleDb } from "@maple/db/client"
-import { Array as Arr, Cause, Effect, Metric, Option, Redacted } from "effect"
+import { Number as Num, Array as Arr, Cause, Effect, Metric, Option, Redacted } from "effect"
 import * as AlertingMetrics from "@maple/backend/observability/AlertingMetrics"
 import type { DatabaseApi } from "@maple/backend/platform/DatabaseLive"
 import { makeDbExecute } from "@maple/backend/platform/db-execute"
@@ -289,14 +289,20 @@ export const makeAlertIncidentNotifications = (options: {
 					// Always, not just on resolve: how long an incident has been
 					// open is what the renotify escalation ladder is a function
 					// of, and it is the subtitle of every repeat banner.
-					openForMs: Math.max(0, scheduledAt - incident.firstTriggeredAt),
+					openForMs: Num.ReducerMax.combine(
+						0,
+						Num.subtract(scheduledAt, incident.firstTriggeredAt),
+					),
 					// Read from the incident BEFORE the tick advanced
 					// `lastNotifiedAt` — this is the previous notification, which
 					// is the other end of the interval the ladder measures.
 					previousNotifiedOpenForMs:
 						incident.lastNotifiedAt === null
 							? null
-							: Math.max(0, incident.lastNotifiedAt - incident.firstTriggeredAt),
+							: Num.ReducerMax.combine(
+									0,
+									Num.subtract(incident.lastNotifiedAt, incident.firstTriggeredAt),
+								),
 					resolvedAfterHold,
 					resolutionNote: evaluation.resolutionNote ?? null,
 					linkUrl,

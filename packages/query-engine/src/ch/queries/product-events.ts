@@ -34,6 +34,7 @@ import type {
 	JoinedColumnAccessor,
 } from "@maple-dev/effect-orm/clickhouse"
 import {
+	Number as Num,
 	type DateTime,
 	Order,
 	Result,
@@ -331,7 +332,7 @@ export class ProductEventsFunnelError extends Schema.TaggedError<ProductEventsFu
 
 export const FUNNEL_BREAKDOWN_MAX_GROUPS = FUNNEL_BREAKDOWN_MAX_LIMIT
 /** `product_events` keeps a year, so no conversion can take longer than that. */
-export const FUNNEL_MAX_WINDOW_SECONDS = 366 * 86_400
+export const FUNNEL_MAX_WINDOW_SECONDS = Num.multiply(366, 86_400)
 
 function validate(opts: ProductEventsFunnelOpts): ProductEventsFunnelError | undefined {
 	if (opts.steps.length === 0) {
@@ -353,7 +354,7 @@ function validate(opts: ProductEventsFunnelOpts): ProductEventsFunnelError | und
 	if (Option.isSome(misplacedSession)) {
 		return new ProductEventsFunnelError({
 			reason: "SessionStepNotFirst",
-			message: `a session step is only valid as step 1, found one at step ${misplacedSession.value + 1}`,
+			message: `a session step is only valid as step 1, found one at step ${Num.increment(misplacedSession.value)}`,
 		})
 	}
 	if (
@@ -363,7 +364,7 @@ function validate(opts: ProductEventsFunnelOpts): ProductEventsFunnelError | und
 	) {
 		return new ProductEventsFunnelError({
 			reason: "InvalidWindow",
-			message: `windowSeconds must be a positive number up to ${FUNNEL_MAX_WINDOW_SECONDS} (${FUNNEL_MAX_WINDOW_SECONDS / 86_400} days), got ${String(opts.windowSeconds)}`,
+			message: `windowSeconds must be a positive number up to ${FUNNEL_MAX_WINDOW_SECONDS} (${Num.divideUnsafe(FUNNEL_MAX_WINDOW_SECONDS, 86_400)} days), got ${String(opts.windowSeconds)}`,
 		})
 	}
 	const exclusions = opts.exclusions ?? []
@@ -404,7 +405,8 @@ function validate(opts: ProductEventsFunnelOpts): ProductEventsFunnelError | und
 		const excluded = stepKey(exclusion.step)
 		return Arr.some(
 			opts.steps,
-			(step, index) => index + 1 > after && index + 1 < before && stepKey(step) === excluded,
+			(step, index) =>
+				Num.increment(index) > after && Num.increment(index) < before && stepKey(step) === excluded,
 		)
 	})
 	if (Option.isSome(selfExcluding)) {
@@ -421,8 +423,8 @@ function validate(opts: ProductEventsFunnelOpts): ProductEventsFunnelError | und
 		const { after, before } = exclusionRange(exclusion, opts.steps.length)
 		const excluded = stepKey(exclusion.step)
 		return (
-			before === after + 1 &&
-			Arr.some([opts.steps[after - 1], opts.steps[before - 1]], (step) =>
+			before === Num.increment(after) &&
+			Arr.some([opts.steps[Num.decrement(after)], opts.steps[Num.decrement(before)]], (step) =>
 				step === undefined ? false : stepKey(step) === excluded,
 			)
 		)
@@ -450,7 +452,7 @@ const stepKey = (step: FunnelStep): string => {
 						Rec.toEntries(step.attributeEquals ?? {}),
 						Order.mapInput(Order.String, (entry: readonly [string, string]) => entry[0]),
 					),
-					([key, value]) => keyPart(key) + keyPart(value),
+					([key, value]) => `${keyPart(key)}${keyPart(value)}`,
 				),
 				"",
 			)}`
@@ -625,8 +627,8 @@ export function matchingPersonsSubquery(keyBy: FunnelKeyBy, filters: ProductEven
 		.groupBy("key")
 }
 
-const stepColumn = (index: number) => `s${index + 1}`
-const exclusionColumn = (index: number) => `x${index + 1}`
+const stepColumn = (index: number) => `s${Num.increment(index)}`
+const exclusionColumn = (index: number) => `x${Num.increment(index)}`
 
 /** `{ x1: …, x2: … }`: one projected flag column per exclusion, in order. Empty with none. */
 function exclusionFlags(
@@ -867,7 +869,8 @@ function funnelSource(plan: FunnelPlan) {
 }
 
 /** The conversion window in milliseconds, the unit the walk compares elapsed time in. */
-const windowMs = (opts: ProductEventsFunnelOpts): string => String(Math.round(opts.windowSeconds * 1000))
+const windowMs = (opts: ProductEventsFunnelOpts): string =>
+	String(Num.round(Num.multiply(opts.windowSeconds, 1000), 0))
 
 /** `intDiv(<ord>, 2^20)`: the milliseconds of an order key, without its `Seq`. */
 const millisOf = (ord: string): string => `intDiv(${ord}, ${ORDER_UNITS_PER_MS})`
@@ -910,7 +913,7 @@ function walkQuery(plan: FunnelPlan) {
 	const window = windowMs(opts)
 	const exclusions = opts.exclusions ?? []
 	// Tuple element 1 is `ord`, k + 1 is step k's flag, n + 1 + j is exclusion j's.
-	const exclusionElement = (index: number) => `x.${n + 2 + index}`
+	const exclusionElement = (index: number) => `x.${Num.sum(Num.sum(n, 2), index)}`
 	const flags = Arr.join(
 		[
 			...Arr.map(opts.steps, (_, index) => stepColumn(index)),
@@ -922,7 +925,7 @@ function walkQuery(plan: FunnelPlan) {
 	const tieOrder = Arr.join(
 		[
 			"x.1",
-			...Arr.map(opts.steps, (_, index) => `1 - x.${index + 2}`),
+			...Arr.map(opts.steps, (_, index) => `1 - x.${Num.sum(index, 2)}`),
 			...Arr.map(exclusions, (_, index) => exclusionElement(index)),
 		],
 		", ",
@@ -972,10 +975,10 @@ function walkQuery(plan: FunnelPlan) {
 
 	// Steps 2..N. `Arr.makeBy(0, …)` would still answer one element, hence the drop.
 	const later = Arr.drop(
-		Arr.makeBy(n, (index) => index + 1),
+		Arr.makeBy(n, (index) => Num.increment(index)),
 		1,
 	)
-	const firsts = Arr.makeBy(n, (index) => `f${index + 1}`)
+	const firsts = Arr.makeBy(n, (index) => `f${Num.increment(index)}`)
 	return fromQuery(perPerson, "person_events").select(($) => {
 		const row = {
 			key: $.key,
@@ -988,7 +991,7 @@ function walkQuery(plan: FunnelPlan) {
 					[
 						`b${step}`,
 						CH.untypedExpr(
-							`arrayMap((x, p) -> ${dropping(step, `if(x.${step + 1} = 1 AND p ${live} AND ${millisOf("x.1")} <= ${millisOf("p")} + ${window}, p, toUInt64(0))`)}, evs, arrayPushFront(arrayPopBack(a${step - 1}), toUInt64(0)))`,
+							`arrayMap((x, p) -> ${dropping(step, `if(x.${Num.increment(step)} = 1 AND p ${live} AND ${millisOf("x.1")} <= ${millisOf("p")} + ${window}, p, toUInt64(0))`)}, evs, arrayPushFront(arrayPopBack(a${Num.decrement(step)}), toUInt64(0)))`,
 						),
 					],
 					[`a${step}`, CH.untypedExpr(`arrayFill(v -> v > 0, b${step})`)],
@@ -1019,12 +1022,12 @@ function walkQuery(plan: FunnelPlan) {
 /** `[countIf(level >= 1), …, countIf(level >= N)]` over a levels row set. */
 function stepCounts(stepCount: number): CH.Expr<ReadonlyArray<number>> {
 	const level = CH.dynamicColumn<number>("level")
-	return CH.arrayOf(...Array.from({ length: stepCount }, (_, i) => CH.countIf(level.gte(i + 1))))
+	return CH.arrayOf(...Array.from({ length: stepCount }, (_, i) => CH.countIf(level.gte(Num.increment(i)))))
 }
 
 /** `arrayJoin([1, …, N])` — one output row per step. */
 function stepIndex(stepCount: number): CH.Expr<number> {
-	return CH.arrayJoin(CH.arrayOf(...Array.from({ length: stepCount }, (_, i) => CH.lit(i + 1))))
+	return CH.arrayJoin(CH.arrayOf(...Array.from({ length: stepCount }, (_, i) => CH.lit(Num.increment(i)))))
 }
 
 /**
@@ -1385,9 +1388,9 @@ export function eventDisplayName(
 	return CH.if_(isPageView($).and($.PagePath.neq("")), $.PagePath, $.EventName)
 }
 
-const stepOrderColumn = (index: number) => `o${index + 1}`
+const stepOrderColumn = (index: number) => `o${Num.increment(index)}`
 
-const stepIndexColumn = (index: number) => `i${index + 1}`
+const stepIndexColumn = (index: number) => `i${Num.increment(index)}`
 
 /**
  * `SELECT key, level, o1, …, oN`: per person, the funnel level and the order key of each step's
@@ -1407,12 +1410,12 @@ function chainQuery(plan: FunnelPlan) {
 		level: $.level,
 		...Rec.fromEntries(
 			Arr.flatMap(opts.steps, (_, index) => {
-				const step = index + 1
+				const step = Num.increment(index)
 				const at = stepIndexColumn(index)
 				const found =
 					step === 1
 						? `arrayFirstIndex(x -> x.2 = 1 AND ${millisOf("x.1")} + ${window} >= ${millisOf("reachedAt")}, evs)`
-						: `arrayFirstIndex((x, i) -> x.${step + 1} = 1 AND i > ${stepIndexColumn(index - 1)}, evs, arrayEnumerate(evs))`
+						: `arrayFirstIndex((x, i) -> x.${Num.increment(step)} = 1 AND i > ${stepIndexColumn(Num.decrement(index))}, evs, arrayEnumerate(evs))`
 				return [
 					[at, CH.rawExpr<number>(`if(level >= ${step}, ${found}, 0)`, T.uint32)],
 					[
@@ -1478,10 +1481,10 @@ export function productEventsFunnelTimingQuery(
 	// One quantile per step 2..N of the span since the previous step, or since step 1.
 	const quantileArray = (q: number, since: "previous" | "start"): string =>
 		`[0, ${Arr.join(
-			Array.from({ length: n - 1 }, (_, i) => {
-				const step = i + 2
-				const from = since === "start" ? millis(0) : millis(step - 2)
-				return `ifNotFinite(quantileIf(${q})(toFloat64(${millis(step - 1)} - ${from}), level >= ${step}), 0)`
+			Array.from({ length: Num.decrement(n) }, (_, i) => {
+				const step = Num.sum(i, 2)
+				const from = since === "start" ? millis(0) : millis(Num.subtract(step, 2))
+				return `ifNotFinite(quantileIf(${q})(toFloat64(${millis(Num.decrement(step))} - ${from}), level >= ${step}), 0)`
 			}),
 			", ",
 		)}]`
@@ -1498,7 +1501,9 @@ export function productEventsFunnelTimingQuery(
 	return Result.succeed(
 		fromQuery(totals, "totals")
 			.select(($) => ({
-				step: CH.arrayJoin(CH.arrayOf(...Array.from({ length: n - 1 }, (_, i) => CH.lit(i + 2)))),
+				step: CH.arrayJoin(
+					CH.arrayOf(...Array.from({ length: Num.decrement(n) }, (_, i) => CH.lit(Num.sum(i, 2)))),
+				),
 				p50Ms: CH.arrayElement($.p50s, CH.dynamicColumn<number>("step")),
 				p90Ms: CH.arrayElement($.p90s, CH.dynamicColumn<number>("step")),
 				sinceStartP50Ms: CH.arrayElement($.start50s, CH.dynamicColumn<number>("step")),

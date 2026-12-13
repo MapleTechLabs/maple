@@ -13,7 +13,7 @@ import { TextLinkButton } from "@maple/views/kit/TextLink"
 import { ToggleGroup } from "@maple/views/kit/ToggleGroup"
 import { tooltipTrigger } from "@maple/views/kit/TooltipTrigger"
 import { typographyClass } from "@maple/views/kit/typography.helpers"
-import { Array as Arr, Effect, Option, Queue, Stream, String as Str } from "effect"
+import { Number as Num, Array as Arr, Effect, Option, Queue, Stream, String as Str } from "effect"
 import { MessageResponse } from "../../../kit/MessageResponse"
 import { SessionMessage as Msg, type SessionModel } from "./messages"
 
@@ -56,7 +56,7 @@ export const RENDER_LIMIT_CHARS = 200_000
 
 /** The prefix of `text` a clamped body mounts: 72 lines or 8000 characters, whichever ends first. */
 export const previewOf = (text: string): string => {
-	const limit = Math.min(text.length, PREVIEW_CHARS)
+	const limit = Num.ReducerMin.combine(text.length, PREVIEW_CHARS)
 	const breaks = Str.split("\n")(Str.slice(0, limit)(text))
 	if (breaks.length <= PREVIEW_LINES) return limit === text.length ? text : Str.slice(0, limit)(text)
 	return Arr.join(breaks.slice(0, PREVIEW_LINES), "\n")
@@ -105,7 +105,7 @@ const MeasureClamp = Mount.makeStream("MeasureAgentSessionClamp", {}, (element: 
 		Effect.acquireRelease(
 			Effect.sync(() => {
 				const observer = new ResizeObserver(() =>
-					Queue.offerUnsafe(queue, element.scrollHeight > element.clientHeight + 1),
+					Queue.offerUnsafe(queue, element.scrollHeight > Num.increment(element.clientHeight)),
 				)
 				observer.observe(element)
 				return observer

@@ -3,7 +3,7 @@
 // its views repopulated a day at a time, oldest first, paused between days. Dry run unless
 // `--execute`; runbook in docs/warehouse-rollups.md.
 import { setTimeout as sleep } from "node:timers/promises"
-import { Array as Arr, Schema, String as Str } from "effect"
+import { Number as Num, DateTime, Option, Array as Arr, Schema, String as Str } from "effect"
 
 /** Each rollup's views, the source time column their populate condition filters on, and the source's retention. */
 const ROLLUPS = {
@@ -30,10 +30,10 @@ const DAY_MS = 86_400_000
 const HOUR_MS = 3_600_000
 const POLL_MS = 5_000
 /** How long after an hour ends its source can still receive points stamped in it. */
-const LATE_POINTS_MS = 30 * 60 * 1_000
+const LATE_POINTS_MS = Num.multiply(Num.multiply(30, 60), 1_000)
 /** The deploy hour and the one before it: late points can be stamped in either. */
 const REBUILT_HOURS = 2
-const JOB_TIMEOUT_MS = 60 * 60 * 1_000
+const JOB_TIMEOUT_MS = Num.multiply(Num.multiply(60, 60), 1_000)
 
 const fail = (message: string): never => {
 	console.error(`✗ ${message}`)
@@ -42,20 +42,20 @@ const fail = (message: string): never => {
 
 const arg = (flag: string): string | undefined => {
 	const i = process.argv.indexOf(flag)
-	return i === -1 ? undefined : process.argv[i + 1]
+	return i === -1 ? undefined : process.argv[Num.increment(i)]
 }
 
 const parseInstant = (flag: string, value: string): Date => {
 	// An explicit zone: a bare local time would silently shift every chunk.
 	if (!/(Z|[+-]\d{2}:\d{2})$/.test(value))
 		fail(`${flag} needs an explicit timezone (Z or ±hh:mm): ${value}`)
-	const date = new Date(value)
-	if (Number.isNaN(date.getTime())) fail(`${flag} is not a valid timestamp: ${value}`)
-	return date
+	const date = DateTime.make(value)
+	if (Option.isNone(date)) return fail(`${flag} is not a valid timestamp: ${value}`)
+	return DateTime.toDateUtc(date.value)
 }
 
 const chTime = (ms: number) =>
-	`toDateTime('${Str.slice(0, 19)(Str.replace("T", " ")(new Date(ms).toISOString()))}', 'UTC')`
+	`toDateTime('${Str.slice(0, 19)(Str.replace("T", " ")(DateTime.formatIso(DateTime.makeUnsafe(ms))))}', 'UTC')`
 
 const host = Str.replace(/\/$/, "")(process.env.TINYBIRD_HOST?.trim() || fail("Missing env TINYBIRD_HOST"))
 const token = process.env.TINYBIRD_TOKEN?.trim() || fail("Missing env TINYBIRD_TOKEN")
@@ -100,15 +100,15 @@ const storedRows = async (startMs: number, endMs: number): Promise<number> => {
 }
 
 const waitForJob = async (jobUrl: string, label: string) => {
-	const deadline = Date.now() + JOB_TIMEOUT_MS
-	while (Date.now() < deadline) {
+	const deadline = Num.sum(DateTime.nowUnsafe().epochMilliseconds, JOB_TIMEOUT_MS)
+	while (DateTime.nowUnsafe().epochMilliseconds < deadline) {
 		await sleep(POLL_MS)
 		const { status, error } = await tinybird(JobStatus, jobUrl)
 		if (status === "done") return
 		if (status !== "waiting" && status !== "working")
 			fail(`${label} ended "${status}"${error ? `: ${error}` : ""}`)
 	}
-	fail(`${label} still running after ${JOB_TIMEOUT_MS / 60_000} min`)
+	fail(`${label} still running after ${Num.divideUnsafe(JOB_TIMEOUT_MS, 60_000)} min`)
 }
 
 /** Repopulates one view over [startMs, endMs) of its source, appending to the target. */
@@ -137,15 +137,23 @@ const until = parseInstant(
 	arg("--until") ?? fail("Missing --until <iso> (when the views went live)"),
 )
 const untilMs = until.getTime()
-const fromMs =
+const fromMs = Num.multiply(
 	Math.floor(
-		parseInstant(
-			"--from",
-			arg("--from") ?? new Date(untilMs - sourceDays * DAY_MS).toISOString(),
-		).getTime() / DAY_MS,
-	) * DAY_MS
+		Num.divideUnsafe(
+			parseInstant(
+				"--from",
+				arg("--from") ??
+					DateTime.formatIso(
+						DateTime.makeUnsafe(Num.subtract(untilMs, Num.multiply(sourceDays, DAY_MS))),
+					),
+			).getTime(),
+			DAY_MS,
+		),
+	),
+	DAY_MS,
+)
 if (fromMs >= untilMs) fail("--from must be before --until")
-const pauseMs = Number(arg("--pause-seconds") ?? "60") * 1000
+const pauseMs = Num.multiply(Number(arg("--pause-seconds") ?? "60"), 1000)
 if (!Number.isFinite(pauseMs) || pauseMs < 0) fail("--pause-seconds must be a non-negative number")
 const execute = process.argv.includes("--execute")
 
@@ -155,27 +163,35 @@ const execute = process.argv.includes("--execute")
  * them twice, and their rows would make the day's chunk look already stored. Every hour before
  * them is backfilled in day-sized chunks, oldest first.
  */
-const rebuildEndMs = Math.floor(untilMs / HOUR_MS) * HOUR_MS + HOUR_MS
-const boundaryMs = rebuildEndMs - REBUILT_HOURS * HOUR_MS
+const rebuildEndMs = Num.sum(Num.multiply(Math.floor(Num.divideUnsafe(untilMs, HOUR_MS)), HOUR_MS), HOUR_MS)
+const boundaryMs = Num.subtract(rebuildEndMs, Num.multiply(REBUILT_HOURS, HOUR_MS))
 const chunks = Arr.filter(
-	Arr.map(Arr.range(0, Math.ceil((boundaryMs - fromMs) / DAY_MS) - 1), (day) => ({
-		startMs: fromMs + day * DAY_MS,
-		endMs: Math.min(fromMs + (day + 1) * DAY_MS, boundaryMs),
-	})),
+	Arr.map(
+		Arr.range(0, Num.decrement(Math.ceil(Num.divideUnsafe(Num.subtract(boundaryMs, fromMs), DAY_MS)))),
+		(day) => ({
+			startMs: Num.sum(fromMs, Num.multiply(day, DAY_MS)),
+			endMs: Num.ReducerMin.combine(
+				Num.sum(fromMs, Num.multiply(Num.increment(day), DAY_MS)),
+				boundaryMs,
+			),
+		}),
+	),
 	(chunk) => chunk.endMs > chunk.startMs,
 )
 /** Late points keep arriving after their hour ends; rebuild those hours only once they have. */
-const boundaryReadyMs = rebuildEndMs + LATE_POINTS_MS
+const boundaryReadyMs = Num.sum(rebuildEndMs, LATE_POINTS_MS)
 /** The source no longer holds hours older than its retention: deleting them would lose them for good. */
-const sourceHoldsBoundary = Date.now() - boundaryMs < (sourceDays - 1) * DAY_MS
+const sourceHoldsBoundary =
+	Num.subtract(DateTime.nowUnsafe().epochMilliseconds, boundaryMs) <
+	Num.multiply(Num.decrement(sourceDays), DAY_MS)
 
 console.log(`Workspace ${host}`)
 console.log(
-	`${target}: ${chunks.length} day(s) ${new Date(fromMs).toISOString()} → ${new Date(boundaryMs).toISOString()}, then ${new Date(boundaryMs).toISOString()} → ${new Date(rebuildEndMs).toISOString()} rebuilt, ${pauseMs / 1000}s apart (${execute ? "EXECUTE" : "dry run"})\n`,
+	`${target}: ${chunks.length} day(s) ${DateTime.formatIso(DateTime.makeUnsafe(fromMs))} → ${DateTime.formatIso(DateTime.makeUnsafe(boundaryMs))}, then ${DateTime.formatIso(DateTime.makeUnsafe(boundaryMs))} → ${DateTime.formatIso(DateTime.makeUnsafe(rebuildEndMs))} rebuilt, ${Num.divideUnsafe(pauseMs, 1000)}s apart (${execute ? "EXECUTE" : "dry run"})\n`,
 )
-if (execute && Date.now() < boundaryReadyMs)
+if (execute && DateTime.nowUnsafe().epochMilliseconds < boundaryReadyMs)
 	fail(
-		`The hours around --until are still receiving points: run after ${new Date(boundaryReadyMs).toISOString()}`,
+		`The hours around --until are still receiving points: run after ${DateTime.formatIso(DateTime.makeUnsafe(boundaryReadyMs))}`,
 	)
 if (!sourceHoldsBoundary)
 	fail(
@@ -188,7 +204,7 @@ const viewNames = Arr.join(
 )
 
 for (const chunk of chunks) {
-	const label = `${new Date(chunk.startMs).toISOString()} → ${new Date(chunk.endMs).toISOString()}`
+	const label = `${DateTime.formatIso(DateTime.makeUnsafe(chunk.startMs))} → ${DateTime.formatIso(DateTime.makeUnsafe(chunk.endMs))}`
 	const stored = await storedRows(chunk.startMs, chunk.endMs)
 	if (stored > 0) {
 		console.log(`${label}  skip (${stored} rows already stored)`)
@@ -204,7 +220,7 @@ for (const chunk of chunks) {
 	await sleep(pauseMs)
 }
 
-const boundaryLabel = `${new Date(boundaryMs).toISOString()} → ${new Date(rebuildEndMs).toISOString()}`
+const boundaryLabel = `${DateTime.formatIso(DateTime.makeUnsafe(boundaryMs))} → ${DateTime.formatIso(DateTime.makeUnsafe(rebuildEndMs))}`
 if (execute) {
 	process.stdout.write(`${boundaryLabel}  rebuilding… `)
 	await deleteHours(boundaryMs, rebuildEndMs)

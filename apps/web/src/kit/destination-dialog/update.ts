@@ -12,7 +12,7 @@ import {
 	suggestedDestinationName,
 } from "@maple/web-data/alerts/form-utils"
 import type { ChatWorkspaceId } from "@maple/primitives"
-import { Array as Arr, Option, Schema, Stream, String as Str } from "effect"
+import { Number as Num, Array as Arr, Option, Schema, Stream, String as Str } from "effect"
 import { AsyncResult } from "effect/reactivity"
 import * as ChatConnect from "../../pages/alerts/model/shared/chat-connect"
 import * as ChatConnectStream from "../../pages/alerts/model/shared/chat-connect-stream"
@@ -186,7 +186,7 @@ export const destinationUpdate: Handlers = {
 	ClickedLinearConnect: ($) => {
 		const linear = $.model.linear
 		if (linear.isConnecting || !canConnectLinear($)) return $.model
-		const attempt = linear.connectAttempt + 1
+		const attempt = Num.increment(linear.connectAttempt)
 		return $.evolve({
 			linear: { ...linear, isConnecting: true, connectAttempt: attempt, connectNote: null },
 		}).run(ConnectLinear.make({ attempt }))

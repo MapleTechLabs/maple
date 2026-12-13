@@ -26,7 +26,7 @@ import { delegatedAgentOf, type ChatMessage, type ChatToolCall } from "@maple/do
 import { formatDuration, formatNumber } from "@maple/domain/format"
 import { truncate } from "@maple/strings"
 import { encodeChatActionToken } from "../action-token"
-import { Array as Arr, Option, Record as Rec, Schema, String as Str } from "effect"
+import { Number as Num, Array as Arr, Option, Record as Rec, Schema, String as Str } from "effect"
 import { approvalOutcome } from "./approval-outcome"
 import { type ChatBlock, type ChatEntityBlock, type ChatRenderContext, type ChatToolActivity } from "./blocks"
 
@@ -49,7 +49,7 @@ export const renderChatMessage = (
 	// The latest one only, and only while the turn runs. A reader in a channel wants to know the
 	// bot is still working, not to keep a list of everything it touched on the way to an answer
 	// that is now sitting right under it.
-	const latest = running ? calls[calls.length - 1] : undefined
+	const latest = running ? calls[Num.decrement(calls.length)] : undefined
 	if (latest !== undefined) blocks.push({ kind: "activity", tools: [toolActivity(latest)] })
 
 	const start = answerOffset(message.text, calls, running)
@@ -63,7 +63,8 @@ export const renderChatMessage = (
 			// Counted before it is judged. The image endpoint numbers the fences it
 			// finds, not the ones that turned out to be charts, so skipping the index
 			// of a malformed one here would put every later chart under the wrong plot.
-			const index = chartIndex++
+			const index = chartIndex
+			chartIndex = Num.increment(chartIndex)
 			// A fence still arriving is held back entirely, so a half-written chart shows
 			// as nothing until the next edit rather than as JSON.
 			if (!part.closed) continue
@@ -222,12 +223,12 @@ const visibleText = (text: string, calls: ReadonlyArray<ChatToolCall>, start: nu
 	const bounds = Arr.filter(
 		[...new Set(Arr.map(calls, (call) => call.textOffset ?? text.length))],
 		(at) => at > start && at < text.length,
-	).sort((left, right) => left - right)
+	).sort((left, right) => Num.subtract(left, right))
 	const segments: Array<string> = []
 	let segment = ""
 	let from = start
 	for (const at of [...bounds, text.length]) {
-		segment += Str.slice(from, at)(text)
+		segment = `${segment}${Str.slice(from, at)(text)}`
 		from = at
 		if (hasOpenFence(segment)) continue
 		segments.push(Str.trim(segment))
@@ -258,7 +259,7 @@ const answerOffset = (text: string, calls: ReadonlyArray<ChatToolCall>, running:
 	const offsets = Arr.map(calls, (call) => call.textOffset ?? text.length)
 	// Still running: the segment after the last call so far, which may yet be the answer. The next
 	// call is what turns it into narration, and re-rendering is what retracts it.
-	if (running) return offsets[offsets.length - 1] ?? 0
+	if (running) return offsets[Num.decrement(offsets.length)] ?? 0
 	// Finished: the last segment that says anything. Normally that is the one after the final call,
 	// but a turn that stopped without answering has nothing there, and the closest it came to an
 	// answer is the segment before.

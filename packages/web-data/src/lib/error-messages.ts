@@ -1,5 +1,5 @@
 // BOUNDARY-FILE: This module intentionally carries opaque values; callers decode them before domain use.
-import { Cause, Exit, Option, Schema } from "effect"
+import { Number as Num, Cause, Exit, Option, Schema } from "effect"
 import { HttpClientError } from "effect/http"
 import {
 	PublicHttpErrorBodySchema,
@@ -125,7 +125,7 @@ const displayErrorInternal = (input: unknown, depth: number): AnyPublicHttpError
 
 	const cause = nestedCause(value)
 	if (depth < 4 && cause !== undefined && cause !== value) {
-		const nested = displayErrorInternal(cause, depth + 1)
+		const nested = displayErrorInternal(cause, Num.increment(depth))
 		if (nested._tag !== UnexpectedErrorTag) return nested
 	}
 

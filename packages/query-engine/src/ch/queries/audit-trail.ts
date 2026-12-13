@@ -2,7 +2,7 @@
 // Every read is pinned to the managed route, like `audit_log`: the table is written through
 // `ingest` and does not exist in a BYO ClickHouse.
 
-import { Schema } from "effect"
+import { Number as Num, Schema } from "effect"
 import * as CH from "@maple-dev/effect-orm/expr"
 import { from, param } from "@maple-dev/effect-orm/clickhouse"
 import * as Datasources from "@maple/domain/tinybird/datasources"
@@ -112,7 +112,7 @@ export interface AuditTrailCountOpts {
 export const auditTrailCountRowSchema = Schema.Struct({ events: CHNumber })
 
 /** How far back an event may have happened and still be counted when it arrives. */
-const AUDIT_TRAIL_LATE_ARRIVAL_SECONDS = 7 * 24 * 60 * 60
+const AUDIT_TRAIL_LATE_ARRIVAL_SECONDS = Num.multiply(Num.multiply(Num.multiply(7, 24), 60), 60)
 
 /**
  * How many of one org's events arrived in `(start, end]`, for a detection. Distinct ids, not

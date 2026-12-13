@@ -1,4 +1,13 @@
-import { Clock, Effect, Schema, type Types, Array as Arr, String as Str } from "effect"
+import {
+	Number as Num,
+	DateTime,
+	Clock,
+	Effect,
+	Schema,
+	type Types,
+	Array as Arr,
+	String as Str,
+} from "effect"
 import { ReplaysFacetsRequest, SessionId, SessionTraceSummariesRequest, TraceId } from "@maple/domain/http"
 import { SessionTag } from "@maple/domain/query-engine"
 import { MapleInternalHttp } from "./warehouse-services"
@@ -53,7 +62,9 @@ export type ListReplaysInput = typeof ListReplaysInput.Type
 
 const defaultTimeRange = (nowMs: number) => {
 	return {
-		startTime: formatWarehouseDateTime(nowMs - 24 * 60 * 60 * 1000),
+		startTime: formatWarehouseDateTime(
+			Num.subtract(nowMs, Num.multiply(Num.multiply(Num.multiply(24, 60), 60), 1000)),
+		),
 		endTime: formatWarehouseDateTime(nowMs),
 	}
 }
@@ -214,7 +225,8 @@ export const getReplay = Effect.fn("SessionReplays.getReplay")(function* ({
 // All replay resource reads use v2; payload reads remain manifest-first and bounded.
 
 /** Warehouse `YYYY-MM-DD HH:mm:ss` → the ISO-8601 the v2 query params take. */
-const toIsoWindow = (value: string) => new Date(`${Str.replace(" ", "T")(value)}Z`).toISOString()
+const toIsoWindow = (value: string) =>
+	DateTime.formatIso(DateTime.makeUnsafe(`${Str.replace(" ", "T")(value)}Z`))
 
 const replayWindow = (input: { windowStart?: string | undefined; windowEnd?: string | undefined }) => {
 	const query: Types.Mutable<V2SessionReplayWindowQuery> = {}
@@ -280,7 +292,10 @@ export const getReplayEvents = Effect.fn("SessionReplays.getReplayEvents")(funct
 					// One page covers the whole range: ranges are sized by the caller
 					// against the server's advertised cap, so paging within one would
 					// only add round-trips.
-					limit: Math.max(1, input.toChunkSeq - input.fromChunkSeq + 1),
+					limit: Num.ReducerMax.combine(
+						1,
+						Num.increment(Num.subtract(input.toChunkSeq, input.fromChunkSeq)),
+					),
 					...replayWindow(input),
 				},
 			})

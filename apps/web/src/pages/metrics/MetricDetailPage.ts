@@ -16,7 +16,7 @@ import { HStack, VStack } from "@maple/views/kit/Stack"
 import { Typography } from "@maple/views/kit/Typography"
 import { chartUnitFromOtel } from "@maple/views/lib/otel-units"
 import { metricTypeLabel } from "@maple/views/kit/metric-type.helpers"
-import { Option, Result, Schema, Stream, String as Str } from "effect"
+import { Number as Num, Option, Result, Schema, Stream, String as Str } from "effect"
 import { AsyncResult } from "effect/reactivity"
 import { behindToastContent } from "../dashboards/model/kit/store"
 import { docsUrl } from "../../kit/docs"
@@ -490,7 +490,7 @@ export const metricDetailImpl = {
 		// Each pick carries the Where draft and, with a new generation, drops its pending debounce.
 		PickedAggregation: ($, { value }) =>
 			isSearchAggregation(value)
-				? $.evolve({ whereGeneration: $.model.whereGeneration + 1 }).run(
+				? $.evolve({ whereGeneration: Num.increment($.model.whereGeneration) }).run(
 						navigateTo($.props, {
 							...searchWithWhereDraft($.props, $.model.whereInput),
 							agg: value,
@@ -498,32 +498,32 @@ export const metricDetailImpl = {
 					)
 				: $.model,
 		PickedGroupBy: ($, { value }) =>
-			$.evolve({ whereGeneration: $.model.whereGeneration + 1 }).run(
+			$.evolve({ whereGeneration: Num.increment($.model.whereGeneration) }).run(
 				navigateTo($.props, {
 					...searchWithWhereDraft($.props, $.model.whereInput),
 					groupBy: value === GROUP_BY_NONE_LABEL ? undefined : value,
 				}),
 			),
 		PickedComparison: ($, { value }) =>
-			$.evolve({ whereGeneration: $.model.whereGeneration + 1 }).run(
+			$.evolve({ whereGeneration: Num.increment($.model.whereGeneration) }).run(
 				navigateTo($.props, {
 					...searchWithWhereDraft($.props, $.model.whereInput),
 					compare: value === "previous_period" ? value : undefined,
 				}),
 			),
 		PickedBreakdownKey: ($, { value }) =>
-			$.evolve({ whereGeneration: $.model.whereGeneration + 1 }).run(
+			$.evolve({ whereGeneration: Num.increment($.model.whereGeneration) }).run(
 				navigateTo($.props, { ...searchWithWhereDraft($.props, $.model.whereInput), bd: value }),
 			),
 		RequestedWhere: ($, { expression }) => {
-			const whereGeneration = $.model.whereGeneration + 1
+			const whereGeneration = Num.increment($.model.whereGeneration)
 			return $.evolve({ whereInput: expression, whereGeneration }).run(
 				DebounceMetricWhere.make({ generation: whereGeneration }),
 			)
 		},
 		// A new generation drops the pending debounce, so the where navigates once.
 		SubmittedWhere: ($) =>
-			$.evolve({ whereGeneration: $.model.whereGeneration + 1 }).run(
+			$.evolve({ whereGeneration: Num.increment($.model.whereGeneration) }).run(
 				navigateTo($.props, searchWithWhereDraft($.props, $.model.whereInput)),
 			),
 		CompletedWhereDebounce: ($, { generation }) =>
@@ -590,7 +590,7 @@ export const metricDetailImpl = {
 		},
 		BuiltAlertLink: ($, { url }) => $.run(Navigate.make({ url, isReplace: false })),
 		ClickedCopyLink: ($) => {
-			const generation = $.model.copyLink.generation + 1
+			const generation = Num.increment($.model.copyLink.generation)
 			return $.evolve({ copyLink: { ...$.model.copyLink, generation } }).run(
 				CopyMetricLink.make({ generation }),
 			)
@@ -686,7 +686,7 @@ export const metricDetailImpl = {
 		},
 		// The window re-reads up to now; a window that cannot move (a custom range) refetches its reads.
 		ClickedReload: ($) => {
-			const refreshVersion = $.model.refreshVersion + 1
+			const refreshVersion = Num.increment($.model.refreshVersion)
 			return $.evolve({ refreshVersion, isReloading: true })
 				.run(RefreshMetrics.make({}))
 				.run(CompleteMetricReloadSpin.make({ version: refreshVersion }))
@@ -712,7 +712,7 @@ export const metricDetailImpl = {
 			$.evolve({
 				whereInput: where,
 				stepInput: step,
-				whereGeneration: $.model.whereGeneration + 1,
+				whereGeneration: Num.increment($.model.whereGeneration),
 			}).run(Navigate.make({ url, isReplace: false })),
 		RequestedToast: ($, { type, title, description }) =>
 			$.run(ShowToast.make({ type, title, description })),

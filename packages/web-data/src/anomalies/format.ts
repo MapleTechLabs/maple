@@ -1,3 +1,5 @@
+import * as Num from "effect/Number"
+import * as DateTime from "effect/DateTime"
 import type { AnomalyIncidentDocument, AnomalyResolveReason, AnomalySignalType } from "@maple/domain/http"
 import { countLabel, formatErrorRate } from "@maple/ui/lib/format"
 
@@ -11,18 +13,18 @@ export const SIGNAL_LABEL: Record<AnomalySignalType, string> = {
 	log_volume: "Log volume",
 } satisfies Record<AnomalySignalType, string>
 
-export const ANOMALY_STALE_AFTER_MS = 60 * 60 * 1000
+export const ANOMALY_STALE_AFTER_MS = Num.multiply(Num.multiply(60, 60), 1000)
 
 export function isStaleOpenIncident(
 	incident: {
 		readonly status: AnomalyIncidentDocument["status"]
 		readonly lastTriggeredAt: string
 	},
-	nowMs = Date.now(),
+	nowMs = DateTime.nowUnsafe().epochMilliseconds,
 ): boolean {
 	if (incident.status !== "open") return false
 	const lastTriggeredMs = Date.parse(incident.lastTriggeredAt)
-	return !Number.isFinite(lastTriggeredMs) || nowMs - lastTriggeredMs > ANOMALY_STALE_AFTER_MS
+	return !Number.isFinite(lastTriggeredMs) || Num.subtract(nowMs, lastTriggeredMs) > ANOMALY_STALE_AFTER_MS
 }
 
 /**
@@ -35,7 +37,7 @@ export function anomalyAffectsServiceHealth(
 		readonly signalType: AnomalyIncidentDocument["signalType"]
 		readonly lastTriggeredAt: string
 	},
-	nowMs = Date.now(),
+	nowMs = DateTime.nowUnsafe().epochMilliseconds,
 ): boolean {
 	return (
 		incident.status === "open" &&
@@ -49,12 +51,12 @@ export function formatSignalValue(signalType: AnomalySignalType, value: number):
 		case "error_rate":
 			return formatErrorRate(value)
 		case "latency_p95":
-			return value >= 1000 ? `${(value / 1000).toFixed(2)}s` : `${value.toFixed(0)}ms`
+			return value >= 1000 ? `${Num.divideUnsafe(value, 1000).toFixed(2)}s` : `${value.toFixed(0)}ms`
 		case "throughput":
 		case "log_volume":
 			return `${value.toFixed(1)}/min`
 		case "error_spike":
-			return `${countLabel(Math.round(value), "occurrence")} / 30m`
+			return `${countLabel(Num.round(value, 0), "occurrence")} / 30m`
 	}
 }
 
@@ -74,7 +76,7 @@ const SIGMA_LABEL_LIMIT = 10
 const RATIO_LABEL_CAP = 999
 
 const ratioLabel = (ratio: number): string =>
-	`${Math.min(ratio, RATIO_LABEL_CAP).toFixed(ratio >= 10 ? 0 : 1)}× baseline`
+	`${Num.ReducerMin.combine(ratio, RATIO_LABEL_CAP).toFixed(ratio >= 10 ? 0 : 1)}× baseline`
 
 /**
  * One canonical deviation figure used by rows, hero, and sidebar so the
@@ -90,23 +92,23 @@ export function deviation(
 	// drop-clamped thresholds produces honest-but-meaningless figures ("−1.2σ"
 	// for a full outage).
 	if (incident.signalType === "throughput" && incident.baselineMedian > 0) {
-		const ratio = incident.lastObservedValue / incident.baselineMedian
-		const percent = (ratio - 1) * 100
+		const ratio = Num.divideUnsafe(incident.lastObservedValue, incident.baselineMedian)
+		const percent = Num.multiply(Num.decrement(ratio), 100)
 		const sign = percent >= 0 ? "+" : "−"
 		return { kind: "percent", sigma: null, ratio, label: `${sign}${Math.abs(percent).toFixed(0)}%` }
 	}
-	const delta = incident.lastObservedValue - incident.baselineMedian
+	const delta = Num.subtract(incident.lastObservedValue, incident.baselineMedian)
 	if (incident.baselineSigma > 0) {
-		const sigma = delta / incident.baselineSigma
+		const sigma = Num.divideUnsafe(delta, incident.baselineSigma)
 		if (Math.abs(sigma) > SIGMA_LABEL_LIMIT && incident.baselineMedian > 0) {
-			const ratio = incident.lastObservedValue / incident.baselineMedian
+			const ratio = Num.divideUnsafe(incident.lastObservedValue, incident.baselineMedian)
 			return { kind: "ratio", sigma, ratio, label: ratioLabel(ratio) }
 		}
 		const sign = sigma >= 0 ? "+" : "−"
 		return { kind: "sigma", sigma, ratio: null, label: `${sign}${Math.abs(sigma).toFixed(1)}σ` }
 	}
 	if (incident.baselineMedian > 0) {
-		const ratio = incident.lastObservedValue / incident.baselineMedian
+		const ratio = Num.divideUnsafe(incident.lastObservedValue, incident.baselineMedian)
 		return { kind: "ratio", sigma: null, ratio, label: ratioLabel(ratio) }
 	}
 	return { kind: "new", sigma: null, ratio: null, label: "new signal" }

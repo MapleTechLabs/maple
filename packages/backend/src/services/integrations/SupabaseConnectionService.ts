@@ -23,6 +23,7 @@ import * as PG from "@maple-dev/effect-orm/postgres"
 import { leaseClaimable, leaseStillOurs } from "./lease"
 import { Sources, SupabaseConnections, SupabaseProjects, type SupabaseConnectionRow } from "@maple/db/tables"
 import {
+	Number as Num,
 	Cause,
 	Clock,
 	Context,
@@ -60,16 +61,16 @@ import { makeSupabaseDrains } from "./supabase/log-drains"
 export { mapleDrainDescription } from "./supabase/log-drains"
 
 /** A discovery holds its lease this long; a crashed run frees the org after it. */
-const LEASE_MS = 5 * 60_000
+const LEASE_MS = Num.multiply(5, 60_000)
 /** The cron skips connections discovered more recently than this (it fires hourly). */
-const DISCOVERY_INTERVAL_MS = 50 * 60_000
+const DISCOVERY_INTERVAL_MS = Num.multiply(50, 60_000)
 const DISCOVERY_TIMEOUT = Duration.seconds(60)
 /** Sync runs discovery inline; what does not finish is left to the cron. */
 const DISCOVER_NOW_TIMEOUT = Duration.seconds(20)
 /** Floor for a 429 hold, so a missing reset header still backs off. */
 const RATE_LIMIT_HOLD_MS = 60_000
 /** Bounds the hourly lane: no org starts after this. */
-const TICK_BUDGET_MS = 10 * 60_000
+const TICK_BUDGET_MS = Num.multiply(10, 60_000)
 
 /** Statuses Supabase reports for a project that needs attention. */
 export const UNHEALTHY_STATUSES: ReadonlySet<string> = new Set([
@@ -382,7 +383,7 @@ export class SupabaseConnectionService extends Context.Service<
 			yield* Effect.annotateCurrentSpan({
 				"maple.supabase.projects": projects.length,
 				"maple.supabase.projects_removed": gone.length,
-				"maple.supabase.projects_other_org": listed.length - projects.length,
+				"maple.supabase.projects_other_org": Num.subtract(listed.length, projects.length),
 				"maple.supabase.projects_undecodable": skipped,
 				"maple.supabase.removal_skipped": !complete,
 			})
@@ -393,11 +394,15 @@ export class SupabaseConnectionService extends Context.Service<
 			dbExecute((db) =>
 				db.run(
 					PG.update(SupabaseConnections)
-						.set({ discoveryLeaseUntil: now + LEASE_MS, updatedAt: now })
+						.set({ discoveryLeaseUntil: Num.sum(now, LEASE_MS), updatedAt: now })
 						.where(($) => [
 							$.id.eq(connectionId),
 							// A bogus far-future lease (clock jump, crashed writer) must not wedge the org.
-							leaseClaimable($.discoveryLeaseUntil, now, 2 * 60 * 60_000),
+							leaseClaimable(
+								$.discoveryLeaseUntil,
+								now,
+								Num.multiply(Num.multiply(2, 60), 60_000),
+							),
 						])
 						.returning(),
 				),
@@ -484,8 +489,11 @@ export class SupabaseConnectionService extends Context.Service<
 				const failure = listed.failure
 				const revoked = failure._tag === "@maple/http/errors/IntegrationsRevokedError"
 				if (failure._tag === "@maple/supabase/SupabaseApiError" && failure.kind === "rate_limited") {
-					const retryMs = (failure.retryAfterSeconds ?? 0) * 1000
-					yield* Ref.set(holdUntilRef, now + Math.max(retryMs, RATE_LIMIT_HOLD_MS))
+					const retryMs = Num.multiply(failure.retryAfterSeconds ?? 0, 1000)
+					yield* Ref.set(
+						holdUntilRef,
+						Num.sum(now, Num.ReducerMax.combine(retryMs, RATE_LIMIT_HOLD_MS)),
+					)
 				}
 				const error = Str.slice(0, 500)(revoked ? REVOKED_REASON : failure.message)
 				yield* Effect.logWarning("supabase discovery failed", { orgId, tag: failure._tag, error })
@@ -804,7 +812,7 @@ export class SupabaseConnectionService extends Context.Service<
 						.where(($) => [
 							PG.or(
 								$.lastDiscoveryAt.isNull(),
-								$.lastDiscoveryAt.lt(started - DISCOVERY_INTERVAL_MS),
+								$.lastDiscoveryAt.lt(Num.subtract(started, DISCOVERY_INTERVAL_MS)),
 							),
 						]),
 				),
@@ -814,7 +822,8 @@ export class SupabaseConnectionService extends Context.Service<
 				(row) =>
 					Effect.gen(function* () {
 						const orgId = row.orgId
-						if ((yield* Clock.currentTimeMillis) - started >= TICK_BUDGET_MS) {
+						const currentTimeMs = yield* Clock.currentTimeMillis
+						if (Num.subtract(currentTimeMs, started) >= TICK_BUDGET_MS) {
 							return { orgId, skipped: "tick budget", projects: 0, removed: 0, error: null }
 						}
 						return yield* discoverOrg(orgId)

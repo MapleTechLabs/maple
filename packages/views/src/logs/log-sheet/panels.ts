@@ -2,7 +2,7 @@ import { formatWarehouseDateTime, formatWarehouseDateTimeMs } from "@maple/query
 import { snapTimestamp } from "@maple/web-data/lib/time-range"
 import { computeTraceTimeWindow } from "@maple/web-data/lib/trace-time-window"
 import { TraceId } from "@maple/domain"
-import { Option, Schema, Array as Arr, String as Str } from "effect"
+import { Number as Num, DateTime, Option, Schema, Array as Arr, String as Str } from "effect"
 import { LogRecord } from "@maple/views/kit/logs/log-row-view"
 import { LogsRequest } from "../log-source"
 
@@ -10,7 +10,7 @@ import { LogsRequest } from "../log-source"
 // through `LogSource`.
 
 const CONTEXT_SIZE = 25
-const CONTEXT_WINDOW_MS = 60 * 60 * 1000
+const CONTEXT_WINDOW_MS = Num.multiply(Num.multiply(60, 60), 1000)
 export const TRACE_LOG_LIMIT = 200
 const INSTANCE_KEYS = ["k8s.pod.name", "service.instance.id"] as const
 const WAREHOUSE_DATETIME = /^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}(?:\.\d{1,9})?$/
@@ -36,7 +36,9 @@ export const contextKey = (log: LogRecord): string =>
 	log.recordIdentity ?? `${log.exactTimestamp}|${log.spanId ?? ""}|${log.body}`
 
 export const timestampMs = (timestamp: string): number =>
-	new Date(Str.includes("T")(timestamp) ? timestamp : `${Str.replace(" ", "T")(timestamp)}Z`).getTime()
+	Option.getOrUndefined(
+		DateTime.make(Str.includes("T")(timestamp) ? timestamp : `${Str.replace(" ", "T")(timestamp)}Z`),
+	)?.epochMilliseconds ?? Number.NaN
 
 /** `applyGlobalNamespace(data, "top")`: the pin is the only namespace filter. */
 const pinned = (pinnedNamespace: string | null): Pick<LogsRequest, "namespaces"> =>
@@ -56,7 +58,7 @@ export const contextInput = (
 		: formatWarehouseDateTimeMs(ms)
 	const service: LogsRequest = {
 		services: [log.serviceName],
-		limit: CONTEXT_SIZE + 1,
+		limit: Num.increment(CONTEXT_SIZE),
 		...pinned(pinnedNamespace),
 	}
 	const shared: LogsRequest =
@@ -69,13 +71,13 @@ export const contextInput = (
 	return side === "before"
 		? {
 				...shared,
-				startTime: snapTimestamp(formatWarehouseDateTime(ms - CONTEXT_WINDOW_MS)),
+				startTime: snapTimestamp(formatWarehouseDateTime(Num.subtract(ms, CONTEXT_WINDOW_MS))),
 				endTime: at,
 			}
 		: {
 				...shared,
 				startTime: at,
-				endTime: snapTimestamp(formatWarehouseDateTime(ms + CONTEXT_WINDOW_MS)),
+				endTime: snapTimestamp(formatWarehouseDateTime(Num.sum(ms, CONTEXT_WINDOW_MS))),
 				order: "asc" as const,
 			}
 }

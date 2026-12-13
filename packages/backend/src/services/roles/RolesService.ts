@@ -21,6 +21,7 @@ import {
 } from "@maple/domain/http"
 import * as Policy from "@maple/domain/policy"
 import {
+	Number as Num,
 	Array as Arr,
 	Clock,
 	Context,
@@ -395,7 +396,7 @@ const make = Effect.gen(function* () {
 			const { next, result } = yield* edit(roles)
 			const latest = yield* clerk.customRoles(orgId)
 			if (latest.version !== version) return yield* concurrentEdit
-			yield* clerk.writeCustomRoles(orgId, { version: version + 1, roles: next })
+			yield* clerk.writeCustomRoles(orgId, { version: Num.increment(version), roles: next })
 			const stored = yield* clerk.customRoles(orgId)
 			const differing = disagreeing(next, stored.roles)
 			if (Arr.some(disagreeing(roles, next), (roleId) => Arr.contains(differing, roleId))) {
@@ -405,7 +406,7 @@ const make = Effect.gen(function* () {
 				return yield* concurrentEdit
 			}
 			return result
-		}).pipe(Effect.retry({ times: MAX_EDIT_ATTEMPTS - 1, while: isConcurrentEdit }))
+		}).pipe(Effect.retry({ times: Num.decrement(MAX_EDIT_ATTEMPTS), while: isConcurrentEdit }))
 
 	// Twelve base-36 digits: [a-z0-9].
 	const newRoleId = Effect.map(
@@ -539,14 +540,14 @@ const make = Effect.gen(function* () {
 	) {
 		const passes = yield* Ref.make(0)
 		const settledPass = Effect.gen(function* () {
-			yield* Ref.update(passes, (count) => count + 1)
+			yield* Ref.update(passes, (count) => Num.increment(count))
 			const result = yield* reconcilePass(orgId, roleId, orphansTo, redoDemotions === true)
 			const { roles } = yield* clerk.customRoles(orgId)
 			const now = Arr.findFirst(roles, (candidate) => candidate.id === roleId)
 			return sameStoredRole(now, result.role) ? result : yield* concurrentEdit
 		})
 		const result = yield* settledPass.pipe(
-			Effect.retry({ times: MAX_RECONCILE_PASSES - 1, while: isConcurrentEdit }),
+			Effect.retry({ times: Num.decrement(MAX_RECONCILE_PASSES), while: isConcurrentEdit }),
 			Effect.tapError((error) =>
 				isConcurrentEdit(error)
 					? Effect.logWarning("Role holders did not settle while the role kept changing").pipe(
@@ -721,7 +722,7 @@ const make = Effect.gen(function* () {
 		)
 		// Members put on the role while it was removed follow the others, to nothing if none was named.
 		const late = yield* reconcileHolders(tenant.orgId, roleId, reassignTo)
-		const moved = holders.length + late.holders
+		const moved = Num.sum(holders.length, late.holders)
 		// The target may have changed, or gone, while its new members arrived.
 		if (reassignTo?._tag === "Custom" && moved > 0) {
 			const settled = yield* reconcileHolders(tenant.orgId, reassignTo.id, undefined)

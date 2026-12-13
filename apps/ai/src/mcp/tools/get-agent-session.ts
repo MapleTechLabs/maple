@@ -1,4 +1,4 @@
-import { Effect, Order, Schema, Array as Arr } from "effect"
+import { Number as Num, Effect, Order, Schema, Array as Arr } from "effect"
 import { formatWarehouseDateTime, parseWarehouseDateTime, warehouseDateTimeToIso } from "@maple/query-engine"
 import {
 	AI_EVALUATION_SESSION_MAX_TRACES,
@@ -75,8 +75,8 @@ const readScores = (
 			AI_EVALUATION_SESSION_MAX_TRACES,
 		)
 		const times = Arr.map(spans, (span) => parseWarehouseDateTime(span.timestamp))
-		const startMs = Arr.reduce(times, Infinity, (min, ms) => Math.min(min, ms))
-		const endMs = Arr.reduce(times, -Infinity, (max, ms) => Math.max(max, ms))
+		const startMs = Arr.reduce(times, Infinity, (min, ms) => Num.ReducerMin.combine(min, ms))
+		const endMs = Arr.reduce(times, -Infinity, (max, ms) => Num.ReducerMax.combine(max, ms))
 		if (traceIds.length === 0 || !Number.isFinite(startMs) || !Number.isFinite(endMs)) return undefined
 		const reads = yield* AiEvaluationReadService
 		const result = yield* reads.session(
@@ -85,7 +85,7 @@ const readScores = (
 				sessionId,
 				traceIds,
 				startTime: formatWarehouseDateTime(startMs),
-				endTime: formatWarehouseDateTime(endMs + AI_EVALUATION_SESSION_SCORES_TAIL_MS),
+				endTime: formatWarehouseDateTime(Num.sum(endMs, AI_EVALUATION_SESSION_SCORES_TAIL_MS)),
 			}),
 		)
 		const external = Arr.filter(result.scores, (score) => score.source !== SESSION_CHECK_SOURCE)

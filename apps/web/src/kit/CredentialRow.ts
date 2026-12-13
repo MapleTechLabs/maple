@@ -12,7 +12,7 @@ import { LockedControl } from "@maple/views/kit/LockedControl"
 import { Pressable } from "@maple/views/kit/Pressable"
 import { Skeleton } from "@maple/views/kit/Skeleton"
 import { HStack, VStack } from "@maple/views/kit/Stack"
-import { Schema, String as Str } from "effect"
+import { Number as Num, Schema, String as Str } from "effect"
 import { REPLAY_BLOCK_CLASS } from "./replay-privacy"
 
 // A credential row (Effect UI), as `page/settings/ingestion/view-keys`' `credentialRow`: a label, a
@@ -67,7 +67,7 @@ export const CredentialRow = CredentialRowDef.make({
 		ClickedCopy: ($) => {
 			const value = $.props.value
 			if (value === null) return $.model
-			const generation = $.model.generation + 1
+			const generation = Num.increment($.model.generation)
 			return $.evolve({ generation }).run(WriteClipboard.make({ text: value, generation }))
 		},
 		// A result shows only when it is the latest copy's; its hold starts with it.

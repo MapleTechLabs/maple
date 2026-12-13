@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest"
 
-import { medianOf, nonZeroOr } from "./number"
+import { fractionalPart, medianOf, nonZeroOr } from "./number"
 
 describe("nonZeroOr", () => {
 	it("keeps any non-zero number, negatives included", () => {
@@ -12,6 +12,14 @@ describe("nonZeroOr", () => {
 		expect(nonZeroOr(0, 1)).toBe(1)
 		expect(nonZeroOr(-0, 1)).toBe(1)
 		expect(nonZeroOr(Number.parseFloat("auto"), 10)).toBe(10)
+	})
+})
+
+describe("fractionalPart", () => {
+	it("retains the signed binary fraction used by animation phases", () => {
+		expect(fractionalPart(1.1)).toBe(0.10000000000000009)
+		expect(fractionalPart(-2.75)).toBe(-0.75)
+		expect(fractionalPart(3)).toBe(0)
 	})
 })
 

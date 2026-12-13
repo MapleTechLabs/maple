@@ -1,9 +1,9 @@
 import type { CloudflareConnectedAccountStatus } from "@maple/domain/http"
 import { formatRelativeFrom } from "@maple/ui/lib/time-format"
-import { Array as Arr } from "effect"
+import { Number as Num, Array as Arr } from "effect"
 
 /** A sync older than this is "delayed": the poller runs every few minutes. */
-export const STALE_SYNC_MS = 30 * 60_000
+export const STALE_SYNC_MS = Num.multiply(30, 60_000)
 
 export type AccountTone = "ok" | "warn" | "crit"
 
@@ -45,8 +45,8 @@ export function accountHealth(account: CloudflareConnectedAccountStatus, now: nu
 		],
 		(at): at is number => at !== null,
 	)
-	const oldest = synced.length === 0 ? null : Math.min(...synced)
-	if (oldest !== null && now - oldest > STALE_SYNC_MS) {
+	const oldest = synced.length === 0 ? null : Num.ReducerMin.combineAll(synced)
+	if (oldest !== null && Num.subtract(now, oldest) > STALE_SYNC_MS) {
 		return { tone: "warn", message: `Delayed · last sync ${formatRelativeFrom(oldest, now)}` }
 	}
 	if (account.workers?.lastError) return { tone: "warn", message: "Workers analytics failing" }

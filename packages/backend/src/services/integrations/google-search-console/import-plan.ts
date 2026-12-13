@@ -10,7 +10,7 @@ import {
 	SEARCH_TYPE_WEB_COMPLETE,
 } from "@maple/domain/search-console"
 import type { SearchConsoleDailyRow } from "@maple/domain/tinybird"
-import { DateTime, Array as Arr, String as Str } from "effect"
+import { Number as Num, DateTime, Array as Arr, String as Str } from "effect"
 import type { SearchAnalyticsDimension, SearchAnalyticsRow } from "./client"
 
 export const SEARCH_CONSOLE_DATASOURCE = "search_console_daily"
@@ -46,9 +46,18 @@ const dayStart = (day: string) => DateTime.makeUnsafe(`${day}T00:00:00Z`)
 
 /** Inclusive day count of a range. */
 export const daysBetween = (startDate: string, endDate: string): number =>
-	Math.round(
-		(DateTime.toEpochMillis(dayStart(endDate)) - DateTime.toEpochMillis(dayStart(startDate))) / DAY_MS,
-	) + 1
+	Num.increment(
+		Num.round(
+			Num.divideUnsafe(
+				Num.subtract(
+					DateTime.toEpochMillis(dayStart(endDate)),
+					DateTime.toEpochMillis(dayStart(startDate)),
+				),
+				DAY_MS,
+			),
+			0,
+		),
+	)
 
 const minDay = (a: string, b: string) => (a < b ? a : b)
 const maxDay = (a: string, b: string) => (a > b ? a : b)
@@ -71,23 +80,27 @@ export type ImportPlan =
 export const planImport = (state: SiteImportState, now: number, headIntervalMs: number): ImportPlan => {
 	const today = pacificToday(now)
 	if (state.watermarkDate === null) {
-		return { mode: "head", startDate: addDays(today, -(CHUNK_DAYS - 1)), endDate: today }
+		return { mode: "head", startDate: addDays(today, -Num.decrement(CHUNK_DAYS)), endDate: today }
 	}
 	const floor = historyFloor(today)
 	// A head left far behind restarts at Google's floor: older days no longer answer.
 	const refetchFrom = maxDay(floor, addDays(state.watermarkDate, -HEAD_REFETCH_DAYS))
 	const behind = state.watermarkDate < addDays(today, -HEAD_REFETCH_DAYS)
-	const stale = state.lastSyncedAt === null || now - state.lastSyncedAt >= headIntervalMs
+	const stale = state.lastSyncedAt === null || Num.subtract(now, state.lastSyncedAt) >= headIntervalMs
 	if (behind || stale) {
 		return {
 			mode: "head",
 			startDate: refetchFrom,
-			endDate: minDay(today, addDays(refetchFrom, CHUNK_DAYS - 1)),
+			endDate: minDay(today, addDays(refetchFrom, Num.decrement(CHUNK_DAYS))),
 		}
 	}
 	if (state.backfillDate === null || state.backfillDate <= floor) return { mode: "idle" }
 	const endDate = addDays(state.backfillDate, -1)
-	return { mode: "backfill", startDate: maxDay(floor, addDays(endDate, -(CHUNK_DAYS - 1))), endDate }
+	return {
+		mode: "backfill",
+		startDate: maxDay(floor, addDays(endDate, -Num.decrement(CHUNK_DAYS))),
+		endDate,
+	}
 }
 
 /** Epoch ms as the warehouse's `DateTime64(3)` literal, UTC. */
@@ -113,7 +126,7 @@ export const toDailyRow = (
 		const index = context.dimensions.indexOf(dimension)
 		return index === -1 ? "" : (keys[index] ?? "")
 	}
-	const impressions = Math.round(row.impressions)
+	const impressions = Num.round(row.impressions, 0)
 	return {
 		OrgId: context.orgId,
 		SiteUrl: context.siteUrl,
@@ -124,10 +137,10 @@ export const toDailyRow = (
 		Query: key("query"),
 		Country: Str.toLowerCase(key("country")),
 		Device: Str.toLowerCase(key("device")),
-		Clicks: Math.round(row.clicks),
+		Clicks: Num.round(row.clicks, 0),
 		Impressions: impressions,
 		// Google's position is impression-weighted, so the sum re-aggregates as sum / impressions.
-		PositionSum: row.position * impressions,
+		PositionSum: Num.multiply(row.position, impressions),
 		IngestedAt: context.ingestedAt,
 	}
 }

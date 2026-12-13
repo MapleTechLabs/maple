@@ -10,6 +10,7 @@
 // `Z` or numeric offset) and non-matching shapes are passed through untouched.
 
 import {
+	Number as Num,
 	DateTime,
 	Effect,
 	Option,
@@ -19,6 +20,22 @@ import {
 	Array as Arr,
 	String as Str,
 } from "effect"
+
+/** Construct local calendar fields with a zero-based month, including day zero
+ * and month overflow. The local setters also handle daylight saving transitions. */
+export const localCalendarDate = (
+	year: number,
+	month: number,
+	day: number,
+	hours = 0,
+	minutes = 0,
+	seconds = 0,
+): Date => {
+	const date = DateTime.toDateUtc(DateTime.makeUnsafe(0))
+	date.setFullYear(year, month, day)
+	date.setHours(hours, minutes, seconds, 0)
+	return date
+}
 
 const WAREHOUSE_DATETIME_PATTERN = /^(\d{4}-\d{2}-\d{2})[ T](\d{2}:\d{2}:\d{2})(?:\.(\d+))?$/
 
@@ -52,6 +69,13 @@ export function parseWarehouseDateTime(value: string): number {
 	return Date.parse(warehouseDateTimeToIso(value))
 }
 
+/** Keep an invalid warehouse date as Invalid Date so a single bad field cannot discard the row. */
+export function warehouseDateTimeToDate(value: string): Date {
+	const date = DateTime.toDateUtc(DateTime.makeUnsafe(0))
+	date.setTime(parseWarehouseDateTime(value))
+	return date
+}
+
 /**
  * Format epoch milliseconds as the tz-less second-precision
  * `YYYY-MM-DD HH:MM:SS` shape ClickHouse/Tinybird DateTime params expect
@@ -63,7 +87,7 @@ export function parseWarehouseDateTime(value: string): number {
  * `formatForTinybird`, and `toWarehouseDateTime` — all identical.
  */
 export function formatWarehouseDateTime(epochMs: number): string {
-	return Str.slice(0, 19)(Str.replace("T", " ")(new Date(epochMs).toISOString()))
+	return Str.slice(0, 19)(Str.replace("T", " ")(DateTime.formatIso(DateTime.makeUnsafe(epochMs))))
 }
 
 /**
@@ -84,15 +108,28 @@ export function serviceHealthSnapshotHours(
 	startTime: string,
 	endTime: string,
 ): { readonly startMs: number; readonly endMs: number; readonly seconds: number } {
-	const startSecondMs = Math.floor(parseWarehouseDateTime(startTime) / 1000) * 1000
-	const endSecondMs = Math.floor(parseWarehouseDateTime(endTime) / 1000) * 1000
-	const startMs = Math.floor(startSecondMs / HOUR_MS) * HOUR_MS
-	const endMs = Math.floor((endSecondMs + HOUR_MS - 1000) / HOUR_MS) * HOUR_MS
-	return { startMs, endMs, seconds: Math.max(0, endMs - startMs) / 1000 }
+	const startSecondMs = Num.multiply(
+		Math.floor(Num.divideUnsafe(parseWarehouseDateTime(startTime), 1000)),
+		1000,
+	)
+	const endSecondMs = Num.multiply(
+		Math.floor(Num.divideUnsafe(parseWarehouseDateTime(endTime), 1000)),
+		1000,
+	)
+	const startMs = Num.multiply(Math.floor(Num.divideUnsafe(startSecondMs, HOUR_MS)), HOUR_MS)
+	const endMs = Num.multiply(
+		Math.floor(Num.divideUnsafe(Num.subtract(Num.sum(endSecondMs, HOUR_MS), 1000), HOUR_MS)),
+		HOUR_MS,
+	)
+	return {
+		startMs,
+		endMs,
+		seconds: Num.divideUnsafe(Num.ReducerMax.combine(0, Num.subtract(endMs, startMs)), 1000),
+	}
 }
 
 export function formatWarehouseDateTimeMs(epochMs: number): string {
-	return Str.replace(/Z$/, "")(Str.replace("T", " ")(new Date(epochMs).toISOString()))
+	return Str.replace(/Z$/, "")(Str.replace("T", " ")(DateTime.formatIso(DateTime.makeUnsafe(epochMs))))
 }
 
 // Everything above is string plumbing any caller may skip. What follows makes
@@ -114,7 +151,8 @@ const TIME_INPUT_PATTERN =
 
 const DAYS_IN_MONTH = [31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31]
 
-const isLeapYear = (year: number) => (year % 4 === 0 && year % 100 !== 0) || year % 400 === 0
+const isLeapYear = (year: number) =>
+	(Num.remainder(year, 4) === 0 && Num.remainder(year, 100) !== 0) || Num.remainder(year, 400) === 0
 
 /**
  * Structure is not enough: `2026-13-01` and `2026-02-30` both match the grammar
@@ -134,7 +172,7 @@ const hasRealCalendarFields = (value: string): boolean => {
 	const month = Number(mo)
 	if (month < 1 || month > 12) return false
 
-	const maxDay = month === 2 && isLeapYear(Number(y)) ? 29 : (DAYS_IN_MONTH[month - 1] ?? 0)
+	const maxDay = month === 2 && isLeapYear(Number(y)) ? 29 : (DAYS_IN_MONTH[Num.decrement(month)] ?? 0)
 	const day = Number(d)
 	if (day < 1 || day > maxDay) return false
 
@@ -355,7 +393,9 @@ function zonedPartsFormatter(timeZone: string): Intl.DateTimeFormat {
 }
 
 export function zonedDateParts(epochMs: number, timeZone: string): ZonedDateParts {
-	const parts = zonedPartsFormatter(timeZone).formatToParts(new Date(epochMs))
+	const parts = zonedPartsFormatter(timeZone).formatToParts(
+		DateTime.toDateUtc(DateTime.makeUnsafe(epochMs)),
+	)
 	const read = (type: Intl.DateTimeFormatPartTypes): number => {
 		return Option.match(
 			Arr.findFirst(parts, (candidate) => candidate.type === type),
@@ -367,13 +407,13 @@ export function zonedDateParts(epochMs: number, timeZone: string): ZonedDatePart
 		month: read("month"),
 		day: read("day"),
 		// `hourCycle: "h23"` is not honoured by every engine; "24" still shows up.
-		hour: read("hour") % 24,
+		hour: Num.remainder(read("hour"), 24),
 		minute: read("minute"),
 		second: read("second"),
 	}
 }
 
-const HALF_DAY_MS = 12 * 60 * 60 * 1000
+const HALF_DAY_MS = Num.multiply(Num.multiply(Num.multiply(12, 60), 60), 1000)
 
 /**
  * The instant a wall clock in `timeZone` names. Out-of-range components roll
@@ -389,21 +429,30 @@ const HALF_DAY_MS = 12 * 60 * 60 * 1000
  * 23:00 of the previous one.
  */
 export function zonedPartsToEpochMs(parts: ZonedDateParts, timeZone: string): number {
-	const asUtc = Date.UTC(parts.year, parts.month - 1, parts.day, parts.hour, parts.minute, parts.second)
+	const asUtc = Date.UTC(
+		parts.year,
+		Num.decrement(parts.month),
+		parts.day,
+		parts.hour,
+		parts.minute,
+		parts.second,
+	)
 	const offsets = new Set<number>()
-	for (const probe of [asUtc - HALF_DAY_MS, asUtc, asUtc + HALF_DAY_MS]) {
+	for (const probe of [Num.subtract(asUtc, HALF_DAY_MS), asUtc, Num.sum(asUtc, HALF_DAY_MS)]) {
 		offsets.add(timeZoneOffsetMs(timeZone, probe))
 	}
-	const candidates = Arr.map([...offsets], (offset) => asUtc - offset).sort((a, b) => a - b)
+	const candidates = Arr.map([...offsets], (offset) => Num.subtract(asUtc, offset)).sort((a, b) =>
+		Num.subtract(a, b),
+	)
 	// Compare against the components AFTER `Date.UTC` rolled them over: a caller
 	// may pass `day: -6` to mean "six days before the 1st", and the wall clock
 	// read back from a candidate is always normalized.
-	const target = new Date(asUtc)
+	const target = DateTime.toDateUtc(DateTime.makeUnsafe(asUtc))
 	const readsBack = (instant: number): boolean => {
 		const wall = zonedDateParts(instant, timeZone)
 		return (
 			wall.year === target.getUTCFullYear() &&
-			wall.month === target.getUTCMonth() + 1 &&
+			wall.month === Num.increment(target.getUTCMonth()) &&
 			wall.day === target.getUTCDate() &&
 			wall.hour === target.getUTCHours() &&
 			wall.minute === target.getUTCMinutes() &&
@@ -418,14 +467,14 @@ export function timeZoneOffsetMs(timeZone: string, epochMs: number): number {
 	const parts = zonedDateParts(epochMs, timeZone)
 	const wallClockAsUtc = Date.UTC(
 		parts.year,
-		parts.month - 1,
+		Num.decrement(parts.month),
 		parts.day,
 		parts.hour,
 		parts.minute,
 		parts.second,
 	)
 	// Drop the sub-second part: the wall clock was read at whole seconds.
-	return wallClockAsUtc - Math.floor(epochMs / 1000) * 1000
+	return Num.subtract(wallClockAsUtc, Num.multiply(Math.floor(Num.divideUnsafe(epochMs, 1000)), 1000))
 }
 
 /** Midnight in `timeZone` for the day containing `epochMs`. */
@@ -450,27 +499,33 @@ const MS: Record<string, number> = {
  */
 function addCalendarMonths(epochMs: number, months: number, timeZone: string | undefined): number {
 	if (timeZone === undefined) {
-		const shifted = new Date(epochMs)
+		const shifted = DateTime.toDateUtc(DateTime.makeUnsafe(epochMs))
 		const day = shifted.getDate()
 		// Park on the 1st before changing month, so the month set can't overflow.
 		shifted.setDate(1)
-		shifted.setMonth(shifted.getMonth() + months)
-		const daysInTargetMonth = new Date(shifted.getFullYear(), shifted.getMonth() + 1, 0).getDate()
-		shifted.setDate(Math.min(day, daysInTargetMonth))
+		shifted.setMonth(Num.sum(shifted.getMonth(), months))
+		const daysInTargetMonth = localCalendarDate(
+			shifted.getFullYear(),
+			Num.increment(shifted.getMonth()),
+			0,
+		).getDate()
+		shifted.setDate(Num.ReducerMin.combine(day, daysInTargetMonth))
 		return shifted.getTime()
 	}
 	const parts = zonedDateParts(epochMs, timeZone)
 	// Zero-based month arithmetic on the 1st, then clamp the day the same way.
-	const target = new Date(Date.UTC(parts.year, parts.month - 1 + months, 1))
-	const daysInTargetMonth = new Date(
-		Date.UTC(target.getUTCFullYear(), target.getUTCMonth() + 1, 0),
+	const target = DateTime.toDateUtc(
+		DateTime.makeUnsafe(Date.UTC(parts.year, Num.sum(Num.decrement(parts.month), months), 1)),
+	)
+	const daysInTargetMonth = DateTime.toDateUtc(
+		DateTime.makeUnsafe(Date.UTC(target.getUTCFullYear(), Num.increment(target.getUTCMonth()), 0)),
 	).getUTCDate()
 	return zonedPartsToEpochMs(
 		{
 			...parts,
 			year: target.getUTCFullYear(),
-			month: target.getUTCMonth() + 1,
-			day: Math.min(parts.day, daysInTargetMonth),
+			month: Num.increment(target.getUTCMonth()),
+			day: Num.ReducerMin.combine(parts.day, daysInTargetMonth),
 		},
 		timeZone,
 	)
@@ -479,7 +534,7 @@ function addCalendarMonths(epochMs: number, months: number, timeZone: string | u
 /** Midnight for the day containing `epochMs`: in `timeZone`, or the runtime's local zone. */
 function startOfDay(epochMs: number, timeZone: string | undefined): number {
 	if (timeZone !== undefined) return startOfDayInTimeZone(epochMs, timeZone)
-	const start = new Date(epochMs)
+	const start = DateTime.toDateUtc(DateTime.makeUnsafe(epochMs))
 	start.setHours(0, 0, 0, 0)
 	return start.getTime()
 }
@@ -494,12 +549,16 @@ function startOfDayDaysBack(epochMs: number, daysBack: number, timeZone: string 
 	if (timeZone !== undefined) {
 		const parts = zonedDateParts(epochMs, timeZone)
 		return zonedPartsToEpochMs(
-			{ ...parts, day: parts.day - daysBack, hour: 0, minute: 0, second: 0 },
+			{ ...parts, day: Num.subtract(parts.day, daysBack), hour: 0, minute: 0, second: 0 },
 			timeZone,
 		)
 	}
-	const now = new Date(epochMs)
-	return new Date(now.getFullYear(), now.getMonth(), now.getDate() - daysBack).getTime()
+	const now = DateTime.toDateUtc(DateTime.makeUnsafe(epochMs))
+	return localCalendarDate(
+		now.getFullYear(),
+		now.getMonth(),
+		Num.subtract(now.getDate(), daysBack),
+	).getTime()
 }
 
 /**
@@ -521,10 +580,10 @@ export function relativeRangeSeconds(shorthand: string): number | null {
 	const amount = Number.parseInt(amountText, 10)
 	if (!Number.isFinite(amount) || amount <= 0) return null
 
-	const unitMs = unit === "mo" ? 30 * 86_400_000 : MS[unit]
+	const unitMs = unit === "mo" ? Num.multiply(30, 86_400_000) : MS[unit]
 	if (unitMs === undefined) return null
 
-	return (amount * unitMs) / 1000
+	return Num.divideUnsafe(Num.multiply(amount, unitMs), 1000)
 }
 
 /**
@@ -534,7 +593,7 @@ export function relativeRangeSeconds(shorthand: string): number | null {
  */
 export function resolveRelativeRange(
 	shorthand: string,
-	nowMs: number = Date.now(),
+	nowMs: number = DateTime.nowUnsafe().epochMilliseconds,
 	timeZone?: string,
 ): { startMs: number; endMs: number } | null {
 	const trimmed = Str.toLowerCase(Str.trim(shorthand))
@@ -560,13 +619,13 @@ export function resolveRelativeRange(
 	// nominal duration, so the range-width ceilings (`isTimeRangeWithin`, the
 	// exact 365-day limit the service and alert endpoints enforce) still pass.
 	if (unit === "d" || unit === "w") {
-		const days = unit === "w" ? amount * 7 : amount
-		return { startMs: startOfDayDaysBack(nowMs, days - 1, timeZone), endMs: nowMs }
+		const days = unit === "w" ? Num.multiply(amount, 7) : amount
+		return { startMs: startOfDayDaysBack(nowMs, Num.decrement(days), timeZone), endMs: nowMs }
 	}
 
 	const unitMs = MS[unit]
 	if (unitMs === undefined) return null
-	return { startMs: nowMs - amount * unitMs, endMs: nowMs }
+	return { startMs: Num.subtract(nowMs, Num.multiply(amount, unitMs)), endMs: nowMs }
 }
 
 /**
@@ -575,7 +634,7 @@ export function resolveRelativeRange(
  */
 export function resolveRelativeRangeToWarehouse(
 	shorthand: string,
-	nowMs: number = Date.now(),
+	nowMs: number = DateTime.nowUnsafe().epochMilliseconds,
 	timeZone?: string,
 ): { startTime: string; endTime: string } | null {
 	const resolved = resolveRelativeRange(shorthand, nowMs, timeZone)
@@ -610,10 +669,10 @@ export function resolveRelativeRangeToWarehouse(
 // writing to the URL) should record the true instant and skip this.
 
 const CACHE_SNAP_LADDER: Arr.NonEmptyReadonlyArray<readonly [maxRangeMs: number, snapSeconds: number]> = [
-	[60 * 60 * 1000, 15], // <= 1h  → 15s
-	[6 * 60 * 60 * 1000, 60], // <= 6h  → 1m
-	[24 * 60 * 60 * 1000, 300], // <= 24h → 5m
-	[7 * 24 * 60 * 60 * 1000, 900], // <= 7d  → 15m
+	[Num.multiply(Num.multiply(60, 60), 1000), 15], // <= 1h  → 15s
+	[Num.multiply(Num.multiply(Num.multiply(6, 60), 60), 1000), 60], // <= 6h  → 1m
+	[Num.multiply(Num.multiply(Num.multiply(24, 60), 60), 1000), 300], // <= 24h → 5m
+	[Num.multiply(Num.multiply(Num.multiply(Num.multiply(7, 24), 60), 60), 1000), 900], // <= 7d  → 15m
 ] as const
 
 const CACHE_SNAP_FALLBACK_SECONDS = 1800 // > 7d → 30m
@@ -661,13 +720,13 @@ export function snapRangeForCache(
 	const endMs = parseWarehouseDateTime(range.endTime)
 	if (!Number.isFinite(startMs) || !Number.isFinite(endMs) || endMs < startMs) return range
 
-	const gridMs = cacheSnapSecondsForRange(endMs - startMs) * 1000
-	const snappedEndMs = Math.floor(endMs / gridMs) * gridMs
+	const gridMs = Num.multiply(cacheSnapSecondsForRange(Num.subtract(endMs, startMs)), 1000)
+	const snappedEndMs = Num.multiply(Math.floor(Num.divideUnsafe(endMs, gridMs)), gridMs)
 
 	return {
 		startTime: options?.anchoredStart
 			? formatWarehouseDateTime(startMs)
-			: formatWarehouseDateTime(snappedEndMs - (endMs - startMs)),
+			: formatWarehouseDateTime(Num.subtract(snappedEndMs, Num.subtract(endMs, startMs))),
 		endTime: formatWarehouseDateTime(snappedEndMs),
 	}
 }
@@ -747,7 +806,7 @@ export function resolveTimeRangeWindow(
 
 	const resolved = resolveRelativeRangeToWarehouse(
 		timeRange.value,
-		options?.nowMs ?? Date.now(),
+		options?.nowMs ?? DateTime.nowUnsafe().epochMilliseconds,
 		options?.timeZone,
 	)
 	if (resolved === null) return null
@@ -810,8 +869,8 @@ export function computeBucketSeconds(
 	const targetPoints = options?.targetPoints ?? 100
 	const minBuckets = options?.minBuckets ?? 6
 	const minBucketSeconds = options?.minBucketSeconds ?? 0
-	const rangeSeconds = Math.max((endMs - startMs) / 1000, 1)
-	const raw = Math.max(Math.ceil(rangeSeconds / targetPoints), 1)
+	const rangeSeconds = Num.ReducerMax.combine(Num.divideUnsafe(Num.subtract(endMs, startMs), 1000), 1)
+	const raw = Num.ReducerMax.combine(Math.ceil(Num.divideUnsafe(rangeSeconds, targetPoints)), 1)
 
 	const ladder = Arr.filter(AUTO_BUCKET_LADDER, (candidate) => candidate >= minBucketSeconds)
 	const rungs: Arr.NonEmptyReadonlyArray<number> = Arr.isReadonlyArrayNonEmpty(ladder)
@@ -819,11 +878,11 @@ export function computeBucketSeconds(
 		: [Arr.lastNonEmpty(AUTO_BUCKET_LADDER)]
 
 	let bucket: number = Arr.reduce(rungs, Arr.headNonEmpty(rungs), (best, candidate) =>
-		Math.abs(candidate - raw) < Math.abs(best - raw) ? candidate : best,
+		Math.abs(Num.subtract(candidate, raw)) < Math.abs(Num.subtract(best, raw)) ? candidate : best,
 	)
 
 	// Never coarser than what keeps at least `minBuckets` buckets over the range.
-	const maxBucketForMin = Math.floor(rangeSeconds / minBuckets)
+	const maxBucketForMin = Math.floor(Num.divideUnsafe(rangeSeconds, minBuckets))
 	if (bucket > maxBucketForMin) {
 		const finer = Arr.filter(rungs, (candidate) => candidate <= maxBucketForMin)
 		// `rungs[0]` rather than the raw ladder's floor: `minBuckets` must not be
@@ -967,24 +1026,24 @@ export function computeBucketSecondsForWidth(
 	options: ComputeBucketSecondsForWidthOptions,
 ): number {
 	const minBuckets = options.minBuckets ?? 6
-	const maxDataPoints = Math.min(
+	const maxDataPoints = Num.ReducerMin.combine(
 		MAX_AUTO_DATA_POINTS,
-		Math.max(MIN_AUTO_DATA_POINTS, Math.floor(options.maxDataPoints)),
+		Num.ReducerMax.combine(MIN_AUTO_DATA_POINTS, Math.floor(options.maxDataPoints)),
 	)
-	const rangeSeconds = Math.max((endMs - startMs) / 1000, 1)
+	const rangeSeconds = Num.ReducerMax.combine(Num.divideUnsafe(Num.subtract(endMs, startMs), 1000), 1)
 
-	let bucket = roundIntervalSeconds(rangeSeconds / maxDataPoints)
+	let bucket = roundIntervalSeconds(Num.divideUnsafe(rangeSeconds, maxDataPoints))
 
 	// The rounding can land below the raw width (e.g. 1400px over 7d → 432s → 5m
 	// = 2016 points); walk up the ladder until the window fits the budget.
-	while (Math.ceil(rangeSeconds / bucket) > MAX_AUTO_DATA_POINTS) {
+	while (Math.ceil(Num.divideUnsafe(rangeSeconds, bucket)) > MAX_AUTO_DATA_POINTS) {
 		const next = Arr.findFirst(WIDTH_INTERVAL_LADDER, ([, seconds]) => seconds > bucket)
 		if (Option.isNone(next)) break
 		bucket = next.value[1]
 	}
 
 	// Never coarser than what keeps at least `minBuckets` buckets over the range.
-	const maxBucketForMin = Math.floor(rangeSeconds / minBuckets)
+	const maxBucketForMin = Math.floor(Num.divideUnsafe(rangeSeconds, minBuckets))
 	if (bucket > maxBucketForMin) {
 		const finer = Arr.filter(WIDTH_INTERVAL_LADDER, ([, seconds]) => seconds <= maxBucketForMin)
 		bucket = Arr.isReadonlyArrayNonEmpty(finer)
@@ -1019,10 +1078,10 @@ export function computeBucketSecondsForWidthRange(
  * value can be typed back verbatim to pin it.
  */
 export function formatBucketSecondsShort(seconds: number): string {
-	if (seconds % 604800 === 0) return `${seconds / 604800}w`
-	if (seconds % 86400 === 0) return `${seconds / 86400}d`
-	if (seconds % 3600 === 0) return `${seconds / 3600}h`
-	if (seconds % 60 === 0) return `${seconds / 60}m`
+	if (Num.remainder(seconds, 604800) === 0) return `${Num.divideUnsafe(seconds, 604800)}w`
+	if (Num.remainder(seconds, 86400) === 0) return `${Num.divideUnsafe(seconds, 86400)}d`
+	if (Num.remainder(seconds, 3600) === 0) return `${Num.divideUnsafe(seconds, 3600)}h`
+	if (Num.remainder(seconds, 60) === 0) return `${Num.divideUnsafe(seconds, 60)}m`
 	return `${seconds}s`
 }
 
@@ -1039,7 +1098,8 @@ export function formatBucketSecondsShort(seconds: number): string {
  * disagreed with its evaluation-time bucket would silently evaluate a different
  * window than the one it was saved with.
  */
-export const alertWindowBucketSeconds = (windowMinutes: number): number => Math.max(windowMinutes * 60, 60)
+export const alertWindowBucketSeconds = (windowMinutes: number): number =>
+	Num.ReducerMax.combine(Num.multiply(windowMinutes, 60), 60)
 
 /** The scheduler tick period. Alert windows are snapped to it — see below. */
 export const ALERT_TICK_SECONDS = 60
@@ -1073,7 +1133,10 @@ export const ALERT_MAX_EVALUATION_INTERVAL_MINUTES = 5
  * reads the whole window, so consecutive windows overlap and no data goes unchecked.
  */
 export const alertEvaluationIntervalMinutes = (windowMinutes: number): number =>
-	Math.min(ALERT_MAX_EVALUATION_INTERVAL_MINUTES, Math.max(1, Math.floor(windowMinutes / 5)))
+	Num.ReducerMin.combine(
+		ALERT_MAX_EVALUATION_INTERVAL_MINUTES,
+		Num.ReducerMax.combine(1, Math.floor(Num.divideUnsafe(windowMinutes, 5))),
+	)
 
 /**
  * A rule's check interval: the one its author picked, else a fifth of its window,
@@ -1084,7 +1147,7 @@ export const alertRuleIntervalMinutes = (rule: {
 	readonly evaluationIntervalMinutes: number | null
 	readonly slowedIntervalMinutes?: number | null
 }): number =>
-	Math.max(
+	Num.ReducerMax.combine(
 		rule.evaluationIntervalMinutes ?? alertEvaluationIntervalMinutes(rule.windowMinutes),
 		rule.slowedIntervalMinutes ?? 0,
 	)
@@ -1118,7 +1181,8 @@ export const alertIntervalsFitting = (
 ): ReadonlyArray<(typeof ALERT_PICKABLE_INTERVALS)[number]> =>
 	Arr.filter(
 		ALERT_PICKABLE_INTERVALS,
-		(interval) => elapsedMs <= alertQueryLimits(interval).timeSeconds * 1000 * 0.8,
+		(interval) =>
+			elapsedMs <= Num.multiply(Num.multiply(alertQueryLimits(interval).timeSeconds, 1000), 0.8),
 	)
 
 /**
@@ -1148,10 +1212,10 @@ export const nextSlowerAlertInterval = (
 // FNV-1a spreads independent checks across the minutes of their interval.
 const alertRulePhase = (key: string, intervalMinutes: number): number => {
 	let hash = 0x811c9dc5
-	for (let i = 0; i < key.length; i++) {
+	for (let i = 0; i < key.length; i = Num.increment(i)) {
 		hash = Math.imul(hash ^ Option.getOrElse(Str.charCodeAt(key, i), () => 0), 0x01000193)
 	}
-	return (hash >>> 0) % intervalMinutes
+	return Num.remainder(hash >>> 0, intervalMinutes)
 }
 
 export interface AlertRuleDueInput {
@@ -1173,31 +1237,34 @@ export interface AlertRuleDueInput {
  * was never claimed, was edited since, or missed its last slot.
  */
 export const isAlertRuleDue = (input: AlertRuleDueInput): boolean => {
-	const tickMs = ALERT_TICK_SECONDS * 1000
+	const tickMs = Num.multiply(ALERT_TICK_SECONDS, 1000)
 	const { intervalMinutes } = input
 	const lastClaimedAt = input.lastClaimedAt ?? 0
 	if (lastClaimedAt <= 0 || input.updatedAt > lastClaimedAt) return true
 	// Claims land seconds into their minute, so compare on the minute.
-	const elapsed = input.windowEndMs - floorToBucketMs(lastClaimedAt, ALERT_TICK_SECONDS)
+	const elapsed = Num.subtract(input.windowEndMs, floorToBucketMs(lastClaimedAt, ALERT_TICK_SECONDS))
 	// When moving from a rule's own phase to a shared phase, the next slot may
 	// be too late to cover the full window. Check at the old deadline as well.
 	if (
-		elapsed > intervalMinutes * tickMs ||
-		(input.phaseKey !== undefined && elapsed === intervalMinutes * tickMs)
+		elapsed > Num.multiply(intervalMinutes, tickMs) ||
+		(input.phaseKey !== undefined && elapsed === Num.multiply(intervalMinutes, tickMs))
 	)
 		return true
-	const tick = Math.floor(input.windowEndMs / tickMs)
-	return tick % intervalMinutes === alertRulePhase(input.phaseKey ?? input.ruleId, intervalMinutes)
+	const tick = Math.floor(Num.divideUnsafe(input.windowEndMs, tickMs))
+	return (
+		Num.remainder(tick, intervalMinutes) ===
+		alertRulePhase(input.phaseKey ?? input.ruleId, intervalMinutes)
+	)
 }
 
 export const floorToBucketMs = (epochMs: number, bucketSeconds: number): number => {
-	const bucketMs = bucketSeconds * 1000
-	return Math.floor(epochMs / bucketMs) * bucketMs
+	const bucketMs = Num.multiply(bucketSeconds, 1000)
+	return Num.multiply(Math.floor(Num.divideUnsafe(epochMs, bucketMs)), bucketMs)
 }
 
 const ceilToBucketMs = (epochMs: number, bucketSeconds: number): number => {
-	const bucketMs = bucketSeconds * 1000
-	return Math.ceil(epochMs / bucketMs) * bucketMs
+	const bucketMs = Num.multiply(bucketSeconds, 1000)
+	return Num.multiply(Math.ceil(Num.divideUnsafe(epochMs, bucketMs)), bucketMs)
 }
 
 /**
@@ -1216,17 +1283,17 @@ export function bucketTimeline(startMs: number, endMs: number, bucketSeconds: nu
 		return []
 	}
 
-	const bucketMs = bucketSeconds * 1000
+	const bucketMs = Num.multiply(bucketSeconds, 1000)
 	const firstBucketMs = ceilToBucketMs(startMs, bucketSeconds)
 	const lastBucketMs = floorToBucketMs(endMs, bucketSeconds)
 
 	if (firstBucketMs > lastBucketMs) {
-		return [new Date(floorToBucketMs(startMs, bucketSeconds)).toISOString()]
+		return [DateTime.formatIso(DateTime.makeUnsafe(floorToBucketMs(startMs, bucketSeconds)))]
 	}
 
 	const buckets: string[] = []
-	for (let cursor = firstBucketMs; cursor <= lastBucketMs; cursor += bucketMs) {
-		buckets.push(new Date(cursor).toISOString())
+	for (let cursor = firstBucketMs; cursor <= lastBucketMs; cursor = Num.sum(cursor, bucketMs)) {
+		buckets.push(DateTime.formatIso(DateTime.makeUnsafe(cursor)))
 	}
 	return buckets
 }

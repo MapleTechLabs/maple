@@ -1,4 +1,4 @@
-import { Effect, Schema, Array as Arr, String as Str } from "effect"
+import { Number as Num, Effect, Schema, Array as Arr, String as Str } from "effect"
 import {
 	AI_EVALUATOR_NAME_MAX_UNITS,
 	AI_SESSION_SEARCH_MAX_CHARS,
@@ -160,7 +160,7 @@ export function registerListAgentSessionsTool(server: McpToolRegistrar) {
 					offset,
 					limit,
 					hasMore,
-					...(hasMore ? { nextOffset: offset + sessions.length } : undefined),
+					...(hasMore ? { nextOffset: Num.sum(offset, sessions.length) } : undefined),
 				},
 				filters: {
 					...(lists.vendors === undefined ? undefined : { vendors: lists.vendors }),
@@ -183,7 +183,7 @@ export function registerListAgentSessionsTool(server: McpToolRegistrar) {
 				title: "AI agent sessions",
 				scope: [
 					["Time range", `${output.timeRange.start} to ${output.timeRange.end}`],
-					["Rows", pagination.offset > 0 ? `from ${pagination.offset + 1}` : undefined],
+					["Rows", pagination.offset > 0 ? `from ${Num.increment(pagination.offset)}` : undefined],
 				],
 				...(sessions.length === 0
 					? {

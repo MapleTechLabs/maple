@@ -2,7 +2,7 @@
 // which the changesets "Version Packages" PR writes. Embedding means `maple
 // changelog` works offline and a freshly updated binary knows its own notes.
 
-import { Effect, Option, Array as Arr, String as Str } from "effect"
+import { Number as Num, Effect, Option, Array as Arr, String as Str } from "effect"
 import changelogMarkdown from "../../CHANGELOG.md" with { type: "text" }
 import { bold, dim, green } from "../lib/style"
 import { MAPLE_VERSION } from "@maple/local-server/version"
@@ -28,7 +28,7 @@ export const parseChangelog = (markdown: string): ReadonlyArray<ReleaseNotes> =>
 				version: stripV(Str.trim(heading)),
 				notes: Option.match(newline, {
 					onNone: () => "",
-					onSome: (index) => Str.trim(Str.slice(index + 1)(section)),
+					onSome: (index) => Str.trim(Str.slice(Num.increment(index))(section)),
 				}),
 			}
 		}),

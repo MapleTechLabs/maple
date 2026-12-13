@@ -11,13 +11,16 @@ import { Chdb } from "@maple/local-server/chdb"
 import { decodeJsonEachRow } from "@maple/local-server/chdb-rows"
 import * as CH from "@maple/query-engine/ch"
 import { normalizeSqlForClickHouseClient } from "@maple/query-engine/execution"
-import { Array as Arr, Schema, String as Str } from "effect"
+import { DateTime, Array as Arr, Schema, String as Str } from "effect"
 import { describeWithChdb } from "./libchdb-test-support"
 
 const ORG = "org_span_calls"
 const METRIC = "traces.span.metrics.calls"
 // Yesterday, not a fixed date: the rollup's 90-day TTL would drop an older day's rows in a merge.
-const DAY = Str.slice(0, 10)(new Date(Date.now() - 24 * 60 * 60 * 1000).toISOString())
+const DAY = Str.slice(
+	0,
+	10,
+)(DateTime.formatIso(DateTime.makeUnsafe(DateTime.nowUnsafe().epochMilliseconds - 24 * 60 * 60 * 1000)))
 
 const Row = Schema.Struct({
 	bucket: Schema.String,

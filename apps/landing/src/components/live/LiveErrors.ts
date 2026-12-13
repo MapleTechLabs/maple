@@ -9,7 +9,7 @@ import * as Chart from "@maple/views/kit/charts/Chart"
 import { ResolveThemeColors, resolveColor, ThemeColors } from "@maple/views/kit/charts/ChartEnv"
 import { PlotFrame } from "@maple/views/kit/charts/PlotFrame"
 import { styleText } from "@maple/views/kit/style-text"
-import { Option, Schema, Array as Arr } from "effect"
+import { Number as Num, DateTime, Option, Schema, Array as Arr } from "effect"
 import { makeIsland } from "../../effect-island/island"
 import { follow, gapMs, noise, PlotLayer, RunClock, SCRIPT_MS } from "./live-script"
 
@@ -41,17 +41,25 @@ const ROW_HEIGHT_PX = 33
 
 /** Events in hour `index` of the day: a quiet issue that got loud in the last three hours. */
 const countAt = (index: number): number =>
-	Math.round(1 + noise(index + 1) * 3 + (index >= HOURS - 4 ? (index - (HOURS - 5)) * 9 : 0))
+	Num.round(
+		Num.sum(
+			Num.sum(1, Num.multiply(noise(Num.increment(index)), 3)),
+			index >= Num.subtract(HOURS, 4)
+				? Num.multiply(Num.subtract(index, Num.subtract(HOURS, 5)), 9)
+				: 0,
+		),
+		0,
+	)
 
 /** The day's hours; `onNewestBar` is how many of the arrived events the newest bar has taken on. */
 const pointsAt = (onNewestBar: number) =>
 	Arr.makeBy(HOURS, (index) => ({
-		bucket: new Date(START_MS + index * HOUR_MS).toISOString(),
-		count: index === HOURS - 1 ? NEWEST_HOUR_AT_START + onNewestBar : countAt(index),
+		bucket: DateTime.formatIso(DateTime.makeUnsafe(Num.sum(START_MS, Num.multiply(index, HOUR_MS)))),
+		count: index === Num.decrement(HOURS) ? Num.sum(NEWEST_HOUR_AT_START, onNewestBar) : countAt(index),
 	}))
 
 const hex = (seed: number): string =>
-	Math.floor(noise(seed) * 0xffffff)
+	Math.floor(Num.multiply(noise(seed), 0xffffff))
 		.toString(16)
 		.padStart(6, "0")
 
@@ -59,15 +67,20 @@ const FIRST_EVENT_MS = Date.UTC(2026, 4, 3, 12, 10, 0)
 
 /** The newest events, newest first. Event `n` is always the same event. */
 const eventsAt = (arrived: number) =>
-	Arr.makeBy(ROWS_SHOWN + 1, (offset) => {
-		const n = EVENTS_AT_START + arrived - offset
+	Arr.makeBy(Num.increment(ROWS_SHOWN), (offset) => {
+		const n = Num.subtract(Num.sum(EVENTS_AT_START, arrived), offset)
 		return {
 			n,
-			time: new Date(FIRST_EVENT_MS + (n - EVENTS_AT_START) * 3000 + Math.floor(noise(n) * 2000))
-				.toISOString()
-				.slice(11, 19),
-			service: SERVICES[n % SERVICES.length] ?? SERVICES[0],
-			trace: `${hex(n)}${hex(n + 500).slice(0, 2)}`,
+			time: DateTime.formatIso(
+				DateTime.makeUnsafe(
+					Num.sum(
+						Num.sum(FIRST_EVENT_MS, Num.multiply(Num.subtract(n, EVENTS_AT_START), 3000)),
+						Math.floor(Num.multiply(noise(n), 2000)),
+					),
+				),
+			).slice(11, 19),
+			service: SERVICES[Num.remainder(n, SERVICES.length)] ?? SERVICES[0],
+			trace: `${hex(n)}${hex(Num.sum(n, 500)).slice(0, 2)}`,
 			/** An event that landed while the frame ran slides in; the ones it opened with are just there. */
 			landed: offset === 0 && arrived > 0,
 		}
@@ -102,7 +115,7 @@ type H = Html.H<LiveErrorsMessage>
 /** The day's hours as plain bars, inset like the chart's plot area: what a reader without JavaScript sees. */
 const Preview = (h: H, onBar: number) => {
 	const points = pointsAt(onBar)
-	const max = Math.max(1, ...Arr.map(points, (point) => point.count))
+	const max = Num.ReducerMax.combineAll([1, ...Arr.map(points, (point) => point.count)])
 	return h.div
 		.class("live-plot-preview absolute inset-0 flex items-end gap-1 pt-2 pb-[22px] pl-11 pr-1")
 		.attr("aria-hidden", "true")
@@ -114,7 +127,7 @@ const Preview = (h: H, onBar: number) => {
 					.attr(
 						"style",
 						styleText({
-							height: `${(point.count / max) * 100}%`,
+							height: `${Num.multiply(Num.divideUnsafe(point.count, max), 100)}%`,
 							"background-color": `var(${ERROR_TOKEN})`,
 						}),
 					),
@@ -131,7 +144,7 @@ const ChartPlot = (h: H, model: LiveErrorsModel) =>
 				host: "occurrences",
 				spec: ChartSpec.Occurrences({
 					// A twentieth of an event is under a pixel: most frames hand the chart the same spec.
-					points: pointsAt(Math.round(model.onBar * 20) / 20),
+					points: pointsAt(Num.divideUnsafe(Num.round(Num.multiply(model.onBar, 20), 0), 20)),
 					color: resolveColor(colors, ERROR_TOKEN),
 					timeZone: "UTC",
 				}),
@@ -155,7 +168,7 @@ const Figure = (h: H, label: string, value: string) =>
 const Events = (h: H, arrived: number) =>
 	h.div
 		.class("border-border overflow-hidden border-t")
-		.attr("style", styleText({ height: `${ROWS_SHOWN * ROW_HEIGHT_PX}px` }))
+		.attr("style", styleText({ height: `${Num.multiply(ROWS_SHOWN, ROW_HEIGHT_PX)}px` }))
 		.children(
 			Arr.map(eventsAt(arrived), (event) =>
 				h.div
@@ -194,15 +207,17 @@ const LiveErrorsRoot = Html.component({
 	}),
 	update: {
 		Ticked: ($, { byMs }) => {
-			const left = $.model.untilNextMs - byMs
+			const left = Num.subtract($.model.untilNextMs, byMs)
 			const lands = left <= 0
-			const arrived = lands ? $.model.arrived + 1 : $.model.arrived
+			const arrived = lands ? Num.increment($.model.arrived) : $.model.arrived
 			// The burst tails off: each event makes the next a little slower to come.
-			const thinning = 1 + arrived / EVENTS_TO_HALVE_THE_RATE
+			const thinning = Num.sum(1, Num.divideUnsafe(arrived, EVENTS_TO_HALVE_THE_RATE))
 			return $.evolve({
 				arrived,
 				onBar: (onBar) => follow(onBar, arrived, byMs),
-				untilNextMs: lands ? left + gapMs(arrived, QUICK_MS, SLOW_MS) * thinning : left,
+				untilNextMs: lands
+					? Num.sum(left, Num.multiply(gapMs(arrived, QUICK_MS, SLOW_MS), thinning))
+					: left,
 			})
 		},
 		ResolvedThemeColors: ($, { colors }) => $.evolve({ themeColors: Option.some(colors) }),
@@ -237,7 +252,7 @@ const LiveErrorsRoot = Html.component({
 					h.div
 						.class("mb-3 flex gap-8")
 						.children(
-							Figure(h, "events", String(EVENTS_AT_START + model.arrived)),
+							Figure(h, "events", String(Num.sum(EVENTS_AT_START, model.arrived))),
 							Figure(h, "issues", "1"),
 							Figure(h, "services", String(SERVICES.length)),
 						),

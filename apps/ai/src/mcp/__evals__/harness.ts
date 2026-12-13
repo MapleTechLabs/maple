@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest"
 import { hasEvalCredentials } from "../../evals/model"
-import { Array as Arr, Option, Record as Rec, String as Str } from "effect"
+import { Number as Num, Array as Arr, Option, Record as Rec, String as Str } from "effect"
 
 /**
  * The eval harness: a case table, a task that runs the model, and scorers averaged against a
@@ -66,7 +66,10 @@ export const describeEval = <Case extends EvalCase>(name: string, options: EvalO
 					name: scorer.name,
 					...scorer.score({ ...evalCase, ...result }),
 				}))
-				const mean = Arr.reduce(scores, 0, (sum, entry) => sum + entry.score) / scores.length
+				const mean = Num.divideUnsafe(
+					Arr.reduce(scores, 0, (sum, entry) => Num.sum(sum, entry.score)),
+					scores.length,
+				)
 				const report = Arr.join(
 					Arr.map(scores, (entry) => `${entry.name} ${entry.score.toFixed(2)}: ${entry.rationale}`),
 					"\n",
@@ -97,7 +100,8 @@ export const fuzzyMatch = (expected: unknown, actual: unknown): boolean => {
 	}
 	if (typeof expected === "number" && typeof actual === "number") {
 		return (
-			Math.abs(expected - actual) <= Math.max(Math.abs(expected) * NUMERIC_TOLERANCE, NUMERIC_TOLERANCE)
+			Math.abs(Num.subtract(expected, actual)) <=
+			Num.ReducerMax.combine(Num.multiply(Math.abs(expected), NUMERIC_TOLERANCE), NUMERIC_TOLERANCE)
 		)
 	}
 	if (Arr.isArray(expected) && Arr.isArray(actual)) {
@@ -158,9 +162,9 @@ export const ToolCallScorer = (config: { readonly requireAll?: boolean } = {}): 
 			),
 			"; ",
 		)
-		const matched = expectedTools.length - missing.length
+		const matched = Num.subtract(expectedTools.length, missing.length)
 		return {
-			score: (config.requireAll ?? true) ? 0 : matched / expectedTools.length,
+			score: (config.requireAll ?? true) ? 0 : Num.divideUnsafe(matched, expectedTools.length),
 			rationale: `${issues} (called: ${called})`,
 		}
 	},

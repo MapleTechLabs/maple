@@ -22,7 +22,7 @@ import { ErrorState } from "@maple/views/kit/ErrorState"
 import { Panel } from "@maple/views/kit/Panel"
 import { Skeleton } from "@maple/views/kit/Skeleton"
 import { Typography, type TypographyTone } from "@maple/views/kit/Typography"
-import { Array as Arr, Order } from "effect"
+import { Number as Num, Array as Arr, Order } from "effect"
 import { requestClassRows } from "../model/vercel/list-model"
 import {
 	cacheHitRows,
@@ -63,11 +63,11 @@ const Summary = <M>(
 
 const requestStrips = <M>(h: H<M>, o: Overview): ReadonlyArray<StripSeries<M>> => {
 	const sum = (pick: (b: Overview["buckets"][number]) => number) =>
-		Arr.reduce(o.buckets, 0, (n, b) => n + pick(b))
+		Arr.reduce(o.buckets, 0, (n, b) => Num.sum(n, pick(b)))
 	const requests = sum((b) => b.requests)
 	const requests5xx = sum((b) => b.requests5xx)
 	const lookups = sum((b) => b.cacheLookups)
-	const rate = requests === 0 ? null : requests5xx / requests
+	const rate = requests === 0 ? null : Num.divideUnsafe(requests5xx, requests)
 	const peak = peakServerErrorRate(o.buckets)
 	return [
 		{
@@ -102,7 +102,14 @@ const requestStrips = <M>(h: H<M>, o: Overview): ReadonlyArray<StripSeries<M>> =
 			unit: "percent",
 			summary: Summary(
 				h,
-				lookups === 0 ? EMPTY_VALUE : formatPercent(sum((b) => b.cacheHits) / lookups),
+				lookups === 0
+					? EMPTY_VALUE
+					: formatPercent(
+							Num.divideUnsafe(
+								sum((b) => b.cacheHits),
+								lookups,
+							),
+						),
 				lookups === 0 ? "no cache lookups" : "of cache lookups",
 			),
 		},

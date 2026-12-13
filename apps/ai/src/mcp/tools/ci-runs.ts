@@ -1,4 +1,4 @@
-import { DateTime, Effect, Schema, Array as Arr, String as Str } from "effect"
+import { Number as Num, DateTime, Effect, Schema, Array as Arr, String as Str } from "effect"
 import { CiRunsOutput } from "@maple/domain/mcp-outputs"
 import { CH, formatWarehouseDateTime } from "@maple/query-engine"
 import { WarehouseExecutor } from "@maple/query-engine/observability"
@@ -13,7 +13,7 @@ import * as P from "../lib/params"
 import { doc, type NextCall } from "../lib/tool-doc"
 
 const TOOL = "ci_runs"
-const WINDOW = P.timeWindow({ defaultHours: 7 * 24, maxHours: MCP_DISCOVERY_MAX_HOURS })
+const WINDOW = P.timeWindow({ defaultHours: Num.multiply(7, 24), maxHours: MCP_DISCOVERY_MAX_HOURS })
 const RESULTS = ["success", "failure", "timeout", "cancellation", "skip", "error"] as const
 /** Failed jobs read per failed run: a matrix workflow can fail dozens of jobs at once. */
 const FAILED_JOBS_PER_RUN = 50
@@ -24,12 +24,21 @@ type Output = typeof CiRunsOutput.Type
 
 /** CI runs take minutes: "13m 40s", "48s". */
 const formatRunDuration = (ms: number) => {
-	const seconds = Math.round(ms / 1000)
-	return seconds < 60 ? `${seconds}s` : `${Math.floor(seconds / 60)}m ${seconds % 60}s`
+	const seconds = Num.round(Num.divideUnsafe(ms, 1000), 0)
+	return seconds < 60
+		? `${seconds}s`
+		: `${Math.floor(Num.divideUnsafe(seconds, 60))}m ${Num.remainder(seconds, 60)}s`
 }
 
 const quantile = (sorted: ReadonlyArray<number>, q: number) =>
-	sorted.length === 0 ? 0 : (sorted[Math.min(sorted.length - 1, Math.floor(q * sorted.length))] ?? 0)
+	sorted.length === 0
+		? 0
+		: (sorted[
+				Num.ReducerMin.combine(
+					Num.decrement(sorted.length),
+					Math.floor(Num.multiply(q, sorted.length)),
+				)
+			] ?? 0)
 
 interface SummarizedRun {
 	readonly repository: string
@@ -50,7 +59,7 @@ const summarize = (runs: ReadonlyArray<SummarizedRun>): Output["pipelines"] => {
 		// Rows arrive newest first, so the head of each group is its latest run.
 		const latest = group[0]
 		if (latest === undefined) return []
-		const durations = Arr.map(group, (run) => run.durationMs).sort((a, b) => a - b)
+		const durations = Arr.map(group, (run) => run.durationMs).sort((a, b) => Num.subtract(a, b))
 		const streak = CH.ciRedStreak(group)
 		const red =
 			streak === undefined
@@ -79,7 +88,9 @@ const summarize = (runs: ReadonlyArray<SummarizedRun>): Output["pipelines"] => {
 				...(red === undefined ? undefined : { red }),
 			},
 		]
-	}).sort((a, b) => (b.failed !== a.failed ? b.failed - a.failed : b.runs - a.runs))
+	}).sort((a, b) =>
+		b.failed !== a.failed ? Num.subtract(b.failed, a.failed) : Num.subtract(b.runs, a.runs),
+	)
 }
 
 export function registerCiRunsTool(server: McpToolRegistrar) {
@@ -145,7 +156,7 @@ export function registerCiRunsTool(server: McpToolRegistrar) {
 									CH.compile(
 										CH.ciFailedJobsQuery({
 											traceIds: failedIds,
-											limit: failedIds.length * FAILED_JOBS_PER_RUN,
+											limit: Num.multiply(failedIds.length, FAILED_JOBS_PER_RUN),
 										}),
 										{
 											orgId: executor.orgId,
@@ -160,7 +171,7 @@ export function registerCiRunsTool(server: McpToolRegistrar) {
 						matched,
 						listed,
 						failedJobs,
-						failedJobsCap: failedIds.length * FAILED_JOBS_PER_RUN,
+						failedJobsCap: Num.multiply(failedIds.length, FAILED_JOBS_PER_RUN),
 					}
 				}),
 			).pipe(
@@ -193,7 +204,7 @@ export function registerCiRunsTool(server: McpToolRegistrar) {
 					branch: run.branch,
 					revision: run.revision,
 					runId: run.runId,
-					attempt: Math.max(run.attempt, 1),
+					attempt: Num.ReducerMax.combine(run.attempt, 1),
 					trigger: run.trigger,
 					result: run.result,
 					durationMs: run.durationMs,

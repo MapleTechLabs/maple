@@ -1,5 +1,5 @@
 // BOUNDARY-FILE: This module owns unparsed external values and narrows them before domain use.
-import { Context, Effect, Layer, Schema } from "effect"
+import { Number as Num, Context, Effect, Layer, Schema } from "effect"
 
 /** A storage failure reported by an `EdgeCacheBackend` operation. */
 export class EdgeCacheBackendError extends Schema.TaggedError<EdgeCacheBackendError>()(
@@ -72,7 +72,7 @@ export interface MemoryBackendOptions {
 export const makeMemoryBackend = (options?: MemoryBackendOptions): MemoryCacheBackend => {
 	const maxEntries =
 		options?.maxEntries !== undefined && Number.isFinite(options.maxEntries)
-			? Math.max(0, Math.floor(options.maxEntries))
+			? Num.ReducerMax.combine(0, Math.floor(options.maxEntries))
 			: DEFAULT_MEMORY_MAX_ENTRIES
 	const store = new Map<string, MemoryEntry>()
 	const composite = (bucket: string, hash: string) => `${bucket}:${hash}`
@@ -92,7 +92,7 @@ export const makeMemoryBackend = (options?: MemoryBackendOptions): MemoryCacheBa
 			}
 		})
 		earliestExpiryMs = nextEarliest
-		sweepAt = Math.max(MEMORY_SWEEP_MIN_ENTRIES, store.size * 2)
+		sweepAt = Num.ReducerMax.combine(MEMORY_SWEEP_MIN_ENTRIES, Num.multiply(store.size, 2))
 	}
 
 	const evictOverflow = (nowMs: number) => {
@@ -134,7 +134,7 @@ export const makeMemoryBackend = (options?: MemoryBackendOptions): MemoryCacheBa
 					store.delete(key)
 					return
 				}
-				const expiresAt = nowMs + ttlSeconds * 1000
+				const expiresAt = Num.sum(nowMs, Num.multiply(ttlSeconds, 1000))
 				// A non-finite expiry would never compare as expired, so it is not stored.
 				if (!Number.isFinite(expiresAt)) {
 					store.delete(key)

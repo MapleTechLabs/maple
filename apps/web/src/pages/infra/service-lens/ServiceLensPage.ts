@@ -9,7 +9,7 @@ import { Html } from "effect/ui/html"
 import { INFRA_CHART_TOKENS } from "@maple/views/charts/infra-metric-series"
 import * as Chart from "@maple/views/kit/charts/Chart"
 import { LinkedCursorMessage } from "@maple/views/kit/charts/LinkedCursor"
-import { Schema } from "effect"
+import { Number as Num, Schema } from "effect"
 import { AsyncResult } from "effect/reactivity"
 import { kubernetesBreadcrumbs } from "../../../kit/view-tabs"
 import { AppRoute, hrefOf } from "../../../route"
@@ -206,7 +206,7 @@ export const ServiceLensPageNoDeps = ServiceLensDef.make({
 		GotLinkedCursor: ($) => $.model,
 		// The window re-reads up to now; a custom range cannot move, so its reads refetch too.
 		ClickedReload: ($) => {
-			const refreshVersion = $.model.refreshVersion + 1
+			const refreshVersion = Num.increment($.model.refreshVersion)
 			return $.evolve({ refreshVersion, isReloading: true })
 				.run(RefreshInfra.make({}))
 				.run(CompleteLensReloadSpin.make({ version: refreshVersion }))

@@ -36,7 +36,7 @@ import {
 	type SessionTurn,
 	type TurnAnchorKind,
 } from "./session-turns"
-import { Array as Arr, Option, String as Str } from "effect"
+import { Number as Num, Array as Arr, Option, String as Str } from "effect"
 import { replaceWith } from "@maple/strings"
 
 /** Below this share of the prompt served from cache, across the calls after
@@ -131,7 +131,9 @@ export function buildSessionChecks(
 ): SessionChecksReport {
 	// Turns may interleave in time (a fan-out stamps one conversation id per
 	// lane), so "first call" and "last call" need the spans in start order.
-	const spans = Arr.flatMap(turns, (turn) => turn.spans).sort((a, b) => spanStartMs(a) - spanStartMs(b))
+	const spans = Arr.flatMap(turns, (turn) => turn.spans).sort((a, b) =>
+		Num.subtract(spanStartMs(a), spanStartMs(b)),
+	)
 	const llmCalls = Arr.filter(spans, isLlmCall)
 	const coverage = readCoverage(spans, summary, turns)
 
@@ -164,14 +166,14 @@ export function buildSessionChecks(
 		stallCheck(of("stall")),
 		promptCacheCheck(cacheObservations(spans)),
 	].sort((a, b) => {
-		const byStatus = STATUS_RANK[a.status] - STATUS_RANK[b.status]
+		const byStatus = Num.subtract(STATUS_RANK[a.status], STATUS_RANK[b.status])
 		if (byStatus !== 0) return byStatus
 		// The check that ended the run leads: it is what the headline names.
-		return Number(endedTheRun(b.findings)) - Number(endedTheRun(a.findings))
+		return Num.subtract(Number(endedTheRun(b.findings)), Number(endedTheRun(a.findings)))
 	})
 
 	const counts = { failed: 0, warning: 0, passed: 0, skipped: 0 }
-	for (const check of checks) counts[check.status]++
+	for (const check of checks) counts[check.status] = Num.increment(counts[check.status])
 
 	return {
 		verdict: report.verdict,
@@ -378,7 +380,7 @@ function contextWindowCheck(
 		)
 		const sizes = promptSizes(Arr.filter(llmCalls, (span) => spanStartMs(span) <= untilMs))
 		const first = sizes[0]
-		const last = sizes[sizes.length - 1]
+		const last = sizes[Num.decrement(sizes.length)]
 		const growth =
 			first !== undefined && last !== undefined && sizes.length > 1 && last > first
 				? `; the prompt grew ${formatNumber(first)} → ${formatNumber(last)} tokens over the session`
@@ -409,7 +411,7 @@ function promptSizes(llmCalls: readonly AiSessionSpan[]): readonly number[] {
 	return Arr.filter(
 		Arr.map(
 			Arr.filter(Arr.map(llmCalls, spanTokenBuckets), (buckets) => buckets !== undefined),
-			(buckets) => buckets.input + buckets.cacheRead + buckets.cacheWrite,
+			(buckets) => Num.sum(Num.sum(buckets.input, buckets.cacheRead), buckets.cacheWrite),
 		),
 		(size) => size > 0,
 	)
@@ -460,7 +462,7 @@ function providerCheck(
 	return check(
 		identity,
 		failures.length > 0 ? foundStatus(failures) : "warning",
-		Arr.join(parts, "; ") + carriedOn(findings),
+		`${Arr.join(parts, "; ")}${carriedOn(findings)}`,
 		"Add a fallback model or provider with backoff, and check the provider's status page.",
 		findings,
 	)
@@ -542,10 +544,10 @@ function toolAvailabilityCheck(findings: readonly SessionFinding[], summary: Ses
 	return check(
 		identity,
 		foundStatus(findings),
-		clauses(
+		`${clauses(
 			findings,
 			(finding) => `${toolName(finding)} could not run on ${where(finding)}${detailText(finding)}`,
-		) + carriedOn(findings),
+		)}${carriedOn(findings)}`,
 		"Connect the integration or grant the permission the tool needs, then re-run.",
 		findings,
 	)
@@ -554,7 +556,7 @@ function toolAvailabilityCheck(findings: readonly SessionFinding[], summary: Ses
 function toolTimeoutCheck(findings: readonly SessionFinding[], summary: SessionSummary): SessionCheck {
 	const identity: CheckIdentity = { id: "tool-timeouts", name: "Tool timeouts", fixArea: "tool" }
 	if (findings.length === 0) {
-		const slowest = [...summary.tools].sort((a, b) => b.slowestMs - a.slowestMs)[0]
+		const slowest = [...summary.tools].sort((a, b) => Num.subtract(b.slowestMs, a.slowestMs))[0]
 		return check(
 			identity,
 			"passed",
@@ -566,11 +568,11 @@ function toolTimeoutCheck(findings: readonly SessionFinding[], summary: SessionS
 	return check(
 		identity,
 		foundStatus(findings),
-		clauses(
+		`${clauses(
 			findings,
 			(finding) =>
 				`${toolName(finding)} timed out ${times(finding.count)} on ${where(finding)}${detailText(finding)}`,
-		) + carriedOn(findings),
+		)}${carriedOn(findings)}`,
 		"Raise the tool's timeout, or make the tool faster.",
 		findings,
 	)
@@ -589,11 +591,11 @@ function toolArgumentsCheck(findings: readonly SessionFinding[], summary: Sessio
 	return check(
 		identity,
 		foundStatus(findings),
-		clauses(
+		`${clauses(
 			findings,
 			(finding) =>
 				`${toolName(finding)} rejected ${plural(finding.count, "call")} on ${where(finding)}${detailText(finding)}`,
-		) + carriedOn(findings),
+		)}${carriedOn(findings)}`,
 		`Tighten ${Arr.join(tools, ", ")}'s description or schema so the model sends what it needs.`,
 		findings,
 	)
@@ -605,7 +607,7 @@ function toolErrorCheck(findings: readonly SessionFinding[], summary: SessionSum
 		const calls = summary.work.toolCalls
 		// Failures the other tool checks classified — unavailable, timed out,
 		// rejected arguments — are not this row's to deny.
-		const failed = Arr.reduce(summary.tools, 0, (sum, tool) => sum + tool.failed)
+		const failed = Arr.reduce(summary.tools, 0, (sum, tool) => Num.sum(sum, tool.failed))
 		return check(
 			identity,
 			"passed",
@@ -622,7 +624,7 @@ function toolErrorCheck(findings: readonly SessionFinding[], summary: SessionSum
 	return check(
 		identity,
 		foundStatus(findings),
-		headline + carriedOn(findings),
+		`${headline}${carriedOn(findings)}`,
 		"Fix the tool, or make its error text say what to do next.",
 		findings,
 	)
@@ -637,11 +639,11 @@ function otherErrorsCheck(findings: readonly SessionFinding[]): SessionCheck[] {
 		check(
 			identity,
 			foundStatus(findings),
-			clauses(
+			`${clauses(
 				findings,
 				(finding) =>
 					`\`${finding.label}\` ${times(finding.count)} on ${where(finding)}${detailText(finding)}`,
-			) + carriedOn(findings),
+			)}${carriedOn(findings)}`,
 			"Open the span for the framework's own message.",
 			findings,
 		),
@@ -708,8 +710,8 @@ function promptCacheCheck(llmCalls: readonly AiSessionSpan[]): SessionCheck {
 	const cacheable = Arr.flatMap(reporting, (span) => {
 		const buckets = spanTokenBuckets(span)
 		if (buckets === undefined) return []
-		const prompt = buckets.input + buckets.cacheRead + buckets.cacheWrite
-		const uncachedClaude = isClaude(span) && buckets.cacheRead + buckets.cacheWrite === 0
+		const prompt = Num.sum(Num.sum(buckets.input, buckets.cacheRead), buckets.cacheWrite)
+		const uncachedClaude = isClaude(span) && Num.sum(buckets.cacheRead, buckets.cacheWrite) === 0
 		const minimum = uncachedClaude ? CLAUDE_CACHE_MIN_PROMPT_TOKENS : CACHE_MIN_PROMPT_TOKENS
 		return prompt >= minimum ? [{ read: buckets.cacheRead, prompt }] : []
 	})
@@ -718,14 +720,18 @@ function promptCacheCheck(llmCalls: readonly AiSessionSpan[]): SessionCheck {
 		return check(
 			identity,
 			"skipped",
-			`Only ${plural(cacheable.length, "model call")} had a prompt long enough to cache; at least ${CACHE_MIN_CALLS + 1} are needed to judge the prompt cache.`,
+			`Only ${plural(cacheable.length, "model call")} had a prompt long enough to cache; at least ${Num.increment(CACHE_MIN_CALLS)} are needed to judge the prompt cache.`,
 		)
 	}
-	const rate =
-		Arr.reduce(calls, 0, (sum, call) => sum + call.read) /
-		Arr.reduce(calls, 0, (sum, call) => sum + call.prompt)
-	const misses = Arr.filter(calls, (call) => call.read / call.prompt < CACHE_HIT_MIN_RATE).length
-	const rateText = `${Math.round(rate * 100)}%`
+	const rate = Num.divideUnsafe(
+		Arr.reduce(calls, 0, (sum, call) => Num.sum(sum, call.read)),
+		Arr.reduce(calls, 0, (sum, call) => Num.sum(sum, call.prompt)),
+	)
+	const misses = Arr.filter(
+		calls,
+		(call) => Num.divideUnsafe(call.read, call.prompt) < CACHE_HIT_MIN_RATE,
+	).length
+	const rateText = `${Num.round(Num.multiply(rate, 100), 0)}%`
 	if (rate < CACHE_HIT_MIN_RATE) {
 		return check(
 			identity,
@@ -746,7 +752,7 @@ function times(n: number): string {
 }
 
 function total(findings: readonly SessionFinding[]): number {
-	return Arr.reduce(findings, 0, (sum, finding) => sum + finding.count)
+	return Arr.reduce(findings, 0, (sum, finding) => Num.sum(sum, finding.count))
 }
 
 /** The first few findings phrased and joined, the rest counted: a session
@@ -757,7 +763,7 @@ function clauses(
 	separator = "; ",
 ): string {
 	const shown = Arr.join(Arr.map(findings.slice(0, HEADLINE_MAX_CLAUSES), phrase), separator)
-	const rest = findings.length - HEADLINE_MAX_CLAUSES
+	const rest = Num.subtract(findings.length, HEADLINE_MAX_CLAUSES)
 	return rest > 0 ? `${shown}${separator}and ${rest} more` : shown
 }
 

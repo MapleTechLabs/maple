@@ -12,7 +12,7 @@ import {
 	templateId,
 } from "@maple/backend/dashboard-templates/helpers"
 import type { TemplateDefinition, WidgetDef } from "@maple/backend/dashboard-templates/types"
-import { Array as Arr, Option } from "effect"
+import { Number as Num, Array as Arr, Option } from "effect"
 
 // The Cloud Monitoring poller (GcpMetricsService) stores the metrics in `GCP_METRIC_GROUPS` at
 // one-minute resolution, so a widget takes its metric type and unit from that table (types sharing
@@ -433,7 +433,12 @@ function widget(tab: Tab, chart: Chart, index: number): WidgetDef {
 			...(chart.display ?? (counter ? CHART_DISPLAY_AREA : CHART_DISPLAY_LINE)),
 			unit: DISPLAY_UNITS.get(stored?.unit ?? "") ?? "number",
 		},
-		layout: { x: (index % 2) * 6, y: Math.floor(index / 2) * 6, w: 6, h: 6 },
+		layout: {
+			x: Num.multiply(Num.remainder(index, 2), 6),
+			y: Num.multiply(Math.floor(Num.divideUnsafe(index, 2)), 6),
+			w: 6,
+			h: 6,
+		},
 		sectionId: SECTION_ID,
 		tabId: tab.id,
 	}

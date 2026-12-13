@@ -20,7 +20,17 @@
  * up to 1000 per page.
  */
 import { ChatConversationKey } from "@maple/primitives"
-import { Array as Arr, Duration, Effect, Option, Order, Redacted, Schema, Stream } from "effect"
+import {
+	Number as Num,
+	Array as Arr,
+	Duration,
+	Effect,
+	Option,
+	Order,
+	Redacted,
+	Schema,
+	Stream,
+} from "effect"
 import { HttpClient, HttpClientRequest, type HttpClientResponse } from "effect/http"
 import type { ConnectorConfig, InboundAction, InboundMessage } from "../../ingress"
 import {
@@ -128,7 +138,7 @@ const historyEntry = (raw: unknown): Option.Option<HistoryEntry> =>
 				// Maple's own answers come back here too; the model is told which lines are its.
 				isBot: message.bot_id !== undefined || message.subtype === "bot_message",
 				text: message.text ?? "",
-				at: Math.round(seconds * 1000),
+				at: Num.round(Num.multiply(seconds, 1000), 0),
 			},
 		})),
 	)
@@ -401,7 +411,7 @@ export const slackOutbound: ChatOutbound<HttpClient.HttpClient | ConnectorCreden
 				target: ChatTarget,
 				options: { readonly limit: number; readonly before: string },
 			) {
-				const limit = Math.min(options.limit, MAX_HISTORY_LIMIT)
+				const limit = Num.ReducerMin.combine(options.limit, MAX_HISTORY_LIMIT)
 				const thread = target.threadId
 				const result = yield* send(
 					"history",
@@ -451,10 +461,13 @@ export const slackOutbound: ChatOutbound<HttpClient.HttpClient | ConnectorCreden
 								}),
 							)
 							const next = result.response_metadata?.next_cursor
-							const more = next !== undefined && next !== "" && page + 1 < MAX_CHANNEL_PAGES
+							const more =
+								next !== undefined && next !== "" && Num.increment(page) < MAX_CHANNEL_PAGES
 							return [
 								[{ channels, next }],
-								more ? Option.some({ cursor: next, page: page + 1 }) : Option.none(),
+								more
+									? Option.some({ cursor: next, page: Num.increment(page) })
+									: Option.none(),
 							] as const
 						}),
 					)

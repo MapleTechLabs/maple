@@ -12,7 +12,7 @@ import {
 	formatWarehouseDateTime,
 	parseWarehouseDateTime,
 } from "../datetime"
-import { Array as Arr } from "effect"
+import { Number as Num, Array as Arr } from "effect"
 
 export interface ExecutionWindow {
 	readonly startTime: string
@@ -53,8 +53,12 @@ export const NO_EMPTY_RANGE_FALLBACK: EmptyRangeFallbackStrategy = {
 /** The 24h → 7d → 31d ladder the explore surfaces use. */
 export const LAB_EMPTY_RANGE_STRATEGY: EmptyRangeFallbackStrategy = {
 	enabled: true,
-	windowSeconds: [24 * 60 * 60, 7 * 24 * 60 * 60, 31 * 24 * 60 * 60],
-	maxRangeSeconds: 31 * 24 * 60 * 60,
+	windowSeconds: [
+		Num.multiply(Num.multiply(24, 60), 60),
+		Num.multiply(Num.multiply(Num.multiply(7, 24), 60), 60),
+		Num.multiply(Num.multiply(Num.multiply(31, 24), 60), 60),
+	],
+	maxRangeSeconds: Num.multiply(Num.multiply(Num.multiply(31, 24), 60), 60),
 }
 
 /** Normalize a partially-specified strategy: drop non-positive rungs, sort, dedupe. */
@@ -77,7 +81,7 @@ export function resolveFallbackStrategy(
 
 	return {
 		enabled: input?.enabled ?? base.enabled,
-		windowSeconds: Array.from(uniqueWindows).sort((left, right) => left - right),
+		windowSeconds: Array.from(uniqueWindows).sort((left, right) => Num.subtract(left, right)),
 		maxRangeSeconds: input?.maxRangeSeconds ?? base.maxRangeSeconds,
 	}
 }
@@ -138,7 +142,7 @@ export function resolveExecutionSpecForWindow(
 	}
 
 	const windowAutoBucketSeconds = autoBucketSeconds(window.startTime, window.endTime, options)
-	const selectedBucketSeconds = Math.max(
+	const selectedBucketSeconds = Num.ReducerMax.combine(
 		resolved.bucketSeconds ?? windowAutoBucketSeconds,
 		windowAutoBucketSeconds,
 	)
@@ -164,7 +168,7 @@ export function buildExecutionWindows(
 		return [{ startTime, endTime, kind: "primary" }]
 	}
 
-	const rangeSeconds = Math.max((endMs - startMs) / 1000, 1)
+	const rangeSeconds = Num.ReducerMax.combine(Num.divideUnsafe(Num.subtract(endMs, startMs), 1000), 1)
 	const windows: ExecutionWindow[] = [{ startTime, endTime, kind: "primary" }]
 
 	if (!allowFallback || !strategy.enabled) {
@@ -178,7 +182,7 @@ export function buildExecutionWindows(
 			continue
 		}
 
-		const windowStartMs = endMs - seconds * 1000
+		const windowStartMs = Num.subtract(endMs, Num.multiply(seconds, 1000))
 		const nextStart = formatWarehouseDateTime(windowStartMs)
 		const nextEnd = formatWarehouseDateTime(endMs)
 		const key = `${nextStart}|${nextEnd}`

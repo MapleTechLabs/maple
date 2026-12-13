@@ -1,6 +1,6 @@
 import type { CloudflareIntegrationStatus, CloudflareUsageResponse } from "@maple/domain/http"
 import type { Tone } from "@maple/ui/lib/tone"
-import { Array as Arr } from "effect"
+import { Number as Num, Array as Arr } from "effect"
 
 /**
  * How far a connected Cloudflare integration is from showing real numbers. Every Cloudflare
@@ -32,16 +32,16 @@ export const POLL_INTERVAL_MINUTES = 5
 export const SAFETY_LAG_MINUTES = 10
 
 /** What we promise a freshly-connected org: cadence + lag, rounded up to a whole number. */
-export const FIRST_DATA_MINUTES = POLL_INTERVAL_MINUTES + SAFETY_LAG_MINUTES
+export const FIRST_DATA_MINUTES = Num.sum(POLL_INTERVAL_MINUTES, SAFETY_LAG_MINUTES)
 
 /** Past this with nothing ingested, the wait is a problem rather than a cadence. */
-const STALL_AFTER_MS = 30 * 60_000
+const STALL_AFTER_MS = Num.multiply(30, 60_000)
 
 /** The history the poller backfills, matching `BACKFILL_MS` in `CloudflareAnalyticsService`. */
-const BACKFILL_WINDOW_MS = 24 * 60 * 60_000
+const BACKFILL_WINDOW_MS = Num.multiply(Num.multiply(24, 60), 60_000)
 
 /** Backfill within one poll window of the floor is finished for display purposes. */
-const BACKFILL_DONE_SLACK_MS = 60 * 60_000
+const BACKFILL_DONE_SLACK_MS = Num.multiply(60, 60_000)
 
 const hasData = (usage: CloudflareUsageResponse, displayName: string): boolean =>
 	Arr.some(
@@ -60,7 +60,7 @@ export function cloudflareIngestPhase(
 	now: number,
 ): CloudflareIngestPhase {
 	const zones = Arr.filter(status.zones, (zone) => zone.enabled)
-	const stalled = status.connectedAt != null && now - status.connectedAt > STALL_AFTER_MS
+	const stalled = status.connectedAt != null && Num.subtract(now, status.connectedAt) > STALL_AFTER_MS
 
 	// No state rows at all: discovery hasn't run (or found nothing). The connect callback primes
 	// it, so this is normally a few seconds; long enough and it's the same dead end as no data.
@@ -117,11 +117,14 @@ function backfillProgress(status: CloudflareIntegrationStatus, now: number): num
 		(value): value is number => value != null,
 	)
 	if (frontiers.length === 0) return null
-	const leastCaughtUp = Math.max(...frontiers)
-	const floor = now - BACKFILL_WINDOW_MS
-	const remaining = leastCaughtUp - floor
+	const leastCaughtUp = Num.ReducerMax.combineAll(frontiers)
+	const floor = Num.subtract(now, BACKFILL_WINDOW_MS)
+	const remaining = Num.subtract(leastCaughtUp, floor)
 	if (remaining <= BACKFILL_DONE_SLACK_MS) return null
-	return Math.min(1, Math.max(0, 1 - remaining / BACKFILL_WINDOW_MS))
+	return Num.ReducerMin.combine(
+		1,
+		Num.ReducerMax.combine(0, Num.subtract(1, Num.divideUnsafe(remaining, BACKFILL_WINDOW_MS))),
+	)
 }
 
 /** Banner/empty copy for a phase. One place, so every surface says the same thing. */
@@ -153,7 +156,7 @@ export function describeCloudflareIngestPhase(phase: CloudflareIngestPhase): {
 			}
 		case "backfilling":
 			return {
-				title: `Backfilling history: ${Math.round(phase.progress * 100)}% of the last 24 hours`,
+				title: `Backfilling history: ${Num.round(Num.multiply(phase.progress, 100), 0)}% of the last 24 hours`,
 				description:
 					"Live data is already flowing. Older windows arrive a few at a time, so charts reaching further back keep filling in.",
 				tone: "info",

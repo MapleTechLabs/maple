@@ -60,7 +60,7 @@ import type { WarehouseExecutionError } from "@maple/query-engine/execution"
 import type { RawSqlValidationError } from "@maple/domain/http"
 import * as Policy from "@maple/domain/policy"
 import { dataSourceRawSql } from "@maple/widgets/dashboard"
-import { Context, Effect, Layer, Option, Schema, Array as Arr, Record as Rec } from "effect"
+import { Number as Num, Context, Effect, Layer, Option, Schema, Array as Arr, Record as Rec } from "effect"
 import { QueryEngineService } from "@maple/backend/services/warehouse/QueryEngineService"
 import { WarehouseQueryService } from "@maple/backend/services/warehouse/WarehouseQueryService"
 import { makeServerQuerySetExecutor } from "./server-query-set-executor"
@@ -228,7 +228,7 @@ const isShareWidgetExecutionError = Schema.is(ShareWidgetExecutionError)
 /** The list cap applied to a window that exceeds it: last `MAX_LIST_RANGE_SECONDS` up to its end. */
 const narrowToListCap = (window: ResolvedWindow): ResolvedWindow => ({
 	startTime: formatWarehouseDateTime(
-		parseWarehouseDateTime(window.endTime) - MAX_LIST_RANGE_SECONDS * 1000,
+		Num.subtract(parseWarehouseDateTime(window.endTime), Num.multiply(MAX_LIST_RANGE_SECONDS, 1000)),
 	),
 	endTime: window.endTime,
 })

@@ -1,7 +1,7 @@
 // Effect UI is a public preview: every API is experimental by design here.
 // @effect-diagnostics experimentalApiUsage:off
 import { Component } from "effect/ui"
-import { Array as Arr, Effect } from "effect"
+import { DateTime, Number as Num, Array as Arr, Effect } from "effect"
 import { defineNativePage } from "../../island"
 import { metricDetailPageSpec } from "../../pages/metrics"
 import { type MetricDetailAnswers, metricDetailIslandLayers } from "../../pages/metrics/detail-fixtures"
@@ -24,11 +24,23 @@ const NOW = Date.UTC(2026, 10, 22, 15, 0)
 const WINDOW = { startTime: "2026-11-22 14:00:00", endTime: "2026-11-22 15:00:00" }
 const MINUTES = 60
 
-const bucketAt = (index: number) => new Date(NOW - (MINUTES - index) * 60_000).toISOString()
+const bucketAt = (index: number) =>
+	DateTime.formatIso(
+		DateTime.makeUnsafe(Num.subtract(NOW, Num.multiply(Num.subtract(MINUTES, index), 60_000))),
+	)
 
 /** A small deterministic wobble around 1, so a line is not a ruler. */
 const wobble = (index: number, salt: number) =>
-	0.9 + ((Math.sin(index * 12.9898 + salt * 78.233) + 1) / 2) * 0.2
+	Num.sum(
+		0.9,
+		Num.multiply(
+			Num.divideUnsafe(
+				Num.increment(Math.sin(Num.sum(Num.multiply(index, 12.9898), Num.multiply(salt, 78.233)))),
+				2,
+			),
+			0.2,
+		),
+	)
 
 const row = (metricName: string, metricType: string, overrides: Partial<MetricRow>): MetricRow => ({
 	metricName,
@@ -76,15 +88,15 @@ const HOSTS = [
 ] as const
 
 const line = (level: number, salt: number) =>
-	Arr.makeBy(MINUTES, (index) => ({ bucket: bucketAt(index), A: level * wobble(index, salt) }))
+	Arr.makeBy(MINUTES, (index) => ({ bucket: bucketAt(index), A: Num.multiply(level, wobble(index, salt)) }))
 
 const TIMESERIES = {
 	counter: line(48, 1),
 	memory: Arr.makeBy(MINUTES, (index) => ({
 		bucket: bucketAt(index),
-		"web-1": 512 * wobble(index, 2),
-		"web-2": 624 * wobble(index, 3),
-		"web-3": 310 * wobble(index, 4),
+		"web-1": Num.multiply(512, wobble(index, 2)),
+		"web-2": Num.multiply(624, wobble(index, 3)),
+		"web-3": Num.multiply(310, wobble(index, 4)),
 	})),
 	compare: line(3_400_000, 5),
 	"compare-failed": line(3_400_000, 5),
@@ -93,8 +105,8 @@ const TIMESERIES = {
 /** This hour beside the hour before it, which ran a third lower. */
 const COMPARED = Arr.makeBy(MINUTES, (index) => ({
 	bucket: bucketAt(index),
-	A: 3_400_000 * wobble(index, 5),
-	"A (prev)": 2_300_000 * wobble(index, 6),
+	A: Num.multiply(3_400_000, wobble(index, 5)),
+	"A (prev)": Num.multiply(2_300_000, wobble(index, 6)),
 }))
 
 // Every service exports once a second, so a datapoint count cannot tell them apart.

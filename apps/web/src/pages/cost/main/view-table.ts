@@ -38,7 +38,7 @@ import {
 import { TableSkeleton } from "@maple/views/kit/TableSkeleton"
 import { TruncatedText } from "@maple/views/kit/TruncatedText"
 import { Typography } from "@maple/views/kit/Typography"
-import { Array as Arr, Option } from "effect"
+import { Number as Num, Array as Arr, Option } from "effect"
 import { AsyncResult } from "effect/reactivity"
 import { AppRoute, hrefOf } from "../../../route"
 import {
@@ -254,7 +254,7 @@ const Row = (
 		NumericTableCell(h, links === null ? LAST : undefined).children(
 			previousSynced
 				? HStack(h, { gap: "2", justify: "end" }).children(
-						formatMoneyChange(entry.cost - entry.previousCost, currency),
+						formatMoneyChange(Num.subtract(entry.cost, entry.previousCost), currency),
 						Delta(h, {
 							current: entry.cost,
 							previous: entry.previousCost,

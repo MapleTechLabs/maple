@@ -1,4 +1,4 @@
-import { Array as Arr, String as Str } from "effect"
+import { Number as Num, Array as Arr, String as Str } from "effect"
 /**
  * Folding N breakdown results into chart-ready rows.
  *
@@ -35,8 +35,8 @@ export function mergeBreakdownResults(
 	// Single query: return simple { name, value } rows
 	const [only] = successful
 	if (successful.length === 1 && only !== undefined) {
-		return Arr.map(only.data, (item) => ({ name: item.name, value: item.value })).sort(
-			(a, b) => b.value - a.value,
+		return Arr.map(only.data, (item) => ({ name: item.name, value: item.value })).sort((a, b) =>
+			Num.subtract(b.value, a.value),
 		)
 	}
 
@@ -73,6 +73,6 @@ export function mergeBreakdownResults(
 	return Array.from(rowsByName.values()).sort((a, b) => {
 		const aVal = typeof a[firstCol] === "number" ? a[firstCol] : 0
 		const bVal = typeof b[firstCol] === "number" ? b[firstCol] : 0
-		return bVal - aVal
+		return Num.subtract(bVal, aVal)
 	})
 }

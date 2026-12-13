@@ -25,7 +25,7 @@ import {
 import { editFacet, excludedValue, onlyValue, toggledValue } from "@maple/views/kit/filters/facet-lists"
 import { type AlertIncidentRowSchema, rowsToAlertIncidentDocuments } from "@maple/web-data/collections/alerts"
 import type { V2AnomalyServiceCount } from "@maple/domain/http/v2"
-import { Array as Arr, Option, Order, Schema, Stream, Struct } from "effect"
+import { Number as Num, Array as Arr, Option, Order, Schema, Stream, Struct } from "effect"
 import { AsyncResult } from "effect/reactivity"
 import * as AsyncData from "@maple/views/data/async-data"
 import { emptyOnFailure } from "../../data/enrichment"
@@ -601,14 +601,14 @@ export const ServicesListPageNoDeps = ServicesListDef.make({
 			href === $.model.routeHref ? $.model : $.evolve({ routeHref: href, focusedIndex: null }),
 		Revived: ($) =>
 			$.evolve({
-				visit: $.model.visit + 1,
+				visit: Num.increment($.model.visit),
 				refreshVersion: 0,
 				isReloading: false,
 				focusedIndex: null,
 				hoveredSparkline: null,
 			}).run(RefreshServicesAnomalies.make({})),
 		ClickedReload: ($) => {
-			const refreshVersion = $.model.refreshVersion + 1
+			const refreshVersion = Num.increment($.model.refreshVersion)
 			return $.evolve({ refreshVersion, isReloading: true })
 				.run(RefreshServices.make({}))
 				.run(CompleteServicesReloadSpin.make({ version: refreshVersion }))

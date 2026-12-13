@@ -12,7 +12,7 @@ import { Icon } from "@maple/views/kit/Icon"
 import { FilteredEmpty } from "@maple/views/kit/SignalEmptyState"
 import { Tooltip, TooltipPortal } from "@maple/views/kit/Tooltip"
 import type { RailwayIntegrationStatus } from "@maple/domain/http"
-import { Array as Arr, Duration, Schema, Stream } from "effect"
+import { Number as Num, Array as Arr, Duration, Schema, Stream } from "effect"
 import { AsyncResult } from "effect/reactivity"
 import { pollTicks } from "../../../data/poll"
 import { filterServices, formatVcpu, hasConfiguredLimits, SortKey, unsyncedEnvironments } from "./derive"
@@ -278,7 +278,7 @@ export const RailwayListPageNoDeps = RailwayListDef.make({
 			$.evolve({ sort: nextSort($.model.sort, key, { stringKeys: ["displayName"] }) }),
 		// The window re-reads up to now; a custom range cannot move, so its read refetches too.
 		ClickedReload: ($) => {
-			const refreshVersion = $.model.refreshVersion + 1
+			const refreshVersion = Num.increment($.model.refreshVersion)
 			return $.evolve({ refreshVersion, isReloading: true })
 				.run(RefreshRailway.make({}))
 				.run(CompleteRailwayReloadSpin.make({ version: refreshVersion }))

@@ -11,7 +11,7 @@ import { tmpdir } from "node:os"
 import { join } from "node:path"
 import schemaSql from "@maple/local-server/schema/local-schema.sql" with { type: "text" }
 import { Chdb } from "@maple/local-server/chdb"
-import { Array as Arr, Order } from "effect"
+import { Number as Num, Array as Arr, Order } from "effect"
 import { describeWithChdb } from "./libchdb-test-support"
 import { seeded } from "./funnel-scenarios-support"
 import {
@@ -608,7 +608,7 @@ describeWithChdb("exponential histogram metrics", () => {
 					)
 					Arr.forEach(scalesIn, (scale) => exportedScales.add(scale))
 					// The merged buckets are as coarse as the coarsest export that added to them.
-					const scale = Math.min(...scalesIn)
+					const scale = Num.ReducerMin.combineAll(scalesIn)
 					mergedScales.add(scale)
 					const [lower, upper] = exponentialBounds(exponentialIndex(truth, scale), scale)
 					expect(point.value).toBeGreaterThanOrEqual(lower * (1 - 1e-12))

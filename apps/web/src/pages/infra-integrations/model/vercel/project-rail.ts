@@ -1,7 +1,7 @@
 // The project page's right rail: its slowest functions, the hosts it calls most, and its recent
 // build times.
 import type { VercelDeploymentSummary, VercelInfraDependency, VercelInfraFunction } from "@maple/domain/http"
-import { Array as Arr, Order, String as Str } from "effect"
+import { Number as Num, Array as Arr, Order, String as Str } from "effect"
 import { buildDurationMs, isFailedBuild } from "./list-model"
 
 const RAIL_ROWS = 4
@@ -52,9 +52,11 @@ export type BuildTimes = Readonly<{
 
 const median = (values: ReadonlyArray<number>): number | null => {
 	const sorted = Arr.sort(values, Order.Number)
-	const mid = Math.floor(sorted.length / 2)
+	const mid = Math.floor(Num.divideUnsafe(sorted.length, 2))
 	if (sorted.length === 0) return null
-	return sorted.length % 2 === 1 ? (sorted[mid] ?? null) : ((sorted[mid - 1] ?? 0) + (sorted[mid] ?? 0)) / 2
+	return Num.remainder(sorted.length, 2) === 1
+		? (sorted[mid] ?? null)
+		: Num.divideUnsafe(Num.sum(sorted[Num.decrement(mid)] ?? 0, sorted[mid] ?? 0), 2)
 }
 
 /** The newest finished builds, oldest first: still building or queued ones have no time yet. */

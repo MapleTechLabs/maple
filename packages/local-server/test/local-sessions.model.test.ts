@@ -1,6 +1,6 @@
 import { ok } from "node:assert"
 import { describe, expect, it } from "vitest"
-import { Effect, Option, Schema, Array as Arr, String as Str } from "effect"
+import { DateTime, Effect, Option, Schema, Array as Arr, String as Str } from "effect"
 import * as Commands from "@maple/oracle/commands"
 import * as Gen from "@maple/oracle/gen"
 import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs"
@@ -57,8 +57,8 @@ const readSession = async (child: Bun.Subprocess<"ignore", "pipe", "pipe">, log:
 	const reader = child.stdout.getReader()
 	const decoder = new TextDecoder()
 	let buffered = ""
-	const deadline = Date.now() + 20_000
-	while (Date.now() < deadline) {
+	const deadline = DateTime.nowUnsafe().epochMilliseconds + 20_000
+	while (DateTime.nowUnsafe().epochMilliseconds < deadline) {
 		const { value, done } = await reader.read()
 		if (done) break
 		const chunk = decoder.decode(value, { stream: true })
@@ -116,9 +116,9 @@ interface Observed {
 
 /** Poll until the invariants hold, or report how they last failed. */
 const settled = async (world: World) => {
-	const deadline = Date.now() + 30_000
+	const deadline = DateTime.nowUnsafe().epochMilliseconds + 30_000
 	let last: Observed | undefined
-	while (Date.now() < deadline) {
+	while (DateTime.nowUnsafe().epochMilliseconds < deadline) {
 		const owner = claimPid(world.dataDir)
 		const discovered = discoveryPid(world.dataDir)
 		const alive = Arr.map(world.sessions, (session) => session.process.pid)
@@ -269,7 +269,10 @@ describe.skipIf(skipWithoutChdb)("several alchemy dev sessions on one store", ()
 									{
 										logRecords: [
 											{
-												timeUnixNano: String(BigInt(Date.now()) * 1_000_000n),
+												timeUnixNano: String(
+													BigInt(DateTime.nowUnsafe().epochMilliseconds) *
+														1_000_000n,
+												),
 												body: { stringValue: "survives-exit" },
 											},
 										],
@@ -346,8 +349,11 @@ describe.skipIf(skipWithoutChdb)("several alchemy dev sessions on one store", ()
 			await owner.exited
 			expect(existsSync(storeOpenMarkerPath(dataDir))).toBe(true)
 			// The retry clock lives in a separate Bun process; fake timers cannot drive it.
-			const deadline = Date.now() + 10_000
-			while (!Str.includes("not cleanly closed")(Arr.join(log, "")) && Date.now() < deadline)
+			const deadline = DateTime.nowUnsafe().epochMilliseconds + 10_000
+			while (
+				!Str.includes("not cleanly closed")(Arr.join(log, "")) &&
+				DateTime.nowUnsafe().epochMilliseconds < deadline
+			)
 				await Bun.sleep(50)
 			expect(Arr.join(log, "")).toContain("not cleanly closed")
 			await Bun.sleep(3500)

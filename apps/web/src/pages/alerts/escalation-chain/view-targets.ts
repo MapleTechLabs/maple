@@ -18,12 +18,8 @@ import { TextLink } from "@maple/views/kit/TextLink"
 import { Typography } from "@maple/views/kit/Typography"
 import type { FieldIds, FieldState } from "@maple/views/kit/field.helpers"
 import { hstackClass } from "@maple/views/kit/stack.helpers"
-import { Array as Arr, Option, String as Str } from "effect"
-import {
-	CANNOT_RESPOND_REASON,
-	routingTabHref,
-	unableToRespond,
-} from "../model/shared/escalation-chains"
+import { Number as Num, Array as Arr, Option, String as Str } from "effect"
+import { CANNOT_RESPOND_REASON, routingTabHref, unableToRespond } from "../model/shared/escalation-chains"
 import { memberName, memberOf, type OrgMember } from "../model/shared/org-members"
 import type { PickedChip } from "../../../kit/PickChips"
 import { ProviderLogo } from "../../../kit/ProviderLogo"
@@ -138,7 +134,7 @@ export const targetChip = (
 	const onRemove = Msg.ClickedRemoveTarget({ key, target: targetKey(target) })
 	const removeId = removeTargetButtonId(key, targetKey(target))
 	// The step is named: the same target may sit on several steps.
-	const onStep = `on step ${index + 1}`
+	const onStep = `on step ${Num.increment(index)}`
 	switch (target.type) {
 		case "destination": {
 			const name = nameOr(v.destinations, target.destination_id, "Destination")

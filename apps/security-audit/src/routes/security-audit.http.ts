@@ -225,7 +225,9 @@ export const HttpSecurityAuditLive = HttpApiBuilder.group(
 											: new SecurityAuditCreditsUsedUpError({
 													message: error.message,
 													resetsAt: decodeIso(
-														new Date(error.resetsAt).toISOString(),
+														DateTime.formatIso(
+															DateTime.makeUnsafe(error.resetsAt),
+														),
 													),
 													capReached: error.reason === "cap_reached",
 												}),

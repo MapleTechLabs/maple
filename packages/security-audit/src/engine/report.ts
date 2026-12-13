@@ -7,7 +7,7 @@ import type { EstimatedSeverity, Finding } from "../schema"
 import type { LedgerUnit } from "./ledger"
 import type { AuditReports } from "./ports"
 import type { AuditRunInput, EngineState } from "./state"
-import { Array as Arr, Option, Record as Rec, String as Str } from "effect"
+import { Number as Num, Array as Arr, Option, Record as Rec, String as Str } from "effect"
 
 type Confirmed = Extract<Finding, { readonly verdict: "confirmed" }>
 type NeedsValidation = Extract<Finding, { readonly verdict: "needs_validation" }>
@@ -43,7 +43,7 @@ const boundaryOf = (ledger: ReadonlyArray<LedgerUnit>, fingerprint: string) =>
 const countBy = (ledger: ReadonlyArray<LedgerUnit>) =>
 	Arr.reduce<LedgerUnit, Record<string, number>>(ledger, {}, (acc, unit) => ({
 		...acc,
-		[unit.status]: (acc[unit.status] ?? 0) + 1,
+		[unit.status]: Num.increment(acc[unit.status] ?? 0),
 	}))
 
 const confirmedDetail = (record: Confirmed) =>
@@ -61,7 +61,7 @@ const confirmedDetail = (record: Confirmed) =>
 				) || "- none"
 			}`,
 			`Bounded reproduction:\n${Arr.join(
-				Arr.map(record.execution.instructions, (step, i) => `${i + 1}. ${step}`),
+				Arr.map(record.execution.instructions, (step, i) => `${Num.increment(i)}. ${step}`),
 				"\n",
 			)}\n\nInputs:\n${Arr.join(
 				Arr.map(record.execution.payloads, (p) => `- \`${cell(p)}\``),
@@ -108,10 +108,11 @@ export const buildReports = (
 	findings: ReadonlyArray<Finding>,
 	status: "complete" | "incomplete",
 ): AuditReports => {
-	const confirmed = Arr.filter(findings, (f): f is Confirmed => f.verdict === "confirmed").sort(
-		(a, b) =>
-			SEVERITY_ORDER.indexOf(a.severity.overall_severity) -
+	const confirmed = Arr.filter(findings, (f): f is Confirmed => f.verdict === "confirmed").sort((a, b) =>
+		Num.subtract(
+			SEVERITY_ORDER.indexOf(a.severity.overall_severity),
 			SEVERITY_ORDER.indexOf(b.severity.overall_severity),
+		),
 	)
 	const pending = Arr.filter(findings, (f): f is NeedsValidation => f.verdict === "needs_validation")
 	const modeLine =

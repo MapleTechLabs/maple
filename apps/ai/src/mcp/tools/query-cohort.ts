@@ -1,4 +1,4 @@
-import { Effect, Schema, Array as Arr, Record as Rec, String as Str } from "effect"
+import { Number as Num, Effect, Schema, Array as Arr, Record as Rec, String as Str } from "effect"
 import {
 	funnelStepLabel,
 	PathsAnchor,
@@ -19,7 +19,7 @@ import { doc } from "../lib/tool-doc"
 import { eventIdentityNote, isBlankStep } from "../lib/product-identity"
 
 const TOOL = "query_cohort"
-const WINDOW = P.timeWindow({ defaultHours: 7 * 24, maxHours: MCP_PRODUCT_EVENTS_MAX_HOURS })
+const WINDOW = P.timeWindow({ defaultHours: Num.multiply(7, 24), maxHours: MCP_PRODUCT_EVENTS_MAX_HOURS })
 const MAX_MEMBERS = 200
 
 const KEY_BY_NOUN = {
@@ -195,7 +195,7 @@ export function registerQueryCohortTool(server: McpToolRegistrar) {
 					: `**${formatNumber(output.total)} of the ${formatNumber(output.didTotal)} ${noun}** who did ${didLabel} ${never} ${notLabel}${
 							output.didTotal === 0
 								? "."
-								: ` (${formatPercent(output.total / output.didTotal)}).`
+								: ` (${formatPercent(Num.divideUnsafe(output.total, output.didTotal))}).`
 						}`
 			const first = output.members[0]
 			// A person's key can be a visitor id, which no user page answers to.

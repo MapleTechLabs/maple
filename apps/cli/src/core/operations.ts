@@ -10,7 +10,17 @@
 // Every operation returns the same type in both modes, so commands and
 // renderers never learn which backend answered. Optional inputs are CLI flags: undefined is an unset flag.
 
-import { Clock, DateTime, Effect, Option, References, Schema, Array as Arr, String as Str } from "effect"
+import {
+	Number as Num,
+	Clock,
+	DateTime,
+	Effect,
+	Option,
+	References,
+	Schema,
+	Array as Arr,
+	String as Str,
+} from "effect"
 import { CH, computeBucketSecondsForRange } from "@maple/query-engine"
 import { type TracesMetric } from "@maple/domain/query-engine"
 import { MAX_RETENTION_DAYS } from "@maple/domain/retention"
@@ -361,7 +371,7 @@ export const inspectTrace = (p: { traceId: string; range: Option.Option<Range> }
 		obsInspectTrace(p.traceId, {
 			includeAttributes: true,
 			...Option.match(p.range, {
-				onNone: () => ({ widenedLookbackHours: TRACE_LOOKBACK_DAYS * 24 }),
+				onNone: () => ({ widenedLookbackHours: Num.multiply(TRACE_LOOKBACK_DAYS, 24) }),
 				onSome: (range) => ({ timeRange: { startTime: range.startTime, endTime: range.endTime } }),
 			}),
 		}),
@@ -819,7 +829,7 @@ const executeRawLocalQueryTraced = Effect.fn("WarehouseExecutor.rawQuery", { kin
 			Clock.currentTimeMillis.pipe(
 				Effect.flatMap((completedAtMs) =>
 					Effect.annotateCurrentSpan({
-						"db.duration_ms": completedAtMs - startedAtMs,
+						"db.duration_ms": Num.subtract(completedAtMs, startedAtMs),
 						...warehouseFailureAttributes(error),
 					}),
 				),
@@ -831,7 +841,8 @@ const executeRawLocalQueryTraced = Effect.fn("WarehouseExecutor.rawQuery", { kin
 	if (isInvalidSql(rows)) return rows
 	yield* Effect.annotateCurrentSpan("result.rowCount", rows.length)
 	yield* Effect.annotateCurrentSpan("db.response.returned_rows", rows.length)
-	yield* Effect.annotateCurrentSpan("db.duration_ms", (yield* Clock.currentTimeMillis) - startedAtMs)
+	const currentTimeMs = yield* Clock.currentTimeMillis
+	yield* Effect.annotateCurrentSpan("db.duration_ms", Num.subtract(currentTimeMs, startedAtMs))
 	return rows
 })
 
@@ -1075,7 +1086,7 @@ export const serviceHasTelemetry = (service: string, range: Range) =>
 export const knownServices = (range: Range) =>
 	Effect.map(listServices({ range, environment: Option.none() }), (services) =>
 		Arr.map(
-			[...services].sort((a, b) => b.throughput - a.throughput),
+			[...services].sort((a, b) => Num.subtract(b.throughput, a.throughput)),
 			(s) => s.name,
 		),
 	)
@@ -1086,7 +1097,7 @@ const NICE_BUCKETS = [60, 300, 600, 900, 1800, 3600, 7200, 21_600, 43_200, 86_40
 export const bucketSecondsFor = (range: Range, points = 60): number => {
 	const startMs = parseTimestampMs(range.startTime) ?? 0
 	const endMs = parseTimestampMs(range.endTime) ?? startMs
-	const target = (endMs - startMs) / 1000 / points
+	const target = Num.divideUnsafe(Num.divideUnsafe(Num.subtract(endMs, startMs), 1000), points)
 	return Option.getOrElse(
 		Arr.findFirst(NICE_BUCKETS, (b) => b >= target),
 		() => 86_400,

@@ -13,7 +13,7 @@ import {
 	resolveCustomFingerprint,
 } from "@maple/domain/tinybird/fingerprint"
 import { migrations } from "@maple/domain/clickhouse"
-import { Schema, Array as Arr, Option, Predicate, String as Str } from "effect"
+import { DateTime, Schema, Array as Arr, Option, Predicate, String as Str } from "effect"
 import * as Gen from "@maple/oracle/gen"
 import { msToDate } from "../../platform/time"
 import {
@@ -28,10 +28,13 @@ const database = uniqueDatabase("maple_error_fingerprint_fuzz_e2e")
 const ORG_ID = OrgId.make("org_error_fingerprint_fuzz")
 const SERVICE = "api"
 const RUNS = 2000
-const SEED = Number(process.env.FINGERPRINT_FUZZ_SEED || Date.now() % 2 ** 31)
+const SEED = Number(process.env.FINGERPRINT_FUZZ_SEED || DateTime.nowUnsafe().epochMilliseconds % 2 ** 31)
 
 /** Now-relative: the tables enforce a TTL at insert time. */
-const SEED_TS = Str.slice(0, 19)(Str.replace("T", " ")(msToDate(Date.now() - 60 * 60 * 1000).toISOString()))
+const SEED_TS = Str.slice(
+	0,
+	19,
+)(Str.replace("T", " ")(msToDate(DateTime.nowUnsafe().epochMilliseconds - 60 * 60 * 1000).toISOString()))
 
 const chars = (alphabet: string, minLength: number, maxLength: number) =>
 	Gen.text({ unit: Gen.pick(Array.from(alphabet)), minLength, maxLength })

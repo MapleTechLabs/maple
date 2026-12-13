@@ -5,7 +5,7 @@
 // data that goes stale. Both are constructed lazily and memoized, because
 // constructing one per row is the expensive part, not the lookup.
 import { WEB_ANALYTICS_UNSET } from "@maple/domain/query-engine"
-import { Array as Arr, Option, String as Str } from "effect"
+import { Number as Num, Array as Arr, Option, String as Str } from "effect"
 
 /**
  * The empty-referrer group. "Direct" is what every analytics product calls it,
@@ -45,9 +45,14 @@ const LETTER_A = 0x41
 export const countryFlag = (code: string): string | undefined => {
 	if (!/^[A-Za-z]{2}$/.test(code)) return undefined
 	return String.fromCodePoint(
-		...Arr.map(
-			Array.from(Str.toUpperCase(code)),
-			(char) => 0x1f1e6 + (Option.getOrElse(Str.charCodeAt(char, 0), () => LETTER_A) - LETTER_A),
+		...Arr.map(Array.from(Str.toUpperCase(code)), (char) =>
+			Num.sum(
+				0x1f1e6,
+				Num.subtract(
+					Option.getOrElse(Str.charCodeAt(char, 0), () => LETTER_A),
+					LETTER_A,
+				),
+			),
 		),
 	)
 }

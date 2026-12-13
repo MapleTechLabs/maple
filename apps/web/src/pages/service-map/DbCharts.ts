@@ -15,7 +15,7 @@ import { FixedMetricChart } from "@maple/views/kit/charts/FixedMetricChart"
 import { FixedMetricLegend } from "@maple/views/kit/charts/FixedMetricLegend"
 import { LinkedCursorOverlay } from "@maple/views/kit/charts/LinkedCursor"
 import { styleText } from "@maple/views/kit/style-text"
-import { Array as Arr, Record as Rec } from "effect"
+import { Number as Num, Array as Arr, Record as Rec } from "effect"
 import type { DbSummary } from "./data"
 
 // The database panel's two plots (Effect UI), as `page/service-map/view-db-charts`: query volume
@@ -85,7 +85,7 @@ export const QueryActivityCharts = <M>(h: Html.H<M>, inputs: DbChartsInputs<M>, 
 	// One series named for what the bars are, so the tooltip reads "Queries".
 	const volumeRows = Arr.map(response.timeseries, (point) => ({
 		bucket: point.bucket,
-		Queries: Math.round(nonZeroOr(point.estimatedQueryCount, point.queryCount)),
+		Queries: Num.round(nonZeroOr(point.estimatedQueryCount, point.queryCount), 0),
 	}))
 	const latencyRows = Arr.map(response.timeseries, (point) => ({
 		bucket: point.bucket,

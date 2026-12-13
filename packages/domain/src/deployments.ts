@@ -5,7 +5,17 @@
  * The server cannot see the raw state, so the schema here is closed: an identity key outside
  * {@link IDENTITY_KEYS} is a decode failure, not a stored value.
  */
-import { Array as Arr, Hash, Option, Order, Record as Rec, Schema, String as Str, type Types } from "effect"
+import {
+	Number as Num,
+	Array as Arr,
+	Hash,
+	Option,
+	Order,
+	Record as Rec,
+	Schema,
+	String as Str,
+	type Types,
+} from "effect"
 
 export const DEPLOYMENT_SNAPSHOT_VERSION = 1
 /** Bumped whenever {@link snapshotFromAlchemyState} reads state differently. */
@@ -353,7 +363,7 @@ export const snapshotFromAlchemyState = (
 				Order.mapInput(Order.String, edgeKey),
 			),
 		},
-		skipped: records.length - resourceRecords.length,
+		skipped: Num.subtract(records.length, resourceRecords.length),
 	}
 }
 
@@ -368,7 +378,7 @@ export const idempotencyKeyOf = (run: string, stack: string, stage: string, outc
 	const full = `${run}:${stack}/${stage}:${outcome}`
 	if (full.length <= IDEMPOTENCY_KEY_MAX) return full
 	const digest = `h${(Hash.string(full) >>> 0).toString(36)}x${full.length}`
-	return `${Str.slice(0, IDEMPOTENCY_KEY_MAX - digest.length - outcome.length - 2)(run)}:${digest}:${outcome}`
+	return `${Str.slice(0, Num.subtract(Num.subtract(Num.subtract(IDEMPOTENCY_KEY_MAX, digest.length), outcome.length), 2))(run)}:${digest}:${outcome}`
 }
 
 // --- diff -------------------------------------------------------------------------------------

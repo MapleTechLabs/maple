@@ -10,7 +10,7 @@ import {
 } from "../lib/format"
 import * as P from "../lib/params"
 import { doc, type DocBlock } from "../lib/tool-doc"
-import { Effect, Schema, Array as Arr } from "effect"
+import { Number as Num, Effect, Schema, Array as Arr } from "effect"
 import { ComparePeriodsOutput } from "@maple/domain/mcp-outputs"
 
 type Output = typeof ComparePeriodsOutput.Type
@@ -38,10 +38,10 @@ const aggregateServices = (rows: ReadonlyArray<ServiceOverviewRow>, service: str
 		if (service !== undefined && row.serviceName !== service) continue
 		const tp = Number(row.throughput)
 		const existing = map.get(row.serviceName) ?? { throughput: 0, errorCount: 0, p95: 0, totalWeight: 0 }
-		existing.throughput += tp
-		existing.errorCount += Number(row.errorCount)
-		existing.p95 += row.p95LatencyMs * tp
-		existing.totalWeight += tp
+		existing.throughput = Num.sum(existing.throughput, tp)
+		existing.errorCount = Num.sum(existing.errorCount, Number(row.errorCount))
+		existing.p95 = Num.sum(existing.p95, Num.multiply(row.p95LatencyMs, tp))
+		existing.totalWeight = Num.sum(existing.totalWeight, tp)
 		map.set(row.serviceName, existing)
 	}
 	return map
@@ -49,8 +49,8 @@ const aggregateServices = (rows: ReadonlyArray<ServiceOverviewRow>, service: str
 
 const statsOf = (agg: ServiceAggregate | undefined) => ({
 	throughput: agg?.throughput ?? 0,
-	errorRate: agg !== undefined && agg.throughput > 0 ? agg.errorCount / agg.throughput : 0,
-	p95Ms: agg !== undefined && agg.totalWeight > 0 ? agg.p95 / agg.totalWeight : 0,
+	errorRate: agg !== undefined && agg.throughput > 0 ? Num.divideUnsafe(agg.errorCount, agg.throughput) : 0,
+	p95Ms: agg !== undefined && agg.totalWeight > 0 ? Num.divideUnsafe(agg.p95, agg.totalWeight) : 0,
 })
 
 /** Overall totals summed from the same per-service rows, so the two tables always agree. */
@@ -58,10 +58,14 @@ const overallOf = (services: ReadonlyMap<string, ServiceAggregate>) => {
 	let totalSpans = 0
 	let totalErrors = 0
 	for (const agg of services.values()) {
-		totalSpans += agg.throughput
-		totalErrors += agg.errorCount
+		totalSpans = Num.sum(totalSpans, agg.throughput)
+		totalErrors = Num.sum(totalErrors, agg.errorCount)
 	}
-	return { totalSpans, totalErrors, errorRate: totalSpans > 0 ? totalErrors / totalSpans : 0 }
+	return {
+		totalSpans,
+		totalErrors,
+		errorRate: totalSpans > 0 ? Num.divideUnsafe(totalErrors, totalSpans) : 0,
+	}
 }
 
 const SPAN_SCOPE = "entry spans (server, consumer and root spans)"
@@ -134,10 +138,17 @@ export function registerComparePeriodsTool(server: McpToolRegistrar) {
 					const current = statsOf(currentSvcMap.get(name))
 					const previous = statsOf(previousSvcMap.get(name))
 					const flags: Array<RegressionFlag> = []
-					if (previous.errorRate > 0 && current.errorRate / previous.errorRate > 1.5)
+					if (
+						previous.errorRate > 0 &&
+						Num.divideUnsafe(current.errorRate, previous.errorRate) > 1.5
+					)
 						flags.push("error_rate_up")
-					if (previous.p95Ms > 0 && current.p95Ms / previous.p95Ms > 2) flags.push("latency_up")
-					if (previous.throughput > 0 && current.throughput / previous.throughput < 0.5)
+					if (previous.p95Ms > 0 && Num.divideUnsafe(current.p95Ms, previous.p95Ms) > 2)
+						flags.push("latency_up")
+					if (
+						previous.throughput > 0 &&
+						Num.divideUnsafe(current.throughput, previous.throughput) < 0.5
+					)
 						flags.push("throughput_drop")
 					return { name, current, previous, flags }
 				}),

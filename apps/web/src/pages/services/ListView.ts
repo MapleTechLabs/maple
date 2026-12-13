@@ -48,7 +48,7 @@ import { ErrorRateValue, LatencyValue } from "@maple/views/kit/Values"
 import { rowFocusAttributes } from "@maple/views/kit/RowFocus"
 import { hstackClass } from "@maple/views/kit/stack.helpers"
 import { typographyClass } from "@maple/views/kit/typography.helpers"
-import { Array as Arr, Effect, Option, Queue, Stream, String as Str, Struct } from "effect"
+import { Number as Num, Array as Arr, Effect, Option, Queue, Stream, String as Str, Struct } from "effect"
 import { HEALTH_TONE } from "../../kit/service-health-rollup"
 import { isResolvableSha } from "../../kit/commit-card"
 import { AppRoute, hrefOf } from "../../route"
@@ -196,7 +196,7 @@ const RolloutContent = (h: H, service: ServiceRow) =>
 const SamplingContent = (h: H, service: ServiceRow) =>
 	h.p.children(
 		"Estimated from ",
-		formatPercent(1 / service.samplingWeight),
+		formatPercent(Num.divideUnsafe(1, service.samplingWeight)),
 		" sampled traces (x",
 		service.samplingWeight.toFixed(0),
 		" extrapolation)",
@@ -962,7 +962,7 @@ const EmptyStateView = (h: H, ctx: TableContext, hasPrompt: boolean) => {
 
 const serviceTally = (envGroups: ReadonlyArray<readonly [string, ReadonlyArray<ServiceRow>]>) =>
 	countLabel(
-		Arr.reduce(envGroups, 0, (sum, [, rows]) => sum + rows.length),
+		Arr.reduce(envGroups, 0, (sum, [, rows]) => Num.sum(sum, rows.length)),
 		"service",
 	)
 

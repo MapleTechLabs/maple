@@ -8,7 +8,7 @@ import { Sparkline } from "@maple/views/kit/charts/Sparkline"
 import { callsPerSecond, windowSeconds } from "./derive"
 import { ServiceDetailMessage as Message } from "./messages"
 import type { Detail } from "./state"
-import { Array as Arr } from "effect"
+import { Number as Num, Array as Arr } from "effect"
 import type { View } from "effect/ui"
 import type { Html } from "effect/ui/html"
 import { BackdropBar } from "@maple/views/kit/Meter"
@@ -53,7 +53,9 @@ export const topOperationsPanel = (h: H, model: Detail, theme: ThemeColors | nul
 	const operations = AsyncData.getOrElse(model.operations, () => []).slice(0, PANEL_LIMIT)
 	if (operations.length === 0 || model.window === null) return null
 	const seconds = windowSeconds(model.window)
-	const maxCalls = Arr.reduce(operations, 0, (acc, op) => Math.max(acc, op.estimatedSpanCount))
+	const maxCalls = Arr.reduce(operations, 0, (acc, op) =>
+		Num.ReducerMax.combine(acc, op.estimatedSpanCount),
+	)
 	const color = resolveColor(theme ?? {}, SPARKLINE_TOKEN)
 	const onViewAll = Message.ClickedTab({ tab: "operations" })
 	return sectionCard(

@@ -1,3 +1,4 @@
+import * as Num from "effect/Number"
 import { getCollection, type CollectionEntry } from "astro:content"
 
 export type Release = CollectionEntry<"changelog">
@@ -10,13 +11,13 @@ export async function getSortedReleases(): Promise<Release[]> {
 	const releases = await getCollection("changelog", ({ data }) => !data.draft || import.meta.env.DEV)
 	// Same-day entries fall back to the id so the order is stable across builds.
 	return releases.sort((a, b) => {
-		const byDate = b.data.date.getTime() - a.data.date.getTime()
+		const byDate = Num.subtract(b.data.date.getTime(), a.data.date.getTime())
 		return byDate !== 0 ? byDate : b.id.localeCompare(a.id)
 	})
 }
 
 export function pageCount(total: number): number {
-	return Math.max(1, Math.ceil(total / PAGE_SIZE))
+	return Num.ReducerMax.combine(1, Math.ceil(Num.divideUnsafe(total, PAGE_SIZE)))
 }
 
 /** Page 1 is the bare index; later pages live under /changelog/page/N. */

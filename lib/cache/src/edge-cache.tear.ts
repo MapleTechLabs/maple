@@ -14,7 +14,7 @@ const open = (bug: string | undefined) => {
 			name: "memory",
 			get: () =>
 				Effect.gen(function* () {
-					calls++
+					calls = Num.increment(calls)
 					yield* Effect.sleep(25)
 				}),
 			put: () => Effect.void,
@@ -64,7 +64,7 @@ export default Oracle.simulate({
 	step(state, action) {
 		if ("Wait" in action) state.probeDue = true
 		else {
-			state.calls += admitted(state, action.Read.clients)
+			state.calls = Num.sum(state.calls, admitted(state, action.Read.clients))
 			state.probeDue = false
 		}
 	},

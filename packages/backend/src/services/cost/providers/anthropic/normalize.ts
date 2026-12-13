@@ -1,5 +1,5 @@
 // Anthropic's cost report as `cost_daily` rows: one per day, model or tool, cost line and workspace.
-import { Array as Arr, Option, Record as Rec, Result, String as Str } from "effect"
+import { Number as Num, Array as Arr, Option, Record as Rec, Result, String as Str } from "effect"
 import type { CostPullRow, CostPullWindow } from "../../CostProvider"
 import type { CostBucket, CostResult } from "./anthropic-cost-api"
 
@@ -66,7 +66,7 @@ export const toCostRows = (
 	if (Option.isSome(bad)) return Result.fail(bad.value.result.amount)
 	const rows = Arr.map(lines, ({ day, result }): CostPullRow => {
 		// Anthropic reports cents.
-		const cost = Number(result.amount) / 100
+		const cost = Num.divideUnsafe(Number(result.amount), 100)
 		return {
 			day,
 			accountId,
@@ -105,7 +105,7 @@ export const toCostRows = (
 		Arr.map(Rec.values(groups), (group): CostPullRow => {
 			const [first, ...rest] = group
 			const sum = (of: (row: CostPullRow) => number) =>
-				Arr.reduce(group, 0, (total, row) => total + of(row))
+				Arr.reduce(group, 0, (total, row) => Num.sum(total, of(row)))
 			return {
 				...first,
 				billedCost: sum((row) => row.billedCost),

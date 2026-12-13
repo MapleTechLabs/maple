@@ -1,5 +1,5 @@
 // Turns a PromQL evaluation into query_promql's output: steps, capped series, encoded values.
-import { Array as Arr, Option, Order, String as Str, type Context, type Effect } from "effect"
+import { Number as Num, Array as Arr, Option, Order, String as Str, type Context, type Effect } from "effect"
 import type { PromqlQueryService } from "@maple/backend/services/promql/PromqlQueryService"
 import type { PromqlSampleValue, PromqlSeries, QueryPromqlOutput } from "@maple/domain/mcp-outputs"
 
@@ -37,9 +37,12 @@ const DURATION_PART = /(\d+)(ms|s|m|h|d|w|y)/g
  * a real fraction of a millisecond (`1000.0005`) is refused at any scale.
  */
 const secondsToMs = (seconds: number): number => {
-	const exact = seconds * 1000
-	const ms = Math.round(exact)
-	return Math.abs(exact - ms) <= 8 * Number.EPSILON * Math.max(1, Math.abs(exact)) ? ms : Number.NaN
+	const exact = Num.multiply(seconds, 1000)
+	const ms = Num.round(exact, 0)
+	return Math.abs(Num.subtract(exact, ms)) <=
+		Num.multiply(Num.multiply(8, Number.EPSILON), Num.ReducerMax.combine(1, Math.abs(exact)))
+		? ms
+		: Number.NaN
 }
 
 /**
@@ -49,10 +52,8 @@ const secondsToMs = (seconds: number): number => {
 export const parseStepMs = (raw: string): number | undefined => {
 	const text = Str.trim(raw)
 	const ms = DURATION.test(text)
-		? Arr.reduce(
-				Arr.fromIterable(Str.matchAll(DURATION_PART)(text)),
-				0,
-				(total, part) => total + Number(part[1]) * unitMs(part[2]),
+		? Arr.reduce(Arr.fromIterable(Str.matchAll(DURATION_PART)(text)), 0, (total, part) =>
+				Num.sum(total, Num.multiply(Number(part[1]), unitMs(part[2]))),
 			)
 		: text === ""
 			? Number.NaN
@@ -68,8 +69,8 @@ const NICE_STEPS = [
 /** The smallest round step that keeps a range at no more than 120 points. */
 export const defaultStepSeconds = (rangeSeconds: number): number =>
 	Option.getOrElse(
-		Arr.findFirst(NICE_STEPS, (step) => rangeSeconds / step <= 120),
-		() => Math.ceil(rangeSeconds / 120),
+		Arr.findFirst(NICE_STEPS, (step) => Num.divideUnsafe(rangeSeconds, step) <= 120),
+		() => Math.ceil(Num.divideUnsafe(rangeSeconds, 120)),
 	)
 
 /** Prometheus' spelling of a non-finite sample, so the output survives JSON. */
@@ -143,11 +144,11 @@ const seriesStats = (series: RawSeries) => {
 		(v) => !Number.isNaN(v),
 	)
 	if (values.length === 0) return undefined
-	const sum = Arr.reduce(values, 0, (a, b) => a + b)
+	const sum = Arr.reduce(values, 0, (a, b) => Num.sum(a, b))
 	return {
-		min: encodeSample(Arr.reduce(values, Infinity, (a, b) => Math.min(a, b))),
-		avg: encodeSample(sum / values.length),
-		max: encodeSample(Arr.reduce(values, -Infinity, (a, b) => Math.max(a, b))),
+		min: encodeSample(Arr.reduce(values, Infinity, (a, b) => Num.ReducerMin.combine(a, b))),
+		avg: encodeSample(Num.divideUnsafe(sum, values.length)),
+		max: encodeSample(Arr.reduce(values, -Infinity, (a, b) => Num.ReducerMax.combine(a, b))),
 	}
 }
 

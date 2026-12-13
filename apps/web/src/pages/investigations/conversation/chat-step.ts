@@ -3,7 +3,7 @@
 /** `chatUpdate`: one chat message folded into the chat's Model, as the Foldkit chat's update. */
 import { Command } from "effect/ui"
 import type { ChatEvent } from "@maple/domain/chat-session"
-import { Array as Arr, Record as Rec, String as Str } from "effect"
+import { Number as Num, Array as Arr, Record as Rec, String as Str } from "effect"
 import {
 	AbortChatTurn,
 	CopyChatCode,
@@ -30,7 +30,7 @@ const send = (model: ChatModel, text: string): ChatStep => {
 	const trimmed = Str.trim(text)
 	if (trimmed === "" || !model.historyReady || isLoading(model) || model.readOnly !== null)
 		return stepOf(model)
-	const generation = model.generation + 1
+	const generation = Num.increment(model.generation)
 	const localId = `local-${generation}`
 	return stepOf(
 		{
@@ -116,12 +116,12 @@ const step = (model: ChatModel, message: ChatMessage): ChatStep => {
 			return model.historyReady || model.historyError === null
 				? stepOf(model)
 				: stepOf(
-						{ ...model, historyError: null, generation: model.generation + 1 },
+						{ ...model, historyError: null, generation: Num.increment(model.generation) },
 						{
 							commands: [
 								LoadChatHistory.make({
 									sessionId: model.sessionId,
-									generation: model.generation + 1,
+									generation: Num.increment(model.generation),
 								}),
 							],
 						},
@@ -138,7 +138,7 @@ const step = (model: ChatModel, message: ChatMessage): ChatStep => {
 						{
 							...model,
 							stream: null,
-							generation: model.generation + 1,
+							generation: Num.increment(model.generation),
 							status: "ready",
 							messages: Arr.map(model.messages, finalizeStreamingText),
 						},
@@ -149,7 +149,8 @@ const step = (model: ChatModel, message: ChatMessage): ChatStep => {
 		// cursor under a fresh generation so the server's `turn-end` settles the turn.
 		case "SucceededPostMessage": {
 			if (!Arr.some(model.messages, (entry) => entry.id === message.localId)) return stepOf(model)
-			const tail = message.generation === model.generation ? message.generation : model.generation + 1
+			const tail =
+				message.generation === model.generation ? message.generation : Num.increment(model.generation)
 			const messages = Arr.map(model.messages, (entry) =>
 				entry.id === message.localId ? { ...entry, id: message.messageId } : entry,
 			)

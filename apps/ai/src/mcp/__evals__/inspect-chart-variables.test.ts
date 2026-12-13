@@ -3,7 +3,7 @@
  * widget, so a `$environment` filter is checked with a real value instead of the literal.
  */
 import { afterAll, beforeAll, describe, expect, it } from "vitest"
-import { Option, Schema, Array as Arr, String as Str } from "effect"
+import { Number as Num, Option, Schema, Array as Arr, String as Str } from "effect"
 import { CreateDashboardOutput, InspectChartDataOutput } from "@maple/domain/mcp-outputs"
 import { makeEvalRuntime, runToolDirect, markdown, type EvalRuntime } from "./eval-runtime"
 import { installFakeWarehouse, restoreWarehouse } from "./fake-warehouse"
@@ -252,7 +252,9 @@ describe("inspect_chart_data with dashboard variables", () => {
 		)
 		expect(times.length).toBeGreaterThan(1)
 		// The board covers 6h; the tile pins 30m. (Its own variable, so no earlier listing is cached.)
-		expect((Math.max(...times) - Math.min(...times)) / 3_600_000).toBeGreaterThan(5)
+		expect(
+			(Num.ReducerMax.combineAll(times) - Num.ReducerMin.combineAll(times)) / 3_600_000,
+		).toBeGreaterThan(5)
 	})
 
 	it("refuses a variable the dashboard does not declare", async () => {

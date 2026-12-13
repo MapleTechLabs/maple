@@ -15,7 +15,7 @@ import { Icon } from "@maple/views/kit/Icon"
 import { HStack } from "@maple/views/kit/Stack"
 import { StatusDot } from "@maple/views/kit/StatusDot"
 import { Typography } from "@maple/views/kit/Typography"
-import { Array as Arr, String as Str } from "effect"
+import { Number as Num, Array as Arr, String as Str } from "effect"
 import { GCP_INFRA_CHARTS } from "../model/gcp/charts"
 import { gcpSqlEngine, gcpSqlSize } from "../model/gcp/cloud-sql-signals"
 import { gcpWorkloadName } from "../model/gcp/tabs"
@@ -68,7 +68,7 @@ export const Header = <M>(h: Html.H<M>, service: GcpInfraServiceId, data: PageDa
 				...(machine.length === 0 ? [] : [HeroChip(h, Arr.join(machine, " · "))]),
 			]
 		: Arr.flatMap(GCP_INFRA_SERVICES[service].identity.slice(1), ([label], index) => {
-				const value = keys[index + 1]
+				const value = keys[Num.increment(index)]
 				if (!value || RAIL_IDENTITY.includes(label)) return []
 				return [
 					HeroChip(h, BARE_IDENTITY.includes(label) ? value : `${Str.toLowerCase(label)} ${value}`),
@@ -136,7 +136,7 @@ export const TraceGapCallout = <M>(
 					),
 				h.p.class("max-w-prose font-prose text-xs text-muted-foreground").children(
 					"The other ",
-					formatNumber(gap.platformErrors - gap.tracedErrors),
+					formatNumber(Num.subtract(gap.platformErrors, gap.tracedErrors)),
 					" came back",
 					" ",
 					time(gap.fromMs),

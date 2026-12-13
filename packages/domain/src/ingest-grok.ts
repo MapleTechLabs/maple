@@ -3,7 +3,7 @@
 // `packages/ingest-rules/fixtures/grok-patterns.json`. Every definition is ASCII-only and avoids
 // `\d`, `\w` and `\s`, so it means the same in both regex engines.
 
-import { Option, Record as Rec, String as Str } from "effect"
+import { Number as Num, Option, Record as Rec, String as Str } from "effect"
 
 export const GROK_PATTERNS = {
 	USERNAME: "[a-zA-Z0-9._-]+",
@@ -109,15 +109,15 @@ export const expandGrok = (pattern: string): ExpandedGrok | string => {
 					out += `(?<g${fields.length}>`
 					fields.push({ name: field, type: type ?? "string" })
 				}
-				const expanded = expand(definition, depth + 1)
+				const expanded = expand(definition, Num.increment(depth))
 				if (typeof expanded !== "string") return expanded
 				out += `${expanded})`
-				at += close.value + 1
+				at = Num.sum(at, Num.increment(close.value))
 			} else {
 				// An escape is copied with the character it escapes, so `\%{` stays literal.
 				const width = Str.startsWith("\\")(rest) && rest.length > 1 ? 2 : 1
-				out += Str.slice(0, width)(rest)
-				at += width
+				out = `${out}${Str.slice(0, width)(rest)}`
+				at = Num.sum(at, width)
 			}
 		}
 		return out

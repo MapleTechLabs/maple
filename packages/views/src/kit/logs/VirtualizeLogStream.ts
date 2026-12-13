@@ -3,7 +3,7 @@
 import { Command, Component, Mount, UiSchema } from "effect/ui"
 import { writeClipboard } from "@maple/ui/lib/clipboard"
 import { Virtualizer } from "@tanstack/virtual-core"
-import { Array as Arr, Effect, Schema, type Stream, String as Str } from "effect"
+import { Number as Num, Array as Arr, Effect, Schema, type Stream, String as Str } from "effect"
 import { bindFindable, FindableMatch } from "../../lib/findable.helpers"
 import {
 	batchedOnChange,
@@ -77,7 +77,8 @@ const virtualize = (scroller: HTMLElement): Stream.Stream<VirtualizeEvent> =>
 			isMeasuring: false,
 		}
 		const estimateSize = () => {
-			if (state.sizeByIndex.size >= 8) return Math.round(state.sizeSum / state.sizeByIndex.size)
+			if (state.sizeByIndex.size >= 8)
+				return Num.round(Num.divideUnsafe(state.sizeSum, state.sizeByIndex.size), 0)
 			if (state.layout.wrap) return state.layout.comfortable ? 88 : 72
 			return state.layout.comfortable ? ROW_HEIGHT_COMFORTABLE : ROW_HEIGHT
 		}
@@ -116,7 +117,7 @@ const virtualize = (scroller: HTMLElement): Stream.Stream<VirtualizeEvent> =>
 			if (height <= 0) return
 			const previous = state.sizeByIndex.get(index)
 			if (previous === height) return
-			state.sizeSum += height - (previous ?? 0)
+			state.sizeSum = Num.sum(state.sizeSum, Num.subtract(height, previous ?? 0))
 			state.sizeByIndex.set(index, height)
 		}
 

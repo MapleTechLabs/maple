@@ -12,7 +12,7 @@ import {
 	SandboxMount,
 	SandboxRuntime,
 } from "@maple/backend/services/sandbox/contract"
-import { Option, Schema, String as Str } from "effect"
+import { Number as Num, Option, Schema, String as Str } from "effect"
 
 export const REPO_SANDBOX_RUNTIME = new SandboxRuntime({
 	kind: "container",
@@ -56,11 +56,11 @@ export const parseRepoMountSource = (
 	const slash = Str.indexOf("/")(rest)
 	if (Option.isNone(slash) || slash.value === 0) return Option.none()
 	const orgId = Str.slice(0, slash.value)(rest)
-	const remainder = Str.slice(slash.value + 1)(rest)
+	const remainder = Str.slice(Num.increment(slash.value))(rest)
 	// owner/name may not contain `@`; a ref may (`v1@2` is a legal tag), so split at the first.
 	const at = Str.indexOf("@")(remainder)
 	const repository = Option.isNone(at) ? remainder : Str.slice(0, at.value)(remainder)
-	const ref = Option.isNone(at) ? undefined : Str.slice(at.value + 1)(remainder)
+	const ref = Option.isNone(at) ? undefined : Str.slice(Num.increment(at.value))(remainder)
 	if (!/^[^/@\s]+\/[^/@\s]+$/.test(repository) || ref === "") return Option.none()
 	if (Option.isNone(decodeOrgId(orgId))) return Option.none()
 	return Option.some({ orgId, repository, ref })

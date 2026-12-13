@@ -1,6 +1,6 @@
 import { describe, it } from "@effect/vitest"
 import { MapleApiV2, V2AlertMaintenanceWindow, V2AlertSilence } from "@maple/domain/http/v2"
-import { Effect, Layer, Option, Ref, Schema, Array as Arr } from "effect"
+import { Number as Num, Effect, Layer, Option, Ref, Schema, Array as Arr } from "effect"
 import { HttpClient, HttpClientRequest, HttpClientResponse, UrlParams } from "effect/http"
 import { HttpApiClient } from "effect/http-api"
 import { expect } from "vitest"
@@ -26,7 +26,10 @@ const pagedClient = (seen: Ref.Ref<ReadonlyArray<Seen>>, pages: ReadonlyArray<Re
 			Effect.map((index) =>
 				HttpClientResponse.fromWeb(
 					request,
-					Response.json({ object: "list", ...pages[Math.min(index, pages.length - 1)] }),
+					Response.json({
+						object: "list",
+						...pages[Num.ReducerMin.combine(index, pages.length - 1)],
+					}),
 				),
 			),
 		),

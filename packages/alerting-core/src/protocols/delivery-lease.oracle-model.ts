@@ -1,5 +1,5 @@
 import type { Oracle } from "@maple/oracle"
-import { Array as Arr } from "effect"
+import { Number as Num, Array as Arr } from "effect"
 import type { Scenario } from "./scenario"
 
 // One alert_delivery_events row and two workers in AlertsService. One clock
@@ -49,10 +49,10 @@ const lease = (b: Bounds): Oracle.Model<State> => ({
 	// Only the clock bound may stop the run; any other dead end is a missing transition.
 	terminal: (s) => s.now === b.maxTime,
 	*next(s) {
-		const nextTime = s.now + 1
+		const nextTime = Num.increment(s.now)
 		const mayAdvance = (w: Worker) => {
 			if (!working(w)) return true
-			if (nextTime - w.started > b.maxSendTicks || (b.renew && !w.renewTried)) return false
+			if (Num.subtract(nextTime, w.started) > b.maxSendTicks || (b.renew && !w.renewTried)) return false
 			// A guarded send must land or stop before expiry. The success write
 			// normally lands within the stop margin, except in StalledFinalize.
 			return !b.guard || (w.pc === "finalize" && b.finalizeStalls) || nextTime < w.confirmed
@@ -64,14 +64,14 @@ const lease = (b: Bounds): Oracle.Model<State> => ({
 			]
 
 		for (const [index, w] of s.workers.entries()) {
-			const id = `w${index + 1}`
+			const id = `w${Num.increment(index)}`
 			const owns = s.status === "processing" && s.claimedBy === id
 			const update = (patch: Partial<Worker>, row: Partial<State> = {}): State => ({
 				...s,
 				...row,
 				workers: Arr.map(s.workers, (worker, i) => (i === index ? { ...w, ...patch } : worker)),
 			})
-			const expires = s.now + b.leaseTicks
+			const expires = Num.sum(s.now, b.leaseTicks)
 			if (
 				w.pc === "idle" &&
 				(s.status === "queued" || (s.status === "processing" && s.expires <= s.now))
@@ -94,12 +94,15 @@ const lease = (b: Bounds): Oracle.Model<State> => ({
 					),
 				]
 				if (s.renewFails < b.maxRenewFailures)
-					yield [`RenewFail(${id})`, update({ renewTried: true }, { renewFails: s.renewFails + 1 })]
+					yield [
+						`RenewFail(${id})`,
+						update({ renewTried: true }, { renewFails: Num.increment(s.renewFails) }),
+					]
 			}
 
 			if (w.pc === "sending") {
 				if (!b.guard || s.now < w.confirmed)
-					yield [`SendLands(${id})`, update({ pc: "finalize" }, { sends: s.sends + 1 })]
+					yield [`SendLands(${id})`, update({ pc: "finalize" }, { sends: Num.increment(s.sends) })]
 				if (b.guard && nextTime >= w.confirmed) yield [`StopSend(${id})`, update({ pc: "done" })]
 			}
 			if (w.pc === "finalize") {

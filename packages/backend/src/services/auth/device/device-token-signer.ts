@@ -3,7 +3,7 @@
  * (`MAPLE_DEVICE_TOKEN_SIGNING_KEY`, PKCS#8 PEM), ES256, `kid` = RFC 7638 thumbprint. Built like
  * the AWS OIDC signer, but a sibling key: different audience, and no customer trusts it.
  */
-import { Effect, Option, Redacted, Schema } from "effect"
+import { Number as Num, Effect, Option, Redacted, Schema } from "effect"
 import { ES256, pemToPkcs8 } from "@maple/backend/platform/jwt"
 import { EcPublicJwk, JoseError, jwkThumbprint, parseCompactJws, signEs256, verifyEs256 } from "./jose"
 
@@ -83,11 +83,11 @@ export const makeDeviceTokenSigner = Effect.fn("makeDeviceTokenSigner")(function
 	const kid = jwkThumbprint(publicJwk.value)
 
 	const sign: DeviceTokenSigner["sign"] = (typ, audience, claims, nowMs, ttlSeconds) => {
-		const iat = Math.floor(nowMs / 1000)
+		const iat = Math.floor(Num.divideUnsafe(nowMs, 1000))
 		return signEs256(
 			privateKey,
 			{ alg: "ES256", typ, kid },
-			{ ...claims, iss: issuer, aud: audience, iat, exp: iat + ttlSeconds },
+			{ ...claims, iss: issuer, aud: audience, iat, exp: Num.sum(iat, ttlSeconds) },
 		)
 	}
 
@@ -106,7 +106,7 @@ export const makeDeviceTokenSigner = Effect.fn("makeDeviceTokenSigner")(function
 			if (Option.isNone(claims) || claims.value.iss !== issuer || claims.value.aud !== audience) {
 				return yield* invalid("claims", "The token issuer or audience is wrong.")
 			}
-			if (claims.value.exp <= Math.floor(nowMs / 1000))
+			if (claims.value.exp <= Math.floor(Num.divideUnsafe(nowMs, 1000)))
 				return yield* invalid("expired", "The token has expired.")
 			return jws.payload
 		})

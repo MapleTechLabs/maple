@@ -1,6 +1,6 @@
 /** The org's error grouping rules as the form edits them, and what the API takes back. */
 import { GroupingRuleKind, GroupingConfig, OrgGroupingRule } from "@maple/domain/tinybird/grouping-rules"
-import { Array as Arr, Option, Record as Rec, Result, Schema, String as Str } from "effect"
+import { Number as Num, Array as Arr, Option, Record as Rec, Result, Schema, String as Str } from "effect"
 
 export const RULE_FIELDS = ["service", "exceptionType", "message", "frame", "title"] as const
 export const RuleField = Schema.Literals(RULE_FIELDS)
@@ -34,7 +34,7 @@ export const problemsOf = (
 		const at = Option.getOrNull(Str.indexOf(": ")(detail))
 		const ruleId = at === null ? null : Str.slice(0, at)(detail)
 		return at !== null && ruleId !== null && ruleIds.includes(ruleId)
-			? { ruleId, text: Str.slice(at + 2)(detail) }
+			? { ruleId, text: Str.slice(Num.sum(at, 2))(detail) }
 			: { ruleId: null, text: detail }
 	})
 
@@ -84,6 +84,6 @@ export const configOf = (draft: ReadonlyArray<RuleDraft>): GroupingConfig =>
 export const nextRuleId = (draft: ReadonlyArray<RuleDraft>, baseUpdatedAt: string | null): string => {
 	const prefix = `rule-${baseUpdatedAt === null ? "0" : Str.replace(/[^0-9]/g, "")(baseUpdatedAt)}`
 	const taken = new Set(Arr.map(draft, (rule) => rule.id))
-	const free = Arr.findFirst(Arr.range(1, draft.length + 1), (n) => !taken.has(`${prefix}-${n}`))
-	return `${prefix}-${Option.getOrElse(free, () => draft.length + 1)}`
+	const free = Arr.findFirst(Arr.range(1, Num.increment(draft.length)), (n) => !taken.has(`${prefix}-${n}`))
+	return `${prefix}-${Option.getOrElse(free, () => Num.increment(draft.length))}`
 }

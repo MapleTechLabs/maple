@@ -1,4 +1,4 @@
-import { Array as Arr } from "effect"
+import { DateTime, Array as Arr } from "effect"
 import { describe, expect, test } from "vitest"
 import { FIXTURE_NOW, makeComponent, makeDays, makeSnapshot } from "@maple/status-page/fixtures"
 import { component, incident, incidentId, statusPage } from "./test-pages"
@@ -46,7 +46,10 @@ describe("status page summary", () => {
 			snapshot: makeSnapshot(),
 			incidents: [
 				incident(1, { published: false }),
-				incident(2, { status: "resolved", resolved_at: new Date(NOW).toISOString() }),
+				incident(2, {
+					status: "resolved",
+					resolved_at: DateTime.formatIso(DateTime.makeUnsafe(NOW)),
+				}),
 				incident(3, { kind: "maintenance", status: "scheduled" }),
 			],
 		})
@@ -54,7 +57,7 @@ describe("status page summary", () => {
 	})
 
 	test("the maintenance shown is the one in progress, else the soonest scheduled", () => {
-		const at = (hours: number) => new Date(NOW + hours * 3_600_000).toISOString()
+		const at = (hours: number) => DateTime.formatIso(DateTime.makeUnsafe(NOW + hours * 3_600_000))
 		const later = incident(1, {
 			kind: "maintenance",
 			status: "scheduled",

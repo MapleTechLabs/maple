@@ -6,7 +6,7 @@ import {
 	MAX_RAW_SQL_RESULT_ROWS,
 } from "@maple/domain/raw-sql"
 import { ENGINE_UNGROUPED_GROUP_KEY } from "@maple/query-client"
-import { Effect, Result, Schema } from "effect"
+import { Number as Num, Effect, Result, Schema } from "effect"
 import { alertWindowBucketSeconds, parseWarehouseDateTime } from "../datetime"
 import type { AlertBucketSource, BucketGroupObs, QueryEngineWarehouse, QueryTenant } from "./ports"
 import { makeExecuteRawSql, RAW_SQL_ROW_CAP_MESSAGE } from "./raw-sql"
@@ -96,15 +96,28 @@ export const rawAlertRowCapDetail = (
 	range: { readonly startTime: string; readonly endTime: string; readonly wholeRange?: boolean },
 	granularitySeconds: number,
 ): string => {
-	const spanMs = parseWarehouseDateTime(range.endTime) - parseWarehouseDateTime(range.startTime)
+	const spanMs = Num.subtract(
+		parseWarehouseDateTime(range.endTime),
+		parseWarehouseDateTime(range.startTime),
+	)
 	// A whole-range read keys every row at the start; otherwise the inclusive end can open one more bucket.
 	const windows =
-		range.wholeRange === true ? 1 : Math.max(1, Math.ceil(spanMs / (granularitySeconds * 1000))) + 1
-	const minutes = granularitySeconds / 60
+		range.wholeRange === true
+			? 1
+			: Num.increment(
+					Num.ReducerMax.combine(
+						1,
+						Math.ceil(Num.divideUnsafe(spanMs, Num.multiply(granularitySeconds, 1000))),
+					),
+				)
+	const minutes = Num.divideUnsafe(granularitySeconds, 60)
 	if (windows > MAX_RAW_SQL_RESULT_ROWS) {
 		return `The query returned more than ${MAX_RAW_SQL_RESULT_ROWS} rows: even one series has up to ${windows} ${minutes}-minute windows over this range, so grouping cannot fit it. Use a shorter time range or a longer window_minutes.`
 	}
-	const series = Math.min(MAX_RAW_SQL_ALERT_GROUPS, Math.floor(MAX_RAW_SQL_RESULT_ROWS / windows))
+	const series = Num.ReducerMin.combine(
+		MAX_RAW_SQL_ALERT_GROUPS,
+		Math.floor(Num.divideUnsafe(MAX_RAW_SQL_RESULT_ROWS, windows)),
+	)
 	return `The query returned more than ${MAX_RAW_SQL_RESULT_ROWS} rows. With one row per group per ${minutes}-minute window (up to ${windows} windows here), at most ${series} series fit: fewer \`group\` values, or none. A query that returns several rows per group and window needs fewer still. A shorter time range or a longer window_minutes also fits more series.`
 }
 

@@ -26,7 +26,7 @@ import { DetailPanelHeader, EdgeRow, MetricTile, MetricValue, sampled } from "./
 import { ScrollArea } from "../ScrollArea"
 import { SidePanelFrame } from "../SidePanel"
 import { TabsView } from "../Tabs"
-import { Array as Arr, Option } from "effect"
+import { Number as Num, Array as Arr, Option } from "effect"
 import type { View } from "effect/ui"
 import type { Html } from "effect/ui/html"
 import { Separator } from "../Display"
@@ -218,7 +218,7 @@ const metrics = <M>(h: Html.H<M>, overview: Overview) => {
 								scale: "p95",
 								// A p95 three times its p50 is a long tail, whatever the absolute level.
 								className:
-									(overview.p95LatencyMs ?? 0) > overview.p50LatencyMs * 3
+									(overview.p95LatencyMs ?? 0) > Num.multiply(overview.p50LatencyMs, 3)
 										? "text-severity-warn"
 										: undefined,
 							}),
