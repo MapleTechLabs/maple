@@ -2,7 +2,7 @@ import * as PG from "@maple-dev/effect-orm/postgres"
 import { type ChatBlock, chatConnectorId, type ChatOutboundError, splitBlocks } from "@maple/chat-platform"
 import { ChatWorkspaces } from "@maple/db/tables"
 import { OrgId } from "@maple/domain/http"
-import { Effect, Option, Schema, Array as Arr } from "effect"
+import { Context, Effect, Option, Schema, Array as Arr } from "effect"
 import { HttpClient } from "effect/http"
 import { secretKeyringFromEnv } from "@maple/backend/platform/SecretBox"
 import { Database } from "@maple/backend/platform/DatabaseLive"
@@ -41,7 +41,7 @@ interface Destination {
 
 const encodeJson = Schema.encodeEffect(Schema.fromJsonString(Schema.Unknown))
 
-export const makeReviewDestinations = Effect.gen(function* () {
+const make = Effect.gen(function* () {
 	const env = yield* Env
 	const database = yield* Database
 	const slack = yield* SupportSlackClient
@@ -214,3 +214,8 @@ export const makeReviewDestinations = Effect.gen(function* () {
 	})
 	return { findDestinations }
 })
+
+export class CancellationDestinations extends Context.Service<CancellationDestinations>()(
+	"@maple/backend/services/CancellationDestinations",
+	{ make },
+) {}

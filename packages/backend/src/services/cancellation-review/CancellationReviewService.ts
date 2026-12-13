@@ -41,8 +41,8 @@ import { CancellationAppEvidenceReader } from "./evidence-app"
 import { CancellationBillingEvidenceReader } from "./evidence-billing"
 import { CancellationCompanyEvidenceReader } from "./evidence-company"
 import { CancellationTelemetryEvidenceReader } from "./evidence-telemetry"
-import { makeReviewDestinations } from "./review-destinations"
-import { makeCancellationReport } from "./build-report"
+import { CancellationDestinations } from "./review-destinations"
+import { CancellationReportBuilder } from "./build-report"
 
 /** A cancellation as the webhook read it, for an org id this instance could have issued. */
 export interface CancellationToReview extends Omit<PlanCancellation, "orgId"> {
@@ -117,8 +117,8 @@ export class CancellationReviewService extends Context.Service<
 		const random = yield* SecureRandom.SecureRandom
 		const autumn = yield* AutumnClient
 
-		const { findDestinations } = yield* makeReviewDestinations
-		const buildReport = yield* makeCancellationReport
+		const { findDestinations } = yield* CancellationDestinations.make
+		const buildReport = yield* CancellationReportBuilder.make
 
 		/**
 		 * The row that makes this subscription's review happen once. Autumn may

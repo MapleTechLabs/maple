@@ -8,8 +8,7 @@ import {
 } from "@maple/domain/http"
 import { formatWarehouseDateTime } from "@maple/query-engine"
 import {
-	Cause,
-	Duration,
+	Context,
 	Effect,
 	Option,
 	Schema,
@@ -19,7 +18,6 @@ import {
 	Record as Rec,
 } from "effect"
 import { Env } from "@maple/backend/platform/Env"
-import { summarizeCause } from "@maple/backend/platform/describe-cause"
 import { decodeUpstream, ensureOk } from "@maple/backend/services/billing/autumn-client"
 import { stripeCustomerIdOf } from "@maple/backend/services/billing/billing-profile"
 import { StripeClient } from "@maple/backend/services/billing/stripe-http"
@@ -39,14 +37,10 @@ import { deriveSignals, ruleReason } from "./signals"
 import { type CancellationReport } from "./report"
 import { DAY_MS, WINDOW_DAYS, summarizeBilling } from "./snapshot"
 import type { CancellationToReview } from "./CancellationReviewService"
-import { makeReviewAccount } from "./review-account"
-import { makeReviewActivity } from "./review-activity"
+import { CancellationAccount } from "./review-account"
+import { CancellationActivity } from "./review-activity"
 
-/**
- * How long any one source may take; a slow one is left out of the report. Every
- * read has one, so a review always ends well inside its claim's lease.
- */
-const SOURCE_TIMEOUT = "30 seconds"
+import { optional } from "./optional-source"
 
 /** The org reads every other read waits on get less. */
 const ORG_TIMEOUT = "10 seconds"
@@ -78,28 +72,6 @@ const CustomerBilling = Schema.Struct({
 	),
 })
 
-/** A source that could not be read in time is `null` in the report, never the end of it. */
-const optional = <A, E>(
-	name: string,
-	read: Effect.Effect<A, E>,
-	timeout: Duration.Input = SOURCE_TIMEOUT,
-): Effect.Effect<A | null> =>
-	read.pipe(
-		Effect.timeout(timeout),
-		Effect.map((value): A | null => value),
-		Effect.catchCause((cause) =>
-			Cause.hasInterruptsOnly(cause)
-				? Effect.interrupt
-				: Effect.logWarning("cancellation review could not read a source").pipe(
-						Effect.annotateLogs({ source: name, error: summarizeCause(cause) }),
-						Effect.as(null),
-					),
-		),
-		Effect.withSpan("CancellationReviewService.readSource", {
-			attributes: { "maple.cancellation.source": name },
-		}),
-	)
-
 /**
  * An evidence section, checked against its schema: a reader that built a
  * bad value (a negative count) loses its section, not the whole report.
@@ -116,7 +88,7 @@ const daysRemaining = (expiresAt: number, nowMs: number) => {
 	return Num.remainder(remainingMs, DAY_MS) === 0 ? wholeDays : Num.increment(wholeDays)
 }
 
-export const makeCancellationReport = Effect.gen(function* () {
+const make = Effect.gen(function* () {
 	const env = yield* Env
 	const stripe = yield* StripeClient
 	const reader = yield* CancellationReader
@@ -126,8 +98,9 @@ export const makeCancellationReport = Effect.gen(function* () {
 	const telemetryEvidence = yield* CancellationTelemetryEvidenceReader
 
 	const { readOrg, readAdoption, orgLinks, readOtherOrgs, readIntegrations } =
-		yield* makeReviewAccount(optional)
-	const { readOwnOrg, readIngest, readVisits, readSessions, readAuditLog } = yield* makeReviewActivity
+		yield* CancellationAccount.make
+	const { readOwnOrg, readIngest, readVisits, readSessions, readAuditLog } =
+		yield* CancellationActivity.make
 	/** What the customer told Stripe when cancelling; nothing to tell without a Stripe customer. */
 	const readStripeFeedback = (customer: unknown, atMs: number) =>
 		Option.match(stripeCustomerIdOf(customer), {
@@ -332,3 +305,8 @@ export const makeCancellationReport = Effect.gen(function* () {
 		}
 	})
 })
+
+export class CancellationReportBuilder extends Context.Service<CancellationReportBuilder>()(
+	"@maple/backend/services/CancellationReportBuilder",
+	{ make },
+) {}

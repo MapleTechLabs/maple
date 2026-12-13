@@ -1,6 +1,6 @@
 import { OrgId } from "@maple/domain/http"
 import { CH, formatWarehouseDateTime } from "@maple/query-engine"
-import { DateTime, Duration, Effect, Option, Redacted, Array as Arr, Number as Num } from "effect"
+import { DateTime, Duration, Context, Effect, Option, Redacted, Array as Arr, Number as Num } from "effect"
 import { Env } from "@maple/backend/platform/Env"
 import { ProductEventsIngestKey } from "@maple/infra/secrets"
 import { ALERTING_SYSTEM_USER_ID, systemTenant } from "@maple/backend/services/auth/system-tenant"
@@ -20,7 +20,7 @@ import {
 import { EVIDENCE_GRACE_MS } from "./evidence-input"
 import { DAY_MS, WINDOW_DAYS, ingestWindow, summarizeIngest, summarizeVisits, visitsWindow } from "./snapshot"
 
-export const makeReviewActivity = Effect.gen(function* () {
+const make = Effect.gen(function* () {
 	const env = yield* Env
 	const productEventsKey = yield* ProductEventsIngestKey
 	const dailySpend = yield* DailySpendService
@@ -169,3 +169,8 @@ export const makeReviewActivity = Effect.gen(function* () {
 
 	return { readOwnOrg, readIngest, readVisits, readSessions, readAuditLog }
 })
+
+export class CancellationActivity extends Context.Service<CancellationActivity>()(
+	"@maple/backend/services/CancellationActivity",
+	{ make },
+) {}

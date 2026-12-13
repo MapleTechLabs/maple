@@ -1,3 +1,4 @@
+import { optional } from "./optional-source"
 import * as PG from "@maple-dev/effect-orm/postgres"
 import type { MapleDb, MapleDbError } from "@maple/db/client"
 import {
@@ -10,7 +11,7 @@ import {
 } from "@maple/db/tables"
 import { isActivePlanSubscription } from "@maple/domain/billing"
 import { BillingCustomerId, OrgId } from "@maple/domain/http"
-import { Effect, Option, String as Str, Array as Arr, Number as Num } from "effect"
+import { Context, Effect, Option, String as Str, Array as Arr, Number as Num } from "effect"
 import { Database } from "@maple/backend/platform/DatabaseLive"
 import { Env } from "@maple/backend/platform/Env"
 import { ensureOk, subscriptionsOf } from "@maple/backend/services/billing/autumn-client"
@@ -26,9 +27,7 @@ import { OTHER_ORGS_SHOWN, type OrgLinks, type OtherOrg } from "./report"
 /** Members whose other orgs are looked up: one Clerk call each. */
 const OTHER_ORGS_MEMBER_LIMIT = 10
 
-export const makeReviewAccount = Effect.fnUntraced(function* (
-	optional: <A, E>(name: string, read: Effect.Effect<A, E>) => Effect.Effect<A | null>,
-) {
+const make = Effect.gen(function* () {
 	const env = yield* Env
 	const database = yield* Database
 	const organizations = yield* OrganizationService
@@ -202,3 +201,8 @@ export const makeReviewAccount = Effect.fnUntraced(function* (
 		inventory.list(orgId).pipe(Effect.map((listed) => listed.integrations))
 	return { readOrg, readAdoption, orgLinks, readOtherOrgs, readIntegrations }
 })
+
+export class CancellationAccount extends Context.Service<CancellationAccount>()(
+	"@maple/backend/services/CancellationAccount",
+	{ make },
+) {}
