@@ -8,7 +8,7 @@ import * as Policy from "@maple/domain/policy"
 import type { LoadFailure } from "@maple/views/data/load-failure"
 import { Array as Arr, Schema } from "effect"
 import { failure } from "../analytics/states"
-import { githubStatusOf } from "../fixture-data"
+import { GITHUB_ACTIVE, GITHUB_NOT_CONNECTED, githubStatusOf } from "../fixture-data"
 
 export type Answer<A> = Readonly<{ ok: A }> | Readonly<{ failed: LoadFailure }>
 
@@ -29,6 +29,10 @@ export type SettingsAnswers = Readonly<{
 	busyRepo?: number | undefined
 	repoSearch?: string | undefined
 	repoFilter?: "all" | "reviewed" | "off" | undefined
+	/** The opportunity card's bulk save: still in flight, or failed. */
+	opportunity?: "saving" | "failed" | undefined
+	/** The org has no card on file (`trial`) or no plan. */
+	aiCardGate?: "trial" | "no_plan" | undefined
 	/** The repository (by index) whose rules dialog is open, and its config read (absent: loading). */
 	configure?:
 		| Readonly<{ repo: number; config?: Answer<GithubPrReviewConfigResponse> | undefined }>
@@ -78,11 +82,7 @@ export const MANY = githubStatusOf(
 	),
 )
 
-const NOT_CONNECTED = Schema.decodeSync(GithubIntegrationStatus)({
-	...Schema.encodeSync(GithubIntegrationStatus)(githubStatusOf([])),
-	connected: false,
-	state: "not_connected",
-})
+const NOT_CONNECTED = GITHUB_NOT_CONNECTED
 
 export const REPO_CONFIG = Schema.decodeSync(GithubPrReviewConfigResponse)({
 	config: { instructions: "Payments code: check idempotency keys.", minInlineSeverity: "critical" },
@@ -123,6 +123,11 @@ export const SETTINGS_STATES: ReadonlyArray<readonly [string, SettingsAnswers]> 
 	["defaults-saving", { ...loaded, defaultsEdit: { instructions: "Be terse." }, defaultsSave: "saving" }],
 	["defaults-failed", { ...loaded, defaultsEdit: { instructions: "Be terse." }, defaultsSave: "failed" }],
 	["repo-busy", { ...loaded, busyRepo: 2 }],
+	["opportunity", { settings, github: { ok: GITHUB_ACTIVE } }],
+	["opportunity-trial", { settings, github: { ok: GITHUB_ACTIVE }, aiCardGate: "trial" }],
+	["opportunity-saving", { settings, github: { ok: GITHUB_ACTIVE }, opportunity: "saving" }],
+	["opportunity-failed", { settings, github: { ok: GITHUB_ACTIVE }, opportunity: "failed" }],
+	["opportunity-member", { settings, github: { ok: GITHUB_ACTIVE }, grants: MEMBER }],
 	["many-repositories", { settings, github: { ok: MANY } }],
 	["repositories-reviewed", { settings, github: { ok: MANY }, repoFilter: "reviewed" }],
 	["repositories-no-match", { settings, github: { ok: MANY }, repoSearch: "zzz" }],

@@ -1,9 +1,9 @@
 {
 	"version": "1",
 	"dialect": "postgres",
-	"id": "32dacad4dabba89e597523d3dfc06179a1224937f6985c66489971a15f4456fd",
+	"id": "789f8c49e5855afb2ad6b4f113d9314dc2f19fff72659f442ead78866ff84fd5",
 	"prevIds": [
-		"7fc15974b8eb3ea59866025fb2260cbcf2483cf682c290c55e402f812df6ad25"
+		"ff1198a8408db4042e38b60be63b0a6db1485f377d61524fbcabf022bc22a719"
 	],
 	"entities": [
 		{
@@ -1711,6 +1711,17 @@
 				"name": "vcs_repository_branches_pkey",
 				"columns": [
 					"id"
+				]
+			}
+		},
+		{
+			"kind": "table",
+			"name": "vcs_repository_pr_activity",
+			"primaryKey": {
+				"name": "vcs_repository_pr_activity_pk",
+				"columns": [
+					"repository_id",
+					"day"
 				]
 			}
 		},
@@ -23717,6 +23728,46 @@
 		},
 		{
 			"kind": "column",
+			"table": "vcs_repository_pr_activity",
+			"name": "org_id",
+			"position": 0,
+			"type": "text",
+			"notNull": true,
+			"default": null,
+			"identity": null
+		},
+		{
+			"kind": "column",
+			"table": "vcs_repository_pr_activity",
+			"name": "repository_id",
+			"position": 1,
+			"type": "text",
+			"notNull": true,
+			"default": null,
+			"identity": null
+		},
+		{
+			"kind": "column",
+			"table": "vcs_repository_pr_activity",
+			"name": "day",
+			"position": 2,
+			"type": "timestamp with time zone",
+			"notNull": true,
+			"default": null,
+			"identity": null
+		},
+		{
+			"kind": "column",
+			"table": "vcs_repository_pr_activity",
+			"name": "opened",
+			"position": 3,
+			"type": "integer",
+			"notNull": true,
+			"default": "0",
+			"identity": null
+		},
+		{
+			"kind": "column",
 			"table": "vcs_webhook_deliveries",
 			"name": "provider",
 			"position": 0,
@@ -28039,6 +28090,18 @@
 			"columns": [
 				"\"repository_id\"",
 				"\"name\""
+			],
+			"where": null
+		},
+		{
+			"kind": "index",
+			"table": "vcs_repository_pr_activity",
+			"name": "vcs_repository_pr_activity_org_day_idx",
+			"unique": false,
+			"method": "btree",
+			"columns": [
+				"\"org_id\"",
+				"\"day\""
 			],
 			"where": null
 		},
