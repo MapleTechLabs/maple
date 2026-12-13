@@ -845,6 +845,7 @@ const histories = {
 		"aggregation with a parameter",
 		"name matcher after another matcher",
 		"operator inside another",
+		"subquery of an operator",
 	],
 	constructed,
 }

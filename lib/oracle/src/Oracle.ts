@@ -233,7 +233,10 @@ export const testLayer = <H, P, X, O, E, R, LE>(
 ) => register(definition.id, cases(definition, layered(definition, layer), options), plainSuite, options)
 
 export interface TestInOptions<R> extends TestOptions {
-	/** A digest of the shared services, compared before and after each evaluation: drift fails the history. */
+	/**
+	 * A digest of the shared services, compared before and after each evaluation: drift fails the
+	 * history. Plain data (primitives, arrays, plain records), copied before the evaluation runs.
+	 */
 	readonly fingerprint?: Effect.Effect<unknown, never, R>
 }
 
@@ -295,13 +298,28 @@ export const shared =
 		fingerprint === undefined
 			? isolated(definition)(history)
 			: Effect.gen(function* () {
-					const before = yield* fingerprint
+					// A copy, so a fingerprint the evaluation changes in place still shows the drift.
+					const current = yield* fingerprint
+					const before = snapshot(current)
 					const evaluation = yield* isolated(definition)(history)
 					const after = yield* fingerprint
 					return {
 						...evaluation,
 						verdict: Option.orElse(evaluation.verdict, () =>
-							differs("fingerprint drift: the shared services", after, before),
+							Option.match(before, {
+								onNone: () =>
+									Option.some(
+										new Violation({
+											label: "fingerprint",
+											path: "",
+											actual: after,
+											expected:
+												"plain data (primitives, arrays, plain records) without cycles",
+										}),
+									),
+								onSome: (copy) =>
+									differs("fingerprint drift: the shared services", after, copy),
+							}),
 						),
 					}
 				})
@@ -429,6 +447,24 @@ const corpusPath = (id: string, options: TestOptions): Option.Option<string> =>
 const corpusEntry = (name: string, history: unknown): string =>
 	Formatter.formatJson({ name, history }, { space: 2 })
 
+/**
+ * A deep copy of the arrays and plain records `Diff` walks, for comparing a value before and after a
+ * change made in place. None for a cycle or another object (class instance, Map, Date), which `Diff`
+ * compares by reference, so no copy could show its change. @internal
+ */
+// BOUNDARY: snapshots any observed value; `Diff` compares it as unknown.
+export const snapshot = (value: unknown): Option.Option<unknown> => copyOf(value, new Set())
+
+const copyOf = (value: unknown, ancestors: ReadonlySet<object>): Option.Option<unknown> => {
+	if (!Predicate.isObjectOrArray(value)) return Option.some(value)
+	if (ancestors.has(value)) return Option.none()
+	const within = new Set([...ancestors, value])
+	if (Arr.isArray(value)) return Option.all(Arr.map(value, (v) => copyOf(v, within)))
+	return Object.getPrototypeOf(value) === Object.prototype
+		? Option.all(Rec.map(value, (v) => copyOf(v, within)))
+		: Option.none()
+}
+
 /** An object literal: no class prototype and no symbol keys, which JSON would drop. */
 const isPlainRecord = (value: unknown): value is Readonly<Record<string, unknown>> => {
 	if (!Predicate.isObject(value) || Object.getOwnPropertySymbols(value).length > 0) return false
@@ -436,14 +472,29 @@ const isPlainRecord = (value: unknown): value is Readonly<Record<string, unknown
 	return proto === Object.prototype || proto === null
 }
 
-/** True when JSON gives back exactly this value: no -0, NaN, infinity, undefined or class instance. @internal */
-export const survivesJson = (value: unknown): boolean =>
-	value === null ||
-	Predicate.isString(value) ||
-	Predicate.isBoolean(value) ||
-	(Predicate.isNumber(value) && Number.isFinite(value) && !Object.is(value, -0)) ||
-	(Arr.isArray(value) && Arr.every(value, survivesJson)) ||
-	(isPlainRecord(value) && Arr.every(Rec.values(value), survivesJson))
+/** A dense array with no extra properties: JSON writes a hole as null and drops anything else. */
+const isDenseArray = (value: ReadonlyArray<unknown>): boolean =>
+	Object.getPrototypeOf(value) === Array.prototype &&
+	Object.getOwnPropertySymbols(value).length === 0 &&
+	// Own names are the indices and `length`, so any extra property makes one too many.
+	Object.getOwnPropertyNames(value).length === Num.increment(value.length) &&
+	Arr.every(Arr.fromIterable(value.keys()), (i) => i in value)
+
+/**
+ * True when JSON gives back exactly this value: no -0, NaN, infinity, undefined, class instance,
+ * sparse array or cycle. @internal
+ */
+export const survivesJson = (value: unknown): boolean => jsonSafe(value, new Set())
+
+const jsonSafe = (value: unknown, ancestors: ReadonlySet<object>): boolean => {
+	if (value === null || Predicate.isString(value) || Predicate.isBoolean(value)) return true
+	if (Predicate.isNumber(value)) return Number.isFinite(value) && !Object.is(value, -0)
+	if (!Predicate.isObjectOrArray(value) || ancestors.has(value)) return false
+	const within = new Set([...ancestors, value])
+	return Arr.isArray(value)
+		? isDenseArray(value) && Arr.every(value, (v) => jsonSafe(v, within))
+		: isPlainRecord(value) && Arr.every(Rec.values(value), (v) => jsonSafe(v, within))
+}
 
 /** A shell-quoted Vitest `-t` pattern that matches `name` literally. */
 const testNamePattern = (name: string): string => `'${Str.replaceAll("'", "'\\''")(RegExpUtil.escape(name))}'`
@@ -535,7 +586,7 @@ export const cases = <H, P, X, O, E, R, F, S>(
 										corpusEntry(`${heading}, shrunk`, result.shrunkInput),
 									]
 								: [
-										"No corpus entry: JSON would change this history (-0, NaN, an infinity, undefined or a class instance), so keep it as a constructed history or by its replay token.",
+										"No corpus entry: JSON would change this history (-0, NaN, an infinity, undefined, a class instance, a sparse array or a cycle), so keep it as a constructed history or by its replay token.",
 									]),
 						]
 					: []),
@@ -624,14 +675,17 @@ export const cases = <H, P, X, O, E, R, F, S>(
 			),
 		)
 	/** A built edge planted into sampled bases, checked so a failure shrinks its base. */
-	const onBases = (edge: Constructed<H> & { readonly build: (base: H) => H }, runSeed: number) =>
-		Effect.flatMap(
+	const onBases = (edge: Constructed<H> & { readonly build: (base: H) => H }, runSeed: number) => {
+		const bases = histories.bases ?? DEFAULT_BASES
+		// The checker refuses zero runs, and zero bases asks for none.
+		if (bases === 0) return Effect.void
+		return Effect.flatMap(
 			Arbitrary.checkEffect(Arbitrary.map(histories.arbitrary, edge.build), edgeHolds(edge), {
-				runs: histories.bases ?? DEFAULT_BASES,
+				runs: bases,
 				seed: runSeed,
 			}),
 			(result) =>
-				result._tag === "Passed" || (histories.bases ?? DEFAULT_BASES) === 0
+				result._tag === "Passed"
 					? Effect.void
 					: Effect.fail(
 							failure(
@@ -645,6 +699,7 @@ export const cases = <H, P, X, O, E, R, F, S>(
 							),
 						),
 		)
+	}
 
 	const definitionProblems = problems(definition)
 	const regressions: ReadonlyArray<Case<S>> = Option.match(
@@ -779,17 +834,15 @@ export const cases = <H, P, X, O, E, R, F, S>(
 						`calibration history "${calibration.history}" already breaks the law: ${verdict.value.message}`,
 					)
 				}
-				// A snapshot, so a corruption made in place still counts as a change.
-				const before = Option.getOrElse(
-					Option.liftThrowable(structuredClone<O>)(observed),
-					() => observed,
-				)
+				// A copy, so a corruption made in place still counts as a change. With no faithful copy
+				// (a class instance, a cycle) the check alone judges the corruption.
+				const before = snapshot(observed)
 				const corrupted = yield* Effect.try({
 					try: () => calibration.corrupt(observed, plan),
 					catch: (e) =>
 						failure(`calibration "${calibration.name}": corrupt threw ${Formatter.format(e)}`),
 				})
-				if (Option.isNone(firstDifference(corrupted, before))) {
+				if (Option.exists(before, (copy) => Option.isNone(firstDifference(corrupted, copy)))) {
 					return yield* failure(
 						`ineffective calibration "${calibration.name}": corrupt returned a value equal to the observation, so it plants no wrong answer`,
 					)
