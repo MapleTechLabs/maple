@@ -73,6 +73,7 @@ export const markerLayout = (markers: ReadonlyArray<CommitMarker>, plot: PlotGeo
 				dashXs: [entry.x],
 				label: entry.marker.label,
 				commits: [...entry.marker.commits],
+				attempts: [...(entry.marker.attempts ?? [])],
 				boxLeft: entry.x,
 				boxWidth: 0,
 			})),

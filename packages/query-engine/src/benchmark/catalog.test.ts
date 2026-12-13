@@ -57,6 +57,7 @@ import * as profileQueries from "../ch/queries/profiles"
 import * as promqlQueries from "../ch/queries/promql"
 import * as serviceQueries from "../ch/queries/services"
 import * as sloQueries from "../ch/queries/slos"
+import * as deploymentTrafficQueries from "../ch/queries/deployment-traffic"
 import * as releaseQueries from "../ch/queries/releases"
 import * as costQueries from "../ch/queries/cost"
 import * as searchConsoleQueries from "../ch/queries/search-console"
@@ -318,6 +319,7 @@ const QUERY_MODULES: Record<string, Record<string, unknown>> = {
 	"signal-presence": signalPresenceQueries,
 	"source-usage": sourceUsageQueries,
 	"aws-ingest": awsIngestQueries,
+	"deployment-traffic": deploymentTrafficQueries,
 	releases: releaseQueries,
 	cost: costQueries,
 	"search-console": searchConsoleQueries,

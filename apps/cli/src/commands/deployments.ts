@@ -1,3 +1,4 @@
+import { parseWarehouseDateTime } from "@maple/query-engine/datetime"
 import * as Argument from "effect/cli/Argument"
 import * as Command from "effect/cli/Command"
 import * as Flag from "effect/cli/Flag"
@@ -112,6 +113,20 @@ const record = Command.make("record", {
 
 const IdOnly = Schema.Struct({ id: Schema.String })
 
+const timing = {
+	started_at: Schema.optionalKey(Schema.NullOr(Schema.String)),
+	finished_at: Schema.optionalKey(Schema.String),
+	created_at: Schema.String,
+}
+const when = (d: { created_at: string; started_at?: string | null; finished_at?: string }) => {
+	const finish = d.finished_at ?? d.created_at
+	return d.started_at
+		? finish +
+				"  " +
+				Math.round((parseWarehouseDateTime(finish) - parseWarehouseDateTime(d.started_at)) / 1000) +
+				"s"
+		: finish
+}
 const ListRow = Schema.Struct({
 	id: Schema.String,
 	stack: Schema.String,
@@ -119,7 +134,7 @@ const ListRow = Schema.Struct({
 	release: Schema.NullOr(Schema.String),
 	outcome: Schema.String,
 	resource_count: Schema.Number,
-	created_at: Schema.String,
+	...timing,
 })
 const ListBody = Schema.Struct({
 	data: Schema.Array(ListRow),
@@ -171,7 +186,7 @@ const list = Command.make("list", {
 					rows.data,
 					(d) =>
 						Console.log(
-							`${d.id}  ${d.created_at}  ${d.stack}/${d.stage}  ${d.release ?? "-"}  ${d.outcome}  ${d.resource_count} resources`,
+							`${d.id}  ${when(d)}  ${d.stack}/${d.stage}  ${d.release ?? "-"}  ${d.outcome}  ${d.resource_count} resources`,
 						),
 					{ discard: true },
 				)
@@ -207,15 +222,17 @@ const Detail = Schema.Struct({
 	release: Schema.NullOr(Schema.String),
 	outcome: Schema.String,
 	services: Schema.Array(Schema.String),
-	created_at: Schema.String,
+	...timing,
 	previous_id: Schema.NullOr(Schema.String),
 	snapshot: Schema.NullOr(
 		Schema.Struct({
+			region: Schema.optionalKey(Schema.String),
 			resources: Schema.Array(
 				Schema.Struct({
 					fqn: Schema.String,
 					type: Schema.String,
 					service: Schema.optionalKey(Schema.String),
+					release: Schema.optionalKey(Schema.String),
 				}),
 			),
 			edges: Schema.Array(Edge),
@@ -267,17 +284,21 @@ const show = Command.make("show", {
 				return
 			}
 			yield* Console.log(
-				`${d.id}  ${d.stack}/${d.stage}  ${d.outcome}  release ${d.release ?? "-"}  ${d.created_at}`,
+				`${d.id}  ${d.stack}/${d.stage}  ${d.outcome}  release ${d.release ?? "-"}  ${when(d)}`,
 			)
 			if (d.services.length > 0) yield* Console.log(`services: ${Arr.join(d.services, ", ")}`)
 			if (d.snapshot !== null) {
+				if (d.snapshot.region) yield* Console.log("region: " + d.snapshot.region)
 				const services = Arr.filter(d.snapshot.resources, (r) => r.service !== undefined)
 				yield* Console.log(
 					`\nresources: ${d.snapshot.resources.length}, declaring a service: ${services.length}`,
 				)
 				yield* Effect.forEach(
 					services,
-					(r) => Console.log(`  ${r.fqn} (${r.type}) reports as ${r.service}`),
+					(r) =>
+						Console.log(
+							`  ${r.fqn} (${r.type}) reports as ${r.service}${r.release ? " (target " + r.release + ")" : ""}`,
+						),
 					{
 						discard: true,
 					},

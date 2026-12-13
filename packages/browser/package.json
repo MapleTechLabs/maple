@@ -53,11 +53,11 @@
 	},
 	"devDependencies": {
 		"@maple/browser-session": "workspace:*",
+		"@maple/oracle": "workspace:*",
 		"@maple/sdk-core": "workspace:*",
 		"@types/react": "catalog:react",
 		"@types/react-dom": "catalog:react",
 		"@vitest/browser-playwright": "catalog:",
-		"fast-check": "^4.11.0",
 		"playwright": "catalog:",
 		"react": "catalog:react",
 		"react-dom": "catalog:react",

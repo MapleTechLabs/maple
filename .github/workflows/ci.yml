@@ -77,8 +77,6 @@ jobs:
                         # scripts/instruction-refs.test.ts checks every script and path it names.
                         - 'CLAUDE.md'
                         - 'skills/**'
-                        # TLA+ models; tla:check runs them in the quality shard.
-                        - 'specs/**'
                         # Read by @maple/domain's tests (turbo.json test inputs).
                         - 'apps/ingest/src/ai_session/**'
                         - 'apps/ios/Packages/MapleAPI/Sources/MapleAPI/openapi.json'
@@ -354,10 +352,9 @@ jobs:
                     if: ${{ matrix.shard == 'quality' }}
                     run: bun knip
 
-                  # Each specs/tla config must give the verdict its `Expect:` line names.
-                  - name: Model-check the TLA+ specs
+                  - name: Explore all bounded alert protocols
                     if: ${{ matrix.shard == 'quality' }}
-                    run: bun run tla:check
+                    run: bun run --cwd packages/alerting-core test src/protocols
 
             # Type-aware lint resolves the dist/ exports of these three; without their
             # declarations Effect channels silently degrade to `any`.
